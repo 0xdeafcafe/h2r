@@ -80,7 +80,56 @@ impl Cells {
 }
 
 pub fn reflection_active(m: &dyn GuestMemory) -> bool {
-    Cells::find(m).and_then(|c| c.reflection(m)).is_some()
+    reflection_tint(m).is_some()
+}
+
+/// The script's `rasterizer_model_ambient_reflection_tint` (red, green,
+/// blue, strength) while it is set: H1 0x709d3 gives the model reflection
+/// ramp this one value at both ends. `None` while the script leaves the
+/// authored reflection alone.
+pub fn reflection_tint(m: &dyn GuestMemory) -> Option<[f32; 4]> {
+    Cells::find(m).and_then(|c| c.reflection(m))
+}
+
+/// Where the facing/grazing ramp starts in a converted model reflection
+/// shader's colours: they end in the saved copy of the ramp and
+/// `MODEL_REFLECTION_SIGNATURE` (`h1convert::shad`). `None` for any
+/// other shader.
+fn reflection_start(sp: &tags::shader::ShaderPostprocess) -> Option<usize> {
+    use h1_contract::shader::{MODEL_REFLECTION_SIGNATURE, model_reflection_start};
+    (sp.colors.last() == Some(&MODEL_REFLECTION_SIGNATURE))
+        .then(|| sp.colors.len().checked_sub(5))
+        .flatten()
+        .and_then(model_reflection_start)
+}
+
+/// Whether a converted shader is a Halo 1 model reflection.
+pub fn is_model_reflection(sp: &tags::shader::ShaderPostprocess) -> bool {
+    reflection_start(sp).is_some()
+}
+
+/// Gives a model reflection shader `tint` at both ends of its
+/// facing-angle ramp: the facing and grazing colours, and for the
+/// eight-colour layout the vectors that carry the same four values (rows
+/// 6 to 9: tint at facing and grazing, strength at both). The saved copy
+/// is left alone. Returns whether `sp` is a model reflection.
+pub fn tint_model_reflection(sp: &mut tags::shader::ShaderPostprocess, tint: [f32; 4]) -> bool {
+    let Some(first) = reflection_start(sp) else {
+        return false;
+    };
+    let [r, g, b, a] = tint;
+    let channel = |x: f32| (x.clamp(0., 1.) * 255.).round() as u32;
+    let rgb = channel(r) << 16 | channel(g) << 8 | channel(b);
+    let words = [rgb, rgb, channel(a) << 24, channel(a) << 24];
+    for (i, word) in words.into_iter().enumerate() {
+        sp.colors[first + i] = word;
+        if first == 4 {
+            if let Some(row) = sp.vectors.get_mut(6 + i) {
+                *row = if i < 2 { [r, g, b, 0.] } else { [0., 0., 0., a] };
+            }
+        }
+    }
+    true
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

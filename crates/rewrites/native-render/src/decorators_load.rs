@@ -2,8 +2,8 @@
 //! loader"): a decorator material's pass as the build picks it, its
 //! program translated with the set's stream and the instance registers
 //! supplied, and the set's vertices as that program reads them. Pure:
-//! the material comes from `tags::material`, the set's geometry from
-//! guest memory (`scene_extract::layout::decorators::set_geometry`), the
+//! the material comes from `tags::material`, the set's geometry from its
+//! `DECR` tag ([`load_set_geometry`]), the
 //! stream formats from `crate::object_streams`. A material that does not
 //! fit stays on the D3D path with the reason.
 
@@ -28,8 +28,7 @@ use crate::program::{
 };
 
 pub use scene_extract::layout::decorators::{
-    DECORATOR_CLASSIFICATION, INSTANCE_SIZE, InstanceWords, MountedRecords, Refusal as SetRefusal, SetGeometry, set_geometry,
-    set_geometry_with,
+    DECORATOR_CLASSIFICATION, INSTANCE_SIZE, InstanceWords, MountedRecords, SetGeometry,
 };
 
 /// `c[53]`, the batch's detail-level constant.
@@ -433,6 +432,44 @@ fn record_instances(block: &tags::geometry::LoadedBlock) -> tags::Result<Vec<Ins
     Ok(bytes.chunks_exact(INSTANCE_SIZE as usize).filter_map(InstanceWords::decode).collect())
 }
 
+/// A decorator set's geometry from its `DECR` tag (docs/engine/engine-map-formats.md,
+/// "DECR"): the index block at root `+0x28` (inline `u16`s) and the
+/// geometry block info at `+0x38`. The info's raw block holds one section
+/// of one vertex-buffer descriptor (byte 0 the stream type, byte 1 the
+/// stride, `+8` the byte offset) and one vertex-buffer resource for it. The
+/// set draws vertices `0..=max index`, so those are the vertex bytes kept.
+pub fn load_set_geometry(
+    view: &tags::geometry::TagView<'_>, raw: &mut dyn tags::geometry::RawSource,
+) -> tags::Result<SetGeometry> {
+    use tags::geometry::{GeometryBlockInfo, ResourceKind, load_block};
+
+    const ROOT_SIZE: usize = 0x6c;
+    const INDICES: usize = 0x28;
+    const INFO: usize = 0x38;
+    let root = view.at(0, ROOT_SIZE)?;
+    let indices: Vec<u16> = view.block(root, INDICES, 2)?.into_iter()
+        .map(|b| u16::from_le_bytes([b[0], b[1]])).collect();
+    let info = GeometryBlockInfo::decode(view, root, INFO)?;
+    let block = load_block(&info, raw)?.ok_or(tags::Error::Invalid("decorator set has no geometry block"))?;
+    let descriptor = block.section().get(..12)
+        .ok_or(tags::Error::Invalid("decorator set vertex descriptor truncated"))?;
+    let [stream_type, stride] = [descriptor[0], descriptor[1]];
+    let offset = u32::from_le_bytes(descriptor[8..12].try_into().unwrap()) as usize;
+    let Some(max) = indices.iter().max() else {
+        return Ok(SetGeometry { stream_type, stride, vertices: Vec::new(), indices });
+    };
+    let resource = block.resources().iter()
+        .find(|r| r.kind == ResourceKind::VertexBuffer && r.field_offset == 0)
+        .and_then(|r| block.resource(r))
+        .ok_or(tags::Error::Invalid("decorator set has no vertex buffer resource"))?;
+    let bytes = (usize::from(*max) + 1).checked_mul(usize::from(stride))
+        .filter(|&n| stride != 0 && n != 0)
+        .ok_or(tags::Error::Invalid("decorator set vertex stride is zero"))?;
+    let vertices = resource.get(offset..).and_then(|v| v.get(..bytes))
+        .ok_or(tags::Error::Invalid("decorator set indices name vertices past its buffer"))?;
+    Ok(SetGeometry { stream_type, stride, vertices: vertices.to_vec(), indices })
+}
+
 /// Each record's instances as `scene_extract::decorators::frame` reads
 /// them (`MountedRecords`), the load's errors kept by name.
 pub fn mounted_records(records: &Result<Vec<tags::Result<Option<DecoratorRecord>>>, String>) -> MountedRecords {
@@ -498,6 +535,87 @@ pub fn uniforms(
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+
+    /// A `DECR` tag built by hand at address `0x8000_0000`: `indices`, and a
+    /// raw block of `vertex_count` vertices of `stride` bytes.
+    fn set_tag(indices: &[u16], stride: u8, vertex_count: usize) -> (Vec<u8>, Vec<u8>) {
+        let mut tag = vec![0u8; 0x6c];
+        let index_at = tag.len() as u32;
+        tag.extend(indices.iter().flat_map(|i| i.to_le_bytes()));
+        let table_at = tag.len() as u32;
+        let vertices: Vec<u8> = (0..vertex_count * usize::from(stride)).map(|i| i as u8).collect();
+        let mut table = [0u8; 16];
+        table[0] = 2;
+        table[1] = 2;
+        table[6..8].copy_from_slice(&0xffffu16.to_le_bytes());
+        table[8..12].copy_from_slice(&(vertices.len() as u32).to_le_bytes());
+        table[12..16].copy_from_slice(&4u32.to_le_bytes());
+        tag.extend(table);
+        let at = |o: u32| 0x8000_0000 + o;
+        tag[0x28..0x2c].copy_from_slice(&(indices.len() as u32).to_le_bytes());
+        tag[0x2c..0x30].copy_from_slice(&at(index_at).to_le_bytes());
+        let mut section = vec![0u8; 0x20];
+        section[0] = 0x33;
+        section[1] = stride;
+        let mut area = b"crsr".to_vec();
+        area.extend(&vertices);
+        let mut block = b"hklb".to_vec();
+        block.extend((area.len() as u32).to_le_bytes());
+        block.extend(&section);
+        block.extend(&area);
+        block.extend(b"fklb");
+        let info = 0x38;
+        tag[info..info + 4].copy_from_slice(&0x4000u32.to_le_bytes());
+        tag[info + 4..info + 8].copy_from_slice(&(block.len() as u32).to_le_bytes());
+        tag[info + 8..info + 12].copy_from_slice(&0x20u32.to_le_bytes());
+        tag[info + 12..info + 16].copy_from_slice(&(area.len() as u32).to_le_bytes());
+        tag[info + 0x10..info + 0x14].copy_from_slice(&1u32.to_le_bytes());
+        tag[info + 0x14..info + 0x18].copy_from_slice(&at(table_at).to_le_bytes());
+        tag[info + 0x18..info + 0x1c].copy_from_slice(&0xe100_0004u32.to_le_bytes());
+        tag[info + 0x1c..info + 0x1e].copy_from_slice(&(-8i16).to_le_bytes());
+        tag[info + 0x1f] = 1;
+        tag[info + 0x20..info + 0x24].copy_from_slice(&u32::MAX.to_le_bytes());
+        (tag, block)
+    }
+
+    struct Block(Vec<u8>);
+    impl tags::geometry::RawSource for Block {
+        fn read_raw(&mut self, pointer: map::RawPointer, size: u32) -> tags::Result<Vec<u8>> {
+            assert_eq!(pointer.offset, 0x4000);
+            assert_eq!(size as usize, self.0.len());
+            Ok(self.0.clone())
+        }
+    }
+
+    #[test]
+    fn a_sets_geometry_is_its_indices_and_the_vertices_they_name_from_its_tag() {
+        // Five vertices in the buffer; the indices name 0..=3.
+        let (tag, block) = set_tag(&[0, 1, 2, 2, 1, 3], 8, 5);
+        let view = tags::geometry::TagView::new(&tag, 0x8000_0000);
+        let set = load_set_geometry(&view, &mut Block(block)).unwrap();
+        assert_eq!((set.stream_type, set.stride), (0x33, 8));
+        assert_eq!(set.indices, [0, 1, 2, 2, 1, 3]);
+        assert_eq!(set.vertex_count(), 4);
+        assert_eq!(set.vertices, (0..32).collect::<Vec<u8>>());
+    }
+
+    #[test]
+    fn a_set_whose_indices_run_past_its_buffer_is_refused_by_name() {
+        let (tag, block) = set_tag(&[0, 1, 9], 8, 5);
+        let view = tags::geometry::TagView::new(&tag, 0x8000_0000);
+        let e = load_set_geometry(&view, &mut Block(block)).unwrap_err();
+        assert!(e.to_string().contains("past its buffer"), "{e}");
+    }
+
+    #[test]
+    fn a_set_with_no_raw_block_is_refused() {
+        let (mut tag, block) = set_tag(&[0, 1, 2], 8, 3);
+        tag[0x38..0x3c].copy_from_slice(&u32::MAX.to_le_bytes());
+        tag[0x3c..0x40].copy_from_slice(&0u32.to_le_bytes());
+        let view = tags::geometry::TagView::new(&tag, 0x8000_0000);
+        let e = load_set_geometry(&view, &mut Block(block)).unwrap_err();
+        assert!(e.to_string().contains("no geometry block"), "{e}");
+    }
     use shaders::vsh::encode::{Inst, Operand as O, program};
     use shaders::vsh::{MacOp, OutReg};
 

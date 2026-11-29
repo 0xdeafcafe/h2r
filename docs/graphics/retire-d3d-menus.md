@@ -37,7 +37,7 @@ The menu's 3D view (the city flyover, most of the menu frame's draws) is a game 
 
 ## What is kept
 
-`scene_kept_ui_<kind>_<cause>` (`render.scene`) counts each menu-frame draw that does not draw from the overlay. It shares the HUD's register, `render_bridge::native_hud::kept` ([native-hud-overlay.md](native-hud-overlay.md), `scene_kept_overlay_*`): a screen draw is offered (`begin_ui`, by `Glue::offer`), the capture names the first cause that refuses it (`Widget::plan`, `kept::refuse`), and it is counted when the offer ends undrawn, or `packet` when the native UI packet path records it (`kept::carried`, the carried grade R8 removes).
+`scene_kept_ui_<kind>_<cause>` (`render.scene`) counts each menu-frame draw that does not draw from the overlay. It shares the HUD's register, `render_bridge::native_hud::kept` ([native-hud-overlay.md](native-hud-overlay.md), `scene_kept_overlay_*`): the producer that refuses a draw counts it under the first cause that refuses it (`Widget::plan`, `kept::count`), or `packet` when the native UI packet path records it.
 
 Producers that refuse before any offer count their own (`kept::ui` for the `Ui` counters that are kept draws, `kept::count`). Totals since start, independent of the frame-stats window. In the HUD scope the HUD's producers name the item, so these kinds are the menu frame's.
 
@@ -65,7 +65,6 @@ At each sorted list the guest's widgets are read and listed again every frame (`
 - A kept draw keeps its guest order: the producer returns to the guest at the same place in the list.
 - Only `widget` and `list` causes are per sorted list; the others are per draw.
 - The cause is the first refusal on the path. A draw the packet path records after an overlay refusal counts once, as `packet`.
-- A UI item's guest draws are not the HUD's `untraced` ones: a kept menu draw owes the HUD no draw.
 - A widget gap counts its draw's `Ui` counter (`native_ui_overlay_menu_refused_text`, `_draw`) and its own cause, never the draw's bare name too.
 
 ## Not verified

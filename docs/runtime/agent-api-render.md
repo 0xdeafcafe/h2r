@@ -185,59 +185,44 @@ h2 agent render                    # render.stats
 `render.frame {"arm": true, "draws", "max_draws", "constants", "snap"}`
 arms the recorder; the next present starts the frame and the one after
 ends it, then it disarms. `render.frame {}` reads the state and the last
-frame (`frame.seq` is the arming's number). `h2 agent frame` does both and
-waits up to 10 s; a paused or loading game presents nothing. Unarmed, the
-draw diagnostics use one relaxed load per draw or clear in the D3D
-wrapper. On a device with a native frame owner, the recorder waits for
-the worker's presentation decision. An original presentation supplies
-the D3D report. A native presentation supplies the executed graph's
-attachment runs, slots, typed stages, snapshots and `display_frame`
-counters. The worker keeps a requested original pass read at its position
-among the guest commands. If the native graph takes the frame, its own
-pass observer supplies the snapshot. Arming a snapshot preserves the
-worker's choice of renderer.
+frame (`frame.seq` is the arming's number). `h2 agent frame` does both
+and gives up after 10 s; a paused or loading game presents nothing.
+
+The recorder reads the native frame graph's walk
+(`crates/rewrites/native-render/src/frame_graph/observe.rs`). Each sealed
+frame carries a `WalkObserver` made on the render thread
+(`crates/extensions/game/src/render_probe/frame.rs`); the walk reports each
+attachment run, slot, typed stage, draw, clear, copy and snapshot, and
+the observer records them only while the recorder is armed. Unarmed, it
+publishes the walk's counters as `render.stats`' `display_frame` and
+records nothing. A snapshot reads the pass's colour target through the
+graph's own pass observer.
 
 - **The frame.** `totals` (passes, draws by outcome, vertices, clears,
-  copies, reads, distinct targets); `passes`: runs of work on one colour
-  surface and depth (a return to an earlier target is a new pass), each
-  with its target (`640x480 X8R8G8B8`), clears, draws, vertices, outcomes,
-  primitives, D3D entries, texture formats, and counts of pixel-program,
-  blended and depth-writing draws; `ops`: copies and readbacks with the
-  draw count before them. Surfaces are the backend's handles as text.
+  copies, distinct targets); `passes`: runs of work on one colour
+  target and depth (a return to an earlier target is a new pass), each
+  with its target (`1280x960 Rgba8Unorm`), `slots` and `stages` in
+  execution order, clears, draws, vertices, primitives, and counts of
+  blended and depth-writing draws; `ops`: copies with the draw count
+  before them. Targets are the graph's `TargetRef` names as text.
 - **A draw** (with `draws`; at most `max_draws`, 2000 by default;
-  `truncated` says when there were more). Its pass, D3D entry, primitive,
-  vertex and index counts, outcome, texture formats, whether it has a
-  pixel program, blends or writes depth; `vs`, the vertex side: `fvf 0x...`
-  or `prog @start n=slots #hash clip=<source>` for a vertex program (the low
-  32 bits of the words' FNV-1a hash, the same in every frame, so one
-  program's draws can be picked out; `clip` is where its clip position
-  comes from: `rows(b)` the matrix `c[b..b+4]`, `fixed` a pass-through,
-  `unknown` anything else; ` lens=x<f>` follows when the display lens
-  widened the draw, so on a wide display a program draw without `lens` is
-  drawn at the retail 4:3 width); and `depth`: `mode` (`D3DRS_ZENABLE`: `off`, `z`,
-  `w`), `w` (W-buffered as drawn: `SET_CONTROL0`'s z-perspective bit once
-  pushed, else `mode`), `func` and `write` (`D3DRS_ZFUNC`,
-  `D3DRS_ZWRITEENABLE`), `viewport` (`[MinZ, MaxZ]`), `scale`
-  (`SET_VIEWPORT_SCALE` z and `SET_VIEWPORT_OFFSET` z), `clip`
-  (`[SET_CLIP_MIN, SET_CLIP_MAX]`), `full` (the depth target's full scale;
-  0 with no depth target) and `clamp` (`D3DRS_DEPTHCLIPCONTROL` clamps
-  rather than culls; shown only when on). A W-buffered draw of a vertex
-  program stores its w clipped (or clamped) to `clip`, over `full`; a
-  z-buffered one its z over `full`.
-- **Constants.** `constants` (with `draws`; at most 32 registers, D3D
-  numbering -96..=95, hardware register = number + 96) records those
-  vertex shader constants on each listed draw:
-  `"constants": {"-38": [x, y, z, w], ...}`. The CLI takes ranges
-  (`constants -38..-35,58`), implies `draws`, and `max N` sets `max_draws`.
+  `truncated` says when there were more). Its pass, the stage that made
+  it (`entry`), primitive, vertex and index counts, whether it blends or
+  writes depth, `vs` (the packet's shader id) and `depth_func`. A stage
+  that encodes its own commands reports only a count.
+- **Constants.** `constants` (with `draws`; at most 32 registers,
+  `c[0]`..`c[17]`, the view's constant block `native_render::program`
+  gives a stage) records those registers on each listed draw:
+  `"constants": {"1": [x, y, z, w], ...}`. The CLI takes ranges
+  (`constants 0..3,5`), implies `draws`, and `max N` sets `max_draws`.
 - **Snapshots.** `snap` (at most 4 pass numbers): when such a pass ends,
-  its colour target is read back as BGRA and written as a PNG under the
-  cache directory's `frames/`. Original passes use
-  `frame-<pid>-<seq>-pass-<n>.png`. A retry after a failed Swap or
-  renderer replacement adds `-retry-<attempt>` after the sequence. Native passes use a `display-` or
-  `private-` prefix. Read the path or error in `snaps`. An original pass
-  with no known colour size reports that it cannot be read. A completed
-  report retains its files. Replacing a pending capture releases its
-  provisional snapshots. A snapshot incurs a GPU round trip.
+  its colour target is read back and written as a PNG under the
+  cache directory's `frames/`, with a `display-` or `private-` prefix.
+  Read the path or error in `snaps`. A snapshot incurs a GPU round trip.
+
+There is no per-draw display raster or texture-coordinate view: the
+native stages own their transforms, and a displaced lookup is found from
+the stage's `entry`, its constants and a pass `snap`.
 
 A private capture has its own recorder. When the private scene renderer
 is installed, arm the recorder before requesting a lighting capture,
@@ -262,57 +247,6 @@ recorder measures wall time from graph entry to final readback.
 Omitting `source` or specifying `"display"` reads or arms the display
 recorder independently. A request for `"private"` returns `UNAVAILABLE`
 when the host has no private scene renderer.
-
-### `render.frame_layout`
-
-`render.frame_layout {"arm":true,"max_draws":2000,"snap":[0,3]}`
-arms the same one-frame recorder as `render.frame` and includes draw rows
-automatically. `max_draws`, `constants` and `snap` are optional and have the
-same limits as `render.frame`. Call `render.frame_layout {}` for the recorder
-state and the last frame. Both methods share the sequence and the result.
-
-`frame.draws[].layout` gives the guest target size and the selected host
-colour and depth allocation sizes. The viewport and `clip` use guest
-pixels. `display_clip` applies the draw's aspect and scissor transform
-and rounds the result to the host allocation's pixel grid. The row gives
-the draw's UI transform, vertex-position classification and horizontal
-projection correction when present. `window_xy` is the min and max vertex
-position before the display fit and subpixel adjustment for supported
-small, unindexed draws: the reading the device's UI fit uses to tell a
-full-frame pass from a widget (`crates/platform/d3d/src/screen_rect.rs`).
-
-Each `sampled` entry gives the stage, texture header and texture ID,
-source surface when known, guest and host sizes, and U and V address
-modes. The sampled surface names match the handles in `frame.passes` and
-`frame.ops`. For small draws with supported vertex inputs, `uv` gives
-the min and max normalised coordinates at the vertices for direct 2D
-projective lookups. It includes division by the projective coordinate and
-the guest texel-size conversion for linear textures. Dependent lookups,
-such as fog distortion, expose their bindings and address modes. Their
-coordinates also depend on earlier fragment samples.
-
-Pass snapshots read the selected host colour allocation at its actual
-size. The capture records D3D draws and accepted native reservations
-that expose a resolved draw packet, including the native menu fans.
-Higher-level native stages can appear only in the images. Attachment
-sizes describe backing allocations. A draw can use a temporary
-attachment, such as the guest-size pair used for mixed-grid draws.
-Capturing can synchronise the render worker and flush the GPU for the
-requested snapshots.
-
-For backdrop or modal-blur issues, arm a layout frame on each affected
-screen, then look up the passes that write the sampled targets. Use
-`snap` on those pass indices in a second capture to find the first image
-with the artifact. Compare a wide main-menu frame and a 4:3 Choose Profile
-frame. The source and destination sizes, vertex positions, normalised UVs
-and address modes show where a copy magnifies a smaller raster or samples
-beyond the image. The snapshot before that copy shows whether the edge
-artifact arrives in its input.
-
-The host records the layout in `crates/extensions/game/src/d3d_diag.rs` and
-`crates/extensions/game/src/d3d_diag/layout.rs`. The display allocations and
-readbacks come from `crates/platform/d3d/src/scaled.rs` and
-`crates/platform/d3d/src/gfx_backend.rs`.
 
 ### `render.stats`
 

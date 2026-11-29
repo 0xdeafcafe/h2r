@@ -29,7 +29,7 @@ Switch: `impl.render.native` (on), removed with the crate; R4's producers have `
 | R6, HUD bitmap widgets | a widget quad whose shader's Rust material is proven against the guest's draws is drawn at `0x0022a7b3` with no guest shader setup or draw | [native-hud-overlay.md](native-hud-overlay.md#the-material-in-rust) |
 | R6, the walk | the walk's selection, inputs and bitmap, text and screen-effect widget layout in Rust; a bitmap or text widget proven against the guest's quads is drawn with no guest draw, and a screen-effect widget's call is made in Rust, its body left out | [native-hud-overlay.md](native-hud-overlay.md#the-walk-in-rust) |
 | R6, the other HUD quads | the training frame, the navpoints' arrows and outlines, the waypoint markers and the indicator are captured and proven as the widgets are | [native-hud-overlay.md](native-hud-overlay.md#bitmap-widgets) |
-| R6, what is kept | every HUD item a producer offers and the overlay does not draw, and every HUD draw no producer offered, is a `scene_kept_overlay_*` count by kind and cause | "R6's remainder" |
+| R6, what is kept | every HUD item the overlay does not draw is a `scene_kept_overlay_*` count by kind and cause | "R6's remainder" |
 | R7 | the menu frame's widgets, text, fade, bars (strips included), loading screen and blur from the overlay; every menu-frame draw that does not is a `scene_kept_ui_<kind>_<cause>` count in the HUD's register | [retire-d3d-menus.md](retire-d3d-menus.md) |
 | R8 | `0x00223240` as the Rust frame step; the movie's picture decoded to a native texture and drawn from the overlay; a frame with no carried slot published without the guest's present, in the frame step and in the three frame loops outside it; the frame's finish `0x00013cd0` on the device with no guest entry; the frame wait under `outside_render` | [retire-d3d-display.md](retire-d3d-display.md) |
 | R9 | `impl.render.native=off` built only with `hooks`' `d3d-reference` feature (`boot/d3d-reference`), off by default | "Rules and limits", "The zero gate" |
@@ -348,7 +348,6 @@ map as `overlay_<kind>_<cause>`.
 | `training`, `indicator` | the training frame `0x001e9140`; the indicator group `0x00200462` |
 | `screen_effect` | a screen-effect widget's call of `0x0002d140` (`0x0022bbc0`) |
 | `other` | a shader quad of another caller in the HUD |
-| `untraced` | a HUD draw that reached the device with no producer before it |
 
 | Cause | Kept because |
 |---|---|
@@ -359,9 +358,6 @@ map as `overlay_<kind>_<cause>`.
 | `device` | the device did not take the draw (push room, a pending fence) |
 | `packet`, `reservation` | the guest's resolved packet drew it (the carried grade), or that failed too |
 | `screen_effect` | a screen effect's call from a HUD widget, which panics where the native pass does not cover it (`post: <cause>`) |
-| `packet`, `scope` (`untraced` only) | drawn by its packet, or outside an eligible scope |
-
-A kept item's own guest draw is not counted again as `untraced`, nor are a kept screen effect's strips (`kept::hold` until the call returns).
 
 Not built:
 
@@ -381,9 +377,8 @@ Not built:
   resolved packet (`packet`), which `d3d` still resolves.
 
 Tests: `every_hud_quad_caller_names_its_kind_and_the_centre_widget_is_the_crosshair`,
-`a_kept_item_counts_its_first_cause_and_a_drawn_one_nothing`,
-`a_packet_drawn_item_is_counted_packet_once`,
-`a_kept_items_own_guest_draw_is_not_untraced_but_the_next_draw_is` (`native_hud::kept`),
+`a_kept_draw_counts_its_cause_per_item`, `a_kept_ui_counter_counts_its_draw`,
+`a_kept_post_call_or_flare_fan_counts_its_cause` (`native_hud::kept`),
 `every_hud_caller_of_the_shader_quad_is_a_tag_quad` (`native_hud::hud_overlay`).
 
 Exit (**Run**, not done): `render.frame` at 1x with `impl.render.native`

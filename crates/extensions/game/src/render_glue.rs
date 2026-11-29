@@ -99,6 +99,7 @@ pub fn install_game(
         crate::native_flare_query_glue::install();
         crate::native_flare_draw_glue::install();
         crate::native_fog_fans_glue::install();
+        crate::native_fog_quad_glue::install();
         crate::native_cinematic_glue::install();
     }
     Ok(Installed {
@@ -146,7 +147,10 @@ fn sealed(_: u64, scene: Arc<frame_scene::FrameScene>) {
         }),
     );
     // A whole-frame `render.capture` or an `H2_BOOT_GFX` PNG of this present.
-    frame.readback = crate::frame_writer::readback(crate::presents::presents());
+    let present = crate::presents::presents();
+    frame.readback = crate::frame_writer::readback(present);
+    // `render.frame` and `render.stats`: the render thread's walk of this frame.
+    frame.observe = Some(crate::render_probe::frame::observe(present));
     if let Some(frames) = FRAMES.get() {
         let _ = frames.publish(frame);
     }

@@ -1,7 +1,7 @@
 # Native decorators: the BSP's grass and rocks in layer 3
 
 Status: Implemented. Runtime verification is pending.
-Code: `crates/rewrites/scene-extract/src/layout/decorators.rs` (`read`, `registers`, `implementation`, `set_geometry`), `crates/rewrites/scene-extract/src/decorators.rs` (`extract`, `frame`, `clear_slots`), `crates/rewrites/frame-scene/src/decorator.rs`, `crates/rewrites/native-render/src/decorators.rs` (`plan`), `crates/rewrites/native-render/src/decorators_load.rs` (`decorator_look`, `skip_holds`, `compile`, `buffers`, `load_decorator_records`), `crates/rewrites/native-render/src/decorators_gpu.rs` (`MaterialGpu`, `bind`, `encode`), `crates/rewrites/render-bridge/src/native_decorators.rs` (the frame producer), `crates/extensions/game/src/native_decorators_glue.rs` (the host). Tests: the unit tests of those files.
+Code: `crates/rewrites/scene-extract/src/layout/decorators.rs` (`read`, `registers`, `implementation`), `crates/rewrites/scene-extract/src/decorators.rs` (`extract`, `frame`, `clear_slots`), `crates/rewrites/frame-scene/src/decorator.rs`, `crates/rewrites/native-render/src/decorators.rs` (`plan`), `crates/rewrites/native-render/src/decorators_load.rs` (`decorator_look`, `skip_holds`, `compile`, `buffers`, `load_decorator_records`, `load_set_geometry`), `crates/rewrites/native-render/src/decorators_gpu.rs` (`MaterialGpu`, `bind`, `encode`), `crates/rewrites/render-bridge/src/native_decorators.rs` (the frame producer), `crates/extensions/game/src/native_decorators_glue.rs` (the host). Tests: the unit tests of those files.
 Switch: `impl.render.native` (the stage; extraction runs with the frame step, `frame-scene`).
 
 ```mermaid
@@ -96,7 +96,7 @@ A later call with the same stack location, BSP, camera, MXCSR and input words pu
 | Instances | `[record +0x28]`, filled by the geometry cache (`0x0012de70`) | the record's cache block read from the map at load (`MountedRecord`, `Host::records`) |
 | Residency | block info `+0x1e` | not read: a record that did not load panics by name, a record with no raw block has no instances |
 
-`Host::prepare` reads the set's geometry from guest memory (the loader table below).
+`Host::prepare` takes the set's geometry from the load, which read it from the set's tag (the loader table below).
 
 ### The plan
 
@@ -109,10 +109,11 @@ A later call with the same stack location, BSP, camera, MXCSR and input words pu
 | When | What |
 |---|---|
 | The world's load (`native_world_glue`'s worker) | The BSP's decorator cache blocks (`load_decorator_records`: BSP `+0x234`, the first block's records at `+0x10`, `0x2c` bytes each, each raw block loaded): each record's instances (the section's block at `+0`, `0x18` bytes each) and its decal vertices (the descriptor inline at `+0x18`) |
+| The world's load | Each decorator set's geometry from its `DECR` tag (`load_set_geometry`): the index block at root `+0x28` (inline u16s) and the geometry block info at `+0x38` (`tags::geometry::GeometryBlockInfo`, as the decal records are read). Its raw block is one section of one vertex-buffer descriptor (type byte `+0`, stride `+1`, byte offset `+8`) and one vertex-buffer resource for it; the vertex count is the largest index plus one. `+0x30` and `+0x34` are zero on disc: the guest fills `+0x34` with the descriptor it loads |
 | The world's load | The shaders the map's decorator sets name (`DECR` root `+0`, 8-byte references, the datum at `+4`), each resolved (`tags::material`). Each of its layer-3 and layer-15 passes at each detail level as the build picks it (`decorator_look`: implementation 0, its `vrtx`'s classification-1 program and input semantics), with its stage bitmaps decoded |
-| A material's first sight in a view (`Host::prepare`, once per load) | The set's geometry from guest memory (`set_geometry`): the vertex buffer descriptor at set `+0x34` (type byte `+0`, stride `+1`, offset `+8`, the D3D buffer at `+0x10` whose data is at `+4`), the indices (count `+0x28`, u16 pointer `+0x2c`), the vertex count the largest index plus one. The stream type's format comes from `object_streams::StreamFormats` (the table at `0x0043f408`) |
+| A material's first sight in a view (`Host::prepare`, once per load) | The set's loaded geometry, and the stream type's format from `object_streams::StreamFormats` (the table at `0x0043f408`). A set whose tag did not read is refused by name |
 
-The guest takes two bulk reads for the index and vertex data. A single utility worker translates the pass for the stream with `v11..v15` supplied and two-sided lighting on (`compile`), gathers the vertices (`buffers`) and uploads the module, buffers and textures (`MaterialGpu::new`). Each load can have one material outstanding. Its first decorator view after a swap collects the result, and other views of that frame use the same ready materials.
+A live edit of a set's geometry applies at the next map load. A single utility worker translates the pass for the stream with `v11..v15` supplied and two-sided lighting on (`compile`), gathers the vertices (`buffers`) and uploads the module, buffers and textures (`MaterialGpu::new`). Each load can have one material outstanding. Its first decorator view after a swap collects the result, and other views of that frame use the same ready materials.
 
 ### The recording
 

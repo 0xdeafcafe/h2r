@@ -1,20 +1,24 @@
-//! Tick phase 2, `0x138db0` (`input_random`), in Rust: on a machine in
-//! mode 1 with the game running, each of the update record's 16 action
-//! slots whose bit is set steps the shared seed once per its stick code.
+//! Tick phase 2, `0x138db0` (`input_random`): on a machine in mode 1 with
+//! the game running, each of the update record's 16 action slots whose bit
+//! is set steps the shared seed once per its stick code.
 //!
-//! The guest body, whole (`0x138db0..0x138e3d`, no calls). `E` is
-//! `[0x4e6948]`, `R` the update record (`EBX`):
+//! The system is `sim_world::Rng::draw_sticks` (docs/engine/sim-world.md,
+//! "RNG"). This module is its import and scatter: the gates in the engine's
+//! globals, the slot mask and the sticks in the update record, and the seed
+//! word `[[0x4e7408]]` the stream is loaded from and stored back to. The
+//! guest body (`0x138db0..0x138e3d`) calls nothing. `E` is `[0x4e6948]`,
+//! `R` the update record (`EBX`):
 //!
 //! | Step | Guest |
 //! |---|---|
 //! | 1 | `E` 0, `E+0x1120` clear, or `E+8` not 1: return |
 //! | 2 | the seed word's place `[0x4e7408]`, read once |
-//! | 3 | for slot `i` in `0..16` with bit `i` of `R+8` (read each slot) set: `y = R+0x14+0x5c*i`, `x = y-4` |
-//! | 4 | the code: 1 when `y > 0`, else 2 when `0 > y`, else 0; then `\| 4` when `x > 0`, else `\| 8` (a NaN is neither) |
-//! | 5 | the seed steps `x * 0x19660d + 0x3c6ef35f` that many times (always 4 to 10) and is stored |
+//! | 3 | for slot `i` in `0..16` with bit `i` of `R+8` set: `y = R+0x14+0x5c*i`, `x = y-4` |
+//! | 4 | the stream steps [`sim_world::rng::stick_draws`] times per slot and is stored |
 
 use guest_layout::entry::{Cx, EntryError};
 use guest_layout::memory::{GuestMemory, MemFault};
+use sim_world::Rng;
 
 /// The phase's guest entry.
 pub const ENTRY: u32 = 0x0013_8db0;
@@ -36,44 +40,34 @@ const FIRST: u32 = 0x14;
 const SLOT: u32 = 0x5c;
 const SLOTS: u32 = 16;
 
-/// One step of the shared seed.
-pub fn next(seed: u32) -> u32 {
-    seed.wrapping_mul(0x0019_660d).wrapping_add(0x3c6e_f35f)
-}
-
-/// The draws a slot makes for its `y` and `x`.
-pub fn draws(y: f32, x: f32) -> u32 {
-    let code = if y > 0.0 {
-        1
-    } else if 0.0 > y {
-        2
-    } else {
-        0
-    };
-    code | if x > 0.0 { 4 } else { 8 }
+/// The gates and the sticks of the set slots, `(x, y)` in slot order:
+/// `None` when a gate is closed. The stream's address comes with them.
+fn import(m: &dyn GuestMemory, record: u32) -> Result<Option<(u32, Vec<(f32, f32)>)>, MemFault> {
+    let e = m.u32(ENGINE)?;
+    if e == 0 || m.u8(e.wrapping_add(RUNNING))? == 0 || m.u32(e.wrapping_add(MODE))? != 1 {
+        return Ok(None);
+    }
+    let seeds = m.u32(SEEDS)?;
+    let mask = m.u32(record.wrapping_add(MASK))?;
+    let mut sticks = Vec::new();
+    for i in (0..SLOTS).filter(|i| mask & (1 << i) != 0) {
+        let at = record.wrapping_add(FIRST + SLOT * i);
+        sticks.push((m.f32(at.wrapping_sub(4))?, m.f32(at)?));
+    }
+    Ok(Some((seeds, sticks)))
 }
 
 /// The phase on `m`, `record` the update record. A fault is the guest's own.
 pub fn step(m: &mut dyn GuestMemory, record: u32) -> Result<(), MemFault> {
-    let e = m.u32(ENGINE)?;
-    if e == 0 || m.u8(e.wrapping_add(RUNNING))? == 0 || m.u32(e.wrapping_add(MODE))? != 1 {
+    let Some((seeds, sticks)) = import(m, record)? else {
+        return Ok(());
+    };
+    if sticks.is_empty() {
         return Ok(());
     }
-    let seeds = m.u32(SEEDS)?;
-    for i in 0..SLOTS {
-        if m.u32(record.wrapping_add(MASK))? & (1 << i) == 0 {
-            continue;
-        }
-        let at = record.wrapping_add(FIRST + SLOT * i);
-        let y = m.f32(at)?;
-        let x = m.f32(at.wrapping_sub(4))?;
-        let mut seed = m.u32(seeds)?;
-        for _ in 0..draws(y, x) {
-            seed = next(seed);
-        }
-        m.set_u32(seeds, seed)?;
-    }
-    Ok(())
+    let mut rng = Rng::new(m.u32(seeds)?);
+    rng.draw_sticks(sticks);
+    m.set_u32(seeds, rng.state())
 }
 
 /// The phase in the driver.
@@ -113,20 +107,6 @@ pub(crate) mod tests {
             .put_f32(R + FIRST + SLOT * i, y);
     }
 
-    fn stepped(n: u32) -> u32 {
-        (0..n).fold(7, |s, _| next(s))
-    }
-
-    #[test]
-    fn the_codes() {
-        assert_eq!(draws(1.0, 1.0), 5);
-        assert_eq!(draws(-1.0, 1.0), 6);
-        assert_eq!(draws(0.0, 1.0), 4);
-        assert_eq!(draws(1.0, 0.0), 9);
-        assert_eq!(draws(-1.0, -1.0), 10);
-        assert_eq!(draws(f32::NAN, f32::NAN), 8);
-    }
-
     #[test]
     fn idle_does_nothing() {
         let mut g = FakeGuest::new();
@@ -135,24 +115,45 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn only_mode_one_with_the_game_running_draws() {
-        let mut g = guest(2, 1);
-        step(&mut g, R).unwrap();
-        assert_eq!(g.u32(SEED).unwrap(), 7);
+    fn only_mode_one_with_the_game_running_imports() {
+        let g = guest(2, 1);
+        assert_eq!(import(&g, R).unwrap(), None);
         let mut g = guest(1, 1);
         g.put_u8(E + RUNNING, 0);
-        step(&mut g, R).unwrap();
-        assert_eq!(g.u32(SEED).unwrap(), 7);
+        assert_eq!(import(&g, R).unwrap(), None);
+        let mut g = guest(1, 1);
+        g.put_u32(ENGINE, 0);
+        assert_eq!(import(&g, R).unwrap(), None);
     }
 
     #[test]
-    fn each_set_slot_draws_its_code() {
+    fn the_set_slots_import_their_sticks_in_order() {
+        let mut g = guest(1, 1 << 0 | 1 << 3 | 1 << 15);
+        slot(&mut g, 0, 1.0, 2.0);
+        slot(&mut g, 1, 9.0, 9.0);
+        slot(&mut g, 3, -1.0, -2.0);
+        slot(&mut g, 15, 0.5, 0.25);
+        let (seeds, sticks) = import(&g, R).unwrap().unwrap();
+        assert_eq!(seeds, SEED);
+        assert_eq!(sticks, [(1.0, 2.0), (-1.0, -2.0), (0.5, 0.25)]);
+    }
+
+    #[test]
+    fn the_stream_is_stored_back_stepped() {
         let mut g = guest(1, 1 << 0 | 1 << 3 | 1 << 15);
         slot(&mut g, 0, 1.0, 1.0);
-        slot(&mut g, 1, 1.0, 1.0);
         slot(&mut g, 3, -1.0, -1.0);
         slot(&mut g, 15, 0.0, 0.0);
         step(&mut g, R).unwrap();
-        assert_eq!(g.u32(SEED).unwrap(), stepped(5 + 10 + 8));
+        let mut want = Rng::new(7);
+        want.step(5 + 10 + 8);
+        assert_eq!(g.u32(SEED).unwrap(), want.state());
+    }
+
+    #[test]
+    fn no_set_slot_leaves_the_seed_unwritten() {
+        let mut g = guest(1, 0);
+        step(&mut g, R).unwrap();
+        assert_eq!(g.u32(SEED).unwrap(), 7);
     }
 }

@@ -86,14 +86,21 @@ pub(super) fn prepare(
     }
     let slots = slots as u32;
     if slots > MODEL_LIMIT {
-        return Err(Refusal::ObjectModel);
+        return Err(Refusal::ObjectModel(ObjectModelRefusal::ModelSlots {
+            slots,
+            limit: MODEL_LIMIT,
+        }));
     }
     if scene.kind == 0 && datum != NONE {
         let model = tag(m, scene.tags, datum)?;
         if m.i32(at(model, 0x74)?)? > 0 {
             let extra = ptr(m, at(model, 0x78)?)?;
-            if residency::touch(m, at(extra, 0x34)?, true)? {
-                return Err(Refusal::ObjectModel);
+            let resource = at(extra, 0x34)?;
+            if residency::touch(m, resource, true)? {
+                return Err(Refusal::ObjectModel(ObjectModelRefusal::ModelResource {
+                    model: datum,
+                    resource,
+                }));
             }
         }
     }
@@ -234,7 +241,9 @@ fn prepare_model(
         selector,
     } = slot;
     let node_maps = match scene.geometry {
-        Some(geometry) => Some(geometry.node_maps(model_datum).ok_or(Refusal::ObjectModel)?),
+        Some(geometry) => Some(geometry.node_maps(model_datum).ok_or(Refusal::ObjectModel(
+            ObjectModelRefusal::NodeMaps { datum: model_datum },
+        ))?),
         None => None,
     };
     let entry = lighting::cache(m, owner)?;
@@ -244,7 +253,7 @@ fn prepare_model(
         ABSENT
     };
     if old != ABSENT && old > 5 {
-        return Err(Refusal::ObjectModel);
+        return Err(Refusal::ObjectModel(ObjectModelRefusal::SavedLod { old }));
     }
     let first_person = pose.is_some();
     let initial = if lod == LodDetail::Highest {
@@ -438,8 +447,14 @@ fn effects(
         if attachment != NONE {
             // Zero selects the constant object function. Other functions
             // can invoke animation and object-function callbacks.
-            if m.u32(at(hlmt, 0xf8)?)? != 0 || m.u16(at(body, 0xc0)?)? & 0x200 != 0 {
-                return Err(Refusal::ObjectModel);
+            let function = m.u32(at(hlmt, 0xf8)?)?;
+            let flags = m.u16(at(body, 0xc0)?)?;
+            if function != 0 || flags & 0x200 != 0 {
+                return Err(Refusal::ObjectModel(ObjectModelRefusal::FunctionOverlay {
+                    attachment,
+                    function,
+                    flags,
+                }));
             }
             let alpha = m.f32(ONE)?;
             if alpha > m.f32(DISTANCE_EPSILON)? {
@@ -505,11 +520,17 @@ fn choose_lod(
             .chain(thresholds)
             .all(f32::is_finite)
     {
-        return Err(Refusal::ObjectModel);
+        return Err(Refusal::ObjectModel(ObjectModelRefusal::LodInputs {
+            limit,
+            cap: max_fraction.to_bits(),
+            distance: distance.to_bits(),
+        }));
     }
     let (lod, fraction) = lod_fraction(distance, thresholds, upper, max_fraction);
     if !fraction.is_finite() {
-        return Err(Refusal::ObjectModel);
+        return Err(Refusal::ObjectModel(ObjectModelRefusal::LodFraction {
+            bits: fraction.to_bits(),
+        }));
     }
     let lod = hysteresis(
         lod,
@@ -646,7 +667,10 @@ pub(in crate::native_scene_lists) fn finest_lod(
             return Ok(lod);
         }
     }
-    Err(Refusal::ObjectModel)
+    Err(Refusal::ObjectModel(ObjectModelRefusal::NoTier {
+        model,
+        regions: current.len() as u32,
+    }))
 }
 
 pub(in crate::native_scene_lists) fn permutations(
@@ -657,7 +681,10 @@ pub(in crate::native_scene_lists) fn permutations(
 ) -> Result<(u32, Vec<u8>)> {
     let count = m.u32(at(model, 0x1c)?)? as usize;
     if count > REGION_LIMIT {
-        return Err(Refusal::ObjectModel);
+        return Err(Refusal::ObjectModel(ObjectModelRefusal::RegionCount {
+            count: count as u32,
+            limit: REGION_LIMIT as u32,
+        }));
     }
     if count == 0 {
         return Ok((0, Vec::new()));
@@ -669,7 +696,11 @@ pub(in crate::native_scene_lists) fn permutations(
         let size = m.u16(at(body, 0x118)?)? as i16;
         let start = m.u16(at(body, 0x11a)?)? as i16;
         if start < 0 || size < 0 || count > size as usize / 10 {
-            return Err(Refusal::ObjectModel);
+            return Err(Refusal::ObjectModel(ObjectModelRefusal::PermutationBytes {
+                size,
+                start,
+                count: count as u32,
+            }));
         }
         m.bytes(at(body, start as u32)?, count)?
     };
@@ -682,13 +713,21 @@ pub(in crate::native_scene_lists) fn section_index(
     permutation: u8,
     lod: u8,
 ) -> Result<u8> {
-    if permutation > i8::MAX as u8 || i32::from(permutation) >= m.i32(at(region, 8)?)? {
-        return Err(Refusal::ObjectModel);
+    let permutations = m.i32(at(region, 8)?)?;
+    if permutation > i8::MAX as u8 || i32::from(permutation) >= permutations {
+        return Err(Refusal::ObjectModel(ObjectModelRefusal::Permutation {
+            permutation,
+            count: permutations,
+        }));
     }
     let row = at(ptr(m, at(region, 0xc)?)?, u32::from(permutation) * 16)?;
     let section = m.u16(at(row, 4 + 2 * u32::from(lod))?)?;
     if section >= u16::from(ABSENT) {
-        return Err(Refusal::ObjectModel);
+        return Err(Refusal::ObjectModel(ObjectModelRefusal::Section {
+            permutation,
+            lod,
+            section,
+        }));
     }
     Ok(section as u8)
 }
@@ -708,7 +747,12 @@ fn attributes(
         || u32::from(index) >= m.u32(at(hlmt, 0x50)?)?
         || count as u32 > m.u32(at(hlmt, 0x70)?)?
     {
-        return Err(Refusal::ObjectModel);
+        return Err(Refusal::ObjectModel(ObjectModelRefusal::VariantIndex {
+            index,
+            count: m.u32(at(hlmt, 0x50)?)?,
+            regions: count as u32,
+            limit: m.u32(at(hlmt, 0x70)?)?,
+        }));
     }
     let variant = at(ptr(m, at(hlmt, 0x54)?)?, u32::from(index) * 0x38)?;
     for (i, attr) in attrs[..count].iter_mut().enumerate() {
@@ -716,8 +760,12 @@ fn attributes(
         if region == ABSENT {
             continue;
         }
-        if region > i8::MAX as u8 || u32::from(region) >= m.u32(at(variant, 0x14)?)? {
-            return Err(Refusal::ObjectModel);
+        let regions = m.u32(at(variant, 0x14)?)?;
+        if region > i8::MAX as u8 || u32::from(region) >= regions {
+            return Err(Refusal::ObjectModel(ObjectModelRefusal::VariantRegion {
+                region,
+                count: regions,
+            }));
         }
         let row = at(ptr(m, at(variant, 0x18)?)?, u32::from(region) * 20)?;
         *attr = m.u16(at(row, 0x10)?)?;

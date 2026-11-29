@@ -9,6 +9,7 @@
 
 pub mod det;
 pub mod epoch;
+pub mod fpu;
 pub mod lanes;
 pub mod math;
 

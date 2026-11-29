@@ -904,7 +904,7 @@ impl hooks::Feature for LoadedMark {
                     eprintln!("level boot: {} loaded at present {n}", short(&path));
                 }
                 Some((mode, path)) if req.is_some() => {
-                    eprintln!("level boot: {} activated (mode {mode}), not the requested level", short(&path))
+                    eprintln!("{}", not_requested_note(short(&path), mode, vfs::write_failures()))
                 }
                 _ => {}
             }
@@ -914,6 +914,21 @@ impl hooks::Feature for LoadedMark {
         b.snapshot(hooks::SnapshotPolicy::Stateless);
         Ok(())
     }
+}
+
+/// The line for a game that activated in place of the requested level. The
+/// game drops back to the main menu when the level's load fails (retail
+/// does the same), and the request is made once, so the run never reaches
+/// the level; a failed host data write (a full disk) is the usual cause and
+/// is named.
+fn not_requested_note(name: &str, mode: u32, write_failures: u64) -> String {
+    let mut note = format!("level boot: {name} activated (mode {mode}), not the requested level");
+    if write_failures > 0 {
+        note.push_str(&format!(
+            "; {write_failures} host data write(s) failed (a full disk?), so the level's load most likely failed"
+        ));
+    }
+    note
 }
 
 /// In place of the first `request_mainmenu(reason)`: run [`steps`] on the
@@ -1012,6 +1027,14 @@ fn run_from(
 mod tests {
     use super::*;
     use std::collections::BTreeMap;
+
+    #[test]
+    fn a_menu_in_place_of_the_level_names_failed_writes() {
+        let plain = not_requested_note("mainmenu", 3, 0);
+        assert_eq!(plain, "level boot: mainmenu activated (mode 3), not the requested level");
+        let full = not_requested_note("mainmenu", 3, 2);
+        assert!(full.starts_with(&plain) && full.contains("2 host data write(s) failed"));
+    }
 
     #[test]
     fn a_restored_direct_start_leaves_the_next_menu_request_to_retail() {

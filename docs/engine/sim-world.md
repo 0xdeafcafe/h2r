@@ -4,8 +4,9 @@ Status: `crates/rewrites/sim-world` is built with unit tests. Sound
 (`sim_sound::instances::Sounds`) and the object table
 (`sim_objects::ObjectTable`) are on its pools, and the Havok heap
 (`sim_havok::heap::Heap`) is its physics store: the process's `World`
-(`sim_bridge::world::WORLD`) holds all three at boot, and no other store
-is filled.
+(`sim_bridge::world::WORLD`) holds all three at boot, with the players,
+lights, effects and scripts stores and the small tick phases' stores
+([the phase stores](#the-phase-stores)).
 
 The native simulation keeps its state in a Rust `World`, and that is the
 truth ([sim-rewrite.md](sim-rewrite.md)). The crate is pure: it depends on
@@ -86,7 +87,28 @@ writes no section and a save that carries one is refused as `UnknownKind`.
 | scripts | `sim_script::ScriptTable`, holding `hs::vm::VmState` (`crates/rewrites/sim-script/src/table.rs`) | the thread pool (`0x140` slots, salts and allocation cursor kept), each thread's frames, the global cells and the host strings | `sim_script::ScriptRuntime` updates it each tick; the `World` holds it as `sim_script::ScriptStore` |
 | players | `sim_players::PlayersState` (`crates/rewrites/sim-players`) | the players array (16 slots of `0x21c` bytes), the players' globals block (`0x130` bytes), the first-person block (`0x8330` bytes) | `sim_bridge::world::PLAYERS_STATE`; the `World` holds it as `world::PlayersStore` |
 | physics | `sim_havok::heap::Heap` (`crates/rewrites/sim-havok/src/heap.rs`) | none: one byte store, the heap at its retail addresses | `sim_bridge::world::HAVOK_HEAP`; the `World` holds it as `world::PhysicsStore` |
+| game | `sim_game::GameState` (`crates/rewrites/sim-game`) | none: records for the results block, game over, timers, the timed block, the save policy and the cluster sets | `sim_game::GAME`; the `World` holds it as `sim_game::GameStore` |
+| activity | `sim_havok::activity::Activity` | the physics activity pool (`0xa0`-byte entries) and its rank list | `sim_havok::activity::ACTIVITY`; `ActivityStore` |
+| sound history | `sim_sound::history::History` | the snd! history bit cells | `sim_sound::history::HISTORY`; `HistoryStore` |
+| screen | `sim_players::screen::ScreenState` | the screen-shake block and four user records, and the recording playbacks pool | `sim_players::screen::SCREEN`; `ScreenStore` |
+| cache | `sim_world::cache::Cache` | the resource cache's entries, placements and requests, its frame and age bounds | `sim_world::cache::CACHE`; `CacheStore` |
+| net | `sim_world::net::Net` | the two timed net levels | `sim_world::net::NET`; `NetStore` |
 | test | `Probe` | one | the unit tests |
+
+### The phase stores
+
+The tick's small phases ([sim-rewrite-tick.md](sim-rewrite-tick.md), "The
+phase stores") keep their state in typed records in the owning crates, each
+a `Record` with a section `VERSION`, a process static, a `Store` and tests
+(`tests.rs` beside it: round trip, the system on typed records, and the
+World's save and restore of the store). The system is pure Rust over the
+record and a typed `Inputs`; what it needs from another subsystem is read at
+the seam, and what it writes there is a named seam write or guest call.
+Retail's layout appears only in `engine::tick_phases`, which imports the
+record before the phase, scatters the owned fields after it, and keeps the
+guest calls in retail's order. The guest's other writers remain, so the
+import runs at every phase; when a writer is ported its seam goes away. No
+phase runs over a `GuestMemory` view of its bytes.
 
 ### The object table
 
@@ -177,6 +199,104 @@ the section plus the machine snapshot, as for the objects. Tests:
 `no_base_is_an_empty_heap_and_a_fault_or_a_foreign_size_is_none`
 (`sim-havok`), `the_world_saves_the_havok_heap_and_restores_it_into_its_heap`
 (`sim-bridge`).
+
+## Systems
+
+A tick phase over the World is a system: a function over `Stores` (the
+`PlayersState`, the `ObjectTable` and the World's `Rng`) and a read-only
+`Env`, the globals retail keeps outside the stores (engine mode and machine,
+the tick rate and count, the display flags, the scenario's switch volumes,
+the tick record's entries). The stores are the truth while the system runs.
+What is still guest code is a seam: a trait whose methods take the stores
+and are async, one guest function each. `crates/rewrites/sim-players/src/system/`
+holds the first two systems, `players_before` and `players_after`
+(`before.rs`, `after.rs`, with the entry record and its leaves in `entry.rs`
+and `leaves.rs`).
+
+`sim_bridge::sim_players` is their adapter. A phase starts by reading the
+stores from the guest (the guest phases before it wrote the arena, so the
+World's copy is stale), the `Env`, and the `Rng` from the seed word
+`[[0x4e7408]]`. Each seam is one guest call: before it the adapter scatters
+the players, the bodies of the objects the system touched
+(`Stores::touched`, `ObjectTable::scatter_body`) and the seed to the guest;
+after it the adapter reads the players back, the whole object table when the
+callee can create, delete or change objects (`ObjectTable::refresh` is the
+per-object form), and the seed into the `Rng`. At the phase's end the
+stores are scattered once more and the World's `Rng` takes the stream's
+state. `engine::sim_tick::Rows::players` is the driver's door to the
+adapter; with none, the guest's bodies run.
+
+Pure leaves run in Rust over typed records: `14d0a0` (`Entry::applies`),
+`14d040` (`Entry::neutral`), `14f6f0` (`entry::apply_flags`), `162c50`
+(`leaves::spectate`), the co-op trio `138820`, `1388a0`, `14cd80`
+(`leaves::coop_game`, `coop_respawns`, `coop_start`), the respawn timer, the
+pick (one `Rng` draw when there are two candidates or more) and `fistp`
+(round to nearest even under the tick's control word, the integer
+indefinite out of range). The seams are:
+
+| Phase | Seam | Guest function |
+|---|---|---|
+| `players_before` | `prologue` | `14d2a0` |
+| | `spawn_ok`, `respawn_a`, `spawn_at`, `spawn_done` | `15dd40`, `14f0f0`, `14f2e0`, `15ed60` |
+| | `coop_walk` | `14cdd0` |
+| | `display_test` | `163b60` |
+| | `hud_flags` | the bytes `[0x547f70..0x547f73]`, written by the adapter |
+| | `no_body`, `user_entry`, `reply_c`, `reply_d` | `150790`, `1e6b00`, `14f820`, `1505f0` |
+| | `may_mark`, `mark`, `client_mark`, `local_mark` | `2259f0`, `2259a0`, `a9400`, `162d00` |
+| `players_after` | `controls`, `holds`, `flag_unit` | `176780`, `cc460`, `b7360` |
+| | `death_reply` | `a7c50`, `19eb30`, `d6660`, `d66d0`, `d7b80` |
+| | `fade`, `fade_clear` | `153bd0`, `153cd0` |
+| | `entity_flags` | `b58c0` for the player's entity (`a7840` inlined) |
+| | `clear_slot_record` | the `0x88`-byte record at `[0x502120]`, written by the adapter |
+| | `timers`, `inside`, `switch` | `1521d0`, `11c470`, `12b850` |
+| | `step`, `slot_step` | `1508e0`, `1e6bd0` |
+
+Tests (`sim-players`, `system/tests.rs`) run each system over stores with
+seams that log their calls: the pick and its single draw, the respawn timer,
+the team copy from the topmost parent, the unit and no-unit paths of the
+record entries, the counters, the death reply, the switch volumes and the
+pending record's age, and each leaf on its own.
+
+## Typed records
+
+A pool's record that mirrors a retail structure is declared once with
+`guest_layout::record!`'s typed form (`crates/hooking/guest-layout/src/record.rs`;
+the design is in [sim-world-design.md](sim-world-design.md), "`record!`").
+The macro generates the type, a getter and `set_` setter per field, an
+`Off` constant per field, `FIELDS`, `UNTYPED`, `Default`, `RecordImage`
+(`from_retail`, `to_retail`) and this crate's `Record`. `sim-world` stays
+free of `guest-layout`: the macro names `::sim_world::Record`, so a crate
+that declares one depends on both.
+
+```rust
+guest_layout::record! {
+    pub struct LightRecord: 0x110, storage = bytes, salt_bytes = 2 {
+        flags @ (field::FLAGS): u8,
+        owner @ (field::OWNER): u32,
+    }
+}
+```
+
+| `storage` | The type holds | Save |
+|---|---|---|
+| `bytes` | `pub bytes: [u8; SIZE]`, retail layout | the bytes after the salt prefix |
+| `fields` | one private Rust field per line | the fields in declaration order |
+
+The getters and setters are the same in both, so a record flips by
+changing the word and nothing that calls it. `salt_bytes = n` leaves a datum
+array's salt prefix to the pool: zero in the record, not saved. Offsets are a
+literal or a parenthesised path to a constant. Declarations are checked at
+compile time: fields stay inside the record, none overlap, and `fields`
+storage fails to compile while any byte is untyped (declare padding as a
+`[u8; n]` field).
+
+`UNTYPED` counts the bytes no field names. `sim-bridge/untyped-bytes.toml`
+holds each record's number, and `untyped_ratchet_does_not_grow`
+(`crates/rewrites/sim-bridge/src/untyped.rs`) fails when one is above its
+line or a record is missing from the file or from the test's list. The lights
+table's `LightRecord` is the first record on `bytes` storage. Tests:
+`a_record_round_trips_any_bytes_in_bytes_storage`,
+`both_storages_give_equal_getters` (`guest-layout`).
 
 ## Rules
 

@@ -46,6 +46,13 @@ crate's tests check for overlaps and bounds.
   `damage` (the damage report `d9640` applies), and `sound` (looping
   sounds, tracks, instances and channel-to-stream links for
   [`audio.loops`](../runtime/agent-api.md)).
+- **Typed records.** `record!` has a second form that owns its state
+  instead of viewing guest memory: `struct Name: SIZE, storage = bytes`
+  (or `fields`), optionally `, salt_bytes = n`, with `name @ offset: Type`
+  lines. It generates getters and setters that read the same in both
+  storages, `FIELDS`, `UNTYPED` and `sim_world::Record`, and implements
+  `RecordImage` (`src/record.rs`). The declaring crate depends on
+  `sim-world`. See [sim-world.md](sim-world.md), "Typed records".
 - **Globals.** `global` is the one table of global addresses; `points`
   re-exports it unchanged. New globals go here.
 - **The guest boundary and the points.** `memory` (`GuestMemory`,

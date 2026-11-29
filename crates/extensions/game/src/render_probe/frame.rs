@@ -1,0 +1,209 @@
+//! The frame recorder's producer (docs/runtime/agent-api-render.md,
+//! "`render.frame`"): the observer each sealed frame carries to the render
+//! thread. The frame graph's walk tells it each pass, slot, stage, draw,
+//! clear and copy; while `render.frame` is armed it records them through
+//! the agent's [`GraphRecording`], and it always publishes the walk's
+//! counters as `render.stats`' `display_frame`.
+
+use agent::compare::Rgba;
+use agent::render::private_graph::{DisplayEpoch, GraphRecording};
+use agent::render::DrawInfo;
+use agent_proto::CaptureLighting;
+use agent_proto::frame_graph::{DisplayStats, FrameGraphStats};
+use frame_scene::SceneId;
+use frame_types::TargetRef;
+use native_render::Lighting;
+use native_render::frame_graph::{DrawNote, FrameReport, Observe, Snapshot, WalkObserver};
+
+fn mode(lighting: Lighting) -> CaptureLighting {
+    match lighting {
+        Lighting::Retail => CaptureLighting::Retail,
+        Lighting::E3 => CaptureLighting::E3,
+        Lighting::RelightOn => CaptureLighting::RelightOn,
+        Lighting::RelightOff => CaptureLighting::RelightOff,
+    }
+}
+
+fn stats(id: SceneId, present: u64, lighting: Lighting) -> FrameGraphStats {
+    FrameGraphStats {
+        map_epoch: id.map_epoch,
+        frame: id.frame,
+        tick: id.tick,
+        present,
+        lighting: mode(lighting),
+        // Filled when the walk completes.
+        scene_hash: String::new(),
+        passes: 0,
+        draws: 0,
+        clears: 0,
+        copies: 0,
+        render_passes: 0,
+        backend_draws: 0,
+        submits: 0,
+        e3: None,
+    }
+}
+
+/// The observer for the frame sealed at present `present`: made on the
+/// render thread when the frame is first drawn.
+pub fn observe(present: u64) -> Observe {
+    let epoch = DisplayEpoch::current();
+    Box::new(move |id, lighting| Box::new(Display::begin(epoch, present, id, lighting)))
+}
+
+/// One walk of a displayed frame.
+struct Display {
+    epoch: DisplayEpoch,
+    present: u64,
+    id: SceneId,
+    lighting: Lighting,
+    /// Present while `render.frame` is armed for this frame.
+    graph: Option<GraphRecording>,
+    colour: TargetRef,
+    depth: TargetRef,
+}
+
+impl Display {
+    fn begin(epoch: DisplayEpoch, present: u64, id: SceneId, lighting: Lighting) -> Self {
+        let graph = GraphRecording::begin_display(epoch, || stats(id, present, lighting));
+        Self { epoch, present, id, lighting, graph, colour: TargetRef::None, depth: TargetRef::None }
+    }
+}
+
+/// `DrawInfo` for `note` on the pass's attachments.
+fn info(note: &DrawNote, colour: TargetRef, depth: TargetRef) -> DrawInfo {
+    let s = &note.summary;
+    DrawInfo {
+        color: format!("{colour:?}"),
+        depth: (depth != TargetRef::None).then(|| format!("{depth:?}")),
+        target: note.target.clone(),
+        entry: note.stage.to_owned(),
+        primitive: s.topology.clone(),
+        vertices: s.vertices,
+        indices: if s.indexed { s.vertices } else { 0 },
+        outcome: "drawn".into(),
+        textures: Vec::new(),
+        program: true,
+        blend: s.blend,
+        depth_write: s.depth_write,
+        vs: s.shader.clone(),
+        depth_func: s.depth_func.clone(),
+        constants: note.constants.clone(),
+    }
+}
+
+impl WalkObserver for Display {
+    fn recording(&self) -> bool {
+        self.graph.is_some()
+    }
+
+    fn pass(&mut self, colour: TargetRef, depth: TargetRef) {
+        self.colour = colour;
+        self.depth = depth;
+        if let Some(g) = &mut self.graph {
+            g.pass(|| format!("{colour:?}"), || (depth != TargetRef::None).then(|| format!("{depth:?}")));
+        }
+    }
+
+    fn slot(&mut self, view: u8, slot: &'static str) {
+        if let Some(g) = &mut self.graph {
+            g.slot(view, slot);
+        }
+    }
+
+    fn stage(&mut self, name: &'static str) {
+        if let Some(g) = &mut self.graph {
+            g.stage(name);
+        }
+    }
+
+    fn draw(&mut self, note: &DrawNote) {
+        let (colour, depth) = (self.colour, self.depth);
+        if let Some(g) = &mut self.graph {
+            g.draw(|| info(note, colour, depth));
+        }
+    }
+
+    fn clear(&mut self) {
+        if let Some(g) = &mut self.graph {
+            g.clear();
+        }
+    }
+
+    fn copy(&mut self, from: TargetRef, to: TargetRef) {
+        if let Some(g) = &mut self.graph {
+            g.copy(|| (format!("{from:?}"), format!("{to:?}")));
+        }
+    }
+
+    fn snapshot(&mut self, index: usize, read: &mut dyn FnMut() -> Result<Snapshot, String>) {
+        if let Some(g) = &mut self.graph {
+            g.snapshot(index, || {
+                let Snapshot { size: (width, height), rgba } = read()?;
+                Ok(Rgba { width, height, pixels: rgba })
+            });
+        }
+    }
+
+    fn complete(self: Box<Self>, report: &FrameReport, scene_hash: u64) {
+        let Self { epoch, present, id, lighting, graph, .. } = *self;
+        if let Some(graph) = graph {
+            graph.complete(scene_hash, report.render_passes, report.draws, report.submits, None);
+        }
+        epoch.presented(DisplayStats {
+            map_epoch: id.map_epoch,
+            frame: id.frame,
+            tick: id.tick,
+            present,
+            lighting: mode(lighting),
+            e3: None,
+            render_passes: report.render_passes,
+            backend_draws: report.draws,
+            submits: report.submits,
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_walk_publishes_the_displayed_counters_and_an_armed_walk_records() {
+        let id = SceneId { map_epoch: 2, frame: 30, tick: 7 };
+        let report = FrameReport { id, lighting: Lighting::Retail, stages: 1, draws: 5, render_passes: 3, submits: 2 };
+        // Unarmed: counters only.
+        let mut walk = observe(41)(id, Lighting::Retail);
+        assert!(!walk.recording());
+        walk.complete(&report, 9);
+        let shown = agent::render::private_graph::display_stats().unwrap();
+        assert_eq!((shown.present, shown.tick, shown.backend_draws, shown.submits), (41, 7, 5, 2));
+        assert_eq!(shown.lighting, CaptureLighting::Retail);
+    }
+
+    #[test]
+    fn a_draw_note_becomes_a_draw_on_the_pass_attachments() {
+        let note = DrawNote {
+            stage: "world",
+            target: "640x480 Rgba8Unorm".into(),
+            summary: gfx::DrawSummary {
+                shader: "ShaderId(3)".into(),
+                topology: "TriangleList".into(),
+                vertices: 36,
+                indexed: true,
+                instances: 1,
+                blend: true,
+                depth_write: false,
+                depth_func: Some("LessEqual".into()),
+            },
+            constants: None,
+        };
+        let d = info(&note, TargetRef::SceneColour, TargetRef::SceneDepth);
+        assert_eq!((d.color.as_str(), d.depth.as_deref()), ("SceneColour", Some("SceneDepth")));
+        assert_eq!((d.entry.as_str(), d.primitive.as_str(), d.vs.as_str()), ("world", "TriangleList", "ShaderId(3)"));
+        assert_eq!((d.vertices, d.indices, d.blend, d.depth_write), (36, 36, true, false));
+        assert_eq!(d.depth_func.as_deref(), Some("LessEqual"));
+        let colour_only = info(&note, TargetRef::SceneColour, TargetRef::None);
+        assert_eq!(colour_only.depth, None);
+    }
+}

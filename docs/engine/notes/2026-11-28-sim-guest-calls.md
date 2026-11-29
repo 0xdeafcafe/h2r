@@ -11,6 +11,10 @@ Rust body owns that address (`sim_objects::BODIES`, `sim_physics::PORTS`,
 `sim_physics::PHYSICS_PORTS`, `sim_seats`); the **Lands on** column says
 which.
 
+A ported small phase keeps its state in a typed World store in its owning
+crate and runs as a system over it; `engine::tick_phases` is its import,
+scatter and seams ([sim-world.md](../sim-world.md), "The phase stores").
+
 ## Per tick, by how often a frame hits them
 
 | Site | Target | What it does | Lands on |
@@ -19,12 +23,12 @@ which.
 | `eng/sim_tick.rs:417` | `682e0` | the update record: zero `0x4048` bytes, gather it (`69260`), flag a mismatch at `[4cf77c]+0x2c` | lifted |
 | `eng/sim_tick.rs:417` | `683a0` | `SIM_UPDATE_APPLY`: the record's actions (theater and co-op hook it) | lifted |
 | `eng/sim_tick.rs:417` | `684e0` | the record's close; may clear the run flag | lifted |
-| `eng/sim_tick.rs:417` | `14d3a0` | phase 1, `players_before` | Rust (`engine::players_before`, its callees in `players_before/leaves.rs` and `calls.rs`); `14f0f0`, `15ed60`, `163b60` and `14f820` are lifted ([players note](2026-11-28-players-phases-map.md)) |
+| `eng/sim_tick.rs:417` | `14d3a0` | phase 1, `players_before` | a system, `sim_players::system::before` (the pure leaves in Rust, the other callees as seams called through `sim_bridge::sim_players`; [players note](2026-11-28-players-phases-map.md)) |
 | `eng/sim_tick.rs:417` | `138db0` | phase 2, `input_random`: in mode 1 with the game running, each of the record's 16 slots whose bit is set in `R+8` steps the shared seed `[[0x4e7408]]` once per its stick code (4 to 10 draws) | **ported**: `engine::tick_phases::input_random` |
-| `eng/sim_tick.rs:417` | `1fb510` | phase 4, `pool_walk_4f5724` | lifted |
+| `eng/sim_tick.rs:417` | `1fb510` | phase 4, `pool_walk_4f5724`: the unit recording playbacks, pool `[4f5724]`; a playing entry decodes its next control frame and applies it to its unit, a finished one restores the unit's flags, runs its end steps and is freed | **ported**: `engine::tick_phases::recording_playback` over `sim_players::screen::Playbacks` |
 | `eng/sim_tick.rs:417` | `20b660` | phase 5, `periodic_sound_walk`: on a local game, every `round((i16) [T+2] * [0x45e028])` ticks, each `snd!` tag whose class keeps a history counts its 5-bit history counter in `[0x51e9ec]` down by one (the tag iterator `122c70` and the history lookup `219430` ported) | **ported**: `engine::tick_phases::sound_history` |
 | `eng/sim_tick.rs:417` | `195ed0` | phase 7, `stats_update`: with the post-game results shown (`0x510ca0` set, `0x510cb1` clear), the results block `0x510cb0` takes the tick's team and player rows, standings and machine rows (`199460`, `161e60`, `1587f0`, `199310`, `83b80`, `75d30` ported with it) | **ported**: `engine::tick_phases::game_results` |
-| `eng/sim_tick.rs:417` | `138c10` | phase 9, `input_record_apply` | lifted |
+| `eng/sim_tick.rs:417` | `138c10` | phase 9, `input_record_apply`: the tick's cluster sets (players', second, active) and the listeners told when one changes | **ported**: `engine::tick_phases::cluster_visibility` over `sim_game::clusters` |
 | `eng/sim_tick.rs:417` | `15c150` | phase 6, `ENGINE_UPDATE`, the game engine | lifted |
 | `eng/sim_tick.rs:417` | `b6f10` | phase 10, objects before physics | Rust (`sim_objects::walks::pre`) |
 | `eng/sim_tick.rs:417` | `1c3d30` | phase 11, `WORLD_PHYSICS` | lifted shell; the Havok step, collide, solve and allocator are Rust ports |
@@ -32,7 +36,7 @@ which.
 | `eng/sim_tick.rs:417` | `b7150` | phase 13, objects final | Rust (`walks::finalize`) |
 | `eng/sim_tick.rs:417` | `2268e0` | phase 14, `game_save_update`: the physics activity pool `[0x51ebfc]` (not the save): each entry over a physics component updates when its body is awake, or counts idle time and is released after `[0x45dc5c]` s; it keeps its squared distance to the nearest player view; the live entries are ranked nearest first into `0x50213c` (`1d1c10`, `30bc40`, `22a560`, `227280`, the quicksort `13de30` with `13e0e0` and `227350` ported) | **ported**: `engine::tick_phases::physics_activity` |
 | `eng/sim_tick.rs:417` | `c1400` | phase 16, the light walk | Rust (`lights::walk`) |
-| `eng/sim_tick.rs:417` | `14d8b0` | phase 18, `players_after` | lifted ([players note](2026-11-28-players-phases-map.md)) |
+| `eng/sim_tick.rs:417` | `14d8b0` | phase 18, `players_after` | a system, `sim_players::system::after` (every callee a seam; [players note](2026-11-28-players-phases-map.md)) |
 | `eng/sim_tick.rs:417` | `1df500` | phase 19, `state_4f55ec_update`: the repeating timers in `[0x4f55ec]` count down; on a timer's last repeat `1df9c0` (ported, with `1dfaa0`) sets the pair's bits in both 16x16 tables and tells the AI | **ported**: `engine::tick_phases::state_4f55ec` |
 | `eng/sim_tick.rs:417` | `138e40` | phase 20, `game_over_check`: on a host or single machine the game-over flag `E+0x1121` follows the players' globals byte (`+4`, or `+5` late in a round); when it first sets, the after-game countdown `E+0x1124` starts and the save-gate counter steps (`1388a0`, `138960`, `123ed0` ported with it); at 0 the byte `0x547f6f` is set | **ported**: `engine::tick_phases::game_over_check` |
 | `eng/sim_tick.rs:417` | `138eb0` | phase 21, `script_globals_step`: once the game is over, the after-game countdown falls; at `[0x45dc0c]` seconds left the sound classes fade once (`188cd0`, `221980`, `strstr`, `2197f0`) | **ported**: `engine::tick_phases::game_over_fade`, callees in `tick_phases::sound_classes` |

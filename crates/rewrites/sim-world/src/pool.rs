@@ -4,7 +4,6 @@
 //! `high_water`, exactly as `datum_new` does, so handles and iteration order
 //! match retail's.
 
-use std::cell::Cell;
 
 use crate::hash::Fnv64;
 use crate::save::{Reader, RestoreError, Writer};
@@ -58,7 +57,9 @@ pub struct Pool<T> {
     next_salt: u16,
     active: u32,
     /// Section hash, cleared by every `&mut` access.
-    hash: Cell<Option<u64>>,
+    /// A `OnceLock`, not a `Cell`, so a pool is `Sync`: a system may hold
+    /// `&` stores across a seam's await.
+    hash: std::sync::OnceLock<u64>,
 }
 
 const SALT_FLOOR: u16 = 0x8000;
@@ -76,7 +77,7 @@ impl<T> Pool<T> {
             free_scan_start: 0,
             next_salt: if seed == SALT_END { SALT_FLOOR } else { seed },
             active: 0,
-            hash: Cell::new(None),
+            hash: std::sync::OnceLock::new(),
         }
     }
 
@@ -96,7 +97,7 @@ impl<T> Pool<T> {
 
     /// Take a slot as `datum_new` does. `None` when the pool is full.
     pub fn alloc(&mut self, value: T) -> Option<Handle> {
-        self.hash.set(None);
+        self.hash = std::sync::OnceLock::new();
         let high = self.slots.len() as u32;
         let mut i = self.free_scan_start;
         let slot = loop {
@@ -130,7 +131,7 @@ impl<T> Pool<T> {
     /// does not match (retail frees whatever is in the slot).
     pub fn free(&mut self, h: Handle) -> Result<T, StaleHandle> {
         self.live(h).ok_or(StaleHandle(h))?;
-        self.hash.set(None);
+        self.hash = std::sync::OnceLock::new();
         let i = u32::from(h.index());
         let slot = &mut self.slots[i as usize];
         slot.salt = 0;
@@ -156,7 +157,7 @@ impl<T> Pool<T> {
     /// Borrowing mutably clears the cached section hash.
     pub fn get_mut(&mut self, h: Handle) -> Option<&mut T> {
         let i = self.live(h)?;
-        self.hash.set(None);
+        self.hash = std::sync::OnceLock::new();
         self.slots[i].value.as_mut()
     }
 
@@ -216,7 +217,7 @@ impl<T> Pool<T> {
             free_scan_start,
             next_salt,
             active,
-            hash: Cell::new(None),
+            hash: std::sync::OnceLock::new(),
         })
     }
 
@@ -253,12 +254,7 @@ impl<T: Record> Pool<T> {
 
     /// The fnv64 of `encode`, cached until the next `&mut` access.
     pub fn section_hash(&self) -> u64 {
-        if let Some(h) = self.hash.get() {
-            return h;
-        }
-        let h = Fnv64::of(&self.encode());
-        self.hash.set(Some(h));
-        h
+        *self.hash.get_or_init(|| Fnv64::of(&self.encode()))
     }
 
     pub fn decode(
@@ -315,7 +311,7 @@ impl<T: Record> Pool<T> {
             free_scan_start,
             next_salt,
             active,
-            hash: Cell::new(None),
+            hash: std::sync::OnceLock::new(),
         })
     }
 }

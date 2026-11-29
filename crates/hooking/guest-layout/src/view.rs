@@ -189,6 +189,35 @@ macro_rules! record {
             }
         }
     };
+    // The typed form (docs/engine/sim-world-design.md, "`record!`"): the
+    // record holds its own state, `storage = bytes` as retail-layout
+    // bytes, `storage = fields` as Rust fields, with the same accessors
+    // either way. `salt_bytes = n` leaves a datum array's salt prefix to
+    // the pool. See `guest_layout::record`.
+    (
+        $(#[$m:meta])*
+        $vis:vis struct $name:ident : $size:literal, storage = bytes $(, salt_bytes = $salt:literal)? {
+            $( $(#[$fm:meta])* $field:ident @ $off:tt : $t:ty ),* $(,)?
+        }
+    ) => {
+        $crate::__record_bytes! {
+            $(#[$m])*
+            $vis struct $name : $size, 0 $( + $salt )?;
+            { $( $(#[$fm])* $field @ $off : $t ),* }
+        }
+    };
+    (
+        $(#[$m:meta])*
+        $vis:vis struct $name:ident : $size:literal, storage = fields {
+            $( $(#[$fm:meta])* $field:ident @ $off:tt : $t:ty ),* $(,)?
+        }
+    ) => {
+        $crate::__record_fields! {
+            $(#[$m])*
+            $vis struct $name : $size;
+            { $( $(#[$fm])* $field @ $off : $t ),* }
+        }
+    };
 }
 
 #[doc(hidden)]

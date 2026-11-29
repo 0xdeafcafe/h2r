@@ -5,8 +5,10 @@
 //! Float rules are `sim-core`'s: `clippy.toml` bans `mul_add`.
 #![deny(clippy::disallowed_methods)]
 
+pub mod cache;
 pub mod ext;
 pub mod hash;
+pub mod net;
 pub mod pool;
 pub mod rng;
 pub mod save;
@@ -38,6 +40,19 @@ pub mod kind {
     pub const EXT: u16 = 10;
     /// The lights datum array (`sim_objects::lights::LightTable`).
     pub const LIGHTS: u16 = 11;
+    /// The game state (`sim_game::GameState`): results, game over, timers,
+    /// the timed block, the save policy and the cluster sets.
+    pub const GAME: u16 = 12;
+    /// The physics activity pool (`sim_havok::activity`).
+    pub const ACTIVITY: u16 = 13;
+    /// The sound tags' history counters (`sim_sound::history`).
+    pub const SOUND_HISTORY: u16 = 14;
+    /// The screen records and the recording playbacks (`sim_players::screen`).
+    pub const SCREEN: u16 = 15;
+    /// The resource cache's requests (`sim_world::cache`).
+    pub const CACHE: u16 = 16;
+    /// The net levels (`sim_world::net`).
+    pub const NET: u16 = 17;
     /// The test store; the one store wave 1 fills.
     pub const PROBE: u16 = 0x100;
 }

@@ -1,26 +1,25 @@
-//! Tick phase 25, `0x225730` (`net_flag_decay`), in Rust: for the first
-//! local user with a player whose `+0x24` is set, two timed levels fall on
-//! the kernel's millisecond clock: the f32 at `0x510a0c` by 1 per
-//! `[0x4cf74c]` ms (under `[0x4cf754]` it clears that player's net byte and
-//! calls `0x18fe9e`), and the count at `0x510a10` by 1 per `[0x4cf750]` ms.
+//! Tick phase 25, `0x225730` (`net_flag_decay`): for the first local user
+//! with a player whose `+0x24` is set, two timed levels fall on the
+//! kernel's millisecond clock.
 //!
-//! The guest body, whole (`0x225730..0x22587f`). `now` is `0x3314b0`'s
-//! `[[0x411690]]` (`KeTickCount`), `P` the player globals `[0x4e8c20]`:
+//! The system is `sim_world::net::Net` (docs/engine/sim-world.md, "The net
+//! store"). This module is its import and scatter, and the seams: the
+//! kernel clock, the local users and their players (the players' memory),
+//! the net byte the low mark clears and the net update `0x18fe9e` (the
+//! network's, a guest call). The guest body is `0x225730..0x22587f`; `now`
+//! is `0x3314b0`'s `[[0x411690]]` (`KeTickCount`), `P` the player globals
+//! `[0x4e8c20]`:
 //!
 //! | Step | Guest |
 //! |---|---|
 //! | 1 | the first user `i` of four with `P+0xc+4i` not -1; none: return |
 //! | 2 | from it on, the first user whose player (`[[0x4e8c24]+0x44] + 0x21c * (index & 0xffff)`) has `+0x24` not -1; none: return |
-//! | 3 | `[0x510a0c] > 0` and `now - [0x502124] > [0x4cf74c]` (unsigned): it falls by `[0x45dbc0]` to no less than 0, `[0x502124] = now`, `[0x510819] = 1`; under `[0x4cf754]`, byte `0x54ed4c + 0xc70 * player[+0x24]` = 0 and `0x18fe9e` (`EDI` = `player[+0x24]`) |
-//! | 4 | `(i32) [0x510a10] > 0` and `now - [0x502128] > [0x4cf750]`: it falls by 1 (to 0 at or under 0), `[0x502128] = now`, `[0x510819] = 1` |
-//! | 5 | `[0x502130] = now` |
-//!
-//! `0x18fe9e` is the player's net record update (`0x54e8e0 + 0xc70 i`,
-//! through `0x18fd94`, `0x54f40` and `0x64840`): the network's, so a guest
-//! call.
+//! | 3 | the level's fall ([`Net::step_level`]); under the low mark, byte `0x54ed4c + 0xc70 * player[+0x24]` = 0 and `0x18fe9e` (`EDI` = `player[+0x24]`) |
+//! | 4 | the count's fall, then `[0x502130] = now` ([`Net::step_count`]) |
 
 use guest_layout::entry::{Cx, EntryError, GuestCall};
 use guest_layout::memory::{GuestMemory, MemFault};
+use sim_world::net::{self, LevelInputs, Net};
 
 /// The phase's guest entry.
 pub const ENTRY: u32 = 0x0022_5730;
@@ -52,8 +51,9 @@ const NET_RECORD: u32 = 0xc70;
 /// return address's own slot.
 const FRAME: u32 = 0x10;
 
-/// The first local user's player with a net index, from step 1 and 2.
-fn player(m: &dyn GuestMemory) -> Result<Option<u32>, MemFault> {
+/// The first local user's player with a net index, from steps 1 and 2: the
+/// net index. A seam into the players' memory.
+fn player_net(m: &dyn GuestMemory) -> Result<Option<u32>, MemFault> {
     let p = m.u32(PLAYERS)?;
     let user = |m: &dyn GuestMemory, i: u32| m.u32(p.wrapping_add(USERS + 4 * i));
     let mut i = None;
@@ -68,8 +68,11 @@ fn player(m: &dyn GuestMemory) -> Result<Option<u32>, MemFault> {
     loop {
         let index = user(m, i)?;
         let record = data.wrapping_add((index & 0xffff).wrapping_mul(PLAYER));
-        if index != u32::MAX && m.u32(record.wrapping_add(NET))? != u32::MAX {
-            return Ok(Some(record));
+        if index != u32::MAX {
+            let net = m.u32(record.wrapping_add(NET))?;
+            if net != u32::MAX {
+                return Ok(Some(net));
+            }
         }
         let mut next = None;
         for k in i + 1..4 {
@@ -85,57 +88,70 @@ fn player(m: &dyn GuestMemory) -> Result<Option<u32>, MemFault> {
     }
 }
 
-/// Step 3: the level's fall; `Some(EDI)` for the net update.
-fn level(m: &mut dyn GuestMemory, now: u32, record: u32) -> Result<Option<u32>, MemFault> {
-    let level = m.u32(LEVEL)?;
-    if !(f32::from_bits(level) > 0.0) {
-        return Ok(None);
-    }
-    if now.wrapping_sub(m.u32(LEVEL_AT)?) <= m.u32(LEVEL_EVERY)? {
-        return Ok(None);
-    }
-    let mut mx = 0x1f80;
-    let fell = simd::subss(&mut mx, u128::from(level), m.u32(ONE)?)
-        .expect("net_flag_decay: masked SSE") as u32;
-    let fell = if f32::from_bits(fell) > 0.0 { fell } else { 0 };
-    let low = m.f32(LEVEL_LOW)?;
-    m.set_u32(LEVEL_AT, now)?;
-    m.set_u32(LEVEL, fell)?;
-    m.set_u8(CHANGED, 1)?;
-    if !(low > f32::from_bits(fell)) {
-        return Ok(None);
-    }
-    let net = m.u32(record.wrapping_add(NET))?;
-    m.set_u8(NET_BYTES.wrapping_add(net.wrapping_mul(NET_RECORD)), 0)?;
-    Ok(Some(m.u32(record.wrapping_add(NET))?))
+/// The levels as the guest holds them.
+pub fn import(m: &dyn GuestMemory) -> Result<Net, MemFault> {
+    Ok(Net {
+        level: m.f32(LEVEL)?,
+        level_at: m.u32(LEVEL_AT)?,
+        count: m.i32(COUNT)?,
+        count_at: m.u32(COUNT_AT)?,
+        changed: m.u8(CHANGED)? != 0,
+        last: m.u32(LAST)?,
+    })
 }
 
-/// Steps 4 and 5.
-fn count(m: &mut dyn GuestMemory, now: u32) -> Result<(), MemFault> {
-    let count = m.i32(COUNT)?;
-    if count > 0 && now.wrapping_sub(m.u32(COUNT_AT)?) > m.u32(COUNT_EVERY)? {
-        let left = count - 1;
-        m.set_u32(COUNT_AT, now)?;
+/// Step 3's writes: the level, its stamp and the changed byte.
+fn scatter_level(m: &mut dyn GuestMemory, n: &Net) -> Result<(), MemFault> {
+    m.set_u32(LEVEL_AT, n.level_at)?;
+    m.set_u32(LEVEL, n.level.to_bits())?;
+    m.set_u8(CHANGED, 1)
+}
+
+/// Step 4's writes: the count and its stamp (and the changed byte when it
+/// fell), then the step's own stamp.
+fn scatter_count(m: &mut dyn GuestMemory, n: &Net, fell: bool) -> Result<(), MemFault> {
+    if fell {
+        m.set_u32(COUNT_AT, n.count_at)?;
         m.set_u8(CHANGED, 1)?;
-        m.set_i32(COUNT, if left <= 0 { 0 } else { left })?;
+        m.set_i32(COUNT, n.count)?;
     }
-    m.set_u32(LAST, now)
+    m.set_u32(LAST, n.last)
 }
 
 /// The phase in the driver.
 pub async fn run(cx: &Cx, reserve: u32, _record: u32) -> Result<(), EntryError> {
-    let (now, record) =
-        cx.read(|m| -> Result<_, MemFault> { Ok((m.u32(m.u32(CLOCK)?)?, player(m)?)) })?;
-    let Some(record) = record else { return Ok(()) };
-    if let Some(net) = cx.write(|m| level(m, now, record))? {
-        cx.call(
-            GuestCall::new(NET_UPDATE)
-                .reserve(reserve.wrapping_add(FRAME))
-                .edi(net),
-        )
-        .await?;
+    let (now, player) =
+        cx.read(|m| -> Result<_, MemFault> { Ok((m.u32(m.u32(CLOCK)?)?, player_net(m)?)) })?;
+    let Some(player) = player else { return Ok(()) };
+    let (mut state, every, low, one) = cx.read(|m| -> Result<_, MemFault> {
+        Ok((
+            import(m)?,
+            m.u32(LEVEL_EVERY)?,
+            m.f32(LEVEL_LOW)?,
+            m.f32(ONE)?,
+        ))
+    })?;
+    if let Some(under) = state.step_level(LevelInputs {
+        now,
+        every,
+        low,
+        one,
+    }) {
+        cx.write(|m| scatter_level(m, &state))?;
+        if under {
+            cx.write(|m| m.set_u8(NET_BYTES.wrapping_add(player.wrapping_mul(NET_RECORD)), 0))?;
+            cx.call(
+                GuestCall::new(NET_UPDATE)
+                    .reserve(reserve.wrapping_add(FRAME))
+                    .edi(player),
+            )
+            .await?;
+        }
     }
-    cx.write(|m| count(m, now))?;
+    let count_every = cx.read(|m| m.u32(COUNT_EVERY))?;
+    let fell = state.step_count(now, count_every);
+    cx.write(|m| scatter_count(m, &state, fell))?;
+    *net::lock(&net::NET) = state;
     Ok(())
 }
 
@@ -209,6 +225,35 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn the_first_player_with_a_net_index_is_the_seam() {
+        let g = guest(4.0, 3);
+        assert_eq!(player_net(&g).unwrap(), Some(1));
+        let mut g = guest(4.0, 3);
+        g.put_u32(D + 5 * PLAYER + NET, u32::MAX);
+        assert_eq!(player_net(&g).unwrap(), None);
+        let mut g = FakeGuest::new();
+        idle(&mut g);
+        assert_eq!(player_net(&g).unwrap(), None);
+    }
+
+    #[test]
+    fn the_levels_import_from_their_addresses() {
+        let mut g = guest(4.0, 3);
+        g.put_u8(CHANGED, 2).put_u32(LAST, 77);
+        assert_eq!(
+            import(&g).unwrap(),
+            Net {
+                level: 4.0,
+                level_at: 9_000,
+                count: 3,
+                count_at: 9_800,
+                changed: true,
+                last: 77
+            }
+        );
+    }
+
+    #[test]
     fn no_user_does_nothing() {
         let mut g = FakeGuest::new();
         g.map(STACK - 0x8000, 0x10000).map(LAST & !0xfff, 0x1000);
@@ -220,16 +265,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn no_player_with_a_net_index_does_nothing() {
-        let mut g = guest(4.0, 3);
-        g.put_u32(D + 5 * PLAYER + NET, u32::MAX);
-        let r = tick(g);
-        assert!(r.calls.is_empty());
-        assert_eq!(r.guest.u32(LAST).unwrap(), 0);
-    }
-
-    #[test]
-    fn both_levels_fall_on_the_clock() {
+    fn both_levels_scatter_after_the_clock() {
         let r = tick(guest(4.0, 3));
         assert!(r.calls.is_empty(), "3 is not under 2");
         let g = &r.guest;
@@ -245,7 +281,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn under_the_low_mark_the_net_update_runs() {
+    fn under_the_low_mark_the_net_byte_clears_and_the_update_is_called() {
         let r = tick(guest(1.5, 1));
         assert_eq!(
             r.calls

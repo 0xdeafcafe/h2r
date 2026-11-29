@@ -22,7 +22,7 @@
 //!   program for classification 1 ([`implementation`]).
 //! - The draw `0x0004e260`, once per placement: `TwoSidedLighting` on,
 //!   `c[53]` = (`[0x0052598c + 4·lod]`, `[0x00525998 + 4·lod]`, 0, 1), the
-//!   set's vertex stream (set `+0x34`) and the shader's pass; then for each
+//!   set's vertex stream and the shader's pass; then for each
 //!   of the placement's instances (`placement +8` first, `+0xa` count,
 //!   in the geometry record's instance block `[record +0x28]`: `+0`
 //!   count, `+4` base, `0x18` bytes each) that names a model with indices,
@@ -146,24 +146,17 @@ pub const CLASSIFICATION_PROGRAM_SIZE: u32 = 0xc;
 /// (`0x0001c590` with 1).
 pub const DECORATOR_CLASSIFICATION: u32 = 1;
 
-/// The set's index buffer (`+0x28` count, `+0x2c` the u16 indices) and
-/// vertex stream (`+0x34`, a vertex buffer descriptor: byte `+0` its
-/// stream type, byte `+1` the stride, `+8` the byte offset, `+0x10` the
-/// D3D vertex buffer), as the draw binds them (`0x0004e458`..
-/// `0x0004e47a`: `0x0001c620`, then `SetVertexShaderInput` through
-/// `0x0001c710`).
-pub const SET_INDEX_COUNT: u32 = 0x28;
-pub const SET_INDICES: u32 = 0x2c;
-pub const SET_STREAM: u32 = 0x34;
+/// A vertex buffer descriptor's fields, as the draw binds a stream
+/// (`0x0004e458`..`0x0004e47a`: `0x0001c620`, then `SetVertexShaderInput`
+/// through `0x0001c710`): byte `+0` its stream type, byte `+1` the stride
+/// ([`STREAM_STRIDE`]), `+8` the byte offset, `+0x10` the D3D vertex
+/// buffer ([`STREAM_BUFFER`]). The set's own geometry is read from its tag
+/// (`native_render::decorators_load::load_set_geometry`), not from here.
 pub const STREAM_STRIDE: u32 = 1;
-pub const STREAM_OFFSET: u32 = 8;
 pub const STREAM_BUFFER: u32 = 0x10;
 /// A D3D resource's `Data` (`+4`): a physical address, read through the
 /// contiguous mapping `0x80000000 | (data & 0x0fffffff)`.
 pub const RESOURCE_DATA: u32 = 4;
-/// Most indices a set may have, and most vertex bytes read for it.
-pub const MAX_SET_INDICES: u32 = 1 << 20;
-pub const MAX_SET_VERTEX_BYTES: u32 = 16 << 20;
 
 /// Where the draw's constants are (the executable's read-only data).
 pub mod constant {
@@ -534,59 +527,6 @@ impl SetGeometry {
     pub fn vertex_count(&self) -> usize {
         self.vertices.len().checked_div(usize::from(self.stride)).unwrap_or(0)
     }
-}
-
-/// `len` bytes at `addr`, read a word at a time.
-fn bytes(mem: &dyn GuestRead, addr: u32, len: u32) -> Result<Vec<u8>, Refusal> {
-    let start = addr & !3;
-    let end = addr.checked_add(len).ok_or(Refusal::Unread)?;
-    let mut out = Vec::with_capacity(len as usize + 8);
-    let mut at = start;
-    while at < end {
-        out.extend_from_slice(&word(mem, at, 0)?.to_le_bytes());
-        at = at.checked_add(4).ok_or(Refusal::Unread)?;
-    }
-    let skip = (addr - start) as usize;
-    Ok(out[skip..skip + len as usize].to_vec())
-}
-
-/// The geometry of the set with tag datum `set`, read from where the
-/// draw reads it. The vertex count is one past the largest index. The
-/// caller checks the set's geometry is resident first ([`read`] does).
-pub fn set_geometry(mem: &dyn GuestRead, set: u32) -> Result<SetGeometry, Refusal> {
-    set_geometry_with(mem, set, |addr, len| bytes(mem, addr, len))
-}
-
-/// As [`set_geometry`], using the caller's bulk read for the two resident
-/// streams. Both reads complete on the guest thread before the snapshot
-/// is handed to a worker.
-pub fn set_geometry_with(
-    mem: &dyn GuestRead, set: u32, mut read: impl FnMut(u32, u32) -> Result<Vec<u8>, Refusal>,
-) -> Result<SetGeometry, Refusal> {
-    let def = definition(mem, set).ok_or(Refusal::Unread)?;
-    let count = word(mem, def, SET_INDEX_COUNT)?;
-    if count > MAX_SET_INDICES {
-        return Err(Refusal::Unread);
-    }
-    let index_bytes = 2 * count;
-    let raw = read(word(mem, def, SET_INDICES)?, index_bytes)?;
-    if raw.len() != index_bytes as usize {
-        return Err(Refusal::Unread);
-    }
-    let indices: Vec<u16> = raw.as_chunks::<2>().0.iter().map(|b| u16::from_le_bytes([b[0], b[1]])).collect();
-    let stream = word(mem, def, SET_STREAM)?;
-    let stream_type = byte(mem, stream, 0)?;
-    let stride = byte(mem, stream, STREAM_STRIDE)?;
-    let offset = word(mem, stream, STREAM_OFFSET)?;
-    let buffer = word(mem, stream, STREAM_BUFFER)?;
-    let data = 0x8000_0000 | (word(mem, buffer, RESOURCE_DATA)? & 0x0fff_ffff);
-    let vertex_count = indices.iter().map(|&i| u32::from(i) + 1).max().unwrap_or(0);
-    let len = vertex_count.checked_mul(u32::from(stride)).filter(|&n| n <= MAX_SET_VERTEX_BYTES).ok_or(Refusal::Unread)?;
-    let vertices = read(data.checked_add(offset).ok_or(Refusal::Unread)?, len)?;
-    if vertices.len() != len as usize {
-        return Err(Refusal::Unread);
-    }
-    Ok(SetGeometry { stream_type, stride, vertices, indices })
 }
 
 /// The tag definition of datum `datum`.
@@ -993,49 +933,6 @@ pub(crate) mod tests {
             m.w(0x0063_0000 + 0x10 * 2, group);
             assert_eq!(implementation(&m, 0xe500_0002, 3, 3, 1), Err(Refusal::Virtual));
         }
-    }
-
-    #[test]
-    fn a_sets_geometry_is_its_indices_and_the_vertices_they_name() {
-        const TAGS: u32 = 0x0063_0000;
-        const SET: u32 = 0x0067_0000;
-        const INDICES: u32 = 0x0067_1002;
-        const STREAM: u32 = 0x0067_2000;
-        const BUFFER: u32 = 0x0067_3000;
-        const DATA: u32 = 0x0067_4000;
-        let mut m = Mem::default();
-        m.w(TAG_TABLE, TAGS);
-        m.w(TAGS + 0x10 * 5 + 8, SET);
-        m.w(SET + SET_INDEX_COUNT, 3);
-        m.w(SET + SET_INDICES, INDICES);
-        // Indices 2, 0, 1 from an address two bytes into a word.
-        m.w(INDICES - 2, 2 << 16);
-        m.w(INDICES + 2, 1 << 16);
-        m.w(STREAM, 0x0000_0617); // type 0x17, stride 6
-        m.w(STREAM + STREAM_OFFSET, 2);
-        m.w(STREAM + STREAM_BUFFER, BUFFER);
-        // Physical: the contiguous mapping adds the top bit back.
-        m.w(BUFFER + RESOURCE_DATA, DATA & 0x0fff_ffff);
-        for n in 0..6u32 {
-            m.w(0x8000_0000 | (DATA + 4 * n), 0x0403_0201 + 0x0404_0404 * n);
-        }
-        m.w(SET + SET_STREAM, STREAM);
-        let g = set_geometry(&m, 0xe000_0005).unwrap();
-        assert_eq!((g.stream_type, g.stride), (0x17, 6));
-        assert_eq!(g.indices, [2, 0, 1]);
-        assert_eq!(g.vertex_count(), 3);
-        // From byte 2 of the data: 3, 4, then the next words' bytes.
-        assert_eq!(g.vertices, (3..21).collect::<Vec<u8>>());
-        let mut reads = Vec::new();
-        let snapshot = set_geometry_with(&m, 0xe000_0005, |at, len| {
-            reads.push((at, len));
-            bytes(&m, at, len)
-        }).unwrap();
-        assert_eq!(snapshot, g);
-        assert_eq!(reads, [(INDICES, 6), (0x8000_0000 | (DATA + 2), 18)]);
-        assert_eq!(set_geometry_with(&m, 0xe000_0005, |_, _| Ok(Vec::new())), Err(Refusal::Unread));
-        m.w(SET + SET_INDEX_COUNT, MAX_SET_INDICES + 1);
-        assert_eq!(set_geometry(&m, 0xe000_0005), Err(Refusal::Unread));
     }
 
     #[test]

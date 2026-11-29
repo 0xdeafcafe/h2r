@@ -99,7 +99,9 @@ fn entry_depth(m: &dyn GuestMemory, position: [f32; 3], radius: Option<f32>) -> 
     let depth = 0.0 - ((z * fz + y * fy) + x * fx);
     let depth = radius.map_or(depth, |radius| depth - radius);
     if !depth.is_finite() {
-        return Err(Refusal::Unsupported);
+        return Err(Refusal::Unsupported(UnsupportedRefusal::EntryDepth {
+            bits: depth.to_bits(),
+        }));
     }
     Ok(depth)
 }

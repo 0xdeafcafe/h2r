@@ -14,6 +14,9 @@
 //! the views read the offsets `guest_layout` names.
 #![deny(clippy::disallowed_methods)]
 
+pub mod screen;
+pub mod system;
+
 use guest_layout::datum_array::DatumArray;
 use guest_layout::player::Player;
 use guest_layout::{Fault, Mem, MemMut, Off};
