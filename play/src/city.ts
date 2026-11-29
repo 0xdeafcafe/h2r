@@ -11,7 +11,7 @@ import { loadMenuCarrier } from "./menuCarrier";
 import { magereBrug } from "./menuBridge";
 import { loadCentraal, maskCentraalRoofs } from "./centraal";
 import { createMenuEffects } from "./menuEffects";
-import { CARRIER_CENTRE } from "./menuFlight";
+import { frameCarrier } from "./menuFlight";
 import { WATER } from "./water";
 import { overcast } from "./overcast";
 
@@ -346,13 +346,7 @@ export function startCity(canvas: HTMLCanvasElement, events: CityEvents = {}): C
     const p = track.pose(t);
     camera.position.copy(place(p, eye));
     place(p.look, target);
-    // Lift the gaze on the northbound approach to Magere Brug. Ease it
-    // back toward the route before the camera passes under the carrier.
-    const distance = CARRIER_CENTRE.z - eye.z;
-    const river = 1 - THREE.MathUtils.smoothstep(Math.abs(eye.x - CARRIER_CENTRE.x), 180, 420);
-    const approach = THREE.MathUtils.smoothstep(distance, 180, 430)
-      * (1 - THREE.MathUtils.smoothstep(distance, 690, 930)) * river;
-    target.lerp(CARRIER_CENTRE, approach * 0.65);
+    frameCarrier(eye, target);
     camera.lookAt(target);
     // rotateZ turns the camera anticlockwise as seen from behind it, which
     // is a bank to the left.
