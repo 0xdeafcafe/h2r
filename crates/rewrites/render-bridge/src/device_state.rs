@@ -75,7 +75,6 @@ pub const RENDER_STATE_SETTERS: &[(u32, u32)] = &[
     (0x003f_5bf0, 140), // BackFillMode
     (0x003f_5c10, 141), // TwoSidedLighting
     (0x003f_5c70, 137), // VertexBlend
-    (0x003f_5cc0, 136), // PSTextureModes
 ];
 
 /// A setter's store.
@@ -237,7 +236,6 @@ mod tests {
             (0x003f_54f0, 0x0040_76d4),
             (0x003f_5990, 0x0040_772c),
             (0x003f_5c70, 0x0040_76bc),
-            (0x003f_5cc0, 0x0040_76b8),
         ] {
             let Some(Setter::RenderState { slot }) = setter(entry) else { panic!("{entry:#x}") };
             assert_eq!(render_state(slot), addr, "{entry:#x}");

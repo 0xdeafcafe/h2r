@@ -115,7 +115,7 @@ these per caller with every stage on: the column "Count" says what exists.
 | Alternate view `0x0002c790` (`0x0002c863`, `0x0002c884`, `0x0002c889`), fallback view `0x002232a0` | whatever its scene and UI draw | alternate scene layers 1, 5 and 2 from the layer plan, layer 3 from the world and sorted object stages, first-person layers at their own calls | view setup and finish, refused items | none |
 | Target selection `0x0001cd30` (five base sites `0x0002bde2` to `0x0002bfe3`), clears `0x00014b60` | binds, clears | attachment loads and clipped rectangle plans up to eight rectangles, device binds and title-surface reference transactions | longer rectangle lists, final resource destruction, the viewport reset | none |
 | Frame end `0x00013b90`, `0x00013cd0`; present `0x00013f10` | a target copy and composite (with a screen effect only), the stage, index and shader resets, `Swap` | the tail and the resets cut with the frame ([render-loop.md](render-loop.md#one-frame)); the freeze frame's producer: its copy an overlay hold kept across frames, its composite an overlay quad ([retire-d3d-display.md](retire-d3d-display.md#the-frame-tail)); a frame with no carried slot's present, in the frame step and the three frame loops ([retire-d3d-display.md](retire-d3d-display.md#the-final-display)) | none of the tail; a kept frame's present. No caller asks the present's readback | `publish_*`, `frame_tail_*` |
-| Outside the render call: boot, the resource caches, the sim | `CreateDevice`, `AddRef`, `Release`, `IsBusy`, `BlockOnResource`, fences | none | all of it; about 0.1 call a frame from the sim [d] | 0.1 a frame [d] |
+| Outside the render call: boot, the resource caches, the sim | `CreateDevice`, `Release`, `IsBusy`, `BlockOnResource`, fences, `KickOff` (`AddRef` is a gap: its callers are Rust) | none | all of it; about 0.1 call a frame from the sim [d] | 0.1 a frame [d] |
 
 `screen_effects`, `colour_pass`, `screen_effect` and `fade` are partial. Each guest producer still runs. Entries inside a colour pass or an individual screen effect count toward that child, so the outer `screen_effects` row excludes those entries. The display gamma ramp belongs to the frame tail.
 
@@ -230,7 +230,7 @@ classified readers, 73 read run state and 30 start from it.
 | Text | glyph decode `0x0001f5c0`, the glyph cache, one quad per glyph | Rust shaping from the font data ([fonts.md](../formats/fonts.md)) into the renderer's own atlas, one draw per run | not built |
 | Movies | `0x00156040`'s blit and quad, `BinkCopyToBuffer` | the decoder's host frame goes to the renderer as an overlay item; no guest texture is locked | built with the native renderer ([retire-d3d-display.md](retire-d3d-display.md#movies)); the guest creates and releases its texture |
 | Loading, fade, bars | `0x000289e0`, `0x00040890`, `0x00052ce7` | draw-list items from the same state words the guest reads | the fade made in Rust ([native-menus-overlay.md](native-menus-overlay.md#the-fade-in-rust)); the other draws taken at their producers onto the overlay with the guest's combiner, blend and blend constant at the draw: the bars with the combiner they inherit, the loading screen's bitmaps and spinner ([native-post-hud.md](native-post-hud.md#the-fade-the-bars-and-the-loading-screen)); `scene_extract::ui`'s typed `UiFrame` draws are not filled from them |
-| Final display | `0x00013b90`, `0x00013cd0`, `0x00013f10`, `Swap` | the publish. Vblank, the logical frame wait and the gamma ramp move out of `d3d` into the frame step; the screenshot readback becomes a `RenderFeedback` message | the frame step `0x00223240` is Rust; a frame with no carried slot is published from the scene with the frame step's ramp and a counted swap, and one with a carried slot keeps the guest's present, counted by slot ([retire-d3d-display.md](retire-d3d-display.md#the-final-display)); the frame tail is Rust over the overlay ([retire-d3d-display.md](retire-d3d-display.md#the-frame-tail)) |
+| Final display | `0x00013b90`, `0x00013cd0`, `0x00013f10` | the publish. Vblank, the logical frame wait and the gamma ramp move out of `d3d` into the frame step; the screenshot readback becomes a `RenderFeedback` message | the frame step `0x00223240` is Rust; a frame with no carried slot is published from the scene with the frame step's ramp and a counted swap, and no guest `Swap` runs (it is a gap) ([retire-d3d-display.md](retire-d3d-display.md#the-final-display)); the frame tail is Rust over the overlay ([retire-d3d-display.md](retire-d3d-display.md#the-frame-tail)) |
 
 The HUD, the UI, text, movies, loading and the fade share one typed
 stage, `frame_scene::Overlay` (`FrameScene::overlay`): an ordered list of
@@ -438,6 +438,22 @@ weapon and vehicle, with `scene_kept_overlay_*` read beside each.
 - **Hosts.** `h2host`, `uwp-host` and sim mode install `d3d` over a
   recording backend to answer the game's non-render calls. R11 changes
   what they link.
+
+## Guest D3D entries that still answer
+
+`render_bridge::guest_entries` overrides 88 retail entries. 48 are gaps
+(a call panics with its name and caller), among them `Swap`,
+`PersistDisplay`, the device teardown, `AddRef`, `BlockOnTime`,
+`SetShaderConstantMode` and `SetRenderState_PSTextureModes`: every guest
+caller of those is Rust or has no caller. 40 still answer, each because a
+guest function that runs still calls it ([d3d-entries.md](d3d-entries.md)):
+
+| Entries | Guest callers still running | To retire |
+|---|---|---|
+| 34 `SetRenderState_*` / `SetTextureState_*` stores (`device_state`) | the shader draw state `0x17b60`, `0x18ee0`, `0x1a170`, the UI and shadow draws (`0x222d0`, `0x25e50`, `0x29080`, ...) that read the arrays back | each draw's native stage owns its state; then the setter becomes a gap |
+| `Release`, `IsBusy`, `BlockOnResource` | cache code `0x17d2a0`, `0x1db90`, `0x12d1a0`, `0x12d200`, `0x223d80`, `0x1d5e0`, `0x223e00`, `0x1568d0` | the caches' refcounts and fences in Rust |
+| `SetFence`, `KickOff` | the draw code (`0x15ec0`, `0x34420`, ...), the cache allocators' kicks | the same, and the draws |
+| `SetPalette` | `0x15b70`, `0x15c90`, `0x445d0` | the palette cache bind in Rust |
 
 ## Not verified
 

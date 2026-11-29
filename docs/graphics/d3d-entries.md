@@ -12,11 +12,19 @@ whether a signature identified the function. Unmatched ones are named by
 what they do; names with an address in them are descriptive only. Status is
 "store" (the setter's state slot is written, nothing pushed; see
 [Render-state and texture-state setters](#render-state-and-texture-state-setters)),
-"seal" (`Swap`: the frame step's seal, `frame_wait::swapped`), "answer"
-(answers with no device: resources, fences, `KickOff`, the teardown,
-`PersistDisplay`; no device is made), "gap" (panics with its name and caller; its callers'
-draws belong to native stages) or "native" (not overridden; the original
-runs).
+"answer" (answers with no device, because a guest caller that is not
+Rust yet reaches it: the resource caches' `Release`, `IsBusy`,
+`BlockOnResource`, `SetFence` and `KickOff`, and `SetPalette`; no device is
+made), "gap" (panics with its name and caller; its callers' draws belong to
+native stages, or its callers are Rust) or "native" (not overridden; the
+original runs).
+
+An entry is a gap once every guest function that calls it is Rust
+(`replaces_guest`) or has no running caller. `Swap` is one: its callers
+`0x12420` and `0x13f10` are Rust, and the frame step seals the frame
+(`scene_step::seal`, `frame_wait::swapped` from the frame loops' present).
+The unit test `a_gap_entry_has_only_replaced_callers` pins each such gap to
+its Rust callers.
 
 The callers that still reach a gap are in
 [notes/2026-11-28-d3d-live-callers.md](notes/2026-11-28-d3d-live-callers.md).
@@ -54,6 +62,7 @@ The notes under the table record what each retail body does.
 | `0x3f5bf0` | `D3DDevice_SetRenderState_BackFillMode` | yes | stdcall(Value); ret 4; guest slot 140 | 7 / 3 | store |
 | `0x3f5c10` | `D3DDevice_SetRenderState_TwoSidedLighting` | yes | stdcall(Value); ret 4; guest slot 141 | 11 / 5 | store |
 | `0x3f5c70` | `D3DDevice_SetRenderState_VertexBlend` | yes | stdcall(Value); ret 4; guest slot 137 | 9 / 4 | store |
+| `0x3f5cc0` | `D3DDevice_SetRenderState_PSTextureModes` | yes | stdcall(Value); ret 4; guest slot 136 | 0 / 0 | gap (no caller: game code writes slot 136 and device `+0x790` itself) |
 | `0x3f5cf0` | `D3DDevice_SetRenderState_Simple` | no | ECX = push header (`1 << 18 \| method`), EDX = value; ret | 291 / 62 | store |
 | `0x3f5d20` | `D3DDevice_SetTextureState_TexCoordIndex` | no | ESI = stage, [esp+4] = value; ret 4 | 11 / 4 | store |
 | `0x3f5e30` | `D3DDevice_SetTextureState_BumpEnv` | yes | EAX = stage, stack (Type, Value); ret 8 | 15 / 4 | store |
@@ -64,7 +73,7 @@ The notes under the table record what each retail body does.
 | `0x3f6840` | `D3D_UpdateProjectionViewportTransform` | yes | no args | 18 / 18 | gap |
 | `0x3f6c60` | `D3DDevice_LoadVertexShaderProgram` | yes | stdcall(pFunction, Address); ret 8 | 1 / 1 | gap |
 | `0x3f6cf0` | `D3DDevice_SelectVertexShaderDirect` | yes | EAX = Address, ECX = pVAF; ret | 1 / 1 | gap |
-| `0x3f6e10` | `D3DDevice_SetShaderConstantMode` | yes | EAX = mode; ret | 1 / 1 | gap |
+| `0x3f6e10` | `D3DDevice_SetShaderConstantMode` | yes | EAX = mode; ret | 1 / 1 | gap (its caller `0x12560` is Rust) |
 | `0x3f6f40` | `D3D transform/viewport push (0x3f6f40)` | no | ESI = device; returns EAX = new put when it pushes, else the shader object `[ESI+0x794]` | 18 / 18 | gap |
 | `0x3f71d0` | `D3DDevice_SetVertexShaderConstant1` | yes | ECX = Register + 96, EDX = pConstantData; ret | 12 / 5 | gap |
 | `0x3f7230` | `D3DDevice_SetVertexShaderConstant1Fast` | yes | ECX = Register + 96, EDX = pConstantData; ret | 6 / 6 | gap |
@@ -77,22 +86,22 @@ The notes under the table record what each retail body does.
 | `0x3f7b30` | `D3DDevice_SetRenderTarget (same size, 0x3f7b30)` | no | [esp+4] = target, EBX = depth/stencil; ret 4 | 1 / 1 | gap |
 | `0x3f8100` | `D3DDevice_SetViewport` | yes | stdcall(pViewport); ret 4 | 3 / 2 | gap |
 | `0x3f8320` | `D3DDevice_SetTexture` | yes | EAX = Stage, [esp+4] = pTexture; ret 4 | 2 / 2 | gap |
-| `0x3f84d0` | `D3DDevice_SetPalette` | yes | EAX = Stage, [esp+4] = pPalette; ret 4 | 7 / 4 | gap |
+| `0x3f84d0` | `D3DDevice_SetPalette` | yes | EAX = Stage, [esp+4] = pPalette; ret 4 | 7 / 4 | answer (callers `0x15b70`, `0x15c90`, `0x445d0` still run: the native draws read the game's palette cache) |
 | `0x3f85d0` | `D3DDevice_EndVisibilityTest` | yes | EAX = index; returns EAX = 0; ret | 1 / 1 | gap |
 | `0x3f8630` | `D3DDevice_GetVisibilityTestResult` | no | EAX = index, EDX = ULONGLONG* timestamp (optional), [esp+4] = UINT* count; returns EAX = 0 or `D3DERR_TESTINCOMPLETE`; ret 4 | 2 / 2 | gap |
 | `0x3f8760` | `D3DDevice_SetScissors` | yes | stdcall(Count, Exclusive, pRects); ret 0xC | 3 / 3 | gap |
-| `0x3f8ad0` | `D3DDevice_PersistDisplay` | yes | no args; returns EAX = HRESULT | 1 / 1 | answer |
+| `0x3f8ad0` | `D3DDevice_PersistDisplay` | yes | no args; returns EAX = HRESULT | 1 / 1 | gap (its caller `0x22376b` is `display::display_persist`) |
 | `0x3f8c70` | `D3D display/flicker filter (0x3f8c70)` | no | ESI = filter | 1 / 1 | gap |
 | `0x3f8cc0` | `D3DDevice_SetStipple` | no | stdcall(pPattern), copies 32 dwords to device+0x197C, pushes method 0x1480; ret 4 | 9 / 9 | gap |
-| `0x3f9d00` | `D3DDevice_Swap` | yes | EAX = Flags (0 = COPY \| FINISH); returns EAX = swap count; ret | 2 / 2 | seal |
+| `0x3f9d00` | `D3DDevice_Swap` | yes | EAX = Flags (0 = COPY \| FINISH); returns EAX = swap count; ret | 2 / 2 | gap (callers `0x12420` and `0x13f10` are Rust: [Start-up and shutdown](#start-up-and-shutdown)) |
 | `0x3f9df0` | `D3DDevice_SetBackBufferScale` | yes | stdcall(x, y); ret 8 | 2 / 1 | gap |
 | `0x3f9fc0` | `D3DDevice_Clear` | yes | stdcall(Count, pRects, Flags, `Color`, Z, Stencil); ret 0x18 | 7 / 7 | gap |
 | `0x3fa3d0` | `D3DDevice_SetPixelShader` | yes | EAX = Handle; ret | 29 / 25 | gap |
-| `0x3fa680` | `D3D_SetFence` | yes | stdcall(Type); returns EAX = fence; ret 4 | 9 / 9 | answer |
-| `0x3fa970` | `D3D_BlockOnTime` | yes | 2 stack args; ret 8 (no-op: the host GPU is synchronous) | 1 / 1 | answer |
+| `0x3fa680` | `D3D_SetFence` | yes | stdcall(Type); returns EAX = fence; ret 4 | 9 / 9 | answer (draw code `0x15ec0`, `0x1ef70`, `0x34420`, ... still runs) |
+| `0x3fa970` | `D3D_BlockOnTime` | yes | 2 stack args; ret 8 (no-op: the host GPU is synchronous) | 1 / 1 | gap (its caller `0x1d3f0` is Rust) |
 | `0x3faae0` | `D3D_MakeRequestedSpace` | yes | [esp+4] = MinimumSpace, EAX = RequestedSpace; returns EAX = put; ret 4 | 199 / 53 | gap |
-| `0x3fac30` | `CDevice_KickOff` | yes | no args; EDX live across the call; ret | 17 / 16 | answer |
-| `0x3fad50` | `D3D_BlockOnResource` | yes | EAX = pResource; ret (no-op: the host GPU is synchronous) | 10 / 8 | answer |
+| `0x3fac30` | `CDevice_KickOff` | yes | no args; EDX live across the call; ret | 17 / 16 | answer (the cache allocators' kicks still run) |
+| `0x3fad50` | `D3D_BlockOnResource` | yes | EAX = pResource; ret (no-op: the host GPU is synchronous) | 10 / 8 | answer (`0x1d5e0`, `0x12d200`, `0x1568d0`, `0x223e00` still run) |
 | `0x3fae10` | `D3D BeginPush (0x3fae10)` | no | ESI = dword count; returns EAX = put; ret | 1 / 1 | native |
 | `0x3faed0` | `D3DDevice_DrawVertices` | yes | EAX = VertexCount, ECX = StartVertex, [esp+4] = PrimitiveType; ret 4 | 3 / 3 | gap |
 | `0x3fafa0` | `D3DDevice_DrawIndexedVertices` | yes | stdcall(PrimitiveType, VertexCount, pIndexData); ret 0xC | 8 / 5 | gap |
@@ -104,11 +113,11 @@ The notes under the table record what each retail body does.
 | `0x3fb440` | `D3DDevice_Begin` | yes | stdcall(PrimitiveType); ret 4 | 11 / 9 | gap |
 | `0x3fb480` | `D3DDevice_End` | yes | no args; ret | 21 / 17 | gap |
 | `0x3fb520` | `D3D_DestroyResource` | yes | EDI = resource; ret | 1 / 1 | native (after the device's part) |
-| `0x3fb600` | `D3DResource_AddRef` | yes | stdcall(this); returns EAX = new count; ret 4 | 6 / 3 | answer |
-| `0x3fb640` | `D3DResource_Release` | yes | stdcall(this); returns EAX = new count; ret 4 | 14 / 7 | answer |
-| `0x3fb710` | `D3DResource_IsBusy (0x3fb710)` | no | ECX = resource; returns EAX = busy (0/1) | 7 / 5 | answer |
+| `0x3fb600` | `D3DResource_AddRef` | yes | stdcall(this); returns EAX = new count; ret 4 | 6 / 3 | gap (callers `0x13d80`, `0x13f10`, `0x14600` are Rust) |
+| `0x3fb640` | `D3DResource_Release` | yes | stdcall(this); returns EAX = new count; ret 4 | 14 / 7 | answer (`0x17d2a0` still runs) |
+| `0x3fb710` | `D3DResource_IsBusy (0x3fb710)` | no | ECX = resource; returns EAX = busy (0/1) | 7 / 5 | answer (`0x1db90`, `0x12d1a0`, `0x12d200`, `0x223d80` still run) |
 | `0x3fb7a0` | `D3D surface-object allocator (0x3fb7a0)` | no | EAX = data, EDI = parent, 2 stack args; ret 8 | 2 / 1 | native |
-| `0x3fc530` | `D3D device teardown (0x3fc530)` | no | EAX = device; ret | 2 / 2 | answer |
+| `0x3fc530` | `D3D device teardown (0x3fc530)` | no | EAX = device; ret | 2 / 2 | gap (callers `0x12420` and `0x141c0` are Rust) |
 | `0x3fdb20` | `Get2DSurfaceDesc` | yes | EDI = container, EBX = level, ESI = out desc | 4 / 4 | native |
 | `0x3fdbc0` | `D3D surface level layout (0x3fdbc0)` | no | stdcall 8 args; ret 0x20 | 12 / 9 | native |
 | `0x3fde00` | `D3D texture header setup (0x3fde00)` | no | stdcall 8 args; ret 0x20 | 3 / 3 | native |
