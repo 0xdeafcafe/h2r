@@ -46,7 +46,11 @@ fn extract(m: &dyn GuestMemory, camera: frame_scene::Camera, mounted: DisplayGeo
     let mut last = None;
     for (slot, part) in parts.made.into_iter().enumerate() {
         if part.layers & (1 << 3) == 0 {
-            panic!("one_frame: first-person shader {:#x} layers {:#x} needs a non-base pass", part.shader, part.layers);
+            crate::gap::once(format_args!(
+                "first-person: shader {:#x} layers {:#x} has no layer-3 pass; the part draws nothing",
+                part.shader, part.layers
+            ));
+            continue;
         }
         let address = skip::RENDER_RECORDS + u32::from(part.record) * skip::RENDER_RECORD_SIZE;
         let model = mem.read_u32(address + object_nodes::RECORD_MODEL).ok_or(Refusal::Layout)?;
