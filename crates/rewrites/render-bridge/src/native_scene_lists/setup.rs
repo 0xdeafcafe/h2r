@@ -1,6 +1,7 @@
 //! Whole-call replacement for object render setup. Keep render and object
 //! cache writes staged until the last child has been visited.
 
+mod adjust;
 mod lighting;
 mod overlay;
 mod palette;
@@ -1336,15 +1337,16 @@ mod setup_tests {
             assert_eq!(native_render::object_nodes::node_rows(&read, record).unwrap(), section.rows);
         }
 
+        // The pose tail's predicate holds (`0x113260`) and the unit names
+        // nodes 0 and 1 (`+0x1f6`, `+0x1f7`), but the body holds no node
+        // block (`+0x110` is 0), so `setup::adjust` finds nothing to turn:
+        // the draw is the sim's pose, as with the tail off.
         m.put_u8(palette::UNIT_NODE_ADJUSTMENTS_ENABLED, 1);
-        assert_eq!(
-            setup(&m, &cpu, LodDetail::Retail).err(),
-            Some(Refusal::Palette(PaletteRefusal::UnitNodeAdjustments))
-        );
-        assert!(display_model(&m, ROOT_HANDLE, LodDetail::Retail, None).is_none());
-        assert_eq!(m.u32(RECORD_COUNT).unwrap(), 0);
-        assert_eq!(m.u32(NODE_BLOCKS - 4).unwrap(), 0);
-        assert_eq!(m.u32(CACHE_ENTRIES + 0x4c).unwrap(), NONE);
+        let (_, _, adjusted) = display_model(&m, ROOT_HANDLE, LodDetail::Retail, None).unwrap();
+        assert_eq!(adjusted.len(), 2);
+        for (adjusted, plain) in adjusted.iter().zip(&sections) {
+            assert_eq!(adjusted.rows, plain.rows);
+        }
 
         // A speaking unit: `0x10db60` holds, so retail draws a copy of the
         // pose with its overlays blended over it (`setup::overlay`). With no

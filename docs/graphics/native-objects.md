@@ -167,7 +167,7 @@ A call the setup cannot build (a refusal of `Refusal`: memory, layout, x87 or MX
 | a speaking unit's record block (body `+0x110`) with no records, over 256, or fewer than the model's nodes | `OverlayRecords { size, nodes }` | draws scratch rows it never copied |
 | an overlay clip whose graph or element does not exist; one whose resource is not resident or still being read | `OverlayClip { clip }`, `OverlayUnresident { clip }` | reads through a missing graph; loads the resource and blocks (`0x001237e0`) |
 | the animation kernel declining an overlay's `0x002798a0` call; flag arrays past the 32-byte node mask; a rebuild parent outside the records | `OverlaySample { element, decline }`, `OverlayMask { bytes }`, `OverlayRebuild` | |
-| the unit pose tail's predicate `0x00113260` (`[0x4686a4]` on) | `UnitNodeAdjustments` | writes individual node matrices at `0x000bd934` |
+| the unit pose tail's adjustments (`setup::adjust`): an unmasked SSE exception, or a marker group over the lookup's bounds | `UnitNodeAdjustments` | turns two nodes at `0x000bd934` |
 | a negative state offset at body `+0x33e` or `+0x12a` | `StateOffset { field, offset }` | reads before the body |
 | the body's node matrix block too small for the model | `PoseBlock { position, size, nodes }` | |
 | a locked pose under the pose or sky override; a first-person model over 64 nodes | `LockedPose`, `FirstPersonNodes { nodes }` | |
@@ -198,6 +198,20 @@ A record's lighting class (`0x0002d000`, `records::light_class`) is 2 for the st
 #### Speaking units
 
 A biped or vehicle whose dialogue state `S` (body `+i16 [+0x33e]`) passes `0x0010db60` (sequence `+0x36` on, and phase `+2` in 1..6 or fade `+0x40` at least `[0x45dbdc]`) or `0x0010edd0` (a clip at `+0x5c` and one of the 13 channels at `+0x6e` non-zero) is drawn from a copy of its pose (`0x000bd7ca..0x000bd907`). The setup builds that copy on its staged overlay (`native_scene_lists::setup::overlay`) and the palette composes from it; the sim's records and matrices are never written, so determinism is untouched.
+
+#### Unit node adjustments
+
+A biped or vehicle whose pose tail holds (`0x00113260`, `palette::adjusts_unit_nodes`: the unit's animation manager has a graph, body `+0x148` bit 15 or `+0x137` bit 0 is set, and `[0x4686a4]` is on) has up to two nodes turned towards a point after the overlay (`0x000bd934`, `0x001132f0`; `native_scene_lists::setup::adjust`). The target is the scripted look point (body `+0x1a4`, `+0x148` bit 15, as cutscenes set) or the first local player's record (`0x0014dde0`, `0x0016f3a0`).
+
+```mermaid
+flowchart LR
+  N[nodes at body +0x1f6, +0x1f7: below the node count, set in hlmt +0xa4] --> T[target point]
+  T --> M[marker 0x4000095 of the unit or its marker owner: 0x000b8d30]
+  M --> A[0x00112e20: frame from the marker's axes at the node, yaw and pitch to the target, clamped, composed]
+  A --> D[node matrix in the drawn copy at 0x4d8f20]
+```
+
+The limits are `[0x45dcd4]` (yaw) and `[0x45dcdc]` (pitch). SSE arithmetic is the guest's (`sim_core::det::Fp`); the x87 steps run in binary64 and round once to the stored binary32. The sim's matrices are never written.
 
 ```mermaid
 flowchart LR
