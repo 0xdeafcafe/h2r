@@ -16,7 +16,7 @@
 //! | 3 | the blend seconds for the event ([`seconds`]): the default `[0x4454e4]`, the bound `[0x45dcd0]` or `0` | |
 //! | 4 | the events that reset the blend timer ([`resets_blend`]): its bytes `S+0x6c`, `+0x6d`, `+0x6f` to 0 (`166cb0`) | |
 //! | 5 | seconds above 0: the track blend (`166c39`, [`finish::blend_track`]) | |
-//! | 6 | the manager's transition install for the event (`1cd070`, `ecx = S+8`; the args `0x7000101`, the seat id, `0x7000001`, `0x82` and the flags `0x3f`, or for a seat id of `0x400054b` `0x103f` in slot 0 and `0x203f` in the others) | `1cd070` |
+//! | 6 | the manager's transition install for the event (`1cd070`, Rust in [`crate::animation_manager`]: the manager `S+8`; the words `0x7000101`, the seat id, `0x7000001` and the event, the flags `0x82` and the setup flags `0x3f`, or for a seat id of `0x400054b` `0x103f` in slot 0 and `0x203f` in the others) | none |
 //! | 7 | installed and `on`: a sound held at `S+0x1008` (its kind word `S+0x100c`) is stopped and cleared | `126360` |
 //!
 //! `166561` is [`super::slot::seat_id`]. The kind word is read as `movsx`,
@@ -56,12 +56,11 @@ use guest_layout::memory::{GuestMemory, MemFault};
 use sim_players::seats::first_person::PoseBlend;
 
 use super::slot::slot_at;
+use crate::animation_manager::{Manager, Transition};
 use super::{Host, blend, finish, leaves, object_of};
 
 const NONE: u32 = u32::MAX;
 
-/// The manager's transition install, ported by nobody yet (a declared guest call).
-pub const INSTALL: u32 = crate::animation_manager::INSTALL_TRANSITION;
 /// The sound stop `0x126360` (`ebx` the sound handle).
 pub const SOUND_STOP: u32 = 0x0012_6360;
 /// The state entry's start `0x178360(eax handle, ecx -1; id, user, 0, 0)`, `ret 0x10`.
@@ -88,7 +87,7 @@ pub const PREDICT_GEOMETRY_B: u32 = 0x0016_e8f0;
 pub const PREDICT_TAG: u32 = 0x0016_e950;
 
 /// What the three events call in the guest, less the manager's own
-/// ([`crate::animation_manager::GUEST_CALLS`] holds `1cd070`).
+/// ([`crate::animation_manager::GUEST_CALLS`]).
 pub const GUEST_CALLS: &[u32] = &[
     SOUND_STOP, STATE_START, DATUM_DELETE, PREDICT_BITMAP, PREDICT_MODEL, PREDICT_BLOCK,
     PREDICT_INSTANCE, PREDICT_LIGHTMAP_A, PREDICT_LIGHTMAP_B, PREDICT_GEOMETRY_A, PREDICT_GEOMETRY_B,
@@ -199,18 +198,14 @@ pub async fn channel_event(cx: &impl Host, below: u32, event: u32, user: u32, sl
         cx.write(|m| finish::blend_track(m, user, slot, seconds))?;
     }
     let install = if seat == 0x0400_054b { if slot != 0 { 0x203f } else { 0x103f } } else { 0x3f };
-    let regs = cx
-        .call(
-            GuestCall::new(INSTALL)
-                .reserve(below)
-                .eax(event)
-                .ecx(s.wrapping_add(8))
-                .esi(event)
-                .edi(s)
-                .args([0x0700_0101, seat, 0x0700_0001, 0x82, install]),
+    let installed = Manager(s.wrapping_add(8))
+        .install_transition(
+            cx,
+            below,
+            Transition { words: [0x0700_0101, seat, 0x0700_0001, event], flags: 0x82, setup: install },
         )
         .await?;
-    if regs.eax & 0xff == 0 || on == 0 {
+    if !installed || on == 0 {
         return Ok(());
     }
     let (held, kind) = (s.wrapping_add(0x1008), s.wrapping_add(0x100c));
