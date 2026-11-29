@@ -7,8 +7,8 @@
 //! | Step | Guest | Calls |
 //! |---|---|---|
 //! | 1 | `P+3` bit 5: a unit that is not 0 and the session's control not -1 call `176780`; the bit clears | `176780` |
-//! | 2 | no unit or a client's machine: `P+0x3e` = 0. Else the byte counts up (to `0xfe`) while `cc460(unit)` holds, checked when `(tick + index) & 0xf` is 0 or the byte is not 0, and a count above `fistp(rate * 0.5)` sets object flag `+0x10a` bit 5 | `cc460`, `b7360` |
-//! | 3 | `P+2` bit 2 and a unit: `P+0x16c` counts up; `x = seconds_per_tick * count`. Under 3.0 (or NaN): `153bd0(slot, x / 3)`. Else, unless the unit's `+0x10a` bit 5 is set: off a client's machine, the event and the unit's reply (`a7c50`, `19eb30`, `d6660`, `d66d0`, `d7b80`); then `153cd0(h)`. Off a client's machine bit 2 clears afterwards | `153bd0`, the reply, `153cd0` |
+//! | 2 | no unit or a client's machine: `P+0x3e` = 0. Else the byte counts up (to `0xfe`) while `cc460(unit)` holds, checked when `(tick + index) & 0xf` is 0 or the byte is not 0, and a count above `fistp(rate * 0.5)` sets object flag `+0x10a` bit 5, and `b7360` marks the unit and its parents ([`leaves::flag_unit`]) | `cc460` |
+//! | 3 | `P+2` bit 2 and a unit: `P+0x16c` counts up; `x = seconds_per_tick * count`. Under 3.0 (or NaN): `153bd0(slot, x / 3)`. Else, unless the unit's `+0x10a` bit 5 is set: off a client's machine, the event and the unit's reply (`a7c50`, `19eb30`, `d6660`, `d66d0`, `d7b80`); then `153cd0(h)`. Off a client's machine bit 2 clears afterwards | `153bd0`, the reply, the slot's record |
 //! | 3b | no bit 2 or no unit: `P+0x16c` counts down; at 0, `b58c0(entity, 8)` and the slot's `0x88`-byte record at `[0x502120]` has `+0x80` and `+0x84` cleared | `b58c0`, the record |
 //! | 4 | `P+0x3f` and `P+0x40` (signed bytes) count down to 0 | |
 //! | 5 | off a client's machine: `P+0x180` (signed word) counts down; at 0, `P+3` bit 3 clears and `b58c0(entity, 0x100)` | `b58c0` |
@@ -17,13 +17,13 @@
 //! | 8 | after the scan: `[G+0xa8]` not -1 counts `[G+0xa6]` up; past 12 it clears to -1 and 0 | |
 //!
 //! The counters, the flags and the pending record's age are Rust over the
-//! stores; every callee above is a seam ([`AfterSeams`]).
+//! stores; every other callee above is a seam ([`AfterSeams`]).
 
 use std::future::Future;
 
 use sim_world::Handle;
 
-use super::leaves::fistp;
+use super::leaves::{self, fistp};
 use super::{Env, MACHINE_CLIENT, NONE, Stores, body_u8, put, u16_at, u32_at};
 
 /// `3.0` and `1/3` at `0x45dbd4` and `0x45dc64`, `0.5` at `0x45dbbc`.
@@ -50,13 +50,6 @@ pub trait AfterSeams {
         st: &mut Stores<'_>,
         unit: u32,
     ) -> impl Future<Output = Result<bool, Self::Error>> + Send;
-    /// `b7360`: the unit's object flag changed (the system set it in the
-    /// stores, and the adapter has written it to the guest).
-    fn flag_unit(
-        &mut self,
-        st: &mut Stores<'_>,
-        unit: u32,
-    ) -> impl Future<Output = Result<(), Self::Error>> + Send;
     /// The death event and the unit's reply: `a7c50`, `19eb30`, `d6660`,
     /// `d66d0`, `d7b80`.
     fn death_reply(
@@ -70,12 +63,6 @@ pub trait AfterSeams {
         st: &mut Stores<'_>,
         slot: u32,
         amount: f32,
-    ) -> impl Future<Output = Result<(), Self::Error>> + Send;
-    /// `153cd0`: the player's fade ends.
-    fn fade_clear(
-        &mut self,
-        st: &mut Stores<'_>,
-        player: Handle,
     ) -> impl Future<Output = Result<(), Self::Error>> + Send;
     /// `a7840` and `b58c0`: the update `flags` for the entity of the
     /// player in datum slot `index`, when the engine table has one.
@@ -224,7 +211,7 @@ async fn player<S: AfterSeams>(
                         *b |= 0x20;
                     }
                 }
-                seams.flag_unit(st, unit).await?;
+                leaves::flag_unit(st, unit);
             }
         }
     }
@@ -248,7 +235,11 @@ async fn player<S: AfterSeams>(
                 if !client {
                     seams.death_reply(st, h).await?;
                 }
-                seams.fade_clear(st, h).await?;
+                // `153cd0`: the player's fade ends, the slot's record cleared.
+                let slot = st.player(h).map_or(0xffff, |p| p.u16_at(0x28)) as i16 as i32;
+                if slot != -1 {
+                    seams.clear_slot_record(st, slot as u32).await?;
+                }
             }
         } else {
             let slot = st.player(h).map_or(0xffff, |p| p.u16_at(0x28)) as i16 as i32 as u32;

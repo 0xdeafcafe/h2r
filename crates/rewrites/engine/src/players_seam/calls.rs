@@ -39,15 +39,12 @@ pub const LOCAL_MARK: Callee = callee(0x0016_2d00, "local_mark", PLAYERS);
 // Row 18, `players_after`.
 pub const CONTROLS: Callee = callee(0x0017_6780, "controls", ALL);
 pub const HOLDS: Callee = callee(0x000c_c460, "holds", PLAYERS);
-pub const FLAG_UNIT: Callee = callee(0x000b_7360, "flag_unit", ALL);
 pub const EVENT_SEND: Callee = callee(0x000a_7c50, "event_send", ALL);
 pub const EVENT_QUEUE: Callee = callee(0x0019_eb30, "event_queue", ALL);
 pub const REPLY_BUILD: Callee = callee(0x000d_6660, "reply_build", ALL);
 pub const REPLY_UNIT: Callee = callee(0x000d_66d0, "reply_unit", ALL);
 pub const REPLY_SEND: Callee = callee(0x000d_7b80, "reply_send", ALL);
-pub const FADE_CLEAR: Callee = callee(0x0015_3cd0, "fade_clear", PLAYERS);
 pub const FADE: Callee = callee(0x0015_3bd0, "fade", PLAYERS);
-pub const ENTITY_FLAGS: Callee = callee(0x000b_58c0, "entity_flags", PLAYERS);
 pub const TIMERS: Callee = callee(0x0015_21d0, "timers", ALL);
 pub const INSIDE: Callee = callee(0x0011_c470, "inside", PLAYERS);
 pub const SWITCH: Callee = callee(0x0012_b850, "switch", ALL);
@@ -77,15 +74,12 @@ pub const BEFORE: &[Callee] = &[
 pub const AFTER: &[Callee] = &[
     CONTROLS,
     HOLDS,
-    FLAG_UNIT,
     EVENT_SEND,
     EVENT_QUEUE,
     REPLY_BUILD,
     REPLY_UNIT,
     REPLY_SEND,
-    FADE_CLEAR,
     FADE,
-    ENTITY_FLAGS,
     TIMERS,
     INSIDE,
     SWITCH,
@@ -112,15 +106,12 @@ pub const GUEST_CALLS: &[u32] = &[
     LOCAL_MARK.entry,
     CONTROLS.entry,
     HOLDS.entry,
-    FLAG_UNIT.entry,
     EVENT_SEND.entry,
     EVENT_QUEUE.entry,
     REPLY_BUILD.entry,
     REPLY_UNIT.entry,
     REPLY_SEND.entry,
-    FADE_CLEAR.entry,
     FADE.entry,
-    ENTITY_FLAGS.entry,
     TIMERS.entry,
     INSIDE.entry,
     SWITCH.entry,

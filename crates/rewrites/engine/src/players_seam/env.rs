@@ -15,6 +15,9 @@ pub const SESSION: u32 = 0x004e_034c;
 pub const GAME: u32 = 0x004e_9ae8;
 pub const ENGINE_TABLE: u32 = 0x0055_e4d0;
 pub const SLOT_RECORDS: u32 = 0x0050_2120;
+/// `[0x4cf77c]`: the network block (`+8` its mode, `+4` the entity table's
+/// owner).
+const NETWORK: u32 = 0x004c_f77c;
 const RECORDS: u32 = 0x004e_0350;
 const RECORD_KIND: u32 = 0x0046_86c4;
 const NO_COOP_RESPAWN: u32 = 0x004f_55e7;
@@ -104,4 +107,66 @@ pub fn write_entry(m: &mut dyn GuestMemory, at: u32, e: &Entry) -> Result<(), Me
         m.set_u32(at.wrapping_add(4 * w as u32), v)?;
     }
     Ok(())
+}
+
+/// `b58c0(entity, flags)`: in a mode 4 network session, when the entity's
+/// slot (`entity & 0x3ff`) is in use (`[[table + 0x20a4] + slot * 8 + 0x44]`
+/// bit 2), its update flags (`[table + 0x2098 + slot * 0x20 + 0x20]`) take
+/// `flags`, ORed in. Any other mode, or an unused slot, changes nothing.
+pub fn entity_flags(m: &mut dyn GuestMemory, entity: u32, flags: u32) -> Result<(), MemFault> {
+    let network = m.u32(NETWORK)?;
+    if m.u32(network.wrapping_add(8))? != 4 {
+        return Ok(());
+    }
+    let table = m.u32(network.wrapping_add(4))?;
+    let used = m.u32(table.wrapping_add(0x20a4))?;
+    let slot = entity & 0x3ff;
+    if m.u8(used.wrapping_add(slot * 8).wrapping_add(0x44))? & 4 == 0 {
+        return Ok(());
+    }
+    let at = table.wrapping_add(0x2098).wrapping_add(slot << 5).wrapping_add(0x20);
+    let word = m.u32(at)?;
+    m.set_u32(at, word | flags)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use guest_layout::testing::FakeGuest;
+
+    const N: u32 = 0x0070_0000;
+    const T: u32 = 0x0071_0000;
+    const U: u32 = 0x0072_0000;
+    const WORD: u32 = T + 0x2098 + (5 << 5) + 0x20;
+
+    /// A network session of mode `mode` whose slot 5 is in use.
+    fn guest(mode: u32) -> FakeGuest {
+        let mut g = FakeGuest::new();
+        g.map(NETWORK & !0xfff, 0x1000).map(N, 0x1000).map(T, 0x4000).map(U, 0x1000);
+        g.put_u32(NETWORK, N).put_u32(N + 8, mode).put_u32(N + 4, T).put_u32(T + 0x20a4, U);
+        g.put_u8(U + 5 * 8 + 0x44, 4);
+        g
+    }
+
+    /// A used slot of a mode 4 session takes the flags, ORed in.
+    #[test]
+    fn entity_flags_or_into_a_used_slot() {
+        let mut g = guest(4);
+        g.put_u32(WORD, 0x1);
+        entity_flags(&mut g, 0xabc0_0000 | 5, 0x100).unwrap();
+        assert_eq!(g.u32(WORD).unwrap(), 0x101);
+    }
+
+    /// Another mode, or a slot not in use, changes nothing.
+    #[test]
+    fn entity_flags_leave_other_modes_and_unused_slots() {
+        for mode in [0, 3, 5] {
+            let mut g = guest(mode);
+            entity_flags(&mut g, 5, 0x100).unwrap();
+            assert_eq!(g.u32(WORD).unwrap(), 0, "mode {mode}");
+        }
+        let mut g = guest(4);
+        entity_flags(&mut g, 6, 0x100).unwrap();
+        assert_eq!(g.u32(T + 0x2098 + (6 << 5) + 0x20).unwrap(), 0);
+    }
 }

@@ -20,7 +20,7 @@ use sim_players::system::{Entry, NONE, Stores};
 use sim_world::{Access, Handle, Rng, World};
 
 use super::calls as c;
-use super::env::{ENGINE_TABLE, GAME, HUD_FLAGS, SESSION, SLOT_RECORDS, read_entry, write_entry};
+use super::env::{self, ENGINE_TABLE, GAME, HUD_FLAGS, SESSION, SLOT_RECORDS, read_entry, write_entry};
 use crate::sim_tick::{Callee, Callouts, GUEST_RESERVE};
 
 /// The scratch room under the tick record: the entry copy, the event and
@@ -213,13 +213,6 @@ impl AfterSeams for Seams<'_, '_, '_> {
         Ok(self.call(st, &c::HOLDS, call).await?.eax & 0xff != 0)
     }
 
-    async fn flag_unit(&mut self, st: &mut Stores<'_>, unit: u32) -> Result<(), EntryError> {
-        let flags = Self::body_addr(st, unit).wrapping_add(0x10a);
-        let call = self.builder(&c::FLAG_UNIT).eax(unit).ecx(flags);
-        self.call(st, &c::FLAG_UNIT, call).await?;
-        Ok(())
-    }
-
     async fn death_reply(&mut self, st: &mut Stores<'_>, player: Handle) -> Result<(), EntryError> {
         let handle = player.raw();
         let unit = st.player(player).map_or(NONE, |p| p.u32_at(0x2c));
@@ -264,13 +257,7 @@ impl AfterSeams for Seams<'_, '_, '_> {
         Ok(())
     }
 
-    async fn fade_clear(&mut self, st: &mut Stores<'_>, player: Handle) -> Result<(), EntryError> {
-        let call = self.builder(&c::FADE_CLEAR).eax(player.raw());
-        self.call(st, &c::FADE_CLEAR, call).await?;
-        Ok(())
-    }
-
-    async fn entity_flags(&mut self, st: &mut Stores<'_>, index: u32, flags: u32) -> Result<(), EntryError> {
+    async fn entity_flags(&mut self, _st: &mut Stores<'_>, index: u32, flags: u32) -> Result<(), EntryError> {
         // `a7840` inlined: the player's entity, when the engine table has one.
         let entity = self.callouts.read(|m| -> Result<Option<u32>, MemFault> {
             let game = m.u32(GAME)?;
@@ -282,8 +269,8 @@ impl AfterSeams for Seams<'_, '_, '_> {
             Ok((s != NONE).then_some(s))
         })?;
         if let Some(entity) = entity {
-            let call = self.builder(&c::ENTITY_FLAGS).args([entity, flags]);
-            self.call(st, &c::ENTITY_FLAGS, call).await?;
+            // `b58c0` in Rust: guest memory no store holds.
+            self.callouts.write(|m| env::entity_flags(m, entity, flags))?;
         }
         Ok(())
     }

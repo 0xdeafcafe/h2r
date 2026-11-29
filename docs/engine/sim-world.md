@@ -378,13 +378,15 @@ again.
 
 After the row `system::leave` scatters the players, the dirty objects
 and the seed once more, and the bridge imports the game store's inputs. Every
-callee reads the players, the objects and the stream; 19 of the 31 write the
+callee reads the players, the objects and the stream; 18 of the 28 write the
 objects too.
 
 Pure leaves run in Rust over typed records: `14d0a0` (`Entry::applies`),
 `14d040` (`Entry::neutral`), `14f6f0` (`entry::apply_flags`), `162c50`
 (`leaves::spectate`), the co-op trio `138820`, `1388a0`, `14cd80`
-(`leaves::coop_game`, `coop_respawns`, `coop_start`), the respawn timer, the
+(`leaves::coop_game`, `coop_respawns`, `coop_start`), the unit flag walk
+`b7360` (`leaves::flag_unit`, the object header's bit 1 on the unit and its
+parents), the respawn timer, the
 pick (one `Rng` draw when there are two candidates or more) and `fistp`
 (round to nearest even under the tick's control word, the integer
 indefinite out of range). The seams are:
@@ -398,11 +400,11 @@ indefinite out of range). The seams are:
 | | `hud_flags` | the bytes `[0x547f70..0x547f73]`, written by the row's callouts handle |
 | | `no_body`, `user_entry`, `reply_c`, `reply_d` | `150790`, `1e6b00`, `14f820`, `1505f0` |
 | | `may_mark`, `mark`, `client_mark`, `local_mark` | `2259f0`, `2259a0`, `a9400`, `162d00` |
-| `players_after` | `controls`, `holds`, `flag_unit` | `176780`, `cc460`, `b7360` |
+| `players_after` | `controls`, `holds` | `176780`, `cc460` |
 | | `death_reply` | `a7c50`, `19eb30`, `d6660`, `d66d0`, `d7b80` |
-| | `fade`, `fade_clear` | `153bd0`, `153cd0` |
-| | `entity_flags` | `b58c0` for the player's entity (`a7840` inlined) |
-| | `clear_slot_record` | the `0x88`-byte record at `[0x502120]`, written by the row's callouts handle |
+| | `fade` | `153bd0` |
+| | `entity_flags` | `b58c0` for the player's entity (`a7840` inlined), as `players_seam::env::entity_flags` over the network block's guest memory |
+| | `clear_slot_record` | the `0x88`-byte record at `[0x502120]`, written by the row's callouts handle; `153cd0` (the fade's end) is the same write |
 | | `timers`, `inside`, `switch` | `1521d0`, `11c470`, `12b850` |
 | | `step`, `slot_step` | `1508e0`, `1e6bd0` |
 
