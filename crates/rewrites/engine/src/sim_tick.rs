@@ -73,7 +73,8 @@ pub const SYSTEMS: &[System] = &[
     guest(0x001f_b510, "pool_walk_4f5724"),
     guest(0x0020_b660, "periodic_sound_walk"),
     guest(0x0015_c150, "game_engine"),
-    guest(0x0019_5ed0, "stats_update"),
+    // crate::tick_phases::game_results.
+    rust(0x0019_5ed0, "stats_update"),
     // The HaloScript scheduler, crate::hs_update; its threads stay guest.
     rust(0x0020_9310, "script_scheduler"),
     guest(0x0013_8c10, "input_record_apply"),

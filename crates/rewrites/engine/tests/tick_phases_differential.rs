@@ -176,3 +176,106 @@ fn game_over_fade_matches_lifted() {
     }
     assert_eq!(cases, 128);
 }
+
+/// Phase 7, the post-game results, against the lifted body with `time`
+/// and the standings stubbed (the standings write nothing, so the frame's
+/// counts read the stack's zeros on both sides): shown or not, opened or
+/// not, the ranked bit, live players and their machines, and machine rows
+/// local, in the session or unknown.
+#[test]
+fn game_results_matches_lifted() {
+    use engine::tick_phases::game_results::{
+        BLOCK, ENTRY, GUEST_CALLS, HELD, LOCAL_ID, OPENED, PLAYER_GLOBALS, PLAYERS, SESSION, SHOW,
+        STANDINGS,
+    };
+    let Some(ram) = image_ram() else { return };
+    const G: u32 = 0x0060_0000;
+    const E: u32 = 0x0060_2000;
+    const HDR: u32 = 0x0060_4000;
+    const PDATA: u32 = 0x0060_5000;
+    const PG: u32 = 0x0060_8000;
+    const SESS: u32 = 0x0060_9000;
+    const PEERS: u32 = 0x0061_0000;
+    let mut ram = ram;
+    put_u32(&mut ram, engine::post_game::GAME, G);
+    put_u32(&mut ram, engine::post_game::ENGINE, E);
+    put_u32(&mut ram, G + 0xc14, 2);
+    put_u32(&mut ram, engine::post_game::ENGINES + 8, 0x0060_6000);
+    put(&mut ram, G + 0xe, &0b1011u16.to_le_bytes());
+    put(&mut ram, E + 0x184, &[1]);
+    put_u32(&mut ram, PLAYERS, HDR);
+    put_u32(&mut ram, HDR + 0x38, 16);
+    put_u32(&mut ram, HDR + 0x24, 0x200);
+    put_u32(&mut ram, HDR + 0x44, PDATA);
+    put_u32(&mut ram, PLAYER_GLOBALS, PG);
+    for k in 0..16u32 {
+        put(
+            &mut ram,
+            PG + 0x30 + 6 * k,
+            &(0x1000 + k as u16).to_le_bytes(),
+        );
+    }
+    put_u32(&mut ram, SESSION, SESS);
+    put_u32(&mut ram, SESS + 0x1c, 0b0110);
+    put(&mut ram, SESS + 0x24 + 6, &0x1002u16.to_le_bytes());
+    put(&mut ram, SESS + 0x24 + 12, &0x1003u16.to_le_bytes());
+    for (k, id, state) in [(2u32, 0x1002u16, 7u32), (5, 0x1003, 3)] {
+        let p = PEERS + 0x528 * k;
+        put_u32(&mut ram, p + 0xa8, state);
+        put(&mut ram, p + 0xb1, &[8]);
+        put(&mut ram, p + 0xc6, &id.to_le_bytes());
+    }
+    put(&mut ram, LOCAL_ID, &0x1001u16.to_le_bytes());
+    let mut cases = 0;
+    for seed in 0..48u32 {
+        let mut r = seed.wrapping_mul(2654435761) | 1;
+        let mut next = || {
+            r ^= r << 13;
+            r ^= r >> 17;
+            r ^= r << 5;
+            r
+        };
+        let mut mem = ram.clone();
+        put(&mut mem, SHOW, &[u8::from(seed % 8 != 0)]);
+        put(&mut mem, HELD, &[u8::from(seed % 16 == 1)]);
+        put(&mut mem, OPENED, &[u8::from(seed % 3 == 0)]);
+        put_u32(&mut mem, G, if seed % 2 == 0 { 0x20 } else { 0 });
+        put_u32(&mut mem, SESS + 8, if seed % 5 == 0 { 0 } else { PEERS });
+        for p in 0..16u32 {
+            let d = PDATA + 0x200 * p;
+            let live = next() % 3 != 0;
+            put(&mut mem, d, &[u8::from(live), 0]);
+            let machine = if next() % 7 == 0 {
+                0xffffu16
+            } else {
+                (next() % 6) as u16
+            };
+            put(&mut mem, d + 0x1a, &machine.to_le_bytes());
+            put(
+                &mut mem,
+                d + 0x44 + 0x7c,
+                &[(next() % 5) as u8 | if next() % 4 == 0 { 0xff } else { 0 }],
+            );
+            put(&mut mem, d + 0x44, &next().to_le_bytes());
+            put(
+                &mut mem,
+                BLOCK + 0x384 + 0xa4 * p,
+                &[(next() % 2) as u8, (next() % 18) as u8],
+            );
+        }
+        for k in 0..16u32 {
+            let at = BLOCK + 0xdc24 + 0xb * k;
+            let id = 0x1000 + (next() % 8) as u16;
+            put(&mut mem, at, &id.to_le_bytes());
+            put(
+                &mut mem,
+                at + 6,
+                &[(next() % 2) as u8, 0, (next() % 2) as u8],
+            );
+        }
+        let why = format!("seed {seed}");
+        case(ENTRY, GUEST_CALLS, &[(STANDINGS, 8)], &mem, &why);
+        cases += 1;
+    }
+    assert_eq!(cases, 48);
+}

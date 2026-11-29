@@ -23,7 +23,7 @@ which.
 | `eng/sim_tick.rs:417` | `138db0` | phase 2, `input_random` | lifted |
 | `eng/sim_tick.rs:417` | `1fb510` | phase 4, `pool_walk_4f5724` | lifted |
 | `eng/sim_tick.rs:417` | `20b660` | phase 5, `periodic_sound_walk` | lifted |
-| `eng/sim_tick.rs:417` | `195ed0` | phase 7, `stats_update` | lifted |
+| `eng/sim_tick.rs:417` | `195ed0` | phase 7, `stats_update`: with the post-game results shown (`0x510ca0` set, `0x510cb1` clear), the results block `0x510cb0` takes the tick's team and player rows, standings and machine rows (`199460`, `161e60`, `1587f0`, `199310`, `83b80`, `75d30` ported with it) | **ported**: `engine::tick_phases::game_results` |
 | `eng/sim_tick.rs:417` | `138c10` | phase 9, `input_record_apply` | lifted |
 | `eng/sim_tick.rs:417` | `15c150` | phase 6, `ENGINE_UPDATE`, the game engine | lifted |
 | `eng/sim_tick.rs:417` | `b6f10` | phase 10, objects before physics | Rust (`sim_objects::walks::pre`) |
