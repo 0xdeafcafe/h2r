@@ -108,6 +108,7 @@ pub mod sim_lightmap;
 pub mod sim_objects;
 #[cfg(feature = "runtime-glue")]
 pub mod sim_seats;
+pub mod envelope;
 pub mod sim_tick;
 pub mod countdown_requests;
 pub mod hs_update;

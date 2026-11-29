@@ -271,6 +271,7 @@ pub const BODIES: sim_tick::Bodies = sim_tick::Bodies::ALL;
 
 pub const GUEST_CALL_LISTS: &[(&str, &[u32])] = &[
     ("engine::sim_tick", sim_tick::GUEST_CALLS),
+    ("engine::envelope", engine::envelope::GUEST_CALLS),
     ("engine::ai_update", engine::ai_update::GUEST_CALLS),
     ("engine::effects_seam", engine::effects_seam::GUEST_CALLS),
     ("engine::players_phases", engine::players_phases::GUEST_CALLS),
@@ -310,6 +311,11 @@ fn declare_guest(b: &mut Builder) {
             b.replaces_guest_at(phase.entry, name("tick_phase_", phase.name));
         }
     }
+    // The update record's build and close are the envelope's
+    // (`engine::envelope`): their guest bodies leave the lift. The apply's
+    // entry is the edit point, implemented in `TickDriver::build`.
+    b.replaces_guest_at(sim_tick::RECORD_BUILD, "tick_record_build");
+    b.replaces_guest_at(sim_tick::RECORD_AFTER, "tick_record_close");
     // The frame's services are Rust too: their guest entries leave the lift.
     for &(entry, name) in engine::frame_services::PHASES {
         b.replaces_guest_at(entry, name);
@@ -341,6 +347,15 @@ impl Feature for TickDriver {
         b.raw()
             .implement_tick(&points::GAME_TICK, "tick driver", move |cx, host| -> EntryFuture {
                 Box::pin(run_hosted(cx, host, present, bodies, sound.clone()))
+            })
+            .replaces_guest();
+        // The update record's apply is `sim_players::apply_input`, run by the
+        // envelope (`engine::envelope`). The point stays where the film and
+        // co-op hooks edit the record, so they wrap this return, as they
+        // wrapped the retail body.
+        b.raw()
+            .implement_async(&points::SIM_UPDATE_APPLY, "update record edit point", |_cx| -> EntryFuture {
+                Box::pin(async { Ok(guest_layout::entry::Ret::new(0, 4)) })
             })
             .replaces_guest();
         declare_guest(b);
@@ -490,20 +505,44 @@ mod tests {
         let regs = Regs { esp: STACK, ..Default::default() };
         let callee = move |c: &guest_layout::entry::GuestCall, m: &mut dyn GuestMemory| {
             let at = RECORD + sim_tick::RUN_FLAG;
-            if c.target == sim_tick::RECORD_BEFORE {
-                m.set_u8(at, flag).unwrap();
-            } else if c.target == sim_tick::RECORD_AFTER {
+            if c.target == engine::envelope::GATHER_RUN.entry {
+                return Regs { eax: u32::from(flag), ..Default::default() };
+            } else if c.target == CLOSE {
                 m.set_u8(at, after).unwrap();
             }
             Regs::default()
         };
-        (entry::testing::run(&f, guest(from), regs, callee), ledger)
+        let mut g = guest(from);
+        engine_two(&mut g);
+        (entry::testing::run(&f, g, regs, callee), ledger)
     }
 
     /// The callouts of a tick over an empty world, in order: row 1's
     /// prologue and co-op walk. Row 18 calls nothing over no players.
     const PLAYERS_CALLOUTS: [u32; 2] =
         [engine::players_seam::calls::PROLOGUE.entry, engine::players_seam::calls::COOP_WALK.entry];
+
+    /// The envelope's callouts before row 1 in a tick over the test guest
+    /// (engine type 2): the gather's change and events, its run test, the local
+    /// controls when the tick runs, and the edit point.
+    fn open_callouts(runs: bool) -> Vec<u32> {
+        use engine::envelope as e;
+        let mut calls = vec![e::GATHER_CHANGE.entry, e::GATHER_EVENTS.entry, e::GATHER_RUN.entry];
+        if runs {
+            calls.push(e::GATHER_LOCAL.entry);
+        }
+        calls.push(e::EDIT.entry);
+        calls
+    }
+
+    /// The engine of the test guests: type 2, whose close calls the peers.
+    fn engine_two(g: &mut FakeGuest) {
+        engine::envelope::test_globals(g);
+        g.put_u32(engine::envelope::TEST_NETWORK + 8, 2);
+    }
+
+    /// The tick's last guest call: the close's peers.
+    const CLOSE: u32 = engine::envelope::CLOSE_PEERS.entry;
 
     /// The HUD row's callouts in a tick over the test guest, after the last
     /// guest row: the two updates, then each of the four users' states (the
@@ -532,7 +571,8 @@ mod tests {
         let (run, ledger) = tick(5);
         assert_eq!(run.result, Ok(hooks::Ret::new(0, 0)));
         let targets: Vec<u32> = run.calls.iter().map(|c| c.target).collect();
-        let mut want = vec![sim_tick::CONTROL_WORD_FN, sim_tick::RECORD_BUILD, sim_tick::RECORD_BEFORE];
+        let mut want = vec![sim_tick::CONTROL_WORD_FN];
+        want.extend(open_callouts(true));
         // Row 1 is a `World` row: over an empty world its system calls the
         // prologue and the co-op walk, as callouts, before the first guest row.
         want.extend(PLAYERS_CALLOUTS);
@@ -542,7 +582,7 @@ mod tests {
         // the HUD's four callees are its callouts.
         assert_eq!(called().last().map(|p| p.name), Some("game_save_update"));
         want.extend(hud_callouts());
-        want.push(sim_tick::RECORD_AFTER);
+        want.push(CLOSE);
         assert_eq!(targets, want);
         // `sim_tick::run` is the lifted form: every phase but a `World` row
         // (which has no guest body to call) a guest call.
@@ -560,8 +600,8 @@ mod tests {
         assert_eq!(l.loops(), 0, "one entry has no span yet");
         assert_eq!(run.guest.u32(TIME + 8), Ok(6), "the tick count moved by one");
         // The record sits below the entry stack and the body's calls below it.
-        let build = &run.calls[1];
-        assert_eq!(build.eax, Some(RECORD));
+        let gather = &run.calls[1];
+        assert_eq!((gather.target, gather.eax, gather.args.clone()), (engine::envelope::GATHER_CHANGE.entry, Some(RECORD + 0xdd4), vec![RECORD + 0xdd0]));
         // A callout keeps the row's scratch below the record as well.
         for c in &run.calls {
             let callout = PLAYERS_CALLOUTS.contains(&c.target);
@@ -579,9 +619,10 @@ mod tests {
         // The control word's mask is retail's.
         assert_eq!(run.calls[0].args, [sim_tick::CONTROL_WORD_NEW, 0x000f_ffff]);
         // The prologue takes the record in ECX; the guest rows EBX.
-        let prologue = &run.calls[3];
+        let opened = 1 + open_callouts(true).len();
+        let prologue = &run.calls[opened];
         assert_eq!((prologue.target, prologue.ecx), (PLAYERS_CALLOUTS[0], Some(RECORD)));
-        let phases = &run.calls[3 + PLAYERS_CALLOUTS.len()..][..called().len()];
+        let phases = &run.calls[opened + PLAYERS_CALLOUTS.len()..][..called().len()];
         for c in phases {
             assert_eq!((c.args.len(), c.ecx, c.ebx), (0, None, Some(RECORD)), "{:#x}", c.target);
         }
@@ -596,15 +637,10 @@ mod tests {
     fn a_clear_run_flag_skips_the_phases() {
         let (run, ledger) = tick_with(5, 0, 0);
         let targets: Vec<u32> = run.calls.iter().map(|c| c.target).collect();
-        assert_eq!(
-            targets,
-            [
-                sim_tick::CONTROL_WORD_FN,
-                sim_tick::RECORD_BUILD,
-                sim_tick::RECORD_BEFORE,
-                sim_tick::RECORD_AFTER
-            ]
-        );
+        let mut want = vec![sim_tick::CONTROL_WORD_FN];
+        want.extend(open_callouts(false));
+        want.push(CLOSE);
+        assert_eq!(targets, want);
         assert_eq!(run.guest.u32(TIME + 8), Ok(5));
         assert_eq!((run.guest.u32(CLOCK + 0x14), run.guest.f32(CLOCK + 4)), (Ok(5), Ok(1.0)));
         assert_eq!(ledger.lock().unwrap().tick(), 5);
@@ -615,7 +651,8 @@ mod tests {
     #[test]
     fn a_close_that_clears_the_flag_holds_the_tick() {
         let (run, _) = tick_with(5, 1, 0);
-        assert_eq!(run.calls.len(), 4 + PLAYERS_CALLOUTS.len() + called().len() + hud_callouts().len());
+        let opened = 1 + open_callouts(true).len();
+        assert_eq!(run.calls.len(), opened + PLAYERS_CALLOUTS.len() + called().len() + hud_callouts().len() + 1);
         assert_eq!(run.guest.u32(TIME + 8), Ok(5));
         assert_eq!(run.guest.u32(CLOCK + 0x14), Ok(4));
     }
@@ -639,10 +676,12 @@ mod tests {
             g.put_u16(slot, 7).put_u32(slot + 8, body);
             g.put_u32(body + BODY_FLAGS, flags).put_u32(body + PARENT, u32::MAX);
         }
+        engine_two(&mut g);
         let callee = |c: &guest_layout::entry::GuestCall, m: &mut dyn GuestMemory| {
             let at = RECORD + sim_tick::RUN_FLAG;
             match c.target {
-                sim_tick::RECORD_BEFORE | sim_tick::RECORD_AFTER => m.set_u8(at, 1).unwrap(),
+                t if t == engine::envelope::GATHER_RUN.entry => return Regs { eax: 1, ..Default::default() },
+                CLOSE => m.set_u8(at, 1).unwrap(),
                 t if t == points::OBJECT_NODE_MATRICES.base => {
                     let flags = 0x0061_0000 + 0x100 * (c.args[0] & 0xffff) + BODY_FLAGS;
                     let v = m.u32(flags).unwrap();
@@ -658,7 +697,7 @@ mod tests {
         };
         let r = entry::testing::run(&f, g, Regs { esp: STACK, ..Default::default() }, callee);
         assert_eq!(r.result, Ok(hooks::Ret::new(0, 0)));
-        let after = r.calls.iter().position(|c| c.target == sim_tick::RECORD_AFTER).unwrap();
+        let after = r.calls.iter().position(|c| c.target == CLOSE).unwrap();
         let tail: Vec<_> = r.calls[after + 1..].iter().map(|c| (c.target, c.args.clone())).collect();
         let bd090 = points::OBJECT_NODE_MATRICES.base;
         assert_eq!(tail, [(bd090, vec![7 << 16]), (bd090, vec![7 << 16 | 2])]);
@@ -675,11 +714,12 @@ mod tests {
         let regs = Regs { esp: STACK, ..Default::default() };
         let mut g = guest(5);
         g.map(0x004e_0000, 0x1_0000).put_u32(points::RANDOM_SEEDS.base, TIME + 0x200);
+        engine_two(&mut g);
         let callee = |c: &guest_layout::entry::GuestCall, m: &mut dyn GuestMemory| {
             let at = RECORD + sim_tick::RUN_FLAG;
-            if c.target == sim_tick::RECORD_BEFORE {
-                m.set_u8(at, 1).unwrap();
-            } else if c.target == sim_tick::RECORD_AFTER {
+            if c.target == engine::envelope::GATHER_RUN.entry {
+                return Regs { eax: 1, ..Default::default() };
+            } else if c.target == CLOSE {
                 m.set_u8(at, 0).unwrap();
             }
             Regs::default()
@@ -691,7 +731,7 @@ mod tests {
             };
             let r = entry::testing::run(&f, g.clone(), regs, callee);
             assert_eq!(r.result, Ok(hooks::Ret::new(0, 0)));
-            assert_eq!(r.calls.last().map(|c| c.target), Some(sim_tick::RECORD_AFTER), "the phase makes no guest call");
+            assert_eq!(r.calls.last().map(|c| c.target), Some(CLOSE), "the phase makes no guest call");
         }
         assert_eq!(lock(&table).ledger.phase_runs, 1, "tick 5 twice steps once");
     }
@@ -751,17 +791,19 @@ mod tests {
             Box::pin(sim_tick::run_rows(cx, ledger, sim_tick::Present::Always, sim_tick::Bodies::NONE, &RECORDED))
         };
         let regs = Regs { esp: STACK, ..Default::default() };
-        let callee = |c: &guest_layout::entry::GuestCall, m: &mut dyn GuestMemory| {
-            if c.target == sim_tick::RECORD_BEFORE {
-                m.set_u8(RECORD + sim_tick::RUN_FLAG, 1).unwrap();
+        let callee = |c: &guest_layout::entry::GuestCall, _: &mut dyn GuestMemory| {
+            if c.target == engine::envelope::GATHER_RUN.entry {
+                return Regs { eax: 1, ..Default::default() };
             }
             Regs::default()
         };
-        let r = entry::testing::run(&f, guest(1), regs, callee);
+        let mut g = guest(1);
+        engine_two(&mut g);
+        let r = entry::testing::run(&f, g, regs, callee);
         assert_eq!(r.result, Ok(hooks::Ret::new(0, 0)));
         let log = std::mem::take(&mut *RECORDER.0.lock().unwrap());
         // A `World` row has no seam of its own; its callouts do. The envelope
-        // opens with the record's build and apply and closes with its close;
+        // opens with the record's gather and edit point and closes with its close;
         // row 1 over an empty world calls the prologue and the co-op walk, and the
         // recorder sees each as a row, before and after. The engine's update
         // is a `World` row whose callee is the lifted function of its own
@@ -772,10 +814,16 @@ mod tests {
             .flat_map(|row| [(true, row.name), (false, row.name)])
             .collect();
         let callouts = [
-            (true, "record_build"),
-            (false, "record_build"),
-            (true, "record_apply"),
-            (false, "record_apply"),
+            (true, "record_gather_change"),
+            (false, "record_gather_change"),
+            (true, "record_gather_events"),
+            (false, "record_gather_events"),
+            (true, "record_gather_run"),
+            (false, "record_gather_run"),
+            (true, "record_gather_local"),
+            (false, "record_gather_local"),
+            (true, "record_edit"),
+            (false, "record_edit"),
             (true, "prologue"),
             (false, "prologue"),
             (true, "coop_walk"),
@@ -786,7 +834,7 @@ mod tests {
         let hud = ["hud_shared", "hud_messages", "hud_user_state", "hud_user_state", "hud_user_state", "hud_user_state"]
             .into_iter()
             .flat_map(|name| [(true, name), (false, name)]);
-        let close = [(true, "record_close"), (false, "record_close")];
+        let close = [(true, "record_close_peers"), (false, "record_close_peers")];
         assert_eq!(
             log,
             callouts.into_iter().chain(expected.iter().copied()).chain(hud).chain(close).collect::<Vec<_>>()

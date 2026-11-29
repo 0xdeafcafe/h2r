@@ -68,6 +68,7 @@ fn is_envelope(target: u32) -> bool {
         sim_tick::RECORD_AFTER,
     ]
     .contains(&target)
+        || engine::envelope::GUEST_CALLS.contains(&target)
 }
 
 /// The callee's stack cleanup: the record's `before` and phase 1 are
@@ -157,13 +158,15 @@ fn driver_calls() -> (Vec<Seen>, u32, FakeGuest) {
     g.map(STACK - 0x8000, 0x10000);
     g.put_u32(points::GAME_TIME.base, TIME).put_u32(TIME + 8, TICK).put_f32(TIME + 4, LENGTH);
     g.put_u32(points::TICK_CLOCK.base, CLOCK).put_f32(CLOCK + 4, 1.0).put_u32(CLOCK + 0x14, 5);
+    engine::envelope::test_globals(&mut g);
     let ledger: &'static Mutex<sim_tick::Ledger> = Box::leak(Box::new(Mutex::new(sim_tick::Ledger::new())));
     let f = move |cx: entry::Cx| -> EntryFuture { Box::pin(sim_tick::run_rows(cx, ledger, sim_tick::Present::Always, sim_tick::Bodies::NONE, &sim_tick::Rows::TESTS)) };
     let regs = Regs { esp: STACK, ..Default::default() };
     let record = STACK - sim_tick::RECORD_SIZE;
-    let callee = |c: &entry::GuestCall, m: &mut dyn GuestMemory| {
-        if c.target == sim_tick::RECORD_BEFORE {
-            m.set_u8(record + sim_tick::RUN_FLAG, 1).unwrap();
+    let callee = |c: &entry::GuestCall, _: &mut dyn GuestMemory| {
+        // The gather's run test says the tick runs, as the lifted before step does.
+        if c.target == engine::envelope::GATHER_RUN.entry {
+            return Regs { eax: 1, ..Default::default() };
         }
         Regs::default()
     };
@@ -225,9 +228,12 @@ fn tick_matches_lifted() {
     // What each envelope call takes: the control word's two arguments, the
     // record in `EAX` for the build, on the stack for the before, in `ESI`
     // for the after.
+    // The lifted record calls (`682e0`, `683a0`, `684e0`) are the driver's
+    // envelope (`engine::envelope`, with its own tests); the control word is
+    // the one call both make.
     let envelope = |v: &[Seen]| -> Vec<(u32, [u32; 2])> {
         v.iter()
-            .filter(|c| is_envelope(c.target))
+            .filter(|c| c.target == sim_tick::CONTROL_WORD_FN)
             .map(|c| {
                 let taken = match c.target {
                     sim_tick::RECORD_BUILD => [c.eax.unwrap_or(0), 0],

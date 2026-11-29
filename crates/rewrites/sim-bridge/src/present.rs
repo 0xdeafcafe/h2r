@@ -93,6 +93,7 @@ mod tests {
     fn run(mode: Present, mapped: &[u32]) -> Vec<u32> {
         let mut g = FakeGuest::new();
         g.map(STACK - 0x8000, 0x10000).map(0x0051_0000, 0x1000).map(0x0051_e000, 0x1000).map(TIME, 0x1000).map(0x004e_8000, 0x1000).map(USERS, 0x1000);
+        engine::envelope::test_globals(&mut g);
         g.put_u32(guest_layout::points::GAME_TIME.base, TIME).put_u32(TIME + 8, 1).put_f32(TIME + 4, 0.25);
         g.put_u32(guest_layout::points::TICK_CLOCK.base, CLOCK).put_f32(CLOCK + 4, 1.0).put_u32(CLOCK + 0x14, 5);
         g.put_u32(sim_tick::LOCAL_USERS, USERS);
@@ -102,8 +103,8 @@ mod tests {
         let ledger: &'static Mutex<sim_tick::Ledger> = Box::leak(Box::new(Mutex::new(sim_tick::Ledger::new())));
         let f = move |cx: guest_layout::entry::Cx| -> hooks::EntryFuture { Box::pin(sim_tick::run_with(cx, ledger, mode, sim_tick::Bodies::NONE)) };
         let callee = |c: &guest_layout::entry::GuestCall, m: &mut dyn guest_layout::memory::GuestMemory| {
-            if c.target == sim_tick::RECORD_BEFORE || c.target == sim_tick::RECORD_AFTER {
-                m.set_u8(STACK - sim_tick::RECORD_SIZE + sim_tick::RUN_FLAG, 1).unwrap();
+            if c.target == engine::envelope::GATHER_RUN.entry {
+                return Regs { eax: 1, ..Default::default() };
             }
             Regs::default()
         };
@@ -147,6 +148,7 @@ mod tests {
         const SIM: u32 = 0x0054_0100;
         let mut g = FakeGuest::new();
         g.map(STACK - 0x8000, 0x10000).map(0x0051_0000, 0x1000).map(0x0051_e000, 0x1000).map(TIME, 0x1000).map(0x004e_8000, 0x1000).map(USERS, 0x1000).map(SEEDS, 0x1000).map(0x004e_7000, 0x1000);
+        engine::envelope::test_globals(&mut g);
         g.put_u32(guest_layout::points::GAME_TIME.base, TIME).put_u32(TIME + 8, 1).put_f32(TIME + 4, 0.25);
         g.put_u32(guest_layout::points::TICK_CLOCK.base, CLOCK).put_f32(CLOCK + 4, 1.0).put_u32(CLOCK + 0x14, 5);
         g.put_u32(sim_tick::LOCAL_USERS, USERS);
@@ -157,8 +159,8 @@ mod tests {
         let ledger: &'static Mutex<sim_tick::Ledger> = Box::leak(Box::new(Mutex::new(sim_tick::Ledger::new())));
         let f = move |cx: guest_layout::entry::Cx| -> hooks::EntryFuture { Box::pin(sim_tick::run_with(cx, ledger, mode, sim_tick::Bodies::NONE)) };
         let callee = |c: &guest_layout::entry::GuestCall, m: &mut dyn guest_layout::memory::GuestMemory| {
-            if c.target == sim_tick::RECORD_BEFORE || c.target == sim_tick::RECORD_AFTER {
-                m.set_u8(STACK - sim_tick::RECORD_SIZE + sim_tick::RUN_FLAG, 1).unwrap();
+            if c.target == engine::envelope::GATHER_RUN.entry {
+                return Regs { eax: 1, ..Default::default() };
             }
             if let Some(i) = SYSTEMS.iter().position(|p| p.entry == c.target) {
                 for at in [SEEDS, SEEDS + 4] {

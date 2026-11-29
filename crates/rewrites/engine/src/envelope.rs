@@ -1,0 +1,426 @@
+//! The update record's envelope, the driver's first and last steps
+//! (docs/engine/sim-world-design.md, P3a to P3d). `h2 disasm` of the three
+//! retail functions it replaces: the build `0x682e0` (with the gather
+//! `0x69260`), the apply `0x683a0` and the close `0x684e0`.
+//!
+//! The open, before row 1:
+//!
+//! | Step | Retail | Here |
+//! |---|---|---|
+//! | 1 | `682e0`: the record's `0x4048` bytes cleared | the driver fills the stack block |
+//! | 2 | `69260`, the gather: engine type 3 (a recorded update) takes the queued record `6ac30`; otherwise the update number, the game tick and the random seed word go into the record, then `68350` (the player-set change), `83610` (the events), `68250` (whether the tick runs, into `R+4`) and, when it does, `69110` (the local controls); a mode other than 3 or 5 with `[net+0x2e]` set asks for a save (`R+0x403c`, and the flag clears) | [`gather`]; the five callees are guest calls |
+//! | 3 | `682e0`'s end: modes 3 and 5 with `[net+0x2c]` clear compare the record's update, tick and seed with the engine's, and a difference sets `[net+0x2c]` | [`mismatch`] |
+//! | 4 | the edit point `0x683a0`: the film and co-op hooks edit the record | [`EDIT`], the hooks' point; its body is a return (`sim_bridge::tick`) |
+//! | 5 | the apply `0x683a0` | `sim_players::apply_input` over [`sim_world::TickInput`]'s [`sim_world::ApplyInput`], whose seams are [`Seams`] |
+//!
+//! The close, after the last row (`0x684e0`): engine type 2 calls `69880`, type 4 calls
+//! `69a00` over the record's entries and `69b50` over its controls, types 3
+//! and 5 and any other do neither; every type then sets `[net+0x28]` to the
+//! record's update number plus one ([`close`]).
+//!
+//! The record stays guest bytes on the stack: the hooks edit it, the callees
+//! of the apply and of the gather take pointers into it, and the phases read
+//! its run flag. [`TickInput`](sim_world::TickInput) is what the driver reads
+//! of it; the record leaves guest memory when the last of those callees is
+//! Rust.
+
+use guest_layout::entry::EntryError;
+use guest_layout::memory::{GuestMemory, MemFault};
+use sim_objects::store::{ObjectStore, lock_objects};
+use sim_players::apply::{self, ApplySeams, PRE_SAVE};
+use sim_world::{Access, CONTROL_BYTES, EVENT_BYTES, StoreId as S, StoreSet, Tick};
+
+use crate::players_seam::tick_input::{self, CHANGE, EVENT_COUNT, EVENT_FIRST};
+use crate::sim_tick::{Callee, Callouts, RECORD_BEFORE, RECORD_SIZE, RowFuture, WorldRow};
+
+/// `[0x4cf77c]`: the network block. `+8` its mode (the engine type), `+0x28`
+/// the update counter, `+0x2c` the mismatch flag, `+0x2e` the save request.
+pub const NETWORK: u32 = 0x004c_f77c;
+/// `[0x4cf780]`: the session's block, which the change and event gathers read.
+pub const SESSION: u32 = 0x004c_f780;
+/// `[0x510c54]`: the game-time record (`+8` the tick).
+pub const TIME: u32 = 0x0051_0c54;
+/// `[0x4e7408]`: a pointer to the random seed word.
+pub const SEED: u32 = 0x004e_7408;
+/// `[0x4cf771]`: the byte a failed apply sets.
+pub const FAILED: u32 = 0x004c_f771;
+/// The pre-save list (four entries) and the save callback after it.
+pub const PRE_SAVE_TABLE: u32 = 0x0046_e320;
+pub const SAVE_CALLBACK_AT: u32 = 0x0046_e330;
+
+const MODE: u32 = 8;
+const UPDATE: u32 = 0x28;
+const MISMATCH: u32 = 0x2c;
+const SAVE_ASKED: u32 = 0x2e;
+const RUN: u32 = 4;
+const TICK_AT: u32 = 0x4040;
+const SEED_AT: u32 = 0x4044;
+const SAVE: u32 = 0x403c;
+const CHANGE_DATA: u32 = CHANGE + 8;
+const SET: u32 = 0x5cc;
+const CONTROLS: u32 = 0x610;
+const MASK: u32 = 8;
+const ENTRIES_AT: u32 = 0xc;
+
+const NONE: StoreSet = StoreSet::EMPTY;
+/// What the apply's callees may read and write: the players, the objects
+/// and the game (the join and leave events change all three).
+const APPLY_READS: StoreSet = StoreSet::of(&[S::Players, S::Objects]);
+const APPLY_WRITES: StoreSet = StoreSet::of(&[S::Players, S::Objects, S::Game]);
+/// The save table: it reads the game and the Havok state it saves around.
+const SAVE_READS: StoreSet = StoreSet::of(&[S::Physics, S::Game]);
+const SAVE_WRITES: StoreSet = StoreSet::of(&[S::Game]);
+
+const fn callee(entry: u32, name: &'static str, reads: StoreSet, writes: StoreSet) -> Callee {
+    Callee { entry, name, reads, writes }
+}
+
+/// `6ac30` (`eax` the record, `ebx` the network block): the recorded update
+/// replaces the record.
+pub const GATHER_QUEUED: Callee = callee(0x0006_ac30, "record_gather_queued", NONE, NONE);
+/// `68350` (`eax` = `R+0xdd4`, one stack argument `R+0xdd0`): the player-set change.
+pub const GATHER_CHANGE: Callee = callee(0x0006_8350, "record_gather_change", NONE, NONE);
+/// `83610(session, R+0xe38, R+0xe3c)`: the events.
+pub const GATHER_EVENTS: Callee = callee(0x0008_3610, "record_gather_events", NONE, NONE);
+/// `68250`: whether the tick runs (`al`).
+pub const GATHER_RUN: Callee = callee(0x0006_8250, "record_gather_run", NONE, NONE);
+/// `69110(network, record)`: the local controls.
+pub const GATHER_LOCAL: Callee = callee(0x0006_9110, "record_gather_local", NONE, NONE);
+/// The edit point, `0x683a0(record)`: film and co-op hooks wrap its body.
+pub const EDIT: Callee = callee(RECORD_BEFORE, "record_edit", NONE, NONE);
+/// `14c630(id, R+0xdd8)`: the player-set change.
+pub const SET_CHANGE: Callee = callee(0x0014_c630, "record_set_change", APPLY_READS, APPLY_WRITES);
+/// The event applies by kind: `84f30(eax)`, `84fb0(event)`, `850c0(eax)`,
+/// `85140(event)`, `854c0(event)`.
+pub const EVENT: [Callee; 5] = [
+    callee(0x0008_4f30, "record_event_0", APPLY_READS, APPLY_WRITES),
+    callee(0x0008_4fb0, "record_event_1", APPLY_READS, APPLY_WRITES),
+    callee(0x0008_50c0, "record_event_2", APPLY_READS, APPLY_WRITES),
+    callee(0x0008_5140, "record_event_3", APPLY_READS, APPLY_WRITES),
+    callee(0x0008_54c0, "record_event_4", APPLY_READS, APPLY_WRITES),
+];
+/// The pre-save list's entries (`[0x46e320 + 4i]`), each called with 0.
+pub const PRE_SAVE_ENTRIES: [Callee; PRE_SAVE] = [
+    callee(0x001c_3540, "record_pre_save_0", SAVE_READS, SAVE_WRITES),
+    callee(0x0006_8090, "record_pre_save_1", SAVE_READS, SAVE_WRITES),
+    callee(0x0016_eff0, "record_pre_save_2", SAVE_READS, SAVE_WRITES),
+    callee(0x001e_6af0, "record_pre_save_3", SAVE_READS, SAVE_WRITES),
+];
+/// `[0x46e330]`, the save callback, called with 0.
+pub const SAVE_CALLBACK: Callee = callee(0x001c_3590, "record_save_callback", SAVE_READS, SAVE_WRITES);
+/// The close's callees: `69880(record)` with `eax` the network block, then
+/// `69a00(network, mask)` with `eax` = `R+0xc` and `69b50(network, set)`
+/// with `eax` = `R+0x610`.
+pub const CLOSE_PEERS: Callee = callee(0x0006_9880, "record_close_peers", NONE, NONE);
+pub const CLOSE_ENTRIES: Callee = callee(0x0006_9a00, "record_close_entries", NONE, NONE);
+pub const CLOSE_CONTROLS: Callee = callee(0x0006_9b50, "record_close_controls", NONE, NONE);
+
+/// The open's callees.
+pub const OPEN_CALLEES: &[Callee] = &[
+    GATHER_QUEUED,
+    GATHER_CHANGE,
+    GATHER_EVENTS,
+    GATHER_RUN,
+    GATHER_LOCAL,
+    EDIT,
+    SET_CHANGE,
+    EVENT[0],
+    EVENT[1],
+    EVENT[2],
+    EVENT[3],
+    EVENT[4],
+    PRE_SAVE_ENTRIES[0],
+    PRE_SAVE_ENTRIES[1],
+    PRE_SAVE_ENTRIES[2],
+    PRE_SAVE_ENTRIES[3],
+    SAVE_CALLBACK,
+];
+/// The close's callees.
+pub const CLOSE_CALLEES: &[Callee] = &[CLOSE_PEERS, CLOSE_ENTRIES, CLOSE_CONTROLS];
+
+/// The open as the envelope's `World` row body.
+pub const OPEN: WorldRow = WorldRow { body: open, callees: OPEN_CALLEES };
+/// The close as the envelope's `World` row body.
+pub const CLOSE: WorldRow = WorldRow { body: close, callees: CLOSE_CALLEES };
+
+/// Every guest function the envelope calls, the edit point excepted: it is
+/// an implementation (`sim_bridge::tick`), not a lifted body.
+pub const GUEST_CALLS: &[u32] = &[
+    GATHER_QUEUED.entry,
+    GATHER_CHANGE.entry,
+    GATHER_EVENTS.entry,
+    GATHER_RUN.entry,
+    GATHER_LOCAL.entry,
+    SET_CHANGE.entry,
+    EVENT[0].entry,
+    EVENT[1].entry,
+    EVENT[2].entry,
+    EVENT[3].entry,
+    EVENT[4].entry,
+    PRE_SAVE_ENTRIES[0].entry,
+    PRE_SAVE_ENTRIES[1].entry,
+    PRE_SAVE_ENTRIES[2].entry,
+    PRE_SAVE_ENTRIES[3].entry,
+    SAVE_CALLBACK.entry,
+    CLOSE_PEERS.entry,
+    CLOSE_ENTRIES.entry,
+    CLOSE_CONTROLS.entry,
+];
+
+fn open<'a>(a: &'a mut Access<'_>, _: &'a Tick, c: &'a Callouts<'a>) -> RowFuture<'a> {
+    Box::pin(async move {
+        let record = c.record();
+        // The build.
+        c.frame(|m| m.fill(record, RECORD_SIZE, 0))?;
+        gather(a, c, record).await?;
+        c.frame(|m| mismatch(m, record))?;
+        // The edit point: the film and co-op hooks wrap it.
+        c.call(a, &EDIT, c.guest_call(&EDIT).args([record])).await?;
+        // The input the apply reads, then the phases' view of it once the
+        // apply has run (an event may change an entry).
+        let input = c.read(|m| tick_input::import_full(m, record))?;
+        let mut seams = Seams { a: &mut *a, c, record };
+        apply::apply_input(&input.apply, &mut seams).await?;
+        let input = c.read(|m| tick_input::import(m, record))?;
+        a.write(S::Input).input = input;
+        Ok(())
+    })
+}
+
+/// The gather `0x69260` over the cleared record.
+async fn gather(a: &mut Access<'_>, c: &Callouts<'_>, record: u32) -> Result<(), EntryError> {
+    let network = c.read(|m| m.u32(NETWORK))?;
+    let call = |callee: &Callee| c.guest_call(callee).ebx(network);
+    if c.read(|m| m.u32(network.wrapping_add(MODE)))? == 3 {
+        c.call(a, &GATHER_QUEUED, call(&GATHER_QUEUED).eax(record)).await?;
+        return Ok(());
+    }
+    c.frame(|m| {
+        let update = m.u32(network.wrapping_add(UPDATE))?;
+        m.set_u32(record, update)?;
+        let time = m.u32(TIME)?;
+        let tick = m.u32(time.wrapping_add(8))?;
+        m.set_u32(record.wrapping_add(TICK_AT), tick)?;
+        let seed = m.u32(m.u32(SEED)?)?;
+        m.set_u32(record.wrapping_add(SEED_AT), seed)
+    })?;
+    let session = c.read(|m| m.u32(SESSION))?;
+    let change = call(&GATHER_CHANGE).eax(record.wrapping_add(CHANGE + 4)).args([record.wrapping_add(CHANGE)]);
+    c.call(a, &GATHER_CHANGE, change).await?;
+    let events = call(&GATHER_EVENTS).args([session, record.wrapping_add(EVENT_COUNT), record.wrapping_add(EVENT_FIRST)]);
+    c.call(a, &GATHER_EVENTS, events).await?;
+    let runs = c.call(a, &GATHER_RUN, call(&GATHER_RUN)).await?.eax as u8;
+    c.frame(|m| m.set_u8(record.wrapping_add(RUN), runs))?;
+    if runs == 0 {
+        return Ok(());
+    }
+    c.call(a, &GATHER_LOCAL, call(&GATHER_LOCAL).args([network, record])).await?;
+    c.frame(|m| {
+        let mode = m.u32(network.wrapping_add(MODE))?;
+        if mode != 3 && mode != 5 && m.u8(network.wrapping_add(SAVE_ASKED))? != 0 {
+            m.set_u8(record.wrapping_add(SAVE), 1)?;
+            m.set_u8(network.wrapping_add(SAVE_ASKED), 0)?;
+        }
+        Ok(())
+    })?;
+    Ok(())
+}
+
+/// The end of the build `0x682e0`: engine types 3 and 5 compare the record's
+/// update number, tick and seed word with the engine's and flag a
+/// difference at `[net+0x2c]`, once.
+pub fn mismatch(m: &mut dyn GuestMemory, record: u32) -> Result<(), MemFault> {
+    let network = m.u32(NETWORK)?;
+    let mode = m.u32(network.wrapping_add(MODE))?;
+    if (mode != 3 && mode != 5) || m.u8(network.wrapping_add(MISMATCH))? != 0 {
+        return Ok(());
+    }
+    let time = m.u32(TIME)?;
+    let differs = m.u32(record)? != m.u32(network.wrapping_add(UPDATE))?
+        || m.u32(record.wrapping_add(TICK_AT))? != m.u32(time.wrapping_add(8))?
+        || m.u32(record.wrapping_add(SEED_AT))? != m.u32(m.u32(SEED)?)?;
+    if differs {
+        m.set_u8(network.wrapping_add(MISMATCH), 1)?;
+    }
+    Ok(())
+}
+
+/// The apply's seams over the envelope row: the objects through the shared
+/// table, the rest as callouts.
+struct Seams<'x, 'y, 'z> {
+    a: &'x mut Access<'y>,
+    c: &'x Callouts<'z>,
+    record: u32,
+}
+
+impl ApplySeams for Seams<'_, '_, '_> {
+    type Error = EntryError;
+
+    fn unit_control(&mut self, handle: u32, packet: &[u8; CONTROL_BYTES]) -> Result<(), EntryError> {
+        let world = self.a.write(S::Objects);
+        let mut objects = lock_objects(&world.get::<ObjectStore>().0);
+        apply::unit_control(&mut objects, handle, packet);
+        Ok(())
+    }
+
+    async fn set_change(&mut self, id: u32) -> Result<(), EntryError> {
+        let call = self.c.guest_call(&SET_CHANGE).args([id, self.record.wrapping_add(CHANGE_DATA)]);
+        self.c.call(&mut *self.a, &SET_CHANGE, call).await?;
+        Ok(())
+    }
+
+    async fn event(&mut self, index: usize, kind: u32) -> Result<bool, EntryError> {
+        let callee = EVENT[kind as usize];
+        let event = self.record.wrapping_add(EVENT_FIRST + EVENT_BYTES as u32 * index as u32);
+        // Kinds 0 and 2 take the event in `eax`, the others on the stack.
+        let call = self.c.guest_call(&callee);
+        let call = if kind % 2 == 0 { call.eax(event) } else { call.args([event]) };
+        Ok(self.c.call(&mut *self.a, &callee, call).await?.eax & 0xff != 0)
+    }
+
+    fn mark_failed(&mut self) -> Result<(), EntryError> {
+        Ok(self.c.write(|m| m.set_u8(FAILED, 1))?)
+    }
+
+    fn engine_type(&mut self) -> Result<u32, EntryError> {
+        Ok(self.c.read(|m| m.u32(m.u32(NETWORK)?.wrapping_add(MODE)))?)
+    }
+
+    async fn pre_save(&mut self, index: usize) -> Result<(), EntryError> {
+        let callee = PRE_SAVE_ENTRIES[index];
+        self.expect(PRE_SAVE_TABLE + 4 * index as u32, &callee)?;
+        self.c.call(&mut *self.a, &callee, self.c.guest_call(&callee).args([0])).await?;
+        Ok(())
+    }
+
+    async fn save_callback(&mut self) -> Result<(), EntryError> {
+        self.expect(SAVE_CALLBACK_AT, &SAVE_CALLBACK)?;
+        self.c.call(&mut *self.a, &SAVE_CALLBACK, self.c.guest_call(&SAVE_CALLBACK).args([0])).await?;
+        Ok(())
+    }
+}
+
+impl Seams<'_, '_, '_> {
+    /// The save table holds the function the driver calls at `at`: a named
+    /// gap if a build changes the table.
+    fn expect(&self, at: u32, callee: &Callee) -> Result<(), EntryError> {
+        let held = self.c.read(|m| m.u32(at))?;
+        assert_eq!(held, callee.entry, "the save table at {at:#x} holds {held:#x}; the driver calls {} ({:#x})", callee.name, callee.entry);
+        Ok(())
+    }
+}
+
+/// The close `0x684e0`.
+fn close<'a>(a: &'a mut Access<'_>, _: &'a Tick, c: &'a Callouts<'a>) -> RowFuture<'a> {
+    Box::pin(async move {
+        let record = c.record();
+        let network = c.read(|m| m.u32(NETWORK))?;
+        let call = |callee: &Callee| c.guest_call(callee).ebx(record).esi(record);
+        match c.read(|m| m.u32(network.wrapping_add(MODE)))? {
+            2 => {
+                c.call(a, &CLOSE_PEERS, call(&CLOSE_PEERS).eax(network).args([record])).await?;
+            }
+            4 => {
+                let mask = c.read(|m| m.u32(record.wrapping_add(MASK)))?;
+                let entries = call(&CLOSE_ENTRIES).eax(record.wrapping_add(ENTRIES_AT)).args([network, mask]);
+                c.call(a, &CLOSE_ENTRIES, entries).await?;
+                let set = c.read(|m| m.u32(record.wrapping_add(SET)))?;
+                let controls = call(&CLOSE_CONTROLS).eax(record.wrapping_add(CONTROLS)).args([network, set]);
+                c.call(a, &CLOSE_CONTROLS, controls).await?;
+            }
+            _ => {}
+        }
+        c.write(|m| {
+            let network = m.u32(NETWORK)?;
+            let update = m.u32(record)?;
+            m.set_u32(network.wrapping_add(UPDATE), update.wrapping_add(1))
+        })?;
+        Ok(())
+    })
+}
+
+/// The globals the open and the close read, for a test that runs the driver
+/// over a fake guest: a network block of engine type 1 (no peers, no mismatch
+/// check, no save), the seed word and a mapped page for `[0x4cf771]` and
+/// `[0x4cf780]`. The game-time record (`GAME_TIME`) is the test's own.
+pub fn test_globals(g: &mut guest_layout::testing::FakeGuest) {
+    g.map(NETWORK & !0xfff, 0x1000).map(SEED & !0xfff, 0x1000).map(TEST_NETWORK, 0x1000);
+    g.put_u32(NETWORK, TEST_NETWORK).put_u32(SEED, TEST_NETWORK + 0x800).put_u32(TEST_NETWORK + MODE, 1);
+}
+
+/// Where [`test_globals`] puts the network block.
+pub const TEST_NETWORK: u32 = 0x0059_0000;
+
+#[cfg(test)]
+mod tests {
+    use guest_layout::testing::FakeGuest;
+
+    use super::*;
+
+    const R: u32 = 0x0065_0000;
+    const NET: u32 = 0x0066_0000;
+    const CLOCK: u32 = 0x0066_1000;
+    const WORD: u32 = 0x0066_1100;
+    const GLOBALS: u32 = 0x0067_0000;
+
+    /// An engine of `mode` whose counter is 7, the tick 100 and the seed 55,
+    /// and a record that says the same.
+    fn guest(mode: u32) -> FakeGuest {
+        let mut g = FakeGuest::new();
+        g.map(R, 0x5000).map(NET, 0x2000).map(GLOBALS, 0x1000);
+        g.put_u32(NETWORK, NET).put_u32(TIME, CLOCK).put_u32(SEED, WORD);
+        g.put_u32(NET + MODE, mode).put_u32(NET + UPDATE, 7).put_u32(CLOCK + 8, 100).put_u32(WORD, 55);
+        g.put_u32(R, 7).put_u32(R + TICK_AT, 100).put_u32(R + SEED_AT, 55);
+        g
+    }
+
+    #[test]
+    fn a_record_that_agrees_does_not_flag() {
+        for mode in [3, 5] {
+            let mut g = guest(mode);
+            mismatch(&mut g, R).unwrap();
+            assert_eq!(g.u8(NET + MISMATCH), Ok(0));
+        }
+    }
+
+    #[test]
+    fn each_difference_flags_once() {
+        for field in [0, TICK_AT, SEED_AT] {
+            let mut g = guest(5);
+            g.put_u32(R + field, 9999);
+            mismatch(&mut g, R).unwrap();
+            assert_eq!(g.u8(NET + MISMATCH), Ok(1), "field {field:#x}");
+        }
+    }
+
+    #[test]
+    fn the_other_modes_and_a_flag_already_set_are_left_alone() {
+        let mut g = guest(2);
+        g.put_u32(R, 1);
+        mismatch(&mut g, R).unwrap();
+        assert_eq!(g.u8(NET + MISMATCH), Ok(0));
+        let mut g = guest(3);
+        g.put_u32(R, 1).put_u8(NET + MISMATCH, 1);
+        mismatch(&mut g, R).unwrap();
+        assert_eq!(g.u8(NET + MISMATCH), Ok(1));
+    }
+
+    /// The edit point is the apply's own entry, so the hooks keep their point.
+    #[test]
+    fn the_edit_point_is_the_retail_apply() {
+        assert_eq!(EDIT.entry, 0x0006_83a0);
+    }
+
+    /// Every guest function is called by one callee, and the callees of the
+    /// open and the close are distinct.
+    #[test]
+    fn the_callees_are_distinct() {
+        let mut entries: Vec<u32> = OPEN_CALLEES.iter().chain(CLOSE_CALLEES).map(|c| c.entry).collect();
+        let n = entries.len();
+        entries.sort_unstable();
+        entries.dedup();
+        assert_eq!(entries.len(), n);
+        assert_eq!(GUEST_CALLS.len(), n - 1, "the edit point is implemented, not lifted");
+        assert!(!GUEST_CALLS.contains(&EDIT.entry));
+    }
+}
