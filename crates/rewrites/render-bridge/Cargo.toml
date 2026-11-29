@@ -42,6 +42,10 @@ sim-anim.workspace = true
 sim-core.workspace = true
 
 [dev-dependencies]
+ir.workspace = true
+lifted = { path = "../../runtime/lifted" }
+map.workspace = true
+xiso.workspace = true
 runtime-test-probe = { path = "../../runtime/runtime/test-probe" }
 
 [lints]

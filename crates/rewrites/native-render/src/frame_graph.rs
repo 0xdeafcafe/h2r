@@ -712,10 +712,9 @@ pub(crate) fn capture(
     gpu: &Gpu<'_>,
     ctx: &gfx::GfxContext,
     frame: &mut Frame,
-    scale: crate::render_scale::RenderScale,
+    mut targets: Targets,
     options: RenderOptions,
 ) -> CapturedFrame {
-    let mut targets = Targets::new(scale);
     let cameras = Cameras::of(&frame.scene, None);
     let report = walk(gpu, &mut targets, frame, &cameras, options);
     let colour = targets.get(gpu.device, TargetRef::SceneColour).expect("scene colour");

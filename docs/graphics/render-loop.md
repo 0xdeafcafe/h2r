@@ -25,15 +25,21 @@ what only they reach drop out of the lift.
 | Entry | Guest | Rust |
 |---|---|---|
 | `render_game_views` `0x002234e0` | the view records, `render_views` `0x0002b5d0`, per record `render_game_view` `0x0002b790` or the alternate view `0x0002c790` | per-seat camera, split viewport, loading draw or world passes, HUD and full-screen UI |
-| outside view `0x002232a0` | `0x0002c8a0`: view begin, view setup, movie `0x00156040`, UI walk `0x00147af1`, loading text `0x00213f10`, `0x00214940`, view end | full-screen camera and native overlay stages |
-| loop view `0x0002ca00` (from `0x0012b6f0`) | view setup, draw callback `0x002233a0`, view end | full-screen camera and campaign wordmark or progress text |
-| side view `0x0002c560` (from `0x002b0e12`) | a view with its own `render_scene_passes` | clipped model widget in the overlay |
+| outside view `0x002232a0` | `0x0002c8a0`: view begin, view setup, movie `0x00156040`, UI walk `0x00147af1`, cache status and fraction queries `0x00213f10`, `0x00214940`, view end | full-screen camera and native overlay stages |
+| loop view `0x0002ca00` (from `0x0012b6f0`) | view setup, draw callback `0x002233a0`, view end | full-screen camera and localized cache progress text |
+| side view `0x0002c560` (from `0x002b0e12`) | a view with its own `render_scene_passes` | loading draw or clipped model widget at its UI list position |
+
+A model widget with live objects enters the scene pass at `0x0002c769`.
+Its call to `0x000289e0` uses the widget camera's viewport and the same
+clock and feedback targets as the game view. The loading draw can consume
+the scene or release the model after drawing the final fade. An empty
+selection skips the scene and its timer.
 
 ```text
 render_frame_and_present (Rust)
   world skip 0x00068290 (guest)
   game views -> one_frame::game_views   per-seat scene, HUD, shared UI, freeze frame
-  or outside -> one_frame               menu camera, movie, UI and loading text
+  or outside -> one_frame               menu camera, movie and UI
 frame graph walk
   bind SceneColour + SceneDepth, clear (FRAME_TARGETS, FRAME_CLEAR)
   stages from the frame's scene (scene-extract, frame-scene)
@@ -97,6 +103,12 @@ Rust](native-hud-overlay.md#the-hud-draw-in-rust)), then the fade and the
 controller's UI. The alternate record draws full-screen UI after the
 per-player overlays. The scene seal hands the frame to the render owner.
 
+The blocking copy view's callback `0x002233a0` runs in
+`native_hud::strings::progress`. It reads the XBE language switch at
+`0x00223320` and appends the integer percentage with the XBE format string.
+The native string draw centres font 3 in the viewport with 200 added to its
+top coordinate and applies the callback's text and shadow colours.
+
 The guest calls left in the view entries (`one_frame::menu` and
 `one_frame::alternate`'s `GUEST_CALLS`) are UI and cache work. Every draw
 they reach is a native seam, so none reaches D3D:
@@ -106,7 +118,6 @@ they reach is a native seam, so none reaches D3D:
 | UI walk `0x00147af1` | the string draw, rectangle fill, widget outline, modal blur, list claims and shader quads (`native_hud`) |
 | movie tick `0x00156040` | bink-hle's overrides and `native_movie` |
 | loading `0x00213f10`, `0x00214940` | nothing: the map cache's status |
-| progress `0x002233a0` | the string draw |
 | fade `0x00040890` | nothing: its body is Rust's (`native_hud::fade`) |
 | cinematic overlays `0x0013c780`, split dividers `0x0013e635` | the rectangle fill, the string draw and the UI's inline rectangle |
 

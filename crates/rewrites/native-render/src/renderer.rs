@@ -87,6 +87,7 @@ impl Renderer {
     /// from `from`'s scene by its fraction when given. Returns the cameras
     /// it drew with.
     pub fn draw(&mut self, f: &mut Frame, from: Option<(&FrameScene, f32)>) -> (FrameReport, Cameras) {
+        self.targets.begin_scene(&f.scene);
         let blended = from.map(|(a, alpha)| frame_scene::blend::blend(a, &f.scene, alpha));
         let cameras = Cameras::blended(&f.scene, blended.as_ref());
         // A display frame draws the newer scene with the blended pose
@@ -141,7 +142,8 @@ impl Renderer {
     /// ones (`render.capture {options}`).
     pub fn capture_frame_with(&mut self, f: &mut Frame, size: (u32, u32), options: RenderOptions) -> CapturedFrame {
         let gpu = Gpu { ctx: &self.ctx, device: &self.ctx.device, queue: &self.ctx.queue, uploads: &self.uploads, timer: &self.timer };
-        frame_graph::capture(&gpu, &self.ctx, f, scale_for(size), options)
+        let targets = self.targets.capture_targets(&f.scene, scale_for(size));
+        frame_graph::capture(&gpu, &self.ctx, f, targets, options)
     }
 
     /// [`Self::capture`] drawn with `options`.

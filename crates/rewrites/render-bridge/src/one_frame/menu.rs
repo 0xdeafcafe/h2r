@@ -2,10 +2,7 @@
 //! native_hud turns the selected lists, movie and glyph runs into overlay
 //! stages. The scene seal hands those stages to the frame owner's graph.
 
-use std::sync::{Arc, Mutex};
-use std::time::Instant;
-
-use crate::native_hud::{self, loading};
+use crate::native_hud::loading;
 use engine::light_constants::Fpu;
 use engine::view_records::{self, record};
 use guest_layout::entry::{Cx, EntryError, GuestCall, Ret};
@@ -20,10 +17,10 @@ pub(super) const MOVIE: u32 = 0x004e_9194;
 const LOADING: u32 = 0x004e_9bb8;
 pub(super) const MOVIE_TICK: u32 = 0x0015_6040;
 const UI_DRAW: u32 = 0x0014_7af1;
-const LOADING_KIND: u32 = 0x0021_3f10;
-const LOADING_DRAW: u32 = 0x0021_4940;
-const PROGRESS: u32 = 0x0022_33a0;
-pub(crate) const GUEST_CALLS: &[u32] = &[MOVIE_TICK, UI_DRAW, LOADING_KIND, LOADING_DRAW, PROGRESS];
+const CACHE_STATUS: u32 = 0x0021_3f10;
+const CACHE_FRACTION: u32 = 0x0021_4940;
+const PROGRESS: u32 = points::CACHE_PROGRESS_DRAW.base;
+pub(crate) const GUEST_CALLS: &[u32] = &[MOVIE_TICK, UI_DRAW, CACHE_STATUS, CACHE_FRACTION, PROGRESS];
 
 fn copy_camera(m: &mut dyn GuestMemory, from: u32, to: u32) -> Result<(), MemFault> {
     let mut bytes = [0; record::CAMERA_SIZE as usize];
@@ -83,10 +80,10 @@ async fn outside(cx: Cx, fpu: Fpu) -> Result<Ret, EntryError> {
     ui(&cx, 4, u32::MAX, scratch + record::VIEWPORT).await?;
     let loading = cx.read(|m| m.u32(LOADING))?;
     if loading != 0 {
-        let kind = cx.call(GuestCall::new(LOADING_KIND).eax(loading)).await?.eax;
+        let kind = cx.call(GuestCall::new(CACHE_STATUS).eax(loading)).await?.eax;
         if !matches!(kind, 3 | 4) {
             let loading = cx.read(|m| m.u32(LOADING))?;
-            cx.call(GuestCall::new(LOADING_DRAW).esi(loading)).await?;
+            cx.call(GuestCall::new(CACHE_FRACTION).esi(loading)).await?;
         }
     }
     cx.write(super::upkeep::finish)?;
@@ -94,43 +91,7 @@ async fn outside(cx: Cx, fpu: Fpu) -> Result<Ret, EntryError> {
     Ok(Ret::new(0, 0))
 }
 
-/// Each invocation of the guest's blocking copy owns its animation clock.
-struct CopyAnimation {
-    start: Instant,
-    timers: loading::Timers,
-}
-
-impl CopyAnimation {
-    fn new() -> Self {
-        Self { start: Instant::now(), timers: loading::Timers::default() }
-    }
-}
-
-/// 0x163912 publishes the cache request's path. 0x12b756 passes a
-/// pointer to its copy progress on the loop's stack, even before tick 1.
-fn copy_frame(
-    m: &mut dyn GuestMemory,
-    progress: u32,
-    animation: &Mutex<CopyAnimation>,
-    host: Option<&dyn native_hud::Host>,
-) -> Result<bool, MemFault> {
-    let path = m.u32(LOADING)?;
-    if path == 0 {
-        return Ok(false);
-    }
-    let Some(host) = host else { return Ok(false) };
-    let path = m.cstr(path, 0x103)?;
-    let mut animation = animation.lock().unwrap_or_else(|e| e.into_inner());
-    let inputs = loading::Inputs {
-        now: animation.start.elapsed().as_secs_f32(),
-        start: 0.0,
-        progress: Some(m.f32(progress)?),
-        duration: 0.0,
-    };
-    Ok(host.loading_copy(m, &String::from_utf8_lossy(&path), inputs, &mut animation.timers))
-}
-
-async fn loop_view(cx: Cx, fpu: Fpu, animation: Arc<Mutex<CopyAnimation>>) -> Result<Ret, EntryError> {
+async fn loop_view(cx: Cx, fpu: Fpu) -> Result<Ret, EntryError> {
     let callback = cx.arg(0)?;
     let arg = cx.arg(1)?;
     super::upkeep::menu_begin(&cx, 2).await?;
@@ -151,12 +112,11 @@ async fn loop_view(cx: Cx, fpu: Fpu, animation: Arc<Mutex<CopyAnimation>>) -> Re
     match callback {
         0 => {}
         PROGRESS => {
-            let placed = cx.write(|m| copy_frame(m, arg, &animation, native_hud::host().as_deref()))?;
-            if !placed {
-                cx.call(GuestCall::new(PROGRESS).args([arg])).await?;
-            }
+            cx.call(GuestCall::new(PROGRESS).args([arg])).await?;
         }
-        other => unimplemented!("one_frame: loop view callback {other:#010x}"),
+        other => {
+            crate::gap::once(format_args!("one_frame: unknown loop view callback {other:#010x}"));
+        }
     }
     cx.write(super::upkeep::finish)?;
     Ok(Ret::new(0, 8))
@@ -167,49 +127,9 @@ pub(super) fn install(b: &mut Builder) {
         let fpu = Fpu { mxcsr: cpu.mxcsr, x87_control: cpu.x87.control };
         hooks::entry::start_with(cpu, ctx, at, |cx| Box::pin(outside(cx, fpu)))
     }).replaces_guest();
-    let animation = Arc::new(Mutex::new(CopyAnimation::new()));
-    let on_begin = Arc::clone(&animation);
-    b.raw().observe_before(&points::MAP_CACHE_ENSURE, "loading: begin cache request", move |_| {
-        *on_begin.lock().unwrap_or_else(|e| e.into_inner()) = CopyAnimation::new();
-    });
-    b.raw().implement(&points::RENDER_LOOP_VIEW, "one_frame: frame loop view", move |cpu, ctx, at| {
+    b.raw().implement(&points::RENDER_LOOP_VIEW, "one_frame: frame loop view", |cpu, ctx, at| {
         let fpu = Fpu { mxcsr: cpu.mxcsr, x87_control: cpu.x87.control };
-        hooks::entry::start_with(cpu, ctx, at, |cx| Box::pin(loop_view(cx, fpu, Arc::clone(&animation))))
+        hooks::entry::start_with(cpu, ctx, at, |cx| Box::pin(loop_view(cx, fpu)))
     }).replaces_guest();
     b.calls_guest_slice(GUEST_CALLS);
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use guest_layout::testing::FakeGuest;
-
-    struct CampaignArt;
-
-    impl native_hud::Host for CampaignArt {
-        fn loading_copy(
-            &self,
-            _: &mut dyn GuestMemory,
-            path: &str,
-            inputs: loading::Inputs,
-            _: &mut loading::Timers,
-        ) -> bool {
-            assert_eq!(inputs.progress, Some(0.375));
-            path == "scenario"
-        }
-    }
-
-    #[test]
-    fn the_wordmark_replaces_the_text_callback_only_for_a_placed_campaign_frame() {
-        let mut m = FakeGuest::new();
-        let animation = Mutex::new(CopyAnimation::new());
-        m.put_u32(LOADING, 0);
-        assert!(!copy_frame(&mut m, 0, &animation, Some(&CampaignArt)).unwrap());
-        m.put_u32(LOADING, 0x2300).put_f32(0x1700, 0.375);
-        for (path, placed) in [("scenario", true), ("shared", false)] {
-            m.put(0x2300, format!("{path}\0").as_bytes());
-            assert_eq!(copy_frame(&mut m, 0x1700, &animation, Some(&CampaignArt)).unwrap(), placed);
-        }
-        assert!(!copy_frame(&mut m, 0x1700, &animation, None).unwrap());
-    }
 }

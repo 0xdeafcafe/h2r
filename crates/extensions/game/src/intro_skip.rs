@@ -1,5 +1,5 @@
 //! The intro movie plays over the loading screen and skips only once the
-//! load shows 100% (docs/audio/bink-hle.md, "Intro skip").
+//! load reaches 100% (docs/audio/bink-hle.md, "Intro skip").
 //!
 //! The game starts the Bungie intro (`d:\bink\intro_60.bik`) from its
 //! loading loop `0x163890` (start flags `0x3c6`) and from the boot intro
@@ -8,8 +8,7 @@
 //! lets any button end it at once. This feature answers the wrapper's
 //! skip-button poll ([`MOVIE_SKIP_POLL`]) "no button" for those two starts
 //! until the loading screen's share through the load
-//! (`render_bridge::native_hud::loading::share`, the value behind
-//! "LOADING nn%") reaches 1. From then on the poll is the game's own, so
+//! (`render_bridge::native_hud::loading::share`) reaches 1. From then on the poll is the game's own, so
 //! A, Start, Esc or a click (whatever the game's pad reads) skips as
 //! before, and the movie's end moves on as before. `H2_FEATURES=-intro-skip`
 //! leaves the game's poll alone (skip at any time).
@@ -87,7 +86,7 @@ impl hooks::Feature for IntroSkip {
     fn manifest(&self) -> Manifest {
         Manifest::new(
             FEATURE,
-            "The intro movie skips only once the load shows 100%",
+            "The intro movie skips only once the load reaches 100%",
         )
         .doc("docs/audio/bink-hle.md")
     }

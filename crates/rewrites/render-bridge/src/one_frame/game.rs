@@ -173,7 +173,7 @@ pub(super) fn open_view(mem: &mut dyn GuestMemory, addr: u32, fpu: Fpu, stack: u
 /// can take this view without reading any of the world's BSP or objects.
 pub(super) fn loading_view(mem: &mut dyn GuestMemory, key: ViewKey, camera: frame_scene::Camera)
     -> Result<bool, MemFault> {
-    if !crate::native_hud::loading::active(mem)? || !crate::native_hud::loading::draw(mem)? {
+    if !crate::native_hud::loading::draw(mem)? {
         return Ok(false);
     }
     crate::scene_step::loading_game_view(mem, key, camera);
@@ -262,6 +262,9 @@ pub(super) async fn side(cx: guest_layout::entry::Cx)
     let fov_y = f32::from_bits(cx.arg(5)?);
     let entry = cx.entry();
     cx.write(|mem| -> Result<(), MemFault> {
+        if crate::native_hud::loading::draw_side(mem, viewport) {
+            return Ok(());
+        }
         let active = mem.u32(scene_extract::visibility::guest::ACTIVE_VIS)?;
         let list = |offset: u32| -> Result<Vec<u32>, MemFault> {
             let header = mem.u32(active + offset)?;

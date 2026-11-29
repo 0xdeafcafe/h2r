@@ -157,6 +157,30 @@ fn a_target_with_no_home_is_skipped() {
     renderer.capture_frame(&mut f, (640, 480));
 }
 
+/// A repeated display draw and a private capture of the same game frame
+/// both sample the preceding game's present.
+#[test]
+fn previous_display_advances_once_per_game_present() {
+    let Ok(ctx) = GfxContext::headless() else { return };
+    let mut renderer = Renderer::new(ctx, (640, 480));
+    let read_previous = || FrameOp::Copy { from: TargetRef::PreviousDisplay, to: TargetRef::SceneColour };
+    let mut first = frame(vec![clear([1.0, 0.0, 0.0, 1.0])]);
+    renderer.draw(&mut first, None);
+    // Outside views can keep the same game-view counter across two seals.
+    let mut second = frame(Vec::new());
+    for colour in [[0.0, 0.0, 1.0, 1.0], [0.0, 1.0, 0.0, 1.0]] {
+        second.ops = vec![clear(colour)];
+        renderer.draw(&mut second, None);
+        second.ops = vec![read_previous()];
+        let capture = renderer.capture_frame(&mut second, (640, 480));
+        assert_eq!(&capture.rgba[..4], &[255, 0, 0, 255]);
+    }
+    let mut third = frame(vec![read_previous()]);
+    renderer.draw(&mut third, None);
+    let capture = renderer.capture_frame(&mut third, (640, 480));
+    assert_eq!(&capture.rgba[..4], &[0, 255, 0, 255]);
+}
+
 /// Records the sizes of the levels it samples and of its attachments.
 struct Sampler {
     samples: Vec<TargetRef>,

@@ -187,7 +187,7 @@ pub fn guest_target(r: TargetRef) -> Option<GameTarget> {
         t
     };
     match r {
-        TargetRef::None | TargetRef::SceneColour | TargetRef::SceneDepth => None,
+        TargetRef::None | TargetRef::SceneColour | TargetRef::SceneDepth | TargetRef::PreviousDisplay => None,
         TargetRef::Game(n) => made(n),
         TargetRef::GameLevel { target, level } => {
             let t = made(target)?;
@@ -227,6 +227,8 @@ pub struct Targets {
     /// High and Ultra.
     shadow_floor: u32,
     colour: Option<Target>,
+    previous_colour: Option<Target>,
+    scene: std::sync::Weak<frame_scene::FrameScene>,
     depth: Option<Target>,
     game: std::collections::HashMap<Home, Target>,
     /// The depth a colour-only bind of a game target draws its stages
@@ -238,7 +240,25 @@ pub struct Targets {
 
 impl Targets {
     pub fn new(scale: RenderScale) -> Self {
-        Self { scale, shadow_floor: 1, colour: None, depth: None, game: Default::default(), unbound_depth: Default::default(), smaa: None }
+        Self { scale, shadow_floor: 1, colour: None, previous_colour: None, scene: Default::default(), depth: None, game: Default::default(), unbound_depth: Default::default(), smaa: None }
+    }
+
+    /// The two display buffers at 0x00509354 alternate on a game present.
+    /// Redrawing that same scene for display interpolation keeps both roles.
+    pub(crate) fn begin_scene(&mut self, scene: &std::sync::Arc<frame_scene::FrameScene>) {
+        let sealed = std::sync::Arc::downgrade(scene);
+        if !self.scene.ptr_eq(&sealed) {
+            std::mem::swap(&mut self.previous_colour, &mut self.colour);
+            self.scene = sealed;
+        }
+    }
+
+    /// A private capture draws into its own attachments. Only its read-only
+    /// input comes from the display, even when capturing at another scale.
+    pub(crate) fn capture_targets(&self, scene: &std::sync::Arc<frame_scene::FrameScene>, scale: RenderScale) -> Self {
+        let previous_colour = self.scene.ptr_eq(&std::sync::Arc::downgrade(scene))
+            .then(|| self.previous_colour.clone()).flatten();
+        Self { previous_colour, ..Self::new(scale) }
     }
 
     pub fn scale(&self) -> RenderScale {
@@ -290,6 +310,7 @@ impl Targets {
         let size = self.size();
         match r {
             TargetRef::None => None,
+            TargetRef::PreviousDisplay => self.previous_colour.clone(),
             TargetRef::SceneColour => Some(
                 self.colour.get_or_insert_with(|| Target::new(device, "scene colour", size, COLOUR_FORMAT, 1)).clone(),
             ),

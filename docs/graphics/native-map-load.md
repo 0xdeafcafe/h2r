@@ -15,23 +15,16 @@ tick and no game view runs before every set with work for the map is in.
 ```text
 GAME_ACTIVATE returns (map and first BSP in)
   native_map_work::reset          new generation, old sets retired
-  map_load::finish_activation     on the guest thread
+  map_load::finish                on the guest's thread, loading screen's last frame up
     poll every Set                each poll starts its load, publishes what finished
-    campaign loading overlay      while sets are pending, up to 30 frames per second
     until none is Loading         180 s (map_load::LIMIT), then "map load: <sets> still loading"
     timeline::frame()             what published is resident from the first game frame
 first game tick, first game view
 ```
 
-`native_map_work`'s `native_map_reset` listener runs `finish_activation` after the
-reset. For a campaign, the active options supply the scenario path.
-The loading art animates with elapsed time
-and the fraction of sets ready or idle. The renderer seals each overlay at a
-host present, with the guest clock stopped.
-
-A BSP switch or a revert
-(`BSP_SWITCH`, `GAME_STATE_REVERT`) reloads the BSP through `finish`,
-keeping the current game image. Each poll takes the guest's memory for
+`native_map_work`'s `native_map_reset` listener runs `finish` after the
+reset. A BSP switch or a revert (`BSP_SWITCH`, `GAME_STATE_REVERT`)
+reloads the BSP and runs it again. Each poll takes the guest's memory for
 that poll only, so other threads read it in between.
 
 | Set (`map_load::Set`) | Resident when | Idle when |
@@ -59,8 +52,8 @@ that poll only, so other threads read it in between.
 
 ## Not verified
 
-- Campaign wordmark animation during the native residency wait in a window
-  and load duration on a cold map.
+- The loading screen's last frame staying up in a window while `finish`
+  waits, and the load's length on a cold map.
 
 ## Related
 

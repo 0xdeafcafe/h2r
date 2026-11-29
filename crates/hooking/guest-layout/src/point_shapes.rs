@@ -113,8 +113,6 @@ pub static DECLARED: &[(&Point, &[Check])] = &[
     (&points::TRANSPARENT_GEOMETRY_ENTRY, &[DirectCall]),
     (&ui_render::MODEL_VIEW_CALL, &[DirectCall]),
     (&ui_render::MODEL_GEOMETRY_CALL, &[DirectCall]),
-    (&ui_render::LOADING_SPINNER_READY, &[DirectCall]),
-    (&ui_render::LOADING_BITMAP_READY, &[DirectCall]),
     (&ui_render::ITEM_CALL, &[IndirectCall]),
 ];
 

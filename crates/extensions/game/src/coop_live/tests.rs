@@ -157,8 +157,6 @@ fn level_select_names_are_read_from_the_globals_records() {
     mem.insert(0x1000, recs);
     let mut read = |a: u32, n: u32| mem.get(&a).map(|b| b[..n as usize].to_vec());
     let names = level_names(&matg, &mut read);
-    assert_eq!(level_names_in(&matg, &mut read, 1)[0].2, "X");
-    assert!(level_names_in(&matg, &mut read, 9).is_empty());
     assert_eq!(
         names,
         vec![(1, 10, "Alpha Base".to_string()), (1, 11, String::new())]

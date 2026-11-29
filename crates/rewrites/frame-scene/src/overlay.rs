@@ -119,6 +119,8 @@ pub enum OverlayTexture {
     /// The target an [`OverlayKind::Offscreen`] item of the same list
     /// drew this frame, by its id ([`OverlayOffscreen::target`]).
     Offscreen { target: u32 },
+    /// The completed colour buffer of the preceding game present (target selector 0).
+    PreviousDisplay,
 }
 
 /// How the texture is sampled.
@@ -224,7 +226,7 @@ pub enum OverlayKind {
     /// draws nothing itself.
     Hold,
     /// A list of its own ([`OverlayOffscreen`], the item's `detail`)
-    /// drawn into a target of its own, cleared first, before the items
+    /// drawn into a target of its own at this point, before the items
     /// after it sample it ([`OverlayTexture::Offscreen`]). No corners;
     /// draws nothing on the list's own target.
     Offscreen,
@@ -233,13 +235,14 @@ pub enum OverlayKind {
 /// An offscreen target and what is drawn into it (the motion sensor's
 /// target `0x1d`, docs/graphics/native-hud-overlay.md, "The motion sensor
 /// in Rust"): `items` is a list over a target of `items.size`, positions
-/// in its pixels, cleared to `clear` (RGBA, 0 to 1) and drawn in order. A
+/// in its pixels. A clear supplies RGBA (0 to 1), otherwise it loads what the
+/// previous pass left in the target. A
 /// list in an offscreen holds no offscreen of its own.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct OverlayOffscreen {
     /// The id [`OverlayTexture::Offscreen`] names it by.
     pub target: u32,
-    pub clear: [f32; 4],
+    pub clear: Option<[f32; 4]>,
     pub items: Overlay,
 }
 
@@ -655,13 +658,14 @@ impl Overlay {
         (item.kind == OverlayKind::Hold).then_some(item.detail).flatten()
     }
 
-    /// `items` drawn into offscreen target `target`, cleared to `clear`
+    /// `items` drawn into offscreen target `target`, optionally cleared
     /// first, for the items after it to sample
     /// ([`OverlayTexture::Offscreen`]). `items` has a size, checks, and
     /// holds no offscreen of its own ([`OverlayError::Geometry`]).
-    pub fn push_offscreen(&mut self, target: u32, clear: [f32; 4], items: Overlay) -> Result<u32, OverlayError> {
+    pub fn push_offscreen(&mut self, target: u32, clear: impl Into<Option<[f32; 4]>>, items: Overlay) -> Result<u32, OverlayError> {
+        let clear = clear.into();
         let clip = self.clip(ClipRect::full(self.size))?;
-        if items.size[0] == 0 || items.size[1] == 0 || !finite(&clear) || items.check().is_err()
+        if items.size[0] == 0 || items.size[1] == 0 || clear.is_some_and(|c| !finite(&c)) || items.check().is_err()
             || !items.offscreens.is_empty()
         {
             return Err(OverlayError::Geometry);
@@ -679,13 +683,10 @@ impl Overlay {
     /// Every texture the list's items name, its offscreens' items' too:
     /// each item's material texture and its shader stages'.
     pub fn textures(&self) -> impl Iterator<Item = OverlayTexture> + '_ {
-        let own = |o: &Overlay| -> Vec<OverlayTexture> {
-            o.items
-                .iter()
-                .flat_map(|item| std::iter::once(item.material.texture).chain(item.shader_stages.iter().flatten().copied()))
-                .collect()
-        };
-        std::iter::once(own(self)).chain(self.offscreens.iter().map(move |off| own(&off.items))).flatten()
+        std::iter::once(self)
+            .chain(self.offscreens.iter().map(|off| &off.items))
+            .flat_map(|overlay| &overlay.items)
+            .flat_map(|item| std::iter::once(item.material.texture).chain(item.shader_stages.iter().flatten().copied()))
     }
 
     /// The movie a movie frame item shows.
@@ -870,6 +871,7 @@ pub(crate) fn summary_words(overlay: &Overlay, word: &mut dyn FnMut(u32)) {
     fn texture_word(word: &mut dyn FnMut(u32), texture: OverlayTexture) {
         match texture {
             OverlayTexture::None => word(0),
+            OverlayTexture::PreviousDisplay => word(7),
             OverlayTexture::Bound { header } => { word(3); word(header); }
             OverlayTexture::Bitmap { tag, image } => {
                 word(1);
@@ -964,7 +966,11 @@ pub(crate) fn summary_words(overlay: &Overlay, word: &mut dyn FnMut(u32)) {
         }
         if let Some(off) = overlay.offscreen_of(item) {
             word(off.target);
-            floats(&mut *word, &off.clear);
+            if let Some(clear) = off.clear {
+                floats(&mut *word, &clear);
+            } else {
+                word(u32::MAX);
+            }
             summary_words(&off.items, &mut *word);
         }
         if let Some(b) = overlay.blur_of(item) {

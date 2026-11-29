@@ -793,23 +793,3 @@ fn each_campaign_s_picture_is_its_first_level_s() {
     );
     assert!(first_pictures(&globals(4, 3, false)).is_empty());
 }
-
-#[test]
-fn loading_title_needs_the_selected_scenario_and_reads_its_localized_live_name() {
-    let mut g = globals(2, 1, true);
-    let scene = guest_layout::global::SCENARIO.base;
-    let start = START_LIST + START_LEN as u32;
-    let name = UI_LEVEL_LIST + UI_LEVEL_LEN as u32 + cl::UI_LEVEL_NAMES as u32 + 64;
-    g.0.put_u32(scene, 0x2000)
-        .put_u32(SELECTED_CAMPAIGN, 1)
-        .put_u32(SELECTED_MAP, 0x66)
-        .put_u32(crate::map_select::LANGUAGE, 1)
-        .put_u16(name, 0x5c71);
-    assert_eq!(selected_loading_title(&g), Some(vec![0x5c71]));
-    g.0.put_u32(SELECTED_MAP, 0x65);
-    assert_eq!(selected_loading_title(&g), None, "no translation for that level");
-    g.0.put_u32(SELECTED_MAP, 0x66).put_u8(start + 8, 0);
-    assert_eq!(selected_loading_title(&g), None, "no selected scenario path");
-    g.0.put_u8(start + 8, b's').put_u32(SELECTED_CAMPAIGN, 7);
-    assert_eq!(selected_loading_title(&g), None, "wrong campaign");
-}
