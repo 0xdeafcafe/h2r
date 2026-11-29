@@ -138,6 +138,13 @@ impl<'a> Access<'a> {
         self.world
     }
 
+    /// The whole world, for the driver's seam around a callout
+    /// (`engine::sim_tick::Callouts::call`): the seam scatters and imports
+    /// the stores the callee names. A row's body does not call this.
+    pub fn lend(&mut self) -> &mut World {
+        self.world
+    }
+
     /// The world, to write `store`: the row declares it in `writes`.
     pub fn write(&mut self, store: StoreId) -> &mut World {
         if !self.writes.contains(store) {
@@ -145,6 +152,18 @@ impl<'a> Access<'a> {
         }
         self.world
     }
+}
+
+/// What the tick's rows read of the update record, as typed values the
+/// driver's seam imports before a `World` row (docs/engine/sim-world-design.md,
+/// "Outside the World": `TickInput`). Derived from the guest's record: never
+/// saved and never hashed.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TickInput {
+    /// Row 2 (`input_random`): the sticks `(x, y)` of the record's set action
+    /// slots in slot order. `None` while a gate is closed (no game engine,
+    /// the game not running, or a mode other than 1).
+    pub random: Option<Vec<(f32, f32)>>,
 }
 
 /// The tick a row runs in.

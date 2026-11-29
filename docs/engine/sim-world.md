@@ -66,12 +66,15 @@ slice ports the callee. The driver (`run_table`) lends it the World through
 `Rows::world` (`sim_tick::WorldLend`; the bridge's `ProcessWorld` moves
 `WORLD` out for the row and puts it back, so the row's future holds no lock
 guard), builds its `Access` from the row's `reads` and `writes`, and awaits
-the body. A `World` row has no row seam.
+the body. A `World` row has no row seam, but the seam brackets it: `Seam::enter`
+imports what the row reads from outside the stores (derived state in the
+world: `World::input`, a store's `env`) and `Seam::leave` writes what the
+guest's remaining readers take from it. The tests' seam does neither.
 
 ```text
-row body                     Callouts::call(callee, call)
+row body                     Callouts::call(a, callee, call)
   a.write(store) ...           seam.before(callee)  scatter dirty slots of callee.reads + writes
-  c.call(&CALLEE, ..).await -> guest call           (Ledger::record_callout under the row)
+  c.call(a, &CALLEE, ..).await -> guest call        (Ledger::record_callout under the row)
   a.read(store) again          seam.after(callee)   import callee.writes
 ```
 
@@ -83,10 +86,16 @@ To write one:
 2. Write the body as `fn body<'a>(a: &'a mut Access<'_>, t: &'a Tick, c:
    &'a Callouts<'a>) -> RowFuture<'a> { Box::pin(async move { ... }) }`. Read
    and write stores through `a`; make a call with
-   `c.call(&CALLEE, c.guest_call(&CALLEE).ebx(..)).await?`, which returns the
-   callee's `Regs`.
+   `c.call(a, &CALLEE, c.guest_call(&CALLEE).ebx(..)).await?`, which returns
+   the callee's `Regs`. The call takes `a` because the seam around it reaches
+   the world through `Access::lend`.
 3. Hold no record borrow across a call: the callee may change any slot of
-   its `writes`, so resolve the handle again afterwards.
+   its `writes`, so resolve the handle again afterwards. A body that holds a
+   store out of the world for a long system (rows 1 and 18 take the players
+   and the object table out) gives it back into the world before each call
+   and takes it again after. `c.read` and `c.write` are the only guest
+   access a body has: the argument block a callee takes by pointer and the
+   guest bytes no store holds.
 4. Put `Run::World(WorldRow { body, callees: &[CALLEE] })` in the row's
    `System`, and set the row's `callout_rows` lines in
    `sim-bridge/seam-ledger.toml` in the same commit.
@@ -150,12 +159,12 @@ writes no section and a save that carries one is refused as `UnknownKind`.
 | Kind | Store | Pools | Held by |
 |---|---|---|---|
 | sound | `sim_sound::instances::Sounds` ([sound-instances.md](sound-instances.md)) | instances (384), loops (128), starts (16), and the chooser | `sim_bridge::sim_sound::entries::SoundTable`, every run; the `World` holds it as `world::SoundStore` |
-| objects | `sim_objects::ObjectTable` (`crates/rewrites/sim-objects/src/table.rs`) | the objects array (capacity from the guest array, 2048 in retail), each slot a header and its body bytes | `sim_bridge::world::OBJECT_TABLE`; the `World` holds it as `world::ObjectStore` |
+| objects | `sim_objects::ObjectTable` (`crates/rewrites/sim-objects/src/table.rs`) | the objects array (capacity from the guest array, 2048 in retail), each slot a header and its body bytes | `sim_objects::store::OBJECT_TABLE`; the `World` holds it as `sim_objects::store::ObjectStore` |
 | ext | `sim_world::ext::State` (`crates/rewrites/sim-world/src/ext`) | the rules VM and Forge records, and one copy of both per checkpoint slot | `sim_world::ext::global`; the `World` holds it as `ext::store::ExtStore`, attached by `sim_bridge::world` |
 | lights | `sim_objects::LightTable` (`crates/rewrites/sim-objects/src/lights.rs`) | the lights array (`[4e030c]`, `0x110`-byte elements), each slot the element bytes | `sim_bridge::world::LIGHT_TABLE`, imported with the objects; the `World` holds it as `world::LightStore` |
 | effects | `sim_objects::EffectTable` (`crates/rewrites/sim-objects/src/effects.rs`) | the effects array (`[4ea93c]`, `0x190`-byte elements), each slot the element bytes | `sim_bridge::world::EFFECT_TABLE`, imported with the objects; the `World` holds it as `world::EffectStore` |
 | scripts | `sim_script::ScriptTable`, holding `hs::vm::VmState` (`crates/rewrites/sim-script/src/table.rs`) | the thread pool (`0x140` slots, salts and allocation cursor kept), each thread's frames, the global cells and the host strings | `sim_script::ScriptRuntime` updates it each tick; the `World` holds it as `sim_script::ScriptStore` |
-| players | `sim_players::PlayersState` (`crates/rewrites/sim-players`) | the players array (16 slots of `0x21c` bytes), the players' globals block (`0x130` bytes), the first-person block (`0x8330` bytes) | `sim_bridge::world::PLAYERS_STATE`; the `World` holds it as `world::PlayersStore` |
+| players | `sim_players::PlayersState` (`crates/rewrites/sim-players`) | the players array (16 slots of `0x21c` bytes), the players' globals block (`0x130` bytes), the first-person block (`0x8330` bytes) | held by value in the `World` (`World::get::<PlayersState>()`); no static and no lock |
 | physics | `sim_havok::heap::Heap` (`crates/rewrites/sim-havok/src/heap.rs`) | none: one byte store, the heap at its retail addresses | `sim_bridge::world::HAVOK_HEAP`; the `World` holds it as `world::PhysicsStore` |
 | game | `sim_game::GameState` (`crates/rewrites/sim-game`) | none: records for the results block, game over, timers, the timed block, the save policy, the cluster sets and the clock (`time::Clock`) | `sim_game::GAME`; the `World` holds it as `sim_game::GameStore` |
 | activity | `sim_havok::activity::Activity` | the physics activity pool (`0xa0`-byte entries) and its rank list | `sim_havok::activity::ACTIVITY`; `ActivityStore` |
@@ -174,7 +183,7 @@ a `Record` with a section `VERSION`, a process static, a `Store` and tests
 World's save and restore of the store). The system is pure Rust over the
 record and a typed `Inputs`; what it needs from another subsystem is read at
 the seam, and what it writes there is a named seam write or guest call.
-Retail's layout appears only in `engine::tick_phases` (and, for the game store's `World` rows 19, 20, 21 and 23, `engine::game_seam`; for the resource cache and the net levels, `engine::frame_services`), which imports the
+Retail's layout appears only in `engine::tick_phases` (and, for the game store's `World` rows 19, 20, 21 and 23, `engine::game_seam`; for the players' `World` rows, `engine::players_seam`; for the resource cache and the net levels, `engine::frame_services`), which imports the
 record before the phase, scatters the owned fields after it, and keeps the
 guest calls in retail's order. The guest's other writers remain, so the
 import runs at every phase; when a writer is ported its seam goes away. No
@@ -233,10 +242,17 @@ and no `Mem`. `local_player` and `player_by_datum` return guest addresses for
 the HUD and stay views over `PlayersMem` until the seats slice (S1); `anim`
 reads an object's three animation channels, which live in its body in the
 objects pool, so the animation state is saved with the objects section.
-Row 2, `input_random`, is `sim_players::input_random::input_random`, a system
-over `Access` that reads `input` and writes `rng` (tested over a test
-`World`); the `Port` row `engine::tick_phases::input_random` stands for it
-until the driver takes `World` rows. Tests:
+The `World` holds the state by value and a system reaches it through the
+typed lookup, `World::get::<PlayersState>()` (`get_mut` to write): the
+store is the `Store` impl on `PlayersState` itself, with no static and no
+lock. A reader between ticks takes the process world's lock
+(`sim_bridge::world::with_players`); a `World` row holds the world the
+driver lent it. Row 2, `input_random`, is a `World` row
+(`engine::players_seam::rows::RANDOM`) over
+`sim_players::input_random::input_random`, which reads `World::input`
+(the sticks of the record's set slots, `TickInput`) and steps `rng`; the
+seam in `engine::players_seam::random` imports the sticks and the seed
+word before the row and writes the seed back after it. Tests:
 `import_reads_the_array_and_its_allocation_state`,
 `scatter_writes_the_state_back_bit_for_bit`, `allocation_follows_datum_new`,
 `players_mem_reads_as_the_arena_does` (`sim-players`),

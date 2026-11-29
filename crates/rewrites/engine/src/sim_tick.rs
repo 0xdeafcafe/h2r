@@ -123,10 +123,28 @@ impl Callouts<'_> {
         GuestCall::new(callee.entry).reserve(RECORD_SIZE)
     }
 
-    /// Calls `callee` (declared by the row) with `call`. The body holds no
-    /// record borrow across it: the guest may change any slot of the stores
-    /// in the callee's `writes`, so the body resolves its handles again.
-    pub async fn call(&self, callee: &Callee, call: GuestCall) -> Result<Regs, EntryError> {
+    /// Reads guest memory for the call being built: the guest bytes no
+    /// store holds yet (a word the callee's caller inlines). The only guest
+    /// reads a body makes.
+    pub fn read<T>(&self, f: impl FnOnce(&dyn guest_layout::memory::GuestMemory) -> T) -> T {
+        self.cx.read(f)
+    }
+
+    /// Writes guest memory for the call being built: the argument block a
+    /// callee takes by pointer, below the entry stack, and the guest bytes
+    /// no store holds yet. The only guest writes a body makes; a store's
+    /// slots go through the callout's seam, not through this.
+    pub fn write<T>(&self, f: impl FnOnce(&mut dyn guest_layout::memory::GuestMemory) -> T) -> T {
+        self.cx.write(f)
+    }
+
+    /// Calls `callee` (declared by the row) with `call`. `a` is the row's own
+    /// borrow: the seam around the call reaches the world through it
+    /// ([`Access::lend`]), so a body holds the stores it took out of the
+    /// world back in it across the call. The body holds no record borrow
+    /// across it: the guest may change any slot of the stores in the callee's
+    /// `writes`, so the body resolves its handles again.
+    pub async fn call(&self, a: &mut Access<'_>, callee: &Callee, call: GuestCall) -> Result<Regs, EntryError> {
         let Some(declared) = self.callees.iter().find(|c| c.entry == callee.entry) else {
             panic!("row {} calls {:#x} ({}), which it did not declare", self.row.name, callee.entry, callee.name);
         };
@@ -141,10 +159,10 @@ impl Callouts<'_> {
             );
         }
         let seam_row = declared.as_row();
-        self.cx.write(|m| self.seam.before(&seam_row, m))?;
+        self.cx.write(|m| self.seam.call_before(&seam_row, a.lend(), m))?;
         self.ledger.lock().unwrap_or_else(|e| e.into_inner()).record_callout(self.index);
         let regs = self.cx.call(call).await?;
-        self.cx.read(|m| self.seam.after(&seam_row, m))?;
+        self.cx.read(|m| self.seam.call_after(&seam_row, a.lend(), m))?;
         Ok(regs)
     }
 }
@@ -266,8 +284,8 @@ const EVERY: StoreSet = StoreSet::EVERY;
 pub const SYSTEMS: &[System] = &[
     // The spawn scans and the per-player records, sim_players::system::before.
     rust_first(0x0014_d3a0, "players_before", set(&[S::Game, S::Objects]), set(&[S::Players, S::Objects])),
-    // crate::tick_phases::input_random; its system is sim_players::input_random.
-    rust(0x0013_8db0, "input_random", set(&[S::Input]), set(&[S::Rng])),
+    // A World row, crate::players_seam::rows; its system is sim_players::input_random.
+    world(0x0013_8db0, "input_random", set(&[S::Input]), set(&[S::Rng]), crate::players_seam::rows::RANDOM),
     // The AI update, crate::ai_update; its seven systems stay guest.
     rust(0x001c_83c0, "ai", set(&[S::Objects, S::Players, S::Scripts]), set(&[S::Ai, S::Objects])),
     // crate::tick_phases::recording_playback.
@@ -332,6 +350,50 @@ pub trait Seam: Sync {
     fn before(&self, row: &System, m: &mut dyn guest_layout::memory::GuestMemory) -> Result<(), guest_layout::memory::MemFault>;
     /// After the row: import `row.writes`. A memory fault is returned.
     fn after(&self, row: &System, m: &dyn guest_layout::memory::GuestMemory) -> Result<(), guest_layout::memory::MemFault>;
+    /// Before a `World` row, with the world the driver lent it: import what
+    /// the row reads from outside the stores (the update record, the
+    /// engine's globals), as typed derived state in the world. `record` is
+    /// the tick record's address.
+    fn enter(
+        &self,
+        _row: &System,
+        _record: u32,
+        _world: &mut World,
+        _m: &dyn guest_layout::memory::GuestMemory,
+    ) -> Result<(), guest_layout::memory::MemFault> {
+        Ok(())
+    }
+    /// After a `World` row, with the world the driver lent it: write to the
+    /// guest what the guest's readers that remain take from the row.
+    fn leave(
+        &self,
+        _row: &System,
+        _world: &mut World,
+        _m: &mut dyn guest_layout::memory::GuestMemory,
+    ) -> Result<(), guest_layout::memory::MemFault> {
+        Ok(())
+    }
+    /// Before a `World` row's callout: [`Seam::before`] for the callee as a
+    /// row, with the row's world (the row has lent it through
+    /// [`Access::lend`], so the stores it holds are in it).
+    fn call_before(
+        &self,
+        callee: &System,
+        _world: &mut World,
+        m: &mut dyn guest_layout::memory::GuestMemory,
+    ) -> Result<(), guest_layout::memory::MemFault> {
+        self.before(callee, m)
+    }
+    /// After a `World` row's callout: [`Seam::after`] for the callee as a
+    /// row, with the row's world.
+    fn call_after(
+        &self,
+        callee: &System,
+        _world: &mut World,
+        m: &dyn guest_layout::memory::GuestMemory,
+    ) -> Result<(), guest_layout::memory::MemFault> {
+        self.after(callee, m)
+    }
 }
 
 /// No seam: the lifted-reference tests, whose world is not in play.
@@ -740,9 +802,21 @@ pub async fn run_world_row(
     };
     let callouts = Callouts { cx, seam: rows.seam, row: phase, callees: world_row.callees, index, ledger };
     let mut world = host.take();
-    let done = {
-        let mut access = Access::new(&mut world, phase.name, phase.reads, phase.writes);
-        (world_row.body)(&mut access, tick, &callouts).await
+    // The seam brackets the body: the inputs from the guest before it, and
+    // what the guest's remaining readers take from it after.
+    let record = cx.entry().esp.wrapping_sub(RECORD_SIZE);
+    let done = match cx.read(|m| rows.seam.enter(phase, record, &mut world, m)) {
+        Ok(()) => {
+            let done = {
+                let mut access = Access::new(&mut world, phase.name, phase.reads, phase.writes);
+                (world_row.body)(&mut access, tick, &callouts).await
+            };
+            match done {
+                Ok(()) => cx.write(|m| rows.seam.leave(phase, &mut world, m)).map_err(EntryError::Fault),
+                err => err,
+            }
+        }
+        Err(fault) => Err(EntryError::Fault(fault)),
     };
     host.put(world);
     done
@@ -1145,7 +1219,7 @@ mod tests {
             assert_eq!((a.row(), t.rate_hz, t.tick), ("test_world_row", 4, 0));
             let _ = a.read(S::Objects);
             a.write(S::Rng).rng = sim_world::Rng::new(7);
-            let regs = c.call(&CALLEE, c.guest_call(&CALLEE)).await?;
+            let regs = c.call(a, &CALLEE, c.guest_call(&CALLEE)).await?;
             let state = a.read(S::Rng).rng.state();
             a.write(S::Rng).rng = sim_world::Rng::new(state + regs.eax);
             Ok(())

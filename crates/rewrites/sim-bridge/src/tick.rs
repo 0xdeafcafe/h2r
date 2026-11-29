@@ -145,10 +145,12 @@ impl sim_tick::Seam for WorldSeam {
         row: &sim_tick::System,
         m: &mut dyn guest_layout::memory::GuestMemory,
     ) -> Result<(), guest_layout::memory::MemFault> {
+        // A `Port` or `Guest` row runs with the process world in place.
+        let mut world = crate::world::lock(&crate::world::WORLD);
         if row.entry == sim_tick::SYSTEMS[0].entry {
-            crate::world::import_stores(crate::world::TICK_ENTRY, &*m)?;
+            crate::world::import_stores(crate::world::TICK_ENTRY, &mut world, &*m)?;
         }
-        crate::world::scatter_dirty(row.seam_before(), m)
+        crate::world::scatter_dirty(row.seam_before(), &world, m)
     }
 
     fn after(
@@ -156,7 +158,44 @@ impl sim_tick::Seam for WorldSeam {
         row: &sim_tick::System,
         m: &dyn guest_layout::memory::GuestMemory,
     ) -> Result<(), guest_layout::memory::MemFault> {
-        crate::world::import_stores(row.writes, m)
+        crate::world::import_stores(row.writes, &mut crate::world::lock(&crate::world::WORLD), m)
+    }
+
+    fn enter(
+        &self,
+        row: &sim_tick::System,
+        record: u32,
+        world: &mut sim_world::World,
+        m: &dyn guest_layout::memory::GuestMemory,
+    ) -> Result<(), guest_layout::memory::MemFault> {
+        engine::players_seam::enter(row, record, world, m)
+    }
+
+    fn leave(
+        &self,
+        row: &sim_tick::System,
+        world: &mut sim_world::World,
+        m: &mut dyn guest_layout::memory::GuestMemory,
+    ) -> Result<(), guest_layout::memory::MemFault> {
+        engine::players_seam::leave(row, world, m)
+    }
+
+    fn call_before(
+        &self,
+        callee: &sim_tick::System,
+        world: &mut sim_world::World,
+        m: &mut dyn guest_layout::memory::GuestMemory,
+    ) -> Result<(), guest_layout::memory::MemFault> {
+        crate::world::scatter_callout(callee.seam_before(), world, m)
+    }
+
+    fn call_after(
+        &self,
+        callee: &sim_tick::System,
+        world: &mut sim_world::World,
+        m: &dyn guest_layout::memory::GuestMemory,
+    ) -> Result<(), guest_layout::memory::MemFault> {
+        crate::world::import_callout(callee.writes, world, m)
     }
 }
 
@@ -216,7 +255,7 @@ pub const GUEST_CALL_LISTS: &[(&str, &[u32])] = &[
     ("engine::tick_poses", engine::tick_poses::GUEST_CALLS),
     ("engine::tick_phases::game_results", engine::tick_phases::game_results::GUEST_CALLS),
     ("engine::game_seam", engine::game_seam::GUEST_CALLS),
-    ("engine::tick_phases::input_random", engine::tick_phases::input_random::GUEST_CALLS),
+    ("engine::players_seam", engine::players_seam::GUEST_CALLS),
     ("engine::frame_services::net_levels", engine::frame_services::net_levels::GUEST_CALLS),
     ("engine::tick_phases::screen_shake", engine::tick_phases::screen_shake::GUEST_CALLS),
     ("engine::frame_services::resource_cache", engine::frame_services::resource_cache::GUEST_CALLS),

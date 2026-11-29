@@ -18,7 +18,7 @@ pub use hash::Fnv64;
 pub use pool::{Handle, Pool, Record, StaleHandle};
 pub use rng::Rng;
 pub use save::{BUILD_STAMP, Reader, RestoreError, Writer};
-pub use schedule::{Access, StoreId, StoreSet, Tick};
+pub use schedule::{Access, StoreId, StoreSet, Tick, TickInput};
 
 use std::any::Any;
 use std::cell::Cell;
@@ -105,6 +105,10 @@ pub trait Store: Send {
     fn as_any_mut(&mut self) -> Option<&mut dyn Any> {
         None
     }
+    /// The store as `Any`, for [`World::get`].
+    fn as_any(&self) -> Option<&dyn Any> {
+        None
+    }
 }
 
 /// The world: every store, then the RNG. Fields are public; a `&mut`
@@ -112,6 +116,9 @@ pub trait Store: Send {
 pub struct World {
     pub rng: Rng,
     pub probe: Pool<Probe>,
+    /// What the tick's rows read of the update record, set by the driver's
+    /// seam before the row ([`TickInput`]). Derived: not saved, not hashed.
+    pub input: TickInput,
     /// The subsystems' stores ([`Store`]), in kind order.
     stores: Vec<Box<dyn Store>>,
     /// Cached `sim_hash`, cleared by anything that can change a section.
@@ -130,6 +137,7 @@ impl World {
         Self {
             rng: Rng::new(seed),
             probe: Pool::new(PROBE_CAPACITY, PROBE_NAME),
+            input: TickInput::default(),
             stores: Vec::new(),
             rng_hash: Cell::new(None),
         }
@@ -150,6 +158,24 @@ impl World {
     /// The store of `kind`, mutably, if one is held.
     pub fn store_mut(&mut self, k: u16) -> Option<&mut dyn Store> {
         self.stores.iter_mut().find(|s| s.kind() == k).map(|s| &mut **s as &mut dyn Store)
+    }
+
+    /// The held store of type `S`: the typed lookup a system reaches its
+    /// store by, with no lock. A store the world does not hold, or that
+    /// does not expose itself ([`Store::as_any`]), panics with the type's name.
+    pub fn get<S: Any>(&self) -> &S {
+        self.stores
+            .iter()
+            .find_map(|s| s.as_any()?.downcast_ref::<S>())
+            .unwrap_or_else(|| panic!("the world holds no store of type {}", std::any::type_name::<S>()))
+    }
+
+    /// [`World::get`], mutably.
+    pub fn get_mut<S: Any>(&mut self) -> &mut S {
+        self.stores
+            .iter_mut()
+            .find_map(|s| s.as_any_mut()?.downcast_mut::<S>())
+            .unwrap_or_else(|| panic!("the world holds no store of type {}", std::any::type_name::<S>()))
     }
 
     /// The store of `kind`, if one is held.

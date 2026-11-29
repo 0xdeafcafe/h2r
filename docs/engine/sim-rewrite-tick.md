@@ -55,7 +55,7 @@ by another subsystem stays a guest call, named in the module's `GUEST_CALLS`:
 | Phase | Rust body | What it still calls in the guest |
 |---|---|---|
 | 1 `players_before` `0x14d3a0` | `crates/rewrites/sim-players/src/system/before.rs`, run by `sim-bridge/src/sim_players.rs` | the seams in [sim-world.md](sim-world.md), "Systems": the prologue `14d2a0`, the spawn gate, the spawn and its follow-up `15ed60`, the respawn `14f0f0`, the co-op walk `14cdd0`, the display test `163b60`, the record replies `1e6b00`, `14f820`, `1505f0`, `150790` and the spectate marks `2259f0`, `2259a0`, `a9400`, `162d00` |
-| 2 `input_random` `0x138db0` | `engine/src/tick_phases/input_random.rs` | nothing |
+| 2 `input_random` `0x138db0` | `engine/src/players_seam/random.rs` | nothing |
 | 3 `ai` `0x1c83c0` | `engine/src/ai_update.rs` | 28 helper entries in `ai_update::GUEST_CALLS`; all six system bodies and teardown run in Rust |
 | 4 `pool_walk_4f5724` `0x1fb510` | `engine/src/tick_phases/recording_playback.rs` | the recording reader and the unit and end-step functions named in the module's `GUEST_CALLS` |
 | 5 `periodic_sound_walk` `0x20b660` | `engine/src/tick_phases/sound_history.rs` | nothing; a zero period (the guest's divide fault) panics by name |

@@ -21,7 +21,7 @@
 # services (`engine::frame_services`), not rows of the table.
 
 [port_rows]
-rng = 5
+rng = 4
 objects = 9
 physics = 4
 anim = 3
@@ -33,7 +33,7 @@ scripts = 4
 ext = 3
 lights = 3
 game = 9
-input = 6
+input = 5
 seats = 5
 
 [guest_rows]
