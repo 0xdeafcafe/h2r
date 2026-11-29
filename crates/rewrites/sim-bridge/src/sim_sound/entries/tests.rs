@@ -964,6 +964,47 @@ fn stop_flags_zero_ends_every_sound_unpauses_and_flushes_the_driver() {
     assert_eq!(r.guest.u32(RECORD + 0x120), Ok(0));
 }
 
+/// A host that counts its clears, to see the stop's flush reach the feed.
+struct Clears(Arc<Mutex<u32>>);
+
+impl TableHost for Clears {
+    fn event(&mut self, _: &TableEvent) {}
+    fn frame(&mut self, _: &Scene) {}
+    fn clear(&mut self) {
+        *self.0.lock().unwrap() += 1;
+    }
+}
+
+/// `0x21f290`'s flush clears the host as well: the feed's streams are not
+/// the guest driver's, so a voice whose sound is already gone — a menu
+/// track that played out over the load — stops with the sounds the stop
+/// ends, in the same call, not at the next service.
+#[test]
+fn the_stops_flush_clears_the_host_with_the_table() {
+    let t = table(Arc::new(Flat(10.0)));
+    lock(&t).sounds.admit(&mut Rng::new(1), &tags(), Request { selection: Some((0, 0)), level: 10.0, ..Request::new(TAG) }, 0).unwrap();
+    let clears = Arc::new(Mutex::new(0));
+    lock(&t).set_host(Box::new(Clears(Arc::clone(&clears))));
+    let mut g = guest(1);
+    g.map(RECORD + 0x1000, 0x4000).map(0x0041_0000, 0x1000).map(0x0051_e000, 0x1000).map(0x0050_2000, 0x1000);
+    g.put_u32(0x0041_1690, RECORD + 0x80).put_u32(0x0051_ebe4, RECORD + 0x1000).put_u32(0x004e_d288, RECORD + 0x100);
+    let r = run_body(&t, Body::MapDispose, g, regs(), |_, _| Regs::default());
+    assert_eq!(r.result, Ok(Ret::new(0, 0)));
+    assert!(lock(&t).sounds.instances().is_empty());
+    assert_eq!(*clears.lock().unwrap(), 1, "the flush clears the host in the stop's own call");
+
+    // The class rules spare sounds; their voices stay, so nothing flushes.
+    let t = table(Arc::new(Flat(10.0)));
+    admit_tag(&t, 1, false);
+    let keeps = Arc::new(Mutex::new(0));
+    lock(&t).set_host(Box::new(Clears(Arc::clone(&keeps))));
+    let mut g = stop_flags_guest();
+    g.put_u32(STACK + 4, 1 << 5);
+    run_body(&t, Body::StopFlags, g, regs(), |_, _| Regs::default());
+    assert_eq!(lock(&t).sounds.instances().len(), 1, "class 0x20 is spared");
+    assert_eq!(*keeps.lock().unwrap(), 0, "a stop that spares sounds flushes nothing");
+}
+
 #[test]
 fn stop_flags_with_the_class_rules_keep_what_the_classes_spare() {
     let t = table(Arc::new(Flat(10.0)));

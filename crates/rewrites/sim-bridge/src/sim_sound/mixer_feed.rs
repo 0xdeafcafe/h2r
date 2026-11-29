@@ -542,7 +542,8 @@ impl<C: Clips> MixerHost<C> {
     }
 
     /// Drop a voice; a track's stream goes with its last member, or drains
-    /// first when that member played out.
+    /// first when that member played out — the packets already queued, not
+    /// the reader's tail.
     fn end(&mut self, handle: u32, reason: Reason) {
         let Some(plays) = self.voices.get(&handle).map(|v| v.plays) else { return };
         match plays {
@@ -570,7 +571,14 @@ impl<C: Clips> MixerHost<C> {
                     return;
                 }
                 if reason == Reason::PlayedOut {
+                    // Retail's finish releases the channel (`0x127320`'s
+                    // `0x12a5d0`): the packets already submitted play out
+                    // and nothing more is read. The unread tail of the
+                    // segment goes with the sound, so a track orphaned over
+                    // a map load cannot play its file out beside the next
+                    // map's sounds.
                     track.draining = true;
+                    track.readers.clear();
                 } else if let Some(track) = self.tracks.remove(&t) {
                     let mut mixer = lock(&self.mixer);
                     mixer.remove_stream(track.stream);
