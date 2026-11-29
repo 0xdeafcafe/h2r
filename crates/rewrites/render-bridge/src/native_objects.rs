@@ -123,7 +123,10 @@ pub trait Host: Send + Sync {
         None
     }
 
-    fn frame_sky(&self, _mem: &dyn GuestMemory, _model: u32, _inputs: frame_scene::LayerInputs, _scene: &mut frame_scene::SceneBuilder) {
+    /// The selected sky's draw in the open view; `mirror` the words the
+    /// water's reflection made for `c[0..12]` (`0x0003bd00`), which draw
+    /// it on the bound target instead of the view's.
+    fn frame_sky(&self, _mem: &dyn GuestMemory, _model: u32, _inputs: frame_scene::LayerInputs, _mirror: Option<&[u32; 48]>, _scene: &mut frame_scene::SceneBuilder) {
         panic!("one_frame: selected sky has no model producer");
     }
 
@@ -186,6 +189,17 @@ fn host() -> Option<Arc<dyn Host>> {
 }
 
 pub(crate) fn frame_sky(mem: &mut dyn GuestMemory) -> Result<(), guest_layout::memory::MemFault> {
+    sky_in(mem, None)
+}
+
+/// The sky the ocean's reflection draws on its bound target (`0x0003bd00`
+/// calls `0x0003ede0` there) under the mirrored view's constants
+/// `mirror`: the same gates and the same stage as [`frame_sky`].
+pub(crate) fn frame_mirrored_sky(mem: &mut dyn GuestMemory, mirror: &[u32; 48]) -> Result<(), guest_layout::memory::MemFault> {
+    sky_in(mem, Some(mirror))
+}
+
+fn sky_in(mem: &mut dyn GuestMemory, mirror: Option<&[u32; 48]>) -> Result<(), guest_layout::memory::MemFault> {
     use scene_extract::layout::sky_rows::{REST_COUNT, REST_MADE, sky_and_model};
     if mem.u8(0x004b_9ee9)? == 0 || mem.u32(0x004b_9eec)? == u32::MAX {
         return Ok(());
@@ -204,7 +218,7 @@ pub(crate) fn frame_sky(mem: &mut dyn GuestMemory) -> Result<(), guest_layout::m
         let mode = mem.u32(sky + 4)?;
         let host = host().expect("one_frame: selected sky has no model host");
         let inputs = scene_extract::layout::layer_inputs::read(&crate::native_world::Mem(mem));
-        crate::scene_step::with_builder(|scene| host.frame_sky(mem, mode, inputs, scene));
+        crate::scene_step::with_builder(|scene| host.frame_sky(mem, mode, inputs, mirror, scene));
     }
     Ok(())
 }

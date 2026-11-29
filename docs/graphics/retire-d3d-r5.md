@@ -120,8 +120,12 @@ mainmenu's water leaves uncovered) rather than leaving the clear colour.
 
 ## The sky's cut
 
-The frame owns the primary sky. Ocean reflection into `Game(0x15)` still
-reports the separate `water ocean copy: copy_sky` gap.
+The frame owns the primary sky. The ocean's reflection (`water_end`,
+`Device::sky`) plans the selected sky again through the same stage
+(`native_objects::frame_mirrored_sky`) and pushes it after the
+reflection's bind and clear of `Game(0x15)`, drawn under
+the mirrored view's `c[0..12]` (`0x00012fa0`'s 48 words) at the target's
+512 by 256 guest size (`native_objects_glue::sky::MirroredSky`).
 
 ## Not built
 
