@@ -7,8 +7,12 @@ sampler), [`crates/rewrites/sim-core`](../../crates/rewrites/sim-core/src/lib.rs
 rules, lanes, epoch) and the adapter
 [`crates/rewrites/engine/src/sim_anim.rs`](../../crates/rewrites/engine/src/sim_anim.rs).
 
-Status: Rust + adapter + differential test. Not yet through the run
-ladder (A/B, cache-cold arm, cross-arch, timing).
+Status: Built, the only path. The stream hook (`SIM_ANIMATION_STREAM`
+`0x2798a0`) and the three wrappers (`279d80`, `279e40`, `27a060`, manager
+rows) replace their guest bodies outright, so the evaluators, the codecs
+and the codec table dispatch under them are reachable from nothing in the
+lift and are left out. Run ladder results (A/B, cache-cold arm,
+cross-arch, timing) are not in yet.
 
 ## Boundary
 
