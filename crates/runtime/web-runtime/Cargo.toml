@@ -76,6 +76,8 @@ gfx = { path = "../../platform/gfx", optional = true }
 wasmgen = { path = "../../recompiler/wasmgen" }
 guest-layout = { path = "../../hooking/guest-layout" }
 wasmi = { version = "2.0.4", default-features = false, features = ["std", "validate"] }
+# The game's warnings on stderr, as the native boot shows them (H2_LOG).
+logging = { path = "../logging" }
 
 [lints]
 workspace = true

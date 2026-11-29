@@ -356,6 +356,7 @@ fn prepare_draw() {
 #[test]
 #[ignore = "boots the retail image through wasmi; needs H2_ISO"]
 fn retail_boot() {
+    logging::init();
     let path = iso();
     let Ok(disc) = FileDisc::open(&path) else {
         eprintln!("SKIPPED retail_boot: no disc at {} (set H2_ISO)", path.display());

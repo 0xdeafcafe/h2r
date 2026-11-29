@@ -8886,6 +8886,7 @@ dependencies = [
  "input",
  "ir",
  "kernel",
+ "logging",
  "native-render",
  "render-bridge",
  "runtime",
