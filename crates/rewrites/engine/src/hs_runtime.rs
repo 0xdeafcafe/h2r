@@ -52,6 +52,7 @@ use hs::vm::{
     Answer, Category, Cell, Engine, EngineCall, EngineError, GuestText, HsType, Pass, Started, StringRef, TextRef,
     Vm, VmImage,
 };
+use sim_script::{ScriptRuntime, Shared};
 use hs::{Catalog, Scenario};
 use std::sync::Mutex;
 
@@ -135,7 +136,7 @@ pub(crate) fn put_text(m: &mut dyn GuestMemory, index: u32, text: &[u8]) -> Resu
 /// What the VM held at a map's load: the tables are leaked for the life of
 /// the process, one set per map load (a few hundred KB).
 struct Runtime {
-    vm: Vm<'static>,
+    vm: ScriptRuntime<'static>,
     /// The guest address of the scenario's string data.
     strings: u32,
 }
@@ -336,13 +337,15 @@ pub fn dispose(m: &mut dyn GuestMemory) -> Result<(), MemFault> {
 
 /// A VM over the loaded map's tables, read from memory. The tables are
 /// leaked, one set per map load.
-fn build(m: &dyn GuestMemory) -> Result<(Vm<'static>, u32), String> {
+fn build(m: &dyn GuestMemory) -> Result<(ScriptRuntime<'static>, u32), String> {
     let (scenario, catalog, image) = read_tables(m)?;
     let (scenario, catalog, image) =
         (&*Box::leak(Box::new(scenario)), &*Box::leak(Box::new(catalog)), &*Box::leak(Box::new(image)));
     let base = m.u32(points::SCENARIO.base).map_err(|e| format!("scenario pointer: {e:?}"))?;
     let strings = m.u32(base + STRINGS).map_err(|e| format!("string data: {e:?}"))?;
-    Ok((Vm::new(scenario, catalog, image), strings))
+    let vm = ScriptRuntime::new(scenario, catalog, image, Shared::default())
+        .map_err(|e| format!("script runtime: {e:?}"))?;
+    Ok((vm, strings))
 }
 
 /// The VM's state for a machine snapshot (empty with no map's scripts).
@@ -360,7 +363,7 @@ pub fn restore(m: &dyn GuestMemory, bytes: &[u8]) -> Result<(), String> {
     }
     let state = hs::vm::VmState::decode(bytes).map_err(|e| format!("script state: {e:?}"))?;
     let (mut vm, strings) = build(m)?;
-    vm.import_state(state).map_err(|e| format!("script state: {e:?}"))?;
+    vm.vm.import_state(state).map_err(|e| format!("script state: {e:?}"))?;
     held.0 = Some(Runtime { vm, strings });
     Ok(())
 }
@@ -559,6 +562,7 @@ pub async fn update(cx: &Cx, reserve: u32) -> Result<(), EntryError> {
         refresh(m)?;
         let mut e = GuestEngine::new(m)?;
         let Some(pass) = with(|r| r.vm.update(&mut e)) else { return Ok(Pass::Done) };
+        let pass = pass.unwrap_or_else(|er| panic!("hs_runtime: update: {er:?}"));
         e.finish(pass)
     })?;
     finish(cx, reserve, pass).await
