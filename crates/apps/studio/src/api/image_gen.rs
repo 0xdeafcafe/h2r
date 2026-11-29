@@ -3,7 +3,8 @@
 //! images").
 //!
 //! `image.generate` checks its params, reads the slot and the references
-//! from the open map, starts the job and answers with its id at once;
+//! from the open map, starts the job and answers with its id at once
+//! (with `review`, the job is queued as a Review item, `app::review`);
 //! `image.result` reads the job. `image.apply`, `image.accept` and
 //! `image.discard` run the commands the window's `Action::Image` runs,
 //! which write through the Textures tool's `BitmapAction`s
@@ -30,9 +31,9 @@ const RESULT_SHAPE: &str = r#"{"id":"integer","state":"running|done|failed","why
 const METHODS: &[MethodDef] = &[
     def(
         m::IMAGE_GENERATE,
-        "Generate a picture from a prompt and reference pictures (PNG paths, or {bitmap, image} of the open map, exported for the generator), for image `image` of `bitmap` (fitted to its size, format and alpha) or a `size`. `image: \"new\"` first adds an image to `bitmap` (bitmap.image.add, shaped like image `like`, default 0, or at `size`) and generates into it; `slot` names it. The references are the user's picks. Runs as a job: answers with its id at once; image.result has the outcome",
-        r#"{"prompt":"string","references":"[path | {bitmap, image?}]","bitmap?":"string","image?":"integer|\"new\"","like?":"integer","size?":"[w,h]","alpha?":"auto|image|luma|opaque","out?":"string","from?":"integer"}"#,
-        r#"{"id":"integer","state":"running","generator":"string","slot":"{bitmap,image}|null"}"#,
+        "Generate a picture from a prompt and reference pictures (PNG paths, or {bitmap, image} of the open map, exported for the generator), for image `image` of `bitmap` (fitted to its size, format and alpha) or a `size`. `image: \"new\"` first adds an image to `bitmap` (bitmap.image.add, shaped like image `like`, default 0, or at `size`) and generates into it; `slot` names it. The references are the user's picks. Runs as a job: answers with its id at once; image.result has the outcome. `review` queues the picture as a Review item for the owner (review.add with this job) and answers the item's id: the picture stays out of its slot until the owner accepts it, so no image.apply or image.accept follows. With `from` the candidate of an open item, that item takes the new picture and is pending again",
+        r#"{"prompt":"string","references":"[path | {bitmap, image?}]","bitmap?":"string","image?":"integer|\"new\"","like?":"integer","size?":"[w,h]","alpha?":"auto|image|luma|opaque","out?":"string","from?":"integer","review?":"{title, note?}"}"#,
+        r#"{"id":"integer","state":"running","generator":"string","slot":"{bitmap,image}|null","review?":"integer"}"#,
         r#"{"prompt":"a round blue badge","references":[],"bitmap":"floor"}"#,
     ),
     def(
@@ -284,6 +285,23 @@ fn generate(app: &mut App, p: &P) -> Reply {
     };
     let out = p.opt_str("out")?.map(PathBuf::from);
     let from = p.opt_u64("from")?;
+    // `review` leaves the picture for the owner's verdict (app::review).
+    let review = match p.get("review") {
+        None => None,
+        Some(r) => {
+            let title = r["title"]
+                .as_str()
+                .filter(|t| !t.trim().is_empty())
+                .ok_or_else(|| bad("review is {title, note?}: the title the Review panel lists"))?;
+            let note = match &r["note"] {
+                Value::Null => "",
+                n => n
+                    .as_str()
+                    .ok_or_else(|| bad("review: note is a string"))?,
+            };
+            Some((title.to_owned(), note.to_owned()))
+        }
+    };
     if let Some(f) = from
         && app.image_jobs().job(f).is_none()
     {
@@ -316,12 +334,19 @@ fn generate(app: &mut App, p: &P) -> Reply {
         .as_ref()
         .map(|(bitmap, image)| json!({"bitmap": bitmap, "image": image}));
     let id = app.image_generate(input).map_err(refused)?;
-    Ok(json!({
+    let mut reply = json!({
         "id": id,
         "state": "running",
         "generator": app.imagegen.source_name(),
         "slot": slot,
-    }))
+    });
+    if let Some((title, note)) = review {
+        let item = app
+            .review_queue_image(id, &title, &note, from)
+            .map_err(refused)?;
+        reply["review"] = json!(item);
+    }
+    Ok(reply)
 }
 
 fn result(app: &mut App, p: &P) -> Reply {

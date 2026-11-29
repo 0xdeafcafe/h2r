@@ -171,7 +171,8 @@ impl Editor {
     }
 }
 
-fn picture(path: &Path) -> Option<Arc<Picture>> {
+/// A PNG file as a picture for the GPU, at most 512 pixels a side.
+pub(in crate::ui) fn picture(path: &Path) -> Option<Arc<Picture>> {
     let (w, h, rgba) = bitmap_edit::decode_png(&std::fs::read(path).ok()?).ok()?;
     Some(Arc::new(sample(w, h, |x, y| {
         let at = ((y * w + x) * 4) as usize;
@@ -179,7 +180,9 @@ fn picture(path: &Path) -> Option<Arc<Picture>> {
     })))
 }
 
-fn sample(w: u32, h: u32, mut read: impl FnMut(u32, u32) -> [u8; 4]) -> Picture {
+/// A `w` by `h` image read pixel by pixel as a picture at most 512 pixels
+/// a side.
+pub(in crate::ui) fn sample(w: u32, h: u32, mut read: impl FnMut(u32, u32) -> [u8; 4]) -> Picture {
     let scale = (512.0 / w.max(h) as f32).min(1.0);
     let width = (w as f32 * scale).round().max(1.) as u32;
     let height = (h as f32 * scale).round().max(1.) as u32;

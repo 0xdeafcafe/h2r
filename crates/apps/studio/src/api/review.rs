@@ -1,0 +1,292 @@
+//! `review.*`: the Review panel's list over the agent API
+//! ([`super::Provider`], registered in [`super::seams`];
+//! docs/editor/agent-api.md, "Reviews").
+//!
+//! An agent leaves its work with `review.add` (or `image.generate`'s
+//! `review`, `api/image_gen.rs`) and reads the owner's verdict with
+//! `review.wait`. `review.resolve` gives a verdict as the panel's
+//! buttons do: both run [`App::review_resolve`] (`app::review`).
+//!
+//! `review.wait` is the one call the socket does not answer in turn: an
+//! unresolved wait is parked ([`Parked`]) and answered between frames,
+//! when the verdict is given or its time is up ([`super::Api::pump`]), so
+//! the window stays live for the owner to give it. [`super::Api::call`]
+//! itself never waits: it answers what the list holds now.
+
+use std::time::{Duration, Instant};
+
+use agent_proto::{Response, RpcError};
+use serde_json::{Value, json};
+use studio_proto::{code, method as m};
+
+use super::server::Incoming;
+use super::{MethodDef, P, Provider, Reply, def, err};
+use crate::App;
+use crate::app::review::{Kind, State, Target};
+
+/// The `review.*` provider. The list lives on the app (`App::reviews`),
+/// shared with the panel.
+#[derive(Default)]
+pub struct ReviewApi;
+
+/// The longest `review.wait` parks for: a longer wait calls again.
+pub const MAX_WAIT_MS: u64 = 600_000;
+
+const ITEM_SHAPE: &str = r#"{"id":"integer","kind":"image|screen|tag","title":"string","note":"string","target":"{bitmap,image} | {screen,state} | {retail,sample?} | {tag} | null","state":"pending|accepted|changes_asked|discarded","comment":"string|null","image_job":"integer|null","candidate":"path|null","prompt":"string|null","created_unix":"integer","seq":"integer","image_state?":"running|done|failed|kept|gone","image_why?":"string","opened?":"boolean"}"#;
+
+const METHODS: &[MethodDef] = &[
+    def(
+        m::REVIEW_ADD,
+        "Leave a piece of work for the owner's verdict in the Review panel: a picture for a bitmap slot (kind image), a screen (kind screen) or a tag (kind tag), with a title and a note saying what was done and what to look at. `image_job` (an image.generate job) is the candidate the panel shows beside the slot's picture now; its slot is the target when `target` is null. The item is pending until review.resolve or the panel's buttons; the list saves with the project",
+        r#"{"kind":"image|screen|tag","title":"string","note":"string","target":"{bitmap,image?} | {screen,state?} | {retail,sample?} | {tag} | null","image_job?":"integer"}"#,
+        r#"{"id":"integer","item":"review item (review.get)"}"#,
+        r#"{"kind":"screen","title":"Lobby rows on the grid","note":"The rows sit on the 8 px grid now: check the spacing","target":{"screen":"$SCREEN"}}"#,
+    ),
+    def(
+        m::REVIEW_LIST,
+        "The review items, oldest first: every one, or those in `state`. `counts` is every state's; `seq` is how many verdicts have been given (review.wait's `after`); `file` is where the list saves (review.json in the edit target's package, else under <data>/workspace/)",
+        r#"{"state?":"pending|accepted|changes_asked|discarded"}"#,
+        r#"{"items":"[review item (review.get)]","counts":"{pending,accepted,changes_asked,discarded}","seq":"integer","file":"string"}"#,
+        r#"{"state":"pending"}"#,
+    ),
+    def(
+        m::REVIEW_GET,
+        "One review item: its kind, title, note, target, state, the owner's comment, and for a picture the candidate (the job, its state, the fitted PNG and the prompt). `open` selects it in the panel and opens its target as a click on its row does: the bitmap's image in the Textures tool, the screen in the UI Screens tool, the tag in its editor",
+        r#"{"id":"integer","open?":"boolean"}"#,
+        ITEM_SHAPE,
+        r#"{"id":1}"#,
+    ),
+    def(
+        m::REVIEW_RESOLVE,
+        "Give an item its verdict, as the panel's Accept, Comment and Discard do. accepted writes a picture's candidate into its slot and keeps it (image.accept: one Textures undo step, saved with the map); discarded drops the candidate (image.discard); changes_asked needs `comment` and leaves the item open for a new candidate. A screen's or a tag's verdict is the record the agent reads. An accepted or discarded item takes no other verdict",
+        r#"{"id":"integer","verdict":"accepted|changes_asked|discarded","comment?":"string"}"#,
+        r#"{"id":"integer","state":"string","seq":"integer","line":"string","item":"review item (review.get)"}"#,
+        r#"{"id":1,"verdict":"changes_asked","comment":"Tighter spacing between the rows"}"#,
+    ),
+    def(
+        m::REVIEW_WAIT,
+        "Wait for the owner's verdict: item `id`'s, or with `any` the next one given after verdict number `after` (default: after this call). Answers when there is one or `timeout_ms` (at most 600000) has passed; `resolved` says which. The window stays live while it waits; the wait holds its connection, so other calls go on another",
+        r#"{"id?":"integer","any?":"boolean","after?":"integer","timeout_ms":"integer"}"#,
+        r#"{"resolved":"boolean","item":"review item (review.get) | null","seq":"integer","waited_ms":"integer"}"#,
+        r#"{"id":1,"timeout_ms":0}"#,
+    ),
+];
+
+impl Provider for ReviewApi {
+    fn methods(&self) -> Vec<MethodDef> {
+        METHODS.to_vec()
+    }
+
+    fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
+        let p = P(params);
+        Some(match method {
+            m::REVIEW_ADD => add(app, &p),
+            m::REVIEW_LIST => list(app, &p),
+            m::REVIEW_GET => get(app, &p),
+            m::REVIEW_RESOLVE => resolve(app, &p),
+            m::REVIEW_WAIT => ask(app, &p).map(|ask| ask.answer(app, Duration::ZERO)),
+            _ => return None,
+        })
+    }
+}
+
+fn bad(e: impl Into<String>) -> RpcError {
+    err(code::INVALID_PARAMS, e)
+}
+
+/// An app-side refusal: a missing map or tag is NO_DOCUMENT, an unknown
+/// item or job and a bad title or target INVALID_PARAMS, a file that does
+/// not write FAILED, the rest REFUSED.
+pub(super) fn refused(e: String) -> RpcError {
+    if e.starts_with("no map") || e.ends_with("in the open map") || e.contains("has no bitmaps") {
+        err(code::NO_DOCUMENT, e)
+    } else if e.starts_with("no review")
+        || e.starts_with("no image")
+        || e.starts_with("title")
+        || e.starts_with("target")
+        || e.starts_with("image_job")
+        || e.starts_with("a verdict")
+        || e.starts_with("changes_asked needs")
+        || e.contains(" item's target is ")
+        || e.contains("not a bitmap")
+        || e.contains("no bitmap")
+    {
+        bad(e)
+    } else if e.contains("os error") {
+        err(code::FAILED, e)
+    } else {
+        err(code::REFUSED, e)
+    }
+}
+
+fn state_param(p: &P, key: &str) -> Result<Option<State>, RpcError> {
+    p.opt_str(key)?
+        .map(|s| {
+            State::parse(s).ok_or_else(|| {
+                bad(format!(
+                    "{key}: pending, accepted, changes_asked or discarded (not {s:?})"
+                ))
+            })
+        })
+        .transpose()
+}
+
+fn item(app: &App, id: u64) -> Reply {
+    app.reviews
+        .get(id)
+        .map(|i| app.review_json(i))
+        .ok_or_else(|| bad(format!("no review {id} (review.list has them)")))
+}
+
+fn add(app: &mut App, p: &P) -> Reply {
+    let kind = p.str("kind")?;
+    let kind = Kind::parse(kind)
+        .ok_or_else(|| bad(format!("kind: image, screen or tag (not {kind:?})")))?;
+    let title = p.str("title")?;
+    let note = p.str("note")?;
+    let target = p
+        .get("target")
+        .map(|t| Target::from_json(t, true))
+        .transpose()
+        .map_err(bad)?;
+    let id = app
+        .review_add(kind, title, note, target, p.opt_u64("image_job")?)
+        .map_err(refused)?;
+    Ok(json!({"id": id, "item": item(app, id)?}))
+}
+
+fn list(app: &mut App, p: &P) -> Reply {
+    let state = state_param(p, "state")?;
+    app.sync_reviews();
+    let items: Vec<Value> = app
+        .reviews
+        .items()
+        .iter()
+        .filter(|i| state.is_none_or(|s| i.state == s))
+        .map(|i| app.review_json(i))
+        .collect();
+    Ok(json!({
+        "items": items,
+        "counts": app.reviews.counts(),
+        "seq": app.reviews.seq(),
+        "file": app.reviews.file().map(|f| f.display().to_string()),
+    }))
+}
+
+fn get(app: &mut App, p: &P) -> Reply {
+    let id = p.u64("id")?;
+    app.sync_reviews();
+    let mut v = item(app, id)?;
+    if p.bool("open")? {
+        app.review_open(id).map_err(refused)?;
+        v["opened"] = json!(true);
+    }
+    Ok(v)
+}
+
+fn resolve(app: &mut App, p: &P) -> Reply {
+    let id = p.u64("id")?;
+    let verdict = state_param(p, "verdict")?.ok_or_else(|| bad("verdict is required"))?;
+    let line = app
+        .review_resolve(id, verdict, p.opt_str("comment")?)
+        .map_err(refused)?;
+    Ok(json!({
+        "id": id,
+        "state": verdict.name(),
+        "seq": app.reviews.seq(),
+        "line": line,
+        "item": item(app, id)?,
+    }))
+}
+
+/// What a `review.wait` waits for.
+pub(super) struct Ask {
+    /// The item, or none for any.
+    id: Option<u64>,
+    /// With any: the verdict number the one waited for comes after.
+    after: u64,
+    timeout: Duration,
+}
+
+/// A `review.wait`'s params, checked against the list.
+pub(super) fn ask(app: &mut App, p: &P) -> Result<Ask, RpcError> {
+    let id = p.opt_u64("id")?;
+    let any = p.bool("any")?;
+    let after = p.opt_u64("after")?;
+    let timeout = Duration::from_millis(p.u64("timeout_ms")?.min(MAX_WAIT_MS));
+    if id.is_some() == any {
+        return Err(bad("give id, or any: true"));
+    }
+    if id.is_some() && after.is_some() {
+        return Err(bad("after goes with any: an item's verdict is its state"));
+    }
+    app.sync_reviews();
+    if let Some(id) = id {
+        item(app, id)?;
+    }
+    Ok(Ask {
+        id,
+        after: after.unwrap_or(app.reviews.seq()),
+        timeout,
+    })
+}
+
+impl Ask {
+    /// The call's answer now, `waited` in.
+    fn answer(&self, app: &App, waited: Duration) -> Value {
+        let item = app.reviews.verdict(self.id, self.after);
+        json!({
+            "resolved": item.is_some(),
+            "item": item.map(|i| app.review_json(i)),
+            "seq": app.reviews.seq(),
+            "waited_ms": waited.as_millis() as u64,
+        })
+    }
+}
+
+/// A `review.wait` from the socket that had no verdict when it came: kept
+/// until one is given or its time is up.
+pub(super) struct Parked {
+    incoming: Incoming,
+    ask: Ask,
+    since: Instant,
+}
+
+impl Parked {
+    /// Parks `incoming` (a `review.wait` request with an id) when it has
+    /// to wait; else gives it back with its answer: a verdict already
+    /// given, a `timeout_ms` of 0, or params that do not check.
+    pub(super) fn take(app: &mut App, incoming: Incoming) -> Result<Parked, (Incoming, Reply)> {
+        let params = match &incoming.request.params {
+            Value::Null => json!({}),
+            other => other.clone(),
+        };
+        let ask = match ask(app, &P(&params)) {
+            Ok(ask) => ask,
+            Err(e) => return Err((incoming, Err(e))),
+        };
+        let now = ask.answer(app, Duration::ZERO);
+        if now["resolved"] == true || ask.timeout.is_zero() {
+            return Err((incoming, Ok(now)));
+        }
+        Ok(Parked {
+            incoming,
+            ask,
+            since: Instant::now(),
+        })
+    }
+
+    /// Answers the request when its verdict is in or its time is up.
+    /// False while it still waits.
+    pub(super) fn settle(&self, app: &App) -> bool {
+        let waited = self.since.elapsed();
+        let answer = self.ask.answer(app, waited);
+        if answer["resolved"] != true && waited < self.ask.timeout {
+            return false;
+        }
+        if let Some(id) = self.incoming.request.id.clone() {
+            self.incoming.answer(Some(Response::ok(id, answer)));
+        }
+        true
+    }
+}

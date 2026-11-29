@@ -348,6 +348,9 @@ the window and the API stay one path.
   the window's Generate window). Apply, accept and discard run the
   commands `Action::Image` runs, which write through the Textures tool's
   `BitmapAction`s ([Generating images](agent-api-media.md#generating-images)).
+- **Reviews.** `api/review.rs` registers `ReviewApi`: `review.*` over
+  `App::reviews`, the Review panel's list; a verdict runs the command
+  `Action::Review` runs ([Reviews](agent-api-media.md#reviews)).
 
 ## AI ground
 

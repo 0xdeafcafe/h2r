@@ -36,6 +36,7 @@ mod playlists;
 pub mod cinematics;
 pub mod playtest;
 pub mod problems;
+pub mod review;
 mod preview_switch;
 mod sound;
 pub(crate) mod sky;
@@ -187,6 +188,8 @@ pub struct Studio {
     package: package::PackageUi,
     /// The Problems panel's state.
     pub problems: problems::ProblemsUi,
+    /// The Review panel's state.
+    pub review: review::ReviewUi,
     /// The map grid's pictures.
     pub map_list: map_list::MapListUi,
     image_editor: image_gen::Editor,
@@ -350,6 +353,7 @@ impl Studio {
             browser: browser::BrowserUi::default(),
             package: package::PackageUi::default(),
             problems: problems::ProblemsUi::default(),
+            review: review::ReviewUi::default(),
             map_list: map_list::MapListUi::default(),
             image_editor: Default::default(),
             sound: sound::SoundUi::new(),
@@ -647,6 +651,10 @@ impl Studio {
         {
             let _t = span("ui.problems");
             self.problems_window(ui, app, &mut actions);
+        }
+        {
+            let _t = span("ui.review");
+            self.review_window(ui, app, &mut actions, gpu);
         }
         {
             let _t = span("ui.console");
@@ -1798,6 +1806,29 @@ impl Studio {
             problems::draw(ui, app, &mut st, actions);
         });
         self.problems = st;
+    }
+
+    /// The Review panel (`ui/review.rs`): in every scope's bottom node. An
+    /// item opened from another scope brings the panel to the front in the
+    /// scope its target is in.
+    fn review_window(
+        &mut self,
+        ui: &Ui,
+        app: &mut App,
+        actions: &mut Vec<Action>,
+        gpu: &mut Gpu<'_>,
+    ) {
+        let mut st = std::mem::take(&mut self.review);
+        if std::mem::take(&mut app.reviews.focus) {
+            st.focus = 3;
+        }
+        let focus = st.focus > 0;
+        st.focus = st.focus.saturating_sub(1);
+        let key = self.keys.panels(self.scope).review.clone();
+        ui.window(&key).focused(focus).build(|| {
+            review::draw(ui, app, &mut st, actions, gpu);
+        });
+        self.review = st;
     }
 
     fn status_bar(&mut self, ui: &Ui, app: &App) {

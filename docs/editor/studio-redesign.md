@@ -106,7 +106,7 @@ Package have no right column and no Game):
 |   crate large  |                                                   |                 |
 |   crate small  |            the paired game, live                  |                 |
 +----------------+---------------------------------------------------+-----------------+
-| Cinematics | Pending | Log | [Problems (2)]                                          |
+| Cinematics | Pending | Review | Log | [Problems (2)]                                 |
 |  ! pogo  weapons\pogo_unsc.weap  barrels[0].rounds_per_second: no such field         |
 +--------------------------------------------------------------------------------------+
 | pogo: 14 items, built 0.8 s ago                         hint under the pointer  60fps|
@@ -174,7 +174,7 @@ Package have no right column and no Game):
   dockspace and its own windows, so Dear ImGui keeps each scope's
   arrangement and the tab picked in each node apart from the others'.
   The scopes not shown stay alive, hidden. A panel several scopes draw
-  (browser, viewport, inspector, Game, Pending, Log, Problems) is one
+  (browser, viewport, inspector, Game, Pending, Log, Problems, Review) is one
   window a scope: bare id in its home scope (`viewport` in Level,
   `browser` in Project), the scope's name before it elsewhere
   (`disc-viewport`, `engine-game`). The viewport's camera is the map's
@@ -205,7 +205,9 @@ Package have no right column and no Game):
   check and build error (`problems.list`); a double-click on a row opens
   its tag and field, its package or its tool. **Timeline** shows when the front document has time (an
   animation, a sound, a recording, a playtest run) and hides otherwise.
-  **Log** is beside it in every scope. **Playtest** (`ui/playtest.rs`),
+  **Log** is beside it in every scope, and so is **Review**
+  (`ui/review.rs`), the work agents left for the owner's verdict
+  (`review.*`, [agent-api-media.md](agent-api-media.md#reviews)). **Playtest** (`ui/playtest.rs`),
   the result of the last playtest run
   ([playtest.md](playtest.md#the-layers-and-the-panel)), is beside Game
   in Level. Level's bottom dock has **Cinematics** (`ui/cinematics.rs`,
@@ -469,6 +471,7 @@ Every row above is a method. The shell's own, in
 | `forge.variant.*`, `forge.items` | Forge map variants and the Forge palette |
 | `problems.list {source?}` | the Problems panel |
 | `shell.state` | each panel's state, as above in "States" |
+| `review.*` | the Review panel |
 | `preview.target {doc?, target?}` | the preview switch |
 | `package.*` | below, "Studio's side" |
 

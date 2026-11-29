@@ -467,6 +467,12 @@ pub mod method {
     pub const IMAGE_APPLY: &str = "image.apply";
     pub const IMAGE_ACCEPT: &str = "image.accept";
     pub const IMAGE_DISCARD: &str = "image.discard";
+    // Reviews (docs/editor/agent-api.md, "Reviews"; api/review.rs).
+    pub const REVIEW_ADD: &str = "review.add";
+    pub const REVIEW_LIST: &str = "review.list";
+    pub const REVIEW_GET: &str = "review.get";
+    pub const REVIEW_RESOLVE: &str = "review.resolve";
+    pub const REVIEW_WAIT: &str = "review.wait";
 
     // The Scripts tool (docs/editor/rich-editors.md, "Scripts").
     // The Recordings tool (docs/editor/rich-editors.md, "Recordings").

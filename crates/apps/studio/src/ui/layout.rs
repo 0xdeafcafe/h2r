@@ -41,6 +41,8 @@ pub(super) struct Panels {
     pub pending_edits: WindowKey,
     pub log: WindowKey,
     pub problems: WindowKey,
+    /// The Review panel (`ui/review.rs`).
+    pub review: WindowKey,
 }
 
 impl Panels {
@@ -54,6 +56,7 @@ impl Panels {
             pending_edits: key(&id("pending_edits"), icon::SLIDERS, "Pending"),
             log: key(&id("log"), icon::LOG, "Log"),
             problems: key(&id("problems"), icon::ALERT, "Problems"),
+            review: key(&id("review"), icon::CHECK, "Review"),
         }
     }
 }
@@ -161,8 +164,8 @@ impl Keys {
     /// | left +----------------+ right     |
     /// |      | under (Game)   |           |
     /// +------+----------------+-----------+
-    /// | bottom (Log, Problems; in Level   |
-    /// | Cinematics and Pending too)       |
+    /// | bottom (Review, Log, Problems; in |
+    /// | Level Cinematics and Pending too) |
     /// +-----------------------------------+
     /// ```
     pub fn layout(&self, scope: Scope) -> DockLayout {
@@ -170,8 +173,10 @@ impl Keys {
         let engine = [&self.variants, &self.playlists, &self.screens, &self.hud];
         // Level's bottom node has the cinematics and the pending edits too.
         let bottom = match scope {
-            Scope::Level => vec![&self.cinematics, &p.pending_edits, &p.log, &p.problems],
-            _ => vec![&p.log, &p.problems],
+            Scope::Level => {
+                vec![&self.cinematics, &p.pending_edits, &p.review, &p.log, &p.problems]
+            }
+            _ => vec![&p.review, &p.log, &p.problems],
         };
         let (left, centre, under, right): (Vec<_>, Vec<_>, Vec<_>, Vec<_>) = match scope {
             Scope::Project => (vec![&p.browser], vec![&self.home], vec![], vec![]),
@@ -234,6 +239,8 @@ impl Keys {
             Scope::Engine | Scope::Disc => seed(&p.game, [&p.pending_edits]),
             Scope::Project | Scope::Package => {}
         }
+        // Every scope has the Review panel, beside its log.
+        seed(&p.log, [&p.review]);
     }
 }
 
@@ -384,6 +391,7 @@ mod tests {
                 &p.pending_edits,
                 &p.log,
                 &p.problems,
+                &p.review,
             ] {
                 assert!(seen.insert(key.stable_id().to_owned()), "{}", key.stable_id());
             }
@@ -422,6 +430,8 @@ mod tests {
         assert_eq!(keys.panels(Scope::Project).browser.stable_id(), "browser");
         assert_eq!(keys.panels(Scope::Level).browser.stable_id(), "level-browser");
         assert_eq!(keys.panels(Scope::Project).log.stable_id(), "project-log");
+        assert_eq!(keys.panels(Scope::Level).review.stable_id(), "review");
+        assert_eq!(keys.panels(Scope::Project).review.stable_id(), "project-review");
     }
 
     /// Each scope has a layout Dear ImGui takes, and its own dockspace.

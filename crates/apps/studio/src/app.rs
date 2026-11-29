@@ -63,6 +63,7 @@ pub mod package_set;
 pub mod panel_state;
 pub mod preview_switch;
 pub mod problems;
+pub mod review;
 pub mod jobs;
 pub mod sound_edit;
 pub mod sound_import;
@@ -366,6 +367,9 @@ pub enum Action {
     /// Image generation: open the Generate window, generate, apply,
     /// accept, discard (`app::image_gen`).
     Image(image_gen::ImageAction),
+    /// A Review panel command: open an item, give its verdict, regenerate
+    /// its candidate (`app::review`).
+    Review(review::ReviewAction),
     /// Show another tool.
     SetTool(ToolKind),
     /// Show an editor's surface: the View menu's editors and a document
@@ -791,6 +795,8 @@ pub struct App {
     pub ai: crate::ai::Hub,
     /// The Generate window (`app::image_gen`).
     pub image_panel: image_gen::Panel,
+    /// The work agents left for the owner's verdict (`app::review`).
+    pub reviews: review::Reviews,
     /// How the field panel shows unnamed fields, saved with the layout
     /// (`fields::Settings`).
     pub tag_fields: crate::fields::Settings,
@@ -918,6 +924,7 @@ impl App {
             imagegen: Default::default(),
             ai: Default::default(),
             image_panel: Default::default(),
+            reviews: Default::default(),
             tag_fields: Default::default(),
             tag_homes: Default::default(),
             tag_browse: None,
@@ -1554,6 +1561,7 @@ impl App {
             Action::Area(a) => self.run_area(a),
             Action::Bitmap(a) => self.run_bitmap(a),
             Action::Image(a) => self.run_image(a),
+            Action::Review(a) => self.run_review(a),
             Action::SetTool(tool) => {
                 self.set_tool(tool);
                 self.follow_tool(tool);

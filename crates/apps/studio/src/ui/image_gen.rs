@@ -10,6 +10,7 @@ mod editor;
 use crate::app::image_gen::EditMask;
 use crate::viewport::Gpu;
 pub(super) use editor::Editor;
+pub(super) use editor::{picture, sample};
 use std::path::PathBuf;
 
 use dear_imgui_rs::{Condition, Ui};
