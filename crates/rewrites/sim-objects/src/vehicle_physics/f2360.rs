@@ -1,6 +1,6 @@
 //! The vehicle physics type `f2360` (the jump table's `f00a0`, the hover
 //! step), as a typed kernel (docs/engine/object-update-bodies-units.md,
-//! "Vehicle physics types"), transcribed from `h2 disasm`. Every guest
+//! "Slice 10 body"), transcribed from `h2 disasm`. Every guest
 //! callee stays one [`Callout`] with the registers and stack arguments
 //! retail sets; the frame is retail's, so a callee handed a pointer into it
 //! (the velocity, the matrix blocks, the contact solver's vectors) sees what

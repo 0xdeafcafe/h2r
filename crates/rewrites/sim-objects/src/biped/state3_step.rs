@@ -1,5 +1,5 @@
 //! The biped's state 3 step `e0ef0`, as a typed kernel
-//! (docs/engine/object-update-bodies-units.md, "Biped movement steps"),
+//! (docs/engine/object-update-bodies-units.md, "Slice 7a bodies"),
 //! transcribed from `h2 disasm`. Every guest callee stays one [`Callout`]
 //! with the registers and stack arguments retail sets; the frame is
 //! retail's, so a callee handed a pointer into it (the cluster out word, the
