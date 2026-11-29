@@ -47,6 +47,7 @@ pub(crate) mod channel_eval;
 pub(crate) mod channel_select;
 pub(crate) mod final_channels;
 pub(crate) mod graph;
+pub mod graph_trace;
 pub use graph::GraphNames;
 pub const GRAPH_RECORD: u32 = 0x1dd560;
 pub(crate) mod consumers;

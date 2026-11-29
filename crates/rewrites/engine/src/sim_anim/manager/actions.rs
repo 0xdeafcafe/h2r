@@ -432,6 +432,7 @@ fn action_names(c: &mut CpuAbi, g: &mut Bus<'_>, pc: u32) -> sim_native::Result 
             g.set_u32(at(c.esi, 8), g.u32(0x1cc368)?)?;
         }
         c.eax = g.u32(at(c.ebx, 104))?;
+        super::graph_trace::check(&super::graph_trace::reader(&*g), c.ebx, c.eax, 0x1cc36c);
         c.edx = g.u32(at(c.esi, 8))?;
         c.ecx = g.u32(TAG_ENTRIES.base)?;
         push(c, g, c.edi)?;

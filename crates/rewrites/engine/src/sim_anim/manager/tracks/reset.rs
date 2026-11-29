@@ -59,6 +59,13 @@ pub(super) fn initialize(c: &mut CpuAbi, g: &mut Bus<'_>, pc: u32) -> Transfer {
                 g.set_u32(at(c.esi, off), c.ecx)?;
             }
             g.set_u32(at(c.esi, 0x68), c.edi)?;
+            if super::super::graph_trace::enabled() {
+                // Saved ebx, then the return address.
+                let from = g.u32(at(c.esp, 4)).unwrap_or(NONE);
+                let read = super::super::graph_trace::reader(&*g);
+                let from = format!("1cb0d0 called from {from:#x}");
+                super::super::graph_trace::bind(&read, c.esi, c.edi, &from);
+            }
             load_ss(c, 0, 0);
             let one = g.u32(ONE)?;
             load_ss(c, 1, one);
