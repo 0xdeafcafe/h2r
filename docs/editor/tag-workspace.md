@@ -1,6 +1,6 @@
 # The tag workspace: Studio as the whole tools suite
 
-Status: In progress. Built: the tag repository and its extraction versions ([tag-repo.md](../formats/tag-repo.md)); Studio's first start (W3: the start page, `workspace.*`, the game's `maps.load` rescan); edit files over the tree, the layers with the authored layer, projects (a package's `map` item) and the build of a project into its map package, `onto` adding new tags, with the stage as its first kit (`project.*`, `edits.*`, `h2 tags project`, `h2 tags edits`). Not built: Studio's save writing edit lines and `doc.open {project}` (W5's journal), `project.play`, import layers' store (W9), the incremental cache (W6), `ContentKit` (W4). None of the built parts has run on the disc yet. "Open questions" records the owner's decisions.
+Status: In progress. Built: the tag repository and its extraction versions ([tag-repo.md](../formats/tag-repo.md)); Studio's first start (W3: the start page, `workspace.*`, the game's `maps.load` rescan); edit files over the tree, the layers with the authored layer, projects (a package's `map` item) and the build of a project into its map package, `onto` adding new tags, with the stage as its first kit (`project.*`, `edits.*`, `h2 tags project`, `h2 tags edits`); tags as text with unknown fields refused by their nearest name, and the one importer signature with the WAV and PNG importers on it (W7: `workspace::importer`, `h2 tags import`, Studio's `import.sound` and `import.bitmap`; a mesh and a triangle soup are not on it yet). Not built: Studio's save writing edit lines and `doc.open {project}` (W5's journal), `project.play`, import layers' store (W9), the incremental cache (W6), `ContentKit` (W4). None of the built parts has run on the disc yet. "Open questions" records the owner's decisions.
 Code: `crates/formats/tags/src/repo` (the tree, extraction, closure, `to_tag_set`, `onto_retail_adding`), `crates/tools/workspace/src/{edits.rs, layer.rs, authored.rs, project.rs, project_build.rs, maps.rs}` (edit files, layers, the authored layer, projects, the build, the `map` item), `crates/tools/workspace/src/stage/project_kit.rs` (the stage as a kit), `crates/apps/studio/src/api/{workspace.rs, projects.rs}` (`workspace.*`, `project.*`, `edits.*`), `crates/apps/h2-tools/src/{tag_repo_cmd.rs, tag_project_cmd.rs}` (`h2 tags`). Tests: `crates/formats/tags/src/repo/tests.rs`, `crates/tools/workspace/src/{tests.rs, edits_tests.rs, project_tests.rs}`, `crates/apps/studio/src/api/tests.rs` (`projects_and_edit_files_resolve_over_an_invented_tree`), `crates/formats/tags/tests/tag_repo.rs` (`#[ignore]`, the disc).
 Switch: none.
 
@@ -310,17 +310,30 @@ lines; nothing is published, so no saved package is carried over.
 
 - **A tag as text.** `<path>.<group>.yaml` in a kit's source folder:
   `like:` (start from an extracted tag) or the group's defaults, then
-  fields by `tags::defs` name and references by key. `workspace::author`
-  turns it into a `LooseTag`. A weapon's definition then needs no Rust;
-  `content_kit::kit::weapon` is the first to move.
-- **Importers**, each a function from our sources to loose tags, called
-  by kits and by `h2 tags import` and Studio's `import.*`: a mesh to
-  `mode`, `coll` and `phmo`; a PNG to `bitm`; a WAV to `snd!` with the
-  gestalt merged; a triangle soup to `sbsp` collision with MOPP and
-  pathfinding. They are the converter's and the kits' writers lifted
-  into `workspace::import` with one signature. The Tags tool's
-  viewers (model, bitmap, sound, shader) are the suite's asset viewers
-  ([rich-editors.md](rich-editors.md)).
+  fields by `tags::defs` name and references by key
+  (`workspace::tagitem`). A field the definition does not have is refused
+  with the nearest name by edit distance (`workspace::edit::nearest`: `no
+  field "weapon_clas" in "weapon_clas": the nearest is "weapon_class"`).
+  The Pogo's three `weap` tags (`content/pogo/tags`) are built this way and
+  equal `content_kit::kit::weapon`'s byte for byte
+  (`a_text_weapon_equals_the_rust_built_one_byte_for_byte`).
+- **Importers**, one signature (`workspace::importer::Importer`): a source
+  file and `Options` (the tag, a sound class) in, an `Imported` out (the
+  package item that writes the tag, the source bytes it reads, a summary of
+  what the build will write), or an `ImportRefusal` that names why. A WAV to
+  `snd!` (`WavImporter`, the gestalt merged by the build) and a PNG to
+  `bitm` (`PngImporter`, the `bitmap` builder's decoder) are on it;
+  `importer_for` picks by extension and `into_package` writes the item, the
+  copied source and the lock. `h2 tags import FILE --into PACKAGE`, Studio's
+  `import.sound` and `import.bitmap` and the file drop all call it. A
+  `bitm` and a `snd!` have no loose form yet (pixels and sound rows are raw
+  resources and gestalt rows), so an importer's output is the item and the
+  build writes the tag; `--into` a tag repository is refused by name until
+  they do. Not yet on the signature: a mesh to `mode`, `coll` and `phmo`
+  and a triangle soup to `sbsp` collision with MOPP and pathfinding, which
+  stay the converter's and the kits' writers (`model` builder, `content-kit`).
+  The Tags tool's viewers (model, bitmap, sound, shader) are the suite's
+  asset viewers ([rich-editors.md](rich-editors.md)).
 
 ### Build speed
 
@@ -446,7 +459,7 @@ One lane each. A lane writes code and tests; the coordinator runs them.
 | S3 to S8 | The stage's flow: game methods, `stage.*`, checks | see the stage page | | `stage.run` gives a verdict on the Pogo |
 | W5 | Edit files and Studio's save: the format, `apply`, the journal to edit lines, `doc.open {project}`, `project.*` | `workspace/src/edits.rs`, `studio/src/{api/project.rs, app/project_doc.rs}`, [tag-editing.md](tag-editing.md), [scenario-editor.md](scenario-editor.md) | apply then diff gives the edit back; a stale `was` and a dead path stop with the line; the window's save and the API's write the same file; undo across a save | a field changed in the Tags tool is in the edit file, in the built map and in the paired game |
 | W6 | The incremental cache and its measurements | `workspace/src/cache.rs`, `docs/editor/notes/tag-workspace.md` | a one-tag change rebuilds one tree; a changed layout hash drops that group's entries; cached and uncached builds are the same bytes | the note has the three timings |
-| W7 | Tags as text and the importers' one signature | `workspace/src/{author.rs, import.rs}`, `content-kit` (its weapon as YAML), `tag_repo_cmd.rs` (`h2 tags import`), `studio/src/api/import.rs` | a text tag equals the Rust-built one byte for byte; unknown fields refused with the nearest name; each importer on an invented source | the Pogo's `weap` comes from YAML with the same tags as before |
+| W7 | Tags as text and the importers' one signature | `workspace/src/{tagitem.rs, edit.rs, import.rs, importer.rs}`, `content-kit` (its weapon as YAML), `tag_repo_cmd.rs` (`h2 tags import`), `studio/src/api/import.rs` (through `app/{sound,bitmap}_import.rs`) | a text tag equals the Rust-built one byte for byte; unknown fields refused with the nearest name; each importer on an invented source | the Pogo's `weap` comes from YAML with the same tags as before |
 | W8 | The other kits onto `ContentKit`, one lane per kit: Firefight, UI screens and retail edits, campaign cards, fonts and gear, Forge's build, test-map recipes | each kit's crate or module, `boot/src/lib.rs`, the kit's page | per kit: the map made through `KitRewrite` equals the one its own rewrite made | boot's chain is `KitRewrite` and the kits' own caches are gone |
 | W9 | Imports as layers: community maps and the map pack | `workspace/src/import_map.rs`, `tags::repo::extract` (map pack caches), `studio/src/api/workspace.rs` | an invented mod map stores only its differing tags; a project over it builds | a community map opens as a project |
 | W10 (later) | Level tags without loss: `sbsp`, `ltmp` and `scnr` layouts from `tags::structure`, so retail levels build `fresh` | `crates/formats/tags/src/{schema, structure.rs, repo/extract.rs}`, [tag-repo.md](../formats/tag-repo.md) | the disc test reports no lossy level tag on its maps; the rebuilt regions compare byte for byte in content | a retail multiplayer map built `fresh` loads in the game |

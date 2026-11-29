@@ -16,7 +16,7 @@ const SND: FourCC = FourCC(*b"snd!");
 
 /// `frames` frames of sines: 440 Hz on the left, 660 Hz at half the
 /// amplitude on the right (stereo).
-fn sines(channels: u16, rate: u32, frames: usize) -> Clip {
+pub(crate) fn sines(channels: u16, rate: u32, frames: usize) -> Clip {
     let tone = |hz: f32, amp: f32, i: usize| {
         ((i as f32 / rate as f32 * hz * std::f32::consts::TAU).sin() * amp) as i16
     };
@@ -35,7 +35,7 @@ fn sines(channels: u16, rate: u32, frames: usize) -> Clip {
 }
 
 /// The 16-bit PCM WAV file of `clip`.
-fn wav_of(clip: &Clip) -> Vec<u8> {
+pub(crate) fn wav_of(clip: &Clip) -> Vec<u8> {
     let data = clip.pcm.len() as u32 * 2;
     let mut b = b"RIFF".to_vec();
     b.extend((36 + data).to_le_bytes());
