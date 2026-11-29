@@ -8,7 +8,10 @@
 //! `0x1682bf` ([`refresh`]), the slot id `0xcbd50` ([`slot_id`]), the slot
 //! clear `0x168311` ([`slot::clear`]) and the slot refresh `0x167e86`
 //! ([`slot::refresh`]); the finish `0x166d75` is [`finish::run`], over the
-//! small leaves of [`leaves`]. The phase is a `World` row ([`row::ROW`]): its
+//! small leaves of [`leaves`], and its step 6 calls the pose `0x16760c`,
+//! [`pose::run`]: its palette fill and overlays, axis products, reload frame and
+//! timer are Rust; the animation evaluators under it are declared callouts
+//! ([`pose::GUEST_CALLS`]). The phase is a `World` row ([`row::ROW`]): its
 //! Rust runs on a [`Host`], [`row::Gx`], whose guest calls are the row's
 //! declared callouts; a leaf run alone is on [`Cx`]. Phase 1 (`players_before` `0x14d3a0`) and
 //! phase 18 (`players_after` `0x14d8b0`) are systems in `sim-players`
@@ -96,6 +99,7 @@ pub(crate) mod blend;
 pub mod finish;
 pub mod hud;
 pub mod leaves;
+pub mod pose;
 pub mod row;
 pub mod slot;
 pub mod store;

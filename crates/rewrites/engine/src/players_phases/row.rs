@@ -46,6 +46,14 @@ const READS: StoreSet = StoreSet::of(&[StoreId::Objects, StoreId::Players]);
 /// call).
 const WRITES: StoreSet = StoreSet::of(&[StoreId::Players, StoreId::Seats]);
 
+/// The pose's callees read and write the first-person block (the players
+/// store's) and guest memory outside any store.
+const POSE_STORES: StoreSet = StoreSet::of(&[StoreId::Players]);
+
+const fn pose_callee(entry: u32, name: &'static str) -> Callee {
+    Callee { entry, name, reads: POSE_STORES, writes: POSE_STORES }
+}
+
 const fn callee(entry: u32, name: &'static str) -> Callee {
     Callee { entry, name, reads: READS, writes: WRITES }
 }
@@ -64,7 +72,16 @@ pub const CALLEES: &[Callee] = &[
     callee(slot::TAG_EVENT, "fp_tag_event"),
     callee(DISPATCH_EVENTS, "fp_dispatch_events"),
     callee(finish::SLOT_EVENT, "fp_slot_event"),
-    callee(finish::POSE, "fp_pose"),
+    pose_callee(pose::FIND_TRACK, "fp_find_track"),
+    pose_callee(pose::BASE_POSE, "fp_base_pose"),
+    pose_callee(pose::WEAPON_LAYERS, "fp_weapon_layers"),
+    pose_callee(pose::TIMER_WEIGHT, "fp_timer_weight"),
+    pose_callee(pose::EVALUATE, "fp_evaluate_channel"),
+    pose_callee(pose::EVALUATE_AIM, "fp_evaluate_aim"),
+    Callee { entry: pose::RELOAD_FRAME, name: "fp_reload_frame", reads: READS, writes: StoreSet::of(&[]) },
+    pose_callee(pose::BLEND_POSE, "fp_blend_pose"),
+    pose_callee(pose::NODE_MATRICES, "fp_node_matrices"),
+    pose_callee(pose::MATRICES, "fp_matrices"),
 ];
 
 /// The row: its callees and its body.
@@ -214,6 +231,7 @@ mod tests {
         let mut called: Vec<u32> = super::super::GUEST_CALLS
             .iter()
             .chain(slot::GUEST_CALLS)
+            .chain(pose::GUEST_CALLS)
             .chain(crate::animation_manager::GUEST_CALLS)
             .copied()
             .filter(|t| !finish::CALLBACKS.contains(t))
