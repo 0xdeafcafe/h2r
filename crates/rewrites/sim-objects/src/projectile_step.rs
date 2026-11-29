@@ -226,7 +226,8 @@ pub trait StepHost {
         record: &mut Collision,
         effect: u16,
     ) -> impl Future<Output = ()> + Send;
-    /// `1897c0(player, body+0xc4, definition+0x13c, &location)` with the
+    /// `1897c0(player, word, definition_word, &location)` (the body's
+    /// `+0xc4` and the definition's `+0x13c`) with the
     /// displacement in `edi` and the position in `ebx`: whether the
     /// player heard it.
     fn flyby(
@@ -234,15 +235,16 @@ pub trait StepHost {
         body: &mut ObjectRecord,
         player: u32,
         displacement: Vec3,
-        argument: u32,
+        word: u32,
+        definition_word: u32,
         location: &mut Collision,
     ) -> impl Future<Output = bool> + Send;
     /// `11d000(&out, &from)`: a vector perpendicular to `from`.
     fn perpendicular(&mut self, from: Vec3) -> impl Future<Output = Vec3> + Send;
-    /// `b7740(object, &velocity, 0)`.
-    fn set_velocity(&mut self, body: &mut ObjectRecord, velocity: Vec3) -> impl Future<Output = ()> + Send;
+    /// `b7740(object, &velocity, 0)`; the step reads the velocity after.
+    fn set_velocity(&mut self, body: &mut ObjectRecord, velocity: &mut Vec3) -> impl Future<Output = ()> + Send;
     /// `1c4b00(object, 0, 1)` with the velocity in `ebx`.
-    fn component_sync(&mut self, body: &mut ObjectRecord, velocity: Vec3) -> impl Future<Output = ()> + Send;
+    fn component_sync(&mut self, body: &mut ObjectRecord, velocity: &mut Vec3) -> impl Future<Output = ()> + Send;
     /// `b9b90(object)` with `dl` = 0, then `b7360` and `bba20`: the
     /// object moved and wakes.
     fn moved(&mut self, body: &mut ObjectRecord) -> impl Future<Output = ()> + Send;
@@ -332,21 +334,21 @@ fn advance_timers(b: &mut ObjectRecord, def: &StepDef, k: &Constants) {
     }
 }
 
-/// The turn toward the target (`f9299..f93ca`): the velocity rotated about
-/// the turn axis by `rate * time`, in retail's operand order.
-fn turn(v: Vec3, axis: Vec3, sin: f32, cos: f32, one: f32) -> Vec3 {
-    let [cx, cy, cz] = axis;
+/// `v` rotated about the unit `axis` by the angle whose sine and cosine
+/// are given (Rodrigues' formula), in retail's operand order. The dot
+/// product sums its three products in `order`: the turn toward the target
+/// (`f9299..f93ca`) and the roll about the forward vector (`f9bbb`) sum
+/// x, z, y; the spin (`f9cd3`) z, y, x.
+fn rodrigues(v: Vec3, axis: Vec3, sin: f32, cos: f32, one: f32, order: [usize; 3]) -> Vec3 {
+    let [ax, ay, az] = axis;
     let [vx, vy, vz] = v;
-    let dot = (cx * vx + cz * vz) + cy * vy;
+    let p = [ax * vx, ay * vy, az * vz];
+    let dot = (p[order[0]] + p[order[1]]) + p[order[2]];
     let k = dot * (one - cos);
-    let m1 = cx * vz - cz * vx;
-    let m2 = cy * vx - cx * vy;
-    let tx = cos * vx + k * cx;
-    let m0 = cz * vy - cy * vz;
-    let nx = tx - m0 * sin;
-    let ty = cos * vy + k * cy;
-    let tz = cos * vz + k * cz;
-    [nx, ty - m1 * sin, tz - m2 * sin]
+    let a = az * vy - vz * ay;
+    let b = vz * ax - az * vx;
+    let c = ay * vx - vy * ax;
+    [(ax * k + cos * vx) - a * sin, (cos * vy + k * ay) - b * sin, (cos * vz + k * az) - c * sin]
 }
 
 /// The cross product the target's direction and the up make
@@ -360,219 +362,8 @@ fn up_from(dn: Vec3, up: Vec3) -> Vec3 {
     [b * dz - c * dy, c * dx - dz * a, dy * a - b * dx]
 }
 
-/// `f8eb0 (object, velocity_argument)`; `ret 8`.
-pub async fn step<H: StepHost>(host: &mut H, object: u32, velocity_argument: u32) {
-    let k = host.constants();
-    let (mut b, def) = host.load(object);
-    let mut tl = host.tick_length();
-    let mut heard = false;
-    let mut count: u32 = 0;
-    let mut record = Collision::new();
+mod run;
+pub use run::step;
 
-    // The attachment, unless the body says it was handled.
-    if b.part(P::FLAGS) & flags::NO_ATTACHMENT == 0 {
-        let handle = host.attachment(&mut b).await;
-        if handle != NONE {
-            host.attachment_stop(&mut b, handle).await;
-            host.attachment_free(&mut b, handle).await;
-        }
-        host.attachment_set(&mut b, NONE).await;
-        b.set_part(P::ATTACHMENT, NONE);
-    }
-    advance_timers(&mut b, &def, &k);
-
-    while tl > 0.0 {
-        // The gate: flying, or ending with the age timer short of one.
-        match b.part(P::STATE) {
-            0 => {}
-            1 => {
-                if b.part(P::AGE_STEP) == 0.0 || !(k.one > b.part(P::AGE)) {
-                    break;
-                }
-            }
-            _ => break,
-        }
-        if b.part(P::FLAGS) & flags::ARMING_ON != 0
-            || b.body[LATCH_AT] & 1 != 0
-            || b.part(P::FLAGS) & flags::MOVER_SKIP != 0
-            || b.field(ObjectCore::PARENT).0 != NONE
-        {
-            break;
-        }
-
-        let sub_start = tl;
-        let moved = flight_and_impact(
-            host,
-            &mut b,
-            &def,
-            &k,
-            &mut State { tl: &mut tl, count: &mut count, heard: &mut heard, record: &mut record },
-            sub_start,
-            object,
-            velocity_argument,
-        )
-        .await;
-        let _ = moved;
-    }
-    end(host, &mut b, tl, count, object).await;
-}
-
-/// The sub-step's variables that outlive it.
-struct State<'a> {
-    tl: &'a mut f32,
-    count: &'a mut u32,
-    heard: &'a mut bool,
-    record: &'a mut Collision,
-}
-
-/// One sub-step from the speed to the end of the loop body
-/// (`f909a..f9fc3`).
-#[allow(clippy::too_many_arguments)]
-async fn flight_and_impact<H: StepHost>(
-    host: &mut H,
-    b: &mut ObjectRecord,
-    def: &StepDef,
-    k: &Constants,
-    s: &mut State<'_>,
-    sub_start: f32,
-    object: u32,
-    velocity_argument: u32,
-) -> bool {
-    let tl = *s.tl;
-    // The working velocity, the half step and the speed.
-    let v0 = b.field(ObjectCore::VELOCITY);
-    let mut v = v0;
-    let mut hs = v0;
-    let speed = speed(v0);
-    let mut avg = speed;
-    s.record.reset_marker();
-
-    // Homing on the target.
-    let target = b.part(P::TARGET);
-    if target.0 != NONE {
-        if let Some(t) = host.lookup(b, target.0).await {
-            let h = b.part(P::TURN_RATE);
-            if h > 0.0 {
-                let mut rate = h;
-                if matches!(t.kind & 31, 0 | 1) && t.seat != NONE {
-                    rate = host.engine_scale(0x13).await * h;
-                }
-                let tp = host.target_point(b, object).await;
-                let pos = b.field(ObjectCore::POSITION);
-                let d = [tp[0] - pos[0], tp[1] - pos[1], tp[2] - pos[2]];
-                let c = [v0[1] * d[2] - v0[2] * d[1], v0[2] * d[0] - d[2] * v0[0], d[1] * v0[0] - v0[1] * d[0]];
-                let ahead = def.u32(def::FLAGS) & 0x100 != 0 || {
-                    let dot = (v0[2] * d[2] + v0[1] * d[1]) + v0[0] * d[0];
-                    dot > 0.0
-                };
-                if ahead {
-                    let (cn, len) = host.normalize(c).await;
-                    if len > k.zero {
-                        let (sin, cos) = sin_cos(rate, tl);
-                        v = turn(v, cn, sin, cos, k.one);
-                        if def.u32(def::FLAGS) & 0x40 != 0 {
-                            let (dn, _) = host.normalize(d).await;
-                            let (up, _) = host.normalize(up_from(dn, b.field(ObjectCore::UP))).await;
-                            host.set_transform(b, None, dn, up, None).await;
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    // The acceleration along the forward vector, unless flags bit 8.
-    if b.part(P::FLAGS) & 0x100 == 0 {
-        let (from, to) = (def.f32(def::ACCEL_FROM), def.f32(def::ACCEL_TO));
-        if from == 0.0 || to == 0.0 {
-            v = b.field(ObjectCore::VELOCITY);
-            hs = v;
-        } else {
-            let fwd = b.field(ObjectCore::FORWARD);
-            let x = def.f32(def::ACCEL_GAIN) * (b.part(P::ACCEL_TOTAL) - def.f32(def::ACCEL_SCALE) * b.part(P::ACCEL_SCALE));
-            let t = clamp01(x, k.one);
-            let a = (((to - from) * t) + from) * b.part(P::ACCEL_SCALE);
-            let dd = a - b.part(P::ACCEL_LAST);
-            b.set_part(P::ACCEL_LAST, a);
-            b.set_part(P::ACCEL_TOTAL, a * tl + b.part(P::ACCEL_TOTAL));
-            let nv = [fwd[0] * dd + v[0], fwd[1] * dd + v[1], fwd[2] * dd + v[2]];
-            let bv = b.field(ObjectCore::VELOCITY);
-            hs = [(bv[0] + nv[0]) * k.half, (bv[1] + nv[1]) * k.half, (bv[2] + nv[2]) * k.half];
-            v = nv;
-            let len = host.vector_length(v).await;
-            avg = ((len + f64::from(speed)) * f64::from(k.half)) as f32;
-            if def.f32(def::MAX_RANGE) == 0.0
-                && def.f32(def::MAX_RANGE_ZERO) == 0.0
-                && b.part(P::TRAVELLED) >= b.part(P::ARM_DISTANCE)
-            {
-                host.raise_state(b, 2, b.part(P::TRAVELLED)).await;
-            }
-        }
-    }
-
-    // Gravity.
-    let g = host.gravity();
-    let scale_g = if b.field(ObjectCore::BODY_FLAGS) & 8 != 0 {
-        def.f32(def::GRAVITY_ALT)
-    } else {
-        def.f32(def::GRAVITY)
-    };
-    let gt = (scale_g * g) * tl;
-    v[2] -= gt;
-    let hz = hs[2] - gt * k.half;
-
-    // The range check: past the definition's longest distance the step
-    // ends in the state `1`, at the fraction that reaches it.
-    let mut scale = k.one;
-    let max = def.f32(def::MAX_RANGE);
-    if max != 0.0 {
-        let step_length = avg * tl;
-        if b.part(P::TRAVELLED) + step_length > max {
-            scale = if avg == 0.0 {
-                host.raise_state(b, 1, 0.0).await
-            } else {
-                let fraction = (max - b.part(P::TRAVELLED)) / step_length;
-                host.raise_state(b, 1, fraction).await
-            };
-        }
-    }
-
-    // The new position.
-    let dt = scale * tl;
-    let pos = b.field(ObjectCore::POSITION);
-    let mut np = [dt * hs[0] + pos[0], dt * hs[1] + pos[1], dt * hz + pos[2]];
-
-    // The tenth hit ends the step; a stopped projectile does not move.
-    if *s.count & 0xffff == 10 {
-        host.raise_state(b, 1, np[2]).await;
-        *s.tl = 0.0;
-        return false;
-    }
-    if b.part(P::STATE) == 2 {
-        *s.tl = 0.0;
-        return false;
-    }
-    impact(host, b, def, k, s, sub_start, object, velocity_argument, &mut v, &mut np).await
-}
-
-/// The collision and what follows it in the sub-step (`f982e..f9fc3`).
-#[allow(clippy::too_many_arguments)]
-async fn impact<H: StepHost>(
-    _host: &mut H,
-    _b: &mut ObjectRecord,
-    _def: &StepDef,
-    _k: &Constants,
-    _s: &mut State<'_>,
-    _sub_start: f32,
-    _object: u32,
-    _velocity_argument: u32,
-    _v: &mut Vec3,
-    _np: &mut Vec3,
-) -> bool {
-    panic!("projectile step: the impact half (f982e..f9fc3) is not ported")
-}
-
-/// The end by state (`f9fd2..`).
-async fn end<H: StepHost>(_host: &mut H, _b: &mut ObjectRecord, _tl: f32, _count: u32, _object: u32) {
-    panic!("projectile step: the end by state (f9fd2..) is not ported")
-}
+#[cfg(test)]
+mod tests;
