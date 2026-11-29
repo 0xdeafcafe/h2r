@@ -17,7 +17,7 @@ flowchart LR
   V[View visibility] --> M[Mounted model and live pose]
   M --> S[FrameScene instances and parts]
   S --> P[ObjectsPass in the opaque slot]
-  S --> L[object stages of layers 1, 8, 20, 7]
+  S --> L[object stages of layers 1, 5, 8, 20, 7, 2, 17]
   S --> T[layer 15 in slot 9, sorted with the structure]
 ```
 
@@ -61,9 +61,17 @@ The main view's record walk `0x00044ac0` gives each record's parts to `0x000449e
 |---|---|---|
 | 3 | slot 1, the opaque pass | a scene part, `ObjectsPass` (`plan_part_of`) |
 | 1 | slot 1, before layer 3, into the accumulation target | `native_layers_glue::push_object_layer` |
-| 8, 20, 7 | slot 1, after layer 3, in that order | `push_object_layer` |
-| 15 | slot 9, the sorted list | `native_layers_glue::queue_transparents`, drawn by the view's layer 15 |
-| any other (2, 5, 16, 17, ...) | nowhere | panic: `object layer … has no one_frame stage` |
+| 5, 8, 20, 7 | slot 1, after layer 3, in that order (5 draws its non-PRT pass: the PRT stream is not gathered in one_frame, so a model whose pass needs it refuses by name in `plan_layer_item`) | `push_object_layer` |
+| 2 | after the lights | `push_object_layer` (`layer_slot`) |
+| 17 | with the transparents | `push_object_layer` (`layer_slot`) |
+| 15, 18, 19, 21 | slot 9, the sorted list, one order with the structure's | `native_layers_glue::queue_transparents`, drawn by the view's layer 15 |
+| 10, 11, 14 | the shadow stage's groups | `native_lights_glue/host/shadow.rs` gathers the open view's object parts (`ObjectRow`, `object_membership`) per light; no item here |
+| 12, 13 | the light stage's sphere draws | `native_lights_glue/host.rs` `open_objects` takes the open view's scene parts the light's sphere meets; no item here |
+| 6, 16 | water and fog | `native_water`/`native_fog` plan the structure's clusters and placements only (`scene_step::record_late`), so an object part's layer 6 and 16 passes are not drawn (a gap, not a stage) |
+| 0, 4, 9, 22, 23 | nowhere | no pass on the disc holds them ([e3-lighting.md](e3-lighting.md), "Pass taxonomy: the layers") |
+| 24 and up | nowhere | panic: `object layer … has no one_frame stage` |
+
+`native_objects_glue::frame::placed` is this table (`Opaque`, `Item`, `Elsewhere`), over every layer 0..=21.
 
 A section can mix both kinds. Its opaque parts draw in the opaque pass and its transparent parts (alpha-blended, additive, alpha-tested: any shader whose level holds bit 15) in slot 9. Each layer item draws one pass, so a part takes one item per pass (`LitObjects::layer_pass_count`). The items draw at the item's level, but the sorted handler `0x00040f60` draws the template's level 0 passes of layer 15 (`[template+0x5c]+4`, its first row, `0x00040fbe`..`0x00040fd6`).
 
@@ -71,10 +79,12 @@ A section can mix both kinds. Its opaque parts draw in the opaque pass and its t
 flowchart LR
   R[record parts: shader, level, layers] --> O{layer bit}
   O -- 3 --> P[ObjectsPass]
-  O -- 1, 8, 20, 7 --> L[object layer stage]
-  O -- 15 --> Q[queued sorted entries]
+  O -- 1, 5, 8, 20, 7, 2, 17 --> L[object layer stage]
+  O -- 15, 18, 19, 21 --> Q[queued sorted entries]
   Q --> T[layer 15, slot 9: one order with the structure]
-  O -- other --> X[panic by name]
+  O -- 10 to 14 --> S[shadow and light stages]
+  O -- 6, 16, 0, 4, 9 --> N[no object draw]
+  O -- 24 and up --> X[panic by name]
 ```
 
 **The sorted order.** Slot 9's layer 15 (`native_layers_glue/frame.rs`) puts the structure's transparent parts and the objects' entries in one list, structure first (its records come first in the walk), and orders it as `TRANSPARENT_SORT` (`0x0013df80`) with the comparator `0x0001e700` does (`layer_sort::transparent_order`, the key `layer_sort::SortKey`). The order is cut into runs of structure parts and object draws, one `LayerViewPass`.
