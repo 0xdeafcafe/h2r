@@ -131,15 +131,16 @@ pub fn plan(
 /// canvas drawn into a `target` of the renderer's size: the camera's
 /// (`ViewInputs::from_camera`, the view-projection rows and the clip
 /// range from its planes) with the viewport transform `c[10]`, `c[11]`
-/// of the viewport rather than the whole canvas: scale `(w / 2, -h / 2)`,
-/// offset `(left + w / 2, top + h / 2)`, guest pixels, y down.
+/// of the viewport rather than the whole canvas, as the view setup
+/// `0x00012fa0` uploads it (`program::viewport_constants`): scale
+/// `(w / 2, -h / 2, 16777215)`, offset `(left + w / 2 + 0.5, top + h / 2
+/// + 0.5)`, guest pixels, y down.
 #[cfg(feature = "gpu")]
 pub fn view_inputs(camera: &RenderCamera, guest: [u32; 2], target: [u32; 2]) -> crate::program::ViewInputs {
     let mut inputs = crate::program::ViewInputs::from_camera(camera, (guest[0], guest[1]));
-    let [top, left, bottom, right] = camera.viewport.map(f32::from);
-    let (w, h) = (right - left, bottom - top);
-    inputs.constants[10] = [w * 0.5, -h * 0.5, 0.0, 0.0];
-    inputs.constants[11] = [left + w * 0.5, top + h * 0.5, 0.0, 0.0];
+    let [_, _, scale, offset] = crate::program::viewport_constants(camera.viewport);
+    inputs.constants[10] = scale;
+    inputs.constants[11] = offset;
     inputs.size = (target[0], target[1]);
     inputs
 }
@@ -250,7 +251,10 @@ mod tests {
         let dot = |row: [f32; 4]| row.iter().zip(p).map(|(a, b)| a * b).sum::<f32>();
         let w = dot(c[3]);
         let pixel = [c[10][0] * dot(c[0]) / w + c[11][0], c[10][1] * dot(c[1]) / w + c[11][1]];
-        assert!((pixel[0] - 320.0).abs() < 1e-3 && (pixel[1] - 240.0).abs() < 1e-3, "{pixel:?}");
+        // The centre plus the half pixel the view setup adds.
+        assert!((pixel[0] - 320.5).abs() < 1e-3 && (pixel[1] - 240.5).abs() < 1e-3, "{pixel:?}");
+        let lanes = (c[10][2], c[10][3], c[11][2], c[11][3]);
+        assert_eq!(lanes, (16_777_215.0, 0.0, 0.0, 0.0));
         let clip_space = crate::camera::transform(&camera.view_projection(), p);
         assert!((clip_space[3] - 10.0).abs() < 1e-4, "ten units down the axis: {clip_space:?}");
     }

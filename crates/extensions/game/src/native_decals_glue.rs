@@ -242,14 +242,11 @@ impl MapData {
             .position(|&s| s == PACKED_SEMANTIC)
             .filter(|&r| (1..16).contains(&r))
             .ok_or("its program 0 reads no register of the packed semantic")?;
-        // The game view gives the matrix rows, the viewport, the packing
-        // scale, the camera's position and the fog ramps `c[12..17]`
-        // ([`program::GAME_VIEW_GIVEN`]); a program reading any other
-        // register would draw from a value nobody gives.
-        if let Some(why) = program::ungiven_view_read(&microcode, &program::GAME_VIEW_GIVEN) {
-            return Err(why);
-        }
         let parsed = shaders::vsh::Program::parse(&microcode).map_err(|e| format!("vertex program: {e:?}"))?;
+        // The game view gives the whole of `c[0..17]`
+        // ([`program::GAME_VIEW_GIVEN`]); a relative read based in it
+        // panics, named.
+        program::ViewGiven::game_view("decals").check(&parsed);
         if let Some(c) = program::constants_read(&parsed)?.into_iter().find(|&c| usize::from(c) >= program::VIEW_CONSTANTS) {
             return Err(format!("vertex program reads c[{c}], past the constants the view gives"));
         }

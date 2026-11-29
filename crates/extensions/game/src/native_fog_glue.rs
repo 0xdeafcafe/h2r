@@ -327,10 +327,11 @@ pub fn install(state: State) {
     render_bridge::native_fog::set_host(Arc::new(Glue { state }));
 }
 
-/// The graph encodes the guest viewport half extent and centre in c10/c11.
+/// The graph encodes the guest viewport half extent and centre in c10/c11,
+/// the centre with the view setup's half pixel (`program::PIXEL_CENTRE`).
 pub(super) fn late_viewport(view: &ViewInputs) -> [f32; 4] {
     let half = view.constants[10];
-    let centre = view.constants[11];
+    let centre = view.constants[11].map(|c| c - program::PIXEL_CENTRE);
     let scale = (view.size.0 as f32 / view.guest_size.0 as f32, view.size.1 as f32 / view.guest_size.1 as f32);
     [(centre[0] - half[0]) * scale.0, (centre[1] + half[1]) * scale.1,
         2.0 * half[0] * scale.0, -2.0 * half[1] * scale.1]

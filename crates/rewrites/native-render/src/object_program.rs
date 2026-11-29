@@ -678,6 +678,10 @@ fn compile_with_layer_constants(
             input_fetch,
             w_buffer: true,
             shadow: [None; 4],
+            // Objects, the first person and the ocean draw in a game
+            // view; the first person's depth toggle rewrites `c[0..3]`
+            // alone (`object_program_gpu::with_aux_depth`).
+            view: crate::program::ViewGiven::game_view("objects"),
         },
         shaders::psh::translate_with_default_final_uniform,
     )?;
@@ -1521,7 +1525,9 @@ pub(crate) mod tests {
                 ),
             ])
         };
-        for c in [0, 17, 18, 19, 20, 50, 52, 170, 171, 172] {
+        // The game view gives every view register (`GAME_VIEW_GIVEN`).
+        let view = [0, 4, 5, 6, 7, 8, 9, 10, 17];
+        for c in view.into_iter().chain([18, 19, 20, 50, 52, 170, 171, 172]) {
             assert!(
                 compile_object(&look, &reads(O::c(c)), None, WORLD).is_ok(),
                 "c[{c}] is set"
