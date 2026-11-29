@@ -237,6 +237,7 @@ pub fn ready_or_pending(
         let bsp = mem.u32(render_bridge::native_world::ACTIVE_BSP).ok();
         panic!("one_frame: {stage}: {why} (active BSP {bsp:x?})");
     }
+    render_bridge::frame_wait::hold("world");
     None
 }
 

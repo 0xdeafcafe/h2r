@@ -106,6 +106,7 @@ fn game_views(cpu: &mut CpuAbi, ctx: &mut ExecCtx, at: u32) -> Result<TransferAb
                     base: vr::RECORDS,
                     count: call.eax,
                 };
+                crate::frame_wait::begin_views();
                 render_rows::run(&rt, At::Start, &mut records);
                 let result = async {
                     for i in 0..records.count {

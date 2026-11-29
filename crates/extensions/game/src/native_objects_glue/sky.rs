@@ -72,6 +72,8 @@ pub(super) fn load(opened: &mut Opened, mode: TagId, device: &wgpu::Device, queu
 
 pub(super) fn draw(glue: &Glue, mem: &dyn GuestMemory, mode: TagId, inputs: frame_scene::LayerInputs, builder: &mut SceneBuilder) {
     let Some((models, _)) = glue.load(mem) else {
+        // The selected sky waits on its model: this frame is not the scene.
+        render_bridge::frame_wait::hold("sky");
         let state = glue.state.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(s) = state.as_ref().filter(|s| s.generation == native_map_work::generation()) {
             if s.published.is_none() && Arc::strong_count(&s.job) == 1 {
@@ -120,7 +122,11 @@ pub(super) fn draw(glue: &Glue, mem: &dyn GuestMemory, mode: TagId, inputs: fram
         }
         let (gpu, colour, depth) = crate::native_world_glue::pipeline_target();
         if !lit.frame_pipelines_ready(&gpu, colour, depth, &draws)
-            .unwrap_or_else(|why| panic!("one_frame: sky pipeline: {why}")) { return; }
+            .unwrap_or_else(|why| panic!("one_frame: sky pipeline: {why}"))
+        {
+            render_bridge::frame_wait::hold("sky");
+            return;
+        }
     }
     push_objects(u32::from(view.key.view), ObjectsPass { slot: ViewSlot::Late, models, draws, texaccum: None });
 }
