@@ -5483,7 +5483,7 @@ struct ShellCall {
 
 /// The callees the lifted shell reaches, stubbed: entry, kind, stack
 /// arguments, bytes the callee pops.
-const SH_STUBS: [(u32, ShellCallee, u32, u32); 30] = [
+const SH_STUBS: [(u32, ShellCallee, u32, u32); 29] = [
     (0x0014_6bf0, ShellCallee::Pressure, 0, 0),
     (0x0032_12d6, ShellCallee::Control, 2, 0),
     (0x0030_f030, ShellCallee::Merge, 2, 8),
@@ -5495,7 +5495,6 @@ const SH_STUBS: [(u32, ShellCallee, u32, u32); 30] = [
     (0x001c_4260, ShellCallee::Bodies, 0, 0),
     (0x0027_97a0, ShellCallee::Next, 0, 0),
     (0x001c_4a20, ShellCallee::Sync, 0, 0),
-    (0x0027_9740, ShellCallee::Special, 1, 0),
     (SH_DESTRUCTOR, ShellCallee::Destroy, 1, 4),
     (0x0027_8300, ShellCallee::Tail, 0, 0),
     // What the island passes call (they and the agent pass run lifted in the oracle).
@@ -5556,7 +5555,6 @@ impl ShellScript {
     fn reply(&mut self, callee: ShellCallee, ecx: u32, arg: u32) -> ShellReply {
         match callee {
             ShellCallee::Next => ShellReply::Iterator { it: ecx, hit: self.hits.pop_front() },
-            ShellCallee::Special => ShellReply::Eax(u32::from(self.kept.pop_front().unwrap()) | 0x1234_5600),
             ShellCallee::Test => ShellReply::Flag { at: arg, byte: self.flags.pop_front().unwrap() },
             ShellCallee::ArrayInit | ShellCallee::ScratchInit | ShellCallee::PointsInit => ShellReply::Zero { at: ecx },
             ShellCallee::Merge | ShellCallee::BroadphaseUpdate => ShellReply::Bump(self.bumps.pop_front().unwrap_or(0)),
@@ -5779,6 +5777,9 @@ fn sh_pools(r: &mut Rng, mem: &mut FlatMemory) {
     for at in [0x0055_e4fc, 0x0055_e500, 0x0055_e504, 0x0055_e508, 0x0055_e50c] {
         word(mem, at, 0);
     }
+    // `0x279740` keeps an object from `0x80061000` up by the span: never, a little, or all of RAM.
+    word(mem, 0x0054_76f8, r.below(2));
+    word(mem, 0x0054_771c, [0, 0x1000, 0x8100_0000][r.below(3) as usize]);
     for (k, slot) in [0x0047_989c, 0x0047_98a0].into_iter().enumerate() {
         let pool = SH_POOLS + 0x200 * k as u32;
         let data = pool + 0x100;
@@ -5843,7 +5844,6 @@ fn sh_call(callee: ShellCallee, target: u32, ecx: u32, edi: u32, args: [u32; 3],
         ShellCallee::PairUpdate | ShellCallee::BroadphaseUpdate | ShellCallee::Substep => (call.ecx, call.a0, call.a1, call.a2) = (ecx, sh_norm(a0), sh_norm(a1), a2),
         ShellCallee::Listener => (call.ecx, call.a0, call.a1) = (ecx, a0, sh_norm(a1)),
         ShellCallee::Next | ShellCallee::Sync => call.ecx = sh_norm(ecx),
-        ShellCallee::Special => call.a0 = a0,
         ShellCallee::Destroy => (call.ecx, call.a0) = (ecx, a0),
         ShellCallee::Tail => call.edi = edi,
         _ => {}
@@ -5923,14 +5923,14 @@ fn havok_shell_matches_lifted() {
     code.prime(0x0031_8700);
     // The island bookkeeping the integrate phase calls runs lifted too, and the split pass
     // (the islands here have no entity, so it only removes and destroys them).
-    for entry in [0x0030_ce20, 0x0030_cc60, 0x0031_8620, 0x0030_d400, 0x0030_d320, 0x0030_d390, 0x0030_e720, 0x0027_8e60, 0x0027_8e80, 0x0027_8eb0, 0x0027_8ed0, 0x0014_7090, 0x0030_bc40] {
+    for entry in [0x0030_ce20, 0x0030_cc60, 0x0031_8620, 0x0030_d400, 0x0030_d320, 0x0030_d390, 0x0030_e720, 0x0027_8e60, 0x0027_8e80, 0x0027_8eb0, 0x0027_8ed0, 0x0014_7090, 0x0030_bc40, 0x0027_9740] {
         code.prime(entry);
     }
     // The island passes run lifted beside the model's machines; their callees are stubbed.
     for pass in [0x0031_75e0, 0x0031_73f0, 0x0031_7950, 0x0031_7c00] {
         code.prime(pass);
     }
-    let (mut walked, mut pending, mut destroyed, mut empty, mut islands, mut listeners) = (0, 0, 0, 0, 0, 0);
+    let (mut walked, mut destroyed, mut empty, mut islands, mut listeners) = (0, 0, 0, 0, 0);
     let (mut merged, mut removed, mut grown, mut heard, mut flagged) = (0, 0, 0, 0, 0);
     for seed in 0..512u64 {
         let mut r = Rng(0x001c_3d30_0000 + seed);
@@ -5956,7 +5956,6 @@ fn havok_shell_matches_lifted() {
         assert_eq!(at, None, "{why}: first different byte outside the dead stack");
 
         walked += lifted_log.iter().filter(|c| c.target == 0x001c_4a20).count();
-        pending += lifted_log.iter().filter(|c| c.target == 0x0027_9740).count();
         destroyed += lifted_log.iter().filter(|c| c.target == SH_DESTRUCTOR).count();
         empty += usize::from(lifted_log.is_empty());
         islands += lifted_log.iter().filter(|c| c.target == SH_BP_UPDATE).count();
@@ -5968,8 +5967,8 @@ fn havok_shell_matches_lifted() {
         heard += lifted_log.iter().filter(|c| c.target == SH_LISTENER1).count();
     }
     assert!(
-        walked > 64 && pending > 64 && destroyed > 16 && empty > 16 && islands > 128 && listeners > 64 && merged > 32 && removed > 32 && grown > 8 && heard > 32 && flagged > 8,
-        "{flagged} flagged by a changed overflow use, {walked} syncs, {pending} pending, {destroyed} destroyed, {empty} empty, {islands} island collides, {listeners} listeners, {merged} merges, {removed} removals, {grown} array growths, {heard} deactivation listeners"
+        walked > 64 && destroyed > 16 && empty > 16 && islands > 128 && listeners > 64 && merged > 32 && removed > 32 && grown > 8 && heard > 32 && flagged > 8,
+        "{flagged} flagged by a changed overflow use, {walked} syncs, {destroyed} destroyed, {empty} empty, {islands} island collides, {listeners} listeners, {merged} merges, {removed} removals, {grown} array growths, {heard} deactivation listeners"
     );
 }
 
@@ -6150,7 +6149,7 @@ fn havok_bracket_matches_lifted() {
     code.prime(0x0031_8830);
     code.prime(0x0031_8700);
     // The island bookkeeping the integrate phase calls runs lifted too.
-    for entry in [0x0030_ce20, 0x0030_cc60, 0x0031_8620, 0x0030_d400, 0x0030_d320, 0x0030_d390, 0x0030_e720, 0x0027_8e60, 0x0027_8e80, 0x0027_8eb0, 0x0027_8ed0, 0x0014_7090, 0x0030_bc40] {
+    for entry in [0x0030_ce20, 0x0030_cc60, 0x0031_8620, 0x0030_d400, 0x0030_d320, 0x0030_d390, 0x0030_e720, 0x0027_8e60, 0x0027_8e80, 0x0027_8eb0, 0x0027_8ed0, 0x0014_7090, 0x0030_bc40, 0x0027_9740] {
         code.prime(entry);
     }
     for pass in [0x0031_75e0, 0x0031_73f0, 0x0031_7950, 0x0031_7c00] {
@@ -6212,6 +6211,9 @@ const RB_OBJECTS: u32 = RB_BASE + 0x7200;
 /// object pools, and the deactivation listeners.
 fn rb_world(r: &mut Rng, mem: &mut FlatMemory) {
     word(mem, shell::WORLD, RB_WORLD);
+    // `0x279740` keeps an object up to `0x80061000` plus the span: never here, or all of RAM.
+    word(mem, 0x0054_76f8, r.below(2));
+    word(mem, 0x0054_771c, [0, 0x8100_0000][r.below(2) as usize]);
     let islands = [0u32, 1, 2, 3, 4, 4][r.below(6) as usize];
     word(mem, RB_WORLD + 8, RB_ACTIVE);
     word(mem, RB_WORLD + 0xc, islands);
@@ -6322,7 +6324,7 @@ fn rb_model(bytes: Vec<u8>, mut script: ShellScript) -> (Vec<ShellCall>, Vec<u8>
 fn havok_rebuild_matches_lifted() {
     let Some((image, base)) = ram() else { return };
     let mut code = image.original();
-    for entry in [rebuild::ENTRY, 0x0030_cc60, 0x0031_8620] {
+    for entry in [rebuild::ENTRY, 0x0030_cc60, 0x0031_8620, 0x0027_9740] {
         code.prime(entry);
     }
     let (mut deactivated, mut grown, mut heard, mut left) = (0, 0, 0, 0);

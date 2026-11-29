@@ -23,7 +23,7 @@
 //! | 10 | walk depth `[0x51ecb0]` += 1; record byte `+0x18` = 0 | the same stores |
 //! | 11 | the world's body iterator `0x2797a0`; per hit `0x1c4a20(entity)` | [`Callee::Next`], [`Callee::Sync`] |
 //! | 12 | walk depth -= 1 | the same store |
-//! | 13 | the pending list `[rec + 8]`, cursor `+0x14`, count `+0xc`: each entry's count `[e + 6]` falls; at 0 `0x279740(e)` keeps it at 1 or its virtual `[[e]](1)` destroys it; then `0x30bc40(e, &byte)` (inline: the byte is `[[e + 0x44] + 0x29]`, 0 with no component) and, when the byte is 0, `0x1c4a20(e)` | [`Callee::Special`], [`Callee::Destroy`], [`Callee::Sync`] |
+//! | 13 | the pending list `[rec + 8]`, cursor `+0x14`, count `+0xc`: each entry's count `[e + 6]` falls; at 0 `0x279740(e)` keeps it at 1 or its virtual `[[e]](1)` destroys it; (inline) then `0x30bc40(e, &byte)` (inline: the byte is `[[e + 0x44] + 0x29]`, 0 with no component) and, when the byte is 0, `0x1c4a20(e)` | [`Callee::Destroy`], [`Callee::Sync`] |
 //! | 14 | `0x278300` (edi = record): the list's tail, which resets cursor and count | [`Callee::Tail`] |
 //!
 //! The step wrapper `0x311100` and the collide phase `0x30fcb0` are Rust
@@ -143,8 +143,6 @@ pub enum Callee {
     Next,
     /// `0x1c4a20`: one entity's body to its object (`ecx` = entity).
     Sync,
-    /// `0x279740`: whether a pending entry is kept (cdecl, `al`).
-    Special,
     /// A pending entry's virtual destructor, `[[e]]` (thiscall, `ret 4`).
     Destroy,
     /// `0x278300`: the list's tail (`edi` = record).
@@ -230,7 +228,7 @@ const fn declared(entry: u32, name: &'static str, reads: StoreSet, writes: Store
 /// The callees the row declares, indexed by [`Callee`]. The step, the
 /// overflow handling and the destructor may run any Halo callback, so they
 /// read and write both stores; the sync writes the object it names.
-pub const CALLEES: [Declared; 46] = [
+pub const CALLEES: [Declared; 45] = [
     declared(0x0014_6bf0, "physics_pressure_check", PHYSICS, PHYSICS),
     declared(0x0032_12d6, "controlfp", StoreSet::EMPTY, StoreSet::EMPTY),
     declared(0x0030_f030, "havok_island_merge", BOTH, BOTH),
@@ -243,7 +241,6 @@ pub const CALLEES: [Declared; 46] = [
     declared(0x001c_4260, "bodies_to_objects", PHYSICS, BOTH),
     declared(0x0027_97a0, "body_iterator_next", PHYSICS, StoreSet::EMPTY),
     declared(0x001c_4a20, "entity_sync", PHYSICS, OBJECTS),
-    declared(0x0027_9740, "pending_kept", StoreSet::EMPTY, StoreSet::EMPTY),
     // Not a function: the target is the entry's table's, read at the call.
     declared(0, "pending_destroy", BOTH, BOTH),
     declared(0x0027_8300, "pending_tail", PHYSICS, PHYSICS),
@@ -298,7 +295,6 @@ pub const GUEST_CALLS: &[u32] = &[
     0x001c_4260,
     0x0027_97a0,
     0x001c_4a20,
-    0x0027_9740,
     0x0027_8300,
     0x0030_d870,
     0x0030_d900,
@@ -563,6 +559,8 @@ pub struct Shell {
     /// is the island's, the island it is for, and where it goes next.
     walk: Walk,
     walk_arg: u32,
+    /// `0x279740`'s answer for the object whose count just fell to 0.
+    kept: bool,
     after_walk: Stage,
     /// Where a pending or removal pass in progress returns to, and whether
     /// the removal pass is the constraints'.
@@ -614,7 +612,7 @@ enum Pass {
 impl Shell {
     /// A shell whose locals ([`FRAME`] bytes) are at `block`.
     pub fn new(block: u32) -> Self {
-        Shell { block, stage: Stage::Start, world: 0, record: 0, step_world: 0, edit: None, walk: Walk::CollideStep, walk_arg: 0, after_walk: Stage::Finished, after_pass: Stage::Finished, constraints: false, step_only: false, pass: None, st0: None, integrated: None, deact_island: 0, deact_entity: 0, after_deact: Stage::Finished }
+        Shell { block, stage: Stage::Start, world: 0, record: 0, step_world: 0, edit: None, walk: Walk::CollideStep, walk_arg: 0, kept: false, after_walk: Stage::Finished, after_pass: Stage::Finished, constraints: false, step_only: false, pass: None, st0: None, integrated: None, deact_island: 0, deact_entity: 0, after_deact: Stage::Finished }
     }
 
     /// The step alone, from `_controlfp(0x9001f, 0x8001f)` to the
@@ -622,7 +620,7 @@ impl Shell {
     /// at `block` ([`STEP_ARGS`] bytes in). The checkpoint bracket's tail
     /// (`0x1c2cb5..0x1c2d36`, [`crate::havok_bracket`]).
     pub fn step_only(block: u32) -> Self {
-        Shell { block, stage: Stage::Control, world: 0, record: 0, step_world: 0, edit: None, walk: Walk::CollideStep, walk_arg: 0, after_walk: Stage::Finished, after_pass: Stage::Finished, constraints: false, step_only: true, pass: None, st0: None, integrated: None, deact_island: 0, deact_entity: 0, after_deact: Stage::Finished }
+        Shell { block, stage: Stage::Control, world: 0, record: 0, step_world: 0, edit: None, walk: Walk::CollideStep, walk_arg: 0, kept: false, after_walk: Stage::Finished, after_pass: Stage::Finished, constraints: false, step_only: true, pass: None, st0: None, integrated: None, deact_island: 0, deact_entity: 0, after_deact: Stage::Finished }
     }
 
     /// The island deactivation `0x0030cc60(world, island)` alone: the inactive
@@ -630,7 +628,7 @@ impl Shell {
     /// world's listeners and the island's entities' listeners hear of it.
     /// Halo's own call of it ([`crate::havok_rebuild`]) runs outside the step.
     pub fn deactivation(block: u32, world: u32, island: u32) -> Self {
-        Shell { block, stage: Stage::Deactivate, world: 0, record: 0, step_world: world, edit: None, walk: Walk::CollideStep, walk_arg: 0, after_walk: Stage::Finished, after_pass: Stage::Finished, constraints: false, step_only: false, pass: None, st0: None, integrated: None, deact_island: island, deact_entity: 0, after_deact: Stage::Finished }
+        Shell { block, stage: Stage::Deactivate, world: 0, record: 0, step_world: world, edit: None, walk: Walk::CollideStep, walk_arg: 0, kept: false, after_walk: Stage::Finished, after_pass: Stage::Finished, constraints: false, step_only: false, pass: None, st0: None, integrated: None, deact_island: island, deact_entity: 0, after_deact: Stage::Finished }
     }
 
     /// The `st(0)` the last call returned, for the one callee that returns
@@ -916,13 +914,14 @@ impl Shell {
                     m.set_u16(o.wrapping_add(6), refs)?;
                     if refs == 0 {
                         self.stage = Stage::ReleaseKept { i, o };
-                        return Ok(self.call(Want::new(Callee::Special).args(&[o])));
+                        // `0x279740(o)`, inline.
+                        self.kept = pending_kept(m, o)?;
                     }
                     self.stage = Stage::ReleaseNext { i };
                 }
                 Stage::ReleaseKept { i, o } => {
                     self.stage = Stage::ReleaseNext { i };
-                    if eax & 0xff != 0 {
+                    if self.kept {
                         m.set_u16(o.wrapping_add(6), 1)?;
                         continue;
                     }
@@ -1007,12 +1006,13 @@ impl Shell {
                     self.stage = Stage::DeactNext { i };
                     if refs == 0 {
                         self.stage = Stage::DeactSpecial { i, item };
-                        return Ok(self.call(Want::new(Callee::Special).args(&[item])));
+                        // `0x279740(item)`, inline.
+                        self.kept = pending_kept(m, item)?;
                     }
                 }
                 Stage::DeactSpecial { i, item } => {
                     self.stage = Stage::DeactNext { i };
-                    if eax & 0xff != 0 {
+                    if self.kept {
                         m.set_u16(item.wrapping_add(6), 1)?;
                         continue;
                     }
@@ -1281,12 +1281,13 @@ impl Shell {
                     self.stage = Stage::IntReleaseNext { k };
                     if refs == 0 {
                         self.stage = Stage::IntSpecial { k, entity };
-                        return Ok(self.call(Want::new(Callee::Special).args(&[entity])));
+                        // `0x279740(entity)`, inline.
+                        self.kept = pending_kept(m, entity)?;
                     }
                 }
                 Stage::IntSpecial { k, entity } => {
                     self.stage = Stage::IntReleaseNext { k };
-                    if eax & 0xff != 0 {
+                    if self.kept {
                         m.set_u16(entity.wrapping_add(6), 1)?;
                         continue;
                     }
@@ -1406,13 +1407,14 @@ impl Shell {
                     m.set_u16(entry.wrapping_add(6), refs)?;
                     if refs == 0 {
                         self.stage = Stage::Special { entry };
-                        return Ok(Next::Call(Want::new(Callee::Special).args(&[entry])));
+                        // `0x279740(entry)`, inline.
+                        self.kept = pending_kept(m, entry)?;
                     }
                     self.stage = Stage::Flag { entry };
                 }
                 Stage::Special { entry } => {
                     self.stage = Stage::Flag { entry };
-                    if eax & 0xff != 0 {
+                    if self.kept {
                         m.set_u16(entry.wrapping_add(6), 1)?;
                         continue;
                     }
@@ -1619,6 +1621,17 @@ fn overflow_close(m: &mut dyn GuestMemory, mark: Mark, subject: u32) -> Result<(
     Ok(())
 }
 
+/// `0x279740(object)`: whether an object whose count fell to 0 is kept: its address, signed, is
+/// from `0x80061000` up to that plus `[0x54771c]` when `[0x5476f8]` is set (else to `0x80061000`).
+fn pending_kept(m: &dyn GuestMemory, object: u32) -> Result<bool, MemFault> {
+    const LOW: u32 = 0x8006_1000;
+    if (object as i32) < LOW as i32 {
+        return Ok(false);
+    }
+    let span = if m.u8(0x0054_76f8)? != 0 { m.u32(0x0054_771c)? } else { 0 };
+    Ok(object as i32 <= LOW.wrapping_add(span) as i32)
+}
+
 pub(crate) fn stream_off(m: &dyn GuestMemory, when: &str) -> Result<(), MemFault> {
     let (head, end) = (m.u32(STREAM_HEAD)?, m.u32(STREAM_END)?);
     assert!(head >= end, "physics.step: the timer stream is on ({head:#x} < {end:#x}) {when}; its records have no port");
@@ -1746,7 +1759,7 @@ mod tests {
 
     fn guest(world: u32) -> FakeGuest {
         let mut g = FakeGuest::new();
-        for page in [0x0055_e000, 0x0051_e000, 0x0051_0000, 0x0047_f000, 0x0047_9000, 0x0046_1000, 0x0045_d000, 0x0048_0000, BLOCK, REC, TIME_RECORD, WORLD_OBJECT] {
+        for page in [0x0055_e000, 0x0054_7000, 0x0051_e000, 0x0051_0000, 0x0047_f000, 0x0047_9000, 0x0046_1000, 0x0045_d000, 0x0048_0000, BLOCK, REC, TIME_RECORD, WORLD_OBJECT] {
             g.map(page, 0x1000);
         }
         g.put_u32(WORLD, world).put_u32(TIME, TIME_RECORD).put_f32(TIME_RECORD + 4, 0.25).put_f32(ONE, 1.0);
@@ -1891,10 +1904,10 @@ mod tests {
                 C::ArrayInit, C::ArrayInit, C::BroadphaseUpdate, C::ArrayFree, C::ArrayFree,
                 C::PointsInit, C::PointsFree, C::Listener,
                 C::Merge,
-                C::EntityRemove, C::Special, C::Destroy, C::Listener,
+                C::EntityRemove, C::Destroy, C::Listener,
                 // The integrate phase: the pending pass, the two islands from the last, the removals.
                 C::Merge, C::IslandIntegrate, C::IslandIntegrate,
-                C::EntityRemove, C::Special, C::Destroy,
+                C::EntityRemove, C::Destroy,
             ]
         );
         assert_eq!(calls[2].mxcsr, Some((u32::MAX, 0x1f80)), "the first call after the control word carries the edit");
@@ -1964,7 +1977,7 @@ mod tests {
         }
         g.put_u32(input, 1);
         let calls = run(&mut g, |_, _| 0);
-        let seen: Vec<_> = calls.iter().filter(|c| matches!(c.callee, C::ArrayGrow | C::Listener1 | C::ArrayReserve | C::Special | C::Destroy)).collect();
+        let seen: Vec<_> = calls.iter().filter(|c| matches!(c.callee, C::ArrayGrow | C::Listener1 | C::ArrayReserve | C::Destroy)).collect();
         assert_eq!(seen.iter().map(|c| c.callee).collect::<Vec<_>>(), [C::ArrayGrow, C::Listener1, C::Listener1, C::ArrayReserve]);
         assert_eq!(seen[0].args, [w + W_INACTIVE, 4]);
         assert_eq!((seen[1].ecx, seen[1].target, seen[1].args.clone()), (Some(l), 0x0070_0060, vec![d]));
@@ -2031,7 +2044,9 @@ mod tests {
         g.map(list, 0x1000).map(table, 0x1000);
         // Three entries over one table whose slot 0 is the destructor; the
         // cursor starts at -1 over a count of 3.
-        let entries = [0x0060_4100, 0x0060_4200, 0x0060_4300];
+        // The second lies in the range `0x279740` keeps: from `0x80061000` up by `[0x54771c]`.
+        let entries = [0x0060_4100, 0x8006_1100, 0x0060_4300];
+        g.map(0x8006_1000, 0x1000).put_u8(0x0054_76f8, 1).put_u32(0x0054_771c, 0x1000);
         for (i, &e) in entries.iter().enumerate() {
             g.put_u32(list + 4 * i as u32, e).put_u32(e, table);
         }
@@ -2042,24 +2057,17 @@ mod tests {
         // Counts 2, 1, 1: the first only falls; the second reaches 0 and is
         // kept; the third reaches 0 and is destroyed.
         g.put_u16(entries[0] + 6, 2).put_u16(entries[1] + 6, 1).put_u16(entries[2] + 6, 1);
-        let mut specials = 0;
-        let calls = run(&mut g, |w, g| match w.callee {
-            C::Special => {
-                specials += 1;
-                u32::from(specials == 1)
-            }
-            _ => 0,
-        });
+        let calls = run(&mut g, |_, _| 0);
         let pending: Vec<_> = calls
             .iter()
-            .filter(|w| matches!(w.callee, C::Special | C::Destroy | C::Sync | C::Tail))
+            .filter(|w| matches!(w.callee, C::Destroy | C::Sync | C::Tail))
             .collect();
         assert_eq!(
             pending.iter().map(|w| w.callee).collect::<Vec<_>>(),
             // Entry 0: count 2 to 1, flag set, no sync. Entry 1: count 0, kept
             // (count 1), flag clear, sync. Entry 2: count 0, destroyed, flag
             // clear, sync. Then the tail.
-            [C::Special, C::Sync, C::Special, C::Destroy, C::Sync, C::Tail]
+            [C::Sync, C::Destroy, C::Sync, C::Tail]
         );
         let destroy = pending.iter().find(|w| w.callee == C::Destroy).unwrap();
         assert_eq!((destroy.target, destroy.ecx, destroy.args.clone()), (0x0070_0020, Some(entries[2]), vec![1]));

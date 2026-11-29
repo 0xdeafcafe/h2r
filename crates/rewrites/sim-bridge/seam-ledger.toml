@@ -64,7 +64,8 @@
 # marks `0x278e60`, `0x278e80`, `0x278eb0` and `0x278ed0` (with the use sum
 # `0x147090`) are inline in the shell, naming both stores: 47 callees, 44 of
 # them naming the physics store and 23 the objects. The pending flag `0x30bc40`
-# is inline too: 46 callees, 43 naming the physics store; the callees fall as the
+# is inline too, and so is the kept test `0x279740` (it names no store, so
+# no row falls): 45 callees, 43 naming the physics store; the callees fall as the
 # slices after HV5 port them.
 #
 # The seats' rows 26 to 29 are `World` rows (slice S1b): the screen shake and
