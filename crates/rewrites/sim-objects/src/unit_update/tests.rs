@@ -32,6 +32,10 @@ struct Host {
     state_yes: Option<u32>,
     weapon_yes: bool,
     untyped_yes: Option<Untyped>,
+    campaign: bool,
+    player_flag: bool,
+    envy: bool,
+    paused: bool,
     player_team: i16,
     actor_team: i16,
     /// Seats the vehicle definition marks.
@@ -66,6 +70,36 @@ impl UnitHost for Host {
     fn camo_event_flags(&self) -> u32 {
         0x80_0000
     }
+    fn tick_rate(&self) -> i16 {
+        30
+    }
+    fn campaign(&self) -> bool {
+        self.campaign
+    }
+    fn player_flag(&self, _: Datum) -> bool {
+        self.player_flag
+    }
+    fn envy(&self) -> bool {
+        self.envy
+    }
+    fn paused(&self) -> bool {
+        self.paused
+    }
+    fn light_timer(&self) -> f32 {
+        5.0
+    }
+    fn light_on_scale(&self) -> f32 {
+        0.25
+    }
+    fn light_off_scale(&self) -> f32 {
+        0.5
+    }
+    fn dialogue_scale(&self) -> f32 {
+        0.1
+    }
+    fn dialogue_step(&self) -> (f32, f32) {
+        (-0.5, 0.25)
+    }
     async fn injury(&mut self, _: Datum, word: u16, amount: u32, source: Datum) {
         self.log.push(format!("injury({word},{amount:x},{:x})", source.raw()));
     }
@@ -86,6 +120,28 @@ impl UnitHost for Host {
     }
     async fn entity_event(&mut self, entity: u32, flags: u32) {
         self.log.push(format!("event({entity},{flags:x})"));
+    }
+    async fn light_state(&mut self, _: Datum, state: u16) {
+        self.log.push(format!("light_state({state})"));
+    }
+    async fn camo_set(&mut self, _: Datum, on: bool) {
+        self.log.push(format!("camo_set({on})"));
+    }
+    async fn dialogue_voice(&mut self, _: Datum, speaker: Datum, at: usize) {
+        self.log.push(format!("voice({:x},{at:x})", speaker.raw()));
+    }
+    async fn dialogue_start(&mut self, _: Datum, flags: u32, speaker: Datum) -> u32 {
+        self.log.push(format!("start({flags:x},{:x})", speaker.raw()));
+        0x55
+    }
+    async fn dialogue_sound_begin(&mut self, _: Datum, sound: u32, line: u16, at: usize) {
+        self.log.push(format!("begin({sound:x},{line},{at:x})"));
+    }
+    async fn dialogue_sound_step(&mut self, _: Datum, sound: u32, line: u16, at: usize) {
+        self.log.push(format!("step({sound:x},{line},{at:x})"));
+    }
+    async fn dialogue_sound_end(&mut self, _: Datum, sound: u32) {
+        self.log.push(format!("end({sound:x})"));
     }
     async fn untyped(&mut self, callee: Untyped, _: Datum) -> bool {
         self.log.push(format!("{callee:?}"));
@@ -332,13 +388,179 @@ fn the_update_calls_every_callee_in_order_and_ors_the_first_five() {
     let mut h = Host { untyped_yes: Some(Untyped::Seats), ..Default::default() };
     let u = h.add(0);
     assert!(block_on(update(&mut h, u)));
-    assert_eq!(h.log, ["Control", "State", "Movement", "Seats", "Dialogue", "Light"]);
-    let mut h = Host { untyped_yes: Some(Untyped::Light), ..Default::default() };
-    let u = h.add(0);
-    assert!(!block_on(update(&mut h, u)), "the light answers nothing");
+    assert_eq!(h.log, ["Control", "State", "Movement", "Seats"]);
     let mut h = Host::default();
     let u = h.add(0);
     h.rec(u).set_unit_field(UnitPart::DELAY_TICKS, 1);
     assert!(block_on(update(&mut h, u)), "a delayed effect counts");
     assert_eq!(h.log.iter().filter(|l| *l == "delay").count(), 1);
+}
+
+/// A campaign player's unit: the player's datum set, the flashlight idle.
+fn player_unit(h: &mut Host) -> Datum {
+    h.campaign = true;
+    let u = h.add(0);
+    h.rec(u).set_unit_field(UnitPart::PLAYER, Datum(3));
+    u
+}
+
+#[test]
+fn the_light_ignores_a_unit_without_a_player_or_outside_the_campaign() {
+    let mut h = Host::default();
+    let u = h.add(0);
+    h.rec(u).set_unit_field(UnitPart::LIGHT_LEVEL, 0.5);
+    block_on(light(&mut h, u));
+    assert_eq!(h.rec(u).unit_field(UnitPart::LIGHT_LEVEL), 0.5);
+    h.campaign = false;
+    h.rec(u).set_unit_field(UnitPart::PLAYER, Datum(3));
+    block_on(light(&mut h, u));
+    assert_eq!(h.rec(u).unit_field(UnitPart::LIGHT_LEVEL), 0.5);
+    assert!(h.log.is_empty());
+}
+
+#[test]
+fn a_toggle_switches_the_light_and_the_level_follows() {
+    let mut h = Host { dt: 0.5, ..Default::default() };
+    let u = player_unit(&mut h);
+    h.rec(u).set_unit_field(UnitPart::CONTROL_FLAGS, 4);
+    block_on(light(&mut h, u));
+    assert_eq!(h.log, ["light_state(5)"]);
+    let r = h.rec(u);
+    assert_eq!(r.unit_field(UnitPart::FLAGS) & (1 << 29), 1 << 29);
+    // The timer is 5 less one tick of 0.5; the level rises by 1 / round(30 * 0.25) = 1/8.
+    assert_eq!(r.unit_field(UnitPart::LIGHT_TIMER), 4.5);
+    assert_eq!(r.unit_field(UnitPart::LIGHT_LEVEL), 0.125);
+    // Off again: the flag clears and the level falls by 1 / round(30 * 0.5) = 1/15.
+    block_on(light(&mut h, u));
+    assert_eq!(h.log, ["light_state(5)", "light_state(4)"]);
+    let r = h.rec(u);
+    assert_eq!(r.unit_field(UnitPart::FLAGS) & (1 << 29), 0);
+    assert_eq!(r.unit_field(UnitPart::LIGHT_LEVEL), 0.125 - 1.0 / 15.0);
+}
+
+#[test]
+fn the_light_goes_out_with_its_timer_unless_the_game_is_paused() {
+    let mut h = Host { dt: 1.0, ..Default::default() };
+    let u = player_unit(&mut h);
+    let r = h.rec(u);
+    r.set_unit_field(UnitPart::FLAGS, 1 << 29);
+    r.set_unit_field(UnitPart::LIGHT_TIMER, 0.5);
+    r.set_unit_field(UnitPart::LIGHT_LEVEL, 1.0);
+    h.paused = true;
+    block_on(light(&mut h, u));
+    assert_eq!(h.rec(u).unit_field(UnitPart::LIGHT_TIMER), 0.0, "kept at 0");
+    assert_ne!(h.rec(u).unit_field(UnitPart::FLAGS) & (1 << 29), 0, "paused: stays on");
+    h.paused = false;
+    block_on(light(&mut h, u));
+    assert_eq!(h.rec(u).unit_field(UnitPart::FLAGS) & (1 << 29), 0);
+    h.rec(u).set_unit_field(UnitPart::FLAGS, 1 << 29);
+    h.rec(u).set_unit_field(UnitPart::LIGHT_TIMER, 3.0);
+    h.rec(u).set_field(ObjectCore::DAMAGE_FLAGS, 4);
+    block_on(light(&mut h, u));
+    assert_eq!(h.rec(u).unit_field(UnitPart::FLAGS) & (1 << 29), 0, "a cut light clears");
+}
+
+#[test]
+fn the_player_flag_swaps_the_light_for_the_camouflage_toggle() {
+    let mut h = Host { player_flag: true, ..Default::default() };
+    let u = player_unit(&mut h);
+    h.rec(u).set_unit_field(UnitPart::CONTROL_FLAGS, 4);
+    h.rec(u).set_unit_field(UnitPart::CAMO_TICKS, 2);
+    block_on(light(&mut h, u));
+    assert_eq!(h.log, ["camo_set(true)"]);
+    assert_eq!(h.rec(u).unit_field(UnitPart::FLAGS) & (1 << 15), 1 << 15);
+    assert_eq!(h.rec(u).unit_field(UnitPart::CAMO_TICKS), 1);
+    // Mode 1 is already on: no call; the ticks run out into the off call.
+    h.log.clear();
+    h.rec(u).set_unit_field(UnitPart::CAMO_MODE, 1);
+    block_on(light(&mut h, u));
+    assert_eq!(h.log, ["camo_set(false)"]);
+    // Mode 2 ends through the state call and clears.
+    h.log.clear();
+    h.rec(u).set_unit_field(UnitPart::CONTROL_FLAGS, 0);
+    h.rec(u).set_unit_field(UnitPart::CAMO_MODE, 2);
+    h.rec(u).set_unit_field(UnitPart::CAMO_TICKS, 1);
+    block_on(light(&mut h, u));
+    assert_eq!(h.log, ["light_state(3)"]);
+    assert_eq!(h.rec(u).unit_field(UnitPart::CAMO_MODE), 0);
+}
+
+/// A unit whose dialogue block is at body `0x300`.
+fn talker(h: &mut Host) -> (Datum, usize) {
+    let u = h.add(0);
+    h.rec(u).set_unit_field(UnitPart::DIALOGUE_OFFSET, 0x300);
+    (u, 0x300)
+}
+
+fn put16(h: &mut Host, u: Datum, at: usize, v: u16) {
+    h.rec(u).body[at..at + 2].copy_from_slice(&v.to_le_bytes());
+}
+
+fn put32(h: &mut Host, u: Datum, at: usize, v: u32) {
+    h.rec(u).body[at..at + 4].copy_from_slice(&v.to_le_bytes());
+}
+
+#[test]
+fn a_line_starts_steps_and_ends_in_order() {
+    let mut h = Host::default();
+    let (u, b) = talker(&mut h);
+    put16(&mut h, u, b + 0x0c, 1);
+    put16(&mut h, u, b + 0x0e, 9);
+    put32(&mut h, u, b + 0x08, 0xf1a9);
+    put32(&mut h, u, b + 0x10, 0x4001);
+    put32(&mut h, u, b + 0x1c, u32::MAX);
+    block_on(dialogue(&mut h, u));
+    // The sound is begun by the host from the block's `+0x1c`: the test's
+    // host does not set it, so the sound stays none and `20fd50` is not
+    // called.
+    assert_eq!(h.log, ["voice(4001,318)", "start(f1a9,4001)", "begin(ffffffff,9,320)", "step(ffffffff,9,320)"]);
+    assert_eq!(h.rec(u).body[b + 0x48], 1);
+    assert_eq!(h.rec(u).body[b + 0x49], 1);
+    assert_eq!(h.rec(u).body[b + 0x4a], 1, "the lead flag");
+    assert_eq!(u16::from_le_bytes(h.rec(u).body[b + 0x0c..b + 0x0e].try_into().unwrap()), 0, "the line is over");
+    assert_eq!(u32::from_le_bytes(h.rec(u).body[b + 0x54..b + 0x58].try_into().unwrap()), 0x55);
+}
+
+#[test]
+fn a_line_with_a_running_timer_waits_and_a_sound_is_ended() {
+    let mut h = Host::default();
+    let (u, b) = talker(&mut h);
+    put16(&mut h, u, b + 0x0c, 1);
+    put16(&mut h, u, b + 0x4c, 2);
+    h.rec(u).body[b + 0x48] = 1;
+    put32(&mut h, u, b + 0x1c, 0x66);
+    block_on(dialogue(&mut h, u));
+    assert_eq!(h.log, ["step(66,0,320)"], "the sound steps once; the +4c timer holds the line");
+    block_on(dialogue(&mut h, u));
+    assert_eq!(u32::from_le_bytes(h.rec(u).body[b + 0x54..b + 0x58].try_into().unwrap()), u32::MAX);
+    assert_eq!(h.log, ["step(66,0,320)", "end(66)"]);
+}
+
+#[test]
+fn an_idle_dialogue_only_counts_down_and_drifts() {
+    let mut h = Host::default();
+    let (u, b) = talker(&mut h);
+    put16(&mut h, u, b + 0x3c, 1);
+    put16(&mut h, u, b + 0x3e, 3);
+    put16(&mut h, u, b + 0x40, 5);
+    put16(&mut h, u, b + 0x42, 0);
+    h.rec(u).set_unit_field(UnitPart::DIALOGUE_DECAY, 2.0);
+    block_on(dialogue(&mut h, u));
+    let w = |h: &mut Host, o: usize| u16::from_le_bytes(h.rec(u).body[b + o..b + o + 2].try_into().unwrap());
+    assert_eq!(w(&mut h, 0x3e), 2);
+    assert_eq!(w(&mut h, 0x3c), 3, "refilled from 30 * 0.1");
+    assert_eq!(w(&mut h, 0x40), 4);
+    assert_eq!(w(&mut h, 0x42), 0);
+    // The step is -2 clamped to the low bound -0.5.
+    assert_eq!(h.rec(u).unit_field(UnitPart::DIALOGUE_DECAY), 1.5);
+    assert!(h.log.is_empty());
+}
+
+#[test]
+#[should_panic(expected = "unit_update::dialogue: the block at body+0x3f0")]
+fn a_block_outside_the_body_is_a_named_panic() {
+    let mut h = Host::default();
+    let u = h.add(0);
+    h.rec(u).set_unit_field(UnitPart::DIALOGUE_OFFSET, 0x3f0);
+    block_on(dialogue(&mut h, u));
 }

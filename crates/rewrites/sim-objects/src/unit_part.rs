@@ -33,6 +33,10 @@ guest_layout::record! {
         team @ 0x00c: i16,
         /// The controlling player, none for AI or an unattended unit.
         player @ 0x010: Datum,
+        /// The control flags' byte. Bit 2: the light toggle (or the
+        /// camouflage toggle for a unit with the player's flag or the Envy
+        /// skull).
+        control_flags @ 0x01c: u8,
         desired_facing @ 0x024: [f32; 3],
         desired_aim @ 0x030: [f32; 3],
         aim @ 0x03c: [f32; 3],
@@ -44,6 +48,9 @@ guest_layout::record! {
         delay_ticks @ 0x0c8: u8,
         /// The seat in the vehicle it rides, -1 none.
         seat @ 0x0d0: i16,
+        /// The dialogue's drift, moved toward zero each tick by a clamped
+        /// step (`114c60`).
+        dialogue_decay @ 0x0dc: f32,
         /// The held weapon's slot in `weapons`, -1 none.
         weapon_index @ 0x0e6: i8,
         /// The left-hand weapon's slot when dual wielding, -1 none.
@@ -51,12 +58,21 @@ guest_layout::record! {
         weapons @ 0x0ec: [Datum; 4],
         grenade_index @ 0x110: i8,
         grenade_counts @ 0x112: [i8; 2],
+        /// The flashlight level, 0 off to 1 on.
+        light_level @ 0x138: f32,
+        /// Seconds the flashlight stays on (counts down).
+        light_timer @ 0x13c: f32,
         /// Camouflage level, 0 visible to 1 cloaked.
         camo_level @ 0x184: f32,
         /// The second camouflage blend, 0 to 1.
         camo_blend @ 0x188: f32,
         /// Camouflage level change a second.
         camo_rate @ 0x18c: f32,
+        /// The camouflage toggle's kind: 1 a `c5740` toggle, 2 a `c5890`
+        /// state; 0 none.
+        camo_mode @ 0x190: u8,
+        /// Ticks the camouflage toggle has left.
+        camo_ticks @ 0x192: i16,
         /// Crouch amount, 0 standing to 1 crouched.
         crouch @ 0x198: f32,
         /// The deferred injury notice: its first word, delay, amount and
@@ -68,6 +84,9 @@ guest_layout::record! {
         /// A timed value that is zeroed when `timed_ticks` runs out.
         timed_value @ 0x1b8: u32,
         timed_ticks @ 0x1bc: i16,
+        /// The offset from the body of the unit's dialogue block (a signed
+        /// distance; `114c60`).
+        dialogue_offset @ 0x216: i16,
         /// The offset from the body of the unit's record word (a signed
         /// distance; the word's bits 26 and 27 say it is out of play).
         record_offset @ 0x21a: i16,

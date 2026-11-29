@@ -13,6 +13,8 @@
 //! | `c6810` | [`camo`] | [`camo`] |
 //! | `c6990`, `d0620`, `d0690` | [`team`], [`SeatWalk`] | [`team`] |
 //! | `c85c0` | [`idle`] | [`idle`] |
+//! | `114c60` | [`dialogue`] | [`dialogue`] |
+//! | `c50a0` | [`light`] | [`light`] |
 //!
 //! A system reaches everything outside the object table through a
 //! [`UnitHost`]: the stores the table does not hold (the players' team, the
@@ -25,7 +27,7 @@
 //! callout and never holds one across it.
 //!
 //! The bodies of `c6b30` that are still register-level (`c49b0`, `c58f0`,
-//! `c60c0`, `c5eb0`, `114c60`, `c50a0`) are the host's [`Untyped`] callees,
+//! `c60c0`, `c5eb0`) are the host's [`Untyped`] callees,
 //! K1's open part; the host answers each by the guest function until
 //! its slice types it, and a callee a host does not know panics by name.
 
@@ -35,7 +37,9 @@ use crate::table::ObjectTable;
 use crate::ObjectRecord;
 
 pub mod camo;
+pub mod dialogue;
 pub mod idle;
+pub mod light;
 pub mod team;
 pub mod timers;
 
@@ -43,22 +47,21 @@ pub mod timers;
 mod tests;
 
 pub use camo::camo;
+pub use dialogue::dialogue;
 pub use idle::idle;
+pub use light::light;
 pub use team::{SeatWalk, team};
 pub use timers::timers;
 
 /// The unit update's callees that are not typed yet, each `(unit)` and
 /// answering `al`: `c49b0` the control update, `c58f0` the state update,
-/// `c60c0` the movement, `c5eb0` the powered seats, `114c60` the dialogue
-/// update and `c50a0` the integrated light.
+/// `c60c0` the movement and `c5eb0` the powered seats.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Untyped {
     Control,
     State,
     Movement,
     Seats,
-    Dialogue,
-    Light,
 }
 
 /// What the unit systems need beyond the object table: reads of stores the
@@ -85,6 +88,25 @@ pub trait UnitHost {
     fn seat_is_primary(&self, vehicle: Datum, seat: i16) -> bool;
     /// The second camouflage blend's change a second (`[0x45dc64]`).
     fn camo_blend_rate(&self) -> f32;
+    /// The game time's tick rate (the word at `[[0x510c54] + 2]`).
+    fn tick_rate(&self) -> i16;
+    /// The game is the campaign (the options mode at `[0x4f5740]+8` is 1).
+    fn campaign(&self) -> bool;
+    /// The player record's byte at `+0x88` is 1.
+    fn player_flag(&self, player: Datum) -> bool;
+    /// The Envy skull's byte is on.
+    fn envy(&self) -> bool;
+    /// The game is paused (the byte `[0x5107e8]` points at).
+    fn paused(&self) -> bool;
+    /// The image's constants of the light and dialogue: the light's timer
+    /// (`[0x45dc10]`), the tick-rate scales of its rise (`[0x45dc5c]`) and
+    /// fall (`[0x44ae88]`), the dialogue's refill scale (`[0x43ff08]`) and
+    /// its drift step's bounds (`[0x445630]`, `[0x45dc68]`).
+    fn light_timer(&self) -> f32;
+    fn light_on_scale(&self) -> f32;
+    fn light_off_scale(&self) -> f32;
+    fn dialogue_scale(&self) -> f32;
+    fn dialogue_step(&self) -> (f32, f32);
     /// The flags word the camouflage's event is called with (the image's
     /// immediate at `c6919`).
     fn camo_event_flags(&self) -> u32;
@@ -104,8 +126,34 @@ pub trait UnitHost {
     async fn friendly_to_player(&mut self, team: i16) -> bool;
     /// `b58c0(entity, flags)`.
     async fn entity_event(&mut self, entity: u32, flags: u32);
+    /// `c5890(state)` with `edi` the unit's body: a unit state change (the
+    /// light off or on, the camouflage's end).
+    async fn light_state(&mut self, unit: Datum, state: u16);
+    /// `c5740(unit, on)`: the camouflage switches.
+    async fn camo_set(&mut self, unit: Datum, on: bool);
+    /// `20b140(speaker, record, 0)`: makes the line's sound; `record` is
+    /// the block's record at body offset `at`.
+    async fn dialogue_voice(&mut self, unit: Datum, speaker: Datum, at: usize);
+    /// `1891d0(imm, unit, {flags, speaker, 1.0})`: starts the line; the
+    /// handle.
+    async fn dialogue_start(&mut self, unit: Datum, flags: u32, speaker: Datum) -> u32;
+    /// `20d220(sound, unit, line, record)`: begins the sound; `record` is
+    /// at body offset `at`.
+    async fn dialogue_sound_begin(&mut self, unit: Datum, sound: u32, line: u16, at: usize);
+    /// `20d570(sound, unit, record)` with `dx` the line.
+    async fn dialogue_sound_step(&mut self, unit: Datum, sound: u32, line: u16, at: usize);
+    /// `20fd50(unit, sound)`: ends the sound.
+    async fn dialogue_sound_end(&mut self, unit: Datum, sound: u32);
     /// A callee not typed yet.
     async fn untyped(&mut self, callee: Untyped, unit: Datum) -> bool;
+}
+
+/// `fld dword; fistp dword` under the guest's rounding (to nearest, ties
+/// to even): the integer, or the integer indefinite `i32::MIN` when the
+/// value is not finite or does not fit.
+pub(crate) fn fistp(x: f32) -> i32 {
+    let r = x.round_ties_even();
+    if r.is_nan() || r >= 2_147_483_648.0 || r < -2_147_483_648.0 { i32::MIN } else { r as i32 }
 }
 
 /// The live unit `unit` names. Retail indexes the headers by the handle's
@@ -137,9 +185,9 @@ pub async fn update<H: UnitHost>(h: &mut H, unit: Datum) -> bool {
     did |= h.untyped(Untyped::Movement, unit).await;
     did |= h.untyped(Untyped::Seats, unit).await;
     did |= timers(h, unit).await;
-    h.untyped(Untyped::Dialogue, unit).await;
+    dialogue(h, unit).await;
     team(h, unit);
     camo(h, unit).await;
-    h.untyped(Untyped::Light, unit).await;
+    light(h, unit).await;
     did
 }
