@@ -519,6 +519,12 @@ Report in 12 lines: behaviours ported by index, gaps by name, questions.
 - `Pool` keeps retail's slot order, salts and free-scan start, so actor, prop and squad handles match retail's in every record that stores one.
 - Not ported: debug draws and the AI's console commands, the editor-only path checks, the network predicates. The behaviour table walk becomes `TABLE`.
 - The lane windows are the port's unit, not ownership forever: after G4 a function lives where its data does.
+- AI entries and kernels are `async` behind host traits, as the sim-objects ports are, so any of them can reach a `Callouts::call` seam.
+- `AiHooks` are handed the tables they read (as `UnitHost` is) and never lock a store themselves; a hook re-entering a held `Arc<Mutex>` is a bug.
+- No AI entry is marked `replaces_guest` until row 3 runs from `Ai`. The Halo 1 raw hooks on `1a7cc0`, `265d30` and `1e4390` stay raw until then.
+- `sim_ai::ENTRIES` is data (`guest_layout::points::Sig` rows); the `implement_async` adapters live in `sim-bridge`, owned by the lane that adds the entry.
+- Each actor block is its own `record!` file (`storage = bytes`, `salt_bytes = 2`, as `sim-effects/src/table.rs`), so lanes never share one actor file.
+- Ports take code addresses as values where retail passes them (`259430`, `259d90`, `258cf0` into `258b60`).
 
 ### Risks
 
