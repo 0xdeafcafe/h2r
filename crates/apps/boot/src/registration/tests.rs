@@ -161,16 +161,15 @@ fn lod_distance_requires_a_gpu_profile_and_a_drawing_view() {
                     .any(|feature| feature.id == "lod-distance"),
                 enabled
             );
-            assert_eq!(
-                plan.chains
-                    .values()
-                    .any(|chain| chain.point.name == "MODEL_LOD"),
-                enabled
-            );
+            // The guest's chooser is deleted: nothing hooks MODEL_LOD.
+            assert!(!plan
+                .chains
+                .values()
+                .any(|chain| chain.point.name == "MODEL_LOD"));
         }
     }
-    // The guest chooser still runs when either set of native replacements
-    // is switched off. Disabling the LOD feature disables both adapters.
+    // Disabling the LOD feature drops its scene-record sizing; the guest's
+    // chooser (MODEL_LOD) is gone either way.
     for (switches, enabled) in [
         ("-native-scene-lists", true),
         ("-lod-distance", false),
@@ -178,12 +177,11 @@ fn lod_distance_requires_a_gpu_profile_and_a_drawing_view() {
         let plan = registry_for_profile(&Case::full(switches), Gpu)
             .build(&hooks::Base)
             .unwrap();
-        for point in ["MODEL_LOD", "RESET_SCENE_RECORDS"] {
-            assert_eq!(
-                plan.chains.values().any(|chain| chain.point.name == point),
-                enabled
-            );
-        }
+        assert!(!plan.chains.values().any(|chain| chain.point.name == "MODEL_LOD"));
+        assert_eq!(
+            plan.chains.values().any(|chain| chain.point.name == "RESET_SCENE_RECORDS"),
+            enabled
+        );
     }
 }
 
