@@ -7,6 +7,7 @@
 use guest_layout::points;
 
 pub mod actions;
+pub mod state;
 
 /// The "no object" handle.
 pub const NONE: u32 = u32::MAX;
@@ -30,9 +31,32 @@ pub trait BipedHost {
         self.read32(data.wrapping_add((object & 0xffff).wrapping_mul(12)).wrapping_add(8))
     }
 
+    /// A tag's data (`[[tags] + (datum & ffff) * 16 + 8]`).
+    fn tag_data(&self, datum: u32) -> u32 {
+        let tags = self.read32(points::TAG_ENTRIES.base);
+        self.read32(tags.wrapping_add((datum & 0xffff) << 4).wrapping_add(8))
+    }
+
     /// An action callback of the action table (`e6830`): `ecx` the object,
     /// `(object, index)` on the stack; its `al`.
     async fn action_callback(&mut self, callback: u32, object: u32, index: u32) -> bool;
+
+    /// `e6900`: `eax` the object, `edi` an eight-word request.
+    async fn request_action(&mut self, object: u32, request: [u32; 8]);
+    /// `e5930`: `eax` the object.
+    async fn timer_begin(&mut self, object: u32);
+    /// `10f430`: `eax` 2, stack: the object, the four names last first,
+    /// 0, 0.
+    async fn timer_notice(&mut self, object: u32, names: [u32; 4]);
+    /// `bfa40`: `eax` the object, stack: 0.
+    async fn timer_unwake(&mut self, object: u32);
+    /// `1faf30`: `eax` a block of the body.
+    async fn timer_state_two(&mut self, block: u32);
+    /// `ba1d0`: `eax` the object, `ecx` a three-word out frame, stack: 0;
+    /// the frame.
+    async fn root_velocity(&mut self, object: u32) -> [u32; 3];
+    /// `e4d90`: `edx` 2, stack: the object, a kind, a float.
+    async fn fall_impact(&mut self, object: u32, kind: u32, weight: u32);
 }
 
 #[cfg(test)]
@@ -51,6 +75,10 @@ pub(crate) mod fake {
         pub(crate) body: u32,
         pub(crate) answers: HashMap<u32, bool>,
         pub(crate) calls: Vec<(u32, u32, u32)>,
+        /// The other callouts, as `name(args)`.
+        pub(crate) log: Vec<String>,
+        /// What `root_velocity` answers.
+        pub(crate) velocity: [u32; 3],
     }
 
     impl Fake {
@@ -88,6 +116,28 @@ pub(crate) mod fake {
         async fn action_callback(&mut self, callback: u32, object: u32, index: u32) -> bool {
             self.calls.push((callback, object, index));
             self.answers[&index]
+        }
+        async fn request_action(&mut self, object: u32, request: [u32; 8]) {
+            self.log.push(format!("request_action({object:#x}, {request:x?})"));
+        }
+        async fn timer_begin(&mut self, object: u32) {
+            self.log.push(format!("timer_begin({object:#x})"));
+        }
+        async fn timer_notice(&mut self, object: u32, names: [u32; 4]) {
+            self.log.push(format!("timer_notice({object:#x}, {names:x?})"));
+        }
+        async fn timer_unwake(&mut self, object: u32) {
+            self.log.push(format!("timer_unwake({object:#x})"));
+        }
+        async fn timer_state_two(&mut self, block: u32) {
+            self.log.push(format!("timer_state_two({block:#x})"));
+        }
+        async fn root_velocity(&mut self, object: u32) -> [u32; 3] {
+            self.log.push(format!("root_velocity({object:#x})"));
+            self.velocity
+        }
+        async fn fall_impact(&mut self, object: u32, kind: u32, weight: u32) {
+            self.log.push(format!("fall_impact({object:#x}, {kind}, {weight:#x})"));
         }
     }
 

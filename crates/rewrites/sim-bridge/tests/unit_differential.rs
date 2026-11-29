@@ -178,12 +178,16 @@ fn put8(mem: &mut FlatMemory, at: u32, v: &[u8]) {
 struct Init {
     eax: u32,
     ecx: u32,
+    esi: u32,
+    edi: u32,
 }
 
 /// What of the answer is compared: the whole of `eax`, its low byte, or
 /// only whether the low byte is zero.
 #[derive(Clone, Copy)]
 enum Cmp {
+    /// Nothing: the entry returns no value.
+    Skip,
     Full,
     Byte,
     Truth,
@@ -199,7 +203,7 @@ fn lifted(entry: u32, stack: &[u32], init: Init, callees: &[Callee], answer: Ans
     for (i, w) in stack.iter().enumerate() {
         assert!(mem.load(STACK + 4 + 4 * i as u32, &w.to_le_bytes()));
     }
-    let mut cpu = Cpu { gpr: [init.eax, init.ecx, 0, 0, STACK, 0, 0, 0], eip: entry, eflags: 0x2, mxcsr: 0x1f80, ..Default::default() };
+    let mut cpu = Cpu { gpr: [init.eax, init.ecx, 0, 0, STACK, 0, init.esi, init.edi], eip: entry, eflags: 0x2, mxcsr: 0x1f80, ..Default::default() };
     cpu.x87.control = 0x027f;
     let mut log = Vec::new();
     for _ in 0..5_000_000 {
@@ -248,7 +252,7 @@ fn ours(f: &entry::EntryFn, stack: &[u32], init: Init, callees: &[Callee], answe
         g.put_u32(STACK + 4 + 4 * i as u32, *w);
     }
     let mut log = Vec::new();
-    let run = entry::testing::run(f, g, Regs { esp: STACK, eax: init.eax, ecx: init.ecx, ..Default::default() }, |c: &GuestCall, m: &mut dyn GuestMemory| {
+    let run = entry::testing::run(f, g, Regs { esp: STACK, eax: init.eax, ecx: init.ecx, esi: init.esi, edi: init.edi, ..Default::default() }, |c: &GuestCall, m: &mut dyn GuestMemory| {
         let callee = callees.iter().find(|k| k.target == c.target).unwrap_or_else(|| panic!("an unlisted callee {:#x}", c.target));
         let r = [c.eax, c.ecx, c.edx, c.ebx, c.esi, c.edi].map(|v| v.unwrap_or(0));
         let raw = Raw::new(c.target, r, c.args.clone());
@@ -278,6 +282,7 @@ fn case(entry_at: u32, f: &entry::EntryFn, stack: &[u32], init: Init, cmp: Cmp, 
     let (lifted_calls, lifted_eax) = lifted(entry_at, stack, init, callees, answer, &mut lifted_mem);
     assert_eq!(calls, lifted_calls, "{why}: the guest calls");
     match cmp {
+        Cmp::Skip => {}
         Cmp::Full => assert_eq!(eax, lifted_eax, "{why}: the answer"),
         Cmp::Byte => assert_eq!(eax as u8, lifted_eax as u8, "{why}: the answer"),
         Cmp::Truth => assert_eq!(eax as u8 != 0, lifted_eax as u8 != 0, "{why}: the answer"),
@@ -593,6 +598,122 @@ mod leaves {
 mod biped {
     use super::*;
     use sim_bridge::sim_biped as typed;
+
+    /// The state systems: the action request `e68c0`, the timer update
+    /// `e2d80`, the fall update `e45e0` and the animation state `e4c50`.
+    mod state {
+        use super::*;
+
+        const TIME: u32 = 0x0060_f000;
+        const BLOCK: u32 = 0x350;
+
+        fn time(mem: &mut FlatMemory, r: &mut Rng) {
+            put(mem, guest_layout::points::GAME_TIME.base, TIME);
+            let ticks = [0.033_333_335f32, 0.0, 1.0, 10.0, f32::NAN, 0.5];
+            put(mem, TIME + 4, ticks[r.below(ticks.len() as u32) as usize].to_bits());
+        }
+
+        fn quiet(_: usize, _: &Raw, _: &mut dyn Ram) -> u32 {
+            0
+        }
+
+        fn callee(target: u32, args: usize, regs: &'static [usize]) -> Callee {
+            Callee { target, args, regs, masks: &[], reads: &[] }
+        }
+
+        #[test]
+        fn the_action_request_matches_lifted() {
+            let Some(ram) = image_ram() else { return };
+            let f = |cx: entry::Cx| -> EntryFuture { Box::pin(typed::action(cx)) };
+            let callees = [Callee { target: 0xe6900, args: 0, regs: &[EAX], masks: &[], reads: &[(Src::Reg(EDI), 8)] }];
+            for seed in 1..=40u64 {
+                let mut r = Rng(seed * 0x9e37_79b9 + 1);
+                let mut mem = ram.clone();
+                world(&mut mem, &mut r);
+                let action = r.pick(&[0x1e, 0, 1, 5, 0xffff_ffff]);
+                let init = Init { ecx: action, ..Default::default() };
+                case(0xe68c0, &f, &[UNIT], init, Cmp::Skip, &callees, &quiet, &mem, &format!("seed {seed}"));
+            }
+        }
+
+        #[test]
+        fn the_timer_update_matches_lifted() {
+            let Some(ram) = image_ram() else { return };
+            let f = |cx: entry::Cx| -> EntryFuture { Box::pin(typed::timer_update(cx)) };
+            let callees = [callee(0xe5930, 0, &[EAX]), callee(0x10f430, 7, &[EAX]), callee(0xbfa40, 1, &[EAX]), callee(0x1faf30, 0, &[EAX])];
+            for seed in 1..=400u64 {
+                let mut r = Rng(seed * 0x9e37_79b9 + 1);
+                let mut mem = ram.clone();
+                world(&mut mem, &mut r);
+                for d in 0..4u32 {
+                    put(&mut mem, DEFS + d * 0x400 + 0x1f0, r.next());
+                }
+                let b = UNIT_BODY;
+                put8(&mut mem, b + 0x39d, &[r.pick(&[0, 1, 1, 1, 2, 0xff]) as u8]);
+                put8(&mut mem, b + 0x3dc, &[r.pick(&[3, 3, 3, 2, 1]) as u8]);
+                put8(&mut mem, b + 0x10a, &[r.below(8) as u8]);
+                put8(&mut mem, b + 0x112, &(r.pick(&[0xffff, 7, 7]) as u16).to_le_bytes());
+                put(&mut mem, b + 4, r.next());
+                put(&mut mem, b + 0x3ec, r.next());
+                case(0xe2d80, &f, &[UNIT], Init::default(), Cmp::Truth, &callees, &quiet, &mem, &format!("seed {seed}"));
+            }
+        }
+
+        fn velocity(seed: u64) -> impl Fn(usize, &Raw, &mut dyn Ram) -> u32 {
+            move |n, s, ram| {
+                let mut r = Rng(u64::from(mix(seed, n, s.target)) | 1);
+                if s.target == 0xba1d0 {
+                    let p = s.regs[ECX];
+                    for i in 0..3 {
+                        let v = r.pick(&[0.0f32.to_bits(), 0.01f32.to_bits(), 0.5f32.to_bits(), r.float()]);
+                        ram.put(p + 4 * i, v);
+                    }
+                }
+                0
+            }
+        }
+
+        #[test]
+        fn the_fall_update_matches_lifted() {
+            let Some(ram) = image_ram() else { return };
+            let f = |cx: entry::Cx| -> EntryFuture { Box::pin(typed::fall_update(cx)) };
+            let callees = [callee(0xba1d0, 1, &[EAX]), callee(0xe4d90, 3, &[EDX])];
+            for seed in 1..=400u64 {
+                let mut r = Rng(seed * 0x9e37_79b9 + 1);
+                let mut mem = ram.clone();
+                world(&mut mem, &mut r);
+                time(&mut mem, &mut r);
+                put8(&mut mem, UNIT_BODY + 0x39a, &[r.pick(&[0, 1, 2, 5, 0x7f, 0x80, 0xff]) as u8]);
+                let init = Init { esi: UNIT, ..Default::default() };
+                case(0xe45e0, &f, &[], init, Cmp::Skip, &callees, &velocity(seed), &mem, &format!("seed {seed}"));
+            }
+        }
+
+        #[test]
+        fn the_animation_state_matches_lifted() {
+            let Some(ram) = image_ram() else { return };
+            let f = |cx: entry::Cx| -> EntryFuture { Box::pin(typed::animation_state(cx)) };
+            let callees = [callee(0xe4d90, 3, &[EDX])];
+            let names = [ram.read_u32(0xe4c9a).unwrap(), ram.read_u32(0xe4ca2).unwrap()];
+            for seed in 1..=600u64 {
+                let mut r = Rng(seed * 0x9e37_79b9 + 1);
+                let mut mem = ram.clone();
+                world(&mut mem, &mut r);
+                time(&mut mem, &mut r);
+                let b = UNIT_BODY;
+                put8(&mut mem, b + 0x34a, &[r.pick(&[0, 0, 1, 2, 0xff]) as u8]);
+                put8(&mut mem, b + 0x39b, &[r.pick(&[0, 1, 2, 0x7f, 0x80, 0xff]) as u8]);
+                put8(&mut mem, b + 0x39f, &[r.pick(&[0, 1, 5, 0x7f, 0x80, 0xff]) as u8]);
+                put8(&mut mem, b + 0x12a, &(BLOCK as u16).to_le_bytes());
+                put(&mut mem, b + BLOCK + 0x7c, r.pick(&[names[0], names[1], names[1], 0x1234]));
+                put(&mut mem, b + BLOCK, r.pick(&[NONE, 5, 5]));
+                put8(&mut mem, b + BLOCK + 6, &(r.pick(&[0xffff, 3]) as u16).to_le_bytes());
+                put(&mut mem, b + BLOCK + 0x1c, r.pick(&[0.0f32.to_bits(), (-0.0f32).to_bits(), 1.0f32.to_bits(), f32::NAN.to_bits()]));
+                let init = Init { edi: UNIT, ..Default::default() };
+                case(0xe4c50, &f, &[], init, Cmp::Skip, &callees, &quiet, &mem, &format!("seed {seed}"));
+            }
+        }
+    }
 
     /// The unit action callbacks `e6830`: the descriptors are rebuilt in free
     /// RAM with callbacks at made-up targets (the stubs answer them), a

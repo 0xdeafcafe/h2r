@@ -251,13 +251,9 @@ pub const BODIES: &[Body] = &[
     // the part of its tree that is ported (`biped`).
     Body { point: &points::BIPED_UPDATE, sites: &biped::UPDATE_SITES, run: biped::biped_update },
     Body { point: &points::OBJECT_CARRIER, sites: &[], run: biped::carrier },
-    Body { point: &points::BIPED_TIMER_UPDATE, sites: &biped::TIMER_SITES, run: biped::timer_update },
     Body { point: &points::GAME_SECONDS_TO_TICKS, sites: &[], run: biped::seconds_to_ticks },
-    Body { point: &points::BIPED_ACTION, sites: &biped::ACTION_SITES, run: biped::action },
     Body { point: &points::BIPED_ANIMATION_KIND, sites: &[], run: biped::animation_kind },
     Body { point: &points::BIPED_AIRBORNE_TEST, sites: &[], run: biped::airborne_test },
-    Body { point: &points::BIPED_FALL_UPDATE, sites: &biped::FALL_SITES, run: biped::fall_update },
-    Body { point: &points::BIPED_ANIMATION_STATE_UPDATE, sites: &biped::STATE_SITES, run: biped::animation_state },
     Body { point: &points::BIPED_LOOK_UPDATE, sites: &biped::LOOK_SITES, run: biped::look_update },
     // Slice 7b: the biped post-physics update (the `bipd` descriptor's slot
     // `+44`) and the part of its tree that is ported (`biped::post`).
@@ -610,6 +606,5 @@ pub const GUEST_CALL_LISTS: &[(&str, &[u32])] = &[
     ("engine::sim_objects::biped::post::probe", biped::post::probe::GUEST_CALLS),
     ("engine::sim_objects::biped::post::steps", biped::post::steps::GUEST_CALLS),
     ("engine::sim_objects::biped::post", biped::post::GUEST_CALLS),
-    ("engine::sim_objects::biped::state", biped::state::GUEST_CALLS),
     ("engine::sim_objects::biped", biped::GUEST_CALLS),
 ];

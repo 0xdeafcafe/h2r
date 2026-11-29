@@ -4189,16 +4189,10 @@ fn biped_entry(g: &mut Guest, cpu: &mut Cpu, root: u32, case: u32) {
     let biped = object(case);
     let c = case as usize;
     match root {
-        r if [points::BIPED_UPDATE.base, points::BIPED_TIMER_UPDATE.base].contains(&r) => {
+        r if r == points::BIPED_UPDATE.base => {
             word(g, STACK + 4, biped);
-        }
-        r if r == points::BIPED_ACTION.base => {
-            word(g, STACK + 4, biped);
-            cpu.gpr[1] = 0x1e;
         }
         r if r == points::GAME_SECONDS_TO_TICKS.base => f32w(g, STACK + 4, [0.5, 1.25, 0.0, 2.6, 0.05, 7.0][c % 6]),
-        r if r == points::BIPED_FALL_UPDATE.base => cpu.gpr[6] = biped,
-        r if r == points::BIPED_ANIMATION_STATE_UPDATE.base => cpu.gpr[7] = biped,
         r if r == points::BIPED_ANIMATION_KIND.base => {
             let at = [0xdd302, 0xdd30e, 0xdd318, 0xdd320, 0xdd329, 0xdd331, 0xdd33d, 0xdd34a][c % 8];
             let delta = [0, 1, u32::MAX, 3][(c / 8) % 4];
@@ -4274,10 +4268,6 @@ fn biped_update_leaves() {
 
 #[test]
 fn biped_update_segments() {
-    biped_transcripts(&points::BIPED_TIMER_UPDATE, 12);
-    biped_transcripts(&points::BIPED_ACTION, 2);
-    biped_transcripts(&points::BIPED_FALL_UPDATE, 12);
-    biped_transcripts(&points::BIPED_ANIMATION_STATE_UPDATE, 12);
     biped_transcripts(&points::BIPED_LOOK_UPDATE, 12);
 }
 
