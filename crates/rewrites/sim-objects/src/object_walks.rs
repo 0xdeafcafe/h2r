@@ -1,6 +1,6 @@
 //! The three object walks `b6f10` (pre-physics), `b7060` (post-physics)
 //! and `b7150` (finalize), and the type update dispatch `108c60`, as typed
-//! Rust over [`WalkHost`] (docs/engine/object-update.md, "Typed walks").
+//! Rust over [`WalkHost`] (docs/engine/object-update.md, "Typed guest callouts").
 //!
 //! Each reads the objects array (the global `4e0300`: element size `+24`,
 //! high-water mark `+38`, data `+44`, occupancy bitmap `+48`) and the
