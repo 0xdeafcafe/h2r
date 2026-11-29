@@ -489,6 +489,10 @@ pub struct ExternalAttachments {
     /// the copies a cube fetch in layer 8 marches (docs/graphics/
     /// graphics-options.md, "Reflections"). `None` otherwise.
     pub reflections: Option<ReflectionCopies>,
+    /// The texel edges of a renderer-shadowed cone's tile in target 9:
+    /// `[an ordinary cone's, the flashlight's]`; `[0, 0]` where the frame
+    /// shadows no cones (docs/graphics/e3-lighting-cones.md, "Drawing").
+    pub tile_edges: [u32; 2],
     pub copy: TargetCopy,
 }
 

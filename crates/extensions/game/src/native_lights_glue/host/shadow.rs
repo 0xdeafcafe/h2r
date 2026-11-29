@@ -238,6 +238,34 @@ pub(crate) fn projection(light: &frame_scene::Light) -> Result<([u32; PROJECTION
     Ok((rows, size))
 }
 
+/// The tile of a cone the renderer shadows: the flashlight's is larger
+/// than an ordinary cone's (`native_render::cone_shadows::tile_edge`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Tile {
+    Cone,
+    Flashlight,
+}
+
+impl Tile {
+    /// The tile of `light`, a cone the renderer shadows.
+    pub(crate) fn of(light: &frame_scene::Light) -> Self {
+        if native_render::light_choice::own(light) { Self::Flashlight } else { Self::Cone }
+    }
+
+    /// The map's size in target 9's guest texels: `guest` (the guest's
+    /// shadow block) for a light with no tile or a frame with no tile
+    /// edges, else the square of the frame's tile edge in target 9 `t`
+    /// ([`native_render::cone_shadows::tile_map`]).
+    pub(crate) fn map(tile: Option<Self>, t: &ExternalAttachments, guest: (u32, u32)) -> (u32, u32) {
+        let edge = match tile {
+            None => 0,
+            Some(Self::Cone) => t.tile_edges[0],
+            Some(Self::Flashlight) => t.tile_edges[1],
+        };
+        native_render::cone_shadows::tile_map(edge, t.size.0, guest)
+    }
+}
+
 /// A stage's work that draws nothing: what a gap leaves.
 fn empty_work() -> StageWork {
     StageWork::Encoded(ExternalEncoded { ranges: 0, draws: 0, passes: 0, commands: Box::new(|_: &mut wgpu::CommandEncoder| {}) })
@@ -314,6 +342,8 @@ fn depth_bits(device: &wgpu::Device) -> Arc<gfx::depth_bits::DepthBits> {
 pub(crate) struct Freeze {
     pub frozen: Frozen,
     pub map: (u32, u32),
+    /// The cone's tile when the renderer shadows it ([`Tile::map`]).
+    pub tile: Option<Tile>,
     /// Part of a cone the renderer shadows (E3 with Shadows Ultra): the
     /// freeze is drawn there alone.
     pub cone: bool,
@@ -343,12 +373,13 @@ impl Stage for Freeze {
             render_bridge::gap::once("lights: a light's shadow map whose depth does not read as bits");
             return empty_work();
         }
-        let Some(size) = frozen_size(self.map, t.size)
+        let map = Tile::map(self.tile, t, self.map);
+        let Some(size) = frozen_size(map, t.size)
             .filter(|&(w, h)| w <= source.width() && h <= source.height())
         else {
             render_bridge::gap::once(format_args!(
                 "lights: a light's shadow map of {:?} outside target 9",
-                self.map
+                map
             ));
             return empty_work();
         };

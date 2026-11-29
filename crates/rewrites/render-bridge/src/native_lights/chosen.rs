@@ -80,6 +80,29 @@ pub fn choice(scene: &FrameScene, view: &View, previous: &[ViewKey]) -> ViewChoi
 /// The shadow byte's bit in a light's flags (`Light::shadowed`).
 const SHADOW_BYTE: u32 = 4;
 
+/// The lights of `view` the renderer shadows under Shadows Ultra, as
+/// indices into `scene.lights` in slot order
+/// ([`cone_shadows::view_shadows`]).
+fn view_casts(scene: &FrameScene, view: &View, previous: &[ViewKey], lit: &ViewChoice) -> Vec<u32> {
+    let slots = cone_shadows::slot_share_of(&game_keys(scene, previous), view.key);
+    cone_shadows::view_shadows(scene.lights_of(view), view.lights.start, &lit.lit, slots)
+}
+
+/// The handles of the cones the guest drew unshadowed that the renderer
+/// shadows under Shadows Ultra, the view's flashlight first
+/// ([`view_casts`]): the frame graph draws their shadowed sequence and drops
+/// the guest's unshadowed pass. A light the guest shadowed keeps its own
+/// tile and is not among them.
+pub fn guest_casts(scene: &FrameScene, view: &View, previous: &[ViewKey]) -> Vec<u32> {
+    let lit = choice(scene, view, previous);
+    view_casts(scene, view, previous, &lit)
+        .into_iter()
+        .filter_map(|i| scene.lights.get(i as usize))
+        .filter(|l| l.guest_selected && !l.shadowed())
+        .map(|l| l.handle)
+        .collect()
+}
+
 /// The lit game lights of `view` the guest did not draw
 /// ([`ViewChoice::beyond_guest`]), in draw order: E3's own light passes.
 /// The ones the renderer shadows under Shadows Ultra
@@ -89,10 +112,8 @@ const SHADOW_BYTE: u32 = 4;
 /// ([`SceneLight::shadowed`]); the frame graph takes the shadowed passes
 /// in Ultra alone.
 pub fn beyond_guest(scene: &FrameScene, view: &View, previous: &[ViewKey]) -> Vec<SceneLight> {
-    let keys = game_keys(scene, previous);
     let lit = choice(scene, view, previous);
-    let slots = cone_shadows::slot_share_of(&keys, view.key);
-    let casts = cone_shadows::view_shadows(scene.lights_of(view), view.lights.start, &lit.lit, slots);
+    let casts = view_casts(scene, view, previous, &lit);
     lit.beyond_guest
         .iter()
         .filter_map(|&i| {
@@ -195,5 +216,22 @@ mod tests {
         let s = scene(vec![light(1, 1.0, true)]);
         assert!(beyond_guest(&s, &s.views[0], &[])[0].shadowed());
         assert!(s.lights.iter().all(|l| !l.shadowed()));
+    }
+
+    /// The guest's unshadowed cones are the renderer's to shadow, the
+    /// flashlight first; one the guest shadowed keeps its own tile, and a
+    /// sphere never casts.
+    #[test]
+    fn the_guests_unshadowed_cones_are_shadowed_flashlight_first() {
+        let mut lights: Vec<SceneLight> = (1..=3).map(|k| light(k, k as f32, true)).collect();
+        lights.push(light(4, 50.0, false));
+        for l in &mut lights {
+            l.guest_selected = true;
+        }
+        lights[0].definition_flags |= light_choice::FIRST_PERSON_LIGHT;
+        lights[2].flags |= SHADOW_BYTE;
+        let s = scene(lights);
+        let got: Vec<u32> = guest_casts(&s, &s.views[0], &[]).iter().map(|h| h & 0xffff).collect();
+        assert_eq!(got, [1, 2], "the flashlight, then the other unshadowed cone");
     }
 }

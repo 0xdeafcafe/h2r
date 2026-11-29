@@ -189,6 +189,7 @@ impl Glue {
             binding,
             projection: None,
             caster_map: None,
+            tile: None,
             frozen: None,
         })
     }
@@ -303,12 +304,13 @@ impl Host for Glue {
         lights: &[frame_scene::Light],
         host_lights: &[frame_scene::Light],
         beyond_guest: &[frame_scene::Light],
+        guest_casts: &[u32],
         clusters: &[u16],
         placements: &[u16],
         fpu: engine::light_constants::Fpu,
     ) {
         self.refresh_edits(&*mem);
-        self.frame_light_items(mem, lights, host_lights, beyond_guest, clusters, placements, fpu);
+        self.frame_light_items(mem, lights, host_lights, beyond_guest, guest_casts, clusters, placements, fpu);
     }
 
     fn draw_first_person_lights(
@@ -1326,6 +1328,10 @@ struct PreparedLight {
     /// A caster run's shadow map size in target 9's guest texels: the run
     /// draws in that viewport of target 9 ([`host::shadow`]).
     caster_map: Option<(u32, u32)>,
+    /// The caster run of a cone the renderer shadows: its map is a square
+    /// of the frame's tile edge, not the guest's size
+    /// ([`host::shadow::Tile::map`]).
+    tile: Option<host::shadow::Tile>,
     /// A receiver run's map, frozen by its light's caster run before it.
     frozen: Option<host::shadow::Frozen>,
 }
@@ -1476,6 +1482,7 @@ impl RunPass {
     ) -> Result<gfx::external::ExternalDraws, &'static str> {
         let (request, clip) = match self.light.caster_map {
             Some(map) => {
+                let map = host::shadow::Tile::map(self.light.tile, t, map);
                 let view = host::shadow::caster_view(request, map);
                 let (w, h) = map;
                 (view, gfx::external::PixelRect { x: 0, y: 0, width: w, height: h })
