@@ -127,15 +127,15 @@ fn culled_entry_calls(g: FakeGuest) -> (Vec<Seen>, u32, u16) {
     (run.calls.iter().filter(|c| c.target != FREE && c.target != SALT_CHECK).map(seen).collect(), ret.eax, flags)
 }
 
-/// A retiring effect: both hosts make the delete's two callouts, with the
-/// same registers (the unlink is Rust's).
+/// A retiring effect: both hosts make the delete's one callout (the clear), with the
+/// same registers (the release and the unlink are Rust's).
 #[test]
 fn the_row_and_the_entry_delete_with_the_same_callouts() {
     let g = || image(sim_effects::table::flag::SEEN | sim_effects::table::flag::RETIRES, 0xffff, 0, NONE);
     let (calls, flags) = row(g());
     assert_eq!(flags, None, "the row freed the effect");
     let entry = delete_entry_calls(g());
-    assert_eq!(entry.len(), 2);
+    assert_eq!(entry.len(), 1);
     assert_eq!(calls, entry);
 }
 
@@ -148,7 +148,7 @@ fn the_row_and_the_entry_cull_and_retire_with_the_same_callouts() {
     let (calls, flags) = row(g());
     let (entry, skipped, _) = culled_entry_calls(g());
     assert_eq!(skipped, 1);
-    assert_eq!(entry.len(), 2);
+    assert_eq!(entry.len(), 1);
     assert_eq!(calls, entry);
     assert_eq!(flags, None, "the row freed the effect");
 }

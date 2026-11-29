@@ -20,6 +20,9 @@
 //!   `char`, `coln`, `deca` and `ligh` arms make them.
 //! - [`event`]: the event clock's leaves `0x177c20`, `0x179190`, `0x1782a0`
 //!   and `0x17add0`, over guest memory.
+//! - [`lifecycle`]: the stop `0x177310`, the release `0x1771a0` and their
+//!   leaves (`0x17ae50`, `0x18a750`, `0x0c40f0`) over the effects store;
+//!   the restart `0x177260` is [`bodies::restart`].
 //! - [`tree`]: the alive test's three object leaves (`badc0`, `baf80`,
 //!   `1794a0` with `b9ce0`) over the objects store.
 //! - [`visibility`]: the cull's cluster and seen tests over the render
@@ -44,6 +47,7 @@ pub mod damage;
 pub mod decal;
 pub mod dispatch;
 pub mod event;
+pub mod lifecycle;
 pub mod light;
 pub mod object;
 pub mod parts;

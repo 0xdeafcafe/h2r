@@ -147,7 +147,7 @@ fn targets(r: &Ran) -> Vec<u32> {
 fn row_15_is_a_world_row_declaring_its_callees() {
     let row = SYSTEMS.iter().find(|r| r.entry == EFFECTS).unwrap();
     assert!(!row.is_seam());
-    assert_eq!(row.callees().len(), 7);
+    assert_eq!(row.callees().len(), 4);
     for callee in row.callees() {
         let covered = row.reads.union(row.writes);
         assert!(callee.reads.union(callee.writes).iter().all(|s| covered.contains(s)), "{}", callee.name);
@@ -155,7 +155,7 @@ fn row_15_is_a_world_row_declaring_its_callees() {
     let mut entries: Vec<u32> = row.callees().iter().map(|c| c.entry).collect();
     entries.sort_unstable();
     entries.dedup();
-    assert_eq!(entries.len(), 7, "a callee is declared once");
+    assert_eq!(entries.len(), 4, "a callee is declared once");
     assert!(super::GUEST_CALLS.contains(&rows::UPDATE.entry));
 }
 
@@ -182,7 +182,7 @@ fn the_walk_calls_the_callees_in_retail_order() {
     // The orphan's object is not in the objects store, so the alive test
     // deletes it in Rust.
     let r = run_row(t, Some(Arc::new(Mutex::new(ObjectTable::default()))), answer);
-    let delete = [rows::RELEASE.entry, rows::CLEAR.entry];
+    let delete = [rows::CLEAR.entry];
     let mut want = vec![rows::UPDATE.entry];
     want.extend(delete);
     want.extend(delete);
