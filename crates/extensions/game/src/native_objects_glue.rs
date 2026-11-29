@@ -1086,6 +1086,10 @@ fn plan_walk(
     let mut lit = models.lit.try_lock().map_err(|_| ObjectWalk::Model)?;
     let mut lit = lit.as_mut();
     let coverage = models.coverage.read().map_err(|_| ObjectWalk::Model)?;
+    // The stream format table, read once for the first structure-lit
+    // item; the bytes of a gathered stream, from guest memory.
+    let mut formats = None;
+    let read_bytes = |at: u32, len: usize| mem.bytes(at, len).ok();
     let mut draws = Vec::with_capacity(run.len());
     let tint = crate::h1_cinematics::reflection_tint(mem);
     for (slot, item) in (first..).zip(run) {
@@ -1119,10 +1123,26 @@ fn plan_walk(
             .filter(|&m| lit.has(m))
             .unwrap_or(model);
         let structure = view.structure_parameters.as_ref();
-        let mut draw = lit.plan_part_of(model, scene, instance, scene_part, &entry.states, time, structure).map_err(|why| {
+        // A record lit by its lightmap placement (its key word's bits
+        // 18..28, its implementation not 2 or 3): its draw adds the
+        // structure's colour and lighting vector streams
+        // (`0x0004d2e4`..`0x0004d362`), gathered here.
+        let key_word = mem
+            .u32(native_render::skip::RENDER_RECORDS + native_render::skip::RENDER_RECORD_SIZE * u32::from(part.key.record) + native_render::object_nodes::RECORD_KEY)
+            .map_err(|_| ObjectWalk::Inputs)?;
+        let placement = (key_word >> 18 & 0x7ff) as u16;
+        let structure_lit = native_render::structure_lit::adds_streams(part.key.implementation, placement);
+        let mut draw = lit.plan_part_of(model, scene, instance, scene_part, &entry.states, time, structure, structure_lit).map_err(|why| {
             count_refusal(&why);
             ObjectWalk::Inputs
         })?;
+        if structure_lit {
+            let gathered = structure_lit_streams(&*lit, model, &mut draw, &read, &mut formats, &read_bytes, placement, part.key.section);
+            gathered.map_err(|why| {
+                count_refusal(&why);
+                ObjectWalk::Inputs
+            })?;
+        }
         if stencil_during_draw && scene_part.flags.contains(PartFlags::STENCIL_MARK) {
             native_render::object_state::mark(&mut draw.state);
         }
@@ -1159,6 +1179,21 @@ fn plan_walk(
         return Err(refused(ReservationCause::Declined));
     }
     Ok(draws)
+}
+
+/// Gathers the streams a draw of a record lit by its lightmap placement
+/// `placement` adds for section `section`
+/// (`native_render::structure_lit::streams`) into `draw`
+/// (`LitObjects::fill_structure_lit`), the stream format table read once
+/// into `formats`.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn structure_lit_streams(
+    lit: &LitObjects, model: u32, draw: &mut PlannedDraw, read: &dyn native_render::camera::GuestRead,
+    formats: &mut Option<Option<StreamFormats>>, bytes: &dyn Fn(u32, usize) -> Option<Vec<u8>>, placement: u16, section: u16,
+) -> Result<(), String> {
+    let streams = native_render::structure_lit::streams(read, placement, section)?;
+    let formats = formats.get_or_insert_with(|| StreamFormats::read(read)).as_ref().ok_or("the stream format table does not read")?;
+    lit.fill_structure_lit(model, draw, streams, formats, bytes)
 }
 
 /// Whether the guest holds what the auxiliary state toggle leaves off
@@ -2098,7 +2133,11 @@ fn load_model_tinted(
         let same_passes = material.layers.iter().filter(|l| l.layer == look::LIGHTMAP_LAYER)
             .all(|layer| layer.passes.as_slice() == std::slice::from_ref(base));
         if !same_passes { return None; }
-        Some((index, palette::implementation_mask(base.implementations.iter().map(|imp| imp.index))?))
+        // A model record draws implementation 1, 2 or 3, or a pass's only one.
+        let declared = base.implementations.len();
+        let drawn = base.implementations.iter().map(|imp| imp.index)
+            .filter(|&n| native_render::object_program_gpu::model_draws_implementation(n, declared));
+        Some((index, palette::implementation_mask(drawn)?))
     }).collect();
     let all_parts = geo.sections.iter().enumerate().all(|(section, s)| {
         s.geometry.parts.iter().enumerate().filter(|(_, p)| p.is_drawn()).all(|(index, p)| {
@@ -2151,15 +2190,22 @@ fn model_draws<'a>(
     Ok(build.input)
 }
 
-/// Each part with index data and the native implementations it carries.
+/// Each part with index data and the native implementations it carries:
+/// its own, and those only a structure-lit record draws, over the streams
+/// its draw adds (`LitPart::structure_lit`).
 fn implementation_masks(lit: &LitModelInput) -> HashMap<(u16, u8), u8> {
     lit.parts
         .iter()
         .filter(|p| !p.indices.is_empty())
         .map(|p| {
-            let mask = p.implementations.iter().enumerate()
-                .filter(|(_, slot)| slot.is_some())
-                .fold(0u8, |mask, (n, _)| mask | 1 << n);
+            let mut mask = 0u8;
+            for slots in [&p.implementations, &p.structure_lit] {
+                for (n, slot) in slots.iter().enumerate() {
+                    if slot.is_some() {
+                        mask |= 1 << n;
+                    }
+                }
+            }
             ((p.section, p.part), mask)
         })
         .collect()
@@ -2943,6 +2989,7 @@ mod tests {
     /// implementations the part carries natively.
     #[test]
     fn a_models_lit_parts_cover_their_implementations_by_section_and_part() {
+        use native_render::object_program::IMPLEMENTATIONS;
         use native_render::object_program_gpu::LitPart;
         let part = |section, part, implementations| LitPart {
             section,
@@ -2952,21 +2999,27 @@ mod tests {
             shader: Default::default(),
             indices: 0..3,
             implementations,
+            structure_lit: [None; IMPLEMENTATIONS],
             declared: implementations.iter().flatten().count(),
             subparts: None,
             listed: None,
         };
         let mut empty = part(2, 5, [Some((0, 0)), None, None, None, None]);
         empty.indices = 0..0;
+        // An implementation only a structure-lit record's items draw
+        // (their draw's added streams) counts with its own.
+        let mut variant_only = part(2, 7, [None, None, None, None, None]);
+        variant_only.structure_lit[1] = Some((3, 0));
         let lit = LitModelInput {
-            parts: vec![part(2, 0, [Some((0, 0)), None, Some((1, 0)), None, None]), part(2, 3, [None, Some((2, 0)), None, None, None]), empty],
+            parts: vec![part(2, 0, [Some((0, 0)), None, Some((1, 0)), None, None]), part(2, 3, [None, Some((2, 0)), None, None, None]), empty, variant_only],
             ..LitModelInput::default()
         };
         let parts = implementation_masks(&lit);
         assert_eq!(parts[&(2, 0)], 0b101);
         assert_eq!(parts[&(2, 3)], 0b010);
+        assert_eq!(parts[&(2, 7)], 0b010, "the structure-lit variant's implementation");
         assert!(!parts.contains_key(&(2, 5)), "a part without index data is not resident");
-        assert_eq!(parts.len(), 2);
+        assert_eq!(parts.len(), 3);
     }
 
 }

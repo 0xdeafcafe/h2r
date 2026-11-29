@@ -244,6 +244,15 @@ impl Glue {
                 sections.iter().map(move |s| ((object.handle, s.section), s.fade))
             })
             .collect();
+        // Each record's lightmap placement, by object and section: a
+        // placed record of implementation 1 draws with the streams its
+        // placement gives (`native_render::structure_lit`).
+        let placements: HashMap<(u32, u16), u16> = extracted
+            .iter()
+            .flat_map(|(object, _, sections)| {
+                sections.iter().map(move |s| ((object.handle, s.section), s.placement))
+            })
+            .collect();
         let mut slot = 0;
         let mut candidates = Vec::new();
         for (object, model, sections) in &extracted {
@@ -436,11 +445,22 @@ impl Glue {
             // While the cinematic's reflection tint is set, a reflective
             // model draws from the variant built for it.
             let tint = crate::h1_cinematics::reflection_tint(mem);
+            // The stream format table, read for the first structure-lit
+            // part; a gathered stream's bytes, from guest memory.
+            let read = crate::native_world_glue::ReadMemory(mem);
+            let mut formats = None;
+            let bytes = |at: u32, len: usize| mem.bytes(at, len).ok();
             for instance in scene.instances_of(view) {
                 let model = Some(models.drawn_model(instance.model, tint))
                     .filter(|&m| lit.has(m))
                     .unwrap_or(instance.model);
                 for part in scene.parts_of(instance) {
+                    let placement = placements
+                        .get(&(instance.key.0, part.key.section))
+                        .copied()
+                        .unwrap_or(native_render::structure_lit::NO_PLACEMENT);
+                    let structure_lit =
+                        native_render::structure_lit::adds_streams(part.key.implementation, placement);
                     let planned = lit
                         .plan_part_of(
                             model,
@@ -450,8 +470,16 @@ impl Glue {
                             &entry,
                             time,
                             view.structure_parameters.as_ref(),
+                            structure_lit,
                         )
-                        ;
+                        .and_then(|mut draw| {
+                            if structure_lit {
+                                super::structure_lit_streams(
+                                    &*lit, model, &mut draw, &read, &mut formats, &bytes, placement, part.key.section,
+                                )?;
+                            }
+                            Ok(draw)
+                        });
                     let mut draw = match planned {
                         Ok(draw) => draw,
                         Err(why) => {

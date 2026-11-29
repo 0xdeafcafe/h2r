@@ -591,14 +591,11 @@ pub fn object_look(pass: map::TagId, imp: &ResolvedImplementation) -> Result<Pas
 /// at -1 the stage setup (`0x00018c43`..`0x00018c4c`, then `0x00018d1f`)
 /// binds the globals' rasterizer data element's bitmap at `+0x64`
 /// (`[[0x00485a80] + 0x64]`, the datum of the reference at `+0x60`), and
-/// no palette. The coordinates the draw adds (`0x0004dc60`: a stream of
-/// type `0x2e` from the BSP's `+0x64` element, offset per section) then
-/// read that bitmap, so a uniform one is the same wherever they fall.
+/// no palette. No stream of a model draw carries a lightmap coordinate
+/// (`scene_extract::layout::structure_lit`), so the stage reads that
+/// bitmap wherever its coordinate falls: a uniform one is the same
+/// everywhere.
 pub const OBJECT_LIGHTMAP: u32 = 0x64;
-
-/// The stream type of the lightmap coordinates the draw adds
-/// (`0x0004dc60`).
-pub const LIGHTMAP_STREAM: u8 = 0x2e;
 
 /// The engine texture the game binds at a stage for the vector
 /// normalization cube (the globals' rasterizer data, as the lights'

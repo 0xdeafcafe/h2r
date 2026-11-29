@@ -361,6 +361,10 @@ fn mark_no_draw(m: &mut Staged<'_>, column: u32, index: u32) -> Result<u32> {
 pub struct DisplaySection {
     pub section: u16,
     pub implementation: usize,
+    /// The record's lightmap placement (`+0xc` bits 18..28, `0x7ff` for
+    /// none): a placed record of implementation 1 draws with the streams
+    /// its placement gives (`scene_extract::layout::structure_lit`).
+    pub placement: u16,
     pub rows: Vec<frame_scene::Row>,
     /// The record's fade byte (`+0x1a`): below `0xff` its draws take the
     /// polygon stipple's pattern for it (docs/graphics/native-objects-fade.md).
@@ -635,6 +639,7 @@ fn model_records(
         sections.push(DisplaySection {
             section: ((key >> 9) & 0x1ff) as u16,
             implementation: object_nodes::record_implementation(word),
+            placement: ((key >> 18) & 0x7ff) as u16,
             // The fade byte is the third byte of the word at `+0x18`.
             fade: (read.read_u32(addr + 0x18).ok_or(Refusal::Layout)? >> 16) as u8,
             rows: object_nodes::node_rows(&read, addr)
