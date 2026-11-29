@@ -115,10 +115,10 @@ fn replay(port: &'static engine::sim_physics::Port, cpu: &mut CpuAbi, ctx: &mut 
 }
 
 /// The checkpoint bracket `0x1c2b10` is Rust (`engine::havok_bracket`), and
-/// the step wrapper `0x311100`, collide phase `0x30fcb0` and island collide
-/// `0x317d30` are the shell's (`engine::havok_shell`): the bracket was the
-/// last lifted caller of the first, so none has a hook and all three leave
-/// the lift. What the bracket and the
+/// the step wrapper `0x311100`, collide phase `0x30fcb0`, island collide
+/// `0x317d30` and the two listener walks `0x3188c0` and `0x3187a0` are the
+/// shell's (`engine::havok_shell`): the bracket was the last lifted caller
+/// of the first, so none has a hook and all five leave the lift. What the bracket and the
 /// step call stays lifted, each to its own slice (the shell's list is the
 /// tick driver's, `sim_bridge::tick::GUEST_CALL_LISTS`).
 fn install_bracket(b: &mut Builder) {
@@ -126,6 +126,8 @@ fn install_bracket(b: &mut Builder) {
     b.replaces_guest_at(0x0031_1100, "havok_world_step");
     b.replaces_guest_at(0x0030_fcb0, "havok_collide_phase");
     b.replaces_guest_at(0x0031_7d30, "havok_island_collide");
+    b.replaces_guest_at(0x0031_88c0, "havok_island_listeners");
+    b.replaces_guest_at(0x0031_87a0, "havok_step_listeners");
     b.raw()
         .implement_async(&points::HAVOK_CHECKPOINT_BRACKET, PHYSICS, engine::havok_bracket::entry)
         .replaces_guest();
@@ -410,7 +412,7 @@ mod tests {
         // and the collide phase have no hook: Rust owns both.
         let bracket = plan.chains[&points::HAVOK_CHECKPOINT_BRACKET.base].implement.as_ref().unwrap();
         assert!(bracket.replaces_guest() && bracket.continuation_sites().0.is_empty());
-        for gone in [0x0031_1100, 0x0030_fcb0, 0x0031_7d30] {
+        for gone in [0x0031_1100, 0x0030_fcb0, 0x0031_7d30, 0x0031_88c0, 0x0031_87a0] {
             assert!(!plan.chains.contains_key(&gone), "{gone:#x} has a hook");
         }
         // The integrate phase and the deactivation test are implementations

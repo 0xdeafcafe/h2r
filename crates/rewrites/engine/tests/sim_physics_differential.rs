@@ -1146,8 +1146,7 @@ fn compare(
         if [points::HAVOK_PAIR_PASS.base, points::HAVOK_PAIR_PASS_ADAPTIVE.base].contains(&port.point.base) {
             pair_pass_callback(&mut mem, &mut native, &cpu, target, case, n);
         }
-        if [points::HAVOK_PENDING_MERGES.base, points::HAVOK_ENTITY_REMOVALS.base, points::HAVOK_CONSTRAINT_REMOVALS.base,
-            points::HAVOK_ISLAND_LISTENERS.base, points::HAVOK_STEP_LISTENERS.base].contains(&port.point.base) {
+        if [points::HAVOK_PENDING_MERGES.base, points::HAVOK_ENTITY_REMOVALS.base, points::HAVOK_CONSTRAINT_REMOVALS.base].contains(&port.point.base) {
             world_pass_callback(&mut mem, &mut native, target, case, n);
         }
         if port.point.base == points::HAVOK_AGENT_PASS.base {
@@ -1382,13 +1381,12 @@ fn havok_agent_pass() {
     }
 }
 
-/// Every resume of the five world passes is reached by some case.
+/// Every resume of the three world passes is reached by some case.
 #[test]
 fn havok_world_passes() {
     for (point, sites) in [
         (&points::HAVOK_PENDING_MERGES, 3), (&points::HAVOK_ENTITY_REMOVALS, 3),
-        (&points::HAVOK_CONSTRAINT_REMOVALS, 3), (&points::HAVOK_ISLAND_LISTENERS, 1),
-        (&points::HAVOK_STEP_LISTENERS, 1),
+        (&points::HAVOK_CONSTRAINT_REMOVALS, 3),
     ] {
         let seen = run_fixtures(point, false, 8, world_pass_fixture, &[], None);
         if image().is_some() {

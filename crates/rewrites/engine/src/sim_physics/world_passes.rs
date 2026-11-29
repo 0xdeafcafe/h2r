@@ -1,11 +1,11 @@
 //! The collide phase's world passes (docs/engine/havok-collide.md, "The
 //! world passes"): the pending island merges `0x0030f6b0`, the two
-//! removal lists `0x0030fc30` (entities) and `0x0030cda0` (constraints), and the two
-//! listener walks `0x003188c0` (per island) and `0x003187a0` (per step).
-//! Frame replays: the walks, the reference counts and the listener array
-//! compaction run here; the merge, its lock and unlock, the removals, the
-//! keep test and every virtual stay guest calls, resumed in this frame
-//! with retail's registers and stack.
+//! removal lists `0x0030fc30` (entities) and `0x0030cda0` (constraints).
+//! The two listener walks `0x003188c0` and `0x003187a0` are Rust in the
+//! shell (`crate::havok_shell`). Frame replays: the reference counts run
+//! here; the merge, its lock and unlock, the removals, the keep test and
+//! every virtual stay guest calls, resumed in this frame with retail's
+//! registers and stack.
 use super::*;
 use crate::sim_objects::alu::cmp16;
 
@@ -14,8 +14,6 @@ pub const GUEST_CALLS: &[u32] = &[MERGE, UNLOCK, LOCK, KEEP, ENTITIES.remove, CO
 pub(super) const MERGE_SITES: &[u32] = &[0x30f6dd, 0x30f6e9, 0x30f6ef];
 pub(super) const ENTITY_RELEASE_SITES: &[u32] = &[0x30fc5f, 0x30fc79, 0x30fc90];
 pub(super) const CONSTRAINT_RELEASE_SITES: &[u32] = &[0x30cdd2, 0x30cdec, 0x30ce03];
-pub(super) const ISLAND_LISTENER_SITES: &[u32] = &[0x3188f4];
-pub(super) const STEP_LISTENER_SITES: &[u32] = &[0x3187c8];
 
 const LOCK: u32 = 0x278eb0;
 const UNLOCK: u32 = 0x278ed0;
@@ -26,11 +24,6 @@ const KEEP: u32 = 0x279740;
 /// `inc` keeps the carry flag.
 fn inc(c: &mut CpuAbi, x: u32) -> u32 {
     keep_carry(c, |c| arithmetic(c, x, 1, false))
-}
-
-/// `dec` keeps the carry flag.
-fn dec(c: &mut CpuAbi, x: u32) -> u32 {
-    keep_carry(c, |c| arithmetic(c, x, 1, true))
 }
 
 fn keep_carry(c: &mut CpuAbi, f: impl FnOnce(&mut CpuAbi) -> u32) -> u32 {
@@ -268,117 +261,5 @@ fn release_leave(r: &Release, c: &mut CpuAbi, g: &mut Guest) -> Result<TransferA
     c.edi = pop(c, g)?;
     c.ebx = pop(c, g)?;
     c.ecx = pop(c, g)?;
-    g.ret(c, 0)
-}
-
-// --- 0x003188c0 / 0x003187a0: the listener walks -----------------------
-
-/// The island walk `0x003188c0(W, island, step)` calls each listener at
-/// `W+0xa8` (count `+0xac`) as `vt[+4](island, step)`, last first; the
-/// step walk `0x003187a0(W, step)` calls those at `W+0x90` (count
-/// `+0x94`) as `vt[+4](W, step)`. Either then drops the null slots a
-/// listener left, shifting the rest down.
-struct Walk {
-    list: u32,
-    count: u32,
-    island: bool,
-    site: u32,
-}
-
-const ISLAND_WALK: Walk = Walk { list: 0xa8, count: 0xac, island: true, site: 0x3188f4 };
-const STEP_WALK: Walk = Walk { list: 0x90, count: 0x94, island: false, site: 0x3187c8 };
-
-pub(super) fn island_listeners(c: &mut CpuAbi, g: &mut Guest, pc: u32) -> Result<TransferAbi> {
-    walk(&ISLAND_WALK, c, g, pc)
-}
-
-pub(super) fn step_listeners(c: &mut CpuAbi, g: &mut Guest, pc: u32) -> Result<TransferAbi> {
-    walk(&STEP_WALK, c, g, pc)
-}
-
-fn walk(w: &Walk, c: &mut CpuAbi, g: &mut Guest, pc: u32) -> Result<TransferAbi> {
-    if pc == w.site {
-        return walk_next(w, c, g);
-    }
-    push(c, g, c.ebx)?;
-    push(c, g, c.esi)?;
-    c.esi = g.u32(c.esp.wrapping_add(0xc))?;
-    push(c, g, c.edi)?;
-    c.edi = g.u32(c.esi.wrapping_add(w.count))?;
-    c.edi = dec(c, c.edi);
-    if (c.edi as i32) < 0 {
-        return compact(w, c, g);
-    }
-    if w.island {
-        c.ebx = g.u32(c.esp.wrapping_add(0x18))?;
-        push(c, g, c.ebp)?;
-        c.ebp = g.u32(c.esp.wrapping_add(0x18))?;
-    } else {
-        c.ebx = g.u32(c.esp.wrapping_add(0x14))?;
-    }
-    walk_listener(w, c, g)
-}
-
-/// `0x003188e0` / `0x003187b4`: listener `edi`.
-fn walk_listener(w: &Walk, c: &mut CpuAbi, g: &mut Guest) -> Result<TransferAbi> {
-    c.eax = g.u32(c.esi.wrapping_add(w.list))?;
-    c.ecx = g.u32(c.eax.wrapping_add(c.edi.wrapping_mul(4)))?;
-    logic(c, c.ecx, 1 << 31);
-    if c.ecx == 0 {
-        return walk_next(w, c, g);
-    }
-    c.edx = g.u32(c.ecx)?;
-    push(c, g, c.ebx)?;
-    push(c, g, if w.island { c.ebp } else { c.esi })?;
-    let f = g.u32(c.edx.wrapping_add(4))?;
-    g.call(c, f, w.site)
-}
-
-fn walk_next(w: &Walk, c: &mut CpuAbi, g: &mut Guest) -> Result<TransferAbi> {
-    c.edi = dec(c, c.edi);
-    if (c.edi as i32) >= 0 {
-        return walk_listener(w, c, g);
-    }
-    if w.island {
-        c.ebp = pop(c, g)?;
-    }
-    compact(w, c, g)
-}
-
-/// `0x003188f8` / `0x003187cb`: the null slots out, last first.
-fn compact(w: &Walk, c: &mut CpuAbi, g: &mut Guest) -> Result<TransferAbi> {
-    c.edx = g.u32(c.esi.wrapping_add(w.count))?;
-    c.edx = dec(c, c.edx);
-    while (c.edx as i32) >= 0 {
-        c.eax = g.u32(c.esi.wrapping_add(w.list))?;
-        let slot = g.u32(c.eax.wrapping_add(c.edx.wrapping_mul(4)))?;
-        arithmetic(c, slot, 0, true);
-        if slot == 0 {
-            c.ebx = g.u32(c.esi.wrapping_add(w.count))?;
-            c.ebx = dec(c, c.ebx);
-            c.ecx = c.ebx;
-            arithmetic(c, c.edx, c.ecx, true);
-            g.set_u32(c.esi.wrapping_add(w.count), c.ebx)?;
-            c.eax = c.edx;
-            if (c.edx as i32) < (c.ecx as i32) {
-                loop {
-                    c.ecx = g.u32(c.esi.wrapping_add(w.list))?;
-                    c.edi = g.u32(c.ecx.wrapping_add(c.eax.wrapping_mul(4)).wrapping_add(4))?;
-                    c.ecx = c.ecx.wrapping_add(c.eax.wrapping_mul(4));
-                    g.set_u32(c.ecx, c.edi)?;
-                    c.ecx = g.u32(c.esi.wrapping_add(w.count))?;
-                    c.eax = inc(c, c.eax);
-                    arithmetic(c, c.eax, c.ecx, true);
-                    if (c.eax as i32) >= (c.ecx as i32) {
-                        break;
-                    }
-                }
-            }
-        }
-        c.edx = dec(c, c.edx);
-    }
-    c.edi = pop(c, g)?;
-    c.esi = pop(c, g)?;
-    c.ebx = pop(c, g)?;
     g.ret(c, 0)
 }

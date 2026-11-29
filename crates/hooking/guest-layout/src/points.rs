@@ -687,8 +687,6 @@ points! { ALL;
     HAVOK_PENDING_MERGES @ 0x0030_f6b0: [fn(world: ecx) ret 0], Hot; "docs/engine/havok-collide.md";
     HAVOK_ENTITY_REMOVALS @ 0x0030_fc30: [fn(world: ecx) ret 0], Hot; "docs/engine/havok-collide.md";
     HAVOK_CONSTRAINT_REMOVALS @ 0x0030_cda0: [fn(world: ecx) ret 0], Hot; "docs/engine/havok-collide.md";
-    HAVOK_ISLAND_LISTENERS @ 0x0031_88c0: [fn(world: stack 0, island: stack 1, step: stack 2) ret 0], Hot; "docs/engine/havok-collide.md";
-    HAVOK_STEP_LISTENERS @ 0x0031_87a0: [fn(world: stack 0, step: stack 1) ret 0], Hot; "docs/engine/havok-collide.md";
     HAVOK_ISLAND_INTEGRATE @ 0x0031_6a20: [fn(island: ecx, input: stack 0) ret 4], Hot; "docs/engine/sim-rewrite-havok.md";
     /// The integrate phase and the island deactivation test it runs per
     /// island (docs/engine/havok-integrate.md).

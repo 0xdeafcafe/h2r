@@ -1,6 +1,6 @@
 # The Havok collide phase
 
-Status: The phase and the island collide are Rust inside the shell (`engine::havok_shell`); the island's broadphase pass, the agent pass, both pair passes and the five world passes are built as frame replays. Their callees (the pair manager's update, the agents' virtuals, merges, removals, listeners) run lifted.
+Status: The phase, the island collide and the two listener walks are Rust inside the shell (`engine::havok_shell`); the island's broadphase pass, the agent pass, both pair passes and the three other world passes are built as frame replays. Their callees (the pair manager's update, the agents' virtuals, merges, removals) run lifted.
 Code: `crates/rewrites/engine/src/sim_physics/` (`island_broadphase.rs`, `agent_pass.rs`, `pair_pass.rs`, `world_passes.rs`), `crates/rewrites/engine/src/havok_shell.rs` (the phase), `crates/hooking/guest-layout/src/points.rs` (the points below). Tests: `havok_shell_matches_lifted` (the phase, against the lifted `0x30fcb0`); `havok_island_broadphase`, `havok_agent_pass`, `havok_pair_passes`, `havok_world_passes` (`crates/rewrites/engine/tests/sim_physics_differential.rs`).
 Always installed: the physics entries have no switch.
 

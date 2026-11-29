@@ -118,8 +118,6 @@ pub const PHYSICS_PORTS: &[Port] = {
         port(&HAVOK_PENDING_MERGES, "sim.native.physics", Controls::World, world_passes::MERGE_SITES, world_passes::merges),
         port(&HAVOK_ENTITY_REMOVALS, "sim.native.physics", Controls::World, world_passes::ENTITY_RELEASE_SITES, world_passes::entity_release),
         port(&HAVOK_CONSTRAINT_REMOVALS, "sim.native.physics", Controls::World, world_passes::CONSTRAINT_RELEASE_SITES, world_passes::constraint_release),
-        port(&HAVOK_ISLAND_LISTENERS, "sim.native.physics", Controls::World, world_passes::ISLAND_LISTENER_SITES, world_passes::island_listeners),
-        port(&HAVOK_STEP_LISTENERS, "sim.native.physics", Controls::World, world_passes::STEP_LISTENER_SITES, world_passes::step_listeners),
         // The island solve: no guest call inside; an island the model does
         // not cover runs the lifted entry and is counted
         // (`sim_havok::island_solve::fallbacks`).
