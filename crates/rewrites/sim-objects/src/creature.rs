@@ -159,8 +159,11 @@ pub trait CreatureHost {
     async fn root(&mut self, object: u32) -> u32;
     /// `1ec500`: `edi` the object; `al`.
     async fn ai_hook(&mut self, object: u32) -> u8;
-    /// `118b10`: `eax` the object; `al`.
-    async fn state_flag(&mut self, object: u32) -> u8;
+    /// `b77d0`: `esi` the object, `eax` 0, stack: a three-word vector.
+    async fn pull(&mut self, object: u32, vector: u32);
+    /// A three-word block below the entry's frame that stays put across
+    /// the calls: `118b10`'s own local in retail.
+    fn spare(&self) -> u32;
     /// `1d1c10`: `esi` the physics component record; `al`.
     async fn component_check(&mut self, component: u32) -> u8;
     /// `1e68a0`, the AI post update: `eax` a block (`S+24`), `ecx` body
@@ -339,6 +342,52 @@ pub async fn update<H: CreatureHost>(host: &mut H, object: u32) -> u8 {
     result
 }
 
+/// `290190 (ecx: object, esi: out) -> al`: with no creature state word
+/// (body `+134` zero) and a pending record (the byte at `+57` of the block
+/// at the offset in body `+13a`), its three words (`+58`) go to `out`, the
+/// pending byte clears and it answers 1. `211680` is this with the state
+/// word tested first, which `state_flag` does the same.
+pub fn take_pending(host: &mut impl CreatureHost, object: u32, out: u32) -> bool {
+    let body = host.body(object);
+    if host.read32(at(body, 0x134)) != 0 {
+        return false;
+    }
+    let record = at(body, host.read16(at(body, 0x13a)) as i16 as i32 as u32);
+    if record == 0 || host.read8(at(record, 0x57)) == 0 {
+        return false;
+    }
+    for i in [0, 4, 8] {
+        let v = host.read32(at(record, 0x58 + i));
+        host.write32(at(out, i), v);
+    }
+    host.write8(at(record, 0x57), 0);
+    true
+}
+
+/// `118b10 (object: eax) -> al`: 1 when the creature has the flag (body
+/// `+144` bit 4), is not held (`+12c` bit 5 clear), has a state word
+/// other than none (`+134`) and a pending record (`211680`, here
+/// [`take_pending`] into the spare block), whose vector `b77d0` then
+/// takes.
+pub async fn state_flag<H: CreatureHost>(host: &mut H, object: u32) -> u8 {
+    let body = host.body(object);
+    if host.read8(at(body, 0x144)) & 0x10 == 0 {
+        return 0;
+    }
+    if (host.read8(at(body, 0x12c)) >> 5) & 1 != 0 {
+        return 0;
+    }
+    if host.read32(at(body, 0x134)) == NONE {
+        return 0;
+    }
+    let block = host.spare();
+    if !take_pending(host, object, block) {
+        return 0;
+    }
+    host.pull(object, block).await;
+    1
+}
+
 /// `118b80 (object: stack 0)`.
 pub async fn post_update<H: CreatureHost>(host: &mut H, object: u32) {
     let body = host.body(object);
@@ -358,7 +407,7 @@ pub async fn post_update<H: CreatureHost>(host: &mut H, object: u32) {
         update_byte(host, at(body, 0x10a), |f| f | 0x20);
     }
     host.world_position(object, at(s, 0x14)).await;
-    let state = host.state_flag(object).await;
+    let state = state_flag(host, object).await;
     let checked = host.component_check(component).await;
     if checked == 0 && state == 0 && (host.read8(at(body, 0xc0)) >> 6) & 1 != 0 {
         return;

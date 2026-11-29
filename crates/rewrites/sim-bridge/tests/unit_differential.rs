@@ -1738,7 +1738,7 @@ mod creature {
                 c(0xbaf80, 0, &[ECX], &[], &[]),
                 c(0x1ec500, 0, &[EDI], &[], &[]),
                 c(0xb9dd0, 0, &[EAX, ESI], &[], &[]),
-                c(0x118b10, 0, &[EAX], &[], &[]),
+                c(0xb77d0, 1, &[ESI, EAX], &[], &[(Src::Arg(0), 3)]),
                 c(0x1d1c10, 0, &[ESI], &[], &[]),
                 c(0x1e68a0, 10, &[EAX, ECX, BL], &[], &[(Src::Arg(7), 3), (Src::Arg(8), 3)]),
                 c(0x1e5a60, 0, &[EAX, ECX, EBX], &[], &[]),
@@ -1754,7 +1754,6 @@ mod creature {
                         floats(ram, s.regs[ESI], 3, &mut r);
                         0
                     }
-                    0x118b10 => r.pick(&[0, 1, 2]),
                     0x1d1c10 => r.pick(&[0, 0, 1, 0x100]),
                     0x1ec500 => r.pick(&[0, 1]),
                     // The flags byte `+4` into the block it is given.
@@ -1777,6 +1776,15 @@ mod creature {
                 let mut mem = ram.clone();
                 world(&mut mem, &mut r);
                 dress(&mut mem, &mut r);
+                // `118b10` is Rust: the state word, the flag, the held bit
+                // and the pending record it reads (`290190`).
+                put(&mut mem, UNIT_BODY + 0x134, r.pick(&[0, 0, NONE, 5]));
+                put8(&mut mem, UNIT_BODY + 0x144, &[r.pick(&[0x10, 0x10, 0, 0x1f]) as u8]);
+                put8(&mut mem, UNIT_BODY + 0x13a, &0x1e0u16.to_le_bytes());
+                put8(&mut mem, UNIT_BODY + 0x1e0 + 0x57, &[r.pick(&[0, 1, 1]) as u8]);
+                for w in [0x58, 0x5c, 0x60] {
+                    put(&mut mem, UNIT_BODY + 0x1e0 + w, r.next());
+                }
                 case(0x118b80, &f, &[UNIT], Init::default(), Cmp::Skip, &callees, &answer(seed), &mem, &format!("seed {seed}"));
             }
         }
