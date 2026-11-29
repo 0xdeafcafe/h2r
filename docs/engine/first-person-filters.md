@@ -14,16 +14,16 @@ Native only, no switch.
 view axes, then visits each of the two weapon slots. The slot index,
 animation channels, motion and idle timers stay in guest RAM. Calls to
 the animation manager, random-duration helper and first-person pose
-return to the original frame. The bridge installs the body when the
-image exports its entry and all 40 return selectors.
+return to the original frame through runner continuations. The hook
+replaces the guest body (`replaces_guest`, no resume site), so the lift
+leaves `166d75` out.
 
 The body computes each segment on a private CPU with an ordered store
 log. Loads see earlier stores through either guest mapping of the same
 physical bytes. A successful segment commits its stores and CPU before
 the next guest call or return. A fault or unsupported floating-point
-environment leaves the segment's entry state available to its generated
-selector. The individual filter port remains available with the
-animation switch off.
+environment panics by name (`anim <entry>: float at <pc>` or `fault at
+<pc>: <why>`); no guest runs the segment.
 
 Phase 26 (`first_person`, docs/engine/sim-rewrite-tick.md) does not
 enter `166d75`: it runs the same steps as typed Rust,

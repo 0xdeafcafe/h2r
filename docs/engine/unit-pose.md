@@ -42,10 +42,13 @@ call, snapshot or callback can therefore use the guest frame directly.
 
 A trapped or inaccessible memory range, an access that crosses mappings,
 a write into the pose instructions, a full store log, or unsupported
-floating-point state leaves the segment to the lifted entry or its
-original resume selector. This includes an x87 `fpatan` the emulator
-cannot model under directed rounding. If the image lacks a return
-selector, the hook installer leaves the entire pose to the image.
+floating-point state declines the segment, and the body panics by name
+(`anim <entry>: float at <pc>` or `fault at <pc>: <why>`). This includes
+an x87 `fpatan` the emulator cannot model under directed rounding. No guest
+runs the segment. The hook replaces the guest body (`replaces_guest`): a
+call out to the manager continues in a runner continuation
+(`port_callout::finish`) at the return site the segment named, so the
+entry names no resume site and the lift leaves `112070` out.
 
 ## Evidence
 

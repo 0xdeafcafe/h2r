@@ -8,7 +8,6 @@ use runtime::{CpuAbi, ExecCtx, Guest, GuestFault, TransferAbi};
 use std::sync::Arc;
 
 mod manager_arm;
-mod manager_fusion;
 #[cfg(test)]
 mod hs_differential;
 
@@ -17,16 +16,13 @@ pub struct SimNative {
 }
 
 impl SimNative {
-    pub fn new(runtime: &runtime::Runtime) -> Self {
-        runtime.read_dispatch(|d| Self {
-            exported_anim: ANIM_BODIES.iter().copied().filter(|body| {
-                body.replaces_guest()
-                    || (d.has_generated(body.point.base) && body.sites.iter().all(|&pc| d.has_resume(pc)))
-            }).collect(),
-        })
+    /// Every animation body installs: each replaces its guest body
+    /// outright, so none depends on what the image exports.
+    pub fn new(_runtime: &runtime::Runtime) -> Self {
+        Self { exported_anim: ANIM_BODIES.to_vec() }
     }
 
-    /// An image with all animation resume selectors.
+    /// The same plan without a runtime.
     #[cfg(test)]
     pub(crate) fn for_tests() -> Self {
         Self { exported_anim: ANIM_BODIES.to_vec() }
@@ -148,20 +144,6 @@ pub fn outside_counts() -> Vec<(&'static str, u64)> {
     OUTSIDE.lock().unwrap_or_else(|e| e.into_inner()).iter().map(|(&k, &v)| (k, v)).collect()
 }
 
-/// The original at `addr`, for calls a native body declines.
-fn original(cpu: &mut CpuAbi, ctx: &mut ExecCtx, addr: u32) -> Result<TransferAbi, GuestFault> {
-    if let Some(original) = ctx.runtime().resolve_original(addr) {
-        return Ok(original.invoke(cpu, ctx, addr));
-    }
-    let event = ctx.emit(runtime::Event::UnsupportedTarget {
-        pc: cpu.eip,
-        target: addr,
-        kind: runtime::abi::JUMP,
-        route: runtime::abi::ENTRY,
-    });
-    Ok(TransferAbi::fault(event))
-}
-
 /// Animation sampling and pose (docs/engine/sim-rewrite.md), always
 /// installed, and the label of its implementations. The group owns the
 /// channel manager, graph resolve, stream, marker, unit pose, unit aim and
@@ -180,12 +162,14 @@ const ANIM_INVALIDATE: [(&points::Point, &str); 3] = [
     (&points::GAME_STATE_RESTORE, "anim-invalidate-restore"),
 ];
 
+/// How a body runs. Both answer every segment from Rust and continue after
+/// a guest callee through a runner continuation (`port_callout::finish`),
+/// so no body resumes in its own guest text and every body's guest code is
+/// left out of the lift.
 #[derive(Clone, Copy)]
 enum AnimRun {
     Pose(fn(&mut CpuAbi, &mut Guest, u32) -> Result<Option<TransferAbi>, GuestFault>),
     Manager,
-    // Its segments always dispatch. Fusion only indexes Manager rows.
-    ManagerContinuation,
 }
 
 #[derive(Clone, Copy)]
@@ -193,18 +177,6 @@ struct AnimBody {
     point: &'static points::Point,
     sites: &'static [u32],
     run: AnimRun,
-}
-
-impl AnimBody {
-    fn replaces_guest(self) -> bool {
-        self.point.base == points::UNIT_AIM_UPDATE.base
-            || self.point.base == points::FIRST_PERSON_FILTER_UPDATE.base
-            || matches!(self.run, AnimRun::ManagerContinuation)
-    }
-
-    fn hook_sites(self) -> &'static [u32] {
-        if self.replaces_guest() { &[] } else { self.sites }
-    }
 }
 
 const POSE_BODIES: [AnimBody; 3] = [
@@ -225,31 +197,13 @@ const POSE_BODIES: [AnimBody; 3] = [
     },
 ];
 
-// These manager bodies own their callout continuations and can run after
-// the corresponding retail text has been omitted from the lifted image.
-const MANAGER_CONTINUATIONS: &[u32] = &[
-    0xbf600, 0x1234a0, 0x123550, 0x1235b0, 0x123680, 0x1236f0, 0x1237a0, 0x1237e0,
-    0x123970, 0x1239d0, 0x166cd1, 0x166d50, 0x166d62,
-    0x1c6440, 0x1c6470, 0x1c6560, 0x1c68c0, 0x1c69b0, 0x1c6bb0, 0x1c6e30, 0x1c6ea0,
-    0x1c7380, 0x1c73a0, 0x1c7450,
-    0x1cb0d0, 0x1cb3b0, 0x1cb520, 0x1cb5b0, 0x1cb5f0, 0x1cb680, 0x1cb710, 0x1cb9d0, 0x1cbdb0, 0x1cbde0,
-    0x1cc260, 0x1cc2d0, 0x1ccba0, 0x1cd070, 0x1cd4e0, 0x1cd510, 0x1cdf00, 0x1ce110,
-    0x1d9320, 0x1dafc0, 0x1daff0, 0x1db170, 0x1dbc80, 0x1dd4c0, manager::GRAPH_RECORD, 0x1dd7c0, 0x1dd840,
-    0x2963f0,
-    0x279d80, 0x279e40, 0x27a060, 0x27a380,
-];
-
 // A manager row owns its static point. When the hook catalogue already
 // names the entry, use that point's signature and image-map name.
 static ANIM_BODIES: std::sync::LazyLock<Vec<AnimBody>> = std::sync::LazyLock::new(|| {
     POSE_BODIES.into_iter().chain(manager::bodies().map(|body| AnimBody {
         point: points::by_base(body.entry).unwrap_or(&body.point),
         sites: body.sites,
-        run: if manager::arm::ENTRIES.contains(&body.entry) || MANAGER_CONTINUATIONS.contains(&body.entry) {
-            AnimRun::ManagerContinuation
-        } else {
-            AnimRun::Manager
-        },
+        run: AnimRun::Manager,
     })).collect()
 });
 
@@ -270,43 +224,21 @@ fn install_anim(b: &mut Builder, exports: &[AnimBody]) {
     observe_anim_invalidate(b);
 }
 
-/// The pose bodies and manager rows in `exports`.
+/// The pose bodies and manager rows in `exports`. Each replaces its guest
+/// body: the closure never transfers into it, a call out to the guest
+/// continues in a runner continuation, and no resume site is named.
 fn install_anim_bodies(b: &mut Builder, exports: &[AnimBody]) {
-    let fusion = Arc::new(manager_fusion::Fusion::new(exports));
     for &body in exports {
-        let run_fusion = Arc::clone(&fusion);
-        let hook = b.raw()
-            .implement(body.point, ANIM, move |cpu, ctx, pc| {
-                let transfer = match body.run {
-                    AnimRun::Pose(run) => {
-                        assert!(pc == body.point.base || body.hook_sites().contains(&pc));
-                        return run_pose(body, run, cpu, ctx, pc);
-                    }
-                    AnimRun::ManagerContinuation => {
-                        return run_manager(body, cpu, ctx, pc);
-                    }
-                    AnimRun::Manager => {
-                        let available = run_fusion.available(ctx.runtime());
-                        manager::drive(cpu, &mut ctx.memory(), pc, |next| available(next.entry))?
-                    }
-                };
-                match transfer {
-                    Some(transfer) => Ok(transfer),
-                    None => {
-                        let caller = ctx.memory().u32(cpu.esp).ok();
-                        let first_arg = ctx.memory().u32(cpu.esp.wrapping_add(4)).ok();
-                        segment_declined(body.point.name, cpu, pc, caller, first_arg)
-                    }
+        b.raw()
+            .implement(body.point, ANIM, move |cpu, ctx, pc| match body.run {
+                AnimRun::Pose(run) => {
+                    assert_eq!(pc, body.point.base, "{}: entered at {pc:#x}, not its entry", body.point.name);
+                    run_pose(body, run, cpu, ctx, pc)
                 }
+                AnimRun::Manager => run_manager(body, cpu, ctx, pc),
             })
-            .resumes(body.hook_sites())
-            .context_only();
-        if body.replaces_guest() {
-            hook.replaces_guest();
-        } else if matches!(body.run, AnimRun::Manager) {
-            let guard_fusion = Arc::clone(&fusion);
-            hook.optional().when_shared(move |entry| guard_fusion.guard(entry));
-        }
+            .context_only()
+            .replaces_guest();
     }
 }
 
@@ -332,13 +264,10 @@ fn run_pose(
 ) -> Result<TransferAbi, GuestFault> {
     let transfer = run(cpu, &mut ctx.memory(), pc)?;
     if let Some(transfer) = transfer {
-        if body.replaces_guest() {
-            return crate::port_callout::finish(
-                cpu, ctx, transfer, body.sites, body.point.name,
-                move |cpu, ctx, site| run_pose(body, run, cpu, ctx, site),
-            );
-        }
-        return Ok(transfer);
+        return crate::port_callout::finish(
+            cpu, ctx, transfer, body.sites, body.point.name,
+            move |cpu, ctx, site| run_pose(body, run, cpu, ctx, site),
+        );
     }
     let mem = ctx.memory();
     let caller = mem.u32(cpu.esp).ok();
@@ -807,7 +736,8 @@ mod tests {
         }
         let pose = plan.chains[&points::SIM_UNIT_POSE.base].implement.as_ref().unwrap();
         assert_eq!(pose.label, ANIM);
-        assert_eq!(pose.continuation_sites().0, sim::unit::SITES);
+        assert!(pose.replaces_guest());
+        assert!(pose.continuation_sites().0.is_empty());
         // The graph walk is the body's, with no compare hooks.
         let walk = &plan.chains[&points::ANIM_GRAPH_MATRICES.base];
         assert_eq!(walk.implement.as_ref().unwrap().label, ANIM);
@@ -874,14 +804,14 @@ mod tests {
     }
 
     #[test]
-    fn every_animation_entry_and_site_panics_on_a_decline() {
+    fn every_animation_entry_panics_on_a_decline() {
         let (plan, mut ctx) = anim_with_originals();
         let cpu = CpuAbi { mxcsr: 0, ..CpuAbi::default() };
         for body in ANIM_BODIES.iter() {
             let entry = body.point.base;
             let hook = plan.chains[&entry].implement.as_ref().unwrap();
             let hooks::Run::Implement(run) = &hook.run else { unreachable!() };
-            for pc in std::iter::once(entry).chain(body.hook_sites().iter().copied()) {
+            for pc in [entry] {
                 let mut at = cpu;
                 let err = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     let _ = run(&mut at, &mut ctx, pc);
@@ -918,86 +848,38 @@ mod tests {
         }
     }
 
+    /// Every animation entry, the pose bodies and the manager and graph
+    /// rows alike, is replaced outright: marked, with no resume site, and
+    /// installed whatever the image exports (its guest body is left out).
     #[test]
-    fn manager_uses_exported_points_and_owns_the_graph_port() {
-        let graph = manager::bodies().find(|b| b.entry == points::SIM_GRAPH_RESOLVE.base).unwrap();
-        let leaf = manager::bodies()
-            .find(|b| b.sites.is_empty() && points::by_base(b.entry).is_none()
-                && !MANAGER_CONTINUATIONS.contains(&b.entry))
-            .unwrap();
-        let last = *graph.sites.last().unwrap();
-        for have_last in [false, true] {
-            let mut dispatch = runtime::Dispatch::default();
-            for (point, _) in ANIM_INVALIDATE {
-                dispatch.register_generated_rust(point.base, |_, _, _| panic!("registration only")).unwrap();
-            }
-            for entry in [leaf.entry, graph.entry] {
-                dispatch.register_generated_rust(entry, |_, _, _| panic!("registration only")).unwrap();
-            }
-            for &site in graph.sites {
-                if have_last || site != last {
-                    dispatch.register_resume(site, graph.entry, site).unwrap();
-                }
-            }
-            let rt = runtime::Runtime::new(Guest::new(), dispatch);
-            let mut registry = Registry::new(Switches::defaults());
-            registry.add(&SimNative::new(&rt)).unwrap();
-            let mut plan = registry.build(&Base).unwrap();
-            // Only the animation manager is under test: the object bodies,
-            // the hand ports and the effect ports always install but need
-            // their own originals.
-            only_anim(&mut plan);
-            let graph_hook = plan.chains[&graph.entry].implement.as_ref().unwrap();
-            assert_eq!(graph_hook.label, ANIM);
-            assert!(std::ptr::eq(graph_hook.point, &points::SIM_GRAPH_RESOLVE));
-            assert!(graph_hook.replaces_guest());
-            assert!(graph_hook.continuation_sites().0.is_empty());
-            let leaf_hook = plan.chains[&leaf.entry].implement.as_ref().unwrap();
-            assert_eq!(leaf_hook.label, ANIM);
-            assert_eq!(leaf_hook.continuation_sites().0, leaf.sites);
-            for body in ANIM_BODIES.iter().filter(|b| b.point.base != leaf.entry) {
-                assert_eq!(
-                    plan.chains.contains_key(&body.point.base),
-                    body.replaces_guest(),
-                    "{:#x}", body.point.base,
-                );
-            }
-            let installed = plan.install(&rt).unwrap();
-            assert_eq!(installed.off_reason("sim-native"), None);
-            assert!(installed.placed.contains(&leaf.entry));
-            assert!(installed.placed.contains(&graph.entry));
+    fn every_animation_entry_is_replaced_outright() {
+        let mut dispatch = runtime::Dispatch::default();
+        for (point, _) in ANIM_INVALIDATE {
+            dispatch.register_generated_rust(point.base, |_, _, _| panic!("registration only")).unwrap();
         }
-    }
-
-    #[test]
-    fn one_missing_export_only_disables_its_animation_body() {
-        for missing in POSE_BODIES.into_iter().filter(|b| !b.replaces_guest()) {
-            let mut dispatch = runtime::Dispatch::default();
-            for body in POSE_BODIES {
-                if body.replaces_guest() {
-                    continue;
-                }
-                let entry = body.point.base;
-                dispatch.register_generated_rust(entry, |_, _, _| panic!("registration only")).unwrap();
-                for &site in body.sites {
-                    if entry != missing.point.base || site != missing.sites[0] {
-                        dispatch.register_resume(site, entry, site).unwrap();
-                    }
-                }
-            }
-            let rt = runtime::Runtime::new(Guest::new(), dispatch);
-            let mut registry = Registry::new(Switches::defaults());
-            registry.add(&SimNative::new(&rt)).unwrap();
-            registry.add(&crate::sim_physics::NativePhysics).unwrap();
-            let plan = registry.build(&Base).unwrap();
-            assert!(!plan.chains.contains_key(&missing.point.base));
-            for body in POSE_BODIES.into_iter().filter(|b| b.point.base != missing.point.base) {
-                let hook = plan.chains[&body.point.base].implement.as_ref().unwrap();
-                assert_eq!(hook.label, ANIM);
-                assert_eq!(hook.continuation_sites().0, body.hook_sites());
-            }
-            assert!(plan.chains.contains_key(&points::SIM_ANIMATION_STREAM.base));
-            assert!(plan.chains.contains_key(&points::SIM_MARKER_TRANSFORMS.base));
+        for body in ANIM_BODIES.iter() {
+            dispatch.register_generated_rust(body.point.base, |_, _, _| panic!("registration only")).unwrap();
+        }
+        let rt = runtime::Runtime::new(Guest::new(), dispatch);
+        let mut registry = Registry::new(Switches::defaults());
+        registry.add(&SimNative::new(&rt)).unwrap();
+        let mut plan = registry.build(&Base).unwrap();
+        // Only the animation group is under test: the object bodies, the
+        // hand ports and the effect ports always install but need their own
+        // originals.
+        only_anim(&mut plan);
+        for body in ANIM_BODIES.iter() {
+            let hook = plan.chains[&body.point.base].implement.as_ref().unwrap();
+            assert_eq!(hook.label, ANIM, "{:#x}", body.point.base);
+            assert!(hook.replaces_guest(), "{:#x}", body.point.base);
+            assert!(hook.continuation_sites().0.is_empty(), "{:#x}", body.point.base);
+        }
+        let graph = plan.chains[&points::SIM_GRAPH_RESOLVE.base].implement.as_ref().unwrap();
+        assert!(std::ptr::eq(graph.point, &points::SIM_GRAPH_RESOLVE));
+        let installed = plan.install(&rt).unwrap();
+        assert_eq!(installed.off_reason("sim-native"), None);
+        for body in ANIM_BODIES.iter() {
+            assert!(installed.placed.contains(&body.point.base), "{:#x}", body.point.base);
         }
     }
 

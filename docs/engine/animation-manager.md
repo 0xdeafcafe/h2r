@@ -1,7 +1,11 @@
 # Animation channel manager and graph lookup
 
-The phase 1d entries and the unit and first-person manager entry points
-own their Rust continuations.
+Every manager and graph row (113 bodies, with the
+unit pose, aim and first-person filter entries) replaces its guest body
+outright and owns its Rust continuations. The group's hooks
+(`sim_bridge::sim_native`, `install_anim_bodies`) are `replaces_guest`,
+name no resume site and install whatever the image exports: the lift leaves
+every row's body out.
 
 The channel manager selects, advances and blends the channels on a guest
 object. Its entry points and graph helpers are registered by
@@ -63,20 +67,18 @@ against the live channel before calling `1c6560` to commit the frame at
 `+0x1c`. The comparison includes the stack slots holding the saved clip,
 frame intervals, callback arguments and return addresses.
 
-`manager::drive` follows calls, tail jumps and returns between the other
-installed manager bodies while their hooks are enabled and unshared. Each segment
-commits its CPU and ordered stores before entering the next. The channel
+Each segment commits its CPU and ordered stores. A call to a guest callee,
+another manager row included, goes through a runner continuation
+(`port_callout::finish`): the segment's return address is replaced by the
+continuation's token, and the return resumes the same row in Rust at the
+selector the segment named, so no row resumes in guest text. The channel
 and graph records stay in guest RAM across callbacks, including the resource
 request and RNG paths. A callback can replace a channel or change an alias
 before the caller reads it again.
 
-For the manager bodies that use retail selectors, the bridge checks that
-the image exports the entry and each return site. A declined first segment panics
-(`anim <entry>: float at <pc>`, or `anim <entry>: fault at <pc>: <why>`
-with the access the plan refused, from `sim_native::take_decline`). If a
-child declines after its caller commits, the bridge hands the pending
-transfer and the caller's committed frame back to the dispatcher, whose
-hook for the child then panics the same way.
+A declined segment panics (`anim <entry>: float at <pc>`, or `anim <entry>:
+fault at <pc>: <why>` with the access the plan refused, from
+`sim_native::take_decline`); no guest runs it.
 `sim_native::plan` indexes long store logs by physical address so reads
 through guest aliases see pending channel copies.
 
