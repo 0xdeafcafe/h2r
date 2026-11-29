@@ -368,6 +368,9 @@ impl hooks::Feature for LobbyOptions {
         b.calls_guest_slice(crate::lobby_tabs::header::GUEST_CALLS);
         b.calls_guest_slice(GUEST_CALLS);
         b.snapshot(hooks::SnapshotPolicy::Stateless);
+        // The game type picture's own icon for our modes
+        // (docs/game/ui-builder-settings-dialog.md, "The game type picture").
+        crate::game_type_picture::build(b)?;
         if !b.switches().feature("ui-strings", true) {
             return Ok(());
         }
