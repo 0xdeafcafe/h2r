@@ -243,6 +243,13 @@ the window and the API stay one path.
   structure's boxes (`cleared` whether it had any). A paired game gets
   both live as the `collision` row; the save writes the boxes;
   docs/editor/modeling.md, "Interfaces".
+- **BSP areas.** `api/areas.rs`: `area.list` gives each BSP with its
+  clusters and instanced geometry (friendly name, face count, selected,
+  hovered), the click mode and the hovered or selected area's chip;
+  `area.select {target?}` selects and frames an area (none clears; in the
+  geometry mode it opens the area); `area.mode {mode?}` reads or sets
+  `objects` or `geometry`; `area.hover {origin, dir}` is the hover a ray
+  makes. docs/editor/modeling.md, "Picking an area".
 - **Textures (studio-modeling slices 5 and 6).** `api/bitmaps.rs`:
   `bitmap.list {name?}` gives the map's bitmap tags and their images;
   `bitmap.read` one bitmap's images (size, format, mips, write class)

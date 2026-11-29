@@ -35,6 +35,7 @@
 //!   ([`GeometrySession::live_collision`]), and the save without it
 //!   ([`GeometrySession::changes_live`]).
 
+pub mod areas;
 pub mod coll_target;
 mod grow;
 mod import;

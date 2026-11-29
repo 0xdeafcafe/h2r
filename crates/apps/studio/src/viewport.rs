@@ -8,6 +8,7 @@
 //! a new entry where the cursor meets the level.
 pub(crate) mod area;
 pub(crate) mod cinematics;
+pub(crate) mod bsp_area;
 pub(crate) mod mirror;
 pub(crate) mod nav;
 pub(crate) mod placing;
@@ -536,6 +537,8 @@ impl ViewportView {
         // Edit mode's wire, selection and normals over the level.
         let drawn_by = *app.session.camera();
         self.mesh_overlay(ui, app, GizmoSurface::Viewport, &drawn_by, origin, size);
+        // The hovered and the selected BSP area, in the geometry mode.
+        self.area_overlay(ui, app, &drawn_by, origin, size);
         let (over_gizmo, using_gizmo) = (
             over_gizmo || over_area || over_brush,
             using_gizmo || using_area || using_brush,
@@ -638,7 +641,8 @@ impl ViewportView {
         // placement, else the surface. An armed tool takes the click
         // instead.
         // In edit mode it selects the loop under the cursor.
-        if double && !self.tool_armed() && !editing_mesh {
+        let objects = app.areas.mode == crate::app::bsp_areas::AreaMode::Objects;
+        if double && !self.tool_armed() && !editing_mesh && objects {
             self.focus_at(app, &ray, &live.linked, actions);
             return;
         }
@@ -706,7 +710,9 @@ impl ViewportView {
         if let Some(r) = self.camera_point_gizmo(ui, app, origin, size, &view, &proj) {
             return r;
         }
-        let shown = app.session.selected().is_some_and(|(kind, i)| {
+        // The geometry mode has no placement gizmo: only edit mode's own.
+        let objects = app.areas.mode == crate::app::bsp_areas::AreaMode::Objects;
+        let shown = objects && app.session.selected().is_some_and(|(kind, i)| {
             app.layers.placement(kind) && (app.layers.visible(LayerId::Markers)
                 || (app.layers.visible(LayerId::Objects) && !linked.contains(&(kind, i))
                     && app.session.markers().iter().find(|m| (m.block, m.index) == (kind, i))

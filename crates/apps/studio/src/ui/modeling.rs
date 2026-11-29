@@ -60,6 +60,7 @@ pub fn section(ui: &Ui, app: &mut App, st: &mut ModelingPanel, gpu: &mut crate::
     if !ui.collapsing_header("Modeling##modeling", TreeNodeFlags::NONE) {
         return;
     }
+    super::areas::picker(ui, app, "inspector", actions);
     st.physics.draw(ui, app, actions);
     let rev = app.session.world_rev();
     if st.targets.as_ref().is_some_and(|(r, _)| *r != rev) {

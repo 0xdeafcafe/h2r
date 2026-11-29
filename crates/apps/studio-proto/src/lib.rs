@@ -388,6 +388,11 @@ pub mod method {
     // Forge block-out pieces (docs/game/forge-blockout.md, "Interfaces").
     pub const BLOCKOUT_RENDER: &str = "blockout.render";
     pub const BLOCKOUT_DESCRIBE: &str = "blockout.describe";
+    // Picking a BSP area (docs/editor/modeling.md, "Picking an area").
+    pub const AREA_LIST: &str = "area.list";
+    pub const AREA_SELECT: &str = "area.select";
+    pub const AREA_MODE: &str = "area.mode";
+    pub const AREA_HOVER: &str = "area.hover";
     pub const GEOMETRY_LIST: &str = "geometry.list";
     pub const GEOMETRY_OPEN: &str = "geometry.open";
     pub const GEOMETRY_CLOSE: &str = "geometry.close";

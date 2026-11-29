@@ -7,6 +7,7 @@
 use dear_imgui_rs::{SliderFlags, StyleColor, StyleVar, Ui};
 
 use super::layers;
+use crate::app::bsp_areas::{AreaAction, AreaMode};
 use crate::app::{Action, App};
 use crate::camera::{MAX_SPEED, MIN_SPEED};
 use crate::play::{Play, presence::CameraMode};
@@ -17,6 +18,10 @@ use crate::viewport::{ANGLE_STEPS, GRID_STEPS, GizmoOp, ViewportView};
 /// One button of the row, in the row's order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Tool {
+    /// What a click does: move objects, or pick a BSP area and edit its
+    /// geometry (`app::bsp_areas`). The active one is the accent button.
+    Objects,
+    Geometry,
     Move,
     Rotate,
     Scale,
@@ -38,6 +43,7 @@ enum Tool {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Group {
+    Mode,
     Transform,
     Snap,
     Place,
@@ -45,7 +51,9 @@ enum Group {
 }
 
 impl Tool {
-    const ALL: [Tool; 17] = [
+    const ALL: [Tool; 19] = [
+        Tool::Objects,
+        Tool::Geometry,
         Tool::Move,
         Tool::Rotate,
         Tool::Scale,
@@ -67,10 +75,11 @@ impl Tool {
 
     /// How many of [`Self::ALL`], from its start, edit the level: the ones
     /// the Game panel's picture has too.
-    const EDITING: usize = 11;
+    const EDITING: usize = 13;
 
     fn group(self) -> Group {
         match self {
+            Tool::Objects | Tool::Geometry => Group::Mode,
             Tool::Move | Tool::Rotate | Tool::Scale | Tool::Axes => Group::Transform,
             Tool::Snap | Tool::Options => Group::Snap,
             Tool::Place | Tool::Volume | Tool::Delete | Tool::Duplicate => Group::Place,
@@ -87,6 +96,8 @@ impl Tool {
     /// The tool's name beside its button in the overflow list.
     fn title(self) -> &'static str {
         match self {
+            Tool::Objects => "Move objects",
+            Tool::Geometry => "Edit area geometry",
             Tool::Move => "Move",
             Tool::Rotate => "Rotate",
             Tool::Scale => "Scale",
@@ -221,6 +232,14 @@ fn draw_tool(
     tool: Tool,
 ) {
     match tool {
+        Tool::Objects | Tool::Geometry => {
+            let mode = if tool == Tool::Objects { AreaMode::Objects } else { AreaMode::Geometry };
+            let glyph = if tool == Tool::Objects { icon::MOVE } else { icon::BOX };
+            let on = app.areas.mode == mode;
+            if button(ui, hint, glyph, mode.hint(), on) && !on {
+                actions.push(Action::Area(AreaAction::Mode(mode)));
+            }
+        }
         Tool::Move => gizmo(ui, viewport, hint, GizmoOp::Translate, icon::MOVE, "Move (W)"),
         Tool::Rotate => gizmo(ui, viewport, hint, GizmoOp::Rotate, icon::ROTATE, "Rotate (E)"),
         Tool::Scale => gizmo(ui, viewport, hint, GizmoOp::Scale, icon::MAXIMIZE, "Scale (R)"),

@@ -836,6 +836,35 @@ pages open read-only.
 
 ## The tools in the window
 
+### Picking an area
+
+Which cluster or instanced geometry to edit is one choice with one
+picture of it. The state is `app/bsp_areas.rs` (`App::areas`); the names,
+the list, the hover pick and the outline are
+`geometry_edit::areas`.
+
+| What | How |
+|---|---|
+| Mode | The toolbar's **Objects** and **Geometry** buttons, the active one in the accent. **Objects** (default): a click picks a placement and the gizmo moves it. **Geometry**: a click picks the area under the cursor and opens it in edit mode; the placement gizmo and double-click focus stand down. `geometry.open` of a cluster or instanced definition is the geometry mode on it |
+| Hover | Geometry mode, nothing open: the one area under the cursor (the nearest cluster triangle, either side) gets one thin outline, the convex hull of its projected vertices, and a one-line chip at the cursor: `Cluster 12 · BSP foundation_a` |
+| Selected | A solid outline, and `Selected: Cluster 12 · BSP foundation_a` along the viewport's bottom. Nothing else is boxed |
+| Picker | **BSP areas** in the Outliner and in the Inspector's Modeling section: each BSP with its faces, then its clusters and instanced geometry as `Cluster 12 · 340 faces`. A row selects the area and frames the camera on it (the centre of its bounds, the camera's yaw and pitch kept); in the geometry mode it also opens it, and the area open before leaves edit mode with its edits kept |
+| Leaving | **Objects** closes the open area (edits stay) and keeps the pick; Tab does the same in edit mode |
+
+The cluster triangles that hover picks are read once a map, the first time
+the geometry mode hovers (`geometry_edit::areas::read_areas`); the list is
+the Modeling targets' (`geometry_edit::list`) grouped by BSP. Cluster
+bounds and portals are not drawn in the viewport; nothing there is
+boxed but the hovered and the selected area.
+
+The agent API answers `area.list` (the picker's rows, mode, selection,
+hover and chip), `area.select {target?}` (none clears), `area.mode
+{mode?}` (`objects`, `geometry`) and `area.hover {origin, dir}` (the
+hover a ray makes, with its chip and distance), in `api/areas.rs`; select
+and mode are `Action::Area` (`app/bsp_areas.rs`), as the window's clicks
+are. Tests: `api/tests/areas_tests.rs`, and the naming, grouping, hover and
+outline in `geometry-edit/src/areas.rs`.
+
 - **Modeling** (`ToolKind::Modeling`). The outliner lists the map's
   targets: the structure BSPs with their clusters and instanced
   geometry, then models by object (object, `hlmt`, `mode`, `coll`,
