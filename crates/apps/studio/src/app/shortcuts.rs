@@ -229,8 +229,8 @@ pub enum Command {
     GizmoRotate,
     GizmoScale,
     LocalAxes,
-    /// A scope of the scope bar, by its index.
-    Scope(u8),
+    /// The Home tab.
+    Home,
     NavBack,
     NavForward,
     PreviewInGame,
@@ -286,11 +286,7 @@ pub const TABLE: &[Shortcut] = &[
     shell(shift_cmd("Z"), X::Global, C::Redo, "Redo"),
     shell(cmd("Y"), X::Global, C::Redo, "Redo"),
     shell(cmd("F"), X::Global, C::Find, "Search the focused panel"),
-    shell(cmd("1"), X::Global, C::Scope(0), "Project"),
-    shell(cmd("2"), X::Global, C::Scope(1), "Level"),
-    shell(cmd("3"), X::Global, C::Scope(2), "Engine"),
-    shell(cmd("4"), X::Global, C::Scope(3), "Disc"),
-    shell(cmd("5"), X::Global, C::Scope(4), "Package"),
+    shell(cmd("1"), X::Global, C::Home, "Home"),
     shell(cmd("Enter"), X::Global, C::PreviewInGame, "Preview in game"),
     panel(key("F5"), X::Global, "Play"),
     panel(shift("F5"), X::Global, "Stop the game"),

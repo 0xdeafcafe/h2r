@@ -21,11 +21,13 @@
 //! Undo and Redo buttons, and the Cmd+Z of the window, run the same two
 //! (docs/editor/studio-flow.md, "Shared patterns").
 //!
-//! The tabs are grouped by [`Scope`]: the scope bar shows one scope's
-//! tabs and panels at a time, each scope keeps the document it had in
-//! front ([`ScopeState`]), and a command that brings a document of
-//! another scope forward moves the window to it ([`App::set_scope`],
-//! `shell.scope`).
+//! One strip holds every tab, with **Home** first: it is not a document
+//! and cannot close ([`App::home_front`], [`App::show_home`],
+//! `shell.front`). The tab in front picks the window's layout through
+//! [`Scope`], a private mapping from the front tab to a dock layout:
+//! `sync_scope` sets it after every command, and each layout keeps the
+//! document it had in front ([`ScopeState`]). Nothing in the UI or the
+//! agent API sets it.
 //!
 //! [`Action::OpenDoc`]: super::Action::OpenDoc
 //! [`Action::FocusDoc`]: super::Action::FocusDoc
@@ -37,7 +39,6 @@ use map::TagId;
 use serde_json::{Value, json};
 
 use super::kinds::{self, Editor};
-pub use super::navigation::{Crumb, CrumbTo};
 use super::textures::BitmapAction;
 use super::{Action, App, Pick, TagAction, ToolKind};
 
@@ -183,14 +184,14 @@ impl From<ToolKind> for Surface {
     }
 }
 
-/// A scope of the window (docs/editor/studio-redesign.md, "The shell"):
-/// what the scope bar switches between. Each has its own dock layout and
-/// keeps the document it had in front and the tool that showed it while
-/// another scope is shown ([`ScopeState`]).
+/// The layout the tab in front picks (docs/editor/studio-redesign.md, "The
+/// shell"). Each has its own dock layout and keeps the document it had in
+/// front and the tool that showed it while another is shown
+/// ([`ScopeState`]). Project is the layout of the Home tab.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Scope {
-    /// What is being made: the levels and the packages. No document of
-    /// its own; it is where the window starts.
+    /// Home: the levels and the packages. No document of its own; it is
+    /// where the window starts.
     Project,
     /// One level: its placements, its scripts, its bitmaps and its Forge
     /// variants.
@@ -204,7 +205,7 @@ pub enum Scope {
 }
 
 impl Scope {
-    /// The scopes in the order of the scope bar and of Cmd+1 to Cmd+5.
+    /// Every layout, Home's first.
     pub const ALL: [Scope; 5] = [
         Scope::Project,
         Scope::Level,
@@ -213,7 +214,7 @@ impl Scope {
         Scope::Package,
     ];
 
-    /// The name `shell.scope` takes and answers.
+    /// The layout's name, as `shell.tabs` answers it.
     pub fn id(self) -> &'static str {
         match self {
             Scope::Project => "project",
@@ -224,7 +225,7 @@ impl Scope {
         }
     }
 
-    /// The scope bar's label.
+    /// The layout's title.
     pub fn title(self) -> &'static str {
         match self {
             Scope::Project => "Project",
@@ -233,11 +234,6 @@ impl Scope {
             Scope::Disc => "Disc",
             Scope::Package => "Package",
         }
-    }
-
-    /// The scope [`Self::id`] names.
-    pub fn parse(id: &str) -> Option<Scope> {
-        Scope::ALL.into_iter().find(|s| s.id() == id)
     }
 
     /// Its place in [`Self::ALL`].
@@ -735,7 +731,19 @@ impl App {
         self.sync_scope();
     }
 
-    /// The scope shown.
+    /// The Home tab is in front: the window shows the levels, and no
+    /// document tab is in front.
+    pub fn home_front(&self) -> bool {
+        self.tabs.scopes.shown == Scope::Project
+    }
+
+    /// [`super::Action::ShowHome`]: bring the Home tab forward. The
+    /// documents stay open and keep what they had in front.
+    pub(super) fn show_home(&mut self) {
+        self.set_scope(Scope::Project);
+    }
+
+    /// The layout shown.
     pub fn scope(&self) -> Scope {
         self.tabs.scopes.shown
     }
@@ -795,13 +803,15 @@ impl App {
         }
     }
 
-    /// Show a scope: the scope bar's buttons, Cmd+1 to Cmd+5 and
-    /// `shell.scope`. The scope left keeps its front document and tool;
+    /// Show a layout. The window follows the tab in front on its own
+    /// ([`Self::sync_scope`]); this is for the commands that bring a panel
+    /// of another layout forward (`app::commands::panels`) and for Home
+    /// ([`Self::show_home`]). The scope left keeps its front document and tool;
     /// the one shown brings back its own: the document it had in front if
     /// its tab is still open, else its newest tab, else the tool it last
     /// showed (its home tool the first time). Project shows its home and
     /// leaves the documents as they are. No document closes.
-    pub fn set_scope(&mut self, scope: Scope) {
+    pub(crate) fn set_scope(&mut self, scope: Scope) {
         self.sync_tabs();
         if scope == self.scope() {
             return;
@@ -1182,7 +1192,7 @@ impl App {
             "dirty": self.doc_dirty(doc),
             "can_undo": can_undo,
             "can_redo": can_redo,
-            "front": self.tabs.front() == Some(doc),
+            "front": self.tabs.front() == Some(doc) && !self.home_front(),
         });
         if let Some(source) = self.source_asset(doc) {
             v["badge"] = json!(format!("new in {}", source.package));

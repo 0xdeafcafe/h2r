@@ -6,13 +6,13 @@ fn list_and_run_the_registered_method_with_typed_arguments() {
     let dir = Temp::new("command-method");
     let mut app = app(&dir);
     let mut api = Api::new();
-    let search = json!({"query":"> shell.scope"});
+    let search = json!({"query":"> shell.front"});
     let rows = call(&mut api, &mut app, m::COMMAND_LIST, search.clone());
     let row = rows["entries"]
         .as_array()
         .unwrap()
         .iter()
-        .find(|r| r["id"] == "method:shell.scope")
+        .find(|r| r["id"] == "method:shell.front")
         .unwrap();
     assert!(row["enabled"].as_bool().unwrap());
     assert!(
@@ -20,19 +20,19 @@ fn list_and_run_the_registered_method_with_typed_arguments() {
             .as_array()
             .unwrap()
             .iter()
-            .any(|f| f["name"] == "scope" && f["required"] == false)
+            .any(|f| f["name"] == "tab" && f["required"] == false)
     );
     let run = |args: Value| json!({"query":search["query"], "id":row["id"], "params":args});
-    let invalid = api.call(&mut app, m::COMMAND_RUN, run(json!({"scope":"missing"})));
+    let invalid = api.call(&mut app, m::COMMAND_RUN, run(json!({"tab":"missing"})));
     assert_eq!(code_of(invalid), code::INVALID_PARAMS);
     let result = call(
         &mut api,
         &mut app,
         m::COMMAND_RUN,
-        run(json!({"scope":"disc"})),
+        run(json!({"tab":"home"})),
     );
-    assert_eq!(result["result"]["scope"], "disc");
-    assert_eq!(app.scope().id(), "disc");
+    assert_eq!(result["result"]["front"], "home");
+    assert!(app.home_front());
 }
 
 #[test]

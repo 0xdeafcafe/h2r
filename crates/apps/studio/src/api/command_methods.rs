@@ -91,7 +91,7 @@ mod tests {
             (m::HUD_READ, true),
             (m::DISC_SEARCH, true),
             (m::VIEW_CAMERA, true),
-            (m::SHELL_SCOPE, true),
+            (m::SHELL_FRONT, true),
             (m::TAG_USES, true),
             (m::ASSET_WHERE_USED, true),
             (m::METHODS, false),

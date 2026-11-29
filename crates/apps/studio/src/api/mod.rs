@@ -500,16 +500,16 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::SHELL_TABS,
-        "The document tabs in order and the one in front: each tab's id (what doc.* takes), kind, title, the tool it shows in, its editor for a tag, dirty, and its own undo and redo",
+        "The document tabs in order and the one in front (null, with home true, when the Home tab is in front): each tab's id (what doc.* takes), kind, title, the tool it shows in, its editor for a tag, dirty, and its own undo and redo",
         "{}",
-        r#"{"front":"string|null","tool":"string","scope":"string","tabs":"[{doc,kind,title,tool,dirty,can_undo,can_redo,front,editor?,id?,group?,map?}]"}"#,
+        r#"{"front":"string|null","home":"boolean","tool":"string","scope":"string","tabs":"[{doc,kind,title,tool,dirty,can_undo,can_redo,front,editor?,id?,group?,map?}]"}"#,
         "null",
     ),
     def(
-        m::SHELL_SCOPE,
-        "The scope the window shows (project, level, engine, disc or package) and what each scope keeps: the document it had in front, its tool and its tabs. With scope, show that one first, as its scope bar button and Cmd+1 to Cmd+5 do: it brings back the document it had in front, and no document closes. A command that brings a document of another scope forward (shell.open, shell.focus) moves the scope with it",
-        r#"{"scope?":"string (project, level, engine, disc or package)"}"#,
-        r#"{"scope":"string","front":"string|null","tool":"string","breadcrumb":"[string]","scopes":"[{id,title,shortcut,shown,front,tool,tabs}]"}"#,
+        m::SHELL_FRONT,
+        "The tab in front, `home` or a document tab's id, and the tabs in strip order (`home` first). With tab, bring that one forward as a click on it does: `home` shows the levels and the packages and leaves every document open; a document id shows it in its editor, as shell.focus does. The front tab picks the window's layout (`scope`, read only: no call sets it)",
+        r#"{"tab?":"string (home, or a document tab's id)"}"#,
+        r#"{"front":"string","home":"boolean","scope":"string","tool":"string","tabs":"[string]"}"#,
         "null",
     ),
     def(
@@ -825,7 +825,7 @@ pub const METHODS: &[MethodDef] = &[
         "Run a command.list entry by id in its query and mode. Pass the form fields in params.",
         r#"{"id":"string","query":"string","mode?":"all|open","params?":"object"}"#,
         r#"{"result":"the target method's reply or the action log"}"#,
-        r#"{"id":"method:shell.scope","query":">shell.scope","params":{"scope":"disc"}}"#,
+        r#"{"id":"method:shell.front","query":">shell.front","params":{"tab":"home"}}"#,
     ),
     def(
         m::SHELL_PANEL,

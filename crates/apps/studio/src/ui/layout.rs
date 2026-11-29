@@ -167,26 +167,21 @@ impl Keys {
     /// | left +----------------+ right     |
     /// |      | under (Game)   |           |
     /// +------+----------------+-----------+
-    /// | bottom (Review, Chat, Log, Problems; in |
-    /// | Level Cinematics and Pending too) |
+    /// | bottom (Console, Log, Problems)   |
     /// +-----------------------------------+
     /// ```
     pub fn layout(&self, scope: Scope) -> DockLayout {
         let p = self.panels(scope);
         let engine = [&self.variants, &self.playlists, &self.screens, &self.hud];
-        // Level's bottom node has the cinematics and the pending edits too.
-        let bottom = match scope {
-            Scope::Level => {
-                vec![&self.cinematics, &p.pending_edits, &p.review, &p.chat, &p.log, &p.problems]
-            }
-            _ => vec![&p.review, &p.chat, &p.log, &p.problems],
-        };
+        // The bottom drawer holds the Console, the Log and the Problems;
+        // Review and Chat float (View shows them).
+        let bottom = vec![&p.log, &p.problems];
         let (left, centre, under, right): (Vec<_>, Vec<_>, Vec<_>, Vec<_>) = match scope {
             Scope::Project => (vec![&p.browser], vec![&self.home], vec![], vec![]),
             Scope::Level => (
                 vec![&self.textures.list, &p.browser, &self.scripts, &self.outliner],
                 vec![&self.forge_variant, &self.textures.center, &p.viewport],
-                vec![&self.playtest, &p.game],
+                vec![&self.playtest, &self.cinematics, &p.pending_edits, &p.game],
                 vec![&self.textures.inspector, &p.inspector],
             ),
             Scope::Engine => (
@@ -236,14 +231,11 @@ impl Keys {
         let p = self.panels(scope);
         match scope {
             Scope::Level => {
-                seed(&p.log, [&self.cinematics, &p.pending_edits]);
-                seed(&self.playtest, [&p.game]);
+                seed(&self.playtest, [&p.game, &self.cinematics, &p.pending_edits]);
             }
             Scope::Engine | Scope::Disc => seed(&p.game, [&p.pending_edits]),
             Scope::Project | Scope::Package => {}
         }
-        // Every scope has the Review and Chat panels, beside its log.
-        seed(&p.log, [&p.review, &p.chat]);
     }
 }
 

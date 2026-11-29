@@ -22,6 +22,21 @@ use super::game_view::GameViewUi;
 
 const LINK_POPUP: &str = "##game-link-popup";
 const MODE_POPUP: &str = "Start mode";
+const TAB_MENU: &str = "##game-tab-menu";
+
+/// Why **Pop out** is off: one OS window a panel is Dear ImGui's
+/// multi-viewport mode, and `lib.rs` turns on docking only.
+const POP_OUT_WHY: &str = "Needs one OS window a panel (Dear ImGui viewports), which this build does not turn on";
+
+/// The Game view's **Pop out** menu item, disabled with its reason
+/// beside it (docs/editor/studio-redesign.md, "The shell").
+pub(super) fn pop_out_item(ui: &Ui) {
+    let off = ui.begin_disabled_with_cond(true);
+    ui.menu_item("Pop out");
+    drop(off);
+    ui.text_disabled("  Needs viewports, not enabled");
+    ui.set_item_tooltip(POP_OUT_WHY);
+}
 
 /// The panel's state around [`Play`].
 pub struct PlayUi {
@@ -251,6 +266,13 @@ impl PlayUi {
         hint: &mut Option<String>,
     ) {
         ui.window(key).build(|| {
+            // The tab's menu: a right click in the panel.
+            if ui.is_window_hovered() && ui.is_mouse_clicked(dear_imgui_rs::MouseButton::Right) {
+                ui.open_popup(TAB_MENU);
+            }
+            if let Some(_menu) = ui.begin_popup(TAB_MENU) {
+                pop_out_item(ui);
+            }
             let view = self.play.displayed_link(app);
             self.pill(ui, app, &view, false);
             // No game, one connecting, or edits it is not taking.

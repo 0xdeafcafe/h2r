@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use tags::registry::Registry;
 
 use super::kinds;
-use super::shell::{CrumbTo, Scope, ScopeState, tool_for};
+use super::shell::{Scope, ScopeState, tool_for};
 use super::tag_api::set_field;
 use super::tag_tests::{self, weap_id};
 use super::*;
@@ -632,7 +632,7 @@ fn tabs_of(app: &App, scope: Scope) -> Vec<Doc> {
 }
 
 /// Every tool has a scope, each scope's home tool is its own, and the ids
-/// `shell.scope` takes name the five scopes in the scope bar's order.
+/// name the five layouts.
 #[test]
 fn every_tool_has_a_scope_and_every_scope_an_id() {
     for tool in ToolKind::ALL.into_iter().chain([ToolKind::Package]) {
@@ -648,7 +648,6 @@ fn every_tool_has_a_scope_and_every_scope_an_id() {
     assert_eq!(Scope::of_tool(ToolKind::Package), Scope::Package);
     for (i, scope) in Scope::ALL.into_iter().enumerate() {
         assert_eq!(scope.index(), i);
-        assert_eq!(Scope::parse(scope.id()), Some(scope));
         match scope.home_tool() {
             Some(tool) => assert_eq!(Scope::of_tool(tool), scope),
             None => assert_eq!(scope, Scope::Project),
@@ -656,7 +655,6 @@ fn every_tool_has_a_scope_and_every_scope_an_id() {
     }
     let ids: Vec<&str> = Scope::ALL.into_iter().map(Scope::id).collect();
     assert_eq!(ids, ["project", "level", "engine", "disc", "package"]);
-    assert_eq!(Scope::parse("Level"), None);
 }
 
 /// The window starts in Project with nothing open, and a level that opens
@@ -779,63 +777,32 @@ fn a_scope_without_a_document_keeps_the_tool_it_showed() {
     assert_eq!((scope, tool), (Scope::Disc, ToolKind::Tags));
 }
 
-/// The breadcrumb is the way down from the project to the document in
-/// front; its last segment goes nowhere, and a segment above goes up.
+/// Home is a tab of its own: in front it shows Project's layout and
+/// leaves every document open, and a focus on a document leaves it, also
+/// for the one that was in front before.
 #[test]
-fn the_breadcrumb_leads_from_the_project_to_the_front_document() {
-    let dir = Temp::new("scope-crumbs");
+fn the_home_tab_shows_the_levels_and_leaves_the_documents_open() {
+    let dir = Temp::new("home-tab");
     let mut app = level_app(&dir.0);
     let kit = Doc::Tag(kit_id());
-    assert_eq!(shown(&mut app).0, Scope::Level);
-    let texts = |app: &App| -> Vec<String> {
-        app.breadcrumb(Some("Pogo pack")).into_iter().map(|c| c.text).collect()
-    };
-    assert_eq!(texts(&app), ["Pogo pack", "example"]);
-    let level = app.breadcrumb(None);
-    assert_eq!(level[0].text, "Project");
-    assert_eq!(level[0].to, Some(CrumbTo::Scope(Scope::Project)));
-    assert_eq!(level[1].to, None);
-
+    assert!(!app.home_front());
     app.dispatch(Action::OpenDoc(kit));
     assert_eq!(shown(&mut app).0, Scope::Disc);
-    let disc = app.breadcrumb(Some("Pogo pack"));
-    let title = app.doc_title(kit);
-    assert_eq!(
-        disc.iter().map(|c| c.text.as_str()).collect::<Vec<_>>(),
-        ["Disc", "example", title.as_str()]
-    );
-    assert_eq!(disc[2].to, None);
 
-    // Up: the first segment is the scope's own; from Level it is Project.
-    app.set_scope(Scope::Level);
-    app.follow_crumb(CrumbTo::Scope(Scope::Project));
+    app.dispatch(Action::ShowHome);
+    assert!(app.home_front());
     assert_eq!(shown(&mut app).0, Scope::Project);
-    assert_eq!(texts(&app), ["Pogo pack"]);
-    app.follow_crumb(CrumbTo::Doc(kit));
-    assert_eq!(shown(&mut app), (Scope::Disc, Some(kit), ToolKind::Tags));
-}
+    assert_eq!(app.tabs().len(), 2);
+    let tab = app.tabs().iter().find(|t| t.doc == kit).unwrap();
+    assert_eq!(app.tab_json(tab)["front"], false);
 
-/// The bar draws the breadcrumb less what its buttons already say: the
-/// scope's own name, `Project`, and in Level the level the button names.
-#[test]
-fn the_shown_breadcrumb_drops_what_the_scope_bar_says() {
-    let dir = Temp::new("scope-shown-crumbs");
-    let mut app = level_app(&dir.0);
-    let kit = Doc::Tag(kit_id());
-    assert_eq!(shown(&mut app).0, Scope::Level);
-    let texts = |app: &App, project: Option<&str>| -> Vec<String> {
-        app.shown_breadcrumb(project).into_iter().map(|c| c.text).collect()
-    };
-    // Level: its button names the level, so only the project is left.
-    assert_eq!(texts(&app, Some("Pogo pack")), ["Pogo pack"]);
-    assert!(texts(&app, None).is_empty());
-    assert_eq!(app.shown_breadcrumb(Some("Pogo pack"))[0].to, None);
-    // Disc: the scope's name goes, the disc and the document stay.
-    app.dispatch(Action::OpenDoc(kit));
-    assert_eq!(shown(&mut app).0, Scope::Disc);
-    let title = app.doc_title(kit);
-    assert_eq!(texts(&app, Some("Pogo pack")), ["example", title.as_str()]);
-    // Project with no name: nothing repeats the button.
-    app.set_scope(Scope::Project);
-    assert!(texts(&app, None).is_empty());
+    // Home again changes nothing.
+    app.dispatch(Action::ShowHome);
+    assert!(app.home_front());
+    assert_eq!(app.tabs().len(), 2);
+
+    // The document that was in front before comes back with its layout.
+    app.dispatch(Action::FocusDoc(kit));
+    assert!(!app.home_front());
+    assert_eq!(shown(&mut app), (Scope::Disc, Some(kit), ToolKind::Tags));
 }

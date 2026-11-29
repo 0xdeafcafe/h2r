@@ -191,5 +191,7 @@ impl Studio {
                 self.window_menu_item(ui, app, item, actions);
             }
         }
+        ui.separator();
+        super::play::pop_out_item(ui);
     }
 }
