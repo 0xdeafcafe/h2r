@@ -46,6 +46,8 @@ Rust-owned data, so Theater steps particles with no guest running.
 | `table.rs` | the three datum arrays | `ParticleTable`: three pools with retail's salted handles, `import` and `scatter` for the guest's arrays, and `ParticleStore`, the world's `kind::PARTICLES` section |
 | `update.rs` | `PARTICLE_SYSTEM_UPDATE` `247140` | one emitter's particles a tick: age, wrap or expire, rest test, motion, death, unlink and bounds, in retail's order |
 | `birth.rs` | `PARTICLE_BIRTH` `247950` (data half), `247470`'s accumulator loop | slot, head link, flags, variant and four 16-bit draws; lifespan and spin; whole births owed |
+| `shape.rs` | `PARTICLE_BIRTH`'s shape stage `249170`, the property sampler `246cd0` | rate, spin, position and direction of a newborn from one of ten shapes, over a `Retail` address space |
+| `inputs.rs` | `173ba0`, `248df0` | the values a property reads (age, draws, place, colour, clock, effect datum, fraction, alpha byte), for each bit of a mask |
 | `stepper.rs` | | `Stepper::start(env, effect, place, seed)`, `tick(env)` at the fixed 30 Hz and `read()` for the native particle stage |
 
 Every float in the update is one SSE scalar op on the `simd` model under
@@ -63,13 +65,43 @@ straight run made. The draws are retail's LCG, `seed * 0x19660d +
 
 What the tags decide is the stepper's `Env`: the systems of an effect, each
 emitter's rate, lifespan and spin, and `finish_birth`, which stands for the
-shape stage `249170` and the rest of `247950` (properties `173ba0`,
-placement, attachments, birth event). Those, and the emitter step `247470`,
-are not ported as typed code; an effect tag the `Env` does not answer is a
-named gap (`Stepper::gaps`) and starts nothing. The guest-backed world does
-not attach `ParticleStore`: the guest particle ports still read the guest's
-arrays, and `ParticleTable::import` and `scatter` are the bridge for when
-they read the table instead.
+placement, attachments and birth event of `247950` and the emitter step
+`247470`. An effect tag the `Env` does not answer is a named gap
+(`Stepper::gaps`) and starts nothing. The guest-backed world does not attach
+`ParticleStore`: the guest particle ports still read the guest's arrays, and
+`ParticleTable::import` and `scatter` are the bridge for when they read the
+table instead.
+
+### Birth: the shape stage
+
+`shape::shape(retail, particle, params, inputs, stream)` is `249170`: the
+particle's rate and spin from the properties at `params + 0x18` and `+ 0x38`,
+then one of ten shapes (`[params + 0x78]`) writes its position and direction
+from draws of the birth stream; the direction is scaled to unit length by
+`rsqrtss` and then by the speed property (`+ 0x28`). The x87 steps (the draw
+scaling, `fsin`, `fcos`, the products) go through `x87::abi` under the game's
+control word; the SSE steps keep retail's operand order. Properties are sampled
+by `shape::sample` (`246cd0`): a tag function through
+`sim_objects::functions::curve::evaluate`, the min and max range, and the add
+or multiply of another input. A function of kind 9 or 10, or an operand off
+the curve kernel's fast path, is a named panic.
+
+`Retail` is the address space the stage reads: the unit-vector table
+(`0x4417f0`), the curve tables and constants of the image, the property
+records and their function blobs. The caller maps it, so Rust-owned tag data
+and the retail image answer through one trait. Shapes 6 and 7 take two floats
+(`Inputs::basis`) from the effect datum or the default pair; the caller
+resolves them.
+
+`inputs::evaluate(retail, mask, records, out)` is `173ba0`: each set bit
+computes `inputs::input` (`248df0`) into `out[bit]`. Inputs 12 and 13 read the
+renderer's view and are a named panic until the view is an input.
+
+`engine/tests/particle_shape_differential.rs` and
+`engine/tests/particle_inputs_differential.rs` compare the lifted `249170` and
+`173ba0` on the IR interpreter with the typed code from the same seeded bytes,
+over every shape and every input; the lifted `246cd0`, `13b390`, `1462e0` and
+`259d0` execute inside the first.
 
 `engine/tests/particle_update_differential.rs` runs the lifted `247140` on
 the IR interpreter against the typed update from the same seeded bytes
