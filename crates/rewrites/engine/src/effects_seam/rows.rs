@@ -6,8 +6,7 @@
 //!
 //! | Step | Callees |
 //! |---|---|
-//! | alive `1794e0` | `badc0`, `baf80`, `1794a0`, `bab40`, `bad50`, `177260`, `177310`, `177610`, `3ddd0` |
-
+//! | alive `1794e0` | `bab40`, `bad50`, `177260`, `177310`, `177610`, `3ddd0`; the object tests `badc0`, `baf80` and `1794a0` are `sim_effects::tree` over the objects store |
 //! | delete `1774f0` | `1771a0`, `1773a0`, `177460` (the free is the pool's) |
 //! | update `1792b0` | itself |
 //!
@@ -29,12 +28,6 @@ const fn callee(entry: u32, name: &'static str, reads: &[StoreId], writes: &[Sto
     Callee { entry, name, reads: StoreSet::of(reads), writes: StoreSet::of(writes) }
 }
 
-/// `badc0(-1)` (`eax` the object): whether the object is there.
-pub const OBJECT_TEST: Callee = callee(0x000b_adc0, "object_test", &[OBJECTS], &[]);
-/// `baf80` (`ecx` the object): its handle.
-pub const OBJECT_DATUM: Callee = callee(0x000b_af80, "object_datum", &[OBJECTS], &[]);
-/// `1794a0(object)`: whether the object has function values.
-pub const ACTIVE: Callee = callee(0x0017_94a0, "effect_active", &[OBJECTS], &[]);
 /// `bab40(object, function, &value)`: writes a value into the effect.
 pub const FUNCTION_VALUE: Callee = callee(0x000b_ab40, "function_value", &[OBJECTS, EFFECTS], &[EFFECTS]);
 /// `bad50` (`eax` the object, `edi` the function, `esi` the colour): writes
@@ -79,9 +72,6 @@ pub const FREE: u32 = 0x0016_ba40;
 pub const EFFECTS_ROW: WorldRow = WorldRow {
     body,
     callees: &[
-        OBJECT_TEST,
-        OBJECT_DATUM,
-        ACTIVE,
         FUNCTION_VALUE,
         CHANGE_COLOUR,
         RESTART,

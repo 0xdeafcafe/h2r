@@ -1002,3 +1002,197 @@ update_site!(particle_system_update_after_rest_query, 0x0024_7323, UPDATE_FRAME 
 update_site!(particle_system_update_after_death, 0x0024_73e8, UPDATE_FRAME - 8, |case: u32| case);
 update_site!(particle_system_update_after_free, 0x0024_73f5, UPDATE_FRAME - 8, |case: u32| case);
 update_site!(particle_system_update_after_movement, 0x0024_744c, UPDATE_FRAME - 4, |case: u32| case);
+
+// ---------------------------------------------------------------------------
+// The event clock's leaves, typed (`sim_effects::event`): the next event
+// `0x179190`, the event start `0x1782a0` (which calls the stream chooser
+// `0x177c20` and the draw `0x259d0`, and ends in `0x17add0`) and the
+// particle systems' clock `0x17add0`, each run to its return on the lifted
+// original over a seeded effect, definition, stream and systems, then the
+// kernel over a copy of the same memory. The result in `eax` and every
+// byte outside the dead stack must agree; the constants (`[0x45dc50]`,
+// `[0x45dbc0]`) are the image's own.
+// ---------------------------------------------------------------------------
+
+const EV_POOL_PTR: u32 = 0x004e_a93c;
+const EV_STREAM_PTR: u32 = 0x004e_7408;
+const EV_SYSTEMS_PTR: u32 = 0x0051_0c74;
+const EV_HEADER: u32 = 0x0065_0000;
+const EV_DATA: u32 = 0x0065_1000;
+const EV_TAGS: u32 = 0x0065_2000;
+const EV_DEF: u32 = 0x0065_3000;
+const EV_EVENTS: u32 = 0x0065_4000;
+const EV_STREAM: u32 = 0x0065_5000;
+const EV_SYSTEMS: u32 = 0x0065_6000;
+const EV_SYSTEM_DATA: u32 = 0x0065_7000;
+const EV_SLOT: u32 = 2;
+const EV_EFFECT: u32 = EV_DATA + EV_SLOT * 0x190;
+const EV_HANDLE: u32 = 0x8001_0000 | EV_SLOT;
+const EV_CASES: u32 = 96;
+/// The dead stack the lifted run writes below its entry `esp`.
+const EV_STACK_LOW: usize = (STACK - 0x400) as usize;
+const EV_STACK_HIGH: usize = (STACK + 0x10) as usize;
+
+/// The kernel's view of the interpreter's memory.
+struct View<'a>(&'a mut FlatMemory);
+
+impl guest_layout::memory::GuestMemory for View<'_> {
+    fn read(&self, addr: u32, buf: &mut [u8]) -> Result<(), guest_layout::memory::MemFault> {
+        let at = addr as usize;
+        match self.0.bytes.get(at..at + buf.len()) {
+            Some(s) => {
+                buf.copy_from_slice(s);
+                Ok(())
+            }
+            None => Err(guest_layout::memory::MemFault { addr, len: buf.len() as u32, write: false }),
+        }
+    }
+
+    fn write(&mut self, addr: u32, data: &[u8]) -> Result<(), guest_layout::memory::MemFault> {
+        let at = addr as usize;
+        match self.0.bytes.get_mut(at..at + data.len()) {
+            Some(s) => {
+                s.copy_from_slice(data);
+                Ok(())
+            }
+            None => Err(guest_layout::memory::MemFault { addr, len: data.len() as u32, write: true }),
+        }
+    }
+}
+
+/// One of `values`, seeded.
+fn pick(r: &mut lifted::image::Rng, values: &[u32]) -> u32 {
+    values[r.below(values.len() as u32) as usize]
+}
+
+/// One seeded effect (slot 2 of a four-slot pool), its definition and
+/// stream and three chained particle systems. Returns the case's event
+/// index for the start (-1 up to the count + 1).
+fn event_world(m: &mut FlatMemory, r: &mut lifted::image::Rng, case: u32) -> i16 {
+    word(m, EV_POOL_PTR, EV_HEADER);
+    word(m, EV_HEADER + 0x24, 0x190);
+    word(m, EV_HEADER + 0x38, 4);
+    word(m, EV_HEADER + 0x44, EV_DATA);
+    let count = 1 + r.below(5);
+    // Loops (bits 1 and 9) in half the cases; the other bits are noise.
+    let flags = [0u16, 1, 2, 0x200, 3, 0x203][r.below(6) as usize] | (r.u32() as u16 & 0xfc00 & !0x200);
+    // Every eighth case is a free slot; every ninth has another salt.
+    let salt = if case % 9 == 8 {
+        0x8002
+    } else if case % 8 == 7 {
+        0
+    } else {
+        0x8001
+    };
+    put16(m, EV_EFFECT, salt);
+    put16(m, EV_EFFECT + 2, flags);
+    word(m, EV_EFFECT + 4, 0xe000_0001);
+    put16(m, EV_EFFECT + 0x5c, (r.below(count + 2) as i16 - 1) as u16);
+    put16(m, EV_EFFECT + 0x5e, (r.below(count + 2) as i16 - 1) as u16);
+    word(m, EV_EFFECT + 0x64, pick(r, &[0, 4.0f32.to_bits(), (-1.0f32).to_bits(), 0x7fc0_1234, 0.5f32.to_bits()]));
+    word(m, points::TAG_ENTRIES.base, EV_TAGS);
+    word(m, EV_TAGS + 16 + 8, EV_DEF);
+    word(m, EV_DEF, r.u32() & 0xff);
+    put16(m, EV_DEF + 4, (r.below(count + 2) as i16 - 2) as u16);
+    word(m, EV_DEF + 0x14, count);
+    word(m, EV_DEF + 0x18, EV_EVENTS);
+    // No chance of 1.5 or more: such an event is always skipped, and a looping
+    // effect of events like that never ends, in retail either.
+    let chances = [0, 0.3f32.to_bits(), 0.9f32.to_bits(), 0.99f32.to_bits(), 0x7fc0_0000, (-1.0f32).to_bits(), 0.5f32.to_bits()];
+    let bounds = [0, 1.0f32.to_bits(), 2.0f32.to_bits(), 5.5f32.to_bits(), 0x7fc0_0001, 0x8000_0000, (-3.0f32).to_bits()];
+    for e in 0..count {
+        let at = EV_EVENTS + e * 0x38;
+        word(m, at + 4, pick(r, &chances));
+        let lo = pick(r, &bounds);
+        word(m, at + 8, lo);
+        word(m, at + 0xc, if r.below(3) == 0 { lo } else { pick(r, &bounds) });
+    }
+    word(m, EV_STREAM_PTR, EV_STREAM);
+    word(m, EV_STREAM, r.u32());
+    word(m, EV_STREAM + 4, r.u32());
+    word(m, EV_SYSTEMS_PTR, EV_SYSTEMS);
+    word(m, EV_SYSTEMS + 0x44, EV_SYSTEM_DATA);
+    word(m, EV_EFFECT + 0xfc, if case % 5 == 4 { NONE } else { 0x8000_0000 });
+    for s in 0..3u32 {
+        let at = EV_SYSTEM_DATA + s * 0x54;
+        word(m, at + 0x14, r.below(count + 2).wrapping_sub(1));
+        put8(m, at + 0xc, r.u32() as u8);
+        word(m, at + 4, r.u32());
+        word(m, at + 8, r.u32());
+        word(m, at + 0x38, if s < 2 { 0x8000_0000 | (s + 1) } else { NONE });
+    }
+    (r.below(count + 3) as i16) - 1
+}
+
+fn event_cpu(pc: u32, gpr: [u32; 8]) -> Cpu {
+    let mut cpu = Cpu { gpr, eip: pc, eflags: 0xa93, ..Default::default() };
+    cpu.x87.control = 0x027f;
+    cpu.mxcsr = 0x1f80;
+    cpu
+}
+
+/// The lifted function from `cpu` to its return at `EXIT`.
+fn run_lifted(code: &mut lifted::Original, cpu: &mut Cpu, mem: &mut FlatMemory, what: &str, case: u32) {
+    lifted::code::run_until(code, cpu, mem, 200_000, |c| c.eip == EXIT)
+        .unwrap_or_else(|e| panic!("{what} case {case}: {e}"));
+}
+
+fn same_memory(lifted: &FlatMemory, kernel: &FlatMemory, what: &str, case: u32) {
+    let (a, b) = (&lifted.bytes, &kernel.bytes);
+    assert_eq!(a.len(), b.len());
+    let first = (0..a.len()).find(|&i| a[i] != b[i] && !(EV_STACK_LOW..EV_STACK_HIGH).contains(&i));
+    assert_eq!(first, None, "{what} case {case}: the first byte that differs");
+}
+
+#[test]
+fn event_leaves_match_lifted() {
+    let Some(image) = lifted::image::Image::get() else { return };
+    let mut code = image.original();
+    for base in [points::EFFECT_NEXT_EVENT.base, points::EFFECT_START_EVENT.base, points::EFFECT_EVENT_BEAMS.base] {
+        code.prime(base);
+    }
+    let mut rng = lifted::image::Rng(0x5eed_0017_9190);
+    for case in 0..EV_CASES {
+        let mut base = image.ram.clone();
+        base.bytes.truncate(RAM);
+        let event = event_world(&mut base, &mut rng, case);
+        let junk = [rng.u32(), rng.u32(), rng.u32(), rng.u32(), rng.u32()];
+
+        // 179190 (effect: stack 0) -> eax, ret 4.
+        let (mut a, mut b) = (base.clone(), base.clone());
+        word(&mut a, STACK, EXIT);
+        word(&mut a, STACK + 4, EV_EFFECT);
+        let mut cpu = event_cpu(points::EFFECT_NEXT_EVENT.base, [junk[0], junk[1], junk[2], junk[3], STACK, junk[4], 0x5151, 0xe37]);
+        run_lifted(&mut code, &mut cpu, &mut a, "next event", case);
+        let got = sim_effects::event::next_event(&mut View(&mut b), EV_EFFECT);
+        assert_eq!(got, Ok(cpu.gpr[0]), "next event case {case}: eax");
+        assert_eq!(cpu.gpr[4], STACK + 8, "next event case {case}: ret 4");
+        // The lifted run's frame is dead stack; the kernel's copy never
+        // wrote the arguments.
+        word(&mut b, STACK, EXIT);
+        word(&mut b, STACK + 4, EV_EFFECT);
+        same_memory(&a, &b, "next event", case);
+
+        // 1782a0 (edx: handle, di: event).
+        let (mut a, mut b) = (base.clone(), base.clone());
+        word(&mut a, STACK, EXIT);
+        let handle = if case % 11 == 10 { EV_HANDLE ^ 0xffff_0000 } else { EV_HANDLE };
+        let regs = [junk[0], junk[1], handle, junk[3], STACK, junk[4], 0x5151, (junk[2] & 0xffff_0000) | u32::from(event as u16)];
+        let mut cpu = event_cpu(points::EFFECT_START_EVENT.base, regs);
+        run_lifted(&mut code, &mut cpu, &mut a, "start event", case);
+        let got = sim_effects::event::start_event(&mut View(&mut b), handle, event);
+        assert_eq!(got, Ok(()), "start event case {case}");
+        word(&mut b, STACK, EXIT);
+        same_memory(&a, &b, "start event", case);
+
+        // 17add0 (edx: the effect's datum).
+        let (mut a, mut b) = (base.clone(), base.clone());
+        word(&mut a, STACK, EXIT);
+        let mut cpu = event_cpu(points::EFFECT_EVENT_BEAMS.base, [junk[0], junk[1], EV_EFFECT, junk[3], STACK, junk[4], 0x5151, 0xe37]);
+        run_lifted(&mut code, &mut cpu, &mut a, "beams", case);
+        let got = sim_effects::event::beams(&mut View(&mut b), EV_EFFECT);
+        assert_eq!(got, Ok(()), "beams case {case}");
+        word(&mut b, STACK, EXIT);
+        same_memory(&a, &b, "beams", case);
+    }
+}

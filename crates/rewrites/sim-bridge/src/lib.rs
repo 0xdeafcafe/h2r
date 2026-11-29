@@ -10,6 +10,7 @@ pub mod sim_native;
 pub mod sim_effects;
 pub mod sim_effects_parts;
 pub mod sim_effect_bodies;
+pub mod sim_effect_events;
 pub mod sim_objects;
 pub mod sim_projectile;
 pub mod sim_biped;

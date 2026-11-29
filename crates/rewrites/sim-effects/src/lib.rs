@@ -18,6 +18,10 @@
 //! - [`object`], [`sound`], [`character`], [`coln`], [`decal`], [`light`]:
 //!   each part's leaf calls and draws, as the switch's `obje`, `snd!`,
 //!   `char`, `coln`, `deca` and `ligh` arms make them.
+//! - [`event`]: the event clock's leaves `0x177c20`, `0x179190`, `0x1782a0`
+//!   and `0x17add0`, over guest memory.
+//! - [`tree`]: the alive test's three object leaves (`badc0`, `baf80`,
+//!   `1794a0` with `b9ce0`) over the objects store.
 //! - [`visibility`]: the cull's cluster and seen tests over the render
 //!   side's globals.
 //! - [`random`]: the shared stream's two draws, run on the guest's x87
@@ -39,6 +43,7 @@ pub mod coln;
 pub mod damage;
 pub mod decal;
 pub mod dispatch;
+pub mod event;
 pub mod light;
 pub mod object;
 pub mod parts;
@@ -47,6 +52,7 @@ pub mod rows;
 pub mod scene;
 pub mod sound;
 pub mod table;
+pub mod tree;
 pub mod visibility;
 pub mod walk;
 

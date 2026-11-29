@@ -577,6 +577,8 @@ impl Feature for SimEffectsParts {
         // The cull and the delete as guest entries, for the lifted callers
         // that remain (the walk's row calls the kernels itself).
         crate::sim_effect_bodies::install(b);
+        // The event clock's leaves, for the update port and the lifted callers.
+        crate::sim_effect_events::install(b);
         b.raw().observe_before(&points::CACHE_TAGS_LOAD, "effect part arm: reset", |_| {
             parts().reset();
             sim_effects::scene::QUEUE.lock().unwrap_or_else(|e| e.into_inner()).clear();

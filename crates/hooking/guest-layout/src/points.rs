@@ -801,6 +801,18 @@ points! { ALL;
     EFFECT_DELETE @ 0x0017_74f0: [fn(effect: eax) ret 0], Optional; "docs/engine/effects-parts.md";
     /// One effect's event clock for `dt` seconds; true when it retired.
     EFFECT_UPDATE @ 0x0017_92b0: [fn(effect: stack 0, dt: stack 1) -> al ret 8], Optional; "docs/engine/effects-parts.md";
+    /// The event after an effect's current one (`0x179190`, argument the
+    /// effect's datum): the loop target at the last event, then each event
+    /// whose chance beats a draw from the effect's stream is skipped. `eax`
+    /// the index, at or past the event count when there is none.
+    EFFECT_NEXT_EVENT @ 0x0017_9190: [fn(effect: stack 0) -> eax ret 4], Optional; "docs/engine/effects-parts.md";
+    /// Starts an event of an effect (`0x1782a0`): `edx` the effect's handle,
+    /// `di` the event index. Sets the clock, draws the duration and ends in
+    /// [`EFFECT_EVENT_BEAMS`].
+    EFFECT_START_EVENT @ 0x0017_82a0: [fn(effect: edx, event: edi) ret 0], Optional; "docs/engine/effects-parts.md";
+    /// An event's particle systems follow the clock (`0x17add0`): `edx` the
+    /// effect's datum.
+    EFFECT_EVENT_BEAMS @ 0x0017_add0: [fn(effect: edx) ret 0], Optional; "docs/engine/effects-parts.md";
     PARTICLE_SYSTEM_UPDATE @ 0x0024_7140: [opaque], Optional; "docs/engine/engine-map.md";
     /// `animation_resource_get`: EAX a graph's resource record; loads it
     /// through the animation cache when needed and stamps the cache entry's
