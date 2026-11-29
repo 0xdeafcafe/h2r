@@ -1,0 +1,99 @@
+//! The pure leaves of the players phases that work on the stores: `162c50`
+//! ([`spectate`]), the co-op trio `138820` ([`coop_game`]), `1388a0`
+//! ([`coop_respawns`]) and `14cd80` ([`coop_start`]), the respawn timer and
+//! the pick, and `fistp`. Each is read from `h2 disasm`.
+
+use sim_world::{Handle, Rng};
+
+use super::{Env, NONE, Stores, put};
+
+/// `fld dword; fistp dword` under the tick's x87 control word (`_controlfp`
+/// at the tick's start masks every exception and rounds to nearest): the
+/// `f32` widens exactly, rounds half to even, and a NaN or a result out of
+/// `i32` range stores the integer indefinite `0x80000000`.
+pub fn fistp(v: f32) -> i32 {
+    let r = v.round_ties_even();
+    if (-2147483648.0..2147483648.0).contains(&r) {
+        r as i32
+    } else {
+        i32::MIN
+    }
+}
+
+/// The respawn timer: `[E+0x1bc]` and the tick rate `(i16) [[0x510c54]+2]`
+/// as the guest's `cvtsi2ss`/`mulss`/`fistp`.
+pub fn respawn_timer(delay: i32, rate: i16) -> i32 {
+    fistp(delay as f32 * f32::from(rate))
+}
+
+/// The pick among `n` candidates: one draw of the World's stream, `(s >> 16)
+/// % n`, for more than one; for one or none no draw is made.
+pub fn pick(rng: &mut Rng, n: u32) -> u32 {
+    if n > 1 { (rng.next_u32() >> 16) % n } else { 0 }
+}
+
+/// `138820`: a campaign game (`[E+8]` 1) with `[E+0x134]` set.
+pub fn coop_game(env: &Env) -> bool {
+    env.mode == 1 && env.coop
+}
+
+/// `1388a0`: true outside a campaign game; in one, false with `[0x4f55e7]`
+/// set or the difficulty word at 3.
+pub fn coop_respawns(env: &Env) -> bool {
+    if env.mode != 1 {
+        return true;
+    }
+    if env.no_coop_respawn {
+        return false;
+    }
+    env.difficulty != 3
+}
+
+/// `14cd80`: the co-op respawn starts once. With `[G+0x9e]` clear it sets
+/// it, clears `[G+0x9f]` and puts `fistp((i16) rate * [0x45dbd4])` at
+/// `[G+0xa0]`.
+pub fn coop_start(globals: &mut [u8], env: &Env) {
+    if globals.get(0x9e).copied().unwrap_or(1) != 0 {
+        return;
+    }
+    let ticks = fistp(f32::from(env.rate) * env.coop_delay);
+    put(globals, 0x9e, &[1]);
+    put(globals, 0x9f, &[0]);
+    put(globals, 0xa0, &ticks.to_le_bytes());
+}
+
+/// `162c50` (the player; the out slot is the answer): a player with no unit
+/// whose spectated player `+0x1b0` is live, flagged `+0xc4`, with no local
+/// user and `+2` bit 1 clear. The first such tick sets `+2` bit 12 and
+/// stamps `+0x190` with the tick; while fewer than `10 * rate` ticks have
+/// passed it answers the spectated handle. Any other shape clears bit 12
+/// (`+3` bit 4) and the stamp and answers none; the wait run out answers
+/// none and keeps both.
+pub fn spectate(st: &mut Stores, env: &Env, player: Handle) -> Option<u32> {
+    let (unit, target) = {
+        let p = st.player(player)?;
+        (p.u32_at(0x2c), p.u32_at(0x1b0))
+    };
+    let found = unit == NONE
+        && target != NONE
+        && st
+            .player(Handle::from_raw(target))
+            .is_some_and(|t| t.u8_at(0xc4) != 0 && t.u16_at(0x28) == 0xffff && t.u8_at(2) & 2 == 0);
+    let p = st.player_mut(player)?;
+    if !found {
+        p.set_u8(3, p.u8_at(3) & 0xef);
+        p.set_u32(0x190, 0);
+        return None;
+    }
+    let wait = i32::from(env.rate).wrapping_mul(10);
+    let word = p.u16_at(2);
+    if word & 0x1000 == 0 {
+        p.set_u16(2, word | 0x1000);
+        p.set_u32(0x190, env.tick);
+    }
+    let since = env.tick.wrapping_sub(p.u32_at(0x190)) as i32;
+    if since >= wait {
+        return None;
+    }
+    Some(target)
+}

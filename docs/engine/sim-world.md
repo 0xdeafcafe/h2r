@@ -200,6 +200,63 @@ the section plus the machine snapshot, as for the objects. Tests:
 (`sim-havok`), `the_world_saves_the_havok_heap_and_restores_it_into_its_heap`
 (`sim-bridge`).
 
+## Systems
+
+A tick phase over the World is a system: a function over `Stores` (the
+`PlayersState`, the `ObjectTable` and the World's `Rng`) and a read-only
+`Env`, the globals retail keeps outside the stores (engine mode and machine,
+the tick rate and count, the display flags, the scenario's switch volumes,
+the tick record's entries). The stores are the truth while the system runs.
+What is still guest code is a seam: a trait whose methods take the stores
+and are async, one guest function each. `crates/rewrites/sim-players/src/system/`
+holds the first two systems, `players_before` and `players_after`
+(`before.rs`, `after.rs`, with the entry record and its leaves in `entry.rs`
+and `leaves.rs`).
+
+`sim_bridge::sim_players` is their adapter. A phase starts by reading the
+stores from the guest (the guest phases before it wrote the arena, so the
+World's copy is stale), the `Env`, and the `Rng` from the seed word
+`[[0x4e7408]]`. Each seam is one guest call: before it the adapter scatters
+the players, the bodies of the objects the system touched
+(`Stores::touched`, `ObjectTable::scatter_body`) and the seed to the guest;
+after it the adapter reads the players back, the whole object table when the
+callee can create, delete or change objects (`ObjectTable::refresh` is the
+per-object form), and the seed into the `Rng`. At the phase's end the
+stores are scattered once more and the World's `Rng` takes the stream's
+state. `engine::sim_tick::Rows::players` is the driver's door to the
+adapter; with none, the guest's bodies run.
+
+Pure leaves run in Rust over typed records: `14d0a0` (`Entry::applies`),
+`14d040` (`Entry::neutral`), `14f6f0` (`entry::apply_flags`), `162c50`
+(`leaves::spectate`), the co-op trio `138820`, `1388a0`, `14cd80`
+(`leaves::coop_game`, `coop_respawns`, `coop_start`), the respawn timer, the
+pick (one `Rng` draw when there are two candidates or more) and `fistp`
+(round to nearest even under the tick's control word, the integer
+indefinite out of range). The seams are:
+
+| Phase | Seam | Guest function |
+|---|---|---|
+| `players_before` | `prologue` | `14d2a0` |
+| | `spawn_ok`, `respawn_a`, `spawn_at`, `spawn_done` | `15dd40`, `14f0f0`, `14f2e0`, `15ed60` |
+| | `coop_walk` | `14cdd0` |
+| | `display_test` | `163b60` |
+| | `hud_flags` | the bytes `[0x547f70..0x547f73]`, written by the adapter |
+| | `no_body`, `user_entry`, `reply_c`, `reply_d` | `150790`, `1e6b00`, `14f820`, `1505f0` |
+| | `may_mark`, `mark`, `client_mark`, `local_mark` | `2259f0`, `2259a0`, `a9400`, `162d00` |
+| `players_after` | `controls`, `holds`, `flag_unit` | `176780`, `cc460`, `b7360` |
+| | `death_reply` | `a7c50`, `19eb30`, `d6660`, `d66d0`, `d7b80` |
+| | `fade`, `fade_clear` | `153bd0`, `153cd0` |
+| | `entity_flags` | `b58c0` for the player's entity (`a7840` inlined) |
+| | `clear_slot_record` | the `0x88`-byte record at `[0x502120]`, written by the adapter |
+| | `timers`, `inside`, `switch` | `1521d0`, `11c470`, `12b850` |
+| | `step`, `slot_step` | `1508e0`, `1e6bd0` |
+
+Tests (`sim-players`, `system/tests.rs`) run each system over stores with
+seams that log their calls: the pick and its single draw, the respawn timer,
+the team copy from the topmost parent, the unit and no-unit paths of the
+record entries, the counters, the death reply, the switch volumes and the
+pending record's age, and each leaf on its own.
+
 ## Rules
 
 No `HashMap` iteration feeds saved or hashed output, and `mul_add` is banned by

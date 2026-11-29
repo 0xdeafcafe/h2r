@@ -235,7 +235,8 @@ async fn save(cx: &Cx, reserve: u32, state: &mut State) -> Result<(), EntryError
         .await?;
     let inp = cx.read(|m| inputs(m))?;
     state.saved(&inp);
-    cx.write(|m| -> Result<(), MemFault> { m.set_u32(m.u32(LAST_SAVE)?, state.last_save) })
+    cx.write(|m| -> Result<(), MemFault> { m.set_u32(m.u32(LAST_SAVE)?, state.last_save) })?;
+    Ok(())
 }
 
 /// The phase in the driver.

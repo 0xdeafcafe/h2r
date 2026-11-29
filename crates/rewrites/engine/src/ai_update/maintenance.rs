@@ -46,7 +46,7 @@ fn divisible(tick: i32, period: i16) -> Result<bool, EntryError> {
 pub async fn run(cx: &Cx, reserve: u32) -> Result<(), EntryError> {
     let rate = cx.read(|m| m.u16(m.u32(TIME)?.wrapping_add(2)))? as i16;
     let scale = cx.read(|m| m.f32(PERIOD_SCALE))?;
-    let short_period = crate::players_before::fistp(f32::from(rate) * scale) as i16;
+    let short_period = sim_players::system::fistp(f32::from(rate) * scale) as i16;
     let call = |target| GuestCall::new(target).reserve(reserve);
     let mut entries = cx.read(Entries::start)?;
     while let Some((addr, handle)) = cx.read(|m| entries.next(m))? {

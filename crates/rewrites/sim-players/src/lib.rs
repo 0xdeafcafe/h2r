@@ -15,6 +15,7 @@
 #![deny(clippy::disallowed_methods)]
 
 pub mod screen;
+pub mod system;
 
 use guest_layout::datum_array::DatumArray;
 use guest_layout::player::Player;

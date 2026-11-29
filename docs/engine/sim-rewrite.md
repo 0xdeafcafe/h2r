@@ -470,7 +470,8 @@ The plan lists them as `tick start: ...` and `tick end: ...` lines
 (`Plan::attach_observers`) join the same table. The steps, the phase owners,
 the small phases as systems over typed World stores
 (`engine::tick_phases` is their import, scatter and seams;
-[sim-world.md](sim-world.md), "The phase stores"), the presentation phases (`impl.sim.present`), the ledger (`sim.ledger`, the
+[sim-world.md](sim-world.md), "The phase stores"), the players' phases 1 and 18 as systems over the World's stores
+([sim-world.md](sim-world.md), "Systems"), the presentation phases (`impl.sim.present`), the ledger (`sim.ledger`, the
 ratchet that only falls) and the proof are in [sim-rewrite-tick.md](sim-rewrite-tick.md).
 
 ## AI: the port plan
