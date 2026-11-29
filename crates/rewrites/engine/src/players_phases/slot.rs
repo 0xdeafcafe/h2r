@@ -386,5 +386,6 @@ pub async fn event_callback(
         m.set_u32(s.wrapping_add(0x1008), handle)?;
         let clip = m.u16(s.wrapping_add(0x84))?;
         m.set_u16(s.wrapping_add(0x100c), clip)
-    })
+    })?;
+    Ok(())
 }

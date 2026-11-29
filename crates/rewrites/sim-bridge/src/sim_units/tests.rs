@@ -94,6 +94,14 @@ impl ir::interp::Memory for OnGuest<'_> {
     }
 }
 
+/// `n` floats at `at`, a function of `v`: zeros, units, halves and wide
+/// values, so both sides see the same frame.
+fn put_floats(g: &mut Guest, at: u32, v: u32, n: u32) {
+    const PICK: [f32; 8] = [0.0, 1.0, -1.0, 0.5, -0.25, 3.0, 1.0e4, -2.5e3];
+    for k in 0..n {
+        w32(g, at.wrapping_add(4 * k), PICK[((v.rotate_left(3 * k) >> 1) & 7) as usize].to_bits());
+    }
+}
 fn w32(g: &mut Guest, at: u32, v: u32) {
     g.set_u32(at, v).unwrap();
 }
@@ -422,7 +430,7 @@ fn words(g: &Guest, at: u32, n: u32) -> Vec<u32> {
 /// memory the pointers it takes point at (never a pointer itself where it
 /// is into either side's own frame).
 fn inputs(g: &Guest, target: u32, r: &Raw) -> Vec<u32> {
-    let Raw { eax, ecx, edx: _, ebx, esi, edi, a } = *r;
+    let Raw { eax, ecx, edx, ebx, esi, edi, a } = *r;
     let w = |at: u32, n: u32| words(g, at, n);
     match target {
         0xe68c0 => vec![ecx, a[0]],
@@ -486,7 +494,7 @@ struct Ans {
 
 /// Answer one callout: `eax`, and the bytes it writes. The same on both
 /// sides: a function of the target, its inputs and the call's index.
-fn answer(g: &mut Guest, ram: &ir::interp::FlatMemory, seed: u64, n: usize, target: u32, i: &[u32], _raw: &Raw) -> Ans {
+fn answer(g: &mut Guest, ram: &ir::interp::FlatMemory, seed: u64, n: usize, target: u32, i: &[u32], raw: &Raw) -> Ans {
     let mut h = (seed ^ u64::from(target)).wrapping_mul(0x9e37_79b9_7f4a_7c15);
     for w in i {
         h = (h ^ u64::from(*w)).wrapping_mul(0x0100_0000_01b3).rotate_left(7);
@@ -509,11 +517,11 @@ fn answer(g: &mut Guest, ram: &ir::interp::FlatMemory, seed: u64, n: usize, targ
         0x1daea0 => ENTRY_AT,
         // The marker frame is written at `ebx + 0x38`; found by turns.
         0xb8d30 => {
-            put_floats(g, raw.ebx.wrapping_add(0x38), wide, 13);
+            put_floats(g, raw.ebx.wrapping_add(0x38), v, 13);
             v & 1
         }
         0xb9dd0 => {
-            put_floats(g, raw.esi, wide, 3);
+            put_floats(g, raw.esi, v, 3);
             0
         }
         0x138880 => v & 1,

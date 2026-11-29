@@ -1549,7 +1549,7 @@ mod biped {
             let f = |cx: entry::Cx| -> EntryFuture {
                 Box::pin(async move {
                     let (object, record, flag) = (cx.arg(0)?, cx.arg(1)?, cx.arg(2)?);
-                    sim_objects::biped::post::input::physics_input(&mut typed::BipedCalls::new(cx), object, record, flag).await;
+                    sim_objects::biped::post::input::physics_input(&mut typed::BipedCalls::new(cx, object), object, record, flag).await;
                     Ok(entry::Ret::new(0, 12))
                 })
             };

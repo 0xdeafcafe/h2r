@@ -698,7 +698,7 @@ impl UnitHost for UnitCalls {
         let s = Scratch::new(&self.cx, 16);
         let g = s.below(GuestCall::new(OBJECT_POSITION).eax(object.raw()).esi(s.at(0)));
         self.callout("object position b9dd0", g).await;
-        self.floats(s.at(0))
+        std::array::from_fn(|k| self.f32_at(s.at(4 * k as u32)))
     }
     async fn marker_matrix(&mut self, parent: Datum, marker: u32) -> Option<[f32; 13]> {
         // `b8d30` writes the frame at `+0x38` of the block `ebx` points at.

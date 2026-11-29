@@ -260,7 +260,7 @@ fn rising_biped_crouches_below_a_ceiling_until_head_contact() {
 
         let height_term = |cx: entry::Cx| -> EntryFuture {
             Box::pin(async move {
-                let mut host = typed::BipedCalls::new(cx);
+                let mut host = typed::BipedCalls::new(cx, UNIT);
                 let v = sim_objects::biped::post::crouch_height(&mut host, UNIT).await;
                 Ok(entry::Ret::new(v.unwrap_or(0.0).to_bits(), 0))
             })
