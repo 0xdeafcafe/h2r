@@ -123,6 +123,34 @@ impl Callouts<'_> {
         GuestCall::new(callee.entry).reserve(RECORD_SIZE)
     }
 
+    /// Reads guest memory no store holds: the tag data, the image's
+    /// constants and the globals a callee's arguments name. A store's
+    /// records are never read here; they are in the `World`.
+    pub fn read<T>(&self, f: impl FnOnce(&dyn guest_layout::memory::GuestMemory) -> T) -> T {
+        self.cx.read(f)
+    }
+
+    /// Writes guest memory no store holds: the stack block a callee reads
+    /// its operands from ([`scratch`](Self::scratch)).
+    pub fn write<T>(&self, f: impl FnOnce(&mut dyn guest_layout::memory::GuestMemory) -> T) -> T {
+        self.cx.write(f)
+    }
+
+    /// The address of a block of `bytes` on the guest stack, below the tick
+    /// record, for the structures a callee reads or writes through
+    /// pointers. A call that uses it is made with
+    /// [`guest_call_below`](Self::guest_call_below), so its frame lies
+    /// beneath the block.
+    pub fn scratch(&self, bytes: u32) -> u32 {
+        self.record().wrapping_sub(bytes.next_multiple_of(16))
+    }
+
+    /// [`guest_call`](Self::guest_call) with the `bytes` of
+    /// [`scratch`](Self::scratch) kept clear as well.
+    pub fn guest_call_below(&self, callee: &Callee, bytes: u32) -> GuestCall {
+        GuestCall::new(callee.entry).reserve(RECORD_SIZE.wrapping_add(bytes.next_multiple_of(16)))
+    }
+
     /// Calls `callee` (declared by the row) with `call`. The body holds no
     /// record borrow across it: the guest may change any slot of the stores
     /// in the callee's `writes`, so the body resolves its handles again.
@@ -173,6 +201,14 @@ impl WorldLend for GameWorld {
         world
             .attach(Box::new(sim_game::GameStore(std::sync::Arc::clone(&sim_game::GAME))))
             .expect("a world without one takes the game store");
+        // The lights row's stores (`crate::lights_seam`): the process's
+        // tables, empty unless a test fills them.
+        world
+            .attach(Box::new(sim_objects::store::ObjectStore(std::sync::Arc::clone(&sim_objects::store::OBJECT_TABLE))))
+            .expect("a world without one takes the objects store");
+        world
+            .attach(Box::new(sim_objects::store::LightsStore(std::sync::Arc::clone(&sim_objects::store::LIGHTS))))
+            .expect("a world without one takes the lights store");
         world
     }
 
@@ -294,7 +330,9 @@ pub const SYSTEMS: &[System] = &[
     rust(0x0022_68e0, "game_save_update", set(&[S::Players]), set(&[S::Physics])),
     // The effect walk, crate::effects_phase (docs/engine/effects-parts.md).
     rust(0x0017_6e40, "effects", set(&[S::Objects]), set(&[S::Effects, S::Objects, S::Rng])),
-    guest(0x000c_1400, "lights", set(&[S::Objects]), set(&[S::Lights])),
+    // The light walk, a World row (crate::lights_seam): the record update,
+    // the link and the list removal are its callouts.
+    world(0x000c_1400, "lights", set(&[S::Objects]), set(&[S::Objects, S::Lights]), crate::lights_seam::rows::WALK),
     // The game engine's round countdown and end, crate::post_game.
     rust(0x0015_ca10, "post_game", set(&[S::Players]), set(&[S::Game])),
     // The players' counters, replies and records, sim_players::system::after.
@@ -1089,8 +1127,11 @@ mod tests {
         let at = targets.iter().position(|&t| t == sim_effects::walk::ALIVE).unwrap();
         assert_eq!(SYSTEMS[effects - 1].entry, crate::tick_phases::physics_activity::ENTRY);
         assert_eq!(targets[at - 1], crate::tick_phases::physics_activity::MERGE);
-        let after = targets.iter().position(|&t| t == SYSTEMS[effects + 1].entry).unwrap();
-        assert_eq!(after - at, 9, "the walk's nine callees");
+        // The row after the walk is the lights walk, a `World` row: it has
+        // no guest body to call, and over the tests' empty tables it makes
+        // no callout.
+        assert!(matches!(SYSTEMS[effects + 1].run, Run::World(_)));
+        assert!(!targets.contains(&SYSTEMS[effects + 1].entry));
     }
 
     /// A zero page for the AI globals in the driver tests.
@@ -1268,7 +1309,7 @@ mod tests {
         assert_eq!((l.callouts(0), l.total_callouts(), l.total_calls()), (1, 1, 0));
         assert_eq!((callout_rows(WORLD_TABLE, S::Objects), callout_rows(WORLD_TABLE, S::Rng)), (1, 1));
         assert_eq!(callout_rows(WORLD_TABLE, S::Players), 0);
-        assert_eq!(callout_rows(SYSTEMS, S::Objects), 0, "no World row in the real table yet");
+        assert_eq!(callout_rows(SYSTEMS, S::Rng), 0, "no World row of the real table calls out into the RNG");
     }
 
     #[test]

@@ -11,7 +11,6 @@ pub mod sim_effects_parts;
 pub mod effect_update;
 pub mod sim_effect_bodies;
 pub mod sim_objects;
-pub mod sim_lights;
 pub mod sim_projectile;
 pub mod sim_object_writers;
 pub mod sim_sound;

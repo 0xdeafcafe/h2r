@@ -53,8 +53,6 @@ mod pose;
 mod post;
 mod transform;
 mod xform;
-// Slice 5: lights.
-mod lights;
 // Slice 6a: the unit update's shell and movement.
 mod unit;
 // Slice 9: the weapon update.
@@ -205,14 +203,6 @@ pub const BODIES: &[Body] = &[
     Body { point: &points::OBJECT_WORLD_POSITION, sites: &[], run: transform::world_position },
     Body { point: &points::OBJECT_WORLD_BASIS, sites: &[], run: transform::world_basis },
     Body { point: &points::OBJECT_ROOT_VELOCITY, sites: &transform::VELOCITY_SITES, run: transform::root_velocity },
-    // Slice 5: the light walk, the record update and its modulation step,
-    // and the light-list operations (`lights`).
-    Body { point: &points::LIGHTS_UPDATE, sites: &lights::walk::WALK_SITES, run: lights::walk::walk },
-    Body { point: &points::LIGHT_RECORD_UPDATE, sites: &lights::record::RECORD_SITES, run: lights::record::record },
-    Body { point: &points::LIGHT_RECORD_PHASE, sites: &lights::phase::PHASE_SITES, run: lights::phase::phase },
-    Body { point: &points::LIGHT_LINK, sites: &lights::list::LINK_SITES, run: lights::list::link },
-    Body { point: &points::LIGHT_UNLINK, sites: &lights::list::UNLINK_SITES, run: lights::list::unlink },
-    Body { point: &points::LIGHT_EXPIRE, sites: &lights::list::EXPIRE_SITES, run: lights::list::expire },
     // Slice 6a: the unit update's shell (the `unit` descriptor's slot
     // `+40`), its movement, the direction clamp, the idle test and the aim
     // update (the port `sim_physics::unit_aim`, run as a body).
@@ -592,10 +582,6 @@ pub const GUEST_CALL_LISTS: &[(&str, &[u32])] = &[
     ("engine::sim_objects::bounds", bounds::GUEST_CALLS),
     ("engine::sim_objects::post", post::GUEST_CALLS),
     ("engine::sim_objects::transform", transform::GUEST_CALLS),
-    ("engine::sim_objects::lights::list", lights::list::GUEST_CALLS),
-    ("engine::sim_objects::lights::phase", lights::phase::GUEST_CALLS),
-    ("engine::sim_objects::lights::record", lights::record::GUEST_CALLS),
-    ("engine::sim_objects::lights::walk", lights::walk::GUEST_CALLS),
     ("engine::sim_objects::unit", unit::GUEST_CALLS),
     ("engine::sim_objects::weapon::barrels", weapon::barrels::GUEST_CALLS),
     ("engine::sim_objects::weapon::state", weapon::state::GUEST_CALLS),
