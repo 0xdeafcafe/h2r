@@ -1118,8 +1118,8 @@ mod setup_tests {
         let (mut m, _) = fixture();
         m.put_u32(HLMT + 0xc4, 0b11);
         m.put_u16(ROOT + 0x112, 0x500).put_u32(ROOT + 4, (1 << 19) | (1 << 24) | DIRTY);
-        let err = frame_models(&m, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED).unwrap_err();
-        assert!(matches!(err, FrameModelsError::DirtyPose { .. }), "{err:?}");
+        let Err(err) = frame_models(&m, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED) else { panic!("a dirty pose draws nothing") };
+        assert!(matches!(err, FrameModelsError::DirtyPose { .. }), "{err}");
         assert!(err.to_string().starts_with("Palette(dirty pose: section "));
         let flags = m.u32(ROOT + 4).unwrap();
         m.put_u32(ROOT + 4, flags & !DIRTY);
