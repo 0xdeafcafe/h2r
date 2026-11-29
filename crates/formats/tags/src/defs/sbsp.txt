@@ -33,13 +33,17 @@ group sbsp 0x23c align 16
     0x0 i16 fog_palette_index doc="Selects the scenario fog entry associated with this plane."
     0x2 unknown 0x2
     0x4 f32[4] plane_equation doc="The four coefficients that place the fog boundary in world space."
-    0x14 flags16 plane_flags doc="Options for this fog boundary."
+    0x14 flags16 plane_flags doc="Options for this fog boundary." bits=extend_infinitely_while_visible|don_t_floodfill|aggressive_floodfill
     0x16 i16 plane_priority doc="Relative priority of this fog boundary."
   0x6c unknown 0x18
   0x84 block weather_palette 0x88 align 4 -- E 0x00036cb8, 0x000385a3 (structure-bsp.md:84); V the layout live_weather reads (live_weather.rs:7-8,35-36)
     0x0 u8[32] name -- V palette entry name, read as text (live_weather.rs:178)
     0x20 tagref weather_system groups=weat -- V the only place a weat is named besides scnr+0x260 (live_weather.rs:36; h1convert/tests/h2_scenario.rs:186-190)
-    0x28 unknown 0x60
+    0x28 unknown 0x2c
+    0x54 f32[3] wind_direction
+    0x60 f32 wind_magnitude
+    0x64 unknown 0x4
+    0x68 u8[32] wind_scale_function
   0x8c block weather_polyhedra 0x18 align 4 -- V volumes weather is kept out of (live_weather.rs:9-12,37)
     0x0 f32[3] bounding_sphere_center -- V (live_weather.rs:9-10)
     0xc f32 bounding_sphere_radius -- V (live_weather.rs:9-10)
@@ -100,7 +104,7 @@ group sbsp 0x23c align 16
     0x6c block block_6c 0x48 align 4
       0x0 unknown 0x10
       0x10 block block_10 0x24 align 4
-        0x0 flags32 segment_flags doc="Options for a line segment in a pathfinding hint."
+        0x0 flags32 segment_flags doc="Options for a line segment in a pathfinding hint." bits=bidirectional|closed
         0x4 f32[3] start_position doc="First endpoint of the hint segment."
         0x10 i16 start_frame doc="Coordinate frame for the first endpoint."
         0x12 unknown 0x2
@@ -112,17 +116,17 @@ group sbsp 0x23c align 16
         0x4 unknown 0x2
       0x20 unknown 0x8
       0x28 block block_28 0x8 align 4
-        0x0 flags16 hint_flags doc="Options for this jump hint."
+        0x0 flags16 hint_flags doc="Options for this jump hint." bits=bidirectional|closed
         0x2 i16 hint_geometry_index doc="Selects the geometry used by the jump hint."
-        0x4 enum16 forced_height doc="Height category for the jump."
-        0x6 flags16 control_flags doc="Control settings for the jump hint."
+        0x4 enum16 forced_height doc="Height category for the jump." values=none|down|step|crouch|stand|storey|tower|infinite
+        0x6 flags16 control_flags doc="Control settings for the jump hint." bits=magic_lift
       0x30 block block_30 0x4 align 4
-        0x0 flags16 hint_flags doc="Options for this climb hint."
+        0x0 flags16 hint_flags doc="Options for this climb hint." bits=bidirectional|closed
         0x2 i16 hint_geometry_index doc="Selects the geometry used by the climb hint."
       0x38 block block_38 0xc align 4
-        0x0 flags32 hint_flags doc="Options for this well hint."
+        0x0 flags32 hint_flags doc="Options for this well hint." bits=bidirectional
         0x4 block block_4 0x20 align 4
-          0x0 enum16 point_kind doc="Classifies this point within the well hint."
+          0x0 enum16 point_kind doc="Classifies this point within the well hint." values=jump|climb|hoist
           0x2 unknown 0x2
           0x4 f32[3] position doc="Location of the point in its coordinate frame."
           0x10 i16 frame_index doc="Selects the coordinate frame for the point."
@@ -139,7 +143,7 @@ group sbsp 0x23c align 16
     0x28 tagref tagref_28
     0x30 unknown 0x14
     0x44 f32 sound_cutoff_distance doc="Distance limit for the background sound."
-    0x48 flags32 scaling_flags doc="Options governing how this palette entry scales the sound."
+    0x48 flags32 scaling_flags doc="Options governing how this palette entry scales the sound." bits=override_default_scale|use_adjacent_cluster_as_portal_scale|use_adjacent_cluster_as_exterior_scale|scale_with_weather_intensity
     0x4c f32 interior_scale doc="Background sound multiplier for cluster interiors."
     0x50 f32 portal_scale doc="Background sound multiplier at portals."
     0x54 f32 exterior_scale doc="Background sound multiplier outside the interior."
@@ -179,12 +183,12 @@ group sbsp 0x23c align 16
     0x1c f32[3] up -- V (structure.rs:327)
     0x28 f32[3] position -- V translation (structure-bsp.md:96; structure.rs:328)
     0x34 i16 definition_index -- E 0x000410c5 movsx; V in range (structure-bsp.md:97; structure.rs:329)
-    0x36 flags16 instance_flags doc="Options for this placement of instanced geometry."
+    0x36 flags16 instance_flags doc="Options for this placement of instanced geometry." bits=not_in_lightprobes
     0x38 unknown 0x14
     0x4c word word_4c
     0x50 string string_50
-    0x54 enum16 pathfinding_mode doc="Selects how this instance participates in pathfinding."
-    0x56 enum16 lighting_mode doc="Selects the lightmapping policy for this instance."
+    0x54 enum16 pathfinding_mode doc="Selects how this instance participates in pathfinding." values=cut_out|_|none
+    0x56 enum16 lighting_mode doc="Selects the lightmapping policy for this instance." values=per_pixel|per_vertex
   0x148 block ambience_sound_clusters 0x14 align 4 -- E 0x0018d7b4 via cluster +0x78 (structure-bsp.md:83)
     0x0 unknown 0x4
     0x4 block block_4 0x2 align 4
@@ -207,7 +211,9 @@ group sbsp 0x23c align 16
   0x1d0 block block_1d0 0x58 align 4
     0x0 unknown 0x40
     0x40 block block_40 0x48 align 4
-      0x0 unknown 0x28
+      0x0 flags16 errors bits=multiple_fog_planes|fog_zone_collision|fog_zone_immersion
+      0x2 flags16 warnings bits=multiple_visible_fog_planes|visible_fog_cluster_omission|fog_plane_missed_render_bsp
+      0x4 unknown 0x24
       0x28 block block_28 0x4 align 4
         0x0 i32 fog_plane_index doc="Index of a fog plane associated with this diagnostic cluster."
       0x30 block block_30 0x4 align 4
@@ -234,7 +240,7 @@ group sbsp 0x23c align 16
       0x4 i32 base_plane_index doc="Index of the fog plane at the base of this zone."
       0x8 unknown 0x18
       0x20 block block_20 0x20 align 4
-        0x0 enum16 line_kind doc="Category of the diagnostic line."
+        0x0 enum16 line_kind doc="Category of the diagnostic line." values=fog_plane_boundary_edge|fog_plane_internal_edge|fog_zone_floodfill|fog_zone_cluster_centroid|fog_zone_cluster_geometry|fog_zone_portal_centroid|fog_zone_portal_geometry
         0x2 i16 diagnostic_code doc="Diagnostic associated with the line."
         0x4 unknown 0x4
         0x8 f32[3] start_position doc="First endpoint of the diagnostic line."

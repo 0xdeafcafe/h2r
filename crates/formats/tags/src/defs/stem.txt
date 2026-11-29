@@ -3,11 +3,15 @@
 # each pass's inputs (docs/formats/shader-instances.md "stem"; crates/formats/tags/src/shader.rs).
 # Ranges are packed u16: first element in the low 9 bits, count in the high 7.
 group stem 0x60 align 4
-  0x0 unknown 0x40
+  0x0 unknown 0xe
+  0xe flags16 flags bits=force_active_camo|water|foliage|hide_standard_parameters
+  0x10 unknown 0x30
   0x40 tagref shad_ref_40 groups=shad -- U not read by the draw path; D resolves to a shad or is null (shader.rs:666, cli/src/shader.rs:426)
-  0x48 unknown 0x4
+  0x48 enum16 aux_1_layer values=texaccum|environment_map|self_illumination|overlay|transparent|lightmap_indirect|diffuse|specular|shadow_generate|shadow_apply|bloom|fog|sh_prt|active_camo|water_edge_blend|decal|active_camo_stencil_modulate|hologram|light_albedo
+  0x4a unknown 0x2
   0x4c tagref shad_ref_4c groups=shad -- U not read by the draw path; D resolves to a shad or is null (shader.rs:666, cli/src/shader.rs:426)
-  0x54 unknown 0x4
+  0x54 enum16 aux_2_layer values=texaccum|environment_map|self_illumination|overlay|transparent|lightmap_indirect|diffuse|specular|shadow_generate|shadow_apply|bloom|fog|sh_prt|active_camo|water_edge_blend|decal|active_camo_stencil_modulate|hologram|light_albedo
+  0x56 unknown 0x2
   0x58 block postprocess 0x28 align 4 -- compiled postprocess T; E 0x00016bf4 reads its pointer and uses element 0 (shader.rs:661); D exactly 1 element
     0x0 block lods 0xa align 4 -- E 0x00016bfd, indexed by the draw's LOD argument (shader.rs:681)
       0x0 u16 layers -- E 0x00016bfd: range into layers, one entry per layer index (shader.rs:683)

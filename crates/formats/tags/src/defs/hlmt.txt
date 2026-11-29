@@ -51,7 +51,7 @@ group hlmt 0xfc align 4
     0x30 tagref udlg_ref_30 groups=udlg -- V: udlg tags (layouts.rs:835)
   0x58 block block_58 0x14 align 4
     0x0 string string_0
-    0x4 unknown 0x2
+    0x4 enum16 material_type values=dirt|sand|stone|snow|wood|metal_hollow|metal_thin|metal_thick|rubber|glass|force_field|grunt|hunter_armor|hunter_skin|elite|jackal|jackal_energy_shield|engineer_skin|engineer_force_field|flood_combat_form|flood_carrier_form|cyborg_armor|cyborg_energy_shield|human_armor|human_skin|sentinel|monitor|plastic|water|leaves|elite_energy_shield|ice|hunter_shield
     0x6 i16 damage_section default=-1 -- E 0x000d8d50 and 0x000db0a7 index the damage section
     0x8 unknown 0x4 seen=24 -- small integers
     0xc string string_c
@@ -64,7 +64,7 @@ group hlmt 0xfc align 4
     0x10 unknown 0x4 seen=8 -- small integers
     0x14 pad 0x14
     0x28 unknown 0x4 seen=28 -- floats
-    0x2c unknown 0x4 seen=zero
+    0x2c f32 minimum_stun_damage
     0x30 unknown 0x4 seen=8 -- floats
     0x34 unknown 0x4 seen=7 -- floats
     0x38 unknown 0x4 seen=6 -- floats

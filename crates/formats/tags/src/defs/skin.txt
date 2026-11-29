@@ -40,7 +40,7 @@ group skin 0x3c align 4
     0x2c string string_2c
     0x30 f32[2] progress_scale doc="Horizontal and vertical scale of the progress graphic."
   0x2c block shader_bitmaps 0x24 align 4 -- E; V; ui.rs:1065
-    0x0 flags32 display_flags doc="Controls how the skin uses this shader widget."
+    0x0 flags32 display_flags doc="Controls how the skin uses this shader widget." bits=ignore_for_list_skin_size|needs_valid_rank
     0x4 u16 animation_raw -- E 0x002b1111: animation index stored without the usual minus one; kept raw; ui.rs:820
     0x6 i16 intro_delay_ms doc="Time in milliseconds before this widget starts its entry animation."
     0x8 i16 render_depth_bias -- E draw-order key after depth; ui.rs:824

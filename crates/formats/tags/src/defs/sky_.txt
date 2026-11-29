@@ -10,7 +10,8 @@ group 736b7920 0xac align 4
   0x1c block bitmap_layers 0xc align 4 -- V 70 of 91 retail skies have one element
     0x0 tagref bitmap groups=bitm -- V a bitm reference
     0x8 f32 scalar_8 -- V 1.0, 1.5 or 0.0
-  0x24 unknown 0x10 seen=zero
+  0x24 f32[3] indoor_ambient_color
+  0x30 unknown 0x4
   0x34 f32[3] fallback_color -- E 0x000d1a30: object lighting colour used without sky lights or after occlusion
   0x40 unknown 0x4 seen=zero
   0x44 f32 scalar_44 -- V set (5.0) by one retail sky
@@ -28,9 +29,16 @@ group 736b7920 0xac align 4
     0x0 f32[3] color
     0xc f32 scalar_c
   0x60 block block_60 0x50 align 4
-    0x0 unknown 0x48 seen=many
+    0x0 f32[3] color
+    0xc unknown 0xc
+    0x18 f32[2] density
+    0x20 f32[2] distance
+    0x28 unknown 0x20
     0x48 tagref ref_48
-  0x68 unknown 0x10 seen=zero
+  0x68 f32 amount
+  0x6c f32 threshold
+  0x70 f32 brightness
+  0x74 f32 gamma_power
   0x78 block lights 0x34 align 4 -- sky lights; E 0x0003eec0 and 0x000d1a30 walk them
     0x0 unknown 0xc seen=zero
     0xc f32 yaw -- direction, radians; E 0x0003eec0
@@ -46,4 +54,5 @@ group 736b7920 0xac align 4
       0x1c unknown 0x8 seen=zero
       0x24 f32 cutoff_angle -- V radians, 0.035 to 0.35
   0x80 f32 rotation -- E 0x0003ebd0 and 0x0003eec0 take its sine and cosine
-  0x84 unknown 0x28 seen=zero
+  0x84 unknown 0x1c
+  0xa0 f32[3] clear_color

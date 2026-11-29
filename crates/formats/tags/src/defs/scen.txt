@@ -1,7 +1,7 @@
 # Scenery: the object header and 8 bytes of its own.
 group scen 0xc4
   0x0 struct object obje -- the object header
-  0xbc enum16 pathfinding_policy
-  0xbe flags16 flags
-  0xc0 enum16 lightmapping_policy
+  0xbc enum16 pathfinding_policy values=pathfinding_cut_out|pathfinding_static|pathfinding_dynamic|pathfinding_none
+  0xbe flags16 flags bits=physically_simulates
+  0xc0 enum16 lightmapping_policy values=per_vertex|per_pixel_not_implemented|dynamic
   0xc2 unknown 0x2

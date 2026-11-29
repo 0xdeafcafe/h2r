@@ -21,7 +21,7 @@ group hudg 0x488 align 4
     0x4 i16[2] corner_displacement doc="Positions the glyph relative to its reference corner."
     0x8 u32 tint_override doc="Supplies the packed replacement colour for this glyph."
     0xc u8 animation_rate doc="Sets the playback rate of the glyph sequence."
-    0xd flags8 glyph_options doc="Controls the display of this button glyph."
+    0xd flags8 glyph_options doc="Controls the display of this button glyph." bits=use_text_from_string_list_instead|override_default_color|width_offset_is_absolute_icon_width
     0xe i16 text_entry doc="Selects the text entry associated with this glyph."
   0xa4 word word_a4 -- V: word in the retail schema
   0xa8 u32 help_pulse_colour doc="Sets the colour of help text at the peak of a flash."
@@ -58,7 +58,7 @@ group hudg 0x488 align 4
     0x36 i16 outside_sequence doc="Selects the sequence for a target outside the view."
     0x38 i16 obscured_sequence doc="Selects the sequence for a target hidden by geometry."
     0x3a unknown 0x12
-    0x4c flags32 style_options doc="Controls how arrows using this style are displayed."
+    0x4c flags32 style_options doc="Controls how arrows using this style are displayed." bits=don_t_rotate_when_pointing_offscreen
     0x50 unknown 0x18
   0x12c unknown 0x50
   0x17c f32 multiplayer_display_scale doc="Scales the HUD during multiplayer."

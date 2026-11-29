@@ -73,10 +73,12 @@ group effe 0x30 align 4
         0x78 u32 emission_shape applies=use -- E 0x00249170 switches on it (jump table 0x00249a74)
         0x7c struct shape_input property applies=use -- E 0x00249170
         0x8c struct velocity_input property applies=use -- E 0x00249170
-        0x9c unknown 0x14 seen=many
+        0x9c f32[3] translational_offset
+        0xa8 f32[2] relative_direction
         0xb0 unknown 0x4 seen=8 -- small integers
         0xb4 unknown 0x4 seen=many -- small integers
   0x1c tagref looping_sound groups=lsnd -- V class
   0x24 i16 unknown_24
   0x26 pad 0x2
-  0x28 unknown 0x8 seen=2
+  0x28 f32 always_play_distance
+  0x2c f32 never_play_distance

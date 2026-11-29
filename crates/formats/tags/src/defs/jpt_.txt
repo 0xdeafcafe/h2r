@@ -3,9 +3,9 @@
 group jpt! 0xc8
   0x0 f32[2] radius
   0x8 f32 cutoff_scale
-  0xc flags32 flags
-  0x10 enum16 side_effect
-  0x12 enum16 category
+  0xc flags32 flags bits=don_t_scale_damage_by_distance|area_damage_players_only
+  0x10 enum16 side_effect values=none|harmless|lethal_to_the_unsuspecting|emp
+  0x12 enum16 category values=none|falling|bullet|grenade|high_explosive|sniper|melee|flame|mounted_weapon|vehicle|plasma|needle|shotgun
   0x14 unknown 0x4 seen=19 -- small integers
   0x18 f32 area_of_effect_core_radius
   0x1c f32 damage_lower_bound -- V: Halo 1's jpt! +0x1d0 on five retail pairs (assault rifle and SMG, pistol and magnum, shotguns, plasma rifles, sniper rifles): never above the upper bounds, equal to both on the sniper rifles
@@ -43,17 +43,17 @@ group jpt! 0xc8
     0x3c unknown 0x8 seen=zero
     0x44 data effect_scale_function align 4
   0x74 f32 duration
-  0x78 enum16 fade_function
+  0x78 enum16 fade_function values=linear|late|very_late|early|very_early|cosine|zero|one
   0x7a unknown 0x2
   0x7c f32 rotation unit=degrees
   0x80 f32 pushback
   0x84 f32[2] jitter
   0x8c unknown 0x4 seen=11 -- floats
-  0x90 enum16 falloff_function
+  0x90 enum16 falloff_function values=linear|late|very_late|early|very_early|cosine|zero|one
   0x92 unknown 0x2
   0x94 f32 random_translation
   0x98 f32 random_rotation unit=degrees
-  0x9c enum16 wobble_function
+  0x9c enum16 wobble_function values=one|zero|cosine|cosine_variable_period|diagonal_wave|diagonal_wave_variable_period|slide|slide_variable_period|noise|jitter|wander|spark
   0x9e unknown 0x2
   0xa0 f32 wobble_function_period
   0xa4 f32 wobble_weight
