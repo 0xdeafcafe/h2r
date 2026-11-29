@@ -1,7 +1,7 @@
 # Native renderer stage 2: objects and skinning
 
-Status: Built for opaque mounted sections. Each game view submits its visible objects to the native frame graph.
-Code: `crates/rewrites/native-render/src/{model,model_load,model_gpu,objects,instances,object_*}.rs`, `crates/rewrites/render-bridge/src/{native_objects,native_edits}.rs`, `crates/extensions/game/src/native_objects_glue.rs`. Tests: `crates/rewrites/native-render/tests/models_gpu.rs`, `crates/rewrites/render-bridge/tests/native_objects.rs`, `crates/rewrites/native-render/tests/object_lighting_differential.rs`.
+Status: Built for mounted sections. Each game view submits its visible objects to the native frame graph: each part in the layers its item names, the sorted list's (layer 15) in slot 9 with the structure's.
+Code: `crates/rewrites/native-render/src/{model,model_load,model_gpu,objects,instances,object_*}.rs`, `crates/rewrites/render-bridge/src/{native_objects,native_edits}.rs`, `crates/extensions/game/src/native_objects_glue.rs`, `crates/extensions/game/src/native_layers_glue/frame.rs` (layer 15). Tests: `crates/rewrites/native-render/tests/models_gpu.rs`, `crates/rewrites/render-bridge/tests/native_objects.rs`, `crates/rewrites/native-render/tests/object_lighting_differential.rs`.
 Switch: `impl.render.native` (on), listed in [switches.md](../runtime/switches.md).
 
 | Part of the stage | Page |
@@ -17,6 +17,8 @@ flowchart LR
   V[View visibility] --> M[Mounted model and live pose]
   M --> S[FrameScene instances and parts]
   S --> P[ObjectsPass in the opaque slot]
+  S --> L[object stages of layers 1, 8, 20, 7]
+  S --> T[layer 15 in slot 9, sorted with the structure]
 ```
 
 Stage 2 of [native-renderer.md](native-renderer.md). It covers bipeds, vehicles, weapons, equipment, scenery, machines and crates: every object whose render model the game queues in the scene list. Geometry is resident per render-model tag, loaded once per map. Each frame the CPU hands over only the drawn objects' node matrices, read from the game's own computed transforms in guest memory, and skinning runs in the vertex shader.
@@ -25,19 +27,22 @@ Stage 2 of [native-renderer.md](native-renderer.md). It covers bipeds, vehicles,
 
 ### Native scene object walk
 
-The Rust frame publishes the view camera and projection before its visibility gather. For each visible third-person handle, `native_scene_lists::frame_models` selects sections, lighting, LOD and palette rows for it and its attachments on a private memory overlay. Suppressed or model-less objects contribute no records. Each emitted model uses its lighting owner’s pose. The first-person owner goes through the first-person producer. The frame producer in `native_objects_glue/frame.rs` copies the chosen rows, sphere, node matrices and material keys into the open `FrameScene`.
+The Rust frame publishes the view camera and projection before its visibility gather. For each visible third-person handle, `native_scene_lists::frame_models` selects sections, lighting, LOD and palette rows for it and its attachments on a private memory overlay. Suppressed or model-less objects contribute no records. Each emitted model uses its lighting owner’s pose.
+
+The first-person owner goes through the first-person producer. The frame producer in `native_objects_glue/frame.rs` copies the chosen rows, sphere, node matrices and material keys into the open `FrameScene`.
 
 #### The entry and the run
 
-Each mounted opaque section supplies its parts, shader keys and topology. The producer reads the scene's instances in view order and calls `LitObjects::plan_part_of`. Unsupported model extraction, incomplete opaque section coverage and materials that need an accumulation target panic with the object or material gap.
+Each record's parts come with the layers their items draw in ("The layers a part draws in" below). The producer pushes a part's layer 3 as a scene part, reads the scene's instances in view order and calls `LitObjects::plan_part_of`; its other layers are layer items planned with `LitObjects::plan_layer_item`. Unsupported model extraction, a layer with no stage and a part or pass that does not plan panic with the object or material gap.
 
 What the producer takes, and what it panics on:
 
 | Input | Read from | Gap |
 |---|---|---|
 | Node matrices | the body's block (`+0x116`, `+0x114` bytes) each frame (`scene_extract::layout::objects::read_nodes`); the palette rows from the same block (`palette::object_pose`). The overlay is private, so no palette is reused across frames | a dirty pose with a drawn section in the model's pose-section set (`0x000bd7b2` evaluates it at setup) refuses `Palette` |
-| Sections | one record per region's selected section (`Walk::emit`), the root's then each attachment's | a section with no `display_parts` entry: `one_frame: model … opaque section …` |
-| `display_parts` | every built part of a section whose parts are all opaque and all drawn (`load_model`) | a section with any transparent part has no entry, so it panics above; one_frame has no pass for an object's transparent parts |
+| Sections | one record per region's selected section (`Walk::emit`), the root's then each attachment's | |
+| Parts | each record's parts as the main view's item build makes them (`DisplaySection::parts`, `setup::record_parts`) | a record whose items do not read: `PartItems`; a part with layer 3 and no layer-3 program: `one_frame: model … opaque section … part …: no layer-3 program`; a layer with no stage: `object layer … has no one_frame stage` |
+| Topology | `ModelCoverage::triangle_lists`, every drawn part (`load_model`) | a part not drawn in the model |
 | Lighting | the record's `+0x44` after `lighting::refresh` (below) | `Refusal::Lighting(LightingRefusal)`, by source |
 
 A root object with neither the default lighting (body `+7` bit 0) nor a BSP light (`+0xd0`) takes its light from its own record's sample. Retail makes that sample in the setup: `0x0003db00` calls `0x0003dfe0` (`0x0003db98`), which paces it by the object's projected size, samples the lightmap at the object's centre (`0x000d1850`), blends or copies it to `+0x1c` and builds the light at `+0x54` from it (`0x000d4080`, `0x000d37f0`).
@@ -46,7 +51,42 @@ Nothing in one_frame runs that, and the setup's records are private, so a record
 
 #### The entry state
 
-The native opaque stage supplies W depth, depth writes and clockwise culling. Each mounted shader supplies its own state overrides. The stage owns its planned draws until the graph records them for the view's targets.
+The native opaque stage supplies W depth, depth writes and clockwise culling. Each mounted shader supplies its own state overrides. The stage owns its planned draws until the graph records them for the view's targets. The layer items take the same states (`ObjectLayerEntry`), with the setup context's `c[18]` row for layer 1 (`entry_states`).
+
+#### The layers a part draws in
+
+The main view's record walk `0x00044ac0` gives each record's parts to `0x000449e0`, `0x00045ce0`, `0x000460d0` and `0x00041040` (kind 0, group 31, and-mask -1, or-mask 0; `0x00044bb0`..`0x00044c5c`). These are the first person's record-loop calls, so `setup::record_parts` runs that port (`first_person_items::records`) over the overlay's records, 32 at a time, with an empty sorted list. Per part it gives the shader (the record's override, else the material's), the level `0x0001bf50` picks by pixel size, and that level's layer word. A part the loop skips draws nothing: kind 0 or 5, no shader, no visible subpart, or the bit-21 skip.
+
+| Layer bit | Where it draws | Stage |
+|---|---|---|
+| 3 | slot 1, the opaque pass | a scene part, `ObjectsPass` (`plan_part_of`) |
+| 1 | slot 1, before layer 3, into the accumulation target | `native_layers_glue::push_object_layer` |
+| 8, 20, 7 | slot 1, after layer 3, in that order | `push_object_layer` |
+| 15 | slot 9, the sorted list | `native_layers_glue::queue_transparents`, drawn by the view's layer 15 |
+| any other (2, 5, 16, 17, ...) | nowhere | panic: `object layer … has no one_frame stage` |
+
+A section can mix both kinds. Its opaque parts draw in the opaque pass and its transparent parts (alpha-blended, additive, alpha-tested: any shader whose level holds bit 15) in slot 9. Each layer item draws one pass, so a part takes one item per pass (`LitObjects::layer_pass_count`). The items draw at the item's level, but the sorted handler `0x00040f60` draws the template's level 0 passes of layer 15 (`[template+0x5c]+4`, its first row, `0x00040fbe`..`0x00040fd6`).
+
+```mermaid
+flowchart LR
+  R[record parts: shader, level, layers] --> O{layer bit}
+  O -- 3 --> P[ObjectsPass]
+  O -- 1, 8, 20, 7 --> L[object layer stage]
+  O -- 15 --> Q[queued sorted entries]
+  Q --> T[layer 15, slot 9: one order with the structure]
+  O -- other --> X[panic by name]
+```
+
+**The sorted order.** Slot 9's layer 15 (`native_layers_glue/frame.rs`) puts the structure's transparent parts and the objects' entries in one list, structure first (its records come first in the walk), and orders it as `TRANSPARENT_SORT` (`0x0013df80`) with the comparator `0x0001e700` does (`layer_sort::transparent_order`, the key `layer_sort::SortKey`). The order is cut into runs of structure parts and object draws, one `LayerViewPass`.
+
+| Entry | Class | Depth | Plane |
+|---|---|---|---|
+| Object part | `0x00040e10` on the shader's flags `+0x16` | the part's node centre along the view's forward, negated, less the record's depth bias (`0x00041390`, `first_person_items::SortedKey`) | none |
+| Structure part | the same, on its shader | its bounds' centre, no radius | not read |
+
+The structure's queue keys a part by its authored centre (a placement by its sphere's centre) and the plane its table holds (`native_scene_lists::transparent_bsp`). The one frame's key reads neither yet, so a structure part with a plane can sort differently from the game.
+
+Tests: `transparents_sort_by_class_then_far_to_near`, `the_view_depth_is_negated_distance_along_the_view_less_the_radius` (`layer_sort.rs`), `object_entries_interleave_with_the_structure_by_depth` (`native_layers_glue/frame.rs`), `each_layer_of_a_part_has_one_place_or_none`, `a_mixed_sections_parts_split_between_the_opaque_pass_and_the_sorted_list`, `the_sorted_handler_draws_level_0` (`native_objects_glue/frame.rs`).
 
 #### Load and residency
 

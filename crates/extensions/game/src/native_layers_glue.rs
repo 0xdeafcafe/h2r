@@ -69,6 +69,86 @@ pub fn install(state: State) {
     render_bridge::native_layers::set_host(Arc::new(Glue { state }));
 }
 
+/// One object part's layer-15 pass draws, with its entry's key in the
+/// sorted list (`native_objects_glue/frame.rs`).
+pub(crate) struct SortedObject {
+    pub key: native_render::layer_sort::SortKey,
+    pub model: u32,
+    pub draws: Vec<PlannedDraw>,
+}
+
+/// One view's object entries of the sorted list, in the record walk's
+/// order: queued by the objects' producer ([`queue_transparents`]) before
+/// slot 9's layer 15, which draws them in one order with the structure's
+/// (`frame::draw`).
+pub(crate) struct ObjectTransparents {
+    /// The view in its frame (`native_world_glue::view_token`).
+    pub token: u64,
+    pub models: Option<Arc<dyn LayerModels>>,
+    /// The accumulation target's guest size, when a draw samples it.
+    pub texaccum: Option<(u32, u32)>,
+    pub entries: Vec<SortedObject>,
+}
+
+impl ObjectTransparents {
+    fn empty(token: u64) -> Self {
+        Self { token, models: None, texaccum: None, entries: Vec::new() }
+    }
+}
+
+/// The view's queued object entries, until its layer 15 takes them.
+static TRANSPARENTS: Mutex<Option<ObjectTransparents>> = Mutex::new(None);
+
+/// Queues a view's object entries for its layer 15. A view's entries
+/// that its layer 15 never took stop the frame by name.
+pub(crate) fn queue_transparents(queued: ObjectTransparents) {
+    let mut slot = TRANSPARENTS.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(left) = slot.as_ref() {
+        panic!(
+            "one_frame: view {:#x}'s {} object transparents were never drawn: its layer 15 did not run",
+            left.token,
+            left.entries.len()
+        );
+    }
+    *slot = Some(queued);
+}
+
+/// The object entries queued for the view `token`, taken by its layer 15.
+fn take_transparents(token: u64) -> Option<ObjectTransparents> {
+    match TRANSPARENTS.lock().unwrap_or_else(|e| e.into_inner()).take() {
+        Some(q) if q.token != token => {
+            panic!("one_frame: view {:#x}'s object transparents met the layer 15 of view {token:#x}", q.token)
+        }
+        queued => queued,
+    }
+}
+
+/// Pushes a view's object items of world layer `layer` (1, 7, 8 or 20,
+/// `native_objects_glue/frame.rs`) as one stage in the opaque slot, layer
+/// 1's into the accumulation target as the structure's (`frame::draw`).
+/// `texaccum`: the target's guest size, when a draw samples it.
+pub(crate) fn push_object_layer(
+    view: u8, token: u64, layer: u8, models: Arc<dyn LayerModels>, draws: Vec<(u32, PlannedDraw)>,
+    texaccum: Option<(u32, u32)>,
+) {
+    use frame_types::TargetRef;
+    let frames = frame_builder();
+    if layer == 1 {
+        frames.push(FrameOp::Bind { colour: TargetRef::Game(1), depth: TargetRef::SceneDepth });
+    }
+    frames.push(FrameOp::Stage {
+        slot: SlotAt { slot: Slot::Opaque, view },
+        stage: Box::new(LayerViewPass {
+            ready: None, objects: Some(models), texaccum, layer, runs: vec![LayerRun::Objects(draws)],
+            samples: LayerSamples::new(), fogs: HashMap::new(), stencil: gfx::state::StencilState::default(),
+            copy_at: None, camera: None, token,
+        }),
+    });
+    if layer == 1 {
+        frames.push(FrameOp::Bind { colour: TargetRef::SceneColour, depth: TargetRef::SceneDepth });
+    }
+}
+
 /// The display's projection factor: the lens the layer culls and the
 /// objects draw by.
 fn display_factor() -> f32 {
@@ -89,9 +169,9 @@ struct LayerViewPass {
     ready: Option<Arc<Ready>>,
     /// The object models the object runs draw from.
     objects: Option<Arc<dyn LayerModels>>,
-    /// The texture accumulation target, when an object draw samples it
-    /// (engine texture 3, bound as layer 3's objects bind it).
-    texaccum: Option<native_render::world_layers::Texaccum>,
+    /// The texture accumulation target's guest size, when an object draw
+    /// samples it (engine texture 3, bound as layer 3's objects bind it).
+    texaccum: Option<(u32, u32)>,
     layer: u8,
     /// The surrendered items' runs, in the list's order.
     runs: Vec<LayerRun>,
@@ -153,6 +233,16 @@ impl LayerViewPass {
 impl Stage for LayerViewPass {
     fn name(&self) -> &'static str {
         "layers"
+    }
+
+    /// An object draw sampling the accumulation target binds it in
+    /// place, except in layer 1, which draws into it and samples a copy
+    /// ([`LayerViewPass::accumulates`]). Set only when a draw samples it.
+    fn samples(&self) -> Vec<frame_types::TargetRef> {
+        match self.texaccum {
+            Some(_) if !self.accumulates() => vec![frame_types::TargetRef::Game(1)],
+            _ => Vec::new(),
+        }
     }
 
     /// The layer's draws appended to the pass open on these attachments,
@@ -245,7 +335,7 @@ impl LayerViewPass {
     /// The packets of `runs`, in order: the structure's from the world's
     /// layer set, the objects' with the accumulation target's level.
     fn draws(&self, t: &ExternalAttachments, view: &ViewInputs) -> Result<ExternalDraws, &'static str> {
-        let texaccum = crate::native_objects_glue::texaccum_level(t, self.texaccum.map(|t| t.size))?;
+        let texaccum = crate::native_objects_glue::texaccum_level(t, self.texaccum)?;
         let mut out = ExternalDraws { ranges: 0, packets: Vec::new(), discards: false, writes: Vec::new() };
         // The structure runs carry the cull from one to the next
         // (`fog_gpu::RunningCull`).
@@ -367,10 +457,10 @@ impl LayerViewPass {
         }
         let texaccum = match (&copy, self.accumulates()) {
             (Some(c), true) => {
-                let target = self.texaccum.ok_or("texture accumulation target unavailable")?;
-                Some(Texaccum { view: &c.view, guest_size: target.size })
+                let guest_size = self.texaccum.ok_or("texture accumulation target unavailable")?;
+                Some(Texaccum { view: &c.view, guest_size })
             }
-            _ => crate::native_objects_glue::texaccum_level(t, self.texaccum.map(|t| t.size))?,
+            _ => crate::native_objects_glue::texaccum_level(t, self.texaccum)?,
         };
         let view_copy = copy.as_ref().filter(|_| self.object_draws().any(|d| d.view))
             .map(|c| Texaccum { view: &c.view, guest_size: view.guest_size });

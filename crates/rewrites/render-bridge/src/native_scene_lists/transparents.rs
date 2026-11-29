@@ -1,4 +1,4 @@
-use scene_extract::layer_sort::sort;
+use scene_extract::layer_sort::{SortKey, sort};
 pub(crate) mod bsp;
 
 use super::*;
@@ -194,53 +194,21 @@ fn geometry_entry(m: &dyn GuestMemory, cpu: &CpuAbi) -> Result<Output> {
     Ok(out)
 }
 
-struct Key {
-    class: i32,
-    depth: f32,
-    tie: i32,
-    plane: Option<([f32; 3], f32)>,
-    position: [f32; 3],
-}
-
-impl Key {
-    fn read(m: &dyn GuestMemory, address: u32) -> Result<Self> {
-        let plane = if m.u8(at(address, 0xc)?)? != 0 {
-            Some((m.vec3(at(address, 0x10)?)?, m.f32(at(address, 0x1c)?)?))
-        } else {
-            None
-        };
-        Ok(Self {
-            class: m.i32(address)?,
-            depth: m.f32(at(address, 4)?)?,
-            tie: m.i32(at(address, 8)?)?,
-            plane,
-            position: m.vec3(at(address, 0x64)?)?,
-        })
-    }
-
-    // The plane comparator uses an ordered SSE > and adds Z, Y, X in
-    // that order. Its two branches need not define a total order.
-    fn after(&self, other: &Self, camera: [f32; 3]) -> bool {
-        fn side(n: [f32; 3], d: f32, p: [f32; 3]) -> bool {
-            d > (n[2] * p[2] + n[1] * p[1]) + n[0] * p[0]
-        }
-        if self.class != other.class {
-            return self.class.wrapping_sub(other.class) > 0;
-        }
-        if let Some((n, d)) = self.plane {
-            return side(n, d, camera) != side(n, d, other.position);
-        }
-        if let Some((n, d)) = other.plane {
-            return side(n, d, camera) == side(n, d, self.position);
-        }
-        if self.depth > other.depth {
-            return true;
-        }
-        if other.depth > self.depth {
-            return false;
-        }
-        self.tie.wrapping_sub(other.tie) > 0
-    }
+/// The key of the entry at `address` (`scene_extract::layer_sort::SortKey`,
+/// the comparator `0x0001e700`'s).
+fn read_key(m: &dyn GuestMemory, address: u32) -> Result<SortKey> {
+    let plane = if m.u8(at(address, 0xc)?)? != 0 {
+        Some((m.vec3(at(address, 0x10)?)?, m.f32(at(address, 0x1c)?)?))
+    } else {
+        None
+    };
+    Ok(SortKey {
+        class: m.i32(address)?,
+        depth: m.f32(at(address, 4)?)?,
+        tie: m.i32(at(address, 8)?)?,
+        plane,
+        position: m.vec3(at(address, 0x64)?)?,
+    })
 }
 
 /// `TRANSPARENT_ORDER_BEGIN`: the order Rust makes, unless the arm
@@ -304,7 +272,7 @@ fn sorted(m: &dyn GuestMemory, first: u32, end: u32) -> Result<Vec<u16>> {
     if indices.len() > 1 {
         let entries = ptr(m, LIST_ENTRIES)?;
         let keys = (first..end)
-            .map(|i| Key::read(m, at(entries, i * STRIDE)?))
+            .map(|i| read_key(m, at(entries, i * STRIDE)?))
             .collect::<Result<Vec<_>>>()?;
         let camera = m.vec3(CAMERA)?;
         sort(&mut indices, &|a, b| {
@@ -429,7 +397,7 @@ mod tests {
         let mut seen = indices.clone();
         seen.sort_unstable();
         assert_eq!(seen, (1..9).collect::<Vec<u16>>());
-        let key = |i: u16| Key::read(&m, entries + u32::from(i) * STRIDE).unwrap();
+        let key = |i: u16| read_key(&m, entries + u32::from(i) * STRIDE).unwrap();
         let camera = m.vec3(CAMERA).unwrap();
         for pair in indices.windows(2) {
             let (a, b) = (key(pair[0]), key(pair[1]));
@@ -452,14 +420,14 @@ mod tests {
 
     #[test]
     fn oriented_plane_uses_camera_and_the_other_entries_position() {
-        let plane = Key {
+        let plane = SortKey {
             class: 0,
             depth: 0.0,
             tie: 0,
             plane: Some(([1.0, 0.0, 0.0], 1.0)),
             position: [0.0; 3],
         };
-        let other = Key {
+        let other = SortKey {
             plane: None,
             position: [2.0, 0.0, 0.0],
             ..plane

@@ -23,7 +23,14 @@ pub trait Host: Send + Sync {
 
 pub(crate) fn frame_layer(mem: &dyn GuestMemory, scene: &mut SceneBuilder, placements: &[u16], layer: u8) {
     let host = HOST.lock().unwrap_or_else(|e| e.into_inner()).clone().expect("one_frame: no world layer producer");
-    host.frame_layer(mem, scene, placements, layer, scene_extract::layout::layer_inputs::read(&Ro(mem)));
+    host.frame_layer(mem, scene, placements, layer, layer_inputs(mem));
+}
+
+/// The material inputs every item of a layer draw reads alike
+/// (`frame_scene::LayerInputs`), read as [`frame_layer`] reads them: the
+/// objects' producer plans its parts' layers with them.
+pub fn layer_inputs(mem: &dyn GuestMemory) -> frame_scene::LayerInputs {
+    scene_extract::layout::layer_inputs::read(&Ro(mem))
 }
 
 pub(crate) fn frame_late(mem: &dyn GuestMemory, placements: &[u16], layer: u8) {
