@@ -39,7 +39,7 @@ pub fn test8(c: &mut CpuAbi, v: u8) {
 /// The guest's x87 state, with one method per instruction the ports
 /// replay. A sequence that the model cannot finish (an unmasked exception)
 /// is a named gap.
-pub struct Fpu(X87Abi);
+pub struct Fpu(pub(crate) X87Abi);
 
 impl Fpu {
     /// The x87 as the sequence needs it: exceptions masked, round to

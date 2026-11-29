@@ -11,6 +11,7 @@ pub(crate) mod regs;
 pub mod ray_triangle;
 pub mod sphere_root;
 pub mod selection;
+pub mod sphere_contact;
 mod sphere;
 pub mod volume_query;
 pub mod wrappers;

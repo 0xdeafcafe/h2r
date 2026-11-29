@@ -7,7 +7,7 @@ use crate::sim_native::COLLISION;
 use guest_layout::points;
 use hooks::Builder;
 use runtime::{CpuAbi, ExecCtx, GuestFault, TransferAbi};
-use sim_collision::queries::abi::{object_flags, placement_test, point_test, selection, volume_query, wrappers};
+use sim_collision::queries::abi::{object_flags, placement_test, point_test, selection, sphere_contact, volume_query, wrappers};
 
 /// One hook body: the port's `run` for the entry and every resume site.
 macro_rules! port {
@@ -34,6 +34,7 @@ port!(instance_query, "COLLISION_INSTANCE_QUERY", wrappers::instance_query::run,
 port!(placement, "COLLISION_PLACEMENT_TEST", placement_test::run, placement_test::SITES);
 port!(point_blocked, "COLLISION_POINT_TEST", point_test::run, point_test::SITES);
 port!(volume, "COLLISION_VOLUME_QUERY", volume_query::run, volume_query::SITES);
+port!(sphere_contact_port, "COLLISION_SPHERE_CONTACT", sphere_contact::run, sphere_contact::SITES);
 port!(object_query, "COLLISION_OBJECT_QUERY", wrappers::object_query::run, wrappers::object_query::SITES);
 
 /// Install the ports and declare the guest functions they call.
@@ -85,4 +86,9 @@ pub(crate) fn install(b: &mut Builder) {
     for (point, body) in ports {
         b.raw().implement(point, COLLISION, body).optional().replaces_guest();
     }
+    // The sphere contact query: its volume query call is the declared
+    // entry above; the contact helper is a plain guest function.
+    b.calls_guest_at(0x0024_69b0, "collision-contact-helper");
+    b.calls_guest(&points::COLLISION_VOLUME_QUERY);
+    b.raw().implement(&points::COLLISION_SPHERE_CONTACT, COLLISION, sphere_contact_port).optional().replaces_guest();
 }

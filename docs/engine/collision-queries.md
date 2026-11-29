@@ -68,6 +68,7 @@ is a named `unimplemented!`, not a quiet answer. The cases are in
 | `0x16a040` | `COLLISION_SEGMENT_QUERY` | `eax` start, `ecx` end, `edx` ignore B; stack: flags, ignore A, result; `al`, `ret 0xc` | `wrappers::segment` |
 | `0x16a440` | `COLLISION_VOLUME_QUERY` | stack: flags, centre, radius, three more, result block; `eax`, `ret 0x20` | `volume_query` |
 | `0x16a7c0` | `COLLISION_SEGMENT_CLIP` | `esi` start, `edi` end, `edx` ignore A, `ecx` ignore B; stack: out; `al`, `ret 4` | `wrappers::clip` |
+| `0x16a8e0` | `COLLISION_SPHERE_CONTACT` | stack: flags, point, radius, two more, point out, distance out; `al`, `ret 0x1c`; calls `0x16a440`, `0x2469b0` | `sphere_contact` |
 | `0x11e6f0` | `COLLISION_SPHERE_ROOT` | `eax` centre, `ecx` start, `edx` direction; stack: radius; the root on the x87 stack, `ret 4` | `sphere_root` |
 | `0x11e800` | `COLLISION_RAY_TRIANGLE` | `esi` point, `eax`, `ecx`, `edx` vertices; stack: two weight pointers; `al`, `ret 8`; calls `0x120850` | `ray_triangle` |
 | `0x14a300` | `COLLISION_PLANE_FETCH` | `eax` out, `edx` plane index (bit 15 flips); stack: BSP; `ret 4` | `plane` |
@@ -80,7 +81,13 @@ is a named `unimplemented!`, not a quiet answer. The cases are in
 range; the first-person update reaches them as guest calls. `0x16a440`
 replays the stack probe `0x320560` inline and widens its radius on the
 x87 stack (`fld`, `fadd`, `fstp`) under the guest's control word. The
-sphere contact solver `0x16a8e0` has no port; its guest body runs.
+sphere contact query `0x16a8e0` (`sphere_contact`) replays its `0xb964`
+byte frame behind the same probe, one read per page. Its volume query
+call and three calls of the contact helper `0x2469b0` are call transfers
+resumed at the retail sites after each. SSE runs under the guest's MXCSR
+and the x87 sequences (`fabs`, `fcomip`, `fsqrt`, `fst`) on the guest's
+x87 state. Its `idiv` leaves EFLAGS undefined, and every exit's last flag
+producer is the epilogue's `add esp`.
 
 ### Structure location helpers
 

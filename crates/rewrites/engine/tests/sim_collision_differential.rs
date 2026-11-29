@@ -58,6 +58,8 @@ mod geometry;
 mod locations;
 #[path = "sim_collision_differential/lists.rs"]
 mod lists;
+#[path = "sim_collision_differential/sphere_contact.rs"]
+mod sphere_contact;
 #[path = "sim_collision_differential/thunks.rs"]
 mod thunks;
 #[path = "sim_collision_differential/wrappers.rs"]
