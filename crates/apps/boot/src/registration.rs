@@ -844,6 +844,12 @@ pub(crate) fn register_late_for_profile(
     features
         .add(&render_bridge::rasterizer::Rasterizer)
         .map_err(|e| anyhow::anyhow!("rasterizer: {e}"))?;
+    // A new decal's vertex space in the game-state pool, with no device
+    // (docs/graphics/native-decals-research.md, "Creation"): every run, as
+    // the decal build runs in the tick.
+    features
+        .add(&render_bridge::decal_pool::DecalPool)
+        .map_err(|e| anyhow::anyhow!("decal pool: {e}"))?;
     // The sound table (docs/engine/sound-instances.md): its bodies answer
     // every sound entry and the tick driver runs its phase. Every run.
     features.add(&sim_bridge::sim_sound::entries::SoundTable::process())

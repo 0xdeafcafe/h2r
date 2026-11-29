@@ -1,7 +1,7 @@
 # Native decals
 
 Status: Built. All seven decal modes are admitted through `d3d::DrawAdmission`; pixel parity with D3D is not verified.
-Code: `crates/rewrites/render-bridge/src/native_decals.rs`, `crates/extensions/game/src/native_decals_glue.rs`, `crates/rewrites/native-render/src/decal.rs`, `decal_gpu.rs`. Tests: `crates/rewrites/render-bridge/tests/native_defaults.rs` (switch), `crates/rewrites/native-render/tests/decals_gpu.rs`.
+Code: `crates/rewrites/render-bridge/src/decal_pool.rs` (creation), `crates/rewrites/render-bridge/src/native_decals.rs`, `crates/extensions/game/src/native_decals_glue.rs`, `crates/rewrites/native-render/src/decal.rs`, `decal_gpu.rs`. Tests: `crates/rewrites/render-bridge/tests/native_defaults.rs` (switch), `crates/rewrites/native-render/tests/decals_gpu.rs`.
 Switch: `impl.render.native` (on), listed in [switches.md](../runtime/switches.md).
 
 The guest keeps the decal array and the wrapper's state. Where the guest callback runs, it keeps the per-record texture binds and duplicate markers and the stage replaces only the resolved `D3DDevice_DrawVertices` packet of each record; where the callback is cut, Rust walks it, writes its markers and draws each record from its mode's template ([retire-d3d-decals.md](retire-d3d-decals.md)). Addresses and offsets below are research points from the guest code (**Code**, `h2 disasm`), not game data. Part of [native-renderer.md](native-renderer.md).
@@ -43,7 +43,29 @@ The replayed layer setup uses `0x00015370(1)` for layers 1 and 3 (stencil `ALWAY
 
 ### The dynamic decal path
 
-`0x0017d220` initialises the runtime decal array through `0x00043890`. The construction at `0x00180f87` obtains a dynamic geometry address from `0x000439d0`. The renderer is `0x00044040`, not either sorted-list handler.
+`0x0017d220` initialises the runtime decal array through `0x00043890`. A new decal's vertices go to the pool `0x00043890` makes ([Creation](#creation)). The renderer is `0x00044040`, not either sorted-list handler.
+
+### Creation
+
+The pool is game state. `0x00043890` carves `0x14000` bytes from the top of the game-state arena, keeps its stream header at `[0x00509444]` (`+4` the physical base) and its allocator (`0x0013d170`, 64-byte units) at `[0x00509448]`. Checkpoints save the vertices with the records. `render_bridge::decal_pool` (feature `decal-pool`, every run) answers the one device step on the path.
+
+```mermaid
+flowchart LR
+  A[0x0017ee20 decal add] --> B[0x00180d80 build]
+  B --> C[0x0013d370 allocate quads x 64 bytes]
+  B --> R[0x0017cfa0 record]
+  B --> S[0x000439d0 vertex space: decal_pool]
+  S --> W[quads written, transformed in place]
+  W --> X[scene_extract::decals reads them per view]
+```
+
+| `0x000439d0` (EAX the allocation) | Who |
+|---|---|
+| address `[[0x00509444]+4] \| 0x80000000` plus the allocation's `+8` shifted by `[allocator+0x34]` | `decal_pool::vertex_space` |
+| the allocation's stamp `+0x14` = `[allocator+0x38]` | `decal_pool::vertex_space` |
+| `NV097_BREAK_VERTEX_BUFFER_CACHE` (`0x00041710`) through `[0x00407488]` | dropped: there is no device, and the frame reads the pool when it extracts the view |
+
+A call before the pool exists panics, `decal pool: ...`. Tests: `render-bridge/src/decal_pool.rs`.
 
 `0x0002c370` (`points::RENDER_DECAL_MODE`, EAX the mode) is the only caller of the state wrapper `0x00043a40` and supplies `0x00044040` as the callback to `0x00163cd0`. Its seven call sites in `render_scene_passes`, for view kinds 1 and 2 only, sit in this order:
 
@@ -144,7 +166,7 @@ The handoff supplies the resident stage views directly, with no custom bitmap de
 
 The callback issues one array draw after duplicate marking and bitmap and default-register setup. The ordered admission resolves that draw once. If the native packet cannot be recorded on every participating copy, the backend uses the resolved D3D packet. The callback continues at the ordinary draw return `0x00044195` and clears its admission scope at `0x000441aa`.
 
-The guest owns decal allocation and retirement. The log reports draws between completed presents with live decal pool occupancy and separately labelled process totals.
+The guest owns decal allocation, the vertices' writes and retirement ([Creation](#creation)). The log reports draws between completed presents with live decal pool occupancy and separately labelled process totals.
 
 ## Not verified
 

@@ -7,6 +7,8 @@ A slice of [retire-d3d.md](retire-d3d.md); the callback and its records are in [
 
 The game frame collects each visible cluster's decal records into the open
 view. It queues the native decal stage in mode order around the lighting passes.
+Each record's vertices are read from the game-state pool the decal build
+wrote them to, with no device ([Creation](native-decals-research.md#creation)).
 
 ## How it works
 

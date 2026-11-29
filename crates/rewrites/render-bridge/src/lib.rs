@@ -86,6 +86,7 @@ pub mod native_world;
 pub mod native_world_layers;
 pub mod open_shader;
 pub mod cut;
+pub mod decal_pool;
 pub mod frame_step;
 pub mod display;
 pub mod frame_wait;
