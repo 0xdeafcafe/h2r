@@ -17,7 +17,7 @@ fn styles(f: &mut Fixture) {
     f.tags = std::mem::take(&mut f.tags).with_styles(
         vec![BY_BYTE, NONE, BY_WORD],
         vec![0, 1, 2, 3, -1],
-        vec![(BY_BYTE, StyleTag { byte_32: 3, word_24: 9 }), (BY_WORD, StyleTag { byte_32: 0, word_24: 5 })],
+        vec![(BY_BYTE, StyleTag { byte_32: 3, word_24: 9, ..StyleTag::default() }), (BY_WORD, StyleTag { byte_32: 0, word_24: 5, ..StyleTag::default() })],
     );
 }
 

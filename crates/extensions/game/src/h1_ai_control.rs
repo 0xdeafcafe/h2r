@@ -169,6 +169,8 @@ impl hooks::Feature for AiControl {
                 Ok(Flow::Continue)
             },
         );
+        // A Rust caller of `265d30` (sim-ai's `f265d30_scored`) reaches the same bonus.
+        let _ = sim_bridge::sim_ai_host::TARGET_SCORE_AFTER.set(rust_score_after);
         b.raw().after(
             &points::AI_TARGET_SCORE,
             "score a Halo 1 actor's preferred target",
@@ -190,6 +192,19 @@ impl hooks::Feature for AiControl {
         b.snapshot(hooks::SnapshotPolicy::Stateless);
         Ok(())
     }
+}
+
+/// The `after` hook of `265d30` for a Rust caller: the same bonus on a converted campaign.
+fn rust_score_after(m: &dyn GuestMemory, actor: u32, reference: u32, score: f32) -> f32 {
+    if score == 0.0 || !score.is_finite() {
+        return score;
+    }
+    let converted = crate::health::loaded_map_name(m)
+        .is_ok_and(|name| crate::health::HALO1_LEVELS.contains(&name.as_str()));
+    if !converted {
+        return score;
+    }
+    score + preference::score_bonus_for(m, actor, reference).unwrap_or(0.0)
 }
 
 fn is_converted_campaign(call: &hooks::Call<'_>) -> bool {

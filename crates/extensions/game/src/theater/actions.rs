@@ -14,63 +14,47 @@
 use std::sync::{Arc, MutexGuard};
 
 use anyhow::{Context, Result, ensure};
+use engine::envelope::TICK_AT;
+use engine::players_seam::tick_input::{
+    export_actions, export_apply, import, import_apply,
+};
 use guest_layout::GuestMemory;
 use film::blam::{MAX_SEATS, SeatInput};
+use sim_world::{ApplyInput, ENTRY_BYTES};
 
 use super::{Mode, Session, State, film_play, game_start};
 
-const MASK: u32 = 8;
-const ACTION_BYTES: usize = 0x5c;
-// From the mask at +8 to the end of the final action, immediately
-// before the player-state mask at +0x5cc. No other update fields change.
-const ACTION_BLOCK: usize = 4 + ACTION_BYTES * MAX_SEATS;
-/// The body starts where the action block ends: the player-state mask.
-const BODY_AT: u32 = MASK + ACTION_BLOCK as u32;
-/// The stamp: the tick count the update was built for.
-const STAMP_AT: u32 = 0x4040;
-const BODY_BYTES: usize = (STAMP_AT - BODY_AT) as usize;
+const ACTION_BYTES: usize = ENTRY_BYTES;
+/// The film's body column: the apply's part of the tick input, encoded
+/// ([`ApplyInput::encode`]) and zero-padded.
+const BODY_BYTES: usize = ApplyInput::ENCODED_MAX;
 const _: () = assert!(BODY_BYTES == film::columns::BODY_BYTES);
 
-fn block_address(update: u32) -> Result<u32> {
+fn check(update: u32) -> Result<()> {
     ensure!(update != 0, "null film simulation update");
     update
-        .checked_add(MASK + ACTION_BLOCK as u32 - 1)
-        .context("film simulation actions wrap guest memory")?;
-    Ok(update + MASK)
-}
-
-fn read_block(m: &dyn GuestMemory, at: u32) -> Result<[u8; ACTION_BLOCK]> {
-    let mut block = [0; ACTION_BLOCK];
-    m.read(at, &mut block)
-        .map_err(|_| anyhow::anyhow!("cannot read film simulation actions at {at:#x}"))?;
-    Ok(block)
-}
-
-fn body_address(update: u32) -> Result<u32> {
-    ensure!(update != 0, "null film simulation update");
-    update
-        .checked_add(STAMP_AT + 8)
+        .checked_add(TICK_AT + 8)
         .context("film simulation update wraps guest memory")?;
-    Ok(update + BODY_AT)
+    Ok(())
 }
 
-/// The update's body, between its action block and its stamp.
+/// The update's body: the apply's part of its tick input, encoded and
+/// padded with zeros to [`BODY_BYTES`].
 pub(super) fn capture_body(m: &dyn GuestMemory, update: u32) -> Result<Vec<u8>> {
-    let at = body_address(update)?;
-    let mut body = vec![0; BODY_BYTES];
-    m.read(at, &mut body)
-        .map_err(|_| anyhow::anyhow!("cannot read film simulation body at {at:#x}"))?;
+    check(update)?;
+    let apply = import_apply(m, update)
+        .map_err(|_| anyhow::anyhow!("cannot read film simulation body at {update:#x}"))?;
+    let mut body = apply.encode();
+    body.resize(BODY_BYTES, 0);
     Ok(body)
 }
 
-/// The tick count the update was stamped with.
+/// The tick count the update was stamped with: the engine's own, not part
+/// of the tick input.
 pub(super) fn capture_stamp(m: &dyn GuestMemory, update: u32) -> Result<u32> {
-    body_address(update)?;
-    let at = update + STAMP_AT;
-    let mut stamp = [0; 4];
-    m.read(at, &mut stamp)
-        .map_err(|_| anyhow::anyhow!("cannot read film simulation stamp at {at:#x}"))?;
-    Ok(u32::from_le_bytes(stamp))
+    check(update)?;
+    m.u32(update + TICK_AT)
+        .map_err(|_| anyhow::anyhow!("cannot read film simulation stamp at {:#x}", update + TICK_AT))
 }
 
 /// Whether an update stamped `stamp` may follow the one stamped `last`
@@ -82,20 +66,22 @@ pub(super) fn stamp_follows(last: Option<u32>, stamp: u32) -> bool {
 }
 
 /// Write a recorded body over the one the engine built. Writes nothing
-/// when they agree, and nothing but the body when they do not.
+/// when they agree, and nothing but the body when they do not. The body
+/// is [`ApplyInput::encode`]'s bytes and then zeros; any other is refused.
 pub(super) fn apply_body(m: &mut dyn GuestMemory, update: u32, body: &[u8]) -> Result<()> {
     ensure!(
         body.len() == BODY_BYTES,
         "film simulation body is {} bytes, not {BODY_BYTES}",
         body.len()
     );
-    let at = body_address(update)?;
-    let mut current = vec![0; BODY_BYTES];
-    m.read(at, &mut current)
-        .map_err(|_| anyhow::anyhow!("cannot read film simulation body at {at:#x}"))?;
-    if current != body {
-        m.write(at, body)
-            .map_err(|_| anyhow::anyhow!("cannot write film simulation body at {at:#x}"))?;
+    check(update)?;
+    let (recorded, used) = ApplyInput::decode_prefix(body).map_err(|e| anyhow::anyhow!("{e}"))?;
+    ensure!(body[used..].iter().all(|b| *b == 0), "film simulation body has bytes past its input");
+    let current = import_apply(&*m, update)
+        .map_err(|_| anyhow::anyhow!("cannot read film simulation body at {update:#x}"))?;
+    if current != recorded {
+        export_apply(m, update, &recorded)
+            .map_err(|_| anyhow::anyhow!("cannot write film simulation body at {update:#x}"))?;
     }
     Ok(())
 }
@@ -105,18 +91,20 @@ fn capture(
     update: u32,
     pads: &[Option<input::Gamepad>; MAX_SEATS],
 ) -> Result<Vec<SeatInput>> {
-    let block = read_block(m, block_address(update)?)?;
-    let mask = u32::from_le_bytes(block[..4].try_into()?);
+    check(update)?;
+    let input = import(m, update)
+        .map_err(|_| anyhow::anyhow!("cannot read film simulation actions at {update:#x}"))?;
     ensure!(
-        mask >> MAX_SEATS == 0,
-        "invalid film player-action mask {mask:#x}"
+        input.mask >> MAX_SEATS == 0,
+        "invalid film player-action mask {:#x}",
+        input.mask
     );
-    let mut inputs = Vec::with_capacity(mask.count_ones() as usize);
-    for (seat, record) in block[4..].chunks_exact(ACTION_BYTES).enumerate() {
-        if mask & (1 << seat) != 0 {
+    let mut inputs = Vec::with_capacity(input.mask.count_ones() as usize);
+    for (seat, entry) in input.entries.iter().enumerate().take(MAX_SEATS) {
+        if input.mask & (1 << seat) != 0 {
             inputs.push(SeatInput {
                 seat: seat as u8,
-                action: Some(record.try_into()?),
+                action: Some(*entry),
                 pad: pads[seat].map(|pad| pad.to_bytes()),
             });
         }
@@ -125,29 +113,27 @@ fn capture(
 }
 
 pub(super) fn apply(m: &mut dyn GuestMemory, update: u32, inputs: &[SeatInput]) -> Result<()> {
-    let at = block_address(update)?;
-    let mut block = read_block(m, at)?;
-    let mut changed = false;
+    check(update)?;
+    let mut input = import(&*m, update)
+        .map_err(|_| anyhow::anyhow!("cannot read film simulation actions at {update:#x}"))?;
+    let before = (input.mask, input.entries.clone());
     let mut mask = 0u32;
-    for input in inputs {
-        let Some(record) = &input.action else {
+    for seat_input in inputs {
+        let Some(record) = &seat_input.action else {
             continue;
         };
-        let seat = usize::from(input.seat);
+        let seat = usize::from(seat_input.seat);
         ensure!(
             seat < MAX_SEATS && mask & (1 << seat) == 0,
             "invalid film action seat {seat}"
         );
         mask |= 1 << seat;
-        let start = 4 + seat * ACTION_BYTES;
-        let dest = &mut block[start..start + ACTION_BYTES];
-        changed |= *dest != record[..];
-        dest.copy_from_slice(record);
+        input.entries[seat] = *record;
     }
-    if changed || block[..4] != mask.to_le_bytes() {
-        block[..4].copy_from_slice(&mask.to_le_bytes());
-        m.write(at, &block)
-            .map_err(|_| anyhow::anyhow!("cannot write film simulation actions at {at:#x}"))?;
+    input.mask = mask;
+    if before != (input.mask, input.entries.clone()) {
+        export_actions(m, update, &input)
+            .map_err(|_| anyhow::anyhow!("cannot write film simulation actions at {update:#x}"))?;
     }
     Ok(())
 }
@@ -273,6 +259,8 @@ mod tests {
     use super::*;
     use guest_layout::FlatMemory;
 
+    const MASK: u32 = 8;
+
     #[test]
     fn a_camera_that_is_not_first_person_leaves_the_look_alone() {
         let mut mem = FlatMemory::new(0x8000, 0x4048);
@@ -367,6 +355,7 @@ mod tests {
 
     #[test]
     fn capture_and_apply_leave_the_head_and_stamp_untouched() {
+        use sim_world::{EVENT_BYTES, PROFILE_BYTES, SetChange};
         let mut mem = FlatMemory::new(0x8000, 0x4048);
         let update = mem.base;
         mem.bytes.fill(0xa5);
@@ -374,18 +363,26 @@ mod tests {
         let stamp: Vec<u8> = (0..8).map(|b| 0xc0 + b).collect();
         mem.bytes[..8].copy_from_slice(&head);
         mem.bytes[0x4040..].copy_from_slice(&stamp);
-        assert_eq!(BODY_AT, 0x5cc);
-        assert_eq!(BODY_BYTES, 0x4040 - 0x5cc);
+        // The records' counts are sane, as the engine builds them.
+        mem.set_u32(update + 0xe38, 0).unwrap();
+        mem.bytes[0xdd0] = 0;
+        assert_eq!(BODY_BYTES, film::columns::BODY_BYTES);
         assert_eq!(
             capture_stamp(&mem, update).unwrap(),
             u32::from_le_bytes(stamp[..4].try_into().unwrap())
         );
 
         // A body with a player-set change, an event and the save flag.
-        let mut body = vec![0u8; BODY_BYTES];
-        body[0xdd0 - 0x5cc..0xdd0 - 0x5cc + 4].copy_from_slice(&7u32.to_le_bytes());
-        body[0xe38 - 0x5cc..0xe38 - 0x5cc + 4].copy_from_slice(&1u32.to_le_bytes());
-        body[0x403c - 0x5cc] = 1;
+        let apply_part = ApplyInput {
+            set: 0b101,
+            units: vec![0xe000; 16],
+            controls: vec![[3; sim_world::CONTROL_BYTES]; 16],
+            change: Some(SetChange { id: 7, data: [5; PROFILE_BYTES] }),
+            events: vec![[1; EVENT_BYTES]],
+            save: true,
+        };
+        let mut body = apply_part.encode();
+        body.resize(BODY_BYTES, 0);
         let seat = SeatInput { seat: 3, action: Some([9; ACTION_BYTES]), pad: None };
         apply(&mut mem, update, &[seat]).unwrap();
         apply_body(&mut mem, update, &body).unwrap();
@@ -394,13 +391,18 @@ mod tests {
         assert_eq!(mem.bytes[..8], head[..]);
         assert_eq!(mem.bytes[0x4040..], stamp[..]);
         // The action block and the body meet and neither writes the other's.
-        assert_eq!(mem.u32(update + 0xdd0).unwrap(), 7);
+        assert_eq!(mem.u32(update + 0xdd4).unwrap(), 7);
         assert_eq!(mem.bytes[0x403c], 1);
         assert_eq!(mem.u32(update + MASK).unwrap(), 1 << 3);
 
-        // A body of the wrong size, or on memory that ends early, writes nothing.
+        // A body of the wrong size, one that is not an input, or one with
+        // bytes past its input, or on memory that ends early, writes nothing.
         let before = mem.bytes.clone();
         assert!(apply_body(&mut mem, update, &body[1..]).is_err());
+        let mut junk = body.clone();
+        junk[BODY_BYTES - 1] = 1;
+        assert!(apply_body(&mut mem, update, &junk).is_err());
+        assert!(apply_body(&mut mem, update, &vec![0xff; BODY_BYTES]).is_err());
         assert_eq!(mem.bytes, before);
         let mut short = FlatMemory::new(32, 0x4000);
         assert!(capture_body(&short, 32).is_err());

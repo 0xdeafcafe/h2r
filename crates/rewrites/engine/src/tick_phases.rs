@@ -23,7 +23,14 @@ pub mod sound_classes;
 pub mod sound_history;
 
 /// Every phase entry this module runs.
-pub const ENTRIES: &[u32] = &[screen_shake::ENTRY, physics_activity::ENTRY, sound_history::ENTRY, recording_playback::ENTRY, cluster_visibility::ENTRY];
+pub const ENTRIES: &[u32] = &[
+    screen_shake::ENTRY,
+    physics_activity::ENTRY,
+    sound_history::ENTRY,
+    recording_playback::ENTRY,
+    cluster_visibility::ENTRY,
+    crate::game_shared::ENTRY,
+];
 
 /// Whether `entry` is a phase this module runs.
 pub fn owns(entry: u32) -> bool {
@@ -41,6 +48,7 @@ pub async fn run(cx: &Cx, reserve: u32, record: u32, entry: u32) -> Result<(), E
         sound_history::ENTRY => sound_history::run(cx, reserve, record).await,
         recording_playback::ENTRY => recording_playback::run(cx, reserve, record).await,
         cluster_visibility::ENTRY => cluster_visibility::run(cx, reserve, record).await,
+        crate::game_shared::ENTRY => crate::game_shared::run(cx, reserve).await,
         _ => panic!("tick_phases: phase {entry:#x} is not one of ENTRIES"),
     }
 }

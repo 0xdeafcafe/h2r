@@ -6,6 +6,20 @@ use crate::Sha256;
 
 pub const DIRECTORY: &str = "relighting";
 pub const MANIFEST: &str = "lightmaps.json";
+/// Under the data root, one directory per map and BSP holds a sky light's
+/// split for the live sun ([`sun_directory`]).
+pub const SUN_DIRECTORY: &str = "sunlight";
+
+/// The directory of `map`'s BSP `bsp` under [`SUN_DIRECTORY`]: the map's
+/// internal name with anything but letters, digits, `_` and `-` replaced,
+/// so no name leaves the directory.
+pub fn sun_directory(map: &str, bsp: u16) -> String {
+    let name: String = map
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' })
+        .collect();
+    format!("{name}-bsp{bsp}")
+}
 pub const FORMAT: &str = "h2-display-lightmaps-v1";
 
 #[derive(Serialize, Deserialize)]
@@ -17,7 +31,22 @@ pub struct Manifest {
     pub bsp: u16,
     pub structure_checksum: u32,
     pub placed_lamp: u32,
+    /// Present for a sky light's split (`h2 lighting split --light N
+    /// --install`): `off` is the indirect page `I`, `direct` the unshadowed
+    /// direct page `D`, and the live sun reads both
+    /// (docs/graphics/dynamic-lighting.md, "The frame"). `placed_lamp` is 0
+    /// and unused then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sun: Option<Sun>,
     pub levels: Vec<Level>,
+}
+
+/// The sky light a sun split removed from the pages.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Sun {
+    /// World-space unit vector from a receiver towards the light.
+    pub direction: [f32; 3],
 }
 
 /// Digests cover decoded, unpadded RGBA8 rows, including the original alpha.
@@ -32,6 +61,9 @@ pub struct Level {
     pub retail: Sha256,
     pub on: Sha256,
     pub off: Sha256,
+    /// The unshadowed direct page of a sun split ([`Manifest::sun`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub direct: Option<Sha256>,
 }
 
 pub fn page_stem(page: u16, palette: u8, mip: u32) -> String {

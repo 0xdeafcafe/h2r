@@ -1,6 +1,6 @@
-//! The unit level's import handler `c6b90` (slot `+4c`) and its two
-//! helpers `d1210` and `d1410` (docs/engine/object-update.md, "Slice 3
-//! bodies").
+//! The unit level's import handler `c6b90` (slot `+4c`) and its helper
+//! `d1410` (docs/engine/object-update.md, "Slice 3 bodies"). The other
+//! helper, `d1210`, is a typed entry (`sim_bridge::sim_units::leaves`).
 //!
 //! `c6b90 (object, name, value out, active out) -> al` answers the unit's
 //! named imports: body fields read directly, two computed ratios (`d1210`,
@@ -9,12 +9,11 @@
 //! `[0, 1]`, stored, and active is "value > 0"; `al` is `bl`, 1. An
 //! unknown name returns `al` 0 with nothing stored.
 //!
-//! `d1210 (unit: eax) -> xmm0` and `d1410 (unit: eax) -> xmm0` are
-//! plain-`ret` register helpers.
+//! `d1410 (unit: eax) -> xmm0` is a plain-`ret` register helper.
 
 use super::{
     Ss, above, byte, call, cvtsi2ss, imm, lo, load, movaps, pop, push, ret, slot, ss,
-    ucomiss_lahf_jp, unowned, zero, NONE, OBJECTS, ONE, TAGS, ZERO,
+    unowned, zero, NONE, OBJECTS, ONE, ZERO,
 };
 use guest_layout::datum::layout;
 use crate::sim_objects::{Cx, Next, Result};
@@ -294,54 +293,6 @@ fn unit_ret_esi(c: &mut CpuAbi, g: &Guest) -> Result<Next> {
     c.esi = pop(c, g)?;
     c.ebx = pop(c, g)?;
     ret(c, 0x10)
-}
-
-/// `d1210 (unit: eax) -> xmm0`; plain `ret`. No calls. Returns `0` unless
-/// body `+334` > 0; then, with body `+338` zero, `+334 / def +1d4` (or one
-/// when `def +1d4` is not above `+334`), else `(+334 - +338) / def +1dc`
-/// when `+334 > +338` (otherwise `0`).
-pub(in crate::sim_objects) fn d1210(cx: &mut Cx<'_>, pc: u32) -> Result<Next> {
-    let (c, g) = (&mut *cx.cpu, &mut *cx.g);
-    if pc != D1210 {
-        return Err(unowned(pc));
-    }
-    c.ecx = g.u32(OBJECTS)?;
-    c.edx = g.u32(c.ecx.wrapping_add(layout::DATA))?;
-    zero(c, 0);
-    c.eax = (c.eax & 0xffff) * 3;
-    c.ecx = g.u32(c.edx.wrapping_add(c.eax * 4).wrapping_add(8))?;
-    load(c, 1, g.u32(c.ecx.wrapping_add(0x334))?);
-    if !above(c, lo(c, 1), lo(c, 0))? {
-        return ret(c, 0);
-    }
-    c.eax = g.u32(c.ecx)?;
-    c.edx = g.u32(TAGS)?;
-    load(c, 1, g.u32(c.ecx.wrapping_add(0x338))?);
-    c.eax = (c.eax & 0xffff) << 4;
-    c.edx = g.u32(c.eax.wrapping_add(c.edx).wrapping_add(8))?;
-    if !ucomiss_lahf_jp(c, lo(c, 1), lo(c, 0))? {
-        // `[ecx+338]` is zero.
-        load(c, 0, g.u32(c.edx.wrapping_add(0x1d4))?);
-        let v = g.u32(c.ecx.wrapping_add(0x334))?;
-        if !above(c, lo(c, 0), v)? {
-            // `d127c`.
-            load(c, 0, g.u32(ONE)?);
-            return ret(c, 0);
-        }
-        load(c, 0, g.u32(c.ecx.wrapping_add(0x334))?);
-        ss(c, Ss::Div, 0, g.u32(c.edx.wrapping_add(0x1d4))?)?;
-        return ret(c, 0);
-    }
-    // `d1285`.
-    load(c, 1, g.u32(c.ecx.wrapping_add(0x334))?);
-    let v = g.u32(c.ecx.wrapping_add(0x338))?;
-    if !above(c, lo(c, 1), v)? {
-        return ret(c, 0);
-    }
-    movaps(c, 0, 1);
-    ss(c, Ss::Sub, 0, g.u32(c.ecx.wrapping_add(0x338))?)?;
-    ss(c, Ss::Div, 0, g.u32(c.edx.wrapping_add(0x1dc))?)?;
-    ret(c, 0)
 }
 
 /// `d1410 (unit: eax) -> xmm0`; plain `ret`. Calls `1c6e30` with the

@@ -68,6 +68,7 @@ fn is_envelope(target: u32) -> bool {
         sim_tick::RECORD_AFTER,
     ]
     .contains(&target)
+        || engine::envelope::GUEST_CALLS.contains(&target)
 }
 
 /// The callee's stack cleanup: the record's `before` and phase 1 are
@@ -157,14 +158,13 @@ fn driver_calls() -> (Vec<Seen>, u32, FakeGuest) {
     g.map(STACK - 0x8000, 0x10000);
     g.put_u32(points::GAME_TIME.base, TIME).put_u32(TIME + 8, TICK).put_f32(TIME + 4, LENGTH);
     g.put_u32(points::TICK_CLOCK.base, CLOCK).put_f32(CLOCK + 4, 1.0).put_u32(CLOCK + 0x14, 5);
+    engine::envelope::test_globals(&mut g);
+    engine::envelope::test_run(&mut g, true);
     let ledger: &'static Mutex<sim_tick::Ledger> = Box::leak(Box::new(Mutex::new(sim_tick::Ledger::new())));
     let f = move |cx: entry::Cx| -> EntryFuture { Box::pin(sim_tick::run_rows(cx, ledger, sim_tick::Present::Always, sim_tick::Bodies::NONE, &sim_tick::Rows::TESTS)) };
     let regs = Regs { esp: STACK, ..Default::default() };
     let record = STACK - sim_tick::RECORD_SIZE;
-    let callee = |c: &entry::GuestCall, m: &mut dyn GuestMemory| {
-        if c.target == sim_tick::RECORD_BEFORE {
-            m.set_u8(record + sim_tick::RUN_FLAG, 1).unwrap();
-        }
+    let callee = |c: &entry::GuestCall, _: &mut dyn GuestMemory| {
         Regs::default()
     };
     let run = entry::testing::run(&f, g, regs, callee);
@@ -225,9 +225,12 @@ fn tick_matches_lifted() {
     // What each envelope call takes: the control word's two arguments, the
     // record in `EAX` for the build, on the stack for the before, in `ESI`
     // for the after.
+    // The lifted record calls (`682e0`, `683a0`, `684e0`) are the driver's
+    // envelope (`engine::envelope`, with its own tests); the control word is
+    // the one call both make.
     let envelope = |v: &[Seen]| -> Vec<(u32, [u32; 2])> {
         v.iter()
-            .filter(|c| is_envelope(c.target))
+            .filter(|c| c.target == sim_tick::CONTROL_WORD_FN)
             .map(|c| {
                 let taken = match c.target {
                     sim_tick::RECORD_BUILD => [c.eax.unwrap_or(0), 0],
@@ -630,6 +633,9 @@ mod players {
     /// `d` edx, `i` edi), the stack words compared and the words it pops.
     pub struct Leaf(pub u32, pub &'static str, pub usize, pub u32);
 
+    /// The first-person block table `[0x4e9bc8]` points at.
+    pub const FP_BLOCK: u32 = 0x0070_0000;
+
     const DEAD: std::ops::Range<u32> = (STACK - 0x1000)..(STACK + 4);
 
     /// A stack address is not a value: both sides name theirs differently.
@@ -679,7 +685,7 @@ mod players {
         seed: u32,
         args: &[u32],
         ecx: u32,
-        f: &(dyn Fn(entry::Cx) -> EntryFuture + Send + Sync),
+        f: &entry::EntryFn,
         mem: &mut FlatMemory,
         why: &str,
     ) -> usize {
@@ -1497,11 +1503,12 @@ mod players {
         use engine::players_phases as phase;
 
         let Some(ram) = image_ram() else { return };
-        const GLOBALS: u32 = 0x0070_0000;
-        const PLAYERS: u32 = 0x0070_1000;
-        const DATUMS: u32 = 0x0070_2000;
+        // Past the four first-person blocks at `FP_BLOCK` (4 * 0x20cc).
+        const GLOBALS: u32 = 0x0070_9000;
+        const PLAYERS: u32 = 0x0070_a000;
+        const DATUMS: u32 = 0x0070_b000;
         const BITMAP: u32 = PLAYERS + 0x80;
-        const ENGINE: u32 = 0x0070_3000;
+        const ENGINE: u32 = 0x0070_f000;
         let mut rng = Rng(0x78ca_116d);
         for (case, selection) in [0u8, 1, 3, 0xff].into_iter().enumerate() {
             let mut mem = ram.clone();

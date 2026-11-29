@@ -78,6 +78,18 @@ pub fn has_function_values(objects: &ObjectTable, object: u32) -> bool {
     record.flags & header::ACTIVE != 0 && !marked(objects, object)
 }
 
+/// `b9d20 (object: eax) -> al`: whether the root of `object`'s parent chain
+/// has header bit [`header::ATTACH`] set. The chain is `baf80`'s; the root's
+/// header is indexed by slot, as there. Retail's none has no slot: it panics
+/// by name (the lights ask it of an owner that is not none).
+pub fn root_attached(objects: &ObjectTable, object: u32) -> bool {
+    let at = root(objects, object);
+    let Some((_, record)) = objects.at_slot_of(at) else {
+        panic!("lights: the owner test's root {at:#x} (of {object:#x}) is not in the objects store");
+    };
+    record.flags & header::ATTACH != 0
+}
+
 /// The body word holding the object's function colour table's size in
 /// bytes, and the word holding its offset from the body's start.
 const COLOURS_SIZE: usize = 0x124;
@@ -178,6 +190,20 @@ mod tests {
         t.get_mut(hs[1]).unwrap().set_field(ObjectCore::BODY_FLAGS, body | 1);
         assert!(marked(&t, hs[2].raw()), "the parent's body bit");
         assert!(!marked(&t, hs[0].raw()), "an ancestor only counts below it");
+    }
+
+    #[test]
+    fn the_second_owner_test_reads_the_attach_bit_of_the_root() {
+        let (mut t, hs) = table(3);
+        attach(&mut t, hs[2], hs[1]);
+        attach(&mut t, hs[1], hs[0]);
+        assert!(!root_attached(&t, hs[2].raw()));
+        t.get_mut(hs[2]).unwrap().flags |= header::ATTACH;
+        t.get_mut(hs[1]).unwrap().flags |= header::ATTACH;
+        assert!(!root_attached(&t, hs[2].raw()), "only the root's bit counts");
+        t.get_mut(hs[0]).unwrap().flags |= header::ATTACH;
+        assert!(root_attached(&t, hs[2].raw()));
+        assert!(root_attached(&t, hs[0].raw()), "an orphan is its own root");
     }
 
     #[test]

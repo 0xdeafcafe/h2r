@@ -434,14 +434,14 @@ its cap of 16 left out. `lights_beyond_guest` counts the chosen game
 lights the guest did not draw, and `e3.lights` the ranges of the stages
 that draw them (layers 12 and 13 over the structure each light meets),
 which only an E3 draw records. The five cone counters are the renderer's
-choice of shadowed lights from those it lit (e3-lighting.md, "Built: the
-shadowed cones"): the cones it shadows itself, the shadowed lights whose
-content flag was off, the views whose flashlight holds a slot, the lit
-cones its four slots left out, and the lit lights whose frustum makes no
-projection. A chosen light the renderer shadows reads its cone's term:
-`cones_drawn` counts the cone tiles drawn for those lights (their caster
-draws join `e3.tiles`, their receivers `e3.marks`) and `cones_kept` the
-lights left undrawn because their cone could not be. `sun_tiles_offscreen` counts offscreen casters for which the graph
+choice of shadowed lights from those it lit (e3-lighting-cones.md): the
+cones it shadows itself, the shadowed lights whose content flag was off,
+the views whose flashlight holds a slot, the lit cones its four slots left
+out, and the lit lights whose frustum makes no projection. They and the
+next two are zero unless Shadows is Ultra. `cones_drawn` counts the chosen
+cones whose shadow sequence the frame carries (their draws join
+`e3.lights`) and `cones_kept` the cones left unshadowed because the
+sequence could not be built. `sun_tiles_offscreen` counts offscreen casters for which the graph
 submits a receiver draw, summed across views. A cached tile can have
 receiver draws with no redraw. The
 guest's light selections are in `render.scene.views`.

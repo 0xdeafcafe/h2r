@@ -243,11 +243,14 @@ pub struct Targets {
     unbound_depth: std::collections::HashMap<(u32, u32), Target>,
     /// Anti-Aliasing: Edge's pipelines and textures, made at its first use.
     smaa: Option<crate::smaa::Smaa>,
+    /// Reflections: Full's colour and depth copies at the scene's size,
+    /// made at its first use.
+    reflection: Option<((u32, u32), gfx::external::ReflectionCopies)>,
 }
 
 impl Targets {
     pub fn new(scale: RenderScale) -> Self {
-        Self { scale, shadow_floor: 1, colour: None, previous_colour: None, scene: Default::default(), depth: None, game: Default::default(), unbound_depth: Default::default(), smaa: None }
+        Self { scale, shadow_floor: 1, colour: None, previous_colour: None, scene: Default::default(), depth: None, game: Default::default(), unbound_depth: Default::default(), smaa: None, reflection: None }
     }
 
     /// The two display buffers at 0x00509354 alternate on a game present.
@@ -342,6 +345,51 @@ impl Targets {
                 Some(if level == 0 { t.clone() } else { t.at_level(level) })
             }
         }
+    }
+
+    /// The copies Reflections: Full marches (`shaders::psh::ssr`): the
+    /// scene's colour and depth at the scene's size and formats, and the
+    /// march's uniform, made at the first use and again when the scene's
+    /// size changes.
+    pub(crate) fn reflection(&mut self, device: &wgpu::Device) -> gfx::external::ReflectionCopies {
+        let size = self.size();
+        if let Some((at, copies)) = &self.reflection
+            && *at == size
+        {
+            return copies.clone();
+        }
+        let texture = |label, format| {
+            device.create_texture(&wgpu::TextureDescriptor {
+                label: Some(label),
+                size: wgpu::Extent3d { width: size.0.max(1), height: size.1.max(1), depth_or_array_layers: 1 },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format,
+                // COPY_SRC: a test and a capture read the copies back.
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::COPY_SRC,
+                view_formats: &[],
+            })
+        };
+        let colour_texture = texture("reflection colour copy", COLOUR_FORMAT);
+        let depth_texture = texture("reflection depth copy", DEPTH_FORMAT);
+        let copies = gfx::external::ReflectionCopies {
+            colour: colour_texture.create_view(&Default::default()),
+            depth: depth_texture.create_view(&wgpu::TextureViewDescriptor {
+                aspect: wgpu::TextureAspect::DepthOnly,
+                ..Default::default()
+            }),
+            colour_texture,
+            depth_texture,
+            view: device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("reflection view"),
+                size: shaders::psh::ssr::UNIFORM_SIZE as u64,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC,
+                mapped_at_creation: false,
+            }),
+        };
+        self.reflection = Some((size, copies.clone()));
+        copies
     }
 
     /// The Edge anti-aliasing stage, made at its first use.

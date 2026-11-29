@@ -18,6 +18,28 @@ pub const ENTITY_ROWS: u32 = 0x4c_ef78;
 /// One entity row's stride.
 pub const ENTITY_ROW: u32 = 0x4c;
 
+/// The event types in retail's registry (`0x82240`).
+pub const EVENT_TYPES: usize = 26;
+/// Where event type 0's row starts (`0x8b2a0`: `0x4ced60 + type * 0x14`).
+pub const EVENT_ROWS: u32 = 0x4c_ed60;
+/// One event row's stride.
+pub const EVENT_ROW: u32 = 0x14;
+
+/// One event type's priority row (`0x8b2a0`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct EventTuning {
+    /// `+0x00`: over 0, the type's priority, whatever the viewer.
+    pub fixed_priority: f32,
+    /// `+0x04`, ms: the priority routine does not read it; kept as the row
+    /// has it (**S**: the resend interval).
+    pub interval: i32,
+    /// `+0x08`: the distance an event's entities fall to relevance 0 at.
+    pub range: f32,
+    /// `+0x0c`, `+0x10`: the priority at relevance 0 and at relevance 1.
+    pub low: f32,
+    pub high: f32,
+}
+
 /// One entity type's relevance, period and priority (`0xabac0`). Times are
 /// in ms of the host's clock.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -75,12 +97,31 @@ pub struct RateTuning {
     pub capped_share: f32,
 }
 
+/// The control client's priority numbers (`0x8b890`): the row `0x4cf478` to
+/// `0x4cf490` that `0x66b00` writes (the words past entity type 16's row;
+/// `0x4cf474` is `0x4e20`, which `0x971ff` reads). Times are in ms.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ControlTuning {
+    /// `0x4cf478`: the priority of a slot with no control record waiting.
+    pub default_priority: f32,
+    /// `0x4cf47c`: a slot not sent for this long takes `stale_priority`.
+    pub stale_after: i32,
+    /// `0x4cf480`.
+    pub stale_priority: f32,
+    /// `0x4cf484`, `0x4cf488`: past the manager's own age, offset and slope on its relevance.
+    pub aged: [f32; 2],
+    /// `0x4cf48c`, `0x4cf490`: before it, offset and slope.
+    pub fresh: [f32; 2],
+}
+
 /// Everything the layer reads that retail fixed.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct NetTuning {
     pub entities: [EntityTuning; ENTITY_TYPES],
+    pub events: [EventTuning; EVENT_TYPES],
     pub aim: AimTuning,
     pub rate: RateTuning,
+    pub control: ControlTuning,
     /// A viewer's starting nearest distance squared (`[0x44aed4]`, f32::MAX).
     pub far: f32,
     /// Under this a direction is not taken (`[0x45dbdc]`).
@@ -132,6 +173,27 @@ const fn entity(t: u32) -> EntityTuning {
     }
 }
 
+const fn event(t: u32) -> EventTuning {
+    let b = EVENT_ROWS + t * EVENT_ROW;
+    EventTuning {
+        fixed_priority: float(b),
+        interval: int(b + 0x04),
+        range: float(b + 0x08),
+        low: float(b + 0x0c),
+        high: float(b + 0x10),
+    }
+}
+
+const fn events() -> [EventTuning; EVENT_TYPES] {
+    let mut out = [event(0); EVENT_TYPES];
+    let mut t = 1;
+    while t < EVENT_TYPES {
+        out[t] = event(t as u32);
+        t += 1;
+    }
+    out
+}
+
 const fn entities() -> [EntityTuning; ENTITY_TYPES] {
     let mut out = [entity(0); ENTITY_TYPES];
     let mut t = 1;
@@ -147,9 +209,17 @@ impl NetTuning {
     /// constants the code holds in place.
     pub const RETAIL: NetTuning = NetTuning {
         entities: entities(),
+        events: events(),
         aim: AimTuning {
             cone: [float(0x4c_ece8), float(0x4c_ecec)],
             floor: [float(0x4c_ecf0), float(0x4c_ecf4)],
+        },
+        control: ControlTuning {
+            default_priority: 0.5,
+            stale_after: 1000,
+            stale_priority: f32::from_bits(0x3f57_0a3d),
+            aged: [f32::from_bits(0x3f1e_b852), 0.25],
+            fresh: [f32::from_bits(0x3ea3_d70a), f32::from_bits(0x3e99_999a)],
         },
         rate: RateTuning {
             tick_hz: 30.0,
@@ -178,6 +248,13 @@ mod tests {
         assert_eq!(unit.overdue_after, 1000);
         assert_eq!((unit.own_unit, unit.marked_unit), (0.9, 0.9));
         assert_eq!(NetTuning::RETAIL.entities[TYPE_VEHICLE as usize].driven_bonus, 0.1);
+    }
+
+    #[test]
+    fn the_first_event_row_is_retails() {
+        let row = NetTuning::RETAIL.events[0];
+        assert_eq!((row.fixed_priority, row.interval, row.range), (0.0, 3000, 100.0));
+        assert_eq!((row.low, row.high), (0.25, 0.73));
     }
 
     #[test]

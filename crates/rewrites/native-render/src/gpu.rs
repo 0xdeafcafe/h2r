@@ -379,6 +379,50 @@ pub struct GpuWorld {
     /// The programs' pipelines as packets hold them
     /// ([`GpuWorld::selection_draws`]).
     packet_pipelines: HashMap<wgpu::RenderPipeline, std::sync::Arc<gfx::compile::PendingPipeline>>,
+    /// The live sun's cascades and the world's depth draws
+    /// ([`GpuWorld::install_sun`]); `None` without a sun bake.
+    sun: Option<SunState>,
+}
+
+/// What the Dynamic Lighting row draws the world's sun with.
+struct SunState {
+    shared: crate::sun_world::SunShared,
+    depth: Arc<crate::sun_world::SunDepth>,
+    geometry: crate::sun_world::SunGeometry,
+    /// How far towards the sun a static part can shadow the view, in world
+    /// units: the world's own extent.
+    reach: f32,
+}
+
+/// One view's sun: the writes to run ahead of the world's packets, and the
+/// cascade passes to record before them ([`GpuWorld::sun_frame`]).
+pub struct SunFrame {
+    pub writes: Vec<(wgpu::Buffer, u64, Vec<u8>)>,
+    pass: SunPass,
+}
+
+struct SunPass {
+    shared: crate::sun_world::SunShared,
+    depth_draws: SunDrawer,
+    geometry: crate::sun_world::SunGeometry,
+    casters: Vec<crate::sun_tiles_gpu::SunMesh>,
+}
+
+/// The depth pass shared with [`GpuWorld`] so a recorded pass outlives the
+/// borrow of the world that made it: the pass's own handles.
+type SunDrawer = Arc<crate::sun_world::SunDepth>;
+
+impl SunFrame {
+    /// Records the cascades: the static world, then the scene's casters.
+    pub fn record(&self, encoder: &mut wgpu::CommandEncoder) {
+        let p = &self.pass;
+        p.depth_draws.record(encoder, &p.shared, &p.geometry, &p.casters);
+    }
+
+    /// Cascade draws the pass makes (the casters count once a cascade).
+    pub fn draws(&self) -> usize {
+        crate::sun_world::CASCADES * (usize::from(!self.pass.geometry.ranges.is_empty()) + self.pass.casters.len())
+    }
 }
 
 const SHADER: &str = include_str!("world.wgsl");
@@ -621,6 +665,68 @@ impl GpuWorld {
         Self::upload(device, queue, world, base_map, lightmap, None)
     }
 
+    /// Makes the world's sun resources once its programs hold a sun bake
+    /// ([`ProgramSet::install_sun`]): the cascades' depth pass over the
+    /// world's geometry. `false` when no bake is installed.
+    pub fn attach_sun(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) -> bool {
+        if !self.programs.as_ref().is_some_and(ProgramSet::has_sun) {
+            return false;
+        }
+        let ranges = crate::sun_world::coalesce(self.world.draws.iter().map(|d| (d.first_index, d.index_count)));
+        let reach = self.world.bounds.as_ref().map_or(crate::sun_world::DEFAULT_REACH, |b| {
+            let d: f32 = (0..3).map(|i| (b.max[i] - b.min[i]).powi(2)).sum::<f32>().sqrt();
+            if d.is_finite() && d > 0.0 { d } else { crate::sun_world::DEFAULT_REACH }
+        });
+        self.sun = Some(SunState {
+            shared: crate::sun_world::shared(device, queue),
+            depth: Arc::new(crate::sun_world::SunDepth::new(device)),
+            geometry: crate::sun_world::SunGeometry {
+                vertices: self.vertices.clone(),
+                indices: self.indices.clone(),
+                ranges: Arc::new(ranges),
+            },
+            reach,
+        });
+        true
+    }
+
+    /// Whether a sun bake is installed.
+    pub fn has_sun(&self) -> bool {
+        self.sun.is_some() && self.programs.as_ref().is_some_and(ProgramSet::has_sun)
+    }
+
+    /// Drops the sun bake: the world draws retail's lightmaps again.
+    pub fn discard_sun(&mut self) -> bool {
+        self.sun = None;
+        self.programs.as_mut().is_some_and(ProgramSet::discard_sun)
+    }
+
+    /// One view's sun: the cascades fitted to `camera` (the lens the view
+    /// shows, [`crate::camera::display_camera`]) and the block the
+    /// programs read for `view`, with `casters` (the scene's objects,
+    /// [`crate::sun_tiles_gpu::SunMesh`] in world space) drawn into the
+    /// cascades after the static world. `None` when the world has no sun
+    /// bake or the view's clip rows cannot be inverted.
+    pub fn sun_frame(
+        &self, view: &ViewInputs, camera: &RenderCamera, casters: &[crate::sun_tiles_gpu::SunMesh],
+    ) -> Option<SunFrame> {
+        let sun = self.sun.as_ref()?;
+        let to_sun = self.programs.as_ref()?.sun_direction()?;
+        let cascades = crate::sun_world::fit(camera, to_sun, sun.reach);
+        let block = crate::sun_world::SunBlock::new(view, camera, &cascades, to_sun)?;
+        let mut writes = sun.depth.writes(&cascades);
+        writes.push((sun.shared.block.clone(), 0, bytemuck::bytes_of(&block).to_vec()));
+        Some(SunFrame {
+            writes,
+            pass: SunPass {
+                shared: sun.shared.clone(),
+                depth_draws: Arc::clone(&sun.depth),
+                geometry: sun.geometry.clone(),
+                casters: casters.to_vec(),
+            },
+        })
+    }
+
     /// Program worlds never bind the fixed-function batch groups.
     pub fn with_programs(device: &wgpu::Device, queue: &wgpu::Queue, world: World, programs: ProgramSet) -> Self {
         Self::upload(device, queue, world, &mut |_| None, &mut |_| None, Some(programs))
@@ -813,6 +919,7 @@ impl GpuWorld {
             lights: None,
             unbound_batches: 0,
             packet_pipelines: HashMap::new(),
+            sun: None,
         }
     }
 

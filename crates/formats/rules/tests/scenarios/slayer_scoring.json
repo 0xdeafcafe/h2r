@@ -1,0 +1,21 @@
+{
+  "teams": [0, 1],
+  "variant": {"team_play": 1},
+  "players": [
+    {"slot": 0, "team": 0},
+    {"slot": 1, "team": 0},
+    {"slot": 2, "team": 1}
+  ],
+  "ticks": [
+    {"events": [{"spawn": 0}, {"spawn": 1}, {"spawn": 2}]},
+    {"events": [{"kill": {"victim": 2, "killer": 0}}]},
+    {"events": [{"kill": {"victim": 1, "killer": 0}}]},
+    {"events": [{"spawn": 1}, {"spawn": 2}]},
+    {"events": [{"kill": {"victim": 2, "killer": 2}}]},
+    {"events": [{"spawn": 2}]},
+    {"events": [{"kill": {"victim": 0, "killer": 2}}]},
+    {"events": [{"spawn": 1}]},
+    {"events": [{"kill": {"victim": 1}}]},
+    {}
+  ]
+}

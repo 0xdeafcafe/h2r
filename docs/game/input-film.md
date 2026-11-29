@@ -225,9 +225,9 @@ and presence bit say.
 - Columns run seat by seat and plane by plane, so the encoder's and the
   decoder's inner loops are straight runs over one byte stream each, and
   the coder sees a seat's idle fields as one run of zeros.
-- A tail is the update's bytes from the end of the action block to the
-  stamp (`0x5cc` through `0x403f`, 14,964 bytes, `BODY_BYTES`): the player
-  entries, the player-set change, the event list and the save flag. A
+- A tail is the update's apply part (`ApplyInput::encode`, zero-padded to
+  14,966 bytes, `BODY_BYTES`): the unit controls,
+  the player-set change, the event list and the save flag. A
   tick's runs are the bytes that differ from the tick before; the
   chunk's first tick differs from zeros, so a chunk's tails decode without
   the chunk before. A tick whose tail did not change, or that was given
@@ -285,7 +285,7 @@ below grows with the length of the game. For 16 seats:
 | Presence, flags and digests | 5,376 | |
 | Seat records | 9,722 | 8,192 of payload and the 255 headers |
 | The tails | 512,000 | at most 512 KiB of runs, and a zero byte for each tick |
-| The running body | 14,964 | what the next tail is a change against |
+| The running body | 14,966 | what the next tail is a change against |
 | The inflated chunk, with every column present and the tails full | 459,271 plus the tails | the most a chunk can be |
 | Candidate planes and exceptions | about 22,000 | |
 | The frame | 196,608 | a chunk that does not compress to this is refused |

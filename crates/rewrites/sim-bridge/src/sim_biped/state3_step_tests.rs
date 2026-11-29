@@ -1,0 +1,170 @@
+//! `e0ef0` ([`sim_objects::biped::state3_step`]) against the lifted body on
+//! one memory (`crate::lifted_diff`; needs `H2_XBE`, else each test passes
+//! without running). Every guest callee is a stub; what a callee would leave
+//! in the frame is written into it first, on both sides. The body, the
+//! cluster rows and the frame are compared. Each seed fills the body, the
+//! definitions and the frame with pseudo-random words, sets the words the
+//! step branches on, and picks the stubs' answers, mostly the ones that let
+//! the step go on.
+
+use guest_layout::datum::layout::DATA;
+use guest_layout::entry::{Cx, EntryFuture, EntryResult, Regs, Ret};
+use guest_layout::points;
+use sim_objects::biped::state3_step::{self, addr as a};
+use sim_objects::x80::f80_from_f64;
+
+use crate::lifted_diff::{Answer, Case, Rng, STACK, Stub, Writes, check_masked, fill, put, putf};
+use crate::sim_damage_appliers::callees::Rt;
+
+const ARRAY: u32 = 0x0064_0000;
+const DATA_PTR: u32 = 0x0064_0100;
+const BODY: u32 = 0x0064_1000;
+const TAGS: u32 = 0x0064_2000;
+const DEF: u32 = 0x0064_2400;
+const DEF2: u32 = 0x0064_2800;
+const CLOCK_AT: u32 = 0x0064_2c00;
+const COUNTER_AT: u32 = 0x0064_2d00;
+const VEC_A: u32 = 0x0064_2e00;
+const VEC_B: u32 = 0x0064_2e20;
+const TABLE_AT: u32 = 0x0064_3000;
+const ROWS: u32 = 0x0064_3400;
+const RECS: u32 = 0x0064_4000;
+const PTRS: u32 = 0x0064_4400;
+const NODES: u32 = 0x0064_4800;
+const OBJECT: u32 = 0xe200_0001;
+const TAG: u32 = 0xe3e3_0009;
+const TAG2: u32 = 0xe3e3_000a;
+const HANDLE: u32 = 3;
+const NONE: u32 = u32::MAX;
+
+async fn entry(cx: Cx) -> EntryResult {
+    let e = cx.entry();
+    let object = cx.arg(0)?;
+    let mut rt = Rt::new(&cx, e.esp);
+    let al = state3_step::state3_step(&mut rt, e.esp, object).await;
+    Ok(Ret::new(u32::from(al), 4))
+}
+
+fn entry_fn(cx: Cx) -> EntryFuture {
+    Box::pin(entry(cx))
+}
+
+const ANIMATIONS: [&[Answer]; 4] = [
+    &[Answer { eax: 1, effect: None }, Answer { eax: 0, effect: None }],
+    &[Answer { eax: 0, effect: None }, Answer { eax: 0, effect: None }],
+    &[Answer { eax: 2, effect: None }, Answer { eax: 1, effect: None }],
+    &[Answer { eax: 1, effect: None }, Answer { eax: 2, effect: None }],
+];
+
+fn check(seed: u32, state: u8) -> bool {
+    let t = STACK - 0x4c;
+    let mut rng = Rng::new(seed);
+    let mut w = Writes::new();
+    fill(&mut w, BODY, 0x400, &mut rng);
+    fill(&mut w, DEF, 0x300, &mut rng);
+    fill(&mut w, DEF2, 0x40, &mut rng);
+    fill(&mut w, RECS, 0x400, &mut rng);
+    fill(&mut w, NODES, 0x400, &mut rng);
+    fill(&mut w, t, 0x4c, &mut rng);
+    put(&mut w, points::OBJECTS.base, ARRAY);
+    put(&mut w, ARRAY + DATA, DATA_PTR);
+    put(&mut w, DATA_PTR + 12 + 8, BODY);
+    put(&mut w, BODY, TAG);
+    put(&mut w, points::TAG_ENTRIES.base, TAGS);
+    put(&mut w, TAGS + ((TAG & 0xffff) << 4) + 8, DEF);
+    put(&mut w, TAGS + ((TAG2 & 0xffff) << 4) + 8, DEF2);
+    put(&mut w, DEF + 0x38, TAG2);
+    put(&mut w, DEF2 + 0x24, rng.pick(&[0, 1, 7, 7, 7, NONE]));
+    // The definition's flags, the body's state and flag words.
+    put(&mut w, DEF + 0x1f0, rng.pick(&[0, 0, 0, 0x800]));
+    w.push((BODY + 0x34b, vec![state]));
+    w.push((BODY + 0xc1, vec![rng.pick(&[0, 1, 1]) as u8]));
+    w.push((BODY + 0x3fd, vec![rng.pick(&[0, 1, 1]) as u8]));
+    w.push((BODY + 0x3fe, vec![rng.pick(&[0, 0, 1]) as u8]));
+    w.push((BODY + 0x348, (rng.next() as u16 & !0x0400).to_le_bytes().to_vec()));
+    w.push((BODY + 0x112, rng.pick(&[0xffff, 3]).to_le_bytes()[..2].to_vec()));
+    put(&mut w, BODY + 0x134, rng.pick(&[0, 0x0800_0000, 0x0800_0000, 0x1234_0000]));
+    put(&mut w, BODY + 0xb4, rng.pick(&[NONE, HANDLE, HANDLE, HANDLE]));
+    // The row the handle names, its records and their nodes.
+    put(&mut w, a::ROWS, TABLE_AT);
+    put(&mut w, TABLE_AT + 0x44, ROWS);
+    let row = ROWS + HANDLE * 0xa0;
+    put(&mut w, row + 4, rng.pick(&[0x800, 0x800, 0x800, 0]));
+    put(&mut w, row + 0x70, RECS);
+    put(&mut w, row + 0x74, rng.pick(&[0, 1, 2, 3, 3, 0xffff_fffd]));
+    for i in 0..4u32 {
+        put(&mut w, RECS + 0x40 + 0x60 * i, PTRS + 0x10 * i);
+        put(&mut w, PTRS + 0x10 * i + 0x3c, NODES + 0x80 * i);
+    }
+    // The globals.
+    put(&mut w, a::COUNTER, COUNTER_AT);
+    put(&mut w, COUNTER_AT + 0x1130, 5);
+    put(&mut w, a::RANDOM_STATE, 0x0064_2f00);
+    put(&mut w, 0x0046_8788, VEC_A);
+    put(&mut w, a::OFFSET_VECTOR, VEC_B);
+    put(&mut w, a::WAKE_VECTOR, 0x1111_2222);
+    put(&mut w, a::CLOCK, CLOCK_AT);
+    w.push((CLOCK_AT + 2, 30u16.to_le_bytes().to_vec()));
+    put(&mut w, CLOCK_AT + 8, rng.next() & 0xffff);
+    for i in 0..3u32 {
+        putf(&mut w, VEC_A + 4 * i, rng.float());
+        putf(&mut w, VEC_B + 4 * i, rng.float());
+    }
+    w.push((a::DEBUG_BYTES, vec![rng.pick(&[0, 0, 0, 1]) as u8, rng.pick(&[0, 0, 0, 0, 1]) as u8]));
+    for (at, v) in [
+        (a::K_ONE, 1.0f32),
+        (a::K_RATE, 1.0),
+        (0x0045_dc70, 1.0e-3),
+        (0x0045_dd1c, 2.0),
+        (0x0045_dc28, -1.0),
+        (0x0045_dc0c, 0.5),
+    ] {
+        putf(&mut w, at, v);
+    }
+
+    let pass = |rng: &mut Rng| u32::from(rng.next() % 8 != 0);
+    let (post, unit, gate, start, cluster) = (pass(&mut rng), pass(&mut rng), pass(&mut rng), pass(&mut rng), pass(&mut rng));
+    let animation = ANIMATIONS[rng.next() as usize % 4];
+    let object_new = rng.pick(&[NONE, 5, 7, 7, 2]);
+    let st0 = f80_from_f64(f64::from(0.5 + (rng.next() % 8) as f32 * 0.25));
+    let stubs = [
+        Stub::new(a::POST_STATE_GATE, 0, 0, post),
+        Stub::new(a::UNIT_GATE, 0, 0, unit),
+        Stub::new(a::STATE_GATE, 1, 4, gate),
+        Stub { script: animation, ..Stub::new(a::ANIMATION_READY, 1, 4, 0) },
+        Stub { edx_low: true, ..Stub::new(a::SETTLE, 1, 4, 0) },
+        Stub::new(a::ANIMATION_START, 1, 4, start),
+        Stub::new(a::CLUSTER, 1, 4, cluster),
+        Stub::new(a::CLUSTER_OBJECT, 1, 4, object_new),
+        Stub { st0: Some(st0), ..Stub::new(a::RANDOM_RANGE, 2, 8, 0) },
+        Stub { xmm0: (1.0 + (rng.next() % 3) as f32).to_bits(), ..Stub::new(a::RECORD_WEIGHT, 0, 0, 0) },
+        Stub { xmm0: rng.pick(&[0, 1.0f32.to_bits(), 0.5f32.to_bits()]), ..Stub::new(a::NORMALISE, 0, 0, 0) },
+        Stub::new(a::IMPULSE, 0, 0, 0),
+        Stub::new(a::RECORD_INDEX, 0, 0, rng.pick(&[0, 1, 2, 0xffff])),
+        Stub::new(a::FALLBACK, 1, 4, 0),
+        Stub::new(a::PERIODIC, 0, 0, 0),
+        Stub::new(a::TICK, 0, 0, 0),
+        Stub::new(a::WAKE, 1, 4, 0),
+        Stub::new(a::REQUEST, 2, 8, 0),
+    ];
+    let case = Case {
+        point: 0x000e_0ef0,
+        writes: &w,
+        regs: Regs { eax: 0x77, ecx: 0x1234, edx: 0x5678, ebx: 9, ebp: 10, esi: 11, edi: 12, ..Default::default() },
+        stack: &[OBJECT],
+        stubs: &stubs,
+        watch: &[(t, 0x4c), (BODY, 0x400), (COUNTER_AT + 0x1130, 4)],
+    };
+    check_masked(&format!("e0ef0 seed {seed} state {state}"), &case, &entry_fn, 0xff)
+}
+
+#[test]
+fn the_typed_state3_step_matches_the_lifted_one() {
+    for seed in 1..=300 {
+        for state in [0u8, 0, 0, 1, 2, 0xff] {
+            if !check(seed, state) {
+                return;
+            }
+        }
+    }
+}

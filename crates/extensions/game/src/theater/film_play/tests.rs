@@ -364,13 +364,21 @@ fn a_recorded_body_is_written_over_the_engines_and_the_head_and_stamp_are_not() 
     g.set_u32(UPDATE + 0x4040, 0xbbbb_0001).unwrap();
     g.set_u32(UPDATE + 0x4044, 0xbbbb_0002).unwrap();
     // What the engine built: a body the film does not hold.
-    apply_body(&mut g, UPDATE, &[0xee; BODY_BYTES]).unwrap();
+    let mut built = sim_world::ApplyInput { set: 0xeeee_eeee, save: true, ..Default::default() }.encode();
+    built.resize(BODY_BYTES, 0);
+    apply_body(&mut g, UPDATE, &built).unwrap();
     let state = session.lock();
     at_update(&session, state, &mut g, Ok(UPDATE));
     assert_eq!(session.lock().failure, None);
     // The film's body for its first tick: the film tick's number, then zeros.
     assert_eq!(g.u32(BODY).unwrap(), fixture.first_update as u32);
-    assert_eq!(capture_body(&g, UPDATE).unwrap()[4..], [0u8; BODY_BYTES - 4]);
+    let (held, _) = sim_world::ApplyInput::decode_prefix(&capture_body(&g, UPDATE).unwrap()).unwrap();
+    let quiet = sim_world::ApplyInput {
+        units: vec![0; 16],
+        controls: vec![[0; sim_world::CONTROL_BYTES]; 16],
+        ..Default::default()
+    };
+    assert_eq!(sim_world::ApplyInput { set: 0, ..held }, quiet, "nothing but the set, and the save flag the engine built is gone");
     assert_eq!(
         [
             g.u32(UPDATE).unwrap(),

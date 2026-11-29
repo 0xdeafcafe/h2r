@@ -13,6 +13,7 @@
 #![cfg(feature = "differential")]
 
 use ir::interp::{Cpu, FlatMemory};
+use lifted::Code as _;
 use lifted::image::{Image, Rng};
 use sim_havok::halo::contact_effects::{self as fx, ObjectCalls};
 use sim_havok::halo::{self, Fallback, datum};

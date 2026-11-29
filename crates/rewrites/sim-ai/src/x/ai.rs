@@ -160,13 +160,13 @@ pub async fn f258660(cx: &mut AiCx<'_>, actor: Handle) {
 
 /// `25a380` (stack 0 an actor).
 pub async fn f25a380(cx: &mut AiCx<'_>, actor: Handle) {
-    call(cx, 0x25a380, &[], &[actor.raw()]).await;
+    crate::perception::f25a380(cx, actor).await;
 }
 
 /// `25b9f0` (`ebx` a prop reference or none, stack 0 an actor, stack 1 a pointer to a vector):
 /// the actor's reaction to damage through the reference.
 pub async fn f25b9f0(cx: &mut AiCx<'_>, reference: u32, actor: Handle, a: u32) {
-    call(cx, 0x25b9f0, &[(Reg::Ebx, reference)], &[actor.raw(), a]).await;
+    crate::perception::f25b9f0(cx, reference, actor, a).await;
 }
 
 /// `25c050` (`eax` a link, `ecx` an actor).
@@ -179,9 +179,40 @@ pub async fn f25c170(cx: &mut AiCx<'_>) {
     call(cx, 0x25c170, &[], &[]).await;
 }
 
+/// `25c230` (stack 0 an actor, stack 1 a prop reference, stack 2 a level word): the actor first
+/// notices the reference (lane 2's port, `perception::f25c230`).
+pub async fn f25c230(cx: &mut AiCx<'_>, actor: Handle, reference: u32, level: u32) {
+    crate::perception::f25c230(cx, actor, reference, level as i16).await;
+}
+
+/// `25ae40` (`ebx` an actor, stack 0 a prop reference, stack 1 a flag byte): the actor's reaction to
+/// a reference it has just noticed.
+pub async fn f25ae40(cx: &mut AiCx<'_>, actor: Handle, reference: u32, flag: bool) {
+    crate::perception::f25ae40(cx, actor, reference, flag).await;
+}
+
+/// `25b6b0` (`eax` a prop reference, stack 0 an actor): the actor's reaction to a reference that
+/// has gone to state 3.
+pub async fn f25b6b0(cx: &mut AiCx<'_>, reference: u32, actor: Handle) {
+    // Boxed: 25b6b0 reaches 25d020, which reaches 25c230 and 25ae40, which call this.
+    Box::pin(crate::perception::f25b6b0(cx, reference, actor)).await;
+}
+
+/// `25b120` (stack 0 an actor, stack 1 a prop reference, stack 2 a flag): the actor's reaction to a
+/// reference whose byte `+0x27` is above zero.
+pub async fn f25b120(cx: &mut AiCx<'_>, actor: Handle, reference: u32, flag: bool) {
+    // Boxed: 25b120 reaches 25d020, which reaches 25c230 and 25ae40, which call this.
+    Box::pin(crate::perception::f25b120(cx, actor, reference, flag)).await;
+}
+
+/// `26c2d0` (`eax` a prop reference): the reference's observation is taken of its prop's object.
+pub async fn f26c2d0(cx: &mut AiCx<'_>, reference: u32) {
+    call(cx, 0x26c2d0, &[(Reg::Eax, reference)], &[]).await;
+}
+
 /// `25c3a0` (`eax` an actor, `ecx` a prop reference, `edx` a kind): gives the reference a track.
 pub async fn f25c3a0(cx: &mut AiCx<'_>, actor: Handle, reference: u32, kind: u32) {
-    call(cx, 0x25c3a0, &[(Reg::Eax, actor.raw()), (Reg::Ecx, reference), (Reg::Edx, kind)], &[]).await;
+    crate::perception::f25c3a0(cx, actor, reference, kind as i16).await;
 }
 
 /// `25d740` (`ecx` a prop reference): the reference's track, none when it has none. Typed
@@ -197,10 +228,18 @@ pub fn f25d740(cx: &mut AiCx, reference: sim_world::Handle) -> Option<Handle> {
     }
 }
 
-/// `25d810` (`eax` an object, stack 0 an actor, stack 1 a flag): the actor's prop reference to
-/// the object, made when the flag is set and it has none; none (all ones) when it has none.
+/// `25d810` (`eax` an object, stack 0 an actor, stack 1 a flag byte): the actor's prop reference to
+/// the object, made when the flag is set and it has none; none (all ones) when it has none (lane 2's
+/// port, `perception::f25d810`).
 pub async fn f25d810(cx: &mut AiCx<'_>, object: u32, actor: Handle, flag: u32) -> u32 {
-    call(cx, 0x25d810, &[(Reg::Eax, object)], &[actor.raw(), flag]).await.eax
+    crate::perception::f25d810(cx, object, actor, flag as u8 != 0).await
+}
+
+/// `26ace0` (`eax` an object, stack 0 an actor, stack 1 a mode): makes the actor's clump's prop
+/// reference to the object (the prop found in the clump, or made) and returns its handle, none (all
+/// ones) when there is none to make.
+pub async fn f26ace0(cx: &mut AiCx<'_>, object: u32, actor: Handle, mode: u32) -> u32 {
+    call(cx, 0x26ace0, &[(Reg::Eax, object)], &[actor.raw(), mode]).await.eax
 }
 
 /// `264210` (`esi` a prop reference, `edi` an actor): the reference's track is refreshed.
@@ -246,9 +285,34 @@ pub async fn f262ba0(cx: &mut AiCx<'_>, actor: Handle) {
     call(cx, 0x262ba0, &[(Reg::Eax, actor.raw())], &[]).await;
 }
 
-/// `265d30` (stack 0 a prop reference, stack 1 an actor): the reference's priority, in `st0`.
+/// `268c60` (`eax` a clump): the clump's report of a prop it has not heard.
+pub async fn f268c60(cx: &mut AiCx<'_>, clump: u32) {
+    call(cx, 0x268c60, &[(Reg::Eax, clump)], &[]).await;
+}
+
+/// `265d30` (stack 0 an actor, stack 1 a prop reference): the reference's priority for the actor, in
+/// `xmm0` (lane 2's port, `targeting::f265d30`, with its `after` hooks: `f265d30_scored`).
 pub async fn f265d30(cx: &mut AiCx<'_>, actor: Handle, reference: Handle) -> f32 {
-    call(cx, 0x265d30, &[], &[reference.raw(), actor.raw()]).await.float
+    crate::targeting::f265d30_scored(cx, actor, reference.raw()).await
+}
+
+/// `1e2030` (`eax` an actor): whether the actor's weapon, its unit's bearing and the weapon
+/// definition's flag `+0x12f` let it act with the weapon (`al`).
+pub async fn f1e2030(cx: &mut AiCx<'_>, actor: Handle) -> bool {
+    call(cx, 0x1e2030, &[(Reg::Eax, actor.raw())], &[]).await.eax as u8 != 0
+}
+
+/// `1e4f90` (`ebx` an actor): the element of the nearest character tag's block at `+0x7c` (stride
+/// `0x40`) the actor's style picks, as a guest pointer; zero when the character has none.
+pub async fn f1e4f90(cx: &mut AiCx<'_>, actor: Handle) -> u32 {
+    call(cx, 0x1e4f90, &[(Reg::Ebx, actor.raw())], &[]).await.eax
+}
+
+/// `1e5240` (`esi` an actor): the element of the actor's character's weapon block (`1e5280`) for the
+/// weapon the actor holds (`1e1f20`), as a guest pointer; zero when it holds none or the character
+/// has no such element.
+pub async fn f1e5240(cx: &mut AiCx<'_>, actor: Handle) -> u32 {
+    call(cx, 0x1e5240, &[(Reg::Esi, actor.raw())], &[]).await.eax
 }
 
 /// `266640` (stack 0 an actor).
@@ -263,7 +327,7 @@ pub async fn f267c50(cx: &mut AiCx<'_>, actor: Handle) {
 
 /// `268510` (no arguments): the squads' second tick pass.
 pub async fn f268510(cx: &mut AiCx<'_>) {
-    call(cx, 0x268510, &[], &[]).await;
+    crate::clumps::f268510(cx).await;
 }
 
 /// `2694d0` (`eax` a clump, `edx` an actor): the clump forgets the actor.
@@ -368,18 +432,24 @@ pub async fn f298370(cx: &mut AiCx<'_>, actor: Handle) {
     call(cx, 0x298370, &[(Reg::Eax, actor.raw())], &[]).await;
 }
 
-/// `1fbac0` (stack words as `1c95d0` and `1c9c80` push them): tells the actor of the object. The
-/// callee reads stack 0, 1, 3 and 4 and a block of six words; its ABI is not read to the end, so
-/// this stays a named gap rather than a guess.
-pub fn f1fbac0(cx: &mut AiCx, actor: Handle, object: Handle, a: u32, b: u32, block: [u32; 6]) {
-    let _ = (cx, actor, object, a, b, block);
-    crate::gap!("x::ai::f1fbac0: the actor notice (stack layout not verified)", 0x1fbac0u32)
+/// `1fbac0` (`ret 0x14`: stack 0 an actor, stack 1 an object, stack 2 a word mode, stack 3 a byte
+/// flag, stack 4 a pointer to the six-word block `1c95d0` and `1c9c80` build, read back): tells the
+/// actor of the object.
+pub async fn f1fbac0(cx: &mut AiCx<'_>, actor: Handle, object: Handle, a: u32, b: u32, block: [u32; 6]) {
+    let mut mem = [Some(Mem::new(Slot::Stack(4), &block)), None];
+    call_mem(cx, 0x1fbac0, &[], &[actor.raw(), object.raw(), a, b], &mut mem).await;
 }
 
-/// The behaviour table's callback at `slot` (`+0x1c`, `+0x24`, `+0x28`, `+0x34`) of the behaviour
-/// `id` on `layer` of the actor's stack, called with `arg`: an indirect call through the
-/// descriptor at `0x46eeb8 + id * 4`, which lane 6's `TABLE` replaces with a `match`.
-pub fn behaviour_hook(
+/// The first behaviour layer in an actor, and the bytes of one (`records::Actor`'s stack).
+const ACTOR_STACK: u32 = 0x90;
+const ACTOR_LAYER: u32 = 0x40;
+
+/// The behaviour table's callback at `slot` (`+0x1c`, `+0x24`, `+0x28`, `+0x30`, `+0x34`) of the
+/// behaviour `id` on `layer` of the actor's stack, called with `arg`: `call [[0x46eeb8 + id * 4] +
+/// slot]` with the stack words the actor, the layer's address in the actor array (zero from the
+/// fifth layer on) and `arg`; nothing when the descriptor has no function in the slot. The
+/// descriptor's functions are the guest's until lane 6's `TABLE` replaces them with a `match`.
+pub async fn behaviour_hook(
     cx: &mut AiCx<'_>,
     slot: u32,
     id: i16,
@@ -387,8 +457,22 @@ pub fn behaviour_hook(
     layer: Option<i16>,
     arg: impl Word,
 ) {
-    let _ = (cx, id, actor, layer, arg.word());
-    crate::gap!("x::ai::behaviour_hook: the behaviour table (lane 6's TABLE)", 0x46eeb8u32 + slot)
+    let descriptor = cx.mem_u32(0x0046_eeb8u32.wrapping_add((id as i32 as u32).wrapping_mul(4)));
+    let function = cx.mem_u32(descriptor.wrapping_add(slot));
+    if function == 0 {
+        return;
+    }
+    let layer_at = match layer {
+        None => 0,
+        Some(l) => {
+            let array = cx.mem_u32(0x004f_55f0);
+            let data = cx.mem_u32(array.wrapping_add(0x44));
+            data.wrapping_add(u32::from(actor.index()) * 0x888)
+                .wrapping_add(ACTOR_STACK)
+                .wrapping_add(ACTOR_LAYER.wrapping_mul(l as i32 as u32))
+        }
+    };
+    call(cx, function, &[], &[actor.raw(), layer_at, arg.word()]).await;
 }
 
 /// `1fb7e0` (`eax` a kind word, `ecx` an actor, `edx` a pointer to five words or null, stack 0 and 1
@@ -405,4 +489,188 @@ pub async fn f1fb7e0(cx: &mut AiCx<'_>, kind: u32, actor: Handle, words: Option<
 pub async fn f1f57f0(cx: &mut AiCx<'_>, actor: Handle, code: u32, v: [f32; 2]) {
     let mut mem = [Some(Mem::floats(Slot::Reg(Reg::Edx), &v)), None];
     call_mem(cx, 0x1f57f0, &[(Reg::Eax, actor.raw()), (Reg::Ecx, code)], &[], &mut mem).await;
+}
+
+/// `1e3480` (`ecx` an object): the actor of the unit or swarm object: a unit's (kinds 0 and 1) from its
+/// body `+0x12c`; a swarm's (kind 0xc) from `+0x134`, else the word `+4` of the record its `+0x13a`
+/// offset names; none (all ones) otherwise.
+pub async fn f1e3480(cx: &mut AiCx<'_>, object: u32) -> u32 {
+    call(cx, 0x1e3480, &[(Reg::Ecx, object)], &[]).await.eax
+}
+
+/// `28fa60` (`eax` a swarm object, `ecx` a pointer to three floats, read, stack 0 a pointer to the
+/// `14`-word view, written): the view of the swarm object nearest the point; whether there is one (`al`).
+pub async fn f28fa60(cx: &mut AiCx<'_>, swarm: u32, point: [f32; 3], block: &mut [u32; 14]) -> bool {
+    let mut mem = [Some(Mem::floats(Slot::Reg(Reg::Ecx), &point)), Some(Mem::new(Slot::Stack(0), &*block))];
+    let ret = call_mem(cx, 0x28fa60, &[(Reg::Eax, swarm)], &[], &mut mem).await;
+    block.copy_from_slice(&mem[1].expect("the block comes back").words[..14]);
+    ret.eax as u8 != 0
+}
+
+/// `1e51a0` (`eax` an actor): the actor's character's perception block, a pointer, none when it has
+/// none; the result is its range, the float at `+0x18`.
+pub async fn f1e51a0(cx: &mut AiCx<'_>, actor: Handle) -> Option<f32> {
+    f1e51a0_at(cx, actor, 0x18).await
+}
+
+/// `1e51a0` and the float at `+at` of the block it finds, none when there is no block.
+pub async fn f1e51a0_at(cx: &mut AiCx<'_>, actor: Handle, at: u32) -> Option<f32> {
+    let block = call(cx, 0x1e51a0, &[(Reg::Eax, actor.raw())], &[]).await.eax;
+    if block == 0 {
+        return None;
+    }
+    Some(f32::from_bits(cx.mem_u32(block.wrapping_add(at))))
+}
+
+/// `1caa10` (`esi` an object): the object the notice counts for: the parent `baf40` finds, else the
+/// object itself.
+pub async fn f1caa10(cx: &mut AiCx<'_>, object: u32) -> u32 {
+    call(cx, 0x1caa10, &[(Reg::Esi, object)], &[]).await.eax
+}
+
+/// `1e1de0` (`ecx` an actor): whether the actor is not held back from a perception pass (`al`).
+pub async fn f1e1de0(cx: &mut AiCx<'_>, actor: Handle) -> bool {
+    call(cx, 0x1e1de0, &[(Reg::Ecx, actor.raw())], &[]).await.eax as u8 != 0
+}
+
+/// `1a6fe0` (`ecx` an actor, `edi` a behaviour index): the layer of the actor's stack running the
+/// behaviour, `0xffff` when none does (`ax`).
+pub async fn f1a6fe0(cx: &mut AiCx<'_>, actor: Handle, behaviour: u32) -> u16 {
+    call(cx, 0x1a6fe0, &[(Reg::Ecx, actor.raw()), (Reg::Edi, behaviour)], &[]).await.eax as u16
+}
+
+/// `26bf10` (`ecx` an object): whether the object's root takes part in the firing positions (`al`).
+pub async fn f26bf10(cx: &mut AiCx<'_>, object: u32) -> bool {
+    call(cx, 0x26bf10, &[(Reg::Ecx, object)], &[]).await.eax as u8 != 0
+}
+
+/// `26c240` (`eax` an observation block of `0x6a` bytes, read and written, `ecx` an object): the
+/// block's firing-position fields (`+0x44` to `+0x57`).
+pub async fn f26c240(cx: &mut AiCx<'_>, block: &mut [u8], object: u32) {
+    let mut words = [0u32; 27];
+    for (i, c) in block.chunks(4).enumerate() {
+        let mut w = [0u8; 4];
+        w[..c.len()].copy_from_slice(c);
+        words[i] = u32::from_le_bytes(w);
+    }
+    let mut mem = [Some(Mem::new(Slot::Reg(Reg::Eax), &words)), None];
+    call_mem(cx, 0x26c240, &[(Reg::Ecx, object)], &[], &mut mem).await;
+    let out = mem[0].expect("the block comes back").words;
+    for (i, c) in block.chunks_mut(4).enumerate() {
+        let n = c.len();
+        c.copy_from_slice(&out[i].to_le_bytes()[..n]);
+    }
+}
+
+/// `26ba60` (`eax` a prop, stack 0 an actor, stack 1 a clump): whether the clump takes the prop for
+/// the actor to report (`al`).
+pub async fn f26ba60(cx: &mut AiCx<'_>, prop: u32, actor: Handle, clump: u32) -> bool {
+    call(cx, 0x26ba60, &[(Reg::Eax, prop)], &[actor.raw(), clump]).await.eax as u8 != 0
+}
+
+/// `26ba40` (`ecx` a clump, stack 0 an actor, stack 1 a prop): whether the clump takes the prop for the actor (`al`).
+pub async fn f26ba40(cx: &mut AiCx<'_>, clump: u32, actor: Handle, prop: u32) -> bool {
+    call(cx, 0x26ba40, &[(Reg::Ecx, clump)], &[actor.raw(), prop]).await.eax as u8 != 0
+}
+
+/// `1f8660` (`ecx` an actor): whether the actor's byte `+0x50c` is set and its word `+0x504` is 1 (`al`).
+pub async fn f1f8660(cx: &mut AiCx<'_>, actor: Handle) -> bool {
+    call(cx, 0x1f8660, &[(Reg::Ecx, actor.raw())], &[]).await.eax as u8 != 0
+}
+
+/// `1e4290` (`eax` an actor, stack 0 a flag byte).
+pub async fn f1e4290(cx: &mut AiCx<'_>, actor: Handle, flag: bool) {
+    call(cx, 0x1e4290, &[(Reg::Eax, actor.raw())], &[u32::from(flag)]).await;
+}
+
+/// `26c180` (`edx` an actor).
+pub async fn f26c180(cx: &mut AiCx<'_>, actor: Handle) {
+    call(cx, 0x26c180, &[(Reg::Edx, actor.raw())], &[]).await;
+}
+
+/// `26bfa0` (`ecx` an object, stack 0 a pointer to a word, stack 1 a pointer to a point of four words,
+/// both written): the object's place for a firing position; the word is the object's cluster or none.
+/// The point is written when the object has a place.
+pub async fn f26bfa0(cx: &mut AiCx<'_>, object: u32, point: [u32; 4]) -> (u32, [u32; 4]) {
+    let mut mem = [Some(Mem::new(Slot::Stack(0), &[u32::MAX])), Some(Mem::new(Slot::Stack(1), &point))];
+    call_mem(cx, 0x26bfa0, &[(Reg::Ecx, object)], &[0, 0], &mut mem).await;
+    let word = mem[0].expect("the word comes back").words[0];
+    let w = mem[1].expect("the point comes back").words;
+    (word, [w[0], w[1], w[2], w[3]])
+}
+
+/// `1f4460` (`ebx` an actor, stack 0 a pointer to a point of four words, stack 1 the word `26bfa0` found,
+/// stack 2 an object, stack 3 a flag): points the actor at the place; whether it took it (`al`).
+pub async fn f1f4460(cx: &mut AiCx<'_>, actor: Handle, point: [u32; 4], word: u32, object: u32, flag: u32) -> bool {
+    let mut mem = [Some(Mem::new(Slot::Stack(0), &point))];
+    call_mem(cx, 0x1f4460, &[(Reg::Ebx, actor.raw())], &[0, word, object, flag], &mut mem).await.eax as u8 != 0
+}
+
+/// `1caa40` (`eax` an object, `esi` a pointer to three floats, written): the object's position as a
+/// unit's marker has it.
+pub async fn f1caa40(cx: &mut AiCx<'_>, object: u32) -> [f32; 3] {
+    let mut mem = [Some(Mem::new(Slot::Reg(Reg::Esi), &[0; 3]))];
+    call_mem(cx, 0x1caa40, &[(Reg::Eax, object)], &[], &mut mem).await;
+    mem[0].expect("the block comes back").to_floats::<3>()
+}
+
+/// `1fa7f0` (no arguments): the structure bsp's first element at `+0xc8` when its count (`+0xc4`) is above
+/// zero, else 0 (`eax`).
+pub async fn f1fa7f0(cx: &mut AiCx<'_>) -> u32 {
+    call(cx, 0x1fa7f0, &[], &[]).await.eax
+}
+
+/// `26d0e0` (`eax` a pointer to three floats read, `edx` a pointer to a point of four words, written, stack 0
+/// the word `1fa7f0` returned): the place a position has in the structure bsp; `eax` is its cluster word.
+pub async fn f26d0e0(cx: &mut AiCx<'_>, position: [f32; 3], bsp: u32) -> (u32, [u32; 4]) {
+    let mut mem = [Some(Mem::floats(Slot::Reg(Reg::Eax), &position)), Some(Mem::new(Slot::Reg(Reg::Edx), &[0; 4]))];
+    let ret = call_mem(cx, 0x26d0e0, &[], &[bsp], &mut mem).await;
+    let w = mem[1].expect("the point comes back").words;
+    (ret.eax, [w[0], w[1], w[2], w[3]])
+}
+
+/// `263810` (`eax` the view of `14` words, `ecx` a point of three floats, stack 0 an actor, stack 1 a pointer to the
+/// view's `+0xc` (its object position), stack 2 the mode 2, stack 3 a mode word, stack 4 a flag, stack 5 a word):
+/// whether the actor's look at the point is taken (`eax`).
+#[allow(clippy::too_many_arguments)]
+pub async fn f263810(
+    cx: &mut AiCx<'_>,
+    actor: Handle,
+    point: [f32; 3],
+    eye: &[u32; 14],
+    mode: u32,
+    flag: bool,
+    word: u32,
+) -> u32 {
+    let mut mem = [
+        Some(Mem::new(Slot::Reg(Reg::Eax), eye)),
+        Some(Mem::floats(Slot::Reg(Reg::Ecx), &point)),
+        Some(Mem::new(Slot::Stack(1), &eye[3..])),
+    ];
+    call_mem(cx, 0x263810, &[], &[actor.raw(), 0, 2, mode, u32::from(flag), word], &mut mem).await.eax
+}
+
+/// `268700` (`eax` a clump): the clump's per-tick pass over its props and actors.
+pub async fn f268700(cx: &mut AiCx<'_>, clump: u32) {
+    call(cx, 0x268700, &[(Reg::Eax, clump)], &[]).await;
+}
+
+/// `268840` (no arguments): the clump array's own pass, once a second.
+pub async fn f268840(cx: &mut AiCx<'_>) {
+    call(cx, 0x268840, &[], &[]).await;
+}
+
+/// `269870` (`eax` a clump): the clump's first aging pass.
+pub async fn f269870(cx: &mut AiCx<'_>, clump: u32) {
+    call(cx, 0x269870, &[(Reg::Eax, clump)], &[]).await;
+}
+
+/// `26a210` (`eax` a clump): the clump's second aging pass.
+pub async fn f26a210(cx: &mut AiCx<'_>, clump: u32) {
+    call(cx, 0x26a210, &[(Reg::Eax, clump)], &[]).await;
+}
+
+/// `26b290` (stack 0 a clump): the clump's third aging pass.
+pub async fn f26b290(cx: &mut AiCx<'_>, clump: u32) {
+    call(cx, 0x26b290, &[], &[clump]).await;
 }

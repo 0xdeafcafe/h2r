@@ -14,8 +14,13 @@
 //!   5   0x989f0   update                id, update body                            +0x14         updated (mask as written, even 0)
 //! ```
 //!
-//! An id is 14 bits: the row index (10 bits, `id & 0x3ff`) and the salt
-//! (4 bits, `id >> 28`), `0xb5650`. The parent chain of tags 3 and 4 starts
+//! An id is 14 bits in retail: the row index (10 bits) and the salt (4 bits,
+//! `id >> 28`), `0xb5650`. In memory the index is the low 28 bits
+//! ([`INDEX_MASK`]); the wire holds as many of them as the table has rows
+//! need ([`IdWire`], from [`NetLimits::entities`]): 10 for retail's 1,024, so
+//! the retail profile's wire is retail's. A codec that writes an id with the
+//! retail width ([`write_entity_id`]) panics by name for a row past 1,023.
+//! The parent chain of tags 3 and 4 starts
 //! at the row's own id and follows the parent id kept in the entity table
 //! (`table + 0x48 + index * 8`, -1 at the end); the count field holds 2 to
 //! 5. Retail asserts outside it (`0xb66f0`) and writes the field masked;
@@ -41,10 +46,41 @@
 //! effect moves the row to state 4; the receiver (`0x8a460`) is not read.
 
 use crate::candidate::Tag;
+use crate::limits::NetLimits;
 use crate::stream::Stream;
+use crate::wire::index_bits;
 
 /// An entity id with no entity.
 pub const NO_ENTITY: u32 = 0xffff_ffff;
+
+/// The row index of an id: its low 28 bits (the salt is the top 4).
+pub const INDEX_MASK: u32 = 0x0fff_ffff;
+
+/// The row an id names.
+pub fn slot_of(id: u32) -> usize {
+    (id & INDEX_MASK) as usize
+}
+
+/// How many bits of the row index an id takes on the wire.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct IdWire {
+    pub index_bits: u32,
+}
+
+impl IdWire {
+    /// Retail's: 10 bits of row, 4 of salt.
+    pub const RETAIL: IdWire = IdWire { index_bits: 10 };
+
+    /// Wide enough for every row of a table of `limits`.
+    pub fn of(limits: &NetLimits) -> IdWire {
+        IdWire { index_bits: index_bits(limits.entities) }
+    }
+
+    /// Bits of one id: the index and the 4-bit salt.
+    pub const fn bits(self) -> u32 {
+        self.index_bits + 4
+    }
+}
 
 /// What the client does after a writer kept its span.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -66,6 +102,10 @@ pub trait Entities {
     fn dirty(&self, index: usize) -> u32;
     /// `table + 0x48 + (id & 0x3ff) * 8`: the parent's id, or [`NO_ENTITY`].
     fn parent(&self, id: u32) -> u32;
+    /// The width ids take on this table's wire.
+    fn wire(&self) -> IdWire {
+        IdWire::RETAIL
+    }
     /// Manager slot +0x0. Writes the creation body and the mask it wrote;
     /// false if it cannot.
     fn create_body(&mut self, id: u32, dirty: u32, context: u32, w: &mut Stream, reserve: i32, written: &mut u32) -> bool;
@@ -73,17 +113,34 @@ pub trait Entities {
     fn update_body(&mut self, id: u32, dirty: u32, context: u32, w: &mut Stream, reserve: i32, written: &mut u32) -> bool;
 }
 
-/// `0xb5650`: the 10-bit index, then the 4-bit salt.
-pub fn write_entity_id(w: &mut Stream, id: u32) {
-    w.write_bits(id & 0x3ff, 10);
+/// `0xb5650`: the index in `wire`'s bits, then the 4-bit salt. A row the
+/// width cannot name is a panic by name.
+pub fn write_id(w: &mut Stream, id: u32, wire: IdWire) {
+    let index = id & INDEX_MASK;
+    assert!(
+        u64::from(index) < 1u64 << wire.index_bits,
+        "sim-net: entity row {index} does not fit the {}-bit index of this wire (a codec that names entities still writes retail's 10 bits)",
+        wire.index_bits
+    );
+    w.write_bits(index, wire.index_bits);
     w.write_bits(id >> 28, 4);
 }
 
-/// Reads an id written by [`write_entity_id`] (bits 10 to 27 are 0).
-pub fn read_entity_id(r: &mut Stream) -> u32 {
-    let index = r.read_bits(10);
+/// Reads an id written by [`write_id`].
+pub fn read_id(r: &mut Stream, wire: IdWire) -> u32 {
+    let index = r.read_bits(wire.index_bits);
     let salt = r.read_bits(4);
     index | salt << 28
+}
+
+/// [`write_id`] with retail's 10-bit index.
+pub fn write_entity_id(w: &mut Stream, id: u32) {
+    write_id(w, id, IdWire::RETAIL);
+}
+
+/// [`read_id`] with retail's 10-bit index (bits 10 to 27 are 0).
+pub fn read_entity_id(r: &mut Stream) -> u32 {
+    read_id(r, IdWire::RETAIL)
 }
 
 fn open(w: &mut Stream, tag: u32) {
@@ -107,7 +164,7 @@ fn close(w: &mut Stream, reserve: i32) -> bool {
 pub fn create(e: &mut impl Entities, slot: usize, context: u32, w: &mut Stream, reserve: i32) -> Option<Vec<Effect>> {
     let id = e.row_id(slot);
     open(w, 1);
-    write_entity_id(w, id);
+    write_id(w, id, e.wire());
     let mut mask = 0;
     let dirty = e.dirty(slot);
     if !e.create_body(id, dirty, context, w, reserve, &mut mask) {
@@ -128,7 +185,7 @@ pub fn create(e: &mut impl Entities, slot: usize, context: u32, w: &mut Stream, 
 pub fn delete(e: &impl Entities, slot: usize, w: &mut Stream, reserve: i32) -> Option<Vec<Effect>> {
     let id = e.row_id(slot);
     open(w, 2);
-    write_entity_id(w, id);
+    write_id(w, id, e.wire());
     close(w, reserve).then(|| vec![Effect::Deleted { id }])
 }
 
@@ -160,8 +217,8 @@ pub fn create_with_parents(e: &mut impl Entities, slot: usize, context: u32, w: 
     open_chain(w, 3, &ids);
     let mut masks = vec![0u32; ids.len()];
     for (k, &id) in ids.iter().enumerate() {
-        write_entity_id(w, id);
-        let dirty = e.dirty((id & 0x3ff) as usize);
+        write_id(w, id, e.wire());
+        let dirty = e.dirty(slot_of(id));
         if !e.create_body(id, dirty, context, w, reserve, &mut masks[k]) {
             w.rollback();
             return None;
@@ -185,7 +242,7 @@ pub fn delete_with_parents(e: &impl Entities, slot: usize, w: &mut Stream, reser
     let ids = chain(e, slot);
     open_chain(w, 4, &ids);
     for &id in &ids {
-        write_entity_id(w, id);
+        write_id(w, id, e.wire());
     }
     close(w, reserve).then(|| ids.iter().map(|&id| Effect::Deleted { id }).collect())
 }
@@ -194,7 +251,7 @@ pub fn delete_with_parents(e: &impl Entities, slot: usize, w: &mut Stream, reser
 pub fn update(e: &mut impl Entities, slot: usize, context: u32, w: &mut Stream, reserve: i32) -> Option<Vec<Effect>> {
     let id = e.row_id(slot);
     open(w, 5);
-    write_entity_id(w, id);
+    write_id(w, id, e.wire());
     let mut mask = 0;
     let dirty = e.dirty(slot);
     if !e.update_body(id, dirty, context, w, reserve, &mut mask) {

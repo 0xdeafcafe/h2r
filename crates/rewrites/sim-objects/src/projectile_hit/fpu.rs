@@ -37,6 +37,24 @@ impl Fpu {
         self.ok("fld", c);
     }
 
+    /// `fld qword`.
+    pub fn ld64(&mut self, bits: u64) {
+        let c = fp::ld_f64(&mut self.0, bits);
+        self.ok("fld qword", c);
+    }
+
+    /// `fld tbyte`: an 80-bit register image, such as a callee's `st(0)`.
+    pub fn ld_f80(&mut self, m: [u8; 10]) {
+        let c = fp::ld_f80(&mut self.0, m);
+        self.ok("fld tbyte", c);
+    }
+
+    /// `fmul`/`fdiv`/... `st, qword`.
+    pub fn op_mem64(&mut self, op: u32, bits: u64) {
+        let c = fp::arith(&mut self.0, op, 0, src_kind::F64, bits);
+        self.ok("arithmetic on a qword", c);
+    }
+
     /// `fild dword`.
     pub fn ld_int(&mut self, v: i32) {
         let c = fp::ld_int(&mut self.0, i64::from(v));
@@ -101,6 +119,12 @@ impl Fpu {
         self.unary(unary_op::ABS);
     }
 
+    /// `fpatan`: `atan2(st(1), st(0))` on the x87 model's extended
+    /// arithmetic, popped once (`st(1)` takes the answer).
+    pub fn patan(&mut self) {
+        self.unary(unary_op::PATAN);
+    }
+
     pub fn chs(&mut self) {
         self.unary(unary_op::CHS);
     }
@@ -123,6 +147,13 @@ impl Fpu {
     pub fn above(&mut self) -> bool {
         let flags = fp::cmp(&mut self.0, 0, src_kind::ST, 1, 1, true);
         self.ok("fcomip", flags) & (fp::EFL_CF | fp::EFL_ZF) == 0
+    }
+
+    /// `fcomip st, st(1)`: whether `st(0)` is below `st(1)` (`jb`: carry set,
+    /// which an unordered compare sets too).
+    pub fn below(&mut self) -> bool {
+        let flags = fp::cmp(&mut self.0, 0, src_kind::ST, 1, 1, true);
+        self.ok("fcomip", flags) & fp::EFL_CF != 0
     }
 
     /// `fstp st(0)`.

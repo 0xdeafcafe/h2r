@@ -428,10 +428,16 @@ callees are kernels with their own arms, described in
 distributed server: retail's relevance, priority, rates and views over the
 `World`'s stores, with `NetTuning::RETAIL` read off retail's network
 defaults and each kernel proved against its lifted body
-(`sim_bridge::net_diff`). Until its codecs, events, control forwarding and
-bridge exist the lifted group serves multiplayer, over the tunnel's
-datagram path where the host offers one
-([netcode-options.md](../live/netcode-options.md)).
+(`sim_bridge::net_diff`, the entities fill `0x98150` included). The layer is
+a slice of the world: an entity table, a view per machine, packets with
+tick stamps, input numbers and acknowledgements, events and a bridge from
+the objects and players stores (`sim_bridge::net_world`); its sizes come
+from `NetLimits`, not 16. Only the retail profile is built, the other
+profiles are `HostSettings` that panic by name. It does not carry play yet
+(control forwarding, the receive side, the budget's driver, session
+messages and the unit, item and weapon own fields are named gaps), so the
+lifted group still serves every mode, over the tunnel's datagram path where
+the host offers one ([netcode-options.md](../live/netcode-options.md)).
 
 ## 5. Roadmap
 

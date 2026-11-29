@@ -3,10 +3,12 @@
 //! Every run-time value is an `i32`. A type says what the number means and
 //! which numbers are valid; [`Ty::valid`] is the one place that says so.
 
-/// Players the VM addresses (roster slots 0..16).
-pub const MAX_PLAYERS: usize = 16;
-/// Teams the VM addresses (indices 0..8).
-pub const MAX_TEAMS: usize = 8;
+use crate::limits::Limits;
+
+/// Players the VM addresses ([`Limits::RETAIL`]).
+pub const MAX_PLAYERS: usize = Limits::RETAIL.players;
+/// Teams the VM addresses ([`Limits::RETAIL`]).
+pub const MAX_TEAMS: usize = Limits::RETAIL.teams;
 /// Kit squad slots (`firefight::director::SQUAD_SLOTS`).
 pub const MAX_SQUADS: usize = 16;
 /// Members a label allows at most (`LabelDef::max`), and so the most a

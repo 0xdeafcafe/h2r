@@ -15,12 +15,14 @@
 #![deny(clippy::disallowed_methods)]
 
 mod records;
+pub mod apply;
 pub mod input_random;
 pub mod screen;
 pub mod seats;
 mod store;
 pub mod system;
 
+pub use apply::{ApplySeams, apply_input};
 pub use records::{LEAVING, Player, PlayerGlobals};
 
 use guest_layout::datum_array::DatumArray;

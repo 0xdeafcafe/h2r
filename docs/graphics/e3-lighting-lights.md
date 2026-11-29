@@ -1,6 +1,6 @@
 # E3 lighting: the choice of lights and the first-person pass
 
-Status: Built, but for the shadowed cones. The choice, its first-person set and its counters are built, and the lights beyond the guest's are drawn unshadowed over the structure, placement and object parts they meet and over the first-person parts. The renderer's own shadowed cones are not drawn ([e3-lighting-cones.md](e3-lighting-cones.md)).
+Status: Built; the live check is pending. The choice, its first-person set and its counters are built, and the lights beyond the guest's are drawn over the structure, placement and third-person object parts they meet and over the first-person parts, unshadowed or, under Shadows Ultra, as the shadowed cones the renderer chose ([e3-lighting-cones.md](e3-lighting-cones.md)).
 Code: `crates/rewrites/native-render/src/light_choice.rs` (the choice), `crates/rewrites/render-bridge/src/native_lights/chosen.rs` and `chosen/first_person.rs` (drawing them), `crates/extensions/game/src/native_lights_glue/host.rs` and `host/first_person.rs` (the draws), `crates/rewrites/scene-extract/src/lights.rs` (candidates). Tests: `light_choice.rs`, `native_lights/chosen.rs`, `native_lights/chosen/first_person.rs`, `native_lights_glue/host/first_person.rs`, `crates/rewrites/native-render/tests/world_layers_gpu/frame_graph.rs`.
 Switch: `H2_LIGHTING` (`retail`), listed in [switches.md](../runtime/switches.md).
 
@@ -55,7 +55,8 @@ flowchart LR
 
 - Each lit game light the guest did not draw is drawn from the constants extraction made for it without a shadow (`LightCandidate::constants`, `unshadowed`), as a sphere of its bounds. `native_lights_glue::host` draws its layers 12 and 13 over the structure and placement parts the sphere meets, as it draws a host light.
 - Each light is a scene stage of E3 alone (`Stage::lighting_only`) with its materials, gel and geometry retained. The frame graph records it in an E3 draw and skips it in any other; the render thread's live recording, on the retail reference, takes it and draws nothing. Where the render thread takes no scene stage, no chosen light is drawn.
-- **Shadowed.** None: a chosen light draws its unshadowed constants. The renderer's cone shadows are Shadows Ultra ([e3-lighting-cones.md](e3-lighting-cones.md)).
+- **Shadowed.** A chosen light draws its unshadowed constants, but under Shadows Ultra for a cone the choice shadows ([e3-lighting-cones.md](e3-lighting-cones.md)), which draws its shadowed constants over its shadow sequence in place.
+- **Objects.** The open view's object parts the sphere meets are lit as the structure is, each as a gathered object entry with its node rows. A part drawn as subparts or with auxiliary depth is named once and left out; the light still draws over the rest.
 - **Not drawn.** A chosen light is left undrawn when its candidate holds no constants or its gel is drawn by a shader into target 13 (the guest's passes produce that gel and did not run for it). 
 
 Counters: `e3.lights` counts the ranges of the stages an E3 draw recorded. `scene_e3_lights_drawn`, `scene_e3_lights_kept`, `scene_e3_lights_unread` and `scene_e3_lights_shadowed` count the frame step's outcomes.

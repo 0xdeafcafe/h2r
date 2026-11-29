@@ -107,6 +107,17 @@ fn assert_resync_is_import(m: &(impl guest_layout::Mem + ?Sized), held: &ObjectT
     );
 }
 
+/// Read the guest's AI arrays and blocks into the process's AI store (`sim_ai::guest`): what a
+/// row or a callout that writes the AI leaves is the guest's, and the store takes it. No map
+/// loaded (a fault reading the pointer globals) leaves the store as it is; an array that
+/// disagrees with itself is a bug in the writer that left it so.
+pub fn import_ai(m: &(impl guest_layout::Mem + ?Sized)) {
+    match sim_ai::guest::lock(&sim_ai::guest::AI).import(m) {
+        Ok(()) | Err(sim_ai::guest::ImportError::Fault(_)) => {}
+        Err(e) => panic!("ai: the guest's AI arrays are corrupt: {e:?}"),
+    }
+}
+
 /// The shared effect table: the pool is the truth for the effects array
 /// (`[4ea93c]`), and the world saves it in its effects section. The
 /// process's table is the one its [`WORLD`] holds ([`effects`]).
@@ -215,6 +226,7 @@ pub fn with_all_stores(
     // The small tick phases' stores (docs/engine/sim-world.md, "The phase stores"):
     // each lives in its owning crate, and the tick steps the process's copy.
     w.attach(Box::new(sim_game::GameStore(Arc::clone(&sim_game::GAME)))).expect("a world without one takes the game store");
+    w.attach(Box::new(sim_ai::guest::AiStore(Arc::clone(&sim_ai::guest::AI)))).expect("a world without one takes the AI store");
     w.attach(Box::new(sim_havok::activity::ActivityStore(Arc::clone(&sim_havok::activity::ACTIVITY)))).expect("a world without one takes the activity store");
     w.attach(Box::new(sim_sound::history::HistoryStore(Arc::clone(&sim_sound::history::HISTORY)))).expect("a world without one takes the sound history store");
     w.attach(Box::new(sim_players::screen::ScreenStore(Arc::clone(&sim_players::screen::SCREEN)))).expect("a world without one takes the screen store");
@@ -338,11 +350,10 @@ impl Feature for SimWorld {
 /// their slice moves them, so a seam has nothing to copy for them.
 pub const fn seam_held(store: StoreId) -> bool {
     match store {
-        StoreId::Objects | StoreId::Lights | StoreId::Effects | StoreId::Players | StoreId::Physics | StoreId::Game => true,
+        StoreId::Objects | StoreId::Lights | StoreId::Effects | StoreId::Players | StoreId::Physics | StoreId::Game | StoreId::Ai => true,
         StoreId::Rng
         | StoreId::Anim
         | StoreId::Sound
-        | StoreId::Ai
         | StoreId::Scripts
         | StoreId::Ext
         | StoreId::Input
@@ -414,6 +425,13 @@ fn scatter_stores(
                     note(sent);
                 }
             }
+            StoreId::Ai => {
+                // The blocks go with the arrays: a row that names the AI hands the guest all of it.
+                let sent = sim_ai::guest::lock(&sim_ai::guest::AI)
+                    .scatter(&mut *m)
+                    .map_err(|f| MemFault { addr: f.addr, len: f.len as _, write: f.write });
+                note(sent);
+            }
             StoreId::Effects => {
                 let shared = effects();
                 let t = sim_effects::table::lock(&shared);
@@ -462,6 +480,9 @@ pub fn import_stores(stores: StoreSet, world: &mut World, m: &dyn guest_layout::
     }
     if stores.contains(StoreId::Players) {
         engine::players_seam::refresh_players(world, m);
+    }
+    if stores.contains(StoreId::Ai) {
+        import_ai(m);
     }
     if stores.contains(StoreId::Physics) {
         import_heap(m, &HAVOK_HEAP);
@@ -516,6 +537,9 @@ pub fn import_callout(stores: StoreSet, world: &mut World, m: &dyn guest_layout:
     }
     if stores.contains(StoreId::Players) {
         engine::players_seam::refresh_players(world, m);
+    }
+    if stores.contains(StoreId::Ai) {
+        import_ai(m);
     }
     if stores.contains(StoreId::Rng) {
         world.rng = engine::players_seam::read_seed(m)?;

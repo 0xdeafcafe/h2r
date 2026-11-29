@@ -1,0 +1,290 @@
+//! The harness: every case against the lifted function it ports
+//! (docs/engine/ai-port-plan.md, "Rules for every lane" 8).
+//!
+//! One case starts both sides from the same typed seed. The oracle side scatters the seed into
+//! a clone of the image's RAM (the guest's arrays laid out above the image by
+//! [`sim_ai::Ai::lay_out`]), runs the lifted function on the IR interpreter and imports the
+//! stores back. The port side runs the entry's typed function over the seed, and every call it
+//! leaves the AI answers on the same lifted image: [`LiftedHost`] scatters the stores, runs the
+//! callee and imports them, as `sim-bridge`'s `GuestHost` does over the running game.
+//!
+//! `Cmp::Ret`, `Cmp::Mem` and `Cmp::Rng` compare by name; every other `Cmp` except `Objects`
+//! compares the whole AI store's retail bytes ([`sim_ai::Ai::encode`], stricter than the name,
+//! and the sight cache and the recorded animation, which the guest import does not mirror, must
+//! be empty in the seed). `Cmp::Objects` is a named gap: the object table's guest layout is not
+//! laid out above the image, so a case that compares or seeds objects panics by name. A seeded
+//! `Fixture::tags` is written to the guest's memory by `AiTags::write_guest` (the inverse of
+//! `AiTags::load`), so the lifted side reads the tags the port reads. A case whose function has no `Entry` (no thunk to call by address) is counted
+//! and skipped. Needs the base XBE (`H2_XBE`): without it the test returns at once.
+
+use std::future::Future;
+use std::task::{Context, Poll, Waker};
+
+use guest_layout::{Fault, Mem, MemMut};
+use ir::interp::{Cpu, FlatMemory};
+use lifted::code::{Code, Original, step};
+use lifted::image::Image;
+use runtime::exec::HARNESS_EXIT;
+use sim_ai::case::{Case, Cmp, Fixture};
+use sim_ai::entry::{Args, Entry, MEMS, Ret, Slot};
+use sim_ai::x::{Host, HostFuture, Stores};
+use sim_ai::{Ai, AiCx, Nav};
+use sim_game::GameState;
+use sim_players::PlayersState;
+use sim_world::{Rng, Tick};
+
+use crate::all_cases;
+
+/// Where the entry's stack starts: the return address, then the arguments.
+const STACK: u32 = 0x0070_0800;
+/// Where pointer blocks go, below the stack.
+const BLOCKS: u32 = STACK - 0x1000;
+/// Where the entry's own pointer blocks go (a callout's blocks reuse [`BLOCKS`]).
+const ENTRY_BLOCKS: u32 = STACK - 0x1800;
+const STEPS: u32 = 2_000_000;
+/// The room the laid-out arrays and the stream's word take above the image.
+const HEAP_BYTES: usize = 0x40_0000;
+
+/// The image's RAM as guest memory.
+struct Ram<'a>(&'a mut FlatMemory);
+
+impl Ram<'_> {
+    fn span(&self, addr: u32, len: usize) -> Option<std::ops::Range<usize>> {
+        let off = addr.checked_sub(self.0.base)? as usize;
+        let end = off.checked_add(len)?;
+        (end <= self.0.bytes.len()).then_some(off..end)
+    }
+
+    fn word(&self, at: u32) -> u32 {
+        let mut b = [0u8; 4];
+        self.read_bytes(at, &mut b).unwrap_or_else(|e| panic!("read {at:#x}: {e:?}"));
+        u32::from_le_bytes(b)
+    }
+}
+
+impl Mem for Ram<'_> {
+    fn read_bytes(&self, addr: u32, buf: &mut [u8]) -> Result<(), Fault> {
+        let r = self.span(addr, buf.len()).ok_or(Fault { addr, len: buf.len() as _, write: false })?;
+        buf.copy_from_slice(&self.0.bytes[r]);
+        Ok(())
+    }
+}
+
+impl MemMut for Ram<'_> {
+    fn write_bytes(&mut self, addr: u32, data: &[u8]) -> Result<(), Fault> {
+        let r = self.span(addr, data.len()).ok_or(Fault { addr, len: data.len() as _, write: true })?;
+        self.0.bytes[r].copy_from_slice(data);
+        Ok(())
+    }
+}
+
+/// The lifted image the callees and the oracle run on.
+struct Lifted {
+    code: Original,
+    ram: FlatMemory,
+}
+
+impl Lifted {
+    /// A fresh clone of the image with `ai` laid out above it, the stream's word made and the
+    /// seed scattered.
+    fn seeded(image: &Image, ai: &Ai, rng: &Rng, tags: &sim_ai::AiTags) -> Self {
+        let mut ram = image.ram.clone();
+        let mut heap = ram.base + ram.bytes.len() as u32;
+        ram.bytes.resize(ram.bytes.len() + HEAP_BYTES, 0);
+        let mut m = Ram(&mut ram);
+        ai.lay_out(&mut m, &mut heap).expect("lay out the AI's arrays");
+        tags.write_guest(&mut m, &mut heap).expect("write the tags");
+        let word = heap.next_multiple_of(16);
+        m.write_bytes(guest_layout::points::RANDOM_SEEDS.base, &word.to_le_bytes()).expect("the seeds pointer");
+        let mut l = Self { code: image.original(), ram };
+        l.put(ai, rng);
+        l
+    }
+
+    /// The stores into the image's memory.
+    fn put(&mut self, ai: &Ai, rng: &Rng) {
+        let mut m = Ram(&mut self.ram);
+        ai.mark_all_dirty();
+        ai.scatter(&mut m).expect("scatter the AI");
+        let word = m.word(guest_layout::points::RANDOM_SEEDS.base);
+        m.write_bytes(word, &rng.state().to_le_bytes()).expect("the seed word");
+    }
+
+    /// The stores out of the image's memory.
+    fn take(&mut self, ai: &mut Ai, rng: &mut Rng) {
+        let m = Ram(&mut self.ram);
+        ai.import(&m).unwrap_or_else(|e| panic!("import the AI: {e:?}"));
+        let word = m.word(guest_layout::points::RANDOM_SEEDS.base);
+        *rng = Rng::new(m.word(word));
+    }
+
+    /// Writes `args`' pointer blocks from `base` and returns the arguments with the pointers in
+    /// their slots (and no blocks), and where each block is.
+    fn place(&mut self, args: &Args, base: u32) -> (Args, [u32; MEMS]) {
+        let mut out = Args { mem: [None; MEMS], ..*args };
+        let mut at = [0u32; MEMS];
+        let mut next = base;
+        for (i, m) in args.mem.iter().enumerate() {
+            let Some(m) = m else { continue };
+            at[i] = next;
+            next += (u32::from(m.len) * 4).next_multiple_of(16);
+            let bytes: Vec<u8> = m.words[..usize::from(m.len)].iter().flat_map(|w| w.to_le_bytes()).collect();
+            assert!(self.ram.load(at[i], &bytes), "pointer block outside the image's RAM");
+            match m.at {
+                Slot::Reg(r) => out.regs[r as usize] = at[i],
+                Slot::Stack(s) => out.stack[usize::from(s)] = at[i],
+            }
+        }
+        (out, at)
+    }
+
+    /// The blocks `place` wrote, as the callee left them.
+    fn read_back(&self, args: &mut Args, at: &[u32; MEMS]) {
+        for (i, m) in args.mem.iter_mut().enumerate() {
+            let Some(m) = m else { continue };
+            let len = usize::from(m.len) * 4;
+            let from = (at[i] - self.ram.base) as usize;
+            for (w, c) in m.words.iter_mut().zip(self.ram.bytes[from..from + len].chunks_exact(4)) {
+                *w = u32::from_le_bytes([c[0], c[1], c[2], c[3]]);
+            }
+        }
+    }
+
+    /// Runs the lifted function at `addr` with `args`, its pointer blocks read back into `args`.
+    fn run(&mut self, addr: u32, args: &mut Args) -> Ret {
+        let (put, at) = self.place(args, BLOCKS);
+        let (regs, stack) = (put.regs, put.stack);
+        assert!(self.ram.load(STACK, &HARNESS_EXIT.to_le_bytes()));
+        for (i, a) in stack.iter().enumerate() {
+            assert!(self.ram.load(STACK + 4 + 4 * i as u32, &a.to_le_bytes()));
+        }
+        self.code.prime(addr);
+        let mut cpu = Cpu { eip: addr, ..Cpu::default() };
+        // The game thread's x87 control word, as sim-bridge's lifted_diff sets it.
+        cpu.x87.control = 0x027f;
+        // eax, ecx, edx, ebx, esp, ebp, esi, edi; `Args::regs` is eax, ecx, edx, ebx, esi, edi, ebp.
+        cpu.gpr = [regs[0], regs[1], regs[2], regs[3], STACK, regs[6], regs[4], regs[5]];
+        cpu.xmm[0] = u128::from(args.xmm0);
+        let mut steps = 0;
+        while cpu.eip != HARNESS_EXIT {
+            steps += 1;
+            assert!(steps < STEPS, "the lifted body at {addr:#x} ran past {STEPS} steps at {:#x}", cpu.eip);
+            step(&mut self.code, &mut cpu, &mut self.ram).unwrap_or_else(|e| panic!("the lifted body at {addr:#x}: {e}"));
+        }
+        self.read_back(args, &at);
+        assert_eq!(
+            cpu.x87.tag, 0xffff,
+            "the callee at {addr:#x} left a float on the x87 stack; the harness reads xmm0 only"
+        );
+        Ret { eax: cpu.gpr[0], float: f32::from_bits(cpu.xmm[0] as u32) }
+    }
+}
+
+/// The port side's host: every callee runs on the lifted image.
+struct LiftedHost {
+    l: Lifted,
+}
+
+impl Host for LiftedHost {
+    fn callout<'a>(&'a mut self, addr: u32, args: &'a mut Args, st: Stores<'a>) -> HostFuture<'a> {
+        Box::pin(async move {
+            assert!(!st.objects.is_dirty(), "callout {addr:#x}: the objects are not laid out above the image (a named gap)");
+            self.l.put(st.ai, st.rng);
+            let r = self.l.run(addr, args);
+            self.l.take(st.ai, st.rng);
+            r
+        })
+    }
+
+    fn read_mem(&mut self, addr: u32, out: &mut [u8]) {
+        Ram(&mut self.l.ram).read_bytes(addr, out).unwrap_or_else(|e| panic!("read {addr:#x}: {e:?}"));
+    }
+
+    fn write_mem(&mut self, addr: u32, bytes: &[u8]) {
+        Ram(&mut self.l.ram).write_bytes(addr, bytes).unwrap_or_else(|e| panic!("write {addr:#x}: {e:?}"));
+    }
+}
+
+fn entry_of(addr: u32) -> Option<Entry> {
+    sim_ai::all_entries().into_iter().flat_map(|(_, e)| e.iter()).find(|e| e.addr == addr).copied()
+}
+
+/// Drives a future that never suspends (the lifted host answers at once).
+fn drive<T>(f: impl Future<Output = T>) -> T {
+    let mut f = std::pin::pin!(f);
+    let mut cx = Context::from_waker(Waker::noop());
+    loop {
+        if let Poll::Ready(v) = f.as_mut().poll(&mut cx) {
+            return v;
+        }
+    }
+}
+
+/// Runs one case; false when its function has no entry.
+fn run_case(image: &Image, module: &str, c: &Case) -> bool {
+    let Some(entry) = entry_of(c.addr) else { return false };
+    let name = format!("{module}: {:?} ({:#x})", c.name, c.addr);
+    let seeded = || {
+        let mut f = Fixture::new();
+        (c.seed)(&mut f);
+        assert!(!f.objects.is_dirty(), "{name}: the case seeds objects, which the harness does not lay out above the image yet");
+        f
+    };
+    // The oracle.
+    let f = seeded();
+    let mut o = Lifted::seeded(image, &f.ai, &f.rng, &f.tags);
+    let mut oargs = c.args;
+    let oret = o.run(c.addr, &mut oargs);
+    let (mut oai, mut orng) = (Ai::new(), Rng::new(0));
+    o.take(&mut oai, &mut orng);
+
+    // The port.
+    let mut f = seeded();
+    let mut host = LiftedHost { l: Lifted::seeded(image, &f.ai, &f.rng, &f.tags) };
+    let players = PlayersState::default();
+    let game = GameState::default();
+    let nav = Nav::default();
+    let mut pargs = c.args;
+    let (put, at) = host.l.place(&pargs, ENTRY_BLOCKS);
+    let pret = {
+        let mut cx = AiCx {
+            ai: &mut f.ai,
+            objects: &mut f.objects,
+            players: &players,
+            game: &game,
+            rng: &mut f.rng,
+            tick: Tick::new(0, 30),
+            tags: &f.tags,
+            nav: &nav,
+            host: &mut host,
+        };
+        drive((entry.call)(&mut cx, &put))
+    };
+    host.l.read_back(&mut pargs, &at);
+    for cmp in c.compare {
+        match cmp {
+            Cmp::Ret => assert_eq!((pret.eax, pret.float.to_bits()), (oret.eax, oret.float.to_bits()), "{name}: the return"),
+            Cmp::Mem => assert_eq!(pargs.mem, oargs.mem, "{name}: the pointer blocks"),
+            Cmp::Rng => assert_eq!(f.rng.state(), orng.state(), "{name}: the stream"),
+            Cmp::Objects => panic!("{name}: Cmp::Objects is a named gap of the harness (no object layout above the image)"),
+            _ => assert_eq!(f.ai.encode(), oai.encode(), "{name}: the AI's store ({cmp:?}; compared whole)"),
+        }
+    }
+    true
+}
+
+#[test]
+fn cases_match_the_lifted_original() {
+    let Some(image) = Image::get() else { return };
+    let (mut ran, mut skipped) = (0, 0);
+    for (module, cases) in all_cases() {
+        for c in &cases {
+            if run_case(image, module, c) {
+                ran += 1;
+            } else {
+                skipped += 1;
+            }
+        }
+    }
+    eprintln!("sim-ai differential: {ran} cases against the lifted original, {skipped} without an entry");
+}

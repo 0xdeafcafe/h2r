@@ -508,13 +508,15 @@ fn fail(mem: &dyn GuestMemory, x: &mut X87, saved: u16, kind: u32) -> Result<(),
 
 /// `0x0017ca10` (AX `sub`, XMM0 `x`): `x` clamped to 0..1; sub-type 0
 /// that, else the shape table's bytes at `x * 1023` interpolated, clamped.
-pub(crate) fn shape(mem: &dyn GuestMemory, sse: &mut Sse, control: u16, sub: u8, x: u32) -> Result<u32, Error> {
+/// `sub` is the word retail sign-extends (`movsx esi, ax`); the tables are
+/// 1024 bytes apart from `SHAPES`.
+pub(crate) fn shape(mem: &dyn GuestMemory, sse: &mut Sse, control: u16, sub: i16, x: u32) -> Result<u32, Error> {
     let one = mem.u32(ONE)?;
     let x = sse.clamp(x, 0, one)?;
     if sub == 0 {
         return Ok(x);
     }
-    let table = SHAPES.wrapping_add(u32::from(sub) << 10);
+    let table = SHAPES.wrapping_add((i32::from(sub) as u32) << 10);
     let scaled = sse.mul(x, mem.u32(SHAPE_SCALE)?)?;
     let frac = fmod_one(mem, control, scaled)?;
     let at = sse.sub(scaled, mem.u32(SHAPE_BIAS)?)?;
@@ -725,12 +727,12 @@ pub(crate) fn evaluate(
             r
         }
         2 => {
-            let s = shape(mem, sse, control, mem.u8(data.wrapping_add(2))?, x)?;
+            let s = shape(mem, sse, control, i16::from(mem.u8(data.wrapping_add(2))?), x)?;
             let v = lerp(sse, at(0)?, at(4)?, s)?;
             if !blended {
                 v
             } else {
-                let s = shape(mem, sse, control, mem.u8(data.wrapping_add(3))?, x)?;
+                let s = shape(mem, sse, control, i16::from(mem.u8(data.wrapping_add(3))?), x)?;
                 let w = lerp(sse, at(8)?, at(0xc)?, s)?;
                 blend(sse, one, v, w, r)?
             }

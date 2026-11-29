@@ -63,7 +63,15 @@ const SETTINGS_BLOCK: u32 = WORLD + 0xb600;
 const BLOOM_BLOCK: u32 = WORLD + 0xb800;
 const GROUP_POOL: u32 = WORLD + 0xb810;
 const GROUP_DATA: u32 = WORLD + 0xb880;
-const BLOCK_POINTERS: [(u32, u32); 12] = [
+/// The effect, rumble, physics and kill-volume blocks, the command script
+/// pool and its data (room for three records of `0xd4`).
+const EFFECT_BLOCK: u32 = WORLD + 0xb900;
+const RUMBLE_BLOCK: u32 = WORLD + 0xba00;
+const PHYSICS_BLOCK: u32 = WORLD + 0xbc40;
+const KILL_SET: u32 = WORLD + 0xbc80;
+const CS_POOL: u32 = WORLD + 0xbcc0;
+const CS_DATA: u32 = WORLD + 0xbd40;
+const BLOCK_POINTERS: [(u32, u32); 17] = [
     (0x0051_e9c0, HUD_BLOCK),
     (0x0051_0c50, CINEMATIC_BLOCK),
     (0x0051_0c6c, CLOCK_BLOCK),
@@ -76,11 +84,20 @@ const BLOCK_POINTERS: [(u32, u32); 12] = [
     (0x0050_93e0, SETTINGS_BLOCK),
     (0x0050_93e4, BLOOM_BLOCK),
     (0x004e_0328, GROUP_POOL),
+    (0x0051_0c5c, EFFECT_BLOCK),
+    (0x0050_2120, RUMBLE_BLOCK),
+    (0x0051_e9c4, PHYSICS_BLOCK),
+    (0x0051_e9c8, KILL_SET),
+    (0x0050_2408, CS_POOL),
 ];
 /// The image globals the ported bodies write directly: the save request
 /// words, the revert and saving bytes, the texture camera block, its
 /// enable byte and the revert tick.
-const IMAGE_RANGES: [(u32, u32); 5] = [
+const IMAGE_RANGES: [(u32, u32); 9] = [
+    (0x004e_8c28, 0x004e_8c34),
+    (0x004b_5690, 0x004b_56a0),
+    (0x0050_9415, 0x0050_9416),
+    (0x004e_a936, 0x004e_a937),
     (0x0047_01ec, 0x0047_01fa),
     (0x0054_7f6f, 0x0054_7f76),
     (0x004b_9970, 0x004b_99a0),
@@ -106,6 +123,11 @@ fn blocks(m: &mut Shim<'_>) {
         (SETTINGS_BLOCK, 0x200),
         (BLOOM_BLOCK, 4),
         (GROUP_DATA, 0x60),
+        (EFFECT_BLOCK, 0x40),
+        (RUMBLE_BLOCK, 0x240),
+        (PHYSICS_BLOCK, 0x20),
+        (KILL_SET, 0x20),
+        (CS_DATA, 0x27c),
     ] {
         for i in 0..len {
             m.set_u8(at + i, (i as u8).wrapping_mul(7).wrapping_add(3) & 0x7f).unwrap();
@@ -113,6 +135,11 @@ fn blocks(m: &mut Shim<'_>) {
     }
     // The group pool's data pointer, at `+0x44`.
     m.set_u32(GROUP_POOL + 0x44, GROUP_DATA).unwrap();
+    // The command script pool's data pointer, at `+0x44`, and no script
+    // current until a case names one.
+    m.set_u32(CS_POOL + 0x44, CS_DATA).unwrap();
+    m.set_u32(0x0050_2410, u32::MAX).unwrap();
+    m.set_u32(0x0050_240c, u32::MAX).unwrap();
     // The tick rate, the tick, and the tick of the last revert.
     m.set_u16(TIME + 2, 30).unwrap();
     m.set_u32(TIME + 8, 123).unwrap();
@@ -713,5 +740,76 @@ fn ported_cases(w: &World, game: (u32, u16, u8, u16), cases: &mut Vec<Case>) {
         for evaluate in [0x002a_c620, 0x002a_9810, 0x002a_4dc0] {
             add(evaluate, &[on], none(), game);
         }
+    }
+
+    // The command script flags, with a script current and none.
+    for current in [1u32, u32::MAX] {
+        let pokes = || vec![word(0x0050_2410, current), word(0x0050_240c, current)];
+        for on in [0u32, 1, 0x100] {
+            for evaluate in [
+                0x002a_7e80, 0x002a_83b0, 0x002a_84c0, 0x002a_8520, 0x002a_8580, 0x002a_86b0, 0x002a_8710, 0x002a_8770,
+                0x002a_87d0, 0x002a_8910, 0x002a_8640,
+            ] {
+                add(evaluate, &[on], pokes(), game);
+            }
+            for sharpness in [1.5f32, 0.0] {
+                add(0x002a_8410, &[on, sharpness.to_bits()], pokes(), game);
+            }
+        }
+        for status in [0u32, 2, 4, 5, 0xffff, 0x8000] {
+            add(0x002a_88a0, &[status], pokes(), game);
+            add(0x002a_85e0, &[status], pokes(), game);
+        }
+        add(0x002a_7240, &[], pokes(), game);
+    }
+
+    // The effects, the fade, the physics and render globals.
+    for shown in [0u32, 1, 0x101] {
+        add(0x002a_97c0, &[shown], none(), game);
+    }
+    for count in [60u32, 0, 0xffff, 1, 7] {
+        add(0x002a_9690, &[1, 2, 3, count], none(), game);
+    }
+    add(0x002a_a7f0, &[0x1234], none(), game);
+    for degrees in [90.0f32, 0.0, -2.5, f32::NAN] {
+        add(0x002a_ac70, &[degrees.to_bits(), 1.0f32.to_bits(), degrees.to_bits()], none(), game);
+    }
+    add(0x002a_ace0, &[0x1111, 0x2222], none(), game);
+    for seconds in [0.5f32, 0.0, -1.0, 1e10, f32::NAN, 0.049, 7.5 / 30.0] {
+        add(0x002a_ad30, &[0x42, seconds.to_bits()], none(), game);
+        add(0x002a_adb0, &[seconds.to_bits()], none(), game);
+    }
+    for on in [0u32, 1, 0x100] {
+        for evaluate in [0x002a_c400, 0x002a_c700, 0x002a_c750] {
+            add(evaluate, &[on], none(), game);
+        }
+    }
+    for evaluate in [0x002a_ca10, 0x002a_ca30, 0x002a_c9d0] {
+        add(evaluate, &[], none(), game);
+    }
+    for (mode, index) in [(1u32, 0u32), (1, 3), (1, 14), (1, 15), (1, u32::MAX), (1, 100), (2, 3)] {
+        add(0x002a_c270, &[index], none(), (mode, 3, 0, 0));
+    }
+    for gravity in [1.0f32, 0.0, -2.0, f32::NAN, 1e30] {
+        add(0x002a_2b30, &[gravity.to_bits()], none(), game);
+    }
+    add(0x002a_2b80, &[1.0f32.to_bits(), 2.0f32.to_bits(), 3.0f32.to_bits()], none(), game);
+    for seconds in [0.0f32, 2.5, 5.0, 5.5, -1.0, f32::NAN, -0.0, 1e30] {
+        add(0x002a_2be0, &[seconds.to_bits()], none(), game);
+    }
+    add(0x002a_2320, &[1.0f32.to_bits(), 2.0f32.to_bits(), 3.0f32.to_bits()], none(), game);
+    // The kill-volume bits: none, a volume with no kill index, a bit in the
+    // first and second word, and a negative index.
+    add(0x002a_0d70, &[0xffff], none(), game);
+    for (volume, kill) in [(0u32, 0xffffu16), (1, 5), (2, 40), (3, 0xfff9)] {
+        add(0x002a_0d70, &[volume], vec![(VOLUME_BLOCK + volume * 0x44 + 0x40, kill.to_le_bytes().to_vec())], game);
+    }
+    // The cinematic screen effect: cleared, kept and reset, then stopped (which
+    // clears the block `0x3fc` bytes on, over the blocks after it).
+    for (reset, set) in [(1u32, 0u8), (0, 0), (0, 1), (1, 1)] {
+        add(0x002a_b1a0, &[reset], vec![(SETTINGS_BLOCK + 0xad, vec![set])], game);
+    }
+    for (flag, done) in [(0u32, 0u8), (1, 0), (1, 1)] {
+        add(0x002a_b370, &[], vec![word(0x004b_5690, flag), (0x004b_569d, vec![done])], game);
     }
 }

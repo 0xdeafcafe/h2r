@@ -17,8 +17,10 @@ pub fn fbfe60(cx: &mut AiCx, index: i32) -> bool {
 }
 
 /// `15e020` (stack 0 and 1 two teams, `ret 8`): the game engine's own allegiance test, a virtual call
-/// through the engine object for the running game type (`[0x55e4d0 + [0x4e9ae8]+0xc14 * 4]`).
-pub async fn f15e020(cx: &mut AiCx<'_>, a: i16, b: i16) -> bool {
+/// through the engine object for the running game type (`[0x55e4d0 + [0x4e9ae8]+0xc14 * 4]`). The
+/// arguments are the whole stack words the caller pushed: a team's low word is the team, and its high
+/// word is whatever the caller's register held (`265d30`'s is the reference's salt).
+pub async fn f15e020(cx: &mut AiCx<'_>, a: impl Word, b: impl Word) -> bool {
     call(cx, 0x15e020, &[], &[a.word(), b.word()]).await.eax as u8 != 0
 }
 
@@ -58,3 +60,13 @@ pub fn net_unit_control_wanted(_cx: &mut AiCx) -> bool {
 /// `690d0` (`ecx` the session, `edx` a slot, stack 0 the packet): the network send of a unit control.
 /// Not ported: it is reached only while [`net_unit_control_wanted`] holds, which it never does here.
 pub fn f690d0(_cx: &mut AiCx, _packet: &crate::records::UnitControl) {}
+
+/// `210850` (`eax` a pointer to three floats, written, `esi` a pointer to a scenario point of four words):
+/// the point's place in the world: its three floats when its word `+0xc` is none, else carried by the
+/// frame that word names.
+pub async fn f210850(cx: &mut AiCx<'_>, point: [u32; 4]) -> [f32; 3] {
+    use crate::entry::{Mem, Reg, Slot};
+    let mut mem = [Some(Mem::new(Slot::Reg(Reg::Eax), &[0; 3])), Some(Mem::new(Slot::Reg(Reg::Esi), &point))];
+    super::call_mem(cx, 0x210850, &[], &[], &mut mem).await;
+    mem[0].expect("the block comes back").to_floats::<3>()
+}

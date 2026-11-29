@@ -202,7 +202,9 @@ pub fn check_masked(name: &str, case: &Case<'_>, entry: &EntryFn, mask: u32) -> 
         for (at, v) in effect.into_iter().chain(stub.second) {
             mem.write(at, &v.to_le_bytes()).unwrap_or_else(|e| panic!("{name}: effect at {at:#x}: {e:?}"));
         }
-        Regs { eax, xmm0: u128::from(stub.xmm0), st0: stub.st0, ..Default::default() }
+        // A stub leaves `xmm3..xmm7` as the caller passed them.
+        let xmm_hi = std::array::from_fn(|i| c.xmm_hi[i].unwrap_or(0));
+        Regs { eax, xmm0: u128::from(stub.xmm0), st0: stub.st0, xmm_hi, ..Default::default() }
     });
     let ret = run.result.clone().unwrap_or_else(|e| panic!("{name}: the typed entry: {e}"));
     assert_eq!(
@@ -244,4 +246,59 @@ pub fn check_masked(name: &str, case: &Case<'_>, entry: &EntryFn, mask: u32) -> 
         assert_eq!(a, b, "{name}: memory {at:#x}+{len:#x}");
     }
     true
+}
+
+/// Memory writes a [`Case`] starts from.
+pub type Writes = Vec<(u32, Vec<u8>)>;
+
+/// A word write.
+pub fn put(w: &mut Writes, at: u32, v: u32) {
+    w.push((at, v.to_le_bytes().to_vec()));
+}
+
+/// A float write.
+pub fn putf(w: &mut Writes, at: u32, v: f32) {
+    put(w, at, v.to_bits());
+}
+
+/// A xorshift generator, so a failing case names its seed.
+pub struct Rng(pub u32);
+
+impl Rng {
+    pub fn new(seed: u32) -> Self {
+        Rng(seed.wrapping_mul(2_654_435_761) | 1)
+    }
+
+    pub fn next(&mut self) -> u32 {
+        let mut x = self.0;
+        x ^= x << 13;
+        x ^= x >> 17;
+        x ^= x << 5;
+        self.0 = x;
+        x
+    }
+
+    /// A float that reaches the branches: often zero, either sign, from
+    /// small to a few units.
+    pub fn float(&mut self) -> f32 {
+        let r = self.next();
+        match r % 8 {
+            0 => 0.0,
+            1 => -0.0,
+            2 => (r >> 8) as f32 / 4_194_304.0 - 2.0,
+            _ => ((r >> 8) % 4097) as f32 / 1024.0 - 2.0,
+        }
+    }
+
+    /// A word from `choices`.
+    pub fn pick(&mut self, choices: &[u32]) -> u32 {
+        choices[self.next() as usize % choices.len()]
+    }
+}
+
+/// `bytes` of random floats from `at`.
+pub fn fill(w: &mut Writes, at: u32, bytes: u32, rng: &mut Rng) {
+    for i in 0..bytes / 4 {
+        putf(w, at + 4 * i, rng.float());
+    }
 }

@@ -27,8 +27,9 @@ on its TV; the tray is out until a disc is opened. A
 shows while the room loads and stays if WebGL is unavailable, with the menu
 as plain buttons over it.
 
-The footer carries the Music and TV sound controls, Microsoft's Game Content
-Usage Rules notice, and the credits for what the room uses.
+The footer carries the Music, TV sound and Lamp controls, and one line:
+insert your own Halo 2 disc to play it in the browser, or download h2r from
+GitHub.
 
 ## Menu music
 
@@ -148,7 +149,7 @@ Live app.
 |---|---|
 | The Live app | `web/src/`, `web/index.html`, built by `web/vite.config.ts` into `web/dist/` |
 | The page | `web/halo2/` (`src/`, `test/`, `public/`, `scripts/`, `editor/`), built by `web/halo2/vite.config.ts` into `web/dist/halo2/` |
-| Shared by both | `web/src/shared/`: `theme.css` (the tokens and the Michroma face), `fonts/Michroma-*`, `H2rMark.tsx` (the brand mark on Home) |
+| Shared by both | `web/src/shared/`: `theme.css` (the tokens and the Michroma face), `fonts/Michroma-*`, `H2rMark.tsx` (the brand mark, for the Live app) |
 
 | Step | Command |
 |---|---|
@@ -241,7 +242,7 @@ same-origin; the HTML and the small hashed JS and CSS stay static assets.
 The rule (`isSiteBlob` in `web/halo2/src/siteBlobs.ts`, tested in
 `web/halo2/test/siteBlobs.test.ts`): a built file is a blob when it is data the
 page fetches (`.wasm`, `.glb`, `.ktx2`, `.webp`, `.png`, `.jpg`, `.bin`,
-`.mp3`, `.ogg`), whatever its size, or any other file over 1 MiB that is
+`.mp3`, `.ogg`, `.mp4`), whatever its size, or any other file over 1 MiB that is
 not code or markup (`.html`, `.js`, `.css`, `.json`, `.svg`, `.txt`,
 `.woff2`, `.map`). These stay static assets whatever they are: Vite's
 `assets/` (named by hash and linked from the bundles, the room's stills

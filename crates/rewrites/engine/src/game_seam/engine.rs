@@ -14,8 +14,10 @@
 //! | `0xc08` | `ended` (byte) | `0xc14` | `index` |
 //!
 //! `[0x510ca1]` is `quiet`. The row 6 entry, `0x15c150`, is the engine's
-//! update, a lifted function row 6 calls ([`super::rows::ENGINE_UPDATE`]); its
-//! virtuals stay the guest's. [`import`] never faults: a part with no game
+//! update, the lifted shared steps row 6 calls
+//! (the Port row in [`crate::game_shared`]); the game's rules are the rules host's,
+//! and the row stops by name on a retail engine index
+//! ([`SCRIPT_INDEX`]). [`import`] never faults: a part with no game
 //! behind it is left as it was and its inputs are none, so a row over it
 //! does nothing.
 
@@ -23,10 +25,16 @@ use std::sync::Mutex;
 
 use guest_layout::memory::{GuestMemory, MemFault};
 use sim_game::GameState;
-use sim_game::engine::{Env, PLAYERS, State, TEAMS};
+use rules::Limits;
+use sim_game::engine::{Env, State};
 
 /// The row's guest entry: the engine's update (row 6).
 pub const ENTRY: u32 = 0x0015_c150;
+/// The engine index every multiplayer game plays on (`rules::SCRIPT_INDEX`,
+/// which `crates/extensions/game/src/rules/engine_object.rs` checks this
+/// against): its engine object holds none of a retail engine's rules, so
+/// row 6 runs no mode.
+pub const SCRIPT_INDEX: u32 = 6;
 /// The game globals pointer.
 pub const GAME: u32 = 0x004e_9ae8;
 /// The game engine globals pointer; byte `+0xc` is the machine's mode.
@@ -83,10 +91,10 @@ pub fn read(m: &dyn GuestMemory) -> Result<State, MemFault> {
         quiet: m.u8(QUIET)?,
         ..State::default()
     };
-    for (p, unit) in s.units.iter_mut().enumerate().take(PLAYERS) {
+    for (p, unit) in s.units.iter_mut().enumerate().take(Limits::RETAIL.players) {
         *unit = m.u32(g.wrapping_add(UNITS + 4 * p as u32))?;
     }
-    for (t, score) in s.scores.iter_mut().enumerate().take(TEAMS) {
+    for (t, score) in s.scores.iter_mut().enumerate().take(Limits::RETAIL.teams) {
         *score = m.u16(g.wrapping_add(SCORES + SCORE * t as u32))? as i16;
     }
     Ok(s)

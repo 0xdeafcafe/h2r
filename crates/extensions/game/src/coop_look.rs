@@ -25,6 +25,7 @@ use settings::{Setting, Store};
 
 use crate::coop_probe::Arm;
 use crate::setting_defs::COOP_LOOK_PREDICTION;
+use engine::players_seam::tick_input::import;
 use view::Subject;
 
 const USERS: usize = 4;
@@ -35,14 +36,15 @@ const ACTION_BYTES: u32 = 0x5c;
 /// player-control look (`PC_YAW`, `PC_PITCH`), so a first-person view
 /// looks where the recording looked (docs/game/theater-design.md,
 /// "What the guest is given while a film plays"). `update` is the
-/// 0x4048-byte record, its action mask at `+8` and the actions from `+0x0c`
-/// by player datum index. A user with no subject (dead, in a vehicle, a
+/// 0x4048-byte record, read as a tick input (`engine::players_seam::tick_input`):
+/// its action mask and the entries by player datum index. A user with no subject (dead, in a vehicle, a
 /// cinematic, a director that is not first person), no action in the mask
 /// or an angle out of range keeps its look. Returns the users written.
 pub fn follow_film(m: &mut dyn GuestMemory, update: u32) -> usize {
-    let Some(mask) = update.checked_add(8).and_then(|at| m.u32(at).ok()) else {
+    let Ok(input) = import(&*m, update) else {
         return 0;
     };
+    let mask = input.mask;
     let mut written = 0;
     for user in 0..USERS {
         let Ok(subject) = view::subject(&*m, user) else {
@@ -52,10 +54,7 @@ pub fn follow_film(m: &mut dyn GuestMemory, update: u32) -> usize {
         if player >= 16 || mask & (1 << player) == 0 {
             continue;
         }
-        let Some(aim) = update
-            .checked_add(0x0c + player * ACTION_BYTES + 4)
-            .and_then(|at| view::angles(&*m, at))
-        else {
+        let Some(aim) = input.entries.get(player as usize).and_then(view::entry_aim) else {
             continue;
         };
         let Some(control) = view::control(&*m, user) else {
@@ -164,8 +163,8 @@ impl State {
     }
 
     fn applied(&mut self, m: &dyn GuestMemory, record: u32) -> Option<()> {
-        let update = m.u32(record).ok()?;
-        let mask = m.u32(record.checked_add(8)?).ok()?;
+        let input = import(m, record).ok()?;
+        let (update, mask) = (input.update, input.mask);
         for (u, slot) in self.users.iter_mut().enumerate() {
             let Ok(subject) = slot.observe(m, u) else {
                 continue;
@@ -173,7 +172,7 @@ impl State {
             // 0x694c0 indexes the world's action slots by the player's datum index.
             let player = u32::from(subject.player.index());
             let aim = if mask & (1 << player) != 0 {
-                view::angles(m, record.checked_add(0x0c + player * ACTION_BYTES + 4)?)
+                input.entries.get(player as usize).and_then(view::entry_aim)
             } else {
                 None
             };

@@ -212,12 +212,16 @@ pub(crate) struct Pool {
     pub slots: Vec<Option<Thread>>,
     pub(crate) free_scan_start: usize,
     pub(crate) next_salt: u16,
+    /// Slots the pool may hold ([`super::VmLimits::thread_slots`]).
+    pub(crate) capacity: usize,
 }
+/// Retail's thread pool size (`0x00208ff0`): [`super::VmLimits::RETAIL`].
 pub(crate) const THREAD_CAPACITY: usize = 0x140;
 
 impl Pool {
-    pub fn new() -> Self {
+    pub fn new(capacity: usize) -> Self {
         Self {
+            capacity,
             slots: Vec::new(),
             free_scan_start: 0,
             // `data_initialize` seeds the salt from the name ("hs thread").
@@ -236,7 +240,7 @@ impl Pool {
     ) -> Option<usize> {
         let slot = (self.free_scan_start..self.slots.len())
             .find(|&i| self.slots[i].is_none())
-            .or_else(|| (self.slots.len() < THREAD_CAPACITY).then_some(self.slots.len()))?;
+            .or_else(|| (self.slots.len() < self.capacity).then_some(self.slots.len()))?;
         let salt = self.next_salt;
         self.next_salt = self.next_salt.wrapping_add(1);
         if self.next_salt == 0xffff {

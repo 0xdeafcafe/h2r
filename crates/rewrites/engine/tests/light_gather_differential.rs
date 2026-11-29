@@ -1401,6 +1401,8 @@ fn port_frame(
                         esi: regs[6],
                         edi: regs[7],
                         xmm0: 0,
+                        xmm_hi: [0; 5],
+                        st0: None,
                     },
                 );
             }
@@ -2212,6 +2214,8 @@ fn port_items(
                         esi: regs[6],
                         edi: regs[7],
                         xmm0: 0,
+                        xmm_hi: [0; 5],
+                        st0: None,
                     },
                 );
             }
@@ -2799,6 +2803,8 @@ fn port_stubbed(
             esi: cpu.gpr[6],
             edi: cpu.gpr[7],
             xmm0: cpu.xmm[0],
+            xmm_hi: [0; 5],
+            st0: None,
         },
     );
     let mut fut = body(cx.clone());
@@ -2872,6 +2878,8 @@ fn port_stubbed(
                         esi: regs[6],
                         edi: regs[7],
                         xmm0: 0,
+                        xmm_hi: [0; 5],
+                        st0: None,
                     },
                 );
             }

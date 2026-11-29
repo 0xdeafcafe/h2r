@@ -1,6 +1,6 @@
 //! The view's lighting (docs/graphics/e3-lighting-setting.md). The
 //! Lighting row (`graphics.lighting`, docs/graphics/graphics-options.md)
-//! holds `retail` and `e3`; `H2_LIGHTING` also takes the relight review
+//! holds `retail`, `e3` and `dynamic`; `H2_LIGHTING` also takes the relight review
 //! values, which are launch values with no row.
 
 pub use gfx::external::Lighting;
@@ -14,8 +14,9 @@ pub fn lighting_from(value: Option<&str>) -> Result<Lighting, String> {
         None => Ok(Lighting::Retail),
         Some(v) if v.eq_ignore_ascii_case("retail") => Ok(Lighting::Retail),
         Some(v) if v.eq_ignore_ascii_case("e3") => Ok(Lighting::E3),
+        Some(v) if v.eq_ignore_ascii_case("dynamic") => Ok(Lighting::Dynamic),
         Some(v) => Lighting::relight_from_name(v)
-            .ok_or_else(|| format!("H2_LIGHTING={v:?}: expected retail, e3, relight-on or relight-off")),
+            .ok_or_else(|| format!("H2_LIGHTING={v:?}: expected retail, e3, dynamic, relight-on or relight-off")),
     }
 }
 
@@ -42,6 +43,7 @@ mod tests {
     fn names_parse_and_sharp_shadows_are_at_least_twice() {
         assert_eq!(lighting_from(None), Ok(Lighting::Retail));
         assert_eq!(lighting_from(Some(" E3 ")), Ok(Lighting::E3));
+        assert_eq!(lighting_from(Some("Dynamic")), Ok(Lighting::Dynamic));
         assert_eq!(lighting_from(Some("relight-off")), Ok(Lighting::RelightOff));
         assert!(lighting_from(Some("bright")).is_err());
         assert_eq!(shadow_scale(1, Shadows::High), 2);

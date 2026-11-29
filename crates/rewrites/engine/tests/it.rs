@@ -7,6 +7,8 @@
 //! a `[[test]]` of its own in Cargo.toml when it must have a process to
 //! itself (the last test here fails until it has one or the other).
 
+#[path = "apply_differential.rs"]
+mod apply_differential;
 #[path = "camera_frame_differential.rs"]
 mod camera_frame_differential;
 #[path = "colour_pass_differential.rs"]
@@ -31,6 +33,10 @@ mod light_frusta_differential;
 mod light_gather;
 #[path = "light_gather_differential.rs"]
 mod light_gather_differential;
+#[path = "lights_colour_differential.rs"]
+mod lights_colour_differential;
+#[path = "lights_lists_differential.rs"]
+mod lights_lists_differential;
 #[path = "light_passes.rs"]
 mod light_passes;
 #[path = "light_passes_differential.rs"]
@@ -41,10 +47,22 @@ mod map_status_differential;
 mod ocean_grid_differential;
 #[path = "particle_emission_differential.rs"]
 mod particle_emission_differential;
+#[path = "particle_inputs_differential.rs"]
+mod particle_inputs_differential;
+#[path = "particle_emitter_differential.rs"]
+mod particle_emitter_differential;
+#[path = "particle_place_differential.rs"]
+mod particle_place_differential;
+#[path = "particle_shape_differential.rs"]
+mod particle_shape_differential;
+#[path = "particle_update_differential.rs"]
+mod particle_update_differential;
 #[path = "particle_walk_differential.rs"]
 mod particle_walk_differential;
 #[path = "point_shapes.rs"]
 mod point_shapes;
+#[path = "record_differential.rs"]
+mod record_differential;
 #[path = "screen_effects_differential.rs"]
 mod screen_effects_differential;
 #[path = "screen_grid_differential.rs"]

@@ -40,11 +40,36 @@ use thread::{Dest, FIRST_ENTRY, Pool};
 
 /// External globals occupy the first `0x41d` global cells (`0x00208ff0`).
 pub const EXTERNAL_GLOBALS: usize = 0x41d;
-/// Inline frame stack per thread.
+/// Inline frame stack per thread (retail's, [`VmLimits::RETAIL`]).
 pub const STACK_BYTES: usize = 0x400;
 /// Host bound on evaluator dispatches in one thread execution. Retail
 /// evaluation cannot loop without sleeping, so hitting this is a fault.
 pub const STEP_LIMIT: usize = 1 << 20;
+
+/// What bounds a script run: retail's numbers are [`Self::RETAIL`], and a
+/// larger value is a parameter of the VM ([`Vm::with_limits`]), not new
+/// code (docs/engine/sim-rewrite.md, "Headroom").
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct VmLimits {
+    /// Thread pool slots (retail `0x140`).
+    pub thread_slots: usize,
+    /// Bytes of frames one thread may stack (retail `0x400`).
+    pub stack_bytes: usize,
+    /// Evaluator dispatches in one thread execution before a fault.
+    pub step_limit: usize,
+}
+impl VmLimits {
+    pub const RETAIL: Self = Self {
+        thread_slots: thread::THREAD_CAPACITY,
+        stack_bytes: STACK_BYTES,
+        step_limit: STEP_LIMIT,
+    };
+}
+impl Default for VmLimits {
+    fn default() -> Self {
+        Self::RETAIL
+    }
+}
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum VmError {
@@ -172,6 +197,7 @@ pub struct Vm<'a> {
     catalog: &'a Catalog,
     image: &'a VmImage,
     pub bindings: Bindings,
+    limits: VmLimits,
     pool: Pool,
     globals: Vec<Cell>,
     enabled: bool,
@@ -197,12 +223,23 @@ impl<'a> Vm<'a> {
     /// `hs_runtime_initialize` (`0x00208ff0`): empty thread pool, zeroed
     /// external and scenario global cells, scheduler disabled.
     pub fn new(scenario: &'a Scenario, catalog: &'a Catalog, image: &'a VmImage) -> Self {
+        Self::with_limits(scenario, catalog, image, VmLimits::RETAIL)
+    }
+
+    /// [`Self::new`] under `limits`.
+    pub fn with_limits(
+        scenario: &'a Scenario,
+        catalog: &'a Catalog,
+        image: &'a VmImage,
+        limits: VmLimits,
+    ) -> Self {
         Self {
+            limits,
             scenario,
             catalog,
             image,
             bindings: Bindings::default(),
-            pool: Pool::new(),
+            pool: Pool::new(limits.thread_slots),
             globals: vec![Cell::ZERO; EXTERNAL_GLOBALS + scenario.globals.len()],
             enabled: false,
             current: None,
@@ -237,7 +274,11 @@ impl<'a> Vm<'a> {
         if state.globals.len() != self.globals.len() {
             return Err(StateError::Globals { found: state.globals.len(), expected: self.globals.len() });
         }
+        if state.pool.slots.len() > self.limits.thread_slots {
+            return Err(StateError::Corrupt("thread pool size"));
+        }
         self.pool = state.pool;
+        self.pool.capacity = self.limits.thread_slots;
         self.globals = state.globals;
         self.enabled = state.enabled;
         self.host_strings = state.host_strings;
@@ -249,6 +290,9 @@ impl<'a> Vm<'a> {
 
     pub fn scenario(&self) -> &Scenario {
         self.scenario
+    }
+    pub fn limits(&self) -> VmLimits {
+        self.limits
     }
     pub fn stats(&self) -> &Stats {
         &self.stats
@@ -827,7 +871,7 @@ impl<'a> Vm<'a> {
                 break;
             }
             steps += 1;
-            if steps > STEP_LIMIT {
+            if steps > self.limits.step_limit {
                 return Err(VmError::StepLimit);
             }
             let th = self.th(t);
@@ -837,7 +881,7 @@ impl<'a> Vm<'a> {
             if self.pool.slots.get(t).is_none_or(Option::is_none) {
                 break;
             }
-            if self.th(t).stack_bytes() > STACK_BYTES {
+            if self.th(t).stack_bytes() > self.limits.stack_bytes {
                 return Err(VmError::StackOverflow);
             }
         }

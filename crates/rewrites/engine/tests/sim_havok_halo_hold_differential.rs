@@ -18,6 +18,7 @@
 #![cfg(feature = "differential")]
 
 use ir::interp::{Cpu, FlatMemory};
+use lifted::Code as _;
 use lifted::image::{Image, Rng};
 use sim_havok::halo::Fallback;
 use sim_havok::halo::activity_hold::{self as hold, Calls, Frame};
@@ -370,7 +371,9 @@ fn run(code: &mut lifted::Original, cpu: &mut Cpu, mem: &mut FlatMemory) {
                 stub_geometry(mem, cpu.gpr[0], cpu.gpr[7], a);
                 ret(cpu, mem, 32);
             }
-            _ => lifted::code::step(code, cpu, mem).unwrap_or_else(|e| panic!("{e}")),
+            _ => {
+                lifted::code::step(code, cpu, mem).unwrap_or_else(|e| panic!("{e}"));
+            }
         }
     }
     panic!("the lifted entry did not return");
@@ -659,7 +662,8 @@ fn the_level_raise_matches_the_lifted_raise() {
             },
         );
         let mut probe = mem.clone();
-        let view = Flat(&probe);
+        let base = probe.clone();
+        let view = Flat(&base);
         let mut j = Journal::new(&view);
         hold::raise_level(&mut j, fpu, e, level).unwrap();
         apply(&mut probe, j);

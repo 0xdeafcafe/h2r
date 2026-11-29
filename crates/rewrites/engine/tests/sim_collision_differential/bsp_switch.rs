@@ -71,7 +71,7 @@ fn scenario(m: &mut Ram<'_>, rng: &mut Rng, bp: u32, loaded: u16, active: u16) {
     m.word(0x4e3b44, TAGS);
     // The listener table: two live callbacks and a null gap.
     for i in 0..0x990 / 0x24 {
-        m.word(0x440df0 + 0x24 * i, [0, LISTENER, 0, LISTENER_TWO][i % 4]);
+        m.word(0x440df0 + 0x24 * i, [0, LISTENER, 0, LISTENER_TWO][i as usize % 4]);
     }
     for i in 0..4u32 {
         let record = RECORDS + 0x44 * i;

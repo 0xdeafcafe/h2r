@@ -228,7 +228,6 @@ impl hooks::Feature for Rules {
         b.calls_guest_slice(crate::rules::world::audio::GUEST_CALLS);
         b.calls_guest_slice(crate::rules::start_line::GUEST_CALLS);
         b.calls_guest_slice(crate::rules::runtime::work::GUEST_CALLS);
-        b.calls_guest_slice(crate::rules::roles::GUEST_CALLS);
         b.calls_guest_slice(crate::rules::objectives::GUEST_CALLS);
         b.calls_guest_slice(crate::rules::guest::GUEST_CALLS);
         use std::sync::atomic::Ordering;
@@ -601,9 +600,7 @@ pub fn install(
 pub fn network_roles(m: &dyn GuestMemory) -> Option<crate::actor_net::roles::State> {
     let rt = SHARED.get()?.lock();
     let state = super::roles::network_state(m, &rt)?;
-    // An empty Juggernaut mask clears the native role of a former holder
-    // while its replicated engine globals catch up.
-    (state.mask != 0 || rt.running()?.record_engine == super::roles::JUGGERNAUT).then_some(state)
+    (state.mask != 0).then_some(state)
 }
 
 /// One tick of the superbounce medal chain (`superbounce_chain::Medals::step`):

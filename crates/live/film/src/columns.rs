@@ -33,9 +33,9 @@
 //! u64     the arena hash after the chunk's last tick
 //! ```
 //!
-//! A tail is the update's bytes after its action block and before its
-//! stamp ([`BODY_BYTES`]: the player entries, the player-set change, the
-//! event list and the save flag). A tick's runs are the bytes that differ
+//! A tail is the update's apply part ([`BODY_BYTES`]: the unit controls, the
+//! player-set change, the event list and the save flag, encoded and padded with
+//! zeros). A tick's runs are the bytes that differ
 //! from the tick before, and the chunk's first tick differs from zeros, so
 //! a chunk's tails decode without the chunk before. A tick that was given
 //! no tail holds the tick before's, and costs one zero byte.
@@ -60,10 +60,10 @@ pub const CHUNK_TICKS: usize = 256;
 pub const RECORD_BYTES: usize = 8192;
 /// The most seat records in a chunk.
 pub const RECORD_LIMIT: usize = 255;
-/// The update's bytes between its action block and its stamp: `0x5cc`
-/// through `0x403f` of the `0x4048`-byte record
-/// (`theater/actions.rs`, `BODY_AT`).
-pub const BODY_BYTES: usize = 0x4040 - 0x5cc;
+/// The update's apply part, `ApplyInput::encode` zero-padded to its most
+/// (`sim_world::ApplyInput::ENCODED_MAX`: the player-set change, the unit
+/// controls, the events and the save flag; `theater/actions.rs`).
+pub const BODY_BYTES: usize = 14_966;
 /// The most bytes of tails in a chunk; a chunk whose changes are more is
 /// refused.
 pub const TAIL_LIMIT: usize = 512 << 10;

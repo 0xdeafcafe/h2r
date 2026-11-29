@@ -7,7 +7,8 @@
 //! [`RenderOptions::default`] is retail everywhere. A value whose stage is
 //! not built panics by name in the walk (`frame_graph::walk`), so the
 //! Graphics page offers only the built ones (Reflections: Planar is
-//! built, `frame_graph::mirror`).
+//! built, `frame_graph::mirror`; Ambient Occlusion: Contact,
+//! `frame_graph::contact`).
 
 use crate::lighting::{Lighting, lighting_from};
 
@@ -196,6 +197,7 @@ impl RenderOptions {
             "lighting" => match self.lighting {
                 Lighting::Retail => "retail",
                 Lighting::E3 => "e3",
+                Lighting::Dynamic => "dynamic",
                 Lighting::RelightOn => "relight-on",
                 Lighting::RelightOff => "relight-off",
             },
@@ -213,13 +215,18 @@ impl RenderOptions {
         FIELDS.map(|f| (f, self.name_of(f).expect("a field of FIELDS")))
     }
 
+    /// Whether the renderer shadows the cones it chose
+    /// (docs/graphics/e3-lighting-cones.md): E3 lighting, whose chosen
+    /// lights exist, with Shadows Ultra.
+    pub fn cones_shadowed(&self) -> bool {
+        self.lighting == Lighting::E3 && self.shadows == Shadows::Ultra
+    }
+
     /// The first option whose stage is not built, as the walk names it
     /// (`None` when every value is drawn).
     pub fn unbuilt(&self) -> Option<String> {
         let rows = [
-            ("Shadows", self.shadows == Shadows::Ultra, self.shadows.name()),
             ("Reflections", self.reflections == Reflections::Full, self.reflections.name()),
-            ("Ambient Occlusion", self.ambient_occlusion != AmbientOcclusion::Off, self.ambient_occlusion.name()),
         ];
         rows.into_iter()
             .find(|(_, set, _)| *set)
@@ -319,7 +326,7 @@ mod tests {
             let mut o = RenderOptions::default();
             assert_eq!(o.apply(field, "bogus").is_err(), true, "{field}");
             let names = match field {
-                "lighting" => vec!["retail", "e3"],
+                "lighting" => vec!["retail", "e3", "dynamic"],
                 "shadows" => Shadows::ALL.iter().map(|v| v.name()).collect(),
                 "reflections" => Reflections::ALL.iter().map(|v| v.name()).collect(),
                 "anti_aliasing" => AntiAliasing::ALL.iter().map(|v| v.name()).collect(),
@@ -363,13 +370,19 @@ mod tests {
     }
 
     #[test]
+    fn contact_is_built() {
+        let o = RenderOptions { ambient_occlusion: AmbientOcclusion::Contact, ..Default::default() };
+        assert_eq!(o.unbuilt(), None, "Contact has its stage (frame_graph::contact)");
+    }
+
+    #[test]
     fn the_first_option_without_a_stage_is_named() {
         let o = RenderOptions { reflections: Reflections::Full, ..Default::default() };
         assert!(o.unbuilt().unwrap().starts_with("Reflections full"));
         let o = RenderOptions { anti_aliasing: AntiAliasing::Edge, ..Default::default() };
         assert_eq!(o.unbuilt(), None, "Edge has its stage");
         let o = RenderOptions { shadows: Shadows::Ultra, ..Default::default() };
-        assert!(o.unbuilt().unwrap().starts_with("Shadows ultra"));
+        assert_eq!(o.unbuilt(), None, "Ultra has its stage");
         let o = RenderOptions { lighting: Lighting::E3, shadows: Shadows::High, ..Default::default() };
         assert_eq!(o.unbuilt(), None, "E3 and High are drawn");
     }

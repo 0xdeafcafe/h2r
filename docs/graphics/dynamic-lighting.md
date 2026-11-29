@@ -1,7 +1,7 @@
 # Dynamic lighting: a live sun over the baked lightmaps
 
-Status: Partly built. The static BSP census, offline split and single-BSP display atlas replacement have implementations. The live sun and indirect transport modes are designs. The room comparison needs an owner-disc run.
-Code: `crates/apps/cli/src/lighting/census.rs` and `crates/apps/cli/src/lighting/solver/`. The entry point is `crates/apps/cli/src/lighting/split.rs`. Tests: the census module, `crates/formats/tags/src/lighting_tests.rs` and the solver's invented forward bakes in `solver/solve/tests.rs` and `solver/lamp.rs`.
+Status: Partly built. The static BSP census, offline split, single-BSP display atlas replacement, the live sun on the world (slice 3) and objects casting (slice 4) have implementations. Objects receiving (slice 5), local-light shadow maps (slice 6) and indirect transport modes are designs. The GPU tests of slices 3 and 4 are written and not yet run. The room comparison needs an owner-disc run.
+Code: `crates/apps/cli/src/lighting/census.rs` and `crates/apps/cli/src/lighting/solver/`. The entry point is `crates/apps/cli/src/lighting/split.rs`. The live sun: `crates/rewrites/native-render/src/sun_world.rs` (cascade fit, `SunBlock`, `SunDepth`, `caster_meshes`), `program.rs` (`ProgramSet::install_sun`, the sun arm), `gpu.rs` (`GpuWorld::sun_frame`), `crates/formats/shaders/src/psh/wgsl.rs` (`PixelOptions::sun_stage`, `SUN_WGSL`), `crates/extensions/game/src/relight.rs` (`load_sun`) and `native_world_glue.rs`. Sun tests: `crates/formats/shaders/tests/sun.rs`, `sun_world::tests`, `tests/world_layers_gpu/sun_world.rs`. Tests: the census module, `crates/formats/tags/src/lighting_tests.rs` and the solver's invented forward bakes in `solver/solve/tests.rs` and `solver/lamp.rs`.
 Switch: [offline lighting options](../runtime/switches.md#tools) and the [lighting launch setting](../runtime/switches.md#settings). The live-sun design adds `dynamic` to the Lighting row.
 
 An opt-in mode that takes the sun out of Halo 2's baked lightmaps and
@@ -485,6 +485,8 @@ them on the tenant path would be written twice.
 | 4 | **Objects cast.** Casters in the scene, skinned depth draws with blended rows | `sim.hashes` equal; a capture with an object's shadow on sunlit ground; the `alpha = 1` frame equal to the 30 fps frame |
 | 5 | **Objects receive.** Read what the lighting record's inputs mean from the lit vertex programs, shadow the record's direct term per pixel, split the per-vertex buckets | a differential on invented records; captures of a character under a ledge |
 | 6 | **Local lights.** A shadow map for every typed light, no cap on lights in view | shared with E3 lighting's per-pixel lights; `render.compare` with one light, shadow on and off |
+
+Slices 3 and 4 as built: `h2 lighting split <map> --light <sky id> --install` writes the `I` and `D` pages and a manifest with the sun's direction under `<data>/sunlight/<map>-bsp<N>/`. At map load, with that bundle present and the same gate as the lamp bake, the world's layer-3 programs are translated with `sun_stage` (the lightmap fetch becomes `I + D * S`) and `Lighting::Dynamic` selects that program arm. Each view fits three cascades (2048 squared, practical splits, texel-snapped spheres) and draws the static world and the scene's `nearby_casters` (skinned by the blended nodes) into them ahead of the world draws, through `ExternalDraws::writes`. Without a bundle the row logs once and draws retail. Parts that are alpha-tested cast solid shadows, the mirror pass keeps retail lightmaps, a live shader refresh drops the sun arm, and the cascades are redrawn every frame.
 
 ## Risks and open choices
 

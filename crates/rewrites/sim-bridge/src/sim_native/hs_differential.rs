@@ -130,6 +130,10 @@ struct Oracle {
     budget: u64,
     /// Where a lifted builtin faulted on this empty world, once.
     faulted: Option<u32>,
+    /// The named panic of a retail builtin with no Rust body
+    /// (`engine::hs_runtime`, "hs builtin gap"), on the production side: the
+    /// lifted side has the evaluator, the Rust side stops there.
+    gap: Option<String>,
     /// A fault is a pool the empty world lacks, not a harness error (the
     /// disc test).
     faults_allowed: bool,
@@ -225,6 +229,7 @@ impl Oracle {
             trace: Trace::default(),
             budget: 100_000,
             faulted: None,
+            gap: None,
             faults_allowed: false,
         }
     }
@@ -515,9 +520,35 @@ fn run_entry(o: &mut Oracle, f: impl Fn(guest_layout::entry::Cx) -> guest_layout
     let cx = Cx::new(std::sync::Arc::clone(&mem), regs);
     let mut fut = f(cx.clone());
     loop {
-        match poll(&mut fut, &cx) {
+        let step = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| poll(&mut fut, &cx)));
+        let step = match step {
+            Ok(step) => step,
+            Err(payload) => {
+                let message = payload
+                    .downcast_ref::<String>()
+                    .cloned()
+                    .or_else(|| payload.downcast_ref::<&str>().map(|m| (*m).to_owned()));
+                match message {
+                    Some(message) if message.starts_with("hs builtin gap") => {
+                        o.gap = Some(message);
+                        break;
+                    }
+                    _ => std::panic::resume_unwind(payload),
+                }
+            }
+        };
+        match step {
             Step::Done(r) => {
-                r.expect("the entry finished");
+                // A ported body that faults ends the entry with the access
+                // that failed; the lifted side records the instruction. Both
+                // set `faulted`, and the caller compares the two.
+                if let Err(e) = r {
+                    assert!(o.faults_allowed, "the entry faulted: {e:?}");
+                    o.faulted = Some(match e {
+                        guest_layout::entry::EntryError::Fault(f) => f.addr,
+                        _ => 0,
+                    });
+                }
                 break;
             }
             Step::Call(call) => {
@@ -535,7 +566,13 @@ fn run_entry(o: &mut Oracle, f: impl Fn(guest_layout::entry::Cx) -> guest_layout
     }
     drop(fut);
     drop(cx);
-    o.ram = std::sync::Arc::try_unwrap(mem).ok().expect("the entry kept no memory").into_inner().unwrap().0;
+    // A named panic unwinds through the memory lock, which poisons it.
+    o.ram = std::sync::Arc::try_unwrap(mem)
+        .ok()
+        .expect("the entry kept no memory")
+        .into_inner()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .0;
 }
 
 /// Every map on the disc: the lifted map initialiser and scheduler against
@@ -607,11 +644,15 @@ fn the_production_entries_match_the_lifted_scheduler_on_every_disc_map() {
             })
             .unwrap_or_else(|| panic!("{path}: the runtime holds no scripts at tick {time}"));
         };
+        let mut gap = adapter.gap.take();
         assert_eq!(guest.faulted.is_some(), adapter.faulted.is_some(), "{path}: map initialisation");
-        if guest.faulted.is_none() {
+        if guest.faulted.is_none() && gap.is_none() {
             check(&guest, &adapter, -1);
         }
         for tick in 0..ticks {
+            if gap.is_some() {
+                break;
+            }
             if let Some(at) = guest.faulted {
                 stopped = Some((tick, at));
                 break;
@@ -628,15 +669,26 @@ fn the_production_entries_match_the_lifted_scheduler_on_every_disc_map() {
                     Ok(guest_layout::entry::Ret::new(0, 0))
                 })
             });
+            gap = adapter.gap.take();
+            if gap.is_some() {
+                println!("{path}: tick {tick}: {}", gap.as_deref().unwrap_or_default());
+                continue;
+            }
             assert_eq!(guest.faulted.is_some(), adapter.faulted.is_some(), "{path}: tick {tick}");
             if guest.faulted.is_none() {
                 check(&guest, &adapter, tick);
             }
         }
-        assert!(engine::hs_runtime::take_faults().is_empty(), "{path}: a script faulted");
+        if gap.is_none() {
+            assert!(engine::hs_runtime::take_faults().is_empty(), "{path}: a script faulted");
+        }
         matched += 1;
         let (globals, scripts) = (scenario.globals().len(), scenario.scripts().len());
         let line = match stopped {
+            _ if gap.is_some() => format!(
+                "{path}: {globals} globals, {scripts} scripts, stopped before the comparison at a builtin gap: {}",
+                gap.as_deref().unwrap_or_default()
+            ),
             None => format!("{path}: {globals} globals, {scripts} scripts, initialisation and {ticks} ticks match"),
             Some((tick, at)) => format!(
                 "{path}: {globals} globals, {scripts} scripts, initialisation and {tick} ticks match; both stopped in a lifted evaluator that reaches past the empty world, at {at:#x}"

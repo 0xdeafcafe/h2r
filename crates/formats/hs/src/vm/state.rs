@@ -5,6 +5,10 @@
 //! frames; the pool's allocation cursor and next salt are part of the
 //! state because they decide the next thread's slot and handle.
 use super::thread::{Category, Dest, Frame, Pool, THREAD_CAPACITY, Thread};
+
+/// The most slots a saved pool may declare: a thread handle's index is 16
+/// bits wide. The VM's own limit is checked on import.
+const MAX_SLOTS: usize = 1 << 16;
 use super::value::Cell;
 use crate::Datum;
 
@@ -166,7 +170,7 @@ impl VmState {
         let free_scan_start = c.u32()? as usize;
         let next_salt = c.u16()?;
         let slot_count = c.count(1)?;
-        if slot_count > THREAD_CAPACITY || free_scan_start > THREAD_CAPACITY {
+        if slot_count > MAX_SLOTS || free_scan_start > MAX_SLOTS {
             return Err(StateError::Corrupt("thread pool size"));
         }
         let mut slots = Vec::with_capacity(slot_count);
@@ -230,7 +234,7 @@ impl VmState {
             return Err(StateError::Trailing);
         }
         Ok(Self {
-            pool: Pool { slots, free_scan_start, next_salt },
+            pool: Pool { slots, free_scan_start, next_salt, capacity: THREAD_CAPACITY },
             globals,
             enabled,
             host_strings,

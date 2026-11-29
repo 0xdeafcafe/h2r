@@ -7,9 +7,9 @@
 //! ```text
 //! header, 64 bytes, little-endian
 //!    0   8  "H2FILM4!"
-//!    8   u16 version (4), u16 flags (bit 0 unused, bit 1 sealed,
+//!    8   u16 version (5), u16 flags (bit 0 unused, bit 1 sealed,
 //!           bit 2 begins at a start point, bit 3 holds a game start,
-//!           bit 4 holds a machine tape)
+//!           bit 4 holds a machine tape, bit 5 holds a state track)
 //!   12   u8 ticks per second, u8 seat limit (16), u16 ticks per chunk (256)
 //!   16  16  film id (the first 16 bytes of the SHA-256 of its text id)
 //!   32   u32 length in ticks, u32 stored bytes of the seed
@@ -17,11 +17,13 @@
 //!   48  16  digest of the dictionary the chunks name, or zero
 //! seed      one zstd frame of JSON: the film header and the match descriptor
 //! blocks    u8 kind (0 tick chunk, 2 start point, 3 checkpoint, 4 game
-//!           start, at most one, 5 extension), u32 stored bytes, then the
-//!           payload: a tick chunk is its zstd frame; a start point and a
-//!           game start ([`crate::start`]) are a zstd frame; an extension
-//!           is a u32 update index, a four-byte feature tag and a zstd
-//!           frame of the feature's bytes
+//!           start, at most one, 5 extension, 6 tape, 7 state), u32 stored
+//!           bytes, then the payload: a tick chunk is its zstd frame; a
+//!           start point and a game start ([`crate::start`]) are a zstd
+//!           frame; an extension is a u32 update index, a four-byte feature
+//!           tag and a zstd frame of the feature's bytes; a state block
+//!           (`SPEC`, [`crate::state`]) is a u32 first tick, a u32 frame
+//!           count and a zstd frame of the block
 //! trailer   u32 chunk count, then a u64 offset per tick chunk
 //! ```
 //!
@@ -47,7 +49,7 @@ use std::{
 };
 
 pub const MAGIC: &[u8; 8] = b"H2FILM4!";
-pub const VERSION: u16 = 4;
+pub const VERSION: u16 = 5;
 pub const HEADER_BYTES: usize = 64;
 pub const FLAG_SEALED: u16 = 2;
 pub const FLAG_START_POINT: u16 = 4;
@@ -55,12 +57,17 @@ pub const FLAG_START_POINT: u16 = 4;
 pub const FLAG_GAME_START: u16 = 8;
 /// The file holds a client's machine tape ([`crate::tape`]).
 pub const FLAG_TAPE: u16 = 16;
+/// The file holds a state track ([`crate::state`]): Theater plays it.
+pub const FLAG_STATE: u16 = 32;
 const KIND_TICKS: u8 = 0;
 const KIND_START: u8 = 2;
 const KIND_TAIL: u8 = 3;
 const KIND_GAME: u8 = 4;
 const KIND_EXTENSION: u8 = 5;
 const KIND_TAPE: u8 = 6;
+const KIND_STATE: u8 = 7;
+/// A state block's prefix: its first tick and frame count.
+const STATE_PREFIX: u32 = 8;
 /// The most a stored tape block can take.
 const TAPE_STORED: u64 = crate::tape::MAX_BLOCK_BYTES as u64 + (crate::tape::MAX_BLOCK_BYTES as u64 >> 7) + 1024;
 /// The most bytes one extension record holds, inflated.
@@ -168,7 +175,7 @@ impl Head {
             "film file names a dictionary this build lacks"
         );
         let flags = u16::from_le_bytes([b[10], b[11]]);
-        ensure!(flags >> 5 == 0, "film file has unknown flags");
+        ensure!(flags >> 6 == 0, "film file has unknown flags");
         Ok(Self {
             flags,
             ticks_per_second: b[12],
@@ -189,6 +196,8 @@ pub struct FilmWriter<W: Write + Seek> {
     head: Head,
     extensions: usize,
     extension_bytes: u64,
+    /// The tick the next state block starts at.
+    state_next: Option<u32>,
 }
 
 impl<W: Write + Seek> FilmWriter<W> {
@@ -215,6 +224,7 @@ impl<W: Write + Seek> FilmWriter<W> {
             head,
             extensions: 0,
             extension_bytes: 0,
+            state_next: None,
         })
     }
 
@@ -365,6 +375,36 @@ impl<W: Write + Seek> FilmWriter<W> {
         Ok(())
     }
 
+    /// One state block ([`crate::state::BlockEncoder::finish`]): its frames
+    /// follow the state block before, with no tick between. The film takes
+    /// no state after its tape.
+    pub fn state_block(&mut self, raw: &[u8]) -> Result<()> {
+        let (first, count) = crate::state::block_range(raw)?;
+        ensure!(self.head.flags & FLAG_TAPE == 0, "a film takes no state after its tape");
+        ensure!(
+            raw.len() <= crate::state::MAX_BLOCK_BYTES,
+            "a state block is larger than {} bytes",
+            crate::state::MAX_BLOCK_BYTES
+        );
+        if let Some(next) = self.state_next {
+            ensure!(first == next, "a state block at tick {first} follows the one that ends before tick {next}");
+        }
+        let frame = zstd::bulk::compress(raw, 3)?;
+        self.state_frame(first, count, &frame)
+    }
+
+    /// A state block as the file stores it, copied from another film file.
+    fn state_frame(&mut self, first: u32, count: u32, frame: &[u8]) -> Result<()> {
+        let mut payload = Vec::with_capacity(STATE_PREFIX as usize + frame.len());
+        payload.extend_from_slice(&first.to_le_bytes());
+        payload.extend_from_slice(&count.to_le_bytes());
+        payload.extend_from_slice(frame);
+        self.block(KIND_STATE, &payload)?;
+        self.head.flags |= FLAG_STATE;
+        self.state_next = Some(first + count);
+        Ok(())
+    }
+
     fn block(&mut self, kind: u8, payload: &[u8]) -> Result<()> {
         self.out.write_all(&[kind])?;
         self.out
@@ -444,6 +484,29 @@ pub struct FilmReader<R: Read + Seek> {
     /// The machine tape's blocks, in file order: (offset of the stored
     /// frame, its length) ([`FilmReader::tape`]).
     pub tape_blocks: Vec<(u64, u32)>,
+    /// The state track's blocks, in tick order ([`FilmReader::read_state`]).
+    pub state_blocks: Vec<StateBlock>,
+}
+
+/// One state block of the file: the ticks it covers and where its stored
+/// frame is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StateBlock {
+    pub first: u32,
+    pub count: u32,
+    pub offset: u64,
+    pub len: u32,
+}
+
+impl StateBlock {
+    /// The tick after its last.
+    pub fn end(&self) -> u32 {
+        self.first + self.count
+    }
+
+    pub fn holds(&self, tick: u32) -> bool {
+        (self.first..self.end()).contains(&tick)
+    }
 }
 
 fn read_exact_at<R: Read + Seek>(input: &mut R, at: u64, buf: &mut [u8]) -> Result<()> {
@@ -492,6 +555,7 @@ impl<R: Read + Seek> FilmReader<R> {
         let mut extensions: Vec<ExtensionBlock> = Vec::new();
         let mut extension_bytes = 0u64;
         let mut tape_blocks = Vec::new();
+        let mut state_blocks: Vec<StateBlock> = Vec::new();
         let mut tail = None;
         let mut at = seed_end;
         let mut prefix = [0u8; 5];
@@ -576,6 +640,31 @@ impl<R: Read + Seek> FilmReader<R> {
                     ensure!(u64::from(stored) <= TAPE_STORED, "film tape block is too large");
                     tape_blocks.push((body, stored));
                 }
+                KIND_STATE => {
+                    ensure!(
+                        stored > STATE_PREFIX
+                            && stored as usize <= crate::state::MAX_BLOCK_BYTES + (crate::state::MAX_BLOCK_BYTES >> 7) + 1024,
+                        "film state block is cut short or too large"
+                    );
+                    let mut prefix = [0u8; STATE_PREFIX as usize];
+                    read_exact_at(&mut input, body, &mut prefix)?;
+                    let first = u32::from_le_bytes([prefix[0], prefix[1], prefix[2], prefix[3]]);
+                    let count = u32::from_le_bytes([prefix[4], prefix[5], prefix[6], prefix[7]]);
+                    ensure!(
+                        (1..=crate::state::BLOCK_TICKS).contains(&count) && first.checked_add(count).is_some(),
+                        "film state block holds {count} frames"
+                    );
+                    ensure!(
+                        state_blocks.last().is_none_or(|last| last.end() == first),
+                        "film state blocks are out of order"
+                    );
+                    state_blocks.push(StateBlock {
+                        first,
+                        count,
+                        offset: body + u64::from(STATE_PREFIX),
+                        len: stored - STATE_PREFIX,
+                    });
+                }
                 _ => bail!("film block of unknown kind {kind}"),
             }
             at = body + u64::from(stored);
@@ -635,6 +724,7 @@ impl<R: Read + Seek> FilmReader<R> {
             game_starts,
             extensions,
             tape_blocks,
+            state_blocks,
         })
     }
 
@@ -702,6 +792,30 @@ impl<R: Read + Seek> FilmReader<R> {
         read_exact_at(&mut self.input, block.offset, &mut frame)?;
         zstd::bulk::decompress(&frame, MAX_EXTENSION_BYTES)
             .context("film extension record does not inflate")
+    }
+
+    /// The state block holding `tick`, `None` past the track.
+    pub fn state_block_at(&self, tick: u32) -> Option<StateBlock> {
+        let i = self.state_blocks.partition_point(|b| b.end() <= tick);
+        self.state_blocks.get(i).copied().filter(|b| b.holds(tick))
+    }
+
+    /// A state block's frames, keyframe first ([`crate::state::decode_block`]).
+    pub fn read_state(&mut self, block: &StateBlock) -> Result<Vec<crate::state::Frame>> {
+        let raw = self.read_state_raw(block)?;
+        let frames = crate::state::decode_block(&raw)?;
+        ensure!(
+            crate::state::block_range(&raw)? == (block.first, block.count),
+            "film state block disagrees with its prefix"
+        );
+        Ok(frames)
+    }
+
+    /// A state block's bytes, inflated.
+    pub fn read_state_raw(&mut self, block: &StateBlock) -> Result<Vec<u8>> {
+        let mut frame = vec![0u8; block.len as usize];
+        read_exact_at(&mut self.input, block.offset, &mut frame)?;
+        zstd::bulk::decompress(&frame, crate::state::MAX_BLOCK_BYTES).context("film state block does not inflate")
     }
 
     /// The stored frame of a game start or start point.
@@ -1009,6 +1123,11 @@ pub fn share_copy<W: Write + Seek>(film: &Path, out: W) -> Result<W> {
         copy.block(KIND_TICKS, &frame)?;
         copy.chunks.push(at);
     }
+    for block in reader.state_blocks.clone() {
+        let mut frame = vec![0u8; block.len as usize];
+        read_exact_at(&mut reader.input, block.offset, &mut frame)?;
+        copy.state_frame(block.first, block.count, &frame)?;
+    }
     copy.ticks = reader.length_ticks;
     copy.finish()
 }
@@ -1086,6 +1205,15 @@ pub fn recover(film: &Path, end_tick: u64) -> Result<()> {
             out.ticks() == end_tick,
             "film file is short of tick {end_tick}"
         );
+        // The state blocks wholly inside the kept ticks.
+        for block in reader.state_blocks.clone() {
+            if u64::from(block.end()) > end_tick + 1 {
+                break;
+            }
+            let mut frame = vec![0u8; block.len as usize];
+            read_exact_at(&mut reader.input, block.offset, &mut frame)?;
+            out.state_frame(block.first, block.count, &frame)?;
+        }
         let file = out.finish()?;
         file.sync_all()?;
         Ok(file)

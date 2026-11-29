@@ -59,12 +59,17 @@ export function noDisc(phase: Phase): boolean {
   return phase === "title" || phase === "nodisc";
 }
 
-/** The camera's three places (roomLayout.json, `views`). */
-export type View = "title" | "menu" | "boot";
+/** The camera's four places (roomLayout.json, `views`): the three the phases
+ * walk through, and the console, leaned in on by a click on it. */
+export type View = "title" | "menu" | "boot" | "console";
 
-export function viewOf(phase: Phase): View {
-  if (phase === "title") return "title";
-  return phase === "boot" ? "boot" : "menu";
+/** Where the camera sits: the phase's view, unless a click on the console has
+ * it leaned in close. A disc reading or the boot load takes the view back:
+ * those phases have somewhere else to be. */
+export function viewOf(phase: Phase, leaned = false): View {
+  if (phase === "boot") return "boot";
+  if (leaned && phase !== "reading") return "console";
+  return phase === "title" ? "title" : "menu";
 }
 
 /** The light around the eject button, linear RGB: amber with no disc, green
@@ -77,6 +82,14 @@ export function ringLight(phase: Phase, seconds: number): readonly [number, numb
 
 /** Things in the room a pointer can land on. `screen` is the whole TV set. */
 export type Target = "console" | "tray" | "eject" | "case" | "screen" | "lamp" | "github" | "plaque";
+
+/** The console's own parts: the box, its tray and its eject button. */
+export const CONSOLE: readonly Target[] = ["console", "tray", "eject"];
+
+/** The pointer, or a click, is on the console itself: not the TV, not the game case. */
+export function onConsole(target: Target | null): boolean {
+  return target !== null && CONSOLE.includes(target);
+}
 
 /** What a click on a thing asks the page to do. */
 export type Act = "start" | "open" | "eject" | "lamp" | "github" | "readme" | null;
@@ -92,10 +105,19 @@ export function actFor(target: Target, phase: Phase): Act {
   return target === "eject" || target === "tray" ? "eject" : null;
 }
 
-/** Where the eye rests: the console until a disc is in, then the picture. */
-export function restOn(phase: Phase): "console" | "screen" {
-  return noDisc(phase) ? "console" : "screen";
+/** Where the eye rests: the console until a disc is in, then the picture — and
+ * the console itself while the camera is leaned in on it. */
+export function restOn(phase: Phase, leaned = false): "console" | "screen" {
+  return leaned || noDisc(phase) ? "console" : "screen";
 }
+
+/** The console's boot animation, played once on the tube when the page loads:
+ * the light it throws on the room while it plays (linear RGB, brighter than
+ * any dashboard screen), the seconds after the set's switch-on before it
+ * starts (so the warming line and the thump lead it), and the seconds to
+ * wait for its file before the set gives up on it and the console comes on
+ * anyway. */
+export const ANIM = { light: [0.14, 0.38, 0.05] as const, after: 0.9, patience: 20 } as const;
 
 // ---- the camera ---------------------------------------------------------
 
@@ -202,14 +224,16 @@ const TIPS: Record<Exclude<Act, null>, Tip> = {
   readme: { badge: "a", text: "read the readme" },
 };
 
-/** The label for a thing under the pointer. `row` is the row it stands for (`rowFor`), if any. */
-export function tipFor(target: Target, phase: Phase, row?: Row): Tip | null {
+/** The label for a thing under the pointer. `row` is the row it stands for
+ * (`rowFor`), if any. Leaned in on the console, its body offers to sit you
+ * back instead of its phase's act, which the click that leaned you in already
+ * ran. */
+export function tipFor(target: Target, phase: Phase, row?: Row, leaned = false): Tip | null {
   if (row) return row.off ? null : { badge: "a", text: row.tip ?? (row.plain ?? row.label).toLowerCase() };
+  if (leaned && target === "console") return { badge: "b", text: "sit back" };
   const act = actFor(target, phase);
   return act ? TIPS[act] : null;
 }
-
-const CONSOLE: readonly Target[] = ["console", "tray", "eject"];
 
 /** The things that light when the pointer is on one: itself, and the rest of
  * the console where a click on them would do the same. Nothing lights that a

@@ -53,6 +53,8 @@ pub mod cinematic_gpu;
 #[cfg(feature = "gpu")]
 pub mod smaa;
 #[cfg(feature = "gpu")]
+pub mod contact_ao;
+#[cfg(feature = "gpu")]
 pub mod decal_gpu;
 pub mod decorators;
 #[cfg(feature = "gpu")]
@@ -193,6 +195,8 @@ pub mod sun_casters;
 pub mod sun_tiles;
 #[cfg(feature = "gpu")]
 pub mod sun_tiles_gpu;
+#[cfg(feature = "gpu")]
+pub mod sun_world;
 pub mod text;
 #[cfg(feature = "gpu")]
 pub mod texture_groups;

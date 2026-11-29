@@ -44,7 +44,6 @@ pub async fn make_calls(cx: &Cx, work: &Work) -> (Option<bool>, Vec<Refused>) {
             Call::Score { player, delta } => guest::score(cx, player, delta).await,
             Call::SetLives { player, lives } => guest::set_lives(cx, player, lives).await,
             Call::Respawn(player) => crate::firefight::guest::respawn(cx, player).await,
-            Call::RoleTraits { player, on } => crate::rules::roles::set(cx, player, on).await,
             Call::Vehicle(action, object) => action.apply(cx, object).await,
             Call::ResetObjective(object) => crate::rules::objectives::reset(cx, object).await,
             Call::SpawnObjective { ref path, at, team } => {

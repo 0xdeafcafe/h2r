@@ -14,6 +14,7 @@ pub mod case;
 pub mod cx;
 pub mod entry;
 pub mod fx;
+pub mod guest;
 pub mod l2;
 pub mod nav;
 pub mod records;

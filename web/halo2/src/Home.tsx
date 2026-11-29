@@ -9,8 +9,6 @@
 import { For, Show, createEffect, createSignal, onCleanup, onMount } from "solid-js";
 import type { Room } from "./room";
 import { DISC_ROWS, phaseOf, type Phase } from "./roomState";
-import credits from "./roomCredits.json";
-import { H2rMark } from "../../src/shared/H2rMark";
 import { MenuMusic } from "./MenuMusic";
 import { listNav } from "./nav";
 import { open, type Opened, type Progress } from "./disc";
@@ -25,11 +23,7 @@ import { canRemember, forget, last, discardLegacyScore, pickFolder, pickIso, reo
 /** `row` is the item's name on the dashboard, where it differs from its label; `tip` is what the room's label says choosing it does. */
 type Item = { label: string; row?: string; tip?: string; hint: string; disabled?: boolean; go: () => void };
 
-const RULES = "https://www.xbox.com/en-US/developers/rules";
 const REPO = "https://github.com/0xdeafcafe/h2r";
-const SETON_KIM = "https://setonkim.com/xboxdashboard";
-/** One line of the footer's credits (roomCredits.json). */
-type Credit = { what: string; by: string; licence: string; href: string; licenceHref: string };
 /** A link out of the page, in a new tab. */
 const visit = (href: string) => { window.open(href, "_blank", "noopener"); };
 /** In development, `?room=disc` (or title, nodisc, reading, boot) shows the room in that phase without a disc. */
@@ -231,9 +225,7 @@ export function Home() {
       <div class="land-shade" aria-hidden="true" />
       <Show when={!report() && !(loading() && opened()) && !(lifted() && opened()) && DEMO !== "boot"}>
         <nav class="land-menu" aria-label="Main menu">
-          <header class="land-head">
-            <h1 class="land-mark" aria-label="H2R"><H2rMark /></h1>
-          </header>
+          <h1 class="land-sr-only">H2R</h1>
           <Show when={busy()}>
             <div class="load" role="status" aria-live="polite">
               <p class="load-what">{busy()}</p>
@@ -311,23 +303,10 @@ export function Home() {
             </button>
           )}
         </Show>
-        <a class="land-link" href={REPO}>GitHub</a>
-        <a class="land-link" href={`${REPO}#readme`}>Readme</a>
         <Show when={roomErr()}><span role="status">3D room unavailable</span></Show>
-        {/* Seton Kim's screens are the dashboard on the TV (docs/runtime/web-room.md, "Credits"). */}
-        <span class="land-seton">Dashboard design by <a href={SETON_KIM}>Seton Kim</a>, used with his permission</span>
         <p class="land-notice">
-          Halo 2 © Microsoft Corporation. h2r was created under Microsoft's <a href={RULES}>"Game Content Usage Rules"</a> using
-          assets from Halo 2, and it is not endorsed by or affiliated with Microsoft.
+          Insert your own Halo 2 disc to play it here — or <a href={REPO}>download h2r from GitHub</a> and run it on your desktop.
         </p>
-        <details class="land-credits">
-          <summary>Credits</summary>
-          <ul>
-            <For each={credits as Credit[]}>
-              {(c) => <li><a href={c.href}>{c.what}</a> by {c.by} · <a href={c.licenceHref}>{c.licence}</a></li>}
-            </For>
-          </ul>
-        </details>
       </footer>
       <input ref={isoInput} type="file" accept=".iso,.xiso" hidden onChange={(e) => void take([...(e.currentTarget.files ?? [])], "Reading the disc image")} />
       <input

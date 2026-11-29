@@ -371,15 +371,28 @@ pub const SYSTEMS: &[System] = &[
     ),
     // A World row, crate::players_seam::rows; its system is sim_players::input_random.
     world(0x0013_8db0, "input_random", set(&[S::Input]), set(&[S::Rng]), crate::players_seam::rows::RANDOM),
-    // The AI update, crate::ai_update; its seven systems stay guest.
-    rust(0x001c_83c0, "ai", set(&[S::Objects, S::Players, S::Scripts]), set(&[S::Ai, S::Objects])),
+    // The AI update, a World row (crate::ai_update::row): sim_ai::update::ai_update over the
+    // AI store; the systems and callees sim-ai has not ported are the row's declared callees.
+    world(
+        0x001c_83c0,
+        "ai",
+        set(&[S::Objects, S::Players, S::Game]),
+        set(&[S::Ai, S::Objects, S::Rng]),
+        crate::ai_update::row::ROW,
+    ),
     // crate::tick_phases::recording_playback.
     rust(0x001f_b510, "pool_walk_4f5724", EVERY, EVERY),
     // crate::tick_phases::sound_history.
     rust(0x0020_b660, "periodic_sound_walk", set(&[S::Game]), set(&[S::Sound])),
-    // The engine's update, a World row (crate::game_seam::rows): the lifted
-    // 0x15c150 is its one callee, its virtuals the guest's.
-    world(0x0015_c150, "game_engine", set(&[S::Players, S::Objects]), set(&[S::Game, S::Ext]), crate::game_seam::rows::ENGINE),
+    // The engine's update, a Port row (crate::game_shared): the shared steps in Rust over
+    // guest memory, the rules host's rules beside them; the engine object's virtuals and the
+    // steps no module owns yet are its guest calls.
+    rust(
+        0x0015_c150,
+        "game_engine",
+        set(&[S::Players, S::Objects, S::Game]),
+        set(&[S::Game, S::Ext, S::Players, S::Objects]),
+    ),
     // The post-game results, a World row (crate::game_seam::results): the
     // CRT time and the engine's standings are its callees.
     world(0x0019_5ed0, "stats_update", set(&[S::Players, S::Game]), set(&[S::Game]), crate::game_seam::rows::RESULTS),
@@ -722,39 +735,22 @@ pub const RECORD_BEFORE: u32 = 0x0006_83a0;
 /// Closes the record (`ESI` = record).
 pub const RECORD_AFTER: u32 = 0x0006_84e0;
 
-/// The build `0x682e0`: clears the record and gathers the tick's input into
-/// it. It touches no store.
-pub const RECORD_BUILD_CALLEE: Callee =
-    Callee { entry: RECORD_BUILD, name: "record_build", reads: StoreSet::EMPTY, writes: StoreSet::EMPTY };
-/// The apply `0x683a0`: the players' entries and events in the record,
-/// applied to the players, the game and the objects they name.
-pub const RECORD_APPLY_CALLEE: Callee = Callee {
-    entry: RECORD_BEFORE,
-    name: "record_apply",
-    reads: StoreSet::of(&[StoreId::Input, StoreId::Objects]),
-    writes: StoreSet::of(&[StoreId::Players, StoreId::Game, StoreId::Objects]),
-};
-/// The close `0x684e0`: the record's run flag. It touches no store.
-pub const RECORD_CLOSE_CALLEE: Callee =
-    Callee { entry: RECORD_AFTER, name: "record_close", reads: StoreSet::EMPTY, writes: StoreSet::EMPTY };
-
-/// The envelope's open, a `World` row before row 1: the build, then the
-/// apply. The record stays guest bytes on the stack
-/// (docs/engine/sim-world-design.md, P3a).
-pub const ENVELOPE_OPEN: WorldRow = WorldRow {
-    body: envelope_open,
-    callees: &[RECORD_BUILD_CALLEE, RECORD_APPLY_CALLEE, RECORD_CLOSE_CALLEE],
-};
-/// The envelope's close, the same row after the last: the close call.
-pub const ENVELOPE_CLOSE: WorldRow = WorldRow { body: envelope_close, callees: &[RECORD_CLOSE_CALLEE] };
+/// The envelope's open, a `World` row before row 1: the build, the edit
+/// point and the apply ([`crate::envelope`], docs/engine/sim-world-design.md,
+/// P3a to P3d).
+pub const ENVELOPE_OPEN: WorldRow = crate::envelope::OPEN;
+/// The envelope's close, the same row after the last: the close.
+pub const ENVELOPE_CLOSE: WorldRow = crate::envelope::CLOSE;
 
 /// The envelope row. It is not in [`SYSTEMS`], whose rows are the phases;
 /// the driver runs it around them, and the ledger counts its callouts under
-/// [`ENVELOPE_ROW`].
+/// [`ENVELOPE_ROW`]. Its sets cover its callees' ([`crate::envelope`]): the
+/// apply's callees read the players and objects and write them and the game,
+/// and the save table reads the Havok state.
 pub const ENVELOPE: System = System {
     entry: RECORD_BUILD,
     name: "envelope",
-    reads: StoreSet::of(&[StoreId::Input, StoreId::Objects]),
+    reads: StoreSet::of(&[StoreId::Objects, StoreId::Players, StoreId::Physics, StoreId::Game]),
     writes: StoreSet::of(&[StoreId::Input, StoreId::Players, StoreId::Game, StoreId::Objects]),
     run: Run::World(ENVELOPE_OPEN),
     form: Form::EbxRecord,
@@ -764,28 +760,12 @@ pub const ENVELOPE_ROW: usize = SYSTEMS.len();
 /// The rows outside [`SYSTEMS`] that make callouts, for [`callout_rows`].
 pub const ENVELOPE_TABLE: &[System] = &[ENVELOPE];
 
-fn envelope_open<'a>(a: &'a mut Access<'_>, _: &'a Tick, c: &'a Callouts<'a>) -> RowFuture<'a> {
-    Box::pin(async move {
-        c.call(a, &RECORD_BUILD_CALLEE, c.guest_call(&RECORD_BUILD_CALLEE).eax(c.record())).await?;
-        c.call(a, &RECORD_APPLY_CALLEE, c.guest_call(&RECORD_APPLY_CALLEE).args([c.record()])).await?;
-        // The record as the phases see it, once: rows 1 and 2 read the
-        // typed input and not the record (docs/engine/sim-world-design.md, P3b).
-        let record = c.record();
-        let input = c.read(|m| crate::players_seam::tick_input::import(m, record))?;
-        a.write(StoreId::Input).input = input;
-        Ok(())
-    })
-}
-
-fn envelope_close<'a>(a: &'a mut Access<'_>, _: &'a Tick, c: &'a Callouts<'a>) -> RowFuture<'a> {
-    Box::pin(async move {
-        c.call(a, &RECORD_CLOSE_CALLEE, c.guest_call(&RECORD_CLOSE_CALLEE).esi(c.record())).await?;
-        Ok(())
-    })
-}
+/// The control word's CRT routine and the envelope's callees ahead of the
+/// guest phases: the driver's own fixed calls.
+const FIXED_CALLS: usize = 1 + crate::envelope::GUEST_CALLS.len();
 
 const fn guest_call_count() -> usize {
-    let mut count = 4;
+    let mut count = FIXED_CALLS;
     let mut index = 0;
     while index < SYSTEMS.len() {
         if matches!(SYSTEMS[index].owner(), Owner::Guest) {
@@ -799,12 +779,13 @@ const fn guest_call_count() -> usize {
 const fn guest_calls() -> [u32; guest_call_count()] {
     let mut calls = [0; guest_call_count()];
     calls[0] = CONTROL_WORD_FN;
-    calls[1] = RECORD_BUILD;
-    calls[2] = RECORD_BEFORE;
-    calls[3] = RECORD_AFTER;
-
     let mut index = 0;
-    let mut next = 4;
+    while index < crate::envelope::GUEST_CALLS.len() {
+        calls[1 + index] = crate::envelope::GUEST_CALLS[index];
+        index += 1;
+    }
+    let mut index = 0;
+    let mut next = FIXED_CALLS;
     while index < SYSTEMS.len() {
         let phase = &SYSTEMS[index];
         if matches!(phase.owner(), Owner::Guest) {
@@ -1305,11 +1286,9 @@ mod tests {
         let ledger: &'static Mutex<Ledger> = Box::leak(Box::new(Mutex::new(Ledger::new())));
         let f =
             move |cx: Cx| -> EntryFuture { Box::pin(run_rows(cx, ledger, Present::Always, Bodies::ALL, &Rows::TESTS)) };
-        let record = STACK - RECORD_SIZE;
+        crate::envelope::test_globals(&mut g);
+        crate::envelope::test_run(&mut g, true);
         let run = entry::testing::run(&f, g, Regs { esp: STACK, ..Default::default() }, |c, m| {
-            if c.target == RECORD_BEFORE {
-                m.set_u8(record + RUN_FLAG, 1).unwrap();
-            }
             answer(c, m)
         });
         assert_eq!(run.result, Ok(Ret::new(0, 0)));
@@ -1480,11 +1459,9 @@ mod tests {
         let f = move |cx: Cx| -> EntryFuture {
             Box::pin(run_table(cx, ledger, Present::Always, Bodies::NONE, rows, WORLD_TABLE))
         };
-        let record = STACK - RECORD_SIZE;
+        crate::envelope::test_globals(&mut g);
+        crate::envelope::test_run(&mut g, true);
         let run = entry::testing::run(&f, g, Regs { esp: STACK, ..Default::default() }, |c, m| {
-            if c.target == RECORD_BEFORE {
-                m.set_u8(record + RUN_FLAG, 1).unwrap();
-            }
             if c.target == CALLEE.entry {
                 log.push("call".to_owned());
                 return Regs { eax: 5, ..Default::default() };
@@ -1521,17 +1498,18 @@ mod tests {
                 r#"after test_callee ["rng"]"#
             ]
         );
-        // The envelope's three callouts: the build and the apply before the rows, the close after.
+        // The envelope's three callouts, all before the rows: the gather's two (engine type 1, a
+        // tick that runs) and the edit point. The close has none for this type.
         let words: Vec<String> = envelope.iter().map(|l| l.split(' ').take(2).collect::<Vec<_>>().join(" ")).collect();
         assert_eq!(
             words,
             [
-                "before record_build",
-                "after record_build",
-                "before record_apply",
-                "after record_apply",
-                "before record_close",
-                "after record_close"
+                "before record_gather_events",
+                "after record_gather_events",
+                "before record_gather_local",
+                "after record_gather_local",
+                "before record_edit",
+                "after record_edit",
             ]
         );
     }
@@ -1542,7 +1520,7 @@ mod tests {
         let l = d.ledger.lock().unwrap();
         // The row's one callout, and the envelope's three under its own row.
         assert_eq!((l.callouts(0), l.callouts(ENVELOPE_ROW), l.total_callouts(), l.total_calls()), (1, 3, 4, 0));
-        assert_eq!(callout_rows(ENVELOPE_TABLE, S::Objects), 1);
+        assert_eq!(callout_rows(ENVELOPE_TABLE, S::Objects), 6, "the player-set change and the five event applies");
         assert_eq!((callout_rows(WORLD_TABLE, S::Objects), callout_rows(WORLD_TABLE, S::Rng)), (1, 1));
         assert_eq!(callout_rows(WORLD_TABLE, S::Players), 0);
         assert_eq!(callout_rows(SYSTEMS, S::Rng), 18, "the real table's World rows call out into the RNG 18 times (seam-ledger.toml)");

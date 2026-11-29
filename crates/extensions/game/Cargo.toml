@@ -49,6 +49,9 @@ content.workspace = true
 tags.workspace = true
 hs.workspace = true
 sim-state.workspace = true
+sim-effects.workspace = true
+# The state track Theater plays: captured each tick into the film file.
+theater-state.workspace = true
 coop = { path = "../../live/coop" }
 map.workspace = true
 # What the Halo 1 converters write and the Halo 1 hooks read (h1_*.rs);

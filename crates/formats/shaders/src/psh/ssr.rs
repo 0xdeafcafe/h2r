@@ -1,0 +1,226 @@
+//! Screen-space reflections for cube fetches (docs/graphics/graphics-options.md,
+//! "Reflections", the Full value).
+//!
+//! [`super::PixelOptions::ssr`] marks the stages whose cube fetch is a
+//! reflection. For such a stage the fragment marches the view's depth copy
+//! along the reflection vector `R` first and reads the view's colour copy
+//! where the ray meets a surface; the material's own cube is the answer
+//! only where the ray leaves the screen, runs behind nothing, or points at
+//! the camera. The fetch is replaced and nothing after it, so the pass's
+//! tint, mask and Fresnel combiners still weigh the result.
+//!
+//! The program gains three resources in [`GROUP`], declared only when a
+//! marked stage is a cube fetch ([`super::PixelShader::ssr`]):
+//!
+//! | binding | resource |
+//! |---|---|
+//! | [`COLOUR_BINDING`] | `texture_2d<f32>`, the view's colour before the pass |
+//! | [`DEPTH_BINDING`] | `texture_depth_2d`, the view's depth before the pass (the W-buffer: a texel times [`View::depth_scale`] is the view-space depth) |
+//! | [`VIEW_BINDING`] | uniform, [`View`] |
+//!
+//! `R` is the direction the cube is addressed with. [`View::basis`] takes
+//! it to the view's space (x right, y up, z forward); the host fills it
+//! with the camera's basis, since the game's cubes are world-aligned.
+//!
+//! The march is a screen-space walk of the ray with a perspective-correct
+//! `1/z`: [`March::steps`] steps at most, each at least [`March::stride`]
+//! pixels long, then [`March::refine`] bisections of the step that crossed
+//! a surface. A ray behind a surface by more than [`March::thickness`] has
+//! passed behind it and goes on. The steps and the stride are the march's
+//! cost and resolution: nothing else in the shader depends on them.
+
+/// The bind group the resources are in.
+pub const GROUP: u32 = 2;
+/// The colour copy's binding in [`GROUP`].
+pub const COLOUR_BINDING: u32 = 0;
+/// The depth copy's binding in [`GROUP`].
+pub const DEPTH_BINDING: u32 = 1;
+/// The [`View`] uniform's binding in [`GROUP`].
+pub const VIEW_BINDING: u32 = 2;
+
+/// The march's cost and tolerances, one value per view.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct March {
+    /// The most steps along the ray.
+    pub steps: u32,
+    /// Bisections of the step that crossed a surface.
+    pub refine: u32,
+    /// The least a step advances, in target pixels (at least 1).
+    pub stride: f32,
+    /// How far behind a surface, in view-space depth, a ray still hits it.
+    pub thickness: f32,
+    /// How far the ray reaches, in view-space depth.
+    pub distance: f32,
+    /// The hit fades to the cube over this many pixels at the viewport's
+    /// edge.
+    pub edge_fade: f32,
+}
+
+impl Default for March {
+    fn default() -> Self {
+        Self { steps: 32, refine: 4, stride: 2.0, thickness: 1.0, distance: 64.0, edge_fade: 16.0 }
+    }
+}
+
+/// The view a march runs in: [`VIEW_BINDING`]'s bytes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct View {
+    /// The rows that take a cube direction to view space.
+    pub basis: [[f32; 3]; 3],
+    /// The tangents of the half field of view, x then y.
+    pub tangent: [f32; 2],
+    /// The projection's off-centre terms (`RenderCamera::projection_xy`'s
+    /// last two): clip x over w is `x / (depth * tangent.x) - centre.x`.
+    pub centre: [f32; 2],
+    /// A depth texel's value times this is the view-space depth.
+    pub depth_scale: f32,
+    /// The view's viewport on the copies, in texels: x, y, width, height.
+    pub rect: [f32; 4],
+    /// The nearest view-space depth the ray may reach.
+    pub near: f32,
+    pub march: March,
+}
+
+impl View {
+    /// [`VIEW_BINDING`]'s bytes ([`UNIFORM_SIZE`], std140).
+    pub fn to_bytes(&self) -> [u8; UNIFORM_SIZE] {
+        let m = &self.march;
+        let rows: [[f32; 4]; 8] = [
+            [self.basis[0][0], self.basis[0][1], self.basis[0][2], 0.0],
+            [self.basis[1][0], self.basis[1][1], self.basis[1][2], 0.0],
+            [self.basis[2][0], self.basis[2][1], self.basis[2][2], 0.0],
+            [self.tangent[0], self.tangent[1], self.depth_scale, self.near],
+            self.rect,
+            [m.steps as f32, m.refine as f32, m.stride.max(1.0), m.thickness],
+            [m.distance, m.edge_fade, 0.0, 0.0],
+            [self.centre[0], self.centre[1], 0.0, 0.0],
+        ];
+        let mut out = [0u8; UNIFORM_SIZE];
+        for (i, v) in rows.iter().flatten().enumerate() {
+            out[4 * i..4 * i + 4].copy_from_slice(&v.to_le_bytes());
+        }
+        out
+    }
+}
+
+/// Whether a stage in `mode` with `dim` bound fetches a reflection from a
+/// cube: the fetches [`super::PixelOptions::ssr`] replaces.
+pub(crate) fn is_reflection(mode: super::TexMode, dim: Option<super::TextureDim>) -> bool {
+    use super::TexMode::*;
+    dim == Some(super::TextureDim::Cube)
+        && matches!(mode, Project2d | Project3d | Cubemap | DotRflctSpec | DotRflctSpecConst | DotStrCube)
+}
+
+/// The stages of `def` that fetch a reflection from a cube, given the
+/// shape of the texture bound at each stage, as the mask
+/// [`super::PixelOptions::ssr`] takes to march all of them.
+pub fn reflection_stages(def: &super::PixelShaderDef, dims: [Option<super::TextureDim>; 4]) -> u8 {
+    let c = def.decode();
+    (0..4).filter(|&i| is_reflection(c.texture_modes[i], dims[i])).fold(0, |mask, i| mask | 1 << i)
+}
+
+/// The size of [`VIEW_BINDING`]'s uniform, in bytes.
+pub const UNIFORM_SIZE: usize = 128;
+
+/// The declarations and the march, once per module that has a marked cube
+/// stage. `xps_frag` is the fragment's `@builtin(position)`, which
+/// `fs_main` stores before `xps_program` runs: `xy` the target pixel, `w`
+/// the reciprocal of the view-space depth.
+pub(crate) const WGSL: &str = r#"
+struct XpsSsr {
+    basis: array<vec4f, 3>,
+    proj: vec4f,
+    rect: vec4f,
+    march: vec4f,
+    reach: vec4f,
+    centre: vec4f,
+}
+@group(2) @binding(0) var xps_ssr_colour: texture_2d<f32>;
+@group(2) @binding(1) var xps_ssr_depth: texture_depth_2d;
+@group(2) @binding(2) var<uniform> xps_ssr: XpsSsr;
+var<private> xps_frag: vec4f;
+
+fn xps_ssr_pixel(p: vec3f) -> vec2f {
+    let ndc = vec2f(p.x / (p.z * xps_ssr.proj.x), p.y / (p.z * xps_ssr.proj.y)) - xps_ssr.centre.xy;
+    return vec2f(
+        xps_ssr.rect.x + (ndc.x * 0.5 + 0.5) * xps_ssr.rect.z,
+        xps_ssr.rect.y + (0.5 - ndc.y * 0.5) * xps_ssr.rect.w);
+}
+
+// The view-space depth the copy holds under pixel `s`; a far texel is far.
+fn xps_ssr_scene(s: vec2f) -> f32 {
+    let size = vec2i(textureDimensions(xps_ssr_depth, 0));
+    let at = clamp(vec2i(floor(s)), vec2i(0), size - 1);
+    return textureLoad(xps_ssr_depth, at, 0) * xps_ssr.proj.z;
+}
+
+// The ray `r` marched through the copies: rgb the colour where it meets a
+// surface, a the weight of the hit (0 on a miss).
+fn xps_ssr_trace(r: vec3f) -> vec4f {
+    let rect = xps_ssr.rect;
+    let w0 = 1.0 / xps_frag.w;
+    let ndc = vec2f((xps_frag.x - rect.x) / rect.z * 2.0 - 1.0, 1.0 - (xps_frag.y - rect.y) / rect.w * 2.0);
+    let c = ndc + xps_ssr.centre.xy;
+    let p0 = vec3f(c.x * xps_ssr.proj.x * w0, c.y * xps_ssr.proj.y * w0, w0);
+    var d = vec3f(dot(xps_ssr.basis[0].xyz, r), dot(xps_ssr.basis[1].xyz, r), dot(xps_ssr.basis[2].xyz, r));
+    let len = length(d);
+    if (len < 1e-5 || w0 <= xps_ssr.proj.w) { return vec4f(0.0); }
+    d = d / len;
+    var reach = xps_ssr.reach.x;
+    if (d.z < 0.0) { reach = min(reach, (p0.z - xps_ssr.proj.w) / -d.z); }
+    if (reach <= 0.0) { return vec4f(0.0); }
+    let p1 = p0 + d * reach;
+    let s0 = xps_frag.xy;
+    let s1 = xps_ssr_pixel(p1);
+    let k0 = 1.0 / p0.z;
+    let k1 = 1.0 / p1.z;
+    let span = s1 - s0;
+    let stride = xps_ssr.march.z;
+    // The part of the ray the viewport holds, as a fraction of the segment.
+    let far_edge = select(rect.xy, rect.xy + rect.zw, span >= vec2f(0.0));
+    let leave = (far_edge - s0) / select(span, vec2f(1.0), abs(span) < vec2f(1e-6));
+    let tmax = min(1.0, min(select(leave.x, 1.0, abs(span.x) < 1e-6), select(leave.y, 1.0, abs(span.y) < 1e-6)));
+    let count = clamp(ceil(max(abs(span.x), abs(span.y)) * tmax / stride), 1.0, xps_ssr.march.x);
+    let thickness = xps_ssr.march.w;
+    var lo = 0.0;
+    var front = true;
+    var z_prev = p0.z;
+    for (var i = 1.0; i <= count; i += 1.0) {
+        let t = tmax * i / count;
+        let s = s0 + span * t;
+        if (s.x < rect.x || s.y < rect.y || s.x >= rect.x + rect.z || s.y >= rect.y + rect.w) {
+            return vec4f(0.0);
+        }
+        let z = 1.0 / (k0 + (k1 - k0) * t);
+        let behind = z - xps_ssr_scene(s);
+        // A ray that was in front of the surface and is now behind it
+        // crossed it within the step; one already behind it hits only a
+        // surface it is close to.
+        let reach_behind = select(thickness, max(thickness, abs(z - z_prev)), front);
+        if (behind > 0.01 + 0.001 * z && behind < reach_behind) {
+            var a = lo;
+            var b = t;
+            for (var j = 0.0; j < xps_ssr.march.y; j += 1.0) {
+                let m = 0.5 * (a + b);
+                let zm = 1.0 / (k0 + (k1 - k0) * m);
+                if (zm - xps_ssr_scene(s0 + span * m) > 0.0) { b = m; } else { a = m; }
+            }
+            let hit = s0 + span * b;
+            let edge = min(min(hit.x - rect.x, rect.x + rect.z - hit.x), min(hit.y - rect.y, rect.y + rect.w - hit.y));
+            let size = vec2i(textureDimensions(xps_ssr_colour, 0));
+            let c = textureLoad(xps_ssr_colour, clamp(vec2i(floor(hit)), vec2i(0), size - 1), 0);
+            return vec4f(c.rgb, clamp(edge / max(xps_ssr.reach.y, 1.0), 0.0, 1.0));
+        }
+        front = behind <= 0.0;
+        if (front) { lo = t; }
+        z_prev = z;
+    }
+    return vec4f(0.0);
+}
+
+// The cube's colour, or the march's where it hit: the fetch's result.
+fn xps_ssr_fetch(cube: vec4f, r: vec3f) -> vec4f {
+    let h = xps_ssr_trace(r);
+    return vec4f(mix(cube.rgb, h.rgb, h.a), cube.a);
+}
+"#;

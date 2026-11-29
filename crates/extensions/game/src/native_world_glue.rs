@@ -419,6 +419,11 @@ impl Host for Glue {
             stage: Box::new(WorldPass {
                 selection, ready, camera: view.camera, cull_camera, stencil, cull: None,
                 token: view_token(scene.id.frame, view.key.view.into()),
+                casters: scene.nearby_casters.iter()
+                    .filter(|(i, _)| scene.views.get(*i as usize).is_some_and(|v| v.key == view.key))
+                    .map(|(_, c)| c.clone())
+                    .collect(),
+                map_epoch: scene.id.map_epoch,
             }),
         });
     }
@@ -788,7 +793,7 @@ fn refresh_shaders(key: &BspKey, ready: &Ready, tags: &[u32]) -> Result<(), Stri
     }
 
     // The native materials among them, and the parts they draw.
-    let (world, native, before) = {
+    let (world, native, before, sun) = {
         let gpu = ready.gpu();
         let Some(gpu) = gpu.as_ref() else { return Ok(()) };
         let native: HashSet<u16> = affected.iter().copied().filter(|&m| gpu.material_program(m).is_some()).collect();
@@ -800,7 +805,7 @@ fn refresh_shaders(key: &BspKey, ready: &Ready, tags: &[u32]) -> Result<(), Stri
             ..Default::default()
         };
         let before: HashSet<(Owner, u8)> = world.draws.iter().map(|d| (d.owner, d.part)).collect();
-        (world, native, before)
+        (world, native, before, gpu.has_sun())
     };
     if native.is_empty() {
         return Ok(());
@@ -815,7 +820,7 @@ fn refresh_shaders(key: &BspKey, ready: &Ready, tags: &[u32]) -> Result<(), Stri
     let mut decoder = StageDecoder::new(ready.palettes.clone());
     let mut layered = LayeredImages::new();
     let out = material_programs(&mut map, &mut files, &ready.layer3, &world, &page_ready, &mut decoder,
-        &mut layered, key, Some(&native));
+        &mut layered, key, Some(&native), sun);
     if let Some((why, _)) = out.refused.iter().next() {
         return Err(format!("an edited material no longer compiles ({why})"));
     }
@@ -899,6 +904,11 @@ struct WorldPass {
     /// This game view in this frame ([`view_token`]): its later layers'
     /// culls read the pyramid its cull builds.
     token: u64,
+    /// The scene's objects that may cast the sun's shadow into this view
+    /// (`FrameScene::nearby_casters`), and the map they are of: the
+    /// Dynamic lighting row skins them into its cascades.
+    casters: Vec<frame_scene::NearbyCaster>,
+    map_epoch: u64,
 }
 
 /// A game view in one frame, for the pyramid its layer 3 builds
@@ -968,6 +978,8 @@ pub(crate) fn stage_viewport(view: &native_render::program::ViewInputs, texels: 
 impl native_render::stage::Stage for WorldPass {
     fn name(&self) -> &'static str { "world" }
 
+    fn layer(&self) -> Option<u8> { Some(3) }
+
     fn mirrors(&self) -> bool { true }
 
     fn record_mirrored(
@@ -1006,8 +1018,26 @@ impl native_render::stage::Stage for WorldPass {
         let occlusion = Some((t.depth.texture(), &lens, PassViewport { x, y, width, height }, self.token));
         let culled = gpu.culled_selection_draws(&t.uploads, &t.device, &t.queue, t.color_format, t.depth_format, t.size,
             selection, &view, &self.cull_camera, t.lighting, accumulation, occlusion);
-        let encoded = culled.map(|culled| encoded_world(t, culled.draws, culled.late, culled.dispatch,
-            gfx::ScissorRect { x: x as u32, y: y as u32, width: width as u32, height: height as u32 }));
+        // The Lighting row's Dynamic value: this view's cascades and block,
+        // from the lens the view shows. A level with no sun bake draws
+        // retail's lightmaps, said once.
+        let sun = if t.lighting == gfx::external::Lighting::Dynamic {
+            let casters = native_render::sun_world::caster_meshes(&t.device, self.map_epoch, &self.casters);
+            let frame = gpu.sun_frame(&view, &self.cull_camera, &casters);
+            if frame.is_none() {
+                note_no_sun(&self.ready, gpu.has_sun());
+            }
+            frame
+        } else {
+            None
+        };
+        let encoded = culled.map(|mut culled| {
+            if let Some(sun) = &sun {
+                culled.draws.writes.extend(sun.writes.iter().cloned());
+            }
+            encoded_world(t, culled.draws, culled.late, culled.dispatch,
+                gfx::ScissorRect { x: x as u32, y: y as u32, width: width as u32, height: height as u32 }, sun)
+        });
         match encoded {
             Ok(e) => native_render::stage::StageWork::Encoded(e),
             Err(why) => unimplemented!("world: {why}"),
@@ -1037,12 +1067,30 @@ impl WorldPass {
             let level = t.sampled.first().and_then(Option::as_ref).expect("world mirror: accumulation target is unbound");
             (&t.device, &level.view)
         });
-        let drawn = gpu.selection_draws_bound(t.color_format, t.depth_format, t.size, selection, &view, t.lighting, accumulation);
+        // The sun's block holds the view's rows, not the mirror's: the
+        // reflection keeps retail's lightmaps.
+        let lighting = match t.lighting {
+            gfx::external::Lighting::Dynamic => gfx::external::Lighting::Retail,
+            other => other,
+        };
+        let drawn = gpu.selection_draws_bound(t.color_format, t.depth_format, t.size, selection, &view, lighting, accumulation);
         configure_world(gpu, t.depth_format, self.cull, &self.stencil);
         match drawn {
             Ok(draws) => native_render::stage::StageWork::Draws(draws),
             Err(why) => unimplemented!("world mirror: {why}"),
         }
+    }
+}
+
+/// Says once for each loaded world that the Dynamic row draws retail's
+/// lightmaps there, and why: no sun bake is installed for it, or the view
+/// could not be given the sun.
+fn note_no_sun(ready: &Arc<Ready>, installed: bool) {
+    static NOTED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let at = Arc::as_ptr(ready) as usize;
+    if NOTED.swap(at, Ordering::Relaxed) != at {
+        let why = if installed { "the view's clip rows cannot be inverted" } else { "no sun bake is installed for this level" };
+        logging::info!(target: "native_world", "the Dynamic lighting row draws retail's lightmaps here: {why}");
     }
 }
 
@@ -1054,6 +1102,7 @@ impl WorldPass {
 fn encoded_world(
     t: &gfx::external::ExternalAttachments, draws: gfx::external::ExternalDraws, late: Vec<gfx::RecordedDraw>,
     dispatch: native_render::cull_gpu::GuestDispatch, scissor: gfx::ScissorRect,
+    sun: Option<native_render::gpu::SunFrame>,
 ) -> gfx::external::ExternalEncoded {
     let writes: Vec<_> = draws.writes.iter()
         .map(|(dst, offset, bytes)| (t.uploads.stage(&t.device, &t.queue, bytes), dst.clone(), *offset, bytes.len() as u64))
@@ -1066,8 +1115,8 @@ fn encoded_world(
         .map(|p| p.with_scissor(scissor, size)).collect::<Vec<_>>();
     let packets = clipped(draws.packets);
     let late = dispatch.has_late().then(|| clipped(late));
-    let count = packets.len() + late.as_ref().map_or(0, Vec::len);
-    let passes = 1 + usize::from(late.is_some());
+    let count = packets.len() + late.as_ref().map_or(0, Vec::len) + sun.as_ref().map_or(0, |s| s.draws());
+    let passes = 1 + usize::from(late.is_some()) + sun.as_ref().map_or(0, |_| native_render::sun_world::CASCADES);
     let draw = move |encoder: &mut wgpu::CommandEncoder, packets: &[gfx::RecordedDraw]| {
         fn keep<T>() -> wgpu::Operations<T> { wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store } }
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -1092,6 +1141,9 @@ fn encoded_world(
     let commands = move |encoder: &mut wgpu::CommandEncoder| {
         for ((src, at), dst, offset, len) in &writes {
             encoder.copy_buffer_to_buffer(src, *at, dst, *offset, *len);
+        }
+        if let Some(sun) = &sun {
+            sun.record(encoder);
         }
         dispatch.record(encoder);
         draw(encoder, &packets);
@@ -1283,13 +1335,26 @@ fn load_ready(
     let sun_world = native_render::sun_casters::SunWorld::new(&world);
     let layer3 = Layer3Materials::group(&mut world, &shaders, lightmap_bitmap.is_some(), &per_vertex_placements);
     let declared = world.materials().len();
+    // The sky light's split for the Lighting row's Dynamic value
+    // (docs/graphics/dynamic-lighting.md): installed for this map and BSP
+    // or not. A bake that is installed and refused says why, once.
+    let sun_bake = {
+        let header = map.header();
+        match crate::relight::load_sun(&header.name, key.index, checksum, header.checksum, &lightmaps) {
+            Ok(bake) => bake,
+            Err(why) => {
+                logging::info!(target: "native_world", "{} BSP {}: no sun bake, Dynamic draws retail's lightmaps ({why})", key.map, key.index);
+                None
+            }
+        }
+    };
     let out = match lightmap_error {
         Some(reason) => Programs {
             refused: BTreeMap::from([(format!("lightmap group does not decode ({reason})"), world.materials())]),
             ..Default::default()
         },
         None => material_programs(&mut map, &mut files, &layer3, &world, &page_ready, &mut decoder,
-            &mut layered_images, key, None),
+            &mut layered_images, key, None, sun_bake.is_some()),
     };
     if !key.current() { return Ok(()); }
     let native: HashSet<u16> = out.programs.keys().copied().collect();
@@ -1325,7 +1390,7 @@ fn load_ready(
         }
     }
     if !key.current() { return Ok(()); }
-    let missed_lit_parts = if relight_requested {
+    let missed_lit_parts = if relight_requested || sun_bake.is_some() {
         world.draws.iter().filter(|d| d.lightmap.is_some() && !accepts(d)).count()
     } else { 0 };
     let mut missing_opaque = HashMap::<Owner, Vec<u8>>::new();
@@ -1367,6 +1432,19 @@ fn load_ready(
                 Err(why) => logging::info!(target: "native_world", "{} BSP {}: using retail lightmaps ({why})", key.map, key.index),
             }
         }
+        if let Some(bake) = &sun_bake {
+            // The same gate as the lamp's: every lit part draws natively,
+            // so no part keeps the baked sun the pages took out.
+            let installed = if failed_sections != 0 || missed_lit_parts != 0 || !rejected_pages.is_empty() {
+                Err(format!("{failed_sections} unread sections, {missed_lit_parts} unowned page-lit parts, {} unread pages", rejected_pages.len()))
+            } else {
+                set.install_sun(&device, &queue, &world, &bake.pages, bake.direction).map_err(str::to_owned)
+            };
+            match installed {
+                Ok(()) => logging::info!(target: "native_world", "{} BSP {}: sun bake ready for the Dynamic lighting row", key.map, key.index),
+                Err(why) => logging::info!(target: "native_world", "{} BSP {}: using retail lightmaps for Dynamic ({why})", key.map, key.index),
+            }
+        }
         let rejections = top_rejections(&refused);
         let summary = format!(
             "{} BSP {} at {:#010x}: {} of {} materials native (a material with no layer-3 pass counts: retail draws nothing for it); {} draws in {} batches, {} parts, in {:.1} s; {} BSP material slots, {} geometry sections skipped; top material rejections: {:?}",
@@ -1382,7 +1460,9 @@ fn load_ready(
                 logging::info!(target: "native_world", "{summary}");
             }
         }
-        GpuWorld::with_programs(&device, &queue, world, set)
+        let mut gpu = GpuWorld::with_programs(&device, &queue, world, set);
+        gpu.attach_sun(&device, &queue);
+        gpu
     };
     let send = |stage| {
         if !key.current() { return false; }
@@ -1653,6 +1733,7 @@ fn material_programs<R: std::io::Read + std::io::Seek>(
     layered: &mut LayeredImages,
     key: &BspKey,
     only: Option<&HashSet<u16>>,
+    sun: bool,
 ) -> Programs {
     let mut out = Programs::default();
     let Programs {
@@ -1741,7 +1822,11 @@ fn material_programs<R: std::io::Read + std::io::Seek>(
                         .ok_or_else(|| format!("unreadable vertex-lit input declaration for class {class}"))?;
                     program::vertex_lit_inputs(inputs, &semantics)
                 };
-                let mut p = program::compile_section(&pass, &code, dims)?;
+                // With a sun bake the pass fetches `I + D * S`; one whose fetch
+                // cannot be replaced keeps retail's program, and the bake is
+                // refused for the level by name ([`ProgramSet::install_sun`]).
+                let mut p = program::compile_section_lit(&pass, &code, dims, sun)
+                    .or_else(|e| if sun { program::compile_section_lit(&pass, &code, dims, false) } else { Err(e) })?;
                 p.inputs = required_streams(p.inputs, look::WORLD_CLASSIFICATION)?;
                 p.animation = animation;
                 if placed.contains(&m) {
@@ -1750,7 +1835,8 @@ fn material_programs<R: std::io::Read + std::io::Seek>(
                     let rigid = look::vertex_program(lib.metadata(), vrtx, look::RIGID_CLASSIFICATION)
                         .ok_or_else(|| "no rigid vertex program".to_string())
                         .and_then(|code| {
-                            let mut rigid = program::compile_section_rigid(&pass.look, pass.state.alpha_test, &code, dims)?;
+                            let lit = |sun| program::compile_section_rigid_lit(&pass.look, pass.state.alpha_test, &code, dims, sun);
+                            let mut rigid = lit(sun).or_else(|e| if sun { lit(false) } else { Err(e) })?;
                             rigid.inputs = required_streams(rigid.inputs, look::RIGID_CLASSIFICATION)?;
                             Ok(rigid)
                         });

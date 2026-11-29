@@ -14,8 +14,10 @@
 //!
 //! The VM runs inside one `Cx::write` segment at a time, over a
 //! [`GuestEngine`]: the world queries it makes synchronously are answered
-//! from guest memory in Rust. An engine-facing builtin parks the pass
-//! ([`hs_guest`]); the lifted evaluator runs between segments.
+//! from guest memory in Rust. An engine-facing builtin with a Rust body
+//! answers there; a hooked or rebound evaluator parks the pass
+//! ([`hs_guest`]) and runs in the guest between segments; any other is a
+//! named panic.
 //!
 //! | Query | Guest | Here |
 //! |---|---|---|
@@ -798,10 +800,16 @@ impl Engine for GuestEngine<'_> {
         &mut self.seed
     }
     /// A builtin with a Rust body ([`builtins`]) answers here, inside the
-    /// segment; every other engine-facing builtin runs its lifted evaluator
-    /// between segments ([`hs_guest`]).
+    /// segment. A hooked or rebound evaluator runs in the guest between
+    /// segments ([`hs_guest`]); any other builtin is a named panic
+    /// ([`builtins::gap`]).
     fn call(&mut self, call: EngineCall<'_>) -> Result<Cell, EngineError> {
-        let Some(answer) = builtins::run(&mut *self.m, &call) else { return Err(EngineError::Pending) };
+        let Some(answer) = builtins::run(&mut *self.m, &call) else {
+            if !builtins::runs_in_guest(call.evaluate) {
+                builtins::gap(&call);
+            }
+            return Err(EngineError::Pending);
+        };
         Ok(match answer {
             Ok(value) => value,
             Err(fault) => {

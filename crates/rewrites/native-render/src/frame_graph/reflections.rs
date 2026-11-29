@@ -1,0 +1,243 @@
+//! Reflections: Full in the frame graph (docs/graphics/graphics-options.md,
+//! "Reflections"). With the row at Full, each game view that draws layer 8
+//! gets one stage, `reflection_copy`, before its first layer-8 stage
+//! ([`Stage::layer`]): the bound colour and depth are copied into the
+//! frame's [`gfx::external::ReflectionCopies`] ([`super::Targets::reflection`]),
+//! and the march's uniform for the view's camera is written beside them
+//! (`shaders::psh::ssr::View`). The layer-8 passes whose cube fetch is
+//! marked (`shaders::psh::PixelOptions::ssr`) read all three; the copy is
+//! taken before layer 8 and after everything the march should find, so
+//! transparents and dynamic lights are not in it.
+//!
+//! The march's cost is the [`March`] given to [`plan`]: its step count,
+//! bisections and stride. The copy's cost is one colour and one depth
+//! texture copy of the scene's size. The stage is timed as
+//! `reflection_copy` and the layer-8 stage, which holds the march, as
+//! `reflection_march` (`Stage::marches`).
+
+use frame_scene::RenderCamera;
+use frame_types::SlotAt;
+use gfx::external::{ExternalAttachments, ExternalEncoded};
+use shaders::psh::ssr::{March, View};
+use wgpu::util::DeviceExt as _;
+
+use super::{Cameras, guest_rect, nothing, texel_viewport};
+use crate::options::{Reflections, RenderOptions};
+use crate::program::ViewInputs;
+use crate::stage::{FrameOp, Stage, StageWork};
+
+/// The retail layer whose env-map passes are marched.
+pub const LAYER: u8 = 8;
+
+/// The copy stage's name in the frame report and the stage timings.
+pub const COPY_STAGE: &str = "reflection_copy";
+
+/// The march's cost every view runs with.
+pub fn march() -> March {
+    March::default()
+}
+
+/// The copy stage of each game view that draws layer 8, by the index of the
+/// op it follows (the one before the view's first layer-8 stage). Empty
+/// unless Reflections is Full.
+pub(crate) fn plan(ops: &[FrameOp], cameras: &Cameras, options: RenderOptions, march: March) -> Vec<(usize, SlotAt, Box<dyn Stage>)> {
+    if options.reflections != Reflections::Full {
+        return Vec::new();
+    }
+    let mut seen: Vec<u8> = Vec::new();
+    let mut out = Vec::new();
+    for (i, op) in ops.iter().enumerate() {
+        let FrameOp::Stage { slot, stage } = op else { continue };
+        if stage.layer() != Some(LAYER) || !slot.slot.in_game_view() || seen.contains(&slot.view) {
+            continue;
+        }
+        seen.push(slot.view);
+        let Some(before) = i.checked_sub(1) else { continue };
+        let Some(camera) = cameras.get(slot.view) else { continue };
+        let Some(rect) = guest_rect(&camera) else { continue };
+        out.push((before, *slot, Box::new(CopyStage { camera, rect, march }) as Box<dyn Stage>));
+    }
+    out
+}
+
+/// The march's view for `camera` drawing the viewport `rect` (target
+/// texels): its basis takes a world direction to view space, its
+/// projection is the one the passes draw with, and the depth copy holds
+/// `w / far` ([`frame_scene::w_depth`]).
+pub fn view_of(camera: &RenderCamera, rect: [f32; 4], march: March) -> View {
+    let m = camera.view();
+    let p = camera.projection();
+    View {
+        // `view` looks down -z: the forward row is the third, negated.
+        basis: [
+            [m[0][0], m[1][0], m[2][0]],
+            [m[0][1], m[1][1], m[2][1]],
+            [-m[0][2], -m[1][2], -m[2][2]],
+        ],
+        tangent: [1.0 / p[0][0], 1.0 / p[1][1]],
+        centre: [p[2][0], p[2][1]],
+        depth_scale: camera.far,
+        rect,
+        near: camera.near,
+        march,
+    }
+}
+
+struct CopyStage {
+    camera: RenderCamera,
+    rect: (u32, u32, u32, u32),
+    march: March,
+}
+
+impl Stage for CopyStage {
+    fn name(&self) -> &'static str {
+        COPY_STAGE
+    }
+
+    fn record(&mut self, t: &ExternalAttachments, _: &ViewInputs) -> StageWork {
+        StageWork::Encoded(self.encode_on(t).unwrap_or_else(|why| {
+            logging::error_once!(target: "native_render", "reflection copy: {why}; the march finds nothing");
+            nothing()
+        }))
+    }
+}
+
+impl CopyStage {
+    fn encode_on(&self, t: &ExternalAttachments) -> Result<ExternalEncoded, &'static str> {
+        let copies = t.reflections.clone().ok_or("the frame has no copies for these attachments")?;
+        let (colour, depth) = (t.color.texture().clone(), t.depth.texture().clone());
+        let extent = colour.size();
+        if depth.size() != extent || copies.colour_texture.size() != extent || copies.depth_texture.size() != extent {
+            return Err("the attachments are not the scene's size");
+        }
+        if colour.format() != copies.colour_texture.format() || depth.format() != copies.depth_texture.format() {
+            return Err("the attachments are not the scene's formats");
+        }
+        let rect = texel_viewport(self.rect, t.size);
+        let bytes = view_of(&self.camera, rect, self.march).to_bytes();
+        let staging = t.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("reflection view staging"),
+            contents: &bytes,
+            usage: wgpu::BufferUsages::COPY_SRC,
+        });
+        Ok(ExternalEncoded {
+            ranges: 1,
+            draws: 0,
+            passes: 0,
+            commands: Box::new(move |encoder| {
+                encoder.copy_texture_to_texture(colour.as_image_copy(), copies.colour_texture.as_image_copy(), extent);
+                encoder.copy_texture_to_texture(depth.as_image_copy(), copies.depth_texture.as_image_copy(), extent);
+                encoder.copy_buffer_to_buffer(&staging, 0, &copies.view, 0, bytes.len() as u64);
+            }),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use frame_types::{Slot, TargetRef};
+
+    struct Probe(Option<u8>);
+    impl Stage for Probe {
+        fn name(&self) -> &'static str {
+            "probe"
+        }
+        fn layer(&self) -> Option<u8> {
+            self.0
+        }
+        fn record(&mut self, _: &ExternalAttachments, _: &ViewInputs) -> StageWork {
+            unimplemented!("test: record")
+        }
+    }
+
+    fn stage(slot: Slot, view: u8, layer: Option<u8>) -> FrameOp {
+        FrameOp::Stage { slot: SlotAt { slot, view }, stage: Box::new(Probe(layer)) }
+    }
+
+    fn camera() -> RenderCamera {
+        RenderCamera {
+            position: [1.0, 2.0, 3.0],
+            forward: [1.0, 0.0, 0.0],
+            up: [0.0, 0.0, 1.0],
+            fov: 70f32.to_radians(),
+            projection_xy: None,
+            viewport: [0, 0, 480, 640],
+            near: 0.0625,
+            far: 1024.0,
+        }
+    }
+
+    fn cameras() -> Cameras {
+        Cameras { views: vec![(0, camera()), (1, camera())], fog: Vec::new(), counts: Default::default() }
+    }
+
+    fn full() -> RenderOptions {
+        RenderOptions { reflections: Reflections::Full, ..Default::default() }
+    }
+
+    /// Each view's copy is the op before its first layer-8 stage, once.
+    #[test]
+    fn a_view_is_copied_before_its_first_layer_8_stage() {
+        let ops = vec![
+            stage(Slot::Opaque, 0, Some(7)),
+            FrameOp::Bind { colour: TargetRef::SceneColour, depth: TargetRef::SceneDepth },
+            stage(Slot::Opaque, 0, Some(8)),
+            stage(Slot::Opaque, 0, Some(8)),
+            stage(Slot::Opaque, 1, Some(7)),
+            stage(Slot::Opaque, 1, Some(8)),
+            stage(Slot::Transparents, 0, Some(8)),
+        ];
+        let planned = plan(&ops, &cameras(), full(), March::default());
+        let at: Vec<(usize, u8)> = planned.iter().map(|(i, s, _)| (*i, s.view)).collect();
+        assert_eq!(at, [(1, 0), (4, 1)]);
+        assert!(planned.iter().all(|(_, _, s)| s.name() == COPY_STAGE));
+    }
+
+    /// Nothing is planned for Retail or Planar, for a stage that is not a
+    /// layer, for another layer, a layer 8 that opens the frame, or a view
+    /// without a camera.
+    #[test]
+    fn only_full_plans_a_copy_and_only_before_layer_8() {
+        let ops = vec![stage(Slot::Opaque, 0, Some(7)), stage(Slot::Opaque, 0, None), stage(Slot::Opaque, 0, Some(8))];
+        for reflections in [Reflections::Retail, Reflections::Planar] {
+            let options = RenderOptions { reflections, ..Default::default() };
+            assert!(plan(&ops, &cameras(), options, March::default()).is_empty());
+        }
+        assert_eq!(plan(&ops, &cameras(), full(), March::default()).len(), 1);
+        assert!(plan(&[stage(Slot::Opaque, 0, Some(7))], &cameras(), full(), March::default()).is_empty());
+        assert!(plan(&[stage(Slot::Opaque, 0, Some(8))], &cameras(), full(), March::default()).is_empty(), "no op before it");
+        assert!(plan(&ops, &Cameras { views: Vec::new(), fog: Vec::new(), counts: Default::default() }, full(), March::default()).is_empty());
+    }
+
+    /// The march's basis is the camera's: a world direction along the
+    /// forward axis is view-space depth, up is up, and the camera's left
+    /// is -x.
+    #[test]
+    fn the_basis_takes_world_directions_to_the_camera() {
+        let v = view_of(&camera(), [0.0, 0.0, 640.0, 480.0], March::default());
+        let apply = |d: [f32; 3]| v.basis.map(|row| row[0] * d[0] + row[1] * d[1] + row[2] * d[2]);
+        let near = |a: [f32; 3], b: [f32; 3]| a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-5);
+        assert!(near(apply([1.0, 0.0, 0.0]), [0.0, 0.0, 1.0]), "forward is depth");
+        assert!(near(apply([0.0, 0.0, 1.0]), [0.0, 1.0, 0.0]), "world up is view up");
+        assert!(near(apply([0.0, 1.0, 0.0]), [-1.0, 0.0, 0.0]), "the camera's left is -x");
+        let t = (70f32.to_radians() * 0.5).tan();
+        assert!((v.tangent[1] - t).abs() < 1e-5 && (v.tangent[0] - t * 4.0 / 3.0).abs() < 1e-5);
+        assert_eq!((v.depth_scale, v.near, v.centre), (1024.0, 0.0625, [0.0, 0.0]));
+    }
+
+    /// The march's projection agrees with the camera's: a point the view
+    /// projects to the screen's edge is where the march puts it.
+    #[test]
+    fn the_march_projects_where_the_camera_does() {
+        let c = camera();
+        let v = view_of(&c, [0.0, 0.0, 640.0, 480.0], March::default());
+        let p = [11.0, 2.0 - 10.0 * v.tangent[0] * 0.5, 3.0 + 10.0 * v.tangent[1] * 0.25];
+        let clip = frame_scene::transform(&c.view_projection(), [p[0], p[1], p[2], 1.0]);
+        let view_p = v.basis.map(|row| row[0] * (p[0] - 1.0) + row[1] * (p[1] - 2.0) + row[2] * (p[2] - 3.0));
+        let ndc = [view_p[0] / (view_p[2] * v.tangent[0]) - v.centre[0], view_p[1] / (view_p[2] * v.tangent[1]) - v.centre[1]];
+        assert!((ndc[0] - clip[0] / clip[3]).abs() < 1e-5, "{ndc:?} {clip:?}");
+        assert!((ndc[1] - clip[1] / clip[3]).abs() < 1e-5, "{ndc:?} {clip:?}");
+        assert!((view_p[2] - clip[3]).abs() < 1e-4, "w is the view depth");
+    }
+}

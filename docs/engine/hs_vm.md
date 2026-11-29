@@ -6,7 +6,8 @@ interpreter is `sim_script::ScriptRuntime` (`engine::hs_runtime` holds one
 and keeps its hooks as thin adapters). Engine
 builtins listed under [Builtins in Rust](#builtins-in-rust) run there (the
 ported ones in `sim_script::natives`, over the area host traits); every
-other one still runs its lifted evaluator through the guest adapter. The VM
+other retail one is a named panic. Only an evaluator a feature hooks or the
+Halo 1 campaign rebinds runs in the guest through the guest adapter. The VM
 and each body are checked against the lifted guest by test-only
 differentials (see Validation). Campaign run parity and promotion are open.
 
@@ -279,7 +280,7 @@ new-map initialiser `0x002090a0`, so the guest never creates a thread:
 | Map load (`0x002090a0`, reached by `0x0020a750` after the string fixup) | The guest's own early outs and state (threads cleared, `[0x4f9388]` 1, `[0x4f938c]` -1); `Scenario::read_memory`, `Catalog::from_memory` and `VmImage::from_memory` read the loaded map's scripts, the builtin table and the evaluator shapes from guest memory; a cell is created for each scenario global; `Vm::initialize`. A map whose scripts do not read panics by name. |
 | Tick phase 8 | `hs_update::run`: scripts off returns; else the scheduler pass, then the object-list sweep. |
 | Console evaluation with scripts off | The map's scripts load through the guest's new-map entry (so every hook on `0x002090a0` runs), the expression runs on a transient thread, and `hs_runtime::dispose` (`0x00209290`: thread flag cleared, global cells past the externals deleted, scripts off) ends it. |
-| Each parked call | The VM's thread pool and scenario globals are written into the guest pools, the call frame is laid out, the lifted evaluator runs, its answer is read back (above). |
+| Each parked call | A hooked or rebound evaluator only (below): the VM's thread pool and scenario globals are written into the guest pools, the call frame is laid out, the guest evaluator runs, its answer is read back (above). |
 | Segment end | The guest's thread records and global cells mirror the VM. |
 | Segment start | Scenario globals are read back from the guest cells, so a store hook that changes a cell is seen. |
 | Machine snapshot | The VM's `VmState` is a snapshot section; a load rebuilds the VM on the restored map's tables. |
@@ -306,7 +307,12 @@ and stay `UnsupportedCustom`.
 
 `GuestEngine::call` runs `hs_runtime::builtins::run` on the call's evaluator
 address. A hit runs the body over guest memory inside the segment: no parked
-pass, no mirror, no guest call. A miss parks and runs the lifted evaluator.
+pass, no mirror, no guest call. A miss on a hooked or rebound evaluator
+(`builtins::runs_in_guest`: the list under the ported table, and any
+evaluator outside `0x0029ed00..0x002ae000`) parks and runs it in the guest.
+Any other miss panics by name (`builtins::gap`): ``hs builtin gap: `name`
+(index, evaluator) has no Rust body``. A gap that stops a campaign map is the
+next port.
 
 A body answers the value the evaluator hands to its return cast, at the
 descriptor's return type, and the VM casts it as the guest does. The key is
@@ -364,29 +370,38 @@ Ported evaluators (each read against `h2 disasm`):
 | | `0x2a9c30`, `0x2a9c90`, `0x2a9cd0`, `0x2ac3a0`, `0x2a9c70` | `game_save`, `game_save_no_timeout`, `game_save_immediate`, `game_save_cinematic_skip` (each taken only when the level word is below its level), `game_save_cancel` |
 | | `0x2a9d10`, `0x2a9d40` | `game_saving`, `game_reverted` |
 | | `0x2ab7a0`, `0x2ab810` | `objectives_clear`, `objectives_finish_up_to` |
+| `world` | `0x2a0d70`, `0x2a2320`, `0x2a2b30`, `0x2a2b80`, `0x2a2be0` | `kill_volume_disable` (the kill index's bit in the set at `[0x51e9c8]`), `cinematic_lighting_set_ambient_light`, `physics_set_gravity` (times `0x40857af5`), `physics_set_velocity_frame`, `physics_disable_character_ground_adhesion_forces` (seconds clamped to 0..5, a NaN kept, times the rate, `fistp`, plus the tick) |
+| | `0x2a9690`, `0x2a97c0`, `0x2aa7f0` | `fade_out` (the count short times 1/30 times the rate, `fistp`, low word, over the fade block `[0x510c5c]`), `cinematic_show_letterbox`, `hud_set_training_text` |
+| | `0x2aac70`, `0x2aace0`, `0x2aad30`, `0x2aadb0` | `player_effect_set_max_rotation` (times pi/180), `player_effect_set_max_rumble`, `player_effect_start`, `player_effect_stop` |
+| | `0x2ab1a0`, `0x2ab370` | `cinematic_screen_effect_start` (the `0xac`-byte clear when reset or `+0xad` is clear), `cinematic_screen_effect_stop` (`0x3fc` bytes cleared) |
+| | `0x2ac270`, `0x2ac400`, `0x2ac700`, `0x2ac750`, `0x2ac9d0`, `0x2aca10`, `0x2aca30` | `ice_cream_flavor_available`, `cinematic_enable_ambience_details`, `rasterizer_bloom_override_threshold`, `rasterizer_bloom_override_brightness`, `cache_block_for_one_frame`, `cinematic_lightmap_shadow_disable`, `cinematic_lightmap_shadow_enable` |
+| `cs` | `0x2a7240` | `cs_moving` (the actor record's byte `+0x50c` and word `+0x504`) |
+| | `0x2a7e80`, `0x2a83b0`, `0x2a8410`, `0x2a84c0`, `0x2a8520`, `0x2a8580`, `0x2a85e0`, `0x2a8640`, `0x2a86b0`, `0x2a8710`, `0x2a8770`, `0x2a87d0`, `0x2a88a0`, `0x2a8910` | the `cs_` flag setters: one field of the current command script's record (index `[0x502410]`, `0xd4` bytes in `[0x502408]`'s data), skipped with none current (`cs_crouch`, `cs_ignore_obstacles`, `cs_turn_sharpness`, `cs_vehicle_boost`, `cs_abort_on_alert`, `cs_abort_on_damage`, `cs_abort_on_combat_status`, `cs_enable_targeting`, `cs_enable_looking`, `cs_enable_moving`, `cs_enable_dialogue`, `cs_suppress_dialogue_global`, `cs_force_combat_status`, `cs_enable_pathfinding_failsafe`) |
 
-Not ported on purpose: an evaluator a feature hooks or the Halo 1 campaign
-rebinds to its own meaning (`0x2a3200`, `0x2a3a10`, `0x2a4310`, `0x2a4d00`,
+An evaluator a feature hooks or the Halo 1 campaign rebinds to its own
+meaning has no body, and stays on the guest (it parks) (`0x2a3200`, `0x2a3a10`, `0x2a4310`, `0x2a4d00`,
 `0x2a4d40`, `0x2a4d70`, `0x2a4f20`, `0x2a4fd0`, `0x2a5010`, `0x2a53b0`,
 `0x2a5540`, `0x2a55f0`, `0x2a5760`, `0x2a57b0`, `0x2a5850`, `0x2a59a0`,
 `0x2a5b70`, `0x2a5d50`, `0x2a5ec0`, `0x2a9340`, `0x2a9370`, `0x2ab130`,
-`0x2ab760`, `0x2ac600` and the entries in `points.rs`'s `HS_*`). A Rust body
-there would bypass the hook, because the VM reaches the body before the
-evaluator.
+`0x2ab760`, `0x2ac600` and the entries in `points.rs`'s `HS_*`; `0x2a5210`,
+`0x2a5850`, `0x2a5c10` and `0x2ab6c0` among them). A Rust body there would
+bypass the hook, because the VM reaches the body before the evaluator.
 
 The evaluators with a Rust body are marked `replaces_guest` by the
 `hs-runtime` feature (`extensions/game/src/hs_runtime.rs`), so the lift may
 leave them out (docs/lifter/lift-pruning.md).
 
-What still runs lifted, by what it waits for:
+What is a named panic, by what it waits for. Each call has a lifted callee
+and no Rust owner of what it changes; none is routed back to the lifted
+evaluator.
 
 | Builtins | Callee they make | Waits for |
 |---|---|---|
-| `object_create*`, `object_destroy*`, `object_teleport`, `objects_attach`, `object_set_scale`, `unit_kill`, the other `unit_` and `device_` writers that call a routine | the object system's create, delete, attach and set calls (`0x10ad90` and the like) | `sim-objects`' typed create and edit API |
-| `ai_*`, `cs_*` | actors, squads, orders, command scripts | `sim-ai` (`natives::ai` takes them as it lands) |
-| `sound_impulse_*`, `sound_looping_*`, `sound_class_*` | the sound system's starts | `sim-sound` entry points |
-| `cinematic_start`, `cinematic_stop` (`0x0013bff0`, `0x0013ca80`), `camera_*`, `fade_*`, `effect_*`, `damage_*` | the cinematic, camera and effect systems | their typed entry points |
-| `fade_out`, `player_effect_*`, `cinematic_screen_effect_*` | the screen-effect blocks | the render-side owner of those blocks |
+| `object_create*`, `object_destroy*` (`0xbb670`, `0x29fd80`, `0x29ff60`, `0xbeb30` and `0xb8540`, `0x29fe10`), `object_hide`, `object_set_function_variable`, `object_clear_*function_variable*`, `object_dynamic_simulation_disable`, `objects_attach`, `objects_detach`, `object_at_marker`, `object_set_scale`, `object_set_velocity`, `object_teleport`, `object_set_permutation`, `object_set_region_state`, `object_model_targets_destroyed`, `object_damage_damage_section`, `object_can_take_damage`, `object_cannot_take_damage`, `objects_predict*`, `object_type_predict*`, `objects_can_see_*`, `objects_distance_to_flag`, `list_count_not_dead`, `volume_return_objects*`, `volume_teleport_players_not_inside`, `kill_volume_enable` | the object system's create, delete, attach, marker and damage entries | `sim-objects`' typed create, delete and edit API (its tables hold records; the entries are still called as guest functions) |
+| `unit_kill*`, `biped_ragdoll`, `unit_set_active_camo`, `unit_is_emitting`, `unit_set_emotional_state`, `unit_exit_vehicle`, `unit_*_vitality`, `units_set_*_vitality`, `unit_doesnt_drop_items`, `unit_impervious`, `unit_add_equipment`, `weapon_hold_trigger`, `custom_animation*`, `unit_*custom_animation*`, `vehicle_test_seat*`, `vehicle_load_magic`, `vehicle_unload`, `scenery_animation_start_*`, `scenery_get_animation_time`, `device_set_*`, `device_group_set*`, `device_operates_automatically_set`, `device_closes_automatically_set`, `device_animate_*`, `device_group_change_only_once_more_set` | the unit, vehicle, device and animation entries (`0xb7360`, `0x11a220`..`0x11b2b0`, `0x107140`..`0x108670`, `0x10a460`) | `sim-objects` unit and device kinds, `sim-anim` |
+| `ai_*` (the placement, kill, erase, orders, allegiance, vehicle, scene and play-line entries `0x2730c0`..`0x276160`, `0x291b40`..`0x292080`), `flock_*`, `cs_run_command_script`, `cs_queue_command_script`, `cs_stack_command_script`, `cs_command_script_*`, `cs_switch`, `cs_go_*`, `cs_fly_*`, `cs_look*`, `cs_aim*`, `cs_face*`, `cs_shoot*`, `cs_approach*`, `cs_jump*`, `cs_grenade`, `cs_pause`, `cs_move_in_direction`, `cs_vehicle_speed`, `cs_custom_animation`, `cs_play_line`, `cs_teleport`, `cs_movement_mode`, `cs_go_to_vehicle`, `cs_set_behavior`, `cs_deploy_turret` | actors, squads, orders and command scripts; the `cs_` ones that wait also set the calling thread's wait word, which a body does not reach | `sim-ai` entry points (the crate holds the records, not these entries), and a thread argument on the body |
+| `sound_impulse_*`, `sound_looping_*`, `sound_class_set_gain`, `set_global_sound_environment` | the sound system's starts (`0x189a50`..`0x18d1c0`, `0x2197f0`, `0x221980`, `0x220fd0`) | `sim-sound` start and class entries |
+| `cinematic_start`, `cinematic_stop` (`0x0013bff0`, `0x0013ca80`), `cinematic_set_title`, `cinematic_subtitle`, `cinematic_clone_players_weapon`, `cinematic_lighting_set_primary_light`, `cinematic_lighting_set_secondary_light`, `cinematic_screen_effect_set_depth_of_field`, `cinematic_screen_effect_set_crossfade` (an x87 double constant), `hud_cinematic_fade`, `camera_control`, `camera_set*`, `camera_predict_*`, `camera_set_field_of_view`, `fade_in`, `switch_bsp*`, `game_won`, `game_safe_to_save`, `play_credits`, `bink_time`, `interpolator_start`, `weather_*`, `effect_new*`, `damage_new`, `damage_object`, `damage_players`, `controller_*_look_invert`, `player0_looking_*`, `player_training_activate_*`, `*_team_nav_point_*`, `objectives_show_up_to`, `ice_cream_flavor_stock`, `predict_*_section`, `texture_camera_set_object_marker`, `render_lights_enable_cinematic_shadow`, `physics_*` not above | the cinematic, camera, effect, HUD and cache systems | their typed entry points |
 
 The console, debug-print and debug-draw builtins are not ported
 (docs/engine/lifted-to-rust-map.md, "HaloScript").
@@ -404,11 +419,17 @@ branch. `sim_script::natives` has its own unit tests over an in-memory host
 ## Host policies
 
 These are not retail behaviour. Each reports a `Fault`, stops that thread and
-leaves the others running:
+leaves the others running. The first two are `hs::vm::VmLimits`
+(`VmLimits::RETAIL` holds retail's numbers; `Vm::with_limits` and
+`ScriptRuntime::with_limits` take larger ones; a saved state needing more
+thread slots than the limit is refused on import):
 
 - the 1,024-byte stack, counted as `0x10` per frame plus the evaluator's
-  cursor reservations;
-- a dispatch limit of 2^20 per execution;
+  cursor reservations (`stack_bytes`);
+- a dispatch limit of 2^20 per execution (`step_limit`);
+- the thread pool's `0x140` slots (`thread_slots`; the guest mirror
+  ([`hs_guest`](#guest-adapter)) holds `0x140` records, so a larger pool
+  runs on the Rust VM only);
 - null casts and null evaluators;
 - argument type mismatches, which the guest would read as garbage;
 - an initialiser that sleeps.
@@ -448,8 +469,11 @@ each tick. Both guests hold an empty world: valid object, AI actor, squad,
 squad-group and link pools and an object-name table with
 nothing placed (`hs_differential.rs`, `POOLS`); the scenario pointer
 `0x004e0350` stays the scenario's own. An evaluator that reaches
-past it faults on both sides at the same tick; the comparison stops there
-and says so.
+past it faults on both sides at the same tick, and the harness compares
+the two faults (`run_entry` records the entry's own fault on the oracle); the
+comparison stops there and says so. A retail builtin with no Rust body panics
+the Rust side by name (`hs builtin gap`); the harness catches it, reports it
+with the map's line and stops that map.
 
 The synthetic guest differential in
 `crates/rewrites/sim-bridge/src/sim_native/hs_differential.rs` runs the
