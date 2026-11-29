@@ -859,6 +859,35 @@ mod setup_tests {
             .put_u32(MODEL + 0x48, 1)
             .put_u32(MODEL + 0x4c, 0x17700);
 
+        // One part in the sections' shared geometry (`0x000449e0`), of
+        // material 0 (`0x00045ce0`), whose shader (class 5, one level of
+        // layer 3) the part items read (`0x00041040`, `Lod::read`). The
+        // item build's tables sit in pages the walk reads: the sorted
+        // list's entries, the screen scale, the view's position and
+        // forward vector.
+        let (shader, template) = (0x4141_0004, 0x4141_0005);
+        for (datum, addr) in [(shader, 0x18800), (template, 0x18a00)] {
+            let entry = TAG_TABLE + (datum & 0xffff) * 16;
+            mem.put_u32(entry + 4, datum).put_u32(entry + 8, addr);
+        }
+        mem.map(0x004b_6000, 0x1000)
+            .map(0x0046_7000, 0x1000)
+            .map(0x0048_5000, 0x1000)
+            .put_u32(0x18500, 1)
+            .put_u32(0x18504, 0x18600)
+            .put_u16(0x18600, 1)
+            .put_u16(0x18600 + 4, 0)
+            .put_f32(0x18600 + 0x2c, 1.0)
+            .put_u32(MODEL + 0x64, 0x17800)
+            .put_u32(0x17800 + 0xc, shader)
+            .put_u16(0x18800 + 0x3c, 5)
+            .put_u32(0x18800 + 0x24, 0x18900)
+            .put_u32(0x18900, template)
+            .put_u32(0x18a00 + 0x5c, 0x18b00)
+            .put_u32(0x18b00, 1)
+            .put_u32(0x18b04, 0x18c00)
+            .put_u32(0x18c00 + 2, 1 << 3);
+
         let identity = [
             1.0f32, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0,
         ];
@@ -971,6 +1000,10 @@ mod setup_tests {
         let frames = frame_models(&m, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED).unwrap();
         let handles: Vec<_> = frames.iter().map(|(frame, _, _)| frame.handle).collect();
         assert_eq!(handles, [ROOT_HANDLE, CHILD_HANDLE]);
+        for (_, _, sections) in &frames {
+            let parts: Vec<_> = sections.iter().flat_map(|s| s.parts.iter()).collect();
+            assert!(parts.iter().all(|p| (p.part, p.shader, p.level, p.layers) == (0, 0x4141_0004, 0, 1 << 3)));
+        }
         m.put_u8(OBJECT_SLOTS + 2, 0x10);
         assert!(frame_models(&m, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED).unwrap().is_empty());
         m.put_u8(OBJECT_SLOTS + 2, 0).put_u32(DEFINITION + 0x38, NONE);
