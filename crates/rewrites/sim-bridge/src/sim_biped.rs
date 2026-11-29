@@ -30,7 +30,7 @@
 //! | `10f430` | `eax` 2, stack: object, four names, 0, 0 | |
 //! | `bfa40` | `eax` object, stack: 0 | |
 //! | `ba1d0` | `eax` object, `ecx` `&frame`, stack: 0 | the frame |
-//! | `e4d90` | `edx` 2, stack: object, kind, float | |
+//! | `e4d90` | `edx` 2, stack: object, kind, float | |  (a kernel, [`sim_objects::biped::impact`]; its `188180` too)
 //! | the marker transforms | `eax` body, `ebx` `&buffer`, `cl` 0, `esi` matrices, stack: object, name, 1 | `ax`; the buffer |
 //! | `cba50` | `eax` object, stack: `&aim`, 0 | the aim |
 //! | `25aad0` | `eax` actor, `edx` actors' data, `ecx` `&rate`, stack: `&rate` | the rate |
@@ -86,12 +86,16 @@
 use guest_layout::entry::{Cx, EntryFuture, EntryResult, GuestCall, Regs, Ret};
 use guest_layout::points;
 use hooks::Builder;
+use sim_objects::biped::impact;
 use sim_objects::biped::local_pose::{self, Frame, FrameHost, RootArgs};
 use sim_objects::biped::{self, BipedHost};
 use sim_objects::{ObjectCore, ObjectTable};
 
 use crate::callouts::{Scratch, call};
+use crate::sim_damage_appliers::callees::Rt;
 
+#[cfg(test)]
+mod impact_tests;
 #[cfg(test)]
 mod local_pose_tests;
 
@@ -120,7 +124,6 @@ const CHANNELS_UPDATE: u32 = 0x0011_3410;
 const ROOT_FRAME: u32 = 0x000b_dc40;
 const INVERT_FRAME: u32 = 0x0014_1590;
 const COMPOSE_FRAME: u32 = 0x0014_2a60;
-const FALL_IMPACT: u32 = 0x000e_4d90;
 const CROUCH_RATE: u32 = 0x0025_aad0;
 const SUPPORT_VELOCITY: u32 = 0x0010_9e00;
 const ACTOR_JUMP: u32 = 0x001f_5560;
@@ -410,8 +413,15 @@ impl BipedHost for BipedCalls {
         [self.read32(s.at(0)), self.read32(s.at(4)), self.read32(s.at(8))]
     }
     async fn fall_impact(&mut self, object: u32, kind: u32, weight: u32) {
-        let g = GuestCall::new(FALL_IMPACT).edx(2).args([object, kind, weight]);
-        self.go("biped fall impact e4d90", g).await;
+        // `e4d90`: the kernel over guest memory
+        // (`sim_objects::biped::impact`); the table goes out before it and
+        // comes back after it, as for a guest call, and its guest callees go
+        // below the kernel's frames.
+        self.flush();
+        let entry = self.cx.entry().esp.wrapping_sub(self.held).wrapping_sub(16);
+        let mut rt = Rt::new(&self.cx, entry);
+        impact::fall_impact(&mut rt, entry, 2, object, kind, weight).await;
+        self.reload();
     }
     async fn look_marker(&mut self, object: u32, body: u32, matrices: u32, name: u32, position: [u32; 3]) -> (bool, [u32; 3]) {
         let s = self.scratch(0x70);
@@ -671,7 +681,15 @@ const CALLS: &[u32] = &[
     ROOT_FRAME,
     INVERT_FRAME,
     COMPOSE_FRAME,
-    FALL_IMPACT,
+    impact::addr::MARKER,
+    impact::addr::WORLD_POSITION,
+    impact::addr::ROOT,
+    impact::addr::LEAF,
+    impact::addr::SWEEP,
+    impact::addr::EFFECT_HANDLES,
+    impact::addr::CHAIN_POINT,
+    impact::addr::SOUND_SCALE,
+    impact::addr::SOUND,
     points::OBJECT_ROOT_VELOCITY.base,
     points::SIM_MARKER_TRANSFORMS.base,
     points::UNIT_CLAMP_DIRECTION.base,
