@@ -398,6 +398,30 @@ mod tests {
         let (game, timers) = (0x0063_4000, 0x0063_8000);
         g.map(game, 0x2000).map(timers, 0x1000).map(0x0045_d000, 0x1000).map(0x004e_3000, 0x5000);
         g.map(0x004f_5000, 0x1000).map(0x0054_7000, 0x1000);
+        // The globals the game rows' imports read (every row of the game
+        // store imports every record): their pages mapped, each pointer at a
+        // zeroed block unless set below.
+        let zero = 0x0066_0000;
+        g.map(zero, 0x4000);
+        // The objects and effects stores' globals (heap, pools): all null.
+        g.map(0x004d_0000, 0x2_0000);
+        for page in [
+            0x0045_d000, 0x0045_e000, 0x0047_0000, 0x004c_f000, 0x004e_0000, 0x004e_6000, 0x004e_8000, 0x004e_9000,
+            0x0051_0000, 0x0051_1000, 0x0051_e000, 0x0055_e000,
+        ] {
+            g.map(page, 0x1000);
+        }
+        for at in [
+            engine::game_seam::check::PLAYERS,
+            engine::game_seam::clock::BLOCK,
+            engine::game_seam::clock::TABLE,
+            engine::game_seam::save::WORLD,
+        ] {
+            g.put_u32(at, zero);
+        }
+        g.put_u32(engine::game_seam::engine::GAME, game);
+        // The shared random stream's seed word, which the players row reads at its entry.
+        g.put_u32(points::RANDOM_SEEDS.base, TIME + 0x200);
         g.put_u32(engine::game_seam::check::ENGINE, game).put_u32(engine::game_seam::timers::TABLE, timers);
         g.put_u32(points::GAME_TIME.base, TIME).put_u32(TIME + 8, tick).put_f32(TIME + 4, 0.25);
         g.put_u32(points::TICK_CLOCK.base, CLOCK).put_f32(CLOCK + 4, 1.0).put_u32(CLOCK + 0x14, 5);
@@ -663,8 +687,9 @@ mod tests {
         let r = entry::testing::run(&f, guest(1), regs, callee);
         assert_eq!(r.result, Ok(hooks::Ret::new(0, 0)));
         let log = std::mem::take(&mut *RECORDER.0.lock().unwrap());
-        // A `World` row has no seam of its own; its callouts do. Row 1 over
-        // an empty world calls the prologue and the co-op walk, and the
+        // A `World` row has no seam of its own; its callouts do. The envelope
+        // opens with the record's build and apply and closes with its close;
+        // row 1 over an empty world calls the prologue and the co-op walk, and the
         // recorder sees each as a row, before and after. The engine's update
         // is a `World` row whose callee is the lifted function of its own
         // entry: its callout is seamed under that name.
@@ -673,8 +698,21 @@ mod tests {
             .filter(|row| row.is_seam() || own_callee(row))
             .flat_map(|row| [(true, row.name), (false, row.name)])
             .collect();
-        let callouts = [(true, "prologue"), (false, "prologue"), (true, "coop_walk"), (false, "coop_walk")];
-        assert_eq!(log, callouts.into_iter().chain(expected.iter().copied()).collect::<Vec<_>>());
+        let callouts = [
+            (true, "record_build"),
+            (false, "record_build"),
+            (true, "record_apply"),
+            (false, "record_apply"),
+            (true, "prologue"),
+            (false, "prologue"),
+            (true, "coop_walk"),
+            (false, "coop_walk"),
+        ];
+        let close = [(true, "record_close"), (false, "record_close")];
+        assert_eq!(
+            log,
+            callouts.into_iter().chain(expected.iter().copied()).chain(close).collect::<Vec<_>>()
+        );
         assert_eq!(expected.len(), 2 * called().len());
         for row in SYSTEMS {
             assert!(!row.writes.is_empty(), "{}: a seam imports what the row writes", row.name);
