@@ -138,6 +138,10 @@ pub fn check_masked(name: &str, case: &Case<'_>, entry: &EntryFn, mask: u32) -> 
     // The typed side.
     let mut g = FakeGuest::new();
     g.map(STACK - 0x800, 0x1000);
+    // A watched range no write touches is still memory both sides own.
+    for &(at, len) in case.watch {
+        g.map(at, len);
+    }
     for (at, bytes) in case.writes {
         g.put(*at, bytes);
     }
