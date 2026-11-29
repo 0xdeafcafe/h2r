@@ -22,7 +22,7 @@ pub fn layout_report(
     base: &[u8],
     base_name: &str,
     config: &Config,
-    elite: Option<&crate::Donor<'_>>,
+    elite: &crate::EliteRows,
 ) -> Result<String> {
     let mut map = Map::from_reader(Cursor::new(base))?;
     ensure!(

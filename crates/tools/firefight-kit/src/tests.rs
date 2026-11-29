@@ -51,8 +51,8 @@ fn two_builds_of_one_map_are_byte_equal() {
             .as_nanos()
     ));
     let config = Config::default();
-    let first = build_package(&base, "court", Mode::Kit, &config, None, &dir, "one", false).unwrap();
-    let second = build_package(&base, "court", Mode::Kit, &config, None, &dir, "two", false).unwrap();
+    let first = build_package(&base, "court", Mode::Kit, &config, &ai::character::invented_rows(), &dir, "one", false).unwrap();
+    let second = build_package(&base, "court", Mode::Kit, &config, &ai::character::invented_rows(), &dir, "two", false).unwrap();
     assert_eq!(first.id, second.id);
     assert_eq!(first.costs, second.costs);
     assert_eq!(first.bases, second.bases);
@@ -136,7 +136,7 @@ fn two_builds_of_one_map_are_byte_equal() {
             assert!(p.sector < 49, "{}: sector {}", zone.name, p.sector);
         }
     }
-    let probe = build_package(&base, "court", Mode::Probe, &config, None, &dir, "probe", false).unwrap();
+    let probe = build_package(&base, "court", Mode::Probe, &config, &ai::character::invented_rows(), &dir, "probe", false).unwrap();
     assert_ne!(probe.id, first.id);
     let lib = Library::open(&dir);
     let p = lib.packages().iter().find(|p| p.id == probe.id).unwrap();
@@ -217,21 +217,47 @@ fn without_refs(mut row: tags::defs::Record) -> tags::defs::Record {
     row
 }
 
-/// The kit's Elite takes each behaviour row from the campaign Elite (its
-/// movement row from that Elite's parent), and differs from it only in
-/// the fields the kit authors and in the donor's tag references.
+/// The Elite's rows of `bytes`, a map, read through the tag source it
+/// serves (`tags::repo::MapSource`), as the tree gives them
+/// ([`ai::character::EliteRows::at`]).
+fn rows_in(bytes: &[u8], path: &str) -> Result<ai::character::EliteRows, String> {
+    let map = Map::from_reader(Cursor::new(bytes)).unwrap();
+    let mut shared = tags::repo::SharedFiles::default();
+    shared.unread_ok = true;
+    let mut source = tags::repo::MapSource::new(tags::schema::Schema::builtin(), map, &mut shared).unwrap();
+    ai::character::EliteRows::at(&mut source, path, "the fixture")
+}
+
+/// The campaign Elite read by tag path from a tag source is the one the
+/// fixture's tags hold: each row, the movement row from its parent, as the
+/// invented rows the fixture was built from (tag references null).
+#[test]
+fn the_elite_rows_are_read_by_tag_path_through_the_parents() {
+    let read = rows_in(&fixture(), ai::character::ELITE_TAG).unwrap();
+    let invented = ai::character::invented_rows();
+    assert_eq!(read.rows.len(), invented.rows.len());
+    for ((name, got), (want_name, want)) in read.rows.iter().zip(&invented.rows) {
+        assert_eq!(name, want_name);
+        let got = ai::character::donor_record(name, got).unwrap();
+        let want = ai::character::donor_record(name, want).unwrap();
+        assert_eq!(without_refs(got).fields, without_refs(want).fields, "{name}");
+    }
+}
+
+/// The kit's Elite takes each behaviour row from the campaign Elite, and
+/// differs from it only in the fields the kit authors and in the
+/// campaign Elite's tag references.
 #[test]
 fn the_kits_elite_rows_are_the_campaign_elites_but_the_authored_fields() {
     let base = fixture();
-    let mut map = Map::from_reader(Cursor::new(&base[..])).unwrap();
-    let donor = ai::character::donor_rows(&mut map, "court").unwrap().unwrap();
+    let donor = ai::character::invented_rows();
     let built = build(&base, "court", Mode::Kit, &Config::default()).unwrap();
     let mut kit = Map::from_reader(Cursor::new(&built.bytes[..])).unwrap();
     let weapon = kit
         .tag(map::TagQuery::NameInGroup(testkit::SHARED_WEAPON, map::FourCC(*b"weap")))
         .unwrap()
         .id;
-    let elite = ai::character::rows_of(&mut kit, ai::ELITE_PATH, "kit").unwrap().unwrap();
+    let elite = rows_in(&built.bytes, ai::ELITE_PATH).unwrap();
     let authored = ai::character::authored(weapon);
     let mut touched = 0;
     for ((name, want), (kit_name, got)) in donor.rows.iter().zip(&elite.rows) {
@@ -248,31 +274,45 @@ fn the_kits_elite_rows_are_the_campaign_elites_but_the_authored_fields() {
     }
     assert_eq!(touched, authored.len());
     // The movement row the engine read unchecked is the parent's.
-    let movement = |rows: &ai::character::DonorRows| {
+    let movement = |rows: &ai::character::EliteRows| {
         rows.rows.iter().find(|(n, _)| *n == "movement").unwrap().1.clone()
     };
-    assert_eq!(movement(&elite), movement(&ai::character::invented_donor()));
+    assert_eq!(movement(&elite), movement(&donor));
 }
 
-/// A base with no campaign Elite, and no donor map that has one, is
-/// refused, naming the Elite and the map to give.
+/// A kit built over the rows a tag source gives is the kit built over the
+/// invented rows they were made from: the same bytes.
 #[test]
-fn a_build_with_no_campaign_elite_is_refused_by_name() {
+fn a_kit_built_over_rows_read_from_a_tag_source_has_the_same_bytes() {
+    let base = fixture();
+    let read = rows_in(&base, ai::character::ELITE_TAG).unwrap();
+    let invented = ai::character::invented_rows();
+    let by_rows = |rows: &ai::character::EliteRows| {
+        build_with_elite(&base, "court", Mode::Kit, &Config::default(), &Labels::default(), None, rows)
+            .unwrap()
+            .bytes
+    };
+    assert_eq!(by_rows(&read), by_rows(&invented));
+}
+
+/// A source with no campaign Elite is refused, naming the Elite and the
+/// source; a missing row is refused by its property.
+#[test]
+fn a_source_with_no_campaign_elite_is_refused_by_name() {
     let base = fixture();
     let mut map = Map::from_reader(Cursor::new(base)).unwrap();
     let mut set = TagSet::from_map(&mut map).unwrap();
     let id = map
-        .tag(map::TagQuery::NameInGroup(ai::character::DONOR_ELITE, map::FourCC(*b"char")))
+        .tag(map::TagQuery::NameInGroup(ai::character::ELITE_TAG, map::FourCC(*b"char")))
         .unwrap()
         .id;
     set.slots[id.index()].name = Some(r"invented\other_elite".into());
     let base = set.build().unwrap().0;
-    let error = build(&base, "court", Mode::Kit, &Config::default())
-        .err()
-        .unwrap()
-        .to_string();
-    assert!(error.contains(ai::character::DONOR_ELITE), "{error}");
-    assert!(error.contains(ELITE_DONOR_MAP), "{error}");
+    let error = rows_in(&base, ai::character::ELITE_TAG).unwrap_err();
+    assert!(error.contains(ai::character::ELITE_TAG), "{error}");
+    assert!(error.contains("the fixture"), "{error}");
+    let error = ai::character::EliteRows::from_tree(std::path::Path::new("/no/such/tag/tree")).unwrap_err();
+    assert!(error.contains("/no/such/tag/tree"), "{error}");
 }
 
 #[test]
@@ -336,7 +376,7 @@ fn roomy(base: &[u8], fit: &[Fit]) -> Built {
         &Config::default(),
         &Labels::default(),
         None,
-        &ai::character::invented_donor(),
+        &ai::character::invented_rows(),
         0,
         0,
         false,
@@ -393,7 +433,7 @@ fn a_map_short_of_headroom_takes_the_fit_steps_in_order() {
     let base = fixture();
     let config = Config::default();
     let labels = Labels::default();
-    let elite = ai::character::invented_donor();
+    let elite = ai::character::invented_rows();
     let within = |available: u32| {
         fit_within(&base, "court", Mode::Kit, &config, &labels, None, &elite, available)
     };
@@ -538,7 +578,7 @@ fn the_layout_hash_changes_the_package_id() {
             .as_nanos()
     ));
     let id = |layout, name| {
-        build_package(&base, "court", Mode::Kit, &with(layout), None, &dir, name, false)
+        build_package(&base, "court", Mode::Kit, &with(layout), &ai::character::invented_rows(), &dir, name, false)
             .unwrap()
             .id
     };

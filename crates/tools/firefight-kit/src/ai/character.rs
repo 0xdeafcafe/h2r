@@ -1,17 +1,15 @@
 //! The stage-one Elite: the retail campaign Elite's behaviour rows, with
 //! the kit's own tuning set over them. Distances use world units and
 //! angles use radians.
-use std::io::{Read, Seek};
-
-use map::{FourCC, Map, TagId, TagQuery, build::Block};
+use map::{FourCC, TagId, build::Block};
 use tags::defs::{self, Defs, Record, StructDef, Target, Val};
-use tags::geometry::TagView;
+use tags::repo::{Body, TagKey, TagRepo, TagSource, Tree, Value};
 
 const CHAR: FourCC = FourCC(*b"char");
 
 /// The retail campaign Elite whose behaviour rows the authored Elite takes
 /// (every campaign map carries it, notes/2026-11-26-firefight-class-census.md).
-pub(crate) const DONOR_ELITE: &str = r"objects\characters\elite\ai\elite";
+pub(crate) const ELITE_TAG: &str = r"objects\characters\elite\ai\elite";
 
 /// The character property blocks the engine looks up for every actor,
 /// each through a walk up the parent chain that returns the first row or
@@ -81,11 +79,12 @@ pub(crate) fn authored(weapon: TagId) -> Vec<(&'static str, Vec<(&'static str, V
     ]
 }
 
-/// The donor Elite's first row of each [`PROPERTY_ROWS`] block, as its
-/// bytes, and the map it came from.
+/// The campaign Elite's first row of each [`PROPERTY_ROWS`] block, as its
+/// bytes, and what they were read from.
 #[derive(Clone, Debug)]
-pub(crate) struct DonorRows {
-    pub map: String,
+pub struct EliteRows {
+    /// What the rows were read from, for errors (a tag tree's path).
+    pub source: String,
     pub rows: Vec<(&'static str, Vec<u8>)>,
 }
 
@@ -93,68 +92,102 @@ fn def() -> &'static StructDef {
     Defs::builtin().group(CHAR).expect("char definition")
 }
 
-/// Read [`DONOR_ELITE`]'s rows from `map` (labelled `label` in errors).
-/// `Ok(None)` when the map lacks the tag. A property with no row in the
-/// Elite or its parents refuses, naming the property and the map.
-pub(crate) fn donor_rows<R: Read + Seek>(
-    map: &mut Map<R>,
-    label: &str,
-) -> Result<Option<DonorRows>, String> {
-    rows_of(map, DONOR_ELITE, label)
+impl EliteRows {
+    /// The Elite's rows from the tag tree at `tree` (`tags::repo::TagRepo`,
+    /// the disc's extracted tags). A tree that does not open, or does not
+    /// hold the Elite, is an error naming the path.
+    pub fn from_tree(tree: &std::path::Path) -> Result<Self, String> {
+        let mut repo = TagRepo::open(tree).map_err(|e| {
+            format!(
+                "the tag tree {}: {e}; extract the disc's tags with `h2 tags extract`",
+                tree.display()
+            )
+        })?;
+        Self::from_source(&mut repo, &tree.display().to_string())
+    }
+
+    /// Read [`ELITE_TAG`]'s rows from `src` (labelled `label` in errors),
+    /// walking the `parent` chain for a property the Elite has no row of.
+    /// The tag missing, an alias, or a property with no row in it or its
+    /// parents refuses, naming the tag and the property.
+    pub fn from_source(src: &mut dyn TagSource, label: &str) -> Result<Self, String> {
+        Self::at(src, ELITE_TAG, label)
+    }
+
+    /// [`Self::from_source`] of the character at `path`.
+    pub(crate) fn at(src: &mut dyn TagSource, path: &str, label: &str) -> Result<Self, String> {
+        let def = def();
+        let mut key = TagKey::new(CHAR, path);
+        // The tag and its parents, nearest first.
+        let mut chain: Vec<Tree> = Vec::new();
+        for _ in 0..8 {
+            let tag = src
+                .read(&key)
+                .map_err(|e| format!("reading {key} from {label}: {e}"))?
+                .ok_or_else(|| {
+                    format!(
+                        "Firefight's Elite takes its behaviour rows from the campaign Elite {key}, and {label} does not hold it"
+                    )
+                })?;
+            let Body::Tree(tree) = tag.body else {
+                return Err(format!(
+                    "{key} in {label} is an alias of another tag, which has no rows of its own to read"
+                ));
+            };
+            let Some(root) = tree.nodes.first().filter(|n| n.bytes.len() >= def.size as usize) else {
+                return Err(format!("{key} in {label} is truncated"));
+            };
+            // `parent` is a tag reference at +4: its datum word is at +8.
+            let parent = root.fields.iter().find_map(|(offset, value)| match value {
+                Value::Ref(parent) if *offset == 8 => Some(parent.clone()),
+                _ => None,
+            });
+            chain.push(tree);
+            match parent {
+                Some(parent) => key = parent,
+                None => break,
+            }
+        }
+        let mut rows = Vec::new();
+        for &name in PROPERTY_ROWS {
+            let field = def.field(name).expect("character property");
+            let stride = def.child(name).expect("character property").size as usize;
+            let row = chain
+                .iter()
+                .find_map(|tree| first_row(tree, field.offset as u32, stride))
+                .ok_or_else(|| {
+                    format!(
+                        "the campaign Elite {path} in {label} has no {name} row, which Firefight's Elite takes"
+                    )
+                })?;
+            rows.push((name, row));
+        }
+        Ok(EliteRows {
+            source: label.to_owned(),
+            rows,
+        })
+    }
 }
 
-/// [`donor_rows`] of the character at `path`.
-pub(crate) fn rows_of<R: Read + Seek>(
-    map: &mut Map<R>,
-    path: &str,
-    label: &str,
-) -> Result<Option<DonorRows>, String> {
-    let Ok(mut id) = map.tag(TagQuery::NameInGroup(path, CHAR)).map(|t| t.id) else {
-        return Ok(None);
-    };
-    let def = def();
-    let mut chain = Vec::new();
-    // The tag and its parents, nearest first (`parent` is a tag reference
-    // at +4, its datum at +8).
-    for _ in 0..8 {
-        let address = map
-            .tag(id)
-            .ok()
-            .and_then(|t| t.location)
-            .map(|l| l.address)
-            .ok_or_else(|| format!("{label}'s {path} has no data"))?;
-        let bytes = map
-            .read_tag_bytes(id)
-            .map_err(|e| format!("reading {label}'s {path}: {e}"))?;
-        if bytes.len() < def.size as usize {
-            return Err(format!("{label}'s {path} is truncated"));
-        }
-        let parent = TagId(u32::from_le_bytes(bytes[8..12].try_into().unwrap()));
-        chain.push((bytes, address));
-        if parent == TagId::NULL {
-            break;
-        }
-        id = parent;
+/// The first element of the block at `offset` in a tree's root, when it has
+/// one (the count is kept in the root's bytes; the child node holds the
+/// elements).
+fn first_row(tree: &Tree, offset: u32, stride: usize) -> Option<Vec<u8>> {
+    let root = tree.nodes.first()?;
+    let at = offset as usize;
+    let count = u32::from_le_bytes(root.bytes.get(at..at + 4)?.try_into().ok()?);
+    if count == 0 {
+        return None;
     }
-    let mut rows = Vec::new();
-    for &name in PROPERTY_ROWS {
-        let field = def.field(name).expect("character property");
-        let stride = def.child(name).expect("character property").size as usize;
-        let row = chain.iter().find_map(|(bytes, address)| {
-            let v = TagView::new(bytes, *address);
-            let root = v.at(0, def.size as usize).ok()?;
-            let rows = v.block(root, field.offset as usize, stride).ok()?;
-            rows.first().map(|r| r.to_vec())
-        });
-        let row = row.ok_or_else(|| {
-            format!("the campaign Elite {path} in {label} has no {name} row, which Firefight's Elite takes")
-        })?;
-        rows.push((name, row));
-    }
-    Ok(Some(DonorRows {
-        map: label.to_owned(),
-        rows,
-    }))
+    let child = root.fields.iter().find_map(|(o, value)| match value {
+        Value::Block(child) if *o == offset => Some(*child),
+        _ => None,
+    })?;
+    tree.nodes
+        .get(child as usize)?
+        .bytes
+        .get(..stride)
+        .map(<[u8]>::to_vec)
 }
 
 /// One donor row as a record of the property's definition. Its tag
@@ -163,7 +196,7 @@ pub(crate) fn rows_of<R: Read + Seek>(
 pub(crate) fn donor_record(name: &str, bytes: &[u8]) -> Result<Record, String> {
     let child = def().child(name).expect("character property");
     let mut row = defs::from_built(child, &Block::new(bytes.to_vec()))
-        .map_err(|e| format!("the donor Elite's {name} row: {e}"))?;
+        .map_err(|e| format!("the campaign Elite's {name} row: {e}"))?;
     for (_, value) in &mut row.fields {
         if matches!(value, Val::Ref { .. }) {
             *value = Val::Ref {
@@ -175,14 +208,14 @@ pub(crate) fn donor_record(name: &str, bytes: &[u8]) -> Result<Record, String> {
     Ok(row)
 }
 
-pub(super) fn elite(unit: TagId, weapon: TagId, donor: &DonorRows) -> Result<Block, String> {
+pub(super) fn elite(unit: TagId, weapon: TagId, donor: &EliteRows) -> Result<Block, String> {
     let record = elite_record(unit, weapon, donor)?;
     defs::to_built(def(), &record, &mut |_| None).map_err(|e| e.to_string())
 }
 
 /// The Elite before it is built: the donor's rows, the authored fields set
 /// over them, and the authored firing pattern.
-pub(crate) fn elite_record(unit: TagId, weapon: TagId, donor: &DonorRows) -> Result<Record, String> {
+pub(crate) fn elite_record(unit: TagId, weapon: TagId, donor: &EliteRows) -> Result<Record, String> {
     let def = def();
     let err = |e: defs::DefError| e.to_string();
     let mut root = defs::default_record(def);
@@ -193,7 +226,7 @@ pub(crate) fn elite_record(unit: TagId, weapon: TagId, donor: &DonorRows) -> Res
             .iter()
             .find(|(n, _)| *n == name)
             .map(|(_, b)| b)
-            .ok_or_else(|| format!("the donor Elite from {} has no {name} row", donor.map))?;
+            .ok_or_else(|| format!("the campaign Elite from {} has no {name} row", donor.source))?;
         let mut row = donor_record(name, bytes)?;
         if let Some((_, fields)) = authored(weapon).into_iter().find(|(n, _)| *n == name) {
             for (key, value) in fields {
@@ -215,10 +248,10 @@ pub(crate) fn elite_record(unit: TagId, weapon: TagId, donor: &DonorRows) -> Res
 /// Invented donor rows: each property's row filled with its own byte, so
 /// a row taken from the wrong property shows.
 #[cfg(any(test, feature = "testkit"))]
-pub(crate) fn invented_donor() -> DonorRows {
+pub(crate) fn invented_rows() -> EliteRows {
     let def = def();
-    DonorRows {
-        map: "invented".into(),
+    EliteRows {
+        source: "invented".into(),
         rows: PROPERTY_ROWS
             .iter()
             .enumerate()
@@ -230,14 +263,14 @@ pub(crate) fn invented_donor() -> DonorRows {
     }
 }
 
-/// [`invented_donor`]'s rows as a built `char`: the properties in `only`
+/// [`invented_rows`]'s rows as a built `char`: the properties in `only`
 /// (all when empty) but those in `skip`, under the parent `parent`.
 #[cfg(any(test, feature = "testkit"))]
 pub(crate) fn invented_character(only: &[&str], skip: &[&str], parent: TagId) -> Block {
     let def = def();
     let mut root = defs::default_record(def);
     root.set("parent", Val::tag(CHAR, parent)).unwrap();
-    for (name, bytes) in invented_donor().rows {
+    for (name, bytes) in invented_rows().rows {
         if (!only.is_empty() && !only.contains(&name)) || skip.contains(&name) {
             continue;
         }
@@ -255,7 +288,7 @@ mod tests {
     #[test]
     fn each_row_is_the_donors_but_the_authored_fields() {
         let weapon = TagId(0xe1a0_0002);
-        let donor = invented_donor();
+        let donor = invented_rows();
         let root = elite_record(TagId(0xe1a0_0001), weapon, &donor).unwrap();
         let authored = authored(weapon);
         for (name, bytes) in &donor.rows {
@@ -297,9 +330,9 @@ mod tests {
     /// A donor without a property's row is refused by the property's name.
     #[test]
     fn a_donor_without_a_row_is_refused_by_name() {
-        let mut donor = invented_donor();
+        let mut donor = invented_rows();
         donor.rows.retain(|(n, _)| *n != "movement");
         let error = elite_record(TagId(1), TagId(2), &donor).unwrap_err();
-        assert_eq!(error, "the donor Elite from invented has no movement row");
+        assert_eq!(error, "the campaign Elite from invented has no movement row");
     }
 }

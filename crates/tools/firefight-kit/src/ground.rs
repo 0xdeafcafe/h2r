@@ -314,9 +314,17 @@ pub struct Ground {
 /// Labels take the place of the generator's picks (see the module); with
 /// none placed the build is the kit's own. The same inputs give the same
 /// bytes. A map with no room for the ground is refused with its cost and
-/// biggest part, before anything is installed.
-pub fn build(base: &[u8], base_name: &str, labels: &Labels, recipe: &Recipe) -> Result<Ground> {
-    build_with(base, base_name, labels, recipe, None)
+/// biggest part, before anything is installed. The Elite's behaviour rows
+/// are `elite`'s, the campaign Elite's from the tag tree
+/// ([`crate::EliteRows::from_tree`]).
+pub fn build(
+    base: &[u8],
+    base_name: &str,
+    labels: &Labels,
+    recipe: &Recipe,
+    elite: &crate::EliteRows,
+) -> Result<Ground> {
+    build_with(base, base_name, labels, recipe, None, elite)
 }
 
 /// [`build`] with the stage-two `classes`: the build
@@ -330,21 +338,7 @@ pub fn build_with(
     labels: &Labels,
     recipe: &Recipe,
     classes: Option<&Classes<'_>>,
-) -> Result<Ground> {
-    build_with_elite(base, base_name, labels, recipe, classes, None)
-}
-
-/// [`build_with`] with `elite`, the disc map the Elite's behaviour rows
-/// come from (a campaign map, such as [`crate::ELITE_DONOR_MAP`]), tried
-/// after the base and before the class donors. A build where none of them
-/// carries the campaign Elite is refused by name (`crate::elite_rows`).
-pub fn build_with_elite(
-    base: &[u8],
-    base_name: &str,
-    labels: &Labels,
-    recipe: &Recipe,
-    classes: Option<&Classes<'_>>,
-    elite: Option<&crate::Donor<'_>>,
+    elite: &crate::EliteRows,
 ) -> Result<Ground> {
     ensure!(
         recipe.kit_version == KIT_VERSION,

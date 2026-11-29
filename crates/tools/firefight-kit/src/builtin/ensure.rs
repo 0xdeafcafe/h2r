@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Result, bail};
 use content::MapId;
 
-use crate::{Config, Fit, KIT_VERSION, Mode};
+use crate::{Config, EliteRows, Fit, KIT_VERSION, Mode};
 
 /// The built-in maps' base names, in the order the lobby prefers them.
 /// Coagulation and Zanzibar have authored layouts; the rest are built by
@@ -164,9 +164,12 @@ pub fn pending_with<'a>(targets: &[Target<'a>], maps_dir: &Path) -> Vec<&'a str>
 
 /// Builds the built-in kits whose package is missing or stale, from
 /// `disc`, into `maps_dir`; one report per built-in map, in [`MAPS`]
-/// order. One map's refusal does not stop the others.
-pub fn ensure(disc: &dyn DiscMaps, maps_dir: &Path) -> Vec<Report> {
-    let mut reports = ensure_with(&targets(), disc, maps_dir);
+/// order. The Elite's behaviour rows are the campaign Elite's, read from
+/// the tag tree at `tree` (`EliteRows::from_tree`) when a kit is built; a
+/// tree without it refuses each kit built, by name. One map's refusal does
+/// not stop the others.
+pub fn ensure(disc: &dyn DiscMaps, tree: &Path, maps_dir: &Path) -> Vec<Report> {
+    let mut reports = ensure_with(&targets(), disc, &|| EliteRows::from_tree(tree), maps_dir);
     for (map, why) in REFUSED {
         reports.push(Report {
             map: map.to_owned(),
@@ -177,27 +180,33 @@ pub fn ensure(disc: &dyn DiscMaps, maps_dir: &Path) -> Vec<Report> {
     reports
 }
 
-/// [`ensure`] over `targets`, in their order.
-pub fn ensure_with(targets: &[Target<'_>], disc: &dyn DiscMaps, maps_dir: &Path) -> Vec<Report> {
-    // The campaign map the Elite's behaviour rows come from, read once and
-    // only when a kit is built.
-    let mut elite: Option<Option<Vec<u8>>> = None;
+/// [`ensure`] over `targets`, in their order, with the Elite's rows from
+/// `elite`, asked for once and only when a kit is built.
+pub fn ensure_with(
+    targets: &[Target<'_>],
+    disc: &dyn DiscMaps,
+    elite: &dyn Fn() -> Result<EliteRows, String>,
+    maps_dir: &Path,
+) -> Vec<Report> {
+    let mut rows: Option<Result<EliteRows, String>> = None;
     targets
         .iter()
         .map(|t| {
             let outcome = if current(t, maps_dir) {
                 Outcome::Current
             } else {
-                let elite = elite
-                    .get_or_insert_with(|| disc.read_map(crate::ELITE_DONOR_MAP).ok())
-                    .as_deref();
-                let built = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    build_one(t, disc, elite, maps_dir)
-                }));
-                match built {
-                    Ok(Ok(built)) => built,
-                    Ok(Err(error)) => Outcome::Refused(reason(&error)),
-                    Err(_) => Outcome::Refused("the build stopped".to_owned()),
+                match rows.get_or_insert_with(elite) {
+                    Err(why) => Outcome::Refused(first_line(why)),
+                    Ok(rows) => {
+                        let built = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                            build_one(t, disc, rows, maps_dir)
+                        }));
+                        match built {
+                            Ok(Ok(built)) => built,
+                            Ok(Err(error)) => Outcome::Refused(reason(&error)),
+                            Err(_) => Outcome::Refused("the build stopped".to_owned()),
+                        }
+                    }
                 }
             };
             Report {
@@ -208,13 +217,11 @@ pub fn ensure_with(targets: &[Target<'_>], disc: &dyn DiscMaps, maps_dir: &Path)
         .collect()
 }
 
-/// One kit, its Elite's behaviour rows from `elite`, the disc's
-/// [`crate::ELITE_DONOR_MAP`] when it has one (else the build is refused,
-/// naming the campaign Elite, unless the base carries it).
+/// One kit, its Elite's behaviour rows from `elite`.
 fn build_one(
     t: &Target<'_>,
     disc: &dyn DiscMaps,
-    elite: Option<&[u8]>,
+    elite: &EliteRows,
     maps_dir: &Path,
 ) -> Result<Outcome> {
     let base = disc.read_map(t.map)?;
@@ -229,12 +236,7 @@ fn build_one(
         t.map,
         Mode::Kit,
         &t.config,
-        elite
-            .map(|bytes| crate::Donor {
-                name: crate::ELITE_DONOR_MAP,
-                bytes,
-            })
-            .as_ref(),
+        elite,
         maps_dir,
         &package_dir(t.map),
         true,
@@ -250,10 +252,13 @@ fn build_one(
 /// is missing (the lobby panel trims it to fit).
 fn reason(error: &anyhow::Error) -> String {
     let text = format!("{error:#}");
-    overflow_reason(&text).unwrap_or_else(|| {
-        let line = text.lines().next().unwrap_or_default();
-        line.trim_end_matches('.').to_owned()
-    })
+    overflow_reason(&text).unwrap_or_else(|| first_line(&text))
+}
+
+/// The first line of `text`, without its closing full stop.
+fn first_line(text: &str) -> String {
+    let line = text.lines().next().unwrap_or_default();
+    line.trim_end_matches('.').to_owned()
 }
 
 /// `6 KB over, sectors` from the kit's headroom refusal.

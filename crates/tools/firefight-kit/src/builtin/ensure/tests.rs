@@ -22,8 +22,7 @@ impl Disc {
     fn reads(&self) -> usize {
         self.reads_of(testkit::NAME)
     }
-    /// How many times `name` was read: the campaign map the Elite's rows
-    /// come from is asked for once per [`ensure_with`] that builds.
+    /// How many times `name` was read.
     fn reads_of(&self, name: &str) -> usize {
         self.reads.borrow().iter().filter(|n| *n == name).count()
     }
@@ -37,6 +36,41 @@ impl DiscMaps for Disc {
             .cloned()
             .ok_or_else(|| anyhow::anyhow!("the disc has no maps\\{name}.map"))
     }
+}
+
+/// The Elite's rows, invented: what the tag tree gives on a disc.
+fn rows() -> Result<EliteRows, String> {
+    Ok(crate::ai::character::invented_rows())
+}
+
+/// A tree that cannot give the Elite refuses each kit it would build, by
+/// name, and is asked once; a current kit never asks.
+#[test]
+fn a_tree_without_the_elite_refuses_each_built_kit_by_name_and_is_asked_once() {
+    let dir = scratch("no-elite");
+    let _ = std::fs::remove_dir_all(&dir);
+    let disc = Disc::new(&[(testkit::NAME, testkit::court())]);
+    let asked = RefCell::new(0);
+    let missing = || -> Result<EliteRows, String> {
+        *asked.borrow_mut() += 1;
+        Err("the tag tree x: no objects\\characters\\elite\\ai\\elite".to_owned())
+    };
+    let mut targets = court(1);
+    targets.push(Target { map: "other", config: Config::default(), layout_hash: 1 });
+    let reports = ensure_with(&targets, &disc, &missing, &dir);
+    for r in &reports {
+        assert!(
+            matches!(&r.outcome, Outcome::Refused(why) if why.contains("elite")),
+            "{r:?}"
+        );
+    }
+    assert_eq!(*asked.borrow(), 1);
+    assert_eq!(disc.reads(), 0, "no map is read for a kit that cannot be built");
+    ensure_with(&court(1), &disc, &rows, &dir);
+    let again = ensure_with(&court(1), &disc, &missing, &dir);
+    assert_eq!(again[0].outcome, Outcome::Current);
+    assert_eq!(*asked.borrow(), 1);
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 fn scratch(name: &str) -> PathBuf {
@@ -57,40 +91,38 @@ fn ensure_builds_missing_and_stale_kits_only() {
     let _ = std::fs::remove_dir_all(&dir);
     let disc = Disc::new(&[(testkit::NAME, testkit::court())]);
     assert_eq!(pending_with(&court(1), &dir), [testkit::NAME], "nothing built yet");
-    let first = ensure_with(&court(1), &disc, &dir);
+    let first = ensure_with(&court(1), &disc, &rows, &dir);
     assert!(matches!(first[0].outcome, Outcome::Built { .. }), "{first:?}");
     assert_eq!(disc.reads(), 1);
-    assert_eq!(disc.reads_of(crate::ELITE_DONOR_MAP), 1);
     assert!(pending_with(&court(1), &dir).is_empty());
     let lib = Library::open(&dir);
     assert_eq!(lib.packages().len(), 1);
     assert_eq!(lib.packages()[0].manifest.package.name, "Firefight \u{2013} court");
     // Current: no build, and the disc is not read.
-    let again = ensure_with(&court(1), &disc, &dir);
+    let again = ensure_with(&court(1), &disc, &rows, &dir);
     assert_eq!(again[0].outcome, Outcome::Current);
     assert_eq!(disc.reads(), 1);
-    assert_eq!(disc.reads_of(crate::ELITE_DONOR_MAP), 1);
     // A changed layout is stale: built again, over the same package.
     assert_eq!(pending_with(&court(2), &dir), [testkit::NAME]);
-    let stale = ensure_with(&court(2), &disc, &dir);
+    let stale = ensure_with(&court(2), &disc, &rows, &dir);
     assert!(matches!(stale[0].outcome, Outcome::Built { .. }), "{stale:?}");
     assert_eq!(disc.reads(), 2);
     assert_eq!(Library::open(&dir).packages().len(), 1, "replaced, not added");
     // A package someone else built (no stamp) is stale too.
     std::fs::remove_file(stamp_path(&dir, testkit::NAME)).unwrap();
     assert!(matches!(
-        ensure_with(&court(2), &disc, &dir)[0].outcome,
+        ensure_with(&court(2), &disc, &rows, &dir)[0].outcome,
         Outcome::Built { .. }
     ));
     // So is a stamp with no package.
     std::fs::remove_dir_all(dir.join(package_dir(testkit::NAME))).unwrap();
     assert!(matches!(
-        ensure_with(&court(2), &disc, &dir)[0].outcome,
+        ensure_with(&court(2), &disc, &rows, &dir)[0].outcome,
         Outcome::Built { .. }
     ));
     assert_eq!(disc.reads(), 4);
     assert_eq!(
-        ensure_with(&court(2), &disc, &dir)[0].outcome,
+        ensure_with(&court(2), &disc, &rows, &dir)[0].outcome,
         Outcome::Current
     );
     std::fs::remove_dir_all(&dir).unwrap();
@@ -112,7 +144,7 @@ fn ensure_reports_each_refusal_by_map() {
             },
         );
     }
-    let reports = ensure_with(&targets, &disc, &dir);
+    let reports = ensure_with(&targets, &disc, &rows, &dir);
     let maps: Vec<_> = reports.iter().map(|r| r.map.as_str()).collect();
     assert_eq!(maps, ["broken", "absent", testkit::NAME], "in target order");
     let lines: Vec<_> = reports.iter().map(Report::line).collect();
@@ -174,7 +206,7 @@ fn a_refused_retail_map_is_named_with_its_reason_and_never_read() {
     let dir = scratch("retail-refused");
     let _ = std::fs::remove_dir_all(&dir);
     let disc = Disc::new(&[]);
-    let reports = ensure(&disc, &dir);
+    let reports = ensure(&disc, &dir.join("no-tags"), &dir);
     let lines: Vec<_> = reports.iter().filter_map(Report::line).collect();
     // Every built-in is refused here (the disc is empty); the refused map
     // comes last and says why, in the panel's form.
@@ -206,7 +238,7 @@ impl DiscMaps for RetailDisc {
 /// builds its kit within the grown one (`map::arena::GROWTH`). Run with
 /// `cargo xtask test -p firefight-kit -- --ignored waterworks_fits`.
 #[test]
-#[ignore = "needs the Halo 2 disc (H2_DISC)"]
+#[ignore = "needs the Halo 2 disc (H2_DISC) and its extracted tags (H2_TAGS)"]
 fn waterworks_fits_the_grown_tag_arena() {
     let path = std::env::var("H2_DISC").unwrap_or_else(|_| "disc/halo2.iso".into());
     let disc = RetailDisc(RefCell::new(
@@ -216,7 +248,8 @@ fn waterworks_fits_the_grown_tag_arena() {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let target = target("waterworks").expect("waterworks is built in");
-    let reports = ensure_with(&[target], &disc, &dir);
+    let tree = std::path::PathBuf::from(std::env::var("H2_TAGS").unwrap_or_else(|_| "tags".into()));
+    let reports = ensure_with(&[target], &disc, &|| EliteRows::from_tree(&tree), &dir);
     let _ = std::fs::remove_dir_all(&dir);
     assert!(
         matches!(reports[0].outcome, Outcome::Built { .. }),

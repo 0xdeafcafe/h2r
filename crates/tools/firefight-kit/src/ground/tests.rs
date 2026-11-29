@@ -8,6 +8,22 @@ use super::*;
 use crate::Source;
 use crate::testkit::{self, NAME};
 
+/// [`super::build`] over the invented Elite rows.
+fn build(base: &[u8], name: &str, labels: &Labels, recipe: &Recipe) -> Result<Ground> {
+    super::build(base, name, labels, recipe, &crate::ai::character::invented_rows())
+}
+
+/// [`super::build_with`] over the invented Elite rows.
+fn build_with(
+    base: &[u8],
+    name: &str,
+    labels: &Labels,
+    recipe: &Recipe,
+    classes: Option<&Classes<'_>>,
+) -> Result<Ground> {
+    super::build_with(base, name, labels, recipe, classes, &crate::ai::character::invented_rows())
+}
+
 fn recipe() -> Recipe {
     Recipe::new(Mode::Kit)
 }
@@ -69,7 +85,7 @@ fn no_labels_gives_the_kit_the_generator_builds() {
         NAME,
         Mode::Kit,
         &Config::default(),
-        None,
+        &crate::ai::character::invented_rows(),
         &dir,
         "kit",
         false,
@@ -321,7 +337,7 @@ fn ground_with_classes_equals_the_kits_stage_two_build() {
         Mode::Kit,
         &Config::default(),
         Some(&with),
-        None,
+        &crate::ai::character::invented_rows(),
         &dir,
         "kit",
         false,
