@@ -76,21 +76,17 @@ pub fn terminal_symbol_excludes() -> Vec<(u32, u32)> {
     out
 }
 
-/// The symbol font's file name under `assets/fonts` (Symbols Nerd Font
-/// Mono, OFL; vendored with `SymbolsNerdFont-LICENSE.txt`).
-const SYMBOLS_FILE: &str = "SymbolsNerdFontMono-Regular.ttf";
+/// The terminal's symbol font: Symbols Nerd Font Mono (MIT, the icon sets
+/// under their own licences; `assets/fonts/SymbolsNerdFont-LICENSE.txt`),
+/// cut to [`TERMINAL_SYMBOLS`] (`assets/fonts/README-symbols.txt`).
+static SYMBOLS: &[u8] = include_bytes!("../assets/fonts/symbols-nerd-subset.ttf");
 
-/// Read the symbol font: `H2_TERMINAL_SYMBOLS_FONT`, else the vendored file.
-/// None when neither is readable or valid, and the terminal keeps ProggyVector alone.
+/// The symbol font: `H2_TERMINAL_SYMBOLS_FONT` when set and readable, else
+/// the bundled cut.
 fn terminal_symbols(size: f32) -> Option<FontSource<'static>> {
-    let path = std::env::var_os("H2_TERMINAL_SYMBOLS_FONT")
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|| {
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("assets/fonts")
-                .join(SYMBOLS_FILE)
-        });
-    let data = StbTrueTypeFontData::from_file(&path).ok()?;
+    let data = std::env::var_os("H2_TERMINAL_SYMBOLS_FONT")
+        .and_then(|path| StbTrueTypeFontData::from_file(std::path::Path::new(&path)).ok())
+        .or_else(|| StbTrueTypeFontData::from_slice(SYMBOLS).ok())?;
     Some(
         FontSource::stb_truetype_with_size(data, size).with_config(
             FontConfig::new()

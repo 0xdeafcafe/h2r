@@ -1,5 +1,9 @@
-SymbolsNerdFontMono-Regular.ttf is not vendored yet. Fetch "NerdFontsSymbolsOnly.zip" from
-https://github.com/ryanoasis/nerd-fonts/releases (latest, v3.x), take SymbolsNerdFontMono-Regular.ttf
-and LICENSE (SIL OFL 1.1), and save them here as SymbolsNerdFontMono-Regular.ttf and
-SymbolsNerdFont-LICENSE.txt. Until then the terminal draws a hollow box for missing glyphs.
-H2_TERMINAL_SYMBOLS_FONT=<path> overrides the file.
+symbols-nerd-subset.ttf is Symbols Nerd Font Mono (NerdFontsSymbolsOnly.zip,
+github.com/ryanoasis/nerd-fonts releases), cut to the terminal's ranges
+(theme::TERMINAL_SYMBOLS) with fonttools:
+
+  pyftsubset SymbolsNerdFontMono-Regular.ttf --no-hinting --layout-features='' \
+    --unicodes=U+2190-21FF,U+2500-26FF,U+2800-28FF,U+E000-F8FF \
+    --output-file=symbols-nerd-subset.ttf
+
+Licence: SymbolsNerdFont-LICENSE.txt. H2_TERMINAL_SYMBOLS_FONT=<path> loads another file instead.

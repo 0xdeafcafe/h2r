@@ -436,8 +436,8 @@ fn tab_strip(ui: &Ui, app: &App, st: &mut BrowserUi, dialogs: bool, actions: &mu
     }
     if ui.is_item_hovered() {
         ui.tooltip_text(match app.source() {
-            Some(src) => format!("{} {}\nOpen, import, reload", source_glyph(src), src.path().display()),
-            None => "No disc or maps open\nOpen, import, reload".to_owned(),
+            Some(src) => format!("{} {}: open, import or reload", source_glyph(src), src.path().display()),
+            None => "No disc or maps open: open, import or reload".to_owned(),
         });
     }
     if let Some(_popup) = ui.begin_popup(MENU) {
