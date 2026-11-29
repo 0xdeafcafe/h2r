@@ -66,16 +66,6 @@ pub mod global {
     pub const FLAG_DL: u32 = 0x0050_93fe;
 }
 
-/// The fan's frame as a setup sees it (`0x00034420` calls the setup
-/// through EDI at `0x0003452c`): the setup's return, then `SETUP_FRAME`
-/// bytes up the fan's return, the rectangle's address (the fan's first
-/// argument, which it points at its own rectangle) and the callback.
-pub const SETUP_RETURN: u32 = 0x0003_452e;
-pub const SETUP_FRAME: u32 = 0x64;
-/// `0x00025dc0`'s returns from its two fan calls.
-pub const LAYERS_RETURN: u32 = 0x0002_5e04;
-pub const SECOND_RETURN: u32 = 0x0002_5e2d;
-
 /// The composite's globals and image constants.
 pub mod composite_global {
     /// The view's target (`i16`).
@@ -128,16 +118,6 @@ pub struct Composite {
 
 /// The fan's corners in the order it pushes them.
 pub const CORNER_UV: [[bool; 2]; 4] = [[false, false], [false, true], [true, true], [true, false]];
-
-/// The rectangle's address when the setup whose stack is at `esp` is the
-/// fan's of `0x00025dc0` returning to `fan_return` with `callback`.
-pub fn fan_call(mem: &dyn GuestMemory, esp: u32, fan_return: u32, callback: u32) -> Option<u32> {
-    let fan = esp.wrapping_add(SETUP_FRAME);
-    let word = |a: u32| mem.u32(a).ok();
-    (word(esp)? == SETUP_RETURN && word(fan)? == fan_return && word(fan.wrapping_add(8))? == callback)
-        .then(|| word(fan.wrapping_add(4)))
-        .flatten()
-}
 
 /// What the composite's setup writes that a later read sees: the clip far
 /// to the depth word, which the callback reads.
@@ -1029,21 +1009,7 @@ mod tests {
         for (i, v) in [0.0f32, 640.0, 0.0, 480.0].into_iter().enumerate() {
             f(&mut m, rect + 4 * i as u32, v);
         }
-        m.set_u32(esp, SETUP_RETURN).unwrap();
-        m.set_u32(esp + SETUP_FRAME, SECOND_RETURN).unwrap();
-        m.set_u32(esp + SETUP_FRAME + 4, rect).unwrap();
-        m.set_u32(esp + SETUP_FRAME + 8, setup::COMPOSITE_CORNERS).unwrap();
         (m, esp, rect)
-    }
-
-    #[test]
-    fn the_composites_fan_is_found_by_its_frame() {
-        let (mut m, esp, rect) = composite_mem();
-        assert_eq!(fan_call(&m, esp, SECOND_RETURN, setup::COMPOSITE_CORNERS), Some(rect));
-        assert_eq!(fan_call(&m, esp, SECOND_RETURN, setup::LAYERS_COMPOSITE_CORNERS), None);
-        assert_eq!(fan_call(&m, esp, LAYERS_RETURN, setup::COMPOSITE_CORNERS), None);
-        m.set_u32(esp, 0x0003_4530).unwrap();
-        assert_eq!(fan_call(&m, esp, SECOND_RETURN, setup::COMPOSITE_CORNERS), None);
     }
 
     #[test]

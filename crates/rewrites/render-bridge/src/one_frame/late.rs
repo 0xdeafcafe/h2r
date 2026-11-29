@@ -46,6 +46,9 @@ pub(super) fn draw(
 
     crate::native_layers::frame_late(mem, placements, 15);
     if let Some(markers) = markers { scene_step::with_builder(markers.submit); }
+    // The second fog's screen fans (`0x00025dc0`, call site `0x0002c1cb`),
+    // after the sorted transparents and before the first person.
+    crate::native_fog_fans::draw_view(mem, fp.mxcsr, fp.x87_control, scratch);
     let primary = mem.u16(0x0048_5602)? != 2;
     let late = primary && mem.u32(colour_pass::global::VIEW_KIND)? != 6;
     let colour = primary

@@ -1091,7 +1091,7 @@ pub(crate) fn register_late_for_profile(
             .add(&render_bridge::native_flare_draw::NativeFlareDraw)
             .map_err(|e| anyhow::anyhow!("native flare draw: {e}"))?;
         // The second fog's fans 0x00025dc0 drawn on the device, their
-        // setups cut (native_fog_fans_glue, installed with the device).
+        // called from the frame step (native_fog_fans_glue, installed with the device).
         features
             .add(&render_bridge::native_fog_fans::NativeFogFans)
             .map_err(|e| anyhow::anyhow!("native fog fans: {e}"))?;
