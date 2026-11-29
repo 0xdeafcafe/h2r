@@ -160,7 +160,7 @@ impl PlanarBindings {
                 crate::object_program::put_packed(&mut pixel, c1, slot, mask, pack_engine_colour(value, half));
             }
         }
-        LayerConstants { vertex: Vec::new(), defaults: Vec::new(), c0: pixel.c0, c1: pixel.c1, frames: [None; 4] }
+        LayerConstants { vertex: Vec::new(), defaults: Vec::new(), c0: pixel.c0, c1: pixel.c1, frames: [None; 4], bump: [None; 4] }
     }
 }
 
@@ -198,8 +198,9 @@ pub enum FogRefusal {
     /// pass does not model (first slice).
     NoFinalCombiner { pass: usize },
     /// Pass `pass` has a stage whose texture mode reads device state the
-    /// native pass does not have (the bump-environment matrices, the eye
-    /// of the reflection modes, BRDF).
+    /// native pass does not have (the bump-environment matrices without
+    /// the structure's upload, the eye vector of `dot_rflct_spec_const`,
+    /// BRDF).
     DeviceState { pass: usize, stage: usize },
     /// Pass `pass`, stage `stage` binds engine texture `id` that no
     /// per-view supply resolves (run-time chosen, the light's, a
@@ -263,6 +264,11 @@ pub struct Selection {
     /// stages stay [`Stage::Engine`] for [`FogSet::supply`]. `false`: such
     /// a stage refuses the material.
     pub targets: bool,
+    /// The draw supplies the structure's parameter block upload per frame
+    /// ([`LayerConstants::with_bump`]): a pass whose pixel shader has bump
+    /// stages then compiles, their matrices its sample's. `false`: such a
+    /// pass refuses the material ([`FogRefusal::DeviceState`]).
+    pub structure: bool,
 }
 
 impl Selection {
@@ -539,7 +545,7 @@ fn passes_of(
         if properties.is_some() && look.per_draw_inputs && inputs_reach_constants_only(imp) {
             look.per_draw_inputs = false;
         }
-        match fog_parity(&look) {
+        match fog_parity(&look, selection.structure) {
             Ok(()) => {}
             Err(FogParity::NoFinalCombiner) => return Err(FogRefusal::NoFinalCombiner { pass: n }),
             Err(FogParity::DeviceState { stage }) => return Err(FogRefusal::DeviceState { pass: n, stage }),
@@ -612,9 +618,16 @@ enum FogParity {
 /// is the point of the pass and allowed (the state comes per view,
 /// [`FogWords`]); what still refuses is a definition without its own
 /// final combiner and the texture modes that read other device state.
-/// The vertex-constant and border checks stay with the compile
+/// The bump-environment modes' matrices are the structure's parameter
+/// block upload (`0x0003c650`, a flagged shader's prologue), which a draw
+/// that supplies it (`structure`, [`Selection::structure`]) sets per frame
+/// ([`LayerConstants::with_bump`]); `dot_rflct_diff` and `dot_rflct_spec`
+/// take their eye from the vertex program's `oT1.w` to `oT3.w`
+/// (`PixelShader` translation), no device state. BRDF and
+/// `dot_rflct_spec_const` (the eye vector register) stay refused. The
+/// vertex-constant and border checks stay with the compile
 /// ([`crate::program::compile_pass`]).
-fn fog_parity(look: &PassLook) -> Result<(), FogParity> {
+fn fog_parity(look: &PassLook, structure: bool) -> Result<(), FogParity> {
     let Ok(def) = PixelShaderDef::from_bytes(&look.pixel_shader) else {
         return Err(FogParity::NoFinalCombiner);
     };
@@ -623,14 +636,22 @@ fn fog_parity(look: &PassLook) -> Result<(), FogParity> {
         return Err(FogParity::NoFinalCombiner);
     }
     for (n, m) in c.texture_modes.iter().enumerate() {
-        if matches!(
-            m,
-            TexMode::BumpEnvMap | TexMode::BumpEnvMapLum | TexMode::Brdf | TexMode::DotRflctDiff | TexMode::DotRflctSpec | TexMode::DotRflctSpecConst
-        ) {
+        let reads_device = match m {
+            TexMode::BumpEnvMap | TexMode::BumpEnvMapLum => !structure || !(1..4).contains(&n),
+            TexMode::Brdf | TexMode::DotRflctSpecConst => true,
+            _ => false,
+        };
+        if reads_device {
             return Err(FogParity::DeviceState { stage: n });
         }
     }
     Ok(())
+}
+
+/// Whether `def` has a bump-environment stage, whose matrix the draw sets
+/// ([`LayerConstants::with_bump`]).
+pub fn has_bump(def: &PixelShaderDef) -> bool {
+    def.decode().texture_modes.iter().any(|m| matches!(m, TexMode::BumpEnvMap | TexMode::BumpEnvMapLum))
 }
 
 /// A later layer's parts drawn from the cull's slots
@@ -752,13 +773,39 @@ pub struct LayerConstants {
     /// Each stage's animated bitmap frame at the sample, before
     /// `layer_pass::frame_image` wraps it by the stage's image count.
     frames: crate::layer_pass::StageFrames,
+    /// Each stage's bump-environment matrix (`00`, `01`, `10`, `11`) where
+    /// the draw sets one ([`LayerConstants::with_bump`]).
+    bump: [Option<[f32; 4]>; 4],
 }
 
 impl LayerConstants {
+    /// The sample of a compiled pass's own constants: what `with_bump`
+    /// and the like put over.
+    pub fn of_program(program: &MaterialProgram) -> Self {
+        Self {
+            vertex: Vec::new(),
+            defaults: Vec::new(),
+            c0: program.pixel.c0,
+            c1: program.pixel.c1,
+            frames: [None; 4],
+            bump: [None; 4],
+        }
+    }
+
+    /// The sample with the bump-environment matrices of stages 1 to 3 the
+    /// structure's parameter block upload sets (`0x0003c650`,
+    /// `StructureParameters::bump_matrix`).
+    pub fn with_bump(mut self, upload: &frame_scene::StructureParameters) -> Self {
+        for stage in 1..4 {
+            self.bump[stage] = upload.bump_matrix(stage);
+        }
+        self
+    }
+
     pub fn from_implementation(imp: &ResolvedImplementation) -> Self {
         let def = PixelShaderDef::from_bytes(&imp.pixel_shader).expect("fixed-size pixel shader definition");
         let (c0, c1) = def.embedded_constants();
-        Self { vertex: imp.vertex_constants.clone(), defaults: imp.vertex_defaults.clone(), c0, c1, frames: [None; 4] }
+        Self { vertex: imp.vertex_constants.clone(), defaults: imp.vertex_defaults.clone(), c0, c1, frames: [None; 4], bump: [None; 4] }
     }
 
     /// The sample with each stage's animated frame
@@ -791,6 +838,11 @@ impl LayerConstants {
     pub fn pixel(&self, base: &psh::PixelUniforms) -> psh::PixelUniforms {
         let mut pixel = *base;
         (pixel.c0, pixel.c1) = (self.c0, self.c1);
+        for (n, m) in self.bump.iter().enumerate() {
+            if let Some(m) = m {
+                pixel.bump_mat[n] = *m;
+            }
+        }
         pixel
     }
 }
@@ -2491,5 +2543,79 @@ mod selection_tests {
         );
         assert!(m.textures(groups, None, 0, None).is_err(), "a framed pass needs its sample");
         assert!(m.textures(groups, None, 0, Some(&frame(-1.5))).is_err(), "the default texture is not bound");
+    }
+}
+
+#[cfg(test)]
+mod parity_tests {
+    use super::*;
+
+    /// A look whose pixel shader has `modes` (five bits a stage: bump
+    /// `0x06`, brdf `0x08`, `dot_rflct_diff` `0x0b`, `dot_rflct_spec`
+    /// `0x0c`, `dot_rflct_spec_const` `0x12`) and D3D's own final combiner.
+    fn look(modes: u32) -> PassLook {
+        let mut def = PixelShaderDef::default();
+        (def.final_inputs_abcd, def.final_inputs_efg) = psh::d3d_default_final_combiner(false, false);
+        def.texture_modes = modes;
+        PassLook {
+            pass: map::TagId(0xe000_0001),
+            implementation: 0,
+            vertex_shader: map::TagId(0xe000_0002),
+            textures: [Stage::Empty, Stage::Empty, Stage::Empty, Stage::Empty],
+            stage_states: Vec::new(),
+            pixel_shader: def.to_bytes(),
+            vertex_constants: Vec::new(),
+            vertex_defaults: Vec::new(),
+            per_draw_inputs: false,
+        }
+    }
+
+    /// Bump stages take the structure's matrices where the draw supplies
+    /// the upload; BRDF and the eye vector register never; the reflection
+    /// modes read the vertex program's `oT1.w` to `oT3.w` and always draw.
+    #[test]
+    fn device_state_is_what_the_draw_does_not_supply() {
+        let bump = 0x06 << 5;
+        assert_eq!(fog_parity(&look(bump), false), Err(FogParity::DeviceState { stage: 1 }));
+        assert_eq!(fog_parity(&look(bump), true), Ok(()));
+        assert_eq!(fog_parity(&look(0x07 << 10), true), Ok(()), "luminance bump at stage 2");
+        assert_eq!(fog_parity(&look(0x06), true), Err(FogParity::DeviceState { stage: 0 }), "the upload sets stages 1 to 3");
+        assert_eq!(fog_parity(&look(0x08 << 10), true), Err(FogParity::DeviceState { stage: 2 }));
+        assert_eq!(fog_parity(&look(0x12 << 15), true), Err(FogParity::DeviceState { stage: 3 }));
+        for modes in [0x0b << 10, 0x0b << 10 | 0x0c << 15] {
+            assert_eq!(fog_parity(&look(modes), false), Ok(()), "{modes:#x}");
+        }
+    }
+
+    #[test]
+    fn a_bump_stage_is_found_in_the_definition() {
+        let def = |modes: u32| PixelShaderDef::from_bytes(&look(modes).pixel_shader).unwrap();
+        assert!(has_bump(&def(0x06 << 5)));
+        assert!(has_bump(&def(0x07 << 15)));
+        assert!(!has_bump(&def(0x0b << 10)));
+        assert!(!has_bump(&def(0)));
+    }
+
+    /// The upload's matrices land in stages 1 to 3 as the pixel shader
+    /// takes them (`00`, `01`, `10`, `11`); stage 0 and a sample without
+    /// them keep the base's.
+    #[test]
+    fn the_uploads_bump_matrices_reach_the_pixel_uniforms() {
+        let f = |v: f32| v.to_bits();
+        let upload = frame_scene::StructureParameters {
+            bump_env: std::array::from_fn(|s| std::array::from_fn(|n| f((10 * s + n) as f32 + 0.5))),
+            constants: [[0; 4]; 5],
+            fog_colour: 0,
+            scratch: [0; 13],
+        };
+        let imp = crate::engine_states::tests::implementation(Vec::new(), 0);
+        let sample = LayerConstants::from_implementation(&imp);
+        let mut base = psh::PixelUniforms::default();
+        base.bump_mat[0] = [9.0; 4];
+        assert_eq!(sample.pixel(&base).bump_mat, base.bump_mat, "nothing set");
+        let pixel = sample.with_bump(&upload).pixel(&base);
+        assert_eq!(pixel.bump_mat[0], [9.0; 4], "stage 0 takes none");
+        assert_eq!(pixel.bump_mat[1], [0.5, 1.5, 3.5, 2.5]);
+        assert_eq!(pixel.bump_mat[3], [20.5, 21.5, 23.5, 22.5]);
     }
 }
