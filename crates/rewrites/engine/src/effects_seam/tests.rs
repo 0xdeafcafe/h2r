@@ -118,7 +118,7 @@ fn run_row(
     let lend: &'static Lend = Box::leak(Box::new(Lend(Mutex::new(Some(world)))));
     let ledger: &'static Mutex<Ledger> = Box::leak(Box::new(Mutex::new(Ledger::new())));
     let rows: &'static Rows<'static> =
-        Box::leak(Box::new(Rows { rate_hz: 4, players: Rows::TESTS.players, after: Rows::TESTS.after, seam: &NoSeam, world: Some(lend) }));
+        Box::leak(Box::new(Rows { rate_hz: 4, after: Rows::TESTS.after, seam: &NoSeam, world: Some(lend) }));
     let (index, row) =
         SYSTEMS.iter().enumerate().find(|(_, r)| r.entry == EFFECTS).expect("row 15 is in the table");
     let f = move |cx: Cx| -> EntryFuture {

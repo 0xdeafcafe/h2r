@@ -27,37 +27,37 @@ pub trait AliveHost {
     fn function_b(&self) -> u32;
     fn colour_function(&self) -> u16;
     /// `badc0(-1)` with `eax` the object: whether the object is there.
-    fn object_valid(&mut self, object: u32) -> impl Future<Output = bool> + Send;
+    fn object_valid(&mut self, object: u32) -> impl Future<Output = bool>;
     /// `baf80` (`ecx` the object): `eax`, the object's handle.
-    fn object_datum(&mut self, object: u32) -> impl Future<Output = u32> + Send;
+    fn object_datum(&mut self, object: u32) -> impl Future<Output = u32>;
     /// The effect takes its object's placement: with the object's body
     /// bit 8, its offset `+30..+3c` and location `+1c`, `+20` from the
     /// body's `+88` and `+28`, `+2c`; otherwise -1 and the default marker.
     /// `datum` is `object_datum`'s answer.
     fn follow(&mut self, datum: u32);
     /// `1794a0(object)`: `al`.
-    fn active(&mut self) -> impl Future<Output = bool> + Send;
+    fn active(&mut self) -> impl Future<Output = bool>;
     /// `bab40(object, function, &value)`: the first value (`second` false,
     /// `+10` into `+6c`) or the second (`+14` into `+70`); `al`.
-    fn function_value(&mut self, second: bool) -> impl Future<Output = bool> + Send;
+    fn function_value(&mut self, second: bool) -> impl Future<Output = bool>;
     /// `bad50` (`eax` the object, `edi` the colour function, `esi` the
     /// effect's `+24`).
-    fn change_colour(&mut self) -> impl Future<Output = ()> + Send;
+    fn change_colour(&mut self) -> impl Future<Output = ()>;
     /// No function values: `+6c` and `+70` zero, and with a colour
     /// function the default colour into `+24`.
     fn no_values(&mut self);
     /// `177260(0)`.
-    fn restart(&mut self) -> impl Future<Output = ()> + Send;
+    fn restart(&mut self) -> impl Future<Output = ()>;
     /// `177310(handle)`.
-    fn stop(&mut self) -> impl Future<Output = ()> + Send;
+    fn stop(&mut self) -> impl Future<Output = ()>;
     /// `177610` (`eax` the handle): `al`.
-    fn retire(&mut self) -> impl Future<Output = bool> + Send;
+    fn retire(&mut self) -> impl Future<Output = bool>;
     /// `3ddd0(datum)`, and from the render-state record it names (when it
     /// names one and the record's byte `+2` is set) `+2c` into `+104` and
     /// `+28` into `+108`.
-    fn light(&mut self, datum: u32) -> impl Future<Output = ()> + Send;
+    fn light(&mut self, datum: u32) -> impl Future<Output = ()>;
     /// `1774f0` on this effect.
-    fn delete(&mut self) -> impl Future<Output = ()> + Send;
+    fn delete(&mut self) -> impl Future<Output = ()>;
 }
 
 /// `1794e0 (effect: stack 0) -> al`: the effect's object bookkeeping before
@@ -168,12 +168,12 @@ pub trait CullHost {
     /// The split-screen record `[510c50]` exists and its byte `+5` is set.
     fn split_hidden(&self) -> bool;
     /// `3eb20` (`edx` the cluster word sign-extended): `al`.
-    fn cluster_test(&mut self, cluster: u16) -> impl Future<Output = bool> + Send;
+    fn cluster_test(&mut self, cluster: u16) -> impl Future<Output = bool>;
     /// `11c080` when `second`, else `11c050` (`eax` the datum's `+1c`):
     /// `al`.
-    fn seen_test(&mut self, second: bool) -> impl Future<Output = bool> + Send;
+    fn seen_test(&mut self, second: bool) -> impl Future<Output = bool>;
     /// `177610` (`eax` the handle): `al`.
-    fn retire(&mut self) -> impl Future<Output = bool> + Send;
+    fn retire(&mut self) -> impl Future<Output = bool>;
 }
 
 /// `179730 (effect: ebx) -> al`: whether the walk skips the effect.
@@ -224,16 +224,16 @@ pub trait DeleteHost {
     /// and slot `index`'s `+8` to -1.
     fn detach(&mut self, index: u32, attachment: u32);
     /// `177590` (`esi` the handle, `edx` the salt sign-extended).
-    fn salt_check(&mut self, handle: u32, salt: u16) -> impl Future<Output = ()> + Send;
+    fn salt_check(&mut self, handle: u32, salt: u16) -> impl Future<Output = ()>;
     /// `1771a0(datum)`, `ret 4`.
-    fn release(&mut self, index: u32) -> impl Future<Output = ()> + Send;
+    fn release(&mut self, index: u32) -> impl Future<Output = ()>;
     /// `1773a0` (`eax` the handle).
-    fn unlink(&mut self, handle: u32) -> impl Future<Output = ()> + Send;
+    fn unlink(&mut self, handle: u32) -> impl Future<Output = ()>;
     /// `177460(datum)`, `ret 4`.
-    fn clear(&mut self, index: u32) -> impl Future<Output = ()> + Send;
+    fn clear(&mut self, index: u32) -> impl Future<Output = ()>;
     /// The tail jump to `16ba40` (`eax` the handle, `edx` the header):
     /// its `eax`.
-    fn free(&mut self, handle: u32) -> impl Future<Output = u32> + Send;
+    fn free(&mut self, handle: u32) -> impl Future<Output = u32>;
 }
 
 /// `1774f0 (effect: eax)`: delete an effect. A handle of -1, an index at

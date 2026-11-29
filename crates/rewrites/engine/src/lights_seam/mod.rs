@@ -106,7 +106,7 @@ pub async fn run_row(
     let index = SYSTEMS.iter().position(|r| r.entry == ENTRY).expect("the table has the lights row");
     let lend = Lend(Mutex::new(Some(std::mem::replace(world, World::new(1)))));
     let seam = RowSeam { lights: Arc::clone(lights), objects: Arc::clone(objects) };
-    let rows = Rows { rate_hz: tick.rate_hz, players: None, after: &|_| None, seam: &seam, world: Some(&lend) };
+    let rows = Rows { rate_hz: tick.rate_hz, after: &|_| None, seam: &seam, world: Some(&lend) };
     let ledger = Mutex::new(Ledger::new());
     let done = crate::sim_tick::run_world_row(cx, &rows, &ledger, index, row(), step, tick).await;
     *world = lend.take();

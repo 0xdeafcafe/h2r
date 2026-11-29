@@ -111,10 +111,19 @@ impl<'h, 'w, 'c> Host<'h, 'w, 'c> {
         self.peek("definition flags", |m| m.u32(at))
     }
 
-    async fn call(&self, callee: &Callee, call: GuestCall) -> Regs {
-        match self.c.call_shared(callee, call).await {
-            Ok(regs) => regs,
-            Err(e) => panic!("effects row: {}: the guest call failed: {e}", callee.name),
+    /// The future holds the callouts alone, not the host (whose `Access`
+    /// is not `Sync`), so the row's future stays `Send`.
+    fn call<'f>(&self, callee: &'f Callee, call: GuestCall) -> impl std::future::Future<Output = Regs> + Send + 'f
+    where
+        'h: 'f,
+        'c: 'f,
+    {
+        let c: &'h Callouts<'c> = self.c;
+        async move {
+            match c.call_shared(callee, call).await {
+                Ok(regs) => regs,
+                Err(e) => panic!("effects row: {}: the guest call failed: {e}", callee.name),
+            }
         }
     }
 

@@ -20,7 +20,7 @@ use sim_world::{Rng, World};
 /// The row's guest entry.
 pub const ENTRY: u32 = 0x0013_8db0;
 /// The game engine globals pointer.
-pub const ENGINE: u32 = crate::post_game::ENGINE;
+pub const ENGINE: u32 = crate::game_seam::engine::ENGINE;
 /// `E+0x1120`: the game is running.
 const RUNNING: u32 = 0x1120;
 /// `E+8`: the machine's mode; 1 steps the seed.
