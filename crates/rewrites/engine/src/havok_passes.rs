@@ -31,6 +31,7 @@
 use guest_layout::memory::{GuestMemory, MemFault};
 use sim_havok::fp::X87;
 
+use crate::havok_array::ArrayOp;
 use crate::havok_shell::{Callee, Want, X87_CONTROL, stream_off};
 
 type R<T> = Result<T, MemFault>;
@@ -201,10 +202,10 @@ pub(crate) fn lifo_free(m: &mut dyn GuestMemory, block: u32, bytes: u32) -> R<Op
 
 /// `array.init(allocator)`: `0x0030d870` on `array`, the allocator the
 /// island's world holds.
-fn array_init(m: &mut dyn GuestMemory, island: u32, array: u32) -> R<Step> {
+fn array_init(m: &mut dyn GuestMemory, island: u32, array: u32) -> R<ArrayOp> {
     let world = m.u32(island.wrapping_add(I_WORLD))?;
     let allocator = m.u32(world.wrapping_add(W_ALLOCATOR))?;
-    Ok(Step::Call(Want::new(Callee::ArrayInit).ecx(array).args(&[allocator])))
+    Ok(ArrayOp::init(array, allocator))
 }
 
 // --- 0x003175e0: the broadphase pass -----------------------------------
@@ -258,6 +259,8 @@ pub struct Broadphase {
     old: u32,
     grown: u32,
     agents: Option<Agents>,
+    /// The array operation in progress: its LIFO calls come first, the stage already set runs after.
+    op: Option<ArrayOp>,
 }
 
 impl Broadphase {
@@ -283,6 +286,7 @@ impl Broadphase {
             old: 0,
             grown: 0,
             agents: None,
+            op: None,
         }
     }
 
@@ -290,15 +294,21 @@ impl Broadphase {
     pub fn advance(&mut self, m: &mut dyn GuestMemory, eax: u32) -> R<Step> {
         let island = self.island;
         loop {
+            if let Some(op) = self.op.as_mut() {
+                match op.advance(m, eax)? {
+                    Some(want) => return Ok(Step::Call(want)),
+                    None => self.op = None,
+                }
+            }
             match self.stage {
                 B::Start => {
                     stream_off(m, "at the island's broadphase pass")?;
                     self.stage = B::RemovedInit;
-                    return array_init(m, island, self.added);
+                    self.op = Some(array_init(m, island, self.added)?);
                 }
                 B::RemovedInit => {
                     self.stage = B::AabbBlock;
-                    return array_init(m, island, self.removed);
+                    self.op = Some(array_init(m, island, self.removed)?);
                 }
                 B::AabbBlock => {
                     // 32 bytes an entity, 16-aligned.
@@ -407,7 +417,7 @@ impl Broadphase {
                     let doubled = capacity.wrapping_add(capacity);
                     let wanted = if self.grown as i32 >= doubled as i32 { self.grown } else { doubled };
                     self.stage = B::Grown;
-                    return Ok(Step::Call(Want::new(Callee::ArrayReserve).args(&[self.added, wanted, 8])));
+                    self.op = Some(ArrayOp::reserve(self.added, wanted, 8));
                 }
                 B::Grown => {
                     self.copy_queued(m)?;
@@ -447,13 +457,13 @@ impl Broadphase {
                             m.set_u8(island.wrapping_add(I_COLLIDED), 1)?;
                             stream_off(m, "at the island's broadphase pass exit")?;
                             self.stage = B::RemovedFreed;
-                            return Ok(Step::Call(Want::new(Callee::ArrayFree).ecx(self.removed)));
+                            self.op = Some(ArrayOp::free(self.removed));
                         }
                     }
                 }
                 B::RemovedFreed => {
                     self.stage = B::AddedFreed;
-                    return Ok(Step::Call(Want::new(Callee::ArrayFree).ecx(self.added)));
+                    self.op = Some(ArrayOp::free(self.added));
                 }
                 B::AddedFreed => return Ok(Step::Done),
             }

@@ -102,9 +102,10 @@ loop, on the phase's journal. The shell runs the islands to deactivate first
 `0x0030ce20`, the deactivation `0x0030cc60` with its listener walk
 `0x00318620`, and the release `0x0030d400` with `0x0030d320` and
 `0x0030d390` as stages (`Stage::Deact*`, `Stage::PackArray`), over the
-callouts `ArrayGrow` (`0x002d91d0`, an append to a full array), `ArrayReserve`
-(`0x002d9160`, a packed array whose kept count passes its capacity),
-`Listener1` (a deactivation listener's virtual), `Special` and `Destroy`;
+LIFO's virtuals (the array growth `0x002d91d0` of a full array and the regrowth
+`0x002d9160` of a packed array whose kept count passes its capacity are
+`ArrayOp`s, see "The split pass"), `Listener1` (a deactivation listener's
+virtual), `Special` and `Destroy`;
 nothing is declined to the lifted entries. Halo's own call of `0x0030cc60`
 (`0x001c50c0`) is Rust too (`engine::havok_rebuild`, which runs the same
 stage through `Shell::deactivation`), so the lifted function is pruned.
@@ -161,8 +162,9 @@ the constraint's `vt[+0x18]` and the pair's `vt[+0x28]`) beside the LIFO's virtu
 `0x002e1b40`), and the regrowths `0x002d9160` and `0x002d91d0`
 (`engine::havok_array::ArrayOp`) are inline: the LIFO's take (`vt[+0x10](capacity *
 element, 0x12)`), the elements copied front to back (`0x002d8db0`), the old storage
-returned (`vt[+0x14]`) unless it was borrowed, the words stored. `Shell` still calls
-`ArrayInit`, `ArrayFree`, `ArrayReserve` and `ArrayGrow` outside the split.
+returned (`vt[+0x14]`) unless it was borrowed, the words stored. The shell, the
+broadphase pass and the split run the same `ArrayOp`s (`ArrayOp::init`, `free`,
+`reserve`, `grow`): none of the four array functions is a callout.
 `havok_split_matches_lifted` runs the lifted function beside the machine (the
 collector, the union-find, the array constructors, destructors and regrowths are the
 machine's own: their LIFO calls are compared, and the RAM they leave); the LIFO's and
