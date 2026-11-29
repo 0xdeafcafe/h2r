@@ -149,13 +149,6 @@ button.link { background: none; border: 0; color: var(--g-amber); cursor: pointe
   padding: 42.8svh 0 1.5rem;
   text-align: center;
 }
-.land-head { display: grid; justify-items: center; gap: .3rem; margin-bottom: 2.6svh; }
-/* The mark sits small in the top-left corner from the first paint, not only
-   once the room is live: a centred mark the size of the screen flashed up
-   while the room loaded. */
-.land-head { position: fixed; top: max(1.1rem, env(safe-area-inset-top)); left: max(1.25rem, env(safe-area-inset-left)); margin: 0; }
-.land-mark { margin: 0; width: clamp(84px, 9vw, 132px); line-height: 0; opacity: .92; }
-.land-mark svg { display: block; width: 100%; height: auto; }
 .land-title .land-options { max-width: 100%; }
 .land-title .land-options button { white-space: nowrap; }
 .land-title .land-options button.on { background: none; color: #fbfff3; text-shadow: 0 1px 3px #0a1404; }
@@ -222,9 +215,7 @@ button.link { background: none; border: 0; color: var(--g-amber); cursor: pointe
 }
 .land-foot a { color: inherit; }
 .land-music { display: inline-flex; align-items: center; gap: .4em; min-height: 32px; padding: .15em .2em; color: inherit; font: inherit; border: 0; background: none; cursor: pointer; }
-.land-music:hover, .land-music:focus-visible, .land-foot a:hover, .land-credits summary:hover { color: #fff; }
-.land-link { padding: .15em .2em; text-underline-offset: 2px; }
-.land-seton { color: #b9d99a; }
+.land-music:hover, .land-music:focus-visible, .land-foot a:hover { color: #fff; }
 /* The label by the pointer in the room (src/roomHover.ts): a dashboard badge and what a click does. */
 .room-tip {
   position: fixed; left: 0; top: 0; z-index: 2;

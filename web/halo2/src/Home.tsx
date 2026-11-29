@@ -9,7 +9,6 @@
 import { For, Show, createEffect, createSignal, onCleanup, onMount } from "solid-js";
 import type { Room } from "./room";
 import { DISC_ROWS, phaseOf, type Phase } from "./roomState";
-import { H2rMark } from "../../src/shared/H2rMark";
 import { MenuMusic } from "./MenuMusic";
 import { listNav } from "./nav";
 import { open, type Opened, type Progress } from "./disc";
@@ -226,9 +225,7 @@ export function Home() {
       <div class="land-shade" aria-hidden="true" />
       <Show when={!report() && !(loading() && opened()) && !(lifted() && opened()) && DEMO !== "boot"}>
         <nav class="land-menu" aria-label="Main menu">
-          <header class="land-head">
-            <h1 class="land-mark" aria-label="H2R"><H2rMark /></h1>
-          </header>
+          <h1 class="land-sr-only">H2R</h1>
           <Show when={busy()}>
             <div class="load" role="status" aria-live="polite">
               <p class="load-what">{busy()}</p>
