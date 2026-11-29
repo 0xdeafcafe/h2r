@@ -81,6 +81,13 @@ const OBJECT_RESET: u32 = 0x000b_d020;
 const AWAKE: u32 = 0x0011_5b10;
 const ASLEEP: u32 = 0x0011_5c70;
 
+/// Every guest function the entry calls: the lift keeps them although the
+/// replaced body was their caller (docs/lifter/lift-pruning.md).
+pub const GUEST_CALLS: &[u32] = &[
+    COMPONENT_UPDATE, DRIVER_RESET, DRIVER_PLAY, ATTACH_EFFECT, NOTIFY, MARKER_GET, BASIS, GROUP_SET,
+    OBJECT_RESET, AWAKE, ASLEEP,
+];
+
 /// Retail's frame under the entry's `ESP`, and where it keeps what the
 /// callees fill.
 const FRAME: u32 = 0xd8;
@@ -445,6 +452,7 @@ pub const REPLACED: [&points::Point; 1] = [&points::MACHINE_UPDATE];
 pub(crate) fn install(b: &mut Builder) {
     // The entry never transfers to the guest body (docs/lifter/lift-pruning.md,
     // "The replaced list").
+    b.calls_guest_slice(GUEST_CALLS);
     b.raw()
         .implement_async(&points::MACHINE_UPDATE, LABEL, |cx| -> EntryFuture { Box::pin(update_entry(cx)) })
         .replaces_guest();
