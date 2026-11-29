@@ -25,6 +25,7 @@ pub mod aim;
 pub mod kinds;
 pub mod object;
 pub mod quantize;
+pub(crate) mod range;
 pub(crate) mod quantize_tables;
 pub mod rate;
 pub mod relevance;

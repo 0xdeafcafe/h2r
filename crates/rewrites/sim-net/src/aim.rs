@@ -12,7 +12,7 @@
 //! Absent, the code is a single 0 bit and the decode leaves strengths 0 and
 //! id and value -1.
 
-use crate::player::{FieldRange, fit};
+use crate::range::low_bits;
 use crate::quantize::fistp;
 use crate::stream::Stream;
 use crate::tags::{read_entity_id, write_entity_id};
@@ -44,14 +44,14 @@ impl Default for Aim {
     }
 }
 
-/// `0xab5e0`. A value of 32 or more is refused (retail logs and writes the
-/// low five bits).
-pub fn write(w: &mut Stream, a: &Aim) -> Result<(), FieldRange> {
+/// `0xab5e0`. A value of 32 or more is logged and its low five bits are
+/// written, as retail does.
+pub fn write(w: &mut Stream, a: &Aim) {
     // Not above zero includes NaN.
     let strength = |v: f32| if v > 0.0 { v } else { 0.0 };
     if !(a.x > 0.0 || a.y > 0.0) || a.id == NONE {
         w.write_bit(false);
-        return Ok(());
+        return;
     }
     w.write_bit(true);
     w.write_bits(fistp(strength(a.x) * SCALE) as u32, 4);
@@ -59,9 +59,8 @@ pub fn write(w: &mut Stream, a: &Aim) -> Result<(), FieldRange> {
     write_entity_id(w, a.id);
     w.write_bit(a.value != NONE);
     if a.value != NONE {
-        w.write_bits(fit("aim.value", i64::from(a.value), 32)?, 5);
+        w.write_bits(low_bits("aim.value", i64::from(a.value), 32), 5);
     }
-    Ok(())
 }
 
 /// A strength of 4 bits: 0 is 0, 15 and up is 1, between `v / 15`.
@@ -108,7 +107,7 @@ mod tests {
     fn an_absent_code_is_one_zero_bit() {
         for a in [Aim::default(), Aim { x: 0.5, ..Aim::default() }, Aim { id: 5, ..Aim::default() }] {
             let mut w = Stream::writer(8);
-            write(&mut w, &a).unwrap();
+            write(&mut w, &a);
             assert_eq!(w.pos, 1);
             let bytes = w.bytes().to_vec();
             let (got, ok) = read(&mut Stream::reader(&bytes));
@@ -121,7 +120,7 @@ mod tests {
     fn a_code_is_twenty_three_bits_and_roundtrips() {
         let a = Aim { x: 0.4, y: 1.0, id: 0x3000_0123, value: NONE };
         let mut w = Stream::writer(8);
-        write(&mut w, &a).unwrap();
+        write(&mut w, &a);
         assert_eq!(w.pos, 1 + 4 + 4 + 14 + 1);
         let bytes = w.bytes().to_vec();
         let (got, ok) = read(&mut Stream::reader(&bytes));
@@ -131,15 +130,18 @@ mod tests {
 
         let b = Aim { value: 21, ..a };
         let mut w = Stream::writer(8);
-        write(&mut w, &b).unwrap();
+        write(&mut w, &b);
         assert_eq!(w.pos, 1 + 4 + 4 + 14 + 1 + 5);
         let bytes = w.bytes().to_vec();
         assert_eq!(read(&mut Stream::reader(&bytes)).0.value, 21);
     }
 
     #[test]
-    fn a_value_past_five_bits_is_refused() {
+    fn a_value_past_five_bits_keeps_its_low_bits() {
         let a = Aim { x: 1.0, id: 1, value: 32, ..Aim::default() };
-        assert!(write(&mut Stream::writer(8), &a).is_err());
+        let mut w = Stream::writer(8);
+        write(&mut w, &a);
+        let bytes = w.bytes().to_vec();
+        assert_eq!(read(&mut Stream::reader(&bytes)).0.value, 0);
     }
 }

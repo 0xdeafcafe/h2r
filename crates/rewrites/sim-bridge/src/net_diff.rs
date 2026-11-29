@@ -1599,7 +1599,7 @@ fn the_aim_encode_matches_the_lifted_one() {
         let mut range = |_: &mut Cpu, _: &mut FlatMemory| panic!("case {case}: retail logged a range error");
         run(0xab5e0, [AIM_AT, 0, 0, 0, 0, 0, 0, STREAM_AT], &[], &mut ram, &mut [(RANGE_LOG, &mut range)]);
         let mut w = Stream::writer(size);
-        aim::write(&mut w, &a).unwrap();
+        aim::write(&mut w, &a);
         present += u32::from(w.pos > 1);
         assert_eq!(word(&mut ram, STREAM_AT + 0x10) as i32, w.pos, "case {case}: position");
         assert_eq!(bytes_of(&mut ram, BUF, size), w.bytes(), "case {case}: bytes of {a:?}");
@@ -1617,7 +1617,7 @@ fn the_aim_decode_matches_the_lifted_one() {
             (0..1 + rng.next() % 6).map(|_| rng.next() as u8).collect()
         } else {
             let mut w = Stream::writer(8);
-            aim::write(&mut w, &random_aim(&mut rng)).unwrap();
+            aim::write(&mut w, &random_aim(&mut rng));
             w.bytes().to_vec()
         };
         let mut ram = image.ram.clone();
