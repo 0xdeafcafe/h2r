@@ -34,6 +34,9 @@
 //! a view of it ([`hs_guest::mirror`], [`sync_globals`]).
 
 mod ai;
+mod builtins;
+
+pub use builtins::{Body as BuiltinBody, TABLE as RUST_BUILTINS, lookup as rust_builtin};
 
 use crate::hs_guest;
 use crate::hs_object_lists::{self, LISTS, NODES};
@@ -770,10 +773,18 @@ impl Engine for GuestEngine<'_> {
     fn random_seed(&mut self) -> &mut u32 {
         &mut self.seed
     }
-    /// Every engine-facing builtin runs its lifted evaluator between
-    /// segments ([`hs_guest`]).
-    fn call(&mut self, _: EngineCall<'_>) -> Result<Cell, EngineError> {
-        Err(EngineError::Pending)
+    /// A builtin with a Rust body ([`builtins`]) answers here, inside the
+    /// segment; every other engine-facing builtin runs its lifted evaluator
+    /// between segments ([`hs_guest`]).
+    fn call(&mut self, call: EngineCall<'_>) -> Result<Cell, EngineError> {
+        let Some(body) = builtins::lookup(call.evaluate) else { return Err(EngineError::Pending) };
+        Ok(match body(&mut *self.m, &call) {
+            Ok(value) => value,
+            Err(fault) => {
+                self.fault.get_or_insert(fault);
+                Cell::ZERO
+            }
+        })
     }
     fn object_type(&mut self, object: u32) -> Option<u8> {
         self.at(|m| match Self::object(m, object)? {

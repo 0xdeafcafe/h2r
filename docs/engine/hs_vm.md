@@ -287,7 +287,33 @@ in a new list. A string external global is the guest pointer
 (`Engine::external_text`, `Engine::text_address`).
 
 Custom-argument builtins (descriptor flag 2) evaluate their own arguments
-and stay `UnsupportedCustom`. Rust bodies (`Bindings::bind`) never park.
+and stay `UnsupportedCustom`.
+
+### Builtins in Rust
+
+`GuestEngine::call` looks the call's evaluator address up in
+`hs_runtime::RUST_BUILTINS` (`hs_runtime/builtins.rs`). A hit runs the body
+over guest memory inside the segment: no parked pass, no mirror, no guest
+call. A miss parks and runs the lifted evaluator. A body answers the value
+the evaluator hands to its return cast, at the descriptor's return type, and
+the VM casts it as the guest does. Bodies read the sim's guest-memory
+tables directly (objects, object lists, players, game globals) and make
+their lists with the same routines as `object_list_new`. The key is the
+evaluator address, so builtins that share an evaluator (`object_get_health`
+and `unit_get_health`) share a body.
+
+| Evaluator | Builtins |
+|---|---|
+| `0x2a0d10` | `players` |
+| `0x2a1010`, `0x2a1060` | `list_get`, `list_count` |
+| `0x2a1a20`, `0x2a1a90` | `object_get_health`, `unit_get_health`, `object_get_shield`, `unit_get_shield` |
+| `0x2a4850` | `device_get_position` |
+| `0x2a8d30`, `0x2a95c0`, `0x2a9a30` | `game_difficulty_get`, `structure_bsp_index`, `game_is_cooperative` |
+
+`sim_bridge::sim_native::hs_differential::builtins` runs each body against
+its lifted evaluator on two copies of one populated world and compares the
+value at its width and every byte of the object, list, node, player and
+world pools.
 
 ## Host policies
 
@@ -364,6 +390,8 @@ Open items, in the order the game wiring needs them:
 3. Resolve the `+0x1120` gate, the category-4/command-script path
    (`ai_command_scripts_initialize` `0x00257d00`), and the console path
    `0x002093d0` in full.
-4. Move engine-facing builtins into Rust one family at a time with
-   `Bindings::bind`, starting with the most-called pure queries: `list_get`,
-   `list_count`, `game_difficulty_get`.
+4. Move the remaining engine-facing builtins into `RUST_BUILTINS` one
+   family at a time, most-polled first (the static call counts over the
+   campaign maps put `volume_test_objects`, `ai_living_count` and the
+   `ai_` and `cs_` families next), each with a case in the builtin
+   differential.
