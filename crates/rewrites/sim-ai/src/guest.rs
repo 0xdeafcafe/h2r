@@ -224,35 +224,34 @@ impl Ai {
     /// not made keeps its empty form.
     pub fn import<M: Mem + ?Sized>(&mut self, m: &M) -> Result<(), ImportError> {
         macro_rules! pool {
-            ($field:ident, $name:literal, $at:expr) => {
-                if let Some(p) = import_pool(m, $name, $at)? {
-                    self.$field = p;
-                }
+            ($field:ident, $name:literal, $seed:expr, $at:expr) => {
+                self.$field = match import_pool(m, $name, $at)? {
+                    Some(p) => p,
+                    None => Pool::new(self.$field.capacity(), $seed),
+                };
             };
         }
         macro_rules! block {
             ($field:ident, $at:expr) => {
-                if let Some(b) = import_block(m, $at)? {
-                    self.$field = b;
-                }
+                self.$field = import_block(m, $at)?.unwrap_or_default();
             };
         }
         block!(globals, at::GLOBALS);
         block!(player_slots, at::PLAYER_SLOTS);
-        pool!(actors, "actors", at::ACTORS);
-        pool!(props, "props", at::PROPS);
-        pool!(prop_refs, "prop references", at::PROP_REFS);
-        pool!(tracks, "tracks", at::TRACKS);
-        pool!(clumps, "clumps", at::CLUMPS);
-        pool!(joints, "joints", at::JOINTS);
-        pool!(firing_sets, "firing sets", at::FIRING_SETS);
-        pool!(squads, "squads", at::SQUADS);
-        pool!(squad_groups, "squad groups", at::SQUAD_GROUPS);
-        pool!(swarms, "swarms", at::SWARMS);
-        pool!(flocks, "flocks", at::FLOCKS);
-        pool!(command_scripts, "command scripts", at::COMMAND_SCRIPTS);
-        pool!(cs_records, "command script records", at::CS_RECORDS);
-        pool!(vocalisations, "vocalisations", at::VOCALISATIONS);
+        pool!(actors, "actors", name::ACTOR, at::ACTORS);
+        pool!(props, "props", name::PROP, at::PROPS);
+        pool!(prop_refs, "prop references", name::PROP, at::PROP_REFS);
+        pool!(tracks, "tracks", name::TRACK, at::TRACKS);
+        pool!(clumps, "clumps", name::CLUMP, at::CLUMPS);
+        pool!(joints, "joints", name::JOINT, at::JOINTS);
+        pool!(firing_sets, "firing sets", name::FIRING_SET, at::FIRING_SETS);
+        pool!(squads, "squads", name::SQUAD, at::SQUADS);
+        pool!(squad_groups, "squad groups", name::SQUAD, at::SQUAD_GROUPS);
+        pool!(swarms, "swarms", name::SWARM, at::SWARMS);
+        pool!(flocks, "flocks", name::FLOCK, at::FLOCKS);
+        pool!(command_scripts, "command scripts", name::COMMAND_SCRIPT, at::COMMAND_SCRIPTS);
+        pool!(cs_records, "command script records", name::JOINT, at::CS_RECORDS);
+        pool!(vocalisations, "vocalisations", name::VOCALISATION, at::VOCALISATIONS);
         block!(dialogue, at::DIALOGUE);
         block!(path_refs, at::PATH_REFS);
         block!(swarm_globals, at::SWARM_GLOBALS);
