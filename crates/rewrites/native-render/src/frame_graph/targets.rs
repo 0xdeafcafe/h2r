@@ -176,22 +176,36 @@ pub fn level_size(size: (u32, u32), level: u32) -> (u32, u32) {
 /// The guest target `r` names: its guest size, format and levels; `None`
 /// for the scene's own and [`TargetRef::None`]. A table entry the game
 /// does not make, a level past its count, or a target with no home here
-/// panics by name.
+/// is logged once by name and is `None` too (the stage that binds it draws
+/// nothing).
 pub fn guest_target(r: TargetRef) -> Option<GameTarget> {
-    let made = |n: u8| *game(n).unwrap_or_else(|| unimplemented!("targets: game target {n:#x}, which the game's table never makes"));
+    let made = |n: u8| {
+        let t = game(n).copied();
+        if t.is_none() {
+            logging::error_once!(target: "native_render", "targets: game target {n:#x}, which the game's table never makes");
+        }
+        t
+    };
     match r {
         TargetRef::None | TargetRef::SceneColour | TargetRef::SceneDepth => None,
-        TargetRef::Game(n) => Some(made(n)),
+        TargetRef::Game(n) => made(n),
         TargetRef::GameLevel { target, level } => {
-            let t = made(target);
+            let t = made(target)?;
             if level >= t.levels {
-                unimplemented!("targets: level {level} of game target {target:#x}, which has {}", t.levels);
+                logging::error_once!(target: "native_render", "targets: level {level} of game target {target:#x}, which has {}", t.levels);
+                return None;
             }
             Some(t)
         }
-        TargetRef::Slot(STATIC_SLOT) => Some(GameTarget { format: GameFormat::LinearArgb, ..made(9) }),
-        TargetRef::Slot(g) => unimplemented!("targets: the slot target at {g:#x}, which has no home in the frame graph"),
-        TargetRef::Aux(n) => unimplemented!("targets: aux {n}, a frame target with no role in the frame graph"),
+        TargetRef::Slot(STATIC_SLOT) => made(9).map(|t| GameTarget { format: GameFormat::LinearArgb, ..t }),
+        TargetRef::Slot(g) => {
+            logging::error_once!(target: "native_render", "targets: the slot target at {g:#x}, which has no home in the frame graph");
+            None
+        }
+        TargetRef::Aux(n) => {
+            logging::error_once!(target: "native_render", "targets: aux {n}, a frame target with no role in the frame graph");
+            None
+        }
     }
 }
 
@@ -283,7 +297,7 @@ impl Targets {
                 Some(self.depth.get_or_insert_with(|| Target::new(device, "scene depth", size, DEPTH_FORMAT, 1)).clone())
             }
             TargetRef::Game(_) | TargetRef::GameLevel { .. } | TargetRef::Slot(_) | TargetRef::Aux(_) => {
-                let shape = guest_target(r).expect("a game target");
+                let shape = guest_target(r)?;
                 let (home, level) = match r {
                     TargetRef::GameLevel { target, level } => (Home::Entry(target), u32::from(level)),
                     TargetRef::Slot(g) => (Home::Slot(g), 0),
@@ -381,21 +395,18 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "game target 0x14, which the game's table never makes")]
-    fn an_unmade_entry_is_named() {
-        guest_target(TargetRef::Game(0x14));
+    fn an_unmade_entry_is_none() {
+        assert_eq!(guest_target(TargetRef::Game(0x14)), None);
     }
 
     #[test]
-    #[should_panic(expected = "level 3 of game target 0xd, which has 3")]
-    fn a_level_past_the_count_is_named() {
-        guest_target(TargetRef::GameLevel { target: 0xd, level: 3 });
+    fn a_level_past_the_count_is_none() {
+        assert_eq!(guest_target(TargetRef::GameLevel { target: 0xd, level: 3 }), None);
     }
 
     #[test]
-    #[should_panic(expected = "the slot target at 0x509370")]
-    fn another_slot_is_named() {
-        guest_target(TargetRef::Slot(0x0050_9370));
+    fn another_slot_is_none() {
+        assert_eq!(guest_target(TargetRef::Slot(0x0050_9370)), None);
     }
 
     #[test]

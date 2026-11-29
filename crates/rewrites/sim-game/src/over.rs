@@ -160,6 +160,20 @@ impl State {
         i.fade_at >= seconds
     }
 
+    /// `0x1389c0`, which the last round's end (`0x15ba00`) reaches on a
+    /// machine that is not a client: the game is over, once, and its
+    /// after-game countdown is `fistp(rate * scale)` ticks (`cvtsi2ss`,
+    /// `mulss`, then the x87 store at its rounding). The end fade has not
+    /// run. A game that is already over is left as it is.
+    pub fn finish_last(&mut self, rate: i16, scale: f32) {
+        if self.finished != 0 {
+            return;
+        }
+        self.finished = 1;
+        self.after = fistp_f32(f32::from(rate) * scale);
+        self.faded = 0;
+    }
+
     /// The end fade ran.
     pub fn fade_done(&mut self) {
         self.faded = 1;

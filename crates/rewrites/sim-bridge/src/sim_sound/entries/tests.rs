@@ -110,7 +110,9 @@ fn doc_entries() -> Vec<u32> {
     for row in section[..end].lines().filter(|l| l.starts_with("| `0x")) {
         let first = row.split('|').nth(1).unwrap();
         for word in first.split('`').filter(|w| w.starts_with("0x")) {
-            out.push(u32::from_str_radix(word.trim_start_matches("0x").split_whitespace().next().unwrap(), 16).unwrap());
+            // An address, then maybe its argument list: `0x1264c0(flags)`.
+            let hex: String = word[2..].chars().take_while(char::is_ascii_hexdigit).collect();
+            out.push(u32::from_str_radix(&hex, 16).unwrap());
         }
     }
     out
@@ -911,8 +913,8 @@ fn stop_flags_zero_ends_every_sound_unpauses_and_flushes_the_driver() {
 #[test]
 fn stop_flags_with_the_class_rules_keep_what_the_classes_spare() {
     let t = table(Arc::new(Flat(10.0)));
-    // Class 0x20 and a fading sound of class 3 stay; class 0x26, a
-    // playing sound of class 3, and class 4 (fading or playing) end.
+    // Class 0x20, class 0x26 (without bit 6) and a fading sound of class 3
+    // stay; a playing sound of class 3 and class 4 (fading or playing) end.
     let kept = admit_tag(&t, 1, false);
     let fading_kept = admit_tag(&t, 3, true);
     let spared = admit_tag(&t, 2, false);
@@ -924,9 +926,9 @@ fn stop_flags_with_the_class_rules_keep_what_the_classes_spare() {
     {
         let t = lock(&t);
         assert!(t.sounds.get(kept).is_some() && t.sounds.get(fading_kept).is_some());
-        assert!(t.sounds.get(spared).is_none());
+        assert!(t.sounds.get(spared).is_some(), "class 0x26 stays without bit 6");
         assert!(ends.iter().all(|h| t.sounds.get(*h).is_none()));
-        assert_eq!(t.sounds.counters().ended(Reason::Cleared), 4);
+        assert_eq!(t.sounds.counters().ended(Reason::Cleared), 3);
         assert_eq!(t.sounds.get(kept).unwrap().start, 1, "a kept sound's clock restarts");
     }
     assert_eq!(r.guest.u8(GLOBALS + sg::PAUSED), Ok(1), "bit 5 leaves the pause");

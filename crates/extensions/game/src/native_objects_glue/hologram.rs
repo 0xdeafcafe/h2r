@@ -441,11 +441,14 @@ pub(super) fn prepare(
         return None;
     }
     let (device, colour, depth) = crate::native_world_glue::pipeline_target();
-    if !lights
-        .frame_pipelines_ready(&device, colour, depth, &draws)
-        .unwrap_or_else(|why| panic!("Forge: hologram pipeline: {why}"))
-    {
-        return None;
+    match lights.frame_pipelines_ready(&device, colour, depth, &draws) {
+        Ok(true) => {}
+        Ok(false) => return None,
+        Err(why) => {
+            // A gap: the markers draw as nothing.
+            render_bridge::gap::once(format_args!("Forge: hologram pipeline: {why}"));
+            return None;
+        }
     }
     let texaccum = crate::native_objects_glue::frame_accumulation(&draws);
     drop(lit);

@@ -148,10 +148,10 @@ fn the_frame_owner_follows_the_output_size_each_turn() {
     }
 }
 
+/// A target with no home is logged once and the copy is skipped.
 #[test]
-#[should_panic(expected = "targets: aux 0")]
-fn a_target_with_no_home_panics_by_name() {
-    let Ok(ctx) = GfxContext::headless() else { panic!("targets: aux 0 (no GPU)") };
+fn a_target_with_no_home_is_skipped() {
+    let Ok(ctx) = GfxContext::headless() else { return };
     let mut renderer = Renderer::new(ctx, (640, 480));
     let mut f = frame(vec![FrameOp::Copy { from: TargetRef::SceneColour, to: TargetRef::Aux(0) }]);
     renderer.capture_frame(&mut f, (640, 480));
@@ -206,18 +206,20 @@ fn a_stage_samples_game_targets_in_its_order() {
     assert_eq!(seen[1], (vec![Some((1024, 512)), None, Some((1024, 512))], (1280, 960)));
 }
 
+/// A stage that samples its own attachment is logged once and gets no level.
 #[test]
-#[should_panic(expected = "frame graph: stage sampler samples")]
-fn a_stage_that_samples_its_attachment_panics_by_name() {
-    let Ok(ctx) = GfxContext::headless() else { panic!("frame graph: stage sampler samples (no GPU)") };
+fn a_stage_that_samples_its_attachment_gets_none() {
+    let Ok(ctx) = GfxContext::headless() else { return };
     let mut renderer = Renderer::new(ctx, (640, 480));
     let target = game(0x15);
-    let stage = Box::new(Sampler { samples: vec![target], seen: Arc::default() });
+    let seen = Arc::default();
+    let stage = Box::new(Sampler { samples: vec![target], seen: Arc::clone(&seen) });
     let mut f = frame(vec![
         FrameOp::Bind { colour: target, depth: TargetRef::None },
         FrameOp::Stage { slot: SlotAt { slot: Slot::Outside, view: 0 }, stage },
     ]);
     renderer.capture_frame(&mut f, (640, 480));
+    assert_eq!(seen.lock().unwrap()[0].0, vec![None]);
 }
 
 mod object_shadows {
@@ -408,12 +410,12 @@ fn an_observer_is_told_each_pass_stage_clear_and_snapshot_in_order() {
     assert!(f.observe.is_none(), "the first draw takes the observer");
 }
 
-/// Options with no stage panic by name; the default options draw as the
-/// renderer's own (docs/graphics/graphics-options.md, "Rules and limits").
+/// Options with no stage are logged once and the frame draws without them;
+/// the default options draw as the renderer's own
+/// (docs/graphics/graphics-options.md, "Rules and limits").
 #[test]
-#[should_panic(expected = "Reflections full")]
-fn an_option_with_no_stage_panics_by_name() {
-    let Ok(ctx) = GfxContext::headless() else { panic!("Reflections full (no GPU)") };
+fn an_option_with_no_stage_is_logged_and_drawn_without() {
+    let Ok(ctx) = GfxContext::headless() else { return };
     let mut renderer = Renderer::new(ctx, (640, 480));
     let mut f = frame(vec![clear([0.0, 0.0, 0.0, 1.0])]);
     let options = native_render::RenderOptions {

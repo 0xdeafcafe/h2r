@@ -55,6 +55,11 @@ macro_rules! warn_once {
 }
 
 #[macro_export]
+macro_rules! error_once {
+    ($($arg:tt)+) => { $crate::log_once!(error, $($arg)+) };
+}
+
+#[macro_export]
 macro_rules! info_once {
     ($($arg:tt)+) => { $crate::log_once!(info, $($arg)+) };
 }

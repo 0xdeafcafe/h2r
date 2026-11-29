@@ -19,7 +19,9 @@
 //! it makes with the gate shut, but for the fan's draw-state reset
 //! `0x00016b10` and rectangle. The setups' bodies never run.
 //!
-//! What the cut cannot draw is `unimplemented!("fog fans: <cause>")`: no
+//! What the cut cannot draw is a gap, `fog fans: <cause>` (logged once, the
+//! fan not drawn); an unreadable input (`unread`) is a guest memory fault
+//! and still stops (`unimplemented!`). The gaps: no
 //! host (`host`), a pass the device does not place (`placed_<why>`), the
 //! host's (a bitmap it cannot decode from the map, a stage or copy it
 //! cannot make), a bitmap that binds nothing (`texture_unbound`), a view
@@ -83,9 +85,14 @@ fn host() -> Option<Arc<dyn Host>> {
     HOST.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
-/// A fan the native renderer cannot draw, by cause.
+/// A fan the native renderer cannot draw, by cause: a gap, logged once and
+/// the fan skipped at the call's entry ([`crate::gap::raise`]). An
+/// unreadable input is a guest memory fault and stays a stop.
 pub fn unported(cause: &str) -> ! {
-    unimplemented!("fog fans: {cause}")
+    if cause.starts_with("unread") {
+        unimplemented!("fog fans: {cause}")
+    }
+    crate::gap::raise(format_args!("fog fans: {cause}"))
 }
 
 fn cause(e: engine::light_constants::Error) -> &'static str {
@@ -325,7 +332,7 @@ fn setup_call(cpu: &mut runtime::CpuAbi, ctx: &mut runtime::ExecCtx, addr: u32) 
     let rt = Arc::clone(ctx.runtime());
     {
         let mut mem = rt.memory();
-        turn(&mut *mem, setup, cpu.esp, cpu.mxcsr, cpu.x87.control, host().as_deref());
+        crate::gap::contain(|| turn(&mut *mem, setup, cpu.esp, cpu.mxcsr, cpu.x87.control, host().as_deref()), || ());
     }
     cpu.eax &= !0xff;
     rt.memory().ret(cpu, 4)
@@ -343,7 +350,7 @@ impl Feature for NativeFogFans {
         b.snapshot(hooks::SnapshotPolicy::Stateless);
         b.raw()
             .observe_before(&guest_layout::points::FOG_FANS, "native_fog_fans", |o| {
-                before_fans(&*o.guest(), o.cpu.mxcsr, o.cpu.ecx, o.cpu.edx)
+                crate::gap::contain(|| before_fans(&*o.guest(), o.cpu.mxcsr, o.cpu.ecx, o.cpu.edx), || ())
             })
             .context_only();
         for (point, name) in [
@@ -648,32 +655,33 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "fog fans: setup outside the fan")]
-    fn another_caller_panics() {
+    fn another_caller_is_a_gap() {
         let mut m = setup_mem(Setup::Composite);
         m.set_u32(ESP + ff::SETUP_FRAME + 8, ff::setup::LAYERS_COMPOSITE_CORNERS).unwrap();
-        turn(&mut m, Setup::Composite, ESP, MXCSR, CONTROL, None);
+        let gap = crate::gap::catch(|| turn(&mut m, Setup::Composite, ESP, MXCSR, CONTROL, None));
+        assert_eq!(gap.unwrap_err(), "fog fans: setup outside the fan");
     }
 
     #[test]
-    #[should_panic(expected = "fog fans: bitmap")]
-    fn a_fan_the_host_refuses_panics_with_its_cause() {
+    fn a_fan_the_host_refuses_is_a_gap_with_its_cause() {
         let mut m = setup_mem(Setup::Layers);
-        turn(&mut m, Setup::Layers, ESP, MXCSR, CONTROL, Some(&Drawn(Mutex::new(Vec::new()), Some("bitmap"))));
+        let host = Drawn(Mutex::new(Vec::new()), Some("bitmap"));
+        let gap = crate::gap::catch(|| turn(&mut m, Setup::Layers, ESP, MXCSR, CONTROL, Some(&host)));
+        assert_eq!(gap.unwrap_err(), "fog fans: bitmap");
     }
 
     #[test]
-    #[should_panic(expected = "fog fans: host")]
-    fn no_host_panics() {
+    fn no_host_is_a_gap() {
         let mut m = setup_mem(Setup::Composite);
-        turn(&mut m, Setup::Composite, ESP, MXCSR, CONTROL, None);
+        let gap = crate::gap::catch(|| turn(&mut m, Setup::Composite, ESP, MXCSR, CONTROL, None));
+        assert_eq!(gap.unwrap_err(), "fog fans: host");
     }
 
     #[test]
-    #[should_panic(expected = "fog fans: composite into target 2")]
-    fn another_view_target_panics() {
+    fn another_view_target_is_a_gap() {
         let mut m = setup_mem(Setup::Composite);
         m.set_u16(cg::VIEW_TARGET, 2).unwrap();
-        turn(&mut m, Setup::Composite, ESP, MXCSR, CONTROL, Some(&Drawn::default()));
+        let gap = crate::gap::catch(|| turn(&mut m, Setup::Composite, ESP, MXCSR, CONTROL, Some(&Drawn::default())));
+        assert_eq!(gap.unwrap_err(), "fog fans: composite into target 2");
     }
 }

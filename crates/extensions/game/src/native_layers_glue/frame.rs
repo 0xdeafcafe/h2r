@@ -80,25 +80,50 @@ pub(super) fn draw(
     let Some(data) = layers.layers.get(&layer) else {
         return only_objects(objects);
     };
-    if let Some((owner, part, material, reason)) = data
+    // A part the load could not plan draws as nothing, and so do the rest
+    // of its material's parts; the other parts draw.
+    let mut bad: HashSet<u16> = HashSet::new();
+    for (owner, part, material, reason) in data
         .unavailable
         .iter()
-        .find(|(owner, ..)| owners.contains(owner))
+        .filter(|(owner, ..)| owners.contains(owner))
     {
         let why = data
             .material_refused
             .get(material)
             .map_or("", String::as_str);
-        panic!(
+        render_bridge::gap::once(format_args!(
             "one_frame: BSP layer {layer} {owner:?} part {part}, material {material}: {reason}: {why}"
-        );
+        ));
+        bad.insert(*material);
     }
-    let parts: Vec<_> = data
+    let mut parts: Vec<_> = data
         .parts
         .iter()
         .map(|&(part, _)| part)
         .filter(|(owner, _)| owners.contains(owner))
+        .filter(|key| {
+            let known = data.part_set.contains_key(key)
+                && match key.0 {
+                    Owner::Cluster(i) => u16::try_from(i).is_ok(),
+                    Owner::Instance(i) => u16::try_from(i).is_ok(),
+                };
+            if !known {
+                render_bridge::gap::once(format_args!(
+                    "one_frame: BSP layer {layer} geometry {:?} part {}: no shader set or an index past 16 bits",
+                    key.0, key.1
+                ));
+            }
+            known
+        })
         .collect();
+    // Drops the parts of materials a step could not draw.
+    let drop_materials = |parts: &mut Vec<(Owner, u8)>, bad: &HashSet<u16>| {
+        if !bad.is_empty() {
+            parts.retain(|key| !bad.contains(&data.part_set[key].0));
+        }
+    };
+    drop_materials(&mut parts, &bad);
     if parts.is_empty() {
         return only_objects(objects);
     }
@@ -110,20 +135,20 @@ pub(super) fn draw(
         remainder: 0,
         inputs,
     };
-    let index = builder
-        .push_layer(pass)
-        .expect("one_frame: BSP material pass");
+    let index = match builder.push_layer(pass) {
+        Ok(index) => index,
+        Err(why) => {
+            render_bridge::gap::once(format_args!(
+                "one_frame: BSP layer {layer} material pass refused: {why:?}"
+            ));
+            return only_objects(objects);
+        }
+    };
     for (slot, &(owner, part)) in parts.iter().enumerate() {
-        let &(_, shader) = data.part_set.get(&(owner, part)).unwrap_or_else(|| {
-            panic!("one_frame: BSP layer {layer} geometry {owner:?} part {part}")
-        });
+        let (_, shader) = data.part_set[&(owner, part)];
         let owner = match owner {
-            Owner::Cluster(i) => {
-                LayerOwner::Cluster(u16::try_from(i).expect("one_frame: BSP cluster index"))
-            }
-            Owner::Instance(i) => {
-                LayerOwner::Placement(u16::try_from(i).expect("one_frame: BSP placement index"))
-            }
+            Owner::Cluster(i) => LayerOwner::Cluster(u16::try_from(i).unwrap_or_default()),
+            Owner::Instance(i) => LayerOwner::Placement(u16::try_from(i).unwrap_or_default()),
         };
         builder
             .push_layer_item(
@@ -167,19 +192,34 @@ pub(super) fn draw(
     ];
     for item in scene.items_of(pass) {
         let (material, _) = data.part_set[&parts[item.slot as usize]];
-        if fogs.contains_key(&material) {
+        if fogs.contains_key(&material) || bad.contains(&material) {
             continue;
         }
-        let draw = layer_pass::plan_item(pass, item, &mut Loaded(layers)).unwrap_or_else(|why| {
-            panic!("one_frame: BSP layer {layer} material {material}: {why:?}")
-        });
+        let draw = match layer_pass::plan_item(pass, item, &mut Loaded(layers)) {
+            Ok(draw) => draw,
+            Err(why) => {
+                render_bridge::gap::once(format_args!(
+                    "one_frame: BSP layer {layer} material {material}: {why:?}"
+                ));
+                bad.insert(material);
+                continue;
+            }
+        };
+        let Some(words) = data.words.get(&material).and_then(|w| w.resolve(&base_fog)) else {
+            render_bridge::gap::once(format_args!(
+                "one_frame: BSP layer {layer} material {material}: its fog does not resolve"
+            ));
+            bad.insert(material);
+            continue;
+        };
         if let Some(constants) = sampled_constants(&draw) {
             samples.insert(material, constants);
         }
-        let words = data.words[&material]
-            .resolve(&base_fog)
-            .expect("one_frame: material fog");
         fogs.insert(material, fog_of(&words));
+    }
+    drop_materials(&mut parts, &bad);
+    if parts.is_empty() {
+        return only_objects(objects);
     }
     // A pass with bump stages takes their matrices from the structure's
     // parameter block upload, which a flagged shader's prologue makes
@@ -188,19 +228,30 @@ pub(super) fn draw(
     for key in &parts {
         let (material, shader) = data.part_set[key];
         let Some(programs) = data.programs.get(&material) else { continue };
+        if bad.contains(&material) {
+            continue;
+        }
         let bumps = |n: usize| native_render::fog_gpu::has_bump(&programs[n].program.def);
         if !(0..programs.len()).any(bumps) {
             continue;
         }
-        assert!(
-            shader_flags(mem, shader) & 1 != 0,
-            "one_frame: BSP layer {layer} material {material}: a pass with bump stages whose shader (flag bit 0) does not upload the structure's bump matrices"
-        );
-        let upload = upload.get_or_insert_with(|| {
-            native_render::structure_parameters::read(&Ro(mem)).unwrap_or_else(|| {
-                panic!("one_frame: BSP layer {layer} material {material}: the active structure's parameter block does not compute (bump matrices)")
-            })
-        });
+        if shader_flags(mem, shader) & 1 == 0 {
+            render_bridge::gap::once(format_args!(
+                "one_frame: BSP layer {layer} material {material}: a pass with bump stages whose shader (flag bit 0) does not upload the structure's bump matrices"
+            ));
+            bad.insert(material);
+            continue;
+        }
+        if upload.is_none() {
+            upload = native_render::structure_parameters::read(&Ro(mem));
+        }
+        let Some(upload) = upload.as_ref() else {
+            render_bridge::gap::once(format_args!(
+                "one_frame: BSP layer {layer} material {material}: the active structure's parameter block does not compute (bump matrices)"
+            ));
+            bad.insert(material);
+            continue;
+        };
         let entry = samples.entry(material).or_default();
         if entry.len() < programs.len() {
             entry.resize(programs.len(), None);
@@ -212,31 +263,52 @@ pub(super) fn draw(
             entry[n] = Some(base.with_bump(upload));
         }
     }
+    drop_materials(&mut parts, &bad);
     // Every layer's engine targets, layer 15's too.
-    let (targets, engines, world_view) = engine_targets(mem, data, &parts, layer);
+    let (targets, engines, world_view, unbound) = engine_targets(mem, data, &parts, layer);
+    if !unbound.is_empty() {
+        parts.retain(|key| {
+            !data
+                .engine_textures(data.part_set[key].0)
+                .iter()
+                .any(|id| unbound.contains(id))
+        });
+    }
+    if parts.is_empty() {
+        return only_objects(objects);
+    }
     if layer == 15 {
         // The structure's entries are keyed as its queue keys them: the
         // class of the part's shader and the depth of its centre, no
         // radius (`native_scene_lists::transparent_bsp`).
         let bounds = ready.part_bounds.read().unwrap_or_else(|e| e.into_inner());
-        let keys: Vec<SortKey> = parts
+        let keys: Vec<Option<SortKey>> = parts
             .iter()
             .map(|&(owner, part)| {
-                let b = bounds.get(&(owner, part)).unwrap_or_else(|| {
-                    panic!("one_frame: transparent BSP part {:?} bounds", (owner, part))
-                });
+                let Some(b) = bounds.get(&(owner, part)) else {
+                    render_bridge::gap::once(format_args!(
+                        "one_frame: transparent BSP part {:?} has no bounds", (owner, part)
+                    ));
+                    return None;
+                };
                 let position = std::array::from_fn(|i| (b.min[i] + b.max[i]) * 0.5);
                 let (_, shader) = data.part_set[&(owner, part)];
-                SortKey {
+                Some(SortKey {
                     class: geometry_class(shader_flags(mem, shader)),
                     depth: view_depth(position, camera.position, camera.forward, 0.0),
                     tie: 0,
                     plane: None,
                     position,
-                }
+                })
             })
             .collect();
         drop(bounds);
+        // A part without bounds has no place in the order and is not drawn.
+        let (parts, keys): (Vec<_>, Vec<_>) = parts
+            .into_iter()
+            .zip(keys)
+            .filter_map(|(part, key)| key.map(|key| (part, key)))
+            .unzip();
         let objects = objects.unwrap_or_else(|| ObjectTransparents::empty(token));
         return push_transparents(
             view_index,
@@ -317,7 +389,7 @@ fn shader_flags(mem: &dyn GuestMemory, shader: u32) -> u8 {
 /// view's own colour.
 fn engine_targets(
     mem: &dyn GuestMemory, data: &LayerData, parts: &[(Owner, u8)], layer: u8,
-) -> (Vec<TargetRef>, Vec<(u8, usize)>, bool) {
+) -> (Vec<TargetRef>, Vec<(u8, usize)>, bool, Vec<u8>) {
     let mut ids: Vec<u8> = parts.iter()
         .flat_map(|key| data.engine_textures(data.part_set[key].0))
         .collect();
@@ -329,6 +401,8 @@ fn engine_targets(
     let mut wanted: Vec<u8> = Vec::new();
     let mut engines = Vec::new();
     let mut world_view = false;
+    // The ids that bind nothing a layer pass can sample: their parts do not draw.
+    let mut unbound: Vec<u8> = Vec::new();
     for id in ids {
         use native_render::screen_look::Bound;
         let target = match native_render::screen_look::bound(id, &words) {
@@ -345,10 +419,11 @@ fn engine_targets(
                 let datum = mem.u32(0x004e_6978)
                     .unwrap_or_else(|_| panic!("one_frame: BSP layer {layer} engine texture {id}: the widget bitmap word does not read"));
                 if datum != u32::MAX {
-                    panic!(
+                    render_bridge::gap::once(format_args!(
                         "one_frame: BSP layer {layer} samples engine texture {id} with the widget bitmap {datum:#x} set: \
                          a layer pass is not given a widget's bitmap"
-                    );
+                    ));
+                    unbound.push(id);
                 }
                 continue;
             }
@@ -357,19 +432,36 @@ fn engine_targets(
                 world_view = true;
                 continue;
             }
-            other => panic!(
-                "one_frame: BSP layer {layer} samples engine texture {id}, which binds {other:?} this frame: \
-                 a layer pass is not given it"
-            ),
+            other => {
+                render_bridge::gap::once(format_args!(
+                    "one_frame: BSP layer {layer} samples engine texture {id}, which binds {other:?} this frame: \
+                     a layer pass is not given it"
+                ));
+                unbound.push(id);
+                continue;
+            }
         };
-        let target = u8::try_from(target)
-            .unwrap_or_else(|_| panic!("one_frame: BSP layer {layer} engine texture {id} names no render target ({target:#x})"));
+        let Ok(target) = u8::try_from(target) else {
+            render_bridge::gap::once(format_args!(
+                "one_frame: BSP layer {layer} engine texture {id} names no render target ({target:#x})"
+            ));
+            unbound.push(id);
+            continue;
+        };
         let at = wanted.iter().position(|&w| w == target).unwrap_or_else(|| { wanted.push(target); wanted.len() - 1 });
         engines.push((id, at));
     }
-    let (targets, _) = crate::native_ocean_glue::sampled_targets(mem, &wanted)
-        .unwrap_or_else(|why| panic!("one_frame: BSP layer {layer} engine texture targets {wanted:?}: {why}"));
-    (targets, engines, world_view)
+    let targets = match crate::native_ocean_glue::sampled_targets(mem, &wanted) {
+        Ok((targets, _)) => targets,
+        Err(why) => {
+            render_bridge::gap::once(format_args!(
+                "one_frame: BSP layer {layer} engine texture targets {wanted:?}: {why}"
+            ));
+            unbound.extend(engines.drain(..).map(|(id, _)| id));
+            Vec::new()
+        }
+    };
+    (targets, engines, world_view, unbound)
 }
 
 /// Slot 9's layer 15: the structure's `world` parts (with their `keys`)

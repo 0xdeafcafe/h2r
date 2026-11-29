@@ -855,7 +855,7 @@ pub(crate) struct PassParts<'a> {
     /// Sharp edge ([`psh::PixelOptions::sharp_shadow`]); 0 is retail's.
     pub sharp_shadow: u8,
     /// The view constants the stage drawing the pass gives it: a program
-    /// reading another panics, named ([`ViewGiven::check`]).
+    /// reading another is refused, named ([`ViewGiven::check`]).
     pub view: ViewGiven,
 }
 
@@ -914,7 +914,7 @@ fn translate_program(
     allowed: Unsupplied,
 ) -> Result<Translated, String> {
     let program = vsh::Program::parse(p.microcode).map_err(|e| format!("vertex program: {e:?}"))?;
-    p.view.check(&program);
+    p.view.check(&program)?;
     let unsupplied = program.inputs_read() & !p.provided_inputs & !defaults_mask(p.vertex_defaults);
     let def =
         PixelShaderDef::from_bytes(p.pixel_shader).map_err(|e| format!("pixel shader: {e:?}"))?;
@@ -1364,7 +1364,7 @@ pub const SHADOW_CASTER_GIVEN: [u8; VIEW_CONSTANTS] = {
 };
 
 /// The view constants a stage's programs are given, and the stage's
-/// name. A program that reads a component outside `mask` panics at load
+/// name. A program that reads a component outside `mask` is refused at load
 /// with both named ([`ViewGiven::check`]), so nothing draws from a zero.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ViewGiven {
@@ -1381,11 +1381,12 @@ impl ViewGiven {
         }
     }
 
-    /// Panics, naming the stage and the component, when `program` reads
+    /// Refuses, naming the stage and the component, when `program` reads
     /// a view component the stage is not given ([`ungiven_read`]).
-    pub fn check(&self, program: &vsh::Program) {
-        if let Some(why) = ungiven_read(program, &self.mask) {
-            panic!("{}: {why}", self.stage);
+    pub fn check(&self, program: &vsh::Program) -> Result<(), String> {
+        match ungiven_read(program, &self.mask) {
+            Some(why) => Err(format!("{}: {why}", self.stage)),
+            None => Ok(()),
         }
     }
 }
@@ -2474,11 +2475,17 @@ impl Rigid {
     }
 
     /// The stipple variant of this program over `g`'s pixel shader, made on
-    /// first use. A module that does not link is a program bug, named.
-    fn stipple_for(&mut self, device: &wgpu::Device, g: &Gpu) -> &mut RigidStipple {
+    /// first use. A module that does not link or validate is logged once
+    /// and gives none (the stippled draws are skipped).
+    fn stipple_for(&mut self, device: &wgpu::Device, g: &Gpu) -> Option<&mut RigidStipple> {
         if self.stipple.is_none() {
-            let wgsl = crate::object_program::stipple_module(&self.program.wgsl, &g.program)
-                .unwrap_or_else(|e| panic!("native world: a rigid program's stipple variant: {e}"));
+            let wgsl = match crate::object_program::stipple_module(&self.program.wgsl, &g.program) {
+                Ok(wgsl) => wgsl,
+                Err(e) => {
+                    logging::error_once!(target: "native_render", "native world: a rigid program's stipple variant: {e}; it draws nothing");
+                    return None;
+                }
+            };
             let align = u64::from(device.limits().min_uniform_buffer_offset_alignment.max(1));
             let size = PixelUniforms::SIZE as u64;
             let stride = size.div_ceil(align) * align;
@@ -2532,11 +2539,13 @@ impl Rigid {
                     ],
                 },
             );
-            let pipelines = WorldPipelines::material(device, &wgsl, layout, WORLD_RIGID_PROGRAM, self.program.inputs)
-                .unwrap_or_else(|| panic!("native world: a rigid program's stipple variant does not validate"));
+            let Some(pipelines) = WorldPipelines::material(device, &wgsl, layout, WORLD_RIGID_PROGRAM, self.program.inputs) else {
+                logging::error_once!(target: "native_render", "native world: a rigid program's stipple variant does not validate; it draws nothing");
+                return None;
+            };
             self.stipple = Some(RigidStipple { pipelines, uniforms, pixel, stride });
         }
-        self.stipple.as_mut().expect("made above")
+        self.stipple.as_mut()
     }
 
     /// The frame's view and rows in every slot.
@@ -3061,8 +3070,7 @@ impl ProgramSet {
                 let state = g.program.state.as_ref();
                 ready &= r
                     .stipple_for(device, g)
-                    .pipelines
-                    .prepare(device, color, depth, state, c, stencil, usage);
+                    .is_some_and(|s| s.pipelines.prepare(device, color, depth, state, c, stencil, usage));
             }
         }
         ready
@@ -3719,19 +3727,17 @@ mod tests {
     }
 
     /// The material passes (world, layers, fog, water) draw in a game
-    /// view: a relative read into the view's block panics at load, named.
+    /// view: a relative read into the view's block is refused at load, named.
     #[test]
-    #[should_panic(
-        expected = "material pass: vertex program reads c[a0.x + 3], inside the view's constants"
-    )]
-    fn a_material_pass_reading_relative_to_the_view_block_panics_named() {
+    fn a_material_pass_reading_relative_to_the_view_block_is_refused_named() {
         use shaders::vsh::encode::{Inst, Operand as O, program};
         use shaders::vsh::{MacOp, OutReg};
         let code = program(&[
             Inst::mac(MacOp::Mov, Some(O::c_rel(3)), None, None).to_out(false, OutReg::Pos, 0xf),
             Inst::mac(MacOp::Mov, Some(O::v(1)), None, None).to_out(false, OutReg::T(0), 0xf),
         ]);
-        let _ = compile(&plain_look(), &code);
+        let why = compile(&plain_look(), &code).err().expect("refused");
+        assert!(why.contains("material pass: vertex program reads c[a0.x + 3], inside the view's constants"), "{why}");
     }
 
     /// A camera at the origin looking down +x, z up, 90 degrees vertical,

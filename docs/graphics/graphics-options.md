@@ -190,7 +190,7 @@ The Defs (`game::graphics_options`) hold every value of every row, so a variable
 | Render only | `sim.hashes` and the scene hash equal across every value; tested in `scene-extract` that its inputs hold no option |
 | Not recorded | films, snapshots and co-op do not record the rows; peers may differ |
 | Caps are constants | no governor: a picture never depends on how fast the last frame was |
-| No quiet fallback | a stage that cannot draw what its value asks panics by name, as the one frame's stages do ([native-renderer.md](native-renderer.md)) |
+| No quiet fallback | a stage that cannot draw what its value asks logs once by name (`error_once`) and draws nothing, as the one frame's stages do ([native-renderer.md](native-renderer.md)) |
 | Split screen | each view pays its own stages; caps (lit lights, shadowed cones) are shared between views |
 | Display frames | every stage draws from the blended camera; at `alpha = 1` a display frame is the tick's 30 fps frame |
 | No game data | every test builds invented scenes and materials |

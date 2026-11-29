@@ -21,7 +21,7 @@ flowchart LR
   G -- neither --> T
 ```
 
-`render_bridge::native_fog_fans` observes the entry (`engine::points::FOG_FANS`): a gate the SSE model refuses or that does not read panics (`simd`, `unread`); the gate is the game's (the datum neither -1 nor 0, then `comiss [0x004857d8], [0x0045dbd8]; jbe`, so a NaN amount draws nothing and a denormal one draws: the Pentium III has no DAZ).
+`render_bridge::native_fog_fans` observes the entry (`engine::points::FOG_FANS`): a gate the SSE model refuses is a gap, logged once (`simd`), and a gate that does not read panics (`unread`); the gate is the game's (the datum neither -1 nor 0, then `comiss [0x004857d8], [0x0045dbd8]; jbe`, so a NaN amount draws nothing and a denormal one draws: the Pentium III has no DAZ).
 
 Each setup is an `implement` (`FOG_LAYERS_SETUP`, `FOG_LAYERS_COMPOSITE_SETUP`, `FOG_COMPOSITE_SETUP`), as the planar fog's quad is cut ([retire-d3d-fog-quad.md](retire-d3d-fog-quad.md)). A call counts only when its frame holds the fan's return `0x0003452e`, the fan's return to `0x00025dc0` and the fan's corners callback (`fog_fans::fan_call`):
 

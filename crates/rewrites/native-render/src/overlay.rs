@@ -454,7 +454,9 @@ impl OverlayPlan {
                     Ok(Some(view)) => plan.model_views.push(view),
                     // No pixel to draw: the view draws nothing.
                     Ok(None) => {}
-                    Err(why) => unimplemented!("overlay model view: {}", why.name()),
+                    Err(why) => {
+                        logging::error_once!(target: "native_render", "overlay model view: {}; it draws nothing", why.name());
+                    }
                 }
                 continue;
             }
@@ -756,7 +758,7 @@ mod tests {
         let texel = |x: usize, y: usize| &rgba[(y * 16 + x) * 4..(y * 16 + x) * 4 + 4];
         assert_eq!(texel(1, 1), [255, 255, 255, 10]);
         assert_eq!(texel(3, 2), [255, 255, 255, 60]);
-        assert_eq!(texel(0, 0), [0, 0, 0, 0], "the space around it");
+        assert_eq!(texel(0, 0), [255, 255, 255, 0], "the space around it: white at zero alpha, so a linear tap does not darken the edge");
         assert!(pages.insert(6, 40, 3, 2, &[0; 6]), "already in");
         assert_eq!(pages.page(6).unwrap().2, 1, "unchanged");
         // 5 + 12 wide does not fit a 16 texel shelf: the next shelf.
@@ -853,15 +855,14 @@ mod tests {
         assert!(!OverlayPlan::new(&blur_only, [640, 480], &NoGlyphs).is_empty());
     }
 
-    /// A view whose record would not be a camera stops the plan by name.
+    /// A view whose record would not be a camera is logged once and drawn as nothing.
     #[test]
-    #[should_panic(expected = "overlay model view: model_view_camera")]
-    fn a_model_view_with_no_camera_is_unimplemented() {
+    fn a_model_view_with_no_camera_draws_nothing() {
         use frame_scene::{OverlayCamera, OverlayModelView};
         let mut o = Overlay::new([640, 480]);
         let camera = OverlayCamera { forward: [0.0, 1.0, 0.0], up: [0.0, 0.0, 1.0], fov_y: 0.0, planes: [0.0625, 200.0], ..OverlayCamera::default() };
         o.push_model_view(ClipRect { x: 10, y: 10, width: 64, height: 48 }, OverlayModelView { camera, objects: vec![7], lights: vec![] }).unwrap();
-        OverlayPlan::new(&o, [1280, 960], &NoGlyphs);
+        assert!(OverlayPlan::new(&o, [1280, 960], &NoGlyphs).model_views.is_empty());
     }
 
     /// A view whose viewport rounds to no pixel of the target draws

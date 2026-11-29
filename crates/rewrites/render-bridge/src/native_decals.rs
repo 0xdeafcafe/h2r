@@ -70,7 +70,7 @@ pub(crate) fn collect(mem: &mut dyn GuestMemory, visible: &scene_extract::visibi
 /// Registers the bitmaps of the view's weather plates with the effect
 /// stage (`native_render::effect_bitmaps`), which draws each plate the
 /// guest places (`native_render::weather_scene::placed`). A bitmap the host
-/// cannot register panics by name.
+/// cannot register is a gap, logged once by name.
 fn register_plates(mem: &dyn GuestMemory, effects: &frame_scene::effect::Effects) {
     let Some(host) = crate::native_particles::HOST.lock().unwrap_or_else(|e| e.into_inner()).clone() else {
         assert!(effects.plates().next().is_none(), "one_frame: weather plate host");
@@ -79,7 +79,7 @@ fn register_plates(mem: &dyn GuestMemory, effects: &frame_scene::effect::Effects
     for plate in effects.plates() {
         for bitmap in plate.bitmaps {
             if let Err(cause) = host.register_bitmap(mem, bitmap, 0) {
-                unimplemented!("one_frame: weather plate bitmap {bitmap:#x}: {cause}");
+                crate::gap::once(format_args!("one_frame: weather plate bitmap {bitmap:#x}: {cause}"));
             }
         }
     }

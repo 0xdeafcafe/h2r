@@ -124,17 +124,19 @@ fn tested(outcome: &str) -> u64 {
 /// under `mxcsr` and `fcw`: `true` when it is answered here (its batches
 /// taken for the frame, its writes made), so the guest's walk must not
 /// run. `false` is another callback's walk, which the guest runs. A
-/// refusal of this callback's walk panics, named.
+/// refusal of this callback's walk is a gap, logged once by name, and the
+/// walk is answered with no particles; a walk that does not read panics.
 pub fn answer(mem: &mut dyn GuestMemory, esp: u32, edi: u32, mxcsr: u32, fcw: u16) -> bool {
     let Ok(call) = Call::at(&*mem, esp, edi) else {
-        refused("fault");
+        // A guest memory fault stops.
+        panic!("particle walk 0x00175610 refused: fault (no guest walk or draw is left; fix the refusal)");
     };
     if call.callback != pe::ENTRY {
         count("other_callback", 1);
         return false;
     }
     if let Some(name) = known_refusal(&*mem, call.draw) {
-        refused(name);
+        return refused(name);
     }
     let taken = particle_births::births(&*mem, call, mxcsr, fcw).and_then(|b| {
         host().ok_or("no_host")?.accept(&*mem, &b.batches)?;
@@ -142,7 +144,7 @@ pub fn answer(mem: &mut dyn GuestMemory, esp: u32, edi: u32, mxcsr: u32, fcw: u1
     });
     let Births { batches, writes } = match taken {
         Ok(b) => b,
-        Err(name) => refused(name),
+        Err(name) => return refused(name),
     };
     // The host has taken the batches: the walk is answered whatever the
     // writes do, so the guest never runs it over a part-written block.
@@ -155,9 +157,12 @@ pub fn answer(mem: &mut dyn GuestMemory, esp: u32, edi: u32, mxcsr: u32, fcw: u1
     true
 }
 
-/// A walk nothing can draw: the guest's walk is not run in its place.
-fn refused(name: &str) -> ! {
-    panic!("particle walk 0x00175610 refused: {name} (no guest walk or draw is left; fix the refusal)")
+/// A walk nothing can draw: a gap, logged once by name. The guest's walk is
+/// not run in its place (`true`), and its particles draw as nothing.
+fn refused(name: &str) -> bool {
+    crate::gap::once(format_args!("particle walk 0x00175610 refused: {name}"));
+    count("refused", 1);
+    true
 }
 
 /// Why the draw `draw`'s system cannot be taken, known before the walk:
@@ -299,11 +304,12 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "refused: template")]
-    fn the_hosts_refusal_panics_by_its_name() {
+    fn the_hosts_refusal_is_a_gap_by_its_name() {
         let mut m = world(pe::ENTRY, true);
         set_host(Arc::new(Recorder { refuse: Some("template"), ..Default::default() }));
-        answer(&mut m, ESP, STATE, 0x1f80, 0x027f);
+        assert!(answer(&mut m, ESP, STATE, 0x1f80, 0x027f));
+        assert!(!crate::gap::once("particle walk 0x00175610 refused: template"), "logged");
+        assert_eq!(tested("taken"), 0);
     }
 
     #[test]
@@ -326,27 +332,27 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "refused: input_the_gpu_lacks_12")]
-    fn a_definition_known_refused_panics_at_the_entry_by_the_kept_name() {
+    fn a_definition_known_refused_is_a_gap_at_the_entry_by_the_kept_name() {
         set_host(Arc::new(Recorder { kept: Some("input_the_gpu_lacks_12"), ..Default::default() }));
         let mut m = drawn(0);
-        answer(&mut m, ESP, STATE, 0x1f80, 0x027f);
+        assert!(answer(&mut m, ESP, STATE, 0x1f80, 0x027f));
+        assert!(!crate::gap::once("particle walk 0x00175610 refused: input_the_gpu_lacks_12"), "logged");
     }
 
     #[test]
-    #[should_panic(expected = "refused: orientation")]
     fn the_mirrors_check_needs_no_host() {
         set_host(Arc::new(Recorder::default()));
         let mut m = drawn(2);
-        answer(&mut m, ESP, STATE, 0x1f80, 0x027f);
+        assert!(answer(&mut m, ESP, STATE, 0x1f80, 0x027f));
+        assert!(!crate::gap::once("particle walk 0x00175610 refused: orientation"), "logged");
     }
 
     #[test]
-    #[should_panic(expected = "refused: no_host")]
-    fn no_host_is_a_refusal() {
+    fn no_host_is_a_gap() {
         let mut m = world(pe::ENTRY, true);
         HOST.with(|h| *h.borrow_mut() = None);
-        answer(&mut m, ESP, STATE, 0x1f80, 0x027f);
+        assert!(answer(&mut m, ESP, STATE, 0x1f80, 0x027f));
+        assert!(!crate::gap::once("particle walk 0x00175610 refused: no_host"), "logged");
     }
 
     #[test]

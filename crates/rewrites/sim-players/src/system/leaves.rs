@@ -5,7 +5,7 @@
 
 use sim_world::{Handle, Rng};
 
-use super::{Env, NONE, Stores, put};
+use super::{Env, NONE, Stores, put, u32_at};
 
 /// `fld dword; fistp dword` under the tick's x87 control word (`_controlfp`
 /// at the tick's start masks every exception and rounds to nearest): the
@@ -17,6 +17,27 @@ pub fn fistp(v: f32) -> i32 {
         r as i32
     } else {
         i32::MIN
+    }
+}
+
+/// `b7360`: marks the unit's object header (flags `+2` bit 1) and every
+/// parent above it (the body's `+0x14`, to -1). A unit that is none, is not
+/// an object or is already marked is left; the walk does not re-test its
+/// parents, as the guest's does not. A cycle ends the walk after the
+/// table's size.
+pub fn flag_unit(st: &mut Stores<'_>, unit: u32) {
+    if unit == NONE || st.object(unit).is_none_or(|o| o.flags & 2 != 0) {
+        return;
+    }
+    let (mut at, mut steps, cap) = (unit, 0u32, st.objects.capacity());
+    while let Some(o) = st.object_mut(at) {
+        o.flags |= 2;
+        let up = u32_at(&o.body, 0x14).unwrap_or(NONE);
+        steps += 1;
+        if up == NONE || steps > cap {
+            break;
+        }
+        at = up;
     }
 }
 

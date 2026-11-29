@@ -64,9 +64,12 @@ pub(crate) fn draw_view(
             // list is empty (`0x0003119b`).
             item.flags = if shadow_byte(&*mem, item.handle, item.definition_flags, kind) {
                 if variants.projection.is_none() {
-                    panic!("one_frame: light {:#x} shadow projection", item.handle);
+                    // A gap: the light draws unshadowed.
+                    crate::gap::once(format_args!("one_frame: light {:#x} shadow projection", item.handle));
+                    variants.unshadowed.flags
+                } else {
+                    variants.shadowed.flags
                 }
-                variants.shadowed.flags
             } else {
                 variants.unshadowed.flags
             };

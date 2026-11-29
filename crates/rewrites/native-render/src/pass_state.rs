@@ -103,12 +103,13 @@ impl PassState {
     }
 
     /// The state for a native pass that draws only under the device's
-    /// stencil. A pass that sets its own is not drawn (no pass of any
-    /// `shad` on the disc sets one: docs/graphics/e3-lighting.md, "Stencil:
-    /// every use, named"), and panics named with `area`.
-    pub fn device_stencil_only(self, area: &str) -> Self {
-        if self.stencil.is_some() {
-            unimplemented!("{area}: a pass that sets its own stencil");
+    /// stencil. No pass of any `shad` on the disc sets its own
+    /// (docs/graphics/e3-lighting.md, "Stencil: every use, named"); one
+    /// that does is logged once under `area` and drawn under the device's
+    /// stencil only.
+    pub fn device_stencil_only(mut self, area: &str) -> Self {
+        if self.stencil.take().is_some() {
+            logging::error_once!(target: "native_render", "{area}: a pass that sets its own stencil; it draws under the device's stencil only");
         }
         self
     }
@@ -454,13 +455,12 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "screen passes: a pass that sets its own stencil")]
-    fn a_device_stencil_builder_panics_on_a_pass_stencil() {
+    fn a_device_stencil_builder_drops_a_pass_stencil() {
         let base = [v(RenderStateType::AlphaBlendEnable, 0), v(RenderStateType::ZWriteEnable, 0)];
         assert_eq!(pass_state(&base).unwrap().device_stencil_only("screen passes").stencil, None);
         let mut own = base.to_vec();
         own.push(v(RenderStateType::StencilEnable, 0));
-        pass_state(&own).unwrap().device_stencil_only("screen passes");
+        assert_eq!(pass_state(&own).unwrap().device_stencil_only("screen passes").stencil, None);
     }
 
     #[test]

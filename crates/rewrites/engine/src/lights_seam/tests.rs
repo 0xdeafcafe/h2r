@@ -66,7 +66,7 @@ fn the_walk_is_a_world_row_that_declares_every_callee() {
             assert!(r.reads.union(r.writes).contains(store), "{} touches {}", c.name, store.name());
         }
     }
-    assert_eq!((callout_rows(SYSTEMS, StoreId::Lights), callout_rows(SYSTEMS, StoreId::Objects)), (3, 59), "seam-ledger.toml's callout_rows: lights 3, objects 60 less the envelope's one");
+    assert_eq!((callout_rows(SYSTEMS, StoreId::Lights), callout_rows(SYSTEMS, StoreId::Objects)), (3, 54), "seam-ledger.toml's callout_rows: lights 3, objects 55 less the envelope's one");
 }
 
 #[test]

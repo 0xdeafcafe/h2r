@@ -224,24 +224,23 @@ impl ShadowParts {
 
 /// The light's shadow block and its map's size in target 9's texels
 /// (`0x00048ee0`, `frame_scene::LightProjection`). The view step requires
-/// the block of a light it shadows; a size outside target 9 panics by
-/// name.
-pub(crate) fn projection(light: &frame_scene::Light) -> ([u32; PROJECTION_DWORDS], (u32, u32)) {
+/// the block of a light it shadows; a block it lacks or a size outside
+/// target 9 is the light's gap (`Err`, the reason), not drawn.
+pub(crate) fn projection(light: &frame_scene::Light) -> Result<([u32; PROJECTION_DWORDS], (u32, u32)), &'static str> {
     let p = light
         .candidate
         .as_ref()
         .and_then(|c| c.constants.as_ref())
         .and_then(|v| v.projection.as_ref())
-        .unwrap_or_else(|| panic!("one_frame: light {:#x} shadow projection", light.handle));
+        .ok_or("a shadowed light without its shadow projection")?;
     let rows = std::array::from_fn(|n| p.rows[n / 4][n % 4]);
-    let size = map_size(p.size).unwrap_or_else(|| {
-        unimplemented!(
-            "lights: light {:#x} shadow map of {:?}, outside target 9",
-            light.handle,
-            p.size
-        )
-    });
-    (rows, size)
+    let size = map_size(p.size).ok_or("a light's shadow map outside target 9")?;
+    Ok((rows, size))
+}
+
+/// A stage's work that draws nothing: what a gap leaves.
+fn empty_work() -> StageWork {
+    StageWork::Encoded(ExternalEncoded { ranges: 0, draws: 0, passes: 0, commands: Box::new(|_: &mut wgpu::CommandEncoder| {}) })
 }
 
 /// A shadow map's size when it fits target 9.
@@ -330,15 +329,17 @@ impl Stage for Freeze {
                 .usage()
                 .contains(wgpu::TextureUsages::TEXTURE_BINDING)
         {
-            unimplemented!("lights: a light's shadow map whose depth does not read as bits");
+            render_bridge::gap::once("lights: a light's shadow map whose depth does not read as bits");
+            return empty_work();
         }
         let Some(size) = frozen_size(self.map, t.size)
             .filter(|&(w, h)| w <= source.width() && h <= source.height())
         else {
-            unimplemented!(
+            render_bridge::gap::once(format_args!(
                 "lights: a light's shadow map of {:?} outside target 9",
                 self.map
-            );
+            ));
+            return empty_work();
         };
         let out = gfx::depth_bits::DepthBits::output(&t.device, size);
         self.frozen.put(SampledMap {

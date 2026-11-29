@@ -10,7 +10,8 @@
 //! set's load and waits on the guest's thread until each is resident: the
 //! loading screen's last frame stays up, and no game tick or game view
 //! runs before the sets are in. A game view that finds a set still not
-//! resident after that is a fault, which [`not_resident`] stops by name.
+//! resident after that is a gap, which [`not_resident`] logs once by name
+//! and the stage draws as nothing.
 //!
 //! A map load [`finish`] did not wait on (a snapshot restore resets the
 //! native state with no activation, a live edit reloads the BSP) keeps
@@ -75,12 +76,13 @@ pub fn loaded() -> bool {
 }
 
 /// A stage that had work in this frame and found its set not resident.
-/// After the map load [`finish`] waited for, that is a fault: it stops the
-/// frame by name. Before (a load [`finish`] did not wait on), the frame is
-/// held back (`crate::frame_wait::hold`).
+/// After the map load [`finish`] waited for, that is a gap: logged once by
+/// name, and the caller draws nothing. Before (a load [`finish`] did not
+/// wait on), the frame is held back (`crate::frame_wait::hold`).
 pub fn not_resident(stage: &'static str, what: impl std::fmt::Display) {
     if loaded() {
-        panic!("one_frame: {stage}: {what} not resident after the map load");
+        crate::gap::once(format_args!("one_frame: {stage}: {what} not resident after the map load"));
+        return;
     }
     crate::frame_wait::hold(stage);
 }
@@ -222,19 +224,17 @@ mod tests {
     }
 
     /// After a map load the wait covered, a set not resident in a game
-    /// view stops the frame by name. A later map or BSP load (another
+    /// view is a gap, logged once by name. A later map or BSP load (another
     /// generation) is not that load: its stages hold instead.
     #[test]
-    fn not_resident_after_the_load_is_a_panic() {
+    fn not_resident_after_the_load_is_a_gap() {
         let key = (generation(), bsp_generation());
         *LOADED.lock().unwrap() = Some(key);
         assert!(loaded());
-        let stopped = std::panic::catch_unwind(|| not_resident("objects", "the object models"));
-        let why = stopped.expect_err("a stage not resident after the map load stops");
-        let why = why.downcast_ref::<String>().cloned().unwrap_or_default();
+        not_resident("objects", "the object models");
         assert!(
-            why.contains("objects: the object models not resident after the map load"),
-            "{why}"
+            !crate::gap::once("one_frame: objects: the object models not resident after the map load"),
+            "logged"
         );
         *LOADED.lock().unwrap() = Some((key.0, key.1.wrapping_add(1)));
         assert!(!loaded(), "a BSP load the wait did not cover");

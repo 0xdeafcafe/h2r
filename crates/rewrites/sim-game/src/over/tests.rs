@@ -205,3 +205,25 @@ fn the_state_round_trips() {
     let bytes = w.finish();
     assert_eq!(State::read(&mut Reader::new(&bytes)), Ok(s));
 }
+
+#[test]
+fn the_last_rounds_end_finishes_the_game_once_with_its_countdown_unfaded() {
+    let mut s = State { faded: 1, ..State::default() };
+    s.finish_last(30, 2.5);
+    assert_eq!((s.finished, s.after, s.faded), (1, 75, 0));
+    // `fistp` rounds to nearest even: 30 * 0.075 = 2.25 -> 2, 30 * 0.25 = 7.5 -> 8.
+    let mut s = State::default();
+    s.finish_last(30, 0.075);
+    assert_eq!(s.after, 2);
+    let mut s = State::default();
+    s.finish_last(30, 0.25);
+    assert_eq!(s.after, 8);
+    // A game already over keeps its countdown and its fade.
+    let mut s = State { finished: 1, after: 9, faded: 1, ..State::default() };
+    s.finish_last(30, 2.5);
+    assert_eq!((s.after, s.faded), (9, 1));
+    // The rate is a signed half-word.
+    let mut s = State::default();
+    s.finish_last(-2, 3.0);
+    assert_eq!(s.after, -6);
+}

@@ -992,11 +992,8 @@ pub(crate) mod tests {
 
     /// A light draws in the game view, which gives all of `c[0..17]`:
     /// the window mapping compiles, and a relative read based in the
-    /// view's block panics at load, named.
+    /// view's block is refused at load, named.
     #[test]
-    #[should_panic(
-        expected = "lights: vertex program reads c[a0.x + 2], inside the view's constants"
-    )]
     fn a_light_program_is_given_the_game_views_registers() {
         use shaders::vsh::encode::{Inst, Operand as O, program};
         use shaders::vsh::{MacOp, OutReg};
@@ -1014,7 +1011,8 @@ pub(crate) mod tests {
             // Refusals for other reasons are not this check's.
             let _ = compile_light(&sphere_look(), &reads(O::c(c)));
         }
-        let _ = compile_light(&sphere_look(), &reads(O::c_rel(2)));
+        let why = compile_light(&sphere_look(), &reads(O::c_rel(2))).err().expect("refused");
+        assert!(why.contains("lights: vertex program reads c[a0.x + 2], inside the view's constants"), "{why}");
     }
 
     #[test]

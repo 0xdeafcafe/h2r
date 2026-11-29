@@ -15,17 +15,19 @@
 # callee per row. Rows 19 and 21 are `World` rows with a callee each: the
 # AI's notice `0x1c9830` (reads the game store, writes the AI's) and the end
 # fade `0x188cd0` (writes the sound classes). Row 15, the effects, declares
-# 17: the alive test's, the cull's and the delete's guest functions and the
-# event clock `0x1792b0` (`engine::effects_seam::rows`); 12 name the
-# objects, 13 the effects and 2 the RNG. Row 16, the lights, declares
+# 13: the alive test's, the cull's and the delete's guest functions and the
+# event clock `0x1792b0` (`engine::effects_seam::rows`; the cluster and seen
+# tests are `sim_effects::visibility` and the delete's salt check is
+# `sim_effects::attachment`); 11 name the objects, 9 the effects and 2 the
+# RNG. Row 16, the lights, declares
 # thirteen: the link `0xc2d00` (reads lights and objects, writes lights), the
 # list removal `0x1cae40` (reads and writes lights), and six callees that
 # read objects (the owner's function value, source, root, two tests and the
 # source function) beside five that read no store. Rows 1 and 18, the
-# players, declare 15 and 16 (`engine::players_seam::calls`), each reading the
-# players, the objects and the stream: 31 lines for each of the three. Rows 6,
+# players, declare 15 and 13 (`engine::players_seam::calls`), each reading the
+# players, the objects and the stream: 28 lines for each of the three. Rows 6,
 # 7, 17 and 22 declare the engine's update `0x15c150`, the results' two calls,
-# the round's fourteen leaves and the engine's state virtual, and the
+# the round's seven leaves and the engine's state virtual, and the
 # policy's AI blocker, eight safety queries and retail's save `0x12b790`
 # (which reads every store). The envelope
 # (`engine::sim_tick::ENVELOPE`, outside `SYSTEMS`) declares three callees:
@@ -70,17 +72,17 @@ input = 0
 seats = 0
 
 [callout_rows]
-rng = 34
-objects = 60
+rng = 31
+objects = 55
 physics = 1
 anim = 1
-players = 39
+players = 33
 sound = 2
-effects = 15
+effects = 11
 ai = 3
 scripts = 1
 ext = 3
 lights = 3
-game = 28
+game = 21
 input = 2
 seats = 1
