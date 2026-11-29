@@ -32,7 +32,6 @@
 //! | `1faf30` | `eax` block | |
 //! | `ba1d0` | `eax` object, `ecx` `&frame`, stack: 0 | the frame |
 //! | `e4d90` | `edx` 2, stack: object, kind, float | |
-//! | `10f820` | `eax` object | `al` |
 //! | the marker transforms | `eax` body, `ebx` `&buffer`, `cl` 0, `esi` matrices, stack: object, name, 1 | `ax`; the buffer |
 //! | `cba50` | `eax` object, stack: `&aim`, 0 | the aim |
 //! | `de080` | `esi` node, `edx` `&aim`, `ecx` `&A`, `edi` `&B` | the frames |
@@ -111,7 +110,6 @@ const TIMER_NOTICE: u32 = 0x0010_f430;
 const TIMER_UNWAKE: u32 = 0x000b_fa40;
 const TIMER_STATE_TWO: u32 = 0x001f_af30;
 const FALL_IMPACT: u32 = 0x000e_4d90;
-const LOOK_BLOCKED: u32 = 0x0010_f820;
 const LOOK_BASIS: u32 = 0x000d_e080;
 const CROUCH_RATE: u32 = 0x0025_aad0;
 const SUPPORT_VELOCITY: u32 = 0x0010_9e00;
@@ -349,9 +347,6 @@ impl BipedHost for BipedCalls {
     async fn fall_impact(&mut self, object: u32, kind: u32, weight: u32) {
         let g = GuestCall::new(FALL_IMPACT).edx(2).args([object, kind, weight]);
         self.go("biped fall impact e4d90", g).await;
-    }
-    async fn look_blocked(&mut self, object: u32) -> bool {
-        self.go("biped look gate 10f820", GuestCall::new(LOOK_BLOCKED).eax(object)).await.eax as u8 != 0
     }
     async fn look_marker(&mut self, object: u32, body: u32, matrices: u32, name: u32, position: [u32; 3]) -> (bool, [u32; 3]) {
         let s = self.scratch(0x70);
@@ -623,7 +618,6 @@ const CALLS: &[u32] = &[
     TIMER_STATE_TWO,
     FALL_IMPACT,
     points::OBJECT_ROOT_VELOCITY.base,
-    LOOK_BLOCKED,
     LOOK_BASIS,
     points::SIM_MARKER_TRANSFORMS.base,
     points::UNIT_CLAMP_DIRECTION.base,

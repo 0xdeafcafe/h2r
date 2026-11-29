@@ -356,6 +356,20 @@ fn world(mem: &mut FlatMemory, r: &mut Rng) {
     put(mem, 0x0055_e70c, r.next());
 }
 
+/// The look gate's record `10f820` reads, `REC` bytes into the body: two
+/// entries of a link, an index, flags and a state, each free or not at
+/// random (a gate that holds the look is the usual answer), and the word at
+/// `+33e` that points at it.
+fn dress_look_gate(mem: &mut FlatMemory, r: &mut Rng, body: u32, rec: u32) {
+    put8(mem, body + 0x33e, &(rec as u16).to_le_bytes());
+    for entry in [0x9cu32, 0xbc] {
+        put(mem, body + rec + entry, r.pick(&[NONE, 5, 5, 5]));
+        put8(mem, body + rec + entry + 6, &(r.pick(&[0xffff, 3, 3, 3]) as u16).to_le_bytes());
+        put8(mem, body + rec + entry + 0x12, &[r.pick(&[0, 1, 1, 3]) as u8]);
+        put8(mem, body + rec + entry + 0x11, &[r.pick(&[0, 0, 1, 8, 9]) as u8]);
+    }
+}
+
 /// The image's own string ids, read from the instructions that hold them
 /// (the operand addresses the typed bodies read).
 const IMMS: [u32; 37] = [
@@ -885,7 +899,8 @@ mod biped {
         }
     }
 
-    /// The look update `de190`: the gate, the markers, the clamp and the
+    /// The look update `de190`: the gate (`10f820`) runs lifted on one side and
+    /// typed on the other; the markers, the clamp and the
     /// basis are stubs that write what the real callees write.
     mod look {
         use super::*;
@@ -896,7 +911,6 @@ mod biped {
             let marker = guest_layout::points::SIM_MARKER_TRANSFORMS.base;
             let clamp = guest_layout::points::UNIT_CLAMP_DIRECTION.base;
             vec![
-                Callee { target: 0x10f820, args: 0, regs: &[EAX], masks: &[], reads: &[] },
                 // The buffer pointer and `cl` are not compared: the frame
                 // sits at a different place on each side.
                 // `b8d30` takes the object, name and capacity on the stack
@@ -953,6 +967,7 @@ mod biped {
                 let b = UNIT_BODY;
                 put(&mut mem, b + 0x13c, r.pick(&[NONE, 7, 7, 7]));
                 put8(&mut mem, b + 0x116, &(MATRICES as u16).to_le_bytes());
+                dress_look_gate(&mut mem, &mut r, b, 0x700);
                 for i in 0..3 {
                     put(&mut mem, b + MATRICES + 0x28 + 4 * i, r.float());
                     put(&mut mem, b + 0x168 + 4 * i, r.float());
@@ -1046,7 +1061,6 @@ mod biped {
                 c(0xba1d0, 1, &[EAX], &[], &[]),
                 c(0xe4d90, 3, &[EDX], &[], &[]),
                 // The look update.
-                c(0x10f820, 0, &[EAX], &[], &[]),
                 // `b8d30` overwrites `eax` and `esi` before reading them,
                 // and at its second call the lifted `eax` is the first
                 // call's answer: no register is compared (as in the look
@@ -1178,6 +1192,7 @@ mod biped {
             // The look: the gate word, the matrices and the aim history.
             put(mem, b + 0x13c, r.pick(&[NONE, 7, 7, 7]));
             put8(mem, b + 0x116, &(MATRICES as u16).to_le_bytes());
+            dress_look_gate(mem, r, b, 0x700);
             for i in 0..3 {
                 put(mem, b + MATRICES + 0x28 + 4 * i, r.float());
                 put(mem, b + 0x168 + 4 * i, r.float());

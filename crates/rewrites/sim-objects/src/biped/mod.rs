@@ -116,8 +116,6 @@ pub trait BipedHost {
     /// `e4d90`: `edx` 2, stack: the object, a kind, a float.
     async fn fall_impact(&mut self, object: u32, kind: u32, weight: u32);
 
-    /// `10f820`: `eax` the object; whether the look is held.
-    async fn look_blocked(&mut self, object: u32) -> bool;
     /// `SIM_MARKER_TRANSFORMS`: `eax` the body, `ebx` a buffer whose words
     /// `+60..+6c` are `position` before and after, `ecx` 0, `esi` the node
     /// matrices, stack: the object, the marker name, 1; whether `ax` found
@@ -338,9 +336,6 @@ pub(crate) mod fake {
         }
         async fn fall_impact(&mut self, object: u32, kind: u32, weight: u32) {
             self.log.push(format!("fall_impact({object:#x}, {kind}, {weight:#x})"));
-        }
-        async fn look_blocked(&mut self, _: u32) -> bool {
-            false
         }
         async fn look_marker(&mut self, _: u32, _: u32, _: u32, _: u32, position: [u32; 3]) -> (bool, [u32; 3]) {
             (true, position)
