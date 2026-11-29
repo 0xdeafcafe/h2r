@@ -121,6 +121,7 @@ fn a_skin_that_cannot_be_built_stops_by_name() {
     let lacking = package(&[("skins/wide.yaml", skin_text(None, "ui\\nowhere", NAME))]);
     let e = build_map(&base, &[lacking], &target()).unwrap_err();
     assert!(e.contains("no skin tag ui\\nowhere"), "{e}");
-    let taken = package(&[("skins/wide.yaml", skin_text(None, "ui\\skin", "ui\\frame"))]);
+    // (`ui\\frame` is a bitmap: a name is taken per group.)
+    let taken = package(&[("skins/wide.yaml", skin_text(None, "ui\\skin", "ui\\skin"))]);
     assert!(build_map(&base, &[taken], &target()).is_err());
 }
