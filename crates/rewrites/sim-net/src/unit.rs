@@ -273,7 +273,7 @@ pub struct Decoded {
 
 /// A 6- or 7-bit float: 0 is 0, the top value (`top`) is 1, between
 /// `v * inv` (the term `(top - v) * 0` retail adds first is 0).
-fn small_float(v: u32, top: u32, inv: f32) -> f32 {
+pub(crate) fn small_float(v: u32, top: u32, inv: f32) -> f32 {
     if v == 0 {
         0.0
     } else if v >= top {

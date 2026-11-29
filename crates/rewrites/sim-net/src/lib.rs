@@ -20,6 +20,8 @@ pub mod limits;
 pub mod modes;
 pub mod player;
 pub mod priority;
+pub mod aim;
+pub mod kinds;
 pub mod object;
 pub mod quantize;
 pub(crate) mod quantize_tables;
