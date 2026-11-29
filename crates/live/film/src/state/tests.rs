@@ -176,3 +176,20 @@ fn a_damaged_block_is_refused_by_name() {
     longer.push(0);
     assert!(decode_block(&longer).is_err());
 }
+
+#[test]
+fn a_held_frame_repeats_the_one_before_even_across_blocks() {
+    let mut enc = BlockEncoder::new();
+    enc.push(&frame(1)).unwrap();
+    enc.push_held(2).unwrap();
+    assert!(enc.push_held(4).is_err(), "a tick skipped");
+    let first = decode_block(&enc.finish().unwrap()).unwrap();
+    let mut expected = frame(1).quantised();
+    expected.tick = 2;
+    assert_eq!(first[1], expected);
+    // The next block starts held: a keyframe of the same state.
+    enc.push_held(3).unwrap();
+    let next = decode_block(&enc.finish().unwrap()).unwrap();
+    expected.tick = 3;
+    assert_eq!(next, vec![expected]);
+}

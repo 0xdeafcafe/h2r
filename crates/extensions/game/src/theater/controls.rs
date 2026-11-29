@@ -84,6 +84,8 @@ impl Session {
             let _: Empty = params(p)?;
             Ok(serde_json::json!(session.status()))
         });
+        let session = self.clone();
+        a.add_method(api::STATE_TRACK, Access::Read, move |p| session.state_track(params(p)?));
         if !self.replaying {
             return;
         }

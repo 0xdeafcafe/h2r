@@ -1015,9 +1015,36 @@ impl BlockEncoder {
         out.extend_from_slice(&self.first.to_le_bytes());
         out.extend_from_slice(&self.count.to_le_bytes());
         out.append(&mut self.body);
+        // The state stays: a held frame after the block ([`BlockEncoder::push_held`])
+        // keys the next block from it.
         self.count = 0;
-        self.state = State::default();
         Some(out)
+    }
+
+    /// The frame of tick `tick`, the tick after the last, holding the last
+    /// frame's objects and players, with no events or starts: a tick whose
+    /// state could not be read. At a block's start it is a keyframe of
+    /// that state; with no frame before, an empty one.
+    pub fn push_held(&mut self, tick: u32) -> Result<()> {
+        if self.count == 0 {
+            let held = Frame {
+                tick,
+                objects: self.state.objects.iter().map(|(&id, q)| q.object(id)).collect(),
+                players: self.state.players.iter().map(|(&id, q)| q.player(id)).collect(),
+                ..Default::default()
+            };
+            return self.push(&held);
+        }
+        ensure!(!self.is_full(), "a state block holds at most {BLOCK_TICKS} frames");
+        ensure!(
+            tick == self.first + self.count,
+            "state frame for tick {tick} follows tick {}",
+            self.first + self.count - 1
+        );
+        // No object or player removed or changed; no event or start.
+        self.body.extend_from_slice(&[0; 7]);
+        self.count += 1;
+        Ok(())
     }
 }
 
