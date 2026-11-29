@@ -64,12 +64,30 @@ impl GfxContext {
         Ok(Self { instance, adapter, device, queue, caps: Capabilities::from_features(features) })
     }
 
+    /// The web build's context and surface, on a Web Worker's
+    /// `OffscreenCanvas` (docs/runtime/wasm32-port.md, `gfx`): the WebGPU
+    /// instance ([`web_instance`]), an adapter that can present to the
+    /// canvas and its device, all awaited on the browser's event loop, as
+    /// `play-web`'s `start` makes its own. Hand the surface to
+    /// [`Presenter::new`](crate::Presenter::new) at the canvas's size.
+    #[cfg(target_arch = "wasm32")]
+    pub async fn for_offscreen_canvas(
+        canvas: web_sys::OffscreenCanvas,
+    ) -> Result<(Self, wgpu::Surface<'static>), GfxError> {
+        let instance = web_instance().await;
+        let surface = instance.create_surface(wgpu::SurfaceTarget::OffscreenCanvas(canvas))?;
+        let ctx = Self::new(instance, Some(&surface)).await?;
+        Ok((ctx, surface))
+    }
+
     /// Headless context (no surface), blocking. Every headless context in a
     /// process shares one wgpu instance: `wgpu::Device` equality compares
     /// the id within the instance's registry, so devices from separate
     /// instances can compare equal (both `(0, 1)`), and the per-device
     /// caches keyed by `Device` (`native_render::frame_graph::sun`) would
-    /// hand one test's layouts to another's device.
+    /// hand one test's layouts to another's device. Not on wasm32, where
+    /// nothing may block: await [`new`](Self::new) there.
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn headless() -> Result<Self, GfxError> {
         static SHARED: std::sync::OnceLock<wgpu::Instance> = std::sync::OnceLock::new();
         pollster::block_on(Self::new(SHARED.get_or_init(instance).clone(), None))
@@ -124,11 +142,15 @@ impl GpuHost {
 }
 
 /// The wgpu instance for `host`: `WGPU_BACKEND` when set and the host reads
-/// it, else [`GpuHost::backends`].
+/// it, else [`GpuHost::backends`]. On wasm32 the browser's WebGPU whatever
+/// `host` names; `web_instance` also checks that the browser has it.
 pub fn instance_for(host: GpuHost) -> wgpu::Instance {
     let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
     let from_env = if host.reads_env() { wgpu::Backends::from_env() } else { None };
     desc.backends = from_env.unwrap_or_else(|| host.backends());
+    if cfg!(target_arch = "wasm32") {
+        desc.backends = wgpu::Backends::BROWSER_WEBGPU;
+    }
     if host == GpuHost::WindowsApp {
         // The swap chain kind and whether acquire waits on DXGI's frame
         // latency object, once (the Xbox's frame pacing, docs/runtime/xbox.md).
@@ -144,6 +166,17 @@ pub fn instance_for(host: GpuHost) -> wgpu::Instance {
 /// test starts from: [`instance_for`] the [`GpuHost::DESKTOP`] host.
 pub fn instance() -> wgpu::Instance {
     instance_for(GpuHost::DESKTOP)
+}
+
+/// The web build's wgpu instance: the browser's WebGPU, or no backend
+/// (so the adapter request fails with [`GfxError::Adapter`]) when the
+/// browser has none. Asynchronous: the check asks the browser for an
+/// adapter.
+#[cfg(target_arch = "wasm32")]
+pub async fn web_instance() -> wgpu::Instance {
+    let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
+    desc.backends = wgpu::Backends::BROWSER_WEBGPU;
+    wgpu::util::new_instance_with_webgpu_detection(desc).await
 }
 
 #[cfg(test)]

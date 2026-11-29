@@ -8,7 +8,7 @@ license.workspace = true
 [features]
 default = ["gpu"]
 # Retail formats, texture decoding, state and vertex declarations are CPU-only.
-gpu = ["dep:wgpu", "dep:bytemuck", "dep:pollster", "dep:hashbrown", "dep:timeline", "mem-watch/gpu"]
+gpu = ["dep:wgpu", "dep:bytemuck", "dep:pollster", "dep:hashbrown", "dep:timeline", "mem-watch/gpu", "dep:web-sys"]
 
 [dependencies]
 mem-watch.workspace = true
@@ -34,6 +34,15 @@ thiserror.workspace = true
 serde_json.workspace = true
 # Pipeline-creation spans (docs/perf/profiling.md); no dependencies of its own.
 timeline = { path = "../../runtime/timeline", optional = true }
+
+# The web GPU path (docs/runtime/wasm32-port.md, `gfx`): wgpu's `webgpu`
+# backend on a worker's OffscreenCanvas. `fragile-send-sync-non-atomic-wasm`
+# makes the WebGPU handles `Send + Sync` on wasm32 without atomics, where
+# only one thread exists, so the caches and `compile::Pending` keep their
+# host bounds.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wgpu = { version = "30", features = ["serde", "fragile-send-sync-non-atomic-wasm"], optional = true }
+web-sys = { version = "0.3.107", default-features = false, features = ["OffscreenCanvas"], optional = true }
 
 [lints]
 workspace = true
