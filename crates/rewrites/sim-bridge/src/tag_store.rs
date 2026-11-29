@@ -1,0 +1,54 @@
+//! The process-wide typed tag store over guest memory
+//! (docs/engine/tag-store.md).
+//!
+//! One [`TagStore`] holds the records the simulation reads from tags. It
+//! reads through [`GuestTags`] (the tag index at `[0x4e3b44]`), is dropped
+//! whenever `sim_core::epoch::SIM` moves (map load, revert, restore,
+//! snapshot load) and decodes one tag again when the editor writes it
+//! ([`written`], from `game::hot_glue`).
+
+use guest_layout::entry::Cx;
+use guest_layout::{Datum, GuestMemory};
+use sim_objects::defs::GuestTags;
+use sim_tags::{Record, TagStore};
+use std::sync::{Arc, Mutex};
+
+static STORE: Mutex<TagStore> = Mutex::new(TagStore::new());
+
+/// The `T` record of `tag`, decoded now if this epoch has not seen it.
+/// `None` when the tag does not resolve or is not of `T`'s group; the
+/// caller names which tag it expected.
+///
+/// A fault while decoding is a bug in a definition or in the map, so it
+/// panics with the tag and the fault rather than answering a default.
+pub fn record<T: Record>(cx: &Cx, tag: Datum) -> Option<Arc<T>> {
+    cx.read(|m| record_in::<T>(m, tag))
+}
+
+/// [`record`] over a memory already held.
+pub fn record_in<T: Record>(m: &dyn GuestMemory, tag: Datum) -> Option<Arc<T>> {
+    let mut store = STORE.lock().unwrap_or_else(|e| e.into_inner());
+    store
+        .get::<T>(&GuestTags(m), &sim_core::epoch::SIM, tag.raw())
+        .unwrap_or_else(|e| panic!("tags: {:#010x} did not decode: {e:?}", tag.raw()))
+}
+
+/// Decode the simulation's groups now, for the start of a map: what an
+/// eager load costs once instead of at the first tick that reads each.
+pub fn load_all(m: &dyn GuestMemory) -> usize {
+    let mut store = STORE.lock().unwrap_or_else(|e| e.into_inner());
+    store
+        .load_all(&GuestTags(m), &sim_core::epoch::SIM, sim_tags::generated::SIM_GROUPS)
+        .unwrap_or_else(|e| panic!("tags: a simulation tag did not decode: {e:?}"))
+}
+
+/// A tag's bytes changed (`hot_tags::TagWrite`, after `edit.set` or a
+/// revert): decode it again from the guest.
+pub fn written(m: &dyn GuestMemory, tag: u32) {
+    let mut store = STORE.lock().unwrap_or_else(|e| e.into_inner());
+    if let Err(e) = store.written(&GuestTags(m), &sim_core::epoch::SIM, tag) {
+        // Drop it: the next read decodes from the guest and names the fault.
+        store.clear();
+        logging::info!(target: "tags", "tag {tag:#010x} did not decode after a write ({e:?}); the store is dropped");
+    }
+}

@@ -58,6 +58,7 @@ sim-players = { path = "crates/rewrites/sim-players" }
 sim-game = { path = "crates/rewrites/sim-game" }
 sim-sound = { path = "crates/rewrites/sim-sound" }
 sim-state = { path = "crates/rewrites/sim-state" }
+sim-tags = { path = "crates/rewrites/sim-tags" }
 sim-world = { path = "crates/rewrites/sim-world" }
 x87 = { path = "crates/recompiler/x87" }
 kernel = { path = "crates/runtime/kernel" }

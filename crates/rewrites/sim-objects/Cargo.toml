@@ -11,6 +11,9 @@ description = "The object update in Rust: typed views over the object pool, the 
 guest-layout = { path = "../../hooking/guest-layout" }
 # Float rules, lanes and the epoch derived state is keyed by.
 sim-core.workspace = true
+# The typed tag store `DefTable` reads definitions through
+# (docs/engine/tag-store.md).
+sim-tags.workspace = true
 # The slot pool, section kinds and save format the object table is held in.
 sim-world.workspace = true
 # The x87 model: the movement's trig and double-rounded sums and the

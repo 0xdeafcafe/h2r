@@ -28,6 +28,9 @@ Commands:
   check      the desktop and host cargo checks, the crate rules, the crate
              table, and the docs check on changed docs
   affected   print the packages a branch can have changed, one per line
+  tags-gen   write the typed tag structs `sim-tags` reads through
+             (crates/rewrites/sim-tags/src/generated.rs) from the tag
+             definitions; `--check` only says whether the file is stale
 
 Options:
   --base <rev>       compare against the merge base with <rev> (default origin/master)
@@ -42,6 +45,7 @@ Options:
                      (e.g. 'test(mailbox)'); no doctests, no ledger
   --failed           test: only the tests that failed in the last run, in
                      their packages (from its JUnit report)
+  --check            tags-gen: say whether the generated file is stale; write nothing
 ";
 
 #[derive(Debug, Clone, PartialEq)]
@@ -57,6 +61,7 @@ struct Opts {
     dry_run: bool,
     filter: Option<String>,
     failed: bool,
+    check: bool,
 }
 
 fn parse_args(args: &[String]) -> Result<Opts> {
@@ -72,6 +77,7 @@ fn parse_args(args: &[String]) -> Result<Opts> {
         dry_run: false,
         filter: None,
         failed: false,
+        check: false,
     };
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -97,6 +103,7 @@ fn parse_args(args: &[String]) -> Result<Opts> {
             "--why" => o.why = true,
             "-E" | "--filter" => o.filter = Some(value("--filter")?),
             "--failed" => o.failed = true,
+            "--check" => o.check = true,
             "--dry-run" | "-n" => o.dry_run = true,
             "-h" | "--help" | "help" => o.command = "help".into(),
             f if f.starts_with('-') => bail!("unknown option {f}\n\n{USAGE}"),
@@ -133,6 +140,7 @@ fn run(o: &Opts) -> Result<bool> {
         "test" => cmd_test(&ws, o),
         "check" => cmd_check(&ws, o),
         "affected" => cmd_affected(&ws, o),
+        "tags-gen" => cmd_tags_gen(&ws, o),
         c => bail!("unknown command {c}\n\n{USAGE}"),
     }
 }
@@ -205,6 +213,19 @@ fn describe(ws: &Workspace, o: &Opts, sel: &Selection) {
             shown.join(", ")
         );
     }
+}
+
+/// Generate `sim-tags`'s structs from the definitions: `tags`'s `tags_gen`
+/// example (docs/engine/tag-store.md). With `--check`, only check the file.
+fn cmd_tags_gen(ws: &Workspace, o: &Opts) -> Result<bool> {
+    let file = ws.root.join("crates/rewrites/sim-tags/src/generated.rs");
+    let mut c = proc::cargo(&ws.root);
+    c.args(["run", "--locked", "-q", "-p", "tags", "--example", "tags_gen", "--"]);
+    if o.check {
+        c.arg("--check");
+    }
+    c.arg(&file);
+    proc::run(&mut c)
 }
 
 fn cmd_affected(ws: &Workspace, o: &Opts) -> Result<bool> {

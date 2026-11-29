@@ -1,0 +1,13 @@
+# The ratchet on raw tag reads (docs/engine/tag-store.md, "Ratchet"): the
+# lines per crate under crates/rewrites/<crate>/src that call `tag_data(`,
+# the helper that returns a tag's address in guest memory for the caller to
+# add an offset to. A read moves to the typed store (`sim_tags::TagStore`)
+# and the number here falls; it never rises. Lower the line when the count
+# drops. A crate not listed has none.
+[sites]
+engine = 28
+native-render = 5
+render-bridge = 18
+scene-extract = 1
+sim-bridge = 4
+sim-objects = 17

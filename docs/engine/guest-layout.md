@@ -32,6 +32,11 @@ still adds by hand), a getter per field generic over any `Mem`
 (`unit.player(m)?`), `get`/`set` with an `Off`, and `FIELDS`, which the
 crate's tests check for overlaps and bounds.
 
+`layout!` is for runtime structures: objects, players, globals. A tag
+definition is not a view: the simulation reads tags through the typed
+store, whose structs are generated from the definition files
+([tag-store.md](tag-store.md)).
+
 - **Memory.** `Mem` and `MemMut` are two byte methods, implemented for
   `dyn GuestMemory`, `FakeGuest` and `FlatMemory`; `MemFault` is
   `Fault`. Through a concrete memory a

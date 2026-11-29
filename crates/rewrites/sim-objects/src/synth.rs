@@ -3,7 +3,7 @@
 //! links and definition tags are whatever a test puts there.
 
 use guest_layout::object::header;
-use guest_layout::{DatumArray, Datum, FlatRam, MemMut, Object, ObjectDefinition, ObjectHeader, ObjectType, TagEntry, TagIndex};
+use guest_layout::{DatumArray, Datum, FlatRam, MemMut, Object, ObjectHeader, ObjectType, TagEntry, TagIndex};
 
 /// Where the synthetic memory starts: below every global the views read.
 pub const BASE: u32 = 0x004e_0000;
@@ -143,17 +143,29 @@ impl Pool {
 
     /// A definition tag in slot `index` with salt `salt`: an entry whose
     /// datum is the tag's and whose data is a zeroed block with the given
-    /// bounds. Returns the tag datum and the data's view.
-    pub fn tag(&mut self, index: u16, salt: u16, radius: f32, offset: [f32; 3]) -> (Datum, ObjectDefinition) {
+    /// bounds (`Obje::bounding_radius` at `+0x4`, `bounding_offset` at
+    /// `+0x8`). Returns the tag datum and the data's address.
+    pub fn tag(&mut self, index: u16, salt: u16, radius: f32, offset: [f32; 3]) -> (Datum, u32) {
         assert!(index < TAGS);
         let datum = Datum(u32::from(salt) << 16 | u32::from(index));
         let entry = TagEntry::at(TAG_ENTRIES + TagEntry::SIZE * u32::from(index));
         let data = TAG_DATA + TAG_SIZE * u32::from(index);
         entry.set(&mut self.ram, TagEntry::DATUM, datum).unwrap();
         entry.set(&mut self.ram, TagEntry::ADDRESS, data).unwrap();
-        let d = ObjectDefinition::at(data);
-        d.set(&mut self.ram, ObjectDefinition::BOUNDING_RADIUS, radius).unwrap();
-        d.set(&mut self.ram, ObjectDefinition::BOUNDING_OFFSET, offset).unwrap();
-        (datum, d)
+        self.put_f32s(data + 4, &[radius]);
+        self.put_f32s(data + 8, &offset);
+        (datum, data)
+    }
+
+    /// Write floats at `at`.
+    pub fn put_f32s(&mut self, at: u32, v: &[f32]) {
+        for (k, f) in v.iter().enumerate() {
+            self.ram.write_bytes(at + 4 * k as u32, &f.to_le_bytes()).unwrap();
+        }
+    }
+
+    /// Write a 16-bit word at `at`.
+    pub fn put_u16(&mut self, at: u32, v: u16) {
+        self.ram.write_bytes(at, &v.to_le_bytes()).unwrap();
     }
 }

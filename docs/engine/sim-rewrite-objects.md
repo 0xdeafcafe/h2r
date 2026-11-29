@@ -369,7 +369,7 @@ disagree).
 
 What `sim_objects::defs::Def` holds today is the bounds (`tag`, `flags`,
 `bounding_radius`, `bounding_offset`, `dynamic_scale`, `dynamic_offset`,
-read through `guest_layout::ObjectDefinition`). The rest of this shape
+read through the typed tag store, `sim_tags::generated::Obje`: [tag-store.md](tag-store.md)). The rest of this shape
 arrives with the slices whose kernels read it:
 
 ```rust
@@ -387,7 +387,7 @@ pub struct Def {                    // ~96 bytes plus slices
     pub attachments: Box<[Attachment]>, // +94, stride 18
     pub nodes: u16, pub node_parents: Box<[i16]>, // from the model
 }
-pub struct DefTable { by_tag_index: Vec<u32 /* 0 = absent, else index + 1 */>, defs: Vec<Def>, epoch: Option<u64> }
+pub struct DefTable { store: sim_tags::TagStore }  // docs/engine/tag-store.md
 ```
 
 Keyed by tag datum index (an entry also keeps the full datum, so a reused
@@ -397,7 +397,7 @@ the VFS, so their tags are in memory before any object exists, and lazy
 building sees them. The one writer of tag data after load is a hot tag
 edit (`edit.set`, `edit.revert`, `crates/extensions/hot-tags`), which
 retail sees at its next read; the slice that gives `DefTable` its first
-runtime reader also bumps the epoch on every such edit. The descriptor
+runtime reader calls `DefTable::written` on every such edit ([tag-store.md](tag-store.md), "Invalidation"). The descriptor
 slots in the type table are image constants and are read from guest
 memory once per process.
 

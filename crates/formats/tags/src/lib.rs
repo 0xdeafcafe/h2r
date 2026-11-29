@@ -29,6 +29,9 @@ pub mod ui_levels;
 /// Typed tag definitions: every field named or an explicit unknown span;
 /// see `docs/formats/tag-definitions.md`.
 pub mod defs;
+/// Typed Rust structs generated from the definitions, for `sim-tags`
+/// (`docs/engine/tag-store.md`).
+pub mod rustgen;
 /// Tag layout schemas inferred from retail maps; relocation of any tag.
 pub mod schema;
 /// Every group's fields, labelled and typed, for editors: the schema's

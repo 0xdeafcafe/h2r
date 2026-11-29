@@ -162,6 +162,9 @@ pub struct FieldDef {
     pub axes: Vec<String>,
     /// `view=<word>`: how a rich editor shows the field.
     pub view: Option<FieldView>,
+    /// `runtime=1`: the game writes this field while it plays, so a decoded
+    /// copy of the tag (docs/engine/tag-store.md) must not hold it.
+    pub runtime: bool,
 }
 
 /// A field's type.
@@ -668,6 +671,11 @@ impl Defs {
                 unit,
                 axes,
                 view,
+                runtime: match params.get("runtime").map(String::as_str) {
+                    None => false,
+                    Some("1") => true,
+                    Some(w) => return Err(err(format!("runtime={w}: write runtime=1"))),
+                },
             });
         }
         Ok(out)
@@ -968,6 +976,9 @@ impl StructDef {
             }
             if let Some(a) = f.applies {
                 let _ = write!(out, " applies={a}");
+            }
+            if f.runtime {
+                out.push_str(" runtime=1");
             }
             if let Some(d) = &f.default {
                 let _ = write!(out, " default={d}");

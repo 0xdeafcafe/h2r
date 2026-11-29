@@ -307,6 +307,8 @@ const BITM: u32 = u32::from_be_bytes(*b"bitm");
 ///
 /// * every tag: `native_edits::Edit::Tag`, for the native copies (a
 ///   `shad`, `stem`, `spas` or `vrtx` is queued as `Edit::Shader`, R10);
+/// * every tag: `sim_bridge::tag_store::written`, the simulation's typed copy
+///   (docs/engine/tag-store.md);
 /// * `jmad`: the clip store drops the graph's animation records, including
 ///   a previous array displaced by a move or revert;
 /// * `nhdt`: the HUD kit copies the edited widget records again;
@@ -317,6 +319,8 @@ const BITM: u32 = u32::from_be_bytes(*b"bitm");
 fn tag_written(g: &mut runtime::Guest, n: &hot_tags::TagWrite) {
     let group = n.group.as_u32();
     render_bridge::native_edits::push(render_bridge::native_edits::Edit::Tag { group, tag: n.tag });
+    // The simulation's typed copy of the tag (docs/engine/tag-store.md).
+    sim_bridge::tag_store::written(&*g, n.tag);
     match group {
         JMAD => {
             for range in animation_clip_ranges(g, n) {

@@ -69,6 +69,7 @@ use guest_layout::entry::{Cx, EntryFuture, EntryResult, GuestCall, Ret};
 use guest_layout::{Datum, points};
 use hooks::Builder;
 use sim_objects::unit_update::{self, IdleLines, UnitHost};
+use sim_tags::generated::{Unit, Vehi, VehiSeats, Weap};
 use sim_objects::{ObjectCore, ObjectRecord, ObjectTable, UnitPart};
 
 use crate::callouts::{Scratch, call};
@@ -381,6 +382,23 @@ impl UnitCalls {
         self.u32_at(self.u32_at(TAGS).wrapping_add((datum.raw() & 0xffff) << 4).wrapping_add(8))
     }
 
+    /// The `T` record of definition `tag` from the typed tag store
+    /// (docs/engine/tag-store.md). A tag that is not a `T` stops by name.
+    fn record<T: sim_tags::Record>(&self, tag: Datum) -> std::sync::Arc<T> {
+        crate::tag_store::record::<T>(&self.cx, tag)
+            .unwrap_or_else(|| panic!("units: {:#010x} is not a {} tag", tag.raw(), std::any::type_name::<T>()))
+    }
+
+    /// Seat `seat` of the vehicle definition `vehicle`.
+    fn vehicle_seat(&self, vehicle: Datum, seat: i16) -> VehiSeats {
+        let v = self.record::<Vehi>(vehicle);
+        usize::try_from(seat)
+            .ok()
+            .and_then(|i| v.seats.get(i))
+            .cloned()
+            .unwrap_or_else(|| panic!("units: vehicle {:#010x} has no seat {seat}", vehicle.raw()))
+    }
+
     /// The three floats the pointer at `global` points at.
     fn vector(&self, global: u32) -> [f32; 3] {
         let at = self.u32_at(global);
@@ -438,9 +456,7 @@ impl UnitHost for UnitCalls {
         (self.seat_flags(vehicle, seat) >> 0xb) & 1 != 0
     }
     fn seat_flags(&self, vehicle: Datum, seat: i16) -> u32 {
-        let seats = self.u32_at(self.tag_data(vehicle).wrapping_add(0x1cc));
-        let at = seats.wrapping_add((i32::from(seat) as u32).wrapping_mul(0xb0));
-        self.u32_at(at)
+        self.vehicle_seat(vehicle, seat).flags
     }
     fn link_names(&self) -> [u32; 5] {
         std::array::from_fn(|n| self.u32_at(LINK_NAMES + 4 * n as u32))
@@ -458,7 +474,7 @@ impl UnitHost for UnitCalls {
         (self.u32_at(STANCE_NAMES.0), self.u32_at(STANCE_NAMES.1))
     }
     fn weapon_def_flags(&self, def: Datum) -> u32 {
-        self.u32_at(self.tag_data(def).wrapping_add(0x12c))
+        self.record::<Weap>(def).weapon_flags
     }
     fn delay_effect(&self) -> Datum {
         let record = self.u32_at(self.u32_at(DELAY_GLOBAL).wrapping_add(0x144));
@@ -502,13 +518,10 @@ impl UnitHost for UnitCalls {
         (self.f32_at(STEP_LOW), self.f32_at(STEP_HIGH))
     }
     fn unit_unpowered(&self, def: Datum) -> bool {
-        (self.u32_at(self.tag_data(def).wrapping_add(0xbc)) >> 0xb) & 1 != 0
+        (self.record::<Unit>(def).flags >> 0xb) & 1 != 0
     }
     fn powered_seats(&self, def: Datum) -> Vec<f32> {
-        let data = self.tag_data(def);
-        let count = self.u32_at(data.wrapping_add(0x1b8)) as i32;
-        let at = self.u32_at(data.wrapping_add(0x1bc));
-        (0..count.max(0) as u32).map(|n| self.f32_at(at.wrapping_add(n * 8))).collect()
+        self.record::<Unit>(def).powered_seats.iter().map(|s| s.driver_power_rise_time).collect()
     }
     fn game_mode(&self) -> u32 {
         self.u32_at(self.u32_at(GAME).wrapping_add(8))
@@ -560,7 +573,7 @@ impl UnitHost for UnitCalls {
         self.u32_at(self.u32_at(TIME).wrapping_add(8))
     }
     fn unit_def_flags(&self, def: Datum) -> u32 {
-        self.u32_at(self.tag_data(def).wrapping_add(0xbc))
+        self.record::<Unit>(def).flags
     }
     fn weapon_idle_lines(&self, def: Datum) -> IdleLines {
         let data = self.tag_data(def);
@@ -708,13 +721,14 @@ impl UnitHost for UnitCalls {
         found.then(|| std::array::from_fn(|k| self.f32_at(s.at(0x38 + 4 * k as u32))))
     }
     fn control_gains(&self, def: Datum) -> [f32; 5] {
-        let at = self.tag_data(def).wrapping_add(0xf0);
-        std::array::from_fn(|k| self.f32_at(at.wrapping_add(4 * k as u32)))
+        let u = self.record::<Unit>(def);
+        let [a, b, c] = u.acceleration_range;
+        [a, b, c, u.action_acceleration_scale, u.attachment_acceleration_scale]
     }
     fn seat_control(&self, vehicle: Datum, seat: i16) -> (u32, [f32; 5]) {
-        let seats = self.u32_at(self.tag_data(vehicle).wrapping_add(0x1cc));
-        let at = seats.wrapping_add((i32::from(seat) as u32).wrapping_mul(0xb0));
-        (self.u32_at(at.wrapping_add(8)), std::array::from_fn(|k| self.f32_at(at.wrapping_add(0x24 + 4 * k as u32))))
+        let s = self.vehicle_seat(vehicle, seat);
+        let [a, b, c] = s.acceleration_range;
+        (s.seat_marker_name.0, [a, b, c, s.seat_action_acceleration_scale, s.seat_attachment_acceleration_scale])
     }
     async fn seat_facing(&mut self, unit: Datum) {
         // `esi` points at the unit's `desired_facing` in its body.
@@ -772,8 +786,14 @@ impl UnitHost for UnitCalls {
     }
 
     fn aim_rates(&self, def: Datum) -> [f32; 5] {
-        let at = self.tag_data(def);
-        [0x144, 0x148, 0x14c, 0x150, 0x154].map(|o| self.f32_at(at.wrapping_add(o)))
+        let u = self.record::<Unit>(def);
+        [
+            u.aiming_velocity_maximum,
+            u.aiming_acceleration_maximum,
+            u.casual_aiming_modifier,
+            u.look_speed_limit,
+            u.look_acceleration_limit,
+        ]
     }
     fn vector_88(&self) -> [f32; 3] {
         self.vector(VECTOR_88)
