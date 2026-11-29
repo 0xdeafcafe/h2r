@@ -1064,6 +1064,12 @@ impl Runtime {
             self.status = Status::Idle("not a multiplayer game");
             return "rules: idle: not a multiplayer game".into();
         }
+        // A record the start's swap moved off its retail index but could
+        // not map (`super::record::move_onto_script_index`): no rules play,
+        // the game ends at its first tick.
+        if let Some(why) = super::record::take_unplayable() {
+            return self.unscripted(why);
+        }
         let (Ok(Some(block)), Ok(Some(engine))) = (guest::block(m), guest::engine_index(m)) else {
             return self.refuse(None, "the active variant record could not be read".into());
         };

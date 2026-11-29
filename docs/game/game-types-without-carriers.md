@@ -294,11 +294,15 @@ common settings whole (`script_index.rs`,
 The lobby names a Game Setup list built with no rows on its log instead of
 showing it empty (`lobby_mode::rows_to_write`).
 
-A record with no script on a type with no built-in stays. A retail record
-whose type area holds a value the built-in's option cannot (a flag reset
-time over 300 seconds) is refused by name: it stays where it is, the reason
-is logged once per distinct reason, and the runtime's start refuses it as a
-blocked game (`Runtime::start`). The stored record keeps its bytes.
+A retail record whose block is not ours plays as one with no script. A
+retail record whose type area holds a value the built-in's option cannot (a
+flag reset time over 300 seconds), or whose block names an unknown mode, is
+refused by name: it moves onto the script index with its type area dropped,
+the reason is logged once per distinct reason, and the runtime's start
+blocks the game with it (`Runtime::start`). No retail engine's rule body
+runs in a multiplayer game, so the lift leaves them out
+(`rules::engine_object::RETAIL_RULE_BODIES`). The stored record keeps its
+bytes.
 
 Game Setup's Firefight row reads a plain Slayer record on the script index
 (`variants::portable::names_builtin_slayer`) as the plain record it was,

@@ -378,12 +378,38 @@ fn a_script_record_on_a_retail_index_other_than_slayers_moves_and_scores_once() 
 }
 
 #[test]
-fn a_retail_record_that_cannot_map_stays_and_the_reason_is_named() {
+fn a_retail_record_that_cannot_map_leaves_its_index_and_blocks_the_game_by_name() {
     let raw = retail(variants::GameType::Ctf, &[("ctf_reset_time", 301)]).to_bytes();
     let mut options = options_with(raw);
     let swap = crate::rules::record::move_onto_script_index(&mut options, OPTIONS);
-    assert!(matches!(swap, Ok(Swap::Refused(_))), "{swap:?}");
-    assert_eq!(record_at(&options), raw);
+    let Ok(Swap::Refused(why)) = swap else { panic!("{swap:?}") };
+    // No retail rules run: the record is on the script index, its type
+    // area dropped and its block kept.
+    let moved = record_at(&options);
+    let v = variants::GameVariant::from_bytes(&moved).unwrap();
+    assert_eq!(v.game_type(), variants::GameType::Script);
+    assert!(moved[variants::record::TYPE_AREA].iter().all(|&b| b == 0));
+    assert_eq!(&moved[variants::ext::AT..variants::ext::AT + LEN], &raw[variants::ext::AT..variants::ext::AT + LEN]);
+    // The start blocks the game with the reason, once.
+    let store = Local::default();
+    let s = shared(&store, Box::new(no_fetch));
+    let (m, _) = script_game(moved[variants::ext::AT..variants::ext::AT + LEN].try_into().unwrap());
+    let line = s.lock().start(&m, false);
+    assert_eq!(line, format!("rules: blocked, the game does not start: {why}"));
+    assert_eq!(crate::rules::record::take_unplayable(), None);
+}
+
+#[test]
+fn a_retail_record_whose_block_is_not_ours_plays_its_built_in() {
+    // A block that does not decode is played as no block, so the record
+    // maps onto its type's built-in like any record with no script.
+    let mut raw = variants::GameVariant::stock(variants::GameType::King).unwrap().to_bytes();
+    raw[variants::ext::AT] = 0x55;
+    let mut options = options_with(raw);
+    let moved = on_script_index(&mut options);
+    let script = variants::ext::Ext::in_effect(&moved).script;
+    assert_eq!(script.mode, Mode::Rules);
+    assert_eq!(crate::rules::record::take_unplayable(), None);
 }
 
 #[test]

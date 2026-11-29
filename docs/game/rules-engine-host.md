@@ -376,8 +376,13 @@ and `variants::portable::script_record_of_retail`). The record the game is
 about to copy changes in memory only: its index becomes 6, its type area is
 zeroed (a record with no script has it mapped into the built-in's options
 first) and its block names the script; the stored record is not
-rewritten. A record that cannot map stays on its retail engine, whose
-routines then run and score; the reason is logged once.
+rewritten. A record on a retail index that cannot play (a type-area
+value its built-in's option lacks, a script mode this build does not know)
+moves onto the script index too, with its type area dropped, and the start
+blocks the game with the reason (`record::take_unplayable`,
+`Runtime::unscripted`); the reason is logged once. No multiplayer game runs
+a retail engine's rules, and the lift leaves their bodies out
+(`rules::engine_object::RETAIL_RULE_BODIES`).
 
 `role_traits` gives and takes the Juggernaut role through the engine's
 setter on a Juggernaut record. A player who leaves loses the role bit
