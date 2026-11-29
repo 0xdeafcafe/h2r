@@ -486,9 +486,11 @@ impl Frame<'_> {
             let skip = self.be(g, self.c.ebx - 2, 2)?;
             self.c.ecx = skip;
             self.c.edx = b1;
+            self.c.edi = upper;
             self.c.ebx = self.c.ebx.wrapping_add(skip);
-            sub_flags(self.c, lower, b1, 32);
-            if (lower as i32) >= (b1 as i32) {
+            // `cmp edi, edx` with `edi` the upper bound (`[esp+4Ch]`).
+            sub_flags(self.c, upper, b1, 32);
+            if (upper as i32) >= (b1 as i32) {
                 return Ok(Next::BackEdge);
             }
             let first = offset.wrapping_sub(skip).wrapping_add(self.c.ebx);

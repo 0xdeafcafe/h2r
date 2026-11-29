@@ -31,7 +31,7 @@ pub use validate::{HOST_ACTOR_CAPS, Limits, validate};
 /// it, so a change to the bytes a build writes raises it
 /// (`firefight_kit`'s `the_kit_version_names_the_built_bytes` holds the
 /// two together).
-pub const KIT_VERSION: u32 = 6;
+pub const KIT_VERSION: u32 = 7;
 
 /// The roles a kit gives a drop zone, in the zone's flags
 /// (`scnr` zone `+0x20`, above the engine's own low bits). The kit writes

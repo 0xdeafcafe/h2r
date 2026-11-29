@@ -1683,7 +1683,7 @@ pub(crate) fn compound_sphere_physics(
     let mut m = defs::default_record(mat_def);
     set(&mut m, "name", Val::text(material))?;
     set(&mut m, "string_4", Val::text(material))?;
-    set(&mut m, "unknown_8", Val::Bytes(vec![0xff, 0xff, 0, 0]))?;
+    set(&mut m, "phantom_type", Val::Int(-1))?;
     set(&mut r, "materials", Val::Block(vec![m]))?;
 
     let sphere_def = d.child("spheres").expect("phmo spheres");
@@ -1758,7 +1758,7 @@ pub(crate) fn compound_sphere_physics(
         .child("regions.permutations.block_4")
         .expect("phmo permutation bodies");
     let mut body = defs::default_record(body_def);
-    set(&mut body, "unknown_0", Val::Bytes(vec![0, 0]))?;
+    set(&mut body, "rigid_body", Val::Int(0))?;
     let mut perm = defs::default_record(perm_def);
     set(&mut perm, "name", Val::text("default"))?;
     set(&mut perm, "block_4", Val::Block(vec![body]))?;
@@ -2066,11 +2066,7 @@ pub(crate) fn physics_model_with_mass(
     let members = (0..bodies.len())
         .map(|i| {
             let mut b = defs::default_record(body_def);
-            set(
-                &mut b,
-                "unknown_0",
-                Val::Bytes((i as u16).to_le_bytes().to_vec()),
-            )?;
+            set(&mut b, "rigid_body", Val::Int(i as i64))?;
             Ok(b)
         })
         .collect::<Result<Vec<_>>>()?;

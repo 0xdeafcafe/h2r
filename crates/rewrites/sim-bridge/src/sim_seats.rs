@@ -105,7 +105,10 @@ pub(crate) fn install(b: &mut Builder) {
                     ANSWERED[i].fetch_add(1, Ordering::Relaxed);
                     return Ok(transfer);
                 }
-                crate::sim_objects::original(cpu, ctx, pc, false)
+                // The body owns its entry and every return site it registers;
+                // any other PC is a gap, never a run of the lifted original.
+                let _ = (cpu, ctx);
+                unimplemented!("seats: {}: entered at unregistered pc {pc:#x}", sim_seats::SEATS[i].name)
             })
             .resumes(sites)
             .context_only();

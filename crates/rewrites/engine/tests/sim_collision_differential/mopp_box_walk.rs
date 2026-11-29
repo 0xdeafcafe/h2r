@@ -164,3 +164,27 @@ fn mopp_box_walk_grows_the_array_like_the_guest() {
         compare_walk(oracle, &c, &m, "grow");
     });
 }
+
+/// The wide split's both-sides arm tests the upper bound against the high
+/// minimum (`0x2ffb4a`: `edi = [esp+4Ch]`), not the lower bound. Lower 5
+/// is past the low maximum 2 and below the high minimum 7, upper 10 is
+/// past it: the guest visits only the high child, key 1. Testing the lower
+/// bound would call the low child at a cursor the program never reaches.
+#[test]
+fn mopp_box_walk_wide_split_tests_the_upper_bound() {
+    with_oracle("mopp box walk wide split differential test", |oracle, image| {
+        // 0x23: high minimum 7, low maximum 2, low offset 0, skip 1; then
+        // the low child (key 0) and the high child (key 1).
+        let instructions = [0x23, 7, 2, 0, 0, 0, 1, 0x30, 0x31];
+        for (n, (lower, upper)) in [(5u32, 10u32), (5, 5), (1, 10), (8, 10)].into_iter().enumerate() {
+            let mut m = fresh(image);
+            let lo = [lower * 65536, 0, 0];
+            let hi = [(upper - 1) * 65536, 65536 * 256, 65536 * 256];
+            fixture(&mut m, &instructions, lo, hi, 0x40);
+            let mut rng = Rng(23 + n as u64);
+            let mut c = entry_cpu(&mut rng, points::SIM_MOPP_BOX.base);
+            c.ecx = VM;
+            compare_walk(oracle, &c, &m, &format!("wide split {lower}..{upper}"));
+        }
+    });
+}

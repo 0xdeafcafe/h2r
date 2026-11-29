@@ -17,6 +17,7 @@ pub const LAYER: usize = 0x40;
 guest_layout::record! {
     /// One actor datum, `0x888` bytes with the salt word.
     pub struct Actor: 0x888, storage = bytes, salt_bytes = 2 {
+        o4 @ 0x4: i16,
         // ---- meta ----
         /// Set while the actor takes the full update this tick (`1e35f0`, `1e34e0`).
         updating @ 0x6: u8,
@@ -71,6 +72,7 @@ guest_layout::record! {
         stack_top @ 0x190: i16,
         // ---- state and target ----
         o225 @ 0x225: u8,
+        o266 @ 0x266: u8,
         o268 @ 0x268: u8,
         o274 @ 0x274: u32,
         facing_a @ 0x290: [f32; 3],
@@ -94,8 +96,13 @@ guest_layout::record! {
         o338 @ 0x338: u32,
         o344 @ 0x344: u32,
         o358 @ 0x358: u16,
+        o35a @ 0x35a: u16,
+        o35c @ 0x35c: u8,
+        o35e @ 0x35e: u8,
         o368 @ 0x368: u32,
+        o3b0 @ 0x3b0: i16,
         o3b4 @ 0x3b4: u32,
+        o3b8 @ 0x3b8: u8,
         o3cc @ 0x3cc: u32,
         /// The target prop reference (`1e2570` tests it for none).
         o26c @ 0x26c: u32,
@@ -116,6 +123,8 @@ guest_layout::record! {
         o3f4 @ 0x3f4: u32,
         o3f8 @ 0x3f8: u32,
         o3fc @ 0x3fc: u16,
+        o684 @ 0x684: i16,
+        o686 @ 0x686: i16,
         // ---- movement ----
         /// A word `1ca2d0` tests for zero.
         o6fe @ 0x6fe: i16,
@@ -174,14 +183,5 @@ impl Actor {
     pub fn layer_behaviour(&self, i: i16) -> i16 {
         let at = STACK + LAYER * i as usize;
         i16::from_le_bytes([self.bytes[at], self.bytes[at + 1]])
-        o266 @ 0x266: u8,
-        o35a @ 0x35a: u16,
-        o35c @ 0x35c: u8,
-        o35e @ 0x35e: u8,
-        o3b0 @ 0x3b0: i16,
-        o3b8 @ 0x3b8: u8,
-        o4 @ 0x4: i16,
-        o684 @ 0x684: i16,
-        o686 @ 0x686: i16,
     }
 }

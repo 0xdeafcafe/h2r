@@ -44,7 +44,7 @@ pub fn can_fire<H: GuestMem + ?Sized>(h: &H, weapon: u32, trigger: u32) -> u8 {
         }
     }
     // `comiss xmm0, [one]; jb`: below one (or unordered) keeps the answer.
-    if !(h.f32_at(b.wrapping_add(0x184)) < h.f32_at(ONE)) {
+    if h.f32_at(b.wrapping_add(0x184)) >= h.f32_at(ONE) {
         al = 0;
     }
     al
