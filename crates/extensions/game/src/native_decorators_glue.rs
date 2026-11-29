@@ -801,7 +801,7 @@ impl native_render::stage::Stage for DecoratorPass {
             Ok(encoded) => StageWork::Encoded(encoded),
             Err(why) => {
                 logging::error_once!(target: "native_decorators", "decorators: {why}; the pass draws nothing this frame");
-                StageWork::Encoded(native_render::stage::ExternalEncoded { ranges: 0, draws: 0, passes: 0, commands: Box::new(|_| {}) })
+                StageWork::Encoded(gfx::external::ExternalEncoded { ranges: 0, draws: 0, passes: 0, commands: Box::new(|_| {}) })
             }
         }
     }
