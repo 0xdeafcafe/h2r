@@ -60,7 +60,7 @@ mod tests {
             client: 1,
             priority: Priority { value, relevance: 1.0, period: 0 },
             bits,
-            tag: candidate::Tag::Update,
+            tag: candidate::Tag::W98750,
             slot,
         }
     }
