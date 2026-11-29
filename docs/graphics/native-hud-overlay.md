@@ -49,7 +49,7 @@ A text widget with no shader capture, no resolved string or no fonts stays inexa
 
 ## Shader state
 
-`game::hud_overlay` takes the selected pixel shader definition and its evaluated constants from the draw snapshot. This covers full shader binds and constants-only updates, including successive instances of the same meter template at different fill values. The vertex program supplies screen positions, texture coordinates and diffuse colour.
+`game::hud_overlay` takes the selected pixel shader definition and its evaluated constants from the draw snapshot. This covers full shader binds and constants-only updates, including successive instances of the same meter template at different fill values. The vertex program supplies screen positions, texture coordinates and diffuse colour. A bitmap whose image flag `0x10` is set (a linear Xbox texture) gives the guest's quad texel-unit coordinates; the overlay samples normalised ones, so a widget's quad takes its sprite's bounds as they are (`hud_kit_core::walk::overlay_vertices`) and a guest-built quad's coordinates are divided by the image's size (`native_hud::normalise_uv`). Left in texels, every texel past the first lands on the image's edge and the quad draws one flat colour.
 
 `native_render::ui_gpu::OverlayGpu` translates the decoded register combiners to WGSL, caches the pipeline by shader state and uploads the current constants for the draw. The pass uses the bound texture, blend, colour write mask and clip ([shader setup trace](notes/2026-11-24-hud-shader-setup.md)).
 

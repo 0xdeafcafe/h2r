@@ -362,7 +362,7 @@ fn lay_out(
     let index = u16::try_from(draw.sprite.image).map_err(|_| "read")?;
     let mut quads = Vec::with_capacity(draw.quads.len());
     for quad in draw.quads {
-        let v = walk::vertices(&quad.corners, &quad.bounds, &image);
+        let v = walk::overlay_vertices(&quad.corners, &quad.bounds, &image);
         if !v.iter().flatten().all(|&f| plain(f)) {
             return Err("vertices");
         }
