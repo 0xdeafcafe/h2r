@@ -61,6 +61,7 @@ sim-sound = { path = "crates/rewrites/sim-sound" }
 sim-state = { path = "crates/rewrites/sim-state" }
 sim-tags = { path = "crates/rewrites/sim-tags" }
 sim-world = { path = "crates/rewrites/sim-world" }
+sim-net = { path = "crates/rewrites/sim-net" }
 x87 = { path = "crates/recompiler/x87" }
 kernel = { path = "crates/runtime/kernel" }
 voice = { path = "crates/platform/voice" }

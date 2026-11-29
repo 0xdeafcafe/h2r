@@ -53,6 +53,7 @@ map.workspace = true
 lifted = { path = "../../runtime/lifted" }
 hs = { workspace = true, features = ["fixture"] }
 ir.workspace = true
+sim-net.workspace = true
 xiso.workspace = true
 sim-objects = { workspace = true, features = ["synth"] }
 

@@ -12,8 +12,9 @@ use actor_net::{Packet, Record, WireError, budget::TICKS_PER_SECOND};
 use live_proto::{
     Xuid,
     tunnel::{
-        ACTOR_CHANNEL_HEADER, ACTOR_CHANNEL_OFFER, ACTOR_CHANNEL_VERSION, ACTOR_PICK_MACHINE, Frame,
-        Kind, actor_pick_fits, decode, encode,
+        ACTOR_CHANNEL_HEADER, ACTOR_CHANNEL_OFFER, ACTOR_CHANNEL_VERSION, ACTOR_PICK_MACHINE,
+        DATAGRAM_MAX, DATAGRAM_SILENCE, DATAGRAM_TOKEN, DatagramOffer, Frame, Kind, actor_pick_fits, datagram_token,
+        decode, decode_datagram, encode, encode_datagram,
     },
 };
 use polling::Poller;
@@ -52,6 +53,7 @@ const HELLO_TIMEOUT: Duration = Duration::from_secs(5);
 const PING_INTERVAL: Duration = Duration::from_secs(5);
 const PONG_TIMEOUT: Duration = Duration::from_secs(15);
 const HOST_IP: Ipv4Addr = Ipv4Addr::new(10, 77, 0, 1);
+
 const MSG_PEEK: i32 = 2;
 #[cfg(target_vendor = "apple")]
 const MSG_DONTWAIT: i32 = 0x80;
@@ -112,6 +114,24 @@ struct Peer {
     wake: Arc<Poller>,
     rate: Rate,
     actor: Option<ActorPeer>,
+    udp: Option<PeerUdp>,
+}
+
+/// A peer's UDP path: the token its hello offered, and the source its last
+/// valid datagram came from. The WebSocket carries the peer's datagrams
+/// until the first one, and again after [`DATAGRAM_SILENCE`].
+struct PeerUdp {
+    token: [u8; DATAGRAM_TOKEN],
+    source: Option<(SocketAddr, Instant)>,
+    ingress: Rate,
+}
+
+impl PeerUdp {
+    fn live(&self, now: Instant) -> Option<SocketAddr> {
+        self.source
+            .filter(|(_, heard)| now.saturating_duration_since(*heard) < DATAGRAM_SILENCE)
+            .map(|(source, _)| source)
+    }
 }
 
 struct ActorPeer {
@@ -139,15 +159,26 @@ impl ActorPeer {
 }
 
 impl Peer {
-    fn send(&mut self, id: u32, port: u16, payload: &[u8], now: Instant) {
-        if self.rate.take(now) {
-            self.enqueue(Frame {
-                kind: Kind::Datagram,
-                port,
-                peer: id,
-                payload: payload.to_vec(),
-            });
+    fn send(&mut self, id: u32, port: u16, payload: &[u8], now: Instant, udp: Option<&UdpSocket>) {
+        if !self.rate.take(now) {
+            return;
         }
+        let frame = Frame {
+            kind: Kind::Datagram,
+            port,
+            peer: id,
+            payload: payload.to_vec(),
+        };
+        // QoS replies answer the client's WebSocket bridge; game channels
+        // take the UDP path while it is live.
+        if port != QOS_PORT
+            && let (Some(socket), Some(path)) = (udp, &self.udp)
+            && let Some(source) = path.live(now)
+            && socket.send_to(&encode_datagram(&path.token, &frame), source).is_ok()
+        {
+            return;
+        }
+        self.enqueue(frame);
     }
 
     fn enqueue(&self, frame: Frame) -> bool {
@@ -165,6 +196,8 @@ struct Peers {
     active: BTreeMap<u32, Peer>,
     last_id: u32,
     picks: Vec<ActorPick>,
+    /// The host's UDP socket when it offers the datagram path.
+    udp: Option<Arc<UdpSocket>>,
 }
 
 impl Peers {
@@ -174,6 +207,7 @@ impl Peers {
         wake: Arc<Poller>,
         actor_channel: bool,
     ) -> Option<(u32, Receiver<Frame>)> {
+        let datagram = self.udp.is_some();
         if self.active.len() >= MAX_PEERS || self.last_id >= u32::from(u16::MAX - 1) {
             return None;
         }
@@ -193,6 +227,11 @@ impl Peers {
                     last_key: None,
                     machine: None,
                 }),
+                udp: datagram.then(|| PeerUdp {
+                    token: datagram_token(),
+                    source: None,
+                    ingress: Rate::new(now),
+                }),
             },
         );
         Some((id, incoming))
@@ -202,15 +241,40 @@ impl Peers {
         let Some(peer) = self.active.get_mut(&id) else {
             return false;
         };
-        peer.send(id, port, payload, now);
+        peer.send(id, port, payload, now, self.udp.as_deref());
         true
     }
 
     fn broadcast(&mut self, port: u16, payload: &[u8], now: Instant) -> bool {
         for (&id, peer) in &mut self.active {
-            peer.send(id, port, payload, now);
+            peer.send(id, port, payload, now, self.udp.as_deref());
         }
         !self.active.is_empty()
+    }
+
+    /// The token peer `id`'s hello offers, when the host has a UDP path.
+    fn datagram_token(&self, id: u32) -> Option<[u8; DATAGRAM_TOKEN]> {
+        self.active.get(&id)?.udp.as_ref().map(|path| path.token)
+    }
+
+    /// A datagram that arrived on the UDP path from `source`: the peer its
+    /// token names, if the frame is a well-formed client frame within that
+    /// peer's ingress rate. The peer's source moves to `source`, so a NAT
+    /// rebinding follows the newest valid datagram.
+    fn receive_udp(&mut self, source: SocketAddr, bytes: &[u8], now: Instant) -> Option<(u32, Frame)> {
+        let (token, frame) = decode_datagram(bytes).ok()?;
+        if !valid_udp_frame(&frame) {
+            return None;
+        }
+        let (&id, path) = self
+            .active
+            .iter_mut()
+            .find_map(|(id, peer)| peer.udp.as_mut().filter(|p| p.token == token).map(|p| (id, p)))?;
+        if !path.ingress.take(now) {
+            return None;
+        }
+        path.source = Some((source, now));
+        Some((id, frame))
     }
 
     fn actor_peers(&self, tick: u32) -> Vec<(u32, bool)> {
@@ -323,10 +387,32 @@ struct TunnelHost {
     pings: qos::Pings,
     asked: qos::Asked,
     version: qos::Version,
+    /// The address each hello offers for the UDP path; unspecified IPv4
+    /// means the host of the client's tunnel URL.
+    datagram: Option<SocketAddrV4>,
+}
+
+/// Where the host's UDP path listens, and what it advertises.
+struct DatagramBind {
+    listen: String,
+    public: Option<SocketAddrV4>,
+}
+
+impl DatagramBind {
+    /// `H2_TUNNEL_UDP_LISTEN` and `H2_TUNNEL_UDP_PUBLIC`
+    /// (docs/runtime/switches.md).
+    fn from_env() -> Option<Self> {
+        let listen = std::env::var("H2_TUNNEL_UDP_LISTEN").ok()?;
+        let public = std::env::var("H2_TUNNEL_UDP_PUBLIC").ok().map(|p| {
+            p.parse()
+                .unwrap_or_else(|_| panic!("H2_TUNNEL_UDP_PUBLIC is not an IPv4 address and port: {p}"))
+        });
+        Some(Self { listen, public })
+    }
 }
 
 impl TunnelHost {
-    fn start(network: &Network, bind: &str) -> io::Result<Arc<Self>> {
+    fn start(network: &Network, bind: &str, datagram: Option<DatagramBind>) -> io::Result<Arc<Self>> {
         let address = network.config.address;
         if address_id(*address.ip()).is_some() || !(1..=65529).contains(&address.port()) {
             return Err(io::Error::new(
@@ -343,23 +429,82 @@ impl TunnelHost {
         let SocketAddr::V4(bridge_address) = bridge.local_addr()? else {
             unreachable!("the bridge binds an IPv4 socket");
         };
+        let udp = datagram
+            .map(|d| -> io::Result<_> {
+                let socket = UdpSocket::bind(&d.listen)?;
+                let SocketAddr::V4(local) = socket.local_addr()? else {
+                    return Err(io::Error::new(io::ErrorKind::InvalidInput, "the UDP path is IPv4"));
+                };
+                Ok((Arc::new(socket), d.public.unwrap_or(local)))
+            })
+            .transpose()?;
+        let peers = Peers {
+            udp: udp.as_ref().map(|(socket, _)| socket.clone()),
+            ..Peers::default()
+        };
         let tunnel = Arc::new(Self {
             address,
             bridge,
             bridge_address,
-            peers: Mutex::default(),
+            peers: Mutex::new(peers),
             channels: Mutex::default(),
             listeners: network.listeners.clone(),
             pings: network.pings.clone(),
             asked: network.asked.clone(),
             version: network.version.clone(),
+            datagram: udp.as_ref().map(|(_, public)| *public),
         });
         let worker = tunnel.clone();
         thread::Builder::new()
             .name("h2-tunnel-listener".into())
             .spawn(move || worker.listen(listener))?;
         eprintln!("live: host tunnel listening on {local}");
+        if let Some((socket, public)) = udp {
+            let worker = tunnel.clone();
+            thread::Builder::new()
+                .name("h2-tunnel-udp".into())
+                .spawn(move || worker.listen_udp(&socket))?;
+            eprintln!("live: host tunnel datagram path on {public}");
+        }
         Ok(tunnel)
+    }
+
+    /// The UDP path's one reader: every datagram names its peer by token.
+    /// Probes are echoed to their source; game datagrams go to the bridge
+    /// as the WebSocket's do.
+    fn listen_udp(&self, socket: &UdpSocket) {
+        let mut buf = [0; DATAGRAM_MAX + 1];
+        loop {
+            let (len, source) = match socket.recv_from(&mut buf) {
+                Ok(got) => got,
+                Err(error)
+                    if matches!(error.kind(), io::ErrorKind::Interrupted | io::ErrorKind::ConnectionReset) =>
+                {
+                    continue;
+                }
+                Err(error) => {
+                    eprintln!("live: host tunnel datagram path ended: {error}");
+                    return;
+                }
+            };
+            if len > DATAGRAM_MAX {
+                continue;
+            }
+            let Some((id, frame)) = lock(&self.peers).receive_udp(source, &buf[..len], Instant::now()) else {
+                continue;
+            };
+            match frame.kind {
+                Kind::DatagramProbe => {
+                    let token = lock(&self.peers).datagram_token(id);
+                    if let Some(token) = token {
+                        let echo = control(Kind::DatagramProbe, id, Vec::new());
+                        let _ = socket.send_to(&encode_datagram(&token, &echo), source);
+                    }
+                }
+                Kind::Datagram => self.deliver(id, &frame),
+                _ => unreachable!("valid_udp_frame passes datagrams and probes only"),
+            }
+        }
     }
 
     fn listen(self: Arc<Self>, listener: TcpListener) {
@@ -466,7 +611,13 @@ impl TunnelHost {
             "live: host tunnel joined peer {id} ({}, xuid {peer})",
             peer_ip(id)
         );
-        write_frame(&mut ws, &hello(id, actor_channel))?;
+        let token = lock(&self.peers).datagram_token(id);
+        let offer = self.datagram.zip(token).map(|(at, token)| DatagramOffer {
+            ip: *at.ip(),
+            port: at.port(),
+            token,
+        });
+        write_frame(&mut ws, &hello(id, actor_channel, offer))?;
         self.exchange(&mut ws, id, out, wait)
     }
 
@@ -520,6 +671,7 @@ impl TunnelHost {
                             return Ok(());
                         }
                         Kind::Hello => return Err("duplicate client tunnel hello".into()),
+                        Kind::DatagramProbe => return Err("a datagram probe on the WebSocket".into()),
                         Kind::Actor => return Err("unexpected client actor packet".into()),
                     }
                 }
@@ -690,12 +842,27 @@ fn control(kind: Kind, peer: u32, payload: Vec<u8>) -> Frame {
     }
 }
 
-fn hello(peer: u32, actor_channel: bool) -> Frame {
+/// The host's hello: the host's synthetic IPv4, the actor channel's
+/// version when negotiated, then the UDP path's offer when the host has one.
+fn hello(peer: u32, actor_channel: bool, datagram: Option<DatagramOffer>) -> Frame {
     let mut payload = HOST_IP.octets().to_vec();
     if actor_channel {
         payload.push(ACTOR_CHANNEL_VERSION);
     }
+    if let Some(offer) = datagram {
+        payload.extend_from_slice(&offer.encode());
+    }
     control(Kind::Hello, peer, payload)
+}
+
+/// A client frame on the UDP path: a game datagram or an empty probe, peer 0.
+fn valid_udp_frame(frame: &Frame) -> bool {
+    frame.peer == 0
+        && match frame.kind {
+            Kind::Datagram => datagram_fits(frame.port, frame.payload.len()),
+            Kind::DatagramProbe => frame.port == 0 && frame.payload.is_empty(),
+            _ => false,
+        }
 }
 
 fn valid_client_frame(frame: &Frame) -> bool {
@@ -706,7 +873,7 @@ fn valid_client_frame(frame: &Frame) -> bool {
                 frame.port == 0 && frame.payload.is_empty()
             }
             Kind::ActorPick => frame.port == 0 && actor_pick_fits(&frame.payload),
-            Kind::Actor => false,
+            Kind::Actor | Kind::DatagramProbe => false,
         }
 }
 
@@ -754,7 +921,7 @@ static HOST: OnceLock<Option<Arc<TunnelHost>>> = OnceLock::new();
 fn enabled(network: &Network) -> Option<&'static TunnelHost> {
     let tunnel = HOST.get_or_init(|| {
         let bind = std::env::var("H2_TUNNEL_LISTEN").ok()?;
-        match TunnelHost::start(network, &bind) {
+        match TunnelHost::start(network, &bind, DatagramBind::from_env()) {
             Ok(tunnel) => Some(tunnel),
             Err(error) => {
                 eprintln!("live: cannot start host tunnel at {bind}: {error}");
@@ -1047,7 +1214,7 @@ mod tests {
     #[test]
     fn hello_and_bye_use_the_contract_wire() {
         assert_eq!(
-            encode(&hello(0x0102, false)),
+            encode(&hello(0x0102, false, None)),
             [1, 1, 0, 0, 2, 1, 0, 0, 10, 77, 0, 1],
         );
         assert_eq!(
@@ -1055,7 +1222,7 @@ mod tests {
             [1, 2, 0, 0, 2, 1, 0, 0],
         );
         assert_eq!(
-            encode(&hello(0x0102, true)),
+            encode(&hello(0x0102, true, None)),
             [1, 1, 0, 0, 2, 1, 0, 0, 10, 77, 0, 1, ACTOR_CHANNEL_VERSION],
         );
         let request = control(Kind::ActorKeyRequest, 0, Vec::new());
@@ -1073,7 +1240,7 @@ mod tests {
         let client_hello = decode(&[1, 1, 0, 0, 0, 0, 0, 0]).unwrap();
         assert!(matches!(client_hello.kind, Kind::Hello));
         assert!(valid_client_frame(&client_hello));
-        assert!(!valid_client_frame(&hello(0x0102, false)));
+        assert!(!valid_client_frame(&hello(0x0102, false, None)));
         assert!(!valid_client_frame(&control(Kind::Hello, 0, vec![1])));
         assert!(!valid_client_frame(&control(Kind::Bye, 0x0102, Vec::new())));
         assert!(valid_client_frame(&control(Kind::Bye, 0, Vec::new())));
@@ -1090,7 +1257,7 @@ mod tests {
             address: SocketAddrV4::new(Ipv4Addr::LOCALHOST, BASE),
             bridge, bridge_address, peers: Mutex::default(), channels: Mutex::default(),
             listeners: Default::default(), pings: Default::default(), asked: Default::default(),
-            version: Default::default(),
+            version: Default::default(), datagram: None,
         };
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
         thread::scope(|scope| {
@@ -1321,5 +1488,112 @@ mod tests {
         );
         assert_eq!(data[BRIDGE_HEADER], 2);
         assert_eq!(input, VecDeque::from([packet(current, 2)]));
+    }
+
+    fn udp_peers() -> (Peers, UdpSocket) {
+        let host = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let peers = Peers {
+            udp: Some(Arc::new(host.try_clone().unwrap())),
+            ..Peers::default()
+        };
+        (peers, host)
+    }
+
+    #[test]
+    fn the_hello_offers_the_udp_path_after_the_actor_version() {
+        let offer = DatagramOffer {
+            ip: Ipv4Addr::UNSPECIFIED,
+            port: 31200,
+            token: [9; DATAGRAM_TOKEN],
+        };
+        let frame = hello(0x0102, true, Some(offer));
+        assert_eq!(&frame.payload[..5], &[10, 77, 0, 1, ACTOR_CHANNEL_VERSION]);
+        assert_eq!(DatagramOffer::decode(&frame.payload[5..]), Some(offer));
+        let plain = hello(0x0102, false, Some(offer));
+        assert_eq!(DatagramOffer::decode(&plain.payload[4..]), Some(offer));
+    }
+
+    #[test]
+    fn a_host_without_the_udp_path_offers_no_token() {
+        let mut peers = Peers::default();
+        let (id, _) = register(&mut peers, Instant::now()).unwrap();
+        assert_eq!(peers.datagram_token(id), None);
+    }
+
+    #[test]
+    fn udp_datagrams_name_their_peer_by_token_and_move_its_source() {
+        let (mut peers, _host) = udp_peers();
+        let now = Instant::now();
+        let (first, _) = register(&mut peers, now).unwrap();
+        let (second, _) = register(&mut peers, now).unwrap();
+        let (a, b) = (peers.datagram_token(first).unwrap(), peers.datagram_token(second).unwrap());
+        assert_ne!(a, b);
+        let from: SocketAddr = "127.0.0.1:40001".parse().unwrap();
+        let datagram = Frame {
+            kind: Kind::Datagram,
+            port: 1,
+            peer: 0,
+            payload: vec![5],
+        };
+        let (id, frame) = peers.receive_udp(from, &encode_datagram(&b, &datagram), now).unwrap();
+        assert_eq!((id, frame), (second, datagram.clone()));
+        assert_eq!(peers.active[&second].udp.as_ref().unwrap().live(now), Some(from));
+        assert_eq!(peers.active[&first].udp.as_ref().unwrap().live(now), None);
+        // A rebinding moves the source to the newest valid datagram.
+        let moved: SocketAddr = "127.0.0.1:40002".parse().unwrap();
+        peers.receive_udp(moved, &encode_datagram(&b, &datagram), now).unwrap();
+        assert_eq!(peers.active[&second].udp.as_ref().unwrap().live(now), Some(moved));
+        // A wrong token, a host-side peer id, a control kind or an
+        // oversized port are nobody's.
+        assert!(peers.receive_udp(from, &encode_datagram(&[0; DATAGRAM_TOKEN], &datagram), now).is_none());
+        let named = Frame { peer: second, ..datagram.clone() };
+        assert!(peers.receive_udp(from, &encode_datagram(&b, &named), now).is_none());
+        let probe_with_payload = Frame {
+            kind: Kind::DatagramProbe,
+            port: 0,
+            peer: 0,
+            payload: vec![1],
+        };
+        assert!(peers.receive_udp(from, &encode_datagram(&b, &probe_with_payload), now).is_none());
+        let far = Frame { port: MAX_PORT + 1, ..datagram };
+        assert!(peers.receive_udp(from, &encode_datagram(&b, &far), now).is_none());
+    }
+
+    #[test]
+    fn a_live_udp_path_carries_game_datagrams_and_the_websocket_carries_the_rest() {
+        let (mut peers, _host) = udp_peers();
+        let client = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        client.set_read_timeout(Some(Duration::from_secs(1))).unwrap();
+        let now = Instant::now();
+        let (id, out) = register(&mut peers, now).unwrap();
+        let token = peers.datagram_token(id).unwrap();
+        // Before any client datagram the WebSocket carries everything.
+        assert!(peers.send(id, 1, &[1], now));
+        assert_eq!(out.try_recv().unwrap().payload, vec![1]);
+        let probe = control(Kind::DatagramProbe, 0, Vec::new());
+        peers
+            .receive_udp(client.local_addr().unwrap(), &encode_datagram(&token, &probe), now)
+            .unwrap();
+        assert!(peers.send(id, 1, &[2], now));
+        assert_eq!(out.try_recv(), Err(TryRecvError::Empty));
+        let mut buf = [0; DATAGRAM_MAX];
+        let len = client.recv(&mut buf).unwrap();
+        let (got, frame) = decode_datagram(&buf[..len]).unwrap();
+        assert_eq!(got, token);
+        assert_eq!((frame.kind, frame.port, frame.peer, frame.payload), (Kind::Datagram, 1, id, vec![2]));
+        // QoS replies stay on the WebSocket, which bridges them locally.
+        assert!(peers.send(id, QOS_PORT, &[3], now));
+        assert_eq!(out.try_recv().unwrap().payload, vec![3]);
+        // Silence past the limit sends the peer back to the WebSocket.
+        let later = now + DATAGRAM_SILENCE;
+        assert!(peers.send(id, 1, &[4], later));
+        assert_eq!(out.try_recv().unwrap().payload, vec![4]);
+    }
+
+    #[test]
+    fn a_probe_never_travels_the_websocket() {
+        assert!(!valid_client_frame(&control(Kind::DatagramProbe, 0, Vec::new())));
+        assert!(valid_udp_frame(&control(Kind::DatagramProbe, 0, Vec::new())));
+        assert!(!valid_udp_frame(&control(Kind::Hello, 0, Vec::new())));
     }
 }

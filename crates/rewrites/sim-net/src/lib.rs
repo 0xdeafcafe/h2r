@@ -1,0 +1,26 @@
+//! Native network replication (docs/live/netcode-options.md): the slice
+//! of the simulation that decides what each machine is sent. Pure: it
+//! reads typed inputs a bridge builds from the `World`'s stores and owns no
+//! guest memory. Each kernel names the retail function it reproduces; the
+//! differentials in `sim_bridge::net_diff` run the lifted body beside it.
+//!
+//! ```text
+//!  World stores --> Target, ViewerPlayer --> relevance --> priority
+//!                                                             |
+//!  NetTuning::RETAIL ------------------------------------> View::fill --> wire
+//!  NetLimits::RETAIL (slot widths, rows)          rate --> budget
+//! ```
+
+pub mod limits;
+pub mod priority;
+pub mod rate;
+pub mod relevance;
+pub mod retail_block;
+pub mod settings;
+pub mod tuning;
+pub mod view;
+pub mod wire;
+
+pub use limits::NetLimits;
+pub use settings::HostSettings;
+pub use tuning::NetTuning;

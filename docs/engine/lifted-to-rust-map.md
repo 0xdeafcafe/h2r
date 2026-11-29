@@ -50,7 +50,7 @@ inside the group (vtables and callback tables).
 | AI | 1,426 | 456 | 11.3% | 37 | 230 | 62 | scripts 95, UI 58, objects 49 | port: `sim-ai` |
 | Objects, units, weapons, vehicles | 1,260 | 434 | 10.7% | 162 | 447 | 137 | AI 127, players 113, scripts 106 | port: `sim-objects` |
 | CRT, XAPI, XHV and other XDK in `.text` | 3,122 | 389 | 9.6% | 6 | 260 | 604 | XOnline 109, network 57, render 45 | delete |
-| Network and session | 1,726 | 357 | 8.8% | 40 | 348 | 342 | UI 221, objects 33 | stays lifted; successor undecided ([netcode-options.md](../live/netcode-options.md)) |
+| Network and session | 1,726 | 357 | 8.8% | 40 | 348 | 342 | UI 221, objects 33 | lifted; `sim-net` replaces it kernel by kernel ([netcode-options.md](../live/netcode-options.md)) |
 | UI, menus, HUD drawing | 2,575 | 345 | 8.5% | 172 | 241 | 671 | game 50, render 43, shell 33 | replace: content packages, overlay |
 | Render front-end | 756 | 293 | 7.3% | 148 | 236 | 57 | UI 100, network 45, objects 39 | replace: `native-render` stages |
 | Havok library | 1,391 | 289 | 7.2% | 30 | 212 | 1,079 | physics glue 113, objects 40 | port bit for bit: `sim-havok` |
@@ -285,14 +285,15 @@ call, so no other sim group finishes before it.
 |---|---|
 | Parts | 1,726 functions, 357 KB (`0x52000` to `0xb5270`): session and transport, matchmaking, the simulation's replication |
 | Entry points | the update record `0x682e0`, `SIM_UPDATE_APPLY` `0x683a0`, `0x684e0`; `SIM_CATCH_UP` `0x698e0`; `NETWORK_PRE_UPDATE` `0x8df50`; `NETWORK_POST_UPDATE` `0x8dfc0`; `SESSION_GAME_START` `0x6ec80`; `MATCHMAKING_UPDATE` `0x706f0`; `SIM_ENTITY_CREATION_REQUEST` `0x8a460`; `SIM_OBJECT_CREATE_REPLICATED` `0xa5a60`; `GAME_EVENT_SEND` `0xa7c50`; the variant codec `0x7cc50`, `0x7d520` |
-| State owned | none in the World: `TickInput` is one tick's input; a session is Live's. Distributed multiplayer replication has no Rust owner |
+| State owned | none in the World: `TickInput` is one tick's input; a session is Live's. Distributed multiplayer replication moves to `sim-net`, which reads the stores and owns its views |
 | Folds | nothing folds function for function. Campaign co-op replaces the synchronous transport with lockstep (`crates/extensions/lockstep`); actor-net adds a stream beside retail's (`crates/live/actor-net`); sessions, parties and matchmaking are `crates/live`; the variant codec is `crates/formats/variants` |
 | Seams closed | the envelope's three callees; the four `SIM_UPDATE_APPLY` hooks; the entries the object and player code call to mark entities dirty |
-| Not ported | all of it, with XOnline and XNet under it (255 KB more). The lifted distributed server serves multiplayer unchanged over the WebSocket tunnel; what replaces it is open, see [netcode-options.md](../live/netcode-options.md) |
+| Ported | as pure kernels in `sim-net`, proved in `sim_bridge::net_diff`: the network defaults `0x678d0` (and `0x66db0`, `0x67090`, `0x67200`), relevance `0xaa4d0`, priority `0xabac0`, packet rate `0x78090` and `0x78150`. No entry is replaced yet |
+| Not ported | the rest, with XOnline and XNet under it (255 KB more). The lifted distributed server serves multiplayer over the tunnel; the gaps are named in [netcode-options.md](../live/netcode-options.md#not-built-by-name) |
 
 The menus hold it: 221 network entries are called from UI code, the lobby
 and browser screens. The session entries go when those screens read Live's
-session; the replication entries stay until the successor is chosen.
+session; the replication entries go when `sim-net` carries every mode.
 
 ### UI, menus, HUD drawing
 

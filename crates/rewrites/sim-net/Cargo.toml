@@ -1,0 +1,15 @@
+[package]
+name = "sim-net"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+description = "Native network replication: retail's relevance, priority, rates and views as a sim-world slice, with NetTuning::RETAIL and an envelope that carries ticks, inputs and acknowledgements"
+
+[package.metadata.h2]
+status = "in progress"
+doc = ["live/netcode-options.md"]
+
+[dependencies]
+
+[lints]
+workspace = true

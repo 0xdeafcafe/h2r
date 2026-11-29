@@ -16,8 +16,9 @@ use std::{
 use crate::socket_wait::SocketWait;
 use actor_net::Packet;
 use live_proto::tunnel::{
-    self, ACTOR_CHANNEL_HEADER, ACTOR_CHANNEL_OFFER, ACTOR_CHANNEL_VERSION, Frame, Kind, MAX_PAYLOAD,
-    MAX_PORT,
+    self, ACTOR_CHANNEL_HEADER, ACTOR_CHANNEL_OFFER, ACTOR_CHANNEL_VERSION, DATAGRAM_MAX,
+    DATAGRAM_PROBE_DOWN, DATAGRAM_PROBE_UP, DATAGRAM_SILENCE, DATAGRAM_TOKEN, DatagramOffer, Frame,
+    Kind, MAX_PAYLOAD, MAX_PORT,
 };
 use polling::Poller;
 use tungstenite::{
@@ -69,6 +70,134 @@ struct Hello {
     peer: u32,
     host: Ipv4Addr,
     actor_channel: bool,
+    /// The host's offer of the UDP path, if it made one.
+    datagram: Option<DatagramOffer>,
+}
+
+/// One session's UDP path to the host (docs/live/netcode-options.md, "The
+/// datagram path"). Game datagrams take it while the host was heard on it
+/// within [`DATAGRAM_SILENCE`]; the WebSocket carries them otherwise, and
+/// always carries control, actor and QoS frames.
+struct UdpPath {
+    socket: UdpSocket,
+    token: [u8; DATAGRAM_TOKEN],
+    peer: u32,
+    heard: Mutex<Option<Instant>>,
+    ended: AtomicBool,
+}
+
+impl UdpPath {
+    /// A socket connected to the offered address; an unspecified IPv4 is
+    /// the tunnel URL's host.
+    fn open(offer: DatagramOffer, peer: u32, url: &str) -> io::Result<Self> {
+        let ip = if offer.ip.is_unspecified() { url_ipv4(url)? } else { offer.ip };
+        let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0))?;
+        socket.connect(SocketAddrV4::new(ip, offer.port))?;
+        socket.set_read_timeout(Some(DATAGRAM_PROBE_DOWN))?;
+        Ok(Self {
+            socket,
+            token: offer.token,
+            peer,
+            heard: Mutex::new(None),
+            ended: AtomicBool::new(false),
+        })
+    }
+
+    fn live(&self, now: Instant) -> bool {
+        self.heard
+            .lock()
+            .unwrap()
+            .is_some_and(|heard| now.saturating_duration_since(heard) < DATAGRAM_SILENCE)
+    }
+
+    fn send(&self, frame: &Frame) -> io::Result<()> {
+        self.socket
+            .send(&tunnel::encode_datagram(&self.token, frame))
+            .map(drop)
+    }
+}
+
+/// A host datagram on the UDP path, if it is this session's: its token, its
+/// peer, and a game datagram or an empty probe.
+fn accept_udp(token: &[u8; DATAGRAM_TOKEN], peer: u32, bytes: &[u8]) -> Option<Frame> {
+    let (got, frame) = tunnel::decode_datagram(bytes).ok()?;
+    let fits = match frame.kind {
+        Kind::Datagram => frame.port <= MAX_PORT && frame.payload.len() <= MAX_PAYLOAD,
+        Kind::DatagramProbe => frame.port == 0 && frame.payload.is_empty(),
+        _ => false,
+    };
+    (got == *token && frame.peer == peer && fits).then_some(frame)
+}
+
+/// The UDP path's reader and prober: it probes every
+/// [`DATAGRAM_PROBE_DOWN`] until the host answers and every
+/// [`DATAGRAM_PROBE_UP`] after, and delivers game datagrams as the
+/// WebSocket's are delivered.
+fn read_udp(path: &UdpPath, shared: &Shared, injector: &UdpSocket) {
+    let probe = Frame {
+        kind: Kind::DatagramProbe,
+        port: 0,
+        peer: 0,
+        payload: Vec::new(),
+    };
+    let mut buf = [0; DATAGRAM_MAX + 1];
+    let mut next_probe = Instant::now();
+    while !path.ended.load(Ordering::Acquire) && !shared.stopping.load(Ordering::Acquire) {
+        let now = Instant::now();
+        if now >= next_probe {
+            let _ = path.send(&probe);
+            next_probe = now + if path.live(now) { DATAGRAM_PROBE_UP } else { DATAGRAM_PROBE_DOWN };
+        }
+        let len = match path.socket.recv(&mut buf) {
+            Ok(len) => len,
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    io::ErrorKind::WouldBlock
+                        | io::ErrorKind::TimedOut
+                        | io::ErrorKind::Interrupted
+                        | io::ErrorKind::ConnectionRefused
+                        | io::ErrorKind::ConnectionReset
+                ) =>
+            {
+                continue;
+            }
+            Err(_) => return,
+        };
+        let Some(frame) = buf.get(..len).filter(|_| len <= DATAGRAM_MAX).and_then(|b| accept_udp(&path.token, path.peer, b))
+        else {
+            continue;
+        };
+        *path.heard.lock().unwrap() = Some(Instant::now());
+        // QoS replies return through the WebSocket's bridge, never here.
+        if frame.kind == Kind::Datagram
+            && frame.port != 2
+            && let Some(deliver) = &*shared.inject.lock().unwrap()
+        {
+            deliver(injector, frame.port, &frame.payload);
+        }
+    }
+}
+
+/// The tunnel URL's host as an IPv4 address.
+fn url_ipv4(url: &str) -> io::Result<Ipv4Addr> {
+    let request = url
+        .into_client_request()
+        .map_err(|_| invalid("invalid tunnel URL"))?;
+    let name = request
+        .uri()
+        .host()
+        .ok_or_else(|| invalid("missing tunnel host"))?
+        .trim_start_matches('[')
+        .trim_end_matches(']')
+        .to_owned();
+    (name.as_str(), 0)
+        .to_socket_addrs()?
+        .find_map(|addr| match addr {
+            SocketAddr::V4(v4) => Some(*v4.ip()),
+            SocketAddr::V6(_) => None,
+        })
+        .ok_or_else(|| io::Error::other("the tunnel host has no IPv4 address for the datagram path"))
 }
 
 type Inject = Box<dyn Fn(&UdpSocket, u16, &[u8]) + Send + Sync>;
@@ -118,6 +247,7 @@ struct Shared {
     hello: Mutex<Hello>,
     inject: Mutex<Option<Inject>>,
     actor: Mutex<Option<ActorInbox>>,
+    udp: Mutex<Option<Arc<UdpPath>>>,
     stopping: AtomicBool,
     wake: Arc<Poller>,
     closed: AtomicBool,
@@ -256,14 +386,22 @@ impl TunnelHandle {
         if payload.len() > MAX_PAYLOAD {
             return Err(10040); // WSAEMSGSIZE
         }
+        let frame = Frame {
+            kind: Kind::Datagram,
+            port,
+            peer: 0,
+            payload: payload.to_vec(),
+        };
+        let udp = self.0.shared.udp.lock().unwrap().clone();
+        if let Some(path) = udp
+            && path.live(Instant::now())
+            && path.send(&frame).is_ok()
+        {
+            return Ok(payload.len());
+        }
         self.0
             .out
-            .try_send(Frame {
-                kind: Kind::Datagram,
-                port,
-                peer: 0,
-                payload: payload.to_vec(),
-            })
+            .try_send(frame)
             .map_err(|e| match e {
                 TrySendError::Full(_) => 10035u32,      // WSAEWOULDBLOCK
                 TrySendError::Disconnected(_) => 10054, // WSAECONNRESET
@@ -282,7 +420,7 @@ pub fn connect_tunnel(url: &str, bearer: &str) -> Result<TunnelHandle, String> {
 fn connect(url: &str, bearer: &str) -> io::Result<TunnelHandle> {
     let mut socket = open(url, bearer)?;
     let hello = handshake(&mut socket)?;
-    let injector = loopback_socket()?;
+    let injector = Arc::new(loopback_socket()?);
     let injection_addr = local_addr(&injector)?;
     let qos = QosBridge::new()?;
     let qos_base = qos.base;
@@ -291,6 +429,7 @@ fn connect(url: &str, bearer: &str) -> io::Result<TunnelHandle> {
         hello: Mutex::new(hello),
         inject: Mutex::new(None),
         actor: Mutex::new(None),
+        udp: Mutex::new(None),
         stopping: AtomicBool::new(false),
         wake: Arc::new(Poller::new()?),
         closed: AtomicBool::new(false),
@@ -311,8 +450,10 @@ fn connect(url: &str, bearer: &str) -> io::Result<TunnelHandle> {
                     tcp.set_read_timeout(Some(READ_WINDOW))?;
                     let wait = SocketWait::new(worker.wake.clone(), Some(tcp), Some(&qos.socket))?;
                     *worker.actor.lock().unwrap() = hello.actor_channel.then(ActorInbox::default);
+                    let udp = start_udp(hello, &url, &worker, &injector);
                     let result = run(socket, hello, &worker, &rx, &injector, &mut qos, wait);
                     *worker.actor.lock().unwrap() = None;
+                    stop_udp(&worker, udp);
                     result
                 },
                 || worker.stopping.load(Ordering::Acquire),
@@ -325,6 +466,36 @@ fn connect(url: &str, bearer: &str) -> io::Result<TunnelHandle> {
         injector: injection_addr,
         qos_base,
     })))
+}
+
+type UdpSession = (Arc<UdpPath>, std::thread::JoinHandle<()>);
+
+/// Opens the session's UDP path when the host offered one. A path that
+/// cannot open leaves the session on the WebSocket alone.
+fn start_udp(hello: Hello, url: &str, shared: &Arc<Shared>, injector: &Arc<UdpSocket>) -> Option<UdpSession> {
+    let offer = hello.datagram?;
+    let path = match UdpPath::open(offer, hello.peer, url) {
+        Ok(path) => Arc::new(path),
+        Err(error) => {
+            eprintln!("live: tunnel datagram path unavailable, staying on the WebSocket: {error}");
+            return None;
+        }
+    };
+    let (reader, worker, injector) = (path.clone(), shared.clone(), injector.clone());
+    let thread = std::thread::Builder::new()
+        .name("xnet-tunnel-udp".into())
+        .spawn(move || read_udp(&reader, &worker, &injector))
+        .ok()?;
+    *shared.udp.lock().unwrap() = Some(path.clone());
+    Some((path, thread))
+}
+
+fn stop_udp(shared: &Shared, udp: Option<UdpSession>) {
+    *shared.udp.lock().unwrap() = None;
+    if let Some((path, thread)) = udp {
+        path.ended.store(true, Ordering::Release);
+        let _ = thread.join();
+    }
 }
 
 fn loopback_socket() -> io::Result<UdpSocket> {
@@ -533,14 +704,9 @@ fn handshake(socket: &mut impl Wire) -> io::Result<Hello> {
                 if frame.kind == Kind::Hello
                     && frame.port == 0
                     && frame.peer != 0
-                    && let [10, 77, x, y, rest @ ..] = frame.payload.as_slice()
-                    && matches!(rest, [] | [ACTOR_CHANNEL_VERSION])
+                    && let Some(hello) = parse_hello(frame.peer, &frame.payload)
                 {
-                    return Ok(Hello {
-                        peer: frame.peer,
-                        host: Ipv4Addr::new(10, 77, *x, *y),
-                        actor_channel: !rest.is_empty(),
-                    });
+                    return Ok(hello);
                 }
             }
             _ => {}
@@ -549,6 +715,28 @@ fn handshake(socket: &mut impl Wire) -> io::Result<Hello> {
             "expected host hello with assigned peer and synthetic IPv4",
         ));
     }
+}
+
+/// The host's hello payload: `10.77.x.y`, then the actor channel's
+/// version if negotiated, then the UDP path's offer if made.
+fn parse_hello(peer: u32, payload: &[u8]) -> Option<Hello> {
+    let [10, 77, x, y, rest @ ..] = payload else {
+        return None;
+    };
+    let (actor_channel, rest) = match rest {
+        [ACTOR_CHANNEL_VERSION, rest @ ..] => (true, rest),
+        rest => (false, rest),
+    };
+    let datagram = match rest {
+        [] => None,
+        offer => Some(DatagramOffer::decode(offer)?),
+    };
+    Some(Hello {
+        peer,
+        host: Ipv4Addr::new(10, 77, *x, *y),
+        actor_channel,
+        datagram,
+    })
 }
 
 enum Incoming {

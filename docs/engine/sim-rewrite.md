@@ -119,9 +119,9 @@ A port that cannot follow a row says why in its doc and names the row.
 - Retail-console interoperability. None exists
   ([live.md](../live/live.md)), and co-op requires the same image stamp
   ([live-coop.md](../live/live-coop.md)).
-- Rewriting the network replication protocol in this plan (0.91% of guest
-  time; it is the multiplayer contract). Its successor is open:
-  [netcode-options.md](../live/netcode-options.md).
+- Rewriting the network replication protocol inside this plan (0.91% of
+  guest time; it is the multiplayer contract). It has its own page and
+  crate: [netcode-options.md](../live/netcode-options.md), `sim-net`.
 - Running several *guest* threads in parallel
   ([2026-11-16-frame-time.md](../reviews/2026-11-16-frame-time.md), "More game
   threads in parallel?": no).
@@ -386,7 +386,7 @@ as runtime before).
 | Effects, particles, decals | 3.31% | 5.46% | effect and particle datums | the shared RNG (`249170`), damage from effect parts | medium | 0.51 ms (0.43-0.55) |
 | Seats and rules (players, aim assist, camera, HUD state, input, game engine) | 7.33% | 12.19% | player and per-seat records | scoring, replication, particles (view scale), camera collision | medium; **roster-dependent** | 1.1 ms (1.0-1.2) on four local seats; unknown on phantoms |
 | Cache, main loop, render front-end | 2.43% | 4.22% | resource caches | everything | low | 0.4 ms, mostly small fixes |
-| Network replication | 0.97% | 1.46% | the sim record `682e0` | peers | very high | none: stays |
+| Network replication | 0.97% | 1.46% | the sim record `682e0` | peers | very high | none: its own lane (`sim-net`) |
 | AI and scripts | 0.29% | 0.47% (bots, no actors) | actors, squads, HS threads | campaign: unknown | very high | **campaign census needed** |
 
 ### Sketches
@@ -424,9 +424,13 @@ The aim-assist cone, the bound controller's device read and the eight leaf
 callees are kernels with their own arms, described in
 [sim-rewrite-sketches.md](sim-rewrite-sketches.md#seats-and-rules-phase-7-kernels).
 
-**Network replication.** Stays guest. Rust subsystems feed it the same arena
-state. The lifted distributed server serves multiplayer unchanged over the
-WebSocket tunnel; what replaces it is undecided
+**Network replication.** A native layer, `sim-net`, replaces the lifted
+distributed server: retail's relevance, priority, rates and views over the
+`World`'s stores, with `NetTuning::RETAIL` read off retail's network
+defaults and each kernel proved against its lifted body
+(`sim_bridge::net_diff`). Until its codecs, events, control forwarding and
+bridge exist the lifted group serves multiplayer, over the tunnel's
+datagram path where the host offers one
 ([netcode-options.md](../live/netcode-options.md)).
 
 ## 5. Roadmap

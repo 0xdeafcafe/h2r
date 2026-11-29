@@ -215,7 +215,8 @@ configured XNet IPv4 must be local to the host. The local UDP bridge
 lets ordinary socket reads and `select` wake on tunnel traffic.
 
 Sends
-to synthetic peers go back over their WebSockets. System Link broadcast
+to synthetic peers go back over their WebSockets, or over the
+[datagram path](#datagram-path) when it is up. System Link broadcast
 fans out to all active tunnel peers and still goes out over native UDP.
 The tunnel answers HLE QoS queries on offset +2 using the same advertised
 data as the UDP responder.
@@ -253,6 +254,36 @@ drop packets. Bye or WebSocket close makes the address unreachable.
 
 The next receive skips pending packets from that peer and the next XNet
 address operation drops any cached mapping.
+
+### Datagram path
+
+With `H2_TUNNEL_UDP_LISTEN` set the host also listens on UDP, and game
+datagrams leave TCP: one lost segment no longer stalls every later
+datagram, which is the loss model retail's channel was built for.
+
+| Piece | Wire |
+|---|---|
+| Offer | The hello payload ends with `0xd1`, the IPv4 and little-endian port to send to (`H2_TUNNEL_UDP_PUBLIC`; `0.0.0.0` is the tunnel URL's host) and a 16-byte token fresh per connection |
+| Datagram | `token \| frame`, the frame as on the WebSocket. Kind 0 (game datagram) and kind 6 (probe) only; client frames carry peer 0, host frames the recipient's ID |
+| Bind | The client probes every 250 ms until the host echoes, then every second. The host sends to the source of the newest valid datagram for that token, so a NAT rebinding follows |
+| Fallback | Either end treats the path as down after 3 s without a valid datagram and sends on the WebSocket until it hears one. QoS on +2, control, actor and pick frames stay on the WebSocket |
+
+```
+  client                                          host
+    | WS upgrade + hello   ------------------------>  |
+    | <------------------- hello: 10.77.x.y [1] [0xd1 ip port token]
+    | UDP token|probe      ------------------------>  |  source bound to the peer
+    | <------------------- UDP token|probe echo        |
+    | UDP token|datagram   <======================>   |  game channels, both ways
+    | WS control, actor, QoS <--------------------->  |
+```
+
+The relays never see the datagram path; the token is the authority, and
+it only travels inside the authenticated WebSocket
+(`crates/live/live-proto/src/tunnel.rs`, `tunnel_host.rs`,
+`tunnel_client.rs`). Whether a hosting provider passes UDP is a probe of
+that provider; without it the hello carries no offer and the WebSocket
+carries everything.
 
 ## Playerless lobby
 
