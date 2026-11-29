@@ -1,13 +1,14 @@
 //! The rest of the projectile step's callees as typed entries
 //! (docs/engine/lifted-to-rust-map.md, "Projectile tree"), over
 //! `sim_objects::projectile_sync`: the replica settle `b9b90` and the
-//! component sync `1c4b00`. Each is also what the lifted callers reach
+//! component sync `1c4b00` and, over `sim_objects::projectile_collide`, the collision test `fc030`. Each is also what the lifted callers reach
 //! through the hook.
 //!
 //! | Entry | In | Out |
 //! |---|---|---|
 //! | `b9b90` | `dl` keep byte; stack: object | none |
 //! | `1c4b00` | `eax` object, `ebx` vector; stack: position vector, release byte | none |
+//! | `fc030` | `ecx` object, `edi` position; stack: record | `al` hit |
 //!
 //! The guest callees they run are the element helpers `1d1c60`, `1d1c10`,
 //! `1d0c00`, `1d0dd0`, `1d0e50`, a part's virtual `+18`, the changed mark
@@ -17,6 +18,7 @@ use guest_layout::Datum;
 use guest_layout::entry::{Cx, EntryFuture, EntryResult, GuestCall, Ret};
 use guest_layout::points;
 use hooks::Builder;
+use sim_objects::projectile_collide as collision;
 use sim_objects::projectile_sync as sync;
 
 use crate::sim_damage_appliers::callees::Rt;
@@ -25,7 +27,8 @@ use crate::sim_damage_appliers::callees::Rt;
 pub const LABEL: &str = "projectile tree: typed";
 
 /// The points whose lifted bodies these replace.
-pub const REPLACED: [&points::Point; 2] = [&points::CREATURE_PROBE_REPLICA_PHYSICS, &points::PROJECTILE_COMPONENT_SYNC];
+pub const REPLACED: [&points::Point; 3] =
+    [&points::CREATURE_PROBE_REPLICA_PHYSICS, &points::PROJECTILE_COMPONENT_SYNC, &points::PROJECTILE_COLLIDE];
 
 pub(crate) const ELEMENT_RELEASE: u32 = 0x001d_1c60;
 pub(crate) const ELEMENT_WANTS: u32 = 0x001d_1c10;
@@ -34,9 +37,11 @@ pub(crate) const SYNC_VECTOR: u32 = 0x001d_0dd0;
 pub(crate) const SYNC_POSITION: u32 = 0x001d_0e50;
 pub(crate) const MARK_CHANGED: u32 = 0x000b_7360;
 pub(crate) const UPDATE_FLAG: u32 = 0x000b_58c0;
+pub(crate) const SWEEP: u32 = 0x0016_97c0;
+pub(crate) const NORMALIZE: u32 = 0x0003_0bf0;
 
 /// The guest callees of the entries here.
-pub(crate) const CALLS: &[u32] = &[ELEMENT_RELEASE, ELEMENT_WANTS, PART_SKIPPED, SYNC_VECTOR, SYNC_POSITION, MARK_CHANGED, UPDATE_FLAG];
+pub(crate) const CALLS: &[u32] = &[ELEMENT_RELEASE, ELEMENT_WANTS, PART_SKIPPED, SYNC_VECTOR, SYNC_POSITION, MARK_CHANGED, UPDATE_FLAG, SWEEP, NORMALIZE];
 
 impl sync::ReplicaHost for Rt {
     async fn release(&mut self, element: u32) {
@@ -80,6 +85,16 @@ impl sync::SyncHost for Rt {
     }
 }
 
+impl collision::CollideHost for Rt {
+    async fn sweep(&mut self, args: [u32; 6]) -> bool {
+        self.go("collision sweep 1697c0", GuestCall::new(SWEEP).args(args)).await.eax & 0xff != 0
+    }
+
+    async fn normalize(&mut self, vector: u32) -> f32 {
+        f32::from_bits(self.go("normalise 30bf0", GuestCall::new(NORMALIZE).eax(vector)).await.xmm0 as u32)
+    }
+}
+
 use sim_objects::damage::guest::GuestMem;
 
 /// `b9b90 (dl: keep; stack: object)`; `ret 4`. `eax` is whatever the last
@@ -102,6 +117,16 @@ pub async fn component_sync(cx: Cx) -> EntryResult {
     Ok(Ret::new(e.eax, 8))
 }
 
+/// `fc030 (ecx: object, edi: to; stack: record) -> al`; `ret 4`.
+pub async fn collide(cx: Cx) -> EntryResult {
+    let e = cx.entry();
+    let record = cx.arg(0)?;
+    let f = e.esp.wrapping_sub(collision::FRAME_BYTES);
+    let mut rt = Rt::new(&cx, f);
+    let hit = collision::collide(&mut rt, f, Datum(e.ecx), e.edi, record).await;
+    Ok(Ret::new(u32::from(hit), 4))
+}
+
 macro_rules! boxed {
     ($f:path) => {
         |cx: Cx| -> EntryFuture { Box::pin($f(cx)) }
@@ -112,6 +137,7 @@ pub(crate) fn install(b: &mut Builder) {
     b.calls_guest_slice(CALLS);
     b.raw().implement_async(&points::CREATURE_PROBE_REPLICA_PHYSICS, LABEL, boxed!(replica_physics)).replaces_guest();
     b.raw().implement_async(&points::PROJECTILE_COMPONENT_SYNC, LABEL, boxed!(component_sync)).replaces_guest();
+    b.raw().implement_async(&points::PROJECTILE_COLLIDE, LABEL, boxed!(collide)).replaces_guest();
 }
 
 #[cfg(test)]

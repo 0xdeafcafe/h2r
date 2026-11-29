@@ -188,3 +188,79 @@ fn the_typed_component_sync_matches_the_lifted_one_over_the_named_part() {
         }
     }
 }
+
+fn collide_fn(cx: Cx) -> EntryFuture {
+    Box::pin(collide(cx))
+}
+
+const ENTRIES: u32 = 0x0062_f000;
+const DEFINITION: u32 = 0x0062_f400;
+const UP_AT: u32 = 0x0062_f800;
+const FALLBACK_AT: u32 = 0x0062_f810;
+const TO: u32 = 0x0062_f900;
+const RECORD: u32 = 0x0062_fa00;
+const TAG: u32 = 0xe3e3_0007;
+
+/// An object (slot 1) of definition `TAG` at `pos`, moving to `to`.
+fn collide_world(pos: [f32; 3], to: [f32; 3], radius: f32, mark: u32) -> Writes {
+    let mut w = world(5, u32::MAX, 0, 0, u32::MAX);
+    let b = body(1);
+    put(&mut w, b, TAG);
+    for i in 0..3u32 {
+        put(&mut w, b + 0x64 + 4 * i, pos[i as usize].to_bits());
+        put(&mut w, TO + 4 * i, to[i as usize].to_bits());
+    }
+    put(&mut w, b + 0xc4, mark);
+    put(&mut w, b + 0x140, 0x42);
+    put(&mut w, points::TAG_ENTRIES.base, ENTRIES);
+    put(&mut w, ENTRIES + ((TAG & 0xffff) << 4) + 8, DEFINITION);
+    put(&mut w, DEFINITION + 0xc8, radius.to_bits());
+    put(&mut w, 0x0045_dbdc, 1e-4f32.to_bits());
+    put(&mut w, 0x0046_87b0, UP_AT);
+    put(&mut w, 0x0046_87ac, FALLBACK_AT);
+    for (i, (u, f)) in [(0.0f32, 1.0f32), (0.0, 0.0), (1.0, 0.0)].into_iter().enumerate() {
+        put(&mut w, UP_AT + 4 * i as u32, u.to_bits());
+        put(&mut w, FALLBACK_AT + 4 * i as u32, f.to_bits());
+    }
+    w
+}
+
+#[test]
+fn the_typed_collision_matches_the_lifted_one() {
+    use crate::lifted_diff::STACK;
+    let moves: [([f32; 3], [f32; 3]); 6] = [
+        ([0.0, 0.0, 0.0], [3.0, 0.0, 0.0]),
+        ([1.0, 2.0, 3.0], [1.5, -2.0, 7.0]),
+        ([0.0, 0.0, 0.0], [0.0, 0.0, 3.0]),
+        ([1.0, 1.0, 1.0], [1.0, 1.0, 1.0]),
+        ([0.0, 0.0, 0.0], [f32::NAN, 1.0, 0.0]),
+        ([0.25, 0.5, 0.75], [1e-5, 1e5, -3.5]),
+    ];
+    for (pos, to) in moves {
+        for radius in [0.5f32, 1e-5, 1e-4, f32::NAN, 0.0, -1.0] {
+            for mark in [u32::MAX, 5] {
+                for sweep in [0u32, 1] {
+                    for length in [0.0f32, 2.0, f32::NAN, -0.0] {
+                        let w = collide_world(pos, to, radius, mark);
+                        let stubs = [
+                            Stub::new(SWEEP, 6, 24, sweep),
+                            Stub { xmm0: length.to_bits(), ..Stub::new(NORMALIZE, 0, 0, 0) },
+                        ];
+                        let case = Case {
+                            point: points::PROJECTILE_COLLIDE.base,
+                            writes: &w,
+                            regs: Regs { ecx: OBJECT, edi: TO, ..regs(0x77, 0x5678) },
+                            stack: &[RECORD],
+                            stubs: &stubs,
+                            watch: &[(STACK - 0x34, 0x34), (body(1), 0x200)],
+                        };
+                        let name = format!("fc030 pos {pos:?} to {to:?} radius {radius} mark {mark:#x} sweep {sweep} length {length}");
+                        if !check_masked(&name, &case, &collide_fn, 0xff) {
+                            return;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
