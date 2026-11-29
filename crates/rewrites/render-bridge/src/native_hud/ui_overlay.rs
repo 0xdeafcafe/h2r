@@ -337,7 +337,7 @@ pub fn screen_rect(mem: &dyn GuestMemory) -> Option<[i16; 4]> {
 /// Read one sorted entry in the pixel order of its virtual draw.
 /// `viewport` is the list's user argument, the view a bitmap widget's draw
 /// places it in.
-fn entry_frame(mem: &dyn GuestRead, e: &ListEntry, viewport: u32, draw: u32) -> Result<UiFrame, MenuRefusal> {
+fn entry_frame(mem: &dyn GuestRead, e: &ListEntry, viewport: u32, draw: u32, fonts: &dyn UiText) -> Result<UiFrame, MenuRefusal> {
     use walk::draws;
     let mut frame = UiFrame::default();
     let widget = match draw {
@@ -370,10 +370,14 @@ fn entry_frame(mem: &dyn GuestRead, e: &ListEntry, viewport: u32, draw: u32) -> 
                     }
                 }
             }
-            // A class whose draw the overlay does not know: the virtual
-            // keyboard's (`0x00237c04`, its caret and key art), the one
-            // retail draw not read yet, or a runtime class's.
-            Err(Unread::Draw) if draw == KEYBOARD_DRAW => return Err(Gap::class("draw_keyboard").into()),
+            // The virtual keyboard's draw (`0x00237c04`): the highlight and
+            // the pulsing bar over the typed text (`list::keyboard`).
+            Err(Unread::Draw) if draw == KEYBOARD_DRAW => {
+                frame.draws.extend(list::keyboard_quads(mem, e.widget, viewport, fonts)?.into_iter().map(UiDraw::Bitmap));
+                return Ok(frame);
+            }
+            // A class whose draw the overlay does not know: a runtime
+            // class's, or a vtable no reader has.
             Err(Unread::Draw) => return Err(Gap::class("draw_class").into()),
             Err(why) => return Err(why.into()),
         },
@@ -388,7 +392,7 @@ fn entry_frame(mem: &dyn GuestRead, e: &ListEntry, viewport: u32, draw: u32) -> 
 /// List the whole entry atomically, including both art and label for buttons.
 fn part(mem: &dyn GuestRead, e: &ListEntry, viewport: u32, fonts: &dyn UiText) -> Result<(Overlay, bool), MenuRefusal> {
     let draw = walk::widget_draw(mem, e.widget)?;
-    let frame = entry_frame(mem, e, viewport, draw)?;
+    let frame = entry_frame(mem, e, viewport, draw, fonts)?;
     let mut part = Overlay::new(walk::CANVAS);
     let listed = walk::draw_list(&frame, fonts, &mut part);
     if let Some(note) = listed.iter().find_map(|l| l.note.as_deref()) {
