@@ -16,6 +16,7 @@
 pub mod auto;
 pub mod camera;
 pub(crate) mod display;
+pub mod input;
 pub mod issues;
 pub mod launch;
 pub mod link;
@@ -977,6 +978,7 @@ impl Play {
         self.send_shader_overrides(app);
         self.drive_camera(app);
         self.drive_overlays(app);
+        self.drive_input(app);
         self.auto_pair(app);
         self.remember_place(app);
         self.maybe_spawn(app);

@@ -323,6 +323,8 @@ pub struct Bridge {
     pub modes: super::mode::Modes,
     /// The own game's overlays (`play::overlays`).
     pub overlays: super::overlays::Sync,
+    /// The panel's hold on the keyboard, mouse and gamepad (`play::input`).
+    pub input: super::input::Capture,
     /// The sample shown this editor frame, shared by the viewport and API.
     pub shown: Option<live_mirror::Sample>,
     /// The path a played recording's unit takes, from the streamed samples.
@@ -377,6 +379,7 @@ impl Default for Bridge {
             view: Default::default(),
             modes: Default::default(),
             overlays: Default::default(),
+            input: Default::default(),
             shown: None,
             path: Default::default(),
             display: Default::default(),

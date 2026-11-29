@@ -314,6 +314,11 @@ impl Studio {
     }
 
     fn shortcuts(&mut self, ui: &Ui, app: &App, actions: &mut Vec<Action>) {
+        // The game has the keyboard: only the release (the Game panel's
+        // Escape) is Studio's (docs/editor/game-view.md, "Input").
+        if app.pairing.input.captured() {
+            return;
+        }
         if self.palette.is_open(ui) {
             return;
         }

@@ -311,7 +311,11 @@ impl PlayUi {
             self.pill(ui, app, &view, false);
             self.start_bar(ui, app, &view);
             if let Some(own) = &view.own {
+                let off = ui.begin_disabled_with_cond(app.pairing.input.captured());
                 camera_picker(ui, app);
+                drop(off);
+                ui.same_line();
+                capture_toggle(ui, app);
                 if own.editor {
                     ui.same_line();
                     overlay_menu(ui, app);
@@ -577,6 +581,23 @@ impl PlayUi {
                 None => self.play.game_refusal(app, "no ground under the cursor to teleport to"),
             }
         }
+    }
+}
+
+/// The Play toggle: the panel takes the keyboard, mouse and gamepad for the
+/// own game, or gives them back (`play::input`). Escape releases too.
+fn capture_toggle(ui: &Ui, app: &mut App) {
+    let input = &mut app.pairing.input;
+    if input.captured() {
+        if ui.button("Release") {
+            input.request_release();
+        }
+        ui.set_item_tooltip("Escape also releases the keyboard, mouse and gamepad to Studio.");
+    } else {
+        if ui.button("Play") {
+            input.request_capture();
+        }
+        ui.set_item_tooltip("Play the game from this panel: the keyboard, mouse and gamepad go to it, with the Player camera. Clicking the Player picture does the same.");
     }
 }
 

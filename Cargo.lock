@@ -7266,6 +7266,7 @@ dependencies = [
  "hs",
  "hud-edit",
  "hud-kit",
+ "input",
  "libc",
  "live-mirror",
  "live-proto",
