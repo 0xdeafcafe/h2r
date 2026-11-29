@@ -1,34 +1,26 @@
-//! Tick phase 19, `0x1df500` (`state_4f55ec_update`), in Rust: the
-//! repeating timers in the table at `[0x4f55ec]`. Each live timer counts
-//! down its ticks; at 0 it either restarts from its period or, on its last
-//! repeat, fires `0x1df9c0(timer, 0, 0)`: the pair's bits in both 16x16
-//! bit tables are set and the AI hears of it (`0x1c9830`).
+//! Tick phase 19, `0x1df500` (`state_4f55ec_update`): the repeating timers
+//! in the table at `[0x4f55ec]`, a system over [`sim_game::timers::State`]
+//! (docs/engine/sim-world.md, "The game store"). This module is the retail
+//! layout: [`import`] reads the table into the typed state, [`scatter`]
+//! writes the fields the phase owns back, and the AI's notice of a fired
+//! pair (`0x1c9830`, the AI's) stays a guest call, made after each timer
+//! as the guest does.
 //!
-//! The guest body (`0x1df500..0x1df556`). `S` is `[0x4f55ec]`, `(i16) S`
-//! the timer count, timer `i` at `S + 4 + 0x14 * i`:
-//!
-//! | Step | Guest |
-//! |---|---|
-//! | 1 | `(i16) +0xe` at or under 0: next |
-//! | 2 | `+0xe` falls by 1; not 0: next |
-//! | 3 | `+0xc` falls by 1; 0: `0x1df9c0(timer, 0, 0)` and `S` read again; else `+0xe` = `+6` |
-//! | 4 | the loop runs while `i < (i16) [S]` (signed, `S` as last read) |
-//!
-//! `0x1df9c0(timer, value, force)`, `ret 0xc`: unless `force`, a timer
-//! whose byte `+0xa` is `value` returns. Otherwise `+0xa` = `value`; when
-//! both `(i16) +0` = `a` and `(i16) +2` = `b` are under 16, bit `16a + b`
-//! and `16b + a` of the table `S+0xa4` are set when `force` is 0 (cleared
-//! otherwise), and of `S+0xc4` when `value` is 0 (`0x1dfaa0`); then
-//! `+0xb` = 1 and the AI's `0x1c9830(a, b, value, force)` (`ret 0x10`).
+//! `S` is `[0x4f55ec]`, `(i16) S` the timer count, timer `i` at
+//! `S + 4 + 0x14 * i`: `+0` and `+2` the pair, `+6` the period, `+0xa` the
+//! value, `+0xb` fired, `+0xc` repeats, `+0xe` ticks left. The two 16x16
+//! pair tables are at `S + 0xa4` and `S + 0xc4`, so the table holds
+//! [`timers::MAX_TIMERS`] timers; a count past that panics by name.
 
 use guest_layout::entry::{Cx, EntryError, GuestCall};
 use guest_layout::memory::{GuestMemory, MemFault};
+use sim_game::timers::{self, MAX_TIMERS, PAIR_WORDS, Timer};
 
 /// The phase's guest entry.
 pub const ENTRY: u32 = 0x001d_f500;
 /// The table pointer.
 pub const TABLE: u32 = 0x004f_55ec;
-/// The timer's fire, ported.
+/// The timer's fire, ported ([`timers::State::fire`]).
 pub const FIRE: u32 = 0x001d_f9c0;
 /// The AI's notice of a fired pair (owned by the AI).
 pub const AI_NOTICE: u32 = 0x001c_9830;
@@ -44,105 +36,87 @@ const PAIRS_B: u32 = 0xc4;
 /// and the fire's `esi`.
 const FRAME: u32 = 4 + 8 + 12 + 4 + 4;
 
-/// `0x1dfaa0`: bit `bit` of the table at `at` set (`on`) or cleared.
-pub fn mark(m: &mut dyn GuestMemory, at: u32, bit: i32, on: bool) -> Result<(), MemFault> {
-    let word = at.wrapping_add(((bit >> 5) as u32).wrapping_mul(4));
-    let mask = 1u32 << (bit & 31);
-    let v = m.u32(word)?;
-    m.set_u32(word, if on { v | mask } else { v & !mask })
+/// The address of timer `i` in the table at `s`.
+fn timer_at(s: u32, i: usize) -> u32 {
+    s.wrapping_add(FIRST + STRIDE * i as u32)
 }
 
-/// `0x1df9c0`'s memory part: `Some((a, b))` when it goes on to the AI's
-/// notice with the pair's raw words.
-pub fn fire(
-    m: &mut dyn GuestMemory,
-    timer: u32,
-    value: u8,
-    force: u8,
-) -> Result<Option<(u16, u16)>, MemFault> {
-    if force == 0 && m.u8(timer.wrapping_add(0xa))? == value {
-        return Ok(None);
+/// The table in the guest as typed state. A count at or under 0 is no
+/// timers.
+pub fn import(m: &dyn GuestMemory) -> Result<timers::State, MemFault> {
+    let s = m.u32(TABLE)?;
+    let n = (m.u16(s)? as i16).max(0) as usize;
+    assert!(
+        n <= MAX_TIMERS,
+        "state_4f55ec: {n} timers run into the pair tables at S+0xa4"
+    );
+    let mut state = timers::State::default();
+    for i in 0..n {
+        let at = timer_at(s, i);
+        state.timers.push(Timer {
+            a: m.u16(at)? as i16,
+            b: m.u16(at.wrapping_add(2))? as i16,
+            period: m.u16(at.wrapping_add(6))?,
+            value: m.u8(at.wrapping_add(0xa))?,
+            fired: m.u8(at.wrapping_add(0xb))?,
+            repeats: m.u16(at.wrapping_add(0xc))?,
+            left: m.u16(at.wrapping_add(0xe))?,
+        });
     }
-    let a = m.u16(timer)?;
-    m.set_u8(timer.wrapping_add(0xa), value)?;
-    if (a as i16) < 16 {
-        let b = m.u16(timer.wrapping_add(2))?;
-        if (b as i16) < 16 {
-            // A timer past the eighth lies in the tables (`S + 0xa4`), so
-            // a mark can change its words: the guest reads them again
-            // for every mark after the first, and so does this.
-            let s = m.u32(TABLE)?;
-            let word = |m: &dyn GuestMemory, o: u32| -> Result<i32, MemFault> {
-                Ok(i32::from(m.u16(timer.wrapping_add(o))? as i16))
-            };
-            let at = s.wrapping_add(PAIRS_A);
-            let (a, b) = (i32::from(a as i16), i32::from(b as i16));
-            mark(m, at, (a << 4).wrapping_add(b), force == 0)?;
-            let (b, a) = (word(m, 2)?, word(m, 0)?);
-            mark(m, at, (b << 4).wrapping_add(a), force == 0)?;
-            let at = s.wrapping_add(PAIRS_B);
-            let (b, a) = (word(m, 2)?, word(m, 0)?);
-            mark(m, at, (a << 4).wrapping_add(b), value == 0)?;
-            let (b, a) = (word(m, 2)?, word(m, 0)?);
-            mark(m, at, (b << 4).wrapping_add(a), value == 0)?;
-        }
+    for k in 0..PAIR_WORDS {
+        let off = 4 * k as u32;
+        state.pairs_a[k] = m.u32(s.wrapping_add(PAIRS_A + off))?;
+        state.pairs_b[k] = m.u32(s.wrapping_add(PAIRS_B + off))?;
     }
-    let b = m.u16(timer.wrapping_add(2))?;
-    let a = m.u16(timer)?;
-    m.set_u8(timer.wrapping_add(0xb), 1)?;
-    Ok(Some((a, b)))
+    Ok(state)
 }
 
-/// One timer's tick: `true` when it fires.
-fn tick(m: &mut dyn GuestMemory, timer: u32) -> Result<bool, MemFault> {
-    let left = m.u16(timer.wrapping_add(0xe))?;
-    if left as i16 <= 0 {
-        return Ok(false);
+/// The fields the phase owns, back into the table: each timer's value,
+/// fired, repeats and ticks left, and both pair tables.
+pub fn scatter(m: &mut dyn GuestMemory, state: &timers::State) -> Result<(), MemFault> {
+    let s = m.u32(TABLE)?;
+    for (i, t) in state.timers.iter().enumerate() {
+        let at = timer_at(s, i);
+        m.set_u8(at.wrapping_add(0xa), t.value)?;
+        m.set_u8(at.wrapping_add(0xb), t.fired)?;
+        m.set_u16(at.wrapping_add(0xc), t.repeats)?;
+        m.set_u16(at.wrapping_add(0xe), t.left)?;
     }
-    let left = left.wrapping_sub(1);
-    m.set_u16(timer.wrapping_add(0xe), left)?;
-    if left != 0 {
-        return Ok(false);
+    for k in 0..PAIR_WORDS {
+        let off = 4 * k as u32;
+        m.set_u32(s.wrapping_add(PAIRS_A + off), state.pairs_a[k])?;
+        m.set_u32(s.wrapping_add(PAIRS_B + off), state.pairs_b[k])?;
     }
-    let repeats = m.u16(timer.wrapping_add(0xc))?.wrapping_sub(1);
-    m.set_u16(timer.wrapping_add(0xc), repeats)?;
-    if repeats == 0 {
-        return Ok(true);
-    }
-    let period = m.u16(timer.wrapping_add(6))?;
-    m.set_u16(timer.wrapping_add(0xe), period)?;
-    Ok(false)
+    Ok(())
 }
 
-/// The phase in the driver. `record` is the `EBX` the AI's notice sees.
+/// The phase in the driver, one timer at a time: the guest's AI notice
+/// runs between timers and the table is read again after each. `record` is
+/// the `EBX` the AI's notice sees.
 pub async fn run(cx: &Cx, reserve: u32, record: u32) -> Result<(), EntryError> {
-    let mut s = cx.read(|m| m.u32(TABLE))?;
-    if cx.read(|m| m.u16(s))? as i16 <= 0 {
-        return Ok(());
-    }
-    let mut i: u16 = 0;
-    let mut timer = s.wrapping_add(FIRST);
+    let mut i = 0usize;
     loop {
-        if cx.write(|m| tick(m, timer))? {
-            if let Some((a, b)) = cx.write(|m| fire(m, timer, 0, 0))? {
-                let call = GuestCall::new(AI_NOTICE)
-                    .reserve(reserve.wrapping_add(FRAME))
-                    .eax(0)
-                    .ecx(u32::from(b))
-                    .edx(u32::from(a))
-                    .ebx(record)
-                    .esi(timer)
-                    .edi(u32::from(i))
-                    .args([u32::from(a), u32::from(b), 0, 0]);
-                cx.call(call).await?;
-            }
-            s = cx.read(|m| m.u32(TABLE))?;
-        }
-        i = i.wrapping_add(1);
-        timer = timer.wrapping_add(STRIDE);
-        if (i as i16) >= cx.read(|m| m.u16(s))? as i16 {
+        let mut state = cx.read(|m| import(m))?;
+        if i >= state.timers.len() {
             return Ok(());
         }
+        let notice = state.tick(i);
+        cx.write(|m| scatter(m, &state))?;
+        sim_game::lock(&sim_game::GAME).timers = state;
+        if let Some(n) = notice {
+            let timer = cx.read(|m| m.u32(TABLE))?;
+            let call = GuestCall::new(AI_NOTICE)
+                .reserve(reserve.wrapping_add(FRAME))
+                .eax(0)
+                .ecx(u32::from(n.b))
+                .edx(u32::from(n.a))
+                .ebx(record)
+                .esi(timer_at(timer, n.timer))
+                .edi(i as u16 as u32)
+                .args([u32::from(n.a), u32::from(n.b), 0, 0]);
+            cx.call(call).await?;
+        }
+        i += 1;
     }
 }
 
@@ -206,27 +180,40 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn timers_count_down_and_restart() {
-        let r = tick_all(guest(&[
-            (5, 2, 9, 1, 2, 1),
-            (1, 3, 9, 1, 2, 1),
-            (0, 1, 9, 1, 2, 1),
-            (-4, 1, 9, 1, 2, 1),
-        ]));
-        assert!(r.calls.is_empty());
-        let g = &r.guest;
-        assert_eq!(g.u16(t(0) + 0xe).unwrap(), 4);
+    fn import_reads_the_table_and_scatter_writes_the_owned_fields_back() {
+        let g = guest(&[(5, 2, 9, 1, 2, 1), (1, 3, 7, -1, 4, 0)]);
+        let state = import(&g).unwrap();
+        assert_eq!(state.timers.len(), 2);
         assert_eq!(
-            (g.u16(t(1) + 0xe).unwrap(), g.u16(t(1) + 0xc).unwrap()),
-            (9, 2),
-            "restarted"
+            state.timers[1],
+            Timer {
+                a: -1,
+                b: 4,
+                period: 7,
+                value: 0,
+                fired: 0,
+                repeats: 3,
+                left: 1
+            }
         );
-        assert_eq!(g.u16(t(2) + 0xe).unwrap(), 0, "stopped");
-        assert_eq!(g.u16(t(3) + 0xe).unwrap() as i16, -4);
+        let mut out = FakeGuest::new();
+        idle(&mut out);
+        out.put_u16(S, 2);
+        let mut state = state;
+        state.timers[0].left = 4;
+        state.pairs_a[1] = 0x55;
+        scatter(&mut out, &state).unwrap();
+        assert_eq!(out.u16(t(0) + 0xe).unwrap(), 4);
+        assert_eq!(out.u32(S + PAIRS_A + 4).unwrap(), 0x55);
+        assert_eq!(
+            out.u16(t(0)).unwrap(),
+            0,
+            "the pair is not the phase's to write"
+        );
     }
 
     #[test]
-    fn the_last_repeat_fires_the_pair() {
+    fn the_last_repeat_fires_the_pair_and_the_ai_hears_it() {
         let r = tick_all(guest(&[(3, 1, 9, 0, 0, 0), (1, 1, 9, 2, 5, 1)]));
         assert_eq!(r.calls.len(), 1);
         let c = &r.calls[0];
@@ -246,32 +233,18 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_timer_already_at_its_value_fires_nothing() {
-        let r = tick_all(guest(&[(1, 1, 9, 2, 5, 0)]));
+    fn timers_count_down_without_a_call() {
+        let r = tick_all(guest(&[(5, 2, 9, 1, 2, 1), (0, 1, 9, 1, 2, 1)]));
         assert!(r.calls.is_empty());
-        assert!(!bit(&r.guest, PAIRS_A, 2 * 16 + 5));
-        assert_eq!(r.guest.u8(t(0) + 0xb).unwrap(), 0);
+        assert_eq!(r.guest.u16(t(0) + 0xe).unwrap(), 4);
+        assert_eq!(r.guest.u16(t(1) + 0xe).unwrap(), 0);
     }
 
     #[test]
-    fn a_pair_off_the_table_notices_without_bits() {
-        let r = tick_all(guest(&[(1, 1, 9, 16, 5, 1)]));
-        assert_eq!(r.calls.len(), 1);
-        assert_eq!(r.calls[0].args, [16, 5, 0, 0]);
-        assert!(!bit(&r.guest, PAIRS_A, 5 * 16));
-    }
-
-    #[test]
-    fn force_clears_the_first_table() {
-        let mut g = guest(&[(1, 1, 9, 1, 1, 0)]);
-        g.put_u32(S + PAIRS_A, u32::MAX);
-        let out = fire(&mut g, t(0), 1, 1).unwrap();
-        assert_eq!(out, Some((1, 1)));
-        assert!(!bit(&g, PAIRS_A, 17));
-        assert!(
-            !bit(&g, PAIRS_B, 17),
-            "value 1: the second table clears too"
-        );
-        assert_eq!(g.u8(t(0) + 0xa).unwrap(), 1);
+    #[should_panic(expected = "run into the pair tables")]
+    fn a_table_past_eight_timers_is_a_named_panic() {
+        let mut g = guest(&[]);
+        g.put_u16(S, 9);
+        let _ = import(&g);
     }
 }
