@@ -125,7 +125,7 @@ mod tests {
         let transfer = super::super::run_manager(body, &mut cpu, &mut ctx, 0x1ddb60).unwrap();
         assert_ne!(transfer.resume_pc, 0x1ddb6a);
         let done = runtime::Runner::default().run_from(&mut cpu, &mut ctx, transfer);
-        assert_eq!(done, TransferAbi::stop(0));
+        assert_eq!(done, TransferAbi::stop(0), "events: {:?}", ctx.take_events());
         let words = { let memory = ctx.memory(); [memory.u32(DATA + 0x200).unwrap(), memory.u32(DATA + 0x204).unwrap(), memory.u32(DATA + 0x208).unwrap()] };
         assert_eq!(words, [0x123456, DATA + 60, 0x0015_0307]);
         assert!(ctx.live_continuations().is_empty());
