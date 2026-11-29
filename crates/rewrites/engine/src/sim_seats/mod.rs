@@ -48,6 +48,7 @@ pub mod aim;
 pub mod announce;
 pub mod builder;
 pub mod camera;
+pub mod camera_mode;
 pub mod control;
 pub mod device;
 pub mod event;
@@ -312,7 +313,8 @@ pub const GUEST_CALL_LISTS: &[(&str, &[u32])] = &[
     ("engine::sim_seats::aim", aim::GUEST_CALLS),
     ("engine::sim_seats::announce", announce::GUEST_CALLS),
     ("engine::sim_seats::builder", builder::GUEST_CALLS),
-    ("engine::sim_seats::camera::observer", camera::observer::GUEST_CALLS),
+    ("engine::sim_seats::camera::director", camera::frame::DIRECTOR_CALLS),
+    ("engine::sim_seats::camera::observer", camera::frame::OBSERVER_CALLS),
     ("engine::sim_seats::control", control::GUEST_CALLS),
     ("engine::sim_seats::event", event::GUEST_CALLS),
     ("engine::sim_seats::hud", hud::GUEST_CALLS),

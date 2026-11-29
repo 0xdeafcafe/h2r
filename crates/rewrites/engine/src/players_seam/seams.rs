@@ -16,11 +16,11 @@ use sim_objects::store::{ObjectStore, lock_objects};
 use sim_players::PlayersState;
 use sim_players::system::after::AfterSeams;
 use sim_players::system::before::BeforeSeams;
-use sim_players::system::{Entry, NONE, Stores};
+use sim_players::system::{Entry, NONE, Stores, damage_reply, leaves, messages};
 use sim_world::{Access, Handle, Rng, World};
 
 use super::calls as c;
-use super::env::{self, ENGINE_TABLE, GAME, HUD_FLAGS, SESSION, SLOT_RECORDS, read_entry, write_entry};
+use super::env::{self, HUD_FLAGS, SESSION, SLOT_RECORDS, read_entry, write_entry};
 use crate::sim_tick::{Callee, Callouts, GUEST_RESERVE};
 
 /// The scratch room under the tick record: the entry copy, the event and
@@ -29,6 +29,9 @@ const LOCALS: u32 = 0x200;
 const ENTRY_AT: u32 = 0;
 const EVENT_AT: u32 = 0x60;
 const REPLY_AT: u32 = 0x90;
+const NETWORK_AT: u32 = 0x120;
+const EVENT_CHANNEL: u32 = 0x004c_edf0;
+const SPECTATE_CHANNEL: u32 = 0x004c_ef58;
 
 /// `[0x510a10]`, the marks taken so far, and `[0x4cf758]`, the most a tick
 /// may take. Neither is a store: the guest keeps them as globals.
@@ -101,9 +104,24 @@ impl<'x, 'y, 'z> Seams<'x, 'y, 'z> {
         Ok(())
     }
 
-    /// The body address of the object `raw` names, by its slot.
-    fn body_addr(st: &Stores<'_>, raw: u32) -> u32 {
-        st.object(raw).map_or(0, |o| o.body_addr)
+    async fn send_message<const WORDS: usize>(
+        &mut self,
+        kind: u32,
+        channel: u32,
+        payload: [u32; WORDS],
+    ) -> Result<(), EntryError> {
+        let at = self.scratch().wrapping_add(NETWORK_AT);
+        let channel = self.callouts.write(|m| -> Result<u32, MemFault> {
+            for (i, word) in payload.into_iter().enumerate() {
+                m.set_u32(at.wrapping_add(i as u32 * 4), word)?;
+            }
+            m.u32(channel)
+        })?;
+        let call = self.builder(&c::NETWORK_MESSAGE)
+            .eax(NONE)
+            .args([kind, 0, 0, WORDS as u32 * 4, at, channel]);
+        self.callouts.call(&mut *self.a, &c::NETWORK_MESSAGE, call).await?;
+        Ok(())
     }
 }
 
@@ -134,8 +152,7 @@ impl BeforeSeams for Seams<'_, '_, '_> {
     }
 
     async fn spawn_done(&mut self, st: &mut Stores<'_>) -> Result<(), EntryError> {
-        let call = self.builder(&c::SPAWN_DONE);
-        self.call(st, &c::SPAWN_DONE, call).await?;
+        self.callouts.write(|m| env::refresh_respawn_status(m, st))?;
         Ok(())
     }
 
@@ -160,14 +177,13 @@ impl BeforeSeams for Seams<'_, '_, '_> {
     }
 
     async fn no_body(&mut self, st: &mut Stores<'_>, unit: u32) -> Result<(), EntryError> {
-        let call = self.builder(&c::NO_BODY).edi(unit);
-        self.call(st, &c::NO_BODY, call).await?;
+        leaves::neutral_unit(st, unit);
         Ok(())
     }
 
     async fn user_entry(&mut self, st: &mut Stores<'_>, player: Handle, entry: &mut Entry) -> Result<(), EntryError> {
-        let h = player.raw();
-        self.call_entry(st, entry, &c::USER_ENTRY, move |call, e| call.eax(h).args([e])).await
+        self.callouts.write(|m| super::user_input::apply(m, st, player, *entry))?;
+        Ok(())
     }
 
     async fn reply_c(
@@ -214,10 +230,8 @@ impl BeforeSeams for Seams<'_, '_, '_> {
         Ok(())
     }
 
-    async fn client_mark(&mut self, st: &mut Stores<'_>, player: Handle, found: u32) -> Result<(), EntryError> {
-        let call = self.builder(&c::CLIENT_MARK).eax(player.raw()).ecx(found);
-        self.call(st, &c::CLIENT_MARK, call).await?;
-        Ok(())
+    async fn client_mark(&mut self, _st: &mut Stores<'_>, player: Handle, found: u32) -> Result<(), EntryError> {
+        self.send_message(0x19, SPECTATE_CHANNEL, messages::spectate_payload(player, found)).await
     }
 
     async fn local_mark(&mut self, st: &mut Stores<'_>, found: u32) -> Result<(), EntryError> {
@@ -256,46 +270,42 @@ impl AfterSeams for Seams<'_, '_, '_> {
             m.set_u32(event.wrapping_add(0x1c), 0)?;
             m.set_u16(event.wrapping_add(0x20), 0xffff)
         })?;
-        let call = self.builder(&c::EVENT_SEND).edx(event);
-        self.call(st, &c::EVENT_SEND, call).await?;
+        if messages::announces_over_network(st.players.env.machine) {
+            let words = self.callouts.read(|m| -> Result<[u32; 9], MemFault> {
+                let mut words = [0; 9];
+                for (i, word) in words.iter_mut().enumerate() {
+                    *word = m.u32(event.wrapping_add(i as u32 * 4))?;
+                }
+                Ok(words)
+            })?;
+            self.send_message(7, EVENT_CHANNEL, messages::announcement_payload(words)).await?;
+        }
         let call = self.builder(&c::EVENT_QUEUE).edi(event);
         self.call(st, &c::EVENT_QUEUE, call).await?;
         let arg = self.callouts.read(|m| -> Result<u32, MemFault> {
             let s = m.u32(SESSION)?;
             m.u32(m.u32(s.wrapping_add(0x144))?.wrapping_add(0x28))
         })?;
-        self.callouts.write(|m| m.set_u16(reply.wrapping_add(0x7c), 0xffff))?;
-        let call = self.builder(&c::REPLY_BUILD).edx(reply).args([arg]);
-        self.call(st, &c::REPLY_BUILD, call).await?;
+        self.callouts.write(|m| env::write_damage_reply(m, reply, arg))?;
         self.callouts.write(|m| -> Result<(), MemFault> {
             m.set_u8(reply.wrapping_add(0x84), 0x29)?;
             let word = m.u32(reply.wrapping_add(4))?;
             m.set_u32(reply.wrapping_add(4), word | 4)
         })?;
-        let call = self.builder(&c::REPLY_UNIT).args([unit, reply.wrapping_add(8)]);
-        self.call(st, &c::REPLY_UNIT, call).await?;
+        let owner = damage_reply::owner(st, unit);
+        self.callouts.write(|m| env::write_damage_owner(m, reply.wrapping_add(8), owner))?;
         let call = self.builder(&c::REPLY_SEND).args([reply, unit, NONE, NONE, NONE, 0]);
         self.call(st, &c::REPLY_SEND, call).await?;
         Ok(())
     }
 
-    async fn fade(&mut self, st: &mut Stores<'_>, slot: u32, amount: f32) -> Result<(), EntryError> {
-        let call = self.builder(&c::FADE).ecx(slot).args([amount.to_bits()]);
-        self.call(st, &c::FADE, call).await?;
+    async fn fade(&mut self, _st: &mut Stores<'_>, slot: u32, amount: f32) -> Result<(), EntryError> {
+        self.callouts.write(|m| super::fade::apply(m, slot, amount))?;
         Ok(())
     }
 
     async fn entity_flags(&mut self, _st: &mut Stores<'_>, index: u32, flags: u32) -> Result<(), EntryError> {
-        // `a7840` inlined: the player's entity, when the engine table has one.
-        let entity = self.callouts.read(|m| -> Result<Option<u32>, MemFault> {
-            let game = m.u32(GAME)?;
-            let engine = m.u32(game.wrapping_add(0xc14))?;
-            if m.u32(ENGINE_TABLE.wrapping_add(engine.wrapping_mul(4)))? == 0 {
-                return Ok(None);
-            }
-            let s = m.u32(game.wrapping_add((index as i16 as i32 as u32).wrapping_mul(4)).wrapping_add(0x2c))?;
-            Ok((s != NONE).then_some(s))
-        })?;
+        let entity = self.callouts.read(|m| env::player_entity(m, index as u16))?;
         if let Some(entity) = entity {
             // `b58c0` in Rust: guest memory no store holds.
             self.callouts.write(|m| env::entity_flags(m, entity, flags))?;
@@ -313,15 +323,18 @@ impl AfterSeams for Seams<'_, '_, '_> {
     }
 
     async fn timers(&mut self, st: &mut Stores<'_>, player: Handle) -> Result<(), EntryError> {
-        let call = self.builder(&c::TIMERS).eax(player.raw());
-        self.call(st, &c::TIMERS, call).await?;
+        if let Some(unit) = leaves::advance_camo_timer(st, player) {
+            let rate = self.callouts.read(env::camouflage_fade_rate)?;
+            if let Some(entity) = leaves::expire_camouflage(st, unit, rate) {
+                self.callouts.write(|m| env::entity_flags(m, entity, 0x80_0000))?;
+            }
+        }
+        leaves::advance_secondary_timer(st, player);
         Ok(())
     }
 
     async fn inside(&mut self, st: &mut Stores<'_>, id: u32, unit: u32) -> Result<bool, EntryError> {
-        let body = Self::body_addr(st, unit).wrapping_add(0x30);
-        let call = self.builder(&c::INSIDE).eax(id).edi(body);
-        Ok(self.call(st, &c::INSIDE, call).await?.eax & 0xff != 0)
+        Ok(self.callouts.read(|m| super::volumes::inside(m, st, id, unit))?)
     }
 
     async fn switch(&mut self, st: &mut Stores<'_>, word: u16) -> Result<(), EntryError> {

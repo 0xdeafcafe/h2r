@@ -3,6 +3,7 @@
 //! ([`coop_respawns`]) and `14cd80` ([`coop_start`]), the respawn timer and
 //! the pick, and `fistp`. Each is read from `h2 disasm`.
 
+use sim_objects::{ObjectCore, UnitPart};
 use sim_world::{Handle, Rng};
 
 use super::{Env, NONE, Stores, put, u32_at};
@@ -117,4 +118,52 @@ pub fn spectate(st: &mut Stores, env: &Env, player: Handle) -> Option<u32> {
         return None;
     }
     Some(target)
+}
+
+/// Advance the signed camouflage timer. Report the controlled unit when camouflage
+/// expires. The caller applies that expiry before advancing the second timer.
+pub fn advance_camo_timer(st: &mut Stores<'_>, player: Handle) -> Option<u32> {
+    let player = st.player_mut(player).expect("player timers require a live player");
+    let remaining = player.camo_timer();
+    if remaining <= 0 {
+        return None;
+    }
+    player.set_camo_timer(remaining - 1);
+    (remaining == 1).then(|| player.unit())
+}
+
+/// Apply the camouflage expiry and return the replication entity to mark.
+pub fn expire_camouflage(st: &mut Stores<'_>, unit: u32, fade_rate: f32) -> Option<u32> {
+    let unit = st.object_mut(unit).expect("camouflage expiry requires a live unit");
+    let flags = unit.unit_field(UnitPart::FLAGS);
+    unit.set_unit_field(UnitPart::FLAGS, flags & !((1 << 3) | (1 << 4)));
+    unit.set_unit_field(UnitPart::CAMO_RATE, fade_rate);
+    let entity = unit.field(ObjectCore::ENTITY);
+    (entity != NONE).then_some(entity)
+}
+
+/// Advance the second signed timer. Its expiry has no side effects.
+pub fn advance_secondary_timer(st: &mut Stores<'_>, player: Handle) {
+    let player = st.player_mut(player).expect("player timers require a live player");
+    let remaining = player.secondary_timer();
+    if remaining > 0 {
+        player.set_secondary_timer(remaining - 1);
+    }
+}
+
+/// Release a player's unit with a neutral control packet. Its three desired
+/// directions are carried unchanged through the packet and grant no new aim.
+pub fn neutral_unit(st: &mut Stores<'_>, handle: u32) {
+    let unit = st.object_mut(handle).expect("neutral control requires a live unit");
+    unit.set_unit_field(UnitPart::THROTTLE, [0.0; 3]);
+    unit.set_unit_field(UnitPart::WEAPON_VALUE, [0.0; 2]);
+    unit.set_unit_field(UnitPart::CONTROL_ANIMATION, 0);
+    if unit.unit_field(UnitPart::WEAPON_REQUEST) == [-1, -1] {
+        unit.set_unit_field(UnitPart::HELD_LAST, [-1, -1]);
+    }
+    unit.set_unit_field(UnitPart::IDLE_POSE_WANT, -1);
+    unit.set_unit_field(UnitPart::CONTROL_FLAGS, 0);
+    unit.set_unit_field(UnitPart::CONTROL_HEADER, 0x0600_0086);
+    unit.set_unit_field(UnitPart::CONTROL_GAZE, [0.0; 3]);
+    unit.set_unit_field(UnitPart::CONTROL_AIM_ASSIST, [NONE, NONE, NONE, 0, 0, 0, 0, 0, 0]);
 }

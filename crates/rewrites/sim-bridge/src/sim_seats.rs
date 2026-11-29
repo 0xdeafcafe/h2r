@@ -23,7 +23,8 @@
 //! in Rust.
 
 use hooks::Builder;
-use engine::sim_seats;
+use engine::sim_seats::{self, camera::frame};
+use guest_layout::points::{CAMERA_DIRECTOR, CAMERA_OBSERVER};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 /// The label every seat installs under.
@@ -34,7 +35,9 @@ pub const DEVICE_RESET: &str = "seats: reset the leaf arms";
 /// Whether a seat owns the point at `addr`: the per-function port there
 /// stands down.
 pub fn owns(addr: u32) -> bool {
-    sim_seats::SEATS.iter().any(|seat| seat.point.base == addr)
+    addr == CAMERA_DIRECTOR.base
+        || addr == CAMERA_OBSERVER.base
+        || sim_seats::SEATS.iter().any(|seat| seat.point.base == addr)
 }
 
 const N: usize = sim_seats::SEATS.len();
@@ -75,6 +78,12 @@ pub(crate) fn install(b: &mut Builder) {
     for &(_, calls) in engine::sim_seats::GUEST_CALL_LISTS {
         b.calls_guest_slice(calls);
     }
+    b.raw()
+        .implement_async(&CAMERA_DIRECTOR, SEATS, |cx| Box::pin(frame::director(cx)))
+        .replaces_guest();
+    b.raw()
+        .implement_async(&CAMERA_OBSERVER, SEATS, |cx| Box::pin(frame::observer(cx)))
+        .replaces_guest();
     b.raw().observe_before(&guest_layout::points::CACHE_TAGS_LOAD, DEVICE_RESET, |_| {
         sim_seats::leaf::reset();
         reset_stats();
@@ -120,6 +129,11 @@ mod tests {
                 let implement = plan.chains[&seat.point.base].implement.as_ref().unwrap();
                 assert_eq!(implement.label, SEATS, "{}", seat.name);
                 assert_eq!(implement.continuation_sites().0, seat.sites, "{}", seat.name);
+            }
+            for point in [&CAMERA_DIRECTOR, &CAMERA_OBSERVER] {
+                let implement = plan.chains[&point.base].implement.as_ref().unwrap();
+                assert_eq!(implement.label, SEATS);
+                assert!(implement.replaces_guest());
             }
             let load = &plan.chains[&guest_layout::points::CACHE_TAGS_LOAD.base];
             assert!(load.observe_before.iter().any(|h| h.label == DEVICE_RESET));

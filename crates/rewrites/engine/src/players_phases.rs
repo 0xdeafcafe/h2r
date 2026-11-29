@@ -4,7 +4,7 @@
 //! local users it finds the user's player, refreshes the first-person
 //! block's unit and weapon-selection state when they differ, and for a user
 //! whose block holds a unit, checks its two weapon slots. Five leaves are
-//! Rust: the selection map `0x16896f` ([`selection`]), the block refresh
+//! Rust: the selection map `0x16896f` ([`LocalPlayer::model_selection`]), the block refresh
 //! `0x1682bf` ([`refresh`]), the slot id `0xcbd50` ([`slot_id`]), the slot
 //! clear `0x168311` ([`slot::clear`]) and the slot refresh `0x167e86`
 //! ([`slot::refresh`]); the finish `0x166d75` is [`finish::run`], over the
@@ -29,12 +29,15 @@
 
 use guest_layout::entry::{Cx, EntryError, GuestCall, Regs};
 use guest_layout::memory::{GuestMemory, MemFault};
+use sim_players::seats::first_person::LocalPlayer;
+use sim_world::Handle;
 
 /// What the first-person phase's Rust runs on: guest memory (the seats' own
 /// state, until the seats' store holds it), the entry stack and guest calls.
 /// [`Cx`] is the host of the differential tests that run a leaf alone; the
 /// row runs on [`Gx`], whose calls are the row's declared callouts.
 pub trait Host: Sync {
+    fn local_player(&self, user: u32) -> Result<Option<LocalPlayer>, MemFault>;
     fn read<T>(&self, f: impl FnOnce(&dyn GuestMemory) -> T) -> T;
     fn write<T>(&self, f: impl FnOnce(&mut dyn GuestMemory) -> T) -> T;
     /// The stack pointer at the entry, the return address's.
@@ -43,6 +46,17 @@ pub trait Host: Sync {
 }
 
 impl Host for Cx {
+    fn local_player(&self, user: u32) -> Result<Option<LocalPlayer>, MemFault> {
+        self.read(|m| {
+            let Some(player) = player_of(m, user)? else { return Ok(None) };
+            Ok(Some(LocalPlayer {
+                selection: m.u8(player.wrapping_add(SELECTED))? as i8,
+                unit: Handle::from_raw(m.u32(player.wrapping_add(UNIT))?),
+            }))
+        })
+    }
+
+
     fn read<T>(&self, f: impl FnOnce(&dyn GuestMemory) -> T) -> T {
         Cx::read(self, f)
     }
@@ -57,6 +71,7 @@ impl Host for Cx {
     }
 }
 
+pub(crate) mod blend;
 pub mod finish;
 pub mod hud;
 pub mod leaves;
@@ -122,19 +137,6 @@ pub fn object_of(m: &dyn GuestMemory, handle: u32) -> Result<u32, MemFault> {
     m.u32(data.wrapping_add((handle & 0xffff).wrapping_mul(12)).wrapping_add(8))
 }
 
-/// `0x16896f`: the weapon selection the block keeps. Mode 2 maps 0 to 2 and
-/// 1 to 3.
-pub fn selection(mode: u32, selected: u32) -> u32 {
-    if mode != 2 {
-        return selected;
-    }
-    match selected {
-        0 => 2,
-        1 => 3,
-        s => s,
-    }
-}
-
 /// `0xcbd50`: the id of the weapon in a unit's slot, from the slot byte
 /// (`movsx cx, byte`): -1 for -1, else the unit object's word at
 /// `+0x218 + 4 * byte`.
@@ -171,11 +173,10 @@ pub async fn first_person(cx: &impl Host, reserve: u32) -> Result<(), EntryError
     let below = reserve.wrapping_add(FRAME);
     for user in 0..USERS {
         let block = cx.read(|m| m.u32(BLOCK))?.wrapping_add(user * USER_SIZE);
-        let Some(player) = cx.read(|m| player_of(m, user))? else { continue };
-        let selected = cx.read(|m| m.u8(player.wrapping_add(SELECTED)))? as i8 as i32 as u32;
+        let Some(player) = cx.local_player(user)? else { continue };
         let mode = cx.read(|m| m.u32(m.u32(ENGINE)?.wrapping_add(8)))?;
-        let found = selection(mode, selected);
-        let unit = cx.read(|m| m.u32(player.wrapping_add(UNIT)))?;
+        let found = player.model_selection(mode) as u32;
+        let unit = player.unit.raw();
         let (held, was) = cx.read(|m| -> Result<_, MemFault> { Ok((m.u32(block + 4)?, m.u32(block + 8)?)) })?;
         if held != unit || was != found {
             refresh(cx, below, unit, user, found).await?;

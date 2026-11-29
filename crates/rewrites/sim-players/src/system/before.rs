@@ -33,10 +33,9 @@ use sim_world::Handle;
 use super::entry::{Entry, apply_flags};
 use super::{Env, MACHINE_CLIENT, NONE, Stores, body_u8, leaves, u16_at, u32_at};
 
-/// What `players_before` still asks the guest for. Each method is one guest
-/// function (its address is in the doc); the adapter writes the stores to
-/// the guest before the call and reads them back after it. A seam that
-/// takes an entry may change it, and the system sees the change.
+/// The boundary services and remaining guest callees of `players_before`.
+/// A guest callee receives the stores before it runs, and the adapter reads
+/// them back afterwards. A service that takes an entry may change it.
 pub trait BeforeSeams {
     type Error;
 

@@ -94,6 +94,30 @@ impl EventEndpoints {
     }
 }
 
+/// The event scan runs between the current frame and the direction's
+/// endpoint. The endpoint equal to the current frame is excluded.
+pub struct EventWindow {
+    start: u32,
+    end: u32,
+    endpoints: EventEndpoints,
+}
+
+impl EventWindow {
+    pub fn new(current: u32, limit: u32, mxcsr: &mut u32) -> Self {
+        let forward = simd::comiss(mxcsr, current, limit).expect("masked SSE") == 0;
+        let (start, end) = if forward { (limit, current) } else { (current, limit) };
+        let comparison = simd::ucomiss(mxcsr, start, current).expect("masked SSE");
+        Self { start, end, endpoints: EventEndpoints::from_current_frame_comparison(comparison) }
+    }
+
+    pub fn contains(&self, frame: i16, mxcsr: &mut u32) -> bool {
+        let frame = sim_core::det::from_int(i32::from(frame));
+        let low = simd::comiss(mxcsr, frame, self.start).expect("masked SSE");
+        self.endpoints.past_start(low)
+            && self.endpoints.before_end(simd::comiss(mxcsr, self.end, frame).expect("masked SSE"))
+    }
+}
+
 /// Runtime status, separate from the playback configuration.
 #[derive(Clone, Copy, Debug)]
 pub struct ChannelStatus(pub u8);
@@ -117,6 +141,37 @@ impl ChannelStatus {
 
     pub fn wrap(self) -> u8 {
         self.0 | 4
+    }
+}
+
+/// Which channel carries the manager's blend playback flags.
+#[derive(Clone, Copy)]
+pub enum BlendSide {
+    Primary,
+    Secondary,
+}
+
+impl BlendSide {
+    /// Weights between the thresholds, and unordered comparisons, retain
+    /// the old configuration.
+    pub fn for_weight(weight: u32, lower: u32, upper: u32) -> Option<Self> {
+        use std::cmp::Ordering::Greater;
+
+        if sim_core::det::comiss(lower, weight) == Some(Greater) {
+            Some(Self::Primary)
+        } else if sim_core::det::comiss(weight, upper) == Some(Greater) {
+            Some(Self::Secondary)
+        } else {
+            None
+        }
+    }
+
+    pub fn flags(self, manager: u8, primary: u16, secondary: u16) -> (u8, u16, u16) {
+        const BLEND_MASK: u16 = 0x380;
+        match self {
+            Self::Primary => (manager & !0x20, primary & !BLEND_MASK, secondary | BLEND_MASK),
+            Self::Secondary => (manager | 0x20, primary | BLEND_MASK, secondary & !BLEND_MASK),
+        }
     }
 }
 

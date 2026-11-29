@@ -7,7 +7,9 @@
 
 use guest_layout::memory::{GuestMemory, MemFault};
 use sim_players::system::entry::ENTRY_SIZE;
-use sim_players::system::{Entry, Env, NONE, SwitchRecord};
+use sim_players::system::{
+    Entry, Env, MACHINE_CLIENT, NONE, Stores, SwitchRecord, damage_reply::Owner, respawn,
+};
 
 pub const ENGINE: u32 = 0x004e_6948;
 const CONFIG: u32 = 0x0051_0c54;
@@ -27,6 +29,11 @@ const NO_COOP_RESPAWN: u32 = 0x004f_55e7;
 const RANGE_MAX: u32 = 0x0045_dbc0;
 const RANGE_MIN: u32 = 0x0045_dbcc;
 const COOP_DELAY: u32 = 0x0045_dbd4;
+/// The two image constants multiplied by the camouflage expiry.
+pub fn camouflage_fade_rate(m: &dyn GuestMemory) -> Result<f32, MemFault> {
+    Ok(m.f32(RANGE_MAX)? * m.f32(0x0045_dc20)?)
+}
+
 /// The three HUD bytes `[0x547f70..0x547f73]` the unit path clears.
 pub const HUD_FLAGS: u32 = 0x0054_7f70;
 
@@ -161,4 +168,63 @@ mod tests {
         entity_flags(&mut g, 6, 0x100).unwrap();
         assert_eq!(g.u32(T + 0x2098 + (6 << 5) + 0x20).unwrap(), 0);
     }
+}
+
+/// Encode the damage reply's shared initial record in the caller's frame.
+pub fn write_damage_reply(m: &mut dyn GuestMemory, reply: u32, tag: u32) -> Result<(), MemFault> {
+    use sim_effects::damage::{INIT_ONE, INIT_WORD_7C, INIT_WORD_22, initial_record};
+
+    let record = initial_record(tag, m.u16(INIT_WORD_7C)?, m.u16(INIT_WORD_22)?, m.u32(INIT_ONE)?);
+    m.write(reply, &record)
+}
+
+/// Encode the damage owner where the reply reader expects it.
+pub fn write_damage_owner(m: &mut dyn GuestMemory, at: u32, owner: Option<Owner>) -> Result<(), MemFault> {
+    if let Some(owner) = owner {
+        m.set_u32(at.wrapping_add(4), owner.object.raw())?;
+        m.set_u32(at, owner.player.raw())?;
+        m.set_u16(at.wrapping_add(8), owner.team as u16)
+    } else {
+        let src = m.u32(0x0046_7420)?;
+        let mut default = [0; 12];
+        m.read(src, &mut default)?;
+        m.write(at, &default)
+    }
+}
+
+/// Return the replication entity assigned to an indexed player.
+pub fn player_entity(m: &dyn GuestMemory, index: u16) -> Result<Option<u32>, MemFault> {
+    let game = m.u32(GAME)?;
+    let engine = m.u32(game.wrapping_add(0xc14))?;
+    if m.u32(ENGINE_TABLE.wrapping_add(engine.wrapping_mul(4)))? == 0 {
+        return Ok(None);
+    }
+    let at = game.wrapping_add((index as i16 as i32 as u32).wrapping_mul(4)).wrapping_add(0x2c);
+    let entity = m.u32(at)?;
+    Ok((entity != NONE).then_some(entity))
+}
+
+/// Refresh the listed players' respawn status and publish changed flags.
+pub fn refresh_respawn_status(m: &mut dyn GuestMemory, st: &mut Stores<'_>) -> Result<(), MemFault> {
+    if st.players.env.machine == MACHINE_CLIENT || !st.players.players.iter().any(|(_, p)| p.listed()) {
+        return Ok(());
+    }
+    let game = m.u32(GAME)?;
+    let engine_index = m.u32(game.wrapping_add(0xc14))?;
+    let mode_active = m.u32(ENGINE_TABLE.wrapping_add(engine_index.wrapping_mul(4)))? != 0;
+    let config = m.u32(ENGINE)?;
+    let flags = m.u32(config.wrapping_add(0x184))?;
+    let limits = respawn::Limits {
+        alive_limit: m.i32(config.wrapping_add(0x1b4))?,
+        life_limit: m.i32(config.wrapping_add(0x1b8))?,
+        team_play: mode_active && flags & 1 != 0,
+        balance_teams: flags & (1 << 14) != 0,
+        enabled_teams: m.u16(game.wrapping_add(0xc))?,
+    };
+    for handle in respawn::refresh(st, limits) {
+        if let Some(entity) = player_entity(m, handle.index())? {
+            entity_flags(m, entity, 0x400)?;
+        }
+    }
+    Ok(())
 }

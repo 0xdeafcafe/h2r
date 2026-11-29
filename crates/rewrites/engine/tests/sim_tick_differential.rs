@@ -852,7 +852,7 @@ mod players {
     /// lookups and the manager's initialiser, bind and track lookup are Rust
     /// on our side and run lifted on the other; what the manager still calls
     /// is listed by address.
-    pub const SLOT: [Leaf; 8] = [
+    pub const SLOT: [Leaf; 7] = [
         Leaf(fp::STATE_EVENT, "", 3, 12),
         Leaf(fp::CHANNEL_EVENT, "a", 3, 12),
         Leaf(fp::TAG_EVENT, "", 1, 4), // edi is 0 in its low word; the high word is stale
@@ -860,7 +860,6 @@ mod players {
         Leaf(0x1dbc80, "a", 8, 32),
         Leaf(0x1cb3b0, "is", 1, 4),
         Leaf(0x1daea0, "d", 1, 4),
-        Leaf(0x1c69b0, "s", 0, 0),
     ];
 
     #[test]
@@ -902,20 +901,16 @@ mod players {
     /// up. The slot clear `168311`, the seat id `166561`, the channel reset
     /// `1c63f0` and the slot's last step `16840e` are Rust on our side and
     /// run lifted on the other.
-    pub const FINISH: [Leaf; 13] = [
-        Leaf(0x1cb5f0, "a", 4, 16),
-        Leaf(0x1cb680, "a", 0, 0),
+    pub const FINISH: [Leaf; 9] = [
         Leaf(fin::SLOT_EVENT, "", 2, 8),
         Leaf(0x1dbc80, "a", 8, 32),
         Leaf(0x1c7450, "b", 6, 24),
         Leaf(0x1cb3b0, "is", 1, 4),
         Leaf(0x1daea0, "d", 1, 4),
         Leaf(fin::FMOD, "ff", 0, 0),
-        Leaf(0x1c69b0, "s", 0, 0),
         Leaf(fp::CHANNEL_EVENT, "a", 3, 12),
         Leaf(fin::POSE, "", 2, 8),
         Leaf(fp::TAG_EVENT, "", 1, 4),
-        Leaf(fin::TRACK, "ac", 1, 4),
     ];
 
     /// The finish's leaves still guest calls that answer in `xmm0`, and in
@@ -1032,7 +1027,7 @@ mod players {
                         &r.pick(&[0u16, 0, 1, 2, 0xffff]).to_le_bytes(),
                     );
                 }
-                w(mem, s + 0x300, r.next());
+                w(mem, s + 0x300, r.next() % 64);
             }
         }
         // What the ported leaves read (`players_phases::leaves`): the
@@ -1237,6 +1232,338 @@ mod players {
         assert_eq!(ours, lifted_calls, "{why}: the leaves' calls");
         same_ram(mem, &run.guest, why);
         ours.len()
+    }
+
+    #[test]
+    fn first_person_channel_event_mask_matches_lifted() {
+        use engine::animation_manager::{CHANNEL_EVENT_MASK, Channel, RESOLVE_ELEMENT};
+
+        let Some(ram) = image_ram() else { return };
+        let image = lifted::image::Image::get().expect("image");
+        const CHANNEL: u32 = 0x0070_0000;
+        const ELEMENT: u32 = 0x0070_1000;
+        const EVENTS: u32 = 0x0070_2000;
+        const TAGS: u32 = 0x0070_3000;
+        for (case, (bound, speed, current, count)) in [
+            (false, 1.0f32, 2.0f32, 6u32),
+            (true, 1.0, 2.0, 6),
+            (true, -1.0, 2.0, 6),
+            (true, 1.0, 9.0, 3),
+            (true, -1.0, -3.0, 6),
+            (true, 1.0, f32::NAN, 6),
+            (true, 1.0, 2.0, 0),
+        ].into_iter().enumerate() {
+            let mut mem = ram.clone();
+            let clip = if bound { 0x0001_ffffu32 } else { u32::MAX };
+            put(&mut mem, 0x004e_3b44, &TAGS.to_le_bytes());
+            put(&mut mem, TAGS + 8, &ELEMENT.to_le_bytes());
+            put(&mut mem, CHANNEL + 4, &clip.to_le_bytes());
+            put(&mut mem, CHANNEL + 0x16, &0xffffu16.to_le_bytes());
+            put(&mut mem, CHANNEL + 0x18, &speed.to_le_bytes());
+            put(&mut mem, CHANNEL + 0x1c, &current.to_le_bytes());
+            put(&mut mem, ELEMENT + 0x14, &7i16.to_le_bytes());
+            put(&mut mem, ELEMENT + 0x4c, &count.to_le_bytes());
+            put(&mut mem, ELEMENT + 0x50, &EVENTS.to_le_bytes());
+            for (i, frame) in [-2i16, 0, 2, 5, 8, 9].into_iter().enumerate() {
+                let address = EVENTS + 4 * i as u32;
+                put(&mut mem, address, &[[0, 1, 2, 17, 32, 5][i], 0]);
+                put(&mut mem, address + 2, &frame.to_le_bytes());
+            }
+            put(&mut mem, STACK, &EXIT.to_le_bytes());
+            let mut guest = FakeGuest::new();
+            guest.put(0, &mem.bytes);
+            let run = entry::testing::run(
+                &|cx| Box::pin(async move {
+                    Channel(CHANNEL).update_event_mask(&cx, 0).await?;
+                    Ok(entry::Ret::new(0, 0))
+                }),
+                guest,
+                Regs { esp: STACK, ..Default::default() },
+                |call, _| {
+                    assert_eq!(call.target, RESOLVE_ELEMENT);
+                    assert_eq!(call.edx, Some(ELEMENT));
+                    assert_eq!(call.args.as_slice(), &[clip]);
+                    Regs { eax: ELEMENT, ..Default::default() }
+                },
+            );
+            assert!(run.result.is_ok(), "{:?}", run.result);
+
+            let mut code = image.original();
+            code.prime(CHANNEL_EVENT_MASK);
+            let mut cpu = Cpu {
+                gpr: [0, 0, 0, 0, STACK, 0, CHANNEL, 0],
+                eip: CHANNEL_EVENT_MASK,
+                eflags: 0x2,
+                mxcsr: 0x1f80,
+                ..Default::default()
+            };
+            let mut calls = 0;
+            for _ in 0..1000 {
+                match lifted::code::step(&mut code, &mut cpu, &mut mem).unwrap() {
+                    Flow::Call { target: RESOLVE_ELEMENT, continuation } => {
+                        assert_eq!(cpu.gpr[2], ELEMENT);
+                        let sp = cpu.gpr[4];
+                        assert_eq!(mem.read_u32(sp + 4).unwrap(), clip);
+                        cpu.gpr[0] = ELEMENT;
+                        cpu.gpr[4] = sp + 8;
+                        cpu.eip = continuation;
+                        calls += 1;
+                    }
+                    Flow::Return { target: EXIT } => break,
+                    _ => {}
+                }
+            }
+            assert_eq!(cpu.eip, EXIT, "event mask case {case}");
+            assert_eq!(calls, run.calls.len());
+            same_ram(&mem, &run.guest, &format!("event mask case {case}"));
+        }
+    }
+
+    #[test]
+    fn first_person_manager_begin_blend_matches_lifted() {
+        use engine::animation_manager::{BEGIN_BLEND, Manager};
+
+        let Some(ram) = image_ram() else { return };
+        let image = lifted::image::Image::get().expect("image");
+        const MANAGER: u32 = 0x0070_0000;
+        const CLOCK: u32 = 0x0070_1000;
+        const SOURCE: u32 = 0x0070_2000;
+        for (case, (nodes, seconds, elapsed, duration, flags, overlap)) in [
+            (0u32, 0.5f32, 0u8, 0u8, 0u8, false),
+            (u32::MAX, 0.5, 0, 0, 0, false),
+            (2, 0.0, 0, 0, 0, false),
+            (2, f32::NAN, 0, 0, 0, false),
+            (2, 0.25, 0, 0, 0, false),
+            (2, 0.25, 0, 30, 1, false),
+            (2, 0.25, 0, 30, 3, false),
+            (2, 0.25, 28, 30, 1, true),
+        ].into_iter().enumerate() {
+            let mut mem = ram.clone();
+            let saved = SOURCE + if overlap { 4 } else { 0x100 };
+            put(&mut mem, 0x0051_0c54, &CLOCK.to_le_bytes());
+            put(&mut mem, CLOCK + 2, &30u16.to_le_bytes());
+            put(&mut mem, CLOCK + 4, &(1.0f32 / 30.0).to_le_bytes());
+            put(&mut mem, MANAGER + 0x64, &[elapsed, duration, 0xaa, flags]);
+            let source: Vec<u8> = (0..0x100).map(|i| (i * 7 + 3) as u8).collect();
+            put(&mut mem, SOURCE, &source);
+            put(&mut mem, SOURCE + 0x100, &[0x55; 0x100]);
+            for (i, value) in [EXIT, MANAGER, seconds.to_bits(), saved, SOURCE].into_iter().enumerate() {
+                put(&mut mem, STACK + 4 * i as u32, &value.to_le_bytes());
+            }
+
+            let mut ours = FakeGuest::new();
+            ours.put(0, &mem.bytes);
+            let began = Manager(MANAGER)
+                .begin_blend(&mut ours, nodes, seconds.to_bits(), SOURCE, saved)
+                .unwrap();
+
+            let mut code = image.original();
+            code.prime(BEGIN_BLEND);
+            let mut cpu = Cpu {
+                gpr: [nodes, 0, 0, 0, STACK, 0, 0, 0],
+                eip: BEGIN_BLEND,
+                eflags: 0x2,
+                mxcsr: 0x1f80,
+                ..Default::default()
+            };
+            cpu.x87.control = 0x027f;
+            for _ in 0..10_000 {
+                if let Flow::Return { target: EXIT } =
+                    lifted::code::step(&mut code, &mut cpu, &mut mem).unwrap()
+                {
+                    break;
+                }
+            }
+            assert_eq!(cpu.eip, EXIT, "begin blend case {case}");
+            assert_eq!(cpu.gpr[4], STACK + 20);
+            assert_eq!(cpu.gpr[0] as u8, u8::from(began));
+            same_ram(&mem, &ours, &format!("begin blend case {case}"));
+        }
+    }
+
+    #[test]
+    fn first_person_manager_blend_flags_match_lifted() {
+        use engine::animation_manager::{BLEND_FLAGS, Manager};
+
+        let Some(ram) = image_ram() else { return };
+        let image = lifted::image::Image::get().expect("image");
+        const MANAGER: u32 = 0x0070_0000;
+        for (case, (enabled, primary, secondary, weight)) in [
+            (false, true, true, 1.0f32),
+            (true, false, true, 0.0),
+            (true, true, false, 0.5),
+            (true, true, true, 0.0),
+            (true, true, true, 0.5),
+            (true, true, true, 1.0),
+            (true, false, true, 1.0),
+            (true, true, true, f32::NAN),
+        ].into_iter().enumerate() {
+            let mut mem = ram.clone();
+            put(&mut mem, 0x0046_fbf4, &[u8::from(enabled)]);
+            for (channel, bound) in [(MANAGER, primary), (MANAGER + 32, secondary)] {
+                let graph: u32 = if bound { 0x8000_0001 } else { u32::MAX };
+                put(&mut mem, channel, &graph.to_le_bytes());
+                put(&mut mem, channel + 4, &0x0001_0000u32.to_le_bytes());
+                put(&mut mem, channel + 0x12, &0x0352u16.to_le_bytes());
+            }
+            put(&mut mem, MANAGER + 0x6c, &[0xa5]);
+            put(&mut mem, MANAGER + 0x80, &weight.to_le_bytes());
+            put(&mut mem, STACK, &EXIT.to_le_bytes());
+
+            let mut ours = FakeGuest::new();
+            ours.put(0, &mem.bytes);
+            Manager(MANAGER).update_blend_flags(&mut ours).unwrap();
+
+            let mut code = image.original();
+            code.prime(BLEND_FLAGS);
+            let mut cpu = Cpu {
+                gpr: [MANAGER, 0, 0, 0, STACK, 0, 0, 0],
+                eip: BLEND_FLAGS,
+                eflags: 0x2,
+                mxcsr: 0x1f80,
+                ..Default::default()
+            };
+            for _ in 0..128 {
+                if let Flow::Return { target: EXIT } =
+                    lifted::code::step(&mut code, &mut cpu, &mut mem).unwrap()
+                {
+                    break;
+                }
+            }
+            assert_eq!(cpu.eip, EXIT, "manager blend flags case {case}");
+            same_ram(&mem, &ours, &format!("manager blend flags case {case}"));
+        }
+    }
+
+    #[test]
+    fn first_person_tick_matches_lifted_on_local_mapping_and_unit_clear() {
+        use engine::players_phases as phase;
+
+        let Some(ram) = image_ram() else { return };
+        const GLOBALS: u32 = 0x0070_0000;
+        const PLAYERS: u32 = 0x0070_1000;
+        const DATUMS: u32 = 0x0070_2000;
+        const BITMAP: u32 = PLAYERS + 0x80;
+        const ENGINE: u32 = 0x0070_3000;
+        let mut rng = Rng(0x78ca_116d);
+        for (case, selection) in [0u8, 1, 3, 0xff].into_iter().enumerate() {
+            let mut mem = ram.clone();
+            first_person_world(&mut mem, &mut rng);
+            let word = |m: &mut FlatMemory, a, v: u32| put(m, a, &v.to_le_bytes());
+            word(&mut mem, phase::GLOBALS, GLOBALS);
+            word(&mut mem, phase::PLAYERS, PLAYERS);
+            word(&mut mem, PLAYERS + 0x20, 16);
+            word(&mut mem, PLAYERS + 0x24, phase::PLAYER_SIZE);
+            word(&mut mem, PLAYERS + 0x38, 4);
+            word(&mut mem, PLAYERS + 0x3c, 4);
+            put(&mut mem, PLAYERS + 0x40, &0xec74u16.to_le_bytes());
+            word(&mut mem, PLAYERS + 0x44, DATUMS);
+            word(&mut mem, PLAYERS + 0x48, BITMAP);
+            word(&mut mem, BITMAP, 15);
+            word(&mut mem, phase::ENGINE, ENGINE);
+            word(&mut mem, ENGINE + 8, if case == 2 { 1 } else { 2 });
+            for user in 0..4 {
+                let block = FP_BLOCK + user * phase::USER_SIZE;
+                let mapped = user % 2 == 0;
+                word(&mut mem, GLOBALS + 0xc + 4 * user, if mapped { user } else { u32::MAX });
+                let player = DATUMS + user * phase::PLAYER_SIZE;
+                put(&mut mem, player, &(0xec70 + user as u16).to_le_bytes());
+                put(&mut mem, player + phase::SELECTED, &[selection]);
+                word(&mut mem, player + phase::UNIT, u32::MAX);
+                word(&mut mem, block + 4, if user == 2 { handle(0) } else { u32::MAX });
+                for slot in 0..2 {
+                    let state = block + phase::SLOT_STATE + slot * phase::SLOT_STRIDE;
+                    word(&mut mem, state, u32::MAX);
+                    put(&mut mem, state + 0xec, &[0; 2]);
+                }
+            }
+
+            compare_args(
+                phase::FIRST_PERSON,
+                &[],
+                0,
+                &[],
+                0,
+                &|cx| {
+                    Box::pin(async move {
+                        phase::row::run_alone(&cx).await?;
+                        Ok(entry::Ret::new(0, 0))
+                    })
+                },
+                &mut mem,
+                &format!("first-person tick case {case}"),
+            );
+        }
+    }
+
+    #[test]
+    fn first_person_blend_track_matches_lifted() {
+        let Some(ram) = image_ram() else { return };
+        let image = lifted::image::Image::get().expect("image");
+        const PALETTES: u32 = 0x0079_0000;
+        const CLOCK: u32 = 0x0078_0000;
+        for (case, (enabled, elapsed, duration, flags, seconds, rate, count)) in [
+            (false, 3i8, 6i8, 1u8, 1.0f32, 30i16, 4u32),
+            (true, 3, 30, 1, 0.5, 30, 4),
+            (true, 9, 30, 0, 0.25, 30, 0),
+            (true, 3, 8, 3, 0.30, 30, 64),
+            (true, 0x7f, 0, 0x80, 0.25, 30, 4),
+            (true, -3, -4, 1, 0.0, 30, 4),
+            (true, -3, -4, 1, 0.5, 30, 4),
+            (true, 0, 0, 0, 1.0, -30, 4),
+            (true, 3, 8, 1, f32::NAN, 30, 4),
+            (true, 3, 8, 1, f32::INFINITY, 30, 4),
+            (true, 3, 8, 0, 10.0, 30, 64),
+        ].into_iter().enumerate() {
+            let mut mem = ram.clone();
+            let user = (case % 4) as u32;
+            let slot = (case % 2) as u32;
+            let block = FP_BLOCK + user * 0x20cc;
+            let weapon = block + 0xc + slot * 0x1010;
+            let timer = weapon + 0x6c;
+            let bank = PALETTES + ((2 * user + slot) << 12);
+            put(&mut mem, 0x004e_9bc8, &FP_BLOCK.to_le_bytes());
+            put(&mut mem, 0x004e_9bc4, &PALETTES.to_le_bytes());
+            put(&mut mem, 0x0051_0c54, &CLOCK.to_le_bytes());
+            put(&mut mem, CLOCK + 2, &rate.to_le_bytes());
+            put(&mut mem, CLOCK + 4, &(1.0f32 / 30.0).to_le_bytes());
+            put(&mut mem, block, &[u8::from(enabled) << 1]);
+            put(&mut mem, timer, &[elapsed as u8, duration as u8, 0xaa, flags]);
+            put(&mut mem, weapon + 0x300, &count.to_le_bytes());
+            let source: Vec<u8> = (0..0x800).map(|i| (i * 7 + 3) as u8).collect();
+            put(&mut mem, bank, &source);
+            put(&mut mem, bank + 0x800, &[0xfe; 0x800]);
+            put(&mut mem, STACK, &EXIT.to_le_bytes());
+            put(&mut mem, STACK + 4, &seconds.to_le_bytes());
+
+            let mut ours = FakeGuest::new();
+            ours.put(0, &mem.bytes);
+            fin::blend_track(&mut ours, user, slot, seconds.to_bits()).unwrap();
+
+            let mut code = image.original();
+            code.prime(fin::TRACK);
+            let mut cpu = Cpu {
+                gpr: [user, slot, 0, 0, STACK, 0, 0, 0],
+                eip: fin::TRACK,
+                eflags: 0x2,
+                mxcsr: 0x1f80,
+                ..Default::default()
+            };
+            cpu.x87.control = 0x027f;
+            for _ in 0..10_000 {
+                if let Flow::Return { target: EXIT } =
+                    lifted::code::step(&mut code, &mut cpu, &mut mem).unwrap()
+                {
+                    break;
+                }
+            }
+            assert_eq!(cpu.eip, EXIT, "blend track case {case}");
+            assert_eq!(cpu.gpr[4], STACK + 8, "blend track cleanup");
+            let why = format!("blend track case {case}");
+            // The callee also uses its value argument as scratch.
+            put(&mut mem, STACK + 4, &seconds.to_le_bytes());
+            same_ram(&mem, &ours, &why);
+        }
     }
 
     fn fin_entry() -> u32 {

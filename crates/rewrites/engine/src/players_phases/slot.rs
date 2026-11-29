@@ -9,7 +9,7 @@
 //! |---|---|---|
 //! | 1 | bit 0 on: clear it; the state to `-1`; `F` bit 1 and 2 off; the 13-word matrix at `F+0x2098` to identity; `S+0x304` 0, `S+0` bits 1 and 2 off | [`clear`], [`set_state`] |
 //! | 2 | the block's unit or selection `-1`, or the selection outside the session's table `[[0x4e034c]+0x138]`: the end | |
-//! | 3 | the weapon id `0xcbd50` gives for the unit's slot byte; `-1`: the end. The weapon's tag data `D`, its entry `E2 = [D+0x2ac] + 16 * unselect(sel)` ([`unselect`], `16898b`); the end when the index is outside `[D+0x2a8]` or `E2+4` or `E2+0xc` is `-1` | |
+//! | 3 | the weapon id `0xcbd50` gives for the unit's slot byte; `-1`: the end. The weapon's tag data `D`, its entry `E2 = [D+0x2ac] + 16 * weapon_model_index(sel)` ([`weapon_model_index`], `16898b`); the end when the index is outside `[D+0x2a8]` or `E2+4` or `E2+0xc` is `-1` | |
 //! | 4 | the manager `S+8` initialised to the entry's graph `E2+0xc`; for slot 0 the node named `0xe0000e0` into `F+0x2094` | `1cb0d0`, `1cbde0` |
 //! | 5 | the selection entry's transform `E1+4` (`E1 = [session+0x13c] + 0xbc * sel`): found, `S+0` bit 2 and, for another slot than 0, the stale entries of the list at `S+0x1fc` dropped | `1cbdb0`, `1cc2d0` |
 //! | 6 | the weapon's transform `E2+4`: found, `S+0` bit 1 and, for another slot than 0 with a count, the node and its flagged clip (`1dd490`) into `S+0x2fc` and `S+0x2fe` | `1cbdb0`, `1cc2d0`, [`find_flagged`] |
@@ -23,6 +23,7 @@
 //! are Rust in [`crate::animation_manager`] ([`Manager`], [`Channel`]); what
 //! they still call in the guest is in [`crate::animation_manager::GUEST_CALLS`].
 
+use sim_players::seats::first_person::weapon_model_index;
 use guest_layout::entry::{EntryError, GuestCall};
 use guest_layout::memory::{GuestMemory, MemFault};
 
@@ -117,19 +118,6 @@ pub fn find_flagged(m: &dyn GuestMemory, graph: u32, mask: u32) -> Result<u32, M
     Ok(NONE)
 }
 
-/// `0x16898b`: the weapon-entry index of a selection, the inverse of
-/// [`super::selection`]: in mode 2 (`[[0x4e6948]+8]`) 2 is 0 and 3 is 1.
-pub fn unselect(mode: u32, selected: u32) -> u32 {
-    if mode != 2 {
-        return selected;
-    }
-    match selected {
-        2 => 0,
-        3 => 1,
-        s => s,
-    }
-}
-
 /// `0x166561(user)`: the seat's id word, `0x0400054b` when the block's unit
 /// passes the unit test, else `0x030000d9`.
 pub fn seat_id(cx: &impl Host, user: u32) -> Result<u32, EntryError> {
@@ -207,7 +195,7 @@ async fn build(cx: &impl Host, below: u32, user: u32, slot: u32) -> Result<(), E
     let tag = cx.read(|m| m.u32(object_of(m, wid)?))? & 0xffff;
     let d = cx.read(|m| m.u32(m.u32(TAGS)?.wrapping_add(8).wrapping_add(tag << 4)))?;
     let mode = cx.read(|m| m.u32(m.u32(ENGINE)?.wrapping_add(8)))?;
-    let index = unselect(mode, sel) as i32;
+    let index = weapon_model_index(mode, sel) as i32;
     if index < 0 || index >= r32(d.wrapping_add(0x2a8))? as i32 {
         return Ok(());
     }

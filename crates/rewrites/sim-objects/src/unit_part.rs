@@ -40,16 +40,24 @@ guest_layout::record! {
         /// camouflage toggle for a unit with the player's flag or the Envy
         /// skull).
         control_flags @ 0x01c: u32,
+        /// The unit-control packet header.
+        control_header @ 0x020: u32,
         desired_facing @ 0x024: [f32; 3],
         desired_aim @ 0x030: [f32; 3],
         aim @ 0x03c: [f32; 3],
         desired_look @ 0x054: [f32; 3],
         look @ 0x060: [f32; 3],
+        /// The gaze vector supplied by the unit-control packet.
+        control_gaze @ 0x078: [f32; 3],
         /// Forward, left and up throttle.
         throttle @ 0x084: [f32; 3],
+        /// Animation selector supplied by the unit-control packet.
+        control_animation @ 0x090: u8,
         /// The value `100430` gets for the first and the second held
         /// weapon (`c58f0`).
         weapon_value @ 0x094: [f32; 2],
+        /// Aim-assist data supplied by the unit-control packet.
+        control_aim_assist @ 0x09c: [u32; 9],
         /// A count; while above 0 the held weapons are not ready (`c58f0`).
         weapon_count @ 0x0c0: i32,
         /// Control flag bits ORed in as `weapon_count` falls (`c49b0`);
@@ -71,6 +79,8 @@ guest_layout::record! {
         weapon_index @ 0x0e6: i8,
         /// The left-hand weapon's slot when dual wielding, -1 none.
         left_weapon_index @ 0x0e7: i8,
+        /// The requested primary and secondary weapon slots.
+        weapon_request @ 0x0e8: [i8; 2],
         /// The weapon slots as of the last state update (`c58f0` compares
         /// them with `weapon_index` and `left_weapon_index`).
         held_last @ 0x0ea: [i8; 2],

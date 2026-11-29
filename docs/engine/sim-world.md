@@ -294,6 +294,10 @@ siblings. Allocation is `datum_new` over the name seed `"pl"`
 | players' globals | `guest_layout::global::PLAYER_GLOBALS` (`0x4e8c20`) | `0x130` | `PlayerGlobals`: the local player count at `+8`, the local-user map at `+0xc` (four player indices, `-1` for an unmapped user) |
 | first-person state | `guest_layout::global::FIRST_PERSON` (`0x4e9bc8`) | `0x8330` | four users' `0x20cc`-byte blocks (`first_person` phase `0x00165dc1`): the unit shown at `+4`, a key at `+8`, two `0x1010`-byte weapon slots from `+0x10` |
 
+Seat callouts scatter the player datums and globals while retaining the live
+first-person block in the arena. Row 26 captures the block on exit so later
+scatters carry its final writes.
+
 Each block keeps the address the guest's allocator gave it, which is state.
 `PlayersState::import` reads the three arrays at the tick's entry and after each row that writes them
 (`sim_bridge::world::import_stores`), `scatter` writes them back, and `PlayersMem` shows
@@ -374,14 +378,15 @@ holds the first two systems, `players_before` and `players_after`
 and `leaves.rs`).
 
 `engine::players_seam` is their adapter: rows 1 and 18 are `World` rows
-(`players_seam::rows::{BEFORE, AFTER}`), and each seam is a callout
-(`players_seam::seams`) to a callee of `players_seam::calls` (two, `may_mark` and `mark`, are Rust over the guest's globals: no callout). Before a row
+(`players_seam::rows::{BEFORE, AFTER}`). The guest callees are declared in
+`players_seam::calls`. Before a row
 `players_seam::system::enter` puts the world's dirty slots out to the guest
 and reads the stores again (the guest phases before it wrote the arena beyond
 the sets they declare, so the World's copy may be stale), the `Env` into
-`PlayersState::env` and the `Rng` from the seed word `[[0x4e7408]]`. The row
-takes the players, the object table and the `Rng` out of the world for the
-system's run. Around each callout the seam swaps them back into the world:
+`PlayersState::env` and the `Rng` from the seed word `[[0x4e7408]]`.
+
+The row takes the players, the object table and the `Rng` out of the world
+for the system's run. Around each callout the seam swaps them back into the world:
 the bridge's seam scatters the players (whole), the object table (when a slot
 is dirty) and the seed from there, and after the call imports what the callee
 `writes` (the players, the whole object table when the callee can create,
@@ -390,8 +395,9 @@ again.
 
 After the row `system::leave` scatters the players, the dirty objects
 and the seed once more, and the bridge imports the game store's inputs. Every
-callee reads the players, the objects and the stream; 18 of the 28 write the
-objects too.
+stateful callee reads the players, the objects and the stream. The callouts
+that write objects declare them in their write set. The inline-packet
+transport reads the session and the packet on the frame.
 
 Pure leaves run in Rust over typed records: `14d0a0` (`Entry::applies`),
 `14d040` (`Entry::neutral`), `14f6f0` (`entry::apply_flags`), `162c50`
@@ -401,23 +407,36 @@ Pure leaves run in Rust over typed records: `14d0a0` (`Entry::applies`),
 parents), the respawn timer, the
 pick (one `Rng` draw when there are two candidates or more) and `fistp`
 (round to nearest even under the tick's control word, the integer
-indefinite out of range). The seams are:
+indefinite out of range).
+
+| Typed player system | Retail entry | Boundary data |
+|---|---|---|
+| `respawn::refresh` | `15ed60` | the engine's limits and team mask, and the replication flags of players whose restriction changes |
+| `leaves::neutral_unit` | `150790` | the unit's control fields in `ObjectTable` |
+| `user_input::History::apply` | `1e6b00` | the local user's input history and action counters, published by `players_seam::user_input` |
+| `damage_reply::owner` and the shared damage data initialiser | `d66d0`, `d6660` | the unit's driver and attribution fields and the damage reply's record |
+| `fade::Existing::tint` and `fade::Existing::flash` | `153bd0` | the slot row and shared screen-effect records, encoded by `players_seam::fade` |
+| `leaves::advance_camo_timer` and `leaves::advance_secondary_timer` | `1521d0` | the two player timers, camouflage expiry on the unit, and its replication flags |
+| `messages::announcement_payload` and `messages::spectate_payload` | `a7c50`, `a9400` | typed player identifiers encoded as inline packets for the session transport |
+| `volumes::contains` | `11c470` | the scenario's trigger volume, its attachment's node pose and the unit's bounds centre |
+
+The remaining seams are:
 
 | Phase | Seam | Guest function |
 |---|---|---|
 | `players_before` | `prologue` | `14d2a0` |
-| | `spawn_ok`, `respawn_a`, `spawn_at`, `spawn_done` | `15dd40`, `14f0f0`, `14f2e0`, `15ed60` |
+| | `spawn_ok`, `respawn_a`, `spawn_at` | `15dd40`, `14f0f0`, `14f2e0` |
 | | `coop_walk` | `14cdd0` |
 | | `display_test` | `163b60` |
 | | `hud_flags` | the bytes `[0x547f70..0x547f73]`, written by the row's callouts handle |
-| | `no_body`, `user_entry`, `reply_c`, `reply_d` | `150790`, `1e6b00`, `14f820`, `1505f0` |
-| | `may_mark`, `mark`, `client_mark`, `local_mark` | `2259f0`, `2259a0`, `a9400`, `162d00` |
+| | `reply_c`, `reply_d` | `14f820`, `1505f0` |
+| | `may_mark`, `mark` | the mark count, limit and kernel tick in `players_seam::seams` |
+| | `client_mark`, `local_mark` | the inline transport `b5a70`, and `162d00` |
 | `players_after` | `controls`, `holds` | `176780`, `cc460` |
-| | `death_reply` | `a7c50`, `19eb30`, `d6660`, `d66d0`, `d7b80` |
-| | `fade` | `153bd0` |
+| | `death_reply` | the inline transport `b5a70`, then `19eb30` and `d7b80` |
 | | `entity_flags` | `b58c0` for the player's entity (`a7840` inlined), as `players_seam::env::entity_flags` over the network block's guest memory |
 | | `clear_slot_record` | the `0x88`-byte record at `[0x502120]`, written by the row's callouts handle; `153cd0` (the fade's end) is the same write |
-| | `timers`, `inside`, `switch` | `1521d0`, `11c470`, `12b850` |
+| | `switch` | `12b850` |
 | | `step`, `slot_step` | `1508e0`, `1e6bd0` |
 
 Tests (`sim-players`, `system/tests.rs`) run each system over stores with

@@ -357,15 +357,20 @@ pub const fn seam_held(store: StoreId) -> bool {
 /// table that disagrees with it: the first is returned after every store
 /// has been tried, and the slots that did not go stay dirty.
 pub fn scatter_dirty(stores: StoreSet, world: &World, m: &mut dyn guest_layout::memory::GuestMemory) -> Result<(), MemFault> {
-    scatter_stores(stores, world, m, false)
+    scatter_stores(stores, world, m, false, false)
 }
 
-/// [`scatter_dirty`] for the seam around a callout: the players always go
-/// (their globals and first-person block are not slot-tracked, so a changed
-/// block shows no dirty slot), and the shared random stream goes when the
-/// callee names it. The world is the row's, lent through `Access::lend`.
-pub fn scatter_callout(stores: StoreSet, world: &World, m: &mut dyn guest_layout::memory::GuestMemory) -> Result<(), MemFault> {
-    let mut first = scatter_stores(stores, world, m, true);
+/// [`scatter_dirty`] for a callout. The players always go when declared.
+/// A callout that writes Seats keeps the live first-person block in the
+/// arena. The shared random stream goes when the callee names it.
+pub fn scatter_callout(
+    callee: &engine::sim_tick::System,
+    world: &World,
+    m: &mut dyn guest_layout::memory::GuestMemory,
+) -> Result<(), MemFault> {
+    let stores = callee.seam_before();
+    let live_seats = callee.writes.contains(StoreId::Seats);
+    let mut first = scatter_stores(stores, world, m, true, live_seats);
     if stores.contains(StoreId::Rng) {
         let sent = engine::players_seam::scatter_seed(&world.rng, m);
         if first.is_ok() {
@@ -380,6 +385,7 @@ fn scatter_stores(
     world: &World,
     m: &mut dyn guest_layout::memory::GuestMemory,
     force_players: bool,
+    live_seats: bool,
 ) -> Result<(), MemFault> {
     let mut first = Ok(());
     let mut note = |r: Result<(), MemFault>| {
@@ -422,7 +428,11 @@ fn scatter_stores(
             StoreId::Players => {
                 let t = world.get::<PlayersState>();
                 if force_players || t.players.is_dirty() {
-                    let sent = t.scatter(&mut *m);
+                    let sent = if live_seats {
+                        t.scatter_records(&mut *m)
+                    } else {
+                        t.scatter(&mut *m)
+                    };
                     if sent.is_ok() {
                         t.players.clear_dirty();
                     }

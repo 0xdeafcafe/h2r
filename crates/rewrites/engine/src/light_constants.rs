@@ -322,6 +322,12 @@ impl Sse {
     pub(crate) fn div(&mut self, a: u32, b: u32) -> Result<u32, Error> {
         Self::lane(simd::divss(&mut self.mxcsr, a as u128, b))
     }
+    /// Scale in the operand order of the retail vector normalizer.
+    pub(crate) fn normalise3(&mut self, v: [u32; 3], length: u32, one: u32) -> Result<[u32; 3], Error> {
+        let inv = self.div(one, length)?;
+        Ok([self.mul(v[0], inv)?, self.mul(inv, v[1])?, self.mul(inv, v[2])?])
+    }
+
     pub(crate) fn int(&mut self, i: i32) -> Result<u32, Error> {
         Self::lane(simd::cvtsi2ss(&mut self.mxcsr, 0, i as u32))
     }
@@ -378,6 +384,39 @@ impl X87 {
     pub(crate) fn fld_m64(&mut self, bits: u64) -> Result<(), Error> {
         Self::ok(x87::abi::ld_f64(&mut self.0, bits))
     }
+    /// `0x24590`: push the unrounded length of a three-component vector.
+    pub(crate) fn length3(&mut self, v: [u32; 3]) -> Result<(), Error> {
+        use x87::abi::arith_op::{ADD, MUL};
+        use x87::abi::unary_op::SQRT;
+        self.fld(v[2])?;
+        self.fld(v[1])?;
+        self.fld(v[0])?;
+        self.fld_st(0)?;
+        self.arith_st(MUL, 1)?;
+        self.fld_st(2)?;
+        self.arith_st(MUL, 3)?;
+        self.arith_reg(ADD, 1, 0, true)?;
+        self.fld_st(3)?;
+        self.arith_st(MUL, 4)?;
+        self.arith_reg(ADD, 1, 0, true)?;
+        self.unary(SQRT)?;
+        self.fstp_st(3)?;
+        self.fstp_st(0)?;
+        self.fstp_st(0)
+    }
+
+    /// `0x30bf0`: the stored length and the flags from comparing epsilon
+    /// with the absolute, unrounded length. Leaves the x87 stack balanced.
+    pub(crate) fn normalise_length(&mut self, v: [u32; 3], epsilon: u32) -> Result<(u32, u32), Error> {
+        self.length3(v)?;
+        let length = self.fst_m32()?;
+        self.unary(x87::abi::unary_op::ABS)?;
+        self.fld(epsilon)?;
+        let flags = self.fcomip(1)?;
+        self.fstp_st(0)?;
+        Ok((length, flags))
+    }
+
     /// `fistp dword`, rounded by the control word.
     pub(crate) fn fistp_m32(&mut self) -> Result<i32, Error> {
         let (code, store) = x87::abi::st_i32(&self.0, 0);

@@ -31,18 +31,11 @@ use guest_layout::memory::{GuestMemory, MemFault};
 use super::object_of;
 use crate::animation_manager::Manager;
 
-/// The engine's per-user rows, `0x140` bytes each.
-const USER_ROWS: u32 = 0x004e_8c44;
-const USER_ROW_SIZE: u32 = 0x140;
-/// What a user's row's float `+4` is compared with.
-const USER_FLOAT: u32 = 0x0045_dbd8;
-/// The function pointers the user test tells apart.
-const KIND_A: u32 = 0x0023_c110;
-const KIND_B: u32 = 0x0023_cbb0;
-const KIND_C: u32 = 0x0016_c840;
-const KIND_D: u32 = 0x0023_d090;
-/// The byte the last kind reads.
-const KIND_D_GATE: u32 = 0x0051_ec10;
+use crate::sim_seats::camera_mode::{
+    BLEND_FIRST_PERSON, CAMERAS, CAMERA_LEN, FLYING_MODE, director_kind,
+};
+use sim_players::seats::camera_mode::DirectorKind;
+
 /// The record whose byte `+5` is the pause flag.
 const PAUSE: u32 = 0x0051_0c50;
 /// The game time's pointer: `(i16) +2` is the ticks per second.
@@ -74,22 +67,26 @@ fn ticks_per_second(m: &dyn GuestMemory) -> Result<f32, MemFault> {
 }
 
 /// `0x155760(user)`: `0` when the user's engine row holds the first kind
-/// and its float equals [`USER_FLOAT`]; `1` for the second kind; `2` for the
+/// and its float equals [`BLEND_FIRST_PERSON`]; `1` for the second kind; `2` for the
 /// third, and for the fourth while its gate byte is set; otherwise `3`.
 pub fn user_test(m: &dyn GuestMemory, user: u32) -> Result<u32, MemFault> {
-    let row = USER_ROWS.wrapping_add(user.wrapping_mul(USER_ROW_SIZE));
-    let kind = m.u32(row.wrapping_add(0xc))?;
-    Ok(match kind {
-        KIND_A => {
-            // `ucomiss` then `test ah, 44h` / `jp`: only an equal compare
-            // (not a NaN) answers 0.
-            if m.f32(row.wrapping_add(4))? == m.f32(USER_FLOAT)? { 0 } else { 3 }
-        }
-        KIND_B => 1,
-        KIND_C => 2,
-        KIND_D if m.u8(KIND_D_GATE)? != 0 => 2,
-        _ => 3,
+    camera_mode_with(user, |addr| m.u32(addr), |addr| m.u8(addr), |a, b| {
+        Ok(f32::from_bits(a) == f32::from_bits(b))
     })
+}
+
+pub(crate) fn camera_mode_with<E>(
+    user: u32,
+    word: impl Fn(u32) -> Result<u32, E>,
+    byte: impl Fn(u32) -> Result<u8, E>,
+    equal: impl FnOnce(u32, u32) -> Result<bool, E>,
+) -> Result<u32, E> {
+    let row = CAMERAS.wrapping_add(user.wrapping_mul(CAMERA_LEN));
+    let kind = director_kind(word(row.wrapping_add(0xc))?);
+    let blended = kind == DirectorKind::FirstPerson
+        && !equal(word(row.wrapping_add(4))?, word(BLEND_FIRST_PERSON)?)?;
+    let flying = kind == DirectorKind::Flying && byte(FLYING_MODE)? != 0;
+    Ok(kind.mode(blended, flying) as u32)
 }
 
 /// `0x13cb40()`: byte `+5` of the pause record, `0` with no record.
@@ -318,19 +315,19 @@ mod tests {
     #[test]
     fn the_user_test_tells_the_kinds_apart() {
         let mut g = guest();
-        let row = USER_ROWS + USER_ROW_SIZE;
-        g.put_u32(USER_FLOAT, 1.0f32.to_bits());
-        g.put_u32(row + 0xc, KIND_A).put_u32(row + 4, 1.0f32.to_bits());
+        let row = CAMERAS + CAMERA_LEN;
+        g.put_u32(BLEND_FIRST_PERSON, 1.0f32.to_bits());
+        g.put_u32(row + 0xc, 0x0023_c110).put_u32(row + 4, 1.0f32.to_bits());
         assert_eq!(user_test(&g, 1), Ok(0));
         g.put_u32(row + 4, f32::NAN.to_bits());
         assert_eq!(user_test(&g, 1), Ok(3));
-        g.put_u32(row + 0xc, KIND_B);
+        g.put_u32(row + 0xc, 0x0023_cbb0);
         assert_eq!(user_test(&g, 1), Ok(1));
-        g.put_u32(row + 0xc, KIND_C);
+        g.put_u32(row + 0xc, 0x0016_c840);
         assert_eq!(user_test(&g, 1), Ok(2));
-        g.put_u32(row + 0xc, KIND_D).put_u8(KIND_D_GATE, 0);
+        g.put_u32(row + 0xc, 0x0023_d090).put_u8(FLYING_MODE, 0);
         assert_eq!(user_test(&g, 1), Ok(3));
-        g.put_u8(KIND_D_GATE, 1);
+        g.put_u8(FLYING_MODE, 1);
         assert_eq!(user_test(&g, 1), Ok(2));
     }
 

@@ -9,6 +9,7 @@ use crate::sim_objects::alu;
 use crate::sim_objects::sse::{self, Ss, lane0, load, movaps, ss, ss_reg};
 use crate::sim_physics::{arithmetic, logic, pop, push, spatial::{finish_fpu, fp_error, load_fpu}};
 use runtime::{CpuAbi, GuestFault, TransferAbi};
+use sim_players::seats::control::SelectionMasks;
 
 pub const GUEST_CALLS: &[u32] = &[CURVE, BIPED, 0x001a_4900, PLAYER_LOOK];
 
@@ -559,36 +560,22 @@ fn record_target(c: &mut CpuAbi, m: &mut impl Memory) -> Result {
 /// recopied into the frame. An odd-typed unit asks the visibility walk.
 fn selections(c: &mut CpuAbi, m: &mut impl Memory) -> Result {
     let sp = c.esp;
-    // 0x186465: the wanted mask, both halves.
-    let wanted = u32::from(m.u16(at(c.ebp, 0xe))? & m.u16(at(c.ebp, 0xc))?);
-    logic(c, wanted, 0x8000);
+    let mut masks = SelectionMasks {
+        suppressed: m.u16(at(c.ebp, 0xc))?,
+        latched: m.u16(at(c.ebp, 0xe))?,
+    };
+    let wanted = masks.suppressed & masks.latched;
     if wanted != 0 {
-        // 0x186476: the saved mask and the column counter. Each of the
-        // four checks per column tests its own bit against its own byte.
-        m.set_u32(at(sp, 0x14), wanted)?;
-        m.set_u32(at(sp, 0x10), 0)?;
-        for i in 0..16u32 {
-            let bit = 1u32 << i;
-            logic(c, wanted & bit, 1 << 31);
-            let pressed = m.u8(at(sp, 0x6c + i))?;
-            logic(c, u32::from(pressed), 0x80);
-            if wanted & bit != 0 && pressed == 0 {
-                let clear = !(bit as u16);
-                for half in [0xc, 0xe] {
-                    let kept = m.u16(at(c.ebp, half))? & clear;
-                    m.set_u16(at(c.ebp, half), kept)?;
-                    logic(c, u32::from(kept), 0x8000);
-                }
-            }
+        m.set_u32(at(sp, 0x14), u32::from(wanted))?;
+        let before = masks;
+        masks.release(m.load(at(sp, 0x6c))?);
+        if masks != before {
+            m.set_u16(at(c.ebp, 0xc), masks.suppressed)?;
+            m.set_u16(at(c.ebp, 0xe), masks.latched)?;
         }
-        // 0x186548: the counters after the fourth column, and the loop
-        // bound's last compare.
         m.set_u32(at(sp, 0x10), 0x10)?;
         c.ebx = 0x13;
         c.esi = 0x12;
-        c.edx = 0x11;
-        c.eax = 0x8000;
-        arithmetic(c, 0x11, 0x11, true);
     }
     // 0x186565: the state of every button not wanted is recopied.
     let mask = u32::from(m.u16(at(c.ebp, 0xc))?);

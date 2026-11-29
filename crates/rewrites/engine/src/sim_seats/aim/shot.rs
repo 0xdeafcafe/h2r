@@ -2,15 +2,14 @@
 //! interpolate the obstruction ray and the selected target before clamping
 //! the direction to the weapon's bend cone.
 use super::*;
-use crate::light_constants::X87;
-use crate::sim_physics::{arithmetic, spatial::{finish_fpu, fp_error, load_fpu}};
+use crate::light_constants::{Sse, X87};
+use crate::sim_physics::{ARITH, arithmetic, spatial::{finish_fpu, fp_error, load_fpu}};
+use sim_core::{det::Fp, math::Vec3};
+use sim_players::seats::aim::{ShotMount, blend_shot, clamp_shot};
 use x87::abi::{arith_op, unary_op};
 
 pub const GUEST_CALLS: &[u32] = &[
-    NORMALIZE,
     0xb9dd0,
-    0xbaf80,
-    0x1a6d30,
     0xcb6d0,
     points::AIM_ASSIST_PARAMS.base,
     0x1557c0,
@@ -28,17 +27,13 @@ const TARGET: u32 = 0x1a4d2b;
 const TARGET_DIRECTION: u32 = 0x1a4d7d;
 const EYE: u32 = 0x1a4ddd;
 const EYE_DIRECTION: u32 = 0x1a4e32;
-const IGNORE_OBJECT: u32 = 0x1a4ec2;
 const OBSTRUCTION: u32 = 0x1a4ed7;
 const OBSTRUCTION_DIRECTION: u32 = 0x1a4f12;
-const CLAMP: u32 = 0x1a5003;
 const CLAMPED_DIRECTION: u32 = 0x1a502e;
 pub const SHOT_SITES: &[u32] = &[
-    UNIT, REMOTE_DIRECTION, CONE, BASIS, TARGET, TARGET_DIRECTION, EYE,
-    EYE_DIRECTION, IGNORE_OBJECT, OBSTRUCTION, OBSTRUCTION_DIRECTION, CLAMP, CLAMPED_DIRECTION,
+    UNIT, CONE, BASIS, TARGET, EYE, OBSTRUCTION, CLAMPED_DIRECTION,
 ];
 
-const NORMALIZE: u32 = 0x30bf0;
 const SIM_GLOBALS: u32 = 0x4e6948;
 const PLAYER_TABLE: u32 = 0x4e8c24;
 const TICK_GLOBALS: u32 = 0x510c54;
@@ -67,7 +62,36 @@ fn delta(c: &mut CpuAbi, g: &mut impl Memory, point: u32, dest: u32) -> std::res
 
 fn normalize_delta(c: &mut CpuAbi, g: &mut impl Memory, point: u32, dest: u32, resume: u32) -> Result {
     delta(c, g, point, dest)?;
-    g.call(c, NORMALIZE, resume)
+    normalize(c, g)?;
+    shot(c, g, resume)
+}
+
+const NORMALIZE_EPSILON: u32 = 0x0045_dbdc;
+
+fn normalize(c: &mut CpuAbi, g: &mut impl Memory) -> std::result::Result<(), GuestFault> {
+    let at_vector = c.eax;
+    let v = [g.u32(at_vector)?, g.u32(at(at_vector, 4))?, g.u32(at(at_vector, 8))?];
+    let mut x = load_fpu(c);
+    let (length, flags) = x.normalise_length(v, g.u32(NORMALIZE_EPSILON)?).map_err(fp_error)?;
+    finish_fpu(c, g, x, 0x30c1e, NORMALIZE_EPSILON)?;
+    c.eflags = (c.eflags & !ARITH) | flags;
+    c.eflags_defined |= ARITH;
+    // The normalizer's length overwrites the saved ECX stack slot.
+    c.ecx = length;
+    if flags & 0x41 == 0 {
+        sse::zero(c, 0);
+    } else {
+        let mut s = Sse { mxcsr: c.mxcsr };
+        let [x, y, z] = s.normalise3(v, length, g.u32(ONE)?).map_err(fp_error)?;
+        c.mxcsr = s.mxcsr;
+        sse::load(c, 0, length);
+        sse::load(c, 1, z);
+        sse::load(c, 2, y);
+        for (offset, word) in [(0, x), (4, y), (8, z)] {
+            g.set_u32(at(at_vector, offset), word)?;
+        }
+    }
+    Ok(())
 }
 
 fn nonzero(c: &mut CpuAbi, left: u32, right: u32) -> bool {
@@ -112,7 +136,8 @@ fn eye_length(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
     let out = at(sp, 0x40);
     g.set_u32(out, x.fstp_m32().map_err(fp_error)?)?;
     finish_fpu(c, g, x, 0x1a4e29, out)?;
-    g.call(c, NORMALIZE, EYE_DIRECTION)
+    normalize(c, g)?;
+    shot(c, g, EYE_DIRECTION)
 }
 
 fn obstruction(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
@@ -137,9 +162,29 @@ fn obstruction(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
     }
     c.ecx = at(sp, 0x58);
     push(c, g, c.ecx)?;
-    c.ecx = g.u32(at(sp, 0x48))?;
+    let object = g.u32(at(sp, 0x48))?;
     push(c, g, u32::MAX)?;
-    g.call(c, 0xbaf80, IGNORE_OBJECT)
+    let root_slot = if object == u32::MAX {
+        u32::MAX
+    } else {
+        let headers = g.u32(at(g.u32(points::OBJECTS.base)?, 0x44))?;
+        let root = sim_objects::wake_table::root_with(object, |id| -> std::result::Result<_, GuestFault> {
+            let body = g.u32(at(headers, (id & 0xffff) * 12 + 8))?;
+            g.u32(at(body, 0x14))
+        })?;
+        // The collision call receives only the low word of the root handle.
+        root & 0xffff
+    };
+    c.ecx = u32::MAX;
+    arithmetic(c, c.ecx, u32::MAX, true);
+    push(c, g, root_slot)?;
+    c.edx = at(sp, 0x4c);
+    push(c, g, c.edx)?;
+    c.eax = at(sp, 0x34);
+    push(c, g, c.eax)?;
+    let mask = g.u32(RAY_MASK)?;
+    push(c, g, mask)?;
+    g.call(c, 0x1697c0, OBSTRUCTION)
 }
 
 // x87 normalises each component by the same extended-precision reciprocal.
@@ -168,40 +213,75 @@ fn blend(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
         c.ecx = g.u32(at(c.edi, 8))?;
         for (offset, word) in [(0x18,c.edx),(0x1c,c.eax),(0x20,c.ecx)] { g.set_u32(at(sp, offset), word)?; }
     }
+    let vector = |offset| -> std::result::Result<_, GuestFault> {
+        Ok(Vec3([g.u32(at(sp, offset))?, g.u32(at(sp, offset + 4))?, g.u32(at(sp, offset + 8))?]))
+    };
     let target_weight = g.u32(at(sp, 0x24))?;
-    sse::load(c, 4, target_weight);
-    sse::load(c, 1, g.u32(ONE)?);
-    let ray_weight = sse::ss(c, Ss::Sub, 1, target_weight);
-    let mut direction = [0; 3];
-    for axis in 0..3 {
-        let ray = g.u32(at(sp, 0x18 + 4*axis))?;
-        let target = g.u32(at(sp, 0x28 + 4*axis))?;
-        // The guest multiplies ray_weight*ray.x and ray.yz*ray_weight.
-        let (a,b) = if axis == 0 { (ray_weight,ray) } else { (ray,ray_weight) };
-        sse::load(c, 0, a);
-        sse::ss(c, Ss::Mul, 0, b);
-        sse::load(c, 1, target);
-        let pull = sse::ss(c, Ss::Mul, 1, target_weight);
-        direction[axis as usize] = sse::ss(c, Ss::Add, 0, pull);
+    let mut fp = Fp::guest(c.mxcsr);
+    let blend = blend_shot(&mut fp, vector(0x18)?, vector(0x28)?, target_weight, g.u32(ONE)?);
+    if !fp.exact() {
+        return Err(fp_error(crate::light_constants::Error::Simd));
     }
-    let [x,y,z] = direction;
+    c.mxcsr = fp.mxcsr().expect("guest float environment");
+    let [x, y, z] = blend.direction.0;
+    let length2 = blend.length_squared;
     sse::load(c, 0, x);
-    sse::load(c, 1, z);
-    sse::ss(c, Ss::Mul, 1, z);
+    sse::load(c, 1, length2);
+    sse::load(c, 2, blend.x_squared);
+    sse::load(c, 3, blend.y_squared);
+    sse::load(c, 4, target_weight);
     g.set_u32(at(sp, 20), z)?;
-    sse::load(c, 3, y);
-    let yy = sse::ss(c, Ss::Mul, 3, y);
     g.set_u32(at(sp, 16), y)?;
-    sse::load(c, 2, x);
-    sse::ss(c, Ss::Add, 1, yy);
-    let xx = sse::ss(c, Ss::Mul, 2, x);
-    let length2 = sse::ss(c, Ss::Add, 1, xx);
     let needs_normalize = nonzero(c, length2, 0);
     g.set_u32(at(sp, 12), x)?;
     g.set_u32(at(sp, 0x40), length2)?;
     if needs_normalize { normalize_blend(c, g, length2)?; }
-    c.ecx = g.u32(at(sp, 0xe0))?;
-    g.call(c, 0x1a6d30, CLAMP)
+    clamp(c, g)
+}
+
+// The player's unit and its seat decide whether the blend needs a cone.
+fn clamp(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
+    let sp = c.esp;
+    let player = g.u32(at(sp, 0xe0))?;
+    let players = g.u32(at(g.u32(PLAYER_TABLE)?, 0x44))?;
+    let unit = g.u32(at(players, (player & 0xffff) * 0x21c + 0x2c))?;
+    let mount = if unit == u32::MAX {
+        c.ecx = unit;
+        None
+    } else {
+        let objects = g.u32(at(g.u32(points::OBJECTS.base)?, 0x44))?;
+        let body = g.u32(at(objects, (unit & 0xffff) * 12 + 8))?;
+        c.ecx = body;
+        let has_parent = g.u32(at(body, 0x14))? != u32::MAX;
+        Some(ShotMount {
+            has_parent,
+            has_seat: has_parent && g.u16(at(body, 0x1fc))? != u16::MAX,
+        })
+    };
+    c.edx = u32::MAX;
+    if !clamp_shot(mount) {
+        c.edx = g.u32(at(sp, 12))?;
+        c.eax = g.u32(at(sp, 16))?;
+        c.ecx = g.u32(at(sp, 20))?;
+        for (offset, word) in [(0, c.edx), (4, c.eax), (8, c.ecx)] {
+            g.set_u32(at(c.edi, offset), word)?;
+        }
+        c.eax = byte(c.eax, 1);
+        return record(c, g);
+    }
+
+    let mut x = load_fpu(c);
+    x.fld(g.u32(at(sp, 0xc8))?).map_err(fp_error)?;
+    c.esp = arithmetic(c, sp, 8, true);
+    x.fcos().map_err(fp_error)?;
+    c.esi = c.edi;
+    c.eax = at(sp, 12);
+    g.set_u32(at(c.esp, 4), x.fstp_m32().map_err(fp_error)?)?;
+    x.fld(g.u32(at(c.esp, 0xd0))?).map_err(fp_error)?;
+    x.fsin().map_err(fp_error)?;
+    g.set_u32(c.esp, x.fstp_m32().map_err(fp_error)?)?;
+    finish_fpu(c, g, x, 0x1a5026, c.esp)?;
+    g.call(c, 0x11d3b0, CLAMPED_DIRECTION)
 }
 
 fn record(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
@@ -323,41 +403,8 @@ pub fn shot(c: &mut CpuAbi, g: &mut impl Memory, pc: u32) -> Result {
         }
         EYE => eye_length(c,g),
         EYE_DIRECTION => obstruction(c,g),
-        IGNORE_OBJECT => {
-            push(c,g,c.eax)?;
-            c.edx = at(sp,0x54);
-            push(c,g,c.edx)?;
-            c.eax = at(sp,0x3c);
-            push(c,g,c.eax)?;
-            let mask = g.u32(RAY_MASK)?;
-            push(c,g,mask)?;
-            g.call(c,0x1697c0,OBSTRUCTION)
-        }
         OBSTRUCTION => normalize_delta(c,g,at(sp,0x60),at(sp,0x18),OBSTRUCTION_DIRECTION),
         OBSTRUCTION_DIRECTION => blend(c,g),
-        CLAMP => {
-            logic(c,c.eax&0xff,0x80);
-            if c.eax as u8 == 0 {
-                c.edx = g.u32(at(sp,12))?;
-                c.eax = g.u32(at(sp,16))?;
-                c.ecx = g.u32(at(sp,20))?;
-                for (offset,word) in [(0,c.edx),(4,c.eax),(8,c.ecx)] {g.set_u32(at(c.edi,offset),word)?;}
-                c.eax = byte(c.eax,1);
-                return record(c,g);
-            }
-            let mut x = load_fpu(c);
-            x.fld(g.u32(at(sp,0xc8))?).map_err(fp_error)?;
-            c.esp = arithmetic(c,sp,8,true);
-            x.fcos().map_err(fp_error)?;
-            c.esi = c.edi;
-            c.eax = at(sp,12);
-            g.set_u32(at(c.esp,4),x.fstp_m32().map_err(fp_error)?)?;
-            x.fld(g.u32(at(c.esp,0xd0))?).map_err(fp_error)?;
-            x.fsin().map_err(fp_error)?;
-            g.set_u32(c.esp,x.fstp_m32().map_err(fp_error)?)?;
-            finish_fpu(c,g,x,0x1a5026,c.esp)?;
-            g.call(c,0x11d3b0,CLAMPED_DIRECTION)
-        }
         CLAMPED_DIRECTION => {
             sse::load(c,4,g.u32(at(sp,0x24))?);
             c.eax = byte(c.eax,u8::from(c.eax as u8 == 0));

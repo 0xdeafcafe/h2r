@@ -61,21 +61,22 @@ fn cleanup(target: u32) -> u32 {
         0x000c_6ef0 | 0x0010_1090 | 0x0010_11d0 | 0x0010_1160 | 0x0014_ddc0
         | 0x0014_de70 | 0x0018_7b30 | 0x0012_cc10 | 0x0012_dcb0 | 0x0016_e770
         | 0x0016_e890 | 0x0016_e8f0 | 0x000c_6de0 | 0x000b_67a0 | 0x001d_08e0
-        | 0x0011_df30 | 0x000e_4050 | 0x0010_0f70 => 0,
+        | 0x0011_df30 | 0x000e_4050 | 0x0010_0f70 | 0x001a_67f0 | 0x000c_b6d0 => 0,
         0x0020_03dc | 0x0013_992a | 0x0003_bcb0 | 0x0016_ea60 | 0x0016_e7b0
-        | 0x0016_e820 | 0x0016_e950 | 0x000c_b810 => 4,
-        0x0013_a720 | 0x0013_aa27 => 8,
+        | 0x0016_e820 | 0x0016_e950 | 0x000c_b810 | 0x001a_50a0 => 4,
+        0x0013_a720 | 0x0013_aa27 | 0x0011_d3b0 => 8,
         0x0015_0400 => 12,
         // The pickup scan's candidate.
         0x0015_0e30 => 8,
         // The action builder's and the interaction search's callees.
-        0x0012_be90 | 0x000c_fe40 | 0x000c_dff0 | 0x0015_5760 | 0x000c_85c0
-        | 0x000c_8960 | 0x0037_3b6a | 0x0014_d040 => 0,
+        0x000c_85c0
+        | 0x000c_8960 | 0x0037_3b6a => 0,
         0x0014_8fff => 4,
         0x0018_7510 | 0x0015_1110 | 0x0015_1780 | 0x0015_16c0 | 0x0015_1430
         | 0x0015_15e0 => 8,
         0x000c_deb0 => 0x10,
-        0x0018_5be0 => 0x14,
+        0x0018_5be0 | 0x001a_5370 => 0x14,
+        0x0016_97c0 => 0x18,
         0x000b_b050 => 0x1c,
         _ => panic!("unexpected callee {target:#x}"),
     }
@@ -98,16 +99,14 @@ fn answer(target: u32, boundary: u32, case: u32) -> Answer {
             0x0014_de70 => 2,
             // The builder's dialog and block tests: blocked one case in three.
             0x0014_8fff => u32::from(case % 3 == 0),
-            0x0012_be90 => 0,
-            // The unit's weapon slot: none, the block's, another.
-            0x000c_fe40 => [0xffff, 1, 0, 2][case as usize % 4],
-            0x000c_dff0 => case % 2,
-            // The camera mode: zoom allowed but one case in four.
-            0x0015_5760 => u32::from(case % 4 == 3),
             0x000c_85c0 => u32::from(case % 5 != 4),
             0x000c_8960 => [0xffff, 1][case as usize % 2],
             // The interaction query's count, at most the fixture's seven.
             0x000b_b050 => [0, 1, 3, 5, 7, 2][case as usize % 6],
+            // The next ranked target is visible. Return success from the cone.
+            0x001a_50a0 | 0x001a_5370 => 0,
+            0x001a_67f0 => 1,
+            0x0011_d3b0 => 0,
             _ => value,
         },
         zoom: (target == 0x0010_1090).then(|| match case {
@@ -147,8 +146,8 @@ fn original(image: &lifted::image::Image, point: &points::Point) -> lifted::Orig
 }
 
 /// Step the original to its next call out or return. The seat leaves
-/// (`sim_seats::leaf`) are not boundaries: the port answers them in place,
-/// so the original runs each lifted leaf through to its return.
+/// (`sim_seats::leaf` and the builder's initializer and inventory queries)
+/// run to completion inside a segment on both sides.
 fn segment(code: &mut lifted::Original, cpu: &mut Cpu, mem: &mut FlatMemory) -> TransferAbi {
     let mut inside_leaf = 0;
     for _ in 0..500_000 {
@@ -156,8 +155,14 @@ fn segment(code: &mut lifted::Original, cpu: &mut Cpu, mem: &mut FlatMemory) -> 
         match flow {
             Flow::Return { .. } if inside_leaf > 0 => inside_leaf -= 1,
             Flow::Return { target } => return TransferAbi::ret(target),
-            Flow::Call { target, .. }
-                if sim_seats::leaf::Leaf::ALL.iter().any(|l| l.target() == target) =>
+            Flow::Call { target, continuation }
+                if matches!((target, continuation),
+                    (0x001a_6d30, 0x001a_5003) | (0x000b_af40, 0x001a_49d4)
+                        | (0x0015_5760, 0x001a_490f | 0x0018_6d2f)
+                        | (0x000b_af80, 0x001a_4ec2)
+                        | (0x0003_0bf0, 0x001a_4c8a | 0x001a_4d7d | 0x001a_4e32 | 0x001a_4f12))
+                    || matches!(target, 0x0014_d040 | 0x000c_fe40 | 0x000c_dff0 | 0x0012_be90)
+                    || sim_seats::leaf::Leaf::ALL.iter().any(|l| l.target() == target) =>
             {
                 inside_leaf += 1;
             }
@@ -214,6 +219,7 @@ fn matches_guest(name: &str, cases: u32, prepare: Prepare) -> BTreeSet<u32> {
             cpu.mxcsr |= (case % 4) << 13;
         }
         prepare(&mut memory, &mut cpu, case);
+        code.prime(cpu.eip);
         compare(seat, &mut code, memory, cpu, case, &mut seen);
     }
     seen
@@ -248,8 +254,17 @@ fn compare(
         regs.eip = actual.target_pc;
         assert_eq!(regs, abi_cpu(&cpu), "{}", why());
         let ram = &native.physical_ram()[start..start + RAM];
-        if mem.bytes != ram {
-            let first = mem.bytes.iter().zip(ram).position(|(a, b)| a != b).unwrap();
+        // Inline shot leaves leave their return address and stack spill
+        // slots untouched below the enclosing frame.
+        let dead = match (seat.name, at) {
+            ("sim.seats.shot_aim", _) => (STACK - 0xe4) as usize..(STACK - 0xdc) as usize,
+            // A camera that rejects targeting leaves the former mode call's
+            // return address below the active frame.
+            ("sim.seats.aim_target_update", 0x001a_4900) =>
+                (STACK - 0xc4) as usize..(STACK - 0xc0) as usize,
+            _ => 0..0,
+        };
+        if let Some(first) = first_outside(&mem.bytes, ram, &dead) {
             panic!("{} first different byte at {first:#x}: original {:#04x}, port {:#04x}", why(), mem.bytes[first], ram[first]);
         }
         if actual.kind == abi::RETURN {
@@ -616,6 +631,18 @@ fn tail_fixture(m: &mut FlatMemory, c: &mut Cpu, case: u32) {
     c.eip = 0x0018_61a6;
 }
 
+fn selection_fixture(m: &mut FlatMemory, c: &mut Cpu, case: u32) {
+    tail_fixture(m, c, 0);
+    let sp = STACK - 0xf0;
+    let masks = [(0, 0), (0x8007, 0x8003), (0x000f, 0x00f0), (0xffff, 0xffff)];
+    let (suppressed, latched) = masks[case as usize];
+    half_at(m, CONTROL + 0xc, suppressed);
+    half_at(m, CONTROL + 0xe, latched);
+    for i in 0..16u32 {
+        byte_at(m, sp + 0x6c + i, if i % 3 == 1 { 0x80 } else { 0 });
+    }
+}
+
 macro_rules! differential {
     ($name:ident, $seat:literal, $cases:literal, $prepare:expr) => {
         #[test]
@@ -629,6 +656,7 @@ differential!(player_look_curve, "sim.seats.player_look_curve", 4, curve_fixture
 differential!(unit_apply_control, "sim.seats.unit_apply_control", 3, apply_fixture);
 differential!(player_control_update_unbound, "sim.seats.player_control_update", 3, control_fixture);
 differential!(player_control_update_tail, "sim.seats.player_control_update", 3, tail_fixture);
+differential!(player_control_selection_masks, "sim.seats.player_control_update", 4, selection_fixture);
 differential!(player_action_control, "sim.seats.player_action_control", 3, action_fixture);
 differential!(player_neutral_control, "sim.seats.player_neutral_control", 2, neutral_fixture);
 differential!(aim_target_compare, "sim.seats.aim_target_compare", 3, compare_fixture);
@@ -636,7 +664,207 @@ differential!(aim_assist_params, "sim.seats.aim_assist_params", 4, params_fixtur
 differential!(hud_seat_update, "sim.seats.hud_seat_update", 3, hud_fixture);
 differential!(predict_resources, "sim.seats.predict_resources", 3, resources_fixture);
 differential!(phantom_action_build, "sim.seats.phantom_action_build", 12, build_fixture);
+#[test]
+fn player_action_build_zoom_and_output() {
+    let sites = matches_guest("sim.seats.phantom_action_build", 9, zoom_fixture);
+    if !sites.is_empty() {
+        assert!(sites.contains(&0x0018_6d70), "the builder never reads the next zoom level");
+    }
+}
 differential!(phantom_interaction_search, "sim.seats.phantom_interaction_search", 12, interaction_fixture);
+
+// Exercise the full retail director-mode ladder at the target update entry.
+fn aim_target_camera_fixture(m: &mut FlatMemory, c: &mut Cpu, case: u32) {
+    let row = 0x004e_8c44;
+    let kind = [0x23c110, 0x23c110, 0x23c110, 0x23cbb0, 0x16c840, 0x23d090, 0x23d090, 0][case as usize];
+    word(m, row + 0xc, kind);
+    float(m, 0x0045_dbd8, 0.0);
+    float(m, row + 4, match case { 1 => 0.25, 2 => f32::NAN, _ => 0.0 });
+    m.bytes[0x0051_ec10] = u8::from(case == 5);
+    c.gpr[0] = 0;
+    c.gpr[3] = RECORDS;
+    word(m, STACK + 4, RECORDS + 0x80);
+    word(m, 0x004e_8c20, RECORDS + 0x100);
+    word(m, RECORDS + 0x10c, 0);
+    word(m, 0x004e_8c24, HEADER);
+    word(m, HEADER + 0x44, DATA);
+    word(m, DATA + 0x2c, 0x8333_0000);
+    word(m, 0x004e_d284, RECORDS + 0x200);
+    word(m, RECORDS + 0x242, 0);
+}
+
+// The cone query returned before the carrier walk. Its carrier is used as
+// a search argument, which the harness compares while the frame is live.
+fn aim_target_carrier_fixture(m: &mut FlatMemory, c: &mut Cpu, case: u32) {
+    let sp = STACK - 0xc4;
+    let users = RECORDS;
+    let controls = RECORDS + 0x200;
+    let player = DATA;
+    let first = DATA + 0x300;
+    let second = DATA + 0x400;
+    c.eip = 0x001a_49a6;
+    c.gpr[0] = 1;
+    c.gpr[3] = RECORDS + 0x400;
+    c.gpr[4] = sp;
+    c.gpr[5] = if case == 0 { u32::MAX } else { 0x8333_0000 };
+    c.gpr[7] = 0;
+    word(m, sp + 12, player);
+    word(m, 0x004e_8c20, users);
+    word(m, users + 12, 0);
+    word(m, 0x004e_8c24, HEADER);
+    word(m, HEADER + 0x44, player);
+    word(m, player + 0x2c, u32::MAX);
+    word(m, 0x004e_d284, controls);
+    float(m, controls + 0x24, 0.25);
+    float(m, controls + 0x28, -0.5);
+    word(m, 0x0046_86c4, if case == 0 { u16::MAX.into() } else { 1 });
+    word(m, points::OBJECTS.base, HEADER + 0x100);
+    word(m, HEADER + 0x144, DATA + 0x200);
+    word(m, DATA + 0x208, first);
+    word(m, DATA + 0x214, second);
+    word(m, first + 4, if case < 2 { 0 } else { 1 << 26 });
+    word(m, first + 0x14, if case == 3 { u32::MAX } else { 0x8333_0001 });
+    word(m, second + 4, 0);
+}
+
+// The caller's frame after the relative-velocity query. The three cases
+// exercise the near-axis guard, a finite angular rate, and a fallback hit
+// with no positive strength.
+fn aim_motion_fixture(m: &mut FlatMemory, c: &mut Cpu, case: u32) {
+    let sp = STACK - 0xc4;
+    let aim = RECORDS;
+    let object = DATA;
+    c.eip = 0x001a_4ad4;
+    c.gpr[3] = aim;
+    c.gpr[4] = sp;
+    c.gpr[6] = RECORDS + 0x80;
+    c.gpr[7] = 0x8333_0000;
+    word(m, aim, u32::MAX);
+    float(m, aim + 0x1c, if case == 1 { 0.75 } else { 0.0 });
+    float(m, aim + 0x20, 0.0);
+    m.bytes[(sp + 0x68) as usize] = u8::from(case == 2);
+    for (i, v) in [1.0, -2.0, 0.75, 0.25, -0.5, 0.0].into_iter().enumerate() {
+        float(m, sp + 0x28 + 4 * i as u32, v);
+    }
+    for (i, v) in if case == 0 { [0.0, 0.0, 1.0] } else { [0.8, 0.6, 0.5] }
+        .into_iter()
+        .enumerate()
+    {
+        float(m, sp + 0x6c + 4 * i as u32, v);
+    }
+    word(m, sp + 0x44, 12);
+    word(m, points::OBJECTS.base, HEADER);
+    word(m, HEADER + 0x44, object);
+    m.bytes[(object + 3) as usize] = 0;
+    word(m, object + 8, object + 0x100);
+    word(m, object + 0x100 + 0x13c, 0x0123_0004);
+}
+
+// The obstruction normalise returned into the shot blend. A zero ray
+// selects the original shot direction, and a full weight records the target.
+fn aim_shot_blend_fixture(m: &mut FlatMemory, c: &mut Cpu, case: u32) {
+    let sp = STACK - 0xdc;
+    let shot = RECORDS;
+    c.eip = 0x001a_4f12;
+    c.gpr[4] = sp;
+    c.gpr[5] = RECORDS + 0x400;
+    c.gpr[7] = shot;
+    c.xmm[0] = u128::from(if case == 0 { 0 } else { 1.0f32.to_bits() });
+    for (i, v) in [1.0, 0.0, 0.0].into_iter().enumerate() {
+        float(m, shot + 4 * i as u32, v);
+    }
+    for (i, v) in [0.0, 1.0, 0.0].into_iter().enumerate() {
+        float(m, sp + 0x18 + 4 * i as u32, v);
+    }
+    for (i, v) in [0.25, 0.5, 0.75].into_iter().enumerate() {
+        float(m, sp + 0x28 + 4 * i as u32, v);
+    }
+    float(m, sp + 0x24, [0.25, 0.5, 1.0, 0.5, 1.0][case as usize]);
+    float(m, sp + 0xc8, 0.25);
+    word(m, sp + 0xe0, 0);
+    word(m, sp + 0x44, 0x8333_0002);
+    word(m, 0x004e_8c24, HEADER);
+    word(m, HEADER + 0x44, DATA);
+    word(m, DATA + 0x2c, if case == 3 { u32::MAX } else { 0x8333_0000 });
+    word(m, points::OBJECTS.base, HEADER + 0x100);
+    word(m, HEADER + 0x144, DATA + 0x300);
+    word(m, DATA + 0x308, DATA + 0x500);
+    word(m, DATA + 0x514, if case == 1 { u32::MAX } else { 0x8333_0001 });
+    word(m, DATA + 0x6fc, if case == 4 { 0 } else { u32::MAX });
+    word(m, 0x0051_0c54, PHASE);
+    word(m, PHASE + 8, 42);
+}
+
+// Start at the eye-ray continuation and compare the collision arguments.
+fn aim_shot_obstruction_fixture(m: &mut FlatMemory, c: &mut Cpu, case: u32) {
+    aim_shot_blend_fixture(m, c, case);
+    let sp = STACK - 0xdc;
+    let object = [u32::MAX, 0x8333_0001, 0x8333_0002][case as usize];
+    c.eip = 0x001a_4e32;
+    c.gpr[3] = RECORDS + 0x100;
+    float(m, sp + 0x40, 0.75);
+    word(m, sp + 0x48, object);
+    for (base, vector) in [(0x0c, [1.0, 0.0, 0.0]), (0x34, [0.125, 0.25, 0.5])] {
+        for (i, v) in vector.into_iter().enumerate() {
+            float(m, sp + base + 4 * i as u32, v);
+        }
+    }
+    word(m, DATA + 0x314, DATA + 0x700);
+    word(m, DATA + 0x320, DATA + 0x800);
+    word(m, DATA + 0x714, u32::MAX);
+    word(m, DATA + 0x814, 0x8333_0001);
+    if case != 0 {
+        float(m, sp + 0x60, 3.0);
+        float(m, sp + 0x68, 4.0);
+    }
+}
+
+// The remote shot packet supplies the impact point. Zero deltas stay zero;
+// the ordinary and near-axis vectors exercise the x87/SSE length boundary.
+fn aim_remote_direction_fixture(m: &mut FlatMemory, c: &mut Cpu, case: u32) {
+    let sp = STACK - 0xdc;
+    let packet = RECORDS + 0x100;
+    c.eip = 0x001a_4c31;
+    c.gpr[3] = RECORDS + 0x200;
+    c.gpr[4] = sp;
+    c.gpr[7] = RECORDS;
+    word(m, 0x004e_6948, PHASE);
+    m.bytes[(PHASE + 12) as usize] = 4;
+    word(m, sp + 0xe4, packet);
+    m.bytes[(packet + 24) as usize] = 2;
+    for (i, v) in [[0.0, 0.0, 0.0], [3.0, 0.0, 4.0], [0.0, 0.0, 0.000_000_01]][case as usize]
+        .into_iter()
+        .enumerate()
+    {
+        float(m, packet + 12 + 4 * i as u32, v);
+    }
+    float(m, 0x0045_dbdc, 1e-6);
+}
+
+// The visibility callback returned after the first ranked target. The
+// fixtures choose it, exhaust the list, or skip to the next candidate.
+fn aim_search_scan_fixture(m: &mut FlatMemory, c: &mut Cpu, case: u32) {
+    let sp = STACK - 0x1818;
+    c.eip = 0x001a_5432;
+    c.gpr[0] = u32::from(case == 0);
+    c.gpr[4] = sp;
+    c.gpr[5] = 0;
+    c.gpr[6] = if case == 2 { 2 } else { 1 };
+    m.bytes[(sp + 19) as usize] = 0;
+    word(m, sp + 20, sp + 0x2c);
+    word(m, sp + 0x182c, RECORDS);
+    for i in 0..48 {
+        word(m, sp + 0x18 + i * 4, 0x8333_0000 + i);
+    }
+}
+
+differential!(aim_target_camera, "sim.seats.aim_target_update", 8, aim_target_camera_fixture);
+differential!(aim_target_carrier, "sim.seats.aim_target_update", 4, aim_target_carrier_fixture);
+differential!(aim_target_motion, "sim.seats.aim_target_update", 3, aim_motion_fixture);
+differential!(aim_remote_direction, "sim.seats.shot_aim", 3, aim_remote_direction_fixture);
+differential!(aim_shot_obstruction, "sim.seats.shot_aim", 3, aim_shot_obstruction_fixture);
+differential!(aim_shot_blend, "sim.seats.shot_aim", 5, aim_shot_blend_fixture);
+differential!(aim_search_scan, "sim.seats.aim_target_search", 3, aim_search_scan_fixture);
 
 // The action builder `0x186ab0` and the interaction search `0x151110`
 // (docs/perf/sim-phantom-build.md, "The builder body in Rust"): a player
@@ -694,6 +922,24 @@ fn build_fixture(m: &mut FlatMemory, _: &mut Cpu, case: u32) {
     half_at(m, BUILD_PLAYER + 0x28, seat as u16);
     word(m, 0x004e_d284, BUILD_CONTROLS);
     byte_at(m, BUILD_CONTROLS + 0x10, u8::from(case == 7));
+    let camera = 0x004e_8c44 + seat * 0x140;
+    let callback = match case {
+        0 => 0x0023_cbb0,
+        3 => 0x0016_c840,
+        5 | 11 => 0x0023_d090,
+        9 => 0,
+        _ => 0x0023_c110,
+    };
+    word(m, camera + 0xc, callback);
+    float(m, camera + 4, if case == 4 { f32::NAN } else { 0.0 });
+    byte_at(m, 0x0051_ec10, u8::from(case == 5));
+    byte_at(m, 0x004e_d39d, u8::from(case == 7));
+    byte_at(m, 0x0054_7f73, u8::from(case == 4));
+    for flag in [0x0054_7f6e, 0x0054_7f6f, 0x0054_7f72, 0x0054_7f70, 0x0054_7f71, 0x0054_7f76] {
+        byte_at(m, flag, 0);
+    }
+    word(m, 0x004e_6470, if case == 8 { 1 } else { u32::MAX });
+    word(m, 0x004e_64a0, u32::from(case == 11));
     word(m, SETTINGS, PHASE);
     word(m, PHASE + 0xf4, RECORDS + 0x2800);
     half_at(m, RECORDS + 0x2800 + 0x6e, 3);
@@ -720,6 +966,7 @@ fn build_fixture(m: &mut FlatMemory, _: &mut Cpu, case: u32) {
     byte_at(m, BUILD_UNIT + 0x212, [0xff, 1][case as usize % 2]);
     byte_at(m, BUILD_UNIT + 0x213, [0xff, 0][(case / 2) as usize % 2]);
     word(m, BUILD_UNIT + 0x214, 0x0005_0002);
+    build_inventory(m, case);
     byte_at(m, BUILD_UNIT + 0x23d, 1);
     byte_at(m, BUILD_UNIT + 0x23e, [2, 0, 1][case as usize % 3]);
     byte_at(m, BUILD_UNIT + 0x23f, [0, 3, 1][case as usize % 3]);
@@ -751,6 +998,51 @@ fn build_fixture(m: &mut FlatMemory, _: &mut Cpu, case: u32) {
     word(m, sp + 0x30, [0, 0x40, 0x200, 0x0100_0000][case as usize % 4]);
     byte_at(m, sp + 0x34, [0x4e, 0x00, 0x46, 0x08, 0x40, 0x0c][case as usize % 6]);
     byte_at(m, sp + 0x39, [0x01, 0x00, 0x03][case as usize % 3]);
+}
+
+fn build_inventory(m: &mut FlatMemory, case: u32) {
+    let tags = RECORDS + 0x5400;
+    word(m, points::TAG_ENTRIES.base, tags);
+    for (slot, weapon) in match case % 3 {
+        0 => [None, None, None, None],
+        1 => [None, Some(5), Some(6), None],
+        _ => [Some(4), None, None, Some(6)],
+    }
+    .into_iter()
+    .enumerate()
+    {
+        word(m, BUILD_UNIT + 0x218 + 4 * slot as u32,
+            weapon.map_or(u32::MAX, |index| 0x8200_0000 | index));
+    }
+    for index in 4..=6u32 {
+        let body = RECORDS + 0x1000 + 0x100 * index;
+        let definition = RECORDS + 0x1900 + 0x200 * index;
+        object(m, index, body, 2);
+        word(m, body, 0x9400_0000 | index);
+        word(m, tags + 16 * index + 8, definition);
+        word(m, definition + 0x12c, if index == 4 { 0x4 } else { 0x8 });
+    }
+}
+
+fn zoom_fixture(m: &mut FlatMemory, c: &mut Cpu, case: u32) {
+    // Keep the first-person director with no blend or pause. Cases 1, 2,
+    // 5 and 8 also pass the dialog and zoom gates in the child stubs.
+    build_fixture(m, c, 1);
+    word(m, 0x0051_0c50, 0);
+    let block = BUILD_CONTROLS + 0x14 + 0x94;
+    let sp = STACK - 0x64;
+    let (zoom_button, held_ticks) = match case {
+        1 => (0x04, 0),
+        2 => (0x08, 126),
+        5 => (0x00, 16),
+        _ => (0x00, 15),
+    };
+    byte_at(m, sp + 0x34, zoom_button);
+    byte_at(m, block + 0x89, 1);
+    half_at(m, block + 0x8a, 2);
+    half_at(m, block + 0x8c, held_ticks);
+    // Detect stale bytes in the reused output, including reserved padding.
+    assert!(m.load(BUILD_OUT, &[0xa5; 0x5c]));
 }
 
 /// The listed objects: kinds by the jump table (weapon, vehicle, biped,
@@ -798,15 +1090,15 @@ fn interaction_fixture(m: &mut FlatMemory, _: &mut Cpu, case: u32) {
     }
 }
 
-/// The builder reaches its interaction search and its copy-out, and the
-/// facing's two `fmod` calls; the search reaches its query and a test.
+/// The builder reaches its interaction search and the facing's two
+/// `fmod` calls; the search reaches its query and a test.
 #[test]
 fn the_phantom_body_reaches_its_children() {
     let build = matches_guest("sim.seats.phantom_action_build", 12, build_fixture);
     if build.is_empty() {
         return; // no image
     }
-    for site in [0x0018_6b1b, 0x0018_6c18, 0x0018_6f0f, 0x0018_6feb, 0x0018_7002, 0x0018_701d] {
+    for site in [0x0018_6b1b, 0x0018_6f0f, 0x0018_6feb, 0x0018_7002] {
         assert!(build.contains(&site), "the builder never resumes at {site:#x}");
     }
     let search = matches_guest("sim.seats.phantom_interaction_search", 12, interaction_fixture);

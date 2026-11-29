@@ -4,12 +4,12 @@ use guest_layout::entry::{EntryError, GuestCall};
 use guest_layout::memory::{GuestMemory, MemFault};
 use guest_layout::points::TAG_ENTRIES;
 
-use crate::players_phases::Host;
+use crate::players_phases::{Host, blend};
 mod advance;
 use advance::Advance;
 pub use advance::DISPATCH_EVENTS;
 
-use sim_anim::manager_channels::{BlendTimer, ChannelStatus, ClipRef, Playback, clip_duration};
+use sim_anim::manager_channels::{BlendSide, BlendTimer, ChannelStatus, ClipRef, EventWindow, Playback, clip_duration};
 
 const ONE: u32 = 0x45dbc0;
 pub const RESOLVE_ELEMENT: u32 = 0x1daea0;
@@ -129,12 +129,42 @@ impl Channel {
             }
             Ok(())
         })?;
-        cx.call(
-            GuestCall::new(CHANNEL_EVENT_MASK)
-                .reserve(below)
-                .esi(self.0),
-        )
-        .await?;
+        self.update_event_mask(cx, below).await
+    }
+
+    /// Recompute the pending event mask from the active clip's frame events.
+    pub async fn update_event_mask(self, cx: &impl Host, below: u32) -> Result<(), EntryError> {
+        cx.write(|memory| memory.set_u16(self.at(0x16), 0))?;
+        let Some(element) = self.element(cx, below.wrapping_add(16)).await? else {
+            return Ok(());
+        };
+        cx.write(|memory| self.scan_frame_events(memory, element))?;
+        Ok(())
+    }
+
+    fn scan_frame_events(self, memory: &mut dyn GuestMemory, element: u32) -> Result<(), MemFault> {
+        let mut mxcsr = 0x1f80;
+        let speed = memory.u32(self.at(0x18))?;
+        let current = memory.u32(self.at(0x1c))?;
+        let limit = if simd::comiss(&mut mxcsr, speed, 0).expect("masked SSE") == 0 {
+            let count = memory.u16(element.wrapping_add(0x14))? as i16;
+            let frames = sim_core::det::from_int(i32::from(count));
+            simd::addss(&mut mxcsr, frames.into(), memory.u32(ONE)?).expect("masked SSE") as u32
+        } else {
+            0
+        };
+        let window = EventWindow::new(current, limit, &mut mxcsr);
+        let count = memory.u32(element.wrapping_add(0x4c))? as i32;
+        for i in 0..count {
+            let table = memory.u32(element.wrapping_add(0x50))?;
+            let event = table.wrapping_add((i as u32).wrapping_mul(4));
+            let frame = memory.u16(event.wrapping_add(2))? as i16;
+            if window.contains(frame, &mut mxcsr) {
+                let event_bit = 1u32 << (memory.u8(event)? & 31);
+                let mask = self.at(0x16);
+                memory.set_u16(mask, memory.u16(mask)? | event_bit as u16)?;
+            }
+        }
         Ok(())
     }
 
@@ -291,18 +321,18 @@ pub struct Update {
     pub callback: u32,
     pub context: u32,
     pub nodes: u32,
-    pub source_pose: u32,
     pub saved_pose: u32,
+    pub live_pose: u32,
 }
 
 impl From<[u32; 5]> for Update {
-    fn from([callback, context, nodes, source_pose, saved_pose]: [u32; 5]) -> Self {
+    fn from([callback, context, nodes, saved_pose, live_pose]: [u32; 5]) -> Self {
         Self {
             callback,
             context,
             nodes,
-            source_pose,
             saved_pose,
+            live_pose,
         }
     }
 }
@@ -316,16 +346,66 @@ pub(crate) const INSTALL_TRANSITION: u32 = 0x1cd070;
 /// call. Their callers' lists leave these out.
 pub const GUEST_CALLS: &[u32] = &[
     RESOLVE_ELEMENT,
-    CHANNEL_EVENT_MASK,
     LOOKUP_GRAPH_CLIP,
     REMAP_CLIP,
     INSTALL_TRANSITION,
-    BEGIN_BLEND,
-    BLEND_FLAGS,
     DISPATCH_EVENTS,
 ];
 
 impl Manager {
+    /// Snapshot the outgoing node transforms and start their crossfade.
+    pub fn begin_blend(
+        self,
+        memory: &mut dyn GuestMemory,
+        nodes: u32,
+        duration: u32,
+        live_pose: u32,
+        saved_pose: u32,
+    ) -> Result<bool, MemFault> {
+        if (nodes as i32) <= 0
+            || sim_core::det::comiss(duration, memory.u32(0x45dbd8)?) != Some(std::cmp::Ordering::Greater)
+        {
+            return Ok(false);
+        }
+        let seconds = f32::from_bits(duration);
+        let timer = self.0.wrapping_add(0x64);
+        let previous = blend::read(memory, timer)?;
+        if previous.active() && !blend::accepts(memory, previous, seconds)? {
+            return Ok(false);
+        }
+        let fresh = Default::default();
+        blend::write(memory, timer, fresh)?;
+        blend::copy(memory, live_pose, saved_pose, nodes)?;
+        blend::restart(memory, timer, fresh, seconds)?;
+        Ok(true)
+    }
+
+    /// Update the playback bits used by the first-person pose crossfade.
+    pub fn update_blend_flags(self, memory: &mut dyn GuestMemory) -> Result<(), MemFault> {
+        let primary = Channel(self.0);
+        let secondary = Channel(self.0.wrapping_add(32));
+        let primary_flags = memory.u16(primary.at(0x12))?;
+        let secondary_flags = memory.u16(secondary.at(0x12))?;
+        let blend = if memory.u8(0x46fbf4)? != 0 && secondary.is_bound(memory)? {
+            let weight = memory.u32(self.0.wrapping_add(0x80))?;
+            BlendSide::for_weight(weight, memory.u32(0x45de20)?, memory.u32(0x45dd24)?)
+        } else {
+            Some(BlendSide::Primary)
+        };
+        let Some(blend) = blend else { return Ok(()) };
+        let mode = self.0.wrapping_add(0x6c);
+        let (mode_flags, primary_flags, secondary_flags) =
+            blend.flags(memory.u8(mode)?, primary_flags, secondary_flags);
+        memory.set_u8(mode, mode_flags)?;
+        if primary.is_bound(memory)? {
+            memory.set_u16(primary.at(0x12), primary_flags)?;
+        }
+        if secondary.is_bound(memory)? {
+            memory.set_u16(secondary.at(0x12), secondary_flags)?;
+        }
+        Ok(())
+    }
+
     /// Initialise a weapon manager, which has no model compatibility check
     /// and starts with inherited graph lookup disabled.
     pub(crate) async fn initialize_weapon(
@@ -413,15 +493,9 @@ impl Manager {
             };
             if save_pose {
                 let duration = read(0x1cb7c8)?;
-                cx.call(
-                    GuestCall::new(BEGIN_BLEND)
-                        .reserve(below)
-                        .eax(update.nodes)
-                        .ecx(update.source_pose)
-                        .esi(self.0)
-                        .args([self.0, duration, update.source_pose, update.saved_pose]),
-                )
-                .await?;
+                cx.write(|memory| {
+                    self.begin_blend(memory, update.nodes, duration, update.live_pose, update.saved_pose)
+                })?;
             }
             cx.write(|memory| -> Result<(), MemFault> {
                 third.reset(memory)?;
@@ -435,13 +509,7 @@ impl Manager {
             })?;
         }
 
-        cx.call(
-            GuestCall::new(BLEND_FLAGS)
-                .reserve(below)
-                .eax(self.0)
-                .esi(self.0),
-        )
-        .await?;
+        cx.write(|memory| self.update_blend_flags(memory))?;
         if cx.read(|memory| memory.u8(0x46fbf4))? == 0
             || !cx.read(|memory| secondary.is_bound(memory))?
         {

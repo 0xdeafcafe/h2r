@@ -19,12 +19,13 @@ use std::sync::Mutex;
 
 use guest_layout::entry::{EntryError, GuestCall, Regs};
 use guest_layout::entry::Cx;
-use guest_layout::memory::GuestMemory;
+use guest_layout::memory::{GuestMemory, MemFault};
+use sim_players::{PlayersState, seats::first_person::LocalPlayer};
 use sim_world::{Access, StoreId, StoreSet, Tick};
 
 use super::{FIRST_PERSON, Host, finish, slot};
 use crate::animation_manager::{
-    BEGIN_BLEND, BLEND_FLAGS, CHANNEL_EVENT_MASK, DISPATCH_EVENTS, INSTALL_TRANSITION, LOOKUP_GRAPH_CLIP, REMAP_CLIP,
+    DISPATCH_EVENTS, INSTALL_TRANSITION, LOOKUP_GRAPH_CLIP, REMAP_CLIP,
     RESOLVE_ELEMENT,
 };
 use crate::sim_tick::{Callee, Callouts, GUEST_RESERVE, RowFuture, WorldRow};
@@ -50,23 +51,18 @@ pub const CALLEES: &[Callee] = &[
     callee(LOOKUP_GRAPH_CLIP, "fp_graph_clip_lookup"),
     callee(REMAP_CLIP, "fp_remap_clip"),
     callee(RESOLVE_ELEMENT, "fp_resolve_element"),
-    callee(CHANNEL_EVENT_MASK, "fp_channel_event_mask"),
     callee(slot::CHANNEL_EVENT, "fp_channel_event"),
     callee(slot::TAG_EVENT, "fp_tag_event"),
     callee(DISPATCH_EVENTS, "fp_dispatch_events"),
-    callee(BEGIN_BLEND, "fp_begin_blend"),
-    callee(BLEND_FLAGS, "fp_blend_flags"),
     callee(finish::SLOT_EVENT, "fp_slot_event"),
     Callee { entry: finish::FMOD, name: "fp_fmod", reads: StoreSet::EMPTY, writes: StoreSet::EMPTY },
     callee(finish::POSE, "fp_pose"),
-    callee(finish::TRACK, "fp_track"),
 ];
 
 /// The row: its callees and its body.
 pub const ROW: WorldRow = WorldRow { body: first_person_body, callees: CALLEES };
 
-/// The row alone on `cx`, over the tests' lender and no seam: the entry the
-/// differential test runs against the lifted body.
+/// The World row over a guest-backed fixture, without the production scatter seam.
 pub async fn run_alone(cx: &Cx) -> Result<(), EntryError> {
     crate::sim_tick::run_row_alone(cx, FIRST_PERSON, &Tick::new(0, 30)).await
 }
@@ -81,6 +77,13 @@ pub struct Gx<'a, 'b> {
 }
 
 impl Host for Gx<'_, '_> {
+    fn local_player(&self, user: u32) -> Result<Option<LocalPlayer>, MemFault> {
+        let access = self.a.lock().unwrap_or_else(|e| e.into_inner());
+        let access = access.as_ref().expect("the row holds its access between callouts");
+        let players = access.read(StoreId::Players).get::<PlayersState>();
+        Ok(LocalPlayer::from_store(players, user as usize))
+    }
+
     fn read<T>(&self, f: impl FnOnce(&dyn GuestMemory) -> T) -> T {
         self.c.read(f)
     }
@@ -114,6 +117,11 @@ impl Host for Gx<'_, '_> {
 
 fn first_person_body<'a>(a: &'a mut Access<'_>, _: &'a Tick, c: &'a Callouts<'a>) -> RowFuture<'a> {
     Box::pin(async move {
+        // The standalone tick lender starts with an empty player store.
+        // Import its arena snapshot before reading local-player inputs.
+        if a.read(StoreId::Players).get::<PlayersState>().globals.addr == 0 {
+            c.read(|m| crate::players_seam::refresh_players(a.write(StoreId::Players), m));
+        }
         let gx = Gx { c, a: Mutex::new(Some(a)) };
         super::first_person(&gx, GUEST_RESERVE).await
     })

@@ -13,20 +13,26 @@ pub const NONE: u32 = u32::MAX;
 /// The first object up the parent chain from `object` (itself included)
 /// whose body flags word (`+4`) has bit 26 clear, or [`NONE`] when the chain
 /// ends first. `read` answers an object's body flags word and its parent.
-pub fn carrier(mut object: u32, mut read: impl FnMut(u32) -> (u32, u32)) -> u32 {
-    if object == NONE {
-        return NONE;
+pub fn carrier(object: u32, mut read: impl FnMut(u32) -> (u32, u32)) -> u32 {
+    match try_carrier(object, |id| Ok::<_, std::convert::Infallible>(read(id))) {
+        Ok(answer) => answer,
+        Err(never) => match never {},
     }
-    loop {
-        let (flags, parent) = read(object);
+}
+
+/// Resolve the carrier with an object reader that can fault.
+pub fn try_carrier<E>(
+    mut object: u32,
+    mut read: impl FnMut(u32) -> Result<(u32, u32), E>,
+) -> Result<u32, E> {
+    while object != NONE {
+        let (flags, parent) = read(object)?;
         if (flags >> 26) & 1 == 0 {
-            return object;
+            break;
         }
         object = parent;
-        if object == NONE {
-            return NONE;
-        }
     }
+    Ok(object)
 }
 
 /// The names `dd300` compares an animation name with, read from the

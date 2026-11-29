@@ -4,6 +4,7 @@ use crate::light_constants::Sse;
 use crate::sim_native::{Memory, plan::segment};
 use crate::sim_physics::{ARITH, arithmetic, byte, logic, pop, push, spatial::fp_error};
 use runtime::{CpuAbi, Guest, GuestFault, TransferAbi};
+use sim_players::seats::aim::{CandidateStep, scan_candidate};
 
 pub(crate) mod follow;
 mod rank;
@@ -119,7 +120,8 @@ fn select(c: &mut CpuAbi, g: &mut impl Memory, pc: u32) -> Transfer {
             test_visibility(c, g, cursor)
         }
         0x1a5432 => {
-            if c.eax as u8 != 0 {
+            let step = scan_candidate(c.ebp as i32, c.esi as i32, c.eax as u8 != 0);
+            if step == CandidateStep::Select {
                 // Ordered moves preserve overlapping and reverse-direction copies.
                 c.edi = g.u32(at(sp, 0x182c))?;
                 c.esi = at(at(sp, FIRST_CANDIDATE), c.ebp.wrapping_mul(STRIDE));
@@ -138,7 +140,7 @@ fn select(c: &mut CpuAbi, g: &mut impl Memory, pc: u32) -> Transfer {
             c.ebp = c.ebp.wrapping_add(1);
             arithmetic(c, c.ebp, c.esi, true);
             g.set_u32(at(sp, 20), c.ecx)?;
-            if (c.ebp as i32) < c.esi as i32 {
+            if step == CandidateStep::Advance {
                 test_visibility(c, g, c.ecx)
             } else {
                 leave_search(c, g, true, g.u8(at(sp, 19))?)

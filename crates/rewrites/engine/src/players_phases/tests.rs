@@ -6,6 +6,7 @@ const STACK: u32 = 0x0030_0000;
 const GLOB: u32 = 0x0060_0000;
 const PLAYER_ARRAY: u32 = 0x0061_0000;
 const PLAYER_DATA: u32 = 0x0062_0000;
+const PLAYER_BITMAP: u32 = PLAYER_ARRAY + 0x80;
 const FP: u32 = 0x0064_0000;
 const OBJ_ARRAY: u32 = 0x0068_0000;
 const OBJ_DATA: u32 = 0x0069_0000;
@@ -24,7 +25,15 @@ fn guest() -> FakeGuest {
     g.put_u32(ENGINE, ENG);
     g.map(0x0045_0000, 0x10000).put_u32(slot::ONE, 0x3f80_0000);
     g.put_u32(GLOBALS, GLOB).put_u32(PLAYERS, PLAYER_ARRAY).put_u32(BLOCK, FP).put_u32(OBJECTS, OBJ_ARRAY);
-    g.put_u32(PLAYER_ARRAY + 0x44, PLAYER_DATA).put_u32(OBJ_ARRAY + 0x44, OBJ_DATA);
+    g.put_u32(PLAYER_ARRAY + 0x20, 16)
+        .put_u32(PLAYER_ARRAY + 0x24, PLAYER_SIZE)
+        .put_u32(PLAYER_ARRAY + 0x38, 2)
+        .put_u32(PLAYER_ARRAY + 0x3c, 2)
+        .put_u16(PLAYER_ARRAY + 0x40, 0xec72)
+        .put_u32(PLAYER_ARRAY + 0x44, PLAYER_DATA)
+        .put_u32(PLAYER_ARRAY + 0x48, PLAYER_BITMAP)
+        .put_u32(PLAYER_BITMAP, 3)
+        .put_u32(OBJ_ARRAY + 0x44, OBJ_DATA);
     for u in 0..4 {
         g.put_u32(GLOB + 0xc + 4 * u, u32::MAX);
     }
@@ -35,7 +44,7 @@ fn guest() -> FakeGuest {
     g.put_u8(OBJ + SLOT_BYTE + 1, 1).put_u32(OBJ + SLOT_IDS, 0x40).put_u32(OBJ + SLOT_IDS + 4, 0x41);
     for p in [0, 1] {
         let at = PLAYER_DATA + p * PLAYER_SIZE;
-        g.put_u8(at + SELECTED, 0xfe).put_u32(at + UNIT, UNIT_HANDLE);
+        g.put_u16(at, 0xec70 + p as u16).put_u8(at + SELECTED, 0xfe).put_u32(at + UNIT, UNIT_HANDLE);
     }
     g
 }
@@ -151,16 +160,9 @@ fn a_block_with_the_unit_but_another_selection_is_left_alone() {
     assert_eq!(r.guest.u32(FP + 8).unwrap(), 3);
 }
 
+/// Every call the phase made is one the World row declares.
 #[test]
-fn the_selection_maps_only_in_mode_two() {
-    assert_eq!([selection(2, 0), selection(2, 1), selection(2, 5), selection(2, u32::MAX)], [2, 3, 5, u32::MAX]);
-    assert_eq!([selection(1, 0), selection(1, 1)], [0, 1]);
-}
-
-/// The row runs the phase through its declared callouts: the calls are the
-/// plain host's, and each is one the row declares.
-#[test]
-fn the_row_makes_the_phases_calls_as_declared_callouts() {
+fn the_phase_makes_only_declared_callouts() {
     let f = |cx: Cx| -> EntryFuture {
         Box::pin(async move {
             row::run_alone(&cx).await?;

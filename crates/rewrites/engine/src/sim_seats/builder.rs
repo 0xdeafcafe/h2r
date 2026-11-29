@@ -21,8 +21,10 @@
 //!
 //! The callees stay the guest's, made in place by the caller's driver: the
 //! control update `0x185be0` (a seat of its own, [`super::look`]), the
-//! dialog test `0x148fff`, the unit queries, the interaction search
-//! `0x151110` ([`super::interaction`]), `fmod` and the action's copy.
+//! dialog test `0x148fff`, weapon selection and zoom, the interaction search
+//! `0x151110` ([`super::interaction`]) and `fmod`. The zoom latch and
+//! the final action are typed records in `sim_players::seats::action`.
+use super::camera_mode::{self, director_kind};
 use crate::light_constants::X87;
 use crate::sim_native::{Memory, Result, plan::segment, sub_flags};
 use crate::sim_objects::sse::{self, lane0, load};
@@ -31,46 +33,43 @@ use crate::sim_physics::{
     spatial::{finish_fpu, fp_error, load_fpu},
 };
 use runtime::{CpuAbi, Guest, GuestFault, TransferAbi};
+use sim_players::{
+    seats::{
+        action::{LocalAction, Zoom, selectable_weapon},
+        camera_mode::DirectorKind,
+    },
+    system::Entry,
+};
 use x87::abi::{arith_op, unary_op};
 
 pub const GUEST_CALLS: &[u32] = &[
     DIALOG_TEST,
-    INPUT_BLOCKED,
     FMOD,
     CONTROL_UPDATE,
     WEAPON_SELECT,
-    WEAPON_INDEX,
-    GRENADE_TEST,
-    CAMERA_MODE,
     ZOOM_ALLOWED,
     ZOOM_NEXT,
     SCRIPT_LOOK,
     INTERACTION,
-    ACTION_COPY,
 ];
 
 pub const BUILD: u32 = 0x0018_6ab0;
 /// The return sites of the body's calls, sorted.
 pub const SITES: &[u32] = &[
-    0x186b1b, 0x186b24, 0x186b2b, 0x186c05, 0x186c18, 0x186c9c, 0x186d2f, 0x186d4a,
-    0x186d70, 0x186e03, 0x186f0f, 0x186feb, 0x187002, 0x18701d,
+    0x186b1b, 0x186b24, 0x186c05, 0x186d4a,
+    0x186d70, 0x186e03, 0x186f0f, 0x186feb, 0x187002,
 ];
 const TEXT: std::ops::Range<u32> = BUILD..0x0018_709b;
 
 /// The callees, in the body's order.
 pub const CONTROL_UPDATE: u32 = super::look::UPDATE;
 pub const DIALOG_TEST: u32 = 0x0014_8fff;
-pub const INPUT_BLOCKED: u32 = 0x0012_be90;
 pub const WEAPON_SELECT: u32 = 0x000c_deb0;
-pub const WEAPON_INDEX: u32 = 0x000c_fe40;
-pub const GRENADE_TEST: u32 = 0x000c_dff0;
-pub const CAMERA_MODE: u32 = 0x0015_5760;
 pub const ZOOM_ALLOWED: u32 = 0x000c_85c0;
 pub const ZOOM_NEXT: u32 = 0x000c_8960;
 pub const SCRIPT_LOOK: u32 = 0x0018_7510;
 pub const INTERACTION: u32 = super::interaction::SEARCH;
 pub const FMOD: u32 = 0x0037_3b6a;
-pub const ACTION_COPY: u32 = 0x0014_d040;
 
 /// The grenade slot walk's bound: the original walks until it comes back
 /// to the slot it started from, which a slot outside 0 and 1 never does
@@ -166,7 +165,7 @@ fn object_index(c: &mut CpuAbi, handle: u32) -> u32 {
 
 /// One body segment.
 pub fn run(c: &mut CpuAbi, g: &mut Guest, pc: u32) -> std::result::Result<Option<TransferAbi>, GuestFault> {
-    segment::<64, _>(c, g, pc, TEXT, SITES, |c, p, pc| step(c, p, pc))
+    segment::<96, _>(c, g, pc, TEXT, SITES, |c, p, pc| step(c, p, pc))
 }
 
 fn step(c: &mut CpuAbi, m: &mut impl Memory, pc: u32) -> Result {
@@ -180,30 +179,22 @@ fn step(c: &mut CpuAbi, m: &mut impl Memory, pc: u32) -> Result {
         }
         0x186b24 => {
             c.edx = byte(c.edx, c.eax as u8);
-            m.call(c, INPUT_BLOCKED, 0x186b2b)
+            let cinematic = super::input::cinematic_barrier(|a| m.u8(a), |a| m.u32(a))?;
+            push(c, m, 0x186b2b)?;
+            c.esp = sp;
+            c.eax = byte(c.eax, u8::from(cinematic));
+            blocked(c, m, sp)
         }
-        0x186b2b => blocked(c, m, sp),
         0x186c05 => {
             c.ebx = m.u32(OBJECT_HEADER)?;
             m.set_u8(at(c.ebp, 0x2a), c.eax as u8)?;
             weapon_index(c, m)
         }
-        0x186c18 => after_weapon_index(c, m, sp),
-        0x186c9c => {
-            let ax = c.eax as u16;
-            logic16(c, ax);
-            if ax != 0 { pause(c, m, sp) } else { grenade_walk(c, m, sp) }
-        }
-        0x186d2f => after_camera(c, m, sp),
         0x186d4a => after_zoom_allowed(c, m, sp),
         0x186d70 => {
-            let ax = c.eax as u16;
-            sub_flags(c, u32::from(ax), c.edi, 16);
-            m.set_u16(at(c.ebp, 0x2e), ax)?;
-            if ax != c.edi as u16 {
-                m.set_u8(at(c.ebp, 0x89), 1)?;
-                m.set_u16(at(c.ebp, 0x8c), 0)?;
-            }
+            let mut zoom = read_zoom(m, c.ebp)?;
+            zoom.selected(c.eax as i16);
+            write_zoom(m, c.ebp, zoom)?;
             script_look(c, m, sp)
         }
         0x186e03 => flashlight(c, m, sp),
@@ -231,7 +222,6 @@ fn step(c: &mut CpuAbi, m: &mut impl Memory, pc: u32) -> Result {
             logic8(c, v);
             copy_action(c, m, sp)
         }
-        0x18701d => finish(c, m, sp),
         _ => Err(declined(pc)),
     }
 }
@@ -367,11 +357,38 @@ fn blocked(c: &mut CpuAbi, m: &mut impl Memory, sp: u32) -> Result {
     m.call(c, WEAPON_SELECT, 0x186c05)
 }
 
-/// `0x186c0e`.
+/// Resolve the unit and weapon definitions for the typed inventory walk.
 fn weapon_index(c: &mut CpuAbi, m: &mut impl Memory) -> Result {
+    let sp = c.esp;
     c.edi = m.u32(c.ebp)?;
-    c.ecx = c.edi;
-    m.call(c, WEAPON_INDEX, 0x186c18)
+    let bodies = m.u32(at(m.u32(OBJECT_HEADER)?, 0x44))?;
+    let unit = m.u32(at(bodies, (c.edi & 0xffff) * 12 + 8))?;
+    let tags = m.u32(guest_layout::points::TAG_ENTRIES.base)?;
+
+    push(c, m, 0x186c18)?;
+    push(c, m, c.ebp)?;
+    push(c, m, c.esi)?;
+    push(c, m, c.edi)?;
+    c.esp = sp;
+
+    let mut last = u32::MAX;
+    let selected = selectable_weapon(|slot| -> std::result::Result<bool, GuestFault> {
+        let weapon = m.u32(at(unit, 0x218 + slot * 4))?;
+        if weapon == u32::MAX {
+            last = weapon;
+            return Ok(false);
+        }
+        let body = m.u32(at(bodies, (weapon & 0xffff) * 12 + 8))?;
+        let tag = m.u32(body)?;
+        let definition = m.u32(at(tags, (tag & 0xffff) * 16 + 8))?;
+        last = m.u32(at(definition, 0x12c))? >> 3;
+        Ok(last & 1 != 0)
+    })?;
+
+    c.eax = u32::from(selected.unwrap_or(u16::MAX));
+    c.ecx = last;
+    c.edx = bodies;
+    after_weapon_index(c, m, sp)
 }
 
 /// `0x186c18`: the unit's weapon slot against the block's, then its
@@ -433,11 +450,28 @@ fn after_weapon_index(c: &mut CpuAbi, m: &mut impl Memory, sp: u32) -> Result {
         c.ecx = u32::from(cx);
         sub_flags(c, c.ecx, 0xffff, 16);
         if cx != 0xffff {
-            c.eax = c.edi;
-            return m.call(c, GRENADE_TEST, 0x186c9c);
+            return grenade_count(c, m, sp, cx as i16);
         }
     }
     grenade_walk(c, m, sp)
+}
+
+/// The current grenade type keeps its slot when its signed stock is nonzero.
+fn grenade_count(c: &mut CpuAbi, m: &mut impl Memory, sp: u32, slot: i16) -> Result {
+    push(c, m, 0x186c9c)?;
+    c.esp = sp;
+    let bodies = m.u32(at(m.u32(OBJECT_HEADER)?, 0x44))?;
+    c.edx = m.u32(at(bodies, (c.edi & 0xffff) * 12 + 8))?;
+    c.ecx = slot as i32 as u32;
+    let count = m.u8(at(at(c.edx, c.ecx), 0x23e))? as i8;
+    let ax = count as i16 as u16;
+    c.eax = low16((c.edi & 0xffff) * 3, ax);
+    logic16(c, ax);
+    if count != 0 {
+        pause(c, m, sp)
+    } else {
+        grenade_walk(c, m, sp)
+    }
 }
 
 /// `0x186ca1`: the next grenade slot with a grenade, from the block's.
@@ -524,8 +558,23 @@ fn pause(c: &mut CpuAbi, m: &mut impl Memory, sp: u32) -> Result {
         }
     }
     // 0x186d26
-    c.eax = sx16(m.u16(at(c.esi, 0x28))?);
-    m.call(c, CAMERA_MODE, 0x186d2f)
+    let user = sx16(m.u16(at(c.esi, 0x28))?);
+    let camera = at(camera_mode::CAMERAS, user.wrapping_mul(camera_mode::CAMERA_LEN));
+    c.ecx = m.u32(at(camera, 0xc))?;
+    c.edx = 3;
+    let director = director_kind(c.ecx);
+    let blended = if director == DirectorKind::FirstPerson {
+        let blend = m.u32(at(camera, 4))?;
+        load(c, 0, blend);
+        sse::ucomiss(c, blend, m.u32(camera_mode::BLEND_FIRST_PERSON)?) != 0x40
+    } else {
+        false
+    };
+    let special_flying = director == DirectorKind::Flying && m.u8(camera_mode::FLYING_MODE)? != 0;
+    c.eax = director.mode(blended, special_flying) as u32;
+    push(c, m, 0x186d2f)?;
+    c.esp = sp;
+    after_camera(c, m, sp)
 }
 
 /// `0x186d2f`.
@@ -560,46 +609,36 @@ fn after_zoom_allowed(c: &mut CpuAbi, m: &mut impl Memory, sp: u32) -> Result {
         c.eax = m.u32(c.ebp)?;
         c.ecx = 0;
         logic32(c, 0);
-        let cx = m.u16(at(c.ebp, 0x2e))?;
-        c.ecx = u32::from(cx);
-        m.set_u16(at(c.ebp, 0x8a), cx)?;
+        let mut zoom = read_zoom(m, c.ebp)?;
+        zoom.press();
+        c.ecx = u32::from(zoom.previous as u16);
+        m.set_u16(at(c.ebp, 0x8a), zoom.previous as u16)?;
         return m.call(c, ZOOM_NEXT, 0x186d70);
     }
-    // 0x186d8b
-    let held = bl & 8;
-    logic8(c, held);
-    let al = m.u8(at(c.ebp, 0x89))?;
-    c.eax = byte(c.eax, al);
-    if held != 0 {
-        logic8(c, al);
-        if al == 0 {
-            return script_look(c, m, sp);
-        }
-        c.eax = 0;
-        logic32(c, 0);
-        let ax = m.u16(at(c.ebp, 0x8c))?;
-        c.eax = u32::from(ax);
-        sub_flags(c, c.eax, 0x7f, 16);
-        if (ax as i16) >= 0x7f {
-            return script_look(c, m, sp);
-        }
-        // `inc eax`: its flags are replaced at 0x186df0 before any transfer.
-        c.eax = c.eax.wrapping_add(1);
-        m.set_u16(at(c.ebp, 0x8c), c.eax as u16)?;
-        return script_look(c, m, sp);
+    let held = bl & 8 != 0;
+    let mut zoom = read_zoom(m, c.ebp)?;
+    let restored = zoom.update_hold(held);
+    if restored {
+        // Retail also leaves the restored level in DX until script_look.
+        c.edx = low16(c.edx, zoom.level as u16);
     }
-    // 0x186db3
-    logic8(c, al);
-    if al != 0 {
-        let ticks = m.u16(at(c.ebp, 0x8c))?;
-        sub_flags(c, u32::from(ticks), 0xf, 16);
-        if (ticks as i16) > 0xf {
-            let dx = m.u16(at(c.ebp, 0x8a))?;
-            c.edx = low16(c.edx, dx);
-            m.set_u16(at(c.ebp, 0x2e), dx)?;
-        }
-    }
-    zoom_latch_off(c, m, sp)
+    write_zoom(m, c.ebp, zoom)?;
+    script_look(c, m, sp)
+}
+
+fn read_zoom(m: &impl Memory, block: u32) -> std::result::Result<Zoom, GuestFault> {
+    Ok(Zoom {
+        level: m.u16(at(block, 0x2e))? as i16,
+        previous: m.u16(at(block, 0x8a))? as i16,
+        held_ticks: m.u16(at(block, 0x8c))? as i16,
+        armed: m.u8(at(block, 0x89))?,
+    })
+}
+
+fn write_zoom(m: &mut impl Memory, block: u32, zoom: Zoom) -> Unit {
+    m.set_u16(at(block, 0x2e), zoom.level as u16)?;
+    m.set_u8(at(block, 0x89), zoom.armed)?;
+    m.set_u16(at(block, 0x8c), zoom.held_ticks as u16)
 }
 
 /// `0x186dce`.
@@ -612,13 +651,9 @@ fn no_zoom(c: &mut CpuAbi, m: &mut impl Memory, sp: u32) -> Result {
 /// `0x186dd1`.
 fn zoom_cleared(c: &mut CpuAbi, m: &mut impl Memory, sp: u32) -> Result {
     c.ebx = byte(c.ebx, m.u8(at(sp, 0x34))?);
-    m.set_u16(at(c.ebp, 0x2e), c.edi as u16)?;
-    zoom_latch_off(c, m, sp)
-}
-
-/// `0x186dd9`.
-fn zoom_latch_off(c: &mut CpuAbi, m: &mut impl Memory, sp: u32) -> Result {
-    m.set_u8(at(c.ebp, 0x89), 0)?;
+    let mut zoom = read_zoom(m, c.ebp)?;
+    zoom.disable();
+    write_zoom(m, c.ebp, zoom)?;
     script_look(c, m, sp)
 }
 
@@ -878,58 +913,55 @@ fn publish(c: &mut CpuAbi, m: &mut impl Memory, sp: u32) -> Result {
     m.call(c, FMOD, 0x186feb)
 }
 
-/// `0x187012`.
+/// Publish the completed action and return through the old entry ABI.
 fn copy_action(c: &mut CpuAbi, m: &mut impl Memory, sp: u32) -> Result {
-    c.esi = m.u32(at(sp, 0x74))?;
-    c.edx = c.esi;
-    m.call(c, ACTION_COPY, 0x18701d)
-}
+    forward(c, 0x187012)?;
+    let out = m.u32(at(sp, 0x74))?;
+    // Preserve the initializer's scratch writes for the guest stack.
+    push(c, m, 0x18701d)?;
+    push(c, m, out)?;
+    push(c, m, c.edi)?;
+    let mut cleared = Entry::default();
+    cleared.neutral();
+    m.write_bytes(out, &cleared.0, 1)?;
+    c.esp = sp;
+    sse::zero(c, 0);
 
-/// `0x18701d`: the action record at `out` from the control block and the
-/// interaction block, then the return.
-fn finish(c: &mut CpuAbi, m: &mut impl Memory, sp: u32) -> Result {
-    forward(c, 0x18701d)?;
-    let (out, block) = (c.esi, c.ebp);
-    c.edx = m.u32(at(block, 0x10))?;
-    m.set_u32(at(out, 4), c.edx)?;
-    c.eax = m.u32(at(block, 0x14))?;
-    m.set_u32(at(out, 8), c.eax)?;
-    let cx = m.u16(at(block, 8))?;
-    c.ecx = low16(c.ecx, cx);
-    m.set_u16(at(out, 0x1c), cx)?;
-    c.edx = m.u32(at(block, 4))?;
-    m.set_u32(out, c.edx)?;
-    c.eax = m.u32(at(block, 0x28))?;
-    m.set_u32(at(out, 0x1e), c.eax)?;
-    let cx = m.u16(at(block, 0x2c))?;
-    c.ecx = low16(c.ecx, cx);
-    m.set_u16(at(out, 0x22), cx)?;
-    let dx = m.u16(at(block, 0x2e))?;
-    c.edx = low16(c.edx, dx);
-    m.set_u16(at(out, 0x24), dx)?;
-    c.eax = m.u32(at(block, 0x18))?;
-    m.set_u32(at(out, 0xc), c.eax)?;
-    c.ecx = m.u32(at(block, 0x1c))?;
-    m.set_u32(at(out, 0x10), c.ecx)?;
-    c.edx = m.u32(at(block, 0x20))?;
-    m.set_u32(at(out, 0x14), c.edx)?;
-    c.eax = m.u32(at(block, 0x24))?;
-    m.set_u32(at(out, 0x18), c.eax)?;
-    c.edx = m.u32(c.ebx)?;
-    c.ecx = at(out, 0x28);
-    m.set_u32(c.ecx, c.edx)?;
-    c.eax = m.u32(at(c.ebx, 4))?;
-    m.set_u32(at(c.ecx, 4), c.eax)?;
-    c.edx = m.u32(at(c.ebx, 8))?;
-    c.edi = at(out, 0x34);
-    c.esi = m.u32(at(sp, 0x68))?;
-    m.set_u32(at(c.ecx, 8), c.edx)?;
-    c.ecx = 9;
-    rep_movs(c, m)?;
+    let block = c.ebp;
+    let interaction = words(m, c.ebx)?;
+    let action = LocalAction {
+        buttons: m.u32(at(block, 4))?,
+        view_angles: floats(m, at(block, 0x10))?,
+        movement: floats(m, at(block, 0x18))?,
+        triggers: floats(m, at(block, 0x20))?,
+        flags: m.u16(at(block, 8))?,
+        weapon_selection: m.load(at(block, 0x28))?,
+        grenade_slot: m.u16(at(block, 0x2c))? as i16,
+        zoom_level: m.u16(at(block, 0x2e))? as i16,
+        interaction,
+        aim_assist: words(m, m.u32(at(sp, 0x68))?)?,
+    };
+    m.write_bytes(out, &Entry::from(action).0, 1)?;
+
+    c.eax = interaction[1];
+    c.ecx = 0;
+    c.edx = interaction[2];
     c.edi = pop(c, m)?;
     c.esi = pop(c, m)?;
     c.ebp = pop(c, m)?;
     c.ebx = pop(c, m)?;
     c.esp = arithmetic(c, c.esp, 0x54, false);
     m.ret(c, 0x10)
+}
+
+fn words<const N: usize>(m: &impl Memory, base: u32) -> std::result::Result<[u32; N], GuestFault> {
+    let mut words = [0; N];
+    for (i, value) in words.iter_mut().enumerate() {
+        *value = m.u32(at(base, 4 * i as u32))?;
+    }
+    Ok(words)
+}
+
+fn floats(m: &impl Memory, base: u32) -> std::result::Result<[f32; 2], GuestFault> {
+    Ok(words::<2>(m, base)?.map(f32::from_bits))
 }

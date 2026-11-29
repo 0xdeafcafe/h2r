@@ -48,25 +48,31 @@ fn put16(r: &mut Record, at: usize, v: u16) {
     r[at..at + 2].copy_from_slice(&v.to_le_bytes());
 }
 
-/// The record `0xd6c80` is called with.
-pub fn record(i: &Inputs) -> Record {
+/// The shared damage data initialiser.
+pub fn initial_record(tag: u32, word_7c: u16, word_22: u16, one: u32) -> Record {
     let mut r = [0u8; SIZE];
     // 0xd6660, in its store order.
-    put32(&mut r, 0x00, i.tag);
-    put16(&mut r, 0x7c, i.word_7c);
+    put32(&mut r, 0x00, tag);
+    put16(&mut r, 0x7c, word_7c);
     put32(&mut r, 0x0c, u32::MAX);
     put32(&mut r, 0x08, u32::MAX);
     put16(&mut r, 0x10, u16::MAX);
     put32(&mut r, 0x14, u32::MAX);
     put32(&mut r, 0x1c, u32::MAX);
     put16(&mut r, 0x20, u16::MAX);
-    put16(&mut r, 0x22, i.word_22);
+    put16(&mut r, 0x22, word_22);
     put32(&mut r, 0x18, u32::MAX);
     for at in [0x54, 0x58, 0x5c] {
-        put32(&mut r, at, i.one);
+        put32(&mut r, at, one);
     }
     put16(&mut r, 0x7e, u16::MAX);
     r[0x84] = 0;
+    r
+}
+
+/// The record `0xd6c80` is called with.
+pub fn record(i: &Inputs) -> Record {
+    let mut r = initial_record(i.tag, i.word_7c, i.word_22, i.one);
     // The arm (0x17a9a1..0x17aa43), in its store order.
     for (n, w) in i.owner.iter().enumerate() {
         put32(&mut r, 0x08 + 4 * n, *w);

@@ -35,6 +35,7 @@
 
 mod ai;
 mod builtins;
+pub(crate) use builtins::volume_marker;
 
 pub use builtins::{Body as BuiltinBody, TABLE as RUST_BUILTINS, lookup as rust_builtin};
 

@@ -19,8 +19,14 @@
 
 pub mod after;
 pub mod before;
+pub mod damage_reply;
 pub mod entry;
+pub mod fade;
 pub mod leaves;
+pub mod messages;
+pub mod respawn;
+pub mod user_input;
+pub mod volumes;
 
 #[cfg(test)]
 mod tests;

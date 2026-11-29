@@ -190,3 +190,21 @@ fn the_records_decode_their_fields() {
     assert_eq!(&image[..2], [0, 0]);
     assert_eq!(&Player::from_retail(&image), p);
 }
+
+#[test]
+fn scattering_player_records_preserves_live_first_person_writes() {
+    let mut ram = arena(&[0xec70], 0xec71, 1);
+    let mut state = PlayersState::import(&ram).unwrap().unwrap();
+    let player = state.players.handle_at(0).unwrap();
+    state.players.get_mut(player).unwrap().set_unit(0xe26f_0002);
+    w(&mut ram, FIRST + 4, &0xe26f_0003u32.to_le_bytes());
+
+    state.scatter_records(&mut ram).unwrap();
+
+    let restored = PlayersState::import(&ram).unwrap().unwrap();
+    assert_eq!(restored.players.get(player).unwrap().unit(), 0xe26f_0002);
+    assert_eq!(&restored.first_person.bytes[4..8], &0xe26f_0003u32.to_le_bytes());
+
+    state.capture_first_person(&ram).unwrap();
+    assert_eq!(state.first_person, restored.first_person);
+}

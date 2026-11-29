@@ -296,10 +296,17 @@ fn first_person_fixture(m:&mut FlatMemory,case:u32) {
         let value:u16=if case<3 {u16::MAX} else {1};
         assert!(m.load(slot+off,&value.to_le_bytes()));
     }
-    word(m,user+8,0);word(m,DATA+12+8,object);word(m,object,2);
+    let mode = if matches!(case % 6, 2 | 4 | 5) { 2 } else { 1 };
+    let selection = [0, 1, 2, 0, 3, 1][case as usize % 6];
+    word(m,0x4e6948,clock+0x40);word(m,clock+0x48,mode);
+    word(m,user+8,selection);word(m,DATA+12+8,object);word(m,object,2);
     word(m,points::TAG_ENTRIES.base,tags);word(m,tags+2*16+8,weapon);
-    word(m,weapon+684,variant);word(m,variant+4,3);word(m,tags+3*16+8,model);
-    word(m,0x4e034c,globals);word(m,globals+316,types);word(m,types+4,4);
+    word(m,weapon+684,variant);
+    word(m,0x4e034c,globals);word(m,globals+316,types);
+    let weapon_index = [0, 1, 0, 0, 1, 1][case as usize % 6];
+    word(m,variant+16*weapon_index+4,3);
+    word(m,types+188*selection+4,4);
+    word(m,tags+3*16+8,model);
     word(m,tags+4*16+8,body);
     for (i,def) in [model,body].into_iter().enumerate() {
         let count=case.saturating_sub(1)%4;
@@ -1032,6 +1039,7 @@ fn evaluator_fixture(m: &mut FlatMemory, _: &mut Cpu, case: u32) {
 /// the next boundary is the port's own next call or return.
 const INLINED: &[(u32, &[u32])] = &[
     (0xbd090, &[0x1421f0, 0x142a60, 0xbdc40]),
+    (points::FIRST_PERSON_POSE_UPDATE.base, &[0x16898b]),
     (0x280ac0, &[0x28c470, 0x28c960, 0x28c790, 0x28c530, 0x28cb70]),
 ];
 
@@ -1129,7 +1137,7 @@ fn compare(
             0x2e96a0 | WELD_REJECT => 16, 0x2f9c10 => 4,
             0x301a40 | WELD_TYPE | WELD_ACCEPT | 0x2f9e80 | 0x302c70 | 0x302eb0 | 0x2f9ca0 => 0,
             WELD_SHAPE | 0x2da730 => 8, WELD_QUERY | 0x2fa0d0 => 20,
-            0x16898b | 0x1c62f0 | 0x1cbd30 | 0x166561 => 0,
+            0x1c62f0 | 0x1cbd30 | 0x166561 => 0,
             0x167e86 => 8, 0x11eed0 => 20,
             0xbad50 | 0x17ca10 | 0xbaf80 | 0xb9ce0 | 0xb9d20 | 0xc3220 => 0,
             0xc2d00 => 4, 0xc0b00 => 16, 0x131d60 => 8,
@@ -1289,7 +1297,7 @@ fn compare(
             0x2fa0d0=>mem.read_u32(sp+16).unwrap(),
             0x13cb40 if body.is_some() => case % 2,
             0x1469f0 if body.is_some() && case == 5 => 0,
-            0x16898b => 0, 0x1cbd30 => case%4,
+            0x1cbd30 => case%4,
             0xbaf80 => 1,
             0x120850 => case % 3,
             0xbab40 => n % 2,

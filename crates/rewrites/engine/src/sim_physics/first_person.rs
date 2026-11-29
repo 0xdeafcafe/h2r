@@ -4,9 +4,9 @@ use super::*;
 use super::spatial::{finish_fpu,fp_error,load_fpu,scalar};
 use crate::light_constants::{Sse,X87};
 use crate::{sim_anim::filter, sim_native::Memory};
+use sim_players::seats::first_person::weapon_model_index;
 
 pub const GUEST_CALLS: &[u32] = &[
-    0x16898b,
     0x1c62f0,
     0x167e86,
     0x1cbd30,
@@ -21,7 +21,7 @@ const IDENTITY_NODE: u32 = 0x0046_87d8;
 const TIME: u32 = 0x0051_0c54;
 const USER_BYTES:u32 = 8396;
 const SLOT_BYTES:u32 = 4112;
-pub(super) const POSE_SITES:&[u32]=&[0x16767f,0x1676ce,0x1676f5,0x1676fd,
+pub(super) const POSE_SITES:&[u32]=&[0x1676ce,0x1676f5,0x1676fd,
     0x167804,0x16782d,0x167846,0x16784e,0x167888,0x16789f,0x1678c1,0x1678dc,
     0x1678e9,0x16791b,0x16793d,0x167970,0x167999,0x1679a9,0x1679d2,0x167a15,
     0x167a42,0x167a64,0x167a9f,0x167acc,0x167af9,0x167b33,0x167b5f,0x167b81,
@@ -77,9 +77,8 @@ pub(super) fn pose(c:&mut CpuAbi,g:&mut Guest,pc:u32)->Result<TransferAbi> {
         g.set_u32(c.ebp-24,c.eax)?;
         c.eax=g.u32(c.edi+8)?;
         g.set_u32(c.ebp-28,c.eax)?;
-        return g.call(c,0x16898b,POSE_SITES[0]);
-    }
-    if pc==POSE_SITES[0] {
+        let mode = g.u32(g.u32(crate::players_phases::ENGINE)?.wrapping_add(8))?;
+        c.eax = weapon_model_index(mode, c.eax);
         let weapon=g.u32(c.ebp-24)?;
         let models=g.u32(weapon+684)?;
         c.eax=g.u32(models.wrapping_add(c.eax.wrapping_shl(4)).wrapping_add(4))?;
@@ -93,9 +92,9 @@ pub(super) fn pose(c:&mut CpuAbi,g:&mut Guest,pc:u32)->Result<TransferAbi> {
         c.eax=c.ebx+8;
         c.ecx=c.ebp-68;
         g.set_u32(c.ebp-8,c.eax)?;
-        return g.call(c,0x1c62f0,POSE_SITES[1]);
+        return g.call(c,0x1c62f0,POSE_SITES[0]);
     }
-    if pc==POSE_SITES[1] {
+    if pc==POSE_SITES[0] {
         c.eax=g.u32(c.ebx+244)?;
         c.esi=g.u32(c.ebp-12)?;
         let mut unequal=arithmetic(c,c.eax,g.u32(c.esi+72)?,true)!=0;
@@ -108,12 +107,12 @@ pub(super) fn pose(c:&mut CpuAbi,g:&mut Guest,pc:u32)->Result<TransferAbi> {
             let slot=g.u32(c.ebp+12)?;
             let user=g.u32(c.ebp+8)?;
             push(c,g,slot)?;
-            return call_arg(c,g,user,0x167e86,POSE_SITES[2]);
+            return call_arg(c,g,user,0x167e86,POSE_SITES[1]);
         }
     }
-    if pc!=POSE_SITES[3] {
+    if pc!=POSE_SITES[2] {
         c.eax=g.u32(c.ebp-8)?;
-        return g.call(c,0x1cbd30,POSE_SITES[3]);
+        return g.call(c,0x1cbd30,POSE_SITES[2]);
     }
     palette(c,g)
 }

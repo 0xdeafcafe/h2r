@@ -24,11 +24,14 @@ use crate::sim_tick::{Ledger, Rows, Run, SYSTEMS, Seam, System, WorldLend};
 
 pub mod calls;
 pub mod env;
+pub mod fade;
 pub mod random;
 pub mod rows;
 pub mod seams;
 pub mod system;
 pub mod tick_input;
+pub mod user_input;
+pub mod volumes;
 
 /// The guest functions the rows call.
 pub const GUEST_CALLS: &[u32] = calls::GUEST_CALLS;

@@ -66,19 +66,27 @@ pub fn wake(table: &mut ObjectTable, object: u32) -> Result<(), WakeError> {
 
 /// `baf80`: the root ancestor, following parent links; none in, none out.
 pub fn root(table: &ObjectTable, object: u32) -> Result<u32, WakeError> {
-    if object == NONE {
-        return Ok(NONE);
-    }
-    let mut at = object;
-    for _ in 0..=table.capacity() {
-        let (_, r) = table.at_slot_of(at).ok_or(WakeError::Dangling { handle: at })?;
-        let parent = r.field(ObjectCore::PARENT).raw();
-        if parent == NONE {
-            return Ok(at);
+    let mut remaining = table.capacity() + 1;
+    root_with(object, |at| {
+        if remaining == 0 {
+            return Err(WakeError::Cycle { at });
         }
-        at = parent;
+        remaining -= 1;
+        let (_, record) = table.at_slot_of(at).ok_or(WakeError::Dangling { handle: at })?;
+        Ok(record.field(ObjectCore::PARENT).raw())
+    })
+}
+
+/// Root ancestor with a fallible parent reader.
+pub fn root_with<E>(mut object: u32, mut parent_of: impl FnMut(u32) -> Result<u32, E>) -> Result<u32, E> {
+    while object != NONE {
+        let parent = parent_of(object)?;
+        if parent == NONE {
+            break;
+        }
+        object = parent;
     }
-    Err(WakeError::Cycle { at })
+    Ok(object)
 }
 
 /// `bba20`: wake an object for the post-physics walk. A CHILD is replaced

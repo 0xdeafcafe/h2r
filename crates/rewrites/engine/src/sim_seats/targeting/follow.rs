@@ -3,15 +3,15 @@
 use super::*;
 use crate::light_constants::X87;
 use crate::sim_physics::spatial::{finish_fpu, load_fpu};
+use sim_core::{det::Fp, math::Vec3};
+use sim_players::seats::aim;
 use x87::abi::{arith_op, unary_op};
 
 pub const GUEST_CALLS: &[u32] = &[
     0x1a5370,
     0xcb810,
-    0x155760,
     0xcb6d0,
     0x1a50a0,
-    0xbaf40,
     0x1a68a0,
 ];
 
@@ -22,7 +22,7 @@ const CONTROLS: u32 = 0x4ed284;
 const OBSERVERS: u32 = 0x4e9c8c;
 const NONE: u32 = u32::MAX;
 pub const UPDATE_SITES: &[u32] = &[
-    0x1a490f, 0x1a497d, 0x1a49a6, 0x1a49d4, 0x1a4a45,
+    0x1a497d, 0x1a49a6, 0x1a4a45,
     0x1a4a6c, 0x1a4ac5, 0x1a4ad4,
 ];
 
@@ -110,30 +110,36 @@ fn pitch_rate(x: &mut X87, g: &impl Memory, sp: u32) -> Result<u32, GuestFault> 
 
 fn publish(c: &mut CpuAbi, g: &mut impl Memory) -> Transfer {
     let sp = c.esp;
-    let mut s = Sse { mxcsr: c.mxcsr };
-    let mut velocity = |a, b| s.sub(g.u32(at(sp, a))?, g.u32(at(sp, b))?).map_err(fp_error);
-    let dz = velocity(0x30, 0x3c)?;
-    let y = g.u32(at(sp, 0x70))?;
-    let dx = velocity(0x28, 0x34)?;
-    let dy = velocity(0x2c, 0x38)?;
-    g.set_u32(at(sp, 0x18), dz)?;
-    let x = g.u32(at(sp, 0x6c))?;
-    let xx = s.mul(x, x).map_err(fp_error)?;
-    let yy = s.mul(y, y).map_err(fp_error)?;
-    let r2 = s.add(xx, yy).map_err(fp_error)?;
+    let vector = |offset| -> Result<_, GuestFault> {
+        Ok(Vec3([g.u32(at(sp, offset))?, g.u32(at(sp, offset + 4))?, g.u32(at(sp, offset + 8))?]))
+    };
+    let direction = vector(0x6c)?;
+    let mut fp = Fp::guest(c.mxcsr);
+    let motion = aim::target_motion(&mut fp, vector(0x34)?, vector(0x28)?, direction);
+    if !fp.exact() {
+        return Err(fp_error(crate::light_constants::Error::Simd));
+    }
+    let [dx, dy, dz] = motion.relative_velocity.0;
+    let r2 = motion.planar_length_squared;
+    let yy = motion.planar_y_squared;
+    let mut s = Sse { mxcsr: fp.mxcsr().expect("guest float environment") };
     let usable = s.above(r2, g.u32(0x45dbdc)?).map_err(fp_error)?;
-    for (offset, word) in [(0x10, dx), (0x14, dy), (12, r2)] {
+    for (offset, word) in [(0x18, dz), (0x10, dx), (0x14, dy), (12, r2)] {
         g.set_u32(at(sp, offset), word)?;
     }
-    let mut y_component = y;
+    let mut y_component = direction.0[1];
     if usable {
         let mut fpu = load_fpu(c);
-        fpu.fld(g.u32(at(sp, 12))?).map_err(fp_error)?;
+        fpu.fld(r2).map_err(fp_error)?;
         fpu.unary(unary_op::SQRT).map_err(fp_error)?;
-        let x_component = s.mul(x, dy).map_err(fp_error)?;
-        y_component = s.mul(y, dx).map_err(fp_error)?;
-        let cross = s.sub(x_component, y_component).map_err(fp_error)?;
-        g.set_u32(c.esi, s.div(cross, r2).map_err(fp_error)?)?;
+        let mut fp = Fp::guest(s.mxcsr);
+        let (yaw, transverse) = aim::yaw_rate(&mut fp, &motion, direction);
+        if !fp.exact() {
+            return Err(fp_error(crate::light_constants::Error::Simd));
+        }
+        s.mxcsr = fp.mxcsr().expect("guest float environment");
+        y_component = transverse;
+        g.set_u32(c.esi, yaw)?;
         g.set_u32(at(c.esi, 4), pitch_rate(&mut fpu, g, sp)?)?;
         fpu.fstp_st(0).map_err(fp_error)?;
         finish_fpu(c, g, fpu, 0x1a4b85, at(c.esi, 4))?;
@@ -182,9 +188,15 @@ fn follow(c: &mut CpuAbi, g: &mut impl Memory, pc: u32) -> Transfer {
             push(c, g, c.esi)?;
             push(c, g, c.edi)?;
             c.edi = c.eax;
-            g.call(c, 0x155760, 0x1a490f)
-        }
-        0x1a490f => {
+            let mut float = Sse { mxcsr: c.mxcsr };
+            c.eax = crate::players_phases::leaves::camera_mode_with(
+                c.edi,
+                |addr| g.u32(addr),
+                |addr| g.u8(addr),
+                |a, b| float.equal(a, b).map_err(fp_error),
+            )?;
+            c.mxcsr = float.mxcsr;
+            let sp = c.esp;
             c.edx = g.u32(at(sp, 0xc4))?;
             scalar(c, 0, 0);
             c.ecx = 0;
@@ -232,10 +244,16 @@ fn follow(c: &mut CpuAbi, g: &mut impl Memory, pc: u32) -> Transfer {
                     c.esi = arithmetic(c, c.edi.wrapping_mul(0x358), OBSERVERS, false);
                 }
             }
-            c.eax = c.ebp;
-            g.call(c, 0xbaf40, 0x1a49d4)
+            c.eax = sim_objects::biped_leaves::try_carrier(c.ebp, |object| -> Result<_, GuestFault> {
+                let table = g.u32(guest_layout::points::OBJECTS.base)?;
+                let data = g.u32(at(table, 0x44))?;
+                let body = g.u32(at(data, (object & 0xffff) * 12 + 8))?;
+                let flags = g.u32(at(body, 4))?;
+                let parent = if flags & (1 << 26) != 0 { g.u32(at(body, 0x14))? } else { NONE };
+                Ok((flags, parent))
+            })?;
+            facing(c, g)
         }
-        0x1a49d4 => facing(c, g),
         0x1a4a45 => begin_search(c, g),
         0x1a4a6c => {
             if c.eax as u8 == 0 { return leave(c, g, true); }
