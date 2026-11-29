@@ -49,6 +49,51 @@ impl Playback {
     }
 }
 
+/// The two graph node masks have a fixed precedence when both flags are set.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum NodeMask {
+    None,
+    Primary,
+    Secondary,
+}
+
+impl Playback {
+    pub fn node_mask(self) -> NodeMask {
+        if self.0 & (1 << 11) != 0 {
+            NodeMask::Primary
+        } else if self.0 & (1 << 10) != 0 {
+            NodeMask::Secondary
+        } else {
+            NodeMask::None
+        }
+    }
+}
+
+/// A frame event uses one or the other endpoint of its playback interval.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum EventEndpoints {
+    IncludeStart,
+    IncludeEnd,
+}
+
+impl EventEndpoints {
+    pub fn from_current_frame_comparison(flags: u32) -> Self {
+        if flags == 0x40 {
+            Self::IncludeEnd
+        } else {
+            Self::IncludeStart
+        }
+    }
+
+    pub fn past_start(self, frame_vs_start: u32) -> bool {
+        frame_vs_start & 1 == 0 && (self == Self::IncludeStart || frame_vs_start == 0)
+    }
+
+    pub fn before_end(self, end_vs_frame: u32) -> bool {
+        end_vs_frame & 1 == 0 && (self == Self::IncludeEnd || end_vs_frame != 0)
+    }
+}
+
 /// Runtime status, separate from the playback configuration.
 #[derive(Clone, Copy, Debug)]
 pub struct ChannelStatus(pub u8);

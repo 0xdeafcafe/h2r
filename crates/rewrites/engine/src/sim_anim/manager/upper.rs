@@ -1,6 +1,6 @@
 //! Channel motion, sample masks and the three pose evaluation calls.
 use super::{Body, Bus};
-use ::sim_anim::manager_channels::{Playback, PlaybackRate, clip_duration, playback_rate};
+use ::sim_anim::manager_channels::{NodeMask, Playback, PlaybackRate, clip_duration, playback_rate};
 use guest_layout::points::{self, TAG_ENTRIES};
 use crate::sim_native::Memory;
 use crate::sim_physics::{arithmetic, logic, pop, push};
@@ -446,14 +446,16 @@ fn event_time(c: &mut CpuAbi, g: &mut Bus<'_>, pc: u32) -> Transfer {
 /// Select one of the graph's two inline node masks. On the first path
 /// the scaled datum stays in EAX; on the second it stays in ECX.
 fn mask(c: &mut CpuAbi, g: &impl Memory, flags: u16, record: u32, tags: u32) -> Checked<u32> {
-    if flags & (1 << 11) != 0 {
-        c.eax = tag_index(c, g.u32(record)?);
-        Ok(at(data(g, tags, c.eax)?, 0x5c))
-    } else if flags & (1 << 10) != 0 {
-        c.ecx = tag_index(c, g.u32(record)?);
-        Ok(at(data(g, tags, c.ecx)?, 0x7c))
-    } else {
-        Ok(0)
+    match Playback(flags).node_mask() {
+        NodeMask::Primary => {
+            c.eax = tag_index(c, g.u32(record)?);
+            Ok(at(data(g, tags, c.eax)?, 0x5c))
+        }
+        NodeMask::Secondary => {
+            c.ecx = tag_index(c, g.u32(record)?);
+            Ok(at(data(g, tags, c.ecx)?, 0x7c))
+        }
+        NodeMask::None => Ok(0),
     }
 }
 

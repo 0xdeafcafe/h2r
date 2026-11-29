@@ -1,7 +1,7 @@
 //! Playback channels. A channel holds its graph and animation ID, play
 //! flags, speed and current frame. The event masks are 16-bit accumulators.
 use super::*;
-use ::sim_anim::manager_channels::{ChannelStatus, ClipRef, Playback, WrappedInterval};
+use ::sim_anim::manager_channels::{ChannelStatus, ClipRef, EventEndpoints, Playback, WrappedInterval};
 use crate::function_eval::constant::{ONE, SMALL};
 use guest_layout::points::TAG_ENTRIES;
 use crate::sim_native::sub_flags;
@@ -594,9 +594,9 @@ fn check_event(c: &mut CpuAbi, g: &mut Bus<'_>, record: u32, frame_in_edx: bool)
     // LAHF, TEST AH,44h: equality selects (start, end]; every other
     // comparison selects [start, end), including an unordered one.
     c.eax = (c.eax & !0xff00) | ((relation | 2) << 8);
-    let include_end = relation == 0x40;
+    let endpoints = EventEndpoints::from_current_frame_comparison(relation);
     let lo = comiss(c, low32(c, 1), low32(c, 0))?;
-    if (lo & 1) != 0 || (include_end && lo != 0) {
+    if !endpoints.past_start(lo) {
         return Ok(());
     }
     let hi = comiss(c, low32(c, 2), low32(c, 1))?;
@@ -605,7 +605,7 @@ fn check_event(c: &mut CpuAbi, g: &mut Bus<'_>, record: u32, frame_in_edx: bool)
     }
     c.ecx = byte(c.ecx, g.u8(record)?);
     let mask = 1u32 << (c.ecx & 31);
-    if frame_in_edx && !include_end {
+    if frame_in_edx && endpoints == EventEndpoints::IncludeStart {
         c.edx = mask;
     } else {
         c.eax = mask;
