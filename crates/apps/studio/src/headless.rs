@@ -599,14 +599,11 @@ mod tests {
                     .any(|i| { i.window == "##studio-bar" && i.label.starts_with("No game") }),
                 "game link missing in {tool:?}",
             );
-            // Each scope has its own Game window: `game`, `engine-game`,
-            // `disc-game`.
+            // Each scope has its own Game window (`game`, `engine-game`,
+            // `disc-game`); it shares the bottom tabs with the Console and
+            // Pending, so it need not be the front tab.
             assert!(
-                h.scene.items.iter().any(|i| {
-                    i.window.contains("###")
-                        && i.window.ends_with("game")
-                        && i.label.starts_with("No game")
-                }),
+                h.scene.items.iter().any(|i| i.window.contains("###") && i.window.ends_with("game")),
                 "Game tab missing in {tool:?}",
             );
             // No map is open, so F5 reaches Play and reports the missing map.
