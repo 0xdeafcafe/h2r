@@ -17,7 +17,7 @@ visitor’s machine. The title scene loads its presentation assets separately.
 
 ## The backdrop
 
-A [bundled frame over the Amstel](../images/web-menu/amstel.webp) appears
+A [bundled frame looking south from the IJ](../images/web-menu/centraal.webp) appears
 behind the menu while the 3D scene loads, and stays visible if WebGL is
 unavailable. A portrait capture frames the same view on phones.
 
@@ -27,17 +27,26 @@ canals and the IJ from a bundled snapshot of PDOK BGT water polygons
 
 A 4.2 km aerial image centred on Dam Square supplies the streets, trees and
 roof detail. The image comes from the PDOK Luchtfoto RGB WMS,
-`2025_ortho25`, using a 2048-pixel square over the longitude/latitude
-bounds `4.86177,52.35423,4.92343,52.39197`. Buildings stream
-from Kadaster's 3D Basisvoorziening via PDOK 3D Tiles (CC BY 4.0, credited
-on screen). Coarse tiles arrive first, then finer tiles fade in as a
-second camera requests tiles ahead of the flight.
+`2025_ortho25`. `play/scripts/aerial.py` assembles four quadrants into
+a 3072-pixel square over `4.86177,52.35423,4.92343,52.39197`.
 
-The title camera approaches the Magere Brug from river level. Opening
-the menu takes the camera alongside the carrier’s bow. Both screens
-cycle through the bridge approach, hull pass and aerial canal flight in
-96 seconds, with blue-grey mist at the changes in viewpoint.
-The camera positions are in `play/src/menuFlight.ts`.
+`play/scripts/buildings.mjs` transforms the surveyed roofs and walls into
+local coordinates and packs the city geometry in `amsterdam-buildings.glb`.
+It comes from [Kadaster’s 3D Basisvoorziening](https://www.pdok.nl/introductie/-/article/3d-basisvoorziening-1)
+under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The opening
+still stays in place until the geometry, aerial texture and carrier are
+ready. The browser downloads the buildings once per load and culls meshes
+outside the view as the camera moves.
+
+At Centraal, four platform canopies use surveyed AHN4 surface heights
+and PDOK 2025 orthophotography. `uv run play/scripts/centraal.py` builds their mesh, and
+`play/src/centraal.ts` masks the corresponding roofs in the wider city.
+
+The title and menu share one closed camera path. From the north side of
+the IJ, it descends over Centraal Station and Stationsplein and follows
+Gasthuismolensteeg, Hartenstraat and Reestraat through De Negen Straatjes.
+It continues along the Prinsengracht and the Amstel before returning
+across Oosterdok and the IJ. Opening the menu leaves the flight in progress.
 
 The carrier comes
 from the `capital_ship` render model in the retail `mainmenu.map`. Its
@@ -52,18 +61,13 @@ bitmaps into that directory. To preview the full mesh in the local dev
 server, copy its `capital-ship.glb` and `cov-flak-*.png` files into `play/local/` and open
 `/?carrier=local`.
 
-The public site uses two transparent Studio renders of that mesh, placed
-at the ship’s depth so the city can pass in front. The
-[wide view](../images/web-menu/carrier-wide.webp) shows the hull from
-the bridge. The [close-up](../images/web-menu/carrier-close.webp)
-shows the bow plating.
+The public site uses a transparent [Studio render of the hull](../images/web-menu/carrier-wide.webp)
+at the lift’s position. City geometry can pass in front of the ship.
 
-`play/src/track.ts` follows the Herengracht, Prinsengracht and Damrak,
-then crosses the IJ and Oosterdok. Distance fog and denser mist near
-the water soften the city into the indigo sky. On slower devices the renderer uses
-fewer pixels and coarser tiles. Flight holds still with reduced motion
-enabled, slows during disc loading or the report and pauses in a hidden
-tab.
+The spline and camera speed are defined in `play/src/track.ts`. Distance
+fog softens the skyline and low mist gathers over the canals. Flight
+holds still with reduced motion enabled, slows while the disc report
+covers the view and pauses in a hidden tab.
 
 ## Menu music
 

@@ -124,10 +124,10 @@ button.link { background: none; border: 0; color: var(--g-amber); cursor: pointe
   position: fixed;
   inset: 0;
   z-index: -2;
-  background: center / cover no-repeat url("../../docs/images/web-menu/amstel.webp");
+  background: center / cover no-repeat url("../../docs/images/web-menu/centraal.webp");
 }
 @media (max-aspect-ratio: 3/4) {
-  .land::before { background-image: url("../../docs/images/web-menu/amstel-portrait.webp"); }
+  .land::before { background-image: url("../../docs/images/web-menu/centraal-portrait.webp"); }
 }
 .land-city { opacity: 0; filter: blur(.55px); transition: opacity 600ms ease; }
 .land-city.ready { opacity: 1; }

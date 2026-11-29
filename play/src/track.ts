@@ -7,7 +7,7 @@
 // canal belt, follows the Prinsengracht to the Amstel, then climbs back
 // to open water via the Oosterdok.
 
-/** Dam Square: the origin of the local frame and of the tiles (ReorientationPlugin). */
+/** Dam Square is the origin of the route and the bundled city geometry. */
 export const ORIGIN = { lat: 52.3731, lon: 4.8926 } as const;
 
 const RAD = Math.PI / 180;
