@@ -1110,6 +1110,7 @@ mod setup_tests {
             .put_f32(ONE, 1.0)
             .put_f32(FADE_SPAN_SCALE, 2.0)
             .put_f32(FADE_MIN, 0.01)
+            .put_f32(0x0044_ae88, 0.2) // the keep-coarser hysteresis the LOD pick reads
             .put_f32(LOD_FRACTION_MAX, 1.0)
             .put_f32(BYTE_SCALE, 255.0)
             .put_f32(HLMT + 0x28, 200_000.0)
