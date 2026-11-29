@@ -31,9 +31,10 @@
 //! phase's four step terms run on [`sim_havok::fp::X87`] under the control
 //! word `_controlfp` just set. The pending pass `0x30f6b0` and the two
 //! removal passes `0x30fc30` and `0x30cda0` are stages of the shell too
-//! (slice HV3); what they call (the overflow lock and unlock, the island
+//! (slice HV3), with the overflow marks `0x278e60`, `0x278e80`, `0x278eb0` and
+//! `0x278ed0` inline over the use sum `0x147090`; what they call (the island
 //! merge, the removals, `0x279740` and the destructor) is a callout
-//! ([`Callee::Lock`] to [`Callee::ConstraintRemove`]). The island collide's
+//! ([`Callee::Merge`] to [`Callee::ConstraintRemove`]). The island collide's
 //! passes, the integrate phase `0x30fef0` and all four listener walks are
 //! Rust too, the integrate phase's step terms and island loop over the
 //! callouts [`Callee::Test`] to [`Callee::Listener1`]; its island
@@ -120,16 +121,8 @@ pub enum Callee {
     Pressure,
     /// `0x3212d6`: `_controlfp(new, mask)`.
     Control,
-    /// `0x278eb0`: locks an island's overflow use (cdecl `(island)`).
-    Lock,
-    /// `0x278ed0`: unlocks it (cdecl `(island)`).
-    Unlock,
     /// `0x30f030`: merges two islands (thiscall world, `(a, b)`, `ret 8`).
     Merge,
-    /// `0x278e60`: opens the overflow mark of an island (cdecl `(island)`).
-    MarkOpen,
-    /// `0x278e80`: closes the overflow mark of an island (cdecl `(island)`).
-    MarkClose,
     /// A listener's virtual `[[l] + 4]` (thiscall, `ecx` = the listener,
     /// `(first, step)`, `ret 8`): the island listeners' `(island, step)` and
     /// the step listeners' `(world, step)`.
@@ -239,14 +232,10 @@ const fn declared(entry: u32, name: &'static str, reads: StoreSet, writes: Store
 /// The callees the row declares, indexed by [`Callee`]. The step, the
 /// overflow handling and the destructor may run any Halo callback, so they
 /// read and write both stores; the sync writes the object it names.
-pub const CALLEES: [Declared; 51] = [
+pub const CALLEES: [Declared; 47] = [
     declared(0x0014_6bf0, "physics_pressure_check", PHYSICS, PHYSICS),
     declared(0x0032_12d6, "controlfp", StoreSet::EMPTY, StoreSet::EMPTY),
-    declared(0x0027_8eb0, "havok_overflow_lock", BOTH, BOTH),
-    declared(0x0027_8ed0, "havok_overflow_unlock", BOTH, BOTH),
     declared(0x0030_f030, "havok_island_merge", BOTH, BOTH),
-    declared(0x0027_8e60, "havok_overflow_mark_open", BOTH, BOTH),
-    declared(0x0027_8e80, "havok_overflow_mark_close", BOTH, BOTH),
     // Not a function: the target is the listener's table's, read at the call.
     declared(0, "havok_listener", BOTH, BOTH),
     declared(0x0030_f800, "havok_entity_remove", BOTH, BOTH),
@@ -304,11 +293,7 @@ pub const CALLEES: [Declared; 51] = [
 pub const GUEST_CALLS: &[u32] = &[
     0x0014_6bf0,
     0x0032_12d6,
-    0x0027_8eb0,
-    0x0027_8ed0,
     0x0030_f030,
-    0x0027_8e60,
-    0x0027_8e80,
     0x0030_f800,
     0x0030_ca30,
     0x0032_12c5,
@@ -721,8 +706,9 @@ impl Shell {
                     let broadphase = m.u32(w.wrapping_add(W_BROADPHASE))?;
                     let islands = m.u32(w.wrapping_add(W_ISLANDS))?;
                     let island = m.u32(islands.wrapping_add(i.wrapping_mul(4)))?;
+                    // `0x278e60(island)`, inline.
+                    overflow_open(m, ISLAND_MARK, island)?;
                     self.stage = Stage::IslandOpened { i, island, broadphase };
-                    return Ok(self.call(Want::new(Callee::MarkOpen).args(&[island])));
                 }
                 Stage::IslandOpened { i, island, broadphase } => {
                     // `0x3175e0(broadphase, input)`; the input is the pass's
@@ -760,8 +746,9 @@ impl Shell {
                     }
                 }
                 Stage::IslandPaired { i, island } => {
+                    // `0x278e80(island)`, inline.
+                    overflow_close(m, ISLAND_MARK, island)?;
                     self.stage = Stage::IslandReturned { i };
-                    return Ok(self.call(Want::new(Callee::MarkClose).args(&[island])));
                 }
                 Stage::IslandReturned { i } => {
                     let w = self.step_world;
@@ -871,8 +858,9 @@ impl Shell {
                     if a == b {
                         self.stage = Stage::PendingNext { i };
                     } else {
+                        // `0x278eb0(a)`, inline.
+                        overflow_open(m, PENDING_MARK, a)?;
                         self.stage = Stage::PendingLocked { i, a, b };
-                        return Ok(self.call(Want::new(Callee::Lock).args(&[a])));
                     }
                 }
                 Stage::PendingLocked { i, a, b } => {
@@ -880,8 +868,9 @@ impl Shell {
                     return Ok(self.call(Want::new(Callee::Merge).ecx(self.step_world).args(&[a, b])));
                 }
                 Stage::PendingMerged { i, a } => {
+                    // `0x278ed0(a)`, inline.
+                    overflow_close(m, PENDING_MARK, a)?;
                     self.stage = Stage::PendingNext { i };
-                    return Ok(self.call(Want::new(Callee::Unlock).args(&[a])));
                 }
                 Stage::PendingNext { i } => {
                     let w = self.step_world;
@@ -1572,6 +1561,64 @@ pub const STREAM_END: u32 = 0x0048_0158;
 pub const X87_CONTROL: u16 = 0x027f;
 
 /// `cmp [head], [end]; jb`: a live stream is a gap, named.
+/// An overflow mark's words: the subject, the use at its open, and the use's pools.
+#[derive(Clone, Copy)]
+struct Mark {
+    subject: u32,
+    used: u32,
+}
+
+/// `0x278e60` and `0x278e80`'s words, around an island's collide.
+const ISLAND_MARK: Mark = Mark { subject: 0x0055_e508, used: 0x0055_e504 };
+/// `0x278eb0` and `0x278ed0`'s words, around a pending merge.
+const PENDING_MARK: Mark = Mark { subject: 0x0055_e50c, used: 0x0055_e500 };
+/// The flag a changed use sets, with the subject's byte `+0xae`.
+const OVERFLOW_FLAG: u32 = 0x0055_e4fc;
+/// The two pools `0x147090` sums.
+const OVERFLOW_POOLS: [u32; 2] = [0x0047_989c, 0x0047_98a0];
+
+/// `0x147090`: the sum, over both pools, of the words at `base + bytes - 4 - 8 * k` for `k` below
+/// the pool's count (a missing pool, or a count that is not positive, adds 0).
+fn overflow_used(m: &dyn GuestMemory) -> Result<u32, MemFault> {
+    let mut sum = 0u32;
+    for pool in OVERFLOW_POOLS {
+        let pool = m.u32(pool)?;
+        if pool == 0 {
+            continue;
+        }
+        let count = m.u32(pool.wrapping_add(0x20))? as i32;
+        if count <= 0 {
+            continue;
+        }
+        let base = m.u32(pool.wrapping_add(0x18))?;
+        let bytes = m.u32(pool.wrapping_add(0x1c))?;
+        let mut at = bytes.wrapping_add(base).wrapping_sub(4);
+        for _ in 0..count {
+            sum = sum.wrapping_add(m.u32(at)?);
+            at = at.wrapping_sub(8);
+        }
+    }
+    Ok(sum)
+}
+
+/// `0x278e60` and `0x278eb0`: the subject and the use now are stored.
+fn overflow_open(m: &mut dyn GuestMemory, mark: Mark, subject: u32) -> Result<(), MemFault> {
+    m.set_u32(mark.subject, subject)?;
+    let used = overflow_used(m)?;
+    m.set_u32(mark.used, used)
+}
+
+/// `0x278e80` and `0x278ed0`: the subject word clears; when the use is not what the open stored,
+/// the subject's byte `+0xae` and the flag are set.
+fn overflow_close(m: &mut dyn GuestMemory, mark: Mark, subject: u32) -> Result<(), MemFault> {
+    m.set_u32(mark.subject, 0)?;
+    if overflow_used(m)? != m.u32(mark.used)? {
+        m.set_u8(subject.wrapping_add(0xae), 1)?;
+        m.set_u8(OVERFLOW_FLAG, 1)?;
+    }
+    Ok(())
+}
+
 pub(crate) fn stream_off(m: &dyn GuestMemory, when: &str) -> Result<(), MemFault> {
     let (head, end) = (m.u32(STREAM_HEAD)?, m.u32(STREAM_END)?);
     assert!(head >= end, "physics.step: the timer stream is on ({head:#x} < {end:#x}) {when}; its records have no port");
@@ -1699,7 +1746,7 @@ mod tests {
 
     fn guest(world: u32) -> FakeGuest {
         let mut g = FakeGuest::new();
-        for page in [0x0051_e000, 0x0051_0000, 0x0047_f000, 0x0046_1000, 0x0045_d000, 0x0048_0000, BLOCK, REC, TIME_RECORD, WORLD_OBJECT] {
+        for page in [0x0055_e000, 0x0051_e000, 0x0051_0000, 0x0047_f000, 0x0047_9000, 0x0046_1000, 0x0045_d000, 0x0048_0000, BLOCK, REC, TIME_RECORD, WORLD_OBJECT] {
             g.map(page, 0x1000);
         }
         g.put_u32(WORLD, world).put_u32(TIME, TIME_RECORD).put_f32(TIME_RECORD + 4, 0.25).put_f32(ONE, 1.0);
@@ -1785,7 +1832,7 @@ mod tests {
         g.put_u32(input, 1).put_u32(input + 4, 2).put_u32(input + 8, 3).put_u32(input + 0xc, 4);
         // A close of the island marks leaves one more pending pair for the second pass.
         let calls = run(&mut g, |call, g| {
-            if call.callee == C::MarkClose {
+            if call.callee == C::PointsFree {
                 g.put_u32(w + W_PENDING, 2);
             }
             // The collide phase's step listener returned: the integrate phase finds
@@ -1800,15 +1847,15 @@ mod tests {
         assert_eq!(
             order,
             [
-                C::Lock, C::Merge, C::Unlock,
-                C::MarkOpen, C::ArrayInit, C::ArrayInit, C::BroadphaseUpdate, C::ArrayFree, C::ArrayFree,
-                C::PointsInit, C::PointsFree, C::MarkClose, C::Listener,
-                C::MarkOpen, C::ArrayInit, C::ArrayInit, C::BroadphaseUpdate, C::ArrayFree, C::ArrayFree,
-                C::PointsInit, C::PointsFree, C::MarkClose, C::Listener,
-                C::Lock, C::Merge, C::Unlock,
+                C::Merge,
+                C::ArrayInit, C::ArrayInit, C::BroadphaseUpdate, C::ArrayFree, C::ArrayFree,
+                C::PointsInit, C::PointsFree, C::Listener,
+                C::ArrayInit, C::ArrayInit, C::BroadphaseUpdate, C::ArrayFree, C::ArrayFree,
+                C::PointsInit, C::PointsFree, C::Listener,
+                C::Merge,
                 C::EntityRemove, C::Special, C::Destroy, C::Listener,
                 // The integrate phase: the pending pass, the two islands from the last, the removals.
-                C::Lock, C::Merge, C::Unlock, C::IslandIntegrate, C::IslandIntegrate,
+                C::Merge, C::IslandIntegrate, C::IslandIntegrate,
                 C::EntityRemove, C::Special, C::Destroy,
             ]
         );
@@ -1820,7 +1867,6 @@ mod tests {
         let listeners = of(C::Listener);
         assert_eq!(listeners.iter().map(|l| l.args.clone()).collect::<Vec<_>>(), [vec![a, BLOCK + STEP_ARGS], vec![b, BLOCK + STEP_ARGS], vec![w, BLOCK + STEP_ARGS]]);
         assert_eq!(of(C::PointsInit)[0].args, [0x40]);
-        assert!(of(C::Lock).iter().all(|l| l.args == [0xaa]) && of(C::Unlock).iter().all(|l| l.args == [0xaa]));
         assert!(of(C::Merge).iter().all(|m| (m.ecx, m.args.clone()) == (Some(w), vec![0xaa, 0xbb])));
         assert!(of(C::EntityRemove).iter().all(|r| (r.ecx, r.args.clone()) == (Some(w), vec![BLOCK + FLAG_SLOT, object])));
         assert!(of(C::Destroy).iter().all(|d| (d.target, d.ecx, d.args.clone()) == (0x0070_0020, Some(con), vec![1])));

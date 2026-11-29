@@ -127,7 +127,7 @@ with every call inside a guest call. **E**
 
 | Pass | Point | Does |
 |---|---|---|
-| `0x0030f6b0` (thiscall W) | `HAVOK_PENDING_MERGES` | per pending pair at `W+0x20` (count `W+0x24`, read again each pair) whose islands (`entity+0x44`) differ: `0x00278eb0(a)`, `W.0x0030f030(a, b)`, `0x00278ed0(a)`; then the count is 0 |
+| `0x0030f6b0` (thiscall W) | `HAVOK_PENDING_MERGES` | per pending pair at `W+0x20` (count `W+0x24`, read again each pair) whose islands (`entity+0x44`) differ: `0x00278eb0(a)` (inline in the shell), `W.0x0030f030(a, b)`, `0x00278ed0(a)` (inline); then the count is 0 |
 | `0x0030fc30` (thiscall W) | `HAVOK_ENTITY_REMOVALS` | per entity at `W+0xf0` (count `W+0xf4`): in an island, `W.0x0030f800(&scratch, e)`; reference count `+6` down; at 0, `0x00279740(e)` keeps it (count 1) or `vt[0](1)` destroys it; then the count is 0 |
 | `0x0030cda0` (thiscall W) | `HAVOK_CONSTRAINT_REMOVALS` | as above over `W+0xfc`/`+0x100`, the island read through `+0x0c` (the first entity), removal `W.0x0030ca30` |
 | `0x003188c0` (cdecl W, island, step) | `HAVOK_ISLAND_LISTENERS` | listeners at `W+0xa8` (count `W+0xac`), last first: `vt[+4](island, step)` |

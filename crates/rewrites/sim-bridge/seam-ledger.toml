@@ -60,8 +60,11 @@
 # the islands' join and leave), with the island constructor `0x3171a0`, the
 # stack arrays `0x2e1ab0` and `0x2e1b40` and the pair store `0x3720a0` inline:
 # 51 callees, 48 of them naming the physics store and 27 the objects. It left
-# both guest-row lines (physics 3 to 2, objects 4 to 3); the callees fall as
-# the slices after HV5 port them.
+# both guest-row lines (physics 3 to 2, objects 4 to 3). The four overflow
+# marks `0x278e60`, `0x278e80`, `0x278eb0` and `0x278ed0` (with the use sum
+# `0x147090`) are inline in the shell, naming both stores: 47 callees, 44 of
+# them naming the physics store and 23 the objects; the callees fall as the
+# slices after HV5 port them.
 #
 # The seats' rows 26 to 29 are `World` rows (slice S1b): the screen shake and
 # the countdown requests declare no callee; the HUD, row 28, declares four
@@ -117,8 +120,8 @@ seats = 0
 
 [callout_rows]
 rng = 19
-objects = 88
-physics = 49
+objects = 84
+physics = 45
 anim = 1
 players = 59
 sound = 2
