@@ -95,6 +95,7 @@ impl Glue {
         lights: &[frame_scene::Light],
         host_lights: &[frame_scene::Light],
         beyond_guest: &[frame_scene::Light],
+        guest_casts: &[u32],
         clusters: &[u16],
         placements: &[u16],
         fpu: engine::light_constants::Fpu,
@@ -118,7 +119,16 @@ impl Glue {
                 render_bridge::gap::once(format_args!("one_frame: light {:#x} constants or animated gel", light.handle));
                 continue;
             };
-            let _ = scene_drawn(self.host_light(mem, &ready, Sphere::from(&draw), (clusters, placements), None, None));
+            // A cone the guest drew unshadowed that the renderer shadows
+            // (Shadows Ultra, the flashlight first) draws its shadowed
+            // sequence where the frame shadows cones; this unshadowed
+            // pass is then drawn where it does not.
+            let cones = if guest_casts.contains(&light.handle) {
+                self.cone_sequence(mem, &ready, light, (clusters, placements))
+            } else {
+                None
+            };
+            let _ = scene_drawn(self.host_light(mem, &ready, Sphere::from(&draw), (clusters, placements), None, cones));
         }
         for light in host_lights {
             let Some(draw) = render_bridge::native_lights::host::constants(mem, light, fpu) else {
@@ -364,7 +374,9 @@ impl Glue {
             Ok(Some(p))
         };
         let mut caster = prepare(casters, true)?.ok_or(Keep::Unsupported("a shadowed light with no caster draw"))?;
+        let tile = cone.then(|| shadow::Tile::of(scene));
         caster.caster_map = Some(map);
+        caster.tile = tile;
         let receivers = prepare(receivers, true)?.map(|mut p| {
             p.frozen = Some(frozen.clone());
             p
@@ -388,7 +400,7 @@ impl Glue {
             clear: shadow::MAP_CLEAR,
         });
         push(&*mem, Slot::Opaque, pass(caster));
-        push(&*mem, Slot::Opaque, Box::new(shadow::Freeze { frozen, map, cone }));
+        push(&*mem, Slot::Opaque, Box::new(shadow::Freeze { frozen, map, tile, cone }));
         bind(scene_targets.0, scene_targets.1);
         if let Some(p) = receivers {
             push(&*mem, Slot::Opaque, pass(p));

@@ -485,6 +485,10 @@ pub struct ExternalAttachments {
     /// light's shadow map takes the Sharp edge instead of retail's 2x2
     /// filter (docs/graphics/graphics-options.md, "Shadows").
     pub sharp_shadows: bool,
+    /// The texel edges of a renderer-shadowed cone's tile in target 9:
+    /// `[an ordinary cone's, the flashlight's]`; `[0, 0]` where the frame
+    /// shadows no cones (docs/graphics/e3-lighting-cones.md, "Drawing").
+    pub tile_edges: [u32; 2],
     pub copy: TargetCopy,
 }
 

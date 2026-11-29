@@ -83,6 +83,7 @@ pub(crate) fn draw_view(
     // E3's own lights beyond the guest's are the game view's whatever the
     // lighting is; the frame graph draws their stages in E3 alone.
     let beyond = crate::scene_step::beyond_guest();
+    let casts = crate::scene_step::guest_casts();
     if items.is_empty() && host_items.is_empty() && beyond.is_empty() {
         return;
     }
@@ -91,7 +92,7 @@ pub(crate) fn draw_view(
         .unwrap_or_else(|e| e.into_inner())
         .clone()
         .expect("one_frame: light host");
-    host.draw_view_lights(mem, &items, &host_items, &beyond, clusters, placements, fpu);
+    host.draw_view_lights(mem, &items, &host_items, &beyond, &casts, clusters, placements, fpu);
 }
 
 /// The dynamic-shadow switch the light loop reads (`0x00031e0a`).

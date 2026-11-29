@@ -22,12 +22,16 @@
 //!   drawn as the guest draws a shadowed light: its casters into the shadow
 //!   map (render target 9, at `shadow_scale` times the guest's size), then
 //!   its layers 11, 14, 12 and 13 (`native_lights_glue::host`). The slot
-//!   rectangles and edges below ([`slot_rect`], [`tile_edge`]) are the
-//!   geometry of a local-lights atlas the drawing does not use.
-//! - **Which are drawn.** Only the lights E3 draws itself (the lit lights the
-//!   guest did not draw, `light_choice::ViewChoice::beyond_guest`) and the
-//!   guest's own shadowed lights are candidates: a cone the guest drew
-//!   unshadowed keeps retail's passes and takes no slot.
+//!   edges below ([`tile_edge`], [`tile_map`]) are the tile's size in that
+//!   target: the flashlight's is [`FLASHLIGHT_EDGE`], every other cone's
+//!   `shadow_scale` times 512. Lights draw one after another into the
+//!   target's corner, so a slot is a place in the order, not a rectangle.
+//! - **Which are drawn.** Every lit cone: the lights E3 draws itself (the
+//!   lit lights the guest did not draw,
+//!   `light_choice::ViewChoice::beyond_guest`), the guest's own shadowed
+//!   lights, and the cones the guest drew unshadowed, the flashlight
+//!   among them: the frame graph drops the guest's unshadowed pass for
+//!   those and draws the shadowed sequence in its place.
 //! - **Casters and receivers** are the light's groups as the guest's shadowed
 //!   lights have them (`native_lights_glue::host::shadow::parts`): the
 //!   structure and objects its sphere meets, the owner's bits set by the
@@ -63,12 +67,22 @@ pub fn tile_edge(factor: u32, flashlight: bool) -> u32 {
     GUEST_LEVEL.saturating_mul(factor.max(2)).min(SLOT_EDGE)
 }
 
-/// Slot `slot`'s rectangle in the atlas, `x, y, width, height`, for a
-/// tile of `edge`.
-pub fn slot_rect(slot: usize, edge: u32) -> [u32; 4] {
-    let edge = edge.min(SLOT_EDGE);
-    let (col, row) = ((slot % 2) as u32, (slot / 2 % 2) as u32);
-    [col * SLOT_EDGE, row * SLOT_EDGE, edge, edge]
+/// The target 9 factor the Ultra frame's map is made at least: the
+/// flashlight's tile edge over the guest's 512-square level.
+pub const FLASHLIGHT_FACTOR: u32 = FLASHLIGHT_EDGE / GUEST_LEVEL;
+
+/// A cone tile's map in the guest texels of target 9: a square of `edge`
+/// texels in a target `target` texels across (the guest's `GUEST_LEVEL`
+/// wide at the frame's scale). The map's viewport is that square from the
+/// corner; the projection is in clip space, so it is unchanged by the
+/// viewport's size. An `edge` of zero (a frame that does not shadow cones)
+/// leaves `guest`, the map the guest's shadow block names.
+pub fn tile_map(edge: u32, target: u32, guest: (u32, u32)) -> (u32, u32) {
+    if edge == 0 || target == 0 {
+        return guest;
+    }
+    let side = (u64::from(edge) * u64::from(GUEST_LEVEL) / u64::from(target)).clamp(1, u64::from(GUEST_LEVEL)) as u32;
+    (side, side)
 }
 
 /// Each of `views` distinct views' share of [`SHADOW_CAP`], in order: an
@@ -255,11 +269,6 @@ impl ShadowedCone {
     pub fn edge(&self, factor: u32) -> u32 {
         tile_edge(factor, self.flashlight)
     }
-
-    /// Its tile's rectangle in the atlas at a `shadow_scale` factor.
-    pub fn rect(&self, factor: u32) -> Option<[u32; 4]> {
-        self.slot.map(|s| slot_rect(s, self.edge(factor)))
-    }
 }
 
 /// What one frame's choice of shadowed lights did.
@@ -396,8 +405,7 @@ pub fn choose(scene: &FrameScene, lit: &LightChoice) -> ConeChoice {
 /// `lit` is its choice of lit lights (into `FrameScene::lights`, which
 /// `light` reads), `order` the place in it. The view's own flashlight
 /// ranks 0, a light the guest shadowed 1, the rest 2, each rank in the lit
-/// order. A host light and a cone the guest drew unshadowed are left out,
-/// and a frustum that makes no projection counted in `work.cones_refused`.
+/// order. A host light is left out, and a frustum that makes no projection counted in `work.cones_refused`.
 fn ranked<'a>(
     light: impl Fn(u32) -> Option<&'a Light>,
     lit: &[u32],
@@ -409,9 +417,9 @@ fn ranked<'a>(
             continue;
         };
         // A host light has no definition. A cone the guest drew unshadowed
-        // keeps retail's passes: nothing here can shadow it, so it takes
-        // no slot.
-        if light.host.is_some() || (light.guest_selected && !light.shadowed()) {
+        // is shadowed all the same: the frame graph drops the guest's
+        // unshadowed pass for it and draws its shadowed sequence.
+        if light.host.is_some() {
             continue;
         }
         match Cone::of(light) {
@@ -937,7 +945,17 @@ mod tests {
         assert_eq!(tile_edge(4, false), 2048);
         assert_eq!(tile_edge(6, false), SLOT_EDGE);
         assert_eq!(tile_edge(1, true), FLASHLIGHT_EDGE);
-        assert_eq!(slot_rect(3, 1024), [SLOT_EDGE, SLOT_EDGE, 1024, 1024]);
-        assert_eq!(slot_rect(1, 4096), [SLOT_EDGE, 0, SLOT_EDGE, SLOT_EDGE]);
+        assert_eq!(FLASHLIGHT_FACTOR, 4);
+    }
+
+    #[test]
+    fn a_tiles_map_is_its_edge_of_target_9() {
+        // Target 9 at 4x (2048 texels): the flashlight takes all of it, an
+        // ordinary cone at 1x and 2x a quarter of its sides.
+        assert_eq!(tile_map(FLASHLIGHT_EDGE, 2048, (512, 512)), (512, 512));
+        assert_eq!(tile_map(1024, 2048, (400, 300)), (256, 256));
+        assert_eq!(tile_map(2048, 3072, (512, 512)), (341, 341), "6x");
+        assert_eq!(tile_map(0, 2048, (400, 300)), (400, 300), "no tile edge: the guest's map");
+        assert_eq!(tile_map(4096, 2048, (512, 512)), (512, 512), "never past the target");
     }
 }

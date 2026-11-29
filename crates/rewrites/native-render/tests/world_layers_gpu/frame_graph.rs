@@ -866,6 +866,7 @@ fn e3_reports_its_choice_of_sixteen_lights_from_twenty() {
 struct ConeStage {
     cones: native_render::stage::Cones,
     draws: usize,
+    only: Option<Lighting>,
 }
 
 impl Stage for ConeStage {
@@ -873,7 +874,7 @@ impl Stage for ConeStage {
         "lights"
     }
     fn lighting_only(&self) -> Option<Lighting> {
-        Some(Lighting::E3)
+        self.only
     }
     fn cones(&self) -> Option<native_render::stage::Cones> {
         Some(self.cones)
@@ -889,8 +890,29 @@ impl Stage for ConeStage {
 /// stage of two draws), its unshadowed draw (a stage of one), and the marks
 /// of a cone drawn and one kept.
 fn cone_frame() -> Frame {
-    use frame_scene::{Light, LightCandidate, LightVolume, RenderCamera, ViewKey, ViewKind};
     use native_render::stage::{ConeMark, Cones};
+    let scene = cone_scene(|_| {});
+    let at = SlotAt { slot: Slot::Opaque, view: 0 };
+    Frame {
+        scene,
+        ops: vec![
+            clear([0.5, 0.5, 0.5, 1.0]),
+            FrameOp::OnCones(Box::new(clear([0.0, 0.0, 0.0, 1.0]))),
+            FrameOp::Stage { slot: at, stage: Box::new(ConeStage { cones: Cones::Shadowed, draws: 2, only: Some(Lighting::E3) }) },
+            FrameOp::Stage { slot: at, stage: Box::new(ConeStage { cones: Cones::Unshadowed, draws: 1, only: Some(Lighting::E3) }) },
+            FrameOp::Cone(ConeMark::Drawn),
+            FrameOp::Cone(ConeMark::Kept),
+        ],
+        present: Present::Guest { image: None, reference: false },
+        readback: None,
+        observe: None,
+    }
+}
+
+/// The scene of [`cone_frame`]: a sphere and a cone, `edit` applied to the
+/// cone.
+fn cone_scene(edit: impl FnOnce(&mut frame_scene::Light)) -> std::sync::Arc<frame_scene::FrameScene> {
+    use frame_scene::{Light, LightCandidate, LightVolume, RenderCamera, ViewKey, ViewKind};
     let camera = RenderCamera {
         position: [0.0; 3],
         forward: [1.0, 0.0, 0.0],
@@ -937,27 +959,13 @@ fn cone_frame() -> Frame {
             far_extent: [5.0, 5.0],
         });
     }
+    edit(&mut cone);
     let mut b = SceneBuilder::default();
     b.begin(SceneId::default());
     b.open_view(ViewKey { kind: ViewKind::Game, player: 0, view: 0 }, camera).unwrap();
     // The sphere scores higher and is lit first: it never takes a slot.
     b.add_light_candidates(vec![sphere(0), cone]).unwrap();
-    let scene = b.seal(Stamp::default()).expect("a scene");
-    let at = SlotAt { slot: Slot::Opaque, view: 0 };
-    Frame {
-        scene,
-        ops: vec![
-            clear([0.5, 0.5, 0.5, 1.0]),
-            FrameOp::OnCones(Box::new(clear([0.0, 0.0, 0.0, 1.0]))),
-            FrameOp::Stage { slot: at, stage: Box::new(ConeStage { cones: Cones::Shadowed, draws: 2 }) },
-            FrameOp::Stage { slot: at, stage: Box::new(ConeStage { cones: Cones::Unshadowed, draws: 1 }) },
-            FrameOp::Cone(ConeMark::Drawn),
-            FrameOp::Cone(ConeMark::Kept),
-        ],
-        present: Present::Guest { image: None, reference: false },
-        readback: None,
-        observe: None,
-    }
+    b.seal(Stamp::default()).expect("a scene")
 }
 
 /// Shadows Ultra under E3 draws a cone's shadow sequence, and not its
@@ -997,5 +1005,61 @@ fn a_no_shadow_cone_shadows_the_ground_in_e3_and_not_in_retail() {
     );
     assert_eq!((counts.cones_drawn, counts.cones_kept), (1, 1));
     assert_eq!(counts.light_draws, 2);
+    assert_eq!(retail.scene_hash, ultra.scene_hash, "the scene does not know the option");
+}
+
+/// The view's flashlight, a cone the guest drew unshadowed (its passes are
+/// in the guest's frame, the content flagged its shadow off): the walk's
+/// ops are what `native_lights_glue::host` pushes for it, the shadowed
+/// sequence behind `OnCones` and `Stage::cones`, and the guest's pass gated
+/// as the unshadowed draw. Under E3 with Ultra the flashlight records its
+/// sequence and no unshadowed draw, in slot 0 with the flashlight's tile;
+/// under High, and under Retail lighting with Ultra, it records the
+/// unshadowed draw alone, as it did before.
+#[test]
+fn a_guests_flashlight_is_shadowed_in_ultra_and_not_drawn_unshadowed() {
+    use native_render::cone_shadows::{self, Source};
+    use native_render::options::Shadows;
+    use native_render::stage::{ConeMark, Cones};
+    let Ok(ctx) = GfxContext::headless() else { return };
+    let mut renderer = Renderer::new(ctx, (640, 480));
+    let scene = cone_scene(|cone| {
+        cone.guest_selected = true;
+        cone.definition_flags = native_render::light_choice::FIRST_PERSON_LIGHT | cone_shadows::NO_SHADOW;
+    });
+    let at = SlotAt { slot: Slot::Opaque, view: 0 };
+    let mut f = Frame {
+        scene: scene.clone(),
+        ops: vec![
+            clear([0.5, 0.5, 0.5, 1.0]),
+            FrameOp::OnCones(Box::new(clear([0.0, 0.0, 0.0, 1.0]))),
+            FrameOp::Stage { slot: at, stage: Box::new(ConeStage { cones: Cones::Shadowed, draws: 2, only: Some(Lighting::E3) }) },
+            // The guest's own pass: drawn in every lighting.
+            FrameOp::Stage { slot: at, stage: Box::new(ConeStage { cones: Cones::Unshadowed, draws: 1, only: None }) },
+            FrameOp::Cone(ConeMark::Drawn),
+        ],
+        present: Present::Guest { image: None, reference: false },
+        readback: None,
+        observe: None,
+    };
+    let chosen = cone_shadows::choose(&scene, &native_render::light_choice::choose(&scene));
+    let flashlight = chosen.cones.first().expect("the flashlight is chosen");
+    assert!(flashlight.flashlight && flashlight.source == Source::Renderer, "a guest-unshadowed flashlight is the renderer's to shadow");
+    assert_eq!(flashlight.slot, Some(0), "the flashlight takes slot 0");
+    assert_eq!(flashlight.edge(1), cone_shadows::FLASHLIGHT_EDGE);
+
+    let with = |lighting, shadows| native_render::RenderOptions { lighting, shadows, ..Default::default() };
+    let retail = renderer.capture_frame_with(&mut f, (640, 480), with(Lighting::Retail, Shadows::Ultra));
+    let high = renderer.capture_frame_with(&mut f, (640, 480), with(Lighting::E3, Shadows::High));
+    let ultra = renderer.capture_frame_with(&mut f, (640, 480), with(Lighting::E3, Shadows::Ultra));
+
+    assert_eq!((retail.report.stages, retail.report.draws), (1, 1), "Retail lighting: the unshadowed draw alone");
+    assert_eq!((high.report.stages, high.report.draws), (1, 1), "High: the unshadowed draw alone");
+    assert_eq!(high.rgba, retail.rgba);
+    assert!(retail.rgba.chunks_exact(4).all(|p| p[0] == p[1] && p[1] == p[2] && p[0] > 100), "the ground stays grey");
+    assert_eq!((ultra.report.stages, ultra.report.draws), (1, 2), "Ultra: the sequence, and no unshadowed draw");
+    assert!(ultra.rgba.chunks_exact(4).all(|p| p[..3] == [0, 0, 0]), "the sequence is drawn");
+    let counts = ultra.report.e3.expect("an E3 section");
+    assert_eq!((counts.cones_shadowed, counts.flashlight_shadowed, counts.cones_drawn, counts.cones_kept), (1, 1, 1, 0));
     assert_eq!(retail.scene_hash, ultra.scene_hash, "the scene does not know the option");
 }

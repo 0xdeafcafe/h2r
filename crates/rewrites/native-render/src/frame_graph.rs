@@ -378,6 +378,18 @@ impl<'a, 'g> Walk<'a, 'g> {
         self.targets.get(self.gpu.device, r)
     }
 
+    /// The edges of a cone's tile in target 9, `[ordinary, flashlight]`
+    /// ([`crate::cone_shadows::tile_edge`]) in a frame that shadows cones;
+    /// `[0, 0]` in one that does not.
+    fn tile_edges(&self) -> [u32; 2] {
+        if !self.options.cones_shadowed() {
+            return [0, 0];
+        }
+        let scale = self.targets.scale().uniform_integer().unwrap_or(1);
+        let factor = crate::lighting::shadow_scale(scale, self.options.shadows);
+        [crate::cone_shadows::tile_edge(factor, false), crate::cone_shadows::tile_edge(factor, true)]
+    }
+
     fn submit(&mut self) {
         let encoder = std::mem::replace(&mut self.encoder, self.gpu.device.create_command_encoder(&Default::default()));
         let uploads = self.arena.upload_commands(self.gpu.queue);
@@ -532,6 +544,7 @@ impl<'a, 'g> Walk<'a, 'g> {
             single_display: true,
             lighting: self.options.lighting,
             sharp_shadows: self.options.shadows != crate::options::Shadows::Retail,
+            tile_edges: self.tile_edges(),
             copy: TargetCopy::Display,
         };
         let inputs = view(slot, c.size);
@@ -714,7 +727,9 @@ pub(crate) fn walk(
     crate::options::set_texture_filtering(options.texture_filtering);
     // The guest's shadow maps are tiles at `shadow_scale` of the guest's
     // size ("Shadows"): the map target is made at least that big.
-    targets.set_shadow_floor(crate::lighting::shadow_scale(1, options.shadows));
+    // A frame that shadows cones makes it at least the flashlight's tile.
+    let floor = crate::lighting::shadow_scale(1, options.shadows);
+    targets.set_shadow_floor(if options.cones_shadowed() { floor.max(crate::cone_shadows::FLASHLIGHT_FACTOR) } else { floor });
     let Frame { scene, ops, observe, .. } = frame;
     let observer = observe.take().map(|make| make(scene.id, options));
     let mut extra = graph_stages(ops, cameras, scene, &options);

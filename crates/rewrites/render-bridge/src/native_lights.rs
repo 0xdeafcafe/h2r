@@ -102,6 +102,11 @@ pub trait Host: Send + Sync {
         // E3's lit lights the guest did not draw ([`chosen::beyond_guest`]):
         // drawn in an E3 frame alone.
         _beyond_guest: &[frame_scene::Light],
+        // The handles of the guest's unshadowed cones among `_lights` the
+        // renderer shadows under Shadows Ultra ([`chosen::guest_casts`]):
+        // each draws its shadowed sequence where the frame shadows cones
+        // and its unshadowed pass where it does not.
+        _guest_casts: &[u32],
         _clusters: &[u16],
         _placements: &[u16],
         _fpu: engine::light_constants::Fpu,
