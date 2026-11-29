@@ -56,23 +56,31 @@
 use std::collections::VecDeque;
 
 use crate::candidate::{self, Candidate, Tag};
+use crate::control;
 use crate::fill;
 use crate::event::{EVENT_KIND_BITS, EventQueue, EventSend, NetEvent, event_priority};
 use crate::limits::NetLimits;
 use crate::priority::{Priority, Sending, priority};
 use crate::relevance::{Place, Target, ViewerPlayer};
 use crate::settings::HostSettings;
+use crate::space::Space;
 use crate::stream::Stream;
 use crate::tags::{self, Effect, Entities as _, IdWire, NO_ENTITY, slot_of};
 use crate::tuning::NetTuning;
+use crate::unit::row_allows;
 use crate::view::View;
 use crate::wire::{BitReader, BitWriter, Header, Truncated};
 
 /// The candidate client id of entities and of events (`[client + 4]`).
 pub const CLIENT_ENTITIES: u32 = 1;
 pub const CLIENT_EVENTS: u32 = 2;
+/// The 32-slot control client (`view + 0x14`, [`control`]).
+pub const CLIENT_CONTROL: u32 = control::CLIENT_ID;
 /// An event record's tag; the entity writers use 1 to 5, and 0 ends a body.
 pub const TAG_EVENT: u32 = 6;
+/// A control client slot's record (the layer's single stream tags it; retail
+/// writes the clients as streams of their own, **S** until the packet differential).
+pub const TAG_CONTROL: u32 = 7;
 pub const TAG_END: u32 = 0;
 const TAG_BITS: u32 = 3;
 /// What a packet keeps free for its end tag.
@@ -128,8 +136,27 @@ pub trait Bodies {
     fn create_body(&mut self, id: u32, dirty: u32, context: u32, w: &mut Stream, reserve: i32, written: &mut u32) -> bool;
     /// An update body (manager slot +0x14).
     fn update_body(&mut self, id: u32, dirty: u32, context: u32, w: &mut Stream, reserve: i32, written: &mut u32) -> bool;
+    /// [`Bodies::create_body`] with the viewing machine's gate (`0x99640`):
+    /// whether the entity manager's row for an id may be sent on this machine
+    /// yet. A body that names another entity (the unit's parent) skips the id
+    /// when the gate says no. Bodies that name none ignore it.
+    #[allow(clippy::too_many_arguments)]
+    fn create_body_gated(&mut self, id: u32, dirty: u32, context: u32, w: &mut Stream, reserve: i32, written: &mut u32, _gate: &dyn Fn(u32) -> bool) -> bool {
+        self.create_body(id, dirty, context, w, reserve, written)
+    }
+    /// [`Bodies::update_body`] with the gate.
+    #[allow(clippy::too_many_arguments)]
+    fn update_body_gated(&mut self, id: u32, dirty: u32, context: u32, w: &mut Stream, reserve: i32, written: &mut u32, _gate: &dyn Fn(u32) -> bool) -> bool {
+        self.update_body(id, dirty, context, w, reserve, written)
+    }
     /// The bits a body is expected to take, for the candidate's estimate.
     fn estimate(&self, id: u32, update: bool) -> u32;
+    /// The world's position grid, which the control client's state records
+    /// are written on. Bodies without a world give none, and a state record
+    /// waiting for a packet is then a panic by name.
+    fn space(&self) -> Option<&Space<'_>> {
+        None
+    }
 }
 
 /// What a packet carried, until it is acknowledged or lost.
@@ -150,6 +177,12 @@ pub struct Machine {
     in_flight_mask: Vec<u32>,
     pub players: Vec<ViewerPlayer>,
     pub events: EventQueue,
+    /// The machine's 32 control slots ([`control::Client`]).
+    pub control: control::Client,
+    /// The manager's answer for each control slot (`client + 0xc`, vtable
+    /// `+4`): the relevance, and the age in ms past which the slot has
+    /// waited long enough.
+    pub control_probe: [(f32, i32); control::SLOTS],
     /// Payload bytes of one packet.
     pub packet_bytes: usize,
     /// A packet every this many ticks (1: every tick).
@@ -175,6 +208,8 @@ impl Machine {
             in_flight_mask: vec![0; limits.entities],
             players: Vec::new(),
             events: EventQueue::default(),
+            control: control::Client::default(),
+            control_probe: [(1.0, 0); control::SLOTS],
             packet_bytes: DEFAULT_PACKET_BYTES,
             every: 1,
             next_sequence: 0,
@@ -649,7 +684,43 @@ fn gather(t: &NetTuning, entries: &[Option<Entry>], wire: IdWire, m: &Machine, n
             });
         }
     }
+    let mut probe = Probe(&m.control_probe);
+    for g in m.control.gather(&mut probe, candidate::MAX_CANDIDATES.saturating_sub(out.len()), now, &t.control) {
+        out.push(Candidate {
+            client: CLIENT_CONTROL,
+            priority: Priority { value: g.priority, relevance: -1.0, period: -1 },
+            bits: g.bits,
+            tag: Tag::Create,
+            slot: g.slot,
+        });
+    }
     out
+}
+
+/// The control client's manager: the answers the bridge set.
+struct Probe<'a>(&'a [(f32, i32); control::SLOTS]);
+
+impl control::Manager for Probe<'_> {
+    fn probe(&mut self, slot: usize) -> (f32, i32) {
+        self.0[slot]
+    }
+}
+
+/// `0x99640` for one machine: the entity manager's row for `id` may be sent
+/// when it holds the id and, being allocated (table flag 4, set by `0x89cc0`),
+/// is live on the machine (row state 3) and not marked for deletion (flag 2).
+fn row_gate<'a>(entries: &'a [Option<Entry>], state: &'a [RowState]) -> impl Fn(u32) -> bool + 'a {
+    move |id| {
+        let slot = slot_of(id);
+        let Some(e) = entries.get(slot).and_then(Option::as_ref) else { return false };
+        let row = match state[slot] {
+            RowState::Absent => 1,
+            RowState::Creating => 2,
+            RowState::Live => 3,
+            RowState::Deleting => 4,
+        };
+        row_allows(id, e.id, 4 | if e.deleted { 2 } else { 0 }, row)
+    }
 }
 
 /// The writers' view of the host's rows for one machine.
@@ -689,11 +760,13 @@ impl<B: Bodies> tags::Entities for Rows<'_, B> {
     }
 
     fn create_body(&mut self, id: u32, dirty: u32, context: u32, w: &mut Stream, reserve: i32, written: &mut u32) -> bool {
-        self.bodies.create_body(id, dirty, context, w, reserve, written)
+        let gate = row_gate(self.entries, self.state);
+        self.bodies.create_body_gated(id, dirty, context, w, reserve, written, &gate)
     }
 
     fn update_body(&mut self, id: u32, dirty: u32, context: u32, w: &mut Stream, reserve: i32, written: &mut u32) -> bool {
-        self.bodies.update_body(id, dirty, context, w, reserve, written)
+        let gate = row_gate(self.entries, self.state);
+        self.bodies.update_body_gated(id, dirty, context, w, reserve, written, &gate)
     }
 }
 
@@ -718,12 +791,31 @@ fn build(
     let left = w.remaining() - RESERVE;
     let mut effects: Vec<Effect> = Vec::new();
     let mut events: Vec<u64> = Vec::new();
+    let mut controls = 0usize;
     {
         let mut rows = Rows { wire, entries, state: &mut m.state, dirty: &m.dirty, bodies };
         let queue = &m.events;
+        let control_client = &mut m.control;
         let _ = candidate::select(&mut all, left, |c, _| {
             let before = w.pos;
-            if c.client == CLIENT_EVENTS {
+            if c.client == CLIENT_CONTROL {
+                let space = rows.bodies.space().unwrap_or_else(|| {
+                    panic!("sim-net: the control client has slot {} to write and the bodies give no position grid", c.slot)
+                });
+                w.push_marker();
+                w.write_bits(TAG_CONTROL, TAG_BITS);
+                match control_client.write_slot(c.slot, &mut w, RESERVE, space, now) {
+                    Ok(true) => {
+                        w.pop_marker();
+                        controls += 1;
+                    }
+                    Ok(false) => {
+                        w.rollback();
+                        return None;
+                    }
+                    Err(refusal) => panic!("sim-net: control slot {}: {refusal:?}", c.slot),
+                }
+            } else if c.client == CLIENT_EVENTS {
                 let pending = queue.get(c.slot)?;
                 w.push_marker();
                 w.write_bits(TAG_EVENT, TAG_BITS);
@@ -765,7 +857,7 @@ fn build(
             Some(w.pos - before)
         });
     }
-    if effects.is_empty() && events.is_empty() {
+    if effects.is_empty() && events.is_empty() && controls == 0 {
         return None;
     }
     w.write_bits(TAG_END, TAG_BITS);

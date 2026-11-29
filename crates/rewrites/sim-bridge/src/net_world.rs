@@ -25,7 +25,6 @@
 //!
 //! | Entity type | Gap |
 //! |---|---|
-//! | unit (9) | f11's gate: retail skips the parent id until the manager's row for it may be sent (`0x99640`); `Bodies` does not see the viewing machine's rows, so the id goes as soon as the parent has an entity |
 //! | every type | the shared record's region state (f8) and constraint state (f9) are sent as zeros, and the two bits after the vitalities (f6, f7) as 0 |
 //!
 //! Scenery, crates, machines, controls, light fixtures, sound scenery and
@@ -152,7 +151,7 @@ fn kept<'a, T>(map: &'a HashMap<u32, T>, id: u32, what: &str) -> &'a T {
 }
 
 impl WorldBodies<'_> {
-    fn write(&mut self, id: u32, dirty: u32, w: &mut Stream, reserve: i32, written: &mut u32) -> bool {
+    fn write(&mut self, id: u32, dirty: u32, w: &mut Stream, reserve: i32, written: &mut u32, gate: Option<&dyn Fn(u32) -> bool>) -> bool {
         let raw = *self
             .by_entity
             .get(&id)
@@ -169,7 +168,7 @@ impl WorldBodies<'_> {
             TYPE_UNIT => {
                 let mut u = *kept(self.units, id, "unit");
                 u.object = object;
-                let result = unit::encode_with(self.wire, &u, dirty, reserve, false, None, IdList(self.weapon_ids), self.space, w);
+                let result = unit::encode_with(self.wire, &u, dirty, reserve, false, gate, IdList(self.weapon_ids), self.space, w);
                 (result, (1u32 << (unit::FIRST_FIELD + unit::FIELDS)) - 1)
             }
             TYPE_ITEM | TYPE_PROJECTILE => {
@@ -197,15 +196,27 @@ impl WorldBodies<'_> {
 
 impl Bodies for WorldBodies<'_> {
     fn create_body(&mut self, id: u32, dirty: u32, _context: u32, w: &mut Stream, reserve: i32, written: &mut u32) -> bool {
-        self.write(id, dirty, w, reserve, written)
+        self.write(id, dirty, w, reserve, written, None)
     }
 
     fn update_body(&mut self, id: u32, dirty: u32, _context: u32, w: &mut Stream, reserve: i32, written: &mut u32) -> bool {
-        self.write(id, dirty, w, reserve, written)
+        self.write(id, dirty, w, reserve, written, None)
+    }
+
+    fn create_body_gated(&mut self, id: u32, dirty: u32, _context: u32, w: &mut Stream, reserve: i32, written: &mut u32, gate: &dyn Fn(u32) -> bool) -> bool {
+        self.write(id, dirty, w, reserve, written, Some(gate))
+    }
+
+    fn update_body_gated(&mut self, id: u32, dirty: u32, _context: u32, w: &mut Stream, reserve: i32, written: &mut u32, gate: &dyn Fn(u32) -> bool) -> bool {
+        self.write(id, dirty, w, reserve, written, Some(gate))
     }
 
     fn estimate(&self, _id: u32, _update: bool) -> u32 {
         SHARED_ESTIMATE
+    }
+
+    fn space(&self) -> Option<&Space<'_>> {
+        Some(self.space)
     }
 }
 

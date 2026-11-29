@@ -1646,6 +1646,7 @@ fn the_aim_decode_matches_the_lifted_one() {
     assert!(full > 100 && empty > 50, "{full}, {empty}");
 }
 
+mod control;
 mod device;
 mod events;
 mod fill;
