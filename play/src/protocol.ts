@@ -22,6 +22,16 @@ export type Request = Base &
     | { op: "doc.call"; method: string; params?: unknown }
     /** The open map with its edits, as a Blob. */
     | { op: "doc.save" }
+    /** Begin the boot load (boot.ts): the maps as `tags` names them, a
+     * folder's font Files, or the disc image whose maps/fonts to read. */
+    | { op: "boot.begin"; mainmenu: Held; shared?: Held; single_player_shared?: Held; fonts: File[]; fontsIn?: number }
+    /** One unit of the boot load. */
+    | { op: "boot.step" }
+    | { op: "boot.summary" }
+    | { op: "boot.end" }
   );
+
+/** Where the worker holds a map: a loose map's handle, or a disc image's and the map's path in it. */
+export type Held = { handle: number; inside?: string };
 
 export type Reply = { id: number } & ({ ok: unknown } | { error: string });

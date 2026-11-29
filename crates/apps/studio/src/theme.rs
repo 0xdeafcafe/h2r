@@ -912,6 +912,7 @@ pub fn badge_right(ui: &Ui, text: &str, colour: [f32; 4]) -> f32 {
 }
 
 /// The outliner icon of a placement block.
+#[cfg(feature = "native")]
 pub fn block_icon(kind: scenario_edit::BlockKind) -> &'static str {
     use scenario_edit::BlockKind::*;
     match kind {

@@ -1,12 +1,22 @@
 // `bun run wasm`: build crates/apps/h2-web for the browser and copy it to
 // public/h2-web.wasm, where the page loads it. Needs the wasm32 target:
 // `rustup target add wasm32-unknown-unknown`.
+//
+// The boot load (feature `boot`, on by default) brings in the game's asset
+// crates. Until they are seen building for wasm32 in the Pages check, a
+// failed build falls back to the module without it: the reports still
+// deploy, and the page says the boot load isn't in this build
+// (docs/runtime/web-play.md, "The boot load").
 import { $ } from "bun";
 import { copyFileSync, mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 
 const root = resolve(import.meta.dir, "../..");
-await $`cargo build -p h2-web --release --target wasm32-unknown-unknown`.cwd(root);
+const build = $`cargo build -p h2-web --release --target wasm32-unknown-unknown`.cwd(root).nothrow();
+if ((await build).exitCode !== 0) {
+  console.warn("h2-web with the boot load did not build for wasm32; building it without (feature `boot` off)");
+  await $`cargo build -p h2-web --release --target wasm32-unknown-unknown --no-default-features --features module`.cwd(root);
+}
 const target = process.env.CARGO_TARGET_DIR ?? resolve(root, "target");
 mkdirSync(resolve(import.meta.dir, "../public"), { recursive: true });
 copyFileSync(

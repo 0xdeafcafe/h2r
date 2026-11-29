@@ -8,7 +8,7 @@ the CPU decode to RGBA8, and writes PNGs. No game data is embedded.
 ## Where it sits
 
 Domain `platform`; it depends on `gfx`, `map` and `tags`. `viewer`, the
-editors, `h1convert`, `h1-assets`, `studio`, `game`, `boot` and `cli` use
+editors, `h1convert`, `h1-assets`, `studio`, `game`, `boot`, `cli` and `h2-web` (the browser's boot load) use
 it.
 
 ## Layout
@@ -17,7 +17,8 @@ it.
   `d3d_format`.
 - `src/encode.rs`: `encode_lod`, `encode_tiles`: RGBA8 back to stored bytes, whole or by tile.
 - `src/write.rs`: `plan_image`, `reshaped`: what saving an edited image writes to a map.
-- `src/resource.rs`: `ResourceFiles` and `Region`, the raw-pointer fetch.
+- `src/resource.rs`: `ResourceFiles`, `Region` (a path) and `ReaderSource`
+  (a `Read + Seek` stream, as the web build reads), the raw-pointer fetch.
 - `src/xpr.rs`: XPR resource headers.
 - `src/png.rs`: PNG output.
 

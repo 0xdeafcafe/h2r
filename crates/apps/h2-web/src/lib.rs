@@ -17,8 +17,14 @@
 //! document ([`doc::WebDoc`]) answers Studio's agent API methods
 //! ([`api`]) through `h2w_doc_call`, and `h2w_doc_save` writes the patched
 //! copy the page downloads.
+//!
+//! The boot load (`boot`, feature `boot`, on by default) runs the game's
+//! asset loads for the main menu over the page's files, one step per
+//! `h2w_boot_step`.
 
 pub mod api;
+#[cfg(feature = "boot")]
+pub mod boot;
 pub mod doc;
 #[cfg(feature = "module")]
 pub mod music;
@@ -328,6 +334,95 @@ mod exports {
         // SAFETY: the caller's contract.
         let path = unsafe { arg(path_ptr, path_len) };
         answer(report::iso_file(f, &path).and_then(|(base, len)| report::map_tags(PageFile::new(handle), base, len)))
+    }
+}
+
+/// The boot load's exports (docs/runtime/web-play.md, "The boot load"): begin
+/// over the page's files, then one stage's unit of work per step.
+#[cfg(all(target_arch = "wasm32", feature = "module", feature = "boot"))]
+mod boot_exports {
+    use super::*;
+    use std::cell::RefCell;
+
+    thread_local! {
+        static BOOT: RefCell<Option<boot::Boot<PageFile>>> = const { RefCell::new(None) };
+    }
+
+    /// A file the page holds, as the load reads it: the loose file, or the
+    /// entry at `inside` of the disc image.
+    fn part(p: &boot::Place, fallback: &str) -> Result<boot::Part<PageFile>, String> {
+        let f = PageFile::new(p.handle);
+        let (base, length) = match p.inside.as_deref() {
+            Some(path) if !path.is_empty() => report::iso_file(f, path)?,
+            _ => (0, f.len),
+        };
+        let name = match p.name.is_empty() {
+            false => p.name.clone(),
+            true => p.inside.as_deref().and_then(|s| s.rsplit('/').next()).unwrap_or(fallback).to_owned(),
+        };
+        Ok(boot::Part { name, reader: PageFile::new(p.handle), base, length })
+    }
+
+    /// What `h2w_boot_begin` answers: the stages it will run and what it
+    /// was given.
+    #[derive(Serialize)]
+    struct Plan {
+        stages: Vec<boot::Stage>,
+        shared: bool,
+        single_player_shared: bool,
+        fonts: Vec<String>,
+    }
+
+    /// Begin a boot load: `{"mainmenu", "shared", "single_player_shared",
+    /// "fonts", "fonts_in"}` (`boot::Spec`). Drops a load begun before. An
+    /// optional map that is not found is left out; its step says so.
+    ///
+    /// # Safety
+    /// `ptr..+len` is from `h2w_alloc`.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn h2w_boot_begin(ptr: *const u8, len: u32) -> u32 {
+        // SAFETY: the caller's contract.
+        let text = unsafe { arg(ptr, len) };
+        BOOT.with_borrow_mut(|b| *b = None);
+        answer((|| -> Result<Plan, String> {
+            let spec: boot::Spec = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+            let mainmenu = part(&spec.mainmenu, "mainmenu.map")?;
+            let optional = |p: &Option<boot::Place>, n: &str| p.as_ref().and_then(|p| part(p, n).ok());
+            let shared = optional(&spec.shared, "shared.map");
+            let single_player_shared = optional(&spec.single_player_shared, "single_player_shared.map");
+            let mut fonts = spec.fonts.iter().map(|p| part(p, "font")).collect::<Result<Vec<_>, _>>()?;
+            if let Some(image) = spec.fonts_in {
+                fonts.extend(boot::image_fonts(PageFile::new(image))?);
+            }
+            let plan = Plan {
+                stages: boot::STAGES.to_vec(),
+                shared: shared.is_some(),
+                single_player_shared: single_player_shared.is_some(),
+                fonts: fonts.iter().map(|f| f.name.clone()).collect(),
+            };
+            let sources = boot::Sources { mainmenu, shared, single_player_shared, fonts };
+            BOOT.with_borrow_mut(|b| *b = Some(boot::Boot::new(sources)));
+            Ok(plan)
+        })())
+    }
+
+    /// One unit of the boot load: `boot::Progress`.
+    #[unsafe(no_mangle)]
+    pub extern "C" fn h2w_boot_step() -> u32 {
+        answer(BOOT.with_borrow_mut(|b| b.as_mut().ok_or_else(|| "no boot load begun".to_owned())?.step()))
+    }
+
+    /// What the boot load has read so far: `boot::Summary`.
+    #[unsafe(no_mangle)]
+    pub extern "C" fn h2w_boot_summary() -> u32 {
+        answer(BOOT.with_borrow(|b| b.as_ref().map(boot::Boot::summary).ok_or_else(|| "no boot load begun".to_owned())))
+    }
+
+    /// Drop the boot load and what it holds.
+    #[unsafe(no_mangle)]
+    pub extern "C" fn h2w_boot_end() -> u32 {
+        BOOT.with_borrow_mut(|b| *b = None);
+        answer::<()>(Ok(()))
     }
 }
 

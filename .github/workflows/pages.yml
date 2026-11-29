@@ -21,6 +21,14 @@ on:
       - crates/platform/frame-types/**
       - crates/recompiler/simd/**
       - crates/recompiler/x87/**
+      # The boot load (h2-web feature `boot`, docs/runtime/web-play.md):
+      # the asset loads, the fonts, and what they pull in.
+      - crates/platform/assets/**
+      - crates/platform/gfx/**
+      - crates/platform/canvas-fit/**
+      - crates/formats/shaders/**
+      - crates/formats/font/**
+      - crates/runtime/mem-watch/**
       # The web editor's field registry and what it pulls in
       # (docs/editor/web-editor.md).
       - crates/formats/tags/**
@@ -63,13 +71,10 @@ jobs:
       - uses: Swatinem/rust-cache@9d47c6ad4b02e050fd481d890b2ea34778fd09d6 # v2.7.8
       # The game crates the browser build runs stay wasm32-clean
       # (docs/runtime/wasm32-port.md); a crate joins the list once it checks.
-      # Not yet seen passing: it reports but doesn't hold the deploy until it
-      # has passed once; then drop continue-on-error.
       - name: Check the game crates for wasm32
-        continue-on-error: true
         run: >-
           cargo check --locked --target wasm32-unknown-unknown
-          -p sim-core -p sim-world -p frame-scene
+          -p sim-core -p sim-world -p frame-scene -p assets -p font
       - uses: oven-sh/setup-bun@735343b667d3e6f658f44d0eca948eb6282f2b76 # v2.0.2
       - name: Install
         working-directory: play
