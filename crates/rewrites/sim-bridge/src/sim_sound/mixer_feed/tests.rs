@@ -350,7 +350,7 @@ fn the_distance_ramp_runs_once_on_the_selected_stage() {
         let bus = h.voices[&handle.raw()].bus.unwrap();
         let mixer = lock(&mixer);
         let params = mixer.mix_in(bus).unwrap().params();
-        assert_eq!(params.spatial.unwrap().rolloff_factor, 0.0);
+        assert_eq!(params.spatial.as_ref().unwrap().rolloff_factor, 0.0);
         assert_eq!(params.volume_mb, if separate { -602 } else { 0 });
         drop(mixer);
         assert_eq!(h.voice(handle).unwrap().volume_mb, if separate { 0 } else { -602 });
