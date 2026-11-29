@@ -5,7 +5,7 @@
 //! between running as guest code; the whole CPU (EFLAGS and its defined
 //! bits, XMM, MXCSR) and every byte either side wrote must match.
 use super::*;
-use sim_collision::queries::abi::{object_flags, selection, wrappers};
+use sim_collision::queries::abi::{object_flags, placement_test, selection, wrappers};
 
 type Run<'a> = dyn Fn(&mut CpuAbi, &mut Ram<'a>, u32) -> Result<TransferAbi, GuestFault>;
 
@@ -308,6 +308,38 @@ fn object_record_wrapper_without_a_test_matches_the_guest() {
                 &m,
                 &format!("object record {n}"),
             );
+        }
+    });
+}
+
+#[test]
+fn placement_test_matches_the_guest() {
+    with_oracle("collision placement test", |oracle, image| {
+        let mut rng = Rng(0x1691_a001);
+        for scale in [2.0f32, 0.5, 1.0] {
+            for n in 0..12u32 {
+                let mut m = world(image, false);
+                super::instance::populate_instance_cluster(&mut m, scale);
+                put_vector(&mut m, START, [[3., 3., 2.], [3., 9., 2.], [100., 3., 2.]][(n % 3) as usize]);
+                put_vector(&mut m, DELTA, [0., [4., 1., -4., 0.][(n / 3 % 4) as usize], 0.]);
+                m.store(RESULT, &[0xa5; 0x5c]);
+                m.float(RESULT + 4, [1.0, 0.5, 0.0, f32::NAN][(n / 6 % 4) as usize]);
+                // flags, filter, start, delta.
+                for (i, v) in [[0u32, 0x40000][(n % 2) as usize], 0x7e, START, DELTA].into_iter().enumerate() {
+                    m.word(STACK + 4 + 4 * i as u32, v);
+                }
+                let mut c = float_cpu(&mut rng, points::COLLISION_PLACEMENT_TEST.base);
+                (c.eax, c.ebx) = (0, RESULT);
+                compare(
+                    oracle,
+                    points::COLLISION_PLACEMENT_TEST.base,
+                    placement_test::SITES,
+                    &|c, g, pc| placement_test::run(c, g, pc),
+                    &c,
+                    &m,
+                    &format!("placement {n} scale {scale}"),
+                );
+            }
         }
     });
 }

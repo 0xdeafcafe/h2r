@@ -50,3 +50,32 @@ pub fn low8(reg: u32, v: u8) -> u32 {
 pub fn low16(reg: u32, v: u16) -> u32 {
     (reg & !0xffff) | u32::from(v)
 }
+
+/// `movaps xmm[d], xmm[s]`.
+pub fn movaps(c: &mut CpuAbi, d: usize, s: usize) {
+    c.xmm[d] = c.xmm[s];
+}
+
+/// `mulss xmm[d], src`.
+pub fn mulss(c: &mut CpuAbi, fp: &mut Fp, d: usize, src: u32) {
+    let r = fp.mul(lo(c, d), src);
+    set_lo(c, d, r);
+}
+
+/// `addss xmm[d], src`.
+pub fn addss(c: &mut CpuAbi, fp: &mut Fp, d: usize, src: u32) {
+    let r = fp.add(lo(c, d), src);
+    set_lo(c, d, r);
+}
+
+/// `mulss xmm[d], xmm[s]`.
+pub fn mulr(c: &mut CpuAbi, fp: &mut Fp, d: usize, s: usize) {
+    let src = lo(c, s);
+    mulss(c, fp, d, src);
+}
+
+/// `addss xmm[d], xmm[s]`.
+pub fn addr(c: &mut CpuAbi, fp: &mut Fp, d: usize, s: usize) {
+    let src = lo(c, s);
+    addss(c, fp, d, src);
+}

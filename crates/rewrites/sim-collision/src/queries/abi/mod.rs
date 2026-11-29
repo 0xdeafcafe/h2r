@@ -4,6 +4,7 @@
 //! docs/engine/collision-queries-entries.md.
 pub mod instance;
 pub mod object_flags;
+pub mod placement_test;
 pub mod query;
 mod regs;
 pub mod selection;
