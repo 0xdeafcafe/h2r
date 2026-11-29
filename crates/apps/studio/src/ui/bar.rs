@@ -1,9 +1,12 @@
-//! The fixed bar under the main menu: the open documents' tabs on the
-//! left (`doc_tabs`) and the game link on the right.
+//! The fixed bar under the main menu, two rows
+//! (docs/editor/studio-redesign.md, "The shell"): the scope bar and the
+//! breadcrumb (`scope`) with the game link at the right end, then the
+//! tabs of the scope shown (`doc_tabs`).
 
 use dear_imgui_rs::{Condition, StyleColor, StyleVar, Ui, WindowFlags};
 
 use super::play::{PlayUi, link_icon};
+use super::scope::{Asked, ScopeBar};
 use crate::app::{Action, App};
 use crate::play::LinkView;
 use crate::play::pair::Request;
@@ -12,13 +15,19 @@ use crate::theme::{self, Fonts, TransportIcon};
 /// The window's padding at its left and right edges.
 const EDGE: f32 = 10.0;
 
+/// The bar's height: two rows of [`theme::BAR`].
+pub(super) const HEIGHT: f32 = theme::BAR * 2.0;
+
+/// Draw the bar. What the scope bar or the breadcrumb asked for is handed
+/// back for the shell to run after the frame's windows.
 pub(super) fn draw(
     ui: &Ui,
     app: &mut App,
     play: &mut PlayUi,
+    scope_bar: &mut ScopeBar,
     fonts: &Fonts,
     actions: &mut Vec<Action>,
-) {
+) -> Option<Asked> {
     let vp = ui.main_viewport();
     let pos = vp.work_pos();
     let width = vp.work_size()[0];
@@ -35,16 +44,16 @@ pub(super) fn draw(
     let _border = ui.push_style_var(StyleVar::WindowBorderSize(0.0));
     let _padding = ui.push_style_var(StyleVar::WindowPadding([EDGE, 0.0]));
     let _bg = ui.push_style_color(StyleColor::WindowBg, theme::BAR_BG);
+    let mut asked = None;
     ui.window("##studio-bar")
         .flags(flags)
         .position(pos, Condition::Always)
-        .size([width, theme::BAR], Condition::Always)
+        .size([width, HEIGHT], Condition::Always)
         .build(|| {
             let _font = ui.push_font(fonts.regular);
             // Every control sits on one row, centred in the bar's height.
             let row = (theme::BAR - ui.frame_height()) * 0.5;
             ui.set_cursor_pos([EDGE, row]);
-            let tabs_end = EDGE;
 
             // The link keeps the right edge.
             let view = play.play.displayed_link(app);
@@ -60,14 +69,17 @@ pub(super) fn draw(
                 theme::pill_width(ui, link_icon(view.tone), label)
             };
             let link_start = (width - EDGE - link_width(ui, &view, pill_width))
-                .max(tabs_end + theme::BAR_SPACING);
-            // The open documents' tabs take what is left before the link.
-            let document_end = link_start - 16.0;
-            let start = tabs_end;
-            if document_end > start + 24.0 {
-                ui.set_cursor_pos([start, row]);
-                super::doc_tabs::draw(ui, app, actions, document_end - start);
+                .max(EDGE + theme::BAR_SPACING);
+            // The scope bar and the breadcrumb take what is left before
+            // the link.
+            let scope_end = link_start - 16.0;
+            if scope_end > EDGE + 24.0 {
+                ui.set_cursor_pos([EDGE, row]);
+                asked = scope_bar.draw(ui, app, actions, scope_end - EDGE);
             }
+            // The second row: the tabs of the scope shown, edge to edge.
+            ui.set_cursor_pos([EDGE, theme::BAR + row]);
+            super::doc_tabs::draw(ui, app, actions, width - 2.0 * EDGE);
 
             let clicked = {
                 let _font = issue_label.as_ref().map(|_| ui.push_font(fonts.caption));
@@ -87,6 +99,7 @@ pub(super) fn draw(
             play.bar_pill(ui, app, &view, clicked && issue_label.is_none());
             link(ui, app, play, &view, row);
         });
+    asked
 }
 
 /// The width of the link pill and the controls that follow it.

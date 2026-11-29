@@ -84,6 +84,7 @@ pub mod method {
     pub const SHELL_OPEN: &str = "shell.open";
     pub const SHELL_FOCUS: &str = "shell.focus";
     pub const SHELL_CLOSE: &str = "shell.close";
+    pub const SHELL_SCOPE: &str = "shell.scope";
     // The browser (docs/editor/studio-redesign.md, "The browser";
     // api/assets.rs).
     pub const ASSET_LIST: &str = "asset.list";

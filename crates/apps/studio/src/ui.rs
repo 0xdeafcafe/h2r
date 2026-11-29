@@ -1,8 +1,11 @@
-//! The Dear ImGui shell: menu, tool bar, docked workspaces, status and
-//! modals. Tool windows keep their own dock identities. Document edits
-//! go back to [`App`] as [`Action`]s.
+//! The Dear ImGui shell (docs/editor/studio-redesign.md, "The shell"):
+//! the menu, the bar with the scope bar, the dockspace of the scope shown,
+//! the status line and the modals. Each scope has its own dock layout and
+//! windows (`layout`); a frame draws the panels of one scope
+//! ([`App::scope`]). Document edits go back to [`App`] as [`Action`]s.
 
 mod bar;
+mod scope;
 pub mod browser;
 pub mod forge_variant;
 mod doc_tabs;
@@ -43,13 +46,14 @@ mod game_script;
 use std::path::PathBuf;
 
 use dear_imgui_rs::{
-    Condition, DockLayout, DockLayoutApply, Key, MouseButton, StyleColor, StyleVar, Ui,
-    WindowFlags, WindowHoveredFlags,
+    Condition, DockLayout, DockLayoutApply, DockNodeFlags, Key, MouseButton, StyleColor, StyleVar,
+    Ui, WindowFlags, WindowHoveredFlags,
 };
 use editor_core::Status;
 use scenario_edit::BlockKind;
 
 use crate::app::commands::MenuCommand;
+use crate::app::shell::Scope;
 use crate::app::{Action, Answer, App, EditChoice, NavAction, SaveTarget, Surface};
 use crate::theme::{self, Fonts, icon};
 use crate::viewport::{GizmoOp, Gpu, ViewportView};
@@ -79,7 +83,17 @@ impl MapTab {
 /// The studio UI.
 pub struct Studio {
     keys: Keys,
-    layout: DockLayout,
+    /// Each scope's default dock layout, in [`Scope::ALL`]'s order.
+    layouts: [DockLayout; 5],
+    /// The scope this frame draws: [`App::scope`] when the frame began.
+    scope: Scope,
+    /// The scope the frame before drew.
+    previous_scope: Option<Scope>,
+    /// The scope bar and the breadcrumb.
+    scope_bar: scope::ScopeBar,
+    /// What the scope bar, the breadcrumb, a shortcut or the View menu
+    /// asked for this frame: run when its windows are built.
+    asked: Option<scope::Asked>,
     fonts: Fonts,
     pub viewport: ViewportView,
     show_open_package: bool,
@@ -137,10 +151,14 @@ pub struct Studio {
 impl Studio {
     pub fn new(fonts: Fonts) -> Self {
         let keys = Keys::new();
-        let layout = keys.layout();
+        let layouts = Scope::ALL.map(|scope| keys.layout(scope));
         Self {
             keys,
-            layout,
+            layouts,
+            scope: Scope::Project,
+            previous_scope: None,
+            scope_bar: Default::default(),
+            asked: None,
             fonts,
             viewport: ViewportView::new(),
             show_open_package: false,
@@ -193,8 +211,14 @@ impl Studio {
         // game link sends the reload they queue.
         game_script::poll(app);
         self.play.update(app);
-        // What the agent API opened or closed since the last frame.
+        // What the agent API opened or closed since the last frame, and
+        // the scope those commands left in front. The frame draws that
+        // scope to its end: a scope asked for while it draws is shown by
+        // the next one.
         app.sync_tabs();
+        self.scope = app.scope();
+        let scope = self.scope;
+        let scope_changed = self.previous_scope != Some(scope);
         let mut actions = Vec::new();
         self.shortcuts(ui, app, &mut actions);
         if !self.palette.is_open(ui) {
@@ -204,97 +228,135 @@ impl Studio {
         // Asked for by the frame before (once its tabs exist).
         self.focus_game |= std::mem::take(&mut app.preview.focus_game);
         let focus_game = self.focus_game;
-        bar::draw(ui, app, &mut self.play, &self.fonts, &mut actions);
+        if let Some(asked) = bar::draw(
+            ui,
+            app,
+            &mut self.play,
+            &mut self.scope_bar,
+            &self.fonts,
+            &mut actions,
+        ) {
+            self.asked = Some(asked);
+        }
         let reset = self.dockspace(ui);
-        if !app.surface().is_map() {
+        self.hint = None;
+        let surface = app.surface();
+        let panels = self.keys.panels(scope);
+        // The left node's tab to bring forward: the scene of a level that
+        // opened, the scripts or the tags when their surface is asked for,
+        // the browser while no level shows.
+        let map_tabs = match scope {
+            Scope::Level => surface.is_map(),
+            Scope::Disc => true,
+            Scope::Project | Scope::Engine | Scope::Package => false,
+        };
+        if scope_changed || !map_tabs {
             self.want_tab = None;
         }
-        self.hint = None;
-        match app.surface() {
-            Surface::Scene | Surface::Tags | Surface::Scripts => {
-                let surface = app.surface();
-                let changed = self.previous_surface != Some(surface);
-                let open = map_is_visible(app);
-                let map = app.loaded_map().or_else(|| app.loaded_halo1());
-                let opened = self.previous_surface.is_some() && self.previous_map.as_deref() != map;
-                let focus_tags = surface == Surface::Tags && (changed || reset);
-                let focus_scripts = surface == Surface::Scripts && (changed || reset);
-                let focus_scene = surface == Surface::Scene
-                    && open
-                    && (reset
-                        || opened
-                        || matches!(self.previous_surface, Some(Surface::Tags | Surface::Scripts)));
-                let focus_browser = !open
-                    && !focus_tags
-                    && !focus_scripts
-                    && (reset || (changed && self.previous_surface.is_some()) || opened);
-                let asked = [
-                    (focus_browser, MapTab::Browser),
-                    (focus_scene, MapTab::Scene),
-                    (focus_tags, MapTab::Tags),
-                    (focus_scripts, MapTab::Scripts),
-                ]
-                .into_iter()
-                .find_map(|(focus, tab)| focus.then_some(tab));
-                if let Some(tab) = asked {
-                    self.want_tab = Some((tab, MapTab::TRIES));
+        if map_tabs {
+            let changed = scope_changed || self.previous_surface != Some(surface);
+            let map = app.loaded_map().or_else(|| app.loaded_halo1());
+            let opened = self.previous_surface.is_some() && self.previous_map.as_deref() != map;
+            let asked = match scope {
+                Scope::Disc => (changed || reset).then_some(MapTab::Tags),
+                _ if surface == Surface::Scripts => (changed || reset).then_some(MapTab::Scripts),
+                // A Forge variant in front: the outliner taking the focus
+                // would bring the map's tab forward in its place.
+                _ if surface == Surface::Tags => None,
+                _ if map_is_visible(app) => (changed || reset || opened).then_some(MapTab::Scene),
+                _ => (changed || reset || opened).then_some(MapTab::Browser),
+            };
+            if let Some(tab) = asked {
+                self.want_tab = Some((tab, MapTab::TRIES));
+            }
+        }
+        // A focus request only reaches the dock's tab bar on the next
+        // frame, and only while nothing else takes focus after it: the
+        // windows that appear with a new layout take it, and Dear ImGui
+        // selects the last new tab of a node when its windows first dock.
+        // So the wanted tab is asked for every frame until it shows in a
+        // frame that did not apply a layout. A docked window built in the
+        // frame it is focused runs its contents even behind another tab,
+        // hidden, so "shows" is the window's own Hidden flag, not whether
+        // its contents ran.
+        let want = self.want_tab.map(|(tab, _)| tab);
+        // The Game panel is under the centre of the scopes that edit what
+        // a running game shows.
+        let game = match scope {
+            Scope::Level | Scope::Engine | Scope::Disc => {
+                Some((panels.game.clone(), panels.pending_edits.clone()))
+            }
+            Scope::Project | Scope::Package => None,
+        };
+        match scope {
+            Scope::Project => {
+                self.browser_window(ui, app, gpu, false, &mut actions);
+                self.home_window(ui, app, gpu, &mut actions);
+            }
+            Scope::Level => {
+                if surface == Surface::Textures {
+                    self.textures_windows(ui, app, gpu, &mut actions);
+                } else {
+                    self.browser_window(ui, app, gpu, want == Some(MapTab::Browser), &mut actions);
+                    self.scripts_window(ui, app, want == Some(MapTab::Scripts), &mut actions);
+                    self.outliner_window(ui, app, want == Some(MapTab::Scene), &mut actions);
+                    self.viewport_window(ui, app, gpu, &mut actions);
+                    self.inspector_window(ui, app, gpu, &mut actions);
                 }
-                // A focus request only reaches the dock's tab bar on the next
-                // frame, and only while nothing else takes focus after it:
-                // the windows that appear with a new layout take it, and Dear
-                // ImGui selects the last new tab of a node when its windows
-                // first dock. So the wanted tab is asked for every frame until
-                // it shows in a frame that did not apply a layout. A docked
-                // window built in the frame it is focused runs its contents
-                // even behind another tab, hidden, so "shows" is the window's
-                // own Hidden flag, not whether its contents ran.
-                let want = self.want_tab.map(|(tab, _)| tab);
-                self.browser_window(ui, app, gpu, want == Some(MapTab::Browser), &mut actions);
-                self.outliner_window(ui, app, want == Some(MapTab::Scene), &mut actions);
+                ui.window(&self.keys.playtest).build(|| playtest::draw(ui, app, &mut actions));
+                // A Forge variant is a centre tab of its level.
+                forge_variant::window(ui, app, &mut self.forge_variant, &mut actions);
+            }
+            Scope::Engine => {
+                match surface {
+                    Surface::Variants => self.variant_windows(ui, app, &mut actions),
+                    Surface::Playlists => self.playlist_windows(ui, app, &mut actions),
+                    Surface::UiScreens => self.ui_screen_windows(ui, app, gpu, &mut actions),
+                    Surface::Hud => self.hud_windows(ui, app, gpu, &mut actions),
+                    // A voice in front has no panels but its own.
+                    _ => {}
+                }
+                voices::window(ui, app, &mut self.voices, self.dialogs);
+            }
+            Scope::Disc => {
+                self.browser_window(ui, app, gpu, false, &mut actions);
                 self.tags_window(ui, app, want == Some(MapTab::Tags), &mut actions);
-                self.scripts_window(ui, app, want == Some(MapTab::Scripts), &mut actions);
-                if let Some((tab, tries)) = self.want_tab {
-                    let key = match tab {
-                        MapTab::Browser => &self.keys.browser,
-                        MapTab::Scene => &self.keys.outliner,
-                        MapTab::Tags => &self.keys.tags,
-                        MapTab::Scripts => &self.keys.scripts,
-                    };
-                    let done = layout::shows(key) && !reset;
-                    self.want_tab = (!done && tries > 1).then_some((tab, tries - 1));
-                }
                 self.viewport_window(ui, app, gpu, &mut actions);
                 self.inspector_window(ui, app, gpu, &mut actions);
+                ui.window(&self.keys.bytes).build(|| {
+                    tags::hex(ui, app, &self.tags, &self.fonts, gpu, &mut self.map_list, &mut actions);
+                });
+                // The seam for sound audition until the tag view tabs exist
+                // (docs/editor/rich-editors.md, "One seam for every rich
+                // view"), and the same seam for model poses (that page's
+                // slice M1): centre tabs beside the viewport.
+                sound::window(ui, app, gpu, &mut self.sound);
+                anim::window(ui, app, gpu, &mut self.anim);
             }
-            Surface::Package => {
+            Scope::Package => {
                 self.browser_window(ui, app, gpu, false, &mut actions);
                 package::window(ui, app, &self.keys.package, &mut self.package, &mut self.browser, self.dialogs, &mut actions);
             }
-            Surface::Variants => self.variant_windows(ui, app, &mut actions),
-            Surface::Playlists => self.playlist_windows(ui, app, &mut actions),
-            Surface::UiScreens => self.ui_screen_windows(ui, app, gpu, &mut actions),
-            Surface::Hud => self.hud_windows(ui, app, gpu, &mut actions),
-            Surface::Textures => self.textures_windows(ui, app, gpu, &mut actions),
         }
-        self.play.window(ui, app, &self.keys.game, gpu, &mut self.viewport);
-        self.previous_surface = Some(app.surface());
+        if let Some((tab, tries)) = self.want_tab {
+            let key = match tab {
+                MapTab::Browser => &self.keys.panels(scope).browser,
+                MapTab::Scene => &self.keys.outliner,
+                MapTab::Tags => &self.keys.tags,
+                MapTab::Scripts => &self.keys.scripts,
+            };
+            let done = layout::shows(key) && !reset;
+            self.want_tab = (!done && tries > 1).then_some((tab, tries - 1));
+        }
+        if let Some((game, pending)) = &game {
+            self.play.window(ui, app, game, gpu, &mut self.viewport);
+            self.play.pending_window(ui, app, pending);
+        }
+        self.previous_surface = Some(surface);
+        self.previous_scope = Some(scope);
         self.previous_map = app.loaded_map().or_else(|| app.loaded_halo1()).map(str::to_owned);
-        self.play.pending_window(ui, app, &self.keys.pending_edits);
         self.log_window(ui, app);
         self.problems_window(ui, app, &mut actions);
-        ui.window(&self.keys.playtest).build(|| playtest::draw(ui, app, &mut actions));
-        if app.surface().is_map() {
-            ui.window(&self.keys.bytes).build(|| {
-                tags::hex(ui, app, &self.tags, &self.fonts, gpu, &mut self.map_list, &mut actions);
-            });
-        }
-        // The seam for sound audition until the tag view tabs exist
-        // (docs/editor/rich-editors.md, "One seam for every rich view").
-        sound::window(ui, app, gpu, &mut self.sound);
-        // The same seam for model poses (that page's slice M1).
-        anim::window(ui, app, gpu, &mut self.anim);
-        voices::window(ui, app, &mut self.voices, self.dialogs);
-        forge_variant::window(ui, app, &mut self.forge_variant, &mut actions);
         // The tag workspace's first-start page (a floating window; the
         // shell is another lane's).
         workspace::start_page(ui, app, &mut self.workspace, &self.fonts, self.dialogs);
@@ -304,13 +366,48 @@ impl Studio {
         // After the Map tab: Game in the same frame would take its focus.
         if focus_game && self.want_tab.is_none() {
             self.focus_game = false;
-            ui.set_window_focus(Some("###game"));
+            if let Some((game, _)) = &game {
+                ui.set_window_focus(Some(layout::focus_name(game).as_str()));
+            }
         }
         self.status_bar(ui, app);
         self.browser.create_modal(ui, &mut actions);
         self.modals(ui, app, &mut actions);
         actions.extend(self.palette.draw(ui, app));
         dispatch_actions(app, actions);
+        // After the frame's actions: the scope asked for wins over the
+        // one they left in front.
+        if let Some(asked) = self.asked.take() {
+            scope::run(app, asked);
+        }
+    }
+
+    /// Project's centre: the levels of the open source as cards, as the
+    /// viewport shows them while no level is open. A card opens its
+    /// level, which shows it in Level.
+    fn home_window(
+        &mut self,
+        ui: &Ui,
+        app: &mut App,
+        gpu: &mut Gpu<'_>,
+        actions: &mut Vec<Action>,
+    ) {
+        let fonts = &self.fonts;
+        let dialogs = self.dialogs;
+        let pictures = &mut self.map_list;
+        ui.window(&self.keys.home).build(|| {
+            if app.source().is_some() || app.halo1_source().is_some() {
+                map_list::source_grid(ui, app, pictures, gpu, fonts, actions);
+            } else {
+                theme::empty_card(ui, fonts, "Open a map to get started", || {
+                    if ui.button(format!("{} Open a disc or map...", icon::FOLDER_OPEN))
+                        && dialogs
+                    {
+                        open_source_dialog(actions);
+                    }
+                });
+            }
+        });
     }
 
     fn shortcuts(&mut self, ui: &Ui, app: &App, actions: &mut Vec<Action>) {
@@ -336,6 +433,14 @@ impl Studio {
             return;
         }
         let shift = io.key_shift();
+        // Cmd+1 to Cmd+5: the scopes, in the scope bar's order.
+        if cmd
+            && !shift
+            && !io.key_alt()
+            && let Some(scope) = scope::shortcut(ui)
+        {
+            self.asked = Some(scope::Asked::Scope(scope));
+        }
         if cmd && ui.is_key_pressed(Key::Z) {
             actions.push(if shift { Action::Redo } else { Action::Undo });
         }
@@ -568,18 +673,61 @@ impl Studio {
             }
             menu_action(ui, app, MenuCommand::Overlay, None, app.overlay_shown(), actions);
             ui.separator();
+            // The scopes, as the scope bar has them.
+            for scope in Scope::ALL {
+                if ui.menu_item_enabled_selected_with_shortcut(
+                    scope.title(),
+                    scope::shortcut_text(scope),
+                    scope == self.scope,
+                    true,
+                ) && scope != self.scope
+                {
+                    self.asked = Some(scope::Asked::Scope(scope));
+                }
+            }
+            ui.separator();
+            // What the Preview and Game menus held: submenus here, so the
+            // menu bar is File, Edit, View and Help.
+            if let Some(_m) = ui.begin_menu("Preview") {
+                preview_switch::menu(ui, app, actions);
+            }
+            self.play.menu(ui, app);
+            ui.separator();
             if ui.menu_item("Reset layout") {
                 self.reset_layout = true;
             }
+            ui.set_item_tooltip("Put this scope's panels back where they start");
         }
-        if let Some(_m) = ui.begin_menu("Preview") {
-            preview_switch::menu(ui, app, actions);
+        if let Some(_m) = ui.begin_menu("Help") {
+            if ui.menu_item_with_shortcut("Go to anything...", "Cmd+P") {
+                self.palette.open();
+            }
+            ui.separator();
+            ui.text_disabled("Scopes");
+            for scope in Scope::ALL {
+                ui.text_disabled(format!("  {}  {}", scope::shortcut_text(scope), scope.title()));
+            }
+            ui.separator();
+            ui.text_disabled("Viewport");
+            for line in [
+                "  W E R  move, rotate, scale",
+                "  X  local or world axes",
+                "  F  focus the selection",
+                "  Home  frame the level",
+            ] {
+                ui.text_disabled(line);
+            }
+            ui.separator();
+            ui.text_disabled("Game");
+            for line in ["  F5  play", "  Shift+F5  stop", "  Cmd+Enter  preview in game"] {
+                ui.text_disabled(line);
+            }
         }
-        self.play.menu(ui, app);
     }
 
-    /// The dockspace host between the bar and the status bar. Returns
-    /// whether the default layout was applied this frame.
+    /// The dockspace host between the bar and the status bar: the dock
+    /// tree of the scope shown, laid out as its default the first time it
+    /// shows. Returns whether that layout was applied this frame.
     fn dockspace(&mut self, ui: &Ui) -> bool {
         let vp = ui.main_viewport();
         let (pos, size) = (vp.work_pos(), vp.work_size());
@@ -595,7 +743,16 @@ impl Studio {
         let rounding = ui.push_style_var(StyleVar::WindowRounding(0.0));
         let border = ui.push_style_var(StyleVar::WindowBorderSize(0.0));
         let padding = ui.push_style_var(StyleVar::WindowPadding([4.0, 4.0]));
-        let root = ui.get_id("studio-dockspace");
+        let scope = self.scope;
+        let root = ui.get_id(layout::dock_name(scope));
+        // The other scopes' dock trees that exist: kept alive, hidden,
+        // with their windows docked where they were left.
+        let others: Vec<_> = Scope::ALL
+            .into_iter()
+            .filter(|&other| other != scope)
+            .map(|other| ui.get_id(layout::dock_name(other)))
+            .filter(|id| layout::has_dock_node(id.raw()))
+            .collect();
         let reset = std::mem::take(&mut self.reset_layout);
         let apply = if reset {
             DockLayoutApply::Replace
@@ -603,19 +760,27 @@ impl Studio {
             DockLayoutApply::IfMissing
         };
         let fresh = !layout::has_dock_node(root.raw());
-        if self.previous_surface.is_none() && !fresh && apply == DockLayoutApply::IfMissing {
-            self.keys.seed_saved_layout();
-        }
-        let layout = &self.layout;
+        let layout = &self.layouts[scope.index()];
         let mut result = Ok(root);
         ui.window("##dock-host")
             .flags(flags)
-            .position([pos[0], pos[1] + theme::BAR], Condition::Always)
+            .position([pos[0], pos[1] + bar::HEIGHT], Condition::Always)
             .size(
-                [size[0], (size[1] - theme::BAR - theme::STATUS_BAR).max(1.0)],
+                [size[0], (size[1] - bar::HEIGHT - theme::STATUS_BAR).max(1.0)],
                 Condition::Always,
             )
             .build(|| {
+                for other in others.iter().copied() {
+                    if let Err(e) = ui
+                        .dockspace()
+                        .root_id(other)
+                        .current_window(ui.content_region_avail())
+                        .flags(DockNodeFlags::KEEP_ALIVE_ONLY)
+                        .build()
+                    {
+                        eprintln!("dockspace: {e}");
+                    }
+                }
                 result = ui
                     .dockspace()
                     .root_id(root)
@@ -855,7 +1020,8 @@ impl Studio {
         let mut pictures = std::mem::take(&mut self.map_list);
         // A new link view (Where used, Show edits) brings the panel forward.
         let focus = st.take_browse(app.browse.serial) || focus;
-        ui.window(&self.keys.browser).focused(focus).build(|| {
+        let key = self.keys.panels(self.scope).browser.clone();
+        ui.window(&key).focused(focus).build(|| {
             if ui.button(format!("{} Open...", icon::FOLDER_OPEN)) {
                 self.open_source_dialog(actions);
             }
@@ -1036,7 +1202,8 @@ impl Studio {
         let play = &mut self.play;
         let fonts = &self.fonts;
         let dialogs = self.dialogs;
-        ui.window(&self.keys.viewport)
+        let key = self.keys.panels(self.scope).viewport.clone();
+        ui.window(&key)
             .flags(WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE)
             .build(|| {
                 doc_header::draw(ui, app, actions, &mut self.browser);
@@ -1083,7 +1250,7 @@ impl Studio {
     ) {
         let mut state = std::mem::take(&mut self.inspector);
         // The closure borrows the whole shell, so the key is its own value.
-        let key = self.keys.inspector.clone();
+        let key = self.keys.panels(self.scope).inspector.clone();
         ui.window(&key).build(|| {
             let link = self.play.play.displayed_link(app);
             if matches!(
@@ -1126,7 +1293,8 @@ impl Studio {
     }
 
     fn log_window(&mut self, ui: &Ui, app: &App) {
-        ui.window(&self.keys.log).build(|| {
+        let key = self.keys.panels(self.scope).log.clone();
+        ui.window(&key).build(|| {
             theme::panel_body(ui, "##log-lines", || {
                 for line in app.log() {
                     let (color, mark) = match &line.status {
@@ -1152,12 +1320,14 @@ impl Studio {
     fn problems_window(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         if let Some(asset) = app.problems.reveal.take() {
             self.browser.reveal(&asset);
-            ui.set_window_focus(Some("###browser"));
+            let browser = layout::focus_name(&self.keys.panels(self.scope).browser);
+            ui.set_window_focus(Some(browser.as_str()));
         }
         let mut st = std::mem::take(&mut self.problems);
         let focus = st.focus > 0;
         st.focus = st.focus.saturating_sub(1);
-        ui.window(&self.keys.problems).focused(focus).build(|| {
+        let key = self.keys.panels(self.scope).problems.clone();
+        ui.window(&key).focused(focus).build(|| {
             problems::draw(ui, app, &mut st, actions);
         });
         self.problems = st;
