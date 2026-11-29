@@ -15,6 +15,7 @@ pub mod sim_lights;
 pub mod sim_projectile;
 pub mod sim_biped;
 pub mod sim_biped_leaves;
+pub mod sim_creature;
 pub mod sim_units;
 pub mod sim_object_writers;
 pub mod sim_sound;
