@@ -3,36 +3,36 @@
 //! gather, one kernel call and one scatter (docs/engine/markers.md;
 //! phase 1c of docs/engine/sim-rewrite.md).
 //!
-//! The register-level port (`sim_native::marker`) stays the vehicle: it
-//! takes the entry, resolves the parent chain in guest code and reads the
-//! model. At the point it would call `1d8f50` — the render model's tag
-//! handle in `ecx`, the name in `edi`, the node array in `esi`, the node
-//! matrices in `ebp`, the output in `ebx`, the mirror flag at
-//! `[esp + 0xc]` and the capacity at `[esp + 0x20]` — [`run`] gathers the
-//! group table, the instances, the name-filter window and the matrices,
-//! lets the kernel build every record in Rust, and writes what `1d8f50`
-//! writes: the `0x70`-byte records and the count in `eax`. The stack is
-//! left as the guest call leaves it (the six pushed arguments and the
-//! callee's frame are dead bytes below `esp`), the execution continues at
-//! `b8ded`, and everything the family writes below the arguments stays
-//! unwritten: nothing outside it reads those bytes.
+//! The register-level port (`sim_native::marker`) is the whole of
+//! `b8d30`: it takes the entry, resolves the parent chain (`b8ca0`, with
+//! the attached test `10cf50`) in Rust and reads the model. At the point
+//! `b8d30` calls `1d8f50` -- the render model's tag handle in `ecx`, the
+//! name in `edi`, the node array in `esi`, the node matrices in `ebp`,
+//! the output in `ebx`, the mirror flag at `[esp + 0xc]` and the capacity
+//! at `[esp + 0x20]` -- [`run`] gathers the group table, the instances,
+//! the name-filter window and the matrices, lets the kernel build every
+//! record in Rust, and writes what `1d8f50` writes: the `0x70`-byte
+//! records and the count in `eax`. The port then runs `b8ded` onward
+//! itself (the count test, the root-marker fill when the count is zero,
+//! the epilogue), so no guest body of the family runs: `b8d30`, `b8ca0`,
+//! `1d8f00` and `1d8f50` are left out of the lift. Everything the family
+//! writes below the arguments stays unwritten: nothing outside it reads
+//! those bytes.
 //!
 //! It declines before writing anything, and the port panics with
-//! `anim marker: <reason>` (no guest call runs) when MXCSR is not masked, nearest and PE-sticky, when the kernel
-//! leaves the fast path, when the model has more groups than the port's
-//! scan bound without a match, when the group has more instances than
-//! the kernel gathers, when a read faults, or when the output overlaps a
-//! range it reads.
+//! `anim marker: <reason>` when MXCSR is not masked, nearest and
+//! PE-sticky, when the kernel leaves the fast path, when the model has
+//! more groups than the port's scan bound without a match, when the group
+//! has more instances than the kernel gathers, when a read faults, or
+//! when the output overlaps a range it reads.
 use crate::function_eval::constant::{ONE, SMALL};
 use guest_layout::points::TAG_ENTRIES;
 use crate::sim_native::Memory;
 use ::sim_anim::markers::{self, Constants, Marker};
-use runtime::{CpuAbi, GuestFault, TransferAbi};
+use runtime::{CpuAbi, GuestFault};
 use sim_core::math::NodeMatrix;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 
-/// Where `b8d30` continues after `1d8f50` returns.
-pub const AFTER_MARKERS: u32 = 0x000b_8ded;
 /// The port's group-scan bound: past it the lifted loop resumes.
 pub const GROUPS_MAX: usize = 256;
 /// The largest instance count the kernel gathers.
@@ -47,18 +47,6 @@ const GROUP_BYTES: u32 = 12;
 /// The slots `b8d30`'s frame holds at the call.
 const MIRROR_SLOT: u32 = 0xc;
 const CAPACITY_SLOT: u32 = 0x20;
-
-static ENABLED: AtomicBool = AtomicBool::new(true);
-
-/// On by default: the kernel runs wherever the marker port runs. Off
-/// leaves the register-level path, the tests' reference.
-pub fn set_enabled(on: bool) {
-    ENABLED.store(on, Ordering::Relaxed);
-}
-
-pub fn enabled() -> bool {
-    ENABLED.load(Ordering::Relaxed)
-}
 
 /// Why the kernel declined the call; the port panics with it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -235,7 +223,8 @@ fn group_table(g: &impl Memory, tags: u32, handle: u32, name: u32) -> Step<Optio
     Ok(Some((count as u32, array)))
 }
 
-fn scatter(c: &mut CpuAbi, g: &mut impl Memory, p: &Plan) -> Result<TransferAbi, GuestFault> {
+/// Write the records and the count `1d8f50` returns; the count.
+fn scatter(c: &mut CpuAbi, g: &mut impl Memory, p: &Plan) -> Result<u32, GuestFault> {
     for (n, m) in p.records.iter().enumerate() {
         g.write_bytes(
             p.out.wrapping_add(markers::MARKER_BYTES as u32 * n as u32),
@@ -247,25 +236,22 @@ fn scatter(c: &mut CpuAbi, g: &mut impl Memory, p: &Plan) -> Result<TransferAbi,
     c.mxcsr = p.mxcsr;
     NATIVE.fetch_add(1, Ordering::Relaxed);
     WRITTEN.fetch_add(p.records.len() as u64, Ordering::Relaxed);
-    Ok(TransferAbi::resume(AFTER_MARKERS))
+    Ok(c.eax)
 }
 
-/// The marker fill, entered where the port would call `1d8f50`.
-/// `Ok(None)`: the kernel is switched off; the port makes the guest call.
-/// A decline panics `anim marker: <reason>`.
-pub fn run(c: &mut CpuAbi, g: &mut impl Memory) -> Result<Option<TransferAbi>, GuestFault> {
-    if !enabled() {
-        return Ok(None);
-    }
+/// The marker fill, entered where `b8d30` calls `1d8f50`: the count of
+/// records written, which is also in `eax`. A decline panics `anim marker:
+/// <reason>`.
+pub fn run(c: &mut CpuAbi, g: &mut impl Memory) -> Result<u32, GuestFault> {
     match fill(c, g)? {
-        Ok(transfer) => Ok(Some(transfer)),
+        Ok(count) => Ok(count),
         Err(why) => unimplemented!("anim marker: {}", why.name()),
     }
 }
 
-/// [`run`] without the switch: the gather, the kernel call and the
+/// [`run`] without the panic: the gather, the kernel call and the
 /// scatter. `Ok(Err(why))`: declined, nothing written.
-pub fn fill(c: &mut CpuAbi, g: &mut impl Memory) -> Result<Result<TransferAbi, Decline>, GuestFault> {
+pub fn fill(c: &mut CpuAbi, g: &mut impl Memory) -> Result<Result<u32, Decline>, GuestFault> {
     match plan(c, g) {
         Ok(plan) => scatter(c, g, &plan).map(Ok),
         Err(why) => Ok(Err(why)),

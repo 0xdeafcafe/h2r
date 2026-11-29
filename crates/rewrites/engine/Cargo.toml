@@ -84,8 +84,8 @@ lifted = { path = "../../runtime/lifted" }
 name = "it"
 path = "tests/it.rs"
 
-# Its own binary: it flips the marker kernel's process-global switch on,
-# which `sim_native_differential`'s stubbed marker cases need off.
+# Its own binary: the whole of `b8d30` against the lifted guest, with no
+# stubbed callee; it reads the marker kernel's process-global counter.
 [[test]]
 name = "marker_differential"
 path = "tests/marker_differential.rs"
