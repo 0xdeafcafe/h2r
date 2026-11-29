@@ -45,6 +45,7 @@ fn view(kind: ViewKind, camera: Camera, instances: Range<u32>, lights: Range<u32
         decal_remainder: 0,
         effects: Default::default(),
         fog: None,
+        view_fog: None,
         water: None,
         water_composite: None,
         ocean: None,

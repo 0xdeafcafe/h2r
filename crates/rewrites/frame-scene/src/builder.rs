@@ -227,6 +227,7 @@ impl SceneBuilder {
             decal_remainder: 0,
             effects: Default::default(),
             fog: None,
+            view_fog: None,
             water: None,
             water_composite: None,
             ocean: None,
@@ -321,6 +322,14 @@ impl SceneBuilder {
     pub fn set_structure_parameters(&mut self, parameters: crate::StructureParameters) -> Result<(), BuildError> {
         let (scene, open) = self.open_mut()?;
         scene.views[open].structure_parameters = Some(parameters);
+        Ok(())
+    }
+
+    /// The open view's fog block words, which its `c[12..17]` are made
+    /// from ([`crate::ViewFog`]).
+    pub fn set_view_fog(&mut self, fog: crate::ViewFog) -> Result<(), BuildError> {
+        let (scene, open) = self.open_mut()?;
+        scene.views[open].view_fog = Some(fog);
         Ok(())
     }
 

@@ -544,3 +544,67 @@ fn decal_texture_groups_last_while_draws_use_them() {
     cache.begin_frame(60 + keep + 1);
     assert_eq!(cache.held(), native_render::texture_groups::Held::default());
 }
+
+/// The game view's `c[12..17]` as the frame graph makes them for view 0:
+/// a scene of one game view at the origin looking up `z`, with `fog`.
+fn view_fog_constants(fog: frame_scene::ViewFog) -> [[f32; 4]; 6] {
+    use frame_scene::{RenderCamera, SceneBuilder, SceneId, Stamp, ViewKey, ViewKind};
+    let camera = RenderCamera {
+        position: [0.; 3],
+        forward: [0., 0., 1.],
+        up: [0., 1., 0.],
+        fov: 1.,
+        projection_xy: None,
+        viewport: [0, 0, SIZE as i16, SIZE as i16],
+        near: 0.0625,
+        far: 1024.,
+    };
+    let mut b = SceneBuilder::default();
+    b.begin(SceneId::default());
+    b.open_view(ViewKey { kind: ViewKind::Game, player: 0, view: 0 }, camera).unwrap();
+    b.set_view_fog(fog).unwrap();
+    let scene = b.seal(Stamp::default()).unwrap();
+    native_render::frame_graph::Cameras::of(&scene, None)
+        .fog_constants(0)
+        .expect("the view's fog block")
+}
+
+/// Engine vertex shader 3 reads the fog ramp `c[12].x` (01b_spacestation):
+/// a program that does is refused on a camera alone, given on a game
+/// view, compiles, and draws the ramp the view's fog block makes.
+#[test]
+fn a_program_reading_the_fog_ramp_draws_the_game_views_c12() {
+    use native_render::program::{CAMERA_GIVEN, GAME_VIEW_GIVEN, ungiven_view_read};
+    let mut prepared = decal(4., [0., 0., 0.], false);
+    prepared.shader.microcode = program(&[
+        Inst::mac(vsh::MacOp::Mov, Some(O::v(0)), None, None).to_out(false, vsh::OutReg::Pos, 15),
+        Inst::mac(vsh::MacOp::Dp4, Some(O::v(0)), Some(O::c(12)), None).to_out(false, vsh::OutReg::D0, 15),
+    ]);
+    let code = &prepared.shader.microcode;
+    assert_eq!(
+        ungiven_view_read(code, &CAMERA_GIVEN).as_deref(),
+        Some("vertex program reads c[12].x, which the view does not give")
+    );
+    assert_eq!(ungiven_view_read(code, &GAME_VIEW_GIVEN), None);
+    let Ok(ctx) = gfx::GfxContext::headless() else {
+        eprintln!("no GPU adapter; skipped");
+        return;
+    };
+    let mut cache = DecalCache::default();
+    let pool = gfx::ring::UploadPool::default();
+    let i = ((32 * SIZE + 10) * 4) as usize;
+    // The decal's depth is 0.5: a near ramp over [0, 0.5] is 1 there, one
+    // over [0.5, 1] is 0.
+    for (near, red) in [([0., 0.5], 255), ([0.5, 1.], 0)] {
+        let fog = view_fog_constants(frame_scene::ViewFog {
+            near,
+            ..Default::default()
+        });
+        prepared.shader.vertex.constants[12..18].copy_from_slice(&fog);
+        let scene = [(prepared.clone(), None)];
+        for packets in [false, true] {
+            let pixels = frame(&ctx, &mut cache, &pool, &scene, packets, TargetCopy::Display);
+            assert_eq!(pixels[i], red, "near {near:?}");
+        }
+    }
+}

@@ -99,6 +99,19 @@ The attribute list at `0x0043f7b9` binds 16 bytes per vertex: a float3 position 
 
 The vertex program is engine slot 3, selected at `0x00043fe8`. The table at `[[0x00485a80]+0x5c]` gives its shader datum; the resolved shader record's `+0x10` is the microcode and the signed shift of `+0x0c` by 4 its start slot. Admission consumes D3D's resolved copy of that program and its complete constants, never a fixed projection.
 
+The program reads view constants only. On 01b_spacestation it reads `c[12].x`, the near fog ramp the view setup uploads (`0x00025a10`, [native-world.md](native-world.md#what-a-world-pass-reads)). The native stage takes the game view's block from the frame graph: the camera's rows, viewport and packing scale, and `c[12..17]` made from the view's fog block with the camera as drawn (`frame_scene::ViewFog`, `program::GAME_VIEW_GIVEN`). `MapData::load` refuses a program that reads any other view component, and a game view with no fog block is a named panic.
+
+| Register | What `0x00025a10` puts there (`p` camera position, `f` forward, `d = p·f`) |
+|---|---|
+| `c[12]` | near ramp: `f / (end - start)`, `w = -(start + d) / (end - start)`, block `+0x2c`, `+0x30` |
+| `c[13]` | the block's plane `+0xf4..+0x100` over `+0xb4`, `xyz` negated |
+| `c[14]` | a third ramp: `f / +0xb0`, `w = -(+0x110 + d) / +0xb0` |
+| `c[15]` | `clamp(-+0x108 / +0xb4, 0, 1)`, 0, `+0x28`, `+0xac` |
+| `c[16]` | far ramp, block `+0x44`, `+0x48` |
+| `c[17]` | `+0x40`, 0, 0, 0 |
+
+Every divisor is at least `1e-4` (`[0x0045dbdc]`).
+
 ### Effective render state
 
 `0x00043a40` sets RGB-only colour writes (`0x00010101`), disables alpha test,

@@ -303,6 +303,13 @@ pub(crate) fn game_record(mem: &dyn GuestMemory, key: ViewKey, camera: Camera,
                 why => panic!("one_frame: view {} BSP visibility: {}", key.view, why),
             });
         step.builder.open_view(key, camera).expect("one_frame: open game view");
+        // The view setup's fog ramps (`0x00025a10`): the context's block,
+        // which `environment` wrote for this view.
+        let fog = scene_extract::layout::camera::view_fog(&m)
+            .unwrap_or_else(|| panic!("one_frame: view {} fog block does not read", key.view));
+        step.builder
+            .set_view_fog(fog)
+            .expect("one_frame: game view fog");
         let casters = scene_extract::layout::nearby_casters::extract(&m, &camera);
         step.builder.add_nearby_casters(casters).expect("one_frame: nearby shadow casters");
         step.builder.set_clusters(visible.clusters.iter().copied()).expect("one_frame: game view clusters");
@@ -369,6 +376,15 @@ pub(crate) fn open_kind(mem: &dyn GuestMemory, kind: ViewKind) -> Option<View> {
             if step.builder.open_view(key, camera).is_err() {
                 REFUSED.fetch_add(1, Ordering::Relaxed);
                 return None;
+            }
+            // A game view opened here takes the fog block when it reads;
+            // a stage that reads `c[12..17]` names a view without one.
+            if kind == ViewKind::Game
+                && let Some(fog) = scene_extract::layout::camera::view_fog(&m)
+            {
+                step.builder
+                    .set_view_fog(fog)
+                    .expect("one_frame: game view fog");
             }
             VIEWS.fetch_add(1, Ordering::Relaxed);
             step.based = false;
