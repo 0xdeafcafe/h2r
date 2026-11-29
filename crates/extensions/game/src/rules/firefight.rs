@@ -6,7 +6,8 @@
 //! with the definition's tuning and tables as a generated module
 //! (`::firefight::script::load`). [`FirefightHost`] owns that VM; the
 //! Firefight feature's host log (`crate::firefight::host`) steps it each
-//! tick and applies the commands it returns.
+//! tick and applies the commands it returns ([`FirefightHost::step`] reads
+//! the game as a [`GameState`]).
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -150,7 +151,7 @@ pub struct GameState {
     /// Actors killed this tick (`SimEvent::ActorKilled`), in event order.
     pub kills: Vec<Kill>,
     /// Players killed by players this tick, in event order. Only a kill
-    /// across the two teams scores ([`crate::Scoring::player_kill`]).
+    /// across the two teams scores ([`::firefight::Scoring::player_kill`]).
     pub player_kills: Vec<PlayerKill>,
     /// The kit's drop ship and the zones it can fly to.
     pub ship: ShipSeen,
