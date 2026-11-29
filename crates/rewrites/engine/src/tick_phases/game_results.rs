@@ -568,7 +568,11 @@ pub(crate) mod tests {
             (1, 0, 1)
         );
         assert_eq!(g.u8(TEAMS_MARKED).unwrap(), 1);
-        assert_eq!(g.u8(PLAYER_ROWS).unwrap(), 0xff);
+        // Step 4 writes 0xff to the row's byte 0, which is also the player's
+        // machine row (`block + 0x385`): step 6 then overwrites it. Players
+        // 0 and 3 find no row and take the first two free ones.
+        assert_eq!(g.u8(PLAYER_ROWS).unwrap(), 0);
+        assert_eq!(g.u8(PLAYER_ROWS + 0xa4 * 3).unwrap(), 1);
         assert_eq!(g.u8(PLAYER_ROWS + 0xf).unwrap(), 0xa0);
         assert_eq!(
             g.u8(PLAYER_ROWS + 0xa4 * 3 + 0x8b).unwrap(),
