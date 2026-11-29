@@ -11,7 +11,7 @@
 //! | the factors `[0x004b99dc]`, `[0x004b99e0]`, the slide and the fade-out alpha (`0x00028c0f`..`0x00028cf7`) | [`Look::new`] |
 //! | the background and the sweep, `0x0002a8d0` | [`sprite`] items over [`sprite_words`] |
 //! | the three rings, `0x00029b00` | [`ring`] items over [`ring_words`] |
-//! | the logo, `0x0002a8d0` in its alpha form | [`sprite`] over [`logo_words`] |
+//! | the wordmark, `0x0002a8d0` in its alpha form | [`wordmark`] with the moving sweep sampled inside the letters |
 //! | the scrolling bands, `0x0002a2f0` | [`strip`] items over [`strip_words`] |
 //! | the end (`0x00029002`..`0x00029060`) | [`finish`]: the state words zeroed |
 //!
@@ -21,7 +21,8 @@
 //! guest draws the background, the rings and the sweep into an offscreen
 //! target and composites it with the fans at `0x00034420` (setups
 //! `0x00029080`, `0x000296c0`, `0x00029370`); those fans are not ported:
-//! the items draw straight over the frame in the guest's call order. A
+//! the items draw straight over the frame. The wordmark samples the
+//! light directly in its overlay material. A
 //! bitmap the guest's screen record does not name, or one not loaded, is a
 //! named gap ([`crate::gap`]): that draw is nothing.
 
@@ -432,6 +433,28 @@ fn sprite(
     )
 }
 
+/// The filled wordmark is image 0 at `screen + 0x3c`. The direct
+/// overlay samples the sweep in canvas space and the lettering in local
+/// UV space. Its alpha masks the light, including the holes in letters.
+fn wordmark(list: &mut Overlay, art: &Art, sweep: Option<&Art>, slide: f32, opacity: f32) -> Result<(), OverlayError> {
+    let Some(sweep) = sweep else {
+        return sprite(list, art, None, None, LOGO_OFFSET, logo_words(opacity), (ONE, INV_SRC_ALPHA));
+    };
+    let size = art.size(0);
+    let (src, dest) = sprite_rects(size, None, None, LOGO_OFFSET);
+    let corners = rect_corners(dest);
+    let width = sweep.size(0)[0];
+    let light_uv = corners.map(|[x, _]| [(slide + x) / width, 0.5]);
+    push(list, Draw {
+        words: native_render::overlay::lit_bitmap_words((pack_alpha(opacity) >> 24) as u8),
+        stages: [Some(art.texture(0)), Some(sweep.texture(0)), None, None],
+        corners,
+        uv: [window_uv(src, size), light_uv, [[0.0; 2]; 4], [[0.0; 2]; 4]],
+        blend: (ONE, INV_SRC_ALPHA),
+        wrap: false,
+    })
+}
+
 /// A ring (`0x00029b00`): the rings' image 0 and image 1 over one quad
 /// centred on the canvas, each turned by its own angle.
 fn ring_item(list: &mut Overlay, art: &Art, r: &Ring) -> Result<(), OverlayError> {
@@ -493,6 +516,10 @@ impl Frame {
 /// rings, the sweep, the logo and the bands (`0x000289e0`). A bitmap that
 /// is not there leaves its draws out.
 pub fn plan(frame: &Frame, art: &Bitmaps) -> Result<Overlay, OverlayError> {
+    art_plan(frame, art, frame.look.slide, frame.look.keep)
+}
+
+fn art_plan(frame: &Frame, art: &Bitmaps, wordmark_slide: f32, wordmark_opacity: f32) -> Result<Overlay, OverlayError> {
     let mut list = Overlay::new(CANVAS);
     let look = &frame.look;
     let full = [0.0, 640.0, 0.0, 480.0];
@@ -511,9 +538,9 @@ pub fn plan(frame: &Frame, art: &Bitmaps) -> Result<Overlay, OverlayError> {
         sprite(&mut list, a, Some(slid), Some(full), 0, sprite_words(1.0, frame.tint, true, look), (DEST_COLOR, ZERO))?;
     }
     if let Some(a) = &art.logo
-        && look.keep > 0.0
+        && wordmark_opacity > 0.0
     {
-        sprite(&mut list, a, None, None, LOGO_OFFSET, logo_words(look.keep), (ONE, INV_SRC_ALPHA))?;
+        wordmark(&mut list, a, art.sweep.as_ref(), wordmark_slide, wordmark_opacity)?;
     }
     if let Some(a) = &art.strips
         && look.keep > 0.0
@@ -550,7 +577,14 @@ pub fn copy_plan(
     tint: [f32; 3],
 ) -> Result<Overlay, OverlayError> {
     let frame = advance(inputs, timers, tint);
-    let mut list = plan(&frame, art)?;
+    // A copy can wait at one percentage or finish before the resident
+    // sets do. Keep the wordmark up to the handoff. Move the same light
+    // ramp at the fastest ticker's UV rate while progress is stationary.
+    let elapsed = (inputs.now - inputs.start).max(0.0);
+    let slide = art.sweep.as_ref().map_or(frame.look.slide, |sweep| {
+        (frame.look.slide - elapsed * sweep.size(0)[0] * BANDS[3].1).rem_euclid(CANVAS[0] as f32)
+    });
+    let mut list = art_plan(&frame, art, slide, 1.0)?;
     if !title.is_empty() {
         // Font 3 and centred justification are the progress callback's
         // selections at 0x22344e and 0x223430.
@@ -607,6 +641,14 @@ fn note(ui: Ui) {
     };
     bump(slot);
     ui.count();
+}
+
+/// Count the overlay after its assets and draw list reach the frame.
+pub fn note_placed(items: usize) {
+    note(Ui::OverlayLoadingQuads);
+    for _ in 0..items {
+        note(Ui::LoadingQuadsPlaced);
+    }
 }
 
 /// The outside view ran (`one_frame::menu::outside`): counted, said once.
@@ -715,11 +757,11 @@ pub fn active(mem: &dyn GuestMemory) -> Result<bool, MemFault> {
 /// view, even while its rasterizer record is unavailable. Completing a
 /// timed fade releases the view in the same frame.
 pub fn draw(mem: &mut dyn GuestMemory) -> Result<bool, MemFault> {
-    once(&DRAW_SAID, "loading: draw active");
     if !active(mem)? {
         note(Ui::LoadingSkippedInactive);
         return Ok(false);
     }
+    once(&DRAW_SAID, "loading: draw active");
     note(Ui::LoadingFrames);
     let screen = mem.u32(SCREEN)?;
     if screen == 0 {
@@ -762,8 +804,7 @@ fn draw_art(mem: &mut dyn GuestMemory, screen: u32) -> Result<(), MemFault> {
         Ok(list) if !list.is_empty() => {
             let items = list.items.len();
             if super::screen_draw::try_place_part(mem, list, "loading screen") {
-                note(Ui::OverlayLoadingQuads);
-                (0..items).for_each(|_| note(Ui::LoadingQuadsPlaced));
+                note_placed(items);
             } else {
                 note(Ui::LoadingSkippedUnplaced);
             }

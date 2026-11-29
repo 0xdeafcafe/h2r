@@ -162,5 +162,10 @@ pub(crate) fn draw(
         render_bridge::gap::once("loading: copy frame has no open scene overlay");
         return false;
     }
-    super::place_with(mem, part, assets, true)
+    let items = part.items.len();
+    let placed = super::place_with(mem, part, assets, true);
+    if placed {
+        loading::note_placed(items);
+    }
+    placed
 }
