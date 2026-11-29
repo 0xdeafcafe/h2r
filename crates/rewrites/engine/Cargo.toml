@@ -34,6 +34,8 @@ sim-objects.workspace = true
 # tick table's store sets and the World rows' borrow (docs/engine/sim-world-design.md).
 sim-ai.workspace = true
 sim-game.workspace = true
+# The game limits (`rules::Limits`) the game seam reads the engine globals by.
+rules.workspace = true
 sim-players.workspace = true
 # The HaloScript builtins with Rust bodies: src/hs_runtime/host.rs gives their
 # area traits to guest memory (docs/engine/hs_vm.md, "Builtins in Rust").

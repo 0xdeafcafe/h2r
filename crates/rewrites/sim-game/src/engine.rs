@@ -11,12 +11,8 @@
 //! The retail layout appears only at the engine's seam
 //! (`engine::game_seam::engine`); this module reads no guest memory.
 
+use rules::Limits;
 use sim_world::{Reader, Record, RestoreError, Writer};
-
-/// Players a game holds (the unit table's length).
-pub const PLAYERS: usize = 16;
-/// Teams a game scores.
-pub const TEAMS: usize = 8;
 
 /// The words of `G` the rounds read and write.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -28,7 +24,7 @@ pub struct State {
     /// `G+0x24`: the game object, `-1` for none.
     pub object: u32,
     /// `G+0x2c + 4 * player`: each player's unit, `-1` for none.
-    pub units: [u32; PLAYERS],
+    pub units: [u32; Limits::RETAIL.players],
     /// `(i16) G+0x6c`: the round state (1 play, 2 and 3 between rounds).
     pub state: i16,
     /// `(i16) G+0x6e`: the round number.
@@ -36,7 +32,7 @@ pub struct State {
     /// `G+0x70`: the game's tick when the round began.
     pub played: u32,
     /// `(i16) G+0x304+0x1c4 + 18 * team`: each team's score.
-    pub scores: [i16; TEAMS],
+    pub scores: [i16; Limits::RETAIL.teams],
     /// `G+0xc00`: ticks left in the round state's countdown.
     pub countdown: u32,
     /// `G+0xc04`: the state the round is moving to.
@@ -55,11 +51,11 @@ impl Default for State {
             flags: 0,
             teams: 0,
             object: u32::MAX,
-            units: [u32::MAX; PLAYERS],
+            units: [u32::MAX; Limits::RETAIL.players],
             state: 0,
             round: 0,
             played: 0,
-            scores: [0; TEAMS],
+            scores: [0; Limits::RETAIL.teams],
             countdown: 0,
             next: 0,
             ended: 0,
@@ -168,7 +164,7 @@ pub const RESULTS_BLOCK: u32 = 0x304;
 impl State {
     /// `0x161e60`: whether `team` plays.
     pub fn team_present(&self, e: &Env, team: i32) -> bool {
-        if e.engine == 0 || !e.teams_on || !(0..TEAMS as i32).contains(&team) {
+        if e.engine == 0 || !e.teams_on || !(0..Limits::RETAIL.teams as i32).contains(&team) {
             return false;
         }
         u32::from(self.teams) & (1 << team) != 0

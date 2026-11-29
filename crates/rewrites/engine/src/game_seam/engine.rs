@@ -25,7 +25,8 @@ use std::sync::Mutex;
 
 use guest_layout::memory::{GuestMemory, MemFault};
 use sim_game::GameState;
-use sim_game::engine::{Env, PLAYERS, State, TEAMS};
+use rules::Limits;
+use sim_game::engine::{Env, State};
 
 /// The row's guest entry: the engine's update (row 6).
 pub const ENTRY: u32 = 0x0015_c150;
@@ -90,10 +91,10 @@ pub fn read(m: &dyn GuestMemory) -> Result<State, MemFault> {
         quiet: m.u8(QUIET)?,
         ..State::default()
     };
-    for (p, unit) in s.units.iter_mut().enumerate().take(PLAYERS) {
+    for (p, unit) in s.units.iter_mut().enumerate().take(Limits::RETAIL.players) {
         *unit = m.u32(g.wrapping_add(UNITS + 4 * p as u32))?;
     }
-    for (t, score) in s.scores.iter_mut().enumerate().take(TEAMS) {
+    for (t, score) in s.scores.iter_mut().enumerate().take(Limits::RETAIL.teams) {
         *score = m.u16(g.wrapping_add(SCORES + SCORE * t as u32))? as i16;
     }
     Ok(s)

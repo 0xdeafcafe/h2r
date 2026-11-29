@@ -45,6 +45,7 @@ workspace_library(
     deps = [
         "//crates/formats/hs:hs",
         "//crates/formats/mopp:mopp",
+        "//crates/formats/rules:rules",
         "//crates/hooking/guest-layout:guest-layout",
         "//crates/recompiler/simd:simd",
         "//crates/recompiler/x87:x87",
@@ -79,6 +80,7 @@ workspace_test(
     deps = [
         "//crates/formats/hs:hs",
         "//crates/formats/mopp:mopp",
+        "//crates/formats/rules:rules",
         "//crates/formats/xbe:xbe",
         "//crates/hooking/guest-layout:guest-layout",
         "//crates/recompiler/simd:simd",
@@ -115,6 +117,7 @@ workspace_test(
     deps = [
         "//crates/formats/hs:hs",
         "//crates/formats/mopp:mopp",
+        "//crates/formats/rules:rules",
         "//crates/formats/xbe:xbe",
         "//crates/hooking/guest-layout:guest-layout",
         "//crates/recompiler/simd:simd",
@@ -152,6 +155,7 @@ workspace_test(
     deps = [
         "//crates/formats/hs:hs",
         "//crates/formats/mopp:mopp",
+        "//crates/formats/rules:rules",
         "//crates/formats/xbe:xbe",
         "//crates/hooking/guest-layout:guest-layout",
         "//crates/recompiler/simd:simd",
