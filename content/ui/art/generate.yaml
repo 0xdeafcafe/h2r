@@ -124,7 +124,7 @@ jobs:
   # both already, and a plain line drawing holds each place until then.
   - id: picture-video
     title: Video picture
-    uses: "Settings list (screen 19), Video row's pane, and the Video screen: settings image 1 (Game Variants' picture) -> settings image 2"
+    uses: "Settings list (screen 19), Video row's pane, and the Video screen: settings image 1 (Game Variants' picture) -> settings image 3"
     bitmap: 'ui\screens\game_shell\settings_screen\settings'
     image: new
     like: 1
@@ -134,7 +134,7 @@ jobs:
     review: {note: "Sits where Game Variants' picture sits: same weight of line and same place in the frame as settings image 1. Pale blue lines on transparent, nothing filled."}
   - id: picture-voice
     title: Voice picture
-    uses: "Settings list (screen 19), Voice row's pane: settings image 1 (Game Variants' picture) -> settings image 3"
+    uses: "Settings list (screen 19), Voice row's pane: settings image 1 (Game Variants' picture) -> settings image 4"
     bitmap: 'ui\screens\game_shell\settings_screen\settings'
     image: new
     like: 1

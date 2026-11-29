@@ -5,9 +5,10 @@
 //!
 //! Every row is render-only: `Scope::View`, `Tier::User`, `Apply::Live`,
 //! default Retail (or Off). Its variable is its lock, as LOD Distance's
-//! is. The page that shows them is `content/ui/settings/graphics.yaml`,
-//! opened from Video's Graphics row ([`crate::video_screen`]); no `Def`
-//! names a `Menu`, since that page lists rows from its own data.
+//! is. `content/ui/settings/graphics.yaml` lists the rows and the values
+//! each offers ([`page`]); Video's Graphics row opens a screen of ours with
+//! those rows ([`crate::video_screen`]). No `Def` names a `Menu`, since
+//! the page lists its rows from that file.
 //!
 //! **The preset** is derived, never chosen apart from its rows: a change to
 //! a row sets the preset to what the rows now are (Retail, Enhanced, or
@@ -16,9 +17,11 @@
 //! file, `h2 settings get` and the page agree. `H2_GRAPHICS` locks the
 //! preset and runs the rows with its values (`Store::force`).
 
-use std::sync::{Arc, Weak};
+use std::sync::{Arc, LazyLock, Weak};
 
 use settings::{Apply, Choice, Def, Kind, Scope, Store, Tier, Value};
+
+use crate::ui_kit::inject::settings::SettingsDoc;
 
 const fn choice(value: i64, name: &'static str, label: &'static str) -> Choice {
     Choice { value, name, label }
@@ -149,6 +152,46 @@ pub static DEFS: [&Def; 7] = [
     &TEXTURE_FILTERING,
     &AMBIENT_OCCLUSION,
 ];
+
+/// The Graphics page's file: its rows in order, each with the values whose
+/// stage is built (docs/graphics/graphics-options.md, "Menu, schema and
+/// variables").
+const PAGE_FILE: &str = include_str!("../../../../content/ui/settings/graphics.yaml");
+
+/// A row of the Graphics page: its setting and the values the page offers
+/// (the `Def` holds every value, so a variable or `h2 settings set` can
+/// name one whose stage is not built).
+#[derive(Clone, Copy, Debug)]
+pub struct PageRow {
+    pub def: &'static Def,
+    pub offered: &'static [i64],
+}
+
+/// The Graphics page's rows, in the file's order, the preset first. An
+/// error names what the file got wrong.
+pub fn page() -> Result<&'static [PageRow], String> {
+    static PAGE: LazyLock<Result<Vec<PageRow>, String>> = LazyLock::new(|| page_of(PAGE_FILE));
+    PAGE.as_deref().map_err(Clone::clone)
+}
+
+fn page_of(text: &str) -> Result<Vec<PageRow>, String> {
+    let doc = SettingsDoc::parse("graphics", text)?;
+    doc.settings
+        .iter()
+        .map(|s| {
+            let def = s
+                .feed
+                .strip_prefix("store.")
+                .and_then(|key| DEFS.iter().copied().find(|d| d.key == key))
+                .ok_or_else(|| format!("graphics.yaml: {}: {:?} is not a Graphics setting", s.key, s.feed))?;
+            let offered: Vec<i64> = s.options.iter().map(|o| i64::from(o.value)).collect();
+            if let Some(bad) = offered.iter().find(|v| def.check(Value::Int(**v)).is_err()) {
+                return Err(format!("graphics.yaml: {}: {bad} is not a value of {}", s.key, def.key));
+            }
+            Ok(PageRow { def, offered: offered.leak() })
+        })
+        .collect()
+}
 
 /// The rows' values under each preset, in [`ROWS`] order
 /// (`native_render::options::RenderOptions::default` and `ENHANCED`).
@@ -298,6 +341,28 @@ mod tests {
         assert_eq!(choice_name(&REFLECTIONS, 1), Some("planar"));
         assert!(offered("Planar"));
         assert!(!offered("Full"));
+    }
+
+    /// The page's rows are the seven settings, the preset first, each
+    /// offering the file's values under the `Def`'s own labels.
+    #[test]
+    fn the_page_lists_every_setting_with_the_values_it_offers() {
+        let rows = page().unwrap();
+        assert_eq!(rows.iter().map(|r| r.def.key).collect::<Vec<_>>(), DEFS.map(|d| d.key));
+        let offered = |def: &Def| rows.iter().find(|r| r.def.key == def.key).unwrap().offered;
+        assert_eq!(offered(&PRESET), [0, 2], "Retail and Custom");
+        assert_eq!(offered(&SHADOWS), [0, 1], "not Ultra");
+        assert_eq!(offered(&REFLECTIONS), [0, 1], "not Full");
+        assert_eq!(offered(&TEXTURE_FILTERING), [0, 1, 2, 3]);
+        assert_eq!(offered(&AMBIENT_OCCLUSION), [0], "Contact is not built");
+        let doc = SettingsDoc::parse("graphics", PAGE_FILE).unwrap();
+        for (row, s) in rows.iter().zip(&doc.settings) {
+            for o in &s.options {
+                assert_eq!(row.def.label(Value::Int(o.value.into())), o.label, "{}", row.def.key);
+            }
+        }
+        assert!(page_of(&PAGE_FILE.replace("store.graphics.shadows", "store.graphics.fog")).unwrap_err().contains("not a Graphics setting"));
+        assert!(page_of(&PAGE_FILE.replace("{ value: 1, label: \"High\" }", "{ value: 9, label: \"High\" }")).unwrap_err().contains("9 is not a value"));
     }
 
     #[test]

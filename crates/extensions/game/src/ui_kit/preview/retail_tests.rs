@@ -261,6 +261,30 @@ fn a_dialog_is_drawn_over_its_opener_with_its_map_picture() {
     assert!(d.image(b.bitmap, 8).is_none(), "xbox_live has no image 8");
 }
 
+/// `ui_art`'s retail image counts are the disc's: an appended image's index
+/// is that count plus its place, and one short shows a retail image in its
+/// place (the `settings` bitmap's last is blank, so the pane was empty).
+#[test]
+fn the_art_tables_count_the_retail_images() {
+    use crate::ui_art::{SETTINGS, XBOX_LIVE};
+    let Some(d) = disc() else { return };
+    for (screen, art) in [(SETTINGS.bitmap, &SETTINGS), (SETUP, &XBOX_LIVE)] {
+        let parts = d.retail_parts(screen).unwrap();
+        let b = parts
+            .screen
+            .panes
+            .iter()
+            .flat_map(|p| p.bitmaps.iter())
+            .find(|b| {
+                b.bitmap.id.and_then(|id| parts.bitmaps.get(&id)).is_some_and(|t| t.ends_with(art.bitmap))
+            })
+            .unwrap_or_else(|| panic!("{screen} draws {}", art.bitmap));
+        let retail = art.retail_images.expect("a count the game reads");
+        assert!(d.image(b.bitmap, retail - 1).is_some(), "{}: image {}", art.bitmap, retail - 1);
+        assert!(d.image(b.bitmap, retail).is_none(), "{}: no image {retail}", art.bitmap);
+    }
+}
+
 /// The first of `rows` in which `a` and `b` differ in pixel columns
 /// `x`.
 fn first_row_differing(

@@ -1,10 +1,10 @@
 //! Video opens from the main menu's Settings list and the pause
 //! menu's Player Settings, and Voice from the same two places. Video is a
-//! menu of two pages: Display (Resolution, Frame Rate, Field of View, HUD
-//! Position and LOD Distance, on the Controls layout) and Graphics (the
-//! `goof` page of `content/ui/settings/graphics.yaml`). Each row of the
-//! three screens of ours says what it does under the list while it has the
-//! focus. See docs/game/settings-menu.md "Video screen" for the trace.
+//! menu of two pages on the Controls layout: Display (Resolution, Frame
+//! Rate, Field of View, HUD Position and LOD Distance) and Graphics (the
+//! rows of `content/ui/settings/graphics.yaml`, `crate::graphics_options`).
+//! Each row of the four screens of ours says what it does under the list
+//! while it has the focus. See docs/game/settings-menu.md "Video screen" for the trace.
 //!
 //! **The rows.** The Settings list (screen id 19, list handler `0x2b1cca` at
 //! `screen + 0x614`, vtable `0x45b060`) builds its datum array named
@@ -151,9 +151,14 @@ pub const SETTINGS_EMBEDDED_ITEMS: u32 = 3;
 pub const VIDEO_NAME: &str = "Video";
 /// The Display page's name: its row on Video and its title.
 pub const DISPLAY_NAME: &str = "Display";
-/// The row on Video that opens the Graphics page, and that page's `goof`
-/// page id (`content/ui/settings/graphics.yaml`, `crate::graphics_options`).
+/// The Graphics page's name (its row on Video and its title), its id and
+/// list: the rows of `content/ui/settings/graphics.yaml`
+/// (`crate::graphics_options::page`).
 pub const GRAPHICS_NAME: &str = "Graphics";
+pub const GRAPHICS_SCREEN: &str = "video.graphics";
+pub const GRAPHICS_LIST: List = List::Screen(GRAPHICS_SCREEN);
+/// That file's `goof` page id, the page the map carries
+/// (docs/game/adding-ui.md, "Open a settings page from a row").
 pub const GRAPHICS_PAGE: u32 = 4608;
 pub const VOICE_NAME: &str = "Voice";
 /// What the Settings list's pane says for each (the pane keeps the title
@@ -192,6 +197,40 @@ pub static DISPLAY_HELP: [(&str, &str); 5] = [
     (
         "graphics.lod_distance",
         "How far away models keep their finest detail. Highest never drops it.",
+    ),
+];
+
+/// What each Graphics row says under the list, by its setting's key: what
+/// the values the page offers do and cost (docs/graphics/graphics-options.md,
+/// "The rows"; the costs are that page's estimates).
+pub static GRAPHICS_HELP: [(&str, &str); 7] = [
+    (
+        "graphics.preset",
+        "Retail is the game as it shipped. Custom shows when a row below was changed.",
+    ),
+    (
+        "graphics.lighting",
+        "Retail is the game's own lights. E3 lights each pixel with the 16 best lights, about 1 ms more.",
+    ),
+    (
+        "graphics.shadows",
+        "Retail is the game's own shadows. High draws them larger with a sharp edge, about 0.4 ms more.",
+    ),
+    (
+        "graphics.reflections",
+        "Retail mirrors the sky in the ocean. Planar mirrors the world and objects too, 1 to 3 ms more.",
+    ),
+    (
+        "graphics.anti_aliasing",
+        "Off draws as the game does. Edge smooths jagged edges, about 0.5 ms more.",
+    ),
+    (
+        "graphics.texture_filtering",
+        "Retail is the game's own filtering. 4x to 16x keep textures sharp at a slant, up to 1 ms more.",
+    ),
+    (
+        "graphics.ambient_occlusion",
+        "Off draws as the game does, at no extra cost.",
     ),
 ];
 
@@ -246,7 +285,8 @@ pub const MENU_CORNER: PictureSpec = PictureSpec {
     at: [120, -40],
     animation: 2,
 };
-/// The description of a page on the Controls layout (Display, Voice):
+/// The description of a page on the Controls layout (Display, Graphics,
+/// Voice):
 /// under the Controls list, whose six rows of 26 end at y -26, and above
 /// the footer band (top -187); left of the Controls tag's bottom-right
 /// bracket (`br_06`, from x 150). Three lines of font 1.
@@ -275,7 +315,7 @@ pub fn menu_class(class: ListClass) -> ListClass {
         .menu_pane()
 }
 
-/// `class` as a page of settings (Display, Voice): the Controls layout,
+/// `class` as a page of settings (Display, Graphics, Voice): the Controls layout,
 /// label and value, with the focused row's description under the list.
 /// Opened in a game too, from the pause menus: one line a row there, and
 /// no description (`ListClass::lines`, `ListClass::menu_pane`).
@@ -289,7 +329,8 @@ pub(crate) mod resolution;
 use crate::run_opts::NativeTarget;
 
 /// The model of our rows: the Video screen (its Display and Graphics rows),
-/// the Display and Voice pages from the settings that name them, the Video
+/// the Display and Voice pages from the settings that name them, the
+/// Graphics page from its file (`graphics_options::page`), the Video
 /// and Voice rows that open them on the Settings list (Voice left out when
 /// its screen has no rows), and the controller options on Controls.
 pub fn model(store: Arc<Store>, on: Switches) -> Result<Model, String> {
@@ -305,7 +346,18 @@ pub fn model_with_native_target(
 ) -> Result<Model, String> {
     let mut video = Screen::new(SCREEN).title(VIDEO_NAME).picture(VIDEO_ART);
     let mut display = Screen::new(DISPLAY_SCREEN).title(DISPLAY_NAME);
+    let mut graphics = Screen::new(GRAPHICS_SCREEN).title(GRAPHICS_NAME);
     if on.video_screen {
+        // A row offers the values whose stage is built; one with more
+        // than two opens a picker, as Display's do.
+        for row in crate::graphics_options::page()? {
+            let key = row.def.key;
+            graphics = graphics.row(Row::setting(key)).offer(key, row.offered);
+            if row.offered.len() > 2 {
+                graphics = graphics.with_picker(key);
+            }
+        }
+        graphics = graphics.describe(&GRAPHICS_HELP);
         display = display
             .rows_from_menu(&store.defs(), SCREEN)
             .with_picker(RESOLUTION.key)
@@ -314,7 +366,7 @@ pub fn model_with_native_target(
             .describe(&DISPLAY_HELP);
         video = video
             .row(Row::open(DISPLAY_SCREEN).describe(DISPLAY_ABOUT))
-            .row(Row::page(GRAPHICS_NAME, GRAPHICS_PAGE).describe(GRAPHICS_ABOUT));
+            .row(Row::open(GRAPHICS_SCREEN).describe(GRAPHICS_ABOUT));
     }
     if !on.fov_row {
         display = display.without(FOV.key);
@@ -373,7 +425,7 @@ pub fn model_with_native_target(
     let extensions = vec![controls, settings];
     Model::with_ids(
         store,
-        vec![video, display, voice],
+        vec![video, display, graphics, voice],
         extensions,
         vec![MODEL_IDS, MORE_MODEL_IDS],
     )
@@ -531,7 +583,11 @@ mod tests {
         let kinds = |l| m.rows(l).iter().map(|r| r.kind.clone()).collect::<Vec<_>>();
         assert_eq!(
             kinds(LIST),
-            [RowKind::Open(DISPLAY_SCREEN), RowKind::Page(GRAPHICS_PAGE)]
+            [RowKind::Open(DISPLAY_SCREEN), RowKind::Open(GRAPHICS_SCREEN)]
+        );
+        assert_eq!(
+            kinds(GRAPHICS_LIST),
+            crate::graphics_options::DEFS.map(|d| RowKind::Setting(d.key))
         );
         assert_eq!(
             kinds(DISPLAY_LIST),
@@ -566,6 +622,7 @@ mod tests {
         )
         .unwrap();
         assert!(none.rows(DISPLAY_LIST).is_empty());
+        assert!(none.rows(GRAPHICS_LIST).is_empty());
         assert!(none.rows(LIST).is_empty());
         assert_eq!(none.count(List::Controls, 6), 12);
         assert_eq!(none.count(List::Settings, SETTINGS_ROWS), 3);
@@ -761,7 +818,7 @@ mod tests {
         // Pictures of the pane's own `settings` bitmap, after its two.
         assert_eq!(video.image, crate::ui_art::SETTINGS.image("picture-video"));
         assert_eq!(voice.image, crate::ui_art::SETTINGS.image("picture-voice"));
-        assert_eq!((video.image, voice.image), (Some(2), Some(3)));
+        assert_eq!((video.image, voice.image), (Some(3), Some(4)), "past retail's blank image 2");
         assert_ne!(video.image, voice.image);
         assert!(video.image.is_some() && voice.image.is_some());
         // Retail rows and other screens keep retail's pane.
@@ -773,7 +830,11 @@ mod tests {
 
     #[test]
     fn the_pane_copy_is_short_plain_british() {
-        let rows = DISPLAY_HELP.iter().chain(&crate::voice_settings::ROW_HELP).map(|(_, t)| *t);
+        let rows = DISPLAY_HELP
+            .iter()
+            .chain(&GRAPHICS_HELP)
+            .chain(&crate::voice_settings::ROW_HELP)
+            .map(|(_, t)| *t);
         for t in [VIDEO_HELP, VOICE_HELP, DISPLAY_ABOUT, GRAPHICS_ABOUT].into_iter().chain(rows) {
             assert!(t.ends_with('.') && !t.contains('\u{2014}') && !t.contains('\u{2013}'), "{t}");
             assert!(t.len() <= 100, "{t}");
@@ -836,6 +897,7 @@ mod tests {
         assert_eq!(said(LIST, 2), None);
         for (list, table) in [
             (DISPLAY_LIST, &DISPLAY_HELP[..]),
+            (GRAPHICS_LIST, &GRAPHICS_HELP[..]),
             (VOICE_LIST, &crate::voice_settings::ROW_HELP[..]),
         ] {
             let rows = m.rows(list);
@@ -1079,7 +1141,7 @@ mod tests {
         );
         // Rows past ours, or no row, are not ours.
         assert_eq!(press(&m, LIST, 0), Chosen::Open(DISPLAY_SCREEN), "Display opens its page");
-        assert_eq!(press(&m, LIST, 1), Chosen::Page(GRAPHICS_PAGE), "Graphics opens its page");
+        assert_eq!(press(&m, LIST, 1), Chosen::Open(GRAPHICS_SCREEN), "Graphics opens its page");
         assert_eq!(press(&m, LIST, 2), Chosen::Nothing);
         assert_eq!(press(&m, DISPLAY_LIST, 5), Chosen::Nothing);
         assert_eq!(press(&m, List::Controls, 5), Chosen::Nothing);

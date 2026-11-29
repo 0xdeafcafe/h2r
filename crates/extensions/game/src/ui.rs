@@ -56,6 +56,10 @@ pub struct Row {
     /// language).
     bool_ids: Option<[u32; 2]>,
     picker: bool,
+    /// The values a press offers, of a setting that holds more than its
+    /// screen lets the player choose ([`Screen::offer`]); `None` offers
+    /// every value.
+    offered: Option<&'static [i64]>,
     /// What the list's pane shows while the row is focused.
     help: Option<Help>,
     /// What the row's own screen says under its list while the row is
@@ -88,6 +92,7 @@ impl Row {
             label: None,
             bool_ids: None,
             picker: false,
+            offered: None,
             help: None,
             description: None,
         }
@@ -99,6 +104,7 @@ impl Row {
             label: None,
             bool_ids: None,
             picker: false,
+            offered: None,
             help: None,
             description: None,
         }
@@ -111,6 +117,7 @@ impl Row {
             label: Some(label),
             bool_ids: None,
             picker: false,
+            offered: None,
             help: None,
             description: None,
         }
@@ -222,6 +229,19 @@ impl Screen {
             matches!(r.kind, RowKind::Setting(k) if k == key)
         }) {
             row.picker = true;
+        }
+        self
+    }
+
+    /// A press on setting `key`'s row chooses among `values` only (a
+    /// stepped row goes round them, a picker lists them): the setting holds
+    /// values this screen does not offer, such as a Graphics row's whose
+    /// stage is not built. A value the row already holds stays shown.
+    pub fn offer(mut self, key: &str, values: &'static [i64]) -> Screen {
+        if let Some(row) = self.rows.iter_mut().find(|r| {
+            matches!(r.kind, RowKind::Setting(k) if k == key)
+        }) {
+            row.offered = Some(values);
         }
         self
     }
@@ -676,7 +696,16 @@ impl Model {
                     .collect();
                 (choices, resolution::help(native))
             } else {
-                let choices = def.values().into_iter().map(|v| (v, def.label(v))).collect();
+                let offered = |v: &Value| {
+                    row.offered
+                        .is_none_or(|o| v.as_int().is_some_and(|i| o.contains(&i)))
+                };
+                let choices = def
+                    .values()
+                    .into_iter()
+                    .filter(|v| offered(v) || *v == state.shown)
+                    .map(|v| (v, def.label(v)))
+                    .collect();
                 (choices, def.help.into())
             };
             let current = choices.iter().position(|(v, _)| *v == state.shown).unwrap_or(0);
@@ -691,7 +720,16 @@ impl Model {
                 return Chosen::Open(screen);
             }
         }
-        Chosen::Stepped(change_message(def, self.store.step(key)))
+        let stepped = match row.offered {
+            Some(values) if !values.is_empty() => {
+                let now = self.store.state(key).and_then(|s| s.shown.as_int());
+                let at = now.and_then(|n| values.iter().position(|v| *v == n));
+                let next = values[at.map_or(0, |i| (i + 1) % values.len())];
+                self.store.set(key, Value::Int(next))
+            }
+            _ => self.store.step(key),
+        };
+        Chosen::Stepped(change_message(def, stepped))
     }
 }
 
@@ -889,6 +927,32 @@ mod tests {
         assert!(m.picture_image("more").is_some());
         assert_eq!(m.picture_image("video"), None);
         assert_eq!(m.picture_image("nope"), None);
+    }
+
+    /// A row that offers some of its setting's values steps round those
+    /// only, and from a value it does not offer goes to the first.
+    #[test]
+    fn a_row_steps_round_the_values_it_offers() {
+        use crate::graphics_options::SHADOWS;
+        let store = Arc::new(Store::defaults(&crate::setting_defs::defs()));
+        let page = Screen::new("page")
+            .row(Row::setting(SHADOWS.key))
+            .offer(SHADOWS.key, &[0, 1])
+            .offer("no.such.key", &[7]);
+        let m = Model::new(Arc::clone(&store), vec![page], vec![], 0x100..0x200).unwrap();
+        let row = m.row(List::Screen("page"), 0).unwrap().clone();
+        let held = || store.get(SHADOWS.key).and_then(Value::as_int);
+        let shown = || text(&m, m.texts(&row)[1].1).to_owned();
+        assert_eq!((held(), shown().as_str()), (Some(0), "Retail"));
+        assert!(matches!(m.press(&row), Chosen::Stepped(_)));
+        assert_eq!((held(), shown().as_str()), (Some(1), "High"));
+        m.press(&row);
+        assert_eq!(held(), Some(0), "never Ultra, which the page does not offer");
+        // Ultra from a file or `h2 settings set`: shown, and a press leaves it.
+        store.set(SHADOWS.key, Value::Int(2)).unwrap();
+        assert_eq!(shown(), "Ultra");
+        m.press(&row);
+        assert_eq!(held(), Some(0));
     }
 
     /// A row as one line for the in-game items: label, then value; a

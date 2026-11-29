@@ -680,6 +680,20 @@ pub fn install(
             Err(e) => logging::info!(target: "video_screen", "{e}"),
         }
     }
+    // Its Graphics page, opened by Video's Graphics row: the rows of
+    // `graphics_options::page`, laid out as Display's.
+    if video_on && !model.rows(video_screen::GRAPHICS_LIST).is_empty() {
+        let class = video_screen::page_class(crate::list_class::ListClass::new(
+            "video-graphics",
+            video_screen::GRAPHICS_SCREEN,
+            Arc::clone(&model),
+        ));
+        match registry.add(&class) {
+            Ok(true) => {}
+            Ok(false) => logging::info!(target: "video_screen", "features.video-graphics is off"),
+            Err(e) => logging::info!(target: "video_screen", "{e}"),
+        }
+    }
     // The Voice screen opens from the Settings list and Player Settings.
     let mut voice_on = false;
     if with_voice {
