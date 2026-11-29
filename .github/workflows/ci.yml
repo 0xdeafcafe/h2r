@@ -102,3 +102,12 @@ jobs:
         run: >-
           cargo check --locked --target wasm32-unknown-unknown
           -p web-runtime
+      # The services and the draw on the machine (web-runtime.md,
+      # "Services"): xapi, dsound, audio and input without default
+      # features, hooks, render-bridge (with sim-bridge and engine's
+      # runtime-glue), native-render on WebGPU. Advisory, as the machine.
+      - name: Check the web runtime's services for wasm32
+        continue-on-error: true
+        run: >-
+          cargo check --locked --target wasm32-unknown-unknown
+          -p web-runtime --features draw

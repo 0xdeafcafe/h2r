@@ -15,7 +15,9 @@
 //! std-only: [`options`], [`clock`], [`disc`], [`table`], [`store`] and
 //! [`frame`]. With it (the default), [`machine`] and [`storage`] put the
 //! runtime, kernel and VFS behind that contract, and on wasm32 the
-//! `h2rt_*` exports are the page's entry points.
+//! `h2rt_*` exports are the page's entry points. Feature `services` adds
+//! the HLE services ([`services`]: XAPI, DirectSound, the D3D entries and
+//! the frame step), and `draw` the canvas behind them.
 
 pub mod abi;
 pub mod clock;
@@ -30,5 +32,7 @@ pub mod table;
 mod exports;
 #[cfg(feature = "machine")]
 pub mod machine;
+#[cfg(feature = "machine")]
+pub mod services;
 #[cfg(feature = "machine")]
 pub mod storage;

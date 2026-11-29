@@ -8802,13 +8802,23 @@ dependencies = [
 name = "web-runtime"
 version = "0.1.0"
 dependencies = [
+ "audio",
  "clif",
+ "dsound",
+ "frame-scene",
+ "gfx",
+ "guest-layout",
+ "hooks",
+ "input",
  "ir",
  "kernel",
+ "native-render",
+ "render-bridge",
  "runtime",
  "timeline",
  "vfs",
  "x87",
+ "xapi",
  "xbe",
 ]
 

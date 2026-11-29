@@ -252,6 +252,7 @@ impl WebMachine {
         .map_err(|e| format!("kernel: attach: {e:?}"))?;
         let mut web = Self::from_machine(machine, options, clock);
         web.storage = Some(store);
+        crate::services::attach(&web, &xbe_bytes)?;
         Ok(web)
     }
 
