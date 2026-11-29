@@ -96,6 +96,22 @@ of the areas below.
 | Stats | New consumers read typed state and events from a `sim-state` API, with no raw offsets. Kill and damage events come from the subsystem that applies them, not from memory scraping. |
 | Engine expansion | New gameplay is written in Rust against the subsystem APIs, with its state in the extension arena and saved with checkpoints. First consumer: Halo 1 health ([halo1/health.md](../halo1/health.md), campaign.md §6). Converted Halo 1 content runs through the same Rust paths. |
 
+**Headroom.** Every port is written so the engine can later go past
+retail without a rewrite. Retail behaviour stays the default and is what
+the differentials prove. Larger limits are parameters, not new code.
+
+| Retail fixed it | Rust code does instead |
+|---|---|
+| Pool sizes and slot counts (16 players, 256 actors, 2048 objects, ...) | A `Limits` value the store is built with; `Limits::RETAIL` holds the retail numbers. No array length, loop bound or bit mask is the retail number written in place. |
+| 16-bit datum indices, 8-bit team and player masks | Handle newtypes (`Datum`, `PlayerIndex`) and set types whose width is internal; callers never pack or unpack bits. The guest encoding lives only at the import/export boundary. |
+| World extents, BSP and cluster counts, coordinate range | Read from the map's data, never a constant; spatial structures grow with the map. |
+| Tag field layout, asset sizes and LODs | Read through the typed tag store ([tag-store.md](tag-store.md)), so a richer asset is a new field, not a new offset. |
+| One code path per tick, serial walks | Kernels take slices and a context, own no globals, and keep per-record work separable, so a walk can later batch, go SIMD or split across threads (section 6). |
+| Guest memory as the store | Rust-owned stores with compact layouts (only the bytes that are state); the arena copy is an export for the lifted code that is left. |
+| Behaviour constants (AI timings, ranges, lighting terms) | Named constants or tag fields with the retail value, in one place, so a tuning or a better model replaces one function. |
+
+A port that cannot follow a row says why in its doc and names the row.
+
 **Non-goals.**
 
 - Matching the Xbox's code shape, call graph or register state inside a
