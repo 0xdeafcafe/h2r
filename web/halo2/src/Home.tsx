@@ -213,7 +213,7 @@ export function Home() {
     <main
       ref={main}
       class="land"
-      classList={{ dragging: drag(), "land-title": !started(), "land-live": live(), "land-disc": !!opened() }}
+      classList={{ dragging: drag(), "land-title": !started(), "land-live": live(), "land-waiting": !roomReady() && !roomErr(), "land-disc": !!opened() }}
       onDragEnter={(e) => {
         if (e.dataTransfer?.types.includes("Files")) { dragDepth++; setDrag(true); }
       }}

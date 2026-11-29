@@ -189,6 +189,10 @@ button.link { background: none; border: 0; color: var(--g-amber); cursor: pointe
 /* With the live room the dashboard on the TV is the menu. The list stays for
    the keyboard and for screen readers; what shows is the mark and one line
    about the chosen row. */
+/* While the room loads, the menu waits too: its DOM list ("Press start to
+   continue") would otherwise flash up for the second or two before the room
+   takes over. It shows at once if the room fails (the fallback page). */
+.land-waiting .land-menu { visibility: hidden; }
 .land-live .land-menu { align-self: end; width: min(44rem, 94vw); padding: 0 0 .6rem; pointer-events: none; }
 .land-live .land-options { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .land-live .land-hint {
