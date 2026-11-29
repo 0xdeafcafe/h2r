@@ -105,6 +105,14 @@ impl AiCx<'_> {
         }
     }
 
+    /// The skull byte `index` of the array at `0x4f55dc` (docs/game/skulls.md): one byte a skull, set by
+    /// `1df3e0`, which no store of the native sim holds yet, so it is read where the game keeps it.
+    pub fn skull(&mut self, index: u32) -> bool {
+        let mut b = [0u8; 1];
+        self.host.read_mem(0x004f_55dc + index, &mut b);
+        b[0] != 0
+    }
+
     /// `E+0xc` is 4: this machine is a client, where no AI runs.
     pub fn is_client(&self) -> bool {
         match self.game.inputs.engine {

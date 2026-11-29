@@ -166,7 +166,7 @@ pub async fn f25a380(cx: &mut AiCx<'_>, actor: Handle) {
 /// `25b9f0` (`ebx` a prop reference or none, stack 0 an actor, stack 1 a pointer to a vector):
 /// the actor's reaction to damage through the reference.
 pub async fn f25b9f0(cx: &mut AiCx<'_>, reference: u32, actor: Handle, a: u32) {
-    call(cx, 0x25b9f0, &[(Reg::Ebx, reference)], &[actor.raw(), a]).await;
+    crate::perception::f25b9f0(cx, reference, actor, a).await;
 }
 
 /// `25c050` (`eax` a link, `ecx` an actor).
@@ -627,4 +627,25 @@ pub async fn f26d0e0(cx: &mut AiCx<'_>, position: [f32; 3], bsp: u32) -> (u32, [
     let ret = call_mem(cx, 0x26d0e0, &[], &[bsp], &mut mem).await;
     let w = mem[1].expect("the point comes back").words;
     (ret.eax, [w[0], w[1], w[2], w[3]])
+}
+
+/// `263810` (`eax` the view of `14` words, `ecx` a point of three floats, stack 0 an actor, stack 1 a pointer to the
+/// view's `+0xc` (its object position), stack 2 the mode 2, stack 3 a mode word, stack 4 a flag, stack 5 a word):
+/// whether the actor's look at the point is taken (`eax`).
+#[allow(clippy::too_many_arguments)]
+pub async fn f263810(
+    cx: &mut AiCx<'_>,
+    actor: Handle,
+    point: [f32; 3],
+    eye: &[u32; 14],
+    mode: u32,
+    flag: bool,
+    word: u32,
+) -> u32 {
+    let mut mem = [
+        Some(Mem::new(Slot::Reg(Reg::Eax), eye)),
+        Some(Mem::floats(Slot::Reg(Reg::Ecx), &point)),
+        Some(Mem::new(Slot::Stack(1), &eye[3..])),
+    ];
+    call_mem(cx, 0x263810, &[], &[actor.raw(), 0, 2, mode, u32::from(flag), word], &mut mem).await.eax
 }

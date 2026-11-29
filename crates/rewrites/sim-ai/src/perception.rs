@@ -75,6 +75,9 @@ pub const PORTS: &[Port] = &[
     (0x25b440, "perception::f25b440"),
     (0x25a380, "perception::f25a380"),
     (0x25b6b0, "perception::f25b6b0"),
+    (0x25b9f0, "perception::f25b9f0"),
+    (0x25c9d0, "perception::f25c9d0"),
+    (0x25cb60, "perception::f25cb60"),
 ];
 
 /// Functions of this module called from outside the AI: the biped's `25aad0`, the player link's
@@ -2426,4 +2429,160 @@ pub async fn f25b6b0(cx: &mut AiCx<'_>, reference: u32, actor: Handle) {
     l2::wr_vec(l2::tb(cx, t), 0x94, v);
     x::math::f30bf0(cx, &mut v);
     l2::wr_vec(l2::tb(cx, t), 0x94, v);
+}
+
+/// `25b9f0` (`ebx` a prop reference or none, stack 0 an actor, stack 1 a guest pointer to a vector or 0): the
+/// actor's reaction to damage through the reference. The direction it passes on is the reference's track's
+/// block `+0x2c` when the reference has a track, else the given vector made a unit vector turned about (the
+/// x87's `-1.0 / sqrt` times each part; none when its squared length is not above a quarter). A reference
+/// whose prop is hostile (`+0x23`), or none, with the actor under update level 4 reaches `25ace0` at level 5;
+/// a hostile prop clears the actor's byte `+0x223`; a reference with the state word `+0x684` not above zero
+/// gives state 1 for two seconds' worth with the reference in `+0x68c`.
+pub async fn f25b9f0(cx: &mut AiCx<'_>, reference: u32, actor: Handle, vector: u32) {
+    let have = reference != NONE;
+    let mut direction: Option<Direction> = None;
+    let mut taken = false;
+    if have {
+        let track = l2::prop_ref(&cx.ai, reference).track();
+        if track != NONE {
+            let b = l2::track_block(l2::track(&cx.ai, track));
+            direction = Some(Direction::Local([rdf(b, 0x2c), rdf(b, 0x30)]));
+            taken = true;
+        }
+    }
+    if !taken && vector != 0 {
+        let v = [
+            f32::from_bits(cx.mem_u32(vector)),
+            f32::from_bits(cx.mem_u32(vector.wrapping_add(4))),
+            f32::from_bits(cx.mem_u32(vector.wrapping_add(8))),
+        ];
+        let len2 = (v[0] * v[0] + v[1] * v[1]) + v[2] * v[2];
+        // `[0x45dc20]` is 0.25.
+        if len2 > 0.25 {
+            let x = fp::x87();
+            let root = x.sqrt(fp::ld(&x, len2));
+            // `[0x45dbcc]` is -1.0; `fdivr` divides the memory operand by the stack top.
+            let r = x.div(x.load32(0xbf80_0000), root);
+            let out0 = f32::from_bits(x.store32(x.mul(r, x.load32(v[0].to_bits()))));
+            let out1 = f32::from_bits(x.store32(x.mul(r, x.load32(v[1].to_bits()))));
+            direction = Some(Direction::Local([out0, out1]));
+        }
+    }
+    let hostile = have && l2::prop(&cx.ai, l2::prop_ref(&cx.ai, reference).prop()).o23() != 0;
+    if (!have || hostile) && cx.actor(actor).update_level() < 4 {
+        f25ace0_in(cx, 5, reference, actor, direction).await;
+    }
+    if hostile {
+        cx.actor_mut(actor).set_o223(0);
+    }
+    if have && cx.actor(actor).o684() <= 0 {
+        let ticks = l2::ticks(cx, 2.0);
+        let a = cx.actor_mut(actor);
+        a.set_o686(ticks as i16);
+        a.set_o688(1);
+        a.set_o68c(reference);
+        a.set_o684(0);
+    }
+}
+
+/// `25c9d0` (`eax` a prop reference, `bl` a flag, stack 0 an actor, stack 1 a mode word, stack 2 the point
+/// (`ecx`), stack 3 the view (`eax`; its `+0xc` is also passed), stack 4 a word): whether the actor looks at the
+/// reference's point (`263810`, mode 2), or 0 when it does not. It does not when the actor's squad has bit 0
+/// of `+2`, or its update level is 1, or its byte `+0x228` is set; or the reference's object is a unit
+/// whose float `+0x2b0` is above 0.05 (0.8 with no flag) and it is of kind 1, or with the flag its `+0x28` is
+/// above 4. The call's flag is 0 for an actor whose word `+0x270` is 4 or `+4` is `0xf`, for a reference not of
+/// kind 1 or 3, for one at state 1 or 2, and for an actor with `+0x223` set. (Retail also works a level
+/// from the actor's `+0x86` and `+0x84` that nothing reads.)
+#[allow(clippy::too_many_arguments)]
+pub async fn f25c9d0(
+    cx: &mut AiCx<'_>,
+    reference: u32,
+    flag: bool,
+    actor: Handle,
+    mode: u32,
+    point: [f32; 3],
+    eye: &Eye,
+    word: u32,
+) -> u32 {
+    let squad = cx.actor(actor).squad();
+    let (kind, object, state, f28) = {
+        let r = l2::prop_ref(&cx.ai, reference);
+        (r.o18(), r.object(), r.o24(), r.o28())
+    };
+    let squad_flag = squad != NONE && rd8(&l2::squad(&cx.ai, squad).bytes, 2) & 1 != 0;
+    let mut stop = squad_flag || {
+        let a = cx.actor(actor);
+        a.update_level() == 1 || rd8(&a.bytes, 0x228) != 0
+    };
+    let unit = x::obj::fbadc0(cx, Handle::from_raw(object), 3u32).await;
+    let is_kind1 = kind == 1;
+    if unit {
+        let f = l2::body_f32(cx, object, 0x2b0);
+        // `[0x45dc1c]` is 0.05 and `[0x44ae88]` is 0.8.
+        let pass = if flag { f > f32::from_bits(0x3d4c_cccd) } else { f > f32::from_bits(0x3f4c_cccd) };
+        if pass {
+            if is_kind1 {
+                return 0;
+            }
+            // `[0x45dc10]` is 4.0.
+            stop |= flag && f28 > 4.0;
+        }
+    }
+    if stop {
+        return 0;
+    }
+    let call_flag = {
+        let a = cx.actor(actor);
+        if rd16(&a.bytes, 0x270) == 4 || a.o4() == 0xf {
+            false
+        } else if !is_kind1 && kind != 3 {
+            false
+        } else {
+            !((1..=2).contains(&state) || a.o223() != 0)
+        }
+    };
+    x::ai::f263810(cx, actor, point, eye, mode, call_flag, word).await
+}
+
+/// `25cb60` (`eax` an object, `dx` a kind, stack 0 an actor, stack 1 the view (`edx`), stack 2 the point
+/// (`ecx`), stack 3 the target's location, stack 4 a mode word): whether the actor takes notice of an
+/// object's point: 0 for an actor whose squad has bit 1 of `+2`; 3 for kind 1 or 2. The object is looked
+/// through to the unit that carries it (its `+0x14`, when a vehicle), or none when its driver (`+0x12c`) is
+/// an actor of state `0xf`; with none live (`badc0`, mask 3) it is 0. Else `263ed0`, with the kind word 2
+/// in the campaign with the skull (`[0x4f55ea]`), else the unit definition's `+0xc2`.
+pub async fn f25cb60(
+    cx: &mut AiCx<'_>,
+    object: u32,
+    kind: i16,
+    actor: Handle,
+    eye: &Eye,
+    point: [f32; 3],
+    target: x::coll::Location,
+    mode: i16,
+) -> u16 {
+    let squad = cx.actor(actor).squad();
+    if squad != NONE && rd8(&l2::squad(&cx.ai, squad).bytes, 2) & 2 != 0 {
+        return 0;
+    }
+    if kind == 1 || kind == 2 {
+        return 3;
+    }
+    let mut chosen = object;
+    if x::obj::fbadc0(cx, Handle::from_raw(object), 3u32).await {
+        let driver = l2::body_u32(cx, object, 0x12c);
+        if driver != NONE && rd16(&cx.actor(Handle::from_raw(driver)).bytes, 4) == 0xf {
+            chosen = NONE;
+        } else {
+            let carrier = l2::body_u32(cx, object, 0x14);
+            if carrier != NONE && l2::body_u8(cx, carrier, 0xaa) == 1 {
+                chosen = carrier;
+            }
+        }
+    }
+    if !x::obj::fbadc0(cx, Handle::from_raw(chosen), 3u32).await {
+        return 0;
+    }
+    let definition = l2::body_u32(cx, chosen, 0);
+    let word = if cx.engine_mode() == 1 && cx.skull(14) { 2 } else { cx.tags.unit_definition_words(definition).wc2 };
+    f263ed0(cx, actor, point, eye, target, word, mode).await
 }

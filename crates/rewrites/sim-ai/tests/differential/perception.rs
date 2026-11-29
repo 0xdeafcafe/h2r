@@ -248,5 +248,11 @@ pub fn cases() -> Vec<Case> {
         sim_ai::case!(0x25a380, "the floats +0x68 and +0x70 and the word +0x94", seed: |f| with_script(f, |b| { b[0x6c] = 1; b[0x70..0x74].copy_from_slice(&1.5f32.to_le_bytes()); b[0x64] = 1; b[0x68..0x6c].copy_from_slice(&2.5f32.to_le_bytes()); b[0x94] = 5; b[0x95] = 0; b[0x96] = 0; b[0x97] = 0; }), args: Args::none().with_stack(0, 0), compare: [Actors, CommandScripts]),
         sim_ai::case!(0x25a380, "the countdown raised", seed: |f| with_script(f, |b| b[0x83] = 1), args: Args::none().with_stack(0, 0), compare: [Actors, Globals]),
         sim_ai::case!(0x25b6b0, "a reference to a biped: nothing", seed: |f| { with_hold(f); }, args: Args::none().with_reg(Reg::Eax, 0).with_stack(0, 0), compare: [Actors, PropRefs]),
+        sim_ai::case!(0x25b9f0, "no reference, no vector", seed: lone, args: Args::none().with_reg(Reg::Ebx, u32::MAX).with_stack(0, 0).with_stack(1, 0), compare: [Actors, PropRefs]),
+        sim_ai::case!(0x25b9f0, "a hostile reference with a track: the track's direction", seed: |f| { with_track(f); let p = f.ai.props.handle_at(0).expect("seeded"); f.ai.props.get_mut(p).expect("live").set_o23(1); }, args: Args::none().with_reg(Reg::Ebx, 0).with_stack(0, 0).with_stack(1, 0), compare: [Actors, PropRefs]),
+        sim_ai::case!(0x25b9f0, "a reference that is not hostile: the state word", seed: with_ref, args: Args::none().with_reg(Reg::Ebx, 0).with_stack(0, 0).with_stack(1, 0), compare: [Actors, PropRefs]),
+        sim_ai::case!(0x25c9d0, "the actor at level 1: not looked at", seed: |f| { with_ref(f); let a = f.ai.actors.handle_at(0).expect("seeded"); f.ai.actors.get_mut(a).expect("live").set_update_level(1); }, args: Args::none().with_reg(Reg::Eax, 0).with_reg(Reg::Ebx, 0).with_stack(0, 0).with_stack(1, 0).with_stack(2, 0).with_stack(3, 0).with_stack(4, 0), compare: [Ret]),
+        sim_ai::case!(0x25cb60, "kind 1: noticed", seed: lone, args: Args::none().with_reg(Reg::Eax, u32::MAX).with_reg(Reg::Edx, 1).with_stack(0, 0).with_stack(1, 0).with_stack(2, 0).with_stack(3, 0).with_stack(4, 0), compare: [Ret]),
+        sim_ai::case!(0x25cb60, "a none object", seed: lone, args: Args::none().with_reg(Reg::Eax, u32::MAX).with_reg(Reg::Edx, 3).with_stack(0, 0).with_stack(1, 0).with_stack(2, 0).with_stack(3, 0).with_stack(4, 0), compare: [Ret]),
     ]
 }

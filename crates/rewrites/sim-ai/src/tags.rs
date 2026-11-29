@@ -76,6 +76,8 @@ pub struct UnitWords {
     pub d1ec: u32,
     /// `+0x244`: a rank; a held target of a lower rank than the reference's object keeps the reference out.
     pub w244: i16,
+    /// `+0xc2`: the word `25cb60` hands `263ed0` as the kind.
+    pub wc2: i16,
 }
 
 /// One element of the scenario's style palette: the tag reference's datum at `+4`.
@@ -421,7 +423,7 @@ impl AiTags {
                 let b = bytes(src, loc.address + 0x238, 4)?;
                 f238.insert(index, f32_at(&b, 0));
                 let w = bytes(src, loc.address, 0x248)?;
-                unit_words.insert(index, UnitWords { f4: f32_at(&w, 0x4), d1ec: u32_at(&w, 0x1ec), w244: i16_at(&w, 0x244) });
+                unit_words.insert(index, UnitWords { f4: f32_at(&w, 0x4), d1ec: u32_at(&w, 0x1ec), w244: i16_at(&w, 0x244), wc2: i16_at(&w, 0xc2) });
             }
             if &loc.group == b"proj" {
                 let b = bytes(src, loc.address + 0xe6, 2)?;

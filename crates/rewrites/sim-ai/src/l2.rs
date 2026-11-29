@@ -68,6 +68,9 @@ pub fn firing_set(ai: &Ai, raw: u32) -> &FiringSet {
 pub fn firing_set_mut(ai: &mut Ai, raw: u32) -> &mut FiringSet {
     slot_mut(&mut ai.firing_sets, raw, "firing set")
 }
+pub fn squad(ai: &Ai, raw: u32) -> &crate::records::Squad {
+    slot(&ai.squads, raw, "squad")
+}
 pub fn squad_mut(ai: &mut Ai, raw: u32) -> &mut crate::records::Squad {
     slot_mut(&mut ai.squads, raw, "squad")
 }
