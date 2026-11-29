@@ -133,10 +133,8 @@ button.link { background: none; border: 0; color: var(--g-amber); cursor: pointe
 .land-city.ready { opacity: 1; }
 .land-shade {
   background:
-    radial-gradient(ellipse 27rem 9rem at 50% 53%, #0c123a62, #0c123a00 100%),
-    radial-gradient(ellipse 75% 22% at 3% 23%, #8692e134, #8692e100 100%),
-    radial-gradient(ellipse 63% 27% at 88% 65%, #707ed635, #707ed600 100%),
-    linear-gradient(165deg, #2a286338, #252d731b 58%, #181f5940);
+    radial-gradient(ellipse 28rem 8.5rem at 50% 52%, #070b2573, transparent 100%),
+    radial-gradient(ellipse 84% 76% at 52% 46%, transparent 54%, #05091e5c 100%);
 }
 .land-signal {
   overflow: hidden;
@@ -168,8 +166,8 @@ button.link { background: none; border: 0; color: var(--g-amber); cursor: pointe
   text-align: center;
 }
 .land-head { display: grid; justify-items: center; gap: .3rem; margin-bottom: 2.6svh; }
-.land-mark { margin: 0; width: clamp(220px, min(42vw, 68svh), 640px); line-height: 0; }
-.land-title .land-mark { width: clamp(250px, min(56vw, 82svh), 760px); }
+.land-mark { margin: 0; width: clamp(132px, min(23vw, 31svh), 250px); line-height: 0; }
+.land-title .land-mark { width: clamp(160px, min(29vw, 39svh), 314px); }
 .land-mark svg { display: block; width: 100%; height: auto; }
 .land-title .land-options { max-width: 100%; }
 .land-title .land-options button { white-space: nowrap; }

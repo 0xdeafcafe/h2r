@@ -15,7 +15,7 @@ import { CARRIER_CENTRE } from "./menuFlight";
 import { WATER } from "./water";
 import { overcast } from "./overcast";
 
-const SKY = "#354161";
+const SKY = "#596a9e";
 
 export interface City {
   /** Stops drawing and frees the GPU memory. */
@@ -115,10 +115,12 @@ function atmosphere(shader: { vertexShader: string; fragmentShader: string }): v
           * cos(bank.z * 0.009 - bank.x * 0.006);
         float cloud = 0.5 + 0.5 * sin(bank.z * 0.018 + ripples * 1.9);
         float groundMist = exp(-max(vWorld.y, 0.0) / 38.0);
-        float damp = depth * fogDensity;
-        float haze = 1.0 - exp(-damp * damp - damp * groundMist * (0.12 + 0.55 * cloud));
-        vec3 air = mix(fogColor, vec3(0.22, 0.28, 0.43),
-          0.46 * groundMist * cloud * (1.0 - smoothstep(250.0, 1500.0, depth)));
+        // The airborne ship is in thinner air than the damp waterfront.
+        float damp = max(depth - 310.0, 0.0) * fogDensity * 2.65;
+        float haze = 1.0 - exp(-damp * damp - damp * groundMist * (0.035 + 0.24 * cloud));
+        haze = mix(0.83 * haze, 1.0, smoothstep(1740.0, 2080.0, depth));
+        vec3 air = mix(fogColor, vec3(0.43, 0.51, 0.75),
+          0.24 * groundMist * cloud * (1.0 - smoothstep(250.0, 1500.0, depth)));
         gl_FragColor.rgb = mix(gl_FragColor.rgb, air, haze);
       #endif
     `);
@@ -170,9 +172,9 @@ function windows(shader: CityShader, aerial: THREE.Texture): void {
         float low = smoothstep(2.0, 5.0, vWorld.y);
         totalEmissiveRadiance += vec3(0.22, 0.29, 0.42) * wall * low * mix(0.018, pane * lit * 0.48, near);
         // Gables and dormers pick up real roof markings from above.
-        diffuseColor.rgb *= mix(0.40 + 2.3 * photoDetail(), 1.0, wall);
+        diffuseColor.rgb *= mix(0.18 + 3.40 * pow(photoDetail(), 1.18), 1.0, wall);
         // Walls darken toward the street, so the roofs carry the skyline.
-        diffuseColor.rgb *= mix(0.5, 1.0, smoothstep(0.0, 26.0, vWorld.y));
+        diffuseColor.rgb *= mix(0.34, 1.0, smoothstep(0.0, 26.0, vWorld.y));
       }`,
     );
 }
@@ -187,12 +189,22 @@ function sheen(shader: CityShader, aerial: THREE.Texture): void {
       {
         vec3 toEye = normalize(cameraPosition - vWorld);
         float graze = pow(1.0 - clamp(toEye.y, 0.0, 1.0), 4.0);
-        float swell = sin(vWorld.x * 0.9 + sin(vWorld.z * 0.35) * 2.0) * sin(vWorld.z * 0.7 + sin(vWorld.x * 0.3) * 2.0);
+        // A break in the cloud bank reflects in the IJ. The highlight
+        // follows the view across the water and breaks into short waves.
+        float along = dot(normalize(toEye.xz + vec2(1e-5)), vec2(-0.30, 0.954));
+        float path = pow(max(along, 0.0), 14.0);
+        vec2 w = vWorld.xz;
+        float chop = 0.38 * sin(w.y * 1.65 + w.x * 0.22 + 2.3 * sin(w.x * 0.61))
+          + 0.30 * sin(w.y * 1.31 - w.x * 0.53 + 1.4 * sin(w.y * 0.34))
+          + 0.22 * sin(w.y * 2.09 + w.x * 0.89) + 0.1 * sin(w.y * 2.68 - w.x * 0.74);
+        float ripple = smoothstep(0.23, 0.83, chop);
+        float resolve = 1.0 - smoothstep(0.35, 1.9, fwidth(w.y) + 0.4 * fwidth(w.x));
+        ripple = mix(0.13, ripple, resolve);
+        float wind = 0.56 + 0.44 * sin(w.y * 0.038 + 1.7 * sin(w.x * 0.037));
         float detail = photoDetail();
-        vec3 reflection = mix(diffuseColor.rgb, vec3(0.105, 0.14, 0.24), graze * 0.7);
-        // Boats, wakes and bridge decks cross the water polygons in the photo.
-        diffuseColor.rgb = reflection * (0.52 + 1.75 * detail)
-          * (1.0 + 0.055 * swell * (1.0 - graze));
+        vec3 reflection = mix(diffuseColor.rgb, vec3(0.029, 0.051, 0.135), graze);
+        diffuseColor.rgb = reflection * (0.36 + 2.15 * detail)
+          + vec3(0.35, 0.53, 0.92) * path * (0.025 + ripple * wind * 1.2) * (0.3 + graze);
       }`,
     );
 }
@@ -201,7 +213,7 @@ function sheen(shader: CityShader, aerial: THREE.Texture): void {
 async function loadBuildings(aerial: THREE.Texture) {
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   const { scene } = await loader.loadAsync("/amsterdam-buildings.glb");
-  const stone = new THREE.MeshLambertMaterial({ color: "#596583", flatShading: true, side: THREE.DoubleSide });
+  const stone = new THREE.MeshLambertMaterial({ color: "#646f93", flatShading: true, side: THREE.DoubleSide });
   stone.onBeforeCompile = shader => {
     windows(shader, aerial);
     maskCentraalRoofs(shader);
@@ -244,13 +256,13 @@ export function startCity(canvas: HTMLCanvasElement, events: CityEvents = {}): C
   const sky = new THREE.Color(SKY);
   const skyTexture = overcast(sky);
   scene.background = skyTexture;
-  scene.fog = new THREE.FogExp2(sky, 0.0011);
+  scene.fog = new THREE.FogExp2(sky, 0.00047);
 
-  // At 2100 metres the squared-exponential fog already hides 99.5% of a surface.
+  // The city surface shader reaches full horizon haze just before the far plane.
   const camera = new THREE.PerspectiveCamera(50, 1, 4, 2100);
-  scene.add(new THREE.HemisphereLight("#8f9fc7", "#101334", 1.1));
-  const moon = new THREE.DirectionalLight("#a3b3d3", 1.7);
-  moon.position.set(500, 700, -600);
+  scene.add(new THREE.HemisphereLight("#859ff0", "#090c23", 0.62));
+  const moon = new THREE.DirectionalLight("#d9e6ff", 3.25);
+  moon.position.set(-780, 490, 215);
   scene.add(moon);
 
   // The ground is painted, not depth-tested: land, then water, then the
@@ -276,7 +288,7 @@ export function startCity(canvas: HTMLCanvasElement, events: CityEvents = {}): C
     shader.fragmentShader = shader.fragmentShader.replace("#include <map_fragment>", `
       #include <map_fragment>
       float detail = sqrt(dot(diffuseColor.rgb, vec3(0.21, 0.72, 0.07)));
-      diffuseColor.rgb = mix(vec3(0.012, 0.018, 0.052), vec3(0.18, 0.22, 0.42), detail);
+      diffuseColor.rgb = mix(vec3(0.001, 0.002, 0.009), vec3(0.30, 0.40, 0.68), pow(detail, 1.55));
     `);
   };
   const aerial = new THREE.Mesh(
@@ -287,7 +299,7 @@ export function startCity(canvas: HTMLCanvasElement, events: CityEvents = {}): C
   aerial.renderOrder = -3;
   scene.add(aerial);
   const layers = waterLayers();
-  const wet = new THREE.MeshBasicMaterial({ color: "#364270", ...flat });
+  const wet = new THREE.MeshBasicMaterial({ color: "#10182e", ...flat });
   wet.onBeforeCompile = (shader) => sheen(shader, aerialTexture);
   const water = new THREE.Mesh(layers.water, wet);
   water.renderOrder = -2;

@@ -176,7 +176,7 @@ just ios maps=all    # the iPhone/iPad app with every map and the map pack
 just check           # fmt, clippy and tests, as before a push
 ```
 
-`cargo h2 <command>` runs the CLI straight from the checkout. Every recipe is in [docs/runtime/building.md](docs/runtime/building.md), and [CONTRIBUTING.md](CONTRIBUTING.md) has the rules. The main one is no game data, ever.
+`cargo h2 <command>` runs the CLI straight from the checkout. Every recipe is in [docs/runtime/building.md](docs/runtime/building.md), and [CONTRIBUTING.md](CONTRIBUTING.md) has the rules.
 
 On Linux, [Buck2](https://buck2.build) builds everything inside a [devenv](https://devenv.sh) shell. Point `.buckconfig.local` at your disc (an ISO or a `.7z` holding one):
 
@@ -193,6 +193,6 @@ h2recomp is a free, non-commercial fan project. It is not affiliated with, endor
 
 h2recomp was created under Microsoft's "[Game Content Usage Rules](https://www.xbox.com/en-US/developers/rules)" using assets from Halo 2 and Halo: Combat Evolved, and it is not endorsed by or affiliated with Microsoft.
 
-No game data is in this repository: no executables, maps, textures, sounds or other copyrighted content from Halo 2 or Halo: Combat Evolved. To play, you need your own legally obtained copy of the game, and h2recomp builds everything from that disc image on your machine. The only screenshots here are the docs' own, rendered from my disc by scripts and stored in Git LFS. [How the README media is made](CONTRIBUTING.md#readme-media)
+The browser homepage bundles the Halo 2 menu score. Game executables and maps come from your own disc. To play, you need your own legally obtained copy of the game, and h2recomp builds everything from that disc image on your machine. The only screenshots here are the docs' own, rendered from my disc by scripts and stored in Git LFS. [How the README media is made](CONTRIBUTING.md#readme-media)
 
 The code here is under the [WTFPL](LICENSE). It covers this repository's own code, never Halo 2: the disc, its maps and everything derived from them stay yours to supply. Fonts bundled with the editor keep their own licences, alongside them in [crates/apps/studio/assets/fonts](crates/apps/studio/assets/fonts).

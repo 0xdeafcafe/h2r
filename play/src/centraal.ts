@@ -42,8 +42,10 @@ export async function loadCentraal(atmosphere?: (shader: Shader) => void) {
     if (!(object instanceof Mesh)) return;
     if (!object.geometry.attributes.normal) object.geometry.computeVertexNormals();
     const material = object.material as MeshStandardMaterial;
-    material.color.set("#a4b7d0");
-    material.emissive.set("#4b5f88");
+    material.color.set("#e3ebff");
+    material.roughness = 0.35;
+    material.metalness = 0.10;
+    material.emissive.set("#718ebc");
     material.emissiveMap = material.map;
     if (atmosphere) material.onBeforeCompile = atmosphere;
     materials.add(material);
