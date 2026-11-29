@@ -1150,6 +1150,59 @@ mod players {
         assert!(calls > 4000, "the cases called the leaves: {calls}");
         assert!(deep > 20, "the cases reached both slots' channels: {deep}");
     }
+
+    /// Phase 28's four callees: the two updates, the user state (`ret 4`,
+    /// the user on the stack) and the overlay (`eax` the user).
+    const HUD: [Leaf; 4] = [
+        Leaf(engine::players_phases::hud::SHARED, "", 0, 0),
+        Leaf(engine::players_phases::hud::MESSAGES, "", 0, 0),
+        Leaf(engine::players_phases::hud::USER_STATE, "", 1, 4),
+        Leaf(engine::players_phases::hud::USER_OVERLAY, "a", 0, 0),
+    ];
+
+    /// `hud` `0x1917b2` against the lifted body over random user states and
+    /// overlay gates: the four callees are called in the same order with
+    /// the same operands, and the byte the phase clears is the same.
+    #[test]
+    fn hud_matches_lifted() {
+        use engine::players_phases::hud as h;
+        let Some(ram) = image_ram() else { return };
+        let mut r = Rng(0x4d55_0001);
+        let (mut calls, mut gated) = (0, 0);
+        for case in 0..200 {
+            let mut mem = ram.clone();
+            let (states, gate) = (0x0078_0000u32, 0x0079_0000u32);
+            put(&mut mem, h::STATES, &states.to_le_bytes());
+            put(&mut mem, h::OVERLAY_GATE, &gate.to_le_bytes());
+            // The cleared byte starts set or clear, and the gate byte takes any value.
+            put(&mut mem, states + h::CLEARED, &[r.pick(&[0u8, 1, 0xff])]);
+            let on = r.pick(&[0u8, 1, 0x80, 0xff, 0, 1]);
+            put(&mut mem, gate + h::OVERLAY_GATE_BYTE, &[on]);
+            let seed = r.next();
+            let why = format!("case {case}: gate {on:#x} seed {seed:#x}");
+            let n = compare_args(
+                h::ENTRY,
+                &HUD,
+                seed,
+                &[],
+                0,
+                &|cx| {
+                    Box::pin(async move {
+                        h::hud(&cx, 0x40).await?;
+                        Ok(entry::Ret::new(0, 0))
+                    })
+                },
+                &mut mem,
+                &why,
+            );
+            // Two updates and four user states, and four overlays when the gate is on.
+            assert_eq!(n, if on != 0 { 10 } else { 6 }, "{why}");
+            calls += n;
+            gated += usize::from(on != 0);
+        }
+        assert!(calls > 1000, "the cases called the leaves: {calls}");
+        assert!(gated > 50 && gated < 200, "the gate took both values: {gated}");
+    }
 }
 
 #[path = "ai_update/player_slots.rs"]

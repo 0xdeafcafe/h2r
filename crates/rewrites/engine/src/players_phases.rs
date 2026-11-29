@@ -28,6 +28,7 @@ use guest_layout::entry::{Cx, EntryError};
 use guest_layout::memory::{GuestMemory, MemFault};
 
 pub mod finish;
+pub mod hud;
 pub mod slot;
 
 /// Phase 26's guest entry (the table's name for the row).

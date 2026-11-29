@@ -35,10 +35,10 @@
 
 [port_rows]
 rng = 2
-objects = 5
+objects = 6
 physics = 3
 anim = 2
-players = 8
+players = 9
 sound = 3
 effects = 2
 ai = 3
@@ -47,7 +47,7 @@ ext = 2
 lights = 2
 game = 4
 input = 3
-seats = 4
+seats = 5
 
 [guest_rows]
 rng = 1
@@ -63,7 +63,7 @@ ext = 0
 lights = 1
 game = 1
 input = 0
-seats = 1
+seats = 0
 
 [callout_rows]
 rng = 34
