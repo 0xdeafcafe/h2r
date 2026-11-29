@@ -471,3 +471,28 @@ fn copy_frames_use_the_progress_argument_elapsed_time_and_localized_title() {
     assert_ne!(first.items[4].stage_uv, later.items[4].stage_uv, "the sweep tracks the copy's progress");
     assert_eq!(later.check(), Ok(()));
 }
+
+#[test]
+fn the_wordmark_keeps_its_mask_as_the_light_moves_at_constant_progress() {
+    let mut art = bitmaps();
+    art.logo.as_mut().unwrap().images[0] = [512.0, 64.0];
+    art.sweep.as_mut().unwrap().images[0] = [2048.0, 4.0];
+    let i = Inputs { now: 0.0, start: 0.0, progress: Some(1.0), duration: 0.0 };
+    let mut timers = Timers::default();
+    let start = copy_plan(&art, &[], None, i, &mut timers, [1.0; 3]).unwrap();
+    let later = copy_plan(&art, &[], None, Inputs { now: 1.0, ..i }, &mut timers, [1.0; 3]).unwrap();
+    let item = &start.items[5];
+    let stages = [Some(art.logo.as_ref().unwrap().texture(0)), Some(art.sweep.as_ref().unwrap().texture(0)), None, None];
+    assert_eq!(item.shader_stages, stages);
+    assert_eq!(later.items[5].shader_stages, stages);
+    assert_eq!(item.shader_words.as_deref(), Some(native_render::overlay::lit_bitmap_words(255).as_slice()));
+    let corners = start.vertices_of(item);
+    assert_eq!((corners[0].position, corners[2].position), ([64.0, 194.0], [576.0, 258.0]));
+    let a = item.stage_uv.as_ref().unwrap();
+    let b = later.items[5].stage_uv.as_ref().unwrap();
+    for corner in 0..4 {
+        assert_eq!(a[corner][0], b[corner][0]);
+        assert_ne!(a[corner][1][0], b[corner][1][0]);
+    }
+    near(a[1][1][0] - a[0][1][0], 512.0 / 2048.0);
+}

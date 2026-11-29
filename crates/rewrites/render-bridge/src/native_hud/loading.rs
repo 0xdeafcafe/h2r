@@ -15,9 +15,9 @@
 //! | the scrolling bands, `0x0002a2f0` | [`strip`] items over [`strip_words`] |
 //! | the end (`0x00029002`..`0x00029060`) | [`finish`]: the state words zeroed |
 //!
-//! Each item is one quad whose PSDEF words are the ones the guest writes
-//! before its fan (`0x00484f68`, `[0x0048503c]`, `[0x00485040]`), so the
-//! renderer's pixel shader path draws what the Xbox combiners did. The
+//! The bitmap quads use the overlay stage's pixel shader path. The background,
+//! rings, sweep and bands reproduce the combiner words at `0x00484f68`,
+//! `[0x0048503c]` and `[0x00485040]`. The
 //! guest draws the background, the rings and the sweep into an offscreen
 //! target and composites it with the fans at `0x00034420` (setups
 //! `0x00029080`, `0x000296c0`, `0x00029370`); those fans are not ported:
