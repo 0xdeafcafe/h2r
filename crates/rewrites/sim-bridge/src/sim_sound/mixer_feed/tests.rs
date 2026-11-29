@@ -399,7 +399,8 @@ fn a_track_voice_names_its_stream_tag_loop_and_track() {
     assert_eq!(voices.len(), 2, "the buffer is not listed");
     assert_ne!(voices[0].stream, voices[1].stream, "an unfollowed track has a stream of its own");
     for v in &voices {
-        assert_eq!((v.tag, v.looping, v.track), (TAG.0, 90, 0));
+        // The loop is a handle, raw like the sound's own.
+        assert_eq!((v.tag, v.looping, v.track), (TAG.0, handle(90).raw(), 0));
     }
     assert_eq!(lock(&mixer).stream_count(), 2);
 }
