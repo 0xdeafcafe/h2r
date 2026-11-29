@@ -39,9 +39,8 @@ pub(crate) fn plan(mem: &dyn GuestMemory, handles: &[u32]) -> Planned {
         if planned.objects.contains_key(&handle) {
             continue;
         }
-        let Some((frame, model, sections)) = native_scene_lists::display_model(mem, handle, LodDetail::Highest, None) else {
-            unimplemented!("ui model: object {handle:#x} has no display records");
-        };
+        let (frame, model, sections) = native_scene_lists::display_model_why(mem, handle, LodDetail::Highest, None)
+            .unwrap_or_else(|why| unimplemented!("ui model: object {handle:#x} has no display record: {why}"));
         if !models.supports_model(frame.definition, model) {
             unimplemented!("ui model: object {handle:#x}'s render model {model:#x} is not the mounted map's");
         }

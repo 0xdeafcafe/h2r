@@ -448,8 +448,18 @@ impl<'a> DisplayGeometry<'a> {
 pub fn display_model(
     m: &dyn GuestMemory, handle: u32, lod: LodDetail, geometry: Option<DisplayGeometry<'_>>,
 ) -> Option<(frame_scene::ObjectFrame, u32, Vec<DisplaySection>)> {
-    let mut models = model_records(m, handle, lod, geometry, false).ok()?;
-    (models.len() == 1).then(|| models.pop().unwrap())
+    display_model_why(m, handle, lod, geometry).ok()
+}
+
+/// [`display_model`], with why an object has no single display record.
+pub fn display_model_why(
+    m: &dyn GuestMemory, handle: u32, lod: LodDetail, geometry: Option<DisplayGeometry<'_>>,
+) -> std::result::Result<(frame_scene::ObjectFrame, u32, Vec<DisplaySection>), String> {
+    let mut models = model_records(m, handle, lod, geometry, false).map_err(|why| format!("{why:?}"))?;
+    match models.len() {
+        1 => Ok(models.pop().unwrap()),
+        n => Err(format!("{n} records (suppressed, faded out or no model selected when 0)")),
+    }
 }
 
 type ModelSections = (frame_scene::ObjectFrame, u32, Vec<DisplaySection>);

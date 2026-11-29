@@ -416,7 +416,9 @@ fn model_view_objects(mem: &dyn GuestMemory, overlay: &Overlay) -> Option<crate:
         return None;
     }
     let handles: Vec<u32> = overlay.model_views.iter().flat_map(|v| v.objects.iter().copied()).collect();
-    Some(crate::native_objects_glue::model_view::plan(mem, &handles))
+    // The objects are the sim's (`render_bridge::sim_view`), not the
+    // guest's arena, which the World's rows leave stale.
+    Some(render_bridge::sim_view::with_sim_owned(mem, |mem| crate::native_objects_glue::model_view::plan(mem, &handles)))
 }
 
 /// A movie's frame (`render_bridge::native_movie`): its overlay placed at
