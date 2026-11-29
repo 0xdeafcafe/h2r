@@ -373,23 +373,31 @@ A menu list is placed in the menu fit (`ui_layout::menu_fit`, [high-resolution.m
 
 | Piece | Result |
 |---|---|
-| a quad or fill, axis-aligned, with an edge within 1 of x = 0 or 640 (y = 0 or 480) on a shrunk axis | a strip from its fitted edge to the window's edge, drawn after it, holding the piece's edge column (UVs and colours of the edge held constant); on both axes the eight cells of a nine-slice ring |
+| a quad or fill, axis-aligned, with an edge within 1 of x = 0 or 640 (y = 0 or 480) on a shrunk axis, or within 8 when it is longer than 96 on that axis (a panel's inset) | a strip from its fitted edge to the window's edge, drawn after it, holding the piece's edge column (UVs and colours of the edge held constant); on both axes the eight cells of a nine-slice ring |
 | the same piece with a wrapping sampler and coordinates outside 0 to 1 (a repeating tick row, text band or grid) | its strips continue the repeat at the piece's density (coordinates past its own, which the wrapping sampler repeats), so the art tiles and does not smear |
-| a bar: at least 384 wide, at most 96 tall, starting or ending within 24 of a side of the canvas (the title and button bars) | strips to both window edges, from the bar's own fitted end, though its art stops short of the far canvas edge; the strips continue the art's repeat at the bar's own density (the strip's sampler wraps), so the bar's pattern carries on to the edge instead of its last texel being held. A bar's art is a repeated pattern drawn as one stretched copy, and holding its edge column smears a faded last pixel |
+| a bar: at least 384 wide, at most 96 tall, starting or ending within 24 of a side of the canvas (the title rule, the title and button bars) | strips to both window edges; the strip starts at the bar's own fitted end when that is within 24 of the canvas edge, and at the canvas edge when the art stops further short, so it never covers a button or prompt beyond the art. The strips continue the art's repeat at the bar's own density (the strip's sampler wraps). Vertically, a wide shallow piece within 24 of the top or bottom edge reaches that edge |
+| a mark: no larger than 96 either way, not repeating, 1 to 16 units inside a canvas edge (a corner bracket) | not stretched; moved so it keeps its distance from the window's edge, scaled like the art |
 | any other piece (text, model view, a piece away from the edges, a rotated quad) | fitted as it is |
 
+A strip's clip is the piece's, with an edge within 24 of a canvas edge taken as that edge, so a scissor a few units short of the edge does not cut the strip off at the canvas. A strip is drawn after its piece, unless text or art that is not a frame piece was drawn earlier on the strip's ground: it then goes under the earliest such piece, so a strip never covers text.
+
+A window taller than the canvas (narrower than 4:3) fits by width; the same rules widen the canvas vertically.
+
 ```
- window 16:10
-+------------------------------------------+
-|######## header bar (SETTINGS) ###########|   strips: edge column held
-|######+--------------------------+########|
-|      |  4:3 canvas, centred     |        |
-|######+--------------------------+########|
-|######## footer bar ######################|
-+------------------------------------------+
+ wide window (16:10)                      tall window (9:16)
++------------------------------------------+   +--------------------+
+|######## header bar (SETTINGS) ###########|   |####### strip ######|
+|######+--------------------------+########|   |####### header ####|
+|      |  4:3 canvas, centred     |        |   |+------------------+|
+|######+--------------------------+########|   ||  4:3 canvas,     ||
+|######## footer bar ######################|   ||  fitted by width ||
++------------------------------------------+   |+------------------+|
+   strips: edge column held; a mark (corner    |####### footer #####|
+   bracket) sits at the window's corner        |####### strip ######|
+                                               +--------------------+
 ```
 
-The strips copy the piece's item (material, blend, clip mapped like the piece's), so they draw as it does; one whose coordinates continue past the bitmap's own 0 to 1 carries a wrapping sampler, so the repeat renders. HUD lists are not widened: their groups hold their own anchors. Tests: `hud_overlay::widen::tests` (`a_repeating_piece_tiles_its_strips`, `only_a_repeat_tiles`, `a_bar_tiles_its_strips_without_a_repeat_of_its_own`, `a_bar_runs_to_the_window_edge`).
+The strips copy the piece's item (material, blend, clip mapped like the piece's), so they draw as it does; one whose coordinates continue past the bitmap's own 0 to 1 carries a wrapping sampler, so the repeat renders. HUD lists are not widened: their groups hold their own anchors. Tests: `hud_overlay::widen::tests`. The strips: `a_repeating_piece_tiles_its_strips`, `only_a_repeat_tiles`, `a_bar_tiles_its_strips_without_a_repeat_of_its_own`, `a_bar_runs_to_the_window_edge`. Menu lists (settings, video settings, main menu, lobby) at twelve window shapes, 4:3 to 32:9, portrait, small and 6K: `menu_frames_reach_the_window_edge_at_every_aspect`, `menu_strips_never_cover_content_and_stay_in_the_window`, `menu_text_and_marks_scale_uniformly_at_every_aspect`, `a_tall_window_widens_vertically`.
 
 ### Quick Options on the matchmaking pane
 

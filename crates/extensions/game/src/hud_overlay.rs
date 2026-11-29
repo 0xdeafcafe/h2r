@@ -551,6 +551,22 @@ fn fit_overlay(overlay: &mut Overlay, fit: Option<[f32; 4]>) {
     }
 }
 
+/// `overlay` placed in `fit`; with `widen` (a menu's list) the frame's
+/// pieces on a canvas edge grow to the window's edge, and its marks near
+/// an edge keep their distance from the window's ([`widen`]).
+pub(crate) fn fitted(overlay: &Overlay, fit: [f32; 4], widen: bool) -> Overlay {
+    let mut placed = overlay.clone();
+    let (strips, moves) = if widen {
+        (widen::extensions(&placed, fit), widen::anchors(&placed, fit))
+    } else {
+        (Vec::new(), Vec::new())
+    };
+    fit_overlay(&mut placed, Some(fit));
+    widen::shift(&mut placed, &moves);
+    widen::splice(&mut placed, strips);
+    placed
+}
+
 /// An overlay's items, drawn where the pass was placed in the frame, with
 /// the placed draw's UI fit ([`render_bridge::ui_layout`]): the same
 /// placement the guest's own draws carry at this point in the frame.
@@ -627,13 +643,7 @@ impl Stage for OverlayPass {
         }
         // Only a fitted pass moves its items: an unfitted one plans the
         // shared items as they are, with no copy a frame.
-        let fitted = self.fit.map(|fit| {
-            let mut overlay = (*self.overlay).clone();
-            let strips = if self.widen { widen::extensions(&overlay, fit) } else { Vec::new() };
-            fit_overlay(&mut overlay, Some(fit));
-            widen::splice(&mut overlay, strips);
-            overlay
-        });
+        let fitted = self.fit.map(|fit| fitted(&self.overlay, fit, self.widen));
         let overlay: &Overlay = fitted.as_ref().unwrap_or(&*self.overlay);
         let size = target.size();
         let plan = match &self.assets {
