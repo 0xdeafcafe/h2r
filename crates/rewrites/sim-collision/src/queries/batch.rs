@@ -1,7 +1,7 @@
 //! Ordered queries over a gathered collision world. A visit that marks an
 //! object can change what a later visit sees when a generation wraps.
 use crate::mopp::{Corners, Tree};
-use crate::objects::{Visit, VisitQuery, object_visit};
+use crate::clusters::objects::{Visit, VisitQuery, object_visit};
 use crate::{Bail, Fault, GuestRead, Topology};
 use std::collections::BTreeMap;
 use std::sync::Arc;

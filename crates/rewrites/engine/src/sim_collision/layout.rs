@@ -84,7 +84,7 @@ pub const fn flood_dead_below(deepest: Option<u32>) -> u32 {
 
 /// Every flood the native kernel admits stays within this window.
 pub const FLOOD_DEAD_BELOW: u32 =
-    flood_dead_below(Some(sim_collision::flood::MAX_CLUSTERS - 1));
+    flood_dead_below(Some(sim_collision::clusters::flood::MAX_CLUSTERS - 1));
 /// The visit's 0x430-byte frame, then 0x18 for a list-head call or for the
 /// flood's arguments and return address.
 pub const fn visit_dead_below(flood: Option<Option<u32>>) -> u32 {

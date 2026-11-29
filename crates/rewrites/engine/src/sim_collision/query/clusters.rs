@@ -54,7 +54,7 @@ impl Marks {
         for &leaf in leaves {
             let m = Read(&*g, (0, 0));
             let cluster = location(&m, structure, index, leaf)?.cluster as i32 as u32;
-            if cluster >= sim_collision::flood::MAX_CLUSTERS {
+            if cluster >= sim_collision::clusters::flood::MAX_CLUSTERS {
                 return Err(Bail::Data);
             }
             if self.clusters.contains(&cluster)

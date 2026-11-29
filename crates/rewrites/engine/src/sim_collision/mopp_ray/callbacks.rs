@@ -35,7 +35,7 @@
 //! ([`GuestCall::esp`]), because the nested walk and its callbacks read
 //! them there.
 use super::CollectorCast;
-use crate::sim_collision::instance::{self, Query};
+use crate::sim_collision::queries::instance::{self, Query};
 use crate::sim_collision::{CollisionMemory, layout};
 use crate::sim_native::Memory;
 use guest_layout::entry::GuestCall;

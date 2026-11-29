@@ -1,6 +1,6 @@
 //! The object visit on invented lists and portal graphs (no game data).
 use super::*;
-use crate::flood::TopologyKey;
+use crate::clusters::flood::TopologyKey;
 use crate::synth::{CONSTS, Image, PortalSpec, Portals, Reference, References, square};
 
 const BASE: u32 = 0x10_000;
@@ -272,7 +272,7 @@ fn visit_batch_advances_the_flood_epoch_only_on_flooding_visits() {
     let no_flood = VisitQuery { radius: 0, ..q };
     let queries = [q, no_flood, q];
     let topology = Arc::new(Topology::decode(&w.img, w.key, &CONSTS.projection).unwrap());
-    let answers = crate::batch::visit_batch(&w.img, &queries, || Ok(topology.clone())).unwrap();
+    let answers = crate::queries::batch::visit_batch(&w.img, &queries, || Ok(topology.clone())).unwrap();
     assert_eq!(answers[1].flood_epoch, None);
     assert_eq!(answers[2].flood_epoch, Some(0));
     assert_eq!(answers[2].visit.flood.as_ref().unwrap().clusters, [0, 1]);

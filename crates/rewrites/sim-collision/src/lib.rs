@@ -7,10 +7,10 @@
 //! program into a flat tree ([`mopp::Tree`]). A query is then one
 //! Rust call over those arrays and a few live guest words read through
 //! [`GuestRead`]. The structure's portal graph is decoded the same way
-//! ([`Topology`]) for the cluster flood and the object visit. Nothing here
-//! writes guest memory: a kernel returns plain
-//! result structs, and the engine adapter (`engine::sim_collision`) writes
-//! them back once the whole answer is known.
+//! ([`Topology`]) for the cluster flood and the object visit. Nothing in
+//! the kernels writes guest memory: a kernel returns plain result structs,
+//! and the ABI layer (behind `runtime-glue`) writes them back once the
+//! whole answer is known.
 //!
 //! The bar is bit-exact with retail. Arithmetic keeps the retail operation
 //! order through `sim_core::det`. A query the kernel cannot reproduce
@@ -19,16 +19,11 @@
 //! guest write, and the lifted code runs instead.
 #![deny(clippy::disallowed_methods)]
 
-pub mod batch;
 pub mod bsp;
-pub mod flood;
-pub mod instance;
+pub mod clusters;
 pub mod mem;
-pub mod model;
-pub mod objects;
 pub mod mopp;
-pub mod sphere;
-pub mod structure;
+pub mod queries;
 mod store;
 mod world;
 
@@ -37,9 +32,8 @@ pub mod synth;
 
 pub use bsp::segment::{Hit, Outcome, Segment};
 pub use bsp::{Bsp, Consts};
-pub use flood::{Flood, FloodQuery, Topology, TopologyKey};
+pub use clusters::{Flood, FloodQuery, Topology, TopologyKey, Visit, VisitQuery};
 pub use mem::{Fault, GuestRead};
-pub use objects::{Visit, VisitQuery};
 pub use world::{
     CollisionWorld, Entry, EntryStats, RayParity, SourceFingerprint, Stats,
     VectorParity, take_bail,

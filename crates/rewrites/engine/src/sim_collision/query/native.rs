@@ -117,7 +117,7 @@ impl Prediction {
             (
                 14,
                 layout::FLOOD_ACTIVE,
-                layout::CLUSTER_MARKS + 4 * sim_collision::flood::MAX_CLUSTERS,
+                layout::CLUSTER_MARKS + 4 * sim_collision::clusters::flood::MAX_CLUSTERS,
             ),
             (
                 4,

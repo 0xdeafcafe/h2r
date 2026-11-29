@@ -6,10 +6,10 @@
 //! snapshot or source change drops the old generation. Index order only
 //! matters to bookkeeping; the tree walk always follows guest node order.
 use crate::bsp::{Bsp, Consts, HEADER_WORDS};
-use crate::flood::{Topology, TopologyKey};
+use crate::clusters::flood::{Topology, TopologyKey};
 use crate::mopp::ray::{Outcome, Unverified};
 use crate::mopp::{self, Tree};
-use crate::structure::{LeafTable, Structure, TableVersion};
+use crate::clusters::structure::{LeafTable, Structure, TableVersion};
 use crate::{BAILS, Bail, GuestRead};
 use sim_core::Epoch;
 use std::collections::{BTreeMap, HashMap};

@@ -1,7 +1,7 @@
 //! A version for the active structure leaf table. Dirty bits refer to
 //! physical pages, including stores through another virtual alias.
 use runtime::{Guest, WatchId, guest::Access};
-use sim_collision::structure::{LeafTable, TableVersion};
+use sim_collision::clusters::structure::{LeafTable, TableVersion};
 use std::sync::Mutex;
 
 const OWNER: &str = "collision-structure-leaves";

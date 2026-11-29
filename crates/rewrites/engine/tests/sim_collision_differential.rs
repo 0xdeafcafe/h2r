@@ -46,7 +46,7 @@ use ir::interp::{self, Cpu};
 use lift::harness::HARNESS_EXIT;
 use runtime::{CpuAbi, Guest, GuestFault, TransferAbi, guest::{Access, FaultReason, Permissions}};
 use sim_collision::synth::{self, Builder, Rng};
-use sim_collision::structure::{LeafTable, TableVersion};
+use sim_collision::clusters::structure::{LeafTable, TableVersion};
 use sim_core::Epoch;
 use std::collections::{BTreeMap, BTreeSet};
 

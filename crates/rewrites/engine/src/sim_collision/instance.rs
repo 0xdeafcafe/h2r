@@ -7,7 +7,7 @@ use super::{
 };
 use crate::sim_native::sub_flags;
 use runtime::{CpuAbi, GuestFault, TransferAbi};
-use sim_collision::instance::PlacementMatrix;
+use sim_collision::queries::instance::PlacementMatrix;
 use sim_collision::{Bail, CollisionWorld, Entry, GuestRead};
 use sim_collision::{
     Hit, Segment,

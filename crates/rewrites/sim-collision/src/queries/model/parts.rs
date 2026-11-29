@@ -1,6 +1,6 @@
 //! Select the object's active collision permutations and walk their BSPs.
 use super::transform;
-use crate::instance::PlacementMatrix;
+use crate::queries::instance::PlacementMatrix;
 use crate::{Bail, GuestRead, Hit, Outcome, Segment, bsp::NONE};
 use sim_core::det::Fp;
 use std::cmp::Ordering;

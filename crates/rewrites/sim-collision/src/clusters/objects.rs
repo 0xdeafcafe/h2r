@@ -1,13 +1,13 @@
 //! The object spatial visit, `0x000bb050` (docs/engine/collision-queries.md,
 //! entry H), with the list heads `0x000b8940` and `0x000b8a10`.
 //!
-//! The visit floods the clusters a sphere reaches ([`crate::flood`]), then
+//! The visit floods the clusters a sphere reaches ([`crate::clusters::flood`]), then
 //! walks two per-cluster lists of object references and returns the
 //! handles whose bounding spheres overlap. The reference lists are live
 //! object state, so they are read from the guest on every call; only the
 //! portal graph is decoded data. Nothing is written: [`Visit`] carries the
 //! epochs, marks and handles in the order the guest would store them.
-use crate::flood::{Flood, FloodQuery, MAX_CLUSTERS, Topology};
+use crate::clusters::flood::{Flood, FloodQuery, MAX_CLUSTERS, Topology};
 use crate::{Bail, GuestRead};
 use sim_core::det::{Checked, checked, checked_guest};
 use std::cmp::Ordering;

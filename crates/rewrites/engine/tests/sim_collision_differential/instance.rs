@@ -303,7 +303,7 @@ fn populated_instance_cluster_against_the_lifted_callbacks() {
 #[test]
 #[ignore = "reads the owner's maps and executable"]
 fn every_placement_inverse_matches_the_guest() {
-    use sim_collision::instance::PlacementMatrix;
+    use sim_collision::queries::instance::PlacementMatrix;
     use tags::structure::InstancedGeometryInstance;
     const INVERT: u32 = 0x0014_1590;
     with_oracle("placement inverses", |oracle, image| {

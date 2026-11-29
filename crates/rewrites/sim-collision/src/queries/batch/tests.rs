@@ -1,6 +1,6 @@
 use super::*;
 use crate::mopp::Source;
-use crate::objects::List;
+use crate::clusters::objects::List;
 use crate::synth::{Image, Reference, References};
 
 #[test]
