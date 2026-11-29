@@ -65,12 +65,13 @@ pub fn table() -> &'static Table {
 
 /// The label of the typed entry that replaces the body at `entry`, if one
 /// does: typed Rust over typed guest callouts (`crate::sim_lights`,
-/// `crate::sim_projectile`, `crate::sim_units`).
+/// `crate::sim_projectile`, `crate::sim_units`, `crate::sim_biped_leaves`).
 pub fn typed(entry: u32) -> Option<&'static str> {
     let lights = crate::sim_lights::REPLACED.iter().map(|p| (p.base, crate::sim_lights::LABEL));
     let projectile = crate::sim_projectile::REPLACED.iter().map(|p| (p.base, crate::sim_projectile::LABEL));
     let units = crate::sim_units::REPLACED.iter().map(|p| (p.base, crate::sim_units::LABEL));
-    lights.chain(projectile).chain(units).find(|&(base, _)| base == entry).map(|(_, label)| label)
+    let leaves = crate::sim_biped_leaves::REPLACED.iter().map(|p| (p.base, crate::sim_biped_leaves::LABEL));
+    lights.chain(projectile).chain(units).chain(leaves).find(|&(base, _)| base == entry).map(|(_, label)| label)
 }
 
 /// Whether a body owns `addr`, so the per-function port there stands down.
@@ -104,6 +105,7 @@ pub(crate) fn install(b: &mut Builder) {
     crate::sim_lights::install(b);
     crate::sim_projectile::install(b);
     crate::sim_units::install(b);
+    crate::sim_biped_leaves::install(b);
     install_events(b);
     install_curve_arm(b);
     // The arms' data and counters are the map's: a new map starts over.
@@ -590,6 +592,7 @@ mod tests {
             .iter()
             .chain(&crate::sim_projectile::REPLACED)
             .chain(&crate::sim_units::REPLACED)
+            .chain(&crate::sim_biped_leaves::REPLACED)
         {
             let implement = plan.chains[&point.base].implement.as_ref().unwrap();
             assert_eq!(Some(implement.label), typed(point.base), "{}", point.name);

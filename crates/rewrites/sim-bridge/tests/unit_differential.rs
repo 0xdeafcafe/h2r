@@ -173,9 +173,25 @@ fn put8(mem: &mut FlatMemory, at: u32, v: &[u8]) {
     assert!(mem.load(at, v), "{at:#x}");
 }
 
+/// The registers a leaf reads at entry.
+#[derive(Clone, Copy, Default)]
+struct Init {
+    eax: u32,
+    ecx: u32,
+}
+
+/// What of the answer is compared: the whole of `eax`, its low byte, or
+/// only whether the low byte is zero.
+#[derive(Clone, Copy)]
+enum Cmp {
+    Full,
+    Byte,
+    Truth,
+}
+
 /// The lifted function `entry` run on `mem` with `stack` words above its
 /// return address, its calls into `callees` answered by `answer`.
-fn lifted(entry: u32, stack: &[u32], callees: &[Callee], answer: Answer, mem: &mut FlatMemory) -> (Vec<Seen>, u32) {
+fn lifted(entry: u32, stack: &[u32], init: Init, callees: &[Callee], answer: Answer, mem: &mut FlatMemory) -> (Vec<Seen>, u32) {
     let image = lifted::image::Image::get().expect("image");
     let mut code = image.original();
     code.prime(entry);
@@ -183,7 +199,7 @@ fn lifted(entry: u32, stack: &[u32], callees: &[Callee], answer: Answer, mem: &m
     for (i, w) in stack.iter().enumerate() {
         assert!(mem.load(STACK + 4 + 4 * i as u32, &w.to_le_bytes()));
     }
-    let mut cpu = Cpu { gpr: [0, 0, 0, 0, STACK, 0, 0, 0], eip: entry, eflags: 0x2, mxcsr: 0x1f80, ..Default::default() };
+    let mut cpu = Cpu { gpr: [init.eax, init.ecx, 0, 0, STACK, 0, 0, 0], eip: entry, eflags: 0x2, mxcsr: 0x1f80, ..Default::default() };
     cpu.x87.control = 0x027f;
     let mut log = Vec::new();
     for _ in 0..5_000_000 {
@@ -224,7 +240,7 @@ fn stub(c: &Callee, cpu: &mut Cpu, mem: &mut FlatMemory, log: &mut Vec<Seen>, an
 }
 
 /// The typed entry `f` on a guest holding `mem`.
-fn ours(f: &entry::EntryFn, stack: &[u32], callees: &[Callee], answer: Answer, mem: &FlatMemory) -> (Vec<Seen>, u32, FakeGuest) {
+fn ours(f: &entry::EntryFn, stack: &[u32], init: Init, callees: &[Callee], answer: Answer, mem: &FlatMemory) -> (Vec<Seen>, u32, FakeGuest) {
     let mut g = FakeGuest::new();
     g.put(0, &mem.bytes);
     g.put_u32(STACK, EXIT);
@@ -232,7 +248,7 @@ fn ours(f: &entry::EntryFn, stack: &[u32], callees: &[Callee], answer: Answer, m
         g.put_u32(STACK + 4 + 4 * i as u32, *w);
     }
     let mut log = Vec::new();
-    let run = entry::testing::run(f, g, Regs { esp: STACK, ..Default::default() }, |c: &GuestCall, m: &mut dyn GuestMemory| {
+    let run = entry::testing::run(f, g, Regs { esp: STACK, eax: init.eax, ecx: init.ecx, ..Default::default() }, |c: &GuestCall, m: &mut dyn GuestMemory| {
         let callee = callees.iter().find(|k| k.target == c.target).unwrap_or_else(|| panic!("an unlisted callee {:#x}", c.target));
         let r = [c.eax, c.ecx, c.edx, c.ebx, c.esi, c.edi].map(|v| v.unwrap_or(0));
         let raw = Raw::new(c.target, r, c.args.clone());
@@ -255,12 +271,17 @@ fn same_ram(lifted: &FlatMemory, ours: &FakeGuest, why: &str) {
 }
 
 /// One case: the typed entry and the lifted one from the same RAM.
-fn case(entry_at: u32, f: &entry::EntryFn, stack: &[u32], callees: &[Callee], answer: Answer, mem: &FlatMemory, why: &str) {
-    let (calls, eax, guest) = ours(f, stack, callees, answer, mem);
+#[allow(clippy::too_many_arguments)]
+fn case(entry_at: u32, f: &entry::EntryFn, stack: &[u32], init: Init, cmp: Cmp, callees: &[Callee], answer: Answer, mem: &FlatMemory, why: &str) {
+    let (calls, eax, guest) = ours(f, stack, init, callees, answer, mem);
     let mut lifted_mem = mem.clone();
-    let (lifted_calls, lifted_eax) = lifted(entry_at, stack, callees, answer, &mut lifted_mem);
+    let (lifted_calls, lifted_eax) = lifted(entry_at, stack, init, callees, answer, &mut lifted_mem);
     assert_eq!(calls, lifted_calls, "{why}: the guest calls");
-    assert_eq!(eax as u8 != 0, lifted_eax as u8 != 0, "{why}: the answer");
+    match cmp {
+        Cmp::Full => assert_eq!(eax, lifted_eax, "{why}: the answer"),
+        Cmp::Byte => assert_eq!(eax as u8, lifted_eax as u8, "{why}: the answer"),
+        Cmp::Truth => assert_eq!(eax as u8 != 0, lifted_eax as u8 != 0, "{why}: the answer"),
+    }
     same_ram(&lifted_mem, &guest, why);
 }
 
@@ -480,6 +501,90 @@ fn the_unit_animation_state_matches_lifted() {
         world(&mut mem, &mut r);
         let pool = anim::dress(&mut mem, &mut r);
         let answer = anim::answer(seed, pool);
-        case(anim::ENTRY, &f, &[UNIT, REQUEST], &callees, &answer, &mem, &format!("seed {seed}"));
+        case(anim::ENTRY, &f, &[UNIT, REQUEST], Init::default(), Cmp::Truth, &callees, &answer, &mem, &format!("seed {seed}"));
+    }
+}
+
+/// The biped update's four leaves (slice K3): no callees, so the whole of
+/// each is compared.
+mod leaves {
+    use super::*;
+    use sim_bridge::sim_biped_leaves as typed;
+
+    const TIME: u32 = 0x0060_f000;
+
+    fn none(_: usize, _: &Raw, _: &mut dyn Ram) -> u32 {
+        0
+    }
+
+    fn game_time(mem: &mut FlatMemory, r: &mut Rng) {
+        put(mem, guest_layout::points::GAME_TIME.base, TIME);
+        put8(mem, TIME + 2, &(r.pick(&[30, 60, 15, 0, 0xffff]) as u16).to_le_bytes());
+    }
+
+    #[test]
+    fn seconds_to_ticks_matches_lifted() {
+        let Some(ram) = image_ram() else { return };
+        let f = |cx: entry::Cx| -> EntryFuture { Box::pin(typed::seconds_to_ticks(cx)) };
+        let seconds = [0.0f32, 0.25, 0.5, 1.25, 2.6, 0.05, 7.0, -0.5, 1.0e10, f32::NAN, f32::INFINITY, 0.016_666_668];
+        for seed in 1..=120u64 {
+            let mut r = Rng(seed * 0x9e37_79b9 + 1);
+            let mut mem = ram.clone();
+            game_time(&mut mem, &mut r);
+            let s = seconds[(seed as usize) % seconds.len()].to_bits();
+            case(0x1469f0, &f, &[s], Init::default(), Cmp::Full, &[], &none, &mem, &format!("seed {seed}"));
+        }
+    }
+
+    #[test]
+    fn animation_kind_matches_lifted() {
+        let Some(ram) = image_ram() else { return };
+        let f = |cx: entry::Cx| -> EntryFuture { Box::pin(typed::animation_kind(cx)) };
+        let k: Vec<u32> = [0xdd302u32, 0xdd30e, 0xdd318, 0xdd320, 0xdd329, 0xdd331, 0xdd33d, 0xdd34a]
+            .iter()
+            .map(|&a| ram.read_u32(a).unwrap())
+            .collect();
+        let step = ram.bytes[0xdd345] as i8 as i32 as u32;
+        let g = k[6];
+        let mut names: Vec<u32> = Vec::new();
+        for v in k.iter().copied().chain([g.wrapping_add(step), g.wrapping_add(step).wrapping_add(k[7])]) {
+            names.extend([v.wrapping_sub(1), v, v.wrapping_add(1)]);
+        }
+        names.extend([0, NONE, 0x8000_0000, 0x7fff_ffff]);
+        for (i, &n) in names.iter().enumerate() {
+            case(0xdd300, &f, &[], Init { ecx: n, ..Default::default() }, Cmp::Byte, &[], &none, &ram, &format!("name {i}"));
+        }
+    }
+
+    #[test]
+    fn carrier_and_landing_test_match_lifted() {
+        let Some(ram) = image_ram() else { return };
+        let carrier = |cx: entry::Cx| -> EntryFuture { Box::pin(typed::carrier(cx)) };
+        let airborne = |cx: entry::Cx| -> EntryFuture { Box::pin(typed::airborne(cx)) };
+        for seed in 1..=300u64 {
+            let mut r = Rng(seed * 0x9e37_79b9 + 1);
+            let mut mem = ram.clone();
+            world(&mut mem, &mut r);
+            game_time(&mut mem, &mut r);
+            put(&mut mem, 0x0045_df20, r.pick(&[0.0f32.to_bits(), 0.1f32.to_bits(), 1.0f32.to_bits(), f32::NAN.to_bits()]));
+            // Two bodies: the unit rides the parent or nothing; each is
+            // carried (bit 26) or not.
+            for (body, parent) in [(UNIT_BODY, PARENT), (PARENT_BODY, NONE)] {
+                put(&mut mem, body + 4, r.pick(&[0, 1 << 26, 1 << 26, 0x0400_0000 | 0xff]));
+                put(&mut mem, body + 0x14, if body == UNIT_BODY { r.pick(&[parent, NONE]) } else { parent });
+                put8(&mut mem, body + 0xc1, &[r.below(2) as u8]);
+                put8(&mut mem, body + 0x348, &[r.below(2) as u8]);
+                put8(&mut mem, body + 0x399, &[r.pick(&[0, 1, 2, 3, 0xfe, 0xff, 0x7f, 0x80]) as u8]);
+                put8(&mut mem, body + 0x3dc, &[r.pick(&[0, 1, 2, 3, 4]) as u8]);
+            }
+            for object in [UNIT, PARENT, NONE] {
+                let init = Init { eax: object, ..Default::default() };
+                let why = format!("seed {seed} object {object:#x}");
+                case(0xbaf40, &carrier, &[], init, Cmp::Full, &[], &none, &mem, &why);
+                if object != NONE {
+                    case(0xe4050, &airborne, &[], init, Cmp::Truth, &[], &none, &mem, &why);
+                }
+            }
+        }
     }
 }

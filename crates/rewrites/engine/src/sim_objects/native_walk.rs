@@ -125,15 +125,13 @@ pub const TYPES: &[&Point] = &[
     &points::UNIT_SEATS_NEXT,
     &points::UNIT_CAMO_UPDATE,
     &points::UNIT_LIGHT_UPDATE,
-    // The biped and the weapon.
+    // The biped and the weapon (its four leaves, the carrier, the
+    // seconds-to-ticks conversion, the animation kind and the landing test,
+    // are typed entries: `sim_bridge::sim_biped_leaves`).
     &points::BIPED_UPDATE,
-    &points::OBJECT_CARRIER,
     &points::BIPED_TIMER_UPDATE,
-    &points::GAME_SECONDS_TO_TICKS,
     &points::UNIT_ACTIONS_UPDATE,
     &points::BIPED_ACTION,
-    &points::BIPED_ANIMATION_KIND,
-    &points::BIPED_AIRBORNE_TEST,
     &points::BIPED_FALL_UPDATE,
     &points::BIPED_ANIMATION_STATE_UPDATE,
     &points::BIPED_LOOK_UPDATE,
