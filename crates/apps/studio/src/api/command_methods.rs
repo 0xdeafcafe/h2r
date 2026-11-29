@@ -1,0 +1,150 @@
+//! Project the registered method definitions into command-bar actions and argument fields.
+
+use serde_json::{Value, json};
+use studio_proto::method as m;
+
+use super::MethodDef;
+
+/// Methods that only return catalogue or inspector data have no action for the
+/// bar to take. Match their full names: e.g. `hud.read` also opens a HUD,
+/// `tag.uses` can highlight placements, and a provider can add its own verbs.
+pub(crate) fn is_action(method: &MethodDef) -> bool {
+    if method.planned.is_some() || method.name.starts_with("command.") {
+        return false;
+    }
+    !matches!(
+        method.name,
+        m::UI_PALETTE // The bar's own compatibility entry point.
+            | m::STATUS | m::METHODS | m::LOG
+            | agent_proto::memory_forensics::HISTORY | agent_proto::memory_forensics::HEAP
+            | agent_proto::memory_forensics::GPU | agent_proto::memory_forensics::DIFF
+            | agent_proto::memory_forensics::POSTMORTEM
+            | m::SOURCE_MAPS | m::DOC_LIST | m::DOC_DIFF | m::SHELL_TABS
+            | m::ASSET_LIST | m::ASSET_LINKS | m::PROJECT_LIST | m::PROJECT_READ
+            | m::PACKAGE_LIST | m::PACKAGE_READ | m::PACKAGE_DIFF | m::EDITS_LIST
+            | m::PROBLEMS_LIST | m::WORKSPACE_STATUS | m::STAGE_STATUS
+            | m::FORGE_VARIANT_LIST | m::FORGE_VARIANT_READ | m::FORGE_ITEMS | m::FORGE_PALETTE
+            | m::TAG_LIST | m::TAG_FIELDS | m::TAG_FIND | m::TAG_CHOICES | m::TAG_NAMES
+            | m::TAG_BYTES | m::TAG_ELEMENTS | m::TAG_READ | m::TAG_TREE | m::TAG_REFS
+            | m::TAG_KINDS | m::TAG_SUBJECT | m::TAG_CHAIN | m::TAG_RESOURCES | m::TAG_COLOURS
+            | m::DISC_SAVED | m::DISC_REFERENCES | m::DISC_UNREFERENCED | m::STRINGS_LIST
+            | m::FUNCTION_READ | m::FUNCTION_SAMPLE | m::FUNCTION_COLOURS
+            | m::SHADER_READ | m::SHADER_CODE | m::SOUND_READ
+            | m::VOICE_LIST | m::VOICE_CHARACTERS | m::VOICE_DATASET_STATUS | m::VOICE_BATCH_STATUS
+            | m::SCENARIO_BLOCKS | m::SCENARIO_LIST | m::SCENARIO_GET | m::VOLUME_LIST
+            | m::COLLISION_SURFACES | m::COLLISION_OBJECTS | m::NAV_STATUS | m::NAV_PATHFINDING
+            | m::GROUND_STATUS | m::PLAYTEST_STATUS | m::PLAYTEST_RESULT
+            | m::VARIANT_LIST | m::VARIANT_GET | m::VARIANT_MAPS | m::PLAYLIST_LIST | m::PLAYLIST_GET
+            | m::UI_SCREENS | m::UI_WIDGETS | m::UI_COMPONENTS | m::UI_EDITS
+            | m::PAIR_LIST | m::PAIR_STATUS | m::PAIR_RESULT | m::GAME_STATUS
+            | m::MIRROR_STATUS | m::MIRROR_PENDING | m::MIRROR_PICK | m::MIRROR_OBJECTS
+            | m::VIEW_STATS | m::MARKERS_LIST | m::BLOCKOUT_DESCRIBE
+            | m::GEOMETRY_LIST | m::GEOMETRY_READ | m::MESH_UV_GET | m::MESH_OPS
+            | m::BITMAP_LIST | m::IMAGE_RESULT | m::RECORDING_LIST | m::RECORDING_READ
+            | m::CINEMATIC_LIST | m::CINEMATIC_READ | m::SCRIPT_LIST | m::SCRIPT_USES
+            | m::SCRIPT_BUILTINS | m::RULES_GET | m::ANIM_LIST
+            | m::MODEL_LIST | m::MODEL_READ | m::MODEL_PHYSICS_SHAPES
+    )
+}
+
+/// Form fields follow the same optional-key convention as Api::call. Examples
+/// are hints, since using an example as the submitted value could edit another
+/// document. Required fields are presented first in keyboard traversal order.
+pub(crate) fn fields(method: &MethodDef) -> Vec<Value> {
+    let described = super::describe(method);
+    let Some(params) = described["params"].as_object() else {
+        return Vec::new();
+    };
+    let mut fields: Vec<_> = params.iter().collect();
+    fields.sort_by_key(|(key, _)| key.ends_with('?'));
+    fields
+        .into_iter()
+        .map(|(key, shape)| {
+            let name = key.strip_suffix('?').unwrap_or(key);
+            let shape = match shape {
+                Value::String(text) => text.clone(),
+                nested => nested.to_string(),
+            };
+            json!({
+                "name": name,
+                "shape": shape,
+                "required": !key.ends_with('?'),
+                "example": described["example"].get(name),
+            })
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::api::{Api, Provider, Reply, def, planned};
+
+    #[test]
+    fn method_mapping_distinguishes_data_from_actions_including_hybrids() {
+        let methods = Api::new().methods();
+        for (name, action) in [
+            (m::DOC_SAVE, true),
+            (m::SCENARIO_SET, true),
+            (m::ANIM_READ, true),
+            (m::HUD_LIST, true),
+            (m::HUD_READ, true),
+            (m::DISC_SEARCH, true),
+            (m::VIEW_CAMERA, true),
+            (m::SHELL_SCOPE, true),
+            (m::TAG_USES, true),
+            (m::ASSET_WHERE_USED, true),
+            (m::METHODS, false),
+            (m::TAG_READ, false),
+            (m::DOC_LIST, false),
+            (m::UI_PALETTE, false),
+        ] {
+            let method = methods.iter().find(|m| m.name == name).unwrap();
+            assert_eq!(is_action(method), action, "{name}");
+        }
+        assert!(!is_action(&planned("fixture.edit", "", "{}", "fixture")));
+        for name in ["command.run", "command.list"] {
+            assert!(!is_action(&def(name, "", "{}", "{}", "null")));
+        }
+    }
+
+    #[test]
+    fn a_provider_can_supply_a_new_command_and_its_form() {
+        struct Fixture;
+        impl Provider for Fixture {
+            fn methods(&self) -> Vec<MethodDef> {
+                vec![def(
+                    "fixture.stamp",
+                    "Stamp a selection",
+                    r#"{"count?":"integer","position":{"x":"number","y":"number"}}"#,
+                    "{}",
+                    r#"{"position":{"x":1,"y":2}}"#,
+                )]
+            }
+
+            fn call(&mut self, _: &mut crate::App, _: &str, _: &Value) -> Option<Reply> {
+                None
+            }
+        }
+
+        let mut api = Api::new();
+        api.register(Box::new(Fixture));
+        let stamp = api
+            .methods()
+            .into_iter()
+            .filter(is_action)
+            .find(|method| method.name == "fixture.stamp")
+            .unwrap();
+        let args = fields(&stamp);
+        assert_eq!(args.len(), 2);
+        assert_eq!(args[0]["name"], "position");
+        assert_eq!(args[0]["required"], true);
+        assert_eq!(args[0]["example"], json!({"x": 1, "y": 2}));
+        let shape: Value = serde_json::from_str(args[0]["shape"].as_str().unwrap()).unwrap();
+        assert_eq!(shape, json!({"x": "number", "y": "number"}));
+        assert_eq!(
+            args[1],
+            json!({"name":"count","shape":"integer","required":false,"example":null})
+        );
+    }
+}

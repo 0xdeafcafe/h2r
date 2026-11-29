@@ -365,7 +365,7 @@ the map like any other edit. What to know:
 
 A voice is a document. The Browser's **Voices** kind lists the announcer
 and every game character, each with its minutes of speech and whether it
-is fine-tuned; double-click one, or find it in **Go to anything** (type
+is fine-tuned; double-click one, or find it in the **command bar** (type
 `voices` or `announcer`), to open it. It has two panes, **Setup** and
 **Lines**. The announcer's **Lines** pane makes announcer lines from text.
 Type the line, give a clip id (such as `superbounce`) if it is for one,

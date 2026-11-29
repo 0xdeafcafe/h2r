@@ -64,70 +64,14 @@ impl PlayUi {
         });
     }
 
-    pub fn menu(&mut self, ui: &Ui, app: &mut App) {
-        let Some(_menu) = ui.begin_menu("Game") else {
-            return;
-        };
-        let view = self.play.displayed_link(app);
-        for (label, key, enabled, request) in [
-            ("Play", "F5", view.can_play, Request::Play),
-            ("Stop", "Shift+F5", view.can_stop, Request::Stop),
-        ] {
-            if ui.menu_item_enabled_selected_with_shortcut(label, key, false, enabled) {
-                self.play.request(request);
-            }
-        }
-        ui.separator();
-        let found = self.play.notice(app);
-        let can_pair = found.is_some() || self.play.retry_endpoint().is_some();
-        if ui.menu_item_enabled_selected_no_shortcut("Pair with the running game", false, can_pair)
-            && !self.pair_offer(found)
-        {
+    pub(super) fn pair_with_game(&mut self, app: &App) {
+        if !self.pair_offer(self.play.notice(app)) {
             self.open_link_popup = true;
         }
-        if ui.menu_item_enabled_selected_no_shortcut("Unpair", false, view.paired) {
-            self.play.request(Request::Unpair);
-        }
-        ui.separator();
-        if ui.menu_item_enabled_selected_no_shortcut(
-            "Pause the game while I edit",
-            app.pairing.pause_while_editing,
-            true,
-        ) {
-            app.pairing.pause_while_editing = !app.pairing.pause_while_editing;
-        }
-        let aim = app.pairing.selection.enabled;
-        if ui.menu_item_enabled_selected_no_shortcut("Aim select", aim, Play::can_aim_select(app))
-            && let Err(why) = Play::set_aim_select(app, !aim)
-        {
-            app.error(why);
-        }
-        let (label, request) = if view.paused {
-            ("Resume", Request::Resume)
-        } else {
-            ("Pause", Request::Pause)
-        };
-        if ui.menu_item_enabled_selected_no_shortcut(
-            label,
-            false,
-            view.controls.can_toggle_pause(view.paused),
-        ) {
-            self.play.request(request);
-        }
-        if ui.menu_item_enabled_selected_no_shortcut(
-            "Step",
-            false,
-            view.paused && view.controls.step.is_none(),
-        ) {
-            self.play.request(Request::Step(self.step_ticks as u64));
-        }
-        if ui.menu_item_enabled_selected_no_shortcut(
-            "Edit",
-            self.play.live_edits,
-            view.state.can_edit(),
-        ) {
-            self.play.request(Request::Edit(!self.play.live_edits));
-        }
+    }
+
+    pub(super) fn step(&mut self) {
+        self.play.request(Request::Step(self.step_ticks as u64));
     }
 
     /// Pair immediately when there is a single offer. With several games

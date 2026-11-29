@@ -13,6 +13,10 @@ use live_proto::hopper::{MAX_DESCRIPTION, MAX_RECORDS, MAX_TITLE};
 use scenario_edit::layout::{self, Role};
 use scenario_edit::{BlockKind, Command, Value};
 
+mod bar;
+pub(crate) use bar::{BarEntry, BarTarget, CommandSources, command_rows};
+pub(crate) mod menu_bar;
+pub(crate) mod panels;
 mod quick_open;
 pub(crate) use quick_open::QuickTags;
 
@@ -65,12 +69,17 @@ impl MenuCommand {
     ];
 
     pub fn item(self, app: &App) -> MenuItem {
-        let map = matches!(app.tool, ToolKind::Scenario | ToolKind::Tags);
         let playlists = app.tool == ToolKind::Playlists;
         let open = app.session.is_open();
         let selected = app.session.selected().is_some();
         let (label, shortcut, action, enabled) = match self {
-            Self::Save => ("Save", "Cmd+S", Action::Save, map && open),
+            Self::Save => {
+                return MenuItem {
+                    label: "Save",
+                    shortcut: "Cmd+S",
+                    action: app.front_doc().and_then(|doc| app.doc_save_action(doc)),
+                };
+            }
             Self::SaveVariant => (
                 "Save variant",
                 "Cmd+S",
@@ -237,8 +246,8 @@ impl Palette {
 
     /// One row of a root `asset.list` already filtered by the query,
     /// under the kind's cap.
-    fn push_row(&mut self, kind: Kind, label: String, detail: String, action: Action) {
-        if self.entries.iter().filter(|e| e.kind == kind).count() < PALETTE_LIMIT {
+    fn push_row(&mut self, cap: usize, kind: Kind, label: String, detail: String, action: Action) {
+        if cap == usize::MAX || self.entries.iter().filter(|e| e.kind == kind).count() < cap {
             self.entries.push(Entry {
                 kind,
                 label,
@@ -277,18 +286,30 @@ pub(crate) fn palette_assets_in(
     tags: &QuickTags,
 ) -> Palette {
     let mut out = Palette::default();
+    tags.search(app, query, &mut out);
+    other_assets(app, query, set, PALETTE_SCAN, PALETTE_LIMIT, &mut out);
+    out
+}
+
+fn other_assets(
+    app: &App,
+    query: &str,
+    set: &::workspace::GameSet,
+    scan: usize,
+    cap: usize,
+    out: &mut Palette,
+) {
     let q = |root: Root, package: Option<String>| Query {
         root,
         package,
         kind: None,
         map: None,
         text: query.to_owned(),
-        limit: PALETTE_SCAN,
+        limit: scan,
     };
     fn rows(v: &serde_json::Value) -> &[serde_json::Value] {
         v["rows"].as_array().map(Vec::as_slice).unwrap_or(&[])
     }
-    tags.search(app, query, &mut out);
     // The set's packages.
     if let Ok(v) = assets::list(&app.tags_root(), set, &q(Root::Packages, None)) {
         out.count(Kind::Package, v["total"].as_u64().unwrap_or(0) as usize);
@@ -302,6 +323,7 @@ pub(crate) fn palette_assets_in(
                 row["origin"].as_str().unwrap_or(""),
             );
             out.push_row(
+                cap,
                 Kind::Package,
                 row["name"].as_str().unwrap_or(asset).to_owned(),
                 detail,
@@ -334,6 +356,7 @@ pub(crate) fn palette_assets_in(
                 row["kind"].as_str().unwrap_or(""),
             );
             out.push_row(
+                cap,
                 Kind::Item,
                 row["name"].as_str().unwrap_or(asset).to_owned(),
                 detail,
@@ -346,13 +369,14 @@ pub(crate) fn palette_assets_in(
     }
     out.count(Kind::Item, items);
     // The voices, each opening its document.
-    let v = app.voice_asset_list(query, PALETTE_SCAN);
+    let v = app.voice_asset_list(query, scan);
     out.count(Kind::Voice, v["total"].as_u64().unwrap_or(0) as usize);
     for row in rows(&v) {
         let Some(asset) = row["asset"].as_str() else {
             continue;
         };
         out.push_row(
+            cap,
             Kind::Voice,
             row["name"].as_str().unwrap_or(asset).to_owned(),
             format!("voice · {}", row["label"].as_str().unwrap_or("")),
@@ -362,7 +386,78 @@ pub(crate) fn palette_assets_in(
             },
         );
     }
-    out
+}
+
+fn levels(app: &App, mut map: impl FnMut(String, &str, String, Action)) {
+    for entry in app.halo2_map_entries() {
+        let action = if app.loaded_map() == Some(entry.stem) && app.opened_package().is_none() {
+            Action::SetTool(ToolKind::Scenario)
+        } else {
+            Action::SelectMap(entry.stem.to_owned())
+        };
+        map(
+            format!("level:h2:{}", entry.stem),
+            entry.label,
+            format!("{}.map · {}", entry.stem, entry.group.label()),
+            action,
+        );
+    }
+    for entry in app.map_pack_entries() {
+        let action = if app.opened_pack_map() == Some(entry.map.as_str()) {
+            Action::SetTool(ToolKind::Scenario)
+        } else {
+            Action::OpenMapPack(entry.map.clone())
+        };
+        map(
+            format!("level:pack:{}", entry.map),
+            &entry.name,
+            format!("{}.map · Map Pack", entry.map),
+            action,
+        );
+    }
+    for entry in app.packages() {
+        let key = entry.key();
+        let action = if app.opened_package() == Some(key.as_str()) {
+            Action::SetTool(ToolKind::Scenario)
+        } else {
+            Action::OpenPackageEntry(key)
+        };
+        map(
+            format!("level:package:{}", entry.key()),
+            &entry.label(),
+            format!("{}.map · Package {}", entry.map, entry.dir),
+            action,
+        );
+    }
+    for entry in app.halo1_map_entries() {
+        let action = if app.loaded_halo1() == Some(entry.stem) {
+            Action::SetTool(ToolKind::Scenario)
+        } else {
+            Action::SelectHalo1Map(entry.stem.to_owned())
+        };
+        map(
+            format!("level:h1:{}", entry.stem),
+            entry.label,
+            format!("{}.map · Halo 1", entry.stem),
+            action,
+        );
+    }
+}
+
+fn object_text(
+    scenario: &scenario_edit::Scenario,
+    kind: BlockKind,
+    index: usize,
+) -> (String, String) {
+    let label = crate::app::tag_api::placement_label(scenario, kind, index);
+    let palette_name = scenario
+        .object_tag(kind, index)
+        .and_then(|reference| scenario.tag_name(reference.id));
+    let detail = match palette_name {
+        Some(name) => format!("{} · {name}", scenario.block(kind).def.label),
+        None => scenario.block(kind).def.label.to_owned(),
+    };
+    (label, detail)
 }
 
 /// The palette's visible entries and untruncated counts, in display
@@ -378,53 +473,11 @@ pub(crate) fn palette(app: &App, query: &str) -> Palette {
 /// every frame.
 pub(crate) fn palette_with(app: &App, query: &str, assets: &Palette) -> Palette {
     let mut results = Palette::default();
-    let mut map = |label: &str, detail: String, action: Action| {
+    levels(app, |_, label, detail, action| {
         if words_match(query, label, &detail) {
             results.add(Kind::Map, label, detail, action);
         }
-    };
-    for entry in app.halo2_map_entries() {
-        let action = if app.loaded_map() == Some(entry.stem) && app.opened_package().is_none() {
-            Action::SetTool(ToolKind::Scenario)
-        } else {
-            Action::SelectMap(entry.stem.to_owned())
-        };
-        map(
-            entry.label,
-            format!("{}.map · {}", entry.stem, entry.group.label()),
-            action,
-        );
-    }
-    for entry in app.map_pack_entries() {
-        let action = if app.opened_pack_map() == Some(entry.map.as_str()) {
-            Action::SetTool(ToolKind::Scenario)
-        } else {
-            Action::OpenMapPack(entry.map.clone())
-        };
-        map(&entry.name, format!("{}.map · Map Pack", entry.map), action);
-    }
-    for entry in app.packages() {
-        let key = entry.key();
-        let action = if app.opened_package() == Some(key.as_str()) {
-            Action::SetTool(ToolKind::Scenario)
-        } else {
-            Action::OpenPackageEntry(key)
-        };
-        map(
-            &entry.label(),
-            format!("{}.map · Package {}", entry.map, entry.dir),
-            action,
-        );
-    }
-    for entry in app.halo1_map_entries() {
-        let action = if app.loaded_halo1() == Some(entry.stem) {
-            Action::SetTool(ToolKind::Scenario)
-        } else {
-            Action::SelectHalo1Map(entry.stem.to_owned())
-        };
-        map(entry.label, format!("{}.map · Halo 1", entry.stem), action);
-    }
-
+    });
     // The asset rows arrive already filtered by the query, so they are
     // listed as they were read.
     for kind in [Kind::Tag, Kind::Package, Kind::Item, Kind::Voice] {
@@ -436,13 +489,7 @@ pub(crate) fn palette_with(app: &App, query: &str, assets: &Palette) -> Palette 
         for block in &scenario.blocks {
             let kind = block.def.kind;
             for index in 0..block.len() {
-                let label = crate::app::tag_api::placement_label(scenario, kind, index);
-                let palette_name = scenario.object_tag(kind, index)
-                    .and_then(|reference| scenario.tag_name(reference.id));
-                let detail = match palette_name {
-                    Some(name) => format!("{} · {name}", block.def.label),
-                    None => block.def.label.to_owned(),
-                };
+                let (label, detail) = object_text(scenario, kind, index);
                 if placement_matches(query, &detail, &label, index) {
                     results.add(
                         Kind::Placement,

@@ -23,6 +23,7 @@ pub struct Headless {
     queue: wgpu::Queue,
     renderer: WgpuRenderer,
     pub studio: Studio,
+    api: crate::api::Api,
     /// Logical size in points and the framebuffer scale (2 for a Retina
     /// look).
     size: [f32; 2],
@@ -80,12 +81,16 @@ impl Headless {
         studio.dialogs = false;
         // Screenshots want the camera where it was put, not gliding there.
         studio.viewport.camera.smooth = false;
+        // Menu requests are serviced by the ImGui frame, just as in the window.
+        let mut api = crate::api::Api::new();
+        api.window = true;
         Ok(Self {
             _census: census,
             device,
             queue,
             renderer,
             studio,
+            api,
             size,
             scale,
             target,
@@ -114,7 +119,7 @@ impl Headless {
             queue: &self.queue,
             renderer: &mut self.renderer,
         };
-        self.studio.frame(ui, app, &mut gpu);
+        self.studio.frame(ui, app, &mut self.api, &mut gpu);
         self.scene = Scene {
             items: probe::items(),
             windows: probe::windows(),
@@ -1238,7 +1243,7 @@ mod tests {
     }
 
     #[test]
-    fn enter_in_go_to_anything_dispatches_the_selected_command() {
+    fn command_bar_runs_the_selected_menu_command() {
         use dear_imgui_rs::Key;
 
         let Some((_turn, mut h)) = headless() else {
@@ -1263,16 +1268,37 @@ mod tests {
         h.frames(&mut app, 3).unwrap();
 
         h.ctx.io_mut().add_key_event(Key::ModCtrl, true);
-        h.step(&mut app, &Step::Key(Key::P, 1)).unwrap();
+        h.step(&mut app, &Step::Key(Key::K, 1)).unwrap();
         h.ctx.io_mut().add_key_event(Key::ModCtrl, false);
         h.frames(&mut app, 2).unwrap();
         h.scene.find("win:###palette").unwrap();
-        h.step(&mut app, &Step::Type("cmd+z".into())).unwrap();
-        // Undo is first and Redo is second. Run Redo using the keyboard.
-        h.step(&mut app, &Step::Key(Key::DownArrow, 1)).unwrap();
+        h.step(&mut app, &Step::Type(">Redo".into())).unwrap();
         h.step(&mut app, &Step::Key(Key::Enter, 1)).unwrap();
         h.frames(&mut app, 2).unwrap();
         assert!(!app.can_redo());
+        assert!(h.scene.find("win:###palette").is_err());
+    }
+
+    #[test]
+    fn quick_open_accepts_a_command_prefix_and_tabs_into_arguments() {
+        use dear_imgui_rs::Key;
+
+        let Some((_turn, mut h)) = headless() else { return };
+        let t = crate::app::map_cards_tests::Temp::new("command-arguments");
+        let mut app = App::new();
+        app.set_data_root(t.0.join("data"));
+        h.frames(&mut app, 3).unwrap();
+        h.ctx.io_mut().add_key_event(Key::ModCtrl, true);
+        h.step(&mut app, &Step::Key(Key::P, 1)).unwrap();
+        h.ctx.io_mut().add_key_event(Key::ModCtrl, false);
+        h.frames(&mut app, 2).unwrap();
+        h.step(&mut app, &Step::Type(">shell.scope".into())).unwrap();
+        h.step(&mut app, &Step::Key(Key::Tab, 1)).unwrap();
+        h.frames(&mut app, 2).unwrap();
+        h.step(&mut app, &Step::Type("disc".into())).unwrap();
+        h.step(&mut app, &Step::Key(Key::Enter, 1)).unwrap();
+        h.frames(&mut app, 2).unwrap();
+        assert_eq!(app.scope(), crate::app::shell::Scope::Disc);
         assert!(h.scene.find("win:###palette").is_err());
     }
 

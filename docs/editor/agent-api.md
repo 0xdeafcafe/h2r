@@ -110,7 +110,7 @@ What goes through actions, from both sides:
 | Drop a source file on a package | `DropFile {file, package}` | a WAV, a PNG or a model YAML dropped on the window: the package is the one the Browser's Packages root shows or has selected, else the edit target | `asset.drop` |
 | Where used, Show edits | `WhereUsed {asset}`, `ShowEdits {asset}`, `ClearBrowse` | a Browser row's menu, the header's **Links** menu, the Browser view's **Clear** | `asset.where_used`, `asset.edits` |
 | A Forge map variant's field, its things, its save | `Forge(ForgeAction::{Set, Place, Move, Delete, Refresh, Play, Save, Select})`, `UndoDoc(Doc::Forge)`, `RedoDoc(Doc::Forge)` | the Forge variant window's field boxes, rows, Delete and Start in Forge, the header's Undo, Redo and Save | `forge.variant.set`, `forge.variant.place`, `forge.variant.move`, `forge.variant.delete`, `game.start {forge}`, `forge.variant.save`, `doc.undo`, `doc.redo` |
-| Go to anything | `DiscAction::Open` for mounted tags, `OpenAsset` for extracted tags, packages and items, `GoTo` for placements, existing map-open and menu actions for the other entries | Edit menu, Cmd/Ctrl+P | `ui.palette {query, run?}` |
+| Command bar | Document, placement, scope and panel navigation, menu commands and registered API actions | Cmd/Ctrl+K, Cmd/Ctrl+P for destinations | `command.list`, `command.run` |
 | Variant edits | `OpenVariant`, `NewVariant`, `NewVariantFromScript`, `CopyBuiltin`, `SetVariantName`, `SetSetting`, `SetScriptOption`, `ImportVariant*`, `DeleteVariant` | the variant tool | `doc.open`, `variant.*` |
 | Playlist edits | `EditPlaylist(PlaylistEdit)`, `SetEntryVariant` | the title and description fields, the table's row buttons, weights, Add, the unused slot's "Make a … playlist" buttons and "Remove playlist" apply the same `PlaylistEdit`s | `playlist.set`, `playlist.entry`, `playlist.entry_variant` |
 | UI screens | `UiPick`, `UiPress`, `UiBrowse` | the UI Screens tool | `ui.pick`, `ui.press`, `ui.select_folder` |
@@ -206,24 +206,19 @@ With no target these answer `NO_TARGET`, as do `tag.set` and `tag.block.*` (the 
 
 ## Go to anything
 
-`ui.palette {query}` returns `{entries, totals}` from `app::commands::palette`.
+Cmd/Ctrl+K opens the command bar. Cmd/Ctrl+P opens the same bar in destination mode. The prefix filters and keyboard controls are in [The shell](studio-redesign.md#the-shell).
 
-| Entry kind | Rows |
+| Method | Input and result |
 |---|---|
-| `map` | the maps |
-| `tag` | Tags in mounted maps, the extracted tree and active packages. Tag rows use the Disc browser's fuzzy name, path and group search. `group:weap in:lockout` restricts the results to that group and map. |
-| `package`, `item`, `voice` | The set's packages, items of active packages and voice documents, available with no map open. |
-| `placement` | placements |
-| `command` | the menus' own, one `Open editor: <name>` per editor of View > Editors |
+| `command.list` | Pass `query`, optional `mode` (`all` or `open`) and `limit` (default 80, max 500). Each row in `entries` has an `id`, `kind`, `label`, preview `detail`, `shortcut`, `enabled` and argument `fields` with name, shape, required flag and example. |
+| `command.run` | Pass the selected `id`, original `query` and `mode`, and the form's typed values in `params`. The reply wraps the target's answer in `result`; validation and unsaved-edit errors propagate. |
+| `shell.panel` | Pass a `panel` id to show its scope and focus its dock tab. Returns `{panel, scope}`. |
+| `shell.menu` | Pass an `item` id to queue a window menu item for the next frame. Returns `{queued}` or `REFUSED` without a window. |
+| `ai.ask` | Receives `{prompt}` from the chat row and returns `NOT_YET` until Studio registers a chat provider. |
 
-Entries are `{kind, label, detail}` in the order shown by Cmd/Ctrl+P. Each kind has at most 20 entries. `totals` counts all matches before that cap. Commands match words in their labels and details.
+For example, `command.list {"query":">shell.scope"}` includes `method:shell.scope`. Call `command.run {"query":">shell.scope","id":"method:shell.scope","params":{"scope":"disc"}}` to switch to Disc.
 
-Pass `run` with a zero-based index into the displayed entries to run the
-action and return its index as `ran`. An out-of-range index returns
-`INVALID_PARAMS`. Actions that would discard edits return `UNSAVED`.
-
-A tag from a mounted map opens in Disc. An extracted tag opens on its
-map in the editor for its kind. Packages and items open their documents.
+`ui.palette {query, run?}` provides indexed access to maps, tags, packages, items, voices, placements and editor commands. It returns `{entries, totals}` with at most 20 `{kind,label,detail}` entries per kind and untruncated totals. Pass a zero-based `run` index to execute an entry and receive `ran`; an invalid index returns `INVALID_PARAMS` and unsaved edits return `UNSAVED`.
 
 ## The design system
 

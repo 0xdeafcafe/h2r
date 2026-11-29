@@ -27,7 +27,7 @@ before its slice starts.
 
 | Part | State | Where |
 |---|---|---|
-| The window: the document bar, View > Editors, a dock layout per surface, Go to anything, the game link (SH5) | built | `ui/bar.rs`, `ui/layout.rs`, `ui/palette.rs`, `app::Surface` |
+| The window: the document bar, View > Editors, a dock layout per surface, the command bar, the game link (SH5) | built | `ui/bar.rs`, `ui/layout.rs`, `ui/palette.rs`, `app::Surface` |
 | One command layer for the window and the API | built | `App::dispatch`, `App::perform` (`app.rs`), `api/mod.rs` |
 | Document tabs: a tab per open document, each with its own undo stack; a tag's editor from its group; `shell.tabs`, `shell.open`, `shell.focus`, `shell.close` (SH1) | built | `app/shell.rs`, `ui/doc_tabs.rs`, `api/shell.rs`, `TagDoc::undo_tag` |
 | The browser's rows: the Tags root by path with variants over `TagRepo`, the Packages and Live roots, Kind, Map, search, badges, `asset.list`, `asset.thumb` (a package's PNG bitmap item, a bitmap tag of the open map), `asset.copy`, `asset.where_used`, `asset.edits`, `asset.drop` (SH2, FL13, FL16, FL17) | built | `app/assets.rs`, `app/assets/{browse,thumbs,drop}.rs`, `api/assets.rs` |
@@ -178,8 +178,31 @@ Package have no right column and no Game):
   ([playtest.md](playtest.md#the-layers-and-the-panel)), is beside Game
   in Level. Level's bottom dock has **Cinematics** (`ui/cinematics.rs`,
   [cinematics.md](cinematics.md)) and **Pending** too.
-- **Go to anything** (`ui/palette.rs`) searches every tag, package,
-  item and command (`asset.list`'s rows), with no map open.
+**Command bar.** Cmd/Ctrl+K searches destinations and commands. Cmd/Ctrl+P
+opens the same bar with destinations selected. Recent places and successful
+commands rise among fuzzy matches. A tag shows its group and path beside the
+list. An object shows its placement details in the open level.
+
+```text
++-------------------------------------------------------------------+
+| # rifle                                                           |
++--------------------------------+----------------------------------+
+| > [#] battle_rifle       [tag] | tag                              |
+|   [#] beam_rifle         [tag] | battle_rifle                     |
+|   [#] plasma_rifle       [tag] | weap                             |
+|                                | objects/weapons/rifle/battle_rifle|
++--------------------------------+----------------------------------+
+| Up/Down  Select       Enter  Run       Tab  Arguments   Esc  Close |
++-------------------------------------------------------------------+
+```
+
+| Prefix | Search |
+|---|---|
+| `>` | Menu commands and actions registered with the Studio agent API. Shortcuts appear on the right. Tab or Enter opens the selected method's argument form. |
+| `#` | Tags in mounted maps, the extracted tree and active packages. The Disc browser's `group:` and `in:` filters work here. |
+| `@` | Objects in the open level. Enter selects the placement. |
+| `:` | The five scopes and their panels. Enter brings the destination forward. |
+| `?` | Send the question to `ai.ask`. The method reports that Studio chat is planned. |
 
 ### The browser
 
@@ -338,7 +361,8 @@ extensions ([rules-editors.md](rules-editors.md)); **Open in editor**
 
 ### Navigation
 
-- Cmd/Ctrl+P is Go to anything; Cmd/Ctrl+Tab cycles documents;
+- Cmd/Ctrl+K opens the command bar. Cmd/Ctrl+P opens its destination search.
+  Cmd/Ctrl+Tab cycles documents.
   Alt+Left and Alt+Right step the navigation history across documents
   (`app/navigation.rs`).
 - A reference row's **Show this tag** opens or focuses the target's
@@ -354,6 +378,8 @@ Every row above is a method. The shell's own, in
 
 | Method | Does |
 |---|---|
+| `command.list`, `command.run` | Search the command bar and run a result by id |
+| `shell.panel`, `shell.menu` | Focus a panel or request a window menu item |
 | `shell.tabs`, `shell.open {asset}`, `shell.focus {doc}`, `shell.close {doc, discard?}` | the document tabs; `doc.*` takes the same ids |
 | `asset.list {root?, package?, kind?, map?, query?, limit?}` | the browser's rows with kind, origin badge and the packages that edit them |
 | `asset.thumb {asset, out?}` | a thumbnail as a PNG path |

@@ -1,0 +1,208 @@
+//! Dock destinations shared by shell.panel and the command bar.
+use crate::app::{Action, App, Doc, Surface, shell::Scope};
+
+pub(crate) struct Panel {
+    pub id: &'static str,
+    pub label: &'static str,
+    at: Location,
+}
+
+#[derive(Clone, Copy)]
+enum Location {
+    Scope(Scope),
+    Editor(Surface),
+    Document(Doc),
+    Tag([u8; 4]),
+    Shared,
+}
+
+impl Panel {
+    const fn new(id: &'static str, label: &'static str, at: Location) -> Self {
+        Self { id, label, at }
+    }
+
+    fn document(&self, app: &App) -> Option<Doc> {
+        app.front_doc()
+            .into_iter()
+            .chain(app.tabs().iter().rev().map(|tab| tab.doc))
+            .find(|doc| match (self.at, *doc) {
+                (Location::Document(wanted), doc) => wanted == doc,
+                (Location::Tag(group), Doc::Tag(id)) => {
+                    !app.as_fields(id) && app.tags.tag(id).is_some_and(|tag| tag.group.0 == group)
+                }
+                _ => false,
+            })
+    }
+
+    fn browsed_tag(&self, app: &App) -> bool {
+        let Location::Tag(group) = self.at else {
+            return false;
+        };
+        app.scope() == Scope::Disc
+            && app.browsing().is_some()
+            && app.shown_tags().selected.is_some_and(|id| {
+                !app.as_fields(id)
+                    && app
+                        .shown_tags()
+                        .tag(id)
+                        .is_some_and(|tag| tag.group.0 == group)
+            })
+    }
+
+    pub fn available(&self, app: &App) -> bool {
+        match self.at {
+            Location::Document(_) | Location::Tag(_) => {
+                self.browsed_tag(app) || self.document(app).is_some()
+            }
+            _ => true,
+        }
+    }
+
+    pub fn open(&self, app: &mut App) {
+        app.sync_tabs();
+        let scope = app.scope();
+        let window = match self.at {
+            Location::Scope(scope) => {
+                app.set_scope(scope);
+                self.id.to_owned()
+            }
+            Location::Editor(surface) => {
+                app.set_scope(Scope::of_tool(surface.tool()));
+                app.dispatch(Action::Show(surface));
+                app.sync_tabs();
+                self.id.to_owned()
+            }
+            Location::Document(_) | Location::Tag(_) => {
+                if !self.browsed_tag(app) {
+                    let Some(doc) = self.document(app) else {
+                        return;
+                    };
+                    app.set_scope(app.doc_scope(doc));
+                    app.dispatch(Action::FocusDoc(doc));
+                }
+                self.id.to_owned()
+            }
+            Location::Shared => {
+                let dest = match self.id {
+                    "browser" if scope == Scope::Engine => Scope::Project,
+                    "game" | "pending_edits"
+                        if matches!(scope, Scope::Project | Scope::Package) =>
+                    {
+                        Scope::Level
+                    }
+                    "viewport" | "inspector" if !matches!(scope, Scope::Level | Scope::Disc) => {
+                        Scope::Level
+                    }
+                    _ => scope,
+                };
+                app.set_scope(dest);
+                if dest == Scope::Level
+                    && app.surface() == Surface::Textures
+                    && matches!(self.id, "browser" | "viewport" | "inspector")
+                {
+                    app.dispatch(Action::Show(Surface::Scene));
+                }
+                panel_id(dest, self.id)
+            }
+        };
+        app.command_panel = Some(window);
+    }
+}
+
+/// The stable ImGui id of a panel used in several scope layouts.
+pub(crate) fn panel_id(scope: Scope, name: &str) -> String {
+    let home = if name == "browser" {
+        Scope::Project
+    } else {
+        Scope::Level
+    };
+    if scope == home {
+        name.to_owned()
+    } else {
+        format!("{}-{name}", scope.id())
+    }
+}
+
+use Location::{Editor, Shared};
+pub(crate) const PANELS: &[Panel] = &[
+    Panel::new("sound", "Sound", Location::Tag(*b"snd!")),
+    Panel::new("animation", "Animation", Location::Tag(*b"jmad")),
+    Panel::new("voice", "Voice", Location::Document(Doc::Voice)),
+    Panel::new("forge-tools", "Forge tools", Location::Document(Doc::Forge)),
+    Panel::new(
+        "forge-variant",
+        "Forge variant",
+        Location::Document(Doc::Forge),
+    ),
+    Panel::new("browser", "Browser", Shared),
+    Panel::new("viewport", "Viewport", Shared),
+    Panel::new("inspector", "Inspector", Shared),
+    Panel::new("game", "Game", Shared),
+    Panel::new("pending_edits", "Pending edits", Shared),
+    Panel::new("log", "Log", Shared),
+    Panel::new("problems", "Problems", Shared),
+    Panel::new("project-home", "Levels", Location::Scope(Scope::Project)),
+    Panel::new("outliner", "Scene outliner", Editor(Surface::Scene)),
+    Panel::new("scripts", "Level scripts", Editor(Surface::Scripts)),
+    Panel::new("playtest", "Playtest", Location::Scope(Scope::Level)),
+    Panel::new("cinematics", "Cinematics", Location::Scope(Scope::Level)),
+    Panel::new("tags", "Tags", Location::Scope(Scope::Disc)),
+    Panel::new("tag-bytes", "Data and bytes", Location::Scope(Scope::Disc)),
+    Panel::new(
+        "package",
+        "Package contents",
+        Location::Scope(Scope::Package),
+    ),
+    Panel::new(
+        "rules-script",
+        "Game type script",
+        Editor(Surface::Variants),
+    ),
+    Panel::new("variants-list", "Variants", Editor(Surface::Variants)),
+    Panel::new(
+        "variants-settings",
+        "Variant settings",
+        Editor(Surface::Variants),
+    ),
+    Panel::new(
+        "variants-inspector",
+        "Variant inspector",
+        Editor(Surface::Variants),
+    ),
+    Panel::new("playlists-list", "Playlists", Editor(Surface::Playlists)),
+    Panel::new(
+        "playlists-entries",
+        "Playlist entries",
+        Editor(Surface::Playlists),
+    ),
+    Panel::new(
+        "playlists-inspector",
+        "Playlist inspector",
+        Editor(Surface::Playlists),
+    ),
+    Panel::new("screens-list", "UI screens", Editor(Surface::UiScreens)),
+    Panel::new(
+        "screens-preview",
+        "Screen preview",
+        Editor(Surface::UiScreens),
+    ),
+    Panel::new(
+        "screens-inspector",
+        "Screen inspector",
+        Editor(Surface::UiScreens),
+    ),
+    Panel::new("hud-list", "HUDs", Editor(Surface::Hud)),
+    Panel::new("hud-preview", "HUD preview", Editor(Surface::Hud)),
+    Panel::new("hud-inspector", "HUD inspector", Editor(Surface::Hud)),
+    Panel::new("textures-list", "Bitmaps", Editor(Surface::Textures)),
+    Panel::new(
+        "textures-canvas",
+        "Bitmap canvas",
+        Editor(Surface::Textures),
+    ),
+    Panel::new(
+        "textures-inspector",
+        "Bitmap inspector",
+        Editor(Surface::Textures),
+    ),
+];
