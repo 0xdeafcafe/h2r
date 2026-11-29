@@ -269,3 +269,29 @@ fn a_stroke_the_compiler_refuses_is_refused_by_name_and_not_kept() {
     assert!(s.ops(target()).is_empty());
     assert!(!s.can_undo());
 }
+
+/// A moved `coll` BSP is live collision: its eight blocks compiled again
+/// beside the file's, at the file's pairs, and nothing of it in the live
+/// save. Undo leaves nothing to swap.
+#[test]
+fn a_moved_bsp_is_live_collision_and_not_in_the_live_save() {
+    use crate::live::Site;
+    let src = map_bytes(6);
+    let mut s = session(&src);
+    assert!(s.live_collision().unwrap().is_empty());
+    lift_all(&mut s, 1.0);
+    let live = s.live_collision().unwrap();
+    assert_eq!(live.len(), 1);
+    let l = &live[0];
+    assert_eq!(l.tag, coll());
+    assert_eq!(l.site, Site::Coll { region: 0, permutation: 0, bsp: 0 });
+    assert_eq!(l.id, target().id());
+    assert_eq!((l.blocks.bsp.len(), l.file.bsp.len(), l.file_pairs.len()), (8, 8, 8));
+    assert!(l.blocks.leaves.is_none() && l.blocks.mopp.is_none());
+    assert_ne!(l.blocks, l.file);
+    let source = CollSource::read(&mut open(&src), coll()).unwrap();
+    assert_eq!(l.file_pairs, source.sites[0].blocks.to_vec());
+    assert_eq!(s.changes_live().unwrap(), Patches::default());
+    assert!(s.undo());
+    assert!(s.live_collision().unwrap().is_empty());
+}

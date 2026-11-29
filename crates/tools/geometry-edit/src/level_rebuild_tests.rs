@@ -247,3 +247,50 @@ fn a_portal_edge_over_a_hole_is_refused_by_name() {
     let elsewhere = strip(5.0, 6.0);
     assert_eq!(follow(&pts, [1.0, 0.0, 0.0], PORTAL_X, &floor, (&elsewhere, &elsewhere), &floor), Ok(None));
 }
+
+/// A stroke's rebuilt level is the structure's live collision: the blocks
+/// the save writes beside the file's, at the file's pairs. The live save
+/// keeps the portals and leaves every collision block to the swap; undo
+/// leaves nothing to swap.
+#[test]
+fn a_stroke_is_live_collision_and_the_live_save_leaves_it_out() {
+    use crate::live::Site;
+    let src = map_bytes();
+    let file = read(&mut open(&src), structure()).unwrap();
+    let mut s = session(&src);
+    s.apply(cluster(), &[bump()], None).unwrap();
+    let change = s.level_change(structure()).unwrap().clone();
+    let live = s.live_collision().unwrap();
+    assert_eq!(live.len(), 1);
+    let l = &live[0];
+    assert_eq!((l.tag, l.site), (structure(), Site::Structure));
+    assert_eq!(l.id, format!("structure_collision:{:08x}:0", structure().0));
+    let stage = change.rebuilt.level.stage();
+    let staged: Vec<(u32, Vec<u8>)> = stage.blocks.iter().map(|b| (b.count, b.bytes.clone())).collect();
+    assert_eq!(l.blocks.bsp, staged);
+    assert_eq!(l.blocks.leaves, Some((stage.leaves.count, stage.leaves.bytes.clone())));
+    assert_eq!(l.blocks.mopp.as_ref(), Some(&stage.mopp));
+    let pairs: Vec<_> = file.level.blocks.iter().copied().chain([file.level.leaves, file.level.mopp]).collect();
+    assert_eq!(l.file_pairs, pairs);
+    assert_eq!(l.file.bsp[0].1, file.level.block_bytes[0]);
+    assert!(!l.pathfinding, "the fixture has no pathfinding");
+
+    // The live save: no write inside a collision block, and the portal's
+    // element written (its plane is renumbered or its edge follows).
+    let p = s.changes_live().unwrap();
+    let inside = |w: &crate::RegionWrite| {
+        file.level.blocks.iter().zip(&file.level.block_bytes).any(|(b, bytes)| {
+            b.count > 0 && w.address >= b.address && w.address < b.address + bytes.len() as u32
+        })
+    };
+    assert!(!p.tags.iter().any(inside));
+    assert!(p.grown.iter().all(|g| g.name.starts_with("portal")), "{:?}", p.grown.iter().map(|g| g.name).collect::<Vec<_>>());
+    let portal = &file.portals[0].element;
+    let full = s.changes().unwrap();
+    let touches = |p: &Patches| p.tags.iter().any(|w| w.address >= portal.address && w.address < portal.address + PORTAL_SIZE as u32);
+    assert_eq!(touches(&p), touches(&full));
+    assert!(full.tags.iter().any(inside) || !full.grown.is_empty());
+
+    assert!(s.undo());
+    assert!(s.live_collision().unwrap().is_empty());
+}

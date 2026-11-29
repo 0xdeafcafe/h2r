@@ -25,6 +25,7 @@ use crate::grow::{self, Grown};
 use crate::import::section_source;
 use crate::level_collision::GrownBlock;
 use crate::level_rebuild::{self, LevelChange, StructureLevel};
+use crate::live::LiveCollision;
 use collision_build::rebuild::{SectionEdit, Tri};
 use crate::target::{Target, TargetKind};
 use crate::write::{SectionSource, block_runs, rewrite};
@@ -1330,6 +1331,64 @@ impl GeometrySession {
     /// its permutations' lower levels at itself. Refused whole, naming the
     /// target, when an edit cannot be written.
     pub fn changes(&self) -> Result<Patches, Error> {
+        self.collect(false)
+    }
+
+    /// [`Self::changes`] as a running game takes them: without the
+    /// collision [`Self::live_collision`] swaps (a `coll` BSP's blocks and
+    /// physics slot, a sculpted structure's level collision) and without
+    /// a sculpted structure's pathfinding, which the game keeps as it holds
+    /// it. A sculpted structure's portals stay: they name planes of the
+    /// rebuilt BSP.
+    pub fn changes_live(&self) -> Result<Patches, Error> {
+        self.collect(true)
+    }
+
+    /// The collision a running game swaps for the edits
+    /// (docs/editor/modeling.md, "In a running game"): each edited `coll`
+    /// BSP compiled again, and each sculpted structure's rebuilt level.
+    /// Refused, naming the target, when a `coll` BSP does not compile.
+    pub fn live_collision(&self) -> Result<Vec<LiveCollision>, Error> {
+        let mut out = Vec::new();
+        for o in &self.opened {
+            let Source::Coll { source, index } = &o.source else {
+                continue;
+            };
+            if self.state.get(o.target).is_none() {
+                continue;
+            }
+            let polygons = coll::polygons_from_mesh(self.mesh(o.target).expect("open"));
+            if polygons == coll::polygons_from_mesh(&o.original) {
+                continue;
+            }
+            let live = source.live(*index, &polygons).map_err(|reason| Error::Refused {
+                target: o.target.id(),
+                reason,
+            })?;
+            out.push(live);
+        }
+        for (tag, change) in &self.state.levels {
+            if let Some(level) = self.structure_level(*tag) {
+                out.push(LiveCollision::structure(
+                    &level.level,
+                    &change.rebuilt.level,
+                    level.pathfinding.is_some(),
+                ));
+            }
+        }
+        Ok(out)
+    }
+
+    /// A structure's level, portals and pathfinding as read, from any of
+    /// its open clusters.
+    fn structure_level(&self, tag: TagId) -> Option<&StructureLevel> {
+        self.opened.iter().find_map(|o| match &o.source {
+            Source::Structure { level: Some(Ok(level)), .. } if o.target.tag == tag => Some(&**level),
+            _ => None,
+        })
+    }
+
+    fn collect(&self, live: bool) -> Result<Patches, Error> {
         let mut out = Patches::default();
         let refuse = |t: Target, reason: String| Error::Refused {
             target: t.id(),
@@ -1356,6 +1415,7 @@ impl GeometrySession {
                     out.raw.extend(p.raw);
                     out.appended.extend(p.appended);
                 }
+                Source::Coll { .. } if live => {}
                 Source::Coll { source, index } => {
                     let mesh = self.mesh(o.target).expect("open");
                     let w = source
@@ -1376,12 +1436,8 @@ impl GeometrySession {
         }
         self.lod_patches(&mut out);
         for (tag, change) in &self.state.levels {
-            let level = self.opened.iter().find_map(|o| match &o.source {
-                Source::Structure { level: Some(Ok(level)), .. } if o.target.tag == *tag => Some(level),
-                _ => None,
-            });
-            let Some(level) = level else { continue };
-            let w = level.writes(change);
+            let Some(level) = self.structure_level(*tag) else { continue };
+            let w = if live { level.portal_writes(change) } else { level.writes(change) };
             out.tags.extend(w.patches);
             out.grown.extend(w.grown);
         }

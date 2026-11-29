@@ -296,6 +296,9 @@ The save (`StructureLevel::writes`) patches each block whose count
 holds and grows the rest in the ordinary metadata. `GeometrySession::
 level_change` gives the rebuilt level while the undo state holds it.
 
+A paired game gets the rebuilt level as a collision swap and the
+portals as writes ("In a running game").
+
 A stroke is refused as `Error::Refused`, naming the target, and nothing
 is logged or stepped, when the level cannot be read (not one collision
 BSP), the compiler refuses the rebuilt tree, a cut leaves a gap under a
@@ -461,8 +464,8 @@ the slot's box as patches and its MOPP over the old program when it fits
 (`LevelWrites::mopp`). A BSP whose polygons are as imported writes
 nothing, so an undone edit is unedited. A compile the tag cannot hold (a
 material past its list, the limits) refuses the save naming the target. A
-paired game is not patched half way: the live path freezes geometry with
-a `reload` row until the map is reloaded.
+paired game gets the compiled BSP as a collision swap ("In a running
+game").
 
 **From render** replaces an open `coll_bsp` mesh with polygons made from
 an open render section's current mesh. Open the render section, then the
@@ -498,6 +501,31 @@ written and recomputed, the limits and the risks. In short:
 | `mode` section | triangle mesh with skin | requantised vertices in place | the model's one compression box; other LODs go stale |
 | `coll` BSP | polygon mesh | recompiled, blocks grown | the compiler; BSP physics slots |
 | `phmo` shape | primitive, or hull points | fixed patches | mass and inertia stay as they were |
+
+### In a running game
+
+Collision a geometry edit compiles again reaches a paired game whole, as
+a collision swap (`edit.collision.stage`, then `edit.collision.commit`;
+[agent-api-edit.md](../runtime/agent-api-edit.md), "Collision edits"),
+not as patches. `GeometrySession::live_collision`
+(`crates/tools/geometry-edit/src/live.rs`) lists each BSP to swap:
+
+| Edit | Swapped | Left to the save | Shows |
+|---|---|---|---|
+| Sculpt a structure cluster | the rebuilt level: eight blocks, per-leaf block, MOPP | the pathfinding (the game keeps the file's, `keep_pathfinding`) | rays next tick; bodies and object locations after the structure activation |
+| Edit a `coll` BSP | its eight blocks | the physics slot's box and MOPP | rays next tick; bodies when the object is made again |
+
+`GeometrySession::changes_live` is the save without them, which
+`play/raw_sync.rs` sends as raw entries and writes: the render mesh, and
+a sculpted structure's portals, whose planes are numbered in the rebuilt
+BSP. A portal polygon that grows is an **After reload** row.
+`play/collision_sync.rs` stages a BSP once its want has held still for
+250 ms (`QUIET`), so a stroke, a drag or a run of quick strokes is one
+stage and one commit; undo stages the file's blocks again. Only a
+structure's commit asks for the activation, and only when the stage's
+reply offers it: the game refuses it for a structure that is not the
+active one, where the swap goes without and the next BSP switch builds
+its bodies.
 
 `geometry_edit::GeometrySession` holds the open targets with no UI and
 hands its changes to the map's save, so the dirty mark, **Save map
