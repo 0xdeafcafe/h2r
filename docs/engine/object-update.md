@@ -256,7 +256,7 @@ lists them.
 | `108cd0` | `OBJECT_TYPE_POST_UPDATE` | `(object: edi)`; `ret`. Slot `+44`, called `(object)`. `eax` at return is the address of the last ancestry entry, not a result | segment (indirect callout) |
 | `109050` | `OBJECT_TYPE_POSE` | `(object: ebx, stack 0, stack 1, stack 2)`; `ret 0c`. Slot `+6c`, called `(object, s0, s1, s2)` | segment (indirect callout) |
 | `1090d0` | `OBJECT_TYPE_AFTER_ROOT` | `(object: ebx, matrix: stack 0)`; `ret 4`. Slot `+70`, called `(object, matrix)` | segment (indirect callout) |
-| `112dc0` | `UNIT_AFTER_ROOT` | `(object: stack 0, matrix: stack 1)`; `ret 8`. Slot `+70` of `unit` | segment |
+| `112dc0` | `UNIT_AFTER_ROOT` | `(object: stack 0, matrix: stack 1)`; `ret 8`. Slot `+70` of `unit`; a typed entry (`sim_bridge::sim_units::after_root`) | typed |
 | `10a390` | `SCENERY_AFTER_ROOT` | `(object: stack 0, matrix: stack 1)`; `ret 8`. Slot `+70` of `scen` | segment |
 | `b7360` | `OBJECT_WAKE` | `(object: eax)`; `ret` | leaf |
 | `baf80` | `OBJECT_ROOT` | `(object: ecx) -> eax` root ancestor (none in, none out); `ret`; clobbers `ecx`, `edx` | leaf |

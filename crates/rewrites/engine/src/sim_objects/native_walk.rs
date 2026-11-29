@@ -114,8 +114,7 @@ pub const TYPES: &[&Point] = &[
     &points::CRATE_UPDATE,
     &points::VEHICLE_POSE,
     &points::DEVICE_POSE,
-    // The after-root slot `+70` of `unit` and `scen`.
-    &points::UNIT_AFTER_ROOT,
+    // The after-root slot `+70` of `scen` (`unit`'s is a typed entry).
     &points::SCENERY_AFTER_ROOT,
 ];
 

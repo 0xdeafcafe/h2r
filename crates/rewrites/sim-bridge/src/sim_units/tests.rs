@@ -20,6 +20,8 @@ use runtime::exec::HARNESS_EXIT;
 use runtime::guest::{Guest, Permissions};
 use std::sync::{Arc, Mutex};
 
+mod after_root_diff;
+
 const RAM: u32 = 8 << 20;
 const STACK: u32 = 0x007f_0000;
 const STEPS: u64 = 4_000_000;

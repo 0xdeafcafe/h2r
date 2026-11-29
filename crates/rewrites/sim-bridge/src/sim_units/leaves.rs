@@ -34,7 +34,8 @@ use super::UnitCalls;
 pub const LABEL: &str = "unit leaves: typed";
 
 /// The points whose lifted bodies these replace.
-pub const REPLACED: [&points::Point; 5] = [
+pub const REPLACED: [&points::Point; 6] = [
+    &points::UNIT_AFTER_ROOT,
     &points::UNIT_IMPORT_FRACTION,
     &points::UNIT_IDLE_TEST,
     &points::UNIT_CLAMP_DIRECTION,
@@ -173,6 +174,7 @@ pub(super) fn seats_next(host: &UnitCalls, it: u32) -> bool {
 /// The four run no guest body: [`REPLACED`]'s guest code is left out of the
 /// lift.
 pub(crate) fn install(b: &mut Builder) {
+    super::after_root::install(b);
     b.raw()
         .implement_async(&points::UNIT_IMPORT_FRACTION, LABEL, |cx| -> EntryFuture { Box::pin(import_fraction_entry(cx)) })
         .replaces_guest();

@@ -74,6 +74,7 @@ use sim_objects::{ObjectCore, ObjectRecord, ObjectTable, UnitPart};
 
 use crate::callouts::{Scratch, call};
 
+pub mod after_root;
 pub mod anim;
 pub mod leaves;
 

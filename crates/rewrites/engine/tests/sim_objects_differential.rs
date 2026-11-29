@@ -253,8 +253,7 @@ fn object_on_stack(root: u32) -> bool {
         &points::DEVICE_POSE,
         &points::VEHICLE_POSE_CHANNELS,
         &points::VEHICLE_POSE_CALLBACK,
-        // The after-root slot callees.
-        &points::UNIT_AFTER_ROOT,
+        // The after-root slot callee.
         &points::SCENERY_AFTER_ROOT,
         // The walks' callouts.
         &points::OBJECT_DELETE,
@@ -5017,7 +5016,7 @@ fn dress_after_root(g: &mut Guest, case: u32) {
 
 #[test]
 fn after_root_slots() {
-    for point in [&points::UNIT_AFTER_ROOT, &points::SCENERY_AFTER_ROOT] {
+    for point in [&points::SCENERY_AFTER_ROOT] {
         dressed_with(point, 8, dress_after_root);
     }
 }

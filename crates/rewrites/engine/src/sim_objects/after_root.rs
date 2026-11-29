@@ -1,6 +1,6 @@
-//! The after-root slot `+70` callees the dispatcher `1090d0` calls
-//! (docs/engine/object-update-bodies-core.md): `unit` (`112dc0`) and
-//! `scen` (`10a390`).
+//! The after-root slot `+70` callee `scen` (`10a390`) the dispatcher
+//! `1090d0` calls (docs/engine/object-update-bodies-core.md). The `unit`
+//! slot `112dc0` is a typed entry (`sim_bridge::sim_units::after_root`).
 //!
 //! **`(object: stack 0, matrix: stack 1)`; `ret 8`.** Both save `esi` (the
 //! parent handle) and `edi` (the object data array, then the parent's
@@ -30,8 +30,6 @@ const NONE: u32 = u32::MAX;
 const OBJECT_LOOKUP: u32 = 0x000b_adc0;
 
 /// After the lookup, then the compose's return (the epilogue).
-pub(super) const UNIT_SITES: [u32; 1] = [0x112df5];
-const UNIT_EPILOGUE: u32 = 0x112e19;
 pub(super) const SCENERY_SITES: [u32; 1] = [0x10a3be];
 const SCENERY_EPILOGUE: u32 = 0x10a3e2;
 
@@ -94,29 +92,6 @@ fn epilogue(c: &mut CpuAbi, g: &Guest) -> Result<Next> {
 fn found(c: &mut CpuAbi) -> bool {
     logic(c, c.eax, 1 << 31);
     c.eax != 0
-}
-
-/// `112dc0 (object: stack 0, matrix: stack 1)`; `ret 8`. Slot `+70` of
-/// `unit`.
-pub(super) fn unit(cx: &mut Cx<'_>, pc: u32) -> Result<Next> {
-    let (c, g) = (&mut *cx.cpu, &mut *cx.g);
-    if pc == points::UNIT_AFTER_ROOT.base {
-        let slot = prologue(c, g)?;
-        c.ecx = g.u32(slot)?;
-        c.eax = u32::from(g.u16(c.ecx.wrapping_add(0x33e))?) as i16 as i32 as u32;
-        c.esi = g.u32(c.eax.wrapping_add(c.ecx).wrapping_add(0x28))?;
-        c.eax = arithmetic(c, c.eax, c.ecx, false);
-        return lookup(c, g, UNIT_SITES[0]);
-    }
-    if pc != UNIT_SITES[0] {
-        return Err(unowned(pc));
-    }
-    if !found(c) {
-        return epilogue(c, g);
-    }
-    c.edi = parent(c, g)?;
-    let body = c.edi;
-    compose(c, g, body, UNIT_EPILOGUE)
 }
 
 /// `10a390 (object: stack 0, matrix: stack 1)`; `ret 8`. Slot `+70` of
