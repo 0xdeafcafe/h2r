@@ -470,7 +470,13 @@ mod tests {
             let at = blocks + user * engine::players_phases::USER_SIZE;
             g.put_u32(at + 4, u32::MAX);
         }
+        // The players array the row's import reads must be a valid retail
+        // datum array: 16 slots of 0x21c bytes, slot 0 live.
+        let bitmap = zero + 0x2e40;
         g.put_u32(engine::players_phases::PLAYERS, header).put_u32(header + 0x44, player);
+        g.put_u32(header + 0x20, 16).put_u32(header + 0x24, 0x21c).put_u32(header + 0x38, 1).put_u32(header + 0x3c, 1);
+        g.put_u16(header + 0x40, 0x8002).put_u32(header + 0x48, bitmap).put_u32(bitmap, 1);
+        g.put_u16(player, 0x8001);
         g.put_u32(player + engine::players_phases::UNIT, u32::MAX);
     }
 
