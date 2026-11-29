@@ -1062,8 +1062,8 @@ mod tests {
         assert_eq!(window.front_doc(), Some(weap), "a double-click opens the tag");
         window.dispatch(Action::OpenDoc(kit));
         h.frames(&mut window, 3).unwrap();
-        // The strip shows Disc's tabs, the two tags; the map's is Level's.
-        assert!(h.scene.find("##studio-bar>###doc-tab-map").is_err());
+        // One strip holds every open document, the map's too.
+        assert!(h.scene.find("##studio-bar>###doc-tab-map").is_ok());
         let weap_id = window.doc_id(weap);
         h.step(&mut window, &click(&format!("##studio-bar>###doc-tab-{weap_id}")))
             .unwrap();
@@ -1662,7 +1662,8 @@ mod tests {
         // The bar opens on the list's first element, named on the
         // element drop-down.
         assert!(!drawn(&h).iter().any(|p| p.starts_with("parts[")), "folded at first");
-        h.step(&mut app, &click("Parts")).unwrap();
+        // The header's left end: the element's title shares its row.
+        h.step(&mut app, &click("Parts@8,8")).unwrap();
         assert!(h.scene.items.iter().any(|i| i.label == "0  kit##element"), "titled by its item");
         assert!(!h.scene.items.iter().any(|i| i.label.starts_with("element")), "no number box");
         let open = drawn(&h);
