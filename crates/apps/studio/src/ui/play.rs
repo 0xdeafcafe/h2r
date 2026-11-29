@@ -12,7 +12,7 @@ use crate::play::camera;
 use crate::play::pair::{Request, relation_text};
 use crate::play::{self, LinkState, LinkTone, LinkView, Play, Spawn, launch, phase_label};
 use crate::theme::{self, icon};
-use crate::viewport::Gpu;
+use crate::viewport::{Gpu, ViewportView};
 
 use super::game_view::GameViewUi;
 
@@ -290,17 +290,32 @@ impl PlayUi {
         self.play.request(Request::Step(self.step_ticks as u64));
     }
 
-    pub fn window(&mut self, ui: &Ui, app: &mut App, key: &WindowKey, gpu: &mut Gpu<'_>) {
+    /// `viewport` lends the picture its tools and gizmo
+    /// (docs/editor/game-view.md, "Editing in the panel"); `hint` is the
+    /// status bar's.
+    pub fn window(
+        &mut self,
+        ui: &Ui,
+        app: &mut App,
+        key: &WindowKey,
+        gpu: &mut Gpu<'_>,
+        viewport: &mut ViewportView,
+        hint: &mut Option<String>,
+    ) {
         ui.window(key).build(|| {
             let view = self.play.displayed_link(app);
             self.pill(ui, app, &view, false);
             if view.own.is_some() {
+                let off = ui.begin_disabled_with_cond(app.pairing.input.captured());
                 camera_picker(ui, app);
+                drop(off);
+                ui.same_line();
+                capture_toggle(ui, app);
             }
             if view.paired {
                 theme::section(ui, "Picture");
                 let header = self.picture_header(&view);
-                self.game_view.draw(ui, app, &header, gpu);
+                self.game_view.draw(ui, app, &header, gpu, viewport, hint);
             }
             if let Some(report) = &app.preview.report {
                 theme::section(ui, "Preview");
@@ -497,6 +512,23 @@ impl PlayUi {
                 None => self.play.game_refusal(app, "no ground under the cursor to teleport to"),
             }
         }
+    }
+}
+
+/// The Play toggle: the panel takes the keyboard, mouse and gamepad for the
+/// own game, or gives them back (`play::input`). Escape releases too.
+fn capture_toggle(ui: &Ui, app: &mut App) {
+    let input = &mut app.pairing.input;
+    if input.captured() {
+        if ui.button("Release") {
+            input.request_release();
+        }
+        ui.set_item_tooltip("Escape also releases the keyboard, mouse and gamepad to Studio.");
+    } else {
+        if ui.button("Play") {
+            input.request_capture();
+        }
+        ui.set_item_tooltip("Play the game from this panel: the keyboard, mouse and gamepad go to it, with the Player camera. Clicking the Player picture does the same.");
     }
 }
 

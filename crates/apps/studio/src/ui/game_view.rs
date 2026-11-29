@@ -2,18 +2,30 @@
 //! the picture ring (`play::picture`) to a texture and drawn above the
 //! session controls (docs/editor/game-view.md, "Attached mode").
 //!
-//! The game keeps its window and input. A Forge placement click picks a
-//! surface using the paired camera for the displayed frame.
+//! With a pose Studio sent (Free and Editor cameras), the picture is
+//! edited like the viewport: the viewport's toolbar sits over it, and its
+//! tools (select, the gizmo, place, draw a trigger volume, delete,
+//! duplicate, what is shown) take the picture's clicks through the same
+//! code (`viewport::tools`) while the game does not hold the input
+//! (docs/editor/game-view.md, "Editing in the panel"). An armed Forge
+//! palette item is one of those tools; without a pose (Player, or an
+//! attached game) its ray comes from the game's camera sample for the
+//! displayed frame instead.
 
+use std::collections::BTreeSet;
 use std::time::Instant;
 
-use dear_imgui_rs::Ui;
+use dear_imgui_rs::{Key, MouseButton, Ui};
+use input::bindings::MouseButton as PadMouse;
 use dear_imgui_wgpu::ExternalTextureId;
+use scenario_edit::geometry::Camera;
 
 use crate::app::App;
+use crate::play::camera::Mode;
+use crate::play::input::{Frame, PadSample};
 use crate::play::picture::{Picture, State, Stats};
 use crate::theme;
-use crate::viewport::Gpu;
+use crate::viewport::{GizmoSurface, Gpu, Pointer, Press, ViewportView};
 
 struct Texture {
     texture: wgpu::Texture,
@@ -36,7 +48,17 @@ pub struct GameViewUi {
 impl GameViewUi {
     /// Draws the picture, or why there is none. `header` is the game's map,
     /// phase and the link plate's state.
-    pub fn draw(&mut self, ui: &Ui, app: &mut App, header: &str, gpu: &mut Gpu<'_>) {
+    /// `viewport` lends the picture its tools, its gizmo and its
+    /// settings; `hint` is the status bar's.
+    pub fn draw(
+        &mut self,
+        ui: &Ui,
+        app: &mut App,
+        header: &str,
+        gpu: &mut Gpu<'_>,
+        viewport: &mut ViewportView,
+        hint: &mut Option<String>,
+    ) {
         let now = Instant::now();
         let Some(picture) = app.pairing.picture.as_mut() else {
             self.line.clear();
@@ -61,22 +83,15 @@ impl GameViewUi {
             _ => {}
         }
         if let Some(texture) = self.upload(picture, gpu) {
+            toolbar(ui, app, viewport, hint);
             let (w, h) = self.texture.as_ref().map_or((1, 1), |t| t.size);
             let wide = ui.content_region_avail()[0].max(64.0);
             let size = [wide, wide * h as f32 / w as f32];
             let origin = ui.cursor_screen_pos();
             ui.image(texture, size);
-            if app.forge_game()
-                && super::forge_palette::armed(app)
-                && ui.is_item_hovered()
-                && ui.is_mouse_clicked(dear_imgui_rs::MouseButton::Left)
-            {
-                let m = ui.io().mouse_pos();
-                let uv = [(m[0] - origin[0]) / size[0], (m[1] - origin[1]) / size[1]];
-                match game_hit(app, stats.tick, uv, size[0] / size[1]) {
-                    Ok(hit) => super::forge_palette::place_at_hit(app, hit),
-                    Err(e) => app.error(e),
-                }
+            let hovered = ui.is_item_hovered();
+            if !play_input(ui, app, hovered) {
+                edit(ui, app, viewport, origin, size, hovered, stats.tick);
             }
         } else if stats.frames == 0 {
             ui.text_disabled("Waiting for the first frame...");
@@ -157,6 +172,223 @@ impl GameViewUi {
     }
 }
 
+/// The keys the captured panel reads, by the W3C `code` the game's bindings
+/// use. Escape is not here (it releases) and neither are the Cmd keys.
+const KEYS: &[(Key, &str)] = &[
+    (Key::A, "KeyA"), (Key::B, "KeyB"), (Key::C, "KeyC"), (Key::D, "KeyD"),
+    (Key::E, "KeyE"), (Key::F, "KeyF"), (Key::G, "KeyG"), (Key::H, "KeyH"),
+    (Key::I, "KeyI"), (Key::J, "KeyJ"), (Key::K, "KeyK"), (Key::L, "KeyL"),
+    (Key::M, "KeyM"), (Key::N, "KeyN"), (Key::O, "KeyO"), (Key::P, "KeyP"),
+    (Key::Q, "KeyQ"), (Key::R, "KeyR"), (Key::S, "KeyS"), (Key::T, "KeyT"),
+    (Key::U, "KeyU"), (Key::V, "KeyV"), (Key::W, "KeyW"), (Key::X, "KeyX"),
+    (Key::Y, "KeyY"), (Key::Z, "KeyZ"),
+    (Key::Key0, "Digit0"), (Key::Key1, "Digit1"), (Key::Key2, "Digit2"),
+    (Key::Key3, "Digit3"), (Key::Key4, "Digit4"), (Key::Key5, "Digit5"),
+    (Key::Key6, "Digit6"), (Key::Key7, "Digit7"), (Key::Key8, "Digit8"),
+    (Key::Key9, "Digit9"),
+    (Key::Space, "Space"), (Key::Enter, "Enter"), (Key::Tab, "Tab"),
+    (Key::Backspace, "Backspace"),
+    (Key::UpArrow, "ArrowUp"), (Key::DownArrow, "ArrowDown"),
+    (Key::LeftArrow, "ArrowLeft"), (Key::RightArrow, "ArrowRight"),
+    (Key::LeftShift, "ShiftLeft"), (Key::RightShift, "ShiftRight"),
+    (Key::LeftCtrl, "ControlLeft"), (Key::RightCtrl, "ControlRight"),
+    (Key::LeftAlt, "AltLeft"), (Key::RightAlt, "AltRight"),
+    (Key::Comma, "Comma"), (Key::Period, "Period"), (Key::Slash, "Slash"),
+    (Key::Semicolon, "Semicolon"), (Key::Apostrophe, "Quote"),
+    (Key::LeftBracket, "BracketLeft"), (Key::RightBracket, "BracketRight"),
+    (Key::Backslash, "Backslash"), (Key::Minus, "Minus"), (Key::Equal, "Equal"),
+    (Key::GraveAccent, "Backquote"),
+];
+
+/// The first gamepad's buttons as the window reports them: imgui folds the
+/// platform's pads into its gamepad keys (the sticks and triggers lean on
+/// or off: they are digital here).
+const PAD_KEYS: &[(Key, &str)] = &[
+    (Key::GamepadFaceDown, "a"), (Key::GamepadFaceRight, "b"),
+    (Key::GamepadFaceLeft, "x"), (Key::GamepadFaceUp, "y"),
+    (Key::GamepadR1, "black"), (Key::GamepadL1, "white"),
+    (Key::GamepadL2, "lt"), (Key::GamepadR2, "rt"),
+    (Key::GamepadDpadUp, "up"), (Key::GamepadDpadDown, "down"),
+    (Key::GamepadDpadLeft, "left"), (Key::GamepadDpadRight, "right"),
+    (Key::GamepadStart, "start"), (Key::GamepadBack, "back"),
+    (Key::GamepadL3, "ls"), (Key::GamepadR3, "rs"),
+];
+
+/// The devices this frame, for `play::input`.
+fn sample(ui: &Ui) -> Frame {
+    let io = ui.io();
+    let down = |k: Key| ui.is_key_down(k);
+    let axis = |neg: Key, pos: Key| f32::from(u8::from(down(pos))) - f32::from(u8::from(down(neg)));
+    let mouse = [
+        (MouseButton::Left, PadMouse::Left),
+        (MouseButton::Right, PadMouse::Right),
+        (MouseButton::Middle, PadMouse::Middle),
+        (MouseButton::Extra1, PadMouse::Back),
+        (MouseButton::Extra2, PadMouse::Forward),
+    ];
+    let delta = io.mouse_delta();
+    let buttons: Vec<&'static str> = PAD_KEYS
+        .iter()
+        .filter(|(k, name)| down(*k) && !matches!(*name, "lt" | "rt"))
+        .map(|(_, name)| *name)
+        .collect();
+    Frame {
+        keys: KEYS.iter().filter(|(k, _)| down(*k)).map(|(_, name)| *name).collect(),
+        mouse: mouse.iter().filter(|(b, _)| ui.is_mouse_down(*b)).map(|(_, m)| *m).collect(),
+        look: (f64::from(delta[0]), f64::from(delta[1])),
+        pad: PadSample {
+            buttons,
+            left: [
+                axis(Key::GamepadLStickLeft, Key::GamepadLStickRight),
+                axis(Key::GamepadLStickDown, Key::GamepadLStickUp),
+            ],
+            right: [
+                axis(Key::GamepadRStickLeft, Key::GamepadRStickRight),
+                axis(Key::GamepadRStickDown, Key::GamepadRStickUp),
+            ],
+            lt: f32::from(u8::from(down(Key::GamepadL2))),
+            rt: f32::from(u8::from(down(Key::GamepadR2))),
+        },
+    }
+}
+
+/// Playing in the picture (docs/editor/game-view.md, "Input"). While the
+/// panel holds the input it feeds the devices, and Escape (or losing the
+/// window's focus) releases; released, a click on a Player picture (which
+/// has no pose to edit from) captures. Returns true when the input is held,
+/// so the picture is not also edited.
+fn play_input(ui: &Ui, app: &mut App, hovered: bool) -> bool {
+    let player = app.pairing.view.mode() == Mode::Player && !palette_on_game(app);
+    let input = &mut app.pairing.input;
+    if input.captured() {
+        if ui.is_key_pressed_with_repeat(Key::Escape, false) || !ui.is_window_focused() {
+            input.request_release();
+        } else {
+            input.feed(&sample(ui));
+        }
+        return true;
+    }
+    if hovered && player && ui.is_mouse_clicked(MouseButton::Left) {
+        input.request_capture();
+        return true;
+    }
+    false
+}
+
+/// Whether a Forge palette item is armed for the paired Forge game: a
+/// click on the picture places it, even with no pose to edit from.
+fn palette_on_game(app: &App) -> bool {
+    app.forge_game() && super::forge_palette::armed(app)
+}
+
+/// The viewport's editing tools over the picture
+/// ([`super::toolbar::edit_tools`]): off while the game holds the input,
+/// and in Player, which has no pose to edit from.
+fn toolbar(ui: &Ui, app: &mut App, viewport: &mut ViewportView, hint: &mut Option<String>) {
+    let off = !editable(app.pairing.input.captured(), app.pairing.view.drawn().is_some());
+    let disabled = ui.begin_disabled_with_cond(off);
+    let right = ui.cursor_screen_pos()[0] + ui.content_region_avail()[0];
+    let mut actions = Vec::new();
+    super::toolbar::edit_tools(ui, app, viewport, &mut actions, hint, right);
+    drop(disabled);
+    if off {
+        return;
+    }
+    super::dispatch_actions(app, actions);
+    if let Some(armed) = viewport.tool_hint()
+        && ui.is_window_hovered()
+    {
+        *hint = Some(armed);
+    }
+}
+
+/// Whether the picture's tools act: captured play keeps the mouse and
+/// keys, and only a pose Studio sent has a camera to aim them with.
+pub(crate) fn editable(captured: bool, posed: bool) -> bool {
+    !captured && posed
+}
+
+/// Editing in the picture, drawn from the pose Studio last sent: the
+/// gizmo over the selection, and the tools' presses. In Player there is
+/// no pose to draw from, so the picture is only shown, bar an armed Forge
+/// palette item, whose ray comes from the game's camera sample for the
+/// displayed frame (`tick`).
+fn edit(
+    ui: &Ui,
+    app: &mut App,
+    viewport: &mut ViewportView,
+    origin: [f32; 2],
+    size: [f32; 2],
+    hovered: bool,
+    tick: Option<u64>,
+) {
+    let Some(pose) = app.pairing.view.drawn() else {
+        if palette_on_game(app) {
+            if hovered && ui.is_mouse_clicked(MouseButton::Left) {
+                let m = ui.io().mouse_pos();
+                let uv = [(m[0] - origin[0]) / size[0], (m[1] - origin[1]) / size[1]];
+                match sampled_pointer(app, tick, uv, size[0] / size[1].max(1.0)) {
+                    Ok(pointer) => press_pointer(app, viewport, &pointer, Press::click(false)),
+                    Err(e) => app.error(e),
+                }
+            }
+            return;
+        }
+        if hovered {
+            ui.set_item_tooltip("Choose the Free or Editor camera to edit in the picture.");
+        }
+        return;
+    };
+    let aspect = size[0] / size[1].max(1.0);
+    let camera = pose.camera(aspect);
+    let (over, using) = viewport.picture_gizmo(ui, app, &camera, origin, size);
+    // Edit mode's wire and selection, over the game's picture.
+    viewport.mesh_overlay(ui, app, GizmoSurface::Picture, &camera, origin, size);
+    let io = ui.io();
+    let m = io.mouse_pos();
+    let uv = [(m[0] - origin[0]) / size[0], (m[1] - origin[1]) / size[1]];
+    let press = Press {
+        pressed: hovered
+            && !over
+            && !using
+            && !io.key_alt()
+            && ui.is_mouse_clicked(MouseButton::Left),
+        released: ui.is_mouse_released(MouseButton::Left),
+        extend: io.key_ctrl() || io.key_super(),
+        cancel: hovered && ui.is_key_pressed(Key::Escape),
+        double: hovered
+            && !over
+            && !using
+            && !io.key_alt()
+            && ui.is_mouse_double_clicked(MouseButton::Left),
+    };
+    press_picture(app, viewport, &camera, uv, aspect, press);
+}
+
+/// The left button on the picture at `uv` (0..1, x right, y down), drawn
+/// by `camera` at `aspect`: what the same press in the viewport does
+/// with the viewport's armed tool, through the same
+/// [`ViewportView::tool_input`].
+pub(crate) fn press_picture(
+    app: &mut App,
+    viewport: &mut ViewportView,
+    camera: &Camera,
+    uv: [f32; 2],
+    aspect: f32,
+    press: Press,
+) {
+    press_pointer(app, viewport, &Pointer::at(*camera, uv, aspect), press);
+}
+
+/// A press on the picture at `pointer`, through the viewport's tools.
+fn press_pointer(app: &mut App, viewport: &mut ViewportView, pointer: &Pointer, press: Press) {
+    let mut actions = Vec::new();
+    // The game draws every placement itself: none is drawn by a live
+    // object in Studio's place.
+    viewport.tool_input(app, GizmoSurface::Picture, pointer, press, &BTreeSet::new(), &mut actions);
+    super::dispatch_actions(app, actions);
+}
+
 /// The line under the picture: its size and rate, or how long it has been
 /// still.
 pub fn line(stats: &Stats) -> String {
@@ -182,13 +414,16 @@ pub fn line(stats: &Stats) -> String {
     }
 }
 
-/// Ray through the clicked player's portion of the paired picture.
-fn game_hit(
+/// The pointer through the clicked player's part of the paired picture,
+/// from the game's camera sample for the displayed frame: the palette
+/// tool's ray source when Studio sent no pose to draw from (Player, or
+/// an attached game).
+fn sampled_pointer(
     app: &App,
     tick: Option<u64>,
     uv: [f32; 2],
     aspect: f32,
-) -> Result<Option<[f32; 3]>, &'static str> {
+) -> Result<Pointer, &'static str> {
     if !crate::play::select::matching(app) {
         return Err("Open the paired game's map to place a Forge item");
     }
@@ -221,10 +456,12 @@ fn game_hit(
     let [t, l, b, r] = view.viewport.map(f32::from);
     let mut camera = *app.session.camera();
     crate::play::presence::game_view(&mut camera, view);
-    let ray = camera.ray(
-        (x - l) / (r - l),
-        (y - t) / (b - t),
+    Ok(Pointer::at(
+        camera,
+        [(x - l) / (r - l), (y - t) / (b - t)],
         aspect * ((r - l) / width) / ((b - t) / height),
-    );
-    Ok(app.session.surface_hit_visible(&ray, &app.layers))
+    ))
 }
+
+#[cfg(test)]
+mod tests;

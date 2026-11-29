@@ -334,6 +334,8 @@ pub struct Bridge {
     pub panel: PanelMode,
     /// The own game's camera (`game.camera`, `play::camera`).
     pub view: super::camera::Sync,
+    /// The panel's hold on the keyboard, mouse and gamepad (`play::input`).
+    pub input: super::input::Capture,
     /// The sample shown this editor frame, shared by the viewport and API.
     pub shown: Option<live_mirror::Sample>,
     /// The path a played recording's unit takes, from the streamed samples.
@@ -386,6 +388,7 @@ impl Default for Bridge {
             picture: None,
             panel: PanelMode::default(),
             view: Default::default(),
+            input: Default::default(),
             shown: None,
             path: Default::default(),
             display: Default::default(),

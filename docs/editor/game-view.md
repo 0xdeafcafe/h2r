@@ -1,7 +1,7 @@
 # The game view: the game's picture inside Studio
 
-Status: Partly built. The frame feed (`render.picture`, GV1), the Game panel in attached mode (GV2: the ring's picture of the paired game, `game.status`, `game.snapshot`) and the editor-mode game (GV3, below: the flag, the hidden-window picture, the suppressed pause menu, `game.start`, `game.stop`, `game.mode`, F5 through `game.start`) and the cameras (GV5, `game.camera`: Player, Free and Editor on `render.view`) are built; input is not. F5 and `game.start` start the editor-mode game, paired, and the panel shows its picture. A game over `tcp://` has no picture in Studio yet: the JPEG stream is not decoded.
-Code: built in `crates/extensions/agent/src/render/picture.rs` and `crates/extensions/agent-proto/src/picture.rs` (the frame feed, `render.picture`) and in Studio's `crates/apps/studio/src/play/picture.rs` (the ring reader), `src/ui/game_view.rs` (the panel's texture) and `src/api/game.rs` (`game.status`, `game.snapshot`); and, for GV3, `crates/apps/cli/src/play_cmd/editor.rs` (the flag, its refusals and `NoStart`), `crates/apps/app` (`AppConfig::hidden`), Studio's `play/launch.rs` (`Launch::editor`), `play.rs` (`start_own`, `follow`, `OwnGame`), `play/pair.rs` (`Request::StartOwn`, `Request::Follow`, `PanelMode`) and `api/game.rs`; for GV5, Studio's `play/camera.rs` (`Sync`, the policy; `Play::drive_camera`, once a frame), the Game panel's camera picker in `ui/play.rs` and `game.camera` in `api/game.rs`; input (GV4) is planned in Studio's `play` and `ui` modules. Tests: `studio::play::camera::tests`, `studio::api::tests::game_tests::camera_is_refused_with_no_game_and_follows_the_choice_with_one`, `cli::play_cmd::editor::tests` (the Start gate), `studio::play::tests::the_mirror_follows_the_panel_mode_between_two_games`, `cli::play_cmd::tests::play_parses_the_editor_flags`, `studio::play::launch::tests`, `agent::render::picture::tests`, `studio::play::picture::tests`, `studio::api::tests::game_tests` (own status, mode, start and stop), `headless::tests::the_game_panel_shows_the_picture_and_its_stall`.
+Status: Partly built. The frame feed (`render.picture`, GV1), the Game panel in attached mode (GV2: the ring's picture of the paired game, `game.status`, `game.snapshot`) and the editor-mode game (GV3, below: the flag, the hidden-window picture, the suppressed pause menu, `game.start`, `game.stop`, `game.mode`, F5 through `game.start`), the cameras (GV5, `game.camera`: Player, Free and Editor on `render.view`) editing in the panel (PM5 and PM6: the Game panel docked beside the viewport when the own game starts, the viewport's toolbar and tools over the picture, the gizmo) and input (GV4: capture, the game window's bindings as `input.pad`) are built. F5 and `game.start` start the editor-mode game, paired, and the panel shows its picture. A game over `tcp://` has no picture in Studio yet: the JPEG stream is not decoded.
+Code: built in `crates/extensions/agent/src/render/picture.rs` and `crates/extensions/agent-proto/src/picture.rs` (the frame feed, `render.picture`) and in Studio's `crates/apps/studio/src/play/picture.rs` (the ring reader), `src/ui/game_view.rs` (the panel's texture) and `src/api/game.rs` (`game.status`, `game.snapshot`); and, for GV3, `crates/apps/cli/src/play_cmd/editor.rs` (the flag, its refusals and `NoStart`), `crates/apps/app` (`AppConfig::hidden`), Studio's `play/launch.rs` (`Launch::editor`), `play.rs` (`start_own`, `follow`, `OwnGame`), `play/pair.rs` (`Request::StartOwn`, `Request::Follow`, `PanelMode`) and `api/game.rs`; for GV5, Studio's `play/camera.rs` (`Sync`, the policy; `Play::drive_camera`, once a frame), the Game panel's camera picker in `ui/play.rs` and `game.camera` in `api/game.rs`; for editing in the panel, `ui/game_view.rs` (`press_picture`, the picture's toolbar and gizmo) over `viewport/tools.rs` (`Pointer`, `Press`, `ViewportView::tool_input`, `drawn_volume`), `ui/toolbar.rs` (`edit_tools`), `viewport.rs` (`pick_click`, `gizmo_action`, `ViewportView::picture_gizmo`), `ui/layout.rs` (`GameDock`, `dock_beside`) and `Pose::camera`; for input (GV4), Studio's `play/input.rs` (`Capture`, `Play::drive_input`, once a frame), the Play button in `ui/play.rs`, the picture's capture and device sampling in `ui/game_view.rs` (`play_input`, `sample`) and the shortcut gate in `ui.rs`, over the game window's own `input::bindings::Bindings` and `input::backend::keyboard::KeyboardMouse`. Tests: `studio::play::input::tests`, `studio::play::camera::tests`, `studio::ui::game_view::tests`, `studio::api::tests::game_tests::camera_is_refused_with_no_game_and_follows_the_choice_with_one`, `cli::play_cmd::editor::tests` (the Start gate), `studio::play::tests::the_mirror_follows_the_panel_mode_between_two_games`, `cli::play_cmd::tests::play_parses_the_editor_flags`, `studio::play::launch::tests`, `agent::render::picture::tests`, `studio::play::picture::tests`, `studio::api::tests::game_tests` (own status, mode, start and stop), `headless::tests::the_game_panel_shows_the_picture_and_its_stall`, `headless::tests::the_game_panel_docks_beside_the_viewport_when_the_own_game_starts`, `studio::ui::layout::tests`, `studio::viewport::tools::tests`.
 Switch: none.
 
 Studio has a **Game** panel that shows a running game's own frames, live.
@@ -79,13 +79,17 @@ id, or a play copy for a disc level, as Play does now.
 - **Free**: a private world view (`render.view`,
   [content-stage.md](content-stage.md), S4), placed once at the viewport's
   eye, or at the `eye` `game.camera` gives, and left there. The player
-  stays where it is. Flying it from the panel comes with input (GV4).
+  stays where it is. Captured input does not fly it: capture switches the camera to Player ([Input](#input)).
 - **Editor**: the free view driven by Studio's viewport camera every
   frame, so the viewport and the Game panel show the same eye, one
   drawn by Studio's renderer and one by the game's. The eye is sent at
-  most once a frame, and only when it changed; the lens is the game's
-  own. Choosing Player resets `render.view`. A new game is told the
-  camera again.
+  most once a frame, and only when it changed. Choosing Player resets
+  `render.view`. A new game is told the camera again.
+
+Free and Editor send a lens with every pose (`fov`, horizontal degrees):
+the viewport's vertical lens widened to the picture's aspect
+(`Pose::of`). The pose last sent (`Sync::drawn`) is then the whole
+camera the picture was drawn from, which editing in the panel needs.
 
 **Edits.** Every edit made in any Studio tool reaches the own game by
 the route [live-editors.md](live-editors.md) gives its kind: fields at
@@ -143,18 +147,68 @@ panel's mode: switching to `attached` pairs the game last attached again.
 
 Input goes to the own game only, and only while the panel holds it.
 
-- A click in the panel captures the keyboard, the mouse and the first
-  gamepad; the status line says so; Escape (or the guide button)
-  releases. While captured, Studio's shortcuts are off.
-- `play::input` turns the captured devices into the game's pad at the
-  game's tick rate, with the same bindings as the game's window
-  (`crates/apps/app`'s mapping, moved to a crate both use), and sends
-  each state with `input.pad` ([agent-api.md](../runtime/agent-api-input.md#input-act-like-a-player)).
-  Mouse movement is sent as look deltas, as the window sends them.
-- In **Free** and **Editor** cameras the captured input flies the view
-  and the player gets none.
+- The **Play** button in the panel's toolbar (or a click on the picture
+  while the camera is Player, which has no pose to edit from) captures the
+  keyboard, the mouse and the gamepad; the button reads **Release**.
+  Escape, the button, a lost focus, a hidden panel and a lost game
+  release. While captured, Studio's shortcuts are off (`Studio::shortcuts`
+  returns at once) and the camera picker is disabled.
+- The camera goes to **Player** on capture and back to the mode it was in
+  on release, so the game's own view is played from. While released, the
+  Free and Editor cameras edit in the picture as
+  [Editing in the panel](#editing-in-the-panel) says.
+- `play::input` (`Capture`) turns the captured devices into the game's
+  pad with the game window's bindings: the same
+  `input::bindings::Bindings` table and `KeyboardMouse` backend the window
+  plays by, so a key, a mouse button and a mouse move make the pad state
+  the window makes (mouse movement is look, with the window's rate rule).
+  A physical gamepad (imgui's gamepad keys, so its sticks and triggers
+  are digital) adds to the keyboard: the buttons together, the larger
+  stick and pull. A changed state is sent as `input.pad` (one step, held
+  until the next) at most once per game tick (30 Hz); an unchanged one is
+  not sent ([agent-api.md](../runtime/agent-api-input.md#input-act-like-a-player)).
+  The click that captures is not a shot: mouse buttons count once all
+  have been up.
+- Release sends one neutral pad, so no key is left held in the game.
+  While released nothing is sent. Capture is refused, with a message in
+  the status line, when there is no own game (or it does not offer
+  `input.pad`).
+- Escape is Studio's: it releases and never reaches the game's pad, where
+  it would be Start.
 - An attached game takes no input from Studio. A user who wants to
   drive it uses its window.
+
+### Editing in the panel
+
+The own game plays inside Studio's window. When it starts, the Game
+panel joins the viewport's dock node as a tab beside it, in front
+(`layout::GameDock`, `layout::dock_beside` in `ui.rs`'s frame). Dear
+ImGui's settings keep where it is docked; each new start brings it back.
+
+With the Free or Editor camera, the picture is edited like the
+viewport: the viewport's toolbar sits over it, and its tools take the
+picture's presses through the viewport's own code.
+
+```
+ viewport pixel ─uv─> session camera ─┐
+                                      ├─> Pointer {camera, ray, uv} + Press ─> ViewportView::tool_input ─> actions ─> document ─> play::sync ─> edit.batch
+ panel pixel ────uv─> Pose::camera ───┘
+ gizmo drag (either surface) ─> gizmo_action ─> document
+```
+
+| Part | How |
+|---|---|
+| Camera | `Pose::camera` rebuilds the camera of the pose last sent (`Sync::drawn`) at the picture's aspect: its ray unprojects a pixel, its view and projection place the gizmo |
+| Toolbar | `toolbar::edit_tools` (`ui/toolbar.rs`), the viewport toolbar's own group: Move, Rotate and Scale with local or world axes, grid and angle snapping, **Place** (spawn point, netgame flag, netgame equipment, weapon, equipment, vehicle, scenery, machine, crate), **Draw trigger volume**, Delete, Duplicate and **Show** (the layers). The viewport's toolbar adds its camera, lighting and AI ground controls |
+| Tools | `viewport::tools`: each surface turns its mouse into a `Pointer` (its camera and the ray under the cursor) and a `Press`, and `ViewportView::tool_input` does the armed tool: place an entry where the ray meets the level (`PlaceAt`, on the grid when snapping), place a ground label facing the picture's yaw (`PlaceLabelAt`), draw a trigger volume, or select through `viewport::pick_click` (a live object first, else a placement, volume, nav piece or surface; Ctrl/Cmd adds to or takes from the selection). Escape disarms |
+| Volumes | **Draw trigger volume**: press on the level for one corner, release on the same surface for the other. `tools::drawn_volume` makes the upright box between them (a click without a drag makes a 2 by 2 square), 2 units tall over the lower corner, added and selected with `AddVolume`. The gizmo's Scale resizes it |
+| Gizmo | `ViewportView::picture_gizmo` draws the viewport's gizmo over the picture, with its operation, axes and snapping. Each surface has its own ImGuizmo id, and the gesture ends when neither holds a drag |
+| Modeling | with a Modeling target in edit mode, `tool_input` hands the same `Pointer` and `Press` to `ViewportView::mesh_input` (`viewport/mesh_tool.rs`): click, box and loop selection of its vertices, edges and faces, the component gizmo and the overlay over the picture ([modeling.md](modeling.md), "The tools in the window") |
+| Edits | every tool dispatches the viewport's actions, so it is the same document edit and `play::sync` carries it to the game. There is no game method of its own |
+| Input | captured play keeps priority: while the game holds the input the toolbar is off and no press reaches the tools (`game_view::editable`) |
+
+In Player, and for an attached game, Studio sends no pose, so the
+picture is only shown and its toolbar is off.
 
 ## Interfaces
 
@@ -230,7 +284,7 @@ Studio ([agent-api.md](agent-api.md)):
 | GV1 | `render.picture`: the ring, the stream, the events, the idle skip | `crates/extensions/agent/src/render/picture.rs`, `agent-proto/src/picture.rs`, boot's frame glue, [agent-api.md](../runtime/agent-api.md) | a synthetic frame source: a reader never sees a torn slot; an unread ring stops readbacks; close and drop free the file; the stream's frames decode | a client program shows a running game's picture |
 | GV2 | The Game panel in attached mode: map the ring, upload, mode and status, `game.status`, `game.snapshot`, the measured cost | `studio/src/play/picture.rs`, `studio/src/ui/game_view.rs`, `studio/src/api/game.rs`, `docs/editor/notes/game-view.md` | a fake ring drives the panel in the headless window; a stalled ring shows its age | the panel shows the paired game; the note has the cost and latency |
 | GV3 | Editor mode and the own game: the flag, the headless picture, the level boot of a package, `game.start` and `game.stop`, F5 through them | `crates/apps/cli/src/play_cmd.rs`, `crates/apps/boot` (the mode), `crates/extensions/game/src/level_boot`, `studio/src/play/launch.rs`, [switches.md](../runtime/switches.md), [editor.md](editor.md) | the launch line; the mode's refusals (Live, recording); a package level resolves | `game.start` on the stage shows it in the panel with no menu on the way |
-| GV4 | Input: capture and release, the shared bindings, `input.pad` at tick rate | `studio/src/play/input.rs`, a bindings crate out of `crates/apps/app`, the panel | captured keys make the pad states the window makes; release on Escape, on focus loss and on a dropped link | the own game is played from the panel |
+| GV4 | Input: capture and release, the shared bindings, `input.pad` at tick rate | `studio/src/play/input.rs`, `studio/src/ui/game_view.rs`, `studio/src/ui/play.rs`; the bindings are `crates/platform/input`'s, which the game window already uses | captured keys make the pad states the window makes; release sends a neutral pad; nothing is sent while released; capture is refused with no own game (built, `play::input::tests`) | the own game is played from the panel |
 | GV5 | Cameras: free and editor-synced, on `render.view` | `studio/src/play/camera.rs`, the panel's toolbar, `game.camera` | the viewport's eye reaches the game each frame it changes and not otherwise; switching to Player resets the view (built, `play::camera::tests`) | the viewport and the panel show the same eye |
 | GV6 | Own-game edits without Pending: structural changes build and reload on their own | `studio/src/play/{sync.rs, playtest.rs}` | on the fake game: a structural edit queues one build and one reload, debounced, and restores the place | a placement added in Studio is in the panel seconds later with no click |
 

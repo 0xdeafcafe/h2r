@@ -25,6 +25,7 @@ mod library;
 mod navigation;
 pub mod map_cards;
 pub mod map_pack;
+pub mod mesh_tool;
 pub mod modeling;
 pub mod playtest;
 pub mod playtest_shown;

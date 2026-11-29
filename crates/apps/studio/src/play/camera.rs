@@ -7,12 +7,18 @@
 //! * **Editor**: the free view driven by the viewport's eye. The eye is sent
 //!   once a frame at most, and only when it changed since the last send.
 //!
+//! Every pose carries its lens (`fov`, horizontal degrees: the viewport's
+//! vertical lens widened to the picture's aspect), so the pose last sent
+//! ([`Sync::drawn`]) is the camera the picture was drawn from: the panel
+//! unprojects its pixels with [`Pose::camera`] (docs/editor/game-view.md,
+//! "Editing in the panel").
+//!
 //! [`Sync::step`] is the whole policy over a [`Link`], so tests drive it with
 //! the invented game (`play::testing::StageGame`); `Play::drive_camera` runs
 //! it once a frame over the real link without waiting on the answer.
 
 use agent_proto::{ViewParams, method};
-use scenario_edit::geometry::{Camera, Vec3};
+use scenario_edit::geometry::{Camera, Exact, Vec3, add, cross, normalize};
 use serde_json::{Value, json};
 
 use super::Play;
@@ -53,20 +59,39 @@ impl Mode {
     }
 }
 
+/// The picture's aspect before its first frame.
+pub const DEFAULT_ASPECT: f32 = 16.0 / 9.0;
+
+/// The lens a Free view placed by `game.camera` takes when the viewport
+/// has none to give, horizontal degrees.
+pub const DEFAULT_FOV: f32 = 70.0;
+
+/// The clip planes the panel's gizmo draws with: the picture has no depth
+/// to agree with, so only the near plane's clipping shows.
+const PICTURE_NEAR: f32 = 0.05;
+const PICTURE_FAR: f32 = 4000.0;
+
 /// An eye in the conventions of `render.view`: radians, yaw about +z from
-/// +x towards +y, pitch up positive.
+/// +x towards +y, pitch up positive; `fov` is the horizontal lens in
+/// degrees, as `render.view` takes it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Pose {
     pub eye: Vec3,
     pub yaw: f32,
     pub pitch: f32,
+    pub fov: f32,
 }
 
 impl Pose {
-    /// The pose the viewport's camera draws from, or `None` when it is not
-    /// finite.
-    pub fn of(camera: &Camera) -> Option<Self> {
+    /// The pose the viewport's camera draws from, its vertical lens
+    /// widened to a picture of `aspect` (width over height), or `None`
+    /// when it is not finite.
+    pub fn of(camera: &Camera, aspect: f32) -> Option<Self> {
         let forward = camera.forward();
+        let aspect = aspect.max(1e-3);
+        let fov = (2.0 * ((camera.fov_y * 0.5).tan() * aspect).atan())
+            .to_degrees()
+            .clamp(*ViewParams::FOV_DEGREES.start(), *ViewParams::FOV_DEGREES.end());
         let pose = Self {
             eye: camera.eye(),
             yaw: forward[1].atan2(forward[0]),
@@ -74,14 +99,59 @@ impl Pose {
                 .clamp(-1.0, 1.0)
                 .asin()
                 .clamp(-ViewParams::PITCH_LIMIT, ViewParams::PITCH_LIMIT),
+            fov,
         };
-        (pose.eye.iter().all(|v| v.is_finite()) && pose.yaw.is_finite() && pose.pitch.is_finite()).then_some(pose)
+        (pose.eye.iter().all(|v| v.is_finite())
+            && pose.yaw.is_finite()
+            && pose.pitch.is_finite()
+            && pose.fov.is_finite())
+        .then_some(pose)
     }
 
     /// The `render.view` params.
     pub fn params(&self) -> Value {
-        json!({"eye": self.eye, "yaw": self.yaw, "pitch": self.pitch})
+        json!({"eye": self.eye, "yaw": self.yaw, "pitch": self.pitch, "fov": self.fov})
     }
+
+    /// The camera the game draws this pose with in a picture of `aspect`
+    /// (width over height): [`Camera::ray`] unprojects a pixel of the
+    /// picture, [`Camera::project`] finds a world point's pixel, and its
+    /// view and projection place the gizmo over the picture.
+    pub fn camera(&self, aspect: f32) -> Camera {
+        let (sy, cy) = self.yaw.sin_cos();
+        let (sp, cp) = self.pitch.sin_cos();
+        let forward = [cy * cp, sy * cp, sp];
+        let right = normalize(cross(forward, [0.0, 0.0, 1.0]));
+        let up = cross(right, forward);
+        let aspect = aspect.max(1e-3);
+        let fov_y = 2.0 * ((self.fov.to_radians() * 0.5).tan() / aspect).atan();
+        Camera {
+            target: add(self.eye, forward),
+            // The orbit camera's yaw and pitch name the other way.
+            yaw: self.yaw + std::f32::consts::PI,
+            pitch: -self.pitch,
+            distance: 1.0,
+            fov_y,
+            exact: Some(Exact {
+                eye: self.eye,
+                forward,
+                up,
+                near: PICTURE_NEAR,
+                far: PICTURE_FAR,
+            }),
+        }
+    }
+}
+
+/// The Game panel picture's aspect (width over height): its newest
+/// frame's, or [`DEFAULT_ASPECT`] before the first.
+pub fn picture_aspect(app: &App) -> f32 {
+    app.pairing
+        .picture
+        .as_ref()
+        .and_then(|p| p.frame())
+        .filter(|f| f.width > 0 && f.height > 0)
+        .map_or(DEFAULT_ASPECT, |f| f.width as f32 / f.height as f32)
 }
 
 /// What the panel's camera has sent to the game.
@@ -99,6 +169,13 @@ pub struct Sync {
 impl Sync {
     pub fn mode(&self) -> Mode {
         self.mode
+    }
+
+    /// The pose the game's picture is drawn from: the last `render.view`
+    /// sent, or `None` in Player (the game's own view, whose pose Studio
+    /// does not send) and before any.
+    pub fn drawn(&self) -> Option<Pose> {
+        self.sent
     }
 
     /// Choose `mode`; the next [`Sync::step`] sends it. `place` is where a
@@ -178,7 +255,7 @@ impl Play {
             app.pairing.view.forget();
             return;
         }
-        let eye = Pose::of(app.session.camera());
+        let eye = Pose::of(app.session.camera(), picture_aspect(app));
         if let Err(why) = app.pairing.view.step(&mut Queued(self), eye) {
             app.error(why);
         }

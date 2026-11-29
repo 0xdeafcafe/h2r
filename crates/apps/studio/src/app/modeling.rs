@@ -30,6 +30,9 @@ pub struct Modeling {
     pub level_collision_rev: u64,
     /// The sculpt brush's settings (docs/editor/modeling.md, "Sculpting").
     pub brush: BrushSettings,
+    /// Edit mode's tool panel: each op's parameters, the overlays, and
+    /// the last op for the redo panel ([`super::mesh_tool`]).
+    pub tool: super::mesh_tool::MeshTool,
     /// The map the session is over (`Session::world_rev`).
     for_rev: Option<u64>,
 }
@@ -79,6 +82,20 @@ impl BrushSettings {
     }
 }
 
+/// `ops` on `target` as one undo step of its own: the run before it
+/// sealed, then the ops applied. What a key, a panel button and a click
+/// in the viewport dispatch.
+pub fn step(target: Target, ops: Vec<MeshOp>) -> [super::Action; 2] {
+    [
+        super::Action::Model(ModelAction::Seal),
+        super::Action::Model(ModelAction::Apply {
+            target,
+            ops,
+            merge: None,
+        }),
+    ]
+}
+
 /// One Modeling command.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ModelAction {
@@ -103,6 +120,10 @@ pub enum ModelAction {
     Seal,
     Undo,
     Redo,
+    /// The redo panel: take back the last op and apply `ops` in its
+    /// place, one undo step again. Refused once anything else has changed
+    /// the session since that op ([`super::mesh_tool::LastOp`]).
+    RedoLast { ops: Vec<MeshOp> },
     /// **Use for lower LODs** on a model section: point every lower level
     /// of detail of each permutation that draws it at it (`on`), or leave
     /// them as they were. One undo step, saved as patches of the
@@ -174,6 +195,7 @@ impl App {
         let rev = Some(self.session.world_rev());
         if self.modeling.for_rev != rev {
             self.modeling.session.clear();
+            self.modeling.tool.last = None;
             self.modeling.level_collision.clear();
             self.modeling.level_collision_rev += 1;
             self.modeling.for_rev = rev;
@@ -213,12 +235,24 @@ impl App {
                 self.modeling.session.close(t);
                 Ok(())
             }
-            ModelAction::Apply { target, ops, merge } => self
-                .modeling
-                .session
-                .apply(target, &ops, merge)
-                .map(|_| ())
-                .map_err(|e| e.to_string()),
+            ModelAction::Apply { target, ops, merge } => {
+                let done = self
+                    .modeling
+                    .session
+                    .apply(target, &ops, merge)
+                    .map(|_| ())
+                    .map_err(|e| e.to_string());
+                // The redo panel offers a step of its own again.
+                if done.is_ok() && merge.is_none() && super::mesh_tool::redoable(&ops) {
+                    self.modeling.tool.last = Some(super::mesh_tool::LastOp {
+                        target,
+                        ops,
+                        rev: self.modeling.session.rev(),
+                    });
+                }
+                done
+            }
+            ModelAction::RedoLast { ops } => self.redo_last_op(ops),
             ModelAction::CollisionFromRender { render, target, materials } => self
                 .modeling
                 .session
@@ -278,6 +312,37 @@ impl App {
             self.error(format!("modeling: {e}"));
         }
         self.push_geometry_changes();
+    }
+
+    /// [`ModelAction::RedoLast`]: the last op undone and `ops` applied in
+    /// its place. When `ops` are refused the last op stands as it was.
+    fn redo_last_op(&mut self, ops: Vec<MeshOp>) -> Result<(), String> {
+        let session = &mut self.modeling.session;
+        let last = self
+            .modeling
+            .tool
+            .last
+            .clone()
+            .filter(|l| l.rev == session.rev() && session.is_open(l.target))
+            .ok_or("the last operation can no longer be changed: the mesh has changed since")?;
+        session.seal();
+        if !session.undo() {
+            return Err("the last operation is not on the undo stack".into());
+        }
+        let done = session.apply(last.target, &ops, None).map(|_| ()).map_err(|e| e.to_string());
+        let ops = match &done {
+            Ok(()) => ops,
+            Err(_) => {
+                session.redo();
+                last.ops
+            }
+        };
+        self.modeling.tool.last = Some(super::mesh_tool::LastOp {
+            target: last.target,
+            ops,
+            rev: self.modeling.session.rev(),
+        });
+        done
     }
 
     /// [`ModelAction::AddCollisionBox`]: the structure's edit with the box

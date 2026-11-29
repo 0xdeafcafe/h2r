@@ -10,8 +10,12 @@ pub(crate) mod area;
 pub(crate) mod mirror;
 pub(crate) mod nav;
 pub(crate) mod playtest;
+pub(crate) mod mesh_tool;
 pub(crate) mod sculpt;
+pub(crate) mod tools;
 mod paint;
+
+pub use tools::{Pointer, Press};
 
 use std::collections::BTreeSet;
 use dear_imgui_rs::{Key, MouseButton, TextureId, Ui};
@@ -127,6 +131,109 @@ pub fn gizmo_operation(op: GizmoOp, t: &scenario_edit::Transform, scalable: bool
     }
 }
 
+/// The edit a gizmo drag on a placement makes: `model` is the matrix
+/// ImGuizmo moved, `operation` what it operated ([`gizmo_operation`]),
+/// `t` the placement's transform before. A move never touches the
+/// rotation and a turn never the position.
+pub fn gizmo_action(op: GizmoOp, t: &scenario_edit::Transform, operation: Operation, model: &[f32; 16]) -> Action {
+    if operation == Operation::SCALE_UNIFORM {
+        let x = [model[0], model[1], model[2]];
+        return Action::GestureScale(geometry::dot(x, x).sqrt());
+    }
+    let (pos, ypr) = geometry::decompose(model);
+    let ypr = match t.rotation {
+        _ if op != GizmoOp::Rotate => t.ypr(),
+        Some(_) => ypr,
+        None => [0.0; 3],
+    };
+    let position = if op == GizmoOp::Rotate { t.position } else { pos };
+    Action::GestureSet { position, ypr }
+}
+
+/// The merge key of a component gizmo drag's steps
+/// (`ModelAction::Apply`'s `merge`): one drag is one undo step.
+const MESH_GIZMO_MERGE: u64 = 0x6d65_7368_6769_7a6d;
+
+/// The pictures a gizmo is drawn over: Studio's viewport, and the Game
+/// panel's picture of the game (docs/editor/game-view.md, "Editing in
+/// the panel").
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GizmoSurface {
+    Viewport,
+    Picture,
+}
+
+impl GizmoSurface {
+    /// The surface's ImGuizmo id, so each keeps its own drag.
+    fn id(self) -> &'static str {
+        match self {
+            Self::Viewport => "viewport gizmo",
+            Self::Picture => "picture gizmo",
+        }
+    }
+
+    fn index(self) -> usize {
+        self as usize
+    }
+}
+
+/// Where a gizmo is drawn: the surface, the camera its picture was drawn
+/// from, and the picture's place in points.
+struct GizmoAt {
+    surface: GizmoSurface,
+    camera: geometry::Camera,
+    origin: [f32; 2],
+    size: [f32; 2],
+    aspect: f32,
+}
+
+/// Which surfaces hold a gizmo drag, so one surface's frame does not end
+/// the gesture another is dragging. A surface not drawn since the last
+/// frame holds nothing.
+#[derive(Debug, Default)]
+struct GizmoHolds {
+    held: [bool; 2],
+    /// Drawn since the other surface last looked.
+    drawn: [bool; 2],
+}
+
+impl GizmoHolds {
+    fn begin(&mut self, surface: GizmoSurface) {
+        let other = 1 - surface.index();
+        if !self.drawn[other] {
+            self.held[other] = false;
+        }
+        self.drawn[other] = false;
+        self.drawn[surface.index()] = true;
+    }
+
+    fn set(&mut self, surface: GizmoSurface, using: bool) {
+        self.held[surface.index()] = using;
+    }
+
+    fn any(&self) -> bool {
+        self.held.iter().any(|h| *h)
+    }
+}
+
+/// A left click at `ray`, on the viewport or the Game panel's picture:
+/// a live object under it first, else what [`pick_action`] picks; with
+/// `extend` (Ctrl/Cmd) it adds to or takes from the selection.
+pub(crate) fn pick_click(
+    app: &mut App,
+    ray: &geometry::Ray,
+    extend: bool,
+    linked: &BTreeSet<(BlockKind, usize)>,
+    actions: &mut Vec<Action>,
+) {
+    if select_live_at(app, ray, linked, extend, actions).is_some() {
+        return;
+    }
+    if let Some(action) = pick_action(&app.session, ray, extend, &app.layers, linked) {
+        actions.push(action);
+    }
+}
+
 /// What the GPU side the viewport needs while the UI is built.
 pub struct Gpu<'a> {
     pub device: &'a wgpu::Device,
@@ -179,13 +286,22 @@ pub struct ViewportView {
     /// The next left click places this ground label there, facing the way
     /// the camera looks (the AI and objectives group).
     pub placing_label: Option<scenario_edit::LabelKind>,
+    /// The next left drag on the level draws a trigger volume
+    /// ([`tools::drawn_volume`]).
+    pub drawing_volume: bool,
+    /// The drawn volume's first corner, and the surface it was pressed on.
+    volume_from: Option<(GizmoSurface, [f32; 3])>,
     hovered: bool,
     /// The handles on the selected flag's area.
     area: area::AreaHandles,
     /// The sculpt brush over the target in edit mode.
     sculpt: sculpt::SculptBrush,
+    /// Edit mode's pointer, hover and gizmo drag.
+    mesh: mesh_tool::MeshInput,
     /// Where the last frame showed the image: origin and size in points.
     shown: Option<[f32; 4]>,
+    /// Which of the viewport and the Game panel's picture hold a drag.
+    holds: GizmoHolds,
 }
 
 impl Default for ViewportView {
@@ -222,10 +338,14 @@ impl ViewportView {
             panning: false,
             placing: None,
             placing_label: None,
+            drawing_volume: false,
+            volume_from: None,
             hovered: false,
             area: Default::default(),
             sculpt: Default::default(),
+            mesh: Default::default(),
             shown: None,
+            holds: GizmoHolds::default(),
         }
     }
 
@@ -403,6 +523,9 @@ impl ViewportView {
         let (over_area, using_area) = self.area.run(ui, app, origin, size, aspect);
         // The sculpt brush, while Modeling's brush is on.
         let (over_brush, using_brush) = self.sculpt.run(ui, app, origin, size, aspect);
+        // Edit mode's wire, selection and normals over the level.
+        let drawn_by = *app.session.camera();
+        self.mesh_overlay(ui, app, GizmoSurface::Viewport, &drawn_by, origin, size);
         let (over_gizmo, using_gizmo) = (
             over_gizmo || over_area || over_brush,
             using_gizmo || using_area || using_brush,
@@ -477,113 +600,85 @@ impl ViewportView {
             .update_shared(app.session.camera_mut(), &input, app.pairing.camera.mode);
         app.set_fly_speed(self.camera.speed);
 
-        if (self.placing.is_some() || self.placing_label.is_some())
-            && ui.is_key_pressed(Key::Escape)
-        {
-            self.placing = None;
-            self.placing_label = None;
-        }
-        let clicked = hovered
-            && !alt
-            && !over_gizmo
-            && !using_gizmo
-            && ui.is_mouse_clicked(MouseButton::Left);
-        if clicked && crate::ui::forge_palette::armed(app) {
-            let hit = app.session.surface_hit_visible(&ray, &app.layers);
-            crate::ui::forge_palette::place_at_hit(app, hit);
-            return;
-        }
-        // Placing a label: the click puts the flag where the cursor meets
-        // the level, as `scenario.add {block: "label"}` does.
-        if clicked && let Some(kind) = self.placing_label {
-            match app.session.surface_hit_visible(&ray, &app.layers) {
-                Some(at) => {
-                    let at = if self.snap.grid {
-                        snap_to_grid(at, self.snap.grid_step)
-                    } else {
-                        at
-                    };
-                    let (team, phase) = app
-                        .session
-                        .scenario()
-                        .map_or((0, 0), |s| crate::app::ground::next_team_phase(s, kind));
-                    actions.push(Action::PlaceLabelAt {
-                        kind,
-                        at,
-                        facing: app.session.camera().yaw,
-                        team,
-                        phase,
-                    });
-                    self.placing_label = None;
-                }
-                None => app.error("place it on the level: nothing is under the cursor"),
-            }
-            return;
-        }
-        // Placing: the click puts the new entry where the cursor meets the
-        // level.
-        if clicked && let Some((kind, like)) = self.placing {
-            match app.session.surface_hit_visible(&ray, &app.layers) {
-                Some(at) => {
-                    let at = if self.snap.grid {
-                        snap_to_grid(at, self.snap.grid_step)
-                    } else {
-                        at
-                    };
-                    actions.push(Action::PlaceAt(kind, like, at));
-                    self.placing = None;
-                }
-                None => app.error("place it on the level: nothing is under the cursor"),
-            }
-            return;
-        }
+        // The ray under the cursor before the camera moved this frame, as
+        // the cursor's hover above.
+        let pointer = Pointer {
+            camera: *app.session.camera(),
+            ray,
+            uv,
+            aspect,
+        };
+        let press = Press {
+            pressed: hovered
+                && !alt
+                && !over_gizmo
+                && !using_gizmo
+                && ui.is_mouse_clicked(MouseButton::Left),
+            released: ui.is_mouse_released(MouseButton::Left),
+            extend: cmd,
+            // Escape releases captured play first (docs/editor/game-view.md,
+            // "Input").
+            cancel: !app.pairing.input.captured() && ui.is_key_pressed(Key::Escape),
+            double: false,
+        };
         let double =
             hovered && !alt && !over_gizmo && ui.is_mouse_double_clicked(MouseButton::Left);
-        if (clicked || double)
-            && let Some(point) = select_live_at(app, &ray, &live.linked, cmd && !double, actions)
-        {
-            if double {
-                let to = camera::focus_point(app.session.camera(), point, 30.0);
-                self.camera.go_to(app.session.camera_mut(), to);
-            }
+        let editing_mesh = mesh_tool::mesh_target(app).is_some();
+        // Double-click focuses what is under the cursor: a live object or a
+        // placement, else the surface. An armed tool takes the click
+        // instead.
+        // In edit mode it selects the loop under the cursor.
+        if double && !self.tool_armed() && !editing_mesh {
+            self.focus_at(app, &ray, &live.linked, actions);
             return;
         }
-        // Double-click focuses what is under the cursor: a placement, else
-        // the surface.
-        if double {
-            match app.session.pick_visible_linked(&ray, &app.layers, &live.linked) {
-                Some(hit) => {
-                    actions.push(Action::Select(Some(hit)));
+        let press = Press { double, ..press };
+        // The tools the Game panel's picture shares: place, draw a volume,
+        // or pick (Ctrl/Cmd adds to or takes from the selection).
+        self.tool_input(app, GizmoSurface::Viewport, &pointer, press, &live.linked, actions);
+    }
+
+    /// A double-click at `ray`: select what is under it and bring the
+    /// camera round to it.
+    fn focus_at(
+        &mut self,
+        app: &mut App,
+        ray: &geometry::Ray,
+        linked: &BTreeSet<(BlockKind, usize)>,
+        actions: &mut Vec<Action>,
+    ) {
+        let ray = *ray;
+        if let Some(point) = select_live_at(app, &ray, linked, false, actions) {
+            let to = camera::focus_point(app.session.camera(), point, 30.0);
+            self.camera.go_to(app.session.camera_mut(), to);
+            return;
+        }
+        match app.session.pick_visible_linked(&ray, &app.layers, linked) {
+            Some(hit) => {
+                actions.push(Action::Select(Some(hit)));
+                actions.push(Action::FocusSelected);
+            }
+            None => {
+                if let Some(volume) = app.session.pick_volume(&ray, &app.layers) {
+                    actions.push(Action::SelectVolume(Some(volume)));
                     actions.push(Action::FocusSelected);
-                }
-                None => {
-                    if let Some(volume) = app.session.pick_volume(&ray, &app.layers) {
-                        actions.push(Action::SelectVolume(Some(volume)));
-                        actions.push(Action::FocusSelected);
-                    } else if let Some(pick) = app.session.pick_nav(&ray, &app.layers) {
-                        actions.push(Action::SelectNav(Some(pick)));
-                        actions.push(Action::FocusSelected);
-                    } else if let Some(surface) = app.session.pick_surface(&ray, &app.layers) {
-                        actions.push(Action::SelectSurface(Some(surface)));
-                        actions.push(Action::FocusSelected);
-                    } else if let Some(p) = app.session.surface_hit_visible(&ray, &app.layers) {
-                        let to = camera::focus_point(app.session.camera(), p, 30.0);
-                        self.camera.go_to(app.session.camera_mut(), to);
-                    }
+                } else if let Some(pick) = app.session.pick_nav(&ray, &app.layers) {
+                    actions.push(Action::SelectNav(Some(pick)));
+                    actions.push(Action::FocusSelected);
+                } else if let Some(surface) = app.session.pick_surface(&ray, &app.layers) {
+                    actions.push(Action::SelectSurface(Some(surface)));
+                    actions.push(Action::FocusSelected);
+                } else if let Some(p) = app.session.surface_hit_visible(&ray, &app.layers) {
+                    let to = camera::focus_point(app.session.camera(), p, 30.0);
+                    self.camera.go_to(app.session.camera_mut(), to);
                 }
             }
-            return;
-        }
-        // Left click picks; with Ctrl/Cmd it adds to or takes from the
-        // selection.
-        if clicked && let Some(action) = pick_action(&app.session, &ray, cmd, &app.layers, &live.linked) {
-            actions.push(action);
         }
     }
 
-    /// The gizmo on the primary selection; the rest of a multi-selection
-    /// moves with it. Returns whether the mouse is over it and whether it
-    /// is being dragged.
+    /// The gizmo on the primary selection, over the viewport; the rest of
+    /// a multi-selection moves with it. Returns whether the mouse is over
+    /// it and whether it is being dragged.
     fn gizmo(
         &mut self,
         ui: &Ui,
@@ -594,20 +689,134 @@ impl ViewportView {
         linked: &BTreeSet<(BlockKind, usize)>,
     ) -> (bool, bool) {
         let camera = *app.session.camera();
-        let view = geometry::flat(&camera.view());
-        let proj = geometry::flat(&camera.proj(aspect));
-        let mut over = false;
-        let mut using = false;
-        if let Some(r) = self.volume_gizmo(ui, app, origin, size, &view, &proj) {
-            (over, using) = r;
-        }
-        let visible = app.session.selected().is_some_and(|(kind, i)| {
+        let shown = app.session.selected().is_some_and(|(kind, i)| {
             app.layers.placement(kind) && (app.layers.visible(LayerId::Markers)
                 || (app.layers.visible(LayerId::Objects) && !linked.contains(&(kind, i))
                     && app.session.markers().iter().find(|m| (m.block, m.index) == (kind, i))
                         .is_some_and(|m| app.session.scene().and_then(|s| s.model_of(m)).is_some())))
         });
-        if visible && let Some(t) = app.session.selected_transform() {
+        let at = GizmoAt {
+            surface: GizmoSurface::Viewport,
+            camera,
+            origin,
+            size,
+            aspect,
+        };
+        self.gizmo_at(ui, app, &at, shown)
+    }
+
+    /// The gizmo on the primary selection over the Game panel's picture,
+    /// drawn with the camera the picture was drawn from
+    /// (docs/editor/game-view.md, "Editing in the panel"): the viewport's
+    /// operation, axes and snapping, and the same edits. The game draws
+    /// every placement, so the gizmo shows on a selection Studio's own
+    /// layers draw nothing for.
+    pub fn picture_gizmo(
+        &mut self,
+        ui: &Ui,
+        app: &mut App,
+        camera: &geometry::Camera,
+        origin: [f32; 2],
+        size: [f32; 2],
+    ) -> (bool, bool) {
+        let shown = app
+            .session
+            .selected()
+            .is_some_and(|(kind, _)| app.layers.placement(kind));
+        let at = GizmoAt {
+            surface: GizmoSurface::Picture,
+            camera: *camera,
+            origin,
+            size,
+            aspect: size[0] / size[1].max(1.0),
+        };
+        self.gizmo_at(ui, app, &at, shown)
+    }
+
+    /// The selection's gizmo (a shown volume's, and the placement's when
+    /// `shown`) at `at`, under the surface's own ImGuizmo id so a drag
+    /// over one picture never moves the other's. The gesture ends when no
+    /// surface holds a drag.
+    fn gizmo_at(&mut self, ui: &Ui, app: &mut App, at: &GizmoAt, shown: bool) -> (bool, bool) {
+        self.holds.begin(at.surface);
+        let view = geometry::flat(&at.camera.view());
+        let proj = geometry::flat(&at.camera.proj(at.aspect));
+        let gizmo = ui.guizmo();
+        let _id = gizmo.push_id_str(at.surface.id());
+        gizmo.set_drawlist_window();
+        gizmo.set_rect(at.origin[0], at.origin[1], at.size[0], at.size[1]);
+        gizmo.set_orthographic(false);
+        let mode = if self.local { Mode::Local } else { Mode::World };
+        // Edit mode: the same gizmo, on the selected vertices' centre. A
+        // drag keeps its matrix on its surface, and each frame's change of
+        // it is one `MeshOp::Transform` of a merged step, sealed when no
+        // surface holds the drag.
+        if let Some(target) = mesh_tool::mesh_target(app) {
+            let centre = app
+                .modeling
+                .session
+                .mesh(target)
+                .and_then(|m| crate::app::mesh_tool::selection_centre(m));
+            let slot = at.surface.index();
+            let (mut over, mut using) = (false, false);
+            if let Some(centre) = centre {
+                let before = self.mesh.gizmo[slot].unwrap_or_else(|| crate::app::mesh_tool::gizmo_model(centre));
+                let mut model = before;
+                let mut config = gizmo
+                    .manipulate_config(&view, &proj, &mut model)
+                    .operation(volume_gizmo_operation(self.op))
+                    .mode(mode);
+                if let Some(snap) = gizmo_snap(self.op, &self.snap) {
+                    config = config.snap(snap);
+                }
+                let changed = config.build();
+                (over, using) = (gizmo.is_over(), gizmo.is_using());
+                if changed && let Some(delta) = crate::app::mesh_tool::gizmo_delta(&before, &model) {
+                    app.dispatch(Action::Model(crate::app::modeling::ModelAction::Apply {
+                        target,
+                        ops: vec![crate::app::mesh_tool::transform_op(delta)],
+                        merge: Some(MESH_GIZMO_MERGE),
+                    }));
+                    self.mesh.dragging = true;
+                }
+                self.mesh.gizmo[slot] = using.then_some(model);
+            } else {
+                self.mesh.gizmo[slot] = None;
+            }
+            self.holds.set(at.surface, using);
+            if !self.holds.any() && self.mesh.dragging {
+                self.mesh.dragging = false;
+                app.dispatch(Action::Model(crate::app::modeling::ModelAction::Seal));
+            }
+            return (over, using);
+        }
+        let mut over = false;
+        let mut using = false;
+        // The selected world-space trigger volume, when one is shown.
+        if let Some(index) = app.session.selected_volume()
+            && let Some(before) = app.session.selected_volume_frame()
+            && app.session.volumes().is_some_and(|v| {
+                v.kinds(index)
+                    .into_iter()
+                    .any(|k| app.layers.visible(LayerId::Volume(k)))
+            })
+            && let Some(mut model) = before.matrix()
+        {
+            let mut config = gizmo
+                .manipulate_config(&view, &proj, &mut model)
+                .operation(volume_gizmo_operation(self.op))
+                .mode(mode);
+            if let Some(snap) = gizmo_snap(self.op, &self.snap) {
+                config = config.snap(snap);
+            }
+            let changed = config.build();
+            (over, using) = (gizmo.is_over(), gizmo.is_using());
+            if changed && let Some(frame) = volume_gizmo_frame(self.op, &before, &model) {
+                // Through the command layer, as the agent API's edits.
+                app.dispatch(Action::VolumeGesture(frame));
+            }
+        }
+        if shown && let Some(t) = app.session.selected_transform() {
             let scale = app.session.selected_scale();
             let mut model = t.matrix();
             if self.op == GizmoOp::Scale
@@ -617,12 +826,7 @@ impl ViewportView {
                     *v *= s;
                 }
             }
-            let gizmo = ui.guizmo();
-            gizmo.set_drawlist_window();
-            gizmo.set_rect(origin[0], origin[1], size[0], size[1]);
-            gizmo.set_orthographic(false);
             let op = gizmo_operation(self.op, &t, scale.is_some());
-            let mode = if self.local { Mode::Local } else { Mode::World };
             let mut config = gizmo
                 .manipulate_config(&view, &proj, &mut model)
                 .operation(op)
@@ -635,28 +839,11 @@ impl ViewportView {
             using = gizmo.is_using();
             if changed {
                 // Through the command layer, as the agent API's edits.
-                let action = if op == Operation::SCALE_UNIFORM {
-                    let x = [model[0], model[1], model[2]];
-                    Action::GestureScale(geometry::dot(x, x).sqrt())
-                } else {
-                    let (pos, ypr) = geometry::decompose(&model);
-                    let ypr = match t.rotation {
-                        // Translating never touches the rotation.
-                        _ if self.op != GizmoOp::Rotate => t.ypr(),
-                        Some(_) => ypr,
-                        None => [0.0; 3],
-                    };
-                    let pos = if self.op == GizmoOp::Rotate {
-                        t.position
-                    } else {
-                        pos
-                    };
-                    Action::GestureSet { position: pos, ypr }
-                };
-                app.dispatch(action);
+                app.dispatch(gizmo_action(self.op, &t, op, &model));
             }
         }
-        if !using && app.session.in_gesture() {
+        self.holds.set(at.surface, using);
+        if !self.holds.any() && app.session.in_gesture() {
             app.dispatch(Action::EndGesture);
             let what = selection_label(app);
             let verb = match self.op {
@@ -667,51 +854,6 @@ impl ViewportView {
             app.info(format!("{verb} {what}"));
         }
         (over, using)
-    }
-
-    /// The gizmo on the selected world-space trigger volume, when one is
-    /// selected and shown: whether the mouse is over it and whether it is
-    /// being dragged.
-    fn volume_gizmo(
-        &mut self,
-        ui: &Ui,
-        app: &mut App,
-        origin: [f32; 2],
-        size: [f32; 2],
-        view: &[f32; 16],
-        proj: &[f32; 16],
-    ) -> Option<(bool, bool)> {
-        let index = app.session.selected_volume()?;
-        let before = app.session.selected_volume_frame()?;
-        let shown = app
-            .session
-            .volumes()?
-            .kinds(index)
-            .into_iter()
-            .any(|k| app.layers.visible(LayerId::Volume(k)));
-        if !shown {
-            return None;
-        }
-        let mut model = before.matrix()?;
-        let gizmo = ui.guizmo();
-        gizmo.set_drawlist_window();
-        gizmo.set_rect(origin[0], origin[1], size[0], size[1]);
-        gizmo.set_orthographic(false);
-        let mode = if self.local { Mode::Local } else { Mode::World };
-        let mut config = gizmo
-            .manipulate_config(view, proj, &mut model)
-            .operation(volume_gizmo_operation(self.op))
-            .mode(mode);
-        if let Some(snap) = gizmo_snap(self.op, &self.snap) {
-            config = config.snap(snap);
-        }
-        let changed = config.build();
-        let r = (gizmo.is_over(), gizmo.is_using());
-        if changed && let Some(frame) = volume_gizmo_frame(self.op, &before, &model) {
-            // Through the command layer, as the agent API's edits.
-            app.dispatch(Action::VolumeGesture(frame));
-        }
-        Some(r)
     }
 }
 
