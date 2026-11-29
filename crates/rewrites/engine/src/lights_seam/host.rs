@@ -9,16 +9,14 @@
 //! |---|---|---|
 //! | `bab40` OBJECT_FUNCTION_VALUE | stack: owner, function argument `+50`, `&weight` | weight cell |
 //! | `131d60` | `eax` colour function (`def+34`), `ecx` `&out`, `ebx` `&staging`, `xmm7` weight, stack: two staging pointers | out triple |
-//! | `17ca10` | `eax` function (`def+b6`), `xmm0` t, `xmm1` denominator | `xmm0` curve |
 //! | `131c20` | `eax` function, `ecx` `&a`, `esi` `&b`, `edi` `&out`, `xmm5` weight | out triple |
-//! | `13b390` | `edi` function `+8`/`+10`, stack: phase, input | `xmm0` |
-//! | `13bc00` | `ecx` function `+10`, stack: value | `eax` packed colour |
-//! | `13bb90` | `eax` source, stack: phase, input | `xmm0` |
 //! | `c2d00` | stack: light | the element's list |
 //! | `1cae40` | `edi` `LIGHT_LISTS`, stack: light, `&element[+10]` | the element's list |
 //!
 //! The owner's root `baf80`, tests `b9ce0` and `b9d20` and colour source
-//! `bad50` are `sim_effects::tree` over the objects store.
+//! `bad50` are `sim_effects::tree` over the objects store; the evaluator
+//! `13b390`, source `13bb90`, packed colour `13bc00` and fade curve `17ca10`
+//! are [`super::leaves`].
 //!
 //! The lifted C is `/Volumes/Builds/h2recomp/image/src/shard_*.c`.
 //!
@@ -30,6 +28,7 @@
 use std::sync::Arc;
 
 use guest_layout::entry::{GuestCall, Regs};
+use guest_layout::memory::GuestMemory;
 use guest_layout::points;
 use sim_objects::LightTable;
 use sim_objects::lights::record::{self, Animated, Constants, DEFINITION_LEN, Evaluated, GameTime, RecordHost};
@@ -38,7 +37,9 @@ use sim_effects::tree;
 use sim_objects::store::{SharedLights, SharedObjectAccess, SharedObjects, lock_lights, lock_objects};
 use sim_world::Handle;
 
+use super::leaves;
 use super::rows;
+use crate::light_constants::Error;
 use crate::sim_tick::{Callee, Callouts};
 
 /// The light-list owner `1cae40` takes in `edi`.
@@ -87,6 +88,12 @@ impl<'a> RowHost<'a> {
     /// Take the table back from the store, as the seam left it.
     pub fn adopt(&self, lights: &mut LightTable) {
         *lights = std::mem::take(&mut *lock_lights(&self.lights));
+    }
+
+    /// A Rust leaf over the guest's constants and tag data ([`leaves`]). A
+    /// fault or an inexact SSE operation is a bug named here.
+    fn run<T>(&self, what: &str, f: impl FnOnce(&dyn GuestMemory) -> Result<T, Error>) -> T {
+        self.c.read(f).unwrap_or_else(|e| panic!("lights: {what}: {e:?}"))
     }
 
     async fn go(&self, callee: &Callee, call: GuestCall) -> Regs {
@@ -227,14 +234,9 @@ impl RecordHost for RowHost<'_> {
         Animated { weight: w, colour_a: self.triple_at(self.at(OUT_A)), colour_b: self.triple_at(self.at(OUT_B)) }
     }
 
-    async fn fade_curve(&mut self, function: u16, t: u32, denominator: u32) -> u32 {
-        let r = self
-            .go(
-                &rows::FADE,
-                self.c.guest_call(&rows::FADE).eax(u32::from(function)).xmm0(u128::from(t)).xmm1(u128::from(denominator)),
-            )
-            .await;
-        r.xmm0 as u32
+    /// `17ca10`, in Rust ([`leaves::fade`]).
+    async fn fade_curve(&mut self, function: u16, t: u32, _denominator: u32) -> u32 {
+        self.run("the fade curve", |m| leaves::fade(m, function, t))
     }
 
     async fn interpolate(&mut self, function: u32, a: [u32; 3], b: [u32; 3], weight: u32) -> [u32; 3] {
@@ -268,30 +270,24 @@ impl RecordHost for RowHost<'_> {
         tree::root_attached(&lock_objects(&self.objects), owner)
     }
 
+    /// `13b390`, in Rust ([`leaves::evaluate`]): the tag function at `phase`,
+    /// with `input` as the range input.
     async fn evaluate(&mut self, block: &[u8], at: usize, phase: u32, input: u32) -> Evaluated {
         let function = dw(block, at);
-        let r = self
-            .go(&rows::EVALUATE, self.c.guest_call(&rows::EVALUATE).edi(function).args([phase, input]))
-            .await;
-        // The evaluator's data: `[function + 4]`, flags byte `+1`, range `+4`, `+8`.
-        let data = self.u32_at(function + 4);
-        Evaluated {
-            value: r.xmm0 as u32,
-            flags: self.c.read(|m| m.u8(data + 1)).expect("function data"),
-            low: self.u32_at(data + 4),
-            high: self.u32_at(data + 8),
-        }
+        self.run("the function evaluator", |m| leaves::evaluate(m, function, phase, input))
     }
 
+    /// `13bc00`, in Rust ([`leaves::colour`]): the packed colour of the
+    /// function at block offset `10`.
     async fn colour(&mut self, block: &[u8], value: u32) -> u32 {
-        self.go(&rows::PACK_COLOUR, self.c.guest_call(&rows::PACK_COLOUR).ecx(dw(block, 0x10)).args([value]))
-            .await
-            .eax
+        let function = dw(block, 0x10);
+        self.run("the packed colour", |m| leaves::colour(m, function, value))
     }
 
+    /// `13bb90`, in Rust ([`leaves::source`]).
     async fn source(&mut self, block: &[u8], at: usize, phase: u32, input: u32) -> u32 {
         // The second source is the first's struct `+8`.
         let source = dw(block, 0x18).wrapping_add((at - 0x18) as u32);
-        self.go(&rows::SOURCE, self.c.guest_call(&rows::SOURCE).eax(source).args([phase, input])).await.xmm0 as u32
+        self.run("the source function", |m| leaves::source(m, source, phase, input))
     }
 }

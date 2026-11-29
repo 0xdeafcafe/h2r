@@ -2722,6 +2722,7 @@ std::thread_local! {
 
 /// What a lights callee is called with: the registers it reads, XMM0 and
 /// XMM1 and XMM5 and XMM7, and its stack arguments.
+#[allow(dead_code, reason = "the registers a lights callee may read; the fade curve's xmm1 is read by none")]
 struct LightsIn {
     eax: u32,
     ecx: u32,
@@ -2783,11 +2784,6 @@ fn lights_fake(g: &mut Guest, target: u32, c: &LightsIn) -> Option<LightsOut> {
             }
             h
         }
-        0x17ca10 => {
-            let h = mix(&[c.eax & 0xffff, c.xmm0, c.xmm1]);
-            out.xmm0 = Some(float_of(h));
-            h
-        }
         0x131c20 => {
             let mut inputs = vec![c.eax, c.xmm5];
             inputs.extend(words_at(g, c.ecx, 3));
@@ -2798,20 +2794,32 @@ fn lights_fake(g: &mut Guest, target: u32, c: &LightsIn) -> Option<LightsOut> {
             }
             h
         }
+        // The evaluator, the packed colour, the source function and the fade
+        // curve are Rust on the typed side (`engine::lights_seam::leaves`,
+        // each against its lifted body in its own differential); the
+        // lifted side answers them through the same functions, so the
+        // run compares the registers and arguments the lifted lights code
+        // calls them with, and no callout is logged.
         0x13b390 => {
-            let h = mix(&[c.edi, a[0], a[1]]);
-            out.xmm0 = Some(float_of(h));
-            h
-        }
-        0x13bc00 => {
-            let h = mix(&[c.ecx, a[0]]);
-            out.eax = h & 0x00ff_ffff;
-            h
+            let m = &*g as &dyn guest_layout::memory::GuestMemory;
+            let e = engine::lights_seam::leaves::evaluate(m, c.edi, a[0], a[1]).expect("the evaluator");
+            out.xmm0 = Some(e.value);
+            return Some(out);
         }
         0x13bb90 => {
-            let h = mix(&[c.eax, a[0], a[1]]);
-            out.xmm0 = Some(float_of(h));
-            h
+            let m = &*g as &dyn guest_layout::memory::GuestMemory;
+            out.xmm0 = Some(engine::lights_seam::leaves::source(m, c.eax, a[0], a[1]).expect("the source function"));
+            return Some(out);
+        }
+        0x13bc00 => {
+            let m = &*g as &dyn guest_layout::memory::GuestMemory;
+            out.eax = engine::lights_seam::leaves::colour(m, c.ecx, a[0]).expect("the packed colour");
+            return Some(out);
+        }
+        0x17ca10 => {
+            let m = &*g as &dyn guest_layout::memory::GuestMemory;
+            out.xmm0 = Some(engine::lights_seam::leaves::fade(m, c.eax as u16, c.xmm0).expect("the fade curve"));
+            return Some(out);
         }
         t if t == points::LIGHT_LINK.base => {
             // The link: the element's list cell.

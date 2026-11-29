@@ -8,12 +8,14 @@
 //! |---|---|---|---|
 //! | `c2d00` link | lights, objects | lights | a light that turns on, or whose anchor is POST |
 //! | `1cae40` list removal | lights | lights | a light that leaves the lists |
-//! | `bab40`, `13bb90` | objects | none | the owner's function value, the source function |
-//! | `131d60`, `17ca10`, `131c20`, `13b390`, `13bc00` | none | none | the colour and fade curves, the packed colour |
+//! | `bab40` | objects | none | the owner's function value |
+//! | `131d60`, `131c20` | none | none | the colour curve and interpolation |
 //!
 //! The owner's root `baf80`, its two tests `b9ce0` and `b9d20` and the colour
-//! source `bad50` are Rust over the objects store (`sim_effects::tree`), no
-//! callee.
+//! source `bad50` are Rust over the objects store (`sim_effects::tree`); the
+//! tag function evaluator `13b390`, the source function `13bb90`, the
+//! packed colour `13bc00` and the fade curve `17ca10` are Rust over the
+//! guest's tag data and constants ([`super::leaves`]). None is a callee.
 //!
 //! A callout's seam is the bridge's (`sim_bridge::world::scatter_dirty`,
 //! `import_stores`): the light table goes out before a callee that reads it
@@ -55,21 +57,9 @@ pub const FUNCTION_VALUE: Callee = Callee {
 /// `131d60`: a colour function's curve.
 pub const COLOUR_CURVE: Callee =
     Callee { entry: 0x0013_1d60, name: "colour_curve", reads: StoreSet::EMPTY, writes: StoreSet::EMPTY };
-/// `17ca10`: the fade curve.
-pub const FADE: Callee =
-    Callee { entry: 0x0017_ca10, name: "fade_curve", reads: StoreSet::EMPTY, writes: StoreSet::EMPTY };
 /// `131c20`: the colour interpolation.
 pub const INTERPOLATE: Callee =
     Callee { entry: 0x0013_1c20, name: "colour_interpolate", reads: StoreSet::EMPTY, writes: StoreSet::EMPTY };
-/// `13b390`: a tag function's evaluator.
-pub const EVALUATE: Callee =
-    Callee { entry: 0x0013_b390, name: "function_evaluate", reads: StoreSet::EMPTY, writes: StoreSet::EMPTY };
-/// `13bc00`: the packed colour of a function value.
-pub const PACK_COLOUR: Callee =
-    Callee { entry: 0x0013_bc00, name: "colour_pack", reads: StoreSet::EMPTY, writes: StoreSet::EMPTY };
-/// `13bb90`: a source function.
-pub const SOURCE: Callee =
-    Callee { entry: 0x0013_bb90, name: "source_function", reads: OBJECTS, writes: StoreSet::EMPTY };
 
 /// Every callee of the row.
 pub const CALLEES: &[Callee] = &[
@@ -77,11 +67,7 @@ pub const CALLEES: &[Callee] = &[
     LIST_REMOVE,
     FUNCTION_VALUE,
     COLOUR_CURVE,
-    FADE,
     INTERPOLATE,
-    EVALUATE,
-    PACK_COLOUR,
-    SOURCE,
 ];
 
 /// Row 16.

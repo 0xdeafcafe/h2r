@@ -28,6 +28,7 @@ use sim_world::{StoreId, Tick, World};
 use crate::sim_tick::{Ledger, Rows, SYSTEMS, Seam, System, WorldLend, WorldRow};
 
 pub mod host;
+pub mod leaves;
 pub mod rows;
 
 /// The row's guest entry.
@@ -40,11 +41,7 @@ pub const GUEST_CALLS: &[u32] = &[
     rows::LIST_REMOVE.entry,
     rows::FUNCTION_VALUE.entry,
     rows::COLOUR_CURVE.entry,
-    rows::FADE.entry,
     rows::INTERPOLATE.entry,
-    rows::EVALUATE.entry,
-    rows::PACK_COLOUR.entry,
-    rows::SOURCE.entry,
 ];
 
 /// The `SYSTEMS` row of the walk.
