@@ -342,6 +342,8 @@ impl PlayUi {
             }
             theme::section(ui, "Session");
             self.session(ui, app, &view);
+            theme::section(ui, "Bots");
+            bots_picker(ui, &mut self.play);
             theme::section(ui, "Player");
             self.player(ui, app, &view);
             if ui.collapsing_header("Advanced", TreeNodeFlags::NONE) {
@@ -599,6 +601,38 @@ fn capture_toggle(ui: &Ui, app: &mut App) {
         }
         ui.set_item_tooltip("Play the game from this panel: the keyboard, mouse and gamepad go to it, with the Player camera. Clicking the Player picture does the same.");
     }
+}
+
+/// The own game's bots: how many Clankers it starts with and how well they
+/// play, each picked from a list (`Play::bots`, `h2 play --editor --bots N`).
+/// The choice applies at the next start; `bots.add` and `bots.remove`
+/// change a running game's.
+fn bots_picker(ui: &Ui, play: &mut Play) {
+    use boot::editor_bots::{Difficulty, Request};
+    let count = play.bots.map_or(0, |b| b.count);
+    let difficulty = play.bots.map_or(Difficulty::default(), |b| b.difficulty);
+    let shown = |n: u8| if n == 0 { "None".to_owned() } else { n.to_string() };
+    ui.set_next_item_width(124.0);
+    if let Some(_combo) = ui.begin_combo("Bots", shown(count).as_str()) {
+        for n in 0..=15u8 {
+            if ui.selectable_config(shown(n).as_str()).selected(n == count).build() {
+                play.bots = Request::new(n, difficulty).ok();
+            }
+        }
+    }
+    ui.set_item_tooltip("Clankers in the own game, each a phantom peer: with bots the level is hosted as a System Link lobby on this Mac only, with no player of your own. Watch with the Free or Editor camera. Applies at the next start.");
+    if count == 0 {
+        return;
+    }
+    ui.set_next_item_width(124.0);
+    if let Some(_combo) = ui.begin_combo("Difficulty##bots", difficulty.label()) {
+        for d in Difficulty::ALL {
+            if ui.selectable_config(d.label()).selected(d == difficulty).build() {
+                play.bots = Request::new(count, d).ok();
+            }
+        }
+    }
+    ui.set_item_tooltip("How well the bots play. Mixed is Normal, Heroic and Easy in turn.");
 }
 
 /// The panel toolbar's camera: Player, Free or Editor (`play::camera`).

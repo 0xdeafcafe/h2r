@@ -210,6 +210,14 @@ pub struct BootVariant {
     pub script: Option<Vec<u8>>,
 }
 
+impl BootVariant {
+    /// The record's `0x130` bytes, as a lobby's variant setter takes them
+    /// (`crate::editor_bots::host`).
+    pub fn record_bytes(&self) -> &[u8] {
+        self.record.bytes()
+    }
+}
+
 impl Request {
     /// Use the supplied portable record for a local multiplayer boot.
     pub fn set_variant(&mut self, text: &str) -> Result<()> {

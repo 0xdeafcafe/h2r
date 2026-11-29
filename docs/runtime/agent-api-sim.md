@@ -71,6 +71,40 @@ the shot had no sampled visible target distance. Each row includes
 `accuracy`. One shot can earn one hit credit. An empty list means the
 host has no registered shots to report for that seat.
 
+## Seating bots
+
+`bots.add` and `bots.remove` seat Clankers in the game this console hosts
+and take them off (`crates/extensions/game/src/editor_bots.rs`, wire types
+in `agent_proto::bot_seats`). Every bot is a phantom peer
+([bots.md](../game/bots.md#1-decision)): it is on the books at once and
+joins on the game thread, so `bots.stats` shows its `player` a few frames
+later.
+
+| Method | Access | Params | Result |
+|---|---|---|---|
+| `bots.add` | act | `{count, difficulty?, team?}`: `count` 1 to 15; `difficulty` `easy`, `normal` (default), `heroic`, `legendary` or `mixed` (Normal, Heroic and Easy in turn); `team` 0 to 7, none to let the host balance | `{changed, seated}`: the bots seated now and all `bots.add` has seated, each `{handle, name, skill, team?}` |
+| `bots.remove` | act | one of `{all: true}`, `{count}` (the last seated) or `{bots: [name or handle]}` | the same, `changed` the bots taken off |
+
+- **Where.** A multiplayer game or a pregame lobby this console hosts on a
+  distributed session: System Link, Xbox Live, `h2 sim`'s host or
+  Studio's own game with bots ([game-view.md](../editor/game-view.md#bots)).
+  Anywhere else `bots.add` is `UNAVAILABLE` and says why: the main menu, a
+  level boot's local game, Split Screen, a campaign, a game another
+  console hosts.
+- **Names.** The host's roster draw (`live_proto::bots::names`), skipping
+  names a phantom has; the brain's personality is the stable hash of the
+  name. Xuids are host-made (`local_xuid`, from `0x100`), apart from the
+  Clankers page's.
+- **Room.** 15 phantoms in all, the Clankers page's included; a count past
+  the room left is refused whole.
+- **Own only.** `bots.remove` takes off bots `bots.add` seated, never the
+  Clankers page's or a sim's.
+
+```sh
+h2 agent bots.add '{"count":3,"difficulty":"heroic"}'
+h2 agent bots.remove '{"count":1}'
+```
+
 ## Bounce routes
 
 A brain-driven bot can be sent somewhere by way of a superbounce

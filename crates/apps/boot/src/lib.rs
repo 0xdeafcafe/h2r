@@ -439,8 +439,13 @@ fn run_configured(
     let map_gate = live
         .enabled
         .then(|| map_bases::gate(&opts.disc, &opts.data_root, disc_hashes.clone()));
-    let sim_network = sim_mode
-        .as_ref()
+    // Studio's own game with bots (`h2 play --editor --bots N`): its level
+    // is hosted as a System Link lobby on the same loopback port block a
+    // sim's host reserves, so phantoms can join it and nothing else can
+    // (docs/editor/game-view.md, "Bots").
+    let editor_request = editor_bots::requested().filter(|_| sim_mode.is_none() && !replaying);
+    let sim_network = (sim_mode.is_some() || editor_request.is_some())
+        .then_some(())
         .filter(|_| !replaying)
         .map(|_| sim_glue::hosted::Network::reserve())
         .transpose()?;
@@ -888,6 +893,12 @@ fn run_configured(
         eprintln!("perf: H2_PERF_FROM={v:?} is neither a present number nor `level`; ignored");
     }
     let level_name = level.as_ref().map(|l| l.name.clone());
+    // With editor bots the level goes to the System Link host
+    // (`editor_bots::host`), not the level boot's local game.
+    let (level, editor_level) = match editor_request {
+        Some(_) => (None, Some(level.context("editor bots need --level")?)),
+        None => (level, None),
+    };
     // Every feature the plan gets up to the touch glue is registered in
     // `registration` (and its tests build the plan from the same code).
     let film_out = {
@@ -969,6 +980,12 @@ fn run_configured(
         // (docs/runtime/sim.md, "Bounce practice").
         bots::spots::set_verified_dir(bots::cache::dir(&opts.data_root));
         s.add_bots()?;
+    }
+    if let (Some(req), Some(level)) = (editor_request, editor_level) {
+        if !core.bots_on {
+            anyhow::bail!("editor bots: the bots are off (H2_FEATURES or no XAPI)");
+        }
+        editor_bots::host::install(&mut features, level, req)?;
     }
     let _telemetry = core.telemetry;
     #[cfg(feature = "gpu")]

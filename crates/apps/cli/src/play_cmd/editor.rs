@@ -56,6 +56,47 @@ pub fn check(a: Asked) -> Result<Option<EditorMode>> {
     Ok(Some(EditorMode { window: a.window }))
 }
 
+/// `--bots N [--bot-difficulty X]`: Clankers in the editor-mode game, each a
+/// phantom peer of the System Link lobby the game then hosts on loopback
+/// (docs/editor/game-view.md, "Bots"). Only with `--editor`; the level must
+/// be a multiplayer one ([`bots_level`]).
+pub fn bots(
+    editor: bool,
+    count: Option<&str>,
+    difficulty: Option<&str>,
+) -> Result<Option<boot::editor_bots::Request>> {
+    use boot::editor_bots::{Difficulty, Request};
+    let Some(count) = count else {
+        if difficulty.is_some() {
+            bail!("--bot-difficulty needs --bots N");
+        }
+        return Ok(None);
+    };
+    if !editor {
+        bail!("--bots is for --editor: a plain h2 play seats bots from Game Setup's Clanker Options");
+    }
+    let n: u8 = count
+        .trim()
+        .parse()
+        .map_err(|_| anyhow::anyhow!("--bots {count}: a count, 1 to 15"))?;
+    let difficulty = match difficulty {
+        Some(d) => Difficulty::parse(d).map_err(|e| anyhow::anyhow!("--bot-difficulty: {e}"))?,
+        None => Difficulty::default(),
+    };
+    Request::new(n, difficulty)
+        .map(Some)
+        .map_err(|e| anyhow::anyhow!("--bots: {e}"))
+}
+
+/// Bots play multiplayer maps: `--bots` with a campaign `--level` is
+/// refused.
+pub fn bots_level(level: &boot::level_boot::Request) -> Result<()> {
+    if level.kind != boot::level_boot::Kind::Multiplayer {
+        bail!("--bots needs a multiplayer --level: {} is a campaign level", level.name);
+    }
+    Ok(())
+}
+
 /// Editor mode's pad gate: Start never reaches the game, so the in-game
 /// pause menu cannot open. Start goes to the tool that holds the game
 /// (Studio pauses it). Every pad passes through it, the window's keyboard
@@ -106,6 +147,35 @@ mod tests {
         assert!(film.contains("no film"), "{film}");
         let timeline = check(Asked { timeline: true, ..editor() }).unwrap_err().to_string();
         assert!(timeline.contains("--input-timeline"), "{timeline}");
+    }
+
+    #[test]
+    fn the_bot_flags_parse_for_an_editor_game_only() {
+        use boot::editor_bots::{Difficulty, Request};
+        assert_eq!(bots(true, None, None).unwrap(), None);
+        assert_eq!(bots(false, None, None).unwrap(), None);
+        assert_eq!(
+            bots(true, Some("4"), None).unwrap(),
+            Some(Request { count: 4, difficulty: Difficulty::Normal })
+        );
+        assert_eq!(
+            bots(true, Some("15"), Some("Legendary")).unwrap(),
+            Some(Request { count: 15, difficulty: Difficulty::Legendary })
+        );
+        assert_eq!(
+            bots(true, Some("2"), Some("mixed")).unwrap().map(|r| r.difficulty),
+            Some(Difficulty::Mixed)
+        );
+        let e = bots(false, Some("3"), None).unwrap_err().to_string();
+        assert!(e.contains("--bots is for --editor"), "{e}");
+        let e = bots(true, None, Some("heroic")).unwrap_err().to_string();
+        assert!(e.contains("--bot-difficulty needs --bots"), "{e}");
+        for bad in ["0", "16", "lots", "-1"] {
+            let e = bots(true, Some(bad), None).unwrap_err().to_string();
+            assert!(e.contains("--bots"), "{bad}: {e}");
+        }
+        let e = bots(true, Some("3"), Some("impossible")).unwrap_err().to_string();
+        assert!(e.contains("--bot-difficulty") && e.contains("legendary"), "{e}");
     }
 
     fn pad(id: u64, held: &[HostButton]) -> GatedPad {

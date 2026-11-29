@@ -81,6 +81,16 @@ all use phantom peers. A match has up to 16 players, subject to the
 session and playlist limits. A playerless sim has room for 15 bots
 because its host occupies one peer slot. See [the phantom path](#5-way-in-2-phantom-peers).
 
+Bots seated by request take the same path. `h2 agent bots.add` puts
+Clankers on the books of the phantom registry, which seats them in the
+game or pregame lobby this console hosts; a local game, Split Screen or
+a game another console hosts refuses it
+([Seating bots](../runtime/agent-api-sim.md#seating-bots)). Studio's own
+game with bots (`h2 play --editor --bots N`) hosts its level as a
+playerless System Link lobby on loopback XNet, as a sim's host does, so
+they have a session to join
+([game-view.md](../editor/game-view.md#bots); `game::editor_bots`).
+
 AI actors are a different retail feature. An `actr` with a biped
 doesn't participate in scoring, objectives or the carnage report. The
 navigation mesh uses the project's pathfinding code (§3.2).
