@@ -14,6 +14,8 @@
 #![deny(clippy::disallowed_methods)]
 
 pub mod aim_assist;
+pub mod anim_channels;
+pub mod body_access;
 pub mod object_core;
 pub mod damage;
 pub mod defs;

@@ -108,8 +108,8 @@ pub const POINTS: &[&Point] = &[
 /// chain.
 pub const TYPES: &[&Point] = &[
     // The unit level: `c6b30`'s children and theirs (the shell `c6b30` is
-    // the typed entry `sim_bridge::sim_units`, a guest call from here), and
-    // the animation state `111650` the biped tree calls.
+    // the typed entry `sim_bridge::sim_units`, a guest call from here, as is
+    // the animation state `111650` the biped tree calls).
     &points::UNIT_UPDATE_CONTROL,
     &points::UNIT_UPDATE_STATE,
     &points::UNIT_IDLE_TEST,
@@ -125,7 +125,6 @@ pub const TYPES: &[&Point] = &[
     &points::UNIT_SEATS_NEXT,
     &points::UNIT_CAMO_UPDATE,
     &points::UNIT_LIGHT_UPDATE,
-    &points::UNIT_ANIMATION_STATE,
     // The biped and the weapon.
     &points::BIPED_UPDATE,
     &points::OBJECT_CARRIER,

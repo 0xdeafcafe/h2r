@@ -99,6 +99,11 @@ guest_layout::record! {
         /// A timed value that is zeroed when `timed_ticks` runs out.
         timed_value @ 0x1b8: u32,
         timed_ticks @ 0x1bc: i16,
+        /// The offset from the body of the unit's channels block (a signed
+        /// distance; `111650`): its flags byte, the second channel's
+        /// state at `+0x9c`, the third's at `+0xbc` and the first's at
+        /// `+0xdc` ([`anim_channels`](crate::anim_channels)).
+        channels_offset @ 0x212: i16,
         /// The offset from the body of the unit's dialogue block (a signed
         /// distance; `114c60`).
         dialogue_offset @ 0x216: i16,

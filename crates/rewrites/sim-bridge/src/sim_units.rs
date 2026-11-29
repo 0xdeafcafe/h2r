@@ -2,7 +2,8 @@
 //! (docs/engine/sim-world-design.md, slice K1): `c6b30` and everything
 //! under it that is typed (`sim_objects::unit_update`), replacing the
 //! register-level bodies of `engine::sim_objects::{unit, unit_rest,
-//! unit_state::seats}` that only `c6b30` called.
+//! unit_state::seats}` that only `c6b30` called, and (`anim`, slice K2) the
+//! unit animation state `111650` that replaces `unit_anim`.
 //!
 //! The kernel is `unit_update::update`, `async` over [`UnitHost`].
 //! [`UnitCalls`] is the live host. The object table it works on is imported
@@ -46,13 +47,15 @@ use sim_objects::{ObjectRecord, ObjectTable};
 
 use crate::callouts::{Scratch, call};
 
+pub mod anim;
+
 /// The label of the entry.
 pub const LABEL: &str = "units: typed";
 
 /// The points whose register-level bodies this replaces: `c6b30` and the
 /// children only it called (`c6740`, `c6810`, `c6990`, `114c60`, `c50a0`,
 /// `c5eb0`, `ce0c0`), which the kernel runs typed.
-pub const REPLACED: [&points::Point; 1] = [&points::UNIT_UPDATE];
+pub const REPLACED: [&points::Point; 2] = [&points::UNIT_UPDATE, &points::UNIT_ANIMATION_STATE];
 
 const CONTROL: u32 = points::UNIT_UPDATE_CONTROL.base;
 const STATE: u32 = points::UNIT_UPDATE_STATE.base;
@@ -389,4 +392,5 @@ pub async fn update_entry(cx: Cx) -> EntryResult {
 
 pub(crate) fn install(b: &mut Builder) {
     b.raw().implement_async(&points::UNIT_UPDATE, LABEL, |cx| -> EntryFuture { Box::pin(update_entry(cx)) });
+    anim::install(b);
 }

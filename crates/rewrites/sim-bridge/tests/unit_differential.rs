@@ -1,0 +1,485 @@
+//! The typed unit entries against their lifted bodies (docs/engine/
+//! sim-world-design.md, slices K2 and K3): the lifted function runs on the
+//! IR interpreter over the image's RAM with only the callees it calls
+//! stubbed, and the typed entry runs as an async entry on a guest holding
+//! the same RAM with each awaited guest call answered by the same stub.
+//! The two must make the same calls (target, the registers and stack
+//! arguments the callee reads, and the memory behind the pointers it is
+//! given), answer the same, and leave every byte of RAM but the dead stack
+//! the same.
+//!
+//! Stubs answer from a seed: a truth value, a name from the image's own
+//! string ids, or a pointer into a seeded block, and write what the real
+//! callee writes through its out pointers.
+//!
+//! Needs the user's XBE (`lifted::image`); skipped without it.
+
+use guest_layout::entry::{self, EntryFuture, GuestCall, Regs};
+use guest_layout::memory::GuestMemory;
+use guest_layout::testing::FakeGuest;
+use ir::interp::{Cpu, FlatMemory, Flow};
+use lifted::Code;
+
+const RAM: usize = 8 << 20;
+const STACK: u32 = 0x007f_0000;
+const EXIT: u32 = 0xffff_fffc;
+const NONE: u32 = u32::MAX;
+
+// The world's layout, all in RAM the image leaves free.
+const OBJ_ARRAY: u32 = 0x0060_0000;
+const OBJ_BITMAP: u32 = 0x0060_00c0;
+const OBJ_DATA: u32 = 0x0060_0100;
+const UNIT_BODY: u32 = 0x0060_1000;
+const PARENT_BODY: u32 = 0x0060_1800;
+const BODY_SIZE: u32 = 0x800;
+const TAGS: u32 = 0x0060_6000;
+const DEFS: u32 = 0x0060_7000;
+const SEATS: u32 = 0x0060_b000;
+const REQUEST: u32 = 0x0060_c000;
+const VECTOR: u32 = 0x0060_c100;
+const RECORD_BLOCK: u32 = 0x0060_d000;
+const POSITION_BLOCK: u32 = 0x0060_e000;
+const UNIT: u32 = 0xe200_0000;
+const PARENT: u32 = 0xe201_0001;
+
+struct Rng(u64);
+impl Rng {
+    fn next(&mut self) -> u32 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        (self.0 >> 16) as u32
+    }
+    fn below(&mut self, n: u32) -> u32 {
+        self.next() % n
+    }
+    fn pick(&mut self, of: &[u32]) -> u32 {
+        of[self.below(of.len() as u32) as usize]
+    }
+    fn float(&mut self) -> u32 {
+        (self.below(2000) as f32 / 100.0 - 10.0).to_bits()
+    }
+}
+
+/// Memory both sides' stubs read and write.
+trait Ram {
+    fn get(&self, at: u32) -> u32;
+    fn put(&mut self, at: u32, v: u32);
+}
+struct Flat<'a>(&'a mut FlatMemory);
+impl Ram for Flat<'_> {
+    fn get(&self, at: u32) -> u32 {
+        self.0.read_u32(at).expect("a mapped word")
+    }
+    fn put(&mut self, at: u32, v: u32) {
+        assert!(self.0.load(at, &v.to_le_bytes()), "{at:#x}");
+    }
+}
+struct Guest<'a>(&'a mut dyn GuestMemory);
+impl Ram for Guest<'_> {
+    fn get(&self, at: u32) -> u32 {
+        self.0.u32(at).expect("a mapped word")
+    }
+    fn put(&mut self, at: u32, v: u32) {
+        self.0.write(at, &v.to_le_bytes()).expect("a mapped word");
+    }
+}
+
+const EAX: usize = 0;
+const ECX: usize = 1;
+const EDX: usize = 2;
+const EBX: usize = 3;
+const ESI: usize = 4;
+const EDI: usize = 5;
+/// `dl` alone.
+const DL: usize = 6;
+
+#[derive(Clone, Copy)]
+enum Src {
+    Reg(usize),
+    Arg(usize),
+}
+
+/// How one callee is called and what it reads.
+struct Callee {
+    target: u32,
+    /// Stack arguments (the callee pops them).
+    args: usize,
+    /// The registers it reads, by the indices above.
+    regs: &'static [usize],
+    /// Stack arguments compared under a mask: a byte argument (`0xff`) or a
+    /// pointer into the caller's own frame (`0`).
+    masks: &'static [(usize, u32)],
+    /// Words behind a pointer it reads: the pointer and how many.
+    reads: &'static [(Src, usize)],
+}
+
+/// A call as the callee gets it: every register and stack argument.
+struct Raw {
+    target: u32,
+    regs: [u32; 7],
+    args: Vec<u32>,
+}
+
+impl Raw {
+    fn new(target: u32, r: [u32; 6], args: Vec<u32>) -> Self {
+        Raw { target, regs: [r[0], r[1], r[2], r[3], r[4], r[5], r[2] & 0xff], args }
+    }
+}
+
+/// One call as both sides log it: what the callee reads.
+#[derive(Debug, PartialEq, Eq, Clone)]
+struct Seen {
+    target: u32,
+    regs: Vec<u32>,
+    args: Vec<u32>,
+    memory: Vec<u32>,
+}
+
+fn seen(c: &Callee, raw: &Raw, ram: &dyn Ram) -> Seen {
+    let mut memory = Vec::new();
+    for &(src, n) in c.reads {
+        let p = match src {
+            Src::Reg(i) => raw.regs[i],
+            Src::Arg(i) => raw.args[i],
+        };
+        // A null pointer is a callee told to write nothing.
+        for i in 0..if p == 0 { 0 } else { n } {
+            memory.push(ram.get(p + 4 * i as u32));
+        }
+    }
+    let mut args = raw.args.clone();
+    for &(i, mask) in c.masks {
+        args[i] &= mask;
+    }
+    Seen { target: c.target, regs: c.regs.iter().map(|&i| raw.regs[i]).collect(), args, memory }
+}
+
+/// What the callee answers and writes, from the call's place.
+type Answer<'a> = &'a dyn Fn(usize, &Raw, &mut dyn Ram) -> u32;
+
+fn image_ram() -> Option<FlatMemory> {
+    let image = lifted::image::Image::get()?;
+    let mut mem = image.ram.clone();
+    mem.bytes.truncate(RAM);
+    Some(mem)
+}
+
+fn put(mem: &mut FlatMemory, at: u32, v: u32) {
+    assert!(mem.load(at, &v.to_le_bytes()), "{at:#x}");
+}
+
+fn put8(mem: &mut FlatMemory, at: u32, v: &[u8]) {
+    assert!(mem.load(at, v), "{at:#x}");
+}
+
+/// The lifted function `entry` run on `mem` with `stack` words above its
+/// return address, its calls into `callees` answered by `answer`.
+fn lifted(entry: u32, stack: &[u32], callees: &[Callee], answer: Answer, mem: &mut FlatMemory) -> (Vec<Seen>, u32) {
+    let image = lifted::image::Image::get().expect("image");
+    let mut code = image.original();
+    code.prime(entry);
+    assert!(mem.load(STACK, &EXIT.to_le_bytes()));
+    for (i, w) in stack.iter().enumerate() {
+        assert!(mem.load(STACK + 4 + 4 * i as u32, &w.to_le_bytes()));
+    }
+    let mut cpu = Cpu { gpr: [0, 0, 0, 0, STACK, 0, 0, 0], eip: entry, eflags: 0x2, mxcsr: 0x1f80, ..Default::default() };
+    cpu.x87.control = 0x027f;
+    let mut log = Vec::new();
+    for _ in 0..5_000_000 {
+        if let Some(c) = callees.iter().find(|c| c.target == cpu.eip) {
+            // A tail jump into a callee: its return address is the caller's.
+            stub(c, &mut cpu, mem, &mut log, answer);
+        }
+        if cpu.eip == EXIT {
+            return (log, cpu.gpr[0]);
+        }
+        match lifted::code::step(&mut code, &mut cpu, mem).unwrap_or_else(|e| panic!("{e}")) {
+            Flow::Call { target, .. } if callees.iter().any(|c| c.target == target) => {
+                let c = callees.iter().find(|c| c.target == target).unwrap();
+                stub(c, &mut cpu, mem, &mut log, answer);
+            }
+            Flow::Return { target } if target == EXIT => return (log, cpu.gpr[0]),
+            _ => {}
+        }
+    }
+    panic!("{entry:#x} did not return");
+}
+
+/// Answers the call `cpu` is at (the return address on top of the stack)
+/// and returns to the caller.
+fn stub(c: &Callee, cpu: &mut Cpu, mem: &mut FlatMemory, log: &mut Vec<Seen>, answer: Answer) {
+    let sp = cpu.gpr[4];
+    let regs = [cpu.gpr[0], cpu.gpr[1], cpu.gpr[2], cpu.gpr[3], cpu.gpr[6], cpu.gpr[7]];
+    let args: Vec<u32> = (0..c.args).map(|i| mem.read_u32(sp + 4 + 4 * i as u32).unwrap()).collect();
+    let raw = Raw::new(c.target, regs, args);
+    let s = seen(c, &raw, &Flat(mem));
+    let eax = answer(log.len(), &raw, &mut Flat(mem));
+    log.push(s);
+    cpu.eip = mem.read_u32(sp).unwrap();
+    cpu.gpr[4] = sp + 4 + 4 * c.args as u32;
+    cpu.gpr[0] = eax;
+    cpu.gpr[1] = 0;
+    cpu.gpr[2] = 0;
+}
+
+/// The typed entry `f` on a guest holding `mem`.
+fn ours(f: &entry::EntryFn, stack: &[u32], callees: &[Callee], answer: Answer, mem: &FlatMemory) -> (Vec<Seen>, u32, FakeGuest) {
+    let mut g = FakeGuest::new();
+    g.put(0, &mem.bytes);
+    g.put_u32(STACK, EXIT);
+    for (i, w) in stack.iter().enumerate() {
+        g.put_u32(STACK + 4 + 4 * i as u32, *w);
+    }
+    let mut log = Vec::new();
+    let run = entry::testing::run(f, g, Regs { esp: STACK, ..Default::default() }, |c: &GuestCall, m: &mut dyn GuestMemory| {
+        let callee = callees.iter().find(|k| k.target == c.target).unwrap_or_else(|| panic!("an unlisted callee {:#x}", c.target));
+        let r = [c.eax, c.ecx, c.edx, c.ebx, c.esi, c.edi].map(|v| v.unwrap_or(0));
+        let raw = Raw::new(c.target, r, c.args.clone());
+        let s = seen(callee, &raw, &Guest(m));
+        let eax = answer(log.len(), &raw, &mut Guest(m));
+        log.push(s);
+        Regs { eax, ..Default::default() }
+    });
+    let ret = run.result.expect("the typed entry finished");
+    (log, ret.eax, run.guest)
+}
+
+/// Every byte of `lifted` and `ours` outside the stack page under `STACK`.
+fn same_ram(lifted: &FlatMemory, ours: &FakeGuest, why: &str) {
+    let mut got = vec![0u8; lifted.bytes.len()];
+    ours.read(0, &mut got).unwrap();
+    let dead = (STACK as usize - 0x1000)..(STACK as usize + 0x40);
+    let first = lifted.bytes.iter().zip(&got).enumerate().find(|(i, (a, b))| a != b && !dead.contains(i));
+    assert_eq!(first.map(|(i, _)| format!("{i:#x}")), None, "{why}: first differing byte");
+}
+
+/// One case: the typed entry and the lifted one from the same RAM.
+fn case(entry_at: u32, f: &entry::EntryFn, stack: &[u32], callees: &[Callee], answer: Answer, mem: &FlatMemory, why: &str) {
+    let (calls, eax, guest) = ours(f, stack, callees, answer, mem);
+    let mut lifted_mem = mem.clone();
+    let (lifted_calls, lifted_eax) = lifted(entry_at, stack, callees, answer, &mut lifted_mem);
+    assert_eq!(calls, lifted_calls, "{why}: the guest calls");
+    assert_eq!(eax as u8 != 0, lifted_eax as u8 != 0, "{why}: the answer");
+    same_ram(&lifted_mem, &guest, why);
+}
+
+/// A seeded mix of the call's place and target.
+fn mix(seed: u64, n: usize, target: u32) -> u32 {
+    let mut r = Rng(seed ^ (n as u64 + 1).wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ u64::from(target).wrapping_mul(0xff51_afd7_ed55_8ccd) | 1);
+    r.next();
+    r.next()
+}
+
+/// The world: the objects array with the unit (slot 0) and a parent (slot
+/// 1), their definitions and the tag entries. The unit body is dressed by
+/// the caller.
+fn world(mem: &mut FlatMemory, r: &mut Rng) {
+    put(mem, guest_layout::global::OBJECTS.base, OBJ_ARRAY);
+    for (at, v) in [(0x20, 8), (0x24, 12), (0x34, 2), (0x38, 2), (0x3c, 2), (0x44, OBJ_DATA), (0x48, OBJ_BITMAP)] {
+        put(mem, OBJ_ARRAY + at, v);
+    }
+    put(mem, OBJ_ARRAY + 0x40, 0xe202);
+    put(mem, OBJ_BITMAP, 0b11);
+    for (slot, body) in [(0u32, UNIT_BODY), (1, PARENT_BODY)] {
+        let h = OBJ_DATA + slot * 12;
+        // Salt and flags (active), then the kind, cluster and size, then
+        // the body.
+        put(mem, h, (0xe200 + slot) | (1 << 16));
+        put(mem, h + 4, BODY_SIZE << 16);
+        put(mem, h + 8, body);
+        // The definition word: a tag in 0..4.
+        put(mem, body, 0xe300_0000 | r.below(4));
+    }
+    put(mem, guest_layout::points::TAG_ENTRIES.base, TAGS);
+    for d in 0..4u32 {
+        put(mem, TAGS + 16 * d + 8, DEFS + d * 0x400);
+        let def = DEFS + d * 0x400;
+        // The seat index the state asks for (`+0x254`, a sign-extended
+        // word), the flags at `+0xbc`, and the seats at `+0x1cc`.
+        put(mem, def + 0x254, r.pick(&[0xffff, 0, 1, 2]));
+        put(mem, def + 0xbc, r.next());
+        put(mem, def + 0x1cc, SEATS);
+    }
+    for seat in 0..6u32 {
+        put(mem, SEATS + seat * 0xb0, r.next());
+        put(mem, SEATS + seat * 0xb0 + 0x3c, r.pick(&[0xffff_0000, 0, 0x1234_0000]));
+    }
+    for w in 0..4u32 {
+        put(mem, VECTOR + 4 * w, r.float());
+        put(mem, POSITION_BLOCK + 0x28 + 4 * w, r.float());
+    }
+    put(mem, RECORD_BLOCK + 0x14, r.pick(&[0, 1, 2, 3]));
+    put(mem, 0x0046_87a4, VECTOR);
+    put(mem, 0x0055_e70c, r.next());
+}
+
+/// The image's own string ids, read from the instructions that hold them
+/// (the operand addresses the typed bodies read).
+const IMMS: [u32; 37] = [
+    0x1116a1, 0x11171d, 0x11173f, 0x111765, 0x11176f, 0x11179f, 0x1117f8, 0x1118be, 0x1118d6, 0x1118e2, 0x1118f7,
+    0x111905, 0x111911, 0x11191d, 0x111929, 0x111935, 0x111aa5, 0x111b30, 0x111b38, 0x111b40, 0x111b86, 0x111bd3,
+    0x111be2, 0x111c59, 0x111c61, 0x111c8f, 0x111ca2, 0x111cfb, 0x111d00, 0x111d16, 0x111d1f, 0x111d29, 0x111e10,
+    0x111e98, 0x111f39, 0x111fa4, 0x11200f,
+];
+
+fn names(mem: &FlatMemory) -> Vec<u32> {
+    let mut v: Vec<u32> = IMMS.iter().map(|&a| mem.read_u32(a).expect("image")).collect();
+    v.extend([NONE, 0, 0x1234, 0x5678]);
+    v
+}
+
+/// The unit animation state `111650`.
+mod anim {
+    use super::*;
+
+    pub const ENTRY: u32 = 0x0011_1650;
+    const AB: u32 = 0x350;
+    const LIM: u32 = 0x3e0;
+    const REC: u32 = 0x5c0;
+
+    pub fn callees() -> Vec<Callee> {
+        let c = |target, args, regs, masks, reads| Callee { target, args, regs, masks, reads };
+        vec![
+            c(0x113910, 0, &[EAX], &[], &[]),
+            c(0x10eef0, 1, &[EAX, DL], &[], &[]),
+            c(0x1cb710, 5, &[ESI], &[], &[]),
+            c(0xe6a20, 2, &[EAX, ESI], &[], &[]),
+            c(0x1c6440, 0, &[ECX], &[], &[]),
+            c(0xe6b00, 3, &[EBX], &[(1, 0), (2, 0)], &[(Src::Arg(1), 1), (Src::Arg(2), 1)]),
+            c(0xbfc90, 0, &[ECX], &[], &[]),
+            c(0x1c7380, 0, &[EAX], &[], &[]),
+            c(0x10eea0, 0, &[ECX], &[], &[]),
+            c(0x10ee70, 1, &[], &[], &[]),
+            c(0x13e420, 1, &[], &[], &[]),
+            c(0xba160, 1, &[EAX], &[(0, 0)], &[]),
+            c(0x1c73a0, 2, &[EAX], &[], &[]),
+            c(0x142570, 1, &[], &[(0, 0)], &[]),
+            c(0xb8bd0, 1, &[EAX], &[], &[]),
+            c(0xe4300, 0, &[EAX], &[], &[]),
+            c(0xe5840, 1, &[ESI], &[(0, 0xff)], &[(Src::Reg(ECX), 3)]),
+            c(0x11b710, 1, &[EAX], &[], &[]),
+            c(0x10f5f0, 0, &[EAX], &[], &[]),
+            c(0xa7670, 0, &[EAX], &[], &[]),
+            c(0xd6bc0, 1, &[], &[], &[]),
+            c(0x111010, 0, &[ECX], &[], &[]),
+            c(0xc7070, 0, &[ECX], &[], &[]),
+            c(0x1103a0, 3, &[], &[(2, 0xff)], &[]),
+            c(0x10f430, 7, &[EAX], &[], &[]),
+            c(0x1ccba0, 0, &[EAX], &[], &[]),
+            c(0x10ee20, 0, &[ECX], &[], &[]),
+            c(0x1060a0, 0, &[EAX, ECX], &[], &[]),
+            c(0x1ce180, 3, &[ECX, EDX, EDI], &[], &[]),
+            c(0x1c68c0, 3, &[EAX], &[], &[]),
+            c(0x1c63f0, 0, &[EAX], &[], &[]),
+            c(0x114330, 0, &[EAX], &[], &[]),
+            c(0x110fc0, 0, &[EAX], &[], &[]),
+            c(0xba350, 1, &[ESI], &[], &[]),
+            c(0x10dc70, 0, &[EAX], &[], &[]),
+            c(0x10eaf0, 0, &[EAX], &[], &[]),
+        ]
+    }
+
+    /// What the callees answer and what they write through the pointers
+    /// they are given.
+    pub fn answer(seed: u64, pool: Vec<u32>) -> impl Fn(usize, &Raw, &mut dyn Ram) -> u32 {
+        move |n, s, ram| {
+            let m = mix(seed, n, s.target);
+            let mut r = Rng(u64::from(m) | 1);
+            match s.target {
+                0x10eef0 | 0x10f5f0 => pool[(m as usize) % pool.len()],
+                0x1c6440 => RECORD_BLOCK,
+                0xb8bd0 => POSITION_BLOCK,
+                // The vector and the local vector the seat chain fills.
+                0x1c7380 | 0x1c73a0 => {
+                    let p = s.regs[if s.target == 0x1c7380 { EDI } else { ESI }];
+                    for i in 0..3 {
+                        ram.put(p + 4 * i, r.float());
+                    }
+                    0
+                }
+                0xe6b00 => {
+                    for p in [s.args[1], s.args[2]] {
+                        if p != 0 {
+                            ram.put(p, pool[(r.next() as usize) % pool.len()]);
+                        }
+                    }
+                    0
+                }
+                0x10ee70 | 0x13e420 => 1 + m % 3,
+                _ => m & 1,
+            }
+        }
+    }
+
+    /// One case: the unit and its two blocks dressed from the seed.
+    pub fn dress(mem: &mut FlatMemory, r: &mut Rng) -> Vec<u32> {
+        let pool = names(mem);
+        let b = UNIT_BODY;
+        let any = |r: &mut Rng, pool: &[u32]| if r.below(4) == 0 { r.next() } else { r.pick(pool) };
+        // The core: the parent, the body kind, the damage flags, and the
+        // offsets of the blocks and the record word.
+        put(mem, b + 0x14, if r.below(3) == 0 { PARENT } else { NONE });
+        put8(mem, b + 0xaa, &[r.below(3) as u8]);
+        put8(mem, b + 0xc1, &[r.below(2) as u8]);
+        put8(mem, b + 0x10a, &[r.below(8) as u8]);
+        for at in [0x10e, 0x110, 0x112] {
+            put8(mem, b + at, &(r.below(0x400) as u16).to_le_bytes());
+        }
+        put8(mem, b + 0x12a, &(AB as u16).to_le_bytes());
+        put8(mem, b + 0x33e, &(LIM as u16).to_le_bytes());
+        put8(mem, b + 0x346, &(REC as u16).to_le_bytes());
+        put8(mem, b + 0x1f4, &[r.below(2) as u8]);
+        put8(mem, b + 0x1fc, &(r.pick(&[0xffff, 0, 1, 2]) as u16).to_le_bytes());
+        for w in 0..4u32 {
+            put(mem, b + 0x218 + 4 * w, if r.below(2) == 0 { NONE } else { 0xe500_0000 + w });
+        }
+        put(mem, b + REC + 0x34, r.pick(&[0, 0x10000, 0x10_0000]));
+        // The channels: names, flags, clip words, definitions, notices.
+        let channel = |mem: &mut FlatMemory, r: &mut Rng, at: u32| {
+            put(mem, at, if r.below(4) == 0 { NONE } else { r.pick(&pool) });
+            put8(mem, at + 6, &(r.pick(&[0xffff, 1, 7]) as u16).to_le_bytes());
+            put(mem, at + 8, r.next());
+            put8(mem, at + 0x11, &[r.next() as u8]);
+            put8(mem, at + 0x12, &(r.next() as u16).to_le_bytes());
+            put8(mem, at + 0x14, &(r.pick(&[0, 0, 1, 2]) as u16).to_le_bytes());
+            put8(mem, at + 0x16, &(r.below(5) as u16).to_le_bytes());
+        };
+        for c in [0, 0x20, 0x40] {
+            channel(mem, r, b + AB + c);
+        }
+        for c in [0x9c, 0xbc, 0xdc] {
+            channel(mem, r, b + LIM + c);
+        }
+        let ab = b + AB;
+        put(mem, ab + 0x68, r.pick(&[NONE, 5]));
+        put8(mem, ab + 0x6c, &[r.pick(&[0, 0, 1]) as u8]);
+        put8(mem, ab + 0x6e, &[r.below(2) as u8]);
+        for at in [0x70, 0x74, 0x78, 0x7c] {
+            put(mem, ab + at, any(r, &pool));
+        }
+        put8(mem, b + LIM, &[r.next() as u8]);
+        put8(mem, b + LIM + 1, &[r.next() as u8]);
+        put(mem, b + LIM + 0x2c, r.pick(&[NONE, NONE, 0x4321]));
+        // The request record: two names (or none) and two bytes.
+        put(mem, REQUEST, r.pick(&[NONE, 0, any(r, &pool)]));
+        put(mem, REQUEST + 4, r.pick(&[NONE, 0, any(r, &pool)]));
+        put8(mem, REQUEST + 8, &[r.next() as u8, r.next() as u8]);
+        pool
+    }
+}
+
+#[test]
+fn the_unit_animation_state_matches_lifted() {
+    let Some(ram) = image_ram() else { return };
+    let f = |cx: entry::Cx| -> EntryFuture { Box::pin(sim_bridge::sim_units::anim::entry(cx)) };
+    let callees = anim::callees();
+    for seed in 1..=600u64 {
+        let mut r = Rng(seed * 0x9e37_79b9 + 1);
+        let mut mem = ram.clone();
+        world(&mut mem, &mut r);
+        let pool = anim::dress(&mut mem, &mut r);
+        let answer = anim::answer(seed, pool);
+        case(anim::ENTRY, &f, &[UNIT, REQUEST], &callees, &answer, &mem, &format!("seed {seed}"));
+    }
+}

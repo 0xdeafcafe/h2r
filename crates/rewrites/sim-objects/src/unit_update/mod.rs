@@ -16,6 +16,7 @@
 //! | `114c60` | [`dialogue`] | [`dialogue`] |
 //! | `c50a0` | [`light`] | [`light`] |
 //! | `c5eb0`, `ce0c0` | [`seats`], [`refresh`] | [`seats`] |
+//! | `111650` (K2) | [`animation_state`] | [`anim`] |
 //!
 //! A system reaches everything outside the object table through a
 //! [`UnitHost`]: the stores the table does not hold (the players' team, the
@@ -37,6 +38,7 @@ use guest_layout::Datum;
 use crate::table::ObjectTable;
 use crate::ObjectRecord;
 
+pub mod anim;
 pub mod camo;
 pub mod dialogue;
 pub mod idle;
@@ -46,8 +48,11 @@ pub mod team;
 pub mod timers;
 
 #[cfg(test)]
+mod anim_tests;
+#[cfg(test)]
 mod tests;
 
+pub use anim::{AnimHost, SeatFrame, animation_state};
 pub use camo::camo;
 pub use dialogue::dialogue;
 pub use idle::idle;
