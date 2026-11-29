@@ -50,7 +50,7 @@ use crate::function_eval::constant::{ONE, SMALL};
 use crate::sim_native::Memory;
 use ::sim_anim::{
     Channel, ClipStore, Effects, Frame, Mode, Ops, Record, Remap, Request, RotOp, Secondary, Shape,
-    Sizes, VecOp, Which, direct, kernel,
+    Sizes, VecOp, Which, kernel,
 };
 use runtime::{CpuAbi, GuestFault, TransferAbi};
 use sim_core::det::{self, Fp};
@@ -63,13 +63,6 @@ pub const STREAM: u32 = 0x0027_98a0;
 pub const CODECS: u32 = 0x0047_fb24;
 const NEAR_ONE: u32 = 0x0045_dc78;
 const SIGN_MASK: u32 = 0x0047_ffc0;
-/// The direct-test composition's constants: 2.0, -1.0 and the inversion's
-/// 10000.0 (`0x11dbb0`, `0x11dd80`).
-const TWO: u32 = 0x0045_dc0c;
-const MINUS_ONE: u32 = 0x0045_dbcc;
-const HUGE: u32 = 0x0045_de38;
-/// Links a direct-test walk follows before the skeleton is taken to loop.
-const LINK_LIMIT: usize = 0x1_0000;
 /// Bytes the setup's stack frame spans below the entry `esp` (three
 /// pushes and the dispatcher's frame); records there would alias it.
 const STACK_BELOW: u32 = 0x100;
@@ -95,9 +88,7 @@ pub enum Decline {
     Fault,
     /// No frames (`last < 0`) or a frame beyond `cvttss2si`'s range.
     Frames,
-    /// The element's direct-test block names a skeleton link outside the
-    /// records (a negative parent other than -1), loops, or has a child
-    /// past the 256 nodes the guest's masks hold.
+    /// Mode 0 with an element that has direct-test entries (mode 4).
     DirectTest,
     /// The shape has no layout (negative sizes, too large).
     Layout,
@@ -246,10 +237,6 @@ pub struct StreamCall {
     pub frame: u32,
     /// XMM4: the weight.
     pub weight: u32,
-    /// Argument 1: the animation graph; `[graph + 0x10]` is its node
-    /// array (32 bytes each: `+4` next sibling, `+6` first child, `+8`
-    /// parent), which only the direct-test block reads.
-    pub graph: u32,
     /// Argument 2: the graph element (`0x6c` bytes).
     pub element: u32,
     /// Argument 3: the skeleton's node cap.
@@ -296,7 +283,6 @@ fn plan(c: &CpuAbi, g: &impl Memory, store: &ClipStore) -> Step<Result<Plan, u32
         mxcsr: c.mxcsr,
         frame: xmm(1),
         weight: xmm(4),
-        graph: arg(1)?,
         element: arg(2)?,
         cap: arg(3)?,
         remap: arg(4)?,
@@ -472,14 +458,10 @@ pub fn evaluate(
     let sizes = Sizes(read(g.load::<16>(sizes_at))?);
     let has_static = ty == 0 && sizes.static_len() != 0;
     let has_animated = sizes.animated_len() != 0;
-    // `0x27a100` runs in mode 0 for the animated stream. A second frame
-    // reaches the broken evaluators first (`::sim_anim::Refusal::Broken`),
-    // before the block's slots matter.
-    let direct = if has_animated && mode == Mode::Replace && call.second.is_none() {
-        direct_block(g, call)?
-    } else {
-        None
-    };
+    if has_animated && mode == Mode::Replace && read(g.u32(element.wrapping_add(0x64)))? as i32 > 0
+    {
+        return Err(Decline::DirectTest);
+    }
     if count > i32::from(view_nodes) {
         return Err(Decline::Nodes);
     }
@@ -526,8 +508,6 @@ pub fn evaluate(
         Some(t) => t.span(),
     };
     let words = live.div_ceil(32);
-    // The direct-test block also reads its nodes' and ancestors' records.
-    let loaded = live.max(direct.as_ref().map_or(0, |(d, _)| d.reach()));
     let mask = if mask_at != 0 {
         let mut m = vec![0u32; words];
         for (k, w) in m.iter_mut().enumerate() {
@@ -549,14 +529,11 @@ pub fn evaluate(
     if mask_at != 0 {
         inputs.push((mask_at, mask_at.wrapping_add(4 * words as u32)));
     }
-    if let Some((_, reads)) = &direct {
-        inputs.extend_from_slice(reads);
-    }
-    let mut records = load(loaded, &inputs)?;
-    if records.len() < loaded {
+    let mut records = load(live, &inputs)?;
+    if records.len() < live {
         return Err(Decline::Records);
     }
-    records.truncate(loaded);
+    records.truncate(live);
 
     if !fp.exact() {
         return Err(Decline::Float);
@@ -577,10 +554,9 @@ pub fn evaluate(
         sign,
         data_addr: data,
         streams,
-        direct: direct.as_ref().map(|(d, _)| d),
         mxcsr: fp.mxcsr().unwrap_or(call.mxcsr),
     };
-    let mut written = vec![0u8; loaded];
+    let mut written = vec![0u8; live];
     let effects =
         ::sim_anim::sample(&request, &clip, &mut records, &mut written).map_err(Decline::Kernel)?;
     Ok(Ok(Sampled {
@@ -588,112 +564,6 @@ pub fn evaluate(
         written,
         effects,
     }))
-}
-
-/// One i16 link of the graph's node `node` at `offset`, noting the read.
-fn node_link(
-    g: &impl Memory,
-    nodes: u32,
-    reads: &mut Vec<(u32, u32)>,
-    node: i32,
-    offset: u32,
-) -> Step<i32> {
-    let at = nodes
-        .wrapping_add((node as u32).wrapping_shl(5))
-        .wrapping_add(offset);
-    reads.push((at, at.wrapping_add(2)));
-    Ok(i32::from(read(g.u16(at))? as i16))
-}
-
-/// The element's direct-test block as `0x27a100` reads it, and the guest
-/// ranges it read: `None` when the element has no entries. Each entry
-/// that names a record (through the remap, below the cap) gets its
-/// ancestors and its children below the cap, walked through the graph's
-/// node links as the guest walks them.
-fn direct_block(
-    g: &impl Memory,
-    call: &StreamCall,
-) -> Step<Option<(direct::Direct, Vec<(u32, u32)>)>> {
-    let element = call.element;
-    let count = read(g.u32(element.wrapping_add(0x64)))? as i32;
-    if count <= 0 {
-        return Ok(None);
-    }
-    let constants = direct::Constants {
-        one: read(g.u32(ONE))?,
-        two: read(g.u32(TWO))?,
-        minus_one: read(g.u32(MINUS_ONE))?,
-        huge: read(g.u32(HUGE))?,
-    };
-    let entries = read(g.u32(element.wrapping_add(0x68)))?;
-    let nodes = read(g.u32(call.graph.wrapping_add(0x10)))?;
-    let cap = call.cap as i32;
-    let mut reads = vec![
-        (element.wrapping_add(0x64), element.wrapping_add(0x6c)),
-        (call.graph.wrapping_add(0x10), call.graph.wrapping_add(0x14)),
-    ];
-    let mut steps = Vec::new();
-    for k in 0..count as u32 {
-        let at = entries.wrapping_add(28u32.wrapping_mul(k));
-        reads.push((at, at.wrapping_add(28)));
-        let mut node = i32::from(read(g.u16(at))? as i16);
-        if call.remap != 0 {
-            // The enable bit, then the target, each only for this node.
-            let bits = read(g.u32(call.remap.wrapping_add(0x14)))?;
-            let word = bits.wrapping_add(((node >> 5) as u32).wrapping_mul(4));
-            reads.push((word, word.wrapping_add(4)));
-            if read(g.u32(word))? >> (node & 31) & 1 == 0 {
-                continue;
-            }
-            let index = read(g.u32(call.remap.wrapping_add(0xc)))?;
-            let target = index.wrapping_add((node as u32).wrapping_mul(2));
-            reads.push((target, target.wrapping_add(2)));
-            node = i32::from(read(g.u16(target))? as i16);
-        }
-        if node < 0 || node >= cap {
-            continue;
-        }
-        let mut ancestors = Vec::new();
-        let mut parent = node_link(g, nodes, &mut reads, node, 8)?;
-        while parent != -1 {
-            if parent < 0 || ancestors.len() >= LINK_LIMIT {
-                return Err(Decline::DirectTest);
-            }
-            ancestors.push(parent as usize);
-            parent = node_link(g, nodes, &mut reads, parent, 8)?;
-        }
-        let mut children = Vec::new();
-        let mut visited = 0;
-        let mut child = node_link(g, nodes, &mut reads, node, 6)?;
-        while child >= 0 {
-            visited += 1;
-            if visited > LINK_LIMIT {
-                return Err(Decline::DirectTest);
-            }
-            if child < cap {
-                if child as usize >= direct::MAX_NODES {
-                    return Err(Decline::DirectTest);
-                }
-                children.push(child as usize);
-            }
-            child = node_link(g, nodes, &mut reads, child, 4)?;
-        }
-        let quat = |o: u32| -> Step<i16> { Ok(read(g.u16(at.wrapping_add(o)))? as i16) };
-        let word = |o: u32| read(g.u32(at.wrapping_add(o)));
-        let entry = direct::Entry {
-            flags: read(g.u8(at.wrapping_add(2)))?,
-            rotation: [quat(4)?, quat(6)?, quat(8)?, quat(10)?],
-            translation: [word(0xc)?, word(0x10)?, word(0x14)?],
-            scale: word(0x18)?,
-        };
-        steps.push(direct::Step {
-            node: node as usize,
-            ancestors,
-            children,
-            entry,
-        });
-    }
-    Ok(Some((direct::Direct { constants, steps }, reads)))
 }
 
 /// Guest memory behind a [`GuestMemory`](guest_layout::memory::GuestMemory),

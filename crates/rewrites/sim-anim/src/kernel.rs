@@ -14,7 +14,6 @@
 //! record its remap entry names, and the mask is tested on that record.
 use crate::clip::{Channel, Clip, Stream, Which};
 use crate::codec::{Ctx, Frame, RotOp, VecOp, Vector};
-use crate::direct::{Direct, Overrides};
 use sim_core::det::{self, Fp};
 use sim_core::lanes::Vec4;
 
@@ -96,10 +95,6 @@ pub struct Request<'a> {
     /// Per [`Which`]: the stream's codec functions, or `None` when the
     /// setup does not evaluate it.
     pub streams: [Option<Ops>; 2],
-    /// The element's direct-test block, for a [`Mode::Replace`] call whose
-    /// animated stream the block may turn into mode 4 (`0x27a100`, run
-    /// after the static stream). `None` for a call without one.
-    pub direct: Option<&'a Direct>,
     /// The guest's MXCSR at the first evaluator; the arithmetic runs under
     /// it ([`Fp::guest`]) and [`Effects::mxcsr`] is the MXCSR after.
     pub mxcsr: u32,
@@ -286,9 +281,6 @@ struct Walk<'a, 'r> {
     records: &'r mut [Record],
     written: &'r mut [u8],
     count: usize,
-    /// The direct-test slots mode 4 combines into the animated stream's
-    /// records.
-    overrides: Option<Overrides>,
 }
 
 impl Walk<'_, '_> {
@@ -328,7 +320,6 @@ impl Walk<'_, '_> {
                     .ok_or_else(|| codec(&self.cx))?;
                 v = nlerp(&mut self.cx.fp, v, q, sec.blend, sign);
             }
-            let slot = self.overrides.as_ref().and_then(|o| o.slot(record));
             let fp = &mut self.cx.fp;
             let rec: Vec4 = self.records[record][0..4].try_into().unwrap();
             let out = match mode {
@@ -343,14 +334,6 @@ impl Walk<'_, '_> {
                     let head = fp.mul4(v, [w; 4]);
                     product(fp, rec, [head[0], head[1], head[2], last], sign)
                 }
-            };
-            // Mode 4: the written rotation, composed with the slot's.
-            let out = match slot {
-                Some(d) if d.rotation => {
-                    let d: Vec4 = d.record[0..4].try_into().unwrap();
-                    product(fp, d, out, sign)
-                }
-                _ => out,
             };
             self.records[record][0..4].copy_from_slice(&out);
             self.written[record] |= ROTATION;
@@ -401,7 +384,6 @@ impl Walk<'_, '_> {
                         p[i] = fp.add(d, p[i]);
                     }
                 }
-                let slot = self.overrides.as_ref().and_then(|o| o.slot(record));
                 let fp = &mut self.cx.fp;
                 // Kinds 1 and 2 outside mode 0 scale the root's height.
                 if let Some(r) = req.remap
@@ -434,18 +416,6 @@ impl Walk<'_, '_> {
                             fp.mul(d, r)
                         }
                     };
-                }
-                // Mode 4: the written value combined with the slot's. The
-                // translation's three adds accumulate into the x component
-                // alone, as the evaluators' code does.
-                match (slot, v) {
-                    (Some(d), Vector::Translation) if d.translation => {
-                        let x = fp.add(d.record[4], rec[0]);
-                        let y = fp.add(d.record[5], x);
-                        rec[0] = fp.add(d.record[6], y);
-                    }
-                    (Some(d), Vector::Scale) if d.scale => rec[0] = fp.mul(d.record[7], rec[0]),
-                    _ => {}
                 }
                 self.written[record] |= bit;
             }
@@ -494,7 +464,6 @@ pub fn sample(
         records,
         written,
         count,
-        overrides: None,
     };
     let streams = [
         (Which::Static, req.streams[0]),
@@ -531,11 +500,6 @@ pub fn sample(
 
     for (which, ops) in streams {
         if let Some(ops) = ops {
-            // The block runs between the streams, over the records the
-            // static one left, and only in mode 0.
-            if let (Which::Animated, Some(direct), Mode::Replace) = (which, req.direct, req.mode) {
-                walk.overrides = direct.apply(&mut walk.cx.fp, walk.records)?;
-            }
             walk.stream(which, ops)?;
         }
     }
