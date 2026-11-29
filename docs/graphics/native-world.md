@@ -353,7 +353,7 @@ and these constants (hardware numbering, D3D register + 96):
 | `c[7]` | the camera's position, `w` `767.8125` | per view | `program::game_view_block` with the camera as drawn |
 | `c[8]`, `c[9]` | `(W/2·Z, 0, 0, ((W+1)/2 + left)·Z + 1/32)` and `(0, -H/2·Z, 0, ((H+1)/2 + top)·Z + 1/32)` for the viewport `W x H` at `left, top` (the camera record's `+0x30`) | per view | `program::viewport_constants` |
 | `c[10]`, `c[11]` | the viewport scale and offset (`oPos` fix-up): `(W/2·Z, -H/2·Z, 16777215, 0)` and `((W/2 + left)·Z + 0.5, (H/2 + top)·Z + 0.5, 0, 0)` | per view | `program::viewport_constants`, also `model_view::view_inputs` |
-| `c[12..17]` | the fog ramps: near (`c[12]`) and far (`c[16]`) view-depth ramps, a plane and copied fog words, from the view's fog block (`0x0048574c`) and the camera | per view, `0x00025a10` (upload `0x00025c75`) | `frame_scene::ViewFog::constants` with the camera as drawn (`frame_graph::view_inputs`); the registers are in [native-decals-research.md](native-decals-research.md#geometry-and-programs) |
+| `c[12..17]` | the fog ramps: near (`c[12]`) and far (`c[16]`) view-depth ramps, a plane and copied fog words, from the view's fog block (`0x0048574c`) and the camera | per view with a fog block, `0x00025a10` (upload `0x00025c75`), called at `0x00013445` only when the view's atmosphere byte (`[view + 0x26c]`) is set | `frame_scene::ViewFog::constants` with the camera as drawn (`frame_graph::view_inputs`); a view without a fog block uploads nothing, so it draws with the last view's registers (`Cameras::fog_registers`), zeros when no earlier view of the frame had one; the registers are in [native-decals-research.md](native-decals-research.md#geometry-and-programs) |
 | `c[18..20]` | stage 0..2 texture-coordinate scale (xy) and offset (zw) | the instance (`0x00018e80`) | `tags::material`'s instance constants |
 | `c[50..52]` | model transform rows | `0x0004d830` from the render record's matrix, skipped for clusters (`[record+8] == -1`) | identity for clusters; for a placement (rigid program) its rows per draw, `world::model_rows` |
 | `c[170..172]` | position and texcoord decompression (scale, offset) | `0x0001cdd0`; `0x0004d7c0` passes no compression for the BSP (record `+4` is `-1`), so the default upload (`0x0001cf29`, scale 1, offset 0) | `c[170]` all 1, `c[171]` 0, `c[172]` `(1, 1, 0, 0)`: BSP vertices are uncompressed |
@@ -363,18 +363,23 @@ and these constants (hardware numbering, D3D register + 96):
 **Without a game.** The editor has no device, so `program::ViewInputs::from_camera` builds the per-view block from a camera:
 
 - `c[0..3]` is the view-projection rows scaled by `zs / far` (so `w` is the W-buffer's, "The W scale" in [occlusion-culling.md](occlusion-culling.md)) with the z row equal to the w row.
-- `c[5].w` is 0.5, and `c[10]` and `c[11]` hold the guest viewport (x, y, z).
+- `c[5].w` is 0.5, and `c[10]` and `c[11]` are the game view's for the viewport `(0, 0, size)`, from the same builder (`program::viewport_constants`): the scale, the depth scale 16777215 and the half pixel.
 - The clip range is the game's `[near / far, 1] · zs`.
 
-The other registers and components (`c[4]`, `c[5].xyz`, `c[6]`, `c[7..9]`, the `w` of `c[10]` and `c[11]`) are not given on a camera alone (`program::CAMERA_GIVEN`). The editor loads the layers with that mask (`layers_load::load_with`) and refuses a pass whose vertex program reads a component outside it, by any lane of a swizzle or by a relative read based in the block, named with the register (`program::ungiven_view_read`).
+The other registers and components (`c[4]`, `c[5].xyz`, `c[6]`, `c[7..9]`) are not given on a camera alone (`program::CAMERA_GIVEN`). The editor loads the layers with that mask (`layers_load::load_with`) and refuses a pass whose vertex program reads a component outside it, by any lane of a swizzle or by a relative read based in the block, named with the register (`program::ungiven_view_read`).
 
 **What each stage is given.** Every stage that translates a vertex program states the view mask it draws with (`program::PassParts::view`, a `program::ViewGiven`). A program reading a component outside it panics at load, naming the stage and the component (`ViewGiven::check`), never drawing from a zero:
 
 | Stage | Mask |
 |---|---|
 | material passes (world, layers, fog, water), decorators, objects (and the first person and the ocean), lights, shadow receivers | `GAME_VIEW_GIVEN`: all of `c[0..17]` |
-| shadow casters | `SHADOW_CASTER_GIVEN`: the game view's, but not `c[8]`, `c[9]` or the `z` lanes of `c[10]`, `c[11]` (the caster view puts the map's viewport in `c[10..11].xy`) |
+| shadow casters | `SHADOW_CASTER_GIVEN`: the game view's, but not `c[8]`, `c[9]` (the caster view puts the map's viewport in `c[10]`, `c[11]`, made by `program::viewport_constants` as the game view's are) |
 | screen passes | `SCREEN_GIVEN`: nothing |
+
+Why those two:
+
+- **Screen passes.** No upload of the screen, bloom, menu or HUD draws writes `c[0..17]`: of `0x003f7330`'s 29 calls only `0x000132bb` (`c[0..11]`), `0x00025c75` (`c[12..17]`) and the depth toggle's `0x00012f88` start below `c[18]`, and the screen draw `0x00016610` calls none of them. Retail's registers there are whatever the last view setup left, which is no input of the pass, so a screen program reading one panics at load by name rather than reading the stale view.
+- **Shadow casters.** Layer 10 (`0x00031170`) calls neither `0x00012fa0` nor an upload, so retail's casters read the game view's `c[10]`, `c[11]`. The caster view keeps those lanes whole (depth scale, half pixel) for the map's viewport on target 9.
 
 The decals stage checks engine vertex shader 3 against `GAME_VIEW_GIVEN` itself (`native_decals_glue`). The particle stage draws with its own WGSL, so no engine program reads the view there.
 
