@@ -41,6 +41,12 @@ struct Mock {
     /// Body words by (object, offset); a checked access finds only `live` objects.
     body: BTreeMap<(u32, u32), u32>,
     live: Vec<u32>,
+    /// Whether a command script is current, the bytes stored in it by
+    /// offset, and whether its actor is moving.
+    cs_current: bool,
+    cs: BTreeMap<u32, Vec<u8>>,
+    cs_moving: bool,
+    flavours: [u8; 15],
 }
 
 impl Mock {
@@ -342,6 +348,100 @@ impl cinematic::CinematicHost for Mock {
 impl sound::SoundHost for Mock {
     fn suppress_ambience_update_on_revert(&mut self) -> HostResult<()> {
         self.note("suppress ambience");
+        Ok(())
+    }
+}
+
+impl cs::CommandScriptHost for Mock {
+    fn command_script_store(&mut self, at: u32, bytes: &[u8]) -> HostResult<bool> {
+        if self.cs_current {
+            self.cs.insert(at, bytes.to_vec());
+        }
+        Ok(self.cs_current)
+    }
+    fn command_script_moving(&mut self) -> HostResult<bool> {
+        Ok(self.cs_moving)
+    }
+}
+
+impl world::WorldHost for Mock {
+    fn set_letterbox_shown(&mut self, shown: u8) -> HostResult<()> {
+        self.note(format!("shown {shown}"));
+        Ok(())
+    }
+    fn start_fade_out(&mut self, colour: [u32; 3], ticks: u16, start: i32) -> HostResult<()> {
+        self.note(format!("fade {colour:x?} {ticks} at {start}"));
+        Ok(())
+    }
+    fn set_training_text(&mut self, id: u32) -> HostResult<()> {
+        self.note(format!("training {id}"));
+        Ok(())
+    }
+    fn set_player_effect_rotation(&mut self, rotation: [u32; 3]) -> HostResult<()> {
+        self.note(format!("rotation {:?}", rotation.map(f32::from_bits)));
+        Ok(())
+    }
+    fn set_player_effect_rumble(&mut self, low: u32, high: u32) -> HostResult<()> {
+        self.note(format!("rumble {low:#x} {high:#x}"));
+        Ok(())
+    }
+    fn start_player_effect(&mut self, intensity: u32, ticks: u16) -> HostResult<()> {
+        self.note(format!("effect {intensity:#x} {ticks}"));
+        Ok(())
+    }
+    fn stop_player_effect(&mut self, ticks: u16) -> HostResult<()> {
+        self.note(format!("effect stop {ticks}"));
+        Ok(())
+    }
+    fn start_screen_effect(&mut self, reset: bool) -> HostResult<()> {
+        self.note(format!("screen start {reset}"));
+        Ok(())
+    }
+    fn stop_screen_effect(&mut self) -> HostResult<()> {
+        self.note("screen stop");
+        Ok(())
+    }
+    fn set_ambience_details(&mut self, on: u8) -> HostResult<()> {
+        self.note(format!("ambience {on}"));
+        Ok(())
+    }
+    fn set_bloom_threshold(&mut self, bits: u32) -> HostResult<()> {
+        self.note(format!("bloom threshold {bits:#x}"));
+        Ok(())
+    }
+    fn set_bloom_brightness(&mut self, bits: u32) -> HostResult<()> {
+        self.note(format!("bloom brightness {bits:#x}"));
+        Ok(())
+    }
+    fn set_lightmap_shadows(&mut self, on: u8) -> HostResult<()> {
+        self.note(format!("shadows {on}"));
+        Ok(())
+    }
+    fn block_cache_one_frame(&mut self) -> HostResult<()> {
+        self.note("cache block");
+        Ok(())
+    }
+    fn ice_cream_flavour(&mut self, index: i32) -> HostResult<u8> {
+        Ok(self.flavours[index as usize])
+    }
+    fn set_gravity(&mut self, bits: u32) -> HostResult<()> {
+        self.note(format!("gravity {}", f32::from_bits(bits)));
+        Ok(())
+    }
+    fn set_velocity_frame(&mut self, frame: [u32; 3]) -> HostResult<()> {
+        self.note(format!("frame {frame:x?}"));
+        Ok(())
+    }
+    fn set_adhesion_until(&mut self, tick: i32) -> HostResult<()> {
+        self.note(format!("adhesion to {tick}"));
+        Ok(())
+    }
+    fn set_ambient_light(&mut self, light: [u32; 3]) -> HostResult<()> {
+        self.note(format!("ambient {light:x?}"));
+        Ok(())
+    }
+    fn disable_kill_volume(&mut self, volume: i16) -> HostResult<()> {
+        self.note(format!("kill volume {volume}"));
         Ok(())
     }
 }
@@ -840,4 +940,75 @@ fn device_float() {
     m.body.insert((5, 0x134), 0x3f80_0000);
     assert_eq!(call(&mut m, 0x002a_4780, &[5]), 0x3f80_0000);
     assert_eq!(call(&mut m, 0x002a_4780, &[NONE]), 0);
+}
+
+#[test]
+fn command_script_flags_store_in_the_current_script_only() {
+    let mut m = Mock::default();
+    call(&mut m, 0x002a_7e80, &[1]);
+    assert!(m.cs.is_empty(), "no script is current");
+    m.cs_current = true;
+    call(&mut m, 0x002a_7e80, &[0x101]);
+    call(&mut m, 0x002a_8410, &[0, 0x3f80_0000]);
+    assert_eq!(m.cs[&0x5c], [1], "the byte is the argument's low byte");
+    assert_eq!(m.cs[&0x6c], [0]);
+    assert!(!m.cs.contains_key(&0x70), "the real follows only a set byte");
+    call(&mut m, 0x002a_8410, &[1, 0x3f80_0000]);
+    assert_eq!(m.cs[&0x70], 0x3f80_0000u32.to_le_bytes());
+    call(&mut m, 0x002a_8640, &[1]);
+    assert_eq!((m.cs[&0x7f][0], m.cs[&0x80][0]), (1, 1));
+    call(&mut m, 0x002a_8640, &[0]);
+    call(&mut m, 0x002a_86b0, &[1]);
+    assert_eq!((m.cs[&0x7f][0], m.cs[&0x80][0]), (0, 1), "a clear byte leaves the looking byte");
+    for (status, stored) in [(2u32, true), (0, true), (4, true), (5, false), (0xffff, false)] {
+        m.cs.remove(&0x84);
+        call(&mut m, 0x002a_88a0, &[status]);
+        assert_eq!(m.cs.contains_key(&0x84), stored, "status {status:#x}");
+    }
+    call(&mut m, 0x002a_85e0, &[0xffff_fffe]);
+    assert_eq!(m.cs[&0x7c], [0xfe, 0xff], "the word is stored as given");
+    m.cs_moving = true;
+    assert_eq!(call(&mut m, 0x002a_7240, &[]), 1);
+}
+
+#[test]
+fn effect_ticks_are_the_rate_times_the_seconds_rounded_to_even() {
+    let mut m = Mock { rate: 30, time: 77, ..Mock::default() };
+    call(&mut m, 0x002a_9690, &[1, 2, 3, 60]);
+    call(&mut m, 0x002a_ad30, &[0x42, 0.5f32.to_bits()]);
+    call(&mut m, 0x002a_adb0, &[0.25f32.to_bits()]);
+    call(&mut m, 0x002a_2be0, &[9.0f32.to_bits()]);
+    call(&mut m, 0x002a_2be0, &[(-1.0f32).to_bits()]);
+    assert_eq!(
+        m.log,
+        ["fade [1, 2, 3] 60 at 77", "effect 0x42 15", "effect stop 8", "adhesion to 227", "adhesion to 77"],
+        "60 authored ticks at 30 a second, a half second, a quarter (7.5 to 8), the pause clamped to 5 s and to 0"
+    );
+}
+
+#[test]
+fn ice_cream_flavours_need_the_campaign_and_an_index_in_range() {
+    let mut m = Mock { mode: 1, ..Mock::default() };
+    m.flavours[3] = 9;
+    assert_eq!(call(&mut m, 0x002a_c270, &[3]), 9);
+    assert_eq!(call(&mut m, 0x002a_c270, &[15]), 0);
+    assert_eq!(call(&mut m, 0x002a_c270, &[u32::MAX]), 0);
+    m.mode = 2;
+    assert_eq!(call(&mut m, 0x002a_c270, &[3]), 0);
+}
+
+#[test]
+fn render_flags_and_blocks_take_the_argument() {
+    let mut m = Mock::default();
+    call(&mut m, 0x002a_ca10, &[]);
+    call(&mut m, 0x002a_ca30, &[]);
+    call(&mut m, 0x002a_c9d0, &[]);
+    call(&mut m, 0x002a_97c0, &[0x101]);
+    call(&mut m, 0x002a_b1a0, &[0]);
+    call(&mut m, 0x002a_b370, &[]);
+    call(&mut m, 0x002a_0d70, &[0xffff_ffff]);
+    assert_eq!(
+        m.log,
+        ["shadows 0", "shadows 1", "cache block", "shown 1", "screen start false", "screen stop", "kill volume -1"]
+    );
 }
