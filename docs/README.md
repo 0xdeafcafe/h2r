@@ -121,7 +121,7 @@ follow [meta/docs-style.md](meta/docs-style.md).
 - [title-updates-design.md](runtime/title-updates-design.md): title updates: version detection, the per-version address map, hook translation, testing
 - [second-executor.md](runtime/second-executor.md): a second guest executor, the runtime building block the phantoms' action build runs on
 - [ios.md](runtime/ios.md): the iOS app: building, deploying and the touch controls (`platform/ios`, `input::touch`)
-- Notes: [2026-11-26-agent-api-detail.md](runtime/notes/2026-11-26-agent-api-detail.md) (the agent API pages' detail), [boot-log.md](runtime/notes/boot-log.md) (the boot milestone log), [sim.md](runtime/notes/sim.md) (sim mode's speed-up estimate and per-process memory), [snapshots.md](runtime/notes/snapshots.md) (snapshot quiescence probe runs), [steamos-boot.md](runtime/notes/steamos-boot.md) (the first Steam Machine boot)
+- Notes: [2026-11-26-agent-api-detail.md](runtime/notes/2026-11-26-agent-api-detail.md) (the agent API pages' detail), [2026-11-29-web-room-concept.md](runtime/notes/2026-11-29-web-room-concept.md) (the Xbox room's path-traced concept beside the built room), [boot-log.md](runtime/notes/boot-log.md) (the boot milestone log), [sim.md](runtime/notes/sim.md) (sim mode's speed-up estimate and per-process memory), [snapshots.md](runtime/notes/snapshots.md) (snapshot quiescence probe runs), [steamos-boot.md](runtime/notes/steamos-boot.md) (the first Steam Machine boot)
 
 ## Development (`dev/`)
 

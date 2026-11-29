@@ -2,10 +2,12 @@
 (docs/runtime/web-room.md).
 
     blender -b --python play/scripts/room.py -- --out DIR --xbox DIR/xbox.glb \
-        [--bake] [--stills --screen-nodisc A.png --screen-disc B.png]
+        [--cover PICTURE] [--bake] [--stills --screen-nodisc A.png --screen-disc B.png]
 
 The room is modelled here from primitives and procedural materials, and the
-game case's cover is drawn by room_cover.py; nothing is downloaded. Its measurements come from play/src/roomLayout.json.
+game case's cover is drawn by room_cover.py; nothing is downloaded. --cover
+puts a picture of the owner's own on the case instead. Its measurements come
+from play/src/roomLayout.json. play/scripts/room-build.mjs runs every step.
 
 --bake writes, for play/scripts/room-pack.mjs:
   DIR/room.gltf (+ .bin)   the room's meshes, one unique UV set, materials
@@ -38,6 +40,20 @@ RW, RD, RH = 5.0, 4.6, 2.5
 BENCH_TOP = 0.5
 ATLAS = {"shell": 2048, "furn": 2048, "case": 1024}
 TV_ATLAS = {"shell": 1024, "furn": 1024, "case": 256}
+
+# The room's own light (docs/runtime/web-room.md, "The light"): colour, then
+# watts. The table lamp is the key, a second shaded lamp behind the viewer
+# fills, and the dusk in the window only rims the left of the room.
+LIGHT = {
+    "lamp": ((1.0, 0.52, 0.22), 110.0),
+    "fill": ((1.0, 0.6, 0.32), 22.0),
+    "window": ((0.36, 0.44, 1.0), 4.0),
+    "shade": 5.0,
+    "sky": 1.6,
+    "fstop": 1.6,
+    # The display look; play/src/roomGrade.ts repeats it from room_look.py's table.
+    "look": "AgX - Punchy",
+}
 
 BAKED = []    # every mesh that goes into an atlas
 EMITTERS = []  # (material, strength) for surfaces that glow in the room's own light
@@ -110,9 +126,32 @@ def poster_image():
     return image_from("poster", a)
 
 
+COVER = ""  # --cover: a picture file for the case, in place of room_cover.py's drawing
+
+
+def own_cover(path):
+    """A picture file as the case's front: scaled to cover 540 by 760 and
+    cropped about its middle, in sRGB, its first row at the top."""
+    img = bpy.data.images.load(path)
+    w, h = img.size
+    if not w or not h:
+        raise SystemExit(f"--cover: {path} is not a picture Blender can read")
+    scale = max(room_cover.W / w, room_cover.H / h)
+    img.scale(max(room_cover.W, round(w * scale)), max(room_cover.H, round(h * scale)))
+    w, h = img.size
+    px = np.empty(w * h * 4, np.float32)
+    img.pixels.foreach_get(px)
+    linear = img.is_float
+    bpy.data.images.remove(img)
+    a = px.reshape(h, w, 4)[::-1, :, :3]
+    x0, y0 = (w - room_cover.W) // 2, (h - room_cover.H) // 2
+    a = np.ascontiguousarray(a[y0:y0 + room_cover.H, x0:x0 + room_cover.W])
+    return srgb(a).astype(np.float32) if linear else np.clip(a, 0, 1)
+
+
 def cover_image():
-    """The Halo 2 keep case's front, drawn by room_cover.py."""
-    return image_from("cover", room_cover.cover())
+    """The Halo 2 keep case's front: room_cover.py's drawing, or --cover's picture."""
+    return image_from("cover", own_cover(COVER) if COVER else room_cover.cover())
 
 
 def save_cover(path):
@@ -175,7 +214,7 @@ def grain(m, base, dark, stretch, strength=1.0, bump=0.0):
 def planks(m):
     """Laminate: boards 1.2 m by 19 cm running across the room, two tones."""
     nt = m.node_tree
-    mix = grain(m, (0.50, 0.32, 0.17), (0.36, 0.21, 0.10), (0.6, 22.0, 1.0), strength=0.8)
+    mix = grain(m, (0.40, 0.23, 0.11), (0.27, 0.14, 0.065), (0.6, 22.0, 1.0), strength=0.8)
     br = nt.nodes.new("ShaderNodeTexBrick")
     br.offset = 0.5
     br.inputs["Scale"].default_value = 1.0
@@ -226,22 +265,29 @@ def glow(m, strength):
 def materials():
     M = {}
     add = lambda name, *a, **kw: M.setdefault(name, k.material(name, *a, **kw))
-    speckle(add("wall", (0.64, 0.55, 0.42), rough=0.9), 220.0, 0.25)
-    add("ceiling", (0.78, 0.76, 0.70), rough=0.95)
+    speckle(add("wall", (0.62, 0.45, 0.27), rough=0.9), 220.0, 0.25)
+    add("ceiling", (0.74, 0.68, 0.58), rough=0.95)
     planks(add("floor", (0.5, 0.32, 0.17), rough=0.35, finish="gloss"))
-    add("trim", (0.72, 0.69, 0.62), rough=0.5, finish="satin")
-    grain(add("beech", (0.60, 0.40, 0.21), rough=0.4, finish="satin"), (0.60, 0.40, 0.21), (0.45, 0.27, 0.13), (1.2, 26.0, 26.0), 0.7)
-    grain(add("beech_dark", (0.3, 0.19, 0.1), rough=0.6), (0.30, 0.19, 0.10), (0.2, 0.12, 0.06), (1.2, 26.0, 26.0), 0.7)
-    add("silver", (0.50, 0.51, 0.53), rough=0.42, finish="satin")
-    add("silver_dark", (0.2, 0.2, 0.215), rough=0.55, finish="satin")
+    add("trim", (0.66, 0.59, 0.48), rough=0.5, finish="satin")
+    grain(add("walnut", (0.17, 0.08, 0.034), rough=0.4, finish="satin"), (0.17, 0.08, 0.034), (0.075, 0.033, 0.014), (1.2, 26.0, 26.0), 0.8)
+    grain(add("walnut_dark", (0.07, 0.033, 0.015), rough=0.6), (0.07, 0.033, 0.015), (0.035, 0.016, 0.008), (1.2, 26.0, 26.0), 0.7)
+    add("silver", (0.44, 0.43, 0.41), rough=0.42, finish="satin")
+    add("silver_dark", (0.2, 0.195, 0.19), rough=0.55, finish="satin")
+    add("tv_face", (0.075, 0.07, 0.064), rough=0.45, finish="satin")
+    add("beige", (0.62, 0.55, 0.42), rough=0.55, finish="satin")
+    add("beige_dark", (0.4, 0.35, 0.26), rough=0.65)
+    glow(add("led_green", (0.0, 0.02, 0.0), rough=0.4, emit=(0.1, 1.0, 0.05)), 8.0)
+    glow(add("led_amber", (0.02, 0.01, 0.0), rough=0.4, emit=(1.0, 0.45, 0.03)), 8.0)
     add("chrome", (0.55, 0.55, 0.57), rough=0.25, metal=0.6, finish="gloss")
     add("plastic_dark", (0.025, 0.025, 0.028), rough=0.6)
     add("grille", (0.012, 0.012, 0.014), rough=0.8)
     add("glass_dark", (0.015, 0.02, 0.025), rough=0.08, finish="gloss")
     add("tube", (0.012, 0.014, 0.013), rough=0.15)
-    speckle(add("cloth", (0.09, 0.17, 0.2), rough=1.0), 400.0, 0.4)
+    speckle(add("cloth", (0.3, 0.16, 0.065), rough=1.0), 400.0, 0.4)
+    speckle(add("cushion_red", (0.4, 0.09, 0.05), rough=1.0), 300.0, 0.4)
+    speckle(add("cushion_ochre", (0.52, 0.32, 0.08), rough=1.0), 300.0, 0.4)
     add("ceramic", (0.08, 0.24, 0.22), rough=0.2, finish="gloss")
-    glow(add("shade", (0.85, 0.7, 0.48), rough=1.0, emit=(1.0, 0.56, 0.24)), 3.0)
+    glow(add("shade", (0.85, 0.7, 0.48), rough=1.0, emit=(1.0, 0.5, 0.2)), LIGHT["shade"])
     add("leaf", (0.035, 0.14, 0.03), rough=0.45, finish="satin")
     add("pot", (0.42, 0.17, 0.08), rough=0.85)
     add("soil", (0.03, 0.02, 0.015), rough=1.0)
@@ -277,7 +323,7 @@ def materials():
         el.color = (*col, 1)
     nt.links.new(rng.outputs["Result"], ramp.inputs["Fac"])
     nt.links.new(ramp.outputs["Color"], nt.nodes["Principled BSDF"].inputs["Emission Color"])
-    glow(sky, 1.6)
+    glow(sky, LIGHT["sky"])
     # The picture tube: black in the room's own light, white for the TV's.
     M["screen"] = k.material("screen", (0.01, 0.012, 0.011), rough=0.12, emit=(1, 1, 1), emit_strength=0.0)
     M["led"] = k.material("led", (0.05, 0.0, 0.0), rough=0.4)
@@ -320,28 +366,28 @@ def shell(M):
     # The rug, and our own poster.
     tag(k.box("rug_body", (2.6, 0.012, 1.7), (0.3, 0.006, 1.9), M["curtain"], bevel=0.004), "shell", 0.6)
     tag(k.picture("rug_top", (2.6, 1.7), (0.3, 0.0125, 1.9), M["rug"], facing="up"), "shell", 1.3)
-    tag(k.picture("poster", (0.5, 0.7), (-1.42, 1.5, 0.012), M["poster"]), "shell", 1.6)
-    tag(k.frame("poster_frame", (0.54, 0.74), (0.5, 0.7), 0.016, (-1.42, 1.5, 0.018), M["frame_black"]), "shell", 1.0)
-    tag(k.text("poster_word", "H2R", 0.07, (-1.42, 1.24, 0.0128), M["paper"]), "shell", 1.5)
+    tag(k.picture("poster", (0.5, 0.7), (-1.42, 1.68, 0.012), M["poster"]), "shell", 1.6)
+    tag(k.frame("poster_frame", (0.54, 0.74), (0.5, 0.7), 0.016, (-1.42, 1.68, 0.018), M["frame_black"]), "shell", 1.0)
+    tag(k.text("poster_word", "H2R", 0.07, (-1.42, 1.42, 0.0128), M["paper"]), "shell", 1.5)
 
 
 def bench(M):
     g = k.group("bench", (0.25, 0, 0.30))
     W, D = 2.1, 0.58
-    parts = [k.box("bench_top", (W, 0.035, D), (0, BENCH_TOP - 0.0175, 0), M["beech"], bevel=0.004, parent=g)]
+    parts = [k.box("bench_top", (W, 0.035, D), (0, BENCH_TOP - 0.0175, 0), M["walnut"], bevel=0.004, parent=g)]
     tag(parts[0], "furn", 2.2)
-    rest = [k.box("bench_floor", (W - 0.06, 0.03, D - 0.02), (0, 0.085, 0), M["beech"], parent=g),
-            k.box("bench_back", (W - 0.06, 0.38, 0.012), (0, 0.275, -D / 2 + 0.016), M["beech_dark"], parent=g),
-            k.box("bench_mid", (0.75, 0.022, D - 0.06), (-0.645, 0.28, -0.01), M["beech"], parent=g)]
+    rest = [k.box("bench_floor", (W - 0.06, 0.03, D - 0.02), (0, 0.085, 0), M["walnut"], parent=g),
+            k.box("bench_back", (W - 0.06, 0.38, 0.012), (0, 0.275, -D / 2 + 0.016), M["walnut_dark"], parent=g),
+            k.box("bench_mid", (0.75, 0.022, D - 0.06), (-0.645, 0.28, -0.01), M["walnut"], parent=g)]
     for x in (-W / 2 + 0.015, W / 2 - 0.015, -0.255):
-        rest.append(k.box("bench_side", (0.03, 0.385, D - 0.02), (x, 0.29, 0), M["beech"], parent=g))
+        rest.append(k.box("bench_side", (0.03, 0.385, D - 0.02), (x, 0.29, 0), M["walnut"], parent=g))
     for x in (-W / 2 + 0.07, W / 2 - 0.07):
         for z in (-D / 2 + 0.07, D / 2 - 0.07):
-            rest.append(k.cylinder("bench_leg", 0.02, 0.07, (x, 0.035, z), M["chrome"], segs=16, parent=g))
-    # The right bay's two smoked-glass doors and their pulls.
-    for i, x in enumerate((0.07, 0.71)):
-        rest.append(k.box("bench_door", (0.65, 0.37, 0.008), (x, 0.285, D / 2 - 0.02 - i * 0.012), M["glass_dark"], parent=g))
-        rest.append(k.cylinder("bench_pull", 0.006, 0.16, (x + (0.27 if i == 0 else -0.27), 0.3, D / 2 - 0.008 - i * 0.012), M["chrome"], segs=12, parent=g))
+            rest.append(k.cylinder("bench_leg", 0.02, 0.07, (x, 0.035, z), M["frame_black"], segs=16, radius2=0.014, parent=g))
+    # The right bay's tambour doors: upright slats over a dark board.
+    rest.append(k.box("bench_door", (1.26, 0.37, 0.008), (0.39, 0.285, D / 2 - 0.034), M["walnut_dark"], parent=g))
+    for i in range(26):
+        rest.append(k.box("bench_slat", (0.03, 0.37, 0.014), (-0.24 + 0.0242 + i * 0.04846, 0.285, D / 2 - 0.022), M["walnut"], parent=g))
     # The left bay: a DVD player on the shelf, tapes under it.
     rest.append(k.box("dvd", (0.43, 0.055, 0.3), (-0.66, 0.3185, 0.02), M["silver"], bevel=0.003, parent=g))
     rest.append(k.box("dvd_tray", (0.15, 0.014, 0.004), (-0.74, 0.325, 0.1705), M["plastic_dark"], parent=g))
@@ -353,7 +399,7 @@ def bench(M):
 
 
 def television(M):
-    """An early-2000s 27-inch flat-tube set in silver, built around the
+    """An early-2000s 27-inch flat-tube set, charcoal with a grey shell, built around the
     picture's place in roomLayout.json. Returns the tube's face and the lamp."""
     tv = LAYOUT["tv"]
     sw, sh = LAYOUT["screen"]["size"]
@@ -362,7 +408,7 @@ def television(M):
     ow, oh = sw + 0.024, sh + 0.024
     W, H, front = 0.702, 0.55, 0.24
     cy = (0.015 + H) / 2
-    parts = [k.frame("tv_bezel", (W, H - 0.015), (ow, oh), 0.07, (0, cy, front), M["silver"], bevel=0.005, drop=sy - cy, parent=g)]
+    parts = [k.frame("tv_bezel", (W, H - 0.015), (ow, oh), 0.07, (0, cy, front), M["tv_face"], bevel=0.005, drop=sy - cy, parent=g)]
     tag(parts[0], "furn", 2.4)
     rest = [k.frame("tv_lip", (ow, oh), (sw, sh), 0.004, (0, sy, sz + 0.0085), M["plastic_dark"], parent=g),
             k.box("tv_shell", (0.66, 0.5, 0.37), (0, 0.275, -0.015), M["silver_dark"], bevel=0.012, taper=(0.7, 0.78), parent=g),
@@ -386,14 +432,15 @@ def television(M):
 def lamp_and_table(M):
     at = (2.05, 0, 0.42)
     g = k.group("side", at)
-    tagged([k.cylinder("table_top", 0.26, 0.025, (0, 0.5625, 0), M["beech"], segs=48, parent=g),
+    tagged([k.cylinder("table_top", 0.26, 0.025, (0, 0.5625, 0), M["walnut"], segs=48, parent=g),
             k.cylinder("table_stem", 0.02, 0.53, (0, 0.285, 0), M["chrome"], segs=16, parent=g),
             k.cylinder("table_foot", 0.17, 0.02, (0, 0.01, 0), M["chrome"], segs=40, parent=g),
             k.lathe("lamp_foot", [(0.0, 0), (0.075, 0), (0.085, 0.02), (0.06, 0.09), (0.04, 0.2), (0.05, 0.27), (0.018, 0.3), (0.012, 0.36)], (0, 0.575, 0), M["ceramic"], parent=g),
             k.cylinder("lamp_shade", 0.19, 0.24, (0, 0.575 + 0.46, 0), M["shade"], segs=48, radius2=0.13, caps=False, parent=g)], "furn", 0.9)
+    for i, (mat, turn) in enumerate((("case_blue", 0.5), ("curtain", 0.38), ("paper", 0.62))):
+        tag(k.box("book", (0.125 - i * 0.008, 0.024, 0.175 - i * 0.01), (-0.105, 0.587 + i * 0.024, 0.07), M[mat], turn=turn, bevel=0.002, parent=g), "furn", 0.9)
     bulb = bpy.data.lights.new("lamp", "POINT")
-    bulb.color = (1.0, 0.62, 0.32)
-    bulb.energy = 26.0
+    bulb.color, bulb.energy = LIGHT["lamp"]
     bulb.shadow_soft_size = 0.05
     o = k.link(bpy.data.objects.new("lamp", bulb))
     o.location = k.V(at[0], 0.575 + 0.45, at[2])
@@ -408,12 +455,12 @@ def armchair(M):
     for s in (-1, 1):
         parts.append(k.box("chair_arm", (0.16, 0.36, 0.74), (s * 0.39, 0.42, -0.02), M["cloth"], bevel=0.06, segs=3, parent=g))
         for z in (-0.3, 0.28):
-            parts.append(k.cylinder("chair_leg", 0.025, 0.1, (s * 0.33, 0.05, z), M["beech_dark"], segs=12, radius2=0.018, parent=g))
+            parts.append(k.cylinder("chair_leg", 0.025, 0.1, (s * 0.33, 0.05, z), M["walnut_dark"], segs=12, radius2=0.018, parent=g))
     tagged(parts, "furn", 0.5)
 
 
 def plant(M):
-    at = (-1.8, 0, 0.5)
+    at = (-2.12, 0, 0.4)
     g = k.group("plant", at)
     parts = [k.lathe("pot", [(0.0, 0), (0.15, 0), (0.2, 0.3), (0.215, 0.3), (0.215, 0.34), (0.19, 0.34), (0.18, 0.31), (0.0, 0.31)], (0, 0, 0), M["pot"], parent=g),
              k.cylinder("soil", 0.185, 0.01, (0, 0.305, 0), M["soil"], segs=32, parent=g)]
@@ -430,9 +477,65 @@ def plant(M):
     tagged(parts, "furn", 0.9)
 
 
+def computer(M):
+    """A late-nineties beige PC on a desk between the plant and the bench: the
+    tower, a 15-inch monitor gone to sleep, a keyboard, a mouse and a mug.
+    The page's sound gives it its fans and its disk (play/src/crtAudio.ts)."""
+    g = k.group("pc", (-1.4, 0, 0.36), 0.1)
+    DW, DD, DH = 0.92, 0.6, 0.7
+    parts = [k.box("desk_top", (DW, 0.028, DD), (0, DH - 0.014, 0), M["walnut"], bevel=0.003, parent=g),
+             k.box("desk_rail", (DW - 0.08, 0.05, 0.016), (0, DH - 0.053, -DD / 2 + 0.05), M["frame_black"], parent=g)]
+    tag(parts[0], "furn", 1.6)
+    for x in (-DW / 2 + 0.035, DW / 2 - 0.035):
+        for z in (-DD / 2 + 0.04, DD / 2 - 0.04):
+            parts.append(k.cylinder("desk_leg", 0.014, DH - 0.028, (x, (DH - 0.028) / 2, z), M["frame_black"], segs=12, parent=g))
+    # The tower, on the desk's left.
+    t = k.group("tower", (-0.31, DH, -0.04), 0.0, parent=g)
+    TW, TH, TD = 0.19, 0.42, 0.42
+    fz = TD / 2
+    tower = k.box("tower", (TW, TH, TD), (0, TH / 2, 0), M["beige"], bevel=0.006, parent=t)
+    tag(tower, "furn", 1.5)
+    parts += [k.box("tower_bay", (0.15, 0.042, 0.003), (0, TH - 0.05 - i * 0.048, fz + 0.001), M["beige_dark" if i else "beige"], bevel=0.001, parent=t) for i in range(3)]
+    parts += [k.box("tower_tray", (0.13, 0.004, 0.002), (0, TH - 0.058, fz + 0.003), M["beige_dark"], parent=t),
+              k.box("tower_floppy", (0.1, 0.026, 0.003), (0.018, TH - 0.205, fz + 0.001), M["beige_dark"], parent=t),
+              k.box("tower_slot", (0.088, 0.004, 0.002), (0.018, TH - 0.203, fz + 0.003), M["grille"], parent=t),
+              k.cylinder("tower_power", 0.011, 0.004, (-0.055, TH - 0.262, fz + 0.001), M["beige_dark"], axis="z", segs=20, parent=t),
+              k.box("tower_reset", (0.012, 0.008, 0.003), (-0.02, TH - 0.262, fz + 0.001), M["beige_dark"], parent=t),
+              k.box("tower_led_power", (0.007, 0.004, 0.002), (0.03, TH - 0.262, fz + 0.001), M["led_green"], parent=t),
+              k.box("tower_led_disk", (0.007, 0.004, 0.002), (0.05, TH - 0.262, fz + 0.001), M["led_amber"], parent=t)]
+    parts += [k.box("tower_vent", (0.13, 0.005, 0.002), (0, 0.035 + i * 0.013, fz + 0.0006), M["grille"], parent=t) for i in range(7)]
+    # The monitor, turned a little to whoever sits at it.
+    m = k.group("monitor", (0.15, DH, -0.06), 0.22, parent=g)
+    MW, MH, front = 0.37, 0.33, 0.17
+    sw, sh = 0.275, 0.207
+    parts += [k.frame("monitor_bezel", (MW, MH), (sw, sh), 0.06, (0, 0.06 + MH / 2, front), M["beige"], bevel=0.004, drop=0.012, parent=m),
+              k.box("monitor_shell", (MW - 0.03, MH - 0.02, 0.3), (0, 0.06 + MH / 2, 0.0), M["beige"], bevel=0.01, taper=(0.62, 0.7), parent=m),
+              k.box("monitor_tube", (sw + 0.004, sh + 0.004, 0.004), (0, 0.072 + MH / 2, front - 0.02), M["glass_dark"], parent=m),
+              k.cylinder("monitor_neck", 0.06, 0.05, (0, 0.04, 0.02), M["beige_dark"], segs=24, radius2=0.085, parent=m),
+              k.cylinder("monitor_foot", 0.125, 0.018, (0, 0.009, 0.02), M["beige"], segs=32, parent=m),
+              k.cylinder("monitor_power", 0.008, 0.004, (0.14, 0.085, front + 0.001), M["beige_dark"], axis="z", segs=16, parent=m),
+              k.box("monitor_led", (0.006, 0.004, 0.002), (0.115, 0.085, front + 0.001), M["led_amber"], parent=m)]
+    # What is on the desk in front of them.
+    parts += [k.box("keyboard", (0.44, 0.022, 0.155), (0.12, DH + 0.011, 0.19), M["beige"], turn=0.12, bevel=0.004, parent=g),
+              k.box("keyboard_keys", (0.41, 0.006, 0.12), (0.12, DH + 0.025, 0.188), M["beige_dark"], turn=0.12, parent=g),
+              k.sphere("mouse", 0.03, (0.4, DH + 0.012, 0.2), M["beige"], scale=(1.0, 0.55, 1.6), parent=g, segs=12),
+              k.tube("mouse_lead", [(0.4, DH + 0.012, 0.16), (0.41, DH + 0.006, 0.05), (0.36, DH + 0.006, -0.1), (0.3, DH + 0.006, -0.24)], 0.002, M["beige_dark"], parent=g, sides=6),
+              k.cylinder("mug", 0.038, 0.09, (-0.36, DH + 0.045, 0.22), M["ceramic"], segs=24, parent=g)]
+    tagged(parts[1:], "furn", 1.0)
+
+
+def cushions(M):
+    """Two floor cushions on the rug, where someone sat to play."""
+    for name, size, at, turn, tilt, mat in (("cushion", (0.52, 0.15, 0.52), (-0.55, 0.088, 2.25), 0.5, 0.0, "cushion_red"),
+                                            ("cushion", (0.46, 0.13, 0.46), (-0.2, 0.2, 2.62), -0.3, 0.5, "cushion_ochre")):
+        c = k.box(name, size, at, M[mat], turn=turn, bevel=0.06, segs=3)
+        c.rotation_euler = (tilt, 0, turn)
+        tag(c, "furn", 0.6)
+
+
 def shelf(M):
     g = k.group("shelf", (1.05, 1.32, 0.11))
-    parts = [k.box("shelf_board", (1.1, 0.03, 0.22), (0, 0, 0), M["beech"], bevel=0.003, parent=g)]
+    parts = [k.box("shelf_board", (1.1, 0.03, 0.22), (0, 0, 0), M["walnut"], bevel=0.003, parent=g)]
     for x in (-0.4, 0.4):
         parts.append(k.box("shelf_arm", (0.02, 0.12, 0.16), (x, -0.075, -0.02), M["chrome"], parent=g))
     mats = ("case_green", "case_green", "case_dark", "case_green", "case_blue", "case_green", "case_green", "case_white", "case_green", "case_dark", "case_green")
@@ -480,16 +583,14 @@ def lights():
     sky = bpy.data.lights.new("window", "AREA")
     sky.shape = "RECTANGLE"
     sky.size, sky.size_y = 1.1, 1.0
-    sky.color = (0.32, 0.42, 1.0)
-    sky.energy = 9.0
+    sky.color, sky.energy = LIGHT["window"]
     o = k.link(bpy.data.objects.new("window", sky))
     o.location = k.V(-RW / 2 - 0.05, 1.5, 1.35)
     o.rotation_euler = (0, -math.pi / 2, 0)  # an area light shines along its -Z: turn that to the room's +X
     out.append(o)
     fill = bpy.data.lights.new("fill", "AREA")
     fill.size = 0.8
-    fill.color = (1.0, 0.72, 0.46)
-    fill.energy = 1.6
+    fill.color, fill.energy = LIGHT["fill"]
     f = k.link(bpy.data.objects.new("fill", fill))
     f.location = k.V(1.9, 2.0, 3.2)
     aim = k.V(0.5, 0.7, 0.3) - f.location
@@ -520,6 +621,8 @@ def build(a):
     lamps = lamp_and_table(M)
     armchair(M)
     plant(M)
+    computer(M)
+    cushions(M)
     shelf(M)
     cases(M)
     lead(M)
@@ -553,8 +656,8 @@ def cycles(samples):
     s.cycles.sample_clamp_indirect = 6.0
     s.cycles.use_denoising = True
     s.view_settings.view_transform = "AgX"
-    s.view_settings.look = "None"
-    s.view_settings.exposure = 0.0
+    s.view_settings.look = LIGHT["look"]
+    s.view_settings.exposure = LAYOUT["exposure"]
 
 
 def lit(S, room=True, tv=0.0):
@@ -707,13 +810,15 @@ def panorama(S, a):
     s.render.resolution_x, s.render.resolution_y, s.render.resolution_percentage = 512, 256, 100
     s.cycles.samples = 96
     s.view_settings.view_transform = "Standard"
+    s.view_settings.look = "None"
     s.view_settings.exposure = -math.log2(LAYOUT["lightmap"]["range"])
     s.render.image_settings.file_format = "WEBP"
     s.render.image_settings.quality = 90
     s.render.filepath = os.path.join(a.out, "env.webp")
     bpy.ops.render.render(write_still=True)
     s.view_settings.view_transform = "AgX"
-    s.view_settings.exposure = 0.0
+    s.view_settings.look = LIGHT["look"]
+    s.view_settings.exposure = LAYOUT["exposure"]
     for p in k.children(S["xbox"]):
         p.hide_render = False
 
@@ -760,7 +865,7 @@ def camera(view, aspect, focus):
     o.location = k.V(*view["pos"])
     o.rotation_euler = (k.V(*view["at"]) - o.location).to_track_quat("-Z", "Y").to_euler()
     cam.dof.use_dof = True
-    cam.dof.aperture_fstop = 2.2
+    cam.dof.aperture_fstop = LIGHT["fstop"]
     cam.dof.focus_distance = (k.V(*focus) - o.location).length
     s.camera = o
     return o
@@ -825,6 +930,7 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", required=True)
     ap.add_argument("--xbox", required=True)
+    ap.add_argument("--cover", default="", help="a picture of your own for the game case, in place of the drawn cover")
     ap.add_argument("--cover-only", action="store_true", help="write DIR/cover.webp and stop")
     ap.add_argument("--bake", action="store_true")
     ap.add_argument("--stills", action="store_true")
@@ -836,6 +942,7 @@ if __name__ == "__main__":
     ap.add_argument("--save", default="", help="also save the scene as a .blend")
     a = k.args(ap)
     os.makedirs(a.out, exist_ok=True)
+    COVER = a.cover
     if a.cover_only:
         save_cover(os.path.join(a.out, "cover.webp"))
         sys.exit(0)

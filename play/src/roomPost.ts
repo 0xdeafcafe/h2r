@@ -3,21 +3,24 @@
 // disc of samples around each pixel, as wide as that pixel is out of focus.
 // A sample only counts where its own blur reaches the pixel, so a sharp
 // console does not smear over the soft wall behind it. The same pass tone
-// maps. See docs/runtime/web-room.md, "Depth of field".
+// maps and lays film grain over the result. See docs/runtime/web-room.md,
+// "Depth of field".
 
 import * as THREE from "three";
 
 export const LENS = {
   /** Blur per unit of |1/focus - 1/distance|, as a fraction of the picture's height. */
-  aperture: 0.03,
+  aperture: 0.045,
   /** The widest blur, as a fraction of the picture's height. */
-  widest: 0.014,
+  widest: 0.018,
+  /** Film grain, as a share of the display's range; it is strongest in the mid tones. */
+  grain: 0.035,
 } as const;
 
 const FRAG = /* glsl */ `
   #include <packing>
   uniform sampler2D colour; uniform sampler2D depth;
-  uniform vec2 texel; uniform float near; uniform float far; uniform float focus; uniform float aperture; uniform float widest; uniform float height;
+  uniform vec2 texel; uniform float near; uniform float far; uniform float focus; uniform float aperture; uniform float widest; uniform float height; uniform float grain; uniform float time;
   varying vec2 vUv;
 
   /** A pixel's blur in pixels, and its distance. */
@@ -50,11 +53,16 @@ const FRAG = /* glsl */ `
     gl_FragColor = vec4(sum / count, 1.0);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
+    // Grain, new every frame, fading out toward black and white.
+    vec2 cell = gl_FragCoord.xy + fract(time * vec2(7.13, 3.71)) * 512.0;
+    float speck = fract(sin(dot(cell, vec2(127.1, 311.7))) * 43758.5453) - 0.5;
+    float luma = dot(gl_FragColor.rgb, vec3(0.3, 0.6, 0.1));
+    gl_FragColor.rgb += speck * grain * (0.35 + 2.6 * luma * (1.0 - luma));
   }`;
 
 export interface Post {
-  /** Draw the scene with the lens focused `focus` metres away. */
-  render(scene: THREE.Scene, camera: THREE.PerspectiveCamera, focus: number): void;
+  /** Draw the scene with the lens focused `focus` metres away; `seconds` moves the grain. */
+  render(scene: THREE.Scene, camera: THREE.PerspectiveCamera, focus: number, seconds: number): void;
   setSize(width: number, height: number): void;
   dispose(): void;
 }
@@ -64,7 +72,7 @@ export function createPost(renderer: THREE.WebGLRenderer): Post {
   const material = new THREE.ShaderMaterial({
     uniforms: {
       colour: { value: target.texture }, depth: { value: target.depthTexture }, texel: { value: new THREE.Vector2() },
-      near: { value: 0.1 }, far: { value: 30 }, focus: { value: 2 }, aperture: { value: LENS.aperture }, widest: { value: LENS.widest }, height: { value: 1 },
+      near: { value: 0.1 }, far: { value: 30 }, focus: { value: 2 }, aperture: { value: LENS.aperture }, widest: { value: LENS.widest }, height: { value: 1 }, grain: { value: LENS.grain }, time: { value: 0 },
     },
     vertexShader: /* glsl */ `varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
     fragmentShader: FRAG,
@@ -82,7 +90,8 @@ export function createPost(renderer: THREE.WebGLRenderer): Post {
   const still = new THREE.Camera();
 
   return {
-    render(scene, camera, focus) {
+    render(scene, camera, focus, seconds) {
+      material.uniforms.time!.value = seconds;
       material.uniforms.near!.value = camera.near;
       material.uniforms.far!.value = camera.far;
       material.uniforms.focus!.value = focus;
