@@ -73,8 +73,11 @@ use sim_world::{Access, StoreId, StoreSet, Tick};
 
 use sim_havok::island_solve;
 
+use std::collections::VecDeque;
+
+use crate::havok_agent::{Destroy, Item};
 use crate::havok_array::{ArrayOp, ISLAND_CONSTRAINT_LEAVE, entity_bytes, island_constraint_leave, merge_records};
-use crate::havok_passes::{Agents, Broadphase, Pairs, Step, frame};
+use crate::havok_passes::{Agents, Broadphase, LIFO, Pairs, Step, frame};
 use crate::havok_split::Split;
 use crate::sim_tick::{Callee as Declared, Callouts, GUEST_RESERVE, RowFuture, WorldRow};
 
@@ -605,6 +608,10 @@ pub struct Shell {
     /// The array operation in progress (`0x2d9160`, `0x2d91d0`, `0x30d870`, `0x30d900`): its LIFO
     /// calls come first, the stage already set is what runs after.
     op: Option<ArrayOp>,
+    /// The calls a destroy owes ([`crate::havok_agent`]), in retail's order, before `op` and the stage go on.
+    chain: VecDeque<Item>,
+    /// A deferred append whose array regrows: the regrowth, the array and the entity to store.
+    defer: Option<(ArrayOp, u32, u32)>,
 }
 
 /// The four listener walks: the collide phase's (`0x3188c0` over `W+0xa8`,
@@ -644,7 +651,7 @@ enum Pass {
 impl Shell {
     /// A shell whose locals ([`FRAME`] bytes) are at `block`.
     pub fn new(block: u32) -> Self {
-        Shell { block, stage: Stage::Start, world: 0, record: 0, step_world: 0, edit: None, walk: Walk::CollideStep, walk_arg: 0, kept: false, after_remove: Stage::Finished, after_merge: Stage::Finished, after_wake: Stage::Finished, after_int: Stage::Finished, quiet_skip: false, agents_next: Stage::Finished, saved_pass: None, rel_after: None, after_walk: Stage::Finished, after_pass: Stage::Finished, constraints: false, step_only: false, pass: None, integrated: None, deact_island: 0, deact_entity: 0, after_deact: Stage::Finished, op: None }
+        Shell { block, stage: Stage::Start, world: 0, record: 0, step_world: 0, edit: None, walk: Walk::CollideStep, walk_arg: 0, kept: false, after_remove: Stage::Finished, after_merge: Stage::Finished, after_wake: Stage::Finished, after_int: Stage::Finished, quiet_skip: false, agents_next: Stage::Finished, saved_pass: None, rel_after: None, after_walk: Stage::Finished, after_pass: Stage::Finished, constraints: false, step_only: false, pass: None, integrated: None, deact_island: 0, deact_entity: 0, after_deact: Stage::Finished, op: None, chain: VecDeque::new(), defer: None }
     }
 
     /// The step alone, from `_controlfp(0x9001f, 0x8001f)` to the
@@ -667,6 +674,37 @@ impl Shell {
     /// value. A fault is the guest's own.
     pub fn advance(&mut self, m: &mut dyn GuestMemory, eax: u32) -> Result<Next, MemFault> {
         loop {
+            if let Some((mut op, array, entity)) = self.defer.take() {
+                match op.advance(m, eax)? {
+                    Some(want) => {
+                        self.defer = Some((op, array, entity));
+                        return Ok(self.call(want));
+                    }
+                    None => append_deferred(m, array, entity)?,
+                }
+            }
+            if let Some(item) = self.chain.pop_front() {
+                match item {
+                    // The heap's `vt[+0x14](storage, bytes, class)`.
+                    Item::Free { storage, bytes, class } => {
+                        let lifo = m.u32(LIFO)?;
+                        let table = m.u32(lifo)?;
+                        let target = m.u32(table.wrapping_add(0x14))?;
+                        return Ok(self.call(Want::new(Callee::LifoGrow).ecx(lifo).args(&[storage, bytes, class]).at(target)));
+                    }
+                    // `0x30cd50`: the world's deferred array takes the entity, regrown by `0x2d91d0` when full.
+                    Item::Defer { world, entity } => {
+                        let array = world.wrapping_add(0x114);
+                        let capacity = m.u32(array.wrapping_add(8))? & 0x7fff_ffff;
+                        if m.u32(array.wrapping_add(4))? == capacity {
+                            self.defer = Some((ArrayOp::grow(array, 4), array, entity));
+                        } else {
+                            append_deferred(m, array, entity)?;
+                        }
+                        continue;
+                    }
+                }
+            }
             if let Some(op) = self.op.as_mut() {
                 match op.advance(m, eax)? {
                     Some(want) => return Ok(self.call(want)),
@@ -1088,7 +1126,11 @@ impl Shell {
                             let tmp = frame(self.block).wrapping_add(REMOVE_ARRAY);
                             let total = m.u32(b.wrapping_add(0x6c))?.wrapping_add(m.u32(tmp.wrapping_add(4))?);
                             m.set_u32(a.wrapping_add(0x6c), total)?;
-                            merge_records(m, a.wrapping_add(0x68), tmp, b.wrapping_add(0x68))?;
+                            // A record of `b` that `a` holds too is dropped through its agent's destroy: its
+                            // calls (the heap's frees, the deferred appends) run before the stack array goes back.
+                            let mut destroy = Destroy::new(frame(self.block).wrapping_add(DESTROY_ESP));
+                            merge_records(m, a.wrapping_add(0x68), tmp, b.wrapping_add(0x68), &mut destroy)?;
+                            self.chain.extend(destroy.items);
                             self.stage = Stage::Merge { a, b, step: 3 };
                             self.op = Some(ArrayOp::free(tmp, 16));
                         }
@@ -2350,6 +2392,8 @@ const W_LOCK: u32 = 0x12c;
 const W_MANAGER: u32 = 0x138;
 const W_FILTER: u32 = 0xd0;
 const REMOVE_ARRAY: u32 = 0x80;
+/// Where a destroy's removals keep their event: the `esp` of those calls, in the frame past the record array.
+const DESTROY_ESP: u32 = 0xc0;
 const REMOVE_COLLECTOR: u32 = 0xa0;
 const W_COLLIDING: u32 = 0x12d;
 const W_INPUT: u32 = 0x140;
@@ -2492,13 +2536,22 @@ fn solve_island(m: &mut dyn GuestMemory, args: &island_solve::Args) -> Result<()
 
 /// `0x279740(object)`: whether an object whose count fell to 0 is kept: its address, signed, is
 /// from `0x80061000` up to that plus `[0x54771c]` when `[0x5476f8]` is set (else to `0x80061000`).
-fn pending_kept(m: &dyn GuestMemory, object: u32) -> Result<bool, MemFault> {
+pub(crate) fn pending_kept(m: &dyn GuestMemory, object: u32) -> Result<bool, MemFault> {
     const LOW: u32 = 0x8006_1000;
     if (object as i32) < LOW as i32 {
         return Ok(false);
     }
     let span = if m.u8(0x0054_76f8)? != 0 { m.u32(0x0054_771c)? } else { 0 };
     Ok(object as i32 <= LOW.wrapping_add(span) as i32)
+}
+
+/// `0x30cd50`'s store: `entity` at the array's count, the count up one.
+fn append_deferred(m: &mut dyn GuestMemory, array: u32, entity: u32) -> Result<(), MemFault> {
+    let count = m.u32(array.wrapping_add(4))?;
+    let data = m.u32(array)?;
+    m.set_u32(data.wrapping_add(count.wrapping_mul(4)), entity)?;
+    let count = m.u32(array.wrapping_add(4))?;
+    m.set_u32(array.wrapping_add(4), count.wrapping_add(1))
 }
 
 /// The array `array` (`+0` data, `+4` count) with its capacity word at `capacity` grows to hold
