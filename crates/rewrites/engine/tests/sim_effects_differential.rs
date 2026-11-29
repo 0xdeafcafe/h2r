@@ -1,7 +1,6 @@
-//! The effect ports with no guest callee, run from one synthetic state
-//! against the user's XBE. Each case runs the Rust port and the lifted
-//! original to their return and compares the transfer, every register and
-//! all memory. Skipped without the image (docs/engine/shadow-exec.md).
+//! Effects function entries and guest callout returns against the XBE.
+//! Each case checks the next transfer, registers and memory. Skipped
+//! without the image (docs/engine/shadow-exec.md).
 #![cfg(feature = "differential")]
 
 use guest_layout::points;
@@ -111,7 +110,7 @@ fn matches_at(port: &Port, pc: u32, stop_at: Option<u32>, prepare: Fixture) {
         let supported = (port.supported)(&regs, &native, pc);
         let actual = supported.then(|| port.invoke(&mut regs, &mut native, pc).unwrap());
         let expected = segment(&mut code, &mut cpu, &mut mem, stop_at);
-        // A declined call is the original's, so there is nothing to compare.
+        // Compare the states where the port promises exact parity.
         let Some(actual) = actual else { continue };
         assert_eq!(actual, expected, "{name} case {case}");
         regs.eip = actual.target_pc;
@@ -611,6 +610,196 @@ fn particle_birth_after_system_definition() {
 #[test]
 fn particle_birth_after_properties() {
     matches_at(at(BIRTH), BIRTH_PROPERTIES, None, birth_properties_fixture);
+}
+
+/// Frame state after shape initialization and between its finishing calls.
+fn birth_tail_fixture(m: &mut FlatMemory, c: &mut Cpu, case: u32) {
+    birth_site_world(m, c, case);
+    let frame = BIRTH_FRAME;
+    let handle = read32(m, SYS + 0x18);
+    let definition = PROPS + 0x1000;
+    word(m, frame + 0x14, handle);
+    word(m, frame + 0x1c, definition);
+    word(m, frame + 0xc8, definition);
+    word(m, frame + 0xcc, 0x8100_0008);
+    f(m, frame + 0xd0, 0.3);
+    f(m, frame + 0xd4, 0.6);
+    f(m, frame + 0xd8, 1.3);
+    word(m, definition + 4, 3);
+    put16(m, definition + 0xc, (case % 2) as u16);
+    put8(m, definition + 0x16, if case % 2 == 0 { 16 } else { 0 });
+    word(m, definition + 0x78, if case % 2 == 0 { 8 } else { 0 });
+    for (i, value) in [1.5, -2.3, 3.1, -4.2, 0.4, 0.5].into_iter().enumerate() {
+        let offset = 4 * i as u32;
+        f(m, PART0 + 0x1c + offset, value);
+        f(m, EMIT0 + 0x34 + offset, value);
+    }
+    f(m, PART0 + 8, 0.2);
+    f(m, PART0 + 0xc, 2.0);
+    c.gpr[3] = EMIT0;
+    c.gpr[5] = PART0;
+    c.gpr[6] = PART0 + 0x1c;
+    c.gpr[7] = definition;
+}
+
+#[test]
+fn particle_birth_after_shape() {
+    matches_at(at(BIRTH), 0x0024_7b8d, None, birth_tail_fixture);
+}
+
+#[test]
+fn particle_birth_after_position_transform() {
+    matches_at(at(BIRTH), 0x0024_7c8f, None, |m, c, case| {
+        birth_tail_fixture(m, c, case);
+        for (index, value) in [2.0f32, 3.0, 5.0].into_iter().enumerate() {
+            c.xmm[2 + index] = u128::from(value.to_bits());
+        }
+    });
+}
+
+#[test]
+fn particle_birth_after_velocity_transform() {
+    matches_at(at(BIRTH), 0x0024_7cb8, None, |m, c, case| {
+        birth_tail_fixture(m, c, case);
+        word(m, BIRTH_FRAME + 0x14, POSITION);
+        c.xmm[5] = u128::from(1.0f32.to_bits());
+    });
+}
+
+#[test]
+fn particle_birth_after_surface_query() {
+    matches_at(at(BIRTH), 0x0024_7d30, None, |m, c, case| {
+        birth_tail_fixture(m, c, case);
+        c.gpr[0] = case % 2;
+        word(m, c.gpr[4] + 0x14, POSITION);
+        for axis in 0..3 {
+            f(m, c.gpr[4] + 0x44 + 4 * axis, 1.0 + axis as f32);
+            f(m, c.gpr[4] + 0x64 + 4 * axis, -0.5 + axis as f32);
+        }
+    });
+}
+
+#[test]
+fn particle_birth_after_tag_lookup() {
+    matches_at(at(BIRTH), 0x0024_7e32, None, |m, c, case| {
+        birth_tail_fixture(m, c, case);
+        c.gpr[0] = OBJ1;
+        word(m, OBJ1, VTBL);
+        word(m, VTBL + 0x18, 0x0022_4250);
+    });
+}
+
+#[test]
+fn particle_birth_after_attachment_count() {
+    matches_at(at(BIRTH), 0x0024_7e4b, None, |m, c, case| {
+        birth_tail_fixture(m, c, case);
+        c.gpr[0] = case % 3;
+        c.gpr[3] = 0;
+        c.gpr[6] = OBJ1;
+        word(m, OBJ1, VTBL);
+        word(m, VTBL + 0x14, 0x0022_4240);
+        word(m, VTBL + 0x1c, 0x0022_4260);
+    });
+}
+
+#[test]
+fn particle_birth_after_attachment_init() {
+    matches_at(at(BIRTH), 0x0024_7ef4, None, |m, c, case| {
+        birth_tail_fixture(m, c, case);
+        c.gpr[6] = OBJ1;
+        word(m, c.gpr[7], VTBL);
+        word(m, VTBL + 0x18, 0x0022_4250);
+        f(m, PART0 + 0xc, case as f32 - 2.0);
+    });
+}
+
+#[test]
+fn particle_birth_after_event_query() {
+    matches_at(at(BIRTH), 0x0024_7f61, None, |m, c, case| {
+        birth_tail_fixture(m, c, case);
+        c.gpr[0] = if case % 2 == 0 { NONE } else { 3 };
+    });
+}
+
+#[test]
+fn particle_birth_after_attachment_lookup() {
+    matches_at(at(BIRTH), 0x0024_7e7a, None, |m, c, case| {
+        birth_tail_fixture(m, c, case);
+        c.gpr[0] = 0x8100_0009;
+    });
+}
+
+#[test]
+fn particle_birth_after_attachment_allocate() {
+    matches_at(at(BIRTH), 0x0024_7e81, None, |m, c, case| {
+        birth_tail_fixture(m, c, case);
+        word(m, 0x4e3b44, TAGS);
+        word(m, TAGS + 3 * 16, if case % 2 == 0 { 0x70727433 } else { 0x5052544d });
+        c.gpr[0] = if case % 2 == 0 { NONE } else { 0x8100_0001 };
+    });
+}
+
+#[test]
+fn particle_birth_after_attachment_tag() {
+    matches_at(at(BIRTH), 0x0024_7ebe, None, |m, c, case| {
+        birth_tail_fixture(m, c, case);
+        c.gpr[6] = if case % 2 == 0 { NONE } else { 0x8100_0001 };
+        c.gpr[3] = 1;
+        word(m, c.gpr[7], VTBL);
+        word(m, VTBL + 0x18, 0x0022_4250);
+        word(m, 0x510c74, PHDR);
+        word(m, PHDR + 0x44, PDATA);
+    });
+}
+
+#[test]
+fn particle_birth_after_attachment_next() {
+    matches_at(at(BIRTH), 0x0024_7f4e, None, |m, c, case| {
+        birth_tail_fixture(m, c, case);
+        c.gpr[0] = case % 3;
+        c.gpr[3] = 1;
+        word(m, BIRTH_FRAME + 0x10, OBJ1);
+        word(m, OBJ1, VTBL);
+        word(m, VTBL + 0x14, 0x0022_4240);
+        word(m, VTBL + 0x1c, 0x0022_4260);
+    });
+}
+
+#[test]
+fn particle_birth_after_event_position() {
+    matches_at(at(BIRTH), 0x0024_7f86, None, birth_tail_fixture);
+}
+
+#[test]
+fn particle_birth_after_event_system() {
+    matches_at(at(BIRTH), 0x0024_7f92, None, |m, c, case| {
+        birth_tail_fixture(m, c, case);
+        c.gpr[0] = DEFN;
+        c.gpr[6] = OBJ1;
+        word(m, OBJ1, VTBL);
+        word(m, VTBL + 0x14, 0x0022_4240);
+    });
+}
+
+#[test]
+fn particle_birth_after_event_index() {
+    matches_at(at(BIRTH), 0x0024_7f9c, None, |m, c, case| {
+        birth_tail_fixture(m, c, case);
+        c.gpr[0] = case;
+        c.gpr[6] = OBJ1;
+        word(m, OBJ1, VTBL);
+        word(m, VTBL + 0x10, 0x0022_4240);
+    });
+}
+
+#[test]
+fn particle_birth_after_event_handle() {
+    matches_at(at(BIRTH), 0x0024_7fa5, None, birth_tail_fixture);
+}
+
+#[test]
+fn particle_birth_after_event() {
+    matches_at(at(BIRTH), 0x0024_7fb7, None, birth_tail_fixture);
 }
 
 // The effect event step.

@@ -1507,6 +1507,30 @@ fn the_replacing_features_are_replaced_in_every_profile() {
     for entry in [0x001c_83c0, 0x0020_9310, 0x0017_6e40, 0x0015_ca10, 0x0016_5dc1, 0x0016_f200] {
         assert!(replaced.contains_key(&entry), "{entry:#x}");
     }
+    // Runner continuations allow these ports to be pruned in every profile.
+    use guest_layout::points as p;
+    for point in [
+        &p::OBJECTS_PRE_PHYSICS,
+        &p::OBJECTS_POST_PHYSICS,
+        &p::OBJECT_NODE_MATRICES,
+        &p::OBJECT_FUNCTION_VALUE,
+        &p::UNIT_CLAMP_DIRECTION,
+        &p::UNIT_AIM_UPDATE,
+        &p::FIRST_PERSON_POSE_UPDATE,
+        &p::FIRST_PERSON_FILTER_UPDATE,
+        &p::PARTICLE_SYSTEM_UPDATE,
+    ] {
+        assert_eq!(replaced.get(&point.base).map(|p| p.name), Some(point.name));
+    }
+    for (entry, name) in [
+        (0x17cc60, "DECAL_UPDATE_ROOT"),
+        (0x17ccd0, "DECAL_UPDATE_LIFETIME"),
+        (0x17c880, "CONTRAIL_RELEASE_CHAINS"),
+        (0x247950, "PARTICLE_BIRTH"),
+        (0x1792b0, "effect_step_events"),
+    ] {
+        assert_eq!(replaced.get(&entry).map(|p| p.name), Some(name));
+    }
     // What the bodies call stays out of the replaced list.
     for call in [0x0019_6390, 0x0020_9850] {
         assert!(!replaced.contains_key(&call), "{call:#x}");

@@ -8,20 +8,18 @@ Design for the phase is in [sim-rewrite.md](sim-rewrite.md) ("Effects
 
 ## What runs
 
-`crates/rewrites/engine/src/sim_effects` holds one [`Port`] per retail
-function or stretch. A port is an entry plus the return addresses of the
-guest calls it makes. At each, it works from the registers and the retail
-stack frame, so a call it declines, or a checkpoint restore between two
-segments, is finished by the original from the same state. A port keeps no
-Rust state past a guest call; the effect clock, the particle step, the
-contrail clock and the decal clock are values gathered from the datums for
+`crates/rewrites/engine/src/sim_effects` holds one port per retail
+function. Its Rust body works from the registers and the retail stack
+frame. Each guest callee returns to a Rust continuation that finishes
+the body or makes the next call. The effect clock, particle step,
+contrail clock and decal clock are values gathered from the datums for
 one step and written back before the next call.
 
 | Module | Retail | What it does |
 |---|---|---|
 | `events.rs` | `effect_step_events` `1792b0` | one effect's event clock: a tick can cross an event's delay, run its parts, cross its duration and start its successor in one call. Each callout sees the clock in the effect datum |
 | `particles.rs` | `PARTICLE_SYSTEM_UPDATE` `247140` | the emitter's particle advance: age, wrap or expire, rest test, motion and bounds. Rest queries, on-death effects and the allocator run as guest calls on the original frame |
-| `particle_birth.rs` | `PARTICLE_BIRTH` `247950` | slot allocation, linking, the five local RNG draws, then the shape initialiser `249170` as a guest call |
+| `particle_birth.rs` | `PARTICLE_BIRTH` `247950` | slot allocation, linking and five local RNG draws, followed by shape initialisation, placement, attachments and the birth event |
 | `contrails.rs` | `17c040`, `17c880` | the point emission clock; the release of a trail's four point chains |
 | `decals.rs` | `17cc60`, `17ccd0`, `17ce00`, `17d860` | the root clock and fade, bucket link and unlink |
 
@@ -37,29 +35,19 @@ RNG draws keep retail order: birth draws from the local effects stream in
 program order, and the shared stream `[0x4e7408]` is only touched by the
 guest callees.
 
-## Install and parity arm
+## Installation and tests
 
-Every port always installs through
-`sim_bridge::sim_effects`, with no switch. `supported` gates each call: the float
-environment, bounded chains and loops, and no armed memory trap. A call the
-gate refuses is counted and runs the original.
+Every port installs through `sim_bridge::sim_effects`. Each hook marks
+its entry `replaces_guest` and declares its callees through the module's
+`GUEST_CALLS`. Calls outside a port's `supported` check are counted
+and still run in Rust.
 
-The parity arm is the shadow registry ([shadow-exec.md](shadow-exec.md)).
-Every port registers under its point's name in the group `sim.effects`,
-installed or not. `shadow.enable` over the agent API
-checks sampled calls against the lifted original while the port stays
-authoritative.
-
-## Tests
-
-- `engine::sim_effects::tests`: synthetic guest checks of the decal link
-  and unlink and the contrail clock, plus a disjointness check on the
-  port table.
-- `tests/sim_effects_differential.rs` (`differential` feature, skipped
-  without the image): the decal link and the contrail clock against the
-  lifted original from one synthetic state.
-- `sim_bridge::sim_effects`: the installer installs every port with its
-  sites, and registers all of them with the shadow registry.
+- `engine::sim_effects::tests` checks the decal link and unlink, the
+  contrail clock and the disjoint entries and selectors.
+- `engine/tests/sim_effects_differential.rs` compares entries and return
+  segments against the original with the `differential` feature and the XBE.
+- `sim_bridge::sim_effects` checks replacement registration and calls
+  out through the runner on synthetic guest memory.
 
 The remaining ladder steps (sim-rewrite.md section 3: run parity on
 Lockout and Waterworks with arena hashes, the cache-cold arm, the

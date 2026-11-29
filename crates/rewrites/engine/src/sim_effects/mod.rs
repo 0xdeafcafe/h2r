@@ -6,10 +6,9 @@
 //! A [`Port`] is a retail function or a stretch of one: an entry and the
 //! return addresses of the guest calls it makes. At each, [`Port::run`]
 //! works from the registers and the retail stack frame alone, so a
-//! checkpoint restore between two segments resumes from the same state. The effect clock, the
-//! particle step, the contrail clock and the decal clock are plain Rust
-//! values gathered from the datums for one step and written back before
-//! the next guest call; no handle, pointer or time survives a callout.
+//! return to its Rust continuation carries on from that state. The effect
+//! clock, particle step, contrail clock and decal clock are gathered from
+//! the datums for one step and written back before the next guest call.
 //!
 //! The ports share one guarantee with the earlier phases: every RNG draw
 //! (`[0x4e7408]` words) happens in retail order, on the game thread.
@@ -24,9 +23,6 @@ use guest_layout::points::Point;
 use runtime::{CpuAbi, Guest, GuestFault, TransferAbi};
 
 type Result<T> = std::result::Result<T, GuestFault>;
-
-/// The shadow-check group of these ports (`sim_bridge::shadow`).
-pub const GROUP: &str = "sim.effects";
 
 /// One ported function or stretch.
 pub struct Port {
@@ -54,11 +50,6 @@ impl Port {
             }
             fault
         })
-    }
-
-    /// Whether `pc` is this port's entry or one of its return sites.
-    pub fn handles(&self, pc: u32) -> bool {
-        pc == self.point.base || self.sites.contains(&pc)
     }
 }
 
