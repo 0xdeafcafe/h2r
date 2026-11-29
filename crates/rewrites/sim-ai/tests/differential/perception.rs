@@ -100,6 +100,15 @@ fn with_hostile_clump(f: &mut Fixture) {
     f.ai.props.get_mut(p).expect("live").set_o23(1);
 }
 
+/// `with_track`, the actor in the clump of `with_clump`'s kind (slot 0), the prop object 5.
+fn with_clump_track(f: &mut Fixture) {
+    with_track(f);
+    let c = f.ai.clumps.alloc(Clump::default()).expect("room");
+    f.ai.clumps.get_mut(c).expect("live").set_first_prop(0);
+    let a = f.ai.actors.handle_at(0).expect("seeded");
+    f.ai.actors.get_mut(a).expect("live").set_clump(0);
+}
+
 pub fn cases() -> Vec<Case> {
     use Cmp::*;
     vec![
@@ -183,6 +192,9 @@ pub fn cases() -> Vec<Case> {
         sim_ai::case!(0x25c3a0, "a reference at state 1: a track made", seed: |f| { with_hold(f); let r = f.ai.prop_refs.handle_at(0).expect("seeded"); f.ai.prop_refs.get_mut(r).expect("live").set_o24(1); }, args: Args::none().with_reg(Reg::Eax, 0).with_reg(Reg::Ecx, 0).with_reg(Reg::Edx, 3), compare: [Ret, Actors, PropRefs, Tracks]),
         sim_ai::case!(0x25ae40, "no flag, byte +0x27 zero: the state word is set", seed: with_ref, args: Args::none().with_reg(Reg::Ebx, 0).with_stack(0, 0).with_stack(1, 0), compare: [Actors, PropRefs]),
         sim_ai::case!(0x25ae40, "the flag and kind 1: no perception block", seed: with_hold, args: Args::none().with_reg(Reg::Ebx, 0).with_stack(0, 0).with_stack(1, 1), compare: [Actors, PropRefs]),
+        sim_ai::case!(0x25d420, "a none reference", seed: lone, args: Args::none().with_reg(Reg::Ecx, u32::MAX).with_reg(Reg::Ebx, 1).with_stack(0, 0), compare: [Actors, PropRefs, Tracks]),
+        sim_ai::case!(0x25d420, "a reference with no track", seed: with_ref, args: Args::none().with_reg(Reg::Ecx, 0).with_reg(Reg::Ebx, 3).with_stack(0, 0), compare: [Actors, PropRefs, Tracks, Props]),
+        sim_ai::case!(0x25d420, "a tracked reference, the actor in no clump kind 1", seed: with_clump_track, args: Args::none().with_reg(Reg::Ecx, 0).with_reg(Reg::Ebx, 1).with_stack(0, 0), compare: [Actors, PropRefs, Tracks, Props]),
         sim_ai::case!(0x25c170, "arrays made", seed: |_| {}, args: Args::none(), compare: [Props, PropRefs, Tracks]),
     ]
 }

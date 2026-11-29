@@ -555,6 +555,12 @@ pub async fn f26c240(cx: &mut AiCx<'_>, block: &mut [u8], object: u32) {
     }
 }
 
+/// `26ba60` (`eax` a prop, stack 0 an actor, stack 1 a clump): whether the clump takes the prop for
+/// the actor to report (`al`).
+pub async fn f26ba60(cx: &mut AiCx<'_>, prop: u32, actor: Handle, clump: u32) -> bool {
+    call(cx, 0x26ba60, &[(Reg::Eax, prop)], &[actor.raw(), clump]).await.eax as u8 != 0
+}
+
 /// `26ba40` (`ecx` a clump, stack 0 an actor, stack 1 a prop): whether the clump takes the prop for the actor (`al`).
 pub async fn f26ba40(cx: &mut AiCx<'_>, clump: u32, actor: Handle, prop: u32) -> bool {
     call(cx, 0x26ba40, &[(Reg::Ecx, clump)], &[actor.raw(), prop]).await.eax as u8 != 0

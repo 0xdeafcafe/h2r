@@ -61,6 +61,7 @@ pub const PORTS: &[Port] = &[
     (0x25c230, "perception::f25c230"),
     (0x25c3a0, "perception::f25c3a0"),
     (0x25ae40, "perception::f25ae40"),
+    (0x25d420, "perception::f25d420"),
     (0x25bcb0, "perception::f25bcb0"),
     (0x25bcf0, "perception::f25bcf0"),
     (0x25d970, "perception::f25d970"),
@@ -1639,6 +1640,44 @@ pub async fn f25c230(cx: &mut AiCx<'_>, actor: Handle, reference: u32, level: i1
     }
     x::ai::f25ae40(cx, actor, reference, was_zero).await;
     true
+}
+
+/// `25d420` (`ecx` a prop reference or none, `bx` a kind 1 to 3, stack 0 an actor): the reference with a
+/// track has the track's byte `+0x69` set (and `+0x4c` for kind 3). When the actor's clump takes the reference's
+/// prop (`26ba60`) the actor's unit is told (`1fb7e0`): kind 1 `0x33`, kind 2 `0x32`, kind 3 `0x35` or else
+/// `0x3b`; once told the prop's byte `+0x34` is set. Any other kind tells nothing.
+pub async fn f25d420(cx: &mut AiCx<'_>, reference: u32, kind: i16, actor: Handle) {
+    if reference == NONE {
+        return;
+    }
+    let Some(track) = f25d700(cx, reference) else { return };
+    {
+        let b = l2::tb(cx, track);
+        wr8(b, 0x69, 1);
+        if kind == 3 {
+            wr8(b, 0x4c, 1);
+        }
+    }
+    let (prop, object) = {
+        let r = l2::prop_ref(&cx.ai, reference);
+        (r.prop(), r.object())
+    };
+    let clump = cx.actor(actor).clump();
+    if !x::ai::f26ba60(cx, prop, actor, clump).await {
+        return;
+    }
+    let told = match kind {
+        1 => x::ai::f1fb7e0(cx, 0x33, actor, None, object, NONE).await != 0,
+        2 => x::ai::f1fb7e0(cx, 0x32, actor, None, object, NONE).await != 0,
+        3 => {
+            x::ai::f1fb7e0(cx, 0x35, actor, None, object, NONE).await != 0
+                || x::ai::f1fb7e0(cx, 0x3b, actor, None, object, NONE).await != 0
+        }
+        _ => return,
+    };
+    if told {
+        wr8(&mut l2::prop_mut(&mut cx.ai, prop).bytes, 0x34, 1);
+    }
 }
 
 /// `25ae40` (`ebx` an actor, stack 0 a prop reference, stack 1 a flag byte, set when the reference was
