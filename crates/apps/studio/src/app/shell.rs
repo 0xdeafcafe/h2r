@@ -21,6 +21,12 @@
 //! Undo and Redo buttons, and the Cmd+Z of the window, run the same two
 //! (docs/editor/studio-flow.md, "Shared patterns").
 //!
+//! The tabs are grouped by [`Scope`]: the scope bar shows one scope's
+//! tabs and panels at a time, each scope keeps the document it had in
+//! front ([`ScopeState`]), and a command that brings a document of
+//! another scope forward moves the window to it ([`App::set_scope`],
+//! `shell.scope`).
+//!
 //! [`Action::OpenDoc`]: super::Action::OpenDoc
 //! [`Action::FocusDoc`]: super::Action::FocusDoc
 //! [`Action::CloseDoc`]: super::Action::CloseDoc
@@ -31,6 +37,7 @@ use map::TagId;
 use serde_json::{Value, json};
 
 use super::kinds::{self, Editor};
+pub use super::navigation::{Crumb, CrumbTo};
 use super::textures::BitmapAction;
 use super::{Action, App, Pick, TagAction, ToolKind};
 
@@ -176,6 +183,123 @@ impl From<ToolKind> for Surface {
     }
 }
 
+/// A scope of the window (docs/editor/studio-redesign.md, "The shell"):
+/// what the scope bar switches between. Each has its own dock layout and
+/// keeps the document it had in front and the tool that showed it while
+/// another scope is shown ([`ScopeState`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Scope {
+    /// What is being made: the levels and the packages. No document of
+    /// its own; it is where the window starts.
+    Project,
+    /// One level: its placements, its scripts, its bitmaps and its Forge
+    /// variants.
+    Level,
+    /// What every game uses: game types, playlists, menus, HUDs, voices.
+    Engine,
+    /// What the disc shipped: every tag, field by field.
+    Disc,
+    /// What ships: the package and its items.
+    Package,
+}
+
+impl Scope {
+    /// The scopes in the order of the scope bar and of Cmd+1 to Cmd+5.
+    pub const ALL: [Scope; 5] = [
+        Scope::Project,
+        Scope::Level,
+        Scope::Engine,
+        Scope::Disc,
+        Scope::Package,
+    ];
+
+    /// The name `shell.scope` takes and answers.
+    pub fn id(self) -> &'static str {
+        match self {
+            Scope::Project => "project",
+            Scope::Level => "level",
+            Scope::Engine => "engine",
+            Scope::Disc => "disc",
+            Scope::Package => "package",
+        }
+    }
+
+    /// The scope bar's label.
+    pub fn title(self) -> &'static str {
+        match self {
+            Scope::Project => "Project",
+            Scope::Level => "Level",
+            Scope::Engine => "Engine",
+            Scope::Disc => "Disc",
+            Scope::Package => "Package",
+        }
+    }
+
+    /// The scope [`Self::id`] names.
+    pub fn parse(id: &str) -> Option<Scope> {
+        Scope::ALL.into_iter().find(|s| s.id() == id)
+    }
+
+    /// Its place in [`Self::ALL`].
+    pub fn index(self) -> usize {
+        self as usize
+    }
+
+    /// The scope a tool's panels are docked in.
+    pub fn of_tool(tool: ToolKind) -> Scope {
+        match tool {
+            ToolKind::Scenario | ToolKind::Scripts | ToolKind::Textures => Scope::Level,
+            ToolKind::Variants | ToolKind::Playlists | ToolKind::UiScreens | ToolKind::Hud => {
+                Scope::Engine
+            }
+            ToolKind::Tags => Scope::Disc,
+            ToolKind::Package => Scope::Package,
+        }
+    }
+
+    /// The tool a scope shows before it has had a document in front.
+    /// Project has none: it draws its own home.
+    pub fn home_tool(self) -> Option<ToolKind> {
+        match self {
+            Scope::Project => None,
+            Scope::Level => Some(ToolKind::Scenario),
+            Scope::Engine => Some(ToolKind::Variants),
+            Scope::Disc => Some(ToolKind::Tags),
+            Scope::Package => Some(ToolKind::Package),
+        }
+    }
+}
+
+/// What a scope keeps while another is shown: the document it had in
+/// front and the tool that showed it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ScopeState {
+    pub front: Option<Doc>,
+    pub tool: Option<ToolKind>,
+}
+
+/// The scope shown and what each one keeps.
+#[derive(Clone, Debug)]
+struct Scopes {
+    shown: Scope,
+    kept: [ScopeState; 5],
+    /// The tool and the front document when the scope was last settled.
+    /// A change of either since then was made by a command, and the scope
+    /// follows it ([`App::sync_scope`]).
+    seen: (ToolKind, Option<Doc>),
+}
+
+impl Default for Scopes {
+    fn default() -> Self {
+        Self {
+            shown: Scope::Project,
+            kept: Default::default(),
+            // The tool a new `App` starts on, with nothing open.
+            seen: (ToolKind::Scenario, None),
+        }
+    }
+}
+
 /// The tools' documents, in the order their tabs are first given.
 pub const TOOL_DOCS: [Doc; 9] = [
     Doc::Map,
@@ -292,6 +416,7 @@ pub struct Tab {
 pub struct Tabs {
     open: Vec<Tab>,
     front: Option<Doc>,
+    scopes: Scopes,
 }
 
 impl Tabs {
@@ -607,6 +732,105 @@ impl App {
         // its tab.
         let tabs = &self.tabs;
         self.fields_only.retain(|id| tabs.has(Doc::Tag(*id)));
+        self.sync_scope();
+    }
+
+    /// The scope shown.
+    pub fn scope(&self) -> Scope {
+        self.tabs.scopes.shown
+    }
+
+    /// What a scope keeps: the shown one's is as of the last
+    /// [`Self::sync_tabs`].
+    pub fn scope_state(&self, scope: Scope) -> ScopeState {
+        self.tabs.scopes.kept[scope.index()]
+    }
+
+    /// The scope a tab's document is in: its editor's tool's, but a voice
+    /// is the engine's and a Forge variant its level's, whatever surface
+    /// their windows draw over.
+    pub fn doc_scope(&self, doc: Doc) -> Scope {
+        match doc {
+            Doc::Voice => Scope::Engine,
+            Doc::Forge => Scope::Level,
+            other => Scope::of_tool(self.doc_tool(other)),
+        }
+    }
+
+    /// The open tabs of a scope, in order.
+    pub fn scope_tabs(&self, scope: Scope) -> impl Iterator<Item = &Tab> {
+        self.tabs
+            .list()
+            .iter()
+            .filter(move |t| self.doc_scope(t.doc) == scope)
+    }
+
+    /// The scope the tool and the front document are in. Never Project,
+    /// which has neither.
+    fn scope_of_front(&self) -> Scope {
+        match self.tabs.front {
+            Some(doc) if self.doc_tool(doc) == self.tool => self.doc_scope(doc),
+            _ => Scope::of_tool(self.tool),
+        }
+    }
+
+    /// Settle the scope after the commands since the last call: when one
+    /// of them changed the tool or the front document (a tab opened or
+    /// focused, an editor asked for, a map picked), the scope shown is the
+    /// one that tool and document are in. The shown scope's kept state is
+    /// then what is in front. [`Self::sync_tabs`] ends with it.
+    fn sync_scope(&mut self) {
+        let now = (self.tool, self.tabs.front);
+        if self.tabs.scopes.seen != now {
+            self.tabs.scopes.shown = self.scope_of_front();
+            self.tabs.scopes.seen = now;
+        }
+        let shown = self.tabs.scopes.shown;
+        if shown != Scope::Project {
+            let front = self.tabs.front.filter(|&d| self.doc_scope(d) == shown);
+            self.tabs.scopes.kept[shown.index()] = ScopeState {
+                front,
+                tool: Some(self.tool),
+            };
+        }
+    }
+
+    /// Show a scope: the scope bar's buttons, Cmd+1 to Cmd+5 and
+    /// `shell.scope`. The scope left keeps its front document and tool;
+    /// the one shown brings back its own: the document it had in front if
+    /// its tab is still open, else its newest tab, else the tool it last
+    /// showed (its home tool the first time). Project shows its home and
+    /// leaves the documents as they are. No document closes.
+    pub fn set_scope(&mut self, scope: Scope) {
+        self.sync_tabs();
+        if scope == self.scope() {
+            return;
+        }
+        let kept = self.scope_state(scope);
+        if let Some(home) = scope.home_tool() {
+            let doc = kept
+                .front
+                .filter(|&d| self.tabs.has(d) && self.doc_scope(d) == scope)
+                .or_else(|| self.scope_tabs(scope).last().map(|t| t.doc));
+            let tool = kept.tool.filter(|&t| Scope::of_tool(t) == scope);
+            match doc {
+                Some(doc) => {
+                    self.focus_doc(doc);
+                    // The map's scripts are a view of the map's own tab.
+                    if doc == Doc::Map && tool == Some(ToolKind::Scripts) {
+                        self.set_tool(ToolKind::Scripts);
+                    }
+                }
+                None => {
+                    let tool = tool.unwrap_or(home);
+                    self.set_tool(tool);
+                    self.follow_tool(tool);
+                }
+            }
+        }
+        self.tabs.scopes.shown = scope;
+        self.tabs.scopes.seen = (self.tool, self.tabs.front);
+        self.sync_scope();
     }
 
     /// The tool shown changed through its old tab: bring forward the tab
@@ -709,6 +933,10 @@ impl App {
         }
         self.tabs.front = Some(doc);
         self.doc_trail.visit(doc);
+        // The window follows the document to its scope, also when it was
+        // in front already (a focus from Project).
+        self.tabs.scopes.shown = self.doc_scope(doc);
+        self.tabs.scopes.seen = (self.tool, self.tabs.front);
     }
 
     /// [`super::Action::CloseDoc`]: close a tool's document (the guard has

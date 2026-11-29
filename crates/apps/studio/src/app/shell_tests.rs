@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use tags::registry::Registry;
 
 use super::kinds;
-use super::shell::tool_for;
+use super::shell::{CrumbTo, Scope, ScopeState, tool_for};
 use super::tag_api::set_field;
 use super::tag_tests::{self, weap_id};
 use super::*;
@@ -611,4 +611,199 @@ fn back_and_forward_walk_the_documents_across_kinds() {
     }
     assert_eq!(app.front_doc(), Some(Doc::Map));
     assert!(app.doc_trail().0.contains(&kit));
+}
+
+/// What the app shows as (scope, front document, tool).
+fn shown(app: &mut App) -> (Scope, Option<Doc>, ToolKind) {
+    app.sync_tabs();
+    (app.scope(), app.front_doc(), app.tool)
+}
+
+/// The tabs of a scope, in order.
+fn tabs_of(app: &App, scope: Scope) -> Vec<Doc> {
+    app.scope_tabs(scope).map(|t| t.doc).collect()
+}
+
+/// Every tool has a scope, each scope's home tool is its own, and the ids
+/// `shell.scope` takes name the five scopes in the scope bar's order.
+#[test]
+fn every_tool_has_a_scope_and_every_scope_an_id() {
+    for tool in ToolKind::ALL.into_iter().chain([ToolKind::Package]) {
+        let scope = Scope::of_tool(tool);
+        assert_ne!(scope, Scope::Project, "{tool:?}");
+    }
+    assert_eq!(Scope::of_tool(ToolKind::Scenario), Scope::Level);
+    assert_eq!(Scope::of_tool(ToolKind::Scripts), Scope::Level);
+    assert_eq!(Scope::of_tool(ToolKind::Textures), Scope::Level);
+    assert_eq!(Scope::of_tool(ToolKind::Tags), Scope::Disc);
+    assert_eq!(Scope::of_tool(ToolKind::Variants), Scope::Engine);
+    assert_eq!(Scope::of_tool(ToolKind::Hud), Scope::Engine);
+    assert_eq!(Scope::of_tool(ToolKind::Package), Scope::Package);
+    for (i, scope) in Scope::ALL.into_iter().enumerate() {
+        assert_eq!(scope.index(), i);
+        assert_eq!(Scope::parse(scope.id()), Some(scope));
+        match scope.home_tool() {
+            Some(tool) => assert_eq!(Scope::of_tool(tool), scope),
+            None => assert_eq!(scope, Scope::Project),
+        }
+    }
+    let ids: Vec<&str> = Scope::ALL.into_iter().map(Scope::id).collect();
+    assert_eq!(ids, ["project", "level", "engine", "disc", "package"]);
+    assert_eq!(Scope::parse("Level"), None);
+}
+
+/// The window starts in Project with nothing open, and a level that opens
+/// shows Level.
+#[test]
+fn the_window_starts_in_project_and_an_opened_level_shows_level() {
+    let dir = Temp::new("scope-start");
+    let mut empty = App::new();
+    empty.set_data_root(dir.0.join("empty"));
+    assert_eq!(shown(&mut empty), (Scope::Project, None, ToolKind::Scenario));
+    assert_eq!(empty.scope_state(Scope::Level), ScopeState::default());
+
+    let mut app = app(&dir.0);
+    assert_eq!(shown(&mut app), (Scope::Level, Some(Doc::Map), ToolKind::Scenario));
+}
+
+/// Each scope keeps the document it had in front and its tool while
+/// another is shown, and brings them back; the tabs are grouped by scope
+/// and none closes on the way.
+#[test]
+fn a_scope_keeps_its_front_document_and_tool_and_brings_them_back() {
+    let dir = Temp::new("scope-kept");
+    let mut app = app(&dir.0);
+    let (weap, kit) = (Doc::Tag(weap_id()), Doc::Tag(kit_id()));
+    assert_eq!(shown(&mut app).0, Scope::Level);
+
+    // A tag's tab is the disc's: opening one moves the window there.
+    app.dispatch(Action::OpenDoc(kit));
+    assert_eq!(shown(&mut app), (Scope::Disc, Some(kit), ToolKind::Tags));
+    assert_eq!(
+        app.scope_state(Scope::Level),
+        ScopeState { front: Some(Doc::Map), tool: Some(ToolKind::Scenario) }
+    );
+    assert_eq!(
+        app.scope_state(Scope::Disc),
+        ScopeState { front: Some(kit), tool: Some(ToolKind::Tags) }
+    );
+    assert_eq!(tabs_of(&app, Scope::Level), [Doc::Map]);
+    assert_eq!(tabs_of(&app, Scope::Disc), [kit]);
+
+    // Level brings the map back; Disc brings the tag back.
+    app.set_scope(Scope::Level);
+    assert_eq!(shown(&mut app), (Scope::Level, Some(Doc::Map), ToolKind::Scenario));
+    app.set_scope(Scope::Disc);
+    assert_eq!(shown(&mut app), (Scope::Disc, Some(kit), ToolKind::Tags));
+
+    // The disc's front moves to a second tag, and is the one brought back.
+    app.dispatch(Action::OpenDoc(weap));
+    assert_eq!(shown(&mut app), (Scope::Disc, Some(weap), ToolKind::Tags));
+    app.set_scope(Scope::Level);
+    app.set_scope(Scope::Disc);
+    assert_eq!(shown(&mut app), (Scope::Disc, Some(weap), ToolKind::Tags));
+    assert_eq!(tabs_of(&app, Scope::Disc), [kit, weap]);
+
+    // The kept tab closed: the scope's newest tab comes back in its place.
+    app.set_scope(Scope::Level);
+    app.dispatch(Action::CloseDoc(weap));
+    assert_eq!(shown(&mut app).0, Scope::Level);
+    app.set_scope(Scope::Disc);
+    assert_eq!(shown(&mut app), (Scope::Disc, Some(kit), ToolKind::Tags));
+    assert_eq!(app.tabs().len(), 2);
+}
+
+/// Project shows its home and leaves the documents as they are; a focus
+/// from there shows the document's scope, also when it was in front.
+#[test]
+fn project_keeps_every_document_and_a_focus_leaves_it() {
+    let dir = Temp::new("scope-project");
+    let mut app = app(&dir.0);
+    let kit = Doc::Tag(kit_id());
+    app.dispatch(Action::OpenDoc(kit));
+    app.dispatch(Action::FocusDoc(Doc::Map));
+    assert_eq!(shown(&mut app).0, Scope::Level);
+
+    app.set_scope(Scope::Project);
+    assert_eq!(shown(&mut app), (Scope::Project, Some(Doc::Map), ToolKind::Scenario));
+    assert_eq!(app.tabs().len(), 2);
+    // Showing it again is no change, and it holds over a sync.
+    app.set_scope(Scope::Project);
+    assert_eq!(shown(&mut app).0, Scope::Project);
+
+    app.dispatch(Action::FocusDoc(Doc::Map));
+    assert_eq!(shown(&mut app), (Scope::Level, Some(Doc::Map), ToolKind::Scenario));
+    app.set_scope(Scope::Project);
+    app.dispatch(Action::FocusDoc(kit));
+    assert_eq!(shown(&mut app), (Scope::Disc, Some(kit), ToolKind::Tags));
+}
+
+/// A scope with no document shows its home tool the first time and the
+/// tool it last showed after that; an editor asked for by a command moves
+/// the scope with it.
+#[test]
+fn a_scope_without_a_document_keeps_the_tool_it_showed() {
+    let dir = Temp::new("scope-tool");
+    let mut app = app(&dir.0);
+    assert_eq!(shown(&mut app).0, Scope::Level);
+
+    app.dispatch(Action::Show(Surface::Playlists));
+    let (scope, _, tool) = shown(&mut app);
+    assert_eq!((scope, tool), (Scope::Engine, ToolKind::Playlists));
+    assert_eq!(app.scope_state(Scope::Engine).tool, Some(ToolKind::Playlists));
+
+    app.set_scope(Scope::Level);
+    assert_eq!(shown(&mut app), (Scope::Level, Some(Doc::Map), ToolKind::Scenario));
+    app.set_scope(Scope::Engine);
+    let (scope, _, tool) = shown(&mut app);
+    assert_eq!((scope, tool), (Scope::Engine, ToolKind::Playlists));
+
+    // The map's scripts are a view of the map's own tab, kept as Level's.
+    app.set_scope(Scope::Level);
+    app.dispatch(Action::Show(Surface::Scripts));
+    assert_eq!(shown(&mut app), (Scope::Level, Some(Doc::Map), ToolKind::Scripts));
+    app.set_scope(Scope::Engine);
+    app.set_scope(Scope::Level);
+    assert_eq!(shown(&mut app), (Scope::Level, Some(Doc::Map), ToolKind::Scripts));
+
+    // Disc's home tool, the first time it shows.
+    app.set_scope(Scope::Disc);
+    let (scope, _, tool) = shown(&mut app);
+    assert_eq!((scope, tool), (Scope::Disc, ToolKind::Tags));
+}
+
+/// The breadcrumb is the way down from the project to the document in
+/// front; its last segment goes nowhere, and a segment above goes up.
+#[test]
+fn the_breadcrumb_leads_from_the_project_to_the_front_document() {
+    let dir = Temp::new("scope-crumbs");
+    let mut app = app(&dir.0);
+    let kit = Doc::Tag(kit_id());
+    assert_eq!(shown(&mut app).0, Scope::Level);
+    let texts = |app: &App| -> Vec<String> {
+        app.breadcrumb(Some("Pogo pack")).into_iter().map(|c| c.text).collect()
+    };
+    assert_eq!(texts(&app), ["Pogo pack", "example"]);
+    let level = app.breadcrumb(None);
+    assert_eq!(level[0].text, "Project");
+    assert_eq!(level[0].to, Some(CrumbTo::Scope(Scope::Project)));
+    assert_eq!(level[1].to, None);
+
+    app.dispatch(Action::OpenDoc(kit));
+    assert_eq!(shown(&mut app).0, Scope::Disc);
+    let disc = app.breadcrumb(Some("Pogo pack"));
+    let title = app.doc_title(kit);
+    assert_eq!(
+        disc.iter().map(|c| c.text.as_str()).collect::<Vec<_>>(),
+        ["Disc", "example", title.as_str()]
+    );
+    assert_eq!(disc[2].to, None);
+
+    // Up: the first segment is the scope's own; from Level it is Project.
+    app.set_scope(Scope::Level);
+    app.follow_crumb(CrumbTo::Scope(Scope::Project));
+    assert_eq!(shown(&mut app).0, Scope::Project);
+    assert_eq!(texts(&app), ["Pogo pack"]);
+    app.follow_crumb(CrumbTo::Doc(kit));
+    assert_eq!(shown(&mut app), (Scope::Disc, Some(kit), ToolKind::Tags));
 }

@@ -483,7 +483,14 @@ pub const METHODS: &[MethodDef] = &[
         m::SHELL_TABS,
         "The document tabs in order and the one in front: each tab's id (what doc.* takes), kind, title, the tool it shows in, its editor for a tag, dirty, and its own undo and redo",
         "{}",
-        r#"{"front":"string|null","tool":"string","tabs":"[{doc,kind,title,tool,dirty,can_undo,can_redo,front,editor?,id?,group?,map?}]"}"#,
+        r#"{"front":"string|null","tool":"string","scope":"string","tabs":"[{doc,kind,title,tool,dirty,can_undo,can_redo,front,editor?,id?,group?,map?}]"}"#,
+        "null",
+    ),
+    def(
+        m::SHELL_SCOPE,
+        "The scope the window shows (project, level, engine, disc or package) and what each scope keeps: the document it had in front, its tool and its tabs. With scope, show that one first, as its scope bar button and Cmd+1 to Cmd+5 do: it brings back the document it had in front, and no document closes. A command that brings a document of another scope forward (shell.open, shell.focus) moves the scope with it",
+        r#"{"scope?":"string (project, level, engine, disc or package)"}"#,
+        r#"{"scope":"string","front":"string|null","tool":"string","breadcrumb":"[string]","scopes":"[{id,title,shortcut,shown,front,tool,tabs}]"}"#,
         "null",
     ),
     def(

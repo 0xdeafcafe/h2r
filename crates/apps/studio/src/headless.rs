@@ -586,6 +586,11 @@ mod tests {
         h.studio.play.play = Play::new();
         for tool in ToolKind::ALL {
             app.dispatch(Action::SetTool(tool));
+            // With nothing open the window starts in Project, which has
+            // no Game panel: the scenario tool's is Level's.
+            if tool == ToolKind::Scenario {
+                app.set_scope(crate::app::shell::Scope::Level);
+            }
             h.frames(&mut app, 3).unwrap();
             assert!(
                 h.scene
@@ -594,11 +599,14 @@ mod tests {
                     .any(|i| { i.window == "##studio-bar" && i.label.starts_with("No game") }),
                 "game link missing in {tool:?}",
             );
+            // Each scope has its own Game window: `game`, `engine-game`,
+            // `disc-game`.
             assert!(
-                h.scene
-                    .items
-                    .iter()
-                    .any(|i| { i.window.ends_with("###game") && i.label.starts_with("No game") }),
+                h.scene.items.iter().any(|i| {
+                    i.window.contains("###")
+                        && i.window.ends_with("game")
+                        && i.label.starts_with("No game")
+                }),
                 "Game tab missing in {tool:?}",
             );
             // No map is open, so F5 reaches Play and reports the missing map.
@@ -649,8 +657,8 @@ mod tests {
         let mut app = App::new();
         app.set_data_root(source.0.join("data"));
         let workspaces = [
-            (ToolKind::Scenario, ["browser", "viewport", "inspector"]),
-            (ToolKind::Tags, ["tags", "viewport", "inspector"]),
+            (ToolKind::Scenario, ["level-browser", "viewport", "inspector"]),
+            (ToolKind::Tags, ["tags", "disc-viewport", "disc-inspector"]),
             (ToolKind::Scripts, ["scripts", "viewport", "inspector"]),
             (ToolKind::Variants, ["variants-list", "variants-settings", "variants-inspector"]),
             (ToolKind::Playlists, ["playlists-list", "playlists-entries", "playlists-inspector"]),
@@ -658,16 +666,22 @@ mod tests {
             (ToolKind::Hud, ["hud-list", "hud-preview", "hud-inspector"]),
             (ToolKind::Textures, ["textures-list", "textures-canvas", "textures-inspector"]),
         ];
-        // Each workspace's own IDs use the same dock geometry. Scenario,
-        // Tags and Scripts are tabs of Map, so they share its centre and
-        // right.
+        // Each workspace's own IDs use the same dock geometry, in Level,
+        // Engine and Disc alike: the three scopes' layouts split alike.
+        // Scenario and Scripts are tabs of Level, so they share its centre
+        // and right; the tags are Disc's, with its own viewport.
         let mut regions = None;
         let mut workspace_keys = std::collections::HashSet::new();
         for (tool, keys) in workspaces {
-            if !matches!(tool, ToolKind::Tags | ToolKind::Scripts) {
+            if tool != ToolKind::Scripts {
                 assert!(keys.iter().all(|key| workspace_keys.insert(*key)));
             }
             app.dispatch(Action::SetTool(tool));
+            // With nothing open the window starts in Project: the
+            // scenario tool's panels are Level's.
+            if tool == ToolKind::Scenario {
+                app.set_scope(crate::app::shell::Scope::Level);
+            }
             h.frames(&mut app, 4).unwrap();
             let actual = keys.map(|key| h.scene.find(&format!("win:###{key}")).unwrap().0);
             assert!(actual[0][2] < actual[1][0] && actual[1][2] < actual[2][0]);
@@ -716,7 +730,7 @@ mod tests {
         h.frames(&mut app, 12).unwrap();
         assert!(
             !h.studio.game_docked_central().0,
-            "the default layout keeps Game in the bottom tabs"
+            "the default layout keeps Game under the viewport"
         );
         h.studio.request_game_dock();
         h.frames(&mut app, 12).unwrap();
