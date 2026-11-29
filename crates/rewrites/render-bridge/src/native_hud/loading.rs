@@ -536,6 +536,39 @@ pub fn plan(frame: &Frame, art: &Bitmaps) -> Result<Overlay, OverlayError> {
     Ok(list)
 }
 
+/// The cache-copy loop has its own progress argument and no game clock
+/// during a direct level boot. Use the same draw list with the copy's
+/// elapsed time and the five bitmap records from the menu map. Its
+/// localized level title sits below the logo and scrolling bands. The
+/// copy callback `0x002233a0` draws the separate percentage.
+pub fn copy_plan(
+    art: &Bitmaps,
+    title: &[u16],
+    fonts: Option<&dyn scene_extract::ui::UiText>,
+    inputs: Inputs,
+    timers: &mut Timers,
+    tint: [f32; 3],
+) -> Result<Overlay, OverlayError> {
+    let frame = advance(inputs, timers, tint);
+    let mut list = plan(&frame, art)?;
+    if !title.is_empty() {
+        // Font 3 and centred justification are the progress callback's
+        // selections at 0x22344e and 0x223430.
+        const FONT: u16 = 3;
+        let rect = [24.0, 308.0, 616.0, 404.0];
+        let glyphs = fonts.and_then(|f| f.shape(FONT, title, rect, scene_extract::ui::Justify::Centre));
+        match glyphs {
+            Some(glyphs) if !glyphs.is_empty() => {
+                list.push_text_run(OverlayMaterial::text(FONT), ClipRect::full(CANVAS), [1.0; 4], &glyphs)?;
+            }
+            _ => {
+                crate::gap::once("loading: the menu font could not lay out the campaign level title");
+            }
+        }
+    }
+    Ok(list)
+}
+
 /// The loading counters, process-wide and cumulative: `render.scene` reads
 /// these through [`counters`], since its counters are the bridge's own
 /// sources and not the timeline columns `render.stats` reads (a count made

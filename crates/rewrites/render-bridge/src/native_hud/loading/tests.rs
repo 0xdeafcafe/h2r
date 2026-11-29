@@ -440,3 +440,34 @@ fn a_completed_progress_load_holds_the_view_until_the_timed_fade_expires() {
     assert!(!draw(&mut mem).unwrap());
     assert!(!active(&mem).unwrap());
 }
+
+#[test]
+fn copy_frames_use_the_progress_argument_elapsed_time_and_localized_title() {
+    use scene_extract::ui::{Justify, UiText};
+
+    struct Title;
+    impl UiText for Title {
+        fn shape(&self, font: u16, units: &[u16], rect: [f32; 4], justify: Justify) -> Option<Vec<frame_scene::OverlayGlyph>> {
+            assert_eq!((font, justify), (3, Justify::Centre));
+            Some(units.iter().map(|&unit| frame_scene::OverlayGlyph { index: u32::from(unit), rect }).collect())
+        }
+    }
+    let title: Vec<u16> = "Niveau".encode_utf16().collect();
+    let i = Inputs { now: 0.0, start: 0.0, progress: Some(0.0), duration: 0.0 };
+    let mut timers = Timers::default();
+    let art = bitmaps();
+    let first = copy_plan(&art, &title, Some(&Title), i, &mut timers, [1.0; 3]).unwrap();
+    let label = first.items.last().unwrap();
+    assert_eq!(label.kind, OverlayKind::TextRun);
+    assert_eq!(first.glyphs.iter().map(|g| g.index).collect::<Vec<_>>(), title.iter().copied().map(u32::from).collect::<Vec<_>>());
+
+    let i = Inputs { now: 2.0, progress: Some(0.8), ..i };
+    for _ in 0..4 {
+        copy_plan(&art, &title, Some(&Title), i, &mut timers, [1.0; 3]).unwrap();
+    }
+    assert_eq!(timers.sweep, 2.0);
+    let later = copy_plan(&art, &title, Some(&Title), Inputs { now: 3.0, ..i }, &mut timers, [1.0; 3]).unwrap();
+    assert_ne!(first.items[1].stage_uv, later.items[1].stage_uv, "the rings turn");
+    assert_ne!(first.items[4].stage_uv, later.items[4].stage_uv, "the sweep tracks the copy's progress");
+    assert_eq!(later.check(), Ok(()));
+}
