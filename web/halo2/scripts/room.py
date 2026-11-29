@@ -565,7 +565,8 @@ def shelf(M):
 
 
 def cases(M):
-    """Three games lying by the console, and Halo 2 leaning on the wall."""
+    """Three games lying by the console, and Halo 2 leaning on the wall, its
+    lid swung open on the spine and the DVD's tray inside."""
     for i in range(3):
         c = k.box("case_stack", (0.135, 0.015, 0.19), (1.14 + (i % 2) * 0.012, BENCH_TOP + 0.0075 + i * 0.0152, 0.24 - (i % 3) * 0.01), M["case_green"], bevel=0.002)
         c.rotation_euler = (0, 0, 1.9 + (i - 1) * 0.09)
@@ -574,19 +575,28 @@ def cases(M):
     g = k.group("halo2", at)
     g.rotation_euler = (-lean, 0, 0)
     body = k.box("case_body", (0.135, 0.19, 0.015), (0, 0.095, 0), M["case_green"], bevel=0.002, parent=g)
-    front = k.picture("case_cover", (0.129, 0.183), (0, 0.095, 0.0077), M["cover"], parent=g)
+    tray = k.box("case_tray", (0.121, 0.176, 0.004), (0, 0.095, 0.006), M["case_white"], bevel=0.002, parent=g)
+    # The lid, hinged on the spine (local -X), open against the wall's side.
+    hinge = k.group("case_hinge", (-0.0675, 0.095, 0.0077), parent=g)
+    hinge.rotation_euler = (0, -2.72, 0)
+    lid = k.box("case_lid", (0.131, 0.186, 0.003), (0.0655, 0, 0), M["case_green"], bevel=0.002, parent=hinge)
+    cover = k.picture("case_cover", (0.129, 0.183), (0.0655, 0, 0.0018), M["cover"], parent=hinge)
     tag(body, "case", 0.45)
-    tag(front, "case", 1.0)
+    tag(tray, "case", 0.8)
+    tag(lid, "case", 0.8)
+    tag(cover, "case", 1.0)
 
 
 def lead(M):
-    """A controller's lead from port one, off toward whoever is playing."""
+    """A controller's lead from port one, off toward whoever is playing. It
+    clears the bench: over the front edge, down in front of the doors, and
+    away along the floor."""
     x, y, z = LAYOUT["xbox"]["at"]
     a = LAYOUT["xbox"]["turn"]
     port = lambda lx, lz: (x + lx * math.cos(a) + lz * math.sin(a), y + 0.026, z - lx * math.sin(a) + lz * math.cos(a))
     p0, p1 = port(-0.118, 0.134), port(-0.118, 0.2)
-    pts = [p0, p1, (p1[0] + 0.02, BENCH_TOP + 0.012, 0.6), (p1[0] + 0.03, 0.3, 0.66), (p1[0] + 0.05, 0.03, 0.75),
-           (0.75, 0.02, 1.2), (0.5, 0.02, 1.6), (0.8, 0.02, 2.3), (0.7, 0.02, 3.8)]
+    pts = [p0, p1, (p1[0] + 0.03, BENCH_TOP + 0.025, 0.70), (p1[0] + 0.05, 0.25, 0.72),
+           (p1[0] + 0.05, 0.03, 0.70), (0.75, 0.02, 1.2), (0.5, 0.02, 1.6), (0.8, 0.02, 2.3), (0.7, 0.02, 3.8)]
     tag(k.tube("lead", pts, 0.0032, M["lead"]), "furn", 1.0)
 
 
