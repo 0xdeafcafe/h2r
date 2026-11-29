@@ -7,7 +7,7 @@
 //! | Step | Callees |
 //! |---|---|
 //! | alive `1794e0` | `badc0`, `baf80`, `1794a0`, `bab40`, `bad50`, `177260`, `177310`, `177610`, `3ddd0` |
-//! | cull `179730` | `3eb20`, `11c080`, `11c050`, `177610` |
+
 //! | delete `1774f0` | `177590`, `1771a0`, `1773a0`, `177460` (the free is the pool's) |
 //! | update `1792b0` | itself |
 //!
@@ -49,9 +49,13 @@ pub const RETIRE: Callee = callee(0x0017_7610, "effect_retire", &[EFFECTS, OBJEC
 /// `3ddd0(object)`: the object's render-state record (the render-private
 /// cache, not a store).
 pub const RENDER_STATE: Callee = callee(0x0003_ddd0, "render_state_record", &[OBJECTS], &[]);
-/// `3eb20` (`edx` the cluster): whether the cluster is visible.
+/// `3eb20` (`edx` the cluster): whether the cluster is visible. Not a
+/// callee of the row: `sim_effects::visibility::cluster_visible` answers
+/// it. The entry stays for the guest-entry cull (`sim_bridge::sim_effect_bodies`).
 pub const CLUSTER: Callee = callee(0x0003_eb20, "cluster_test", &[OBJECTS, EFFECTS], &[]);
 /// `11c080`, `11c050` (`eax` the effect's location): whether it was seen.
+/// Not callees of the row: `sim_effects::visibility::cluster_seen`; the
+/// entries stay for the guest-entry cull.
 pub const SEEN_B: Callee = callee(0x0011_c080, "seen_test_b", &[EFFECTS], &[]);
 pub const SEEN_A: Callee = callee(0x0011_c050, "seen_test_a", &[EFFECTS], &[]);
 /// `177590` (`esi` the handle): the delete's salt check.
@@ -82,9 +86,6 @@ pub const EFFECTS_ROW: WorldRow = WorldRow {
         STOP,
         RETIRE,
         RENDER_STATE,
-        CLUSTER,
-        SEEN_B,
-        SEEN_A,
         SALT_CHECK,
         RELEASE,
         UNLINK,

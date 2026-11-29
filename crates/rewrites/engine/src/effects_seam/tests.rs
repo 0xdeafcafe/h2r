@@ -23,6 +23,7 @@ const TIME: u32 = 0x0052_0000;
 const TAG_TABLE: u32 = 0x0053_0000;
 const TAG_DATA: u32 = 0x0053_1000;
 const TAGS: u32 = 0x004e_3b44;
+const VISIBILITY: u32 = 0x0054_0000;
 
 /// A guest with the stack and the game-time record, where the tick driver's
 /// tests put what they need of the effects phase.
@@ -47,6 +48,9 @@ fn row_guest() -> FakeGuest {
     g.map(TAGS & !0xfff, 0x1000).map(TAG_TABLE, 0x1000).map(TAG_DATA, 0x1000);
     // The default marker and colour, the split-screen pointer and the render-state cache: zero words.
     g.map(0x0046_8000, 0x1000).map(0x0051_0000, 0x1000).map(0x0050_9000, 0x1000);
+    // The cull's tests: no viewer cluster, and a visibility record (`[4e6948]`) with no bit set.
+    g.map(0x004b_9000, 0x1000).map(0x004e_6000, 0x1000).map(VISIBILITY, 0x3000);
+    g.put_u32(0x004e_6948, VISIBILITY);
     g.put_u32(TAGS, TAG_TABLE).put_u32(TAG_TABLE + 16 + 8, TAG_DATA).put_u32(TAG_DATA, 4);
     g
 }
@@ -143,7 +147,7 @@ fn targets(r: &Ran) -> Vec<u32> {
 fn row_15_is_a_world_row_declaring_its_callees() {
     let row = SYSTEMS.iter().find(|r| r.entry == EFFECTS).unwrap();
     assert!(!row.is_seam());
-    assert_eq!(row.callees().len(), 17);
+    assert_eq!(row.callees().len(), 14);
     for callee in row.callees() {
         let covered = row.reads.union(row.writes);
         assert!(callee.reads.union(callee.writes).iter().all(|s| covered.contains(s)), "{}", callee.name);
@@ -151,7 +155,7 @@ fn row_15_is_a_world_row_declaring_its_callees() {
     let mut entries: Vec<u32> = row.callees().iter().map(|c| c.entry).collect();
     entries.sort_unstable();
     entries.dedup();
-    assert_eq!(entries.len(), 17, "a callee is declared once");
+    assert_eq!(entries.len(), 14, "a callee is declared once");
     assert!(super::GUEST_CALLS.contains(&rows::UPDATE.entry));
 }
 
@@ -183,7 +187,9 @@ fn the_walk_calls_the_callees_in_retail_order() {
     want.extend(delete);
     want.push(rows::OBJECT_TEST.entry);
     want.extend(delete);
-    want.extend([rows::CLUSTER.entry, rows::SEEN_B.entry, rows::RETIRE.entry]);
+    // The cluster and seen tests are Rust: the hidden effect's cull goes
+    // straight to the end test.
+    want.push(rows::RETIRE.entry);
     assert_eq!(targets(&r), want);
     // The update gets the handle on the stack and in `ebx`, and the tick length.
     let update = &r.calls[0];

@@ -16,6 +16,8 @@
 //! - [`object`], [`sound`], [`character`], [`coln`], [`decal`], [`light`]:
 //!   each part's leaf calls and draws, as the switch's `obje`, `snd!`,
 //!   `char`, `coln`, `deca` and `ligh` arms make them.
+//! - [`visibility`]: the cull's cluster and seen tests over the render
+//!   side's globals.
 //! - [`random`]: the shared stream's two draws, run on the guest's x87
 //!   state with the recompiler's x87 helpers.
 //! - [`dispatch`]: what the switch's Rust entry does with each part.
@@ -42,6 +44,7 @@ pub mod rows;
 pub mod scene;
 pub mod sound;
 pub mod table;
+pub mod visibility;
 pub mod walk;
 
 pub use parts::{Part, PartClass};
