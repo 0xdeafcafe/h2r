@@ -42,7 +42,7 @@ const fn callee(entry: u32, name: &'static str) -> Callee {
 }
 
 /// Every guest function the row calls, in the order the phase first calls
-/// them. The CRT `fmod` reads and writes no store. The two callbacks of
+/// them. The CRT `fmod` is Rust ([`sim_players::seats::crt::fmod`]). The two callbacks of
 /// [`finish::CALLBACKS`] are handed to the guest, not called, and stay in
 /// [`super::GUEST_CALLS`].
 pub const CALLEES: &[Callee] = &[
@@ -55,7 +55,6 @@ pub const CALLEES: &[Callee] = &[
     callee(slot::TAG_EVENT, "fp_tag_event"),
     callee(DISPATCH_EVENTS, "fp_dispatch_events"),
     callee(finish::SLOT_EVENT, "fp_slot_event"),
-    Callee { entry: finish::FMOD, name: "fp_fmod", reads: StoreSet::EMPTY, writes: StoreSet::EMPTY },
     callee(finish::POSE, "fp_pose"),
 ];
 

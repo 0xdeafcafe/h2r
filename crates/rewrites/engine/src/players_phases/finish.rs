@@ -46,11 +46,12 @@
 //! word (`0x27f`: 53-bit precision, round to nearest, all masked; the tick
 //! sets it through `_controlfp`, docs/engine/sim-rewrite-tick.md); a float
 //! the guest spills through the x87 is `fld dword; fstp dword` ([`spill`]).
-//! The length `24590`, the range `259d0` and `fmod` `373b6a` answer in
-//! `st(0)` ([`Regs::st0`]); `fmod` takes both operands on the x87 stack
-//! ([`GuestCall::st`]).
+//! The length `24590` and the range `259d0` answer in `st(0)`
+//! ([`guest_layout::entry::Regs::st0`]). `fmod` `373b6a` is
+//! [`sim_players::seats::crt::fmod`], the CRT's dispatch over the operands'
+//! classes.
 
-use guest_layout::entry::{EntryError, GuestCall, Regs, f80_from_f32};
+use guest_layout::entry::{EntryError, GuestCall};
 use guest_layout::memory::{GuestMemory, MemFault};
 use guest_layout::points;
 use x87::abi::arith_op;
@@ -63,7 +64,8 @@ use crate::light_constants::{Error, Sse, X87};
 
 /// `16674e(user, slot)`, `ret 8`.
 pub const SLOT_EVENT: u32 = 0x0016_674e;
-/// `_CIfmod`: `st(1)` and `st(0)` in, the remainder in `st(0)`.
+/// `_CIfmod`, which the finish no longer calls ([`sim_players::seats::crt::fmod`]
+/// is its binary32 form); the entry the lifted oracle runs.
 pub const FMOD: u32 = points::CRT_FMOD.base;
 /// `16760c(user, slot)`, `ret 8`.
 pub const POSE: u32 = points::FIRST_PERSON_POSE_UPDATE.base;
@@ -108,7 +110,6 @@ pub const GUEST_CALLS: &[u32] = &[
     CALLBACKS[0],
     CALLBACKS[1],
     SLOT_EVENT,
-    FMOD,
     POSE,
 ];
 
@@ -158,15 +159,6 @@ fn spill(bits: u32) -> u32 {
     let mut x = X87::new(CW);
     fp("spill", x.fld(bits));
     fp("spill", x.fstp_m32())
-}
-
-fn st0(what: &str, r: &Regs) -> [u8; 10] {
-    r.st0
-        .unwrap_or_else(|| panic!("first-person finish: {what} left nothing in st(0)"))
-}
-
-fn f80(bits: u32) -> [u8; 10] {
-    f80_from_f32(f32::from_bits(bits))
 }
 
 /// A weapon object's tag data: `[[TAGS] + 16 * (tag & 0xffff) + 8]`.
@@ -441,13 +433,10 @@ async fn weapon_slot(cx: &impl Host, inner: u32, sse: &mut Sse, v: Slot) -> Resu
                 fp("phase", x.fstp_m32())
             };
             let value = Channel(channel).duration(cx, inner).await?;
-            let r = cx.call(call(FMOD).st(f80(phase)).st(f80(value))).await?;
+            let remainder = sim_players::seats::crt::fmod(phase, value);
             let scaled = {
                 let mut x = X87::new(CW);
-                fp(
-                    "fmod",
-                    X87::ok(x87::abi::ld_f80(&mut x.0, st0("fmod 373b6a", &r))),
-                );
+                fp("fmod", x.fld(remainder));
                 fp("fmod", x.fmul_m(word(cx, PHASE_SCALE)?));
                 fp("fmod", x.fstp_m32())
             };

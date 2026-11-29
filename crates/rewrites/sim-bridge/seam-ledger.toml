@@ -47,8 +47,8 @@
 # The seats' rows 26 to 29 are `World` rows (slice S1b): the screen shake and
 # the countdown requests declare no callee; the HUD, row 28, declares four
 # (`engine::players_phases::hud`) and first person, row 26, 10 that touch
-# stores and the CRT `fmod` that touches none (`engine::players_phases::row`),
-# each reading the players and the objects and writing the players and the
+# stores (`engine::players_phases::row`; its CRT `fmod` is Rust,
+# `sim_players::seats::crt`), each reading the players and the objects and writing the players and the
 # seats: 14 lines in each of the three. The checkpoint save's EVERY adds
 # the fifteenth seats line. The manager action lookup 0x1db170,
 # cache requests 0x1236f0 and 0x1237e0, and consumers called by the event
