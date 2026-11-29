@@ -53,12 +53,13 @@
 .dx-game-record dt::after { content: none; }
 .dx-games .dx-game-record dd { font-size: calc(var(--u) * 21); line-height: 1.1; }
 .dx-game-record-row { display: flex; align-items: center; justify-content: space-between; gap: calc(var(--u) * 16); }
-.dx-games .dx-game-stats {
+.dx-game-links { display: flex; flex: none; flex-wrap: wrap; gap: calc(var(--u) * 8); }
+.dx-games .dx-plate-body > .dx-game-links { margin-top: calc(var(--u) * 15); }
+.dx-games :is(.dx-game-stats, .dx-game-play) {
   flex: none; height: calc(var(--u) * 38); padding: 0 calc(var(--u) * 18);
   border-color: #9fbe66; color: #ddeeae; font-weight: 600; gap: calc(var(--u) * 18);
 }
-.dx-games .dx-plate-body > .dx-game-stats { margin-top: calc(var(--u) * 15); }
-.dx-games .dx-game-stats:is(:hover, :focus) { background: #d7ec83; color: #213814; outline: 1px solid #eaffad; }
+.dx-games :is(.dx-game-stats, .dx-game-play):is(:hover, :focus) { background: #d7ec83; color: #213814; outline: 1px solid #eaffad; }
 
 @media (max-aspect-ratio: 4/5) {
   .dx-games .dx-panel { left: calc(var(--u) * 10); top: calc(var(--u) * 62); width: calc(var(--u) * 380); height: calc(var(--u) * 169); }
@@ -70,7 +71,7 @@
   .dx-games .dx-rows { margin-right: calc(var(--u) * 84); }
   .dx-games .dx-plate { left: calc(var(--u) * 10); top: calc(var(--u) * 242); width: calc(var(--u) * 380); }
   .dx-games .dx-plate h2 { font-size: calc(var(--u) * 29); }
-  .dx-games .dx-game-stats { min-height: 40px; }
+  .dx-games :is(.dx-game-stats, .dx-game-play) { min-height: 40px; }
 }
 
 /* ---- the disc's own pictures (Games.tsx TITLE_IMAGE), drawn stand-ins without them ---- */
