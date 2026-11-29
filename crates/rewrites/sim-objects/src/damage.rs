@@ -147,6 +147,7 @@ pub mod cleanup;
 pub mod deplete;
 pub mod destroyed;
 pub mod leaves;
+pub mod report;
 pub mod shield;
 
 #[cfg(test)]
