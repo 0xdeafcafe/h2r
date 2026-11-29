@@ -359,6 +359,12 @@ pub mod method {
     pub const VIEW_SNAPSHOT: &str = "view.snapshot";
     pub const VIEW_STATS: &str = "view.stats";
     // Game type markers (docs/game/gametype-markers.md, "Agent API").
+    pub const TOOL_OPTIONS: &str = "tool.options";
+    pub const TOOL_NUDGE: &str = "tool.nudge";
+    pub const TOOL_DROP: &str = "tool.drop";
+    pub const TOOL_PLACE: &str = "tool.place";
+    pub const TOOL_READOUT: &str = "tool.readout";
+
     pub const MARKERS_LIST: &str = "markers.list";
     pub const MARKERS_RENDER: &str = "markers.render";
     pub const MARKERS_AREA_SET: &str = "markers.area.set";

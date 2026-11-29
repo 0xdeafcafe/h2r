@@ -1,0 +1,285 @@
+//! `tool.*`: the viewport's tool options over the invented map with a
+//! level of our own (it has no BSP): a flat floor at z = 0, or a ramp
+//! rising 30 degrees along +x.
+
+use scenario_edit::geometry::{self, Tri};
+
+use super::*;
+
+fn flat(z: f32) -> Vec<Tri> {
+    let c = |x: f32, y: f32| [x, y, z];
+    let n = [0.0, 0.0, 1.0];
+    vec![
+        Tri { p: [c(-100.0, -100.0), c(100.0, -100.0), c(100.0, 100.0)], n },
+        Tri { p: [c(-100.0, -100.0), c(100.0, 100.0), c(-100.0, 100.0)], n },
+    ]
+}
+
+fn ramp() -> Vec<Tri> {
+    let (s, c) = 30.0_f32.to_radians().sin_cos();
+    let (x, z) = (10.0 * c, 10.0 * s);
+    let n = [-s, 0.0, c];
+    vec![
+        Tri { p: [[0.0, -5.0, 0.0], [x, -5.0, z], [x, 5.0, z]], n },
+        Tri { p: [[0.0, -5.0, 0.0], [x, 5.0, z], [0.0, 5.0, 0.0]], n },
+    ]
+}
+
+/// The invented map over `world` (its blocks may grow, for the entries a
+/// test places), and the camera looking along +x.
+fn level(t: &Temp, world: Vec<Tri>) -> (Api, App) {
+    let mut app = app(t);
+    let api = Api::new();
+    app.dispatch(Action::SetAllowGrowth(true));
+    app.session.set_world_for_tests(world);
+    app.session.camera_mut().yaw = 0.0;
+    (api, app)
+}
+
+/// The first spawn point, selected.
+fn select_a_spawn(app: &mut App) -> geometry::Marker {
+    let marker = *app
+        .session
+        .markers()
+        .iter()
+        .find(|m| m.block == BlockKind::StartingLocations)
+        .expect("the invented map has spawn points");
+    app.session.select(Some((marker.block, marker.index)));
+    marker
+}
+
+fn vec3(v: &Value) -> [f32; 3] {
+    let a = v.as_array().unwrap_or_else(|| panic!("{v}"));
+    [0, 1, 2].map(|i| a[i].as_f64().unwrap() as f32)
+}
+
+fn near(a: [f32; 3], b: [f32; 3]) -> bool {
+    (0..3).all(|i| (a[i] - b[i]).abs() < 1e-3)
+}
+
+#[test]
+fn tool_options_read_set_and_refuse_a_bad_value_whole() {
+    let t = Temp::new("tool-options");
+    let (mut api, mut app) = level(&t, flat(0.0));
+    let o = call(&mut api, &mut app, m::TOOL_OPTIONS, Value::Null);
+    assert_eq!(o["gravity"], false);
+    assert_eq!(o["random"], json!({"yaw": false, "pitch": false, "roll": false}));
+    assert_eq!(o["readout"], true);
+
+    let o = call(
+        &mut api,
+        &mut app,
+        m::TOOL_OPTIONS,
+        json!({"nudge": 0.5, "angle_nudge": 15, "max_slope": 30, "gravity": true,
+               "snap_markers": true, "snap_normal": true, "random": {"roll": true}, "readout": false}),
+    );
+    assert_eq!((o["nudge"].as_f64(), o["angle_nudge"].as_f64(), o["max_slope"].as_f64()), (Some(0.5), Some(15.0), Some(30.0)));
+    assert_eq!(o["random"], json!({"yaw": false, "pitch": false, "roll": true}));
+    let set = app.tool_options;
+    assert!(set.gravity && set.snap_markers && set.snap_normal && !set.readout);
+
+    // A bad param changes nothing, even beside good ones.
+    for bad in [
+        json!({"nudge": 0}),
+        json!({"max_slope": 91}),
+        json!({"gravity": "yes"}),
+        json!({"random": {"yaw": 1}}),
+        json!({"random": true}),
+        json!({"nudge": 2, "angle_nudge": -1}),
+    ] {
+        assert_eq!(code_of(api.call(&mut app, m::TOOL_OPTIONS, bad)), code::INVALID_PARAMS);
+    }
+    assert_eq!(app.tool_options, set);
+}
+
+#[test]
+fn a_translate_nudge_moves_the_selection_along_the_heading_in_one_undo_step() {
+    let t = Temp::new("tool-nudge");
+    let (mut api, mut app) = level(&t, flat(0.0));
+    assert_eq!(code_of(api.call(&mut app, m::TOOL_NUDGE, json!({"key": "forward"}))), code::REFUSED);
+    let marker = select_a_spawn(&mut app);
+    call(&mut api, &mut app, m::TOOL_OPTIONS, json!({"nudge": 0.5}));
+
+    let r = call(&mut api, &mut app, m::TOOL_NUDGE, json!({"key": "forward"}));
+    let want = [marker.position[0] + 0.5, marker.position[1], marker.position[2]];
+    assert!(near(vec3(&r["position"]), want), "{r}");
+    assert!(near(app.session.selected_transform().unwrap().position, want));
+    let r = call(&mut api, &mut app, m::TOOL_NUDGE, json!({"key": "left"}));
+    let want = [want[0], want[1] + 0.5, want[2]];
+    assert!(near(vec3(&r["position"]), want), "{r}");
+    let r = call(&mut api, &mut app, m::TOOL_NUDGE, json!({"key": "up"}));
+    assert!((vec3(&r["position"])[2] - (marker.position[2] + 0.5)).abs() < 1e-3);
+
+    // Each press is one undo step.
+    app.dispatch(Action::Undo);
+    assert!((app.session.selected_transform().unwrap().position[2] - marker.position[2]).abs() < 1e-3);
+    assert_eq!(code_of(api.call(&mut app, m::TOOL_NUDGE, json!({"key": "sideways"}))), code::INVALID_PARAMS);
+}
+
+#[test]
+fn local_axes_nudge_along_the_placements_own_heading() {
+    let t = Temp::new("tool-nudge-local");
+    let (mut api, mut app) = level(&t, flat(0.0));
+    let marker = select_a_spawn(&mut app);
+    call(&mut api, &mut app, m::TOOL_OPTIONS, json!({"nudge": 1}));
+    let yaw = app.session.selected_transform().unwrap().ypr()[0];
+    let r = call(&mut api, &mut app, m::TOOL_NUDGE, json!({"key": "forward", "local": true}));
+    let want = [
+        marker.position[0] + yaw.cos(),
+        marker.position[1] + yaw.sin(),
+        marker.position[2],
+    ];
+    assert!(near(vec3(&r["position"]), want), "{r} want {want:?}");
+}
+
+#[test]
+fn an_angular_nudge_turns_the_selection_a_step() {
+    let t = Temp::new("tool-nudge-angle");
+    let (mut api, mut app) = level(&t, flat(0.0));
+    select_a_spawn(&mut app);
+    let before = app.session.selected_transform().unwrap().ypr()[0].to_degrees();
+    call(&mut api, &mut app, m::TOOL_OPTIONS, json!({"angle_nudge": 10}));
+    let r = call(&mut api, &mut app, m::TOOL_NUDGE, json!({"key": "yaw_left"}));
+    let yaw = r["ypr"][0].as_f64().unwrap() as f32;
+    assert!((yaw - (before + 10.0)).abs() < 1e-2, "{r}");
+    let stored = app.session.selected_transform().unwrap().ypr()[0].to_degrees();
+    assert!((stored - (before + 10.0)).abs() < 1e-2, "{stored}");
+}
+
+#[test]
+fn gravity_rests_a_nudge_on_the_ramp_and_the_slope_limit_refuses_it() {
+    let t = Temp::new("tool-nudge-gravity");
+    let (mut api, mut app) = level(&t, ramp());
+    select_a_spawn(&mut app);
+    let tan = 30.0_f32.to_radians().tan();
+    let on = [2.0, 0.0, 2.0 * tan];
+    app.dispatch(Action::GestureSet { position: on, ypr: app.session.selected_transform().unwrap().ypr() });
+    app.dispatch(Action::EndGesture);
+    call(&mut api, &mut app, m::TOOL_OPTIONS, json!({"nudge": 1, "gravity": true, "max_slope": 45}));
+    let r = call(&mut api, &mut app, m::TOOL_NUDGE, json!({"key": "forward"}));
+    assert!(near(vec3(&r["position"]), [3.0, 0.0, 3.0 * tan]), "{r}");
+
+    call(&mut api, &mut app, m::TOOL_OPTIONS, json!({"max_slope": 20}));
+    let before = app.session.selected_transform().unwrap().position;
+    assert_eq!(code_of(api.call(&mut app, m::TOOL_NUDGE, json!({"key": "forward"}))), code::REFUSED);
+    assert_eq!(app.session.selected_transform().unwrap().position, before);
+    // Up is no slope: it moves, gravity or not.
+    call(&mut api, &mut app, m::TOOL_NUDGE, json!({"key": "up"}));
+}
+
+#[test]
+fn drop_rests_the_selection_on_the_surface_below_it() {
+    let t = Temp::new("tool-drop");
+    let (mut api, mut app) = level(&t, flat(1.0));
+    select_a_spawn(&mut app);
+    let ypr = app.session.selected_transform().unwrap().ypr();
+    app.dispatch(Action::GestureSet { position: [3.0, 4.0, 9.0], ypr });
+    app.dispatch(Action::EndGesture);
+    let r = call(&mut api, &mut app, m::TOOL_DROP, Value::Null);
+    assert!(near(vec3(&r["position"]), [3.0, 4.0, 1.0]), "{r}");
+    assert!(r["slope"].as_f64().unwrap().abs() < 1e-3);
+    // Nothing below: refused.
+    app.session.set_world_for_tests(flat(20.0));
+    assert_eq!(code_of(api.call(&mut app, m::TOOL_DROP, Value::Null)), code::REFUSED);
+}
+
+#[test]
+fn place_follows_the_options_gravity_snap_to_markers_normal_and_random() {
+    let t = Temp::new("tool-place");
+    let (mut api, mut app) = level(&t, flat(0.0));
+    let count = |app: &App| app.session.scenario().unwrap().block(BlockKind::StartingLocations).len();
+    let n = count(&app);
+
+    // Off: the point is where it goes, and nothing turns it.
+    let r = call(&mut api, &mut app, m::TOOL_PLACE, json!({"block": "starting_locations", "at": [1, 2, 6]}));
+    assert!(near(vec3(&r["position"]), [1.0, 2.0, 6.0]), "{r}");
+    assert_eq!(r["turned"], false);
+    assert_eq!(count(&app), n + 1);
+    assert_eq!(app.session.selected(), Some((BlockKind::StartingLocations, n)));
+
+    // Gravity: it comes down to the floor.
+    call(&mut api, &mut app, m::TOOL_OPTIONS, json!({"gravity": true}));
+    let r = call(&mut api, &mut app, m::TOOL_PLACE, json!({"block": "starting_locations", "at": [1, 2, 6]}));
+    assert!(near(vec3(&r["position"]), [1.0, 2.0, 0.0]), "{r}");
+
+    // Snap to markers: a point near a marker goes onto it (over gravity).
+    call(&mut api, &mut app, m::TOOL_OPTIONS, json!({"snap_markers": true}));
+    let first = app.session.markers()[0].position;
+    let near_it = [first[0] + 0.3, first[1], first[2] + 0.2];
+    let marker = crate::viewport::placing::nearest_marker(app.session.markers(), near_it)
+        .expect("a marker is within the snap radius")
+        .position;
+    let r = call(&mut api, &mut app, m::TOOL_PLACE, json!({"block": "starting_locations", "at": near_it}));
+    assert!(near(vec3(&r["position"]), marker), "{r}");
+    // Too far: the point stays.
+    let far = [first[0] + 5.0, first[1], first[2] + 0.2];
+    let r = call(&mut api, &mut app, m::TOOL_PLACE, json!({"block": "starting_locations", "at": far}));
+    assert!(near(vec3(&r["position"]), [far[0], far[1], 0.0]) || near(vec3(&r["position"]), far), "{r}");
+}
+
+#[test]
+fn snap_to_normal_tilts_a_placement_onto_the_ramp() {
+    let t = Temp::new("tool-place-normal");
+    let (mut api, mut app) = level(&t, ramp());
+    call(&mut api, &mut app, m::TOOL_OPTIONS, json!({"snap_normal": true}));
+    let r = call(
+        &mut api,
+        &mut app,
+        m::TOOL_PLACE,
+        json!({"block": "starting_locations", "ray": {"origin": [3, 0, 9], "dir": [0, 0, -1]}}),
+    );
+    assert_eq!(r["turned"], true);
+    let ypr = vec3(&r["ypr"]).map(f32::to_radians);
+    let up = geometry::rotation(ypr)[2];
+    let (s, c) = 30.0_f32.to_radians().sin_cos();
+    assert!(near(up, [-s, 0.0, c]), "up {up:?}");
+    assert!((vec3(&r["position"])[2] - 3.0 * 30.0_f32.to_radians().tan()).abs() < 1e-3, "{r}");
+    // The ray must meet the level.
+    assert_eq!(
+        code_of(api.call(&mut app, m::TOOL_PLACE, json!({"block": "starting_locations", "ray": {"origin": [3, 0, 9], "dir": [0, 0, 1]}}))),
+        code::REFUSED
+    );
+    assert_eq!(code_of(api.call(&mut app, m::TOOL_PLACE, json!({"block": "starting_locations"}))), code::INVALID_PARAMS);
+}
+
+#[test]
+fn random_yaw_turns_a_new_entry_and_repeats_from_a_seed() {
+    let t = Temp::new("tool-place-random");
+    let (mut api, mut app) = level(&t, flat(0.0));
+    call(&mut api, &mut app, m::TOOL_OPTIONS, json!({"random": {"yaw": true}, "seed": 11}));
+    let place = |api: &mut Api, app: &mut App| {
+        call(api, app, m::TOOL_PLACE, json!({"block": "starting_locations", "at": [1, 1, 0]}))
+    };
+    let a = place(&mut api, &mut app);
+    assert_eq!(a["turned"], true);
+    let yaw = a["ypr"][0].as_f64().unwrap() as f32;
+    assert!((0.0..360.0).contains(&yaw) && yaw != 0.0, "{a}");
+    // Pitch and roll are off.
+    assert_eq!((a["ypr"][1].as_f64(), a["ypr"][2].as_f64()), (Some(0.0), Some(0.0)));
+    // The document holds the turn.
+    let stored = app.session.selected_transform().unwrap().ypr()[0].to_degrees();
+    assert!((stored - yaw).abs() < 1e-2, "{stored} {yaw}");
+    // The next draws another; the same seed draws the same.
+    let b = place(&mut api, &mut app);
+    assert_ne!(a["ypr"], b["ypr"]);
+    call(&mut api, &mut app, m::TOOL_OPTIONS, json!({"seed": 11}));
+    let c = place(&mut api, &mut app);
+    assert_eq!(a["ypr"], c["ypr"]);
+}
+
+#[test]
+fn the_readout_is_the_pointer_the_camera_and_the_speed() {
+    let t = Temp::new("tool-readout");
+    let (mut api, mut app) = level(&t, flat(0.0));
+    let r = call(&mut api, &mut app, m::TOOL_READOUT, Value::Null);
+    assert_eq!(r["pointer"], Value::Null);
+    assert!(near(vec3(&r["camera"]), app.session.camera().eye()));
+    assert_eq!(r["speed"].as_f64().unwrap() as f32, app.fly_speed());
+    app.tool_options.pointer = Some([1.0, 2.0, 3.0]);
+    let r = call(&mut api, &mut app, m::TOOL_READOUT, Value::Null);
+    assert_eq!(r["pointer"], json!([1.0, 2.0, 3.0]));
+    assert!(r["text"].as_str().unwrap().contains("pointer 1.00, 2.00, 3.00"), "{r}");
+    call(&mut api, &mut app, m::TOOL_OPTIONS, json!({"readout": false}));
+    let r = call(&mut api, &mut app, m::TOOL_READOUT, Value::Null);
+    assert_eq!(r["pointer"], Value::Null);
+}

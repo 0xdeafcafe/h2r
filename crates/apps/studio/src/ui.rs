@@ -17,6 +17,7 @@ pub(crate) use doc_header::crumbs as doc_header_crumbs;
 mod game_view;
 mod layout;
 mod toolbar;
+pub(crate) mod tool_options;
 pub(crate) mod inspector;
 mod layers;
 pub mod map_list;
@@ -555,6 +556,9 @@ impl Studio {
             }
             if ui.is_key_pressed(Key::Home) {
                 actions.push(Action::FrameAll);
+            }
+            if app.surface() == Surface::Scene && self.viewport.hovered() {
+                tool_options::nudge_keys(ui, app, self.viewport.local, actions);
             }
         }
     }
@@ -1267,6 +1271,7 @@ impl Studio {
                     toolbar::draw(ui, app, viewport, actions, &mut self.hint);
                     viewport.draw(ui, app, gpu, actions);
                     play.overlay(ui, app, viewport.shown().map(|(r, _)| r));
+                    tool_options::footer(ui, app, viewport.shown().map(|(r, _)| r));
                     if viewport.hovered() || viewport.looking() {
                         self.hint = Some(viewport.tool_hint().unwrap_or_else(|| {
                             "RMB look and fly · Alt+LMB orbit · MMB pan · Wheel dolly".into()

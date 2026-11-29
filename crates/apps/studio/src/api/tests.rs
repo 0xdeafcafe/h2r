@@ -14,6 +14,7 @@ use crate::app::{Action, PlaylistEdit, Selection};
 
 mod anim_save_tests;
 mod bitmaps_tests;
+mod tool_options_tests;
 mod blockout_tests;
 mod game_tests;
 mod stage_tests;
@@ -189,6 +190,24 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         // The layout runs between the two teams' CTF flag stands, which the
         // invented map has none of: the line map has them.
         m::SIEGE_LAYOUT => siege_tests::line_map(api, app, t),
+        // A level to nudge over and drop onto, a spawn point selected and
+        // room to place another.
+        m::TOOL_NUDGE | m::TOOL_DROP | m::TOOL_PLACE => {
+            app.dispatch(Action::SetAllowGrowth(true));
+            let at = |x: f32, y: f32| [x, y, 0.0];
+            let n = [0.0, 0.0, 1.0];
+            app.session.set_world_for_tests(vec![
+                scenario_edit::geometry::Tri { p: [at(-1e3, -1e3), at(1e3, -1e3), at(1e3, 1e3)], n },
+                scenario_edit::geometry::Tri { p: [at(-1e3, -1e3), at(1e3, 1e3), at(-1e3, 1e3)], n },
+            ]);
+            let marker = *app
+                .session
+                .markers()
+                .iter()
+                .find(|m| m.block == BlockKind::StartingLocations)
+                .expect("a spawn point");
+            app.session.select(Some((marker.block, marker.index)));
+        }
         m::SCENARIO_ADD | m::SCENARIO_DUPLICATE | m::TAG_BLOCK_ADD | m::TAG_BLOCK_DUPLICATE => {
             // Every block of the invented map is full (the editor does
             // not grow blocks): make room in the starting locations, which

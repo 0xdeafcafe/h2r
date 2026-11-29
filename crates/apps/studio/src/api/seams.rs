@@ -186,6 +186,9 @@ pub fn register(api: &mut Api) {
     // markers.*: the open map's game type markers listed, and the marker
     // shapes rendered on a grid with no map.
     api.register(Box::new(super::markers::Markers::default()));
+    // tool.*: the viewport's tool options (nudge, gravity, snaps, random
+    // turns), a nudge, a drop and a placement with them, and the readout.
+    api.register(Box::new(super::tool_options::Tools));
     // blockout.*: a block-out definition drawn with its dev plates, the
     // contact sheet of every shape, and a definition described.
     api.register(Box::new(super::blockout::Blockout::default()));

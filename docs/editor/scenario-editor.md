@@ -327,6 +327,33 @@ The BSP walk repeats `cli::live_geometry::bsp_triangles` in a few lines
 (the CLI crate is a binary with many dependencies). Object models come
 from `tags::object` (editor.md, "What the viewport shows").
 
+### Tool options
+
+The Level viewport carries Sapien's tool options. One set, held by the
+app (`App::tool_options`, `viewport/placing.rs`), is read by the pointer
+(`viewport/tools.rs`), the nudge keys (`ui/tool_options.rs`) and the
+`tool.*` methods ([agent API](agent-api-methods.md)), and the Game panel's
+picture places through the same code as the viewport.
+
+| Option | Default | Effect |
+| --- | --- | --- |
+| Nudge | 0.1 | World units one arrow, PgUp or PgDn press moves the selection |
+| Angular nudge | 5 | Degrees one Shift press turns it |
+| Gravity | off | A new or nudged entry rests on the first surface below it |
+| Max nudge slope | 45 | With gravity, a nudge onto a steeper surface (degrees from flat) is refused |
+| Snap to markers | off | A new entry within 1 unit of a placement's marker goes onto it, over gravity |
+| Snap to normal | off | A new entry's pitch and roll tilt its up to the surface's normal; walls and ceilings leave it upright |
+| Random yaw, pitch, roll | off | A new entry is turned by chance: yaw a full circle, pitch and roll within 15 degrees; `seed` repeats a run |
+| Readout | on | The footer shows where the cursor meets the level, the camera and its speed |
+
+| Keys | Move | With Shift |
+| --- | --- | --- |
+| Up, Down | Forward, back | Pitch up, down |
+| Left, Right | Left, right | Yaw left, right |
+| PgUp, PgDn | Up, down | Roll right, left |
+
+A nudge or a placement with an option that turns it is one undo step.
+
 ## 5. How a patched map reaches the game
 
 ### In the edit target (the default)
