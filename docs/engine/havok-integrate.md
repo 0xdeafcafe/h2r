@@ -1,6 +1,6 @@
 # The Havok integrate phase: deactivation and the island integrate
 
-Status: Partly built. The integrate phase `0x0030fef0` and its two listener walks are Rust stages in the Havok shell (`engine::havok_shell`, `Stage::Int*`), calling out to the deactivation test `0x00316b30`, the island integrate `0x00316a20` and the bookkeeping entries below; the test and the integrate run as answering arms on the paths below; the paths they decline, the runs and lanes across islands and the worker solves are not built. The phase has no arm and no hook: `sim_havok::integrate_phase` is the model the shell's stages are checked against.
+Status: Partly built. The integrate phase `0x0030fef0` and its two listener walks are Rust stages in the Havok shell (`engine::havok_shell`, `Stage::Int*`), with the island bookkeeping below inline and callouts to the deactivation test `0x00316b30`, the island integrate `0x00316a20` and the split pass `0x0030e720`; the test and the integrate run as answering arms on the paths below; the paths they decline, the runs and lanes across islands and the worker solves are not built. The phase has no arm and no hook: `sim_havok::integrate_phase` is the model the shell's stages are checked against.
 Code: `crates/rewrites/sim-havok/src/{integrate_phase,deactivation,island_integrate}.rs` (the models), `crates/rewrites/engine/src/sim_physics/{deactivation,island_integrate,answer}.rs` (the arms' captures), `crates/rewrites/engine/src/sim_physics/parity.rs` (the arms). Tests: `crates/rewrites/engine/tests/sim_havok_differential.rs` and the models' unit tests. The bookkeeping is `crates/rewrites/sim-havok/src/island_ops.rs`.
 Always installed: the physics entries have no switch.
 
@@ -97,28 +97,37 @@ dispatcher, so their arms answer inside the phase.
 
 ## Island bookkeeping
 
-`sim_havok::island_ops` runs the calls the phase makes around its island
-loop, on the phase's journal. Arrays are Havok's (data, count, capacity);
-an append grows a full array through `0x002d91d0` and the allocator model
-(`sim_havok::mem`). **E**
+`sim_havok::island_ops` models the calls the phase makes around its island
+loop, on the phase's journal. The shell runs the islands to deactivate first
+`0x0030ce20`, the deactivation `0x0030cc60` with its listener walk
+`0x00318620`, and the release `0x0030d400` with `0x0030d320` and
+`0x0030d390` as stages (`Stage::Deact*`, `Stage::PackArray`), over the
+callouts `ArrayGrow` (`0x002d91d0`, an append to a full array), `ArrayReserve`
+(`0x002d9160`, a packed array whose kept count passes its capacity),
+`Listener1` (a deactivation listener's virtual), `Special` and `Destroy`;
+nothing is declined to the lifted entries. Halo's own call of `0x0030cc60`
+(`0x001c50c0`) still reaches the lifted function. Arrays are Havok's (data,
+count, capacity). `havok_shell_matches_lifted` runs the lifted entries beside
+the stages with those callouts stubbed. **E**
 
 | Call | Does |
 |---|---|
 | `0x0030ce20` (`W+0x10c`) | per pending object `o`: when `[o+0x44]` is an island with `+0x29` set, `0x0030cc60`; then `o`'s reference count (word `+6`) down |
 | `0x0030cc60(W, I)` | `I` appended to the inactive array `W+0x14`; the last active island (`W+8`, count `W+0xc`) takes `I`'s slot and its `+0x24` index; the count down; `I+0x24` the inactive count less one, `I+0x29` = 0; `0x00318620` |
-| `0x00318620(W, I)` | the listeners `W+0x78` (count `W+0x7c`), then each entity's `+0x70` (count `+0x74`), last first, `vt[+8](I)`; null slots dropped |
+| `0x00318620(W, I)` | the listeners `W+0x78` (count `W+0x7c`), last first, `vt[+8](I)`, null slots dropped; then each of `I`'s entities (`I+0x3c`, count `I+0x40`): its `+0x70` listeners (count `+0x74`), last first, `vt[+4](entity)`, null slots dropped |
 | `0x00318830`, `0x00318700` | the same walk over `W+0x9c` (count `W+0xa0`) and `W+0x84` (count `W+0x88`), `vt[+4]`; `0x00318700` then calls `W+0xc0` when set |
 | `0x0030e720`, no entity | `[W+8][i]` takes the last island, whose `+0x24` becomes `i`; `W+0xc` down; `vt[0](1)` (`0x00317fe0`): `0x00317280` frees the owned arrays of `I` (`+0x94`, `+0x88`, `+0x7c`, `+0x70`, `+0x60`, `+0x54`, `+0x44`, class `0x12`), then `I` itself (size word `+4`, class `0x2d`) |
-| `0x0030d400(e)`, `W+0x114` | `e`'s arrays at `+0x7c`, `+0x88` and `+0x94` packed to the front, nulls dropped, counts down; then `e`'s reference count down |
+| `0x0030d400(e)`, `W+0x114` | `e`'s arrays at `+0x7c`, `+0x88` and `+0x94` packed to the front, nulls dropped, counts down (an array whose kept count passes its capacity first calls `0x002d9160(array, max(2 * capacity, kept), 4)`); then the phase lowers `e`'s reference count |
 
 The walks drop null slots from the last (a null entry shifts those above it
-down and lowers the count). A walk that finds a listener declines the phase
-(`listener`, or `deactivate` inside `0x0030cc60`). A reference count that
-reaches zero declines it (`pending`). The pending merges, the entity and
+down and lowers the count). In the model a walk that finds a listener
+declines the phase (`listener`, or `deactivate` inside `0x0030cc60`), and a
+reference count that reaches zero declines it (`pending`); the stages call
+the listener and the destructor instead. The pending merges, the entity and
 constraint removals (their `W+0x12c` lock is clear when `0x0030fc30` and
 `0x0030cda0` run, so they take the removal path through `0x0030e140`,
 `0x0030e2c0` and the collision agents) and the split of an island with
-entities (`0x0030e720`'s union search and island creation) stay the guest's.
+entities (`0x0030e720`'s union search and island creation) are callouts.
 
 ## The deactivation test
 
