@@ -11,6 +11,7 @@
 //! Needs the user's XBE (`H2_XBE`, or `disc/default.xbe`); skipped without it.
 #![cfg(feature = "differential")]
 
+use lifted::Code;
 use engine::envelope::{NETWORK, RUN_ENABLED, SESSION, TIME};
 use engine::record_callees as port;
 use engine::record_close as close;

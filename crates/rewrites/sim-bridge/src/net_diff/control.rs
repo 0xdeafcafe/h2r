@@ -397,8 +397,10 @@ fn the_gather_matches_the_lifted_one() {
             let esp = cpu.gpr[4];
             let slot = word(ram, esp + 4) as usize;
             let (f, limit) = answers[slot];
-            put_u32(ram, word(ram, esp + 12), f.to_bits());
-            put_u32(ram, word(ram, esp + 16), limit as u32);
+            let to = word(ram, esp + 12);
+            put_u32(ram, to, f.to_bits());
+            let to = word(ram, esp + 16);
+            put_u32(ram, to, limit as u32);
             cpu.gpr[0] = 1;
             ret(cpu, ram, 16);
         };
@@ -484,11 +486,13 @@ fn the_slot_reader_matches_the_lifted_one() {
             assert_eq!(word(&mut ram, at + 0x40) as u16 != 0, g.control.is_some(), "case {case} entry {i}: control present");
             assert_eq!(word(&mut ram, at + 0x48) as u16 != 0, g.state.is_some(), "case {case} entry {i}: state present");
             if let Some(want) = g.control {
-                let got = read_control_ram(&mut ram, word(&mut ram, at + 0x44));
+                let at_rec = word(&mut ram, at + 0x44);
+                let got = read_control_ram(&mut ram, at_rec);
                 assert_eq!(got, want, "case {case} entry {i}: control");
             }
             if let Some(want) = g.state {
-                let got = read_state_ram(&mut ram, word(&mut ram, at + 0x4c));
+                let at_rec = word(&mut ram, at + 0x4c);
+                let got = read_state_ram(&mut ram, at_rec);
                 assert!(same_state(&got, &want), "case {case} entry {i}: state");
             }
         }

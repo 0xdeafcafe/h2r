@@ -190,6 +190,54 @@ workspace_test(
 )
 
 workspace_test(
+    name = "ssr",
+    crate = "ssr",
+    crate_root = "crates/formats/shaders/tests/ssr.rs",
+    description = "Xbox (NV2A) vertex microcode and register-combiner translation to WGSL",
+    features = [],
+    manifest = "crates/formats/shaders",
+    package = "shaders",
+    tree = ":test-tree",
+    version = "0.1.0",
+    deps = [
+        "//crates/platform/gfx:gfx",
+        "//third-party/rust:bytemuck",
+        "//third-party/rust:naga",
+        "//third-party/rust:pollster",
+        "//third-party/rust:serde",
+        "//third-party/rust:serde_json",
+        "//third-party/rust:sha2-0_10",
+        "//third-party/rust:thiserror",
+        "//third-party/rust:wgpu",
+        ":shaders",
+    ],
+)
+
+workspace_test(
+    name = "sun",
+    crate = "sun",
+    crate_root = "crates/formats/shaders/tests/sun.rs",
+    description = "Xbox (NV2A) vertex microcode and register-combiner translation to WGSL",
+    features = [],
+    manifest = "crates/formats/shaders",
+    package = "shaders",
+    tree = ":test-tree",
+    version = "0.1.0",
+    deps = [
+        "//crates/platform/gfx:gfx",
+        "//third-party/rust:bytemuck",
+        "//third-party/rust:naga",
+        "//third-party/rust:pollster",
+        "//third-party/rust:serde",
+        "//third-party/rust:serde_json",
+        "//third-party/rust:sha2-0_10",
+        "//third-party/rust:thiserror",
+        "//third-party/rust:wgpu",
+        ":shaders",
+    ],
+)
+
+workspace_test(
     name = "uniform_bytes",
     crate = "uniform_bytes",
     crate_root = "crates/formats/shaders/tests/uniform_bytes.rs",
