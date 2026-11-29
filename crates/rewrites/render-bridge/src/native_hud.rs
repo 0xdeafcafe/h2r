@@ -8,12 +8,13 @@ pub mod fade;
 pub mod hud_inputs;
 pub mod hud_overlay;
 pub mod kept;
+pub mod loading;
 pub mod modal_blur;
 mod screen_draw;
 pub mod seam;
 pub mod sensor;
 pub mod strings;
-pub(crate) mod ui;
+mod ui;
 pub mod ui_overlay;
 pub mod walk;
 

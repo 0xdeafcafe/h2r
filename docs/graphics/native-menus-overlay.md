@@ -144,7 +144,7 @@ Each of these draws is taken at its producer ([native-ui-producers.md](native-ui
 |---|---|
 | Fade `0x00040890` | Its mode `[0x00485870]` (0 draws nothing) picks one of six cases through the table at `0x00040dc0`. The colour at `0x00485878` and its complement, each times the fraction at `0x00485874`, are packed (`0x00131e50`). Mode 1 blends one with one minus source alpha, added. Mode 2 is one with one, reverse-subtracted. Modes 3 to 5 are one minus the destination colour with one minus the constant colour, by maximum, minimum and addition, the packed colour as `BLENDCOLOR`. Mode 6 is one with one minus the constant colour, added, the packed complement as `BLENDCOLOR`. Each case writes its combiner words into the PSDEF at `0x00484f68` before the fan at `0x00040d86`. The overlay item carries the constant (`OverlayItem::blend_constant`), which the pass sets per batch (`fade_quads`). A proven mode is made in Rust instead ([The fade in Rust](#the-fade-in-rust)) |
 | Bars `0x00052ce7`, in `0x00052040` | Menu fade rectangles, cinematic and progress bars and split-screen dividers. A record with no image writes no combiner (`0x00052857` skips to the upload), so the PSDEF at `0x00484f68` is the one the last record with an image wrote; the snapshot at the draw holds that definition, so the bar inherits it as the game's does (`bar_quads`). A fan, quad list or polygon is taken as drawn, a strip with its corners put round the quad (`hud_overlay::corner_order`, [retire-d3d-menus.md](retire-d3d-menus.md#bars)) |
-| Loading screen `0x000289e0` | Its background and sweep bitmaps at `0x0002ae60` and its spinner at `0x0002a1f4`, each with its bound bitmap (`loading_quads`). The retail draw is 2D only: its callees (`0x00029b00`, `0x0002a2f0`, `0x0002a8d0`, `0x00034420`) are bitmap and text fans, and it reads no BSP, camera path or world state, so there is no level flythrough to draw |
+| Loading screen `0x000289e0` | Made in Rust ([The loading screen in Rust](#the-loading-screen-in-rust)); the guest body never runs. The retail draw is 2D only: its callees (`0x00029b00`, `0x0002a2f0`, `0x0002a8d0`, `0x00034420`) are bitmap and text fans, and it reads no BSP, camera path or world state, so there is no level flythrough to draw |
 
 The typed `UiDraw::Fade`, `Rect` and `Bitmap` of `scene_extract::ui` are not filled from these draws: a fade's combiner is not one of the overlay's fixed ones.
 
@@ -168,6 +168,21 @@ The cut makes no render-state, texture, program or draw call. The device and the
 The fill covers the view clipped to the target. A view that is empty, flipped or off the target covers no pixel: the PSDEF is still written and no item is drawn.
 
 A fade the cut cannot make panics as `fade: <cause>`: `mode` past 6 (the body's jump through `0x00040dc0` has no bound, so the game would run the padding after the table), `no scene being built`, `target 0's size`, `unread`, `return`, `PSDEF unwritable`, `append`.
+
+### The loading screen in Rust
+
+The campaign loading screen is drawn from the outside view, not from a widget: while the loading byte `[0x004670cd]` is set (`0x00028980` sets it with `[0x004670cc]`) `one_frame::menu::outside` calls `native_hud::loading::draw` under the screen's own widgets. The guest's `0x000289e0` and its callees never run. `draw` reads the state words, steps Rust's timers (`loading::Timers`: the smoothed share and the sweep's start stamp, reset on the first frame, when `[0x004670cc]` is set) and places one overlay pass over the 640 by 480 canvas.
+
+| Step | Detail |
+|---|---|
+| Share | The float `[0x004670d0]` points at, clamped to 0..1; else the time since `[0x004670d8]` over `[0x004670e0]`; else 0. The clock is `[0x00510c54]` (`0x00146630`) |
+| Fade-in factor `f` | `0x000288e0`: the state keeps 0.92 of itself and takes 0.08 of the share; 1 at a share of 0.999. The sweep starts, stamped with the clock, at the first `f` past 0.15 |
+| Row phase | `0x00028d30`, per row 0..2: `(e / d)^2` until `e = d`, then `1 + 2 (e - d) / d`; `e` the time since the stamp, `d = 1.1 (stamp - open) + 0.5 row`; `2e` when `d` is not past 0; 0 before the stamp |
+| Factors | `keep = 1 - f^2`; `blue = 1 - 0.66 (1 - (2f - 1)^2)^2`; `dim = f^3 - 0.25`; `slide = 640 (1 - f)` |
+| Draws, in the guest's order | the background (screen record `+0x1c`, image 0, tinted by the floats at `[[0x004686cc] + 4]`); three rings (`+0x24`, images 0 and 1, centred, size `0.72 / (1 - 0.7 f) / (1 + 2 row f)` times image 0, each stage turned by its angle, `0.419 phase (row + 1) 1.1` and `-0.628 phase (row + 1) 1.1`, alpha `keep` times 0.204 and 0.267); the sweep (`+0x24` image 0, source window slid right by `slide`, multiplied into the frame); the logo (`+0x3c`, centred, 14 up, alpha `keep`); five bands (`+0x44`, image `n` across the canvas, offsets and speeds `loading::BANDS`, scrolling with the clock) |
+| End | With no progress float and `f` at 1 the six state words from `0x004670cc` are zeroed (`loading::finish`), as `0x00029008` does, and the frame clears to its own colour again |
+
+Each item is one quad with the PSDEF words its guest call writes (`sprite_words`, `ring_words`, `logo_words`, `strip_words`), so the renderer's pixel-shader path draws what the Xbox combiners did (the sweep's words are the definition `loading_screen_sweep_adds_blue_to_a_grey_texel` proves). The guest draws the background, rings and sweep into an offscreen target and composites it with the fans at `0x00034420` (setups `0x00029080`, `0x000296c0`, `0x00029370`); those fans are not ported, and the items draw straight over the frame in the guest's call order. A bitmap the screen record does not name, or that is not loaded, is a named gap (`loading: the <name> bitmap is not loaded`): its draws are nothing.
 
 ## Model views
 
