@@ -73,6 +73,10 @@ impl PartRange {
 
 struct ModelCoverage {
     display_parts: HashMap<u16, Vec<(u8, u32)>>,
+    /// Whether each drawn part (section, part) is a triangle list; a
+    /// strip otherwise. one_frame's layer items take their topology from
+    /// it (`native_objects_glue/frame.rs`).
+    triangle_lists: HashMap<(u16, u8), bool>,
     node_maps: Vec<Vec<u8>>,
     nodes: usize,
     assets: Arc<palette::GpuAssets>,
@@ -1692,8 +1696,15 @@ fn load_model(o: &mut Opened, mode: TagId) -> Result<(CpuModel, ModelCoverage, R
             display_parts.insert(section, keys);
         }
     }
+    let triangle_lists = geo.sections.iter().enumerate().flat_map(|(section, s)| {
+        s.geometry.parts.iter().enumerate().filter(|(_, p)| p.is_drawn()).filter_map(move |(part, p)| {
+            Some(((u16::try_from(section).ok()?, u8::try_from(part).ok()?), p.is_triangle_list()))
+        })
+    }).collect();
     let node_maps = geo.sections.iter().map(|section| section.node_map.clone()).collect();
-    let cover = ModelCoverage { display_parts, node_maps, nodes: geo.nodes.len(), assets, all_parts, ranges };
+    let cover = ModelCoverage {
+        display_parts, triangle_lists, node_maps, nodes: geo.nodes.len(), assets, all_parts, ranges,
+    };
     let cpu = CpuModel { lit, normalization: o.normalization.clone().flatten() };
     Ok((cpu, cover, geo))
 }

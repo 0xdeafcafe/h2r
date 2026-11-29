@@ -1,31 +1,123 @@
-//! Opaque object instances from the view's visibility gather.
+//! Object instances from the view's visibility gather, each part in the
+//! layers its item names (docs/graphics/native-objects.md, "The layers a
+//! part draws in"): layer 3 in the opaque pass, layers 1, 8, 20 and 7 as
+//! object stages of the native layers (`native_layers_glue`), and the
+//! sorted list's layer 15 queued for slot 9, where it draws in one order
+//! with the structure's.
 use super::*;
-use frame_scene::{InstanceInput, ItemKey, SceneBuilder};
-use gfx::state::{CompareFunc, CullMode, DepthBufferMode, FillMode, FrontFace, RenderStateType as R};
+use frame_scene::{
+    InstanceInput, ItemKey, LayerItem, LayerOwner, LayerPass, Lighting, SceneBuilder,
+};
+use gfx::state::{
+    CompareFunc, CullMode, DepthBufferMode, FillMode, FrontFace, RenderStateType as R,
+};
+use native_render::layer_sort::SortKey;
+use native_render::object_program_gpu::ObjectLayerEntry;
+use render_bridge::native_scene_lists::DisplayPart;
 
 /// The opaque pass opens with depth writes and clockwise culling. The
 /// mounted material supplies each part's overrides when planning the draw.
 pub(crate) fn opaque_states() -> EntryStates {
-    EntryStates::read(|state| Some(match state {
-        R::ZEnable => DepthBufferMode::W.xbox_value(),
-        R::ZFunc => CompareFunc::LessEqual.xbox_value(),
-        R::ZWriteEnable | R::SrcBlend => 1,
-        R::ColorWriteEnable => 0x0101_0101,
-        R::CullMode => CullMode::Cw.xbox_value(),
-        R::FrontFace => FrontFace::Cw.xbox_value(),
-        R::FillMode | R::BackFillMode => FillMode::Solid.xbox_value(),
-        R::AlphaFunc | R::StencilFunc => CompareFunc::Always.xbox_value(),
-        R::StencilFail | R::StencilZFail | R::StencilPass => 0x1e00,
-        R::StencilMask | R::StencilWriteMask => 0xff,
-        R::BlendOp => 0x8006,
-        _ => 0,
-    }))
+    EntryStates::read(|state| {
+        Some(match state {
+            R::ZEnable => DepthBufferMode::W.xbox_value(),
+            R::ZFunc => CompareFunc::LessEqual.xbox_value(),
+            R::ZWriteEnable | R::SrcBlend => 1,
+            R::ColorWriteEnable => 0x0101_0101,
+            R::CullMode => CullMode::Cw.xbox_value(),
+            R::FrontFace => FrontFace::Cw.xbox_value(),
+            R::FillMode | R::BackFillMode => FillMode::Solid.xbox_value(),
+            R::AlphaFunc | R::StencilFunc => CompareFunc::Always.xbox_value(),
+            R::StencilFail | R::StencilZFail | R::StencilPass => 0x1e00,
+            R::StencilMask | R::StencilWriteMask => 0xff,
+            R::BlendOp => 0x8006,
+            _ => 0,
+        })
+    })
+}
+
+/// The sorted list's layer: a part with it takes an entry, drawn in slot 9.
+pub(crate) const SORTED_LAYER: u8 = 15;
+
+/// The layers besides 3 an object part draws in under one_frame, in the
+/// order their stages are pushed: 1 before layer 3 (it fills the
+/// accumulation target layer 3 samples), then 8, 20 and 7 as the
+/// structure's (`scene_step`), then the sorted list.
+pub(crate) const ITEM_LAYERS: [u8; 5] = [1, 8, 20, 7, SORTED_LAYER];
+
+/// Where one_frame draws layer `layer` of an object part.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Placed {
+    /// Layer 3: the opaque pass ([`ObjectsPass`]).
+    Opaque,
+    /// One of [`ITEM_LAYERS`]: an item of the view's object stage of
+    /// that layer (the sorted list's in slot 9).
+    Item,
+}
+
+/// Where layer `layer` of an object part draws; `None` for one one_frame
+/// has no object stage for, which stops the frame by name.
+pub(crate) fn placed(layer: u8) -> Option<Placed> {
+    match layer {
+        3 => Some(Placed::Opaque),
+        l if ITEM_LAYERS.contains(&l) => Some(Placed::Item),
+        _ => None,
+    }
+}
+
+/// The layers of an item's layer word (`0x0001bf50`'s level row `+2`),
+/// lowest first.
+pub(crate) fn layer_bits(layers: u32) -> impl Iterator<Item = u8> {
+    (0..32u8).filter(move |&n| layers & (1 << n) != 0)
+}
+
+/// The level a part's layer `layer` items draw at: the item's, except
+/// the sorted list's, whose handler `0x00040f60` draws the template's
+/// level 0 passes of layer 15 (`[template+0x5c]+4`, its first row,
+/// `0x00040fbe`..`0x00040fd6`).
+pub(crate) fn item_level(layer: u8, level: u8) -> u8 {
+    if layer == SORTED_LAYER { 0 } else { level }
+}
+
+/// One part's item of a layer besides 3.
+struct Candidate<'a> {
+    layer: u8,
+    handle: u32,
+    model: u32,
+    key: ItemKey,
+    level: u8,
+    lighting: Option<Lighting>,
+    flags: PartFlags,
+    rows: &'a [frame_scene::Row],
+    sorted: Option<SortKey>,
+}
+
+/// The sorted list's key of an object part's entry (`first_person_items::SortedKey`).
+fn sort_key(handle: u32, model: u32, part: &DisplayPart) -> SortKey {
+    let key = part.sorted.unwrap_or_else(|| {
+        panic!("one_frame: object {handle:#x} model {model:#x} part {} with layer 15 has no sorted entry", part.part)
+    });
+    SortKey {
+        class: key.class as i32,
+        depth: key.depth,
+        tie: 0,
+        plane: None,
+        position: key.centre,
+    }
 }
 
 impl Glue {
-    pub(super) fn draw_frame_objects(&self, mem: &dyn GuestMemory, handles: &[u32], lod: render_bridge::native_scene_lists::LodDetail, builder: &mut SceneBuilder) {
+    pub(super) fn draw_frame_objects(
+        &self,
+        mem: &dyn GuestMemory,
+        handles: &[u32],
+        lod: render_bridge::native_scene_lists::LodDetail,
+        builder: &mut SceneBuilder,
+    ) {
         let owner = mem.u32(0x004c_1bd0).expect("one_frame: first-person owner");
-        let drawn: Vec<u32> = handles.iter().copied()
+        let drawn: Vec<u32> = handles
+            .iter()
+            .copied()
             .filter(|&handle| handle != owner && crate::forge_controls::parked() != Some(handle))
             .collect();
         if drawn.is_empty() {
@@ -37,86 +129,392 @@ impl Glue {
             let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
             // No load of this map: its name did not read, or a map change
             // raced the ask (`Glue::load`), and the next frame's ask starts it.
-            let Some(state) = state.as_ref().filter(|s| s.generation == native_map_work::generation()) else {
+            let Some(state) = state
+                .as_ref()
+                .filter(|s| s.generation == native_map_work::generation())
+            else {
                 return;
             };
             // MapState and its loader are the job token's only owners.
             // Publication becomes visible on the following frame.
             if state.published.is_none() && Arc::strong_count(&state.job) == 1 {
-                panic!("one_frame: object loader for {} finished without resident models", state.name);
+                panic!(
+                    "one_frame: object loader for {} finished without resident models",
+                    state.name
+                );
             }
             state.check_held_back("object models");
             return;
         };
         self.refresh_edits(mem, &models, generation);
+        let coverage = models.coverage.read().unwrap_or_else(|e| e.into_inner());
+        // Sections remap their nodes from the mounted models, not the
+        // guest's geometry cache, which one_frame never fills.
+        let maps = |model: u32| {
+            coverage
+                .get(&TagId(model))
+                .map(|cover| cover.node_maps.as_slice())
+        };
+        let mounted = render_bridge::native_scene_lists::DisplayGeometry::Mounted(&maps);
+        let mut extracted = Vec::new();
+        let mut seen = HashSet::new();
+        for &handle in &drawn {
+            let records =
+                render_bridge::native_scene_lists::frame_models(mem, handle, lod, mounted)
+                    .unwrap_or_else(|why| {
+                        panic!("one_frame: object {handle:#x} model or pose extraction: {why}")
+                    });
+            extracted.extend(
+                records
+                    .into_iter()
+                    .filter(|(object, model, _)| seen.insert((object.handle, *model))),
+            );
+        }
         let mut slot = 0;
-        {
-            let coverage = models.coverage.read().unwrap_or_else(|e| e.into_inner());
-            // Sections remap their nodes from the mounted models, not the
-            // guest's geometry cache, which one_frame never fills.
-            let maps = |model: u32| coverage.get(&TagId(model)).map(|cover| cover.node_maps.as_slice());
-            let mounted = render_bridge::native_scene_lists::DisplayGeometry::Mounted(&maps);
-            let mut extracted = Vec::new();
-            let mut seen = HashSet::new();
-            for &handle in &drawn {
-                let records = render_bridge::native_scene_lists::frame_models(mem, handle, lod, mounted)
-                    .unwrap_or_else(|why| panic!("one_frame: object {handle:#x} model or pose extraction: {why}"));
-                extracted.extend(records.into_iter().filter(|(object, model, _)| seen.insert((object.handle, *model))));
-            }
-            for (object, model, sections) in extracted {
-                let handle = object.handle;
-                let cover = coverage.get(&TagId(model))
-                    .unwrap_or_else(|| panic!("one_frame: object {handle:#x} mounted model {model:#x}"));
-                let instance = builder.push_instance(InstanceInput {
-                    key: InstanceKey(handle), model, definition: object.definition, nodes: &object.nodes,
-                    sphere: object.sphere, lighting: object.lighting, defaults: object.defaults,
-                }).expect("one_frame: object instance");
-                for section in sections {
-                    let parts = cover.display_parts.get(&section.section)
-                        .unwrap_or_else(|| panic!("one_frame: model {model:#x} opaque section {}", section.section));
-                    for &(part, shader) in parts {
-                        let key = ItemKey { record: 0, shader, section: section.section, part,
-                            implementation: section.implementation };
-                        let range = &cover.ranges[&(section.section, part)];
-                        let flags = if range.triangle_list { PartFlags::NONE } else { PartFlags::STRIP };
-                        builder.push_part_flagged(instance, slot, key, 3, flags, None, &section.rows)
-                            .expect("one_frame: object part order");
-                        slot += 1;
+        let mut candidates = Vec::new();
+        for (object, model, sections) in &extracted {
+            let (handle, model) = (object.handle, *model);
+            let cover = coverage.get(&TagId(model)).unwrap_or_else(|| {
+                panic!("one_frame: object {handle:#x} mounted model {model:#x}")
+            });
+            let instance = builder
+                .push_instance(InstanceInput {
+                    key: InstanceKey(handle),
+                    model,
+                    definition: object.definition,
+                    nodes: &object.nodes,
+                    sphere: object.sphere,
+                    lighting: object.lighting,
+                    defaults: object.defaults,
+                })
+                .expect("one_frame: object instance");
+            for section in sections {
+                for part in &section.parts {
+                    let key = ItemKey {
+                        record: 0,
+                        shader: part.shader,
+                        section: section.section,
+                        part: part.part,
+                        implementation: section.implementation,
+                    };
+                    let triangle_list = *cover.triangle_lists.get(&(section.section, part.part)).unwrap_or_else(|| {
+                        panic!("one_frame: model {model:#x} section {} part {} is not a drawn part", section.section, part.part)
+                    });
+                    let flags = if triangle_list {
+                        PartFlags::NONE
+                    } else {
+                        PartFlags::STRIP
+                    };
+                    for layer in layer_bits(part.layers) {
+                        match placed(layer) {
+                            Some(Placed::Opaque) => {
+                                if !cover.ranges.contains_key(&(section.section, part.part)) {
+                                    panic!(
+                                        "one_frame: model {model:#x} opaque section {} part {} shader {:#x}: no layer-3 program",
+                                        section.section, part.part, part.shader
+                                    );
+                                }
+                                builder
+                                    .push_part_flagged(
+                                        instance,
+                                        slot,
+                                        key,
+                                        3,
+                                        flags,
+                                        None,
+                                        &section.rows,
+                                    )
+                                    .expect("one_frame: object part order");
+                                slot += 1;
+                            }
+                            Some(Placed::Item) => candidates.push(Candidate {
+                                layer,
+                                handle,
+                                model,
+                                key,
+                                level: item_level(layer, part.level),
+                                lighting: object.lighting,
+                                flags,
+                                rows: &section.rows,
+                                sorted: (layer == SORTED_LAYER)
+                                    .then(|| sort_key(handle, model, part)),
+                            }),
+                            None => panic!(
+                                "one_frame: model {model:#x} section {} part {} shader {:#x} layers {:#x}: object layer {layer} has no one_frame stage",
+                                section.section, part.part, part.shader, part.layers
+                            ),
+                        }
                     }
                 }
+            }
+        }
+        drop(coverage);
+
+        // Each layer's items, one per pass of the part's layer at its
+        // level (`LayerItem::pass`), with the candidate each came from.
+        let inputs = render_bridge::native_layers::layer_inputs(mem);
+        let mut passes = Vec::new();
+        {
+            let lit = models.lit.lock().unwrap_or_else(|e| e.into_inner());
+            let lit = lit
+                .as_ref()
+                .expect("one_frame: mounted object geometry unavailable");
+            for layer in ITEM_LAYERS {
+                let of_layer: Vec<usize> = (0..candidates.len())
+                    .filter(|&i| candidates[i].layer == layer)
+                    .collect();
+                if of_layer.is_empty() {
+                    continue;
+                }
+                let index = builder
+                    .push_layer(LayerPass {
+                        layer,
+                        stencil_off: true,
+                        texaccum: true,
+                        items: 0..0,
+                        remainder: 0,
+                        inputs,
+                    })
+                    .expect("one_frame: object layer pass");
+                let mut owners = Vec::new();
+                for (slot, &i) in of_layer.iter().enumerate() {
+                    let c = &candidates[i];
+                    // A part the model holds no passes of still takes one
+                    // item, so the plan names why.
+                    let count = lit
+                        .layer_pass_count(
+                            c.model,
+                            layer,
+                            c.level,
+                            c.key.section,
+                            c.key.part,
+                            c.key.shader,
+                        )
+                        .unwrap_or(1);
+                    for pass in 0..count {
+                        builder
+                            .push_layer_item(
+                                LayerItem {
+                                    slot: slot as u32,
+                                    owner: LayerOwner::Object(InstanceKey(c.handle)),
+                                    key: c.key,
+                                    level: c.level,
+                                    pass: u8::try_from(pass)
+                                        .expect("one_frame: object layer pass index"),
+                                    model: c.model,
+                                    rows: 0..0,
+                                    lighting: c.lighting,
+                                    flags: c.flags,
+                                    subparts: None,
+                                    refusal: None,
+                                    prt: None,
+                                },
+                                c.rows,
+                            )
+                            .expect("one_frame: object layer item");
+                        owners.push(i);
+                    }
+                }
+                passes.push((layer, index, owners));
             }
         }
 
         let scene = builder.scene().expect("one_frame: objects outside a scene");
         let view = builder.view().expect("one_frame: objects outside a view");
         let entry = opaque_states();
-        let time = native_render::layer_pass::render_time(&crate::native_world_glue::ReadMemory(mem));
+        // Layers 1 and 17 bind the material bank's c[18] row.
+        let layer_entry = ObjectLayerEntry {
+            states: opaque_states(),
+            c18: entry_states(mem).0.c18,
+        };
+        let time =
+            native_render::layer_pass::render_time(&crate::native_world_glue::ReadMemory(mem));
         let mut draws = Vec::new();
+        // Per layer, its draws and, for the sorted list's, the candidate
+        // each draw came from.
+        let mut layered: Vec<(u8, Vec<(u32, PlannedDraw)>, Vec<usize>)> = Vec::new();
         {
             let mut lit = models.lit.lock().unwrap_or_else(|e| e.into_inner());
-            let lit = lit.as_mut().expect("one_frame: mounted object geometry unavailable");
+            let lit = lit
+                .as_mut()
+                .expect("one_frame: mounted object geometry unavailable");
             for instance in scene.instances_of(view) {
                 for part in scene.parts_of(instance) {
-                    let draw = lit.plan_part_of(instance.model, scene, instance, part, &entry, time,
-                        view.structure_parameters.as_ref()).unwrap_or_else(|why| {
-                            panic!("one_frame: model {:#x} part {:?}: {why}", instance.model, part.key)
+                    let draw = lit
+                        .plan_part_of(
+                            instance.model,
+                            scene,
+                            instance,
+                            part,
+                            &entry,
+                            time,
+                            view.structure_parameters.as_ref(),
+                        )
+                        .unwrap_or_else(|why| {
+                            panic!(
+                                "one_frame: model {:#x} part {:?}: {why}",
+                                instance.model, part.key
+                            )
                         });
                     draws.push((instance.model, draw));
                 }
             }
-            if !draws.is_empty() {
-                let (gpu, colour, depth) = crate::native_world_glue::pipeline_target();
-                if !lit.frame_pipelines_ready(&gpu, colour, depth, &draws)
-                    .unwrap_or_else(|why| panic!("one_frame: opaque object pipeline: {why}"))
+            for (layer, index, owners) in &passes {
+                let pass = &scene.layer_passes[*index as usize];
+                let mut planned = Vec::new();
+                let mut from = Vec::new();
+                for (item, &owner) in scene.items_of(pass).iter().zip(owners) {
+                    let made = lit.plan_layer_item(item.model, *layer, scene, pass, item, &layer_entry).unwrap_or_else(|why| {
+                        panic!("one_frame: model {:#x} section {} part {} shader {:#x} layer {layer} pass {}: {why:?}",
+                            item.model, item.key.section, item.key.part, item.key.shader, item.pass)
+                    });
+                    from.extend(std::iter::repeat_n(owner, made.len()));
+                    planned.extend(made.into_iter().map(|draw| (item.model, draw)));
+                }
+                layered.push((*layer, planned, from));
+            }
+            let (gpu, colour, depth) = crate::native_world_glue::pipeline_target();
+            for set in std::iter::once(&draws).chain(layered.iter().map(|(_, planned, _)| planned))
+            {
+                if !set.is_empty()
+                    && !lit
+                        .frame_pipelines_ready(&gpu, colour, depth, set)
+                        .unwrap_or_else(|why| panic!("one_frame: object pipeline: {why}"))
                 {
                     render_bridge::frame_wait::hold("objects");
                     return;
                 }
             }
         }
+        let view_index = view.key.view;
+        let token = crate::native_world_glue::view_token(scene.id.frame, u32::from(view_index));
+        let layer_models: Arc<dyn crate::native_layers_glue::LayerModels> =
+            Arc::<Models>::clone(&models);
+        let mut later = Vec::new();
+        for (layer, planned, from) in layered {
+            let texaccum = frame_accumulation(&planned);
+            if layer == SORTED_LAYER {
+                let entries = sorted_entries(planned, &from, |i| {
+                    candidates[i]
+                        .sorted
+                        .expect("one_frame: a sorted candidate's key")
+                });
+                crate::native_layers_glue::queue_transparents(
+                    crate::native_layers_glue::ObjectTransparents {
+                        token,
+                        models: Some(Arc::clone(&layer_models)),
+                        texaccum,
+                        entries,
+                    },
+                );
+            } else if layer == 1 {
+                // Layer 1 fills the accumulation target before layer 3.
+                crate::native_layers_glue::push_object_layer(
+                    view_index,
+                    token,
+                    layer,
+                    Arc::clone(&layer_models),
+                    planned,
+                    texaccum,
+                );
+            } else {
+                later.push((layer, planned, texaccum));
+            }
+        }
         if !draws.is_empty() {
             let texaccum = frame_accumulation(&draws);
-            push_objects(u32::from(view.key.view), ObjectsPass { slot: ViewSlot::OpaqueBase, models, draws, texaccum });
+            push_objects(
+                u32::from(view_index),
+                ObjectsPass {
+                    slot: ViewSlot::OpaqueBase,
+                    models: Arc::clone(&models),
+                    draws,
+                    texaccum,
+                },
+            );
         }
+        for (layer, planned, texaccum) in later {
+            crate::native_layers_glue::push_object_layer(
+                view_index,
+                token,
+                layer,
+                Arc::clone(&layer_models),
+                planned,
+                texaccum,
+            );
+        }
+    }
+}
+
+/// The sorted list's object entries: `planned` (each draw with its
+/// model) grouped by the candidate `from` names for each, in candidate
+/// order, each keyed by `key`.
+pub(crate) fn sorted_entries(
+    planned: Vec<(u32, PlannedDraw)>,
+    from: &[usize],
+    key: impl Fn(usize) -> SortKey,
+) -> Vec<crate::native_layers_glue::SortedObject> {
+    let mut out: Vec<(usize, crate::native_layers_glue::SortedObject)> = Vec::new();
+    for ((model, draw), &owner) in planned.into_iter().zip(from) {
+        match out.last_mut() {
+            Some((last, entry)) if *last == owner => entry.draws.push(draw),
+            _ => out.push((
+                owner,
+                crate::native_layers_glue::SortedObject {
+                    key: key(owner),
+                    model,
+                    draws: vec![draw],
+                },
+            )),
+        }
+    }
+    out.into_iter().map(|(_, entry)| entry).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A part's layer word places each layer: 3 in the opaque pass, 1, 7,
+    /// 8, 20 and 15 as items, anything else nowhere (the frame stops).
+    #[test]
+    fn each_layer_of_a_part_has_one_place_or_none() {
+        let layers = (1 << 1) | (1 << 3) | (1 << 7) | (1 << 15);
+        let got: Vec<_> = layer_bits(layers).map(|l| (l, placed(l))).collect();
+        assert_eq!(
+            got,
+            [
+                (1, Some(Placed::Item)),
+                (3, Some(Placed::Opaque)),
+                (7, Some(Placed::Item)),
+                (15, Some(Placed::Item)),
+            ]
+        );
+        assert_eq!(placed(5), None, "PRT (layer 5) has no object stage");
+        assert_eq!(placed(2), None);
+        assert_eq!(placed(8), Some(Placed::Item));
+        assert_eq!(placed(20), Some(Placed::Item));
+    }
+
+    /// A transparent-only part (layer 15 alone) takes no opaque part; a
+    /// mixed section's opaque part (layer 3) draws in the opaque pass and
+    /// its transparent part in the sorted list.
+    #[test]
+    fn a_mixed_sections_parts_split_between_the_opaque_pass_and_the_sorted_list() {
+        let opaque = 1 << 3;
+        let transparent = 1 << 15;
+        assert!(layer_bits(transparent).all(|l| placed(l) == Some(Placed::Item)));
+        assert_eq!(
+            layer_bits(opaque).map(placed).collect::<Vec<_>>(),
+            [Some(Placed::Opaque)]
+        );
+    }
+
+    /// The sorted list's items draw the template's level 0, the other
+    /// layers' the item's level.
+    #[test]
+    fn the_sorted_handler_draws_level_0() {
+        assert_eq!(item_level(SORTED_LAYER, 2), 0);
+        assert_eq!(item_level(7, 2), 2);
     }
 }

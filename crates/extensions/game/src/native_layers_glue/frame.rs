@@ -1,18 +1,38 @@
 //! BSP material passes for the current portal-visible clusters and placements.
+//! Layer 15 is the sorted list: the structure's transparent parts and the
+//! objects' ([`queue_transparents`]) in one order, the game's
+//! (`native_render::layer_sort::transparent_order`).
 use std::collections::HashSet;
 
 use super::*;
 use frame_scene::{ItemKey, LayerInputs, SceneBuilder};
 use frame_types::TargetRef;
+use native_render::layer_sort::{SortKey, geometry_class, transparent_order, view_depth};
 
-pub(super) fn draw(state: &State, mem: &dyn GuestMemory, builder: &mut SceneBuilder,
-    placements: &[u16], layer: u8, inputs: LayerInputs) {
+pub(super) fn draw(
+    state: &State,
+    mem: &dyn GuestMemory,
+    builder: &mut SceneBuilder,
+    placements: &[u16],
+    layer: u8,
+    inputs: LayerInputs,
+) {
     let (scene, view) = builder.open().expect("one_frame: BSP layer without a view");
     let view_index = view.key.view;
     let camera = view.camera;
     let token = crate::native_world_glue::view_token(scene.id.frame, u32::from(view_index));
-    let owners: HashSet<_> = scene.clusters_of(view).iter().map(|&i| Owner::Cluster(i.into()))
-        .chain(placements.iter().map(|&i| Owner::Instance(i.into()))).collect();
+    let owners: HashSet<_> = scene
+        .clusters_of(view)
+        .iter()
+        .map(|&i| Owner::Cluster(i.into()))
+        .chain(placements.iter().map(|&i| Owner::Instance(i.into())))
+        .collect();
+    // The objects' entries of the sorted list, queued by their producer.
+    let objects = if layer == 15 {
+        take_transparents(token)
+    } else {
+        None
+    };
     let frames = frame_builder();
     // Layer three samples target one even when layer one emitted no geometry.
     if layer == 1 {
@@ -26,22 +46,39 @@ pub(super) fn draw(state: &State, mem: &dyn GuestMemory, builder: &mut SceneBuil
             },
         });
     }
+    // Without structure parts the objects' entries draw alone.
+    let only_objects = |objects: Option<ObjectTransparents>| {
+        if let Some(objects) = objects {
+            push_transparents(
+                view_index,
+                token,
+                None,
+                Vec::new(),
+                Vec::new(),
+                camera.position,
+                objects,
+                LayerSamples::new(),
+                HashMap::new(),
+                (Vec::new(), Vec::new(), false),
+            );
+        }
+    };
     if owners.is_empty() {
-        return;
+        return only_objects(objects);
     }
     let ready = {
         let state = state.lock().unwrap_or_else(|e| e.into_inner());
         let Some(ready) = crate::native_world_glue::ready_or_pending(&state, mem, "layers") else {
-            return;
+            return only_objects(objects);
         };
         ready
     };
     let Some((layers, _)) = ready.stage(&ready.layers, "layers") else {
-        return;
+        return only_objects(objects);
     };
     // The load keeps only the layers the BSP's materials draw.
     let Some(data) = layers.layers.get(&layer) else {
-        return;
+        return only_objects(objects);
     };
     if let Some((owner, part, material, reason)) = data
         .unavailable
@@ -56,55 +93,195 @@ pub(super) fn draw(state: &State, mem: &dyn GuestMemory, builder: &mut SceneBuil
             "one_frame: BSP layer {layer} {owner:?} part {part}, material {material}: {reason}: {why}"
         );
     }
-    let mut parts: Vec<_> = data
+    let parts: Vec<_> = data
         .parts
         .iter()
         .map(|&(part, _)| part)
         .filter(|(owner, _)| owners.contains(owner))
         .collect();
     if parts.is_empty() {
-        return;
+        return only_objects(objects);
     }
-    if layer == 15 {
-        let bounds = ready.part_bounds.read().unwrap_or_else(|e| e.into_inner());
-        let depth = |part| {
-            let b = bounds.get(&part).unwrap_or_else(|| panic!("one_frame: transparent BSP part {part:?} bounds"));
-            (0..3).map(|i| ((b.min[i] + b.max[i]) * 0.5 - camera.position[i]) * camera.forward[i]).sum::<f32>()
-        };
-        parts.sort_by(|a, b| depth(*b).total_cmp(&depth(*a)));
-    }
-    let pass = LayerPass { layer, stencil_off: true, texaccum: true, items: 0..0, remainder: 0, inputs };
-    let index = builder.push_layer(pass).expect("one_frame: BSP material pass");
+    let pass = LayerPass {
+        layer,
+        stencil_off: true,
+        texaccum: true,
+        items: 0..0,
+        remainder: 0,
+        inputs,
+    };
+    let index = builder
+        .push_layer(pass)
+        .expect("one_frame: BSP material pass");
     for (slot, &(owner, part)) in parts.iter().enumerate() {
-        let &(_, shader) = data.part_set.get(&(owner, part))
-            .unwrap_or_else(|| panic!("one_frame: BSP layer {layer} geometry {owner:?} part {part}"));
+        let &(_, shader) = data.part_set.get(&(owner, part)).unwrap_or_else(|| {
+            panic!("one_frame: BSP layer {layer} geometry {owner:?} part {part}")
+        });
         let owner = match owner {
-            Owner::Cluster(i) => LayerOwner::Cluster(u16::try_from(i).expect("one_frame: BSP cluster index")),
-            Owner::Instance(i) => LayerOwner::Placement(u16::try_from(i).expect("one_frame: BSP placement index")),
+            Owner::Cluster(i) => {
+                LayerOwner::Cluster(u16::try_from(i).expect("one_frame: BSP cluster index"))
+            }
+            Owner::Instance(i) => {
+                LayerOwner::Placement(u16::try_from(i).expect("one_frame: BSP placement index"))
+            }
         };
-        builder.push_layer_item(LayerItem {
-            slot: slot as u32, owner, key: ItemKey { record: 0, shader, section: 0, part, implementation: 0 },
-            level: 0, pass: 0, model: u32::MAX, rows: 0..0, lighting: None, flags: PartFlags::NONE,
-            subparts: None, refusal: None, prt: None,
-        }, &[]).expect("one_frame: BSP material item");
+        builder
+            .push_layer_item(
+                LayerItem {
+                    slot: slot as u32,
+                    owner,
+                    key: ItemKey {
+                        record: 0,
+                        shader,
+                        section: 0,
+                        part,
+                        implementation: 0,
+                    },
+                    level: 0,
+                    pass: 0,
+                    model: u32::MAX,
+                    rows: 0..0,
+                    lighting: None,
+                    flags: PartFlags::NONE,
+                    subparts: None,
+                    refusal: None,
+                    prt: None,
+                },
+                &[],
+            )
+            .expect("one_frame: BSP material item");
     }
     let scene = builder.scene().expect("one_frame: BSP material scene");
     let pass = &scene.layer_passes[index as usize];
     let mut samples = LayerSamples::new();
     let mut fogs = HashMap::new();
     // The material's fog overrides the native pass's initial, disabled fog.
-    let base_fog = [Some(0), Some(0), Some(0), Some(1.0f32.to_bits()), Some(1.0f32.to_bits()), Some(0), Some(0)];
+    let base_fog = [
+        Some(0),
+        Some(0),
+        Some(0),
+        Some(1.0f32.to_bits()),
+        Some(1.0f32.to_bits()),
+        Some(0),
+        Some(0),
+    ];
     for item in scene.items_of(pass) {
         let (material, _) = data.part_set[&parts[item.slot as usize]];
-        if fogs.contains_key(&material) { continue; }
-        let draw = layer_pass::plan_item(pass, item, &mut Loaded(layers))
-            .unwrap_or_else(|why| panic!("one_frame: BSP layer {layer} material {material}: {why:?}"));
-        if let Some(constants) = sampled_constants(&draw) { samples.insert(material, constants); }
-        let words = data.words[&material].resolve(&base_fog).expect("one_frame: material fog");
+        if fogs.contains_key(&material) {
+            continue;
+        }
+        let draw = layer_pass::plan_item(pass, item, &mut Loaded(layers)).unwrap_or_else(|why| {
+            panic!("one_frame: BSP layer {layer} material {material}: {why:?}")
+        });
+        if let Some(constants) = sampled_constants(&draw) {
+            samples.insert(material, constants);
+        }
+        let words = data.words[&material]
+            .resolve(&base_fog)
+            .expect("one_frame: material fog");
         fogs.insert(material, fog_of(&words));
     }
-    // The render-target engine textures the parts' passes sample, as the
-    // frame graph's targets (`LayerViewPass::samples`).
+    // Every layer's engine targets, layer 15's too.
+    let (targets, engines, world_view) = engine_targets(mem, data, &parts, layer);
+    if layer == 15 {
+        // The structure's entries are keyed as its queue keys them: the
+        // class of the part's shader and the depth of its centre, no
+        // radius (`native_scene_lists::transparent_bsp`).
+        let bounds = ready.part_bounds.read().unwrap_or_else(|e| e.into_inner());
+        let keys: Vec<SortKey> = parts
+            .iter()
+            .map(|&(owner, part)| {
+                let b = bounds.get(&(owner, part)).unwrap_or_else(|| {
+                    panic!("one_frame: transparent BSP part {:?} bounds", (owner, part))
+                });
+                let position = std::array::from_fn(|i| (b.min[i] + b.max[i]) * 0.5);
+                let (_, shader) = data.part_set[&(owner, part)];
+                SortKey {
+                    class: geometry_class(shader_flags(mem, shader)),
+                    depth: view_depth(position, camera.position, camera.forward, 0.0),
+                    tie: 0,
+                    plane: None,
+                    position,
+                }
+            })
+            .collect();
+        drop(bounds);
+        let objects = objects.unwrap_or_else(|| ObjectTransparents::empty(token));
+        return push_transparents(
+            view_index,
+            token,
+            Some(Arc::clone(&ready)),
+            parts,
+            keys,
+            camera.position,
+            objects,
+            samples,
+            fogs,
+            (targets, engines, world_view),
+        );
+    }
+    let slot = match layer {
+        2 => Slot::AfterLights,
+        17 => Slot::Transparents,
+        _ => Slot::Opaque,
+    };
+    if layer == 1 {
+        frames.push(FrameOp::Bind {
+            colour: TargetRef::Game(1),
+            depth: TargetRef::SceneDepth,
+        });
+    }
+    frames.push(FrameOp::Stage {
+        slot: SlotAt {
+            slot,
+            view: view_index,
+        },
+        stage: Box::new(LayerViewPass {
+            ready: Some(ready),
+            objects: None,
+            texaccum: None,
+            layer,
+            runs: vec![LayerRun::World(parts)],
+            samples,
+            fogs,
+            stencil: gfx::state::StencilState::default(),
+            copy_at: None,
+            camera: None,
+            token,
+            targets,
+            engines,
+            world_view,
+        }),
+    });
+    if layer == 1 {
+        frames.push(FrameOp::Bind {
+            colour: TargetRef::SceneColour,
+            depth: TargetRef::SceneDepth,
+        });
+    }
+}
+
+/// The shader's flags `+0x16`, which give a sorted entry its class
+/// (`0x00040e10`).
+fn shader_flags(mem: &dyn GuestMemory, shader: u32) -> u8 {
+    const TAGS: u32 = 0x004e_3b44;
+    (|| {
+        let table = mem.u32(TAGS).ok()?;
+        let data = mem
+            .u32(table.checked_add((shader & 0xffff) * 16 + 8)?)
+            .ok()?;
+        mem.u8(data.checked_add(0x16)?).ok()
+    })()
+    .unwrap_or_else(|| panic!("one_frame: transparent shader {shader:#x}'s flags do not read"))
+}
+
+/// The render-target engine textures the `parts`' passes sample, as the
+/// frame graph's targets (`LayerViewPass::samples`): the targets, each
+/// engine texture id's index in them, and whether a pass samples the
+/// view's own colour.
+fn engine_targets(
+    mem: &dyn GuestMemory, data: &LayerData, parts: &[(Owner, u8)], layer: u8,
+) -> (Vec<TargetRef>, Vec<(u8, usize)>, bool) {
     let mut ids: Vec<u8> = parts.iter()
         .flat_map(|key| data.engine_textures(data.part_set[key].0))
         .collect();
@@ -156,19 +333,149 @@ pub(super) fn draw(state: &State, mem: &dyn GuestMemory, builder: &mut SceneBuil
     }
     let (targets, _) = crate::native_ocean_glue::sampled_targets(mem, &wanted)
         .unwrap_or_else(|why| panic!("one_frame: BSP layer {layer} engine texture targets {wanted:?}: {why}"));
-    let slot = match layer { 2 => Slot::AfterLights, 15 | 17 => Slot::Transparents, _ => Slot::Opaque };
-    if layer == 1 {
-        frames.push(FrameOp::Bind { colour: TargetRef::Game(1), depth: TargetRef::SceneDepth });
+    (targets, engines, world_view)
+}
+
+/// Slot 9's layer 15: the structure's `world` parts (with their `keys`)
+/// and the objects' entries in the sorted list's order, entered in that
+/// order (the structure's records come before the objects' in the walk,
+/// `0x00044ac0`), one stage of runs.
+#[allow(clippy::too_many_arguments)]
+fn push_transparents(
+    view: u8,
+    token: u64,
+    ready: Option<Arc<Ready>>,
+    world: Vec<(Owner, u8)>,
+    mut keys: Vec<SortKey>,
+    camera: [f32; 3],
+    objects: ObjectTransparents,
+    samples: LayerSamples,
+    fogs: HashMap<u16, (shaders::psh::fog::Fog, [f32; 4])>,
+    (targets, engines, world_view): (Vec<TargetRef>, Vec<(u8, usize)>, bool),
+) {
+    assert_eq!(
+        objects.token, token,
+        "one_frame: object transparents of another view"
+    );
+    keys.extend(objects.entries.iter().map(|e| e.key));
+    let order = transparent_order(&keys, camera);
+    let runs: Vec<LayerRun> = sorted_runs(&order, &world, objects.entries)
+        .into_iter()
+        .filter_map(|run| match run {
+            Sorted::World(parts) => Some(LayerRun::World(parts)),
+            Sorted::Objects(entries) => {
+                let draws: Vec<_> = entries
+                    .into_iter()
+                    .flat_map(|e| {
+                        let model = e.model;
+                        e.draws.into_iter().map(move |d| (model, d))
+                    })
+                    .collect();
+                (!draws.is_empty()).then_some(LayerRun::Objects(draws))
+            }
+        })
+        .collect();
+    if runs.is_empty() {
+        return;
     }
-    frames.push(FrameOp::Stage {
-        slot: SlotAt { slot, view: view_index },
+    frame_builder().push(FrameOp::Stage {
+        slot: SlotAt {
+            slot: Slot::Transparents,
+            view,
+        },
         stage: Box::new(LayerViewPass {
-            ready: Some(ready), objects: None, texaccum: None, layer, runs: vec![LayerRun::World(parts)],
-            samples, fogs, stencil: gfx::state::StencilState::default(), copy_at: None, camera: None, token, targets, engines, world_view,
+            ready,
+            objects: objects.models,
+            texaccum: objects.texaccum,
+            layer: 15,
+            runs,
+            samples,
+            fogs,
+            stencil: gfx::state::StencilState::default(),
+            copy_at: None,
+            camera: None,
+            token,
+            targets,
+            engines,
+            world_view,
         }),
     });
-    if layer == 1 {
-        frames.push(FrameOp::Bind { colour: TargetRef::SceneColour, depth: TargetRef::SceneDepth });
+}
+
+/// One run of the sorted list: structure parts, or object entries.
+#[derive(Debug, PartialEq)]
+pub(crate) enum Sorted<W, O> {
+    World(Vec<W>),
+    Objects(Vec<O>),
+}
+
+/// `order` (indices into `world`, then into `objects`) as runs, split
+/// where it changes between the structure's and the objects'.
+pub(crate) fn sorted_runs<W: Copy, O>(
+    order: &[usize],
+    world: &[W],
+    objects: Vec<O>,
+) -> Vec<Sorted<W, O>> {
+    let mut objects: Vec<Option<O>> = objects.into_iter().map(Some).collect();
+    let mut out: Vec<Sorted<W, O>> = Vec::new();
+    for &i in order {
+        if let Some(&part) = world.get(i) {
+            match out.last_mut() {
+                Some(Sorted::World(run)) => run.push(part),
+                _ => out.push(Sorted::World(vec![part])),
+            }
+            continue;
+        }
+        let entry = objects
+            .get_mut(i - world.len())
+            .and_then(Option::take)
+            .expect("one_frame: a sorted entry outside the list, or twice");
+        match out.last_mut() {
+            Some(Sorted::Objects(run)) => run.push(entry),
+            _ => out.push(Sorted::Objects(vec![entry])),
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn key(depth: f32) -> SortKey {
+        SortKey {
+            class: 3,
+            depth,
+            tie: 0,
+            plane: None,
+            position: [0.0; 3],
+        }
+    }
+
+    /// An object part between two structure parts in depth draws between
+    /// them: the list is one order, cut into runs where the owner changes.
+    #[test]
+    fn object_entries_interleave_with_the_structure_by_depth() {
+        let world = ['a', 'b', 'c'];
+        let keys = [key(-1.0), key(-8.0), key(-3.0), key(-5.0), key(-0.5)];
+        let order = transparent_order(&keys, [0.0; 3]);
+        assert_eq!(order, [1, 3, 2, 0, 4]);
+        let runs = sorted_runs(&order, &world, vec!["x", "y"]);
+        assert_eq!(
+            runs,
+            [
+                Sorted::World(vec!['b']),
+                Sorted::Objects(vec!["x"]),
+                Sorted::World(vec!['c', 'a']),
+                Sorted::Objects(vec!["y"]),
+            ]
+        );
+    }
+
+    #[test]
+    fn objects_alone_are_one_run() {
+        let runs = sorted_runs::<char, _>(&[1, 0], &[], vec![1, 2]);
+        assert_eq!(runs, [Sorted::Objects(vec![2, 1])]);
     }
 }
 
