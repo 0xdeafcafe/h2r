@@ -12,6 +12,7 @@
 //! | `0x0002c3b0` | `default_light` | a new record's light at `+0x44` |
 //! | `0x000bad50` | `change_colour` | one of the body's change colours |
 //! | `0x00131ed0` | `pack` | a colour as a D3D word's low 24 bits |
+//! | `0x0003dfe0` | [`refresh::refresh`] | a root's record refreshed for the frame: its sample, blend and light (`blend`, `light`) |
 //!
 //! A new record is unlit (`+3` 0) until the object setup samples it
 //! (`0x0003dfe0`), so its first [`sample`] gives 0.
@@ -303,6 +304,15 @@ fn pack(m: &dyn GuestMemory, [r, g, b]: [u32; 3], fpu: Fpu) -> Result<u32, Error
     let red = x.fistp_m32()? as u32 & 0xff;
     Ok(red << 16 | green << 8 | blue)
 }
+
+// The frame's refresh `0x0003dfe0` and its callees; the centre sample
+// under it is the simulation's (`crate::sim_lightmap`).
+#[cfg(feature = "runtime-glue")]
+pub(crate) mod blend;
+#[cfg(feature = "runtime-glue")]
+pub(crate) mod light;
+#[cfg(feature = "runtime-glue")]
+pub mod refresh;
 
 #[cfg(test)]
 mod tests;
