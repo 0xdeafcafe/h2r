@@ -2680,6 +2680,8 @@ points! { ALL;
     UNIT_EYE_POSITION @ 0x000c_afc0: [fn(out: eax, object: ecx) ret 0], Hot; "docs/engine/object-update.md";
     /// A shot's origin and aim: the eye point, the direction from the body, the position projected on the eye's line, the spread's offsets, a clip against the carrier's ray, and the object root's velocity into `velocity`.
     WEAPON_SHOT_ORIGIN @ 0x000c_8290: [fn(direction: eax, position: ecx, object: stack 0, velocity: stack 1, spread: stack 2, project: stack 3, aim: stack 4, clip: stack 5) ret 24], Hot; "docs/engine/object-update.md";
+    /// A player's aim for a shot: by the player's mode word, the target's id, the direction (the stored vector or the point less the reference, normalised) turned toward the player's aim vector, and the angle; `al` 1 in modes 2 and 4.
+    WEAPON_AIM_SOURCE @ 0x001f_ddd0: [fn(player: eax, out: edi, reference: edx, aim: stack 0, angle: stack 1, id: stack 2) -> al ret 12], Hot; "docs/engine/object-update.md";
     // Slice K: the weapon group's barrel and magazine writers (`sim_objects::weapon::writers`).
     /// Sets bit 2 of the weapon's barrel's flags (`+1a8 + 34 * barrel`); `al` 1 when the barrel exists.
     WEAPON_BARREL_MARK_4 @ 0x0010_0390: [fn(weapon: eax, barrel: ecx) -> al ret 0], Hot; "docs/engine/object-update.md";

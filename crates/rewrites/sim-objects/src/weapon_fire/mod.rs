@@ -7,6 +7,7 @@
 //!
 //! [`leaves`] holds the small callees, leaves first.
 
+pub mod aim_source;
 pub mod effects;
 pub mod eye;
 pub mod leaves;

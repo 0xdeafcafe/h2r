@@ -8,6 +8,7 @@ use crate::lifted_diff::{Answer, Case, Stub, check, check_masked};
 use guest_layout::datum::layout::DATA;
 use guest_layout::entry::{EntryFn, Regs};
 
+mod fire_aim;
 mod fire_effects;
 mod fire_eye;
 mod fire_leaves;
