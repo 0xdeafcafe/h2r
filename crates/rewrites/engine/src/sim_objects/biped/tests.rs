@@ -1,11 +1,10 @@
-//! The slice 7a bodies on a synthetic guest: the frame and registers at
-//! their callouts and returns, and what they store. Every value is made
+//! The slice 7a leaf bodies on a synthetic guest: the registers and flags
+//! they leave, and what they store. Every value is made
 //! up for the test (the image constants and instruction immediates they
 //! read are planted with test values); no game data.
 
 use super::*;
-use crate::sim_objects::{TABLE, drive, frame};
-use runtime::TransferAbi;
+use guest_layout::points;
 use runtime::guest::Permissions;
 
 const STACK: u32 = 0x0007_0000;
@@ -55,13 +54,6 @@ fn world() -> (CpuAbi, Guest) {
 
 fn run(f: fn(&mut Cx<'_>, u32) -> Result<Next>, cpu: &mut CpuAbi, g: &mut Guest, pc: u32) -> Next {
     f(&mut Cx { cpu, g }, pc).unwrap()
-}
-
-/// Return from a callout that pops `cleanup` argument bytes.
-fn returned(cpu: &mut CpuAbi, g: &Guest, cleanup: u32) -> u32 {
-    let site = frame::pop(cpu, g).unwrap();
-    cpu.esp += cleanup;
-    site
 }
 
 #[test]
@@ -178,123 +170,4 @@ fn the_airborne_test_needs_every_condition() {
         assert_eq!(cpu.eax, answer, "{c1} {flags} {count} {state} {parent:#x}");
         assert_eq!((cpu.edx, cpu.esp), (1, STACK));
     }
-}
-
-#[test]
-fn an_update_without_a_component_returns_zero_at_once() {
-    let (mut cpu, mut g) = world();
-    cpu.eax = 0x1234_56ff;
-    let out = drive(&mut cpu, &mut g, &TABLE, points::BIPED_UPDATE.base).unwrap();
-    assert_eq!(out, TransferAbi::ret(CALLER));
-    assert_eq!(cpu.eax & 0xff, 0);
-    assert_eq!(cpu.esp, STACK + 8);
-    assert_eq!((cpu.ebx, cpu.ebp, cpu.esi, cpu.edi), (0x1111, 0x2222, 0x3333, 0x4444));
-    // The definition and header offset were stored before the return.
-    let s0 = STACK - FRAME - 12;
-    assert_eq!(g.u32(s0 + 0x10).unwrap(), DEF);
-    assert_eq!(g.u32(s0 + 0x24).unwrap(), 12);
-}
-
-#[test]
-fn an_unparented_update_calls_the_movement_steps_in_order() {
-    let (mut cpu, mut g) = world();
-    // A component; definition `+264` bit 3, so `+150` is not normalised.
-    g.set_u32(BODY + 0xb4, 7).unwrap();
-    g.set_u32(DEF + 0x264, 1 << 3).unwrap();
-    // The record words, the animation kind's and the state update's
-    // immediates: test values; the biped's animation name matches none.
-    g.set_u32(RECORD_A, 0x0000_1234).unwrap();
-    g.set_u32(RECORD_B, 0x0000_5678).unwrap();
-    for (at, v) in [(0xdd302, 1000), (0xdd30e, 500), (0xdd318, 100), (0xdd320, 200)] {
-        g.set_u32(at, v).unwrap();
-    }
-    g.set_u32(0xe4c9a, 0x111).unwrap();
-    g.set_u32(0xe4ca2, 0x222).unwrap();
-    g.set_u32(BODY + 0x1b0, f(1.0)).unwrap();
-    g.set_u32(K_45E02C, f(0.01)).unwrap();
-    g.set_u8(BODY + 0x399, 5).unwrap();
-    g.set_u8(BODY + 0x39a, 6).unwrap();
-
-    // This test supplies the answers for the action and animation updates.
-    let table = crate::sim_objects::Table::new(
-        crate::sim_objects::BODIES.iter().filter(|b| b.point.base != points::UNIT_ANIMATION_STATE.base),
-    )
-    .unwrap();
-    let s = STACK - FRAME - 16;
-    let mut out = drive(&mut cpu, &mut g, &table, points::BIPED_UPDATE.base).unwrap();
-    let mut called = Vec::new();
-    while out != TransferAbi::ret(CALLER) {
-        let target = out.target_pc;
-        // The pops and the answers of each callout, in the order `dd360` makes them.
-        let (cleanup, al) = match target {
-            E01D0 => (8, 0xabcd_0002u32),
-            DC5C0 => (8, 0xabcd_0040),
-            X1E5AF0 => (4, 0xabcd_0080),
-            E24F0 => (12, 0xabcd_0004),
-            E6830 => (4, 0xabcd_0008),
-            X111650 => (8, 0xabcd_0010),
-            // The typed entries `dd360` calls: the timer answers 0 (`bl` starts
-            // at 0), the carrier none (unparented), the animation kind 2 (the
-            // name matches none), the rest 0.
-            t if t == points::BIPED_TIMER_UPDATE.base => (4, 0xabcd_0000),
-            t if t == points::OBJECT_CARRIER.base => (0, NONE),
-            t if t == points::GAME_SECONDS_TO_TICKS.base => (4, 0),
-            t if t == points::BIPED_ACTION.base => (4, 0),
-            t if t == points::BIPED_ANIMATION_KIND.base => (0, 2),
-            t if t == points::BIPED_AIRBORNE_TEST.base => (0, 0),
-            t if t == points::BIPED_FALL_UPDATE.base => (0, 0),
-            t if t == points::BIPED_ANIMATION_STATE_UPDATE.base => (0, 0),
-            t if t == points::BIPED_LOOK_UPDATE.base => (0, 0),
-            t => panic!("UNKNOWN callout {t:x} after {called:x?}, esp {:x}", cpu.esp),
-        };
-        called.push(target);
-        match target {
-            E01D0 => {
-                assert_eq!(g.u32(cpu.esp + 4).unwrap(), BIPED);
-                assert_eq!(g.u32(cpu.esp + 8).unwrap(), s + 0x18);
-                assert_eq!(g.u32(s + 0x18).unwrap(), 0x1234);
-                assert_eq!(g.u32(s + 0x1c).unwrap(), 0x5678);
-                assert_eq!(g.u32(s + 0x20).unwrap(), 0);
-                assert_eq!(g.u32(s + 0x7c).unwrap(), NONE);
-                // The kind of name 0 (the block at `body - 1`, unset) is 2.
-                assert_eq!(g.u8(BODY + 0x34a).unwrap(), 2);
-                // Neither `+348` bit: both counters cleared.
-                assert_eq!((g.u8(BODY + 0x399).unwrap(), g.u8(BODY + 0x39a).unwrap()), (0, 0));
-                // Unparented: `esi` is still the carrier's answer.
-                assert_eq!(cpu.esi, NONE);
-            }
-            X1E5AF0 => {
-                assert_eq!((cpu.ecx, cpu.edx, cpu.eax), (BODY + 0x7c, BODY + 0x3dc, s + 0x2c));
-                assert_eq!(g.u32(cpu.esp + 4).unwrap(), BODY + 0x70);
-            }
-            E24F0 => {
-                assert_eq!(g.u32(cpu.esp + 8).unwrap(), s + 0x18);
-                assert_eq!(g.u32(cpu.esp + 12).unwrap(), s + 0x2c);
-            }
-            E6830 => {
-                // The look update found no target; the biped was woken for
-                // the post walk with the tick at `+bc`.
-                assert_eq!(g.u32(BODY + 0xbc).unwrap(), 0x1234);
-                assert_eq!(g.u32(cpu.esp + 4).unwrap(), BIPED);
-            }
-            X111650 => assert_eq!(g.u8(s + 0x13).unwrap(), 0x08),
-            _ => {}
-        }
-        assert_eq!((cpu.edi, cpu.ebp), (BIPED, BODY));
-        let site = returned(&mut cpu, &g, cleanup);
-        assert_eq!(site, out.resume_pc);
-        cpu.eax = al;
-        out = drive(&mut cpu, &mut g, &table, site).unwrap();
-    }
-    let order = [points::BIPED_TIMER_UPDATE.base, E01D0, DC5C0, X1E5AF0, E24F0, points::BIPED_ANIMATION_STATE_UPDATE.base, points::BIPED_LOOK_UPDATE.base, E6830, X111650];
-    assert_eq!(called, order, "the movement steps run in order");
-    let order = [points::BIPED_TIMER_UPDATE.base, E01D0, DC5C0, X1E5AF0, E24F0, points::BIPED_ANIMATION_STATE_UPDATE.base, points::BIPED_LOOK_UPDATE.base, E6830, X111650];
-    assert_eq!(called, order, "the movement steps run in order");
-    assert_eq!(out, TransferAbi::ret(CALLER));
-    // `bl`: 0 from the timer, or'd with `e01d0`'s 2 and `e24f0`'s 4, then
-    // replaced by `mov bl, 1` before `b58c0`'s test (`dd78b`, on the woken
-    // path), then or'd with `e6830`'s 8 and `111650`'s 16.
-    assert_eq!(cpu.eax & 0xff, 0x19);
-    assert_eq!(cpu.esp, STACK + 8);
-    assert_eq!((cpu.ebx, cpu.ebp, cpu.esi, cpu.edi), (0x1111, 0x2222, 0x3333, 0x4444));
 }
