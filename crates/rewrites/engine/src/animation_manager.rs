@@ -3,11 +3,11 @@
 use guest_layout::entry::{Cx, EntryError, GuestCall};
 use guest_layout::memory::{GuestMemory, MemFault};
 use guest_layout::points::TAG_ENTRIES;
-use sim_anim::manager_channels::{BlendTimer, ClipRef, clip_duration};
+use sim_anim::manager_channels::{BlendTimer, ChannelStatus, ClipRef, Playback, clip_duration};
 
 const ONE: u32 = 0x45dbc0;
 pub(crate) const RESOLVE_ELEMENT: u32 = 0x1daea0;
-pub(crate) const CHANNEL_TICK: u32 = 0x1c68c0;
+pub const ADVANCE_CHANNEL: u32 = 0x1c66a0;
 pub(crate) const SECONDS_PER_FRAME: u32 = 0x45dc6c;
 
 /// Address of a live channel record. A callback can change the record, so
@@ -69,6 +69,54 @@ impl Channel {
         })?;
         let mut mxcsr = 0x1f80;
         Ok(clip_duration(frames, scale, 0, &mut mxcsr).expect("masked SSE") as u32)
+    }
+
+    /// Shift a channel by the current simulation tick and dispatch its
+    /// events. Clear the masks even when the channel is paused or delayed.
+    pub async fn tick(
+        self,
+        cx: &Cx,
+        below: u32,
+        manager: u32,
+        callback: u32,
+        context: u32,
+    ) -> Result<(), EntryError> {
+        let target = cx.write(|memory| -> Result<Option<(u32, u32)>, MemFault> {
+            let delay = memory.u8(self.at(0x10))?;
+            memory.set_u16(self.at(0x14), 0)?;
+            memory.set_u16(self.at(0x16), 0)?;
+            if delay != 0 {
+                memory.set_u8(self.at(0x10), delay - 1)?;
+                return Ok(None);
+            }
+            let playback = Playback(memory.u8(self.at(0x12))?.into());
+            if !playback.playing() || ChannelStatus(memory.u8(self.at(0x11))?).stopped() {
+                return Ok(None);
+            }
+            let time = memory.u32(guest_layout::points::GAME_TIME.base)?;
+            let dt = memory.u32(time.wrapping_add(4))?;
+            let rate = memory.u32(self.at(0x18))?;
+            let mut mxcsr = 0x1f80;
+            let scaled = simd::mulss(&mut mxcsr, dt.into(), rate).expect("masked SSE");
+            let fps = memory.u32(0x45dcfc)?;
+            let frames = simd::mulss(&mut mxcsr, scaled, fps).expect("masked SSE");
+            let frame = memory.u32(self.at(0x1c))?;
+            let target = simd::addss(&mut mxcsr, frames, frame).expect("masked SSE");
+            Ok(Some((target as u32, time)))
+        })?;
+        if let Some((target, time)) = target {
+            cx.call(
+                GuestCall::new(ADVANCE_CHANNEL)
+                    .reserve(below.wrapping_add(16))
+                    .eax(self.0)
+                    .ecx(manager)
+                    .edx(time)
+                    .xmm0(u128::from(target))
+                    .args([self.0, target, manager, callback, context]),
+            )
+            .await?;
+        }
+        Ok(())
     }
 
     /// Retail 0x1c63f0 leaves the channel's graph and clip unbound.
@@ -196,16 +244,9 @@ impl Manager {
                 && memory.u8(self.0.wrapping_add(0x6c))? & 1 == 0)
         })?;
         if should_tick {
-            cx.call(
-                GuestCall::new(CHANNEL_TICK)
-                    .reserve(below.wrapping_add(16))
-                    .eax(channel.0)
-                    .ecx(self.0)
-                    .edx(channel.0)
-                    .edi(graph)
-                    .args([self.0, callback, context]),
-            )
-            .await?;
+            channel
+                .tick(cx, below.wrapping_add(16), self.0, callback, context)
+                .await?;
         }
         Ok(())
     }

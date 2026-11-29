@@ -407,7 +407,7 @@ mod anim {
             c(0x10ee20, 0, &[ECX], &[], &[]),
             c(0x1060a0, 0, &[EAX, ECX], &[], &[]),
             c(0x1ce180, 3, &[ECX, EDX, EDI], &[], &[]),
-            c(0x1c68c0, 3, &[EAX], &[], &[]),
+            c(0x1c66a0, 5, &[EAX], &[], &[]),
             c(0x114330, 0, &[EAX], &[], &[]),
             c(0x110fc0, 0, &[EAX], &[], &[]),
             c(0xba350, 1, &[ESI], &[], &[]),
@@ -487,6 +487,9 @@ mod anim {
         for c in [0x9c, 0xbc, 0xdc] {
             channel(mem, r, b + LIM + c);
         }
+        let clock = 0x0060_f000;
+        put(mem, guest_layout::points::GAME_TIME.base, clock);
+        put(mem, clock + 4, (1.0f32 / 30.0).to_bits());
         let ab = b + AB;
         put(mem, ab + 0x68, r.pick(&[NONE, 5]));
         put8(mem, ab + 0x6c, &[r.pick(&[0, 0, 1]) as u8]);

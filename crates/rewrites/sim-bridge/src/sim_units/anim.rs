@@ -186,8 +186,12 @@ impl AnimHost for UnitCalls {
         self.callout("animation 1ce180", g).await;
     }
     async fn c_1c68c0(&mut self, unit: Datum, channel: u32, block: u32, k: u32) {
-        let g = GuestCall::new(0x001c_68c0).eax(channel).args([block, k, unit.raw()]);
-        self.callout("animation channel 1c68c0", g).await;
+        self.flush();
+        engine::animation_manager::Channel(channel)
+            .tick(&self.cx, 0, block, k, unit.raw())
+            .await
+            .unwrap_or_else(|e| panic!("units: animation channel {channel:#x} does not tick: {e:?}"));
+        self.reload();
     }
     async fn c_1c63f0(&mut self, channel: u32) {
         self.cx
@@ -253,7 +257,7 @@ pub const GUEST_CALLS: &[u32] = &[
     0x0010_ee20,
     0x0010_60a0,
     0x001c_e180,
-    0x001c_68c0,
+    engine::animation_manager::ADVANCE_CHANNEL,
     0x0011_4330,
     0x0011_0fc0,
     0x000b_a350,

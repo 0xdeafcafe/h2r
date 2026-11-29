@@ -51,7 +51,7 @@ use x87::abi::arith_op;
 
 use super::slot::{self, BIND, CHANNEL_EVENT, ONE, SESSION, TAGS};
 use super::{BLOCK, SLOT_STRIDE, USER_SIZE, object_of};
-use crate::animation_manager::{CHANNEL_TICK, Channel, Manager, RESOLVE_ELEMENT, tick_timer};
+use crate::animation_manager::{ADVANCE_CHANNEL, Channel, Manager, RESOLVE_ELEMENT, tick_timer};
 use crate::light_constants::{Error, Sse, X87};
 
 /// The filter step (`ret 14h`).
@@ -120,7 +120,7 @@ pub const GUEST_CALLS: &[u32] = &[
     UNIT_FLAG,
     UNIT_FLAG_2,
     LOOKUP,
-    CHANNEL_TICK,
+    ADVANCE_CHANNEL,
     RESOLVE_ELEMENT,
     FMOD,
     CHANNEL_SET,
