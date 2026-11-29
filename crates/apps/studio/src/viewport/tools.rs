@@ -6,7 +6,8 @@
 //! [`ViewportView::tool_input`]: select, place an entry or a ground label
 //! where the cursor meets the level, or draw a trigger volume there. The
 //! edits are actions on the document, so the paired game's sync carries
-//! them live.
+//! them live. While a Modeling target is in edit mode the same pointer
+//! selects its vertices, edges and faces instead ([`super::mesh_tool`]).
 
 use std::collections::BTreeSet;
 
@@ -22,6 +23,10 @@ use crate::app::{Action, App};
 pub struct Pointer {
     pub camera: geometry::Camera,
     pub ray: geometry::Ray,
+    /// Where the cursor is on the picture (0..1, x right, y down; outside
+    /// that when it is off the picture), and the picture's aspect.
+    pub uv: [f32; 2],
+    pub aspect: f32,
 }
 
 impl Pointer {
@@ -29,7 +34,12 @@ impl Pointer {
     /// drew at `aspect`.
     pub fn at(camera: geometry::Camera, uv: [f32; 2], aspect: f32) -> Self {
         let ray = camera.ray(uv[0], uv[1], aspect);
-        Self { camera, ray }
+        Self {
+            camera,
+            ray,
+            uv,
+            aspect,
+        }
     }
 }
 
@@ -44,6 +54,9 @@ pub struct Press {
     pub extend: bool,
     /// Escape: an armed tool goes back to select.
     pub cancel: bool,
+    /// The press is the second of a double-click: in edit mode it selects
+    /// the loop through the edge under the cursor.
+    pub double: bool,
 }
 
 impl Press {
@@ -54,6 +67,7 @@ impl Press {
             released: true,
             extend,
             cancel: false,
+            double: false,
         }
     }
 }
@@ -168,6 +182,14 @@ impl ViewportView {
         }
         if self.drawing_volume {
             self.volume_input(app, surface, pointer, press, actions);
+            return;
+        }
+        // Edit mode: the pointer selects the open mesh's elements, not
+        // placements.
+        if !self.tool_armed()
+            && let Some(target) = super::mesh_tool::mesh_target(app)
+        {
+            self.mesh_input(app, target, surface, pointer, press, actions);
             return;
         }
         if !press.pressed {

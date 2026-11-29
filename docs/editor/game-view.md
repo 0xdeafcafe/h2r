@@ -168,7 +168,7 @@ picture's presses through the viewport's own code.
 
 ```
  viewport pixel ─uv─> session camera ─┐
-                                      ├─> Pointer {camera, ray} + Press ─> ViewportView::tool_input ─> actions ─> document ─> play::sync ─> edit.batch
+                                      ├─> Pointer {camera, ray, uv} + Press ─> ViewportView::tool_input ─> actions ─> document ─> play::sync ─> edit.batch
  panel pixel ────uv─> Pose::camera ───┘
  gizmo drag (either surface) ─> gizmo_action ─> document
 ```
@@ -180,6 +180,7 @@ picture's presses through the viewport's own code.
 | Tools | `viewport::tools`: each surface turns its mouse into a `Pointer` (its camera and the ray under the cursor) and a `Press`, and `ViewportView::tool_input` does the armed tool: place an entry where the ray meets the level (`PlaceAt`, on the grid when snapping), place a ground label facing the picture's yaw (`PlaceLabelAt`), draw a trigger volume, or select through `viewport::pick_click` (a live object first, else a placement, volume, nav piece or surface; Ctrl/Cmd adds to or takes from the selection). Escape disarms |
 | Volumes | **Draw trigger volume**: press on the level for one corner, release on the same surface for the other. `tools::drawn_volume` makes the upright box between them (a click without a drag makes a 2 by 2 square), 2 units tall over the lower corner, added and selected with `AddVolume`. The gizmo's Scale resizes it |
 | Gizmo | `ViewportView::picture_gizmo` draws the viewport's gizmo over the picture, with its operation, axes and snapping. Each surface has its own ImGuizmo id, and the gesture ends when neither holds a drag |
+| Modeling | with a Modeling target in edit mode, `tool_input` hands the same `Pointer` and `Press` to `ViewportView::mesh_input` (`viewport/mesh_tool.rs`): click, box and loop selection of its vertices, edges and faces, the component gizmo and the overlay over the picture ([modeling.md](modeling.md), "The tools in the window") |
 | Edits | every tool dispatches the viewport's actions, so it is the same document edit and `play::sync` carries it to the game. There is no game method of its own |
 | Input | captured play keeps priority: while the game holds the input the toolbar is off and no press reaches the tools (`game_view::editable`) |
 

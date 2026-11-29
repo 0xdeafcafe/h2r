@@ -23,6 +23,7 @@ mod markers_tests;
 mod script_variants_tests;
 mod assets_tests;
 mod links_tests;
+mod mesh_tool_tests;
 mod forge_tests;
 mod mods_tests;
 mod packages_tests;

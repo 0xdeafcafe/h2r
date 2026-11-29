@@ -322,6 +322,8 @@ fn edit(
     let aspect = size[0] / size[1].max(1.0);
     let camera = pose.camera(aspect);
     let (over, using) = viewport.picture_gizmo(ui, app, &camera, origin, size);
+    // Edit mode's wire and selection, over the game's picture.
+    viewport.mesh_overlay(ui, app, GizmoSurface::Picture, &camera, origin, size);
     let io = ui.io();
     let m = io.mouse_pos();
     let uv = [(m[0] - origin[0]) / size[0], (m[1] - origin[1]) / size[1]];
@@ -334,6 +336,11 @@ fn edit(
         released: ui.is_mouse_released(MouseButton::Left),
         extend: io.key_ctrl() || io.key_super(),
         cancel: hovered && ui.is_key_pressed(Key::Escape),
+        double: hovered
+            && !over
+            && !using
+            && !io.key_alt()
+            && ui.is_mouse_double_clicked(MouseButton::Left),
     };
     press_picture(app, viewport, &camera, uv, aspect, press);
 }

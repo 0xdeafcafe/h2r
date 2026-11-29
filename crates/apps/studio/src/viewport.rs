@@ -10,6 +10,7 @@ pub(crate) mod area;
 pub(crate) mod mirror;
 pub(crate) mod nav;
 pub(crate) mod playtest;
+pub(crate) mod mesh_tool;
 pub(crate) mod sculpt;
 pub(crate) mod tools;
 mod paint;
@@ -148,6 +149,10 @@ pub fn gizmo_action(op: GizmoOp, t: &scenario_edit::Transform, operation: Operat
     let position = if op == GizmoOp::Rotate { t.position } else { pos };
     Action::GestureSet { position, ypr }
 }
+
+/// The merge key of a component gizmo drag's steps
+/// (`ModelAction::Apply`'s `merge`): one drag is one undo step.
+const MESH_GIZMO_MERGE: u64 = 0x6d65_7368_6769_7a6d;
 
 /// The pictures a gizmo is drawn over: Studio's viewport, and the Game
 /// panel's picture of the game (docs/editor/game-view.md, "Editing in
@@ -291,6 +296,8 @@ pub struct ViewportView {
     area: area::AreaHandles,
     /// The sculpt brush over the target in edit mode.
     sculpt: sculpt::SculptBrush,
+    /// Edit mode's pointer, hover and gizmo drag.
+    mesh: mesh_tool::MeshInput,
     /// Where the last frame showed the image: origin and size in points.
     shown: Option<[f32; 4]>,
     /// Which of the viewport and the Game panel's picture hold a drag.
@@ -336,6 +343,7 @@ impl ViewportView {
             hovered: false,
             area: Default::default(),
             sculpt: Default::default(),
+            mesh: Default::default(),
             shown: None,
             holds: GizmoHolds::default(),
         }
@@ -515,6 +523,9 @@ impl ViewportView {
         let (over_area, using_area) = self.area.run(ui, app, origin, size, aspect);
         // The sculpt brush, while Modeling's brush is on.
         let (over_brush, using_brush) = self.sculpt.run(ui, app, origin, size, aspect);
+        // Edit mode's wire, selection and normals over the level.
+        let drawn_by = *app.session.camera();
+        self.mesh_overlay(ui, app, GizmoSurface::Viewport, &drawn_by, origin, size);
         let (over_gizmo, using_gizmo) = (
             over_gizmo || over_area || over_brush,
             using_gizmo || using_area || using_brush,
@@ -594,6 +605,8 @@ impl ViewportView {
         let pointer = Pointer {
             camera: *app.session.camera(),
             ray,
+            uv,
+            aspect,
         };
         let press = Press {
             pressed: hovered
@@ -606,16 +619,20 @@ impl ViewportView {
             // Escape releases captured play first (docs/editor/game-view.md,
             // "Input").
             cancel: !app.pairing.input.captured() && ui.is_key_pressed(Key::Escape),
+            double: false,
         };
         let double =
             hovered && !alt && !over_gizmo && ui.is_mouse_double_clicked(MouseButton::Left);
+        let editing_mesh = mesh_tool::mesh_target(app).is_some();
         // Double-click focuses what is under the cursor: a live object or a
         // placement, else the surface. An armed tool takes the click
         // instead.
-        if double && !self.tool_armed() {
+        // In edit mode it selects the loop under the cursor.
+        if double && !self.tool_armed() && !editing_mesh {
             self.focus_at(app, &ray, &live.linked, actions);
             return;
         }
+        let press = Press { double, ..press };
         // The tools the Game panel's picture shares: place, draw a volume,
         // or pick (Ctrl/Cmd adds to or takes from the selection).
         self.tool_input(app, GizmoSurface::Viewport, &pointer, press, &live.linked, actions);
@@ -730,6 +747,49 @@ impl ViewportView {
         gizmo.set_rect(at.origin[0], at.origin[1], at.size[0], at.size[1]);
         gizmo.set_orthographic(false);
         let mode = if self.local { Mode::Local } else { Mode::World };
+        // Edit mode: the same gizmo, on the selected vertices' centre. A
+        // drag keeps its matrix on its surface, and each frame's change of
+        // it is one `MeshOp::Transform` of a merged step, sealed when no
+        // surface holds the drag.
+        if let Some(target) = mesh_tool::mesh_target(app) {
+            let centre = app
+                .modeling
+                .session
+                .mesh(target)
+                .and_then(|m| crate::app::mesh_tool::selection_centre(m));
+            let slot = at.surface.index();
+            let (mut over, mut using) = (false, false);
+            if let Some(centre) = centre {
+                let before = self.mesh.gizmo[slot].unwrap_or_else(|| crate::app::mesh_tool::gizmo_model(centre));
+                let mut model = before;
+                let mut config = gizmo
+                    .manipulate_config(&view, &proj, &mut model)
+                    .operation(volume_gizmo_operation(self.op))
+                    .mode(mode);
+                if let Some(snap) = gizmo_snap(self.op, &self.snap) {
+                    config = config.snap(snap);
+                }
+                let changed = config.build();
+                (over, using) = (gizmo.is_over(), gizmo.is_using());
+                if changed && let Some(delta) = crate::app::mesh_tool::gizmo_delta(&before, &model) {
+                    app.dispatch(Action::Model(crate::app::modeling::ModelAction::Apply {
+                        target,
+                        ops: vec![crate::app::mesh_tool::transform_op(delta)],
+                        merge: Some(MESH_GIZMO_MERGE),
+                    }));
+                    self.mesh.dragging = true;
+                }
+                self.mesh.gizmo[slot] = using.then_some(model);
+            } else {
+                self.mesh.gizmo[slot] = None;
+            }
+            self.holds.set(at.surface, using);
+            if !self.holds.any() && self.mesh.dragging {
+                self.mesh.dragging = false;
+                app.dispatch(Action::Model(crate::app::modeling::ModelAction::Seal));
+            }
+            return (over, using);
+        }
         let mut over = false;
         let mut using = false;
         // The selected world-space trigger volume, when one is shown.

@@ -399,6 +399,12 @@ impl Studio {
                 actions.push(Action::Navigate(NavAction::Forward));
             }
         }
+        // Edit mode has the keys: the Blender preset on the open mesh, in
+        // place of the scenario's own below (docs/editor/modeling.md,
+        // "Keys").
+        if self.viewport.mesh_keys(ui, app, actions) {
+            return;
+        }
         if app.surface() == Surface::Scene && cmd && ui.is_key_pressed(Key::D) {
             actions.push(Action::Duplicate);
         }
