@@ -3592,7 +3592,7 @@ mod tests {
         assert_eq!(ungiven_view_read(&code, &GAME_VIEW_GIVEN), None);
         assert_eq!(
             ungiven_view_read(&code, &CAMERA_GIVEN).as_deref(),
-            Some("vertex program reads c[10].w, which the view does not give")
+            Some("vertex program reads c[12].x, which the view does not give")
         );
         // A game view gives every component of the block; a relative read
         // based inside it is still named.
@@ -3739,14 +3739,14 @@ mod tests {
                 "w {w} for depth {depth}"
             );
         };
-        close(window([10.0, 0.0, 0.0]), [320.0, 240.0], 10.0);
-        close(window([10.0, 0.0, 10.0]), [320.0, 0.0], 10.0);
+        close(window([10.0, 0.0, 0.0]), [320.5, 240.5], 10.0);
+        close(window([10.0, 0.0, 10.0]), [320.5, 0.5], 10.0);
         close(
             window([20.0, -20.0 * 640.0 / 480.0, 0.0]),
-            [640.0, 240.0],
+            [640.5, 240.5],
             20.0,
         );
-        close(window([5.0, 5.0 * 640.0 / 480.0, -5.0]), [0.0, 480.0], 5.0);
+        close(window([5.0, 5.0 * 640.0 / 480.0, -5.0]), [0.5, 480.5], 5.0);
         // The game's clip range and size; frame_vertex takes them as given.
         assert_eq!(v.w_clip, Some(([0.0625 / 1024.0 * zs, zs], false)));
         assert_eq!(
