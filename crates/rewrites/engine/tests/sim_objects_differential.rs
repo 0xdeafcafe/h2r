@@ -3036,11 +3036,6 @@ fn unit_transcripts_in(point: &points::Point, cases: u32, table: &Table, mxcsr: 
 }
 
 #[test]
-fn unit_update() {
-    unit_transcripts(&points::UNIT_UPDATE, 6);
-}
-
-#[test]
 fn unit_movement() {
     unit_transcripts(&points::UNIT_MOVEMENT, 6);
 }
@@ -3568,23 +3563,6 @@ fn unit_update_state() {
     unit_state_transcripts(&points::UNIT_UPDATE_STATE, 8);
 }
 
-#[test]
-fn unit_powered_seats() {
-    unit_state_transcripts(&points::UNIT_POWERED_SEATS, 8);
-}
-
-#[test]
-fn unit_control_refresh() {
-    unit_state_transcripts(&points::UNIT_CONTROL_REFRESH, 8);
-}
-
-/// The unit update over the slice 6b dressing: the shell fuses the
-/// control, the state, the movement and the seats.
-#[test]
-fn unit_update_over_the_state_children() {
-    unit_state_transcripts(&points::UNIT_UPDATE, 8);
-}
-
 // Slice 6c: the rest of the unit update: the timers `c6740`, the dialogue
 // update `114c60`, the team `c6990` with its seat iterator `d0620` and
 // `d0690`, active camouflage `c6810`, the integrated light `c50a0`, and
@@ -3982,45 +3960,14 @@ fn unit_rest_transcripts_in(point: &points::Point, cases: u32, table: &Table, mx
 }
 
 #[test]
-fn unit_timers() {
-    unit_rest_transcripts(&points::UNIT_TIMERS, 12);
-}
-
-#[test]
-fn unit_dialogue_update() {
-    unit_rest_transcripts(&points::UNIT_DIALOGUE_UPDATE, 20);
-}
-
-#[test]
-fn unit_team_update() {
-    unit_rest_transcripts(&points::UNIT_TEAM_UPDATE, 16);
-}
-
-#[test]
 fn unit_seat_iterator() {
     unit_rest_transcripts(&points::UNIT_SEATS_BEGIN, 8);
     unit_rest_transcripts(&points::UNIT_SEATS_NEXT, 10);
 }
 
 #[test]
-fn unit_camo_update() {
-    unit_rest_transcripts(&points::UNIT_CAMO_UPDATE, 16);
-}
-
-#[test]
-fn unit_light_update() {
-    unit_rest_transcripts(&points::UNIT_LIGHT_UPDATE, 20);
-}
-
-#[test]
 fn unit_animation_state() {
     unit_rest_transcripts(&points::UNIT_ANIMATION_STATE, 16);
-}
-
-/// The shell fuses the slice 6c children over their dressing.
-#[test]
-fn unit_update_fuses_the_rest() {
-    unit_rest_transcripts(&points::UNIT_UPDATE, 16);
 }
 
 
@@ -4708,13 +4655,9 @@ fn walk_table_types() {
     let without_aim: &Table = &engine::sim_objects::native_walk::WITHOUT_AIM;
     let outside = 0x1f80 | 0x8040;
     for mxcsr in [None, Some(outside)] {
-        unit_transcripts_in(&points::UNIT_UPDATE, 6, table, mxcsr);
         unit_transcripts_in(&points::UNIT_MOVEMENT, 6, table, mxcsr);
         unit_transcripts_in(&points::UNIT_MOVEMENT, 6, without_aim, mxcsr);
         unit_transcripts_in(&points::UNIT_CLAMP_DIRECTION, 6, table, mxcsr);
-        unit_state_transcripts_in(&points::UNIT_UPDATE, 8, table, mxcsr);
-        unit_state_transcripts_in(&points::UNIT_UPDATE, 8, without_aim, mxcsr);
-        unit_rest_transcripts_in(&points::UNIT_UPDATE, 16, table, mxcsr);
         unit_rest_transcripts_in(&points::UNIT_ANIMATION_STATE, 16, table, mxcsr);
         dressed_with_in(&points::WEAPON_UPDATE, 16, dress_weapon, table, mxcsr);
         biped_transcripts_in(&points::BIPED_UPDATE, 24, table, mxcsr);

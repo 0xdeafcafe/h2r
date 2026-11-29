@@ -1,9 +1,9 @@
-//! The unit update's shell and movement (slice 6a of
+//! The unit movement and its leaves (slice 6a of
 //! docs/engine/sim-rewrite-objects.md; contracts in
-//! docs/engine/object-update.md, "Slice 6a bodies"): `c6b30` (the `unit`
-//! descriptor's slot `+40`), the movement `c60c0`, the direction clamp
-//! `cba50`, the idle test `c85c0`, and the aim update `c7840` taken from
-//! its port (`sim_physics::unit_aim`).
+//! docs/engine/object-update.md, "Slice 6a bodies"): the movement `c60c0`,
+//! the direction clamp `cba50`, the idle test `c85c0`, and the aim update
+//! `c7840` taken from its port (`sim_physics::unit_aim`). The unit update
+//! `c6b30` is typed in `sim_objects::unit_update`.
 //!
 //! Every body is a segment over the retail frame, the retail code block by
 //! block, keyed by retail address: at each call and return the eight
@@ -11,15 +11,7 @@
 //! retail's. Arithmetic flags are left undefined at every transfer of
 //! `c60c0`, `cba50` and `c85c0`: no caller and no callee reads them
 //! (`scripts/sim-liveness.py`, docs/engine/object-update.md, "Register
-//! liveness"). `c6b30` and `c7840` reproduce them, as their ports do.
-//!
-//! **`c6b30 (unit: stack 0) -> al`; `ret 4`.** `ebx` and `esi` pushed;
-//! `esi` holds the unit across the nine calls, `bl` the result. In order
-//! `c49b0`, `c58f0` and `c60c0` (stack argument; their `al` starts and is
-//! ORed into `bl`), then `c5eb0` and `c6740` (`eax` the unit; ORed), then
-//! `114c60`, `c6990`, `c6810`, `c50a0` (`eax` the unit; for their effects).
-//! `c60c0` is a body here, and `c49b0`, `c58f0` and `c5eb0` are slice 6b's
-//! (`unit_state`); the rest are callouts until slice 6c.
+//! liveness"). `c7840` reproduces them, as its port does.
 //!
 //! **`c60c0 (unit: stack 0) -> al`; `ret 4`.** Frame `E` = `esp` after
 //! `sub esp, 7c`; `ebp`, `esi`, then `ebx`, then `edi` pushed (so at every
@@ -71,13 +63,11 @@ use super::{Cx, Next, Result, unowned};
 use crate::light_constants::X87;
 use guest_layout::points;
 use crate::sim_physics::unit_aim;
-use crate::sim_physics::{ARITH, byte, logic, pop, push};
+use crate::sim_physics::{ARITH, byte, pop, push};
 use runtime::{CpuAbi, Guest};
 use x87::abi::{arith_op, unary_op};
 
 pub const GUEST_CALLS: &[u32] = &[
-    callee::C49B0,
-    callee::C58F0,
     points::UNIT_MOVEMENT.base,
     callee::C4970,
     points::UNIT_CLAMP_DIRECTION.base,
@@ -110,15 +100,6 @@ const VECTOR_88: u32 = 0x0046_8788;
 const VECTOR_B0: u32 = 0x0046_87b0;
 
 pub(super) mod callee {
-    /// The unit update's children.
-    pub const C49B0: u32 = 0xc49b0;
-    pub const C58F0: u32 = 0xc58f0;
-    pub const C5EB0: u32 = 0xc5eb0;
-    pub const C6740: u32 = 0xc6740;
-    pub const DIALOGUE: u32 = 0x114c60;
-    pub const C6990: u32 = 0xc6990;
-    pub const C6810: u32 = 0xc6810;
-    pub const C50A0: u32 = 0xc50a0;
     /// `(unit: ecx) -> al`: whether the clamp runs.
     pub const C4970: u32 = 0xc4970;
     /// `(unit: eax, out: esi, edi)`: the unit's frame.
@@ -140,62 +121,6 @@ pub(super) mod callee {
     pub const STATE: u32 = 0xe6fe0;
     /// `(weapon: eax, ebx) -> al`.
     pub const WEAPON: u32 = 0x100880;
-}
-
-// ---------------------------------------------------------------- c6b30
-
-/// `c6b30`'s return sites, in call order.
-pub(super) const SHELL_SITES: [u32; 9] =
-    [0xc6b3c, 0xc6b44, 0xc6b4c, 0xc6b55, 0xc6b5e, 0xc6b67, 0xc6b6e, 0xc6b75, 0xc6b7c];
-
-/// `c6b30 (unit: stack 0) -> al` (the port `sim_physics::objects::unit`,
-/// an oracle now, over [`Next`]).
-pub(super) fn shell(cx: &mut Cx<'_>, pc: u32) -> Result<Next> {
-    let (c, g) = (&mut *cx.cpu, &mut *cx.g);
-    if pc == points::UNIT_UPDATE.base {
-        push(c, g, c.ebx)?;
-        push(c, g, c.esi)?;
-        c.esi = g.u32(c.esp.wrapping_add(12))?;
-        push(c, g, c.esi)?;
-        return Ok(Next::Call { target: callee::C49B0, site: SHELL_SITES[0] });
-    }
-    let stage = SHELL_SITES.iter().position(|&site| site == pc).ok_or_else(|| unowned(pc))?;
-    match stage {
-        0 => c.ebx = byte(c.ebx, c.eax as u8),
-        1..=4 => {
-            c.ebx = byte(c.ebx, (c.ebx | c.eax) as u8);
-            logic(c, c.ebx & 0xff, 0x80);
-        }
-        _ => {}
-    }
-    let next = |target| Ok(Next::Call { target, site: SHELL_SITES[stage + 1] });
-    match stage {
-        0 => {
-            push(c, g, c.esi)?;
-            next(callee::C58F0)
-        }
-        1 => {
-            push(c, g, c.esi)?;
-            next(points::UNIT_MOVEMENT.base)
-        }
-        8 => {
-            c.esi = pop(c, g)?;
-            c.eax = byte(c.eax, c.ebx as u8);
-            c.ebx = pop(c, g)?;
-            Ok(Next::Ret { pop: 4 })
-        }
-        _ => {
-            c.eax = c.esi;
-            next(match stage {
-                2 => callee::C5EB0,
-                3 => callee::C6740,
-                4 => callee::DIALOGUE,
-                5 => callee::C6990,
-                6 => callee::C6810,
-                _ => callee::C50A0,
-            })
-        }
-    }
 }
 
 // ---------------------------------------------------------------- shared

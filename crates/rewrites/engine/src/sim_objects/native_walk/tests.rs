@@ -51,15 +51,8 @@ fn the_table_holds_the_walks_bd090_and_the_multiplayer_type_callbacks_and_nothin
         &points::UNIT_MOVEMENT,
         &points::UNIT_CLAMP_DIRECTION,
         &points::UNIT_AIM_UPDATE,
-        &points::UNIT_POWERED_SEATS,
-        &points::UNIT_CONTROL_REFRESH,
-        &points::UNIT_TIMERS,
-        &points::UNIT_DIALOGUE_UPDATE,
-        &points::UNIT_TEAM_UPDATE,
         &points::UNIT_SEATS_BEGIN,
         &points::UNIT_SEATS_NEXT,
-        &points::UNIT_CAMO_UPDATE,
-        &points::UNIT_LIGHT_UPDATE,
         &points::UNIT_ANIMATION_STATE,
     ] {
         assert!(TABLE.owns(point.base), "{} is in the unit tree", point.name);
