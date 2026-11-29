@@ -8,6 +8,7 @@ use std::task::{Context, Poll, Waker};
 use guest_layout::Datum;
 
 use super::*;
+use crate::kinds::biped::BipedPart;
 use crate::unit_part::UnitPart;
 use crate::{ObjectCore, ObjectRecord};
 
@@ -30,17 +31,14 @@ pub(super) struct Host {
     blend_rate: f32,
     assassins: bool,
     friendly: bool,
-    state_yes: Option<u32>,
     weapon_yes: bool,
     rates: [f32; 5],
-    clamp_yes: bool,
     campaign: bool,
     unpowered: bool,
     seat_seconds: Vec<f32>,
     mode: u32,
     phase: u8,
     frame: Option<ControlFrame>,
-    alive: bool,
     view: bool,
     player_flag: bool,
     envy: bool,
@@ -53,14 +51,11 @@ pub(super) struct Host {
     time: u32,
     weapon_lines: IdleLines,
     globals_lines: IdleLines,
-    gate_yes: bool,
     ready: bool,
     pick: u16,
-    link_yes: bool,
+    link_names: Option<[u32; 5]>,
     link_value: u32,
     f1143: bool,
-    f42f0: bool,
-    cc380: bool,
     pg_flag: bool,
     ramp: [f32; 4],
 }
@@ -119,6 +114,18 @@ impl UnitHost for Host {
     }
     fn game_phase(&self) -> u8 {
         self.phase
+    }
+    fn seat_flags(&self, _: Datum, _: i16) -> u32 {
+        0
+    }
+    fn link_names(&self) -> [u32; 5] {
+        self.link_names.unwrap_or([0xdead; 5])
+    }
+    fn ramp_limits(&self) -> (f32, f32) {
+        (3.0, 1.0)
+    }
+    fn landing_seconds(&self) -> f32 {
+        0.5
     }
     fn blend_weights(&self, reset: bool) -> (f32, f32) {
         if reset { (0.5, 0.5) } else { (0.75, 0.25) }
@@ -181,14 +188,6 @@ impl UnitHost for Host {
         self.log.push("seat_facing".into());
         rec_mut(&mut self.table, "test", unit.raw()).set_unit_field(UnitPart::DESIRED_FACING, [7.0, 8.0, 9.0]);
     }
-    async fn link_name(&mut self, _: Datum) -> u32 {
-        self.log.push("name".into());
-        0
-    }
-    async fn link_test(&mut self, _: Datum) -> bool {
-        self.log.push("link_test".into());
-        self.link_yes
-    }
     async fn link_state(&mut self, _: Datum) -> u32 {
         self.log.push("link_state".into());
         self.link_value
@@ -197,24 +196,8 @@ impl UnitHost for Host {
         self.log.push("1143d0".into());
         self.f1143
     }
-    async fn unit_f42f0(&mut self, _: Datum) -> bool {
-        self.log.push("f42f0".into());
-        self.f42f0
-    }
-    async fn unit_cc380(&mut self, _: Datum) -> bool {
-        self.log.push("cc380".into());
-        self.cc380
-    }
-    async fn unit_113da0(&mut self, _: Datum) -> bool {
-        self.log.push("113da0".into());
-        self.gate_yes
-    }
     async fn unit_113d20(&mut self, _: Datum) {
         self.log.push("113d20".into());
-    }
-    async fn unit_113df0(&mut self, _: Datum) -> bool {
-        self.log.push("113df0".into());
-        self.gate_yes
     }
     async fn unit_113d60(&mut self, _: Datum) {
         self.log.push("113d60".into());
@@ -241,10 +224,6 @@ impl UnitHost for Host {
     }
     async fn delay_ended(&mut self, _: Datum) {
         self.log.push("delay".into());
-    }
-    async fn state_test(&mut self, _: Datum, state: u32) -> bool {
-        self.log.push(format!("state({state})"));
-        self.state_yes == Some(state)
     }
     async fn weapon_test(&mut self, weapon: Datum) -> bool {
         self.log.push(format!("weapon({:x})", weapon.raw()));
@@ -285,10 +264,6 @@ impl UnitHost for Host {
     async fn state_set(&mut self, _: Datum, n: u32) {
         self.log.push(format!("state_set({n:x})"));
     }
-    async fn unit_alive_test(&mut self, _: Datum) -> bool {
-        self.log.push("alive".into());
-        self.alive
-    }
     async fn control_frame(&mut self, _: Datum) -> Option<ControlFrame> {
         self.log.push("control_frame".into());
         self.frame
@@ -308,10 +283,6 @@ impl UnitHost for Host {
     }
     fn byte_scale(&self) -> f32 {
         255.0
-    }
-    async fn clamp_runs(&mut self, _: Datum) -> bool {
-        self.log.push("c4970".into());
-        self.clamp_yes
     }
     async fn unit_frame(&mut self, _: Datum) -> ([f32; 3], [f32; 3]) {
         self.log.push("b9fc0".into());
@@ -374,6 +345,8 @@ impl Host {
         rec.set_unit_field(UnitPart::DRIVER, Datum::NONE);
         rec.set_unit_field(UnitPart::GUNNER, Datum::NONE);
         rec.set_unit_field(UnitPart::INJURY_SOURCE, Datum::NONE);
+        // The animation block ends at the body's end, in zeroed bytes.
+        rec.set_field(ObjectCore::ANIMATION_MANAGER, 0x380);
         // The limits record's offset is the word at body +33e: point it at
         // zeroed bytes (no clamp armed), where the definition's -1 would arm all.
         rec.set_unit_field(UnitPart::CHANNELS_OFFSET, 0x3c0);
@@ -490,16 +463,13 @@ fn idle_asks_the_states_then_the_weapons_and_stops_at_the_first_yes() {
     h.rec(u).set_unit_field(UnitPart::WEAPON_INDEX, 1);
     h.rec(u).set_unit_field(UnitPart::WEAPONS, [Datum::NONE, Datum(0x42), Datum::NONE, Datum::NONE]);
     assert!(block_on(idle(&mut h, u)));
-    assert_eq!(
-        h.log,
-        ["state(22)", "state(8)", "state(18)", "state(0)", "state(1)", "state(10)", "state(11)", "weapon(42)"]
-    );
+    assert_eq!(h.log, ["weapon(42)"], "no state is set: the weapons are asked");
     h.log.clear();
-    h.state_yes = Some(0);
+    // State 0 is bit 0 of the record's first state word.
+    h.rec(u).body[0x304] |= 1;
     assert!(!block_on(idle(&mut h, u)));
-    assert_eq!(h.log, ["state(22)", "state(8)", "state(18)", "state(0)"]);
-    h.log.clear();
-    h.state_yes = None;
+    assert!(h.log.is_empty(), "a state set stops the weapons");
+    h.rec(u).body[0x304] = 0;
     h.weapon_yes = true;
     assert!(!block_on(idle(&mut h, u)));
     assert_eq!(h.log.last().unwrap(), "weapon(42)");
@@ -936,12 +906,17 @@ fn a_dead_unit_with_a_body_kind_or_a_failed_test_has_no_response() {
     h.rec(u).set_field(ObjectCore::DAMAGE_FLAGS, 4);
     h.rec(u).set_unit_field(UnitPart::CONTROL_RESPONSE, [7.0; 3]);
     block_on(refresh(&mut h, u));
-    assert_eq!(h.log, ["alive", "control_frame"], "the test answered no: skipped");
+    assert_eq!(h.log, ["control_frame"], "the landing test answered no: skipped");
     assert_eq!(h.rec(u).unit_field(UnitPart::CONTROL_RESPONSE), [0.0; 3]);
-    h.alive = true;
+    // The landing test passes: the biped may land, has been up the 15 ticks
+    // (30 a second, half a second) and is in state 3.
+    let r = h.rec(u);
+    r.set_part_field(BipedPart::FLAGS, 1);
+    r.set_part_field(BipedPart::AIRBORNE_TICKS, 15);
+    r.set_part_field(BipedPart::STATE, 3);
     h.log.clear();
     block_on(refresh(&mut h, u));
-    assert_eq!(h.log, ["alive", "control_frame"]);
+    assert_eq!(h.log, ["control_frame"]);
     assert_ne!(h.rec(u).unit_field(UnitPart::CONTROL_RESPONSE), [0.0; 3]);
 }
 
@@ -975,13 +950,16 @@ fn state_runs_the_gate_the_flags_pick() {
     let mut h = Host::default();
     let u = kept_unit(&mut h);
     h.rec(u).set_unit_field(UnitPart::FLAGS, 2);
+    // The channels block's gate bytes: present, with neither flag.
+    h.rec(u).set_unit_field(UnitPart::CHANNELS_OFFSET, 0x300);
+    h.rec(u).body[0x389] = 1;
     assert!(block_on(state(&mut h, u)));
-    assert_eq!(h.log, ["113da0", "113d20", "finish"]);
+    assert_eq!(h.log, ["113d20", "finish"], "the clear gate is not clear: step");
     h.log.clear();
     h.rec(u).set_unit_field(UnitPart::CONTROL_FLAGS, 1 << 27);
-    h.gate_yes = true;
-    assert!(!block_on(state(&mut h, u)), "the gate answered yes: no step");
-    assert_eq!(h.log, ["113df0", "finish"]);
+    h.rec(u).body[0x38b] = 3;
+    assert!(!block_on(state(&mut h, u)), "the set gate is set: no step");
+    assert_eq!(h.log, ["finish"]);
 }
 
 #[test]
@@ -1023,15 +1001,12 @@ fn state_follows_the_idle_pose_and_names_its_line() {
     r.set_unit_field(UnitPart::RECORD_OFFSET, 0x300);
     r.set_unit_field(UnitPart::IDLE_PHASE, 7.0);
     assert!(!block_on(state(&mut h, u)));
-    assert_eq!(
-        h.log,
-        ["state(22)", "state(8)", "state(18)", "state(0)", "state(1)", "state(10)", "state(11)", "idle_pose(11,0.75)"]
-    );
+    assert_eq!(h.log, ["idle_pose(11,0.75)"]);
     assert_eq!(h.rec(u).unit_field(UnitPart::IDLE_POSE), 3);
     // Not idle: the pose goes back to none, the phase to zero, and the
     // end line starts.
     h.log.clear();
-    h.state_yes = Some(0);
+    h.rec(u).body[0x304] |= 1;
     block_on(state(&mut h, u));
     assert_eq!(h.rec(u).unit_field(UnitPart::IDLE_POSE), -1);
     assert_eq!(h.rec(u).unit_field(UnitPart::IDLE_PHASE), 0.0);
@@ -1135,7 +1110,7 @@ fn control_lends_the_drivers_control_and_the_gunners_aim() {
     h.time = 77;
     // The driver's name is not one of the two, and its test says no: lend.
     assert!(block_on(control(&mut h, u)));
-    assert_eq!(h.log, ["control_read", "name", "link_test"]);
+    assert_eq!(h.log, ["control_read"]);
     let r = h.rec(u);
     assert_eq!(r.unit_field(UnitPart::CONTROL_FLAGS), 5, "the low half only");
     assert_eq!(r.unit_field(UnitPart::DESIRED_FACING), [9.0; 3]);
@@ -1146,10 +1121,13 @@ fn control_lends_the_drivers_control_and_the_gunners_aim() {
     h.rec(u).set_unit_field(UnitPart::GUNNER, g);
     h.rec(u).set_unit_field(UnitPart::CONTROL_FLAGS, 0);
     h.f1143 = true;
-    h.link_yes = true;
+    // The gunner's overlay name is one of the image's five.
+    let ab = usize::try_from(h.rec(g).field(ObjectCore::ANIMATION_MANAGER)).unwrap();
+    h.rec(g).set_body_u32(ab + crate::anim_channels::block::NAME_B, 0x66);
+    h.link_names = Some([1, 2, 0x66, 4, 5]);
     h.link_value = 5;
     assert!(block_on(control(&mut h, u)));
-    assert_eq!(h.log, ["control_read", "1143d0", "name", "link_test", "link_state"]);
+    assert_eq!(h.log, ["control_read", "1143d0", "link_state"]);
     let r = h.rec(u);
     assert_eq!(r.unit_field(UnitPart::DESIRED_AIM), [6.0; 3]);
     assert_eq!(r.unit_field(UnitPart::DESIRED_LOOK), [6.0; 3]);
@@ -1206,6 +1184,8 @@ fn control_ramps_by_the_definition() {
 fn a_still_pair_copies_its_desired_direction_and_sets_the_velocity() {
     let mut h = Host { dt: 0.033, ..Default::default() };
     let u = h.add(0);
+    // A player's unit with no parent: the clamp does not run (`c4970`).
+    h.rec(u).set_unit_field(UnitPart::PLAYER, Datum(1));
     h.rec(u).set_unit_field(UnitPart::DESIRED_AIM, [0.0, 1.0, 0.0]);
     h.rec(u).set_unit_field(UnitPart::DESIRED_LOOK, [0.0, 0.0, 1.0]);
     assert!(block_on(movement(&mut h, u)), "an aim that moved wakes the unit");

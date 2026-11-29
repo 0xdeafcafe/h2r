@@ -192,6 +192,49 @@ fn movement_fields(g: &mut Guest, seed: u64) {
     }
 }
 
+/// The seat records of the definitions: four of `0xb0` bytes, in the pool's
+/// free page.
+const SEAT_BLOCK: u32 = 0x0062_4000;
+/// Where a unit's animation block sits in its body, and where the image
+/// keeps the five names `c7070` compares an overlay with.
+const ANIM_AT: u16 = 0x380;
+const LINK_NAMES_AT: usize = 0x0046_7430;
+
+/// The inputs of the typed leaves (`kinds::{unit, biped}`), from a stream of
+/// their own: the definitions' seat records (the seat is the unit's, zero),
+/// the channels block's gate bytes, each unit's animation block (its names the image's own five, a pair of
+/// its immediates or another), the ramp's kind and age, and the biped's
+/// landing bytes.
+fn leaf_fields(g: &mut Guest, ram: &ir::interp::FlatMemory, seed: u64) {
+    let mut r = Rng(seed.wrapping_mul(0x2545_f491_4f6c_dd1d) | 1);
+    let imm = |at: usize| u32::from_le_bytes(ram.bytes[at..at + 4].try_into().unwrap());
+    for d in 0..3u32 {
+        w32(g, DEFS + d * DEF + 0x1cc, SEAT_BLOCK);
+    }
+    for k in 0..4u32 {
+        w32(g, SEAT_BLOCK + 0xb0 * k, r.next());
+    }
+    let names: Vec<u32> = (0..5).map(|k| imm(LINK_NAMES_AT + 4 * k)).chain([0x55, 0x66]).collect();
+    for slot in [UNIT, DRIVER_SLOT, GUNNER_SLOT] {
+        let b = body_at(slot);
+        let a = b + u32::from(ANIM_AT);
+        w16(g, b + 0x12a, ANIM_AT);
+        w32(g, a, r.pick(&[NONE, 0x55, 7]));
+        w16(g, a + 6, r.pick(&[0xffff, 0, 3]) as u16);
+        w32(g, a + 0x68, r.pick(&[NONE, 0, 5]));
+        w32(g, a + 0x7c, r.pick(&names));
+        // The channels block (the word at `+33e`, `0x2c0`): the gates' bytes.
+        w8(g, b + 0x2c0 + 0x89, r.pick(&[0, 1]) as u8);
+        w8(g, b + 0x2c0 + 0x8b, r.below(4) as u8);
+        w8(g, b + 0x350, r.pick(&[0, 1, 2, 3, 5]) as u8);
+        w8(g, b + 0x351, r.below(120) as u8);
+        w8(g, b + 0xc1, r.below(2) as u8);
+        w8(g, b + 0x348, r.below(4) as u8);
+        w8(g, b + 0x399, r.pick(&[0, 5, 15, 16, 0xff]) as u8);
+        w8(g, b + 0x3dc, r.pick(&[0, 1, 2, 3]) as u8);
+    }
+}
+
 /// The image a case runs on: the owner's RAM with the pool, the tags and
 /// the globals the two updates read written over it.
 fn pool_image(ram: &ir::interp::FlatMemory, seed: u64) -> Guest {
@@ -259,6 +302,7 @@ fn pool_image(ram: &ir::interp::FlatMemory, seed: u64) -> Guest {
     movement_fields(&mut g, seed);
     unit_body(&mut g, &mut r, DRIVER_SLOT, 0, false);
     unit_body(&mut g, &mut r, GUNNER_SLOT, 0, false);
+    leaf_fields(&mut g, ram, seed);
     // The weapons: their definition and links.
     for (slot, d) in [(WEAPON_A, 1), (WEAPON_B, 2)] {
         let b = body_at(slot);
@@ -573,12 +617,19 @@ where
 fn the_typed_state_update_matches_c58f0() {
     // `c85c0` (the idle test) is typed inside the update and lifted in the
     // original: it runs inline there, its callouts the same.
-    body(&points::UNIT_UPDATE_STATE, &[points::UNIT_IDLE_TEST.base], 400, |cx| state_entry(cx));
+    // The state test `e6fe0` and the channels block's gates `113da0` and
+    // `113df0` are typed too.
+    body(&points::UNIT_UPDATE_STATE, &[points::UNIT_IDLE_TEST.base, 0xe6fe0, 0x113da0, 0x113df0], 400, |cx| {
+        state_entry(cx)
+    });
 }
 
 #[test]
 fn the_typed_control_update_matches_c49b0() {
-    body(&points::UNIT_UPDATE_CONTROL, &[], 400, |cx| control_entry(cx));
+    // The ramp's test `f42f0`, the driver test `cc380` and the linked
+    // unit's overlay name `10f5f0` and test `c7070` are typed inside the
+    // update and lifted in the original: they run inline there.
+    body(&points::UNIT_UPDATE_CONTROL, &[0xf42f0, 0xcc380, 0x10f5f0, 0xc7070], 400, |cx| control_entry(cx));
 }
 
 /// `_ftol2`, the x87 step the movement's bytes end in: typed in `fx`.
@@ -591,7 +642,8 @@ fn the_typed_movement_matches_c60c0() {
     // `_ftol2` the typed side computes itself. The aim update `c7840` is
     // typed in the movement and lifted in the original, with its callees
     // and the CRT's `acos`.
-    let mut inline = vec![points::UNIT_CLAMP_DIRECTION.base, 0x30bf0, FTOL2, points::UNIT_AIM_UPDATE.base];
+    // The clamp's test `c4970` and its seat test `c48f0` are typed too.
+    let mut inline = vec![points::UNIT_CLAMP_DIRECTION.base, 0x30bf0, FTOL2, points::UNIT_AIM_UPDATE.base, 0xc4970, 0xc48f0];
     inline.extend(AIM_CALLEES);
     body(&points::UNIT_MOVEMENT, &inline, 400, |cx| movement_entry(cx));
 }

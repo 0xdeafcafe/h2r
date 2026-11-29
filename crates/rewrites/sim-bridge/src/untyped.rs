@@ -9,7 +9,7 @@ use sim_objects::device::{DeviceAnimation, DeviceBody, DeviceDefinition};
 use sim_objects::machine::{MachineDefinition, MachineDoor, MachinePower};
 use sim_objects::mover_record::{MoverBody, MoverComponent, MoverRecord, MoverRigid, MoverState};
 use sim_objects::scenery::AnimationBlock;
-use sim_objects::{LightRecord, ObjectCore, ProjectilePart, UnitPart, VehiclePart};
+use sim_objects::{BipedPart, LightRecord, ObjectCore, ProjectilePart, UnitPart, VehiclePart};
 use sim_players::{Player, PlayerGlobals};
 
 /// Every typed record the simulation holds: its name and untyped bytes.
@@ -20,6 +20,7 @@ const RECORDS: &[(&str, usize)] = &[
     (LightRecord::NAME, LightRecord::UNTYPED),
     (Effect::NAME, Effect::UNTYPED),
     (VehiclePart::NAME, VehiclePart::UNTYPED),
+    (BipedPart::NAME, BipedPart::UNTYPED),
     (AnimationBlock::NAME, AnimationBlock::UNTYPED),
     (DeviceBody::NAME, DeviceBody::UNTYPED),
     (DeviceDefinition::NAME, DeviceDefinition::UNTYPED),
