@@ -1617,12 +1617,14 @@ fn oddball_scores_each_second_held_and_returns_a_dropped_ball() {
     assert_eq!(calls(&r, "reset_objective"), [(1300, &[Arg::Object(Some(FIRST))][..])]);
 }
 
-/// The lone holder scores a point a second; a contested hill scores none.
+/// The lone holder scores a point a second of its own count on the hill; a
+/// contested hill scores none, and the count runs on through the contest, so
+/// player 1, in from tick 70 and alone from 90, scores at 30 and 60 ticks.
 #[test]
 fn koth_scores_the_lone_holder_and_not_a_contested_hill() {
     let r = run_builtin(rules::builtin::KING, KOTH_CONTEST);
     assert_eq!(r.game.players[&0].score, 2);
-    assert_eq!(r.game.players[&1].score, 1);
+    assert_eq!(r.game.players[&1].score, 2);
 }
 
 /// Stood in for the contest time, the territory is taken, and its owner

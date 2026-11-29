@@ -1,6 +1,6 @@
 {
   "game": "koth",
   "scenario": "koth_contest",
-  "oracle": "KOTH_TICK 0x2bd680 -> 0x2beee0 (SCORE_ADD 0x2bf1e7, 0x2bf2d2): the lone holder of the hill in play scores each second, a contested hill scores nobody (docs/game/rules-engine-ports.md, 'Porting the seven engines')",
-  "totals": {"0": 2, "1": 1}
+  "oracle": "KOTH_TICK 0x2bd680 -> 0x2beee0 (SCORE_ADD 0x2bf2d2 with no teams): a player's own ticks on the hill (+0x1b8, 0x2bd30e, set to 0 off the hill, 0x2bd319) run on through a contest; the lone occupant (0x2befd4, a hill with two occupants returns at 0x2bf2f9) scores when the count divides by the ticks per second (0x2bf2ae, 0x2bf2b0); player 0 is alone to tick 69 and scores at 30 and 60 ticks, player 1 is in from tick 70, alone from 90 (player 0 leaves) and scores at counts 30 (tick 99) and 60 (tick 129), none while contested; count 30 for player 1 falls well clear of the tick the leave is processed (docs/game/rules-engine-modes.md, 'King of the Hill')",
+  "totals": {"0": 2, "1": 2}
 }

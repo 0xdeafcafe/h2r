@@ -7,6 +7,12 @@
 // record's type area is zero, so the hill's move time is a script option.
 // Entries a host cannot make yet (`verify::unhostable`): none. `inside`
 // tests the area of the hill's corners (`game::rules::world::zones`).
+// A point's timing is retail's (0x2beee0, with the per-player count 0x2bd2c0):
+// a player's own ticks on the hill (`+0x1b8`) run on through a contest and
+// reset only when the player is off the hill. With no teams the lone
+// occupant scores each whole second of that count. With teams the lone
+// side's count (kept through a contest or an empty hill, reset when another
+// side is alone) pays its longest-standing member, the higher slot on a tie.
 // Not reproduced: the KotH globals (`[0x51ecc8]`: the hill in play
 // `+0x1a4`, the occupants mask `+0x1a8`, player `+0x1b8`) are not written;
 // the next hill is the next number in order, as 0x2bd0b0's choice is not
@@ -33,7 +39,12 @@ global var hills: int = 0
 global var moves: timer
 global var held_side: int = -1
 global var held_for: time = 0t
+// The lone side's ticks of being alone on the hill (the team counters,
+// `[0x51ecc8]+0x180+4n`): kept through a contest, ended by another side.
+global var run_side: int = -1
+global var run_for: time = 0t
 global var banner_left: int = 0
+// Ticks on the hill in a row (`+0x1b8`).
 player var on_hill: time = 0t
 
 // Someone of another team, or with no teams anyone else.
@@ -61,6 +72,8 @@ on round_start {
     hills = 0
     held_side = -1
     held_for = 0t
+    run_side = -1
+    run_for = 0t
     for each hill_corner c { hills = max(hills, c.number + 1) }
     for each players p { p.on_hill = 0t }
     start_hill(0)
@@ -102,14 +115,28 @@ on tick {
         hud_value(held_row, whole_seconds(held_for))
         hud_show(held_row, held_side >= 0)
         for each players p {
-            if rivals == 0 and p.alive and inside(p, zone) {
-                p.on_hill = p.on_hill + 1t
-                if p.on_hill >= 1s {
-                    score(p, 1)
-                    p.on_hill = 0t
+            if p.alive and inside(p, zone) { p.on_hill = p.on_hill + 1t } else { p.on_hill = 0t }
+        }
+        // A contested or empty hill scores nobody and ends nobody's count.
+        if let who = lead {
+            if rivals == 0 {
+                if variant.team_play {
+                    if side_of(who) != run_side {
+                        run_side = side_of(who)
+                        run_for = 0t
+                    }
+                    run_for = run_for + 1t
+                    if run_for % 1s == 0t {
+                        let best = first(players p where p.alive and inside(p, zone) and count(players q where q.alive and inside(q, zone) and (q.on_hill > p.on_hill or (q.on_hill == p.on_hill and slot_of(q) > slot_of(p)))) == 0)
+                        // The scorer's count starts again at one tick (0x2bf23b).
+                        if let top = best {
+                            score(top, 1)
+                            top.on_hill = 1t
+                        }
+                    }
+                } else if who.on_hill % 1s == 0t {
+                    score(who, 1)
                 }
-            } else {
-                p.on_hill = 0t
             }
         }
     } else {
