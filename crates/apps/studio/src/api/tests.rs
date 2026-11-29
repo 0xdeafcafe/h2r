@@ -27,6 +27,7 @@ mod assets_tests;
 mod links_tests;
 mod tag_form_tests;
 mod mesh_tool_tests;
+mod areas_tests;
 mod forge_tests;
 mod mods_tests;
 mod packages_tests;
@@ -488,6 +489,12 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             let map = t.path("physics.map");
             std::fs::write(&map, fixture::fixture_with_object_collision()).unwrap();
             c(m::SOURCE_OPEN, json!({"path": map}));
+        }
+        m::AREA_LIST | m::AREA_SELECT | m::AREA_MODE | m::AREA_HOVER => {
+            // The invented textured map: one cluster, the floor.
+            let map = t.path("textured.map");
+            std::fs::write(&map, fixture::fixture_with_textured_bsp()).unwrap();
+            c(m::SOURCE_OPEN, json!({"path": map.display().to_string()}));
         }
         m::MODEL_COLLISION_FROM_RENDER => {
             let map = t.path("render-and-collision.map");

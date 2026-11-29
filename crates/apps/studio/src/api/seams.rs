@@ -139,6 +139,8 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::hud::Hud));
     // studio-modeling: the Modeling tool's targets, meshes, edits and check.
     api.register(Box::new(super::geometry::Geometry));
+    // The BSP area picker: area.list, area.select, area.mode, area.hover.
+    api.register(Box::new(super::areas::Areas));
     // The Textures tool: the open map's bitmaps, paint, import and export.
     api.register(Box::new(super::bitmaps::Bitmaps));
     // ai.*: the shared AI layer's providers, jobs, budget and provenance.

@@ -27,6 +27,7 @@ use crate::App;
 
 mod ai;
 mod anim;
+mod areas;
 mod assets;
 mod bitmaps;
 pub(crate) mod blockout;

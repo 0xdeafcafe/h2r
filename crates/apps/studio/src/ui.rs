@@ -20,6 +20,7 @@ mod layout;
 mod toolbar;
 pub(crate) mod tool_options;
 pub(crate) mod inspector;
+mod areas;
 mod layers;
 pub mod map_list;
 mod modeling;
@@ -1175,6 +1176,7 @@ impl Studio {
                 ui.text_disabled(format!("{} selected", app.session.selection().len()));
             }
             ui.separator();
+            areas::picker(ui, app, "outliner", actions);
             let filter = app.filter.trim().to_owned();
             let ground_state = app.ground_state();
             let session = &app.session;

@@ -3,6 +3,7 @@
 use dear_imgui_rs::{SliderFlags, StyleColor, StyleVar, Ui};
 
 use super::layers;
+use crate::app::bsp_areas::{AreaAction, AreaMode};
 use crate::app::{Action, App};
 use crate::camera::{MAX_SPEED, MIN_SPEED};
 use crate::play::{Play, presence::CameraMode};
@@ -96,6 +97,24 @@ pub(super) fn edit_tools(
     hint: &mut Option<String>,
     right: f32,
 ) {
+    // What a click does: move objects, or pick a BSP area and edit its
+    // geometry. The active one is the accent button.
+    ui.group(|| {
+        for (index, mode) in AreaMode::ALL.into_iter().enumerate() {
+            if index != 0 {
+                ui.same_line();
+            }
+            let on = app.areas.mode == mode;
+            let glyph = match mode {
+                AreaMode::Objects => "Objects",
+                AreaMode::Geometry => "Geometry",
+            };
+            if button(ui, hint, glyph, mode.hint(), on) && !on {
+                actions.push(Action::Area(AreaAction::Mode(mode)));
+            }
+        }
+    });
+    next_group(ui, right, 190.0);
     ui.group(|| {
         for (index, (op, glyph, name)) in [
             (GizmoOp::Translate, icon::MOVE, "Move (W)"),

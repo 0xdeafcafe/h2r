@@ -25,6 +25,7 @@ mod library;
 mod navigation;
 pub mod map_cards;
 pub mod map_pack;
+pub mod bsp_areas;
 pub mod mesh_tool;
 pub mod modeling;
 pub mod playtest;
@@ -347,6 +348,8 @@ pub enum Action {
     SetAllowUnverifiedGeometry(bool),
     /// A Modeling command: open, edit, undo a structure or model section.
     Model(modeling::ModelAction),
+    /// A BSP area command: the click mode, select and frame an area.
+    Area(bsp_areas::AreaAction),
     /// A Textures command: select, paint, fill, import, export, undo.
     Bitmap(textures::BitmapAction),
     /// Image generation: open the Generate window, generate, apply,
@@ -753,6 +756,8 @@ pub struct App {
     pub live: live::Fanout,
     /// The Modeling tool: the open map's geometry session.
     pub modeling: modeling::Modeling,
+    /// Which BSP area the viewport hovers, selects and edits.
+    pub areas: bsp_areas::BspAreas,
     /// The Textures tool: the open map's bitmaps and their edits.
     pub textures: textures::Textures,
     /// Image generation's jobs and source (`crate::imagegen`).
@@ -872,6 +877,7 @@ impl App {
             tags: TagDoc::default(),
             live: Default::default(),
             modeling: Default::default(),
+            areas: Default::default(),
             textures: Default::default(),
             imagegen: Default::default(),
             ai: Default::default(),
@@ -1497,6 +1503,7 @@ impl App {
             Action::SetAllowUnverifiedGeometry(allow) => self.set_allow_unverified_geometry(allow),
             Action::ShaderOverride(a) => self.run_shader_override(a),
             Action::Model(a) => self.run_model(a),
+            Action::Area(a) => self.run_area(a),
             Action::Bitmap(a) => self.run_bitmap(a),
             Action::Image(a) => self.run_image(a),
             Action::SetTool(tool) => {

@@ -387,6 +387,9 @@ impl App {
                 " (in a shared cache: read only)"
             }
         ));
+        // Editing an area is the geometry mode on that area.
+        self.bsp_groups();
+        self.areas.note_open(t);
         Ok(())
     }
 
