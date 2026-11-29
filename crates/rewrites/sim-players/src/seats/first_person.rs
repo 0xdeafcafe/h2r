@@ -42,6 +42,15 @@ impl LocalPlayer {
     }
 }
 
+/// Map the player model selection back to the weapon tag's variant index.
+pub fn weapon_model_index(engine_mode: u32, selection: u32) -> u32 {
+    if engine_mode == 2 && matches!(selection, 2 | 3) {
+        selection - 2
+    } else {
+        selection
+    }
+}
+
 /// The first-person palette's crossfade timer. Both tick counters are
 /// signed in the retail arithmetic. The direction byte may also hold the
 /// completion bit until the timer is restarted.
