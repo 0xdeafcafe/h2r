@@ -53,8 +53,8 @@ mod unit_state;
 // Slice 6c: the rest of the unit update.
 mod unit_anim;
 mod unit_rest;
-// Slice 7a: the biped update (its post-physics update is a typed entry:
-// `sim_bridge::sim_biped`).
+// Slice 7a: the biped leaves (the biped update and its post-physics update
+// are typed entries: `sim_bridge::sim_biped`).
 mod biped;
 // The walks, the per-object updates and the multiplayer types' callbacks
 // in Rust, always.
@@ -197,9 +197,7 @@ pub const BODIES: &[Body] = &[
     Body { point: &points::UNIT_SEATS_BEGIN, sites: &[], run: unit_rest::seats_begin },
     Body { point: &points::UNIT_SEATS_NEXT, sites: &[], run: unit_rest::seats_next },
     Body { point: &points::UNIT_ANIMATION_STATE, sites: &unit_anim::ANIM_SITES, run: unit_anim::anim },
-    // Slice 7a: the biped update (the `bipd` descriptor's slot `+40`) and
-    // the part of its tree that is ported (`biped`).
-    Body { point: &points::BIPED_UPDATE, sites: &biped::UPDATE_SITES, run: biped::biped_update },
+    // Slice 7a: the biped leaves (`biped`); the update itself is typed.
     Body { point: &points::OBJECT_CARRIER, sites: &[], run: biped::carrier },
     Body { point: &points::GAME_SECONDS_TO_TICKS, sites: &[], run: biped::seconds_to_ticks },
     Body { point: &points::BIPED_ANIMATION_KIND, sites: &[], run: biped::animation_kind },
@@ -512,5 +510,4 @@ pub const GUEST_CALL_LISTS: &[(&str, &[u32])] = &[
     ("engine::sim_objects::unit_state::state", unit_state::state::GUEST_CALLS),
     ("engine::sim_objects::unit_anim", unit_anim::GUEST_CALLS),
     ("engine::sim_objects::unit_rest", unit_rest::GUEST_CALLS),
-    ("engine::sim_objects::biped", biped::GUEST_CALLS),
 ];
