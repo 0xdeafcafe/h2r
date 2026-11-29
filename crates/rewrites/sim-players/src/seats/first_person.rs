@@ -4,6 +4,44 @@ use std::cmp::Ordering;
 
 use sim_core::det::{Fp, from_int};
 
+use sim_world::Handle;
+
+use crate::PlayersState;
+
+/// The local player inputs to the first-person tick.
+#[derive(Clone, Copy)]
+pub struct LocalPlayer {
+    pub unit: Handle,
+    pub selection: i8,
+}
+
+impl LocalPlayer {
+    pub fn from_store(players: &PlayersState, user: usize) -> Option<Self> {
+        if players.globals.addr == 0 {
+            return None;
+        }
+        let index = players.globals.record.local_users()[user];
+        if index == u32::MAX {
+            return None;
+        }
+        let handle = players.players.handle_at(index as u16)?;
+        let player = players.players.get(handle)?;
+        Some(Self {
+            unit: Handle::from_raw(player.unit()),
+            selection: player.state() as i8,
+        })
+    }
+
+    /// Engine mode 2 uses the alternate model selections for the first two
+    /// player states. All other selection bytes retain their signed value.
+    pub fn model_selection(self, engine_mode: u32) -> i32 {
+        if engine_mode == 2 && matches!(self.selection, 0 | 1) {
+            return i32::from(self.selection) + 2;
+        }
+        i32::from(self.selection)
+    }
+}
+
 /// The first-person palette's crossfade timer. Both tick counters are
 /// signed in the retail arithmetic. The direction byte may also hold the
 /// completion bit until the timer is restarted.

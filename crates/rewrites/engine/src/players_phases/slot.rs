@@ -118,7 +118,7 @@ pub fn find_flagged(m: &dyn GuestMemory, graph: u32, mask: u32) -> Result<u32, M
 }
 
 /// `0x16898b`: the weapon-entry index of a selection, the inverse of
-/// [`super::selection`]: in mode 2 (`[[0x4e6948]+8]`) 2 is 0 and 3 is 1.
+/// [`sim_players::seats::first_person::LocalPlayer::model_selection`]: in mode 2 (`[[0x4e6948]+8]`) 2 is 0 and 3 is 1.
 pub fn unselect(mode: u32, selected: u32) -> u32 {
     if mode != 2 {
         return selected;

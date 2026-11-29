@@ -1239,6 +1239,58 @@ mod players {
     }
 
     #[test]
+    fn first_person_tick_matches_lifted_on_local_mapping_and_unit_clear() {
+        use engine::players_phases as phase;
+
+        let Some(ram) = image_ram() else { return };
+        const GLOBALS: u32 = 0x0070_0000;
+        const PLAYERS: u32 = 0x0070_1000;
+        const DATUMS: u32 = 0x0070_2000;
+        const ENGINE: u32 = 0x0070_3000;
+        let mut rng = Rng(0x78ca_116d);
+        for (case, selection) in [0u8, 1, 3, 0xff].into_iter().enumerate() {
+            let mut mem = ram.clone();
+            first_person_world(&mut mem, &mut rng);
+            let word = |m: &mut FlatMemory, a, v: u32| put(m, a, &v.to_le_bytes());
+            word(&mut mem, phase::GLOBALS, GLOBALS);
+            word(&mut mem, phase::PLAYERS, PLAYERS);
+            word(&mut mem, PLAYERS + 0x44, DATUMS);
+            word(&mut mem, phase::ENGINE, ENGINE);
+            word(&mut mem, ENGINE + 8, if case == 2 { 1 } else { 2 });
+            for user in 0..4 {
+                let block = FP_BLOCK + user * phase::USER_SIZE;
+                let mapped = user % 2 == 0;
+                word(&mut mem, GLOBALS + 0xc + 4 * user, if mapped { user } else { u32::MAX });
+                let player = DATUMS + user * phase::PLAYER_SIZE;
+                put(&mut mem, player + phase::SELECTED, &[selection]);
+                word(&mut mem, player + phase::UNIT, u32::MAX);
+                word(&mut mem, block + 4, if user == 2 { handle(0) } else { u32::MAX });
+                for slot in 0..2 {
+                    let state = block + phase::SLOT_STATE + slot * phase::SLOT_STRIDE;
+                    word(&mut mem, state, u32::MAX);
+                    put(&mut mem, state + 0xec, &[0; 2]);
+                }
+            }
+
+            compare_args(
+                phase::FIRST_PERSON,
+                &[],
+                0,
+                &[],
+                0,
+                &|cx| {
+                    Box::pin(async move {
+                        phase::row::run_alone(&cx).await?;
+                        Ok(entry::Ret::new(0, 0))
+                    })
+                },
+                &mut mem,
+                &format!("first-person tick case {case}"),
+            );
+        }
+    }
+
+    #[test]
     fn first_person_blend_track_matches_lifted() {
         let Some(ram) = image_ram() else { return };
         let image = lifted::image::Image::get().expect("image");

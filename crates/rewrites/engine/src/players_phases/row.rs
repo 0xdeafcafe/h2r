@@ -19,10 +19,11 @@ use std::sync::Mutex;
 
 use guest_layout::entry::{EntryError, GuestCall, Regs};
 use guest_layout::entry::Cx;
-use guest_layout::memory::GuestMemory;
+use guest_layout::memory::{GuestMemory, MemFault};
+use sim_players::{PlayersState, seats::first_person::LocalPlayer};
 use sim_world::{Access, StoreId, StoreSet, Tick};
 
-use super::{FIRST_PERSON, Host, finish, slot};
+use super::{Host, finish, slot};
 use crate::animation_manager::{
     BEGIN_BLEND, BLEND_FLAGS, CHANNEL_EVENT_MASK, DISPATCH_EVENTS, INSTALL_TRANSITION, LOOKUP_GRAPH_CLIP, REMAP_CLIP,
     RESOLVE_ELEMENT,
@@ -64,10 +65,9 @@ pub const CALLEES: &[Callee] = &[
 /// The row: its callees and its body.
 pub const ROW: WorldRow = WorldRow { body: first_person_body, callees: CALLEES };
 
-/// The row alone on `cx`, over the tests' lender and no seam: the entry the
-/// differential test runs against the lifted body.
+/// The phase on a guest-backed fixture, using the same calls as the World row.
 pub async fn run_alone(cx: &Cx) -> Result<(), EntryError> {
-    crate::sim_tick::run_row_alone(cx, FIRST_PERSON, &Tick::new(0, 30)).await
+    super::first_person(cx, GUEST_RESERVE).await
 }
 
 /// The host of the row's body: the callout handle and the row's own borrow,
@@ -80,6 +80,14 @@ pub struct Gx<'a, 'b> {
 }
 
 impl Host for Gx<'_, '_> {
+    fn local_player(&self, user: u32) -> Result<Option<LocalPlayer>, MemFault> {
+        let access = self.a.lock().unwrap_or_else(|e| e.into_inner());
+        let access = access.as_ref().expect("the row holds its access between callouts");
+        let players = access.read(StoreId::Players).get::<PlayersState>();
+        Ok(LocalPlayer::from_store(players, user as usize))
+    }
+
+
     fn read<T>(&self, f: impl FnOnce(&dyn GuestMemory) -> T) -> T {
         self.c.read(f)
     }
@@ -127,7 +135,7 @@ mod tests {
     /// row's own sets.
     #[test]
     fn the_row_declares_its_callouts() {
-        let row = SYSTEMS.iter().find(|r| r.entry == FIRST_PERSON).unwrap();
+        let row = SYSTEMS.iter().find(|r| r.entry == super::super::FIRST_PERSON).unwrap();
         assert!(matches!(row.run, Run::World(_)));
         let mut declared: Vec<u32> = row.callees().iter().map(|c| c.entry).collect();
         let mut called: Vec<u32> = super::super::GUEST_CALLS

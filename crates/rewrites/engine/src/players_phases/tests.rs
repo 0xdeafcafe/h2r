@@ -151,16 +151,9 @@ fn a_block_with_the_unit_but_another_selection_is_left_alone() {
     assert_eq!(r.guest.u32(FP + 8).unwrap(), 3);
 }
 
+/// Every call the phase made is one the World row declares.
 #[test]
-fn the_selection_maps_only_in_mode_two() {
-    assert_eq!([selection(2, 0), selection(2, 1), selection(2, 5), selection(2, u32::MAX)], [2, 3, 5, u32::MAX]);
-    assert_eq!([selection(1, 0), selection(1, 1)], [0, 1]);
-}
-
-/// The row runs the phase through its declared callouts: the calls are the
-/// plain host's, and each is one the row declares.
-#[test]
-fn the_row_makes_the_phases_calls_as_declared_callouts() {
+fn the_phase_makes_only_declared_callouts() {
     let f = |cx: Cx| -> EntryFuture {
         Box::pin(async move {
             row::run_alone(&cx).await?;
@@ -174,8 +167,6 @@ fn the_row_makes_the_phases_calls_as_declared_callouts() {
     for t in &targets {
         assert!(row::CALLEES.iter().any(|d| d.entry == *t), "{t:#x} is not declared");
     }
-    let plain: Vec<u32> = tick(guest()).calls.iter().map(|c| c.target).collect();
-    assert_eq!(targets, plain);
 }
 
 #[test]
