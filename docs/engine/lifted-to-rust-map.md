@@ -612,7 +612,7 @@ One function of 1,198 instructions over a `0x1e98`-byte frame (the callees read 
 `0x1a4c00` is a seat port of the engine (`sim_seats`), which the root reaches through its hook; `0x1fddd0` and `0x1cd070` are typed (above). The root is next, by region as `projectile_detonate` is, with `0x1008f0` and `0x100b80` after it.
 ## Projectile hit
 
-The hit `0xfaa60` (`PROJECTILE_HIT`) is a typed entry over `sim_objects::projectile_hit` (`sim_bridge::sim_projectile_tree`; `tests/hit.rs`), the projectile step's callee on a collision. It is `1200` instructions in six regions, each a module of the kernel; every callee is a guest call with retail's registers and stack arguments (`Callout`), the frame is retail's (`ESP - 0x228`) and the x87 sequences run on the `x87` model in retail's order (`projectile_hit::fpu`).
+The hit `0xfaa60` (`PROJECTILE_IMPACT`) is a typed entry over `sim_objects::projectile_hit` (`sim_bridge::sim_projectile_tree`; `tests/hit.rs`), the projectile step's callee on a collision. It is `1200` instructions in six regions, each a module of the kernel; every callee is a guest call with retail's registers and stack arguments (`Callout`), the frame is retail's (`ESP - 0x228`) and the x87 sequences run on the `x87` model in retail's order (`projectile_hit::fpu`).
 
 | Entry | Kernel | In | Out | Guest callees |
 |---|---|---|---|---|

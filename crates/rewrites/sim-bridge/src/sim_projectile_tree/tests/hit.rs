@@ -284,7 +284,7 @@ fn run(c: &Hc, what: &str) -> bool {
     let stubs = hit_stubs(c);
     let s = STACK - strike::FRAME_BYTES;
     let case = Case {
-        point: points::PROJECTILE_HIT.base,
+        point: points::PROJECTILE_IMPACT.base,
         writes: &w,
         regs: Regs { eax: VEL_AT, ..regs(0x77, 0x5678) },
         stack: &[OBJECT, REC_AT, OUT_AT, VARG_AT, c.count],

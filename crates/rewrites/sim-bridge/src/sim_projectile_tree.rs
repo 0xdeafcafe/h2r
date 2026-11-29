@@ -44,7 +44,7 @@ pub const REPLACED: [&points::Point; 9] = [
     &points::PROJECTILE_DETONATE,
     &points::PROJECTILE_SPAWN_EFFECT,
     &points::PROJECTILE_SPAWN_SOUNDS,
-    &points::PROJECTILE_HIT,
+    &points::PROJECTILE_IMPACT,
 ];
 
 pub(crate) const ELEMENT_RELEASE: u32 = 0x001d_1c60;
@@ -336,7 +336,7 @@ pub(crate) fn install(b: &mut Builder) {
     b.raw().implement_async(&points::PROJECTILE_DETONATE, LABEL, boxed!(detonation)).replaces_guest();
     b.raw().implement_async(&points::PROJECTILE_SPAWN_EFFECT, LABEL, boxed!(spawn_effect)).replaces_guest();
     b.raw().implement_async(&points::PROJECTILE_SPAWN_SOUNDS, LABEL, boxed!(spawn_sounds)).replaces_guest();
-    b.raw().implement_async(&points::PROJECTILE_HIT, LABEL, boxed!(projectile_hit)).replaces_guest();
+    b.raw().implement_async(&points::PROJECTILE_IMPACT, LABEL, boxed!(projectile_hit)).replaces_guest();
 }
 
 #[cfg(test)]

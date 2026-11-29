@@ -27,7 +27,7 @@
 //! The guest callees they run are the typed lookup `badc0` and the unit's
 //! `cd660` and `cbd50`.
 
-use engine::animation_manager::{self as anim, Manager, Transition};
+use engine::animation_manager::{self as anim};
 use guest_layout::Datum;
 use guest_layout::entry::{Cx, EntryFuture, EntryResult, Ret};
 use guest_layout::points;
@@ -41,7 +41,7 @@ use crate::sim_damage_appliers::callees::Rt;
 pub const LABEL: &str = "weapon fire: typed";
 
 /// The points whose lifted bodies these replace.
-pub const REPLACED: [&points::Point; 18] = [
+pub const REPLACED: [&points::Point; 17] = [
     &points::WEAPON_HELD_BY,
     &points::WEAPON_OWNER,
     &points::WEAPON_IN_HANDS,
@@ -58,7 +58,6 @@ pub const REPLACED: [&points::Point; 18] = [
     &points::UNIT_EYE_POSITION,
     &points::WEAPON_SHOT_ORIGIN,
     &points::WEAPON_AIM_SOURCE,
-    &points::ANIMATION_INSTALL,
     &points::WEAPON_SLOT_INSTALL,
 ];
 
@@ -253,16 +252,6 @@ pub async fn aim_source(cx: Cx) -> EntryResult {
     Ok(Ret::new(u32::from(al), 12))
 }
 
-/// `1cd070 (eax: word 3, ecx: manager; stack: word 0, word 1, word 2, flags,
-/// setup) -> al`; `ret 14`, over [`Manager::install_transition`] (its
-/// differential is `engine`'s `first_person_leaves_differential`).
-pub async fn animation_install(cx: Cx) -> EntryResult {
-    let e = cx.entry();
-    let t = Transition { words: [cx.arg(0)?, cx.arg(1)?, cx.arg(2)?, e.eax], flags: cx.arg(3)?, setup: cx.arg(4)? };
-    let ok = Manager(e.ecx).install_transition(&cx, 0, t).await?;
-    Ok(Ret::new(u32::from(ok), 20))
-}
-
 /// `105a80 (eax: selector; stack: object, slot)`; `ret 8`. `eax` is the last
 /// callee's, which no caller reads.
 pub async fn slot_install(cx: Cx) -> EntryResult {
@@ -297,7 +286,6 @@ pub(crate) fn install(b: &mut Builder) {
     b.raw().implement_async(&points::UNIT_EYE_POSITION, LABEL, boxed!(eye)).replaces_guest();
     b.raw().implement_async(&points::WEAPON_SHOT_ORIGIN, LABEL, boxed!(shot_origin)).replaces_guest();
     b.raw().implement_async(&points::WEAPON_AIM_SOURCE, LABEL, boxed!(aim_source)).replaces_guest();
-    b.raw().implement_async(&points::ANIMATION_INSTALL, LABEL, boxed!(animation_install)).replaces_guest();
     b.raw().implement_async(&points::WEAPON_SLOT_INSTALL, LABEL, boxed!(slot_install)).replaces_guest();
 }
 

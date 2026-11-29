@@ -1210,7 +1210,7 @@ points! { ALL;
     /// Retail calls this after object_new succeeds for a barrel projectile.
     BARREL_PROJECTILE @ 0x000f_a100: [fn(projectile: ecx) ret 0]; "docs/runtime/agent-api.md";
     /// Projectile update passes the completed collision result before resolving damage.
-    PROJECTILE_IMPACT @ 0x000f_aa60: [opaque]; "docs/runtime/agent-api.md";
+    PROJECTILE_IMPACT @ 0x000f_aa60: [fn(velocity: eax, object: stack 0, record: stack 1, position: stack 2, velocity_arg: stack 3, count: stack 4) ret 20], Hot; "docs/runtime/agent-api.md";
     /// Attach a weapon to a unit, or detach when the unit is -1.
     ITEM_SET_UNIT @ 0x0010_ca80: [fn(item: eax, unit: stack 0) ret 4], Optional; "docs/game/bots.md";
     /// Successful power-up application before the consumed equipment is deleted.
@@ -2750,7 +2750,6 @@ points! { ALL;
     PROJECTILE_SPAWN_SOUNDS @ 0x000f_cea0: [fn(tag: eax, position: stack 0, forward: stack 1, vector: stack 2, marker: stack 3, extra: stack 4) ret 20], Hot; "docs/engine/lifted-to-rust-map.md";
     // The projectile's hit (`sim_objects::projectile_hit`).
     /// The projectile's hit on what it struck: the velocity in `eax`; the object, the collision record, the point out, the velocity argument's vector and the count on the stack.
-    PROJECTILE_HIT @ 0x000f_aa60: [fn(velocity: eax, object: stack 0, record: stack 1, position: stack 2, velocity_arg: stack 3, count: stack 4) ret 20], Hot; "docs/engine/lifted-to-rust-map.md";
     // Slice K: the damage group's section queries (`sim_objects::damage::leaves`).
     /// The object's damage information block: its definition's link (`+38`) names a definition whose block (`+60` count, `+64` data) has an element; 0 for none.
     DAMAGE_INFO @ 0x000d_5b60: [fn(object: ecx) -> eax ret 0], Hot; "docs/engine/object-update.md";

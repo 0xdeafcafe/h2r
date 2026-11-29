@@ -123,7 +123,7 @@ an action clip (`1cc3f0`), finds a transition (`1ccda0`) and an overlay
 (`1cccd0`), sets the clip up on a channel (`1cb410`) and predicts the state
 (`1ce180`). The select, find, overlay, rearm and predict steps are declared
 guest calls; the channel bookkeeping around them is typed.
-The install is also a typed entry at its address (`ANIMATION_INSTALL`, `sim_bridge::sim_weapon_fire::animation_install`), which the weapon state setter `1058b0` reaches.
+The weapon state setter `1058b0` reaches the install at its address (`ANIMATION_INSTALL`), which the manager's own body answers.
 
 A request (`1236f0`) ages a resident entry or queues the resource. Get
 (`1237e0`) cancels a pending request, resolves or loads the entry and
