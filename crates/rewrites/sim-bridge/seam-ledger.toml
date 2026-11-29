@@ -63,7 +63,8 @@
 # both guest-row lines (physics 3 to 2, objects 4 to 3). The four overflow
 # marks `0x278e60`, `0x278e80`, `0x278eb0` and `0x278ed0` (with the use sum
 # `0x147090`) are inline in the shell, naming both stores: 47 callees, 44 of
-# them naming the physics store and 23 the objects; the callees fall as the
+# them naming the physics store and 23 the objects. The pending flag `0x30bc40`
+# is inline too: 46 callees, 43 naming the physics store; the callees fall as the
 # slices after HV5 port them.
 #
 # The seats' rows 26 to 29 are `World` rows (slice S1b): the screen shake and
@@ -121,7 +122,7 @@ seats = 0
 [callout_rows]
 rng = 19
 objects = 84
-physics = 45
+physics = 44
 anim = 1
 players = 59
 sound = 2

@@ -23,7 +23,7 @@
 //! | 10 | walk depth `[0x51ecb0]` += 1; record byte `+0x18` = 0 | the same stores |
 //! | 11 | the world's body iterator `0x2797a0`; per hit `0x1c4a20(entity)` | [`Callee::Next`], [`Callee::Sync`] |
 //! | 12 | walk depth -= 1 | the same store |
-//! | 13 | the pending list `[rec + 8]`, cursor `+0x14`, count `+0xc`: each entry's count `[e + 6]` falls; at 0 `0x279740(e)` keeps it at 1 or its virtual `[[e]](1)` destroys it; then `0x30bc40(e, &byte)` and, when the byte is 0, `0x1c4a20(e)` | [`Callee::Special`], [`Callee::Destroy`], [`Callee::Flag`], [`Callee::Sync`] |
+//! | 13 | the pending list `[rec + 8]`, cursor `+0x14`, count `+0xc`: each entry's count `[e + 6]` falls; at 0 `0x279740(e)` keeps it at 1 or its virtual `[[e]](1)` destroys it; then `0x30bc40(e, &byte)` (inline: the byte is `[[e + 0x44] + 0x29]`, 0 with no component) and, when the byte is 0, `0x1c4a20(e)` | [`Callee::Special`], [`Callee::Destroy`], [`Callee::Sync`] |
 //! | 14 | `0x278300` (edi = record): the list's tail, which resets cursor and count | [`Callee::Tail`] |
 //!
 //! The step wrapper `0x311100` and the collide phase `0x30fcb0` are Rust
@@ -145,8 +145,6 @@ pub enum Callee {
     Sync,
     /// `0x279740`: whether a pending entry is kept (cdecl, `al`).
     Special,
-    /// `0x30bc40`: an entry's flag byte (thiscall, `ret 4`, `eax` = the byte's address).
-    Flag,
     /// A pending entry's virtual destructor, `[[e]]` (thiscall, `ret 4`).
     Destroy,
     /// `0x278300`: the list's tail (`edi` = record).
@@ -232,7 +230,7 @@ const fn declared(entry: u32, name: &'static str, reads: StoreSet, writes: Store
 /// The callees the row declares, indexed by [`Callee`]. The step, the
 /// overflow handling and the destructor may run any Halo callback, so they
 /// read and write both stores; the sync writes the object it names.
-pub const CALLEES: [Declared; 47] = [
+pub const CALLEES: [Declared; 46] = [
     declared(0x0014_6bf0, "physics_pressure_check", PHYSICS, PHYSICS),
     declared(0x0032_12d6, "controlfp", StoreSet::EMPTY, StoreSet::EMPTY),
     declared(0x0030_f030, "havok_island_merge", BOTH, BOTH),
@@ -246,7 +244,6 @@ pub const CALLEES: [Declared; 47] = [
     declared(0x0027_97a0, "body_iterator_next", PHYSICS, StoreSet::EMPTY),
     declared(0x001c_4a20, "entity_sync", PHYSICS, OBJECTS),
     declared(0x0027_9740, "pending_kept", StoreSet::EMPTY, StoreSet::EMPTY),
-    declared(0x0030_bc40, "pending_flag", PHYSICS, StoreSet::EMPTY),
     // Not a function: the target is the entry's table's, read at the call.
     declared(0, "pending_destroy", BOTH, BOTH),
     declared(0x0027_8300, "pending_tail", PHYSICS, PHYSICS),
@@ -302,7 +299,6 @@ pub const GUEST_CALLS: &[u32] = &[
     0x0027_97a0,
     0x001c_4a20,
     0x0027_9740,
-    0x0030_bc40,
     0x0027_8300,
     0x0030_d870,
     0x0030_d900,
@@ -1427,13 +1423,17 @@ impl Shell {
                     return Ok(Next::Call(want));
                 }
                 Stage::Flag { entry } => {
-                    self.stage = Stage::Judge { entry };
+                    // `0x30bc40(entry, &byte)`, inline: the byte is the entry's component's
+                    // `+0x29`, or 0 when the entry has none (`+0x44`).
                     let slot = self.block.wrapping_add(FLAG_SLOT);
-                    return Ok(Next::Call(Want::new(Callee::Flag).ecx(entry).args(&[slot])));
+                    let component = m.u32(entry.wrapping_add(0x44))?;
+                    let byte = if component == 0 { 0 } else { m.u8(component.wrapping_add(0x29))? };
+                    m.set_u8(slot, byte)?;
+                    self.stage = Stage::Judge { entry };
                 }
                 Stage::Judge { entry } => {
                     self.stage = Stage::Test;
-                    if m.u8(eax)? == 0 {
+                    if m.u8(self.block.wrapping_add(FLAG_SLOT))? == 0 {
                         return Ok(Next::Call(Want::new(Callee::Sync).ecx(entry)));
                     }
                 }
@@ -1997,6 +1997,8 @@ mod tests {
         for (i, &e) in entries.iter().enumerate() {
             g.put_u32(list + 4 * i as u32, e).put_u32(e, table);
         }
+        // The first entry's component has the flag byte set; the others have no component.
+        g.put_u32(entries[0] + 0x44, entries[0] + 0x80).put_u8(entries[0] + 0x80 + 0x29, 1);
         g.put_u32(table, 0x0070_0020);
         g.put_u32(REC + 8, list).put_u32(REC + 0xc, 3).put_u32(REC + 0x14, u32::MAX);
         // Counts 2, 1, 1: the first only falls; the second reaches 0 and is
@@ -2008,24 +2010,18 @@ mod tests {
                 specials += 1;
                 u32::from(specials == 1)
             }
-            // The flag byte is set for the first entry only.
-            C::Flag => {
-                let at = w.args[0];
-                g.put_u8(at, u8::from(w.ecx == Some(entries[0])));
-                at
-            }
             _ => 0,
         });
         let pending: Vec<_> = calls
             .iter()
-            .filter(|w| matches!(w.callee, C::Special | C::Destroy | C::Flag | C::Sync | C::Tail))
+            .filter(|w| matches!(w.callee, C::Special | C::Destroy | C::Sync | C::Tail))
             .collect();
         assert_eq!(
             pending.iter().map(|w| w.callee).collect::<Vec<_>>(),
             // Entry 0: count 2 to 1, flag set, no sync. Entry 1: count 0, kept
             // (count 1), flag clear, sync. Entry 2: count 0, destroyed, flag
             // clear, sync. Then the tail.
-            [C::Flag, C::Special, C::Flag, C::Sync, C::Special, C::Destroy, C::Flag, C::Sync, C::Tail]
+            [C::Special, C::Sync, C::Special, C::Destroy, C::Sync, C::Tail]
         );
         let destroy = pending.iter().find(|w| w.callee == C::Destroy).unwrap();
         assert_eq!((destroy.target, destroy.ecx, destroy.args.clone()), (0x0070_0020, Some(entries[2]), vec![1]));
