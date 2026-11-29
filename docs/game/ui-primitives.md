@@ -306,14 +306,14 @@ Each slice is one lane, code and its tests. Base first, ports last.
 | 5 | A table's row count | Fixed at build time by `rows:`; the overflow row shows the rest. |
 | 6 | Where a floating menu's world point comes from | A named point feed the feature registers (`follow:`), the `point` data point. |
 
-## Open questions
+## Decisions on the base set
 
-| # | Question | Options |
+| # | Question | Decision |
 |---|---|---|
-| 1 | World marks | (a) stay HUD kit world marks on the world-line pass, depth tested; (b) a `line` op with `space: world` drawn there. **S**: (a), they lie on geometry. |
-| 2 | HUD flash and motion (`hud_kit_core::flash`, `motion`) | (a) a `flash:` state field naming a `hudg` record and `ease:` on a value point; (b) `hud.*` keep their records and only the placement moves. |
-| 3 | Expressions | (a) `+ - * /` only; (b) add `min`, `max`, `clamp`. |
-| 4 | Where Theater's screens and uses live | (a) `content/ui`; (b) a new `content/theater` package. |
+| 1 | World marks | They stay HUD kit world marks on the world-line pass, depth tested; they are not UI primitives. |
+| 2 | HUD flash and motion | A `flash:` state field naming a `hudg` record, and `ease:` on a value point, so `hud.*` primitives are package data only. |
+| 3 | Expressions | `+ - * /`, `min`, `max` and `clamp`. |
+| 4 | Where Theater's screens and uses live | Its own `content/theater` package, shipped with the feature. |
 
 ## Not verified
 
