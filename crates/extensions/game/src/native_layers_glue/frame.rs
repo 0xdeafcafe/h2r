@@ -17,25 +17,54 @@ pub(super) fn draw(state: &State, mem: &dyn GuestMemory, builder: &mut SceneBuil
     // Layer three samples target one even when layer one emitted no geometry.
     if layer == 1 {
         frames.push(FrameOp::Clear {
-            colour: TargetRef::Game(1), depth: TargetRef::None,
-            clear: gfx::state::Clear { color: Some([0.0; 4]), depth: None, stencil: None },
+            colour: TargetRef::Game(1),
+            depth: TargetRef::None,
+            clear: gfx::state::Clear {
+                color: Some([0.0; 4]),
+                depth: None,
+                stencil: None,
+            },
         });
     }
-    if owners.is_empty() { return; }
+    if owners.is_empty() {
+        return;
+    }
     let ready = {
         let state = state.lock().unwrap_or_else(|e| e.into_inner());
-        let Some(ready) = current_ready(&state, mem) else { return };
-        Arc::clone(ready)
+        let Some(ready) = crate::native_world_glue::ready_or_pending(&state, mem, "layers") else {
+            return;
+        };
+        ready
     };
-    let Some((layers, _)) = ready.layers.get() else { return };
-    let Some(data) = layers.layers.get(&layer) else { return };
-    if let Some((owner, part, material, reason)) = data.unavailable.iter().find(|(owner, ..)| owners.contains(owner)) {
-        let why = data.material_refused.get(material).map_or("", String::as_str);
-        panic!("one_frame: BSP layer {layer} {owner:?} part {part}, material {material}: {reason}: {why}");
+    let Some((layers, _)) = ready.stage(&ready.layers, "layers") else {
+        return;
+    };
+    // The load keeps only the layers the BSP's materials draw.
+    let Some(data) = layers.layers.get(&layer) else {
+        return;
+    };
+    if let Some((owner, part, material, reason)) = data
+        .unavailable
+        .iter()
+        .find(|(owner, ..)| owners.contains(owner))
+    {
+        let why = data
+            .material_refused
+            .get(material)
+            .map_or("", String::as_str);
+        panic!(
+            "one_frame: BSP layer {layer} {owner:?} part {part}, material {material}: {reason}: {why}"
+        );
     }
-    let mut parts: Vec<_> = data.parts.iter().map(|&(part, _)| part)
-        .filter(|(owner, _)| owners.contains(owner)).collect();
-    if parts.is_empty() { return; }
+    let mut parts: Vec<_> = data
+        .parts
+        .iter()
+        .map(|&(part, _)| part)
+        .filter(|(owner, _)| owners.contains(owner))
+        .collect();
+    if parts.is_empty() {
+        return;
+    }
     if layer == 15 {
         let bounds = ready.part_bounds.read().unwrap_or_else(|e| e.into_inner());
         let depth = |part| {

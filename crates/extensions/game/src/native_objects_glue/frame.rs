@@ -33,6 +33,8 @@ impl Glue {
         }
         let Some((models, generation)) = self.load(mem) else {
             let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            // No load of this map: its name did not read, or a map change
+            // raced the ask (`Glue::load`), and the next frame's ask starts it.
             let Some(state) = state.as_ref().filter(|s| s.generation == native_map_work::generation()) else {
                 return;
             };

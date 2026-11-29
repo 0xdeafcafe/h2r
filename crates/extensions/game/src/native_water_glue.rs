@@ -24,7 +24,7 @@ use native_render::{Stage as FrameStage, StageWork};
 use frame_types::{Slot, TargetRef};
 use native_render::world::{LightmapKey, Owner, World};
 
-use crate::native_world_glue::{Ready, StageDecoder, StageImages, State, current_ready};
+use crate::native_world_glue::{Ready, StageDecoder, StageImages, State};
 
 /// The water of one loaded world: what compiled, the parts the native
 /// pass draws, and the engine-texture supplies it needs per view.
@@ -252,12 +252,23 @@ struct Glue {
 }
 
 impl Host for Glue {
-    fn draw_view(&self, mem: &dyn GuestMemory, key: frame_scene::ViewKey, clusters: &[u16], placements: &[u16]) {
+    fn draw_view(
+        &self,
+        mem: &dyn GuestMemory,
+        key: frame_scene::ViewKey,
+        clusters: &[u16],
+        placements: &[u16],
+    ) {
         let ready = {
             let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-            let Some(ready) = current_ready(&state, mem) else { return };
-            Arc::clone(ready)
+            let Some(ready) = crate::native_world_glue::ready_or_pending(&state, mem, "water")
+            else {
+                return;
+            };
+            ready
         };
+        // A BSP with no water parts or pools publishes no water
+        // (`native_world_glue::load_ready`).
         let Some((water, _)) = ready.water.get() else { return };
         let selected = crate::native_fog_glue::scene_parts(&water.parts, clusters, placements);
         if selected.is_empty() { return; }

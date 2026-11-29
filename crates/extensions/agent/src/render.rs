@@ -1928,6 +1928,7 @@ mod frame_scene_tests {
         assert_eq!(s["result"]["sealed"], true, "{s}");
         assert_eq!(s["result"]["hash"], "00ff00ff");
         assert_eq!(s["result"]["views"][0]["key"], "game:0:0");
+        assert_eq!(s["result"]["stalled"], json!([]), "no stage named stalled");
         assert!(s["result"].get("dump").is_none());
         let s = r.call(method::RENDER_SCENE, json!({"dump": true}), 5);
         assert_eq!(s["result"]["dump"], "/nowhere/scene.json");

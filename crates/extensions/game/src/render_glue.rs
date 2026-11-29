@@ -133,8 +133,18 @@ pub fn capture(size: (u32, u32)) -> Option<native_render::gpu::Image> {
 #[cfg(feature = "gpu")]
 fn sealed(_: u64, scene: Arc<frame_scene::FrameScene>) {
     let image = crate::world_lines::take_mark_image().map(Arc::new);
-    let present = gfx::present_camera::Present::Guest { image, reference: false };
+    let present = gfx::present_camera::Present::Guest {
+        image,
+        reference: false,
+    };
     let mut frame = native_render::frame_builder().seal(scene, present);
+    crate::scene_glue::note_sealed(
+        frame.scene.id,
+        frame.ops.iter().filter_map(|op| match op {
+            native_render::stage::FrameOp::Stage { stage, .. } => Some(stage.name()),
+            _ => None,
+        }),
+    );
     // A whole-frame `render.capture` or an `H2_BOOT_GFX` PNG of this present.
     frame.readback = crate::frame_writer::readback(crate::presents::presents());
     if let Some(frames) = FRAMES.get() {

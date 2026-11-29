@@ -39,7 +39,7 @@ h2 agent render.parity '{"arm": true}'
 | `render.view` | act | `{eye: [x,y,z], yaw, pitch, fov?}` or `{reset: true}` | `{eye, yaw, pitch, fov}` or `{reset: true}` |
 | `render.view.current` | read | `{seat?}` | `{eye: [x,y,z], yaw, pitch, fov, private?}` |
 | `render.capture` | read | `{tick?, pass?, lighting?, game_id?}` | `{path, tick, present, pass?, lighting?, scene_hash, source?}` |
-| `render.scene` | read | `{dump?}` | `{sealed, map_epoch, frame, tick, hash, cut, views, counters, entries?, carried?, carried_census?, carried_activation?, carried_checkpoint?, first_person_visibility_first_mismatch?, dump?, display_frame?, private_frame?}` |
+| `render.scene` | read | `{dump?}` | `{sealed, map_epoch, frame, tick, hash, cut, views, counters, stalled, entries?, carried?, carried_census?, carried_activation?, carried_checkpoint?, first_person_visibility_first_mismatch?, dump?, display_frame?, private_frame?}` |
 | `render.parity` | act | `{arm: true}` | `render.compare`'s fields plus `tick` |
 | `sim.hashes` | read | `{from_tick?, max?}` | `{rows: [{tick, gameplay, arena?}], dropped, resets, truncated?}` |
 
@@ -243,6 +243,29 @@ h2 agent render.parity '{"arm": true}'
   first-person slot count, handle, record count or record in replay order.
   Its counters are `scene_first_person_visibility_checked`, `_equal`,
   `_differ`, `_declined_unread` and `_declined_layout`.
+
+  `stalled` names the native stages that queued nothing in the sealed
+  frame although its views gave them work: a stage that waits for good,
+  or returns early, draws nothing without an error, and this is where it
+  shows (`agent_proto::stalled_stages`, a pure function over the reply's
+  views and counters). The counters carry the frame's stage census:
+  `frame_stage_<name>` counts the frame's stages by `Stage::name` (lower
+  case, other characters `_`), and `frame_stages_counted` is 1 when the
+  census is of this scene's frame (boot's `scene_glue::note_sealed`, at the
+  render glue's seal). Without it `stalled` is empty.
+
+  | Stage | Work that expects it |
+  |---|---|
+  | `world` | a view other than the first person's with a cluster |
+  | `objects` | such a view with two or more instances (one may be the player's own unit) |
+  | `first_person` | a first-person view with an instance |
+  | `decorators` | a view with a decorator draw the guest does not keep |
+  | `lights` | a view with a light whose passes draw a layer (`light_layers`) |
+  | `fog`, `water` | a view whose late layer's gate held with items |
+
+  A stage can show for its first frames after a load, until its resources
+  publish; one that stays is stalled. The waits that bound a load are in
+  [native-renderer.md](../graphics/native-renderer.md#map-resource-lifetime).
 
   The top-level `counters` include
   `scene_guest_lens_fit_applied`, `_networked`, `_other_caller`,

@@ -98,9 +98,16 @@ pub(crate) fn begin_load(
     if !current() {
         return None;
     }
+    // `None` means only that the map moved on. A retire queue that is gone
+    // would end every load with nothing published, so it stops by name.
     let (done, wait) = mpsc::channel();
-    retire_queue().ok()?.send((stage, Box::new(RetireFence(done)))).ok()?;
-    wait.recv().ok()?;
+    let queue = retire_queue()
+        .unwrap_or_else(|e| panic!("native-map: the retire queue did not start ({e})"));
+    queue
+        .send((stage, Box::new(RetireFence(done))))
+        .expect("native-map: the retire queue ended");
+    wait.recv()
+        .expect("native-map: the retire queue dropped a load's fence");
     current().then_some(guard)
 }
 

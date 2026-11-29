@@ -26,8 +26,10 @@ use render_bridge::water_end::{self, ocean};
 use tags::material::{Material, TextureSource};
 use tags::shader::AnimatedProperty;
 
+use crate::native_world_glue::{
+    ReadMemory, Ready, StageDecoder, StageImages, StagePalettes, State,
+};
 use frame_types::{Slot, TargetRef};
-use crate::native_world_glue::{ReadMemory, Ready, StageDecoder, StageImages, StagePalettes, State, current_ready, };
 
 /// The ocean of one loaded BSP: what its pass compiles from.
 pub struct OceanData {
@@ -199,7 +201,7 @@ impl water_end::OceanHost for Glue {
     fn draw(&self, mem: &mut dyn GuestMemory, draw: &ocean::Draw, quads: &frame_scene::late::WaterComposite) -> Result<(), ocean::Cause> {
         let ready = {
             let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-            Arc::clone(current_ready(&state, &*mem).ok_or("world")?)
+            crate::native_world_glue::ready_or_pending(&state, &*mem, "ocean").ok_or("world")?
         };
         let data = ready.ocean.get().ok_or("world")?;
         let data = data.as_ref().as_ref().map_err(|_| "program")?;

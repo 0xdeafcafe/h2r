@@ -64,14 +64,15 @@ pub use endpoint::Endpoint;
 pub use load::{LoadParams, LoadRecord, LoadSegment, Loads};
 pub use pad::{AtTick, Now, PAD_BUTTONS, PadParams, PadStep};
 pub use render::{
-    CaptureCamera, CaptureLighting, CurrentView, CurrentViewParams, CaptureReply, CaptureSource, CompareParams, CompareReply, DepthRecord,
-    DisplayRateStats, DrawLayout, DrawRecord, FrameCaptureParams, FrameParams, FrameRecord, FrameReply, FrameTotals,
-    LayoutTexture, MarkerRow, MarkersParams, OpRecord, ParityParams, ParityReply, PassRecord, RenderStats,
-    SceneCarried, UiStats,
-    SceneEntries, SceneEntryRecord, SceneLateRecord, SceneOpCounts, SceneParams, ScenePostRecord,
-    SceneReply, SceneCarriedCensus, SceneCensusActivation, SceneCensusCheckpoint, SceneReadUse,
-    SceneSideTarget, SceneTargetUse, SceneUses, SceneViewRecord, SnapRecord, SpawnViewParams,
-    ViewParams, ViewRequest,
+    CaptureCamera, CaptureLighting, CaptureReply, CaptureSource, CompareParams, CompareReply,
+    CurrentView, CurrentViewParams, DepthRecord, DisplayRateStats, DrawLayout, DrawRecord,
+    FRAME_STAGE_PREFIX, FRAME_STAGES_COUNTED, FrameCaptureParams, FrameParams, FrameRecord,
+    FrameReply, FrameTotals, LayoutTexture, MarkerRow, MarkersParams, OpRecord, ParityParams,
+    ParityReply, PassRecord, RenderStats, SceneCarried, SceneCarriedCensus, SceneCensusActivation,
+    SceneCensusCheckpoint, SceneEntries, SceneEntryRecord, SceneLateRecord, SceneOpCounts,
+    SceneParams, ScenePostRecord, SceneReadUse, SceneReply, SceneSideTarget, SceneTargetUse,
+    SceneUses, SceneViewRecord, SnapRecord, SpawnViewParams, UiStats, ViewParams, ViewRequest,
+    frame_stage_counter, stalled_stages,
 };
 
 use serde::{Deserialize, Serialize};

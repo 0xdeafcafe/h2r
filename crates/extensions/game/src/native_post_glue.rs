@@ -1218,6 +1218,9 @@ impl Glue {
 pub struct EffectsSlot {
     map: Option<(String, u64)>,
     effects: Option<Arc<ScreenEffects>>,
+    /// Why this map's load failed: an ask then stops by name, as the
+    /// screen effects would never draw ([`EffectsSlot::ask`]).
+    failed: Option<String>,
 }
 
 impl EffectsSlot {
@@ -1238,11 +1241,27 @@ impl EffectsSlot {
             .as_ref()
             .is_some_and(|(n, g)| n == name && *g == generation)
         {
+            if let Some(why) = &self.failed {
+                panic!("one_frame: native-post: {name}: the screen effects did not load ({why})");
+            }
             return (self.effects.clone(), false);
         }
         self.map = Some((name.to_string(), generation));
         self.effects = None;
+        self.failed = None;
         (None, true)
+    }
+
+    /// The load of map `name` at `generation` failed with `why`: the next
+    /// ask on that map load stops by name.
+    pub fn failed(&mut self, name: &str, generation: u64, why: String) {
+        if self
+            .map
+            .as_ref()
+            .is_some_and(|(n, g)| n == name && *g == generation)
+        {
+            self.failed = Some(why);
+        }
     }
 
     /// The load of map `name` at `generation` finished: kept while it is
@@ -1291,16 +1310,20 @@ fn spawn_load(name: String, generation: u64, slot: Arc<Mutex<EffectsSlot>>) {
         let _scope = mem_watch::scope("native.post.load");
         match load_effects(&name) {
             Ok(e) if current() => {
-                slot.lock().unwrap_or_else(|e| e.into_inner()).loaded(&name, generation, e);
+                slot.lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .loaded(&name, generation, e);
             }
             Ok(_) => {}
-            Err(e) => eprintln!("native-post: {name}: the screen effects did not load ({e}); no screen effect draws"),
+            Err(e) => slot.lock().unwrap_or_else(|e| e.into_inner()).failed(
+                &name,
+                generation,
+                e.to_string(),
+            ),
         }
     });
     if let Err(e) = spawned {
-        eprintln!(
-            "native-post: {e}: the screen effects did not load; no screen effect draws"
-        );
+        panic!("one_frame: native-post: could not start the screen effects loader ({e})");
     }
 }
 
@@ -1966,6 +1989,42 @@ mod tests {
         );
         assert!(slot.loaded("mainmenu", 2, ScreenEffects::default()));
         assert!(slot.ask("mainmenu", 2).0.is_some());
+    }
+
+    /// A load in flight is a wait; a failed load of the current map would
+    /// leave the screen effects undrawn for good, so the next ask names it.
+    /// A failure of an earlier load is dropped, and a new load forgets it.
+    #[test]
+    fn a_failed_screen_effects_load_stops_the_next_ask_by_name() {
+        let mut slot = EffectsSlot::default();
+        assert!(slot.ask("ascension", 1).1);
+        assert!(
+            matches!(slot.ask("ascension", 1), (None, false)),
+            "in flight"
+        );
+        slot.failed("ascension", 0, "an earlier load".into());
+        assert!(
+            slot.ask("ascension", 1).0.is_none(),
+            "an earlier load's failure is dropped"
+        );
+        slot.failed("ascension", 1, "no such map".into());
+        let asked =
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| slot.ask("ascension", 1)));
+        let Err(why) = asked else {
+            panic!("a failed load is named")
+        };
+        assert!(
+            why.downcast_ref::<String>()
+                .is_some_and(|m| m.contains("no such map"))
+        );
+        let mut slot = EffectsSlot::default();
+        slot.ask("ascension", 1);
+        slot.failed("ascension", 1, "no such map".into());
+        assert!(
+            slot.ask("ascension", 2).1,
+            "the map opened again loads again"
+        );
+        assert!(slot.ask("ascension", 2).0.is_none());
     }
 
     #[test]

@@ -1,13 +1,50 @@
 //! `render.scene`'s source (docs/runtime/agent-api.md): the frame step's
 //! last sealed `FrameScene` (`render_bridge::scene_step`, docs/graphics/framescene.md),
-//! summarised per view (with its fog, water and post passes, slice 5), and
-//! written whole as JSON on `dump`. The live mirror's `camera` layer reads
+//! summarised per view (with its fog, water and post passes, slice 5),
+//! with the stages its frame queued ([`note_sealed`]) and those that drew
+//! nothing for work they had (`stalled`, `agent_proto::stalled_stages`),
+//! and written whole as JSON on `dump`. The live mirror's `camera` layer reads
 //! the same last sealed scene ([`install_cameras`]).
 
 use std::collections::BTreeMap;
+use std::sync::Mutex;
 
 use agent_proto::{SceneLateRecord, ScenePostRecord, SceneReply, SceneViewRecord};
-use frame_scene::{FrameScene, ViewKind};
+use frame_scene::{FrameScene, SceneId, ViewKind};
+
+/// The last sealed frame's stages: its scene and each stage name's count.
+static SEALED_STAGES: Mutex<Option<(SceneId, BTreeMap<String, u64>)>> = Mutex::new(None);
+
+/// Counts the stages of a sealed frame by name, for `render.scene`'s
+/// `frame_stage_*` counters and `stalled` (the render glue's seal).
+pub fn note_sealed(scene: SceneId, names: impl IntoIterator<Item = &'static str>) {
+    *SEALED_STAGES.lock().unwrap_or_else(|e| e.into_inner()) = Some((scene, stage_census(names)));
+}
+
+/// Stage names as `frame_stage_*` counters, with how many of each.
+fn stage_census(names: impl IntoIterator<Item = &'static str>) -> BTreeMap<String, u64> {
+    let mut out = BTreeMap::new();
+    for name in names {
+        *out.entry(agent_proto::frame_stage_counter(name))
+            .or_insert(0) += 1;
+    }
+    out
+}
+
+/// The census of `scene`'s frame as counters, with
+/// `agent_proto::FRAME_STAGES_COUNTED`; none when the last sealed frame
+/// is another scene's (or no frame has sealed).
+fn sealed_stages(scene: SceneId) -> BTreeMap<String, u64> {
+    let sealed = SEALED_STAGES.lock().unwrap_or_else(|e| e.into_inner());
+    match sealed.as_ref() {
+        Some((id, census)) if *id == scene => {
+            let mut out = census.clone();
+            out.insert(agent_proto::FRAME_STAGES_COUNTED.to_owned(), 1);
+            out
+        }
+        _ => BTreeMap::new(),
+    }
+}
 
 /// Registers the source with the agent.
 pub fn install() {
@@ -91,7 +128,14 @@ fn source(dump: bool) -> Result<SceneReply, String> {
 }
 
 /// The summary of `scene`.
-fn reply(scene: &FrameScene, counters: BTreeMap<String, u64>) -> SceneReply {
+fn reply(scene: &FrameScene, mut counters: BTreeMap<String, u64>) -> SceneReply {
+    counters.extend(sealed_stages(scene.id));
+    let mut reply = summary(scene, counters);
+    reply.stalled = agent_proto::stalled_stages(&reply.views, &reply.counters);
+    reply
+}
+
+fn summary(scene: &FrameScene, counters: BTreeMap<String, u64>) -> SceneReply {
     let hash = format!("{:016x}", frame_scene::summary_hash(scene));
     let private_frame = agent::render::private_graph::last_stats().filter(|p| {
         p.map_epoch == scene.id.map_epoch && p.frame == scene.id.frame && p.tick == scene.id.tick && p.scene_hash == hash
@@ -159,6 +203,7 @@ fn reply(scene: &FrameScene, counters: BTreeMap<String, u64>) -> SceneReply {
             })
             .collect(),
         counters,
+        stalled: Vec::new(),
         entries: None,
         carried: None,
         carried_census: None,
@@ -207,10 +252,67 @@ fn write_dump(scene: &FrameScene) -> Result<String, String> {
 mod tests {
     use super::*;
     use frame_scene::{
-        InstanceInput, InstanceKey, ItemKey, LayerItem, LayerOwner, LayerPass, LightStep, LightTarget, NodeMatrix, PartFlags,
-        RenderCamera, SceneBuilder, SceneId, SceneLight, Stamp, ViewKey, ViewKind,
+        InstanceInput, InstanceKey, ItemKey, LayerItem, LayerOwner, LayerPass, LightStep,
+        LightTarget, NodeMatrix, PartFlags, RenderCamera, SceneBuilder, SceneId, SceneLight, Stamp,
+        ViewKey, ViewKind,
     };
 
+    /// The frame's stage census reaches the reply only for its own scene,
+    /// and a stage its views gave work that queued nothing is `stalled`.
+    #[test]
+    fn the_sealed_frames_stages_name_what_stalled() {
+        let mut b = SceneBuilder::default();
+        let id = SceneId {
+            map_epoch: 5,
+            frame: 31,
+            tick: 900,
+        };
+        b.begin(id);
+        let camera = RenderCamera {
+            position: [0.0; 3],
+            forward: [0.0, 1.0, 0.0],
+            up: [0.0, 0.0, 1.0],
+            fov: 1.2,
+            projection_xy: None,
+            viewport: [0, 0, 480, 640],
+            near: 0.0625,
+            far: 1024.0,
+        };
+        b.open_view(
+            ViewKey {
+                kind: ViewKind::Game,
+                player: 0,
+                view: 0,
+            },
+            camera,
+        )
+        .unwrap();
+        b.set_clusters(vec![1, 2, 3]).unwrap();
+        let scene = b.seal(Stamp::default()).unwrap();
+
+        note_sealed(SceneId { frame: 30, ..id }, ["world"]);
+        let other = reply(&scene, BTreeMap::new());
+        assert!(
+            !other
+                .counters
+                .contains_key(agent_proto::FRAME_STAGES_COUNTED),
+            "another frame's census"
+        );
+        assert!(other.stalled.is_empty());
+
+        note_sealed(id, ["objects", "post: glow", "objects"]);
+        let r = reply(&scene, BTreeMap::new());
+        assert_eq!(r.counters[agent_proto::FRAME_STAGES_COUNTED], 1);
+        assert_eq!(r.counters["frame_stage_objects"], 2);
+        assert_eq!(r.counters["frame_stage_post__glow"], 1);
+        assert_eq!(
+            r.stalled,
+            ["world"],
+            "the view's clusters drew no world stage"
+        );
+        note_sealed(id, ["world"]);
+        assert!(reply(&scene, BTreeMap::new()).stalled.is_empty());
+    }
     #[test]
     fn the_camera_layer_takes_each_views_camera_and_drawn_handles() {
         let mut b = SceneBuilder::default();
