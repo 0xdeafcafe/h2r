@@ -29,7 +29,7 @@ Switch: `impl.render.native` (on), removed with the crate; R4's producers have `
 | R6, HUD bitmap widgets | a widget quad whose shader's Rust material is proven against the guest's draws is drawn at `0x0022a7b3` with no guest shader setup or draw | [native-hud-overlay.md](native-hud-overlay.md#the-material-in-rust) |
 | R6, the walk | the walk's selection, inputs and bitmap, text and screen-effect widget layout in Rust; a bitmap or text widget proven against the guest's quads is drawn with no guest draw, and a screen-effect widget's call is made in Rust, its body left out | [native-hud-overlay.md](native-hud-overlay.md#the-walk-in-rust) |
 | R6, the other HUD quads | the training frame, the navpoints' arrows and outlines, the waypoint markers and the indicator are captured and proven as the widgets are | [native-hud-overlay.md](native-hud-overlay.md#bitmap-widgets) |
-| R6, what is kept | every HUD item a producer offers and the overlay does not draw, and every HUD draw no producer offered, is a `scene_kept_overlay_*` count by kind and cause | "R6's remainder" |
+| R6, what is kept | every HUD item the overlay does not draw is a `scene_kept_overlay_*` count by kind and cause | "R6's remainder" |
 | R7 | the menu frame's widgets, text, fade, bars (strips included), loading screen and blur from the overlay; every menu-frame draw that does not is a `scene_kept_ui_<kind>_<cause>` count in the HUD's register | [retire-d3d-menus.md](retire-d3d-menus.md) |
 | R8 | `0x00223240` as the Rust frame step; the movie's picture decoded to a native texture and drawn from the overlay; a frame with no carried slot published without the guest's present, in the frame step and in the three frame loops outside it; the frame's finish `0x00013cd0` on the device with no guest entry; the frame wait under `outside_render` | [retire-d3d-display.md](retire-d3d-display.md) |
 | R9 | `impl.render.native=off` built only with `hooks`' `d3d-reference` feature (`boot/d3d-reference`), off by default | "Rules and limits", "The zero gate" |
@@ -115,7 +115,7 @@ these per caller with every stage on: the column "Count" says what exists.
 | Alternate view `0x0002c790` (`0x0002c863`, `0x0002c884`, `0x0002c889`), fallback view `0x002232a0` | whatever its scene and UI draw | alternate scene layers 1, 5 and 2 from the layer plan, layer 3 from the world and sorted object stages, first-person layers at their own calls | view setup and finish, refused items | none |
 | Target selection `0x0001cd30` (five base sites `0x0002bde2` to `0x0002bfe3`), clears `0x00014b60` | binds, clears | attachment loads and clipped rectangle plans up to eight rectangles, device binds and title-surface reference transactions | longer rectangle lists, final resource destruction, the viewport reset | none |
 | Frame end `0x00013b90`, `0x00013cd0`; present `0x00013f10` | a target copy and composite (with a screen effect only), the stage, index and shader resets, `Swap` | the tail and the resets cut with the frame ([render-loop.md](render-loop.md#one-frame)); the freeze frame's producer: its copy an overlay hold kept across frames, its composite an overlay quad ([retire-d3d-display.md](retire-d3d-display.md#the-frame-tail)); a frame with no carried slot's present, in the frame step and the three frame loops ([retire-d3d-display.md](retire-d3d-display.md#the-final-display)) | none of the tail; a kept frame's present. No caller asks the present's readback | `publish_*`, `frame_tail_*` |
-| Outside the render call: boot, the resource caches, the sim | `CreateDevice`, `AddRef`, `Release`, `IsBusy`, `BlockOnResource`, fences | none | all of it; about 0.1 call a frame from the sim [d] | 0.1 a frame [d] |
+| Outside the render call: boot, the resource caches, the sim | `CreateDevice`, `Release`, `IsBusy`, `BlockOnResource`, fences, `KickOff` (`AddRef` is a gap: its callers are Rust) | none | all of it; about 0.1 call a frame from the sim [d] | 0.1 a frame [d] |
 
 `screen_effects`, `colour_pass`, `screen_effect` and `fade` are partial. Each guest producer still runs. Entries inside a colour pass or an individual screen effect count toward that child, so the outer `screen_effects` row excludes those entries. The display gamma ramp belongs to the frame tail.
 
@@ -230,7 +230,7 @@ classified readers, 73 read run state and 30 start from it.
 | Text | glyph decode `0x0001f5c0`, the glyph cache, one quad per glyph | Rust shaping from the font data ([fonts.md](../formats/fonts.md)) into the renderer's own atlas, one draw per run | not built |
 | Movies | `0x00156040`'s blit and quad, `BinkCopyToBuffer` | the decoder's host frame goes to the renderer as an overlay item; no guest texture is locked | built with the native renderer ([retire-d3d-display.md](retire-d3d-display.md#movies)); the guest creates and releases its texture |
 | Loading, fade, bars | `0x000289e0`, `0x00040890`, `0x00052ce7` | draw-list items from the same state words the guest reads | the fade made in Rust ([native-menus-overlay.md](native-menus-overlay.md#the-fade-in-rust)); the other draws taken at their producers onto the overlay with the guest's combiner, blend and blend constant at the draw: the bars with the combiner they inherit, the loading screen's bitmaps and spinner ([native-post-hud.md](native-post-hud.md#the-fade-the-bars-and-the-loading-screen)); `scene_extract::ui`'s typed `UiFrame` draws are not filled from them |
-| Final display | `0x00013b90`, `0x00013cd0`, `0x00013f10`, `Swap` | the publish. Vblank, the logical frame wait and the gamma ramp move out of `d3d` into the frame step; the screenshot readback becomes a `RenderFeedback` message | the frame step `0x00223240` is Rust; a frame with no carried slot is published from the scene with the frame step's ramp and a counted swap, and one with a carried slot keeps the guest's present, counted by slot ([retire-d3d-display.md](retire-d3d-display.md#the-final-display)); the frame tail is Rust over the overlay ([retire-d3d-display.md](retire-d3d-display.md#the-frame-tail)) |
+| Final display | `0x00013b90`, `0x00013cd0`, `0x00013f10` | the publish. Vblank, the logical frame wait and the gamma ramp move out of `d3d` into the frame step; the screenshot readback becomes a `RenderFeedback` message | the frame step `0x00223240` is Rust; a frame with no carried slot is published from the scene with the frame step's ramp and a counted swap, and no guest `Swap` runs (it is a gap) ([retire-d3d-display.md](retire-d3d-display.md#the-final-display)); the frame tail is Rust over the overlay ([retire-d3d-display.md](retire-d3d-display.md#the-frame-tail)) |
 
 The HUD, the UI, text, movies, loading and the fade share one typed
 stage, `frame_scene::Overlay` (`FrameScene::overlay`): an ordered list of
@@ -348,7 +348,6 @@ map as `overlay_<kind>_<cause>`.
 | `training`, `indicator` | the training frame `0x001e9140`; the indicator group `0x00200462` |
 | `screen_effect` | a screen-effect widget's call of `0x0002d140` (`0x0022bbc0`) |
 | `other` | a shader quad of another caller in the HUD |
-| `untraced` | a HUD draw that reached the device with no producer before it |
 
 | Cause | Kept because |
 |---|---|
@@ -359,9 +358,6 @@ map as `overlay_<kind>_<cause>`.
 | `device` | the device did not take the draw (push room, a pending fence) |
 | `packet`, `reservation` | the guest's resolved packet drew it (the carried grade), or that failed too |
 | `screen_effect` | a screen effect's call from a HUD widget, which panics where the native pass does not cover it (`post: <cause>`) |
-| `packet`, `scope` (`untraced` only) | drawn by its packet, or outside an eligible scope |
-
-A kept item's own guest draw is not counted again as `untraced`, nor are a kept screen effect's strips (`kept::hold` until the call returns).
 
 Not built:
 
@@ -381,9 +377,8 @@ Not built:
   resolved packet (`packet`), which `d3d` still resolves.
 
 Tests: `every_hud_quad_caller_names_its_kind_and_the_centre_widget_is_the_crosshair`,
-`a_kept_item_counts_its_first_cause_and_a_drawn_one_nothing`,
-`a_packet_drawn_item_is_counted_packet_once`,
-`a_kept_items_own_guest_draw_is_not_untraced_but_the_next_draw_is` (`native_hud::kept`),
+`a_kept_draw_counts_its_cause_per_item`, `a_kept_ui_counter_counts_its_draw`,
+`a_kept_post_call_or_flare_fan_counts_its_cause` (`native_hud::kept`),
 `every_hud_caller_of_the_shader_quad_is_a_tag_quad` (`native_hud::hud_overlay`).
 
 Exit (**Run**, not done): `render.frame` at 1x with `impl.render.native`
@@ -438,6 +433,22 @@ weapon and vehicle, with `scene_kept_overlay_*` read beside each.
 - **Hosts.** `h2host`, `uwp-host` and sim mode install `d3d` over a
   recording backend to answer the game's non-render calls. R11 changes
   what they link.
+
+## Guest D3D entries that still answer
+
+`render_bridge::guest_entries` overrides 88 retail entries. 48 are gaps
+(a call panics with its name and caller), among them `Swap`,
+`PersistDisplay`, the device teardown, `AddRef`, `BlockOnTime`,
+`SetShaderConstantMode` and `SetRenderState_PSTextureModes`: every guest
+caller of those is Rust or has no caller. 40 still answer, each because a
+guest function that runs still calls it ([d3d-entries.md](d3d-entries.md)):
+
+| Entries | Guest callers still running | To retire |
+|---|---|---|
+| 34 `SetRenderState_*` / `SetTextureState_*` stores (`device_state`) | the shader draw state `0x17b60`, `0x18ee0`, `0x1a170`, the UI and shadow draws (`0x222d0`, `0x25e50`, `0x29080`, ...) that read the arrays back | each draw's native stage owns its state; then the setter becomes a gap |
+| `Release`, `IsBusy`, `BlockOnResource` | cache code `0x17d2a0`, `0x1db90`, `0x12d1a0`, `0x12d200`, `0x223d80`, `0x1d5e0`, `0x223e00`, `0x1568d0` | the caches' refcounts and fences in Rust |
+| `SetFence`, `KickOff` | the draw code (`0x15ec0`, `0x34420`, ...), the cache allocators' kicks | the same, and the draws |
+| `SetPalette` | `0x15b70`, `0x15c90`, `0x445d0` | the palette cache bind in Rust |
 
 ## Not verified
 

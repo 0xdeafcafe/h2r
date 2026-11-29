@@ -587,68 +587,23 @@ fn post_game_matches_lifted() {
     assert_eq!(cases, 2 * 2 * 2 * 4 * 2 * 3 * 5 * 3);
 }
 
-// `players_before` and `players_after` against their lifted functions
-// (`engine::players_before`, `engine::players_after`): seeded players,
-// objects, engine and record state; every leaf stubbed on both sides. The
+// The players' first-person phase against its lifted functions: seeded
+// players, objects and block state; every leaf stubbed on both sides. The
 // stubs answer from a seed by target; the calls (target, the registers and
 // stack words the port sets) and every byte of RAM but the dead stack must
-// agree.
+// agree. `players_before` and `players_after` are systems in `sim-players`
+// (`sim_players::system`), tested over the stores there.
 
 mod players {
     use super::*;
     use engine::players_phases::finish as fin;
     use engine::players_phases::slot as fp;
-    use engine::{players_after as after, players_before as before};
 
     /// What a stubbed leaf is compared on: the registers (`a` eax, `c` ecx,
     /// `d` edx, `i` edi), the stack words compared and the words it pops.
     pub struct Leaf(pub u32, pub &'static str, pub usize, pub u32);
 
-    pub const AFTER: [Leaf; 16] = [
-        Leaf(after::CONTROLS, "", 4, 16),
-        Leaf(after::HOLDS, "", 1, 4),
-        Leaf(after::FLAG_UNIT, "ac", 0, 0),
-        Leaf(after::EVENT_SEND, "d", 0, 0),
-        Leaf(after::EVENT_QUEUE, "i", 0, 0),
-        Leaf(after::REPLY_BUILD, "d", 1, 4),
-        Leaf(after::REPLY_UNIT, "", 2, 8),
-        Leaf(after::REPLY_SEND, "", 6, 24),
-        Leaf(after::ACTIVE, "a", 0, 0),
-        Leaf(after::FADE, "c", 1, 4),
-        Leaf(after::SOUND, "", 2, 8),
-        Leaf(after::CHECK, "a", 0, 0),
-        Leaf(after::RECORD_TEST, "ai", 0, 0),
-        Leaf(after::RECORD_USE, "a", 0, 0),
-        Leaf(after::STEP, "", 1, 4),
-        Leaf(after::SLOT_STEP, "a", 0, 0),
-    ];
-
-    /// The engine virtual `+0x18` the prologue calls, seeded in the
-    /// engine's vtable.
-    pub const PRESENCE: u32 = 0x0001_0040;
-
-    pub const BEFORE: [Leaf; 17] = [
-        Leaf(before::SPAWN_OK, "a", 0, 0),
-        Leaf(before::RESPAWN_A, "a", 0, 0),
-        Leaf(before::SPAWN_AT, "", 1, 4),
-        Leaf(before::SPAWN_DONE, "", 0, 0),
-        Leaf(before::DISPLAY_TEST, "", 0, 0),
-        Leaf(before::REPLY_C, "", 3, 12),
-        Leaf(before::REPLY_D, "a", 2, 8),
-        Leaf(before::NO_BODY, "i", 0, 0),
-        Leaf(before::COOP_BLOCKER, "", 1, 4),
-        Leaf(before::COOP_AI_NEAR, "", 0, 0),
-        Leaf(before::COOP_PLACE, "bs", 1, 4),
-        Leaf(before::MESSAGE, "ac", 6, 24),
-        Leaf(before::EVENT_SEND, "d", 0, 0),
-        Leaf(before::EVENT_QUEUE, "i", 0, 0),
-        Leaf(before::PEER_FIND, "c", 1, 4),
-        Leaf(before::PEER_DROP, "ad", 0, 0),
-        Leaf(PRESENCE, "c", 1, 4),
-    ];
-
     const DEAD: std::ops::Range<u32> = (STACK - 0x1000)..(STACK + 4);
-    const RECORD: u32 = 0x0070_0000;
 
     /// A stack address is not a value: both sides name theirs differently.
     fn norm(v: u32) -> u32 {
@@ -678,111 +633,8 @@ mod players {
         (0x8000 + k) << 16 | k
     }
 
-    /// Seeds the players, objects, records and engine state both phases read.
-    fn world(mem: &mut FlatMemory, r: &mut Rng, machine: u8, mode: u32) -> u32 {
-        const P: u32 = 0x0060_1000;
-        let n = 1 + r.next() % 6;
-        for (at, v) in [
-            (0x4e8c24, 0x0060_0000u32),
-            (0x4e0300, 0x0061_0000),
-            (0x4e6948, 0x0063_0000),
-            (0x510c54, 0x0063_1000),
-            (0x4e7408, 0x0063_2000),
-            (0x4e8c20, 0x0063_3000),
-            (0x510c50, 0x0063_4000),
-            (0x4e034c, 0x0064_0000),
-            (0x4e9ae8, 0x0064_3000),
-            (0x4e0350, 0x0064_5000),
-            (0x502120, 0x0064_4000),
-        ] {
-            put(mem, at, &v.to_le_bytes());
-        }
-        let w = |mem: &mut FlatMemory, at: u32, v: u32| put(mem, at, &v.to_le_bytes());
-        w(mem, 0x0060_0000 + 0x38, n);
-        w(mem, 0x0060_0000 + 0x48, 0x0060_3000);
-        w(mem, 0x0060_0000 + 0x24, 0x21c);
-        w(mem, 0x0060_0000 + 0x44, P);
-        let valid = r.next() & ((1 << n) - 1);
-        w(mem, 0x0060_3000, valid);
-        for k in 0..4u32 {
-            let o = OBJECTS_AT + 0x400 * k;
-            w(mem, 0x0061_1000 + 12 * k + 8, o);
-            put(mem, 0x0061_1000 + 12 * k, &((0x8000 + k) as u16).to_le_bytes());
-            let parent = if k > 0 && r.next() % 2 == 0 { handle(k - 1) } else { u32::MAX };
-            w(mem, o + 0x14, parent);
-            w(mem, o + 4, r.next() & 0x0004_0000 | r.next() & 1);
-            put(mem, o + 0x10a, &[r.next() as u8]);
-            put(mem, o + 0x134, &[r.next() as u8]);
-            w(mem, o + 0x12c, r.pick(&[u32::MAX, 0]));
-            put(mem, o + 0x2c, &(r.next() as u16).to_le_bytes());
-        }
-        w(mem, 0x0061_0000 + 0x44, 0x0061_1000);
-        w(mem, 0x0063_0000 + 8, mode);
-        put(mem, 0x0063_0000 + 0xc, &[machine]);
-        w(mem, 0x0063_0000 + 0x1bc, r.pick(&[0, 90, 45]));
-        put(mem, 0x0063_1000 + 2, &(r.pick(&[30u16, 15, 1, 0, 0xfff0])).to_le_bytes());
-        w(mem, 0x0063_1000 + 4, r.pick(&[0.5f32, 1.0, 2.0, 0.0, f32::NAN]).to_bits());
-        w(mem, 0x0063_1000 + 8, r.next() % 64);
-        w(mem, 0x0063_2000, r.next());
-        w(mem, 0x0063_3000 + 0xa8, r.pick(&[u32::MAX, 7]));
-        put(mem, 0x0063_3000 + 0xa6, &r.pick(&[0u16, 5, 12, 13]).to_le_bytes());
-        put(mem, 0x0063_3000 + 6, &[r.next() as u8 & 1]);
-        put(mem, 0x0063_3000 + 7, &[r.next() as u8 & 1]);
-        put(mem, 0x0063_4000 + 6, &[r.next() as u8 & 1]);
-        put(mem, 0x0063_4000 + 0x22, &[r.next() as u8 & 1]);
-        w(mem, 0x0064_0000 + 0x134, 0x0064_1000);
-        w(mem, 0x0064_0000 + 0x144, 0x0064_2000);
-        w(mem, 0x0064_1000 + 0xb4, r.pick(&[u32::MAX, 5]));
-        w(mem, 0x0064_2000 + 0x28, r.next());
-        w(mem, 0x0064_3000 + 0xc14, 0);
-        w(mem, 0x0055_e4d0, r.pick(&[0, 1]));
-        for k in 0..8 {
-            w(mem, 0x0064_3000 + 0x2c + 4 * k, r.pick(&[u32::MAX, 0x77]));
-        }
-        put(mem, 0x0046_86c4, &[3, 0]);
-        let records = r.next() % 4;
-        w(mem, 0x0064_5000 + 0x130, records);
-        w(mem, 0x0064_5000 + 0x134, 0x0064_6000);
-        for k in 0..records {
-            let a = 0x0064_6000 + 0xe * k;
-            put(mem, a, &(r.next() as u16).to_le_bytes());
-            put(mem, a + 2, &r.pick(&[3u16, 4]).to_le_bytes());
-            put(mem, a + 4, &(r.next() as u16).to_le_bytes());
-        }
-        for i in 0..n {
-            let a = P + 0x21c * i;
-            put(mem, a, &(0x7000 + i as u16).to_le_bytes());
-            put(mem, a + 2, &(r.next() as u16).to_le_bytes());
-            put(mem, a + 3, &[r.next() as u8]);
-            put(mem, a + 0x28, &r.pick(&[0xffffu16, 0, 1, 2]).to_le_bytes());
-            let unit = r.pick(&[u32::MAX, handle(0), handle(1), handle(2), handle(3), 0]);
-            w(mem, a + 0x2c, unit);
-            w(mem, a + 0x30, r.pick(&[u32::MAX, handle(1)]));
-            for off in [0x3e, 0x3f, 0x40] {
-                put(mem, a + off, &[r.pick(&[0u8, 1, 5, 0x80, 0xfe, 0xff])]);
-            }
-            w(mem, a + 0x16c, r.pick(&[0, 1, 2, 0xffff_ffff]));
-            put(mem, a + 0x180, &r.pick(&[0u16, 1, 3, 0xffff]).to_le_bytes());
-        }
-        n
-    }
-
-    /// Calls the lifted function makes into `leaves`, and the calls the
-    /// Rust body `f` makes on a guest holding the same RAM.
-    fn compare(
-        entry: u32,
-        leaves: &[Leaf],
-        seed: u32,
-        arg: Option<u32>,
-        f: fn(entry::Cx, u32) -> EntryFuture,
-        mem: &mut FlatMemory,
-        why: &str,
-    ) -> usize {
-        let args: Vec<u32> = arg.into_iter().collect();
-        compare_args(entry, leaves, seed, &args, arg.unwrap_or(0), &move |cx| f(cx, arg.unwrap_or(0)), mem, why)
-    }
-
-    /// [`compare`] for a function with `args` on the stack and `ecx` set.
+    /// Calls the lifted function makes into `leaves`, and the calls the Rust body makes on a guest
+    /// holding the same RAM, for a function with `args` on the stack and `ecx` set.
     /// A leaf's registers are `a` eax, `c` ecx, `d` edx, `b` ebx, `s` esi
     /// and `i` edi.
     fn compare_args(
@@ -877,159 +729,6 @@ mod players {
         same_ram(mem, &run.guest, why);
         ours.len()
     }
-
-    #[test]
-    fn players_after_matches_lifted() {
-        let Some(ram) = image_ram() else { return };
-        let mut r = Rng(0x9e37_79b9);
-        let (mut calls, mut cases) = (0, 0);
-        for case in 0..400 {
-            let mut mem = ram.clone();
-            let machine = r.pick(&[0u8, 0, 4]);
-            let n = world(&mut mem, &mut r, machine, 1);
-            let seed = r.next();
-            let why = format!("case {case}: {n} players, machine {machine}, seed {seed:#x}");
-            calls += compare(
-                after::ENTRY,
-                &AFTER,
-                seed,
-                None,
-                |cx, _| Box::pin(async move {
-                    after::run(&cx, 0x40).await?;
-                    Ok(entry::Ret::new(0, 0))
-                }),
-                &mut mem,
-                &why,
-            );
-            cases += 1;
-        }
-        assert!(calls > 1000, "the cases called the leaves: {calls} calls in {cases} cases");
-    }
-
-    /// What `players_before`'s Rust callees read past [`world`]: the
-    /// engine's vtable, the network and its machines, the co-op respawn
-    /// state, the local users, the spectate and mark state.
-    fn before_world(mem: &mut FlatMemory, r: &mut Rng, n: u32) {
-        const P: u32 = 0x0060_1000;
-        let w = |mem: &mut FlatMemory, at: u32, v: u32| put(mem, at, &v.to_le_bytes());
-        let (engine, net, base, rows) = (0x0064_7000, 0x0064_8000, 0x0064_9000, 0x0064_c000);
-        let engine_at = r.pick(&[0, engine]);
-        w(mem, 0x0055_e4d0, engine_at);
-        w(mem, engine, engine + 0x100);
-        w(mem, engine + 0x100 + before::PRESENCE_VIRTUAL, PRESENCE);
-        // The network: networked or not, its state, the local id, a slot.
-        put(mem, 0x004c_f770, &[r.next() as u8 & 1]);
-        w(mem, 0x004c_f77c, net);
-        w(mem, net + 8, r.pick(&[0, 1, 4]));
-        w(mem, net + 4, base);
-        w(mem, base + 0x20a4, rows);
-        put(mem, rows + 0x77 * 8 + 0x44, &[r.pick(&[0u8, 4])]);
-        put(mem, net + 0xd, &[r.pick(&[0u8, 1]); 6]);
-        let slot = net + 0x100;
-        w(mem, net + 0x40 + 4 * (r.next() % 15), r.pick(&[0, slot]));
-        put(mem, slot + 2, &[r.pick(&[2u8, 3, 4])]);
-        put(mem, slot + 0x78, &[r.next() as u8]);
-        // The co-op respawn and the pause.
-        put(mem, 0x0063_3000 + 0x9e, &[r.next() as u8 & 1]);
-        put(mem, 0x0063_3000 + 0x9f, &[r.next() as u8 & 1]);
-        w(mem, 0x0063_3000 + 0xa0, r.pick(&[0, 0, 1, 5]));
-        put(mem, 0x0063_4000 + 5, &[r.next() as u8 & 1]);
-        put(mem, 0x0063_0000 + 0x1121, &[r.next() as u8 & 1]);
-        put(mem, 0x0063_0000 + 0x134, &[r.next() as u8 & 1]);
-        put(mem, 0x0063_0000 + 0x132, &r.pick(&[0u16, 3]).to_le_bytes());
-        put(mem, 0x004f_55e7, &[r.pick(&[0u8, 0, 1])]);
-        // The object header the typed lookup reads, and the bipeds.
-        w(mem, 0x0061_0000 + 0x38, 4);
-        w(mem, 0x0061_0000 + 0x24, 12);
-        for k in 0..4u32 {
-            let o = OBJECTS_AT + 0x400 * k;
-            put(mem, 0x0061_1000 + 12 * k + 3, &[r.pick(&[0u8, 0, 1])]);
-            put(mem, o + 0xc1, &[r.next() as u8 & 1]);
-            put(mem, o + 0x348, &[r.next() as u8 & 1]);
-            put(mem, o + 0x399, &[r.next() as u8 & 0x1f]);
-            put(mem, o + 0x3dc, &[r.pick(&[1u8, 2, 3])]);
-            put(mem, o + 0x34c, &[r.next() as u8 & 1]);
-            put(mem, o + 0x1fc, &r.pick(&[0xffffu16, 0]).to_le_bytes());
-            put(mem, o + 0x216, &[r.pick(&[0u8, 1])]);
-            w(mem, o + 0x30, r.next());
-        }
-        // The local users, the marks and the kernel tick.
-        w(mem, 0x0051_e9c0, 0x0064_d000);
-        w(mem, 0x0051_0a10, r.next() % 4);
-        w(mem, 0x004c_f758, 2);
-        w(mem, 0x0041_1690, 0x0064_7f00);
-        w(mem, 0x0064_7f00, r.next());
-        w(mem, 0x004c_f780, 0x0064_7e00);
-        w(mem, 0x0064_7e0c, 0x0064_7d00);
-        for i in 0..n {
-            let a = P + 0x21c * i;
-            w(mem, a + 0x1b0, r.pick(&[u32::MAX, 0x7000_0000, 0x7001_0001, 0x7002_0002]));
-            put(mem, a + 0xc4, &[r.next() as u8 & 1]);
-            put(mem, a + 0xc0, &[r.next() as u8]);
-            w(mem, a + 0x190, r.pick(&[0, 1000]));
-            w(mem, a + 0x24, r.pick(&[u32::MAX, 0]));
-            w(mem, a + 0x38, r.next());
-            put(mem, a + 0x3c, &[r.next() as u8]);
-            put(mem, a + 0x14, &[r.pick(&[0u8, 1]); 6]);
-        }
-    }
-
-    #[test]
-    fn players_before_matches_lifted() {
-        let Some(ram) = image_ram() else { return };
-        let mut r = Rng(0x1357_9bdf);
-        let mut calls = 0;
-        for case in 0..400 {
-            let mut mem = ram.clone();
-            let machine = r.pick(&[0u8, 0, 4]);
-            let mode = r.pick(&[1u32, 2, 2]);
-            let n = world(&mut mem, &mut r, machine, mode);
-            put(&mut mem, RECORD + 8, &r.next().to_le_bytes());
-            for i in 0..n {
-                let e = RECORD + 0xc + 0x5c * i;
-                put(&mut mem, e + 0x1c, &[r.next() as u8]);
-                put(&mut mem, e + 0x1d, &[r.next() as u8]);
-                put(&mut mem, e, &r.next().to_le_bytes());
-                put(&mut mem, e + 0x50, &r.pick(&[0.0f32, 0.0, 0.5, f32::NAN]).to_bits().to_le_bytes());
-                put(&mut mem, e + 0x20, &[r.pick(&[0xffu8, 0xff, 1, 4])]);
-                put(&mut mem, e + 0x28, &r.pick(&[0u16, 0, 3, 9]).to_le_bytes());
-                put(&mut mem, e + 0x2c, &r.pick(&[u32::MAX, 2]).to_le_bytes());
-                put(&mut mem, e + 0x34, &r.pick(&[u32::MAX, 2]).to_le_bytes());
-            }
-            before_world(&mut mem, &mut r, n);
-            let seed = r.next();
-            let why = format!("case {case}: {n} players, machine {machine}, mode {mode}, seed {seed:#x}");
-            calls += compare(
-                before::ENTRY,
-                &BEFORE,
-                seed,
-                Some(RECORD),
-                |cx, record| Box::pin(async move {
-                    before::run(&cx, 0x40, record).await?;
-                    Ok(entry::Ret::new(0, 4))
-                }),
-                &mut mem,
-                &why,
-            );
-        }
-        assert!(calls > 1000, "the cases called the leaves: {calls}");
-    }
-
-    /// The first-person slot refresh `0x167e86`: what it calls.
-    pub const SLOT: [Leaf; 10] = [
-        Leaf(fp::STATE_EVENT, "", 3, 12),
-        Leaf(fp::UNIT_TEST, "a", 0, 0),
-        Leaf(fp::CHANNEL_EVENT, "a", 3, 12),
-        Leaf(fp::TAG_EVENT, "", 1, 4), // edi is 0 in its low word; the high word is stale
-        Leaf(fp::MANAGER_INIT, "dis", 1, 4),
-        Leaf(fp::NODE_NAME, "as", 0, 0),
-        Leaf(fp::TRANSFORM, "a", 3, 12),
-        Leaf(fp::GRAPH, "a", 0, 0),
-        Leaf(fp::BIND, "cdis", 2, 8),
-        Leaf(fp::TRACK, "adib", 1, 4),
-    ];
-
-    const FP_BLOCK: u32 = 0x0070_0000;
 
     /// Seeds the first-person block, the session's selection table, the
     /// objects, tags and the graph the stubs' small answers point at (page 0).

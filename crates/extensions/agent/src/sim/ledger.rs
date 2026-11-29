@@ -21,7 +21,7 @@ pub fn reply(ledger: &Ledger, sound: std::collections::BTreeMap<String, u64>) ->
             .map(|(i, p)| PhaseRow {
                 entry: format!("{:#010x}", p.entry),
                 name: p.name.to_owned(),
-                owner: match p.owner {
+                owner: match p.owner() {
                     Owner::Guest => "guest",
                     Owner::Rust => "rust",
                 }

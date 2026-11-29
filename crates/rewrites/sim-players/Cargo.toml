@@ -11,6 +11,8 @@ doc = ["engine/sim-world.md", "live/live-gamestate.md"]
 
 [dependencies]
 guest-layout = { path = "../../hooking/guest-layout" }
+sim-core.workspace = true
+sim-objects.workspace = true
 sim-world.workspace = true
 
 [lints]

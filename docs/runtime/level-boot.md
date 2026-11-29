@@ -49,7 +49,9 @@ disc's campaign and multiplayer map names, by kind, one per line. If the globals
 level list does not name the scenario, a `level boot:` line says so and the
 campaign and map ids stay -1 (the options' own default). A game that
 activates with another scenario prints `level boot: <map> activated (mode
-N), not the requested level`.
+N), not the requested level`. The game falls back to the main menu when the
+level's load fails, and the request is made once, so the run stays there;
+when host data writes have failed (a full disk) the line says so with the count.
 
 ## How the game starts its first map
 

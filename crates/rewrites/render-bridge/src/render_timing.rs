@@ -37,24 +37,22 @@ pub enum Stage {
     LayerEntries = 8,
     /// `0x0003bab0`: building (and ordering) the layer's entries.
     LayerBuild = 9,
-    /// Shader draw begin `0x0001bbf0`, wherever it is called.
-    ShaderBegin = 10,
     /// Geometry submission `0x00041040`, wherever it is called.
-    Geometry = 11,
+    Geometry = 10,
     /// A shader parameter's evaluation `0x0001b230`, inside the render
     /// front-end only, except what follows.
-    Parameter = 12,
+    Parameter = 11,
     /// A tag function's evaluation `0x0013b390`, inside the render front-end.
-    Function = 13,
+    Function = 12,
     /// The CRT `fmod` `0x00373b6a`, inside the render front-end.
-    Fmod = 14,
+    Fmod = 13,
     /// A texture binding's source `0x00019530`, inside the render front-end.
-    TextureSource = 15,
+    TextureSource = 14,
     /// An animated bitmap's frame `0x000143c0`, inside the render front-end.
-    BitmapFrame = 16,
+    BitmapFrame = 15,
 }
 
-pub const STAGES: usize = 17;
+pub const STAGES: usize = 16;
 
 impl Stage {
     pub const ALL: [Stage; STAGES] = [
@@ -68,7 +66,6 @@ impl Stage {
         Stage::LayerSetup,
         Stage::LayerEntries,
         Stage::LayerBuild,
-        Stage::ShaderBegin,
         Stage::Geometry,
         Stage::Parameter,
         Stage::Function,
@@ -89,7 +86,6 @@ impl Stage {
             Stage::LayerSetup => "layer_setup",
             Stage::LayerEntries => "layer_entries",
             Stage::LayerBuild => "layer_build",
-            Stage::ShaderBegin => "shader_begin",
             Stage::Geometry => "geometry",
             Stage::Parameter => "parameter",
             Stage::Function => "function",
@@ -124,7 +120,6 @@ impl Stage {
             Stage::LayerSetup => &points::LAYER_SETUP,
             Stage::LayerEntries => &points::LAYER_ENTRIES,
             Stage::LayerBuild => &points::LAYER_BUILD,
-            Stage::ShaderBegin => &points::SHADER_DRAW_BEGIN,
             Stage::Geometry => &points::GEOMETRY_SUBMIT,
             Stage::Parameter => &points::SHADER_PARAMETER,
             Stage::Function => &points::FUNCTION_EVALUATE,
@@ -188,7 +183,7 @@ impl Time {
     }
 }
 
-/// One call site in `render_scene_passes` or the shader draw `0x00016b90`.
+/// One call site in `render_scene_passes`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Site {
     pub target: u32,
@@ -247,52 +242,9 @@ pub fn in_scene_passes(ret: u32) -> bool {
     ret > points::RENDER_SCENE_PASSES.base && ret <= SCENE_PASSES_END
 }
 
-/// The shader draw `0x00016b90` that shader draw begin ends in (its tail
-/// call): the state cache at `0x00485b48` and its D3D state setters
-/// (docs/graphics/layer-draw.md).
-pub const SHADER_DRAW: u32 = 0x0001_6b90;
-/// Its extent: return addresses in here are its calls.
-pub const SHADER_DRAW_END: u32 = 0x0001_6f59;
-
-/// The functions `0x00016b90` calls directly (read with `h2 disasm`).
-pub const SHADER_CALLEES: [u32; 21] = [
-    0x0001_6f60,
-    0x0001_7000,
-    0x0001_7170,
-    0x0001_7420,
-    0x0001_74d0,
-    0x0001_8900,
-    0x0001_89a0,
-    0x0001_8a90,
-    0x0001_8d70,
-    0x0001_8e80,
-    0x0001_8ee0,
-    0x0001_9be0,
-    0x0001_9ca0,
-    0x0001_a170,
-    0x0001_ab50,
-    0x0001_ae70,
-    0x0001_b050,
-    0x0001_b0a0,
-    0x0001_ba00,
-    0x0001_cf50,
-    0x0013_7bd0,
-];
-
-/// Whether `ret` is a call in `0x00016b90`.
-pub fn in_shader_draw(ret: u32) -> bool {
-    ret > SHADER_DRAW && ret <= SHADER_DRAW_END
-}
-
 /// The stage whose call sites `ret` is one of, if any.
 pub fn site_stage(ret: u32) -> Option<Stage> {
-    if in_scene_passes(ret) {
-        Some(Stage::ScenePasses)
-    } else if in_shader_draw(ret) {
-        Some(Stage::ShaderBegin)
-    } else {
-        None
-    }
+    in_scene_passes(ret).then_some(Stage::ScenePasses)
 }
 
 /// Time and calls per stage, and per scene-pass call site.
@@ -428,12 +380,6 @@ impl Totals {
         self.sites_of(Stage::ScenePasses, top)
     }
 
-    /// Every call site of the shader draw `0x00016b90`, by ms/frame, in
-    /// the same form as [`top_sites`](Self::top_sites).
-    pub fn shader_sites(&self) -> Vec<String> {
-        self.sites_of(Stage::ShaderBegin, SHADER_CALLEES.len() + 2)
-    }
-
     fn sites_of(&self, stage: Stage, top: usize) -> Vec<String> {
         let n = self.frames.max(1) as f64;
         let ms = |ns: u64| ns as f64 / 1e6 / n;
@@ -512,9 +458,8 @@ impl StageClock {
         self.acc.calls[stage as usize] += 1;
     }
 
-    /// A scene or shader-draw callee was entered, returning to `ret`.
-    /// Counted as a call site when `ret` is in the scene passes or the
-    /// shader draw and that stage is running.
+    /// A scene callee was entered, returning to `ret`. Counted as a call
+    /// site when `ret` is in the scene passes and that stage is running.
     pub fn call(&mut self, target: u32, ret: u32, now: Now) {
         let top = self.stack.last().map(|e| e.stage);
         if top.is_none() || site_stage(ret) != top {
@@ -788,9 +733,6 @@ fn log(s: &mut State, every: Option<u64>) {
     for l in w.layer_lines() {
         eprintln!("render-timing:   {l}");
     }
-    for l in w.shader_sites() {
-        eprintln!("render-timing:   shader {l}");
-    }
 }
 
 #[cfg(test)]
@@ -891,56 +833,6 @@ mod tests {
     }
 
     #[test]
-    fn shader_draw_calls_split_shader_begin_and_count_d3d_calls() {
-        let n = |guest, d3d, calls| Now::with_calls(guest, d3d, calls);
-        let a = SHADER_DRAW + 0x36e; // returns from 0x0001a170 (render states)
-        let b = SHADER_DRAW + 0x3a7; // and from 0x0001cf50 (SetTexture)
-        let mut c = StageClock::default();
-        c.enter(Stage::Frame, n(0, 0, 0));
-        c.enter(Stage::ShaderBegin, n(1, 0, 0));
-        c.call(0x0001_a170, a, n(3, 0, 0)); // shader_begin own 2
-        // A scene callee's site does not count inside the shader draw.
-        c.call(
-            0x0004_4370,
-            points::RENDER_SCENE_PASSES.base + 0x3f,
-            n(4, 0, 0),
-        );
-        c.call(0x0001_cf50, b, n(9, 6, 9)); // site a: guest 6 d3d 6, 9 calls
-        c.leave(Stage::ShaderBegin, n(10, 7, 10)); // site b: guest 1 d3d 1, 1 call
-        assert!(c.leave(Stage::Frame, n(11, 7, 10)));
-        let t = c.take();
-        assert_eq!(
-            t.sites[&a].time,
-            Time {
-                guest: 6,
-                d3d: 6,
-                d3d_calls: 9
-            }
-        );
-        assert_eq!(t.sites[&b].time.d3d_calls, 1);
-        assert_eq!(t.foreign, 1);
-        assert_eq!(
-            t.stage_with_sites(Stage::ShaderBegin),
-            Time {
-                guest: 9,
-                d3d: 7,
-                d3d_calls: 10
-            }
-        );
-        assert_eq!(t.stage_with_sites(Stage::ScenePasses), Time::default());
-        assert!(t.top_sites(15)[0].starts_with("scene_passes own code"));
-        let lines = t.shader_sites();
-        assert_eq!(lines.len(), 3);
-        assert!(
-            lines[0].starts_with(&format!("site {:#010x} -> 0x0001a170", a - 5)),
-            "{lines:?}"
-        );
-        assert!(lines[0].ends_with("1.0 calls 9.0 d3d calls"), "{lines:?}");
-        assert!(lines[2].starts_with("shader_begin own code"), "{lines:?}");
-        assert!(t.line().contains("; d3d calls/frame shader_begin 10.0;"));
-    }
-
-    #[test]
     fn helpers_are_timed_only_inside_the_render_front_end() {
         let mut c = StageClock::default();
         // The simulation's fmod: no frame open, nothing counted.
@@ -948,14 +840,14 @@ mod tests {
         assert_eq!(c.depth(), 0);
         assert!(c.leave(Stage::Fmod, g(5)));
         c.enter(Stage::Frame, g(10));
-        c.enter(Stage::ShaderBegin, g(11)); // frame 1
-        c.enter(Stage::Parameter, g(12)); // shader 1
+        c.enter(Stage::LayerEntries, g(11)); // frame 1
+        c.enter(Stage::Parameter, g(12)); // entries 1
         c.enter(Stage::Fmod, g(13)); // parameter 1
         c.leave(Stage::Fmod, g(17)); // fmod 4
         c.enter(Stage::Function, g(18)); // parameter 1
         c.leave(Stage::Function, g(20)); // function 2
         c.leave(Stage::Parameter, g(21)); // parameter 1
-        c.leave(Stage::ShaderBegin, g(22)); // shader 1
+        c.leave(Stage::LayerEntries, g(22)); // entries 1
         assert!(c.leave(Stage::Frame, g(23))); // frame 1
         let t = c.take();
         assert_eq!(t.frames, 1);
@@ -963,7 +855,7 @@ mod tests {
         assert_eq!(time(Stage::Fmod), 4);
         assert_eq!(time(Stage::Function), 2);
         assert_eq!(time(Stage::Parameter), 3);
-        assert_eq!(time(Stage::ShaderBegin), 2);
+        assert_eq!(time(Stage::LayerEntries), 2);
         assert_eq!(t.calls[Stage::Fmod as usize], 1);
         assert_eq!(t.render_ns(), 13);
     }
@@ -1015,8 +907,8 @@ mod tests {
         c.enter(Stage::LayerBuild, Now::new(6, 1)); // entries 1
         c.entries(40);
         c.leave(Stage::LayerBuild, Now::new(9, 1)); // build 3
-        c.enter(Stage::ShaderBegin, Now::new(10, 1)); // entries 1
-        c.leave(Stage::ShaderBegin, Now::new(11, 3)); // shader 1 + 2
+        c.enter(Stage::Parameter, Now::new(10, 1)); // entries 1
+        c.leave(Stage::Parameter, Now::new(11, 3)); // parameter 1 + 2
         c.enter(Stage::Geometry, Now::new(12, 3)); // entries 1
         c.leave(Stage::Geometry, Now::new(14, 8)); // geometry 2 + 5
         c.leave(Stage::LayerEntries, Now::new(15, 8)); // entries 1
@@ -1033,7 +925,7 @@ mod tests {
         assert_eq!(time(Stage::LayerSetup), tm(1, 1));
         assert_eq!(time(Stage::LayerEntries), tm(4, 0));
         assert_eq!(time(Stage::LayerBuild), tm(3, 0));
-        assert_eq!(time(Stage::ShaderBegin), tm(1, 2));
+        assert_eq!(time(Stage::Parameter), tm(1, 2));
         assert_eq!(time(Stage::Geometry), tm(2, 5));
         assert_eq!(t.sites[&(base + 0x205)].time, tm(1, 0));
         assert_eq!(t.render_ns(), 16);
@@ -1068,16 +960,15 @@ mod tests {
                 ms(0, 0),
                 ms(0, 0),
                 ms(0, 0),
-                ms(0, 0),
             ],
-            calls: [2, 2, 2, 2, 2, 24, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+            calls: [2, 2, 2, 2, 2, 24, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
             sites: BTreeMap::new(),
             foreign: 300,
             layers: BTreeMap::new(),
         };
         assert_eq!(
             t.line(),
-            "2 frames; ms/frame render 18.50 d3d 1.50 = frame 0.50 + game_views 0.00 + views 0.00 + game_view 1.00 + scene_passes 15.00 + light_passes 3.50 + layer_draw 0.00 + layer_setup 0.00 + layer_entries 0.00 + layer_build 0.00 + shader_begin 0.00 + geometry 0.00 + parameter 0.00 + function 0.00 + fmod 0.00 + texture_source 0.00 + bitmap_frame 0.00; calls/frame game_views 1.0 views 1.0 game_view 1.0 scene_passes 1.0 light_passes 12.0 layer_draw 0.0 layer_setup 0.0 layer_entries 0.0 layer_build 0.0 shader_begin 0.0 geometry 0.0 parameter 0.0 function 0.0 fmod 0.0 texture_source 0.0 bitmap_frame 0.0; d3d calls/frame light_passes 300.0; foreign 150"
+            "2 frames; ms/frame render 18.50 d3d 1.50 = frame 0.50 + game_views 0.00 + views 0.00 + game_view 1.00 + scene_passes 15.00 + light_passes 3.50 + layer_draw 0.00 + layer_setup 0.00 + layer_entries 0.00 + layer_build 0.00 + geometry 0.00 + parameter 0.00 + function 0.00 + fmod 0.00 + texture_source 0.00 + bitmap_frame 0.00; calls/frame game_views 1.0 views 1.0 game_view 1.0 scene_passes 1.0 light_passes 12.0 layer_draw 0.0 layer_setup 0.0 layer_entries 0.0 layer_build 0.0 geometry 0.0 parameter 0.0 function 0.0 fmod 0.0 texture_source 0.0 bitmap_frame 0.0; d3d calls/frame light_passes 300.0; foreign 150"
         );
     }
 }

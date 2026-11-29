@@ -66,7 +66,6 @@ connection to hold `session.claim`.
 | `render.frame`, `render.stats` | read | [`render`](agent-api-render.md#render-the-frame-and-the-pipeline) |
 | `render.marks` | read | [`render.marks`](agent-api-render.md#rendermarks) |
 | `render.markers` | read | [`render.markers`](agent-api-render.md#rendermarkers) |
-| `render.frame_layout` | read | [Display raster and texture coordinates](agent-api-render.md#renderframe_layout) |
 | `render.capture_clip`, `render.capture_clip.status` | act, read | [Headless display clips](agent-api-render.md#rendercapture_clip) |
 | `render.picture.open`, `render.picture.close` | read | [Picture feed](agent-api-render.md#picture-feed-renderpicture) |
 | `render.coop_look` | read | [`render`](agent-api-render.md#render-the-frame-and-the-pipeline) |

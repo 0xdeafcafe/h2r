@@ -19,5 +19,9 @@ runtime-glue = ["dep:runtime"]
 paste = "1"
 runtime = { workspace = true, optional = true }
 
+[dev-dependencies]
+# The `record!` forms implement `sim_world::Record`; the tests declare some.
+sim-world.workspace = true
+
 [lints]
 workspace = true

@@ -63,6 +63,7 @@ pub fn present() {
     // render.capture: the present after the tick asked for is its frame.
     #[cfg(feature = "gpu")]
     crate::frame_writer::present(n);
+    agent::render::PROBE.note_present(n);
     agent::render::CAPTURE.present(n);
     #[cfg(feature = "gpu")]
     agent::render::clip::CLIPS.present(n);

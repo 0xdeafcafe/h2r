@@ -67,9 +67,9 @@ pub use load::{LoadParams, LoadRecord, LoadSegment, Loads};
 pub use pad::{AtTick, Now, PAD_BUTTONS, PadParams, PadStep};
 pub use render::{
     CaptureCamera, CaptureLighting, CaptureReply, CaptureSource, CompareParams, CompareReply,
-    CurrentView, CurrentViewParams, DepthRecord, DisplayRateStats, DrawLayout, DrawRecord,
+    CurrentView, CurrentViewParams, DisplayRateStats, DrawRecord,
     FRAME_STAGE_PREFIX, FRAME_STAGES_COUNTED, FrameCaptureParams, FrameParams, FrameRecord,
-    FrameReply, FrameTotals, LayoutTexture, MarkerRow, MarkersParams, OpRecord, ParityParams,
+    FrameReply, FrameTotals, MarkerRow, MarkersParams, OpRecord, ParityParams,
     ParityReply, PassRecord, RenderStats, SceneCarried, SceneCarriedCensus, SceneCensusActivation,
     SceneCensusCheckpoint, SceneEntries, SceneEntryRecord, SceneLateRecord, SceneOpCounts,
     SceneParams, ScenePostRecord, SceneReadUse, SceneReply, SceneSideTarget, SceneTargetUse,
@@ -293,9 +293,6 @@ pub mod method {
     /// Record the next whole frame's passes, draws and targets, or read
     /// the last one recorded ([`crate::FrameParams`]).
     pub const RENDER_FRAME: &str = "render.frame";
-    /// Record the next frame's display layout and sampled surfaces, or read
-    /// the same last frame as `render.frame` ([`crate::FrameParams`]).
-    pub const RENDER_FRAME_LAYOUT: &str = "render.frame_layout";
     /// The render pipeline's counters: in-between frames and their hold
     /// reasons, the frame-stats counters ([`crate::RenderStats`]).
     pub const RENDER_STATS: &str = "render.stats";

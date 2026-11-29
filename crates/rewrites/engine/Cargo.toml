@@ -28,6 +28,12 @@ sim-collision.workspace = true
 # The object update's kernels and views behind src/sim_objects (phase 3:
 # docs/engine/sim-rewrite-objects.md).
 sim-objects.workspace = true
+# The small tick phases run as systems in their owning crates; src/tick_phases
+# is the import, scatter and seams (docs/engine/sim-world.md). sim-world is the
+# tick table's store sets and the World rows' borrow (docs/engine/sim-world-design.md).
+sim-game.workspace = true
+sim-players.workspace = true
+sim-world.workspace = true
 # The effects phase's walk behind src/effects_phase.rs (docs/engine/effects-parts.md).
 sim-effects.workspace = true
 # The gain-to-dB conversion the tick phases' sound-class fades take

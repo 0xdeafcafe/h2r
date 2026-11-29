@@ -32,7 +32,7 @@ const SETUP_FPU: Fpu = Fpu {
 fn refused(e: Error) -> Refusal {
     match e {
         Error::Memory(_) => Refusal::Memory,
-        _ => Refusal::Unsupported,
+        _ => Refusal::Unsupported(UnsupportedRefusal::LightPort(e)),
     }
 }
 

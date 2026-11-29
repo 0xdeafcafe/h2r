@@ -665,7 +665,13 @@ impl Feature for Hooks {
                 .unwrap_or_else(|e| e.into_inner())
                 .tick(&mut *c.ctx.memory());
             Ok(())
-        });
+        })
+        // Forge's input sits after every other tick-after hook.
+        .after_feature(crate::cheats::FEATURE)
+        .after_feature(crate::h1_hud_text::FEATURE)
+        .after_feature(crate::hud_kit::FEATURE)
+        .after_feature(crate::skulls_custom::FEATURE)
+        .after_feature(crate::touch_glue::FEATURE);
         let driver = self.0.clone();
         b.snapshot(SnapshotPolicy::forbid_while(move || {
             let driver = driver.lock().unwrap_or_else(|e| e.into_inner());

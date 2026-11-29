@@ -1,0 +1,44 @@
+# The ratchet for the tick's row seams (src/tick.rs `WorldSeam`,
+# docs/engine/sim-world-design.md, "Guest memory and the seams"): per store,
+# the `Port` rows and the `Guest` rows of `engine::sim_tick::SYSTEMS` whose
+# `reads` or `writes` name it. Each is a seam that scatters the store's dirty
+# slots before the row and imports it after. A number only falls; a slice that
+# ports a row to `World`, or narrows its sets, lowers its lines in the same
+# commit, and `seam_ratchet_does_not_grow` fails when a count is above its
+# line. A store at 0 in both tables has no import, no scatter and no memory
+# view, and those functions are deleted in that commit.
+#
+# Callout seams (a guest call made by a `World` system) are counted here
+# when `GUEST_CALLS` gains its reads and writes; no `World` row exists yet.
+
+[port_rows]
+rng = 4
+objects = 9
+physics = 3
+anim = 2
+players = 13
+sound = 4
+effects = 3
+ai = 4
+scripts = 3
+ext = 2
+lights = 2
+game = 13
+input = 4
+seats = 4
+
+[guest_rows]
+rng = 2
+objects = 8
+physics = 4
+anim = 1
+players = 5
+sound = 2
+effects = 2
+ai = 1
+scripts = 1
+ext = 2
+lights = 3
+game = 3
+input = 2
+seats = 2

@@ -39,11 +39,23 @@ pub(crate) fn opaque_states() -> EntryStates {
 /// The sorted list's layer: a part with it takes an entry, drawn in slot 9.
 pub(crate) const SORTED_LAYER: u8 = 15;
 
-/// The layers besides 3 an object part draws in under one_frame, in the
-/// order their stages are pushed: 1 before layer 3 (it fills the
-/// accumulation target layer 3 samples), then 8, 20 and 7 as the
-/// structure's (`scene_step`), then the sorted list.
-pub(crate) const ITEM_LAYERS: [u8; 5] = [1, 8, 20, 7, SORTED_LAYER];
+/// The layers besides 3 an object part draws in as items of an object
+/// stage under one_frame, in the order their stages are pushed: 1 before
+/// layer 3 (it fills the accumulation target layer 3 samples), then 5, 8,
+/// 20 and 7 as the structure's (`scene_step`), 2 after the lights and 17
+/// with the transparents (`native_layers_glue::object_layer_slot`), then
+/// the sorted list's ([`SORTED_LAYERS`]).
+pub(crate) const ITEM_LAYERS: [u8; 11] = [1, 5, 8, 20, 7, 2, 17, SORTED_LAYER, 18, 19, 21];
+
+/// The layers the sorted list's handlers draw (`0x00040f60` the
+/// transparents, `0x00041cc0` the camouflage's 18 and 19, `0x000423c0` the
+/// hologram's 21): one list, in slot 9, ordered together.
+pub(crate) const SORTED_LAYERS: [u8; 4] = [SORTED_LAYER, 18, 19, 21];
+
+/// Layers an object part's word can hold that another stage draws from the
+/// scene, or that no pass of the disc holds. docs/graphics/native-objects.md,
+/// "The layers a part draws in", names each one's owner.
+pub(crate) const ELSEWHERE_LAYERS: [u8; 12] = [0, 4, 6, 9, 10, 11, 12, 13, 14, 16, 22, 23];
 
 /// Where one_frame draws layer `layer` of an object part.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -51,18 +63,29 @@ pub(crate) enum Placed {
     /// Layer 3: the opaque pass ([`ObjectsPass`]).
     Opaque,
     /// One of [`ITEM_LAYERS`]: an item of the view's object stage of
-    /// that layer (the sorted list's in slot 9).
+    /// that layer (the sorted layers' in slot 9).
     Item,
+    /// One of [`ELSEWHERE_LAYERS`]: another stage draws the layer (the
+    /// lights' 12 and 13, the shadows' 10, 11 and 14), the fog and water
+    /// stages draw only the structure's (16 and 6), or no pass of the disc
+    /// has it. The part takes no item here.
+    Elsewhere,
 }
 
-/// Where layer `layer` of an object part draws; `None` for one one_frame
-/// has no object stage for, which stops the frame by name.
+/// Where layer `layer` of an object part draws; `None` for one beyond
+/// the engine's layers, which stops the frame by name.
 pub(crate) fn placed(layer: u8) -> Option<Placed> {
     match layer {
         3 => Some(Placed::Opaque),
         l if ITEM_LAYERS.contains(&l) => Some(Placed::Item),
+        l if ELSEWHERE_LAYERS.contains(&l) => Some(Placed::Elsewhere),
         _ => None,
     }
+}
+
+/// Whether layer `layer` draws in the sorted list ([`SORTED_LAYERS`]).
+pub(crate) fn is_sorted(layer: u8) -> bool {
+    SORTED_LAYERS.contains(&layer)
 }
 
 /// The layers of an item's layer word (`0x0001bf50`'s level row `+2`),
@@ -239,9 +262,9 @@ impl Glue {
                                 lighting: object.lighting,
                                 flags,
                                 rows: &section.rows,
-                                sorted: (layer == SORTED_LAYER)
-                                    .then(|| sort_key(handle, model, part)),
+                                sorted: is_sorted(layer).then(|| sort_key(handle, model, part)),
                             }),
+                            Some(Placed::Elsewhere) => {}
                             None => panic!(
                                 "one_frame: model {model:#x} section {} part {} shader {:#x} layers {:#x}: object layer {layer} has no one_frame stage",
                                 section.section, part.part, part.shader, part.layers
@@ -341,11 +364,17 @@ impl Glue {
             let lit = lit
                 .as_mut()
                 .expect("one_frame: mounted object geometry unavailable");
+            // While the cinematic's reflection tint is set, a reflective
+            // model draws from the variant built for it.
+            let tint = crate::h1_cinematics::reflection_tint(mem);
             for instance in scene.instances_of(view) {
+                let model = Some(models.drawn_model(instance.model, tint))
+                    .filter(|&m| lit.has(m))
+                    .unwrap_or(instance.model);
                 for part in scene.parts_of(instance) {
                     let draw = lit
                         .plan_part_of(
-                            instance.model,
+                            model,
                             scene,
                             instance,
                             part,
@@ -359,7 +388,7 @@ impl Glue {
                                 instance.model, part.key
                             )
                         });
-                    draws.push((instance.model, draw));
+                    draws.push((model, draw));
                 }
             }
             for (layer, index, owners) in &passes {
@@ -394,23 +423,17 @@ impl Glue {
         let layer_models: Arc<dyn crate::native_layers_glue::LayerModels> =
             Arc::<Models>::clone(&models);
         let mut later = Vec::new();
+        // The sorted layers (15, 18, 19, 21) are one list in slot 9.
+        let mut sorted_planned = Vec::new();
+        let mut sorted_from = Vec::new();
         for (layer, planned, from) in layered {
+            if is_sorted(layer) {
+                sorted_planned.extend(planned);
+                sorted_from.extend(from);
+                continue;
+            }
             let texaccum = frame_accumulation(&planned);
-            if layer == SORTED_LAYER {
-                let entries = sorted_entries(planned, &from, |i| {
-                    candidates[i]
-                        .sorted
-                        .expect("one_frame: a sorted candidate's key")
-                });
-                crate::native_layers_glue::queue_transparents(
-                    crate::native_layers_glue::ObjectTransparents {
-                        token,
-                        models: Some(Arc::clone(&layer_models)),
-                        texaccum,
-                        entries,
-                    },
-                );
-            } else if layer == 1 {
+            if layer == 1 {
                 // Layer 1 fills the accumulation target before layer 3.
                 crate::native_layers_glue::push_object_layer(
                     view_index,
@@ -423,6 +446,22 @@ impl Glue {
             } else {
                 later.push((layer, planned, texaccum));
             }
+        }
+        if !sorted_planned.is_empty() {
+            let texaccum = frame_accumulation(&sorted_planned);
+            let entries = sorted_entries(sorted_planned, &sorted_from, |i| {
+                candidates[i]
+                    .sorted
+                    .expect("one_frame: a sorted candidate's key")
+            });
+            crate::native_layers_glue::queue_transparents(
+                crate::native_layers_glue::ObjectTransparents {
+                    token,
+                    models: Some(Arc::clone(&layer_models)),
+                    texaccum,
+                    entries,
+                },
+            );
         }
         if !draws.is_empty() {
             let texaccum = frame_accumulation(&draws);
@@ -478,25 +517,65 @@ pub(crate) fn sorted_entries(
 mod tests {
     use super::*;
 
-    /// A part's layer word places each layer: 3 in the opaque pass, 1, 7,
-    /// 8, 20 and 15 as items, anything else nowhere (the frame stops).
+    /// Every engine layer 0..=21 (and the unused 22 and 23) has a place,
+    /// so no layer word stops the frame; only a bit past the engine's
+    /// layers does.
     #[test]
-    fn each_layer_of_a_part_has_one_place_or_none() {
-        let layers = (1 << 1) | (1 << 3) | (1 << 7) | (1 << 15);
-        let got: Vec<_> = layer_bits(layers).map(|l| (l, placed(l))).collect();
+    fn every_engine_layer_has_a_place() {
+        for layer in 0..=23u8 {
+            assert!(placed(layer).is_some(), "layer {layer} has no owner");
+        }
+        assert_eq!(placed(24), None);
+        assert_eq!(placed(31), None);
+    }
+
+    /// Coagulation's 0x13c08 part (layers 3, 10, 11, 12, 13 and 16) draws
+    /// in the opaque pass and leaves the rest to the shadow, light and fog
+    /// stages; the item layers and the elsewhere layers are named.
+    #[test]
+    fn each_layer_of_a_part_has_its_owner() {
+        let got: Vec<_> = layer_bits(0x13c08).map(|l| (l, placed(l))).collect();
         assert_eq!(
             got,
             [
-                (1, Some(Placed::Item)),
                 (3, Some(Placed::Opaque)),
-                (7, Some(Placed::Item)),
-                (15, Some(Placed::Item)),
+                (10, Some(Placed::Elsewhere)),
+                (11, Some(Placed::Elsewhere)),
+                (12, Some(Placed::Elsewhere)),
+                (13, Some(Placed::Elsewhere)),
+                (16, Some(Placed::Elsewhere)),
             ]
         );
-        assert_eq!(placed(5), None, "PRT (layer 5) has no object stage");
-        assert_eq!(placed(2), None);
-        assert_eq!(placed(8), Some(Placed::Item));
-        assert_eq!(placed(20), Some(Placed::Item));
+        for layer in [1, 2, 5, 7, 8, 15, 17, 18, 19, 20, 21] {
+            assert_eq!(placed(layer), Some(Placed::Item), "layer {layer}");
+        }
+        for layer in [0, 4, 6, 9, 14, 22, 23] {
+            assert_eq!(placed(layer), Some(Placed::Elsewhere), "layer {layer}");
+        }
+    }
+
+    /// The sets partition the layers: no layer is both an item and drawn
+    /// elsewhere, and the sorted layers are items.
+    #[test]
+    fn the_layer_sets_do_not_overlap() {
+        for layer in ELSEWHERE_LAYERS {
+            assert!(!ITEM_LAYERS.contains(&layer) && layer != 3, "layer {layer}");
+        }
+        assert!(SORTED_LAYERS.iter().all(|l| ITEM_LAYERS.contains(l)));
+        assert!(is_sorted(15) && is_sorted(21) && !is_sorted(7));
+    }
+
+    /// Layer 2 draws after the lights and 17 with the transparents, as
+    /// the structure's do.
+    #[test]
+    fn late_object_layers_take_the_structures_slots() {
+        use frame_types::Slot;
+        assert_eq!(crate::native_layers_glue::layer_slot(2), Slot::AfterLights);
+        assert_eq!(
+            crate::native_layers_glue::layer_slot(17),
+            Slot::Transparents
+        );
+        assert_eq!(crate::native_layers_glue::layer_slot(5), Slot::Opaque);
     }
 
     /// A transparent-only part (layer 15 alone) takes no opaque part; a

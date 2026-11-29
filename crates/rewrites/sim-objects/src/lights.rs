@@ -17,8 +17,8 @@
 //! | `c3220` | [`unlink`] |
 //! | `16ba40` on the array | [`LightTable::delete`] |
 
-use guest_layout::{DatumArray, Fault, Mem, MemMut, Off};
-use sim_world::{Fnv64, Handle, Pool, Reader, Record, RestoreError, StaleHandle, Writer, kind};
+use guest_layout::{DatumArray, Fault, Mem, MemMut, Off, RecordImage};
+use sim_world::{Fnv64, Handle, Pool, Record, RestoreError, StaleHandle, Writer, kind};
 
 use std::future::Future;
 
@@ -59,16 +59,25 @@ const PARENT_LIGHT: u32 = 0x40;
 /// Offset of the lifetime in a light definition (seconds, `f32`).
 pub const DEFINITION_LIFETIME: u32 = 0xb0;
 
-/// One light element, `0x110` bytes with the salt word (`+0`) left to the
-/// pool: bytes `0..2` are zero here.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct LightRecord {
-    pub bytes: Vec<u8>,
-}
-
-impl Default for LightRecord {
-    fn default() -> Self {
-        Self { bytes: vec![0; STRIDE as usize] }
+guest_layout::record! {
+    /// One light element, `0x110` bytes with the salt word (`+0`) left to
+    /// the pool: bytes `0..2` are zero here and not saved. The named
+    /// fields are the ones the walk reads; the rest is the untyped
+    /// remainder `sim-bridge/untyped-bytes.toml` bounds, which the record
+    /// update (`record.rs`) still reads and writes by offset.
+    pub struct LightRecord: 0x110, storage = bytes, salt_bytes = 2 {
+        /// [`flag`] bits: 2 active, 8 linked, 0x10 timed.
+        flags @ (field::FLAGS): u8,
+        /// The light definition's tag datum.
+        definition @ (field::DEFINITION): u32,
+        /// The list record `1cae40` and `1cac60` keep.
+        list @ (field::LIST): u32,
+        /// The game tick it was created on.
+        created @ (field::CREATED): u32,
+        /// The owning object's handle.
+        owner @ (field::OWNER): u32,
+        /// The marker parent's object handle.
+        parent @ (field::PARENT): u32,
     }
 }
 
@@ -84,23 +93,6 @@ impl LightRecord {
     }
     pub fn set_u32(&mut self, at: usize, v: u32) {
         self.bytes[at..at + 4].copy_from_slice(&v.to_le_bytes());
-    }
-    pub fn flags(&self) -> u8 {
-        self.bytes[field::FLAGS]
-    }
-    pub fn set_flags(&mut self, v: u8) {
-        self.bytes[field::FLAGS] = v;
-    }
-}
-
-impl Record for LightRecord {
-    fn write(&self, w: &mut Writer) {
-        w.bytes(&self.bytes[2..]);
-    }
-    fn read(r: &mut Reader<'_>) -> Result<Self, RestoreError> {
-        let mut bytes = vec![0u8; 2];
-        bytes.extend_from_slice(r.take(STRIDE as usize - 2)?);
-        Ok(Self { bytes })
     }
 }
 
@@ -135,6 +127,19 @@ impl LightTable {
     }
     pub fn is_empty(&self) -> bool {
         self.pool.is_empty()
+    }
+    /// Whether a slot changed since the table last agreed with the guest
+    /// ([`sim_world::Pool::dirty_slots`]).
+    pub fn is_dirty(&self) -> bool {
+        self.pool.is_dirty()
+    }
+    /// The slots changed since the table last agreed with the guest.
+    pub fn dirty_slots(&self) -> Vec<u16> {
+        self.pool.dirty_slots()
+    }
+    /// The table and the guest agree: after a scatter.
+    pub fn clear_dirty(&self) {
+        self.pool.clear_dirty()
     }
     pub fn high_water(&self) -> u32 {
         self.pool.high_water()
@@ -216,10 +221,9 @@ impl LightTable {
                 parts.push((0, None));
                 continue;
             }
-            let mut bytes = vec![0u8; STRIDE as usize];
+            let mut bytes = [0u8; STRIDE as usize];
             m.read_bytes(at, &mut bytes)?;
-            bytes[..2].fill(0);
-            parts.push((salt, Some(LightRecord { bytes })));
+            parts.push((salt, Some(LightRecord::from_retail(&bytes))));
         }
         let pool = Pool::from_parts(capacity, next_salt, scan, parts).map_err(ImportError::Corrupt)?;
         Ok(Some(Self { pool, name }))

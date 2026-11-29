@@ -45,24 +45,27 @@ a rate becomes a step; no row holds a literal 30.
 
 Each phase has an owner. A guest phase is a guest call (`GuestCall`, awaited,
 with the record's bytes reserved below the call's stack); a Rust phase is a
-body in the driver. Twenty phases are Rust; the other 9 are guest calls,
-and `tick-ledger.toml` counts them. The phases ported whole from their
-lifted bodies are one module each under `engine/src/tick_phases/`
-(`tick_phases::owns`, `tick_phases::run`); a callee owned by another
-subsystem stays a guest call, named in the module's `GUEST_CALLS`:
+body in the driver. Twenty-two phases are Rust; the other 7 are guest calls,
+and `tick-ledger.toml` counts them. The small phases are systems over typed World stores ([sim-world.md](sim-world.md), "The phase stores"):
+the state and the system live in the owning crate, and the module under
+`engine/src/tick_phases/` (`tick_phases::owns`, `tick_phases::run`) is the
+import from retail's layout, the scatter back and the seams. A callee owned
+by another subsystem stays a guest call, named in the module's `GUEST_CALLS`:
 
 | Phase | Rust body | What it still calls in the guest |
 |---|---|---|
-| 1 `players_before` `0x14d3a0` | `engine/src/players_before.rs`, `players_before/leaves.rs`, `players_before/calls.rs` | the spawn gate, the spawn and its follow-up `15ed60`, the respawn `14f0f0`, the display test `163b60`, the record replies `14f820` and the seats `1505f0`, `150790`; under the Rust callees, the engine virtual `+0x18`, the co-op checks `cc170`, `1ca670` and placing `14e970`, the message `b5a70`, the event post and the peer drop |
+| 1 `players_before` `0x14d3a0` | `crates/rewrites/sim-players/src/system/before.rs`, run by `sim-bridge/src/sim_players.rs` | the seams in [sim-world.md](sim-world.md), "Systems": the prologue `14d2a0`, the spawn gate, the spawn and its follow-up `15ed60`, the respawn `14f0f0`, the co-op walk `14cdd0`, the display test `163b60`, the record replies `1e6b00`, `14f820`, `1505f0`, `150790` and the spectate marks `2259f0`, `2259a0`, `a9400`, `162d00` |
 | 2 `input_random` `0x138db0` | `engine/src/tick_phases/input_random.rs` | nothing |
 | 3 `ai` `0x1c83c0` | `engine/src/ai_update.rs` | 28 helper entries in `ai_update::GUEST_CALLS`; all six system bodies and teardown run in Rust |
+| 4 `pool_walk_4f5724` `0x1fb510` | `engine/src/tick_phases/recording_playback.rs` | the recording reader and the unit and end-step functions named in the module's `GUEST_CALLS` |
 | 5 `periodic_sound_walk` `0x20b660` | `engine/src/tick_phases/sound_history.rs` | nothing; a zero period (the guest's divide fault) panics by name |
 | 7 `stats_update` `0x195ed0` | `engine/src/tick_phases/game_results.rs` | the CRT `time` `0x321aae` when the block opens; the engine's standings `0x23f3e0` (the game engine's sort), read back from the frame |
 | 8 `script_scheduler` `0x209310` | `engine/src/hs_update.rs` | the evaluators of engine-facing builtins, parked by the Rust VM (`engine/src/hs_runtime.rs`); its tail call, the object-list sweep `0x1deed0`, is `engine/src/hs_object_lists.rs` |
+| 9 `input_record_apply` `0x138c10` | `engine/src/tick_phases/cluster_visibility.rs` | the cluster listeners (68 rows at `0x440df4`) and the BSP row reads, named seams |
 | 14 `game_save_update` `0x2268e0` | `engine/src/tick_phases/physics_activity.rs` | the pool refresh `0x226ce0` and merge pass `0x226f80` (they build Havok records), the update `0x228770` and the release `0x2266a0` (in and out of the physics world); a nearest-player kind past its four-entry jump table panics by name |
 | 15 `effects` `0x176e40` | `engine/src/effects_phase.rs` | the walk's nine callees |
 | 17 `post_game` `0x15ca10` | `engine/src/post_game.rs` | eleven functions; the round state machine `0x15c550` is `engine/src/round_state.rs`, whose state change still calls its leaves and the engine's state virtual |
-| 18 `players_after` `0x14d8b0` | `engine/src/players_after.rs` | sixteen leaves: the controls, the hold test, the reply build and send, the fades and sounds, the record test and use, the per-player steps |
+| 18 `players_after` `0x14d8b0` | `crates/rewrites/sim-players/src/system/after.rs`, run by `sim-bridge/src/sim_players.rs` | the seams in [sim-world.md](sim-world.md), "Systems": the controls, the hold test, the reply build and send, the fades and entity flags, the player timers, the volume test and the switch, the per-player steps |
 | 19 `state_4f55ec_update` `0x1df500` | `engine/src/tick_phases/state_4f55ec.rs` | the AI's notice `0x1c9830(a, b, 0, 0)`, the AI lane's |
 | 20 `game_over_check` `0x138e40` | `engine/src/tick_phases/game_over_check.rs` | nothing |
 | 21 `script_globals_step` `0x138eb0` | `engine/src/tick_phases/game_over_fade.rs`; the end fade `0x188cd0`, the class target `0x221980`, `strstr` `0x3217c0` and gain to dB `0x2197f0` in `tick_phases/sound_classes.rs` | nothing |
@@ -74,10 +77,35 @@ subsystem stays a guest call, named in the module's `GUEST_CALLS`:
 | 27 `screen_shake_players` `0x153950` | `engine/src/tick_phases/screen_shake.rs` | nothing; a zero fade divisor (the guest's divide error) panics by name |
 | 29 `countdown_requests` `0x16f200` | `engine/src/countdown_requests.rs` | nothing |
 
+### The phase stores
+
+Each phase's state is a typed record in its owning crate, with `Record`
+write and read, a section `VERSION`, a process static and a `Store` the World
+attaches (`sim_bridge::world::with_all_stores`). The glue imports the record
+from the guest at every run (the guest's other writers remain), steps the
+system, and scatters the fields the phase owns back; nothing runs a body over
+a byte view of guest memory.
+
+| Phase | Store | Crate and module | Kind |
+|---|---|---|---|
+| 2 `input_random` | the shared seed word: `Rng::step` and `draw_sticks` | `sim-world` `rng.rs` | `RNG` |
+| 4 `pool_walk_4f5724` | `Playbacks`, a `Pool` of recording playbacks | `sim-players` `screen.rs` | `SCREEN` |
+| 5 `periodic_sound_walk` | `History`, the snd! history bit cells | `sim-sound` `history.rs` | `SOUND_HISTORY` |
+| 7 `stats_update` | `results::State`, the post-game results block | `sim-game` `results.rs` | `GAME` |
+| 9 `input_record_apply` | `clusters::State`, the three cluster sets | `sim-game` `clusters.rs` | `GAME` |
+| 14 `game_save_update` | `Activity`, the activity `Pool` and rank list | `sim-havok` `activity.rs` | `ACTIVITY` |
+| 19 `state_4f55ec_update` | `timers::State`, the timers and the pair tables | `sim-game` `timers.rs` | `GAME` |
+| 20, 21 | `over::State`, the game-over flag, countdown and fade | `sim-game` `over.rs` | `GAME` |
+| 22 `game_save_policy` | `save_policy::State` | `sim-game` `save_policy.rs` | `GAME` |
+| 23 `time_clock_13c680` | `clock::State`, the timed block | `sim-game` `clock.rs` | `GAME` |
+| 24 `object_list_update` | `Cache`, three `Pool`s of cache entries, placements and requests | `sim-world` `cache.rs` | `CACHE` |
+| 25 `net_flag_decay` | `Net`, the two timed levels | `sim-world` `net.rs` | `NET` |
+| 27 `screen_shake_players` | `Shake`, the block and four user records | `sim-players` `screen.rs` | `SCREEN` |
+
 `ai_update_matches_lifted`, `hs_update_matches_lifted` and
-`post_game_matches_lifted`, `players_before_matches_lifted`,
-`tick_phases_differential.rs` (one test per `tick_phases` module),
-`players_after_matches_lifted` and `first_person_slot_refresh_matches_lifted`
+`post_game_matches_lifted`,
+`tick_phases_differential.rs` (one test per `tick_phases` module)
+and `first_person_slot_refresh_matches_lifted`
 (`engine/tests/sim_tick_differential.rs`) hold
 the bodies to the lifted functions with the guest callees stubbed. The in-place
 call that avoids the unwind per phase is a later speed-up, not a
@@ -123,6 +151,33 @@ map kind, which only falls. `ledger_ratchet_does_not_grow` fails when the
 phase table owns more guest phases than the file allows, and a slice that
 moves a phase to Rust lowers the number in the same commit. The goal is 0:
 only our own simulation.
+
+**Row seams.** A `SYSTEMS` row carries the stores it `reads` and `writes`
+(`sim_world::StoreSet`) and a `Run`: `World` (Rust over typed stores, no
+guest memory), `Port` (Rust that still addresses guest memory) or `Guest`
+(the lifted body). Every `Port` and `Guest` row is a seam, and no row is a
+`World` row yet ([sim-world-design.md](sim-world-design.md), "The
+schedule"). The driver (`sim_tick::run_rows`) calls `Rows::seam` around each
+such row: `sim_bridge::tick::WorldSeam` scatters the dirty slots
+(`Pool::dirty_slots`) of the stores in `reads` and `writes` before it, and
+imports the stores in `writes` after it
+(`sim_bridge::world::scatter_dirty`, `import_stores`).
+
+The stores the bridge
+holds are the objects (with the lights and effects arrays), the players and
+the Havok heap; a store the world does not hold yet has nothing to copy. The
+tick's first row also imports the objects and players in whole, for what the
+loader, the frame loop and the hooks wrote since the last tick, and the tick
+no longer imports at its exit. A row that leaves its sets unmapped declares
+every store, so its seam copies all of them; rows 10 and 12 also write
+physics, because their guest bodies move Havok bodies in the heap.
+
+`crates/rewrites/sim-bridge/seam-ledger.toml` is the ratchet: per store, the
+`Port` rows and the `Guest` rows whose sets name it, which only fall.
+`seam_ratchet_does_not_grow` fails when a count is above its line;
+`every_port_and_guest_row_has_a_seam` runs a tick and checks that the seam
+is called before and after each such row, in table order. A store at 0 in
+both tables has no import, no scatter and no memory view.
 
 **Proof.** `tests/sim_tick_differential.rs` (engine, `differential`) runs the
 lifted body on the IR interpreter: `phases_run_in_retail_order` compares its

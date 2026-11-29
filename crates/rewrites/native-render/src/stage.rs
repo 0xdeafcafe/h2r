@@ -24,6 +24,9 @@ pub struct Frame {
     /// Who wants this frame's pixels as presented (`render.capture`,
     /// `H2_BOOT_GFX`); `None` for nearly every frame.
     pub readback: Option<Readback>,
+    /// Who watches this frame's walk (`render.frame`, `render.stats`);
+    /// taken by the first draw of the frame.
+    pub observe: Option<crate::frame_graph::Observe>,
 }
 
 /// What a [`Readback`] is answered with: the presented frame's size and
@@ -128,7 +131,7 @@ impl FrameBuilder {
     /// with `present`. The next push starts the next frame.
     pub fn seal(&self, scene: Arc<FrameScene>, present: Present) -> Frame {
         let ops = std::mem::take(&mut *self.lock());
-        Frame { scene, ops, present, readback: None }
+        Frame { scene, ops, present, readback: None, observe: None }
     }
 
     /// Drops the open frame's ops (a map load or a revert).
