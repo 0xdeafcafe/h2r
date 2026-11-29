@@ -1,7 +1,7 @@
 //! Synthetic clips only: every blob here is built by the test.
 use crate::clip::{Channel, Clip, Shape, Sizes, Which};
 use crate::codec::{Ctx, Frame, RotOp, VecOp, Vector, normalize4};
-use crate::kernel::{self, Mode, Ops, Record, Refusal, Request, Secondary, sample};
+use crate::kernel::{self, Mode, Ops, Record, Refusal, Remap, Request, Secondary, sample};
 use crate::store::ClipStore;
 use sim_core::Epoch;
 use sim_core::det::{self, Fp};
@@ -84,6 +84,7 @@ fn request<'a>(mode: Mode, streams: [Option<Ops>; 2]) -> Request<'a> {
         weight: ONE,
         count: 64,
         mask: None,
+        remap: None,
         frame: Frame { a: 0, b: 0, w: 0 },
         secondary: None,
         one: ONE,
@@ -440,7 +441,11 @@ fn broken_replace_with_second_frame_declines_when_it_reaches_a_node() {
     });
     let mut recs = vec![[0; 8]; 12];
     let mut written = vec![0u8; 12];
-    let broken = Refusal::Broken { which: Which::Animated, channel: Channel::Rotation, node: 1 };
+    let broken = Refusal::Broken {
+        which: Which::Animated,
+        channel: Channel::Rotation,
+        node: 1,
+    };
     assert_eq!(sample(&req, &c, &mut recs, &mut written), Err(broken));
     req.count = 1;
     assert_eq!(
@@ -463,10 +468,16 @@ fn off_path_operands_run_under_the_mxcsr_and_unknown_codecs_decline() {
     // Denormal unmasked: that `mulss` is the guest's `#XM`.
     req.mxcsr = 0x1ea0;
     let mut recs = vec![[0, 0, 0, ONE, 0, 0, 0, 1]; 12];
-    assert_eq!(sample(&req, &c, &mut recs, &mut written), Err(Refusal::Unmasked));
+    assert_eq!(
+        sample(&req, &c, &mut recs, &mut written),
+        Err(Refusal::Unmasked)
+    );
     let mut req = request(Mode::Replace, [None, Some(Ops { scale: None, ..RAW })]);
     req.count = 12;
-    let unknown = Refusal::UnknownOp { which: Which::Animated, channel: Channel::Scale };
+    let unknown = Refusal::UnknownOp {
+        which: Which::Animated,
+        channel: Channel::Scale,
+    };
     assert_eq!(sample(&req, &c, &mut recs, &mut written), Err(unknown));
     req.count = 11;
     assert!(
@@ -475,7 +486,10 @@ fn off_path_operands_run_under_the_mxcsr_and_unknown_codecs_decline() {
     );
     let short = [0u32; 0];
     req.mask = Some(&short);
-    assert!(matches!(sample(&req, &c, &mut recs, &mut written), Err(Refusal::Mask { .. })));
+    assert!(matches!(
+        sample(&req, &c, &mut recs, &mut written),
+        Err(Refusal::Mask { .. })
+    ));
 }
 
 #[test]
@@ -571,17 +585,28 @@ fn a_flushed_clip_is_rebuilt_from_the_edited_bytes() {
     // A keyframe value of the animated stream (track 0, frame 0, x).
     edited[0x20..0x24].copy_from_slice(&99.0f32.to_le_bytes());
     let blob = std::sync::Mutex::new(c.bytes().to_vec());
-    let get = |key| store.get(key, c.shape, |_| Some(blob.lock().unwrap().clone().into())).unwrap();
+    let get = |key| {
+        store
+            .get(key, c.shape, |_| Some(blob.lock().unwrap().clone().into()))
+            .unwrap()
+    };
     let first = get(0x1234);
     let other = get(0x9000);
     *blob.lock().unwrap() = edited.clone();
     // Same shape, same key: the store keeps its copy until told.
     assert!(std::sync::Arc::ptr_eq(&first, &get(0x1234)));
-    assert_eq!(store.flush_range(0x1000, 0x2000), 1, "only the edited tag's clip");
+    assert_eq!(
+        store.flush_range(0x1000, 0x2000),
+        1,
+        "only the edited tag's clip"
+    );
     let rebuilt = get(0x1234);
     assert_eq!(rebuilt.bytes(), &edited[..]);
     assert_eq!(*rebuilt, Clip::decode(c.shape, edited.into()).unwrap());
-    assert!(std::sync::Arc::ptr_eq(&other, &get(0x9000)), "a clip outside the range stays");
+    assert!(
+        std::sync::Arc::ptr_eq(&other, &get(0x9000)),
+        "a clip outside the range stays"
+    );
     assert_eq!(store.flush_range(0x5000, 0x6000), 0);
 }
 
@@ -620,4 +645,211 @@ fn normalize_matches_reference() {
     let q = [0.3f32, -0.4, 0.5, 0.6];
     let mut fp = Fp::new();
     assert_eq!(normalize4(&mut fp, q.map(b)), reference_normalize(q));
+}
+
+/// Four source nodes, frame-raw: rotations on 0, 2, 3 (tracks 0 to 2),
+/// translations on 0, 2, scales on 0, 3. Rotation track `k` frame `f` is
+/// `[10k + f + 1, 0, 0, 1]`; translation track `t` is `[t + 1, 2, 3]` at
+/// frame 0 and `[4, 5, 6]` at frame 1; scale track `t` is `2 + 2t` at
+/// frame 0 and `3 + 2t` at frame 1.
+fn remapped() -> Clip {
+    let mut s = S::new(8);
+    s.u32(0x14, 32)
+        .u32(0x0c, 0x100)
+        .u32(0x18, 24)
+        .u32(0x10, 0x200)
+        .u32(0x1c, 8);
+    for track in 0..3u32 {
+        for frame in 0..2u32 {
+            let v = (10 * track + frame + 1) as f32;
+            s.f32s(
+                0x20 + 32 * track as usize + 16 * frame as usize,
+                &[v, 0.0, 0.0, 1.0],
+            );
+        }
+    }
+    for track in 0..2usize {
+        s.f32s(
+            0x100 + 24 * track,
+            &[track as f32 + 1.0, 2.0, 3.0, 4.0, 5.0, 6.0],
+        );
+        let t = 2.0 * track as f32;
+        s.f32s(0x200 + 8 * track, &[2.0 + t, 3.0 + t]);
+    }
+    clip(4, [None, Some((&s, lists(&[0, 2, 3], &[0, 2], &[0, 3])))])
+}
+
+/// A remap with height scale 2.
+fn remap(targets: &[Option<u16>], root_only: bool) -> Remap<'_> {
+    Remap {
+        targets,
+        root_only,
+        z_scale: b(2.0),
+    }
+}
+
+/// Kind 1, mode 0 (`0x27bd60`, masked `0x27b660`): each source node writes
+/// the record its target names, a later node over an earlier one; a node
+/// the remap drops still takes its track; the mask is the target's; no
+/// height scale.
+#[test]
+fn kind_1_replace_writes_each_source_into_its_target() {
+    let c = remapped();
+    let targets = [Some(3), None, Some(0), Some(3)];
+    let mut req = request(Mode::Replace, [None, Some(RAW)]);
+    req.count = 4;
+    req.remap = Some(remap(&targets, false));
+    let mut recs = vec![[7u32; 8]; 4];
+    let mut written = vec![0u8; 4];
+    sample(&req, &c, &mut recs, &mut written).unwrap();
+    assert_eq!(written, [kernel::ROTATION | kernel::TRANSLATION, 0, 0, 7]);
+    assert_eq!(
+        recs[3][0..4],
+        [21.0f32, 0.0, 0.0, 1.0].map(b),
+        "node 3, track 2, last"
+    );
+    assert_eq!(recs[3][4..7], [1.0f32, 2.0, 3.0].map(b), "node 0, unscaled");
+    assert_eq!(recs[3][7], b(4.0), "node 3, scale track 1");
+    assert_eq!(recs[0][0..4], [11.0f32, 0.0, 0.0, 1.0].map(b));
+    assert_eq!(recs[0][4..7], [2.0f32, 2.0, 3.0].map(b));
+    assert_eq!(recs[1], [7; 8]);
+
+    // Record 0 masked out: node 2 is skipped, node 3 keeps track 2.
+    let mask = [!1u32];
+    req.mask = Some(&mask);
+    let mut recs = vec![[7u32; 8]; 4];
+    let mut written = vec![0u8; 4];
+    sample(&req, &c, &mut recs, &mut written).unwrap();
+    assert_eq!(written[0], 0);
+    assert_eq!(recs[3][0..4], [21.0f32, 0.0, 0.0, 1.0].map(b));
+}
+
+/// Kind 1, mode 2 (`0x282be0`): source node 0's translation z is scaled
+/// by `remap + 0x18` before the add; other nodes are not.
+#[test]
+fn kind_1_add_scales_the_root_height() {
+    let c = remapped();
+    let targets = [Some(1), None, Some(2), Some(0)];
+    let mut req = request(Mode::Add, [None, Some(RAW)]);
+    req.count = 4;
+    req.remap = Some(remap(&targets, false));
+    let base: Record = [0, 0, 0, ONE, b(1.0), b(1.0), b(1.0), b(4.0)];
+    let mut recs = vec![base; 3];
+    let mut written = vec![0u8; 3];
+    sample(&req, &c, &mut recs, &mut written).unwrap();
+    assert_eq!(recs[1][4..7], [2.0f32, 3.0, 7.0].map(b), "1 + 3 * 2");
+    assert_eq!(recs[2][4..7], [3.0f32, 3.0, 4.0].map(b), "node 2 unscaled");
+    assert_eq!(recs[1][7], b(8.0));
+    assert_eq!(recs[0][7], b(16.0));
+    assert_eq!(recs[1][0..4], [1.0f32, 0.0, 0.0, 1.0].map(b));
+    assert_eq!(recs[2][0..4], [11.0f32, 0.0, 0.0, 1.0].map(b));
+    assert_eq!(recs[0][0..4], [21.0f32, 0.0, 0.0, 1.0].map(b));
+
+    // Mode 3 (`0x286a00`): `w * s + r` with the scaled z.
+    req.mode = Mode::AddScaled;
+    req.weight = b(0.5);
+    let mut recs = vec![base; 3];
+    sample(&req, &c, &mut recs, &mut written).unwrap();
+    assert_eq!(recs[1][4..7], [1.5f32, 2.0, 4.0].map(b));
+}
+
+/// Kind 1 with a second frame (`0x2825b0`): the frames blend first, then
+/// the root's z is scaled.
+#[test]
+fn kind_1_scales_the_root_height_after_the_second_frame() {
+    let c = remapped();
+    let targets = [Some(1), None, None, None];
+    let mut req = request(Mode::Add, [None, Some(RAW)]);
+    req.count = 4;
+    req.remap = Some(remap(&targets, false));
+    req.secondary = Some(Secondary {
+        frame: Frame { a: 1, b: 1, w: 0 },
+        blend: b(0.25),
+    });
+    let base: Record = [0, 0, 0, ONE, b(1.0), b(1.0), b(1.0), ONE];
+    let mut recs = vec![base; 2];
+    let mut written = vec![0u8; 2];
+    sample(&req, &c, &mut recs, &mut written).unwrap();
+    // z: (6 - 3) * 0.25 + 3 = 3.75, times 2, plus 1.
+    assert_eq!(recs[1][6], b(8.5));
+    assert_eq!(recs[1][4], b((4.0f32 - 1.0) * 0.25 + 1.0 + 1.0));
+}
+
+/// Kind 2, mode 1 (`0x2806e0`): rotations walk every node, translation
+/// and scale node 0 only.
+#[test]
+fn kind_2_moves_only_the_root() {
+    let c = remapped();
+    let targets = [Some(1), None, Some(2), Some(0)];
+    let mut req = request(Mode::Blend, [None, Some(RAW)]);
+    req.weight = b(0.5);
+    req.count = 4;
+    req.remap = Some(remap(&targets, true));
+    let base: Record = [0, 0, 0, ONE, b(1.0), b(1.0), b(1.0), b(4.0)];
+    let mut recs = vec![base; 3];
+    let mut written = vec![0u8; 3];
+    sample(&req, &c, &mut recs, &mut written).unwrap();
+    assert_eq!(written, [kernel::ROTATION, 7, kernel::ROTATION]);
+    assert_eq!(
+        recs[1][4..7],
+        [1.0f32, 1.5, 3.5].map(b),
+        "z: (6 - 1) * 0.5 + 1"
+    );
+    assert_eq!(recs[1][7], b(3.0));
+    assert_eq!(recs[2][4..8], base[4..8]);
+    assert_eq!(
+        recs[0][0..4],
+        reference_nlerp([0.0, 0.0, 0.0, 1.0], [21.0, 0.0, 0.0, 1.0], 0.5)
+    );
+}
+
+/// Kinds 1 and 2 with mode 0 and a second frame (`0x27b920`, `0x27c750`
+/// and their masked pair) jump into broken code at the first node that
+/// passes the remap and the mask; with none, they write nothing.
+#[test]
+fn broken_remapped_replace_declines_only_for_a_mapped_node() {
+    let c = remapped();
+    for root_only in [false, true] {
+        let mut req = request(Mode::Replace, [None, Some(RAW)]);
+        req.count = 4;
+        req.secondary = Some(Secondary {
+            frame: Frame::default(),
+            blend: 0,
+        });
+        let none = [None; 4];
+        req.remap = Some(remap(&none, root_only));
+        let mut recs = vec![[0; 8]; 4];
+        let mut written = vec![0u8; 4];
+        assert!(sample(&req, &c, &mut recs, &mut written).is_ok());
+        assert!(written.iter().all(|&w| w == 0));
+        let one = [None, None, Some(0), None];
+        req.remap = Some(remap(&one, root_only));
+        let broken = Refusal::Broken {
+            which: Which::Animated,
+            channel: Channel::Rotation,
+            node: 2,
+        };
+        assert_eq!(sample(&req, &c, &mut recs, &mut written), Err(broken));
+    }
+}
+
+#[test]
+fn remap_targets_must_fit_the_records() {
+    let c = remapped();
+    let targets = [Some(5), None, None, None];
+    let mut req = request(Mode::Replace, [None, Some(RAW)]);
+    req.count = 4;
+    req.remap = Some(remap(&targets, false));
+    let mut recs = vec![[0; 8]; 4];
+    let mut written = vec![0u8; 4];
+    assert_eq!(
+        sample(&req, &c, &mut recs, &mut written),
+        Err(Refusal::Records)
+    );
+    let short = [Some(0)];
+    req.remap = Some(remap(&short, false));
+    assert_eq!(
+        sample(&req, &c, &mut recs, &mut written),
+        Err(Refusal::Records)
+    );
 }

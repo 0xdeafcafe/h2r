@@ -49,8 +49,8 @@ pub mod skeleton;
 use crate::function_eval::constant::{ONE, SMALL};
 use crate::sim_native::Memory;
 use ::sim_anim::{
-    ClipStore, Effects, Frame, Mode, Ops, Record, Request, RotOp, Secondary, Shape, Sizes, VecOp,
-    Which, kernel,
+    Channel, ClipStore, Effects, Frame, Mode, Ops, Record, Remap, Request, RotOp, Secondary, Shape,
+    Sizes, VecOp, Which, kernel,
 };
 use runtime::{CpuAbi, GuestFault, TransferAbi};
 use sim_core::det::{self, Fp};
@@ -88,8 +88,6 @@ pub enum Decline {
     Fault,
     /// No frames (`last < 0`) or a frame beyond `cvttss2si`'s range.
     Frames,
-    /// A remapped skeleton (kinds 1 and 2).
-    Remap,
     /// Mode 0 with an element that has direct-test entries (mode 4).
     DirectTest,
     /// The shape has no layout (negative sizes, too large).
@@ -109,7 +107,6 @@ impl Decline {
             Decline::Float => "float",
             Decline::Fault => "fault",
             Decline::Frames => "frames",
-            Decline::Remap => "remap",
             Decline::DirectTest => "direct-test",
             Decline::Layout => "layout",
             Decline::Records => "records",
@@ -314,13 +311,12 @@ fn plan(c: &CpuAbi, g: &impl Memory, store: &ClipStore) -> Step<Result<Plan, u32
         }
     }
 
-    if remap != 0 {
-        return Err(Decline::Remap);
-    }
-    let count = if (skeleton_cap as i32) <= element_nodes {
-        skeleton_cap as i32
-    } else {
+    // Kind 0 takes the cap when it is at most the element's node count;
+    // kinds 1 and 2 walk every element node and test the cap per target.
+    let count = if remap != 0 || (skeleton_cap as i32) > element_nodes {
         element_nodes
+    } else {
+        skeleton_cap as i32
     };
 
     let full = det::compare(weight, near_one).is_gt();
@@ -369,7 +365,25 @@ fn plan(c: &CpuAbi, g: &impl Memory, store: &ClipStore) -> Step<Result<Plan, u32
         streams[1] = Some(ops(g, s.codec, interpolate)?);
     }
 
-    let live = usize::try_from(count).unwrap_or(0);
+    let count_nodes = usize::try_from(count).unwrap_or(0);
+    let table = if remap != 0 {
+        Some(remap_table(
+            g,
+            &clip,
+            &streams,
+            remap,
+            skeleton_cap,
+            count_nodes,
+        )?)
+    } else {
+        None
+    };
+    // The records the call can touch: below the count, or every remap
+    // target.
+    let live = match &table {
+        None => count_nodes,
+        Some(t) => t.span(),
+    };
     let words = live.div_ceil(32);
     let mask = if mask_at != 0 {
         let mut m = vec![0u32; words];
@@ -391,6 +405,9 @@ fn plan(c: &CpuAbi, g: &impl Memory, store: &ClipStore) -> Step<Result<Plan, u32
             (view, view.wrapping_add(12)),
             (element, element.wrapping_add(0x6c)),
         ];
+        if let Some(t) = &table {
+            inputs.extend_from_slice(&t.reads);
+        }
         if mask_at != 0 {
             inputs.push((mask_at, mask_at.wrapping_add(4 * words as u32)));
         }
@@ -417,6 +434,11 @@ fn plan(c: &CpuAbi, g: &impl Memory, store: &ClipStore) -> Step<Result<Plan, u32
         weight: w,
         count,
         mask: mask.as_deref(),
+        remap: table.as_ref().map(|t| Remap {
+            targets: &t.targets,
+            root_only: t.root_only,
+            z_scale: t.z_scale,
+        }),
         frame: f,
         secondary,
         one,
@@ -426,14 +448,95 @@ fn plan(c: &CpuAbi, g: &impl Memory, store: &ClipStore) -> Step<Result<Plan, u32
         mxcsr: fp.mxcsr().unwrap_or(c.mxcsr),
     };
     let mut written = vec![0u8; live];
-    let effects = ::sim_anim::sample(&request, &clip, &mut records, &mut written)
-        .map_err(Decline::Kernel)?;
+    let effects =
+        ::sim_anim::sample(&request, &clip, &mut records, &mut written).map_err(Decline::Kernel)?;
     Ok(Ok(Plan {
         out,
         records,
         written,
         effects,
     }))
+}
+
+/// The remap as the evaluators read it (docs/engine/anim-sampling.md
+/// "Remapped skeletons").
+struct Table {
+    targets: Vec<Option<u16>>,
+    root_only: bool,
+    z_scale: u32,
+    /// The guest ranges read, which the records must not alias.
+    reads: Vec<(u32, u32)>,
+}
+
+impl Table {
+    fn span(&self) -> usize {
+        self.targets
+            .iter()
+            .flatten()
+            .map(|&t| usize::from(t) + 1)
+            .max()
+            .unwrap_or(0)
+    }
+}
+
+/// Read the remap at `at`: `+0xc` i16 target per source node, `+0x14` the
+/// enable bits (one per source node), `+0x18` the root height scale, byte
+/// `+0x1c` bit 0 kind 2. Only the entries of nodes the walk reaches are
+/// read, as the evaluators read them: the enable bit first, the target
+/// only when it is set.
+fn remap_table(
+    g: &impl Memory,
+    clip: &::sim_anim::Clip,
+    streams: &[Option<Ops>; 2],
+    at: u32,
+    cap: u32,
+    count: usize,
+) -> Step<Table> {
+    let root_only = read(g.u8(at.wrapping_add(0x1c)))? & 1 != 0;
+    let index = read(g.u32(at.wrapping_add(0xc)))?;
+    let bits = read(g.u32(at.wrapping_add(0x14)))?;
+    let z_scale = read(g.u32(at.wrapping_add(0x18)))?;
+    let mut reached = vec![false; count];
+    for (which, ops) in [Which::Static, Which::Animated].into_iter().zip(streams) {
+        if ops.is_none() {
+            continue;
+        }
+        let s = clip.stream(which).ok_or(Decline::Layout)?;
+        for channel in [Channel::Rotation, Channel::Translation, Channel::Scale] {
+            let limit = if root_only && channel != Channel::Rotation {
+                count.min(1)
+            } else {
+                count
+            };
+            for &(node, _) in &s.flagged[channel as usize] {
+                match reached.get_mut(usize::from(node)) {
+                    Some(r) if usize::from(node) < limit => *r = true,
+                    _ => break,
+                }
+            }
+        }
+    }
+    let mut targets = vec![None; count];
+    let mut reads = vec![(at.wrapping_add(0xc), at.wrapping_add(0x1d))];
+    for (n, t) in targets.iter_mut().enumerate().filter(|&(n, _)| reached[n]) {
+        let word = bits.wrapping_add(4 * (n as u32 >> 5));
+        reads.push((word, word.wrapping_add(4)));
+        if read(g.u32(word))? >> (n & 31) & 1 == 0 {
+            continue;
+        }
+        let entry = index.wrapping_add(2 * n as u32);
+        reads.push((entry, entry.wrapping_add(2)));
+        let target = i32::from(read(g.u16(entry))? as i16);
+        if target >= 0 && target < cap as i32 {
+            *t = Some(target as u16);
+        }
+    }
+    Ok(Table {
+        targets,
+        root_only,
+        z_scale,
+        reads,
+    })
 }
 
 fn finish(c: &mut CpuAbi, g: &impl Memory) -> Result<TransferAbi, GuestFault> {
@@ -490,18 +593,54 @@ pub fn stream(
 }
 
 pub const GUEST_CALL_LISTS: &[(&str, &[u32])] = &[
-    ("engine::sim_anim::manager::actions", manager::actions::GUEST_CALLS),
-    ("engine::sim_anim::manager::advance", manager::advance::GUEST_CALLS),
-    ("engine::sim_anim::manager::channel_blend", manager::channel_blend::GUEST_CALLS),
-    ("engine::sim_anim::manager::channel_eval", manager::channel_eval::GUEST_CALLS),
-    ("engine::sim_anim::manager::channel_select", manager::channel_select::GUEST_CALLS),
-    ("engine::sim_anim::manager::final_channels", manager::final_channels::GUEST_CALLS),
-    ("engine::sim_anim::manager::graph", manager::graph::GUEST_CALLS),
+    (
+        "engine::sim_anim::manager::actions",
+        manager::actions::GUEST_CALLS,
+    ),
+    (
+        "engine::sim_anim::manager::advance",
+        manager::advance::GUEST_CALLS,
+    ),
+    (
+        "engine::sim_anim::manager::channel_blend",
+        manager::channel_blend::GUEST_CALLS,
+    ),
+    (
+        "engine::sim_anim::manager::channel_eval",
+        manager::channel_eval::GUEST_CALLS,
+    ),
+    (
+        "engine::sim_anim::manager::channel_select",
+        manager::channel_select::GUEST_CALLS,
+    ),
+    (
+        "engine::sim_anim::manager::final_channels",
+        manager::final_channels::GUEST_CALLS,
+    ),
+    (
+        "engine::sim_anim::manager::graph",
+        manager::graph::GUEST_CALLS,
+    ),
     ("engine::sim_anim::manager::low", manager::low::GUEST_CALLS),
-    ("engine::sim_anim::manager::queries", manager::queries::GUEST_CALLS),
-    ("engine::sim_anim::manager::tracks::advance", manager::tracks::advance::GUEST_CALLS),
-    ("engine::sim_anim::manager::tracks::bind", manager::tracks::bind::GUEST_CALLS),
-    ("engine::sim_anim::manager::tracks::reset", manager::tracks::reset::GUEST_CALLS),
-    ("engine::sim_anim::manager::upper", manager::upper::GUEST_CALLS),
+    (
+        "engine::sim_anim::manager::queries",
+        manager::queries::GUEST_CALLS,
+    ),
+    (
+        "engine::sim_anim::manager::tracks::advance",
+        manager::tracks::advance::GUEST_CALLS,
+    ),
+    (
+        "engine::sim_anim::manager::tracks::bind",
+        manager::tracks::bind::GUEST_CALLS,
+    ),
+    (
+        "engine::sim_anim::manager::tracks::reset",
+        manager::tracks::reset::GUEST_CALLS,
+    ),
+    (
+        "engine::sim_anim::manager::upper",
+        manager::upper::GUEST_CALLS,
+    ),
     ("engine::sim_anim::palette", palette::GUEST_CALLS),
 ];
