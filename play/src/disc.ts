@@ -105,7 +105,15 @@ export async function open(files: readonly File[], progress: (p: Progress) => vo
   }
   progress({ step: "maps", done: p.maps.length, total: p.maps.length, current: "" });
   return {
-    report: { source: "folder", partition_offset: 0, files: files.length, xbe, maps, problems },
+    report: {
+      source: "folder",
+      partition_offset: 0,
+      files: files.length,
+      xbe,
+      maps,
+      fonts: p.fonts.map((f) => ({ path: pathOf(f), bytes: f.size })),
+      problems,
+    },
     tags: (m) => ask<TagRow[]>({ op: "tags", handle: handles.get(m.path)! }),
     where: (m) => ({ handle: handles.get(m.path)! }),
   };

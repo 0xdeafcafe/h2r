@@ -30,7 +30,10 @@ sequenceDiagram
 ```
 
 - `play/src/files.ts` (`pick`) sorts what was picked: one `.iso`/`.xiso`,
-  or a folder's shallowest `default.xbe` and every `.map`.
+  or a folder's executable (the shallowest `default.xbe`, else the
+  shallowest `.xbe` of any name), every `.map`, and every file in a folder
+  named `fonts` (Halo 2's `maps/fonts/` files have no extension). The
+  fonts are listed in the report's `fonts`; a disc image's are not.
 - Where the browser has the File System Access API (Chromium), the pickers
   are `showOpenFilePicker` and `showDirectoryPicker`, and the handle is
   kept in the site's IndexedDB (`play/src/remember.ts`). The next visit

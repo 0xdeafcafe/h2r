@@ -29,12 +29,17 @@ export interface MapReport {
 
 export interface Problem { path: string; error: string }
 
+/** A font file from a game folder's `maps/fonts/`. Set by the page, not the module. */
+export interface FontFile { path: string; bytes: number }
+
 export interface DiscReport {
   source: "iso" | "folder";
   partition_offset: number;
   files: number;
   xbe: XbeReport | null;
   maps: MapReport[];
+  /** A folder's font files; a disc image's are not listed. */
+  fonts?: FontFile[];
   problems: Problem[];
 }
 
@@ -62,6 +67,7 @@ export function check(r: DiscReport): Check[] {
   if (missing.length) out.push({ ok: false, text: `Missing ${missing.join(", ")}` });
   const levels = r.maps.filter((m) => m.kind === "campaign" || m.kind === "multiplayer").length;
   out.push({ ok: r.maps.length > 0, text: `${r.maps.length} maps read, ${levels} of them levels` });
+  if (r.fonts?.length) out.push({ ok: true, text: `${r.fonts.length} font file${r.fonts.length === 1 ? "" : "s"}` });
   if (r.problems.length) out.push({ ok: false, text: `${r.problems.length} file${r.problems.length === 1 ? "" : "s"} couldn't be read` });
   return out;
 }
