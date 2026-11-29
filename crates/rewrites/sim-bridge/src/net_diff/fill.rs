@@ -136,22 +136,27 @@ fn the_entity_fill_matches_the_lifted_one() {
             let esp = cpu.gpr[4];
             let row = (word(ram, esp + 4) & 0x3ff) as usize;
             let (p, b) = s.create[row];
-            put_u32(ram, word(ram, esp + 0x10), p.to_bits());
-            put_u32(ram, word(ram, esp + 0x14), b);
+            let to = word(ram, esp + 0x10);
+            put_u32(ram, to, p.to_bits());
+            let to = word(ram, esp + 0x14);
+            put_u32(ram, to, b);
             ret(cpu, ram, 0x14);
         };
         let mut update = |cpu: &mut Cpu, ram: &mut FlatMemory| {
             let esp = cpu.gpr[4];
             let row = (word(ram, esp + 4) & 0x3ff) as usize;
             let (p, b) = s.update[row];
-            put_u32(ram, word(ram, esp + 0x14), p.to_bits());
-            put_u32(ram, word(ram, esp + 0x18), b);
+            let to = word(ram, esp + 0x14);
+            put_u32(ram, to, p.to_bits());
+            let to = word(ram, esp + 0x18);
+            put_u32(ram, to, b);
             ret(cpu, ram, 0x18);
         };
         let mut delete = |cpu: &mut Cpu, ram: &mut FlatMemory| {
             let esp = cpu.gpr[4];
             let row = (word(ram, esp + 4) & 0x3ff) as usize;
-            put_u32(ram, word(ram, esp + 0xc), s.delete[row].to_bits());
+            let to = word(ram, esp + 0xc);
+            put_u32(ram, to, s.delete[row].to_bits());
             ret(cpu, ram, 0xc);
         };
         let mut chain = |cpu: &mut Cpu, ram: &mut FlatMemory| {

@@ -20,6 +20,7 @@
 #![cfg(feature = "differential")]
 
 use ir::interp::{Cpu, FlatMemory, Flow, Memory};
+use lifted::Code;
 use sim_objects::{ObjectRecord, ObjectTable};
 use sim_players::apply::unit_control;
 use sim_world::CONTROL_BYTES;
