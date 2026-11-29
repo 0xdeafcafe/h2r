@@ -33,7 +33,7 @@ pub const REPLACED: [&points::Point; 4] = [
 /// The seconds the landing test's tick count is of (`[0x45df20]`).
 const LANDING_SECONDS: u32 = 0x0045_df20;
 /// The operands `dd300` compares with, as in [`KindIds`].
-const KIND: [u32; 9] = [0x000d_d302, 0x000d_d30e, 0x000d_d318, 0x000d_d320, 0x000d_d329, 0x000d_d331, 0x000d_d33d, 0x000d_d345, 0x000d_d34a];
+const KIND: [u32; 9] = biped_leaves::KIND_ADDRESSES;
 
 fn read<T>(cx: &Cx, what: &str, f: impl FnOnce(&dyn guest_layout::memory::GuestMemory) -> Result<T, guest_layout::Fault>) -> T {
     cx.read(f).unwrap_or_else(|e| panic!("biped leaves: {what}: {e:?}"))

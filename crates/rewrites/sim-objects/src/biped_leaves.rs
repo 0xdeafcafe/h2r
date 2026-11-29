@@ -45,6 +45,11 @@ pub struct KindIds {
     pub i: i32,
 }
 
+/// The addresses of the instruction operands [`KindIds`] holds, in field
+/// order: `a` to `g`, `step` (a byte) and `i`.
+pub const KIND_ADDRESSES: [u32; 9] =
+    [0x000d_d302, 0x000d_d30e, 0x000d_d318, 0x000d_d320, 0x000d_d329, 0x000d_d331, 0x000d_d33d, 0x000d_d345, 0x000d_d34a];
+
 /// The animation kind of `name`: 0, 1, or 2 when no compare matches. Signed
 /// compares; the names above `a` are reduced by `g`, then by `step`, then by
 /// `i`, and the kind is 1 where one of those reaches zero.

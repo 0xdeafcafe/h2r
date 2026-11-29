@@ -5338,8 +5338,10 @@ fn unit_animation_state() {
 }
 
 
-// Slice 7a: the biped update `dd360` and the part of its tree that is
-// ported: the carrier `baf40`, the timer update `e2d80`, the seconds
+// Slice 7a: the part of the biped update's tree that runs as bodies (the
+// update `dd360` is the typed `sim_bridge::sim_biped::update`, compared
+// with the lifted original in `sim-bridge/tests/unit_differential.rs`,
+// `the_biped_update_matches_lifted`): the carrier `baf40`, the timer update `e2d80`, the seconds
 // conversion `1469f0`, the action request `e68c0`, the animation kind
 // `dd300`, the landing test `e4050`, the fall update `e45e0`, the
 // animation state update `e4c50` and the look update `de190`. Each root
@@ -5503,9 +5505,6 @@ fn biped_entry(g: &mut Guest, cpu: &mut Cpu, root: u32, case: u32) {
     let biped = object(case);
     let c = case as usize;
     match root {
-        r if r == points::BIPED_UPDATE.base => {
-            word(g, STACK + 4, biped);
-        }
         r if r == points::GAME_SECONDS_TO_TICKS.base => f32w(g, STACK + 4, [0.5, 1.25, 0.0, 2.6, 0.05, 7.0][c % 6]),
         r if r == points::BIPED_ANIMATION_KIND.base => {
             let at = [0xdd302, 0xdd30e, 0xdd318, 0xdd320, 0xdd329, 0xdd331, 0xdd33d, 0xdd34a][c % 8];
@@ -5568,11 +5567,6 @@ fn biped_transcripts_in(point: &points::Point, cases: u32, table: &Table, mxcsr:
 }
 
 #[test]
-fn biped_update() {
-    biped_transcripts(&points::BIPED_UPDATE, 24);
-}
-
-#[test]
 fn biped_update_leaves() {
     biped_transcripts(&points::OBJECT_CARRIER, 12);
     biped_transcripts(&points::BIPED_ANIMATION_KIND, 32);
@@ -5614,7 +5608,6 @@ fn walk_table_types() {
     for mxcsr in [None, Some(outside)] {
         unit_transcripts_in(&points::UNIT_CLAMP_DIRECTION, 6, table, mxcsr);
         unit_rest_transcripts_in(&points::UNIT_ANIMATION_STATE, 16, table, mxcsr);
-        biped_transcripts_in(&points::BIPED_UPDATE, 24, table, mxcsr);
         BIPED.with(|b| b.set(true));
         dressed_with_in(&points::OBJECT_TYPE_UPDATE, 12, dress_biped, table, mxcsr);
         BIPED.with(|b| b.set(false));

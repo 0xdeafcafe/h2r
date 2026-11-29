@@ -245,7 +245,7 @@ fn stub(c: &Callee, cpu: &mut Cpu, mem: &mut FlatMemory, log: &mut Vec<Seen>, an
     cpu.gpr[0] = eax;
     cpu.gpr[1] = 0;
     cpu.gpr[2] = 0;
-    if c.target == 0x1e20b0 {
+    if matches!(c.target, 0x1e20b0 | 0x30bf0) {
         cpu.xmm[0] = u128::from(eax);
     }
 }
@@ -266,7 +266,7 @@ fn ours(f: &entry::EntryFn, stack: &[u32], init: Init, callees: &[Callee], answe
         let s = seen(callee, &raw, &Guest(m));
         let eax = answer(log.len(), &raw, &mut Guest(m));
         log.push(s);
-        Regs { eax, xmm0: if c.target == 0x1e20b0 { u128::from(eax) } else { 0 }, ..Default::default() }
+        Regs { eax, xmm0: if matches!(c.target, 0x1e20b0 | 0x30bf0) { u128::from(eax) } else { 0 }, ..Default::default() }
     });
     let ret = run.result.expect("the typed entry finished");
     (log, ret.eax, run.guest)
@@ -845,6 +845,200 @@ mod biped {
                 // clears nothing itself, the update does.
                 let answer = |n: usize, s: &Raw, _: &mut dyn Ram| mix(seed, n, s.target) & 1;
                 case(0xe6830, &f, &[UNIT], Init::default(), Cmp::Truth, &callees, &answer, &mem, &format!("seed {seed}"));
+            }
+        }
+    }
+
+    /// The biped update `dd360`: its carrier, timer update, action request,
+    /// animation kind, landing test, fall update, animation state update,
+    /// look update and action callbacks run lifted on one side and typed on
+    /// the other (their own guest callees are stubs, and no action is set,
+    /// so no action callback runs); the seat updates, the movement and
+    /// animation steps, the post state, the entity event, the unit
+    /// animation state, the wake and the normalise are stubs on both.
+    mod update {
+        use super::*;
+        use guest_layout::points;
+
+        const TIME: u32 = 0x0063_0000;
+        const GLOBALS: u32 = 0x0063_0100;
+        const BLOCK: u32 = 0x200;
+        const MATRICES: u32 = 0x600;
+        const ACTION_RECORD: u32 = 0x500;
+        /// The operand addresses of the names the animation kind and the
+        /// state update compare with.
+        const NAMES: [u32; 9] = [0xdd302, 0xdd30e, 0xdd318, 0xdd320, 0xdd329, 0xdd331, 0xdd33d, 0xe4c9a, 0xe4ca2];
+
+        fn c(target: u32, args: usize, regs: &'static [usize], masks: &'static [(usize, u32)], reads: &'static [(Src, usize)]) -> Callee {
+            Callee { target, args, regs, masks, reads }
+        }
+
+        fn callees() -> Vec<Callee> {
+            let marker = points::SIM_MARKER_TRANSFORMS.base;
+            let clamp = points::UNIT_CLAMP_DIRECTION.base;
+            vec![
+                // The timer update.
+                c(0xe5930, 0, &[EAX], &[], &[]),
+                c(0x10f430, 7, &[EAX], &[], &[]),
+                c(0xbfa40, 1, &[EAX], &[], &[]),
+                c(0x1faf30, 0, &[EAX], &[], &[]),
+                // The action request, the fall update and the animation state.
+                c(0xe6900, 0, &[EAX], &[], &[(Src::Reg(EDI), 8)]),
+                c(0xba1d0, 1, &[EAX], &[], &[]),
+                c(0xe4d90, 3, &[EDX], &[], &[]),
+                // The look update.
+                c(0x10f820, 0, &[EAX], &[], &[]),
+                c(marker, 3, &[EAX, ESI], &[], &[]),
+                c(clamp, 2, &[EAX], &[(0, 0)], &[(Src::Arg(0), 3)]),
+                c(0xde080, 0, &[ESI], &[], &[(Src::Reg(EDX), 3)]),
+                // What the update itself still calls. The records and out
+                // blocks are frames: their pointers are not compared.
+                c(0xe3380, 1, &[], &[], &[]),
+                c(0xe3700, 0, &[EAX], &[], &[]),
+                c(0x30bf0, 0, &[EAX], &[], &[]),
+                c(0xe01d0, 2, &[], &[(1, 0)], &[(Src::Arg(1), 3)]),
+                c(0xdc5c0, 2, &[], &[(1, 0)], &[]),
+                c(0x1e5af0, 1, &[ECX, EDX], &[], &[]),
+                c(0xe24f0, 3, &[], &[(1, 0), (2, 0)], &[(Src::Arg(1), 3)]),
+                c(0xe0ef0, 1, &[], &[], &[]),
+                c(0xe3c90, 2, &[EAX], &[(0, 0), (1, 0)], &[(Src::Arg(0), 3)]),
+                c(0xe40d0, 2, &[], &[(1, 0)], &[(Src::Arg(1), 3)]),
+                c(0xe4450, 2, &[], &[(1, 0)], &[(Src::Arg(1), 3)]),
+                c(0x113e40, 0, &[EAX], &[], &[]),
+                c(0xb58c0, 2, &[], &[], &[]),
+                c(0x111650, 2, &[], &[(1, 0)], &[(Src::Arg(1), 3)]),
+                c(0xbba20, 0, &[EAX], &[], &[]),
+            ]
+        }
+
+        fn answer(seed: u64) -> impl Fn(usize, &Raw, &mut dyn Ram) -> u32 {
+            let marker = points::SIM_MARKER_TRANSFORMS.base;
+            let clamp = points::UNIT_CLAMP_DIRECTION.base;
+            move |n, s, ram| {
+                let mut r = Rng(u64::from(mix(seed, n, s.target)) | 1);
+                match s.target {
+                    0xba1d0 => {
+                        for i in 0..3 {
+                            let v = { let extra = r.float(); r.pick(&[0.0f32.to_bits(), 0.01f32.to_bits(), 0.5f32.to_bits(), extra]) };
+                            ram.put(s.regs[ECX] + 4 * i, v);
+                        }
+                        0
+                    }
+                    // The length `xmm0` answers: the update resets the
+                    // vector when it equals the image's constant.
+                    0x30bf0 => {
+                        let extra = r.float();
+                        r.pick(&[0.0f32.to_bits(), 0.0f32.to_bits(), 1.0f32.to_bits(), f32::NAN.to_bits(), extra])
+                    }
+                    t if t == marker => {
+                        for i in 0..3 {
+                            ram.put(s.regs[EBX] + 0x60 + 4 * i, r.float());
+                        }
+                        r.pick(&[0, 1, 0x1_0000, 0xffff_0001])
+                    }
+                    t if t == clamp => {
+                        for i in 0..3 {
+                            ram.put(s.args[0] + 4 * i, r.float());
+                        }
+                        0
+                    }
+                    0xde080 => {
+                        for p in [s.regs[ECX], s.regs[EDI]] {
+                            for i in 0..3 {
+                                ram.put(p + 4 * i, r.float());
+                            }
+                        }
+                        0
+                    }
+                    _ => r.pick(&[0, 0, 1, 1, 0x100]),
+                }
+            }
+        }
+
+        /// The globals, the parent, the biped's fields and the definitions
+        /// the update and its typed systems read.
+        fn dress(mem: &mut FlatMemory, r: &mut Rng) {
+            put(mem, points::GAME_TIME.base, TIME);
+            put8(mem, TIME + 2, &(r.pick(&[30, 60, 2, 0, 0xffff]) as u16).to_le_bytes());
+            put(mem, TIME + 4, r.pick(&[(1.0f32 / 30.0).to_bits(), 0.5f32.to_bits(), 0, f32::NAN.to_bits()]));
+            put(mem, TIME + 8, r.pick(&[0, 1, 5, 1000, 0xffff_fff0]));
+            put(mem, points::GAME_GLOBALS.base, GLOBALS);
+            put8(mem, GLOBALS + 0xc, &[r.pick(&[4, 1, 2]) as u8]);
+            put(mem, 0x0046_87a8, VECTOR);
+            // The parent: a vehicle, a biped or another type, its own
+            // carrier or (flagged bit 26) none.
+            put8(mem, OBJ_DATA + 12 + 3, &[r.pick(&[0, 1, 1, 1, 2]) as u8]);
+            put(mem, PARENT_BODY + 4, r.pick(&[0, 0, 0, 1 << 26, 1 << 29]));
+            put(mem, PARENT_BODY + 0x14, NONE);
+            put8(mem, PARENT_BODY + 0x34b, &[r.pick(&[0, 1, 3, 0x7f, 0xff]) as u8]);
+            put8(mem, PARENT_BODY + 0x10a, &[r.next() as u8]);
+            for seat in 0..6u32 {
+                let seconds = [0.0f32, 0.05, 0.5, 2.0, -1.0, f32::NAN, 100.0][r.below(7) as usize];
+                put(mem, SEATS + seat * 0xb0 + 0x20, seconds.to_bits());
+            }
+            for d in 0..4u32 {
+                put(mem, DEFS + d * 0x400 + 0x264, r.next());
+                put(mem, DEFS + d * 0x400 + 0x1f0, r.next());
+            }
+
+            let b = UNIT_BODY;
+            put(mem, b + 0xb4, r.pick(&[NONE, 3, 3, 3, 5]));
+            put(mem, b + 0x14, r.pick(&[NONE, PARENT, PARENT, PARENT]));
+            put8(mem, b + 0x1fc, &(r.pick(&[0xffff, 0, 1, 2, 5]) as u16).to_le_bytes());
+            put(mem, b + 4, r.next());
+            put8(mem, b + 0x10a, &[r.below(8) as u8]);
+            put8(mem, b + 0xc1, &[r.below(2) as u8]);
+            put8(mem, b + 0x3dc, &[r.pick(&[0, 1, 1, 1, 2, 3, 3, 4, 6]) as u8]);
+            put8(mem, b + 0x348, &[r.pick(&[0, 1, 2, 3, 0x41, 0x83]) as u8]);
+            put8(mem, b + 0x34a, &[r.pick(&[0, 1, 2, 0xff]) as u8]);
+            for off in [0x399, 0x39a, 0x39b, 0x39f] {
+                put8(mem, b + off, &[r.pick(&[0, 1, 5, 8, 0x7e, 0x7f, 0x80, 0xff]) as u8]);
+            }
+            put8(mem, b + 0x39d, &[r.pick(&[0, 1, 1, 2]) as u8]);
+            put8(mem, b + 0x34c, &(r.pick(&[0xffff, 1]) as u16).to_le_bytes());
+            put8(mem, b + 0x112, &(r.pick(&[0xffff, 7]) as u16).to_le_bytes());
+            put(mem, b + 0xd4, r.pick(&[NONE, 0x00e9_0001, 5]));
+            for i in 0..3 {
+                let v = { let extra = r.float(); r.pick(&[0.0f32.to_bits(), 3.0f32.to_bits(), extra]) };
+                put(mem, b + 0x150 + 4 * i, v);
+                let v = { let extra = r.float(); r.pick(&[0.0f32.to_bits(), 0.001f32.to_bits(), 1.0f32.to_bits(), f32::NAN.to_bits(), extra]) };
+                put(mem, b + 0x1b0 + 4 * i, v);
+            }
+            // The animation block, its name one the kind and the state
+            // update compare with, or next to it.
+            put8(mem, b + 0x12a, &(BLOCK as u16).to_le_bytes());
+            let name = mem.read_u32(r.pick(&NAMES)).expect("image").wrapping_add(r.pick(&[0, 0, 1, NONE]));
+            put(mem, b + BLOCK + 0x7c, name);
+            put(mem, b + BLOCK, r.pick(&[NONE, 5, 5]));
+            put8(mem, b + BLOCK + 6, &(r.pick(&[0xffff, 3]) as u16).to_le_bytes());
+            put(mem, b + BLOCK + 0x1c, r.pick(&[0.0f32.to_bits(), (-0.0f32).to_bits(), 1.0f32.to_bits(), f32::NAN.to_bits()]));
+            // The look: the gate word, the matrices and the aim history.
+            put(mem, b + 0x13c, r.pick(&[NONE, 7, 7, 7]));
+            put8(mem, b + 0x116, &(MATRICES as u16).to_le_bytes());
+            for i in 0..3 {
+                put(mem, b + MATRICES + 0x28 + 4 * i, r.float());
+                put(mem, b + 0x168 + 4 * i, r.float());
+                put(mem, b + 0x3cc + 4 * i, { let extra = r.float(); r.pick(&[extra, 0.0f32.to_bits(), f32::NAN.to_bits()]) });
+            }
+            put8(mem, b + 0x3c8, &[r.pick(&[0, 1, 1, 1]) as u8]);
+            // No action is set: the record's bitmap is empty.
+            put8(mem, b + 0x346, &(ACTION_RECORD as u16).to_le_bytes());
+            for w in 0..3 {
+                put(mem, b + ACTION_RECORD + 4 + 4 * w, 0);
+            }
+        }
+
+        #[test]
+        fn the_biped_update_matches_lifted() {
+            let Some(ram) = image_ram() else { return };
+            let f = |cx: entry::Cx| -> EntryFuture { Box::pin(typed::update(cx)) };
+            let callees = callees();
+            for seed in 1..=800u64 {
+                let mut r = Rng(seed * 0x9e37_79b9 + 1);
+                let mut mem = ram.clone();
+                world(&mut mem, &mut r);
+                dress(&mut mem, &mut r);
+                case(0xdd360, &f, &[UNIT], Init::default(), Cmp::Truth, &callees, &answer(seed), &mem, &format!("seed {seed}"));
             }
         }
     }
