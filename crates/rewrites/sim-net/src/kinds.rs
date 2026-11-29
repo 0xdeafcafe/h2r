@@ -29,7 +29,8 @@
 
 use crate::frame::Frame;
 use crate::object::{self, Object, Refusal};
-use crate::player::{Encoded, fit};
+use crate::player::Encoded;
+use std::sync::atomic::{AtomicU32, Ordering};
 use crate::quantize::fistp;
 use crate::space::Space;
 use crate::stream::Stream;
@@ -124,6 +125,19 @@ pub struct Weapon {
     pub f9c: f32,
 }
 
+/// Weapon fields already logged (one bit per slot of [`low_bits`]).
+static LOGGED: AtomicU32 = AtomicU32::new(0);
+
+/// `0xb66f0` then `0x195720`: a value at or past `limit` (or negative, as
+/// retail compares unsigned) is logged and its low bits are written as they
+/// are. The log is once per field; retail logs each time.
+fn low_bits(slot: u32, field: &'static str, value: i64, limit: i64) -> u32 {
+    if !(0..limit).contains(&value) && LOGGED.fetch_or(1 << slot, Ordering::Relaxed) & (1 << slot) == 0 {
+        eprintln!("sim-net: weapon {field} is {value}, past its {limit}: the low bits go out");
+    }
+    value as u32
+}
+
 /// `0xa2470`: the item's fields (reserve `extra + 3`), then f11 to f13 of
 /// bits 11 to 13. `None` if the packet cannot hold the presence bits of
 /// either part.
@@ -143,16 +157,16 @@ pub fn encode_weapon(
     }
     let mut f = Frame::new(w, u64::from(requested & 0x3800), reserve);
     if f.begin(11) {
-        f.w.write_bits(fit("f11.b94", i64::from(wp.b94), 16)?, 4);
+        f.w.write_bits(low_bits(0, "f11.b94", i64::from(wp.b94), 16), 4);
     }
     f.end();
     if f.begin(12) {
-        f.w.write_bits(fit("f12.w96", i64::from(wp.w96) + 1, 32)?, 5);
+        f.w.write_bits(low_bits(1, "f12.w96", i64::from(wp.w96) + 1, 32), 5);
     }
     f.end();
     if f.begin(13) {
-        f.w.write_bits(fit("f13.w98", i64::from(wp.w98), 0x100)?, 8);
-        f.w.write_bits(fit("f13.w9a", i64::from(wp.w9a), 0x800)?, 11);
+        f.w.write_bits(low_bits(2, "f13.w98", i64::from(wp.w98), 0x100), 8);
+        f.w.write_bits(low_bits(3, "f13.w9a", i64::from(wp.w9a), 0x800), 11);
         f.w.write_bits(fistp(wp.f9c * SCALE) as u32, 7);
     }
     f.end();

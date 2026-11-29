@@ -1465,9 +1465,16 @@ fn the_projectile_decode_matches_the_lifted_one() {
 fn the_weapon_encode_matches_the_lifted_one() {
     let Some(image) = Image::get() else { return };
     let mut rng = Rng(0xc4f2_7a19_6e30_d8b5);
-    let (mut dropped, mut refused, mut full) = (0, 0, 0);
+    let (mut dropped, mut refused, mut full, mut over) = (0, 0, 0, 0);
     for case in 0..600 {
-        let wp = random_weapon(&mut rng);
+        let mut wp = random_weapon(&mut rng);
+        if case % 3 == 0 {
+            // Values past their field widths: retail logs them and writes the low bits.
+            wp.b94 = rng.next() as u8;
+            wp.w96 = rng.next() as i16;
+            wp.w98 = rng.next() as i16;
+            wp.w9a = rng.next() as i16;
+        }
         let requested = rng.next() & 0x7fff;
         let size = random_size(&mut rng);
         let extra = (rng.next() % 12) as i32;
@@ -1476,7 +1483,11 @@ fn the_weapon_encode_matches_the_lifted_one() {
         stream_in(&mut ram, &vec![0; size], 1);
         write_weapon(&mut ram, &wp);
         put_u32(&mut ram, MASK_AT, 0);
-        let mut range = |_: &mut Cpu, _: &mut FlatMemory| panic!("case {case}: retail logged a range error");
+        let mut logged = 0;
+        let mut range = |cpu: &mut Cpu, ram: &mut FlatMemory| {
+            logged += 1;
+            ret(cpu, ram, 0);
+        };
         let cpu = run(
             0xa2470,
             [0, THIS, 0, 0, 0, 0, 0, 0],
@@ -1493,12 +1504,13 @@ fn the_weapon_encode_matches_the_lifted_one() {
                 assert_eq!(word(&mut ram, MASK_AT), done.written, "case {case}: written");
                 dropped += u32::from(done.dropped != 0);
                 full += u32::from(done.written & 0x3800 == 0x3800);
+                over += u32::from(logged > 0);
             }
         }
         assert_eq!(word(&mut ram, STREAM_AT + 0x10) as i32, w.pos, "case {case}: position");
         assert_eq!(bytes_of(&mut ram, BUF, size), w.bytes(), "case {case}: bytes");
     }
-    assert!(dropped > 20 && refused > 5 && full > 20, "{dropped}, {refused}, {full}");
+    assert!(dropped > 20 && refused > 5 && full > 20 && over > 20, "{dropped}, {refused}, {full}, {over}");
 }
 
 #[test]
