@@ -1751,3 +1751,641 @@ mod spawn_gate {
         assert!(yes > 50 && no > 50 && counted > 50, "{yes} {no} {counted}");
     }
 }
+
+mod callswap {
+    use super::*;
+    use guest_layout::memory::GuestMemory;
+    use guest_layout::testing::FakeGuest;
+
+    /// One intercepted call: its target, the registers (the port sets only
+    /// some) and its stack words.
+    #[derive(Clone, Debug)]
+    pub struct Probe {
+        pub target: u32,
+        pub regs: [Option<u32>; 8],
+        pub args: Vec<u32>,
+    }
+
+    impl Probe {
+        pub fn reg(&self, i: usize) -> u32 {
+            self.regs[i].unwrap_or_else(|| panic!("{:#x}: register {i} is not set", self.target))
+        }
+    }
+
+    /// What an intercepted callee does: `eax`, and bytes it writes.
+    pub struct Reply {
+        pub eax: u32,
+        pub writes: Vec<(u32, Vec<u8>)>,
+    }
+
+    impl Reply {
+        pub fn eax(eax: u32) -> Self {
+            Reply { eax, writes: Vec::new() }
+        }
+    }
+
+    /// The lifted function at `entry_at` on a copy of `ram`: the stack
+    /// `[EXIT, args...]`, the registers `regs` as `(index, value)`; each call
+    /// to a target of `stubs` (its stack words) is answered by `answer`.
+    pub fn lifted(
+        entry_at: u32,
+        ram: &FlatMemory,
+        args: &[u32],
+        regs: &[(usize, u32)],
+        stubs: &[(u32, usize)],
+        answer: &dyn Fn(&Probe) -> Reply,
+    ) -> (Cpu, FlatMemory, Vec<Probe>) {
+        let image = lifted::image::Image::get().expect("image");
+        let mut code = image.original();
+        code.prime(entry_at);
+        let mut mem = ram.clone();
+        put(&mut mem, STACK, &EXIT.to_le_bytes());
+        for (i, a) in args.iter().enumerate() {
+            put(&mut mem, STACK + 4 + 4 * i as u32, &a.to_le_bytes());
+        }
+        let mut cpu = Cpu { eip: entry_at, eflags: 0x2, mxcsr: 0x1f80, ..Default::default() };
+        cpu.gpr[4] = STACK;
+        cpu.x87.control = 0x027f;
+        for &(i, v) in regs {
+            cpu.gpr[i] = v;
+        }
+        let mut seen = Vec::new();
+        for _ in 0..5_000_000 {
+            match lifted::code::step(&mut code, &mut cpu, &mut mem).unwrap_or_else(|e| panic!("{e}")) {
+                Flow::Return { target } if target == EXIT => return (cpu, mem, seen),
+                Flow::Call { target, continuation } => {
+                    if let Some(&(_, pops)) = stubs.iter().find(|(t, _)| *t == target) {
+                        let sp = cpu.gpr[4];
+                        let words = (0..pops as u32).map(|n| mem.read_u32(sp + 4 + 4 * n).unwrap()).collect();
+                        let probe = Probe { target, regs: [0, 1, 2, 3, 4, 5, 6, 7].map(|i| Some(cpu.gpr[i])), args: words };
+                        let reply = answer(&probe);
+                        for (at, bytes) in &reply.writes {
+                            put(&mut mem, *at, bytes);
+                        }
+                        cpu.gpr[0] = reply.eax;
+                        cpu.gpr[4] = sp + 4 + 4 * pops as u32;
+                        cpu.eip = continuation;
+                        seen.push(probe);
+                    }
+                }
+                _ => {}
+            }
+        }
+        panic!("{entry_at:#x} did not return");
+    }
+
+    /// The port `f` entered with `esp` on a copy of `ram`, its guest calls
+    /// answered by `answer`.
+    pub fn native(
+        ram: &FlatMemory,
+        esp: u32,
+        f: &entry::EntryFn,
+        answer: &dyn Fn(&Probe) -> Reply,
+    ) -> (entry::testing::Run, Vec<Probe>) {
+        let mut guest = FakeGuest::new();
+        guest.put(0, &ram.bytes);
+        let mut seen = Vec::new();
+        let run = entry::testing::run(f, guest, Regs { esp, ..Default::default() }, |call, g| {
+            let probe = Probe {
+                target: call.target,
+                regs: [call.eax, call.ecx, call.edx, call.ebx, None, None, call.esi, call.edi],
+                args: call.args.clone(),
+            };
+            let reply = answer(&probe);
+            for (at, bytes) in &reply.writes {
+                g.write(*at, bytes).expect("the stub's write");
+            }
+            seen.push(probe);
+            Regs { eax: reply.eax, ..Default::default() }
+        });
+        (run, seen)
+    }
+
+    /// The two runs agree: the calls and every byte below the dead stack.
+    pub fn agree(why: &str, lifted: (&[Probe], &FlatMemory), native: (&[Probe], &FakeGuest)) {
+        let (seen, mem) = lifted;
+        let (calls, guest) = native;
+        let targets: Vec<u32> = seen.iter().map(|p| p.target).collect();
+        let rust: Vec<u32> = calls.iter().map(|p| p.target).collect();
+        assert_eq!(targets, rust, "{why}: the calls");
+        for (l, r) in seen.iter().zip(calls) {
+            assert_eq!(l.args, r.args, "{why}: {:#x}'s stack words", l.target);
+            for i in 0..8 {
+                if let Some(v) = r.regs[i] {
+                    // `1236f0` reads `cl` only.
+                    let mask = if l.target == 0x0012_36f0 && i == 1 { 0xff } else { u32::MAX };
+                    assert_eq!(l.regs[i].unwrap() & mask, v & mask, "{why}: {:#x} register {i}", l.target);
+                }
+            }
+        }
+        let end = STACK as usize - 0x1000;
+        let ours = guest.bytes(0, end).expect("RAM");
+        let different = mem.bytes[..end].iter().zip(&ours).position(|(x, y)| x != y);
+        assert_eq!(different.map(|i| format!("{i:#x}")), None, "{why}: RAM differs");
+    }
+}
+
+// `1dd560`, `1dbc80` and `1db170`.
+mod graph_lookup {
+    use super::callswap::*;
+    use super::events_world::{Xs, w32};
+    use super::*;
+    use engine::animation_manager::{Block, Lookup, find_record, lookup_graph_clip};
+    use engine::graph_clips::PRELOAD;
+    use guest_layout::testing::FakeGuest;
+
+    const REQUEST: u32 = 0x0012_36f0;
+    const ANY: u32 = 0x0300_00d9;
+    const TAGS: u32 = 0x0078_2000;
+    /// Graph 0 (the one searched) and graph 1 (a slot's parent): the graph,
+    /// its arena of blocks and records, and its resources.
+    const G: [u32; 2] = [0x0078_3000, 0x0079_0000];
+    const ARENA: [u32; 2] = [0x0078_4000, 0x0079_1000];
+    const RES: [u32; 2] = [0x0078_a000, 0x0079_a000];
+    const SLOTS: u32 = 0x0078_b000;
+    const OUT: u32 = 0x0078_c000;
+    const MODES: [u32; 3] = [ANY, 0x0700_0001, 0x0700_0101];
+    const CLASSES: [u32; 3] = [ANY, 0x0400_054b, 0x0400_0555];
+    const TYPES: [u32; 3] = [ANY, 0x0b00_0100, 0x0b00_0200];
+    const CLIPS: [u32; 3] = [0x0b00_0001, 0x0b00_0002, 0x0b00_0003];
+
+    /// A random sorted subset of `names`.
+    fn subset(r: &mut Xs, names: &[u32; 3]) -> Vec<u32> {
+        let mask = r.next() % 8;
+        names.iter().enumerate().filter(|(i, _)| mask >> i & 1 != 0).map(|(_, &n)| n).collect()
+    }
+
+    /// One graph: modes, their classes, their weapon types, each type's two
+    /// clip blocks and resource list. The records of a block are consecutive.
+    fn graph(b: &mut [u8], r: &mut Xs, n: usize) {
+        let g = G[n];
+        let mut at = ARENA[n];
+        let mut alloc = |bytes: u32| {
+            let here = at;
+            at += bytes;
+            here
+        };
+        w32(b, g + 0xb0, RES[n]);
+        for i in 0..8u32 {
+            b[(RES[n] + 0x14 * i + 0x10) as usize] = r.pick(&[0, 1, 1]);
+        }
+        let modes = subset(r, &MODES);
+        let records = alloc(0x14 * 3);
+        w32(b, g + 0x34, modes.len() as u32);
+        w32(b, g + 0x38, records);
+        for (i, mode) in modes.iter().enumerate() {
+            let m = records + 0x14 * i as u32;
+            w32(b, m, *mode);
+            let classes = subset(r, &CLASSES);
+            let class_records = alloc(0x14 * 3);
+            w32(b, m + 4, classes.len() as u32);
+            w32(b, m + 8, class_records);
+            for (j, class) in classes.iter().enumerate() {
+                let c = class_records + 0x14 * j as u32;
+                w32(b, c, *class);
+                let types = subset(r, &TYPES);
+                let type_records = alloc(0x34 * 3);
+                w32(b, c + 4, types.len() as u32);
+                w32(b, c + 8, type_records);
+                for (k, kind) in types.iter().enumerate() {
+                    let t = type_records + 0x34 * k as u32;
+                    w32(b, t, *kind);
+                    // The action block at `+4`, the overlay block at `+0xc`.
+                    for block in [t + 4, t + 0xc] {
+                        let clips = subset(r, &CLIPS);
+                        let clip_records = alloc(8 * 3);
+                        w32(b, block, clips.len() as u32);
+                        w32(b, block + 4, clip_records);
+                        for (m2, clip) in clips.iter().enumerate() {
+                            let rec = clip_records + 8 * m2 as u32;
+                            w32(b, rec, *clip);
+                            let element = r.pick(&[0xffffu32, 0, 1, 2]);
+                            w32(b, rec + 4, element << 16 | 0xffff);
+                        }
+                    }
+                    let list = alloc(4 * 3);
+                    let count = r.next() % 4;
+                    w32(b, t + 0x24, count);
+                    w32(b, t + 0x28, list);
+                    for e in 0..count {
+                        w32(b, list + 4 * e, r.next() % 8);
+                    }
+                }
+            }
+        }
+    }
+
+    fn world(ram: &FlatMemory, r: &mut Xs) -> FlatMemory {
+        let mut mem = ram.clone();
+        let b = &mut mem.bytes;
+        w32(b, 0x004e_3b44, TAGS);
+        for i in 0..2u32 {
+            w32(b, TAGS + 8 + 16 * i, G[i as usize]);
+        }
+        let slots = r.next() % 3;
+        w32(b, G[0] + 0x4c, slots);
+        w32(b, G[0] + 0x50, SLOTS);
+        for i in 0..2u32 {
+            w32(b, SLOTS + 0x20 * i + 4, r.pick(&[0u32, 1, u32::MAX]));
+        }
+        graph(b, r, 0);
+        graph(b, r, 1);
+        mem
+    }
+
+    fn quiet(p: &Probe) -> Reply {
+        assert!(matches!(p.target, PRELOAD | REQUEST), "{:#x}", p.target);
+        Reply::eax(0)
+    }
+
+    #[test]
+    fn find_record_matches_lifted() {
+        let Some(ram) = image_ram() else {
+            eprintln!("SKIPPED find_record_matches_lifted: no XBE (set H2_XBE)");
+            return;
+        };
+        const BLOCK: u32 = 0x0078_2000;
+        const RECORDS: u32 = 0x0078_2100;
+        let mut r = Xs(0x2468_ace1);
+        let keys = [ANY, 0x0700_0001, 0x0700_0101, 0, 5, u32::MAX, 0x8000_0000, 0x7fff_ffff];
+        for case in 0..600 {
+            let mut mem = ram.clone();
+            let count = r.next() % 7;
+            let stride = r.pick(&[8u32, 0x14, 0x34]);
+            w32(&mut mem.bytes, BLOCK, count);
+            w32(&mut mem.bytes, BLOCK + 4, RECORDS);
+            let mut names: Vec<u32> = (0..count).map(|_| r.pick(&keys)).collect();
+            if r.next() % 2 == 0 {
+                names.sort_by_key(|&n| n as i32);
+            }
+            for (i, n) in names.iter().enumerate() {
+                w32(&mut mem.bytes, RECORDS + stride * i as u32, *n);
+            }
+            let key = r.pick(&keys);
+            let mut lifted_mem = mem.clone();
+            let cpu = lifted_call(0x001d_d560, &mut lifted_mem, &[BLOCK, key, stride], |_| {});
+            assert_eq!(cpu.gpr[4], STACK + 0x10, "ret 0xc");
+            let mut guest = FakeGuest::new();
+            guest.put(0, &mem.bytes);
+            let got = find_record(&guest, BLOCK, key, stride).expect("ours");
+            assert_eq!(got, cpu.gpr[0], "case {case}: {names:x?} key {key:#x} stride {stride:#x}");
+        }
+    }
+
+    #[test]
+    fn lookup_graph_clip_matches_lifted() {
+        let Some(ram) = image_ram() else {
+            eprintln!("SKIPPED lookup_graph_clip_matches_lifted: no XBE (set H2_XBE)");
+            return;
+        };
+        let mut r = Xs(0x1357_9bdf);
+        let (mut found, mut preloads, mut requests) = (0, 0, 0);
+        for case in 0..900 {
+            let mem = world(&ram, &mut r);
+            let (block, entry_at) =
+                if r.next() % 2 == 0 { (Block::Overlay, 0x001d_bc80) } else { (Block::Action, 0x001d_b170) };
+            let name = r.pick(&[CLIPS[0], CLIPS[1], CLIPS[2], 0x0b00_0009]);
+            let mode = r.pick(&[MODES[0], MODES[1], MODES[2], 0x1234]);
+            let seat = r.pick(&[CLASSES[0], CLASSES[1], CLASSES[2], 0x1234, u32::MAX]);
+            let weapon = r.pick(&[TYPES[0], TYPES[1], TYPES[2], 0x1234]);
+            let shown = [0, OUT + 0x10, OUT + 0x14].map(|a| if r.next() % 4 == 0 { 0 } else { a });
+            let why = format!(
+                "case {case}: {block:?} {name:#x} mode {mode:#x} seat {seat:#x} weapon {weapon:#x} shown {shown:x?}"
+            );
+            let stubs = [(PRELOAD, 1), (REQUEST, 0)];
+            let (_, lmem, seen) = lifted(
+                entry_at,
+                &mem,
+                &[G[0], OUT, mode, seat, weapon, shown[0], shown[1], shown[2]],
+                &[(0, name)],
+                &stubs,
+                &quiet,
+            );
+            let (run, calls) = native(
+                &mem,
+                STACK + 0x64,
+                &|cx| {
+                    Box::pin(async move {
+                        let q = Lookup { graph: G[0], result: OUT, mode, seat, weapon, shown };
+                        let clip = lookup_graph_clip(&cx, 0x40, block, name, q).await?;
+                        Ok(entry::Ret::new(clip, 0))
+                    })
+                },
+                &quiet,
+            );
+            let clip = run.result.expect("ours returned").eax;
+            assert_eq!(clip, lmem.read_u32(OUT).unwrap(), "{why}: the clip");
+            agree(&why, (&seen, &lmem), (&calls, &run.guest));
+            found += usize::from(clip >> 16 != 0xffff);
+            preloads += seen.iter().filter(|p| p.target == PRELOAD).count();
+            requests += seen.iter().filter(|p| p.target == REQUEST).count();
+        }
+        assert!(found > 50 && preloads > 100 && requests > 50, "found {found}, preloads {preloads}, requests {requests}");
+    }
+}
+
+// `1cd070` with `1c6470`, `1cb410`, `1c7300`, `e6800` and `1ccba0` inside
+// it, over a manager of random channels. The callees the port still calls
+// (`1cc3f0`, `1ccda0`, `1cccd0`, `1ce010`, `1ce180` and the preload) are
+// answered from the case's seed: the answers write what the real ones do
+// through their pointers (the clip, the out words, the flag).
+mod transition {
+    use super::callswap::*;
+    use super::events_world::{Xs, w16, w32};
+    use super::*;
+    use engine::animation_manager::{
+        FIND_OVERLAY, FIND_TRANSITION, Manager, REARM_OVERLAY, SELECT_ACTION, STATE_PREDICT, Transition,
+        channel_ready, channel_running, select_clip,
+    };
+    use engine::graph_clips::PRELOAD;
+    use engine::players_phases::Host;
+    use guest_layout::testing::FakeGuest;
+
+    const TAGS: u32 = 0x0078_2000;
+    const GRAPH: u32 = 0x0078_3000;
+    const ELEMENTS: u32 = 0x0078_4000;
+    const SLOTS: u32 = 0x0078_5000;
+    const STREAMS: u32 = 0x0078_8000;
+    const M: u32 = 0x0079_0000;
+    const SCRATCH: u32 = 0x0079_1000;
+    /// A graph's tag handle `0` is the graph; the manager words.
+    const WORDS: [u32; 4] = [0x0700_0001, 0x0700_0101, 0x0700_0201, u32::MAX];
+    /// Packed clips with no slot half: elements `0` to `3` and none.
+    const CLIPS: [u32; 6] = [u32::MAX, 0x0000_ffff, 0x0001_ffff, 0x0002_ffff, 0x0003_ffff, 0x0005_ffff];
+    const STUBS: [(u32, usize); 6] = [
+        (SELECT_ACTION, 6),
+        (FIND_TRANSITION, 4),
+        (FIND_OVERLAY, 5),
+        (REARM_OVERLAY, 0),
+        (STATE_PREDICT, 3),
+        (PRELOAD, 1),
+    ];
+
+    /// The tag table, a graph of six elements, the random streams and a
+    /// manager of three random channels.
+    fn world(ram: &FlatMemory, r: &mut Xs) -> FlatMemory {
+        let mut mem = ram.clone();
+        let b = &mut mem.bytes;
+        w32(b, 0x004e_3b44, TAGS);
+        w32(b, TAGS + 8, GRAPH);
+        w32(b, GRAPH + 0x30, ELEMENTS);
+        w32(b, GRAPH + 0x4c, 0);
+        w32(b, GRAPH + 0x50, SLOTS);
+        for i in 0..6u32 {
+            let e = ELEMENTS + 0x6c * i;
+            w16(b, e + 0x14, r.pick(&[0u16, 1, 10, 31, 0xfffd]));
+            b[(e + 0x18) as usize] = r.pick(&[0u8, 1, 2, 3]);
+            w32(b, e + 0x1c, r.pick(&[1.0f32, 0.5, 2.0]).to_bits());
+            w16(b, e + 0x30, if i == 3 { 1 } else { 0xffff });
+            w16(b, e + 0x32, 0xffff);
+        }
+        w32(b, 0x004e_7408, STREAMS);
+        w32(b, STREAMS, r.next());
+        w32(b, STREAMS + 4, r.next());
+        for base in [0u32, 0x20, 0x40] {
+            let c = M + base;
+            w32(b, c, r.pick(&[u32::MAX, 0, 0]));
+            w32(b, c + 4, r.pick(&[0xffffu32, 0, 1, 2, 3, 4]) << 16 | 0xffff);
+            w32(b, c + 8, r.next());
+            b[(c + 0x10) as usize] = r.pick(&[0u8, 1, 2]);
+            b[(c + 0x11) as usize] = r.pick(&[0u8, 1, 2, 3, 8, 9]);
+            w16(b, c + 0x12, r.pick(&[0u16, 1, 3, 0x2001]));
+            w32(b, c + 0x18, r.pick(&[1.0f32, 2.0, 0.0]).to_bits());
+            w32(b, c + 0x1c, r.pick(&[0.0f32, 3.5, 100.0, -2.0, 1e9, f32::NAN]).to_bits());
+        }
+        w32(b, M + 0x68, r.pick(&[0u32, 0, u32::MAX]));
+        b[(M + 0x6c) as usize] = r.pick(&[0u8, 1, 2, 0x10, 0x11, 3]);
+        b[(M + 0x6e) as usize] = r.pick(&[0u8, 1, 2, 3]);
+        for i in 0..4u32 {
+            w32(b, M + 0x70 + 4 * i, r.pick(&WORDS));
+        }
+        w32(b, M + 0x80, r.next());
+        mem
+    }
+
+    /// The answers of the declared callees, from the case's seed.
+    fn answer(seed: u32) -> impl Fn(&Probe) -> Reply {
+        move |p| {
+            let h = (seed ^ p.target.wrapping_mul(0x9e37_79b1)).wrapping_mul(2_654_435_761);
+            let pick = |salt: u32, of: &[u32]| of[(h.rotate_left(salt) >> 8) as usize % of.len()];
+            let flag = pick(3, &[0, 1, 1, 0xff]) as u8;
+            match p.target {
+                SELECT_ACTION => {
+                    let out = WORDS.map(|w| w ^ (h & 0x10));
+                    let mut writes = vec![(p.args[5], pick(5, &CLIPS).to_le_bytes().to_vec())];
+                    writes.push((p.reg(1), out.iter().flat_map(|w| w.to_le_bytes()).collect()));
+                    Reply { eax: pick(9, &[0, 1, 1, 1]), writes }
+                }
+                FIND_TRANSITION => Reply {
+                    eax: SCRATCH,
+                    writes: vec![
+                        (SCRATCH, pick(5, &CLIPS).to_le_bytes().to_vec()),
+                        (p.args[3], vec![flag]),
+                        (p.args[0], pick(11, &[0, 0x3f00_0000, 0x3f80_0000, 0x4000_0000]).to_le_bytes().to_vec()),
+                    ],
+                },
+                FIND_OVERLAY => Reply {
+                    eax: SCRATCH + 8,
+                    writes: vec![
+                        (SCRATCH + 8, pick(5, &CLIPS).to_le_bytes().to_vec()),
+                        (p.reg(3), vec![flag]),
+                        (p.args[4], pick(13, &WORDS).to_le_bytes().to_vec()),
+                    ],
+                },
+                REARM_OVERLAY | STATE_PREDICT | PRELOAD => Reply::eax(0),
+                other => panic!("unexpected call {other:#x}"),
+            }
+        }
+    }
+
+    fn fake(mem: &FlatMemory) -> FakeGuest {
+        let mut guest = FakeGuest::new();
+        guest.put(0, &mem.bytes);
+        guest
+    }
+
+    #[test]
+    fn install_matches_lifted() {
+        let Some(ram) = image_ram() else {
+            eprintln!("SKIPPED install_matches_lifted: no XBE (set H2_XBE)");
+            return;
+        };
+        let mut r = Xs(0x0bad_cafe);
+        let (mut installed, mut calls_seen) = (0, 0);
+        for case in 0..1200 {
+            let mem = world(&ram, &mut r);
+            let words = [r.pick(&WORDS), r.pick(&WORDS), r.pick(&WORDS), r.pick(&WORDS)];
+            let flags = r.next() & 0x7ff;
+            let setup = r.pick(&[0x3fu32, 0x103f, 0x203f, 0, 0x10, 0x4, 0x8, 0x1c]);
+            let seed = r.next();
+            let why = format!("case {case}: words {words:x?} flags {flags:#x} setup {setup:#x} seed {seed:#x}");
+            let answers = answer(seed);
+            let (cpu, lmem, seen) = lifted(
+                0x001c_d070,
+                &mem,
+                &[words[0], words[1], words[2], flags, setup],
+                &[(0, words[3]), (1, M)],
+                &STUBS,
+                &answers,
+            );
+            assert_eq!(cpu.gpr[4], STACK + 0x18, "ret 0x14: {why}");
+            // The frame of the port: `STACK` is the callee's entry `esp`
+            // (the entry's `esp` less the reserve, five arguments and the return word).
+            let (run, calls) = native(
+                &mem,
+                STACK + 0x58,
+                &|cx| {
+                    Box::pin(async move {
+                        let ok = Manager(M).install_transition(&cx, 0x40, Transition { words, flags, setup }).await?;
+                        Ok(entry::Ret::new(u32::from(ok), 0))
+                    })
+                },
+                &answers,
+            );
+            assert_eq!(run.result.expect("ours returned").eax, cpu.gpr[0] & 0xff, "answer: {why}");
+            agree(&why, (&seen, &lmem), (&calls, &run.guest));
+            installed += usize::from(cpu.gpr[0] & 0xff != 0);
+            calls_seen += seen.len();
+        }
+        assert!(installed > 200 && calls_seen > 1500, "installed {installed}, calls {calls_seen}");
+    }
+
+    #[test]
+    fn channel_ready_matches_lifted() {
+        let Some(ram) = image_ram() else {
+            eprintln!("SKIPPED channel_ready_matches_lifted: no XBE (set H2_XBE)");
+            return;
+        };
+        let mut r = Xs(0x5eed_0001);
+        for case in 0..300 {
+            let mem = world(&ram, &mut r);
+            let channel = M + r.pick(&[0u32, 0x20, 0x40]);
+            let why = format!("case {case}: channel {channel:#x}");
+            let (cpu, lmem, seen) = lifted(0x001c_7300, &mem, &[], &[(6, channel)], &STUBS, &answer(1));
+            let (run, calls) = native(
+                &mem,
+                STACK,
+                &|cx| {
+                    Box::pin(async move {
+                        let ready = channel_ready(&cx, 0x40, channel).await?;
+                        Ok(entry::Ret::new(u32::from(ready), 0))
+                    })
+                },
+                &answer(1),
+            );
+            assert_eq!(run.result.expect("ours returned").eax, cpu.gpr[0] & 0xff, "answer: {why}");
+            agree(&why, (&seen, &lmem), (&calls, &run.guest));
+        }
+    }
+
+    #[test]
+    fn channel_running_and_clear_match_lifted() {
+        let Some(ram) = image_ram() else {
+            eprintln!("SKIPPED channel_running_and_clear_match_lifted: no XBE (set H2_XBE)");
+            return;
+        };
+        let mut r = Xs(0x5eed_0002);
+        for case in 0..300 {
+            let mem = world(&ram, &mut r);
+            let channel = M + r.pick(&[0u32, 0x20, 0x40]);
+            // `e6800(eax channel)` answers the negation.
+            let mut lifted_mem = mem.clone();
+            let cpu = lifted_call(0x000e_6800, &mut lifted_mem, &[], |cpu| cpu.gpr[0] = channel);
+            let ours = channel_running(&fake(&mem), channel).expect("ours");
+            assert_eq!(u8::from(ours), 1 - (cpu.gpr[0] as u8), "case {case}: e6800 on {channel:#x}");
+            // `1ccba0(eax manager)`.
+            let mut lifted_mem = mem.clone();
+            lifted_call(0x001c_cba0, &mut lifted_mem, &[], |cpu| cpu.gpr[0] = M);
+            let (run, _) = native(
+                &mem,
+                STACK,
+                &|cx| {
+                    Box::pin(async move {
+                        cx.write(|m| Manager(M).clear_channels(m))?;
+                        Ok(entry::Ret::new(0, 0))
+                    })
+                },
+                &answer(1),
+            );
+            run.result.expect("ours returned");
+            agree(&format!("case {case}: 1ccba0"), (&[], &lifted_mem), (&[], &run.guest));
+        }
+    }
+
+    /// `1c6470(eax channel, ecx graph, edx flags; clip, name, b0, b1, b2)`.
+    #[test]
+    fn select_clip_matches_lifted() {
+        let Some(ram) = image_ram() else {
+            eprintln!("SKIPPED select_clip_matches_lifted: no XBE (set H2_XBE)");
+            return;
+        };
+        let mut r = Xs(0x5eed_0003);
+        let bytes = [0u32, 1, 0xff, 0x7f, 0x80, u32::MAX, 0x1234_5681];
+        for case in 0..400 {
+            let mem = world(&ram, &mut r);
+            let channel = M + r.pick(&[0u32, 0x20, 0x40]);
+            let graph = r.pick(&[0u32, u32::MAX, 5]);
+            let flags = r.pick(&[0x15u32, 0x3c0, 0x3f, 0x4000, 0xffff_ffff, 0]);
+            let clip = r.pick(&CLIPS);
+            let name = r.next();
+            let b = [r.pick(&bytes), r.pick(&bytes), r.pick(&bytes)];
+            let mut lifted_mem = mem.clone();
+            let cpu = lifted_call(0x001c_6470, &mut lifted_mem, &[clip, name, b[0], b[1], b[2]], |cpu| {
+                cpu.gpr[0] = channel;
+                cpu.gpr[1] = graph;
+                cpu.gpr[2] = flags;
+            });
+            let mut guest = fake(&mem);
+            let ok = select_clip(&mut guest, channel, graph, flags, clip, name, b).expect("ours");
+            let why = format!("case {case}: {channel:#x} graph {graph:#x} flags {flags:#x} clip {clip:#x} {b:x?}");
+            assert_eq!(u8::from(ok), cpu.gpr[0] as u8, "{why}");
+            agree(&why, (&[], &lifted_mem), (&[], &guest));
+        }
+    }
+
+    /// `1cb410(eax manager, ebx flags; channel, clip, name, b0, b1, b2)`, `ret 0x18`.
+    #[test]
+    fn setup_clip_matches_lifted() {
+        let Some(ram) = image_ram() else {
+            eprintln!("SKIPPED setup_clip_matches_lifted: no XBE (set H2_XBE)");
+            return;
+        };
+        let mut r = Xs(0x5eed_0004);
+        let bytes = [0u32, 1, 0xff, u32::MAX];
+        let mut set = 0;
+        for case in 0..600 {
+            let mem = world(&ram, &mut r);
+            let channel = M + r.pick(&[0u32, 0x20, 0x40]);
+            let flags = r.pick(&[0u32, 4, 8, 0x10, 0x14, 0x1c, 0x15, 0x3f, 0x317, 0x3c0]);
+            let clip = r.pick(&CLIPS);
+            let name = r.next();
+            let b = [r.pick(&bytes), r.pick(&bytes), r.pick(&bytes)];
+            let why = format!("case {case}: {channel:#x} flags {flags:#x} clip {clip:#x} name {name:#x} {b:x?}");
+            let (cpu, lmem, seen) = lifted(
+                0x001c_b410,
+                &mem,
+                &[channel, clip, name, b[0], b[1], b[2]],
+                &[(0, M), (3, flags)],
+                &STUBS,
+                &answer(3),
+            );
+            assert_eq!(cpu.gpr[4], STACK + 0x1c, "ret 0x18: {why}");
+            let (run, calls) = native(
+                &mem,
+                STACK,
+                &|cx| {
+                    Box::pin(async move {
+                        let ok = Manager(M).setup_clip(&cx, 0x40, flags, channel, clip, name, b).await?;
+                        Ok(entry::Ret::new(u32::from(ok), 0))
+                    })
+                },
+                &answer(3),
+            );
+            let got = run.result.expect("ours returned").eax;
+            assert_eq!(got, cpu.gpr[0] & 0xff, "answer: {why}");
+            agree(&why, (&seen, &lmem), (&calls, &run.guest));
+            set += got;
+        }
+        assert!(set > 50, "{set}");
+    }
+}

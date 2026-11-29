@@ -116,6 +116,12 @@ exact names and `any` through the mode, weapon class and weapon type
 blocks. After a match the lookup preloads the clip, then visits the
 requested and selected states in the local and inherited graphs.
 
+The transition install (`1cd070`, `animation_manager/transition.rs`) selects
+an action clip (`1cc3f0`), finds a transition (`1ccda0`) and an overlay
+(`1cccd0`), sets the clip up on a channel (`1cb410`) and predicts the state
+(`1ce180`). The select, find, overlay, rearm and predict steps are declared
+guest calls; the channel bookkeeping around them is typed.
+
 A request (`1236f0`) ages a resident entry or queues the resource. Get
 (`1237e0`) cancels a pending request, resolves or loads the entry and
 returns its data address.

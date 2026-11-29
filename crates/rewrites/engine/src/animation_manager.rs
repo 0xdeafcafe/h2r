@@ -1,13 +1,20 @@
 //! Shared channel and graph operations for unit and first-person animation.
 
-use guest_layout::entry::{EntryError, GuestCall};
+use guest_layout::entry::EntryError;
 use guest_layout::memory::{GuestMemory, MemFault};
 use guest_layout::points::TAG_ENTRIES;
 
 use crate::players_phases::{Host, blend};
 mod advance;
 mod dispatch;
+mod graph_lookup;
+mod transition;
 pub use dispatch::dispatch_events;
+pub use graph_lookup::{Block, Lookup, REQUEST_RESOURCE, find_record, lookup_graph_clip};
+pub use transition::{
+    FIND_OVERLAY, FIND_TRANSITION, REARM_OVERLAY, SELECT_ACTION, STATE_PREDICT, Transition, channel_ready,
+    channel_running, select_clip,
+};
 use advance::Advance;
 pub use advance::DISPATCH_EVENTS;
 
@@ -267,8 +274,6 @@ pub(crate) struct GraphBinding {
     pub graph: u32,
 }
 
-pub(crate) const LOOKUP_GRAPH_CLIP: u32 = 0x1dbc80;
-
 #[derive(Clone, Copy)]
 pub(crate) struct ClipQuery {
     pub name: u32,
@@ -283,26 +288,18 @@ struct GraphQuery {
 }
 
 impl GraphQuery {
+    /// `1dbc80`, Rust ([`graph_lookup`]).
     async fn resolve(self, cx: &impl Host, below: u32, result: u32) -> Result<ClipRef, EntryError> {
-        cx.call(
-            GuestCall::new(LOOKUP_GRAPH_CLIP)
-                .reserve(below)
-                .eax(self.clip.name)
-                .ecx(self.graph.table)
-                .edx(self.graph.graph)
-                .args([
-                    self.graph.graph,
-                    result,
-                    self.mode,
-                    self.clip.seat,
-                    self.clip.weapon,
-                    0,
-                    0,
-                    0,
-                ]),
-        )
-        .await?;
-        Ok(ClipRef(cx.read(|memory| memory.u32(result))?))
+        let lookup = Lookup {
+            graph: self.graph.graph,
+            result,
+            mode: self.mode,
+            seat: self.clip.seat,
+            weapon: self.clip.weapon,
+            shown: [0; 3],
+        };
+        let clip = lookup_graph_clip(cx, below, Block::Overlay, self.clip.name, lookup).await?;
+        Ok(ClipRef(clip))
     }
 }
 
@@ -332,14 +329,16 @@ impl From<[u32; 5]> for Update {
 pub const BEGIN_BLEND: u32 = 0x1cb5f0;
 pub const BLEND_FLAGS: u32 = 0x1cb680;
 
-pub(crate) const INSTALL_TRANSITION: u32 = 0x1cd070;
-
 /// Every function the manager and channel operations still call as a guest
 /// call. Their callers' lists leave these out.
 pub const GUEST_CALLS: &[u32] = &[
     PRELOAD,
-    LOOKUP_GRAPH_CLIP,
-    INSTALL_TRANSITION,
+    REQUEST_RESOURCE,
+    SELECT_ACTION,
+    FIND_TRANSITION,
+    FIND_OVERLAY,
+    REARM_OVERLAY,
+    STATE_PREDICT,
 ];
 
 impl Manager {
@@ -405,7 +404,7 @@ impl Manager {
         graph: u32,
     ) -> Result<(), EntryError> {
         let at = |off: u32| self.0.wrapping_add(off);
-        let one = cx.write(|memory| -> Result<u32, MemFault> {
+        cx.write(|memory| -> Result<(), MemFault> {
             memory.set_u8(at(0x6c), memory.u8(at(0x6c))? & !2)?;
             for off in [0x70, 0x7c, 0x74, 0x78] {
                 memory.set_u32(at(off), u32::MAX)?;
@@ -415,21 +414,17 @@ impl Manager {
             for offset in [0, 0x20, 0x40] {
                 Channel(at(offset)).reset_at_speed(memory, speed)?;
             }
-            Ok(speed)
+            Ok(())
         })?;
         const DEFAULT_MODE: u32 = 0x0700_0001;
-        cx.call(
-            GuestCall::new(INSTALL_TRANSITION)
-                .reserve(below + 12)
-                .eax(DEFAULT_MODE)
-                .ecx(self.0)
-                .edx(u32::MAX)
-                .ebx(0)
-                .esi(self.0)
-                .edi(graph)
-                .xmm0(0)
-                .xmm1(u128::from(one))
-                .args([DEFAULT_MODE, DEFAULT_MODE, DEFAULT_MODE, 0x317, 0x3f]),
+        self.install_transition(
+            cx,
+            below.wrapping_add(12),
+            Transition {
+                words: [DEFAULT_MODE; 4],
+                flags: 0x317,
+                setup: 0x3f,
+            },
         )
         .await?;
         cx.write(|memory| -> Result<(), MemFault> {

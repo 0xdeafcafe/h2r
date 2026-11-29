@@ -34,7 +34,7 @@ use sim_world::{Access, StoreId, StoreSet, Tick};
 use super::store::{View, ViewMut};
 use super::{BLOCK, FIRST_PERSON, Host, USER_SIZE, events, finish, pose, slot};
 use crate::animation_manager::{
-    INSTALL_TRANSITION, LOOKUP_GRAPH_CLIP, PRELOAD,
+    FIND_OVERLAY, FIND_TRANSITION, PRELOAD, REARM_OVERLAY, REQUEST_RESOURCE, SELECT_ACTION, STATE_PREDICT,
 };
 use crate::sim_tick::{Callee, Callouts, GUEST_RESERVE, RowFuture, WorldRow};
 
@@ -63,8 +63,12 @@ const fn callee(entry: u32, name: &'static str) -> Callee {
 pub const CALLEES: &[Callee] = &[
     callee(events::STATE_START, "fp_state_entry_start"),
     callee(events::DATUM_DELETE, "fp_state_link_delete"),
-    callee(INSTALL_TRANSITION, "fp_install_transition"),
-    callee(LOOKUP_GRAPH_CLIP, "fp_graph_clip_lookup"),
+    callee(SELECT_ACTION, "fp_select_action"),
+    callee(FIND_TRANSITION, "fp_find_transition"),
+    callee(FIND_OVERLAY, "fp_find_overlay"),
+    callee(REARM_OVERLAY, "fp_rearm_overlay"),
+    callee(STATE_PREDICT, "fp_state_predict"),
+    callee(REQUEST_RESOURCE, "fp_request_resource"),
     callee(PRELOAD, "fp_preload_clip"),
     callee(slot::SOUND_START, "fp_sound_start"),
     callee(events::SOUND_STOP, "fp_sound_stop"),
