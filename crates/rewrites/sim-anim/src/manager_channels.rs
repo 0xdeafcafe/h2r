@@ -90,7 +90,7 @@ impl EventEndpoints {
     }
 
     pub fn before_end(self, end_vs_frame: u32) -> bool {
-        end_vs_frame & 1 == 0 && (self == Self::IncludeEnd || end_vs_frame != 0)
+        end_vs_frame & 1 == 0 && (self == Self::IncludeEnd || end_vs_frame == 0)
     }
 }
 

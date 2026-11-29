@@ -53,7 +53,7 @@ impl Rng {
     fn below(&mut self, n: u32) -> u32 {
         self.next() % n
     }
-    fn pick(&mut self, of: &[u32]) -> u32 {
+    fn pick<T: Copy>(&mut self, of: &[T]) -> T {
         of[self.below(of.len() as u32) as usize]
     }
     fn float(&mut self) -> u32 {

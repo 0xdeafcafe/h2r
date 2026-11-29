@@ -600,7 +600,7 @@ fn check_event(c: &mut CpuAbi, g: &mut Bus<'_>, record: u32, frame_in_edx: bool)
         return Ok(());
     }
     let hi = comiss(c, low32(c, 2), low32(c, 1))?;
-    if (hi & 1) != 0 || (!include_end && hi != 0) {
+    if !endpoints.before_end(hi) {
         return Ok(());
     }
     c.ecx = byte(c.ecx, g.u8(record)?);
