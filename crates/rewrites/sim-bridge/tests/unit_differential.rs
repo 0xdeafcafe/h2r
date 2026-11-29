@@ -954,9 +954,9 @@ mod biped {
         }
     }
 
-    /// The look update `de190`: the gate (`10f820`) runs lifted on one side and
-    /// typed on the other; the markers, the clamp and the
-    /// basis are stubs that write what the real callees write.
+    /// The look update `de190`: the gate (`10f820`) and the basis (`de080`) run
+    /// lifted on one side and typed on the other; the markers and the clamp
+    /// are stubs that write what the real callees write.
     mod look {
         use super::*;
 
@@ -974,7 +974,6 @@ mod biped {
                 // call's answer, so no register is compared.
                 Callee { target: marker, args: 3, regs: &[], masks: &[], reads: &[] },
                 Callee { target: clamp, args: 2, regs: &[EAX], masks: &[(0, 0)], reads: &[(Src::Arg(0), 3)] },
-                Callee { target: 0xde080, args: 0, regs: &[ESI], masks: &[], reads: &[(Src::Reg(EDX), 3)] },
             ]
         }
 
@@ -994,14 +993,6 @@ mod biped {
                     t if t == clamp => {
                         for i in 0..3 {
                             ram.put(s.args[0] + 4 * i, r.float());
-                        }
-                        0
-                    }
-                    0xde080 => {
-                        for p in [s.regs[ECX], s.regs[EDI]] {
-                            for i in 0..3 {
-                                ram.put(p + 4 * i, r.float());
-                            }
                         }
                         0
                     }
@@ -1026,6 +1017,9 @@ mod biped {
                 for i in 0..3 {
                     put(&mut mem, b + MATRICES + 0x28 + 4 * i, r.float());
                     put(&mut mem, b + 0x168 + 4 * i, r.float());
+                    // The basis `de080` is typed on both sides: its node
+                    // vector (`+7c`) is dressed, short ones included.
+                    put(&mut mem, b + 0x7c + 4 * i, { let extra = r.float(); r.pick(&[extra, extra, 0.0f32.to_bits(), 1.0e-6f32.to_bits(), f32::NAN.to_bits()]) });
                     put(&mut mem, b + 0x3cc + 4 * i, { let extra = r.float(); r.pick(&[extra, 0.0f32.to_bits(), f32::NAN.to_bits()]) });
                 }
                 put8(&mut mem, b + 0x3c8, &[r.pick(&[0, 1, 1, 1]) as u8]);
@@ -1107,11 +1101,12 @@ mod biped {
             let clamp = points::UNIT_CLAMP_DIRECTION.base;
             vec![
                 // The timer update.
-                c(0xe5930, 0, &[EAX], &[], &[]),
+                c(0x1e54d0, 1, &[EDI], &[], &[]),
                 c(0x10f430, 7, &[EAX], &[], &[]),
                 c(0xbfa40, 1, &[EAX], &[], &[]),
                 // The action request, the fall update and the animation state.
-                c(0xe6900, 0, &[EAX], &[], &[(Src::Reg(EDI), 8)]),
+                // Every action descriptor names this handler (`dress`).
+                c(0x001c_9500, 2, &[], &[(1, 0)], &[(Src::Arg(1), 8)]),
                 c(0xba1d0, 1, &[EAX], &[], &[]),
                 c(0xe4d90, 3, &[EDX], &[], &[]),
                 // The look update.
@@ -1121,7 +1116,6 @@ mod biped {
                 // update's own differential).
                 c(marker, 3, &[], &[], &[]),
                 c(clamp, 2, &[EAX], &[(0, 0)], &[(Src::Arg(0), 3)]),
-                c(0xde080, 0, &[ESI], &[], &[(Src::Reg(EDX), 3)]),
                 // What the update itself still calls. The records and out
                 // blocks are frames: their pointers are not compared.
                 c(0xe3380, 1, &[], &[], &[]),
@@ -1170,14 +1164,6 @@ mod biped {
                     t if t == clamp => {
                         for i in 0..3 {
                             ram.put(s.args[0] + 4 * i, r.float());
-                        }
-                        0
-                    }
-                    0xde080 => {
-                        for p in [s.regs[ECX], s.regs[EDI]] {
-                            for i in 0..3 {
-                                ram.put(p + 4 * i, r.float());
-                            }
                         }
                         0
                     }
@@ -1243,6 +1229,19 @@ mod biped {
             put(mem, b + BLOCK, r.pick(&[NONE, 5, 5]));
             put8(mem, b + BLOCK + 6, &(r.pick(&[0xffff, 3]) as u16).to_le_bytes());
             put(mem, b + BLOCK + 0x1c, r.pick(&[0.0f32.to_bits(), (-0.0f32).to_bits(), 1.0f32.to_bits(), f32::NAN.to_bits()]));
+            // The action requests (`e6900`): every descriptor names one
+            // handler, and the actor 7 has a log (or none) for the answers.
+            for k in 0..0x3cu32 {
+                put(mem, 0x0046_77c8 + 4 * k, 0x0063_2000 + 16 * k);
+                put(mem, 0x0063_2000 + 16 * k, 0x001c_9500);
+            }
+            put(mem, 0x004e_8c24, 0x0063_0800);
+            put(mem, 0x0051_e9c0, 0x0063_3000);
+            put8(mem, 0x0063_0800 + 0x44 + 7 * 0x21c + 0x28, &(r.pick(&[0, 1, 0xffff, 0xfffe]) as u16).to_le_bytes());
+            for w in 0..0x200u32 {
+                let any = r.next();
+                put(mem, 0x0063_3000 - 0x400 + 4 * w, r.pick(&[0, 3, 0xffff_fff0, any]));
+            }
             // The look: the gate word, the matrices and the aim history.
             put(mem, b + 0x13c, r.pick(&[NONE, 7, 7, 7]));
             put8(mem, b + 0x116, &(MATRICES as u16).to_le_bytes());
@@ -1250,6 +1249,7 @@ mod biped {
             for i in 0..3 {
                 put(mem, b + MATRICES + 0x28 + 4 * i, r.float());
                 put(mem, b + 0x168 + 4 * i, r.float());
+                put(mem, b + 0x7c + 4 * i, { let extra = r.float(); r.pick(&[extra, extra, 0.0f32.to_bits(), 1.0e-6f32.to_bits(), f32::NAN.to_bits()]) });
                 put(mem, b + 0x3cc + 4 * i, { let extra = r.float(); r.pick(&[extra, 0.0f32.to_bits(), f32::NAN.to_bits()]) });
             }
             put8(mem, b + 0x3c8, &[r.pick(&[0, 1, 1, 1]) as u8]);

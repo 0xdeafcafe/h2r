@@ -33,7 +33,6 @@
 //! | `e4d90` | `edx` 2, stack: object, kind, float | |
 //! | the marker transforms | `eax` body, `ebx` `&buffer`, `cl` 0, `esi` matrices, stack: object, name, 1 | `ax`; the buffer |
 //! | `cba50` | `eax` object, stack: `&aim`, 0 | the aim |
-//! | `de080` | `esi` node, `edx` `&aim`, `ecx` `&A`, `edi` `&B` | the frames |
 //! | `25aad0` | `eax` actor, `edx` actors' data, `ecx` `&rate`, stack: `&rate` | the rate |
 //! | `e4770` | `edi` object, `esi` body, stack: object | `al` |
 //! | `badc0` | `eax` contact, stack: -1 | `eax` |
@@ -107,7 +106,6 @@ const ENTER_STATE: u32 = 0x001e_54d0;
 const TIMER_NOTICE: u32 = 0x0010_f430;
 const TIMER_UNWAKE: u32 = 0x000b_fa40;
 const FALL_IMPACT: u32 = 0x000e_4d90;
-const LOOK_BASIS: u32 = 0x000d_e080;
 const CROUCH_RATE: u32 = 0x0025_aad0;
 const SUPPORT_VELOCITY: u32 = 0x0010_9e00;
 const ACTOR_JUMP: u32 = 0x001f_5560;
@@ -366,17 +364,6 @@ impl BipedHost for BipedCalls {
         self.go("biped look clamp cba50", g).await;
         [self.read32(s.at(0)), self.read32(s.at(4)), self.read32(s.at(8))]
     }
-    async fn look_basis(&mut self, node: u32, aim: [u32; 3]) -> ([u32; 2], [u32; 2]) {
-        let s = self.scratch(0x30);
-        let mut bytes = [0u8; 0x30];
-        for (i, w) in aim.iter().enumerate() {
-            bytes[4 * i..4 * i + 4].copy_from_slice(&w.to_le_bytes());
-        }
-        self.put(s.at(0), &bytes);
-        let g = s.below(GuestCall::new(LOOK_BASIS).esi(node).edx(s.at(0)).ecx(s.at(0x10)).edi(s.at(0x20)));
-        self.go("biped look basis de080", g).await;
-        ([self.read32(s.at(0x10)), self.read32(s.at(0x14))], [self.read32(s.at(0x20)), self.read32(s.at(0x24))])
-    }
     async fn crouch_rate(&mut self, actor: u32, actors: u32, rate: u32) -> u32 {
         let s = self.scratch(4);
         self.put(s.at(0), &rate.to_le_bytes());
@@ -612,7 +599,6 @@ const CALLS: &[u32] = &[
     TIMER_UNWAKE,
     FALL_IMPACT,
     points::OBJECT_ROOT_VELOCITY.base,
-    LOOK_BASIS,
     points::SIM_MARKER_TRANSFORMS.base,
     points::UNIT_CLAMP_DIRECTION.base,
     CROUCH_RATE,

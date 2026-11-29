@@ -126,10 +126,6 @@ pub trait BipedHost {
     /// `cba50` (`UNIT_CLAMP_DIRECTION`): `eax` the object, stack: `&aim`
     /// (three words, clamped in place), 0.
     async fn look_clamp(&mut self, object: u32, aim: [u32; 3]) -> [u32; 3];
-    /// `de080`: `esi` the body's `+7c`, `edx` `&aim`, `ecx` and `edi` two
-    /// three-word frames it fills; the first two words of each.
-    async fn look_basis(&mut self, node: u32, aim: [u32; 3]) -> ([u32; 2], [u32; 2]);
-
     /// `25aad0`: `eax` the actor, `edx` the actors' data, `ecx` `&rate`,
     /// stack: `&rate`; the rate (a float) it left there.
     async fn crouch_rate(&mut self, actor: u32, actors: u32, rate: u32) -> u32;
@@ -342,9 +338,6 @@ pub(crate) mod fake {
         }
         async fn look_clamp(&mut self, _: u32, aim: [u32; 3]) -> [u32; 3] {
             aim
-        }
-        async fn look_basis(&mut self, _: u32, _: [u32; 3]) -> ([u32; 2], [u32; 2]) {
-            ([0; 2], [0; 2])
         }
         async fn crouch_rate(&mut self, _: u32, _: u32, rate: u32) -> u32 {
             rate
