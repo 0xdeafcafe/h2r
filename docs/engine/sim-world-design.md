@@ -22,6 +22,12 @@ machine.
 | `World::save` is the only save format | "Save and hash" |
 | 30 Hz, with the rate a parameter | "The tick rate" |
 | Recognisably Blam, clear data flow, typed Rust-owned state, no new features | the store table keeps retail's arrays, handles and order |
+| The Havok heap stays a byte store for good: its addresses are state | "Stores": physics is the one untyped store |
+| First-person, HUD and screen-shake state stay in the sim (saved and hashed); none of it may hold a screen-space value, so the World never depends on resolution or aspect | S1: each field is checked; a screen-space value moves to `Seats` |
+| The rules VM replaces the retail game engine (row 6); the retail engine path is deleted, not ported | G2 |
+| Lockstep and actor-net input (`TickInput`) replace the retail update record; the record is not ported | P3 |
+| AI comes last, after scripts | A1.. |
+| Only 30 Hz until every system is rate-clean | "The tick rate" |
 
 This reverses the state rule of [sim-rewrite.md](sim-rewrite.md) section 2
 ("guest memory holds the complete persistent sim state"): that rule holds
