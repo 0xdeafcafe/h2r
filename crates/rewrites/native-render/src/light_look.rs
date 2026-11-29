@@ -487,6 +487,7 @@ fn compile(
         input_fetch: fetch,
         w_buffer: true,
         shadow: [None; 4],
+        view: crate::program::ViewGiven::game_view("lights"),
     })?;
     crate::program::pixel_parity(&t.def, &look.stage_states, t.dims.map(|d| d.is_some()))?;
     // The frame is uploaded before the material binds its constants. Our
@@ -986,6 +987,33 @@ pub(crate) mod tests {
             pixel_shader: def.to_bytes(),
             ..light_look(&m, DIFFUSE_LAYER, 1).unwrap()
         }
+    }
+
+    /// A light draws in the game view, which gives all of `c[0..17]`:
+    /// the window mapping compiles, and a relative read based in the
+    /// view's block panics at load, named.
+    #[test]
+    #[should_panic(
+        expected = "lights: vertex program reads c[a0.x + 2], inside the view's constants"
+    )]
+    fn a_light_program_is_given_the_game_views_registers() {
+        use shaders::vsh::encode::{Inst, Operand as O, program};
+        use shaders::vsh::{MacOp, OutReg};
+        let reads = |src: O| {
+            program(&[
+                Inst::mac(MacOp::Dp4, Some(O::v(0)), Some(src), None).to_out(
+                    false,
+                    OutReg::Pos,
+                    0xf,
+                ),
+                Inst::mac(MacOp::Mov, Some(O::v(1)), None, None).to_out(false, OutReg::T(0), 0xf),
+            ])
+        };
+        for c in [4, 8, 9, 10] {
+            // Refusals for other reasons are not this check's.
+            let _ = compile_light(&sphere_look(), &reads(O::c(c)));
+        }
+        let _ = compile_light(&sphere_look(), &reads(O::c_rel(2)));
     }
 
     #[test]

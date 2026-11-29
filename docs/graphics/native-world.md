@@ -347,16 +347,18 @@ and these constants (hardware numbering, D3D register + 96):
 
 | Constants | What | Set by | For the native pass |
 |---|---|---|---|
-| `c[0..3]` | view-projection rows (`dph` with `v0`) | per view, in one block upload | the device's values at the pass |
-| `c[4].w`, `c[5].w`, `c[6].w` | `1`, the scale that packs a unit vector into a colour (S: `0.5`, `n·s + s`), `2` | per view, `0x00012fa0` (one upload of `c[0..11]`) | `program::set_game_view_block`, constants of the upload |
-| `c[4..6].xyz` | nine floats from the view's context block at `0x004856c4` (`+0xc4`); `c[6]` is dotted with the tangent frame into `oD0` | per view | not given on a game view: a program reading one is refused and named (`program::GAME_VIEW_GIVEN`) |
-| `c[7]` | the camera's position, `w` `767.8125` | per view | `program::set_game_view_block` with the camera as drawn |
-| `c[8]`, `c[9]` | `(Ww/2 * Z, 0, 0, ((Ww+1)/2 + left) * Z + 1/32)` and `(0, -Hh/2 * Z, 0, ((Hh+1)/2 + top) * Z + 1/32)` for the viewport `Ww x Hh`, `Z` the depth scale `[0x004670c8]` | per view | not given: refused and named |
-| `c[10]`, `c[11]` | the viewport scale and offset (`oPos` fix-up); the `w` lanes are uploaded as 0 | per view | `model_view::view_inputs`; the `w` lanes 0 |
+| `c[0..3]` | view-projection rows (`dph` with `v0`) | per view, `0x00012fa0` (one upload of `c[0..11]`, `0x000132bb`) | `ViewInputs::from_camera`'s rows with the camera as drawn |
+| `c[4..6].xyz` | the view's basis: right `f × u`, up `(f × u) × f`, back `-f`, each normalised, from the camera's forward `f` and up `u` (the view-to-world matrix `0x0002fd90` builds, the view's `+0xc4`); `c[6]` is dotted with the tangent frame into `oD0` | per view | `program::view_basis`, in `0x0002fd90`'s order (single precision, the roots in double, a vector under 1e-4 left as it is) |
+| `c[4].w`, `c[5].w`, `c[6].w` | `1`, the scale that packs a unit vector into a colour (S: `0.5`, `n·s + s`), `2` | per view | `program::game_view_block` |
+| `c[7]` | the camera's position, `w` `767.8125` | per view | `program::game_view_block` with the camera as drawn |
+| `c[8]`, `c[9]` | `(W/2·Z, 0, 0, ((W+1)/2 + left)·Z + 1/32)` and `(0, -H/2·Z, 0, ((H+1)/2 + top)·Z + 1/32)` for the viewport `W x H` at `left, top` (the camera record's `+0x30`) | per view | `program::viewport_constants` |
+| `c[10]`, `c[11]` | the viewport scale and offset (`oPos` fix-up): `(W/2·Z, -H/2·Z, 16777215, 0)` and `((W/2 + left)·Z + 0.5, (H/2 + top)·Z + 0.5, 0, 0)` | per view | `program::viewport_constants`, also `model_view::view_inputs` |
 | `c[12..17]` | the fog ramps: near (`c[12]`) and far (`c[16]`) view-depth ramps, a plane and copied fog words, from the view's fog block (`0x0048574c`) and the camera | per view, `0x00025a10` (upload `0x00025c75`) | `frame_scene::ViewFog::constants` with the camera as drawn (`frame_graph::view_inputs`); the registers are in [native-decals-research.md](native-decals-research.md#geometry-and-programs) |
 | `c[18..20]` | stage 0..2 texture-coordinate scale (xy) and offset (zw) | the instance (`0x00018e80`) | `tags::material`'s instance constants |
 | `c[50..52]` | model transform rows | `0x0004d830` from the render record's matrix, skipped for clusters (`[record+8] == -1`) | identity for clusters; for a placement (rigid program) its rows per draw, `world::model_rows` |
 | `c[170..172]` | position and texcoord decompression (scale, offset) | `0x0001cdd0`; `0x0004d7c0` passes no compression for the BSP (record `+4` is `-1`), so the default upload (`0x0001cf29`, scale 1, offset 0) | `c[170]` all 1, `c[171]` 0, `c[172]` `(1, 1, 0, 0)`: BSP vertices are uncompressed |
+
+`Z` is `[0x004670c8]` clamped to `[1/16, 1]` when the view's byte `+7` is set and `[0x005093fc]` is 0, else 1. The word is 1.0 in the image and nothing writes it but the script globals' table (its one data reference, `0x00472160`), so `Z` is 1. View kind 2 (a 128-texel square, `Z` 1, no `1/32`) is not a game view. `frame_graph::view_inputs` sets `c[4..11]` with `program::set_game_view_block`, so a game view gives every component of `c[0..17]` (`program::GAME_VIEW_GIVEN`).
 
 **Without a game.** The editor has no device, so `program::ViewInputs::from_camera` builds the per-view block from a camera:
 
@@ -364,7 +366,17 @@ and these constants (hardware numbering, D3D register + 96):
 - `c[5].w` is 0.5, and `c[10]` and `c[11]` hold the guest viewport (x, y, z).
 - The clip range is the game's `[near / far, 1] · zs`.
 
-The other registers and components (`c[4]`, `c[5].xyz`, `c[6]`, `c[7..9]`, the `w` of `c[10]` and `c[11]`) are not given on a camera alone (`program::CAMERA_GIVEN`). A game view gives more (`program::GAME_VIEW_GIVEN`): the `w` lanes of `c[4]`, `c[6]`, `c[7]`, `c[10]`, `c[11]`, `c[7].xyz` from the camera, and the fog ramps at `c[12..17]` from the view's fog block, which a camera alone does not have; the editor gets none of these. `c[4..6].xyz`, `c[8]` and `c[9]` are given to neither. The editor loads the layers with that mask (`layers_load::load_with`). A pass whose vertex program reads a component outside it, by any lane of a swizzle or by a relative read based in the block, is refused and named with the register (`program::ungiven_view_read`), never drawn with zeros.
+The other registers and components (`c[4]`, `c[5].xyz`, `c[6]`, `c[7..9]`, the `w` of `c[10]` and `c[11]`) are not given on a camera alone (`program::CAMERA_GIVEN`). The editor loads the layers with that mask (`layers_load::load_with`) and refuses a pass whose vertex program reads a component outside it, by any lane of a swizzle or by a relative read based in the block, named with the register (`program::ungiven_view_read`).
+
+**What each stage is given.** Every stage that translates a vertex program states the view mask it draws with (`program::PassParts::view`, a `program::ViewGiven`). A program reading a component outside it panics at load, naming the stage and the component (`ViewGiven::check`), never drawing from a zero:
+
+| Stage | Mask |
+|---|---|
+| material passes (world, layers, fog, water), decorators, objects (and the first person and the ocean), lights, shadow receivers | `GAME_VIEW_GIVEN`: all of `c[0..17]` |
+| shadow casters | `SHADOW_CASTER_GIVEN`: the game view's, but not `c[8]`, `c[9]` or the `z` lanes of `c[10]`, `c[11]` (the caster view puts the map's viewport in `c[10..11].xy`) |
+| screen passes | `SCREEN_GIVEN`: nothing |
+
+The decals stage checks engine vertex shader 3 against `GAME_VIEW_GIVEN` itself (`native_decals_glue`). The particle stage draws with its own WGSL, so no engine program reads the view there.
 
 **Where `v5` and `v6` come from** depends on the render record (`0x004ba138 + 0x20·i`). `0x0002cbf0` packs its `+0xc` as bits 0..3 an argument, 4..8 an index into the `0x24`-byte table at `0x004c152c` (`0x1f` none), 9..17 the cluster index, 18..28 a placement index. Record `+0` bit 12 says which (the structure draw's choice at `0x0004d18b`). The cluster records (`0x00133390`) pass `-1` for the placement, so bits 18..28 are `0x7ff`. The structure draw's layer-3 part (`0x0004d285`..`0x0004d420`) then reads:
 
@@ -378,7 +390,15 @@ In the per-vertex implementation, the classification can declare baked colour (s
 
 A cluster reads its section's own `lightmap_texcoords`. A definition has no `1f` of its own, so a placement reads its run of the bucket (`load::instance_run`, `load::bucket_slice`), and the lighting vectors (`30`) the same way (S: the bucket's `30` stream is indexed like its `1f`).
 
-**Per-view constants.** `c[0..17]` are the same for every draw of a view, and nothing in layer 3 writes them per draw (the per-draw uploads found are `c[18..]`, `c[21]`, `c[22]`, `c[24]`, `c[25]`, `c[31]`, `c[50..52]`, `c[170..172]`, `c[174]`). The native pass reads them from the device's constant state when the pass is issued, after the drain, so the view's own upload is in. That is exact by construction, with no camera maths of ours to keep in step with the game's.
+**Per-view constants.** `c[0..17]` are the same for every draw of a view. Every call of the constant uploads (`0x003f7330`, `0x003f7230`, `0x003f7410`, `0x003f71d0`, `0x003f7280`) starts at `c[18]` or above but three:
+
+| Upload | Registers | What |
+|---|---|---|
+| `0x000132bb` in `0x00012fa0`, `0x00025c75` in `0x00025a10` | `c[0..11]`, `c[12..17]` | the view setup's own |
+| `0x00012f88` in `0x00012d50` | `c[0..3]` | the depth toggle (bit 11, the first person's arms and weapon), modelled by the object stage (`object_program_gpu::with_aux_depth`, [framescene-slice-3.md](framescene-slice-3.md)) |
+| `0x00025d29`, `0x00025d40` in `0x00025ca0`; `0x00175056` in `0x00174f80` | `c[15]` | around a particle system's draw: `w` 0 for a system whose cluster's fog plane is not the camera's (`0x0016e210`), then restored. The particle stage's WGSL reads no `c[]` |
+
+So no later upload of a view's draws writes `c[4..11]`, and `c[4].w`, `c[6].w` and `c[7]` stay as the view setup left them.
 
 **The pixel side** is the implementation's final pixel shader definition (variants built, instance colours patched), translated by `shaders::psh`. For `lightmap_tex_detail` it combines base (stage 0) and detail (stage 1, `x2`), the bump map (stage 2) dotted with the tangent-space lighting vector (`v1`) and view vector (`v0`), and the lightmap (stage 3). Its `c0` constants of the specular stages (4 and 5) are marked engine-driven (`h2 shader` prints "engine constants", mask `0x30`). Code (`h2 disasm`, the 03a pass's bindings read off the disc) traces them:
 
