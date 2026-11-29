@@ -15,6 +15,7 @@ fn guest(mode: u32, machine: u8) -> FakeGuest {
     let mut g = FakeGuest::new();
     g.map(STACK - 0x8000, 0x10000)
         .map(0x004e_0000, 0x10000)
+        .map(0x0050_2000, 0x1000)
         .map(0x0051_0000, 0x1000)
         .map(0x0054_7000, 0x1000);
     g.map(ARRAY, 0x100)
