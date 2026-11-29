@@ -24,8 +24,8 @@
 //!    `0x2ba3a0`; a definition with `+0x16` bit 0 whose pass expired a
 //!    particle clears the system's bit 3.
 //!
-//! Every float is one binary32 operation rounded to nearest, as the game's
-//! SSE code runs under MXCSR `0x1f80`; a comparison is the ordered `comiss`
+//! Every float is one binary32 operation on the `simd` model under MXCSR
+//! `0x1f80` ([`MXCSR`]), destination operand first, so a NaN keeps its payload; a comparison is the ordered `comiss`
 //! the branch reads. The callbacks see a copy of the particle and cannot
 //! reach the table, so a death effect cannot move the pool under the walk.
 
@@ -90,6 +90,30 @@ pub fn truncate(x: f32) -> i32 {
     if x.is_nan() || x >= 2_147_483_648.0 || x < -2_147_483_648.0 { i32::MIN } else { x as i32 }
 }
 
+/// MXCSR the game runs with: round to nearest, every exception masked, no
+/// flush to zero.
+pub const MXCSR: u32 = 0x1f80;
+
+/// One SSE scalar op, `dest op src`, on the `simd` model: a NaN keeps the
+/// payload retail's destination-first operand order gives it.
+fn ss(op: fn(&mut u32, u128, u32) -> Result<u128, simd::Xm>, dest: f32, src: f32) -> f32 {
+    let mut m = MXCSR;
+    let out = op(&mut m, u128::from(dest.to_bits()), src.to_bits()).unwrap_or_else(|_| panic!("particles: an SSE exception under MXCSR {MXCSR:#x}"));
+    f32::from_bits(out as u32)
+}
+
+pub fn mulss(dest: f32, src: f32) -> f32 {
+    ss(simd::mulss, dest, src)
+}
+
+pub fn addss(dest: f32, src: f32) -> f32 {
+    ss(simd::addss, dest, src)
+}
+
+pub fn subss(dest: f32, src: f32) -> f32 {
+    ss(simd::subss, dest, src)
+}
+
 /// `comiss a, b` then `ja`: `a` above `b`, ordered.
 fn above(a: f32, b: f32) -> bool {
     a > b
@@ -111,7 +135,7 @@ pub fn include_in_bounds(bounds: &mut [f32; 6], p: [f32; 3]) {
 /// The age step: `rate * dt + age`, then the wrap or the expiry.
 /// Returns whether the particle expired.
 fn age(p: &mut Particle, call: &Call, flags: u16, emission_ok: bool) -> bool {
-    let next = p.rate * call.dt + p.age;
+    let next = addss(mulss(p.rate, call.dt), p.age);
     p.age = next;
     if !above(next, LIFE_END) {
         return false;
@@ -119,7 +143,7 @@ fn age(p: &mut Particle, call: &Call, flags: u16, emission_ok: bool) -> bool {
     let wrap = (flags & system_flag::WRAP != 0 && flags & system_flag::LOOPS != 0)
         || (call.wrap_on_emission && emission_ok);
     if wrap {
-        p.age = next - truncate(next) as f32;
+        p.age = subss(next, truncate(next) as f32);
         false
     } else {
         p.flags |= flag::EXPIRED;
@@ -129,7 +153,7 @@ fn age(p: &mut Particle, call: &Call, flags: u16, emission_ok: bool) -> bool {
 
 fn speed_squared(v: [f32; 3]) -> f32 {
     // `xmm4 = x*x; xmm2 = y*y; xmm1 = z*z; xmm4 += xmm2; xmm4 += xmm1`.
-    v[0] * v[0] + v[1] * v[1] + v[2] * v[2]
+    addss(addss(mulss(v[0], v[0]), mulss(v[1], v[1])), mulss(v[2], v[2]))
 }
 
 /// Advance the emitter's particles one tick. `bounds` takes each survivor's
@@ -173,9 +197,9 @@ pub fn update(table: &mut ParticleTable, env: &mut dyn Env, call: &Call, bounds:
                 // `position += velocity * dt`, each component's multiply
                 // rounded before its add; the angle likewise by the spin.
                 for i in 0..3 {
-                    p.position[i] = p.velocity[i] * call.dt + p.position[i];
+                    p.position[i] = addss(mulss(p.velocity[i], call.dt), p.position[i]);
                 }
-                p.angle = p.spin * call.dt + p.angle;
+                p.angle = addss(mulss(p.spin, call.dt), p.angle);
                 flags &= !flag::CHECK_SPEED;
                 p.flags = flags;
             }
