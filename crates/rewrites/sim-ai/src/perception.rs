@@ -3,7 +3,7 @@
 use sim_world::Handle;
 
 use crate::cx::AiCx;
-use crate::entry::{Entry, Port};
+use crate::entry::{Args, Entry, Port, Reg, Ret, RetKind, Sig};
 use crate::fp;
 use crate::l2::{self, NONE, rd8, rd16, rd32, rdf, wr8, wr16, wr32, wrf};
 use crate::x;
@@ -28,24 +28,29 @@ pub const PORTS: &[Port] = &[
     (0x25c4e0, "perception::f25c4e0"),
 ];
 
-/// Functions of this module called from outside the AI: `25aad0` (the biped's) is not listed yet:
-/// it writes through a pointer argument and `Ret` carries no pointer block back (question for the
-/// coordinator).
-pub const ENTRIES: &[Entry] = &[];
+/// Functions of this module called from outside the AI: the biped's `25aad0`.
+pub const ENTRIES: &[Entry] =
+    &[Entry::new(0x25aad0, Sig::new(&[Reg::Eax], 1, RetKind::Al), thunk_25aad0).replaces_guest()];
+
+type Fut<'a> = std::pin::Pin<Box<dyn std::future::Future<Output = Ret> + Send + 'a>>;
+
+fn thunk_25aad0<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+    Box::pin(async move { Ret::al(f25aad0(cx, Handle::from_raw(args.eax()), args.stack(0))) })
+}
 
 /// `25a130` (`eax` an actor, `ecx` a record, `edx` an object): the direction the record's kind (its
 /// word `+8`) names, from the object's facing: the actor's own `+0x290` when the object is its unit,
 /// else the unit's vector (`118e80`). Kind 0 is the vector, 1 its negation, 2 and 3 the unit vector
 /// along the up vector crossed with it (the object's `+0x7c` crossed with it when that is
 /// degenerate, the forward vector when both are), and its negation for 3. The three floats go to the
-/// record's `+0xc`; any other kind leaves it. `record` is the record's words `+0` to `+0x14`.
-pub async fn f25a130(cx: &mut AiCx<'_>, actor: Handle, record: &mut [u32; 6], object: u32) {
+/// record's `+0xc`; any other kind leaves it. `record` is the guest pointer to the record, read and written through the host.
+pub async fn f25a130(cx: &mut AiCx<'_>, actor: Handle, record: u32, object: u32) {
     let (unit, facing) = {
         let a = cx.actor(actor);
         (a.unit(), a.facing_a())
     };
     let v = if object == unit { facing } else { x::unit::f118e80(cx, Handle::from_raw(object)).await };
-    let kind = record[2] as u16 as i16;
+    let kind = cx.mem_u32(record.wrapping_add(8)) as u16 as i16;
     if (i32::from(kind) as u32) > 3 {
         return;
     }
@@ -71,9 +76,9 @@ pub async fn f25a130(cx: &mut AiCx<'_>, actor: Handle, record: &mut [u32; 6], ob
             if kind == 2 { t } else { neg(t) }
         }
     };
-    record[3] = out[0].to_bits();
-    record[4] = out[1].to_bits();
-    record[5] = out[2].to_bits();
+    for (i, v) in out.iter().enumerate() {
+        cx.set_mem_u32(record.wrapping_add(0xc + 4 * i as u32), v.to_bits());
+    }
 }
 
 /// `25aa10` (`eax` an actor, stack 0 an object): every command script in the actor's chain lets go of
@@ -108,10 +113,10 @@ pub fn f25aa10(cx: &mut AiCx, actor: Handle, object: u32) {
     }
 }
 
-/// `25aad0` (`eax` an actor, stack 0 a pointer to a word, written): whether the actor's command
+/// `25aad0` (`eax` an actor, stack 0 a guest pointer to a word, written through the host): whether the actor's command
 /// script has a positive float at `+0x60` while it is in state 0 or 1 and the actor's byte `+7` is
 /// clear; the float goes to `out`.
-pub fn f25aad0(cx: &mut AiCx, actor: Handle, out: &mut u32) -> bool {
+pub fn f25aad0(cx: &mut AiCx, actor: Handle, out: u32) -> bool {
     let a = cx.actor(actor);
     let script = a.command_script();
     if script == NONE || a.o7() != 0 {
@@ -126,7 +131,8 @@ pub fn f25aad0(cx: &mut AiCx, actor: Handle, out: &mut u32) -> bool {
     if !(cs.o60() > 0.0) {
         return false;
     }
-    *out = cs.o60().to_bits();
+    let bits = cs.o60().to_bits();
+    cx.set_mem_u32(out, bits);
     true
 }
 
@@ -161,12 +167,12 @@ pub fn f25aba0(cx: &mut AiCx, actor: Handle) {
     }
 }
 
-/// `25ace0` (`ax` a level, `ecx` a prop reference or none, stack 0 an actor, stack 1 a pointer to two
-/// floats): a damage direction of at least the level the actor holds raises it (`+0x3b0`, with the
+/// `25ace0` (`ax` a level, `ecx` a prop reference or none, stack 0 an actor, stack 1 a guest pointer to two
+/// floats, none when 0): a damage direction of at least the level the actor holds raises it (`+0x3b0`, with the
 /// reference in `+0x3b4`); from level 3 the actor's top behaviour is told (`1a8220`) and its unit
 /// notified (`20ba60`, 0x27), and a direction within the cone ahead or behind of the actor's facing
 /// (`+0x290`) is passed to `1f57f0`.
-pub async fn f25ace0(cx: &mut AiCx<'_>, level: i16, reference: u32, actor: Handle, direction: Option<[f32; 2]>) {
+pub async fn f25ace0(cx: &mut AiCx<'_>, level: i16, reference: u32, actor: Handle, direction: u32) {
     if level <= cx.actor(actor).o3b0() {
         return;
     }
@@ -184,7 +190,9 @@ pub async fn f25ace0(cx: &mut AiCx<'_>, level: i16, reference: u32, actor: Handl
     if unit != NONE {
         x::ai::f20ba60(cx, 0x27u32, unit, object, NONE, NONE, None).await;
     }
-    let Some(mut v) = direction else { return };
+    if direction == 0 {
+        return;
+    }
     let unit = cx.actor(actor).unit();
     if unit == NONE {
         return;
@@ -192,6 +200,7 @@ pub async fn f25ace0(cx: &mut AiCx<'_>, level: i16, reference: u32, actor: Handl
     if x::unit::f110ab0(cx, unit).await {
         return;
     }
+    let mut v = [f32::from_bits(cx.mem_u32(direction)), f32::from_bits(cx.mem_u32(direction.wrapping_add(4)))];
     let mut v3 = [v[0], v[1], 0.0];
     let len = x::math::f2b400(cx, &mut v3);
     v = [v3[0], v3[1]];
@@ -391,9 +400,17 @@ pub fn f25c170(cx: &mut AiCx) {
     cx.ai.tracks = sim_world::Pool::new(TRACK_CAPACITY, name::TRACK);
 }
 
-/// `25c3e0` (`eax` a block of `0x6a` bytes): the empty observation: its handles none, its flags clear
-/// but `+0x60`, its vector the zero vector.
-pub fn f25c3e0(block: &mut [u8]) {
+/// `25c3e0` (`eax` a guest pointer to a block of `0x6a` bytes): the empty observation: its handles
+/// none, its flags clear but `+0x60`, its vector the zero vector. The block is read and written
+/// through the host; the bytes retail does not write stay as they were.
+pub fn f25c3e0(cx: &mut AiCx, at: u32) {
+    let mut image = [0u8; 0x6a];
+    cx.mem_read(at, &mut image);
+    empty_observation(&mut image);
+    cx.mem_write(at, &image);
+}
+
+fn empty_observation(block: &mut [u8]) {
     wr32(block, 0x40, NONE);
     for at in [0x66, 0x62, 0x5e, 0x64, 0x61, 0x5f] {
         wr8(block, at, 0);
@@ -411,8 +428,16 @@ pub fn f25c3e0(block: &mut [u8]) {
     wr8(block, 0x58, 0);
 }
 
-/// `25c440` (`eax` a track block, the track's `+0x70`): the empty track block.
-pub fn f25c440(block: &mut [u8]) {
+/// `25c440` (`eax` a guest pointer to a track block, the track's `+0x70`, `0xb4` bytes): the empty
+/// track block, read and written through the host.
+pub fn f25c440(cx: &mut AiCx, at: u32) {
+    let mut image = [0u8; 0xb4];
+    cx.mem_read(at, &mut image);
+    empty_track_block(&mut image);
+    cx.mem_write(at, &image);
+}
+
+fn empty_track_block(block: &mut [u8]) {
     wr16(block, 6, 4);
     wr16(block, 0x8c, 4);
     wr32(block, 0x10, NONE);
