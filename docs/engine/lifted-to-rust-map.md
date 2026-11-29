@@ -309,10 +309,16 @@ and browser screens. It goes when those screens read Live's session.
 | Seams closed | 148 named points and the frame step's declared guest calls |
 | Not ported | all of it, with D3D8 (76 KB) and the texture and geometry caches |
 
-Held by its callers, not by the frame: UI draws (100 entries), object and
-effect render callbacks (39 and 27), script builtins (29). The frame's own
-entries are replaced already; the group leaves the lift when those callers
-do ([retire-d3d.md](../graphics/retire-d3d.md)).
+The frame's own entries are replaced in every profile. The GPU stages'
+draws were replaced only in the window: a host installs none of those hooks,
+and one image serves every profile, so about 40 of them stayed lifted until
+`render_bridge::render_unreached` declared them for the profiles with no
+native stage. What still holds the range is mostly not render: the range
+also holds shared helpers that the sim, AI and the network call (the group's
+"Held lifted mostly by" counts are those callers). The holders that are
+render are listed, with the measurement and how to repeat it, in
+[the holders note](notes/2026-11-29-render-front-end-holders.md); the
+retirement order is in [retire-d3d.md](../graphics/retire-d3d.md).
 
 ### Sound
 
