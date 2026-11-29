@@ -37,6 +37,7 @@ workspace_library(
         "default",
         "device",
         "snapshot",
+        "zstd",
     ],
     manifest = "crates/platform/audio",
     package = "audio",
@@ -46,7 +47,16 @@ workspace_library(
         "//crates/runtime/snapshot:snapshot",
         "//third-party/rust:cpal",
         "//third-party/rust:thiserror",
-    ],
+    ] + select({
+        "config//os:macos": [
+            "//third-party/rust:block2",
+            "//third-party/rust:objc2",
+            "//third-party/rust:objc2-avf-audio",
+            "//third-party/rust:objc2-core-audio-types",
+            "//third-party/rust:objc2-foundation",
+        ],
+        "DEFAULT": [],
+    }),
 )
 
 workspace_test(
@@ -58,6 +68,7 @@ workspace_test(
         "default",
         "device",
         "snapshot",
+        "zstd",
     ],
     manifest = "crates/platform/audio",
     package = "audio",
@@ -67,7 +78,16 @@ workspace_test(
         "//crates/runtime/snapshot:snapshot",
         "//third-party/rust:cpal",
         "//third-party/rust:thiserror",
-    ],
+    ] + select({
+        "config//os:macos": [
+            "//third-party/rust:block2",
+            "//third-party/rust:objc2",
+            "//third-party/rust:objc2-avf-audio",
+            "//third-party/rust:objc2-core-audio-types",
+            "//third-party/rust:objc2-foundation",
+        ],
+        "DEFAULT": [],
+    }),
 )
 
 workspace_test(
@@ -79,6 +99,7 @@ workspace_test(
         "default",
         "device",
         "snapshot",
+        "zstd",
     ],
     manifest = "crates/platform/audio",
     package = "audio",
@@ -89,7 +110,16 @@ workspace_test(
         "//third-party/rust:cpal",
         "//third-party/rust:thiserror",
         ":audio",
-    ],
+    ] + select({
+        "config//os:macos": [
+            "//third-party/rust:block2",
+            "//third-party/rust:objc2",
+            "//third-party/rust:objc2-avf-audio",
+            "//third-party/rust:objc2-core-audio-types",
+            "//third-party/rust:objc2-foundation",
+        ],
+        "DEFAULT": [],
+    }),
 )
 
 workspace_test(
@@ -101,6 +131,7 @@ workspace_test(
         "default",
         "device",
         "snapshot",
+        "zstd",
     ],
     manifest = "crates/platform/audio",
     package = "audio",
@@ -111,7 +142,16 @@ workspace_test(
         "//third-party/rust:cpal",
         "//third-party/rust:thiserror",
         ":audio",
-    ],
+    ] + select({
+        "config//os:macos": [
+            "//third-party/rust:block2",
+            "//third-party/rust:objc2",
+            "//third-party/rust:objc2-avf-audio",
+            "//third-party/rust:objc2-core-audio-types",
+            "//third-party/rust:objc2-foundation",
+        ],
+        "DEFAULT": [],
+    }),
 )
 
 workspace_test(
@@ -123,6 +163,7 @@ workspace_test(
         "default",
         "device",
         "snapshot",
+        "zstd",
     ],
     manifest = "crates/platform/audio",
     package = "audio",
@@ -133,7 +174,48 @@ workspace_test(
         "//third-party/rust:cpal",
         "//third-party/rust:thiserror",
         ":audio",
+    ] + select({
+        "config//os:macos": [
+            "//third-party/rust:block2",
+            "//third-party/rust:objc2",
+            "//third-party/rust:objc2-avf-audio",
+            "//third-party/rust:objc2-core-audio-types",
+            "//third-party/rust:objc2-foundation",
+        ],
+        "DEFAULT": [],
+    }),
+)
+
+workspace_test(
+    name = "objects",
+    crate = "objects",
+    crate_root = "crates/platform/audio/tests/objects.rs",
+    description = "DirectSound-level audio model, Xbox ADPCM decoder and software mixer for h2recomp",
+    features = [
+        "default",
+        "device",
+        "snapshot",
+        "zstd",
     ],
+    manifest = "crates/platform/audio",
+    package = "audio",
+    tree = ":test-tree",
+    version = "0.1.0",
+    deps = [
+        "//crates/runtime/snapshot:snapshot",
+        "//third-party/rust:cpal",
+        "//third-party/rust:thiserror",
+        ":audio",
+    ] + select({
+        "config//os:macos": [
+            "//third-party/rust:block2",
+            "//third-party/rust:objc2",
+            "//third-party/rust:objc2-avf-audio",
+            "//third-party/rust:objc2-core-audio-types",
+            "//third-party/rust:objc2-foundation",
+        ],
+        "DEFAULT": [],
+    }),
 )
 
 workspace_test(
@@ -145,6 +227,7 @@ workspace_test(
         "default",
         "device",
         "snapshot",
+        "zstd",
     ],
     manifest = "crates/platform/audio",
     package = "audio",
@@ -155,5 +238,14 @@ workspace_test(
         "//third-party/rust:cpal",
         "//third-party/rust:thiserror",
         ":audio",
-    ],
+    ] + select({
+        "config//os:macos": [
+            "//third-party/rust:block2",
+            "//third-party/rust:objc2",
+            "//third-party/rust:objc2-avf-audio",
+            "//third-party/rust:objc2-core-audio-types",
+            "//third-party/rust:objc2-foundation",
+        ],
+        "DEFAULT": [],
+    }),
 )

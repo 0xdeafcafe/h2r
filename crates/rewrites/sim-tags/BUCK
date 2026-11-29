@@ -33,6 +33,7 @@ workspace_library(
     crate = "sim_tags",
     crate_root = "crates/rewrites/sim-tags/src/lib.rs",
     description = "The simulation's typed tag store: Rust structs generated from the tag definitions, decoded once per map through a byte source and dropped by epoch or by a tag write (docs/engine/tag-store.md)",
+    features = [],
     manifest = "crates/rewrites/sim-tags",
     package = "sim-tags",
     tree = ":lib-tree",
@@ -47,12 +48,30 @@ workspace_test(
     crate = "sim_tags",
     crate_root = "crates/rewrites/sim-tags/src/lib.rs",
     description = "The simulation's typed tag store: Rust structs generated from the tag definitions, decoded once per map through a byte source and dropped by epoch or by a tag write (docs/engine/tag-store.md)",
+    features = [],
     manifest = "crates/rewrites/sim-tags",
     package = "sim-tags",
     tree = ":test-tree",
     version = "0.1.0",
     deps = [
-        "//crates/rewrites/sim-core:sim-core",
         "//crates/formats/tags:tags",
+        "//crates/rewrites/sim-core:sim-core",
+    ],
+)
+
+workspace_test(
+    name = "raw_tag_sites",
+    crate = "raw_tag_sites",
+    crate_root = "crates/rewrites/sim-tags/tests/raw_tag_sites.rs",
+    description = "The simulation's typed tag store: Rust structs generated from the tag definitions, decoded once per map through a byte source and dropped by epoch or by a tag write (docs/engine/tag-store.md)",
+    features = [],
+    manifest = "crates/rewrites/sim-tags",
+    package = "sim-tags",
+    tree = ":test-tree",
+    version = "0.1.0",
+    deps = [
+        "//crates/formats/tags:tags",
+        "//crates/rewrites/sim-core:sim-core",
+        ":sim-tags",
     ],
 )

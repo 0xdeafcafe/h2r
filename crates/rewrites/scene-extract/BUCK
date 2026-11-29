@@ -44,6 +44,7 @@ workspace_library(
         "//crates/rewrites/frame-scene:frame-scene",
         "//crates/rewrites/hud-kit-core:hud-kit-core",
         "//crates/rewrites/sim-state:sim-state",
+        "//crates/runtime/logging:logging",
         "//third-party/rust:bytemuck",
     ],
 )
@@ -65,6 +66,7 @@ workspace_test(
         "//crates/rewrites/hud-kit-core:hud-kit-core",
         "//crates/rewrites/sim-objects:sim-objects",
         "//crates/rewrites/sim-state:sim-state",
+        "//crates/runtime/logging:logging",
         "//third-party/rust:bytemuck",
     ],
 )

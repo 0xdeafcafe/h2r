@@ -77,6 +77,33 @@ workspace_test(
 )
 
 workspace_test(
+    name = "cache",
+    crate = "cache",
+    crate_root = "crates/recompiler/clif/tests/cache.rs",
+    description = "The Cranelift fast tier: planned IR straight to host objects (docs/lifter/cranelift-tier.md)",
+    features = [],
+    manifest = "crates/recompiler/clif",
+    package = "clif",
+    tree = ":test-tree",
+    version = "0.1.0",
+    deps = [
+        "//crates/formats/xbe:xbe",
+        "//crates/recompiler/analyze:analyze",
+        "//crates/recompiler/emit:emit",
+        "//crates/recompiler/ir:ir",
+        "//crates/recompiler/lift:lift",
+        "//crates/runtime/timeline:timeline",
+        "//third-party/rust:cranelift-codegen",
+        "//third-party/rust:cranelift-frontend",
+        "//third-party/rust:cranelift-module",
+        "//third-party/rust:cranelift-native",
+        "//third-party/rust:cranelift-object",
+        "//third-party/rust:iced-x86",
+        ":clif",
+    ],
+)
+
+workspace_test(
     name = "differential",
     crate = "differential",
     crate_root = "crates/recompiler/clif/tests/differential.rs",

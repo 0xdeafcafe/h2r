@@ -34,7 +34,9 @@ workspace_library(
     crate_root = "crates/platform/wma/src/lib.rs",
     description = "",
     features = [
+        "default",
         "synthetic",
+        "zstd",
     ],
     manifest = "crates/platform/wma",
     package = "wma",
@@ -55,7 +57,9 @@ workspace_test(
     crate_root = "crates/platform/wma/src/lib.rs",
     description = "",
     features = [
+        "default",
         "synthetic",
+        "zstd",
     ],
     manifest = "crates/platform/wma",
     package = "wma",
@@ -76,7 +80,9 @@ workspace_test(
     crate_root = "crates/platform/wma/tests/oracle_disc.rs",
     description = "",
     features = [
+        "default",
         "synthetic",
+        "zstd",
     ],
     manifest = "crates/platform/wma",
     package = "wma",

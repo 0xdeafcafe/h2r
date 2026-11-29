@@ -38,6 +38,8 @@ workspace_library(
     features = [
         "decline",
         "default",
+        "native",
+        "web",
     ],
     manifest = "crates/apps/studio",
     package = "studio",
@@ -46,6 +48,7 @@ workspace_library(
     deps = [
         "//crates/apps/app-icon:app-icon",
         "//crates/apps/boot:boot",
+        "//crates/apps/h2-web:h2-web",
         "//crates/apps/live-mirror:live-mirror",
         "//crates/apps/studio-proto:studio-proto",
         "//crates/extensions/agent-proto:agent-proto",
@@ -129,6 +132,8 @@ workspace_test(
     features = [
         "decline",
         "default",
+        "native",
+        "web",
     ],
     manifest = "crates/apps/studio",
     package = "studio",
@@ -137,6 +142,7 @@ workspace_test(
     deps = [
         "//crates/apps/app-icon:app-icon",
         "//crates/apps/boot:boot",
+        "//crates/apps/h2-web:h2-web",
         "//crates/apps/live-mirror:live-mirror",
         "//crates/apps/studio-proto:studio-proto",
         "//crates/extensions/agent-proto:agent-proto",
@@ -222,6 +228,8 @@ workspace_binary(
     features = [
         "decline",
         "default",
+        "native",
+        "web",
     ],
     manifest = "crates/apps/studio",
     package = "studio",
@@ -230,6 +238,7 @@ workspace_binary(
     deps = [
         "//crates/apps/app-icon:app-icon",
         "//crates/apps/boot:boot",
+        "//crates/apps/h2-web:h2-web",
         "//crates/apps/live-mirror:live-mirror",
         "//crates/apps/studio-proto:studio-proto",
         "//crates/extensions/agent-proto:agent-proto",
@@ -314,6 +323,8 @@ workspace_test(
     features = [
         "decline",
         "default",
+        "native",
+        "web",
     ],
     manifest = "crates/apps/studio",
     package = "studio",
@@ -322,6 +333,7 @@ workspace_test(
     deps = [
         "//crates/apps/app-icon:app-icon",
         "//crates/apps/boot:boot",
+        "//crates/apps/h2-web:h2-web",
         "//crates/apps/live-mirror:live-mirror",
         "//crates/apps/studio-proto:studio-proto",
         "//crates/extensions/agent-proto:agent-proto",

@@ -37,6 +37,7 @@ workspace_library(
     features = [
         "default",
         "playback",
+        "zstd",
     ],
     manifest = "crates/platform/dsound",
     package = "dsound",
@@ -61,6 +62,7 @@ workspace_test(
     features = [
         "default",
         "playback",
+        "zstd",
     ],
     manifest = "crates/platform/dsound",
     package = "dsound",
@@ -88,6 +90,7 @@ workspace_test(
     features = [
         "default",
         "playback",
+        "zstd",
     ],
     manifest = "crates/platform/dsound",
     package = "dsound",
@@ -116,6 +119,7 @@ workspace_test(
     features = [
         "default",
         "playback",
+        "zstd",
     ],
     manifest = "crates/platform/dsound",
     package = "dsound",
@@ -144,6 +148,7 @@ workspace_test(
     features = [
         "default",
         "playback",
+        "zstd",
     ],
     manifest = "crates/platform/dsound",
     package = "dsound",
@@ -172,6 +177,7 @@ workspace_test(
     features = [
         "default",
         "playback",
+        "zstd",
     ],
     manifest = "crates/platform/dsound",
     package = "dsound",
@@ -200,6 +206,7 @@ workspace_test(
     features = [
         "default",
         "playback",
+        "zstd",
     ],
     manifest = "crates/platform/dsound",
     package = "dsound",
@@ -228,6 +235,7 @@ workspace_test(
     features = [
         "default",
         "playback",
+        "zstd",
     ],
     manifest = "crates/platform/dsound",
     package = "dsound",
@@ -256,6 +264,7 @@ workspace_test(
     features = [
         "default",
         "playback",
+        "zstd",
     ],
     manifest = "crates/platform/dsound",
     package = "dsound",
