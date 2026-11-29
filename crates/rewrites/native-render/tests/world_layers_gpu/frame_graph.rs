@@ -516,3 +516,141 @@ fn default_options_draw_what_the_renderers_options_draw() {
     assert_eq!(asked.report.options, native_render::RenderOptions::default());
     assert_eq!(live.report.options, renderer.options());
 }
+
+mod planar {
+    //! The ocean's mirror (docs/graphics/graphics-options.md, "Slices" 7):
+    //! Retail draws the reflection's own stages alone; Planar draws the
+    //! view's opaque stages that mirror again, under the mirrored view, on
+    //! the reflection's target between its clear and its sky.
+
+    use std::sync::{Arc, Mutex};
+
+    use super::*;
+    use native_render::options::{Reflections, RenderOptions};
+
+    #[derive(Clone, Debug, PartialEq)]
+    struct Seen {
+        stage: &'static str,
+        mirrored: bool,
+        size: (u32, u32),
+        c0: [f32; 4],
+        c2: [f32; 4],
+        guest_size: (u32, u32),
+        w_clip: Option<([f32; 2], bool)>,
+    }
+
+    struct Logged {
+        name: &'static str,
+        mirrors: bool,
+        seen: Arc<Mutex<Vec<Seen>>>,
+    }
+
+    impl Logged {
+        fn note(&self, mirrored: bool, t: &ExternalAttachments, v: &ViewInputs) -> StageWork {
+            self.seen.lock().unwrap().push(Seen {
+                stage: self.name,
+                mirrored,
+                size: t.size,
+                c0: v.constants[0],
+                c2: v.constants[2],
+                guest_size: v.guest_size,
+                w_clip: v.w_clip,
+            });
+            StageWork::Encoded(ExternalEncoded { ranges: 1, draws: 0, passes: 0, commands: Box::new(|_| {}) })
+        }
+    }
+
+    impl Stage for Logged {
+        fn name(&self) -> &'static str {
+            self.name
+        }
+        fn mirrors(&self) -> bool {
+            self.mirrors
+        }
+        fn record(&mut self, t: &ExternalAttachments, v: &ViewInputs) -> StageWork {
+            self.note(false, t, v)
+        }
+        fn record_mirrored(&mut self, t: &ExternalAttachments, v: &ViewInputs) -> StageWork {
+            self.note(true, t, v)
+        }
+    }
+
+    fn mirror_frame(seen: &Arc<Mutex<Vec<Seen>>>) -> Frame {
+        let stage = |slot, view, name, mirrors| FrameOp::Stage {
+            slot: SlotAt { slot, view },
+            stage: Box::new(Logged { name, mirrors, seen: Arc::clone(seen) }),
+        };
+        let mut words = [0u32; 48];
+        for (i, w) in words.iter_mut().enumerate() {
+            *w = (i as f32 + 1.0).to_bits();
+        }
+        frame(vec![
+            FrameOp::Bind { colour: TargetRef::SceneColour, depth: TargetRef::SceneDepth },
+            clear([0.0, 0.0, 0.0, 1.0]),
+            stage(Slot::Opaque, 0, "world", true),
+            stage(Slot::Opaque, 0, "plain", false),
+            stage(Slot::Opaque, 1, "other_view", true),
+            stage(Slot::Transparents, 0, "later", true),
+            FrameOp::Bind { colour: game(0x15), depth: TargetRef::None },
+            FrameOp::Clear {
+                colour: game(0x15),
+                depth: TargetRef::None,
+                clear: Clear { color: Some([0.2, 0.4, 0.6, 1.0]), ..Clear::NONE },
+            },
+            FrameOp::Mirror { view: 0, words: Box::new(words), height: 5.0 },
+            stage(Slot::AfterLights, 0, "sky", false),
+        ])
+    }
+
+    fn drawn(options: RenderOptions) -> (Vec<Seen>, u32) {
+        let Ok(ctx) = GfxContext::headless() else { return (Vec::new(), 0) };
+        let mut renderer = Renderer::new(ctx, (640, 480));
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let mut f = mirror_frame(&seen);
+        let captured = renderer.capture_frame_with(&mut f, (640, 480), options);
+        let seen = seen.lock().unwrap().clone();
+        (seen, captured.report.stages)
+    }
+
+    fn names(seen: &[Seen]) -> Vec<(&'static str, bool)> {
+        seen.iter().map(|s| (s.stage, s.mirrored)).collect()
+    }
+
+    /// Retail: the reflection's own stages, the mirror op draws nothing.
+    #[test]
+    fn retail_draws_no_mirror() {
+        let (seen, stages) = drawn(RenderOptions::default());
+        if seen.is_empty() {
+            return;
+        }
+        assert_eq!(
+            names(&seen),
+            [("world", false), ("plain", false), ("other_view", false), ("later", false), ("sky", false)]
+        );
+        assert_eq!(stages, 5);
+    }
+
+    /// Planar: only the view's opaque stages that mirror draw again, after
+    /// the clear and before the sky, on target 0x15 at its size, under the
+    /// mirror's own view (the words, the oblique range, the target's size).
+    #[test]
+    fn planar_draws_the_views_opaque_stages_again_before_the_sky() {
+        let (seen, stages) = drawn(RenderOptions { reflections: Reflections::Planar, ..Default::default() });
+        if seen.is_empty() {
+            return;
+        }
+        assert_eq!(
+            names(&seen),
+            [("world", false), ("plain", false), ("other_view", false), ("later", false), ("world", true), ("sky", false)]
+        );
+        assert_eq!(stages, 6);
+        let mirrored = &seen[4];
+        assert_eq!(mirrored.size, (512, 256), "target 0x15 at the scale");
+        assert_eq!(mirrored.guest_size, (512, 256));
+        assert_eq!(mirrored.c0, [1.0, 2.0, 3.0, 4.0], "c[0..12] are the mirror's words");
+        assert_eq!(mirrored.w_clip.map(|(r, c)| (r[0], c)), Some((native_render::frame_graph::mirror::OBLIQUE_LO, false)));
+        let k = native_render::frame_graph::mirror::clip_row(&[13.0, 14.0, 15.0, 16.0], 5.0);
+        assert_eq!(mirrored.c2, k, "c[2] is the clip plane at the water's height");
+        assert!(k[2] > 0.0 && k[0] == 0.0 && k[1] == 0.0, "z grows with height");
+    }
+}

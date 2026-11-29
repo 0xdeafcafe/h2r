@@ -14,6 +14,7 @@ pub mod display_rate;
 pub mod observe;
 mod bodies;
 mod markers;
+pub mod mirror;
 mod particles;
 mod ribbons;
 mod shadows;
@@ -26,7 +27,7 @@ use frame_types::{Slot, SlotAt, TargetRef};
 use gfx::Clear;
 use gfx::external::{ExternalAttachments, ExternalDraws, TargetCopy};
 
-use crate::options::{AntiAliasing, RenderOptions};
+use crate::options::{AntiAliasing, Reflections, RenderOptions};
 use crate::program::ViewInputs;
 use crate::stage::{Frame, FrameOp, Stage, StageWork};
 pub use observe::{DrawNote, Observe, Snapshot, WalkObserver};
@@ -312,6 +313,8 @@ impl<'a, 'g> Walk<'a, 'g> {
             FrameOp::Clear { colour, depth, clear } => self.clear(*colour, *depth, *clear),
             FrameOp::Copy { from, to } => self.copy(*from, *to),
             FrameOp::Stage { slot, stage } => self.stage(*slot, &mut **stage, view),
+            // Drawn by the walk, which holds the ops before it.
+            FrameOp::Mirror { .. } => {}
         }
     }
 
@@ -383,6 +386,19 @@ impl<'a, 'g> Walk<'a, 'g> {
     }
 
     fn stage(&mut self, slot: SlotAt, stage: &mut dyn Stage, view: &dyn Fn(SlotAt, (u32, u32)) -> ViewInputs) {
+        self.stage_with(slot, stage, view, None);
+    }
+
+    /// [`Self::stage`], or with `mirrored` (the words and the water's height)
+    /// the stage's [`Stage::record_mirrored`] under the mirrored view
+    /// ([`mirror::inputs`]).
+    fn stage_with(
+        &mut self,
+        slot: SlotAt,
+        stage: &mut dyn Stage,
+        view: &dyn Fn(SlotAt, (u32, u32)) -> ViewInputs,
+        mirrored: Option<(&[u32; 48], f32)>,
+    ) {
         if stage.lighting_only().is_some_and(|m| m != self.options.lighting) {
             return;
         }
@@ -416,6 +432,10 @@ impl<'a, 'g> Walk<'a, 'g> {
         };
         let inputs = view(slot, c.size);
         let key = gfx::timing::StageKey { stage: stage.name(), view: slot.view, slot: slot.slot.name() };
+        let inputs = match mirrored {
+            Some((words, height)) => mirror::inputs(&inputs, words, height),
+            None => inputs,
+        };
         self.report.stages += 1;
         if self.watch.recording {
             self.enter(colour, depth);
@@ -426,7 +446,11 @@ impl<'a, 'g> Walk<'a, 'g> {
                 o.stage(stage.name());
             }
         }
-        match stage.record(&attachments, &inputs) {
+        let work = match mirrored {
+            Some(_) => stage.record_mirrored(&attachments, &inputs),
+            None => stage.record(&attachments, &inputs),
+        };
+        match work {
             StageWork::Draws(draws) => self.draws(&c, &d, draws, key),
             StageWork::Encoded(encoded) => {
                 // The commands are the stage's own passes: timestamps
@@ -593,8 +617,15 @@ pub(crate) fn walk(
     let smooth_after = (options.anti_aliasing == AntiAliasing::Edge)
         .then(|| last_stages(ops, Slot::in_game_view).into_iter().map(|(i, _)| i).max())
         .flatten();
-    for (i, op) in ops.iter_mut().enumerate() {
-        walk.op(op, &view);
+    for i in 0..ops.len() {
+        if let FrameOp::Mirror { view: mirrored, words, height } = &ops[i] {
+            let (mirrored, words, height) = (*mirrored, **words, *height);
+            if options.reflections != Reflections::Retail {
+                walk.mirror(&mut ops[..i], mirrored, &words, height, &view);
+            }
+        } else {
+            walk.op(&mut ops[i], &view);
+        }
         for (slot, mut stage) in extra.remove(&i).unwrap_or_default() {
             walk.stage(slot, &mut *stage, &view);
         }

@@ -11,6 +11,7 @@
 //! | `D3DDevice_Clear(0, 0, 0xf0, colour, 1.0, 0)` | [`Host::clear`] |
 //! | the camera mirrored: its basis's third axis (`+0x1c..+0x24`) negated, its point's height (`+0x30`) = height × `[0x0045dc0c]` − `+0x30`; the inverse at `+0x34` made again (`0x00141590(ecx = camera, eax = camera + 0x34)`); the frustum's window `+0x30` set to 0, 0, 256, 512 | [`mirrored`], `engine::light_frusta::inverse_words` |
 //! | `0x00012fa0(frustum, camera, 0, 0x15)` | `view_setup::transform` over the view staged below the stack, its shadow, [`Host::constants`] |
+//! | (none: the world in the mirror, Reflections Planar) | [`Device::mirror`]: the frame's opaque world and objects drawn again under this view, before the sky (`native_render::frame_graph::mirror`) |
 //! | the sky `0x0003ede0` | [`Device::sky`]: the selected sky planned again and drawn on the bound target under the mirrored view's constants |
 //! | `0x00014bc0(al 1, the view's target, 0)` | the view's target (0 or `0x12`) bound again with its depth and viewport (`view_setup::viewport`) |
 //! | `[0x004858b8]` back; `0x00012fa0(frustum, camera, 0, target)` | the view's constants made again from the saved copies |
@@ -168,6 +169,7 @@ pub fn pass(mem: &mut dyn GuestMemory, device: &mut dyn Device, definition: u32)
     }
     let mirror = mirrored(&camera, height, twice, one);
     let mirrored_words = upload(mem, host, base, &staged_view(&context, &window, &mirror, REFLECTION))?;
+    device.mirror(mem, &mirrored_words, height)?;
     device.sky(mem, &mirrored_words)?;
 
     // The view's target again, then its constants from the saved copies.

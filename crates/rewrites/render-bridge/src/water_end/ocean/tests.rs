@@ -94,11 +94,13 @@ struct Recorder {
     refuse_draw: bool,
     visible: bool,
     mxcsr: u32,
+    /// The mirrors asked for: the view's words and the water's height.
+    mirrored: Vec<(Vec<u32>, f32)>,
 }
 
 impl Recorder {
     fn new() -> Self {
-        Self { host: Fake::default(), refuse_draw: false, visible: true, mxcsr: 0x1f80 }
+        Self { host: Fake::default(), refuse_draw: false, visible: true, mxcsr: 0x1f80, mirrored: Vec::new() }
     }
 }
 
@@ -120,6 +122,10 @@ impl Device for Recorder {
         assert_eq!(definition, DEF);
         self.host.push(Event::Visible);
         Ok(self.visible)
+    }
+    fn mirror(&mut self, _mem: &mut dyn GuestMemory, constants: &[u32; 48], height: f32) -> Result<(), Cause> {
+        self.mirrored.push((constants.to_vec(), height));
+        Ok(())
     }
     fn sky(&mut self, _mem: &mut dyn GuestMemory, constants: &[u32; 48]) -> Result<(), Cause> {
         self.host.push(Event::Sky { constants: constants.to_vec() });

@@ -130,6 +130,11 @@ pub trait Host: Send + Sync {
         panic!("one_frame: selected sky has no model producer");
     }
 
+    /// The ocean's mirror in the open view (`words` the mirrored view's
+    /// `c[0..12]`, `height` the water's): the op that draws the view's
+    /// opaque stages again under it when Reflections is Planar.
+    fn frame_mirror(&self, _words: &[u32; 48], _height: f32, _scene: &mut frame_scene::SceneBuilder) {}
+
     fn retire_map(&self) {}
 
     /// Start the tag-index load on map activation or a snapshot's first view.
@@ -197,6 +202,15 @@ pub(crate) fn frame_sky(mem: &mut dyn GuestMemory) -> Result<(), guest_layout::m
 /// `mirror`: the same gates and the same stage as [`frame_sky`].
 pub(crate) fn frame_mirrored_sky(mem: &mut dyn GuestMemory, mirror: &[u32; 48]) -> Result<(), guest_layout::memory::MemFault> {
     sky_in(mem, Some(mirror))
+}
+
+/// The ocean's mirror of the open view ([`Host::frame_mirror`]), pushed
+/// in order with the reflection's bind and clear and before its sky. No
+/// host (no native objects) has none to draw.
+pub(crate) fn frame_mirror(words: &[u32; 48], height: f32) {
+    if let Some(host) = host() {
+        crate::scene_step::with_builder(|scene| host.frame_mirror(words, height, scene));
+    }
 }
 
 fn sky_in(mem: &mut dyn GuestMemory, mirror: Option<&[u32; 48]>) -> Result<(), guest_layout::memory::MemFault> {

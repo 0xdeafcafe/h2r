@@ -6,7 +6,8 @@
 //!
 //! [`RenderOptions::default`] is retail everywhere. A value whose stage is
 //! not built panics by name in the walk (`frame_graph::walk`), so the
-//! Graphics page offers only the built ones.
+//! Graphics page offers only the built ones (Reflections: Planar is
+//! built, `frame_graph::mirror`).
 
 use crate::lighting::{Lighting, lighting_from};
 
@@ -220,7 +221,7 @@ impl RenderOptions {
         }
         let rows = [
             ("Shadows", self.shadows != Shadows::Retail, self.shadows.name()),
-            ("Reflections", self.reflections != Reflections::Retail, self.reflections.name()),
+            ("Reflections", self.reflections == Reflections::Full, self.reflections.name()),
             ("Ambient Occlusion", self.ambient_occlusion != AmbientOcclusion::Off, self.ambient_occlusion.name()),
         ];
         rows.into_iter()
@@ -366,8 +367,8 @@ mod tests {
 
     #[test]
     fn the_first_option_without_a_stage_is_named() {
-        let o = RenderOptions { reflections: Reflections::Planar, ..Default::default() };
-        assert!(o.unbuilt().unwrap().starts_with("Reflections planar"));
+        let o = RenderOptions { reflections: Reflections::Full, ..Default::default() };
+        assert!(o.unbuilt().unwrap().starts_with("Reflections full"));
         let o = RenderOptions { anti_aliasing: AntiAliasing::Edge, ..Default::default() };
         assert_eq!(o.unbuilt(), None, "Edge has its stage");
         let o = RenderOptions { lighting: Lighting::E3, ..Default::default() };

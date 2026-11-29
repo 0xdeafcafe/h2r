@@ -968,6 +968,14 @@ pub(crate) fn stage_viewport(view: &native_render::program::ViewInputs, texels: 
 impl native_render::stage::Stage for WorldPass {
     fn name(&self) -> &'static str { "world" }
 
+    fn mirrors(&self) -> bool { true }
+
+    fn record_mirrored(
+        &mut self, t: &gfx::external::ExternalAttachments, request: &native_render::program::ViewInputs,
+    ) -> native_render::stage::StageWork {
+        self.mirrored_draws(t, request)
+    }
+
     fn samples(&self) -> Vec<frame_types::TargetRef> {
         self.selection.texaccum.map(|_| frame_types::TargetRef::Game(1)).into_iter().collect()
     }
@@ -1003,6 +1011,37 @@ impl native_render::stage::Stage for WorldPass {
         match encoded {
             Ok(e) => native_render::stage::StageWork::Encoded(e),
             Err(why) => unimplemented!("world: {why}"),
+        }
+    }
+}
+
+impl WorldPass {
+    /// The world in the ocean's mirror (`native_render::frame_graph::mirror`):
+    /// the selection's draws with no GPU cull (its frustum and pyramid are
+    /// the view's own, not the mirror's), the inherited cull's winding
+    /// turned, then the view's cull put back for the layers after.
+    fn mirrored_draws(
+        &mut self, t: &gfx::external::ExternalAttachments, request: &native_render::program::ViewInputs,
+    ) -> native_render::stage::StageWork {
+        let mut guard = self.ready.gpu();
+        let Some(gpu) = guard.as_mut() else { unimplemented!("world mirror: geometry not uploaded at the stage") };
+        if !gpu.has_programs() { unimplemented!("world mirror: fixed stage with no material programs") }
+        let turned = self.cull.map(|(face, winding)| (face, native_render::frame_graph::mirror::flip_winding(winding)));
+        configure_world(gpu, t.depth_format, turned, &self.stencil);
+        let selection = &self.selection;
+        if !gpu.prepare_selection(&t.device, t.color_format, t.depth_format, selection) {
+            unimplemented!("world mirror: part or program binding unavailable");
+        }
+        let view = ViewInputs { size: t.size, ..*request };
+        let accumulation = selection.texaccum.map(|_| {
+            let level = t.sampled.first().and_then(Option::as_ref).expect("world mirror: accumulation target is unbound");
+            (&t.device, &level.view)
+        });
+        let drawn = gpu.selection_draws_bound(t.color_format, t.depth_format, t.size, selection, &view, t.lighting, accumulation);
+        configure_world(gpu, t.depth_format, self.cull, &self.stencil);
+        match drawn {
+            Ok(draws) => native_render::stage::StageWork::Draws(draws),
+            Err(why) => unimplemented!("world mirror: {why}"),
         }
     }
 }
