@@ -68,6 +68,8 @@ flowchart LR
   P --> T[resume 0x0022a854: setup and draw left out]
 ```
 
+Every quad returns at the setup site (`native_hud::setup_quad`): a caller with no Rust material, a quad whose vertices do not read, no host or a refused draw panics by name (`hud: a shader quad ...`). None continues into `0x0001bbf0` > `0x00016b90`, whose helpers read the D3D device `[0x00407488]`, which is never made (the push reservation `0x00018d70`, `0x00017b60`, `0x0001a170`, `0x0001b050`, `0x00018ee0`, and the target select `0x00019530`; [2026-11-29-d3d-only-state.md](notes/2026-11-29-d3d-only-state.md)). The guest's draw after the setup (`HUD_QUAD_READY`) never runs, so the native UI has no hook there.
+
 | Step | Symbol | What |
 |---|---|---|
 | Material | `native_render::hud_material::HudShader::resolve` | the shader's one pass implementation across its template's layers; its stages, samplers, alpha kill and entry render states |
