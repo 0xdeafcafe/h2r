@@ -12,6 +12,8 @@ import { listNav } from "./nav";
 import { open, type Opened, type Progress } from "./disc";
 import { canBoot, check } from "./report";
 import { Loading } from "./Loading";
+import { LiftedGame } from "./LiftedGame";
+import { liftedGameRequested } from "./liftedRun";
 import { MenuScene } from "./MenuScene";
 import { Report } from "./DiscReport";
 import { canRemember, forget, last, discardLegacyScore, pickFolder, pickIso, reopen, type Remembered } from "./remember";
@@ -32,6 +34,7 @@ export function Home() {
   const [report, setReport] = createSignal(false);
   const [loading, setLoading] = createSignal(false);
   const [scene, setScene] = createSignal(false);
+  const [lifted, setLifted] = createSignal(false);
   const [busy, setBusy] = createSignal<string | null>(null);
   const [prog, setProg] = createSignal<Progress | null>(null);
   const [err, setErr] = createSignal<string | null>(null);
@@ -49,7 +52,7 @@ export function Home() {
       .catch(() => setCityErr(true));
   });
   onCleanup(() => { gone = true; city()?.stop(); });
-  createEffect(() => city()?.cover(report() || busy() !== null || scene()));
+  createEffect(() => city()?.cover(report() || busy() !== null || scene() || lifted()));
 
   async function take(files: File[], what: string) {
     if (!files.length || busy()) return;
@@ -108,7 +111,7 @@ export function Home() {
     const o = opened();
     if (!o) return before();
     return [
-      { label: "Play", hint: canBoot(o.report) ? "Load the game from your disc" : "This disc can't boot yet (see below)", disabled: !canBoot(o.report), go: () => setLoading(true) },
+      { label: "Play", hint: canBoot(o.report) ? "Load the game from your disc" : "This disc can't boot yet (see below)", disabled: !canBoot(o.report), go: () => (liftedGameRequested(location.search) ? setLifted(true) : setLoading(true)) },
       { label: "Browse tags", hint: `${o.report.maps.length} maps on this disc`, go: () => setReport(true) },
       { label: "Open another disc", hint: "Pick a different image or folder", go: () => { setOpened(null); setLoading(false); nav.setSel(0); } },
     ];
@@ -118,7 +121,7 @@ export function Home() {
     pick: (i) => items()[i]?.go(),
     back: () => { if (opened()) setOpened(null); else setStarted(false); nav.setSel(0); },
     startSelects: () => !started(),
-    paused: () => busy() !== null || report() || (loading() && !!opened()) || scene(),
+    paused: () => busy() !== null || report() || (loading() && !!opened()) || scene() || (lifted() && !!opened()),
   });
 
   const pct = () => {
@@ -161,7 +164,7 @@ export function Home() {
       <Show when={drag()}><p class="land-drop-message">Drop to open your disc</p></Show>
       <div class="land-shade" aria-hidden="true" />
       <div class="land-signal" aria-hidden="true"><i /><i /><i /><i /><i /></div>
-      <Show when={!report() && !(loading() && opened())}>
+      <Show when={!report() && !(loading() && opened()) && !(lifted() && opened())}>
         <nav class="land-menu" aria-label="Main menu">
           <header class="land-head">
             <h1 class="land-mark" aria-label="H2R"><H2rMark /></h1>
@@ -211,6 +214,9 @@ export function Home() {
       </Show>
       <Show when={scene() && opened()}>
         {(o) => <MenuScene opened={o()} onBack={() => setScene(false)} />}
+      </Show>
+      <Show when={lifted() && opened()}>
+        {(o) => <div class="land-report"><LiftedGame opened={o()} onBack={() => setLifted(false)} /></div>}
       </Show>
       <footer class="land-foot">
         <MenuMusic started={started()} />

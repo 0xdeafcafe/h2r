@@ -20,6 +20,10 @@ use wasmgen_abi as abi;
 
 pub use lower::Unsupported;
 
+/// The contract version the modules follow (`wasmgen_abi::VERSION`), which
+/// their `h2w_abi_version` export answers.
+pub const ABI_VERSION: u32 = abi::VERSION;
+
 /// How to build a module.
 #[derive(Debug, Clone, Default)]
 pub struct Options {

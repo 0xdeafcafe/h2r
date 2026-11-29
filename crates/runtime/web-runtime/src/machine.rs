@@ -10,130 +10,16 @@
 //! renderer that draws to the worker's `OffscreenCanvas` implements
 //! [`Presenter`].
 
-use crate::abi;
 use crate::clock::{HostClock, nt_time_100ns};
 use crate::disc::DiscSource;
 use crate::frame::{FrameClock, StepOutcome};
+use crate::lifted::{self, Handlers, Lifted};
 use crate::options::Options;
 use crate::storage::{self, Storage};
-use crate::table::ModuleTable;
 use kernel::{Machine, RunOutcome};
-use runtime::{GuestFn, H2GenEntry, H2GenModule, H2GenResume, Runtime};
+use runtime::Runtime;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-
-/// The helpers in [`abi`]'s slot order, as the addresses a lifted module's
-/// imports resolve to. On wasm32 each is this module's function table
-/// index of the helper; the page binds slot `n`'s import to that table
-/// entry (`h2rt_imports`).
-pub fn import_table() -> [usize; abi::SLOTS] {
-    use runtime::ffi;
-    use x87::abi::ffi as x;
-    [
-        ffi::h2abi_v1_read as *const () as usize,
-        ffi::h2abi_v1_write as *const () as usize,
-        runtime::generated::h2shim_v1_event as *const () as usize,
-        runtime::generated::h2shim_v1_unsupported as *const () as usize,
-        runtime::generated::h2shim_v1_rdtsc as *const () as usize,
-        ffi::h2abi_v1_atomic_rmw as *const () as usize,
-        ffi::h2abi_v1_xchg as *const () as usize,
-        ffi::h2abi_v1_cmpxchg as *const () as usize,
-        x::h2x87_v1_ld_f32 as *const () as usize,
-        x::h2x87_v1_ld_f64 as *const () as usize,
-        x::h2x87_v1_ld_f80 as *const () as usize,
-        x::h2x87_v1_ld_i16 as *const () as usize,
-        x::h2x87_v1_ld_i32 as *const () as usize,
-        x::h2x87_v1_ld_i64 as *const () as usize,
-        x::h2x87_v1_ld_bcd as *const () as usize,
-        x::h2x87_v1_ld_const as *const () as usize,
-        x::h2x87_v1_ld_st as *const () as usize,
-        x::h2x87_v1_st_f32 as *const () as usize,
-        x::h2x87_v1_st_f64 as *const () as usize,
-        x::h2x87_v1_st_f80 as *const () as usize,
-        x::h2x87_v1_st_i16 as *const () as usize,
-        x::h2x87_v1_st_i32 as *const () as usize,
-        x::h2x87_v1_st_i64 as *const () as usize,
-        x::h2x87_v1_st_bcd as *const () as usize,
-        x::h2x87_v1_st_i32_trunc as *const () as usize,
-        x::h2x87_v1_store_commit as *const () as usize,
-        x::h2x87_v1_st_st as *const () as usize,
-        x::h2x87_v1_ftol2 as *const () as usize,
-        x::h2x87_v1_arith as *const () as usize,
-        x::h2x87_v1_unary as *const () as usize,
-        x::h2x87_v1_cmp as *const () as usize,
-        x::h2x87_v1_xam as *const () as usize,
-        x::h2x87_v1_xch as *const () as usize,
-        x::h2x87_v1_free as *const () as usize,
-        x::h2x87_v1_adj_top as *const () as usize,
-        x::h2x87_v1_cmov as *const () as usize,
-        x::h2x87_v1_ldcw as *const () as usize,
-        x::h2x87_v1_wait as *const () as usize,
-        x::h2x87_v1_clex as *const () as usize,
-        x::h2x87_v1_init as *const () as usize,
-        x::h2x87_v1_save_image as *const () as usize,
-        x::h2x87_v1_save_commit as *const () as usize,
-        x::h2x87_v1_load_env as *const () as usize,
-        ir::interp::sse_helper as *const () as usize,
-    ]
-}
-
-/// The lifted module's ABI probe: a web module table carries its version
-/// in the header, which [`register_module`] checks against this.
-unsafe extern "C" fn module_version() -> u32 {
-    runtime::cpu::ABI_VERSION
-}
-
-/// Register `table`'s rows with `rt`'s dispatch.
-///
-/// # Safety
-/// Each row's `function` must be a table index (on wasm32, a function
-/// pointer) of a loaded handler with [`GuestFn`]'s signature that obeys the
-/// ABI v2 contract, and stay loaded for as long as `rt` lives. On a 64-bit
-/// host no index is a function pointer: register only an empty table.
-pub unsafe fn register_module(rt: &Runtime, table: &ModuleTable) -> Result<(), String> {
-    let mut entries: Vec<H2GenEntry> = table
-        .entries
-        .iter()
-        .map(|e| H2GenEntry {
-            addr: e.addr,
-            kind: e.kind,
-            // SAFETY: the caller's contract; table.rs refuses index 0, so
-            // the pointer is never null.
-            handler: Some(unsafe { std::mem::transmute::<usize, GuestFn>(e.function as usize) }),
-            abi_version: Some(module_version),
-        })
-        .collect();
-    entries.push(H2GenEntry {
-        addr: 0,
-        kind: 0,
-        handler: None,
-        abi_version: None,
-    });
-    let mut resumes: Vec<H2GenResume> = table
-        .resumes
-        .iter()
-        .map(|r| H2GenResume {
-            pc: r.pc,
-            owner: r.owner,
-            start: r.start,
-        })
-        .collect();
-    resumes.push(H2GenResume { pc: 0, owner: 0, start: 0 });
-    let module = H2GenModule {
-        abi_version: table.abi_version,
-        entry_count: table.entries.len() as u32,
-        resume_count: table.resumes.len() as u32,
-        features: table.features,
-        entries: entries.as_ptr(),
-        resumes: resumes.as_ptr(),
-    };
-    // SAFETY: both tables have their counts plus the zero row and outlive
-    // the call (registration copies the rows); no extended-layout feature
-    // gets past ModuleTable::parse; handlers are the caller's contract.
-    unsafe { rt.edit_dispatch(|d| d.register_generated_module(&module, module_version)) }
-        .map(|_| ())
-        .map_err(|e| format!("module table: {e:?}"))
-}
 
 /// How many times the guest has presented. Clone it into whatever sees the
 /// guest's swap (the D3D glue); [`WebMachine::step`] watches it.
@@ -199,15 +85,14 @@ pub struct WebMachine {
 
 impl WebMachine {
     /// Boot from `disc`: its `default.xbe` loaded at its base with Halo 2's
-    /// physical arena, `table`'s handlers registered, the kernel attached
-    /// with the disc on D: and the partitions in memory (restored from
-    /// `saves`, a [`crate::store`] blob, when the page has one).
-    ///
-    /// # Safety
-    /// As [`register_module`] for `table`.
-    pub unsafe fn init<S: DiscSource + Send + 'static>(
+    /// physical arena, the lifted module's rows registered to run through
+    /// `handlers` ([`lifted::register`]), the kernel attached with the disc
+    /// on D: and the partitions in memory (restored from `saves`, a
+    /// [`crate::store`] blob, when the page has one).
+    pub fn init<S: DiscSource + Send + 'static>(
         disc: S,
-        table: &ModuleTable,
+        lifted: &Lifted,
+        handlers: Arc<dyn Handlers>,
         options: &Options,
         clock: Box<dyn HostClock>,
         saves: Option<&[u8]>,
@@ -225,8 +110,7 @@ impl WebMachine {
         }
         let mut loaded = runtime::load_xbe_with(&xbe_bytes, &runtime::loader::LoadOptions::halo2())
             .map_err(|e| format!("default.xbe: load: {e:?}"))?;
-        // SAFETY: the caller's contract.
-        unsafe { register_module(&loaded.runtime, table)? };
+        lifted::register(&loaded.runtime, lifted, handlers)?;
         let epoch_100ns = options
             .epoch_100ns
             .unwrap_or_else(|| nt_time_100ns(clock.wall_unix_ns()));
@@ -433,31 +317,6 @@ mod tests {
         assert_eq!(crate::options::DEFAULT_PREEMPT_SLICE, runtime::preempt::DEFAULT_SLICE);
     }
 
-    #[test]
-    fn the_extended_features_are_the_runtimes() {
-        use runtime::generated::{FEATURE_DIRECT_CALLS, FEATURE_ENTRY_TABLE, FEATURE_FLAT_RAM};
-        assert_eq!(
-            crate::table::EXTENDED_FEATURES,
-            FEATURE_DIRECT_CALLS | FEATURE_ENTRY_TABLE | FEATURE_FLAT_RAM
-        );
-    }
-
-    #[test]
-    fn an_empty_module_table_registers() {
-        let rt = runtime();
-        let table = ModuleTable {
-            abi_version: runtime::cpu::ABI_VERSION,
-            features: 0,
-            entries: vec![],
-            resumes: vec![],
-        };
-        // SAFETY: no handlers.
-        unsafe { register_module(&rt, &table) }.unwrap();
-        let stale = ModuleTable { abi_version: 1, ..table };
-        // SAFETY: as above.
-        assert!(unsafe { register_module(&rt, &stale) }.is_err());
-    }
-
     type Read = unsafe extern "C" fn(*mut ExecCtxOpaque, u32, u32, u32, u32, *mut u8) -> u32;
     type Write = unsafe extern "C" fn(*mut ExecCtxOpaque, u32, u32, u32, u32, *const u8) -> u32;
 
@@ -467,14 +326,14 @@ mod tests {
         rt.memory().set_u32(DATA, 0x1234_5678).unwrap();
         let mut ctx = ExecCtx::new(Arc::clone(&rt), 1);
         let exec = std::ptr::from_mut(&mut ctx).cast::<ExecCtxOpaque>();
-        let table = import_table();
-        assert!(table.iter().all(|&f| f != 0));
-        // SAFETY: slots 0 and 1 are h2abi_v1_read and h2abi_v1_write
-        // (abi::CORE), and the buffers are 4 bytes.
+        let table = lifted::import_table();
+        let slot = |name: &str| table[wasmgen_abi::import_index(name).unwrap() as usize].1;
+        // SAFETY: the two slots are h2abi_v1_read and h2abi_v1_write
+        // (wasmgen_abi::IMPORTS), and the buffers are 4 bytes.
         let (read, write) = unsafe {
             (
-                std::mem::transmute::<usize, Read>(table[abi::slot("h2abi_v1_read").unwrap()]),
-                std::mem::transmute::<usize, Write>(table[abi::slot("h2abi_v1_write").unwrap()]),
+                std::mem::transmute::<usize, Read>(slot("h2abi_v1_read")),
+                std::mem::transmute::<usize, Write>(slot("h2abi_v1_write")),
             )
         };
         let mut out = [0u8; 4];

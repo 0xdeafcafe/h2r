@@ -15,6 +15,7 @@ visitor’s machine. The title scene loads its presentation assets separately.
 | Report, over Home | `play/src/DiscReport.tsx` | Disc check results, the XBE's certificate, sections and XDK libraries, each map, and a tag browser |
 | Loading, over Home | `play/src/Loading.tsx`, `loading.css` | The boot load: each stage with its count and what it read last, then the summary of what loaded |
 | The main menu's scene, over the page | `play/src/MenuScene.tsx`, `menuScene.css` | Once the boot load finishes: the main menu's BSP from the disc, drawn on WebGPU with a slow orbit; Esc returns ([web-scene.md](web-scene.md)) |
+| The lifted game, over Home | `play/src/LiftedGame.tsx`, `liftedGame.css` | Play with `?boot=lifted` on the address, for a disc image: the visitor's `default.xbe` lifted in the tab and stepped on the web runtime, with the worker's log and how far the boot got; nothing is drawn ([web-runtime.md](web-runtime.md), "In the page") |
 
 ## The backdrop
 

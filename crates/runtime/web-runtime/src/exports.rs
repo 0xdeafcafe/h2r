@@ -1,13 +1,20 @@
-//! The page's entry points (wasm32 only). The worker:
+//! The page's entry points (wasm32 only). The game worker
+//! (`play/src/gameWorker.ts`):
 //!
 //! 1. instantiates this module with the `h2rt` imports (src/host.rs);
-//! 2. reads `h2rt_imports()` (`h2rt_import_count()` `u32` table indices,
-//!    in [`crate::abi`] slot order) and instantiates the lifted module
-//!    against this module's memory and function table with them, putting
-//!    the lifted handlers in the table (grown);
-//! 3. copies the module table, the options string and any saved hard disk
-//!    into blocks from `h2rt_alloc`, and calls `h2rt_init`;
-//! 4. calls `h2rt_step()` once per animation frame while it returns a
+//! 2. reads the disc's `default.xbe` with `h2rt_disc_xbe` and has the
+//!    browser's lifter make the module from it;
+//! 3. instantiates that module with this module's `memory` as `h2.memory`
+//!    and, for function import `i` (`wasmgen_abi::IMPORTS[i]`), the
+//!    function at table index `h2rt_imports()[i]` of this module's
+//!    `__indirect_function_table`; checks its `h2w_abi_version` against
+//!    `h2rt_abi_version`;
+//! 4. grows this module's table by the module's `h2w_table` length and
+//!    copies the handlers in at the old length, the base;
+//! 5. copies the `h2w.registry` and `h2w.strings` sections, the options
+//!    string and any saved hard disk into blocks from `h2rt_alloc`, and
+//!    calls `h2rt_init`;
+//! 6. calls `h2rt_step()` once per animation frame while it returns a
 //!    runnable code ([`crate::frame::StepOutcome::code`]), reading
 //!    `h2rt_result_ptr/len` (one UTF-8 line: the step report) and, when
 //!    `h2rt_saves()` is nonzero, the saved hard disk from the same result
@@ -18,15 +25,16 @@
 
 use crate::clock::PageClock;
 use crate::disc::PageDisc;
-use crate::machine::{WebMachine, import_table};
+use crate::lifted::{Lifted, TableHandlers, import_table};
+use crate::machine::WebMachine;
 use crate::options::Options;
-use crate::table::ModuleTable;
 use std::cell::RefCell;
+use std::sync::Arc;
 
 thread_local! {
     static MACHINE: RefCell<Option<WebMachine>> = const { RefCell::new(None) };
     static RESULT: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
-    static IMPORTS: [u32; crate::abi::SLOTS] = import_table().map(|f| f as u32);
+    static IMPORTS: [u32; wasmgen_abi::IMPORTS.len()] = import_table().map(|(_, f)| f as u32);
 }
 
 fn log(line: &str) {
@@ -69,7 +77,7 @@ pub unsafe extern "C" fn h2rt_free(ptr: *mut u8, len: u32) {
     drop(unsafe { Box::from_raw(std::ptr::slice_from_raw_parts_mut(ptr, len as usize)) });
 }
 
-/// The helpers' function table indices, in slot order.
+/// The helpers' function table indices, in `wasmgen_abi::IMPORTS` order.
 #[unsafe(no_mangle)]
 pub extern "C" fn h2rt_imports() -> *const u32 {
     IMPORTS.with(|t| t.as_ptr())
@@ -77,38 +85,80 @@ pub extern "C" fn h2rt_imports() -> *const u32 {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn h2rt_import_count() -> u32 {
-    crate::abi::SLOTS as u32
+    wasmgen_abi::IMPORTS.len() as u32
 }
 
-/// Boot from the page's file `disc`. Returns 0, or 1 with the error in
-/// the result buffer.
+/// The lifted-module contract this runtime implements
+/// (`wasmgen_abi::VERSION`), which the module's `h2w_abi_version` must equal.
+#[unsafe(no_mangle)]
+pub extern "C" fn h2rt_abi_version() -> u32 {
+    wasmgen_abi::VERSION
+}
+
+/// The disc's `default.xbe` into the result buffer, for the lifter.
+/// Returns 0, or 1 with the error in the result buffer.
+#[unsafe(no_mangle)]
+pub extern "C" fn h2rt_disc_xbe(disc: u32) -> u32 {
+    let xbe = crate::storage::open_disc(PageDisc::new(disc)).and_then(|mut d| crate::storage::read_file(&mut d, "default.xbe"));
+    match xbe {
+        Ok(bytes) => {
+            set_result(bytes);
+            0
+        }
+        Err(e) => fail(e),
+    }
+}
+
+/// Boot from the page's file `disc` with the lifted module: its
+/// `h2w_abi_version()`, its two sections, and where its `count` handlers
+/// are in this module's function table (`base`). Returns 0, or 1 with the
+/// error in the result buffer.
 ///
 /// # Safety
-/// Each pointer and length is a readable block; the module table's
-/// functions are loaded handlers in this module's function table.
+/// Each pointer and length is a readable block; this module's function
+/// table holds the module's handlers, in order, at `[base, base + count)`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn h2rt_init(
     disc: u32,
-    table: *const u8,
-    table_len: u32,
+    version: u32,
+    registry: *const u8,
+    registry_len: u32,
+    strings: *const u8,
+    strings_len: u32,
+    base: u32,
+    count: u32,
     options: *const u8,
     options_len: u32,
     saves: *const u8,
     saves_len: u32,
 ) -> u32 {
     // SAFETY: the caller's contract, for each block.
-    let (table, options, saves) = unsafe { (bytes(table, table_len), bytes(options, options_len), bytes(saves, saves_len)) };
-    let table = match ModuleTable::parse(table) {
-        Ok(t) => t,
+    let (registry, strings, options, saves) = unsafe {
+        (
+            bytes(registry, registry_len),
+            bytes(strings, strings_len),
+            bytes(options, options_len),
+            bytes(saves, saves_len),
+        )
+    };
+    let lifted = match Lifted::parse(version, registry, strings) {
+        Ok(l) => l,
         Err(e) => return fail(e),
     };
+    if lifted.registry.owners.len() as u64 != u64::from(count) {
+        return fail(format!(
+            "lifted module: {count} handlers in the table, {} owners in h2w.registry",
+            lifted.registry.owners.len()
+        ));
+    }
     let options = match std::str::from_utf8(options).map_err(|_| "options: not UTF-8".to_owned()).and_then(Options::parse) {
         Ok(o) => o,
         Err(e) => return fail(e),
     };
     let saves = (!saves.is_empty()).then_some(saves);
-    // SAFETY: the caller's contract for the module table.
-    match unsafe { WebMachine::init(PageDisc::new(disc), &table, &options, Box::new(PageClock), saves) } {
+    // SAFETY: the caller's contract for the table.
+    let handlers = Arc::new(unsafe { TableHandlers::new(base, count) });
+    match WebMachine::init(PageDisc::new(disc), &lifted, handlers, &options, Box::new(PageClock), saves) {
         Ok(m) => {
             MACHINE.with(|cell| *cell.borrow_mut() = Some(m));
             set_result(Vec::new());

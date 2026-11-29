@@ -19,10 +19,14 @@ default = ["machine"]
 # The machine: runtime, kernel and VFS under the page's step loop
 # (src/machine.rs, src/storage.rs) and, on wasm32, the `h2rt_*` exports.
 # Without it the crate is the std-only page contract (options, clock, disc
-# reader, module table, store codec, frame clock).
+# reader, store codec, frame clock) and the lifted module's contract
+# (wasmgen-abi).
 machine = ["dep:runtime", "dep:kernel", "dep:vfs", "dep:x87", "dep:ir", "dep:xbe", "dep:timeline"]
 
 [dependencies]
+# The contract with the lifted module (docs/lifter/wasm-tier.md): imports,
+# frame, registry and strings sections. No dependencies of its own.
+wasmgen-abi.workspace = true
 runtime = { workspace = true, optional = true }
 # No default features: zstd is C (docs/runtime/web-runtime.md).
 kernel = { path = "../kernel", default-features = false, optional = true }
@@ -34,8 +38,12 @@ xbe = { workspace = true, optional = true }
 timeline = { path = "../timeline", optional = true }
 
 [dev-dependencies]
-# src/abi.rs's slot order is pinned to the fast tier's `h2clif_imports`.
-clif = { workspace = true }
+# tests/retail_boot.rs: lift the retail XBE (wasmgen, with the image's
+# exposed entries from guest-layout) and run the module on the host through
+# a pure-Rust wasm interpreter (wasmi).
+wasmgen = { path = "../../recompiler/wasmgen" }
+guest-layout = { path = "../../hooking/guest-layout" }
+wasmi = { version = "2.0.4", default-features = false, features = ["std", "validate"] }
 
 [lints]
 workspace = true

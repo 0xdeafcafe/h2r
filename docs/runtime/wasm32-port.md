@@ -16,7 +16,7 @@ clean.
 | 2 | `sim-anim`, `sim-havok`, `sim-game`, `sim-sound`, `sim-objects`, `sim-players`, `sim-effects`, `sim-state`, `sim-script`, `map`, `xbe`, `canvas-fit`, `mopp`, `hs`, `audio` without default features | no blocker found by reading; check, then add |
 | 3 | `sim-collision`, `tags` (checked through `assets`), `content`, `timeline`, `host-dirs`, `input` without default features | build, with run-time gaps |
 | 4 | `gfx`, `native-render`, `scene-extract` (with `engine` without `runtime-glue`, `hud-kit-core`, `guest-layout`, `sim-state`) | in CI's wasm32 check (`ci.yml`), not the Pages check |
-| web | `play-web` (wgpu 30 with its `webgpu` backend, wasm-bindgen), `h2-web`, `studio-web` | in CI's wasm32 check (`ci.yml`), not the Pages check; `play-web` is read, not yet built |
+| web | `play-web` (wgpu 30 with its `webgpu` backend, wasm-bindgen), `h2-web`, `studio-web`, `lift-web` (the browser's lifter, [web-runtime.md](web-runtime.md)) | in CI's wasm32 check (`ci.yml`), not the Pages check; `play-web` is read, not yet built |
 | 5 | `runtime`, `kernel` and `snapshot` without default features, `vfs`, `hostfault`, `web-runtime` | the lifted game's runtime ([web-runtime.md](web-runtime.md)); advisory check |
 
 ## How it works
@@ -91,8 +91,8 @@ Per crate. "Build" is what stops `cargo check --target wasm32-unknown-unknown`;
 
 The lift pipeline builds for wasm32 so the page can lift the visitor's XBE
 ([wasm-tier.md](../lifter/wasm-tier.md)): `xbe`, `analyze`, `lift`, `ir`,
-`opt`, `emit` without its `host` feature, `wasmgen` and `wasmgen-abi`, in the
-wasm32 check. `emit::par` runs on one thread there. The lifted game runs on
+`opt`, `emit` without its `host` feature, `wasmgen`, `wasmgen-abi` and
+`lift-web` (with `guest-layout`), in the wasm32 check. `emit::par` runs on one thread there. The lifted game runs on
 the web runtime ([web-runtime.md](web-runtime.md)): `runtime`, `kernel`,
 `vfs` and `hostfault` build for wasm32 under it. Out of scope: the native
 code tiers (clang and Cranelift) and `emit`'s `host` feature.
