@@ -337,7 +337,9 @@ pub trait SampleHost {
 /// `f06e0 (object, graph, record, weight, a, scale, frame)`; `ret 1c`.
 pub async fn sample<H: SampleHost>(host: &mut H, record: u32, weight: u32, a: u32, scale: u32, frame: u32) {
     let animation = if host.named(record) { host.animation(record).await } else { 0 };
-    let kind = host.kind(animation);
+    // `1daea0` answers 0 for an unnamed record or a clip it cannot find;
+    // retail then reads the byte at `+12` of the low page, a zero here.
+    let kind = if animation == 0 { 0 } else { host.kind(animation) };
     let words = host.frame(frame);
     if kind == OVERLAY {
         host.overlay(record, weight, scale, frame, words).await;

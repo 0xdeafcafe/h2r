@@ -92,8 +92,13 @@ impl SceneryHost for SceneryCalls {
 
     async fn lookup(&mut self, definition: u32, key: u32) -> Lookup {
         let r = call(&self.cx, "animation lookup 1daea0", GuestCall::new(LOOKUP).edx(definition).args([key])).await;
+        // A null answer is read by retail through the low page: no frames.
         let at = r.eax.wrapping_add(FRAMES);
-        let frames = self.cx.read(|m| m.u16(at)).unwrap_or_else(|e| panic!("scenery: read {at:#x}: {e:?}")) as i16;
+        let frames = if r.eax == 0 {
+            0
+        } else {
+            self.cx.read(|m| m.u16(at)).unwrap_or_else(|e| panic!("scenery: read {at:#x}: {e:?}")) as i16
+        };
         Lookup { eax: r.eax, frames }
     }
 
