@@ -203,7 +203,7 @@ The widget tick (`0x2c542b`) updates the child widgets before checking
 for a close or a conflicting dialog. It resolves the selected scenario,
 requests cache priority while the map is pending, and opens error
 `0x22` once if the selection is missing or the cache reports failure.
-A ready map starts the campaign when the session is ready and the
+A ready map starts the campaign when the menu music fade has finished and the
 progress float is within the retail epsilon of 1. The tick then advances
 progress and moves bitmap child 1 across the width of the screen.
 

@@ -12,7 +12,7 @@ const CACHE_STATE: u32 = 0x0016_3b20;
 const CLOSE: u32 = 0x0014_800c;
 const PLAYER_MASK: u32 = 0x0019_01fc;
 const SHOW_ERROR: u32 = 0x0019_b527;
-const SESSION_READY: u32 = 0x0014_a217;
+const MUSIC_FADE_COMPLETE: u32 = 0x0014_a217;
 const SEND_MESSAGE: u32 = 0x0022_e957;
 const UPDATE_PROGRESS: u32 = points::UI_LOADING_PROGRESS.base;
 const GET_RECT: u32 = 0x0022_e9c6;
@@ -81,7 +81,7 @@ async fn update(cx: Cx) -> EntryResult {
     };
     match state {
         2 => {
-            if cx.call(GuestCall::new(SESSION_READY)).await?.eax as u8 != 0 {
+            if cx.call(GuestCall::new(MUSIC_FADE_COMPLETE)).await?.eax as u8 != 0 {
                 let finished = cx.read(|m| -> Result<bool, MemFault> {
                     let distance =
                         (f64::from(m.f32(PROGRESS)?) - f64::from(m.f32(0x0045_dbc0)?)).abs();
@@ -178,7 +178,7 @@ pub(super) fn place(b: &mut hooks::Builder) {
         CLOSE,
         PLAYER_MASK,
         SHOW_ERROR,
-        SESSION_READY,
+        MUSIC_FADE_COMPLETE,
         SEND_MESSAGE,
         GET_RECT,
         RESET_SESSIONS[0],
@@ -239,7 +239,7 @@ mod tests {
                     assert_eq!(call.eax, Some(PATH));
                     3
                 }
-                SESSION_READY => 1,
+                MUSIC_FADE_COMPLETE => 1,
                 UPDATE_PROGRESS => {
                     assert_eq!(call.args, [PATH]);
                     0
@@ -282,11 +282,11 @@ mod tests {
     fn cache_request_and_ready_handoff_precede_progress_and_bar_layout() {
         for (state, share, expected) in [
             (0, 0.25, vec![points::MAP_STATUS.base]),
-            (2, 0.5, vec![SESSION_READY]),
+            (2, 0.5, vec![MUSIC_FADE_COMPLETE]),
             (
                 2,
                 1.0,
-                vec![SESSION_READY, points::CAMPAIGN_START.base, SEND_MESSAGE],
+                vec![MUSIC_FADE_COMPLETE, points::CAMPAIGN_START.base, SEND_MESSAGE],
             ),
         ] {
             let run = tick(state, share, false, false);

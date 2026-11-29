@@ -2,13 +2,15 @@
 //! It needs the main-menu map resident for the widget tag and its rasterizer art.
 
 use super::*;
+use engine::frame_services::net_levels::CHANGED;
 use guest_layout::points;
 use hooks::{BuildError, Builder, Feature, Flow, Manifest, SnapshotPolicy};
 
 pub(super) const ARMED: u8 = 2;
 const SHOWING: u8 = 3;
 const SPENT: u8 = 1;
-const LOADER: u32 = 0x002b_1467;
+const LOADER: u32 = points::UI_LOADING_WIDGET_LOAD.base;
+const SESSION_DIFFICULTY: u32 = 0x0051_0994;
 const RESTORE_CHECKPOINT: u32 = 0x0054_e7cc;
 const SELECTED_DIFFICULTY: u32 = 0x0054_e7c8;
 
@@ -35,7 +37,12 @@ fn choose_widget(
     if mem.u8(REQUEST_TAKEN)? == ARMED {
         mem.set_u32(crate::campaigns::SELECTED_CAMPAIGN, level.campaign)?;
         mem.set_u32(crate::campaigns::SELECTED_MAP, level.map)?;
-        mem.set_u32(SELECTED_DIFFICULTY, u32::from(level.difficulty.index()))?;
+        // The difficulty button publishes the choice to the UI (0x148d42)
+        // and to the session settings (0x121060) before requesting screen 0xd1.
+        let difficulty = u32::from(level.difficulty.index());
+        mem.set_u32(SELECTED_DIFFICULTY, difficulty)?;
+        mem.set_u32(SESSION_DIFFICULTY, difficulty)?;
+        mem.set_u8(CHANGED, 1)?;
         mem.set_u8(RESTORE_CHECKPOINT, 0)?;
         mem.set_u16(request, 0)?;
         mem.set_u16(request + 2, 1)?;
@@ -140,6 +147,7 @@ mod tests {
         for addr in [
             BUFFER,
             request,
+            SESSION_DIFFICULTY & !0xfff,
             crate::campaigns::SELECTED_CAMPAIGN & !0xfff,
         ] {
             m.map_zeroed(addr, 0x2000, Permissions::RW).unwrap();
@@ -161,6 +169,8 @@ mod tests {
         );
         assert_eq!(m.u32(crate::campaigns::SELECTED_MAP).unwrap(), level.map);
         assert_eq!(m.u32(SELECTED_DIFFICULTY).unwrap(), 2);
+        assert_eq!(m.u32(SESSION_DIFFICULTY).unwrap(), 2);
+        assert_eq!(m.u8(CHANGED).unwrap(), 1);
         assert_eq!(m.u8(REQUEST_TAKEN).unwrap(), SHOWING);
         for latch in [SHOWING, SPENT] {
             m.set_u8(REQUEST_TAKEN, latch).unwrap();
