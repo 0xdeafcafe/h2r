@@ -291,9 +291,9 @@ pub async fn f268c60(cx: &mut AiCx<'_>, clump: u32) {
 }
 
 /// `265d30` (stack 0 an actor, stack 1 a prop reference): the reference's priority for the actor, in
-/// `xmm0` (lane 2's port, `targeting::f265d30`).
+/// `xmm0` (lane 2's port, `targeting::f265d30`, with its `after` hooks: `f265d30_scored`).
 pub async fn f265d30(cx: &mut AiCx<'_>, actor: Handle, reference: Handle) -> f32 {
-    crate::targeting::f265d30(cx, actor, reference.raw()).await
+    crate::targeting::f265d30_scored(cx, actor, reference.raw()).await
 }
 
 /// `1e2030` (`eax` an actor): whether the actor's weapon, its unit's bearing and the weapon

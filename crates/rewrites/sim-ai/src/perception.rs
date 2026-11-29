@@ -1927,7 +1927,7 @@ pub async fn f25d020(
         }
     }
     if track != NONE {
-        let score = crate::targeting::f265d30(cx, actor, reference).await;
+        let score = crate::targeting::f265d30_scored(cx, actor, reference).await;
         wrf(l2::tb(cx, track), 0x3c, score);
     }
     true

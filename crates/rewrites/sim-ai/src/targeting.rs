@@ -31,6 +31,14 @@ fn thunk_265d30<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
     Box::pin(async move { Ret::float(f265d30(cx, Handle::from_raw(args.stack(0)), args.stack(1)).await) })
 }
 
+/// `265d30` as a Rust caller sees it: the port's score with the `after` hooks of `AI_TARGET_SCORE`
+/// run over it (the host's `target_score_after`), as they are over a guest caller's call. The entry
+/// (`thunk_265d30`) does not run them: the guest's hook chain does, after it.
+pub async fn f265d30_scored(cx: &mut AiCx<'_>, actor: Handle, reference: u32) -> f32 {
+    let score = f265d30(cx, actor, reference).await;
+    cx.host.target_score_after(actor.raw(), reference, score)
+}
+
 /// A guest vector of three floats.
 fn vec3(cx: &mut AiCx, at: u32) -> [f32; 3] {
     [0, 4, 8].map(|o| f32::from_bits(cx.mem_u32(at.wrapping_add(o))))
@@ -342,7 +350,7 @@ pub async fn f265c30(cx: &mut AiCx<'_>, reference: u32, actor: Handle, flag: boo
     }
     let stamp = if flag { cx.tick.tick } else { NONE };
     wr32(l2::track_block_mut(l2::track_mut(&mut cx.ai, track)), 0x50, stamp);
-    let score = f265d30(cx, actor, reference).await;
+    let score = f265d30_scored(cx, actor, reference).await;
     wrf(l2::track_block_mut(l2::track_mut(&mut cx.ai, track)), 0x3c, score);
 }
 
@@ -755,7 +763,7 @@ pub async fn f264330(
         f264940(cx, reference, actor).await;
     }
     if track != NONE {
-        let score = f265d30(cx, actor, reference).await;
+        let score = f265d30_scored(cx, actor, reference).await;
         wrf(tb(cx, track), 0x3c, score);
     }
 }

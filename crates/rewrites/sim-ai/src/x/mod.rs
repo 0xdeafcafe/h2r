@@ -60,6 +60,13 @@ pub trait Host: Send {
     fn write_mem(&mut self, addr: u32, _bytes: &[u8]) {
         panic!("sim-ai: guest write at {addr:#x} reached with no host memory")
     }
+
+    /// The `after` hooks of `265d30` (`AI_TARGET_SCORE`) a Rust caller of the port skips: given the
+    /// actor, the prop reference and the score the port returned, the score the guest's callers see.
+    /// A host with no such hooks returns the score unchanged.
+    fn target_score_after(&mut self, _actor: u32, _reference: u32, score: f32) -> f32 {
+        score
+    }
 }
 
 /// The stores a callout may read and change: what [`AiCx`] holds that the guest also sees. A host
