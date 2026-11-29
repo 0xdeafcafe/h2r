@@ -13,9 +13,7 @@
 //!
 //! | Callee | Registers in | Out |
 //! |---|---|---|
-//! | `3eb20` | `edx` cluster word sign-extended; `ebx` handle, `esi` datum, `edi` definition | `al` |
-//! | `11c080`, `11c050` | `eax` datum `+1c`; `ebx`, `esi`, `edi` as above | `al` |
-//! | `177610` | `eax` handle; `ebx`, `esi`, `edi` as above | `al` |
+//! | `177610` | `eax` handle; `ebx` handle, `esi` datum, `edi` definition | `al` |
 //! | `177590` | `esi` handle, `edx` salt sign-extended, `ecx` handle `>> 16`, `eax` salt; `ebx` header, `edi` datum | |
 //! | `1771a0`, `177460` | stack: datum; `esi`, `ebx`, `edi` as above | |
 //! | `1773a0` | `eax` handle; `esi`, `ebx`, `edi` as above | |
@@ -42,9 +40,6 @@ const SPLIT: u32 = 0x0051_0c50;
 const ATTACHMENTS: u32 = 0x004e_d28c;
 const DATUM: u32 = 0x190;
 
-const CLUSTER: u32 = 0x0003_eb20;
-const SEEN_B: u32 = 0x0011_c080;
-const SEEN_A: u32 = 0x0011_c050;
 const RETIRE: u32 = 0x0017_7610;
 const SALT_CHECK: u32 = 0x0017_7590;
 const RELEASE: u32 = 0x0017_71a0;
@@ -104,16 +99,19 @@ impl CullHost for CullCalls {
         split != 0 && self.cx.read(|m| m.u8(split + 5)).unwrap_or_else(|e| panic!("effect cull: split: {e:?}")) != 0
     }
 
+    /// `3eb20`, in Rust (`sim_effects::visibility`), as row 15 answers it.
     async fn cluster_test(&mut self, cluster: u16) -> bool {
-        let edx = cluster as i16 as i32 as u32;
-        let c = self.with_frame(GuestCall::new(CLUSTER).edx(edx));
-        call(&self.cx, "cluster test 3eb20", c).await.eax as u8 != 0
+        self.cx
+            .read(|m| sim_effects::visibility::cluster_visible(m, cluster))
+            .unwrap_or_else(|e| panic!("effect cull: cluster test: {e:?}"))
     }
 
+    /// `11c050` or `11c080`, in Rust, over the effect's cluster word.
     async fn seen_test(&mut self, second: bool) -> bool {
-        let (target, what) = if second { (SEEN_B, "seen test 11c080") } else { (SEEN_A, "seen test 11c050") };
-        let c = self.with_frame(GuestCall::new(target).eax(self.datum + 0x1c));
-        call(&self.cx, what, c).await.eax as u8 != 0
+        let cluster = self.cluster();
+        self.cx
+            .read(|m| sim_effects::visibility::cluster_seen(m, cluster, second))
+            .unwrap_or_else(|e| panic!("effect cull: seen test: {e:?}"))
     }
 
     async fn retire(&mut self) -> bool {

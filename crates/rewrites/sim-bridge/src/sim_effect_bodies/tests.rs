@@ -24,6 +24,7 @@ const DATA: u32 = 0x0060_1000;
 const BITS: u32 = 0x0060_2000;
 const TAG_TABLE: u32 = 0x0060_3000;
 const DEFS: u32 = 0x0060_4000;
+const VISIBILITY: u32 = 0x0060_8000;
 const NONE: u32 = u32::MAX;
 /// Slot 0's handle in the image.
 const HANDLE: u32 = 0xe000_0000;
@@ -32,7 +33,7 @@ const HANDLE: u32 = 0xe000_0000;
 /// whose definition holds `definition`, and `lifetime`.
 fn image(flags: u16, cluster: u16, definition: u32, lifetime: u32) -> FakeGuest {
     let mut g = FakeGuest::new();
-    for (at, len) in [(0x004e_0000, 0x1_0000), (0x0051_0000, 0x1000), (0x0060_0000, 0x1_0000), (STACK - 0x8000, 0x10000)] {
+    for (at, len) in [(0x004e_0000, 0x1_0000), (0x0051_0000, 0x1000), (0x004b_9000, 0x1000), (0x0046_8000, 0x1000), (0x0060_0000, 0x1_0000), (STACK - 0x8000, 0x10000)] {
         g.map(at, len);
     }
     g.put_u32(ARRAY, HEADER).put_u32(HEADER + 0x20, 8).put_u32(HEADER + 0x24, DATUM).put_u32(HEADER + 0x34, 1);
@@ -41,6 +42,9 @@ fn image(flags: u16, cluster: u16, definition: u32, lifetime: u32) -> FakeGuest 
     g.put_u16(DATA, 0xe000).put_u16(DATA + 2, flags).put_u32(DATA + 4, 0).put_u32(DATA + 8, NONE);
     g.put_u16(DATA + 0x20, cluster).put_u32(DATA + 0x48, NONE).put_u32(DATA + 0xfc, lifetime);
     g.put_u32(TAGS, TAG_TABLE).put_u32(TAG_TABLE + 8, DEFS).put_u32(DEFS, definition);
+    // The visibility leaves read the render side's globals in Rust: no
+    // viewer, and a visibility record whose bit arrays are all clear.
+    g.put_u32(0x004e_6948, VISIBILITY);
     g
 }
 
@@ -101,13 +105,15 @@ fn row(g: FakeGuest) -> (Vec<Seen>, Option<u16>) {
 }
 
 /// The typed delete entry on `g`: its callouts, less the free the row does
-/// in the pool.
+/// in the pool and the salt check `177590` the row does in Rust
+/// (`sim_effects::attachment`, over the objects store; the entry has only
+/// guest memory, so it still calls the lifted one).
 fn delete_entry_calls(g: FakeGuest) -> Vec<Seen> {
     let f = |cx: Cx| -> EntryFuture { Box::pin(delete_entry(cx)) };
     let regs = Regs { esp: STACK, eax: HANDLE, ..Default::default() };
     let run = entry::testing::run(&f, g, regs, |c, _| answer(c));
     assert!(run.result.is_ok());
-    run.calls.iter().filter(|c| c.target != FREE).map(seen).collect()
+    run.calls.iter().filter(|c| c.target != FREE && c.target != SALT_CHECK).map(seen).collect()
 }
 
 /// The typed cull entry on `g`: its callouts, its answer and the flags the
@@ -129,19 +135,19 @@ fn the_row_and_the_entry_delete_with_the_same_callouts() {
     let (calls, flags) = row(g());
     assert_eq!(flags, None, "the row freed the effect");
     let entry = delete_entry_calls(g());
-    assert_eq!(entry.len(), 4);
+    assert_eq!(entry.len(), 3);
     assert_eq!(calls, entry);
 }
 
-/// A culled effect: both hosts make the cull's three callouts with the
-/// same registers, skip the effect and leave its flags set seen.
+/// A culled effect: both hosts make the cull's one callout (the retire; the
+/// cluster and seen tests are Rust leaves) with the same registers, skip the effect and leave its flags set seen.
 #[test]
 fn the_row_and_the_entry_cull_with_the_same_callouts() {
     let g = || image(0, 3, 4, 0);
     let (calls, flags) = row(g());
     let (entry, skipped, entry_flags) = culled_entry_calls(g());
     assert_eq!(skipped, 1);
-    assert_eq!(entry.len(), 3);
+    assert_eq!(entry.len(), 1);
     assert_eq!(calls, entry);
     assert_eq!(flags, Some(entry_flags));
     assert_eq!(entry_flags & sim_effects::table::flag::SEEN, sim_effects::table::flag::SEEN);
