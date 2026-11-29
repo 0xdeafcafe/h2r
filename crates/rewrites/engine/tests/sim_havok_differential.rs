@@ -5460,3 +5460,262 @@ fn the_broadphase_batch_matches_the_lifted_entry() {
     assert!(answered >= 4 * declined, "{answered} answered, {declined} declined as grow ({})", delta("grow"));
     assert!(grew_pairs > 16 && grew_markers > 16 && inverted_seen > 16, "pairs grew {grew_pairs}, markers {grew_markers}, inverted {inverted_seen}");
 }
+
+// ---- the step's shell `0x001c3d30` (slice HV2) -----------------------------
+// (docs/engine/havok-world-design.md, "Oracles"; `engine::havok_shell`)
+
+use engine::havok_shell::{self as shell, Callee as ShellCallee, Next as ShellNext, Shell};
+
+const SH_BASE: u32 = 0x0073_0000;
+const SH_TIME: u32 = SH_BASE;
+const SH_RECORD: u32 = SH_BASE + 0x100;
+const SH_LIST: u32 = SH_BASE + 0x200;
+const SH_WORLD: u32 = SH_BASE + 0x300;
+const SH_ARRAYS: [u32; 2] = [SH_BASE + 0x400, SH_BASE + 0x500];
+const SH_BODIES: u32 = SH_BASE + 0x1000;
+const SH_ENTITIES: u32 = SH_BASE + 0x2000;
+const SH_ENTRIES: u32 = SH_BASE + 0x3000;
+const SH_TABLE: u32 = SH_BASE + 0x3800;
+/// The destructor every entry's table names: a stub the harness answers.
+const SH_DESTRUCTOR: u32 = SH_BASE + 0xff00;
+/// Where the model keeps its locals; inside the dead stack the compare skips.
+const SH_BLOCK: u32 = STACK - 0x800;
+
+/// One guest call as both sides log it: the registers and arguments the
+/// callee reads (stack addresses folded to one value) and the MXCSR it runs under.
+#[derive(Debug, PartialEq, Eq)]
+struct ShellCall {
+    target: u32,
+    ecx: u32,
+    edi: u32,
+    a0: u32,
+    a1: u32,
+    mxcsr: u32,
+}
+
+/// The callees the lifted shell reaches, stubbed: entry, kind, stack
+/// arguments, bytes the callee pops.
+const SH_STUBS: [(u32, ShellCallee, u32, u32); 12] = [
+    (0x0014_6bf0, ShellCallee::Pressure, 0, 0),
+    (0x0032_12d6, ShellCallee::Control, 2, 0),
+    (0x0031_1100, ShellCallee::Step, 1, 4),
+    (0x0032_12c5, ShellCallee::Clear, 0, 0),
+    (0x0027_8f00, ShellCallee::Overflow, 0, 0),
+    (0x001c_4260, ShellCallee::Bodies, 0, 0),
+    (0x0027_97a0, ShellCallee::Next, 0, 0),
+    (0x001c_4a20, ShellCallee::Sync, 0, 0),
+    (0x0027_9740, ShellCallee::Special, 1, 0),
+    (0x0030_bc40, ShellCallee::Flag, 1, 4),
+    (SH_DESTRUCTOR, ShellCallee::Destroy, 1, 4),
+    (0x0027_8300, ShellCallee::Tail, 0, 0),
+];
+
+/// What the stubs answer, drawn once per case so both sides get the same.
+#[derive(Clone)]
+struct ShellScript {
+    /// The iterator's hits: array selector, body index, entity slot.
+    hits: std::collections::VecDeque<(u8, u32, u32)>,
+    kept: std::collections::VecDeque<bool>,
+    flags: std::collections::VecDeque<u8>,
+}
+
+/// What a stub does: fills the iterator or the flag byte its caller
+/// passed, and returns `eax` (only `al` is read for the first two).
+enum ShellReply {
+    Iterator { it: u32, hit: Option<(u8, u32, u32)> },
+    Flag { at: u32, byte: u8 },
+    Eax(u32),
+}
+
+impl ShellScript {
+    fn new(r: &mut Rng) -> Self {
+        let hits = (0..r.below(5)).map(|_| (r.below(2) as u8, r.below(3), r.below(4))).collect();
+        let kept = (0..8).map(|_| r.below(2) == 1).collect();
+        let flags = (0..8).map(|_| r.below(2) as u8).collect();
+        ShellScript { hits, kept, flags }
+    }
+
+    /// The answer for `callee`, whose first stack argument or `ecx` is `it`.
+    fn reply(&mut self, callee: ShellCallee, ecx: u32, arg: u32) -> ShellReply {
+        match callee {
+            ShellCallee::Next => ShellReply::Iterator { it: ecx, hit: self.hits.pop_front() },
+            ShellCallee::Special => ShellReply::Eax(u32::from(self.kept.pop_front().unwrap()) | 0x1234_5600),
+            ShellCallee::Flag => ShellReply::Flag { at: arg, byte: self.flags.pop_front().unwrap() },
+            _ => ShellReply::Eax(0xdead_beef),
+        }
+    }
+}
+
+/// Fold a stack address (either side's) to one value.
+fn sh_norm(v: u32) -> u32 {
+    if (STACK - 0x1000..STACK + 0x10).contains(&v) { 0x5ac5_5ac5 } else { v }
+}
+
+fn sh_world(r: &mut Rng, mem: &mut FlatMemory) {
+    let (bodies, entities) = (3, 4);
+    word(mem, shell::WORLD, SH_WORLD);
+    word(mem, shell::TIME, SH_TIME);
+    word(mem, SH_TIME + 4, [0.0333f32, 1.0 / 30.0, 0.0166, 0.5][r.below(4) as usize].to_bits());
+    word(mem, shell::ONE, 1.0f32.to_bits());
+    word(mem, shell::MONITOR_TIMER, 0);
+    assert!(mem.load(shell::MONITOR_BYTE, &[0x55]));
+    assert!(mem.load(shell::WALK_DEPTH, &(r.below(0x100) as u16).to_le_bytes()));
+    word(mem, shell::STEP_RECORD, SH_RECORD);
+    let count = [0u32, 1, 2, 3, 5, 0xffff_fffe][r.below(6) as usize];
+    let cursor = [u32::MAX, 0, 1][r.below(3) as usize];
+    word(mem, SH_RECORD + 8, SH_LIST);
+    word(mem, SH_RECORD + 0xc, count);
+    word(mem, SH_RECORD + 0x14, cursor);
+    assert!(mem.load(SH_RECORD + 0x18, &[0x77]));
+    word(mem, SH_WORLD + 8, SH_ARRAYS[0]);
+    word(mem, SH_WORLD + 0x14, SH_ARRAYS[1]);
+    for (a, array) in SH_ARRAYS.into_iter().enumerate() {
+        for b in 0..bodies {
+            let body = SH_BODIES + 0x100 * (bodies * a as u32 + b);
+            let ents = SH_ENTITIES + 0x100 * (bodies * a as u32 + b);
+            word(mem, array + 4 * b, body);
+            word(mem, body + 0x3c, ents);
+            for e in 0..entities {
+                word(mem, ents + 4 * e, 0x0074_0000 + 0x10 * r.below(0x400));
+            }
+        }
+    }
+    word(mem, SH_TABLE, SH_DESTRUCTOR);
+    for k in 0..8 {
+        let entry = SH_ENTRIES + 0x40 * k;
+        word(mem, SH_LIST + 4 * k, SH_ENTRIES + 0x40 * r.below(4));
+        word(mem, entry, SH_TABLE);
+        assert!(mem.load(entry + 6, &(1 + r.below(3) as u16).to_le_bytes()));
+    }
+}
+
+/// A stub's answer applied to `bytes` (RAM from address 0): the `eax` it returns.
+fn sh_apply(bytes: &mut [u8], reply: ShellReply) -> u32 {
+    match reply {
+        ShellReply::Iterator { it, hit } => {
+            let Some((sel, index, slot)) = hit else { return 0x4321_0000 };
+            let it = it as usize;
+            bytes[it + 1] = sel;
+            bytes[it + 4..it + 8].copy_from_slice(&index.to_le_bytes());
+            bytes[it + 8..it + 12].copy_from_slice(&slot.to_le_bytes());
+            0x4321_0001
+        }
+        ShellReply::Flag { at, byte } => {
+            bytes[at as usize] = byte;
+            at
+        }
+        ShellReply::Eax(v) => v,
+    }
+}
+
+fn sh_word(bytes: &[u8], at: u32) -> u32 {
+    u32::from_le_bytes(bytes[at as usize..at as usize + 4].try_into().unwrap())
+}
+
+fn sh_call(callee: ShellCallee, target: u32, ecx: u32, edi: u32, args: [u32; 2], bytes: &[u8], mxcsr: u32) -> ShellCall {
+    let (mut call, [a0, a1]) = (ShellCall { target, ecx: 0, edi: 0, a0: 0, a1: 0, mxcsr }, args);
+    match callee {
+        ShellCallee::Control => (call.a0, call.a1) = (a0, a1),
+        ShellCallee::Step => {
+            call.ecx = ecx;
+            (call.a0, call.a1) = (sh_word(bytes, a0), sh_word(bytes, a0 + 4));
+        }
+        ShellCallee::Next | ShellCallee::Sync => call.ecx = sh_norm(ecx),
+        ShellCallee::Special => call.a0 = a0,
+        ShellCallee::Flag => (call.ecx, call.a0) = (ecx, sh_norm(a0)),
+        ShellCallee::Destroy => (call.ecx, call.a0) = (ecx, a0),
+        ShellCallee::Tail => call.edi = edi,
+        ShellCallee::Pressure | ShellCallee::Clear | ShellCallee::Overflow | ShellCallee::Bodies => {}
+    }
+    call
+}
+
+/// The lifted shell, every callee answered by `script` and logged.
+fn sh_lifted(code: &mut lifted::Original, mem: &mut FlatMemory, mut script: ShellScript, mxcsr: u32) -> (Vec<ShellCall>, u32) {
+    word(mem, STACK, EXIT);
+    let mut cpu = Cpu { gpr: [0, 0, 0, 0x1111, STACK, 0x2222, 0x3333, 0x4444], eip: shell::ENTRY, ..Cpu::default() };
+    cpu.mxcsr = mxcsr;
+    cpu.x87.control = 0x027f;
+    let mut log = Vec::new();
+    loop {
+        let stop = |c: &Cpu| c.eip == EXIT || SH_STUBS.iter().any(|s| s.0 == c.eip);
+        lifted::code::run_until(code, &mut cpu, mem, 5_000_000, stop).unwrap_or_else(|e| panic!("the lifted shell: {e}"));
+        if cpu.eip == EXIT {
+            return (log, cpu.mxcsr);
+        }
+        let &(target, callee, count, pop) = SH_STUBS.iter().find(|s| s.0 == cpu.eip).unwrap();
+        let sp = cpu.gpr[4];
+        let arg = |i: u32| sh_word(&mem.bytes, sp + 4 + 4 * i);
+        let args = [if count > 0 { arg(0) } else { 0 }, if count > 1 { arg(1) } else { 0 }];
+        let (ecx, edi) = (cpu.gpr[1], cpu.gpr[7]);
+        log.push(sh_call(callee, target, ecx, edi, args, &mem.bytes, cpu.mxcsr));
+        let reply = script.reply(callee, ecx, args[0]);
+        cpu.gpr[0] = sh_apply(&mut mem.bytes, reply);
+        cpu.eip = sh_word(&mem.bytes, sp);
+        cpu.gpr[4] = sp + 4 + pop;
+    }
+}
+
+/// The model's shell over a copy of the same memory, answered by the same script.
+fn sh_model(bytes: Vec<u8>, mut script: ShellScript, mxcsr: u32) -> (Vec<ShellCall>, u32, Vec<u8>) {
+    let mut port = guest_layout::FlatMemory { base: 0, bytes };
+    let (mut shell, mut eax, mut mx, mut log) = (Shell::new(SH_BLOCK), 0, mxcsr, Vec::new());
+    loop {
+        match shell.advance(&mut port, eax).unwrap_or_else(|f| panic!("the model's shell: {f:?}")) {
+            ShellNext::Done => return (log, mx, port.bytes),
+            ShellNext::Call(want) => {
+                if let Some((and, or)) = want.mxcsr {
+                    mx = (mx & and) | or;
+                }
+                let args = [want.args.first().copied().unwrap_or(0), want.args.get(1).copied().unwrap_or(0)];
+                let (ecx, edi) = (want.ecx.unwrap_or(0), want.edi.unwrap_or(0));
+                log.push(sh_call(want.callee, want.target, ecx, edi, args, &port.bytes, mx));
+                let reply = script.reply(want.callee, ecx, args[0]);
+                eax = sh_apply(&mut port.bytes, reply);
+            }
+        }
+    }
+}
+
+/// The shell on seeded worlds: the lifted `0x1c3d30` with every callee
+/// stubbed and the model's [`Shell`] make the same calls in the same order
+/// with the same registers, arguments and MXCSR, leave the same RAM outside
+/// the dead stack and the same MXCSR; no world is no call; a live monitor
+/// timer stops the model by name.
+#[test]
+fn havok_shell_matches_lifted() {
+    let Some((image, base)) = ram() else { return };
+    let mut code = image.original();
+    code.prime(shell::ENTRY);
+    code.prime(0x002e_90a0);
+    let (mut walked, mut pending, mut destroyed, mut empty) = (0, 0, 0, 0);
+    for seed in 0..512u64 {
+        let mut r = Rng(0x001c_3d30_0000 + seed);
+        let mut mem = base.clone();
+        sh_world(&mut r, &mut mem);
+        if seed % 16 == 15 {
+            word(&mut mem, shell::WORLD, 0);
+        }
+        let script = ShellScript::new(&mut r);
+        // The game's masked MXCSR with sticky flags left over, and with flush to zero and
+        // denormals are zero on or off.
+        let mxcsr = 0x1f80 | r.below(0x40) | [0, 0x8040][r.below(2) as usize];
+        let why = format!("seed {seed}");
+
+        let (model_log, model_mxcsr, mut model_bytes) = sh_model(mem.bytes.clone(), script.clone(), mxcsr);
+        let (lifted_log, lifted_mxcsr) = sh_lifted(&mut code, &mut mem, script, mxcsr);
+        assert_eq!(model_log, lifted_log, "{why}: the calls, in order");
+        assert_eq!(model_mxcsr, lifted_mxcsr, "{why}: MXCSR at the return");
+        let dead = (STACK - 0x1000) as usize..(STACK + 0x10) as usize;
+        model_bytes[dead.clone()].fill(0);
+        mem.bytes[dead].fill(0);
+        let at = mem.bytes.iter().zip(&model_bytes).position(|(a, b)| a != b);
+        assert_eq!(at, None, "{why}: first different byte outside the dead stack");
+
+        walked += lifted_log.iter().filter(|c| c.target == 0x001c_4a20).count();
+        pending += lifted_log.iter().filter(|c| c.target == 0x0027_9740).count();
+        destroyed += lifted_log.iter().filter(|c| c.target == SH_DESTRUCTOR).count();
+        empty += usize::from(lifted_log.is_empty());
+    }
+    assert!(walked > 64 && pending > 64 && destroyed > 16 && empty > 16, "{walked} syncs, {pending} pending, {destroyed} destroyed, {empty} empty");
+}

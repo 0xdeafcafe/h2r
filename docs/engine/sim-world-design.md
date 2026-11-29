@@ -45,7 +45,7 @@ Read from the code, so each slice knows what it replaces.
 | Objects, lights, effects and players are retail-layout bytes: `ObjectRecord.body: Vec<u8>`, `LightRecord.bytes`, `Effect` (a `record!` record), `PlayerRecord.bytes` | `sim-objects/src/table.rs`, `lights.rs`, `sim-effects/src/table.rs`, `sim-players/src/lib.rs` |
 | Sound, scripts and ext are typed records | `sim_sound::instances::Sounds`, `sim_script::ScriptTable`, `sim_world::ext::State` |
 | Each store is a process static behind its own `Mutex`, held by the `World` through `Store`; the players are held by value (`World::get::<PlayersState>()`). A row's callout seam reaches a shared table through the process's static, and the players through the world the row has lent (`Callouts::call`) | `sim_objects::store::{OBJECT_TABLE, LIGHTS}`, `sim_bridge::world::{EFFECT_TABLE, HAVOK_HEAP}`, `world::{objects(), effects()}` |
-| 27 rows: 13 Rust, 5 guest (`game_engine`, the three object walks, `havok_step`) and 9 `World` rows (the three players rows, `effects`, `lights`, and the game's four) | `engine::sim_tick::SYSTEMS`, `sim-bridge/tick-ledger.toml` |
+| 27 rows: 13 Rust, 4 guest (`game_engine`, the three object walks) and 10 `World` rows (the three players rows, `effects`, `lights`, the game's four and `havok_step`) | `engine::sim_tick::SYSTEMS`, `sim-bridge/tick-ledger.toml` |
 | The Rust rows read and write guest memory (`GuestMemory`, `Cx`), not the `World` | `engine/src/tick_phases/*.rs`, `players_before.rs`, `players_after.rs`, `players_phases.rs` |
 | The object bodies are register-level ports over retail frames, 21,500 lines in the top level of `engine/src/sim_objects/` and 39,700 with its subfolders | `engine/src/sim_objects/` |
 | The table writers import, run and scatter around each call | `sim-bridge/src/sim_object_writers.rs` |
@@ -248,7 +248,7 @@ closes each:
 | Lifted code | Stores it pins | Closed by |
 |---|---|---|
 | The object bodies' callouts (`engine/src/sim_objects/callouts.rs`) | objects, physics | the object kind slices |
-| `havok_step`'s shell `0x1c3d30` and the Havok glue | physics, objects | the physics slices |
+| the Havok glue (`havok_step`'s shell `0x1c3d30` is a `World` row since HV2, [havok-world-design.md](havok-world-design.md)) | physics, objects | the physics slices |
 | `HS_THREAD_EXECUTE` `0x209850` and the builtin evaluators | every store | the scripts slice |
 | `game_engine` `0x15c150`, the round leaves, the engine virtuals | game, players, objects | the game slices |
 | The update record `0x682e0`, `0x683a0`, `0x684e0`, and the gather `0x69260` | players, game | P3a to P3d |

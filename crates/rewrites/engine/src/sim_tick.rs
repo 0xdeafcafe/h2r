@@ -387,7 +387,10 @@ pub const SYSTEMS: &[System] = &[
     // crate::tick_phases::cluster_visibility.
     rust(0x0013_8c10, "cluster_visibility", set(&[S::Input]), set(&[S::Players])),
     guest(0x000b_6f10, "objects_before_physics", set(&[S::Physics]), set(&[S::Objects, S::Physics])),
-    guest(0x001c_3d30, "havok_step", set(&[S::Objects]), set(&[S::Physics, S::Objects])),
+    // The Havok step's shell, a World row (crate::havok_shell,
+    // docs/engine/havok-world-design.md, HV2): the shell is Rust; the step,
+    // the glue and the walk's leaves are its callees.
+    world(0x001c_3d30, "havok_step", set(&[S::Objects]), set(&[S::Physics, S::Objects]), crate::havok_shell::ROW),
     guest(
         0x000b_7060,
         "objects_after_physics",

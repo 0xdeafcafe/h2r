@@ -259,7 +259,8 @@ impl Feature for Audit {
 
         for (name, point) in [
             ("objects_pre_physics", &points::OBJECTS_PRE_PHYSICS),
-            ("physics", &points::WORLD_PHYSICS),
+            // The Havok step's shell is a Rust tick row (engine::havok_shell):
+            // its time is `havok_step` in sim.ledger.
             ("objects_post_physics", &points::OBJECTS_POST_PHYSICS),
             ("objects_finalize", &points::OBJECTS_FINALIZE),
             // The AI and script updates are Rust tick phases

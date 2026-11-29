@@ -279,6 +279,7 @@ fn poll_memory<M: GuestMemory>(
             || c.xmm0.is_some() || c.xmm1.is_some() || c.xmm2.is_some()
             || c.xmm_hi.iter().any(Option::is_some)
             || !c.x87.is_empty()
+            || c.mxcsr.is_some()
         {
             return step;
         }
@@ -368,6 +369,9 @@ fn transfer(
                 if let Some(v) = v {
                     cpu.xmm[3 + i] = v.to_le_bytes();
                 }
+            }
+            if let Some((and, or)) = c.mxcsr {
+                cpu.mxcsr = (cpu.mxcsr & and) | or;
             }
             let before = x87_top(cpu);
             for v in &c.x87 {
