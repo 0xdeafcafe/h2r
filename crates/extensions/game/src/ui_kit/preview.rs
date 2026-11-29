@@ -721,6 +721,54 @@ impl Disc {
         true
     }
 
+    /// Draws the UI package's appended art (`<dir>/<id>.png`, the ids of
+    /// [`crate::ui_art::ALL`]) at the image indices the package build
+    /// gives them, so a preview of a retail disc shows our art where a
+    /// screen points at it. An id without a PNG, or a bitmap the disc
+    /// does not have, is left out. Returns how many images it drew.
+    pub fn add_package_art(&self, dir: &Path) -> usize {
+        let mut drawn = 0;
+        for art in crate::ui_art::ALL {
+            let Some(path) = self.bitmap_path(art.bitmap) else {
+                continue;
+            };
+            for id in art.ids {
+                let Some(index) = art.image(id) else {
+                    continue;
+                };
+                let Ok((width, height, rgba)) =
+                    crate::campaign_cards::read_png(&dir.join(format!("{id}.png")))
+                else {
+                    continue;
+                };
+                let img = Image {
+                    width,
+                    height,
+                    rgba,
+                };
+                if self.set_image(&path, index, Some(img)) {
+                    drawn += 1;
+                }
+            }
+        }
+        drawn
+    }
+
+    /// The tag path of the bitmap `name` names: its path, or a bare name
+    /// the one bitmap of the map ends with (as a package item's `tag`).
+    fn bitmap_path(&self, name: &str) -> Option<String> {
+        let map = self.map.borrow();
+        let mut found = map.tags().iter().filter_map(|t| {
+            let n = t.name.as_deref()?;
+            let tail = n.rsplit('\\').next().unwrap_or(n);
+            (t.group == tui::BITMAP
+                && (n.eq_ignore_ascii_case(name) || tail.eq_ignore_ascii_case(name)))
+            .then(|| n.to_owned())
+        });
+        let first = found.next()?;
+        found.next().is_none().then_some(first)
+    }
+
     /// The bitmap reference and image index `a` names.
     fn art_ref(&self, a: &Art) -> Option<(tui::TagRef, i16)> {
         match *a {

@@ -1015,7 +1015,9 @@ mod tests {
                     icon.art,
                     crate::ui_kit::view::Art::Screen { screen_id, pane: 0, index: 1, image }
                         if screen_id == QUICK_OPTIONS_SCREEN_ID
-                            && (0..crate::ui_kit::dialog::icon::COUNT as i16).contains(&image)
+                            && (0..crate::ui_kit::dialog::icon::COUNT as i16
+                                + crate::ui_art::MP_GAMES2.ids.len() as i16)
+                                .contains(&image)
                 ),
                 "{name}: {:?} is not an icon in Quick Options' picture",
                 icon.art
@@ -1503,7 +1505,9 @@ mod tests {
             assert_lobby_inside(&crate::ui_kit::preview::From::Disc(&disc));
         }
         // Every state passes the layout checks on the disc's art and fonts,
-        // the art ones included.
+        // the art ones included, with our art where the package appends it.
+        let art = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../content/ui/art");
+        assert!(disc.add_package_art(&art) > 0, "no art in {}", art.display());
         let mut issues = Vec::new();
         for name in NAMES {
             for (state, spec) in states(name).unwrap() {

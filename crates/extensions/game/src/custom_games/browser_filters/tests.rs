@@ -187,7 +187,7 @@ fn the_page_is_the_shared_dialog_with_a_clear_button() {
     let screen = filter_page(&browser, Vec::new());
     assert!(screen.slots() <= TEXTS.len);
     let s = screen.spec();
-    assert_eq!(Rows::picture_image(&*screen), Some(icon::SQUARES));
+    assert_eq!(Rows::picture_image(&*screen), icon::named("filters"));
     let texts: Vec<&str> = s.texts.iter().map(|t| t.text.as_str()).collect();
     assert_eq!(texts, ["Custom games list", "Show only the games that match these filters."]);
     assert_eq!(
