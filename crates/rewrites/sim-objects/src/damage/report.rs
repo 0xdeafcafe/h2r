@@ -13,7 +13,7 @@
 //! 2. With flag bit 0, a source object (`+10`) whose lookup is live: its
 //!    owner (`cbd50`) is told (`101c80`) for report kind `0x14`, else, in
 //!    game mode 1 with setting `e4` on and kind 3, the live lookup's `+f0` is
-//!    raised by `1.0` to at most `2.0`.
+//!    raised by `1.0` to at most `3.0`.
 //! 3. Unless body flag bit 11, the report's `+48` (flag bit 1) is added to
 //!    `+fc` and `+f4` the same way, clearing `+108`.
 //! 4. The impulse: when the body definition's `+14` and the effect
@@ -47,8 +47,9 @@ pub struct ReportTuning {
     pub threshold: f32,
     /// `0.5`: the report's `+34` above which the effect's flag counts.
     pub half: f32,
-    /// `2.0`: the ceiling of the source's `+f0`, and the doubled impulse.
-    pub two: f32,
+    /// `3.0` (`[0x45dbd4]`): the ceiling of the source's `+f0`, and the
+    /// factor the impulse is multiplied by in the bonus mode.
+    pub three: f32,
     /// `0.15` then `0.3`: how far the direction is lifted before each
     /// normalisation.
     pub lift: f32,
@@ -61,7 +62,7 @@ impl ReportTuning {
         small: f32::from_bits(0x38d1_b717),
         threshold: f32::from_bits(0x3a83_126f),
         half: 0.5,
-        two: 2.0,
+        three: 3.0,
         lift: f32::from_bits(0x3e19_999a),
         lift_again: f32::from_bits(0x3e99_999a),
     };
@@ -234,8 +235,8 @@ pub async fn report<H: ReportHost>(host: &mut H, t: &ReportTuning, object: Datum
                 {
                     let v = host.peer_bonus(peer) + t.one;
                     host.set_peer_bonus(peer, v);
-                    if v > t.two {
-                        host.set_peer_bonus(peer, t.two);
+                    if v > t.three {
+                        host.set_peer_bonus(peer, t.three);
                     }
                 }
             }
@@ -302,7 +303,7 @@ async fn impulse<H: ReportHost>(host: &mut H, t: &ReportTuning, r: &Report, obje
     let mode_bonus = host.mode_word() == MODE_WORD_BONUS;
     let direct = scale(r.direction, s);
     if mode_bonus && host.setting_e6() {
-        s *= t.two;
+        s *= t.three;
     }
     let lifted = [r.direction[0], r.direction[1], r.direction[2] + t.lift];
     let n = host.normalize(lifted).await;

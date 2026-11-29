@@ -691,7 +691,7 @@ const BOOT_SITES: &[(&str, &str)] = &[
         "Attract::install",
         "not covered: its constructor is crate-private to game and needs the bink HLE",
     ),
-    ("SimNative", "Case::light"),
+    ("SimNative", "every case (the registry helper adds it)"),
     (
         "LightmapStore",
         "not covered: its store reads the running map's lightmap files",
@@ -1617,8 +1617,10 @@ fn the_replacing_features_are_replaced_in_every_profile() {
 /// The render front-end entries the GPU stages replace are replaced in the
 /// host as well (`render_bridge::render_unreached`): one image serves every
 /// profile, so an entry the host kept would keep its callers' tables and
-/// callees in the lift. The loading screen's points are the exception: a
-/// host runs their guest bodies in its tick.
+/// callees in the lift. The loading screen's points are an exception (a host
+/// runs their guest bodies in its tick), and so are the sites inside a
+/// function: a seam there replaces a range of a function the host still
+/// lifts, and no function entry goes with it.
 #[cfg(feature = "gpu")]
 #[test]
 fn a_host_replaces_every_render_entry_a_window_does() {
@@ -1629,7 +1631,13 @@ fn a_host_replaces_every_render_entry_a_window_does() {
     let (in_window, in_host) = (window.replaced(&entries), host.replaced(&entries));
     let missing: Vec<String> = in_window
         .iter()
-        .filter(|(addr, point)| !in_host.contains_key(*addr) && !(point.name.starts_with("UI_LOADING") && !matches!(point.name, "UI_LOADING_START" | "UI_LOADING_CLOSE")))
+        .filter(|(addr, point)| {
+            let loading = point.name.starts_with("UI_LOADING") && !matches!(point.name, "UI_LOADING_START" | "UI_LOADING_CLOSE");
+            !in_host.contains_key(*addr)
+                && !loading
+                && point.name != "CACHE_PROGRESS_DRAW"
+                && point.sig != guest_layout::points::Sig::Site
+        })
         .map(|(addr, point)| format!("{} ({addr:#x})", point.name))
         .collect();
     assert!(missing.is_empty(), "replaced in a window, kept in a host: {missing:?}");

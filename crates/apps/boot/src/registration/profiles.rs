@@ -548,14 +548,13 @@ pub(crate) fn registry_with_film(
     if let (Some(theater), Some(a)) = (&theater, &late.agent) {
         theater.connect(&a.agent);
     }
-    if case.light {
-        features
-            .add(&sim_bridge::sim_native::SimNative::new(&rt))
-            .unwrap();
-        features
-            .add(&sim_bridge::sim_lightmap::LightmapStore)
-            .unwrap();
-    }
+    // Every profile runs the Rust simulation (`run_hosted_with_live`).
+    features
+        .add(&sim_bridge::sim_native::SimNative::new(&rt))
+        .unwrap();
+    features
+        .add(&sim_bridge::sim_lightmap::LightmapStore)
+        .unwrap();
     super::register_viewer_skips(&mut features, case.light).unwrap();
     if case.light {
         assert!(

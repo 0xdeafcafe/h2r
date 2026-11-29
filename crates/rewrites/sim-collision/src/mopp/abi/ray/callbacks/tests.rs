@@ -339,7 +339,7 @@ fn a_ring_past_retails_eight_vertices_is_cast_whole() {
     g.set_u32(SHAPE + 0x14, sim_havok::structure::MAX_RING + 1).unwrap();
     assert_eq!(polygon_cast(&g, &mut fp, Precision::Double, SHAPE, INPUT, f(1.0)), Err(Bail::Data));
     let cause = crate::take_data_cause().unwrap();
-    assert!(cause.contains("polygon_cast") && cause.contains("257 ring vertices"), "{cause}");
+    assert!(cause.contains("polygon_cast") && cause.contains(&format!("{} ring vertices", sim_havok::structure::MAX_RING + 1)), "{cause}");
 }
 
 #[test]

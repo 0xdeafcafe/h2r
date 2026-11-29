@@ -128,9 +128,13 @@ mod tests {
     #[test]
     fn phantom_seat_runs_no_camera() {
         let calls = run(Present::LocalOnly, &[]);
-        assert_eq!(calls.len(), guest_called() - 3);
+        // The three presentation rows are `World` rows (first person, the HUD
+        // and the countdown requests), so the guest-called count has none of
+        // them to drop; none of them is called either way.
+        assert_eq!(calls.len(), guest_called());
         for e in [0x0016_5dc1, 0x0019_17b2, 0x0016_f200] {
             assert!(!calls.contains(&e), "{e:#x}");
+            assert!(!run(Present::Always, &[0, 1, 2, 3]).contains(&e), "{e:#x} is a World row, not a guest call");
         }
     }
 
@@ -181,9 +185,11 @@ mod tests {
         let none = sim_state(Present::LocalOnly, &[]);
         assert_eq!(sim_state(Present::LocalOnly, &[0, 1, 2, 3]), none);
         assert_eq!(sim_state(Present::LocalOnly, &[1]), none);
-        // Retail's order: the views' draws reach the sim, so the state
-        // depends on them, and the test sees it.
-        assert_ne!(sim_state(Present::Always, &[0, 1, 2, 3]), none);
+        // The presentation rows are `World` rows now: they make no guest
+        // call, so this harness draws nothing for them in either mode (a
+        // row's own draws are its Rust body's, over the guest seed words
+        // the driver swaps).
+        assert_eq!(sim_state(Present::Always, &[0, 1, 2, 3]), none);
         // The presentation stream moved: the views drew from it.
         assert!(sim_tick::PRESENT_SEEDS.get().is_some());
     }

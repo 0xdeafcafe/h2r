@@ -22,6 +22,8 @@ const AFTER: u32 = 0x0018_4250;
 const PROXIMITY: u32 = 0x004e_8c24;
 /// Retail's frame: below the aligned `ebp`, the locals and the list.
 const LOCALS: u32 = 0x1b4 + 12;
+/// The walk's cursor local.
+const CURSOR: u32 = 0x34;
 const COPY: u32 = 0x38;
 const LIST: u32 = 0xc0;
 const RECORD_BYTES: usize = 0x88;
@@ -99,6 +101,11 @@ impl AreaHost for AreaCalls {
     fn list_set(&mut self, i: usize, h: Datum) {
         let at = self.scratch.at(LIST + 4 * i as u32);
         fault("write", at, self.cx.write(|m| m.write(at, &h.raw().to_le_bytes())));
+    }
+
+    fn set_cursor(&mut self, slot: i32) {
+        let at = self.scratch.at(CURSOR);
+        fault("write", at, self.cx.write(|m| m.write(at, &slot.to_le_bytes())));
     }
 
     fn slot_count(&self) -> i32 {
