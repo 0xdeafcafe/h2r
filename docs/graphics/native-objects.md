@@ -368,6 +368,21 @@ A material that reads the object's lighting is drawn only with the game's own in
 
 The map worker compiles each material's base and scene-layer passes. A planned item reserves on every copy before the skip is kept. The program, the state field by field, the streams, the node rows, the decompression, the lightmap stage and the draw are in [native-objects-programs.md](native-objects-programs.md).
 
+### The sky's vertex colours
+
+The sky's layer-15 passes (`native_objects_glue/sky.rs`, compiled as object passes) use `transparent_generic_reflection`, whose program reads `v10` and `v11` (mask `0x0c00`). Nothing supplies them, on the disc or in the guest (**Code**, `h2 disasm`; **V**, Lockout's `vrtx`):
+
+| Source | What it gives `v10`, `v11` |
+|---|---|
+| The stream declaration (`0x0001c330`) | nothing: every register starts as type 2 (`D3DVSDT_NONE`), and a register takes a stream only through its classification's semantic list, which stops before `v10` (three to seven entries) |
+| The section's streams (`0x0001caa0` from `0x0004c690`, no extra stream) | nothing beyond those semantics |
+| The pass (`sky_default_transparent_one_sided`) | no `SET_VERTEX_DATA4F_M` (`0x00018d70`): its implementation writes no bank-0 register |
+| The device | the last value written, which is whatever drew before. In `render_scene_passes` the sky (`0x0002c0bc`) follows the decal modes 2 to 6, whose draw writes `v10` = the decal's tint (`0x00044132`, `SetVertexData4ub`) and `v11` = 0 (`0x00044153`, method `0x196c`) |
+
+The value cannot reach the frame. The program blends the two into `oD0` only (`r7 = v11 · r11.y`, `oD0 = v10 · r11.x + r7`), and the pass's pixel shader (a cube on stage 0, plain fetches on 1 to 3, a final combiner over `t3`, `r0` and `v1.a`) never reads `v0`. The compile takes such a read as dead (`program::only_dead_outputs`): no texture mode reads the diffuse interpolant, so a cube or dot stage leaves `oD0` unread as a plain fetch does. A pass whose combiners read `v0`, or whose program carries the colours to another output, stays a named `NotCompiled`.
+
+Programs reading unbound registers on Lockout, by `vrtx` (classifications with fewer semantics than the registers read): `transparent_generic_*`, `stencil_env_*`, `stencil_light_specular_tangentspace_sphere`, `lightaccum_frustum*` (`v10`, `v11`); `stencil_texture` (`v10`); `transparent_simple_world`, `stencil_shadow_cap_proj` (`v11`); `stencil_shadow_stitch_*` (`v11`, `v15`); `lightmap_dynamic_tex_change_color_env` (`v11` to `v15`, the decorators', [native-decorators.md](native-decorators.md)); `particle` (`v15`); `particle_model` (`v12` to `v14`); `decal` (`v10`, `v11`, which the decal draw sets, [native-decals-research.md](native-decals-research.md)). The screen, HUD, `decal_hardcoded` and lens-flare programs have no semantics at all: their draws write every register inline.
+
 ### Memory and host state
 
 The observer reads the object array and bodies during the render. The node matrices are copied out of guest memory at the hook into the pass (`ObjectFrame`), and nothing reads guest memory after it.

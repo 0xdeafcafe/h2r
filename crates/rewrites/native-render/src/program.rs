@@ -1003,9 +1003,9 @@ fn translate_program(
 }
 
 /// The layer-1 vertex program can forward an unstreamed immediate register
-/// to oD0 even when the pixel program only samples textures. For ordinary
-/// projected fetches the texture units read oT, and only a combiner can
-/// consume diffuse. A missing input reaching any other output stays live.
+/// to oD0 even when the pixel program only samples textures. The texture
+/// units read oT and earlier stages, and only a combiner can consume
+/// diffuse. A missing input reaching any other output stays live.
 fn only_unused_diffuse(program: &vsh::Program, missing: u16, def: &PixelShaderDef) -> bool {
     diffuse_unread(def)
         && live_source_read(
@@ -1019,14 +1019,17 @@ fn only_unused_diffuse(program: &vsh::Program, missing: u16, def: &PixelShaderDe
 }
 
 /// Whether the pixel shader leaves the diffuse colour unread: an explicit
-/// final combiner, stages that fetch plainly or not at all, and no
-/// combiner input of `v0`.
+/// final combiner, defined texture modes and no combiner input of `v0`.
+/// No NV2A texture mode reads the diffuse interpolant: each reads its own
+/// `oT` (and, for the dot, dependent and bump modes, earlier stages'
+/// results and coordinates), as `psh::wgsl` translates them. So a cube
+/// or dot stage leaves `oD0` as unread as a plain fetch does; the sky's
+/// `transparent_generic_reflection` pass fetches a cube on stage 0
+/// (docs/graphics/native-objects.md, "The sky's vertex colours").
 fn diffuse_unread(def: &PixelShaderDef) -> bool {
     let c = def.decode();
     c.final_combiner.is_some()
-        && c.texture_modes.iter().all(|m| {
-            matches!(m, psh::TexMode::None | psh::TexMode::Project2d)
-        })
+        && c.texture_modes.iter().all(|m| !matches!(m, psh::TexMode::Reserved(_)))
         && !combiner_reads(&c, psh::Reg::V0)
 }
 
@@ -5251,6 +5254,60 @@ mod tests {
         def.rgb_outputs[0] = bits::outputs(bits::REG_T0, 0, 0, 0);
         pass.look.pixel_shader = def.to_bytes();
         refused(&pass, &code);
+    }
+
+    /// The sky's `transparent_generic_reflection` program blends the
+    /// unbound `v10` and `v11` into `oD0` (`r7 = v11 · r11.y`, then
+    /// `oD0 = v10 · r11.x + r7`), and its pass fetches a cube on stage 0
+    /// with a final combiner that never reads `v0`. No texture mode reads
+    /// the diffuse interpolant, so the copy is dead whatever the stages
+    /// fetch; a combiner input of `v0`, a second output or a reserved
+    /// mode keeps it live.
+    #[test]
+    fn an_unbound_colour_into_diffuse_is_dead_behind_any_defined_texture_mode() {
+        use psh::bits;
+        use vsh::encode::{Inst, Operand as O, program};
+        use vsh::{MacOp, OutReg};
+
+        let blend = [
+            Inst::mac(MacOp::Dp4, Some(O::v(0)), Some(O::c(0)), None).to_out(false, OutReg::Pos, 0xf),
+            Inst::mac(MacOp::Mul, Some(O::v(11)), Some(O::c(20)), None).to_temp(7, 0xf),
+            Inst::mac(MacOp::Mad, Some(O::v(10)), Some(O::c(21)), Some(O::r(7))).to_out(false, OutReg::D0, 0xf),
+            Inst::mac(MacOp::Mov, Some(O::v(1)), None, None).to_out(false, OutReg::T(0), 0xf),
+        ];
+        let parse = |insts: &[Inst]| vsh::Program::parse(&program(insts)).unwrap();
+        let code = parse(&blend);
+        let missing = (1 << 10) | (1 << 11);
+        // As the sky's pass: t0 a cube, t1..t3 plain fetches, the final
+        // combiner over t3 and r0.
+        let mut def = PixelShaderDef {
+            texture_modes: bits::TEX_CUBEMAP
+                | bits::TEX_PROJECT2D << 5
+                | bits::TEX_PROJECT2D << 10
+                | bits::TEX_PROJECT2D << 15,
+            final_inputs_abcd: bits::inputs(bits::REG_T3, bits::REG_T3 | bits::CHAN_ALPHA, 0, bits::REG_EF_PROD),
+            final_inputs_efg: bits::final_efg(bits::REG_R0, bits::REG_V1 | bits::CHAN_ALPHA, bits::REG_T3 | bits::CHAN_ALPHA, 0),
+            ..Default::default()
+        };
+        assert!(only_dead_outputs(&code, missing, &def), "a cube stage leaves oD0 unread");
+        assert!(only_unused_diffuse(&code, missing, &def));
+        for mode in [bits::TEX_PROJECT3D, bits::TEX_BUMPENVMAP_LUM, bits::TEX_DOT_RFLCT_SPEC, bits::TEX_DPNDNT_GB] {
+            def.texture_modes = bits::TEX_PROJECT2D | mode << 5;
+            assert!(only_dead_outputs(&code, missing, &def), "mode {mode:#x}");
+        }
+        // A reserved mode is not known to leave it unread.
+        def.texture_modes = 0x1f;
+        assert!(!only_dead_outputs(&code, missing, &def));
+        def.texture_modes = bits::TEX_CUBEMAP;
+        // The final combiner reading v0.
+        let efg = def.final_inputs_efg;
+        def.final_inputs_efg = bits::final_efg(bits::REG_R0, bits::REG_V0 | bits::CHAN_ALPHA, bits::REG_T3 | bits::CHAN_ALPHA, 0);
+        assert!(!only_dead_outputs(&code, missing, &def));
+        def.final_inputs_efg = efg;
+        // The same colour also reaching the specular output.
+        let mut both = blend.to_vec();
+        both.push(Inst::mac(MacOp::Mov, Some(O::v(10)), None, None).to_out(false, OutReg::D1, 0xf));
+        assert!(!only_dead_outputs(&parse(&both), missing, &def));
     }
 
     #[test]
