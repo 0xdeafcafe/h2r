@@ -13,6 +13,9 @@
 //! The frame service owns the same cache's tick
 //! ([`crate::frame_services::resource_cache`]).
 use super::*;
+mod state;
+pub use state::ResourceState;
+use state::View;
 use crate::sim_native::sub_flags;
 use crate::sim_physics::{ARITH, arithmetic, byte, logic, status};
 
@@ -72,6 +75,21 @@ pub(super) const BODIES: &[Body] = &[
     body!(0x1239d0, 0x123af8, START_SITES, start),
 ];
 
+pub(super) fn run_with(
+    body: &Body, c: &mut CpuAbi, g: &mut Guest, pc: u32, state: &mut ResourceState,
+) -> Result<Option<TransferAbi>, GuestFault> {
+    segment::<128, _>(c, g, pc, body.entry..body.end, body.sites, |c, g, pc| {
+        g.allow_large_segment();
+        let mut view = View(Some(state));
+        match body.entry {
+            FIND => find_with(c, g, pc, &mut view),
+            0x1236f0 => request_with(c, g, pc, &mut view),
+            0x1237e0 => get_with(c, g, pc, &mut view),
+            _ => Err(bad(pc)),
+        }
+    })
+}
+
 const REQUEST_SITES: &[u32] = &[0x123718, 0x123728, 0x12374d, 0x12375a];
 const GET_SITES: &[u32] = &[0x1237ec, 0x1237fc, 0x12380e, 0x12381b, 0x123845, 0x123860];
 const START_SITES: &[u32] = &[
@@ -107,8 +125,12 @@ fn element(g: &Bus<'_>, header: u32, index: u32) -> Result<(u32, u16), GuestFaul
 /// `0x123680`: the first live request whose target is the record. The scan
 /// reads the array's own allocation bitmap, so a concurrent free is the
 /// guest's to order.
-fn find(c: &mut CpuAbi, g: &mut Bus<'_>, _: u32) -> sim_native::Result {
-    let wanted = g.u32(at(c.ebx, 0xc))?;
+fn find(c: &mut CpuAbi, g: &mut Bus<'_>, pc: u32) -> sim_native::Result {
+    find_with(c, g, pc, &mut View(None))
+}
+
+fn find_with(c: &mut CpuAbi, g: &mut Bus<'_>, _: u32, state: &mut View<'_>) -> sim_native::Result {
+    let wanted = state.binding(g, c.ebx)?.raw();
     c.ecx = wanted;
     c.edx = u32::MAX;
     sub_flags(c, wanted, u32::MAX, 32);
@@ -167,6 +189,10 @@ fn find(c: &mut CpuAbi, g: &mut Bus<'_>, _: u32) -> sim_native::Result {
 /// `0x1236f0`: with the cache live, refresh a held entry's age or enqueue
 /// the request, then tail-jump into the starter.
 fn request(c: &mut CpuAbi, g: &mut Bus<'_>, pc: u32) -> sim_native::Result {
+    request_with(c, g, pc, &mut View(None))
+}
+
+fn request_with(c: &mut CpuAbi, g: &mut Bus<'_>, pc: u32, state: &mut View<'_>) -> sim_native::Result {
     match pc {
         0x1236f0 => {
             push(c, g, c.ebx)?;
@@ -183,11 +209,11 @@ fn request(c: &mut CpuAbi, g: &mut Bus<'_>, pc: u32) -> sim_native::Result {
             let zero = u32::from((c.ecx as u8) == 0);
             push(c, g, c.esi)?;
             c.esi = step(c, zero);
-            let entry = g.u32(at(c.ebx, 0xc))?;
-            c.eax = entry;
-            sub_flags(c, entry, u32::MAX, 32);
-            if entry != u32::MAX {
-                return refresh(c, g, entry);
+            let entry = state.binding(g, c.ebx)?;
+            c.eax = entry.raw();
+            sub_flags(c, entry.raw(), u32::MAX, 32);
+            if entry != sim_world::Handle::NONE {
+                return refresh(c, g, entry, state);
             }
             g.call(c, FIND, 0x123718)
         }
@@ -242,8 +268,8 @@ fn request(c: &mut CpuAbi, g: &mut Bus<'_>, pc: u32) -> sim_native::Result {
 }
 
 /// The held-entry arm: pretend the entry was touched `cost` frames ago.
-fn refresh(c: &mut CpuAbi, g: &mut Bus<'_>, entry: u32) -> sim_native::Result {
-    let index = entry & 0xffff;
+fn refresh(c: &mut CpuAbi, g: &mut Bus<'_>, entry: sim_world::Handle, state: &mut View<'_>) -> sim_native::Result {
+    let index = u32::from(entry.index());
     logic(c, index, 1 << 31);
     let cost = g.u32(at(COSTS, c.esi.wrapping_mul(12)))?;
     let cache = g.u32(CACHE)?;
@@ -255,7 +281,7 @@ fn refresh(c: &mut CpuAbi, g: &mut Bus<'_>, entry: u32) -> sim_native::Result {
     c.eax = frame;
     c.edx = age_at;
     push(c, g, c.edi)?;
-    let age = g.u32(age_at)?;
+    let age = state.age(g, age_at)?.age;
     c.edi = age;
     c.esi = frame;
     let span = arithmetic(c, c.esi, c.edi, true);
@@ -320,6 +346,10 @@ fn detach(c: &mut CpuAbi, g: &mut Bus<'_>) -> sim_native::Result {
 /// `0x1237e0(eax record, stack name) -> eax`: drop any pending request,
 /// wait for the entry's data and return its address in the cache.
 fn get(c: &mut CpuAbi, g: &mut Bus<'_>, pc: u32) -> sim_native::Result {
+    get_with(c, g, pc, &mut View(None))
+}
+
+fn get_with(c: &mut CpuAbi, g: &mut Bus<'_>, pc: u32, state: &mut View<'_>) -> sim_native::Result {
     match pc {
         0x1237e0 => {
             push(c, g, c.ebx)?;
@@ -335,10 +365,10 @@ fn get(c: &mut CpuAbi, g: &mut Bus<'_>, pc: u32) -> sim_native::Result {
                 c.edx = g.u32(REQUESTS)?;
                 return g.call(c, DATUM_DELETE, 0x1237fc);
             }
-            entry_of(c, g)
+            entry_of(c, g, state)
         }
         // The entry the record names, or the blocking load that makes one.
-        0x1237fc => entry_of(c, g),
+        0x1237fc => entry_of(c, g, state),
         0x12380e => {
             c.edx = g.u32(PLACED)?;
             c.edi = c.eax;
@@ -359,14 +389,14 @@ fn get(c: &mut CpuAbi, g: &mut Bus<'_>, pc: u32) -> sim_native::Result {
             g.set_u32(at(c.esi, 0xc), c.edi)?;
             g.call(c, READ, 0x123845)
         }
-        0x123845 | 0x123860 => touch(c, g),
+        0x123845 | 0x123860 => touch(c, g, state),
         _ => Err(bad(pc)),
     }
 }
 
 /// The record's entry index decides the placed record to wait on.
-fn entry_of(c: &mut CpuAbi, g: &mut Bus<'_>) -> sim_native::Result {
-    let entry = g.u32(at(c.esi, 0xc))?;
+fn entry_of(c: &mut CpuAbi, g: &mut Bus<'_>, state: &mut View<'_>) -> sim_native::Result {
+    let entry = state.binding(g, c.esi)?.raw();
     c.edi = entry;
     sub_flags(c, entry, u32::MAX, 32);
     if entry == u32::MAX {
@@ -387,16 +417,16 @@ fn entry_of(c: &mut CpuAbi, g: &mut Bus<'_>) -> sim_native::Result {
 
 /// The common tail: touch the entry's age and return the data address,
 /// `base + (entry block << the cache's shift)`.
-fn touch(c: &mut CpuAbi, g: &mut Bus<'_>) -> sim_native::Result {
+fn touch(c: &mut CpuAbi, g: &mut Bus<'_>, state: &mut View<'_>) -> sim_native::Result {
     let cache = g.u32(CACHE)?;
-    c.eax = g.u32(at(c.esi, 0xc))?;
+    c.eax = state.binding(g, c.esi)?.raw();
     let header = g.u32(at(cache, 0x64))?;
     c.edi = g.u32(at(cache, 0x38))?;
     let base = g.u32(at(header, 0x44))?;
     let index = c.eax & 0xffff;
     logic(c, index, 1 << 31);
     g.set_u32(at(base, index.wrapping_mul(3) << 3).wrapping_add(0x14), c.edi)?;
-    c.esi = g.u32(at(c.esi, 0xc))?;
+    c.esi = state.binding(g, c.esi)?.raw();
     let header = g.u32(at(cache, 0x64))?;
     let base = g.u32(at(header, 0x44))?;
     c.edx = base;
@@ -404,7 +434,7 @@ fn touch(c: &mut CpuAbi, g: &mut Bus<'_>) -> sim_native::Result {
     let index = c.esi & 0xffff;
     logic(c, index, 1 << 31);
     c.esi = index;
-    c.eax = g.u32(at(base, c.esi.wrapping_mul(3) << 3).wrapping_add(8))?;
+    c.eax = state.block(g, at(base, c.esi.wrapping_mul(3) << 3).wrapping_add(8))?;
     // shl eax, cl: the add below is the flag state the return shows.
     c.eax <<= c.ecx & 31;
     c.ecx = g.u32(DATA)?;

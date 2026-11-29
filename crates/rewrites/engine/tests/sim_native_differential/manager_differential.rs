@@ -106,6 +106,7 @@ struct Harness<'a> {
     bodies: BTreeMap<u32, &'static manager::Body>,
     seen: BTreeSet<(u32, u32)>,
     graph_names: manager::GraphNames,
+    resources: manager::ResourceState,
 }
 
 impl<'a> Harness<'a> {
@@ -129,7 +130,7 @@ impl<'a> Harness<'a> {
         entries.extend([0x123680, 0x1236f0, 0x1237a0, 0x1237e0, 0x1239d0]);
         let registered: BTreeSet<_> = bodies.keys().copied().collect();
         assert_eq!(registered, entries, "manager entry inventory");
-        Self { template, native, physical, bodies, seen: BTreeSet::new(), graph_names: manager::GraphNames::default(), code: image.original() }
+        Self { template, native, physical, bodies, seen: BTreeSet::new(), graph_names: manager::GraphNames::default(), resources: manager::ResourceState::default(), code: image.original() }
     }
 
     fn begin(
@@ -162,6 +163,8 @@ impl<'a> Harness<'a> {
         let expected = original_boundary(&mut self.code, body, &mut original, mem);
         let actual = if entry == manager::GRAPH_RECORD {
             manager::run_graph_record(regs, &mut self.native, &mut self.graph_names)
+        } else if manager::uses_resource_state(entry) {
+            manager::run_resource(regs, &mut self.native, pc, &mut self.resources)
         } else {
             manager::run(regs, &mut self.native, pc)
         }

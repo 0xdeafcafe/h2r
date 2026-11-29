@@ -52,6 +52,8 @@ pub const GRAPH_RECORD: u32 = 0x1dd560;
 pub(crate) mod low;
 pub(crate) mod queries;
 pub(crate) mod resource;
+pub use resource::ResourceState;
+mod watch;
 pub(crate) mod sampling;
 pub(crate) mod tracks;
 pub(crate) mod upper;
@@ -132,6 +134,18 @@ pub fn run(c: &mut CpuAbi, g: &mut Guest, pc: u32) -> Result<Option<TransferAbi>
         return Ok(None);
     };
     run_body(body, c, g, pc)
+}
+
+/// Run the request, pending lookup or get with the World's resource records.
+pub fn run_resource(
+    c: &mut CpuAbi, g: &mut Guest, pc: u32, state: &mut ResourceState,
+) -> Result<Option<TransferAbi>, GuestFault> {
+    let Some(body) = lookup(pc) else { return Ok(None) };
+    resource::run_with(body, c, g, pc, state)
+}
+
+pub fn uses_resource_state(entry: u32) -> bool {
+    matches!(entry, 0x123680 | 0x1236f0 | 0x1237e0)
 }
 
 /// Run the named-block lookup with the graph data held by the World.
