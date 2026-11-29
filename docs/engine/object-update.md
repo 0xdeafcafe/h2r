@@ -171,6 +171,20 @@ guest caller ──call──▶ point ──▶ async entry (Cx)
 | `179730` `EFFECT_CULLED` | `sim_effects::bodies::culled` | `sim_effect_bodies::CullCalls` | row 15's host (`engine::effects_seam::host`) |
 | `1774f0` `EFFECT_DELETE` | `sim_effects::bodies::delete` | `sim_effect_bodies::DeleteCalls` | row 15's host (`engine::effects_seam::host`) |
 
+Leaf queries with no callee of their own, or with a callee that is itself
+Rust, are typed entries too, one kernel per leaf and one differential case
+set per entry in `sim-bridge/src/{sim_weapon_leaves,sim_damage_leaves}/tests.rs`
+(`lifted_diff`, no stubs for the leaves that call each other):
+
+| Typed entries | Kernels | Host |
+|---|---|---|
+| weapon definition flag and field getters, the holder and its slot, the barrel effect, the heat test (`0x100f00` to `0x1029d0`, 16 entries) | `sim_objects::weapon::leaves` | `sim_weapon_leaves` (`0x159d40` is its one guest call) |
+| the damage section queries (`0xd5260` to `0xd5b60`, `0xd74b0`, 8 entries) | `sim_objects::damage::leaves` | `sim_damage_leaves` (no guest call) |
+
+Each answers the whole `eax` retail leaves: `al` over the bytes the last
+instruction that wrote the register left, so the differential compares the
+register, not its low byte.
+
 The rules, in `crates/rewrites/sim-bridge/src/callouts.rs`:
 
 - **Registers.** A callout states every register its callee reads (the
