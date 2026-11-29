@@ -973,3 +973,47 @@ fn manifests_are_the_retired_tables() {
     assert!(with("nodes:\n  - { name: a }\nmarkers:\n  - { name: m, node: b }\n").is_err());
     assert!(with("nodes:\n  - { name: a }\nmarkers:\n  - { name: m, node: a }\n").is_ok());
 }
+
+/// The checkout's `content/pogo`.
+fn pogo_dir() -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../content/pogo")
+}
+
+#[test]
+fn the_folder_holds_every_built_in_file_with_the_same_bytes() {
+    let dir = source::Files::Dir(pogo_dir()).read().unwrap();
+    let baked = source::Files::Baked.read().unwrap();
+    for (path, bytes) in &baked {
+        assert_eq!(dir.get(path), Some(bytes), "{path}");
+    }
+    // The package names no file the built-in list lacks.
+    let text = std::str::from_utf8(&baked["package.toml"]).unwrap();
+    for line in text.lines() {
+        if let Some(rest) = line.strip_prefix("source = \"") {
+            let file = rest.trim_end_matches('"');
+            assert!(baked.contains_key(file), "{file} is named and not built in");
+        }
+    }
+}
+
+#[test]
+fn a_folder_whose_manifest_differs_is_refused_by_name() {
+    let root = std::env::temp_dir().join(format!("content-kit-pogo-dir-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(root.join("models")).unwrap();
+    std::fs::write(root.join("kit.yaml"), "item: other\n").unwrap();
+    std::fs::write(root.join(".hidden"), "x").unwrap();
+    let e = format!("{:#}", source::Files::Dir(root.clone()).read().unwrap_err());
+    assert!(e.contains("kit.yaml is not the manifest built into this build"), "{e}");
+    let kit = source::BAKED.iter().find(|(p, _)| *p == "kit.yaml").unwrap().1;
+    std::fs::write(root.join("kit.yaml"), kit).unwrap();
+    std::fs::write(root.join("models/unsc.yaml"), "x").unwrap();
+    let files = source::Files::Dir(root.clone()).read().unwrap();
+    assert_eq!(
+        files.keys().map(String::as_str).collect::<Vec<_>>(),
+        ["kit.yaml", "models/unsc.yaml"]
+    );
+    let missing = source::Files::Dir(root.join("none")).read().unwrap_err();
+    assert!(format!("{missing:#}").contains("none"), "{missing:#}");
+    let _ = std::fs::remove_dir_all(&root);
+}

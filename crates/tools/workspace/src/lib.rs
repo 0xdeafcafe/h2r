@@ -42,7 +42,8 @@
 //!   items the map takes, generated under `<data>/workspace/generated/`)
 //!   over import layers over the tree; [`project_build`] turns a project
 //!   into its map package, the kits as its steps ("Projects", "Kits are
-//!   build steps").
+//!   build steps": the stage, [`stage::project_kit`], and the Pogo,
+//!   [`pogo_kit`]).
 //! - [`check_package`], [`check_set`]: what `h2 package check` reports;
 //!   [`store_findings`]: the files of a package that are a raw resource or a
 //!   tag file of the user's own store.
@@ -93,6 +94,7 @@ mod maps;
 mod model;
 mod modes;
 mod onto;
+pub mod pogo_kit;
 pub mod project;
 pub mod project_build;
 mod recipe;

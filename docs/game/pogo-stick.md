@@ -45,7 +45,11 @@ The package's `model` item per look and its `tag` item for the weapon build
 a look into the tags a map carries it as (`workspace::PackageRewrite`,
 below); `crates/tools/content-kit` holds the builder's code
 (`kit::install_model`) and embeds the same sources for `inject::add_pogo`,
-which the package's build is tested against:
+which the package's build is tested against. `content_kit::source::Files`
+gives the package's files built in (`source::BAKED`) or read from a folder
+such as the checkout's `content/pogo`; a project build's `pogo` kit
+(`workspace::pogo_kit::PogoKit`, [tag-workspace.md](../editor/tag-workspace.md),
+"Kits are build steps") reads either:
 
 | Tag | From |
 |---|---|
