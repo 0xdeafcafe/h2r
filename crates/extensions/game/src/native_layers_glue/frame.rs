@@ -220,11 +220,7 @@ pub(super) fn draw(
             (targets, engines, world_view),
         );
     }
-    let slot = match layer {
-        2 => Slot::AfterLights,
-        17 => Slot::Transparents,
-        _ => Slot::Opaque,
-    };
+    let slot = super::layer_slot(layer);
     if layer == 1 {
         frames.push(FrameOp::Bind {
             colour: TargetRef::Game(1),
