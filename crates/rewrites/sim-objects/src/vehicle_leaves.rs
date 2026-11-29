@@ -19,6 +19,7 @@
 use std::future::Future;
 
 use guest_layout::Off;
+use sim_core::det::Fp;
 
 use crate::table::ObjectRecord;
 
@@ -243,13 +244,19 @@ pub async fn impulse_tick<H: ImpulseHost>(
     } else {
         (x4, x5, x6) = (a0, a1, a2);
     }
-    let mut t = b2 / i.step * i.k_ratio;
+    // The step may be 0: `0/0` and `inf * 0` are SSE's invalid operations,
+    // whose NaN is the default one (`0xffc00000`), not the host's; the
+    // modelled `divss` and `mulss` give it ([`Fp::guest`] at `0x1f80`, the
+    // game's MXCSR).
+    let mut fp = Fp::guest(0x1f80);
+    let quotient = fp.div(b2.to_bits(), i.step.to_bits());
+    let mut t = f32::from_bits(fp.mul(quotient, i.k_ratio.to_bits()));
     if i.low > t {
         t = i.low;
     } else if t > i.high {
         t = i.high;
     }
-    let scale = t * constant;
+    let scale = f32::from_bits(fp.mul(t.to_bits(), constant.to_bits()));
     if mode == 2 || mode == 1 {
         let c0 = b2 * a1 - a2 * b1;
         let c1 = a2 * b0 - b2 * a0;
@@ -260,7 +267,7 @@ pub async fn impulse_tick<H: ImpulseHost>(
         let n6 = c2 * n + x6;
         (x4, x5, x6) = (n4, n5, n6);
     }
-    let along = [x4 * scale, x5 * scale, x6 * scale];
+    let along = [x4, x5, x6].map(|x| f32::from_bits(fp.mul(x.to_bits(), scale.to_bits())));
     if i.kind == 0 {
         let dot = a1 * velocity[1] + a2 * velocity[2] + a0 * velocity[0];
         velocity = [a0 * dot, a1 * dot, a2 * dot];
