@@ -393,7 +393,10 @@ pub async fn update<H: VehicleHost>(host: &mut H, body: &mut ObjectRecord, objec
         host.wake_for_post(body, object).await;
     }
     let actions = host.unit_actions(body, object).await;
-    let animation = host.unit_animation(body, object, [0, k.pair, k.pair]).await;
+    // `f0632..f064a`: the three words are zeroed, then `[esp+24]` and
+    // `[esp+28]` are written after `push ebp`: the first two get the name,
+    // the third (the request's bytes `+8` and `+9`) stays zero.
+    let animation = host.unit_animation(body, object, [k.pair, k.pair, 0]).await;
     for link in [VehiclePart::LINK_A, VehiclePart::LINK_B, VehiclePart::LINK_C, VehiclePart::LINK_D] {
         body.set_part_field(link, NONE);
     }

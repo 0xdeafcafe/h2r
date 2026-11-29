@@ -270,8 +270,11 @@ fn a_parented_vehicle_is_reattached_and_nothing_else_moves() {
     let eax = run(&mut host, &mut body);
     assert_eq!(
         host.calls,
-        ["reattach", "post_state", "unit_actions", "unit_animation [0, 9, 9]", "b9ef0"]
+        ["reattach", "post_state", "unit_actions", "unit_animation [9, 9, 0]", "b9ef0"]
     );
+    // `f0645 push ebp` comes before the two stores of the name, so they
+    // land on the request's words `+0` and `+4`; its bytes `+8` and `+9`,
+    // which `111650` passes to `1103a0` and `10eef0`, are zero.
     // The four links are cleared, the callee's `eax` keeps its high bytes
     // and `al` is the OR of the three answers.
     assert_eq!(body.part_field(VehiclePart::LINK_A), u32::MAX);
