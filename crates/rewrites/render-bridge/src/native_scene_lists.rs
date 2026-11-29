@@ -220,9 +220,142 @@ enum Refusal {
     Layout,
     Unsupported,
     Residency,
-    Lighting,
+    Lighting(LightingRefusal),
     Palette,
     ObjectModel,
+}
+
+/// Why the object setup cannot build an object's lighting: the source and
+/// its values, as a refused call's counter cause and as the one_frame
+/// panic names it (docs/graphics/native-objects.md, "Object setup").
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum LightingRefusal {
+    /// `0x0003ddd0` gives no record for `object`: the cache is full and no
+    /// record is old enough to take over.
+    CacheFull { object: u32 },
+    /// The body's BSP lighting index `+0xd0` is past the active
+    /// structure's `count` (`+0x22c`).
+    BspLight { object: u32, index: u16, count: u32 },
+    /// The root `object`'s record is due a sample: `0x0003db00` calls the
+    /// sample `0x0003dfe0` at `0x0003db98`, which the setup does not
+    /// build. `last` is the record's sample frame `+8` (`-1`: never
+    /// sampled), `frame` the render frame `0x004ba034`, `sampled` and
+    /// `lit` the record's bytes `+2` and `+3`, `period` the frames a sample
+    /// lasts at the object's `pixels`.
+    SampleDue {
+        object: u32,
+        record: u32,
+        last: u32,
+        frame: u32,
+        sampled: u8,
+        lit: u8,
+        period: u32,
+        /// The object's projected size, as `f32` bits.
+        pixels: u32,
+    },
+    /// The child `object`'s record is owned by `owner` (`+4`) when it
+    /// takes its root's sample.
+    ChildOwner { object: u32, owner: u32 },
+    /// After the lighting copies, the record of `object` is owned by
+    /// `owner` (`+4`).
+    RecordOwner { object: u32, owner: u32 },
+    /// A view outside 0 to 3 has no permutation history (record `+0xc0`)
+    /// for the third-person model of the body at `body`.
+    History { body: u32 },
+    /// Render record `record`'s lighting pointer (`+objects::RECORD_LIGHTING`)
+    /// does not read.
+    RenderRecordPointer { record: u32 },
+    /// Render record `record`'s lighting at `lighting` names no readable
+    /// owner.
+    RenderRecordOwner { record: u32, lighting: u32 },
+    /// The lighting at `lighting` (owner `owner`) does not read as
+    /// `frame_scene::Lighting`.
+    LightingRead { lighting: u32, owner: u32 },
+    /// A first-person part's render record `record` has no object owner.
+    FirstPersonOwner { record: u16 },
+}
+
+/// The panic text: the source, then its values.
+impl std::fmt::Debug for LightingRefusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match *self {
+            Self::CacheFull { object } => {
+                write!(
+                    f,
+                    "cache full: no record for {object:#010x} and none old enough to take over"
+                )
+            }
+            Self::BspLight {
+                object,
+                index,
+                count,
+            } => {
+                write!(
+                    f,
+                    "BSP light: {object:#010x}'s index {index} past the structure's {count}"
+                )
+            }
+            Self::SampleDue {
+                object,
+                record,
+                last,
+                frame,
+                sampled,
+                lit,
+                period,
+                pixels,
+            } => write!(
+                f,
+                "sample due: {object:#010x}'s record {record:#x} last sampled at frame {} (now {frame}, \
+                 sampled {sampled}, lit {lit}, a sample lasts {period} frames at {pixels} pixels): \
+                 0x0003dfe0 is not built",
+                last as i32,
+                pixels = f32::from_bits(pixels)
+            ),
+            Self::ChildOwner { object, owner } => {
+                write!(
+                    f,
+                    "child owner: {object:#010x}'s record is owned by {owner:#010x}"
+                )
+            }
+            Self::RecordOwner { object, owner } => {
+                write!(
+                    f,
+                    "record owner: {object:#010x}'s record is owned by {owner:#010x}"
+                )
+            }
+            Self::History { body } => {
+                write!(
+                    f,
+                    "history: body {body:#x}'s model has no permutation history outside views 0 to 3"
+                )
+            }
+            Self::RenderRecordPointer { record } => {
+                write!(
+                    f,
+                    "render record: record at {record:#x}'s lighting pointer does not read"
+                )
+            }
+            Self::RenderRecordOwner { record, lighting } => {
+                write!(
+                    f,
+                    "render record: record at {record:#x}'s lighting {lighting:#x} names no owner"
+                )
+            }
+            Self::LightingRead { lighting, owner } => {
+                write!(
+                    f,
+                    "lighting read: {lighting:#x} (owner {owner:#010x}) does not read"
+                )
+            }
+            Self::FirstPersonOwner { record } => {
+                write!(
+                    f,
+                    "first person: render record {record} has no object owner"
+                )
+            }
+        }
+    }
 }
 
 impl From<MemFault> for Refusal {
@@ -394,7 +527,7 @@ fn result_of(reason: Refusal) -> SceneListResult {
         Refusal::Layout => SceneListResult::Layout,
         Refusal::Unsupported => SceneListResult::Unsupported,
         Refusal::Residency => SceneListResult::Residency,
-        Refusal::Lighting => SceneListResult::Lighting,
+        Refusal::Lighting(_) => SceneListResult::Lighting,
         Refusal::Palette => SceneListResult::Palette,
         Refusal::ObjectModel => SceneListResult::ObjectModel,
     }
@@ -405,7 +538,7 @@ fn result_of(reason: Refusal) -> SceneListResult {
 /// call the setup cannot build runs the guest body, counted `fallback` and
 /// under its cause ([`install`]); the guest's setup issues no draw, it
 /// writes the records the native scene then draws. The body owns what the
-/// build refuses: a root object's fresh light sample (`Refusal::Lighting`:
+/// build refuses: a root object's fresh light sample (`LightingRefusal::SampleDue`:
 /// the first person's arms, and the light the weapon copies from them), a
 /// locked pose (`Refusal::Palette`), a view other than the main and light
 /// views (`Refusal::Unsupported`: the menus' model views, Choose Profile's

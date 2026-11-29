@@ -443,11 +443,22 @@ fn model_records(
     for i in 0..count {
         let addr = skip::RENDER_RECORDS + i * skip::RENDER_RECORD_SIZE;
         let model = read.read_u32(addr + object_nodes::RECORD_MODEL).ok_or(Refusal::Layout)?;
-        let lighting = read.read_u32(addr + objects::RECORD_LIGHTING).ok_or(Refusal::Lighting)?;
-        let owner = read.read_u32(lighting).ok_or(Refusal::Lighting)?;
+        let lighting = read
+            .read_u32(addr + objects::RECORD_LIGHTING)
+            .ok_or(Refusal::Lighting(LightingRefusal::RenderRecordPointer {
+                record: addr,
+            }))?;
+        let owner = read.read_u32(lighting).ok_or(Refusal::Lighting(
+            LightingRefusal::RenderRecordOwner {
+                record: addr,
+                lighting,
+            },
+        ))?;
         if models.last().is_none_or(|(object, datum, _)| (object.handle, *datum) != (owner, model)) {
             let mut frame = objects::read_object(&read, owner).ok_or(Refusal::ObjectModel)?;
-            frame.lighting = Some(frame_scene::Lighting::read(&read, lighting).ok_or(Refusal::Lighting)?);
+            frame.lighting = Some(frame_scene::Lighting::read(&read, lighting).ok_or(
+                Refusal::Lighting(LightingRefusal::LightingRead { lighting, owner }),
+            )?);
             models.push((frame, model, Vec::new()));
         }
         let (_, _, sections) = models.last_mut().expect("the record opened its model");
@@ -1193,9 +1204,26 @@ mod setup_tests {
         mem.map(0x0044_5000, 0x1000).map(0x0045_e000, 0x1000);
         let flags = mem.u16(FLAGS).unwrap();
         let built = setup(&mem, &cpu, LodDetail::Highest).map(|o| o.al);
-        assert!(matches!(built, Err(Refusal::Lighting)), "{built:?}");
+        assert!(
+            matches!(
+                built,
+                Err(Refusal::Lighting(LightingRefusal::SampleDue {
+                    object: ROOT_HANDLE,
+                    last: NONE,
+                    frame: 23,
+                    ..
+                }))
+            ),
+            "{built:?}"
+        );
         let (_, call) = super::super::setup_call(&mem, &cpu, LodDetail::Highest);
-        assert!(matches!(call, Err(Refusal::Lighting)), "the guest samples the light and builds the records");
+        assert!(
+            matches!(
+                call,
+                Err(Refusal::Lighting(LightingRefusal::SampleDue { .. }))
+            ),
+            "the guest samples the light and builds the records"
+        );
 
         // A menu's model view is not one the build takes.
         let ui_view = 0x0004_2000;
