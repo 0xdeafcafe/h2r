@@ -1,0 +1,885 @@
+//! Reviews (docs/editor/editor-guide-content.md, "Reviewing agent work"):
+//! the work agents leave for the owner's verdict, listed by the Review
+//! panel (`ui/review.rs`) and `review.*` (`api/review.rs`).
+//!
+//! An item names its **target**: a bitmap slot, a screen or a tag. It is
+//! `pending` until a verdict: `accepted`, `changes_asked` (with the
+//! owner's comment) or `discarded`. An image item can hold a candidate, an
+//! image generation job's fitted picture (`app::image_gen`), which stays
+//! out of its slot until the verdict:
+//!
+//! - **Accept** writes the candidate into its slot and keeps it
+//!   ([`App::image_accept`]: one Textures undo step and the job's
+//!   provenance). A candidate of an earlier session is imported from its
+//!   file ([`BitmapAction::Import`]).
+//! - **Discard** drops the candidate ([`App::image_discard`]).
+//! - **Regenerate** starts a job from the candidate's ([`GenInput::from`])
+//!   with the prompt as edited; the item takes the new candidate and is
+//!   pending again.
+//!
+//! A screen or a tag item's work is already in its document: the verdict
+//! is the record the agent reads.
+//!
+//! The list is saved on every change as `review.json`: in the edit
+//! target's package (the project), else under `<data>/workspace/`
+//! ([`App::review_file`]). A job's id belongs to its session and is not
+//! saved; the candidate's picture path is.
+//!
+//! The window's buttons are [`ReviewAction`]s ([`Action::Review`]); the
+//! API calls the same methods.
+//!
+//! [`Action::Review`]: super::Action::Review
+//! [`GenInput::from`]: super::image_gen::GenInput::from
+
+use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use bitmap_edit::LayerId;
+use serde_json::{Value, json};
+
+use super::image_gen::{GenInput, RefInput};
+use super::textures::BitmapAction;
+use super::{Action, App, Doc, Pick, ToolKind, UiScreens, tag_api};
+use crate::imagegen::{Alpha, RefOrigin};
+
+/// The list's file name, in the project's package or the workspace.
+pub const FILE: &str = "review.json";
+
+/// Where an item stands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum State {
+    Pending,
+    Accepted,
+    ChangesAsked,
+    Discarded,
+}
+
+impl State {
+    pub const ALL: [State; 4] = [
+        State::Pending,
+        State::Accepted,
+        State::ChangesAsked,
+        State::Discarded,
+    ];
+
+    /// Its name in the API and the file.
+    pub fn name(self) -> &'static str {
+        match self {
+            State::Pending => "pending",
+            State::Accepted => "accepted",
+            State::ChangesAsked => "changes_asked",
+            State::Discarded => "discarded",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<State> {
+        State::ALL.into_iter().find(|x| x.name() == s)
+    }
+
+    /// Its name in the panel.
+    pub fn label(self) -> &'static str {
+        match self {
+            State::Pending => "Pending",
+            State::Accepted => "Accepted",
+            State::ChangesAsked => "Changes asked",
+            State::Discarded => "Discarded",
+        }
+    }
+
+    /// Accepted or discarded: no later verdict changes it.
+    pub fn closed(self) -> bool {
+        matches!(self, State::Accepted | State::Discarded)
+    }
+}
+
+/// What kind of work an item is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Image,
+    Screen,
+    Tag,
+}
+
+impl Kind {
+    pub const ALL: [Kind; 3] = [Kind::Image, Kind::Screen, Kind::Tag];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Kind::Image => "image",
+            Kind::Screen => "screen",
+            Kind::Tag => "tag",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Kind> {
+        Kind::ALL.into_iter().find(|x| x.name() == s)
+    }
+
+    /// The target an item of this kind takes.
+    fn target_shape(self) -> &'static str {
+        match self {
+            Kind::Image => "{bitmap, image?}",
+            Kind::Screen => "{screen, state?} or {retail, sample?}",
+            Kind::Tag => "{tag}",
+        }
+    }
+}
+
+/// What an item is about, and what selecting it opens.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Target {
+    /// An image of a bitmap of the open map, named as `bitmap.*` names
+    /// one.
+    Bitmap { bitmap: String, image: usize },
+    /// A screen of the UI Screens tool.
+    Screen(Pick),
+    /// A tag of the open map, `<group>:<path>`.
+    Tag(String),
+}
+
+impl Target {
+    pub fn kind(&self) -> Kind {
+        match self {
+            Target::Bitmap { .. } => Kind::Image,
+            Target::Screen(_) => Kind::Screen,
+            Target::Tag(_) => Kind::Tag,
+        }
+    }
+
+    pub fn json(&self) -> Value {
+        match self {
+            Target::Bitmap { bitmap, image } => json!({"bitmap": bitmap, "image": image}),
+            Target::Screen(Pick::Native { screen, state }) => {
+                json!({"screen": screen, "state": state})
+            }
+            Target::Screen(Pick::Retail { tag, sample: None }) => json!({"retail": tag}),
+            Target::Screen(Pick::Retail {
+                tag,
+                sample: Some(s),
+            }) => json!({"retail": tag, "sample": s}),
+            Target::Tag(tag) => json!({"tag": tag}),
+        }
+    }
+
+    /// A target from its JSON. `checked` holds one of our screens to the
+    /// screens and states the tool has (a call's target); the file's
+    /// targets are read as they were written.
+    pub fn from_json(v: &Value, checked: bool) -> Result<Target, String> {
+        let text = |k: &str| {
+            v.get(k)
+                .and_then(Value::as_str)
+                .filter(|s| !s.trim().is_empty())
+        };
+        if let Some(bitmap) = text("bitmap") {
+            let image = match v.get("image") {
+                None | Some(Value::Null) => 0,
+                Some(x) => x
+                    .as_u64()
+                    .ok_or("target: image is a whole number")? as usize,
+            };
+            return Ok(Target::Bitmap {
+                bitmap: bitmap.to_owned(),
+                image,
+            });
+        }
+        if let Some(screen) = text("screen") {
+            let state = text("state");
+            if !checked {
+                return Ok(Target::Screen(Pick::Native {
+                    screen: screen.to_owned(),
+                    state: state.unwrap_or_default().to_owned(),
+                }));
+            }
+            let tree = UiScreens::tree();
+            let Some((_, states)) = tree.iter().find(|(n, _)| *n == screen) else {
+                return Err(format!("target: no screen {screen:?} (ui.screens lists them)"));
+            };
+            let state = match state {
+                Some(s) if states.iter().any(|x| x == s) => s.to_owned(),
+                Some(s) => {
+                    return Err(format!(
+                        "target: {screen} has no state {s:?} ({})",
+                        states.join(", ")
+                    ));
+                }
+                None => states.first().cloned().unwrap_or_default(),
+            };
+            return Ok(Target::Screen(Pick::Native {
+                screen: screen.to_owned(),
+                state,
+            }));
+        }
+        if let Some(tag) = text("retail") {
+            return Ok(Target::Screen(Pick::Retail {
+                tag: tag.to_owned(),
+                sample: text("sample").map(str::to_owned),
+            }));
+        }
+        if let Some(tag) = text("tag") {
+            if checked && !tag.contains(':') {
+                return Err(format!("target: tag is <group>:<path>, not {tag:?}"));
+            }
+            return Ok(Target::Tag(tag.to_owned()));
+        }
+        Err("target is {bitmap, image?}, {screen, state?}, {retail, sample?} or {tag}".to_owned())
+    }
+
+    /// The target on one line, for the panel's rows.
+    pub fn label(&self) -> String {
+        match self {
+            Target::Bitmap { bitmap, image } => format!("{bitmap} image {image}"),
+            Target::Screen(Pick::Native { screen, state }) => format!("{screen} / {state}"),
+            Target::Screen(Pick::Retail { tag, sample: None }) => tag.clone(),
+            Target::Screen(Pick::Retail {
+                tag,
+                sample: Some(s),
+            }) => format!("{tag} ({s})"),
+            Target::Tag(tag) => tag.clone(),
+        }
+    }
+}
+
+/// An image item's candidate: a generated picture waiting for the verdict.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Candidate {
+    /// The image generation job, while its session lasts.
+    pub job: Option<u64>,
+    /// The picture fitted to the slot, once the job has made it.
+    pub picture: Option<PathBuf>,
+    /// The prompt it was made from: what Regenerate starts with.
+    pub prompt: String,
+}
+
+/// One piece of work waiting for, or holding, a verdict.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Item {
+    pub id: u64,
+    pub kind: Kind,
+    pub title: String,
+    /// What the agent says about it.
+    pub note: String,
+    /// None only for a picture made to a size, with no slot.
+    pub target: Option<Target>,
+    pub state: State,
+    /// The owner's words with the verdict.
+    pub comment: Option<String>,
+    pub image: Option<Candidate>,
+    /// Seconds since the Unix epoch.
+    pub created: u64,
+    /// The list's verdict count when this one was given (0 before one):
+    /// what `review.wait {any}` orders the verdicts by.
+    pub seq: u64,
+}
+
+impl Item {
+    /// The item as the API answers it and the file holds it. The file
+    /// drops `image_job` ([`Reviews::file_json`]).
+    pub fn json(&self) -> Value {
+        let c = self.image.as_ref();
+        json!({
+            "id": self.id,
+            "kind": self.kind.name(),
+            "title": self.title,
+            "note": self.note,
+            "target": self.target.as_ref().map(Target::json),
+            "state": self.state.name(),
+            "comment": self.comment,
+            "image_job": c.and_then(|c| c.job),
+            "candidate": c.and_then(|c| c.picture.as_ref()).map(|p| p.display().to_string()),
+            "prompt": c.map(|c| c.prompt.clone()),
+            "created_unix": self.created,
+            "seq": self.seq,
+        })
+    }
+
+    fn from_json(v: &Value) -> Result<Item, String> {
+        let text = |k: &str| v.get(k).and_then(Value::as_str);
+        let id = v["id"].as_u64().ok_or("an item has no id")?;
+        let named = |k: &str| text(k).ok_or_else(|| format!("item {id} has no {k}"));
+        let kind = Kind::parse(named("kind")?).ok_or_else(|| format!("item {id}: unknown kind"))?;
+        let state =
+            State::parse(named("state")?).ok_or_else(|| format!("item {id}: unknown state"))?;
+        let target = match &v["target"] {
+            Value::Null => None,
+            t => Some(Target::from_json(t, false).map_err(|e| format!("item {id}: {e}"))?),
+        };
+        let picture = text("candidate").map(PathBuf::from);
+        let image = (picture.is_some() || text("prompt").is_some()).then(|| Candidate {
+            job: None,
+            picture,
+            prompt: text("prompt").unwrap_or_default().to_owned(),
+        });
+        Ok(Item {
+            id,
+            kind,
+            title: named("title")?.to_owned(),
+            note: text("note").unwrap_or_default().to_owned(),
+            target,
+            state,
+            comment: text("comment").map(str::to_owned),
+            image,
+            created: v["created_unix"].as_u64().unwrap_or(0),
+            seq: v["seq"].as_u64().unwrap_or(0),
+        })
+    }
+}
+
+/// The review list, and what the panel shows of it.
+#[derive(Clone, Debug, Default)]
+pub struct Reviews {
+    items: Vec<Item>,
+    /// The last id given.
+    next: u64,
+    /// How many verdicts have been given.
+    seq: u64,
+    /// The file the list was read from and saves to.
+    file: Option<PathBuf>,
+    /// The item the panel shows.
+    pub selected: Option<u64>,
+    /// Set when an item is opened: the panel comes to the front.
+    pub focus: bool,
+}
+
+impl Reviews {
+    /// Oldest first.
+    pub fn items(&self) -> &[Item] {
+        &self.items
+    }
+
+    pub fn get(&self, id: u64) -> Option<&Item> {
+        self.items.iter().find(|i| i.id == id)
+    }
+
+    fn get_mut(&mut self, id: u64) -> Option<&mut Item> {
+        self.items.iter_mut().find(|i| i.id == id)
+    }
+
+    /// How many verdicts have been given: `review.wait {any}` waits for
+    /// one past it.
+    pub fn seq(&self) -> u64 {
+        self.seq
+    }
+
+    pub fn file(&self) -> Option<&Path> {
+        self.file.as_deref()
+    }
+
+    pub fn count(&self, state: State) -> usize {
+        self.items.iter().filter(|i| i.state == state).count()
+    }
+
+    /// The items counted by state.
+    pub fn counts(&self) -> Value {
+        State::ALL
+            .into_iter()
+            .map(|s| (s.name().to_owned(), json!(self.count(s))))
+            .collect::<serde_json::Map<String, Value>>()
+            .into()
+    }
+
+    /// The verdict a wait is for: item `id`'s once it has one, else the
+    /// earliest verdict given after `after`.
+    pub fn verdict(&self, id: Option<u64>, after: u64) -> Option<&Item> {
+        match id {
+            Some(id) => self.get(id).filter(|i| i.state != State::Pending),
+            None => self
+                .items
+                .iter()
+                .filter(|i| i.seq > after)
+                .min_by_key(|i| i.seq),
+        }
+    }
+
+    fn file_json(&self) -> Value {
+        let items: Vec<Value> = self
+            .items
+            .iter()
+            .map(|i| {
+                let mut v = i.json();
+                v["image_job"] = Value::Null;
+                v
+            })
+            .collect();
+        json!({"next": self.next, "seq": self.seq, "items": items})
+    }
+
+    fn parse(text: &str) -> Result<Reviews, String> {
+        let v: Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
+        let items = v["items"]
+            .as_array()
+            .ok_or("no items list")?
+            .iter()
+            .map(Item::from_json)
+            .collect::<Result<Vec<_>, _>>()?;
+        let top = |f: fn(&Item) -> u64| items.iter().map(f).max().unwrap_or(0);
+        Ok(Reviews {
+            next: v["next"].as_u64().unwrap_or(0).max(top(|i| i.id)),
+            seq: v["seq"].as_u64().unwrap_or(0).max(top(|i| i.seq)),
+            items,
+            ..Reviews::default()
+        })
+    }
+
+    /// The list `file` holds; none yet when there is no file. A file that
+    /// does not read is an error.
+    fn load(file: &Path) -> Result<Reviews, String> {
+        let mut list = match std::fs::read_to_string(file) {
+            Ok(text) => Reviews::parse(&text)?,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Reviews::default(),
+            Err(e) => return Err(e.to_string()),
+        };
+        list.file = Some(file.to_owned());
+        Ok(list)
+    }
+
+    fn save(&self) -> Result<(), String> {
+        let Some(file) = &self.file else {
+            return Ok(());
+        };
+        if let Some(dir) = file.parent() {
+            std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        }
+        let text = serde_json::to_string_pretty(&self.file_json()).map_err(|e| e.to_string())?;
+        std::fs::write(file, text + "\n").map_err(|e| format!("{}: {e}", file.display()))
+    }
+}
+
+/// One Review panel command.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ReviewAction {
+    /// Show an item and open its target.
+    Open(u64),
+    /// Give an item its verdict (Accept, Discard, or Comment's
+    /// `changes_asked`).
+    Resolve {
+        id: u64,
+        verdict: State,
+        comment: Option<String>,
+    },
+    /// Generate an image item's candidate again from `prompt`.
+    Regenerate { id: u64, prompt: String },
+}
+
+fn now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
+fn no_item(id: u64) -> String {
+    format!("no review {id} (review.list has them)")
+}
+
+impl App {
+    /// Where the review list is saved: `review.json` in the edit target's
+    /// package (the project), else under `<data>/workspace/`.
+    pub fn review_file(&self) -> PathBuf {
+        let data = self.data_root();
+        self.edit_target()
+            .and_then(|id| super::sound_import::package_dir(&data, &id).ok())
+            .map(|dir| dir.join(FILE))
+            .unwrap_or_else(|| data.join("workspace").join(FILE))
+    }
+
+    /// Reads the list of the project now (another edit target, or none,
+    /// is another list), and gives each finished image job's picture to
+    /// its item. Every `review.*` call and the panel run this first.
+    pub fn sync_reviews(&mut self) {
+        let file = self.review_file();
+        if self.reviews.file() != Some(file.as_path()) {
+            self.reviews = match Reviews::load(&file) {
+                Ok(list) => list,
+                Err(e) => {
+                    // Kept aside, so the next save does not write over it.
+                    let aside = file.with_extension("json.unread");
+                    let _ = std::fs::rename(&file, &aside);
+                    self.error(format!(
+                        "review: {} does not read ({e}); it is kept as {}",
+                        file.display(),
+                        aside.display()
+                    ));
+                    Reviews {
+                        file: Some(file),
+                        ..Reviews::default()
+                    }
+                }
+            };
+        }
+        self.poll_reviews();
+    }
+
+    /// Gives each finished image job's picture to the item that holds it:
+    /// what the panel runs every frame ([`Self::sync_reviews`] reads the
+    /// data root, so the panel runs that less often).
+    pub fn poll_reviews(&mut self) {
+        self.imagegen.poll();
+        let mut changed = false;
+        for item in &mut self.reviews.items {
+            let Some(c) = &mut item.image else { continue };
+            let Some(job) = c.job.and_then(|id| self.imagegen.job(id)) else {
+                continue;
+            };
+            if let Some(o) = job.outcome()
+                && c.picture.as_ref() != Some(&o.fitted)
+            {
+                c.picture = Some(o.fitted.clone());
+                changed = true;
+            }
+        }
+        if changed {
+            self.save_reviews();
+        }
+    }
+
+    fn save_reviews(&mut self) {
+        if let Err(e) = self.reviews.save() {
+            self.error(format!("review: the list is not saved: {e}"));
+        }
+    }
+
+    /// An item as `review.*` answers it: [`Item::json`] and `image_state`,
+    /// its job's state (`running`, `done`, `failed` with `image_why`), or
+    /// `kept` for a candidate of an earlier session.
+    pub fn review_json(&self, item: &Item) -> Value {
+        let mut v = item.json();
+        if let Some(c) = &item.image {
+            match c.job.and_then(|id| self.imagegen.job(id)) {
+                Some(job) => {
+                    v["image_state"] = json!(job.state_name());
+                    if let Some(e) = job.error() {
+                        v["image_why"] = json!(e.message());
+                    }
+                }
+                None => {
+                    v["image_job"] = Value::Null;
+                    v["image_state"] = json!(if c.picture.is_some() { "kept" } else { "gone" });
+                }
+            }
+        }
+        v
+    }
+
+    /// Adds an item for the owner's verdict; its id. `image_job` makes
+    /// that job's picture the candidate, and its slot the target when
+    /// none is given.
+    pub fn review_add(
+        &mut self,
+        kind: Kind,
+        title: &str,
+        note: &str,
+        target: Option<Target>,
+        image_job: Option<u64>,
+    ) -> Result<u64, String> {
+        self.sync_reviews();
+        if title.trim().is_empty() {
+            return Err("title is empty".to_owned());
+        }
+        let mut target = target;
+        let mut image = None;
+        if let Some(id) = image_job {
+            if kind != Kind::Image {
+                return Err(format!("image_job goes with kind image, not {}", kind.name()));
+            }
+            let job = self
+                .imagegen
+                .job(id)
+                .ok_or_else(|| format!("no image {id} (image.result lists the last ones)"))?;
+            let slot = job.spec.slot.clone();
+            image = Some(Candidate {
+                job: Some(id),
+                picture: job.outcome().map(|o| o.fitted.clone()),
+                prompt: job.spec.prompt.clone(),
+            });
+            if let Some(slot) = slot {
+                if let Some(Target::Bitmap { bitmap, image }) = &target
+                    && (*image != slot.image
+                        || self.resolve_bitmap(bitmap).is_ok_and(|tag| tag != slot.tag))
+                {
+                    return Err(format!(
+                        "target {bitmap} image {image} is not image {id}'s slot, {} image {}",
+                        slot.bitmap, slot.image
+                    ));
+                }
+                target = Some(Target::Bitmap {
+                    bitmap: slot.bitmap,
+                    image: slot.image,
+                });
+            }
+        }
+        match &target {
+            Some(t) if t.kind() != kind => {
+                return Err(format!(
+                    "a {} item's target is {}",
+                    kind.name(),
+                    kind.target_shape()
+                ));
+            }
+            None if image.is_none() => {
+                return Err(format!(
+                    "target is required: {} (only an image job made to a size has none)",
+                    kind.target_shape()
+                ));
+            }
+            _ => {}
+        }
+        let id = self.reviews.next + 1;
+        self.reviews.next = id;
+        self.reviews.items.push(Item {
+            id,
+            kind,
+            title: title.trim().to_owned(),
+            note: note.trim().to_owned(),
+            target,
+            state: State::Pending,
+            comment: None,
+            image,
+            created: now(),
+            seq: 0,
+        });
+        self.save_reviews();
+        self.info(format!("review {id}: {} waits for a verdict", title.trim()));
+        Ok(id)
+    }
+
+    /// `image.generate`'s `review`: queues job `job`'s picture for the
+    /// owner. A job regenerated `from` the candidate of an open item
+    /// becomes that item's candidate, pending again; any other job is a
+    /// new item. The item's id.
+    pub fn review_queue_image(
+        &mut self,
+        job: u64,
+        title: &str,
+        note: &str,
+        from: Option<u64>,
+    ) -> Result<u64, String> {
+        self.sync_reviews();
+        let held = from.and_then(|f| {
+            self.reviews
+                .items
+                .iter()
+                .find(|i| {
+                    !i.state.closed() && i.image.as_ref().is_some_and(|c| c.job == Some(f))
+                })
+                .map(|i| i.id)
+        });
+        let Some(id) = held else {
+            return self.review_add(Kind::Image, title, note, None, Some(job));
+        };
+        if title.trim().is_empty() {
+            return Err("title is empty".to_owned());
+        }
+        let prompt = self
+            .imagegen
+            .job(job)
+            .map(|j| j.spec.prompt.clone())
+            .ok_or_else(|| format!("no image {job} (image.result lists the last ones)"))?;
+        let item = self.reviews.get_mut(id).expect("found above");
+        item.title = title.trim().to_owned();
+        item.note = note.trim().to_owned();
+        item.state = State::Pending;
+        item.image = Some(Candidate {
+            job: Some(job),
+            picture: None,
+            prompt,
+        });
+        self.save_reviews();
+        self.info(format!("review {id}: a new candidate (image {job}) waits for a verdict"));
+        Ok(id)
+    }
+
+    /// Gives item `id` its verdict: `accepted`, `changes_asked` (which
+    /// needs the comment) or `discarded`. Accepting an image writes its
+    /// candidate into the slot and keeps it; discarding drops the
+    /// candidate. What was done, as one line.
+    pub fn review_resolve(
+        &mut self,
+        id: u64,
+        verdict: State,
+        comment: Option<&str>,
+    ) -> Result<String, String> {
+        self.sync_reviews();
+        let item = self.reviews.get(id).cloned().ok_or_else(|| no_item(id))?;
+        let comment = comment.map(str::trim).filter(|c| !c.is_empty());
+        match verdict {
+            State::Pending => {
+                return Err("a verdict is accepted, changes_asked or discarded".to_owned());
+            }
+            State::ChangesAsked if comment.is_none() => {
+                return Err("changes_asked needs a comment: say what to change".to_owned());
+            }
+            _ => {}
+        }
+        if item.state.closed() {
+            return Err(format!("review {id} is already {}", item.state.name()));
+        }
+        let live = |app: &App, c: &Candidate| c.job.filter(|j| app.imagegen.job(*j).is_some());
+        let done = match (verdict, &item.image) {
+            (State::Accepted, Some(c)) => match live(&*self, c) {
+                Some(job) => {
+                    self.image_accept(job, None)?;
+                    format!("image {job} is in its slot and saves with the map")
+                }
+                None => self.review_import(id, &item, c)?,
+            },
+            (State::Discarded, Some(c)) => match live(&*self, c) {
+                Some(job) => self.image_discard(job)?,
+                None => "the candidate is dropped".to_owned(),
+            },
+            (State::Accepted, None) => "the work stays as it is".to_owned(),
+            (State::Discarded, None) => {
+                "the work is not wanted: the agent takes its edits out".to_owned()
+            }
+            _ => "the agent reads the comment".to_owned(),
+        };
+        self.reviews.seq += 1;
+        let seq = self.reviews.seq;
+        let item = self.reviews.get_mut(id).expect("read above");
+        item.state = verdict;
+        item.seq = seq;
+        if let Some(c) = comment {
+            item.comment = Some(c.to_owned());
+        }
+        self.save_reviews();
+        let line = format!("review {id}: {}; {done}", verdict.name());
+        self.info(line.clone());
+        Ok(line)
+    }
+
+    /// Accepts a candidate whose job is gone (an earlier session's): its
+    /// picture imported into the slot as one Textures undo step.
+    fn review_import(&mut self, id: u64, item: &Item, c: &Candidate) -> Result<String, String> {
+        let (Some(path), Some(Target::Bitmap { bitmap, image })) = (&c.picture, &item.target)
+        else {
+            return Err(format!(
+                "review {id} has no picture and slot to accept: regenerate it, or discard it"
+            ));
+        };
+        if !path.is_file() {
+            return Err(format!(
+                "review {id}'s candidate {} is gone: regenerate it, or discard it",
+                path.display()
+            ));
+        }
+        let tag = self.resolve_bitmap(bitmap)?;
+        self.bitmap_action(BitmapAction::Select { tag, image: *image })?;
+        self.bitmap_action(BitmapAction::Import {
+            tag,
+            layer: LayerId::new(*image as u32, 0, 0),
+            rect: None,
+            path: path.clone(),
+        })?;
+        Ok(format!("{} is in {bitmap} image {image} and saves with the map", path.display()))
+    }
+
+    /// Generates an image item's candidate again from `prompt`: a job
+    /// `from` the candidate's, with its references and alpha, for the
+    /// same slot. The item takes the new job and is pending again. The
+    /// job's id.
+    pub fn review_regenerate(&mut self, id: u64, prompt: &str) -> Result<u64, String> {
+        self.sync_reviews();
+        let item = self.reviews.get(id).cloned().ok_or_else(|| no_item(id))?;
+        if item.state.closed() {
+            return Err(format!("review {id} is already {}", item.state.name()));
+        }
+        let Some(Target::Bitmap { bitmap, image }) = &item.target else {
+            return Err(format!(
+                "review {id} is not a picture for a bitmap slot: only those regenerate"
+            ));
+        };
+        if prompt.trim().is_empty() {
+            return Err("the prompt is empty".to_owned());
+        }
+        let previous = item
+            .image
+            .as_ref()
+            .and_then(|c| c.job)
+            .and_then(|j| self.imagegen.job(j));
+        let from = previous.map(|j| j.id);
+        let (references, alpha) = match previous {
+            Some(job) => (
+                job.spec
+                    .references
+                    .iter()
+                    .map(|r| match &r.origin {
+                        RefOrigin::File => RefInput::File(r.path.clone()),
+                        RefOrigin::Map { bitmap, image } => RefInput::Map {
+                            bitmap: bitmap.clone(),
+                            image: *image,
+                        },
+                    })
+                    .collect(),
+                job.spec.alpha,
+            ),
+            None => (Vec::new(), Alpha::Auto),
+        };
+        let job = self.image_generate(GenInput {
+            prompt: prompt.trim().to_owned(),
+            references,
+            slot: Some((bitmap.clone(), *image)),
+            size: None,
+            alpha,
+            out: None,
+            from,
+        })?;
+        let item = self.reviews.get_mut(id).expect("read above");
+        item.state = State::Pending;
+        item.image = Some(Candidate {
+            job: Some(job),
+            picture: None,
+            prompt: prompt.trim().to_owned(),
+        });
+        self.save_reviews();
+        self.info(format!("review {id}: regenerating as image {job}"));
+        Ok(job)
+    }
+
+    /// Shows item `id` in the panel and opens its target: the bitmap's
+    /// image in the Textures tool, the screen in the UI Screens tool
+    /// (drawn as `ui.render` draws it), the tag in its editor.
+    pub fn review_open(&mut self, id: u64) -> Result<(), String> {
+        self.sync_reviews();
+        let item = self.reviews.get(id).cloned().ok_or_else(|| no_item(id))?;
+        self.reviews.selected = Some(id);
+        self.reviews.focus = true;
+        match &item.target {
+            Some(Target::Bitmap { bitmap, image }) => {
+                let tag = self.resolve_bitmap(bitmap)?;
+                self.dispatch(Action::OpenDoc(Doc::Tag(tag)));
+                self.bitmap_action(BitmapAction::Select { tag, image: *image })?;
+            }
+            Some(Target::Screen(pick)) => {
+                self.dispatch(Action::SetTool(ToolKind::UiScreens));
+                self.dispatch(Action::UiPick(pick.clone()));
+            }
+            Some(Target::Tag(text)) => {
+                self.sync_tags();
+                if tag_api::find_tag(&self.tags, text).is_none() {
+                    return Err(format!("no tag {text} in the open map"));
+                }
+                self.open_asset(&format!("tag:{text}"), None);
+            }
+            None => {}
+        }
+        Ok(())
+    }
+
+    /// Runs one [`ReviewAction`], logging why it failed.
+    pub(super) fn run_review(&mut self, action: ReviewAction) {
+        let r = match action {
+            ReviewAction::Open(id) => self.review_open(id),
+            ReviewAction::Resolve {
+                id,
+                verdict,
+                comment,
+            } => self
+                .review_resolve(id, verdict, comment.as_deref())
+                .map(drop),
+            ReviewAction::Regenerate { id, prompt } => {
+                self.review_regenerate(id, &prompt).map(drop)
+            }
+        };
+        if let Err(e) = r {
+            self.error(format!("review: {e}"));
+        }
+    }
+}

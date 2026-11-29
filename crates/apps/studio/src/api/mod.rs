@@ -34,6 +34,7 @@ pub(crate) mod blockout;
 pub(crate) mod checks;
 mod problems;
 mod projects;
+mod review;
 mod stage;
 pub(crate) mod stage_checks;
 mod collision;
@@ -993,6 +994,9 @@ pub struct Api {
     gpu: Option<Result<view::Gpu, String>>,
     /// Whether a window shows the edits (`session.status`).
     pub window: bool,
+    /// The socket's `review.wait` calls with no verdict yet, answered
+    /// between frames ([`Self::settle_waits`]).
+    waits: Vec<review::Parked>,
 }
 
 impl Default for Api {
@@ -1009,6 +1013,7 @@ impl Api {
             providers: Vec::new(),
             gpu: None,
             window: false,
+            waits: Vec::new(),
         };
         seams::register(&mut api);
         api
@@ -1177,10 +1182,10 @@ impl Api {
         use std::sync::mpsc::RecvTimeoutError;
         match rx.recv_timeout(wait) {
             Ok(inc) => {
-                inc.answer(self.handle(app, inc.request.clone()));
+                self.take(app, inc);
                 self.pump(app, rx);
             }
-            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Timeout) => self.settle_waits(app),
             Err(RecvTimeoutError::Disconnected) => return false,
         }
         play.update(app);
@@ -1223,10 +1228,45 @@ impl Api {
         self.run_preview_asks(app);
         let mut n = 0;
         while let Ok(inc) = rx.try_recv() {
-            inc.answer(self.handle(app, inc.request.clone()));
+            self.take(app, inc);
             n += 1;
         }
+        self.settle_waits(app);
         n
+    }
+
+    /// Answers one request from the socket. A `review.wait` with no
+    /// verdict yet is not answered here: it is parked, so the window stays
+    /// live for the owner to give the verdict ([`Self::settle_waits`]).
+    fn take(&mut self, app: &mut App, inc: server::Incoming) {
+        if inc.request.method != m::REVIEW_WAIT || inc.request.id.is_none() {
+            return inc.answer(self.handle(app, inc.request.clone()));
+        }
+        // The shape check, and the answer as the list is now.
+        let (inc, reply) = match self.call(app, m::REVIEW_WAIT, inc.request.params.clone()) {
+            Ok(v) if v["resolved"] == false => match review::Parked::take(app, inc) {
+                Ok(parked) => return self.waits.push(parked),
+                Err(answered) => answered,
+            },
+            reply => (inc, reply),
+        };
+        let id = inc.request.id.clone().expect("a request with an id, checked above");
+        inc.answer(Some(match reply {
+            Ok(v) => Response::ok(id, v),
+            Err(e) => Response::err(id, e),
+        }));
+    }
+
+    /// Answers the parked `review.wait` calls whose verdict is in or whose
+    /// time is up. The window runs this between frames and
+    /// `h2-editor --serve` each turn ([`Self::pump`], [`Self::serve_once`]).
+    pub fn settle_waits(&mut self, app: &mut App) {
+        self.waits.retain(|parked| !parked.settle(app));
+    }
+
+    /// How many `review.wait` calls are parked.
+    pub fn waiting(&self) -> usize {
+        self.waits.len()
     }
 }
 

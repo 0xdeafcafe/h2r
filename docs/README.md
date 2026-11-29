@@ -499,7 +499,7 @@ Reading and converting Halo 1 data:
 - [editor-guide.md](editor/editor-guide.md) (**start here**): user guide to `h2-editor`: map placements, tags, variants, playlists, UI screens, HUDs and Halo 1 maps
 - [editor-guide-maps.md](editor/editor-guide-maps.md): editor guide, section 4: editing a map, playing it, saving, packages, Map Pack, Halo 1 maps
 - [editor-guide-variants.md](editor/editor-guide-variants.md): editor guide, sections 5 and 6: game variants, game type scripts, playlists
-- [editor-guide-content.md](editor/editor-guide-content.md): editor guide, sections 7 to 9: UI Screens, HUD, tags, announcer, voices
+- [editor-guide-content.md](editor/editor-guide-content.md): editor guide, sections 7 to 9: UI Screens, reviewing agent work, HUD, tags, announcer, voices
 - [editor-guide-troubleshooting.md](editor/editor-guide-troubleshooting.md): editor guide, section 12: troubleshooting
 - [editor.md](editor/editor.md): the editor for developers (`crates/apps/studio`, Dear ImGui + wgpu): window, the tools, Halo 1 maps and converting, the playlist format rules, code layout, scripted headless screenshots (`--do`, `--crop`, `--callout`), viewport gaps
 - [editor-scenario.md](editor/editor-scenario.md): the editor for developers, Scenario: the Maps list, packages, Halo 1 maps, the Map Pack, what the viewport shows
@@ -513,7 +513,7 @@ Reading and converting Halo 1 data:
 - [agent-api-methods.md](editor/agent-api-methods.md): the editor API, method reference by namespace
 - [agent-api-pairing.md](editor/agent-api-pairing.md): the editor API, pairing, mirror, views and previews in a paired game
 - [agent-api-workspace.md](editor/agent-api-workspace.md): the editor API, tag workspace, Browser, packages, Forge variants, problems
-- [agent-api-media.md](editor/agent-api-media.md): the editor API, image generation, content checks, announcer and voices
+- [agent-api-media.md](editor/agent-api-media.md): the editor API, image generation, reviews, content checks, announcer and voices
 - [agent-api-extensions.md](editor/agent-api-extensions.md): the editor API, provider extension points per tool
 - [agent-api-models.md](editor/agent-api-models.md): the editor API, `model.*`, poses and customisation
 - The [Studio content skill](../.claude/skills/h2-studio-content/SKILL.md) guides coding agents through building content in Studio: render, `check.run`, then preview it in a running game.

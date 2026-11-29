@@ -144,6 +144,45 @@ password for service `openai`. Without that entry, sign in to the Codex
 CLI with `codex login`. See [Generating images](agent-api-media.md#generating-images)
 for the corresponding agent methods.
 
+### Reviewing agent work
+
+| State | Mark | Means |
+|---|---|---|
+| Pending | eye | the agent's work is ready for your verdict |
+| Changes asked | alert | you commented; the agent sends its work again |
+| Accepted | tick | kept |
+| Discarded | cross | dropped |
+
+The **Review** panel lists what agents left for you: a picture for a
+bitmap, a screen, or a tag, each with a title and the agent's note. It is
+a tab of the bottom dock in every scope, beside **Log** and
+**Problems**, and Go to anything opens it as **Review**. Agents add to it
+with `review.add` and `image.generate`'s `review`
+([Reviews](agent-api-media.md#reviews)).
+
+1. Open **Review**. The buttons over the list narrow it to one state;
+   the newest item is first.
+2. Click an item. Its target opens: a picture's image in the Textures
+   tool, a screen in the UI Screens tool, a tag in its editor. The panel
+   shows the note beside the list.
+3. Look at the work. A picture shows what the slot holds on the left and
+   the agent's candidate on the right; the candidate is not in the map
+   yet. A screen is drawn in the panel as the UI Screens tool draws it.
+4. Give the verdict:
+   - **Accept** keeps the work. A picture's candidate goes into its slot
+     as one undo step and is written when you save the map.
+   - **Discard** drops it. A candidate never reaches its slot. For a
+     screen or a tag the agent takes its edits out.
+   - **Comment**: write what to change and press **Comment**. The item
+     becomes **Changes asked** and the agent reads your words.
+   - **Regenerate** (pictures): edit the prompt and press it. A new
+     candidate is generated from this one and the item is pending again.
+5. Save the map to write accepted pictures (**File > Save**).
+
+The list is kept with your project: in the edit target's package, or in
+the workspace when no edit target is set. An accepted or discarded item
+takes no other verdict.
+
 ## 8. HUD
 
 **HUD** shows a map's HUDs the way the game places them on the screen,

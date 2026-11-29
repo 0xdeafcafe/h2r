@@ -3,7 +3,7 @@
 Status: Built. Code: `crates/apps/studio/src/api`, `crates/apps/studio-proto/src`. Tests: in-source unit tests.
 Switch: `H2_STUDIO` (the socket path).
 
-Image generation, content checks, the announcer and voice methods. The index is [agent-api.md](agent-api.md).
+Image generation, reviews, content checks, the announcer and voice methods. The index is [agent-api.md](agent-api.md).
 
 ## Generating images
 
@@ -44,6 +44,10 @@ jobs together. The last sixteen jobs are kept.
 - `out`: a path to copy the fitted PNG to.
 - `from`: the job this one regenerates, with the same or a tweaked
   prompt. The result and the provenance name it.
+- `review`: `{title, note?}`. The picture is queued as a review item for
+  the owner and the answer adds `review`, the item's id
+  ([Reviews](#reviews)). No `image.apply` or `image.accept` follows: the
+  owner's Accept writes it.
 
 The job gives the source the prompt with the slot's needs added
 (`imagegen::compose_prompt`): its size, a transparent background when the
@@ -170,6 +174,86 @@ h2 studio image.generate '{"prompt":"a radar dish","references":[{"bitmap":"mp_g
 h2 studio image.apply '{"id":3}'
 h2 studio doc.save '{"doc":"bitmaps"}'
 ```
+
+## Reviews
+
+```mermaid
+stateDiagram-v2
+    [*] --> pending: review.add, image.generate {review}
+    pending --> accepted: Accept
+    pending --> changes_asked: Comment
+    pending --> discarded: Discard
+    pending --> pending: Regenerate
+    changes_asked --> pending: Regenerate, image.generate {from, review}
+    changes_asked --> accepted: Accept
+    changes_asked --> discarded: Discard
+```
+
+`review.*` is the Review panel's list: work an agent leaves for the
+owner's verdict (`crates/apps/studio/src/api/review.rs`,
+`src/app/review.rs`, `src/ui/review.rs`). The panel's buttons and
+`review.resolve` run the same command (`App::review_resolve`). The
+owner's side is [Reviewing agent work](editor-guide-content.md#reviewing-agent-work).
+
+| Method | Params | Answers |
+|---|---|---|
+| `review.add` | `kind`, `title`, `note`, `target`, `image_job?` | `{id, item}` |
+| `review.list` | `state?` | `{items, counts, seq, file}`, oldest first |
+| `review.get` | `id`, `open?` | the item; `open` selects it in the panel and opens its target |
+| `review.resolve` | `id`, `verdict`, `comment?` | `{id, state, seq, line, item}` |
+| `review.wait` | `id` or `any` (with `after?`), `timeout_ms` | `{resolved, item, seq, waited_ms}` |
+
+An item is `{id, kind, title, note, target, state, comment, image_job,
+candidate, prompt, created_unix, seq}`. `kind` and `target` go together:
+
+| `kind` | `target` | Opening it shows |
+|---|---|---|
+| `image` | `{bitmap, image?}`, named as `bitmap.*` names a bitmap | the image in the Textures tool |
+| `screen` | `{screen, state?}` (one of `ui.screens`' screens) or `{retail, sample?}` | the screen in the UI Screens tool, the picture `ui.render` writes |
+| `tag` | `{tag}`, `<group>:<path>` | the tag in its editor |
+
+`image_job` (kind `image`) makes an `image.generate` job's picture the
+item's candidate. `target` may then be null: the job's slot is the
+target, and a job made to a `size` has none. The item adds `image_state`
+(`running`, `done`, `failed` with `image_why`, or `kept` for a candidate
+of an earlier session), `candidate` (the fitted PNG) and `prompt`.
+`image.generate {review}` is `review.add` with its own job; with `from`
+naming the candidate of an open item, that item takes the new picture and
+is `pending` again.
+
+The verdicts:
+
+| `verdict` | A picture with a candidate | A screen, a tag, a picture with none |
+|---|---|---|
+| `accepted` | the candidate goes into its slot and is kept, as `image.accept` does: one Textures undo step, saved with the map. A candidate of an earlier session is imported from its file | the record |
+| `changes_asked` | needs `comment`; the item stays open for a new candidate | needs `comment`; the agent edits and adds its work again |
+| `discarded` | the candidate is dropped (`image.discard`); the slot keeps its pixels | the record: the agent takes its own edits out |
+
+An accepted or discarded item takes no other verdict (`REFUSED`). A
+candidate still being generated cannot be accepted (`REFUSED`).
+
+`review.wait` answers when item `id` has a verdict, or with `any` when
+one is given after verdict number `after` (`seq` of an earlier answer;
+by default the count when the call arrives). `timeout_ms` is at most
+600000; `resolved` is false when it passes first. The socket does not
+answer a wait in turn: it parks it and answers between frames
+(`api::review::Parked`, `Api::settle_waits`), so the window stays live
+for the owner. A wait holds its connection; other calls go on another.
+
+The list saves on every change as `review.json`: in the edit target's
+package (`<data>/packages/<id>/`, the project), else in
+`<data>/workspace/` (`App::review_file`). `file` in `review.list` names
+it. A job's id belongs to its session and is not saved; the candidate's
+path is.
+
+```sh
+h2 studio image.generate '{"prompt":"a radar dish","references":[{"bitmap":"mp_games2","image":0}],"bitmap":"mp_games2","image":10,"review":{"title":"Radar icon","note":"Matches icon 0; check the line weight"}}'
+h2 studio review.add '{"kind":"screen","title":"Lobby rows","note":"Rows on the 8 px grid","target":{"screen":"signin-code","state":"code-wrong"}}'
+h2 studio review.wait '{"any":true,"timeout_ms":600000}'
+h2 studio review.list '{"state":"changes_asked"}'
+```
+
+Tested by `crates/apps/studio/src/api/tests/review_tests.rs`.
 
 ## AI jobs
 

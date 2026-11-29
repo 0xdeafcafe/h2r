@@ -47,6 +47,9 @@
 //!   `image.apply`, `image.accept` and `image.discard` over the app's jobs
 //!   (`crate::imagegen`), written through `Action::Bitmap`'s commands
 //!   ([`super::image_gen`]).
+//! - **Reviews**: `review.add`, `review.list`, `review.get`,
+//!   `review.resolve` and `review.wait` over the app's review list
+//!   (`app::review`), the Review panel's own ([`super::review`]).
 //! - **Scripts** (the open map's scripts, read): `script.list`,
 //!   `script.source`, `script.follow`, `script.uses`, `script.builtins` and
 //!   `script.doc` through `Action::Script` ([`super::scripts`]).
@@ -149,6 +152,9 @@ pub fn register(api: &mut Api) {
     // Image generation: a picture made for a bitmap slot, applied,
     // accepted or discarded through the Textures tool (app::image_gen).
     api.register(Box::new(super::image_gen::ImageGenApi));
+    // review.*: work left for the owner's verdict in the Review panel
+    // (app::review).
+    api.register(Box::new(super::review::ReviewApi));
     // The Scripts tool: the open map's scripts read, links and builtins.
     api.register(Box::new(super::scripts::Scripts));
     // pair.*: the window's pairing with a running game (play::pair).

@@ -31,7 +31,7 @@ full resolution so their text reads. Section 13 says how they are made.
 | [editor-guide-maps.md](editor-guide-maps.md) | Section 4: editing a map, playing it, saving, packages, the Map Pack, Halo 1 maps. |
 | [editor-guide-variants.md](editor-guide-variants.md) | Sections 5 and 6: game variants, game type scripts, playlists. |
 | [editor-guide-troubleshooting.md](editor-guide-troubleshooting.md) | Section 12: troubleshooting. |
-| [editor-guide-content.md](editor-guide-content.md) | Sections 7 to 9: UI Screens, HUD, tags, announcer, voices. |
+| [editor-guide-content.md](editor-guide-content.md) | Sections 7 to 9: UI Screens, generated images, reviewing agent work, HUD, tags, announcer, voices. |
 
 ## Contents
 
@@ -475,6 +475,10 @@ Moved to [editor-guide-content.md](editor-guide-content.md#7-ui-screens).
 ### Generating an image
 
 Open **Generate...** in the Textures tool to generate a bitmap or edit a masked region. See [Generating an image](editor-guide-content.md#generating-an-image) for the controls.
+
+### Reviewing agent work
+
+Open the **Review** panel to accept, discard or comment on what agents made. See [Reviewing agent work](editor-guide-content.md#reviewing-agent-work) for the steps.
 
 ## 8. HUD
 

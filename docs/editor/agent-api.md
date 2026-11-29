@@ -307,7 +307,7 @@ shown.
 | [agent-api-methods.md](agent-api-methods.md) | The method reference: every namespace, its params and what it answers, for tags, scenarios, sounds, shaders, curves and placements. |
 | [agent-api-pairing.md](agent-api-pairing.md) | Pairing with a running game: playtest, live tag editing, the Game picture, the mirror, viewport layers, volumes, collision, navigation, renders, and content previews in the paired game. |
 | [agent-api-workspace.md](agent-api-workspace.md) | The tag workspace, projects, the Browser, Forge variants, packages, problems and the package-building methods. |
-| [agent-api-media.md](agent-api-media.md) | Image generation, content checks, the announcer and voice methods. |
+| [agent-api-media.md](agent-api-media.md) | Image generation, reviews, content checks, the announcer and voice methods. |
 | [agent-api-extensions.md](agent-api-extensions.md) | The tools that register providers behind the API: tags, strings, recordings, scripts, curves, colours, shaders, UI edits, HUDs, modeling, textures, AI ground, siege layouts, new maps, game type markers and block-out pieces. |
 | [agent-api-models.md](agent-api-models.md) | `model.*`, model poses, and the planned `model.colors`, `model.emblem` and `custom.*`. |
 
@@ -330,6 +330,10 @@ Moved to [agent-api-pairing.md](agent-api-pairing.md#previewing-content-in-the-p
 ### Generating images
 
 Moved to [agent-api-media.md](agent-api-media.md#generating-images).
+
+### Reviews
+
+`review.add`, `review.list`, `review.get`, `review.resolve` and `review.wait`, the Review panel's list: [agent-api-media.md](agent-api-media.md#reviews).
 
 ### The tag workspace
 
