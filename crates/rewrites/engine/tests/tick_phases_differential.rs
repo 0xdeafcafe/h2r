@@ -262,9 +262,17 @@ fn ram_u32(mem: &FlatMemory, at: u32) -> u32 {
 
 /// One case: the Rust phase and the lifted one from the same RAM.
 fn case(entry: u32, stubs: &[u32], pops: &[(u32, u32)], mem: &FlatMemory, why: &str) {
+    case_without(entry, stubs, pops, &[], mem, why);
+}
+
+/// [`case`], where the callees in `rust` are stubbed on the lifted side and
+/// are Rust on ours: the lifted calls to them are not compared.
+fn case_without(entry: u32, stubs: &[u32], pops: &[(u32, u32)], rust: &[u32], mem: &FlatMemory, why: &str) {
     let (calls, guest) = ours(entry, mem);
     let mut lifted_mem = mem.clone();
-    let lifted_calls = lifted(entry, stubs, pops, &mut lifted_mem);
+    let mut stubbed = stubs.to_vec();
+    stubbed.extend_from_slice(rust);
+    let lifted_calls: Vec<u32> = lifted(entry, &stubbed, pops, &mut lifted_mem).into_iter().filter(|t| !rust.contains(t)).collect();
     assert_eq!(calls, lifted_calls, "{why}: the guest calls");
     same_ram(&lifted_mem, &guest, why);
 }
@@ -804,9 +812,13 @@ fn object_list_update_matches_lifted() {
 }
 
 /// Phase 22, `0x226270` and `0x2262d0` lifted, the save, the AI's query
-/// and the seven guest subsystem queries stubbed (each answering 0: safe,
-/// and the AI's 0 names actor 0). The effects query `0x1778d0` runs lifted
-/// over an empty effects array, as Rust answers it over an empty store.
+/// and the guest subsystem queries stubbed (each answering 0: safe, and the
+/// AI's 0 names actor 0). Four of the eight queries are Rust on our side
+/// (`game_seam::queries`, over a world with no objects or players: safe);
+/// their lifted calls are stubbed and left out of the comparison, and
+/// `safe_queries_differential` runs them against their lifted bodies. The
+/// effects query `0x1778d0` runs lifted over an empty effects array, as Rust
+/// answers it over an empty store.
 #[test]
 fn game_save_policy_matches_lifted() {
     use engine::game_seam::policy::GUEST_CALLS;
@@ -849,7 +861,7 @@ fn game_save_policy_matches_lifted() {
                                 put(&mut mem, SAFE, &safe.to_le_bytes());
                                 put_u32(&mut mem, SINCE, since);
                                 put_u32(&mut mem, LAST, last);
-                                case(ENTRY, GUEST_CALLS, &[], &mem, &why);
+                                case_without(ENTRY, GUEST_CALLS, &[], &[QUERIES[0], QUERIES[1], QUERIES[3], QUERIES[5]], &mem, &why);
                                 cases += 1;
                             }
                         }

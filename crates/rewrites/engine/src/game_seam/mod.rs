@@ -36,6 +36,7 @@ pub mod event_walk;
 pub mod fade;
 pub mod leaves;
 pub mod policy;
+pub mod queries;
 pub mod results;
 pub mod rounds;
 pub mod rows;
