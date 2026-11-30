@@ -323,17 +323,56 @@ export const LIVE_HEADER = {
   ] as readonly Band[],
 } as const;
 
+/** The pocket's top edge, smoothed. by-eye (the owner's call, sheet of
+ * slice 1): in the retail file the logo's glow hides where the fill starts
+ * (S4) behind the logo; drawn without the logo, S4's steps read as a ragged
+ * edge, so the pocket's top is S4 under a Gaussian of POCKET_SMOOTH texels
+ * and the pocket fades in over POCKET_FEATHER rows above it. */
+export const POCKET_SMOOTH = 24;
+export const POCKET_FEATHER = 6;
+let pocketTops: Float32Array | null = null;
+/** The smoothed pocket top at column x. */
+export function pocketTop(x: number): number {
+  if (!pocketTops) {
+    const S4 = LIVE_HEADER.S4, r = Math.ceil(POCKET_SMOOTH * 3);
+    pocketTops = new Float32Array(LIVE_SIZE.Live_header[0]);
+    for (let c = 0; c < pocketTops.length; c++) {
+      let sum = 0, wsum = 0;
+      for (let d = -r; d <= r; d++) {
+        const w = Math.exp(-(d * d) / (2 * POCKET_SMOOTH * POCKET_SMOOTH));
+        sum += w * curveAt(S4, c + d + 0.5);
+        wsum += w;
+      }
+      pocketTops[c] = sum / wsum;
+    }
+  }
+  return pocketTops[Math.max(0, Math.min(pocketTops.length - 1, x))]!;
+}
+
+const inPocketColumns = (cx: number, cy: number) => {
+  const P = LIVE_HEADER.POCKET;
+  return cx >= P.left && cx <= P.right0 + P.right1 * cy;
+};
+
 /** Whether texel (x, y) is in Live_header's pocket. */
 export function inHeaderPocket(x: number, y: number): boolean {
-  const H = LIVE_HEADER, P = H.POCKET;
   const cx = x + 0.5, cy = y + 0.5;
-  return y < H.RIM && cy >= curveAt(H.S4, cx) && cx >= P.left && cx <= P.right0 + P.right1 * cy;
+  return y < LIVE_HEADER.RIM && cy >= pocketTop(x) && inPocketColumns(cx, cy);
 }
 
 /** Live_header's RGB at texel (x, y), unrounded. */
 export function headerTexel(x: number, y: number): Rgb {
   const H = LIVE_HEADER;
   if (inHeaderPocket(x, y)) return H.POCKET.fill;
+  const c = bandsHeader(x, y);
+  const cy = y + 0.5, d = pocketTop(x) - cy;
+  if (y >= H.RIM || d > POCKET_FEATHER || !inPocketColumns(x + 0.5, cy)) return c;
+  const t = 1 - d / POCKET_FEATHER, f = H.POCKET.fill;
+  return [c[0] + (f[0] - c[0]) * t, c[1] + (f[1] - c[1]) * t, c[2] + (f[2] - c[2]) * t];
+}
+
+function bandsHeader(x: number, y: number): Rgb {
+  const H = LIVE_HEADER;
   const cx = x + 0.5;
   const s1 = curveAt(H.S1, cx);
   const s2 = Math.max(s1, curveAt(H.S2, cx));

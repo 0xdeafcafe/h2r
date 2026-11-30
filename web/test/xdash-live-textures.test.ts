@@ -80,8 +80,9 @@ describe("Live Today textures", () => {
       const i = (y * w + x) * 4;
       if (px[i] !== fill[0] || px[i + 1] !== fill[1] || px[i + 2] !== fill[2]) throw new Error(`pocket texel ${x},${y} is ${px[i]},${px[i + 1]},${px[i + 2]}`);
     }
-    // [data] The pocket measured 23894 texels, x 36-457, rows 28-116.
-    expect(n).toBe(23894);
+    // The pocket measured 23894 texels, x 36-457, rows 28-116 [data]; its
+    // top is S4 smoothed (by-eye), which moves it by a few hundred.
+    expect(Math.abs(n - 23894)).toBeLessThan(1500);
   });
 
   test("liveTexture: one cached DataTexture each, no DOM needed", () => {

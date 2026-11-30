@@ -522,7 +522,9 @@ wrapped at 10.5) and the three status lines beside their icons
 The header band's pocket, where retail draws the XBOX LIVE logo (a
 picture, which doesn't ship), holds the word LIVE in the heading face in
 OrangeNavType (`LIVE_WORD`). The band's texture is painted with the
-pocket dark. The measurements are in
+pocket dark, its top edge the fill's curve smoothed (`pocketTop`, a
+Gaussian of 24 texels) and fading in over 6 rows: in the retail file the
+logo's glow hides that edge. The measurements are in
 [notes/2026-11-30-live-today.md](notes/2026-11-30-live-today.md).
 
 ### The frame
@@ -620,7 +622,8 @@ key, click or touch. The room's TV has its own (`crtAudio.ts`).
   - the heading's baseline drop, and the hyphen's and the digit 1's
     shapes in the heading face (no capture shows them);
   - the place and size of the ACCOUNT screen's LIVE word, which stands in
-    for the logo, a picture with no Text node.
+    for the logo, a picture with no Text node, and the smoothing and fade
+    of the pocket's top edge behind it.
 - `orangeEggGlow` is drawn solid: the 5960 material is textured (`Pulse1`)
   and Theseus doesn't trace the texture.
 - The camera's flight eases out where the retail's keeps a constant rate.
