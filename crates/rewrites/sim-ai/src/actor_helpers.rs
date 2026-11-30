@@ -982,7 +982,7 @@ mod tests {
             args: &'a mut Args,
             _st: Stores<'a>,
         ) -> HostFuture<'a> {
-            let first = args.mem[0].map(|m| m.words[0]).unwrap_or(0);
+            let first = args.mem[0].as_ref().map(|m| m.words[0]).unwrap_or(0);
             self.calls.push((
                 addr,
                 args.eax(),

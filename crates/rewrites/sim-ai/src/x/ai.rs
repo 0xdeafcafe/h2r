@@ -775,7 +775,7 @@ pub async fn f210c90(cx: &mut AiCx<'_>, record: [u32; 4], from: [f32; 3]) -> [f3
         Some(Mem::new(Slot::Reg(Reg::Edi), &[0; 3])),
     ];
     call_mem(cx, 0x210c90, &[], &[], &mut mem).await;
-    mem[2].expect("the block comes back").to_floats::<3>()
+    mem[2].as_ref().expect("the block comes back").to_floats::<3>()
 }
 
 /// `d0e00` (`eax` an object, `xmm0` a float): sets the object's body flags and the float `+0x2b8` (`xmm0` times `0.25`).

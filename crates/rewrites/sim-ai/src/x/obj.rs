@@ -150,5 +150,5 @@ pub async fn fcb500(cx: &mut AiCx<'_>, unit: u32, words: [u32; 4]) -> [f32; 3] {
     let stack = [unit, words[0], words[1], words[2], words[3], 0];
     let mut mem = [Some(Mem::new(Slot::Stack(5), &[0; 3]))];
     call_mem(cx, 0xcb500, &[], &stack, &mut mem).await;
-    mem[0].expect("the block comes back").to_floats::<3>()
+    mem[0].as_ref().expect("the block comes back").to_floats::<3>()
 }
