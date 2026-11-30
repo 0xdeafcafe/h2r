@@ -532,16 +532,19 @@ pub async fn f26fe90(cx: &mut AiCx<'_>, handle: u32, point_to: u32, unit: u32, s
     true
 }
 
+/// Three words of the guest at `at`.
+fn rw3(cx: &mut AiCx<'_>, at: u32) -> [u32; 3] {
+    [r32(cx, at), r32(cx, at + 4), r32(cx, at + 8)]
+}
+
 /// `270240`'s frames: the frame of the unit's node `(a, b)` (`10f9b0`) composed (`142a60`) with the frame looking along the
 /// point from the origin (`1420f0`), into `product`. Whether the node had a frame; `product` is left alone when not.
-async fn frame_into(cx: &mut AiCx<'_>, a: u32, b: u32, origin: u32, unit: u32, point: u32, product: &mut [u32; xb::MATRIX]) -> bool {
+async fn frame_into(cx: &mut AiCx<'_>, a: u32, b: u32, origin: [u32; 3], unit: u32, point: [u32; 3], product: &mut [u32; xb::MATRIX]) -> bool {
     let Some(node) = xb::f10f9b0(cx, unit, a, b).await else {
         return false;
     };
     let up = r32(cx, 0x0046_87b0);
-    let direction = [r32(cx, point), r32(cx, point + 4), r32(cx, point + 8)];
-    let from = [r32(cx, origin), r32(cx, origin + 4), r32(cx, origin + 8)];
-    let looking = xb::f1420f0(cx, up, direction, from).await;
+    let looking = xb::f1420f0(cx, up, point, origin).await;
     xb::f142a60(cx, &looking, &node, product).await;
     true
 }
@@ -551,6 +554,7 @@ async fn frame_into(cx: &mut AiCx<'_>, a: u32, b: u32, origin: u32, unit: u32, p
 /// matrix. `al` is whether the node had a frame.
 pub async fn f270240(cx: &mut AiCx<'_>, a: u32, b: u32, origin: u32, unit: u32, point: u32, out: u32) -> bool {
     let mut product: [u32; xb::MATRIX] = std::array::from_fn(|i| r32(cx, out + 4 * i as u32));
+    let (origin, point) = (rw3(cx, origin), rw3(cx, point));
     if !frame_into(cx, a, b, origin, unit, point, &mut product).await {
         return false;
     }
@@ -558,6 +562,13 @@ pub async fn f270240(cx: &mut AiCx<'_>, a: u32, b: u32, origin: u32, unit: u32, 
         w32(cx, out + 4 * i as u32, w);
     }
     true
+}
+
+/// `270240` over the origin and the point as values the caller holds (`270400`'s `p2` and `p1`): the 13-word matrix the frame
+/// leaves, none when the unit's node has no frame (retail leaves the matrix it was given, which `270400` does not read then).
+pub async fn f270240_at(cx: &mut AiCx<'_>, a: u32, b: u32, origin: [f32; 3], unit: u32, point: [f32; 3]) -> Option<[u32; xb::MATRIX]> {
+    let mut product = [0u32; xb::MATRIX];
+    frame_into(cx, a, b, origin.map(f32::to_bits), unit, point.map(f32::to_bits), &mut product).await.then_some(product)
 }
 
 /// `2702a0` (`eax` an actor's handle; stack: two words `a` and `b`, two words `c` and `d`, the origin pointer (`esi` of
@@ -584,6 +595,7 @@ pub async fn f2702a0(
     let actor = actor_at(cx, handle);
     let unit = r32(cx, actor + 0x18);
     let mut node = [0u32; xb::MATRIX];
+    let (origin, point) = (rw3(cx, origin), rw3(cx, point));
     if !frame_into(cx, a, b, origin, unit, point, &mut node).await {
         return false;
     }

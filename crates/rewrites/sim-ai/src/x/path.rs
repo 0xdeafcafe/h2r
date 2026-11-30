@@ -310,13 +310,3 @@ pub async fn f26d100_into(cx: &mut AiCx<'_>, up: u32, out: [u32; 4], origin: [u3
     (sector, [w[0], w[1], w[2], w[3]])
 }
 
-/// `270240` (`edx` and `ecx` two words, stack: the unit, a pointer to the point, a pointer to the 13-word matrix out):
-/// the actor's frame for a point, `al` set when it made one.
-pub async fn f270240(cx: &mut AiCx<'_>, a: u32, b: u32, unit: u32, point: [f32; 3]) -> Option<[u32; 13]> {
-    let mut mem = [vec3(Slot::Stack(1), point), Some(Mem::new(Slot::Stack(2), &[0; 13]))];
-    let ok = call_mem(cx, 0x270240, &[(Reg::Edx, a), (Reg::Ecx, b)], &[unit, 0, 0], &mut mem).await.eax as u8 != 0;
-    ok.then(|| {
-        let m = mem[1].as_ref().expect("the block comes back");
-        std::array::from_fn(|i| m.words[i])
-    })
-}

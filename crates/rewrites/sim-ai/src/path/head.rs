@@ -28,6 +28,7 @@ use super::region::{NetData, Region, context_of, request_of};
 use super::route::{Route, Waypoint, plan};
 use super::smooth::{SmoothLimits, SmoothRequest, Smoothed, World, smooth};
 use crate::cx::AiCx;
+use super::refs::{Located, f210970};
 use crate::fp;
 use crate::x::{self, path as xp};
 
@@ -102,7 +103,8 @@ pub async fn f270400(cx: &mut AiCx<'_>, handle: u32, p1: [f32; 3], a: u32, b: u3
     let origin = if handle != u32::MAX {
         let actor = actor_at(cx, handle);
         let unit = r32(cx, actor + 0x18);
-        let Some(l) = xp::f270240(cx, a, b, unit, p1).await else {
+        // `270240` is asked with `esi` the origin `p2` and the point `p1`.
+        let Some(l) = super::build::f270240_at(cx, a, b, p2, unit, p1).await else {
             return false;
         };
         [l[10], l[11], l[12]]
@@ -413,28 +415,9 @@ pub async fn f270d90(cx: &mut AiCx<'_>, b: u32, handle: u32, r: u32, first: i16,
     Legs { waypoints: w.into_iter().take(slots).collect(), count: n, complete, pairs }
 }
 
-/// `210970` (`eax` the point `a` and `edi` the point `b`, 16 bytes each with the sector word at `+0xc`; the distance in `st0`):
-/// the straight distance when the sectors are the same, else between the two points moved into their sectors' frames
-/// (`210850`, which is `2104b0` or a copy).
-async fn f210970(cx: &mut AiCx<'_>, a: u32, b: u32) -> f32 {
-    let (sa, sb) = (r16(cx, a + 0xc), r16(cx, b + 0xc));
-    let (pa, pb) = (rv3(cx, a), rv3(cx, b));
-    let sum = if sa == sb {
-        let (dx, dz, dy) = (pb[0] - pa[0], pb[2] - pa[2], pb[1] - pa[1]);
-        (dx * dx + dz * dz) + dy * dy
-    } else {
-        let mut frame = [pa, pb];
-        for (i, (s, p)) in [(sa, pa), (sb, pb)].into_iter().enumerate() {
-            frame[i] = match s {
-                0xffff => p,
-                s => x::path::f2104b0(cx, s as i16, p).await.unwrap_or(p),
-            };
-        }
-        let (dz, dy, dx) = (frame[1][2] - frame[0][2], frame[1][1] - frame[0][1], frame[1][0] - frame[0][0]);
-        (dz * dz + dy * dy) + dx * dx
-    };
-    let x87 = fp::x87();
-    f32::from_bits(x87.store32(x87.sqrt(fp::ld(&x87, sum))))
+/// The point of four words at `at` in the guest (three floats, the sector word at `+0xc`), as `210970` reads it.
+fn located(cx: &mut AiCx<'_>, at: u32) -> Located {
+    Located { point: rv3(cx, at), sector: r16(cx, at + 0xc) as i16 }
 }
 
 /// `270930` (`eax` the path state, stack: the actor's handle or -1 and the answer block; `al`): the actor's path request.
@@ -600,7 +583,8 @@ pub async fn f270930(cx: &mut AiCx<'_>, b: u32, handle: u32, out: u32) -> bool {
         let tag = r32(cx, b + 0x24);
         w32(cx, out + 0x14, tag);
     }
-    let distance = f210970(cx, out + 4, goal).await;
+    let (a, b) = (located(cx, out + 4), located(cx, goal));
+    let distance = f210970(cx, a, b).await;
     wf(cx, out + 0x18, distance);
     done(cx)
 }
