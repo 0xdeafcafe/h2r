@@ -428,3 +428,42 @@ fn objects_distance_takes_the_closest_list_object() {
     assert_eq!(distance(&mut g, u32::MAX, 0x8000_0000), Cell((-1.0f32).to_bits()), "no list");
     assert_eq!(distance(&mut g, origin, u32::MAX), Cell((-1.0f32).to_bits()), "no object");
 }
+
+#[test]
+fn a_sound_class_gain_gets_its_string_argument_at_the_scenario_string_data() {
+    use crate::tick_phases::sound_classes::{FLOOR, NAMES, ROWS};
+    const SCENARIO_RECORD: u32 = 0x0065_0000;
+    const BLOB: u32 = 0x0065_1000;
+    const CLASS_ROWS: u32 = 0x0066_0000;
+    const NAME_TEXT: u32 = 0x0066_1000;
+    const SECONDS: u32 = 0x0045_dc6c;
+    let mut g = guest();
+    g.map(SCENARIO_RECORD, 0x1000).map(BLOB, 0x1000).map(CLASS_ROWS, 0x1000).map(NAME_TEXT, 0x1000);
+    g.map(NAMES, 0x200).map(ROWS, 0x10).map(FLOOR, 0x10).map(SECONDS, 0x10).map(points::SCENARIO.base, 4);
+    g.put_u32(points::SCENARIO.base, SCENARIO_RECORD).put_u32(SCENARIO_RECORD + STRINGS, BLOB);
+    g.put_u32(ROWS, CLASS_ROWS).put_f32(FLOOR, -60.0).put_f32(SECONDS, 1.0 / 30.0);
+    // Class 1 is `device_machinery`, the rest are empty names.
+    g.put(NAME_TEXT, b"device_machinery\0");
+    for class in 0..0x36 {
+        g.put_u32(NAMES + class * 4, NAME_TEXT + 0x100);
+    }
+    g.put_u32(NAMES + 4, NAME_TEXT);
+    // The script's literal is its offset in the string blob.
+    g.put(BLOB + 0x43f5, b"device_machinery\0");
+    let call = |g: &mut FakeGuest| {
+        let arguments = [Cell(0x43f5), Cell(1.0f32.to_bits()), Cell(15)];
+        let call = EngineCall {
+            index: 0,
+            name: None,
+            evaluate: 0x002a_a2c0,
+            return_type: HsType::VOID,
+            parameters: &[HsType::STRING.0, HsType::REAL.0, HsType::SHORT.0],
+            arguments: &arguments,
+            thread: 0,
+        };
+        builtins::run(g, &call).expect("a Rust body").done()
+    };
+    call(&mut g).expect("the text is read at the string data's address, not at its offset");
+    assert_eq!(g.u32(CLASS_ROWS + 0x10 + 8).unwrap(), (15.0f32 * (1.0f32 / 30.0)).to_bits(), "the matching class row fades");
+    assert_eq!(g.u32(CLASS_ROWS + 8).unwrap(), 0, "another class does not");
+}

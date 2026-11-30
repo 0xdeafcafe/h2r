@@ -25,7 +25,7 @@ use super::{EngineCall, OBJECT_NAME_LIMIT, OBJECT_NAMES};
 use crate::fog_layers;
 use guest_layout::memory::{GuestMemory, MemFault};
 use guest_layout::points;
-use hs::vm::Cell;
+use hs::vm::{Cell, HsType, StringRef};
 
 /// Every evaluator with a Rust body, with its first builtin's name: the
 /// ported ones (`sim_script::natives`).
@@ -69,8 +69,12 @@ impl Outcome {
 /// fault that caused it.
 pub fn run(m: &mut dyn GuestMemory, call: &EngineCall<'_>) -> Option<Outcome> {
     let spec = sim_script::natives::lookup(call.evaluate)?;
+    let arguments = match guest_strings(m, call) {
+        Ok(arguments) => arguments,
+        Err(fault) => return Some(Outcome::Done(Err(fault))),
+    };
     let mut host = GuestHost::new(m);
-    let answer = (spec.body)(&mut host, call.arguments);
+    let answer = (spec.body)(&mut host, &arguments);
     if let Some(object) = host.deleting.take() {
         return Some(Outcome::Delete(object));
     }
@@ -85,6 +89,30 @@ pub fn run(m: &mut dyn GuestMemory, call: &EngineCall<'_>) -> Option<Outcome> {
         (Ok(value), None) => Ok(value),
         (Err(fault), None) => Err(MemFault { addr: fault.at, len: 1, write: fault.write }),
     }))
+}
+
+/// The scenario header's string-data address (`+0x1b4`).
+const STRING_DATA: u32 = 0x1b4;
+
+/// The call's arguments as the retail evaluator holds them: a string
+/// argument (a script literal, held by the VM as its offset in the string
+/// blob) is the address the load fixup `0x002a0a28` gives it, scenario
+/// string data plus offset, which a body hands on to the guest or reads the
+/// text at. Text the engine made (a host index) stays as the VM holds it.
+fn guest_strings(m: &dyn GuestMemory, call: &EngineCall<'_>) -> Result<Vec<Cell>, MemFault> {
+    let mut arguments = call.arguments.to_vec();
+    if !call.parameters.contains(&HsType::STRING.0) {
+        return Ok(arguments);
+    }
+    let strings = m.u32(m.u32(points::SCENARIO.base)?.wrapping_add(STRING_DATA))?;
+    for (cell, ty) in arguments.iter_mut().zip(call.parameters) {
+        if *ty == HsType::STRING.0 {
+            if let StringRef::Script(offset) = StringRef::from_cell(*cell) {
+                *cell = Cell(strings.wrapping_add(offset));
+            }
+        }
+    }
+    Ok(arguments)
 }
 
 /// The retail builtin evaluators (`0x0029ed00` to `0x002ae000`).
