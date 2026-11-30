@@ -300,6 +300,14 @@ mod tests {
         assert_eq!(s.sites.iter().find(|s| s.pc == 0x30).unwrap().continued, 1);
     }
 
+    /// These tests count faults that stop a run, so an unmapped access has
+    /// to stop whatever `H2_GAPS` says (unmapped.rs: by default it carries
+    /// on, and plain `cargo test` sets no `H2_GAPS`). Every test in this
+    /// binary that reaches an unmapped access wants the stop.
+    fn stops() {
+        crate::ffi::set_unmapped_carry_on(Some(false));
+    }
+
     const CODE: u32 = 0x0001_0000;
     const LOAD_PC: u32 = CODE + 4;
     const AFTER: u32 = CODE + 0x10;
@@ -311,6 +319,7 @@ mod tests {
     #[allow(unsafe_code)]
     fn faulting() -> std::sync::Arc<crate::Runtime> {
         use crate::guest::Permissions;
+        stops();
         let mut d = crate::Dispatch::default();
         let _ = d.register_override(CODE, "load", |cpu, ctx, _| {
             let mut out = [0u8; 4];
@@ -378,6 +387,7 @@ mod tests {
 
     #[test]
     fn a_rust_handlers_fault_is_counted_as_the_runtimes() {
+        stops();
         let mut d = crate::Dispatch::default();
         let _ = d.register_override(CODE, "rust", |_, ctx, _| {
             ctx.memory().u32(UNMAPPED)?;
