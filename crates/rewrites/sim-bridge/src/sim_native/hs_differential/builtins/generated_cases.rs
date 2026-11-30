@@ -8,6 +8,56 @@ pub(super) fn cases(w: &World, game: (u32, u16, u8, u16), cases: &mut Vec<Case>)
     let mut add = |evaluate: u32, arguments: &[u32]| {
         cases.push(Case { evaluate, arguments: arguments.to_vec(), game, pokes: Vec::new() })
     };
+    // object_set_function_variable
+    add(0x002a1720, &[w.objects[0], 0, 0x00000000, 0x00000000]);
+    add(0x002a1720, &[w.objects[0], 1, 0x7f800000, 0x3f800000]);
+    add(0x002a1720, &[w.objects[1], 0xffffffff, 0x3f800000, 0xbf800000]);
+    add(0x002a1720, &[w.objects[2], 0x7fffffff, 0xbf800000, 0x3f000000]);
+    add(0x002a1720, &[u32::MAX, 0x80000000, 0x3f000000, 0x40490fdb]);
+    add(0x002a1720, &[w.objects[0] ^ 0x0001_0000, 0x1e, 0x40490fdb, 0xc0490fdb]);
+    add(0x002a1720, &[0x8000_0040, 2, 0xc0490fdb, 0x7f7fffff]);
+    add(0x002a1720, &[w.objects[0], 0, 0x7f7fffff, 0x00000001]);
+    add(0x002a1720, &[w.objects[1], 1, 0x00000001, 0x42c80000]);
+    add(0x002a1720, &[w.objects[2], 0xffffffff, 0x42c80000, 0x3fc90fdb]);
+    add(0x002a1720, &[u32::MAX, 0x7fffffff, 0x3fc90fdb, 0x00000000]);
+    add(0x002a1720, &[w.objects[0] ^ 0x0001_0000, 0x80000000, 0x00000000, 0x7fc00000]);
+    add(0x002a1720, &[0x8000_0040, 0x1e, 0x7fc00000, 0x7f800000]);
+    add(0x002a1720, &[w.objects[0], 2, 0x7f800000, 0x3f800000]);
+    add(0x002a1720, &[w.objects[1], 0, 0x3f800000, 0xbf800000]);
+    add(0x002a1720, &[w.objects[2], 1, 0xbf800000, 0x3f000000]);
+    add(0x002a1720, &[w.objects[1], 0, 0x00000000, 0x00000000]);
+    add(0x002a1720, &[w.objects[2], 0, 0x00000000, 0x00000000]);
+    add(0x002a1720, &[u32::MAX, 0, 0x00000000, 0x00000000]);
+    add(0x002a1720, &[w.objects[0] ^ 0x0001_0000, 0, 0x00000000, 0x00000000]);
+    add(0x002a1720, &[0x8000_0040, 0, 0x00000000, 0x00000000]);
+    add(0x002a1720, &[w.objects[0], 1, 0x00000000, 0x00000000]);
+    add(0x002a1720, &[w.objects[0], 0xffffffff, 0x00000000, 0x00000000]);
+    add(0x002a1720, &[w.objects[0], 0x7fffffff, 0x00000000, 0x00000000]);
+    add(0x002a1720, &[w.objects[0], 0x80000000, 0x00000000, 0x00000000]);
+    add(0x002a1720, &[w.objects[0], 0x1e, 0x00000000, 0x00000000]);
+    add(0x002a1720, &[w.objects[0], 2, 0x00000000, 0x00000000]);
+    add(0x002a1720, &[w.objects[0], 0, 0x7fc00000, 0x00000000]);
+    add(0x002a1720, &[w.objects[0], 0, 0x7f800000, 0x00000000]);
+    add(0x002a1720, &[w.objects[0], 0, 0x3f800000, 0x00000000]);
+    add(0x002a1720, &[w.objects[0], 0, 0xbf800000, 0x00000000]);
+    add(0x002a1720, &[w.objects[0], 0, 0x3f000000, 0x00000000]);
+    add(0x002a1720, &[w.objects[0], 0, 0x40490fdb, 0x00000000]);
+    add(0x002a1720, &[w.objects[0], 0, 0xc0490fdb, 0x00000000]);
+    add(0x002a1720, &[w.objects[0], 0, 0x7f7fffff, 0x00000000]);
+    add(0x002a1720, &[w.objects[0], 0, 0x00000001, 0x00000000]);
+    add(0x002a1720, &[w.objects[0], 0, 0x42c80000, 0x00000000]);
+    add(0x002a1720, &[w.objects[0], 0, 0x3fc90fdb, 0x00000000]);
+    add(0x002a1720, &[w.objects[0], 0, 0x00000000, 0x7fc00000]);
+    add(0x002a1720, &[w.objects[0], 0, 0x00000000, 0x7f800000]);
+    add(0x002a1720, &[w.objects[0], 0, 0x00000000, 0x3f800000]);
+    add(0x002a1720, &[w.objects[0], 0, 0x00000000, 0xbf800000]);
+    add(0x002a1720, &[w.objects[0], 0, 0x00000000, 0x3f000000]);
+    add(0x002a1720, &[w.objects[0], 0, 0x00000000, 0x40490fdb]);
+    add(0x002a1720, &[w.objects[0], 0, 0x00000000, 0xc0490fdb]);
+    add(0x002a1720, &[w.objects[0], 0, 0x00000000, 0x7f7fffff]);
+    add(0x002a1720, &[w.objects[0], 0, 0x00000000, 0x00000001]);
+    add(0x002a1720, &[w.objects[0], 0, 0x00000000, 0x42c80000]);
+    add(0x002a1720, &[w.objects[0], 0, 0x00000000, 0x3fc90fdb]);
     // cinematic_lighting_set_primary_light
     add(0x002a2280, &[0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000]);
     add(0x002a2280, &[0x00000000, 0x7fc00000, 0x7f800000, 0x3f800000, 0xbf800000]);
@@ -146,4 +196,8 @@ pub(super) fn cases(w: &World, game: (u32, u16, u8, u16), cases: &mut Vec<Case>)
     add(0x002a22d0, &[0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000001]);
     add(0x002a22d0, &[0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x42c80000]);
     add(0x002a22d0, &[0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x3fc90fdb]);
+    // controller_get_look_invert
+    add(0x002ab740, &[]);
+    // bink_time
+    add(0x002ab910, &[]);
 }

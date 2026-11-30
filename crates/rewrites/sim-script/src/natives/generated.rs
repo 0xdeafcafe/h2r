@@ -5,16 +5,31 @@ use hs::vm::Cell;
 
 /// The leaves of the generated builtins: one method each, over guest memory in the engine.
 pub trait GeneratedHost {
+    /// The guest leaf `0x0010ab80` of `object_set_function_variable` (`0x002a1720`).
+    fn leaf_0010ab80(&mut self, a0: u32, a1: u32, a2: u32, a3: u32) -> HostResult<()>;
     /// The guest leaf `0x000bbfc0` of `cinematic_lighting_set_primary_light` (`0x002a2280`).
     fn leaf_000bbfc0(&mut self, a0: u32, a1: u32, a2: u32, a3: u32, a4: u32) -> HostResult<()>;
     /// The guest leaf `0x000bc070` of `cinematic_lighting_set_secondary_light` (`0x002a22d0`).
     fn leaf_000bc070(&mut self, a0: u32, a1: u32, a2: u32, a3: u32, a4: u32) -> HostResult<()>;
+    /// The guest leaf `0x00187ec0` of `controller_get_look_invert` (`0x002ab740`).
+    fn leaf_00187ec0(&mut self) -> HostResult<u32>;
+    /// The guest leaf `0x001564e0` of `bink_time` (`0x002ab910`).
+    fn leaf_001564e0(&mut self) -> HostResult<u32>;
 }
 
 pub const SPECS: &[Spec] = &[
+    Spec::new(0x002a1720, "object_set_function_variable", object_set_function_variable as Body),
     Spec::new(0x002a2280, "cinematic_lighting_set_primary_light", cinematic_lighting_set_primary_light as Body),
     Spec::new(0x002a22d0, "cinematic_lighting_set_secondary_light", cinematic_lighting_set_secondary_light as Body),
+    Spec::new(0x002ab740, "controller_get_look_invert", controller_get_look_invert as Body),
+    Spec::new(0x002ab910, "bink_time", bink_time as Body),
 ];
+
+/// `0x002a1720` (`object_set_function_variable`): the unpacked cells to the leaf `0x0010ab80`.
+fn object_set_function_variable(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
+    h.leaf_0010ab80(args[0].0, args[1].0, args[2].0, args[3].0)?;
+    Ok(VOID)
+}
 
 /// `0x002a2280` (`cinematic_lighting_set_primary_light`): the unpacked cells to the leaf `0x000bbfc0`.
 fn cinematic_lighting_set_primary_light(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
@@ -28,8 +43,22 @@ fn cinematic_lighting_set_secondary_light(h: &mut dyn Host, args: &[Cell]) -> Ho
     Ok(VOID)
 }
 
+/// `0x002ab740` (`controller_get_look_invert`): the unpacked cells to the leaf `0x00187ec0`.
+fn controller_get_look_invert(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
+    Ok(Cell(h.leaf_00187ec0()?))
+}
+
+/// `0x002ab910` (`bink_time`): the unpacked cells to the leaf `0x001564e0`.
+fn bink_time(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
+    Ok(Cell(h.leaf_001564e0()?))
+}
+
 #[cfg(test)]
 impl GeneratedHost for super::tests::Mock {
+    fn leaf_0010ab80(&mut self, a0: u32, a1: u32, a2: u32, a3: u32) -> HostResult<()> {
+        let _ = (a0, a1, a2, a3,);
+        unreachable!("the host's leaf_0010ab80 is run by the differential")
+    }
     fn leaf_000bbfc0(&mut self, a0: u32, a1: u32, a2: u32, a3: u32, a4: u32) -> HostResult<()> {
         let _ = (a0, a1, a2, a3, a4,);
         unreachable!("the host's leaf_000bbfc0 is run by the differential")
@@ -37,5 +66,13 @@ impl GeneratedHost for super::tests::Mock {
     fn leaf_000bc070(&mut self, a0: u32, a1: u32, a2: u32, a3: u32, a4: u32) -> HostResult<()> {
         let _ = (a0, a1, a2, a3, a4,);
         unreachable!("the host's leaf_000bc070 is run by the differential")
+    }
+    fn leaf_00187ec0(&mut self) -> HostResult<u32> {
+        
+        unreachable!("the host's leaf_00187ec0 is run by the differential")
+    }
+    fn leaf_001564e0(&mut self) -> HostResult<u32> {
+        
+        unreachable!("the host's leaf_001564e0 is run by the differential")
     }
 }

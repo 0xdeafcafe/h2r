@@ -4,10 +4,19 @@ use super::GuestHost;
 use sim_script::natives::{HostResult, generated::GeneratedHost};
 
 impl GeneratedHost for GuestHost<'_> {
+    fn leaf_0010ab80(&mut self, a0: u32, a1: u32, a2: u32, a3: u32) -> HostResult<()> {
+        self.at(|m| super::leaves::leaf_0010ab80(m, a0, a1, a2, a3))
+    }
     fn leaf_000bbfc0(&mut self, a0: u32, a1: u32, a2: u32, a3: u32, a4: u32) -> HostResult<()> {
         self.at(|m| super::leaves::leaf_000bbfc0(m, a0, a1, a2, a3, a4))
     }
     fn leaf_000bc070(&mut self, a0: u32, a1: u32, a2: u32, a3: u32, a4: u32) -> HostResult<()> {
         self.at(|m| super::leaves::leaf_000bc070(m, a0, a1, a2, a3, a4))
+    }
+    fn leaf_00187ec0(&mut self) -> HostResult<u32> {
+        self.at(|m| super::leaves::leaf_00187ec0(m))
+    }
+    fn leaf_001564e0(&mut self) -> HostResult<u32> {
+        self.at(|m| super::leaves::leaf_001564e0(m))
     }
 }
