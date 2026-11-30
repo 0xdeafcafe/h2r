@@ -86,6 +86,10 @@ sim-core = { workspace = true, features = ["override"] }
 # feature, so it runs in the normal engine test set (and skips without H2_XBE).
 xbe.workspace = true
 lifted = { path = "../../runtime/lifted" }
+# tests/sim_parity.rs runs the sound table's entries (sim_bridge::sim_sound::entries)
+# over the trace's table, as the game's hooks do. A dev-dependency cycle: sim-bridge
+# depends on this crate.
+sim-bridge = { path = "../sim-bridge" }
 
 [[test]]
 name = "it"

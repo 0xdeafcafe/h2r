@@ -18,11 +18,18 @@
 //! str     := u32 len | bytes (UTF-8)
 //! record  := u8 kind | body
 //!   1 MAPS  := u32 n | n * (u32 virtual, u32 len, u32 physical, u8 perms)
-//!   2 ENTRY := u32 tick | 8 * u32 (eax ecx edx ebx esp ebp esi edi) | pages
-//!   3 EXIT  := u32 tick | pages
+//!   2 ENTRY := u32 tick | 8 * u32 (eax ecx edx ebx esp ebp esi edi) | pages | section
+//!   3 EXIT  := u32 tick | pages | section
 //!   4 END   := u32 ticks
 //! pages   := u32 n | n * (u32 page index | PAGE bytes)
+//! section := u32 version | u32 len | len bytes
 //! ```
+//!
+//! The section is the Rust-owned sound table's snapshot section (the bytes
+//! of `Sounds::encode`, the world's sound store), whole at each entry and
+//! exit: the trace's RAM does not hold the instance, loop and start pools
+//! or the chooser's history, and the oracle's sound entries need them. A
+//! length of 0 is no section.
 //!
 //! Integers are little-endian. An entry's pages are those that differ
 //! from the last exit (from zero for the first); an exit's those that
@@ -33,7 +40,7 @@ use std::io::{self, Read, Write};
 use std::sync::Arc;
 
 pub const MAGIC: &[u8; 4] = b"H2PT";
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 /// Bytes per page.
 pub const PAGE: usize = 4096;
 
@@ -78,6 +85,14 @@ pub struct Page {
     pub bytes: Box<[u8]>,
 }
 
+/// The sound table's snapshot section: its version and bytes. No bytes is
+/// no section (a trace of a run with no table).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SoundSection {
+    pub version: u16,
+    pub bytes: Vec<u8>,
+}
+
 /// One tick of the trace.
 #[derive(Debug, Clone)]
 pub struct Tick {
@@ -91,6 +106,10 @@ pub struct Tick {
     pub entry: Vec<Page>,
     /// What the Rust tick changed.
     pub exit: Vec<Page>,
+    /// The sound table at entry.
+    pub sound_entry: SoundSection,
+    /// The sound table the Rust tick left.
+    pub sound_exit: SoundSection,
 }
 
 /// A whole trace, read.
@@ -141,6 +160,12 @@ impl From<io::Error> for TraceError {
 
 fn put_u32(out: &mut impl Write, v: u32) -> io::Result<()> {
     out.write_all(&v.to_le_bytes())
+}
+
+fn put_section(out: &mut impl Write, s: &SoundSection) -> io::Result<()> {
+    put_u32(out, u32::from(s.version))?;
+    put_u32(out, s.bytes.len() as u32)?;
+    out.write_all(&s.bytes)
 }
 
 fn put_str(out: &mut impl Write, s: &str) -> io::Result<()> {
@@ -204,7 +229,7 @@ impl<W: Write> Recorder<W> {
     }
 
     /// A tick starts: `tick` is the game-time count, `regs` the entry's.
-    pub fn entry(&mut self, ram: &[u8], mappings: &[Mapping], tick: u32, regs: [u32; 8]) -> io::Result<()> {
+    pub fn entry(&mut self, ram: &[u8], mappings: &[Mapping], tick: u32, regs: [u32; 8], sound: &SoundSection) -> io::Result<()> {
         if self.open {
             return Err(io::Error::new(io::ErrorKind::InvalidInput, "a tick entry with the last tick still open"));
         }
@@ -225,18 +250,20 @@ impl<W: Write> Recorder<W> {
             put_u32(&mut self.out, r)?;
         }
         self.pages(ram)?;
+        put_section(&mut self.out, sound)?;
         self.open = true;
         Ok(())
     }
 
     /// The tick that [`Self::entry`] opened ends.
-    pub fn exit(&mut self, ram: &[u8], tick: u32) -> io::Result<()> {
+    pub fn exit(&mut self, ram: &[u8], tick: u32, sound: &SoundSection) -> io::Result<()> {
         if !self.open {
             return Err(io::Error::new(io::ErrorKind::InvalidInput, "a tick exit with no entry"));
         }
         self.out.write_all(&[EXIT])?;
         put_u32(&mut self.out, tick)?;
         self.pages(ram)?;
+        put_section(&mut self.out, sound)?;
         self.open = false;
         self.ticks += 1;
         Ok(())
@@ -274,6 +301,12 @@ impl<R: Read> Input<R> {
         let n = self.u32()? as usize;
         Ok(String::from_utf8_lossy(&self.bytes(n)?).into_owned())
     }
+    fn section(&mut self) -> io::Result<SoundSection> {
+        let version = self.u32()?;
+        let len = self.u32()? as usize;
+        let version = u16::try_from(version).map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "a section version past 16 bits"))?;
+        Ok(SoundSection { version, bytes: self.bytes(len)? })
+    }
     fn pages(&mut self, ram_len: u32) -> Result<Vec<Page>, TraceError> {
         let n = self.u32()?;
         let mut pages = Vec::with_capacity(n as usize);
@@ -303,7 +336,7 @@ pub fn read(r: impl Read) -> Result<Trace, TraceError> {
     let header = Header { ticks_wanted: i.u32()?, ..header };
     let mut ticks = Vec::new();
     let mut mappings: Option<Arc<[Mapping]>> = None;
-    let mut open: Option<(u32, [u32; 8], Vec<Page>)> = None;
+    let mut open: Option<(u32, [u32; 8], Vec<Page>, SoundSection)> = None;
     let cut = |e: &TraceError| matches!(e, TraceError::Io(e) if e.kind() == io::ErrorKind::UnexpectedEof);
     loop {
         let at = i.at;
@@ -333,14 +366,16 @@ pub fn read(r: impl Read) -> Result<Trace, TraceError> {
                     for r in &mut regs {
                         *r = i.u32()?;
                     }
-                    open = Some((tick, regs, i.pages(ram_len)?));
+                    let pages = i.pages(ram_len)?;
+                    open = Some((tick, regs, pages, i.section()?));
                 }
                 EXIT => {
                     let _tick = i.u32()?;
                     let exit = i.pages(ram_len)?;
-                    let (tick, regs, entry) = open.take().ok_or(TraceError::Order("an exit with no entry"))?;
+                    let sound_exit = i.section()?;
+                    let (tick, regs, entry, sound_entry) = open.take().ok_or(TraceError::Order("an exit with no entry"))?;
                     let mappings = mappings.clone().ok_or(TraceError::Order("a tick before any mappings"))?;
-                    ticks.push(Tick { tick, regs, mappings, entry, exit });
+                    ticks.push(Tick { tick, regs, mappings, entry, exit, sound_entry, sound_exit });
                 }
                 END => {
                     let _ = i.u32()?;
@@ -407,6 +442,10 @@ mod tests {
 
     const RAM: usize = 4 * PAGE;
 
+    fn section(version: u16, bytes: &[u8]) -> SoundSection {
+        SoundSection { version, bytes: bytes.to_vec() }
+    }
+
     fn maps() -> Vec<Mapping> {
         vec![Mapping { virtual_start: 0x1_0000, len: RAM as u32, physical_start: 0, perms: 3 }]
     }
@@ -417,14 +456,14 @@ mod tests {
         let mut r = Recorder::new(Vec::new(), &header, RAM).unwrap();
         let mut ram = vec![0u8; RAM];
         ram[5] = 1;
-        r.entry(&ram, &maps(), 10, [1, 2, 3, 4, 0x1_0ffc, 6, 7, 8]).unwrap();
+        r.entry(&ram, &maps(), 10, [1, 2, 3, 4, 0x1_0ffc, 6, 7, 8], &section(1, b"in")).unwrap();
         ram[PAGE * 2 + 9] = 7;
-        r.exit(&ram, 11).unwrap();
+        r.exit(&ram, 11, &section(1, b"out")).unwrap();
         // Between ticks only page 3 changes; the tick changes page 0.
         ram[PAGE * 3] = 4;
-        r.entry(&ram, &maps(), 11, [0; 8]).unwrap();
+        r.entry(&ram, &maps(), 11, [0; 8], &SoundSection::default()).unwrap();
         ram[0] = 9;
-        r.exit(&ram, 12).unwrap();
+        r.exit(&ram, 12, &SoundSection::default()).unwrap();
         assert_eq!(r.ticks(), 2);
         let bytes = r.finish().unwrap();
         let t = read(&bytes[..]).unwrap();
@@ -435,6 +474,8 @@ mod tests {
         assert_eq!((pages(&t.ticks[0].entry), pages(&t.ticks[0].exit)), (vec![0], vec![2]));
         assert_eq!((pages(&t.ticks[1].entry), pages(&t.ticks[1].exit)), (vec![3], vec![0]));
         assert_eq!(t.ticks[0].regs[4], 0x1_0ffc);
+        assert_eq!((t.ticks[0].sound_entry.clone(), t.ticks[0].sound_exit.clone()), (section(1, b"in"), section(1, b"out")));
+        assert_eq!(t.ticks[1].sound_entry, SoundSection::default());
         let mut seen = Vec::new();
         t.replay(|n, tick, ram| {
             seen.push((n, tick.tick, ram[5], ram[PAGE * 2 + 9], ram[PAGE * 3], ram[0]));
@@ -449,9 +490,9 @@ mod tests {
         let header = Header::default();
         let mut r = Recorder::new(Vec::new(), &header, RAM).unwrap();
         let ram = vec![1u8; RAM];
-        r.entry(&ram, &maps(), 1, [0; 8]).unwrap();
-        r.exit(&ram, 2).unwrap();
-        r.entry(&ram, &maps(), 2, [0; 8]).unwrap();
+        r.entry(&ram, &maps(), 1, [0; 8], &SoundSection::default()).unwrap();
+        r.exit(&ram, 2, &SoundSection::default()).unwrap();
+        r.entry(&ram, &maps(), 2, [0; 8], &SoundSection::default()).unwrap();
         let bytes = r.out.clone();
         let t = read(&bytes[..]).unwrap();
         assert!(!t.complete);

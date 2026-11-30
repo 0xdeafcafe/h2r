@@ -341,15 +341,35 @@ films and goldens get re-recorded per build.
 
    Where the game runs a Rust entry over a Rust-owned store (the sound
    table's instance, loop and start pools and chooser history, which are no
-   part of the trace's RAM and whose guest pointers are 0), the oracle does
-   not run the lifted body. `RUST_OWNED` names each such entry with its
-   store: an entry whose Rust body has no guest effect beyond its answer
-   (the loop source `0x219c30`) is answered as the Rust body answers, its
-   `eax` and its popped argument bytes; every other one (a start, a stop,
-   the frame service, the loops, the chooser) stops the trace with
-   `oracle`, the entry's name and the store. No value is made up. A store
-   that leaves guest memory joins the table with the entries that replace
-   its readers.
+   part of the trace's RAM and whose guest pointers are 0), the oracle
+   does not run the lifted body. The trace holds the table instead: each
+   tick's entry and exit carry the sound table's snapshot section (the
+   bytes of `Sounds::encode`, the world's sound store; `parity_trace`
+   `SoundSection`, written by `sim_bridge::parity`). At each tick the oracle
+   decodes the entry's section into a fresh `Table` (`Sound`). `RUST_OWNED`
+   names each sound entry the game replaces whose lifted body reads the
+   pools; a call into one runs the function the game's hook runs,
+   `sim_bridge::sim_sound::entries::run`, over the table, with the CPU's
+   registers as the hook's entry registers and the machine's RAM as the
+   `Cx`'s guest memory (`run_rust_entry`, `drive`). The entry's `eax`, the
+   argument bytes it pops and `esi` or `xmm0` where it sets them go back to
+   the lifted caller.
+
+   A guest call the entry makes (the driver and cache
+   create, the listener reads, the unit mouth's touch) runs lifted on the
+   same machine, under the stack the entry reserved (`guest_call`). The
+   entries that read guest state only are not in the table: their lifted
+   bodies run.
+
+   After the tick the oracle's table encode is compared with
+   the exit section and a difference is reported under owner `sound-table`,
+   with the offset into the section as the address. An entry that fails, a
+   section that does not decode, or a guest call that loads the x87 stack or
+   sets the MXCSR (none of the sound entries makes one) stops the trace
+   with `oracle`, the entry's name and the store. The sound phase (the
+   30th) falls outside the capture, so the sections bracket the same part
+   of the tick as the RAM. A store that leaves guest memory joins the table
+   with the entries that replace its readers.
 
    The oracle never runs in the game. It follows the driver's two declared
    presentation rules ([sim-rewrite-tick.md](sim-rewrite-tick.md),
