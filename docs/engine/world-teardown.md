@@ -1,7 +1,7 @@
 # World teardown and rebuild in Rust
 
-Status: Design. Nothing here is built; the pressure loop's four callouts and every lifecycle slot not listed under "Stores" are guest calls.
-Code: `crates/rewrites/engine/src/havok_pressure.rs` (`Check`, the caller that exists), `crates/rewrites/engine/src/havok_teardown.rs` (new), `crates/rewrites/engine/src/lifecycle.rs` (new). Tests: `crates/rewrites/engine/tests/sim_havok_differential.rs`, `crates/rewrites/engine/tests/lifecycle_differential.rs` (new).
+Status: The four drivers are Rust entries over `engine::lifecycle::TABLE` with every row a `Slot::Guest` (lane L1, `sim-bridge/src/lifecycle.rs`); the rest is design. The pressure loop's four callouts and every lifecycle slot are guest calls.
+Code: `crates/rewrites/engine/src/havok_pressure.rs` (`Check`, the caller that exists), `crates/rewrites/engine/src/havok_teardown.rs` (new), `crates/rewrites/engine/src/lifecycle.rs`. Tests: `crates/rewrites/engine/tests/sim_havok_differential.rs`, `crates/rewrites/engine/tests/lifecycle_differential.rs`.
 Switch: none.
 
 ```text
@@ -56,7 +56,10 @@ flowchart TD
 | `0x11c1b0` `BSP_SWITCH` (`ret 8`) | | | a function pointer, `0x137da0`, `0x122bc0`, `0x122b40` (tag data), `0x16e2c0`, `0x137d40` | **E** |
 
 A null slot is skipped in columns 2 to 5; column 0 calls every row. The
-shared no-op is `0x175f40`.
+shared no-op is `0x175f40`; `TABLE` holds it as `Slot::None`, so the Rust
+drivers make no call for it (it is a bare `ret`). The entries are installed
+without `replaces_guest`: the lifted drivers stay, so the table's callbacks
+stay reachable until the lanes below port them.
 
 ### The table
 

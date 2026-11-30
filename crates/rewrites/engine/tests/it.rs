@@ -25,6 +25,8 @@ mod glow_differential;
 mod layer_differential;
 #[path = "player_set_differential.rs"]
 mod player_set_differential;
+#[path = "lifecycle_differential.rs"]
+mod lifecycle_differential;
 #[path = "light_constants.rs"]
 mod light_constants;
 #[path = "light_constants_differential.rs"]

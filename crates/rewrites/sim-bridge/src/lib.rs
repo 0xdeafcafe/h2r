@@ -48,6 +48,7 @@ pub mod sim_object_writers;
 pub mod sim_sound;
 pub mod sim_ext;
 pub mod tag_store;
+pub mod lifecycle;
 pub mod sim_physics;
 pub mod sim_seats;
 pub mod sim_lightmap;
