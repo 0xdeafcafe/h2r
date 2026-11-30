@@ -1039,6 +1039,7 @@ impl Supervisor {
             };
             match ev {
                 Event::Line(i, line) => {
+                    let line = without_level(&line).to_string();
                     let secs = self.start.elapsed().as_secs_f64();
                     let (tag, _, log, _) = &mut self.games[i];
                     writeln!(log, "{line}")?;
@@ -1176,3 +1177,24 @@ impl Supervisor {
 
 #[cfg(test)]
 mod tests;
+
+/// A game line without the log level the tracing subscriber puts before
+/// some lines (` INFO agent: listening ...`): the drivers and verdicts
+/// match a line by its start.
+pub fn without_level(line: &str) -> &str {
+    let t = line.trim_start();
+    ["INFO ", "WARN ", "ERROR ", "DEBUG ", "TRACE "]
+        .iter()
+        .find_map(|p| t.strip_prefix(p))
+        .map_or(line, str::trim_start)
+}
+
+#[cfg(test)]
+mod level_tests {
+    #[test]
+    fn a_level_prefix_is_dropped() {
+        assert_eq!(super::without_level(" INFO agent: listening on x"), "agent: listening on x");
+        assert_eq!(super::without_level("ui: screen none (slot 4"), "ui: screen none (slot 4");
+        assert_eq!(super::without_level(" WARN object_functions: x"), "object_functions: x");
+    }
+}
