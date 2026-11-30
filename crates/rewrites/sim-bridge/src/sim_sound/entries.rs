@@ -334,9 +334,25 @@ pub struct StartPath {
     pub refused_unknown_owner: u64,
     pub refused_no_level: u64,
     pub refused_choose: u64,
+    /// Admissions with no permutation length (ended on their start tick)
+    /// and with a length under half a tick (played out on their first step).
+    pub refused_no_length: u64,
+    pub zero_length: u64,
     /// Sounds in the table now, and events handed to the host.
     pub playing: u64,
     pub service_events: u64,
+    /// The table's finishes by [`Reason::name`]: which end empties it.
+    pub ended: BTreeMap<&'static str, u64>,
+    /// Looping sounds live now, and `0x21a250`'s calls, starts, the stale
+    /// test's frees (`0x21b0e0`) and a dispose's deletes.
+    pub loops: u64,
+    pub loop_calls: u64,
+    pub loop_starts: u64,
+    pub loops_freed_stale: u64,
+    pub loops_deleted: u64,
+    /// The host's own counters (`feed.*` for the mixer feed): the voices it
+    /// made from the events and the clips it dropped, refused or failed.
+    pub host: BTreeMap<&'static str, u64>,
     /// Whether boot gave the table the mixer ([`set_host`]); without it
     /// the table's sounds go to [`NullTableHost`] and nothing is heard.
     pub host_connected: bool,
@@ -401,8 +417,17 @@ impl Table {
             refused_unknown_owner: l.refused_unknown_owner,
             refused_no_level: l.refused_no_level,
             refused_choose: l.refused_choose,
+            refused_no_length: c.refused_no_length,
+            zero_length: c.zero_length,
             playing: u64::from(self.sounds.instances().len()),
             service_events: l.service_events,
+            ended: Reason::ALL.iter().map(|&r| (r.name(), c.ended(r))).collect(),
+            loops: u64::from(self.sounds.loops().len()),
+            loop_calls: l.loop_calls,
+            loop_starts: l.loop_starts,
+            loops_freed_stale: l.loops_freed_stale,
+            loops_deleted: l.loops_deleted,
+            host: self.host.counters().into_iter().collect(),
             host_connected: self.host_connected,
         }
     }

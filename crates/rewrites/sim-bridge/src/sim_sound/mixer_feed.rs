@@ -255,7 +255,8 @@ pub struct FeedCounters {
     pub started: u64,
     /// Starts past [`MAX_VOICES`].
     pub culled: u64,
-    /// Clips not ready inside [`LATE_LIMIT_MS`].
+    /// Clips whose sound played out before they were ready: at its end,
+    /// or found past it once decoded.
     pub clip_pending_dropped: u64,
     /// Clips the source refused by name (a codec stream with no tables).
     pub clip_refused: u64,
@@ -670,6 +671,11 @@ impl<C: Clips> MixerHost<C> {
                 }
             }
             Plays::Waiting { .. } => {
+                // Played out before its clip was ready: never heard, and
+                // counted as `late` counts one it finds past its end.
+                if reason == Reason::PlayedOut {
+                    self.counters.clip_pending_dropped += 1;
+                }
                 self.voices.remove(&handle);
             }
             Plays::Track(t) => {

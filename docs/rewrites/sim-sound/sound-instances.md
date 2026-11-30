@@ -491,10 +491,10 @@ One ledger, `sim_sound::entries::SoundLedger` beside `Sounds::counters`, read by
 | `sound.service_events`, `sound.phase_runs`, `sound.phase_ns` | events handed to the host, sound phase runs and their time | `phase_runs` one a tick |
 | `dsound.manager_calls` | DirectSound entries whose return address is sound code | 0 from D1 |
 | `feed.started`, `feed.culled` | starts given a voice (playing or waiting for its clip); starts past the voice limit | any |
-| `feed.clip_pending_dropped`, `feed.clip_refused`, `feed.clip_failed` | clips that ended before they were ready; refused by name (a codec stream with no tables); failed to read or decode (a map that would not open, a tag not in the library) | 0 on retail maps |
+| `feed.clip_pending_dropped`, `feed.clip_refused`, `feed.clip_failed` | clips whose sound played out before they were ready (at its `PlayedOut`, or found past its length once decoded); refused by name (a codec stream with no tables); failed to read or decode (a map that would not open, a tag not in the library) | 0 on retail maps |
 | `feed.streamed_chunks`, `feed.seam_cuts` | chunks handed to the tracks' streams; following segments cut in at the seam | `seam_cuts` rare |
 
-`audio.voices`' `starts` ([agent-api-input.md](../../extensions/agent/agent-api-input.md#audio-voice-routing)) reports the same start path with the admission's outcomes, the sounds in the table, the events handed to the host and whether boot connected the mixer, so a silent run is read from one call.
+`audio.voices`' `starts` ([agent-api-input.md](../../extensions/agent/agent-api-input.md#audio-voice-routing)) reports the same start path with the admission's outcomes and lengths, the sounds in the table, their ends by reason, the loops' calls, starts and frees, the events handed to the host, whether boot connected the mixer and the feed's own counters, so a silent run is read from one call.
 
 A refusal never plays or admits something else in its place. An unknown owner refuses the request (the caller gets no handle); a missing length ends the sound on its start tick.
 

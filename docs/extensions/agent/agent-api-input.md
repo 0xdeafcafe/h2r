@@ -51,9 +51,17 @@ process started (`sim_bridge::sim_sound::entries::start_path`): `requested`
 `gate_inaudible`, the `rule` and `promotion`, then the bridge's
 `unreadable`, `unknown_tag`, `unknown_owner`, `no_level` and `choose`),
 the admission's `admitted`, `rejected_silent` (under the -64 dB floor) and
-`rejected_full`, the sounds `playing` in the table now, the
-`service_events` handed to the host, and `host_connected` (false: boot gave
-the table no mixer, so nothing it plays is heard). Retail drops a refused
+`rejected_full`, the admissions with `no_length` or `zero_length` (both
+end on their first step), the sounds `playing` in the table now, `ended`
+by reason (`played_out`, `owner_gone`, `faded`, `cleared`, `superseded`),
+`loops` (`live`, `0x21a250`'s `calls` and `started`, `freed_stale` by
+`0x21b0e0` because no owner reached them, `deleted` by a dispose), the
+`service_events` handed to the host, `host_connected` (false: boot gave
+the table no mixer, so nothing it plays is heard), and `host`, the mixer
+feed's `feed.*` counters without the prefix (`started`, `culled`,
+`clip_pending_dropped`, `clip_refused`, `clip_failed`, ...). Sounds
+`admitted` with `playing` at 0 are read from `ended`: the reason that
+climbs with `admitted` is the end that empties the table. Retail drops a refused
 start with no trace; these are the `sound.start.*` and `sound.*` counters
 of `sim.ledger`
 ([sound-instances.md](../../rewrites/sim-sound/sound-instances.md#counters)).
