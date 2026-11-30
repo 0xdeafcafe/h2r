@@ -203,7 +203,7 @@ export function Home(props: { where: Accessor<Where> }) {
     };
     const pointerTouch = (e: PointerEvent) => { touch(); setDevice(deviceOf(e)); };
     const pointerMove = (e: PointerEvent) => { lastTouch = performance.now(); setDevice(deviceOf(e)); };
-    const wheel = (e: WheelEvent) => { if (e.deltaY > 0) sitBack(); else if (e.deltaY < 0) touch(); };
+    const wheel = (e: WheelEvent) => { if (e.deltaY > 0) { if (mayGoBack()) goBack(); else sitBack(); } else if (e.deltaY < 0) touch(); };
     addEventListener("keydown", keyDown);
     addEventListener("keyup", keyTouch);
     addEventListener("pointermove", pointerMove);
@@ -214,13 +214,16 @@ export function Home(props: { where: Accessor<Where> }) {
       if (pads.some((p) => p?.buttons.some((b) => b.pressed))) { touch(); setDevice("pad"); }
       if (!idle() && inRoom(phase()) && performance.now() - lastTouch > IDLE_SECONDS * 1000) setIdle(true);
     }, 500);
-    // While the intro holds the TV the menu's keys are paused: Enter and
-    // Space skip it (once they may), Escape goes back; a click or tap off
-    // the page's buttons skips; on a pad, A or Start skips and B goes back.
+    // Away from the couch, until Halo 2 is running, the ways back are the
+    // natural ones, with no button for it: Escape or Backspace, a pad's B,
+    // or the wheel turned out (`mayGoBack`). While the intro holds the TV
+    // the menu's keys are paused: Enter and Space skip it (once they may);
+    // a click or tap off the page's buttons skips; on a pad, A or Start skips.
     const introKey = (e: KeyboardEvent) => {
-      if (!introHolds(intro()) || e.target instanceof HTMLInputElement) return;
-      if (e.key === "Enter" || e.key === " ") skip();
-      else if (e.key === "Escape" || e.key === "Backspace") back();
+      if (e.target instanceof HTMLInputElement) return;
+      const holds = introHolds(intro());
+      if (holds && (e.key === "Enter" || e.key === " ")) skip();
+      else if ((holds || mayGoBack()) && (e.key === "Escape" || e.key === "Backspace")) goBack();
       else return;
       e.preventDefault();
     };
@@ -230,12 +233,13 @@ export function Home(props: { where: Accessor<Where> }) {
     let padHeld = { go: true, back: true }, padRaf = 0;
     const introPad = () => {
       padRaf = requestAnimationFrame(introPad);
-      if (!introHolds(intro())) { padHeld = { go: true, back: true }; return; }
+      const holds = introHolds(intro());
+      if (!holds && !mayGoBack()) { padHeld = { go: true, back: true }; return; }
       const pad = ownedPads().find((p) => p) ?? null;
-      const go = !!pad && (!!pad.buttons[0]?.pressed || !!pad.buttons[9]?.pressed);
+      const go = holds && !!pad && (!!pad.buttons[0]?.pressed || !!pad.buttons[9]?.pressed);
       const away = !!pad?.buttons[1]?.pressed;
       if (go && !padHeld.go) { setDevice("pad"); skip(); }
-      if (away && !padHeld.back) back();
+      if (away && !padHeld.back) goBack();
       padHeld = { go, back: away };
     };
     padRaf = requestAnimationFrame(introPad);
@@ -496,10 +500,19 @@ export function Home(props: { where: Accessor<Where> }) {
    * its address this visit (`play`), so the address and the Back button
    * agree; the address leaving the game's brings the room back (`leave`). */
   function back() {
+    backAt = performance.now();
     if (props.where().at !== "play") leave();
     else if (pushed) history.back();
     else navigate(roomPath(props.where().root, "room"), { replace: true });
   }
+  /** Whether going back is the visitor's to do: the camera away from the
+   * couch at the TV (not the TV's dashboard, which has its own B), the game
+   * not yet running (its intro counts as not yet). Once Halo 2 runs, the
+   * way out is its own main menu, and ` or the touchpad steps out to watch. */
+  const mayGoBack = () => !inRoom(phase()) && !editor() && !driving() && !report() && (!lifted() || introHolds(intro()));
+  /** `back`, once: a key, a pad and the menu's own handling may all see the same press. */
+  let backAt = -Infinity;
+  function goBack() { if (performance.now() - backAt > 400) back(); }
   // The address left the game's (Back, Forward, or `back`): the room as it was.
   createEffect(on(() => props.where().at, (now, was) => {
     if (was === "play" && now !== "play") { pushed = false; leave(); }
@@ -605,7 +618,7 @@ export function Home(props: { where: Accessor<Where> }) {
   const nav = listNav({
     items,
     pick: (i) => items()[i]?.go(),
-    back: () => { if (driving()) { drive(false); leftTv = performance.now(); } else if (!inRoom(phase())) back(); },
+    back: () => { if (driving()) { drive(false); leftTv = performance.now(); } else if (!inRoom(phase())) goBack(); },
     // In the room the keys and a pad light the room's things, as the pointer
     // does; while the TV's dashboard is driven, they move its menu instead.
     steer: () => {
@@ -747,7 +760,7 @@ export function Home(props: { where: Accessor<Where> }) {
           <p class="land-intro-step" classList={{ "land-intro-skip": canSkip(intro()) }}>{canSkip(intro()) ? prompt(device(), "skip") : `${loadStep()} · ${loadPct()}%`}</p>
         </div>
       </Show>
-      <Show when={!inRoom(phase()) && shown() !== "full" && !report()}>
+      <Show when={editor() && shown() !== "full" && !report()}>
         <button type="button" class="land-back" onClick={back}>Back</button>
       </Show>
       <Show when={report() && opened()}>

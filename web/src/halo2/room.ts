@@ -19,6 +19,7 @@ import { createPost, type Post } from "./roomPost";
 import { roomToneMapping } from "./roomGrade";
 import { createRoomSound, type RoomSound } from "./crtAudio";
 import { createBios } from "./bios";
+import { createTubeLight } from "./tubeLight";
 import { publicPath, siteUrl } from "./siteBlobs";
 import { GLOW_LAYER, HIT_LAYER, HOVER, createGlow, createTip } from "./roomHover";
 import {
@@ -307,6 +308,8 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
   const sound = createRoomSound();
   const dashboard = createDashboard(renderer, still);
   const tvLight = { value: new THREE.Color(0, 0, 0) };
+  /** The tube's picture as a light: its mean colour, read back and eased (tubeLight.ts). */
+  const tubeLight = createTubeLight(renderer, () => { if (still) wake(); });
 
   let stopped = false, live = false, covered = false;
   let state: RoomState = IDLE;
@@ -324,7 +327,7 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
   let screenMesh: THREE.Mesh | undefined;
   const bios = createBios(still, sound);
   // The console's boot animation, played once on the tube as the page loads
-  // (ANIM in roomState.ts holds its light and its patience). The console has
+  // (ANIM in roomState.ts holds its lead and its patience). The console has
   // booted — and its recorded sound starts — when it ends.
   const anim = { video: undefined as HTMLVideoElement | undefined, texture: undefined as THREE.VideoTexture | undefined, started: false, done: false, cut: 0 };
   /** The film on the tube (Room's `film`): its texture and its light on the room. */
@@ -347,11 +350,10 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
   let onCouch = false;
   /** The view the camera takes: the phase's, the TV's while it is driven, or the couch's. */
   const viewNow = () => (driving ? "tv" : onCouch ? "menu" : viewOf(state.phase));
-  const animLight = new THREE.Color(...ANIM.light);
   let animTimer: ReturnType<typeof setTimeout> | undefined;
   const targets: { object: THREE.Object3D; target: Target }[] = [];
   const centres: Partial<Record<Target, THREE.Vector3>> = {};
-  const disposables: { dispose(): void }[] = [dashboard, bios];
+  const disposables: { dispose(): void }[] = [dashboard, bios, tubeLight];
   const glow = createGlow(renderer);
   // The flat pass: the TV's glass drawn again over the finished frame, with
   // the dashboard's own picture at the window's sharpness and in its display
@@ -368,7 +370,7 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
       ${TUBE_RASTER}
       void main() {
         vec2 uv = bowed(vUv);
-        gl_FragColor = vec4(texture2D(picture, uv).rgb * bright, share * raster(uv));
+        gl_FragColor = vec4(texture2D(picture, uv).rgb * bright, share * raster(vUv));
       }`,
     transparent: true,
     depthTest: false,
@@ -1111,9 +1113,14 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
     if (on > 0 && !wasOn) sound.thump();
     wasOn = on > 0;
     sound.tv(on);
-    const lit = on * on * layout.screen.gain;
-    tvLight.value.copy(film ? film.glow : anim.started && !anim.done ? animLight : dashboard.glow).multiplyScalar((lit * layout.lightmap.tvBoost) / layout.lightmap.tvScale);
-    tubeLamp.color.copy(film ? film.glow : dashboard.glow);
+    // The picture's light on the room: the mean of what the tube shows
+    // (tubeLight.ts), or a film's own mean of its frames, through the
+    // tube's gain (which the animation's cut fades) and its warm-up.
+    const lit = on * on * (tube?.material.uniforms.gain!.value as number ?? layout.screen.gain);
+    tubeLight.step(on > 0 && !film ? (tube?.material.uniforms.picture!.value as THREE.Texture | null) ?? null : null, seconds, dt, still);
+    const shines = film ? film.glow : tubeLight.glow;
+    tvLight.value.copy(shines).multiplyScalar((lit * layout.lightmap.tvBoost) / layout.lightmap.tvScale);
+    tubeLamp.color.copy(shines);
     tubeLamp.intensity = lit * 0.6;
     led?.color.setRGB(on > 0.5 ? 0.02 : 0.5, on > 0.5 ? 0.6 : 0, 0);
 

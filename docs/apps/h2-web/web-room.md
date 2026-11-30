@@ -212,7 +212,7 @@ the PC's screens draw the eye.
 The lampshade and the sky in the window glow too (`shade` at 5 and `sky`
 at 0.8, emission strengths). The TV's
 picture is a small light beside these: `lightmap.tvBoost` scales it, and
-`STYLE.light` in `dashboard.ts` gives its colour by phase, a yellow-green.
+its colour and brightness are the picture's own ([web-room-tv.md](web-room-tv.md), "The TV's light").
 
 Blender renders the stills through its AgX view with the look in
 `LIGHT["look"]`, AgX - Punchy. three.js has an AgX of its own, a little
@@ -239,7 +239,7 @@ The light is baked with Cycles into four atlases (`shell`, `furn`, `case`,
 
 The page draws a surface as `A x range + B x tvLight`. `tvLight` follows the
 picture's mean colour, so the TV lights the bench and the wall in the
-colour it shows, and goes dark with the set. Matt surfaces use a shader that
+colour it shows, and goes dark with the set ([web-room-tv.md](web-room-tv.md), "The TV's light"). Matt surfaces use a shader that
 does only that sum. Satin and gloss surfaces (the TV's shell, the bench's
 doors, the game cases) are `MeshStandardMaterial` with the same sum as
 emission and `env.webp` as their reflection. `lightmap.range` is 4, so the wall
@@ -320,8 +320,7 @@ live.forbes.red: the same orb, jelly pods, menu bars, plates, palette and
 type, drawn with shaders and canvas paths, with no file of Microsoft's and
 no one else's art. Nothing on the picture is clickable. `screenOf` gives
 each phase one of two screens; a change of screen fades through black
-(`STYLE.fade`), and `glow` is the picture's light on the room, by phase in
-`STYLE.light`.
+(`STYLE.fade`); its light on the room is read off it ([web-room-tv.md](web-room-tv.md), "The TV's light").
 
 | Screen | Phases | Shows |
 |---|---|---|
@@ -374,19 +373,19 @@ crisp with the camera close in. Back, or returning to the page, runs
 
 ## The tube
 
-`createTube` builds the screen's material. `CRT` in `crt.ts` holds its
-numbers: the bow of the glass (`bow`: each axis pushed out by the other's
-square, so lines curve toward the edges, with the raster's rounded
-`corner`s), scan lines, the aperture grille (which fades as the screen gets
-small in the view), bleed from a blurred copy of the picture, the punch (a
-set in a dark room is contrasty: the lit parts burn brighter with a tight
-glow of only themselves, and the darks sink), the corners' vignette, the left, bottom
-and right edges burning brighter and greener (`edgeGlow`), flicker, the line that opens when the set is
-switched on (`warmUp`), and the glass's reflection of the room. The room
-eases the bow to flat over the last of the glide into the glass
-(`flatten` in `room.ts`), so the picture that fills the window, and hands
-over to the site's, has no curve; over the same stretch the main menu's
-lens morphs to the site's ("The aspect's morph").
+`createTube` builds the screen's material; `CRT` in `crt.ts` holds its
+numbers: the glass's `bow` (each axis pushed out by the other's square),
+scan lines, the grille (fading as the screen shrinks in view), bleed, the
+punch (lit parts burn brighter, darks sink), the vignette, the lit parts'
+left, bottom and right edges burning greener (`edgeGlow`), flicker, the
+switch-on (`warmUp`) and the room's reflection. The lit part (`raster`) is
+a rounded box on the glass inside a thin dark `border`, even all round, its
+sides a hair `fuller` mid-way, its edge a soft `rim`; the bowed picture
+just covers its corners (`cover`), so its own edge stays under the border
+(overscan). The switch-on opens that whole box, squeezed, from a line. The
+room eases the bow and the border to flat over the last of the glide in
+(`flatten` in `room.ts`; the flat pass and `bowedAt` share `bowed`), so the
+window's picture is whole, edge to edge ("The aspect's morph").
 `screen.gain` in the layout sets the picture's brightness against the baked
 room.
 
@@ -394,7 +393,7 @@ The console's boot animation plays once through the tube as the room opens:
 `room.ts` swaps the material's `picture` for the video's texture
 (`xbox-boot.mp4`, the 16:9 original letterboxed to the 4:3 picture when it
 was imported) once the set's switch-on has led by `ANIM.after`, lights the
-room with `ANIM.light` while it plays, and gives the tube back to the
+room with its own picture while it plays, and gives the tube back to the
 dashboard's render target when it ends or a disc cuts it short ("States").
 
 ## Into the room from the dashboard

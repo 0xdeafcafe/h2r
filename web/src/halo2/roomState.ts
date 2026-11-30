@@ -165,12 +165,11 @@ export function restOn(phase: Phase): "console" | "screen" | "pc" {
 }
 
 /** The console's boot animation, played once on the tube when the page loads:
- * the light it throws on the room while it plays (linear RGB, brighter than
- * any dashboard screen), the seconds after the set's switch-on before it
- * starts (so the warming line and the thump lead it), and the seconds to
- * wait for its file before the set gives up on it and the console comes on
- * anyway. */
-export const ANIM = { light: [0.14, 0.38, 0.05] as const, after: 0.9, patience: 20 } as const;
+ * the seconds after the set's switch-on before it starts (so the warming
+ * line and the thump lead it), and the seconds to wait for its file before
+ * the set gives up on it and the console comes on anyway. Its light on the
+ * room is its picture's (tubeLight.ts). */
+export const ANIM = { after: 0.9, patience: 20 } as const;
 
 // ---- the camera ---------------------------------------------------------
 

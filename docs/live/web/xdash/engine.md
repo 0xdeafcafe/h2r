@@ -1,7 +1,7 @@
 # The 3D dashboard's engine: camera, wall, materials, parts and levels
 
 Status: Built. The pieces every screen of the [3D dashboard](../xdash.md) draws with.
-Code: `web/src/xdash/scene.ts`, `wall.ts`, `falloff.ts`, `materials.ts`, `hiliteTextures.ts`, `parts.ts`, `level.ts`. Tests: `web/test/xdash.test.ts`.
+Code: `web/src/xdash/scene.ts`, `wall.ts`, `falloff.ts`, `materials.ts`, `hiliteTextures.ts`, `parts.ts`, `level.ts`. Tests: `web/test/xdash.test.ts`, `web/test/xdash-wall.test.ts`.
 Switch: none.
 
 | Piece | File | Retail counterpart |
@@ -32,16 +32,33 @@ yaw, `sin(t/4 · π/2)`, and in pitch, `sin(t/4 · π)`.
 `wall.ts`. Two spheres round the camera at the shell's transform (scale
 150, centre (0, −20, 80)), swaying together about +Y by
 `sin(π · t · 0.75/60) · π/8`: a net sphere of radius 0.92 drawn as lines
-(one square tile, repeated 32 round and 16 pole to pole, in the
-InnerWall_01 falloff), and a plain sphere of radius 1 just outside it
-(InnerWall_02). The tile counts are measured against the reference captures,
-not taken from the scene's mesh.
+(one square tile in the InnerWall_01 falloff), and a plain sphere of radius
+1 just outside it (InnerWall_02). The tile repeats 48 round and 24 pole to
+pole, one tile per quad of the net's mesh (`cellwall.xm`: u 0 to 48, v 1 to
+−23 over 25 rings).
 
-A line thinner than a pixel is drawn a
-pixel wide at its true coverage, so it stays a fainter line; this is what
-the room's TV, at 640 × 480, sees of the main menu's net. Once the tile's
-lines crowd within a few pixels of each other, the net fades to their mean
-coverage rather than breaking into speckle.
+Its lines are 0.027 of the tile wide, from the texture's
+mean alpha (`cellwall.xbx`, 0.145, over the tile's 5.4 tile widths of line).
+The texture is white lines on clear, so a line takes the falloff's colour
+and alpha and the space between them shows the plain sphere and the black
+behind it. The Games screen's shell keeps 32 by 16, set by eye: its mesh
+(`Inner_cell-FACES.xm`) is not among the reference files.
+
+Retail draws a 720 × 480 picture (aspect 1.5), where the net's lines are
+under a pixel over most of the wall: the texture's filtering spreads each
+over about a pixel at about half strength, so they read thin and muted
+against the dark field.
+
+The net draws them the same way at any size: each
+pixel takes the share of a retail pixel's footprint the line covers
+(`retailPixel`: our pixels per retail line, from the drawn picture's height
+and the camera's field of view against the viewpoint's 1.3 radians; never
+under one of ours). The room's TV, at 640 × 480, is close to retail's own
+size.
+
+Once the tile's lines crowd within a few retail pixels of each other,
+the net fades to their mean coverage rather than breaking into speckle.
+Measurements: [notes/2026-11-30-xdash-wall-net.md](../notes/2026-11-30-xdash-wall-net.md).
 
 ## Materials
 

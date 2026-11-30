@@ -1,6 +1,6 @@
 // The tube's face: the dashboard's 640 x 480 picture (./dashboard.ts) as a
-// consumer CRT shows it. The picture bows behind the curved glass, the edges
-// and the rounded corners most, its
+// consumer CRT shows it. The picture bows behind the curved glass and lights
+// it out to a thin, even, dark border with rounded corners, its edge soft, its
 // 480 lines and the aperture grille's stripes show up close and melt away
 // with distance, bright parts bleed, the edges dim, and the glass carries a
 // faint reflection of the room. `power` runs the switch-on: a line that
@@ -13,8 +13,21 @@ export const CRT = {
    * flat. The room eases it to 0 as the camera goes into the glass
    * (room.ts, `flatten`), so the picture that fills the window is flat. */
   bow: 0.12,
-  /** The raster's corner radius, as a share of its half width. */
+  /** The dark border between the lit part and the glass's edge, as a share
+   * of the glass's half size, the same on every side. */
+  border: 0.035,
+  /** How far the bow's scale reaches toward the corners: 0.8 is the least
+   * at which the picture covers the lit part's rounded corners at full bow
+   * (so the picture's own edge never shows), the rest lies under the border. */
+  cover: 0.8,
+  /** How much fuller the lit part's sides are in their middles than at the
+   * corners, as a share of the half size: the curved face's gentle bulge. */
+  fuller: 0.012,
+  /** The lit part's corner radius, as a share of the glass's half size. */
   corner: 0.11,
+  /** The width of the lit part's soft edge into the border, as a share of
+   * the glass's half size. */
+  rim: 0.03,
   /** The picture's contrast in a dark room, 0 to 1: the lit parts burn
    * brighter with a tight glow, and the darks sink. */
   punch: 0.6,
@@ -46,30 +59,41 @@ export const TUBE_VERT = /* glsl */ `
     gl_Position = projectionMatrix * viewMatrix * world;
   }`;
 
-/** Where the glass shows the picture (uniforms `bow` and `corner`):
- * `bowed`, the picture's place under a point of the glass, and `raster`,
- * 1 inside the picture's rounded edges and 0 outside. */
+/** Where the glass shows the picture (uniforms `bow` and `corner`). Both
+ * work on the glass's own place (its UVs as TUBE_VERT has them), and both
+ * come to nothing as the room flattens the bow (`bow` 0: the whole picture,
+ * edge to edge, on the whole glass, as the site's window shows it).
+ * `bowed` is the picture's place under a point of the glass; `raster` is 1
+ * inside the lit part of the glass and 0 outside. */
 export const TUBE_RASTER = /* glsl */ `
+  // How far the bow is from flat, 0 to 1.
+  float bowShare() { return clamp(bow / ${CRT.bow.toFixed(4)}, 0.0, 1.0); }
+  // The lit part's half size, as a share of the glass's: a thin dark border
+  // all round, even on every side, that closes up as the bow flattens.
+  float rasterHalf() { return 1.0 - ${CRT.border.toFixed(4)} * bowShare(); }
   // The glass bulges: each axis is pushed out by the other's square, so
   // straight lines bow toward the edges, most near the corners. Scaled so
-  // the corners land on the glass's own, and a hair over, so the raster's
-  // edges show as a gentle outward curve.
+  // that the picture just covers the lit part's corners: the picture's own
+  // edge lies under the border all round (a set's overscan), and the eye
+  // never sees where the picture ends.
   vec2 bowed(vec2 uv) {
     vec2 p = uv * 2.0 - 1.0;
-    p *= (1.0 + bow * p.yx * p.yx) / (1.0 + bow);
-    return p * (1.0 + 0.12 * bow) * 0.5 + 0.5;
+    p *= (1.0 + bow * p.yx * p.yx) / (rasterHalf() * (1.0 + ${CRT.cover.toFixed(4)} * bow));
+    return p * 0.5 + 0.5;
   }
-  // The raster, with its rounded corners (less round as it flattens): a
-  // rounded box's signed distance, negative inside, so the whole picture is
-  // lit however flat. Its edge is soft on the bowed glass and a pixel sharp
-  // once flat, where it meets the window's edge.
+  // The lit part: a rounded box on the glass, its sides a hair fuller in the
+  // middle as a curved face's are, its corners round as the bezel's opening.
+  // Its edge fades into the border over a soft rim on the bowed glass, and
+  // is a pixel sharp once flat, where it meets the window's edge.
   float raster(vec2 uv) {
-    float bowed = clamp(bow / 0.12, 0.0, 1.0);
+    float s = bowShare();
     vec2 a = abs(uv * 2.0 - 1.0);
-    float rad = corner * bowed + 0.004;
-    vec2 q = a - (1.0 - rad);
+    float full = ${CRT.fuller.toFixed(4)} * s;
+    a /= 1.0 + full * (1.0 - a.yx * a.yx);
+    float rad = corner * s + 0.004;
+    vec2 q = a - (rasterHalf() - rad);
     float dist = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - rad;
-    float soft = mix(1.5 * fwidth(dist), 0.02, bowed);
+    float soft = mix(1.5 * fwidth(dist), ${CRT.rim.toFixed(4)}, s);
     return 1.0 - smoothstep(-soft, 0.0, dist);
   }`;
 
@@ -77,7 +101,8 @@ export const TUBE_RASTER = /* glsl */ `
  * under a point of the glass (its mesh UVs with V flipped, as TUBE_VERT has them). */
 export function bowedAt(u: number, v: number, bow: number): [number, number] {
   const px = u * 2 - 1, py = v * 2 - 1;
-  const k = (1 + 0.12 * bow) / (1 + bow);
+  const half = 1 - CRT.border * Math.min(1, Math.max(0, bow / CRT.bow));
+  const k = 1 / (half * (1 + CRT.cover * bow));
   return [px * (1 + bow * py * py) * k * 0.5 + 0.5, py * (1 + bow * px * px) * k * 0.5 + 0.5];
 }
 
@@ -89,30 +114,30 @@ const FRAG = /* glsl */ `
   ${TUBE_RASTER}
 
   void main() {
-    vec2 uv = bowed(vUv);
-    float inside = raster(uv);
-
-    // The switch-on: a bright line across the middle that opens top and bottom.
+    // The switch-on: the vertical sweep grows from nothing, so the lit part
+    // opens from a line across the middle as the whole raster squeezed, its
+    // own soft edge and rounded corners and all, to its full height.
     float open = smoothstep(0.0, 0.55, power);
     float tall = mix(0.004, 1.0, open * open);
-    vec2 q = vec2(uv.x, (uv.y - 0.5) / tall + 0.5);
-    float band = step(abs(uv.y - 0.5), tall * 0.5);
+    vec2 g = vec2(vUv.x, (vUv.y - 0.5) / tall + 0.5);
+    vec2 uv = bowed(g);
+    float inside = raster(g);
     float warm = smoothstep(0.1, 1.0, power);
 
-    vec3 sharp = texture2D(picture, q).rgb;
-    vec3 soft = texture2D(picture, q, 3.5).rgb;
+    vec3 sharp = texture2D(picture, uv).rgb;
+    vec3 soft = texture2D(picture, uv, 3.5).rgb;
     vec3 c = sharp + soft * bleed;
     // A tube in a dark room is contrasty: the lit parts burn brighter with
     // a tight glow of only themselves (a near blur, weighted by how bright
     // it is), and the darks sink. punch sets both.
-    vec3 near = texture2D(picture, q, 2.0).rgb;
+    vec3 near = texture2D(picture, uv, 2.0).rgb;
     float hot = smoothstep(0.25, 0.8, dot(near, vec3(0.3, 0.6, 0.1)));
     c += near * (punch * 0.9 * hot);
     float luma = dot(c, vec3(0.3, 0.6, 0.1));
     c *= mix(1.0, smoothstep(0.0, 0.35, luma) * 0.55 + 0.45, punch);
 
     // Scan lines and the grille, each fading out as a texel of it shrinks below a pixel.
-    float rows = q.y * 480.0;
+    float rows = uv.y * 480.0;
     float seenRows = 1.0 - smoothstep(0.35, 0.8, fwidth(rows));
     float bright = dot(sharp, vec3(0.3, 0.6, 0.1));
     c *= 1.0 - lineDepth * seenRows * (1.0 - 0.55 * bright) * (0.5 + 0.5 * cos(rows * 6.2831853));
@@ -121,15 +146,18 @@ const FRAG = /* glsl */ `
     vec3 mask = 0.5 + 0.5 * cos((stripes + vec3(0.0, 0.3333, 0.6667)) * 6.2831853);
     c *= mix(vec3(1.0), 0.55 + 0.9 * mask, grilleDepth * seenStripes);
 
-    vec2 p = uv * 2.0 - 1.0;
+    // Both go by the lit part's own edge, so they are even all round it.
+    vec2 p = (g * 2.0 - 1.0) / rasterHalf();
     c *= 1.0 - vignette * pow(dot(p, p) * 0.5, 1.6);
-    // The left, bottom and right edges burn brighter and greener (not the top).
+    // The left, bottom and right edges burn brighter and greener (not the
+    // top): only where the picture is lit, so its darks stay dark there.
     float rim = max(smoothstep(0.72, 1.0, abs(p.x)), smoothstep(0.7, 1.0, -p.y));
-    c += (c * 0.8 + vec3(0.02, 0.09, 0.02)) * edgeGlow * rim;
+    c += (c * 0.8 + c.g * vec3(0.05, 0.25, 0.05)) * edgeGlow * rim;
     c *= 1.0 + flicker * (0.012 * sin(time * 376.99) + 0.02 * sin(uv.y * 9.0 - time * 7.3));
-    // Before the picture: the line itself, hot and white-green.
-    vec3 line = vec3(0.75, 1.0, 0.7) * (1.0 - open) * smoothstep(0.0, 0.08, power) * 2.5;
-    c = (c * warm + line) * band * inside * gain;
+    // Before the picture: the line itself, hot and white-green, its heat
+    // spread thinner as it opens.
+    vec3 line = vec3(0.75, 1.0, 0.7) * (1.0 - open) * (1.0 - open) * smoothstep(0.0, 0.08, power) * 2.5;
+    c = (c * warm + line) * inside * gain;
 
     // The glass over it mirrors the room, more at a glancing angle; an eye
     // right up at the glass (going into it, or out of it) sees the picture

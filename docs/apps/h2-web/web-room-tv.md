@@ -1,7 +1,7 @@
 # The room's TV: the game from the couch and the handover through the glass
 
 Status: Built. Not yet seen with the game itself or in a browser (see "Not verified").
-Code: `web/src/halo2/Home.tsx` (`switchView`, `toCouch`, `toFull`, `fromTheCase`, `whenCovered`, `pickOnTv`), `room.ts` (`feed`, `couch`, `flatten`, `INTO`), `dashboard.ts` (`tvLens`, `lens`), `LiftedGame.tsx` (`tube`, `onPicture`, `viewTaken`, `bind`), `gameWorker.ts` (`picture`), `pageInput.ts` (`VIEW_KEYS`, `viewButton`, `playStation`), `web/src/dash/XdashMenu.tsx`. Tests: `web/test/halo2/couchView.test.ts`.
+Code: `web/src/halo2/Home.tsx` (`switchView`, `toCouch`, `toFull`, `fromTheCase`, `whenCovered`, `pickOnTv`), `room.ts` (`feed`, `couch`, `flatten`, `INTO`), `dashboard.ts` (`tvLens`, `lens`), `LiftedGame.tsx` (`tube`, `onPicture`, `viewTaken`, `bind`), `gameWorker.ts` (`picture`), `pageInput.ts` (`VIEW_KEYS`, `viewButton`, `playStation`), `web/src/dash/XdashMenu.tsx`, `web/src/halo2/tubeLight.ts` (`createTubeLight`, `meanLight`, `TUBE_LIGHT`). Tests: `web/test/halo2/couchView.test.ts`, `tubeLight.test.ts`.
 Switch: none.
 
 The game plays on the room's TV two ways: from the couch, its picture on
@@ -35,6 +35,12 @@ no view button: from it the view is switched with the key or the pointer.
 |---|---|
 | the TV (driving its dashboard, or the site's Games screen) or the console | full screen, gliding into the glass as before |
 | the game case: its click, or Continue in the list (`fromTheCase`) | the couch: the camera stays there while the disc is read and the intro plays |
+
+At the TV there is no Back button. Until the game runs (its intro counts as
+not yet), Escape, Backspace, a pad's B or the wheel turned out goes back to
+the room (`mayGoBack`, `goBack` in `Home.tsx`). Once it runs, the view
+control above is the only page control, and the game's own main menu is the
+way to quit. Only the PC's editor keeps a Back button, top left.
 
 ### The picture on the tube
 
@@ -137,6 +143,34 @@ its sway and drift agree at the handover. `couchView.test.ts` checks where
 the orb and the bars land on each side; the offsets before and after are
 in [notes/2026-11-30-tv-handover.md](notes/2026-11-30-tv-handover.md).
 
+## The TV's light
+
+The TV lights the room with what it shows. `tubeLight.ts` (`createTubeLight`)
+reads the mean colour of the tube's `picture`, whichever texture it is: the
+boot animation, the dashboard's render target, or the game. Every
+`TUBE_LIGHT.every` (0.1 s) it draws the picture into a 16 x 12 target, each
+texel the mean of 4 x 4 taps, stores it curved (a power of 1/2.2) in 8 bits
+so dark pictures keep their steps, and reads it back with
+`readRenderTargetPixelsAsync` (a pixel buffer and a fence, so the frame never
+waits on the GPU). `meanLight` averages the texels as light, and the result
+times `TUBE_LIGHT.gain` (2.5) is eased in over `TUBE_LIGHT.ease` (0.25 s), so a
+cut or a fade on the picture moves the room's light without a flicker. A
+film keeps its own mean, of each frame's pixels as they arrive
+(`filmGlow` in `room.ts`).
+
+`room.ts` scales that colour by the tube's warm-up squared and its `gain`
+uniform (which the boot animation's cut fades), then by `lightmap.tvBoost`
+over `lightmap.tvScale`, into `tvLight`; the point light at the glass
+(`tubeLamp`) takes the same colour. A set switched off reads nothing and
+throws no light. With reduced motion the room rests between frames, so a
+read that moves the light wakes it for one more.
+
+`TUBE_LIGHT.gain` is set by measurement: at 2.5 the main menu and the
+no-disc screen light the room as brightly as the hand-set colour per phase
+they replace, within a few percent. Brighter screens (the disc's steps) light
+it more, the animation's dark opening less and its white logo far more
+([notes/2026-11-30-tv-light.md](notes/2026-11-30-tv-light.md)).
+
 ## Not verified
 
 - The couch view with the game itself: its picture on the tube, the room's
@@ -148,3 +182,6 @@ in [notes/2026-11-30-tv-handover.md](notes/2026-11-30-tv-handover.md).
   Reduced motion was not.
 - The words' crossfade mid-way: the stills caught the ends (PLAY MORE on
   the set, LIFE'S SHORT inside the glass), not a frame with both.
+- The TV's light from the game's picture and from a film: the light was
+  checked in Chrome with the boot animation, the main menu, the no-disc
+  screen and the disc screen only.
