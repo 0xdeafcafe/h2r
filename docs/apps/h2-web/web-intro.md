@@ -7,10 +7,10 @@ Switch: none. The module's `movie` feature (on by default) holds the decoder ([w
 | The movie | The TV shows | Skip | The game's picture |
 |---|---|---|---|
 | `waiting`: the game's code is not done | the CD player and its progress | no | waits |
-| `racing`: the game boots, the movie is opened, no frame yet | the CD player | no | waits |
+| `racing`: the game boots, the movie is opened, no frame yet | the launcher's black | no | waits |
 | `playing` | the movie, with the loading line under it | once the game's first frame is in | waits for the end or a skip |
-| `over`: ended, skipped, or failed part way | the CD player | no | arrives once ready |
-| `none`: lost the race, no intro, reduced motion | the CD player | no | arrives once ready |
+| `over`: ended, skipped, or failed part way | the launcher's black | no | arrives once ready |
+| `none`: lost the race, no intro, reduced motion | the launcher's black once the game boots | no | arrives once ready |
 
 ## How it works
 
@@ -28,10 +28,11 @@ its rules.
   LiftedGame's `boot` stage (`Compiled the lifted module` or `Booted the
   machine` from `gameWorker.ts`; `Home.tsx` `bootIntro`). It has
   `INTRO.firstFrame` (1.5 s) from there for its first frame. Meanwhile the
-  tube keeps the CD player (`Room.film` takes the tube only at the first
-  frame). In time, the TV plays the movie; too late, or failed, the CD
-  player stays as it does without a movie, and the movie does not come in
-  after. A first picture with no boot seen means no movie.
+  TV's dashboard goes from the CD player to the launcher's black
+  (retail's theLauncherLevel, `Home.tsx` `launching`), and `Room.film`
+  takes the tube from it at the first frame. In time, the TV plays the
+  movie; too late, or failed, the black stays as it does without a movie,
+  and the movie does not come in after. A first picture with no boot seen means no movie.
 - The picture is a `THREE.DataTexture` in the dashboard's place on the
   tube (`Room.film`), fed each frame at the file's rate; its mean colour is
   the TV's light on the room. The sound comes from the set: the decoded
@@ -49,10 +50,10 @@ its rules.
   a computer ("Prompts").
 - When the movie ends or is skipped, the game's picture arrives on the
   glass (`arrive("tv")`) if it is ready. A movie that ends before the game
-  is ready gives the tube back to the CD player until it is.
+  is ready gives the tube back to the launcher's black until it is.
 - No movie: without the live room, with reduced motion, without an intro
   on the disc, or with a module built without its `movie` feature. The
-  CD player stays until the game's picture arrives.
+  launcher's black holds from the boot until the game's picture arrives.
 
 ## Prompts
 

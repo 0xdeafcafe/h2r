@@ -50,6 +50,17 @@ any screen.
 - `targets()`: the B pod only, so the page lays no button over A.
 - `hover(which)`: the B pod's glow under the pointer.
 
+## The launch
+
+When the game launches the room's TV leaves the CD player for the
+launcher, `goTo("launch")`: retail's theLauncherLevel
+(`default.xap:3311-3359`), the level a disc's title launches from. Retail
+binds the Xbox logo's background there and sleeps 1.1 s before
+`LaunchDisc`; the logo is not in our set, so the launcher here is an empty
+level seen from the CD player's viewpoint, and the level change is the
+0.75 s crossfade to the clear colour, black. It has no pods and takes no
+input. Test: `web/test/xdash-launch.test.ts`.
+
 ## Rules and limits
 
 - Numbers only: no retail mesh, texture or font ships; the parts are

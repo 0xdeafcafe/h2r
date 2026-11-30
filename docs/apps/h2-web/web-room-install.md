@@ -57,6 +57,15 @@ screen's pod shows it. The room's replica makes the CD player and compiles
 its shaders in idle time after it starts; the site's (`Xdash.warm`)
 compiles it with the Games screen and the List.
 
+When the game boots (LiftedGame's `boot`, the start step) it launches:
+`RoomState.launching` takes the replica from the CD player to the
+launcher's black ([cd-player.md](../../live/web/xdash/cd-player.md), "The
+launch"), which the intro's first frame or the game's picture then takes
+([web-intro.md](web-intro.md)). The 95% and 100% marks are left to the
+line under the intro. Through the launch and the intro, ` and the
+touchpad still step the camera to the couch and back, and the wheel in
+and out of the glass, until the game's picture arrives.
+
 A failed step (the read, a disc that can't boot, the worker's error)
 keeps the disc in (`phaseOf`'s `failed`, phase `disc`) and shows retail's
 TellUser over the CD player ([web-room-tv.md](web-room-tv.md), "The

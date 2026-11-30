@@ -5,6 +5,7 @@
 import * as THREE from "three";
 import { type AccountsScreen, createAccountsScreen, sampleAccounts } from "./accounts";
 import { type CdPlayerScreen, createCdPlayerScreen } from "./cdPlayer";
+import { CD_PLAYER_LEVEL } from "./cdPlayerLayout";
 import { type CodeScreen, createCodeScreen } from "./code";
 import { createGamesScreen, type GamesScreen, sampleGames } from "./games";
 import { createLayers, type Layers } from "./layer";
@@ -17,9 +18,10 @@ import { createWall } from "./wall";
 
 /** The screens the scene has: the main menu and the menus behind it (the
  * Games screen; the account List, retail's account selection; and the code
- * level, retail's passcode verify level, where CREATE ACCOUNT? asks), and
- * the Audio CD player, where a game's install shows. */
-export type XdashScreen = "menu" | "games" | "accounts" | "code" | "cd";
+ * level, retail's passcode verify level, where CREATE ACCOUNT? asks), the
+ * Audio CD player, where a game's install shows, and the launcher, the
+ * black a game starts out of. */
+export type XdashScreen = "menu" | "games" | "accounts" | "code" | "cd" | "launch";
 
 /** The dashboard as a scene and camera, for a renderer of the caller's
  * (the room's TV draws it into its own target). */
@@ -237,8 +239,19 @@ export function createXdashScene(words?: readonly string[]): XdashScene {
     }
     return cd;
   };
-  const levelOf = (s: XdashScreen) => (s === "games" ? gamesScreen().level : s === "accounts" ? accountsScreen().level : s === "code" ? codeScreen().level : s === "cd" ? cdScreen().level : main);
-  const nameOf = (l: Level): XdashScreen => (l === main ? "menu" : l === accounts?.level ? "accounts" : l === code?.level ? "code" : l === cd?.level ? "cd" : "games");
+  // The launcher, theLauncherLevel (default.xap:3311-3359) [data]: the
+  // level a disc's title launches from. Retail binds the Xbox logo's
+  // background there (not in our set) and sleeps 1.1 s before LaunchDisc;
+  // ours draws nothing, so the picture is the clear colour, black, until the
+  // game's intro or its picture takes the screen. Seen from the CD player's
+  // viewpoint, so the change to it is the crossfade to black alone.
+  const launchGroup = new THREE.Group();
+  launchGroup.name = "launcherLevel";
+  scene.add(launchGroup);
+  const launch: Level = { name: "launch", group: launchGroup, viewpoint: CD_PLAYER_LEVEL.viewpoint, alpha: { value: 0 } };
+  levels.add(launch);
+  const levelOf = (s: XdashScreen) => (s === "games" ? gamesScreen().level : s === "accounts" ? accountsScreen().level : s === "code" ? codeScreen().level : s === "cd" ? cdScreen().level : s === "launch" ? launch : main);
+  const nameOf = (l: Level): XdashScreen => (l === main ? "menu" : l === launch ? "launch" : l === accounts?.level ? "accounts" : l === code?.level ? "code" : l === cd?.level ? "cd" : "games");
   let now = 0;
   const box = new THREE.Box3(), p = new THREE.Vector3();
   /** Where meshes land on the picture: their bounding boxes' corners, projected. */
@@ -316,6 +329,7 @@ export function createXdashScene(words?: readonly string[]): XdashScene {
       scene.updateMatrixWorld();
       camera.updateMatrixWorld();
       if (levels.current === main) return [{ key: "A", box: boxOf(menu.pod()) }];
+      if (levels.current === launch) return [];
       const on = levels.current === accounts?.level ? accountsScreen() : levels.current === code?.level ? codeScreen() : levels.current === cd?.level ? cdScreen() : gamesScreen();
       return on.targets().filter((t) => t.key === "A" || t.key === "B").map((t) => ({ key: t.key as "A" | "B", box: boxOf(t.meshes) }));
     },

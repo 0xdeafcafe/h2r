@@ -185,9 +185,11 @@ test("weak machines get the low tier and only capable desktops depth of field", 
   expect(TIERS.low.pixelRatio).toBeLessThan(TIERS.high.pixelRatio);
 });
 
-test("the TV shows the CD player while there is an install, the main menu otherwise", () => {
+test("the TV shows the launcher at the launch, the CD player while there is an install, the main menu otherwise", () => {
   expect(tvScreen({ phase: "nodisc", remembered: null, cd: null })).toBe("menu");
   expect(tvScreen({ phase: "reading", remembered: null, cd: EMPTY_CD_VIEW })).toBe("cd");
+  // At the launch, the launcher's black, the install still kept.
+  expect(tvScreen({ phase: "boot", remembered: null, cd: EMPTY_CD_VIEW, launching: true })).toBe("launch");
   expect(TITLE_BRIGHT).toBeGreaterThan(0.4);
   expect(TITLE_BRIGHT).toBeLessThan(1);
 });

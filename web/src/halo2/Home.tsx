@@ -65,8 +65,8 @@ const IN_THE_END = "https://en.wikipedia.org/wiki/In_the_End";
 const visit = (href: string) => { window.open(href, "_blank", "noopener"); };
 /** In development, `?room=title|reading|disc|boot|editor` shows the room in
  * that phase with a stand-in disc; `?room=ask` a remembered disc waiting on
- * the browser's permission. */
-const DEMO = import.meta.env.DEV ? (new URLSearchParams(location.search).get("room") as Phase | "ask" | null) : null;
+ * the browser's permission; `?room=launch` the launch, the TV gone black. */
+const DEMO = import.meta.env.DEV ? (new URLSearchParams(location.search).get("room") as Phase | "ask" | "launch" | null) : null;
 
 /** TellUser's first line for a failed install, by the step that failed
  * (boot-design-2 design.md, "Errors"); the second is the report's first
@@ -169,7 +169,7 @@ export function Home(props: { where: Accessor<Where> }) {
     const owner = getOwner();
     if (DEMO === "ask") void import("./roomDemo").then(({ demoRemembered }) => setWaiting(demoRemembered()));
     if (DEMO === "reading") { setBusy("Reading the disc image"); setProg({ step: "maps", done: 5, total: 13, current: "coagulation.map" }); }
-    if (DEMO === "disc" || DEMO === "boot") void import("./roomDemo").then(({ demoDisc }) => { setOpened(demoDisc()); if (DEMO === "boot") { setStage("lift"); setFetched({ done: 31_000_000, total: 31_000_000 }); setBuilt("analyse"); } });
+    if (DEMO === "disc" || DEMO === "boot" || DEMO === "launch") void import("./roomDemo").then(({ demoDisc }) => { setOpened(demoDisc()); if (DEMO === "boot") { setStage("lift"); setFetched({ done: 31_000_000, total: 31_000_000 }); setBuilt("analyse"); } if (DEMO === "launch") { setStage("boot"); setFetched("cached"); setBuilt("cached"); } });
     void last().then(setKept);
     void discardLegacyScore();
     // Opened at the game's address (the Games screen's PLAY or OPEN ISO, a
@@ -822,7 +822,7 @@ export function Home(props: { where: Accessor<Where> }) {
     paused: () => idle() || report() || shown() === "full" || onTube() || (loading() && !!opened()) || scene() || introHolds(intro()) || asking(),
   });
 
-  const phase = (): Phase => phaseOf({ idle: idle(), busy: busy() !== null, opened: !!opened(), booting: loading() || scene() || lifted() || DEMO === "boot", editor: editor(), held: !!failure() || !!waiting() });
+  const phase = (): Phase => phaseOf({ idle: idle(), busy: busy() !== null, opened: !!opened(), booting: loading() || scene() || lifted() || DEMO === "boot" || DEMO === "launch", editor: editor(), held: !!failure() || !!waiting() });
 
   /** The install as the TV's CD player shows it, while there is one. */
   const cdView = () => {
@@ -833,9 +833,15 @@ export function Home(props: { where: Accessor<Where> }) {
     return waiting() && !busy() ? { ...v, lit: -1, rows: v.rows.map((r) => ({ ...r, time: "" })) } : v;
   };
 
+  /** The game launches: its code is done and it boots (LiftedGame's `boot`,
+   * the start step). The TV goes to the launcher's black (retail's
+   * theLauncherLevel), which the intro's first frame or the game's own
+   * picture then takes; the CD player is not seen again this launch. */
+  const launching = () => !!opened() && (stage() === "boot" || stage() === "picture");
+
   // The room follows the page: its phase, the install on the TV, the disc it remembers.
   createEffect(() => {
-    room()?.set({ phase: phase(), remembered: kept()?.name ?? null, cd: cdView() });
+    room()?.set({ phase: phase(), remembered: kept()?.name ?? null, cd: cdView(), launching: launching() });
   });
 
   const stepText = () => {
@@ -894,7 +900,7 @@ export function Home(props: { where: Accessor<Where> }) {
       <Show when={drag()}><p class="land-drop-message">Drop your Halo 2 ISO</p></Show>
       <div class="land-shade" aria-hidden="true" />
       <div ref={tvHost} class="land-tv-dialog" />
-      <Show when={!report() && shown() !== "full" && !onTube() && !(loading() && opened()) && DEMO !== "boot" && !introHolds(intro())}>
+      <Show when={!report() && shown() !== "full" && !onTube() && !(loading() && opened()) && DEMO !== "boot" && DEMO !== "launch" && !introHolds(intro())}>
         <nav class="land-menu" aria-label="Main menu">
           <h1 class="land-sr-only">H2R</h1>
           <Show when={busy()}>

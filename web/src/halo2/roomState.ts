@@ -55,6 +55,9 @@ export interface RoomState {
   /** The install on the TV, as the Audio CD player shows it
    * (installState.ts), or null for the main menu. */
   cd: CdView | null;
+  /** The game is launching: the TV's dashboard goes to the launcher's
+   * black until the intro or the game's picture takes the tube. */
+  launching?: boolean;
 }
 
 export const IDLE: RoomState = { phase: "nodisc", remembered: null, cd: null };
