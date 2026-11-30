@@ -7,6 +7,7 @@
 //! Every method names the guest field it reads or writes in its comment.
 //! A fault is kept whole and answered as `sim_script::natives::Fault`;
 //! [`super::builtins::run`] hands the memory fault back to the segment.
+mod campaign;
 mod generated;
 mod leaves;
 mod unit_actions;

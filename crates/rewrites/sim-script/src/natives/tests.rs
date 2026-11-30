@@ -7,6 +7,8 @@ use super::*;
 use hs::vm::Cell;
 use std::collections::BTreeMap;
 
+mod campaign;
+
 /// A host holding every field the bodies touch.
 #[derive(Default)]
 pub(super) struct Mock {
@@ -53,6 +55,7 @@ pub(super) struct Mock {
     class_targets: Vec<(u32, u32, u32)>,
     bsp_count: i32,
     bsp_pending: u8,
+    campaign: campaign::State,
 }
 
 impl Mock {

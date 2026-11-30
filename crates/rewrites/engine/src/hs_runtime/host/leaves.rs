@@ -1565,6 +1565,34 @@ pub mod object_leaves {
         Ok(u32::from(seated))
     }
 
+    /// `0x0011ab60(unit: eax, vehicle: ecx, name: stack)` (`vehicle_test_seat`):
+    /// whether the unit sits in a seat of the vehicle (named `name` at its
+    /// definition's `+4`, or any for `-1`): its body's parent (`+0x14`) is the
+    /// seat's object and its seat word (`+0x1fc`) the seat index. Either
+    /// handle none answers 0; the unit's body is read with no check (as the
+    /// leaf does) before the vehicle's is checked against the unit mask `0x3`
+    /// (`0x000badc0`), and a vehicle that fails answers 0.
+    pub fn leaf_0011ab60(m: &mut dyn GuestMemory, name: u32, unit: u32, vehicle: u32) -> Result<u32, MemFault> {
+        if vehicle == u32::MAX || unit == u32::MAX {
+            return Ok(0);
+        }
+        let body = object_body(m, unit)?;
+        if typed_body(m, vehicle, UNITS)? == 0 {
+            return Ok(0);
+        }
+        let mut seats = Vec::new();
+        collect_seats(m, vehicle, &mut seats, 0x40)?;
+        for (owner, index, seat) in seats {
+            if name != u32::MAX && name != m.u32(seat.wrapping_add(4))? {
+                continue;
+            }
+            if m.u32(body.wrapping_add(0x14))? == owner && m.u16(body.wrapping_add(0x1fc))? == index {
+                return Ok(1);
+            }
+        }
+        Ok(0)
+    }
+
     /// The seat tables of the object filter `0x00211830` (`[0x004e0350]`, the
     /// array at `+0x22c`, eight bytes an entry).
     const FILTERS: u32 = 0x004e_0350;
