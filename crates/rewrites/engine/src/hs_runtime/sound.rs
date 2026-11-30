@@ -71,6 +71,10 @@ pub async fn run(cx: &Cx, reserve: u32, call: SoundCall) -> u32 {
         .edi(call.edi)
         .args(call.stack.iter().copied())
         .reserve(reserve);
+    let guest = match call.ecx {
+        Some(ecx) => guest.ecx(ecx),
+        None => guest,
+    };
     let regs = match cx.call(guest).await {
         Ok(r) => r,
         Err(e) => panic!("hs sound builtin {:#x}: the guest call failed: {e}", call.entry),

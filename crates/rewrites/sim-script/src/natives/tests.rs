@@ -7,6 +7,7 @@ use super::*;
 use hs::vm::Cell;
 use std::collections::BTreeMap;
 
+mod calls;
 mod campaign;
 
 /// A host holding every field the bodies touch.
@@ -429,6 +430,9 @@ impl sound::SoundHost for Mock {
         Ok(match at {
             sound::START_WORD => 0xaaaa,
             sound::CLASS_SECONDS => 0.5f32.to_bits(),
+            calls::TAG_ENTRIES => 0x1000,
+            // Tag 0x1_0005's entry (`0x1000 + 5 * 16 + 8`): its data.
+            0x1058 => 0x7000,
             _ => 0,
         })
     }

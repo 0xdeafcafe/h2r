@@ -691,7 +691,8 @@ fn the_rust_builtin_bodies_match_their_lifted_evaluators() {
     for (evaluate, name) in rust_evaluators() {
         println!("{name}: {} cases match", ran.get(&evaluate).copied().unwrap_or(0));
         assert!(
-            ran.contains_key(&evaluate) || SOUND_CALLS.contains(&evaluate) || CAMPAIGN_UNCASED.contains(&evaluate),
+            ran.contains_key(&evaluate) || SOUND_CALLS.contains(&evaluate) || CAMPAIGN_UNCASED.contains(&evaluate)
+                || CALL_ONLY.contains(&evaluate),
             "{name} has no case"
         );
     }
@@ -705,6 +706,15 @@ const SOUND_CALLS: [u32; 18] = [
     0x002a_9db0, 0x002a_9e00, 0x002a_9e60, 0x002a_9ed0, 0x002a_9f30, 0x002a_9f70, 0x002a_9fe0, 0x002a_a020,
     0x002a_a060, 0x002a_a0b0, 0x002a_a0f0, 0x002a_a140, 0x002a_a180, 0x002a_a3a0, 0x002a_a3f0, 0x002a_a1c0,
     0x002a_a2c0, 0x002a_a330,
+];
+
+/// The `sim_script::natives::calls` bodies: each is one guest call (object
+/// creation, the cache predictions, the field of view, the emotion and the
+/// scenery start), which this harness's world cannot answer;
+/// `sim_script::natives::tests::calls` checks each call's registers and stack
+/// against the disassembly.
+const CALL_ONLY: [u32; 8] = [
+    0x002a_12f0, 0x002a_26c0, 0x002a_2400, 0x002a_c4b0, 0x002a_c500, 0x002a_8c20, 0x002a_3c30, 0x002a_3070,
 ];
 
 /// The `sim_script::natives::campaign` bodies that have no case yet: the
