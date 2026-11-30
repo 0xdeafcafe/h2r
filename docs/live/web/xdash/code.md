@@ -29,7 +29,7 @@ world on that plane.
 | Hint tab | a FlatSurfaces slab whose upper-left side follows the frame's stepped end; its fill ramps from 21,57,13 to 56,108,30; three Body lines that follow the highlight (`UpdateRootMeta`) | capture; data for the behaviour |
 | Heading `?` | a grid glyph (`text.ts`) 0.56 of a cap wide, in the face's stroke | capture |
 | SIGN-IN CODE | the same panel, its words changed in place: heading SIGN-IN CODE, plate CODE, the value bar `123 456  17s` or the mask `*** ***` (an asterisk a digit, as the passcode level's asterisk line), SHOW CODE and COPY CODE, the hint following the highlight (`signInCodeView`) | data for the mask and the behaviour; our words |
-| QR | the otpauth URI (`lib/qr.ts`, error correction L), dark 8,20,4 on a light 214,232,190 square with the 4-module quiet zone, 1.3 glass radii across, at the harness sphere's centre facing the main menu's eye, drawn after the orb's shells (`createOrb.ts` `QR`) | by eye (no retail QR; it must scan) |
+| QR | the otpauth URI (`lib/qr.ts`, error correction L) on a glowing plate: modules 5,35,5 (DarkPanels' front) on an EggGlow field 254,255,188 with the 4-module quiet zone, 1.3 glass radii across; round it a 0.75-module Wireframe rim 125,198,34 with a 0.25-module bevel line 243,255,107 (MenuCell's side), four 1.5-module 45-degree corner cuts, and a 3-module halo of FlatSelected's front 30,255,0 in Pulse1's alpha profile at 0.7; at the harness sphere's centre facing the main menu's eye, drawn after the orb's shells; the rim and halo lie outside the quiet zone, so the plane grows by them and a module keeps its size (`createOrb.ts` `QR`, `qrLayout`, `paintQr`) | data for the colours and the halo's profile; by eye for the sizes, the cuts and the halo's strength (no retail QR; it must scan) |
 
 Every number is in `confirmLayout.ts` and `code.ts` with its source. The
 line weight is one chamfer, 1.3 units (0.052 of the plate).
@@ -114,13 +114,16 @@ its SIGN-IN CODE row calls `openCodePanel` with its own `leave`.
 - The stills, the edge match against the capture and the browser run
   against the mock are in [the create note](../notes/2026-11-30-create-confirm.md);
   SIGN-IN CODE's stills, the QR read back and its run against the mock in
-  [the sign-in code note](../notes/2026-11-30-sign-in-code.md).
+  [the sign-in code note](../notes/2026-11-30-sign-in-code.md); the QR
+  plate's style options and its read back in
+  [the QR style note](../notes/2026-11-30-qr-style.md).
 - The panel is fitted on the 4:3 capture; at other window shapes it
   stretches as the rest of the world does.
 - The value's Body words are the data face, narrower than the capture's.
 - The orb's shells sit about 14 px right of the capture's at 1280 x 960.
-- The QR's size and colours, the seconds after the code, COPIED and the
-  SHOW CODE hint are by eye: retail shows no code. The QR covers the orb's
+- The QR's size, its plate's rim, cuts and halo strength, the seconds
+  after the code, COPIED and the SHOW CODE hint are by eye: retail shows
+  no code. Its colours are retail materials'. The QR covers the orb's
   core while it shows.
 - AUTHENTICATOR SETUP's secret in the hint tab is not built; the first
   look's QR is the setup.

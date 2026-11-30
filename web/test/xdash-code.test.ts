@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test";
 import * as THREE from "three";
 import { arriveButton, CAPTURE_ORB, captureNdc, codeValue, codeViewpoint, confirmPlane, MASKED, POD_SPHERE, PASSCODE_LEVEL, signInCodeView } from "../src/xdash/code";
 import { qrEncode } from "../src/lib/qr";
-import { QR } from "../src/xdash/createOrb";
+import { QR, qrLayout } from "../src/xdash/createOrb";
 import { measureData } from "../src/xdash/kit";
 import { buttonOutline, CONFIRM, CONFIRM_WORDS, PLATE_H } from "../src/xdash/confirmLayout";
 import { stillCamera } from "../src/xdash/createOrb";
@@ -86,11 +86,27 @@ describe("SIGN-IN CODE", () => {
   test("the QR fits the disc, its modules big enough to scan", () => {
     const uri = "otpauth://totp/h2%20live:ABCDEFGHIJKLMNO?secret=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP&issuer=h2%20live&algorithm=SHA1&digits=6&period=30";
     const q = qrEncode(uri, "L");
-    // The square inside the disc: its side is at most root 2 radii.
-    expect(QR.side).toBeLessThanOrEqual(Math.SQRT2);
+    // The plate, rim included, inside the square the disc holds: its side
+    // at most root 2 radii.
+    const { code, plate, whole } = qrLayout(q.size);
+    expect((QR.side * plate) / code).toBeLessThanOrEqual(Math.SQRT2);
     // A module of the capture's orb at 942 px tall (the glass's 58 of 415 px):
     // at least 3 px.
     const r = (CAPTURE_ORB.glass / 415) * 942;
-    expect((QR.side * r) / (q.size + 2 * QR.quiet)).toBeGreaterThan(3);
+    expect((QR.side * r) / code).toBeGreaterThan(3);
+    // The rim and halo are whole texels at 16 a module, so module edges land
+    // on texel edges.
+    for (const m of [QR.frame, QR.halo, whole - plate]) expect((m * 16) % 1).toBe(0);
+  });
+
+  test("the QR's field and modules keep a reader's contrast", () => {
+    const lum = (c: readonly number[]) => {
+      const [r, g, b] = c.map((v) => { const s = v / 255; return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; });
+      return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+    };
+    // Dark modules on a light field (some readers refuse the inverse), at
+    // least 7:1.
+    expect(lum(QR.field)).toBeGreaterThan(lum(QR.module));
+    expect((lum(QR.field) + 0.05) / (lum(QR.module) + 0.05)).toBeGreaterThan(7);
   });
 });

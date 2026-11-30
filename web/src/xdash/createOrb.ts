@@ -62,43 +62,110 @@ const RPM = 7.75;
 const STILL_T = 3;
 
 /** The QR code on the orb's disc (the account design's Q2: on the pod's
- * disc, Main_pod_backing01, flat to the camera, black modules on a light
- * square), centred on the glass the disc fills, in the glass's radii: its side with the
- * 4-module quiet zone 1.3 r (inside the square the glass holds, 1.41 r, and
- * clear of the panel's header to its left) [by-eye] (no retail QR; it must scan from a phone, slice 11's note). The
- * light square 214,232,190 and the modules 8,20,4 [by-eye] (the glass's
- * green, dark and light enough for a phone's reader). */
-export const QR = { side: 1.3, light: [214, 232, 190], dark: [8, 20, 4], quiet: 4 } as const;
+ * disc, Main_pod_backing01, flat to the camera), on a glowing plate: the
+ * owner's pick, option B of the QR style sheet (docs/live/web/xdash/code.md,
+ * "SIGN-IN CODE").
+ *
+ * Centred on the glass the disc fills, in the glass's radii: the code with
+ * its 4-module quiet zone 1.3 r across (inside the square the glass holds,
+ * 1.41 r, and clear of the panel's header to its left) [by-eye] (no retail
+ * QR; it must scan from a phone, slice 11's note). The plate's rim and the
+ * halo lie outside the quiet zone, so a module keeps that size.
+ *
+ * In modules: `frame` the rim round the quiet zone, `bevel` its bright outer
+ * line, `cut` the plate's four 45-degree corner cuts (the field's 0.6 of
+ * it), `halo` the glow outside the plate [by-eye]. Colours:
+ * - `field` 254,255,188, EggGlow [data] (materials_retail.inl:164);
+ * - `module` 5,35,5, DarkPanels' front [data] (falloff.ts darkPanels);
+ * - `rim` 125,198,34, Wireframe [data] (materials_retail.inl:118);
+ * - `bevel` 243,255,107, MenuCell's side [data] (falloff.ts menuCell);
+ * - `glow` 30,255,0, FlatSelected's front [data] (falloff.ts flatSelected),
+ *   its alpha Pulse1's profile from its peak at the plate's edge [data]
+ *   (PULSE1_ALPHA) times `glowK` [by-eye].
+ * Field against modules 16.2:1 [derived] (WCAG relative luminance). */
+export const QR = {
+  side: 1.3, quiet: 4,
+  frame: 0.75, bevel: 0.25, cut: 1.5, halo: 3,
+  field: [254, 255, 188], module: [5, 35, 5], rim: [125, 198, 34], bevelRgb: [243, 255, 107], glow: [30, 255, 0], glowK: 0.7,
+} as const;
 
-const QR_TEXELS = 8;
+/** Texels a module: 16, so the rim (0.75) and halo (3) are whole texels and
+ * every module's edges land on texel edges [derived]. */
+const QR_TEXELS = 16;
+
+/** The QR picture's sizes in modules for a code `size` modules across:
+ * `code` the code and quiet zone (the 1.3 r square), `plate` with the rim,
+ * `whole` with the halo. */
+export function qrLayout(size: number): { code: number; plate: number; whole: number } {
+  const code = size + 2 * QR.quiet;
+  const plate = code + 2 * QR.frame;
+  return { code, plate, whole: plate + 2 * QR.halo };
+}
 
 const QR_FRAG = /* glsl */ `
   uniform sampler2D map;
   uniform float fade;
   varying vec2 vUv;
-  void main() { gl_FragColor = vec4(texture2D(map, vUv).rgb, fade); }
+  void main() { vec4 t = texture2D(map, vUv); gl_FragColor = vec4(t.rgb, t.a * fade); }
 `;
 
-/** The QR of `text` painted on a canvas, `QR_TEXELS` texels a module (so
- * the picture's filtering keeps every module one width), quiet zone
- * included. Error correction L: a screen shows it undamaged, and L's fewer
- * modules are each larger (a 15-letter gamertag's URI is version 6, 41
- * modules, against M's version 8, 49) [derived]. */
-export function paintQr(text: string): HTMLCanvasElement | null {
+/** Pulse1's alpha (0..1) at `d` of the way out from its peak to its edge. */
+function pulseOut(d: number): number {
+  const f = Math.min(1, Math.max(0, d)) * 8, k = Math.min(7, Math.floor(f));
+  const a = PULSE1_ALPHA[8 - k]!, b = PULSE1_ALPHA[7 - k]!;
+  return (a + (b - a) * (f - k)) / 255;
+}
+
+/** A square of side `s` at (`x`, `y`) with its four corners cut by `c`. */
+function cutSquare(g: CanvasRenderingContext2D, x: number, y: number, s: number, c: number): void {
+  g.beginPath();
+  g.moveTo(x + c, y); g.lineTo(x + s - c, y); g.lineTo(x + s, y + c);
+  g.lineTo(x + s, y + s - c); g.lineTo(x + s - c, y + s); g.lineTo(x + c, y + s);
+  g.lineTo(x, y + s - c); g.lineTo(x, y + c); g.closePath();
+}
+
+const rgba = (c: readonly number[], a = 1): string => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
+
+/** The QR of `text` on its plate, painted on a canvas `QR_TEXELS` texels a
+ * module: the halo, the plate's rim and bevel, the field, the modules.
+ * Transparent outside the halo. Error correction L: a screen shows it
+ * undamaged, and L's fewer modules are each larger (a 15-letter gamertag's
+ * URI is version 6, 41 modules, against M's version 8, 49) [derived]. */
+export function paintQr(text: string): { canvas: HTMLCanvasElement; size: number } | null {
   if (typeof document === "undefined") return null;
   let q;
   try { q = qrEncode(text, "L"); } catch { return null; }
-  const n = q.size + 2 * QR.quiet;
+  const { plate, whole } = qrLayout(q.size);
   const c = document.createElement("canvas");
-  c.width = c.height = n * QR_TEXELS;
+  c.width = c.height = whole * QR_TEXELS;
   const g = c.getContext("2d");
   if (!g) return null;
-  g.fillStyle = `rgb(${QR.light.join(",")})`;
   g.scale(QR_TEXELS, QR_TEXELS);
-  g.fillRect(0, 0, n, n);
-  g.fillStyle = `rgb(${QR.dark.join(",")})`;
-  q.modules.forEach((row, y) => row.forEach((on, x) => { if (on) g.fillRect(x + QR.quiet, y + QR.quiet, 1, 1); }));
-  return c;
+  const o = QR.halo;
+  // The halo: rings out from the plate's edge, each Pulse1's alpha there.
+  const RINGS = 24, w = QR.halo / RINGS;
+  g.lineWidth = w * 1.05;
+  for (let i = 0; i < RINGS; i++) {
+    const d = (i + 0.5) / RINGS, e = d * QR.halo;
+    cutSquare(g, o - e, o - e, plate + 2 * e, QR.cut);
+    g.strokeStyle = rgba(QR.glow, pulseOut(d) * QR.glowK);
+    g.stroke();
+  }
+  // The plate: the rim, its bevel line, the field inside the rim.
+  cutSquare(g, o, o, plate, QR.cut);
+  g.fillStyle = rgba(QR.rim);
+  g.fill();
+  g.lineWidth = QR.bevel;
+  g.strokeStyle = rgba(QR.bevelRgb);
+  cutSquare(g, o + QR.bevel / 2, o + QR.bevel / 2, plate - QR.bevel, QR.cut);
+  g.stroke();
+  const f = o + QR.frame;
+  cutSquare(g, f, f, plate - 2 * QR.frame, QR.cut * 0.6);
+  g.fillStyle = rgba(QR.field);
+  g.fill();
+  g.fillStyle = rgba(QR.module);
+  q.modules.forEach((row, y) => row.forEach((on, x) => { if (on) g.fillRect(x + f + QR.quiet, y + f + QR.quiet, 1, 1); }));
+  return { canvas: c, size: q.size };
 }
 
 /** The main menu nodes the orb keeps [data] (layout.ts): the ball and the
@@ -304,9 +371,13 @@ export function createCreateOrb(order: number): CreateOrb {
       if (text === qrText) return;
       qrText = text;
       (qrMat.uniforms.map!.value as THREE.Texture | null)?.dispose();
-      const c = text ? paintQr(text) : null;
-      if (!c) { qrMat.uniforms.map!.value = null; qrMesh.visible = false; return; }
-      const t = new THREE.CanvasTexture(c);
+      const p = text ? paintQr(text) : null;
+      if (!p) { qrMat.uniforms.map!.value = null; qrMesh.visible = false; return; }
+      // The plane holds the code and quiet zone at 1.3 r; grown by the rim
+      // and halo, so a module keeps its size.
+      const { code, whole } = qrLayout(p.size);
+      qrMesh.scale.setScalar(whole / code);
+      const t = new THREE.CanvasTexture(p.canvas);
       t.anisotropy = 4;
       t.colorSpace = THREE.NoColorSpace;
       qrMat.uniforms.map!.value = t;
