@@ -426,10 +426,10 @@ export function Home(props: { where: Accessor<Where> }) {
   function pickOnTv() {
     const r = room(), id = menuFor(!!identity.me())[tvSel];
     if (!r || !id) return;
-    if (id === "escape") { drive(false); return; }
     keepMenu(id);
     r.into("tv");
-    later(TV_GLIDE, () => { if (!gone) navigate(`/dash/${id}`); });
+    // PLAY MORE (escape, from the couch) goes in to the site's main menu; the rest to their screens.
+    later(TV_GLIDE, () => { if (!gone) navigate(id === "escape" ? "/" : `/dash/${id}`); });
   }
   const nav = listNav({
     items,

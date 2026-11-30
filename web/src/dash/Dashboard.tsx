@@ -200,6 +200,9 @@ export default function Dashboard() {
   const cameFrom = lastScreen;
   const boot = !booted && !params.section && !crossing();
   if (!booted) { booted = true; if (!kept) setMenuId(menuId()); }
+  // The room's TV may have moved the menu since this module loaded (its
+  // keys keep the place too, and PLAY MORE comes in on escape): take it up.
+  { const now = keptMenu(); if (now && now !== menuId()) { menuTouched = true; setMenuIdNow(now); } }
   let timer: ReturnType<typeof setTimeout> | undefined;
   function go(href: string, d: "deeper" | "back", replace = false) {
     setDir(d);

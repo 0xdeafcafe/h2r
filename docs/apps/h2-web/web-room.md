@@ -84,7 +84,8 @@ the disc's title and the progress.
 `actFor` holds that table. Using the dashboard (`drive` in `Home.tsx`,
 `Room.drive`) takes the camera to the TV's close-up; up and down move the
 TV's menu (`Room.menuMove`), A or Enter glides into the glass and opens the
-item on the site (`/dash/<item>`), ESCAPE or B gives the room back. `room.ts` raycasts the pointer against the
+item on the site (`/dash/<item>`; PLAY MORE, the TV's escape, glides in to
+the site's main menu), Escape or B gives the room back. `room.ts` raycasts the pointer against the
 console's parts, the case, the screen and the room's click targets, and
 reports `act`; `Home.tsx` runs the same functions its buttons run ("Open your
 Halo 2 ISO", "Continue with ...", "Open the editor"). The lamp and both links
