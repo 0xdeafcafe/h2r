@@ -10,7 +10,8 @@
 //! [`RUN_GAP`] after the last one starts a new run, as does a search of
 //! another hopper.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use timeline::host_clock::Instant;
 
 pub use live_proto::hopper::clankers::{ClankerHopper, ClankerHoppers};
 

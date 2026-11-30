@@ -28,7 +28,7 @@ use runtime::{
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::Instant;
+use timeline::host_clock::Instant;
 
 pub(crate) mod animation;
 mod body;

@@ -6,7 +6,7 @@ use crate::host_lobby::SquadId;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::sync::{Arc, atomic::Ordering};
-use std::time::Instant;
+use timeline::host_clock::Instant;
 
 #[derive(Serialize, Deserialize)]
 struct Playing {

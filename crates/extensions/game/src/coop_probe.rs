@@ -51,7 +51,8 @@ use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use std::time::UNIX_EPOCH;
+use timeline::host_clock::Instant;
 
 use guest_layout::points::{self, Point};
 use hooks::{Call, Flow};
@@ -640,7 +641,7 @@ struct HashLog {
 impl HashLog {
     fn open(dir: &Path, role: &str, header: &[String]) -> std::io::Result<HashLog> {
         std::fs::create_dir_all(dir)?;
-        let secs = SystemTime::now()
+        let secs = timeline::host_clock::system_now()
             .duration_since(UNIX_EPOCH)
             .map_or(0, |d| d.as_secs());
         let path = dir.join(format!("{secs}-{}-{role}.hashes", std::process::id()));

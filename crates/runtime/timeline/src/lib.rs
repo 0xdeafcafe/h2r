@@ -349,7 +349,7 @@ mod clock {
 #[cfg(not(any(target_vendor = "apple", all(target_arch = "wasm32", target_os = "unknown"))))]
 mod clock {
     use std::sync::OnceLock;
-    use std::time::Instant;
+    use crate::host_clock::Instant;
 
     #[inline]
     pub(super) fn now_ns() -> u64 {
@@ -1048,9 +1048,9 @@ mod tests {
             assert!(t >= last, "{t} after {last}");
             last = t;
         }
-        let (i0, n0) = (std::time::Instant::now(), now_ns());
+        let (i0, n0) = (crate::host_clock::Instant::now(), now_ns());
         std::thread::sleep(std::time::Duration::from_millis(50));
-        let (n1, i1) = (now_ns(), std::time::Instant::now());
+        let (n1, i1) = (now_ns(), crate::host_clock::Instant::now());
         let clock = (n1 - n0) as f64;
         let instant = (i1 - i0).as_nanos() as f64;
         assert!(clock <= instant + 100.0, "{clock} ns inside {instant} ns");
@@ -1062,11 +1062,11 @@ mod tests {
     #[ignore = "benchmark"]
     fn now_ns_cost() {
         let n = 10_000_000u64;
-        let e = std::time::Instant::now();
+        let e = crate::host_clock::Instant::now();
         let time = |f: &dyn Fn() -> u64| {
             (0..5)
                 .map(|_| {
-                    let s = std::time::Instant::now();
+                    let s = crate::host_clock::Instant::now();
                     let mut acc = 0u64;
                     for _ in 0..n {
                         acc = acc.wrapping_add(f());

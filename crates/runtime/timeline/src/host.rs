@@ -14,7 +14,7 @@
 //! clock reads per timed call and three relaxed atomic adds.
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::time::Instant;
+use crate::host_clock::Instant;
 
 static ON: AtomicBool = AtomicBool::new(false);
 

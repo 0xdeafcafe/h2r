@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { discImage, functionImports, menuSceneRequested, outcomeName, parseStep, runnable, ticksText } from "../src/liftedRun";
+import { discImage, functionImports, functionTable, menuSceneRequested, outcomeName, parseStep, runnable, ticksText } from "../src/liftedRun";
 import type { DiscReport, MapReport } from "../src/report";
 
 const map = (name: string): MapReport => ({ path: `/maps/${name}`, bytes: 1, name, kind: "", scenario: "", tags: 1, groups: [] });
@@ -50,4 +50,14 @@ test("the function imports keep their order and leave the memory out", () => {
       { module: "h2", name: "memory", kind: "memory" },
     ]),
   ).toEqual(["h2abi_v1_read", "h2abi_v1_write"]);
+});
+
+test("the runtime's function table is the linker's export, else the table that isn't the externref one", () => {
+  class Table {}
+  const isTable = (v: unknown) => v instanceof Table;
+  const funcs = new Table();
+  const refs = new Table();
+  expect(functionTable({ memory: {}, __wbindgen_externrefs: refs, __indirect_function_table: funcs }, isTable)).toBe(funcs);
+  expect(functionTable({ __wbindgen_externrefs: refs, __wbindgen_export_2: funcs }, isTable)).toBe(funcs);
+  expect(functionTable({ memory: {}, h2rt_step: () => 0 }, isTable)).toBeUndefined();
 });

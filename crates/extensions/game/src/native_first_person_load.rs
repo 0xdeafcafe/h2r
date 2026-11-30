@@ -100,6 +100,20 @@ impl MapState {
     }
 }
 
+/// The loader's last line, when it ends.
+struct Summary {
+    name: String,
+    loaded: u32,
+    refused: u32,
+}
+
+impl Drop for Summary {
+    fn drop(&mut self) {
+        let Self { name, loaded, refused } = self;
+        logging::warn!(target: "native_first_person", "{name}: {loaded} models native, {refused} left out");
+    }
+}
+
 /// Starts this map generation's loader. The shared state owns the request
 /// sender, so the worker holds only a weak reference to it.
 pub fn spawn_worker(
@@ -114,27 +128,31 @@ pub fn spawn_worker(
     let (tx, rx) = mpsc::channel::<u32>();
     let lifetime = Arc::new(());
     let worker = ModelWorker { sender: tx, lifetime: Arc::downgrade(&lifetime) };
-    background::spawn("native-first-person load", move || {
-        let _lifetime = lifetime;
-        let name = set.map.clone();
-        let worker_generation = set.generation;
-        let current = || {
-            map_generation == render_bridge::native_map_work::generation()
-                && state.upgrade().is_some_and(|state| {
-                    state.lock().unwrap_or_else(|e| e.into_inner()).as_ref()
-                        .is_some_and(|state| state.generation == worker_generation)
-                })
-        };
-        let (mut loaded, mut refused) = (0u32, 0u32);
-        while let Ok(first) = rx.recv() {
-            let Some(_load) = native_map::begin_load(timeline::setup::Stage::Objects, current) else {
-                return;
+    let name = set.map.clone();
+    let worker_generation = set.generation;
+    let watched = state.clone();
+    let current = move || {
+        map_generation == render_bridge::native_map_work::generation()
+            && watched.upgrade().is_some_and(|state| {
+                state.lock().unwrap_or_else(|e| e.into_inner()).as_ref()
+                    .is_some_and(|state| state.generation == worker_generation)
+            })
+    };
+    let mut summary = Summary { name: name.clone(), loaded: 0, refused: 0 };
+    // Each batch is the first model asked for and every other already
+    // waiting; a `Stop` ends the loader (and its summary line).
+    background::serve("native-first-person load", rx, move |batch| {
+        let _lifetime = &lifetime;
+        let Summary { loaded, refused, .. } = &mut summary;
+        {
+            let Some(_load) = native_map::begin_load(timeline::setup::Stage::Objects, &current) else {
+                return background::Flow::Stop;
             };
-            let Some(models) = models.upgrade() else { return };
+            let Some(models) = models.upgrade() else { return background::Flow::Stop };
             let _timer = timeline::setup::Stage::Objects.worker();
             let _scope = mem_watch::scope("native.first_person.load");
             if models.retire.get().is_none() {
-                let Ok(retire) = native_map::retire_queue() else { return };
+                let Ok(retire) = native_map::retire_queue() else { return background::Flow::Stop };
                 let _ = models.retire.set(retire);
             }
             // Use one map and decoded image cache for queued models. Both
@@ -143,7 +161,7 @@ pub fn spawn_worker(
                 Ok(opened) => opened,
                 Err(e) => {
                     logging::warn!(target: "native_first_person", "{name}: map not opened ({e}); first person not drawn");
-                    return;
+                    return background::Flow::Stop;
                 }
             };
             let mut uploads = models.uploads.lock().unwrap_or_else(|e| e.into_inner());
@@ -151,9 +169,9 @@ pub fn spawn_worker(
             models.lit.lock().unwrap_or_else(|e| e.into_inner())
                 .get_or_insert_with(|| uploads.empty_with_layout());
             let mut asked = HashSet::new();
-            for definition in std::iter::once(first).chain(rx.try_iter()) {
+            for definition in batch {
                 if !current() {
-                    return;
+                    return background::Flow::Stop;
                 }
                 // A model asked for again is a live edit's reload
                 // (docs/editor/realtime-edits.md, "The native refresh"): the
@@ -201,21 +219,21 @@ pub fn spawn_worker(
                         }
                         {
                             let mut lit = models.lit.lock().unwrap_or_else(|e| e.into_inner());
-                            let Some(lit) = lit.as_mut() else { return };
+                            let Some(lit) = lit.as_mut() else { return background::Flow::Stop };
                             if !uploads.move_model_into(definition, lit) {
-                                return;
+                                return background::Flow::Stop;
                             }
                         }
                         {
-                            let Some(state) = state.upgrade() else { return };
+                            let Some(state) = state.upgrade() else { return background::Flow::Stop };
                             let mut st = state.lock().unwrap_or_else(|e| e.into_inner());
                             let Some(current) = st.as_mut().filter(|s| {
                                 s.generation == set.generation && s.map_generation == render_bridge::native_map_work::generation()
-                            }) else { return };
+                            }) else { return background::Flow::Stop };
                             models.failed.lock().unwrap_or_else(|e| e.into_inner()).remove(&definition);
                             current.next = Some((timeline::frames(), Arc::clone(&set)));
                         }
-                        loaded += 1;
+                        *loaded += 1;
                         if hooks::native_verbose() {
                             logging::warn!(
                                 target: "native_first_person", "{name}: mode {definition:#010x}: {part_count} lit parts, {nodes} nodes ({loaded} models native, {refused} left out)"
@@ -224,7 +242,7 @@ pub fn spawn_worker(
                     }
                     Err(why) => {
                         models.failed.lock().unwrap_or_else(|e| e.into_inner()).insert(definition, why.to_string());
-                        refused += 1;
+                        *refused += 1;
                         if hooks::native_verbose() {
                             logging::warn!(target: "native_first_person", "{name}: definition {definition:#010x} left out ({why})");
                         }
@@ -232,7 +250,7 @@ pub fn spawn_worker(
                 }
             }
         }
-        logging::warn!(target: "native_first_person", "{name}: {loaded} models native, {refused} left out");
+        background::Flow::Continue
     }).ok()?;
     Some(worker)
 }

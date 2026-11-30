@@ -36,7 +36,7 @@ use super::start_point_state::{self as arena, ExtRecords, Global};
 use super::{SeekProgress, Session, State, forge_film};
 use agent_proto::theater as api;
 use guest_layout::GuestMemory;
-use std::time::Instant;
+use timeline::host_clock::Instant;
 
 /// Film ticks between entries.
 pub(super) const INTERVAL: u64 = 150;

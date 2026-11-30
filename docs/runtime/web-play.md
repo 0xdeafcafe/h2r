@@ -16,7 +16,7 @@ visitor’s machine. The room behind the menu loads its own files from `web/halo
 | Report, over Home | `web/halo2/src/DiscReport.tsx` | Disc check results, the XBE's certificate, sections and XDK libraries, each map, and a tag browser |
 | Loading, over Home | `web/halo2/src/Loading.tsx`, `loading.css` | Play with `?boot=scene` on the address: the boot load, each stage with its count and what it read last, then the summary of what loaded |
 | The main menu's scene, over the page | `web/halo2/src/MenuScene.tsx`, `menuScene.css` | Once the boot load finishes: the main menu's BSP from the disc, drawn on WebGPU with a slow orbit; Esc returns ([web-scene.md](web-scene.md)) |
-| The lifted game, over Home | `web/halo2/src/LiftedGame.tsx`, `liftedGame.css` | Play, for a disc image: the visitor's `default.xbe` lifted in the tab and stepped on the web runtime, with the worker's log and how far the boot got; nothing is drawn ([web-runtime.md](web-runtime.md), "In the page") |
+| The lifted game, over the page | `web/halo2/src/LiftedGame.tsx`, `liftedGame.css` | Play, for a disc image: the visitor's `default.xbe` lifted in the tab, stepped on the web runtime and drawn full screen by the native game's renderer on WebGPU, with the worker's log and how far the boot got in a panel over it; without WebGPU it runs undrawn and says so; Esc or Back returns ([web-runtime.md](web-runtime.md), "In the page") |
 
 ## The room
 
@@ -166,11 +166,12 @@ cd web && H2_PLAY_BASE=/ bun run build:halo2
 
 Every URL the page makes goes through `import.meta.env.BASE_URL`: the Basis
 transcoder (`room.ts`), the scene module's glue (`MenuScene.tsx`), the
+web runtime's glue (`LiftedGame.tsx`), the
 Editor entry (`Home.tsx`) and the lite editor's way back
 (`editor/Editor.tsx`). The public files a heavy-file rule can pick (the
 room's files in `room.ts` and `dashboard.ts`, `h2-web.wasm` in `disc.ts`,
 the scene's `play-web_bg.wasm` in `MenuScene.tsx`, the lifted game's
-modules in `LiftedGame.tsx`) go through `siteFile`/`siteUrl` in
+`web_runtime_bg.wasm` and `lift_web.wasm` in `LiftedGame.tsx`) go through `siteFile`/`siteUrl` in
 `web/halo2/src/siteBlobs.ts`, which adds the base and, on live.forbes.red, swaps
 the path for its blob's ("Heavy files").
 

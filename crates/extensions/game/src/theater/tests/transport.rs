@@ -1,5 +1,6 @@
 use super::*;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use timeline::host_clock::Instant;
 
 #[test]
 fn five_taps_make_one_seek_to_the_combined_target() {

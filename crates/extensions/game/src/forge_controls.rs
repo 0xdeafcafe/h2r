@@ -16,8 +16,9 @@ use input::{
 use std::{
     collections::VecDeque,
     sync::{LazyLock, Mutex, MutexGuard},
-    time::Instant,
+    
 };
+use timeline::host_clock::Instant;
 
 pub mod bindings;
 mod render;

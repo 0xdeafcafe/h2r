@@ -7,8 +7,9 @@ use runtime::{CpuAbi, Dispatch, ExecCtx, Guest, Runner, Runtime};
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::Path,
-    time::Instant,
+    
 };
+use timeline::host_clock::Instant;
 const A: u32 = 0x400000;
 const DATA: u32 = 0x108000;
 const STACK: u32 = 0x109000;
@@ -1251,7 +1252,8 @@ fn cold_accesses_by_cause() {
 /// the host gives up after its own timeout.
 #[test]
 fn held_gate_gives_way_to_a_waiting_memory_guard() {
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
+    use timeline::host_clock::Instant;
     const FLAGS: u32 = DATA + 0x800;
     const BIG: u32 = 0x4000_0000;
     const CHUNK: u32 = 0x20_0000;
@@ -1642,7 +1644,8 @@ fn inline_accesses_match_the_helper_path_at_every_width_and_edge() {
 #[test]
 fn a_new_hold_marks_the_page_the_last_hold_dirtied() {
     use runtime::watch::CONTIGUOUS_BASE;
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
+    use timeline::host_clock::Instant;
     const FLAGS: u32 = DATA;
     const PAGE: u32 = 0x120000;
     const PAGE_PHYS: u32 = 0x8000;

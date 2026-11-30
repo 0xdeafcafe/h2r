@@ -19,7 +19,8 @@ pub mod model;
 pub mod sources;
 
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use timeline::host_clock::Instant;
 
 use serde_json::Value;
 

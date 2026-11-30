@@ -10,7 +10,7 @@ use hooks::points;
 use std::net::{Ipv4Addr, SocketAddrV4, UdpSocket};
 use sim_bench::metrics::SetupStage;
 use std::sync::Arc;
-use std::time::Instant;
+use timeline::host_clock::Instant;
 
 pub const GUEST_CALLS: &[u32] = &[points::GAME_TICK.base];
 

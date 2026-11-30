@@ -16,8 +16,9 @@ use std::{
         Arc, Mutex, MutexGuard, Weak,
         atomic::{AtomicBool, Ordering},
     },
-    time::{Duration, Instant, SystemTime},
+    time::{Duration, SystemTime},
 };
+use timeline::host_clock::Instant;
 
 #[path = "host_format.rs"]
 mod format;

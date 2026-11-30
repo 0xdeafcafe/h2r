@@ -9,7 +9,8 @@
 //! lists, materials and carried ops. Nothing is extrapolated and nothing
 //! is blended at `alpha >= 1`: [`Plan::Newest`] is `B`'s own values.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use timeline::host_clock::Instant;
 
 use serde::Serialize;
 

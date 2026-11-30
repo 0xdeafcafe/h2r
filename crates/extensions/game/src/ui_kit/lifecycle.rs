@@ -162,15 +162,15 @@ pub fn hands_down(since: std::time::Duration) -> bool {
 /// is told once ([`closing_since`] keeps the first), and forgotten when
 /// it is freed ([`forget_closing`]) or when the list grows past what any
 /// stack holds.
-static CLOSING: Mutex<Vec<(u32, std::time::Instant)>> = Mutex::new(Vec::new());
+static CLOSING: Mutex<Vec<(u32, timeline::host_clock::Instant)>> = Mutex::new(Vec::new());
 const CLOSING_KEPT: usize = 16;
 
-fn closing() -> std::sync::MutexGuard<'static, Vec<(u32, std::time::Instant)>> {
+fn closing() -> std::sync::MutexGuard<'static, Vec<(u32, timeline::host_clock::Instant)>> {
     CLOSING.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 /// `screen` started closing at `at` (kept: the first time counts).
-pub fn started_closing(screen: u32, at: std::time::Instant) {
+pub fn started_closing(screen: u32, at: timeline::host_clock::Instant) {
     let mut v = closing();
     if v.iter().any(|(s, _)| *s == screen) {
         return;
@@ -184,7 +184,7 @@ pub fn started_closing(screen: u32, at: std::time::Instant) {
 /// How long ago `screen` started closing, as of `now`; `None` when it was
 /// never seen closing (its close came from the game itself, not through
 /// us: it counts from its first press seen closing).
-pub fn closing_since(screen: u32, now: std::time::Instant) -> Option<std::time::Duration> {
+pub fn closing_since(screen: u32, now: timeline::host_clock::Instant) -> Option<std::time::Duration> {
     closing()
         .iter()
         .find(|(s, _)| *s == screen)
@@ -245,7 +245,7 @@ fn beneath_for(
 pub fn while_closing(
     m: &dyn guest_layout::memory::GuestMemory,
     screen: u32,
-    now: std::time::Instant,
+    now: timeline::host_clock::Instant,
     controller: u32,
 ) -> Result<Option<Option<u32>>, MemFault> {
     if m.u8(screen + SCREEN_STATE)? & STATE_OUT == 0 {
@@ -431,7 +431,8 @@ mod tests {
     /// A closing dialog over Game Setup, with focus in a controller-specific child.
     #[test]
     fn a_closing_dialog_only_forwards_to_the_next_active_widgets() {
-        use std::time::{Duration, Instant};
+        use std::time::Duration;
+        use timeline::host_clock::Instant;
         let mut m = guest_layout::testing::FakeGuest::new();
         let (dialog, setup, item) = (0x8100_0000, 0x8101_0000, 0x8102_0000);
         let slot = crate::ui_watch::SHARED;

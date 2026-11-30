@@ -28,8 +28,9 @@ use std::{
         mpsc::{Receiver, SyncSender, sync_channel},
     },
     thread,
-    time::{Duration, Instant},
+    time::Duration,
 };
+use timeline::host_clock::Instant;
 use tungstenite::{
     Message, WebSocket, accept_hdr_with_config,
     handshake::server::{ErrorResponse, Request, Response},

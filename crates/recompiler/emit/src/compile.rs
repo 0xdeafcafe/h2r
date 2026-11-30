@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::Instant;
+use timeline::host_clock::Instant;
 
 use crate::fnv64;
 use crate::output::{self, Temporary};
@@ -822,7 +822,7 @@ pub struct Prune {
 /// and links its own hard links (or copies) of the objects, not the cache
 /// entries, so deleting an entry only costs a recompile later.
 pub fn prune_obj_cache(dir: &Path, max_bytes: u64, keep: &HashSet<PathBuf>) -> Result<Prune, Error> {
-    let now = std::time::SystemTime::now();
+    let now = timeline::host_clock::system_now();
     let mut objs = Vec::new();
     let mut p = Prune::default();
     for e in std::fs::read_dir(dir).map_err(|e| err(format!("{}: {e}", dir.display())))?.flatten() {
@@ -906,7 +906,7 @@ fn pin_object(obj: &Path, pin: &Path) -> std::io::Result<()> {
 /// Set a file's modification time to now, so pruning by modification time
 /// drops the least recently used.
 fn touch(path: &Path) -> std::io::Result<()> {
-    std::fs::File::options().append(true).open(path)?.set_modified(std::time::SystemTime::now())
+    std::fs::File::options().append(true).open(path)?.set_modified(timeline::host_clock::system_now())
 }
 
 /// The member names of the static library `lib`, from `ar -t`.
@@ -1863,11 +1863,11 @@ mod tests {
 
     #[test]
     fn pruning_drops_least_recently_used_and_spares_the_current_build() {
-        use std::time::{Duration, SystemTime};
+        use std::time::Duration;
         let dir = std::env::temp_dir().join(format!("h2-prune-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        let t0 = SystemTime::now() - Duration::from_secs(10_000);
+        let t0 = timeline::host_clock::system_now() - Duration::from_secs(10_000);
         let make = |name: &str, len: usize, age: u64| {
             let p = dir.join(name);
             std::fs::write(&p, vec![0u8; len]).unwrap();
@@ -1894,11 +1894,11 @@ mod tests {
 
     #[test]
     fn pruning_evicts_oldest_first() {
-        use std::time::{Duration, SystemTime};
+        use std::time::Duration;
         let dir = std::env::temp_dir().join(format!("h2-prune-lru-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        let t0 = SystemTime::now() - Duration::from_secs(10_000);
+        let t0 = timeline::host_clock::system_now() - Duration::from_secs(10_000);
         let make = |name: &str, len: usize, age: u64| {
             let p = dir.join(name);
             std::fs::write(&p, vec![0u8; len]).unwrap();
@@ -2476,7 +2476,7 @@ mod tests {
         let cache = dir.join("cache");
         let a = build_in(&src, &dir.join("a"), &cache, Arch::host(), 1, &cc).unwrap();
         assert_eq!((a.compiled, a.reused), (1, 0));
-        let old = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+        let old = timeline::host_clock::system_now() - std::time::Duration::from_secs(3600);
         std::fs::File::options().append(true).open(&a.cache_objects[0]).unwrap().set_modified(old).unwrap();
         let b = build_in(&src, &dir.join("b"), &cache, Arch::host(), 1, &cc).unwrap();
         assert_eq!((b.compiled, b.reused), (0, 1));

@@ -5,8 +5,11 @@
 
 import type { Opened } from "./disc";
 
-/** The two modules scripts/game-web.sh builds into web/halo2/public/game/. */
-export const RUNTIME_MODULE = "game/web_runtime.wasm";
+/** What scripts/game-web.sh builds into web/halo2/public/game/: the web runtime's wasm-bindgen glue
+ * (`--target web`, a static asset the worker imports), its module (a blob on live.forbes.red,
+ * siteBlobs.ts) and the lifter, a plain module. */
+export const RUNTIME_GLUE = "game/web_runtime.js";
+export const RUNTIME_MODULE = "game/web_runtime_bg.wasm";
 export const LIFTER_MODULE = "game/lift_web.wasm";
 
 /** `?boot=scene` on the page's address: Play runs the boot load and the main menu's scene
@@ -15,19 +18,38 @@ export function menuSceneRequested(search: string): boolean {
   return new URLSearchParams(search).get("boot") === "scene";
 }
 
-/** The page to the worker. `liftCache: false` lifts even when this browser kept the module (liftCache.ts).
+/** The page to the worker. `runtime` is the glue's URL, `runtimeWasm` its module's when it isn't
+ * beside the glue (a blob). `liftCache: false` lifts even when this browser kept the module (liftCache.ts).
  * `lifterSha256` is the lifter's hash when the deploy's manifest names it (siteBlobs.ts), so the cache's
- * name needs no hash of its bytes. */
-export type GameRequest = { op: "start"; disc: File; runtime: string; lifter: string; lifterSha256?: string; options: string; liftCache?: boolean };
+ * name needs no hash of its bytes. `canvas`, when the page has WebGPU, is what the game draws on, at
+ * `width` by `height` device pixels, with the Graphics rows `render` (`field=value`, the runtime's
+ * `h2rt_gpu`); `size` follows the canvas's box. */
+export type GameRequest =
+  | {
+      op: "start";
+      disc: File;
+      runtime: string;
+      runtimeWasm?: string;
+      lifter: string;
+      lifterSha256?: string;
+      options: string;
+      liftCache?: boolean;
+      canvas?: OffscreenCanvas;
+      render?: string;
+      width: number;
+      height: number;
+    }
+  | { op: "size"; width: number; height: number };
 
 /** `?nocache` on the page's address: lift again rather than take the module this browser kept. */
 export function liftCacheWanted(search: string): boolean {
   return !new URLSearchParams(search).has("nocache");
 }
 
-/** The worker to the page: a log line, a step, or the end. */
+/** The worker to the page: a log line, whether the canvas draws (the adapter, or why not), a step, or the end. */
 export type GameReply =
   | { kind: "log"; text: string }
+  | { kind: "canvas"; drawing: boolean; text: string }
   | { kind: "step"; step: number; code: number; report: string }
   | { kind: "end"; code: number; report: string }
   | { kind: "error"; message: string };
@@ -78,4 +100,12 @@ export function discImage(o: Pick<Opened, "report" | "where" | "file">): File | 
  * `wasmgen_abi::IMPORTS` slots `h2rt_imports()` answers in the same order. */
 export function functionImports(imports: readonly { module: string; name: string; kind: string }[]): string[] {
   return imports.filter((i) => i.kind === "function").map((i) => i.name);
+}
+
+/** The runtime's function table among its exports: `__indirect_function_table` (the linker's
+ * `--export-table`), else the first other table that isn't wasm-bindgen's externref table. */
+export function functionTable(exports: Record<string, unknown>, isTable: (v: unknown) => boolean): unknown {
+  if (isTable(exports.__indirect_function_table)) return exports.__indirect_function_table;
+  const name = Object.keys(exports).find((k) => isTable(exports[k]) && !k.includes("externref"));
+  return name === undefined ? undefined : exports[name];
 }

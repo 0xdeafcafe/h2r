@@ -51,7 +51,7 @@ mod wall {
 #[cfg(not(target_os = "linux"))]
 mod wall {
     use std::time::Duration;
-    pub(super) use std::time::Instant;
+    pub(super) use timeline::host_clock::Instant;
 
     pub(super) fn now() -> Instant {
         Instant::now()
@@ -68,7 +68,7 @@ mod wall {
 
     #[cfg(not(unix))]
     pub(super) fn clock_offset(_now: Instant) -> Duration {
-        std::time::SystemTime::now()
+        timeline::host_clock::system_now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default()
     }

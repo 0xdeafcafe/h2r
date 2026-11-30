@@ -55,9 +55,9 @@ export const SOUND = {
      * (mean dBFS: -31, -19, -22, -17) so the three beds land about equal and
      * the buzz sits under them. */
     files: [["bussy", 1.8], ["dash-1", 0.9], ["dash-2", 1.3], ["dash-3", 0.75]] as const,
-    /** The mix's level once the console is on, at rest and leaned in over the console. */
-    rest: 0.4,
-    focus: 1,
+    /** The mix's level once the console is on, at rest and leaned in over the console: an ambience under the room, never over it. */
+    rest: 0.12,
+    focus: 0.3,
     /** Seconds for the mix to come up when the console comes on, and to follow the eye. */
     rise: 2.5,
     lean: 0.45,

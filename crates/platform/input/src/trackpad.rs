@@ -14,7 +14,8 @@
 //! * Buttons, sticks and triggers map onto the standard layout in
 //!   [`to_host`]. See `docs/input/steam-controller.md`.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use timeline::host_clock::Instant;
 
 use crate::host::{HostButton, HostPadState};
 use crate::steam::{Buttons, Model, PadState, Touch};

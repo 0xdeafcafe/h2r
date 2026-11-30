@@ -152,7 +152,7 @@ pub fn repair_saves(udata: &Path, data_root: &Path) -> io::Result<Vec<Repair>> {
 }
 
 fn unix_ms() -> u128 {
-    std::time::SystemTime::now()
+    timeline::host_clock::system_now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_millis())
 }

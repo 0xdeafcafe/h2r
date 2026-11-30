@@ -281,7 +281,7 @@ fn discover_cached(x: &xbe::Xbe, cache: Option<&Path>) -> Result<(analyze::Analy
         let _ = std::fs::File::options()
             .append(true)
             .open(cache)
-            .and_then(|f| f.set_modified(std::time::SystemTime::now()));
+            .and_then(|f| f.set_modified(timeline::host_clock::system_now()));
         return Ok((a, true));
     }
     let a = analyze::analyze(x)?;

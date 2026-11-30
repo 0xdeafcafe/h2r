@@ -18,8 +18,9 @@ use std::{
     net::{Ipv4Addr, SocketAddrV4},
     path::{Path, PathBuf},
     sync::Arc,
-    time::{Duration, Instant},
+    time::Duration,
 };
+use timeline::host_clock::Instant;
 
 struct Server {
     embedded: live_server::Embedded,

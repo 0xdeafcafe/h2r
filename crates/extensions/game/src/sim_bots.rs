@@ -38,7 +38,7 @@ impl pad_source::PadSource for ScriptPad {
     fn pad(&mut self, f: &Frame<'_>) -> HostPadState {
         let g = self
             .0
-            .state_at_tick(std::time::Instant::now(), Some(f.frame));
+            .state_at_tick(timeline::host_clock::Instant::now(), Some(f.frame));
         self.0.state_read();
         HostPadState::from_gamepad(g)
     }

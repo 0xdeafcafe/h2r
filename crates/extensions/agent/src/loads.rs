@@ -9,7 +9,8 @@
 //! first tick of the run is a `boot` load from when the agent started.
 
 use std::collections::VecDeque;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use timeline::host_clock::Instant;
 
 use agent_proto::{LoadParams, LoadRecord, LoadSegment};
 use timeline::phase::{Phase, Totals};

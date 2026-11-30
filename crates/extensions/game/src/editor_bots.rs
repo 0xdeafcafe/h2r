@@ -339,7 +339,7 @@ impl Seater {
 pub fn global() -> &'static Seater {
     static SEATER: OnceLock<Seater> = OnceLock::new();
     SEATER.get_or_init(|| {
-        let seed = std::time::SystemTime::now()
+        let seed = timeline::host_clock::system_now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default()
             .as_nanos() as u64;

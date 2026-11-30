@@ -259,7 +259,7 @@ fn is_cache_slot(device: &str, path: &str) -> bool {
 /// The indexer thread. Dropping it removes the VFS observer and joins.
 pub struct PadIndex {
     vfs: Arc<Mutex<vfs::Vfs>>,
-    join: Option<std::thread::JoinHandle<()>>,
+    join: Option<background::Job<()>>,
 }
 
 impl Drop for PadIndex {

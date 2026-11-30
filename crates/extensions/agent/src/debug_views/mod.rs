@@ -14,7 +14,6 @@ use std::sync::{
     Arc, Mutex, MutexGuard,
     atomic::{AtomicBool, Ordering},
 };
-use std::thread::JoinHandle;
 
 mod debug_hitboxes;
 mod debug_static;
@@ -407,7 +406,7 @@ enum Loaded {
 struct Job {
     epoch: u64,
     layer: Layer,
-    thread: JoinHandle<Result<Loaded, String>>,
+    thread: background::Job<Result<Loaded, String>>,
 }
 
 #[derive(Default)]

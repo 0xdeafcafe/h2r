@@ -58,7 +58,7 @@ use std::{
     fs::File,
     path::PathBuf,
     sync::{Arc, Mutex, MutexGuard},
-    time::{SystemTime, UNIX_EPOCH},
+    time::UNIX_EPOCH,
 };
 
 #[derive(Clone)]
@@ -275,7 +275,7 @@ pub struct Session {
     scaled_screenshot: std::sync::OnceLock<media::ScaledScreenshot>,
     #[cfg(feature = "gpu")]
     view: std::sync::OnceLock<Mutex<host_view::MountedView>>,
-    upload: Mutex<Option<std::thread::JoinHandle<Result<()>>>>,
+    upload: Mutex<Option<background::Job<Result<()>>>>,
     require_upload: bool,
     /// Watching a film in the running game ([`watch`]).
     watch: watch::Hub,
@@ -377,7 +377,7 @@ impl Session {
             let (speed, paused) = (r.speed, r.paused_at_target);
             (Mode::Replay(r), h, speed, target, paused, Some(play))
         } else if let Some(path) = record {
-            let started_ms = SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis() as u64;
+            let started_ms = timeline::host_clock::system_now().duration_since(UNIX_EPOCH)?.as_millis() as u64;
             let lease_id = std::env::var("H2_LEASE").ok().filter(|id| !id.is_empty());
             let host_recording = host_light || lease_id.is_some();
             let game_id = host_recording.then(|| {
@@ -1081,7 +1081,7 @@ impl State {
         let header = self.header.clone();
         let Mode::Record(rec) = &mut self.mode else { return };
         let Some(dir) = rec.library().map(std::path::Path::to_owned) else { return };
-        let now = SystemTime::now();
+        let now = timeline::host_clock::system_now();
         if let Err(error) = autorecord::prune(&dir, autorecord::KEEP, now) {
             logging::warn!(target: "theater", "could not make room in the film library: {error:#}");
         }

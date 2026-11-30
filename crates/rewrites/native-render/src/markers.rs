@@ -17,7 +17,8 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use timeline::host_clock::Instant;
 
 /// What a line behind the world's depth keeps of its alpha.
 pub const XRAY_ALPHA: f32 = 1.0 / 3.0;

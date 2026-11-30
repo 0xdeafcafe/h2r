@@ -878,15 +878,15 @@ mod tests {
         let touched = 16 * 1024 * 1024;
         live[..touched].fill(1);
         for _ in 0..5 {
-            let t = std::time::Instant::now();
+            let t = timeline::host_clock::Instant::now();
             let (copy, kind) = live.cow_copy();
             let copy_us = t.elapsed().as_secs_f64() * 1e6;
-            let t = std::time::Instant::now();
+            let t = timeline::host_clock::Instant::now();
             for p in (0..touched).step_by(4096) {
                 live[p] = 2;
             }
             let write_us = t.elapsed().as_secs_f64() * 1e6;
-            let t = std::time::Instant::now();
+            let t = timeline::host_clock::Instant::now();
             drop(copy);
             let drop_us = t.elapsed().as_secs_f64() * 1e6;
             println!(

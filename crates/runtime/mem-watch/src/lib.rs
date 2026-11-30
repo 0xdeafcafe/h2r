@@ -29,7 +29,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{LazyLock, Mutex, Once, OnceLock};
 use std::thread;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, UNIX_EPOCH};
+use timeline::host_clock::Instant;
 
 pub const MEMORY_LIMIT_EXIT: i32 = 86;
 const PERIOD: Duration = Duration::from_secs(2);
@@ -204,7 +205,7 @@ fn current_record(watch: &Watch) -> recorder::Record {
     recorder::Record {
         pid,
         t_ms: watch.elapsed_ms(),
-        unix_ms: SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis()
+        unix_ms: timeline::host_clock::system_now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis()
             as u64,
         footprint_bytes,
         soft: watch.limits.soft,
@@ -299,7 +300,7 @@ struct Report {
 }
 
 fn write_report(watch: &Watch, reason: &str) -> io::Result<PathBuf> {
-    let when = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
+    let when = timeline::host_clock::system_now().duration_since(UNIX_EPOCH).unwrap_or_default();
     let pid = std::process::id();
     let path = watch.dir.join(format!("mem-{pid}-{}-{}.json", when.as_nanos(),
         SERIAL.fetch_add(1, Ordering::Relaxed)));

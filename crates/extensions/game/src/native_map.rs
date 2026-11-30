@@ -38,12 +38,15 @@ pub(crate) fn retire_queue() -> std::io::Result<RetireQueue> {
         return Ok(send.clone());
     }
     let (send, receive) = mpsc::channel::<(timeline::setup::Stage, Box<dyn Send>)>();
-    background::spawn("native-map retire", move || {
+    background::serve("native-map retire", receive, |batch| {
+        // Set for the batch only: in the browser this is the page's thread.
         RETIRING.set(true);
-        for (stage, payload) in receive {
+        for (stage, payload) in batch {
             let _timer = stage.worker();
             drop(payload);
         }
+        RETIRING.set(false);
+        background::Flow::Continue
     })?;
     *queue = Some(send.clone());
     Ok(send)
@@ -106,7 +109,7 @@ pub(crate) fn begin_load(
     queue
         .send((stage, Box::new(RetireFence(done))))
         .expect("native-map: the retire queue ended");
-    wait.recv()
+    background::recv(&wait)
         .expect("native-map: the retire queue dropped a load's fence");
     current().then_some(guard)
 }

@@ -444,7 +444,7 @@ impl Brain {
             self.spare_observations.push(observation);
             return self.controller.report();
         }
-        let started = std::time::Instant::now();
+        let started = timeline::host_clock::Instant::now();
         if self.combat.view.tick.is_some_and(|last| tick < last) {
             self.combat = stats::Recorder::default();
         }

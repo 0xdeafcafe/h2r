@@ -215,7 +215,7 @@ fn a_paced_machine_waits_for_wall_time_without_changing_its_schedule() {
             .unwrap();
         let mut m = attach(&h);
         m.pacer = pacer;
-        let start = std::time::Instant::now();
+        let start = timeline::host_clock::Instant::now();
         let outcome = m.run(100).unwrap();
         (
             start.elapsed(),
@@ -248,7 +248,7 @@ fn a_pacer_that_falls_behind_starts_counting_again() {
     std::thread::sleep(std::time::Duration::from_millis(150));
     p.wait(1);
     assert_eq!(p.reanchors(), 1);
-    let start = std::time::Instant::now();
+    let start = timeline::host_clock::Instant::now();
     p.wait(1 + 200_000); // 20 ms past the new origin
     let waited = start.elapsed();
     // Without the re-anchor the old origin is long past and this would not
@@ -295,7 +295,7 @@ fn work_after_a_paced_sleep_waits_for_wall_time() {
     // time than in logical time, even when run is entered one slice at a
     // time.
     let h = sleeper(2_000_000);
-    let start = std::time::Instant::now();
+    let start = timeline::host_clock::Instant::now();
     let woke = Arc::new(Mutex::new(None));
     let calls = Arc::new(Mutex::new(Vec::new()));
     let w = woke.clone();

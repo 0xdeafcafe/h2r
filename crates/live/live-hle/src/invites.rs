@@ -11,8 +11,9 @@ use live_proto::{
 use runtime::{Guest, guest::Access};
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
-    time::{Duration, Instant},
+    time::Duration,
 };
+use timeline::host_clock::Instant;
 pub const FRIEND_SIZE: usize = 86;
 pub const ACCEPTED_SIZE: usize = 156;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

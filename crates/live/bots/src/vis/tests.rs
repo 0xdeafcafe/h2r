@@ -466,7 +466,7 @@ fn factored_edge_proof_matches_rounded_projection_at_the_margin() {
 #[test]
 #[ignore = "synthetic visibility build timing"]
 fn visibility_build_timing() {
-    use std::time::Instant;
+    use timeline::host_clock::Instant;
 
     let (nav, walls) = stacked_rooms(18, 12);
     let stamp = Stamp::now(17);

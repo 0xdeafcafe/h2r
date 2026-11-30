@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::Mutex;
 use std::sync::atomic::Ordering;
-use std::time::Instant;
+use timeline::host_clock::Instant;
 
 use agent_proto::frame_graph::{DisplayStats, E3Report, FrameGraphStats, PassSlot, Source};
 use agent_proto::{FrameRecord, OpRecord, PassRecord, SnapRecord};

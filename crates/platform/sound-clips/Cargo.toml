@@ -6,6 +6,7 @@ license.workspace = true
 description = "The one sound decoder: a snd! permutation to PCM, with a keyed clip cache and chunk streaming"
 
 [dependencies]
+timeline = { path = "../../runtime/timeline" }
 assets.workspace = true
 map.workspace = true
 tags.workspace = true

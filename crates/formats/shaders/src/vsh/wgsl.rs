@@ -245,11 +245,18 @@ fn xvs_rcc(x: f32) -> vec4f {
     return vec4f(select(r, -r, xvs_neg(x)));
 }
 fn xvs_rsq(x: f32) -> vec4f { return vec4f(1.0 / sqrt(abs(x))); }
+// Infinity from its bits, read through a `var`: a constant bitcast to
+// infinity is an error in WGSL (the browser's compiler folds it), a runtime
+// one is not.
+fn xvs_inf() -> f32 {
+    var bits = 0x7f800000u;
+    return bitcast<f32>(bits);
+}
 // Infinities are recognised by their bits for the same reason.
 fn xvs_exp(x: f32) -> vec4f {
     let bits = bitcast<u32>(x);
     if ((bits & 0x7fffffffu) == 0x7f800000u) {
-        let e = select(bitcast<f32>(0x7f800000u), 0.0, xvs_neg(x));
+        let e = select(xvs_inf(), 0.0, xvs_neg(x));
         return vec4f(e, 0.0, e, 1.0);
     }
     let f = floor(x);
@@ -261,7 +268,7 @@ fn xvs_exp(x: f32) -> vec4f {
 fn xvs_log(x: f32) -> vec4f {
     let bits = bitcast<u32>(x) & 0x7fffffffu;
     let e = bits >> 23u;
-    let inf = bitcast<f32>(0x7f800000u);
+    let inf = xvs_inf();
     if (e == 0u) { return vec4f(-inf, 1.0, -inf, 1.0); }
     if (bits == 0x7f800000u) { return vec4f(inf, 1.0, inf, 1.0); }
     let m = bitcast<f32>((bits & 0x007fffffu) | 0x3f800000u);

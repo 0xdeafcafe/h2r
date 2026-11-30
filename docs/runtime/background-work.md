@@ -1,7 +1,7 @@
 # Background work
 
 Status: Built.
-Code: `crates/runtime/background/src/lib.rs` (`background::spawn`, `spawn_scoped`, `lower_current`, `workers`). Tests: the crate's own (`cargo test -p background`).
+Code: `crates/runtime/background/src/lib.rs` (`background::spawn`, `Job`, `serve`, `Flow`, `recv`, `run_queued`, `spawn_scoped`, `lower_current`, `workers`), `crates/runtime/web-runtime/src/machine.rs` (`WebMachine::step`). Tests: the crate's own (`cargo test -p background`).
 Switch: `H2_BACKGROUND_THREADS` (unset: a quarter of the cores), listed in [switches.md](switches.md).
 
 Work in the game process that nothing on the frame waits for runs on
@@ -14,8 +14,30 @@ starts lowers itself.
 ## How it works
 
 - `background::spawn(name, f)` starts a named thread that calls
-  `lower_current` before `f`. `spawn_scoped` does the same inside a
+  `lower_current` before `f`, and gives a `background::Job` (`join`,
+  `is_finished`). `spawn_scoped` does the same inside a
   `std::thread::scope`.
+- In the browser (wasm32) there is one thread. `spawn` queues `f`, and
+  the web runtime runs the queue at the start of each step
+  (`background::run_queued` in `WebMachine::step`), between frames as a
+  thread would have run it meanwhile; a job a job queues runs in the same
+  pass. `Job::join` on a job not yet run runs it then. A job that loops
+  waiting for more work would hold the page in that pass for good, so a
+  service is a `background::serve(name, receiver, handle)`: natively a
+  spawned thread that sleeps in `recv`, in the browser a handler the same
+  pass gives each batch of messages that has arrived. `handle` takes the
+  batch and answers `Flow::Continue` or `Flow::Stop`; the service ends
+  then or when its senders are gone. A browser service's senders never
+  block on it (`try_send`, an unbounded channel, `try_recv` replies).
+- A job that must wait for a service's answer calls
+  `background::recv(&receiver)`: natively `recv`, in the browser it gives
+  the services their messages until the answer comes, and errs when none
+  had any and none came. It runs no queued job, since its caller may hold
+  a lock a job takes (a map-load lane). `render_bridge::map_load::finish`,
+  which holds none, runs the whole queue between its polls.
+- `background::on_run` names each browser job and service batch as it
+  starts: the web runtime logs them (`runtime: background: <name>`), so a
+  page that stops in one names it.
 - `lower_current` lowers the calling thread: `QOS_CLASS_UTILITY` through
   `pthread_set_qos_class_self_np` on Apple systems (the class macOS's own
   indexing uses), nice `background::NICE` (10) through `setpriority` on
@@ -35,13 +57,13 @@ starts lowers itself.
 | Thread | Code | Work |
 |---|---|---|
 | `bots-nav` and its build workers | `crates/extensions/game/src/bots_nav_auto.rs`, `bots::vis::Threads::background` | nav meshes and visibility grids requested for boot, lobby selection or play ([bots.md](../game/bots.md) section 10) |
-| `bots-map-data` | `crates/extensions/game/src/bot_glue.rs` (`load_map_data`) | a blocking receiver that releases retired meshes and reads manually built or sim maps |
-| `native-map retire` | `crates/extensions/game/src/native_map.rs` | releasing world and object resources, including first-person models, after their last queued pass finishes |
+| `bots-map-data` | `crates/extensions/game/src/bot_glue.rs` (`load_map_data`) | a service that releases retired meshes and reads manually built or sim maps, the newest request of each batch |
+| `native-map retire` | `crates/extensions/game/src/native_map.rs` | a service releasing world and object resources, including first-person models, after their last queued pass finishes; a map load's fence (`begin_load`) waits on it with `background::recv` |
 | `native-world load` | `crates/extensions/game/src/native_world_glue.rs` | retiring BSP resources, reading and uploading world, lights, fog, water, scene layers and decorator looks |
 | `native-objects load`, `native-first-person load`, `native-lights models` | `crates/extensions/game/src/native_objects_glue.rs`, `native_first_person_load.rs`, `native_lights_glue/models.rs` | model geometry and materials for object, arm and light draws |
 | `native light materials` | `crates/extensions/game/src/native_lights_glue/materials.rs` | translating runtime light shaders, uploading their images and evicting cached materials |
 | `native-decorators load` | `crates/extensions/game/src/native_decorators_glue.rs` | translating and uploading resident decorator materials |
-| `native pipeline N`, `native pipeline archive` | `crates/rewrites/native-render/src/pipelines.rs` | compile native shader variants and persist observed descriptors. The workers sleep on their queues between requests |
+| `native pipeline N`, `native pipeline archive` | `crates/rewrites/native-render/src/pipelines.rs` | compile native shader variants and persist observed descriptors. The workers sleep on their queues between requests. The browser has neither: its pipelines build inline, and it keeps no archive |
 | `pad-speaker-index` | `crates/extensions/game/src/pad_speaker.rs` | the controller speaker's sound index |
 | `film-map-hash` | `crates/extensions/game/src/theater/metadata.rs` | the film's map digest |
 | `film-upload` | `crates/extensions/game/src/theater.rs` | a host film's upload |
@@ -85,6 +107,10 @@ eight, for its parallel build phases.
 
 - **Test**: a spawned thread runs at utility QoS,
   `a_spawned_thread_runs_at_utility_qos` (Apple systems).
+- **Test**: the browser's queue, services and `recv`, run natively:
+  `the_page_queue_runs_jobs_between_frames_or_at_a_join`,
+  `a_page_service_takes_each_frames_messages_and_ends`,
+  `a_page_recv_runs_the_services_until_its_reply_comes`.
 - **Test**: `the_default_is_a_quarter_of_the_cores_and_at_least_one`,
   `the_switch_sets_the_cap_within_the_cores`,
   `a_zero_or_bad_value_keeps_the_default`.

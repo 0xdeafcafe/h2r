@@ -10,7 +10,7 @@
 //! that type or carry them (3 and 6).
 
 use std::ops::Range;
-use std::time::Instant;
+use timeline::host_clock::Instant;
 
 use serde::Serialize;
 

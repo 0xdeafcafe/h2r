@@ -6,6 +6,7 @@ version.workspace = true
 license.workspace = true
 
 [dependencies]
+timeline = { path = "../../runtime/timeline" }
 xapi = { path = "../../platform/xapi" }
 
 # The relay's WebSocket is a host service: natively tungstenite over TCP and

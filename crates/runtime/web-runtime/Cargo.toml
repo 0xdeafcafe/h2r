@@ -34,9 +34,15 @@ services = ["machine", "dep:xapi", "dep:dsound", "dep:audio", "dep:input", "dep:
 # by `services::draw::PageDraw` over `native_render::PageFrames` (WebGPU),
 # and the plan's `gpu` profile, the native host's (the frame step, the
 # native stages).
-draw = ["services", "dep:native-render", "dep:gfx", "game/gpu"]
+# On wasm32 the module is then a wasm-bindgen one (scripts/game-web.sh runs
+# `wasm-bindgen --target web` over it): wgpu's WebGPU backend needs its glue,
+# the page's `h2rt` imports are bindgen imports on the worker's global
+# (src/host.rs), and `h2rt_gpu` takes the worker's OffscreenCanvas
+# (src/page_gpu.rs).
+draw = ["services", "dep:native-render", "dep:gfx", "game/gpu", "dep:wasm-bindgen", "dep:wasm-bindgen-futures", "dep:web-sys"]
 
 [dependencies]
+background = { path = "../background" }
 # The contract with the lifted module (docs/lifter/wasm-tier.md): imports,
 # frame, registry and strings sections. No dependencies of its own.
 wasmgen-abi.workspace = true
@@ -68,6 +74,14 @@ game = { path = "../../extensions/game", default-features = false, features = ["
 # The draw (feature `draw`).
 native-render = { path = "../../rewrites/native-render", optional = true }
 gfx = { path = "../../platform/gfx", optional = true }
+
+# The page glue of a `draw` build (src/host.rs, src/page_gpu.rs): the
+# versions play-web builds with, which scripts/game-web.sh's wasm-bindgen
+# CLI must match.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = { version = "0.2.130", optional = true }
+wasm-bindgen-futures = { version = "0.4.80", optional = true }
+web-sys = { version = "0.3.107", default-features = false, features = ["OffscreenCanvas"], optional = true }
 
 [dev-dependencies]
 # tests/retail_boot.rs: lift the retail XBE (wasmgen, with the image's

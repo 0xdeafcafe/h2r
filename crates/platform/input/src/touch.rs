@@ -35,7 +35,8 @@
 //! with every other device, as the system's own touch controls did.
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use timeline::host_clock::Instant;
 
 use crate::host::{HostButton, HostButtons, HostPadState};
 use crate::look::LookMotion;

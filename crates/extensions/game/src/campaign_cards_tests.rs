@@ -315,7 +315,7 @@ fn the_disc_s_mainmenu_takes_ten_cards() {
     .iter()
     .map(|m| card(m, 139, 113))
     .collect();
-    let started = std::time::Instant::now();
+    let started = timeline::host_clock::Instant::now();
     let added = add_cards(&original, &cards).unwrap();
     assert!(added.framed, "campaign0 carries the frame");
     let (bytes, table) = (added.map, added.table);

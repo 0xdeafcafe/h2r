@@ -38,7 +38,8 @@
 //! asks for something).
 
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use timeline::host_clock::Instant;
 
 use hooks::{BuildError, Builder, Flow, Manifest};
 use live_hle::HostVariantExt;

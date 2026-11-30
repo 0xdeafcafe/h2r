@@ -27,7 +27,7 @@ pub(super) struct Described {
 
 pub(super) struct Capture {
     descriptor: MatchHeader,
-    map_digest: Option<std::thread::JoinHandle<Result<MapIdentity>>>,
+    map_digest: Option<background::Job<Result<MapIdentity>>>,
     variant_name: String,
     vfs: Option<Arc<Mutex<vfs::Vfs>>>,
     live: Weak<live_hle::Hle>,

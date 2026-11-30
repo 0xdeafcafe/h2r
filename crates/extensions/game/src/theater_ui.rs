@@ -1198,7 +1198,7 @@ impl Theater {
     /// bar or the menu waits until they are off the picture
     /// (`overlay::Session::take_screenshot`).
     pub fn screenshot_requested(&self) -> bool {
-        self.session().take_screenshot(std::time::Instant::now())
+        self.session().take_screenshot(timeline::host_clock::Instant::now())
     }
 
     pub fn screenshot_answer(&self, answer: Result<PathBuf, String>) {

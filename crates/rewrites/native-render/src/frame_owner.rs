@@ -13,7 +13,7 @@
 //! build draws through [`crate::PageFrames`] from the page's frame callback.
 
 use std::sync::mpsc;
-use std::time::Instant;
+use timeline::host_clock::Instant;
 
 use frame_scene::mailbox::{Receiver, Wait};
 use gfx::present_camera::{self, Present};

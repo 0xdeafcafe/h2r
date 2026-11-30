@@ -473,7 +473,7 @@ impl Session {
             Err(e) => format!(", the saved areas were not read: {e}"),
         };
         let mut raw = geometry::RawFiles::open(&source)?;
-        let started = std::time::Instant::now();
+        let started = timeline::host_clock::Instant::now();
         let lit = geometry::world_parts_lit(&mut map, &mut raw).unwrap_or_default();
         let world_failed = lit.failed;
         let world = geometry::opaque_triangles(&lit.parts);

@@ -635,7 +635,7 @@ impl Phantoms {
     /// this console hosts no session any more, every phantom's peer comes
     /// out and the phantom waits for the next. Returns lines for the log.
     pub fn tick(&self, m: &mut dyn GuestMemory, _frame: u64) -> Result<Vec<String>, MemFault> {
-        let start = std::time::Instant::now();
+        let start = timeline::host_clock::Instant::now();
         let mut wrote = false;
         let mut result = self.maintain(m, &mut wrote);
         let ns = start.elapsed().as_nanos() as u64;

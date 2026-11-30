@@ -936,7 +936,7 @@ fn nav_build_timing() {
     let bsp = jump_course(48, 30);
     for threads in [Threads { count: 1, background: false }, Threads::foreground()] {
         for attempt in 1..=3 {
-            let start = std::time::Instant::now();
+            let start = timeline::host_clock::Instant::now();
             let data = crate::cache::build_with(std::hint::black_box(&bsp), threads).unwrap();
             let nav = start.elapsed();
             let places = crate::places::Places::build_with(&data.nav, &data.walls, &[], threads);

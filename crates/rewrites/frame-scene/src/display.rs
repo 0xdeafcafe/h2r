@@ -11,7 +11,8 @@
 //! [`crate::pace`] has the timing rules and [`crate::blend`] the values.
 
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use timeline::host_clock::Instant;
 
 use serde::Serialize;
 

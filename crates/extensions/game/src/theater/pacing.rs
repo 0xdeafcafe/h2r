@@ -9,7 +9,7 @@
 //! exception is a ring jump: the frame's start is the tick boundary its
 //! entry loads at, before the count is answered (`ring.rs`).
 use std::sync::Arc;
-use std::time::Instant;
+use timeline::host_clock::Instant;
 
 use anyhow::Result;
 use guest_layout::GuestMemory;

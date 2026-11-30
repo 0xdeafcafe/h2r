@@ -6,7 +6,8 @@ use runtime::{
     guest::{PAGE_SIZE, RAM_SIZE},
     watch::CONTIGUOUS_BASE,
 };
-use std::{collections::VecDeque, time::Instant};
+use std::{collections::VecDeque, };
+use timeline::host_clock::Instant;
 
 const HISTORY: usize = 256;
 

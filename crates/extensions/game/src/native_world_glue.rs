@@ -409,8 +409,8 @@ impl Host for Glue {
             gpu.select_accumulation_size(&mut selection, Some(size));
             gpu.animate_selection(&mut selection, native_render::layer_pass::render_time(&ReadMemory(mem)))
                 .expect("one_frame: BSP material animation");
-            if !gpu.prepare_selection(&device, color, depth, &selection) {
-                panic!("one_frame: BSP material bindings");
+            if let Some(missing) = gpu.prepare_refusal(&device, color, depth, &selection) {
+                panic!("one_frame: BSP material bindings: {missing}");
             }
             Arc::new(selection)
         };
@@ -1256,7 +1256,7 @@ fn load_ready(
     let Some(_load) = crate::native_map::begin_load(Setup::World, || key.current()) else {
         return Ok(());
     };
-    let started = std::time::Instant::now();
+    let started = timeline::host_clock::Instant::now();
     let world_setup = Setup::World.worker();
     let _scope = mem_watch::scope("native.world.load");
     if !key.current() { return Ok(()); }

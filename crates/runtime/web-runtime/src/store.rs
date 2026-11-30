@@ -26,7 +26,10 @@ pub struct Entry {
 
 /// The blob for `entries`, in their order.
 pub fn encode<'a>(entries: impl IntoIterator<Item = (u8, &'a str, Option<&'a [u8]>)>) -> Vec<u8> {
-    let mut out = Vec::new();
+    // Sized first: a growing buffer would hold up to twice the blob at once.
+    let entries: Vec<_> = entries.into_iter().collect();
+    let size = 12 + entries.iter().map(|(_, path, data)| 6 + path.len() + data.map_or(0, |d| 4 + d.len())).sum::<usize>();
+    let mut out = Vec::with_capacity(size);
     out.extend_from_slice(&MAGIC);
     out.extend_from_slice(&VERSION.to_le_bytes());
     out.extend_from_slice(&0u32.to_le_bytes());

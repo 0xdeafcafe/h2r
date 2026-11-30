@@ -28,7 +28,8 @@
 
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use timeline::host_clock::Instant;
 
 /// Degrees of turn per point dragged, at Touch Look Speed 5 and before
 /// acceleration: a slow drag across the right half of a phone (about 400

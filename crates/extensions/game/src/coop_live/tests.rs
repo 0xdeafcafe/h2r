@@ -993,7 +993,7 @@ static MODE_LOCK: Mutex<()> = Mutex::new(());
 #[test]
 fn the_co_op_rows_press_turns_the_next_custom_game_mode_into_co_op_once() {
     let _turn = MODE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let now = std::time::Instant::now();
+    let now = timeline::host_clock::Instant::now();
     drop_coop_mode();
     assert_eq!(lobby_mode(MODE_CUSTOM, now), MODE_CUSTOM, "nothing pending");
     want_coop_mode();
@@ -1397,7 +1397,7 @@ fn the_co_op_screens_block_snapshots_while_in_a_session() {
 
 #[test]
 fn the_co_op_rows_lobby_mode_waits_only_inside_its_window() {
-    let now = std::time::Instant::now();
+    let now = timeline::host_clock::Instant::now();
     assert!(!coop_mode_waits(None, now));
     assert!(coop_mode_waits(Some(now + COOP_MODE_WINDOW), now));
     assert!(coop_mode_waits(Some(now), now));

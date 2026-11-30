@@ -434,7 +434,7 @@ fn place(dir: &Path, sub: &str, stem: &str, path: Option<&str>) -> Result<PathBu
             Ok(dir.join(sub).join(p))
         }
         None => {
-            let ms = std::time::SystemTime::now()
+            let ms = timeline::host_clock::system_now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map_or(0, |d| d.as_millis());
             Ok(dir.join(sub).join(format!("{stem}-{ms}.jsonl")))

@@ -15,7 +15,7 @@
 //! keeps). `H2_COOP_LATENCY=0` or `H2_FEATURES=-coop-latency` drops it.
 
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::Instant;
+use timeline::host_clock::Instant;
 
 use guest_layout::points;
 

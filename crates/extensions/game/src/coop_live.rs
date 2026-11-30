@@ -1570,7 +1570,7 @@ pub fn list_ui() -> bool {
 /// The Co-op Campaign row ran the Custom Game row's path: its next lobby
 /// mode call (`LOBBY_MODE_SET(2)`) becomes co-op (0). Until when, so a
 /// failed session make never turns a later custom game into co-op.
-static COOP_MODE_PENDING: Mutex<Option<std::time::Instant>> = Mutex::new(None);
+static COOP_MODE_PENDING: Mutex<Option<timeline::host_clock::Instant>> = Mutex::new(None);
 /// How long the row's press waits for its lobby mode call.
 const COOP_MODE_WINDOW: std::time::Duration = std::time::Duration::from_secs(5);
 /// The lobby modes `LOBBY_MODE_SET` takes.
@@ -1580,7 +1580,7 @@ pub const MODE_CUSTOM: u32 = 2;
 /// The Co-op Campaign row was pressed: the next custom game lobby is co-op.
 pub fn want_coop_mode() {
     *COOP_MODE_PENDING.lock().unwrap_or_else(|e| e.into_inner()) =
-        Some(std::time::Instant::now() + COOP_MODE_WINDOW);
+        Some(timeline::host_clock::Instant::now() + COOP_MODE_WINDOW);
 }
 /// Another row: no co-op mode pending.
 pub fn drop_coop_mode() {
@@ -1591,7 +1591,7 @@ pub fn drop_coop_mode() {
 }
 /// Whether the Co-op Campaign row's press still waits, at `now`, for its
 /// lobby mode call; a window run out acts as none.
-pub fn coop_mode_waits(pending: Option<std::time::Instant>, now: std::time::Instant) -> bool {
+pub fn coop_mode_waits(pending: Option<timeline::host_clock::Instant>, now: timeline::host_clock::Instant) -> bool {
     pending.is_some_and(|until| now <= until)
 }
 /// Why the co-op screens can't be snapshotted now: the lobby
@@ -1599,14 +1599,14 @@ pub fn coop_mode_waits(pending: Option<std::time::Instant>, now: std::time::Inst
 /// call (a wall-clock window no snapshot holds).
 pub fn screens_live(lobby: &Lobby) -> Option<String> {
     let pending = *COOP_MODE_PENDING.lock().unwrap_or_else(|e| e.into_inner());
-    if coop_mode_waits(pending, std::time::Instant::now()) {
+    if coop_mode_waits(pending, timeline::host_clock::Instant::now()) {
         return Some("the Co-op Campaign row's lobby mode is pending".into());
     }
     lobby.snapshot_live()
 }
 /// The mode a `LOBBY_MODE_SET(mode)` call should set: co-op once, for the
 /// custom game mode the Co-op Campaign row's press asked for.
-pub fn lobby_mode(mode: u32, now: std::time::Instant) -> u32 {
+pub fn lobby_mode(mode: u32, now: timeline::host_clock::Instant) -> u32 {
     let mut p = COOP_MODE_PENDING.lock().unwrap_or_else(|e| e.into_inner());
     match *p {
         Some(until) if mode == MODE_CUSTOM => {
@@ -1711,7 +1711,7 @@ impl hooks::Feature for CoopScreens {
                 let mut m = rt.memory();
                 let at = c.cpu.esp.wrapping_add(4);
                 let mode = m.u32(at)?;
-                let want = lobby_mode(mode, std::time::Instant::now());
+                let want = lobby_mode(mode, timeline::host_clock::Instant::now());
                 if want != mode {
                     m.set_u32(at, want)?;
                     logging::info!(

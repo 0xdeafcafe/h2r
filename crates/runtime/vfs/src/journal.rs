@@ -131,10 +131,13 @@ fn instance_id() -> u64 {
     use std::sync::atomic::{AtomicU64, Ordering};
     static NEXT: AtomicU64 = AtomicU64::new(1);
     let count = NEXT.fetch_add(1, Ordering::Relaxed);
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_nanos() as u64);
-    mix(nanos ^ (u64::from(std::process::id()) << 40) ^ count.rotate_left(20)) | 1
+    let nanos = timeline::host_clock::since_unix_epoch().as_nanos() as u64;
+    // A page has no process id (std's panics there); its one VFS needs none.
+    #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+    let pid = std::process::id();
+    #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+    let pid = 0u32;
+    mix(nanos ^ (u64::from(pid) << 40) ^ count.rotate_left(20)) | 1
 }
 
 impl Journals {

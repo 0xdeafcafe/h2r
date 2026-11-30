@@ -10,7 +10,8 @@ use std::collections::VecDeque;
 use std::ffi::c_void;
 use std::io;
 use std::ptr::NonNull;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use timeline::host_clock::Instant;
 
 use objc2_core_foundation::{
     CFArray, CFDictionary, CFIndex, CFNumber, CFRetained, CFRunLoop, CFRunLoopRunResult, CFString,

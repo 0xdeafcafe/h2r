@@ -7,7 +7,8 @@ use std::sync::{
     Arc, Mutex,
     atomic::{AtomicU8, Ordering},
 };
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use timeline::host_clock::Instant;
 
 use guest_layout::entry::{Cx, EntryError, GuestCall, Ret};
 use guest_layout::{memory::GuestMemory, points};

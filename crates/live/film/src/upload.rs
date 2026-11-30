@@ -2,8 +2,9 @@ use std::{
     fs::File,
     io::{Read, Seek},
     path::Path,
-    time::{Duration, Instant},
+    time::Duration,
 };
+use timeline::host_clock::Instant;
 
 use anyhow::{Context, Result, ensure};
 use live_proto::film::{MAX_UPLOAD_BYTES, PART_BYTES, SINGLE_UPLOAD_BYTES};

@@ -18,7 +18,9 @@
 //! runtime, kernel and VFS behind that contract, and on wasm32 the
 //! `h2rt_*` exports are the page's entry points. Feature `services` adds
 //! the HLE services ([`services`]: XAPI, DirectSound, the D3D entries and
-//! the frame step), and `draw` the canvas behind them.
+//! the frame step), and `draw` the canvas behind them: on wasm32 a `draw`
+//! build is a wasm-bindgen module whose `h2rt_gpu` takes the worker's
+//! `OffscreenCanvas` (`page_gpu`).
 
 pub mod clock;
 pub mod disc;
@@ -37,3 +39,5 @@ pub mod machine;
 pub mod services;
 #[cfg(feature = "machine")]
 pub mod storage;
+#[cfg(all(feature = "draw", target_arch = "wasm32", target_os = "unknown"))]
+mod page_gpu;

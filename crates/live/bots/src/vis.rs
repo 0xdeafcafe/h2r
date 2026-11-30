@@ -1174,7 +1174,7 @@ fn fill(
     let columns = columns(&vis);
     let per_chunk = pairs(n).div_ceil(CHUNKS).max(1);
     let next = AtomicUsize::new(row);
-    let mut saved = std::time::Instant::now();
+    let mut saved = timeline::host_clock::Instant::now();
     std::thread::scope(|scope| {
         let workers: Vec<_> = (0..threads.count.max(1).min(n - 1 - row))
             .map(|_| {
@@ -1231,7 +1231,7 @@ fn fill(
             }
             if saved.elapsed() >= SAVE_EVERY {
                 save(&vis, row)?;
-                saved = std::time::Instant::now();
+                saved = timeline::host_clock::Instant::now();
             }
         }
         Ok(Some(vis))

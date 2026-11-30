@@ -595,7 +595,7 @@ mod tests {
         };
         b.push_part(i, 3, key, 3, &[[1.0, 2.0, 3.0, 4.0]]).unwrap();
         b.seal(Stamp {
-            published: Some(std::time::Instant::now()),
+            published: Some(timeline::host_clock::Instant::now()),
             ticks_run: 1,
             ..Stamp::default()
         })

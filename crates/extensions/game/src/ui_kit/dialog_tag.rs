@@ -771,7 +771,7 @@ pub async fn close(cx: &Cx, screen: u32) -> Result<(), EntryError> {
         )
         .await?;
     }
-    let now = std::time::Instant::now();
+    let now = timeline::host_clock::Instant::now();
     cx.write(|m| {
         if m.u8(screen + SCREEN_STATE).is_ok_and(|s| s & 2 != 0) {
             crate::ui_kit::lifecycle::started_closing(screen, now);

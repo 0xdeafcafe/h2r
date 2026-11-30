@@ -1,7 +1,9 @@
 //! The page's entry points (wasm32 only). The game worker
 //! (`web/halo2/src/gameWorker.ts`):
 //!
-//! 1. instantiates this module with the `h2rt` imports (src/host.rs);
+//! 1. instantiates this module with the `h2rt` imports (src/host.rs); a
+//!    `draw` build through its wasm-bindgen glue, then, with WebGPU, gives
+//!    it the canvas with `h2rt_gpu` (src/page_gpu.rs);
 //! 2. reads the disc's `default.xbe` with `h2rt_disc_xbe` and has the
 //!    browser's lifter make the module from it;
 //! 3. instantiates that module with this module's `memory` as `h2.memory`
@@ -13,7 +15,8 @@
 //!    copies the handlers in at the old length, the base;
 //! 5. copies the `h2w.registry` and `h2w.strings` sections, the options
 //!    string and any saved hard disk into blocks from `h2rt_alloc`, and
-//!    calls `h2rt_init`;
+//!    calls `h2rt_init`, which sets the canvas's presenter when
+//!    `h2rt_gpu` gave a device;
 //! 6. calls `h2rt_step()` once per animation frame while it returns a
 //!    runnable code ([`crate::frame::StepOutcome::code`]), reading
 //!    `h2rt_result_ptr/len` (one UTF-8 line: the step report) and, when
@@ -141,6 +144,9 @@ pub unsafe extern "C" fn h2rt_init(
             bytes(saves, saves_len),
         )
     };
+    // A background job that never returns holds the page's one thread:
+    // the log names each as it starts, so the last one named is it.
+    background::on_run(|name| log(&format!("background: {name}")));
     let lifted = match Lifted::parse(version, registry, strings) {
         Ok(l) => l,
         Err(e) => return fail(e),
@@ -162,6 +168,16 @@ pub unsafe extern "C" fn h2rt_init(
     PageClock::install_host_clock();
     match WebMachine::init(PageDisc::new(disc), &lifted, handlers, &options, Box::new(PageClock), saves) {
         Ok(m) => {
+            // The canvas's presenter, when `h2rt_gpu` gave the device
+            // (src/page_gpu.rs): each step that sees a `Swap` draws on it.
+            #[cfg(feature = "draw")]
+            let m = {
+                let mut m = m;
+                if let Some(draw) = crate::services::draw::take() {
+                    m.set_presenter(Box::new(draw));
+                }
+                m
+            };
             MACHINE.with(|cell| *cell.borrow_mut() = Some(m));
             set_result(Vec::new());
             0
