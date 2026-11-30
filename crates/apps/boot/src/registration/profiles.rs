@@ -588,20 +588,23 @@ pub(crate) fn registry_with_film(
         runtime::Guest::new(),
         runtime::Dispatch::default(),
     ));
-    registry_over(case, profile, film, &rt)
+    registry_over(case, profile, film, &rt, None)
 }
 
 /// The registry of the game that saved a fixture: its recorded plan inputs
 /// (`crate::plan_inputs`, in the snapshot's build key) as the [`Case`] the
 /// plan tests use, with every feature built over `rt`: the sim rig's plan
-/// (`crate::sim_rig`, docs/runtime/sim-rig.md).
+/// (`crate::sim_rig`, docs/runtime/sim-rig.md). `pins` is the saved game's
+/// allocation table: every feature's guest allocations land where it
+/// recorded them (`hooks::Registry::pin_layout`).
 pub(crate) fn rig_registry(
     rt: &Arc<runtime::Runtime>,
     inputs: &crate::plan_inputs::PlanInputs,
+    pins: Option<Vec<hooks::arena::Pin>>,
 ) -> Result<hooks::Registry, String> {
     hooks::Switches::parse(&inputs.switches)?;
     let film = inputs.film.map(rig_film);
-    Ok(registry_over(&Case::from_inputs(inputs), super::compiled_render_hooks(), film, rt))
+    Ok(registry_over(&Case::from_inputs(inputs), super::compiled_render_hooks(), film, rt, pins))
 }
 
 /// A recording session standing in for the saved game's: it decides the
@@ -648,6 +651,7 @@ fn registry_over(
     profile: film::RenderHooks,
     film: Option<Arc<crate::theater::Session>>,
     rt: &Arc<runtime::Runtime>,
+    pins: Option<Vec<hooks::arena::Pin>>,
 ) -> hooks::Registry {
     let rt = Arc::clone(rt);
     let settings = case
@@ -657,6 +661,9 @@ fn registry_over(
         hooks::Switches::parse(&case.switches).unwrap(),
         case.light,
     ));
+    if let Some(pins) = pins {
+        features.pin_layout(pins);
+    }
     let nowhere = Path::new("");
     let live = case
         .live

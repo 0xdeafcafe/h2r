@@ -867,6 +867,20 @@ impl Part for FeaturesPart<'_> {
             .collect()
     }
     fn save(&mut self, out: &mut SnapshotWriter) -> Result<(), String> {
+        let allocs: Vec<_> = self
+            .plan
+            .alloc_table()
+            .into_iter()
+            .map(|p| snapshot::features::AllocRecord {
+                feature: p.feature,
+                presentation_only: p.presentation_only,
+                ordinal: p.ordinal,
+                addr: p.addr,
+                len: p.len,
+                perms: p.perms.bits(),
+            })
+            .collect();
+        snapshot::features::save_allocs(out, &allocs).map_err(err)?;
         snapshot::features::save_features(out, &self.plan.save_sections()).map_err(err)
     }
     fn load(&mut self, snapshot: &Snapshot<'_>) -> Result<(), String> {

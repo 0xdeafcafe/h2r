@@ -81,6 +81,9 @@ pub struct Fixture {
     pub layout: GuestLayout,
     pub ram: Vec<u8>,
     pub sections: Vec<(String, Vec<u8>)>,
+    /// The saved game's allocation table; `None` when the snapshot was
+    /// saved before it was recorded.
+    pub allocs: Option<Vec<snapshot::features::AllocRecord>>,
 }
 
 impl Fixture {
@@ -119,17 +122,9 @@ impl Fixture {
         let layout = snapshot::guest::load_layout(&snap).map_err(|e| bad(e.to_string()))?;
         let ram = snapshot::guest::standalone_ram(&snap).map_err(|e| bad(e.to_string()))?;
         let sections = snapshot::features::load_features(&snap).map_err(|e| bad(e.to_string()))?;
-        Ok(Fixture { path: path.to_owned(), header, layout, ram, sections })
+        let allocs = snapshot::features::load_allocs(&snap).map_err(|e| bad(e.to_string()))?;
+        Ok(Fixture { path: path.to_owned(), header, layout, ram, sections, allocs })
     }
-
-    /// The fixture's mappings in the feature arena.
-    fn arena(&self) -> Vec<Mapping> {
-        self.layout.mappings.iter().cloned().filter(in_arena).collect()
-    }
-}
-
-fn in_arena(m: &Mapping) -> bool {
-    (hooks::arena::ARENA_START..hooks::arena::ARENA_END).contains(&m.virtual_start)
 }
 
 /// Controller port 0 as the rig's `XInputGetState` answers it.
@@ -397,7 +392,8 @@ impl Rig {
         // this process's environment.
         let inputs = crate::plan_inputs::PlanInputs::from_build_key(&fixture.header.build.switches)
             .map_err(|e| RigError::PlanMismatch(format!("{}: {e}", fixture.path.display())))?;
-        let plan = crate::registration::rig_registry(&rt, &inputs)
+        let pins = pins_of(&fixture.allocs, &fixture.path)?;
+        let plan = crate::registration::rig_registry(&rt, &inputs, Some(pins.clone()))
             .map_err(RigError::Plan)?
             .build(&hooks::Base)
             .map_err(|c| RigError::Plan(format!("{} conflicts: {c:?}", c.len())))?;
@@ -415,27 +411,22 @@ impl Rig {
                 }
             }
         });
+        // The allocations were pinned to the game's: each feature must have
+        // made exactly the ones the game recorded, or the guest's pointers
+        // into the arena would be wrong.
+        if let Some(problems) = layout_problems(&pins, &plan.allocs) {
+            return Err(RigError::PlanMismatch(format!(
+                "{problems}; {}",
+                feature_diff(&plan, &fixture.header.build.switches)
+            )));
+        }
         let installed = plan.install(&rt).map_err(|e| RigError::Plan(format!("{e:?}")))?;
         for note in &installed.notes {
             eprintln!("sim rig: plan: {note}");
         }
 
-        // 3. The arena the plan mapped must be the fixture's, page for page;
-        //    then the whole fixture, the arena's bytes included.
-        let ours: Vec<Mapping> = rt.memory().mappings().iter().cloned().filter(in_arena).collect();
-        let theirs = fixture.arena();
-        if !same_pages(&ours, &theirs) {
-            return Err(RigError::PlanMismatch(format!(
-                "this plan maps {} arena pages ({:#x} bytes), the fixture {} ({:#x} bytes); first difference {}; {}; {}",
-                ours.len(),
-                ours.iter().map(|m| m.len).sum::<u32>(),
-                theirs.len(),
-                theirs.iter().map(|m| m.len).sum::<u32>(),
-                first_difference(&ours, &theirs),
-                feature_diff(&plan, &fixture.header.build.switches),
-                allocs_near(&plan, &ours, &theirs)
-            )));
-        }
+        // 3. The whole fixture, the arena's bytes included, over the pages the
+        //    plan mapped at the game's addresses.
         // The fixture's mappings win where they overlap a mapping the plan
         // made outside the arena (the same place, the fixture's pages, which
         // hold its bytes); a plan mapping the fixture lacks stays.
@@ -587,18 +578,6 @@ fn restore(rt: &Runtime, fixture: &Fixture, mappings: Vec<Mapping>) -> Result<()
     g.restore(&layout, &fixture.ram).map_err(|e| RigError::Memory(format!("restoring the fixture: {e}")))
 }
 
-fn same_pages(a: &[Mapping], b: &[Mapping]) -> bool {
-    a.len() == b.len()
-        && a.iter().zip(b).all(|(x, y)| x.virtual_start == y.virtual_start && x.len == y.len && x.permissions == y.permissions)
-}
-
-fn first_difference(a: &[Mapping], b: &[Mapping]) -> String {
-    let show = |m: Option<&Mapping>| m.map_or("none".to_owned(), |m| format!("{:#x}+{:#x} {:?}", m.virtual_start, m.len, m.permissions));
-    let i = a.iter().zip(b).position(|(x, y)| (x.virtual_start, x.len, x.permissions) != (y.virtual_start, y.len, y.permissions));
-    let i = i.unwrap_or(a.len().min(b.len()));
-    format!("here {}, fixture {}", show(a.get(i)), show(b.get(i)))
-}
-
 /// A page-aligned virtual range of `len` bytes no mapping touches.
 fn free_range(g: &Guest, len: u32) -> Result<u32, RigError> {
     let mut at = OWN_PAGES.start;
@@ -674,16 +653,81 @@ mod tests {
         assert_eq!(free_range(&g, 0x2000).unwrap(), 0x0100_4000);
     }
 
-    #[test]
-    fn arena_pages_compare_by_place_size_and_protection() {
-        let m = |v, l, p| Mapping { virtual_start: v, len: l, physical_start: 0, permissions: p };
-        let a = [m(0xa0c8_1000, 0x1000, Permissions::RX)];
-        let b = [Mapping { physical_start: 0x5000, ..a[0] }];
-        assert!(same_pages(&a, &b));
-        let c = [m(0xa0c8_1000, 0x1000, Permissions::RW)];
-        assert!(!same_pages(&a, &c));
-        assert!(first_difference(&a, &c).contains("fixture 0xa0c81000+0x1000"));
+    fn record(feature: &str, ordinal: u32, addr: u32, len: u32) -> snapshot::features::AllocRecord {
+        snapshot::features::AllocRecord {
+            feature: feature.into(),
+            presentation_only: false,
+            ordinal,
+            addr,
+            len,
+            perms: Permissions::RW.bits(),
+        }
     }
+
+    fn alloc(feature: &'static str, addr: u32, len: u32) -> hooks::Alloc {
+        hooks::Alloc { feature, addr, len, perms: Permissions::RW, presentation_only: false }
+    }
+
+    #[test]
+    fn recorded_allocations_become_pins() {
+        let pins = pins_of(&Some(vec![record("a", 1, 0xa0cb_b000, 0x5000)]), Path::new("f.h2snap")).unwrap();
+        assert_eq!(pins.len(), 1);
+        assert_eq!((pins[0].feature.as_str(), pins[0].ordinal, pins[0].addr, pins[0].len), ("a", 1, 0xa0cb_b000, 0x5000));
+        assert_eq!(pins[0].perms, Permissions::RW);
+        let none = pins_of(&None, Path::new("f.h2snap")).unwrap_err().to_string();
+        assert!(none.contains("records no allocation table") && none.contains("save it again"), "{none}");
+        let bad = record("a", 0, 0xa0cb_b000, 8);
+        let bad = snapshot::features::AllocRecord { perms: 0xff, ..bad };
+        assert!(pins_of(&Some(vec![bad]), Path::new("f.h2snap")).unwrap_err().to_string().contains("feature a"));
+    }
+
+    #[test]
+    fn a_layout_that_differs_names_the_feature() {
+        let pins = pins_of(&Some(vec![record("skulls-mp-screen", 0, 0xa0cb_b000, 0x5000), record("b", 0, 0xa0cc_0000, 8)]), Path::new("f")).unwrap();
+        let same = [alloc("skulls-mp-screen", 0xa0cb_b000, 0x5000), alloc("b", 0xa0cc_0000, 8)];
+        assert_eq!(layout_problems(&pins, &same), None);
+        let missing = layout_problems(&pins, &same[..1]).unwrap();
+        assert!(missing.contains("feature b lacks allocation #0"), "{missing}");
+        let extra = [same[0], same[1], alloc("b", 0xa0cc_0010, 8)];
+        assert!(layout_problems(&pins, &extra).unwrap().contains("feature b has an extra allocation #1"));
+        let resized = [alloc("skulls-mp-screen", 0xa0cb_b000, 0x2000), same[1]];
+        let resized = layout_problems(&pins, &resized).unwrap();
+        assert!(resized.contains("feature skulls-mp-screen allocation #0 is 0x2000 bytes here, the game's was 0x5000"), "{resized}");
+    }
+}
+
+/// The saved game's allocation table as pins for this build's plan, or a
+/// refusal for a snapshot that recorded none.
+fn pins_of(allocs: &Option<Vec<snapshot::features::AllocRecord>>, path: &Path) -> Result<Vec<hooks::arena::Pin>, RigError> {
+    let Some(allocs) = allocs else {
+        return Err(RigError::PlanMismatch(format!(
+            "{}: the fixture records no allocation table: it was saved by an older build; save it again",
+            path.display()
+        )));
+    };
+    allocs
+        .iter()
+        .map(|a| {
+            let perms = Permissions::from_bits(a.perms)
+                .ok_or_else(|| RigError::PlanMismatch(format!("feature {}: allocation #{} has protection bits {:#x}", a.feature, a.ordinal, a.perms)))?;
+            Ok(hooks::arena::Pin {
+                feature: a.feature.clone(),
+                presentation_only: a.presentation_only,
+                ordinal: a.ordinal,
+                addr: a.addr,
+                len: a.len,
+                perms,
+            })
+        })
+        .collect()
+}
+
+/// What differs between the saved game's allocations and the plan built
+/// over them, each difference naming its feature (`hooks::arena::pin_differences`);
+/// `None` when the plan has exactly the game's allocations.
+fn layout_problems(pins: &[hooks::arena::Pin], ours: &[hooks::Alloc]) -> Option<String> {
+    let diff = hooks::arena::pin_differences(pins, ours);
+    (!diff.is_empty()).then(|| diff.join("; "))
 }
 
 /// The on features this plan and the fixture's game differ by, from the
@@ -700,18 +744,4 @@ fn feature_diff(plan: &hooks::Plan, key: &str) -> String {
     let only_ours: Vec<_> = ours.difference(&theirs).collect();
     let only_theirs: Vec<_> = theirs.difference(&ours).collect();
     format!("features only in this plan {only_ours:?}, only in the fixture's {only_theirs:?}")
-}
-
-/// This plan's allocations from the first differing mapping on, for
-/// telling which feature's size or order moved the arena.
-fn allocs_near(plan: &hooks::Plan, a: &[Mapping], b: &[Mapping]) -> String {
-    let i = a.iter().zip(b).position(|(x, y)| (x.virtual_start, x.len) != (y.virtual_start, y.len)).unwrap_or(0);
-    let from = a.get(i).map_or(0, |m| m.virtual_start);
-    let mut near: Vec<_> = plan.allocs.iter().filter(|x| x.addr >= from.saturating_sub(0x2000)).collect();
-    near.sort_by_key(|x| x.addr);
-    let shown: Vec<String> = near.iter().take(12).map(|x| format!("{}@{:#x}+{:#x}", x.feature, x.addr, x.len)).collect();
-    let maps = |v: &[Mapping]| -> String {
-        v.iter().skip(i.saturating_sub(2)).take(10).map(|m| format!("{:#x}+{:#x}", m.virtual_start, m.len)).collect::<Vec<_>>().join(" ")
-    };
-    format!("this plan's allocations from there [{}]; mappings here [{}], fixture [{}]", shown.join(", "), maps(a), maps(b))
 }

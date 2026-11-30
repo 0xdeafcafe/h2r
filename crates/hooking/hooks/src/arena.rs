@@ -59,6 +59,94 @@ enum End {
     High,
 }
 
+/// One allocation of a recorded plan: where the game that saved a snapshot
+/// put it. `ordinal` counts the feature's allocations of the same
+/// `presentation_only` end in the order it asked for them
+/// ([`pins_of`]); the plan's return shadows are the feature `(plan)`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Pin {
+    pub feature: String,
+    pub presentation_only: bool,
+    pub ordinal: u32,
+    pub addr: u32,
+    pub len: u32,
+    pub perms: Permissions,
+}
+
+/// The pinned layout of an [`Arena`]: each request is answered with the
+/// recorded address of its feature's next allocation, never placed.
+#[derive(Clone, Debug, Default)]
+struct Pinned {
+    pins: Vec<Pin>,
+    taken: std::collections::HashMap<(String, bool), u32>,
+}
+
+/// The recorded layout of a plan's allocations ([`Pin`]s), in plan order.
+pub fn pins_of(allocs: &[crate::Alloc]) -> Vec<Pin> {
+    let mut count: std::collections::HashMap<(&str, bool), u32> = std::collections::HashMap::new();
+    allocs
+        .iter()
+        .map(|a| {
+            let n = count.entry((a.feature, a.presentation_only)).or_default();
+            let ordinal = *n;
+            *n += 1;
+            Pin {
+                feature: a.feature.to_owned(),
+                presentation_only: a.presentation_only,
+                ordinal,
+                addr: a.addr,
+                len: a.len,
+                perms: a.perms,
+            }
+        })
+        .collect()
+}
+
+/// What differs between the allocations `recorded` (the game that saved a
+/// snapshot) and `ours` (a plan built with that layout pinned): an
+/// allocation the game had and this plan lacks, an extra one, or one of a
+/// different length or protection, each naming its feature. Empty when
+/// they agree.
+pub fn pin_differences(recorded: &[Pin], ours: &[crate::Alloc]) -> Vec<String> {
+    let ours = pins_of(ours);
+    let mut keys: Vec<(&str, bool)> =
+        recorded.iter().chain(&ours).map(|p| (p.feature.as_str(), p.presentation_only)).collect();
+    keys.sort();
+    keys.dedup();
+    let mut out = Vec::new();
+    for (feature, high) in keys {
+        let of = |v: &[Pin]| {
+            v.iter().filter(|p| p.feature == feature && p.presentation_only == high).cloned().collect::<Vec<_>>()
+        };
+        let (theirs, mine) = (of(recorded), of(&ours));
+        let end = if high { " (presentation)" } else { "" };
+        for (i, t) in theirs.iter().enumerate() {
+            match mine.get(i) {
+                None => out.push(format!(
+                    "feature {feature}{end} lacks allocation #{i} ({:#x} bytes at {:#x}) that the game had",
+                    t.len, t.addr
+                )),
+                Some(m) if m.len != t.len => out.push(format!(
+                    "feature {feature}{end} allocation #{i} is {:#x} bytes here, the game's was {:#x} (at {:#x})",
+                    m.len, t.len, t.addr
+                )),
+                Some(m) if m.perms != t.perms => out.push(format!(
+                    "feature {feature}{end} allocation #{i} has protection {:?} here, the game's was {:?} (at {:#x})",
+                    m.perms, t.perms, t.addr
+                )),
+                Some(_) => {}
+            }
+        }
+        for (i, m) in mine.iter().enumerate().skip(theirs.len()) {
+            out.push(format!(
+                "feature {feature}{end} has an extra allocation #{i} ({:#x} bytes) the game did not make",
+                m.len
+            ));
+        }
+    }
+    out
+}
+
 /// A two-ended bump allocator over [`ARENA_START`]..[`ARENA_END`]: whole
 /// pages for a page or more, packed shared pages below that (see the module
 /// docs). Allocation is pure (an address is handed out); mapping happens at
@@ -69,6 +157,7 @@ pub struct Arena {
     end: u32,
     low: Vec<Shared>,
     high: Vec<Shared>,
+    pinned: Option<Pinned>,
 }
 
 impl Default for Arena {
@@ -78,11 +167,36 @@ impl Default for Arena {
             end: ARENA_END,
             low: Vec::new(),
             high: Vec::new(),
+            pinned: None,
         }
     }
 }
 
 impl Arena {
+    /// An arena that places nothing: every request is answered with the
+    /// recorded address of its feature's next allocation ([`Pin`]), so a
+    /// plan built over it has the recorded layout whatever sizes and order
+    /// its features ask for. A request the record has no entry for gets
+    /// [`ARENA_START`], and one whose length or protection differs keeps the
+    /// recorded address: [`pin_differences`] names them after the build.
+    pub fn pinned(pins: Vec<Pin>) -> Arena {
+        Arena { pinned: Some(Pinned { pins, taken: Default::default() }), ..Arena::default() }
+    }
+
+    /// The next recorded address for `feature` when pinned, `None` when
+    /// the arena places allocations itself.
+    pub fn pinned_addr(&mut self, feature: &str, presentation_only: bool) -> Option<u32> {
+        let pinned = self.pinned.as_mut()?;
+        let n = pinned.taken.entry((feature.to_owned(), presentation_only)).or_default();
+        let ordinal = *n;
+        *n += 1;
+        let pin = pinned
+            .pins
+            .iter()
+            .find(|p| p.feature == feature && p.presentation_only == presentation_only && p.ordinal == ordinal);
+        Some(pin.map_or(ARENA_START, |p| p.addr))
+    }
+
     /// `len` bytes with protection `perms` from the low end, or `None` when
     /// full.
     pub fn alloc(&mut self, len: u32, perms: Permissions) -> Option<u32> {
@@ -95,6 +209,9 @@ impl Arena {
     }
     /// A return shadow (executable), from the high end when `high`.
     pub fn alloc_shadow(&mut self, high: bool) -> Option<u32> {
+        if let Some(at) = self.pinned_addr("(plan)", high) {
+            return Some(at);
+        }
         let end = if high { End::High } else { End::Low };
         self.place(end, SHADOW_STRIDE, Group::Shadow)
     }

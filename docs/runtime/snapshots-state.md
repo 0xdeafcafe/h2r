@@ -84,6 +84,8 @@ Code: `crates/runtime/kernel/src/snapshot.rs`; tests: `crates/runtime/kernel/tes
   `Plan::save_sections` and `load_sections` collect them;
   `snapshot::features` stores them as one `features` section; a load
   refuses a file whose section features differ before it loads any.
+  `save_allocs` adds an `allocs` section, the plan's guest allocation table
+  (docs/runtime/sim-rig.md, "The rig's arena is the fixture's").
 - A load into a running game drops the old contexts' fast-memory views and
   direct-call blocks with them. Only synthetic machines test that.
 

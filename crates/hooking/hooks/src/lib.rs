@@ -588,6 +588,15 @@ impl Registry {
         &self.switches
     }
 
+    /// Pins the guest arena to a recorded layout ([`arena::Pin`]s, from
+    /// [`Plan::alloc_table`]): every allocation takes the recorded address of
+    /// its feature's next one. Call before any feature is added; check the
+    /// built plan with [`arena::pin_differences`].
+    pub fn pin_layout(&mut self, pins: Vec<arena::Pin>) {
+        assert!(self.allocs.is_empty(), "pin_layout comes before any feature is added");
+        self.arena = Arena::pinned(pins);
+    }
+
     /// The plan, or every conflict found. Pure.
     pub fn build(self, addrs: &dyn ImageAddrs) -> Result<Plan, Vec<Conflict>> {
         let locale = plan::LocaleInput {
@@ -734,7 +743,10 @@ impl<'r> Builder<'r> {
     /// requests of the same `perms`: use only the `len` bytes asked for. A
     /// page or more gets whole pages of its own ([`arena`]).
     pub fn guest_alloc(&mut self, len: u32, perms: Permissions) -> Result<u32, BuildError> {
-        let addr = if self.presentation_only {
+        let pinned = self.arena.pinned_addr(self.feature, self.presentation_only);
+        let addr = if let Some(at) = pinned {
+            Some(at)
+        } else if self.presentation_only {
             self.arena.alloc_high(len, perms)
         } else {
             self.arena.alloc(len, perms)
