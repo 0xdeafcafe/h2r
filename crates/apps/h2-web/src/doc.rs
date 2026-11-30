@@ -355,10 +355,6 @@ impl WebDoc {
         map: &mut Map<R>,
         out: &mut (impl Write + Seek),
     ) -> Result<u64, String> {
-        let mut e = map.edit();
-        for (address, bytes) in self.patches() {
-            e.patch_metadata(address, &bytes).map_err(|err| format!("{address:#x}: {err}"))?;
-        }
-        e.write_to(out).map_err(|e| e.to_string())
+        crate::ranges::save_patched(map, &self.patches(), out)
     }
 }

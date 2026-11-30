@@ -81,6 +81,7 @@ follow [meta/docs-style.md](meta/docs-style.md).
 - [agent-api-world.md](extensions/agent/agent-api-world.md): the agent API, the world, Havok and Superbounce views
 - [agent-api-render.md](extensions/agent/agent-api-render.md): the agent API, profiling and `render.*`
 - [web-play.md](apps/h2-web/web-play.md): h2r in the browser at live.forbes.red/halo2/ (`web/halo2/`, `crates/apps/h2-web`): reading a disc in a worker, the build check and the Live deploy, the base path, the cross-origin isolation headers, and the plan for playing in the browser
+- [web-intro.md](apps/h2-web/web-intro.md): Halo 2's intro movie on the room's TV while the game comes up (`web/halo2/src/intro.ts`, `introState.ts`): the race for its first frame, skipping at 100%, and the page's prompts by the input used last
 - [web-room.md](apps/h2-web/web-room.md): the site's Xbox room (`web/halo2/src/room.ts`): the phases, the baked room and its console, the dashboard picture on the CRT, depth of field and quality tiers, the synthesised sound, the fallback stills, and rebuilding it in Blender
 - [web-scene.md](apps/play-web/web-scene.md): the main menu's scene in the browser after Play (`crates/apps/play-web`): the BSP, lightmap pages and base maps from the visitor's disc on WebGPU in a worker
 - [web-runtime.md](runtime/web-runtime/web-runtime.md): the runtime in the browser: guest RAM in linear memory, the kernel stepped a frame at a time, the disc and saves through the page, the lifted module's side of the wasm contract, the browser's lifter and game worker, and the renderer's seam
@@ -182,7 +183,7 @@ follow [meta/docs-style.md](meta/docs-style.md).
 - [dsound.md](platform/dsound/dsound.md): the guest-facing DirectSound shim (`crates/platform/dsound`): call sites, buffers, streams, audio stats
 - [wma.md](platform/wma/wma.md): ASF demuxing and native WMAv2 decoding (`crates/formats/asf`, `crates/platform/wma`)
 - [playstation-audio.md](platform/audio/playstation-audio.md): DualSense/DS4 speaker routing, mute button and microphone design
-- [bink-hle.md](platform/bink-hle/bink-hle.md): the Bink player replacement (`crates/platform/bink-hle`): playback of installed movies with sound, skip mode
+- [bink-hle.md](platform/bink-hle/bink-hle.md): the Bink player replacement (`crates/platform/bink-hle`): playback of the disc's `.bik` movies with sound, skip mode
 - [movies.md](formats/movies/movies.md): optional Bink movie conversion with your own ffmpeg (`h2 movies`)
 - [Gameplay sound gains](platform/audio/notes/2026-11-29-gameplay-gains.md) compares weapon, footstep, ambience and dialogue levels with the retail mixer.
 
@@ -528,7 +529,7 @@ Reading and converting Halo 1 data:
 - [rules-editors.md](formats/rules/rules-editors.md): game type scripts in VS Code and Zed: the extensions in `editors/`, `h2 rules editors`, the language server's features, CI and troubleshooting
 - [variants.md](formats/variants/variants.md): the game variant record, its schema and saved files (`crates/formats/variants`)
 - [hud-editor.md](tools/hud-edit/hud-editor.md): the HUD tool (`nhdt` tags): placement, checks, the save, what is not modelled
-- [web-editor.md](apps/studio-web/web-editor.md): the editor in the browser at live.forbes.red/halo2/editor/: Studio's `web` build on the Dear ImGui wasm provider and WebGPU, how files get in, what is gated, the per-crate wasm32 blockers, the shared agent API methods, the build, and the slices
+- [web-editor.md](apps/studio-web/web-editor.md): the editor in the browser at live.forbes.red/halo2/editor/: Studio's `web` build on the Dear ImGui wasm provider and WebGPU, how a disc gets in through the site's worker, what is gated, the per-crate wasm32 blockers, the shared agent API methods, the build, the slices, and the tag repository in the browser
 - [agent-api.md](apps/studio/agent-api/agent-api.md): the editor's socket API: JSON methods over maps, tags, placements, variants, playlists and UI screens, and content previews in a paired game (`pair.preview`, `pair.audio`)
 - [agent-api-methods.md](apps/studio/agent-api/agent-api-methods.md): the editor API, method reference by namespace
 - [agent-api-pairing.md](apps/studio/agent-api/agent-api-pairing.md): the editor API, pairing, mirror, views and previews in a paired game

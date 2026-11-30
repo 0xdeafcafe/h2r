@@ -205,7 +205,6 @@ impl Attract {
                 Some(reason) => Err(reason.into()),
                 None => self.hle.prepare(ATTRACT_NAME).map_err(|e| e.to_string()),
             },
-            AssetStatus::Preparing => Err("the disc movie is still being prepared".into()),
             AssetStatus::Unavailable(reason) => Err(reason),
         }
     }

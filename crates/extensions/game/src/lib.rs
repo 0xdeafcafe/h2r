@@ -170,7 +170,7 @@ pub mod mod_slots;
 pub mod monitor_model;
 pub mod mods_screen;
 pub mod movies_glue;
-#[cfg(all(feature = "gpu", feature = "movie-playback"))]
+#[cfg(all(feature = "gpu", feature = "movie-player"))]
 pub mod movie_display_glue;
 #[cfg(feature = "gpu")]
 #[cfg(feature = "gpu")]

@@ -375,6 +375,15 @@ port + 4.
   `lxm: sessions.relay`. A missing, wrong or expired token gets HTTP 401.
   After the upgrade, `{ "kind": "auth", "token": "<jwt>" }` from the same
   account refreshes the socket. Expiry closes it with 4401.
+- A browser's WebSocket cannot send `Authorization`. It buys a ticket with
+  its bearer at **`POST /v1/sessions/{id}/relay/ticket`** (`{ticket, exp}`,
+  15 seconds) and upgrades with `?ticket=<ticket>` and no bearer
+  (`Live::relay_ticket_admission`, `crates/live/live-server/src/relay.rs`).
+  The ticket admits one upgrade: a second gets HTTP 401, a ticket for
+  another session or not signed by this server HTTP 403. Membership is
+  checked again at the upgrade, and the socket is then the same as a
+  bearer's. The browser's transport does this itself
+  ([web-runtime.md](../../../runtime/web-runtime/web-runtime.md), "The network").
 - The session must be open and created with `flags: "coop"` or
   `flags: "forge"` (a shared Forge session, [forge-design.md](../../../extensions/forge/forge-design.md)).
   The account

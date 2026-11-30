@@ -495,3 +495,64 @@ async fn members_get_signed_tickets_that_renew_while_they_stay_members() {
         StatusCode::OK
     );
 }
+
+/// A ticket for `user` from the ticket route, bought with its bearer.
+async fn buy_ticket(h: &Harness, user: &User, id: &str) -> String {
+    let r = h
+        .call(
+            Method::POST,
+            &format!("/v1/sessions/{id}/relay/ticket"),
+            &[h.bearer(user, lxm::SESSIONS_RELAY)],
+            Vec::new(),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.error());
+    serde_json::from_slice::<live_server::relay::TicketReply>(&r.body)
+        .unwrap()
+        .ticket
+}
+
+/// An upgrade with no `Authorization`, the ticket in its query: a browser's.
+#[allow(clippy::result_large_err)]
+async fn upgrade_with_ticket(addr: SocketAddr, id: &str, ticket: &str) -> Result<Socket, Error> {
+    let req = format!("{}?ticket={ticket}", url(addr, id)).into_client_request()?;
+    tokio_tungstenite::connect_async(req)
+        .await
+        .map(|(ws, _)| ws)
+}
+
+#[allow(clippy::result_large_err)]
+fn refused(r: Result<Socket, Error>, expected: StatusCode) {
+    match r {
+        Err(Error::Http(resp)) => assert_eq!(resp.status(), expected),
+        Err(e) => panic!("expected HTTP {expected}, got {e}"),
+        Ok(_) => panic!("expected HTTP {expected}, but got a socket"),
+    }
+}
+
+/// A browser's WebSocket cannot send `Authorization`: it buys a ticket with
+/// its bearer and upgrades with `?ticket=`. The ticket admits one upgrade,
+/// for its own session, and relays as a bearer's socket does.
+#[tokio::test]
+async fn a_browser_upgrades_once_with_a_ticket_it_bought() {
+    let (h, addr) = serve(Policy::default()).await;
+    let (host, guest, id) = coop(&h).await;
+    let ticket = buy_ticket(&h, &guest, &id).await;
+    let mut b = upgrade_with_ticket(addr, &id, &ticket).await.unwrap();
+    let mut a = open(&h, addr, &id, &host).await;
+    expect_peer(&mut b, true).await;
+    expect_peer(&mut a, true).await;
+    a.send(Message::Binary(vec![7, 7].into())).await.unwrap();
+    assert_eq!(next(&mut b).await, Message::Binary(vec![7, 7].into()));
+    b.send(Message::Binary(vec![8].into())).await.unwrap();
+    assert_eq!(next(&mut a).await, Message::Binary(vec![8].into()));
+
+    // Once.
+    refused(upgrade_with_ticket(addr, &id, &ticket).await, StatusCode::UNAUTHORIZED);
+    // Not for another session, and not a made-up one.
+    let fresh = buy_ticket(&h, &guest, &id).await;
+    refused(upgrade_with_ticket(addr, "another", &fresh).await, StatusCode::FORBIDDEN);
+    refused(upgrade_with_ticket(addr, &id, "not.a.ticket").await, StatusCode::FORBIDDEN);
+    // No ticket and no bearer: as before.
+    expect_upgrade_refused(addr, &id, None, StatusCode::UNAUTHORIZED).await;
+}

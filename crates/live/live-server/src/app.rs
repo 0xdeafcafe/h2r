@@ -868,6 +868,13 @@ impl Live {
         })
     }
 
+    /// Remember `key` until `expires` with the tokens' `jti`s; `false` when
+    /// it is already remembered (a replay). For one-use credentials that
+    /// are not tokens (a relay ticket in a URL, `relay::relay_ticket_admission`).
+    pub(crate) fn spend_once(&self, key: String, expires: i64, now: i64) -> bool {
+        self.jtis.insert_new(key, expires, now)
+    }
+
     /// The token's expiry, for WebSockets that must close when it passes.
     pub fn authenticate_until(&self, bearer: &str, method: &str) -> Result<i64, ApiError> {
         self.authenticate(Some(bearer), method)?;

@@ -174,25 +174,15 @@ wasm-bindgen = { version = "0.2.130", optional = true }
 wasm-bindgen-futures = { version = "0.4.80", optional = true }
 js-sys = { version = "0.3.107", optional = true }
 web-sys = { version = "0.3.107", optional = true, features = [
-    "Blob",
-    "BlobPropertyBag",
     "console",
     "CssStyleDeclaration",
-    "DataTransfer",
     "Document",
-    "DragEvent",
     "Element",
-    "Event",
     "EventTarget",
-    "File",
-    "FileList",
-    "HtmlAnchorElement",
     "HtmlCanvasElement",
     "HtmlElement",
-    "HtmlInputElement",
     "Location",
     "Node",
-    "Url",
     "Window",
 ] }
 

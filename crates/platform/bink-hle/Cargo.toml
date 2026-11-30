@@ -5,8 +5,15 @@ version.workspace = true
 license.workspace = true
 
 [features]
-default = ["playback"]
-playback = ["dep:movies", "dep:audio"]
+default = ["playback", "transcode"]
+# The player: the Bink API overrides, the native draw, movie sound into the
+# game's mixer, and the disc's .bik files decoded in Rust (src/bik.rs).
+# Builds for every host and for wasm32-unknown-unknown.
+playback = ["dep:audio", "dep:infinitier_bik_decoder"]
+# The fallback for a movie the disc does not have: transcodes installed by
+# `h2 movies` (the `movies` manifest) and the platform decoder for them
+# (AVFoundation on macOS). Native hosts only.
+transcode = ["playback", "dep:movies"]
 
 [dependencies]
 runtime.workspace = true
@@ -15,13 +22,20 @@ timeline = { path = "../../runtime/timeline" }
 movies = { workspace = true, optional = true }
 # Movie sound goes into the game's own mixer (audio_out.rs); no device code.
 audio = { path = "../audio", default-features = false, optional = true }
+# The Bink 1 decoder (src/bik.rs): pure Rust, no unsafe, no files of its own.
+# Licence: GPL-3.0-or-later (it and its `infinitier_datasource` dependency).
+# A binary that links this crate with `playback` (the native game, the apps,
+# the browser's module) is GPL-3.0-or-later as distributed; this crate's own
+# source stays under the workspace licence. See docs/platform/bink-hle/bink-hle.md,
+# "Decoders", and THIRD_PARTIES.md.
+infinitier_bik_decoder = { version = "0.1", optional = true }
 
 [dev-dependencies]
 xiso.workspace = true
 
 [[test]]
 name = "synthetic"
-required-features = ["playback"]
+required-features = ["transcode"]
 
 [[test]]
 name = "loader_arena"
@@ -29,6 +43,10 @@ required-features = ["playback"]
 
 [[test]]
 name = "avfoundation"
+required-features = ["transcode"]
+
+[[test]]
+name = "bik"
 required-features = ["playback"]
 
 [lints]

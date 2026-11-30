@@ -95,7 +95,7 @@ audio = { path = "../../platform/audio", default-features = false }
 sound-clips = { path = "../../platform/sound-clips" }
 wma = { path = "../../platform/wma" }
 bink-hle = { path = "../../platform/bink-hle", default-features = false }
-# Where `h2 movies` installs (movies_glue).
+# Where `h2 movies` installs (movies_glue's transcode fallback).
 movies = { workspace = true, optional = true }
 xapi = { path = "../../platform/xapi" }
 live-hle = { path = "../../live/live-hle" }
@@ -144,7 +144,13 @@ ui-fixture = []
 default = ["gpu", "movie-playback", "local-io", "test-maps", "rules"]
 desktop-runtime = ["render-bridge/native-render", "recomp/desktop-runtime"]
 gpu = ["desktop-runtime", "gfx/gpu", "agent/render-overrides", "dep:wgpu", "dep:native-render", "dep:shaders", "dep:hot-render", "dep:hud-edit"]
-movie-playback = ["desktop-runtime", "bink-hle/playback", "dep:movies"]
+# The disc's movies played (movies_glue.rs, docs/platform/bink-hle/bink-hle.md): the
+# Bink HLE's player and its .bik decoder, which build for wasm32 too. The
+# decoder is GPL-3.0-or-later (crates/platform/bink-hle/Cargo.toml).
+movie-player = ["bink-hle/playback"]
+# The native hosts' movies: the player, and transcodes installed by
+# `h2 movies` as the fallback for a movie the disc lacks.
+movie-playback = ["desktop-runtime", "movie-player", "bink-hle/transcode", "dep:movies"]
 local-io = ["desktop-runtime", "dep:voice", "dsound/playback"]
 perf = ["dep:perf"]
 # maps.test.* on the agent: test maps built from recipes (test_maps.rs,

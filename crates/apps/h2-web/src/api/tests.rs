@@ -44,7 +44,7 @@ fn layout(name: &str, size: u32, fields: Vec<Field>) -> Arc<Layout> {
 
 /// A `thng` group: one field of each kind the editor writes, a list of
 /// two `part` elements, a data reference, an unnamed word and padding.
-fn registry() -> &'static Registry {
+pub(crate) fn registry() -> &'static Registry {
     let part = layout(
         "part",
         8,
@@ -74,10 +74,10 @@ fn registry() -> &'static Registry {
     Box::leak(Box::new(r))
 }
 
-const THING: &str = "thng:invented\\thing";
+pub(crate) const THING: &str = "thng:invented\\thing";
 
 /// The built map's bytes.
-fn tiny() -> Vec<u8> {
+pub(crate) fn tiny() -> Vec<u8> {
     let mut set = TagSet::new(CacheType::Multiplayer, "tiny", "invented\\scenarios\\tiny");
     for g in [b"matg", b"scnr", b"thng"] {
         set.add_group(cc(g), None, None);

@@ -1746,19 +1746,12 @@ fn run_configured(
         };
         // Film recording and playback use the recorded movie policy and hook plan.
         let allow_attract = why_off.is_none() && film.is_none();
-        let disc_files: Vec<(String, vfs::HostFile)> =
-            if allow_attract && opts.movies != movies_glue::Movies::Off {
+        // The disc's movies, played from their .bik files where the VFS
+        // serves them (the image, or an extracted game folder).
+        let disc_files: Vec<(String, vfs::FileSource)> =
+            if why_off.is_none() && opts.movies != movies_glue::Movies::Off {
                 k.vfs()
-                    .map(|vfs| {
-                        let mut vfs = vfs.lock().unwrap_or_else(|e| e.into_inner());
-                        movies_glue::DISC_MOVIES
-                            .iter()
-                            .filter_map(|n| {
-                                vfs.host_file(&movies_glue::vfs_path(n))
-                                    .map(|f| (n.to_string(), f))
-                            })
-                            .collect()
-                    })
+                    .map(|vfs| movies_glue::disc_files(&mut vfs.lock().unwrap_or_else(|e| e.into_inner())))
                     .unwrap_or_default()
             } else {
                 Vec::new()
@@ -1768,7 +1761,6 @@ fn run_configured(
             &opts.movies,
             &opts.disc,
             disc_files,
-            allow_attract,
             why_off.as_deref(),
             #[cfg(feature = "local-io")]
             ds.as_ref()

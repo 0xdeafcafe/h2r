@@ -6,9 +6,11 @@
 //! A build without feature `draw` takes them as the raw import module
 //! `h2rt`, which the worker passes to `WebAssembly.instantiate`. A `draw`
 //! build is a wasm-bindgen module (wgpu's WebGPU backend needs the glue),
-//! so the same five functions are wasm-bindgen imports of the worker's
-//! global `h2rt` object (`self.h2rt`), with the same names and arguments:
-//! a pointer is a plain number into the module's memory either way.
+//! so the same functions are wasm-bindgen imports of the worker's global
+//! `h2rt` object (`self.h2rt`), with the same names and arguments: a
+//! pointer is a plain number into the module's memory either way. With
+//! feature `services` the network's five (`net_*`, `crate::net`) join
+//! them; `web/halo2/src/liveNet.ts` answers those.
 
 #[cfg(all(target_arch = "wasm32", target_os = "unknown", not(feature = "draw")))]
 #[link(wasm_import_module = "h2rt")]
@@ -27,8 +29,31 @@ unsafe extern "C" {
     pub(crate) fn log(ptr: *const u8, len: u32);
 }
 
+/// The network's imports (feature `services`, `crate::net`): a request on
+/// the module's wire at `ptr` sent with the worker's synchronous
+/// `XMLHttpRequest`, its answer's length returned and the answer copied out
+/// by `net_http_take`; and the worker's WebSockets by the module's id,
+/// whose events come back through `h2rt_net_event` between steps.
+#[cfg(all(target_arch = "wasm32", target_os = "unknown", feature = "services", not(feature = "draw")))]
+#[link(wasm_import_module = "h2rt")]
+unsafe extern "C" {
+    /// Send the request at `ptr`; the length of its answer.
+    pub(crate) fn net_http(ptr: *const u8, len: u32) -> u32;
+    /// Copy the last answer (`len` bytes, as `net_http` said) to `ptr`.
+    pub(crate) fn net_http_take(ptr: *mut u8, len: u32);
+    /// Open socket `id` to the URL at `ptr`; 0, or 1 when the page refused.
+    pub(crate) fn net_ws_open(id: u32, ptr: *const u8, len: u32) -> u32;
+    /// Send a message (`kind` 1 binary, 2 text) on `id`; 0, or 1 when the
+    /// page's socket refused it.
+    pub(crate) fn net_ws_send(id: u32, kind: u32, ptr: *const u8, len: u32) -> u32;
+    /// Close socket `id`; the page sends no more of its events.
+    pub(crate) fn net_ws_close(id: u32);
+}
+
 #[cfg(all(target_arch = "wasm32", target_os = "unknown", feature = "draw"))]
 pub(crate) use bindgen::{file_size, log, now_ms, read_at, wall_ms};
+#[cfg(all(target_arch = "wasm32", target_os = "unknown", feature = "draw"))]
+pub(crate) use bindgen::{net_http, net_http_take, net_ws_close, net_ws_open, net_ws_send};
 
 /// The `h2rt` imports through wasm-bindgen (feature `draw`), wrapped in
 /// the raw imports' signatures so their callers are the same.
@@ -48,6 +73,16 @@ mod bindgen {
         fn page_wall_ms() -> f64;
         #[wasm_bindgen(js_namespace = h2rt, js_name = log)]
         fn page_log(ptr: u32, len: u32);
+        #[wasm_bindgen(js_namespace = h2rt, js_name = net_http)]
+        fn page_net_http(ptr: u32, len: u32) -> u32;
+        #[wasm_bindgen(js_namespace = h2rt, js_name = net_http_take)]
+        fn page_net_http_take(ptr: u32, len: u32);
+        #[wasm_bindgen(js_namespace = h2rt, js_name = net_ws_open)]
+        fn page_net_ws_open(id: u32, ptr: u32, len: u32) -> u32;
+        #[wasm_bindgen(js_namespace = h2rt, js_name = net_ws_send)]
+        fn page_net_ws_send(id: u32, kind: u32, ptr: u32, len: u32) -> u32;
+        #[wasm_bindgen(js_namespace = h2rt, js_name = net_ws_close)]
+        fn page_net_ws_close(id: u32);
     }
 
     /// Copy up to `len` bytes at `offset` of the file `handle` to `ptr`;
@@ -89,5 +124,45 @@ mod bindgen {
     /// `ptr..ptr+len` is readable UTF-8.
     pub(crate) unsafe fn log(ptr: *const u8, len: u32) {
         page_log(ptr as u32, len)
+    }
+
+    /// Send the request at `ptr`; the length of its answer.
+    ///
+    /// # Safety
+    /// `ptr..ptr+len` is readable.
+    pub(crate) unsafe fn net_http(ptr: *const u8, len: u32) -> u32 {
+        page_net_http(ptr as u32, len)
+    }
+
+    /// Copy the last answer to `ptr`.
+    ///
+    /// # Safety
+    /// `ptr..ptr+len` is writable.
+    pub(crate) unsafe fn net_http_take(ptr: *mut u8, len: u32) {
+        page_net_http_take(ptr as u32, len)
+    }
+
+    /// Open socket `id` to the URL at `ptr`; 0, or 1 when the page refused.
+    ///
+    /// # Safety
+    /// `ptr..ptr+len` is readable UTF-8.
+    pub(crate) unsafe fn net_ws_open(id: u32, ptr: *const u8, len: u32) -> u32 {
+        page_net_ws_open(id, ptr as u32, len)
+    }
+
+    /// Send a message on `id`; 0, or 1 when the page's socket refused it.
+    ///
+    /// # Safety
+    /// `ptr..ptr+len` is readable.
+    pub(crate) unsafe fn net_ws_send(id: u32, kind: u32, ptr: *const u8, len: u32) -> u32 {
+        page_net_ws_send(id, kind, ptr as u32, len)
+    }
+
+    /// Close socket `id`.
+    ///
+    /// # Safety
+    /// None; `unsafe` for the raw import's callers.
+    pub(crate) unsafe fn net_ws_close(id: u32) {
+        page_net_ws_close(id)
     }
 }

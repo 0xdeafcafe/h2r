@@ -1,7 +1,7 @@
 # The runtime in the browser
 
-Status: Partly built. The page contract, the in-memory partitions, the step loop, the lifted module's side of the `wasmgen-abi` contract, the browser's lifter, the page's game worker and the HLE services (XAPI, DirectSound, the D3D entries and the frame step, feature `services`; the canvas behind the present seam, feature `draw`) are written. The feature plan is boot's, built by the same functions (`game::plan::register_game`), and the simulation reads the page's clock (`timeline::host_clock`); the plan does not build for wasm32 until the `game` crate does ([wasm32-port.md](wasm32-port.md), `game`). On the host the retail image lifts and runs to its first unanswered kernel call ("Not verified"); the worker gives the runtime its canvas's WebGPU device (`h2rt_gpu`). In Chrome the retail disc boots through its loading screen to the title screen, drawn by the native renderer on WebGPU ("Evidence").
-Code: `crates/runtime/web-runtime/src/machine.rs` (`WebMachine::init`, `WebMachine::step`), `src/lifted.rs` (`Lifted`, `register`, `import_table`, `TableHandlers`), `src/exports.rs` (`h2rt_*`), `src/page_gpu.rs` (`h2rt_gpu`, `h2rt_resize`, `h2rt_render_options`), `src/host.rs` (the `h2rt` imports), `src/services.rs` (`services::attach`, `services::service`, `services::draw::prepare`, `services::draw::take`, `services::draw::PageDraw`), `src/clock.rs` (`PageClock::install_host_clock`), `crates/extensions/game/src/plan.rs` (`register_game`), `crates/extensions/game/src/registration.rs`, `crates/extensions/game/src/render_glue.rs` (`install_game`, `install_headless`, `take_page_frames`), `crates/rewrites/native-render/src/page.rs` (`PageFrames`), `crates/runtime/timeline/src/host_clock.rs`, `crates/apps/lift-web/src/lib.rs` (`h2lift_*`), `web/halo2/src/gameWorker.ts`, `web/halo2/src/liftCache.ts`, `web/halo2/src/LiftedGame.tsx`, `web/halo2/src/pageInput.ts`, `scripts/game-web.sh`, `crates/runtime/vfs/src/memory.rs` (`MemoryBackend`), `crates/runtime/web-runtime/src/storage.rs` (`open_disc`, `SharedDisc`), `crates/runtime/vfs/src/stream.rs` (`StreamFile`), `crates/platform/input/src/backend/page.rs` (`PagePads`). Tests: the unit tests in `crates/runtime/web-runtime/src/*.rs`, `crates/runtime/vfs/src/memory.rs` and `crates/platform/input/src/backend/page.rs`, `crates/runtime/web-runtime/tests/retail_boot.rs` (ignored, needs the disc), `web/halo2/test/liftedRun.test.ts`, `web/halo2/test/liftCache.test.ts`, `web/halo2/test/pageInput.test.ts`.
+Status: Partly built. The page contract, the in-memory partitions, the step loop, the lifted module's side of the `wasmgen-abi` contract, the browser's lifter, the page's game worker and the HLE services (XAPI, DirectSound, the D3D entries and the frame step, feature `services`; the canvas behind the present seam, feature `draw`) are written, and so is the disc served through our baked content packages with their kits (`content`, feature `services`); that has not been run in a browser. The feature plan is boot's, built by the same functions (`game::plan::register_game`), and the simulation reads the page's clock (`timeline::host_clock`); the plan does not build for wasm32 until the `game` crate does ([wasm32-port.md](wasm32-port.md), `game`). On the host the retail image lifts and runs to its first unanswered kernel call ("Not verified"); the worker gives the runtime its canvas's WebGPU device (`h2rt_gpu`). In Chrome the retail disc boots through its loading screen to the title screen, drawn by the native renderer on WebGPU ("Evidence").
+Code: `crates/runtime/web-runtime/src/machine.rs` (`WebMachine::init`, `WebMachine::step`), `src/lifted.rs` (`Lifted`, `register`, `import_table`, `TableHandlers`), `src/exports.rs` (`h2rt_*`), `src/page_gpu.rs` (`h2rt_gpu`, `h2rt_resize`, `h2rt_render_options`), `src/host.rs` (the `h2rt` imports), `src/services.rs` (`services::attach`, `services::service`, `services::draw::prepare`, `services::draw::take`, `services::draw::PageDraw`), `src/clock.rs` (`PageClock::install_host_clock`), `src/content.rs` (`content::mount`), `build.rs` (the baked packages), `crates/tools/workspace/src/serve.rs` (`install_entries`, `rewrite`), `crates/extensions/game/src/plan.rs` (`register_game`), `crates/extensions/game/src/registration.rs`, `crates/extensions/game/src/render_glue.rs` (`install_game`, `install_headless`, `take_page_frames`), `crates/rewrites/native-render/src/page.rs` (`PageFrames`), `crates/runtime/timeline/src/host_clock.rs`, `crates/apps/lift-web/src/lib.rs` (`h2lift_*`), `web/halo2/src/gameWorker.ts`, `web/halo2/src/liftCache.ts`, `web/halo2/src/LiftedGame.tsx`, `web/halo2/src/pageInput.ts`, `scripts/game-web.sh`, `crates/runtime/vfs/src/memory.rs` (`MemoryBackend`), `crates/runtime/web-runtime/src/storage.rs` (`open_disc`, `SharedDisc`), `crates/runtime/vfs/src/stream.rs` (`StreamFile`), `crates/platform/input/src/backend/page.rs` (`PagePads`). Tests: the unit tests in `crates/runtime/web-runtime/src/*.rs` (the content set's in `src/content.rs`, feature `services`), `crates/tools/workspace/src/serve.rs`, `crates/runtime/vfs/src/memory.rs` and `crates/platform/input/src/backend/page.rs`, `crates/runtime/web-runtime/tests/retail_boot.rs` (ignored, needs the disc), `web/halo2/test/liftedRun.test.ts`, `web/halo2/test/liftCache.test.ts`, `web/halo2/test/pageInput.test.ts`.
 Switch: none. The page passes an options string instead (`src/options.rs`); Play boots the lifted game; `?boot=scene` on the page's address runs the boot load and the main menu's scene instead.
 
 The site's game worker runs the lifted game in the browser: this crate,
@@ -132,6 +132,7 @@ The page (`src/exports.rs`):
 | `h2rt_audio_take(out, max)`, `h2rt_audio_rate()` | up to `max` waiting samples, interleaved stereo `f32`, at 48 kHz |
 | `h2rt_gpu(canvas, render)` | feature `draw`, wasm-bindgen, async (`src/page_gpu.rs`): the WebGPU device and presenter on the worker's `OffscreenCanvas` at its size, with the Graphics rows `render`, for the next `h2rt_init` (`services::draw::prepare`); resolves to the adapter's name, rejects with why there is no device. The device's uncaptured errors go to the log (the first 16): the browser reports a refused shader or pipeline there, after the call, so `gfx::program::validated_resource` keeps the resource |
 | `h2rt_resize(width, height)`, `h2rt_render_options(render)` | feature `draw`, wasm-bindgen: the canvas's size in device pixels and the Graphics rows from the next frame (`services::draw::resize`, `set_options`) |
+| `h2rt_net_event(id, kind, ptr, len)` | feature `services`: a WebSocket event for the runtime's socket `id`, between steps ("The network"); 0, or 1 for an unknown `kind` |
 
 `render` is `field=value` pairs (`native_render::options::FIELDS`, the
 values `RenderOptions::apply` reads) separated by `&`, `;`, commas or
@@ -175,6 +176,7 @@ live for the visit only.
 | Piece | Does |
 |---|---|
 | `web/halo2/src/liftedRun.ts` | the messages, the step report's parse, which file boots (a disc image; a game folder can't yet) |
+| `web/halo2/src/liveNet.ts` | the network's `h2rt` imports ("The network"): a synchronous `XMLHttpRequest` per request, the WebSockets by the runtime's ids, each socket event handed to `h2rt_net_event` |
 | `web/halo2/src/gameWorker.ts` | the sequence above: the runtime's glue imported and the lifter fetched from `web/halo2/public/game/`, the canvas's device given to `h2rt_gpu`, the disc read with `FileReaderSync`, a step per `requestAnimationFrame` (a 60 Hz timer where the worker has none) |
 | `web/halo2/src/liftCache.ts` | the lifted module kept in the origin private file system between visits, named `lifted-<SHA-256 of default.xbe>-<SHA-256 of lift_web.wasm>.wasm` (the lifter's hash taken from the deploy's manifest when it names one, [web-play.md](../../apps/h2-web/web-play.md#heavy-files)): the lift is a pure function of the two, so a later visit with the same disc and lifter takes the module and skips step 2's lift. Storing an entry deletes the older ones; a store that fails only costs the next visit a lift; `?nocache` on the address lifts anyway |
 | `web/halo2/src/LiftedGame.tsx` | a full-screen canvas, handed to the worker (`transferControlToOffscreen`) with its size in device pixels and each change of it (`ResizeObserver`); over it a panel with the worker's log (hidden with Hide log), the current step and how the machine ended; Esc or Back returns |
@@ -222,7 +224,8 @@ device under it. Without feature `services` it does nothing.
 | D3D and the renderer | boot's: `game::render_glue::install_game` on the page's device with feature `draw` ("The frame"), else `install_headless` (the guest's D3D entries and frame wait); their vblank as the 60 Hz source; `frame_wait::on_swap` counting the game's present (`game::presents::present`) and raising the machine's `PresentSignal` | the same `render_glue` calls, `presents::install` |
 | DirectSound | `dsound::register`, `dsound::xwma::register` (tables from the XBE), a 48 kHz `audio::Mixer`, `Hle::spawn_output` with `Pacing::Logical`, the completion DPC | `game::dsound_glue::install_parts` |
 | XAPI | `xapi::register` over `xapi::VfsStorage` on the kernel's VFS, an `InputManager` with `PagePads` as its one backend | `game::xapi_glue::register_with` |
-| Movies | `bink_hle::register_skip` (`bink-hle` without `playback`): the movie-start wrapper `0x00156090` starts nothing and the Bink API answers as with no movie | `game::movies_glue::install` with no movie source |
+| Content | `content::mount` before the kernel's VFS mounts (`services::content_disc`): the baked packages' list entries and map variants handed to the game, and the disc served through their rewrite with the kits on the page's inputs ("Content") | `boot::packages::at_boot`, the same `workspace::serve` calls |
+| Movies | `game::movies_glue::install_from_disc` (`bink-hle` with `playback`, not `transcode`): the disc's `.bik` files the kernel's VFS serves (`vfs::FileSource::Stream`), read a packet at a time through the shared disc reader and decoded in Rust, sound into the DirectSound mixer, the picture through the player's native draw; skip mode (`register_skip`) when the disc has none ([bink-hle.md](../../platform/bink-hle/bink-hle.md#host-integration)) | `game::movies_glue::install`, which adds the transcode fallback |
 | Feature plan | `game::plan::register_game` with the page's services ("The feature plan"), built and installed with `hooks::Registry` | the same functions in `boot::run_hosted_with_live` |
 
 ### The feature plan
@@ -244,8 +247,8 @@ services:
 
 | Service | The page's | The native host's |
 |---|---|---|
-| Files | the kernel's VFS; settings in memory at their defaults (`plan::memory_settings`, one store for the plan and the renderer's frame rate); no data root | the VFS, the settings store, `<data>` and its packages |
-| Network | none: no Live HLE, no telemetry transport, no agent socket | the Live HLE, telemetry, `H2_AGENT` |
+| Files | the kernel's VFS, the disc served through the baked content set ("Content"); settings in memory at their defaults (`plan::memory_settings`, one store for the plan and the renderer's frame rate); no data root | the VFS, the settings store, `<data>` and its packages |
+| Network | the transport every Live client sends through: the worker's synchronous requests and its WebSockets (`net::install`, "The network"); no Live HLE (`live: None`), no telemetry transport, no agent socket | the Live HLE over ureq, tungstenite and UDP sockets, telemetry, `H2_AGENT` |
 | Pads | XAPI over `PagePads` | XAPI over the host's backends |
 | Presenter | the canvas: with feature `draw` the plan is the `gpu` profile (`game/gpu`), the renderer and its glue are boot's (`render_glue::install_game`), and the frame step, the scene step and the native stages are in it; a `draw` build given no device installs no renderer and passes `presents: false`, so its plan has no frame step; without `draw` the plan is the Slim profile, as a native build without `gpu` | the window |
 | Clock | the page's (`PageClock`, "The host clock") | std's |
@@ -285,6 +288,57 @@ history on wasm32 (`presents::keep_present_history(false)`: std's
 What boot adds around the two calls for its host alone stays out: the
 Theater, the render aspect (the window's size), the lab takeover, the host
 metrics, film and lockstep runs, the light host and `h2 sim`.
+
+### Content
+
+The game's content packages reach the browser as they reach the native
+game: baked into the module and served through one rewrite of the disc
+([studio-redesign.md](../../apps/studio/studio-redesign.md), "How the game
+consumes packages"). `build.rs` writes the table of every package under
+`content/` (the one `crates/apps/boot/build.rs` writes), so the module
+carries our packages with no file read and no site file; nothing from the
+visitor's disc is baked. `content::mount`, called by `WebMachine::init`
+through `services::content_disc` before the kernel's VFS mounts, does
+what `boot::packages::at_boot` does, with the same functions:
+
+1. The set: the baked packages over no data root
+   (`workspace::GameSet::baked_only`, what `GameSet::read` gives over an
+   empty one), a package whose feature the plan's switches turn off left
+   out whole (`services::page_switches`, the plan's own).
+2. The set items (`workspace::serve::install_entries`): the `variant`
+   items as the built-in list entries, the `map-variant` items in the map
+   variant store.
+3. The disc through the set's rewrite (`workspace::serve::rewrite`, a
+   `vfs::RewriteBackend` over the disc): the per-map items (our screens,
+   settings pages and skins on mainmenu, the pogo stick on every
+   multiplayer map, and the rest), the pogo stick's weapons and the
+   superbounce HUD font read from what the game is served, and the kits.
+
+The kits (`workspace::kits`), on the page's inputs:
+
+| Kit | Package | Input here | Served |
+|---|---|---|---|
+| `glyphs` | `core` | the page's button icons (`game::icons::Icons`, auto) | every font file with the icon sets, then the bot mark's gear, the Mods list's marks, the HUD's arrows and rings and the superbounce medals (`game::bot_mark`) |
+| `campaign-cards` | `halo1` | none: the cards are found under a data root | mainmenu without level pictures, as a native boot with no campaign |
+
+The HUD kit's HUDs (`hud` items) are compiled into `hud-kit-core` and
+reach the browser with the plan.
+
+The rewrite keeps no cache, where the native one keeps its built maps
+under `<data>/packages/cache/`: each map a package is for is built in
+memory on its first read in a visit, and the `vfs::RewriteBackend` holds
+it as natively.
+
+What needs a data root does not reach the browser, and is named here
+rather than left out silently:
+
+| Native | Why not here |
+|---|---|
+| `map` and `map-patch` items built to `<data>/maps/` before the VFS mounts (`boot::packages::prepare_maps`; the content stage, `content/stage`) | the build writes map packages under the data root, which `new_maps::install_at_boot` then installs to `T:\$c` |
+| `convert` items (the Halo 1 maps, the Map Pack) | their input is a second disc and their output is under the data root |
+| Forge's session kit: a Forge-mode start builds the map with the `forge_kit` recipe (`game::map_variant::pick_kit`, boot's `forge_maps::DiscMaps`, feature `test-maps`) | `forge_build` reads the disc by path and writes the built package to `<data>/maps/forge-*`; boot installs the builder outside the plan, so the browser has none and the start is refused by name |
+| Firefight's ground (`firefight_kit::ground`, boot's `ground_builder`, feature `test-maps`) | the same: a build over the disc's maps into the data root |
+| Saved map variants and Forge documents (`forge::files`, `<data>/map-variants/`) | `forge::files` writes with `std::fs` (temporary files, hard links, `canonicalize`), which has no file system on wasm32; a Files seam over OPFS is the next step |
 
 ### The host clock
 
@@ -347,8 +401,8 @@ step (`give` in `web/halo2/src/gameWorker.ts`):
   sees no pad come or go.
 - **Button icons.** The prompts follow the device in use, as on the host
   ([button-icons.md](../../platform/input/button-icons.md), `auto`): the disc's fonts
-  are served with every icon set (`services::disc_fonts`, a
-  `vfs::RewriteBackend` over the disc with `game::icons::FontIcons`), and
+  are served with every icon set by the `glyphs` kit ("Content",
+  `services::content_disc`), and
   `game::icons::install` hooks the glyph lookups with the page's keyboard
   as its last-used device. Each pad's name is the browser's `Gamepad.id`
   (`h2rt_pad_name`, `PagePads::set_name`), so `input::active::pad_kind`
@@ -420,12 +474,75 @@ Two seams are this crate's to fill:
   registry, `TableHandlers` at `base`), returning a `recomp::Module` with
   the entry and resume counts. It is not installed yet: the machine
   registers the module itself and does not run through `boot`.
-- The network: `live_net::page::set_transport` takes the page's fetch and
-  WebSocket (`live_net::page::Transport`). The worker has none yet, so
-  every Live request answers `live_net::NOT_CONNECTED` and the game sees
-  Live as offline. Writing it needs the worker's side (a synchronous
-  request in the worker, a WebSocket whose messages the worker queues
-  between steps) behind `h2rt` imports or wasm-bindgen.
+- The network: `live_net::page::set_transport` takes the page's transport
+  (`live_net::page::Transport`); `services::attach` installs the worker's
+  (`net::install`, "The network").
+
+### The network
+
+`src/net.rs` implements `live_net::page::Transport` for every Live client
+in the browser (`live_net::http`, the co-op relay's `RelayLink`), over
+five `h2rt` imports that `web/halo2/src/liveNet.ts` answers, raw or
+wasm-bindgen as the others are (`src/host.rs`):
+
+| Import | Does |
+|---|---|
+| `net_http(ptr, len)` | sends the request at `ptr` with the worker's synchronous `XMLHttpRequest` (`responseType` `arraybuffer`, the request's timeout) and returns its answer's length; the step waits for it |
+| `net_http_take(ptr, len)` | copies that answer to `ptr` |
+| `net_ws_open(id, ptr, len)` | opens a `WebSocket` to the URL at `ptr` as the runtime's socket `id`; 1 when the constructor refuses it |
+| `net_ws_send(id, kind, ptr, len)` | sends a binary (1) or text (2) message on an open socket; 1 when it cannot |
+| `net_ws_close(id)` | closes `id` and drops its handlers |
+
+The wire is little-endian, a string or byte block a `u32` length and its
+bytes. A request is the method, the URL, the headers (a count, then each
+name and value), the timeout in milliseconds (0 for none) and the body. An
+answer is 1, the status, the status text, the final URL, the headers and
+the body, whatever the status; or 0 and why it never reached the server,
+which `live_net::http` reports as a transport error.
+
+A socket's events (open, a binary or text message, error, close with its
+code and reason) fire only while no step runs. `liveNet.ts` copies each
+into a block of the runtime's and calls `h2rt_net_event`; `net::Sockets`
+queues it under the socket's id. During a step `try_recv` takes the oldest
+and never blocks. Sends made while a socket connects wait in it (256 at
+most) and go when it opens, in order; a close comes after everything
+received before it, once, and later calls fail. A socket keeps 4,096
+received messages; past that the oldest go, which a datagram path (the
+relay) survives.
+
+A browser's WebSocket cannot send request headers. A client that opens a
+socket with `Authorization` gets the co-op relay's way: for
+`wss://<live>/v1/sessions/<id>/relay` the transport posts the bearer to
+`/v1/sessions/<id>/relay/ticket` and opens the relay with
+`?ticket=<ticket>`, which admits one upgrade
+([live-api-social.md](../../live/live-server/api/live-api-social.md#co-op-relay)). Any other
+socket with `Authorization` (the dedicated tunnel, the telemetry ingest)
+is refused with that reason. `XMLHttpRequest` follows redirects itself,
+so a request's `redirects(0)` does not hold, and headers the browser sets
+itself (`Content-Length`, `Host`) are dropped. Live shares the site's
+origin (live.forbes.red), so neither needs CORS.
+
+No Live client runs in the browser's plan yet: the plan's `Host::live` is
+`None`. Installing the Live HLE there needs, in `crates/live/live-hle`:
+
+- its HTTP worker run between steps instead of on a thread
+  (`client::Service::start` spawns `h2-live-http`, and `thread::spawn`
+  answers an error on wasm32, so `Hle::with_server_options` fails);
+- its timers on the page's clock (`timeline::host_clock`) instead of
+  `Instant::now`, which panics on wasm32 (`client.rs`, `sessions.rs`,
+  `matchmaking.rs`, `invites.rs`, `clankermatch.rs`, `qos.rs`);
+- its accounts as bytes: `LiveConfig::accounts_path` is read with
+  `std::fs`, which answers `Unsupported`. The site's accounts are the same
+  records (`web/src/state/account.ts`: `loadAccounts` reads IndexedDB
+  `h2live`, which a worker on the origin can read, and `accountsFile` writes
+  the native `accounts.json`).
+
+The game's own traffic between co-op peers is UDP between the XNet ports
+([live-coop-live.md](../../live/coop/live-coop-live.md), section 15.2), and the
+browser's socket adapter is down (`host_windows.rs`, WSASYSNOTREADY). A
+browser peer needs its guest datagrams carried in the relay's messages and
+a native peer that bridges them into its own XNet sockets, as the
+dedicated tunnel does for a host (`tunnel_client.rs`); neither exists.
 
 ## Rules and limits
 
@@ -455,6 +572,12 @@ Two seams are this crate's to fill:
   collection must stay off (its gauges read `Instant`); there is no flat
   RAM fast path, so every guest access is an import call.
 
+- The content set's maps are built in memory on each visit's first read
+  of a map, with no cache; that a multiplayer map's build fits the
+  worker's time and memory has not been measured. `eprintln!` goes
+  nowhere, so a package problem or a map served without its packages is
+  not shown on the page.
+
 - Audio time and input move once per step, not per slice as on the host:
   a step is a frame at most.
 - The feature plan needs the `game` crate, which does not build for
@@ -462,11 +585,14 @@ Two seams are this crate's to fill:
   `draw` stop there until it does. Its rows run in the browser with no
   thread: one that starts a thread, opens a host file or reads std's clock
   at install or in a hook fails there, and none has been run.
-- Every movie is skipped, the intro included: the page has no movie
-  decoder, and the retail player's draw (`0x00156960`) begins its
-  screen-quad batch (`0x00035b90`) through the D3D device `[0x00407488]`,
-  which is never made ([d3d-entries.md](../../rewrites/render-bridge/guest-entries.md)), so
-  it reads address 0 at `0x00035c51`.
+- The movies play from the disc in the module's own decoder, on the step
+  that calls `BinkDoFrame`: a 640x480 frame costs what the `.bik` decoder
+  costs in wasm32, which has not been measured. The retail player's draw
+  (`0x00156960`) is never run: it would begin its screen-quad batch
+  (`0x00035b90`) through the D3D device `[0x00407488]`, which is never
+  made ([d3d-entries.md](../../rewrites/render-bridge/guest-entries.md)), and read address 0
+  at `0x00035c51`. Without a `draw` build's renderer the native draw has
+  no display and counts each picture it cannot place.
 - The loader takes `LoadOptions::halo2()` without the boot's
   write-combined window (`0xf0000000 | phys`, a boot stopgap in
   `game::render_glue`); a guest CPU blit there faults.
@@ -498,8 +624,17 @@ Two seams are this crate's to fill:
   are keycaps ("SPACE Select", "V Back").
 - **Test**: `web/halo2/test/pageInput.test.ts`: the standard mapping's
   report, the ports, the focus rule, and held keys let go on focus loss.
+- **Test**: `web/halo2/test/liveNet.test.ts`: the network's wire (the
+  request `src/net.rs`'s test writes), a synchronous request with its
+  headers, timeout and body, a failed one, and a socket's events handed to
+  the runtime in order with their blocks freed.
 
 ## Not verified
+
+- The network: `src/net.rs` has not been built for wasm32 or run against
+  Live, and its host tests (the wire, the queueing between steps, the
+  waiting sends, the close, the relay's ticket route; `cargo xtask test -p
+  web-runtime -E 'test(net::)'`) have not been run.
 
 - That the adapter's default limits and features cover every native
   stage: only the title screen has been drawn.
@@ -512,6 +647,9 @@ Two seams are this crate's to fill:
 - A physical pad and mouse look in a browser: the pad mapping and the
   pointer lock are tested off the page only. The mouse's turn rate against
   the desktop's at the same sensitivity.
+- The content set in a browser: that `workspace` and the rewrite build
+  and run for `wasm32-unknown-unknown`, that our screens and the `glyphs`
+  kit's marks are drawn, and a map's build time there.
 - The lift's time and memory in a browser on a cold cache, gameplay past
   the menus, and the cost of an import call per guest access in a
   browser engine.

@@ -1,7 +1,7 @@
 # The site's Xbox room
 
 Status: Partly built. The room, its TV, the dashboard picture, the sound, the imported console and the fallback stills are built.
-Code: `web/halo2/src/room.ts` (`startRoom`), `roomState.ts`, `roomHover.ts`, `bios.ts`, `dashboard.ts`, `crt.ts`, `roomPost.ts`, `roomGrade.ts`, `crtAudio.ts`, `roomLayout.json`, `roomCredits.json`; `web/halo2/scripts/room.py`, `room_kit.py`, `room_art.py`, `room_cover.py`, `room_look.py`, `room-pack.mjs`, `room-build.mjs`, `xbox_placeholder.py`, `xbox_import.py`, `room-shots.mjs`. Tests: `web/halo2/test/roomState.test.ts`, `roomGrade.test.ts`.
+Code: `web/halo2/src/room.ts` (`startRoom`), `roomState.ts`, `roomHover.ts`, `bios.ts`, `dashboard.ts`, `crt.ts`, `roomPost.ts`, `roomGrade.ts`, `crtAudio.ts`, `intro.ts`, `introState.ts`, `roomLayout.json`, `roomCredits.json`; `web/halo2/scripts/room.py`, `room_kit.py`, `room_art.py`, `room_cover.py`, `room_look.py`, `room-pack.mjs`, `room-build.mjs`, `xbox_placeholder.py`, `xbox_import.py`, `room-shots.mjs`. Tests: `web/halo2/test/roomState.test.ts`, `roomGrade.test.ts`, `introState.test.ts`, `pageInput.test.ts` (the prompts).
 Switch: none. The address takes `?tier=high|medium|low`; a dev server also takes `?room=<phase>`.
 
 | Piece | File | What it is |
@@ -21,8 +21,8 @@ Switch: none. The address takes `?tier=high|medium|low`; a dev server also takes
 The home page of live.forbes.red/halo2/ is a room in the evening, lit by one table
 lamp, with an original Xbox on a TV bench. `web/halo2/src/Home.tsx` owns the page's state and its controls;
 `startRoom` draws that state. The room is the menu: the Xbox, the case, the
-TV and the PC are what a visitor clicks, and a line under the room names the
-selected row. Every control stays a DOM
+TV and the PC are what a visitor clicks, or lights with the keys or a pad.
+Every control stays a DOM
 button, so the keyboard, a gamepad and a screen reader work the same with or
 without the room.
 
@@ -30,7 +30,7 @@ without the room.
 
 | Phase | The page | Disc | Eject light | Camera | The picture |
 |---|---|---|---|---|---|
-| `title` | the room left alone `IDLE_SECONDS` (30 s); the line says "Press start" | none | amber | `title`: the whole corner | Home, dimmed |
+| `title` | the room left alone `IDLE_SECONDS` (30 s); the line asks for start in the words of the input used last ([web-intro.md](web-intro.md), "Prompts") | none | amber | `title`: the whole corner | Home, dimmed |
 | `nodisc` | the room in use, no disc | none | amber | `menu`: TV and console | Home: the orb and the site's menu ring |
 | `reading` | reading a disc | on the tray | green and amber in turn | `tv`: the TV's glass | The setup: the cover's orb over a plate, reading disc, with how far it has got |
 | `disc` | a disc is open | on the tray | green | `tv` | The setup, the step under way |
@@ -93,8 +93,13 @@ test depth, so it shows around a thing that something else stands in front
 of. The pointer is on a finger's last touch on a touch screen, so the label
 is not shown there.
 
-A selection moved by the keys or a pad puts the chosen row's words in the
-line under the room; moving the pointer hands it back. Reduced motion keeps
+In the room the keys and a pad move through the room's things as the
+pointer would: the arrow keys (or WASD, the d-pad, the left stick) light the
+next thing a click would answer, left to right as they stand in the window,
+with its label beside it, and Enter, Space or A acts on it (`Room.steer` and
+`Room.choose`; `keyStops` has one stop per action, `nav.ts`'s `steer` hands
+the input to the room). Moving the pointer hands the highlight back to it.
+Reduced motion keeps
 the glow and the label and sets the tray and disc where they would come to
 rest.
 
@@ -106,7 +111,7 @@ moves the camera between views on a critically damped spring
 (`ATTENTION.travelTime`), sways it by `BOB`, and leans the aim toward what
 the pointer is over, pulling focus to it.
 
-Going into the TV: the game's picture fades in on the glass (`Home.tsx`,
+Going into the TV, after Halo 2's intro has played on it ([web-intro.md](web-intro.md)): the game's picture fades in on the glass (`Home.tsx`,
 `arrive`), then the camera glides into the glass (`Room.into`, `INTO.glide`)
 until the glass covers the window, the picture growing with it, and then the
 picture is the window's. Back brings the camera out (`into(null)`). In a

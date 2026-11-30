@@ -301,6 +301,13 @@ impl GameSet {
         Self::read_off(baked, data_root, feature_on, &off)
     }
 
+    /// The set of a host with no data root (the browser): `baked` alone,
+    /// every package on in the default order but those `feature_on` turns
+    /// off, as [`read`](Self::read) gives over an empty data root.
+    pub fn baked_only(baked: Vec<Loaded>, feature_on: &dyn Fn(&str) -> bool) -> Self {
+        Self::assemble(baked, Vec::new(), Ok(SetFile::default()), feature_on)
+    }
+
     /// [`read`](Self::read) without what the last prepare left off: the
     /// set prepare itself runs on, so a disc that has arrived is found.
     pub fn read_unprepared(

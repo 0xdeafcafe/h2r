@@ -862,8 +862,10 @@ paths in "What exists":
    are unchanged: a map package stays the form the VFS loads and Live
    names.
 2. **Per-map items**: one `vfs::Rewrite`, `workspace::PackageRewrite`
-   (`crates/tools/workspace/src/rewrite.rs`, made in
-   `crates/apps/boot/src/packages.rs`). For a `maps\<name>.map` the game
+   (`crates/tools/workspace/src/rewrite.rs`, made by
+   `workspace::serve::rewrite`, which `crates/apps/boot/src/packages.rs`
+   and the browser's `crates/runtime/web-runtime/src/content.rs` both
+   call). For a `maps\<name>.map` the game
    reads, it takes the packages with an item whose `maps` matches the
    name or the header's class, leaves out a package whose added tags the
    map already has (a map that holds the content), and runs the rest in
@@ -919,7 +921,7 @@ paths in "What exists":
    (`rules::builtin::Registry`, whose baked form is `rules::builtin`'s
    constants); `variant` items are the built-in list entries
    `community_variants` builds (`workspace::script_registry`, installed by
-   `boot::packages::at_boot`); `hud` items are what `hud_kit::install`
+   `workspace::serve::install_entries` from `boot::packages::at_boot`); `hud` items are what `hud_kit::install`
    compiles against the loaded map; `playlist` items are hopper fragments
    (`workspace::hopper_fragments`) that the server merges into the default hopper
    (`live-server/src/default_hopper.rs`).
@@ -927,6 +929,15 @@ paths in "What exists":
    (`hooks::Switches::feature`, on unless switched off) is skipped whole,
    and so is a package that requires it, so turning `pogo` off still
    removes the stick. `core` and `ui` are never skipped for a feature.
+
+The browser's game (`crates/runtime/web-runtime/src/content.rs`;
+[web-runtime.md](../../runtime/web-runtime/web-runtime.md), "Content") has no data root.
+Its set is the baked packages alone (`workspace::GameSet::baked_only`,
+what `GameSet::read` gives over an empty data root), under the plan's
+switches, and it makes the same `workspace::serve` calls: the set items,
+then the disc mounted through the rewrite with no cache, `glyphs` on the
+page's button icons and `campaign-cards` with no cards. It prepares no
+`map` or `map-patch` item and runs no `convert` item.
 
 Studio's build of a map (`package.build`) calls the same
 `workspace::build`, with a package's sources read from its folder

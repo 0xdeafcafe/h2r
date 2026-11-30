@@ -1,19 +1,26 @@
 # Movies
 
 Status: Built. Code: `crates/formats/movies/src` (installer), `crates/platform/bink-hle/src`, `crates/extensions/game/src/movies_glue.rs`, `crates/apps/cli/src/movies_cmd.rs` (`h2 movies`). Tests: see "Tests".
-Switch: `--movies`, `--no-movies` (command-line flags), `H2_MOVIE_INSTALL=0`. A windowed boot installs the booting disc's movies itself when they are missing ([bink-hle.md](../../platform/bink-hle/bink-hle.md#host-integration)); `h2 movies` is the manual route.
+Switch: `--movies`, `--no-movies` (command-line flags).
 
 The retail disc contains three Bink 1 movies: `/bink/intro_60.bik`,
-`/bink/attract_60.bik`, and `/bink/credits_60.bik`. They are 640x480,
-30000/1001 fps, with 44.1 kHz stereo audio. Discovery walks the entire
-XDVDFS tree, including nested directories, rather than hard-coding these
-names. Campaign scenes rendered by the engine are separate from these files.
+`/bink/attract_60.bik`, and `/bink/credits_60.bik`. They are `BIKi`,
+640x480, 2997/100 fps, with 44.1 kHz stereo audio. Campaign scenes
+rendered by the engine are separate from these files.
+
+The game plays these files from the disc itself, decoded in Rust
+([bink-hle.md](../../platform/bink-hle/bink-hle.md#decoders)); nothing has to be installed. This
+page is the optional fallback for a movie the disc does not have: a
+transcode the native hosts play through the platform's codecs (macOS's
+AVFoundation), made by `h2 movies` or `movies::install`. Discovery walks
+the entire XDVDFS tree, including nested directories, rather than
+hard-coding these names.
 
 ## Installation contract
 
-Movie conversion is optional. Run the user's own ffmpeg as a separate
-process at install time. Do not bundle ffmpeg, link its libraries, copy a
-Bink decoder, or commit disc media, converted output, or XBE bytes.
+Movie conversion is optional and never runs at boot. Run the user's own
+ffmpeg as a separate process at install time. Do not bundle ffmpeg, link
+its libraries, or commit disc media, converted output, or XBE bytes.
 The installer opens the ISO read-only using `xiso::Xiso`.
 
 `movies::install` is the reusable app installer API:
@@ -42,11 +49,8 @@ Nothing writes into the source ISO or repository. The synchronous installer
 belongs on the installer's worker thread, before launching the game.
 
 `install_region` takes a named movie's file extent and runs the same
-conversion and publication path for that movie alone. The windowed boot
-uses it on a background worker for an unprepared attract clip after
-resolving the disc path through VFS. Other movies in the installation
-remain available. [Attract timer](../../platform/bink-hle/bink-hle.md#attract-timer) describes how
-the menu handles preparation and fallback.
+conversion and publication path for that movie alone. Other movies in the
+installation remain available.
 
 Before creating the destination, ffmpeg is checked with `-version`,
 `-decoders`, and `-encoders`. It needs `binkvideo`, both Bink audio decoders,

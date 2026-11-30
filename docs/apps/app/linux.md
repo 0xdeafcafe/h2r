@@ -51,8 +51,10 @@ swapchain prefers `Bgra8Unorm`, then `Rgba8Unorm`, and an opaque
 composite alpha (`crates/apps/app/src/surface.rs`). Audio is cpal on ALSA,
 which reaches PipeWire through its ALSA plugin. Without an output device
 the game runs with a silent mixer. Controllers come through gilrs (evdev),
-which includes Steam Input's virtual pad. Linux has no movie decoder, so
-the intro movies are skipped, and no raw-HID Steam Controller or DualSense
+which includes Steam Input's virtual pad. The movies play from the disc's
+`.bik` files, decoded in Rust as on every host
+([bink-hle.md](../../platform/bink-hle/bink-hle.md#decoders)); Linux has no decoder for
+`h2 movies` transcodes, and no raw-HID Steam Controller or DualSense
 opener.
 
 Data, caches and configuration follow the XDG base directories

@@ -152,3 +152,30 @@ export class Held {
     return frame;
   }
 }
+
+/** The kind of input the visitor used last, for the page's own prompts
+ * (Home.tsx): a key or the mouse, a pad, or a touch. Inside the game the
+ * runtime makes the same choice for its button prompts (input::active). */
+export type Device = "keys" | "pad" | "touch";
+
+/** The device a page event says the visitor is on: a touch pointer is
+ * touch, any other pointer or a key the keys. (The page reads pads by
+ * polling; a pressed button is the pad.) */
+export function deviceOf(e: { type: string; pointerType?: string }): Device {
+  return e.type.startsWith("pointer") && e.pointerType === "touch" ? "touch" : "keys";
+}
+
+/** The device to assume before any input: touch where every pointer is coarse, else the keys. */
+export function firstDevice(media: (query: string) => boolean): Device {
+  return media("(any-pointer: fine)") || !media("(pointer: coarse)") ? "keys" : "touch";
+}
+
+const PROMPTS: Record<Device, Record<"start" | "skip", string>> = {
+  keys: { start: "Press Space to start", skip: "Press Space to skip" },
+  pad: { start: "Press start", skip: "Press start to skip" },
+  touch: { start: "Tap to start", skip: "Tap to skip" },
+};
+
+/** The page's prompt to start (the idle room) or to skip (the intro
+ * movie), worded for the device used last. */
+export const prompt = (device: Device, what: "start" | "skip"): string => PROMPTS[device][what];

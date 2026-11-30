@@ -4,7 +4,7 @@
 // FileReaderSync, which only a worker has: the module reads a 7 GB image a
 // few kilobytes at a time and nothing is copied whole or uploaded.
 
-import type { Request, Reply } from "./protocol";
+import type { DocOpened, DocSaved, MovieFrame, Request, Reply } from "./protocol";
 
 interface Exports {
   memory: WebAssembly.Memory;
@@ -19,6 +19,9 @@ interface Exports {
   h2w_inspect_map(handle: number, ptr: number, len: number): number;
   h2w_menu_music(handle: number, iso: number, looping: number, permutation: number): number;
   h2w_map_tags(handle: number, ptr: number, len: number): number;
+  // Studio's disc reader (docs/apps/studio-web/web-editor.md, "How files get in").
+  h2w_doc_open(handle: number, ptr: number, len: number): number;
+  h2w_doc_save(handle: number, pathPtr: number, pathLen: number, patchPtr: number, patchLen: number): number;
   h2w_saved_ptr(): number;
   h2w_saved_len(): number;
   h2w_saved_free(): void;
@@ -28,7 +31,36 @@ interface Exports {
   h2w_boot_step?(): number;
   h2w_boot_summary?(): number;
   h2w_boot_end?(): number;
+  // The intro movie (docs/apps/h2-web/web-play.md, "The intro movie"); absent
+  // from a module built without the `movie` feature.
+  h2w_movie_open?(handle: number, ptr: number, len: number): number;
+  h2w_movie_next?(): number;
+  h2w_movie_pixels_ptr?(): number;
+  h2w_movie_pixels_len?(): number;
+  h2w_movie_audio_ptr?(): number;
+  h2w_movie_audio_len?(): number;
+  h2w_movie_close?(): number;
 }
+
+/** The movie exports, or the error a build without them answers. */
+function movieOf(m: Exports) {
+  const { h2w_movie_open: open, h2w_movie_next: next, h2w_movie_pixels_ptr: pixelsPtr, h2w_movie_pixels_len: pixelsLen, h2w_movie_audio_ptr: audioPtr, h2w_movie_audio_len: audioLen, h2w_movie_close: close } = m;
+  if (!open || !next || !pixelsPtr || !pixelsLen || !audioPtr || !audioLen || !close) throw new Error("this build of the site has no movie player");
+  return { open, next, pixelsPtr, pixelsLen, audioPtr, audioLen, close };
+}
+
+/** The decoded frame's buffers copied out of the module's memory, once, into
+ * buffers of their own that the reply transfers. */
+function movieFrame(m: Exports): MovieFrame {
+  const mv = movieOf(m);
+  const pixels = new Uint8Array(m.memory.buffer, mv.pixelsPtr(), mv.pixelsLen()).slice().buffer;
+  const samples = mv.audioLen();
+  const audio = samples ? new Int16Array(m.memory.buffer, mv.audioPtr(), samples).slice().buffer : null;
+  return { pixels, audio };
+}
+
+/** The file the open movie is read from, while it is open. */
+let movieFile = 0;
 
 /** The boot load's exports, or the error a build without them answers. */
 function bootOf(m: Exports) {
@@ -67,18 +99,33 @@ async function load(url: string): Promise<Exports> {
 
 /** Call an export with an optional string argument; parse its JSON answer. */
 function call(m: Exports, run: (ptr: number, len: number) => number, text = ""): unknown {
-  const bytes = new TextEncoder().encode(text);
-  const ptr = bytes.length ? m.h2w_alloc(bytes.length) : 0;
-  if (bytes.length) new Uint8Array(m.memory.buffer, ptr, bytes.length).set(bytes);
+  return callWith(m, (args) => run(args[0]!, args[1]!), new TextEncoder().encode(text));
+}
+
+/** Call an export with byte arguments, each passed as a pointer and a
+ * length (0, 0 for an empty one); parse its JSON answer. */
+function callWith(m: Exports, run: (args: number[]) => number, ...parts: Uint8Array[]): unknown {
+  const held = parts.map((bytes) => {
+    const ptr = bytes.length ? m.h2w_alloc(bytes.length) : 0;
+    if (bytes.length) new Uint8Array(m.memory.buffer, ptr, bytes.length).set(bytes);
+    return [ptr, bytes.length] as const;
+  });
   try {
-    run(ptr, bytes.length);
+    run(held.flat());
   } finally {
-    if (bytes.length) m.h2w_free(ptr, bytes.length);
+    for (const [ptr, len] of held) if (len) m.h2w_free(ptr, len);
   }
   const out = new Uint8Array(m.memory.buffer, m.h2w_result_ptr(), m.h2w_result_len());
   const doc = JSON.parse(new TextDecoder().decode(out)) as { ok?: unknown; error?: string };
   if (doc.error !== undefined) throw new Error(doc.error);
   return doc.ok;
+}
+
+/** The module's binary result, copied out; then its buffer is freed. */
+function takeSaved(m: Exports): Uint8Array<ArrayBuffer> {
+  const bytes = new Uint8Array(m.memory.buffer, m.h2w_saved_ptr(), m.h2w_saved_len()).slice();
+  m.h2w_saved_free();
+  return bytes;
 }
 
 let next = 1;
@@ -90,7 +137,7 @@ function hold(f: File): number {
 
 self.onmessage = async (ev: MessageEvent<Request>) => {
   const q = ev.data;
-  const reply = (r: Omit<Reply, "id">) => self.postMessage({ id: q.id, ...r } as Reply);
+  const reply = (r: Omit<Reply, "id">, transfer: Transferable[] = []) => self.postMessage({ id: q.id, ...r } as Reply, transfer);
   try {
     if (q.op === "decodeMenuAudio") {
       const { decodeMenuAsf } = await import("./menuAsf");
@@ -142,6 +189,20 @@ self.onmessage = async (ev: MessageEvent<Request>) => {
         files.clear();
         reply({ ok: null });
         break;
+      case "doc.open": {
+        const info = call(m, (p, n) => m.h2w_doc_open(q.handle, p, n), q.inside ?? "") as Omit<DocOpened, "ranges">;
+        // A copy out of the module's memory, handed over without another.
+        const ranges = takeSaved(m).buffer as ArrayBuffer;
+        reply({ ok: { ...info, ranges } satisfies DocOpened }, [ranges]);
+        break;
+      }
+      case "doc.save": {
+        const path = new TextEncoder().encode(q.inside ?? "");
+        const info = callWith(m, ([pp, pl, xp, xl]) => m.h2w_doc_save(q.handle, pp!, pl!, xp!, xl!), path, new Uint8Array(q.patches)) as Omit<DocSaved, "blob">;
+        const blob = new Blob([takeSaved(m)], { type: "application/octet-stream" });
+        reply({ ok: { ...info, blob } satisfies DocSaved });
+        break;
+      }
       case "boot.begin": {
         const b = bootOf(m);
         const place = (h: { handle: number; inside?: string }) => ({ handle: h.handle, inside: h.inside ?? null });
@@ -163,6 +224,30 @@ self.onmessage = async (ev: MessageEvent<Request>) => {
         break;
       case "boot.end":
         reply({ ok: call(m, () => bootOf(m).end()) });
+        break;
+      case "movie.open": {
+        const mv = movieOf(m);
+        if (movieFile) files.delete(movieFile);
+        movieFile = 0;
+        if ("file" in q) {
+          const h = (movieFile = hold(q.file));
+          reply({ ok: call(m, () => mv.open(h, 0, 0)) });
+        } else {
+          reply({ ok: call(m, (p, n) => mv.open(q.handle, p, n), q.inside) });
+        }
+        break;
+      }
+      case "movie.next": {
+        const more = call(m, () => movieOf(m).next()) as boolean;
+        if (!more) { reply({ ok: null }); break; }
+        const frame = movieFrame(m);
+        reply({ ok: frame }, frame.audio ? [frame.pixels, frame.audio] : [frame.pixels]);
+        break;
+      }
+      case "movie.close":
+        if (movieFile) files.delete(movieFile);
+        movieFile = 0;
+        reply({ ok: call(m, () => movieOf(m).close()) });
         break;
     }
   } catch (e) {

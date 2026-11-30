@@ -267,6 +267,24 @@ button.link { background: none; border: 0; color: var(--g-amber); cursor: pointe
 .checks { list-style: none; margin: 1rem auto 0; padding: 0; display: grid; gap: .25rem; font-size: .8rem; color: #aadeaa; }
 .checks li.bad { color: #ffb38a; }
 
+/* While the intro movie plays on the TV (Home.tsx, introState.ts): how far
+   the game has come up, as a thin line and a few words along the window's
+   foot; at 100% the words are the skip prompt. */
+.land-intro {
+  position: fixed; left: 50%; bottom: max(3.2rem, calc(env(safe-area-inset-bottom) + 2.6rem)); z-index: 3;
+  width: min(26rem, 80vw); transform: translateX(-50%);
+  pointer-events: none; text-align: center;
+}
+.land-intro-bar { position: relative; height: 2px; overflow: hidden; border-radius: 1px; background: #d6ffa024; }
+.land-intro-bar i { position: absolute; inset: 0 auto 0 0; background: #b6ff2acc; box-shadow: 0 0 8px #7cff3a88; transition: width 400ms ease; }
+.land-intro-step {
+  margin: .55rem 0 0; min-height: 1.3em;
+  font: 400 11px/1.3 var(--font-tech); letter-spacing: .1em;
+  color: #d9d3c4cc; text-shadow: 0 1px 4px #000;
+}
+.land-intro-skip { font: 500 clamp(13px, 1.9svh, 16px)/1.4 system-ui, sans-serif; letter-spacing: 0; color: #d9d3c4; }
+@media (prefers-reduced-motion: reduce) { .land-intro-bar i { transition: none; } }
+
 /* Back to the room from the TV or the PC (Home.tsx, `back`): small, top
    left, over the room and over the editor once it fills the window. */
 .land-back {
@@ -295,7 +313,7 @@ button.link { background: none; border: 0; color: var(--g-amber); cursor: pointe
 
 /* The editor grows out of the PC's monitor (Home.tsx, `startEditor`): a
    cross-document view transition between this box on the glass, holding the
-   BIOS's last picture, and the editor's canvas (public/editor/index.html),
+   BIOS's last picture, and the editor's canvas (editor/index.html),
    which share the name. Both pictures fill the box as it grows, cropped
    rather than squeezed, so the editor starts in the monitor's own shape. */
 @view-transition { navigation: auto; }

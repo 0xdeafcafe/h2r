@@ -1,0 +1,47 @@
+<!doctype html>
+<!--
+  <base>editor/: Studio in the browser (docs/apps/studio-web/web-editor.md). A Vite
+  page: src/studio/main.ts installs Studio's host (src/studio/host.ts: the
+  disc and folder pickers, the remembered disc, the disc worker, drops and
+  downloads) and starts the modules scripts/studio-web.sh builds into
+  public/studio/. The importmap names the Dear ImGui provider's wrapper for
+  the glue's imports of "imgui-sys-v1" and "env"; Vite does not rewrite it,
+  so its URLs are relative to editor/.
+-->
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>h2r Studio</title>
+    <meta name="description" content="Studio, the h2r editor, in the browser: open your own Halo 2 disc image or game folder, browse and edit a map's tags, and download a patched copy. Nothing is uploaded; your disc stays on your machine." />
+    <meta name="theme-color" content="#0c4406" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <style>
+      html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; background: #0b0d10; }
+      #studio-canvas { display: block; width: 100vw; height: 100vh; outline: none; view-transition-name: monitor; }
+      /* From the site's room, the editor grows out of the PC's monitor, and
+         shrinks back into it on Back: a cross-document view transition on
+         the name the room's box on the glass shares (src/styles.css). */
+      @view-transition { navigation: auto; }
+      ::view-transition-group(monitor) { animation-duration: .9s; animation-timing-function: cubic-bezier(.6, 0, .2, 1); }
+      ::view-transition-old(monitor), ::view-transition-new(monitor) { width: 100%; height: 100%; object-fit: cover; }
+      #studio-status {
+        position: fixed; left: 50%; top: 40%; transform: translate(-50%, -50%);
+        max-width: 36rem; padding: 1rem 1.25rem; border: 1px solid #2f3a44; border-radius: 4px;
+        background: #14181dee; color: #d6dde4; font: 14px/1.5 ui-sans-serif, system-ui, sans-serif;
+        white-space: pre-wrap;
+      }
+    </style>
+    <script type="importmap">
+      { "imports": {
+        "imgui-sys-v1": "../studio/imgui-sys-v1-wrapper.js",
+        "env": "../studio/imgui-sys-v1-wrapper.js"
+      } }
+    </script>
+  </head>
+  <body>
+    <canvas id="studio-canvas" tabindex="0"></canvas>
+    <div id="studio-status">Loading Studio...</div>
+    <script type="module" src="/src/studio/main.ts"></script>
+  </body>
+</html>

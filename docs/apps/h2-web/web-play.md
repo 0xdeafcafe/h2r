@@ -1,8 +1,8 @@
 # h2r in the browser
 
 Status: Partly built. The site reads a disc image or a game folder, browses each map's tags, runs the game's boot load (fonts, the main menu's maps, scenario, level geometry, lightmaps, shaders and bitmaps) over it, then draws the main menu's level geometry on WebGPU ([web-scene.md](../play-web/web-scene.md)); it does not run the game yet: the browser runs our Rust game once it builds for wasm32 ("Playing in the browser").
-Code: `web/halo2/src/` (`Home.tsx`, `disc.ts`, `worker.ts`, `remember.ts`, `boot.ts`, `Loading.tsx`, `siteBlobs.ts`), `web/halo2/scripts/site-blobs.ts` and `crates/live/live-worker/src/siteblob.rs` (the heavy files), `crates/apps/h2-web/src/lib.rs` (the exports), `crates/apps/h2-web/src/report.rs` (the reports), `crates/apps/h2-web/src/boot.rs` (the boot load). Tests: `web/halo2/test/`, `crates/apps/h2-web/src/report.rs` (`mod tests`), `crates/apps/h2-web/src/boot/tests.rs`.
-Switch: `H2_PLAY_BASE`, the build's base path ("Base path"). The module's `boot` feature (on by default) holds the boot load.
+Code: `web/halo2/src/` (`Home.tsx`, `disc.ts`, `worker.ts`, `remember.ts`, `boot.ts`, `Loading.tsx`, `siteBlobs.ts`, `intro.ts`, `introState.ts`), `web/halo2/scripts/site-blobs.ts` and `crates/live/live-worker/src/siteblob.rs` (the heavy files), `crates/apps/h2-web/src/lib.rs` (the exports), `crates/apps/h2-web/src/report.rs` (the reports), `crates/apps/h2-web/src/boot.rs` (the boot load), `crates/apps/h2-web/src/movie.rs` (the intro movie). Tests: `web/halo2/test/`, `crates/apps/h2-web/src/report.rs` (`mod tests`), `crates/apps/h2-web/src/boot/tests.rs`, `crates/apps/h2-web/src/movie.rs` (`mod tests`; the retail intro's test reads `H2_ISO` or `disc/halo2.iso` and skips without one).
+Switch: `H2_PLAY_BASE`, the build's base path ("Base path"). The module's `boot` feature (on by default) holds the boot load, its `movie` feature (on by default) the intro movie.
 
 A static site at live.forbes.red/halo2/, beside the Live web app ("On
 live.forbes.red"). The visitor opens their own
@@ -60,8 +60,10 @@ sequenceDiagram
   are `showOpenFilePicker` and `showDirectoryPicker`, and the handle is
   kept in the site's IndexedDB (`web/halo2/src/remember.ts`). The next visit
   offers "Continue", which asks the browser for read permission again on
-  that click; "Clear Continue" drops the handle. Elsewhere the page uses
-  a plain file input and remembers nothing.
+  that click; "Clear Continue" drops the handle. Studio at /editor/ reads
+  and writes the same entry, so a disc opened in either is the one the
+  other continues with. Elsewhere the page uses a plain file input and
+  remembers nothing.
 - The worker keeps each `File` under a handle. The module's `h2w.read_at`
   import reads through `FileReaderSync`, which only a worker has, so the
   format crates' `Read + Seek` readers work on a 7 GB image a few kilobytes
@@ -87,7 +89,10 @@ sequenceDiagram
 | `h2w_boot_step()` | one unit of the boot load: `{stage, index, done, total, detail, finished}` (`boot::Progress`) |
 | `h2w_boot_summary()` | what the boot load read (`boot::Summary`) |
 | `h2w_boot_end()` | drops the boot load |
-| `h2w_alloc`, `h2w_free` | memory for a string argument |
+| `h2w_doc_open(handle, path)` | Studio's open: `{name, scenario, tags, held, map}`, and the byte ranges the document's load read in the binary buffer (`h2_web::ranges`; [web-editor.md](../studio-web/web-editor.md), "How files get in") |
+| `h2w_doc_save(handle, path, patches)` | the map with Studio's patches written into its metadata, in the binary buffer; `{bytes, patches}` |
+| `h2w_saved_ptr`, `h2w_saved_len`, `h2w_saved_free` | the binary buffer (`h2w_menu_music`, `h2w_doc_open`, `h2w_doc_save`), until the page copies it |
+| `h2w_alloc`, `h2w_free` | memory for a string or byte argument |
 
 Imports, module `h2w`: `read_at(handle, offset, ptr, len) -> copied` and
 `file_size(handle)`. Offsets are `f64`, exact below 2^53.
@@ -130,6 +135,29 @@ step is short and `Loading.tsx` shows where it is.
   without the `boot` feature when it does not build for wasm32; the worker
   then answers that this build has no boot load.
 
+## The intro movie
+
+Halo 2's own intro, `/bink/intro_60.bik` on the disc (`movie::INTRO`, the
+`d:\bink\intro_60.bik` the game's player asks for), plays on the room's TV
+while the game comes up ([web-intro.md](web-intro.md)).
+A game folder's `bink/intro_60.bik` plays the same way (`introIn` in
+`disc.ts`).
+
+- The decoder is `infinitier_bik_decoder` 0.1.0 (Bink v1 video and audio, a
+  pure-Rust port of FFmpeg's), licensed GPL-3.0-or-later, as is its
+  `infinitier_datasource`; the site's module is built with it on purpose.
+  `crates/platform/bink-hle` uses the same version.
+- It streams: `h2w_movie_open` reads the file's header and frame index, and
+  each `h2w_movie_next` reads one frame's packet through `read_at`
+  (`movie::Region` over the file's bytes in the image). The file is never
+  read whole.
+- `worker.ts` copies each frame's picture and sound out of the module's
+  memory once, into buffers of their own, and transfers them to the page
+  (`movie.next`); `intro.ts` keeps `INTRO.ahead` frames decoded or on their
+  way.
+- A module built without the `movie` feature answers that it has no movie
+  player; the page then runs as without an intro.
+
 ## Building and deploying
 
 The page is the `halo2` entry of the `web/` workspace, which the Live web app
@@ -167,18 +195,19 @@ cd web && H2_PLAY_BASE=/ bun run build:halo2
 Every URL the page makes goes through `import.meta.env.BASE_URL`: the Basis
 transcoder (`room.ts`), the scene module's glue (`MenuScene.tsx`), the
 web runtime's glue (`LiftedGame.tsx`), the
-Editor entry (`Home.tsx`). The public files a heavy-file rule can pick (the
+Editor entry (`Home.tsx`) and Studio's modules (`studio/main.ts`). The public files a heavy-file rule can pick (the
 room's files in `room.ts` and `dashboard.ts`, `h2-web.wasm` in `disc.ts`,
-the scene's `play-web_bg.wasm` in `MenuScene.tsx`, the lifted game's
+the scene's `play-web_bg.wasm` in `MenuScene.tsx`, Studio's
+`studio-web_bg.wasm` in `studio/main.ts`, the lifted game's
 `web_runtime_bg.wasm` and `lift_web.wasm` in `LiftedGame.tsx`) go through `siteFile`/`siteUrl` in
 `web/halo2/src/siteBlobs.ts`, which adds the base and, on live.forbes.red, swaps
 the path for its blob's ("Heavy files").
 
-Vite rewrites the two HTML pages' own links. Studio's page, `web/halo2/public/editor/index.html`, is copied as it
-is, so its URLs are relative to `editor/`: `../studio/` for the modules and
-the importmap, `../blobs.json` and
-`../blob/<sha256>` for `studio-web_bg.wasm`. Otherwise the modules' glue
-finds its `.wasm` beside itself (`import.meta.url`), whatever the base.
+Vite rewrites the two HTML pages' own links (`index.html`,
+`editor/index.html`). It leaves Studio's importmap as it is, so the
+importmap's URLs are relative to `editor/` (`../studio/`). Otherwise the
+modules' glue finds its `.wasm` beside itself (`import.meta.url`),
+whatever the base.
 
 ### On live.forbes.red
 
@@ -187,7 +216,7 @@ The Live deploy (`crates/live/live-worker/deploy.sh`, run by
 `web/dist/halo2/`, after the Live app's build (`bun run build` in `web/`, two
 separate Vite builds, so neither bundle holds the other's code), so the site ships as the Live
 Worker's static assets ([live-worker.md](../../live/live-worker/live-worker.md),
-"Deploy"). The page is at https://live.forbes.red/halo2/, Studio at
+"Deploy"). The page is at https://live.forbes.red/halo2/ and Studio at
 /halo2/editor/. The workflow
 builds the modules first, as the Pages workflow does (`bun run wasm`,
 `scripts/play-web.sh`, `scripts/game-web.sh`, `scripts/studio-web.sh`),
@@ -322,11 +351,15 @@ runtime's wasm32 port. Lifted code is made in the browser from their disc
 and never served.
 
 The editor at live.forbes.red/halo2/editor/ is Studio's own `web` build, a module of
-its own (`crates/apps/studio-web`). See [web-editor.md](../studio-web/web-editor.md).
+its own (`crates/apps/studio-web`). It opens the disc through this site's
+picker, the remembered disc and this worker: the worker reads the disc and
+hands Studio the bytes a map's document needs (`doc.open`), and writes the
+patched copy from the disc (`doc.save`). See [web-editor.md](../studio-web/web-editor.md).
 
 ## Not verified
 
-- The wasm module has not been built here: `cargo build -p h2-web --target wasm32-unknown-unknown`, with the `boot` feature and without.
+- The wasm module has not been built here: `cargo build -p h2-web --target wasm32-unknown-unknown`, with the `boot` feature and without. What the `movie` feature adds to its size is unmeasured.
+- The intro movie has decoded only on the host (`movie.rs`, its first 30 frames of the retail disc's intro); in a browser its decode rate, whether its first frame beats `INTRO.firstFrame`, and the sound's sync are unchecked.
 - No retail disc has been opened in a browser, and the boot load has run only over built maps (`boot/tests.rs`): its counts on a retail main menu, and how long each step takes, are unmeasured.
 - live.forbes.red/halo2/ has not been deployed: the `_headers` rules (that `/halo2/*` matches `/halo2/` itself, that the headers reach the workers' scripts), the content types of `.wasm` and `.glb`, `crossOriginIsolated` in the page, and which modules fit under 25 MiB are unchecked.
 - Firefox and Safari: `webkitdirectory` folder picking and `FileReaderSync` are expected to work; untested.
