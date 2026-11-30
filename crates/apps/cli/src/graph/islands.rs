@@ -268,7 +268,7 @@ pub fn regions(m: &Model, d: &Doms) -> Vec<Island> {
                     || (writers.get(g).copied().unwrap_or(0) > win && nin > 0)
             })
             .count();
-        let calls_rust = s.iter().flat_map(|&x| d.succ[x].iter()).filter(|&&w| !d.contains(v, w) && rust(w)).count();
+        let calls_rust = s.iter().filter(|&&x| !rust(x)).flat_map(|&x| d.succ[x].iter()).filter(|&&w| rust(w)).count();
         out.push(Island {
             entry: d.addrs[v],
             bytes: lifted.iter().sum(),
