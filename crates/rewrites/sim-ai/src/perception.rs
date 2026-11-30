@@ -78,6 +78,7 @@ pub const PORTS: &[Port] = &[
     (0x25b9f0, "perception::f25b9f0"),
     (0x25c9d0, "perception::f25c9d0"),
     (0x25cb60, "perception::f25cb60"),
+    (0x26c180, "perception::f26c180"),
 ];
 
 /// Functions of this module called from outside the AI: the biped's `25aad0`, the player link's
@@ -2585,4 +2586,68 @@ pub async fn f25cb60(
     let definition = l2::body_u32(cx, chosen, 0);
     let word = if cx.engine_mode() == 1 && cx.skull(14) { 2 } else { cx.tags.unit_definition_words(definition).wc2 };
     f263ed0(cx, actor, point, eye, target, word, mode).await
+}
+
+/// `26be90` (`eax` an object): whether the object, taken at the root of its carrier chain (`+0x14`
+/// until none), may be aimed at for a place: a biped (kind 0) is not when its byte `+0x3dc` is 1 and
+/// the low bit of `+0x348` is set, a vehicle (kind 0xc) is not when `+0x17c` is 1 and the high bit of
+/// `+0x12c` is set; any other kind is. A none object stops by name (retail indexes slot `0xffff`).
+fn f26be90(cx: &AiCx, object: u32) -> bool {
+    let mut root = NONE;
+    let mut at = object;
+    while at != NONE {
+        root = at;
+        at = l2::body_u32(cx, at, 0x14);
+    }
+    match l2::body_u8(cx, root, 0xaa) as i8 {
+        0 if l2::body_u8(cx, root, 0x3dc) == 1 => l2::body_u8(cx, root, 0x348) & 1 == 0,
+        0xc if l2::body_u8(cx, root, 0x17c) == 1 => l2::body_u8(cx, root, 0x12c) >> 7 == 0,
+        _ => true,
+    }
+}
+
+/// `26c180` (`edx` an actor): the actor takes its place once. With the byte `+0x278` clear, its position
+/// (`+0x238`) is copied to `+0x27c`, the byte is set, the word `+0x288` and the dword `+0x28c` are none, and
+/// the place is made: with the byte `+0x229` set, the position of the object `+0x26c` (the unit `+0x18` when
+/// none; `1caa40`) is written to `+0x27c`; clear, the object `+0x26c`'s place (`26bfa0`, which fills `+0x27c`
+/// and the word `+0x28c`), else the unit's when `26be90` allows it.
+pub async fn f26c180(cx: &mut AiCx<'_>, actor: Handle) {
+    let (object, unit, flag) = {
+        let a = cx.actor_mut(actor);
+        if a.bytes[0x278] != 0 {
+            return;
+        }
+        let pos: [u8; 12] = a.bytes[0x238..0x244].try_into().expect("twelve bytes");
+        a.bytes[0x27c..0x288].copy_from_slice(&pos);
+        a.bytes[0x278] = 1;
+        wr16(&mut a.bytes, 0x288, 0xffff);
+        wr32(&mut a.bytes, 0x28c, NONE);
+        (rd32(&a.bytes, 0x26c), rd32(&a.bytes, 0x18), a.bytes[0x229])
+    };
+    if flag != 0 {
+        let at = if object == NONE { unit } else { object };
+        let p = x::ai::f1caa40(cx, at).await;
+        let a = cx.actor_mut(actor);
+        for (i, v) in p.iter().enumerate() {
+            wrf(&mut a.bytes, 0x27c + 4 * i, *v);
+        }
+        return;
+    }
+    let place = if object != NONE {
+        object
+    } else if unit != NONE && f26be90(cx, unit) {
+        unit
+    } else {
+        return;
+    };
+    let mut point = [0u32; 4];
+    for (i, w) in point.iter_mut().enumerate() {
+        *w = rd32(&cx.actor(actor).bytes, 0x27c + 4 * i);
+    }
+    let (word, point) = x::ai::f26bfa0(cx, place, point).await;
+    let a = cx.actor_mut(actor);
+    for (i, w) in point.iter().enumerate() {
+        wr32(&mut a.bytes, 0x27c + 4 * i, *w);
+    }
+    wr32(&mut a.bytes, 0x28c, word);
 }

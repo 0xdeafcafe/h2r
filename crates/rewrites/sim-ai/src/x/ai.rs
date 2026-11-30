@@ -583,9 +583,9 @@ pub async fn f1e4290(cx: &mut AiCx<'_>, actor: Handle, flag: bool) {
     call(cx, 0x1e4290, &[(Reg::Eax, actor.raw())], &[u32::from(flag)]).await;
 }
 
-/// `26c180` (`edx` an actor).
+/// `26c180` (`edx` an actor): the actor takes its place (`perception::f26c180`).
 pub async fn f26c180(cx: &mut AiCx<'_>, actor: Handle) {
-    call(cx, 0x26c180, &[(Reg::Edx, actor.raw())], &[]).await;
+    crate::perception::f26c180(cx, actor).await;
 }
 
 /// `26bfa0` (`ecx` an object, stack 0 a pointer to a word, stack 1 a pointer to a point of four words,

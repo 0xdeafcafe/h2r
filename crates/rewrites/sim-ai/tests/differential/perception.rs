@@ -253,6 +253,8 @@ pub fn cases() -> Vec<Case> {
         sim_ai::case!(0x25b9f0, "a reference that is not hostile: the state word", seed: with_ref, args: Args::none().with_reg(Reg::Ebx, 0).with_stack(0, 0).with_stack(1, 0), compare: [Actors, PropRefs]),
         sim_ai::case!(0x25c9d0, "the actor at level 1: not looked at", seed: |f| { with_ref(f); let a = f.ai.actors.handle_at(0).expect("seeded"); f.ai.actors.get_mut(a).expect("live").set_update_level(1); }, args: Args::none().with_reg(Reg::Eax, 0).with_reg(Reg::Ebx, 0).with_stack(0, 0).with_stack(1, 0).with_stack(2, 0).with_stack(3, 0).with_stack(4, 0), compare: [Ret]),
         sim_ai::case!(0x25cb60, "kind 1: noticed", seed: lone, args: Args::none().with_reg(Reg::Eax, u32::MAX).with_reg(Reg::Edx, 1).with_stack(0, 0).with_stack(1, 0).with_stack(2, 0).with_stack(3, 0).with_stack(4, 0), compare: [Ret]),
-        sim_ai::case!(0x25cb60, "a none object", seed: lone, args: Args::none().with_reg(Reg::Eax, u32::MAX).with_reg(Reg::Edx, 3).with_stack(0, 0).with_stack(1, 0).with_stack(2, 0).with_stack(3, 0).with_stack(4, 0), compare: [Ret]),
+        sim_ai::case!(0x26c180, "the place already taken: nothing", seed: |f| { lone(f); let a = f.ai.actors.handle_at(0).expect("seeded"); f.ai.actors.get_mut(a).expect("live").set_o278(1); }, args: Args::none().with_reg(Reg::Edx, 0), compare: [Actors]),
+        sim_ai::case!(0x26c180, "no object, no unit: the position is copied and the fields cleared", seed: |f| { lone(f); let a = f.ai.actors.handle_at(0).expect("seeded"); let a = f.ai.actors.get_mut(a).expect("live"); a.set_o26c(u32::MAX); a.set_o238([1.0, 2.0, 3.0]); }, args: Args::none().with_reg(Reg::Edx, 0), compare: [Actors]),
+        sim_ai::case!(0x25cb60, "a none object",seed: lone, args: Args::none().with_reg(Reg::Eax, u32::MAX).with_reg(Reg::Edx, 3).with_stack(0, 0).with_stack(1, 0).with_stack(2, 0).with_stack(3, 0).with_stack(4, 0), compare: [Ret]),
     ]
 }

@@ -63,20 +63,20 @@ pub enum Slot {
 pub struct Mem {
     pub at: Slot,
     /// The block; only the first `len` words are the callee's.
-    pub words: [u32; 32],
+    pub words: [u32; 48],
     pub len: u8,
 }
 
 impl Mem {
     /// A block of `words`, passed in `at`.
     pub fn new(at: Slot, words: &[u32]) -> Self {
-        let mut w = [0u32; 32];
+        let mut w = [0u32; 48];
         w[..words.len()].copy_from_slice(words);
         Self { at, words: w, len: words.len() as u8 }
     }
     /// A block of floats, passed in `at`.
     pub fn floats(at: Slot, v: &[f32]) -> Self {
-        let mut w = [0u32; 32];
+        let mut w = [0u32; 48];
         for (d, s) in w.iter_mut().zip(v) {
             *d = s.to_bits();
         }
