@@ -29,13 +29,13 @@ test("only a well-formed manifest is one", () => {
 });
 
 test("the rule: data files and anything big but code go to R2", () => {
-  for (const blob of ["h2-web.wasm", "game/lift_web.wasm", "scene/play-web_bg.wasm", "studio/studio-web_bg.wasm", "room/room.glb", "room/cover.webp", "room/env.webp", "room/seton/home.webp"]) {
+  for (const blob of ["h2-web.wasm", "game/lift_web.wasm", "studio/studio-web_bg.wasm", "room/room.glb", "room/cover.webp", "room/env.webp", "room/seton/home.webp"]) {
     expect(isSiteBlob(blob, 10)).toBe(true);
   }
   expect(isSiteBlob("licenses/big.dat", HEAVY_BYTES + 1)).toBe(true);
   expect(isSiteBlob("licenses/small.dat", HEAVY_BYTES)).toBe(false);
   // Code and markup, Vite's hashed assets, the manifest, and the by-name loaders' files stay.
-  for (const kept of ["index.html", "studio/studio-web.js", "scene/play-web.js", "editor/index.html", "favicon.svg", "licenses/menu-audio.txt", "blobs.json"]) {
+  for (const kept of ["index.html", "studio/studio-web.js", "editor/index.html", "favicon.svg", "licenses/menu-audio.txt", "blobs.json"]) {
     expect(isSiteBlob(kept, HEAVY_BYTES * 30)).toBe(false);
   }
   for (const kept of ["assets/still-disc-wide-abc123.webp", "assets/menu-score-abc.mp3", "basis/basis_transcoder.wasm", "studio/imgui-sys-v1.wasm"]) {

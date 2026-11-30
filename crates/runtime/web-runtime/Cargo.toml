@@ -88,7 +88,7 @@ native-render = { path = "../../rewrites/native-render", optional = true }
 gfx = { path = "../../platform/gfx", optional = true }
 
 # The page glue of a `draw` build (src/host.rs, src/page_gpu.rs): the
-# versions play-web builds with, which scripts/game-web.sh's wasm-bindgen
+# versions the other web crates build with, which scripts/game-web.sh's wasm-bindgen
 # CLI must match.
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen = { version = "0.2.130", optional = true }

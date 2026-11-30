@@ -43,9 +43,6 @@ on:
       - crates/apps/studio/**
       - crates/apps/studio-web/**
       - scripts/studio-web.sh
-      # The main menu's scene at Play (docs/apps/play-web/web-scene.md).
-      - crates/apps/play-web/**
-      - scripts/play-web.sh
       # The lifted game (docs/runtime/web-runtime/web-runtime.md): the runtime, the
       # backend and its contract, and the lifter.
       - crates/runtime/web-runtime/**
@@ -115,14 +112,6 @@ jobs:
       - name: Build the Rust module
         working-directory: web
         run: bun run wasm
-      # The main menu's scene (docs/apps/play-web/web-scene.md, "Building it"):
-      # the play-web module and its wasm-bindgen glue into
-      # web/public/halo2/scene/, which the scene worker loads after the boot
-      # load. Not yet seen passing, so continue-on-error like Studio's; when
-      # it fails, the scene screen says the module isn't in this build.
-      - name: Build the main menu scene for the browser
-        continue-on-error: true
-        run: scripts/play-web.sh
       # The lifted game (docs/runtime/web-runtime/web-runtime.md, "Building it"): the
       # web runtime (feature `draw`) with its wasm-bindgen glue and the
       # lifter into web/public/halo2/game/, which the game worker loads at

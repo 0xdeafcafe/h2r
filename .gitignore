@@ -19,7 +19,6 @@
 # h2r in the browser's built modules (`bun run wasm`, scripts/*-web.sh).
 /web/public/halo2/h2-web.wasm
 /web/public/halo2/studio/
-/web/public/halo2/scene/
 /web/public/halo2/game/
 /docs/images/readme/frames/
 __pycache__/

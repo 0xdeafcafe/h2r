@@ -76,7 +76,7 @@ export interface Opened {
    * fonts are read inside it. */
   fontFiles: readonly File[];
   /** The File the worker holds under `handle` (a `where` handle), for the
-   * scene worker (sceneFiles.ts), which reads the same files itself. */
+   * workers that read the same files themselves. */
   file(handle: number): File | undefined;
   /** The disc's intro movie (INTRO_PATH): inside the image, or a game
    * folder's file; null when a folder has none. Whether an image has one

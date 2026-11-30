@@ -606,7 +606,6 @@ docs/runtime/wasm32-port.md	docs/runtime/web-runtime/wasm32-port.md	move
 docs/runtime/web-play.md	docs/apps/h2-web/web-play.md	move
 docs/runtime/web-room.md	docs/apps/h2-web/web-room.md	move
 docs/runtime/web-runtime.md	docs/runtime/web-runtime/web-runtime.md	move
-docs/runtime/web-scene.md	docs/apps/play-web/web-scene.md	move
 docs/runtime/windows.md	docs/apps/app/windows.md	move
 docs/runtime/xapi-inventory.md	docs/platform/xapi/xapi-inventory.md	move
 docs/runtime/xapi-saves.md	docs/platform/xapi/xapi-saves.md	move

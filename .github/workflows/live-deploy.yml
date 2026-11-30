@@ -111,9 +111,6 @@ jobs:
         continue-on-error: true
         working-directory: web
         run: bun install --frozen-lockfile && bun run wasm
-      - name: Build the main menu scene for the browser
-        continue-on-error: true
-        run: scripts/play-web.sh
       - name: Build the lifted game's modules for the browser
         continue-on-error: true
         run: scripts/game-web.sh

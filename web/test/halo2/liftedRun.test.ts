@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { discImage, functionImports, functionTable, liftStage, menuSceneRequested, outcomeName, parseStep, quitOf, runnable, runtimeWasmUrl, sizeOf, ticksText } from "../../src/halo2/liftedRun";
+import { devicePixels, discImage, functionImports, functionTable, liftStage, hasWebGpu, outcomeName, parseStep, quitOf, runnable, runtimeWasmUrl, sizeOf, ticksText } from "../../src/halo2/liftedRun";
 import type { DiscReport, MapReport } from "../../src/halo2/report";
 
 const map = (name: string): MapReport => ({ path: `/maps/${name}`, bytes: 1, name, kind: "", scenario: "", tags: 1, groups: [] });
@@ -42,11 +42,15 @@ test("a launch of the dashboard is a quit; another launch or a stop is not", () 
   expect(quitOf(4, line("Stopped", "launch=dashboard"))).toBe(false);
 });
 
-test("Play boots the lifted game; ?boot=scene asks for the menu's scene instead", () => {
-  expect(menuSceneRequested("?boot=scene")).toBe(true);
-  expect(menuSceneRequested("?x=1&boot=scene")).toBe(true);
-  expect(menuSceneRequested("")).toBe(false);
-  expect(menuSceneRequested("?boot=lifted")).toBe(false);
+test("WebGPU is there when navigator.gpu is", () => {
+  expect(hasWebGpu({})).toBe(false);
+  expect(hasWebGpu({ gpu: {} })).toBe(true);
+});
+
+test("device pixels round, never zero, the ratio capped at 2", () => {
+  expect(devicePixels(100.4, 50, 1)).toEqual({ width: 100, height: 50 });
+  expect(devicePixels(100, 50, 3)).toEqual({ width: 200, height: 100 });
+  expect(devicePixels(0, 0, 0)).toEqual({ width: 1, height: 1 });
 });
 
 test("only a disc image boots", () => {

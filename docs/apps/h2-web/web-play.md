@@ -1,6 +1,6 @@
 # h2r in the browser
 
-Status: Partly built. The site reads a disc image or a game folder, browses each map's tags, runs the game's boot load (fonts, the main menu's maps, scenario, level geometry, lightmaps, shaders and bitmaps) over it, then draws the main menu's level geometry on WebGPU ([web-scene.md](../play-web/web-scene.md)); it does not run the game yet: the browser runs our Rust game once it builds for wasm32 ("Playing in the browser").
+Status: Partly built. The site reads a disc image or a game folder, browses each map's tags, runs the game's boot load (fonts, the main menu's maps, scenario, level geometry, lightmaps, shaders and bitmaps) over it, and Play runs the lifted game; it does not run the game yet: the browser runs our Rust game once it builds for wasm32 ("Playing in the browser").
 Code: `web/src/halo2/` (`Home.tsx`, `disc.ts`, `worker.ts`, `remember.ts`, `boot.ts`, `Loading.tsx`, `siteBlobs.ts`, `intro.ts`, `introState.ts`), `web/scripts/halo2/site-blobs.ts` and `crates/live/live-worker/src/siteblob.rs` (the heavy files), `crates/apps/h2-web/src/lib.rs` (the exports), `crates/apps/h2-web/src/report.rs` (the reports), `crates/apps/h2-web/src/boot.rs` (the boot load), `crates/apps/h2-web/src/movie.rs` (the intro movie). Tests: `web/test/halo2/`, `crates/apps/h2-web/src/report.rs` (`mod tests`), `crates/apps/h2-web/src/boot/tests.rs`, `crates/apps/h2-web/src/movie.rs` (`mod tests`; the retail intro's test reads `H2_ISO` or `disc/halo2.iso` and skips without one).
 Switch: the module's `boot` feature (on by default) holds the boot load, its `movie` feature (on by default) the intro movie.
 
@@ -14,8 +14,7 @@ visitor’s machine. The room behind the menu loads its own files from `web/publ
 |---|---|---|
 | Home | `web/src/halo2/Home.tsx` | The room is the menu ([web-room.md](web-room.md)): click the Xbox to open your Halo 2 ISO (or drop one on the page), the case or the TV to continue with the disc the page remembers, the PC for the editor. The page's own buttons say the same, with Open a game folder and Forget it. Once a disc is open: Browse tags and Back, and the game comes up on the TV. Back returns to the room. Problems appear below the menu. |
 | Report, over Home | `web/src/halo2/DiscReport.tsx` | Disc check results, the XBE's certificate, sections and XDK libraries, each map, and a tag browser |
-| Loading, over Home | `web/src/halo2/Loading.tsx`, `loading.css` | Play with `?boot=scene` on the address: the boot load, each stage with its count and what it read last, then the summary of what loaded |
-| The main menu's scene, over the page | `web/src/halo2/MenuScene.tsx`, `menuScene.css` | Once the boot load finishes: the main menu's BSP from the disc, drawn on WebGPU with a slow orbit; Esc returns ([web-scene.md](../play-web/web-scene.md)) |
+| Loading | `web/src/halo2/Loading.tsx`, `loading.css` | The boot load's screen: each stage with its count and what it read last, then the summary of what loaded; Home does not mount it (Play runs the lifted game) |
 | The lifted game, over the page | `web/src/halo2/LiftedGame.tsx`, `liftedGame.css` | Play, for a disc image: the visitor's `default.xbe` lifted in the tab, stepped on the web runtime and drawn full screen by the native game's renderer on WebGPU, with the worker's log and how far the boot got in a panel over it; without WebGPU it runs undrawn and says so; Esc or Back returns ([web-runtime.md](../../runtime/web-runtime/web-runtime.md), "In the page") |
 
 ## The room
@@ -124,10 +123,7 @@ step is short and `Loading.tsx` shows where it is.
   shaders, bitmaps and images decoded with their RGBA bytes, and the bytes
   read from the visitor's files (`boot::Counted`).
 - Nothing is kept for drawing: each decoded image is counted and
-  dropped. When the load finishes, `Home.tsx` opens the main menu's scene,
-  whose own module (`crates/apps/play-web`) reads the scene's geometry and
-  textures again in a worker of its own and draws them
-  ([web-scene.md](../play-web/web-scene.md)).
+  dropped. Nothing in the page draws them: Play runs the lifted game.
 - `web/src/halo2/boot.ts` (`boot`) drives it from the page: `bootSources` finds
   the maps in the report (`opened.where`) and the fonts (a folder's font
   Files, `Opened.fontFiles`, or the image's own folder), then it steps and
@@ -216,12 +212,11 @@ screen links Play in browser to `/couch` (`PLAY_URL` in
 The page's public files are served under the route's own path, `/halo2/`.
 `BASE` and `publicPath` in `web/src/halo2/siteBlobs.ts` are the one place
 that says so (from `PLAY_ROOT`): the Basis transcoder (`room.ts`), the
-scene module's glue (`MenuScene.tsx`), the web runtime's glue
+web runtime's glue
 (`LiftedGame.tsx`), the Editor entry (`Home.tsx`) and Studio's modules
 (`studio/main.ts`) go through `publicPath`. The public files a heavy-file
 rule can pick (the room's files in `room.ts` and `dashboard.ts`,
-`h2-web.wasm` in `disc.ts`, the scene's `play-web_bg.wasm` in
-`MenuScene.tsx`, Studio's `studio-web_bg.wasm` in `studio/main.ts`, the
+`h2-web.wasm` in `disc.ts`, Studio's `studio-web_bg.wasm` in `studio/main.ts`, the
 lifted game's `web_runtime_bg.wasm` and `lift_web.wasm` in
 `LiftedGame.tsx`) go through `siteFile`/`siteUrl`, which add the base and,
 on live.forbes.red, swap the path for its blob's ("Heavy files").
@@ -239,7 +234,7 @@ The Live deploy (`crates/live/live-worker/deploy.sh`, run by
 ([live-worker.md](../../live/live-worker/live-worker.md), "Deploy"). The
 room is at https://live.forbes.red/couch and Studio at /couch/halo2/edit/.
 The workflow builds the modules first, as the Pages workflow does (`bun run
-wasm`, `scripts/play-web.sh`, `scripts/game-web.sh`,
+wasm`, `scripts/game-web.sh`,
 `scripts/studio-web.sh`), each `continue-on-error`; deploy.sh warns about
 each one `web/public/halo2/` lacks, moves the heavy files out of
 `web/dist/halo2/` to R2 ("Heavy files"), and leaves out any file still over
@@ -346,7 +341,7 @@ site ships the World-based game and reads only the disc's data.
 | Simulation | `sim-world`, `sim-core` and the `sim-*` stores and systems | one tick per frame callback, on one thread |
 | Menus | `ui_kit` in `crates/extensions/game` running screens from content packages | slice U of the map: lobby, settings and pause screens as data, the HUD from `hud-kit-core` |
 | Frame | `scene-extract`, `frame-scene` | `scene-extract` joins once its sources are guest-free (slice R) |
-| Graphics | `native-render`, `gfx` on wgpu | WebGPU in the worker, drawing to an OffscreenCanvas. The first step is `play-web`'s own small renderer of the main menu's BSP ([web-scene.md](../play-web/web-scene.md)): `native-render` depends on `scene-extract` and so on guest offsets, which do not build for wasm32 |
+| Graphics | `native-render`, `gfx` on wgpu | WebGPU in the worker, drawing to an OffscreenCanvas. `native-render` depends on `scene-extract` and so on guest offsets, which do not build for wasm32 |
 | Host | `crates/platform/audio`, `crates/platform/input` | Web Audio for the mixer, the Gamepad API for `TickInput`, saves in OPFS |
 | Threads | none | the game runs in one worker; threads would need SharedArrayBuffer, and with it cross-origin isolation for the whole web app, which the page does not have ("On live.forbes.red") |
 

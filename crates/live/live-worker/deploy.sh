@@ -164,10 +164,10 @@ if [ "$skip_build" = 0 ]; then
     # browser as its /halo2/ route (web/src/halo2/, docs/apps/h2-web/web-play.md,
     # "On live.forbes.red"), and the page's public files from
     # web/public/halo2/ in web/dist/halo2/, the modules among them (bun run
-    # wasm, play-web.sh, game-web.sh, studio-web.sh; the deploy workflow
+    # wasm, game-web.sh, studio-web.sh; the deploy workflow
     # builds them).
     step "web: bun install, then the app into web/dist (h2r in the browser's files in web/dist/halo2)"
-    for module in h2-web.wasm scene/play-web.js game/web_runtime.js studio/studio-web.js; do
+    for module in h2-web.wasm game/web_runtime.js studio/studio-web.js; do
         [ -f "$repo/web/public/halo2/$module" ] ||
             echo "deploy.sh: warning: no web/public/halo2/$module; /halo2/ says that part isn't in this build"
     done

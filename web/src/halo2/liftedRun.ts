@@ -15,10 +15,15 @@ export const RUNTIME_GLUE = "game/web_runtime.js";
 export const RUNTIME_MODULE = "game/web_runtime_bg.wasm";
 export const LIFTER_MODULE = "game/lift_web.wasm";
 
-/** `?boot=scene` on the page's address: Play runs the boot load and the main menu's scene
- * (MenuScene.tsx) instead of the lifted game. */
-export function menuSceneRequested(search: string): boolean {
-  return new URLSearchParams(search).get("boot") === "scene";
+/** Whether this page can ask for WebGPU at all. */
+export function hasWebGpu(nav: Navigator | { gpu?: unknown }): boolean {
+  return !!(nav as { gpu?: unknown }).gpu;
+}
+
+/** The device pixels of a CSS box, the ratio capped at 2 to keep the frame cheap. */
+export function devicePixels(width: number, height: number, ratio: number): { width: number; height: number } {
+  const r = Math.min(Math.max(ratio || 1, 1), 2);
+  return { width: Math.max(1, Math.round(width * r)), height: Math.max(1, Math.round(height * r)) };
 }
 
 /** The page to the worker. `runtime` is the glue's URL, `runtimeWasm` its module's when it isn't

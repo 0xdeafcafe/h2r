@@ -1,6 +1,6 @@
 name: Browser build tools
 description: >-
-  What scripts/play-web.sh, game-web.sh and studio-web.sh need beyond Rust
+  What scripts/game-web.sh and studio-web.sh need beyond Rust
   (pages.yml, live-deploy.yml): wasm-bindgen-cli at the lock's version as a
   prebuilt binary, and the Emscripten SDK, cached, in ~/emsdk. Source
   ~/emsdk/emsdk_env.sh in the step that runs studio-web.sh.

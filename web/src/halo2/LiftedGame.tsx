@@ -14,10 +14,9 @@ import { ownedPads } from "../lib/pads";
 import { For, Show, createEffect, createSignal, on, onCleanup, onMount } from "solid-js";
 import { followVisibility } from "./workerFrames";
 import type { Opened } from "./disc";
-import { LIFTER_MODULE, RUNTIME_GLUE, RUNTIME_MODULE, discImage, liftCacheWanted, outcomeName, parseStep, ticksText, type GameReply, type GameRequest } from "./liftedRun";
+import { LIFTER_MODULE, devicePixels, hasWebGpu, RUNTIME_GLUE, RUNTIME_MODULE, discImage, liftCacheWanted, outcomeName, parseStep, ticksText, type GameReply, type GameRequest } from "./liftedRun";
 import { padPorts } from "./padPorts";
 import { Held, VIEW_KEYS, gameFocused, portNames, portReports } from "./pageInput";
-import { devicePixels, hasWebGpu } from "./sceneFiles";
 import { publicPath, siteFile } from "./siteBlobs";
 import "./liftedGame.css";
 

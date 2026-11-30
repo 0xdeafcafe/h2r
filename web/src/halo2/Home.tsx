@@ -23,14 +23,11 @@ import { IDLE_SECONDS, inRoom, leaveBy, phaseOf, viewSeat, wheelStep, type Phase
 import { BACK_KEYS, listNav } from "./nav";
 import { open, type Opened, type Progress } from "./disc";
 import { canBoot, check } from "./report";
-import { Loading } from "./Loading";
 import { LiftedGame, type GameStage, type InstallReport } from "./LiftedGame";
 import { INSTALL_STEPS, createInstall, detailOf, stepOf, type InstallSnapshot, type InstallStepKey } from "./installState";
 import { mountMessageDialog } from "../dash/messageDialog";
 import type { MessageButton } from "../xdash/message";
 import { LEVEL_MOVE } from "../xdash/level";
-import { menuSceneRequested } from "./liftedRun";
-import { MenuScene } from "./MenuScene";
 import { Report } from "./DiscReport";
 import { BIOS_SECONDS } from "./bios";
 import { canRemember, forget, last, discardLegacyScore, pickFolder, pickIso, reopen, type Remembered } from "./remember";
@@ -120,8 +117,6 @@ export function Home(props: { where: Accessor<Where> }) {
   const [idle, setIdle] = createSignal((!DEMO || DEMO === "title") && !atTv);
   const [opened, setOpened] = createSignal<Opened | null>(null);
   const [report, setReport] = createSignal(false);
-  const [loading, setLoading] = createSignal(false);
-  const [scene, setScene] = createSignal(false);
   const [lifted, setLifted] = createSignal(false);
   const [editor, setEditor] = createSignal(DEMO === "editor");
   const [busy, setBusy] = createSignal<string | null>(null);
@@ -393,7 +388,7 @@ export function Home(props: { where: Accessor<Where> }) {
     });
   });
   onCleanup(() => { gone = true; timers.forEach(clearTimeout); player?.stop(); room()?.stop(); releaseXdash(); });
-  createEffect(() => room()?.cover(report() || scene() || shown() === "full"));
+  createEffect(() => room()?.cover(report() || shown() === "full"));
   // The game gone, the dashboard has the tube back. Full screen keeps the
   // game's last frame on it, under the canvas fading in over the glass.
   createEffect(() => { if (shown() === "off") room()?.feed(null); });
@@ -483,7 +478,6 @@ export function Home(props: { where: Accessor<Where> }) {
     setStage(null);
     setFetched(null);
     setBuilt(null);
-    if (menuSceneRequested(location.search)) { setLoading(true); return; }
     setLifted(true);
     startIntro();
   }
@@ -751,8 +745,6 @@ export function Home(props: { where: Accessor<Where> }) {
     room()?.couch(false);
     room()?.into(null);
     setLifted(false);
-    setLoading(false);
-    setScene(false);
     setReport(false);
     setStage(null);
     setFetched(null);
@@ -858,10 +850,10 @@ export function Home(props: { where: Accessor<Where> }) {
     },
     // Waking from idle takes the first key; the game and the editor take
     // theirs once they fill the window, and the game on the tube takes them from the couch.
-    paused: () => idle() || report() || shown() === "full" || onTube() || (loading() && !!opened()) || scene() || introHolds(intro()) || asking(),
+    paused: () => idle() || report() || shown() === "full" || onTube() || introHolds(intro()) || asking(),
   });
 
-  const phase = (): Phase => phaseOf({ idle: idle(), busy: busy() !== null, opened: !!opened(), booting: loading() || scene() || lifted() || DEMO === "boot" || DEMO === "launch" || DEMO === "quit", editor: editor(), held: !!failure() || !!waiting() });
+  const phase = (): Phase => phaseOf({ idle: idle(), busy: busy() !== null, opened: !!opened(), booting: lifted() || DEMO === "boot" || DEMO === "launch" || DEMO === "quit", editor: editor(), held: !!failure() || !!waiting() });
 
   /** The install as the TV's CD player shows it, while there is one. */
   const cdView = () => {
@@ -939,7 +931,7 @@ export function Home(props: { where: Accessor<Where> }) {
       <Show when={drag()}><p class="land-drop-message">Drop your Halo 2 ISO</p></Show>
       <div class="land-shade" aria-hidden="true" />
       <div ref={tvHost} class="land-tv-dialog" />
-      <Show when={!report() && shown() !== "full" && !onTube() && !(loading() && opened()) && DEMO !== "boot" && DEMO !== "launch" && !(DEMO === "quit" && opened()) && !introHolds(intro())}>
+      <Show when={!report() && shown() !== "full" && !onTube() && DEMO !== "boot" && DEMO !== "launch" && !(DEMO === "quit" && opened()) && !introHolds(intro())}>
         <nav class="land-menu" aria-label="Main menu">
           <h1 class="land-sr-only">H2R</h1>
           <Show when={busy()}>
@@ -984,12 +976,6 @@ export function Home(props: { where: Accessor<Where> }) {
       </Show>
       <Show when={report() && opened()}>
         {(o) => <div class="land-report"><Report opened={o()} onBack={() => setReport(false)} /></div>}
-      </Show>
-      <Show when={loading() && opened()}>
-        {(o) => <div class="land-report land-boot"><Loading opened={o()} onBack={back} onDone={() => { setLoading(false); setScene(true); }} /></div>}
-      </Show>
-      <Show when={scene() && opened()}>
-        {(o) => <MenuScene opened={o()} onBack={back} />}
       </Show>
       <Show when={lifted() && opened()}>
         {(o) => (

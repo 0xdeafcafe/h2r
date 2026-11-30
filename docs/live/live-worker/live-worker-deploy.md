@@ -104,7 +104,7 @@ runs `deploy/host/build.sh --h2`, so the deploy builds and pushes the
 host image for that commit's `h2` when the registry lacks its tag. It also
 builds h2r in the browser's modules into `web/public/halo2/` (the toolchain
 with the wasm32 target, `bun run wasm`, wasm-bindgen 0.2.130,
-`scripts/play-web.sh`, `scripts/game-web.sh`, and `scripts/studio-web.sh`
+`scripts/game-web.sh`, and `scripts/studio-web.sh`
 with Emscripten 7.0.1), each `continue-on-error`, so deploy.sh's step 2
 ships them at /halo2/.
 

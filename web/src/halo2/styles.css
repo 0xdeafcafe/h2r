@@ -263,8 +263,6 @@
 :where(.h2p) .land.dragging .land-shade { background: #1b3a0a8f; outline: 2px dashed #b6ff2a; outline-offset: -12px; }
 :where(.h2p) .land-report { position: relative; grid-row: 1 / 3; overflow: auto; background: #070605e0; max-height: calc(100dvh - 3rem); }
 :where(.h2p) .land-report .report { background: transparent; }
-/* The boot load leaves the TV in view behind it. */
-:where(.h2p) .land-live .land-boot { background: #0706058c; }
 
 @media (pointer: coarse) {
   :where(.h2p) .land-options button { min-height: 44px; }
