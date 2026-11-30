@@ -1,6 +1,6 @@
 # The 3D dashboard
 
-Status: Partly built. The main menu, the Games screen and the account List behind it, and the site's sounds are built; sign in with a code, create account and Settings are not.
+Status: Partly built. The main menu, the Games screen, the account List behind it with its sign-in-with-a-code field list, and the site's sounds are built; create account and Settings are not.
 Code: `web/src/xdash/scene.ts` (`createXdash`). Tests: `web/test/xdash.test.ts`. Dev page: `web/xdash.html`.
 Switch: none.
 
@@ -19,7 +19,7 @@ was set by eye to match a capture says so where it is set.
 | [type.md](xdash/type.md) | the heading, body and data faces, Body Text layout | `text.ts`, `kit.ts` |
 | [main-menu.md](xdash/main-menu.md) | the orb, the layout, the selection and the attract | `menu.ts`, `layout.ts`, `ball.ts` |
 | [games.md](xdash/games.md) | the Games screen: grid, selection, files materials, masks | `games.ts`, `files*.ts` |
-| [accounts.md](xdash/accounts.md) | the account List: SIGN IN's kept accounts and ways in, its selection and pod icon | `accounts.ts`, `accountsParts.ts`, `podParts.ts` |
+| [accounts.md](xdash/accounts.md) | the account List: SIGN IN's kept accounts and ways in, its selection and pod icon; the field list, sign in with a code | `accounts.ts`, `accountsParts.ts`, `podParts.ts`, `fields.ts`, `fieldsLayout.ts`, `slab.ts` |
 | [overlays.md](xdash/overlays.md) | the layer, the keyboard, the message, the wait cursor | `layer.ts`, `keyboard.ts`, `message.ts`, `wait.ts` |
 
 ## How it works
@@ -154,7 +154,9 @@ key, click or touch. The room's TV has its own (`crtAudio.ts`).
   - the heading's baseline drop, and the hyphen's and the digit 1's
     shapes in the heading face (no capture shows them);
   - the List's Live icon chrome (Metal_Chrome's anisotropic shader is not
-    in the data) and its emblem in the icon's place.
+    in the data) and its emblem in the icon's place;
+  - the field list's 0.25 s crossfade with the List, its slabs' dropped
+    side walls and its backing's hard edge.
 - The camera's flight eases out where the retail's keeps a constant rate.
 - The message has no progress bar (ShowProgress), and panel8's one-texel
   bottom rule is not drawn. Its Body words are in the data face, narrower
@@ -165,7 +167,7 @@ key, click or touch. The room's TV has its own (`crtAudio.ts`).
 - The layer's wash lerps in a straight line: Theseus names the lerper but
   not its curve, and the transform lerps are straight.
 - The Games screen's game picker (the retail device picker, for more than
-  one game), its per-list screens, sign in with a code, create account, Settings and the Theseus-only
+  one game), its per-list screens, create account, Settings and the Theseus-only
   cell orb are not built. Game variants, map variants and theater films
   have no source yet.
 

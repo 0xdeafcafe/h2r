@@ -9,7 +9,9 @@
 // and its scroll arrows, and over the A and B pods (hovering lights the pod, a click is the button);
 // the keyboard and pads drive it through Dashboard.tsx. The on-screen
 // keyboard's hidden input (keyboardInput.ts) is mounted over it, for the
-// flows that open the keyboard (`keyboard`).
+// flows that open the keyboard (`keyboard`), and the message's dialog
+// (messageDialog.ts) for the flows' messages (`tell`). The List's field list
+// (`showFields`) takes the List's buttons: one per field and CONTINUE.
 
 import * as THREE from "three";
 import { For, Show, createEffect, createSignal, on, onCleanup, onMount, type JSX } from "solid-js";
@@ -18,6 +20,8 @@ import { type Crop, DISC, type GamesInput, type GamesModel, type GamesOutcome } 
 import { createXdash, type Xdash } from "../xdash/scene";
 import { createDashSound } from "./dashSound";
 import { KEYBOARD_FIELDS, mountKeyboardInput, type KeyboardField } from "./keyboardInput";
+import { mountMessageDialog } from "./messageDialog";
+import type { MessageInput } from "../xdash/message";
 import { dashShown } from "../RoomDoor";
 import { takeXdash } from "./xdashReady";
 import "../styles/dash-xdash.css";
@@ -37,6 +41,17 @@ export interface XdashMenuApi {
   /** Open the on-screen keyboard over a field (keyboardInput.ts); `finished`
    * hears DONE's text or a cancel. */
   keyboard(o: { title: string; text?: string; field?: KeyboardField }, finished: (outcome: { kind: "done"; text: string } | { kind: "cancel" }) => void): void;
+  /** The List's field list in place of its rows (no flight): the value
+   * bars' words, the highlighted row (the fields, then CONTINUE). */
+  showFields(values: readonly string[], row: number): void;
+  /** New values and highlight on the field list. */
+  setFields(values: readonly string[], row: number): void;
+  /** Back to the List's rows, the highlight on `key`'s row. */
+  showList(key?: string | null): void;
+  /** The Wait overlay shown or hidden. */
+  wait(on: boolean): void;
+  /** TellUser over the level with the error sound; `closed` once OK is pressed. */
+  tell(text: string, closed: () => void): void;
 }
 
 export default function XdashMenu(props: {
@@ -66,6 +81,8 @@ export default function XdashMenu(props: {
   onAccountPick?: () => void;
   /** A click on the A or B pod: the button itself. */
   onPod?: (key: "A" | "B") => void;
+  /** A password manager filled one of the keyboard form's other fields. */
+  onKeyboardFill?: (name: string, value: string) => void;
   /** Came out of the room's TV (RoomDoor.tsx, `outOfTheRoom`): the menu
    * starts as the TV left it, already turned to the item, and the Games
    * screen is flown to once the picture has taken over from the room's. */
@@ -84,6 +101,7 @@ export default function XdashMenu(props: {
   const rowHits: HTMLButtonElement[] = [];
   const arrowHits: Partial<Record<"up" | "down", HTMLButtonElement>> = {};
   const [rowsShown, setRowsShown] = createSignal<{ label: string; current: boolean }[]>([]);
+  const [listState, setListState] = createSignal<"list" | "fields">("list");
   let x: Xdash | null = null;
   let later: ReturnType<typeof setTimeout> | undefined;
   // Its sounds (dashSound.ts): a tick per move, a chime for A, a fall for B,
@@ -117,10 +135,22 @@ export default function XdashMenu(props: {
       host: overlay, x: dash, clock: () => performance.now() / 1000, cue: (c) => sound.cue(c),
       fields: [KEYBOARD_FIELDS.username, KEYBOARD_FIELDS.code],
       finished: (r) => { const f = finished; finished = null; f?.(r); },
+      filled: (name, value) => props.onKeyboardFill?.(name, value),
     });
     onCleanup(() => kbInput.dispose());
+    // The message's dialog: OK, YES and NO for the pointer, the keys and screen readers.
+    let closed: (() => void) | null = null;
+    const answered = () => { const f = closed; closed = null; f?.(); };
+    const dialog = mountMessageDialog({ host: overlay, x: dash, clock: () => performance.now() / 1000, cue: (c) => sound.cue(c), answered });
+    onCleanup(() => dialog.dispose());
+    const now = () => performance.now() / 1000;
     props.bind?.({
       keyboard: (k, f) => { finished = f; kbInput.open(k); },
+      showFields: (values, row) => { dash.accounts().showFields(now(), values, row); showRows(); },
+      setFields: (values, row) => { dash.accounts().setFields(values, row); showRows(); },
+      showList: (key) => { dash.accounts().showList(now(), key); showRows(); },
+      wait: (on) => { const l = dash.layers.get("wait")!; if (on) l.show(now()); else l.hide(now()); },
+      tell: (text, f) => { closed = f; sound.cue("error"); dash.message.tell(text, now()); },
       press: () => { dash.press(); sound.cue("select"); },
       games: (input) => {
         const out: GamesOutcome = dash.moving || dash.screen !== "games" ? { kind: "none" } : dash.games().act(input, performance.now() / 1000);
@@ -130,9 +160,18 @@ export default function XdashMenu(props: {
         return out;
       },
       accounts: (input) => {
+        // A shown message takes the pad's and keys' input (its dialog's buttons take theirs).
+        if (dash.layers.owner === dash.message.layer) {
+          const i: MessageInput | null = input === "select" || input === "back" ? input : null;
+          if (!i) return { kind: "none" };
+          const r = dash.message.act(i, now());
+          for (const c of r.cues) sound.cue(c);
+          if (r.answer) answered();
+          return { kind: "moved" };
+        }
         const out: AccountsOutcome = dash.moving || dash.screen !== "accounts" ? { kind: "none" } : dash.accounts().act(input, performance.now() / 1000);
         if (out.kind === "moved") sound.cue("move");
-        else if (out.kind === "pick") sound.cue("select");
+        else if (out.kind === "pick" || out.kind === "field" || out.kind === "continue") sound.cue("select");
         else if (out.kind === "back") sound.cue("back");
         if (out.kind === "moved") showRows();
         return out;
@@ -216,10 +255,22 @@ export default function XdashMenu(props: {
   createEffect(on(() => props.screen ?? "menu", (s) => { if (x && s !== x.screen) sound.cue("fly"); x?.goTo(s, props.accountsRow); showRows(); }, { defer: true }));
   createEffect(() => { const m = props.games; if (m && x) { x.games().setModel(m); showPictures(m); } });
   createEffect(() => { const m = props.accounts; if (m && x) { x.accounts().setModel(m); showEmblems(m); showRows(); } });
-  /** The List's rows on its bars now, for the page's buttons. */
+  /** The List's rows on its bars now, for the page's buttons; on the field
+   * list, one per field ("Gamertag, MasterChief" / "Sign-in code, empty")
+   * and Continue. */
   const showRows = () => {
     if (!x) return;
     const a = x.accounts(), rows = a.model.rows;
+    setListState(a.state);
+    if (a.state === "fields") {
+      const f = a.fields;
+      const say = (s: string) => s.charAt(0) + s.slice(1).toLowerCase();
+      setRowsShown([
+        ...f.fields.map((v, i) => ({ label: `${say(v.label)}, ${v.value || "empty"}`, current: f.selected === i })),
+        { label: "Continue", current: f.selected === f.fields.length },
+      ]);
+      return;
+    }
     setRowsShown(rows.slice(a.top, a.top + 4).map((r, b) => ({ label: r.meta ? `${r.label}, ${r.meta}` : r.label, current: a.top + b === a.index })));
   };
   const onList = () => props.screen === "accounts";
@@ -337,7 +388,7 @@ export default function XdashMenu(props: {
           )}
         </For>
       </nav>
-      <nav class="dx-xdash-hits" aria-label="Sign in" style={{ display: onList() ? undefined : "none" }}>
+      <nav class="dx-xdash-hits" aria-label={listState() === "fields" ? "Sign in with a code" : "Sign in"} style={{ display: onList() ? undefined : "none" }}>
         <For each={rowsShown()}>
           {(r, b) => (
             <button

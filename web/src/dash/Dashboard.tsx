@@ -67,6 +67,8 @@ import { motdHeader } from "../lib/motd";
 import { MENU_WORDS, keepMenu, keptMenu, menuFor, settingsRows, type MenuId, type SectionId } from "./menu";
 import XdashMenu, { type XdashMenuApi } from "./XdashMenu";
 import { rowAction, signInModel } from "./accountsModel";
+import { arriveRow, CONTINUE_ROW, EMPTY_VALUES, filled, keyboardDone, keyboardFor, recoverFailed, selectRow, shownValues, type FieldName, type FieldValues, type Step } from "./accountFlow";
+import { recoverAccount } from "../state/recovery";
 import type { AccountRow } from "../xdash/accounts";
 import { emblemArt, packEmblem } from "../lib/art";
 import { emblemPath } from "../lib/emblem";
@@ -437,20 +439,76 @@ export default function Dashboard() {
   }
 
   /** Input on the account List (the replica's, XdashMenu): B flies home,
-   *  landing on SIGN IN; A takes the row's way (accountsModel.ts `rowAction`). */
+   *  landing on SIGN IN; A takes the row's way (accountsModel.ts `rowAction`).
+   *  On its field list B goes back to the rows and A runs the flow. */
   function accountsAct(a: Action): boolean {
     const input = a === "up" || a === "down" || a === "select" || a === "back" ? a : null;
     if (!input || !xdash) return false;
     const out = xdash.accounts(input);
-    if (out.kind === "back") navigate("/");
+    if (out.kind === "back") { if (inFields) leaveFields(); else navigate("/"); }
     else if (out.kind === "pick") openAccountRow(out.row);
+    else if (out.kind === "field" || out.kind === "continue") runStep(selectRow(out.kind === "field" ? out.index : CONTINUE_ROW, codeValues));
     return out.kind !== "none";
   }
   function openAccountRow(row: AccountRow) {
     const to = rowAction(row);
     if (to.kind === "go") { go(to.href, "deeper"); return; }
+    if (to.kind === "fields") { inFields = true; xdash?.showFields(shownValues(codeValues), arriveRow(codeValues)); return; }
     const a = identity.accounts().find((x) => x.xuid === to.xuid);
     if (a) { identity.signIn(a); navigate("/"); }
+  }
+
+  // Sign in with a code on the List's field list (accountFlow.ts): the
+  // values typed stay for this visit to the List.
+  let codeValues: FieldValues = EMPTY_VALUES;
+  let inFields = false;
+  let codeRow = 0;
+  createEffect(on(screen, (s) => { if (s !== "accounts") { codeValues = EMPTY_VALUES; inFields = false; } }));
+  function leaveFields() { inFields = false; xdash?.showList("#recover"); }
+  function showValues(row: number) { codeRow = row; xdash?.setFields(shownValues(codeValues), row); }
+  /** Run one of the flow's steps against the replica and the site's API. */
+  function runStep(step: Step) {
+    if (!xdash) return;
+    switch (step.kind) {
+      case "fields": codeValues = step.values; showValues(step.row); return;
+      case "keyboard": {
+        const field: FieldName = step.field;
+        xdash.keyboard({ title: step.title, text: step.text, field: step.keyboard }, (r) => { if (r.kind === "done") runStep(keyboardDone(field, r.text, codeValues)); });
+        return;
+      }
+      case "tell":
+        xdash.tell(step.text, () => {
+          const t = step.then;
+          if (t.kind === "fields") showValues(t.row);
+          else if (t.kind === "keyboard") runStep(keyboardFor(t.field, codeValues));
+          else leaveFields();
+        });
+        return;
+      case "submit": void submitCode(step.gamertag, step.code);
+    }
+  }
+  /** CONTINUE's checks passed: Wait, the site's recover call, then home signed in. */
+  async function submitCode(gamertag: string, code: string) {
+    xdash?.wait(true);
+    try {
+      const wk = live.wellKnown() ?? (await fetchWellKnown(live.server().base));
+      const a = await recoverAccount(live.server().api, live.server().base, wk.id, gamertag, code);
+      await identity.add(a);
+      adminState.reset();
+      xdash?.wait(false);
+      codeValues = EMPTY_VALUES;
+      inFields = false;
+      navigate("/");
+    } catch (x) {
+      xdash?.wait(false);
+      runStep(recoverFailed(x));
+    }
+  }
+  /** A password manager filled the code form's other field. */
+  function onKeyboardFill(name: string, value: string) {
+    if (!inFields) return;
+    const f = filled(name, value, codeValues, codeRow);
+    if (f) { codeValues = f.values; showValues(f.row); }
   }
   /** The List's rows: the kept accounts with their emblems (Emblem.tsx's
    *  picture, the art pack's to fall back on), then the ways in. */
@@ -687,6 +745,7 @@ export default function Dashboard() {
                 games={gamesModel()}
                 accounts={accountsList()}
                 onAccountPick={() => accountsAct("select")}
+                onKeyboardFill={onKeyboardFill}
                 words={items().map((id) => MENU_WORDS[id])}
                 labels={items().map((id) => MENU_WORDS[id].toLowerCase())}
                 selected={menu()}

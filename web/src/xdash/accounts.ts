@@ -14,10 +14,16 @@
 //
 // The List is a widget the other account screens reuse: a title and rows,
 // each a key, a label and a kind; `setModel` swaps them in place.
+//
+// The level's other state is the field list (fields.ts), SIGN IN WITH A
+// CODE: the List's contents (its panel pieces, bars, words and arrows), the
+// Live icon and the pod cluster's hanging tubes give way to the drawn panel
+// in place, with no flight (the account design, "2. FIELD LIST").
 
 import * as THREE from "three";
 import { ACCOUNTS_MASKS } from "./accountsParts";
 import { falloff, MATERIALS, type Rgba } from "./falloff";
+import { createFieldsPanel, type FieldsView } from "./fields";
 import { createFilesMaterials, type FilesMaterials } from "./filesMaterials";
 import { dataText } from "./kit";
 import type { V3, V4 } from "./layout";
@@ -54,6 +60,38 @@ export const ICON_WAVER = { rpm: 5, field: 0.392 } as const;
  * the List's scene loads through theAccountSelectionLevel's Inline
  * (x_AccountSelection.xap:143-145). */
 const INLINE_FADE = 0.5;
+
+/** The List's state change: the List's contents and the field list's
+ * crossfade over 0.25 s, no flight [by-eye] (no retail scene; the overlay
+ * fade's length, values.md "Timing and motion"). */
+export const STATE_FADE = 0.25;
+
+/** The List's two states: the rows, or the field list in their place. */
+export type AccountsState = "list" | "fields";
+
+/** The parts the field list replaces: the List's panel pieces, bars, words
+ * and arrows [data] (as/:509-1203); the Live icon [owner's decision, sheet
+ * 8]; and the pod cluster's hanging tubes, whose loop crosses the centred
+ * panel's bottom bracket and would show through CONTINUE [data] (as/:281-317;
+ * a per-state hide as pv/ hides its A pod, LT.xap:79-104). */
+export const LIST_ONLY = new Set([
+  "panel_backing", "panel_header", "panel_support_02", "panel_support_03", "text_title",
+  "menubutton_01", "menubutton_02", "menubutton_03", "menubutton_04",
+  "text_01", "text_02", "text_03", "text_04", "arrow_up", "arrow_down",
+  "Icon_live", "tube_03", "tube_04",
+]);
+
+/** The field list's title and fields (our words, by eye). */
+export const FIELDS_TITLE = "SIGN IN WITH A CODE";
+export const FIELD_LABELS = ["GAMERTAG", "SIGN-IN CODE"] as const;
+
+/** Up and down on the field list: between the fields and CONTINUE (row
+ * `count`), no wrap (the account design's input table). Null when it
+ * can't move. */
+export function fieldStep(row: number, input: "up" | "down", count: number): number | null {
+  const to = input === "up" ? row - 1 : row + 1;
+  return to < 0 || to > count ? null : to;
+}
 
 /** A row's kind: a kept account, or a way in. */
 export type AccountRowKind = "account" | "code" | "new" | "import";
@@ -186,7 +224,10 @@ export type AccountsOutcome =
   | { kind: "none" }
   | { kind: "moved" }
   | { kind: "back" }
-  | { kind: "pick"; row: AccountRow };
+  | { kind: "pick"; row: AccountRow }
+  /** On the field list: A on a field (0 GAMERTAG, 1 SIGN-IN CODE), A on CONTINUE. */
+  | { kind: "field"; index: number }
+  | { kind: "continue" };
 
 /** A node of the scene: a VRML transform (message.ts `nodeMatrix`) and what it holds. */
 interface Node {
@@ -345,11 +386,21 @@ export interface AccountsScreen {
   /** The highlighted row's own data. */
   readonly row: AccountRow | null;
   setModel(m: AccountsModel): void;
+  /** The state shown (or being crossfaded to). */
+  readonly state: AccountsState;
+  /** The field list: its values and highlighted row (the fields, then CONTINUE). */
+  readonly fields: FieldsView;
+  /** Show the field list in the List's place at the clock (a 0.25 s crossfade), with these values and highlight. */
+  showFields(now: number, values: readonly string[], selected: number): void;
+  /** New values and highlight on the field list, in place. */
+  setFields(values: readonly string[], selected: number): void;
+  /** Back to the List's rows at the clock, the highlight on `key`'s row. */
+  showList(now: number, key?: string | null): void;
   /** Entering the List at the clock, the highlight on the row keyed `key`
    * (`firstRow`); the first entry starts the content's load fade. */
   enter(now: number, key?: string | null): void;
   act(input: AccountsInput, now: number): AccountsOutcome;
-  /** The pointer on bar `b` (0 the top bar): the highlight moves to it. */
+  /** The pointer on bar `b` (0 the top bar; on the field list, row `b`): the highlight moves to it. */
   point(b: number): boolean;
   /** A wheel notch, or an arrow's click: one row up or down. */
   scroll(by: -1 | 1): boolean;
@@ -375,8 +426,10 @@ export function createAccountsScreen(model: AccountsModel, firstOrder = 3000): A
   const mats: FilesMaterials = createFilesMaterials(ACCOUNTS_MASKS);
   const content = { value: 0 };
   let loadedAt: number | null = null;
-  // Every content material but the pods' press glow follows the Inline's load fade.
+  // Every content material but the pods' press glow follows the Inline's load
+  // fade; the List's own parts' also fade out for the field list.
   const faded = new Set<THREE.ShaderMaterial>();
+  const listMats = new Set<THREE.ShaderMaterial>();
   const hilite = { lit: gameHilite("GameHilite_01"), rest: gameHilite("outline") };
   const arrowMats = { XBoxGreen: solid("XBoxGreen"), HilightedType: solid("HilightedType") };
   const local = new Map<string, THREE.ShaderMaterial>();
@@ -398,37 +451,50 @@ export function createAccountsScreen(model: AccountsModel, firstOrder = 3000): A
   let titleOrder = 0;
   let order = firstOrder + 10;
   let waver: THREE.Object3D | null = null;
-  const place = (mesh: THREE.Mesh, into: THREE.Object3D, owner: string | undefined, glow = false) => {
+  // Materials only the List's own parts wear, so their fade is theirs.
+  const exclusive = new Set<THREE.Material>([hilite.lit, hilite.rest, arrowMats.XBoxGreen, arrowMats.HilightedType]);
+  /** A shared material as the List's own: a clone whose uniforms are the
+   * original's (the pulses and the level's alpha run on), but for its fade. */
+  const ownCopy = (m: THREE.ShaderMaterial): THREE.ShaderMaterial => {
+    if (exclusive.has(m)) return m;
+    const c = m.clone();
+    for (const k of Object.keys(m.uniforms)) if (k !== "fade") c.uniforms[k] = m.uniforms[k]!;
+    exclusive.add(c);
+    return c;
+  };
+  const place = (mesh: THREE.Mesh, into: THREE.Object3D, owner: string | undefined, glow = false, listOnly = false) => {
     mesh.renderOrder = order++;
+    if (listOnly && !glow) mesh.material = ownCopy(mesh.material as THREE.ShaderMaterial);
     const m = mesh.material as THREE.ShaderMaterial;
-    if (!glow) faded.add(m);
+    if (!glow) (listOnly ? listMats : faded).add(m);
     into.add(mesh);
     if (owner) meshesOf.set(owner, [...(meshesOf.get(owner) ?? []), mesh]);
   };
-  const build = (n: Node, owner?: string, pod?: "A" | "B"): THREE.Object3D => {
+  const build = (n: Node, owner?: string, pod?: "A" | "B", listOnly = false): THREE.Object3D => {
     const o = new THREE.Object3D();
     o.matrixAutoUpdate = false;
     o.matrix.copy(nodeMatrix(n));
     if (n.name) { o.name = n.name; named.set(n.name, o); }
     const own = n.name && !n.shape?.hasOwnProperty("body") ? n.name : owner;
+    const only = listOnly || (!!n.name && LIST_ONLY.has(n.name));
     const p = n.name === "Group06" ? "B" : n.name === "Group07" ? "A" : pod;
     if (n.waver) waver = o;
     const sh = n.shape;
     if (sh && "geo" in sh) {
       const geo = partGeometry(sh.geo);
       const m = !geo ? null : sh.mat === "EggGlow" && p ? mats.glow(p) : material(sh.mat, geo, sh.geo);
-      if (geo && m) place(new THREE.Mesh(geo, m), o, own, sh.mat === "EggGlow");
+      if (geo && m) place(new THREE.Mesh(geo, m), o, own, sh.mat === "EggGlow", only);
     } else if (sh && "heading" in sh) {
-      if (sh.heading) { const w = textMesh("heading", sh.heading, sh.mat, "middle"); if (w) place(w, o, own); }
+      if (sh.heading) { const w = textMesh("heading", sh.heading, sh.mat, "middle"); if (w) place(w, o, own, false, only); }
       else { titleParent = o; titleOrder = order++; }
     } else if (sh && "body" in sh) {
       // A Body Text node in the data face, its width in node units (kit.ts dataText).
       const w = dataText(sh.body, WORD_COLOUR[sh.mat] ?? sh.mat, sh.justify ?? "begin", sh.width ? sh.width / BODY_CAP : undefined) as Word;
       w.scale.setScalar(BODY_CAP);
-      place(w, o, own);
+      place(w, o, own, false, only);
       if (n.name) words.set(n.name, w);
     }
-    for (const k of n.kids ?? []) o.add(build(k, own, p));
+    for (const k of n.kids ?? []) o.add(build(k, own, p, only));
     return o;
   };
   for (const n of ACCOUNTS_SCENE) group.add(build(n));
@@ -440,7 +506,7 @@ export function createAccountsScreen(model: AccountsModel, firstOrder = 3000): A
   const emblem = new THREE.Mesh(new THREE.CircleGeometry(0.2749, 48).rotateX(-Math.PI / 2), emblemMat);
   emblem.visible = false;
   emblem.renderOrder = meshesOf.get("liveWaver")?.[0]?.renderOrder ?? order;
-  faded.add(emblemMat);
+  listMats.add(emblemMat);
   waver!.add(emblem);
   const pictures = new Map<string, THREE.Texture | null>();
 
@@ -449,7 +515,7 @@ export function createAccountsScreen(model: AccountsModel, firstOrder = 3000): A
       titleParent!.remove(title);
       ((title.material as THREE.ShaderMaterial).uniforms.map?.value as THREE.Texture | undefined)?.dispose();
       (title.material as THREE.Material).dispose();
-      faded.delete(title.material as THREE.ShaderMaterial);
+      listMats.delete(title.material as THREE.ShaderMaterial);
       title.geometry.dispose();
       title = null;
     }
@@ -461,7 +527,7 @@ export function createAccountsScreen(model: AccountsModel, firstOrder = 3000): A
     if (b.max.x - b.min.x > 11.5) mesh.scale.x = 11.5 / (b.max.x - b.min.x);
     mesh.renderOrder = titleOrder;
     patch(mesh.material as THREE.Material, alpha);
-    faded.add(mesh.material as THREE.ShaderMaterial);
+    listMats.add(mesh.material as THREE.ShaderMaterial);
     titleParent!.add(mesh);
     title = mesh;
   };
@@ -498,9 +564,28 @@ export function createAccountsScreen(model: AccountsModel, firstOrder = 3000): A
   };
 
   setTitle(model.title);
+  // The field list, drawn after the List's own shapes, hidden until shown.
+  const panel = createFieldsPanel({ title: FIELDS_TITLE, fields: FIELD_LABELS.map((label) => ({ label, value: "" })), selected: 0 }, ACCOUNTS_LEVEL.viewpoint, order + 100);
+  panel.group.visible = false;
+  group.add(panel.group);
   fadeWithLevel(group, alpha);
-  for (const m of [hilite.lit, hilite.rest, arrowMats.HilightedType]) { patch(m, alpha); faded.add(m); }
+  for (const m of [hilite.lit, hilite.rest, arrowMats.HilightedType]) { patch(m, alpha); listMats.add(m); }
   show();
+
+  // The state and its crossfade: 0 the List, 1 the field list.
+  let state: AccountsState = "list";
+  let mix = { from: 0, to: 0, start: 0 };
+  const mixAt = (now: number) => mix.from + (mix.to - mix.from) * Math.min(1, Math.max(0, (now - mix.start) / STATE_FADE));
+  let lastMix = -1;
+  const toState = (s: AccountsState, now: number) => {
+    if (s === state) return;
+    mix = { from: mixAt(now), to: s === "fields" ? 1 : 0, start: now };
+    state = s;
+  };
+  // Hidden once faded out (the arrows keep the script's own show and hide; their fade covers them).
+  const listParts = [...LIST_ONLY].filter((name) => !name.startsWith("arrow_")).map((name) => named.get(name)).filter((o): o is THREE.Object3D => !!o);
+  const fieldsView = (values: readonly string[], selected: number): FieldsView =>
+    ({ title: FIELDS_TITLE, fields: FIELD_LABELS.map((label, i) => ({ label, value: values[i] ?? "" })), selected: Math.max(0, Math.min(FIELD_LABELS.length, selected)) });
 
   const podMeshes = (name: string) => { const out: THREE.Mesh[] = []; named.get(name)?.traverse((o) => { if ((o as THREE.Mesh).isMesh) out.push(o as THREE.Mesh); }); return out; };
   const level: Level = { name: "accounts", group, viewpoint: ACCOUNTS_LEVEL.viewpoint, alpha };
@@ -510,6 +595,15 @@ export function createAccountsScreen(model: AccountsModel, firstOrder = 3000): A
     get index() { return sel.index; },
     get top() { return sel.top; },
     get row() { return current.rows[sel.index] ?? null; },
+    get state() { return state; },
+    get fields() { return panel.view; },
+    showFields(now, values, selected) { panel.show(fieldsView(values, selected)); toState("fields", now); },
+    setFields(values, selected) { panel.show(fieldsView(values, selected)); },
+    showList(now, key) {
+      if (key) { const i = current.rows.findIndex((r) => r.key === key); if (i >= 0) sel.preselect(i); }
+      show();
+      toState("list", now);
+    },
     setModel(m) {
       const key = current.rows[sel.index]?.key;
       if (m.title !== current.title) setTitle(m.title);
@@ -520,6 +614,8 @@ export function createAccountsScreen(model: AccountsModel, firstOrder = 3000): A
       show();
     },
     enter(now, key) {
+      state = "list";
+      mix = { from: 0, to: 0, start: now };
       sel.top = 0;
       sel.bar = 0;
       sel.preselect(firstRow(current.rows, key));
@@ -527,6 +623,22 @@ export function createAccountsScreen(model: AccountsModel, firstOrder = 3000): A
       loadedAt ??= now;
     },
     act(input, now) {
+      if (state === "fields") {
+        const v = panel.view, count = v.fields.length;
+        switch (input) {
+          case "up": case "down": {
+            const to = fieldStep(v.selected, input, count);
+            if (to === null) return { kind: "none" };
+            panel.show({ ...v, selected: to });
+            return { kind: "moved" };
+          }
+          case "back": mats.flash("B", now); return { kind: "back" };
+          case "select":
+            mats.flash("A", now);
+            return v.selected === count ? { kind: "continue" } : { kind: "field", index: v.selected };
+          default: return { kind: "none" };
+        }
+      }
       switch (input) {
         case "up": if (!sel.up()) return { kind: "none" }; show(); return { kind: "moved" };
         case "down": if (!sel.down()) return { kind: "none" }; show(); return { kind: "moved" };
@@ -539,13 +651,32 @@ export function createAccountsScreen(model: AccountsModel, firstOrder = 3000): A
         default: return { kind: "none" };
       }
     },
-    point(b) { if (!sel.point(b)) return false; show(); return true; },
-    scroll(by) { if (!(by < 0 ? sel.up() : sel.down())) return false; show(); return true; },
+    point(b) {
+      if (state === "fields") {
+        const v = panel.view;
+        if (b < 0 || b > v.fields.length || b === v.selected) return false;
+        panel.show({ ...v, selected: b });
+        return true;
+      }
+      if (!sel.point(b)) return false;
+      show();
+      return true;
+    },
+    scroll(by) {
+      if (state === "fields") return false;
+      if (!(by < 0 ? sel.up() : sel.down())) return false;
+      show();
+      return true;
+    },
     picture(key, t) { pictures.set(key, t); show(); },
     targets() {
       const out: { key: string; meshes: THREE.Mesh[] }[] = [];
-      for (let b = 0; b < sel.bars; b++) out.push({ key: `bar:${b}`, meshes: meshesOf.get(`menubutton_0${b + 1}`) ?? [] });
-      for (const a of ["up", "down"] as const) if (named.get(`arrow_${a}`)!.visible) out.push({ key: a, meshes: meshesOf.get(`arrow_${a}`) ?? [] });
+      if (state === "fields") {
+        for (let i = 0; i <= panel.view.fields.length; i++) out.push({ key: `bar:${i}`, meshes: panel.rowMeshes(i) });
+      } else {
+        for (let b = 0; b < sel.bars; b++) out.push({ key: `bar:${b}`, meshes: meshesOf.get(`menubutton_0${b + 1}`) ?? [] });
+        for (const a of ["up", "down"] as const) if (named.get(`arrow_${a}`)!.visible) out.push({ key: a, meshes: meshesOf.get(`arrow_${a}`) ?? [] });
+      }
       out.push({ key: "B", meshes: podMeshes("MU_back_pod_outer") }, { key: "A", meshes: podMeshes("MU_select_pod_outer") });
       return out;
     },
@@ -556,9 +687,15 @@ export function createAccountsScreen(model: AccountsModel, firstOrder = 3000): A
       pulseHilites(now);
       if (waver) waver.matrix.makeRotationZ(Math.sin((Math.PI * now * ICON_WAVER.rpm) / 60) * ICON_WAVER.field * 0.5);
       const load = loadedAt === null ? 1 : Math.min(1, Math.max(0, (now - loadedAt) * INLINE_FADE));
-      if (load !== content.value) {
+      const k = mixAt(now);
+      if (load !== content.value || k !== lastMix) {
         content.value = load;
+        lastMix = k;
         for (const m of faded) if (m.uniforms.fade) m.uniforms.fade.value = load;
+        for (const m of listMats) if (m.uniforms.fade) m.uniforms.fade.value = load * (1 - k);
+        for (const m of panel.materials) if (m.uniforms.fade) m.uniforms.fade.value = load * k;
+        for (const o of listParts) o.visible = k < 1;
+        panel.group.visible = k > 0;
       }
     },
   };

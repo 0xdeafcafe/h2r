@@ -1,14 +1,14 @@
 # The 3D dashboard's account List
 
-Status: Partly built. SIGN IN's List on the [3D dashboard](../xdash.md); sign in with a code and create account open the site's 2D screens.
-Code: `web/src/xdash/accounts.ts` (`createAccountsScreen`, `ListSelection`, `accountRows`), `accountsParts.ts`, `podParts.ts`; the site's model `web/src/dash/accountsModel.ts`. Tests: `web/test/xdash-accounts.test.ts`.
+Status: Partly built. SIGN IN's List and its field list (sign in with a code) on the [3D dashboard](../xdash.md); create account opens the site's 2D screen.
+Code: `web/src/xdash/accounts.ts` (`createAccountsScreen`, `ListSelection`, `accountRows`), `accountsParts.ts`, `podParts.ts`, `fields.ts`, `fieldsLayout.ts`, `slab.ts`; the site's model `web/src/dash/accountsModel.ts` and flow `web/src/dash/accountFlow.ts`. Tests: `web/test/xdash-accounts.test.ts`, `web/test/account-flow.test.ts`.
 Switch: none.
 
 | Retail (x_AccountSelection.xap) | The List |
 |---|---|
 | SELECT ACCOUNT | SIGN IN, or the model's title |
 | The console's Live accounts | The accounts this browser keeps for the server, the signed-in one first |
-| ACCOUNT RECOVERY | SIGN IN WITH A CODE (`/dash/recover`) |
+| ACCOUNT RECOVERY | SIGN IN WITH A CODE (the field list, in place) |
 | NEW ACCOUNT | NEW ACCOUNT (`/dash/signup`) |
 | (none) | IMPORT ACCOUNT (`/dash/server/import`) |
 | The Live icon in the pod | The highlighted account's emblem, or the Live icon on a way in |
@@ -20,7 +20,10 @@ flowchart LR
   menu[main menu: SIGN IN] -- A, 1 s flight, fly sound --> list[account List]
   list -- B --> menu
   list -- A on an account --> home[signed in, back to the menu]
-  list -- A on a way in --> page[its /dash page]
+  list -- A on SIGN IN WITH A CODE --> fields[field list, no flight]
+  fields -- B --> list
+  fields -- CONTINUE, Wait, signed in --> menu
+  list -- A on another way in --> page[its /dash page]
 ```
 
 `ACCOUNTS_LEVEL` is retail's `theAccountSelectionLevel` [data]
@@ -85,7 +88,66 @@ SETTINGS screens reuse the List with their own title and rows, and
 `POD_PARTS` is the passcode level's pod cluster too (`podParts.ts`
 names which meshes match).
 
+## The field list
+
+SIGN IN WITH A CODE is the level's `fields` state: the retail ACCOUNT
+RECOVERY screen, which no scene in the set has (`x_AccountSelection.xap`
+240-244 calls into the online dashboard), rebuilt from the owner's capture
+with our two fields, as signed off on mock sheet 12. `showFields` crossfades
+the List's own parts (`LIST_ONLY`: its panel pieces, bars, words and
+arrows, the Live icon, and the pod's hanging tubes `tube_03` and
+`tube_04`) out and the panel in over 0.25 s [by-eye], with no flight;
+`showList` goes back. The List's parts keep their own copies of shared
+materials, so only their fade differs.
+
+| Part | Construction | Kind |
+|---|---|---|
+| Widgets | `slab.ts`: a chamfered slab from an outline, the front inset by the chamfer, faceted normals (front 1, band 0.555), no side walls | data for the normals; walls dropped by eye |
+| Label plate | 14.5 h, a top-left cut, a tail down the left, a 45° chevron end; JewelSurface02 unlit, GameHilite on GameHilite_01 lit; label Heading, NavType or HilightedType | capture (rec); materials data |
+| Value bar | under the plate by 0.07 h, 1.06 h tall, its end nesting under the chevron; DarkSurfaces2; value Body | capture; data |
+| Frame | header, right bracket and bottom strip in FlatSurfaces, four ring dots, PanelBacking_03 behind; re-cut for two rows | capture; data |
+| CONTINUE | a slim bar 9.1 × 0.95 h in the strip, 0.12-of-height cuts, lit as a plate | capture |
+| Place | the capture's first plate at the same place and size on the picture through the level's viewpoint, on the bars' plane z −166.3; the box centred on the picture's height (`fieldsPlace`) | capture on the data's camera; owner's decision |
+
+`h` is one plate body's height; every number is in `fieldsLayout.ts` with
+its source. The pointer and screen-reader buttons are one per field
+("Gamertag, MasterChief" / "Sign-in code, empty") and Continue.
+
+## Sign in with a code
+
+`accountFlow.ts` is the flow as pure steps; `Dashboard.tsx` runs them
+against the replica (`XdashMenuApi`: `showFields`, `setFields`,
+`showList`, `keyboard`, `wait`, `tell`) and the site's API
+(`state/recovery.ts` `recoverAccount`).
+
+- A on a field opens the keyboard titled ENTER GAMERTAG or ENTER SIGN-IN
+  CODE, its text wholly selected, over the hidden input's `username` or
+  `one-time-code` field. DONE checks it (`gamertagError`, `codeError`),
+  puts it in the value bar and moves the highlight to the next row,
+  ending on CONTINUE. The code shows in the clear as `123 456`.
+- The highlight arrives on CONTINUE when both fields hold a value, else on
+  GAMERTAG. B goes back to the List on SIGN IN WITH A CODE; the values
+  stay until the List is left.
+- CONTINUE checks both fields, shows Wait and calls `recoverAccount`; on
+  success the account is kept and signed in and the camera flies home.
+- A password manager's fill of the other field goes into its value bar.
+
+Every refusal is a TellUser with the error sound; OK returns to:
+
+| When | OK returns to |
+|---|---|
+| A field fails DONE's check | that field's keyboard, text selected |
+| CONTINUE with an empty or refused field | that field |
+| 403 (wrong code), 400 | SIGN-IN CODE |
+| 404 (no such gamertag) | GAMERTAG |
+| 429 (too many wrong codes), plain HTTP off loopback | the List |
+| any other HTTP error, a network failure | CONTINUE |
+
 ## Not verified
+
+- The field list's stills against `retail-account-recovery.webp` and the
+  signed-off `recover-ours.png`, and the browser run against the mock:
+  not yet taken.
 
 - The emblem's orientation in the pod against a retail Live icon.
 - Metal_Chrome's look: its anisotropic shader is not in the data, so the

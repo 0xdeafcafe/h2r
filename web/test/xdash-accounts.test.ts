@@ -1,5 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { ACCOUNTS_SCENE, accountRows, BARS, createAccountsScreen, firstRow, ListSelection, WAYS_IN } from "../src/xdash/accounts";
+import * as THREE from "three";
+import { ACCOUNTS_LEVEL, ACCOUNTS_SCENE, accountRows, BARS, createAccountsScreen, fieldStep, firstRow, ListSelection, LIST_ONLY, STATE_FADE, WAYS_IN } from "../src/xdash/accounts";
+import { barOutline, CHAMFER, fieldsLayout, fieldsPlace, plateOutline, REC, slimOutline } from "../src/xdash/fieldsLayout";
+import { offset, signedArea, slabGeometry } from "../src/xdash/slab";
 import { ACCOUNTS_MASKS } from "../src/xdash/accountsParts";
 import { MASK_POINTS } from "../src/xdash/filesMasks";
 import { partGeometry } from "../src/xdash/parts";
@@ -44,7 +47,7 @@ describe("the List's rows", () => {
     const rows = signInModel(kept("MasterChief"), null).rows;
     expect(rows.map(rowAction)).toEqual([
       { kind: "signIn", xuid: "x-MasterChief" },
-      { kind: "go", href: "/dash/recover" },
+      { kind: "fields" },
       { kind: "go", href: "/dash/signup" },
       { kind: "go", href: "/dash/server/import" },
     ]);
@@ -153,5 +156,97 @@ describe("the List as a level", () => {
     x.goTo("menu");
     x.update(2.02);
     expect(x.screen).toBe("menu");
+  });
+});
+
+describe("the field list (SIGN IN WITH A CODE)", () => {
+  test("up and down run GAMERTAG, SIGN-IN CODE, CONTINUE, without wrapping", () => {
+    expect(fieldStep(0, "up", 2)).toBeNull();
+    expect(fieldStep(0, "down", 2)).toBe(1);
+    expect(fieldStep(1, "down", 2)).toBe(2);
+    expect(fieldStep(2, "down", 2)).toBeNull();
+  });
+
+  test("the plate is 14.5 h with a 45-degree chevron; the bar nests under it", () => {
+    const p = plateOutline();
+    expect(Math.max(...p.map(([x]) => x))).toBe(REC.L);
+    expect(p).toContainEqual([REC.L, 0.5]);
+    const b = barOutline();
+    // its top 0.07 under the plate, 1.06 tall
+    expect(Math.max(...b.filter(([x]) => x < 5).map(([, y]) => y))).toBeCloseTo(-REC.gap, 6);
+    expect(Math.min(...b.map(([, y]) => y))).toBeCloseTo(-REC.gap - REC.bar, 6);
+    const s = slimOutline(0, 0, REC.contL, REC.contH);
+    expect(Math.max(...s.map(([x]) => x)) - Math.min(...s.map(([x]) => x))).toBeCloseTo(REC.contL, 6);
+  });
+
+  test("two fields, a pitch of 2.35 h, CONTINUE in the bottom strip under the last bar", () => {
+    const L = fieldsLayout(2);
+    expect(L.rows.length).toBe(2);
+    expect(L.rows[0]!.plate[0]![1] - L.rows[1]!.plate[0]![1]).toBeCloseTo(REC.pitch, 6);
+    const lastBarBottom = Math.min(...L.rows[1]!.bar.map(([, y]) => y));
+    const contTop = Math.max(...L.cont.map(([, y]) => y));
+    const strip = L.frame[2]!;
+    expect(contTop).toBeLessThan(lastBarBottom);
+    expect(Math.max(...strip.map(([, y]) => y))).toBeCloseTo(lastBarBottom - REC.toStrip, 6);
+    expect(contTop).toBeCloseTo(lastBarBottom - REC.toStrip - REC.contTop, 6);
+  });
+
+  test("placed on the List's panel plane, its box centred on the picture's height", () => {
+    const { origin, scale } = fieldsPlace(ACCOUNTS_LEVEL.viewpoint);
+    expect(origin.z).toBeCloseTo(-166.3, 4);
+    const cam = new THREE.PerspectiveCamera(60, 1.5, 0.1, 1000);
+    const [x, y, z, a] = ACCOUNTS_LEVEL.viewpoint.orientation;
+    cam.position.set(...ACCOUNTS_LEVEL.viewpoint.position);
+    cam.quaternion.setFromAxisAngle(new THREE.Vector3(x, y, z).normalize(), a);
+    cam.fov = THREE.MathUtils.radToDeg(ACCOUNTS_LEVEL.viewpoint.fov);
+    cam.updateProjectionMatrix();
+    cam.updateMatrixWorld(true);
+    const [x0, y0, x1, y1] = fieldsLayout(2).box;
+    const ys = [[x0, y0], [x1, y0], [x0, y1], [x1, y1]].map(([px, py]) => new THREE.Vector3(origin.x + px! * scale, origin.y + py! * scale, origin.z).project(cam).y);
+    expect((Math.min(...ys) + Math.max(...ys)) / 2).toBeCloseTo(0, 2);
+  });
+
+  test("a slab: the front face inset by the chamfer, facing the eye; the band turned to the 0.555 normal", () => {
+    const sq = [[0, 0], [10, 0], [10, 1], [0, 1]] as const;
+    expect(signedArea(offset(sq, 0.1))).toBeCloseTo(9.8 * 0.8, 6);
+    const g = slabGeometry(sq, CHAMFER);
+    const n = g.getAttribute("normal");
+    const zs = new Set<number>();
+    for (let i = 0; i < n.count; i++) zs.add(Math.round(n.getZ(i) * 1000) / 1000);
+    expect([...zs].sort()).toEqual([0.555, 1]);
+  });
+
+  test("the List's state: A on a field or CONTINUE, B out; the List's own parts fade out over 0.25 s", () => {
+    const l = createAccountsScreen({ title: "SIGN IN", rows: accountRows(kept("MasterChief"), null) });
+    l.enter(0);
+    l.advance(10);
+    l.showFields(10, ["", ""], 0);
+    expect(l.state).toBe("fields");
+    expect(l.targets().filter((t) => t.key.startsWith("bar:")).length).toBe(3);
+    expect(l.act("select", 10)).toEqual({ kind: "field", index: 0 });
+    expect(l.act("down", 10).kind).toBe("moved");
+    expect(l.act("down", 10).kind).toBe("moved");
+    expect(l.act("down", 10).kind).toBe("none");
+    expect(l.act("select", 10)).toEqual({ kind: "continue" });
+    expect(l.point(0)).toBe(true);
+    expect(l.fields.selected).toBe(0);
+    l.setFields(["MasterChief", "123 456"], 2);
+    expect(l.fields.fields.map((f) => f.value)).toEqual(["MasterChief", "123 456"]);
+    // the tubes and the Live icon hide once the crossfade ends
+    const tubes = l.level.group.getObjectByName("tube_03")!;
+    l.advance(10 + STATE_FADE / 2);
+    expect(tubes.visible).toBe(true);
+    l.advance(10 + STATE_FADE);
+    expect(tubes.visible).toBe(false);
+    expect(l.level.group.getObjectByName("Icon_live")!.visible).toBe(false);
+    expect(l.level.group.getObjectByName("fieldList")!.visible).toBe(true);
+    expect(l.act("back", 11).kind).toBe("back");
+    l.showList(11, "#recover");
+    expect(l.state).toBe("list");
+    expect(l.row?.label).toBe("SIGN IN WITH A CODE");
+    l.advance(11 + STATE_FADE);
+    expect(tubes.visible).toBe(true);
+    expect(l.level.group.getObjectByName("fieldList")!.visible).toBe(false);
+    expect([...LIST_ONLY].every((n) => l.level.group.getObjectByName(n))).toBe(true);
   });
 });

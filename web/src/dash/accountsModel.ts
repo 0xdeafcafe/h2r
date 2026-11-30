@@ -22,15 +22,17 @@ export function signInModel(
 }
 
 /** Where each row goes on A (design.md, "1. LIST"): a kept account signs in
- * here and flies home; SIGN IN WITH A CODE and NEW ACCOUNT open their
- * screens; IMPORT ACCOUNT the import page, whatever pressed it (Q7). */
+ * here and flies home; SIGN IN WITH A CODE opens the field list in the
+ * List's place (accountFlow.ts); NEW ACCOUNT its screen; IMPORT ACCOUNT the
+ * import page, whatever pressed it (Q7). */
 export type RowAction =
   | { kind: "signIn"; xuid: string }
+  | { kind: "fields" }
   | { kind: "go"; href: string };
 
 export function rowAction(row: { key: string; kind: string }): RowAction {
   switch (row.kind) {
-    case "code": return { kind: "go", href: "/dash/recover" };
+    case "code": return { kind: "fields" };
     case "new": return { kind: "go", href: "/dash/signup" };
     case "import": return { kind: "go", href: "/dash/server/import" };
     default: return { kind: "signIn", xuid: row.key };
