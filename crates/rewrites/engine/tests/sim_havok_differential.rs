@@ -5527,21 +5527,17 @@ struct ShellCall {
     mxcsr: u32,
 }
 
-/// The lifted pressure check `0x146bf0`: the model runs it inline over the same memory, which
-/// holds no pool, so it is a level 0 and no call; the oracle's stub is not logged.
-const PRESSURE: u32 = 0x0014_6bf0;
-
-/// Returns from the stubbed pressure check without a log entry.
-fn skip_pressure(cpu: &mut Cpu, mem: &FlatMemory) {
-    let sp = cpu.gpr[4];
-    cpu.gpr[0] = 0xdead_beef;
-    cpu.eip = sh_word(&mem.bytes, sp);
-    cpu.gpr[4] = sp + 4;
+/// The pressure check runs lifted in the oracle: its level read, the heap's usage, the
+/// teardown-and-rebuild `0x146da0` and the heap pool `0x146b80`; the four callouts are stubbed.
+fn prime_pressure(code: &mut lifted::Original) {
+    for entry in [0x0014_6bf0, 0x0014_6fd0, 0x0022_cb90, 0x0014_6da0, 0x0014_6b80] {
+        code.prime(entry);
+    }
 }
 
 /// The callees the lifted shell reaches, stubbed: entry, kind, stack
 /// arguments, bytes the callee pops.
-const SH_STUBS: [(u32, ShellCallee, u32, u32); 22] = [
+const SH_STUBS: [(u32, ShellCallee, u32, u32); 26] = [
     (0x0032_12d6, ShellCallee::Control, 2, 0),
     (SH_LISTENER, ShellCallee::Listener, 2, 8),
     (SH_BP_QUERY, ShellCallee::BroadphaseQuery, 2, 8),
@@ -5570,6 +5566,12 @@ const SH_STUBS: [(u32, ShellCallee, u32, u32); 22] = [
     (SH_LIFO_GROW, ShellCallee::LifoGrow, 3, 12),
     (SH_LIFO_BLOCK_FN, ShellCallee::LifoBlock, 1, 4),
     (SH_LIFO_RELEASE, ShellCallee::LifoRelease, 2, 8),
+    // The pressure loop (`0x146bf0`, lifted in the oracle and `engine::havok_pressure::Check` in the
+    // model): the eviction, the teardown and rebuild, and the level 3 report.
+    (0x001c_4040, ShellCallee::Evict, 3, 12),
+    (0x001c_27a0, ShellCallee::Teardown, 0, 0),
+    (0x001c_2690, ShellCallee::Rebuild, 0, 0),
+    (0x001c_4590, ShellCallee::Report, 1, 4),
 ];
 
 /// What the stubs answer, drawn once per case so both sides get the same.
@@ -5584,6 +5586,10 @@ struct ShellScript {
     /// How many proxies a broadphase query finds, and how many islands a pair update collects.
     queries: std::collections::VecDeque<u32>,
     collects: std::collections::VecDeque<u32>,
+    /// What the pressure eviction answers: 0 nothing evicted, 1 evicted, 2 evicted and the world relieved.
+    evicts: std::collections::VecDeque<u8>,
+    /// Whether a rebuild leaves no heap pool (`[0x47989c]` is 0), so the pool is made again.
+    drops: std::collections::VecDeque<bool>,
 }
 
 /// What a stub does: fills the iterator or the flag byte its caller
@@ -5601,6 +5607,10 @@ enum ShellReply {
     Collect { manager: u32, n: u32 },
     /// The LIFO hands out `bytes` (16-aligned) of its heap.
     Take { bytes: u32 },
+    /// The pressure eviction: `al`, and at 2 the pools' entry counts fall to 0 (level 0).
+    Evicted(u8),
+    /// The world's rebuild, which leaves the heap pool in place or not.
+    Rebuilt { drop: bool },
 }
 
 impl ShellScript {
@@ -5611,7 +5621,9 @@ impl ShellScript {
         let bumps = (0..32).map(|_| if r.below(3) == 0 { 1 + r.below(5) } else { 0 }).collect();
         let queries = (0..8).map(|_| r.below(4)).collect();
         let collects = (0..16).map(|_| r.below(4)).collect();
-        ShellScript { hits, kept, flags, bumps, queries, collects }
+        let evicts = (0..16).map(|_| r.below(3) as u8).collect();
+        let drops = (0..8).map(|_| r.below(2) == 1).collect();
+        ShellScript { hits, kept, flags, bumps, queries, collects, evicts, drops }
     }
 
     /// The answer for `callee`, whose first stack argument or `ecx` is `it`.
@@ -5624,6 +5636,8 @@ impl ShellScript {
             ShellCallee::BroadphaseUpdate => ShellReply::Bump(self.bumps.pop_front().unwrap_or(0)),
             ShellCallee::BroadphaseQuery => ShellReply::Query { array: args[1], n: self.queries.pop_front().unwrap_or(0) },
             ShellCallee::PairUpdate => ShellReply::Collect { manager: ecx, n: self.collects.pop_front().unwrap_or(0) },
+            ShellCallee::Evict => ShellReply::Evicted(self.evicts.pop_front().unwrap_or(0)),
+            ShellCallee::Rebuild => ShellReply::Rebuilt { drop: self.drops.pop_front().unwrap_or(false) },
             _ => ShellReply::Eax(0xdead_beef),
         }
     }
@@ -5647,6 +5661,13 @@ fn sh_world(r: &mut Rng, mem: &mut FlatMemory) {
     word(mem, shell::ONE, 1.0f32.to_bits());
     word(mem, shell::MONITOR_TIMER, 0);
     sh_pools(r, mem);
+    // The pressure loop's clock: the tick, and the tick of the last rebuild (never, recent or long ago).
+    let tick = 100 + r.below(900);
+    word(mem, SH_TIME + 8, tick);
+    word(mem, 0x0047_9884, [u32::MAX, tick - 3, tick - 30, tick][r.below(4) as usize]);
+    // The heap pool a rebuild makes again over `[0x510c44]`, at `SH_POOLS + 0x800`.
+    word(mem, 0x0047_9888, (SH_POOLS + 0x800).wrapping_sub(0x0010_5410));
+    word(mem, 0x0051_0c44, 0x0070_0000 + r.below(0x40));
     assert!(mem.load(shell::MONITOR_BYTE, &[0x55]));
     assert!(mem.load(shell::WALK_DEPTH, &(r.below(0x100) as u16).to_le_bytes()));
     word(mem, shell::STEP_RECORD, SH_RECORD);
@@ -6043,6 +6064,23 @@ fn sh_apply(bytes: &mut [u8], reply: ShellReply) -> u32 {
             bytes[at..at + 4].copy_from_slice(&now.to_le_bytes());
             0xdead_beef
         }
+        ShellReply::Evicted(how) => {
+            if how == 2 {
+                for slot in [0x0047_989c, 0x0047_98a0] {
+                    let pool = sh_word(bytes, slot) as usize;
+                    if pool != 0 {
+                        bytes[pool + 0x20..pool + 0x24].copy_from_slice(&0u32.to_le_bytes());
+                    }
+                }
+            }
+            u32::from(how != 0)
+        }
+        ShellReply::Rebuilt { drop } => {
+            if drop {
+                bytes[0x0047_989c..0x0047_98a0].copy_from_slice(&0u32.to_le_bytes());
+            }
+            0xdead_beef
+        }
         ShellReply::Take { bytes: n } => {
             let heap = sh_word(bytes, SH_LIFO + 0x10);
             let next = heap.wrapping_add(n.wrapping_add(15) & !15);
@@ -6056,10 +6094,13 @@ fn sh_word(bytes: &[u8], at: u32) -> u32 {
     u32::from_le_bytes(bytes[at as usize..at as usize + 4].try_into().unwrap())
 }
 
-fn sh_call(callee: ShellCallee, target: u32, ecx: u32, edi: u32, args: [u32; 3], bytes: &[u8], mxcsr: u32) -> ShellCall {
+fn sh_call(callee: ShellCallee, target: u32, ecx: u32, edi: u32, eax: u32, args: [u32; 3], bytes: &[u8], mxcsr: u32) -> ShellCall {
     let (mut call, [a0, a1, a2]) = (ShellCall { target, ecx: 0, edi: 0, esi: 0, edx: 0, eax: 0, a0: 0, a1: 0, a2: 0, mxcsr }, args);
     match callee {
         ShellCallee::Control => (call.a0, call.a1) = (a0, a1),
+        // The pressure loop's callouts: `al` and the stack words' bytes are what retail sets (the rest of each is stack residue).
+        ShellCallee::Evict => (call.ecx, call.eax, call.a0, call.a1, call.a2) = (ecx, eax & 0xff, a0 & 0xff, a1 & 0xff, a2),
+        ShellCallee::Report => call.a0 = a0,
         ShellCallee::LifoTake | ShellCallee::LifoRelease => (call.ecx, call.a0, call.a1) = (ecx, a0, a1),
         ShellCallee::LifoGrow => (call.ecx, call.a0, call.a1, call.a2) = (ecx, a0, a1, a2),
         ShellCallee::LifoBlock => (call.ecx, call.a0) = (ecx, a0),
@@ -6086,14 +6127,10 @@ fn sh_lifted(code: &mut lifted::Original, mem: &mut FlatMemory, mut script: Shel
     cpu.x87.control = 0x027f;
     let mut log = Vec::new();
     loop {
-        let stop = |c: &Cpu| c.eip == EXIT || c.eip == PRESSURE || SH_STUBS.iter().any(|s| s.0 == c.eip);
+        let stop = |c: &Cpu| c.eip == EXIT || SH_STUBS.iter().any(|s| s.0 == c.eip);
         lifted::code::run_until(code, &mut cpu, mem, 5_000_000, stop).unwrap_or_else(|e| panic!("the lifted shell: {e}"));
         if cpu.eip == EXIT {
             return (log, cpu.mxcsr);
-        }
-        if cpu.eip == PRESSURE {
-            skip_pressure(&mut cpu, mem);
-            continue;
         }
         let &(target, callee, count, pop) = SH_STUBS.iter().find(|s| s.0 == cpu.eip).unwrap();
         let sp = cpu.gpr[4];
@@ -6101,7 +6138,7 @@ fn sh_lifted(code: &mut lifted::Original, mem: &mut FlatMemory, mut script: Shel
         let args = [if count > 0 { arg(0) } else { 0 }, if count > 1 { arg(1) } else { 0 }, if count > 2 { arg(2) } else { 0 }];
         let args = sh_wide(callee, args, &arg);
         let (ecx, edi) = (cpu.gpr[1], cpu.gpr[7]);
-        log.push(sh_call(callee, target, ecx, edi, args, &mem.bytes, cpu.mxcsr));
+        log.push(sh_call(callee, target, ecx, edi, cpu.gpr[0], args, &mem.bytes, cpu.mxcsr));
         let reply = script.reply(callee, ecx, args);
         cpu.gpr[0] = sh_apply(&mut mem.bytes, reply);
         cpu.eip = sh_word(&mem.bytes, sp);
@@ -6123,7 +6160,7 @@ fn sh_model(bytes: Vec<u8>, mut script: ShellScript, mxcsr: u32) -> (Vec<ShellCa
                 let args = [want.args.first().copied().unwrap_or(0), want.args.get(1).copied().unwrap_or(0), want.args.get(2).copied().unwrap_or(0)];
                 let args = sh_wide(want.callee, args, &|i| want.args.get(i as usize).copied().unwrap_or(0));
                 let (ecx, edi) = (want.ecx.unwrap_or(0), want.edi.unwrap_or(0));
-                log.push(sh_call(want.callee, want.target, ecx, edi, args, &port.bytes, mx));
+                log.push(sh_call(want.callee, want.target, ecx, edi, want.eax.unwrap_or(0), args, &port.bytes, mx));
                 let reply = script.reply(want.callee, ecx, args);
                 eax = sh_apply(&mut port.bytes, reply);
             }
@@ -6141,6 +6178,7 @@ fn havok_shell_matches_lifted() {
     let Some((image, base)) = ram() else { return };
     let mut code = image.original();
     code.prime(shell::ENTRY);
+    prime_pressure(&mut code);
     code.prime(0x002e_90a0);
     // The lifted wrapper, collide phase and island collide run for real; only their callees are stubbed.
     code.prime(0x0031_1100);
@@ -6167,6 +6205,7 @@ fn havok_shell_matches_lifted() {
     }
     let (mut walked, mut destroyed, mut empty, mut islands, mut listeners) = (0, 0, 0, 0, 0);
     let (mut removed, mut grown, mut heard, mut flagged) = (0, 0, 0, 0);
+    let (mut reported, mut evicted, mut torn, mut remade) = (0, 0, 0, 0);
     for seed in 0..512u64 {
         let mut r = Rng(0x001c_3d30_0000 + seed);
         let mut mem = base.clone();
@@ -6199,7 +6238,14 @@ fn havok_shell_matches_lifted() {
         removed += lifted_log.iter().filter(|c| c.target == SH_BP_QUERY).count();
         grown += lifted_log.iter().filter(|c| c.target == SH_LIFO_TAKE).count();
         heard += lifted_log.iter().filter(|c| c.target == SH_LISTENER1).count();
+        reported += lifted_log.iter().filter(|c| c.target == 0x001c_4590).count();
+        evicted += lifted_log.iter().filter(|c| c.target == 0x001c_4040).count();
+        torn += lifted_log.iter().filter(|c| c.target == 0x001c_27a0).count();
+        remade += usize::from(sh_word(&mem.bytes, 0x0047_989c) == SH_POOLS + 0x800);
     }
+    // The pools hold entries in most seeds, so the check runs the level 3 path: a report, the
+    // evictions, the teardowns and rebuilds, and the heap pool made again when a rebuild drops it.
+    assert!(reported > 128 && evicted > 128 && torn > 32 && remade > 8, "{reported} reports, {evicted} evictions, {torn} teardowns, {remade} heap pools remade");
     // A removal is one `vt[+0x0c]` query of the broadphase, made for an object of the world's removal
     // list (`W+0xf0`, `sh_world`) that is still in an island, with the world unlocked (`+0x12c` is 0
     // half the time) and the entity's key flag (`+0x0c`) set (three of four). The list's count is
@@ -6285,6 +6331,17 @@ fn br_log(target: u32, regs: [u32; 5], a0: u32, bytes: &[u8], mxcsr: u32) -> She
     call
 }
 
+/// The shell's callee a bracket pressure callout is logged as.
+fn br_pressure(callee: BracketCallee) -> Option<ShellCallee> {
+    match callee {
+        BracketCallee::Evict => Some(ShellCallee::Evict),
+        BracketCallee::Teardown => Some(ShellCallee::Teardown),
+        BracketCallee::Rebuild => Some(ShellCallee::Rebuild),
+        BracketCallee::Report => Some(ShellCallee::Report),
+        _ => None,
+    }
+}
+
 fn br_world(r: &mut Rng, mem: &mut FlatMemory) {
     sh_world(r, mem);
     word(mem, 0x004e_0300, BR_POOL);
@@ -6315,14 +6372,10 @@ fn br_lifted(code: &mut lifted::Original, mem: &mut FlatMemory, mut script: Brac
     cpu.x87.control = 0x027f;
     let mut log = Vec::new();
     loop {
-        let stop = |c: &Cpu| c.eip == EXIT || c.eip == PRESSURE || BR_STUBS.iter().any(|s| s.0 == c.eip) || SH_STUBS.iter().any(|s| s.0 == c.eip);
+        let stop = |c: &Cpu| c.eip == EXIT || BR_STUBS.iter().any(|s| s.0 == c.eip) || SH_STUBS.iter().any(|s| s.0 == c.eip);
         lifted::code::run_until(code, &mut cpu, mem, 5_000_000, stop).unwrap_or_else(|e| panic!("the lifted bracket: {e}"));
         if cpu.eip == EXIT {
             return (log, cpu.mxcsr);
-        }
-        if cpu.eip == PRESSURE {
-            skip_pressure(&mut cpu, mem);
-            continue;
         }
         let sp = cpu.gpr[4];
         let arg = |i: u32| sh_word(&mem.bytes, sp + 4 + 4 * i);
@@ -6339,7 +6392,7 @@ fn br_lifted(code: &mut lifted::Original, mem: &mut FlatMemory, mut script: Brac
         let args = [if count > 0 { arg(0) } else { 0 }, if count > 1 { arg(1) } else { 0 }, if count > 2 { arg(2) } else { 0 }];
         let args = sh_wide(callee, args, &arg);
         let (ecx, edi) = (cpu.gpr[1], cpu.gpr[7]);
-        log.push(sh_call(callee, target, ecx, edi, args, &mem.bytes, cpu.mxcsr));
+        log.push(sh_call(callee, target, ecx, edi, cpu.gpr[0], args, &mem.bytes, cpu.mxcsr));
         let reply = script.shell.reply(callee, ecx, args);
         cpu.gpr[0] = sh_apply(&mut mem.bytes, reply);
         cpu.eip = sh_word(&mem.bytes, sp);
@@ -6354,6 +6407,15 @@ fn br_model(bytes: Vec<u8>, mut script: BracketScript, mxcsr: u32) -> (Vec<Shell
     loop {
         match model.advance(&mut port, eax).unwrap_or_else(|f| panic!("the model's bracket: {f:?}")) {
             BracketNext::Done => return (log, mx, port.bytes),
+            BracketNext::Call(call) if br_pressure(call.callee).is_some() => {
+                // The pressure loop's callouts log and answer as the shell's do.
+                let callee = br_pressure(call.callee).unwrap();
+                let args = [call.args.first().copied().unwrap_or(0), call.args.get(1).copied().unwrap_or(0), call.args.get(2).copied().unwrap_or(0)];
+                let ecx = call.ecx.unwrap_or(0);
+                log.push(sh_call(callee, call.target, ecx, 0, call.eax.unwrap_or(0), args, &port.bytes, mx));
+                let reply = script.shell.reply(callee, ecx, args);
+                eax = sh_apply(&mut port.bytes, reply);
+            }
             BracketNext::Call(call) => {
                 let regs = [call.eax.unwrap_or(0), 0, call.edx.unwrap_or(0), call.esi.unwrap_or(0), call.edi.unwrap_or(0)];
                 let a0 = call.args.first().copied().unwrap_or(0);
@@ -6367,7 +6429,7 @@ fn br_model(bytes: Vec<u8>, mut script: BracketScript, mxcsr: u32) -> (Vec<Shell
                 let args = [want.args.first().copied().unwrap_or(0), want.args.get(1).copied().unwrap_or(0), want.args.get(2).copied().unwrap_or(0)];
                 let args = sh_wide(want.callee, args, &|i| want.args.get(i as usize).copied().unwrap_or(0));
                 let (ecx, edi) = (want.ecx.unwrap_or(0), want.edi.unwrap_or(0));
-                log.push(sh_call(want.callee, want.target, ecx, edi, args, &port.bytes, mx));
+                log.push(sh_call(want.callee, want.target, ecx, edi, want.eax.unwrap_or(0), args, &port.bytes, mx));
                 let reply = script.shell.reply(want.callee, ecx, args);
                 eax = sh_apply(&mut port.bytes, reply);
             }
@@ -6384,6 +6446,7 @@ fn havok_bracket_matches_lifted() {
     let Some((image, base)) = ram() else { return };
     let mut code = image.original();
     code.prime(bracket::ENTRY);
+    prime_pressure(&mut code);
     code.prime(0x0031_1100);
     code.prime(0x0030_fcb0);
     code.prime(0x0031_5fe0);
@@ -6405,6 +6468,7 @@ fn havok_bracket_matches_lifted() {
         code.prime(pass);
     }
     let (mut released, mut overflowed, mut nexts, mut stepped, mut freed) = (0, 0, 0, 0, 0);
+    let (mut reported, mut evicted, mut torn) = (0, 0, 0);
     for seed in 0..512u64 {
         let mut r = Rng(0x001c_2b10_0000 + seed);
         let mut mem = base.clone();
@@ -6428,7 +6492,11 @@ fn havok_bracket_matches_lifted() {
         nexts += lifted_log.iter().filter(|c| c.target == 0x000b_aeb0).count();
         stepped += lifted_log.iter().filter(|c| c.target == 0x0032_12c5).count();
         freed += lifted_log.iter().filter(|c| c.target == 0x0016_ba40).count();
+        reported += lifted_log.iter().filter(|c| c.target == 0x001c_4590).count();
+        evicted += lifted_log.iter().filter(|c| c.target == 0x001c_4040).count();
+        torn += lifted_log.iter().filter(|c| c.target == 0x001c_27a0).count();
     }
+    assert!(reported > 128 && evicted > 128 && torn > 32, "{reported} reports, {evicted} evictions, {torn} teardowns");
     assert!(
         released > 128 && overflowed > 128 && nexts > 512 && stepped == 512 && freed == released,
         "{released} releases, {overflowed} overflows, {nexts} iterator calls, {stepped} steps, {freed} frees"
@@ -6542,7 +6610,7 @@ fn rb_lifted(code: &mut lifted::Original, mem: &mut FlatMemory, mut script: Shel
         let args = [if count > 0 { arg(0) } else { 0 }, if count > 1 { arg(1) } else { 0 }, if count > 2 { arg(2) } else { 0 }];
         let args = sh_wide(callee, args, &arg);
         let (ecx, edi) = (cpu.gpr[1], cpu.gpr[7]);
-        log.push(sh_call(callee, target, ecx, edi, args, &mem.bytes, cpu.mxcsr));
+        log.push(sh_call(callee, target, ecx, edi, cpu.gpr[0], args, &mem.bytes, cpu.mxcsr));
         let reply = script.reply(callee, ecx, args);
         cpu.gpr[0] = sh_apply(&mut mem.bytes, reply);
         cpu.eip = sh_word(&mem.bytes, sp);
@@ -6560,7 +6628,7 @@ fn rb_model(bytes: Vec<u8>, mut script: ShellScript) -> (Vec<ShellCall>, Vec<u8>
                 let args = [want.args.first().copied().unwrap_or(0), want.args.get(1).copied().unwrap_or(0), want.args.get(2).copied().unwrap_or(0)];
                 let args = sh_wide(want.callee, args, &|i| want.args.get(i as usize).copied().unwrap_or(0));
                 let (ecx, edi) = (want.ecx.unwrap_or(0), want.edi.unwrap_or(0));
-                log.push(sh_call(want.callee, want.target, ecx, edi, args, &port.bytes, 0));
+                log.push(sh_call(want.callee, want.target, ecx, edi, want.eax.unwrap_or(0), args, &port.bytes, 0));
                 let reply = script.reply(want.callee, ecx, args);
                 eax = sh_apply(&mut port.bytes, reply);
             }

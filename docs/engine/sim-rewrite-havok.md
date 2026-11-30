@@ -94,7 +94,7 @@ island.
 
 ```
 0x001c3d30  Halo wrapper
-  0x00146bf0                  memory-pressure check (may tear the world down); Rust: `engine::havok_pressure`, level 2+ is a named gap
+  0x00146bf0                  memory-pressure check (may tear the world down); Rust: `engine::havok_pressure`, level 2+ is the `Check` loop over four callouts (`0x1c4040`, `0x1c27a0`, `0x1c2690`, `0x1c4590`)
   _controlfp, MXCSR |= 0x1f80 all exceptions masked; precision untouched
   0x00311100 (W, &step)       step = { dt, 1/dt }
     0x0030fcb0  collide
