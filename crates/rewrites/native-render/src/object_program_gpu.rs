@@ -59,11 +59,21 @@ pub struct MaterialConstant18 {
     device: [u32; 4],
     bank: Option<[u32; 4]>,
     dirty: Option<bool>,
+    /// Bank 1 register 2, hardware `c[20]` (uploaded or pending upload:
+    /// either way it is what the draw reads, `0x00018e80`), for a program
+    /// that reads the row without its material declaring it
+    /// ([`ObjectPass::inherits_c20`]). `None` when it does not read.
+    row20: Option<[u32; 4]>,
 }
 
 impl MaterialConstant18 {
     pub fn new(device: Row, bank: Option<[u32; 4]>, dirty: Option<bool>) -> Self {
-        Self { device: device.map(f32::to_bits), bank, dirty }
+        Self { device: device.map(f32::to_bits), bank, dirty, row20: None }
+    }
+
+    /// With the bank's register 2 (`SETUP_CONTEXT + 0x1650`).
+    pub fn with_row20(self, row20: Option<[u32; 4]>) -> Self {
+        Self { row20, ..self }
     }
 
     /// A dirty upload differing from hardware needs the material binder
@@ -75,8 +85,12 @@ impl MaterialConstant18 {
     /// The lanes of `c[18]` the pass's material writes
     /// (`ResolvedImplementation::vertex_constants`, `written`).
     fn written_lanes(compiled: &ObjectPass) -> u8 {
+        Self::written_lanes_of(compiled, 18)
+    }
+
+    fn written_lanes_of(compiled: &ObjectPass, index: usize) -> u8 {
         compiled.implementation.vertex_constants.iter()
-            .filter(|r| r.index == 18)
+            .filter(|r| usize::from(r.index) == index)
             .fold(0, |lanes, r| lanes | (r.written & 0xf) as u8)
     }
 
@@ -88,6 +102,10 @@ impl MaterialConstant18 {
         // bank's.
         if !writes && !self.unchanged_at_upload() {
             return Err("a pending c[18] upload requires the material binder".into());
+        }
+        if compiled.inherits_c20 {
+            let row = self.row20.ok_or("an inherited c[20] needs the material bank's register 2, which does not read")?;
+            vertex.constants[20] = row.map(f32::from_bits);
         }
         if compiled.inherits_c18 {
             vertex.constants[18] = self.device.map(f32::from_bits);
@@ -113,11 +131,21 @@ impl MaterialConstant18 {
     /// writes `c[18]` leaves its uploaded row in the bank and on the
     /// hardware, clean; any other leaves both as they were.
     pub fn after(self, compiled: &ObjectPass, drawn: &VertexUniforms) -> Self {
+        // A pass that declares register 2 uploads its lanes of it: the
+        // others stay as the bank held them.
+        let lanes = Self::written_lanes_of(compiled, 20);
+        let mut this = self;
+        if lanes != 0 {
+            this.row20 = self.row20.map(|prior| {
+                let drawn = drawn.constants[20].map(f32::to_bits);
+                std::array::from_fn(|lane| if lanes >> lane & 1 != 0 { drawn[lane] } else { prior[lane] })
+            });
+        }
         if compiled.inherits_c18 || !crate::layer_pass::writes_material_c18(&compiled.implementation) {
-            return self;
+            return this;
         }
         let row = drawn.constants[18].map(f32::to_bits);
-        Self { device: row, bank: Some(row), dirty: Some(false) }
+        Self { device: row, bank: Some(row), dirty: Some(false), row20: this.row20 }
     }
 }
 
@@ -2470,8 +2498,8 @@ fn plan_layer_part_at_entry<'a>(
         let mut vertex = object_vertex_uniforms(&vertex_base, &compiled.implementation, &inputs, rows, p.decompression).map_err(R::Constants)?;
         if matches!(layer, 1 | 17) && let Some(c18) = c18 {
             c18.apply(compiled, &mut vertex).map_err(R::Constants)?;
-        } else if compiled.inherits_c18 {
-            return Err(R::Constants("the inherited c[18] needs the draw's material state".into()));
+        } else if compiled.inherits_c18 || compiled.inherits_c20 {
+            return Err(R::Constants("the inherited c[18] or c[20] needs the draw's material state".into()));
         }
         if let Some(prt) = &item.prt {
             let input = compiled.prt.as_ref().ok_or_else(|| R::Prt("its PRT variant has no PRT stream".into()))?;
@@ -3436,8 +3464,8 @@ fn compile_layer_sections(
         let full = declaration(&semantics, &all);
         let mut compiled = object_layer_pass_in(layer, pass, imp, properties, &microcode, registers(&full), input_fetch(&full))
             .map_err(|e| format!("section {}: {}", s.index, name_unsupplied(e, &semantics, registers(&full))))?;
-        if compiled.inherits_c18 && !matches!(layer, 1 | crate::layer_pass::BLOOM_LAYER) {
-            return Err(format!("section {}: layer {layer} does not capture inherited c[18]", s.index));
+        if (compiled.inherits_c18 || compiled.inherits_c20) && !matches!(layer, 1 | crate::layer_pass::BLOOM_LAYER) {
+            return Err(format!("section {}: layer {layer} does not capture the inherited c[18] or c[20]", s.index));
         }
         if prt.is_some() {
             compiled.prt = Some(PrtInput {
@@ -5050,6 +5078,20 @@ mod tests {
             assert!(plan(Some(true)).unwrap_err().to_string().contains("pending c[18] upload"));
             assert!(plan(None).is_err());
         }
+    }
+
+    #[test]
+    fn an_undeclared_c20_read_is_the_material_banks_register_2() {
+        use crate::object_program::tests::{lit, rigid_program};
+        let compiled = ObjectPass { inherits_c20: true, ..object_layer_pass(map::TagId(1), &lit(), &[], &rigid_program(),
+            crate::program::INPUT_MASK, [shaders::vsh::InputFetch::Float; 16]).unwrap() };
+        let row20: Row = [1.0, 2.0, 3.0, 4.0];
+        let mut vertex = compiled.program.vertex.clone();
+        let c = MaterialConstant18::new([0.0; 4], None, Some(false)).with_row20(Some(row20.map(f32::to_bits)));
+        c.apply(&compiled, &mut vertex).unwrap();
+        assert_eq!(vertex.constants[20], row20);
+        let unread = MaterialConstant18::new([0.0; 4], None, Some(false));
+        assert!(unread.apply(&compiled, &mut compiled.program.vertex.clone()).unwrap_err().contains("c[20]"));
     }
 
     #[test]

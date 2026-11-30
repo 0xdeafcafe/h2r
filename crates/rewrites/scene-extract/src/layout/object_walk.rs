@@ -255,6 +255,26 @@ pub fn visible_subparts(mem: &dyn GuestRead, mask: u32, first: i16, count: i16) 
     Ok(Subparts { first: first as u16, count, visible })
 }
 
+/// The spans of source indices the emitter submits for a mounted part's
+/// visible `subparts` ([`world_ranges::emissions`] over a section that is
+/// not in guest memory): subpart `first + n` of the section's table
+/// `table` (first index, index count) for each one drawn, each its own
+/// strip when `strip`, adjacent ones joined otherwise.
+///
+/// [`world_ranges::emissions`]: crate::layout::world_ranges
+pub fn mounted_emissions(subparts: &Subparts, table: &[(u16, u16)], strip: bool) -> Result<Vec<Range<u32>>, Refusal> {
+    let mut spans: Vec<Range<u32>> = Vec::new();
+    for n in subparts.drawn() {
+        let &(start, count) = table.get(usize::from(subparts.first) + usize::from(n)).ok_or(Refusal::Subparts)?;
+        let (start, end) = (u32::from(start), u32::from(start) + u32::from(count));
+        match spans.last_mut() {
+            Some(previous) if !strip && previous.end == start => previous.end = end,
+            _ => spans.push(start..end),
+        }
+    }
+    Ok(spans)
+}
+
 /// The `vrtx` classification `0x0001cb20` picks for a section of geometry
 /// classification `geometry` (the section's u16 at `+0x18`) and node
 /// influences `influences` (its byte `+0x14`), of a tag with `count`
@@ -288,6 +308,9 @@ pub struct Part {
     pub flags: PartFlags,
     /// With [`PartFlags::SUBPARTS`], the subparts the emitter draws.
     pub subparts: Option<Subparts>,
+    /// With `subparts`, the spans of source indices the emitter submits
+    /// for them ([`crate::layout::world_ranges::emissions`]).
+    pub emissions: Option<Vec<Range<u32>>>,
 }
 
 impl Part {
@@ -450,8 +473,8 @@ fn read_part(
 ) -> Result<Part, Refusal> {
     let mut why = Refusal::Other;
     let laid = read_part_layout(mem, slot, item, record, program, packed, &mut why);
-    let (part, flags, conditional, extra) = laid.ok_or(why)?;
-    let flags = record_flags(flags, part.triangle_list, conditional.is_some()) | extra;
+    let (part, raw_flags, conditional, extra) = laid.ok_or(why)?;
+    let flags = record_flags(raw_flags, part.triangle_list, conditional.is_some()) | extra;
     if flags.contains(PartFlags::AUX_DEPTH)
         && !*aux_reads.get_or_insert_with(|| crate::layout::aux_depth::read(mem).is_some())
     {
@@ -461,7 +484,16 @@ fn read_part(
         Some(c) if flags.contains(PartFlags::SUBPARTS) => Some(visible_subparts(mem, c.mask, c.first, c.count)?),
         _ => None,
     };
-    Ok(Part { flags, subparts, ..part })
+    // What the emitter submits for them, read where the guest holds the
+    // geometry (`0x0004daa0`).
+    let emissions = match conditional {
+        Some(c) if subparts.is_some() && c.geometry != 0 => Some(
+            crate::layout::world_ranges::emissions(mem, c.geometry, c.part, raw_flags, c.mask, flags.contains(PartFlags::STRIP))
+                .map_err(|_| Refusal::Subparts)?,
+        ),
+        _ => None,
+    };
+    Ok(Part { flags, subparts, emissions, ..part })
 }
 
 /// What an object item of a layer draw (`layer`: one of the world layers
@@ -544,7 +576,7 @@ fn layer_part_geometry(
         if flags & RECORD_SUBPARTS != 0 && section.has_subparts {
             let mask = word(mem, record, RECORD_SUBPART_MASK).ok_or(R::Unread)?;
             if mask != 0 {
-                conditional = Some(Conditional { mask, first: part.first_subpart, count: part.subpart_count });
+                conditional = Some(Conditional { mask, first: part.first_subpart, count: part.subpart_count, geometry: 0, part: 0 });
             }
         }
         (part.flags & PART_TRIANGLE_LIST != 0, conditional)
@@ -610,6 +642,8 @@ fn resident_layer_geometry(
                 mask,
                 first: half(mem, part, PART_FIRST_SUBPART).ok_or(R::Unread)? as i16,
                 count: half(mem, part, PART_SUBPART_COUNT).ok_or(R::Unread)? as i16,
+                geometry,
+                part,
             });
         }
     }
@@ -632,6 +666,10 @@ struct Conditional {
     mask: u32,
     first: i16,
     count: i16,
+    /// The section's geometry and the part, where the guest holds them
+    /// (0 for a mounted section): the emitter's spans are read from them.
+    geometry: u32,
+    part: u32,
 }
 
 /// The part an item draws (without its flags), its record's `+0` flags,
@@ -724,6 +762,8 @@ fn read_part_layout(
                 mask,
                 first: half(mem, part, PART_FIRST_SUBPART)? as i16,
                 count: half(mem, part, PART_SUBPART_COUNT)? as i16,
+                geometry,
+                part,
             });
         }
     }
@@ -739,6 +779,7 @@ fn read_part_layout(
         index_count,
         flags: PartFlags::NONE,
         subparts: None,
+        emissions: None,
     };
     Some((read, flags, conditional, extra))
 }
@@ -835,6 +876,7 @@ mod tests {
             index_count: 18,
             flags: PartFlags::NONE,
             subparts: None,
+            emissions: None,
         }
     }
 
@@ -1138,6 +1180,19 @@ mod tests {
         assert_eq!(record_flags(RECORD_AUX_STATE, true, false), PartFlags::AUX_DEPTH);
         assert_eq!(record_flags(RECORD_AUX_STATE | RECORD_SUBPARTS, true, true), PartFlags::AUX_DEPTH | PartFlags::SUBPARTS);
         assert_eq!(record_flags(RECORD_AUX_STATE, false, false), PartFlags::AUX_DEPTH);
+    }
+
+    /// A mounted section's subparts become the emitter's spans: a list
+    /// joins adjacent ones, a strip keeps each its own.
+    #[test]
+    fn a_mounted_parts_visible_subparts_become_the_emitters_spans() {
+        let table = [(0, 3), (3, 3), (9, 3), (12, 6)];
+        let chosen = Subparts::of(1, 3, [0, 1, 2]);
+        assert_eq!(mounted_emissions(&chosen, &table, false).unwrap(), [3..6, 9..18]);
+        assert_eq!(mounted_emissions(&chosen, &table, true).unwrap(), [3..6, 9..12, 12..18]);
+        let skipped = Subparts::of(0, 4, [0, 1, 3]);
+        assert_eq!(mounted_emissions(&skipped, &table, false).unwrap(), [0..6, 12..18]);
+        assert_eq!(mounted_emissions(&Subparts::of(3, 2, [1]), &table, false), Err(Refusal::Subparts), "past the table");
     }
 
     #[test]

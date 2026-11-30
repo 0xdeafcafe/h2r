@@ -308,7 +308,7 @@ impl Glue {
                 let part = &objects[k];
                 let entry = first_person::model_entry(&models, part, imp as u8)
                     .ok_or(Keep::Unsupported("object light stream unavailable"))?;
-                planned.extend(world.resolve_model(c, &models, layer, &entry, &part.rows, None, false)?);
+                planned.extend(world.resolve_model(c, &models, layer, &entry, &part.rows, None, false, part.aux_depth)?);
             }
             planned.sort_by_key(|p| p.layer);
         }
@@ -486,7 +486,8 @@ fn view_draws<'a>(
 /// The open view's object parts whose instance's sphere meets `light`'s,
 /// with their instance; `open` is the scene and view when the caller holds
 /// the builder already (the scene step's lock is not taken again). A part
-/// that needs auxiliary depth or subparts is named once and left out.
+/// whose subpart spans or auxiliary depth were not read is named once and
+/// left out.
 fn open_objects(
     light: Sphere<'_>,
     open: Option<(&frame_scene::FrameScene, &frame_scene::View)>,
@@ -500,11 +501,17 @@ fn open_objects(
                 continue;
             }
             for part in scene.parts_of(instance) {
-                // Another object's part, drawn as subparts or with auxiliary
-                // depth, has no plain entry to light: it draws no light, and
-                // the rest of the light's receivers still do.
-                if part.flags.contains(frame_scene::PartFlags::AUX_DEPTH) || part.subparts.is_some() {
-                    render_bridge::gap::once("one_frame: object light part with auxiliary depth or subparts");
+                // A part drawn as subparts lights the spans the emitter
+                // submits for them, and one with auxiliary depth its view's
+                // rows and clip. One whose extraction read neither draws no
+                // light, and the rest of the light's receivers still do.
+                let aux_depth = part.flags.contains(frame_scene::PartFlags::AUX_DEPTH).then_some(view.aux_depth);
+                if aux_depth == Some(None) {
+                    render_bridge::gap::once("one_frame: object light part with auxiliary depth the view does not hold");
+                    continue;
+                }
+                if part.subparts.is_some() && part.emissions.is_none() {
+                    render_bridge::gap::once("one_frame: object light part with subparts whose spans extraction did not read");
                     continue;
                 }
                 parts.push((
@@ -515,6 +522,8 @@ fn open_objects(
                         part: part.key.part,
                         shader: part.key.shader,
                         rows: part.rows.clone(),
+                        emissions: part.emissions.clone().filter(|_| part.subparts.is_some()),
+                        aux_depth: aux_depth.flatten(),
                     },
                 ));
             }

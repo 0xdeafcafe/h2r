@@ -919,6 +919,7 @@ impl LightsWorld {
         rows: &Range<u32>,
         selection: Option<(u8, u8)>,
         produced_gel: bool,
+        aux_depth: Option<frame_scene::AuxDepth>,
     ) -> Result<Vec<Planned>, Keep> {
         let (section, wound) = lights.models.part_wound(entry).ok_or(Keep::Unsupported(
             "scene group entry has no native light stream",
@@ -970,7 +971,7 @@ impl LightsWorld {
                 buffer,
                 scene_rows: rows.clone(),
                 rows: Vec::new(),
-                aux_depth: None,
+                aux_depth,
             }),
         };
         if reversed.is_empty() {
@@ -1146,6 +1147,7 @@ impl LightsWorld {
                 ),
                 LightStage::DepthShadow => (true, "depth shadow"),
                 LightStage::ColourMask => (true, "colour mask"),
+                LightStage::Target1 => (true, "render target 1"),
             };
             if !loaded {
                 return Err(Keep::Unloaded(what));
@@ -1347,6 +1349,14 @@ struct PreparedLight {
 }
 
 impl PreparedLight {
+    /// Whether a draw's program samples render target 1.
+    fn samples_target1(&self) -> bool {
+        self.draws.iter().any(|p| {
+            let program = &p.compiled.program;
+            program.stages.iter().zip(program.dims).any(|(s, d)| *s == LightStage::Target1 && d.is_some())
+        })
+    }
+
     /// `p`'s draw with `compiled`, one of its program's variants
     /// ([`Compiled::edge`], `Compiled::local`), and the light's record in
     /// the frame of local shadows when `compiled` looks one up.
@@ -1355,6 +1365,7 @@ impl PreparedLight {
         p: &'a Planned,
         compiled: &'a Compiled,
         local: Option<native_render::light_gpu::LocalDraw<'a>>,
+        target_view: Option<&'a wgpu::TextureView>,
     ) -> LightDraw<'a> {
         let c = &self.constants;
         let inputs = LightInputs::from_constants(c);
@@ -1368,6 +1379,7 @@ impl PreparedLight {
             projection: self.projection.as_ref(),
             gel: c.gel,
             gel_view: None,
+            target_view,
             gel_scale: self.binding.map(Binding::tex_scale),
             shadow_map: None,
             local,
@@ -1461,6 +1473,12 @@ impl Stage for RunPass {
         self.only
     }
 
+    /// Render target 1, sampled in place, for a pass with a stage on
+    /// engine texture 2 or 3 (`LightStage::Target1`).
+    fn samples(&self) -> Vec<frame_types::TargetRef> {
+        self.light.samples_target1().then_some(frame_types::TargetRef::Game(1)).into_iter().collect()
+    }
+
     fn cones(&self) -> Option<Cones> {
         self.cones
     }
@@ -1538,6 +1556,17 @@ impl RunPass {
             _ => None,
         };
         let receiving = self.light.local.is_some();
+        // Render target 1 as the frame graph sampled it for this stage
+        // (`Stage::samples`); it is never one of the stage's attachments.
+        let target_one = if self.light.samples_target1() {
+            let level = t.sampled.first().and_then(Option::as_ref).ok_or("light render target 1 unavailable")?;
+            if level.view.texture() == t.color.texture() || level.view.texture() == t.depth.texture() {
+                return Err("light render target 1 is an attachment");
+            }
+            Some(&level.view)
+        } else {
+            None
+        };
         let draws: Vec<_> = self
             .light
             .draws
@@ -1552,7 +1581,7 @@ impl RunPass {
                     },
                     _ => (&**p.compiled.edge(t.sharp_shadows), None),
                 };
-                let mut draw = self.light.draw(p, compiled, local);
+                let mut draw = self.light.draw(p, compiled, local, target_one);
                 draw.shadow_map = frozen.as_ref();
                 if let Some(m) = &p.model {
                     match m.geometry(&t.device) {
