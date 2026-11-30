@@ -3,10 +3,12 @@
 //! the hub (docs/live/live-worker.md, The co-op relay).
 //!
 //! The client's protocol is the machine's (`live_server::relay`): its
-//! upgrade request carries a `sessions.relay` bearer token. The hub
-//! checks it and the account's membership before it opens the relay
-//! object; the relay verifies the resulting short-lived ticket and lets
-//! the socket in
+//! upgrade request carries a `sessions.relay` bearer token, or, from a
+//! browser, the ticket that token bought at the ticket route as
+//! `?ticket=` (`live_server::relay::query_ticket`, one upgrade per
+//! ticket). The hub checks it and the account's membership before it opens
+//! the relay object; the relay verifies the resulting short-lived ticket
+//! and lets the socket in
 //! ([`crate::relayroom`]). A ticket lasts `TICKET_S`; when a member's has
 //! run out, the relay renews it with the hub in the background, so
 //! membership is checked again that often without holding up datagrams.
@@ -57,12 +59,20 @@ pub(crate) async fn upgrade(
         );
     }
 
+    // A bearer buys the relay object's ticket here. A browser's WebSocket
+    // cannot send one: it bought the ticket at the ticket route and brings
+    // it as `?ticket=`, which admits one upgrade.
     let bearer = live_server::http::bearer(req.headers());
-    let reply = match live.relay_ticket(bearer, session) {
-        Ok(reply) => reply,
+    let query = live_server::relay::query_ticket(req.uri().query()).map(str::to_owned);
+    let admitted = match (bearer, query) {
+        (None, Some(ticket)) => live.relay_ticket_admission(&ticket, session).map(|_| ticket),
+        (token, _) => live.relay_ticket(token, session).map(|reply| reply.ticket),
+    };
+    let ticket = match admitted {
+        Ok(ticket) => ticket,
         Err(e) => return Response::try_from(e.into_response()),
     };
-    let ticket = http::HeaderValue::from_str(&reply.ticket)
+    let ticket = http::HeaderValue::from_str(&ticket)
         .map_err(|e| worker::Error::RustError(e.to_string()))?;
     req.headers_mut().remove(http::header::AUTHORIZATION);
     req.headers_mut().insert(TICKET_HEADER, ticket);

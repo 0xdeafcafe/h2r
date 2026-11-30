@@ -3,7 +3,10 @@
 //! from one member of a co-op session to the other, for two machines that
 //! cannot reach each other directly.
 //!
-//! - The upgrade request needs a `sessions.relay` bearer token.
+//! - The upgrade request needs a `sessions.relay` bearer token, or, from a
+//!   browser (whose WebSocket cannot send `Authorization`), a ticket the
+//!   bearer bought at `POST /v1/sessions/{id}/relay/ticket`, as
+//!   `?ticket=<ticket>`. A ticket admits one upgrade.
 //! - The author must be a member: the session's host, or an account whose
 //!   invitation to this session was accepted. The session must be open and
 //!   advertised with `flags: "coop"` or `flags: "forge"` (a shared Forge
@@ -28,7 +31,7 @@ use axum::body::Bytes;
 #[cfg(feature = "native")]
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 #[cfg(feature = "native")]
-use axum::extract::{Path, State};
+use axum::extract::{Path, RawQuery, State};
 #[cfg(feature = "native")]
 use axum::http::HeaderMap;
 #[cfg(feature = "native")]
@@ -236,6 +239,21 @@ impl Ticket {
     }
 }
 
+/// The query parameter a relay upgrade carries its ticket in.
+pub const TICKET_QUERY: &str = "ticket";
+
+/// The ticket of an upgrade's query string (`ticket=<compact JWS>`), if it
+/// has one. A ticket is base64url and dots, so it is never escaped; a value
+/// with anything else is no ticket.
+pub fn query_ticket(query: Option<&str>) -> Option<&str> {
+    query?
+        .split('&')
+        .filter_map(|pair| pair.split_once('='))
+        .find(|(name, _)| *name == TICKET_QUERY)
+        .map(|(_, value)| value)
+        .filter(|v| !v.is_empty() && v.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.')))
+}
+
 /// `POST /v1/sessions/{id}/relay/ticket`'s answer.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct TicketReply {
@@ -288,6 +306,26 @@ impl Live {
         })
     }
 
+    /// Admits an upgrade that carries a ticket in place of a bearer (a
+    /// browser's: its WebSocket cannot send `Authorization`; it buys the
+    /// ticket with its bearer at the ticket route first). The ticket must be
+    /// this server's, for `session`, not run out, its token not run out, and
+    /// its account still a member. It admits once: a ticket in a URL may be
+    /// seen, so a second upgrade with it is refused.
+    pub fn relay_ticket_admission(&self, compact: &str, session: &str) -> Result<Ticket, ApiError> {
+        let now = now();
+        let ticket = Ticket::open(self.identity.key.public(), compact, session, now)?;
+        if ticket.token_deadline() < now {
+            return Err(ApiError::new(ErrorCode::Unauthorized, "token expired"));
+        }
+        self.relay_member(session, ticket.xuid)?;
+        let signature = compact.rsplit('.').next().unwrap_or(compact);
+        if !self.spend_once(format!("relay-ticket {signature}"), ticket.exp + TOKEN_LEEWAY_S, now) {
+            return Err(ApiError::new(ErrorCode::Unauthorized, "relay ticket already used"));
+        }
+        Ok(ticket)
+    }
+
     /// A new ticket for the holder of one that has (nearly) run out, if it
     /// is still a member and its token has not run out.
     pub fn renew_relay_ticket(
@@ -315,10 +353,14 @@ pub async fn relay(
     State(live): State<Arc<Live>>,
     Path(session): Path<String>,
     headers: HeaderMap,
+    RawQuery(query): RawQuery,
     ws: Result<WebSocketUpgrade, axum::extract::ws::rejection::WebSocketUpgradeRejection>,
 ) -> Result<Response, ApiError> {
     let ws = ws.map_err(|_| ApiError::new(ErrorCode::Invalid, "the relay is a WebSocket"))?;
-    let admission = live.relay_admission(bearer(&headers), &session)?;
+    let admission = match (bearer(&headers), query_ticket(query.as_deref())) {
+        (None, Some(ticket)) => live.relay_ticket_admission(ticket, &session)?,
+        (token, _) => live.relay_admission(token, &session)?,
+    };
     Ok(ws
         .max_message_size(MAX_WS_MESSAGE)
         .on_upgrade(move |socket| run(live, admission, socket)))
@@ -520,6 +562,16 @@ mod tests {
         assert!(matches!(rb.try_recv(), Ok(Out::Peer(true))));
         assert!(matches!(rb.try_recv(), Ok(Out::Data(_))));
         assert!(rb.try_recv().is_err());
+    }
+
+    #[test]
+    fn an_upgrade_query_gives_its_ticket_and_nothing_else() {
+        assert_eq!(query_ticket(Some("ticket=a.b-_.c")), Some("a.b-_.c"));
+        assert_eq!(query_ticket(Some("x=1&ticket=a.b.c&y=2")), Some("a.b.c"));
+        assert_eq!(query_ticket(Some("ticket=")), None);
+        assert_eq!(query_ticket(Some("ticket=a%2Eb")), None);
+        assert_eq!(query_ticket(Some("tickets=a.b.c")), None);
+        assert_eq!(query_ticket(None), None);
     }
 
     #[test]
