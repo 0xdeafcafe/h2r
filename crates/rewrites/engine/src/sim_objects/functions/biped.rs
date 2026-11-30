@@ -16,12 +16,12 @@ use guest_layout::datum::layout;
 use crate::sim_objects::{Cx, Next, Result};
 use runtime::{CpuAbi, Guest};
 
-const ENTRY: u32 = 0x000d_e3b0;
+pub(super) const ENTRY: u32 = 0x000d_e3b0;
 
 /// The imm32 of each `cmp esi, imm32` (the instruction address + 2).
-const NAME_DE3EF: u32 = 0x000d_e3f1;
-const NAME_DE3FA: u32 = 0x000d_e3fc;
-const NAME_DE402: u32 = 0x000d_e404;
+pub(super) const NAME_DE3EF: u32 = 0x000d_e3f1;
+pub(super) const NAME_DE3FA: u32 = 0x000d_e3fc;
+pub(super) const NAME_DE402: u32 = 0x000d_e404;
 
 /// `de3b0 (object: stack 0, name: stack 1, value: stack 2, active:
 /// stack 3) -> al`; `ret 10`.

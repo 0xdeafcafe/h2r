@@ -104,6 +104,15 @@ fn extract(
     let mem = crate::native_world::Mem(&mut scratch);
     let mut last = None;
     let mut candidates = Vec::new();
+    // The shaders each object's parts draw with: the names their animated
+    // properties read are the object's function values
+    // (`functions::give`).
+    let mut shaders: std::collections::HashMap<u32, Vec<u32>> = std::collections::HashMap::new();
+    for part in &selected.made {
+        if let Some(objects::RecordOwner::Object(handle)) = objects::record_owner(&mem, part.record) {
+            shaders.entry(handle).or_default().push(part.shader);
+        }
+    }
     for (slot, part) in selected.made.into_iter().enumerate() {
         // A shield overlay's part draws in layer 15 alone.
         let drawn = FIRST_PERSON_ITEM_LAYERS.iter().any(|&l| part.layers & (1 << l) != 0);
@@ -124,9 +133,12 @@ fn extract(
         let (instance, lighting) = match last {
             Some((previous, id, lighting)) if previous == (model, handle) => (id, lighting),
             _ => {
-                let object = objects::read_object(&mem, handle).ok_or(Refusal::ObjectModel(
+                let mut object = objects::read_object(&mem, handle).ok_or(Refusal::ObjectModel(
                     ObjectModelRefusal::OwnerRead { object: handle },
                 ))?;
+                if let (Some(lighting), Some(of)) = (object.lighting.as_mut(), shaders.get(&handle)) {
+                    super::functions::give(m, scene.tags, of, lighting);
+                }
                 let id = builder.push_instance(InstanceInput {
                     key: InstanceKey(handle), model, definition: object.definition,
                     nodes: &object.nodes, sphere: object.sphere, lighting: object.lighting, defaults: object.defaults,

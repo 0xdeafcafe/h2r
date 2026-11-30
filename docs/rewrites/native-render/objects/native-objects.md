@@ -213,7 +213,17 @@ The evaluator runs at the setup's MXCSR with the precision flag sticky (`0x1fa0`
 
 The values go in the lighting copy (`frame_scene::Lighting::functions`, 24 names at most). The pass compiles from a baseline where every value is 0; each draw samples with the object's values (`object_program::animated_blocks`, `PassAnimation::sample_with_inputs`).
 
-The evaluator answers the base level's imports and the weapon's (`ff5f0`) and machine and crate levels' (`11bd60`, through the physics component's `1d3550`; `sim_objects::functions::evaluator::levels`). A name it declines (a scripted override, another type level's import, the weapon's game type 9 value) is left out, and a draw that reads it keeps its refusal `animated constants: object_animation`. A lighting whose callback is not `0x000be8b0`, or no lighting, gives no values: only game-time properties read.
+The evaluator answers the base level's imports and the type levels': the weapon's (`ff5f0`), the machine and crate levels' (`11bd60`, through the physics component's `1d3550`), the unit's (`c6b90`, with `d1210`), the biped's (`de3b0`), the projectile's (`fbe70`) and the device's (`106d70`; `sim_objects::functions::evaluator::{levels, types}`). A level asks the next one for a name it does not know, as `108d90` does. The first person's arms and weapon take their values the same way (`setup::viewmodels` through `setup::functions::give`, over the shaders of the parts that object's records draw).
+
+| Declined (the guest's) | Why |
+|---|---|
+| a scripted override (body `+c0` bit 9) | `10aac0` |
+| a base callout (`bca70`, `bcbb0`, `bcad0`, `bcb10`, `bcb60`, `c18e0`, the facing angle, the component names) | calls the evaluator does not carry |
+| every name the vehicle level (`f6d10`) answers | `f78b0`, `f78e0`, `24590` and x87 dot products over the body's vectors; a name it does not answer goes on to the next level |
+| the unit's animation ratio (`d1410`) while the animation record holds a clip | `1c6e30` |
+| the weapon's game type 9 value | `162b70` |
+
+A declined name leaves the draw its refusal `animated constants: object_animation`. A lighting whose callback is not `0x000be8b0`, or no lighting, gives no values: only game-time properties read.
 
 #### Unit node adjustments
 

@@ -15,17 +15,17 @@ use guest_layout::datum::layout;
 use crate::sim_objects::{Cx, Next, Result};
 use runtime::{CpuAbi, Guest};
 
-const ENTRY: u32 = 0x000f_be70;
+pub(super) const ENTRY: u32 = 0x000f_be70;
 
 /// The imm32 of each `cmp eax, imm32` (the instruction address + 1).
-const NAME_FBEA4: u32 = 0x000f_bea5;
-const NAME_FBEB0: u32 = 0x000f_beb1;
-const NAME_FBEB7: u32 = 0x000f_beb8;
-const NAME_FBF04: u32 = 0x000f_bf05;
-const NAME_FBF0B: u32 = 0x000f_bf0c;
+pub(super) const NAME_FBEA4: u32 = 0x000f_bea5;
+pub(super) const NAME_FBEB0: u32 = 0x000f_beb1;
+pub(super) const NAME_FBEB7: u32 = 0x000f_beb8;
+pub(super) const NAME_FBF04: u32 = 0x000f_bf05;
+pub(super) const NAME_FBF0B: u32 = 0x000f_bf0c;
 
 /// Body `+12c`: the projectile's flags.
-const FLAGS: u32 = 0x12c;
+pub(super) const FLAGS: u32 = 0x12c;
 
 /// `fbe70 (object: stack 0, name: stack 1, value: stack 2, active:
 /// stack 3) -> al`; `ret 10`.

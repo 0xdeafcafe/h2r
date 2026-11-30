@@ -19,10 +19,12 @@
 //! **What it answers.** A call is answered only when every step on its
 //! path is Rust: the built-in names, the base level's own values, every
 //! export, the scale and gate functions, the parent's value, and the
-//! weapon (`ff5f0`) and machine and crate (`11bd60`) levels' imports
-//! ([`levels`]). Anything else is declined, named ([`Decline`]), and the
-//! guest answers: a scripted override (body `+c0` bit 9), an import another
-//! type level or a base callout answers, curve kinds 9 and 10, an operand off the exact path, a read
+//! weapon (`ff5f0`), machine and crate (`11bd60`), unit (`c6b90`), biped
+//! (`de3b0`), projectile (`fbe70`) and device (`106d70`) levels' imports
+//! ([`levels`], [`types`]). Anything else is declined, named
+//! ([`Decline`]), and the guest answers: a scripted override (body `+c0`
+//! bit 9), an import the vehicle level (`f6d10`) or a base callout answers,
+//! the unit's animation ratio, curve kinds 9 and 10, an operand off the exact path, a read
 //! that faults, a recursion deeper than [`MAX_DEPTH`].
 //!
 //! **What an answer is.** The value `bab40` stores through its out
@@ -33,6 +35,7 @@
 use super::curve::{self, Image};
 
 pub mod levels;
+pub mod types;
 use sim_core::det::{self, Fp};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -129,6 +132,13 @@ pub struct Globals {
     /// The physics component array pointer (its data at `+44`, `a0`
     /// bytes a record).
     pub components: u32,
+    /// The other type levels' slot `+4c`: `c6b90` (unit), `de3b0` (biped),
+    /// `f6d10` (vehicle), `fbe70` (projectile), `106d70` (device).
+    pub unit_import: u32,
+    pub biped_import: u32,
+    pub vehicle_import: u32,
+    pub projectile_import: u32,
+    pub device_import: u32,
 }
 
 /// A handle hash: `(handle * mul + add) >> 16`.
@@ -198,6 +208,9 @@ pub struct Constants {
     /// The string IDs `ff5f0` and `1d3550` dispatch on.
     pub weapon: levels::WeaponNames,
     pub component: levels::ComponentNames,
+    /// The string IDs and image constants of the unit, biped, vehicle,
+    /// projectile and device levels.
+    pub levels: types::LevelNames,
     /// The curve kernel's constants. Its table addresses are replaced by
     /// the Rust-owned [`Tables`].
     pub curve: Image,
@@ -736,6 +749,21 @@ impl<M: Memory> Eval<'_, M> {
                     self.weapon(handle, body, name)?
                 } else if handler == g.machine_import {
                     self.machine(body, name)?
+                } else if handler == g.unit_import {
+                    self.unit(body, name)?
+                } else if handler == g.biped_import {
+                    self.biped(body, name)?
+                } else if handler == g.projectile_import {
+                    self.projectile(body, name)?
+                } else if handler == g.device_import {
+                    self.device(body, name)?
+                } else if handler == g.vehicle_import {
+                    // Its values are the guest's: a name it answers
+                    // declines, any other goes on to the next level.
+                    if self.k().levels.vehicle_answers(name) {
+                        return Err(Decline::Import);
+                    }
+                    None
                 } else {
                     return Err(Decline::Import);
                 };
