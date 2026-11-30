@@ -115,7 +115,12 @@ pub async fn state3_step<H: Callout>(h: &mut H, entry: u32, object: u32) -> u8 {
         let clock = h.read_u32(CLOCK);
         let rate = f32::from(h.read_u16(clock.wrapping_add(2)) as i16);
         let mut s = crate::sse::Sse::new();
-        let period = fistp(s.mul(rate, h.f32_at(K_RATE)));
+        let scaled = s.mul(rate, h.f32_at(K_RATE));
+        // retail spills the product (`[esp + 5c]`) and the rounded period
+        // (`[esp + 14]`, frame word `+8`) before the `idiv` reads it.
+        h.put_f32(l(0x5c), scaled);
+        let period = fistp(scaled);
+        h.write_u32(l(0x14), period as u32);
         let tick = h.read_u32(clock.wrapping_add(8)).wrapping_add(idx) as i32;
         // `idiv`: a zero or overflowing divisor faults on retail's CPU.
         assert!(period != 0 && !(tick == i32::MIN && period == -1), "biped state 1: the periodic's divide faults ({tick} / {period})");
@@ -450,7 +455,8 @@ pub async fn state3_step<H: Callout>(h: &mut H, entry: u32, object: u32) -> u8 {
     ecx = h.read_u32(edi.wrapping_add(0x74));  // e158f
     eax = eax.wrapping_add(1);  // e1592
     ebp = ebp.wrapping_add(0x60);  // e1593
-    // TODO cmp eax,ecx  // e1596
+    // e1596: cmp eax,ecx; the count is stored back (`[esp + 14]`) before the `jl`
+    h.write_u32(l(0x10), eax);  // e1598
             if !((eax as i32) < (ecx as i32)) {
                 break;
             }

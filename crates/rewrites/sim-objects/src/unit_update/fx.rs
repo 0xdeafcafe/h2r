@@ -196,8 +196,9 @@ pub(crate) fn normalise(v: [f32; 3], small: f32) -> ([f32; 3], f32) {
     if short {
         return (v, 0.0);
     }
-    let inv = 1.0f32 / len;
-    ([v[0] * inv, inv * v[1], inv * v[2]], len)
+    let mut s = crate::sse::Sse::new();
+    let inv = s.div(1.0, len);
+    ([s.mul(v[0], inv), s.mul(inv, v[1]), s.mul(inv, v[2])], len)
 }
 
 #[cfg(test)]
