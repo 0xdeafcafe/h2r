@@ -87,7 +87,9 @@ pub const ENTRIES: &[Entry] = &[
     Entry::new(0x25aad0, Sig::new(&[Reg::Eax], 1, RetKind::Al), thunk_25aad0).replaces_guest(),
     Entry::new(0x25c050, Sig::new(&[Reg::Eax, Reg::Ecx], 0, RetKind::None), thunk_25c050).replaces_guest(),
     Entry::new(0x25c170, Sig::new(&[], 0, RetKind::None), thunk_25c170).replaces_guest(),
+    Entry::new(0x25c570, Sig::new(&[Reg::Eax], 2, RetKind::Eax), thunk_25c570),
     Entry::new(0x25d770, Sig::new(&[Reg::Eax], 1, RetKind::Eax), thunk_25d770).replaces_guest(),
+    Entry::new(0x25db60, Sig::new(&[], 0, RetKind::Al), thunk_25db60),
     Entry::new(0x26b230, Sig::new(&[Reg::Ecx, Reg::Edi], 0, RetKind::Eax), thunk_26b230).replaces_guest(),
 ];
 
@@ -105,6 +107,14 @@ fn thunk_25c170<'a>(cx: &'a mut AiCx<'_>, _args: &'a Args) -> Fut<'a> {
         f25c170(cx);
         Ret::none()
     })
+}
+
+fn thunk_25c570<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+    Box::pin(async move { Ret::eax(f25c570(cx, Handle::from_raw(args.eax()), args.stack(0), args.stack(1) as u16 as i16)) })
+}
+
+fn thunk_25db60<'a>(cx: &'a mut AiCx<'_>, _args: &'a Args) -> Fut<'a> {
+    Box::pin(async move { Ret::al(f25db60(cx)) })
 }
 
 fn thunk_25d770<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {

@@ -9,7 +9,7 @@ use sim_objects::{ObjectCore, ObjectRecord, UnitPart};
 use sim_world::Handle;
 
 use crate::cx::AiCx;
-use crate::entry::{Entry, Port};
+use crate::entry::{Args, Entry, Port, Reg, Ret, RetKind, Sig};
 use crate::foreign;
 use crate::fp;
 use crate::gap;
@@ -53,7 +53,36 @@ pub const PORTS: &[Port] = &[
 ];
 
 /// Functions of this module called from outside the AI.
-pub const ENTRIES: &[Entry] = &[];
+pub const ENTRIES: &[Entry] = &[
+    Entry::new(0x1e1500, Sig::new(&[], 1, RetKind::Al), thunk_1e1500),
+    Entry::new(0x1e23c0, Sig::new(&[], 1, RetKind::None), thunk_1e23c0),
+    Entry::new(0x1e2570, Sig::new(&[], 5, RetKind::None), thunk_1e2570),
+    Entry::new(0x1e4990, Sig::new(&[Reg::Ecx], 0, RetKind::Eax), thunk_1e4990),
+];
+
+type Fut<'a> = std::pin::Pin<Box<dyn std::future::Future<Output = Ret> + Send + 'a>>;
+
+fn thunk_1e1500<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+    Box::pin(async move { Ret::al(f1e1500(cx, Handle::from_raw(args.stack(0))).await) })
+}
+
+fn thunk_1e23c0<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+    Box::pin(async move {
+        f1e23c0(cx, Handle::from_raw(args.stack(0))).await;
+        Ret::none()
+    })
+}
+
+fn thunk_1e2570<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+    Box::pin(async move {
+        f1e2570(cx, Handle::from_raw(args.stack(0)), args.stack(1) as u16 as i16, args.stack(2), args.stack_f32(3), args.stack(4)).await;
+        Ret::none()
+    })
+}
+
+fn thunk_1e4990<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+    Box::pin(async move { Ret::eax(f1e4990(cx, args.ecx())) })
+}
 
 /// The iterator `1e2f50`, the teardown and others build on the stack: the
 /// last index it returned, the handle, and whether it passes over inactive actors.

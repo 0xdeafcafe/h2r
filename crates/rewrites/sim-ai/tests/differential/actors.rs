@@ -138,11 +138,97 @@ fn character_with_block(f: &mut Fixture) {
     f.tags = std::mem::take(&mut f.tags).with_character(CHAR, seed::character(Some(5)));
 }
 
+/// The raw handle of the first object a seed allocates (the table's first salt, slot 0).
+const OBJECT0: u32 = 0xe26f_0000;
+/// `[0x4687a4]` points here: the zero vector `1e2570`'s callee `25b9f0` reads (the image's data).
+const ZERO_VECTOR_PTR: u32 = 0x0044_0af4;
+
+/// An actor `1e1500` resets: no behaviour layers, no swarm, no prop references, no target.
+fn reset_idle(f: &mut Fixture) {
+    reset_actor(f);
+    let h = f.ai.actors.handle_at(0).expect("slot 0 is live");
+    let a = f.ai.actors.get_mut(h).expect("live");
+    a.set_unit(u32::MAX);
+    a.set_o3f8(u32::MAX);
+    a.set_o3f4(u32::MAX);
+}
+
+/// `reset_idle` with a target (`+0x3f8`) and no `+0x3f4`: let go without the callee `26dc20`.
+fn reset_with_target(f: &mut Fixture) {
+    reset_idle(f);
+    let h = f.ai.actors.handle_at(0).expect("slot 0 is live");
+    let a = f.ai.actors.get_mut(h).expect("live");
+    a.set_o3f8(5);
+    a.set_o3fc(7);
+}
+
+/// `reset_actor_with_track` for an actor with no unit and no swarm: `1e1500` clears and gives up.
+fn reset_refs_no_unit(f: &mut Fixture) {
+    reset_actor_with_track(f);
+    let h = f.ai.actors.handle_at(0).expect("slot 0 is live");
+    let a = f.ai.actors.get_mut(h).expect("live");
+    a.set_unit(u32::MAX);
+    a.set_o3f8(u32::MAX);
+    a.set_o3f4(u32::MAX);
+}
+
+/// A unit on foot driven by the actor (`foot`), no layers, no references, no target: the reset goes
+/// through to the location (`11bed0`, answered by the lifted image).
+fn reset_unit(f: &mut Fixture) {
+    foot::<0>(f);
+    let h = f.ai.actors.handle_at(0).expect("slot 0 is live");
+    let a = f.ai.actors.get_mut(h).expect("live");
+    a.set_stack_top(-1);
+    a.set_prop_refs(u32::MAX);
+    a.set_o3f8(u32::MAX);
+    a.set_o3f4(u32::MAX);
+}
+
+/// An active actor hurt by the first object (slot 0), which its reference (slot 0, kind 1, state 1,
+/// no track) already names; the reference's prop is slot 0.
+fn hurt_by_object(f: &mut Fixture) {
+    active_actor(f);
+    seed::object(f, 0, 0);
+    f.ai.props.alloc(Prop::default()).expect("room");
+    let r = f.ai.prop_refs.alloc(PropRef::default()).expect("room");
+    let rr = f.ai.prop_refs.get_mut(r).expect("live");
+    rr.set_prop(0);
+    rr.set_track(u32::MAX);
+    rr.set_object(OBJECT0);
+    rr.set_next(u32::MAX);
+    rr.set_o18(1);
+    rr.set_o24(1);
+    let h = f.ai.actors.handle_at(0).expect("slot 0 is live");
+    f.ai.actors.get_mut(h).expect("live").set_prop_refs(0);
+}
+
+/// `active_actor`, its damage stamp (`+0x308`) none.
+fn hurt_stamp_none(f: &mut Fixture) {
+    active_actor(f);
+    let h = f.ai.actors.handle_at(0).expect("slot 0 is live");
+    f.ai.actors.get_mut(h).expect("live").set_o308(u32::MAX);
+}
+
+/// `1e2570`'s stack: the actor, `kind`, `carrier`, `amount`, and the vector the callee reads.
+fn hurt_args(kind: u32, carrier: u32, amount: f32) -> Args {
+    Args::none().with_stack(0, 0).with_stack(1, kind).with_stack(2, carrier).with_stack(3, amount.to_bits()).with_stack(4, ZERO_VECTOR_PTR)
+}
+
 pub fn cases() -> Vec<Case> {
     use Cmp::*;
     vec![
         sim_ai::case!(0x1e23c0, "reset an actor with no references", seed: reset_actor, args: Args::none().with_stack(0, 0), compare: [Actors, PropRefs, Tracks]),
         sim_ai::case!(0x1e23c0, "reset an actor whose reference has a track", seed: reset_actor_with_track, args: Args::none().with_stack(0, 0), compare: [Actors, PropRefs, Tracks, Props]),
+        sim_ai::case!(0x1e1500, "no unit or swarm: false after the clear", seed: reset_idle, args: Args::none().with_stack(0, 0), compare: [Ret, Actors, PropRefs, Tracks]),
+        sim_ai::case!(0x1e1500, "the target is let go", seed: reset_with_target, args: Args::none().with_stack(0, 0), compare: [Ret, Actors, PropRefs, Tracks]),
+        sim_ai::case!(0x1e1500, "a reference with a track is cleared", seed: reset_refs_no_unit, args: Args::none().with_stack(0, 0), compare: [Ret, Actors, PropRefs, Tracks, Props]),
+        sim_ai::case!(0x1e1500, "a unit on foot: located again", seed: reset_unit, args: Args::none().with_stack(0, 0), compare: [Ret, Actors, PropRefs, Tracks, Objects]),
+        sim_ai::case!(0x1e2570, "no carrier, no damage", seed: active_actor, args: hurt_args(0, NONE, 0.0), compare: [Actors, Props, PropRefs, Tracks, Objects]),
+        sim_ai::case!(0x1e2570, "no carrier, damage noted on the actor", seed: active_actor, args: hurt_args(0, NONE, 0.5), compare: [Actors, Props, PropRefs, Tracks, Objects]),
+        sim_ai::case!(0x1e2570, "no carrier, stamp none", seed: hurt_stamp_none, args: hurt_args(0, NONE, 0.5), compare: [Actors, Objects]),
+        sim_ai::case!(0x1e2570, "kind 0xb with no unit", seed: active_actor, args: hurt_args(0xb, NONE, 0.0), compare: [Actors, Objects]),
+        sim_ai::case!(0x1e2570, "hurt by an object the actor has a reference to", seed: hurt_by_object, args: hurt_args(1, OBJECT0, 0.5), compare: [Actors, Props, PropRefs, Tracks, Objects]),
+        sim_ai::case!(0x1e2570, "hurt by an object, no damage", seed: hurt_by_object, args: hurt_args(1, OBJECT0, 0.0), compare: [Actors, Props, PropRefs, Tracks, Objects]),
         sim_ai::case!(0x1e4990, "no character tag", seed: |_| {}, args: Args::none().with_reg(Reg::Ecx, NONE), compare: [Ret]),
         sim_ai::case!(0x1e4990, "a character with a +0x34 block", seed: character_with_block, args: Args::none().with_reg(Reg::Ecx, CHAR), compare: [Ret]),
         sim_ai::case!(0x1df5d0, "team relation, a team none", seed: active_actor, args: Args::none().with_reg(Reg::Ecx, 0xffff).with_reg(Reg::Esi, 1), compare: [Ret]),
