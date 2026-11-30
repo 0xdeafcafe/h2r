@@ -1,7 +1,8 @@
 #!/bin/zsh
 # Boot the windowed game on the fast tier and report how far it got.
 #
-#   scripts/boot-check [seconds]     (default 120)
+#   scripts/boot-check [seconds] [level]   (default 120; level: a map name,
+#                                          e.g. 05b_deltatowers, else the main menu)
 #
 # Builds the play-profile h2, then the Cranelift module in the agent image
 # dir, and runs `h2 play` until the guest thread exits or time runs out.
@@ -9,6 +10,7 @@
 # game is already running (docs/dev/build-speed.md, "Boot check").
 set -u
 secs=${1:-120}
+level=(${2:+--level $2})
 root=${0:A:h:h}
 image=/Volumes/Builds/h2recomp/image
 log=${RUSH_KEEP:-$TMPDIR}/boot-check.log
@@ -23,7 +25,7 @@ fi
 export H2_TIER=fast
 cargo build --profile play -p cli 2>&1 | grep -E "^error" -A8 && exit 1
 target/play/h2 build $iso --tier fast --out $image 2>&1 | tail -1
-target/play/h2 play $iso --tier fast --out $image >$log 2>&1 &
+target/play/h2 play $iso --tier fast --out $image $level >$log 2>&1 &
 pid=$!
 for _ in $(seq 1 $secs); do
   kill -0 $pid 2>/dev/null || break
