@@ -412,3 +412,45 @@ fn try_exit_seat(m: &mut dyn GuestMemory, unit: u32) -> Result<bool, MemFault> {
     Ok(true)
 }
 
+/// `0x000eab80` (kind `0x1d`, the descriptor `[0x004677c8 + 0x1d * 4]`):
+/// the seat exit request. A unit whose block already holds a pending exit
+/// (bit 29 of `+4`), a pending `0x1f` (bit 31) or a pending `0x20` (bit 0
+/// of `+8`) refuses it. The pending bits of kinds `0x1d`, `0x1c`, `0x1f`
+/// and `0x20` are cleared, the body's `+0x258` byte is zeroed, and the
+/// exit itself runs ([`try_exit_seat`]); on success the block takes the
+/// exit bit (29 of `+4`), its `+0` word follows the request's second
+/// dword's low byte, and the body's actor (`+0x12c`) is ordered out
+/// ([`actor_exit_order`]). Answers whether the unit left.
+pub fn seat_exit(m: &mut dyn GuestMemory, unit: u32, request: &[u32; 8]) -> Result<bool, MemFault> {
+    let body = object_body(m, unit)?;
+    let block = unit_block(m, body)?;
+    let pending = m.u32(block.wrapping_add(4))?;
+    if pending >> 29 & 1 != 0 || pending >> 31 & 1 != 0 || m.u32(block.wrapping_add(8))? & 1 != 0 {
+        return Ok(false);
+    }
+    for kind in [0x1d, 0x1c, 0x1f, 0x20] {
+        clear_pending_action(m, unit, kind)?;
+    }
+    m.set_u8(body.wrapping_add(0x258), 0)?;
+    if !try_exit_seat(m, unit)? {
+        return Ok(false);
+    }
+    let block = unit_block(m, body)?;
+    let pending = m.u32(block.wrapping_add(4))?;
+    m.set_u32(block.wrapping_add(4), pending | 0x2000_0000)?;
+    let word = m.u32(block)?;
+    m.set_u32(block, if request[1] as u8 != 0 { word | 1 } else { word & !1 })?;
+    let actor = m.u32(body.wrapping_add(0x12c))?;
+    if actor != u32::MAX {
+        actor_exit_order(m, actor)?;
+    }
+    Ok(true)
+}
+
+/// `0x000eaea0` (kind `0x1e`): the leave request — the exit
+/// ([`exit_seat`], not immediate) whatever comes of it; answers yes.
+pub fn seat_leave(m: &mut dyn GuestMemory, unit: u32) -> Result<bool, MemFault> {
+    exit_seat(m, unit, false)?;
+    Ok(true)
+}
+
