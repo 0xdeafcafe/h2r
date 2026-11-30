@@ -367,3 +367,48 @@ fn exit_seat(m: &mut dyn GuestMemory, unit: u32, immediate: bool) -> Result<(), 
     logging::gap!((), "seat exit: the unit call 0xd1000 (unit {unit:#x}) is not ported: no lifted fallback");
 }
 
+/// `0x000ce040(unit: esi)`: cancel the unit's pending actions — the bits
+/// `8`, `0x12`, `0`, `0xa` and `0x1b` ([`clear_pending_action`]) — refuse
+/// the request kind `0x13` on it, and finish with `0x114240`, a named gap.
+fn cancel_pending_actions(m: &mut dyn GuestMemory, unit: u32) -> Result<(), MemFault> {
+    for kind in [8, 0x12, 0, 0xa, 0x1b] {
+        clear_pending_action(m, unit, kind)?;
+    }
+    object_leaves::unit_request(m, unit, &[0x13, 0, 0, 0, 0, 0, 0, 0])?;
+    logging::gap!((), "seat exit: the action cancel 0x114240 (unit {unit:#x}) of 0xce040 is not ported: no lifted fallback");
+}
+
+/// `0x000eaad0(unit: eax)`: try to take the unit out of the seat it
+/// occupies; answers whether it left. No parent (`+0x14`) or seat (`+0x1fc`)
+/// says no. The pending actions are cancelled first
+/// ([`cancel_pending_actions`]). A vehicle (type `+0xaa` of 1) exits at
+/// once ([`exit_seat`]); anything else plays the exit animation
+/// ([`animation_transition`] with the none state, which takes it), drops
+/// the attached bit ([`set_attached`]) and records the event
+/// ([`record_seat_event`]). Either way the parent is told ([`seat_request`]).
+fn try_exit_seat(m: &mut dyn GuestMemory, unit: u32) -> Result<bool, MemFault> {
+    let body = object_body(m, unit)?;
+    let parent = m.u32(body.wrapping_add(0x14))?;
+    if parent == u32::MAX {
+        return Ok(false);
+    }
+    let seat = m.u16(body.wrapping_add(0x1fc))?;
+    if seat == 0xffff {
+        return Ok(false);
+    }
+    let seat = i32::from(seat as i16);
+    cancel_pending_actions(m, unit)?;
+    if m.u8(body.wrapping_add(0xaa))? == 1 {
+        exit_seat(m, unit, false)?;
+    } else {
+        let none = 0x0700_0101u32;
+        if !animation_transition(m, 2, unit, none, none, none, 0x0400_004a, 0, 0)? {
+            return Ok(false);
+        }
+        set_attached(m, unit, false)?;
+        record_seat_event(m, unit)?;
+    }
+    seat_request(m, 0x17, parent, seat, 0, 0)?;
+    Ok(true)
+}
+
