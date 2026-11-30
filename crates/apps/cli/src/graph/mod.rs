@@ -1,0 +1,172 @@
+//! `h2 graph`: the retail image's functions, calls and global data in one
+//! database, and queries over it to decide what to port to Rust and what stays
+//! lifted behind generated interop (docs/tools/graph.md).
+//!
+//! - `build` analyses an XBE or disc image, adds the ownership overlay (the
+//!   boot plans' replaced functions and declared guest callees, the named
+//!   regions) and writes SQLite under `~/Library/Caches/h2recomp/graph/`
+//!   ([`build`], [`model`]).
+//! - The other commands read it and answer ([`query`]).
+
+use std::path::PathBuf;
+
+use anyhow::{Context, Result, bail};
+use cli_common::{load_xbe, repo_root};
+
+pub mod build;
+pub mod model;
+pub mod query;
+
+#[cfg(test)]
+mod tests;
+
+use model::{Model, Side};
+use query::{Report, SideFilter};
+
+const USAGE: &str = "usage:
+  h2 graph build <xbe|iso> [--db <file>] [--no-symbols] [--symbols-db <dir>]
+  h2 graph callers|callees <fn> [--depth N] [--direct] [--json] [--db <file>]
+  h2 graph path <a> <b> [--direct] [--json]
+  h2 graph reach <fn> [--limit N] [--direct] [--json]
+  h2 graph touches <region|addr> [--span BYTES] [--json]
+  h2 graph regions [<filter>] [--json]
+  h2 graph boundary <@owned|file|a,b,c> [--json]
+  h2 graph vital [--root <fn>] [--top N] [--side lifted|rust|dropped|all] [--direct] [--json]
+<fn> is a hex address (inside a function counts) or a point or library name";
+
+#[derive(Debug, Default)]
+struct Args {
+    pos: Vec<String>,
+    db: Option<PathBuf>,
+    symbols_db: Option<PathBuf>,
+    depth: Option<u32>,
+    limit: Option<usize>,
+    span: Option<u32>,
+    top: Option<usize>,
+    root: Option<String>,
+    side: Option<String>,
+    json: bool,
+    direct: bool,
+    no_symbols: bool,
+}
+
+fn parse(args: Vec<String>) -> Result<Args> {
+    let mut a = Args::default();
+    let mut it = args.into_iter();
+    fn num<T: std::str::FromStr>(v: Option<String>, flag: &str) -> Result<T> {
+        v.with_context(|| format!("{flag} needs a value"))?.parse().map_err(|_| anyhow::anyhow!("{flag} needs a number"))
+    }
+    while let Some(s) = it.next() {
+        match s.as_str() {
+            "--db" => a.db = Some(it.next().context("--db needs a file")?.into()),
+            "--symbols-db" => a.symbols_db = Some(it.next().context("--symbols-db needs a directory")?.into()),
+            "--depth" => a.depth = Some(num(it.next(), "--depth")?),
+            "--limit" => a.limit = Some(num(it.next(), "--limit")?),
+            "--span" => a.span = Some(num(it.next(), "--span")?),
+            "--top" => a.top = Some(num(it.next(), "--top")?),
+            "--root" => a.root = Some(it.next().context("--root needs a function")?),
+            "--side" => a.side = Some(it.next().context("--side needs a value")?),
+            "--json" => a.json = true,
+            "--direct" => a.direct = true,
+            "--no-symbols" => a.no_symbols = true,
+            f if f.starts_with("--") => bail!("unknown option {f}\n{USAGE}"),
+            _ => a.pos.push(s),
+        }
+    }
+    Ok(a)
+}
+
+pub fn run(args: Vec<String>) -> Result<()> {
+    let mut it = args.into_iter();
+    let Some(cmd) = it.next() else { bail!("{USAGE}") };
+    let a = parse(it.collect())?;
+    if cmd == "build" {
+        return run_build(&a);
+    }
+    let db = a.db.clone().unwrap_or_else(build::default_db);
+    let m = Model::load(&db)?;
+    let pos = |n: usize, what: &str| positional(&a, n, &cmd, what);
+    let report: Report = match cmd.as_str() {
+        "callers" | "callees" => {
+            let root = query::resolve(&m, pos(0, "a function")?)?;
+            query::neighbours(&m, root, cmd == "callees", a.depth.unwrap_or(1), a.direct)
+        }
+        "path" => {
+            let (x, y) = (query::resolve(&m, pos(0, "two functions")?)?, query::resolve(&m, pos(1, "two functions")?)?);
+            query::path(&m, x, y, a.direct)
+        }
+        "reach" => query::reach(&m, query::resolve(&m, pos(0, "a function")?)?, a.direct, a.limit.unwrap_or(40)),
+        "touches" => query::touches(&m, pos(0, "a region name or address")?, a.span.unwrap_or(0))?,
+        "regions" => query::regions(&m, a.pos.first().map(String::as_str)),
+        "boundary" => query::boundary(&m, &query::parse_set(&m, pos(0, "a set (@owned, a file, or a,b,c)")?)?),
+        "vital" => {
+            let root = match &a.root {
+                Some(r) => query::resolve(&m, r)?,
+                None => query::TICK,
+            };
+            let side = match a.side.as_deref().unwrap_or("lifted") {
+                "all" => SideFilter::All,
+                s @ ("lifted" | "rust" | "dropped") => SideFilter::Only(Side::parse(s)),
+                other => bail!("--side is lifted, rust, dropped or all, not {other:?}"),
+            };
+            query::vital(&m, root, a.direct, side, a.top.unwrap_or(40))
+        }
+        _ => bail!("unknown graph command {cmd}\n{USAGE}"),
+    };
+    if a.json {
+        println!("{}", serde_json::to_string_pretty(&report.json)?);
+    } else {
+        print!("{}", report.text);
+    }
+    Ok(())
+}
+
+fn positional<'a>(a: &'a Args, n: usize, cmd: &str, what: &str) -> Result<&'a str> {
+    a.pos.get(n).map(String::as_str).with_context(|| format!("{cmd} needs {what}\n{USAGE}"))
+}
+
+fn run_build(a: &Args) -> Result<()> {
+    let path = PathBuf::from(a.pos.first().context("build needs an xbe or iso")?);
+    let db = a.db.clone().unwrap_or_else(build::default_db);
+    build::check_db_path(&db)?;
+    let repo = repo_root();
+
+    let data = load_xbe(&path)?;
+    let x = xbe::Xbe::parse(&data)?;
+    let analysis = analyze::analyze(&x)?;
+
+    // The knowledge export is the overlay's source: points, labels, plan
+    // owners, library names, and the prune state of every function.
+    let mut k = crate::ghidra::export::collect_static(&repo);
+    let facts = boot::registration::plan_facts();
+    crate::ghidra::export::add_plan(&mut k, &facts, &boot::registration::host_answers());
+    crate::ghidra::export::add_image(&mut k, &x, &analysis, &facts.replaced);
+    if !a.no_symbols {
+        let sdb = a.symbols_db.clone().unwrap_or_else(|| symbols::default_db_dir(&repo));
+        match symbols::identify(&x, &sdb) {
+            Ok(r) => crate::ghidra::export::add_libraries(&mut k, &r),
+            Err(e) => eprintln!("warning: library names skipped: {e} (scripts/setup-xbsymboldb.sh)"),
+        }
+    }
+    let consts = crate::ghidra::scan::scan_consts_in(&repo, "crates/rewrites/sim-bridge/src");
+    let overlay = build::overlay(&x, &k, &facts.replaced, &consts);
+    let mut m = build::from_analysis(&x, &analysis, &overlay);
+    m.meta.insert("image".into(), path.display().to_string());
+    m.write(&db)?;
+
+    let by = |s: Side| m.funcs.values().filter(|f| f.side == s).count();
+    println!(
+        "wrote {}: {} functions ({} lifted, {} rust, {} dropped), {} edges, {} indirect calls, {} access rows, {} regions, {} owners",
+        db.display(),
+        m.funcs.len(),
+        by(Side::Lifted),
+        by(Side::Rust),
+        by(Side::Dropped),
+        m.edges.len(),
+        m.indirect.len(),
+        m.accesses.len(),
+        m.regions.len(),
+        m.owners.len(),
+    );
+    Ok(())
+}

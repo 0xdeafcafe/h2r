@@ -17,6 +17,7 @@
 //! A conflict means two certain decodes disagree about a byte. Speculative
 //! candidates that would conflict are rejected and counted, not reported.
 
+pub mod access;
 pub mod cfg;
 pub mod compare;
 pub mod dispatch;

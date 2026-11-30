@@ -438,8 +438,14 @@ pub fn scan_structs(root: &Path) -> Vec<StructRow> {
 /// The address constants of `guest_layout` that point into the image, named
 /// with their module path.
 pub fn scan_consts(root: &Path) -> Vec<Const> {
+    scan_consts_in(root, "crates/hooking/guest-layout/src")
+}
+
+/// The `pub const NAME: u32 = 0x...` addresses of the image under `dir`
+/// (`h2 graph` reads the sim-bridge's store addresses this way too).
+pub fn scan_consts_in(root: &Path, dir: &str) -> Vec<Const> {
     let mut out = Vec::new();
-    for (p, rel) in files(root, "crates/hooking/guest-layout/src", "rs") {
+    for (p, rel) in files(root, dir, "rs") {
         if rel.contains("/tests") || rel.ends_with("tests.rs") || rel.ends_with("testing.rs") {
             continue;
         }
