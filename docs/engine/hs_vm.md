@@ -455,8 +455,19 @@ from another). Two evaluators that share a leaf (`custom_animation` and its
 loop) pass the leaf's constant stack words as parameters too, which tell them
 apart. The object, device, vehicle and unit leaves are a submodule of
 `leaves.rs`; a callee in them that is not ported is a `logging::gap!` naming
-it (`0xb8d30` marker lookups, `0x1101e0` animation start, the vehicle seat
-requests `0x2116f0` and `0xe6900`, `0x107980`, `0x1087c0`).
+it. `object_model_targets_destroyed` finds markers (`0xb8d30`: `0xb8ca0`,
+`0x10cf50`, `0x1d8f00`, the filter of `0x1d8f50`) and `device_group_set`
+sets the effect flag (`0xb58c0`). The gaps left:
+
+| Builtin | Callee not ported |
+|---|---|
+| `custom_animation`, `custom_animation_loop` | `0x1101e0` (the start: `0x11b710` stop, `0x1c6470` channel set, `0x1cb0d0`, `0x1cb490`, `0x1ccc50`, `0x114330`) |
+| `vehicle_load_magic`, `vehicle_unload` | the seat filter `0x2116f0`, `0xc8f60`, and the unit action requests `0xe6900`/`0xe68c0` (an indirect table at `0x4677c8`) |
+| `objects_can_see_object`, `objects_can_see_flag` | the marker frame of `0xb8d30` (`0x142a60` node matrices) and the angle test `0xcc2b0` |
+| `device_set_position_track` | `0x1420f0`, `0x1cbf50`, `0x1cbde0`, `0xb8bd0`, `0x142a60` |
+| `device_set_overlay_track` | `0x1087c0` (`0x1cb4c0`, `0x1dbc80`, `0x1c6470`) |
+| `device_group_set` | `0x107980` (the effect `0x176780` and sound `0x189060` creation) |
+| `cs_stop_custom_animation` | `0x11b710` |
 
 `camera_control` (`0x2a8970`, leaf `0x155a30`) and `camera_set` (`0x2a89b0`,
 leaf `0x16c2f0`) are ported leaves. `camera_control off` classifies each
