@@ -483,7 +483,7 @@ animation transition `0x10f430`, the attach flag `0xb9c60` (with `0xb9d20`),
 the seat request builders `0xd12b0`/`0xd1360`, the pending-bit clear
 `0xe69c0`, the action cancel `0xce040`, the seat event `0xa8b10` and the
 actor exit order `0x1bba20`; the teardown around them (the detach
-`0xb9a90`/`0xb9b90`, the touches `0xbef30`/`0xb8b70`, the animation state
+`0xb9a90`/`0xb9b90`, the prediction record `0xb8b70`'s body, the animation state
 machine `0x1cd070` and its calls, the lookups `0xcbd50`/`0xcdeb0`, the calls
 `0xe8720`, `0xee460`, `0xcc810`, `0xe0070`, `0xbd020`, `0x1bba70`,
 `0x1bbcc0`, `0xdb670`, `0xd1000`, `0x114240`, the event record `0xb5a70`,
