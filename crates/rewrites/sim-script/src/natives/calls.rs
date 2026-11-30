@@ -25,7 +25,7 @@ use super::{Body, Host, HostResult, NONE, Spec, VOID};
 use hs::vm::Cell;
 
 /// The tag instance table pointer: `+8` of a 16-byte entry is the tag's data.
-pub(super) const TAG_ENTRIES: u32 = 0x004e_3b44;
+pub(crate) const TAG_ENTRIES: u32 = 0x004e_3b44;
 /// The tag data's offset of the block `object_type_predict` hands the
 /// resource interpreter `0x16e5e0`.
 const PREDICTED_BLOCK: u32 = 0xb4;
