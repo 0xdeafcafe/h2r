@@ -2,8 +2,9 @@ import { describe, expect, test } from "bun:test";
 import * as THREE from "three";
 import { type Group, isShape, MAIN_MENU_SCENE, type Shape } from "../src/xdash/layout";
 import { createMaterials, pulse } from "../src/xdash/materials";
-import { ATTRACT, ITEMS, transformMatrix } from "../src/xdash/menu";
+import { ATTRACT, LAYOUTS, SLOTS, transformMatrix } from "../src/xdash/menu";
 import { partGeometry } from "../src/xdash/parts";
+import { HEADING_LETTERS } from "../src/xdash/text";
 
 /** Every shape in a group the retail menu draws, with its group's name. */
 function drawn(groups: Group[], hidden: Set<string>): { group: string; shape: Shape }[] {
@@ -84,10 +85,14 @@ describe("the main menu's transforms and script", () => {
     expect(p.z).toBeCloseTo(3);
   });
 
-  test("the four item menu: the script's indices, pin positions and ring turns", () => {
-    expect(ITEMS.map((i) => i.index)).toEqual([0, 1, 2, 4]);
-    expect(ITEMS.map((i) => i.turn)).toEqual([-0.25, 0, 0.25, 0.5]);
-    expect(ITEMS[1]!.at).toEqual([62.779999, 13.892, 102]);
+  test("the four and five item menus: the script's slots, pin positions and ring turns", () => {
+    expect(LAYOUTS[4].map((l) => l.slot)).toEqual([0, 1, 2, 4]);
+    expect(LAYOUTS[4].map((l) => l.turn)).toEqual([-0.25, 0, 0.25, 0.5]);
+    expect(LAYOUTS[4][1]!.at).toEqual([62.779999, 13.892, 102]);
+    expect(LAYOUTS[5].map((l) => l.slot)).toEqual([0, 1, 2, 3, 4]);
+    expect(LAYOUTS[5].map((l) => l.turn)).toEqual([-0.25, 0, 0.25, 0.5, 0.75]);
+    expect(LAYOUTS[5][4]!.at).toEqual([45.910098, -38.380612, 102]);
+    expect(SLOTS.map((s) => s.word)).toEqual(["MEMORY", "MUSIC", "XONLINE", "LAUNCHER", "SETTINGS"]);
   });
 
   test("the attract starts each group where MainMenuAttract puts it and takes two seconds", () => {
@@ -96,5 +101,13 @@ describe("the main menu's transforms and script", () => {
     expect(ATTRACT.from.Rotating_Large_X!.t).toEqual([-900, 500, 20]);
     expect(ATTRACT.from.ring!.t).toEqual([400, 0, -180]);
     expect(ATTRACT.from.main_pod!.t).toEqual([-400, 13.4, -300]);
+  });
+});
+
+describe("the type", () => {
+  test("the heading face has every letter the menus use", () => {
+    const words = [...SLOTS.map((s) => s.word), "XBOX LIVE", "A", "SIGN IN", "CREATE ACCOUNT", "GAMES", "ESCAPE", "FRIENDS", "MESSAGES"];
+    const missing = [...new Set(words.join("").replace(/ /g, ""))].filter((c) => !HEADING_LETTERS.includes(c));
+    expect(missing).toEqual([]);
   });
 });

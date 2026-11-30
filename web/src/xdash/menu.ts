@@ -13,23 +13,42 @@ import { createMaterials } from "./materials";
 import { partGeometry } from "./parts";
 import { TYPE_COLOURS, textMesh } from "./text";
 
-/** The four items, top to bottom: the script's index for each, where it
- * puts each one's ring pin for a four item menu, the turn of the ring
- * (radians) that selects it, and the names of its glowing selection orb,
- * bar and text materials. */
-export const ITEMS = [
-  { index: 0, pin: "Main_memory_ringpin_2", at: [56.830002, 33.290001, 102], turn: -0.25, glow: "game_select_pod_inner02", panel: "MemoryPanelMaterial", text: "MemoryTextMaterial" },
-  { index: 1, pin: "Main_memory_ringpin_3", at: [62.779999, 13.892, 102], turn: 0, glow: "game_select_pod_inner", panel: "MusicPanelMaterial", text: "MusicTextMaterial" },
-  { index: 2, pin: "Main_Online_ringpin", at: [62.779999, -6.092, 102], turn: 0.25, glow: "game_select_pod_inner04", panel: "OnlinePanelMaterial", text: "OnlineTextMaterial" },
-  { index: 4, pin: "Main_memory_ringpin_5", at: [57.43, -24.379999, 102], turn: 0.5, glow: "game_select_pod_inner05", panel: "SettingsPanelMaterial", text: "SettingsTextMaterial" },
+/** The scene's five item slots, top to bottom: each one's group, ring pin,
+ * glowing selection orb, bar and text materials, and the word the retail
+ * menu puts on it. */
+export const SLOTS = [
+  { group: "theMemoryItem", pin: "Main_memory_ringpin_2", glow: "game_select_pod_inner02", panel: "MemoryPanelMaterial", text: "MemoryTextMaterial", word: "MEMORY" },
+  { group: "theMusicItem", pin: "Main_memory_ringpin_3", glow: "game_select_pod_inner", panel: "MusicPanelMaterial", text: "MusicTextMaterial", word: "MUSIC" },
+  { group: "theOnlineItem", pin: "Main_Online_ringpin", glow: "game_select_pod_inner04", panel: "OnlinePanelMaterial", text: "OnlineTextMaterial", word: "XONLINE" },
+  { group: "theLauncherItem", pin: "Main_memory_ringpin_4", glow: "game_select_pod_inner03", panel: "LauncherPanelMaterial", text: "LauncherTextMaterial", word: "LAUNCHER" },
+  { group: "theSettingsItem", pin: "Main_memory_ringpin_5", glow: "game_select_pod_inner05", panel: "SettingsPanelMaterial", text: "SettingsTextMaterial", word: "SETTINGS" },
 ] as const;
 
-/** The item groups the script turns about their own y with the ring. */
-const ITEM_GROUPS = ["theMemoryItem", "theMusicItem", "theOnlineItem", "theSettingsItem"];
+/** The retail script's layouts (the main menu's onLoad and its
+ * Update4/5ButtonMainMenu), by item count: which slots show, where each
+ * one's ring pin goes, and the ring's turn (radians) that selects it. */
+export const LAYOUTS: Record<4 | 5, { slot: number; at: V3; turn: number }[]> = {
+  4: [
+    { slot: 0, at: [56.830002, 33.290001, 102], turn: -0.25 },
+    { slot: 1, at: [62.779999, 13.892, 102], turn: 0 },
+    { slot: 2, at: [62.779999, -6.092, 102], turn: 0.25 },
+    { slot: 4, at: [57.43, -24.379999, 102], turn: 0.5 },
+  ],
+  5: [
+    { slot: 0, at: [56.830002, 33.3, 102], turn: -0.25 },
+    { slot: 1, at: [62.779999, 13.3, 102], turn: 0 },
+    { slot: 2, at: [63.779999, -5.7, 102], turn: 0.25 },
+    { slot: 3, at: [58.43, -23.7, 102], turn: 0.5 },
+    { slot: 4, at: [45.910098, -38.380612, 102], turn: 0.75 },
+  ],
+};
 
-/** What the retail script hides: the fifth item, the orb's cell form and the
- * arms it only shows with that form. */
-const HIDDEN = new Set(["Main_memory_ringpin_4", "Main_pod_backing02", "game_arm01", "game_arm02", "game_arm03", "game_arm04", "game_arm05"]);
+/** The retail four item menu's words. */
+export const RETAIL_WORDS = ["MEMORY", "MUSIC", "XONLINE", "SETTINGS"];
+
+/** What the retail script hides whatever the layout: the orb's cell form
+ * and the arms it only shows with that form. */
+const HIDDEN = new Set(["Main_pod_backing02", "game_arm01", "game_arm02", "game_arm03", "game_arm04", "game_arm05"]);
 
 /** Each transform's fade (seconds) from the scene file: how long a move the
  * script asks of it takes. */
@@ -116,6 +135,10 @@ export interface MainMenu {
   readonly ready: boolean;
   /** Up (-1) or down (+1) the list, as the pad's up and down do. */
   move(now: number, by: -1 | 1): boolean;
+  /** Select item `i` (0 at the top), turning straight to it. */
+  select(now: number, i: number): void;
+  /** Each item's bar meshes, top to bottom (for pointing at them). */
+  bars(): THREE.Mesh[][];
   /** The A button: flashes the select pod. */
   press(now: number): void;
   /** Fly the menu in, as it does after boot. */
@@ -123,13 +146,22 @@ export interface MainMenu {
   advance(now: number): void;
 }
 
-export function createMainMenu(firstOrder: number, initial = 1): MainMenu {
+/** The menu: its words top to bottom (four or five, in a layout of the
+ * retail script's), the first renderOrder to use, and the item selected at
+ * the start. */
+export function createMainMenu(firstOrder: number, words: readonly string[] = RETAIL_WORDS, initial = 1): MainMenu {
+  const count = words.length === 5 ? 5 : 4;
+  if (words.length !== count) throw new Error(`the main menu takes 4 or 5 items, not ${words.length}`);
+  const layout = LAYOUTS[count].map((l, i) => ({ ...l, ...SLOTS[l.slot]!, word: words[i]! }));
+  const used = new Set(layout.map((l) => l.slot));
+  const hidden = new Set([...HIDDEN, ...SLOTS.filter((_, i) => !used.has(i)).map((s) => s.pin)]);
+  const wordOf = new Map(layout.map((l) => [l.text as string, l.word]));
   const materials = createMaterials();
   const named = new Map<string, THREE.Object3D>();
   const xforms = new Map<string, Xform>();
   const panels = new Map<string, THREE.Mesh[]>();
   const texts = new Map<string, THREE.Mesh[]>();
-  const at = new Map<string, V3>(ITEMS.map((item) => [item.pin, item.at]));
+  const at = new Map<string, V3>(layout.map((l) => [l.pin as string, l.at]));
   let order = firstOrder;
 
   const keep = (into: Map<string, THREE.Mesh[]>, key: string, mesh: THREE.Mesh) => {
@@ -139,7 +171,7 @@ export function createMainMenu(firstOrder: number, initial = 1): MainMenu {
   };
 
   const build = (g: Group): THREE.Object3D | null => {
-    if (g.hidden || (g.name && HIDDEN.has(g.name))) return null;
+    if (g.hidden || (g.name && hidden.has(g.name))) return null;
     const o = new THREE.Group();
     o.matrixAutoUpdate = false;
     const pin = g.name ? at.get(g.name) : undefined;
@@ -159,7 +191,8 @@ export function createMainMenu(firstOrder: number, initial = 1): MainMenu {
     for (const k of g.kids ?? []) {
       if (isShape(k) && k.geo.startsWith("text:")) {
         // "text:<font>:<key>"; the A in the select pod is centred.
-        const [, font, key] = k.geo.split(":") as [string, string, string];
+        const [, font, fileKey] = k.geo.split(":") as [string, string, string];
+        const key = (k.matDef && wordOf.get(k.matDef)) ?? fileKey;
         const mesh = textMesh(font.toLowerCase() === "body" ? "body" : "heading", key, k.mat, key === "A" ? "middle" : "begin");
         if (!mesh) continue;
         mesh.renderOrder = order++;
@@ -193,10 +226,10 @@ export function createMainMenu(firstOrder: number, initial = 1): MainMenu {
   let attracting: number | null = null;
   const x = (name: string) => xforms.get(name);
 
-  // The script's Update4ButtonMainMenu.
+  // The script's Update4ButtonMainMenu and Update5ButtonMainMenu.
   const update = (now: number) => {
-    const item = ITEMS[selected]!;
-    ITEMS.forEach((it, i) => {
+    const item = layout[selected]!;
+    layout.forEach((it, i) => {
       const on = i === selected;
       const glow = named.get(it.glow);
       if (glow) glow.visible = on;
@@ -209,7 +242,7 @@ export function createMainMenu(firstOrder: number, initial = 1): MainMenu {
     });
     x("Rotating_Large_X")?.setRotation(now, [0, 0, 1, item.turn]);
     x("theMenuItems")?.setRotation(now, [0, 0, 1, item.turn]);
-    for (const name of ITEM_GROUPS) x(name)?.setRotation(now, [0, 1, 0, item.turn]);
+    for (const it of layout) x(it.group)?.setRotation(now, [0, 1, 0, item.turn]);
   };
   update(0);
   for (const xf of xforms.values()) xf.advance(1);
@@ -222,11 +255,17 @@ export function createMainMenu(firstOrder: number, initial = 1): MainMenu {
     move(now, by) {
       if (attracting !== null) return false;
       const next = selected + by;
-      if (next < 0 || next >= ITEMS.length) return false;
+      if (next < 0 || next >= layout.length) return false;
       selected = next;
       update(now);
       return true;
     },
+    select(now, i) {
+      if (attracting !== null || i === selected || i < 0 || i >= layout.length) return;
+      selected = i;
+      update(now);
+    },
+    bars: () => layout.map((it) => panels.get(it.panel) ?? []),
     press(now) {
       if (attracting === null) materials.flash(now);
     },

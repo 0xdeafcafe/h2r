@@ -15,8 +15,9 @@ was set by eye to match a capture says so where it is set.
 
 ## How it works
 
-`createXdash` builds one scene and draws it each frame into a target that
-`post.ts` presents. The camera is the main menu's viewpoint (position,
+`createXdashScene` builds the scene and camera. `createXdash` draws them
+each frame straight to a canvas of its own, and the room's TV draws them
+into its own target. The camera is the main menu's viewpoint (position,
 axis-angle orientation, a vertical field of view of 1.3 radians) with a
 projection whose aspect is fixed at 1.5 whatever the canvas's shape, near
 0.1 and far 1000, as the original's is. Its drift turns it at most 1° in
@@ -126,9 +127,10 @@ and slerping at a constant rate from where it is.
 `attract` is the script's `MainMenuAttract`. The level starts turned
 (axis (−1, −5.1, 0), π) and 400 back. The large X starts at
 (−900, 500, 20), the ring at (400, 0, −180) and the orb's pod at
-(−400, 13.4, −300). Over 2 s all of them move to their places. The
-A/SELECT pod stays hidden and input stays closed until the level stops.
-`press` lights the select pod's glow.
+(−400, 13.4, −300). Over 2 s all of them move to their places.
+
+The A/SELECT pod stays hidden and input stays closed until the level
+stops. `press` lights the select pod's glow.
 
 ### The type
 
@@ -153,10 +155,14 @@ Text nodes don't give them.
 
 ### The frame
 
-`post.ts`. The scene is drawn into a multisampled half-float target, then
-onto the canvas through the display's response. Against the captures the
-falloff colours land as they are (gamma 1); the pass is there for the
-frame's fade.
+`createXdash` draws straight to its canvas: an 8-bit, multisampled context
+with no depth or stencil buffer, as nothing writes depth. Against the
+captures the colours land as the shaders write them, so there is no
+display pass.
+
+The pixel ratio starts at the device's, at most 2 (`RATIO`). It steps down by 0.25, to no lower than 1, when over a quarter of 60 frames
+take longer than 18 ms. That covers a big screen or a slow GPU. It doesn't
+step back up in the same session.
 
 ## Interfaces
 

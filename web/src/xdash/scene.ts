@@ -3,21 +3,36 @@
 // every mesh and shader is this project's own.
 
 import * as THREE from "three";
-import { createPost } from "./post";
 import { createMainMenu } from "./menu";
 import { createWall } from "./wall";
 
-export interface Xdash {
-  render(seconds: number): void;
+/** The dashboard as a scene and camera, for a renderer of the caller's
+ * (the room's TV draws it into its own target). */
+export interface XdashScene {
+  readonly camera: THREE.PerspectiveCamera;
+  readonly scene: THREE.Scene;
+  /** Run the scene to the clock (seconds): sway, pulses, moves, drift. */
+  update(seconds: number): void;
+  /** The main menu's words, top to bottom (4 or 5); rebuilds the menu. */
+  setItems(words: readonly string[]): void;
+  /** The selected item, 0 at the top. */
+  readonly selected: number;
   /** Up (-1) or down (+1) the main menu; false when it can't move. */
   move(by: -1 | 1): boolean;
+  /** Select item `i`, 0 at the top. */
+  select(i: number): void;
+  /** Each item's bar on the picture, as boxes from 0 to 1 (y down). */
+  bars(): { x0: number; y0: number; x1: number; y1: number }[];
   /** The A button on the main menu. */
   press(): void;
   /** Fly the main menu in, as after boot. */
   attract(): void;
+}
+
+/** The dashboard on a canvas of its own. */
+export interface Xdash extends XdashScene {
+  render(seconds: number): void;
   resize(width: number, height: number): void;
-  readonly camera: THREE.PerspectiveCamera;
-  readonly scene: THREE.Scene;
   dispose(): void;
 }
 
@@ -43,6 +58,15 @@ export const WOBBLE = 1;
 /** The projection's aspect: the dashboard fixes it at 1.5 whatever the
  * screen's shape (Theseus, SceneGroups.md). */
 export const ASPECT = 1.5;
+/** The canvas's pixel ratio: at most `max`, stepping down by `step` to no
+ * lower than `min` when more than a quarter of `window` frames take longer
+ * than `longFrame` ms. */
+export const RATIO = { max: 2, min: 1, step: 0.25, window: 60, longFrame: 18 };
+
+/** The aspect in the dashboard's widescreen mode, for a wide picture. */
+export const ASPECT_WIDE = 1.875;
+/** The picture's shape (width / height) from which the widescreen aspect is used. */
+export const WIDE_FROM = 1.6;
 
 export function pose(camera: THREE.PerspectiveCamera, at: Viewpoint, into: THREE.Quaternion): void {
   camera.position.set(...at.position);
@@ -52,10 +76,7 @@ export function pose(camera: THREE.PerspectiveCamera, at: Viewpoint, into: THREE
   camera.updateProjectionMatrix();
 }
 
-export function createXdash(canvas: HTMLCanvasElement): Xdash {
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-  renderer.setClearColor(0x000000);
+export function createXdashScene(words?: readonly string[]): XdashScene {
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(60, ASPECT, 0.1, 1000);
   const rest = new THREE.Quaternion();
@@ -64,17 +85,52 @@ export function createXdash(canvas: HTMLCanvasElement): Xdash {
   const wobble = new THREE.Quaternion();
   const wall = createWall();
   scene.add(wall.group);
-  const menu = createMainMenu(2);
+  let menu = createMainMenu(2, words);
   scene.add(menu.group);
-  const post = createPost();
   let now = 0;
   return {
     camera,
     scene,
+    get selected() { return menu.selected; },
+    setItems(next) {
+      const keep = Math.min(menu.selected, next.length - 1);
+      scene.remove(menu.group);
+      // The menu's own materials and its words' quads and textures; the
+      // parts' geometry is shared and cached (parts.ts).
+      menu.group.traverse((o) => {
+        if (!(o instanceof THREE.Mesh)) return;
+        const m = o.material as THREE.ShaderMaterial;
+        (m.uniforms?.map?.value as THREE.Texture | undefined)?.dispose();
+        m.dispose();
+        if (o.geometry instanceof THREE.PlaneGeometry) o.geometry.dispose();
+      });
+      menu = createMainMenu(2, next, keep);
+      scene.add(menu.group);
+    },
     move: (by) => menu.move(now, by),
+    select: (i) => menu.select(now, i),
+    bars() {
+      scene.updateMatrixWorld();
+      camera.updateMatrixWorld();
+      const box = new THREE.Box3(), p = new THREE.Vector3();
+      return menu.bars().map((meshes) => {
+        const out = { x0: 1, y0: 1, x1: 0, y1: 0 };
+        for (const m of meshes) {
+          m.geometry.computeBoundingBox();
+          box.copy(m.geometry.boundingBox!).applyMatrix4(m.matrixWorld);
+          for (let c = 0; c < 8; c++) {
+            p.set(c & 1 ? box.max.x : box.min.x, c & 2 ? box.max.y : box.min.y, c & 4 ? box.max.z : box.min.z).project(camera);
+            const x = (p.x + 1) / 2, y = (1 - p.y) / 2;
+            out.x0 = Math.min(out.x0, x); out.x1 = Math.max(out.x1, x);
+            out.y0 = Math.min(out.y0, y); out.y1 = Math.max(out.y1, y);
+          }
+        }
+        return out;
+      });
+    },
     press: () => menu.press(now),
     attract: () => menu.attract(now),
-    render(seconds) {
+    update(seconds) {
       now = seconds;
       wall.advance(seconds);
       menu.advance(seconds);
@@ -82,16 +138,59 @@ export function createXdash(canvas: HTMLCanvasElement): Xdash {
       const deg = THREE.MathUtils.degToRad(WOBBLE);
       drift.set(Math.sin(t * Math.PI) * deg, Math.sin((t * Math.PI) / 2) * deg, 0, "YXZ");
       camera.quaternion.copy(rest).multiply(wobble.setFromEuler(drift));
-      renderer.setRenderTarget(post.target);
-      renderer.clear();
-      renderer.render(scene, camera);
-      post.present(renderer);
+    },
+  };
+}
+
+export function createXdash(canvas: HTMLCanvasElement, words?: readonly string[]): Xdash {
+  // Straight to the canvas (docs/live/web/xdash.md, "The frame"): nothing
+  // writes depth, so the context has none.
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, depth: false, stencil: false, powerPreference: "high-performance" });
+  renderer.setClearColor(0x000000);
+  const x = createXdashScene(words);
+  // The pixel ratio steps down while frames run long (a big screen, a slow
+  // GPU), and no lower than RATIO.min; it never steps back up in a session.
+  let ratio = Math.min(devicePixelRatio, RATIO.max);
+  renderer.setPixelRatio(ratio);
+  let size: [number, number] = [1, 1];
+  let lastFrame = 0, slow = 0, frames = 0;
+  const governor = () => {
+    const t = performance.now();
+    const dt = t - lastFrame;
+    lastFrame = t;
+    if (dt > 100) return; // a hidden tab or a stall, not the GPU
+    frames++;
+    if (dt > RATIO.longFrame) slow++;
+    if (frames < RATIO.window) return;
+    if (slow > RATIO.window / 4 && ratio > RATIO.min) {
+      ratio = Math.max(RATIO.min, ratio - RATIO.step);
+      renderer.setPixelRatio(ratio);
+      renderer.setSize(size[0], size[1], false);
+    }
+    frames = slow = 0;
+  };
+  return {
+    get camera() { return x.camera; },
+    get scene() { return x.scene; },
+    get selected() { return x.selected; },
+    setItems: (w) => x.setItems(w),
+    move: (by) => x.move(by),
+    select: (i) => x.select(i),
+    bars: () => x.bars(),
+    press: () => x.press(),
+    attract: () => x.attract(),
+    update: (s) => x.update(s),
+    render(seconds) {
+      governor();
+      x.update(seconds);
+      renderer.render(x.scene, x.camera);
     },
     resize(w, h) {
+      size = [w, h];
       renderer.setSize(w, h, false);
-      const size = renderer.getDrawingBufferSize(new THREE.Vector2());
-      post.resize(size.x, size.y);
+      x.camera.aspect = w / h >= WIDE_FROM ? ASPECT_WIDE : ASPECT;
+      x.camera.updateProjectionMatrix();
     },
-    dispose() { post.dispose(); renderer.dispose(); },
+    dispose() { renderer.dispose(); },
   };
 }
