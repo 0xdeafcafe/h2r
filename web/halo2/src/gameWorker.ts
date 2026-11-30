@@ -14,6 +14,7 @@
 
 import { cachedLift, entryName, opfsStore } from "./liftCache";
 import { functionImports, functionTable, outcomeName, runnable, type GameReply, type GameRequest } from "./liftedRun";
+import type { FrameInput } from "./pageInput";
 
 interface Runtime {
   memory: WebAssembly.Memory;
@@ -44,6 +45,12 @@ interface Runtime {
   h2rt_saves(): number;
   /** Feature `services`: pads in, audio time up to the kernel's, after each step. */
   h2rt_service?(): number;
+  /** Feature `services`: the page's input for the next service (src/services.rs). */
+  h2rt_pad?(port: number, connected: number, buttons: number, analogLo: number, analogHi: number, left: number, right: number): number;
+  h2rt_key?(code: number, len: number, down: number): number;
+  h2rt_mouse_button?(button: number, down: number): number;
+  h2rt_mouse_motion?(dx: number, dy: number): number;
+  h2rt_input_release?(): number;
 }
 
 /** The runtime's wasm-bindgen glue (`--target web`, scripts/game-web.sh). */
@@ -78,6 +85,10 @@ let started = false;
 /** The canvas's size the page last sent, and the size the runtime has. */
 let size = { width: 1, height: 1 };
 let sized = "";
+/** The page's input since the last step (./pageInput.ts): the pads as last
+ * posted, the events and motion summed until the runtime takes them. */
+const input = { pads: null as FrameInput["pads"] | null, events: [] as FrameInput["events"], dx: 0, dy: 0, released: false };
+const encoder = new TextEncoder();
 
 const post = (r: GameReply) => self.postMessage(r);
 const log = (text: string) => post({ kind: "log", text });
@@ -265,6 +276,7 @@ async function start(q: Extract<GameRequest, { op: "start" }>) {
         sized = `${size.width}x${size.height}`;
         glue.h2rt_resize(size.width, size.height);
       }
+      give(m);
       code = m.h2rt_step();
       m.h2rt_service?.();
     } catch (e) {
@@ -287,10 +299,68 @@ async function start(q: Extract<GameRequest, { op: "start" }>) {
   nextFrame(run);
 }
 
+/** Steps a press is held at least: the game reads A, B, X and Y as
+ * pressure over more than one poll, and a tap can come and go between two
+ * steps. Three steps is 50 ms at 60 Hz, under a typed key's hold. */
+const MIN_HOLD = 3;
+/** The step each held key or button went down at (`k<code>`, `b<button>`). */
+const downAt = new Map<string, number>();
+let given = 0;
+
+/** The page's input to the runtime, in the order it came: events, then
+ * the look, then a release if focus went, then each port's pad. A release
+ * before its press has been held `MIN_HOLD` steps waits, with what follows
+ * it, so a quick tap still reaches the game as a press. */
+function give(m: Runtime) {
+  if (!m.h2rt_pad) return;
+  given++;
+  const id = (e: FrameInput["events"][number]) => (e.kind === "key" ? `k${e.code}` : `b${e.button}`);
+  let n = 0;
+  for (; n < input.events.length; n++) {
+    const e = input.events[n]!;
+    if (e.down) downAt.set(id(e), given);
+    else {
+      const at = downAt.get(id(e));
+      if (at !== undefined && given - at < MIN_HOLD) break;
+      downAt.delete(id(e));
+    }
+  }
+  const now = input.events.slice(0, n);
+  input.events = input.events.slice(n);
+  for (const e of now) {
+    if (e.kind === "button") m.h2rt_mouse_button?.(e.button, e.down ? 1 : 0);
+    else {
+      const bytes = encoder.encode(e.code);
+      const ptr = m.h2rt_alloc(bytes.length);
+      new Uint8Array(m.memory.buffer, ptr >>> 0, bytes.length).set(bytes);
+      m.h2rt_key?.(ptr, bytes.length, e.down ? 1 : 0);
+      m.h2rt_free(ptr, bytes.length);
+    }
+  }
+  if (input.dx || input.dy) m.h2rt_mouse_motion?.(input.dx, input.dy);
+  input.dx = input.dy = 0;
+  if (input.released && !input.events.length) {
+    m.h2rt_input_release?.();
+    input.released = false;
+  }
+  input.pads?.forEach((p, port) => {
+    if (p) m.h2rt_pad!(port, 1, p[0], p[1], p[2], p[3], p[4]);
+    else m.h2rt_pad!(port, 0, 0, 0, 0, 0, 0);
+  });
+}
+
 self.onmessage = (ev: MessageEvent<GameRequest>) => {
   const q = ev.data;
   if (q.op === "size") {
     size = { width: q.width, height: q.height };
+    return;
+  }
+  if (q.op === "input") {
+    input.pads = q.pads;
+    input.events.push(...q.events);
+    input.dx += q.dx;
+    input.dy += q.dy;
+    input.released ||= q.released;
     return;
   }
   if (started) return;

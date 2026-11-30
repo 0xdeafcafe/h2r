@@ -4,6 +4,7 @@
 // reads. Pure, so test/liftedRun.test.ts covers it without a browser.
 
 import type { Opened } from "./disc";
+import type { FrameInput } from "./pageInput";
 
 /** What scripts/game-web.sh builds into web/halo2/public/game/: the web runtime's wasm-bindgen glue
  * (`--target web`, a static asset the worker imports), its module (a blob on live.forbes.red,
@@ -39,7 +40,9 @@ export type GameRequest =
       width: number;
       height: number;
     }
-  | { op: "size"; width: number; height: number };
+  | { op: "size"; width: number; height: number }
+  /** Once a frame: the pads, keys, mouse buttons and look (./pageInput.ts). */
+  | ({ op: "input" } & FrameInput);
 
 /** `?nocache` on the page's address: lift again rather than take the module this browser kept. */
 export function liftCacheWanted(search: string): boolean {
