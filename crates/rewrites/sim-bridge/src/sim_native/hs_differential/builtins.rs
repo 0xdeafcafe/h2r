@@ -71,7 +71,10 @@ const PHYSICS_BLOCK: u32 = WORLD + 0xbc40;
 const KILL_SET: u32 = WORLD + 0xbc80;
 const CS_POOL: u32 = WORLD + 0xbcc0;
 const CS_DATA: u32 = WORLD + 0xbd40;
-const BLOCK_POINTERS: [(u32, u32); 17] = [
+/// The render state record (`[0x0050934c]`), in the room before the bodies.
+const RENDER_BLOCK: u32 = WORLD + 0xbfc0;
+const BLOCK_POINTERS: [(u32, u32); 18] = [
+    (0x0050_934c, RENDER_BLOCK),
     (0x0051_e9c0, HUD_BLOCK),
     (0x0051_0c50, CINEMATIC_BLOCK),
     (0x0051_0c6c, CLOCK_BLOCK),
@@ -128,6 +131,7 @@ fn blocks(m: &mut Shim<'_>) {
         (PHYSICS_BLOCK, 0x20),
         (KILL_SET, 0x20),
         (CS_DATA, 0x27c),
+        (RENDER_BLOCK, 4),
     ] {
         for i in 0..len {
             m.set_u8(at + i, (i as u8).wrapping_mul(7).wrapping_add(3) & 0x7f).unwrap();
@@ -740,6 +744,16 @@ fn ported_cases(w: &World, game: (u32, u16, u8, u16), cases: &mut Vec<Case>) {
         for evaluate in [0x002a_c620, 0x002a_9810, 0x002a_4dc0] {
             add(evaluate, &[on], none(), game);
         }
+    }
+
+    // The cinematic entry and exit: the projectile sweep skipped (state 4)
+    // and run over a world with no projectile, the camera settings present
+    // and absent.
+    for state in [4u8, 0] {
+        add(0x002a_9740, &[], vec![(GAME + 0xc, vec![state])], game);
+    }
+    for settings in [SETTINGS_BLOCK, 0] {
+        add(0x002a_9760, &[], vec![word(0x0050_93e0, settings)], game);
     }
 
     // The command script flags, with a script current and none.
