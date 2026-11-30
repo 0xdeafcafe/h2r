@@ -7573,6 +7573,75 @@ fn lb_lifted(code: &mut lifted::Original, mem: &mut FlatMemory, mut script: LbSc
     loop {
         let stop = |c: &Cpu| c.eip == EXIT || stubs.iter().any(|s| s.0 == c.eip);
         lifted::code::run_until(code, &mut cpu, mem, 5_000_000, stop).unwrap_or_else(|e| panic!("the lifted level body: {e}"));
+        if cpu.eip == EXIT {
+            return log;
+        }
+        let &(target, callee) = stubs.iter().find(|s| s.0 == cpu.eip).unwrap();
+        let sp = cpu.gpr[4];
+        let args: Vec<u32> = (0..lb_args(callee)).map(|i| sh_word(&mem.bytes, sp + 4 + 4 * i)).collect();
+        let (eax, ecx, esi) = (cpu.gpr[0], cpu.gpr[1], cpu.gpr[6]);
+        log.push(lb_log(callee, target, ecx, eax, esi, &args, &mem.bytes));
+        cpu.gpr[0] = script.reply(callee, ecx, eax, &args, &mut mem.bytes);
+        cpu.eip = sh_word(&mem.bytes, sp);
+        cpu.gpr[4] = sp + 4 + callee.pop();
+    }
+}
+
+fn lb_model(bytes: Vec<u8>, mut script: LbScript) -> (Vec<LbCall>, Vec<u8>) {
+    let mut port = guest_layout::FlatMemory { base: 0, bytes };
+    let (mut body, mut eax, mut log) = (LevelBody::new(SH_BLOCK), 0, Vec::new());
+    loop {
+        match body.advance(&mut port, eax).unwrap_or_else(|f| panic!("the model's level body: {f:?}")) {
+            LevelNext::Done => return (log, port.bytes),
+            LevelNext::Call(call) => {
+                log.push(lb_log(call.callee, call.target, call.ecx, call.eax, call.esi, &call.args, &port.bytes));
+                eax = script.reply(call.callee, call.ecx, call.eax, &call.args, &mut port.bytes);
+            }
+        }
+    }
+}
+
+/// The level body on seeded worlds: the lifted `0x1c2910` (with `0x1e95d0`, `0x1e9650`,
+/// `0x1edc10`, `0x1c3b70` and `0x1c3b20` running for real, the shape constructors, the
+/// body's, the profiler's copy and hooks, the allocator and the destructors stubbed) and the
+/// model make the same calls in the same order and leave the same RAM outside the dead stack.
+#[test]
+fn havok_level_body_matches_lifted() {
+    let Some((image, base)) = ram() else { return };
+    let mut code = image.original();
+    for entry in [level::ENTRY, 0x001c_3b70, 0x001c_3b20, 0x001e_dc10, 0x001e_95d0, 0x001e_9650] {
+        code.prime(entry);
+    }
+    let (mut accepted, mut filled, mut freed, mut dropped, mut hooked, mut shaped) = (0, 0, 0, 0, 0, 0);
+    for seed in 0..512u64 {
+        let mut r = Rng(0x001c_2910_0000 + seed);
+        let mut mem = base.clone();
+        lb_world(&mut r, &mut mem);
+        let script = LbScript::new(&mut r);
+        let why = format!("seed {seed}");
+
+        let (model_log, mut model_bytes) = lb_model(mem.bytes.clone(), script.clone());
+        let lifted_log = lb_lifted(&mut code, &mut mem, script);
+        assert_eq!(model_log, lifted_log, "{why}: the calls, in order");
+        let dead = (STACK - 0x1000) as usize..(STACK + 0x10) as usize;
+        model_bytes[dead.clone()].fill(0);
+        mem.bytes[dead].fill(0);
+        let at = mem.bytes.iter().zip(&model_bytes).position(|(a, b)| a != b);
+        assert_eq!(at, None, "{why}: first different byte outside the dead stack");
+
+        let count = |callee: LbCallee| lifted_log.iter().filter(|c| c.callee == callee as u8).count();
+        accepted += count(LbCallee::Accept);
+        freed += count(LbCallee::Free);
+        dropped += count(LbCallee::Dtor);
+        hooked += count(LbCallee::Hook);
+        shaped += count(LbCallee::ShapeCtor);
+        filled += (0..2000u32).filter(|k| !matches!(sh_word(&mem.bytes, LB_TABLE + 4 * k), u32::MAX | 0x5a5a_5a5a)).count();
+        assert_eq!(count(LbCallee::Strcpy), 1, "{why}: the section name is copied once");
+    }
+    assert!(accepted > 128 && filled > 128 && freed > 64, "{accepted} accepts, {filled} table entries, {freed} frees");
+    assert!(dropped > 64 && hooked > 128 && shaped > 512, "{dropped} destructors, {hooked} hooks, {shaped} shape constructions");
+}
+
 // ---- the world builder `0x001c2d40` (docs/engine/world-teardown.md, lane T7) ----
 // (`engine::havok_world_build`)
 
@@ -7788,10 +7857,6 @@ fn wb_lifted(code: &mut lifted::Original, mem: &mut FlatMemory, mut script: WbSc
         }
         let &(target, callee) = stubs.iter().find(|s| s.0 == cpu.eip).unwrap();
         let sp = cpu.gpr[4];
-        let args: Vec<u32> = (0..lb_args(callee)).map(|i| sh_word(&mem.bytes, sp + 4 + 4 * i)).collect();
-        let (eax, ecx, esi) = (cpu.gpr[0], cpu.gpr[1], cpu.gpr[6]);
-        log.push(lb_log(callee, target, ecx, eax, esi, &args, &mem.bytes));
-        cpu.gpr[0] = script.reply(callee, ecx, eax, &args, &mut mem.bytes);
         let args: Vec<u32> = (0..wb_args(callee) as u32).map(|i| sh_word(&mem.bytes, sp + 4 + 4 * i)).collect();
         let ecx = cpu.gpr[1];
         log.push(wb_log(callee, target, ecx, args.clone(), &mem.bytes));
@@ -7803,41 +7868,6 @@ fn wb_lifted(code: &mut lifted::Original, mem: &mut FlatMemory, mut script: WbSc
     }
 }
 
-fn lb_model(bytes: Vec<u8>, mut script: LbScript) -> (Vec<LbCall>, Vec<u8>) {
-    let mut port = guest_layout::FlatMemory { base: 0, bytes };
-    let (mut body, mut eax, mut log) = (LevelBody::new(SH_BLOCK), 0, Vec::new());
-    loop {
-        match body.advance(&mut port, eax).unwrap_or_else(|f| panic!("the model's level body: {f:?}")) {
-            LevelNext::Done => return (log, port.bytes),
-            LevelNext::Call(call) => {
-                log.push(lb_log(call.callee, call.target, call.ecx, call.eax, call.esi, &call.args, &port.bytes));
-                eax = script.reply(call.callee, call.ecx, call.eax, &call.args, &mut port.bytes);
-            }
-        }
-    }
-}
-
-/// The level body on seeded worlds: the lifted `0x1c2910` (with `0x1e95d0`, `0x1e9650`,
-/// `0x1edc10`, `0x1c3b70` and `0x1c3b20` running for real, the shape constructors, the
-/// body's, the profiler's copy and hooks, the allocator and the destructors stubbed) and the
-/// model make the same calls in the same order and leave the same RAM outside the dead stack.
-#[test]
-fn havok_level_body_matches_lifted() {
-    let Some((image, base)) = ram() else { return };
-    let mut code = image.original();
-    for entry in [level::ENTRY, 0x001c_3b70, 0x001c_3b20, 0x001e_dc10, 0x001e_95d0, 0x001e_9650] {
-        code.prime(entry);
-    }
-    let (mut accepted, mut filled, mut freed, mut dropped, mut hooked, mut shaped) = (0, 0, 0, 0, 0, 0);
-    for seed in 0..512u64 {
-        let mut r = Rng(0x001c_2910_0000 + seed);
-        let mut mem = base.clone();
-        lb_world(&mut r, &mut mem);
-        let script = LbScript::new(&mut r);
-        let why = format!("seed {seed}");
-
-        let (model_log, mut model_bytes) = lb_model(mem.bytes.clone(), script.clone());
-        let lifted_log = lb_lifted(&mut code, &mut mem, script);
 fn wb_model(bytes: Vec<u8>, mut script: WbScript) -> (Vec<WbCall>, Vec<u8>) {
     let mut port = guest_layout::FlatMemory { base: 0, bytes };
     let (mut build, mut eax, mut log) = (WbBuild::new(STACK), 0, Vec::new());
@@ -7883,18 +7913,6 @@ fn havok_world_build_matches_lifted() {
         mem.bytes[dead].fill(0);
         let at = mem.bytes.iter().zip(&model_bytes).position(|(a, b)| a != b);
         assert_eq!(at, None, "{why}: first different byte outside the dead stack");
-
-        let count = |callee: LbCallee| lifted_log.iter().filter(|c| c.callee == callee as u8).count();
-        accepted += count(LbCallee::Accept);
-        freed += count(LbCallee::Free);
-        dropped += count(LbCallee::Dtor);
-        hooked += count(LbCallee::Hook);
-        shaped += count(LbCallee::ShapeCtor);
-        filled += (0..2000u32).filter(|k| !matches!(sh_word(&mem.bytes, LB_TABLE + 4 * k), u32::MAX | 0x5a5a_5a5a)).count();
-        assert_eq!(count(LbCallee::Strcpy), 1, "{why}: the section name is copied once");
-    }
-    assert!(accepted > 128 && filled > 128 && freed > 64, "{accepted} accepts, {filled} table entries, {freed} frees");
-    assert!(dropped > 64 && hooked > 128 && shaped > 512, "{dropped} destructors, {hooked} hooks, {shaped} shape constructions");
         for call in &lifted_log {
             *seen.entry(format!("{:?}", call.callee)).or_default() += 1;
         }
