@@ -12,7 +12,7 @@
 import { useNavigate } from "@solidjs/router";
 import { For, Show, createEffect, createSignal, getOwner, on, onCleanup, onMount, runWithOwner, type Accessor } from "solid-js";
 import { STUDIO_PAGE, roomPath, type RoomAt, type RoomRoot } from "../routes";
-import { roomShown, takeThroughTv } from "../RoomDoor";
+import { roomShown, takePlay, takeThroughTv } from "../RoomDoor";
 import { keptMenu, menuFor, menuWords } from "../dash/menu";
 import { identity } from "../state/identity";
 import type { Room, ScreenRect } from "./room";
@@ -35,6 +35,8 @@ import { deviceOf, firstDevice, prompt, type Device } from "./pageInput";
 type Item = { label: string; hint: string; disabled?: boolean; go: () => void };
 
 const REPO = "https://github.com/0xdeafcafe/h2r";
+/** Seconds after the room opens from the orb before the remembered disc goes in: the camera is out of the TV. */
+const OUT_OF_TV_PLAY = 1.5;
 /** The plaque's link: the tool of the trade. */
 const LAGSWITCH = "https://en.wikipedia.org/wiki/Cain_and_Abel_(software)";
 /** The poster's link. */
@@ -62,6 +64,8 @@ export function Home(props: { where: Accessor<Where> }) {
   let pushed = false;
   /** Come in from the dashboard: the camera starts inside the TV (RoomDoor.tsx). */
   const fromTv = takeThroughTv();
+  /** The dashboard's orb sent the visitor here to play the remembered disc. */
+  const toPlay = takePlay();
   let canvas!: HTMLCanvasElement;
   let main!: HTMLElement;
   let isoInput!: HTMLInputElement;
@@ -103,6 +107,8 @@ export function Home(props: { where: Accessor<Where> }) {
   let gone = false;
   onMount(() => {
     const owner = getOwner();
+    // From the dashboard's orb: the disc goes in as the camera leaves the TV.
+    if (toPlay) void last().then((r) => { if (r) later(OUT_OF_TV_PLAY, () => { if (!busy() && !opened()) void resume(r); }); });
     if (DEMO === "reading") { setBusy("Reading the disc image"); setProg({ step: "maps", done: 5, total: 13, current: "coagulation.map" }); }
     if (DEMO === "disc" || DEMO === "boot") void import("./roomDemo").then(({ demoDisc }) => { setOpened(demoDisc()); if (DEMO === "boot") setStage("lift"); });
     void last().then(setKept);

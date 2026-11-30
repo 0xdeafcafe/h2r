@@ -65,7 +65,9 @@ import { useMotd } from "../state/motd";
 import { motdHeader } from "../lib/motd";
 import { MENU_WORDS, keepMenu, keptMenu, menuFor, settingsRows, type MenuId, type SectionId } from "./menu";
 import XdashMenu, { type XdashMenuApi } from "./XdashMenu";
-import { throughTheTv } from "../RoomDoor";
+import { intoTheGame, throughTheTv } from "../RoomDoor";
+import { grant, last, type Remembered } from "../halo2/remember";
+import { siteUrl } from "../halo2/siteBlobs";
 import { dashboardPlayerHref, LIVE_ADMIN, ROOMS, STATS_ROOT, statsPath } from "../routes";
 
 type ScreenId = "menu" | "messages" | "games" | "list" | "player" | "signup" | "recovery" | "recover" | "server" | "social" | "signins";
@@ -508,6 +510,18 @@ export default function Dashboard() {
   // The server's message-of-the-day header, under the orb's count, as the
   // game shows it on its Live main menu. Hidden when there is none.
   const motd = useMotd();
+  // A disc remembered from the room: its cover in the orb's glass, and the
+  // orb a way straight into the game, through the TV.
+  const [disc, setDisc] = createSignal<Remembered | null>(null);
+  const [cover, setCover] = createSignal<string | null>(null);
+  void last().then((r) => { setDisc(r); if (r) void siteUrl("room/cover.webp").then(setCover); });
+  async function playDisc() {
+    const r = disc();
+    if (!r || leaving()) return;
+    // The click lets the browser ask now; the room then reads the disc without one.
+    if (!(await grant(r).catch(() => false))) return;
+    intoTheGame(navigate, ROOMS[0]);
+  }
   const server = () => live.wellKnown()?.id ?? new URL(live.server().base).host;
   onCleanup(() => document.removeEventListener("keydown", onKey));
 
@@ -577,6 +591,8 @@ export default function Dashboard() {
                 onFocus={setMenu}
                 onPick={pickItem}
                 bind={(api) => { xdash = api; }}
+                art={cover()}
+                orb={disc() ? { label: `play ${disc()!.name}`, onPick: () => void playDisc() } : null}
               >
                 <div class="dx-orb-count" title={server()}>
                   <span class="dx-orb-server">{server()}</span> <i /> <b>{liveGames(live.state).length}</b> live <i /> <b>{online().length}</b> online

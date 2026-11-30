@@ -27,6 +27,8 @@ export interface XdashScene {
   orb(): Box;
   /** The A button on the main menu. */
   press(): void;
+  /** A game's picture in the orb's glass, or null for the X (kept across `setItems`). */
+  orbArt(picture: THREE.Texture | null): void;
   /** Fly the main menu in, as after boot. */
   attract(): void;
 }
@@ -93,6 +95,7 @@ export function createXdashScene(words?: readonly string[]): XdashScene {
   let menu = createMainMenu(2, words);
   scene.add(menu.group);
   let now = 0;
+  let art: THREE.Texture | null = null;
   const box = new THREE.Box3(), p = new THREE.Vector3();
   /** Where meshes land on the picture: their bounding boxes' corners, projected. */
   const boxOf = (meshes: THREE.Mesh[]): Box => {
@@ -126,6 +129,7 @@ export function createXdashScene(words?: readonly string[]): XdashScene {
         if (o.geometry instanceof THREE.PlaneGeometry) o.geometry.dispose();
       });
       menu = createMainMenu(2, next, keep);
+      if (art) menu.orbArt(-1e3, art);
       scene.add(menu.group);
     },
     move: (by) => menu.move(now, by),
@@ -141,6 +145,7 @@ export function createXdashScene(words?: readonly string[]): XdashScene {
       return boxOf(menu.orb());
     },
     press: () => menu.press(now),
+    orbArt(picture) { art = picture; menu.orbArt(now, picture); },
     attract: () => menu.attract(now),
     update(seconds) {
       now = seconds;
@@ -191,6 +196,7 @@ export function createXdash(canvas: HTMLCanvasElement, words?: readonly string[]
     bars: () => x.bars(),
     orb: () => x.orb(),
     press: () => x.press(),
+    orbArt: (p) => x.orbArt(p),
     attract: () => x.attract(),
     update: (s) => x.update(s),
     render(seconds) {

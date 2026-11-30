@@ -73,6 +73,8 @@ export interface Materials {
   advance(seconds: number): void;
   /** Light EggGlow, which then fades out over FLASH seconds (the A press). */
   flash(seconds: number): void;
+  /** A game's picture in the orb's glass, fading in from the clock (seconds); null fades it out. */
+  orbArt(picture: THREE.Texture | null, seconds: number): void;
 }
 
 /** How long EggGlow takes to fade out after a press (seconds). */
@@ -82,6 +84,8 @@ export function createMaterials(): Materials {
   const made = new Map<string, THREE.Material | null>();
   const pulsing: { m: THREE.ShaderMaterial; set: (level: number) => void }[] = [];
   let glow: THREE.ShaderMaterial | null = null;
+  let ball: THREE.ShaderMaterial | null = null;
+  let art: { picture: THREE.Texture | null; to: number; at: number } = { picture: null, to: 0, at: 0 };
   let flashed = -Infinity;
   const make = (name: string): THREE.Material | null => {
     const f = FALLOFFS[name];
@@ -91,7 +95,7 @@ export function createMaterials(): Materials {
       return m;
     }
     switch (name) {
-      case "MainMenuOrb": return ballMaterial();
+      case "MainMenuOrb": return (ball = ballMaterial());
       case "TextBacking": return plain(BACKING_FRAG, { colour: { value: new THREE.Vector4(0, 0, 0, 1) } });
       case "GameHilite": {
         const m = plain(HILITE_FRAG, { level: { value: 1 }, extent: { value: new THREE.Vector4(-44.6, -8.88, 3.03, -2.79) } });
@@ -118,6 +122,21 @@ export function createMaterials(): Materials {
       const level = pulse(seconds);
       for (const p of pulsing) p.set(level);
       if (glow) glow.uniforms.fade!.value = Math.max(0, 1 - (seconds - flashed) / FLASH);
+      if (ball) {
+        // The picture fades into the glass over half a second.
+        const step = art.at ? Math.min(1, (seconds - art.at) / 0.5) : 1;
+        const u = ball.uniforms;
+        u.art!.value = art.picture ? (art.to ? step : 1 - step) : 0;
+        if (art.picture) {
+          u.picture!.value = art.picture;
+          const img = art.picture.image as { width?: number; height?: number } | undefined;
+          u.shape!.value = img?.width && img.height ? img.width / img.height : 1;
+        }
+      }
+    },
+    orbArt(picture, seconds) {
+      if (picture) art = { picture, to: 1, at: seconds };
+      else if (art.picture) art = { ...art, to: 0, at: seconds };
     },
     flash(seconds) { flashed = seconds; },
   };

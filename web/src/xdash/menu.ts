@@ -143,6 +143,8 @@ export interface MainMenu {
   orb(): THREE.Mesh[];
   /** The A button: flashes the select pod. */
   press(now: number): void;
+  /** A game's picture in the orb's glass, or null for the X. */
+  orbArt(now: number, picture: THREE.Texture | null): void;
   /** Fly the menu in, as it does after boot. */
   attract(now: number): void;
   advance(now: number): void;
@@ -273,6 +275,7 @@ export function createMainMenu(firstOrder: number, words: readonly string[] = RE
       named.get("Main_pod_backing01")?.traverse((o) => { if (o instanceof THREE.Mesh) out.push(o); });
       return out;
     },
+    orbArt: (now, picture) => materials.orbArt(picture, now),
     press(now) {
       if (attracting === null) materials.flash(now);
     },

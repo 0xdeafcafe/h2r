@@ -5,7 +5,8 @@
 // hovering turns nothing, so the bars never move out from under it); the
 // keyboard and pads drive it through Dashboard.tsx.
 
-import { For, createEffect, on, onCleanup, onMount, type JSX } from "solid-js";
+import * as THREE from "three";
+import { For, Show, createEffect, on, onCleanup, onMount, type JSX } from "solid-js";
 import { createXdash, type Xdash } from "../xdash/scene";
 import "../styles/dash-xdash.css";
 
@@ -25,8 +26,13 @@ export default function XdashMenu(props: {
   bind?: (api: XdashMenuApi) => void;
   /** Shown under the orb, following it. */
   children?: JSX.Element;
+  /** A game's picture to hold in the orb's glass (a URL), or none for the X. */
+  art?: string | null;
+  /** The orb as a button (a game to go straight into), or not one. */
+  orb?: { label: string; onPick: () => void } | null;
 }) {
   let canvas!: HTMLCanvasElement;
+  let orbHit: HTMLButtonElement | undefined;
   let below!: HTMLDivElement;
   const hits: HTMLButtonElement[] = [];
   let x: Xdash | null = null;
@@ -61,6 +67,14 @@ export default function XdashMenu(props: {
       below.style.left = `${(mid - w / 2) * 100}%`;
       below.style.width = `${w * 100}%`;
       below.style.top = `${o.y1 * 100}%`;
+      if (orbHit) {
+        // The ball, a little inside the orb's whole box (its rings and claws reach past it).
+        const inset = 0.2, bw = o.x1 - o.x0, bh = o.y1 - o.y0;
+        orbHit.style.left = `${(o.x0 + bw * inset) * 100}%`;
+        orbHit.style.top = `${(o.y0 + bh * inset) * 100}%`;
+        orbHit.style.width = `${bw * (1 - 2 * inset) * 100}%`;
+        orbHit.style.height = `${bh * (1 - 2 * inset) * 100}%`;
+      }
       raf = requestAnimationFrame(frame);
     };
     raf = requestAnimationFrame(frame);
@@ -69,6 +83,19 @@ export default function XdashMenu(props: {
 
   createEffect(on(() => props.words.join("\n"), () => { x?.setItems(props.words); x?.select(props.selected); }, { defer: true }));
   createEffect(on(() => props.selected, (i) => x?.select(i), { defer: true }));
+  // The game's picture in the glass: loaded once per URL, shown as the
+  // replica's colours are, untouched (it writes display colours).
+  let shownArt: THREE.Texture | null = null;
+  createEffect(on(() => props.art, (url) => {
+    if (!url) { x?.orbArt(null); return; }
+    new THREE.TextureLoader().load(url, (t) => {
+      if (props.art !== url || !x) { t.dispose(); return; }
+      shownArt?.dispose();
+      shownArt = t;
+      x.orbArt(t);
+    });
+  }));
+  onCleanup(() => shownArt?.dispose());
 
   return (
     <div class="dx-xdash">
@@ -89,6 +116,13 @@ export default function XdashMenu(props: {
         </For>
       </nav>
       <div ref={below} class="dx-xdash-below">{props.children}</div>
+      <Show when={props.orb}>
+        {(o) => (
+          <button ref={(el) => { orbHit = el; }} class="dx-xdash-hit dx-xdash-orb" onClick={() => o().onPick()}>
+            <span class="dx-xdash-label">{o().label}</span>
+          </button>
+        )}
+      </Show>
     </div>
   );
 }

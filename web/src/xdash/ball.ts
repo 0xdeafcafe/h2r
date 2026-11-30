@@ -11,6 +11,9 @@ import * as THREE from "three";
 // picture's own square (P in 0..256, y down); the disc shows the middle of it.
 const BALL_FRAG = /* glsl */ `
   uniform float fade;
+  // A game's picture held in the glass in the X's place (art, 0 to 1 of the way in),
+  // and its shape: width over height.
+  uniform sampler2D picture; uniform float art; uniform float shape;
   varying vec2 vUv;
 
   // The ball's colour by distance from its hot spot.
@@ -48,6 +51,18 @@ const BALL_FRAG = /* glsl */ `
     float crescent = smoothstep(52.0, 56.0, r) * (1.0 - smoothstep(60.0, 66.0, length(P - C + vec2(14.0, 10.0))));
     col = mix(col, vec3(120.0, 200.0, 60.0) / 255.0, 0.35 * crescent * smoothstep(-0.2, 0.6, dot(normalize(C - P), normalize(vec2(1.0, 0.6)))));
 
+    // A game's picture in the glass: its middle, filling the ball inside the rim.
+    if (art > 0.0) {
+      vec2 q = (P - C) / 124.0;
+      // P runs down; the picture's v runs up.
+      vec2 at = vec2(0.5 + q.x / min(1.0, shape), 0.5 - q.y * min(1.0, shape));
+      vec3 pic = texture2D(picture, at).rgb;
+      // Seen through green glass: tinted, with the ball's shading over it.
+      pic = mix(pic, pic * vec3(0.8, 1.0, 0.6), 0.35) * (0.75 + 0.35 * dot(col, vec3(0.3, 0.6, 0.1)));
+      col = mix(col, pic, art * (1.0 - smoothstep(54.0, 64.0, r)));
+      col = mix(col, vec3(120.0, 200.0, 60.0) / 255.0, 0.35 * art * crescent);
+    }
+
     // The X.
     vec2 X0 = vec2(122.0, 120.0);
     vec2 p = P - X0;
@@ -67,7 +82,7 @@ const BALL_FRAG = /* glsl */ `
       // The upward edges catch the light; the others are cut darker.
       float rim = 1.0 - smoothstep(0.8, 2.6, inside);
       face = mix(face, lit > 0.0 ? vec3(0.9, 0.95, 0.82) : col * 0.6, rim * abs(lit) * 0.9);
-      col = mix(col, face, k);
+      col = mix(col, face, k * (1.0 - art));
     }
     // A highlight.
     col = mix(col, vec3(1.0), 1.0 - smoothstep(1.5, 3.5, length(P - vec2(95.0, 82.0))));
@@ -93,7 +108,7 @@ const SQUARE = [0.489, 0.0116] as const;
 
 export function ballMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
-    uniforms: { fade: { value: 1 }, square: { value: new THREE.Vector2(...SQUARE) } },
+    uniforms: { fade: { value: 1 }, square: { value: new THREE.Vector2(...SQUARE) }, picture: { value: null }, art: { value: 0 }, shape: { value: 1 } },
     vertexShader: BALL_VERT,
     fragmentShader: BALL_FRAG,
     transparent: true,

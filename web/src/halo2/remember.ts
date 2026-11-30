@@ -82,6 +82,14 @@ export async function pickFolder(): Promise<File[]> {
   return filesIn(h);
 }
 
+/** Ask the browser to let the page read the remembered disc again; true when
+ * it may. Call from a click (another page may then reopen it without one). */
+export async function grant(r: Remembered): Promise<boolean> {
+  const p = r.handle as unknown as Permissioned;
+  const ask = { mode: "read" as const };
+  return (await p.queryPermission?.(ask)) === "granted" || (await p.requestPermission?.(ask)) === "granted";
+}
+
 /** The remembered disc's files, asking the browser for permission again. Call from a click. */
 export async function reopen(r: Remembered): Promise<File[]> {
   const p = r.handle as unknown as Permissioned;

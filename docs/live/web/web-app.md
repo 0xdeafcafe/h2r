@@ -85,6 +85,12 @@ settings.
 The dashboard has no header: the replica fills the window. Under
 its orb (`orb()`, `src/xdash/scene.ts`), and following it, are the server's
 name, its live games and players online, and the message of the day.
+
+When the room remembers a disc (`last`, `web/src/halo2/remember.ts`), the
+orb holds the game case's cover (`room/cover.webp`) and is a button: a
+click asks the browser to read the disc again (`grant`), then goes out
+through the TV to the room (`intoTheGame`, `src/RoomDoor.tsx`), where the
+disc goes in as the camera leaves the TV.
 Server admins open **Live admin** (`/dash/admin`) from Settings for usage,
 dedicated hosts, the raw event log and the style sample.
 

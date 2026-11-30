@@ -175,6 +175,9 @@ step back up in the same session.
 - `bars()` and `orb()`: where the items' bars and the orb land on the
   picture, as boxes from 0 to 1, for the page to lay its own pieces over;
 - `press()`: the A button;
+- `orbArt(picture)`: a game's picture held in the orb's glass in the X's
+  place, seen through the green and fading in over half a second; null
+  fades it back to the X;
 - `attract()`: the fly-in;
 - `dispose()`.
 
@@ -184,6 +187,7 @@ The dev page `web/xdash.html` (not built) takes:
 - `?ref=<file in public/_ref/>&split=` to lay a capture over the left part
   of the frame;
 - `?attract=1` to fly the menu in;
+- `?art=<url>` to hold a picture in the orb;
 - the arrow keys to move, Enter or A to press.
 
 ## Rules and limits
