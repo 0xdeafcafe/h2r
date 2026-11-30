@@ -17,6 +17,8 @@
 //! | `0x12d1a0`, `0x12d200` | a first-cache entry's held check, and its wait, slot clear and delete, with no `IsBusy` or `BlockOnResource` |
 //! | `0x223d80`, `0x223e00` | a resource list's busy check and block: nothing is in flight |
 //! | `0x17d2a0`, `0x1db90` | the held target's `Release` and a target slot's free |
+//! | `0x1d5e0` ([`points::RESOURCE_LOCK`]) | a resource locked with no `BlockOnResource` first |
+//! | `0x445d0` ([`points::LAYER_END`]) | a layer's end with no `SetPalette` for the stage-0 clear |
 
 use guest_layout::points;
 use crate::sim_objects::frame::{pop, push};
@@ -55,6 +57,8 @@ pub const BODIES: &[Body] = &[
     Body { point: &points::RESOURCE_LIST_BLOCK, sites: &[], run: resource_list_block },
     Body { point: &points::TARGET_HOLD_RELEASE, sites: &[0x17d2d1], run: target_hold_release },
     Body { point: &points::TARGET_SLOT_FREE, sites: &[0x1dc19], run: target_slot_free },
+    Body { point: &points::RESOURCE_LOCK, sites: &[0x1d5ec, 0x1d631], run: resource_lock },
+    Body { point: &points::LAYER_END, sites: &[0x445f7, 0x445fd, 0x44647, 0x4464e], run: layer_end },
 ];
 
 /// The bodies. None touches float state.
@@ -73,6 +77,7 @@ pub static TABLE: LazyLock<Table> = LazyLock::new(|| {
             points::RESOURCE_LIST_BLOCK.base,
             points::TARGET_HOLD_RELEASE.base,
             points::TARGET_SLOT_FREE.base,
+            points::RESOURCE_LOCK.base,
         ])
 });
 
@@ -596,6 +601,157 @@ fn target_slot_free(cx: &mut Cx<'_>, pc: u32) -> Result<Next> {
         }
         _ => unreachable!("target slot free: no segment at {pc:#x}"),
     }
+}
+
+/// `0x1cfb0`: the resource the lock is for (EAX, 0 for none).
+const RESOURCE_FIND: u32 = 0x0001_cfb0;
+/// The surface level lock (stdcall, 8 arguments, `ret 0x20`).
+const SURFACE_LOCK: u32 = 0x003f_dbc0;
+
+/// `0x1d5e0`: the resource `0x1cfb0` names, locked. Retail asked
+/// `D3D_BlockOnResource` first when the flags word was 0 (bit 5 of EBX);
+/// nothing is in flight, so the lock is the first call. Frame, from the
+/// entry's `S` = `esp`: `S-0x10..S-4` the lock's four outputs, `S+4` the
+/// flags in and the locked bits out, `S+8` where the fifth output goes.
+fn resource_lock(cx: &mut Cx<'_>, pc: u32) -> Result<Next> {
+    let (c, g) = (&mut *cx.cpu, &mut *cx.g);
+    match pc {
+        0x1d5e0 => {
+            c.esp = c.esp.wrapping_sub(0x10);
+            push(c, g, c.esi)?;
+            push(c, g, c.edi)?;
+            c.edi = 0;
+            call(RESOURCE_FIND, 0x1d5ec)
+        }
+        0x1d5ec => {
+            c.esi = c.eax;
+            if c.esi == 0 {
+                c.eax = c.edi;
+                c.edi = pop(c, g)?;
+                c.esi = pop(c, g)?;
+                c.esp = c.esp.wrapping_add(0x10);
+                return Ok(Next::Ret { pop: 8 });
+            }
+            let flags = g.u32(c.esp.wrapping_add(0x1c))?;
+            push(c, g, c.ebx)?;
+            c.ebx = if flags == 0 { 0x20 } else { 0 };
+            let s = c.esp.wrapping_add(0x1c);
+            // `eax`, `ecx` and `edx` as the last three `lea`s leave them.
+            c.eax = s.wrapping_sub(0x10);
+            c.ecx = s.wrapping_add(4);
+            c.edx = s.wrapping_sub(4);
+            for arg in [s.wrapping_sub(0xc), s.wrapping_sub(8), s.wrapping_sub(4), s.wrapping_sub(0x10), s.wrapping_add(4), 0, 0, c.esi] {
+                push(c, g, arg)?;
+            }
+            call(SURFACE_LOCK, 0x1d631)
+        }
+        0x1d631 => {
+            let s = c.esp.wrapping_add(0x1c);
+            let bit_6 = c.ebx & 0x40 != 0;
+            c.ebx = pop(c, g)?;
+            let bits = s.wrapping_add(4);
+            if bit_6 {
+                g.set_u32(bits, g.u32(bits)? | 0xf000_0000)?;
+            }
+            let out = g.u32(s.wrapping_add(8))?;
+            c.eax = out;
+            c.edx = g.u32(s.wrapping_sub(0x10))?;
+            g.set_u32(out, c.edx)?;
+            c.edi = pop(c, g)?;
+            c.eax = g.u32(bits)?;
+            c.esi = pop(c, g)?;
+            c.esp = c.esp.wrapping_add(0x10);
+            Ok(Next::Ret { pop: 8 })
+        }
+        _ => unreachable!("resource lock: no segment at {pc:#x}"),
+    }
+}
+
+/// The stipple's current value, and the two constants `0x445d0` compares it
+/// with (1.0, and the tolerance).
+const LAYER_STIPPLE: u32 = 0x004b_8494;
+const FLOAT_ONE: u32 = 0x0045_dbc0;
+const FLOAT_TOLERANCE: u32 = 0x0045_dbdc;
+/// The layer being drawn, and the word cleared at its end.
+const LAYER_CURRENT: u32 = 0x0046_7130;
+const LAYER_BOUND: u32 = 0x0048_58b4;
+/// The stage-0 palette's bound slot (`PALETTE_STAGES`), and the default palette's.
+const DEFAULT_PALETTE: u32 = 0x0048_4dbc;
+/// `0x1c290` (`xmm0` in, EAX out) and `D3DDevice_SetStipple`.
+const STIPPLE_ROW: u32 = 0x0001_c290;
+const STIPPLE_SET: u32 = 0x003f_8cc0;
+/// The state resets `[0x467130] - 3` picks (`0x44678`): 0 clears palette stage 0,
+/// 1 is `0x496a0`, 2 is `0x49740`, 3 and 4 nothing.
+const LAYER_RESETS: [u8; 15] = [0, 4, 4, 4, 4, 4, 4, 1, 2, 4, 4, 4, 4, 3, 3];
+
+fn scalar(v: f32) -> [u8; 16] {
+    let mut x = [0u8; 16];
+    x[..4].copy_from_slice(&v.to_le_bytes());
+    x
+}
+
+/// `0x445d0`: a layer's end. When the stipple is not 1.0 (within the
+/// tolerance) it is set to 1.0 (`D3DDevice_SetStipple`, a gap while no
+/// native stage answers it: the draws that change it do not run); then the
+/// state reset of the layer that was drawn; `[0x467130]` and `[0x4858b4]`
+/// cleared. The x87 compare leaves the stack as it found it. Retail's
+/// `SetPalette` for stage 0 did nothing with no device: the stage's slot is
+/// cleared and the draws read the game's own palette cache.
+fn layer_end(cx: &mut Cx<'_>, pc: u32) -> Result<Next> {
+    let (c, g) = (&mut *cx.cpu, &mut *cx.g);
+    match pc {
+        0x445d0 => {
+            let stipple = f64::from(f32::from_bits(g.u32(LAYER_STIPPLE)?));
+            let one = f32::from_bits(g.u32(FLOAT_ONE)?);
+            let tolerance = f64::from(f32::from_bits(g.u32(FLOAT_TOLERANCE)?));
+            if tolerance > (stipple - f64::from(one)).abs() {
+                return layer_reset(c, g);
+            }
+            c.xmm[0] = scalar(one);
+            call(STIPPLE_ROW, 0x445f7)
+        }
+        0x445f7 => {
+            push(c, g, c.eax)?;
+            call(STIPPLE_SET, 0x445fd)
+        }
+        0x445fd => {
+            let one = g.u32(FLOAT_ONE)?;
+            c.xmm[0] = scalar(f32::from_bits(one));
+            g.set_u32(LAYER_STIPPLE, one)?;
+            layer_reset(c, g)
+        }
+        0x44647 | 0x4464e => layer_tail(g),
+        _ => unreachable!("layer end: no segment at {pc:#x}"),
+    }
+}
+
+/// `0x4460d`: the reset the layer number picks.
+fn layer_reset(c: &mut CpuAbi, g: &mut Guest) -> Result<Next> {
+    let index = g.u32(LAYER_CURRENT)?.wrapping_sub(3);
+    c.eax = index;
+    if index > 0xe {
+        return layer_tail(g);
+    }
+    let reset = LAYER_RESETS[index as usize];
+    c.eax = u32::from(reset);
+    match reset {
+        0 => {
+            c.ecx = g.u32(DEFAULT_PALETTE)?;
+            c.eax = 0;
+            g.set_u32(PALETTE_STAGES, u32::MAX)?;
+            layer_tail(g)
+        }
+        1 => call(0x0004_96a0, 0x44647),
+        2 => call(0x0004_9740, 0x4464e),
+        _ => layer_tail(g),
+    }
+}
+
+/// `0x4464e`.
+fn layer_tail(g: &mut Guest) -> Result<Next> {
+    g.set_u32(LAYER_CURRENT, 0)?;
+    g.set_u32(LAYER_BOUND, u32::MAX)?;
+    Ok(Next::Ret { pop: 0 })
 }
 
 #[cfg(test)]

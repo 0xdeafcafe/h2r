@@ -52,7 +52,19 @@ struct Seen {
     resets: Vec<u32>,
     unloaded: Vec<u32>,
     completions: Vec<(u32, u32)>,
+    /// The resources locked, and the arguments after the resource of each.
+    locks: Vec<u32>,
+    /// What `0x1c290` saw in `xmm0`, and what `SetStipple` was handed.
+    stipple_rows: Vec<f32>,
+    stipples: Vec<u32>,
+    /// The state resets called (`0x496a0`, `0x49740`).
+    layer_resets: Vec<u32>,
 }
+
+/// Where the test's `0x1cfb0` finds its resource, and what the lock stores.
+const FOUND: u32 = 0x004e_0100;
+const LOCK_BITS: u32 = 0x1234_0000;
+const LOCK_OUT: u32 = 0x77;
 
 /// Run `body` from its entry to its return, answering each callout.
 fn run(body: &Body, c: &mut CpuAbi, g: &mut Guest, used: &dyn Fn(u32, u32) -> bool) -> Seen {
@@ -84,6 +96,22 @@ fn run(body: &Body, c: &mut CpuAbi, g: &mut Guest, used: &dyn Fn(u32, u32) -> bo
                 seen.completions.push((a, b));
                 g.set_u32(PENDING, 0).unwrap();
             }
+            RESOURCE_FIND => c.eax = g.u32(FOUND).unwrap(),
+            SURFACE_LOCK => {
+                let arg = |k: u32| g.u32(c.esp + 4 * k).unwrap();
+                let (resource, bits, out) = (arg(0), arg(3), arg(4));
+                assert_eq!((arg(1), arg(2)), (0, 0));
+                seen.locks.push(resource);
+                g.set_u32(bits, LOCK_BITS).unwrap();
+                g.set_u32(out, LOCK_OUT).unwrap();
+                c.esp += 0x20;
+            }
+            STIPPLE_ROW => {
+                seen.stipple_rows.push(f32::from_le_bytes(c.xmm[0][..4].try_into().unwrap()));
+                c.eax = 0x55;
+            }
+            STIPPLE_SET => seen.stipples.push(frame::pop(c, g).unwrap()),
+            0x0004_96a0 | 0x0004_9740 => seen.layer_resets.push(t.target_pc),
             other => panic!("unexpected call {other:#x} from {pc:#x}"),
         }
         pc = site;
@@ -302,4 +330,80 @@ fn the_resource_list_walks_report_nothing_in_use() {
     c.esp = STACK;
     run(body(&points::RESOURCE_LIST_BLOCK), &mut c, &mut g, &|_, _| false);
     assert_eq!(c.esp, STACK + 4);
+}
+
+#[test]
+fn a_resource_lock_locks_with_no_block_and_returns_the_bits() {
+    let (mut c, mut g) = guest();
+    g.set_u32(FOUND, 0x4242).unwrap();
+    let out = ARRAY + 0x30000;
+    g.set_u32(c.esp + 4, 0).unwrap();
+    g.set_u32(c.esp + 8, out).unwrap();
+    (c.ebx, c.esi, c.edi) = (0x11, 0x12, 0x13);
+    let seen = run(body(&points::RESOURCE_LOCK), &mut c, &mut g, &|_, _| false);
+    assert_eq!(seen.locks, vec![0x4242]);
+    assert_eq!(g.u32(out).unwrap(), LOCK_OUT);
+    assert_eq!((c.eax, c.edx), (LOCK_BITS, LOCK_OUT));
+    assert_eq!((c.ebx, c.esi, c.edi, c.esp), (0x11, 0x12, 0x13, STACK + 12));
+}
+
+#[test]
+fn a_resource_lock_of_no_resource_returns_zero() {
+    let (mut c, mut g) = guest();
+    g.set_u32(FOUND, 0).unwrap();
+    g.set_u32(c.esp + 4, 3).unwrap();
+    (c.ebx, c.esi, c.edi) = (0x11, 0x12, 0x13);
+    let seen = run(body(&points::RESOURCE_LOCK), &mut c, &mut g, &|_, _| false);
+    assert!(seen.locks.is_empty());
+    assert_eq!((c.eax, c.ebx, c.esi, c.edi, c.esp), (0, 0x11, 0x12, 0x13, STACK + 12));
+}
+
+/// The layer end's globals mapped over a fresh guest: the stipple 1.0, the
+/// tolerance 0.001, a layer and a bound word.
+fn layer_guest(layer: u32, stipple: f32) -> (CpuAbi, Guest) {
+    let (c, mut g) = palette_guest();
+    g.map_zeroed(0x0045_d000, 0x1000, Permissions::RW).unwrap();
+    g.map_zeroed(0x004b_8000, 0x1000, Permissions::RW).unwrap();
+    g.set_u32(FLOAT_ONE, 1.0f32.to_bits()).unwrap();
+    g.set_u32(FLOAT_TOLERANCE, 0.001f32.to_bits()).unwrap();
+    g.set_u32(LAYER_STIPPLE, stipple.to_bits()).unwrap();
+    g.set_u32(LAYER_CURRENT, layer).unwrap();
+    g.set_u32(LAYER_BOUND, 9).unwrap();
+    g.set_u32(PALETTE_STAGES, 5).unwrap();
+    (c, g)
+}
+
+#[test]
+fn a_layer_end_clears_the_stage_palette_with_no_set_palette() {
+    let (mut c, mut g) = layer_guest(3, 1.0);
+    let seen = run(body(&points::LAYER_END), &mut c, &mut g, &|_, _| false);
+    assert_eq!(seen, Seen::default());
+    assert_eq!(g.u32(PALETTE_STAGES).unwrap(), u32::MAX);
+    assert_eq!((g.u32(LAYER_CURRENT).unwrap(), g.u32(LAYER_BOUND).unwrap()), (0, u32::MAX));
+    assert_eq!(c.esp, STACK + 4);
+}
+
+#[test]
+fn a_layer_end_runs_the_reset_its_layer_picks() {
+    for (layer, want) in [(10u32, vec![0x0004_96a0]), (11, vec![0x0004_9740]), (4, vec![]), (16, vec![]), (17, vec![]), (2, vec![])] {
+        let (mut c, mut g) = layer_guest(layer, 1.0);
+        let seen = run(body(&points::LAYER_END), &mut c, &mut g, &|_, _| false);
+        assert_eq!(seen.layer_resets, want, "layer {layer}");
+        assert_eq!(g.u32(PALETTE_STAGES).unwrap(), 5, "layer {layer}");
+        assert_eq!((g.u32(LAYER_CURRENT).unwrap(), g.u32(LAYER_BOUND).unwrap()), (0, u32::MAX), "layer {layer}");
+    }
+}
+
+#[test]
+fn a_layer_end_sets_a_stipple_that_is_not_one() {
+    let (mut c, mut g) = layer_guest(4, 0.5);
+    let seen = run(body(&points::LAYER_END), &mut c, &mut g, &|_, _| false);
+    assert_eq!(seen.stipple_rows, vec![1.0]);
+    assert_eq!(seen.stipples, vec![0x55]);
+    assert_eq!(g.u32(LAYER_STIPPLE).unwrap(), 1.0f32.to_bits());
+    // Within the tolerance it is left alone.
+    let (mut c, mut g) = layer_guest(4, 1.0005);
+    let seen = run(body(&points::LAYER_END), &mut c, &mut g, &|_, _| false);
+    assert!(seen.stipples.is_empty());
+    assert_eq!(g.u32(LAYER_STIPPLE).unwrap(), 1.0005f32.to_bits());
 }

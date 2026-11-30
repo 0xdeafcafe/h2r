@@ -701,6 +701,8 @@ points! { ALL;
     TARGET_HOLD_RELEASE @ 0x0017_d2a0: [fn() ret 0]; "docs/graphics/d3d-entries.md";
     /// A target cache slot's resources waited out and its fields cleared.
     TARGET_SLOT_FREE @ 0x0001_db90: [fn(unused: stack 0, slot: stack 1) -> eax ret 8]; "docs/graphics/d3d-entries.md";
+    /// The resource `0x1cfb0` returns, locked with `0x3fdbc0` (no wait for the GPU first): the locked bits (`flags` is their slot) returned, and the lock's fifth argument stored through `out`; 0 when `0x1cfb0` names none.
+    RESOURCE_LOCK @ 0x0001_d5e0: [fn(flags: stack 0, out: stack 1) -> eax ret 8]; "docs/graphics/d3d-entries.md";
     /// Reserve the physical arena the tag cache loads into and set its
     /// cursors (once, at startup); the `tag-arena` feature grows it.
     PHYSICAL_ARENA_INITIALIZE @ 0x0012_b400: [opaque]; "docs/formats/map-format.md";
