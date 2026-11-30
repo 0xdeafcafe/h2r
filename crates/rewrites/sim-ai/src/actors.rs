@@ -753,7 +753,7 @@ pub async fn f1e1a00(cx: &mut AiCx<'_>, actor: Handle, flag: u32) {
     }
     x::ai::f2628f0(cx, actor).await;
     if cx.actor(actor).o3f4() != NONE {
-        x::ai::f26dc20(cx, actor).await;
+        crate::firing_positions::sets::f26dc20(cx, actor).await;
     }
     if cx.actor(actor).o7() != 0 {
         if cx.actor(actor).other() != NONE {
@@ -1092,7 +1092,7 @@ pub async fn f1e34e0(cx: &mut AiCx<'_>, actor: Handle) {
     f1e3790(cx, actor).await;
     x::ai::f262ba0(cx, actor).await;
     x::ai::f204ca0(cx, actor).await;
-    x::ai::f26dde0(cx, actor).await;
+    crate::firing_positions::sets::f26dde0(cx, actor).await;
     x::ai::f266640(cx, actor).await;
     x::ai::f267c50(cx, actor).await;
     f1e36d0(cx, actor);
@@ -1589,7 +1589,7 @@ pub async fn f1e1500(cx: &mut AiCx<'_>, actor: Handle) -> bool {
         };
         if o3f8 != NONE {
             if o3f4 != NONE {
-                x::ai::f26dc20(cx, actor).await;
+                crate::firing_positions::sets::f26dc20(cx, actor).await;
             }
             let a = cx.actor_mut(actor);
             a.set_o3f8(NONE);

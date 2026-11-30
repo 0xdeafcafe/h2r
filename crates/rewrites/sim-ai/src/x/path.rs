@@ -89,6 +89,13 @@ pub async fn f210690(cx: &mut AiCx<'_>, sector: i16, src: [f32; 3], dst: [f32; 3
     mem[1].as_ref().expect("the block comes back").to_floats::<3>()
 }
 
+/// `210690` as [`f210690`] with the output a guest pointer, as `26e180` holds it (`ebx` is the record's address):
+/// whether the point is in the sector's frame (`al`); the output is written whether or not.
+pub async fn f210690_to(cx: &mut AiCx<'_>, sector: i16, src: [f32; 3], dst: u32) -> bool {
+    let mut mem = [vec3(Slot::Reg(Reg::Ecx), src)];
+    call_mem(cx, 0x210690, &[(Reg::Eax, u32::from(sector as u16)), (Reg::Ebx, dst)], &[], &mut mem).await.eax as u8 != 0
+}
+
 /// `2c0d60` (`ecx` a pointer to the actor's vector or 0; stack: the actor's handle, the flags, a pointer to the
 /// movement words, the set the search uses, the report set, the point, the reach, the aim, two request
 /// words): the discs around the way, into the two sets.

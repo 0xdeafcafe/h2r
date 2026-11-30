@@ -18,6 +18,7 @@ mod clumps;
 mod command_scripts;
 mod dialogue;
 mod firing_positions;
+mod firing_sets;
 mod flocks;
 mod friendly;
 mod lifecycle;
@@ -59,6 +60,7 @@ pub fn all_cases() -> Vec<(&'static str, Vec<Case>)> {
         ("targeting", targeting::cases()),
         ("clumps", clumps::cases()),
         ("firing_positions", firing_positions::cases()),
+        ("firing_positions::sets", firing_sets::cases()),
         ("path::refs", path::refs::cases()),
         ("path::build", path::build::cases()),
         ("path::search", path::search::cases()),

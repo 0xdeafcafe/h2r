@@ -61,6 +61,12 @@ pub async fn fb8d30(cx: &mut AiCx<'_>, unit: u32, flags: u32) -> ([u32; 27], i16
     (out, ret.eax as i16)
 }
 
+/// `b8d30` with room for `count` results (`ebx` a guest pointer to `count` records of `0x70` bytes, written; `cl` zero;
+/// stack: a unit, the flags, the count): the markers of the unit the flags name, `eax` how many it found.
+pub async fn fb8d30_list(cx: &mut AiCx<'_>, unit: u32, flags: u32, count: u32, buffer: u32) -> i16 {
+    call(cx, 0xb8d30, &[(Reg::Ecx, 0), (Reg::Ebx, buffer)], &[unit, flags, count]).await.eax as i16
+}
+
 /// `b9a90` (`ebx` an object): the object's release of what it holds (a swarm object that has waited).
 pub async fn fb9a90(cx: &mut AiCx<'_>, object: u32) {
     call(cx, 0xb9a90, &[(Reg::Ebx, object)], &[]).await;

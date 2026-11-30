@@ -1,11 +1,14 @@
-//! Firing positions (lane 2): `26c000` to `26e3d0`.
+//! Firing positions (lane 2): `26c000` to `26e3d0`. The sets' functions (`26d9c0` to `26e370`) are in [`sets`].
+
+pub mod sets;
+#[cfg(test)]
+mod sets_tests;
 
 use sim_world::Handle;
 
 use crate::cx::AiCx;
 use crate::entry::{Entry, Port};
 use crate::l2;
-use crate::x;
 
 const NONE: u32 = u32::MAX;
 
@@ -41,7 +44,7 @@ pub async fn f26def0(cx: &mut AiCx<'_>, actor: Handle, word: u32) {
         return;
     }
     if set != NONE {
-        x::ai::f26dc20(cx, actor).await;
+        sets::f26dc20(cx, actor).await;
     }
     let a = cx.actor_mut(actor);
     a.set_o3f8(word);
