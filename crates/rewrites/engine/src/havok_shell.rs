@@ -14,11 +14,11 @@
 //! | 1 | `0x2e90a0(0)`: stores the byte `0` at `0x461f08` | the same store, no call |
 //! | 2 | step record `[0x51eca8]`: byte `+0x18` = 1 | the same store |
 //! | 3 | timer object `[0x47f044]` set: the monitor stream's three calls | a named panic (the monitor is off, havok-world-design.md, "Rules and limits") |
-//! | 4 | `{dt, [0x45dbc0] / dt}` on the stack (the `divss` raises its sticky flags in MXCSR); `0x146bf0` | [`Callee::Pressure`], the flags as that call's MXCSR edit |
+//! | 4 | `{dt, [0x45dbc0] / dt}` on the stack (the `divss` raises its sticky flags in MXCSR); `0x146bf0` | [`crate::havok_pressure::pressure`] inline, the flags as the next call's MXCSR edit |
 //! | 5 | `_controlfp(0x9001f, 0x8001f)` | [`Callee::Control`] |
 //! | 6 | MXCSR `\|= 0x1f80`; `0x311100(world, &{dt, 1/dt})`, which is the collide phase `0x30fcb0` then the integrate phase `0x30fef0` | the two frames below, inline; [`Want::mxcsr`] on the first call after |
 //! | 7 | MXCSR `&= !0x3f`; `0x3212c5` (`_clearfp`) | [`Callee::Clear`], the MXCSR edit on that call |
-//! | 8 | `_controlfp(0x9001f, 0xfffff)`; `0x278f00`; `0x1c4260`; `0x146bf0` | [`Callee::Control`], [`Callee::Overflow`], [`Callee::Bodies`], [`Callee::Pressure`] |
+//! | 8 | `_controlfp(0x9001f, 0xfffff)`; `0x278f00`; `0x1c4260`; `0x146bf0` | [`Callee::Control`], [`Callee::Overflow`], [`Callee::Bodies`], [`crate::havok_pressure::pressure`] inline |
 //! | 9 | timer object set: `0x2d8ab0` | the same named panic |
 //! | 10 | walk depth `[0x51ecb0]` += 1; record byte `+0x18` = 0 | the same stores |
 //! | 11 | the world's body iterator `0x2797a0`; per hit `0x1c4a20(entity)` | [`Callee::Next`], [`Callee::Sync`] |
@@ -128,8 +128,6 @@ const TEST_SLOT: u32 = 0x8;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub enum Callee {
-    /// `0x146bf0`: the memory pressure check.
-    Pressure,
     /// `0x3212d6`: `_controlfp(new, mask)`.
     Control,
     /// A listener's virtual `[[l] + 4]` (thiscall, `ecx` = the listener,
@@ -203,8 +201,7 @@ const fn declared(entry: u32, name: &'static str, reads: StoreSet, writes: Store
 /// The callees the row declares, indexed by [`Callee`]. The step, the
 /// overflow handling and the destructor may run any Halo callback, so they
 /// read and write both stores; the sync writes the object it names.
-pub const CALLEES: [Declared; 28] = [
-    declared(0x0014_6bf0, "physics_pressure_check", PHYSICS, PHYSICS),
+pub const CALLEES: [Declared; 27] = [
     declared(0x0032_12d6, "controlfp", StoreSet::EMPTY, StoreSet::EMPTY),
     // Not a function: the target is the listener's table's, read at the call.
     declared(0, "havok_listener", BOTH, BOTH),
@@ -244,7 +241,6 @@ pub const CALLEES: [Declared; 28] = [
 
 /// Every fixed function the row calls, for the lift (`calls_guest_slice`).
 pub const GUEST_CALLS: &[u32] = &[
-    0x0014_6bf0,
     0x0032_12d6,
     0x0032_12c5,
     0x0027_8f00,
@@ -596,6 +592,8 @@ pub struct Shell {
     /// Only the step: the checkpoint bracket's (`0x1c2b10`) tail, which
     /// sets the float environment, steps and restores it, and returns.
     step_only: bool,
+    /// The divide's sticky flags, owed to the first call after `0x146bf0`.
+    divide_flags: u32,
     /// The island pass in progress.
     pass: Option<Pass>,
     /// The island the integrate phase just integrated, whose `+0x30` byte clears.
@@ -651,7 +649,7 @@ enum Pass {
 impl Shell {
     /// A shell whose locals ([`FRAME`] bytes) are at `block`.
     pub fn new(block: u32) -> Self {
-        Shell { block, stage: Stage::Start, world: 0, record: 0, step_world: 0, edit: None, walk: Walk::CollideStep, walk_arg: 0, kept: false, after_remove: Stage::Finished, after_merge: Stage::Finished, after_wake: Stage::Finished, after_int: Stage::Finished, quiet_skip: false, agents_next: Stage::Finished, saved_pass: None, rel_after: None, after_walk: Stage::Finished, after_pass: Stage::Finished, constraints: false, step_only: false, pass: None, integrated: None, deact_island: 0, deact_entity: 0, after_deact: Stage::Finished, op: None, chain: VecDeque::new(), defer: None }
+        Shell { block, stage: Stage::Start, world: 0, record: 0, step_world: 0, edit: None, walk: Walk::CollideStep, walk_arg: 0, kept: false, after_remove: Stage::Finished, after_merge: Stage::Finished, after_wake: Stage::Finished, after_int: Stage::Finished, quiet_skip: false, agents_next: Stage::Finished, saved_pass: None, rel_after: None, after_walk: Stage::Finished, after_pass: Stage::Finished, constraints: false, step_only: false, divide_flags: 0, pass: None, integrated: None, deact_island: 0, deact_entity: 0, after_deact: Stage::Finished, op: None, chain: VecDeque::new(), defer: None }
     }
 
     /// The step alone, from `_controlfp(0x9001f, 0x8001f)` to the
@@ -732,17 +730,19 @@ impl Shell {
                     let inverse = simd::divss(&mut mxcsr, one, dt).expect("masked SSE") as u32;
                     m.set_u32(self.block.wrapping_add(STEP_ARGS), dt)?;
                     m.set_u32(self.block.wrapping_add(STEP_ARGS + 4), inverse)?;
+                    // `0x146bf0`, inline.
+                    crate::havok_pressure::pressure(m)?;
                     self.stage = Stage::Control;
-                    let mut want = Want::new(Callee::Pressure);
-                    // The flags are the call's, the first the guest makes after the divide.
-                    if mxcsr & MXCSR_FLAGS != 0 {
-                        want.mxcsr = Some((u32::MAX, mxcsr & MXCSR_FLAGS));
-                    }
-                    return Ok(Next::Call(want));
+                    // The divide's flags ride the first call the guest makes after it.
+                    self.divide_flags = mxcsr & MXCSR_FLAGS;
                 }
                 Stage::Control => {
                     self.stage = Stage::Step;
-                    return Ok(Next::Call(Want::new(Callee::Control).args(&CONTROL_BEFORE)));
+                    let mut want = Want::new(Callee::Control).args(&CONTROL_BEFORE);
+                    if self.divide_flags != 0 {
+                        want.mxcsr = Some((u32::MAX, self.divide_flags));
+                    }
+                    return Ok(Next::Call(want));
                 }
                 Stage::Step => {
                     // `0x311100`, then `0x30fcb0`'s entry.
@@ -2190,8 +2190,9 @@ impl Shell {
                     return Ok(Next::Call(Want::new(Callee::Bodies)));
                 }
                 Stage::PressureAfter => {
+                    // `0x146bf0`, inline.
+                    crate::havok_pressure::pressure(m)?;
                     self.stage = Stage::Walk;
-                    return Ok(Next::Call(Want::new(Callee::Pressure)));
                 }
                 Stage::Walk => {
                     monitor_off(m, "after the step")?;
@@ -2752,11 +2753,11 @@ mod tests {
         let mut g = guest(WORLD_OBJECT);
         let calls = run(&mut g, |_, _| 0);
         let order: Vec<_> = calls.iter().map(|w| w.callee).collect();
-        assert_eq!(order, [C::Pressure, C::Control, C::Clear, C::Control, C::Overflow, C::Bodies, C::Pressure, C::Next]);
-        assert_eq!(calls[1].args, CONTROL_BEFORE);
-        assert_eq!(calls[3].args, CONTROL_AFTER);
+        assert_eq!(order, [C::Control, C::Clear, C::Control, C::Overflow, C::Bodies, C::Next]);
+        assert_eq!(calls[0].args, CONTROL_BEFORE);
+        assert_eq!(calls[2].args, CONTROL_AFTER);
         // With no call between them, the step's `|= 0x1f80` and the clear's `&= !0x3f` ride one call.
-        assert_eq!(calls[2].mxcsr, Some((!0x3f, 0x1f80 & !0x3f)));
+        assert_eq!(calls[1].mxcsr, Some((!0x3f, 0x1f80 & !0x3f)));
         assert_eq!(calls.iter().filter(|w| w.mxcsr.is_some()).count(), 1, "only the clear carries an MXCSR edit");
         // The list tail 0x278300 is inline: no call carries the record in edi.
         assert!(calls.iter().all(|w| w.edi.is_none()));
@@ -2860,7 +2861,7 @@ mod tests {
             }
             take(call, g)
         });
-        let order: Vec<_> = calls.iter().map(|c| c.callee).take_while(|c| *c != C::Clear).skip(2).collect();
+        let order: Vec<_> = calls.iter().map(|c| c.callee).take_while(|c| *c != C::Clear).skip(1).collect();
         assert_eq!(
             order,
             [
@@ -2871,7 +2872,7 @@ mod tests {
                 C::Destroy,
             ]
         );
-        assert_eq!(calls[2].mxcsr, Some((u32::MAX, 0x1f80)), "the first call after the control word carries the edit");
+        assert_eq!(calls[1].mxcsr, Some((u32::MAX, 0x1f80)), "the first call after the control word carries the edit");
         assert_eq!(calls.iter().filter(|c| c.mxcsr.is_some()).count(), 2);
         let of = |c: C| calls.iter().filter(move |w| w.callee == c).collect::<Vec<_>>();
         let updates = of(C::BroadphaseUpdate);

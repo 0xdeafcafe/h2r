@@ -5527,10 +5527,21 @@ struct ShellCall {
     mxcsr: u32,
 }
 
+/// The lifted pressure check `0x146bf0`: the model runs it inline over the same memory, which
+/// holds no pool, so it is a level 0 and no call; the oracle's stub is not logged.
+const PRESSURE: u32 = 0x0014_6bf0;
+
+/// Returns from the stubbed pressure check without a log entry.
+fn skip_pressure(cpu: &mut Cpu, mem: &FlatMemory) {
+    let sp = cpu.gpr[4];
+    cpu.gpr[0] = 0xdead_beef;
+    cpu.eip = sh_word(&mem.bytes, sp);
+    cpu.gpr[4] = sp + 4;
+}
+
 /// The callees the lifted shell reaches, stubbed: entry, kind, stack
 /// arguments, bytes the callee pops.
-const SH_STUBS: [(u32, ShellCallee, u32, u32); 23] = [
-    (0x0014_6bf0, ShellCallee::Pressure, 0, 0),
+const SH_STUBS: [(u32, ShellCallee, u32, u32); 22] = [
     (0x0032_12d6, ShellCallee::Control, 2, 0),
     (SH_LISTENER, ShellCallee::Listener, 2, 8),
     (SH_BP_QUERY, ShellCallee::BroadphaseQuery, 2, 8),
@@ -6075,10 +6086,14 @@ fn sh_lifted(code: &mut lifted::Original, mem: &mut FlatMemory, mut script: Shel
     cpu.x87.control = 0x027f;
     let mut log = Vec::new();
     loop {
-        let stop = |c: &Cpu| c.eip == EXIT || SH_STUBS.iter().any(|s| s.0 == c.eip);
+        let stop = |c: &Cpu| c.eip == EXIT || c.eip == PRESSURE || SH_STUBS.iter().any(|s| s.0 == c.eip);
         lifted::code::run_until(code, &mut cpu, mem, 5_000_000, stop).unwrap_or_else(|e| panic!("the lifted shell: {e}"));
         if cpu.eip == EXIT {
             return (log, cpu.mxcsr);
+        }
+        if cpu.eip == PRESSURE {
+            skip_pressure(&mut cpu, mem);
+            continue;
         }
         let &(target, callee, count, pop) = SH_STUBS.iter().find(|s| s.0 == cpu.eip).unwrap();
         let sp = cpu.gpr[4];
@@ -6213,9 +6228,8 @@ const BR_RECORDS: u32 = BR_BASE + 0x1100;
 const BR_COUNTER: u32 = BR_BASE + 0x1800;
 
 /// The bracket's own callees: entry, stack arguments, bytes the callee pops.
-const BR_STUBS: [(u32, u32, u32); 6] = [
+const BR_STUBS: [(u32, u32, u32); 5] = [
     (0x0027_8300, 0, 0),
-    (0x0014_6bf0, 0, 0),
     (0x000b_aeb0, 1, 4),
     (0x001c_f9f0, 0, 0),
     (0x0016_ba40, 0, 0),
@@ -6301,10 +6315,14 @@ fn br_lifted(code: &mut lifted::Original, mem: &mut FlatMemory, mut script: Brac
     cpu.x87.control = 0x027f;
     let mut log = Vec::new();
     loop {
-        let stop = |c: &Cpu| c.eip == EXIT || BR_STUBS.iter().any(|s| s.0 == c.eip) || SH_STUBS.iter().any(|s| s.0 == c.eip);
+        let stop = |c: &Cpu| c.eip == EXIT || c.eip == PRESSURE || BR_STUBS.iter().any(|s| s.0 == c.eip) || SH_STUBS.iter().any(|s| s.0 == c.eip);
         lifted::code::run_until(code, &mut cpu, mem, 5_000_000, stop).unwrap_or_else(|e| panic!("the lifted bracket: {e}"));
         if cpu.eip == EXIT {
             return (log, cpu.mxcsr);
+        }
+        if cpu.eip == PRESSURE {
+            skip_pressure(&mut cpu, mem);
+            continue;
         }
         let sp = cpu.gpr[4];
         let arg = |i: u32| sh_word(&mem.bytes, sp + 4 + 4 * i);

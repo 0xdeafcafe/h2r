@@ -16,14 +16,14 @@
 //!
 //! | # | Retail | Here |
 //! |---|---|---|
-//! | 0 | `edi` = record `[0x51eca8]`; `0x278300`; `0x146bf0` | [`Callee::Tail`], [`Callee::Pressure`] |
+//! | 0 | `edi` = record `[0x51eca8]`; `0x278300`; `0x146bf0` | [`Callee::Tail`], [`crate::havok_pressure::pressure`] inline |
 //! | 1 | world `[0x51e9a4]`; a pending count `[w + 0x24]` above 0 is cleared | the same store |
 //! | 2 | up to three passes, while the component pool `[0x51e9b8]` exists and its count `[pool + 0x3c]` is not 0 | [`Stage::Pass`], [`Stage::PassEnd`] |
 //! | 3 | a pass walks every object (`0x0baeb0`, a mask of -1, the class byte 0, the position word 0, the handle written at `+8`) | [`Callee::Next`] |
-//! | 4 | an object whose byte `+0xc0` has bit 6 runs `0x146bf0` first | [`Callee::Pressure`] |
+//! | 4 | an object whose byte `+0xc0` has bit 6 runs `0x146bf0` first | [`crate::havok_pressure::pressure`] inline |
 //! | 5 | a body handle `[obj + 0xb4]` other than -1: the component record (`0xa0` bytes at `pool + 0x44`, handle word index), its owner `[rec + 8]`; `0x1cf9f0` (`esi` = record, `edi` = owner); `0x16ba40` (`eax` = handle, `edx` = pool); the owner object's bit 0 of `+0xc0` cleared with the counter `[[0x51e9a0]]` down one; the handle set to -1 | [`Callee::Release`], [`Callee::Free`] |
 //! | 6 | the object's own bit 0 of `+0xc0` cleared the same way | the same stores |
-//! | 7 | bit 6 was set: `0x278f00`, `0x146bf0` | [`Callee::Overflow`], [`Callee::Pressure`] |
+//! | 7 | bit 6 was set: `0x278f00`, `0x146bf0` | [`Callee::Overflow`], [`crate::havok_pressure::pressure`] inline |
 //! | 8 | `_controlfp(0x9001f, 0x8001f)`; MXCSR `\|= 0x1f80`; `0x311100(world, &{[0x45dc7c], [0x445420]})`; MXCSR `&= !0x3f`; `0x3212c5`; `_controlfp(0x9001f, 0xfffff)` | [`Shell::step_only`] |
 //!
 //! The pass word the iterator carries (`bx` at `+6`) is 0 on every pass, as
@@ -84,8 +84,6 @@ const PASSES: u32 = 3;
 pub enum Callee {
     /// `0x278300`: the pending list's tail (`edi` = record).
     Tail,
-    /// `0x146bf0`: the memory pressure check.
-    Pressure,
     /// `0x0baeb0`: the object iterator's next (one stack argument, `ret 4`;
     /// `eax` = the object, 0 at the end).
     Next,
@@ -98,9 +96,8 @@ pub enum Callee {
 }
 
 /// `(entry, name)` of [`Callee`], in its order.
-pub const CALLEES: [(u32, &str); 6] = [
+pub const CALLEES: [(u32, &str); 5] = [
     (0x0027_8300, "physics_pending_tail"),
-    (0x0014_6bf0, "physics_pressure_check"),
     (0x000b_aeb0, "object_iterator_next"),
     (0x001c_f9f0, "physics_component_release"),
     (0x0016_ba40, "datum_free"),
@@ -109,7 +106,7 @@ pub const CALLEES: [(u32, &str); 6] = [
 
 /// Every fixed function the bracket calls, for the lift: its own, then the
 /// step's ([`crate::havok_shell::GUEST_CALLS`] names the step's leaves).
-pub const GUEST_CALLS: &[u32] = &[0x0027_8300, 0x0014_6bf0, 0x000b_aeb0, 0x001c_f9f0, 0x0016_ba40, 0x0027_8f00];
+pub const GUEST_CALLS: &[u32] = &[0x0027_8300, 0x000b_aeb0, 0x001c_f9f0, 0x0016_ba40, 0x0027_8f00];
 
 /// One call the bracket makes itself.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -229,7 +226,7 @@ impl Bracket {
                 }
                 Stage::Pressure => {
                     self.stage = Stage::Prepare;
-                    return Ok(BracketNext::Call(Call::new(Callee::Pressure)));
+                    crate::havok_pressure::pressure(m)?;
                 }
                 Stage::Prepare => {
                     let world = m.u32(WORLD)?;
@@ -269,7 +266,7 @@ impl Bracket {
                     self.pressure = (m.u8(object.wrapping_add(FLAGS))? >> 6) & 1 != 0;
                     self.stage = Stage::Removal;
                     if self.pressure {
-                        return Ok(BracketNext::Call(Call::new(Callee::Pressure)));
+                        crate::havok_pressure::pressure(m)?;
                     }
                 }
                 Stage::Removal => {
@@ -324,8 +321,8 @@ impl Bracket {
                 }
                 Stage::Overflowed => {
                     self.stage = Stage::Settled;
-                    // `call 0x146bf0`, then `esi` and `edi` are loaded again.
-                    return Ok(BracketNext::Call(Call::new(Callee::Pressure)));
+                    // `call 0x146bf0` (inline), then `esi` and `edi` are loaded again.
+                    crate::havok_pressure::pressure(m)?;
                 }
                 Stage::Settled => {
                     if self.pressure {
@@ -427,7 +424,7 @@ mod tests {
     fn guest(components: u32) -> FakeGuest {
         let mut g = FakeGuest::new();
         for page in [
-            0x0051_e000, 0x0051_0000, 0x0048_0000, 0x0045_d000, 0x0044_5000, 0x004e_0000, BLOCK, REC, WORLD_OBJECT, POOL, DATA, COMPONENT_POOL, COMPONENT_DATA, COUNT,
+            0x0051_e000, 0x0051_0000, 0x0048_0000, 0x0047_f000, 0x0047_9000, 0x0045_d000, 0x0044_5000, 0x004e_0000, BLOCK, REC, WORLD_OBJECT, POOL, DATA, COMPONENT_POOL, COMPONENT_DATA, COUNT,
             OBJECT,
         ] {
             g.map(page, 0x1000);
@@ -460,7 +457,7 @@ mod tests {
         let mut g = guest(0);
         let calls = run(&mut g, |_, _| 0);
         let own: Vec<_> = calls.iter().filter_map(|c| if let BracketNext::Call(c) = c { Some(c.callee) } else { None }).collect();
-        assert_eq!(own, [Callee::Tail, Callee::Pressure, Callee::Next]);
+        assert_eq!(own, [Callee::Tail, Callee::Next]);
         assert!(matches!(&calls[0], BracketNext::Call(c) if c.edi == Some(REC)));
         assert!(matches!(calls.last(), Some(BracketNext::Step(_))));
         assert_eq!(g.u32(WORLD_OBJECT + W_PENDING).unwrap(), 0, "a pending count above 0 is cleared");
@@ -494,13 +491,10 @@ mod tests {
             own.iter().map(|c| c.callee).collect::<Vec<_>>(),
             [
                 Callee::Tail,
-                Callee::Pressure,
                 Callee::Next,
-                Callee::Pressure,
                 Callee::Release,
                 Callee::Free,
                 Callee::Overflow,
-                Callee::Pressure,
                 Callee::Next,
                 // The component pool still counts one: two more passes.
                 Callee::Next,
