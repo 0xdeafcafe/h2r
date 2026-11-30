@@ -301,17 +301,13 @@ fn the_clump_tallies_its_actors_by_class_and_asks_its_state() {
         cl.set_first_actor(a);
         cl.set_o10(2);
         cl.set_o26(1);
+        // Stamped more than thirty seconds before the tick (100 at 30 Hz).
+        cl.set_o28(100u32.wrapping_sub(1000));
     }
     with_cx!(w, cx, f26b290(&mut cx, c).await);
-    // State 1: the promotion tests of state 3 and 2 are asked (`26b750`, `26b6e0`), then the state's own `26b660`.
-    let asked: Vec<u32> = w.probe.calls.iter().map(|(a, _)| *a).collect();
-    assert_eq!(asked, vec![0x26b750, 0x26b6e0, 0x26b660]);
-    let words = &w.probe.calls[2].1;
-    let counts = words.mem[0].as_ref().expect("a block").to_floats::<13>();
-    let cumulative = words.mem[1].as_ref().expect("a block").to_floats::<13>();
-    assert_eq!(&counts[..3], &[0.5, 0.0, 0.5]);
-    assert_eq!(&cumulative[..4], &[1.0, 0.5, 0.5, 0.0]);
-    // The probe answers zero: the state becomes 0, stamped with the tick.
+    // State 1: the promotion tests of state 3 and 2 (`26b750`, `26b6e0`) and the state's own `26b660` are ports now;
+    // the tallies leave no class at the third level, so neither promotes, and the old stamp drops the clump to 0.
+    assert!(w.probe.calls.is_empty());
     let cl = l2::clump(&w.ai, c);
     assert_eq!((cl.o26(), cl.o28()), (0, 100));
 }

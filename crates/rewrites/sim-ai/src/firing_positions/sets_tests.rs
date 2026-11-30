@@ -208,9 +208,9 @@ fn a_position_with_a_leaf_but_no_cluster_keeps_the_cluster_word_and_is_refused()
     let set = w.set(|_| {});
     // [0x4e0348] is a bsp whose `+0x30` names a table; leaf 2's first word (at table + 16) is `0xffff`.
     w.probe.mem.insert(0x4e0348, 0x20);
-    w.probe.mem.insert(0x20 + 0x30, 0x40);
-    w.probe.mem.insert(0x40 + 16, 0xff);
-    w.probe.mem.insert(0x40 + 17, 0xff);
+    w.probe.mem.insert(0x20 + 0x30, 0x80);
+    w.probe.mem.insert(0x80 + 16, 0xff);
+    w.probe.mem.insert(0x80 + 17, 0xff);
     w.answer(0x14a280, Ret::eax(2));
     let taken = with_cx!(w, cx, sets::f26d9c0(&mut cx, set, 5, 0x5000, 1, 0, 0).await);
     assert!(!taken);
@@ -291,14 +291,18 @@ fn a_set_with_no_object_fails_and_keeps_the_tick() {
 #[test]
 fn a_set_whose_object_has_no_place_fails() {
     let mut w = World::new();
+    // An object of kind 6 with no pathfinding element (`[0x4e0348]` is zero): `26bfa0`'s port finds no place.
+    let mut body = vec![0u8; 0x400];
+    body[0xaa] = 6;
+    body[0x14..0x18].copy_from_slice(&NONE.to_le_bytes());
+    let record = sim_objects::ObjectRecord { kind: 6, body_size: 0x400, body, ..Default::default() };
+    let object = w.objects.alloc(record).expect("room").raw();
     let set = w.set(|b| {
-        wr32(b, 4, OBJECT);
+        wr32(b, 4, object);
         wr16(b, 2, 0);
     });
-    w.answer(0x26bfa0, Ret::none());
     assert!(!with_cx!(w, cx, sets::f26dc90(&mut cx, set).await));
-    assert_eq!(w.addresses(), [0xb9fc0, 0x26bfa0]);
-    // The mem block of `26bfa0`'s word comes back as the wrapper put it: none.
+    assert_eq!(w.addresses(), [0xb9fc0]);
     assert_eq!((w.bytes(set)[0x38], rd32(w.bytes(set), 0x3c)), (0, 100));
 }
 

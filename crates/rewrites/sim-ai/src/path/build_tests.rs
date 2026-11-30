@@ -465,12 +465,13 @@ fn walk(w: &mut World) {
     let second = first + 0x44;
     w.guest.put16(first + 2, 1);
     w.guest.put16(second + 2, 0xffff);
-    w.guest.put16(second + 0x24, 7);
     w.guest.put(second + 8, 0x7a7a);
     for i in 0..4 {
         w.guest.put(first + 0x18 + 4 * i, 0x2000 + i);
         w.guest.put(second + 0x18 + 4 * i, 0x3000 + i);
     }
+    // The second record's point is in sector 7: its sector word `+0x24` is the point's `+0xc`.
+    w.guest.put16(second + 0x24, 7);
     w.guest.put16(point + 0xc, 7);
 }
 
