@@ -7922,3 +7922,253 @@ fn havok_world_build_matches_lifted() {
         assert!(n >= least, "{callee} called {n} times");
     }
 }
+
+// ---- the physics rebuild `0x001c2690` (lane T3) ------------------------------
+// (docs/engine/world-teardown.md, "Physics rebuild `0x1c2690`"; `engine::havok_teardown::Rebuild`)
+
+use engine::havok_teardown::{REBUILD_ENTRY, Rebuild as WorldRebuild, RebuildCallee as RwCallee, RebuildStep as RwStep};
+
+const RW_BASE: u32 = 0x0077_0000;
+const RW_ACTIVITY_A: u32 = RW_BASE + 0x100;
+const RW_ACTIVITY_B: u32 = RW_BASE + 0x200;
+const RW_COMPONENTS: u32 = RW_BASE + 0x300;
+const RW_POOL_DATA: u32 = RW_BASE + 0x1000;
+const RW_POOL_BITS: u32 = RW_BASE + 0x1c00;
+const RW_OBJECT_POOL: u32 = RW_BASE + 0x2000;
+const RW_OBJECT_DATA: u32 = RW_BASE + 0x2100;
+const RW_OBJECTS: u32 = RW_BASE + 0x2400;
+const RW_BODY: u32 = RW_BASE + 0x2800;
+const RW_PROPERTIES: u32 = RW_BASE + 0x2900;
+const RW_ARRAY: u32 = RW_BASE + 0x2a00;
+const RW_SHAPE: u32 = RW_BASE + 0x2b00;
+const RW_WORLD: u32 = RW_BASE + 0x2c00;
+const RW_TIME: u32 = RW_BASE + 0x2d00;
+const RW_BLOCKS: u32 = RW_BASE + 0x3000;
+const RW_BORROWED: u32 = RW_BASE + 0x6000;
+const RW_HEAP_DATA: u32 = RW_BASE + 0x7000;
+
+/// The rebuild's own callees: entry, stack arguments, bytes the callee pops. (The bracket's
+/// `0xbaeb0` and `0x278f00` are `BR_STUBS`; the level body, the world builder and the deactivation
+/// pass are stubbed whole: their differentials are their own.)
+const RW_STUBS: [(u32, u32, u32); 10] = [
+    (0x002d_8780, 0, 0),
+    (0x0032_02bb, 1, 0),
+    (0x0027_7840, 0, 0),
+    (0x001c_51c0, 0, 0),
+    (0x0030_f2d0, 1, 4),
+    (0x0030_bc90, 0, 0),
+    (0x001c_35f0, 1, 4),
+    (0x001c_2910, 0, 0),
+    (0x001c_2d40, 0, 0),
+    (0x001c_50c0, 0, 0),
+];
+
+/// What the stubs answer: the iterator's objects and the allocator's two blocks.
+#[derive(Clone)]
+struct RebuildScript {
+    bracket: BracketScript,
+    blocks: std::collections::VecDeque<u32>,
+}
+
+impl RebuildScript {
+    fn new(r: &mut Rng) -> Self {
+        let blocks = [RW_BLOCKS, RW_BLOCKS + 0x100].into_iter().map(|b| if r.below(4) == 0 { 0 } else { b }).collect();
+        RebuildScript { bracket: BracketScript::new(r), blocks }
+    }
+
+    /// `eax` for `0x3202bb`.
+    fn block(&mut self) -> u32 {
+        self.blocks.pop_front().unwrap_or(0)
+    }
+}
+
+/// What a rebuild callee reads, as both sides log it.
+fn rw_log(target: u32, regs: [u32; 5], a0: u32, bytes: &[u8], mxcsr: u32) -> ShellCall {
+    let [eax, ecx, _, _, edi] = regs;
+    if matches!(target, 0x000b_aeb0 | 0x0027_8f00) {
+        return br_log(target, regs, a0, bytes, mxcsr);
+    }
+    let mut call = ShellCall { target, ecx: 0, edi: 0, esi: 0, edx: 0, eax: 0, a0: 0, a1: 0, a2: 0, mxcsr };
+    match target {
+        0x0032_02bb | 0x001c_35f0 => call.a0 = a0,
+        0x0027_7840 => call.eax = eax,
+        0x001c_51c0 => call.edi = edi,
+        0x0030_f2d0 => (call.ecx, call.a0) = (ecx, a0),
+        0x0030_bc90 => call.ecx = ecx,
+        _ => {}
+    }
+    call
+}
+
+/// A datum pool header at `at` over `data` and `bits`: a capacity, the valid byte and the flag
+/// byte (the debug fill sometimes), a name of none, one or two characters, and garbage storage.
+fn rw_pool(r: &mut Rng, mem: &mut FlatMemory, at: u32, data: u32, bits: u32) {
+    let max = 1 + r.below(8);
+    word(mem, at + 0x20, max);
+    word(mem, at + 0x24, 16);
+    assert!(mem.load(at + 0x29, &[r.below(2) as u8]));
+    assert!(mem.load(at + 0x2a, &[(r.below(2) as u8) << 3]));
+    word(mem, at + 0x44, data);
+    word(mem, at + 0x48, bits);
+    let name: [u8; 4] = [[0; 4], [b'a', 0, 0, 0], [b'o', b'b', 0, 0]][r.below(3) as usize];
+    assert!(mem.load(at, &name));
+    random_bytes(r, mem, data, 16 * max);
+    random_bytes(r, mem, bits, 4 * max.div_ceil(32));
+}
+
+/// The world the rebuild leaves behind: a heap whose words the memory system's init writes, the
+/// three pools, the object pool, the level body with its property list and listener array.
+fn rw_world(r: &mut Rng, mem: &mut FlatMemory) {
+    use sim_havok::{heap, layout as l};
+    const POOLS: u32 = 0x0030_0000;
+    random_bytes(r, mem, POOLS, 0x0010_5440);
+    random_bytes(r, mem, l::MEM_FLAG, 0x40);
+    // Inside the pressure loop the byte is 1 and the nested check returns at once; clear, the check
+    // runs its level read, which finds no pool at 0 (a borrowed pool would make it level 3).
+    let active = r.below(2);
+    assert!(mem.load(0x0047_f05b, &[active as u8]));
+    word(mem, heap::BASE_GLOBAL, POOLS);
+    word(mem, l::OVERFLOW_POOL, 0);
+    word(mem, 0x0047_9898, 0);
+    word(mem, l::BORROWED_POOL, if active == 1 && r.below(2) == 0 { RW_BORROWED } else { 0 });
+    assert!(mem.load(0x0051_0c58, &[r.below(2) as u8]));
+    word(mem, 0x0051_0c44, RW_HEAP_DATA + r.below(16));
+    word(mem, 0x0046_1df0, 0x002d_8780);
+    for at in [0x0047_f04c, 0x0047_f054, 0x0051_eca8, 0x0051_ecac, 0x0050_2138, 0x0050_21c0, 0x0050_21c4, 0x0050_21c8] {
+        word(mem, at, r.u32());
+    }
+    // The pools.
+    for (k, (slot, at)) in [(0x0051_ebfc, RW_ACTIVITY_A), (0x0051_ec00, RW_ACTIVITY_B), (0x0051_e9b8, RW_COMPONENTS)].into_iter().enumerate() {
+        word(mem, slot, at);
+        rw_pool(r, mem, at, RW_POOL_DATA + 0x400 * k as u32, RW_POOL_BITS + 0x40 * k as u32);
+    }
+    // The objects the iterator hands out, each with a body handle or none.
+    word(mem, 0x004e_0300, RW_OBJECT_POOL);
+    word(mem, RW_OBJECT_POOL + 0x44, RW_OBJECT_DATA);
+    for i in 0..4 {
+        let object = RW_OBJECTS + 0x100 * i;
+        word(mem, RW_OBJECT_DATA + 12 * i + 8, object);
+        word(mem, object + 0xb4, if r.below(2) == 0 { u32::MAX } else { r.below(0x1000) });
+    }
+    // The level body: the world count around the limit of `0x1c39c0`, a property list that
+    // sometimes carries the key `0x2001`, and a listener array with room.
+    word(mem, 0x0047_f048, RW_BODY);
+    word(mem, 0x0047_f050, [0x34c, 0x34e, 0x350, 0x351, 0x352, 0x353][r.below(6) as usize]);
+    let count = [0, 1, 2, 3, u32::MAX][r.below(5) as usize];
+    word(mem, RW_BODY + 0x34, count);
+    word(mem, RW_BODY + 0x30, RW_PROPERTIES);
+    for i in 0..3 {
+        word(mem, RW_PROPERTIES + 8 * i, if r.below(3) == 0 { 0x2001 } else { 0x2000 + r.below(4) });
+        word(mem, RW_PROPERTIES + 8 * i + 4, r.u32());
+    }
+    let listeners = r.below(4);
+    word(mem, RW_BODY + 0x60, RW_ARRAY);
+    word(mem, RW_BODY + 0x64, listeners);
+    word(mem, RW_BODY + 0x68, (listeners + 1 + r.below(3)) | (r.below(2) << 31));
+    random_bytes(r, mem, RW_ARRAY, 32);
+    word(mem, RW_BODY + 0x44, RW_SHAPE);
+    word(mem, RW_SHAPE + 0x40, r.below(2));
+    word(mem, 0x0051_e9a4, RW_WORLD);
+    word(mem, 0x0051_0c54, RW_TIME);
+    word(mem, RW_TIME + 8, r.u32());
+}
+
+/// The lifted `0x1c2690`: every callee below it stubbed and logged; the pools' clears, the memory
+/// system's init, the heap pool, the body's entry, the listener append, the object sweep and the
+/// pressure check run lifted.
+fn rw_lifted(code: &mut lifted::Original, mem: &mut FlatMemory, mut script: RebuildScript, mxcsr: u32) -> Vec<ShellCall> {
+    word(mem, STACK, EXIT);
+    let mut cpu = Cpu { gpr: [0, 0, 0, 0x1111, STACK, 0x2222, 0x3333, 0x4444], eip: REBUILD_ENTRY, ..Cpu::default() };
+    cpu.mxcsr = mxcsr;
+    cpu.x87.control = 0x027f;
+    let mut log = Vec::new();
+    let stubs = |eip: u32| RW_STUBS.iter().chain(BR_STUBS.iter()).find(|s| s.0 == eip).copied();
+    loop {
+        lifted::code::run_until(code, &mut cpu, mem, 5_000_000, |c: &Cpu| c.eip == EXIT || stubs(c.eip).is_some()).unwrap_or_else(|e| panic!("the lifted rebuild: {e}"));
+        if cpu.eip == EXIT {
+            return log;
+        }
+        let sp = cpu.gpr[4];
+        let (target, count, pop) = stubs(cpu.eip).unwrap();
+        let a0 = if count > 0 { sh_word(&mem.bytes, sp + 4) } else { 0 };
+        let regs = [cpu.gpr[0], cpu.gpr[1], cpu.gpr[2], cpu.gpr[6], cpu.gpr[7]];
+        log.push(rw_log(target, regs, a0, &mem.bytes, cpu.mxcsr));
+        cpu.gpr[0] = match target {
+            0x000b_aeb0 => script.bracket.next(&mut mem.bytes, a0),
+            0x0032_02bb => script.block(),
+            // The record's constructor hands its block back.
+            0x0027_7840 => cpu.gpr[0],
+            _ => 0xdead_beef,
+        };
+        cpu.eip = sh_word(&mem.bytes, sp);
+        cpu.gpr[4] = sp + 4 + pop;
+    }
+}
+
+/// The model's rebuild (its callout mode: the level body, the builder and the deactivation pass are
+/// calls) over a copy of the same memory, answered by the same script.
+fn rw_model(bytes: Vec<u8>, mut script: RebuildScript, mxcsr: u32) -> (Vec<ShellCall>, Vec<u8>) {
+    let mut port = guest_layout::FlatMemory { base: 0, bytes };
+    let (mut model, mut eax, mut log) = (WorldRebuild::with_callouts(STACK), 0, Vec::new());
+    loop {
+        match model.advance(&mut port, eax).unwrap_or_else(|f| panic!("the model's rebuild: {f:?}")) {
+            RwStep::Done => return (log, port.bytes),
+            RwStep::Call(call) => {
+                let a0 = call.args.first().copied().unwrap_or(0);
+                let regs = [call.eax.unwrap_or(0), call.ecx.unwrap_or(0), 0, 0, call.edi.unwrap_or(0)];
+                log.push(rw_log(call.target, regs, a0, &port.bytes, mxcsr));
+                eax = match call.callee {
+                    RwCallee::Next => script.bracket.next(&mut port.bytes, a0),
+                    RwCallee::Alloc => script.block(),
+                    RwCallee::Record => call.eax.unwrap_or(0),
+                    RwCallee::Evict | RwCallee::Teardown | RwCallee::Rebuild => unreachable!("the pressure check is nested or finds no pressure"),
+                    _ => 0xdead_beef,
+                };
+            }
+            other => unreachable!("the callout mode asks for no inline machine's step: {other:?}"),
+        }
+    }
+}
+
+/// The rebuild on seeded worlds: the lifted `0x1c2690` (its callees stubbed, the helpers lifted)
+/// and the model make the same calls in the same order with the same registers, and leave the same
+/// RAM outside the dead stack. The level body, the world builder and the deactivation pass are
+/// stubbed whole on both sides (`havok_level_body_matches_lifted`, `havok_world_build_matches_lifted`
+/// and `havok_rebuild_matches_lifted` prove them); the listener array has room, so its regrowth
+/// (`havok_split_matches_lifted`) is not run.
+#[test]
+fn havok_world_rebuild_matches_lifted() {
+    let Some((image, base)) = ram() else { return };
+    let mut code = image.original();
+    prime_pressure(&mut code);
+    for entry in [REBUILD_ENTRY, 0x0014_6a20, 0x0022_c3e0, 0x0016_b7a0, 0x0032_03e0, 0x001c_39c0, 0x0030_be40, 0x001c_2a10] {
+        code.prime(entry);
+    }
+    let (mut shrunk, mut objects, mut records, mut checked, mut pooled) = (0, 0, 0, 0, 0);
+    for seed in 0..512u64 {
+        let mut r = Rng(0x001c_2690_0000 + seed);
+        let mut mem = base.clone();
+        rw_world(&mut r, &mut mem);
+        let script = RebuildScript::new(&mut r);
+        let mxcsr = 0x1f80;
+        let why = format!("seed {seed}");
+        let active = mem.bytes[0x0047_f05b as usize];
+        let borrowed = sh_word(&mem.bytes, sim_havok::layout::BORROWED_POOL);
+
+        let (model_log, mut model_bytes) = rw_model(mem.bytes.clone(), script.clone(), mxcsr);
+        let lifted_log = rw_lifted(&mut code, &mut mem, script, mxcsr);
+        assert_eq!(model_log, lifted_log, "{why}: the calls, in order");
+        let dead = (STACK - 0x1000) as usize..(STACK + 0x10) as usize;
+        model_bytes[dead.clone()].fill(0);
+        mem.bytes[dead].fill(0);
+        let at = mem.bytes.iter().zip(&model_bytes).position(|(a, b)| a != b);
+        assert_eq!(at, None, "{why}: first different byte outside the dead stack");
+
+        shrunk += lifted_log.iter().filter(|c| c.target == 0x001c_51c0).count();
+        objects += lifted_log.iter().filter(|c| c.target == 0x001c_35f0).count();
+        records += lifted_log.iter().filter(|c| c.target == 0x0027_7840).count();
+        checked += usize::from(active == 0);
+        pooled += usize::from(borrowed == 0);
+    }
+    assert!(shrunk > 64 && objects > 32 && records > 128 && checked > 128 && pooled > 128, "{shrunk} shrinks, {objects} objects, {records} step records, {checked} nested checks, {pooled} heap pools");
+}
