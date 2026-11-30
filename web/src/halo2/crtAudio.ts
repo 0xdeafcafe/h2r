@@ -10,11 +10,11 @@
 import { siteUrl } from "./siteBlobs";
 
 export const SOUND = {
-  /** Overall level, 0 to 1. */
-  level: 0.5,
+  /** Overall level, 0 to 1 (by ear: 0.5 was loud on the owner's speakers). */
+  level: 0.35,
   /** Mains hum: the fundamental, then each harmonic's share of it. */
   mains: 60,
-  hum: [0.05, 0.035, 0.012],
+  hum: [0.03, 0.02, 0.007],
   /** NTSC's horizontal scan, the whine a CRT sings at. */
   line: 15734,
   whine: 0.004,
@@ -84,6 +84,12 @@ export const SOUND = {
    * and more to one side the further it sits off the camera's line. Seconds
    * for the ear to follow the camera. */
   space: { near: 1.4, rolloff: 1, follow: 0.12 },
+  /** The room drifts off when nobody is there, as Halo's menu music falls
+   * away when left alone, so a visitor who dozes off on the sofa is not woken:
+   * after `after` seconds with no key, pointer, wheel or pad, the whole room
+   * fades to silence over `over` seconds, and the first touch brings it back
+   * over `back` seconds. A film on the set keeps it awake. By ear, not data. */
+  drowse: { after: 180, over: 900, back: 2.5 },
   key: "h2r-room-sound",
 } as const;
 
@@ -167,6 +173,26 @@ export interface PcmStream {
   stop(): void;
 }
 
+/** The room's share of its level after `idle` seconds alone: 1, then easing
+ * to 0 over SOUND.drowse's `over` (a half cosine, so it slips away unheard). */
+export function drowse(idle: number): number {
+  const { after, over } = SOUND.drowse;
+  const t = (idle - after) / over;
+  if (t <= 0) return 1;
+  if (t >= 1) return 0;
+  return (1 + Math.cos(Math.PI * t)) / 2;
+}
+
+/** A pad being used: a button down or a stick pushed past half. */
+function padStirs(): boolean {
+  const pads = typeof navigator !== "undefined" && navigator.getGamepads ? navigator.getGamepads() : [];
+  for (const p of pads) {
+    if (!p) continue;
+    if (p.buttons.some((b) => b.pressed) || p.axes.some((a) => Math.abs(a) > 0.5)) return true;
+  }
+  return false;
+}
+
 function stored(): boolean {
   try { return localStorage.getItem(SOUND.key) === "off"; } catch { return false; }
 }
@@ -189,6 +215,8 @@ export function createRoomSound(): RoomSound {
   // A hidden tab fades the room out: two tabs never both play it.
   let away = typeof document !== "undefined" && document.hidden;
   let carried: HTMLMediaElement | undefined, carriedWired = false;
+  // When someone last touched anything, and the room's share of its level for that (`drowse`).
+  let stirredAt = performance.now(), drowsy = 1;
 
   function build(): boolean {
     if (ctx) return true;
@@ -196,7 +224,7 @@ export function createRoomSound(): RoomSound {
     if (!Ctor) return false;
     ctx = new Ctor();
     master = ctx.createGain();
-    master.gain.value = muted || hushed ? 0 : SOUND.level;
+    master.gain.value = muted || hushed ? 0 : SOUND.level * drowsy;
     master.connect(ctx.destination);
     const panner = () => {
       const n = ctx!.createPanner();
@@ -409,9 +437,25 @@ export function createRoomSound(): RoomSound {
 
   const ready = () => !!ctx && ctx.state === "running" && !muted && !hushed;
   /** The master's level for the mute and the hush, over `time` seconds. */
-  const loud = (time: number) => { if (ctx) master!.gain.setTargetAtTime(muted || hushed || away ? 0 : SOUND.level, ctx.currentTime, time / 3); };
+  const loud = (time: number) => { if (ctx) master!.gain.setTargetAtTime(muted || hushed || away ? 0 : SOUND.level * drowsy, ctx.currentTime, time / 3); };
   const visible = () => { away = document.hidden; loud(away ? 0.8 : 1.5); };
   if (typeof document !== "undefined") document.addEventListener("visibilitychange", visible);
+
+  // Drifting off (SOUND.drowse): any touch wakes the room; every two
+  // seconds the level follows how long it has been left alone.
+  const stir = () => {
+    stirredAt = performance.now();
+    if (drowsy < 1) { drowsy = 1; loud(SOUND.drowse.back); }
+  };
+  const STIRS = ["keydown", "pointerdown", "pointermove", "wheel", "touchstart"] as const;
+  if (typeof window !== "undefined") for (const k of STIRS) window.addEventListener(k, stir, { passive: true });
+  const drowseTimer = setInterval(() => {
+    if (padStirs() || (carried && !carried.paused && !carried.ended)) stir();
+    const next = drowse((performance.now() - stirredAt) / 1000);
+    if (Math.abs(next - drowsy) < 0.002) return;
+    drowsy = next;
+    loud(2);
+  }, 2000);
 
   return {
     get muted() { return muted; },
@@ -624,6 +668,7 @@ export function createRoomSound(): RoomSound {
           next = Math.max(next, c.currentTime);
           src.start(next);
           next += frames / rate;
+          stirredAt = performance.now(); // a film on the set keeps the room awake
           playing.add(src);
           src.onended = () => playing.delete(src);
         },
@@ -654,6 +699,8 @@ export function createRoomSound(): RoomSound {
       clearTimeout(seekTimer);
       clearTimeout(hushTimer);
       clearTimeout(cycleTimer);
+      clearInterval(drowseTimer);
+      if (typeof window !== "undefined") for (const k of STIRS) window.removeEventListener(k, stir);
       if (typeof document !== "undefined") document.removeEventListener("visibilitychange", visible);
       bedGains.length = 0;
       for (const el of [...beds, ...(carried ? [carried] : [])]) {

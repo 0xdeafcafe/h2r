@@ -436,6 +436,12 @@ the levels: a 60 Hz hum with two harmonics, the 15,734 Hz
 line whine, hiss, the thump at switch-on, the tray's motor, and a tick for
 moving and choosing a row.
 
+The room drifts off when left alone (`SOUND.drowse`, `drowse`), as Halo's
+menu music falls away, so a visitor asleep on the sofa is not woken. After
+3 minutes with no key, pointer, wheel or pad, everything fades to silence
+over 15 minutes on a half cosine. The first touch brings it back over
+2.5 s, and a film on the set (the boot animation, the intro) keeps it awake.
+
 The PC on the desk is room tone under the set's hum (`SOUND.pc`). It is
 silent until the PC is clicked on (`pcPower`), and runs while it is on:
 
@@ -563,6 +569,8 @@ is [`THIRD_PARTIES.md`](../../../THIRD_PARTIES.md).
 - The PC's sound by ear: its levels are set by arithmetic against the hum's.
 - The console's mix by ear: the beds' levels are set by measured loudness,
   and the lean from `rest` to `focus` by feel.
+- The overall level (`SOUND.level` 0.35), the hum and `SOUND.drowse`'s
+  timings by ear.
 - The dashboard's drawing against the retail screens, side by side.
 
 ## Related
