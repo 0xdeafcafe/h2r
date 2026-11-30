@@ -517,6 +517,152 @@ pub fn lifo_free(sys: &System, j: &mut Journal, this: u32, request: u32) -> Opti
     sys.free(j, block, bytes)
 }
 
+// ---- the memory system's init and quit ------------------------------------
+
+/// The size class `0x0022c3e0`'s compare ladder gives a size up to
+/// `0x2000`; the ladder's tops, then the whole page for the rest.
+fn size_class(size: u32) -> u32 {
+    const TOPS: [u32; 15] = [8, 0x10, 0x20, 0x30, 0x40, 0x60, 0x80, 0xa0, 0xc0, 0x100, 0x140, 0x200, 0x400, 0x800, 0x1000];
+    TOPS.iter().position(|&top| size <= top).map_or(16, |i| i as u32 + 1)
+}
+
+/// `0x0022c3e0` (`this` in `esi`): a class pool built over zeroed counters.
+/// Every list head and count is cleared, the size tables are filled (the
+/// byte table for sizes up to `0x200`, the large table for each
+/// kilobyte up to `0x2000`; a class's size is the largest size that
+/// maps to it), and the LIFO descriptor points at the scratch area
+/// `CLASS_LIFO_AT` rounded down to 16. Returns `this`.
+pub fn class_construct(j: &mut Journal, this: u32) -> Option<u32> {
+    j.put(this + l::POOL_REFS, 1)?;
+    j.put(this + l::POOL_LIFO_PAYLOAD, u32::MAX)?;
+    j.put(this + l::POOL_LIFO_CURSOR, 0)?;
+    j.put(this + l::POOL_LIFO_REMAINING, 0)?;
+    j.put(this + l::POOL_LIFO_BLOCK, 0)?;
+    j.put(this, l::CLASS_VTABLE)?;
+    for i in 0..l::CLASSES {
+        for table in [l::CLASS_ALLOCATIONS, l::CLASS_CHARGED, l::CLASS_FREE, l::CLASS_FREE_HEADS] {
+            j.put(this + table + 4 * i, 0)?;
+        }
+    }
+    for off in [l::CLASS_PAGE_BASE, l::CLASS_PAGE_LIMIT, l::CLASS_PAGE_CURSOR, l::CLASS_PAGE_COUNT] {
+        j.put(this + off, 0)?;
+    }
+    let mut sizes = [0u32; l::CLASSES as usize];
+    for size in 0..=0x200u32 {
+        let class = size_class(size);
+        j.put_byte(this + l::CLASS_BY_SIZE + size, class as u8)?;
+        sizes[class as usize] = size;
+    }
+    for (k, size) in (0x400..0x2400u32).step_by(0x400).enumerate() {
+        let class = size_class(size);
+        j.put(this + l::CLASS_BY_KILOBYTE + 4 * k as u32, class)?;
+        sizes[class as usize] = size;
+    }
+    // Class 0 is never written.
+    for (class, size) in sizes.iter().enumerate().skip(1) {
+        j.put(this + l::CLASS_SIZES + 4 * class as u32, *size)?;
+    }
+    for i in 0..4 {
+        j.put(this + l::CLASS_PAGES_CARVED + 4 * i, 0)?;
+    }
+    j.put(this + l::CLASS_PAGE_BYTES_AT, l::CLASS_PAGE_BYTES)?;
+    j.put(this + l::CLASS_PAGE_BYTES_AT + 4, l::CLASS_SMALL_BLOCKS)?;
+    j.put(this + l::POOL_LIFO_CURSOR, this.wrapping_add(l::CLASS_LIFO_AT) & !0xf)?;
+    j.put(this + l::POOL_LIFO_REMAINING, l::CLASS_LIFO_BYTES)?;
+    Some(this)
+}
+
+/// `0x00146a20`: the directory pool at the heap's base and the class pool
+/// above it, the mode set to 1 (the directory pool alone), the flag byte
+/// and the minus-one word set, the initialisation count raised. A heap
+/// that failed to reserve (base 0) gets no directory pool but still the
+/// class constructor at `CLASS_POOL_AT`, as retail's `lea` does.
+pub fn init(j: &mut Journal) -> Option<()> {
+    let base = j.get(crate::heap::BASE_GLOBAL)?;
+    j.put(l::MEM_MINUS_ONE, u32::MAX)?;
+    j.put(l::POOL_MODE, 1)?;
+    j.put_byte(l::MEM_FLAG, 1)?;
+    if base == 0 {
+        j.put(l::DIRECTORY_POOL, 0)?;
+    } else {
+        j.put(base + l::POOL_REFS, 1)?;
+        j.put(base + l::POOL_LIFO_CURSOR, 0)?;
+        j.put(base + l::POOL_LIFO_REMAINING, 0)?;
+        j.put(base + l::POOL_LIFO_BLOCK, 0)?;
+        j.put(base + l::POOL_LIFO_PAYLOAD, u32::MAX)?;
+        j.put(base + l::DIR_BASE, base + l::DIRECTORY_AT)?;
+        j.put(base + l::DIR_BYTES, l::DIRECTORY_POOL_BYTES)?;
+        j.put(base + l::DIR_COUNT, 0)?;
+        j.put(base, l::DIRECTORY_VTABLE)?;
+        j.put(l::DIRECTORY_POOL, base)?;
+    }
+    let class_at = base.wrapping_add(l::CLASS_POOL_AT);
+    if class_at == 0 {
+        j.put(l::CLASS_POOL, 0)?;
+    } else {
+        class_construct(j, class_at)?;
+        j.put(l::CLASS_POOL, class_at)?;
+    }
+    let inits = j.get(l::MEM_INITS)?;
+    j.put(l::MEM_INITS, inits.wrapping_add(1))
+}
+
+/// `pool->vt[+0x20](0)`: only `0x001470f0` is modelled, which stores the
+/// base pool vtable in the object. Any other function declines.
+fn release_pool(j: &mut Journal, pool: u32) -> Option<()> {
+    let vt = j.get(pool)?;
+    if j.get(vt.wrapping_add(l::POOL_RELEASE_SLOT))? != l::POOL_RELEASE {
+        return None;
+    }
+    j.put(pool, l::POOL_BASE_VTABLE)
+}
+
+/// The overflow pool `[0x004798a0]` is built lazily (`0x00146e30`) and its
+/// teardown runs `0x0012d520` on its block; neither is modelled, so a quit
+/// that finds one declines (a named gap in the caller).
+fn overflow_absent(j: &Journal) -> Option<()> {
+    (j.get(l::OVERFLOW_POOL)? == 0).then_some(())
+}
+
+/// `0x00146de0`: the borrowed pool, when there is one, is released and its
+/// global and the lent byte cleared; then the overflow pool (declined when
+/// present).
+pub fn quit_borrowed(j: &mut Journal) -> Option<()> {
+    let pool = j.get(l::BORROWED_POOL)?;
+    if pool != 0 {
+        release_pool(j, pool)?;
+        j.put(l::BORROWED_POOL, 0)?;
+        j.put_byte(l::BORROWED_LENT, 0)?;
+    }
+    overflow_absent(j)
+}
+
+/// `0x00146ac0`: the borrowed pool (`0x00146de0`), the overflow pool, then
+/// the directory and class pools released and their globals, the mode and
+/// the flag byte zeroed. The base `[0x00479888]`, the minus-one word and the
+/// initialisation count stay. A null directory or class pool is a call
+/// through null in retail and declines here.
+pub fn quit(j: &mut Journal) -> Option<()> {
+    if j.get(l::BORROWED_POOL)? != 0 {
+        quit_borrowed(j)?;
+    }
+    overflow_absent(j)?;
+    let directory = j.get(l::DIRECTORY_POOL)?;
+    if directory == 0 {
+        return None;
+    }
+    release_pool(j, directory)?;
+    let class = j.get(l::CLASS_POOL)?;
+    if class == 0 {
+        return None;
+    }
+    j.put(l::DIRECTORY_POOL, 0)?;
+    release_pool(j, class)?;
+    j.put(l::CLASS_POOL, 0)?;
+    j.put(l::POOL_MODE, 0)?;
+    j.put_byte(l::MEM_FLAG, 0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -804,5 +950,45 @@ mod retail_tests {
         let this = 0x3000_0000;
         assert_eq!(h.run(|j| lifo_allocate(&sys, j, this, 0x100)), None);
         assert_eq!(h.0, before);
+    }
+
+    #[test]
+    fn init_builds_both_pools_and_quit_takes_them_down() {
+        let mut h = Heap::default();
+        let base = 0x0100_0000;
+        h.0.insert(crate::heap::BASE_GLOBAL, base);
+        h.0.insert(l::DIRECTORY_VTABLE + l::POOL_RELEASE_SLOT, l::POOL_RELEASE);
+        h.0.insert(l::CLASS_VTABLE + l::POOL_RELEASE_SLOT, l::POOL_RELEASE);
+        h.run(init).unwrap();
+        h.run(init).unwrap();
+        assert_eq!(h.w(l::MEM_INITS), 2);
+        assert_eq!((h.w(l::POOL_MODE), h.w(l::MEM_MINUS_ONE)), (1, u32::MAX));
+        assert_eq!((h.w(l::DIRECTORY_POOL), h.w(l::CLASS_POOL)), (base, base + l::CLASS_POOL_AT));
+        assert_eq!(h.w(base + l::DIR_BASE), base + l::DIRECTORY_AT);
+        // The class pool equals the tables the other tests lay by hand.
+        let mut by_hand = Heap::default();
+        classes(&mut by_hand, base + l::CLASS_POOL_AT);
+        for (a, v) in &by_hand.0 {
+            assert_eq!(h.w(*a), *v, "word {a:#x}");
+        }
+        let at = base + l::CLASS_POOL_AT;
+        assert_eq!(h.w(at + l::POOL_LIFO_CURSOR), (at + l::CLASS_LIFO_AT) & !0xf);
+        assert_eq!(h.w(at + l::POOL_LIFO_REMAINING), l::CLASS_LIFO_BYTES);
+
+        // An overflow pool is not modelled: nothing is written.
+        h.0.insert(l::OVERFLOW_POOL, 0x2222_0000);
+        let before = h.0.clone();
+        assert_eq!(h.run(quit), None);
+        assert_eq!(h.0, before);
+        h.0.insert(l::OVERFLOW_POOL, 0);
+
+        h.run(quit).unwrap();
+        for g in [l::DIRECTORY_POOL, l::CLASS_POOL, l::POOL_MODE, l::BORROWED_POOL, l::OVERFLOW_POOL] {
+            assert_eq!(h.w(g), 0, "global {g:#x}");
+        }
+        assert_eq!(h.w(base), l::POOL_BASE_VTABLE);
+        assert_eq!(h.w(base + l::CLASS_POOL_AT), l::POOL_BASE_VTABLE);
+        // The base and the count stay.
+        assert_eq!((h.w(crate::heap::BASE_GLOBAL), h.w(l::MEM_INITS)), (base, 2));
     }
 }

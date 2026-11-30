@@ -692,7 +692,7 @@ mod tests {
         let mut bytes = vec![0; (HEADER + HEAP_SIZE) as usize];
         bytes[..4].copy_from_slice(&HEAP_SIZE.to_le_bytes());
         bytes[0x40] = 7;
-        let a = Arc::new(Mutex::new(Heap { globals: [0x0080_0000, 0, 2, 0, 0, 0], bytes }));
+        let a = Arc::new(Mutex::new(Heap { globals: [0x0080_0000, 0, 2, 0, 0, 0, 0], bytes }));
         let saved = with_all_stores(sounds(), SharedObjects::default(), SharedLights::default(), SharedScripts::default(), Arc::clone(&a), SharedEffects::default()).save();
         let b = SharedHeap::default();
         let mut world = with_all_stores(sounds(), SharedObjects::default(), SharedLights::default(), SharedScripts::default(), Arc::clone(&b), SharedEffects::default());

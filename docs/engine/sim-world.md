@@ -345,9 +345,9 @@ memory for it: the sound readers are `sim-bridge/src/sim_sound/`.
 
 Havok is ported bit for bit ([sim-rewrite-havok.md](sim-rewrite-havok.md)),
 so its state is the heap's bytes at their retail addresses, in retail's
-allocation order. `Heap` holds the memory system's six globals
-(`0x00479888..0x004798a0`: the base, the pool mode and the three pool
-objects) and the block `[base - 8, base + 0x105470)`: the size and offset
+allocation order. `Heap` holds the memory system's seven globals
+(`0x00479888..0x004798a4`: the base, the block `0x0012d520` frees, the
+pool mode and the four pool objects) and the block `[base - 8, base + 0x105470)`: the size and offset
 words `0x00146b30` stores below the base, then every pool, world, island,
 body and agent the allocator ([havok-step.md](havok-step.md), "Allocator")
 hands out. A section is `globals | u32 len | bytes`; a base of 0 (no heap

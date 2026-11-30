@@ -8,8 +8,9 @@
 //! its first page to the next page boundary and stores that base at
 //! [`BASE_GLOBAL`]; the two words below the base hold the usable size
 //! (`0x105470`) and the base's offset in the reservation. The memory
-//! system's globals ([`GLOBALS`], `0x00479888..0x004798a0`: the base,
-//! the pool mode and the three pool objects) sit outside the block and
+//! system's globals ([`GLOBALS`], `0x00479888..0x004798a4`: the base,
+//! the block `0x0012d520` frees, the pool mode and the four pool
+//! objects: directory, class, borrowed, overflow) sit outside the block and
 //! are part of the store.
 use sim_world::{Reader, RestoreError, Writer, kind};
 
@@ -17,7 +18,7 @@ use sim_world::{Reader, RestoreError, Writer, kind};
 pub const BASE_GLOBAL: u32 = 0x0047_9888;
 /// The memory system's globals the heap carries, from [`BASE_GLOBAL`].
 pub const GLOBALS: u32 = BASE_GLOBAL;
-pub const GLOBAL_WORDS: usize = 6;
+pub const GLOBAL_WORDS: usize = 7;
 /// The usable size `0x00146b66` stores below the base.
 pub const HEAP_SIZE: u32 = 0x0010_5470;
 /// The two header words below the base: the size, then the base's offset.
@@ -167,7 +168,7 @@ mod tests {
 
     fn guest() -> Memory {
         let mut m = Memory::default();
-        let globals = [BASE, 0x11, 2, BASE + 0x100, BASE + 0x200, 0];
+        let globals = [BASE, 0x11, 2, BASE + 0x100, BASE + 0x200, 0, 0];
         m.put(GLOBALS, &globals.iter().flat_map(|g| g.to_le_bytes()).collect::<Vec<_>>());
         m.put(BASE - 8, &HEAP_SIZE.to_le_bytes());
         m.put(BASE - 4, &0x0fe0u32.to_le_bytes());

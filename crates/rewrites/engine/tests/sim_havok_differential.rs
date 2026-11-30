@@ -6992,3 +6992,86 @@ fn havok_split_matches_lifted() {
     }
     assert!(created > 0 && grouped > 0 && destroyed > 0, "{created} islands made, {grouped} groupings, {destroyed} destroyed");
 }
+
+// ---- the memory system's init and quit -----------------------------------
+
+/// `0x00146a20` (with the class constructor `0x0022c3e0`) and `0x00146ac0`
+/// (with `0x00146de0` and the pools' `vt[+0x20]` `0x001470f0`) over garbage
+/// memory: every byte outside the dead stack equals the lifted run's,
+/// including a heap that failed to reserve (base 0, the constructor then
+/// running at `0x15040`) and a borrowed pool. A quit that finds an
+/// overflow pool (`[0x4798a0]`, not modelled) declines.
+#[test]
+fn mem_init_and_quit_match_lifted() {
+    use sim_havok::{heap, layout as l, mem as havok_mem};
+    const POOLS: u32 = 0x0030_0000;
+    const BORROWED: u32 = 0x0058_0000;
+    let Some((image, base)) = ram() else { return };
+    let mut code = original(image);
+    for f in [0x146a20, 0x22c3e0, 0x146ac0, 0x146de0, 0x1470f0] {
+        code.prime(f);
+    }
+    let (mut quits, mut borrowed, mut declined) = (0, 0, 0);
+    for seed in 0..12u64 {
+        let mut r = Rng(0x146a_2000 + seed);
+        let mut mem = base.clone();
+        let heap_at = if seed % 4 == 3 { 0 } else { POOLS };
+        // The class pool is `0x105440` bytes from the base.
+        random_bytes(&mut r, &mut mem, POOLS, 0x0010_5440);
+        random_bytes(&mut r, &mut mem, l::MEM_FLAG, 0x40);
+        word(&mut mem, heap::BASE_GLOBAL, heap_at);
+        word(&mut mem, l::BORROWED_POOL, 0);
+        word(&mut mem, l::OVERFLOW_POOL, 0);
+
+        let mut lifted = mem.clone();
+        word(&mut lifted, STACK, EXIT);
+        let after = run_cpu(&mut code, &mut lifted, 0x146a20, fpu(seed));
+        assert_eq!((after.ebx, after.ebp, after.esi, after.edi), (0x1111, 0x2222, 0x3333, 0x4444));
+        let mut expected = mem.clone();
+        let mut j = Journal::new(&Flat(&mem));
+        havok_mem::init(&mut j).unwrap_or_else(|| panic!("seed {seed}: init declined"));
+        for (a, v) in j.finish() {
+            word(&mut expected, a, v);
+        }
+        clear_dead_stack([&mut lifted, &mut expected]);
+        assert_eq!(first_difference(&lifted, &expected), None, "seed {seed}: init, first different byte");
+
+        if heap_at == 0 {
+            // No directory pool: quit would call through null.
+            continue;
+        }
+
+        // Quit from the built pools: alone, or with a borrowed pool (its
+        // object a directory pool with the lent byte set), or with an
+        // overflow pool the model leaves to the guest.
+        let mut state = expected.clone();
+        match seed % 3 {
+            1 => {
+                word(&mut state, BORROWED, l::DIRECTORY_VTABLE);
+                word(&mut state, l::BORROWED_POOL, BORROWED);
+                word(&mut state, l::BORROWED_LENT, 0x5a5a_5a01);
+                borrowed += 1;
+            }
+            2 => word(&mut state, l::OVERFLOW_POOL, BORROWED),
+            _ => {}
+        }
+        let mut j = Journal::new(&Flat(&state));
+        let Some(()) = havok_mem::quit(&mut j) else {
+            assert_eq!(seed % 3, 2, "seed {seed}: quit declined");
+            declined += 1;
+            continue;
+        };
+        let mut want = state.clone();
+        for (a, v) in j.finish() {
+            word(&mut want, a, v);
+        }
+        let mut lifted = state.clone();
+        word(&mut lifted, STACK, EXIT);
+        let after = run_cpu(&mut code, &mut lifted, 0x146ac0, fpu(seed));
+        assert_eq!((after.ebx, after.ebp, after.esi, after.edi), (0x1111, 0x2222, 0x3333, 0x4444));
+        clear_dead_stack([&mut lifted, &mut want]);
+        assert_eq!(first_difference(&lifted, &want), None, "seed {seed}: quit, first different byte");
+        quits += 1;
+    }
+    assert!(quits > 0 && borrowed > 0 && declined > 0, "{quits} quits, {borrowed} with a borrowed pool, {declined} declined");
+}
