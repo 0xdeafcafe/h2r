@@ -253,3 +253,31 @@ fn animation_transition(
     Ok(true)
 }
 
+/// `0x000b9c60(unit: eax, on)`: set or clear bit 0 of the body's `+0x4`
+/// flags — the attached-to-parent bit. Setting it on a unit that has it,
+/// or clearing it on one without, answers nothing; the touches the change
+/// makes (`0xbef30`, `0xb8b70`) are named gaps, the first gated on the
+/// root of the unit's chain being present ([`root_present`]).
+fn set_attached(m: &mut dyn GuestMemory, unit: u32, on: bool) -> Result<(), MemFault> {
+    let body = object_body(m, unit)?;
+    let flags = m.u32(body.wrapping_add(4))?;
+    if on {
+        if flags & 1 != 0 {
+            return Ok(());
+        }
+        if root_present(m, unit)? {
+            logging::gap!((), "seat exit: the attach touch 0xbef30 (unit {unit:#x}, 1, 0, 0, 0) is not ported: no lifted fallback");
+        }
+        m.set_u32(body.wrapping_add(4), flags | 1)?;
+    } else {
+        if flags & 1 == 0 {
+            return Ok(());
+        }
+        m.set_u32(body.wrapping_add(4), flags & !1)?;
+        if root_present(m, unit)? {
+            logging::gap!((), "seat exit: the detach touch 0xbef30 (unit {unit:#x}, 0, 1, 0, 0) is not ported: no lifted fallback");
+        }
+    }
+    logging::gap!((), "seat exit: the prediction record 0xb8b70 (unit {unit:#x}) is not ported: no lifted fallback");
+}
+
