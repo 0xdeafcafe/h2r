@@ -93,7 +93,6 @@ const K_SLIDE: u32 = 0x0045_e368;
 const NODE_MATRIX: u32 = 0x000b_a160;
 const MOVER_APPLY: u32 = 0x001c_fb90;
 const ROOT_VELOCITY: u32 = points::OBJECT_ROOT_VELOCITY.base;
-const F4800: u32 = 0x000f_4800;
 const POW: u32 = 0x0037_2d48;
 const CHILD_APPLY: u32 = 0x000d_7b80;
 const BA7F0: u32 = 0x000b_a7f0;
@@ -129,7 +128,13 @@ pub const GUEST_CALLS: &[u32] = &[
     vehicle_physics::f2360::addr::MULTIPLY,
     vehicle_physics::f2360::addr::TRACE,
     vehicle_physics::f2360::addr::ORIENT,
-    F4800,
+    vehicle_physics::f4800::addr::ATTACH_TIMER,
+    vehicle_physics::f4800::addr::A9120,
+    vehicle_physics::f4800::addr::ATTACH,
+    vehicle_physics::f4800::addr::DIFFERENCE,
+    vehicle_physics::f4800::addr::TIMER_TEST,
+    vehicle_physics::f4800::addr::FRACTION,
+    vehicle_physics::f4800::addr::PRODUCT,
     points::VEHICLE_CONTACT_SOLVE.base,
     vehicle_effects::addr::MARKERS,
     vehicle_effects::addr::SWEEP,
@@ -514,7 +519,16 @@ impl VehicleHost for VehicleCalls {
                 self.reload(body);
                 return;
             }
-            0xf00c5 => GuestCall::new(F4800).args([object, buffer]),
+            0xf00c5 => {
+                // `f4800`: the kernel over guest memory
+                // (`sim_objects::vehicle_physics::f4800`), as `f2360`.
+                self.flush(body);
+                let entry = self.scratch.base;
+                let mut rt = Rt::new(&self.cx, entry);
+                vehicle_physics::f4800::f4800(&mut rt, entry, object, buffer).await;
+                self.reload(body);
+                return;
+            }
             0xf00d5 => GuestCall::new(points::VEHICLE_CONTACT_SOLVE.base).args([object, buffer, 0, 0, 0]),
             // Type 2: no physics of its own.
             0xf00e9 => return,

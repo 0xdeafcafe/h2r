@@ -119,3 +119,84 @@ fn the_typed_f3010_matches_the_lifted_one() {
         }
     }
 }
+
+mod f4800_case {
+    use super::*;
+    use sim_objects::vehicle_physics::f4800::{FRAME_BYTES, addr as a};
+
+    async fn entry(cx: Cx) -> EntryResult {
+        let e = cx.entry();
+        let (object, buffer) = (cx.arg(0)?, cx.arg(1)?);
+        let mut rt = Rt::new(&cx, e.esp);
+        vehicle_physics::f4800::f4800(&mut rt, e.esp, object, buffer).await;
+        Ok(Ret::new(0, 8))
+    }
+
+    fn entry_fn(cx: Cx) -> EntryFuture {
+        Box::pin(entry(cx))
+    }
+
+    pub fn check(seed: u32) -> bool {
+        let mut w = f3010_world(seed);
+        let mut rng = Rng(seed ^ 0x7f4a_7c15 | 1);
+        more_constants(
+            &mut w,
+            &mut rng,
+            &[
+                0x0045_dc70, 0x0045_dc5c, 0x0045_dc54, 0x0045_dc1c, 0x0046_78d0, 0x0054_76c4, 0x0054_76c8, 0x0046_78d8,
+                0x0046_78cc, 0x0046_78c8, 0x0046_78c4, 0x0046_78b8, 0x0045_e5e4, 0x0045_e5e0, 0x0045_e5dc, 0x0045_e21c,
+                0x0045_df80, 0x0045_dc7c, 0x0045_dc0c,
+            ],
+        );
+        for at in [0x0051_e9c4u32, 0x0046_87a8] {
+            put(&mut w, at, GLOBAL_RECORD);
+        }
+        // The body's parent: a second object (slot 2) on some seeds.
+        const BODY2: u32 = 0x0064_1800;
+        fill(&mut w, BODY2, 0x300, &mut rng);
+        put(&mut w, 0x0064_0100 + 24 + 8, BODY2);
+        put(&mut w, BODY + 0x248, if seed % 3 == 0 { u32::MAX } else { 0xe200_0002 });
+        // The buffer's contact set: a record with a small count at `+3c`.
+        const SET: u32 = 0x0064_9400;
+        fill(&mut w, SET, 0x80, &mut rng);
+        put(&mut w, BUF + 4, SET);
+        put(&mut w, SET + 0x3c, seed % 4);
+        // The locals sit at `[STACK - 0xd8, STACK)`; the saved registers
+        // below them are not compared.
+        let locals = STACK - 0xd8;
+        fill(&mut w, locals, 0xd8, &mut rng);
+        let pick = |bit: u32| (seed >> bit) & 1;
+        let stubs = [
+            Stub::new(a::ATTACH_TIMER, 0, 0, pick(0)),
+            Stub::new(a::A9120, 2, 8, 0),
+            Stub::new(a::ATTACH, 2, 8, pick(1)),
+            Stub { xmm0: 0.7f32.to_bits(), ..Stub::new(a::UNIT_SCALE, 0, 0, 0) },
+            Stub::new(a::ROOT_VELOCITY, 1, 4, 0),
+            Stub::new(a::DIFFERENCE, 3, 12, 0),
+            Stub { xmm0: [0.0f32, 1.3, 0.0001, -1.0][seed as usize % 4].to_bits(), ..Stub::new(a::NORMALISE, 0, 0, 0) },
+            Stub::new(a::TIMER_TEST, 0, 0, pick(2)),
+            Stub { xmm0: [0.0f32, 0.3, 1.0, 0.8][(seed >> 3) as usize % 4].to_bits(), ..Stub::new(a::FRACTION, 0, 0, 0) },
+            Stub::new(a::PRODUCT, 0, 0, locals),
+            Stub::new(a::TRACE, 0, 0, 0),
+            Stub::new(a::SOLVE, 5, 0x14, 0),
+        ];
+        let case = Case {
+            point: 0x000f_4800,
+            writes: &w,
+            regs: regs(),
+            stack: &[OBJECT, BUF],
+            stubs: &stubs,
+            watch: &[(locals, 0xd8), (BODY, 0x400), (BUF, 0x400), (DEF, 0x400), (0x0055_eff4, 8)],
+        };
+        check_masked(&format!("f4800 seed {seed}"), &case, &entry_fn, 0)
+    }
+}
+
+#[test]
+fn the_typed_f4800_matches_the_lifted_one() {
+    for seed in 1..=400 {
+        if !f4800_case::check(seed) {
+            return;
+        }
+    }
+}
