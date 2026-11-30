@@ -29,6 +29,12 @@ pub struct Overlay {
     /// (Rust port, guest callee) pairs: a feature's replaced entries and the
     /// guest functions the same feature declares it calls.
     pub declared: BTreeSet<(u32, u32)>,
+    /// Functions `h2 symbols` identified as XDK library code.
+    pub library: BTreeSet<u32>,
+    /// (caller, callee) pairs the engine's tick table gives: the game tick to
+    /// each row's entry, and each row to the callees it declares. Declared
+    /// edges too.
+    pub tick: BTreeSet<(u32, u32)>,
 }
 
 /// The overlay the repository's own tables give: `k` is the knowledge export
@@ -40,6 +46,7 @@ pub fn overlay(
     k: &Knowledge,
     replaced: &emit::pruned::Replaced,
     feature_calls: &[(String, u32)],
+    tick_edges: &[(u32, u32)],
     consts: &[crate::ghidra::scan::Const],
 ) -> Overlay {
     let is_data = |a: u32| x.sections.iter().any(|s| !is_code_section(s) && s.contains(a));
@@ -52,8 +59,12 @@ pub fn overlay(
     }
     let ports: BTreeMap<u32, String> = replaced.entries.iter().map(|(&a, r)| (a, r.feature.clone())).collect();
     o.declared = analyze::tables::declared_edges(&ports, feature_calls);
+    o.tick = tick_edges.iter().copied().collect();
     for l in &k.libraries {
         o.names.entry(l.addr).or_insert_with(|| l.name.clone());
+        if l.kind != "Variable" {
+            o.library.insert(l.addr);
+        }
     }
     for p in k.points.iter().filter(|p| p.kind == "function") {
         o.names.insert(p.addr, p.name.clone());
@@ -105,6 +116,40 @@ pub fn overlay(
     o
 }
 
+/// The most functions between two library functions that are library code
+/// too (the CRT and math helpers the signature database has no entry for).
+const MAX_LIBRARY_GAP: usize = 8;
+
+/// Marks the unnamed, unowned functions that lie between two library
+/// functions, at most [`MAX_LIBRARY_GAP`] in a row: the XDK links a library's
+/// objects together, so what sits inside the run is the library's.
+fn fill_library_gaps(m: &mut Model, overlay: &Overlay) {
+    let order: Vec<u32> = m.funcs.keys().copied().collect();
+    let mut last_lib: Option<usize> = None;
+    let mut fill = Vec::new();
+    for (i, a) in order.iter().enumerate() {
+        if m.funcs[a].library {
+            if let Some(l) = last_lib
+                && i - l > 1
+                && i - l - 1 <= MAX_LIBRARY_GAP
+            {
+                fill.extend(order[l + 1..i].iter().copied().filter(|b| {
+                    m.funcs[b].name.is_empty() && m.funcs[b].side == Side::Lifted && !overlay.names.contains_key(b)
+                }));
+            }
+            last_lib = Some(i);
+        }
+    }
+    let n = fill.len();
+    for a in fill {
+        if let Some(f) = m.funcs.get_mut(&a) {
+            f.library = true;
+        }
+    }
+    m.meta.insert("library_gap_functions".into(), n.to_string());
+    m.meta.insert("library_functions".into(), m.funcs.values().filter(|f| f.library).count().to_string());
+}
+
 /// The most slots read from one table of code pointers.
 const MAX_TABLE_SLOTS: u32 = 256;
 
@@ -134,9 +179,11 @@ pub fn from_analysis(x: &Xbe, analysis: &Analysis, overlay: &Overlay) -> Model {
                 source: format!("{:?}", f.source),
                 name: overlay.names.get(&addr).cloned().unwrap_or_default(),
                 side,
+                library: overlay.library.contains(&addr),
             },
         );
     }
+    fill_library_gaps(&mut m, overlay);
 
     // A target is a function entry, or an address inside one.
     let owner = |t: u32| -> Option<u32> {
@@ -188,9 +235,16 @@ pub fn from_analysis(x: &Xbe, analysis: &Analysis, overlay: &Overlay) -> Model {
             add(&mut edges, port, to, "declared", port);
         }
     }
+    for &(from, callee) in &overlay.tick {
+        if let (true, Some(to)) = (m.funcs.contains_key(&from), owner(callee)) {
+            add(&mut edges, from, to, "declared", from);
+        }
+    }
     let held: BTreeMap<u32, BTreeSet<u32>> = graph.functions.iter().map(|(&a, n)| (a, n.data_addrs.clone())).collect();
     let taken = analyze::tables::address_taken(&graph.stored_at, &held);
-    for &(from, to) in &taken.edges {
+    let mut taken_edges = taken.edges.clone();
+    taken_edges.extend(analyze::tables::pointer_taken(&graph.stored_at, &graph.data_words, &held));
+    for &(from, to) in &taken_edges {
         if !seen.contains(&(from, to)) && m.funcs.contains_key(&to) {
             add(&mut edges, from, to, "address_taken", from);
         }

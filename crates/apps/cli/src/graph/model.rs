@@ -15,7 +15,7 @@ use anyhow::{Context, Result, bail};
 use serde_json::Value;
 
 /// Bumped when a table or column changes.
-pub const SCHEMA_VERSION: u32 = 2;
+pub const SCHEMA_VERSION: u32 = 3;
 
 /// Who runs a function in the current boot plans.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -57,6 +57,9 @@ pub struct Func {
     /// A point or library name, or empty.
     pub name: String,
     pub side: Side,
+    /// XDK or CRT library code (named by `h2 symbols`, or between two such
+    /// functions): left out of clusters, `core` and `vital`.
+    pub library: bool,
 }
 
 /// `call`, `tail`, `branch`, `switch` (direct transfers), `ref` (the
@@ -164,7 +167,7 @@ pub struct Model {
 const SCHEMA: &str = "
 CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE functions(addr INTEGER PRIMARY KEY, stop INTEGER NOT NULL, bytes INTEGER NOT NULL,
-  section TEXT NOT NULL, source TEXT NOT NULL, name TEXT NOT NULL, side TEXT NOT NULL);
+  section TEXT NOT NULL, source TEXT NOT NULL, name TEXT NOT NULL, side TEXT NOT NULL, lib INTEGER NOT NULL);
 CREATE TABLE calls(caller INTEGER NOT NULL, callee INTEGER NOT NULL, kind TEXT NOT NULL,
   site INTEGER NOT NULL, n INTEGER NOT NULL, PRIMARY KEY(caller, callee, kind));
 CREATE INDEX calls_callee ON calls(callee);
@@ -204,14 +207,15 @@ impl Model {
         for f in self.funcs.values() {
             let _ = writeln!(
                 s,
-                "INSERT INTO functions VALUES({},{},{},{},{},{},{});",
+                "INSERT INTO functions VALUES({},{},{},{},{},{},{},{});",
                 f.addr,
                 f.end,
                 f.bytes,
                 q(&f.section),
                 q(&f.source),
                 q(&f.name),
-                q(f.side.name())
+                q(f.side.name()),
+                u8::from(f.library)
             );
         }
         for e in &self.edges {
@@ -321,7 +325,7 @@ impl Model {
         if m.meta.get("schema").map(String::as_str) != Some(&SCHEMA_VERSION.to_string()) {
             bail!("{} is a different graph schema; rebuild it (h2 graph build)", path.display());
         }
-        for r in rows(path, "SELECT addr, stop, bytes, section, source, name, side FROM functions")? {
+        for r in rows(path, "SELECT addr, stop, bytes, section, source, name, side, lib FROM functions")? {
             let f = Func {
                 addr: n(&r, "addr"),
                 end: n(&r, "stop"),
@@ -330,6 +334,7 @@ impl Model {
                 source: s(&r, "source"),
                 name: s(&r, "name"),
                 side: Side::parse(&s(&r, "side")),
+                library: n(&r, "lib") != 0,
             };
             m.funcs.insert(f.addr, f);
         }

@@ -1,6 +1,6 @@
 # The call and data graph
 
-Status: Built; the code and its tests are written but not yet compiled or run (see "Not verified").
+Status: Built; the last changes (weights, splitting, library marking, tick edges, pointer hop) are written but not yet compiled or run (see "Not verified").
 Code: `crates/recompiler/analyze/src/access.rs` (the facts), `crates/recompiler/analyze/src/tables.rs` (table and declared edges), `crates/apps/cli/src/graph/` (`build.rs`, `model.rs`, `query.rs`, `analysis.rs`). Tests: `access.rs` and `tables.rs` (`mod tests`), `crates/apps/cli/src/graph/tests.rs`.
 Switch: none. The `sqlite3` tool must be on `PATH` (it ships with macOS).
 
@@ -36,7 +36,7 @@ text, or --json
 | `boundary <set>` | the interop surface of owning a set in Rust (below). `<set>` is `@owned` (everything replaced now), a file (one function per line, `#` comments, names allowed) or `a,b,c` |
 | `vital [--root fn] [--top N] [--side lifted\|rust\|dropped\|all]` | functions reachable from the root (default the game tick, `0x137fe0`) ranked by calls from tick functions, then by tick functions they reach; default side `lifted` |
 | `dead [--root fn] [--top N]` | functions no root reaches, largest first ([Structure](#structure)) |
-| `clusters [--min N] [--top N]` | communities of the call and shared-data graph; stores a cluster id per function |
+| `clusters [--min N] [--top N] [--resolution G] [--max-size N]` | communities of the call and shared-data graph, library code left out; stores a cluster id per function |
 | `core [--root fn] [--top N] [--samples N]` | k-core and betweenness per function (stored); clusters ranked by tick reach times centrality |
 | `cut <ids\|@owned\|file\|a,b,c>` | the edges crossing a set's boundary and the data both sides touch |
 
@@ -44,7 +44,7 @@ text, or --json
 
 | Table | Rows | From |
 |---|---|---|
-| `functions` | entry, end, bytes, section, how found, name, side | `analyze`; names from `guest_layout::points` and `symbols`; side from the overlay |
+| `functions` | entry, end, bytes, section, how found, name, side, library | `analyze`; names from `guest_layout::points` and `symbols`; side from the overlay |
 | `calls` | caller, callee, kind, first site, count | kinds `call`, `tail`, `branch`, `switch` from the CFG; `ref` when the code holds the callee's address; `vtable` for each slot of a table of code pointers the code names; `address_taken`, `indirect` and `declared` ([Edges the code does not make](#edges-the-code-does-not-make)) |
 | `indirect_calls` | caller, site, how resolved, global, offset | `access::CallVia` |
 | `accesses` | function, base, offset, absolute or through a pointer, size, read, write, array, first site, count | `access::collect` |
@@ -73,9 +73,15 @@ Indirect calls are `vtable` (`mov r,[G]; mov v,[r]; call [v+slot]`), `field` (`c
 |---|---|---|
 | `address_taken` | reader to each function a table stores | a function holds a data address inside the table, or up to `0x20` bytes before it (an array's base): an object type's definitions, a vtable, a handler table. This is what gives `BIPED_UPDATE` (`0xdd360`) and `BIPED_POST_UPDATE` (`0xdd990`) a caller |
 | `indirect` | call site's function to the stored function | `call [r + off]` where `r` came from `mov r, imm` of a data address (`access::CallVia::Variable`), or `call [table + i*4]` (`Table`, read over the run of stored words) |
-| `declared` | Rust port to guest callee | the port's feature declares the callee (`Builder::calls_guest`, `calls_guest_at`, `calls_guest_slice` from the `GUEST_CALLS` lists); every replaced entry of the same feature gets an edge (`Plan::calls_by_feature`, `PlanFacts::feature_calls`). `h2 graph callers 0xe24f0` then goes past the Rust port, and `path` from the tick finds it |
+| `declared` | Rust port to guest callee; the game tick to each tick row; a row to its callees | the port's feature declares the callee (`Builder::calls_guest`, `calls_guest_at`, `calls_guest_slice` from the `GUEST_CALLS` lists); every replaced entry of the same feature gets an edge (`Plan::calls_by_feature`, `PlanFacts::feature_calls`); the engine's tick table adds the tick to each row entry of `engine::sim_tick::SYSTEMS` and `ENVELOPE_TABLE`, and each `World` row's entry to the `Callee`s it declares (`boot::registration::tick_edges`). `h2 graph callers 0xe24f0` then goes past the Rust port, and `path` from the tick finds it |
 
-An `address_taken` edge is skipped where a call, `ref` or `vtable` edge already joins the pair. Tables no function reads are counted in `meta` (`orphan_tables`, `orphan_table_functions`): their functions keep no caller. `declared` is per feature, not per port: the callee lists are declared by feature, so a feature's ports all show the feature's callees. The world rows' `Callee` tables (`game_seam`, `havok_shell`) name a callee per row, not per guest entry, and are not read.
+An `address_taken` edge is skipped where a call, `ref` or `vtable` edge already joins the pair.
+
+A second hop (`analyze::tables::pointer_taken`) follows an array of data pointers: a function that holds the address of an object type registry, or of a static object with a vtable pointer, gets an edge to every function of each table a pointer in the array names (a pointer up to `0x100` bytes before a table's first word counts: it names the definition struct that holds the table). That is what gives `BIPED_UPDATE` a caller when the object dispatcher reads the type registry. The pointer words are `Graph::data_words`. Tables no function reads are counted in `meta` (`orphan_tables`, `orphan_table_functions`): their functions keep no caller. `declared` is per feature, not per port: the callee lists are declared by feature, so a feature's ports all show the feature's callees. The world rows' `Callee` tables (`game_seam`, `havok_shell`) name a callee per row, not per guest entry, and are not read.
+
+### Library code
+
+`build` marks a function `library` when `h2 symbols` identifies it as XDK code (not a variable), and also the unnamed lifted functions in a run of at most 8 between two library functions (the CRT and math helpers the signature database lacks; `meta.library_functions`, `library_gap_functions`). Library functions stay in the graph for `callers`, `path` and `reach`, but are in no cluster, have no k-core or betweenness, and `vital` does not rank them. Run `scripts/setup-xbsymboldb.sh` once so the names exist; without it every function is non-library.
 
 ### Sides
 
@@ -94,8 +100,8 @@ A declared guest callee is a lifted function Rust calls; it has an `owners` row 
 | Command | Method |
 |---|---|
 | `dead` | a forward walk over every edge from the roots: the game tick, the image entry, functions found as addresses in data or held by code (thread entries, callbacks), every target of a `ref`, `vtable` or `address_taken` edge, every Rust port, and `--root`. Unreached functions are dead, with bytes by side |
-| `clusters` | Louvain over a graph with a node per function and one per shared region. A call in either direction is weight 1 per pair. A region touched by `k` functions (`k` of 2 or more) ties each to the region with `min(0.5, 1/sqrt(k))`, a writer 1.5 times that: weaker than a call, and weaker the more functions share it. Ids run from 1, largest first. The report gives size, lifted, rust and dropped counts, the regions most functions touch and a name from the two words most of the named functions share (else the top region, else `unnamed`); clusters under `--min` functions (default 2) are not listed |
-| `core` | k-core numbers over the undirected graph of all edge kinds, and betweenness on the directed one by Brandes' algorithm from at most `--samples` (default 256) evenly spaced sources, scaled to the full count. Clusters are ranked by tick reach (their functions the root reaches) times centrality (the sum of those functions' betweenness, each as a fraction of the largest), so a system the tick runs through outranks a pile of leaf helpers. Runs `clusters` first if none are stored |
+| `clusters` | Louvain over a graph with a node per function and one per shared region; library code is not a node. A pair's weight is its strongest edge, summed over the two directions: a direct call weighs 1 (divided by `1 + ln(callers / 32)` for a callee with over 32 callers, so a utility ties little), `ref` 0.5, `indirect` 0.3, `vtable` and `declared` 0.1, `address_taken` 0.05, each of the last four divided by `sqrt(fan-out)` of the source within the kind (a feature's ports all list the feature's callees, so the fan-out is large and each tie weak). A region touched by `k` functions (`k` of 2 or more) ties each to the region with `min(0.5, 1/sqrt(k))`, a writer 1.5 times that. `--resolution G` (default 1) scales Louvain's expected-weight term: higher gives smaller communities. A cluster over `--max-size` functions (default 300) is cut again on its own subgraph at a resolution doubled until it splits (at most six times). Ids run from 1, largest first. The report gives size, lifted, rust and dropped counts, the regions most functions touch and a name; clusters under `--min` functions (default 2) are not listed |
+| `core` | k-core numbers over the undirected graph of all edge kinds (library code left out), and betweenness on the directed one by Brandes' algorithm from at most `--samples` (default 256) evenly spaced sources, scaled to the full count. Clusters are ranked by tick reach (their functions the root reaches) times centrality (the sum of those functions' betweenness, each as a fraction of the largest), so a system the tick runs through outranks a pile of leaf helpers. Runs `clusters` first if none are stored |
 | `cut` | the set is cluster ids (`3,7` or `c3,c7`; a bare number of up to three digits is an id) or what `boundary` takes. Lists each edge crossing out and in with its kinds, then the `boundary` report: calls out, calls in, regions both sides touch, indirect call sites. `--json` is what the interop generator reads |
 
 ## The boundary
@@ -115,7 +121,7 @@ A declared guest callee is a lifted function Rust calls; it has an `owners` row 
 
 ## Not verified
 
-- The code and tests are written but not compiled or run. The table-reader and cluster heuristics (`0x40` gap, `0x20` slack, region weights) are untuned: read the orphan count and a few clusters after the first `build`.
+- The first real run (the original database) gave one 4842-function cluster; the weights, the size limit and the library marking were written against that and have not been compiled or run. The edge weights, `--max-size`, the library gap (8) and the pointer slack (`0x100`) are untuned: read the cluster sizes, the orphan count and `h2 graph callers 0xdd360` after a `build`.
 - The database builds by piping SQL to `sqlite3`; the queries read it with `sqlite3 -json`. No test runs the tool.
 - Regions have no extents except where a source gives one, so a region matches by its start address (`--span` widens it by hand). Store address lists that are arrays rather than constants are not read.
 - Pointer tracking stops at block ends and calls; vtable calls through an object held in a local are `unresolved`.

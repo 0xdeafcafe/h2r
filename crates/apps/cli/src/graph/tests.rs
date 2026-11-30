@@ -9,7 +9,7 @@ use super::model::{Acc, Edge, Func, Indirect, Metrics, Model, OwnerRow, Region, 
 use super::query::{self, SideFilter};
 
 fn func(addr: u32, name: &str, side: Side) -> Func {
-    Func { addr, end: addr + 0x20, bytes: 0x20, section: ".text".into(), source: "Call".into(), name: name.into(), side }
+    Func { addr, end: addr + 0x20, bytes: 0x20, section: ".text".into(), source: "Call".into(), name: name.into(), side, library: false }
 }
 
 fn edge(from: u32, to: u32, kind: &str) -> Edge {
@@ -193,7 +193,7 @@ fn the_sql_creates_every_table_and_escapes_text() {
     for t in ["meta", "functions", "calls", "indirect_calls", "accesses", "regions", "owners", "analysis"] {
         assert!(sql.contains(&format!("CREATE TABLE {t}(")), "{t}");
     }
-    assert!(sql.contains("INSERT INTO functions VALUES(8192,8224,32,'.text','Call','obj_update','lifted');"));
+    assert!(sql.contains("INSERT INTO functions VALUES(8192,8224,32,'.text','Call','obj_update','lifted',0);"));
     assert!(sql.contains("'it''s quoted'"));
     assert!(sql.contains("INSERT INTO calls VALUES(4096,8192,'call',4096,1);"));
     assert!(sql.trim_end().ends_with("COMMIT;"));
@@ -420,4 +420,49 @@ fn cut_lists_the_edges_crossing_a_cluster_and_the_boundary() {
     assert_eq!(rev.json["edges_in"][0]["from"], 0x1200);
     // @owned goes through the same parser as `boundary`.
     assert_eq!(analysis::parse_cut_set(&model(), "@owned").unwrap(), BTreeSet::from([B]));
+}
+
+#[test]
+fn library_code_is_in_no_cluster_and_no_core() {
+    let mut m = two_groups();
+    // A CRT helper every function calls: it must not tie the groups together or rank.
+    let h = 0x3000;
+    m.funcs.insert(h, func(h, "_ftol", Side::Lifted));
+    m.funcs.get_mut(&h).unwrap().library = true;
+    for a in [0x1000, 0x1100, 0x1200, 0x2000, 0x2100, 0x2200] {
+        m.edges.push(edge(a, h, "call"));
+    }
+    let ids = analysis::cluster_ids(&m);
+    assert!(!ids.contains_key(&h));
+    assert_ne!(ids[&0x1000], ids[&0x2000]);
+    assert!(!analysis::core_metrics(&m, 100).contains_key(&h));
+}
+
+#[test]
+fn a_cluster_over_the_size_limit_is_split() {
+    // Two triangles joined by one edge: a low resolution may make them one
+    // community, and the limit of 4 splits it.
+    let m = two_groups();
+    let ids = analysis::cluster_ids_with(&m, analysis::ClusterOptions { resolution: 0.5, max_size: 4 });
+    assert_ne!(ids[&0x1000], ids[&0x2000]);
+    assert_eq!(ids[&0x1000], ids[&0x1100]);
+}
+
+#[test]
+fn table_fan_out_weighs_less_than_a_call() {
+    // 0x1000 calls 0x1010 and holds a table of 100 functions: the call stays
+    // the tie, the table does not pull the hundred in.
+    let mut m = Model::default();
+    for i in 0..102u32 {
+        let a = 0x1000 + 0x10 * i;
+        m.funcs.insert(a, func(a, "", Side::Lifted));
+    }
+    m.edges.push(edge(0x1000, 0x1010, "call"));
+    for i in 2..102u32 {
+        m.edges.push(edge(0x1000, 0x1000 + 0x10 * i, "address_taken"));
+    }
+    let (_, _, e) = analysis::cluster_graph(&m);
+    let call = e.iter().find(|x| (x.0, x.1) == (0, 1)).unwrap().2;
+    let table = e.iter().find(|x| (x.0, x.1) == (0, 2)).unwrap().2;
+    assert!(call >= 10.0 * table, "{call} {table}");
 }

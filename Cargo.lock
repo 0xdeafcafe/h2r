@@ -691,6 +691,7 @@ dependencies = [
  "debug-menu",
  "dsound",
  "emit",
+ "engine",
  "film",
  "firefight-kit",
  "font",

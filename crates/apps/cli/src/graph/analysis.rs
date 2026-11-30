@@ -12,9 +12,34 @@ use serde_json::{Value, json};
 use super::model::{Metrics, Model, Side};
 use super::query::{Adj, Report, TICK, boundary, parse_set};
 
-/// The weight of one call edge between two functions (either direction, any
-/// kind).
+/// The weight of one direct call edge (`call`, `tail`, `branch`, `switch`)
+/// to a function with at most [`FAN_IN_FREE`] callers.
 pub const CALL_WEIGHT: f64 = 1.0;
+/// A callee with more distinct callers than this is a utility, not part of
+/// any one system: each of its direct edges weighs `1 / (1 + ln(callers /
+/// this))`.
+pub const FAN_IN_FREE: f64 = 32.0;
+/// The weight of an edge by kind. Everything but a direct call weighs much
+/// less, and is divided by `sqrt(fan-out)` of its source within the kind: a
+/// table reader or a feature with 200 callees ties to each very weakly
+/// (`declared`, `address_taken` and `vtable` fan out per feature, per table).
+pub fn kind_weight(kind: &str) -> f64 {
+    match kind {
+        "call" | "tail" | "branch" | "switch" => CALL_WEIGHT,
+        "ref" => 0.5,
+        "indirect" => 0.3,
+        "vtable" => 0.1,
+        "declared" => 0.1,
+        "address_taken" => 0.05,
+        _ => 0.1,
+    }
+}
+/// The resolution the first Louvain pass runs at (1 is plain modularity;
+/// higher gives smaller communities).
+pub const DEFAULT_RESOLUTION: f64 = 1.0;
+/// A cluster over this many functions is split again, at a higher
+/// resolution, until none is or it will not split.
+pub const DEFAULT_MAX_SIZE: usize = 300;
 /// The most a shared global region ties one function to the region (a region
 /// touched by `k` functions ties each with `min(this, 1/sqrt(k))`, and a
 /// writer 1.5 times that): weaker than a call, and weaker the more functions
@@ -119,7 +144,7 @@ fn degree(adj: &Wadj, i: usize) -> f64 {
 /// One Louvain level: nodes move to the neighbouring community with the best
 /// modularity gain until none moves. Returns the community of each node
 /// (compact, from 0) and the count.
-fn level(adj: &Wadj) -> (Vec<usize>, usize) {
+fn level(adj: &Wadj, gamma: f64) -> (Vec<usize>, usize) {
     let n = adj.len();
     let k: Vec<f64> = (0..n).map(|i| degree(adj, i)).collect();
     let m2: f64 = k.iter().sum();
@@ -137,7 +162,7 @@ fn level(adj: &Wadj) -> (Vec<usize>, usize) {
                 }
                 let ci = comm[i];
                 tot[ci] -= k[i];
-                let gain = |c: usize, wc: &BTreeMap<usize, f64>, tot: &[f64]| wc.get(&c).copied().unwrap_or(0.0) - tot[c] * k[i] / m2;
+                let gain = |c: usize, wc: &BTreeMap<usize, f64>, tot: &[f64]| wc.get(&c).copied().unwrap_or(0.0) - gamma * tot[c] * k[i] / m2;
                 let mut best = ci;
                 let mut best_gain = gain(ci, &wc, &tot[..]);
                 for &c in wc.keys() {
@@ -188,11 +213,17 @@ fn aggregate(adj: &Wadj, comm: &[usize], count: usize) -> Wadj {
 /// Deterministic: nodes are visited in index order and ties keep the node
 /// where it is.
 pub fn louvain(n: usize, edges: &[(usize, usize, f64)]) -> Vec<usize> {
+    louvain_at(n, edges, 1.0)
+}
+
+/// [`louvain`] at resolution `gamma`: the modularity gain's expected-weight
+/// term is scaled by it, so a higher value gives smaller communities.
+pub fn louvain_at(n: usize, edges: &[(usize, usize, f64)], gamma: f64) -> Vec<usize> {
     let mut member: Vec<usize> = (0..n).collect();
     let mut adj = wadj(n, edges);
     loop {
         let nodes = adj.len();
-        let (comm, count) = level(&adj);
+        let (comm, count) = level(&adj, gamma);
         if count == nodes {
             break;
         }
@@ -237,24 +268,50 @@ fn region_key(m: &Model, ptr: bool, base: u32) -> (bool, u32) {
     (ptr, if ptr { base } else { m.region_at(base).map_or(base, |r| r.addr) })
 }
 
-/// The graph Louvain runs on: a node per function, then one per shared
-/// region; the call edges, and each region tied to the functions touching it.
+/// The graph Louvain runs on: a node per function (library code left out),
+/// then one per shared region; the edges between functions, weighted by kind
+/// ([`kind_weight`]), and each region tied to the functions touching it.
 /// Returns the function addresses (node `i` is `addrs[i]`), the node count and
 /// the edges.
 pub fn cluster_graph(m: &Model) -> (Vec<u32>, usize, Vec<(usize, usize, f64)>) {
-    let addrs: Vec<u32> = m.funcs.keys().copied().collect();
+    let addrs: Vec<u32> = m.funcs.values().filter(|f| !f.library).map(|f| f.addr).collect();
     let idx: BTreeMap<u32, usize> = addrs.iter().enumerate().map(|(i, &a)| (a, i)).collect();
-    let mut pairs: BTreeSet<(usize, usize)> = BTreeSet::new();
+    let direct = |k: &str| matches!(k, "call" | "tail" | "branch" | "switch");
+    // Distinct callers of each function by direct edges, and each source's
+    // fan-out within a kind.
+    let mut callers: BTreeMap<usize, BTreeSet<usize>> = BTreeMap::new();
+    let mut fan: BTreeMap<(usize, &str), BTreeSet<usize>> = BTreeMap::new();
     for e in &m.edges {
         if let (Some(&a), Some(&b)) = (idx.get(&e.from), idx.get(&e.to))
             && a != b
         {
-            pairs.insert((a, b));
+            if direct(&e.kind) {
+                callers.entry(b).or_default().insert(a);
+            } else {
+                fan.entry((a, e.kind.as_str())).or_default().insert(b);
+            }
         }
     }
+    // The weight of a directed pair is the strongest of its edges.
+    let mut pair: BTreeMap<(usize, usize), f64> = BTreeMap::new();
+    for e in &m.edges {
+        let (Some(&a), Some(&b)) = (idx.get(&e.from), idx.get(&e.to)) else { continue };
+        if a == b {
+            continue;
+        }
+        let w = if direct(&e.kind) {
+            let c = callers.get(&b).map_or(1, BTreeSet::len) as f64;
+            kind_weight(&e.kind) / (1.0 + (c / FAN_IN_FREE).ln().max(0.0))
+        } else {
+            let f = fan.get(&(a, e.kind.as_str())).map_or(1, BTreeSet::len) as f64;
+            kind_weight(&e.kind) / f.sqrt().max(1.0)
+        };
+        let slot = pair.entry((a, b)).or_insert(0.0);
+        *slot = slot.max(w);
+    }
     let mut weights: BTreeMap<(usize, usize), f64> = BTreeMap::new();
-    for &(a, b) in &pairs {
-        *weights.entry((a.min(b), a.max(b))).or_insert(0.0) += CALL_WEIGHT;
+    for ((a, b), w) in pair {
+        *weights.entry((a.min(b), a.max(b))).or_insert(0.0) += w;
     }
     let mut touch: BTreeMap<(bool, u32), BTreeMap<usize, bool>> = BTreeMap::new();
     for a in &m.accesses {
@@ -278,16 +335,104 @@ pub fn cluster_graph(m: &Model) -> (Vec<u32>, usize, Vec<(usize, usize, f64)>) {
     (addrs, n, edges)
 }
 
-/// Cluster ids for every function: Louvain over [`cluster_graph`], numbered
-/// from 1 with the largest cluster first (ties by lowest address).
-pub fn cluster_ids(m: &Model) -> BTreeMap<u32, u32> {
-    let (addrs, n, edges) = cluster_graph(m);
-    let member = louvain(n, &edges);
-    let mut groups: BTreeMap<usize, Vec<u32>> = BTreeMap::new();
-    for (i, &a) in addrs.iter().enumerate() {
-        groups.entry(member[i]).or_default().push(a);
+/// How `clusters` cuts the graph.
+#[derive(Debug, Clone, Copy)]
+pub struct ClusterOptions {
+    /// The first pass's Louvain resolution ([`DEFAULT_RESOLUTION`]).
+    pub resolution: f64,
+    /// A cluster larger than this is split again ([`DEFAULT_MAX_SIZE`]).
+    pub max_size: usize,
+}
+
+impl Default for ClusterOptions {
+    fn default() -> Self {
+        ClusterOptions { resolution: DEFAULT_RESOLUTION, max_size: DEFAULT_MAX_SIZE }
     }
-    let mut order: Vec<Vec<u32>> = groups.into_values().collect();
+}
+
+/// The most times a split doubles the resolution looking for a cut.
+const MAX_DOUBLINGS: usize = 6;
+
+/// Splits `group` (function nodes, all below `nf`) until no part has more
+/// than `max` functions: Louvain on the group's subgraph (with the regions
+/// its functions touch, each tied only to the group), at a resolution doubled
+/// until it gives at least two parts or [`MAX_DOUBLINGS`] is spent.
+fn split(group: &[usize], nf: usize, edges: &[(usize, usize, f64)], incident: &[Vec<usize>], gamma: f64, max: usize, out: &mut Vec<Vec<usize>>) {
+    if group.len() <= max {
+        out.push(group.to_vec());
+        return;
+    }
+    let mut local: BTreeMap<usize, usize> = group.iter().enumerate().map(|(i, &g)| (g, i)).collect();
+    let mut sub: Vec<(usize, usize, f64)> = Vec::new();
+    let mut done: BTreeSet<usize> = BTreeSet::new();
+    for &g in group {
+        for &ei in &incident[g] {
+            if !done.insert(ei) {
+                continue;
+            }
+            let (a, b, w) = edges[ei];
+            let a_in = a < nf && local.contains_key(&a);
+            let b_in = b < nf && local.contains_key(&b);
+            if a_in && b_in {
+                sub.push((local[&a], local[&b], w));
+            } else if a_in || b_in {
+                // The other end is a region node (functions outside the
+                // group are not part of the subgraph): tie it to the group.
+                let (member, other) = if a_in { (a, b) } else { (b, a) };
+                if other >= nf {
+                    let next = local.len();
+                    let r = *local.entry(other).or_insert(next);
+                    sub.push((local[&member], r, w));
+                }
+            }
+        }
+    }
+    let mut g = gamma;
+    for _ in 0..=MAX_DOUBLINGS {
+        g *= 2.0;
+        let member = louvain_at(local.len(), &sub, g);
+        let mut parts: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+        for (i, &node) in group.iter().enumerate() {
+            parts.entry(member[i]).or_default().push(node);
+        }
+        if parts.len() >= 2 {
+            for p in parts.into_values() {
+                split(&p, nf, edges, incident, g, max, out);
+            }
+            return;
+        }
+    }
+    out.push(group.to_vec());
+}
+
+/// Cluster ids for every function but library code: Louvain over
+/// [`cluster_graph`], numbered from 1 with the largest cluster first (ties by
+/// lowest address).
+pub fn cluster_ids(m: &Model) -> BTreeMap<u32, u32> {
+    cluster_ids_with(m, ClusterOptions::default())
+}
+
+/// [`cluster_ids`] with the resolution and size limit given.
+pub fn cluster_ids_with(m: &Model, o: ClusterOptions) -> BTreeMap<u32, u32> {
+    let (addrs, n, edges) = cluster_graph(m);
+    let member = louvain_at(n, &edges, o.resolution);
+    let mut groups: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+    for i in 0..addrs.len() {
+        groups.entry(member[i]).or_default().push(i);
+    }
+    let mut incident: Vec<Vec<usize>> = vec![Vec::new(); n];
+    for (i, &(a, b, _)) in edges.iter().enumerate() {
+        incident[a].push(i);
+        incident[b].push(i);
+    }
+    let mut parts: Vec<Vec<usize>> = Vec::new();
+    for g in groups.into_values() {
+        split(&g, addrs.len(), &edges, &incident, o.resolution, o.max_size.max(2), &mut parts);
+    }
+    let mut order: Vec<Vec<u32>> = parts.into_iter().map(|p| p.into_iter().map(|i| addrs[i]).collect()).collect();
+    for g in &mut order {
+        g.sort_unstable();
+    }
     order.sort_by(|a, b| b.len().cmp(&a.len()).then(a[0].cmp(&b[0])));
     let mut out = BTreeMap::new();
     for (i, g) in order.iter().enumerate() {
@@ -299,32 +444,77 @@ pub fn cluster_ids(m: &Model) -> BTreeMap<u32, u32> {
 }
 
 /// Words too common in names to say what a cluster is.
-const GENERIC: &[&str] = &["sub", "fun", "func", "proc", "the", "and", "for"];
+const GENERIC: &[&str] = &[
+    "sub", "fun", "func", "proc", "the", "and", "for", "update", "init", "new", "get", "set", "sim", "native", "bridge", "hook", "typed", "implement",
+    "dispose", "free", "alloc", "data", "global", "feature",
+];
 
 fn words(name: &str) -> BTreeSet<String> {
     name.to_ascii_lowercase()
         .split(|c: char| !c.is_ascii_alphanumeric())
-        .filter(|t| t.len() >= 3 && !t.chars().all(|c| c.is_ascii_digit()) && !GENERIC.contains(t))
+        .filter(|t| t.len() >= 3 && !t.chars().all(|c| c.is_ascii_digit()) && !t.starts_with("0x") && !GENERIC.contains(t))
         .map(str::to_owned)
         .collect()
 }
 
-/// A name for a cluster: the two words its named functions share most, or the
-/// region it touches most.
-pub fn guess_name(m: &Model, members: &[u32], top_region: Option<&str>) -> String {
+/// The words a function says about itself: its name and the features and
+/// points that own it.
+fn function_words(m: &Model, owners: &BTreeMap<u32, BTreeSet<&str>>, a: u32) -> BTreeSet<String> {
+    let mut w = words(&m.funcs[&a].name);
+    for t in owners.get(&a).into_iter().flatten() {
+        w.extend(words(t));
+    }
+    w
+}
+
+fn owner_texts(m: &Model) -> BTreeMap<u32, BTreeSet<&str>> {
+    let mut by: BTreeMap<u32, BTreeSet<&str>> = BTreeMap::new();
+    for o in &m.owners {
+        for t in [o.feature.as_str(), o.point.as_str()] {
+            if !t.is_empty() {
+                by.entry(o.addr).or_default().insert(t);
+            }
+        }
+    }
+    by
+}
+
+/// A name for a cluster: the two words that set its functions' names and
+/// owning features apart from the image's (count in the cluster, weighted by
+/// how rare the word is overall), else the most-touched region with a name,
+/// else the most-touched region, else `unnamed`.
+pub fn guess_name(m: &Model, members: &[u32], top_regions: &[(String, usize)]) -> String {
+    let owners = owner_texts(m);
+    let mut overall: BTreeMap<String, usize> = BTreeMap::new();
+    for &a in m.funcs.keys() {
+        for w in function_words(m, &owners, a) {
+            *overall.entry(w).or_insert(0) += 1;
+        }
+    }
     let mut count: BTreeMap<String, usize> = BTreeMap::new();
     for a in members {
-        for w in words(&m.funcs[a].name) {
+        for w in function_words(m, &owners, *a) {
             *count.entry(w).or_insert(0) += 1;
         }
     }
-    let mut ranked: Vec<(String, usize)> = count.into_iter().collect();
-    ranked.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+    let total = overall.values().sum::<usize>().max(1) as f64;
+    let mut ranked: Vec<(String, f64)> = count
+        .into_iter()
+        .map(|(w, c)| {
+            let g = overall.get(&w).copied().unwrap_or(c).max(1) as f64;
+            let score = c as f64 * (1.0 + total / g).ln() * (c as f64 / g);
+            (w, score)
+        })
+        .collect();
+    ranked.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
     let picks: Vec<String> = ranked.into_iter().take(2).map(|(w, _)| w).collect();
+    let named = |r: &&(String, usize)| !r.0.trim_start_matches('[').starts_with("0x");
     if !picks.is_empty() {
         picks.join("/")
-    } else if let Some(r) = top_region {
-        format!("data {r}")
+    } else if let Some(r) = top_regions.iter().find(named) {
+        format!("data {}", r.0.trim_start_matches('[').trim_end_matches(']'))
+    } else if let Some(r) = top_regions.first() {
+        format!("data {}", r.0)
     } else {
         "unnamed".to_owned()
     }
@@ -394,7 +584,7 @@ pub fn clusters_report(m: &Model, min: usize, top: usize) -> Report {
     for (rank, c) in shown.iter().enumerate() {
         let side = |s: Side| c.members.iter().filter(|a| m.funcs[*a].side == s).count();
         let regions = top_regions(m, &by_func, &c.members, 3);
-        let name = guess_name(m, &c.members, regions.first().map(|r| r.0.as_str()));
+        let name = guess_name(m, &c.members, &regions);
         if rank < top {
             let _ = writeln!(
                 text,
@@ -500,7 +690,7 @@ pub fn betweenness(fwd: &[Vec<usize>], samples: usize) -> Vec<f64> {
 /// k-core and betweenness of every function over every edge kind: the core
 /// on the undirected graph, betweenness on the directed one.
 pub fn core_metrics(m: &Model, samples: usize) -> BTreeMap<u32, (u32, u64)> {
-    let addrs: Vec<u32> = m.funcs.keys().copied().collect();
+    let addrs: Vec<u32> = m.funcs.values().filter(|f| !f.library).map(|f| f.addr).collect();
     let idx: BTreeMap<u32, usize> = addrs.iter().enumerate().map(|(i, &a)| (a, i)).collect();
     let mut nbr: Vec<BTreeSet<usize>> = vec![BTreeSet::new(); addrs.len()];
     let mut fwd: Vec<BTreeSet<usize>> = vec![BTreeSet::new(); addrs.len()];
@@ -557,8 +747,8 @@ pub fn core_report(m: &Model, root: u32, top: usize) -> Report {
     let mut cjs = Vec::new();
     for (i, r) in ranked.iter().enumerate() {
         let members = clusters.iter().find(|c| c.id == r.id).map(|c| c.members.as_slice()).unwrap_or(&[]);
-        let regions = top_regions(m, &by_func, members, 1);
-        let name = guess_name(m, members, regions.first().map(|x| x.0.as_str()));
+        let regions = top_regions(m, &by_func, members, 3);
+        let name = guess_name(m, members, &regions);
         if i < top {
             let _ = writeln!(text, "{:>5} {:>6} {:>6} {:>10.2} {:>10.1}  {name}", format!("c{}", r.id), size(r.id), r.reach, r.centrality, r.score);
         }
@@ -566,7 +756,7 @@ pub fn core_report(m: &Model, root: u32, top: usize) -> Report {
             cjs.push(json!({"id": r.id, "size": size(r.id), "tick_reach": r.reach, "centrality": r.centrality, "score": r.score, "name": name}));
         }
     }
-    let mut funcs: Vec<(u32, Metrics)> = m.analysis.iter().map(|(&a, &x)| (a, x)).filter(|(a, _)| m.funcs.contains_key(a)).collect();
+    let mut funcs: Vec<(u32, Metrics)> = m.analysis.iter().map(|(&a, &x)| (a, x)).filter(|(a, _)| m.funcs.get(a).is_some_and(|f| !f.library)).collect();
     funcs.sort_by(|a, b| b.1.between.cmp(&a.1.between).then(b.1.kcore.cmp(&a.1.kcore)).then(a.0.cmp(&b.0)));
     let max_core = funcs.iter().map(|f| f.1.kcore).max().unwrap_or(0);
     let _ = writeln!(text, "most central functions (max k-core {max_core}):");

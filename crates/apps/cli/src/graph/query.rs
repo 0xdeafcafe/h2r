@@ -468,7 +468,7 @@ pub fn vital(m: &Model, root: u32, direct: bool, side: SideFilter, top: usize) -
             SideFilter::All => true,
             SideFilter::Only(s) => f.side == s,
         };
-        if !keep || a == root {
+        if !keep || a == root || f.library {
             continue;
         }
         let mut n = 0usize;

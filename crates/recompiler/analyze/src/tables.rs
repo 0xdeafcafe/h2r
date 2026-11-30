@@ -88,6 +88,58 @@ pub fn address_taken(stored_at: &BTreeMap<u32, u32>, held: &BTreeMap<u32, BTreeS
     out
 }
 
+/// How far before a table's first word a pointer to a struct that holds the
+/// table (an object type's definition) still names it.
+pub const POINTER_SLACK: u32 = 0x100;
+/// The most words one array of pointers spans.
+pub const MAX_POINTER_RUN: u32 = 0x400;
+
+/// The second hop of `address_taken`: a function holds the address of an
+/// array of data pointers (`words`, location to value: an object type
+/// registry, a static object's vtable pointer) and each pointer names a table
+/// of code pointers, up to [`POINTER_SLACK`] bytes before its first word. The
+/// reader gets an edge to every function of every table the array leads to.
+/// This is what gives a function the type definitions' update slots
+/// (`BIPED_UPDATE` is stored in the `bipd` definition, which the registry
+/// points at).
+pub fn pointer_taken(stored_at: &BTreeMap<u32, u32>, words: &BTreeMap<u32, u32>, held: &BTreeMap<u32, BTreeSet<u32>>) -> BTreeSet<(u32, u32)> {
+    let ts = tables(stored_at);
+    // Runs of pointer words that name a table: (start, end, tables).
+    let mut runs: Vec<(u32, u32, BTreeSet<usize>)> = Vec::new();
+    for (&loc, &v) in words {
+        let i = ts.partition_point(|t| t.end <= v);
+        if i >= ts.len() || ts[i].start.saturating_sub(POINTER_SLACK) > v {
+            continue;
+        }
+        if let Some(r) = runs.last_mut()
+            && loc.wrapping_sub(r.1) <= MAX_GAP
+            && loc + 4 - r.0 <= MAX_POINTER_RUN * 4
+        {
+            r.1 = loc + 4;
+            r.2.insert(i);
+            continue;
+        }
+        runs.push((loc, loc + 4, BTreeSet::from([i])));
+    }
+    let mut out = BTreeSet::new();
+    for (&from, addrs) in held {
+        for &a in addrs {
+            let mut i = runs.partition_point(|r| r.1 <= a);
+            while i < runs.len() && runs[i].0.saturating_sub(SLACK) <= a {
+                for &t in &runs[i].2 {
+                    for &(_, to) in &ts[t].slots {
+                        if to != from {
+                            out.insert((from, to));
+                        }
+                    }
+                }
+                i += 1;
+            }
+        }
+    }
+    out
+}
+
 /// The functions an indirect call reads from the image's own data: the word a
 /// `call [var]` names, or the words of the table a `call [table + i*4]`
 /// indexes. Nothing for the calls that name a pointer global's pointee.
@@ -175,6 +227,17 @@ mod tests {
         let t = address_taken(&s, &held);
         assert_eq!(t.edges, BTreeSet::from([(0x5000, 0xdd360), (0x5000, 0xdd990), (0x5000, 0xe24f0)]));
         assert!(t.orphans.is_empty());
+    }
+
+    #[test]
+    fn a_reader_of_a_pointer_array_gets_the_functions_of_the_tables_it_names() {
+        // Two definitions (a struct before each table's first word), and an
+        // array of two pointers to them; one reader holds the array.
+        let s = stored(&[(DATA + 0x40, 0xdd360), (DATA + 0x44, 0xdd990), (DATA + 0x400, 0xefde0)]);
+        let words = BTreeMap::from([(DATA + 0x900, DATA), (DATA + 0x904, DATA + 0x3c0), (DATA + 0x908, DATA + 0x5000)]);
+        let held = BTreeMap::from([(0x5000, BTreeSet::from([DATA + 0x900])), (0x6000, BTreeSet::from([DATA + 0x1000]))]);
+        let e = pointer_taken(&s, &words, &held);
+        assert_eq!(e, BTreeSet::from([(0x5000, 0xdd360), (0x5000, 0xdd990), (0x5000, 0xefde0)]));
     }
 
     #[test]

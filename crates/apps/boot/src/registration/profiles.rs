@@ -94,6 +94,29 @@ pub struct PlanFacts {
     /// The guest callees each feature declares, as (feature, address)
     /// (`Plan::calls_by_feature`), merged across profiles.
     pub feature_calls: Vec<(String, u32)>,
+    /// (caller, callee) pairs of the tick table ([`tick_edges`]).
+    pub tick_edges: Vec<(u32, u32)>,
+}
+
+/// The guest edges the engine's tick table makes: the game tick calls each
+/// row's entry and the envelope's, and a `World` row's body calls the guest
+/// functions it declares (`Callee`). The graph (`h2 graph`) adds these as
+/// `declared` edges, so a path from the tick reaches a row's callees.
+pub fn tick_edges() -> Vec<(u32, u32)> {
+    use engine::sim_tick::{ENVELOPE_TABLE, SYSTEMS};
+    let tick = hooks::points::GAME_TICK.base;
+    let mut out = BTreeSet::new();
+    for row in SYSTEMS.iter().chain(ENVELOPE_TABLE) {
+        if row.entry != tick {
+            out.insert((tick, row.entry));
+        }
+        for c in row.callees() {
+            if c.entry != row.entry {
+                out.insert((row.entry, c.entry));
+            }
+        }
+    }
+    out.into_iter().collect()
 }
 
 /// `file:line` of a builder call, relative to the repository.
@@ -186,6 +209,7 @@ pub fn plan_facts() -> PlanFacts {
         points: points.into_values().collect(),
         replaced: lift_replaced_of(&plans),
         feature_calls: feature_calls.into_iter().collect(),
+        tick_edges: tick_edges(),
     }
 }
 
