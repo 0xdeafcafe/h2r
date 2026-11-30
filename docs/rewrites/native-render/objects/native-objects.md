@@ -207,7 +207,13 @@ A biped or vehicle whose dialogue state `S` (body `+i16 [+0x33e]`) passes `0x001
 
 A shader property whose input is not game time (`input` non-zero) or whose range input is named reads the object's function value: `0x0001b230` calls the current lighting's callback (record `+0x48`, `0x000be8b0`) with its context (`+0x44`, the object) and the name. The callback is `0x000bab40`'s value of the name, or 0 when `bab40` answers false. The cutscene bipeds' skin and hair constants (layers 1, 7, 15, 17) are driven this way.
 
-The draw has no guest memory, so the setup evaluates the names (`native_scene_lists::setup::functions`): the distinct non-zero inputs and range inputs of the properties of the shaders the object's parts draw with (`shad +0x20` postprocess, its `+0x3c` properties), through the object-function evaluator (`engine::sim_objects::functions::arm::function_value`), plus the zero name. The values go in the lighting copy (`frame_scene::Lighting::functions`, 24 names at most). The pass compiles from a baseline where every value is 0; each draw samples with the object's values (`object_program::animated_blocks`, `PassAnimation::sample_with_inputs`). A name the evaluator declines (a scripted override, a type-level import) is left out, and a draw that reads it keeps its refusal `animated constants: object_animation`. A lighting whose callback is not `0x000be8b0`, or no lighting, gives no values: only game-time properties read.
+The draw has no guest memory, so the setup evaluates the names (`native_scene_lists::setup::functions`): the distinct non-zero inputs and range inputs of the properties of the shaders the object's parts draw with (`shad +0x20` postprocess, its `+0x3c` properties), through the object-function evaluator (`engine::sim_objects::functions::arm::function_value`), plus the zero name.
+
+The evaluator runs at the setup's MXCSR with the precision flag sticky (`0x1fa0`): its exact path needs it, and the setup keeps no MXCSR, so the values are the ones retail computes at `0x1f80`.
+
+The values go in the lighting copy (`frame_scene::Lighting::functions`, 24 names at most). The pass compiles from a baseline where every value is 0; each draw samples with the object's values (`object_program::animated_blocks`, `PassAnimation::sample_with_inputs`).
+
+The evaluator answers the base level's imports and the weapon's (`ff5f0`) and machine and crate levels' (`11bd60`, through the physics component's `1d3550`; `sim_objects::functions::evaluator::levels`). A name it declines (a scripted override, another type level's import, the weapon's game type 9 value) is left out, and a draw that reads it keeps its refusal `animated constants: object_animation`. A lighting whose callback is not `0x000be8b0`, or no lighting, gives no values: only game-time properties read.
 
 #### Unit node adjustments
 

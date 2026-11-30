@@ -18,10 +18,11 @@
 //!
 //! **What it answers.** A call is answered only when every step on its
 //! path is Rust: the built-in names, the base level's own values, every
-//! export, the scale and gate functions, the parent's value. Anything else
-//! is declined, named ([`Decline`]), and the guest answers: a scripted
-//! override (body `+c0` bit 9), an import a type level or a base callout
-//! answers, curve kinds 9 and 10, an operand off the exact path, a read
+//! export, the scale and gate functions, the parent's value, and the
+//! weapon (`ff5f0`) and machine and crate (`11bd60`) levels' imports
+//! ([`levels`]). Anything else is declined, named ([`Decline`]), and the
+//! guest answers: a scripted override (body `+c0` bit 9), an import another
+//! type level or a base callout answers, curve kinds 9 and 10, an operand off the exact path, a read
 //! that faults, a recursion deeper than [`MAX_DEPTH`].
 //!
 //! **What an answer is.** The value `bab40` stores through its out
@@ -30,6 +31,8 @@
 //! where retail leaves the value there.
 
 use super::curve::{self, Image};
+
+pub mod levels;
 use sim_core::det::{self, Fp};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -119,6 +122,13 @@ pub struct Globals {
     pub game_time: u32,
     /// `bcc20`, as a level's slot `+4c` holds it.
     pub base_import: u32,
+    /// `ff5f0`, the weapon level's slot `+4c`.
+    pub weapon_import: u32,
+    /// `11bd60`, the machine and crate levels' slot `+4c`.
+    pub machine_import: u32,
+    /// The physics component array pointer (its data at `+44`, `a0`
+    /// bytes a record).
+    pub components: u32,
 }
 
 /// A handle hash: `(handle * mul + add) >> 16`.
@@ -185,6 +195,9 @@ pub struct Constants {
     pub random_hash: Hash,
     pub random_scale: u32,
     pub base: BaseNames,
+    /// The string IDs `ff5f0` and `1d3550` dispatch on.
+    pub weapon: levels::WeaponNames,
+    pub component: levels::ComponentNames,
     /// The curve kernel's constants. Its table addresses are replaced by
     /// the Rust-owned [`Tables`].
     pub curve: Image,
@@ -717,10 +730,16 @@ impl<M: Memory> Eval<'_, M> {
             }
             let handler = self.w(entry.wrapping_add(0x4c))?;
             if handler != 0 {
-                if handler != g.base_import {
+                let answer = if handler == g.base_import {
+                    self.base(handle, body, name)?
+                } else if handler == g.weapon_import {
+                    self.weapon(handle, body, name)?
+                } else if handler == g.machine_import {
+                    self.machine(body, name)?
+                } else {
                     return Err(Decline::Import);
-                }
-                if let Some(answer) = self.base(handle, body, name)? {
+                };
+                if let Some(answer) = answer {
                     return Ok(Some(answer));
                 }
             }

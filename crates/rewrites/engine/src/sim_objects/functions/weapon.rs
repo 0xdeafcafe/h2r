@@ -37,7 +37,7 @@ use runtime::{CpuAbi, Guest};
 
 pub const GUEST_CALLS: &[u32] = &[FLAG_10CF50, TRIGGER_VALUE, MP_GATE, MP_VALUE];
 
-const ENTRY: u32 = 0x000f_f5f0;
+pub(super) const ENTRY: u32 = 0x000f_f5f0;
 
 /// A trigger's value `(object: eax, trigger: stack 0)`, `xmm0` out; `ret 4`.
 const TRIGGER_VALUE: u32 = 0x0010_2070;
@@ -62,43 +62,43 @@ const TENTH: u32 = 0x0045_dc68;
 // The imm32 of `cmp esi, imm` (or `sub eax, imm`) at the instruction two
 // (one) bytes before each address: the string IDs the name is compared
 // with.
-const NAME_FF632: u32 = 0x000f_f632; // cmp esi at ff630, jle ff7aa
-const NAME_FF649: u32 = 0x000f_f649; // cmp esi at ff647, jle ffa0f
-const NAME_FF655: u32 = 0x000f_f655; // cmp esi at ff653, jle ffb2e
-const NAME_FF661: u32 = 0x000f_f661; // cmp esi at ff65f, je ffbf5
-const NAME_FF66D: u32 = 0x000f_f66d; // cmp esi at ff66b, jne ff900
-const NAME_FF7B2: u32 = 0x000f_f7b2; // cmp esi at ff7b0
-const NAME_FF7C4: u32 = 0x000f_f7c4; // cmp esi at ff7c2
-const NAME_FF7CE: u32 = 0x000f_f7ce; // cmp esi at ff7cc
-const NAME_FF7D6: u32 = 0x000f_f7d6; // cmp esi at ff7d4
-const NAME_FF7DE: u32 = 0x000f_f7de; // cmp esi at ff7dc
-const NAME_FF82D: u32 = 0x000f_f82d; // cmp esi at ff82b
-const NAME_FF835: u32 = 0x000f_f835; // cmp esi at ff833
-const NAME_FF8D8: u32 = 0x000f_f8d8; // cmp esi at ff8d6
-const NAME_FF8E2: u32 = 0x000f_f8e2; // cmp esi at ff8e0
-const NAME_FF8EE: u32 = 0x000f_f8ee; // cmp esi at ff8ec
-const NAME_FF8F6: u32 = 0x000f_f8f6; // cmp esi at ff8f4
-const NAME_FF90C: u32 = 0x000f_f90c; // cmp esi at ff90a
-const NAME_FF918: u32 = 0x000f_f918; // cmp esi at ff916
-const NAME_FF955: u32 = 0x000f_f955; // cmp esi at ff953
-const NAME_FF977: u32 = 0x000f_f977; // cmp esi at ff975
-const NAME_FF9A1: u32 = 0x000f_f9a1; // cmp esi at ff99f
-const NAME_FF9D2: u32 = 0x000f_f9d2; // cmp esi at ff9d0 (setne)
-const NAME_FFA17: u32 = 0x000f_fa17; // cmp esi at ffa15
-const NAME_FFA29: u32 = 0x000f_fa29; // cmp esi at ffa27
-const NAME_FFA31: u32 = 0x000f_fa31; // cmp esi at ffa2f
-const NAME_FFA39: u32 = 0x000f_fa39; // cmp esi at ffa37
-const NAME_FFA8A: u32 = 0x000f_fa8a; // cmp esi at ffa88 (setne)
-const NAME_FFAB3: u32 = 0x000f_fab3; // cmp esi at ffab1 (setne)
-const NAME_FFAFE: u32 = 0x000f_fafe; // sub eax at ffafd
-const NAME_FFB37: u32 = 0x000f_fb37; // sub eax at ffb36
-const NAME_FFB43: u32 = 0x000f_fb43; // sub eax at ffb42 (a difference)
-const NAME_FFBA4: u32 = 0x000f_fba4; // cmp esi at ffba2 (setne)
-const NAME_FFBFF: u32 = 0x000f_fbff; // cmp esi at ffbfd (setne)
+pub(super) const NAME_FF632: u32 = 0x000f_f632; // cmp esi at ff630, jle ff7aa
+pub(super) const NAME_FF649: u32 = 0x000f_f649; // cmp esi at ff647, jle ffa0f
+pub(super) const NAME_FF655: u32 = 0x000f_f655; // cmp esi at ff653, jle ffb2e
+pub(super) const NAME_FF661: u32 = 0x000f_f661; // cmp esi at ff65f, je ffbf5
+pub(super) const NAME_FF66D: u32 = 0x000f_f66d; // cmp esi at ff66b, jne ff900
+pub(super) const NAME_FF7B2: u32 = 0x000f_f7b2; // cmp esi at ff7b0
+pub(super) const NAME_FF7C4: u32 = 0x000f_f7c4; // cmp esi at ff7c2
+pub(super) const NAME_FF7CE: u32 = 0x000f_f7ce; // cmp esi at ff7cc
+pub(super) const NAME_FF7D6: u32 = 0x000f_f7d6; // cmp esi at ff7d4
+pub(super) const NAME_FF7DE: u32 = 0x000f_f7de; // cmp esi at ff7dc
+pub(super) const NAME_FF82D: u32 = 0x000f_f82d; // cmp esi at ff82b
+pub(super) const NAME_FF835: u32 = 0x000f_f835; // cmp esi at ff833
+pub(super) const NAME_FF8D8: u32 = 0x000f_f8d8; // cmp esi at ff8d6
+pub(super) const NAME_FF8E2: u32 = 0x000f_f8e2; // cmp esi at ff8e0
+pub(super) const NAME_FF8EE: u32 = 0x000f_f8ee; // cmp esi at ff8ec
+pub(super) const NAME_FF8F6: u32 = 0x000f_f8f6; // cmp esi at ff8f4
+pub(super) const NAME_FF90C: u32 = 0x000f_f90c; // cmp esi at ff90a
+pub(super) const NAME_FF918: u32 = 0x000f_f918; // cmp esi at ff916
+pub(super) const NAME_FF955: u32 = 0x000f_f955; // cmp esi at ff953
+pub(super) const NAME_FF977: u32 = 0x000f_f977; // cmp esi at ff975
+pub(super) const NAME_FF9A1: u32 = 0x000f_f9a1; // cmp esi at ff99f
+pub(super) const NAME_FF9D2: u32 = 0x000f_f9d2; // cmp esi at ff9d0 (setne)
+pub(super) const NAME_FFA17: u32 = 0x000f_fa17; // cmp esi at ffa15
+pub(super) const NAME_FFA29: u32 = 0x000f_fa29; // cmp esi at ffa27
+pub(super) const NAME_FFA31: u32 = 0x000f_fa31; // cmp esi at ffa2f
+pub(super) const NAME_FFA39: u32 = 0x000f_fa39; // cmp esi at ffa37
+pub(super) const NAME_FFA8A: u32 = 0x000f_fa8a; // cmp esi at ffa88 (setne)
+pub(super) const NAME_FFAB3: u32 = 0x000f_fab3; // cmp esi at ffab1 (setne)
+pub(super) const NAME_FFAFE: u32 = 0x000f_fafe; // sub eax at ffafd
+pub(super) const NAME_FFB37: u32 = 0x000f_fb37; // sub eax at ffb36
+pub(super) const NAME_FFB43: u32 = 0x000f_fb43; // sub eax at ffb42 (a difference)
+pub(super) const NAME_FFBA4: u32 = 0x000f_fba4; // cmp esi at ffba2 (setne)
+pub(super) const NAME_FFBFF: u32 = 0x000f_fbff; // cmp esi at ffbfd (setne)
 /// The imm8 of `sub eax, imm8` at `ffb08` and `ffb3d` (differences
 /// between string IDs, sign-extended).
-const STEP_FFB0A: u32 = 0x000f_fb0a;
-const STEP_FFB3F: u32 = 0x000f_fb3f;
+pub(super) const STEP_FFB0A: u32 = 0x000f_fb0a;
+pub(super) const STEP_FFB3F: u32 = 0x000f_fb3f;
 
 pub(in crate::sim_objects) const WEAPON_SITES: [u32; 8] =
     [0xff74a, 0xff7ef, 0xff88c, 0xff945, 0xff953, 0xffa6a, 0xffa78, 0xffaa1];
