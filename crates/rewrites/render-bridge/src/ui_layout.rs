@@ -116,28 +116,16 @@ pub fn group_fit(
     (fit != IDENTITY).then_some(fit)
 }
 
-/// A guest-window point under `fit`.
+/// A guest-window point under `fit` ([`canvas_fit::map_point`]).
 pub fn map_point(fit: Fit, p: [f32; 2]) -> [f32; 2] {
-    [p[0] * fit[0] + fit[2], p[1] * fit[1] + fit[3]]
+    canvas_fit::map_point(fit, p)
 }
 
-/// A guest-pixel rectangle (`x, y, width, height`) under `fit`, each edge
-/// mapped and rounded: the clip a fitted draw keeps its scissor in. An edge
-/// on the canvas boundary (0 or the 640x480 far side) of a shrunk axis stays
-/// on the display boundary, so a clip that is the whole canvas spans the
-/// whole display (the same rule as `gfx::external::UiFit::map_rect`).
+/// A guest-pixel rectangle (`x, y, width, height`) under `fit`
+/// ([`canvas_fit::map_rect`]): the clip a fitted draw keeps its scissor in
+/// (the same rule as `gfx::external::UiFit::map_rect`).
 pub fn map_rect(fit: Fit, r: (u32, u32, u32, u32)) -> (u32, u32, u32, u32) {
-    let axis = |a: usize, start: u32, len: u32| {
-        let size = CANVAS[a] as u32;
-        let edge = |e: u32| {
-            if fit[a] < 1.0 && (e == 0 || e == size) { e } else { (e as f32 * fit[a] + fit[a + 2]).round() as u32 }
-        };
-        let lo = edge(start);
-        (lo, edge(start.saturating_add(len)).saturating_sub(lo))
-    };
-    let (x, w) = axis(0, r.0, r.2);
-    let (y, h) = axis(1, r.1, r.3);
-    (x, y, w, h)
+    canvas_fit::map_rect(fit, r)
 }
 
 #[cfg(test)]

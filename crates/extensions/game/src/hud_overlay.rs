@@ -17,7 +17,7 @@ use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 
 use guest_layout::memory::GuestMemory;
-use frame_scene::{ClipRect, Overlay, OverlayKind, OverlayTexture, ViewSlot};
+use frame_scene::{Overlay, OverlayKind, OverlayTexture, ViewSlot};
 use frame_types::Slot as FrameSlot;
 use gfx::external::{ExternalAttachments, UiFit};
 use hud_edit::render::{Art, Fonts};
@@ -534,20 +534,8 @@ static RENDERER: LazyLock<Mutex<Option<(wgpu::Device, OverlayGpu, OverlayResiden
 /// ([`render_bridge::ui_layout`]): what the pass draws when the guest's
 /// own draws at this point in the frame are fitted the same way.
 fn fit_overlay(overlay: &mut Overlay, fit: Option<[f32; 4]>) {
-    let Some(fit) = fit else { return };
-    for v in &mut overlay.vertices {
-        v.position = render_bridge::ui_layout::map_point(fit, v.position);
-    }
-    // A text run's glyph quads carry their own rectangles.
-    for g in &mut overlay.glyphs {
-        let [x0, y0] = render_bridge::ui_layout::map_point(fit, [g.rect[0], g.rect[1]]);
-        let [x1, y1] = render_bridge::ui_layout::map_point(fit, [g.rect[2], g.rect[3]]);
-        g.rect = [x0, y0, x1, y1];
-    }
-    for item in &mut overlay.items {
-        let c = &mut item.clip;
-        let mapped = render_bridge::ui_layout::map_rect(fit, (c.x, c.y, c.width, c.height));
-        *c = ClipRect { x: mapped.0, y: mapped.1, width: mapped.2, height: mapped.3 };
+    if let Some(fit) = fit {
+        native_render::ui_fit::fit_overlay(overlay, fit);
     }
 }
 
@@ -687,6 +675,7 @@ impl Stage for OverlayPass {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use frame_scene::ClipRect;
     use frame_scene::OverlayBlend;
     #[test]
     fn a_coloured_glyphs_texels_take_their_pixels_colour_and_their_own_coverage() {

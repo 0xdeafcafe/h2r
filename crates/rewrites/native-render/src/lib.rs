@@ -138,6 +138,7 @@ pub mod object_state;
 pub mod object_streams;
 pub mod model_view;
 pub mod overlay;
+pub mod ui_fit;
 #[cfg(feature = "gpu")]
 pub mod page;
 #[cfg(feature = "gpu")]
