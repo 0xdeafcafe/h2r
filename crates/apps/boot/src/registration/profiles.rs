@@ -91,6 +91,9 @@ pub struct PlanFacts {
     /// The points the plans' chains name, by address.
     pub points: Vec<&'static Point>,
     pub replaced: emit::pruned::Replaced,
+    /// The guest callees each feature declares, as (feature, address)
+    /// (`Plan::calls_by_feature`), merged across profiles.
+    pub feature_calls: Vec<(String, u32)>,
 }
 
 /// `file:line` of a builder call, relative to the repository.
@@ -176,7 +179,14 @@ pub fn plan_facts() -> PlanFacts {
             profiles: profiles.into_iter().collect(),
         })
         .collect();
-    PlanFacts { hooks, points: points.into_values().collect(), replaced: lift_replaced_of(&plans) }
+    let feature_calls: BTreeSet<(String, u32)> =
+        plans.iter().flat_map(|p| p.calls_by_feature.iter().map(|&(f, a)| (f.to_owned(), a))).collect();
+    PlanFacts {
+        hooks,
+        points: points.into_values().collect(),
+        replaced: lift_replaced_of(&plans),
+        feature_calls: feature_calls.into_iter().collect(),
+    }
 }
 
 /// Words of data that equal a library function's address and are no

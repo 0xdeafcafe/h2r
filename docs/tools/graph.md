@@ -1,7 +1,7 @@
 # The call and data graph
 
 Status: Built; the code and its tests are written but not yet compiled or run (see "Not verified").
-Code: `crates/recompiler/analyze/src/access.rs` (the facts), `crates/apps/cli/src/graph/` (`build.rs`, `model.rs`, `query.rs`). Tests: `access.rs` (`mod tests`), `crates/apps/cli/src/graph/tests.rs`.
+Code: `crates/recompiler/analyze/src/access.rs` (the facts), `crates/recompiler/analyze/src/tables.rs` (table and declared edges), `crates/apps/cli/src/graph/` (`build.rs`, `model.rs`, `query.rs`, `analysis.rs`). Tests: `access.rs` and `tables.rs` (`mod tests`), `crates/apps/cli/src/graph/tests.rs`.
 Switch: none. The `sqlite3` tool must be on `PATH` (it ships with macOS).
 
 `h2 graph` maps every function of the retail XBE to the functions it calls and the globals it reads and writes, then answers what is vital to port to Rust and what stays lifted behind generated interop.
@@ -16,13 +16,14 @@ functions, edges, accesses, indirect calls
    ▼
 ~/Library/Caches/h2recomp/graph/h2.db  (SQLite)
    │ h2 graph callers | callees | path | reach | touches | regions | boundary | vital
+   │         dead | clusters | core | cut
    ▼
 text, or --json
 ```
 
 ## Commands
 
-`<fn>` is a point or library name, or a hex address; an address inside a function means that function. `--direct` drops the `ref` and `vtable` edges. `--db FILE` picks another database. `--json` prints the result as JSON.
+`<fn>` is a point or library name, or a hex address; an address inside a function means that function. `--direct` keeps only `call`, `tail`, `branch` and `switch` edges. `--db FILE` picks another database. `--json` prints the result as JSON.
 
 | Command | Answers |
 |---|---|
@@ -34,17 +35,22 @@ text, or --json
 | `regions [filter]` | the named regions with the number of access rows at each |
 | `boundary <set>` | the interop surface of owning a set in Rust (below). `<set>` is `@owned` (everything replaced now), a file (one function per line, `#` comments, names allowed) or `a,b,c` |
 | `vital [--root fn] [--top N] [--side lifted\|rust\|dropped\|all]` | functions reachable from the root (default the game tick, `0x137fe0`) ranked by calls from tick functions, then by tick functions they reach; default side `lifted` |
+| `dead [--root fn] [--top N]` | functions no root reaches, largest first ([Structure](#structure)) |
+| `clusters [--min N] [--top N]` | communities of the call and shared-data graph; stores a cluster id per function |
+| `core [--root fn] [--top N] [--samples N]` | k-core and betweenness per function (stored); clusters ranked by tick reach times centrality |
+| `cut <ids\|@owned\|file\|a,b,c>` | the edges crossing a set's boundary and the data both sides touch |
 
 ## What is recorded
 
 | Table | Rows | From |
 |---|---|---|
 | `functions` | entry, end, bytes, section, how found, name, side | `analyze`; names from `guest_layout::points` and `symbols`; side from the overlay |
-| `calls` | caller, callee, kind, first site, count | kinds `call`, `tail`, `branch`, `switch` from the CFG; `ref` when the code holds the callee's address; `vtable` for each slot of a table of code pointers the code names |
+| `calls` | caller, callee, kind, first site, count | kinds `call`, `tail`, `branch`, `switch` from the CFG; `ref` when the code holds the callee's address; `vtable` for each slot of a table of code pointers the code names; `address_taken`, `indirect` and `declared` ([Edges the code does not make](#edges-the-code-does-not-make)) |
 | `indirect_calls` | caller, site, how resolved, global, offset | `access::CallVia` |
 | `accesses` | function, base, offset, absolute or through a pointer, size, read, write, array, first site, count | `access::collect` |
 | `regions` | name, address, size, kind, doc | `guest_layout::global::GLOBALS`, `guest_layout` and sim-bridge address constants, doc headings that cite a data address |
 | `owners` | address, side, point, feature, label, hook kind, source | the boot plans (`boot::registration::plan_facts`), host answers, and the declared guest callees (`Replaced::calls`) |
+| `analysis` | function, cluster, k-core, betweenness (x1000) | empty after `build`; `clusters` and `core` write it |
 
 ### Data accesses
 
@@ -59,6 +65,18 @@ text, or --json
 
 Indirect calls are `vtable` (`mov r,[G]; mov v,[r]; call [v+slot]`), `field` (`call [r+off]` with `r` from `[G]`), `variable` (`call [G]`, or `call r` after `mov r,[G]`), `table` (`call [G + i*4]`) or `unresolved`. Block-local tracking means a pointer loaded in one block and used in another is not followed, and any call clobbers `eax`, `ecx` and `edx`.
 
+### Edges the code does not make
+
+`analyze::tables` adds three kinds. A table is a run of stored code words (`prune::Graph::stored_at`) with at most `0x40` bytes between neighbours and at most `0x2000` bytes in all, so an array of structs with a function pointer in each is one table.
+
+| Kind | Edge | Rule |
+|---|---|---|
+| `address_taken` | reader to each function a table stores | a function holds a data address inside the table, or up to `0x20` bytes before it (an array's base): an object type's definitions, a vtable, a handler table. This is what gives `BIPED_UPDATE` (`0xdd360`) and `BIPED_POST_UPDATE` (`0xdd990`) a caller |
+| `indirect` | call site's function to the stored function | `call [r + off]` where `r` came from `mov r, imm` of a data address (`access::CallVia::Variable`), or `call [table + i*4]` (`Table`, read over the run of stored words) |
+| `declared` | Rust port to guest callee | the port's feature declares the callee (`Builder::calls_guest`, `calls_guest_at`, `calls_guest_slice` from the `GUEST_CALLS` lists); every replaced entry of the same feature gets an edge (`Plan::calls_by_feature`, `PlanFacts::feature_calls`). `h2 graph callers 0xe24f0` then goes past the Rust port, and `path` from the tick finds it |
+
+An `address_taken` edge is skipped where a call, `ref` or `vtable` edge already joins the pair. Tables no function reads are counted in `meta` (`orphan_tables`, `orphan_table_functions`): their functions keep no caller. `declared` is per feature, not per port: the callee lists are declared by feature, so a feature's ports all show the feature's callees. The world rows' `Callee` tables (`game_seam`, `havok_shell`) name a callee per row, not per guest entry, and are not read.
+
 ### Sides
 
 | Side | Meaning |
@@ -68,6 +86,17 @@ Indirect calls are `vtable` (`mov r,[G]; mov v,[r]; call [v+slot]`), `field` (`c
 | `lifted` | compiled from the retail code |
 
 A declared guest callee is a lifted function Rust calls; it has an `owners` row with side `guest_call`.
+
+## Structure
+
+`dead`, `clusters`, `core` and `cut` read the database and compute in memory; `clusters` and `core` write their results to `analysis`.
+
+| Command | Method |
+|---|---|
+| `dead` | a forward walk over every edge from the roots: the game tick, the image entry, functions found as addresses in data or held by code (thread entries, callbacks), every target of a `ref`, `vtable` or `address_taken` edge, every Rust port, and `--root`. Unreached functions are dead, with bytes by side |
+| `clusters` | Louvain over a graph with a node per function and one per shared region. A call in either direction is weight 1 per pair. A region touched by `k` functions (`k` of 2 or more) ties each to the region with `min(0.5, 1/sqrt(k))`, a writer 1.5 times that: weaker than a call, and weaker the more functions share it. Ids run from 1, largest first. The report gives size, lifted, rust and dropped counts, the regions most functions touch and a name from the two words most of the named functions share (else the top region, else `unnamed`); clusters under `--min` functions (default 2) are not listed |
+| `core` | k-core numbers over the undirected graph of all edge kinds, and betweenness on the directed one by Brandes' algorithm from at most `--samples` (default 256) evenly spaced sources, scaled to the full count. Clusters are ranked by tick reach (their functions the root reaches) times centrality (the sum of those functions' betweenness, each as a fraction of the largest), so a system the tick runs through outranks a pile of leaf helpers. Runs `clusters` first if none are stored |
+| `cut` | the set is cluster ids (`3,7` or `c3,c7`; a bare number of up to three digits is an id) or what `boundary` takes. Lists each edge crossing out and in with its kinds, then the `boundary` report: calls out, calls in, regions both sides touch, indirect call sites. `--json` is what the interop generator reads |
 
 ## The boundary
 
@@ -86,7 +115,7 @@ A declared guest callee is a lifted function Rust calls; it has an `owners` row 
 
 ## Not verified
 
-- The code and tests are written but not compiled or run.
+- The code and tests are written but not compiled or run. The table-reader and cluster heuristics (`0x40` gap, `0x20` slack, region weights) are untuned: read the orphan count and a few clusters after the first `build`.
 - The database builds by piping SQL to `sqlite3`; the queries read it with `sqlite3 -json`. No test runs the tool.
 - Regions have no extents except where a source gives one, so a region matches by its start address (`--span` widens it by hand). Store address lists that are arrays rather than constants are not read.
 - Pointer tracking stops at block ends and calls; vtable calls through an object held in a local are `unresolved`.

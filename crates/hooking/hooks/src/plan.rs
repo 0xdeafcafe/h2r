@@ -240,6 +240,10 @@ pub struct Plan {
     /// Guest functions the on features' Rust calls, by this image's
     /// address ([`crate::Builder::calls_guest`]): lift roots.
     pub calls_guest: BTreeMap<u32, &'static Point>,
+    /// The same callees with the feature that declared each, as (feature,
+    /// address): `h2 graph` links a feature's Rust ports to them (`declared`
+    /// edges).
+    pub calls_by_feature: Vec<(&'static str, u32)>,
     /// The rows the tick driver runs ([`crate::tick`]), in run order.
     pub tick_rows: Vec<crate::tick::Row>,
     pub render_rows: Vec<crate::render_rows::Row>,
@@ -384,6 +388,7 @@ pub(crate) fn build(
     }
     let called: Vec<_> = called.into_iter().filter(|(_, c)| !off.contains_key(c.feature)).collect();
     let calls_guest = called.iter().filter(|(_, c)| !c.replaced).map(|(addr, c)| (*addr, c.point)).collect();
+    let calls_by_feature = called.iter().filter(|(_, c)| !c.replaced).map(|(addr, c)| (c.feature, *addr)).collect();
     let replaced_at = called.iter().filter(|(_, c)| c.replaced).map(|(addr, c)| (*addr, (c.point, c.feature))).collect();
     for f in &mut features {
         if let Some(reason) = off.get(f.id) {
@@ -537,6 +542,7 @@ pub(crate) fn build(
             locale: locale_lines,
             snapshot: Vec::new(),
             calls_guest,
+            calls_by_feature,
             tick_rows,
             render_rows,
             replaced_at,

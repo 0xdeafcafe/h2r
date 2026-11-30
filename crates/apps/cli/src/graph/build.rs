@@ -26,16 +26,20 @@ pub struct Overlay {
     pub names: BTreeMap<u32, String>,
     pub owners: Vec<OwnerRow>,
     pub regions: Vec<Region>,
+    /// (Rust port, guest callee) pairs: a feature's replaced entries and the
+    /// guest functions the same feature declares it calls.
+    pub declared: BTreeSet<(u32, u32)>,
 }
 
 /// The overlay the repository's own tables give: `k` is the knowledge export
 /// (`crate::ghidra::export`) with the plan, the image and the labels added;
-/// `guest_calls` are the declared guest callees; `consts` the extra address
-/// constants (the sim-bridge's stores).
+/// `feature_calls` are the guest callees each feature declares; `consts` the
+/// extra address constants (the sim-bridge's stores).
 pub fn overlay(
     x: &Xbe,
     k: &Knowledge,
     replaced: &emit::pruned::Replaced,
+    feature_calls: &[(String, u32)],
     consts: &[crate::ghidra::scan::Const],
 ) -> Overlay {
     let is_data = |a: u32| x.sections.iter().any(|s| !is_code_section(s) && s.contains(a));
@@ -46,6 +50,8 @@ pub fn overlay(
             o.dropped.insert(f.start);
         }
     }
+    let ports: BTreeMap<u32, String> = replaced.entries.iter().map(|(&a, r)| (a, r.feature.clone())).collect();
+    o.declared = analyze::tables::declared_edges(&ports, feature_calls);
     for l in &k.libraries {
         o.names.entry(l.addr).or_insert_with(|| l.name.clone());
     }
@@ -173,6 +179,34 @@ pub fn from_analysis(x: &Xbe, analysis: &Analysis, overlay: &Overlay) -> Model {
             }
         }
     }
+    // Edges the code does not make (analyze::tables): a Rust port to the
+    // guest functions its feature declares, a table's reader to the
+    // functions the table stores, and a call through a constant table.
+    let mut seen: BTreeSet<(u32, u32)> = edges.keys().map(|&(a, b, _)| (a, b)).collect();
+    for &(port, callee) in &overlay.declared {
+        if let (true, Some(to)) = (m.funcs.contains_key(&port), owner(callee)) {
+            add(&mut edges, port, to, "declared", port);
+        }
+    }
+    let held: BTreeMap<u32, BTreeSet<u32>> = graph.functions.iter().map(|(&a, n)| (a, n.data_addrs.clone())).collect();
+    let taken = analyze::tables::address_taken(&graph.stored_at, &held);
+    for &(from, to) in &taken.edges {
+        if !seen.contains(&(from, to)) && m.funcs.contains_key(&to) {
+            add(&mut edges, from, to, "address_taken", from);
+        }
+    }
+    for (&from, f) in &facts {
+        for i in &f.indirect_calls {
+            for to in analyze::tables::resolve(&graph.stored_at, i.via) {
+                if let Some(to) = owner(to) {
+                    seen.insert((from, to));
+                    add(&mut edges, from, to, "indirect", i.site);
+                }
+            }
+        }
+    }
+    m.meta.insert("orphan_tables".into(), taken.orphans.len().to_string());
+    m.meta.insert("orphan_table_functions".into(), taken.orphans.iter().map(|t| t.slots.len()).sum::<usize>().to_string());
     m.edges = edges
         .into_iter()
         .map(|((from, to, kind), (site, n))| Edge { from, to, kind: kind.to_owned(), site, n })
