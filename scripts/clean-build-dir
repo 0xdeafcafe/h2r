@@ -8,8 +8,11 @@
 #
 # Only these are removed: dirs under /Volumes/Builds/targets/h2recomp/,
 # under $TMPDIR, or a worktree under .claude/worktrees/. Anything a
-# process has open (lsof +D) is skipped and named. The caller passes only
-# its own dirs; this never picks dirs itself.
+# process has open is skipped and named. The check reads the machine's
+# open files once (lsof -Fn, under a second) rather than walking the tree
+# (lsof +D, ~8 s on a lane target). A removed dir is renamed aside and
+# deleted in the background, so the script returns at once. The caller
+# passes only its own dirs; this never picks dirs itself.
 set -u
 
 builds=/Volumes/Builds/targets/h2recomp
@@ -32,11 +35,24 @@ remove() {
 		echo "refused (not a build dir): $d"
 		return 1
 	fi
-	if [ -n "$(lsof +D "$d" 2>/dev/null | head -2 | tail -n +2)" ]; then
+	if in_use "$d"; then
 		echo "in use, kept: $d"
 		return 1
 	fi
-	/bin/rm -rf -- "$d" && echo "removed: $d"
+	discard "$d" && echo "removed: $d"
+}
+
+open_files=
+in_use() {
+	[ -n "$open_files" ] || open_files=$(lsof -n -P -Fn 2>/dev/null | sed -n 's/^n//p')
+	printf '%s\n' "$open_files" | awk -v d="$1" '$0 == d || index($0, d "/") == 1 { f = 1; exit } END { exit !f }'
+}
+
+# Rename aside (same volume, instant) and delete in the background.
+discard() {
+	local aside="$1.deleting.$$"
+	/bin/mv -- "$1" "$aside" || return 1
+	nohup /bin/rm -rf -- "$aside" >/dev/null 2>&1 &
 }
 
 status=0
@@ -59,7 +75,13 @@ if [ "${1:-}" = --worktree ]; then
 		if [ -L "$wt/target" ]; then
 			remove "$(readlink "$wt/target")" || { status=1; continue; }
 		fi
-		git -C "$wt" worktree remove --force "$wt" && echo "removed worktree: $wt" || status=1
+		main=$(git -C "$wt" rev-parse --path-format=absolute --git-common-dir)
+		git -C "$wt" worktree unlock "$wt" 2>/dev/null
+		if discard "$wt" && git --git-dir="$main" worktree prune; then
+			echo "removed worktree: $wt"
+		else
+			status=1
+		fi
 	done
 	exit $status
 fi
