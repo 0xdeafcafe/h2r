@@ -1766,8 +1766,15 @@ impl Guest {
         out: &mut [u8],
         alignment: u32,
     ) -> Result<(), GuestFault> {
-        let Some(mut index) = self.checked_start(addr, out.len(), Access::Read, alignment)? else {
-            return Ok(());
+        let mut index = match self.checked_start(addr, out.len(), Access::Read, alignment) {
+            Ok(Some(index)) => index,
+            Ok(None) => return Ok(()),
+            // Inside a Rust handler an unmapped read is zeros (ffi/unmapped.rs).
+            Err(fault) if crate::ffi::unmapped::skip_in_rust(&fault) => {
+                out.fill(0);
+                return Ok(());
+            }
+            Err(fault) => return Err(fault),
         };
         let mut offset = 0;
         while offset < out.len() {
@@ -1887,9 +1894,12 @@ impl Guest {
             }
             return Ok(());
         }
-        let Some(mut index) = self.checked_start(addr, value.len(), Access::Write, alignment)?
-        else {
-            return Ok(());
+        let mut index = match self.checked_start(addr, value.len(), Access::Write, alignment) {
+            Ok(Some(index)) => index,
+            Ok(None) => return Ok(()),
+            // Inside a Rust handler an unmapped write is dropped (ffi/unmapped.rs).
+            Err(fault) if crate::ffi::unmapped::skip_in_rust(&fault) => return Ok(()),
+            Err(fault) => return Err(fault),
         };
         let mut offset = 0;
         while offset < value.len() {

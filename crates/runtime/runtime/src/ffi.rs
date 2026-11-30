@@ -9,7 +9,7 @@
 
 mod mem_block;
 mod memory;
-mod unmapped;
+pub(crate) mod unmapped;
 pub use mem_block::H2Mem;
 pub(crate) use mem_block::MemBlock;
 pub use memory::{FastAccess, MemoryGuard, h2abi_v1_fast_acquire, h2abi_v1_fast_release};
