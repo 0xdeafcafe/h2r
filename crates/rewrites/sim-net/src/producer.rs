@@ -442,7 +442,7 @@ pub fn valid(e: &Entry) -> bool {
         return false;
     }
     let (t0, t1) = (e.f32(0x50), e.f32(0x54));
-    let in_range = |v: f32| v >= 0.0 && 1.0 >= v;
+    let in_range = |v: f32| (0.0..=1.0).contains(&v);
     if !(in_range(t0) && in_range(t1)) {
         return false;
     }
