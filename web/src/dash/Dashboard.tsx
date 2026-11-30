@@ -62,10 +62,10 @@ import { notifications } from "../state/notifications";
 import "../styles/social.css";
 import { useMotd } from "../state/motd";
 import { motdHeader } from "../lib/motd";
-import { MENU_WORDS, keepMenu, keptMenu, menuFor, settingsRows, type MenuId, type SectionId } from "./menu";
+import { MENU_WORDS, keepMenu, keptItem, keptMenu, menuFor, settingsRows, type MenuId, type SectionId } from "./menu";
 import XdashMenu, { type XdashMenuApi } from "./XdashMenu";
 import { rowAction, signInModel } from "./accountsModel";
-import { arriveRow, CONTINUE_ROW, EMPTY_VALUES, filled, keyboardDone, keyboardFor, recoverFailed, selectRow, shownValues, type FieldName, type FieldValues, type Step } from "./accountFlow";
+import { arriveRow, CONTINUE_ROW, EMPTY_VALUES, FIELD_INPUTS, FIELDS, fieldEnter, fieldTyped, filled, keyboardDone, keyboardFor, recoverFailed, selectRow, shownValues, type FieldName, type FieldValues, type Step } from "./accountFlow";
 import { afterBack, confirmAnswer, createFailed, createKeyboard, createKeyboardDone, EMPTY_CREATE, type CreateField, type CreateStep, type CreateValues } from "./accountFlow";
 import { codeBack, codeButton, COPIED_MS, savedAnswer, type CodeStep } from "./accountFlow";
 import { arriveButton, createConfirmView } from "../xdash/code";
@@ -204,7 +204,13 @@ export default function Dashboard() {
   const items = createMemo(menuItems);
   // Until someone moves it, the focus sits on the first item: "sign in"
   // signed out, "live now" signed in (the account loads a moment later).
-  createEffect(on(items, (it) => { if (!menuTouched) setMenuId(it[0]!); }));
+  // Once moved, the items changing (signing in swaps the four for the five)
+  // keep the same item while it is there, else take the section's home or
+  // the first: by identity, so the highlight and the next up or down agree.
+  createEffect(on(items, (it) => {
+    if (!menuTouched) setMenuId(it[0]!);
+    else if (!it.includes(menuId())) { const s = section(); setMenuId(keptItem(it, menuId(), s ? menuHome(s) : null)); }
+  }));
   const menu = createMemo(() => Math.max(0, items().indexOf(menuId())));
   const setMenu = (i: number) => { const id = items()[i]; if (id) { menuTouched = true; setMenuId(id); } };
 
@@ -466,13 +472,15 @@ export default function Dashboard() {
     const out = xdash.accounts(input);
     if (out.kind === "back") { if (inFields) leaveFields(); else navigate("/"); }
     else if (out.kind === "pick") openAccountRow(out.row);
+    // A on a field with a keyboard or mouse: its input, to type in place; with a pad, its keyboard.
+    else if (out.kind === "field" && xdash.typeIn(out.index)) return true;
     else if (out.kind === "field" || out.kind === "continue") runStep(selectRow(out.kind === "field" ? out.index : CONTINUE_ROW, codeValues));
     return out.kind !== "none";
   }
   function openAccountRow(row: AccountRow) {
     const to = rowAction(row);
     if (to.kind === "go") { go(to.href, "deeper"); return; }
-    if (to.kind === "fields") { inFields = true; xdash?.showFields(shownValues(codeValues), arriveRow(codeValues)); return; }
+    if (to.kind === "fields") { inFields = true; xdash?.showFields(shownValues(codeValues), arriveRow(codeValues), rawValues()); return; }
     if (to.kind === "create") { startCreate(); return; }
     const a = identity.accounts().find((x) => x.xuid === to.xuid);
     if (a) { identity.signIn(a); navigate("/"); }
@@ -482,10 +490,10 @@ export default function Dashboard() {
   // values typed stay for this visit to the List.
   let codeValues: FieldValues = EMPTY_VALUES;
   let inFields = false;
-  let codeRow = 0;
   createEffect(on(screen, (s) => { if (s !== "accounts") { codeValues = EMPTY_VALUES; inFields = false; inConfirm = false; createValues = EMPTY_CREATE; setListRow(null); } }));
   function leaveFields() { inFields = false; xdash?.showList("#recover"); }
-  function showValues(row: number) { codeRow = row; xdash?.setFields(shownValues(codeValues), row); }
+  const rawValues = () => [codeValues.gamertag, codeValues.code];
+  function showValues(row: number) { xdash?.setFields(shownValues(codeValues), row, rawValues()); }
   /** Run one of the flow's steps against the replica and the site's API. */
   function runStep(step: Step) {
     if (!xdash) return;
@@ -667,11 +675,22 @@ export default function Dashboard() {
     else if (out.kind === "back") runCode(codeBack(codeRec.isNew()));
     return out.kind !== "none";
   }
-  /** A password manager filled the code form's other field. */
+  /** A password manager filled one of the code form's fields. */
   function onKeyboardFill(name: string, value: string) {
-    if (!inFields) return;
-    const f = filled(name, value, codeValues, codeRow);
+    if (!inFields || !xdash) return;
+    const f = filled(name, value, codeValues, xdash.fieldRow());
     if (f) { codeValues = f.values; showValues(f.row); }
+  }
+  /** A field typed in place (or filled there): its value as typed, the highlight where it is. */
+  function onFieldTyped(row: number, value: string) {
+    if (!inFields || !xdash) return;
+    const f = fieldTyped(row, value, codeValues);
+    if (f) { codeValues = f; xdash.setFields(shownValues(codeValues), xdash.fieldRow()); }
+  }
+  /** Enter in a field typed in place: its check, then the next row. */
+  function onFieldEnter(row: number) {
+    const f = FIELDS[row];
+    if (inFields && f) runStep(fieldEnter(f, codeValues));
   }
   /** The List's rows: the kept accounts with their emblems (Emblem.tsx's
    *  picture, the art pack's to fall back on), then the ways in. */
@@ -822,7 +841,7 @@ export default function Dashboard() {
   // A gamepad steers the same way; in a form its stick leaves the text caret alone.
   function onPad(a: Action) {
     // The on-screen keyboard takes a pad's buttons itself (keyboardInput.ts).
-    if (document.querySelector("[data-xdash-keyboard]:not([hidden])")) return;
+    if (document.querySelector("[data-xdash-keyboard][data-open]")) return;
     const typing = document.activeElement?.closest?.("input, textarea, select");
     const rowField = typing && (document.activeElement as HTMLElement).dataset?.nav && (a === "up" || a === "down");
     if (typing && a !== "select" && a !== "back" && !rowField) return;
@@ -919,6 +938,9 @@ export default function Dashboard() {
                 accountsRow={listRow()}
                 onAccountPick={() => accountsAct("select")}
                 onKeyboardFill={onKeyboardFill}
+                fieldInputs={FIELD_INPUTS}
+                onFieldTyped={onFieldTyped}
+                onFieldEnter={onFieldEnter}
                 words={items().map((id) => MENU_WORDS[id])}
                 labels={items().map((id) => MENU_WORDS[id].toLowerCase())}
                 selected={menu()}

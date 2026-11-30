@@ -74,6 +74,11 @@ first row going down, the last going up); up, down, left and right are the
 retail `selectUp`, `selectDown`, `selectLeft` and `selectRight`. The scroll
 eases by `(1 − t) · scroll + t · target` each frame.
 
+When the model changes (`setModel`), the selection is found again by key
+(`gridPlace`): the same title and item wherever they moved, the title alone
+when its item is gone, the disc when the title is gone. It never keeps an
+old index that now points at another list or thing.
+
 The model (`GamesModel`) fills it, as the table at the top maps it. The
 site's model is `web/src/dash/gamesModel.ts` (`gamesModelFrom`).
 

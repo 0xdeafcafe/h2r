@@ -65,8 +65,10 @@ The parts' measurements are in
 Down on the last bar scrolls the window by one, as `OnMoveDown` does; up
 on the first bar scrolls back. `preselect(i)` puts a row in view as
 `UpdatePreselectedAccountSelection` does: a row past the window goes to
-the top bar, clamped so the window stays full. `resize(n)` keeps the
-highlighted row's place, clamped, when the model changes.
+the top bar, clamped so the window stays full. When the model changes
+(`setModel`), the highlight stays on the same row by its key, wherever it
+went, and on the first row when that row is gone (`keptRow`): never on the
+row that slid under the old index.
 
 The pointer (by eye: retail has none) lights a shown bar on hover and
 picks it on click, and the wheel moves one row a notch. `XdashMenu.tsx`
@@ -118,6 +120,28 @@ shapes, and the browser run against the mock, are in
 screen-reader buttons are one per field
 ("Gamertag, MasterChief" / "Sign-in code, empty") and Continue.
 
+### Typing in place
+
+Over each value bar (`targets()`' `value:<i>`, the panel's `valueMeshes`)
+lies one of the keyboard form's own inputs, `username` and `one-time-code`
+(`FIELD_INPUTS`; [the hidden input](overlays.md#the-hidden-input),
+`inline`), so a keyboard and mouse type straight into a field and a
+password manager fills both in one go. The inputs draw nothing: the value
+bar's words, the plate's highlight and the canvas are all that shows (no
+caret, selection colour or autofill tint, `dash-xdash.css`).
+
+- A click on a field, or Tab to it, focuses its input and moves the
+  highlight there. Up and down move the highlight and the focus with it.
+- Each keystroke or fill puts the text as typed in the value bar
+  (`fieldTyped`); CONTINUE's checks trim and normalize it.
+- Enter in a field runs DONE's check (`fieldEnter`; a refusal tells and
+  returns to the field) and moves to the next row; Tab moves on without the
+  check. On CONTINUE its button has the focus, and Enter submits.
+- Escape is B: back to the List.
+- A on a field (Enter, a click on its plate, the A pod) types in place with a
+  keyboard or mouse; with a pad, the page's last input (`inputMode`,
+  `dash/input.ts`), it opens the keyboard (`XdashMenuApi.typeIn`).
+
 ## Sign in with a code
 
 `accountFlow.ts` is the flow as pure steps; `Dashboard.tsx` runs them
@@ -125,8 +149,8 @@ against the replica (`XdashMenuApi`: `showFields`, `setFields`,
 `showList`, `keyboard`, `wait`, `tell`) and the site's API
 (`state/recovery.ts` `recoverAccount`).
 
-- A on a field opens the keyboard titled ENTER GAMERTAG or ENTER SIGN-IN
-  CODE, its text wholly selected, over the hidden input's `username` or
+- A pad's A on a field opens the keyboard titled ENTER GAMERTAG or ENTER
+  SIGN-IN CODE, its text wholly selected, over the hidden input's `username` or
   `one-time-code` field. DONE checks it (`gamertagError`, `codeError`),
   puts it in the value bar and moves the highlight to the next row,
   ending on CONTINUE. The code shows in the clear as `123 456`.
@@ -135,7 +159,11 @@ against the replica (`XdashMenuApi`: `showFields`, `setFields`,
   stay until the List is left.
 - CONTINUE checks both fields, shows Wait and calls `recoverAccount`; on
   success the account is kept and signed in and the camera flies home.
-- A password manager's fill of the other field goes into its value bar.
+- With a keyboard and mouse the fields are typed in place
+  ([Typing in place](#typing-in-place)).
+- A password manager's fill, while the keyboard shows, puts both fields'
+  values in their value bars: the other field's and the keyboard's own
+  (`filled`). Once both hold a value the highlight is on CONTINUE.
 
 Every refusal is a TellUser with the error sound; OK returns to:
 

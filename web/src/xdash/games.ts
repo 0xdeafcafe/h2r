@@ -143,6 +143,17 @@ export type GamesOutcome =
 /** The key `pick` gives for the disc row. */
 export const DISC = "disc";
 
+/** Where the grid's selection lands once the model changes: the title
+ * keyed `title` (DISC for the disc's row) and, in it, the item keyed `item`,
+ * while they are still there; else the title with no item (-1), else the
+ * disc (-1). By identity, never by the old indices. */
+export function gridPlace(m: GamesModel, title: string, item?: string): { title: number; item: number } {
+  const t = title === DISC ? -1 : m.lists.findIndex((l) => l.key === title);
+  if (item === undefined) return { title: t, item: -1 };
+  const slots = lineSlots(t < 0 ? m.disc.items ?? [] : m.lists[t]!.items);
+  return { title: t, item: slots.findIndex((s) => s?.key === item) };
+}
+
 const G = FILES_GRID;
 const PER = G.iconsPerRow;
 const VISIBLE = G.visibleRows;
@@ -836,11 +847,22 @@ export function createGamesScreen(model: GamesModel, firstOrder = 1000): GamesSc
       const shape = (g: GamesModel) => [g.disc.items ?? [], ...g.lists.map((l) => l.items)]
         .map((things, i) => `${i ? `${g.lists[i - 1]!.key}:${g.lists[i - 1]!.glyph}` : DISC}=${lineSlots(things).map((it) => (it ? it.glyph ?? "-" : "_")).join(",")}`).join("|");
       const rebuild = shape(m) !== shape(current);
+      // The selection's title and item by key, to find again in the new model.
+      const was = { title: sel.title < 0 ? DISC : current.lists[sel.title]?.key ?? DISC, item: sel.item >= 0 ? slotsOf(sel.title)[sel.item]?.key : undefined };
       current = m;
       sel.titles = m.lists.length;
-      if (rebuild) {
-        buildGrid();
-        sel.selectTitle(Math.min(sel.title, m.lists.length - 1), 0, true);
+      if (rebuild) buildGrid();
+      const at = gridPlace(m, was.title, was.item);
+      if (rebuild || at.title !== sel.title || at.item !== sel.item) {
+        sel.prefColumn = -1;
+        sel.item = -1;
+        sel.selectTitle(at.title, 0, true);
+        if (at.item >= 0) {
+          sel.item = at.item;
+          sel.prefColumn = at.item % PER;
+          const row = Math.floor(at.item / PER);
+          if (row >= VISIBLE) sel.iconRowScroll = row - (VISIBLE - 1);
+        }
       }
       titles.forEach((t, i) => t.name.setText(i === 0 ? m.disc.name : m.lists[i - 1]!.name));
       // A badge whose word or picture changed (the game's art arriving) is

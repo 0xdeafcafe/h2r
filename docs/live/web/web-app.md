@@ -74,7 +74,9 @@ glass orb, wireframe tunnel and recessed panels.
 Signed out the menu is sign in, create account, games and escape, the
 retail four item layout. Signed in it is games, friends, messages,
 settings and escape, the five item layout (`menuFor`, `src/dash/menu.ts`).
-Up and down stop at the ends, as the original's do.
+Up and down stop at the ends, as the original's do. When the items change
+the selection stays on the same item, else the section's home or the first
+(`keptItem`; [main-menu.md](xdash/main-menu.md), "The selection's owner").
 
 Escape reads LIFE'S SHORT on the site and PLAY MORE on the room's TV
 (`menuWords`, `ROOM_ESCAPE`): seen from the couch, the slogan's second half.

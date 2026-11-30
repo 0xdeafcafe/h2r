@@ -9,6 +9,15 @@
 .dx-xdash-hits { position: absolute; inset: 0; pointer-events: none; }
 /* The overlays' page parts (keyboardInput.ts), over the canvas. */
 .dx-xdash-overlay { position: absolute; inset: 0; pointer-events: none; }
+/* The keyboard form's inputs draw nothing of their own: the canvas draws the
+   text, so no selection colour and no autofill tint (the tint's change is
+   held off for days). */
+[data-xdash-keyboard] input::selection { background: transparent; color: transparent; }
+[data-xdash-keyboard] input:autofill,
+[data-xdash-keyboard] input:-webkit-autofill {
+  -webkit-text-fill-color: transparent; caret-color: transparent;
+  transition: background-color 9999999s step-end, color 9999999s step-end;
+}
 .dx-xdash-hit {
   position: absolute; pointer-events: auto; cursor: pointer;
   margin: 0; padding: 0; border: 0; background: transparent;

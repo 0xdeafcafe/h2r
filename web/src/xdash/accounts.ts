@@ -146,6 +146,16 @@ export function firstRow(rows: readonly AccountRow[], key?: string | null): numb
   return i >= 0 ? i : 0;
 }
 
+/** The highlighted row once the List's rows change from `before` (row
+ * `index` highlighted) to `after`: the same row by its key while it is still
+ * there, else where the List starts (`firstRow`). Never the old index: the
+ * row under it may be another one. */
+export function keptRow(before: readonly AccountRow[], index: number, after: readonly AccountRow[]): number {
+  const key = before[index]?.key;
+  const at = key ? after.findIndex((r) => r.key === key) : -1;
+  return at >= 0 ? at : firstRow(after);
+}
+
 /** The List's highlight and scroll, as the script keeps them: the top row
  * shown (nTopVisibleAccount) and the highlighted bar (nCurrentAccountSelectionMenu). */
 export class ListSelection {
@@ -605,12 +615,11 @@ export function createAccountsScreen(model: AccountsModel, firstOrder = 3000): A
       toState("list", now);
     },
     setModel(m) {
-      const key = current.rows[sel.index]?.key;
+      const at = keptRow(current.rows, sel.index, m.rows);
       if (m.title !== current.title) setTitle(m.title);
       current = m;
       sel.resize(m.rows.length);
-      const at = key ? m.rows.findIndex((r) => r.key === key) : -1;
-      if (at >= 0 && at !== sel.index) sel.preselect(at);
+      if (at !== sel.index) sel.preselect(at);
       show();
     },
     enter(now, key) {
@@ -673,6 +682,7 @@ export function createAccountsScreen(model: AccountsModel, firstOrder = 3000): A
       const out: { key: string; meshes: THREE.Mesh[] }[] = [];
       if (state === "fields") {
         for (let i = 0; i <= panel.view.fields.length; i++) out.push({ key: `bar:${i}`, meshes: panel.rowMeshes(i) });
+        for (let i = 0; i < panel.view.fields.length; i++) out.push({ key: `value:${i}`, meshes: panel.valueMeshes(i) });
       } else {
         for (let b = 0; b < sel.bars; b++) out.push({ key: `bar:${b}`, meshes: meshesOf.get(`menubutton_0${b + 1}`) ?? [] });
         for (const a of ["up", "down"] as const) if (named.get(`arrow_${a}`)!.visible) out.push({ key: a, meshes: meshesOf.get(`arrow_${a}`) ?? [] });

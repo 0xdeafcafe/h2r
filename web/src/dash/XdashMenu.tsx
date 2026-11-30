@@ -11,7 +11,9 @@
 // keyboard's hidden input (keyboardInput.ts) is mounted over it, for the
 // flows that open the keyboard (`keyboard`), and the message's dialog
 // (messageDialog.ts) for the flows' messages (`tell`). The List's field list
-// (`showFields`) takes the List's buttons: one per field and CONTINUE. The
+// (`showFields`) takes the List's buttons: one per field and CONTINUE, and,
+// for a keyboard and mouse, the keyboard form's inputs over the value bars
+// to type in place (`inline`; a pad's A opens the keyboard instead). The
 // code level's CREATE ACCOUNT? (`confirm`) and SIGN-IN CODE (`codePanel`)
 // have a button over each of their two buttons.
 
@@ -21,7 +23,8 @@ import type { AccountsInput, AccountsModel, AccountsOutcome } from "../xdash/acc
 import { type Crop, DISC, type GamesInput, type GamesModel, type GamesOutcome } from "../xdash/games";
 import { createXdash, type Xdash } from "../xdash/scene";
 import { createDashSound } from "./dashSound";
-import { KEYBOARD_FIELDS, mountKeyboardInput, type KeyboardField } from "./keyboardInput";
+import { KEYBOARD_FIELDS, mountKeyboardInput, type KeyboardField, type KeyboardInputMount } from "./keyboardInput";
+import { inputMode } from "./input";
 import { mountMessageDialog } from "./messageDialog";
 import type { MessageButton, MessageInput } from "../xdash/message";
 import { type CodeInput, type CodeOutcome, type SignInCode } from "../xdash/code";
@@ -46,10 +49,18 @@ export interface XdashMenuApi {
    * hears DONE's text or a cancel. */
   keyboard(o: { title: string; text?: string; field?: KeyboardField }, finished: (outcome: { kind: "done"; text: string } | { kind: "cancel" }) => void): void;
   /** The List's field list in place of its rows (no flight): the value
-   * bars' words, the highlighted row (the fields, then CONTINUE). */
-  showFields(values: readonly string[], row: number): void;
-  /** New values and highlight on the field list. */
-  setFields(values: readonly string[], row: number): void;
+   * bars' words, the highlighted row (the fields, then CONTINUE), and the
+   * values as held, for the inputs typed in place. */
+  showFields(values: readonly string[], row: number, raw?: readonly string[]): void;
+  /** New values and highlight on the field list; when the focus is on the
+   * list (an input typed in place, a row's button) it follows the highlight. */
+  setFields(values: readonly string[], row: number, raw?: readonly string[]): void;
+  /** The field list's highlighted row. */
+  fieldRow(): number;
+  /** A on field `row` with a keyboard or mouse (the page's last input):
+   * its input focused to type in place; false with a pad, whose A opens the
+   * keyboard. */
+  typeIn(row: number): boolean;
   /** Back to the List's rows, the highlight on `key`'s row. */
   showList(key?: string | null): void;
   /** The Wait overlay shown or hidden. */
@@ -94,8 +105,13 @@ export default function XdashMenu(props: {
   onAccountPick?: () => void;
   /** A click on the A or B pod: the button itself. */
   onPod?: (key: "A" | "B") => void;
-  /** A password manager filled one of the keyboard form's other fields. */
+  /** A password manager filled one of the keyboard form's fields. */
   onKeyboardFill?: (name: string, value: string) => void;
+  /** The field list's inputs typed in place (`inline`): the inputs, by row,
+   * a value typed or filled, and Enter in one. */
+  fieldInputs?: readonly KeyboardField[];
+  onFieldTyped?: (row: number, value: string) => void;
+  onFieldEnter?: (row: number) => void;
   /** Came out of the room's TV (RoomDoor.tsx, `outOfTheRoom`): the menu
    * starts as the TV left it, already turned to the item, and the Games
    * screen is flown to once the picture has taken over from the room's. */
@@ -123,6 +139,7 @@ export default function XdashMenu(props: {
   // Called once when the camera lands from `toList`.
   let landed: (() => void) | null = null;
   let x: Xdash | null = null;
+  let kb: KeyboardInputMount | null = null;
   let later: ReturnType<typeof setTimeout> | undefined;
   // Its sounds (dashSound.ts): a tick per move, a chime for A, a fall for B,
   // and air while the camera flies between the screens.
@@ -151,13 +168,26 @@ export default function XdashMenu(props: {
     else if (props.screen === "accounts") { dash.goTo("accounts", props.accountsRow); dash.update(performance.now() / 1000 + 2); }
     // The keyboard's hidden input, with the account flows' fields in its form.
     let finished: ((r: { kind: "done"; text: string } | { kind: "cancel" }) => void) | null = null;
+    const rowOf = (name: string) => (props.fieldInputs ?? []).findIndex((f) => f.name === name);
     const kbInput = mountKeyboardInput({
       host: overlay, x: dash, clock: () => performance.now() / 1000, cue: (c) => sound.cue(c),
       fields: [KEYBOARD_FIELDS.username, KEYBOARD_FIELDS.code, KEYBOARD_FIELDS.invite],
       finished: (r) => { const f = finished; finished = null; f?.(r); },
       filled: (name, value) => props.onKeyboardFill?.(name, value),
+      typed: (name, value) => { const r = rowOf(name); if (r >= 0) props.onFieldTyped?.(r, value); },
+      focused: (name) => { const r = rowOf(name); if (r >= 0) pointRow(r); },
+      key: (name, k) => {
+        const r = rowOf(name);
+        if (r < 0) return false;
+        if (k === "enter") { props.onFieldEnter?.(r); return true; }
+        if (k === "backtab" && r === 0) return false;
+        return focusRow(k === "tab" ? r + 1 : r - 1);
+      },
     });
-    onCleanup(() => kbInput.dispose());
+    kb = kbInput;
+    onCleanup(() => { kbInput.dispose(); kb = null; });
+    // The field list's fields typed in place (a pad's A opens the keyboard instead: `typeIn`).
+    createEffect(() => kbInput.inline(inlineOn() ? { names: (props.fieldInputs ?? []).map((f) => f.name), label: "Sign in with a code" } : null));
     // The message's dialog: OK, YES and NO for the pointer, the keys and screen readers.
     let closed: ((answer: MessageButton) => void) | null = null;
     const answered = (a: MessageButton) => { const f = closed; closed = null; f?.(a); };
@@ -206,8 +236,16 @@ export default function XdashMenu(props: {
         showRows();
       },
       keyboard: (k, f) => { finished = f; kbInput.open(k); },
-      showFields: (values, row) => { dash.accounts().showFields(now(), values, row); showRows(); },
-      setFields: (values, row) => { dash.accounts().setFields(values, row); showRows(); },
+      showFields: (values, row, raw) => { dash.accounts().showFields(now(), values, row); showRows(); setRaw(raw); },
+      setFields: (values, row, raw) => {
+        dash.accounts().setFields(values, row);
+        showRows();
+        setRaw(raw);
+        if (onFieldList()) focusRow(row);
+      },
+      fieldRow: () => dash.accounts().fields.selected,
+      // The page's last input (input.ts): a pad's A opens the keyboard.
+      typeIn: (row) => inputMode() !== "gamepad" && inlineOn() && focusRow(row),
       showList: (key) => { dash.accounts().showList(now(), key); showRows(); },
       wait: (on) => { const l = dash.layers.get("wait")!; if (on) l.show(now()); else l.hide(now()); },
       tell: (text, f) => { closed = () => f(); sound.cue("error"); dash.message.tell(text, now()); },
@@ -227,6 +265,8 @@ export default function XdashMenu(props: {
         else if (out.kind === "pick" || out.kind === "field" || out.kind === "continue") sound.cue("select");
         else if (out.kind === "back") sound.cue("back");
         if (out.kind === "moved") showRows();
+        // Typing in place: the focus follows the highlight up and down the field list.
+        if (out.kind === "moved" && dash.accounts().state === "fields" && onFieldList()) focusRow(dash.accounts().fields.selected);
         return out;
       },
     });
@@ -244,6 +284,9 @@ export default function XdashMenu(props: {
 
     let raf = 0;
     const frame = (t: number) => {
+      // The highlight is the page's pick: one the replica refused (while a
+      // layer owned the input, or during the attract) is taken now.
+      if (dash.selected !== props.selected) dash.select(props.selected);
       dash.render(t / 1000);
       // The page's buttons follow the bars.
       dash.bars().forEach((b, i) => {
@@ -269,6 +312,11 @@ export default function XdashMenu(props: {
         el.style.height = `${(b.y1 - b.y0) * 100}%`;
       };
       rowHits.forEach((el, b) => follow(el, `bar:${b}`));
+      // The inputs typed in place follow the value bars.
+      if (inlineOn()) (props.fieldInputs ?? []).forEach((f, i) => {
+        const t = targets.find((q) => q.key === `value:${i}`);
+        kbInput.place(f.name, t ? dash.boxOf(t.meshes) : null);
+      });
       // CREATE ACCOUNT?'s buttons follow YES and NO.
       const onCodeLevel = dash.screen === "code" && !dash.moving;
       const codeTargets = onCodeLevel ? dash.code().targets() : [];
@@ -308,7 +356,8 @@ export default function XdashMenu(props: {
     onCleanup(() => { cancelAnimationFrame(raf); clearTimeout(later); watch.disconnect(); dash.dispose(); x = null; });
   });
 
-  createEffect(on(() => props.words.join("\n"), () => { x?.setItems(props.words); x?.select(props.selected); }, { defer: true }));
+  // The new items on the page's pick, by identity (Dashboard.tsx), not the old index.
+  createEffect(on(() => props.words.join("\n"), () => { x?.setItems(props.words, undefined, props.selected); }, { defer: true }));
   createEffect(on(() => props.selected, (i) => { if (x && i !== x.selected) sound.cue("move"); x?.select(i); }, { defer: true }));
   createEffect(on(() => props.screen ?? "menu", (s) => { setOnCode(false); if (x && s !== x.screen) sound.cue("fly"); x?.goTo(s, props.accountsRow); showRows(); }, { defer: true }));
   createEffect(() => { const m = props.games; if (m && x) { x.games().setModel(m); showPictures(m); } });
@@ -332,6 +381,28 @@ export default function XdashMenu(props: {
     setRowsShown(rows.slice(a.top, a.top + 4).map((r, b) => ({ label: r.meta ? `${r.label}, ${r.meta}` : r.label, current: a.top + b === a.index })));
   };
   const onList = () => props.screen === "accounts" && !onCode();
+  /** The field list's fields typed in place: their inputs lie over the value
+   * bars whatever the device, for the mouse and a password manager; which
+   * device A came from says whether it types in place or opens the keyboard
+   * (`typeIn`). */
+  const inlineOn = () => onList() && listState() === "fields" && !!props.fieldInputs?.length;
+  /** The values as held into the inputs typed in place. */
+  const setRaw = (raw?: readonly string[]) => { if (raw) (props.fieldInputs ?? []).forEach((f, i) => kb?.setValue(f.name, raw[i] ?? "")); };
+  /** Whether the focus is on the field list: an input typed in place or a row's button. */
+  const onFieldList = () => {
+    const a = document.activeElement;
+    return !!a && (rowHits.includes(a as HTMLButtonElement) || (a instanceof HTMLInputElement && (props.fieldInputs ?? []).some((f) => f.name === a.name) && !!a.closest("[data-xdash-keyboard]:not([data-open])")));
+  };
+  /** The focus to row `r` of the field list: a field's input when typing in
+   * place, else (and for CONTINUE) its button; false when there is none. */
+  const focusRow = (r: number): boolean => {
+    const f = props.fieldInputs?.[r];
+    if (f && inlineOn() && kb?.focus(f.name)) return true;
+    const el = rowHits[r];
+    if (!el || el.style.display === "none") return false;
+    el.focus({ preventScroll: true });
+    return document.activeElement === el;
+  };
   /** The code level's two buttons for the pointer and screen readers, and
    * SIGN-IN CODE's code (its digits, or hidden; not the seconds, which
    * would be read each second). */

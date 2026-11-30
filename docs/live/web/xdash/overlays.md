@@ -134,8 +134,9 @@ autofill, and the 3D line shows the result.
   keyboard's title. The live field takes `tabindex=0` and the hint
   "Enter to finish, Escape to cancel"; the others stay in the DOM,
   `tabindex=-1` and `aria-hidden`, so a password manager sees the whole
-  sign-in form. A fill of another field goes to `filled`. Done is the
-  form's submit, Cancel a button.
+  sign-in form. A fill of any field, the live one too, goes to `filled`,
+  so the flow holds both values at once. Done is the form's submit, Cancel
+  a button. The form carries `data-open` while the keyboard shows.
 - **Where it sits.** Over the edit line (`lineBox`, `LINE_BOX`), its text
   and caret transparent, 16 px so iOS doesn't zoom, a real box so IME,
   autofill and assistive tech find it.
@@ -144,6 +145,12 @@ autofill, and the 3D line shows the result.
   cursor −1.
 - **Keys.** Enter is DONE and Escape cancels; every other key is the
   input's own (arrows move its caret), and none reaches the page's key map.
+  This holds wherever the focus is, from the moment the keyboard opens: a
+  key pressed outside the form (nothing clicked yet, a click elsewhere on
+  the page, a password manager's menu) is taken at the window (`strayKey`):
+  Escape is B, Enter is DONE, a key that types or edits focuses the input
+  and lands in it, and the rest stop there. Opening focuses the input, and
+  again on the next frame if something took the focus back.
   Each accepted insert or delete plays `stroke2`, an insert past the
   field's `maxlength` `error` (`typedCues`, `overLimit`; by eye).
 - **IME.** While composing, the line shows the composing text, pad keys
@@ -154,6 +161,14 @@ autofill, and the 3D line shows the result.
 - **The 3D keys.** An unseen, `aria-hidden` button over each (`targets`)
   cancels `pointerdown`, so a click or tap never takes the focus: hover is
   `point`, a click is `point` then A.
+- **Typing in place.** While the keyboard is down, `inline` shows the
+  field list's inputs over its value bars (`place`, each frame), live for
+  the mouse, the keys and a password manager
+  ([accounts.md](accounts.md#typing-in-place)): their input goes to
+  `typed`, their focus to `focused`, Enter and Tab to `key`; up, down and
+  Escape reach the page (the inputs are `data-nav` rows). `setValue` puts
+  the flow's values back in. When the keyboard opens over the field list it
+  takes the form, and gives it back on close.
 - **Phones** (account design Q9). On a fine pointer, opening focuses the
   input. On a coarse one nothing is focused, so the system keyboard stays
   down and the 3D keys work alone; a tap on the line focuses the input and

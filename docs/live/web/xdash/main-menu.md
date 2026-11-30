@@ -66,6 +66,18 @@ and slerping at a constant rate from where it is.
 The A/SELECT pod stays hidden and input stays closed until the level
 stops. `press` lights the select pod's glow.
 
+## The selection's owner
+
+The page holds the selection as an item, not an index (`menuId`,
+`src/dash/Dashboard.tsx`); the replica's highlight follows it. When the
+items change (signing in swaps the four for the five), the same item stays
+selected while it is there, else the section's home, else the first
+(`keptItem`, `src/dash/menu.ts`). `setItems(words, others, selected)`
+rebuilds the menu on that item even while a layer owns the input (Wait over
+a sign-in), and each frame `XdashMenu.tsx` gives the replica the page's
+pick again if it refused one (a layer up, the attract). So the highlight
+and the next up or down always agree.
+
 ## Related
 
 - [engine.md](engine.md): the materials, GameHilite and the parts the menu

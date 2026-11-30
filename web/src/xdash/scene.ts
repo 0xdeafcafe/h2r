@@ -31,8 +31,10 @@ export interface XdashScene {
   /** Run the scene to the clock (seconds): sway, pulses, moves, drift. */
   update(seconds: number): void;
   /** The main menu's words, top to bottom (4 or 5), and for each item the
-   * word it can crossfade to (`blendWords`), if any; rebuilds the menu. */
-  setItems(words: readonly string[], others?: readonly string[]): void;
+   * word it can crossfade to (`blendWords`), if any; rebuilds the menu,
+   * on item `selected` when given (the caller's pick by identity, taken even
+   * while a layer owns the input), else on the old index, clamped. */
+  setItems(words: readonly string[], others?: readonly string[], selected?: number): void;
   /** How far the main menu's other words (`setItems`) have crossfaded in
    * over its own, 0 to 1. */
   blendWords(k: number): void;
@@ -292,8 +294,8 @@ export function createXdashScene(words?: readonly string[]): XdashScene {
       camera.updateMatrixWorld();
       return boxOf(meshes);
     },
-    setItems(next, others) {
-      const keep = Math.min(menu.selected, next.length - 1);
+    setItems(next, others, selected) {
+      const keep = Math.max(0, Math.min(selected ?? menu.selected, next.length - 1));
       const blended = blend;
       mainGroup.remove(menu.group);
       // The menu's own materials and its words' quads and textures; the
@@ -414,7 +416,7 @@ export function createXdash(canvas: HTMLCanvasElement, words?: readonly string[]
     code: () => x.code(),
     cd: () => x.cd(),
     boxOf: (m) => x.boxOf(m),
-    setItems: (w, o) => x.setItems(w, o),
+    setItems: (w, o, s) => x.setItems(w, o, s),
     blendWords: (k) => x.blendWords(k),
     move: (by) => x.move(by),
     select: (i) => x.select(i),
