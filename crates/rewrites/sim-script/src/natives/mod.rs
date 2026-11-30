@@ -8,7 +8,7 @@
 //! - [`Spec`]s, the ported builtins. One function per evaluator, in the
 //!   module of its area ([`object`], [`unit`], [`ai`], [`camera`],
 //!   [`cinematic`], [`sound`], [`game`], [`player`], [`volume`], [`cs`],
-//!   [`world`], [`campaign`], [`calls`], and [`generated`] and [`guest_calls`], which `scripts/hs-gen.py` writes), bound by the evaluator's address
+//!   [`world`], [`campaign`], [`calls`], [`hand_calls`], and [`generated`] and [`guest_calls`], which `scripts/hs-gen.py` writes), bound by the evaluator's address
 //!   (a builtin's name exists only in map tokens). A body unpacks its
 //!   arguments, makes the one engine call and answers the cell the lifted
 //!   evaluator hands to its return cast, at the descriptor's return type.
@@ -54,6 +54,7 @@ pub mod cs;
 pub mod game;
 pub mod generated;
 pub mod guest_calls;
+pub mod hand_calls;
 pub mod object;
 pub mod player;
 pub mod sound;
@@ -155,6 +156,7 @@ pub fn specs() -> impl Iterator<Item = &'static Spec> {
         calls::SPECS,
         cinematic_calls::SPECS,
         guest_calls::SPECS,
+        hand_calls::SPECS,
     ]
     .into_iter()
     .flatten()
