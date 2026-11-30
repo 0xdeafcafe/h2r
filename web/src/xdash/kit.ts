@@ -262,8 +262,8 @@ export class Builder {
       this.add(new THREE.SphereGeometry(rad * k, 32, 16).scale(1, 1, 0.6), mat, g);
     }
     // The letter: the select pod's A is 15 node units of heading type in a
-    // pod of 11.55, a cap height of 0.54 * 15 / 11.55 = 0.70 of the radius.
-    const letter = this.text("heading", which, { x: 0, y: 0, cap: (0.54 * 15 / 11.55) * r, colour: "HilightedType", justify: "middle", parent: g, middleY: true });
+    // pod of 11.55, a cap height of CAP.heading * 15 / 11.55 of the radius.
+    const letter = this.text("heading", which, { x: 0, y: 0, cap: (CAP.heading * 15 / 11.55) * r, colour: "HilightedType", justify: "middle", parent: g, middleY: true });
     letter.position.z = r * 0.7;
     this.text("body", caption, { x: r * 1.2, y: r * 0.3, cap: r * 0.55, colour: "XBoxGreen", parent: g, data: true });
     return g;

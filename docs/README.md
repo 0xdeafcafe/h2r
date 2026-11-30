@@ -474,6 +474,7 @@ Reading and converting Halo 1 data:
 - [Telemetry cost](live/live-telemetry/notes/2026-11-19-telemetry-cost.md): frame sizes and CPU per version, with the benchmark commands.
 - [Replay: the original 1 Hz recording](live/web/notes/2026-11-18-replay-original-1hz.md): stage rates, fields and sizes of the first recording.
 - [xdash: the Body face's cap height](live/web/notes/2026-11-30-xdash-body-cap.md): the Body and SELECT caps measured on the retail captures.
+- [xdash: the Heading face's width](live/web/notes/2026-11-30-xdash-heading-width.md): retail's heading words, letters, gaps and stroke in cap heights on four captures, corrected for perspective, and the monospaced face fitted to them.
 - [xdash: GameHilite's textures measured](live/web/notes/2026-11-30-gamehilite-textures.md): GameHilite_01's and outline's profiles, the bars' UVs, the painted fit and the capture.
 - [xdash: the Games screen's backing masks](live/web/notes/2026-11-30-games-backing-masks.md): memory_files2.xip's mask contours, feathers and peaks, the row panels' plain material, and the disc row header's leg.
 - [xdash: the wait cursor](live/web/notes/2026-11-30-wait-cursor.md): waitcursor.xip's segment outline, transforms and solid greens, and the ring against the retail capture.

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { BODY_CAP, LINE_DROP, layoutBody } from "../src/xdash/text";
+import { BODY_CAP, CAP, LINE_DROP, layoutBody, measure } from "../src/xdash/text";
 
 /** A face where every character is 0.5 cap heights wide. */
 const half = (s: string) => s.length * 0.5;
@@ -51,5 +51,30 @@ describe("a Body Text node's lines", () => {
       { text: "", y: -1 },
       { text: "b", y: -2 },
     ]);
+  });
+});
+
+describe("the Heading face's widths", () => {
+  // Retail's word widths in cap heights, measured on the captures and
+  // corrected for each text plane's perspective
+  // (docs/live/web/notes/2026-11-30-xdash-heading-width.md).
+  const retail: [string, number][] = [
+    ["MEMORY", 6.69], ["MUSIC", 5.70], ["XBOX LIVE", 9.97], ["SETTINGS", 9.11], // main menu
+    ["XBOX HARD DISK", 14.2], // Games, f071-35.0s
+    ["GAMERTAG", 9.48], // the create capture
+  ];
+  test("each word is within 5% of retail's", () => {
+    for (const [word, caps] of retail) expect(Math.abs(measure("heading", word) / caps - 1)).toBeLessThan(0.05);
+  });
+
+  test("the face is monospaced: a letter is 0.97 cap, its advance 1.16, a space 0.77 letter to letter", () => {
+    expect(measure("heading", "M")).toBeCloseTo(0.97, 5);
+    expect(measure("heading", "I")).toBeCloseTo(0.97, 5);
+    expect(measure("heading", "MI") - measure("heading", "M")).toBeCloseTo(1.16, 5);
+    expect(measure("heading", "M I") - 2 * measure("heading", "M")).toBeCloseTo(0.77, 5);
+  });
+
+  test("the heading cap is 0.605 of a Text node's unit", () => {
+    expect(CAP.heading).toBe(0.605);
   });
 });

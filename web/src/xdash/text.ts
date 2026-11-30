@@ -9,10 +9,29 @@ import * as THREE from "three";
 
 type Rect = readonly [x: number, y: number, w: number, h: number];
 type Line = readonly [x0: number, y0: number, x1: number, y1: number];
-/** A heading glyph on its grid: the stroke is 1, the cap height 6, y down. */
+/** A heading glyph on its grid: the cap height 6, y down. */
 interface Block { w: number; rects?: Rect[]; lines?: Line[] }
 
-const HEADING: Record<string, Block> = {
+// The retail Heading face is monospaced: every letter is one width, M and I
+// alike, on every capture with heading text (docs/live/web/notes/
+// 2026-11-30-xdash-heading-width.md). Its metrics, in the grid's units (the
+// cap is 6), measured on the main menu capture and corrected for the text
+// plane's perspective through the replica's own render [capture]:
+/** A letter's width: 0.97 cap. */
+const HEADING_W = 0.97 * 6;
+/** The stroke: 0.19 cap (stems 0.185, bars 0.19 to 0.20). */
+const HEADING_STROKE = 0.19 * 6;
+/** The gap between letters: 0.19 cap, so a letter's advance is 1.16 cap. */
+const HEADING_GAP = 0.19 * 6;
+/** A space: 0.77 cap from one word's last letter to the next's first, the
+ * gap included. */
+const HEADING_SPACE = 0.77 * 6 - HEADING_GAP;
+
+// The glyphs are designed on a grid with a stroke of 1 and a width of their
+// own (`GRID`), and set to the face's metrics by `fit`: the edge strokes keep
+// to the edges at the face's stroke, an inner stroke keeps its centre's
+// place, and the rest stretches between them.
+const GRID: Record<string, Block> = {
   A: { w: 4.5, rects: [[0, 0, 4.5, 1], [0, 0, 1, 6], [3.5, 0, 1, 6], [0, 2.8, 4.5, 1]] },
   B: { w: 4.5, rects: [[0, 0, 4.3, 1], [0, 0, 1, 6], [3.5, 0.3, 1, 5.4], [0, 2.5, 4.2, 1], [0, 5, 4.3, 1]] },
   C: { w: 4.2, rects: [[0, 0, 4.2, 1], [0, 0, 1, 6], [0, 5, 4.2, 1]] },
@@ -43,7 +62,7 @@ const HEADING: Record<string, Block> = {
   Q: { w: 5, rects: [[0, 0, 4.5, 1], [0, 0, 1, 6], [3.5, 0, 1, 6], [0, 5, 5, 1]], lines: [[2.4, 3.4, 4.6, 5.6]] },
   Z: { w: 4.5, rects: [[0, 0, 4.5, 1], [0, 5, 4.5, 1]], lines: [[4, 0.6, 0.5, 5.4]] },
   "0": { w: 4.5, rects: [[0, 0, 4.5, 1], [0, 5, 4.5, 1], [0, 0, 1, 6], [3.5, 0, 1, 6]], lines: [[3.4, 1, 1.1, 5]] },
-  "1": { w: 2.5, rects: [[1.5, 0, 1, 6], [0, 0, 2.5, 1]] },
+  "1": { w: 4.5, rects: [[1.75, 0, 1, 6], [0.5, 0, 2.25, 1], [0.5, 5, 3.5, 1]] },
   "2": { w: 4.5, rects: [[0, 0, 4.5, 1], [3.5, 0, 1, 3.5], [0, 2.5, 4.5, 1], [0, 2.5, 1, 3.5], [0, 5, 4.5, 1]] },
   "3": { w: 4.5, rects: [[0, 0, 4.5, 1], [3.5, 0, 1, 6], [1, 2.5, 3.5, 1], [0, 5, 4.5, 1]] },
   "4": { w: 4.5, rects: [[0, 0, 1, 3.5], [0, 2.5, 4.5, 1], [3.5, 0, 1, 6]] },
@@ -56,10 +75,37 @@ const HEADING: Record<string, Block> = {
   "-": { w: 3, rects: [[0, 2.5, 3, 1]] },
   ".": { w: 1, rects: [[0, 5, 1, 1]] },
 };
+
+/** The width a grid glyph takes in the face: a letter or digit
+ * `HEADING_W`; a stroke-wide mark (' : .) one stroke; the hyphen 0.6 of a
+ * letter, by eye (no retail capture shows one). */
+function fittedWidth(ch: string, w: number): number {
+  if (w <= 1) return HEADING_STROKE;
+  return ch === "-" ? HEADING_W * 0.6 : HEADING_W;
+}
+
+/** Set a grid glyph to the face's width and stroke (see `GRID`). */
+function fit(ch: string, b: Block): Block {
+  const W = fittedWidth(ch, b.w), S = HEADING_STROKE;
+  const along = (v: number, len: number, to: number) =>
+    v <= 1 ? v * S : v >= len - 1 ? to - (len - v) * S : S + (v - 1) * (to - 2 * S) / (len - 2);
+  const span = (v: number, size: number, len: number, to: number): [number, number] => {
+    if (Math.abs(size - 1) < 0.05) { const c = along(v + 0.5, len, to); return [c - S / 2, S]; }
+    const a = along(v, len, to); return [a, along(v + size, len, to) - a];
+  };
+  return {
+    w: W,
+    rects: b.rects?.map(([x, y, w, h]) => {
+      const [nx, nw] = span(x, w, b.w, W), [ny, nh] = span(y, h, 6, 6);
+      return [nx, ny, nw, nh] as const;
+    }),
+    lines: b.lines?.map(([x0, y0, x1, y1]) => [along(x0, b.w, W), along(y0, 6, 6), along(x1, b.w, W), along(y1, 6, 6)] as const),
+  };
+}
+
+const HEADING: Record<string, Block> = Object.fromEntries(Object.entries(GRID).map(([ch, b]) => [ch, fit(ch, b)]));
 /** The letters the heading face has. */
 export const HEADING_LETTERS = Object.keys(HEADING).join("");
-const HEADING_GAP = 0.9;
-const HEADING_SPACE = 2.4;
 
 /** A body glyph: polylines on a cell 1 high (y down), stroke 0.13. */
 const BODY: Record<string, { w: number; paths: [number, number][][] }> = {
@@ -75,10 +121,13 @@ const BODY_STROKE = 0.13;
 /** The words the Text nodes' `translate` looks up, by their key. */
 const TRANSLATE: Record<string, string> = { XONLINE: "XBOX LIVE" };
 
-/** The cap height of each glyph face in its Text node's units. `body` is
- * the stroked face's, on the main menu's SELECT, measured on the retail
- * capture (docs/live/web/notes/2026-11-30-xdash-body-cap.md). */
-export const CAP = { heading: 0.54, body: 0.62 } as const;
+/** The cap height of each glyph face in its Text node's units, measured on
+ * the retail captures: `heading` on the main menu's four words (0.602) and
+ * the Games screen's header (0.611)
+ * (docs/live/web/notes/2026-11-30-xdash-heading-width.md); `body`, the
+ * stroked face's, on the main menu's SELECT
+ * (docs/live/web/notes/2026-11-30-xdash-body-cap.md). */
+export const CAP = { heading: 0.605, body: 0.62 } as const;
 
 /** The Body face's cap height in a Text node's units, drawn in the data
  * face (kit.ts `bodyText`): 0.58 of a line, measured against the retail
@@ -122,11 +171,12 @@ const DROP = { heading: 0.02, body: 0 } as const;
 
 export type Face = keyof typeof CAP;
 
-/** How wide a word is, in cap heights. */
-function measure(face: Face, word: string): number {
+/** How wide a word is, in cap heights, from its first letter's left edge
+ * to its last letter's right. */
+export function measure(face: Face, word: string): number {
   let w = 0;
   for (const ch of word) {
-    if (face === "heading") w += ch === " " ? HEADING_SPACE : (HEADING[ch]?.w ?? 4) + HEADING_GAP;
+    if (face === "heading") w += ch === " " ? HEADING_SPACE : (HEADING[ch]?.w ?? HEADING_W) + HEADING_GAP;
     else w += ch === " " ? 0.3 : (BODY[ch]?.w ?? 0.5) + BODY_GAP;
   }
   return (face === "heading" ? (w - HEADING_GAP) / 6 : w - BODY_GAP);
@@ -149,13 +199,13 @@ function paint(face: Face, word: string): { canvas: HTMLCanvasElement; width: nu
     for (const ch of word) {
       if (ch === " ") { x += HEADING_SPACE; continue; }
       const b = HEADING[ch];
-      if (!b) { x += 4 + HEADING_GAP; continue; }
+      if (!b) { x += HEADING_W + HEADING_GAP; continue; }
       g.save();
       g.beginPath();
       g.rect(x * u, 0, b.w * u, 6 * u);
       g.clip();
       for (const [rx, ry, rw, rh] of b.rects ?? []) g.fillRect((x + rx) * u, ry * u, rw * u, rh * u);
-      g.lineWidth = 1.15 * u;
+      g.lineWidth = 1.15 * HEADING_STROKE * u;
       for (const [x0, y0, x1, y1] of b.lines ?? []) {
         g.beginPath();
         g.moveTo((x + x0) * u, y0 * u);

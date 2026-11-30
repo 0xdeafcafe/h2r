@@ -183,8 +183,12 @@ stops. `press` lights the select pod's glow.
 `text.ts`. Two faces, drawn from this project's own glyphs after the look
 of the retail ones:
 
-- **heading**, blocky: each glyph is square strokes on a grid 6 high, with
-  a few diagonals;
+- **heading**, blocky and monospaced, as retail's is: each glyph is
+  square strokes on a grid 6 high, with a few diagonals. Every letter and
+  digit is 0.97 cap wide (M and I alike), the stroke 0.19 cap, the gap
+  between letters 0.19 cap (an advance of 1.16), and a space 0.77 cap from
+  letter to letter. The glyphs are designed on a stroke-1 grid of their own
+  widths (`GRID`) and `fit` sets them to those metrics;
 - **body**, a thin condensed sans with cut corners.
 
 A word is painted into a canvas once and shown on a quad in its Text node's
@@ -196,9 +200,14 @@ plane (x right, y up from the baseline), coloured by its material:
 
 `translate` maps the script's keys to their words (XONLINE is "XBOX
 LIVE"). The Text nodes don't give the glyph faces' cap heights. `CAP`'s heading
-0.54 and the heading's baseline drop (`DROP`) are set by eye against the
-capture; its body 0.62, for the main menu's SELECT (the one word drawn in
-the stroked body face), is measured on the retail capture
+0.605 and the heading face's widths are measured on the main menu and
+Games captures, corrected for each text plane's perspective through the
+replica's own render; the create and account recovery captures agree
+within their error
+([notes/2026-11-30-xdash-heading-width.md](notes/2026-11-30-xdash-heading-width.md)).
+The heading's baseline drop (`DROP`) is set by eye against the capture.
+`CAP`'s body 0.62, for the main menu's SELECT (the one word drawn in the
+stroked body face), is measured on the retail capture
 ([notes/2026-11-30-xdash-body-cap.md](notes/2026-11-30-xdash-body-cap.md)).
 
 Names and numbers the glyph faces don't cover are drawn in a data face
@@ -557,7 +566,8 @@ key, click or touch. The room's TV has its own (`crtAudio.ts`).
   is set:
   - the wall's tile counts;
   - the harness sphere's alpha;
-  - the type's cap heights and baseline drop.
+  - the heading's baseline drop, and the hyphen's and the digit 1's
+    shapes in the heading face (no capture shows them).
 - The camera's flight eases out where the retail's keeps a constant rate.
 - The layer's wash lerps in a straight line: Theseus names the lerper but
   not its curve, and the transform lerps are straight.
