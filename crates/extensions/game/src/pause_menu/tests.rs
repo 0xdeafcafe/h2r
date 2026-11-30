@@ -300,8 +300,8 @@ fn the_forge_driver_leaves_the_multiplayer_row_text_to_player_settings() {
 
 /// The walk through Video's pages: A on Display opens the Display page, B
 /// there comes back to Video with its focus still on Display, and A on
-/// Graphics opens the Graphics page, whose rows step through the values
-/// the page offers.
+/// Graphics opens the Graphics page, whose rows with three or more values
+/// open a picker of the values the page offers.
 #[test]
 fn video_walks_into_display_and_back() {
     use crate::ui_kit::page::StackPage;
@@ -322,17 +322,22 @@ fn video_walks_into_display_and_back() {
     assert_eq!(stack.step(&mut s, Input::Down), ListEffect::None, "two rows");
     assert_eq!(stack.step(&mut s, Input::A), ListEffect::Open(GRAPHICS));
     assert_eq!(StackPage::top(&s), Some(GRAPHICS));
-    // Shadows, the third row: Retail, High, Ultra, and round again.
+    // Shadows, the third row, offers three values: A opens the picker
+    // (Retail, High, Ultra), and only choosing one changes it.
     assert_eq!(stack.step(&mut s, Input::Down), ListEffect::Focus(1));
     assert_eq!(stack.step(&mut s, Input::Down), ListEffect::Focus(2));
     let shadows = || m.line(m.row(video_screen::GRAPHICS_LIST, 2).unwrap());
     assert_eq!(shadows(), "Shadows: Retail");
-    assert!(matches!(stack.step(&mut s, Input::A), ListEffect::Stepped(_)));
-    assert_eq!(shadows(), "Shadows: High");
-    assert!(matches!(stack.step(&mut s, Input::A), ListEffect::Stepped(_)));
-    assert_eq!(shadows(), "Shadows: Ultra");
-    assert!(matches!(stack.step(&mut s, Input::A), ListEffect::Stepped(_)));
-    assert_eq!(shadows(), "Shadows: Retail");
+    for (choice, line) in [(1, "Shadows: High"), (2, "Shadows: Ultra"), (0, "Shadows: Retail")] {
+        assert_eq!(
+            stack.step(&mut s, Input::A),
+            ListEffect::Open(crate::ui_kit::picker::NAME)
+        );
+        let pick = crate::ui_kit::picker::current().unwrap();
+        assert_eq!(pick.values, ["Retail", "High", "Ultra"]);
+        (pick.set)(choice);
+        assert_eq!(shadows(), line);
+    }
     assert_eq!(stack.step(&mut s, Input::B), ListEffect::Close);
     assert_eq!(StackPage::top(&s), Some(VIDEO));
     assert_eq!(stack.step(&mut s, Input::B), ListEffect::Close);
