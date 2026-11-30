@@ -281,3 +281,18 @@ fn set_attached(m: &mut dyn GuestMemory, unit: u32, on: bool) -> Result<(), MemF
     logging::gap!((), "seat exit: the prediction record 0xb8b70 (unit {unit:#x}) is not ported: no lifted fallback");
 }
 
+/// `0x000a8b10(unit: edx)`: record the seat the unit left, when the state
+/// byte `[[0x004e6948] + 0xc]` is 5, the unit has a parent (`+0x14`) and a
+/// seat (`+0x1fc`). The record itself (`0xb5a70`, event `0xb` with the
+/// unit and its seat) is a named gap.
+fn record_seat_event(m: &mut dyn GuestMemory, unit: u32) -> Result<(), MemFault> {
+    if m.u8(m.u32(EVENT_STATE)?.wrapping_add(0xc))? == 5 {
+        let body = object_body(m, unit)?;
+        let parent = m.u32(body.wrapping_add(0x14))?;
+        let seat = m.u16(body.wrapping_add(0x1fc))?;
+        if parent != u32::MAX && seat != 0xffff {
+            logging::gap!((), "seat exit: the event record 0xb5a70 (event 0bh, unit {unit:#x}, seat {seat:#x}) of 0xa8b10 is not ported: no lifted fallback; the event is not recorded");
+        }
+    }
+}
+
