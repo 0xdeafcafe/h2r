@@ -478,12 +478,13 @@ actor exit order `0x1bba20`; the teardown around them (the detach
 machine `0x1cd070` and its calls, the lookups `0xcbd50`/`0xcdeb0`, the calls
 `0xe8720`, `0xee460`, `0xcc810`, `0xe0070`, `0xbd020`, `0x1bba70`,
 `0x1bbcc0`, `0xdb670`, `0xd1000`, `0x114240`, the event record `0xb5a70`,
-the AI order `0x20ba60` and the notice `0x1ce180`) are named gaps. The gaps
-left:
+the AI order `0x20ba60` and the notice `0x1ce180`) are named gaps. The kind
+`0x1c` seat entry (the handler `0xea830`, the flow `0xea1f0`, the post-enter
+sync `0xea6b0`) is `hs_runtime/host/unit_enter.rs`. The gaps left:
 
 | Builtin | Callee not ported |
 |---|---|
-| `vehicle_load_magic`, `vehicle_unload` | the seat collector `0x2116f0` with its filter `0x211830`, `0xc8f60`, `0xc8200`, the requests `0xe6900`/`0xe68c0` (wake `0xb7360`) and the exit and leave handlers of the table at `0x4677c8` (kinds `0x1d` `0xeab80`, `0x1e` `0xeaea0`, with the exit core `0xea8e0`) are ported; the seat entry handler of kind `0x1c` (`0xea830`) and the notice `0x1ce180` of `0x1cb920` are not, so no unit enters a seat, and the exit's teardown callees are named gaps in `unit_actions.rs` |
+| `vehicle_load_magic`, `vehicle_unload` | the seat collector `0x2116f0` with its filter `0x211830`, `0xc8f60`, `0xc8200` and the requests `0xe6900`/`0xe68c0` (wake `0xb7360`) are ported, and kind `0x1c` of the table at `0x4677c8` (`0xea830`) runs (`unit_enter.rs`); the permission walk `0xc92c0` still refuses an unforced entry, and the entry's own callees are named gaps there (the placement `0xb8d30`/`0x141590`/`0x142a60`/`0xb8ee0`/`0x141f60`, the animations `0xe8de0`/`0xe8460`/`0xe8620`, the notices `0x10f430`/`0x15e7f0`/`0xbb570`/`0xbbc00`, the state resets `0xce040`'s `0x114240`, `0xcc810`, `0xc86e0`, `0xd1000`, `0xbd020`, the control `0xb9c60`/`0xba690`/`0x1874b0`, `0xcd6a0`, `0xe6f90`, `0xe5930`, `0xc7160`, `0xbbe60`, `0xd1360`), so no unit attaches; the kind `0x1d` (`0xeab80`) and `0x1e` (`0xeaea0`) handlers are `unit_actions.rs`, their teardown callees named gaps; `0x1f` (`0xeb3c0`), `0x20` (`0xeb5d0`) and the notice `0x1ce180` of `0x1cb920` are not ported |
 | `objects_can_see_object`, `objects_can_see_flag` | the marker frame of `0xb8d30` (`0x142a60` node matrices) and the angle test `0xcc2b0` |
 | `device_set_position_track` | `0x1420f0`, `0x1cbf50`, `0x1cbde0`, `0xb8bd0`, `0x142a60` |
 | `device_set_overlay_track` | `0x1087c0` (`0x1cb4c0`, `0x1dbc80`, `0x1c6470`) |

@@ -10,6 +10,7 @@
 mod generated;
 mod leaves;
 mod unit_actions;
+mod unit_enter;
 
 use super::{COUNT, FIRST, GAME_GLOBALS, GuestEngine, NODE_NEXT, NODE_OBJECT, NODES, OBJECTS, ai, builtins};
 use crate::players_phases::{PLAYER_SIZE, PLAYERS, UNIT};
