@@ -1675,7 +1675,7 @@ fn run_configured(
     #[cfg(feature = "gpu")]
     if opts.d3d
         && !headless
-        && film.is_none()
+        && film.as_ref().is_none_or(|f| f.player_features())
         && !lockstep_on
         && let Some(screen) = host.return_to_menu.take()
     {
