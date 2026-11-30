@@ -1951,6 +1951,36 @@ fn open(name: &str, palettes: StagePalettes, formats: Option<StreamFormats>) -> 
 }
 
 const SHAD: map::FourCC = map::FourCC(*b"shad");
+const HLMT: map::FourCC = map::FourCC(*b"hlmt");
+
+/// The fields of an `hlmt`'s first variant overlay row (`[hlmt+0x64]`,
+/// when `hlmt+0x60` counts any) holding the shaders the object visit
+/// draws its model again with (`0x0004bf8f`..`0x0004c032`,
+/// `render_bridge::native_scene_lists` `sections::effects`): the shield
+/// impact (first person `+0x80`, third `+0x88`) and the overshield
+/// (`+0xec`, `+0xf4`).
+const VARIANT_OVERLAY_FIELDS: [u32; 4] = [0x80, 0x88, 0xec, 0xf4];
+
+/// Every shader a model's variant overlay row names, for the `hlmt` tags
+/// at `models` (metadata addresses) in `meta`: their layer-15 passes are
+/// compiled over every part as overrides ([`override_materials`]). A tag
+/// whose row does not read names none.
+pub(crate) fn variant_overlay_shaders(meta: &tags::object::Metadata, models: impl Iterator<Item = u32>) -> HashSet<u32> {
+    let word = |address: u32| {
+        meta.slice(address, 4).ok().map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+    };
+    let mut out = HashSet::new();
+    for hlmt in models {
+        if word(hlmt + 0x60).is_none_or(|count| count as i32 <= 0) {
+            continue;
+        }
+        let Some(row) = word(hlmt + 0x64) else { continue };
+        out.extend(
+            VARIANT_OVERLAY_FIELDS.iter().filter_map(|&field| word(row.wrapping_add(field))).filter(|&shader| shader != u32::MAX),
+        );
+    }
+    out
+}
 
 /// The shaders the game may put on an object's record in place of its
 /// part's material: every shader of the map with passes (at every level:
@@ -1967,13 +1997,19 @@ fn override_materials(o: &mut Opened) -> Vec<HashMap<u16, LitMaterial>> {
         return found;
     }
     let ids: Vec<TagId> = o.map.tags().iter().filter(|t| t.group == SHAD).map(|t| t.id).collect();
+    let models = o.ctx.catalog.tags.values().filter(|t| t.group == HLMT).filter_map(|t| t.location.map(|l| l.0));
+    let variants = variant_overlay_shaders(&o.ctx.meta, models);
     let mut found = Vec::new();
     for id in ids {
         let Ok(mut m) = o.lib.material(id, None) else { continue };
-        // The shader is substituted only by these sorted handlers. Its
-        // other layers can still compile when it is a part's own material.
+        // The shader is substituted only by these sorted handlers, and
+        // a variant overlay's (the shield's) by the transparents' layer
+        // 15. Its other layers can still compile when it is a part's own
+        // material.
+        let variant = variants.contains(&id.0);
         m.layers.retain(|l| !l.passes.is_empty()
-            && OVERRIDE_LAYERS.iter().any(|&x| usize::from(x) == l.layer));
+            && (OVERRIDE_LAYERS.iter().any(|&x| usize::from(x) == l.layer)
+                || (variant && l.layer == usize::from(frame::SORTED_LAYER))));
         if m.layers.is_empty() { continue; }
         match lit_material(o, m) {
             Ok(lit) => found.push(HashMap::from([(OVERRIDE_MATERIAL, lit)])),
@@ -2669,6 +2705,29 @@ pub(crate) fn accumulation_target(mem: &dyn GuestMemory) -> Option<native_render
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Lockout's masterchief hlmt: its row names the plasma shield and the
+    /// overshield shaders for both views; a model without a row names none.
+    #[test]
+    fn variant_overlay_shaders_come_from_each_hlmt_row() {
+        const BASE: u32 = 0x8000_0000;
+        let mut bytes = vec![0u8; 0x400];
+        let mut put = |at: u32, v: u32| bytes[(at - BASE) as usize..][..4].copy_from_slice(&v.to_le_bytes());
+        // The player's hlmt at +0, its row at +0x100; a crate's at +0x80.
+        put(BASE + 0x60, 1);
+        put(BASE + 0x64, BASE + 0x100);
+        for (field, shader) in [(0x80, 0xe1), (0x88, 0xe2), (0xec, 0xe3), (0xf4, u32::MAX)] {
+            put(BASE + 0x100 + field, shader);
+        }
+        put(BASE + 0x80 + 0x64, BASE + 0x100);
+        // A row past the metadata reads nothing.
+        put(BASE + 0x300 + 0x60, 2);
+        put(BASE + 0x300 + 0x64, 0x9000_0000);
+        let meta = tags::object::Metadata::new(BASE, bytes);
+        let found = variant_overlay_shaders(&meta, [BASE, BASE + 0x80, BASE + 0x300].into_iter());
+        assert_eq!(found, HashSet::from([0xe1, 0xe2, 0xe3]));
+        assert!(variant_overlay_shaders(&meta, [BASE + 0x80].into_iter()).is_empty(), "no row counted");
+    }
 
     #[test]
     fn sun_model_bytes_counts_a_shared_model_once() {

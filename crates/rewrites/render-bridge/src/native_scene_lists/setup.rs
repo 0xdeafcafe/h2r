@@ -616,13 +616,16 @@ fn model_records(
     let mut overlay = Staged::new(m);
     overlay.set_u32(palette::PALETTE_CURSOR, 0)?;
     let prepared = sections::prepare(&mut overlay, scene, handle, state)?;
-    // A function overlay alone draws in the frame step: `Walk::visit` runs its
-    // pass (group kind 3, alpha from bab40) and then the base record, as
-    // retail does. First person, camouflage and variant overlays, and any
-    // overlay in the display views (no visit), stay named refusals.
+    // Function and variant overlays draw in the frame step: `Walk::visit`
+    // runs the function overlay's pass (group kind 3, alpha from bab40),
+    // each variant overlay's (the shield impact and overshield, the hlmt
+    // row's shader on records with bit 15, `0x0004bf8f`..`0x0004c032`) and
+    // then the base record, as retail does. First person and camouflage,
+    // and any overlay in the display views (no visit), stay named
+    // refusals.
     if prepared.first_person || prepared.overlay.is_some()
-        || (!attachments && prepared.function_overlay.is_some())
-        || prepared.variant_overlays.iter().any(Option::is_some)
+        || (!attachments && (prepared.function_overlay.is_some()
+            || prepared.variant_overlays.iter().any(Option::is_some)))
     {
         return Err(Refusal::ObjectModel(ObjectModelRefusal::RootOverlay {
             first_person: prepared.first_person,
@@ -633,7 +636,10 @@ fn model_records(
     }
     // These scratch records are private; a full guest list cannot stop a
     // fresh display record. The palette still respects the live model cache.
+    // An overlay record's shader takes a fresh slot of the override table
+    // too, or a full guest table would draw it with the base material.
     overlay.set_u32(records::COUNT, 0)?;
+    overlay.set_u32(records::ATTACHMENT_COUNT, 0)?;
     overlay.set_u32(records::CURRENT_VIS, MAIN_VIS)?;
     let mut walk = Walk { scene, ancestors: Vec::new() };
     if attachments {
@@ -716,10 +722,9 @@ impl Walk<'_> {
         let mut emit = true;
         if !prepared.models.is_empty() && !overlay_only {
             let mut group_set = false;
-            if self.scene.private && state.group_counter == 0
-                && (prepared.overlay.is_some()
-                    || prepared.variant_overlays.iter().any(Option::is_some))
-            {
+            // Camouflage takes a group from the guest's counter, which a
+            // private walk has none of. Variant overlays take no group.
+            if self.scene.private && state.group_counter == 0 && prepared.overlay.is_some() {
                 return Err(Refusal::Unsupported(UnsupportedRefusal::Overlay {
                     object: handle,
                     camo: prepared.overlay.is_some(),
@@ -1264,6 +1269,58 @@ mod setup_tests {
         ));
     }
 
+    /// A player hit on the shield (body `+0xf4` above 0) draws its model a
+    /// second time with the hlmt row's third-person impact shader (`+0x88`)
+    /// on records with bit 15 (`0x0004bf8f`..`0x0004c032`); that shader's
+    /// only layer is 15, so each overlay part takes a sorted entry. The
+    /// base parts keep their own shader.
+    #[test]
+    fn frame_models_draws_a_shield_variant_overlay_in_the_sorted_list() {
+        let (mut m, _) = fixture();
+        let shield = shield_hit(&mut m, 0x88);
+        let frames = frame_models(&m, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED, &test_parts).unwrap();
+        let root: Vec<_> = frames.iter().filter(|(f, _, _)| f.handle == ROOT_HANDLE)
+            .flat_map(|(_, _, sections)| sections.iter().flat_map(|s| s.parts.iter()))
+            .collect();
+        let overlay: Vec<_> = root.iter().filter(|p| p.shader == shield).collect();
+        assert_eq!(overlay.len(), 1, "{root:?}");
+        assert_eq!(overlay[0].layers, 1 << 15);
+        assert!(overlay[0].sorted.is_some(), "a sorted entry");
+        assert!(root.iter().any(|p| p.shader == 0x4141_0004 && p.layers == 1 << 3), "the base record");
+        // The child has no shield: its records are its base ones alone.
+        let child = frames.iter().filter(|(f, _, _)| f.handle == CHILD_HANDLE)
+            .flat_map(|(_, _, sections)| sections.iter().flat_map(|s| s.parts.iter()));
+        assert!(child.into_iter().all(|p| p.shader != shield));
+    }
+
+    /// The root hit on its shield (body `+0xf4` above 0, strength one
+    /// half): the hlmt's variant overlay row names, at `field` alone, a
+    /// shader whose template has one level of layer 15 only. Its datum.
+    fn shield_hit(m: &mut FakeGuest, field: u32) -> u32 {
+        let (shield, template) = (0x4141_0006u32, 0x4141_0007u32);
+        for (datum, addr) in [(shield, 0x18d00), (template, 0x18e00)] {
+            let entry = TAG_TABLE + (datum & 0xffff) * 16;
+            m.put_u32(entry + 4, datum).put_u32(entry + 8, addr);
+        }
+        m.put_u32(TAG_TABLE + 16 * (shield & 0xffff), u32::from_be_bytes(*b"shad"))
+            .put_u16(0x18d00 + 0x3c, 5)
+            .put_u32(0x18d00 + 0x24, 0x18d80)
+            .put_u32(0x18d80, template)
+            .put_u32(0x18e00 + 0x5c, 0x18e80)
+            .put_u32(0x18e80, 1)
+            .put_u32(0x18e84, 0x18f00)
+            .put_u32(0x18f00 + 2, 1 << 15)
+            .put_u32(HLMT + 0x60, 1)
+            .put_u32(HLMT + 0x64, 0x16800)
+            .put_f32(ONE, 1.0)
+            .put_f32(ROOT + 0xf0, 0.5)
+            .put_f32(ROOT + 0xf4, 1.0);
+        for f in [0x80, 0x88, 0xec, 0xf4] {
+            m.put_u32(0x16800 + f, if f == field { shield } else { NONE });
+        }
+        shield
+    }
+
     #[test]
     fn builtin_function_names_match_bab40() {
         use super::sections::builtin_function_value;
@@ -1654,6 +1711,24 @@ mod setup_tests {
         assert_eq!(drawn.len(), 1);
         assert_eq!((drawn[0].key.part, drawn[0].key.shader, drawn[0].layer), (1, shader, 3));
         assert!(!drawn[0].flags.contains(PartFlags::STRIP));
+
+        // Hit on the shield, the arms draw again with the row's first-person
+        // impact shader (`+0x80`), in layer 15 at level 0 alone: an item of
+        // the view's last layer pass, the base part still in layer 3.
+        let shield = shield_hit(&mut mem, 0x80);
+        let mut builder = SceneBuilder::default();
+        builder.begin(SceneId::default());
+        builder.open_view(ViewKey { player: 0, view: 0, kind: ViewKind::FirstPerson }, camera).unwrap();
+        append_viewmodels(&mem, camera, TEST_MOUNTED, &parts, &|_, _, _, _, _, _| None, &mut builder).unwrap();
+        let (scene, view) = builder.open().unwrap();
+        let drawn = scene.parts_of(&scene.instances_of(view)[0]);
+        assert_eq!(drawn.len(), 1, "the overlay takes no layer-3 part");
+        assert_eq!(drawn[0].key.shader, shader);
+        let passes = scene.layers_of(view);
+        assert_eq!(passes.iter().map(|p| p.layer).collect::<Vec<_>>(), [15]);
+        let items = scene.items_of(&passes[0]);
+        assert_eq!(items.len(), 1);
+        assert_eq!((items[0].key.shader, items[0].key.part, items[0].level), (shield, 1, 0));
     }
 
     /// A menu model view's object: `sample_roots` runs over it before the
