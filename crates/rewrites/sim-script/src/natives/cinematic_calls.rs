@@ -30,6 +30,25 @@ use super::sound::{SoundCall, SoundThen};
 use super::{Body, Host, HostResult, Spec, VOID};
 use hs::vm::Cell;
 
+/// Every guest function the bodies hand the host to run; the lift keeps
+/// them (see [`super::calls::GUEST_CALLS`]).
+pub const GUEST_CALLS: &[u32] = &[
+    0x0016_c2f0, // camera_set_relative
+    0x0016_bf70, // camera_set_animation, _relative
+    0x0016_c110, // camera_set_animation_with_speed
+    0x0016_c0b0, // camera_set_first_person
+    0x0016_c4f0, // camera_set_pitch_yaw
+    0x0016_c5f0, // camera_set_seven
+    0x0015_4220, // fade_in
+    0x0013_c1e0, // cinematic_set_title, _delayed
+    0x0013_cb50, // cinematic_subtitle
+    0x0013_88e0, // the cinematic stop call
+    0x0013_8960, // the byte call
+    0x0001_fc30, // depth of field
+    0x0002_04b0, // the bitmap call
+    0x0002_04f0, // the long and two reals call
+];
+
 pub const SPECS: &[Spec] = &[
     Spec::new(0x002a_8a00, "camera_set_relative", set_relative as Body),
     Spec::new(0x002a_8a50, "camera_set_animation", set_animation),

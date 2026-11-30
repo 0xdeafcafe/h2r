@@ -185,6 +185,15 @@ fn find_sites(file: &str, text: &str) -> Vec<Site> {
             }
         }
     }
+    // `SoundCall::new(entry, then)`: a HaloScript builtin body hands the
+    // driver a guest call (`engine::hs_runtime::sound::run`); the evaluator
+    // that made it is replaced, so its callee must be declared.
+    for (at, _) in text.match_indices("SoundCall::new(") {
+        let Some(args) = balanced(&text[at + "SoundCall::new(".len()..], '(', ')') else { continue };
+        if let Some(entry) = split_top(args).first() {
+            push(at, Kind::Call, entry);
+        }
+    }
     // `g.call(c, target, return_site)`: the first argument is the context,
     // the second the guest callee. The return site is a Rust segment
     // boundary (the caller continues the body through a runner
@@ -724,6 +733,16 @@ mod scanner {
         let sites = find_sites("x.rs", "g.call(c, LOOKUP, 0x1cc0d9)\n");
         let got: Vec<_> = sites.iter().map(|s| (s.kind, s.expr.as_str())).collect();
         assert_eq!(got, vec![(Kind::Call, "LOOKUP")]);
+    }
+
+    /// A HaloScript body's guest call names its entry first; the answer is
+    /// no address.
+    #[test]
+    fn a_builtin_guest_call_names_its_entry() {
+        let text = "let mut c = SoundCall::new(0x000b_b670, SoundThen::ThenIfZero { entry: X, arg: o });\n";
+        let sites = find_sites("x.rs", text);
+        let got: Vec<_> = sites.iter().map(|s| (s.kind, s.expr.as_str())).collect();
+        assert_eq!(got, vec![(Kind::Call, "0x000b_b670")]);
     }
 
     #[test]

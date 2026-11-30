@@ -106,6 +106,13 @@ pub trait SoundHost {
     fn sound_word(&mut self, at: u32) -> HostResult<u32>;
 }
 
+/// Every sound system entry the bodies hand the host to run; the lift keeps
+/// them (see [`super::calls::GUEST_CALLS`]).
+pub const GUEST_CALLS: &[u32] = &[
+    0x0018_9a50, 0x0018_9cd0, 0x0018_a1c0, 0x0018_a2f0, 0x0018_a240, 0x0018_a380, 0x0018_9b20,
+    0x0018_a3e0, 0x0018_a430, 0x0018_a4d0, 0x0018_a530, 0x0018_d1c0, 0x0022_1a20, 0x0022_5ef0,
+];
+
 pub const SPECS: &[Spec] = &[
     Spec::new(0x002a_9d70, "sound_impulse_predict", impulse_predict as Body),
     Spec::new(0x002a_9db0, "sound_impulse_start", impulse_start as Body),

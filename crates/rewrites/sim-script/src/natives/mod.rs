@@ -158,6 +158,19 @@ pub fn specs() -> impl Iterator<Item = &'static Spec> {
     .flatten()
 }
 
+/// Every guest function a body hands the host to run (a
+/// [`sound::SoundCall`]'s entry, a `ThenIfZero` entry) and every callback a
+/// body pushes for the guest to call, by area. The evaluators that held these
+/// calls are replaced, so the lift keeps the callees only when a feature
+/// declares them (`engine::hs_runtime::GUEST_CALLS`; docs/recompiler/emit/lift-pruning.md,
+/// "Reachability"). `tests::every_guest_call_a_body_makes_is_declared` holds
+/// the lists to the bodies.
+pub const GUEST_CALLS: &[(&str, &[u32])] = &[
+    ("sim_script::natives::calls", calls::GUEST_CALLS),
+    ("sim_script::natives::cinematic_calls", cinematic_calls::GUEST_CALLS),
+    ("sim_script::natives::sound", sound::GUEST_CALLS),
+];
+
 /// The ported body of the evaluator at `evaluate`.
 pub fn lookup(evaluate: u32) -> Option<&'static Spec> {
     specs().find(|s| s.evaluate == evaluate)
