@@ -33,6 +33,24 @@ pub struct EngineCall<'a> {
     pub thread: u16,
 }
 
+/// A builtin call as a thread makes it, for a trace ([`Engine::traced`]):
+/// every engine-facing call once its arguments are in, and the thread
+/// natives `wake` and `sleep_forever` with the script they name.
+#[derive(Debug, Clone, Copy)]
+pub struct Traced<'a> {
+    /// The calling thread's slot.
+    pub thread: u16,
+    /// The calling thread's script (`None` for a console or value thread).
+    pub script: Option<u16>,
+    /// The innermost script call on the thread's frames: the static script
+    /// the call is in, `None` when it is in the thread's own script.
+    pub within: Option<u16>,
+    /// The builtin's index in the catalog.
+    pub index: u16,
+    pub parameters: &'a [u16],
+    pub arguments: &'a [Cell],
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EngineError {
     /// No binding exists for this builtin.
@@ -183,6 +201,10 @@ pub trait Engine {
     fn text_address(&mut self, _text: TextRef<'_>) -> u32 {
         0
     }
+
+    /// A thread made a builtin call ([`Traced`]): a look for tools, with no
+    /// effect on the game. Retail has no such point.
+    fn traced(&mut self, _call: Traced<'_>) {}
 
     /// `print` is a stub in retail; the VM reports its text here.
     fn print(&mut self, _text: &[u8]) {}

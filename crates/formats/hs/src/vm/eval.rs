@@ -9,7 +9,7 @@ use super::thread::{Dest, FINISHED, INSPECT, SAVED_SLEEP};
 use super::value::{Cell, HsType};
 use super::{
     Binding, EXTERNAL_GLOBALS, Engine, EngineCall, EngineError, Native, PendingCall,
-    ScenarioGlobals, VmError, VmResult, convert,
+    ScenarioGlobals, Traced, VmError, VmResult, convert,
 };
 use crate::{Datum, Node};
 
@@ -111,6 +111,7 @@ impl super::Vm<'_> {
                 let Some(args) = self.arguments(e, t, index, expr, &parameters, first)? else {
                     return Ok(());
                 };
+                self.trace(e, t, index, &parameters, &args);
                 let call = EngineCall {
                     index,
                     name: f.name.as_deref(),
@@ -441,6 +442,7 @@ impl super::Vm<'_> {
                         return Err(VmError::NonAtomScript);
                     }
                     let script = self.atom(e, a, &n)?;
+                    self.trace_script(e, t, index, script.0 as u16);
                     self.script_thread(script.0 as u16)
                 } else {
                     Some(t)
@@ -456,6 +458,7 @@ impl super::Vm<'_> {
                 // argument atom's data word; no evaluation.
                 let a = self.first_argument(expr)?;
                 let script = self.node(a)?.data as u16;
+                self.trace_script(e, t, index, script);
                 if let Some(target) = self.script_thread(script) {
                     self.wake_thread(target)?;
                 }
@@ -553,6 +556,32 @@ impl super::Vm<'_> {
                 self.ret(e, t, Cell::ZERO)
             }
         }
+    }
+
+    /// A thread native that names a script (`wake`, `sleep_forever`), for
+    /// [`Engine::traced`]: the script index as its one argument.
+    fn trace_script(&mut self, e: &mut dyn Engine, t: usize, index: u16, script: u16) {
+        self.trace(e, t, index, &[HsType::SCRIPT.0], &[Cell(u32::from(script))]);
+    }
+
+    /// Report a call to [`Engine::traced`], with the thread's script and the
+    /// innermost script call on its frames.
+    fn trace(&mut self, e: &mut dyn Engine, t: usize, index: u16, parameters: &[u16], arguments: &[Cell]) {
+        let script = self.th(t).script;
+        let mut within = None;
+        for i in (0..self.th(t).frames.len()).rev() {
+            let d = self.th(t).frames[i].expr;
+            if d == Datum::NULL {
+                continue;
+            }
+            if let Ok(n) = self.node(d)
+                && n.script_call()
+            {
+                within = Some(n.opcode);
+                break;
+            }
+        }
+        e.traced(Traced { thread: t as u16, script, within, index, parameters, arguments });
     }
 
     /// `0x002087e0`. Locals: duration (short), script (short, -1 for this
