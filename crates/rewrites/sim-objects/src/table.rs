@@ -727,27 +727,13 @@ impl ObjectTable {
         Ok(header.salt(m)? != h.salt())
     }
 
-    /// Write `r`'s body at its address, keeping every word the guest changed
-    /// since the table read it while the copy did not (the guest's newer word
-    /// wins; a word the table changed wins over the guest's). Names the first
-    /// such word ([`Self::note_stale`]).
+    /// Write `r`'s body at its address, naming the first word the guest
+    /// changed since the table read it ([`Self::note_stale`]). A word merge
+    /// is wrong here: a compacted or decoded record's address holds another
+    /// body than the one imported.
     fn write_body<M: MemMut + ?Sized>(&self, m: &mut M, slot: u16, r: &ObjectRecord, site: &'static str) -> Result<(), Fault> {
         self.note_stale(&*m, slot, r, site);
-        let (Some(base), false) = (self.imported.get(&slot), r.body.is_empty()) else {
-            return m.write_bytes(r.body_addr, &r.body);
-        };
-        if base.len() != r.body.len() {
-            return m.write_bytes(r.body_addr, &r.body);
-        }
-        let mut out = vec![0u8; r.body.len()];
-        m.read_bytes(r.body_addr, &mut out)?;
-        for ((o, b), c) in out.chunks_mut(4).zip(base.chunks(4)).zip(r.body.chunks(4)) {
-            if o != b && c == b {
-                continue;
-            }
-            o.copy_from_slice(c);
-        }
-        m.write_bytes(r.body_addr, &out)
+        m.write_bytes(r.body_addr, &r.body)
     }
 
     /// Diagnostic before a body is written over the guest's: logs once per

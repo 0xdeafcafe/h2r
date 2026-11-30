@@ -389,17 +389,3 @@ fn a_slot_the_guest_reallocated_is_not_overwritten() {
     assert_eq!(guest_body(&p, 1), body);
 }
 
-/// A word only the guest changed survives a scatter of the slot; a word the
-/// table changed is written.
-#[test]
-fn a_scatter_keeps_the_guests_newer_words() {
-    let mut p = counted();
-    let mut t = ObjectTable::import(&p.ram).unwrap().unwrap();
-    let h = t.handle_at(1).unwrap();
-    let pos = Object::POSITION.offset as usize;
-    t.get_mut(h).unwrap().body[pos..pos + 4].copy_from_slice(&9.0f32.to_bits().to_le_bytes());
-    p.body(1).set(&mut p.ram, Object::HEALTH, 0.25).unwrap();
-    t.scatter_slots_at(&mut p.ram, &t.dirty_slots(), "test").unwrap();
-    assert_eq!(p.body(1).get(&p.ram, Object::HEALTH).unwrap(), 0.25);
-    assert_eq!(p.body(1).get(&p.ram, Object::POSITION).unwrap()[0], 9.0);
-}
