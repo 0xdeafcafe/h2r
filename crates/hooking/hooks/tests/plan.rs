@@ -771,3 +771,56 @@ mod replaced {
         assert!(plan.calls_guest.is_empty());
     }
 }
+
+/// A game's plan with features `a` and `b` asking for the given lengths.
+fn alloc_plan(pins: Option<Vec<hooks::arena::Pin>>, a: &[u32], b: &[u32]) -> hooks::Plan {
+    use runtime::guest::Permissions::RW;
+    let mut r = Registry::new(Switches::defaults());
+    if let Some(pins) = pins {
+        r.pin_layout(pins);
+    }
+    for (id, lens) in [("a", a.to_vec()), ("b", b.to_vec())] {
+        r.add(&from_fn(id, move |bld| {
+            for &len in &lens {
+                bld.guest_alloc(len, RW)?;
+            }
+            Ok(())
+        }))
+        .unwrap();
+    }
+    r.build(&Base).unwrap()
+}
+
+#[test]
+fn a_pinned_layout_places_each_feature_where_the_game_did() {
+    let game = alloc_plan(None, &[0x10, 0x3000], &[0x20, 0x20]);
+    let table = game.alloc_table();
+    // The rig's features ask in the same order: same addresses.
+    let rig = alloc_plan(Some(table.clone()), &[0x10, 0x3000], &[0x20, 0x20]);
+    assert_eq!(rig.allocs, game.allocs);
+    assert!(hooks::arena::pin_differences(&table, &rig.allocs).is_empty());
+    // A feature that asks for something more no longer moves the others:
+    // b keeps its addresses.
+    let moved = alloc_plan(Some(table.clone()), &[0x10, 0x3000, 0x5000], &[0x20, 0x20]);
+    let b = |p: &hooks::Plan| p.allocs.iter().filter(|x| x.feature == "b").map(|x| x.addr).collect::<Vec<_>>();
+    assert_eq!(b(&moved), b(&game));
+}
+
+#[test]
+fn a_pinned_layout_names_missing_extra_and_resized_allocations() {
+    let table = alloc_plan(None, &[0x10, 0x3000], &[0x20]).alloc_table();
+    let lacks = alloc_plan(Some(table.clone()), &[0x10], &[0x20]);
+    let diff = hooks::arena::pin_differences(&table, &lacks.allocs);
+    assert_eq!(diff.len(), 1, "{diff:?}");
+    assert!(diff[0].contains("feature a lacks allocation #1"), "{diff:?}");
+
+    let extra = alloc_plan(Some(table.clone()), &[0x10, 0x3000], &[0x20, 0x40]);
+    let diff = hooks::arena::pin_differences(&table, &extra.allocs);
+    assert_eq!(diff.len(), 1, "{diff:?}");
+    assert!(diff[0].contains("feature b has an extra allocation #1"), "{diff:?}");
+
+    let resized = alloc_plan(Some(table.clone()), &[0x10, 0x4000], &[0x20]);
+    let diff = hooks::arena::pin_differences(&table, &resized.allocs);
+    assert_eq!(diff.len(), 1, "{diff:?}");
+    assert!(diff[0].contains("feature a allocation #1 is 0x4000 bytes here, the game's was 0x3000"), "{diff:?}");
+}

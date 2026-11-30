@@ -34,8 +34,8 @@ flowchart LR
 | Step | What | Code |
 |---|---|---|
 | 1 | Restore the fixture's RAM and mappings, less the feature arena (`hooks::arena`), into a fresh `Guest`. The plan's checks read the image's code there. | `restore` |
-| 2 | Read the plan inputs from the fixture's build key (`PlanInputs::from_build_key`) and build that boot's plan (`registration::profiles::Case::from_inputs`, its switches included) with every feature built over this runtime. The rig's own `H2_FEATURES` is not read. Each hooked address gets the interpreter as its original; each hook's resume sites get resumes. Install it. | `registration::rig_registry` |
-| 3 | The arena pages the plan mapped must be the fixture's, page for page (`RigError::PlanMismatch` otherwise: the guest's pointers into the arena would be wrong). Then restore the whole fixture, arena bytes included. | `same_pages` |
+| 2 | Read the plan inputs from the fixture's build key (`PlanInputs::from_build_key`) and build that boot's plan (`registration::profiles::Case::from_inputs`, its switches included) with every feature built over this runtime. The rig's own `H2_FEATURES` is not read. The plan's guest allocations are pinned to the fixture's allocation table (see Rules and limits), so each feature's pages sit where the game put them whatever sizes or order this build's features ask for. Each hooked address gets the interpreter as its original; each hook's resume sites get resumes. Check the plan's allocations against the table, then install it. | `registration::rig_registry`, `layout_problems` |
+| 3 | Restore the whole fixture, arena bytes included, over the pages the plan mapped at the game's addresses. | `restore` |
 | 4 | Each section feature of the plan loads its saved bytes (`SnapshotPolicy::Section`). | `Rig::new` |
 | 5 | Map the rig's stack and an `fs` block (`fs:[0]` is the empty exception-handler chain). Answer `XInputGetState`, `XInputSetState` and `XGetDeviceChanges` from `Pad`. | `install_pad` |
 
@@ -96,7 +96,22 @@ repository.
   (`agent-audio`); the return to the menu is planned only with no film, as
   boot does. Inputs the list does not carry (the agent's kind, the campaign
   loading widget, the bink and attract hooks, the camera hooks) can still
-  differ; the page check names the first arena page that does.
+  differ; the allocation check names the feature that does.
+- **The rig's arena is the fixture's.** A snapshot save also writes the
+  game plan's allocation table (`allocs` section, `snapshot::features`;
+  `hooks::Plan::alloc_table`): per feature, each allocation's address,
+  length and protection, numbered in the order the feature asked for them
+  (separately for presentation-only ones; the plan's return shadows are the
+  feature `(plan)`). The rig builds its plan over a pinned arena
+  (`hooks::Registry::pin_layout`, `hooks::Arena::pinned`): the feature's
+  n-th request gets the recorded address of its n-th allocation, nothing is
+  packed or bumped, so one feature growing cannot move the others. After the
+  build `hooks::arena::pin_differences` compares the plan's allocations
+  with the table, and `Rig::new` returns `RigError::PlanMismatch` naming
+  each feature with an allocation the game had and the plan lacks, an extra
+  one, or one of another length or protection, then the features only one
+  side has (`feature_diff`). A fixture saved before the table was recorded
+  is refused; save it again.
 - **No kernel.** A kernel call in a frame stops the rig with
   `RigError::Stopped` naming the call (`describe` in `boot/src/lib.rs`). The
   fix is a Rust body for the caller, or a rig answer for that one call.
@@ -110,7 +125,7 @@ repository.
 - Whether a frame runs with no kernel call: the poll's tick count read
   (`0x003314b0`, `[[0x411690]]`) is data, but the XAPI and resource paths
   under it have not been run on the rig.
-- Whether the rebuilt plan's arena matches a fixture from `h2 serve`, and from a campaign level (its loading widget).
+- Whether the plan's allocations match a fixture from `h2 serve`, and from a campaign level (its loading widget).
 - How long a frame takes.
 
 ## Related
