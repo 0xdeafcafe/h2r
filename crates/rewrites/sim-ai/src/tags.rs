@@ -522,7 +522,9 @@ impl AiTags {
         let mut at = character;
         while at != u32::MAX {
             let Some(tag) = self.characters.get(&(at as u16)) else {
-                panic!("sim-ai: AiTags::{what} ({addr:#x}): tag {at:#010x} is not a loaded character");
+                // The chain stops here: the walk answers what it found (none: the defaults).
+                logging::gap!((), "sim-ai: AiTags::{what} ({addr:#x}): tag {at:#010x} is not a loaded character");
+                break;
             };
             out.push(tag);
             if out.len() > 0x1_0000 {
