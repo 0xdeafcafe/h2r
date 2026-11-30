@@ -146,6 +146,15 @@ macro_rules! with_cx {
 }
 
 #[test]
+fn entry_zero_clears_the_actor_count() {
+    let mut w = World::new();
+    let c = w.clump(2, 0, 0);
+    w.ai.clumps.get_mut(Handle::from_raw(c)).expect("live").set_actors(5);
+    assert_eq!(with_cx!(w, cx, f26b630(&mut cx, c)), 0xffff);
+    assert_eq!(w.ai.clumps.get(Handle::from_raw(c)).expect("live").actors(), 0);
+}
+
+#[test]
 fn a_clump_older_than_thirty_seconds_is_cleared() {
     let mut w = World::new();
     let c = w.clump(2, 0, 0);

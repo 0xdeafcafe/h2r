@@ -1,4 +1,4 @@
-//! Clumps, queries (lane 18): `26b660` to `26bfa0`, less `26b7a0` and `26b230` (`perception`) and `26be90`
+//! Clumps, queries (lane 18): `26b630` to `26bfa0`, less `26b7a0` and `26b230` (`perception`) and `26be90`
 //! (`perception`, private).
 //!
 //! The functions of `26b660` to `26b750` are the callbacks of the table at `0x470fb4`: each takes three stack
@@ -16,6 +16,7 @@ use crate::x;
 
 /// Guest address to Rust path, one row per ported function of this module.
 pub const PORTS: &[Port] = &[
+    (0x26b630, "clumps::queries::f26b630"),
     (0x26b660, "clumps::queries::f26b660"),
     (0x26b6b0, "clumps::queries::f26b6b0"),
     (0x26b6e0, "clumps::queries::f26b6e0"),
@@ -52,6 +53,13 @@ fn rf(cx: &mut AiCx, at: u32) -> f32 {
 /// The clumps in slot order, as `16bc00` walks the array's used slots.
 fn clump_handles(cx: &AiCx) -> Vec<Handle> {
     cx.ai.clumps.iter().map(|(h, _)| h).collect()
+}
+
+/// `26b630` (stack 0 a clump, stack 1 and 2 the callback's other words; `ax`): the clump's count of actors (`+0x3e`) is
+/// cleared; the answer is `0xffff`.
+pub fn f26b630(cx: &mut AiCx, clump: u32) -> u16 {
+    l2::clump_mut(&mut cx.ai, clump).set_actors(0);
+    0xffff
 }
 
 /// `26b660` (stack 0 a clump, stack 1 and 2 the callback's other words; `ax`): a clump whose stamp (`+0x28`) is more

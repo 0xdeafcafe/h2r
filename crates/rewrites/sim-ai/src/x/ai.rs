@@ -1028,20 +1028,15 @@ pub async fn f20fe20(cx: &mut AiCx<'_>, entry_at: u32) {
     call(cx, 0x20fe20, &[], &[entry_at]).await;
 }
 
-/// The clump class table's functions `26b630` to `26b750` (stack 0 a clump, stack 1 a pointer to the
-/// thirteen class counts, stack 2 a pointer to the thirteen cumulative ones, both divided by the
-/// clump's actor count): the word each leaves in `eax`.
-async fn clump_class(cx: &mut AiCx<'_>, addr: u32, clump: u32, counts: &mut [f32; 13], cumulative: &mut [f32; 13]) -> u32 {
-    let mut mem = [Some(Mem::floats(Slot::Stack(1), counts)), Some(Mem::floats(Slot::Stack(2), cumulative))];
-    let ret = call_mem(cx, addr, &[], &[clump], &mut mem).await.eax;
-    *counts = mem[0].as_ref().expect("the block comes back").to_floats::<13>();
-    *cumulative = mem[1].as_ref().expect("the block comes back").to_floats::<13>();
-    ret
-}
-
-/// `26b630` (clump table entry 0): the state a clump of state 0 holds or moves to (`ax`, `0xffff` for none).
+/// The clump class table's functions `26b630` to `26b750` (stack 0 a clump, stack 1 a pointer to the thirteen class
+/// counts, stack 2 a pointer to the thirteen cumulative ones, both divided by the clump's actor count): the word each
+/// leaves in `ax`.
+///
+/// `26b630` (clump table entry 0): clears the clump's actor count; `0xffff` for none.
 pub async fn f26b630(cx: &mut AiCx<'_>, clump: u32, counts: &mut [f32; 13], cumulative: &mut [f32; 13]) -> u16 {
-    clump_class(cx, 0x26b630, clump, counts, cumulative).await as u16
+    // `clumps::queries::f26b630`: the entry's floats are not read.
+    let _ = (counts, cumulative);
+    crate::clumps::queries::f26b630(cx, clump)
 }
 
 /// `26b660` (clump table entry 1): as `26b630`, for state 1.

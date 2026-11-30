@@ -86,6 +86,7 @@ pub fn cases() -> Vec<Case> {
     let zero = block(0.0, 1.0, 0.0);
     let busy = block(1.0, 1.0, 1.0);
     vec![
+        sim_ai::case!(0x26b630, "the clump's actor count is cleared", seed: aged, args: Args::none().with_stack(0, 0), compare: [Ret, Clumps]),
         sim_ai::case!(0x26b660, "a clump stamped at tick 0 is young at tick 0", seed: aged, args: Args::none().with_stack(0, 0), compare: [Ret, Clumps]),
         sim_ai::case!(0x26b6b0, "the float at +8 is zero", seed: |_| {}, args: Args::none().with_mem(Slot::Stack(2), &zero), compare: [Ret]),
         sim_ai::case!(0x26b6b0, "the float at +8 is not", seed: |_| {}, args: Args::none().with_mem(Slot::Stack(2), &busy), compare: [Ret]),
