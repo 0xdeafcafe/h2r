@@ -503,12 +503,15 @@ impl Ai {
 /// The tag views of the map the AI runs in (`AiTags::load_guest`), with the map epoch they were
 /// read at (`sim_world::map_epoch`). `dispose_map` and `deactivate_bsp` move the epoch
 /// (docs/engine/world-teardown.md), so a map load or a bsp switch reads them again.
-static TAGS: Mutex<Option<(u64, Arc<AiTags>)>> = Mutex::new(None);
+static TAGS: Mutex<Option<((u64, [u32; 4]), Arc<AiTags>)>> = Mutex::new(None);
 
 /// The tag views, read from the guest's loaded tags when the map epoch has moved. A tag the views
 /// need that is not there is a named stop.
 pub fn tags<M: Mem + ?Sized>(m: &M) -> Arc<AiTags> {
-    let epoch = sim_world::map_epoch();
+    // The epoch, and the scenario, bsp, globals and tag index words as well: a map load that
+    // did not pass the teardown drivers still reads the new map's tags.
+    let word = |at: u32| guest_layout::Off::<u32>::new(0).read(m, at).unwrap_or(0);
+    let epoch = (sim_world::map_epoch(), [word(0x004e_0350), word(0x004e_0348), word(0x004e_034c), word(0x004e_3b44)]);
     let mut held = TAGS.lock().unwrap_or_else(|e| e.into_inner());
     if let Some((e, t)) = &*held
         && *e == epoch
