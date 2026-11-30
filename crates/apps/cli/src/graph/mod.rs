@@ -15,6 +15,7 @@ use cli_common::{load_xbe, repo_root};
 
 pub mod analysis;
 pub mod build;
+pub mod grade;
 pub mod model;
 pub mod query;
 
@@ -34,6 +35,7 @@ const USAGE: &str = "usage:
   h2 graph boundary <@owned|file|a,b,c> [--json]
   h2 graph vital [--root <fn>] [--top N] [--side lifted|rust|dropped|all] [--direct] [--json]
   h2 graph dead [--root <fn>] [--top N] [--json]
+  h2 graph grade [--limit N] [--json] [--db <file>]
   h2 graph clusters [--min N] [--top N] [--resolution G] [--max-size N] [--json]
   h2 graph core [--root <fn>] [--top N] [--samples N] [--json]
   h2 graph cut <cluster ids|@owned|file|a,b,c> [--json]
@@ -131,6 +133,7 @@ pub fn run(args: Vec<String>) -> Result<()> {
             };
             analysis::dead(&m, &extra, a.top.unwrap_or(40))
         }
+        "grade" => grade::grade(&m, a.limit.unwrap_or(40)),
         "clusters" => {
             let o = analysis::ClusterOptions {
                 resolution: a.resolution.unwrap_or(analysis::DEFAULT_RESOLUTION),
