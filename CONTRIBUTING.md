@@ -17,7 +17,7 @@ images, extracted files, XBE or map files, Ghidra projects and exports, and
 any output produced from them, even small snippets. If you are unsure whether
 something is derived from the disc, leave it out.
 
-The project includes the web menu's presentation assets in Git LFS: the room (`room.glb`, `xbox.glb`, `env.webp`, `cover.webp`, `xbox-boot.mp4` and the sounds under `sound/`) under `web/halo2/public/room/`. What's whose is listed in `THIRD_PARTIES.md`.
+The project includes the web menu's presentation assets in Git LFS: the room (`room.glb`, `xbox.glb`, `env.webp`, `cover.webp`, `xbox-boot.mp4` and the sounds under `sound/`) under `web/public/halo2/room/`. What's whose is listed in `THIRD_PARTIES.md`.
 
 Scripted documentation screenshots and gameplay footage are also permitted.
 Render them from your own disc with a script in `scripts/` and commit the

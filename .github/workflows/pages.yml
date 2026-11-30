@@ -1,16 +1,20 @@
 name: Pages
 
-# Checks h2r in the browser (web/halo2/, crates/apps/h2-web, and Studio at /editor/
-# from crates/apps/studio-web) builds and passes its tests on every push to
-# master and pull request that touches it. It deploys nothing: the page is
-# served at live.forbes.red/halo2/ by the Live deploy
-# (docs/apps/h2-web/web-play.md, docs/apps/studio-web/web-editor.md).
+# Checks h2r in the browser (the Live app's /halo2/ route, web/src/halo2/;
+# crates/apps/h2-web; and Studio at /halo2/editor/ from crates/apps/studio-web)
+# builds and passes its tests on every push to master and pull request that
+# touches it. It deploys nothing: the page is served at live.forbes.red/halo2/
+# by the Live deploy (docs/apps/h2-web/web-play.md,
+# docs/apps/studio-web/web-editor.md).
 
 on:
   push:
     branches: [master]
     paths: &paths
-      - web/halo2/**
+      - web/src/halo2/**
+      - web/public/halo2/**
+      - web/test/halo2/**
+      - web/scripts/halo2/**
       - crates/apps/h2-web/**
       - crates/formats/xiso/**
       - crates/formats/xbe/**
@@ -49,9 +53,12 @@ on:
       - crates/recompiler/wasmgen-abi/**
       - crates/apps/lift-web/**
       - scripts/game-web.sh
-      # What the page shares with the Live app, and the one install they
-      # both use.
+      # What the page shares with the Live app: the tokens, the route, the
+      # one build and the one install.
       - web/src/shared/**
+      - web/src/index.tsx
+      - web/src/routes.ts
+      - web/vite.config.ts
       - web/package.json
       - web/bun.lock
       - web/tsconfig.json
@@ -92,22 +99,25 @@ jobs:
       - uses: ./.github/actions/web-tools
         continue-on-error: true
       - uses: oven-sh/setup-bun@735343b667d3e6f658f44d0eca948eb6282f2b76 # v2.0.2
-      # One workspace for the Live app and the page (web/, docs/apps/h2-web/web-play.md):
-      # the tests and the type check cover both. The Live app's own failures
-      # (a few tests, a few type errors) are not this check's: it runs the
-      # page's suite and project, and builds both.
+      # One app for the Live app and the page (web/, docs/apps/h2-web/web-play.md),
+      # one tsconfig. The Live app's own failures (a few tests, a few type
+      # errors) are not this check's: it runs the page's suite, fails on a
+      # type error only in the page's files, and builds the app.
       - name: Install
         working-directory: web
         run: bun install --frozen-lockfile
       - name: Test
         working-directory: web
-        run: bun test ./halo2/test && bun run typecheck:halo2
+        run: |
+          bun test ./test/halo2
+          bunx tsc --noEmit -p tsconfig.json > "$RUNNER_TEMP/tsc.txt" || true
+          if grep -E '^(src|test|scripts)/halo2/' "$RUNNER_TEMP/tsc.txt"; then exit 1; fi
       - name: Build the Rust module
         working-directory: web
         run: bun run wasm
       # The main menu's scene (docs/apps/play-web/web-scene.md, "Building it"):
       # the play-web module and its wasm-bindgen glue into
-      # web/halo2/public/scene/, which the scene worker loads after the boot
+      # web/public/halo2/scene/, which the scene worker loads after the boot
       # load. Not yet seen passing, so continue-on-error like Studio's; when
       # it fails, the scene screen says the module isn't in this build.
       - name: Build the main menu scene for the browser
@@ -115,7 +125,7 @@ jobs:
         run: scripts/play-web.sh
       # The lifted game (docs/runtime/web-runtime/web-runtime.md, "Building it"): the
       # web runtime (feature `draw`) with its wasm-bindgen glue and the
-      # lifter into web/halo2/public/game/, which the game worker loads at
+      # lifter into web/public/halo2/game/, which the game worker loads at
       # Play. Not yet seen passing, so continue-on-error; when it fails, the
       # page says the modules aren't in this build.
       - name: Build the lifted game's modules for the browser
@@ -125,7 +135,7 @@ jobs:
           scripts/game-web.sh
       # Studio in the browser (docs/apps/studio-web/web-editor.md, "Building it"):
       # the studio-web module, its wasm-bindgen glue and the Dear ImGui
-      # provider into web/halo2/public/studio/, which /editor/ loads. Not yet
+      # provider into web/public/halo2/studio/, which /editor/ loads. Not yet
       # seen passing, so continue-on-error: it reports but doesn't hold the
       # deploy until it has passed once; then drop continue-on-error. When it
       # fails, /editor/ says Studio could not start.
@@ -134,9 +144,8 @@ jobs:
         run: |
           source ~/emsdk/emsdk_env.sh
           scripts/studio-web.sh
-      # The Live app (dist/) and the page twice over: at the default base the
-      # Live deploy uses (dist/halo2/ under /halo2/), then at "/" as Pages
-      # would serve it.
+      # The one app (dist/, the page's public files in dist/halo2/), as the
+      # Live deploy builds it.
       - name: Build the site
         working-directory: web
-        run: bun run build && H2_PLAY_BASE=/ bun run build:halo2
+        run: bun run build

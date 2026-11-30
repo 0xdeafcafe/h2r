@@ -1,5 +1,5 @@
 //! The canvas's device for the draw (feature `draw`, wasm32 only): the
-//! wasm-bindgen exports the game worker (`web/halo2/src/gameWorker.ts`)
+//! wasm-bindgen exports the game worker (`web/src/halo2/gameWorker.ts`)
 //! calls around the raw `h2rt_*` ones (src/exports.rs).
 //!
 //! - [`h2rt_gpu`], once, before `h2rt_init`: the WebGPU device on the

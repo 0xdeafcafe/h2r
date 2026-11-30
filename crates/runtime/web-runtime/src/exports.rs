@@ -1,5 +1,5 @@
 //! The page's entry points (wasm32 only). The game worker
-//! (`web/halo2/src/gameWorker.ts`):
+//! (`web/src/halo2/gameWorker.ts`):
 //!
 //! 1. instantiates this module with the `h2rt` imports (src/host.rs); a
 //!    `draw` build through its wasm-bindgen glue, then, with WebGPU, gives

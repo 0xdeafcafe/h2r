@@ -12,7 +12,7 @@
 //! ([`ticket_url`], [`ticket_of`]). The wasm32 side (`page`, feature
 //! `services`) implements the transport over the `h2rt` imports
 //! (`net_http`, `net_http_take`, `net_ws_open`, `net_ws_send`,
-//! `net_ws_close`; `web/halo2/src/liveNet.ts` answers them) and installs it
+//! `net_ws_close`; `web/src/halo2/liveNet.ts` answers them) and installs it
 //! with [`install`].
 //!
 //! The wire is little-endian: a string is a `u32` byte length and its UTF-8,
@@ -547,7 +547,7 @@ mod tests {
     fn a_request_goes_on_the_wire_field_by_field() {
         let headers = vec![("Accept".to_owned(), "application/json".to_owned())];
         let wire = encode_request("POST", "https://l/v1", &headers, 2500, b"hi");
-        // The fixed vector `web/halo2/test/liveNet.test.ts` decodes.
+        // The fixed vector `web/test/halo2/liveNet.test.ts` decodes.
         let mut want = Vec::new();
         for field in [b"POST".as_slice(), b"https://l/v1"] {
             want.extend_from_slice(&(field.len() as u32).to_le_bytes());

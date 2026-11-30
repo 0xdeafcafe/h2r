@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build the lifted game's modules for the browser
-# (docs/runtime/web-runtime/web-runtime.md, "Building it") into web/halo2/public/game/,
-# where the game worker (web/halo2/src/gameWorker.ts) loads them:
+# (docs/runtime/web-runtime/web-runtime.md, "Building it") into web/public/halo2/game/,
+# where the game worker (web/src/halo2/gameWorker.ts) loads them:
 #
 #   1. crates/runtime/web-runtime for wasm32-unknown-unknown (release) with
 #      feature `draw` (the services, boot's plan and the renderer on
@@ -19,7 +19,7 @@
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
-out="$root/web/halo2/public/game"
+out="$root/web/public/halo2/game"
 target="${CARGO_TARGET_DIR:-$root/target}"
 wasm="$target/wasm32-unknown-unknown/release"
 bindgen_version="0.2.130"

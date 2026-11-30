@@ -10,7 +10,7 @@
 //! `h2rt` object (`self.h2rt`), with the same names and arguments: a
 //! pointer is a plain number into the module's memory either way. With
 //! feature `services` the network's five (`net_*`, `crate::net`) join
-//! them; `web/halo2/src/liveNet.ts` answers those.
+//! them; `web/src/halo2/liveNet.ts` answers those.
 
 #[cfg(all(target_arch = "wasm32", target_os = "unknown", not(feature = "draw")))]
 #[link(wasm_import_module = "h2rt")]

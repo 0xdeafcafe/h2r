@@ -35,7 +35,7 @@ use crate::theme::{self, icon};
 pub const MAX_HELD_BYTES: u64 = 80 << 20;
 
 /// One map of the open disc image or game folder, as the disc worker
-/// reported it (`web/halo2/src/report.ts`, `MapReport`).
+/// reported it (`web/src/halo2/report.ts`, `MapReport`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DiscMap {
     /// Its path as the disc lists it (`/maps/zanzibar.map`, or a folder's
@@ -68,7 +68,7 @@ pub enum Incoming {
     Opened { file: String, ranges: Vec<u8> },
     /// The disc worker wrote the patched map and the browser downloads it.
     Saved { name: String, bytes: u64 },
-    /// The disc or folder the site remembers (`web/halo2/src/remember.ts`),
+    /// The disc or folder the site remembers (`web/src/halo2/remember.ts`),
     /// which File > Continue opens, or none.
     Remembered(Option<String>),
     /// Something could not be read or written.

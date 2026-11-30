@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Build Studio in the browser (docs/apps/studio-web/web-editor.md, "Building it")
-# into web/halo2/public/studio/, where web/halo2/editor/index.html loads it:
+# into web/public/halo2/studio/, where web/halo2/editor/index.html loads it:
 #
 #   1. crates/apps/studio-web for wasm32-unknown-unknown, linked to import
 #      the Dear ImGui provider's memory and table;
@@ -17,7 +17,7 @@
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
-out="$root/web/halo2/public/studio"
+out="$root/web/public/halo2/studio"
 target="${CARGO_TARGET_DIR:-$root/target}"
 imgui_version="0.23.0"
 bindgen_version="0.2.130"

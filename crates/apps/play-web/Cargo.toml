@@ -12,7 +12,7 @@ doc = ["runtime/web-scene.md"]
 
 [lib]
 # cdylib: the wasm32-unknown-unknown module the scene worker loads
-# (web/halo2/src/menuSceneWorker.ts), built by scripts/play-web.sh. rlib: the host
+# (web/src/halo2/menuSceneWorker.ts), built by scripts/play-web.sh. rlib: the host
 # tests, which load and draw a built map through the same code.
 crate-type = ["cdylib", "rlib"]
 

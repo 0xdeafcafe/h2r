@@ -15,7 +15,7 @@
 //! - `tree`: the tag tree.
 //! - `gated`: what is not in the browser, and why.
 //! - `page` and `run` (wasm32 only): the bridge to the page's host
-//!   (`web/halo2/src/studio/host.ts`: the pickers, the remembered disc, the
+//!   (`web/src/halo2/studio/host.ts`: the pickers, the remembered disc, the
 //!   disc worker, drops and downloads), and the winit + wgpu + Dear ImGui
 //!   loop on its canvas.
 

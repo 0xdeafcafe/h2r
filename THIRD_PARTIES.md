@@ -9,32 +9,32 @@ and maps come from each visitor's own disc.
 
 | What | Where | Whose |
 |---|---|---|
-| The room's game case cover, the disc's face and the dashboard's orb | `web/halo2/public/room/cover.webp` | The retail Halo 2 box art: the owner's own picture, supplied with `room:cover` |
-| The browser menu's score | `web/halo2/src/assets/menu-score.mp3` | The retail `mainmenu.map` cue, extracted from the owner's disc |
+| The room's game case cover, the disc's face and the dashboard's orb | `web/public/halo2/room/cover.webp` | The retail Halo 2 box art: the owner's own picture, supplied with `room:cover` |
+| The browser menu's score | `web/src/halo2/assets/menu-score.mp3` | The retail `mainmenu.map` cue, extracted from the owner's disc |
 
 ## The console, a model under CC BY
 
 | What | Where | Whose |
 |---|---|---|
-| The room's Xbox console (`xbox.glb`, its tray, eject, power, ring and jewel cut from it) | `web/halo2/public/room/xbox.glb` | "XBOX (first generation)" by Marsoft (https://sketchfab.com/bear59814), CC BY 4.0; imported with `xbox_import.py`, which writes the credit into `roomCredits.json` |
+| The room's Xbox console (`xbox.glb`, its tray, eject, power, ring and jewel cut from it) | `web/public/halo2/room/xbox.glb` | "XBOX (first generation)" by Marsoft (https://sketchfab.com/bear59814), CC BY 4.0; imported with `xbox_import.py`, which writes the credit into `roomCredits.json` |
 
 ## The recreated console media, the owner's recordings
 
 | What | Where |
 |---|---|
-| The console's boot animation, played on the room's TV as the page loads | `web/halo2/public/room/xbox-boot.mp4` |
-| The console's sounds: three dashboard ambience beds played mixed, and the drive's buzz | `web/halo2/public/room/sound/` |
+| The console's boot animation, played on the room's TV as the page loads | `web/public/halo2/room/xbox-boot.mp4` |
+| The console's sounds: three dashboard ambience beds played mixed, and the drive's buzz | `web/public/halo2/room/sound/` |
 
 ## Designs, type and marks, by permission and licence
 
 | What | Whose | Terms |
 |---|---|---|
 | Michroma, the dashboard's type | Vernon Adams | SIL Open Font License 1.1 |
-| Great Vibes, the plaque's script | the Great Vibes Pro Project Authors | SIL Open Font License 1.1; `web/halo2/scripts/fonts/GreatVibes-OFL.txt` |
+| Great Vibes, the plaque's script | the Great Vibes Pro Project Authors | SIL Open Font License 1.1; `web/scripts/halo2/fonts/GreatVibes-OFL.txt` |
 | The editor's fonts | each font's own authors | their own licences, alongside them in `crates/apps/studio/assets/fonts` |
 | The GitHub mark, on the room's framed print | GitHub | GitHub's logo guidelines (https://github.com/logos): the mark may link to GitHub |
 
-`web/halo2/src/roomCredits.json` mirrors the room's rows for the build
+`web/src/halo2/roomCredits.json` mirrors the room's rows for the build
 scripts to write into.
 
 ## Code linked into the game, under the GPL

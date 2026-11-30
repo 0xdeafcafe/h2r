@@ -2,7 +2,7 @@
 //! `wasmgen::lift_xbe` over the visitor's `default.xbe`, with the image's
 //! exposed entries, as recomp's analysis exposes them
 //! (`guest_layout::points::image_entries`). The game worker
-//! (`web/halo2/src/gameWorker.ts`) loads this crate built for
+//! (`web/src/halo2/gameWorker.ts`) loads this crate built for
 //! `wasm32-unknown-unknown` in a memory of its own, copies the XBE into a
 //! block from `h2lift_alloc`, calls `h2lift_run`, and compiles the module
 //! bytes it leaves in the result buffer. Owners the backend cannot lower

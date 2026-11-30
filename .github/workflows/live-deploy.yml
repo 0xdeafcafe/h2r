@@ -101,8 +101,8 @@ jobs:
         run: deploy/host/build.sh --h2
       # h2r in the browser at live.forbes.red/halo2/ (docs/apps/h2-web/web-play.md,
       # "On live.forbes.red"): the modules the Pages workflow builds into
-      # web/halo2/public/, which deploy.sh's halo2 build (`bun run build`,
-      # base /halo2/) copies into web/dist/halo2/. Each is continue-on-error:
+      # web/public/halo2/, which deploy.sh's web build (`bun run build`)
+      # copies into web/dist/halo2/. Each is continue-on-error:
       # the Live deploy never waits on the browser page, and a module that
       # did not build is one the page says isn't in this build.
       - uses: ./.github/actions/web-tools

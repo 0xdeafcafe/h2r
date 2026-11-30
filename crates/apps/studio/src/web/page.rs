@@ -1,6 +1,6 @@
 //! The page side of the web build (docs/apps/studio-web/web-editor.md, "How files
 //! get in"): the bridge to the page's host, `globalThis.h2rStudioHost`
-//! (`web/halo2/src/studio/host.ts`), and the status line over the canvas.
+//! (`web/src/halo2/studio/host.ts`), and the status line over the canvas.
 //!
 //! The host owns everything that touches the visitor's files: the disc
 //! and folder pickers, the disc the site remembers (shared with the game),
