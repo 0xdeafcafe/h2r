@@ -41,6 +41,11 @@ The camera column names `viewOf`'s views. `title` and `menu` are poses in
 `roomLayout.json`; `tv` and `pc` are computed by `room.ts` (`closeUp`) from
 the glass's own place.
 
+A key, a click, a pad's button or the wheel turned in takes `title` to
+`nodisc`; the pointer only moving doesn't, so it can wander the room from
+the wide view. Escape or the wheel turned out takes `nodisc` back to
+`title` (`Home.tsx`, `sitBack`).
+
 With no disc the tray rests open, waiting for one. A disc going in lands on
 the open tray and the tray shuts on it; Back brings the tray out and the disc
 leaves it (`trayPlan`). The game case stands open by the console only while

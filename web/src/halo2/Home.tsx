@@ -134,14 +134,25 @@ export function Home(props: { where: Accessor<Where> }) {
       })
       .catch(() => setRoomErr(true));
 
-    // Left alone a while, the room sits back and asks for start; anything wakes it.
+    // Left alone a while, the room sits back and asks for start. A key, a
+    // click, a pad or the wheel turned in wakes it; the pointer only moving
+    // doesn't, so it can wander the room from the sofa. Escape, or the wheel
+    // turned out, sits back again.
     let lastTouch = performance.now();
     const touch = () => { lastTouch = performance.now(); if (idle()) setIdle(false); };
-    const keyTouch = () => { touch(); setDevice("keys"); };
+    const sitBack = () => { if (!idle() && inRoom(phase())) setIdle(true); };
+    const keyTouch = (e: KeyboardEvent) => {
+      setDevice("keys");
+      if (e.key !== "Escape") touch();
+      else if (!introHolds(intro()) && !(e.target instanceof HTMLInputElement)) sitBack();
+    };
     const pointerTouch = (e: PointerEvent) => { touch(); setDevice(deviceOf(e)); };
+    const pointerMove = (e: PointerEvent) => { lastTouch = performance.now(); setDevice(deviceOf(e)); };
+    const wheel = (e: WheelEvent) => { if (e.deltaY > 0) sitBack(); else if (e.deltaY < 0) touch(); };
     addEventListener("keyup", keyTouch);
-    addEventListener("pointermove", pointerTouch);
+    addEventListener("pointermove", pointerMove);
     addEventListener("pointerdown", pointerTouch);
+    addEventListener("wheel", wheel, { passive: true });
     const watch = setInterval(() => {
       const pads = typeof navigator.getGamepads === "function" ? navigator.getGamepads() : [];
       if (pads.some((p) => p?.buttons.some((b) => b.pressed))) { touch(); setDevice("pad"); }
@@ -183,7 +194,8 @@ export function Home(props: { where: Accessor<Where> }) {
       main.removeEventListener("pointerdown", introPoint);
       cancelAnimationFrame(padRaf);
       removeEventListener("keyup", keyTouch);
-      removeEventListener("pointermove", pointerTouch);
+      removeEventListener("pointermove", pointerMove);
+      removeEventListener("wheel", wheel);
       removeEventListener("pointerdown", pointerTouch);
       clearInterval(watch);
     });
