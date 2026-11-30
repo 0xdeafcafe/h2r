@@ -500,28 +500,28 @@ impl Ai {
     }
 }
 
-/// The tag views of the map the AI runs in (`AiTags::load_guest`), with the words they were read
-/// from: the scenario `[0x4e0350]`, the structure bsp `[0x4e0348]`, the globals `[0x4e034c]` and
-/// the tag index `[0x4e3b44]`. A change in any of them (a map load, a bsp switch) reads them again.
-static TAGS: Mutex<Option<([u32; 4], Arc<AiTags>)>> = Mutex::new(None);
+/// The tag views of the map the AI runs in (`AiTags::load_guest`), with the map epoch they were
+/// read at (`sim_world::map_epoch`). `dispose_map` and `deactivate_bsp` move the epoch
+/// (docs/engine/world-teardown.md), so a map load or a bsp switch reads them again.
+static TAGS: Mutex<Option<(u64, Arc<AiTags>)>> = Mutex::new(None);
 
-/// The tag views, read from the guest's loaded tags when the map or bsp changes. A tag the views
+/// The tag views, read from the guest's loaded tags when the map epoch has moved. A tag the views
 /// need that is not there is a named stop.
 pub fn tags<M: Mem + ?Sized>(m: &M) -> Arc<AiTags> {
-    let word = |at: u32| guest_layout::Off::<u32>::new(0).read(m, at).unwrap_or(0);
-    let key = [word(0x004e_0350), word(0x004e_0348), word(0x004e_034c), word(0x004e_3b44)];
+    let epoch = sim_world::map_epoch();
     let mut held = TAGS.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some((k, t)) = &*held
-        && *k == key
+    if let Some((e, t)) = &*held
+        && *e == epoch
     {
         return Arc::clone(t);
     }
     let t = Arc::new(AiTags::load_guest(m).unwrap_or_else(|f| panic!("sim-ai: the AI's tags could not be read: {f:?}")));
-    *held = Some((key, Arc::clone(&t)));
+    *held = Some((epoch, Arc::clone(&t)));
     t
 }
 
-/// Drops the tag views: the next [`tags`] reads the map that is loaded then.
+/// Drops the tag views: the next [`tags`] reads the map that is loaded then. Called by
+/// `engine::lifecycle::drop_derived` when the map epoch moves, and by nothing else.
 pub fn forget_tags() {
     *TAGS.lock().unwrap_or_else(|e| e.into_inner()) = None;
 }

@@ -192,13 +192,12 @@ fn body<'a>(a: &'a mut Access<'_>, t: &'a Tick, c: &'a Callouts<'a>) -> RowFutur
             std::mem::swap(&mut rng, &mut world.rng);
             std::mem::swap(&mut players, world.get_mut::<PlayersState>());
         }
-        // The tags are read at the first tick the AI runs or tears down, and dropped once it
-        // has neither to do (a map load passes through that).
+        // The tags are read at the first tick the AI runs or tears down, and dropped when the
+        // map epoch moves (`engine::lifecycle::drop_derived`), not by this row.
         let wanted = ai.globals.enabled() != 0 && (ai.globals.on() != 0 || ai.globals.ran() != 0);
         let tags: Arc<AiTags> = if wanted {
             c.read(|m| sim_ai::guest::tags(m))
         } else {
-            sim_ai::guest::forget_tags();
             Arc::new(AiTags::default())
         };
         let nav = Nav::default();

@@ -126,6 +126,12 @@ impl Column {
         }
     }
 
+    /// Whether the map epoch moves after this column's walk: a map is
+    /// disposed or a BSP deactivated.
+    pub const fn epoch_moves(self) -> bool {
+        matches!(self, Column::DisposeMap | Column::DeactivateBsp)
+    }
+
     /// Whether the rows run last to first.
     pub const fn backward(self) -> bool {
         matches!(self, Column::DisposeMap | Column::DeactivateBsp)
@@ -300,6 +306,11 @@ impl Walk {
         Walk { column: Column::DeactivateBsp, options: 0, stage: Stage::Start }
     }
 
+    /// The column this walk runs.
+    pub fn column(&self) -> Column {
+        self.column
+    }
+
     /// The next call, or [`Next::Done`]. A fault is the guest's own.
     pub fn advance(&mut self, m: &mut dyn GuestMemory, _eax: u32) -> Result<Next, MemFault> {
         loop {
@@ -399,14 +410,43 @@ pub fn guest_call_slice() -> &'static [u32] {
     LIST.get_or_init(guest_calls)
 }
 
+/// The map epoch the derived caches were last dropped at.
+static DROPPED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Drops every projection of the loaded map's data, once per map `epoch`
+/// (`sim_world::map_epoch`): the clip store, the collision world, the
+/// lightmap store and the AI's tag views. A second call at the same epoch
+/// does nothing. The other derived caches the page lists (`light_frusta`,
+/// `shadow_arm`, `sim_bridge::tag_store`) are reset by their own hooks until
+/// a lane moves them here.
+pub fn drop_derived(epoch: u64) {
+    use std::sync::atomic::Ordering;
+    if DROPPED.swap(epoch, Ordering::AcqRel) == epoch {
+        return;
+    }
+    #[cfg(feature = "runtime-glue")]
+    {
+        crate::sim_anim::invalidate();
+        crate::sim_lightmap::invalidate();
+    }
+    sim_collision::invalidate();
+    sim_ai::guest::forget_tags();
+}
+
 /// Runs a walk as an async entry: each call is a guest call, a Rust slot is
-/// a named gap.
+/// a named gap. A walk over the dispose or deactivate column moves the map
+/// epoch and drops the derived caches when it is done.
 fn run(cx: Cx, mut walk: Walk, pop: u16) -> EntryFuture {
     Box::pin(async move {
         let mut eax = 0;
         loop {
             match cx.write(|m| walk.advance(m, eax))? {
-                Next::Done => return Ok(Ret::new(0, pop)),
+                Next::Done => {
+                    if walk.column().epoch_moves() {
+                        drop_derived(sim_world::bump_map_epoch());
+                    }
+                    return Ok(Ret::new(0, pop));
+                }
                 Next::Call(call) => eax = cx.call(call.guest_call()).await?.eax,
                 Next::Rust { row } => {
                     logging::gap!((), "lifecycle: row {row} ({}) has a Rust slot and the driver entry has no store access: skipped", TABLE[row].name);
@@ -557,5 +597,68 @@ mod tests {
         assert!(list.windows(2).all(|w| w[0] < w[1]));
         assert!(list.contains(&CONTROLFP) && list.contains(&COPY_OPTIONS));
         assert!(!list.contains(&NO_OP));
+    }
+
+    /// `Pool::reset` leaves a pool where retail's `data_delete_all`
+    /// (`0x16b7a0`) leaves its array: the same counts, scan start and next
+    /// salt, and the same handle for the next allocation.
+    #[test]
+    fn pool_reset_matches_delete_all() {
+        use guest_layout::datum::DatumArray;
+        use sim_world::{Pool, Probe};
+
+        const ARRAY: u32 = 0x0060_0000;
+        const NAME: u32 = 0x0060_0800;
+        let mut g = guest();
+        g.put(NAME, b"ab\0");
+        let array = DatumArray::at(ARRAY);
+        array.initialize_contiguous(&mut g, NAME, 8, 8, 2, 0).unwrap();
+        let mut pool = Pool::<Probe>::new(8, u16::from_le_bytes(*b"ab"));
+
+        let mut handles = Vec::new();
+        for i in 0..3 {
+            let h = array.new_datum(&mut g).unwrap().unwrap();
+            let p = pool.alloc(Probe { value: i, name: 0, scratch: 0 }).unwrap();
+            assert_eq!(h.raw(), p.raw());
+            handles.push((h, p));
+        }
+        array.delete(&mut g, handles[1].0).unwrap();
+        pool.free(handles[1].1).unwrap();
+
+        let same = |g: &FakeGuest, pool: &Pool<Probe>| {
+            let h = array.header(g).unwrap();
+            assert_eq!(h.high_water as u32, pool.high_water());
+            assert_eq!(h.active_count as u32, pool.len());
+            assert_eq!(h.free_scan_start as u32, pool.free_scan_start());
+            assert_eq!(h.next_salt, pool.next_salt());
+        };
+        same(&g, &pool);
+        array.delete_all(&mut g).unwrap();
+        pool.reset(u16::from_le_bytes(*b"ab"));
+        same(&g, &pool);
+        // The next allocation takes the same handle on both sides.
+        let h = array.new_datum(&mut g).unwrap().unwrap();
+        let p = pool.alloc(Probe::default()).unwrap();
+        assert_eq!(h.raw(), p.raw());
+        assert_eq!(h.raw(), handles[0].0.raw(), "the salts repeat across a clear");
+        same(&g, &pool);
+    }
+
+    #[test]
+    fn drop_derived_runs_once_per_epoch() {
+        let epoch = sim_world::bump_map_epoch();
+        drop_derived(epoch);
+        assert_eq!(DROPPED.load(std::sync::atomic::Ordering::Acquire), epoch);
+        // Called again at the same epoch it does nothing and does not panic.
+        drop_derived(epoch);
+    }
+
+    #[test]
+    fn the_dispose_and_deactivate_columns_move_the_epoch() {
+        assert!(Column::DisposeMap.epoch_moves());
+        assert!(Column::DeactivateBsp.epoch_moves());
+        assert!(!Column::NewMap.epoch_moves());
+        assert!(!Column::ActivateBsp.epoch_moves());
+        assert_eq!(Walk::dispose_map().column(), Column::DisposeMap);
     }
 }

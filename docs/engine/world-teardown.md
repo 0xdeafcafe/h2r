@@ -1,6 +1,6 @@
 # World teardown and rebuild in Rust
 
-Status: The four drivers are Rust entries over `engine::lifecycle::TABLE` with every row a `Slot::Guest` (lane L1, `sim-bridge/src/lifecycle.rs`); the rest is design. The pressure loop's four callouts and every lifecycle slot are guest calls.
+Status: The four drivers are Rust entries over `engine::lifecycle::TABLE` with every row a `Slot::Guest` (lane L1, `sim-bridge/src/lifecycle.rs`); the pool reset, `Lifecycle`, the map epoch and `drop_derived` are built (lane L2); the rest is design. The pressure loop's four callouts and every lifecycle slot are guest calls.
 Code: `crates/rewrites/engine/src/havok_pressure.rs` (`Check`, the caller that exists), `crates/rewrites/engine/src/havok_teardown.rs` (new), `crates/rewrites/engine/src/lifecycle.rs`. Tests: `crates/rewrites/engine/tests/sim_havok_differential.rs`, `crates/rewrites/engine/tests/lifecycle_differential.rs`.
 Switch: none.
 
@@ -190,13 +190,13 @@ T1 shows no byte outside the stack changes.
 
 What each store needs so its row is a Rust call. "Reset" is retail's
 `0x16b7a0` (`DatumArray::delete_all`): every slot free, the scan start and
-count cleared, the salt kept.
+count cleared, the salt seeded again from the array's name.
 
 | Store | Holds | Has | Needs |
 |---|---|---|---|
-| `sim_world::Pool<T>` | every typed pool | `alloc`, `free`, `from_parts` | `reset()` with `delete_all`'s result, `set_valid(bool)` for byte `+0x29`; tested against `DatumArray::delete_all` on the same slots |
-| `sim_world::World` | all stores, the RNG | `save`, `restore`, `get::<S>()` | `map_epoch: u64`, bumped by `lifecycle::dispose_map` and `deactivate_bsp`; `trait Lifecycle { new_map, dispose_map, activate_bsp, deactivate_bsp }` with empty defaults, one impl per store |
-| derived caches | `engine::sim_anim`, `sim_collision`, `sim_ai::guest::TAGS`, `engine::sim_lightmap`, `engine::light_frusta`, `engine::shadow_arm`, `sim_bridge::tag_store` | `invalidate()`, `forget_tags()`, `new_map()`, `reset()`, each called from a different hook | one `lifecycle::drop_derived(epoch)` that calls all of them; `ai_update::row` stops calling `forget_tags` |
+| `sim_world::Pool<T>` | every typed pool | `alloc`, `free`, `from_parts`, `reset(name)` (`delete_all`'s result: no slots, scan start and count zero, salt seeded from `name`, every old slot dirty), `set_valid(bool)` and `is_valid` (byte `+0x29`, not saved or hashed) | tested against `DatumArray::delete_all` on the same slots (`pool_reset_matches_delete_all`) |
+| `sim_world::World` | all stores, the RNG | `save`, `restore`, `get::<S>()`, `map_epoch()`, `trait Lifecycle { new_map, dispose_map, activate_bsp, deactivate_bsp }` with empty defaults | one `Lifecycle` impl per store, as each lane ports its rows. The epoch is a process counter (`sim_world::map_epoch`, `bump_map_epoch`), not a saved field: the caches it guards are process-wide. `run` in `engine::lifecycle` bumps it when a dispose-map or deactivate-BSP walk ends |
+| derived caches | `engine::sim_anim`, `sim_collision`, `engine::sim_lightmap`, `sim_ai::guest::TAGS` | `lifecycle::drop_derived(epoch)`, once per epoch; the AI's tag views key on the epoch, not on the scenario, BSP, globals and tag-index words, and `ai_update::row` does not call `forget_tags` | `engine::light_frusta`, `engine::shadow_arm` and `sim_bridge::tag_store` still reset from their own hooks (`new_map()`, `reset()`); a lane moves them into `drop_derived` |
 | `sim_havok::heap::Heap` (kind 3) | the heap's bytes and seven globals (`0x479888..0x4798a4`) | `import`, `scatter`, `mem`'s four allocator entries, `mem::init` (`0x146a20`, with `class_construct` `0x22c3e0`), `mem::quit` (`0x146ac0`) and `quit_borrowed` (`0x146de0`) over `Journal` | the overflow pool's teardown (`0x12d520`, its own `vt[+0x20]`), when a game has built one |
 | `sim_havok::activity::Activity` (kind 13) | the activity pool and rank list | `step`, `rank`, `encode` | `reset()` and the valid byte, for teardown step 10 and rebuild step 4 |
 | components `[0x51e9b8]` | `0xa0`-byte records, not in the arena (`0x1cec30`) | read in place by the bracket | `Pool<Component>` (HV11); until then `havok_teardown` walks it in guest memory |
