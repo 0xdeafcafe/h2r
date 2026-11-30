@@ -502,7 +502,7 @@ export function createGamesScreen(model: GamesModel, firstOrder = 1000): GamesSc
       if (!geo) continue;
       const material = k.mat === "EggGlow" && pod ? mats.glow(pod)
         : (k.mat === "TitleIcon" || k.mat === "SavedGameIcon") && icon ? iconFor(icon.key, icon.badge, k.mat === "SavedGameIcon", icon.glyph)
-        : mats.get(k.mat, geo);
+        : mats.get(k.mat, geo, k.geo);
       if (!material) continue;
       const mesh = new THREE.Mesh(geo, material);
       mesh.matrixAutoUpdate = false;
@@ -673,8 +673,12 @@ export function createGamesScreen(model: GamesModel, firstOrder = 1000): GamesSc
       const a = sel.strength(n, now);
       const shown = (at: number) => at < top;
       const on = n === sel.title;
-      const podY = y;
       if (shown(y)) {
+        // RenderTitlePodAt: the pod, its picture, and the ring once the list
+        // has stopped, on the title itself.
+        place(t.pod, podX, y, podZ, a);
+        place(t.panel, podX, y, podZ, a);
+        if (on && sel.scrollStart === null && sel.item === -1) place(ring, podX, y, podZ, a);
         // The script's OnSelChange: the selected title's bar is
         // MemoryHeaderHilite while the title itself is selected, and
         // MemoryHeader once one of its items is.
@@ -691,14 +695,6 @@ export function createGamesScreen(model: GamesModel, firstOrder = 1000): GamesSc
       if (shown(y)) {
         place(t.first, G.rowX[0], y, G.rowZ, a);
         iconRow(n, t, y, first * PER, a);
-      }
-      // The pod after its first row (the retail draws it first): the row's
-      // panel reaches under it, so the pod covers the panel's end.
-      if (shown(podY)) {
-        place(t.pod, podX, podY, podZ, a);
-        place(t.panel, podX, podY, podZ, a);
-        // The ring once the list has stopped, on the title itself.
-        if (on && sel.scrollStart === null && sel.item === -1) place(ring, podX, podY, podZ, a);
       }
       y -= G.step.first;
       if (items > PER) {
