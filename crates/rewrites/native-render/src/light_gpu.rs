@@ -297,6 +297,9 @@ pub struct LightGpu {
     /// By the gel target's view: both target copies' kept hot, a resized
     /// target evicting the oldest.
     gel_target_groups: Vec<(wgpu::TextureView, Option<wgpu::BindGroup>)>,
+    /// By render target 1's view (a [`LightStage::Target1`] pass), with
+    /// the gel view it was made with.
+    target_groups: Vec<((wgpu::TextureView, Option<wgpu::TextureView>), Option<wgpu::BindGroup>)>,
     /// By a frozen shadow-map view and static gel datum.
     shadow_groups: Vec<((wgpu::TextureView, Option<wgpu::TextureView>), Option<wgpu::BindGroup>)>,
     /// A local receiver's ([`PixelOptions::local_shadow`]), by the
@@ -550,6 +553,7 @@ impl LightGpu {
             stage_views,
             static_groups: HashMap::new(),
             gel_target_groups: Vec::new(),
+            target_groups: Vec::new(),
             shadow_groups: Vec::new(),
             local_groups: Vec::new(),
             blank,
@@ -566,6 +570,7 @@ impl LightGpu {
         gel: Option<&wgpu::TextureView>,
         shadow: Option<&crate::shadow_gpu::SampledMap>,
         local: Option<&crate::local_shadows::Published>,
+        target: Option<&wgpu::TextureView>,
     ) -> Option<wgpu::BindGroup> {
         let local_program = self.program.pixel_options.local_shadow;
         let sun = if local_program { Some(crate::sun_world::registered(device)?) } else { None };
@@ -580,6 +585,7 @@ impl LightGpu {
                 LightStage::Normalization => engine.normalization.clone()?,
                 LightStage::Attenuation => engine.attenuation.clone()?,
                 LightStage::Gel => gel?.clone(),
+                LightStage::Target1 => target?.clone(),
                 // A local receiver compares nothing in this stage.
                 LightStage::DepthShadow if local_program => self.blank.clone(),
                 LightStage::DepthShadow => {
@@ -770,6 +776,9 @@ pub struct LightDraw<'a> {
     /// Current target copy and guest-coordinate scale for engine texture 10.
     pub gel_view: Option<&'a wgpu::TextureView>,
     pub gel_scale: Option<[f32; 4]>,
+    /// Render target 1 sampled in place, for a pass with a
+    /// [`LightStage::Target1`] stage ([`crate::stage::Stage::samples`]).
+    pub target_view: Option<&'a wgpu::TextureView>,
     /// The receiver's frozen depth or colour-mask map.
     pub shadow_map: Option<&'a crate::shadow_gpu::SampledMap>,
     /// The light's record in the frame a local receiver looks up
@@ -954,6 +963,32 @@ impl LightSet {
             None
         };
         let gel_view = static_gel.and_then(|g| self.gels.get(&g));
+        let reads_target = d
+            .program
+            .stages
+            .iter()
+            .zip(d.program.dims)
+            .any(|(stage, dim)| *stage == LightStage::Target1 && dim.is_some());
+        if reads_target {
+            // Render target 1 as the frame graph hands it; a shadow map or
+            // local receiver in the same pass is not one a retail light
+            // makes.
+            if d.shadow_map.is_some() || d.program.pixel_options.local_shadow {
+                return None;
+            }
+            let target = d.target_view?;
+            let gel = d.gel_view.filter(|_| reads_gel).or(gel_view);
+            let key = (target.clone(), gel.cloned());
+            if let Some((_, group)) = pass.target_groups.iter().find(|(cached, _)| cached == &key) {
+                return group.clone().map(|group| (group, false));
+            }
+            let group = pass.textures(device, &self.textures, gel, None, None, Some(target));
+            if pass.target_groups.len() == 2 {
+                pass.target_groups.remove(0);
+            }
+            pass.target_groups.push((key, group.clone()));
+            return group.map(|group| (group, true));
+        }
         // A local receiver's group changes with the frame it looks up.
         if d.program.pixel_options.local_shadow {
             let frame = d.local.as_ref()?.frame;
@@ -962,7 +997,7 @@ impl LightSet {
             if let Some((_, group)) = pass.local_groups.iter().find(|(cached, _)| cached == &key) {
                 return group.clone().map(|group| (group, false));
             }
-            let group = pass.textures(device, &self.textures, gel, None, Some(frame));
+            let group = pass.textures(device, &self.textures, gel, None, Some(frame), None);
             if pass.local_groups.len() == 2 {
                 pass.local_groups.remove(0);
             }
@@ -980,7 +1015,7 @@ impl LightSet {
             } else {
                 made = true;
                 let gel = static_gel.and_then(|gel| self.gels.get(&gel));
-                let group = pass.textures(device, &self.textures, gel, Some(map), None);
+                let group = pass.textures(device, &self.textures, gel, Some(map), None, None);
                 if pass.shadow_groups.len() == 2 {
                     pass.shadow_groups.remove(0);
                 }
@@ -996,7 +1031,7 @@ impl LightSet {
                 group.clone()?
             } else {
                 made = true;
-                let group = pass.textures(device, &self.textures, Some(view), None, None);
+                let group = pass.textures(device, &self.textures, Some(view), None, None, None);
                 if pass.gel_target_groups.len() == 2 {
                     pass.gel_target_groups.remove(0);
                 }
@@ -1012,7 +1047,7 @@ impl LightSet {
                 Some(g) => Some(self.gels.get(&g)?),
                 None => None,
             };
-            let group = pass.textures(device, &self.textures, gel, None, None);
+            let group = pass.textures(device, &self.textures, gel, None, None, None);
             pass.static_groups.insert(static_gel, (gel_view.cloned(), group.clone()));
             group?
         };
@@ -1372,6 +1407,7 @@ mod tests {
             projection: None,
             gel: None,
             gel_view: Some(&gel),
+            target_view: None,
             gel_scale: None,
             shadow_map: None,
             local: None,
@@ -1565,6 +1601,7 @@ mod tests {
                 projection: None,
                 gel: None,
                 gel_view: None,
+                target_view: None,
                 gel_scale: None,
                 shadow_map: None,
                 local: None,
@@ -1808,6 +1845,7 @@ mod tests {
             projection: Some(&projection),
             gel: None,
             gel_view: None,
+            target_view: None,
             gel_scale: None,
             shadow_map: None,
             local: None,
@@ -2016,6 +2054,7 @@ mod tests {
             projection: None,
             gel: None,
             gel_view: None,
+            target_view: None,
             gel_scale: None,
             shadow_map: Some(&map),
             local: None,

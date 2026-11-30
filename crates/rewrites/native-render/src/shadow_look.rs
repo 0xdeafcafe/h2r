@@ -70,6 +70,7 @@ pub fn shadow_look(
             LightStage::Gel => 10,
             LightStage::DepthShadow => 13,
             LightStage::ColourMask => 8,
+            LightStage::Target1 => 3,
         };
         return Err(LightRefusal::EngineTexture(id));
     }
