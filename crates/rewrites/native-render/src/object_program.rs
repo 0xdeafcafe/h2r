@@ -749,6 +749,33 @@ pub struct EngineBound {
     pub scene_copy: [bool; 4],
 }
 
+/// Binds the rasterizer data's default texture (`default`) at the stages of
+/// `material` that sample engine texture 18 or 27, as the engine-texture
+/// table does for a pass outside a light's with no view for them
+/// (`0x000198bf`, `0x00019ad5`; [`crate::screen_look::bound`] with
+/// [`crate::screen_look::EngineWords::LAYER`]): a cinematic's
+/// `texture_camera` screens (Delta Halo's hev and bridge screens) sample 18
+/// in layer 3, which would otherwise refuse by name. A texture camera view
+/// is a gap of its own (`one_frame::game::texture_camera`), so the draw
+/// shows what retail does while no camera is requested.
+pub fn bind_default_engine_textures(material: &mut tags::material::Material, default: map::TagId) {
+    use crate::screen_look::{Bound, EngineWords, bound};
+    use tags::material::{RASTERIZER_DEFAULT, StageTexture, TextureSource};
+    let passes = material.layers.iter_mut().flat_map(|l| &mut l.passes);
+    for imp in passes.flat_map(|p| &mut p.implementations) {
+        for t in imp.textures.iter_mut().flatten() {
+            let TextureSource::Engine(id @ (18 | 27)) = t.source else { continue };
+            if bound(id, &EngineWords::LAYER) != (Bound::Bitmap { offset: RASTERIZER_DEFAULT, image: 0 }) {
+                continue;
+            }
+            *t = StageTexture {
+                source: TextureSource::Bitmap { bitmap: default, image: 0, lod_offset: 0.0 },
+                ..*t
+            };
+        }
+    }
+}
+
 /// [`object_look`] with the stages that sample the vector normalization
 /// cube, the texture accumulation target or the view's own target, which
 /// the host binds; in the look those stages are empty.
@@ -1214,6 +1241,38 @@ pub(crate) mod tests {
     use shaders::vsh::encode::{Inst, Operand as O, program};
     use shaders::vsh::{MacOp, OutReg};
     use tags::material::{InputReads, Register, VectorBinding};
+
+    #[test]
+    fn engine_textures_18_and_27_bind_the_default_texture() {
+        use tags::material::{Material, ResolvedLayer, ResolvedPass, StageTexture, TextureSource};
+        let stage = |source| Some(StageTexture { source, size: None, stage_size: None });
+        let mut imp = lit();
+        imp.textures = [
+            stage(TextureSource::Engine(18)),
+            stage(TextureSource::Engine(27)),
+            stage(TextureSource::Engine(3)),
+            None,
+        ];
+        let mut material = Material {
+            shader: map::TagId(0xe000_0001),
+            template: map::TagId(0xe000_0003),
+            inputs: Default::default(),
+            layers: vec![ResolvedLayer {
+                lod: 0,
+                layer: 3,
+                passes: vec![ResolvedPass { index: 0, pass: map::TagId(0xe000_0004), implementations: vec![imp] }],
+            }],
+        };
+        let default = map::TagId(0xe000_0099);
+        bind_default_engine_textures(&mut material, default);
+        let got = &material.layers[0].passes[0].implementations[0].textures;
+        let source = |t: Option<StageTexture>| t.map(|t| t.source);
+        let want = Some(TextureSource::Bitmap { bitmap: default, image: 0, lod_offset: 0.0 });
+        assert_eq!(source(got[0]), want);
+        assert_eq!(source(got[1]), want);
+        assert_eq!(source(got[2]), Some(TextureSource::Engine(3)), "the accumulation target stays the host's");
+        assert!(got[3].is_none());
+    }
 
     /// The registers `v0..v6` from the vertex buffer.
     const WORLD: u16 = crate::program::INPUT_MASK;
