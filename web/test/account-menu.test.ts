@@ -6,13 +6,13 @@ import { INVITE_DAY_CHOICES, INVITE_MAX_DAYS, nextInviteDays } from "../src/admi
 describe("the main menu", () => {
   test("signed out: sign in, create account, games and escape, the retail four item menu", () => {
     expect(menuFor(false)).toEqual(["signin", "signup", "games", "escape"]);
-    expect(menuWords(false)).toEqual(["SIGN IN", "CREATE ACCOUNT", "GAMES", "PLAY MORE"]);
-    expect(menuWords(false, true)).toEqual(["SIGN IN", "CREATE ACCOUNT", "GAMES", "LIFE'S SHORT"]);
+    expect(menuWords(false)).toEqual(["SIGN IN", "CREATE ACCOUNT", "GAMES", "LIFE'S SHORT"]);
+    expect(menuWords(false, true)).toEqual(["SIGN IN", "CREATE ACCOUNT", "GAMES", "PLAY MORE"]);
   });
 
   test("signed in: games, friends, messages, settings and escape, the retail five item menu", () => {
     expect(menuFor(true)).toEqual(["games", "friends", "messages", "settings", "escape"]);
-    expect(menuWords(true)).toEqual(["GAMES", "FRIENDS", "MESSAGES", "SETTINGS", "PLAY MORE"]);
+    expect(menuWords(true)).toEqual(["GAMES", "FRIENDS", "MESSAGES", "SETTINGS", "LIFE'S SHORT"]);
   });
 });
 

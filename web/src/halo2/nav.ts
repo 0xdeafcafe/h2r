@@ -2,6 +2,7 @@
 // A (Enter, Space) picks, B (Escape, Backspace) goes back. The screen that
 // is showing owns the input; it calls `listNav` and gets the selection.
 
+import { ownedPads } from "../lib/pads";
 import { createSignal, onCleanup, type Accessor } from "solid-js";
 import type { Way } from "./roomState";
 
@@ -66,7 +67,7 @@ export function listNav(opts: {
   let held = { up: 0, down: 0, left: 0, right: 0, a: false, b: false };
   const frame = (t: number) => {
     raf = requestAnimationFrame(frame);
-    const pad = navigator.getGamepads?.().find((p) => p);
+    const pad = ownedPads().find((p) => p);
     if (!pad) return;
     const a = !!pad.buttons[0]?.pressed || (!!opts.startSelects?.() && !!pad.buttons[9]?.pressed);
     const b = !!pad.buttons[1]?.pressed;

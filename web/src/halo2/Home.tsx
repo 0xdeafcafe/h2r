@@ -9,6 +9,7 @@
 // returns to the room. The same actions are a plain list in the page, for a
 // keyboard, a screen reader, and a browser that cannot draw the room.
 
+import { ownedPads } from "../lib/pads";
 import { useNavigate } from "@solidjs/router";
 import { For, Show, createEffect, createSignal, getOwner, on, onCleanup, onMount, runWithOwner, type Accessor } from "solid-js";
 import { STUDIO_PAGE, roomPath, type RoomAt, type RoomRoot } from "../routes";
@@ -177,7 +178,7 @@ export function Home(props: { where: Accessor<Where> }) {
     addEventListener("pointerdown", pointerTouch);
     addEventListener("wheel", wheel, { passive: true });
     const watch = setInterval(() => {
-      const pads = typeof navigator.getGamepads === "function" ? navigator.getGamepads() : [];
+      const pads = ownedPads();
       if (pads.some((p) => p?.buttons.some((b) => b.pressed))) { touch(); setDevice("pad"); }
       if (!idle() && inRoom(phase()) && performance.now() - lastTouch > IDLE_SECONDS * 1000) setIdle(true);
     }, 500);
@@ -198,7 +199,7 @@ export function Home(props: { where: Accessor<Where> }) {
     const introPad = () => {
       padRaf = requestAnimationFrame(introPad);
       if (!introHolds(intro())) { padHeld = { go: true, back: true }; return; }
-      const pad = typeof navigator.getGamepads === "function" ? navigator.getGamepads().find((p) => p) : null;
+      const pad = ownedPads().find((p) => p) ?? null;
       const go = !!pad && (!!pad.buttons[0]?.pressed || !!pad.buttons[9]?.pressed);
       const away = !!pad?.buttons[1]?.pressed;
       if (go && !padHeld.go) { setDevice("pad"); skip(); }

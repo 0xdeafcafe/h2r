@@ -26,12 +26,12 @@ export const MENU_WORDS: Record<MenuId, string> = {
   friends: "FRIENDS",
   messages: "MESSAGES",
   settings: "SETTINGS",
-  escape: "PLAY MORE",
+  escape: "LIFE'S SHORT",
 };
 
-/** Escape's words on the room's TV, from the couch: the slogan's first half,
- * whose second ("PLAY MORE") it reads on the site. */
-export const ROOM_ESCAPE = "LIFE'S SHORT";
+/** Escape's words on the room's TV, seen from the couch: the slogan's
+ * second half, whose first ("LIFE'S SHORT") it reads on the site. */
+export const ROOM_ESCAPE = "PLAY MORE";
 
 /** The bars' words, top to bottom: on the site, or (`room`) on the room's TV. */
 export const menuWords = (signedIn: boolean, room = false): string[] =>

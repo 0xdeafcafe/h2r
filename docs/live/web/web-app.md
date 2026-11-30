@@ -76,8 +76,8 @@ retail four item layout. Signed in it is games, friends, messages,
 settings and escape, the five item layout (`menuFor`, `src/dash/menu.ts`).
 Up and down stop at the ends, as the original's do.
 
-Escape reads PLAY MORE on the site and LIFE'S SHORT on the room's TV
-(`menuWords`, `ROOM_ESCAPE`): from the couch, the slogan's first half. It
+Escape reads LIFE'S SHORT on the site and PLAY MORE on the room's TV
+(`menuWords`, `ROOM_ESCAPE`): seen from the couch, the slogan's second half. It
 leaves for the room through the TV (`throughTheTv`, `src/RoomDoor.tsx`). Live games and
 sessions sit under games, players and clans under friends, and the
 account, profile and server (`/dash/server`: service admin) under
@@ -174,6 +174,15 @@ speed and the same viewer switches to replay at the end.
 
 Keyboard: arrows move, Enter (or `a`) selects,
 Escape / Backspace / ArrowLeft (or `b`) goes back; the mouse works too.
+
+### Gamepads
+
+A pad works too, in one tab at a time. A browser hands a pad's input to
+every visible tab, so the tab used last (focused, clicked or typed in)
+claims the pads over a BroadcastChannel (`h2r.pads`) and every other tab
+reads them as unplugged until it is used again (`ownedPads` in
+`src/lib/pads.ts`, which every reader of `navigator.getGamepads` goes
+through).
 
 ### The stats site
 

@@ -13,6 +13,7 @@
 //
 // This file pulls in three.js, so it is only ever loaded lazily.
 
+import { ownedPads } from "../lib/pads";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { gltfLoader } from "./gltf";
@@ -1219,7 +1220,7 @@ export class ViewerScene {
   private flyStep(dt: number) {
     const f = this.fly!;
     const sec = dt / 1000;
-    const pad = padInput(Array.from(navigator.getGamepads?.() ?? []).find((g) => g?.connected));
+    const pad = padInput(ownedPads().find((g) => g?.connected));
     if (pad.lookX || pad.lookY) this.flyLook(pad.lookX * PAD_LOOK * sec, pad.lookY * PAD_LOOK * sec);
     const m = addMoves(keyMove(f.keys), pad.move);
     const speed = this.flyUnitsPerSecond(keyBoost(f.keys) || pad.boost);

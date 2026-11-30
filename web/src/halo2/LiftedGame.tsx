@@ -10,6 +10,7 @@
 // the mouse for look; Esc (the browser's) lets the mouse go, and the next
 // Esc is the game's Start. The panel's Back button leaves the game.
 
+import { ownedPads } from "../lib/pads";
 import { For, Show, createSignal, onCleanup, onMount } from "solid-js";
 import { followVisibility } from "./workerFrames";
 import type { Opened } from "./disc";
@@ -84,7 +85,7 @@ export function LiftedGame(props: {
     const now = focused();
     if (wasFocused && !now) held.release();
     wasFocused = now;
-    const pads = typeof navigator.getGamepads === "function" ? [...navigator.getGamepads()] : [];
+    const pads = ownedPads();
     worker?.postMessage({ op: "input", ...held.take(portReports(pads, now), portNames(pads)) } satisfies GameRequest);
     frame = requestAnimationFrame(post);
   };
