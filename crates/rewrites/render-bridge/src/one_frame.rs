@@ -5,6 +5,7 @@ mod effects;
 mod game;
 mod hud;
 mod late;
+mod main_vis;
 pub(crate) mod menu;
 mod tail;
 mod upkeep;

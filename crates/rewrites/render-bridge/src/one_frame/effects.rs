@@ -17,14 +17,18 @@ use guest_layout::entry::{Cx, EntryError};
 static VIEWS: AtomicU64 = AtomicU64::new(0);
 static UPDATES: AtomicU64 = AtomicU64::new(0);
 static STOPPED: AtomicU64 = AtomicU64::new(0);
+static SYSTEMS: AtomicU64 = AtomicU64::new(0);
+static UNSEEN: AtomicU64 = AtomicU64::new(0);
 
 /// Updates the effects for the view being drawn, after its visibility has
 /// marked the clusters.
 pub(super) async fn update(cx: &Cx) -> Result<(), EntryError> {
     VIEWS.fetch_add(1, Ordering::Relaxed);
     match fx::main_view(cx, cx.entry().esp).await {
-        Ok(made) => {
-            UPDATES.fetch_add(u64::from(made), Ordering::Relaxed);
+        Ok(walked) => {
+            SYSTEMS.fetch_add(u64::from(walked.systems), Ordering::Relaxed);
+            UNSEEN.fetch_add(u64::from(walked.unseen), Ordering::Relaxed);
+            UPDATES.fetch_add(u64::from(walked.updates), Ordering::Relaxed);
             Ok(())
         }
         Err(Stop::Entry(e)) => Err(e),
@@ -37,12 +41,16 @@ pub(super) async fn update(cx: &Cx) -> Result<(), EntryError> {
 }
 
 /// `render.scene`: views whose effects were updated
-/// (`scene_effect_views`), particle systems given their per-view update
-/// (`scene_effect_system_updates`) and views that stopped at a system they
-/// do not read (`scene_effect_stopped`).
+/// (`scene_effect_views`), the active particle systems their selection
+/// walked (`scene_effect_systems`) and of those the ones its cluster test
+/// passed by (`scene_effect_unseen`), particle systems given their per-view
+/// update (`scene_effect_system_updates`) and views that stopped at a
+/// system they do not read (`scene_effect_stopped`).
 pub fn counters() -> Vec<(String, u64)> {
     [
         ("scene_effect_views", &VIEWS),
+        ("scene_effect_systems", &SYSTEMS),
+        ("scene_effect_unseen", &UNSEEN),
         ("scene_effect_system_updates", &UPDATES),
         ("scene_effect_stopped", &STOPPED),
     ]

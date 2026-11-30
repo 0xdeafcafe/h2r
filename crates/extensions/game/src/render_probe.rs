@@ -75,6 +75,8 @@ fn effect_stats_of(
         .collect();
     agent_proto::EffectStats {
         views: update("scene_effect_views"),
+        systems: update("scene_effect_systems"),
+        unseen: update("scene_effect_unseen"),
         system_updates: update("scene_effect_system_updates"),
         stopped: update("scene_effect_stopped"),
         particles: agent_proto::EffectParticleStats {
@@ -193,7 +195,12 @@ mod tests {
 
     #[test]
     fn the_effects_report_is_the_wire_shape() {
-        let updates = [("scene_effect_views".to_owned(), 3), ("scene_effect_system_updates".to_owned(), 8)]
+        let updates = [
+            ("scene_effect_views".to_owned(), 3),
+            ("scene_effect_systems".to_owned(), 12),
+            ("scene_effect_unseen".to_owned(), 4),
+            ("scene_effect_system_updates".to_owned(), 8),
+        ]
             .into_iter()
             .collect();
         let mut walks = render_bridge::native_particle_walk::WalkStats { taken: 5, particles: 40, ..Default::default() };
@@ -201,7 +208,7 @@ mod tests {
         let stage = native_render::frame_graph::particles::StageStats { views: 5, drawn: 4, sprites: 1, ..Default::default() };
         let flares = render_bridge::flare_pass::PassStats { passes: 3, lenses: 2, reflections: 6 };
         let e = effect_stats_of(&updates, 2, walks, stage, flares);
-        assert_eq!((e.views, e.system_updates, e.stopped), (3, 8, 0), "a counter not reported is 0");
+        assert_eq!((e.views, e.systems, e.unseen, e.system_updates, e.stopped), (3, 12, 4, 8, 0), "a counter not reported is 0");
         assert_eq!((e.particles.live, e.particles.walks, e.particles.births, e.particles.drawn), (2, 5, 40, 4));
         assert_eq!(e.particles.refused.get("orientation_2"), Some(&2));
         let skipped: Vec<_> = e.particles.skipped.iter().map(|(k, v)| (k.as_str(), *v)).collect();
