@@ -40,12 +40,12 @@ workspace_library(
     version = "0.1.0",
     deps = [
         "//crates/formats/settings:settings",
+        "//crates/live/live-net:live-net",
         "//crates/live/live-proto:live-proto",
         "//crates/runtime/background:background",
         "//crates/runtime/vfs:vfs",
         "//third-party/rust:serde",
         "//third-party/rust:serde_json",
-        "//third-party/rust:ureq",
     ],
 )
 
@@ -61,6 +61,7 @@ workspace_test(
     version = "0.1.0",
     deps = [
         "//crates/formats/settings:settings",
+        "//crates/live/live-net:live-net",
         "//crates/live/live-proto:live-proto",
         "//crates/live/live-server:live-server",
         "//crates/runtime/background:background",
@@ -83,6 +84,7 @@ workspace_test(
     version = "0.1.0",
     deps = [
         "//crates/formats/settings:settings",
+        "//crates/live/live-net:live-net",
         "//crates/live/live-proto:live-proto",
         "//crates/live/live-server:live-server",
         "//crates/runtime/background:background",

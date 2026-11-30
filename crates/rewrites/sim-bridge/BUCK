@@ -66,6 +66,7 @@ workspace_library(
         "//crates/rewrites/sim-world:sim-world",
         "//crates/runtime/logging:logging",
         "//crates/runtime/runtime:runtime",
+        "//crates/runtime/timeline:timeline",
     ],
 )
 
@@ -108,6 +109,7 @@ workspace_test(
         "//crates/runtime/lifted:lifted",
         "//crates/runtime/logging:logging",
         "//crates/runtime/runtime:runtime",
+        "//crates/runtime/timeline:timeline",
     ],
 )
 
@@ -150,6 +152,7 @@ workspace_test(
         "//crates/runtime/lifted:lifted",
         "//crates/runtime/logging:logging",
         "//crates/runtime/runtime:runtime",
+        "//crates/runtime/timeline:timeline",
         ":sim-bridge",
     ],
 )
