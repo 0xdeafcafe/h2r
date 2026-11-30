@@ -98,7 +98,56 @@ pub struct ObjectTable {
     /// (an import, a refresh, an in-place resync). A scatter compares the
     /// guest's body with it to name a stale write ([`Self::note_stale`]);
     /// nothing else reads it, and it is not state.
-    imported: std::collections::HashMap<u16, Vec<u8>>,
+    imported: Baseline,
+    /// The buffers a read of the guest reuses ([`Self::read_in`]); not state.
+    bufs: ReadBufs,
+}
+
+/// Each slot's body as the guest last had it when the table read it, by
+/// slot: what [`ObjectTable::note_stale`] compares against, and what a
+/// resync that skips a body keeps. A slot the table made itself, or never
+/// read, has none.
+#[derive(Default)]
+struct Baseline(Vec<Option<Vec<u8>>>);
+
+impl Baseline {
+    fn get(&self, slot: u16) -> Option<&Vec<u8>> {
+        self.0.get(usize::from(slot))?.as_ref()
+    }
+    fn has(&self, slot: u16) -> bool {
+        self.get(slot).is_some()
+    }
+    /// `body` is the guest's copy of `slot`; the slot's buffer is reused.
+    fn set(&mut self, slot: u16, body: &[u8]) {
+        let i = usize::from(slot);
+        if self.0.len() <= i {
+            self.0.resize_with(i + 1, || None);
+        }
+        match &mut self.0[i] {
+            Some(v) => {
+                v.clear();
+                v.extend_from_slice(body);
+            }
+            none => *none = Some(body.to_vec()),
+        }
+    }
+    fn forget(&mut self, slot: u16) {
+        if let Some(v) = self.0.get_mut(usize::from(slot)) {
+            *v = None;
+        }
+    }
+    /// Slots from `high` on are free: nothing to compare against.
+    fn truncate(&mut self, high: usize) {
+        self.0.truncate(high);
+    }
+}
+
+/// [`ObjectTable::read_in`]'s buffers, kept between reads.
+#[derive(Default)]
+struct ReadBufs {
+    headers: Vec<u8>,
+    words: Vec<u8>,
+    body: Vec<u8>,
 }
 
 impl Default for ObjectTable {
@@ -114,7 +163,14 @@ impl ObjectTable {
     /// An empty table of `capacity` slots whose first salt is
     /// `name | 0x8000`.
     pub fn new(capacity: u32, name: u16) -> Self {
-        Self { pool: Pool::new(capacity, name), name, heap: BlockPool::default(), data_addr: 0, imported: Default::default() }
+        Self {
+            pool: Pool::new(capacity, name),
+            name,
+            heap: BlockPool::default(),
+            data_addr: 0,
+            imported: Baseline::default(),
+            bufs: ReadBufs::default(),
+        }
     }
 
     pub fn capacity(&self) -> u32 {
@@ -188,14 +244,14 @@ impl ObjectTable {
     pub fn alloc(&mut self, record: ObjectRecord) -> Option<Handle> {
         let h = self.pool.alloc(record)?;
         // A Rust-made object has no guest copy to be stale against.
-        self.imported.remove(&h.index());
+        self.imported.forget(h.index());
         Some(h)
     }
 
     /// `datum_delete`, refusing a handle whose salt is not the slot's.
     pub fn delete(&mut self, h: Handle) -> Result<ObjectRecord, StaleHandle> {
         let r = self.pool.free(h)?;
-        self.imported.remove(&h.index());
+        self.imported.forget(h.index());
         Ok(r)
     }
 
@@ -326,8 +382,11 @@ impl ObjectTable {
         let heap = BlockPool::decode(&mut heap_bytes)?;
         heap_bytes.end(KIND)?;
         let pool: Pool<ObjectRecord> = Pool::decode(KIND, self.pool.capacity(), self.name, self.pool.version(), &body[8 + len..])?;
-        let imported = pool.iter().map(|(h, r)| (h.index(), r.body.clone())).collect();
-        Ok(Self { pool, name: self.name, heap, data_addr, imported })
+        let mut imported = Baseline::default();
+        for (h, r) in pool.iter() {
+            imported.set(h.index(), &r.body);
+        }
+        Ok(Self { pool, name: self.name, heap, data_addr, imported, bufs: ReadBufs::default() })
     }
 
     /// The table the guest's objects array holds now (`global::OBJECTS`):
@@ -339,51 +398,133 @@ impl ObjectTable {
             return Ok(None);
         };
         let array = DatumArray::at(addr);
-        let capacity = array.maximum_count(m)?.max(0) as u32;
+        let mut t = Self::new(array.maximum_count(m)?.max(0) as u32, OBJECT_NAME);
+        t.read_in(m, addr, &crate::AnyWritten, false)?;
+        Ok(Some(t))
+    }
+
+    /// The guest's array read into this table in place (what [`Self::import`]
+    /// and the resyncs share): the headers and the bitmap in two bulk reads,
+    /// the allocation state, and each live slot's body. A slot whose header
+    /// the table holds already keeps its record when `unwritten` vouches
+    /// for its body (only while the table is clean: a Rust write pending is
+    /// replaced by the guest's, as an import does), else the body is read
+    /// into a reused buffer and taken only when it differs. A slot the guest
+    /// freed, made or gave another salt is put as the guest has it, unless
+    /// `strict`, which refuses it (`Ok(false)`). The object memory pool
+    /// follows ([`BlockPool::resync`]). Leaves the table clean.
+    fn read_in<M: Mem + ?Sized>(
+        &mut self,
+        m: &M,
+        addr: u32,
+        unwritten: &dyn crate::Unwritten,
+        strict: bool,
+    ) -> Result<bool, ImportError> {
+        let array = DatumArray::at(addr);
+        if array.element_size(m)? as u32 != STRIDE {
+            return Err(ImportError::Corrupt("element size is not a header's"));
+        }
         let high = array.high_water(m)?.max(0) as u32;
         let scan = Off::<i32>::new(0x34).read(m, addr)?.max(0) as u32;
         let next_salt = Off::<u16>::new(0x40).read(m, addr)?;
         let (data, bitmap) = (array.data(m)?, array.bitmap(m)?);
-        let stride = array.element_size(m)? as u32;
-        if stride != STRIDE {
-            return Err(ImportError::Corrupt("element size is not a header's"));
+        if high > self.capacity() {
+            return Err(ImportError::Corrupt("counts exceed the pool"));
         }
-        let mut parts = Vec::with_capacity(high as usize);
-        for slot in 0..high {
-            let header = ObjectHeader::at(data.wrapping_add(slot * stride));
-            let word = Off::<u32>::new(0).read(m, bitmap.wrapping_add((slot >> 5) * 4))?;
-            let salt = header.salt(m)?;
-            if salt == 0 || word & (1 << (slot & 31)) == 0 {
-                parts.push((0, None));
-                continue;
-            }
-            let (body_addr, body_size) = (header.body(m)?, header.body_size(m)?);
-            let mut body = vec![0u8; if body_addr == 0 { 0 } else { usize::from(body_size) }];
-            if !body.is_empty() {
-                m.read_bytes(body_addr, &mut body)?;
-            }
-            parts.push((
-                salt,
-                Some(ObjectRecord {
-                    flags: header.flags(m)?,
-                    kind: header.kind(m)?,
-                    cluster: header.cluster(m)?,
-                    body_size,
-                    body_addr,
-                    body,
-                }),
-            ));
+        let trust = !self.is_dirty();
+        let unwritten: &dyn crate::Unwritten = if trust { unwritten } else { &crate::AnyWritten };
+        let mut bufs = std::mem::take(&mut self.bufs);
+        let read = self.read_slots(m, &mut bufs, (data, bitmap, high), unwritten, strict);
+        self.bufs = bufs;
+        if !read? {
+            return Ok(false);
         }
-        let pool = Pool::from_parts(capacity, next_salt, scan, parts).map_err(ImportError::Corrupt)?;
+        self.pool.sync_state(high, next_salt, scan).map_err(ImportError::Corrupt)?;
+        self.imported.truncate(high as usize);
         // An unreadable pool header is no pool (an arena without one); a
         // list that disagrees with itself is a bug in what left it so.
-        let heap = match BlockPool::import(m) {
-            Ok(h) => h,
-            Err(HeapError::Fault(_)) => BlockPool::default(),
+        match self.heap.resync(m, unwritten) {
+            Ok(()) => {}
+            Err(HeapError::Fault(_)) => self.heap = BlockPool::default(),
             Err(HeapError::Corrupt(what)) => return Err(ImportError::Corrupt(what)),
-        };
-        let imported = pool.iter().map(|(h, r)| (h.index(), r.body.clone())).collect();
-        Ok(Some(Self { pool, name: OBJECT_NAME, heap, data_addr: data, imported }))
+        }
+        self.data_addr = data;
+        self.clear_dirty();
+        Ok(true)
+    }
+
+    /// The slots of [`Self::read_in`]; `false` when `strict` refuses one.
+    fn read_slots<M: Mem + ?Sized>(
+        &mut self,
+        m: &M,
+        bufs: &mut ReadBufs,
+        (data, bitmap, high): (u32, u32, u32),
+        unwritten: &dyn crate::Unwritten,
+        strict: bool,
+    ) -> Result<bool, ImportError> {
+        if strict && high != self.high_water() {
+            return Ok(false);
+        }
+        bufs.headers.resize((high * STRIDE) as usize, 0);
+        bufs.words.resize((high.div_ceil(32) * 4) as usize, 0);
+        if high > 0 {
+            m.read_bytes(data, &mut bufs.headers)?;
+            m.read_bytes(bitmap, &mut bufs.words)?;
+        }
+        for slot in 0..high {
+            let at = (slot * STRIDE) as usize;
+            let h = &bufs.headers[at..at + STRIDE as usize];
+            let salt = u16::from_le_bytes([h[0], h[1]]);
+            let word = u32::from_le_bytes(bufs.words[(slot >> 5) as usize * 4..][..4].try_into().unwrap());
+            let live = salt != 0 && word & (1 << (slot & 31)) != 0;
+            let held = self.pool.handle_at(slot as u16);
+            if !live {
+                if strict && held.is_some() {
+                    return Ok(false);
+                }
+                if held.is_some() || slot >= self.pool.high_water() {
+                    self.pool.sync_slot(slot as u16, 0, None);
+                }
+                self.imported.forget(slot as u16);
+                continue;
+            }
+            let held = held.filter(|h| h.salt() == salt);
+            if strict && held.is_none() {
+                return Ok(false);
+            }
+            let (flags, kind) = (h[2], h[3]);
+            let cluster = u16::from_le_bytes([h[4], h[5]]);
+            let body_size = u16::from_le_bytes([h[6], h[7]]);
+            let body_addr = u32::from_le_bytes([h[8], h[9], h[10], h[11]]);
+            let fields = (flags, kind, cluster, body_size, body_addr);
+            let len = if body_addr == 0 { 0 } else { usize::from(body_size) };
+            let same_header = held
+                .and_then(|h| self.pool.get(h))
+                .is_some_and(|r| (r.flags, r.kind, r.cluster, r.body_size, r.body_addr) == fields);
+            if same_header && self.imported.has(slot as u16) && (len == 0 || unwritten.unwritten(body_addr, len as u32)) {
+                // The guest left the body as the table last read it.
+                continue;
+            }
+            bufs.body.resize(len, 0);
+            if len != 0 {
+                m.read_bytes(body_addr, &mut bufs.body)?;
+            }
+            self.imported.set(slot as u16, &bufs.body);
+            match held {
+                Some(h) => {
+                    if !(same_header && self.pool.get(h).is_some_and(|r| r.body == bufs.body)) {
+                        let r = self.pool.get_mut(h).expect("a live handle");
+                        (r.flags, r.kind, r.cluster, r.body_size, r.body_addr) = fields;
+                        r.body.clone_from(&bufs.body);
+                    }
+                }
+                None => {
+                    let record = ObjectRecord { flags, kind, cluster, body_size, body_addr, body: bufs.body.clone() };
+                    self.pool.sync_slot(slot as u16, salt, Some(record));
+                }
+            }
+        }
+        Ok(true)
     }
 
     /// Re-read object `h`'s header fields and body from the guest, for a
@@ -415,7 +556,7 @@ impl ObjectTable {
             body,
         };
         let Some(slot) = self.pool.get_mut(h) else { return Ok(false) };
-        self.imported.insert(h.index(), record.body.clone());
+        self.imported.set(h.index(), &record.body);
         *slot = record;
         Ok(true)
     }
@@ -483,69 +624,39 @@ impl ObjectTable {
     /// then in an unspecified state, to be replaced. Leaves the table
     /// clean, as an import does.
     pub fn resync_in_place<M: Mem + ?Sized>(&mut self, m: &M) -> Result<bool, Fault> {
+        if !self.agrees_with(m)? {
+            return Ok(false);
+        }
+        self.resync(m, &crate::AnyWritten, true)
+    }
+
+    /// [`Self::resync_in_place`] that follows the guest's allocations and
+    /// frees in place as well, and reads only what `unwritten` cannot vouch
+    /// for (docs/rewrites/sim-objects/sim-rewrite-objects.md, "Reading the
+    /// guest again"): a slot the guest made or gave another salt is read in,
+    /// a slot it freed is freed, the allocation state is the guest's, and a
+    /// body or block header the guest did not write since the last read is
+    /// not read. `false` only for no array, another array (data address,
+    /// capacity or stride) or an array or pool that is not well formed: a
+    /// whole [`Self::import`] is due, and the table is in an unspecified
+    /// state. Leaves the table clean.
+    pub fn resync_with<M: Mem + ?Sized>(&mut self, m: &M, unwritten: &dyn crate::Unwritten) -> Result<bool, Fault> {
+        self.resync(m, unwritten, false)
+    }
+
+    fn resync<M: Mem + ?Sized>(&mut self, m: &M, unwritten: &dyn crate::Unwritten, strict: bool) -> Result<bool, Fault> {
         let Some(addr) = guest_layout::global::OBJECTS.pointer(m)? else {
             return Ok(false);
         };
         let array = DatumArray::at(addr);
-        let (data, bitmap) = (array.data(m)?, array.bitmap(m)?);
-        if data != self.data_addr
-            || array.maximum_count(m)?.max(0) as u32 != self.capacity()
-            || array.element_size(m)? as u32 != STRIDE
-            || !self.agrees_with(m)?
-        {
+        if array.data(m)? != self.data_addr || array.maximum_count(m)?.max(0) as u32 != self.capacity() {
             return Ok(false);
         }
-        let high = self.high_water();
-        let mut headers = vec![0u8; (high * STRIDE) as usize];
-        let mut words = vec![0u8; (high.div_ceil(32) * 4) as usize];
-        if high > 0 {
-            m.read_bytes(data, &mut headers)?;
-            m.read_bytes(bitmap, &mut words)?;
+        match self.read_in(m, addr, unwritten, strict) {
+            Ok(done) => Ok(done),
+            Err(ImportError::Fault(f)) => Err(f),
+            Err(ImportError::Corrupt(_)) => Ok(false),
         }
-        let mut scratch = Vec::new();
-        for slot in 0..high {
-            let at = (slot * STRIDE) as usize;
-            let h = &headers[at..at + STRIDE as usize];
-            let salt = u16::from_le_bytes([h[0], h[1]]);
-            let word = u32::from_le_bytes(words[(slot >> 5) as usize * 4..][..4].try_into().unwrap());
-            let live = salt != 0 && word & (1 << (slot & 31)) != 0;
-            let Some(handle) = self.pool.handle_at(slot as u16) else {
-                if live {
-                    return Ok(false);
-                }
-                continue;
-            };
-            if !live || handle.salt() != salt {
-                return Ok(false);
-            }
-            let (flags, kind) = (h[2], h[3]);
-            let cluster = u16::from_le_bytes([h[4], h[5]]);
-            let body_size = u16::from_le_bytes([h[6], h[7]]);
-            let body_addr = u32::from_le_bytes([h[8], h[9], h[10], h[11]]);
-            scratch.clear();
-            scratch.resize(if body_addr == 0 { 0 } else { usize::from(body_size) }, 0);
-            if !scratch.is_empty() {
-                m.read_bytes(body_addr, &mut scratch)?;
-            }
-            let Some(held) = self.pool.get(handle) else { return Ok(false) };
-            if (held.flags, held.kind, held.cluster, held.body_size, held.body_addr) == (flags, kind, cluster, body_size, body_addr)
-                && held.body == scratch
-            {
-                self.imported.entry(handle.index()).or_default().clone_from(&scratch);
-                continue;
-            }
-            self.imported.insert(handle.index(), scratch.clone());
-            let Some(slot) = self.pool.get_mut(handle) else { return Ok(false) };
-            *slot = ObjectRecord { flags, kind, cluster, body_size, body_addr, body: std::mem::take(&mut scratch) };
-        }
-        self.heap = match BlockPool::import(m) {
-            Ok(h) => h,
-            // As `import`: an unreadable pool header is no pool.
-            Err(HeapError::Fault(_)) => BlockPool::default(),
-            Err(HeapError::Corrupt(_)) => return Ok(false),
-        };
-        self.clear_dirty();
-        Ok(true)
     }
 
     /// The object in `raw`'s slot read again; `false` when the table holds
@@ -720,7 +831,7 @@ impl ObjectTable {
     /// new one, or freed the slot). A slot the table made itself is never
     /// reallocated by the guest this way.
     fn guest_reallocated<M: Mem + ?Sized>(&self, m: &M, data: u32, h: Handle) -> Result<bool, Fault> {
-        if !self.imported.contains_key(&h.index()) {
+        if !self.imported.has(h.index()) {
             return Ok(false);
         }
         let header = ObjectHeader::at(data.wrapping_add(u32::from(h.index()) * STRIDE));
@@ -757,7 +868,7 @@ impl ObjectTable {
     /// The first word (offset, guest's value, copy's value) of `r`'s body
     /// the guest changed since this table read it while the copy did not.
     fn stale_word<M: Mem + ?Sized>(&self, m: &M, slot: u16, r: &ObjectRecord) -> Option<(usize, u32, u32)> {
-        let base = self.imported.get(&slot)?;
+        let base = self.imported.get(slot)?;
         if base.len() != r.body.len() || r.body.is_empty() {
             return None;
         }

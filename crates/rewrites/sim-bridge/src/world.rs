@@ -73,15 +73,16 @@ pub fn import_objects(m: &(impl guest_layout::Mem + ?Sized), objects: &Mutex<Obj
 /// [`import_objects`] for the object table alone: what a callout whose
 /// callee writes objects (not lights or effects) reads back.
 ///
-/// The table the world holds is read in place ([`ObjectTable::resync_in_place`]:
-/// bulk header reads, no change to a slot that agrees) when the guest has
-/// not allocated or freed since, and replaced by a whole import otherwise.
+/// The table the world holds is read in place ([`ObjectTable::resync_with`]:
+/// bulk header reads, the guest's allocations and frees followed in place,
+/// no change to a slot that agrees), and replaced by a whole import only
+/// for another array. Every body is compared: no write watch vouches here.
 /// A debug build, and a run with `H2_OBJECTS_COMPARE`, checks each in-place
 /// result against a whole import.
 pub fn import_object_table(m: &(impl guest_layout::Mem + ?Sized), objects: &Mutex<ObjectTable>) {
     {
         let mut held = lock_objects(objects);
-        if matches!(held.resync_in_place(m), Ok(true)) {
+        if matches!(held.resync_with(m, &sim_objects::AnyWritten), Ok(true)) {
             if cfg!(debug_assertions) || objects_compare_on() {
                 assert_resync_is_import(m, &held);
             }
@@ -98,7 +99,7 @@ pub fn import_object_table(m: &(impl guest_layout::Mem + ?Sized), objects: &Mute
 
 /// The in-place read `held` is a whole import of the arena, bit for bit: a
 /// difference is a bug in [`ObjectTable::resync_in_place`], and panics.
-fn assert_resync_is_import(m: &(impl guest_layout::Mem + ?Sized), held: &ObjectTable) {
+pub(crate) fn assert_resync_is_import(m: &(impl guest_layout::Mem + ?Sized), held: &ObjectTable) {
     let full = ObjectTable::import(m).ok().flatten().expect("objects: the arena imports after an in-place read");
     assert!(
         held.encode() == full.encode() && !held.is_dirty(),
@@ -619,7 +620,7 @@ mod tests {
         import_object_table(&p.ram, &table);
         let full = ObjectTable::import(&p.ram).unwrap().unwrap();
         assert_eq!(lock_objects(&table).encode(), full.encode());
-        // An object freed by the callee: a whole import.
+        // An object freed by the callee: followed in place, equal to a whole import.
         p.free(1);
         // The guest's delete lowers the scan start to the slot it freed: a
         // free slot below it is a corrupt array.

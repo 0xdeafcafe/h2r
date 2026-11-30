@@ -3,7 +3,8 @@
 //! objects and the shared stream imported from the guest first and written back after.
 //!
 //! An entry builds the [`sim_ai::AiCx`] of one call: the AI's arrays read from the guest
-//! ([`sim_ai::Ai::import`]), the object table in place, the players read again from their
+//! ([`sim_ai::Ai::import`]), the object table the last entry left, read again for what the guest
+//! wrote since ([`crate::object_writes`]), the players read again from their
 //! arrays, the engine's globals, the tag views, the stream's word, and a [`GuestHost`] whose
 //! callouts scatter and import the stores around each guest call. The world is not read: an
 //! entry may run inside a `World` row (a callout of the AI row, whose world is lent out), and
@@ -19,7 +20,6 @@ use hooks::Builder;
 use sim_ai::entry::{Args, Reg, RetKind, Sig, Thunk};
 use sim_ai::{AiCx, Nav};
 use sim_game::GameState;
-use sim_objects::ObjectTable;
 use sim_players::PlayersState;
 use sim_world::{Rng, Tick};
 
@@ -123,19 +123,17 @@ pub async fn run_entry(cx: Cx, sig: Sig, thunk: Thunk, needs_tags: bool) -> Entr
     // The stores: the AI out of its static (a nested entry finds it empty and reads the guest's
     // copy, which the outer call scattered before it called out), the objects and the stream.
     let mut ai = std::mem::take(&mut *sim_ai::guest::lock(&sim_ai::guest::AI));
-    let mut objects = ObjectTable::default();
     let mut players = PlayersState::default();
     let mut game = GameState::default();
     // The AI's arrays stay in the guest: the headers and salts now, each record when the port
     // first touches it, through this entry's memory while `_reading` is held.
     let _reading = sim_ai::guest::reading(&cx);
-    let (rng, tick) = cx.read(|m| {
+    let (rng, tick, mut objects, objects_at) = cx.write(|m| {
+        // The objects the last entry left, read again for what the guest
+        // wrote since (`crate::object_writes`), not imported whole.
+        let (objects, objects_at) = crate::object_writes::take(&mut *m);
+        let m: &dyn guest_layout::memory::GuestMemory = &*m;
         ai.refresh(m).unwrap_or_else(|e| panic!("sim-ai entry: refresh the AI: {e:?}"));
-        match ObjectTable::import(m) {
-            Ok(Some(t)) => objects = t,
-            Ok(None) | Err(sim_objects::ImportError::Fault(_)) => {}
-            Err(e) => panic!("sim-ai entry: the guest's objects array is corrupt: {e:?}"),
-        }
         match players.reread(m) {
             Ok(()) | Err(sim_players::ImportError::Fault(_)) => {}
             Err(e) => panic!("sim-ai entry: the guest's players array is corrupt: {e:?}"),
@@ -147,7 +145,7 @@ pub async fn run_entry(cx: Cx, sig: Sig, thunk: Thunk, needs_tags: bool) -> Entr
         let now = m.u32(time.wrapping_add(engine::sim_tick::TIME_TICK)).unwrap_or(0);
         let rate = m.u16(time.wrapping_add(2)).unwrap_or(0) as i16;
         let rng = engine::players_seam::read_seed(m).unwrap_or_else(|e| panic!("sim-ai entry: the stream: {e:?}"));
-        (rng, Tick::new(now, rate.max(0) as u32))
+        (rng, Tick::new(now, rate.max(0) as u32), objects, objects_at)
     });
     // The map lifecycle slots run at a map load and dispose, before (or without) the AI's tags:
     // a multiplayer map has none to read. They read no tag, so they get empty views.
@@ -169,15 +167,19 @@ pub async fn run_entry(cx: Cx, sig: Sig, thunk: Thunk, needs_tags: bool) -> Entr
         };
         thunk(&mut aicx, &args).await
     };
-    // Back to the guest: the AI's dirty slots and blocks, the objects, the stream.
+    // Back to the guest: the AI's dirty slots and blocks, the objects' dirty
+    // slots, the stream. The objects stay held for the next entry.
     cx.write(|m| {
         ai.scatter(&mut *m).unwrap_or_else(|e| panic!("sim-ai entry: scatter the AI: {e:?}"));
         if objects.is_dirty() {
-            objects.scatter(&mut *m).unwrap_or_else(|e| panic!("sim-ai entry: scatter the objects: {e:?}"));
+            objects
+                .scatter_slots_at(&mut *m, &objects.dirty_slots(), "sim-ai entry")
+                .unwrap_or_else(|e| panic!("sim-ai entry: scatter the objects: {e:?}"));
             objects.clear_dirty();
         }
         engine::players_seam::scatter_seed(&rng, m).unwrap_or_else(|e| panic!("sim-ai entry: scatter the stream: {e:?}"));
     });
+    crate::object_writes::put(objects, objects_at);
     *sim_ai::guest::lock(&sim_ai::guest::AI) = ai;
     let pop = u16::from(sig.stack) * 4;
     Ok(match sig.ret {

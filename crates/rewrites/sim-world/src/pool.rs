@@ -406,6 +406,48 @@ impl<T> Pool<T> {
         })
     }
 
+    /// Put slot `index` as the guest's array holds it, for a pool read again
+    /// in place (`ObjectTable::resync_in_place`): `salt` 0 frees it, any
+    /// other salt makes it live with `value`. Slots below `index` that the
+    /// pool did not have come in free. Marks nothing changed: the guest is
+    /// the source. [`Self::sync_state`] must follow, before any other use.
+    pub fn sync_slot(&mut self, index: u16, salt: u16, value: Option<T>) {
+        self.hash = std::sync::OnceLock::new();
+        let i = usize::from(index);
+        while self.slots.len() <= i {
+            self.slots.push(Slot::new(0, None));
+        }
+        self.slots[i] = Slot::new(salt, if salt == 0 { None } else { value });
+    }
+
+    /// The allocation state a resync read with its slots
+    /// ([`Self::sync_slot`]): the high water, the next salt and the scan
+    /// start, checked as [`Self::from_parts`] checks them. The live count
+    /// is counted again. An `Err` leaves the pool to be replaced.
+    pub fn sync_state(&mut self, high: u32, next_salt: u16, free_scan_start: u32) -> Result<(), &'static str> {
+        self.hash = std::sync::OnceLock::new();
+        if next_salt < SALT_FLOOR || next_salt == SALT_END {
+            return Err("next salt out of range");
+        }
+        if high > self.capacity || free_scan_start > high {
+            return Err("counts exceed the pool");
+        }
+        if (self.slots.len() as u32) < high {
+            return Err("a slot below the high water was not read");
+        }
+        self.slots.truncate(high as usize);
+        if self.slots.last().is_some_and(|s| s.salt == 0) {
+            return Err("high water sits on a free slot");
+        }
+        if self.slots[..free_scan_start as usize].iter().any(|s| s.salt == 0) {
+            return Err("free slot below the scan start");
+        }
+        self.next_salt = next_salt;
+        self.free_scan_start = free_scan_start;
+        self.active = self.slots.iter().filter(|s| s.salt != 0).count() as u32;
+        Ok(())
+    }
+
     /// Live handles in slot order; collect to mutate while walking.
     pub fn handles(&self) -> Vec<Handle> {
         self.iter().map(|(h, _)| h).collect()

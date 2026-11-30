@@ -219,12 +219,18 @@ slots from the arena, which is correct because the guest was handed the
 truth before it ran.
 
 The import of the objects and effects arrays reads the held table in place
-(`ObjectTable::resync_in_place`, `EffectTable::resync_in_place`): two bulk
-reads of the array, and a slot that already agrees is left alone. The
-guest's allocation state (high water, scan start, live count, next salt)
-and each slot's salt and liveness must agree with the table, or the seam
-falls back to a whole import. A debug build and `H2_OBJECTS_COMPARE` check
-each in-place read against a whole import. The Havok heap reads into its
+(`ObjectTable::resync_with`, `EffectTable::resync_in_place`): bulk reads of
+the array, and a slot that already agrees is left alone. The objects
+follow the guest's allocations and frees in place too; the effects'
+allocation state (high water, scan start, live count, next salt) and each
+slot's salt and liveness must agree with the table, or the seam falls back
+to a whole import. A debug build and `H2_OBJECTS_COMPARE` check each
+in-place read against a whole import.
+
+The AI's entries keep their own table between calls and read only the
+bodies a write watch cannot vouch for
+(docs/rewrites/sim-objects/sim-rewrite-objects.md, "Reading the guest
+again"). The Havok heap reads into its
 held buffer (`Heap::import_in_place`) and only for a row whose `writes`
 name `Physics`.
 

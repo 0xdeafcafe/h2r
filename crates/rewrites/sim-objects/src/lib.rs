@@ -77,6 +77,7 @@ pub mod wake_table;
 pub mod walk;
 pub mod world_position;
 pub mod writers;
+pub mod unwritten;
 // Slice 4: the bounds arithmetic.
 pub mod bounds;
 
@@ -92,5 +93,6 @@ pub use kinds::biped::BipedPart;
 pub use events::{Damage, Kill, SimEvent};
 pub use heap::BlockPool;
 pub use table::{ImportError, ObjectRecord, ObjectTable, PoolMem, PoolMemMut};
+pub use unwritten::{AnyWritten, Unwritten};
 pub use lights::{LightRecord, LightTable};
 pub use view::{ObjRef, Objects};
