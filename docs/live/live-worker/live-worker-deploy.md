@@ -98,21 +98,31 @@ no deployed `blobs.json` names them.
 `.github/workflows/live-deploy.yml` runs `deploy.sh production
 --yes-production` on each push to master once the Linux workflow
 (`linux.yml`) passes for it, and on demand. The macOS and other platform
-workflows do not hold it back: the hosts run Linux. Before it, the
-job installs Rust from `rust-toolchain.toml`, Zig and cargo-zigbuild and
-runs `deploy/host/build.sh --h2`, so the deploy builds and pushes the
-host image for that commit's `h2` when the registry lacks its tag. It also
-builds h2r in the browser's modules into `web/public/halo2/` (the toolchain
-with the wasm32 target, `bun run wasm`, wasm-bindgen 0.2.130,
-`scripts/play-web.sh`, `scripts/game-web.sh`, and `scripts/studio-web.sh`
-with Emscripten 7.0.1), each `continue-on-error`, so deploy.sh's step 2
-ships them at /halo2/.
+workflows do not hold it back: the hosts run Linux. Every job checks out
+the commit the Linux workflow tested (`DEPLOY_SHA`, the run's `head_sha`),
+and four build jobs run in parallel before the deploy job:
+
+| Job | Builds | Artifact | The deploy job puts it in |
+|---|---|---|---|
+| `linux-h2` | Rust from `rust-toolchain.toml`, Zig and cargo-zigbuild, then `deploy/host/build.sh --h2` | `linux-h2` | `deploy/host/stage/h2`, marked executable again |
+| `web (h2-web)` | `bun run wasm` | `web-h2-web` | `web/public/halo2/h2-web.wasm` |
+| `web (game)` | `scripts/game-web.sh` (wasm-bindgen 0.2.130) | `web-game` | `web/public/halo2/game/` |
+| `web (studio)` | `scripts/studio-web.sh` (wasm-bindgen 0.2.130, Emscripten 7.0.1) | `web-studio` | `web/public/halo2/studio/` |
+
+The build jobs hold no secrets, and compile through sccache
+([build-speed.md](../../dev/build-speed.md#ci)). The deploy job waits for
+all four and runs only if `linux-h2` passed, so the deploy builds and
+pushes the host image for that commit's `h2` when the registry lacks its
+tag. The browser builds are each `continue-on-error`: a browser job
+uploads whatever its build wrote, the deploy job's fetch of a missing
+artifact fails without stopping it, and deploy.sh's step 2 ships what is
+in `web/public/halo2/` at /halo2/, warning about each module it lacks.
 
 The
 image holds public code only. The game module stays in the private
 host-data bundle; when a commit changes the generator, the owner
 refreshes it there
-([The game module](../live-server/dedicated-host/dedicated-host-build.md#the-game-module)). The job reads two repository secrets:
+([The game module](../live-server/dedicated-host/dedicated-host-build.md#the-game-module)). The deploy job, alone, reads two repository secrets:
 `CLOUDFLARE_API_TOKEN` (a token with Workers Scripts, Workers Routes,
 Containers and R2 edit, and Account Settings read) and
 `CLOUDFLARE_ACCOUNT_ID`.

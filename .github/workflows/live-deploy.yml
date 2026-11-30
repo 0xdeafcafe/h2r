@@ -4,14 +4,17 @@ name: Live deploy
 # dedicated host image to production once the Linux workflow has passed on a
 # push to master (docs/live/live-worker/live-worker.md, "Deploy from CI"). It deploys
 # the commit that workflow tested, not the branch tip.
-# The host image holds public code only: this job builds the Linux h2
-# (deploy/host/build.sh --h2, glibc 2.36 through cargo-zigbuild) and
+# The host image holds public code only: the linux-h2 job builds the Linux
+# h2 (deploy/host/build.sh --h2, glibc 2.36 through cargo-zigbuild) and
 # deploy.sh pushes the image by content tag. The game module compiled from
 # the owner's disc never comes near CI: hosts take it from the private
 # host-data bundle (docs/live/live-server/dedicated-host/dedicated-host-build.md#the-game-module).
+# The Linux h2 and the browser modules build in parallel jobs that hold no
+# secrets, each on the same commit, and hand their files to the deploy job
+# as artifacts (docs/live/live-worker/live-worker-deploy.md, "Deploy from CI").
 # Skips until the CLOUDFLARE_API_TOKEN secret is set.
 
-# workflow_run jobs get the repository's secrets, so the job runs only for a
+# workflow_run jobs get the repository's secrets, so the jobs run only for a
 # push to master in this repository (never a fork's or a pull request's run).
 
 on:
@@ -28,9 +31,14 @@ concurrency:
   group: live-deploy
   cancel-in-progress: false
 
+env:
+  # The commit the Linux workflow tested; a manual run deploys the commit
+  # it was started on. Every job checks this one out.
+  DEPLOY_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+
 jobs:
   # A job's `if` cannot read secrets: this one says whether the token is
-  # set, so the deploy job skips as a whole without it.
+  # set, so every job below skips without it.
   gate:
     if: >-
       github.event_name == 'workflow_dispatch' ||
@@ -53,39 +61,30 @@ jobs:
             echo "CLOUDFLARE_API_TOKEN is not set; nothing deployed"
           fi
 
-  deploy:
+  # The Linux h2 for the host image. sccache keeps every compiled crate in
+  # the Actions cache, the workspace's included; rust-cache keeps only the
+  # registry (docs/dev/build-speed.md, "CI").
+  linux-h2:
     needs: gate
     if: needs.gate.outputs.token == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 120
-    environment: production
+    timeout-minutes: 60
     env:
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-      H2_WORKER_HOME: ${{ github.workspace }}/.worker-home
       CARGO_INCREMENTAL: "0"
-      RUSTC_WRAPPER: ""
+      RUSTC_WRAPPER: sccache
+      SCCACHE_GHA_ENABLED: "true"
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
-          # The commit the Linux workflow tested; a manual run deploys the
-          # commit it was started on.
-          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
-      - uses: ./.github/actions/lfs # web/public/art
-      - uses: oven-sh/setup-bun@735343b667d3e6f658f44d0eca948eb6282f2b76 # v2.0.2
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        with:
-          path: .worker-home
-          key: worker-home-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
-          restore-keys: worker-home-
-      # The Linux host: Rust from rust-toolchain.toml with the glibc target
-      # (and wasm32 for h2r in the browser's modules, the /halo2/ steps
-      # below), and cargo-zigbuild with Zig, the same tools build.sh uses on
-      # a Mac.
+          ref: ${{ env.DEPLOY_SHA }}
+      # Rust from rust-toolchain.toml with the glibc target, and
+      # cargo-zigbuild with Zig, the same tools build.sh uses on a Mac.
+      # sccache wraps rustc only; zig cc compiles the C.
       - name: Install Rust
-        run: >-
-          scripts/ci/install-rust.sh
-          --target x86_64-unknown-linux-gnu --target wasm32-unknown-unknown
+        run: scripts/ci/install-rust.sh --target x86_64-unknown-linux-gnu
+      - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
+        with:
+          version: v0.20.1
       - name: Install Zig and cargo-zigbuild
         run: |
           python3 -m venv "$RUNNER_TEMP/zig"
@@ -97,30 +96,151 @@ jobs:
         with:
           shared-key: live-host
           cache-on-failure: true
+          cache-targets: false
       - name: Stage the Linux h2
         run: deploy/host/build.sh --h2
-      # h2r in the browser at live.forbes.red/halo2/ (docs/apps/h2-web/web-play.md,
-      # "On live.forbes.red"): the modules the Pages workflow builds into
-      # web/public/halo2/, which deploy.sh's web build (`bun run build`)
-      # copies into web/dist/halo2/. Each is continue-on-error:
-      # the Live deploy never waits on the browser page, and a module that
-      # did not build is one the page says isn't in this build.
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: linux-h2
+          path: deploy/host/stage/h2
+          if-no-files-found: error
+          retention-days: 1
+      - name: sccache statistics
+        if: always()
+        run: sccache --show-stats
+
+  # h2r in the browser at live.forbes.red/halo2/ (docs/apps/h2-web/web-play.md,
+  # "On live.forbes.red"): the modules the Pages workflow builds into
+  # web/public/halo2/, which deploy.sh's web build (`bun run build`) copies
+  # into web/dist/halo2/. One job per module, in parallel. Each build step
+  # is continue-on-error and each job uploads whatever its build wrote: the
+  # Live deploy never waits on the browser page, and a module that did not
+  # build is one the page says isn't in this build.
+  web:
+    needs: gate
+    if: needs.gate.outputs.token == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - module: h2-web
+            path: web/public/halo2/h2-web.wasm
+          - module: game
+            path: web/public/halo2/game/
+          - module: studio
+            path: web/public/halo2/studio/
+    name: web (${{ matrix.module }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      CARGO_INCREMENTAL: "0"
+      RUSTC_WRAPPER: sccache
+      SCCACHE_GHA_ENABLED: "true"
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ env.DEPLOY_SHA }}
+      - uses: ./.github/actions/lfs
+      - name: Install Rust
+        run: scripts/ci/install-rust.sh --target wasm32-unknown-unknown
+      - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
+        with:
+          version: v0.20.1
+      - uses: Swatinem/rust-cache@aa7c1c80a07a27a84c0aa76d0cef0aad3830e330 # v2.7.8
+        with:
+          shared-key: live-web
+          cache-on-failure: true
+          cache-targets: false
+      - uses: oven-sh/setup-bun@735343b667d3e6f658f44d0eca948eb6282f2b76 # v2.0.2
+        if: matrix.module == 'h2-web'
+      # wasm-bindgen-cli and the Emscripten SDK, for game-web.sh and
+      # studio-web.sh.
       - uses: ./.github/actions/web-tools
+        if: matrix.module != 'h2-web'
         continue-on-error: true
       - name: Build h2r's Rust module for the browser
+        if: matrix.module == 'h2-web'
         continue-on-error: true
         working-directory: web
         run: bun install --frozen-lockfile && bun run wasm
-      - name: Build the main menu scene for the browser
-        continue-on-error: true
-        run: scripts/play-web.sh
       - name: Build the lifted game's modules for the browser
+        if: matrix.module == 'game'
         continue-on-error: true
         run: scripts/game-web.sh
       - name: Build Studio for the browser (/halo2/editor/)
+        if: matrix.module == 'studio'
         continue-on-error: true
         run: |
           source ~/emsdk/emsdk_env.sh
           scripts/studio-web.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: ${{ !cancelled() }}
+        with:
+          name: web-${{ matrix.module }}
+          path: ${{ matrix.path }}
+          if-no-files-found: ignore
+          retention-days: 1
+      - name: sccache statistics
+        if: always()
+        run: sccache --show-stats
+
+  # The only job with the Cloudflare secrets. It waits for the Linux h2,
+  # which the host image needs, and for the browser jobs to end, and ships
+  # whatever they built: a browser job that failed leaves its module out.
+  deploy:
+    needs: [gate, linux-h2, web]
+    if: >-
+      !cancelled() &&
+      needs.gate.outputs.token == 'true' &&
+      needs.linux-h2.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    environment: production
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      H2_WORKER_HOME: ${{ github.workspace }}/.worker-home
+      CARGO_INCREMENTAL: "0"
+      RUSTC_WRAPPER: ""
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ env.DEPLOY_SHA }}
+      - uses: ./.github/actions/lfs # web/public/art
+      - uses: oven-sh/setup-bun@735343b667d3e6f658f44d0eca948eb6282f2b76 # v2.0.2
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: .worker-home
+          key: worker-home-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+          restore-keys: worker-home-
+      # Names the pinned toolchain in RUSTUP_TOOLCHAIN for deploy.sh's Worker
+      # build, which installs it with wasm32 in .worker-home.
+      - name: Install Rust
+        run: scripts/ci/install-rust.sh
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: linux-h2
+          path: deploy/host/stage
+      # An artifact drops the executable bit.
+      - name: Mark the Linux h2 executable
+        run: chmod +x deploy/host/stage/h2
+      - name: Fetch h2r's Rust module for the browser
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        continue-on-error: true
+        with:
+          name: web-h2-web
+          path: web/public/halo2
+      - name: Fetch the lifted game's modules for the browser
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        continue-on-error: true
+        with:
+          name: web-game
+          path: web/public/halo2/game
+      - name: Fetch Studio for the browser
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        continue-on-error: true
+        with:
+          name: web-studio
+          path: web/public/halo2/studio
       - name: Deploy production
         run: crates/live/live-worker/deploy.sh production --yes-production
