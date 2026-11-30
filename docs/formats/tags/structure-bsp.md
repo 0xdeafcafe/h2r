@@ -38,7 +38,7 @@ Engine anchors used throughout:
 | `0x000d170d`..`0x000d173e` | same tables, second consumer | Render-info layouts (cluster and instance). |
 
 `0x004e0348` holds the active BSP pointer and `0x004e0344` the active lightmap
-pointer, as already recorded in [engine-map.md](../../retail/engine-map.md).
+pointer, as already recorded in [engine-map.md](../../retail/engine-map/README.md).
 
 ## Structure BSP blocks
 

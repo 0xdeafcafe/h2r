@@ -132,7 +132,7 @@ DirectSound sees buffers and stream packets, not tags. Two ways to label
 them were considered.
 
 1. **A guest hook where the engine picks a tag.** The sound core is
-   `0x2185d0`..`0x2229d0` (`docs/retail/engine-map.md`), and named entry points
+   `0x2185d0`..`0x2229d0` (`docs/retail/engine-map/README.md`), and named entry points
    exist (`sound_cache_initialize` `0x2185d0`, looping sounds `0x21a0c0`,
    `sound_impulse_start` `0x2a9e00` for scripts), but nobody has traced
    where an impulse becomes a stream packet. A hook would need that trace,

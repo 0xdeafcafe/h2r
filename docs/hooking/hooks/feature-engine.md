@@ -579,7 +579,7 @@ Design only. No type, crate or command named here exists.
 
 ## Related
 
-- [engine-map.md](../../retail/engine-map.md): the retail engine by subsystem, with addresses.
+- [engine-map.md](../../retail/engine-map/README.md): the retail engine by subsystem, with addresses.
 - [sim-rewrite.md](../../rewrites/sim-rewrite.md): the simulation as Rust subsystems.
 - [README.md](../../rewrites/engine/README.md): the function contracts behind `engine-leaves`.
 - [settings-menu.md](../../formats/settings/settings-menu.md), [ui.md](../../formats/tags/ui.md): the

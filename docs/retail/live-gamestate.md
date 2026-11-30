@@ -60,7 +60,7 @@ A salted datum is `(salt << 16) | absolute_slot`; `0xffffffff` is none. For play
 
 ### Simulation lifecycle and tick envelope refinement
 
-The addresses in `docs/retail/engine-map.md` are real, but `0x00067e30` is initialisation, not match start.
+The addresses in `docs/retail/engine-map/README.md` are real, but `0x00067e30` is initialisation, not match start.
 
 | Function | ABI | Role | Confidence |
 |---|---|---|---|
@@ -390,4 +390,4 @@ Consistency rules:
 
 ## References
 
-- Local anchors and layouts: `docs/retail/engine-map.md`, `docs/hooking/guest-layout/datum_new.md`, `docs/retail/memory_pool.md`, `docs/formats/tags/structure-bsp.md`, `crates/hooking/guest-layout/src/datum.rs`, `crates/formats/tags/src/structure.rs`, `crates/formats/tags/src/geometry.rs`.
+- Local anchors and layouts: `docs/retail/engine-map/README.md`, `docs/hooking/guest-layout/datum_new.md`, `docs/retail/memory_pool.md`, `docs/formats/tags/structure-bsp.md`, `crates/hooking/guest-layout/src/datum.rs`, `crates/formats/tags/src/structure.rs`, `crates/formats/tags/src/geometry.rs`.

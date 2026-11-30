@@ -22,7 +22,7 @@ flowchart LR
 | Audio and movies | `audio/` | 8 | [audio.md](platform/audio/audio.md) |
 | Performance | `perf/` | 19 | [README.md](tools/perf/README.md) |
 | Formats and tags | `formats/` | 22 | [map-format.md](formats/map/map-format.md) |
-| Engine | `engine/` | 40 | [engine-map.md](retail/engine-map.md) |
+| Engine | `engine/` | 40 | [engine-map](retail/engine-map/README.md) |
 | Game features | `game/` | 74 | [settings-menu.md](formats/settings/settings-menu.md) |
 | Halo 1 | `halo1/` | 32 | [halo1 section](#halo-1-halo1) |
 | Xbox Live | `live/` | 70 | [live.md](live/live.md) |
@@ -231,8 +231,10 @@ follow [meta/docs-style.md](meta/docs-style.md).
 
 ## Engine (`engine/`)
 
-- [engine-map.md](retail/engine-map.md) (**start here**): survey of the retail engine's subsystems and where to start overriding
-- [engine-map-formats.md](retail/engine-map-formats.md): the engine map's data layouts: collision and physics models, UI tags, animation graphs, effects, objects and shaders
+- [engine-map](retail/engine-map/README.md) (**start here**): the whole retail executable by subsystem: the fifteen groups, who calls whom with weights, the main loop, the tick order, the system table and who owns which globals
+  - Groups: [AI](retail/engine-map/ai.md), [HaloScript](retail/engine-map/haloscript.md), [Physics/Havok](retail/engine-map/physics.md), [Animation](retail/engine-map/animation.md), [Objects/units/weapons/vehicles](retail/engine-map/objects.md), [Collision](retail/engine-map/collision.md), [Effects](retail/engine-map/effects.md), [Players/input/camera/FP](retail/engine-map/players.md), [Game engine](retail/engine-map/game-engine.md), [Network](retail/engine-map/network.md), [UI/HUD](retail/engine-map/ui.md), [Render front-end](retail/engine-map/render.md), [Sound](retail/engine-map/sound.md), [Cache/tags/IO/pools/shell](retail/engine-map/shell.md), [Maths/CRT/XDK](retail/engine-map/xdk.md): each group's entry points, key functions, globals, calls in and out and the data it hands over
+  - [formats.md](retail/engine-map/formats.md): the engine map's data layouts: collision and physics models, UI tags, animation graphs, effects, objects and shaders
+  - Notes: [2026-11-30-engine-map-graph.md](retail/notes/2026-11-30-engine-map-graph.md) (the graph measurements behind the map: group sizes, call pairs, how to repeat them)
 - [feature-engine.md](hooking/hooks/feature-engine.md): the feature engine: Rust subsystems at clean boundaries, hooks, settings; what is built and what is design
 - [guest-layout.md](hooking/guest-layout/guest-layout.md): `crates/hooking/guest-layout`: guest structure offsets and globals, the `impl.*` switch table, hook point shapes
 - [anim-sampling.md](rewrites/sim-anim/anim-sampling.md): animation sampling in Rust (`sim-anim`), native only: the contract, the decoded clips and the disc sweep

@@ -300,7 +300,7 @@ static TICK_COPY: Point = Point::new(
     "AI_SQUADS_ALLOCATE",
     0x0020_0930,
     Sig::Opaque,
-    "docs/retail/engine-map.md",
+    "docs/retail/engine-map/README.md",
 );
 
 #[test]

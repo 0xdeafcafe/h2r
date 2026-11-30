@@ -5,7 +5,7 @@
 //! no schema/build.rs involvement, so it merges independently of other groups.
 //! Every interpreted offset was read off the retail engine's UI code, not off a
 //! community definition; the addresses and the evidence are in `docs/formats/tags/ui.md`
-//! and `docs/retail/engine-map.md`. Bytes nobody has traced stay raw.
+//! and `docs/retail/engine-map/README.md`. Bytes nobody has traced stay raw.
 //!
 //! Model: a `wgit` screen owns *panes*; the engine builds one pane at a time.
 //! A pane owns blocks of widget definitions: buttons, lists, text blocks,

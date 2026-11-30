@@ -13,7 +13,7 @@ Code: `crates/rewrites/render-bridge/src/guest_entries.rs`, `crates/rewrites/ren
 
 The deleted d3d crate replaced the Direct3D 8 that Halo 2 links statically (XDK 5849, `D3D8LTCG`, the `D3D` section) at the API level, on top of `crates/platform/gfx`. It does not emulate the NV2A. The rule that holds throughout: game code does much of D3D's work inline, so the device reads guest state at use and drains a real push buffer, rather than intercepting every site.
 
-The analysis is static, from `h2 analyze` and `h2 symbols --list --no-xcheck` over the retail XBE (identity in [engine-map.md](../retail/engine-map.md)). Matches from XbSymbolDatabase identify a function; Cxbx's LTCG patch list was used for cross-reference only. Conventions are read off call-site setup plus register use at entry. No executable bytes or disassembly listings are included.
+The analysis is static, from `h2 analyze` and `h2 symbols --list --no-xcheck` over the retail XBE (identity in [engine-map.md](../retail/engine-map/README.md)). Matches from XbSymbolDatabase identify a function; Cxbx's LTCG patch list was used for cross-reference only. Conventions are read off call-site setup plus register use at entry. No executable bytes or disassembly listings are included.
 
 ## Summary
 

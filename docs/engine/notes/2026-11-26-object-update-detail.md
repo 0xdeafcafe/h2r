@@ -67,7 +67,7 @@ Code: `crates/rewrites/sim-objects` (kernels and typed views, no `runtime` depen
 | `d1410` | `UNIT_IMPORT_ANIMATION` | `(unit: eax) -> xmm0`; `ret`. Calls `1c6e30` | segment |
 | `be8e0` | `OBJECT_CHANGE_COLORS` | `(object: stack 0) -> al`; `ret 4` | segment, then leaf |
 | `13bb90` | none yet | `(function: eax, stack 0, stack 1)`, input in `xmm0` (clamped), result in `xmm0`; `ret 8`. Calls the evaluator `13b390` | callout |
-| `13b390` | `FUNCTION_EVALUATE` | `(reference: edi, input: stack 0, range: stack 1) -> xmm0`; `ret 8`. The curve evaluator under every function value, light phase and screen effect ([engine-map.md](../../retail/engine-map.md), `function_evaluate`) | arm (`functions/parity.rs`): the kernel `functions/curve.rs` predicts every call; the guest answers and is compared until 4096 matches with no mismatch, then the kernel answers (`xmm0`, the popped frame; `eax`, `ecx`, `edx`, `edi` untouched, flags undefined) and every 64th answerable call is compared; curve kinds 9 and 10 decline |
+| `13b390` | `FUNCTION_EVALUATE` | `(reference: edi, input: stack 0, range: stack 1) -> xmm0`; `ret 8`. The curve evaluator under every function value, light phase and screen effect ([engine-map.md](../../retail/engine-map/README.md), `function_evaluate`) | arm (`functions/parity.rs`): the kernel `functions/curve.rs` predicts every call; the guest answers and is compared until 4096 matches with no mismatch, then the kernel answers (`xmm0`, the popped frame; `eax`, `ecx`, `edx`, `edi` untouched, flags undefined) and every 64th answerable call is compared; curve kinds 9 and 10 decline |
 
 ### Slice 4: post-update shell, ABI table
 

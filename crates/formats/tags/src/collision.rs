@@ -3,7 +3,7 @@
 //! Hand-written fixed codecs, deliberately independent of `schema.rs`, so this
 //! module merges without touching the generated records. Layouts and their
 //! provenance are recorded in `docs/formats/tags/collision.md`; engine addresses are in
-//! `docs/retail/engine-map.md` ("Collision and physics model layouts").
+//! `docs/retail/engine-map/README.md` ("Collision and physics model layouts").
 //!
 //! Both tags are one contiguous payload: a fixed root followed by every child
 //! block. A block is `{count, address}` where the address is a virtual address

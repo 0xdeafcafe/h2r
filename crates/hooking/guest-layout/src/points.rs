@@ -14,7 +14,7 @@
 //! ```text
 //! points! {
 //!     /// The game tick.
-//!     GAME_TICK @ 0x0013_7fe0: [fn() ret 0], hot; "docs/retail/engine-map.md";
+//!     GAME_TICK @ 0x0013_7fe0: [fn() ret 0], hot; "docs/retail/engine-map/README.md";
 //!     /// Not read yet.
 //!     SOMETHING @ 0x0012_3450: [opaque]; "docs/x.md";
 //! }
@@ -713,7 +713,7 @@ points! { ALL;
     AI_SENSE_FIRING_POSITION_SET @ 0x0026_def0: [fn(actor: eax, word: edi) ret 0]; "docs/rewrites/sim-ai/ai-boundary.md";
     /// `game_tick`: the per-tick phases, then the tick count. Called once per
     /// simulated tick by `game_update_ticks`.
-    GAME_TICK @ 0x0013_7fe0: [fn() ret 0]; "docs/retail/engine-map.md";
+    GAME_TICK @ 0x0013_7fe0: [fn() ret 0]; "docs/retail/engine-map/README.md";
     /// Choose and reserve an available actor starting location.
     AI_CHOOSE_SQUAD_START @ 0x0020_39d0: [fn(squad: eax, available: stack 0, excluded: stack 1) -> eax ret 8]; "docs/extensions/h1-runtime/ai-control.md";
     /// Spawn an actor using the chosen starting location index.
@@ -740,7 +740,7 @@ points! { ALL;
     /// Game activation after the scenario's cache is loaded: options in EAX,
     /// AL 1 once the map and its first BSP are in.
     GAME_ACTIVATE @ 0x0018_f000: [fn(options: eax) -> al ret 0]; "docs/apps/app/level-boot.md";
-    CACHE_TAGS_LOAD @ 0x0012_28f0: [opaque], Optional; "docs/retail/engine-map.md";
+    CACHE_TAGS_LOAD @ 0x0012_28f0: [opaque], Optional; "docs/retail/engine-map/README.md";
     /// The first resource cache's flush: its pending completions run,
     /// its allocator emptied, every entry deleted (`engine::native_cache_flush`).
     CACHE_FLUSH @ 0x0012_d0a0: [fn() ret 0]; "docs/graphics/d3d-nv2a.md";
@@ -773,11 +773,11 @@ points! { ALL;
     /// XAPI `XPhysicalAlloc`: MmAllocateContiguousMemoryEx over
     /// `[address, address + size)`, or anywhere for address -1.
     XPHYSICAL_ALLOC @ 0x002d_156a: [fn(size: stack 0, address: stack 1, alignment: stack 2, protect: stack 3) -> eax ret 16]; "docs/formats/map/map-format.md";
-    CACHE_BSP_FIXUP @ 0x0012_2b40: [opaque], Optional; "docs/retail/engine-map.md";
+    CACHE_BSP_FIXUP @ 0x0012_2b40: [opaque], Optional; "docs/retail/engine-map/README.md";
     TAG_LOOKUP @ 0x0012_2c10: [opaque], Optional; "docs/hooking/guest-layout/tag_get_checked.md";
-    OBJECTS_PRE_PHYSICS @ 0x000b_6f10: [opaque], Optional; "docs/retail/engine-map.md";
-    WORLD_PHYSICS @ 0x001c_3d30: [opaque], Optional; "docs/retail/engine-map.md";
-    OBJECTS_POST_PHYSICS @ 0x000b_7060: [opaque], Optional; "docs/retail/engine-map.md";
+    OBJECTS_PRE_PHYSICS @ 0x000b_6f10: [opaque], Optional; "docs/retail/engine-map/README.md";
+    WORLD_PHYSICS @ 0x001c_3d30: [opaque], Optional; "docs/retail/engine-map/README.md";
+    OBJECTS_POST_PHYSICS @ 0x000b_7060: [opaque], Optional; "docs/retail/engine-map/README.md";
     FIRST_PERSON_POSE_UPDATE @ 0x0016_760c: [opaque], Hot; "docs/live/sim-bench/sim-budget.md";
     FIRST_PERSON_FILTER_UPDATE @ 0x0016_6d75: [opaque], Hot; "docs/live/sim-bench/sim-budget.md";
     LIGHT_RECORD_UPDATE @ 0x000c_0c80: [fn(light: stack 0) ret 4], Hot; "docs/live/sim-bench/sim-budget.md";
@@ -844,7 +844,7 @@ points! { ALL;
     OBJECT_NODE_MATRICES @ 0x000b_d090: [fn(object: stack 0) ret 4], Hot; "docs/live/sim-bench/sim-budget.md";
     UNIT_AIM_UPDATE @ 0x000c_7840: [opaque], Hot; "docs/live/sim-bench/sim-budget.md";
     UNIT_UPDATE @ 0x000c_6b30: [fn(unit: stack 0) -> al ret 4], Hot; "docs/live/sim-bench/sim-budget.md";
-    OBJECTS_FINALIZE @ 0x000b_7150: [opaque], Optional; "docs/retail/engine-map.md";
+    OBJECTS_FINALIZE @ 0x000b_7150: [opaque], Optional; "docs/retail/engine-map/README.md";
     /// Type update dispatch: slot `+40` of every ancestry level; `al` is the OR of the results.
     OBJECT_TYPE_UPDATE @ 0x0010_8c60: [fn(object: stack 0) -> al ret 4], Hot; "docs/rewrites/sim-objects/object-update.md";
     /// Type post-physics dispatch: slot `+44` of every ancestry level.
@@ -929,7 +929,7 @@ points! { ALL;
     DEVICE_FUNCTION_IMPORT @ 0x0010_6d70: [fn(object: stack 0, name: stack 1, value: stack 2, active: stack 3) -> al ret 16], Hot; "docs/rewrites/sim-objects/object-update.md";
     /// The `mach` and `bloc` levels' function import (slot `+4c`).
     MACHINE_FUNCTION_IMPORT @ 0x0011_bd60: [fn(object: stack 0, name: stack 1, value: stack 2, active: stack 3) -> al ret 16], Hot; "docs/rewrites/sim-objects/object-update.md";
-    AI_UPDATE @ 0x001c_83c0: [opaque], Optional; "docs/retail/engine-map.md";
+    AI_UPDATE @ 0x001c_83c0: [opaque], Optional; "docs/retail/engine-map/README.md";
     /// Queue one replication event in a distributed game (world mode 4 or
     /// 5; a no-op otherwise): the event type, the number of entities it
     /// refers to, their object handles, the payload's size and bytes, and
@@ -963,12 +963,12 @@ points! { ALL;
     HS_EVALUATE @ 0x0020_99f0: [fn(thread: edx, expr: stack 0, dest: ebx) ret 4], Optional; "docs/formats/hs/hs_vm.md";
     HS_GLOBAL_READ @ 0x0020_9bc0: [fn(index: esi) -> eax ret 0], Optional; "docs/formats/hs/hs_vm.md";
     HS_EVALUATE_ARGUMENTS @ 0x0020_9d50: [fn(thread: stack 0, count: stack 1, parameters: stack 2, first: stack 3) -> eax ret 16], Optional; "docs/formats/hs/hs_vm.md";
-    SCRIPT_UPDATE @ 0x0020_9310: [opaque], Optional; "docs/retail/engine-map.md";
+    SCRIPT_UPDATE @ 0x0020_9310: [opaque], Optional; "docs/retail/engine-map/README.md";
     /// The effect part switch: EAX and ECX name the part's source (EDI
     /// reads through EAX at `0x17aba2`, ECX `+2` and `+8` at `0x17a8fb`),
     /// the stack the effect (`+0x48`, `+0x64`), the part record (`+8` its
     /// group, `+0x10` its tag), and three more words (`0x17a91f`, `0x17a9d1`).
-    EFFECT_PART_CREATE @ 0x0017_a8a0: [fn(source: eax, location: ecx, effect: stack 0, part: stack 1, a: stack 2, b: stack 3, c: stack 4) ret 20], Optional; "docs/retail/engine-map.md";
+    EFFECT_PART_CREATE @ 0x0017_a8a0: [fn(source: eax, location: ecx, effect: stack 0, part: stack 1, a: stack 2, b: stack 3, c: stack 4) ret 20], Optional; "docs/retail/engine-map/README.md";
     /// Area damage from a damage record (`0xd6660`'s `0x88` bytes) and an
     /// object it excepts (`-1` for none). The effect part switch's `jpt!`
     /// arm calls it from `0x17aa4f` (docs/rewrites/sim-effects/effects-parts.md). The
@@ -1029,11 +1029,11 @@ points! { ALL;
     /// An event's particle systems follow the clock (`0x17add0`): `edx` the
     /// effect's datum.
     EFFECT_EVENT_BEAMS @ 0x0017_add0: [fn(effect: edx) ret 0], Optional; "docs/rewrites/sim-effects/effects-parts.md";
-    PARTICLE_SYSTEM_UPDATE @ 0x0024_7140: [opaque], Optional; "docs/retail/engine-map.md";
+    PARTICLE_SYSTEM_UPDATE @ 0x0024_7140: [opaque], Optional; "docs/retail/engine-map/README.md";
     /// `animation_resource_get`: EAX a graph's resource record; loads it
     /// through the animation cache when needed and stamps the cache entry's
     /// use (`+0x14`). The tick requests (`0x001236f0`), the render gets.
-    ANIMATION_RESOURCE_GET @ 0x0012_37e0: [opaque], Optional, Hot; "docs/retail/engine-map.md";
+    ANIMATION_RESOURCE_GET @ 0x0012_37e0: [opaque], Optional, Hot; "docs/retail/engine-map/README.md";
     /// The particle systems' per-view update the render reaches from the
     /// object and effect draw paths: their visibility and location stamps.
     PARTICLE_VIEW_UPDATE @ 0x0017_4420: [fn(a0: stack 0, a1: stack 1, a2: stack 2, a3: stack 3) ret 16], Optional; "docs/rewrites/native-render/objects/native-particles.md";
@@ -1058,18 +1058,18 @@ points! { ALL;
     /// A contrail's ribbon: the vertex builder the dynamic draw calls
     /// (`ret 0xc`), two vertices of 24 bytes a point.
     CONTRAIL_RIBBON @ 0x0004_2cf0: [fn(out: stack 0, bytes: stack 1, ribbon: stack 2) -> al ret 12], Optional; "docs/rewrites/native-render/objects/native-particles.md";
-    CAMERA_DIRECTOR @ 0x0015_54b0: [opaque], Optional; "docs/retail/engine-map.md";
-    CAMERA_OBSERVER @ 0x0016_f280: [opaque], Optional; "docs/retail/engine-map.md";
-    CAMERA_FIRST_PERSON @ 0x0023_c110: [opaque], Optional; "docs/retail/engine-map.md";
+    CAMERA_DIRECTOR @ 0x0015_54b0: [opaque], Optional; "docs/retail/engine-map/README.md";
+    CAMERA_OBSERVER @ 0x0016_f280: [opaque], Optional; "docs/retail/engine-map/README.md";
+    CAMERA_FIRST_PERSON @ 0x0023_c110: [opaque], Optional; "docs/retail/engine-map/README.md";
     /// The per-frame UI update: one float argument, the elapsed time.
-    UI_UPDATE @ 0x0014_79c3: [fn(elapsed: stack 0) ret 4], Optional; "docs/retail/engine-map.md";
+    UI_UPDATE @ 0x0014_79c3: [fn(elapsed: stack 0) ret 4], Optional; "docs/retail/engine-map/README.md";
     /// Updates the menu music gate and returns true when the attract movie is due.
     UI_ATTRACT_TIMER @ 0x0022_3976: [fn() -> al ret 0]; "docs/platform/bink-hle/bink-hle.md";
     /// Starts the attract movie through the retail Bink wrapper.
     UI_ATTRACT_START @ 0x0022_3a21: [fn() ret 0]; "docs/platform/bink-hle/bink-hle.md";
     /// Closes the finished or dismissed movie and resets the idle clock.
     UI_MOVIE_RETURN @ 0x0015_65a0: [fn() ret 0]; "docs/platform/bink-hle/bink-hle.md";
-    UI_RENDER_LAYERS @ 0x0014_7af1: [fn(user: eax, fallback_user: stack 0, bounds: stack 1) ret 8], Optional; "docs/retail/engine-map.md";
+    UI_RENDER_LAYERS @ 0x0014_7af1: [fn(user: eax, fallback_user: stack 0, bounds: stack 1) ret 8], Optional; "docs/retail/engine-map/README.md";
     UI_HUD_DRAW @ 0x0019_17eb: [fn() ret 0], Optional; "docs/rewrites/native-render/native-renderer.md";
     UI_FADE_DRAW @ 0x0004_0890: [fn() ret 0], Optional; "docs/rewrites/native-render/native-renderer.md";
     UI_OVERLAY_RECT_DRAW @ 0x0013_c050: [fn(bounds: ecx, color: eax) ret 0], Optional; "docs/rewrites/native-render/native-renderer.md";
@@ -1086,8 +1086,8 @@ points! { ALL;
     UI_LOADING_START @ 0x0002_8980: [fn(progress: ecx) ret 0]; "docs/rewrites/native-render/ui/native-menus-overlay.md";
     UI_LOADING_CLOSE @ 0x0002_8950: [fn() ret 0]; "docs/rewrites/native-render/ui/native-menus-overlay.md";
     UI_LOADING_DRAW @ 0x0002_89e0: [fn() -> al ret 0], Optional; "docs/rewrites/native-render/native-renderer.md";
-    NETWORK_PRE_UPDATE @ 0x0008_df50: [opaque], Optional; "docs/retail/engine-map.md";
-    NETWORK_POST_UPDATE @ 0x0008_dfc0: [opaque], Optional; "docs/retail/engine-map.md";
+    NETWORK_PRE_UPDATE @ 0x0008_df50: [opaque], Optional; "docs/retail/engine-map/README.md";
+    NETWORK_POST_UPDATE @ 0x0008_dfc0: [opaque], Optional; "docs/retail/engine-map/README.md";
     /// The game-end path; the end latch is game globals `+0x1128`. Sets
     /// the latch once, the end delay at `+0x112c` from the tick rate, and
     /// clears `+0x1129`; a second call does nothing.
@@ -1404,7 +1404,7 @@ points! { ALL;
     OPTIONS_QUEUE @ 0x0018_e790: [fn(options: eax) ret 0]; "docs/extensions/game/skulls.md";
     /// `render_frame_and_present`: renders the game views (or the fallback
     /// screen) and presents. Once a frame, from the main loop.
-    RENDER_FRAME @ 0x0022_3240: [fn() ret 0]; "docs/retail/engine-map.md";
+    RENDER_FRAME @ 0x0022_3240: [fn() ret 0]; "docs/retail/engine-map/README.md";
     /// `render_game_views`: builds the per-player view records and cameras,
     /// then calls `render_views` (from `0x00223714`). No arguments; it
     /// keeps one local and four saved registers, `ret`.
@@ -1412,10 +1412,10 @@ points! { ALL;
     RENDER_GAME_VIEWS @ 0x0022_34e0: [fn() ret 0]; "docs/rewrites/native-render/world/native-visibility.md";
     /// `render_views`: begin-frame setup, the loop over view records, end of
     /// drawing.
-    RENDER_VIEWS @ 0x0002_b5d0: [fn(count: eax, context: ecx, arg0: stack 0, arg1: stack 1, views: stack 2) ret 12]; "docs/retail/engine-map.md";
+    RENDER_VIEWS @ 0x0002_b5d0: [fn(count: eax, context: ecx, arg0: stack 0, arg1: stack 1, views: stack 2) ret 12]; "docs/retail/engine-map/README.md";
     /// `render_game_view`: one game view (camera, render state, scene
     /// passes, UI composition).
-    RENDER_GAME_VIEW @ 0x0002_b790: [fn(view: stack 0, flags: stack 1) ret 8]; "docs/retail/engine-map.md";
+    RENDER_GAME_VIEW @ 0x0002_b790: [fn(view: stack 0, flags: stack 1) ret 8]; "docs/retail/engine-map/README.md";
     /// The alternate view path selected by the render view record.
     RENDER_ALTERNATE_VIEW @ 0x0002_c790: [opaque]; "docs/rewrites/engine/render-loop.md";
     /// The pixel combiner set: EDX a `D3DPIXELSHADERDEF` (0: none), AL 1.
@@ -2571,7 +2571,7 @@ points! { ALL;
     SOUND_AMBIENCE_FARTHER @ 0x0018_ae50: [fn(a: stack 0, b: stack 1, distances: stack 2) -> eax ret 12], Optional; "docs/formats/tags/structure-bsp.md";
     /// The sound frame service, once a frame after the render: among
     /// other things, one listener per mapped local user (`0x125c93`).
-    SOUND_UPDATE @ 0x0012_5b40: [fn() ret 0]; "docs/retail/engine-map.md";
+    SOUND_UPDATE @ 0x0012_5b40: [fn() ret 0]; "docs/retail/engine-map/README.md";
     /// The announcer queue's update: counts the head line's delay down,
     /// plays it when the delay runs out, and takes the next line once the
     /// one playing has finished (`announcer_queue`). Skipping it holds

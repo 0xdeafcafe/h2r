@@ -153,4 +153,4 @@ The delete's salt check `0x177590` is Rust (`sim_effects::attachment::forget_eff
 
 ## Related
 
-[sim-effects.md](sim-effects.md) (the exact ports under the phase), [sim-rewrite.md](../sim-rewrite.md), [engine-map.md](../../retail/engine-map.md).
+[sim-effects.md](sim-effects.md) (the exact ports under the phase), [sim-rewrite.md](../sim-rewrite.md), [engine-map.md](../../retail/engine-map/README.md).

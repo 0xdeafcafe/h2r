@@ -435,7 +435,7 @@ fn record_instances(block: &tags::geometry::LoadedBlock) -> tags::Result<Vec<Ins
     Ok(bytes.chunks_exact(INSTANCE_SIZE as usize).filter_map(InstanceWords::decode).collect())
 }
 
-/// A decorator set's geometry from its `DECR` tag (docs/retail/engine-map-formats.md,
+/// A decorator set's geometry from its `DECR` tag (docs/retail/engine-map/formats.md,
 /// "DECR"): the index block at root `+0x28` (inline `u16`s) and the
 /// geometry block info at `+0x38`. The info's raw block holds one section
 /// of one vertex-buffer descriptor (byte 0 the stream type, byte 1 the

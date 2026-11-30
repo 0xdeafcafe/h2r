@@ -10,7 +10,7 @@
 //! ```
 //!
 //! The animation codecs `2c4d60`, `2c4da0` and `2c4de0` lie in the same address range but are the
-//! sampler's (docs/retail/engine-map-formats.md); `sim-anim` has them (`codec.rs`).
+//! sampler's (docs/retail/engine-map/formats.md); `sim-anim` has them (`codec.rs`).
 //!
 //! The x87 sequence of `2c1c70` runs at 53-bit precision and stores to `f32`; the SSE ones are `f32`
 //! operations in retail's operand order.

@@ -76,7 +76,7 @@ addresses are named only as hook points.
 
 ### Where option values live (Local, partly traced)
 
-[engine-map.md](../../retail/engine-map.md) records two persistence roles that matter:
+[engine-map.md](../../retail/engine-map/README.md) records two persistence roles that matter:
 
 - a **preferences** path (`0x00121350`): an async file read, signature
   calculation, version and size checks, and defaults when the data is missing
