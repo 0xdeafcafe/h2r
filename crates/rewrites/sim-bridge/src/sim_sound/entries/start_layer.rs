@@ -85,22 +85,31 @@ fn effect_of(cx: &Cx, table: &Shared, tag: u32, custom: u32) -> Option<u32> {
 /// [`promotion::select`]), the source's promotion ([`promotion::promote_source`]), then the record read and admitted with the
 /// gate's listener as its channel: the handle, or [`NONE`] when the sound
 /// is off or any step refuses. A fault reading the gate's or the rule's
-/// data refuses the start as unreadable.
+/// data refuses the start as unreadable; every other refusal is counted
+/// by name ([`super::StartCounters`]).
 pub(super) async fn gate_and_admit(cx: &Cx, table: &Shared, record: u32, tag: u32) -> Result<u32, EntryError> {
+    lock(table).ledger.starts.requested += 1;
     if !cx.read(sound_on) {
+        lock(table).ledger.starts.sound_off += 1;
         return Ok(NONE);
     }
     Ok(cx.write(|m| {
         let channel = match gate::start_gate(m, record, tag) {
             Ok(Gate { refused: None, listener: Some(listener) }) => listener,
-            Ok(_) => return NONE,
+            Ok(g) => {
+                lock(table).ledger.starts.gate(&g);
+                return NONE;
+            }
             Err(_) => {
                 lock(table).ledger.refused_unreadable += 1;
                 return NONE;
             }
         };
         let rule = match promotion::select(m, tag) {
-            Ok(r) if r.refused => return NONE,
+            Ok(r) if r.refused => {
+                lock(table).ledger.starts.rule_refused += 1;
+                return NONE;
+            }
             Ok(r) => r.rule,
             Err(_) => {
                 lock(table).ledger.refused_unreadable += 1;
@@ -112,7 +121,10 @@ pub(super) async fn gate_and_admit(cx: &Cx, table: &Shared, record: u32, tag: u3
         let (tag, rule) = match promotion::promote_source(m, tag) {
             Ok(Some(promoted)) if promoted == tag => (tag, rule),
             Ok(Some(promoted)) => (promoted, NONE),
-            Ok(None) => return NONE,
+            Ok(None) => {
+                lock(table).ledger.starts.promotion_refused += 1;
+                return NONE;
+            }
             Err(_) => {
                 lock(table).ledger.refused_unreadable += 1;
                 return NONE;
