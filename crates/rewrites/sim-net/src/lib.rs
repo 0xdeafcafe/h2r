@@ -25,6 +25,7 @@ pub mod limits;
 pub mod modes;
 pub mod player;
 pub mod priority;
+pub mod producer;
 pub mod aim;
 pub mod kinds;
 pub mod object;

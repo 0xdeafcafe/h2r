@@ -33,9 +33,10 @@
 //! angular velocity clamped to 30 (8 bits).
 //!
 //! A value past its field's width is logged and its low bits go out
-//! ([`crate::range`]), as in retail. The retail producer that fills the
-//! slots (`0x69a00` and its callers) is not ported here: [`Client::queue_control`]
-//! and [`Client::queue_state`] are the Rust-owned producer.
+//! ([`crate::range`]), as in retail. The producer that forwards the tick's
+//! controls (`0x69a00`, `0x69b50`, the packers, `0x84990`) is
+//! [`crate::producer`]; [`Client::queue_control`] and [`Client::queue_state`]
+//! are how a bridge hands this client a record.
 
 // The comparisons are retail's: a NaN falls on the side `!(a > b)` says.
 #![allow(clippy::neg_cmp_op_on_partial_ord)]
