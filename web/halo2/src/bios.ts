@@ -13,7 +13,11 @@ import type { RoomSound } from "./crtAudio";
 const W = 640, H = 480, SHARP = 3;
 
 /** Seconds the tube takes to warm to full brightness, and the disk to spin up. */
-const WARM = 0.9, SPIN = 2.4;
+const WARM = 0.6, SPIN = 1.3;
+
+/** When the drives are looked for: the floppy, the hard disk (it spins up
+ * for SPIN seconds) and the CD drive, in seconds after the start. */
+const FLOPPY = 2.15, DISK = 2.75, CD = DISK + SPIN + 0.15;
 const LOOK = { ink: "#c8c8c8", bright: "#ffffff", accent: "#e8b040", font: '"IBM Plex Mono", "Courier New", monospace', size: 17, line: 22, margin: 28 } as const;
 
 /** What the screen says, and the seconds after the start each line appears.
@@ -21,18 +25,19 @@ const LOOK = { ink: "#c8c8c8", bright: "#ffffff", accent: "#e8b040", font: '"IBM
  * `then` is what a line adds once `takes` has passed (a drive found after
  * its disk has spun up). */
 const POST: readonly { at: number; text: string; count?: number; takes?: number; then?: string; tone?: "bright" | "accent" }[] = [
-  { at: 1.0, text: "H2R Workbench BIOS  v4.51", tone: "bright" },
-  { at: 1.1, text: "(C) 1999 The H2R Project" },
-  { at: 1.6, text: "Main Processor : 450MHz" },
-  { at: 1.9, text: "Memory Testing : ", count: 131072, takes: 1.8 },
-  { at: 4.0, text: "Detecting Primary Master ... ", takes: SPIN, then: "MAP-ARCHIVE 20GB" },
-  { at: 4.0 + SPIN + 0.3, text: "Detecting Secondary Master ... CD-ROM 32X" },
-  { at: 4.0 + SPIN + 0.9, text: "Booting from Hard Disk ..." },
-  { at: 4.0 + SPIN + 1.7, text: "Starting the tag editor", tone: "accent" },
+  { at: 0.55, text: "H2R Workbench BIOS  v4.51", tone: "bright" },
+  { at: 0.6, text: "(C) 1999 The H2R Project" },
+  { at: 0.9, text: "Main Processor : 450MHz" },
+  { at: 1.1, text: "Memory Testing : ", count: 131072, takes: 0.9 },
+  { at: FLOPPY, text: "Detecting Floppy Drive A: ... ", takes: 0.5, then: "1.44M 3.5in" },
+  { at: DISK, text: "Detecting Primary Master ... ", takes: SPIN, then: "MAP-ARCHIVE 20GB" },
+  { at: CD, text: "Detecting Secondary Master ... ", takes: 0.5, then: "CD-ROM 32X" },
+  { at: CD + 0.6, text: "Booting from Hard Disk ..." },
+  { at: CD + 1.25, text: "Starting the tag editor", tone: "accent" },
 ];
 
 /** Seconds from the start until the screen has said everything. */
-export const BIOS_SECONDS = 4.0 + SPIN + 2.2;
+export const BIOS_SECONDS = CD + 1.65;
 
 export interface Bios {
   /** The glass's material: room.ts puts it on the `pc_screen` mesh. */
@@ -41,6 +46,8 @@ export interface Bios {
   start(): void;
   /** Go dark. */
   stop(): void;
+  /** The screen as it is, as a PNG data URL. */
+  picture(): string;
   update(dt: number): void;
   dispose(): void;
 }
@@ -91,14 +98,18 @@ export function createBios(still: boolean, sound: RoomSound): Bios {
     texture.needsUpdate = true;
   }
 
-  /** The monitor warming, the beep as the self-test starts, the disk
-   * spinning up while it is looked for, and its clicks as it is read. */
+  /** The power switch and the monitor warming, the beep as the self-test
+   * starts, then each drive as it is looked for: the floppy's head
+   * stepping, the hard disk spinning up and unparking, the CD drive's spin,
+   * and the hard disk's seeks as it boots. */
   function listen() {
     const once = (at: number, play: () => void) => { if (t >= at && !heard.has(at)) { heard.add(at); play(); } };
-    once(0, () => sound.pcWarm());
-    once(1.05, () => sound.pcBeep());
-    once(4.0, () => sound.pcSpin(SPIN));
-    for (const at of [4.0 + SPIN + 0.05, 4.0 + SPIN + 0.35, 4.0 + SPIN + 0.95, 4.0 + SPIN + 1.2, 4.0 + SPIN + 1.5]) once(at, () => sound.pcSeek());
+    once(0, () => { sound.pcSwitch(); sound.pcWarm(); });
+    once(0.6, () => sound.pcBeep());
+    once(FLOPPY, () => sound.pcFloppy());
+    once(DISK, () => sound.pcSpin(SPIN));
+    once(CD, () => sound.pcDisc());
+    for (const at of [DISK + SPIN + 0.05, CD + 0.65, CD + 0.85, CD + 1.1, CD + 1.3]) once(at, () => sound.pcSeek());
   }
 
   draw();
@@ -115,6 +126,7 @@ export function createBios(still: boolean, sound: RoomSound): Bios {
       running = false;
       draw();
     },
+    picture: () => canvas.toDataURL("image/png"),
     update(dt) {
       if (!running) return;
       t += dt;

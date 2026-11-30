@@ -30,6 +30,12 @@ export const SOUND = {
    * seconds it fades into the spindle's own hum after; and the seconds the
    * PC's fan takes to run up when it is switched on (`pcPower`). */
   pcSpin: { from: 8, to: 120, motor: [0.03, 0.012], rush: 0.02, settle: 1.2, fanUp: 2 },
+  /** The floppy drive (`pcFloppy`): head steps, the seconds between them,
+   * each step's click and buzz, and the motor's hertz and level. */
+  pcFloppy: { steps: 8, step: 0.055, click: 0.06, buzz: 140, buzzLevel: 0.02, motor: 300, motorLevel: 0.008 },
+  /** The CD drive (`pcDisc`): the sled's knock, the spin's hertz from and
+   * to, its seconds up and down, its level and the disc's air. */
+  pcDisc: { knock: 0.08, from: 180, to: 1900, up: 0.45, down: 0.5, level: 0.012, rush: 0.015 },
   pc: {
     /** The case fan's wind: low-passed noise, its level and the filter's hertz. */
     wind: 0.11,
@@ -112,6 +118,12 @@ export interface RoomSound {
   /** The PC switched on or off: its fan, power supply, disk and idle seeks
    * run only while it is on. */
   pcPower(on: boolean): void;
+  /** The PC's power switch: a hard plastic click. */
+  pcSwitch(): void;
+  /** The floppy drive looked for: its head stepping out and back, and its motor. */
+  pcFloppy(): void;
+  /** The CD drive looked for: its sled's knock and the disc spinning up and down. */
+  pcDisc(): void;
   /** The PC's monitor coming on: the degaussing coil's thump and buzz, then
    * the tube's high whine as it warms. */
   pcWarm(): void;
@@ -413,6 +425,50 @@ export function createRoomSound(): RoomSound {
       pcOn = on;
       // The fan and the disk run up over a couple of seconds, and run down a little faster.
       if (ctx && pcHum) pcHum.gain.setTargetAtTime(on ? 1 : 0, ctx.currentTime, on ? SOUND.pcSpin.fanUp / 3 : 0.3);
+    },
+    pcSwitch() {
+      if (!ready()) return;
+      const t = ctx!.currentTime;
+      burst(t, "highpass", 2500, 0.09, 0.001, 0.02, pcPan);
+      burst(t + 0.07, "bandpass", 1400, 0.05, 0.001, 0.03, pcPan);
+    },
+    pcFloppy() {
+      if (!ready()) return;
+      const t = ctx!.currentTime, F = SOUND.pcFloppy;
+      // The head: a buzzing step each `step` seconds, out and then back.
+      for (let i = 0; i < F.steps; i++) {
+        const at = t + 0.05 + i * F.step;
+        burst(at, "bandpass", i < F.steps / 2 ? 900 : 760, F.click, 0.001, 0.025, pcPan);
+        tone(at, "square", F.buzz, F.buzz, F.buzzLevel, 0.03, pcPan);
+      }
+      // The motor under it.
+      const end = t + 0.1 + F.steps * F.step;
+      const motor = ctx!.createOscillator(), gain = ctx!.createGain();
+      motor.type = "sawtooth";
+      motor.frequency.value = F.motor;
+      gain.gain.setValueAtTime(0, t);
+      gain.gain.linearRampToValueAtTime(F.motorLevel, t + 0.08);
+      gain.gain.setValueAtTime(F.motorLevel, end);
+      gain.gain.linearRampToValueAtTime(0, end + 0.15);
+      motor.connect(gain).connect(pcPan!);
+      motor.start(t);
+      motor.stop(end + 0.2);
+    },
+    pcDisc() {
+      if (!ready()) return;
+      const t = ctx!.currentTime, D = SOUND.pcDisc;
+      burst(t, "lowpass", 600, D.knock, 0.002, 0.06, pcPan);
+      const spin = ctx!.createOscillator(), gain = ctx!.createGain();
+      spin.frequency.setValueAtTime(D.from, t + 0.05);
+      spin.frequency.exponentialRampToValueAtTime(D.to, t + D.up);
+      spin.frequency.exponentialRampToValueAtTime(D.from * 2, t + D.up + D.down);
+      gain.gain.setValueAtTime(0, t + 0.05);
+      gain.gain.linearRampToValueAtTime(D.level, t + D.up);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + D.up + D.down);
+      spin.connect(gain).connect(pcPan!);
+      spin.start(t);
+      spin.stop(t + D.up + D.down + 0.05);
+      burst(t + 0.1, "bandpass", 3000, D.rush, 0.3, D.up + D.down - 0.3, pcPan); // the disc's air
     },
     pcWarm() {
       if (!ready()) return;
