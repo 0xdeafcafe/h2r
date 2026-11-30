@@ -79,7 +79,6 @@ export function Home() {
   const [shown, setShown] = createSignal<"off" | "glass" | "full">("off");
   const [glass, setGlass] = createSignal<ScreenRect | null>(null);
   /** The keys, not the pointer, moved last: the chosen action's words show. */
-  const [keyed, setKeyed] = createSignal(false);
   /** The input used last, for the prompts' words (pageInput.ts). */
   const [device, setDevice] = createSignal<Device>(firstDevice((q) => matchMedia(q).matches));
   /** The intro movie on the TV while the game comes up (introState.ts). */
@@ -119,8 +118,8 @@ export function Home() {
     // Left alone a while, the room sits back and asks for start; anything wakes it.
     let lastTouch = performance.now();
     const touch = () => { lastTouch = performance.now(); if (idle()) setIdle(false); };
-    const keyTouch = (e: KeyboardEvent) => { touch(); setDevice("keys"); if (e.key.startsWith("Arrow") || e.key === "Tab") setKeyed(true); };
-    const pointerTouch = (e: PointerEvent) => { touch(); setKeyed(false); setDevice(deviceOf(e)); };
+    const keyTouch = () => { touch(); setDevice("keys"); };
+    const pointerTouch = (e: PointerEvent) => { touch(); setDevice(deviceOf(e)); };
     addEventListener("keyup", keyTouch);
     addEventListener("pointermove", pointerTouch);
     addEventListener("pointerdown", pointerTouch);
@@ -363,6 +362,11 @@ export function Home() {
     items,
     pick: (i) => items()[i]?.go(),
     back: () => { if (!inRoom(phase())) back(); },
+    // In the room the keys and a pad light the room's things, as the pointer does.
+    steer: () => {
+      const r = room();
+      return r && inRoom(phase()) ? { move: (by) => r.steer(by), act: () => void r.choose() } : null;
+    },
     // Waking from idle takes the first key; the game and the editor take theirs once they fill the window.
     paused: () => idle() || report() || shown() === "full" || (loading() && !!opened()) || scene() || introHolds(intro()),
   });
@@ -424,12 +428,8 @@ export function Home() {
     return disc ? check(disc.report).filter(result => !result.ok) : [];
   };
 
-  /** The one line under the room: press start when it sits idle, the chosen action while the keys move. */
-  const line = () => {
-    if (idle()) return prompt(device(), "start");
-    if (!keyed() || !inRoom(phase())) return "";
-    return items()[nav.sel()]?.label ?? "";
-  };
+  /** The one line under the room: press start when it sits idle. */
+  const line = () => (idle() ? prompt(device(), "start") : "");
 
   /** The page's picture laid on the glass: the window's box scaled onto the screen's. */
   const placed = () => {

@@ -20,7 +20,7 @@ import { createBios } from "./bios";
 import { siteUrl } from "./siteBlobs";
 import { GLOW_LAYER, HIT_LAYER, HOVER, createGlow, createTip } from "./roomHover";
 import {
-  ANIM, ATTENTION, IDLE, LAMP, TIERS, actFor, approach, bob, glide, glowSet, inRoom, invites, lower, noDisc, onConsole, pickTier, restOn, ringLight, tipFor, trayPlan, viewOf,
+  ANIM, ATTENTION, IDLE, LAMP, TIERS, actFor, approach, bob, glide, glowSet, inRoom, invites, keyStops, lower, noDisc, onConsole, pickTier, restOn, ringLight, tipFor, trayPlan, viewOf,
   type Act, type RoomState, type Target, type Tier, type Tip, type View,
 } from "./roomState";
 
@@ -36,6 +36,12 @@ export interface Room {
   readonly sound: RoomSound;
   /** The dashboard's picture as it is now, as a PNG data URL (web/halo2/scripts/room-shots.mjs). */
   picture(): string;
+  /** Move the keys' highlight to the next thing in the room a click would
+   * answer (`by` 1 rightward, -1 leftward, in the window's order), lit and
+   * labelled as the pointer on it would be. */
+  steer(by: 1 | -1): void;
+  /** Act on what the keys' highlight is on, as a click there; false when it is on nothing. */
+  choose(): boolean;
   /** Where a thing is in the window, for pointing at it (web/halo2/scripts/room-shots.mjs). */
   where(target: Target): { x: number; y: number } | null;
   /** Where the TV's glass or the PC's is in the window, for laying a page's
@@ -231,8 +237,11 @@ function machine(renderer: THREE.WebGLRenderer) {
   };
 }
 
-/** Starts the room on `canvas`, taking pointer input from `surface` (the page's main element). Throws without WebGL 2. */
-export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, events: RoomEvents = {}): Room {
+/** Starts the room on `canvas`, taking pointer input from `surface` (the
+ * page's main element). `from: "tv"`: the visitor came from live.forbes.red's
+ * dashboard, so the room opens with the camera inside the TV, the set on and
+ * showing the dashboard, and pulls out to its view. Throws without WebGL 2. */
+export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, events: RoomEvents = {}, from?: "tv"): Room {
   const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
   if (!renderer.capabilities.isWebGL2) { renderer.dispose(); throw new Error("WebGL 2 is not available"); }
@@ -425,6 +434,7 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
     // sound, and its sound joins it there, where it has got to (crtAudio,
     // `play`). Reduced motion has the console on at once, with no animation.
     if (still) { tube?.power(true); animOver(); }
+    else if (from === "tv") outOfTheTv();
     else switchOn();
     wake();
   });
@@ -665,14 +675,19 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
 
   function look() {
     pointerMoved = false;
+    keyed = null;
     hovered = covered ? null : under();
   }
 
+  /** The thing the keys have lit (Room `steer`), until the pointer moves. */
+  let keyed: Target | null = null;
+
   /** The label for where the pointer is: what a click there will do. */
   function label(): { tip: Tip; x: number; y: number } | null {
-    if (covered || !inRoom(state.phase) || !hovered || pointerPx.touch) return null;
+    if (covered || !inRoom(state.phase) || !hovered || (pointerPx.touch && !keyed)) return null;
     const tip = tipFor(hovered, state.phase, state.remembered);
-    return tip && { tip, x: pointerPx.x + 18, y: pointerPx.y + 22 };
+    const at = keyed ? placeOf(keyed) : pointerPx;
+    return tip && at && { tip, x: at.x + 18, y: at.y + 22 };
   }
 
   /** Light what the pointer is on, label it, and let the picture ask for a disc. */
@@ -780,6 +795,24 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
     lampLevel = Math.abs(lampLevel - want) < 0.002 ? want : approach(lampLevel, want, dt, still ? 0 : LAMP.time);
     dimRoom?.(lampLevel);
   }
+  /** Arrived from the live site's dashboard: the camera starts inside the
+   * TV, which is already on and showing the dashboard (no boot animation),
+   * and the glide to the room's view pulls it out. */
+  function outOfTheTv() {
+    switched = true;
+    tube?.power(true, true);
+    animOver();
+    const inside = closeUp("tv", true);
+    if (!inside) return;
+    eye.copy(vec(inside.pos));
+    aim.copy(vec(inside.at));
+    fov = inside.fov;
+    eyeSpeed.fill(0);
+    aimSpeed.fill(0);
+    fovSpeed = 0;
+    wake();
+  }
+
   /** The set comes on once, and the console boots on it. */
   let switched = false;
   function switchOn() {
@@ -897,16 +930,39 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
   canvas.addEventListener("webglcontextrestored", contextRestored);
   void loaded.then(() => { if (live) visible(); });
 
+  /** Where a thing in the room is in the window, in CSS pixels. */
+  function placeOf(target: Target): { x: number; y: number } | null {
+    const centre = centres[target];
+    if (!live || !centre) return null;
+    const at = centre.clone().project(camera);
+    const box = canvas.getBoundingClientRect();
+    return { x: box.left + ((at.x + 1) / 2) * box.width, y: box.top + ((1 - at.y) / 2) * box.height };
+  }
+
   return {
     sound,
     picture: () => dashboard.picture(),
-    where(target) {
-      const centre = centres[target];
-      if (!live || !centre) return null;
-      const at = centre.clone().project(camera);
-      const box = canvas.getBoundingClientRect();
-      return { x: box.left + ((at.x + 1) / 2) * box.width, y: box.top + ((1 - at.y) / 2) * box.height };
+    steer(by) {
+      if (covered || !inRoom(state.phase)) return;
+      const stops = keyStops(state.phase, !!state.remembered)
+        .map((target) => ({ target, at: placeOf(target) }))
+        .filter((s): s is { target: Target; at: { x: number; y: number } } => !!s.at)
+        .sort((a, b) => a.at.x - b.at.x);
+      if (!stops.length) return;
+      const from = stops.findIndex((s) => s.target === keyed);
+      const next = from < 0 ? (by > 0 ? 0 : stops.length - 1) : (from + by + stops.length) % stops.length;
+      keyed = hovered = stops[next]!.target;
+      if (anim.done) sound.cue("move");
+      wake();
     },
+    choose() {
+      const act = keyed && !covered && actFor(keyed, state.phase, !!state.remembered);
+      if (!act) return false;
+      if (anim.done) sound.cue("select");
+      events.act?.(act);
+      return true;
+    },
+    where: placeOf,
     screenRect(which) {
       const glass = glassOf(which);
       if (!live || !glass) return null;

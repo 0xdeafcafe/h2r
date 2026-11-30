@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { ATTENTION, BOB, DISC_HOLD, glide, IDLE_SECONDS, TIERS, actFor, approach, bob, glowSet, inRoom, invites, lower, noDisc, onConsole, phaseOf, pickTier, restOn, ringLight, tipFor, trayPlan, viewOf, type Phase, type Target } from "../src/roomState";
+import { ATTENTION, BOB, DISC_HOLD, glide, IDLE_SECONDS, TIERS, actFor, approach, bob, glowSet, inRoom, invites, keyStops, lower, noDisc, onConsole, phaseOf, pickTier, restOn, ringLight, tipFor, trayPlan, viewOf, type Phase, type Target } from "../src/roomState";
 import { SCREEN_H, SCREEN_W, STYLE, homeBar, homeItem, homeOrb, screenOf, stepWords, tileLabel, tileSpot } from "../src/dashboard";
 import layout from "../src/roomLayout.json";
 
@@ -265,4 +265,12 @@ test("the layout keeps the console at the 2001 Xbox's size and the picture at 4:
       expect(view.pos[2]!).toBeLessThan(4.6);
     }
   }
+});
+
+test("the keys stop once on each thing a click in the room answers", () => {
+  expect(keyStops("nodisc")).toEqual(["console", "pc", "lamp", "plaque", "github"]);
+  expect(keyStops("nodisc", true)).toEqual(["console", "case", "pc", "lamp", "plaque", "github"]);
+  for (const t of keyStops("title", true)) expect(actFor(t, "title", true)).not.toBeNull();
+  expect(keyStops("disc", true)).toEqual([]);
+  expect(keyStops("editor")).toEqual([]);
 });

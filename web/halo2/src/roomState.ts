@@ -121,6 +121,14 @@ export function actFor(target: Target, phase: Phase, remembered = false): Act {
   return remembered ? "continue" : null;
 }
 
+/** What the keys and a pad move between in the room: one thing for each
+ * action a click there takes (the console for every part of it), so a stop
+ * lights and acts as the pointer on it would. */
+export function keyStops(phase: Phase, remembered = false): Target[] {
+  const all: Target[] = ["console", "case", "pc", "lamp", "plaque", "github"];
+  return all.filter((t) => actFor(t, phase, remembered));
+}
+
 /** Where the eye rests: the console in the room, the TV's glass while the disc goes in, the PC's for the editor. */
 export function restOn(phase: Phase): "console" | "screen" | "pc" {
   if (inRoom(phase)) return "console";
