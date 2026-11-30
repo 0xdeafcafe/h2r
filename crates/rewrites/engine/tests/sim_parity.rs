@@ -926,6 +926,19 @@ fn compare_sound(sound: &Sound, tick: &Tick) -> Option<Divergence> {
     }
     let at = oracle.iter().zip(rust).position(|(a, b)| a != b).unwrap_or(oracle.len().min(rust.len()));
     let bytes = oracle.iter().zip(rust).filter(|(a, b)| a != b).count() + oracle.len().abs_diff(rust.len());
+    // `H2_SIM_PARITY_DUMP=1`: both tables' live instances, decoded.
+    if std::env::var_os("H2_SIM_PARITY_DUMP").is_some() {
+        for (name, b) in [("lifted", &oracle), ("rust", rust)] {
+            match Sounds::decode(Sounds::VERSION, b) {
+                Ok(s) => {
+                    for (h, i) in s.instances().iter() {
+                        eprintln!("sim-parity-sound\t{name}\t{h:?}\t{i:?}");
+                    }
+                }
+                Err(e) => eprintln!("sim-parity-sound\t{name}\tundecodable {e}"),
+            }
+        }
+    }
     Some(Divergence {
         addr: at as u32,
         lifted: oracle.get(at).copied().unwrap_or(0),
