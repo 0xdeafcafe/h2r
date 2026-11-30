@@ -123,6 +123,8 @@ struct Phantom {
     made: bool,
     buttons: action::GatherState,
     uplink: action::Uplink,
+    /// What its gathers gave its unit, for `bots.stats`.
+    gather: action::GatherView,
     /// Latest sampled brain decision. A brain may have no current target.
     shot_range: Option<Option<f32>>,
     /// Frame-indexed sources advance once per simulation sample, across respawns.
@@ -333,6 +335,7 @@ impl Phantoms {
             made: false,
             buttons: Default::default(),
             uplink,
+            gather: Default::default(),
             shot_range: None,
             samples: 0,
             waiting: None,
@@ -537,6 +540,12 @@ impl Phantoms {
     pub fn hold_pad(&self, handle: PhantomHandle, pad: Option<input::host::HostPadState>) -> bool {
         self.source(handle)
             .is_some_and(|s| lock_source(&s).hold_pad(pad))
+    }
+
+    /// What phantom `handle`'s gathers gave its unit ([`GatherView`]).
+    pub fn gather_view(&self, handle: PhantomHandle) -> Option<GatherView> {
+        let books = self.lock();
+        Some(books.list.iter().find(|p| p.info.handle == handle)?.gather.clone())
     }
 
     pub fn combat_stats(&self, handle: PhantomHandle) -> Option<crate::stats::CombatStats> {
@@ -1078,6 +1087,7 @@ pub fn order(player: u32, order: Option<crate::brain::Order>) -> bool {
 mod action;
 
 pub use action::AimView;
+pub use action::{GatherView, Neutral, Outcome};
 pub use action::SeatInput;
 pub mod session;
 
