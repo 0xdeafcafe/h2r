@@ -100,7 +100,7 @@ fn user_of(p: &Player) -> i32 {
 }
 
 /// `0x14f190(player, -1)`: nothing when the player has no user.
-async fn unset_user<S: Seams>(players: &mut PlayersState, s: &mut S, handle: u32) -> Result<(), S::Error> {
+pub(crate) async fn unset_user<S: Seams>(players: &mut PlayersState, s: &mut S, handle: u32) -> Result<(), S::Error> {
     let user = user_of(player(players, handle));
     if user == NONE {
         return Ok(());
