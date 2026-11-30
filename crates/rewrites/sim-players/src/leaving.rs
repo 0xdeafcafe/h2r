@@ -8,6 +8,7 @@
 //! | `0x152df0(player)` | [`leave`] | the unit marked for deletion, the unit detached, the player's machine, user and controller cleared, `+2` bit 1 set and bit 0 cleared, the tick stored at `+0x10`, `G+0` counted down, the engine told |
 //! | `0x14cad0(player)`, no new unit | [`detach`] | the user's block unbound, the unit's controller fields, entity update and release, the player's unit and per-unit words cleared |
 //! | `0x157de0(player)` | [`engine_notice`] | the engine's slot `+0x1c`, the quit event 11 and the entity's dirty mark |
+//! | `0x152e53..0x152ea3` (the walk `0xbaeb0`, types 0 and 1) | [`clear_targets`] | each object holding the player at `+0x2a8` has it set to -1 (a distributed client's leaving) |
 //! | `0x152340` | [`rescan`] | the players' bookkeeping bytes `G+4` and `G+5` after a detach |
 //! | `0x1921f0(player)`, `0x192b20` | [`juggernaut_leave`] | Juggernaut's slot `+0x1c`: the role mask's bit cleared, the teams' mask rebuilt |
 //!
@@ -49,7 +50,8 @@ pub trait Seams: membership::Seams {
     /// (`eax` the unit) marks it and its parents.
     fn delete_unit(&mut self, unit: u32) -> Result<(), Self::Error>;
     /// The walk `0xbaeb0` (type mask 3) a distributed client's leaving makes,
-    /// clearing `+0x2a8` of each object that holds `player`.
+    /// clearing `+0x2a8` of each object that holds `player`
+    /// ([`clear_targets`] over the objects).
     fn clear_targets(&mut self, player: u32) -> Result<(), Self::Error>;
     /// `0x14cb3d..0x14cb61`: the unit's `+0x13c` set to -1 and `+0x140` to
     /// `player`; its entity handle (`+0xd4`) is returned, -1 for none.
@@ -77,13 +79,15 @@ pub trait Seams: membership::Seams {
     fn engine_loaded(&mut self) -> Result<bool, Self::Error>;
     /// `[0x4e6948] + 0x184` bit 0, the byte `0x157de0` tests.
     fn engine_net_flag(&mut self) -> Result<bool, Self::Error>;
-    /// `0x158140`.
-    fn notice_hook(&mut self) -> Result<(), Self::Error>;
+    /// `0x158140`, with `0x196780`: the teams of `players` against the
+    /// engine's team words.
+    fn notice_hook(&mut self, players: &PlayersState) -> Result<(), Self::Error>;
     /// The engine's slot `+0x1c` (`push player`, stdcall), over the players
     /// as the notice finds them (`player` already marked leaving).
     fn engine_slot_leave(&mut self, players: &PlayersState, player: u32) -> Result<(), Self::Error>;
-    /// `0x19eb30` over the event record `{+4 kind, +0xc player, +0x10 team}`.
-    fn post_event(&mut self, kind: u32, player: u32, team: i32) -> Result<(), Self::Error>;
+    /// `0x19eb30` over the event record `{+4 kind, +0xc player, +0x10 team}`,
+    /// naming no player: every listed player of `players` is announced to.
+    fn post_event(&mut self, players: &PlayersState, kind: u32, player: u32, team: i32) -> Result<(), Self::Error>;
     /// `0x196470`.
     fn flush_events(&mut self) -> Result<(), Self::Error>;
     /// `[[0x4e9ae8] + 4*index + 0x2c]`: the game-engine entity of a player
@@ -177,14 +181,14 @@ pub fn engine_notice<S: Seams>(players: &PlayersState, s: &mut S, raw: u32) -> R
         return Ok(());
     }
     if s.engine_type()? != 4 && s.engine_net_flag()? {
-        s.notice_hook()?;
+        s.notice_hook(players)?;
     }
     s.engine_slot_leave(players, raw)?;
     let team = players
         .players
         .get(handle_of(players, raw))
         .map_or(0, |p| i32::from(p.team()));
-    s.post_event(EVENT_PLAYER_QUIT, raw, team)?;
+    s.post_event(players, EVENT_PLAYER_QUIT, raw, team)?;
     s.flush_events()?;
     if s.engine_loaded()? {
         let entity = s.entity_of(i32::from(raw as u16 as i16))?;
@@ -218,6 +222,30 @@ pub fn mark_unit_deleted(objects: &mut ObjectTable, unit: u32) {
             break;
         }
         at = up;
+    }
+}
+
+/// The object body's held target (`+0x2a8`): the player an object aims at.
+const TARGET: usize = 0x2a8;
+/// The type mask `0x152e60` gives the walk `0xbaeb0`: types 0 and 1.
+const TARGET_TYPES: u32 = 3;
+
+/// `0x152e53..0x152ea3`: the walk `0xbaeb0` over every live object whose type
+/// bit is in the mask 3 (the header's flags filter is 0: every object), and
+/// each one holding `player` at `+0x2a8` set to -1.
+pub fn clear_targets(objects: &mut ObjectTable, player: u32) {
+    let hits: Vec<Handle> = objects
+        .iter()
+        .filter(|(_, o)| {
+            TARGET_TYPES & (1u32 << (u32::from(o.kind) & 31)) != 0
+                && o.body.get(TARGET..TARGET + 4).is_some_and(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) == player)
+        })
+        .map(|(h, _)| h)
+        .collect();
+    for h in hits {
+        if let Some(o) = objects.get_mut(h) {
+            o.body[TARGET..TARGET + 4].copy_from_slice(&u32::MAX.to_le_bytes());
+        }
     }
 }
 

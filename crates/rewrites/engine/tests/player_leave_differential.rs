@@ -11,6 +11,12 @@
 //! datum and the objects' bodies and header flags after. The delete mark
 //! `b7360` and its parent walk run for real, over objects linked by `+0x14`.
 //!
+//! The engine hook `158140` (with `196780` and `161e60`, `b58c0` stubbed) is
+//! `leaves::engine_hook`, compared on the words, the team flags and the team
+//! rows it writes; the event show `19eb30` (with `19de80`, `19df10` and the
+//! iterator `19f240`, `19e890` stubbed) is `event_walk::plan` over a
+//! random announcements table, compared on the announcements it makes.
+//!
 //! Needs the user's XBE (`H2_XBE`, or `disc/default.xbe`); skipped without it.
 #![cfg(feature = "differential")]
 
@@ -49,7 +55,7 @@ const ENGINE_OBJECT: u32 = 0x0078_6000;
 const VTABLE: u32 = 0x0078_6100;
 const SLOT: u32 = 0x0078_6200;
 const BODIES: u32 = 0x0078_8000;
-const BODY: usize = 0x200;
+const BODY: usize = 0x300;
 const ENGINE_INDEX: u32 = 3;
 
 const BIND: u32 = 0x0018_72d0;
@@ -63,10 +69,16 @@ const NOTICE: u32 = 0x0015_7de0;
 const HOOK: u32 = 0x0015_8140;
 const EVENT: u32 = 0x0019_eb30;
 const FLUSH: u32 = 0x0019_6470;
+const ANNOUNCE: u32 = 0x0019_e890;
 const LEAVE: u32 = 0x0015_2df0;
 const JUGGERNAUT: u32 = 0x0019_21f0;
 const JUGGERNAUT_PTR: u32 = 0x0051_0c9c;
 const JUGGERNAUT_BLOCK: u32 = 0x0078_1a00;
+
+thread_local! {
+    /// Run `0xbaeb0` for real in [`lifted`].
+    static REAL_WALK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
 
 struct Seed(u64);
 
@@ -104,6 +116,7 @@ enum Call {
     Slot { player: u32 },
     Event { kind: u32, player: u32, team: i32 },
     Flush,
+    Announce { player: u32, row: u32, event: u32 },
 }
 
 /// The seeded scene.
@@ -112,8 +125,9 @@ struct Scene {
     datums: Vec<Vec<u8>>,
     live: Vec<bool>,
     bodies: Vec<Vec<u8>>,
-    /// Each object's header flags (`+2`).
+    /// Each object's header flags (`+2`) and type (`+3`).
     flags: Vec<u8>,
+    kinds: Vec<u8>,
     entities: Vec<u32>,
     engine_type: u8,
     net_flag: bool,
@@ -163,6 +177,7 @@ fn scene(seed: &mut Seed) -> Scene {
         bodies.push(b);
     }
     let flags = (0..16).map(|_| seed.next() as u8).collect();
+    let kinds = (0..16).map(|_| [0u8, 1, 2, 3, 32][seed.next() as usize % 5]).collect();
     let entities = (0..16).map(|_| if seed.next() % 3 == 0 { u32::MAX } else { seed.next() }).collect();
     Scene {
         globals,
@@ -170,6 +185,7 @@ fn scene(seed: &mut Seed) -> Scene {
         live,
         bodies,
         flags,
+        kinds,
         entities,
         engine_type: [2, 3, 4][seed.next() as usize % 3],
         net_flag: seed.next() % 2 == 0,
@@ -197,11 +213,13 @@ fn load(mem: &mut FlatMemory, s: &Scene) {
     }
     // The objects table: headers 12 bytes each, the body address at +8.
     put(mem, OBJECTS_PTR, &OBJTAB.to_le_bytes());
+    put(mem, OBJTAB + 0x38, &16u32.to_le_bytes());
     put(mem, OBJTAB + 0x44, &OBJHDR.to_le_bytes());
     for (i, b) in s.bodies.iter().enumerate() {
         let at = BODIES + (BODY * i) as u32;
         put(mem, OBJHDR + 12 * i as u32 + 8, &at.to_le_bytes());
-        put(mem, OBJHDR + 12 * i as u32 + 2, &[s.flags[i]]);
+        put(mem, OBJHDR + 12 * i as u32, &(0x8001 + i as u16).to_le_bytes());
+        put(mem, OBJHDR + 12 * i as u32 + 2, &[s.flags[i], s.kinds[i]]);
         put(mem, at, b);
     }
     put(mem, TIME_PTR, &TIME.to_le_bytes());
@@ -238,6 +256,11 @@ fn state(s: &Scene) -> PlayersState {
 /// The lifted function at `entry` run to its return with the stack
 /// arguments `args` and the register `esi`, its callees stubbed.
 fn lifted(mem: &mut FlatMemory, entry: u32, args: &[u32], esi: u32) -> Vec<Call> {
+    lifted_edi(mem, entry, args, esi, 0)
+}
+
+/// [`lifted`] with `edi` too (the event `19eb30` takes there).
+fn lifted_edi(mem: &mut FlatMemory, entry: u32, args: &[u32], esi: u32, edi: u32) -> Vec<Call> {
     let image = lifted::image::Image::get().expect("image");
     let mut code = image.original();
     code.prime(entry);
@@ -248,13 +271,14 @@ fn lifted(mem: &mut FlatMemory, entry: u32, args: &[u32], esi: u32) -> Vec<Call>
     let mut cpu = Cpu { eip: entry, eflags: 0x2, mxcsr: 0x1f80, ..Default::default() };
     cpu.gpr[4] = STACK;
     cpu.gpr[6] = esi;
+    cpu.gpr[7] = edi;
     cpu.x87.control = 0x027f;
     let mut calls = Vec::new();
-    let stubs = [BIND, REFRESH, TARGETS, ENTITY, RELEASE, USER, FORGET, NOTICE, HOOK, SLOT, EVENT, FLUSH];
+    let stubs = [BIND, REFRESH, TARGETS, ENTITY, RELEASE, USER, FORGET, NOTICE, HOOK, SLOT, EVENT, FLUSH, ANNOUNCE];
     for _ in 0..200_000 {
         match lifted::code::step(&mut code, &mut cpu, mem).unwrap_or_else(|e| panic!("{entry:#x}: {e}")) {
             Flow::Return { target } if target == EXIT => return calls,
-            Flow::Call { target, .. } if stubs.contains(&target) => {
+            Flow::Call { target, .. } if stubs.contains(&target) && !(target == TARGETS && REAL_WALK.get()) => {
                 let sp = cpu.gpr[4];
                 let arg = |n: u32| mem.read_u32(sp + 4 + 4 * n).unwrap();
                 let (eax, ecx, edx, esi, edi) = (cpu.gpr[0], cpu.gpr[1], cpu.gpr[2], cpu.gpr[6], cpu.gpr[7]);
@@ -306,6 +330,10 @@ fn lifted(mem: &mut FlatMemory, entry: u32, args: &[u32], esi: u32) -> Vec<Call>
                         calls.push(Call::Event { kind: at(4), player: at(0xc), team: at(0x10) as i32 });
                         0
                     }
+                    ANNOUNCE => {
+                        calls.push(Call::Announce { player: eax, row: ecx, event: arg(0) });
+                        4
+                    }
                     _ => {
                         calls.push(Call::Flush);
                         0
@@ -331,6 +359,8 @@ struct Log {
     objects: ObjectTable,
     s: Scene,
     whole: bool,
+    /// The target walk runs for real (on the lifted side too).
+    walk: bool,
 }
 
 impl membership::Seams for Log {
@@ -362,8 +392,12 @@ impl Seams for Log {
         leaving::mark_unit_deleted(&mut self.objects, unit);
         Ok(())
     }
-    fn clear_targets(&mut self, _: u32) -> Result<(), ()> {
-        self.calls.push(Call::Targets);
+    fn clear_targets(&mut self, player: u32) -> Result<(), ()> {
+        if self.walk {
+            leaving::clear_targets(&mut self.objects, player);
+        } else {
+            self.calls.push(Call::Targets);
+        }
         Ok(())
     }
     fn detach_fields(&mut self, unit: u32, player: u32) -> Result<u32, ()> {
@@ -402,7 +436,7 @@ impl Seams for Log {
     fn engine_net_flag(&mut self) -> Result<bool, ()> {
         Ok(self.s.net_flag)
     }
-    fn notice_hook(&mut self) -> Result<(), ()> {
+    fn notice_hook(&mut self, _: &PlayersState) -> Result<(), ()> {
         self.calls.push(Call::Hook);
         Ok(())
     }
@@ -410,7 +444,7 @@ impl Seams for Log {
         self.calls.push(Call::Slot { player });
         Ok(())
     }
-    fn post_event(&mut self, kind: u32, player: u32, team: i32) -> Result<(), ()> {
+    fn post_event(&mut self, _: &PlayersState, kind: u32, player: u32, team: i32) -> Result<(), ()> {
         self.calls.push(Call::Event { kind, player, team });
         Ok(())
     }
@@ -450,10 +484,10 @@ fn compare(mem: &mut FlatMemory, st: &PlayersState, log: &Log, case: usize, what
 
 fn log_of(s: Scene, whole: bool) -> Log {
     let mut objects = ObjectTable::new(16, 0x626f);
-    for (body, flags) in s.bodies.iter().zip(&s.flags) {
-        objects.alloc(ObjectRecord { flags: *flags, body_size: BODY as u16, body: body.clone(), ..Default::default() }).expect("a slot");
+    for ((body, flags), kind) in s.bodies.iter().zip(&s.flags).zip(&s.kinds) {
+        objects.alloc(ObjectRecord { flags: *flags, kind: *kind, body_size: BODY as u16, body: body.clone(), ..Default::default() }).expect("a slot");
     }
-    Log { calls: Vec::new(), objects, s, whole }
+    Log { calls: Vec::new(), objects, s, whole, walk: false }
 }
 
 #[test]
@@ -556,4 +590,242 @@ fn juggernaut_leave_matches_lifted() {
         updated += calls.len();
     }
     assert!(changed > 50 && teamed > 50 && updated > 50, "the cases reach the clear, the teams and the update ({changed}, {teamed}, {updated})");
+}
+
+/// Guest memory over the interpreter's RAM, for the Rust ports that read it.
+struct View<'a>(&'a mut FlatMemory);
+
+impl guest_layout::memory::GuestMemory for View<'_> {
+    fn read(&self, addr: u32, buf: &mut [u8]) -> Result<(), guest_layout::memory::MemFault> {
+        let at = addr as usize;
+        match self.0.bytes.get(at..at + buf.len()) {
+            Some(s) => {
+                buf.copy_from_slice(s);
+                Ok(())
+            }
+            None => Err(guest_layout::memory::MemFault { addr, len: buf.len() as u32, write: false }),
+        }
+    }
+
+    fn write(&mut self, addr: u32, data: &[u8]) -> Result<(), guest_layout::memory::MemFault> {
+        let at = addr as usize;
+        match self.0.bytes.get_mut(at..at + data.len()) {
+            Some(s) => {
+                s.copy_from_slice(data);
+                Ok(())
+            }
+            None => Err(guest_layout::memory::MemFault { addr, len: data.len() as u32, write: true }),
+        }
+    }
+}
+
+const NOTICES_SHOWN: u32 = 0x0051_0ca0;
+const NOTICES_QUIET: u32 = 0x0051_0ca1;
+const FLAGS_QUIET: u32 = 0x0051_0cb1;
+const TEAM_FLAGS: u32 = 0x0051_1a74;
+const TEAM_ROWS: u32 = 0x0051_5694;
+const TEAM_COUNTS: u32 = 0x0046_ddc8;
+
+/// The engine hook `158140` (with the team flags `196780` and the team test
+/// `161e60` run for real, the entity queue `b58c0` logged) as
+/// `leaves::engine_hook`: the two team words, the 16 flags, the 8 team rows
+/// and the entity queue calls.
+#[test]
+fn engine_hook_matches_lifted() {
+    use engine::game_seam::leaves;
+    let Some(image) = lifted::image::Image::get() else { return };
+    let mut base = image.ram.clone();
+    base.bytes.truncate(RAM);
+    let mut seed = Seed(0x4001_4a11_beef_f00d);
+    let (mut unchanged, mut queued, mut flagged, mut counted) = (0, 0, 0, 0);
+    for case in 0..600 {
+        let mut s = scene(&mut seed);
+        // Every team byte one of -1 and 0 to 3, so the words repeat.
+        for d in &mut s.datums {
+            d[0xc0] = [0xff, 0, 1, 2, 3][seed.next() as usize % 5];
+        }
+        let mut mem = base.clone();
+        load(&mut mem, &s);
+        let st = state(&s);
+        let players: Vec<(i8, bool)> = st.players.iter().map(|(_, p)| (p.team(), p.u8_at(2) & 2 != 0)).collect();
+        let (mut now, mut ever) = (0u16, 0u16);
+        for &(team, leaving) in &players {
+            if team != -1 {
+                ever |= 1 << team;
+                now |= u16::from(!leaving) << team;
+            }
+        }
+        // The words as they would be (a quarter of the cases) or random.
+        let (listed, had) = if seed.next() % 4 == 0 { (now, ever) } else { (seed.next() as u16 & 0xf, seed.next() as u16 & 0xf) };
+        put(&mut mem, ENGINE_GLOBALS + 0xc, &listed.to_le_bytes());
+        put(&mut mem, ENGINE_GLOBALS + 0xe, &had.to_le_bytes());
+        let entity = if seed.next() % 3 == 0 { u32::MAX } else { seed.next() };
+        put(&mut mem, ENGINE_GLOBALS + 0x24, &entity.to_le_bytes());
+        put(&mut mem, NOTICES_SHOWN, &[(seed.next() % 4 != 0) as u8]);
+        put(&mut mem, NOTICES_QUIET, &[(seed.next() % 4 == 0) as u8]);
+        put(&mut mem, FLAGS_QUIET, &[(seed.next() % 4 == 0) as u8]);
+        for i in 0..16 {
+            put(&mut mem, TEAM_FLAGS + 0x18 * i, &[(seed.next() % 3 == 0) as u8]);
+        }
+        for i in 0..8 {
+            put(&mut mem, TEAM_ROWS + 0x5a * i, &(seed.next() as u16).to_le_bytes());
+        }
+        put(&mut mem, TEAM_COUNTS, &((seed.next() % 4) as u16).to_le_bytes());
+        put(&mut mem, TEAM_COUNTS + 2, &((seed.next() % 3) as u16).to_le_bytes());
+        let mut rust = mem.clone();
+        let (flags_before, rows_before) = (bytes(&mut mem, TEAM_FLAGS, 0x180), bytes(&mut mem, TEAM_ROWS, 0x2d0));
+        let mut got = Vec::new();
+        leaves::engine_hook_with(&mut View(&mut rust), &players, &mut |_, e| {
+            got.push(Call::Entity { entity: e, flags: 1 });
+            Ok(())
+        })
+        .unwrap();
+        let want = lifted(&mut mem, HOOK, &[], 0);
+        assert_eq!(got, want, "hook case {case}: the entity queue");
+        for (what, at, len) in [("the words", ENGINE_GLOBALS + 0xc, 4), ("the flags", TEAM_FLAGS, 0x180), ("the rows", TEAM_ROWS, 0x2d0)] {
+            assert_eq!(bytes(&mut rust, at, len), bytes(&mut mem, at, len), "hook case {case}: {what}");
+        }
+        unchanged += usize::from(listed == now && had == ever);
+        queued += want.len();
+        flagged += usize::from(bytes(&mut mem, TEAM_FLAGS, 0x180) != flags_before);
+        counted += usize::from(bytes(&mut mem, TEAM_ROWS, 0x2d0) != rows_before);
+    }
+    assert!(unchanged > 50 && queued > 50 && flagged > 50 && counted > 50, "the cases reach the hook's branches ({unchanged}, {queued}, {flagged}, {counted})");
+}
+
+const SETTINGS_PTR: u32 = 0x004e_034c;
+const TAGS_PTR: u32 = 0x004e_3b44;
+const SETTINGS_REC: u32 = 0x0079_0000;
+const TAG_TABLE: u32 = 0x0079_1000;
+const TAG_DEF: u32 = 0x0079_2000;
+const TAG_BODY: u32 = 0x0079_2100;
+const ROWS: u32 = 0x0079_3000;
+const EVT: u32 = 0x0079_4000;
+
+/// The event show `19eb30` as `event_walk::plan` over the players: for a
+/// random event and a random announcements block, the announcements it
+/// makes (player, row) and the local user word each player is read with.
+#[test]
+fn event_show_matches_lifted() {
+    use engine::game_seam::event_walk::{self, PlayersWorld, World};
+    let Some(image) = lifted::image::Image::get() else { return };
+    let mut base = image.ram.clone();
+    base.bytes.truncate(RAM);
+    let mut seed = Seed(0x19eb_3000_0000_0001);
+    let (mut named, mut walked, mut announced) = (0, 0, 0);
+    for case in 0..600 {
+        let mut s = scene(&mut seed);
+        for d in &mut s.datums {
+            d[0xc0] = [0xff, 0, 1, 2, 3][seed.next() as usize % 5];
+        }
+        let mut mem = base.clone();
+        load(&mut mem, &s);
+        let st = state(&s);
+        // The announcements table: the settings' tag 1, whose definition's
+        // block for the event's type holds up to 5 rows.
+        const TYPES: [(u32, u32); 9] = [(0, 0x98), (1, 0xa0), (2, 0xa8), (3, 0xb0), (4, 0xb8), (6, 0xc8), (8, 0xd8), (9, 0xe0), (10, 0xe8)];
+        let (ty, off) = TYPES[seed.next() as usize % TYPES.len()];
+        put(&mut mem, SETTINGS_PTR, &SETTINGS_REC.to_le_bytes());
+        put(&mut mem, SETTINGS_REC + 0x16c, &1u32.to_le_bytes());
+        put(&mut mem, TAGS_PTR, &TAG_TABLE.to_le_bytes());
+        put(&mut mem, TAG_TABLE + 0x18, &TAG_DEF.to_le_bytes());
+        put(&mut mem, TAG_DEF + 0xc, &TAG_BODY.to_le_bytes());
+        let count = seed.next() % 6;
+        put(&mut mem, TAG_BODY + off, &count.to_le_bytes());
+        put(&mut mem, TAG_BODY + off + 4, &ROWS.to_le_bytes());
+        for i in 0..count {
+            let at = ROWS + 0xa8 * i;
+            let word = |seed: &mut Seed, n: u32| (seed.next() % n) as u16;
+            put(&mut mem, at + 4, &word(&mut seed, 3).to_le_bytes());
+            put(&mut mem, at + 6, &word(&mut seed, 5).to_le_bytes());
+            put(&mut mem, at + 0x10, &word(&mut seed, 6).to_le_bytes());
+            put(&mut mem, at + 0x12, &word(&mut seed, 6).to_le_bytes());
+        }
+        // The event: type, kind, the player it names (or all), the players
+        // and teams of its subjects.
+        let handle = |seed: &mut Seed| -> u32 {
+            if seed.next() % 3 == 0 {
+                u32::MAX
+            } else {
+                let i = seed.next() % 16;
+                (0x8001 + i) << 16 | i
+            }
+        };
+        let team = |seed: &mut Seed| -> u32 { [u32::MAX, 0, 1, 2, 3][seed.next() as usize % 5] };
+        let event: [u32; 9] = [
+            ty,
+            seed.next() % 3,
+            if seed.next() % 3 == 0 { u32::MAX } else { handle(&mut seed) },
+            handle(&mut seed),
+            team(&mut seed),
+            handle(&mut seed),
+            team(&mut seed),
+            0,
+            0xffff,
+        ];
+        for (i, w) in event.iter().enumerate() {
+            put(&mut mem, EVT + 4 * i as u32, &w.to_le_bytes());
+        }
+        let mut rust = mem.clone();
+        let view = View(&mut rust);
+        let world = PlayersWorld { m: &view, players: &st };
+        let plan = event_walk::plan(&world, &event).unwrap();
+        let got: Vec<Call> = plan.iter().map(|a| Call::Announce { player: a.player, row: a.row, event: EVT }).collect();
+        // `19eb30` takes the event in `edi`.
+        let want = lifted_edi(&mut mem, EVENT, &[], 0, EVT);
+        assert_eq!(got, want, "show case {case}: the announcements");
+        // `19e890`'s early exits, from the quiet byte and the local user.
+        for a in &plan {
+            let seat = world.seat(a.player).unwrap().expect("a slot");
+            let local = i16::from_le_bytes([mem.bytes[(DATA + PLAYER_SIZE * (a.player & 0xffff) + 0x28) as usize], mem.bytes[(DATA + PLAYER_SIZE * (a.player & 0xffff) + 0x29) as usize]]);
+            assert_eq!(seat.local, local, "show case {case}: the local user");
+        }
+        named += usize::from(event[2] != u32::MAX);
+        walked += usize::from(event[2] == u32::MAX);
+        announced += got.len();
+    }
+    assert!(named > 100 && walked > 100 && announced > 100, "the cases reach both walks and the rows ({named}, {walked}, {announced})");
+}
+
+/// The target walk `0xbaeb0` of a distributed client's leaving, run for real
+/// in `152df0`, as `leaving::clear_targets`: every object's body after.
+#[test]
+fn target_walk_matches_lifted() {
+    let Some(image) = lifted::image::Image::get() else { return };
+    let mut base = image.ram.clone();
+    base.bytes.truncate(RAM);
+    let mut seed = Seed(0x0ba3_eb0f_7a46_e75d);
+    let (mut cleared, mut skipped) = (0, 0);
+    REAL_WALK.set(true);
+    for case in 0..400 {
+        let mut s = scene(&mut seed);
+        s.engine_type = 4;
+        let mut mem = base.clone();
+        // Some bodies hold the leaving player as their target.
+        let st0 = state(&s);
+        let handles = st0.players.handles();
+        let h = handles[seed.next() as usize % handles.len()].raw();
+        for b in &mut s.bodies {
+            let held = match seed.next() % 3 {
+                0 => h,
+                1 => handles[seed.next() as usize % handles.len()].raw(),
+                _ => seed.next(),
+            };
+            b[0x2a8..0x2ac].copy_from_slice(&held.to_le_bytes());
+        }
+        load(&mut mem, &s);
+        let mut st = state(&s);
+        let mut log = log_of(s, true);
+        log.walk = true;
+        let before: Vec<u32> = (0..16).map(|i| u32::from_le_bytes(log.objects.at_slot_of(i).unwrap().1.body[0x2a8..0x2ac].try_into().unwrap())).collect();
+        block_on(leaving::leave(&mut st, &mut log, h)).unwrap();
+        let want = lifted(&mut mem, LEAVE, &[h], 0);
+        assert_eq!(log.calls, want, "walk case {case}: the callee calls");
+        compare(&mut mem, &st, &log, case, "walk");
+        let after: Vec<u32> = (0..16).map(|i| u32::from_le_bytes(log.objects.at_slot_of(i).unwrap().1.body[0x2a8..0x2ac].try_into().unwrap())).collect();
+        cleared += before.iter().zip(&after).filter(|(b, a)| b != a).count();
+        skipped += before.iter().zip(&after).filter(|(b, a)| b == a).count();
+    }
+    REAL_WALK.set(false);
+    assert!(cleared > 200 && skipped > 200, "the cases clear and keep targets ({cleared}, {skipped})");
 }
