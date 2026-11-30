@@ -66,7 +66,7 @@ import { useMotd } from "../state/motd";
 import { motdHeader } from "../lib/motd";
 import { MENU_WORDS, keepMenu, keptMenu, menuFor, settingsRows, type MenuId, type SectionId } from "./menu";
 import XdashMenu, { type XdashMenuApi } from "./XdashMenu";
-import { intoTheGame, throughTheTv } from "../RoomDoor";
+import { dashShown, intoTheGame, takeFromRoom, throughTheTv } from "../RoomDoor";
 import { canRemember, grant, last, pickIso, type Remembered } from "../halo2/remember";
 import { siteUrl } from "../halo2/siteBlobs";
 import { dashboardPlayerHref, LIVE_ADMIN, ROOMS, STATS_ROOT, STUDIO_PAGE, statsPath } from "../routes";
@@ -199,7 +199,13 @@ export default function Dashboard() {
   const [leaving, setLeaving] = createSignal(false);
   const [dir, setDir] = createSignal<"deeper" | "back">("deeper");
   const cameFrom = lastScreen;
-  const boot = !booted && !params.section && !crossing();
+  // Out of the room's TV (RoomDoor.tsx, `outOfTheRoom`): the picture is the
+  // TV's as the camera went into its glass, so no attract.
+  const fromTv = takeFromRoom();
+  const boot = !booted && !params.section && !crossing() && !fromTv;
+  // A screen of the page's own (not the replica's, which says when it has
+  // drawn): the transition out of the room may show it once it is in place.
+  onMount(() => { if (fromTv && screen() !== "menu" && screen() !== "games") dashShown(); });
   if (!booted) { booted = true; if (!kept) setMenuId(menuId()); }
   // The room's TV may have moved the menu since this module loaded (its
   // keys keep the place too, and PLAY MORE comes in on escape): take it up.
@@ -647,6 +653,7 @@ export default function Dashboard() {
                 labels={items().map((id) => MENU_WORDS[id].toLowerCase())}
                 selected={menu()}
                 attract={boot}
+                fromTv={fromTv}
                 onFocus={setMenu}
                 onPick={pickItem}
                 onPod={(k) => (k === "A" ? select() : back())}

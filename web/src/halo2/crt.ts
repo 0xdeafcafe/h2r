@@ -35,7 +35,8 @@ export const CRT = {
   reflection: 0.5,
 } as const;
 
-const VERT = /* glsl */ `
+/** The tube's vertex shader: the glass's UVs, and where it is in the room. */
+export const TUBE_VERT = /* glsl */ `
   varying vec2 vUv; varying vec3 vWorld; varying vec3 vNormalW;
   void main() {
     vUv = vec2(uv.x, 1.0 - uv.y); // a glTF mesh's V runs down; the picture's runs up
@@ -45,12 +46,10 @@ const VERT = /* glsl */ `
     gl_Position = projectionMatrix * viewMatrix * world;
   }`;
 
-const FRAG = /* glsl */ `
-  uniform sampler2D picture; uniform sampler2D room;
-  uniform float time; uniform float power; uniform float gain; uniform float flicker;
-  uniform float bow; uniform float corner; uniform float punch; uniform float edgeGlow; uniform float lineDepth; uniform float grilleDepth; uniform float bleed; uniform float vignette; uniform float reflection; uniform float roomRange;
-  varying vec2 vUv; varying vec3 vWorld; varying vec3 vNormalW;
-
+/** Where the glass shows the picture (uniforms `bow` and `corner`):
+ * `bowed`, the picture's place under a point of the glass, and `raster`,
+ * 1 inside the picture's rounded edges and 0 outside. */
+export const TUBE_RASTER = /* glsl */ `
   // The glass bulges: each axis is pushed out by the other's square, so
   // straight lines bow toward the edges, most near the corners. Scaled so
   // the corners land on the glass's own, and a hair over, so the raster's
@@ -60,14 +59,38 @@ const FRAG = /* glsl */ `
     p *= (1.0 + bow * p.yx * p.yx) / (1.0 + bow);
     return p * (1.0 + 0.12 * bow) * 0.5 + 0.5;
   }
+  // The raster, with its rounded corners (less round as it flattens): a
+  // rounded box's signed distance, negative inside, so the whole picture is
+  // lit however flat. Its edge is soft on the bowed glass and a pixel sharp
+  // once flat, where it meets the window's edge.
+  float raster(vec2 uv) {
+    float bowed = clamp(bow / 0.12, 0.0, 1.0);
+    vec2 a = abs(uv * 2.0 - 1.0);
+    float rad = corner * bowed + 0.004;
+    vec2 q = a - (1.0 - rad);
+    float dist = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - rad;
+    float soft = mix(1.5 * fwidth(dist), 0.02, bowed);
+    return 1.0 - smoothstep(-soft, 0.0, dist);
+  }`;
+
+/** `bowed` (TUBE_RASTER) in script: the picture's place (0 to 1, y up)
+ * under a point of the glass (its mesh UVs with V flipped, as TUBE_VERT has them). */
+export function bowedAt(u: number, v: number, bow: number): [number, number] {
+  const px = u * 2 - 1, py = v * 2 - 1;
+  const k = (1 + 0.12 * bow) / (1 + bow);
+  return [px * (1 + bow * py * py) * k * 0.5 + 0.5, py * (1 + bow * px * px) * k * 0.5 + 0.5];
+}
+
+const FRAG = /* glsl */ `
+  uniform sampler2D picture; uniform sampler2D room;
+  uniform float time; uniform float power; uniform float gain; uniform float flicker;
+  uniform float bow; uniform float corner; uniform float punch; uniform float edgeGlow; uniform float lineDepth; uniform float grilleDepth; uniform float bleed; uniform float vignette; uniform float reflection; uniform float roomRange;
+  varying vec2 vUv; varying vec3 vWorld; varying vec3 vNormalW;
+  ${TUBE_RASTER}
 
   void main() {
     vec2 uv = bowed(vUv);
-    // The raster, with its rounded corners (less round as it flattens).
-    vec2 a = abs(uv * 2.0 - 1.0);
-    float rad = corner * clamp(bow / 0.12, 0.0, 1.0) + 0.004;
-    float dist = length(max(a - (1.0 - rad), 0.0)) - rad;
-    float inside = 1.0 - smoothstep(-0.02, 0.0, max(dist, max(a.x, a.y) - 1.0));
+    float inside = raster(uv);
 
     // The switch-on: a bright line across the middle that opens top and bottom.
     float open = smoothstep(0.0, 0.55, power);
@@ -143,7 +166,7 @@ export function createTube(picture: THREE.Texture, room: THREE.Texture, gain: nu
       bow: { value: CRT.bow }, corner: { value: CRT.corner }, punch: { value: CRT.punch }, edgeGlow: { value: CRT.edgeGlow }, lineDepth: { value: CRT.lines }, grilleDepth: { value: CRT.grille }, bleed: { value: CRT.bleed },
       vignette: { value: CRT.vignette }, reflection: { value: CRT.reflection }, roomRange: { value: roomRange },
     },
-    vertexShader: VERT,
+    vertexShader: TUBE_VERT,
     fragmentShader: FRAG,
   });
   let on = false, level = 0;

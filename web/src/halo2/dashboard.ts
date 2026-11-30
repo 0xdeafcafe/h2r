@@ -123,6 +123,19 @@ export interface Dashboard {
    * `share` 0 is the TV's own framing, 1 the site's in a window `window`
    * wide per unit high, for a glass `glass` wide per unit high. */
   lens(share: number, window: number, glass: number): void;
+  /** The main menu's select pod lights, as the site's A press lights it. */
+  press(): void;
+  /** Turn the main menu to item `i`, as the site's pointer does. */
+  select(i: number): void;
+  /** The main menu's item whose bar is at (`u`, `v`) on the picture (0 to
+   * 1, `v` down), or null: for the pointer on the tube while it is driven. */
+  barAt(u: number, v: number): number | null;
+  /** The main menu at the window's own sharpness, `width` x `height` device
+   * pixels (0 for none), drawn as the site's page draws it, in display
+   * colours, for the room's flat pass over the glass (room.ts). Kept but
+   * not drawn unless `draw`. Null while not drawn, or while home is not all
+   * the picture shows (the setup, a fade between them). */
+  sharp(width: number, height: number, draw: boolean): { texture: THREE.Texture; bright: number } | null;
   /** The picture as a PNG data URL. */
   picture(): string;
   dispose(): void;
@@ -449,6 +462,9 @@ export function createDashboard(renderer: THREE.WebGLRenderer, still: boolean): 
   /** The lens's share and shapes (Dashboard `lens`). */
   let lensAt = { share: 0, window: 4 / 3, glass: 4 / 3 };
   const menuTarget = new THREE.WebGLRenderTarget(SCREEN_W, SCREEN_H, { samples: 4, depthBuffer: false });
+  // The flat pass's picture (Dashboard `sharp`): the replica again, at the
+  // window's size, drawn only while the room asks for it.
+  let sharpTarget: THREE.WebGLRenderTarget | null = null, sharpDrawn = false;
   const menuQuad = add(new THREE.Mesh(new THREE.PlaneGeometry(SCREEN_W, SCREEN_H), new THREE.ShaderMaterial({
     uniforms: { picture: { value: menuTarget.texture }, bright: shared.bright },
     vertexShader: PLAIN_VERT,
@@ -986,10 +1002,39 @@ export function createDashboard(renderer: THREE.WebGLRenderer, still: boolean): 
         }
         renderer.setRenderTarget(menuTarget);
         renderer.render(xdash.scene, xdash.camera);
+        if (sharpTarget && sharpDrawn) {
+          renderer.setRenderTarget(sharpTarget);
+          renderer.render(xdash.scene, xdash.camera);
+        }
       }
       renderer.setRenderTarget(target);
       renderer.render(scene, camera);
       renderer.setRenderTarget(before);
+    },
+    press() { xdash.press(); },
+    select(i) {
+      xdash.select(i);
+      menuSel = xdash.selected;
+      orbArt();
+    },
+    barAt(u, v) {
+      if (!menuQuad.visible) return null;
+      const i = xdash.bars().findIndex((b) => u >= b.x0 && u <= b.x1 && v >= b.y0 && v <= b.y1);
+      return i < 0 ? null : i;
+    },
+    sharp(width, height, draw) {
+      const w = Math.round(width), h = Math.round(height);
+      if (w < 1 || h < 1) {
+        sharpTarget?.dispose();
+        sharpTarget = null;
+        sharpDrawn = false;
+        return null;
+      }
+      // As the site's canvas: antialiased, no depth (nothing writes it).
+      if (!sharpTarget) sharpTarget = new THREE.WebGLRenderTarget(w, h, { samples: 4, depthBuffer: false });
+      else if (sharpTarget.width !== w || sharpTarget.height !== h) sharpTarget.setSize(w, h);
+      sharpDrawn = draw && menuQuad.visible && !leaving && veil === 0;
+      return sharpDrawn ? { texture: sharpTarget.texture, bright: shared.bright.value } : null;
     },
     lens(share, window, glass) {
       lensAt = { share: Math.min(1, Math.max(0, share)), window, glass };
@@ -1010,6 +1055,7 @@ export function createDashboard(renderer: THREE.WebGLRenderer, still: boolean): 
       gone = true;
       target.dispose();
       menuTarget.dispose();
+      sharpTarget?.dispose();
       orbCover?.dispose();
       xdash.scene.traverse((o) => {
         const m = o as THREE.Mesh;

@@ -13,7 +13,14 @@ import { For, Show, createEffect, on, onCleanup, onMount, type JSX } from "solid
 import { type Crop, DISC, type GamesInput, type GamesModel, type GamesOutcome } from "../xdash/games";
 import { createXdash, type Xdash } from "../xdash/scene";
 import { createDashSound } from "./dashSound";
+import { dashShown } from "../RoomDoor";
+import { takeXdash } from "./xdashReady";
 import "../styles/dash-xdash.css";
+
+/** Seconds after coming out of the TV before the camera flies on to the
+ * Games screen: the room's picture crossfading into this one (the view
+ * transition's 0.25 s) and a beat for the eye to land. */
+const FLY_AFTER = 0.35;
 
 export interface XdashMenuApi {
   /** The A button: the select pod lights. */
@@ -43,29 +50,44 @@ export default function XdashMenu(props: {
   games?: GamesModel;
   /** A click on the A or B pod: the button itself. */
   onPod?: (key: "A" | "B") => void;
+  /** Came out of the room's TV (RoomDoor.tsx, `outOfTheRoom`): the menu
+   * starts as the TV left it, already turned to the item, and the Games
+   * screen is flown to once the picture has taken over from the room's. */
+  fromTv?: boolean;
 }) {
-  let canvas!: HTMLCanvasElement;
+  // The replica the room made ahead (xdashReady.ts), or a new one.
+  const made = takeXdash(props.words);
+  const canvas = made?.canvas ?? document.createElement("canvas");
+  canvas.className = "dx-xdash-canvas";
+  canvas.setAttribute("aria-hidden", "true");
   let orbHit: HTMLButtonElement | undefined;
   let below!: HTMLDivElement;
   const hits: HTMLButtonElement[] = [];
   const podHits: Partial<Record<"A" | "B", HTMLButtonElement>> = {};
   let x: Xdash | null = null;
+  let later: ReturnType<typeof setTimeout> | undefined;
   // Its sounds (dashSound.ts): a tick per move, a chime for A, a fall for B,
   // and air while the camera flies between the screens.
   const sound = createDashSound();
   onCleanup(() => sound.dispose());
 
   onMount(() => {
-    const dash = createXdash(canvas, props.words);
+    const dash = made ?? createXdash(canvas, props.words);
     x = dash;
     // The page's clock, which the room's TV keeps too (src/halo2/dashboard.ts),
     // so the menu sways and drifts alike on either side of the glass.
     dash.update(performance.now() / 1000);
     dash.select(props.selected);
+    // Out of the TV, the turn to the item is done already: the TV's picture had it.
+    if (props.fromTv) dash.update(performance.now() / 1000 + 2);
     if (props.attract && !matchMedia("(prefers-reduced-motion: reduce)").matches) dash.attract();
     if (props.games) { dash.games().setModel(props.games); showPictures(props.games); }
-    // Straight onto the Games screen (its address loaded): no flight.
-    if (props.screen === "games") { dash.goTo("games"); dash.update(performance.now() / 1000 + 2); }
+    // Straight onto the Games screen (its address loaded): no flight. Out of
+    // the TV the menu shows first, as the TV had it, and the camera flies on
+    // to the Games screen once the room's picture has crossfaded into this one.
+    if (props.screen === "games" && props.fromTv) void dash.warm().catch(() => {});
+    if (props.screen === "games" && props.fromTv) later = setTimeout(() => { if (x && props.screen === "games") { sound.cue("fly"); x.goTo("games"); } }, FLY_AFTER * 1000);
+    else if (props.screen === "games") { dash.goTo("games"); dash.update(performance.now() / 1000 + 2); }
     props.bind?.({
       press: () => { dash.press(); sound.cue("select"); },
       games: (input) => {
@@ -81,6 +103,12 @@ export default function XdashMenu(props: {
     fit();
     const watch = new ResizeObserver(fit);
     watch.observe(canvas);
+
+    // The first frame now, not on the next animation frame: a transition
+    // out of the room (RoomDoor.tsx, `outOfTheRoom`) holds the page's
+    // rendering, animation frames and all, until it is drawn.
+    dash.render(performance.now() / 1000);
+    dashShown();
 
     let raf = 0;
     const frame = (t: number) => {
@@ -123,7 +151,7 @@ export default function XdashMenu(props: {
       raf = requestAnimationFrame(frame);
     };
     raf = requestAnimationFrame(frame);
-    onCleanup(() => { cancelAnimationFrame(raf); watch.disconnect(); dash.dispose(); x = null; });
+    onCleanup(() => { cancelAnimationFrame(raf); clearTimeout(later); watch.disconnect(); dash.dispose(); x = null; });
   });
 
   createEffect(on(() => props.words.join("\n"), () => { x?.setItems(props.words); x?.select(props.selected); }, { defer: true }));
@@ -133,9 +161,14 @@ export default function XdashMenu(props: {
   const onMenu = () => (props.screen ?? "menu") === "menu";
   // The game's picture in the glass: loaded once per URL, shown as the
   // replica's colours are, untouched (it writes display colours).
-  let shownArt: THREE.Texture | null = null;
+  // A replica made ahead may come with the picture already in its glass (the
+  // room's TV showed it): kept until the page knows its own.
+  let shownArt: THREE.Texture | null = made?.art?.texture ?? null;
+  let madeArt = made?.art?.url ?? null;
   createEffect(on(() => props.art, (url) => {
-    if (!url) { x?.orbArt(null); return; }
+    if (!url) { if (!madeArt) x?.orbArt(null); return; }
+    if (url === madeArt) { madeArt = null; return; }
+    madeArt = null;
     new THREE.TextureLoader().load(url, (t) => {
       if (props.art !== url || !x) { t.dispose(); return; }
       shownArt?.dispose();
@@ -191,7 +224,7 @@ export default function XdashMenu(props: {
 
   return (
     <div class="dx-xdash">
-      <canvas ref={canvas} class="dx-xdash-canvas" aria-hidden="true" />
+      {canvas}
       <nav class="dx-xdash-hits" aria-label="Dashboard" style={{ display: onMenu() ? undefined : "none" }}>
         <For each={props.labels}>
           {(label, i) => (

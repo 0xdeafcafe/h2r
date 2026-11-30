@@ -147,6 +147,10 @@
 :where(.h2p) .land-tv::before { display: none; }
 :where(.h2p) .land-tv .land-room { opacity: 1; transition: none; }
 :where(.h2p) .land-shade { background: radial-gradient(ellipse 96% 90% at 50% 46%, transparent 44%, #0a050299 82%, #060301cc 100%); }
+/* Going into the TV's glass the room's picture gives way to the dashboard's
+   own (room.ts, the flat pass, which sets --tv-flat), and the room's shade
+   goes with it, so the picture that fills the window is the site's. */
+:where(.h2p) .land-live .land-shade { opacity: calc(1 - var(--tv-flat, 0)); }
 /* Without the live room the list sits over the still, on a scrim so it reads. */
 :where(.h2p) .land:not(.land-live) .land-shade {
   background:

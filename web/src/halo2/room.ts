@@ -13,7 +13,8 @@ import { KTX2Loader } from "three/addons/loaders/KTX2Loader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import layout from "./roomLayout.json";
 import { createDashboard } from "./dashboard";
-import { CRT, createTube } from "./crt";
+import { CRT, TUBE_RASTER, TUBE_VERT, bowedAt, createTube } from "./crt";
+import { RATIO } from "../xdash/scene";
 import { createPost, type Post } from "./roomPost";
 import { roomToneMapping } from "./roomGrade";
 import { createRoomSound, type RoomSound } from "./crtAudio";
@@ -67,6 +68,13 @@ export interface Room {
   power(on: boolean): void;
   /** Up (-1) or down (+1) the TV's main menu while driving; the item now selected. */
   menuMove(by: -1 | 1): number;
+  /** Turn the TV's main menu to item `i` (the pointer on its bar). */
+  menuSelect(i: number): void;
+  /** The A button on the TV's main menu: its select pod lights, with the site's chime. */
+  press(): void;
+  /** Run `then` once the glass shows the site's own picture (the flat
+   * pass in full, `flatten`), or after a moment anyway. */
+  whenInside(then: () => void): void;
   /** A film on the tube in the dashboard's place (the intro movie,
    * intro.ts): dark until its first frame, then each frame the page hands
    * it, until `end` gives the dashboard the tube back. One at a time; a new
@@ -102,6 +110,8 @@ export interface RoomEvents {
   failed?: () => void;
   /** Something in the room was clicked. */
   act?: (act: Exclude<Act, null>) => void;
+  /** A bar of the TV's main menu was clicked while it is driven: its item. */
+  menuPick?: (i: number) => void;
 }
 
 type Triple = [number, number, number];
@@ -308,6 +318,8 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
   let caseNode: THREE.Object3D | null = null;
   /** The PC's screen, where the room has one, and its BIOS. */
   let pcScreen: THREE.Mesh | undefined;
+  /** The TV's glass. */
+  let screenMesh: THREE.Mesh | undefined;
   const bios = createBios(still, sound);
   // The console's boot animation, played once on the tube as the page loads
   // (ANIM in roomState.ts holds its light and its patience). The console has
@@ -337,6 +349,40 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
   const centres: Partial<Record<Target, THREE.Vector3>> = {};
   const disposables: { dispose(): void }[] = [dashboard, bios];
   const glow = createGlow(renderer);
+  // The flat pass: the TV's glass drawn again over the finished frame, with
+  // the dashboard's own picture at the window's sharpness and in its display
+  // colours, as the site's page draws it (no tube, light, tone mapping, grain
+  // or blur). It fades in over the tube's picture as the camera goes into
+  // the glass (`flatten`), so the picture that fills the window is the
+  // site's frame for frame; coming out of the TV it fades the other way.
+  const flatMaterial = new THREE.ShaderMaterial({
+    uniforms: { picture: { value: null as THREE.Texture | null }, bow: { value: CRT.bow }, corner: { value: CRT.corner }, share: { value: 0 }, bright: { value: 1 } },
+    vertexShader: TUBE_VERT,
+    fragmentShader: /* glsl */ `
+      uniform sampler2D picture; uniform float bow; uniform float corner; uniform float share; uniform float bright;
+      varying vec2 vUv; varying vec3 vWorld; varying vec3 vNormalW;
+      ${TUBE_RASTER}
+      void main() {
+        vec2 uv = bowed(vUv);
+        gl_FragColor = vec4(texture2D(picture, uv).rgb * bright, share * raster(uv));
+      }`,
+    transparent: true,
+    depthTest: false,
+    depthWrite: false,
+    toneMapped: false,
+  });
+  const flatGlass = new THREE.Mesh(new THREE.BufferGeometry(), flatMaterial);
+  flatGlass.matrixAutoUpdate = false;
+  flatGlass.frustumCulled = false;
+  const flatScene = new THREE.Scene();
+  flatScene.add(flatGlass);
+  disposables.push(flatMaterial);
+  /** How much of the glass the flat pass covers now, 0 to 1 (`flatten`). */
+  let flatShare = 0;
+  /** The flat pass's shader is compiled. */
+  let flatWarm = false;
+  /** Waiting on the flat pass in full (Room `whenInside`). */
+  let insideWaits: (() => void)[] = [];
   const tip = createTip(surface);
   disposables.push(glow, tip);
   /** The meshes that light for each target. */
@@ -399,6 +445,8 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
       if (o.name === "screen" || from.name === "screen") {
         tube = createTube(dashboard.texture, around, layout.screen.gain, layout.lightmap.range, still);
         o.material = tube.material;
+        screenMesh = o;
+        flatGlass.geometry = o.geometry;
         targets.push({ object: o, target: "screen" });
         centres.screen = new THREE.Box3().setFromObject(o).getCenter(new THREE.Vector3());
         disposables.push(tube.material, from);
@@ -592,7 +640,35 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
     const t = THREE.MathUtils.smoothstep(eye.distanceTo(glass.centre), dIn, dIn + 0.7 * (dNear - dIn));
     tube.material.uniforms.bow!.value = CRT.bow * t;
     dashboard.lens(1 - t, camera.aspect, glass.size[0]! / glass.size[1]!);
+    // The flat pass comes in over the last of the stretch, while the camera
+    // is near enough that the two pictures stand alike, and is all there
+    // once the glass just covers the window.
+    const share = 1 - THREE.MathUtils.smoothstep(t, 0, 0.7);
+    const showing = share > 0 && anim.done && !film && !fed && (tube.level ?? 0) >= 1;
+    // Its picture is kept from the TV's close-up on, so the glide in has no
+    // stall making it, and drawn only while it shows.
+    const [sw, sh] = showing || driving || into === "tv" ? sharpSize(glass.size[0]! / glass.size[1]!) : [0, 0];
+    const sharp = dashboard.sharp(sw, sh, showing);
+    if (!flatWarm && sw > 0) { flatWarm = true; renderer.compile(flatScene, camera); }
+    flatShare = sharp ? share : 0;
+    flatMaterial.uniforms.picture!.value = sharp?.texture ?? null;
+    flatMaterial.uniforms.bright!.value = sharp?.bright ?? 1;
+    flatMaterial.uniforms.share!.value = flatShare;
+    flatMaterial.uniforms.bow!.value = CRT.bow * t;
+    // The page's shade over the room goes with it (styles.css, `--tv-flat`).
+    surface.style.setProperty("--tv-flat", flatShare.toFixed(3));
+    if (flatShare >= 0.999 && insideWaits.length) { const waits = insideWaits; insideWaits = []; for (const w of waits) w(); }
     return t;
+  }
+
+  /** The flat pass's picture in device pixels: the glass's size on the
+   * screen once it just covers the window, at the site's pixel ratio. */
+  function sharpSize(glassShape: number): [number, number] {
+    const w = canvas.clientWidth || innerWidth, h = canvas.clientHeight || innerHeight;
+    const r = Math.min(devicePixelRatio, RATIO.max), most = renderer.capabilities.maxTextureSize;
+    const [cw, ch] = w / h >= glassShape ? [w, w / glassShape] : [h * glassShape, h];
+    const k = Math.min(r, most / cw, most / ch);
+    return [cw * k, ch * k];
   }
 
   /** The animation's fade out, a step of it, and the tube's gain back after. */
@@ -826,7 +902,7 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
     glowLevel = approach(glowLevel, lit.length ? 1 : 0, dt, still ? 0 : HOVER.fade[lit.length ? 0 : 1]);
     const shown = label();
     tip.show(shown?.tip ?? null, shown?.x, shown?.y);
-    surface.style.cursor = shown && hovered ? (shown.tip.off ? "not-allowed" : "pointer") : "";
+    surface.style.cursor = shown && hovered ? (shown.tip.off ? "not-allowed" : "pointer") : driving && !pointerPx.touch && barUnder() !== null ? "pointer" : "";
     hear();
   }
 
@@ -861,10 +937,21 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
     wake();
   };
   const onLeave = () => { hovered = null; pointer.set(0, 0); wake(); };
+  /** The TV's main menu item whose bar is under the pointer, while it is driven. */
+  function barUnder(): number | null {
+    if (!live || !driving || into || !screenMesh || !tube) return null;
+    ray.setFromCamera(pointer, camera);
+    const hit = ray.intersectObject(screenMesh, false)[0];
+    if (!hit?.uv) return null;
+    const [u, v] = bowedAt(hit.uv.x, 1 - hit.uv.y, tube.material.uniforms.bow!.value as number);
+    return dashboard.barAt(u, 1 - v);
+  }
   const onClick = (e: MouseEvent) => {
     if (!within(e) || covered) return;
     point(e);
     camera.updateMatrixWorld();
+    const bar = barUnder();
+    if (bar !== null) { events.menuPick?.(bar); return; }
     const found = under();
     const act = found && actFor(found, state.phase, !!state.remembered);
     if (!act || act === "wait") return;
@@ -1030,6 +1117,15 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
     if (post) post.render(scene, camera, focus, still ? 0 : seconds);
     else renderer.render(scene, camera);
     glow.render(scene, camera, glowLevel, still ? 0 : seconds);
+    if (flatShare > 0 && screenMesh) {
+      flatGlass.matrix.copy(screenMesh.matrixWorld);
+      flatGlass.matrixWorldNeedsUpdate = true;
+      const auto = renderer.autoClear;
+      renderer.autoClear = false;
+      renderer.setRenderTarget(null);
+      renderer.render(flatScene, camera);
+      renderer.autoClear = auto;
+    }
     if (!shown) { shown = true; events.ready?.(); }
 
     // Over a quarter of the last second's frames longer than a 60 Hz frame
@@ -1139,6 +1235,19 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
       wake();
     },
     menuMove: (by) => dashboard.menuMove(by),
+    menuSelect: (i) => { dashboard.select(i); wake(); },
+    press() {
+      dashboard.press();
+      if (anim.done) sound.cue("select");
+      wake();
+    },
+    whenInside(then) {
+      let done = false;
+      const once = () => { if (!done) { done = true; then(); } };
+      if (flatShare >= 0.999 || still) { once(); return; }
+      insideWaits.push(once);
+      setTimeout(once, 600);
+    },
     power(on) {
       if (powered === on) return;
       powered = on;

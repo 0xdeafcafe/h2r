@@ -4,8 +4,10 @@
 // is a view transition: the dashboard holds until the room has loaded with
 // its camera inside the TV's glass (its first frame is drawn as it ends), the one crossfades into
 // the other, and the camera pulls out to the room. Back or Forward into the
-// room starts inside the TV too, without the crossfade. In the main bundle,
-// small: the room's own code loads with its route.
+// room starts inside the TV too, without the crossfade. Out of the room the
+// other way (`outOfTheRoom`), the room's last frame is the dashboard's own
+// picture and the transition holds it until the dashboard's first frame. In
+// the main bundle, small: the room's own code loads with its route.
 
 import { useLocation, useNavigate } from "@solidjs/router";
 import { createEffect, onCleanup, onMount } from "solid-js";
@@ -73,6 +75,40 @@ export function throughTheTv(navigate: (to: string) => void, path: string): void
   doc.startViewTransition(() => new Promise<void>((done) => {
     shown = done;
     setTimeout(() => { if (shown === done) roomShown(); }, HOLD * 1000);
+    go();
+  }));
+}
+
+let fromRoom = false;
+let drawn: (() => void) | null = null;
+
+/** Whether the dashboard opening now came out of the room's TV (taken once,
+ * by the dashboard as it starts): no attract, and the picture as the TV left it. */
+export function takeFromRoom(): boolean {
+  const was = fromRoom;
+  fromRoom = false;
+  return was;
+}
+
+/** The dashboard's replica has drawn its first frame: a transition out of
+ * the room may show it. */
+export function dashShown(): void {
+  drawn?.();
+  drawn = null;
+}
+
+/** Out of the room through the TV's glass to the dashboard at `path`. The
+ * room's last frame is the dashboard's own picture (room.ts, the flat
+ * pass), so a view transition holds it until the dashboard's first frame
+ * (or HOLD seconds) and crossfades the one into the other: the same picture. */
+export function outOfTheRoom(navigate: (to: string) => void, path: string): void {
+  fromRoom = true;
+  const go = () => navigate(path);
+  const doc = document as Transitioning;
+  if (!doc.startViewTransition || matchMedia("(prefers-reduced-motion: reduce)").matches) { go(); return; }
+  doc.startViewTransition(() => new Promise<void>((done) => {
+    drawn = done;
+    setTimeout(() => { if (drawn === done) dashShown(); }, HOLD * 1000);
     go();
   }));
 }

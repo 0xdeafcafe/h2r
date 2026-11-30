@@ -55,11 +55,17 @@ const NET_FRAG = /* glsl */ `
   ${TILE}
   void main() {
     float d = tile(vUv);
+    // A pixel, in tile widths.
     float w = fwidth(vUv.x) + fwidth(vUv.y);
-    float a = 1.0 - smoothstep(line * 0.5 - w * 0.5, line * 0.5 + w * 0.5, d);
-    // Where a line is thinner than a pixel, the share of the tile its lines
-    // cover (about 5.4 tile widths of line), as the texture's mipmaps give.
-    a = mix(a, min(1.0, 5.4 * line), smoothstep(0.5, 1.5, w / line));
+    // A line thinner than a pixel is drawn a pixel wide at its true coverage,
+    // so it stays a line, fainter (the room's TV draws at 640 x 480, where
+    // the main menu's lines are under a pixel and would otherwise go).
+    float drawn = max(line, w);
+    float a = (1.0 - smoothstep(drawn * 0.5 - w * 0.5, drawn * 0.5 + w * 0.5, d)) * (line / drawn);
+    // Once the tile's lines crowd within a few pixels of each other, the
+    // share of the tile they cover (about 5.4 tile widths of line), as the
+    // texture's mipmaps give, rather than speckle.
+    a = mix(a, min(1.0, 5.4 * line), smoothstep(0.08, 0.2, w));
     gl_FragColor = vec4(vColour.rgb, vColour.a * a * fade);
   }
 `;

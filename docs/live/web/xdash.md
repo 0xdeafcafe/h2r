@@ -47,8 +47,13 @@ shapes as `menu.ts` walks the layout.
 (one square tile, repeated 32 round and 16 pole to pole, in the
 InnerWall_01 falloff), and a plain sphere of radius 1 just outside it
 (InnerWall_02). The tile counts are measured against the reference captures,
-not taken from the scene's mesh. A line thinner than a pixel fades to its
-mean coverage rather than breaking into speckle.
+not taken from the scene's mesh.
+
+A line thinner than a pixel is drawn a
+pixel wide at its true coverage, so it stays a fainter line; this is what
+the room's TV, at 640 × 480, sees of the main menu's net. Once the tile's
+lines crowd within a few pixels of each other, the net fades to their mean
+coverage rather than breaking into speckle.
 
 ### Materials
 
@@ -401,6 +406,24 @@ The pixel ratio starts at the device's, at most 2 (`RATIO`). It steps down by 0.
 take longer than 18 ms. That covers a big screen or a slow GPU. It doesn't
 step back up in the same session.
 
+### Into and out of the TV
+
+The room's TV shows this replica, and the site's page takes over from it
+through the glass ([web-room-tv.md](../../apps/h2-web/web-room-tv.md),
+"The aspect's morph"). A new context and its shaders take most of a
+second, which would freeze the picture at the handover, so the room makes
+the site's replica ahead (`web/src/dash/xdashReady.ts`): `prepareXdash`, in
+idle time once the room is ready, on a canvas of its own not yet in the
+page, with the remembered disc's cover already in its orb, then `warm()`.
+`XdashMenu.tsx` takes it (`takeXdash`) in place of making one, puts its
+canvas in the page and draws the first frame at once, not on the next
+animation frame, since the view transition holds animation frames until
+it is drawn (`dashShown`). Coming from the TV (`fromTv`), the menu starts
+as the TV left it, turned to the item with no attract; for GAMES it flies
+on to the Games screen `FLY_AFTER` (0.35) seconds after the picture has
+taken over. A replica the room made and nobody takes is let go 5 s after
+the room goes (`releaseXdash`).
+
 ## Interfaces
 
 `createXdash(canvas)` returns:
@@ -422,6 +445,10 @@ step back up in the same session.
   `targets`);
 - `layers`: the overlays (`get("wait")`, `show(now)`, `hide(now)`,
   `owner`);
+- `canvas`: the canvas it draws to;
+- `warm()`: compiles every level's shaders ahead, and, on a canvas not
+  yet in the page, draws a frame with them, so their first use costs
+  nothing later;
 - `dispose()`.
 
 The dev page `web/xdash.html` (not built) takes:

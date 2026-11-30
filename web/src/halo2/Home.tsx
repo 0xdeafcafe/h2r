@@ -13,8 +13,10 @@ import { ownedPads } from "../lib/pads";
 import { useNavigate } from "@solidjs/router";
 import { For, Show, createEffect, createSignal, getOwner, on, onCleanup, onMount, runWithOwner, type Accessor } from "solid-js";
 import { STUDIO_PAGE, roomPath, type RoomAt, type RoomRoot } from "../routes";
-import { roomShown, takePlay, takeThroughTv } from "../RoomDoor";
+import { outOfTheRoom, roomShown, takePlay, takeThroughTv } from "../RoomDoor";
 import { keepMenu, keptMenu, menuFor, menuWords } from "../dash/menu";
+import { prepareXdash, releaseXdash } from "../dash/xdashReady";
+import { siteUrl } from "./siteBlobs";
 import { identity } from "../state/identity";
 import type { Room, ScreenRect } from "./room";
 import { IDLE_SECONDS, inRoom, phaseOf, type Phase, type Row } from "./roomState";
@@ -142,7 +144,12 @@ export function Home(props: { where: Accessor<Where> }) {
         if (gone) return;
         const started = startRoom(canvas, main, {
           loaded: roomShown,
-          ready: () => setRoomReady(true),
+          menuPick: pickBar,
+          ready: () => {
+            setRoomReady(true);
+            // The site's menu made ahead, so the TV's glass hands over to it without a stall.
+            later(2, () => { if (!gone) prepareXdash(menuWords(!!identity.me()), kept() ? siteUrl("room/cover.webp") : null); });
+          },
           failed: () => { setRoomErr(true); setRoomReady(false); roomShown(); },
           act: (act) => {
             if (busy()) return;
@@ -269,7 +276,7 @@ export function Home(props: { where: Accessor<Where> }) {
       clearInterval(watch);
     });
   });
-  onCleanup(() => { gone = true; timers.forEach(clearTimeout); player?.stop(); room()?.stop(); });
+  onCleanup(() => { gone = true; timers.forEach(clearTimeout); player?.stop(); room()?.stop(); releaseXdash(); });
   createEffect(() => room()?.cover(report() || scene() || shown() === "full"));
   // The game gone, the dashboard has the tube back. Full screen keeps the
   // game's last frame on it, under the canvas fading in over the glass.
@@ -531,15 +538,41 @@ export function Home(props: { where: Accessor<Where> }) {
     room()?.drive(on);
     if (on) { const items = menuFor(!!identity.me()); tvSel = Math.max(0, items.indexOf(keptMenu() ?? items[0]!)); }
   }
+  /** The TV's item has been opened: the camera is on its way into the glass. */
+  let picked = false;
+  let pickTimer: ReturnType<typeof setTimeout> | undefined;
+  onCleanup(() => clearTimeout(pickTimer));
+  /** A click on a bar of the TV's menu, as on the site's (Dashboard
+   * `pickItem`): the ring turns to the item, then it opens. */
+  function pickBar(i: number) {
+    const r = room(), id = menuFor(!!identity.me())[i];
+    if (!r || !id || picked || !driving()) return;
+    clearTimeout(pickTimer);
+    if (tvSel === i || matchMedia("(prefers-reduced-motion: reduce)").matches) { tvSel = i; r.menuSelect(i); pickOnTv(); return; }
+    tvSel = i;
+    keepMenu(id);
+    r.menuSelect(i);
+    r.sound.cue("move");
+    pickTimer = setTimeout(pickOnTv, 230);
+  }
   function pickOnTv() {
     const r = room(), id = menuFor(!!identity.me())[tvSel];
-    if (!r || !id) return;
+    if (!r || !id || picked) return;
+    picked = true;
     keepMenu(id);
+    r.press();
     r.into("tv");
+    // The room's sound fades as the camera goes in; the site's takes over.
+    r.sound.hush(true);
     // PLAY MORE (escape, from the couch) goes in to the site's main menu; the
     // rest to their screens. The site takes over as the glass covers the
-    // window, the menu on it framed as the site frames it (room.ts, `flatten`).
-    whenCovered("tv", TV_GLIDE, () => !gone, () => navigate(id === "escape" ? "/" : `/dash/${id}`));
+    // window, when the picture there is the site's own (room.ts, `flatten`
+    // and the flat pass), and a view transition holds it until the site has
+    // drawn the same (RoomDoor.tsx, `outOfTheRoom`). GAMES goes in to the
+    // main menu and the site's camera flies on from there to the Games screen.
+    whenCovered("tv", TV_GLIDE, () => !gone, () => r.whenInside(() => {
+      if (!gone) outOfTheRoom(navigate, id === "escape" ? "/" : `/dash/${id}`);
+    }));
   }
   const nav = listNav({
     items,

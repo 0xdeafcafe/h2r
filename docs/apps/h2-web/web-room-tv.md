@@ -94,6 +94,29 @@ of the distance where the glass just covers the window, so the spring
 crosses it in about `INTO.glide`. Out of it (`outOfTheTv`) the camera
 starts just covering, so the room's first frame is the site's frame.
 
+Over the last 0.7 of the glide's distance a flat pass (`flatten`'s
+`share`, `frame`) lays the site's own picture on the glass: the replica
+drawn again at the window's size and pixel ratio (`Dashboard.sharp`),
+inside the tube's raster (`crt.ts`, `TUBE_RASTER`), after the room's tone
+mapping, depth of field and grain, so it reaches the window as the site
+draws it. Its share is `--tv-flat` on the room's surface, which fades the
+page's shade (`.land-shade`) with it. Its target and program are made
+while the TV is driven, so the morph starts without a stall.
+
+The handover
+waits for the share to reach 1 (`Room.whenInside`, at most 0.6 s), then
+`outOfTheRoom` (`RoomDoor.tsx`) holds the room's last frame in a view
+transition until the site's first frame (`dashShown`), and crossfades two
+pictures that are the same.
+
+An item that is not the main menu goes to
+`/dash/<item>`, where the menu starts on that item and, for GAMES, flies
+on to the Games screen from there ([xdash.md](../../live/web/xdash.md),
+"Into and out of the TV"). A click on a bar on the TV while it is driven
+picks that item (`barUnder`, through the glass's bow, `bowedAt`); the
+pointer shows over a bar. With reduced motion, or without view
+transitions, the page navigates straight.
+
 Both sides run the replica on the page's clock (`performance.now()`), so
 its sway and drift agree at the handover. `couchView.test.ts` checks where
 the orb and the bars land on each side; the offsets before and after are
@@ -104,7 +127,7 @@ in [notes/2026-11-30-tv-handover.md](notes/2026-11-30-tv-handover.md).
 - The couch view with the game itself: its picture on the tube, the room's
   frame cost with it, and the switch both ways (tried with a stand-in
   worker only).
-- Either handover in a browser: the offsets are computed from the geometry,
-  not read off screenshots.
-- `/dash/<item>` from the TV: the site's page there is not the main menu,
-  so only the main menu (PLAY MORE) can match.
+- The handovers' offsets: computed from the geometry. Into the glass, GAMES
+  was checked frame by frame in Chrome (the last room frame and the site's
+  first match but for the escape item's word, which the site words
+  differently); the other items and reduced motion were not.

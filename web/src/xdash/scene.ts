@@ -70,8 +70,14 @@ export interface Box { x0: number; y0: number; x1: number; y1: number }
 
 /** The dashboard on a canvas of its own. */
 export interface Xdash extends XdashScene {
+  /** The canvas it draws to. */
+  readonly canvas: HTMLCanvasElement;
   render(seconds: number): void;
   resize(width: number, height: number): void;
+  /** Compile every shader the main menu and the Games screen use, off the
+   * main thread where the GPU allows, so neither their first frame nor the
+   * flight between them waits on it; off the page, draw a frame of both too. */
+  warm(): Promise<void>;
   dispose(): void;
 }
 
@@ -319,6 +325,22 @@ export function createXdash(canvas: HTMLCanvasElement, words?: readonly string[]
     get tall() { return x.tall; },
     set tall(k) { x.tall = k; },
     get layers() { return x.layers; },
+    canvas,
+    async warm() {
+      // The Games screen is drawn only once it is flown to: shown for the compile.
+      const games = x.games().level.group, was = games.visible;
+      games.visible = true;
+      const done = renderer.compileAsync(x.scene, x.camera);
+      games.visible = was;
+      await done;
+      // A frame drawn finishes each program's first use and uploads the
+      // textures, so the first frame shown has nothing left to wait on;
+      // only off the page, where no one sees both screens at once.
+      if (canvas.isConnected) return;
+      games.visible = true;
+      renderer.render(x.scene, x.camera);
+      games.visible = was;
+    },
     render(seconds) {
       governor();
       x.update(seconds);
