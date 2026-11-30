@@ -122,14 +122,16 @@ impl Frame<'_> {
         let case = CASE[op as usize];
         match case {
             0x00 => self.end_frame(g),
-            0x01..=0x04 => self.rescale(g, u32::from(case)),
-            0x05 => {
+            // 0x01..0x04: `shl eax, cl` with cl the opcode.
+            0x01 => self.rescale(g, op),
+            // 0x05..0x07: the forward jumps.
+            0x02 => {
                 let v = self.byte(g, self.c.ebx + 1)?;
                 self.c.eax = v;
                 self.c.ebx = self.c.ebx.wrapping_add(v).wrapping_add(2);
                 Ok(Next::BackEdge)
             }
-            0x06 => {
+            0x03 => {
                 let hi = self.byte(g, self.c.ebx + 1)?;
                 let lo = self.byte(g, self.c.ebx + 2)?;
                 self.c.ecx = hi << 8;
@@ -137,7 +139,7 @@ impl Frame<'_> {
                 self.c.ebx = self.c.edx.wrapping_add(hi << 8).wrapping_add(3);
                 Ok(Next::BackEdge)
             }
-            0x07 => {
+            0x04 => {
                 let b1 = self.byte(g, self.c.ebx + 1)?;
                 let b2 = self.byte(g, self.c.ebx + 2)?;
                 let b3 = self.byte(g, self.c.ebx + 3)?;
@@ -147,41 +149,41 @@ impl Frame<'_> {
                 self.c.ebx = self.c.edx.wrapping_add((b1 << 16) | (b2 << 8)).wrapping_add(4);
                 Ok(Next::BackEdge)
             }
-            0x08 => self.axis_split(g, op - 0x10),
-            0x09 => {
+            // 0x09..0x0b: the key offset, added (one, two bytes) or set (four).
+            0x05 => {
                 self.c.eax = self.byte(g, self.c.ebx + 1)?;
+                self.c.edx = self.c.esp.wrapping_add(0x10);
                 self.rehome(g)?;
                 let at = self.c.esp.wrapping_add(0x3c);
                 g.set_u32(at, self.u32(g, at)?.wrapping_add(self.c.eax))?;
                 self.c.ebx += 2;
                 Ok(Next::BackEdge)
             }
-            0x0a => {
+            0x06 => {
                 let b1 = self.byte(g, self.c.ebx + 1)?;
                 let b2 = self.byte(g, self.c.ebx + 2)?;
                 self.c.eax = (b1 << 8) | b2;
                 self.c.ecx = b2;
+                self.c.edx = self.c.esp.wrapping_add(0x10);
                 self.rehome(g)?;
                 let at = self.c.esp.wrapping_add(0x3c);
                 g.set_u32(at, self.u32(g, at)?.wrapping_add(self.c.eax))?;
                 self.c.ebx += 3;
                 Ok(Next::BackEdge)
             }
-            0x0b => {
+            0x07 => {
                 self.c.eax = self.be(g, self.c.ebx + 1, 4)?;
                 self.c.ecx = self.byte(g, self.c.ebx + 4)?;
+                self.c.edx = self.c.esp.wrapping_add(0x10);
                 self.rehome(g)?;
                 g.set_u32(self.c.esp.wrapping_add(0x3c), self.c.eax)?;
                 self.c.ebx += 5;
                 Ok(Next::BackEdge)
             }
-            0x0c => self.diagonal(g, 0x13),
-            0x0d => self.diagonal(g, 0x14),
-            0x0e => self.diagonal(g, 0x15),
-            0x0f => self.diagonal(g, 0x16),
-            0x10 => self.diagonal(g, 0x17),
-            0x11 => self.diagonal(g, 0x18),
-            0x12 => self.diagonal(g, 0x19),
+            // 0x10..0x12.
+            0x08 => self.axis_split(g, op - 0x10),
+            // 0x13..0x1c.
+            0x09..=0x12 => self.diagonal(g, op),
             0x13 => self.one_plane(g, op - 0x20),
             0x14 => self.wide_split(g, op - 0x23),
             0x15 => self.bounds(g, op - 0x26),
@@ -659,4 +661,80 @@ pub fn run(
         };
     }
     unimplemented!("collision: mopp_box_walk: entered at {pc:#x}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use runtime::{Guest, guest::Permissions};
+    use sim_core::Epoch;
+
+    const BASE: u32 = 0x0010_0000;
+    const VM: u32 = BASE + 0x1000;
+    const ARRAY: u32 = BASE + 0x1100;
+    const DATA: u32 = BASE + 0x1200;
+    const STATE: u32 = BASE + 0x1400;
+    const CODE: u32 = BASE + 0x2000;
+    const ENTRY_SP: u32 = BASE + 0x8000;
+    const RETURN: u32 = 0x00de_ad00;
+
+    /// Run the walk from its entry over `bytecode` with the state
+    /// `L = (1, 1, 1)`, `H = (2, 2, 2)` and an empty array of room 4. The
+    /// program must finish without a low-side call or a grow.
+    fn walk_keys(bytecode: &[u8]) -> Vec<u32> {
+        static EPOCH: Epoch = Epoch::new();
+        let world = CollisionWorld::new(&EPOCH);
+        let mut g = Guest::new();
+        g.map(BASE, 0x1_0000, 0, Permissions::RW).unwrap();
+        g.set_u32(CODE + 0xc, 1.0f32.to_bits()).unwrap();
+        g.set_u32(CODE + crate::mopp::SIZE, HEADER_BYTES + bytecode.len() as u32).unwrap();
+        for (k, &b) in bytecode.iter().enumerate() {
+            g.set_u8(CODE + HEADER_BYTES + k as u32, b).unwrap();
+        }
+        g.set_u32(ARRAY, DATA).unwrap();
+        g.set_u32(ARRAY + 4, 0).unwrap();
+        g.set_u32(ARRAY + 8, 4).unwrap();
+        g.set_u32(VM, ARRAY).unwrap();
+        g.set_u32(VM + 0x30, CODE).unwrap();
+        for k in 0..3 {
+            g.set_u32(STATE + 4 * k, 1).unwrap();
+            g.set_u32(STATE + 0x10 + 4 * k, 2).unwrap();
+        }
+        g.set_u32(ENTRY_SP, RETURN).unwrap();
+        g.set_u32(ENTRY_SP + 4, STATE).unwrap();
+        g.set_u32(ENTRY_SP + 8, CODE + HEADER_BYTES).unwrap();
+        let mut c = CpuAbi {
+            esp: ENTRY_SP,
+            ecx: VM,
+            mxcsr: 0x1f80,
+            ..CpuAbi::default()
+        };
+        run(&mut c, &mut g, &world, guest_layout::points::SIM_MOPP_BOX.base).unwrap();
+        assert_eq!(c.esp, ENTRY_SP + 12, "ret 8 past the return address");
+        let size = g.u32(ARRAY + 4).unwrap();
+        (0..size).map(|k| g.u32(DATA + 4 * k).unwrap()).collect()
+    }
+
+    /// The handlers go by the case byte `0x2fff20` gives the opcode
+    /// (`h2 disasm 0x2ff8b0`): case 2 is the jump `05` (`0x2ffbeb`), cases
+    /// 5..7 the key offsets `09..0b` (`0x2ffcc9`, `0x2ffcec`, `0x2ffd18`),
+    /// case 9 the diagonal `13` (`0x2ff8de`). Matched on the opcode's
+    /// number instead, `05` ran as a rescale and `13` as a key offset, and
+    /// the walk appended keys for surfaces that do not exist (a level key's
+    /// polygon ring then never closed in `0x1edd00`).
+    #[test]
+    fn handlers_follow_the_case_table() {
+        let program = [
+            0x05, 0x01, 0xff, // jump over one byte
+            0x0b, 0xa0, 0x00, 0x00, 0x00, // key = 0xa0000000
+            0x09, 0x05, // key += 5
+            0x0a, 0x01, 0x00, // key += 0x100
+            // L.z + L.y = 2 against 2 * 0x10, H.z + H.y = 4 against 2 * 0x10:
+            // the low side only, the next opcode.
+            0x13, 0x10, 0x10, 0x01, //
+            0x31, // terminal 1
+            0x30, // the high side (skipped)
+        ];
+        assert_eq!(walk_keys(&program), vec![0xa000_0106]);
+    }
 }
