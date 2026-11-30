@@ -99,9 +99,32 @@ fn voice_levels(
     Ok(
         json!({
             "distance_reverb": distance_reverb, "reverb_active": reverb_active,
-            "objects": objects, "voices": voices, "pending_sounds": pending
+            "objects": objects, "voices": voices, "pending_sounds": pending,
+            "starts": starts_json(&sim_bridge::sim_sound::entries::start_path())
         }),
     )
+}
+
+/// `audio.voices`' `starts`: each step of the sound table's start path
+/// (`0x21d110` to the mixer) with what it refused, so a silent run names
+/// the step that dropped its sounds
+/// ([sound-instances.md](../../../docs/rewrites/sim-sound/sound-instances.md#counters)).
+#[cfg(feature = "local-io")]
+fn starts_json(p: &sim_bridge::sim_sound::entries::StartPath) -> serde_json::Value {
+    let c = &p.counters;
+    serde_json::json!({
+        "requested": c.requested,
+        "refused": {
+            "sound_off": c.sound_off, "gate_off": c.gate_off, "gate_skipped": c.gate_skipped,
+            "gate_no_listener": c.gate_no_listener, "gate_inaudible": c.gate_inaudible,
+            "rule": c.rule_refused, "promotion": c.promotion_refused,
+            "unreadable": p.refused_unreadable, "unknown_tag": p.refused_unknown_tag,
+            "unknown_owner": p.refused_unknown_owner, "no_level": p.refused_no_level,
+            "choose": p.refused_choose,
+        },
+        "admitted": p.admitted, "rejected_silent": p.rejected_silent, "rejected_full": p.rejected_full,
+        "playing": p.playing, "service_events": p.service_events, "host_connected": p.host_connected,
+    })
 }
 
 /// JSON has no infinity; Halo's `FLT_MAX` distances are finite and pass.
@@ -632,6 +655,25 @@ mod tests {
         assert_eq!(AudioClock::from_setting(Some("logical")), AudioClock::Logical);
         assert_eq!(AudioClock::from_setting(Some(" logical ")), AudioClock::Logical);
         assert_eq!(AudioClock::from_setting(Some("realtime")), AudioClock::Realtime);
+    }
+
+    #[cfg(feature = "local-io")]
+    #[test]
+    fn audio_voices_names_the_start_steps_refusals() {
+        use sim_bridge::sim_sound::entries::{StartCounters, StartPath};
+        let p = StartPath {
+            counters: StartCounters { requested: 5, sound_off: 1, gate_no_listener: 2, ..StartCounters::default() },
+            admitted: 2,
+            host_connected: true,
+            ..StartPath::default()
+        };
+        let v = super::starts_json(&p);
+        assert_eq!(v["requested"], 5);
+        assert_eq!(v["refused"]["sound_off"], 1);
+        assert_eq!(v["refused"]["gate_no_listener"], 2);
+        assert_eq!(v["refused"]["gate_inaudible"], 0);
+        assert_eq!(v["admitted"], 2);
+        assert_eq!(v["host_connected"], true);
     }
 
     #[cfg(feature = "local-io")]
