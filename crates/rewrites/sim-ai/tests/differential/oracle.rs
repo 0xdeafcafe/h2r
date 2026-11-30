@@ -41,6 +41,10 @@ const STACK: u32 = 0x0070_0800;
 const BLOCKS: u32 = STACK - 0x1000;
 /// Where the entry's own pointer blocks go (a callout's blocks reuse [`BLOCKS`]).
 const ENTRY_BLOCKS: u32 = STACK - 0x1800;
+/// The tick rate both sides run at.
+const TICK_RATE: u32 = 30;
+/// `[0x4e6948]`, the pointer to the engine globals.
+const ENGINE_GLOBALS: u32 = 0x004e_6948;
 const STEPS: u32 = 2_000_000;
 /// The room the laid-out arrays and the stream's word take above the image.
 const HEAP_BYTES: usize = 0x40_0000;
@@ -87,13 +91,30 @@ struct Lifted {
 impl Lifted {
     /// A fresh clone of the image with `ai` laid out above it, the stream's word made and the
     /// seed scattered.
-    fn seeded(image: &Image, ai: &Ai, rng: &Rng, tags: &sim_ai::AiTags) -> Self {
+    fn seeded(image: &Image, f: &Fixture) -> Self {
+        let (ai, rng, tags) = (&f.ai, &f.rng, &f.tags);
         let mut ram = image.ram.clone();
         let mut heap = ram.base + ram.bytes.len() as u32;
         ram.bytes.resize(ram.bytes.len() + HEAP_BYTES, 0);
         let mut m = Ram(&mut ram);
         ai.lay_out(&mut m, &mut heap).expect("lay out the AI's arrays");
         tags.write_guest(&mut m, &mut heap).expect("write the tags");
+        // The game time (`[0x510c54]`): the rate (`+2`), the tick length (`+4`) and the tick (`+8`),
+        // as the port's `Tick::new(0, TICK_RATE)` holds them. An unseeded image has a zero rate, and the
+        // tick conversions (`201c80`, `perception`) divide by it.
+        let time = heap.next_multiple_of(16);
+        heap = time + 16;
+        let mut block = [0u8; 16];
+        block[2..4].copy_from_slice(&(TICK_RATE as u16).to_le_bytes());
+        block[4..8].copy_from_slice(&(1.0 / TICK_RATE as f32).to_le_bytes());
+        m.write_bytes(time, &block).expect("the game time block");
+        m.write_bytes(guest_layout::points::GAME_TIME.base, &time.to_le_bytes()).expect("the game time pointer");
+        // The engine globals (`[0x4e6948]`): the mode word at `+8`; the client byte at `+0xc`
+        // stays clear (the port's `Env::client` is false).
+        let engine = heap.next_multiple_of(16);
+        heap = engine + 16;
+        m.write_bytes(engine + 8, &f.engine_mode.to_le_bytes()).expect("the engine mode");
+        m.write_bytes(ENGINE_GLOBALS, &engine.to_le_bytes()).expect("the engine pointer");
         let word = heap.next_multiple_of(16);
         m.write_bytes(guest_layout::points::RANDOM_SEEDS.base, &word.to_le_bytes()).expect("the seeds pointer");
         let mut l = Self { code: image.original(), ram };
@@ -168,7 +189,12 @@ impl Lifted {
         let mut steps = 0;
         while cpu.eip != HARNESS_EXIT {
             steps += 1;
-            assert!(steps < STEPS, "the lifted body at {addr:#x} ran past {STEPS} steps at {:#x}", cpu.eip);
+            if steps >= STEPS {
+                // The stack's words, return addresses among them: where the loop was entered from.
+                let sp = cpu.gpr[4];
+                let words: Vec<String> = (0..64).map(|i| format!("{:x}", Ram(&mut self.ram).word(sp + 4 * i))).collect();
+                panic!("the lifted body at {addr:#x} ran past {STEPS} steps at {:#x}; stack {words:?}", cpu.eip);
+            }
             step(&mut self.code, &mut cpu, &mut self.ram).unwrap_or_else(|e| panic!("the lifted body at {addr:#x}: {e}"));
         }
         self.read_back(args, &at);
@@ -232,7 +258,7 @@ fn run_case(image: &Image, module: &str, c: &Case) -> bool {
     };
     // The oracle.
     let f = seeded();
-    let mut o = Lifted::seeded(image, &f.ai, &f.rng, &f.tags);
+    let mut o = Lifted::seeded(image, &f);
     let mut oargs = c.args;
     let oret = o.run(c.addr, &mut oargs);
     let (mut oai, mut orng) = (Ai::new(), Rng::new(0));
@@ -240,9 +266,10 @@ fn run_case(image: &Image, module: &str, c: &Case) -> bool {
 
     // The port.
     let mut f = seeded();
-    let mut host = LiftedHost { l: Lifted::seeded(image, &f.ai, &f.rng, &f.tags) };
+    let mut host = LiftedHost { l: Lifted::seeded(image, &f) };
     let players = PlayersState::default();
-    let game = GameState::default();
+    let mut game = GameState::default();
+    game.inputs.engine = Some(sim_game::engine::Env { mode: f.engine_mode, ..Default::default() });
     let nav = Nav::default();
     let mut pargs = c.args;
     let (put, at) = host.l.place(&pargs, ENTRY_BLOCKS);
@@ -253,7 +280,7 @@ fn run_case(image: &Image, module: &str, c: &Case) -> bool {
             players: &players,
             game: &game,
             rng: &mut f.rng,
-            tick: Tick::new(0, 30),
+            tick: Tick::new(0, TICK_RATE),
             tags: &f.tags,
             nav: &nav,
             host: &mut host,
@@ -263,7 +290,15 @@ fn run_case(image: &Image, module: &str, c: &Case) -> bool {
     host.l.read_back(&mut pargs, &at);
     for cmp in c.compare {
         match cmp {
-            Cmp::Ret => assert_eq!((pret.eax, pret.float.to_bits()), (oret.eax, oret.float.to_bits()), "{name}: the return"),
+            Cmp::Ret => {
+                // A `bool` return is `al`; the rest of `eax` is whatever the body last held.
+                let mask = if entry.sig.ret == sim_ai::entry::RetKind::Al { 0xff } else { u32::MAX };
+                assert_eq!(
+                    (pret.eax & mask, pret.float.to_bits()),
+                    (oret.eax & mask, oret.float.to_bits()),
+                    "{name}: the return"
+                );
+            }
             Cmp::Mem => assert_eq!(pargs.mem, oargs.mem, "{name}: the pointer blocks"),
             Cmp::Rng => assert_eq!(f.rng.state(), orng.state(), "{name}: the stream"),
             Cmp::Objects => panic!("{name}: Cmp::Objects is a named gap of the harness (no object layout above the image)"),
