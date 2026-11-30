@@ -2,8 +2,8 @@
 
 The native collision world is always installed (`sim_native::install_collision`)
 and answers every call of entries A to J in Rust. No entry runs the lifted
-function to compare at its return. A call no kernel can answer panics with
-`collision: <entry>: <cause>` (`env` names the MXCSR and the x87 words).
+function to compare at its return. A call no kernel can answer is a gap (`H2_GAPS`): it logs
+`collision: <entry>: <cause>` once and answers the entry's neutral result (no hit, no leaf, no keys), and panics under `H2_GAPS=panic` (`env` names the MXCSR and the x87 words).
 No hook runs its lifted body: every collision hook is `replaces_guest()`, so
 the lift drops the bodies. An installed access trap does not change that: the
 bodies answer, and their reads are the trap's like any `Guest` access.
@@ -519,9 +519,9 @@ through every indirect caller or exception path.
 
 ## Bails and stats
 
-A bail in any entry panics `collision: <entry>: <reason>` (`sim-bridge`
+A bail in any entry is a gap `collision: <entry>: <reason>` (neutral answer, `H2_GAPS=panic` panics) (`sim-bridge`
 `collision_unhandled`; an `env` names the MXCSR and the x87 words); no
-lifted body runs the call, including under a debugger trap. A bail in I after a callback has run panics the same way: the
+lifted body runs the call, including under a debugger trap. A bail in I after a callback has run is the same gap: the
 walk cannot be handed back to the lifted interpreter mid-query. Each
 bail is also the thread's last (`sim_collision::take_bail`), which the
 hook reads for the panic.

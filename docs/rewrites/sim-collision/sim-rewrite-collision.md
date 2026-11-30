@@ -356,7 +356,7 @@ bytes and fallbacks for each map. See [collision-queries.md](collision-queries.m
    off, the precision flag sticky or not (`det::guest_env`; the kernel
    raises PE as the guest's SSE code does); x87 control all-masked,
    round-to-nearest, precision control single or double. Otherwise the
-   call panics by name (`collision: <entry>: env`).
+   call is a named gap (`collision: <entry>: env`).
 2. **Compute, then commit.** The kernel returns `Ok(result)` or `Err(Bail)`
    before any guest write. On `Bail` the adapter returns "not handled" from
    the untouched entry state and the hook panics with the bail's name

@@ -78,11 +78,18 @@ fn element(c: &mut CpuAbi, g: &mut Bus<'_>, pc: u32) -> sim_native::Result {
                 ))
             })()
             .unwrap_or_else(|| format!("object {handle:#x} unreadable"));
-            unimplemented!(
+            // The object has no usable animation graph: answer as the
+            // no-clip path does (eax 0, ret 4) and skip this node update.
+            logging::gap!(
+                (),
                 "anim 1daea0 from bdb60: graph {:#x} does not read; manager {mgr:#x} words 0..0x28 {words:x?}, +68 {graph:#x}, esi {:#x}; {owner}",
                 c.edx,
                 c.esi
             );
+            c.ecx = u32::from(NO_INDEX);
+            c.eax = 0;
+            sub_flags(c, c.ecx, u32::from(NO_INDEX), 16);
+            return g.ret(c, 4);
         }
         c.ecx = g.u32(at(c.esp, 4))? >> 16;
         c.eax = 0;

@@ -466,11 +466,14 @@ const COLLISION_INVALIDATE: [(&points::Point, &str); 2] = [
     (&points::BSP_SWITCH, "collision-invalidate-bsp"),
 ];
 
-/// A collision call no Rust body answers: `collision: <entry>: <cause>`.
-/// An environment names the MXCSR and the x87 words.
-fn collision_unhandled(entry: Entry, why: Bail, cpu: &CpuAbi) -> ! {
-    if why == Bail::Env {
-        unimplemented!(
+/// A collision call no Rust body answers: logs `collision: <entry>: <cause>`
+/// once (a gap; `H2_GAPS=panic` panics with it) and answers the entry's
+/// neutral result: no hit, no leaf, no keys, no cluster. An environment
+/// names the MXCSR and the x87 words.
+fn collision_unhandled(entry: Entry, why: Bail, cpu: &mut CpuAbi, g: &mut Guest) -> Result<TransferAbi, GuestFault> {
+    let data_cause = if matches!(why, Bail::Data | Bail::Fault) { sim_collision::take_data_cause() } else { None };
+    let message = if why == Bail::Env {
+        format!(
             "collision: {}: env (mxcsr {:#x}, x87 control {:#x} status {:#x} tag {:#x}, eflags {:#x})",
             entry.name(),
             cpu.mxcsr,
@@ -479,13 +482,40 @@ fn collision_unhandled(entry: Entry, why: Bail, cpu: &CpuAbi) -> ! {
             cpu.x87.tag,
             cpu.eflags,
         )
-    }
-    if matches!(why, Bail::Data | Bail::Fault)
-        && let Some(cause) = sim_collision::take_data_cause()
-    {
-        unimplemented!("collision: {}: {} ({cause})", entry.name(), why.name())
-    }
-    unimplemented!("collision: {}: {}", entry.name(), why.name())
+    } else if let Some(cause) = data_cause {
+        format!("collision: {}: {} ({cause})", entry.name(), why.name())
+    } else {
+        format!("collision: {}: {}", entry.name(), why.name())
+    };
+    logging::gap!((), "{message}");
+    collision_neutral(entry, cpu, g)
+}
+
+/// The neutral answer of a collision entry: `al` 0 (no hit) or `eax` -1
+/// (no leaf), the entry's own stack cleanup, and the caller's return.
+fn collision_neutral(entry: Entry, cpu: &mut CpuAbi, g: &mut Guest) -> Result<TransferAbi, GuestFault> {
+    use sim_collision::layout;
+    let (eax, cleanup) = match entry {
+        Entry::PointToLeaf => (u32::MAX, 0),
+        Entry::Location => {
+            // The eight-byte location at esi: no leaf, no cluster.
+            let out = cpu.esi;
+            let _ = g.write(out, u32::MAX.to_le_bytes());
+            let _ = g.write(out + 4, u16::MAX.to_le_bytes());
+            let _ = g.write(out + 6, u16::MAX.to_le_bytes());
+            (u32::MAX, 0)
+        }
+        Entry::VectorTest | Entry::VectorContext => (cpu.eax & !0xff, layout::VECTOR_ARGS),
+        Entry::InstanceTrace => (cpu.eax & !0xff, 0xc),
+        Entry::ClusterFlood => (0, layout::FLOOD_ARGS),
+        Entry::ObjectVisit => (0, layout::VISIT_ARGS),
+        Entry::MoppBox => (0, 12),
+        Entry::MoppRay => (0, 0x14),
+        Entry::ObjectSphere => (cpu.eax & !0xff, 4),
+        Entry::Query => (cpu.eax & !0xff, 0x18),
+    };
+    cpu.eax = eax;
+    g.ret(cpu, cleanup)
 }
 
 fn install_collision(b: &mut Builder) {
@@ -523,7 +553,7 @@ fn install_collision(b: &mut Builder) {
                 let mut mem = ctx.memory();
                 if !sim::supported(cpu) {
                     world.record::<()>(entry, &Err(Bail::Env));
-                    collision_unhandled(entry, Bail::Env, cpu);
+                    return collision_unhandled(entry, Bail::Env, cpu, &mut mem);
                 }
                 let _ = sim_collision::take_bail();
                 if let Some(transfer) = body(cpu, &mut *mem, world)? {
@@ -531,8 +561,11 @@ fn install_collision(b: &mut Builder) {
                 }
                 // A body that does not answer has recorded why.
                 match sim_collision::take_bail() {
-                    Some((_, why)) => collision_unhandled(entry, why, cpu),
-                    None => unimplemented!("collision: {}: declined with no cause", entry.name()),
+                    Some((_, why)) => collision_unhandled(entry, why, cpu, &mut mem),
+                    None => {
+                        logging::gap!((), "collision: {}: declined with no cause", entry.name());
+                        collision_neutral(entry, cpu, &mut mem)
+                    }
                 }
             })
             .replaces_guest();
@@ -652,7 +685,7 @@ fn mopp_ray(cpu: &mut CpuAbi, ctx: &mut ExecCtx, addr: u32) -> Result<TransferAb
     let mut mem = rt.memory();
     if !sim::supported(cpu) {
         WORLD.record::<()>(Entry::MoppRay, &Err(Bail::Env));
-        collision_unhandled(Entry::MoppRay, Bail::Env, cpu);
+        return collision_unhandled(Entry::MoppRay, Bail::Env, cpu, &mut mem);
     }
     let g: &mut Guest = &mut mem;
     let cast = CollectorCast::begin(cpu, g, &WORLD);
@@ -660,12 +693,14 @@ fn mopp_ray(cpu: &mut CpuAbi, ctx: &mut ExecCtx, addr: u32) -> Result<TransferAb
     let mut cast = match cast {
         Ok(cast) => cast,
         // Nothing is written before the setup succeeds; no guest ray answers.
-        Err(why) => collision_unhandled(Entry::MoppRay, why, cpu),
+        Err(why) => return collision_unhandled(Entry::MoppRay, why, cpu, g),
     };
     let entry = *cpu;
     if let Err(why) = cast.run(g, cpu) {
-        // The setup and earlier callbacks have written guest memory.
-        collision_unhandled(Entry::MoppRay, why, cpu);
+        // The setup and earlier callbacks have written guest memory; the
+        // caller's registers come back as the ray's return gives them.
+        (cpu.ebx, cpu.esi, cpu.edi, cpu.ebp, cpu.esp) = (entry.ebx, entry.esi, entry.edi, entry.ebp, entry.esp);
+        return collision_unhandled(Entry::MoppRay, why, cpu, g);
     }
     (cpu.ebx, cpu.esi, cpu.edi, cpu.ebp, cpu.esp) = (entry.ebx, entry.esi, entry.edi, entry.ebp, entry.esp);
     g.ret(cpu, 0x14)
