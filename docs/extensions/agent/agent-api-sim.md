@@ -485,6 +485,10 @@ machine's physical RAM and mappings at each tick's entry, before the sim's
 rows, and at its exit, after the frame's services: the part of the Rust tick
 that retail's `GAME_TICK` does.
 
+Each entry also carries the sound frame clock's offset (trace version 3,
+`Tick::frame_offset`): the wall-driven ticks added to the game's tick number
+for the sound tick, which no RAM holds. The oracle sets it before each tick.
+
 Both are page deltas, so a trace of 90 ticks
 is about the RAM in use plus the pages each tick and each gap writes. Each
 entry and exit also carries the sound table's whole snapshot section (the
