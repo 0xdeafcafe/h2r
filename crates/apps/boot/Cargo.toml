@@ -78,6 +78,11 @@ iced-x86 = { version = "1", default-features = false, features = ["std", "decode
 timeline = { path = "../../runtime/timeline" }
 # Structured logging, installed by every host that does not go through `cli` (docs/runtime/logging.md).
 logging.workspace = true
+# The sim rig's interpreter and its checks (sim_rig.rs, docs/runtime/sim-rig.md).
+lifted = { path = "../../runtime/lifted" }
+ir.workspace = true
+sim-state.workspace = true
+thiserror.workspace = true
 # The determinism harness (H2_LOCKSTEP, H2_INPUT_RECORD, H2_INPUT_REPLAY).
 lockstep = { path = "../../extensions/lockstep" }
 # Machine snapshots: feature sections' codec (docs/runtime/snapshots.md).
