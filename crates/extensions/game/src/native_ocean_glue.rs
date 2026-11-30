@@ -49,19 +49,22 @@ pub struct OceanData {
     pub geometry: native_render::load::OceanGeometry,
 }
 
-/// The ocean of the BSP `bsp`: `None` when it has no water definition,
-/// else the data or why it cannot be drawn.
+/// The ocean of the BSP `bsp`: whether it has a water definition
+/// (`render.stats`' found `oceans`), and `None` when there is nothing to
+/// draw (no definition, or the first's shader -1, which the water end
+/// skips), else the data or why it cannot be drawn.
 pub fn load<R: Read + Seek>(
     map: &mut Map<R>,
     files: &mut assets::ResourceFiles,
     bsp: TagId,
     images: &mut StageImages,
     decoder: &mut StageDecoder,
-) -> Option<Result<OceanData, String>> {
+) -> (bool, Option<Result<OceanData, String>>) {
+    use native_render::load::OceanShader;
     let shader = match native_render::load::ocean_shader(map, bsp) {
-        Ok(Some(shader)) => shader,
-        Ok(None) => return None,
-        Err(e) => return Some(Err(format!("water definitions: {e}"))),
+        Ok(OceanShader::Shader(shader)) => shader,
+        Ok(none) => return (none.found(), None),
+        Err(e) => return (true, Some(Err(format!("water definitions: {e}")))),
     };
     let geometry = native_render::load::ocean_geometry(map, bsp, &mut crate::native_decorators_glue::Raw(files))
         .map_err(|e| format!("water geometry: {e}"))
@@ -70,7 +73,7 @@ pub fn load<R: Read + Seek>(
     if let Err(why) = &data {
         logging::error!(target: "native_ocean", "the ocean does not load ({why}); its draw is the gap `water ocean: program`");
     }
-    Some(data)
+    (true, Some(data))
 }
 
 fn load_shader<R: Read + Seek>(
@@ -315,6 +318,7 @@ impl native_render::Stage for OceanPass {
                     Err(why) => {
                         logging::warn!(target: "native_ocean", "the ocean set does not upload ({why})");
                         render_bridge::gap::once("water ocean: program");
+                        render_bridge::water_stats::refused("ocean_gap:program", 1);
                         return;
                     }
                 }
@@ -344,8 +348,15 @@ impl native_render::Stage for OceanPass {
                 z_scale,
                 sampled: &sampled,
             };
-            if let Err(cause) = set.record(&mut target, &draw) {
-                render_bridge::gap::once(format_args!("water ocean: {cause}"));
+            // `drawn.oceans` counts the frames the pass records; a refusal is
+            // counted by its cause's first word and logged once in full.
+            match set.record(&mut target, &draw) {
+                Ok(()) => render_bridge::water_stats::drawn("oceans"),
+                Err(cause) => {
+                    render_bridge::gap::once(format_args!("water ocean: {cause}"));
+                    let name = cause.split(':').next().unwrap_or(&cause);
+                    render_bridge::water_stats::refused(&format!("ocean_gap:{name}"), 1);
+                }
             }
         })
     }

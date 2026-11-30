@@ -13,7 +13,7 @@
 //! | copy `0x0003bea0` (bit 20) | Rust ([`first_copy`]): the frame's first call restores the open shader, copies the bound colour into `Game(0x16)` through [`Host::copy_view`](crate::native_targets::Host::copy_view) and sets the frame's flags |
 //! | pass `0x00131ed0`, `0x0003bd00` (bit 19) | Rust ([`reflection::pass`]): the sky drawn into `Game(0x15)` from the camera mirrored about the water's height |
 //! | alpha clear `0x0003c515` | `native_targets::cut_clear(0x10, 0x00ffffff, 0, 0)` on the bound target |
-//! | the draw state, shader begin `0x0001bbf0`, quads `0x0001c8a0(8, [geometry + 0x20], [geometry + 0x24])` | [`Device::draw`]: the native ocean program from the map over the frame's record ([`Draw`], `frame_scene::late::Ocean`); the quads and stream are the definition's section read from the map at the load (`native_render::load::OceanGeometry`), not the guest's copy |
+//! | the draw state, the zeroed lighting `0x004c1a90`, shader begin `0x0001bbf0`, quads `0x0001c8a0(8, [geometry + 0x20], [geometry + 0x24])` | [`Device::draw`]: the native ocean program from the map over the frame's record ([`Draw`], `frame_scene::late::Ocean`), its registers `native_render::ocean_gpu::uniforms`; the quads and stream are the definition's section read from the map at the load (`native_render::load::OceanGeometry`), not the guest's copy |
 //! | stamps `0x0003bcb0` | Rust per image ([`stamps`], [`cache::stamp`]) |
 //!
 //! No device state of the draw is written: the stream record
@@ -347,7 +347,9 @@ pub fn run(mem: &mut dyn GuestMemory, device: &mut dyn Device, definition: u32, 
     }
     let draw = draw_of(mem, d, index, s.flags, clear)?;
     device.draw(mem, &draw)?;
-    crate::water_stats::drawn("oceans");
+    // The stage is pushed; `drawn.oceans` is counted when the render
+    // thread records it (`native_ocean_glue`).
+    crate::water_stats::drawn("ocean_stages");
     stamps_then_return(mem, d, ecx)
 }
 
