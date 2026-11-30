@@ -27,6 +27,7 @@ use tags::model::RenderModelGeometry;
 
 use crate::native_map::{self, NativeMap};
 use crate::native_world_glue::{Raw, StageDecoder, StageImages, StagePalettes};
+use native_render::stage_images::{LayeredImages, MapStageSource};
 
 struct CpuModel {
     nodes: usize,
@@ -344,6 +345,8 @@ struct Opened {
     raw: Raw,
     decoder: StageDecoder,
     images: StageImages,
+    /// Cube and volume stage bitmaps, decoded whole (`MapStageSource`).
+    layered: LayeredImages,
     metadata: tags::object::Metadata,
     lib: tags::material::ShaderLibrary,
     normalization: Option<Option<Arc<StaticLightTexture>>>,
@@ -364,6 +367,7 @@ fn open(
         raw: Raw(files),
         decoder: StageDecoder::new(palettes),
         images: StageImages::new(),
+        layered: LayeredImages::new(),
         metadata,
         lib,
         normalization: None,
@@ -599,20 +603,12 @@ fn lit_parts(
             .cloned()
             .unwrap_or_else(|| Err("its vertex program was not read".into()))
     };
-    let mut image = |stage: usize, bitmap: TagId, image: u32| -> Option<Image> {
-        opened
-            .decoder
-            .decode(
-                &mut opened.map,
-                &mut opened.raw.0,
-                &mut opened.images,
-                bitmap,
-                image,
-                stage,
-                true,
-            )
-            .ok()?;
-        opened.images.get(&opened.decoder.stage_key((bitmap, image), stage)).cloned()
+    let mut image = MapStageSource {
+        map: &mut opened.map,
+        files: &mut opened.raw.0,
+        decoder: &mut opened.decoder,
+        images: &mut opened.images,
+        layered: &mut opened.layered,
     };
     // The objects' supplies: the accumulation target as layer 3 binds it
     // for every record, and no view copy, since the first person draws

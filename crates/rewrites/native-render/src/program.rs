@@ -1435,6 +1435,24 @@ pub fn bias_signed(image: &mut Image, signed: [bool; 4]) {
     }
 }
 
+/// A cube or volume stage's texture, its signed channels stored biased
+/// as [`bias_signed`] stores a 2D image's: what a structure layer's and
+/// an object program's layered stage binds.
+pub(crate) fn layered_stage_texture(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    image: &crate::light_gpu::LayeredImage,
+    signed: [bool; 4],
+    label: &str,
+) -> wgpu::TextureView {
+    if !signed.iter().any(|&s| s) {
+        return crate::light_gpu::layered_texture(device, queue, image, label);
+    }
+    let mut pixels = image.clone();
+    bias_levels(&mut pixels.rgba, &mut pixels.mips, signed);
+    crate::light_gpu::layered_texture(device, queue, &pixels, label)
+}
+
 fn bias_levels(rgba: &mut [u8], mips: &mut [Vec<u8>], signed: [bool; 4]) {
     let flip = signed.map(|s| if s { 0x80 } else { 0 });
     for level in std::iter::once(rgba).chain(mips.iter_mut().map(Vec::as_mut_slice)) {
@@ -2176,23 +2194,7 @@ pub(crate) fn material_gpu(
             .entry((bitmap, image, signed))
             .or_insert_with(|| {
                 if let Some(image) = layered.get(&(bitmap, image)) {
-                    let biased;
-                    let pixels = if signed.iter().any(|&s| s) {
-                        biased = {
-                            let mut pixels = image.clone();
-                            bias_levels(&mut pixels.rgba, &mut pixels.mips, signed);
-                            pixels
-                        };
-                        &biased
-                    } else {
-                        image
-                    };
-                    return Some(crate::light_gpu::layered_texture(
-                        device,
-                        queue,
-                        pixels,
-                        "native world stage",
-                    ));
+                    return Some(layered_stage_texture(device, queue, image, signed, "native world stage"));
                 }
                 let mut decoded = stage_image(stage)?;
                 bias_signed(&mut decoded, signed);
