@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 
 /// A host holding every field the bodies touch.
 #[derive(Default)]
-struct Mock {
+pub(super) struct Mock {
     mode: u32,
     difficulty: u16,
     coop: u8,

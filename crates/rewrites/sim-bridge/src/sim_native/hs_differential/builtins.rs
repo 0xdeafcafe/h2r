@@ -11,6 +11,8 @@
 //! ```sh
 //! H2_XBE=disc/default.xbe cargo xtask test -p sim-bridge --no-ledger -- hs_builtin
 //! ```
+mod generated_cases;
+
 use super::*;
 use engine::hs_guest;
 use engine::hs_runtime::{run_rust_builtin, rust_evaluators};
@@ -532,6 +534,7 @@ fn the_rust_builtin_bodies_match_their_lifted_evaluators() {
     }
 
     ported_cases(&w, game, &mut cases);
+    generated_cases::cases(&w, game, &mut cases);
 
     let mut ran = BTreeMap::<u32, u32>::new();
     for c in &cases {

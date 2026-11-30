@@ -7,6 +7,9 @@
 //! Every method names the guest field it reads or writes in its comment.
 //! A fault is kept whole and answered as `sim_script::natives::Fault`;
 //! [`super::builtins::run`] hands the memory fault back to the segment.
+mod generated;
+mod leaves;
+
 use super::{COUNT, FIRST, GAME_GLOBALS, GuestEngine, NODE_NEXT, NODE_OBJECT, NODES, OBJECTS, ai, builtins};
 use crate::players_phases::{PLAYER_SIZE, PLAYERS, UNIT};
 use guest_layout::datum::DatumArray;
