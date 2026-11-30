@@ -1,4 +1,4 @@
-// The orb's ball (docs/live/web/xdash.md, "The orb"): in the retail scene a
+// The orb's ball (docs/live/web/xdash/main-menu.md, "The orb"): in the retail scene a
 // picture on a flat disc facing the eye (Main_pod_backing01, material
 // MainMenuOrb), its alpha cut by a round mask. The picture is painted here,
 // from no texture; the mask is the retail formula (THIRD_PARTIES.md).

@@ -1,6 +1,6 @@
 # xdash: GameHilite's textures measured
 
-Evidence for [xdash.md](../xdash.md), "GameHilite". Nothing here states what
+Evidence for [engine.md](../xdash/engine.md), "GameHilite". Nothing here states what
 the code does today; the design page does.
 
 ## 2026-11-30: GameHilite_01, outline and the bar UVs

@@ -1,4 +1,4 @@
-// The Games screen's backing masks as numbers (docs/live/web/xdash.md, "The
+// The Games screen's backing masks as numbers (docs/live/web/xdash/games.md, "The
 // Games screen"; the measurement in
 // docs/live/web/notes/2026-11-30-games-backing-masks.md). Retail shapes a
 // backing (MK_BACKING) by a DXT3 mask texture's alpha on the mesh's UVs

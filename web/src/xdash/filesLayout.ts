@@ -1,4 +1,4 @@
-// The Memory files screen's scene (docs/live/web/xdash.md, "The Games
+// The Memory files screen's scene (docs/live/web/xdash/games.md, "The Games
 // screen"), as the retail Memory_Files2 scene lays it out: the B and A pods,
 // the arms and wires, the header plate and the meta panel, in the file's
 // order, at the world place of the retail files level (its Inline has no

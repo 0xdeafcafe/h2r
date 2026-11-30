@@ -1,6 +1,6 @@
 # xdash: the Heading face's width
 
-Evidence for [xdash.md](../xdash.md), "The type". Nothing here states what
+Evidence for [type.md](../xdash/type.md), "The type". Nothing here states what
 the code does today; the design page does.
 
 ## 2026-11-30: measured on four retail captures
@@ -69,7 +69,9 @@ The stroke on the main menu: stems 6.2 px (0.185 cap), bars 7 to 7.5 px
 They agree to about 4%. The main menu's advance is 1.14 to 1.17 cap
 (depending on whether each word's own cap or the mean is used), the
 Games header's 1.14 (its 19 px cap on a JPEG frame), the create photo's
-1.18 to 1.21. The create figure rests on the photo's stretch factor and
+1.18 to 1.21.
+
+The create figure rests on the photo's stretch factor and
 the fitted vanishing point; a 4% error in either covers the gap. The
 main menu's text nodes are uniform (`s` 7 0 7, the 0 flattening the
 node's thickness), and no Text node in the main menu or the Games scene
@@ -99,7 +101,9 @@ wide against retail's 16.75; the frame's blur at a 19 px cap.
 Reproduce: `xdash.html?w=1477&h=1080` (main menu) and
 `xdash.html?w=1920&h=1080&screen=games`. Read the canvas with
 `renderAt(12)` (or 20 for Games) then `toDataURL`. Convert it and the
-captures to BMP with `sips -s format bmp`. Run the session's
+captures to BMP with `sips -s format bmp`.
+
+Run the session's
 `heading-width/tools/ink.py <bmp> 0.5 x0,y0,x1,y1` over each word (`--inv`
 for MUSIC, dark on its lit bar). For the create photo, run
 `account-design/proto-tools/sheet12/cols.py` and `capv.py` on the plane.

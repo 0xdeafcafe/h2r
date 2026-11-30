@@ -1,4 +1,4 @@
-// The menu's words (docs/live/web/xdash.md, "The type"): two faces drawn
+// The menu's words (docs/live/web/xdash/type.md, "The type"): two faces drawn
 // from this project's own glyph shapes, after the look of the retail ones.
 // "heading" is blocky, built on a grid of square strokes; "body" is a thin
 // condensed sans with cut corners. A word is painted into a canvas once and
@@ -56,8 +56,8 @@ const GRID: Record<string, Block> = {
   X: { w: 5, lines: [[0.3, -0.2, 4.7, 6.2], [4.7, -0.2, 0.3, 6.2]] },
   Y: { w: 6, rects: [[0, 0, 1, 3.5], [5, 0, 1, 6], [0, 2.6, 6, 1]] },
   "'": { w: 1, rects: [[0, 0, 1, 2.2]] },
-  // The rest are for the sub-screens' headers (docs/live/web/xdash.md,
-  // "The kit"): drawn on the same grid, after the look of the retail face.
+  // The rest are for the sub-screens' headers (docs/live/web/xdash/type.md,
+  // "The type"): drawn on the same grid, after the look of the retail face.
   J: { w: 4.2, rects: [[3.2, 0, 1, 6], [0, 5, 4.2, 1], [0, 3.5, 1, 2.5]] },
   Q: { w: 5, rects: [[0, 0, 4.5, 1], [0, 0, 1, 6], [3.5, 0, 1, 6], [0, 5, 5, 1]], lines: [[2.4, 3.4, 4.6, 5.6]] },
   Z: { w: 4.5, rects: [[0, 0, 4.5, 1], [0, 5, 4.5, 1]], lines: [[4, 0.6, 0.5, 5.4]] },

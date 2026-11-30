@@ -1,4 +1,4 @@
-// The cell wall the dashboard sits inside (docs/live/web/xdash.md, "The
+// The cell wall the dashboard sits inside (docs/live/web/xdash/engine.md, "The
 // wall"). Two spheres around the camera, swaying together: a net sphere
 // whose one square tile of lines repeats round it and from pole to pole
 // (InnerWall_01, a textured falloff), and a plain sphere just outside it

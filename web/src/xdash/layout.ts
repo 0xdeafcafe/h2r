@@ -1,5 +1,5 @@
 // The main menu's scene, as the retail scene file lays it out
-// (docs/live/web/xdash.md, "The layout"): each group's transform (VRML's
+// (docs/live/web/xdash/main-menu.md, "The layout"): each group's transform (VRML's
 // translation, rotation as axis and angle, scale and scale orientation; the
 // retail engine, and menu.ts, ignore the scale orientation),
 // which part it draws (parts.ts) and in which material, in the file's order,

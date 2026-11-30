@@ -1,4 +1,4 @@
-// Levels and the move between them (docs/live/web/xdash.md, "Levels"): the
+// Levels and the move between them (docs/live/web/xdash/engine.md, "Levels"): the
 // retail engine's CLevel, as Theseus documents it (SceneGroups.md, "CLevel";
 // camera.cpp, CCamera::Set and Advance). Every level sits in one world at its
 // own place, with its own viewpoint and shell. Going to a level binds its

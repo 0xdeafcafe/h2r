@@ -1,4 +1,4 @@
-// GameHilite's two textures (docs/live/web/xdash.md, "GameHilite"), painted
+// GameHilite's two textures (docs/live/web/xdash/engine.md, "GameHilite"), painted
 // from numbers measured on the retail files with xpr.py; no retail texture
 // ships. Both are 512 x 64, opaque, row 0 at v = 0 (Direct3D's way round).
 // The measurements and the fit are in

@@ -2,7 +2,7 @@
 
 The dashboard's main menu is the replica of the original Xbox dashboard's
 ([xdash.md](xdash.md)), and so is the Games screen behind it: the
-replica's Memory files screen ([xdash.md](xdash.md), "The Games screen").
+replica's Memory files screen ([games.md](xdash/games.md), "The Games screen").
 The replica's canvas stays up between the two (`XdashMenu`, its `screen`)
 and fills the window at any shape.
 

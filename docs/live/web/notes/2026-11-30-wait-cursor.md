@@ -1,6 +1,6 @@
 # xdash: the wait cursor measured
 
-Evidence for [xdash.md](../xdash.md), "Overlays". Nothing here states what
+Evidence for [overlays.md](../xdash/overlays.md), "Overlays". Nothing here states what
 the code does today; the design page does.
 
 ## 2026-11-30: waitcursor.xip and the retail capture

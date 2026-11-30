@@ -1,4 +1,4 @@
-// The Games screen (docs/live/web/xdash.md, "The Games screen"): the
+// The Games screen (docs/live/web/xdash/games.md, "The Games screen"): the
 // replica's first menu behind the main menu, the retail Memory files screen
 // (x_memory3.xap's theFilesMenu, the Memory_Files2 scene) with a game's
 // things in place of a disk's saved games. It is a level of its own at the

@@ -1,4 +1,4 @@
-// The on-screen keyboard's parts and nodes (docs/live/web/xdash.md,
+// The on-screen keyboard's parts and nodes (docs/live/web/xdash/overlays.md,
 // "Overlays"): every shape keyboard.xip's scene draws, in the kinds parts.ts
 // builds, and every node's transform. The numbers are measured from the
 // retail meshes (THIRD_PARTIES.md) with the xdash reference kit's tools

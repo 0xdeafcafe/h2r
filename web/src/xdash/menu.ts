@@ -1,4 +1,4 @@
-// The main menu (docs/live/web/xdash.md, "The main menu"): the retail scene's
+// The main menu (docs/live/web/xdash/main-menu.md, "The main menu"): the retail scene's
 // layout (layout.ts) built from this project's parts and materials, run the
 // way the retail script runs it for a four item menu: the selection turns
 // the ring of items, swaps the bar and text materials and lights the

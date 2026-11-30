@@ -1,4 +1,4 @@
-// The main menu's materials by their retail names (docs/live/web/xdash.md,
+// The main menu's materials by their retail names (docs/live/web/xdash/engine.md,
 // "Materials"): the colours and formulas are the retail table's, as Theseus
 // documents them (THIRD_PARTIES.md); the shaders are this project's.
 

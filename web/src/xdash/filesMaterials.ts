@@ -1,5 +1,5 @@
 // The Memory files screen's materials by their retail names
-// (docs/live/web/xdash.md, "The Games screen"): the colours and formulas are
+// (docs/live/web/xdash/games.md, "The Games screen"): the colours and formulas are
 // the retail table's (materials_retail.inl, as Theseus documents it;
 // THIRD_PARTIES.md), the shaders this project's. Three kinds beyond the
 // falloff: a solid colour, a backing (a colour under a mask: round, or the

@@ -1,4 +1,4 @@
-// Overlay layers (docs/live/web/xdash.md, "Overlays"): the retail engine's
+// Overlay layers (docs/live/web/xdash/overlays.md, "Overlays"): the retail engine's
 // CLayer, as Theseus documents it (SceneGroups.md, "CLayer"). A layer draws
 // over whatever level is current, from a fixed viewpoint of its own, and the
 // level's camera does not move. It first lays a full-screen black quad at

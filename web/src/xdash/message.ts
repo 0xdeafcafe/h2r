@@ -1,4 +1,4 @@
-// The message overlay (docs/live/web/xdash.md, "Overlays"): retail's
+// The message overlay (docs/live/web/xdash/overlays.md, "Overlays"): retail's
 // theMessageLayer (x_default.xap:2804-2844) over `message.xip`'s scene, and
 // the script that drives it (x_default.xap:2848-3201): TellUser (OK),
 // AskQuestion (YES and NO, the default button set per call) and BlockUser (no

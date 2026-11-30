@@ -1,4 +1,4 @@
-// The original dashboard's "falloff" material (docs/live/web/xdash.md): a
+// The original dashboard's "falloff" material (docs/live/web/xdash/engine.md): a
 // surface is `front` where it faces the eye and `side` where it turns away,
 // colour = side + (front - side) * |n . v| per vertex, alpha blended
 // (SRCALPHA, INVSRCALPHA) without depth writes. The colours are the retail

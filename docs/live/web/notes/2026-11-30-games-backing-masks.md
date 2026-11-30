@@ -1,6 +1,6 @@
 # xdash: the Games screen's backing masks measured
 
-Evidence for [xdash.md](../xdash.md), "The Games screen". Nothing here
+Evidence for [games.md](../xdash/games.md), "The Games screen". Nothing here
 states what the code does today; the design page does.
 
 ## 2026-11-30: memory_files2.xip's masks and row panels
@@ -58,7 +58,9 @@ z 3.16, beside the pod (centre x −4.2, sphere radius 2.5).
 
 `savegame_grid.cpp` `RenderLoop` (5960 at 0x48910) draws a title's pod,
 picture and ring first, then the header and name, then the first row. The
-first row is 0.0092 lower in the grid, so 0.155 units down in z. Its panel's
+first row is 0.0092 lower in the grid, so 0.155 units down in z.
+
+Its panel's
 left edge, in the header's frame, is at x −0.721 above z 1.67 and −0.355
 below. The leg's right edge is at −0.941 above z 1.04 and −0.555 from 1.47
 to 2.73. The panel steps in round the leg, 0.2 units clear, and nothing

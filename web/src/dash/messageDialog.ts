@@ -1,4 +1,4 @@
-// The message overlay's page elements (docs/live/web/xdash.md, "Overlays";
+// The message overlay's page elements (docs/live/web/xdash/overlays.md, "Overlays";
 // the account design's accessibility table): over the canvas, while a
 // message is shown, an `alertdialog` labelled by its words, with one unseen
 // button over each of OK, YES and NO. Focus moves to the highlighted button

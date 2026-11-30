@@ -1,6 +1,6 @@
 # xdash: the Body face's cap height
 
-Evidence for [xdash.md](../xdash.md), "The type". Nothing here states what
+Evidence for [type.md](../xdash/type.md), "The type". Nothing here states what
 the code does today; the design page does.
 
 ## 2026-11-30: measured on the retail captures

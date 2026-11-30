@@ -1,4 +1,4 @@
-// The message overlay's parts (docs/live/web/xdash.md, "Overlays"): every
+// The message overlay's parts (docs/live/web/xdash/overlays.md, "Overlays"): every
 // shape message.xip's scene draws, in the kinds parts.ts builds. The numbers
 // are measured from the retail meshes (THIRD_PARTIES.md) with the xdash
 // reference kit's tools (docs/live/web/notes/2026-11-30-message.md): each

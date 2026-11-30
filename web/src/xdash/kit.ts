@@ -1,4 +1,4 @@
-// The sub-screens' kit (its data face: docs/live/web/xdash.md, "The type"): the pieces the
+// The sub-screens' kit (its data face: docs/live/web/xdash/type.md, "The type"): the pieces the
 // menus behind the main menu are built from: glass panels with a dark
 // backing, list bars that light when selected, tubes, pods holding a
 // picture, the A and B prompt pods, and words (the heading face, and a data

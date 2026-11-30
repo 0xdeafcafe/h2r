@@ -1,4 +1,4 @@
-// The wait cursor (docs/live/web/xdash.md, "Overlays"): retail's
+// The wait cursor (docs/live/web/xdash/overlays.md, "Overlays"): retail's
 // theWaitCursorLayer (D.xap:2848-2884) over `waitcursor.xip`'s scene. Eight
 // short segments of a ring, each the same mesh turned 45 degrees on from the
 // last, spin at 25 rpm in a small ring low and right of the picture's centre,

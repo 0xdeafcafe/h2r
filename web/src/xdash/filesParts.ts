@@ -1,4 +1,4 @@
-// The Memory files screen's parts (docs/live/web/xdash.md, "The Games
+// The Memory files screen's parts (docs/live/web/xdash/games.md, "The Games
 // screen"): every shape its scene and its saved-game grid draw, in the kinds
 // parts.ts builds. The numbers are measured sizes of the retail meshes
 // (Memory_Files2.xip; THIRD_PARTIES.md): an outline traced round each flat

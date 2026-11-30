@@ -1,4 +1,4 @@
-// The on-screen keyboard (docs/live/web/xdash.md, "Overlays"): retail's
+// The on-screen keyboard (docs/live/web/xdash/overlays.md, "Overlays"): retail's
 // theKeyboardLayer (x_default.xap:2630-2660) over `keyboard.xip`'s scene, the
 // script that shows and closes it (ShowKeyboard, CloseKeyboard: 2662-2800)
 // and the engine's Keyboard node that it drives (Theseus Keyboard.md and

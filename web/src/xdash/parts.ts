@@ -1,4 +1,4 @@
-// The main menu's parts (docs/live/web/xdash.md, "The parts"): every shape
+// The main menu's parts (docs/live/web/xdash/engine.md, "The parts"): every shape
 // the scene places, built here. Each is one of a few kinds: a flat plate (an
 // outline, its holes and its thickness, edges rounded), a lathe (a profile
 // turned round an axis), a tube (a centreline and a radius), a sphere band
