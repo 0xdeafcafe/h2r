@@ -1536,7 +1536,16 @@ pub(crate) fn entry_states_with(
     let Some(row) = bank else {
         unimplemented!("objects: the material bank's c[18] row at the setup context does not read");
     };
-    let c18 = MaterialConstant18::new(row.map(f32::from_bits), bank, dirty);
+    // Register 2 of the same bank is hardware `c[20]`: a program that
+    // reads it without its material declaring it sees this row.
+    let row20 = (|| {
+        let mut row = [0; 4];
+        for (lane, word) in row.iter_mut().enumerate() {
+            *word = mem.u32(SETUP_CONTEXT + 0x1630 + 0x20 + lane as u32 * 4).ok()?;
+        }
+        Some(row)
+    })();
+    let c18 = MaterialConstant18::new(row.map(f32::from_bits), bank, dirty).with_row20(row20);
     (ObjectLayerEntry { states: entry.states, c18 }, entry.w_buffered)
 }
 
