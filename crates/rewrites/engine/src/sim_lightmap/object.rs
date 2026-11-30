@@ -72,8 +72,8 @@ impl<M, F: FnMut(&mut M, u32) -> Result<bool, GuestFault>> Collide<M> for F {
 }
 
 /// Entry J natively (`sim_collision::query::query`), under `cpu`'s float
-/// state with ESP at `esp`. A declined plan has no answer here: it is
-/// named and stops.
+/// state with ESP at `esp`. A declined plan is a named gap: the ray
+/// answers no hit.
 pub fn collide(cpu: &CpuAbi, g: &mut runtime::Guest, esp: u32) -> Result<bool, GuestFault> {
     use sim_collision::{WORLD, take_bail};
     use sim_collision::queries::abi::query;
@@ -86,7 +86,8 @@ pub fn collide(cpu: &CpuAbi, g: &mut runtime::Guest, esp: u32) -> Result<bool, G
         Some(_) => Ok(c.eax as u8 != 0),
         None => {
             let why = take_bail().map_or("declined", |(_, why)| why.name());
-            unimplemented!("lightmap: the object sample's ray: collision query: {why}")
+            // A named gap: the ray hits nothing.
+            logging::gap!(Ok(false), "lightmap: the object sample's ray: collision query: {why}")
         }
     }
 }

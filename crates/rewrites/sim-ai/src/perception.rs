@@ -1862,11 +1862,11 @@ pub async fn f25d020(
             }
             if other != NONE {
                 if !given {
-                    crate::gap!("a second reference with none for the first (reads address 0x18)", 0x25d020);
+                    crate::gap!((), "a second reference with none for the first (reads address 0x18)", 0x25d020);
                 }
                 let again = f25d690(cx, reference);
                 if again != obs {
-                    crate::gap!("a second observation, a different block", 0x25d020);
+                    crate::gap!((), "a second observation, a different block", 0x25d020);
                 }
             } else if (rd32(obs.bytes(&cx.ai), 0) as i32) < cx.tick.tick as i32 {
                 let held = l2::prop_ref(&cx.ai, reference).object();

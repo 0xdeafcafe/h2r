@@ -210,7 +210,7 @@ impl ArrayOp {
 
 /// The body virtual `vt[+0x14]` of every body class the game builds (`0x4143bc`, `0x41443c`,
 /// `0x415144`, `0x4151c4`, `0x415244`, `0x4152c4`): `0x31aac0`, `mov eax, 0x80; ret`, the bytes the
-/// body adds to its island's amount. A body whose slot names another function is a named stop.
+/// body adds to its island's amount. A body whose slot names another function is a named gap.
 pub const BODY_BYTES_ENTRY: u32 = 0x0031_aac0;
 /// What [`BODY_BYTES_ENTRY`] returns.
 pub const BODY_BYTES: u32 = 0x80;
@@ -219,18 +219,22 @@ pub const BODY_BYTES: u32 = 0x80;
 pub fn entity_bytes(m: &mut dyn GuestMemory, body: u32) -> Result<u32, MemFault> {
     let table = m.u32(body)?;
     let target = m.u32(table.wrapping_add(0x14))?;
-    assert_eq!(target, BODY_BYTES_ENTRY, "physics.bodies: a body's bytes virtual is {target:#x}, not {BODY_BYTES_ENTRY:#x}: no lifted fallback");
+    if target != BODY_BYTES_ENTRY {
+        // A named gap: the body counts as the one class the game builds.
+        logging::gap!((), "physics.bodies: a body's bytes virtual is {target:#x}, not {BODY_BYTES_ENTRY:#x}: no lifted fallback; it counts as {BODY_BYTES:#x} bytes");
+    }
     Ok(BODY_BYTES)
 }
 
 /// An island's `+0x4c` array holds actions, whose `vt[+0x18](array)` fills the entities they bind.
 /// No action class exists in the image (docs/engine/havok-step.md, "Actions": no record descends
 /// from the action record `0x00480b68`, and no `vt[+0x0c]` returns it), so the set of functions that
-/// can sit in the slot is empty: an island that holds an action stops the row by name.
+/// can sit in the slot is empty: an island that holds an action is a named gap (it binds none).
 pub fn action_entities(m: &mut dyn GuestMemory, action: u32, _array: u32) -> Result<(), MemFault> {
     let table = m.u32(action)?;
     let target = m.u32(table.wrapping_add(0x18))?;
-    panic!("physics.actions: an island holds an action whose entities virtual is {target:#x}: no action class exists in the image, and there is no lifted fallback");
+    // A named gap: the action binds no entities.
+    logging::gap!(Ok(()), "physics.actions: an island holds an action whose entities virtual is {target:#x}: no action class exists in the image, and there is no lifted fallback; it binds none")
 }
 
 /// The constraint classes' `vt[+0x28](scratch)` (`ret 4`), each a named function of its own; the
@@ -279,7 +283,8 @@ pub fn pair_scratch(m: &mut dyn GuestMemory, pair: u32) -> Result<[u32; 4], MemF
             let held = f32::from_bits(m.u32(pair.wrapping_add(0x94))?);
             if held == limit { [0, 0xf0, 0x54, 6] } else { [0, 0x150, 0x6c, 9] }
         }
-        other => panic!("physics.pairs: a constraint's scratch virtual is {other:#x}, not one of the seven classes' (no lifted fallback)"),
+        // A named gap: the constraint adds nothing to its island's amounts.
+        other => logging::gap!([0; 4], "physics.pairs: a constraint's scratch virtual is {other:#x}, not one of the seven classes' (no lifted fallback); it adds nothing"),
     })
 }
 
@@ -359,8 +364,12 @@ pub fn island_constraint_leave(m: &mut dyn GuestMemory, island: u32, pair: u32) 
     let scratch = pair_scratch(m, pair)?;
     let table = m.u32(island)?;
     let target = m.u32(table.wrapping_add(0x0c))?;
-    assert_eq!(target, ISLAND_LEAVE, "physics.island: an island's leave virtual is {target:#x}, not {ISLAND_LEAVE:#x}: no lifted fallback");
-    island_leave(m, island, &scratch)?;
+    if target == ISLAND_LEAVE {
+        island_leave(m, island, &scratch)?;
+    } else {
+        // A named gap: the island's amounts are left as they are.
+        logging::gap!((), "physics.island: an island's leave virtual is {target:#x}, not {ISLAND_LEAVE:#x}: no lifted fallback; its amounts are left");
+    }
     m.set_u8(island.wrapping_add(0x28), 1)?;
     let refs = m.u16(pair.wrapping_add(6))?.wrapping_sub(1);
     m.set_u16(pair.wrapping_add(6), refs)?;

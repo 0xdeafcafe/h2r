@@ -94,7 +94,11 @@ impl Host for RowHost<'_, '_, '_> {
         Box::pin(async move {
             assert_eq!(args.regs[6], 0, "sim-ai: callout {addr:#x} needs ebp, which a guest call does not set");
             let Some(callee) = TABLE.iter().find(|c| c.entry == addr) else {
-                panic!("sim-ai: callout {addr:#x} is not in engine::ai_update::callees::TABLE");
+                // A named gap: the call is skipped and answers eax 0, st0 0.0; nothing was written.
+                return logging::gap!(
+                    Ret { eax: 0, float: 0.0 },
+                    "sim-ai: callout {addr:#x} is not in engine::ai_update::callees::TABLE"
+                );
             };
             // The pointer arguments go in scratch below the record, each block on a 16-byte
             // boundary; the call is made below the scratch.

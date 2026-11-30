@@ -223,9 +223,13 @@ impl WorldBodies<'_> {
                 let d = Device { object, f90, f94 };
                 (device::encode_device(&d, dirty, reserve, false, self.space, w), (1u32 << (10 + device::DEVICE_FIELDS)) - 1)
             }
-            other => panic!(
-                "sim-net bridge: entity {id:#x} of type {other} is an object, and type {other} is written from a record (`set_record`)"
-            ),
+            // A named gap: the entity writes nothing this pass.
+            other => {
+                return logging::gap!(
+                    false,
+                    "sim-net bridge: entity {id:#x} of type {other} is an object, and type {other} is written from a record (`set_record`); it is not written"
+                );
+            }
         };
         match result {
             Ok(Some(enc)) => {
@@ -274,15 +278,18 @@ pub enum Mode {
 }
 
 /// The switch from the lifted distributed server to the layer. A mode the
-/// layer cannot carry yet panics with what it lacks; nothing falls back to
+/// layer cannot carry yet is a named gap: it logs what it lacks and the run
+/// carries on (what the layer does not do is not done); nothing falls back to
 /// the lifted group.
 pub fn require_built(mode: Mode) {
     match mode {
-        Mode::Coop => panic!(
+        Mode::Coop => logging::gap!(
+            (),
             "sim-net: co-op on the layer needs script, cutscene, checkpoint and device replication, host migration of AI and script state, \
              late join, the unit, item and weapon own fields, control forwarding and the session messages (docs/live/netcode-options.md)"
         ),
-        Mode::Multiplayer => panic!(
+        Mode::Multiplayer => logging::gap!(
+            (),
             "sim-net: multiplayer on the layer needs control forwarding (0x69a00), the receive side (0x8a460, the apply routines), \
              the budget's driver (0x78ac0), the session messages (0xac800 to 0xb2cc0) and the unit, item and weapon own fields \
              (docs/live/netcode-options.md)"

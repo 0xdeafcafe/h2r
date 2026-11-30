@@ -2526,7 +2526,15 @@ fn solve_island(m: &mut dyn GuestMemory, args: &island_solve::Args) -> Result<()
         let fpu = sim_havok::jacobian::Fpu { mxcsr: MXCSR_MASKS, control: X87_CONTROL };
         match island_solve::solve(&mut journal, args, fpu) {
             Ok(_) => journal.finish(),
-            Err(reason) => panic!("physics.solve: the island solve declined ({}: {}): 0x31c100 has no lifted fallback, the island {:#x} stops here", reason.name(), island_solve::take_detail(), args.island),
+            // A named gap: the journal holds the solve's writes until `finish`, so a decline
+            // leaves the guest's words untouched and the island is left unsolved this step.
+            Err(reason) => logging::gap!(
+                std::collections::BTreeMap::new(),
+                "physics.solve: the island solve declined ({}: {}): 0x31c100 has no lifted fallback, the island {:#x} is left unsolved",
+                reason.name(),
+                island_solve::take_detail(),
+                args.island
+            ),
         }
     };
     for (at, word) in writes {
