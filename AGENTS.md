@@ -83,9 +83,12 @@ path that a doc names, update that doc in the same branch.
   `docs/<area>/notes/`, dated, with the commit and how to reproduce them.
   A design page links to the note for its numbers. An experiment that
   lost gets a row in the area's `notes/not-adopted.md`.
-- Don't rename or move a doc, or a heading that code comments cite. For a
-  new page, copy the template in `docs/meta/docs-style.md` and add one
-  line to `docs/README.md`.
+- A page lives at `docs/<group>/<crate>/` for the crate that owns it, with
+  topic folders below a crate that has many pages. Move one only with
+  `scripts/docs-move.py` (dry run, then `--apply`), which repoints every
+  citation. Don't rename a heading that code comments cite. For a new
+  page, copy the template in `docs/meta/docs-style.md` and add one line
+  to `docs/README.md`.
 - Switches and environment variables are listed once, in
   `docs/runtime/switches.md`.
 - A lane's contract, handoff or checklist for the coordinator goes in
