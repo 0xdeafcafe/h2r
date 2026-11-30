@@ -431,6 +431,12 @@ Write against the skeleton table; do not wait for lane 1. Do not compile or run.
 Report in 12 lines: ported, gaps by name, entries marked, questions.
 ```
 
+The path request under `270930` (21 functions, `1f8a70` its only caller: the route search `2c41b0`, its open list, the
+smoothing `2c2060` and the disc tangent geometry) is documented in the header of `sim-ai/src/path/search.rs`. Ported:
+the tangent geometry (`2c0c40` `2c1c00` `2c1d90` `2c2740` `2c2910`) and the open list (`2c3550` `2c35c0` `2c3cc0`) as
+typed internals; they take no hook of their own, the region's one `replaces_guest` entry is `270930`, installed when its
+head and the search `2c3680`..`2c41b0` are ported.
+
 ### Lane 4: aim, fire, dialogue
 
 | | |
