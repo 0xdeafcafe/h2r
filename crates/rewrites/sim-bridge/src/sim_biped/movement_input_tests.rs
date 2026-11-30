@@ -5,7 +5,7 @@
 //! callee's registers and stack arguments. A seed fills the body, the
 //! definition and the frame with pseudo-random words, sets the words the
 //! input branches on and picks the stubs' answers; the movement state (the
-//! jump table) and the target's presence (state 4) are swept.
+//! jump table) and the target's presence (state 6) are swept.
 
 use guest_layout::datum::layout::DATA;
 use guest_layout::entry::{Cx, EntryFuture, EntryResult, Regs, Ret};
@@ -172,7 +172,7 @@ fn check(seed: u32, state: u8) -> bool {
 #[test]
 fn the_typed_movement_input_matches_the_lifted_one() {
     for seed in 1..=60 {
-        for state in [1u8, 2, 3, 4, 5] {
+        for state in [1u8, 2, 3, 4, 5, 6] {
             if !check(seed, state) {
                 return;
             }
