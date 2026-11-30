@@ -11,8 +11,11 @@
 //! `Cmp::Ret`, `Cmp::Mem` and `Cmp::Rng` compare by name; every other `Cmp` except `Objects`
 //! compares the whole AI store's retail bytes ([`sim_ai::Ai::encode`], stricter than the name,
 //! and the sight cache and the recorded animation, which the guest import does not mirror, must
-//! be empty in the seed). `Cmp::Objects` is a named gap: the object table's guest layout is not
-//! laid out above the image, so a case that compares or seeds objects panics by name. A seeded
+//! be empty in the seed). The object table is laid out above the image as the sim-objects
+//! differentials lay it (`lay_objects`: the array header behind `global::OBJECTS`, the headers,
+//! the bitmap, and each seeded body at an address of its own), scattered with
+//! `ObjectTable::scatter`, and read back with `ObjectTable::import` after the oracle and after
+//! every callout; `Cmp::Objects` compares the two tables' canonical bytes. A seeded
 //! `Fixture::tags` is written to the guest's memory by `AiTags::write_guest` (the inverse of
 //! `AiTags::load`), so the lifted side reads the tags the port reads. A case whose function has no `Entry` (no thunk to call by address) is counted
 //! and skipped. Needs the base XBE (`H2_XBE`): without it the test returns at once.
@@ -31,6 +34,7 @@ use sim_ai::x::{Host, HostFuture, Stores};
 use sim_ai::{Ai, AiCx, Nav};
 use sim_game::GameState;
 use sim_players::PlayersState;
+use sim_objects::ObjectTable;
 use sim_world::{Rng, Tick};
 
 use crate::all_cases;
@@ -47,7 +51,9 @@ const TICK_RATE: u32 = 30;
 const ENGINE_GLOBALS: u32 = 0x004e_6948;
 const STEPS: u32 = 2_000_000;
 /// The room the laid-out arrays and the stream's word take above the image.
-const HEAP_BYTES: usize = 0x40_0000;
+const HEAP_BYTES: usize = 0x50_0000;
+/// A guest object header's size (`ObjectHeader::SIZE`).
+const OBJECT_STRIDE: u32 = 12;
 
 /// The image's RAM as guest memory.
 struct Ram<'a>(&'a mut FlatMemory);
@@ -82,6 +88,43 @@ impl MemMut for Ram<'_> {
     }
 }
 
+fn bump(heap: &mut u32, len: u32) -> u32 {
+    let at = heap.next_multiple_of(16);
+    *heap = at + len;
+    at
+}
+
+/// Lays the object table out as the guest holds it and scatters `table` into it: the array
+/// header (`global::OBJECTS` points at it; capacity `+0x20`, element size `+0x24`, data `+0x44`,
+/// bitmap `+0x48`), the headers, the bitmap, and a body address for each seeded body that has
+/// none. `table` is then the import of what was written, so it carries the array's data address
+/// (the owner words of the pool's blocks are offsets into it) and agrees with the guest.
+fn lay_objects(m: &mut Ram<'_>, heap: &mut u32, table: &mut ObjectTable) {
+    let cap = table.capacity();
+    let header = bump(heap, 0x4c);
+    let data = bump(heap, cap * OBJECT_STRIDE);
+    let bitmap = bump(heap, cap.div_ceil(32) * 4);
+    let put = |m: &mut Ram<'_>, at: u32, v: u32| m.write_bytes(at, &v.to_le_bytes()).expect("the object array");
+    put(m, header + 0x20, cap);
+    put(m, header + 0x24, OBJECT_STRIDE);
+    m.write_bytes(header + 0x29, &[1]).expect("the object array");
+    put(m, header + 0x2c, 0x6440_7440);
+    put(m, header + 0x44, data);
+    put(m, header + 0x48, bitmap);
+    put(m, guest_layout::global::OBJECTS.base, header);
+    let live: Vec<_> = table.iter().map(|(h, _)| h).collect();
+    for h in live {
+        let len = match table.get(h) {
+            Some(r) if r.body_addr == 0 && !r.body.is_empty() => r.body.len() as u32,
+            _ => continue,
+        };
+        let at = bump(heap, len);
+        table.get_mut(h).expect("live").body_addr = at;
+    }
+    table.scatter(m).expect("scatter the objects");
+    *table = ObjectTable::import(&*m).unwrap_or_else(|e| panic!("import the objects: {e:?}")).expect("the object array");
+}
+
 /// The lifted image the callees and the oracle run on.
 struct Lifted {
     code: Original,
@@ -91,7 +134,7 @@ struct Lifted {
 impl Lifted {
     /// A fresh clone of the image with `ai` laid out above it, the stream's word made and the
     /// seed scattered.
-    fn seeded(image: &Image, f: &Fixture) -> Self {
+    fn seeded(image: &Image, f: &mut Fixture) -> Self {
         let (ai, rng, tags) = (&f.ai, &f.rng, &f.tags);
         let mut ram = image.ram.clone();
         let mut heap = ram.base + ram.bytes.len() as u32;
@@ -99,6 +142,7 @@ impl Lifted {
         let mut m = Ram(&mut ram);
         ai.lay_out(&mut m, &mut heap).expect("lay out the AI's arrays");
         tags.write_guest(&mut m, &mut heap).expect("write the tags");
+        lay_objects(&mut m, &mut heap, &mut f.objects);
         // The game time (`[0x510c54]`): the rate (`+2`), the tick length (`+4`) and the tick (`+8`),
         // as the port's `Tick::new(0, TICK_RATE)` holds them. An unseeded image has a zero rate, and the
         // tick conversions (`201c80`, `perception`) divide by it.
@@ -129,6 +173,12 @@ impl Lifted {
         ai.scatter(&mut m).expect("scatter the AI");
         let word = m.word(guest_layout::points::RANDOM_SEEDS.base);
         m.write_bytes(word, &rng.state().to_le_bytes()).expect("the seed word");
+    }
+
+    /// The objects out of the image's memory.
+    fn objects(&mut self) -> ObjectTable {
+        let m = Ram(&mut self.ram);
+        ObjectTable::import(&m).unwrap_or_else(|e| panic!("import the objects: {e:?}")).expect("the object array")
     }
 
     /// The stores out of the image's memory.
@@ -214,10 +264,14 @@ struct LiftedHost {
 impl Host for LiftedHost {
     fn callout<'a>(&'a mut self, addr: u32, args: &'a mut Args, st: Stores<'a>) -> HostFuture<'a> {
         Box::pin(async move {
-            assert!(!st.objects.is_dirty(), "callout {addr:#x}: the objects are not laid out above the image (a named gap)");
+            if st.objects.is_dirty() {
+                st.objects.scatter(&mut Ram(&mut self.l.ram)).expect("scatter the objects");
+                st.objects.clear_dirty();
+            }
             self.l.put(st.ai, st.rng);
             let r = self.l.run(addr, args);
             self.l.take(st.ai, st.rng);
+            *st.objects = self.l.objects();
             r
         })
     }
@@ -253,20 +307,20 @@ fn run_case(image: &Image, module: &str, c: &Case) -> bool {
     let seeded = || {
         let mut f = Fixture::new();
         (c.seed)(&mut f);
-        assert!(!f.objects.is_dirty(), "{name}: the case seeds objects, which the harness does not lay out above the image yet");
         f
     };
     // The oracle.
-    let f = seeded();
-    let mut o = Lifted::seeded(image, &f);
+    let mut f = seeded();
+    let mut o = Lifted::seeded(image, &mut f);
     let mut oargs = c.args;
     let oret = o.run(c.addr, &mut oargs);
     let (mut oai, mut orng) = (Ai::new(), Rng::new(0));
     o.take(&mut oai, &mut orng);
+    let oobjects = o.objects();
 
     // The port.
     let mut f = seeded();
-    let mut host = LiftedHost { l: Lifted::seeded(image, &f) };
+    let mut host = LiftedHost { l: Lifted::seeded(image, &mut f) };
     let players = PlayersState::default();
     let mut game = GameState::default();
     game.inputs.engine = Some(sim_game::engine::Env { mode: f.engine_mode, ..Default::default() });
@@ -301,7 +355,7 @@ fn run_case(image: &Image, module: &str, c: &Case) -> bool {
             }
             Cmp::Mem => assert_eq!(pargs.mem, oargs.mem, "{name}: the pointer blocks"),
             Cmp::Rng => assert_eq!(f.rng.state(), orng.state(), "{name}: the stream"),
-            Cmp::Objects => panic!("{name}: Cmp::Objects is a named gap of the harness (no object layout above the image)"),
+            Cmp::Objects => assert_eq!(f.objects.encode(), oobjects.encode(), "{name}: the object table"),
             _ => assert_eq!(f.ai.encode(), oai.encode(), "{name}: the AI's store ({cmp:?}; compared whole)"),
         }
     }
