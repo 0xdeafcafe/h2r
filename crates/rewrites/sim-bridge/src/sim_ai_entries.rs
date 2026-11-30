@@ -54,9 +54,37 @@ const POINTS: [&Point; 20] = [
     &points::AI_PATH_REQUEST,
 ];
 
+/// The points of the written senses' entries (lane 3), by address.
+const SENSE_POINTS: [&Point; 23] = [
+    &points::AI_SENSE_CLUSTERS_DEAF,
+    &points::AI_SENSE_CLUSTERS_DISTANCE,
+    &points::AI_SENSE_RECORD_DIRECTION,
+    &points::AI_SENSE_SCRIPTS_RELEASE,
+    &points::AI_SENSE_IMPULSES_AGE,
+    &points::AI_SENSE_PROP_NOTICE,
+    &points::AI_SENSE_STATE_ONE,
+    &points::AI_SENSE_STATE_SIX,
+    &points::AI_SENSE_OBJECT_NOTICE,
+    &points::AI_SENSE_REFERENCE_NOTICE,
+    &points::AI_SENSE_PAIR_TELL,
+    &points::AI_SENSE_OBSERVATION_EMPTY,
+    &points::AI_SENSE_TRACK_EMPTY,
+    &points::AI_SENSE_LOOK,
+    &points::AI_SENSE_OBJECT_POINT,
+    &points::AI_SENSE_REFERENCE_LEVEL,
+    &points::AI_SENSE_REFERENCE_TELL,
+    &points::AI_SENSE_REFERENCE_COUNTS,
+    &points::AI_SENSE_TRACK_CLEAR,
+    &points::AI_SENSE_TRACK_BYTE,
+    &points::AI_SENSE_POINT_NOTICE,
+    &points::AI_SENSE_FIRING_SET_TAKE,
+    &points::AI_SENSE_FIRING_POSITION_SET,
+];
+
 fn point_of(addr: u32) -> &'static Point {
     POINTS
         .iter()
+        .chain(SENSE_POINTS.iter())
         .copied()
         .find(|p| p.base == addr)
         .unwrap_or_else(|| panic!("sim-ai entry {addr:#x} has no point in guest_layout::points (add one, or list it in NOT_INSTALLED)"))
