@@ -14,6 +14,7 @@
 
 import { cachedLift, entryName, opfsStore } from "./liftCache";
 import { functionImports, functionTable, outcomeName, runnable, type GameReply, type GameRequest } from "./liftedRun";
+import { liveNet } from "./liveNet";
 import type { FrameInput } from "./pageInput";
 
 interface Runtime {
@@ -52,6 +53,8 @@ interface Runtime {
   h2rt_mouse_button?(button: number, down: number): number;
   h2rt_mouse_motion?(dx: number, dy: number): number;
   h2rt_input_release?(): number;
+  /** Feature `services`: a WebSocket's event, between steps (src/net.rs). */
+  h2rt_net_event?(id: number, kind: number, ptr: number, len: number): number;
 }
 
 /** The runtime's wasm-bindgen glue (`--target web`, scripts/game-web.sh). */
@@ -128,6 +131,8 @@ const h2rt = {
   log(ptr: number, len: number) {
     log(`runtime: ${decoder.decode(bytesAt(rt!.memory, ptr, len))}`);
   },
+  // Live's HTTP and WebSockets (./liveNet.ts).
+  ...liveNet(() => rt),
 };
 // The runtime's imports are wasm-bindgen imports of this global (src/host.rs).
 (self as unknown as { h2rt: typeof h2rt }).h2rt = h2rt;

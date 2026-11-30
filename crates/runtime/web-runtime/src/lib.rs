@@ -20,12 +20,15 @@
 //! the HLE services ([`services`]: XAPI, DirectSound, the D3D entries and
 //! the frame step), and `draw` the canvas behind them: on wasm32 a `draw`
 //! build is a wasm-bindgen module whose `h2rt_gpu` takes the worker's
-//! `OffscreenCanvas` (`page_gpu`).
+//! `OffscreenCanvas` (`page_gpu`). [`net`] is the network every Live
+//! client runs over in the browser: the worker's synchronous requests and
+//! WebSockets, installed with the services.
 
 pub mod clock;
 pub mod disc;
 pub mod frame;
 mod host;
+pub mod net;
 pub mod options;
 pub mod store;
 
