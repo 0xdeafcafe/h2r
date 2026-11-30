@@ -44,6 +44,10 @@ const STEP_OF: Record<GameStage, number> = { fetch: 1, lift: 2, boot: 3, picture
  * camera to go into the glass (room.ts, `into`) before the picture takes the window anyway. */
 const ARRIVE = { fade: 1.1, grow: 0.9, into: 3 } as const;
 
+/** The history entry the game adds over the room (`play`): Back leaves it. */
+const PLAY = { h2r: "play" } as const;
+const playing = () => (history.state as { h2r?: string } | null)?.h2r === PLAY.h2r;
+
 export function Home() {
   let canvas!: HTMLCanvasElement;
   let main!: HTMLElement;
@@ -155,7 +159,13 @@ export function Home() {
     // Back from the editor, the page comes back as it was left: at the PC. Sit back in the room.
     const shownAgain = (e: PageTransitionEvent) => { if (e.persisted && editor()) later(1, back); };
     addEventListener("pageshow", shownAgain);
+    // The browser's Back out of `#play`: the room comes back.
+    const popped = () => { if (!playing()) leave(); };
+    addEventListener("popstate", popped);
+    // A reload at `#play` opens on the room: the disc is not in any more.
+    if (location.hash === "#play") history.replaceState(null, "", `${location.pathname}${location.search}`);
     onCleanup(() => {
+      removeEventListener("popstate", popped);
       removeEventListener("pageshow", shownAgain);
       removeEventListener("keydown", introKey);
       main.removeEventListener("pointerdown", introPoint);
@@ -213,8 +223,10 @@ export function Home() {
     }
   }
 
-  /** The disc is in and can boot: the game comes up on the TV. */
+  /** The disc is in and can boot: the game comes up on the TV. The address
+   * gains `#play` (PLAY), so the browser's Back comes back to the room. */
   function play() {
+    if (!playing()) history.pushState(PLAY, "", `${location.pathname}${location.search}#play`);
     setStage(null);
     if (menuSceneRequested(location.search)) { setLoading(true); return; }
     setLifted(true);
@@ -294,8 +306,15 @@ export function Home() {
     });
   }
 
-  /** Back to the room as it was before: the disc out, the game or the editor gone. */
+  /** Back to the room: through the browser's history when the game added
+   * its entry (`play`), so the address and the Back button agree. */
   function back() {
+    if (playing()) history.back(); // popstate brings the room back (`leave`)
+    else leave();
+  }
+
+  /** The room as it was before: the disc out, the game or the editor gone. */
+  function leave() {
     readId++;
     player?.stop();
     player = null;
