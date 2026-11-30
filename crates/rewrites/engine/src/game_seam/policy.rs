@@ -31,8 +31,8 @@ use crate::sim_tick::{Callee, Callouts, GUEST_RESERVE, RowFuture, WorldRow};
 
 const GAME: StoreSet = StoreSet::of(&[StoreId::Game]);
 
-/// The save module: retail's checkpoint, which reads every store.
-pub const SAVE_CALL: Callee = callee(save::SAVE, "save", StoreSet::EVERY, GAME);
+/// The save module: retail's checkpoint, which reads every store a seam carries.
+pub const SAVE_CALL: Callee = callee(save::SAVE, "save", crate::sim_tick::EVERY, GAME);
 /// The AI's blocker: the actor that blocks a save, `-1` for none.
 pub const AI_BLOCKER: Callee = callee(save::AI_BLOCKER, "ai_blocker", StoreSet::of(&[StoreId::Ai]), StoreSet::EMPTY);
 

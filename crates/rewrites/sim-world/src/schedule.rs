@@ -96,6 +96,11 @@ impl StoreSet {
         StoreSet(self.0 | other.0)
     }
 
+    /// The stores of `self` not in `other`.
+    pub const fn without(self, other: StoreSet) -> StoreSet {
+        StoreSet(self.0 & !other.0)
+    }
+
     pub const fn contains(self, id: StoreId) -> bool {
         self.0 & id.bit() != 0
     }
@@ -450,6 +455,9 @@ mod tests {
         assert!(StoreSet::EMPTY.is_empty());
         assert!(StoreId::ALL.iter().all(|id| StoreSet::EVERY.contains(*id)));
         assert_eq!(s.union(StoreSet::of(&[StoreId::Rng])).iter().count(), 3);
+        let rest = StoreSet::EVERY.without(StoreSet::of(&[StoreId::Anim, StoreId::Input]));
+        assert!(!rest.contains(StoreId::Anim) && !rest.contains(StoreId::Input) && rest.contains(StoreId::Objects));
+        assert_eq!(rest.iter().count(), StoreId::ALL.len() - 2);
     }
 
     #[test]
