@@ -78,8 +78,6 @@ export const STYLE = {
   picture: { tilt: -0.08, fill: 0.78, pulse: 0.03, pulseTime: 3.4 },
   /** Seconds to fade a screen out, then the next one in. */
   fade: [0.25, 0.5] as const,
-  /** How bright each phase's picture is as a light on the room (linear RGB per unit of gain). */
-  light: { title: [0.045, 0.1, 0.012], nodisc: [0.07, 0.15, 0.018], editor: [0.07, 0.15, 0.018], reading: [0.08, 0.2, 0.02], disc: [0.1, 0.25, 0.026], boot: [0.115, 0.28, 0.03] } as Record<Phase, readonly [number, number, number]>,
 };
 
 /** The picture's two screens. */
@@ -118,8 +116,6 @@ export const WORDS_SWAP = [0.1, 0.6] as const;
 export interface Dashboard {
   /** The picture, 640 x 480. */
   readonly texture: THREE.Texture;
-  /** The picture's light on the room, linear RGB per unit of the tube's gain. */
-  readonly glow: THREE.Color;
   set(state: RoomState): void;
   /** Draw a frame. `seconds` is the room's clock. */
   update(seconds: number, dt: number): void;
@@ -487,7 +483,6 @@ export function createDashboard(renderer: THREE.WebGLRenderer, still: boolean): 
   const showing = () => screenOf(shown.phase);
   let veil = 0; // 0 clear, 1 black
   let leaving = false;
-  const glow = new THREE.Color();
 
   // ---- drawing helpers ----
 
@@ -921,7 +916,6 @@ export function createDashboard(renderer: THREE.WebGLRenderer, still: boolean): 
 
   return {
     texture: target.texture,
-    glow,
     menuMove(by) {
       xdash.move(by);
       return xdash.selected;
@@ -990,10 +984,6 @@ export function createDashboard(renderer: THREE.WebGLRenderer, still: boolean): 
         fill.position.set(bx + from * bw, SCREEN_H - by - bh / 2, 210);
         fill.scale.set(Math.max(0.001, (to - from) * bw), bh, 1);
       }
-
-      const light = STYLE.light[shown.phase];
-      const lit = (1 - veil) * pulse;
-      glow.setRGB(light[0] * lit, light[1] * lit, light[2] * lit);
 
       const before = renderer.getRenderTarget();
       if (menuQuad.visible) {
