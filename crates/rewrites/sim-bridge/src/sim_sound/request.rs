@@ -132,7 +132,8 @@ mod tests {
         let r = read(&g, [0xe100_0004, 0x1203, RECORD, 2]).unwrap();
         assert_eq!((r.tag, r.channel, r.rule, r.word_04), (TagIndex(0xe100_0004), 3, 2, 0x1234));
         assert_eq!(r.flags_08, Some(0xdead_beef));
-        assert_eq!(r.source.0[16], 0x110);
+        assert_eq!(r.source.0[11], 0x10b);
+        assert_eq!(r.source.0[15..], [0, 0], "words nothing reads are zero");
         // Flags 0x100 set no distance bit and no column: words 12 to 14 are residue.
         assert_eq!(r.source.0[12..15], [0, 0, 0]);
         assert_eq!(r.owner, Owner::Unit(0xe001_0007));

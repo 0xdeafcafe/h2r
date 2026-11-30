@@ -202,9 +202,12 @@ impl SourceParams {
     /// request from two code paths (a lifted caller, a Rust one) differs
     /// there, and the table's saved bytes and hash with it. Word 13 is read
     /// only under word 0 bit 2, word 14 under bit 3, and word 12 only for a
-    /// world source with a column (`byte 2` of word 0, [`Scene::heard`]).
+    /// world source with a column (`byte 2` of word 0, [`Scene::heard`]);
+    /// words 15 and 16 (record `+0x48`, `+0x4C`) are read by nothing.
     pub fn canonical(mut self) -> Self {
         let w0 = self.0[0];
+        self.0[15] = 0;
+        self.0[16] = 0;
         if w0 & (1 << 2) == 0 {
             self.0[13] = 0;
         }
