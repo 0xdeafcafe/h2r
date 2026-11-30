@@ -644,6 +644,8 @@ points! { ALL;
     AI_SWARM_OBJECT_DROP @ 0x0028_fc50: [fn(object: eax, swarm: edi, flag: stack 0) ret 4]; "docs/rewrites/sim-ai/ai-port-plan.md";
     /// Sets every swarm object's `+0x20` word to none.
     AI_SWARM_OBJECTS_CLEAR @ 0x0028_fdf0: [fn(swarm: eax) ret 0]; "docs/rewrites/sim-ai/ai-port-plan.md";
+    /// An actor's path request: the legs, their smoothing and the route search, into the caller's answer block.
+    AI_PATH_REQUEST @ 0x0027_0930: [fn(path: eax, actor: stack 0, out: stack 1) -> al ret 8]; "docs/rewrites/sim-ai/ai-port-plan.md";
     /// Row 58's dispose map: the AI's arrays stop being valid and the AI is disabled.
     AI_MAP_DISPOSE @ 0x001c_7b20: [fn() ret 0]; "docs/rewrites/engine/world-teardown.md";
     /// Row 55's new map: the recorded animation's array is made valid and emptied.

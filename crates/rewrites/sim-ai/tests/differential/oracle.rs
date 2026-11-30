@@ -28,7 +28,7 @@ use ir::interp::{Cpu, FlatMemory};
 use lifted::code::{Code, Original, step};
 use lifted::image::Image;
 use runtime::exec::HARNESS_EXIT;
-use sim_ai::case::{Case, Cmp, Fixture};
+use sim_ai::case::{Case, Cmp, Fixture, RAW_BASE, RAW_BYTES};
 use sim_ai::entry::{Args, Entry, MEMS, Ret, Slot};
 use sim_ai::x::{Host, HostFuture, Stores};
 use sim_ai::{Ai, AiCx, Nav};
@@ -152,7 +152,9 @@ impl Lifted {
         let (ai, rng, tags) = (&f.ai, &f.rng, &f.tags);
         let mut ram = image.ram.clone();
         let mut heap = ram.base + ram.bytes.len() as u32;
-        ram.bytes.resize(ram.bytes.len() + HEAP_BYTES, 0);
+        let end = (ram.bytes.len() + HEAP_BYTES).max((RAW_BASE - ram.base + RAW_BYTES) as usize);
+        assert!(heap + HEAP_BYTES as u32 <= RAW_BASE, "the harness's heap reaches the cases' guest blocks");
+        ram.bytes.resize(end, 0);
         let mut m = Ram(&mut ram);
         ai.lay_out(&mut m, &mut heap).expect("lay out the AI's arrays");
         tags.write_guest(&mut m, &mut heap).expect("write the tags");
@@ -175,6 +177,9 @@ impl Lifted {
         m.write_bytes(ENGINE_GLOBALS, &engine.to_le_bytes()).expect("the engine pointer");
         let word = heap.next_multiple_of(16);
         m.write_bytes(guest_layout::points::RANDOM_SEEDS.base, &word.to_le_bytes()).expect("the seeds pointer");
+        for (at, bytes) in &f.raw {
+            m.write_bytes(*at, bytes).unwrap_or_else(|e| panic!("seed the guest block at {at:#x}: {e:?}"));
+        }
         let mut l = Self { code: image.original(), ram };
         l.put(ai, rng);
         l
@@ -206,14 +211,14 @@ impl Lifted {
     /// Writes `args`' pointer blocks from `base` and returns the arguments with the pointers in
     /// their slots (and no blocks), and where each block is.
     fn place(&mut self, args: &Args, base: u32) -> (Args, [u32; MEMS]) {
-        let mut out = Args { mem: [None; MEMS], ..*args };
+        let mut out = Args { mem: Default::default(), ..args.clone() };
         let mut at = [0u32; MEMS];
         let mut next = base;
         for (i, m) in args.mem.iter().enumerate() {
             let Some(m) = m else { continue };
             at[i] = next;
-            next += (u32::from(m.len) * 4).next_multiple_of(16);
-            let bytes: Vec<u8> = m.words[..usize::from(m.len)].iter().flat_map(|w| w.to_le_bytes()).collect();
+            next += (m.words.len() as u32 * 4).next_multiple_of(16);
+            let bytes: Vec<u8> = m.words.iter().flat_map(|w| w.to_le_bytes()).collect();
             assert!(self.ram.load(at[i], &bytes), "pointer block outside the image's RAM");
             match m.at {
                 Slot::Reg(r) => out.regs[r as usize] = at[i],
@@ -227,7 +232,7 @@ impl Lifted {
     fn read_back(&self, args: &mut Args, at: &[u32; MEMS]) {
         for (i, m) in args.mem.iter_mut().enumerate() {
             let Some(m) = m else { continue };
-            let len = usize::from(m.len) * 4;
+            let len = m.words.len() * 4;
             let from = (at[i] - self.ram.base) as usize;
             for (w, c) in m.words.iter_mut().zip(self.ram.bytes[from..from + len].chunks_exact(4)) {
                 *w = u32::from_le_bytes([c[0], c[1], c[2], c[3]]);
@@ -326,7 +331,7 @@ fn run_case(image: &Image, module: &str, c: &Case) -> bool {
     // The oracle.
     let mut f = seeded();
     let mut o = Lifted::seeded(image, &mut f);
-    let mut oargs = c.args;
+    let mut oargs = c.args.clone();
     let oret = o.run(c.addr, &mut oargs);
     let (mut oai, mut orng) = (Ai::new(), Rng::new(0));
     o.take(&mut oai, &mut orng);
@@ -339,7 +344,7 @@ fn run_case(image: &Image, module: &str, c: &Case) -> bool {
     let mut game = GameState::default();
     game.inputs.engine = Some(sim_game::engine::Env { mode: f.engine_mode, ..Default::default() });
     let nav = Nav::default();
-    let mut pargs = c.args;
+    let mut pargs = c.args.clone();
     let (put, at) = host.l.place(&pargs, ENTRY_BLOCKS);
     let pret = {
         let mut cx = AiCx {
@@ -368,6 +373,28 @@ fn run_case(image: &Image, module: &str, c: &Case) -> bool {
                 );
             }
             Cmp::Mem => assert_eq!(pargs.mem, oargs.mem, "{name}: the pointer blocks"),
+            Cmp::Raw => {
+                for (at, bytes) in &f.raw {
+                    let (mut a, mut b) = (vec![0u8; bytes.len()], vec![0u8; bytes.len()]);
+                    Ram(&mut o.ram).read_bytes(*at, &mut a).expect("the oracle's guest block");
+                    Ram(&mut host.l.ram).read_bytes(*at, &mut b).expect("the port's guest block");
+                    for &(m_at, m_len) in &f.raw_masks {
+                        for k in m_at..m_at + m_len {
+                            if let Some(i) = k.checked_sub(*at).filter(|&i| (i as usize) < a.len()) {
+                                a[i as usize] = 0;
+                                b[i as usize] = 0;
+                            }
+                        }
+                    }
+                    if let Some(i) = (0..a.len()).find(|&i| a[i] != b[i]) {
+                        panic!(
+                            "{name}: the guest block at {at:#x} differs at +{i:#x}: oracle {:02x?} port {:02x?}",
+                            &a[i.saturating_sub(4)..(i + 12).min(a.len())],
+                            &b[i.saturating_sub(4)..(i + 12).min(b.len())]
+                        );
+                    }
+                }
+            }
             Cmp::Rng => assert_eq!(f.rng.state(), orng.state(), "{name}: the stream"),
             Cmp::Objects => assert_eq!(f.objects.encode(), oobjects.encode(), "{name}: the object table"),
             Cmp::Valid => assert_eq!(f.ai.valid_flags(), oai.valid_flags(), "{name}: the arrays' valid bytes"),
@@ -381,7 +408,11 @@ fn run_case(image: &Image, module: &str, c: &Case) -> bool {
 fn cases_match_the_lifted_original() {
     let Some(image) = Image::get() else { return };
     let (mut ran, mut skipped) = (0, 0);
+    let only = std::env::var("H2_CASE_MODULE").ok();
     for (module, cases) in all_cases() {
+        if only.as_deref().is_some_and(|o| !module.starts_with(o)) {
+            continue;
+        }
         for c in &cases {
             if run_case(image, module, c) {
                 ran += 1;

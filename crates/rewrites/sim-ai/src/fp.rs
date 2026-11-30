@@ -79,3 +79,18 @@ pub fn normalise3(v: &mut [f32; 3]) -> f32 {
     v[2] *= inverse;
     length
 }
+
+/// `322bd8` (`_CIacos`, `st0` in and out): for `|x| < 1` the CRT runs `fpatan(sqrt((1 + x) * (1 - x)), x)`
+/// at 53 bits; at exactly plus or minus one it is `atan2(0, x)`, 0 or pi. Outside `[-1, 1]` (a NaN too) the
+/// CRT answers its domain error, which is not modelled: a named panic.
+pub fn acos(x: &X87, v: f32) -> St {
+    assert!(v.abs() <= 1.0, "sim-ai: acos({v}) is a domain error, which is not modelled");
+    let a = ld(x, v);
+    if v.abs() < 1.0 {
+        let one = x.int(1);
+        let root = x.sqrt(x.mul(x.add(one, a), x.sub(one, a)));
+        x.patan(root, a)
+    } else {
+        x.patan(x.int(0), a)
+    }
+}

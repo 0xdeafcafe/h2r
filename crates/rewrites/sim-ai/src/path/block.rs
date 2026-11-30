@@ -126,11 +126,14 @@ pub struct TraceOut {
 }
 
 /// The calls the search block makes outside the island.
+///
+/// Each call is a guest call, so the methods are `async`: the region's binding awaits the host.
+#[allow(async_fn_in_trait)]
 pub trait Cut {
     /// `26ccb0`.
-    fn sweep(&mut self, call: &Sweep<'_>) -> SweepOut;
+    async fn sweep(&mut self, call: &Sweep<'_>) -> SweepOut;
     /// `26c590`.
-    fn trace(&mut self, call: &Trace) -> TraceOut;
+    async fn trace(&mut self, call: &Trace) -> TraceOut;
 }
 
 /// `fld st,[ea]; fcomip` of `1e-4` against the magnitude of an unrounded root: whether the root is
@@ -413,7 +416,7 @@ impl Search {
     ///
     /// Retail marks the taken discs in a bit set on the stack and keeps the discs to take in a stack of
     /// words on it; both are `Vec`s here.
-    pub fn expand<C: Cut>(&mut self, cx: &mut C, discs: &[Disc], world: u32, node: i16, disc: i16) -> i16 {
+    pub async fn expand<C: Cut>(&mut self, cx: &mut C, discs: &[Disc], world: u32, node: i16, disc: i16) -> i16 {
         let n = self.nodes.nodes[node as usize];
         let mut taken = vec![false; discs.len()];
         taken[disc as usize] = true;
@@ -441,7 +444,7 @@ impl Search {
                     flag_a: false,
                     flag_b: false,
                     strict: self.strict,
-                });
+                }).await;
                 if out.hit != -1 && !taken[out.hit as usize] {
                     taken[out.hit as usize] = true;
                     pending.push(out.hit);
@@ -449,7 +452,7 @@ impl Search {
                 if out.cost > length && out.sector != sector {
                     let mid = (out.cost + length) * HALF;
                     reach = mid;
-                    let end = cx.trace(&Trace { world, aux: n.aux, origin: n.pos, dir, length: mid });
+                    let end = cx.trace(&Trace { world, aux: n.aux, origin: n.pos, dir, length: mid }).await;
                     let travelled = (n.cost - n.to_goal) + mid;
                     let child = self.add_node(i > 0, end.point, end.aux, sector, disc, travelled, node);
                     if child != -1 {
@@ -477,7 +480,7 @@ impl Search {
     ///
     /// The node's `limit` is the number of nodes made; none made closes the chain with the link of the
     /// disc's sector. Gives whether the search should step again: no goal node and an open node left.
-    pub fn step<C: Cut>(&mut self, cx: &mut C, discs: &[Disc], world: u32, finishing: bool) -> bool {
+    pub async fn step<C: Cut>(&mut self, cx: &mut C, discs: &[Disc], world: u32, finishing: bool) -> bool {
         if self.open.open.is_empty() {
             return false;
         }
@@ -487,13 +490,13 @@ impl Search {
         self.open.open.truncate(last);
         self.open.sift_down(&self.nodes.nodes, 0);
         if best != -1 {
-            self.take(cx, discs, world, finishing, best);
+            self.take(cx, discs, world, finishing, best).await;
         }
         self.goal_node == -1 && !self.open.open.is_empty()
     }
 
     /// The body of [`Search::step`] for a node taken off the open list.
-    fn take<C: Cut>(&mut self, cx: &mut C, discs: &[Disc], world: u32, finishing: bool, best: i16) {
+    async fn take<C: Cut>(&mut self, cx: &mut C, discs: &[Disc], world: u32, finishing: bool, best: i16) {
         let n = self.nodes.nodes[best as usize];
         let out = cx.sweep(&Sweep {
             world,
@@ -508,14 +511,14 @@ impl Search {
             flag_a: n.parent == -1,
             flag_b: true,
             strict: self.strict,
-        });
+        }).await;
         let mut hit = out.hit;
         let created: i16;
         if out.word8 != 0xffff {
             if n.disc == -1 {
                 created = 0;
             } else {
-                created = self.expand(cx, discs, world, best, n.disc);
+                created = self.expand(cx, discs, world, best, n.disc).await;
                 hit = n.disc;
             }
         } else if hit == -1 {
@@ -562,7 +565,7 @@ impl Search {
                     self.best_cost = n.to_goal;
                     self.best_node = best;
                 }
-                created = self.expand(cx, discs, world, best, hit);
+                created = self.expand(cx, discs, world, best, hit).await;
             }
         }
         self.nodes.nodes[best as usize].limit = created;
@@ -583,7 +586,7 @@ impl Search {
     ///   `to_goal` (and becomes the goal node, answering whether that made one) when the request's
     ///   `limit` is above 0 and above the node's `to_goal`, or when the node's disc has a radius above
     ///   the node's `to_goal` and the goal is farther than half that radius inside it; otherwise no.
-    pub fn run<C: Cut>(&mut self, cx: &mut C, discs: &mut [Disc], r: &Run) -> bool {
+    pub async fn run<C: Cut>(&mut self, cx: &mut C, discs: &mut [Disc], r: &Run) -> bool {
         self.start(
             discs,
             &Start {
@@ -597,7 +600,7 @@ impl Search {
                 strict: r.strict,
             },
         );
-        while self.step(cx, discs, r.world, r.finishing) {}
+        while self.step(cx, discs, r.world, r.finishing).await {}
         if self.goal_node != -1 {
             self.found = true;
             return true;
@@ -639,11 +642,11 @@ mod tests {
     struct Free;
 
     impl Cut for Free {
-        fn sweep(&mut self, call: &Sweep<'_>) -> SweepOut {
+        async fn sweep(&mut self, call: &Sweep<'_>) -> SweepOut {
             SweepOut { tag: call.to, ..SweepOut::miss(call.reach) }
         }
 
-        fn trace(&mut self, call: &Trace) -> TraceOut {
+        async fn trace(&mut self, call: &Trace) -> TraceOut {
             TraceOut {
                 point: [
                     call.origin[0] + call.dir[0] * call.length,
@@ -737,7 +740,7 @@ mod tests {
         let mut discs = [Disc { x: 10.0, y: 0.0, radius: 1.0, sector: 3, ..Disc::default() }];
         let mut s = Search::default();
         s.start(&mut discs, &Start { margin: 0.0, ..start([20.0, 0.0]) });
-        let made = s.expand(&mut Free, &discs, 0, 0, 0);
+        let made = crate::path::block_on(s.expand(&mut Free, &discs, 0, 0, 0));
         assert_eq!(made, 2);
         assert_eq!(s.nodes.nodes.len(), 3);
         let (a, b) = (s.nodes.nodes[1], s.nodes.nodes[2]);
@@ -762,7 +765,7 @@ mod tests {
             strict: 0,
             bsp: 0,
         };
-        assert!(s.run(&mut Free, &mut discs, &run));
+        assert!(crate::path::block_on(s.run(&mut Free, &mut discs, &run)));
         assert!(s.found);
         let goal = s.nodes.nodes[s.goal_node as usize];
         assert_eq!((goal.pos, goal.parent, goal.aux), ([10.0, 0.0], 0, 7));
@@ -773,17 +776,17 @@ mod tests {
     #[test]
     fn an_empty_open_list_stops_the_steps() {
         let mut s = Search::default();
-        assert!(!s.step(&mut Free, &[], 0, false));
+        assert!(!crate::path::block_on(s.step(&mut Free, &[], 0, false)));
     }
 
     #[test]
     fn with_no_goal_and_no_best_node_the_search_fails() {
         struct Blocked;
         impl Cut for Blocked {
-            fn sweep(&mut self, call: &Sweep<'_>) -> SweepOut {
+            async fn sweep(&mut self, call: &Sweep<'_>) -> SweepOut {
                 SweepOut { cost: 1.0, tag: 0, ..SweepOut::miss(call.reach) }
             }
-            fn trace(&mut self, call: &Trace) -> TraceOut {
+            async fn trace(&mut self, call: &Trace) -> TraceOut {
                 TraceOut { point: call.origin, aux: 0 }
             }
         }
@@ -802,7 +805,7 @@ mod tests {
             strict: 0,
             bsp: 0,
         };
-        assert!(!s.run(&mut Blocked, &mut discs, &run));
+        assert!(!crate::path::block_on(s.run(&mut Blocked, &mut discs, &run)));
         assert!(!s.found);
         assert!(s.nodes.nodes[0].closed);
     }

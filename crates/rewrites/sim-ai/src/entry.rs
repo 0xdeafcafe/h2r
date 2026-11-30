@@ -59,28 +59,21 @@ pub enum Slot {
 /// A block of words the callee reads and writes through a pointer: the host
 /// puts the block in guest scratch, passes its address in `at`, runs the
 /// callee and reads the block back into `words`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Mem {
     pub at: Slot,
-    /// The block; only the first `len` words are the callee's.
-    pub words: [u32; 48],
-    pub len: u8,
+    /// The callee's words.
+    pub words: Vec<u32>,
 }
 
 impl Mem {
     /// A block of `words`, passed in `at`.
     pub fn new(at: Slot, words: &[u32]) -> Self {
-        let mut w = [0u32; 48];
-        w[..words.len()].copy_from_slice(words);
-        Self { at, words: w, len: words.len() as u8 }
+        Self { at, words: words.to_vec() }
     }
     /// A block of floats, passed in `at`.
     pub fn floats(at: Slot, v: &[f32]) -> Self {
-        let mut w = [0u32; 48];
-        for (d, s) in w.iter_mut().zip(v) {
-            *d = s.to_bits();
-        }
-        Self { at, words: w, len: v.len() as u8 }
+        Self { at, words: v.iter().map(|f| f.to_bits()).collect() }
     }
     /// The first `N` words as floats.
     pub fn to_floats<const N: usize>(&self) -> [f32; N] {
@@ -88,16 +81,19 @@ impl Mem {
     }
 }
 
+/// The most stack words one call passes (`26ccb0` takes fourteen).
+pub const STACK_WORDS: usize = 16;
+
 /// The most pointer arguments one call passes (`11ea30` takes four, in `ecx`, `edx`, `esi`, `edi`).
 pub const MEMS: usize = 4;
 
 /// The arguments of one call as the guest passes them.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Args {
     /// `eax`, `ecx`, `edx`, `ebx`, `esi`, `edi`, `ebp`.
     pub regs: [u32; 7],
     /// Stack arguments, lowest first.
-    pub stack: [u32; 8],
+    pub stack: [u32; STACK_WORDS],
     /// Pointer arguments, with the words each points at (in and out): at most [`MEMS`].
     pub mem: [Option<Mem>; MEMS],
     /// `xmm0`, as bits: the float a callee takes in the SSE unit.
@@ -106,7 +102,7 @@ pub struct Args {
 
 impl Args {
     pub const fn none() -> Self {
-        Self { regs: [0; 7], stack: [0; 8], mem: [None; MEMS], xmm0: 0 }
+        Self { regs: [0; 7], stack: [0; STACK_WORDS], mem: [const { None }; MEMS], xmm0: 0 }
     }
     pub fn reg(&self, r: Reg) -> u32 {
         self.regs[r as usize]

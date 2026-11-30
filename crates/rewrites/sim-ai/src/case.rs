@@ -22,12 +22,31 @@ pub struct Fixture {
     pub tags: AiTags,
     /// The engine's mode word (`[0x4e6948]+8`), which both sides read: 1 is the campaign.
     pub engine_mode: u32,
+    /// Blocks of the guest's memory both sides start from: bytes at a guest address, written after the stores are laid
+    /// out. The path request's state, its pathfinding element and its answer block are the guest's own data, so a
+    /// case for them seeds them here (at [`RAW_BASE`] and up, or over the image's globals).
+    pub raw: Vec<(u32, Vec<u8>)>,
+    /// Ranges of `raw` that `Cmp::Raw` leaves out: words retail leaves as the stack held them.
+    pub raw_masks: Vec<(u32, u32)>,
 }
+
+/// Where a case's own guest blocks start: above the stores the harness lays out, in memory it adds to the image's.
+pub const RAW_BASE: u32 = 0x0460_0000;
+/// How much memory the harness adds for [`RAW_BASE`] and up.
+pub const RAW_BYTES: u32 = 0x0020_0000;
 
 impl Fixture {
     /// An empty store, no objects, the stream at seed 1.
     pub fn new() -> Self {
-        Self { ai: Ai::new(), objects: Objects::default(), rng: Rng::new(1), tags: AiTags::default(), engine_mode: 1 }
+        Self {
+            ai: Ai::new(),
+            objects: Objects::default(),
+            rng: Rng::new(1),
+            tags: AiTags::default(),
+            engine_mode: 1,
+            raw: Vec::new(),
+            raw_masks: Vec::new(),
+        }
     }
 }
 
@@ -44,6 +63,8 @@ pub enum Cmp {
     Ret,
     /// Every pointer block the call passes, as the callee left it.
     Mem,
+    /// Every block of `Fixture::raw`, as the call left the guest's memory, but for `Fixture::raw_masks`.
+    Raw,
     /// The shared random stream: how many draws, and where it ends.
     Rng,
     Objects,

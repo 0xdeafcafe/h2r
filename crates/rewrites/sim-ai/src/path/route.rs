@@ -122,6 +122,8 @@ pub struct Request {
     pub env: u32,
     /// `+0x140b8`, `+0x140bc`: the actor's movement flags.
     pub movement: [u32; 2],
+    /// The guest address of `+0x140b8`, which `2c0d60` takes by pointer (0 when the request is not in guest memory).
+    pub movement_at: u32,
     pub scratch: Option<Scratch>,
 }
 
@@ -134,6 +136,8 @@ pub struct Actor {
     pub word_86: i16,
     /// `+0x290`: a vector `2c0d60` gets.
     pub vector_290: [f32; 3],
+    /// The guest address of `+0x290`, which `2c0d60` takes by pointer in `ecx`.
+    pub vector_at: u32,
 }
 
 /// The globals the movement flags read: `[0x46eedc]`'s words at `+4` and `+8`, `[0x46f348]`,
@@ -202,8 +206,9 @@ pub struct BuildDiscs<'a> {
     pub handle: u32,
     /// Word 2: the movement flags built from the actor and the request.
     pub flags: u32,
-    /// Word 3: the request's movement words.
+    /// Word 3: the request's movement words, and where they are in guest memory (the pointer).
     pub movement: [u32; 2],
+    pub movement_at: u32,
     /// Word 4: the set the search uses (header zeroed).
     pub discs: &'a mut DiscSet,
     /// Word 5: the set the report uses (header zeroed).
@@ -218,20 +223,23 @@ pub struct BuildDiscs<'a> {
     pub args: [u32; 2],
     /// `ecx`: the actor's vector, or none.
     pub actor: Option<[f32; 3]>,
+    /// Where `actor`'s vector is in guest memory.
+    pub actor_at: u32,
 }
 
 /// The calls `2c41b0` makes outside the island besides [`Cut`]'s.
+#[allow(async_fn_in_trait)]
 pub trait RouteCut: Cut {
     /// `2104b0` (`eax` a sector, `edi` a vector out, stack: a point): the point moved into the sector,
     /// or none.
-    fn project(&mut self, sector: i16, from: [f32; 3]) -> Option<[f32; 3]>;
+    async fn project(&mut self, sector: i16, from: [f32; 3]) -> Option<[f32; 3]>;
     /// `210690` (`eax` a sector, `ecx` the vector, `ebx` the output; `dst` is what the output held):
     /// the vector in the sector's frame.
-    fn transform(&mut self, sector: i16, src: [f32; 3], dst: [f32; 3]) -> [f32; 3];
+    async fn transform(&mut self, sector: i16, src: [f32; 3], dst: [f32; 3]) -> [f32; 3];
     /// `2c0d60`.
-    fn build_discs(&mut self, call: &mut BuildDiscs<'_>);
+    async fn build_discs(&mut self, call: &mut BuildDiscs<'_>);
     /// `2c1fb0` (`esi` the set, stack: the margin).
-    fn refine(&mut self, discs: &mut DiscSet, margin: f32);
+    async fn refine(&mut self, discs: &mut DiscSet, margin: f32);
 }
 
 /// The movement flags `2c0d60` gets: 0 without an actor, 1 when its `+0x26c` is set, else 3, or the
@@ -317,7 +325,7 @@ struct Plan<'a> {
 /// the discs of the sector the search ended in are copied to the report set, and the new legs are swept
 /// against it, shortened by `0.25` on the last waypoint of the last segment when `keep` is set, until
 /// one crosses a disc.
-pub fn plan<C: RouteCut>(
+pub async fn plan<C: RouteCut>(
     cx: &mut C,
     ctx: &Context,
     req: &mut Request,
@@ -325,12 +333,12 @@ pub fn plan<C: RouteCut>(
     route: &mut Route,
 ) -> bool {
     let mut scratch = req.scratch.take();
-    let result = plan_with(cx, ctx, req, segments, route, &mut scratch);
+    let result = plan_with(cx, ctx, req, segments, route, &mut scratch).await;
     req.scratch = scratch;
     result
 }
 
-fn plan_with<C: RouteCut>(
+async fn plan_with<C: RouteCut>(
     cx: &mut C,
     ctx: &Context,
     req: &Request,
@@ -378,7 +386,7 @@ fn plan_with<C: RouteCut>(
             }
             _ => (DiscSet::default(), Search::with_limits(ctx.limits.search)),
         };
-        let flow = leg(cx, &p, i, route, &mut walk, &mut discs, &mut search);
+        let flow = leg(cx, &p, i, route, &mut walk, &mut discs, &mut search).await;
         if let Some(s) = scratch.as_mut() {
             if segments[i].flags == -1 {
                 s.slots[i] = Slot { discs, search };
@@ -401,7 +409,7 @@ fn stored_difference(x: &X87, a: f32, b: f32) -> f32 {
 }
 
 /// One pass of `2c41b0`'s loop, for segment `i`.
-fn leg<C: RouteCut>(
+async fn leg<C: RouteCut>(
     cx: &mut C,
     p: &Plan<'_>,
     i: usize,
@@ -430,13 +438,14 @@ fn leg<C: RouteCut>(
         let sector = seg.sector;
         let mut aim = [seg.point[0] - cursor[0], seg.point[1] - cursor[1], seg.point[2] - cursor[2]];
         fp::normalise3(&mut aim);
-        let point = cx.project(sector, cursor).unwrap_or(cursor);
+        let point = cx.project(sector, cursor).await.unwrap_or(cursor);
         discs.clear();
         report.clear();
         cx.build_discs(&mut BuildDiscs {
             handle: ctx.handle,
             flags: p.flags,
             movement: req.movement,
+            movement_at: req.movement_at,
             discs: &mut *discs,
             report: &mut report,
             point,
@@ -444,16 +453,18 @@ fn leg<C: RouteCut>(
             aim,
             args: req.args,
             actor: ctx.actor.map(|a| a.vector_290),
-        });
+            actor_at: ctx.actor.map_or(0, |a| a.vector_at),
+        })
+        .await;
         for set in [&mut *discs, &mut report] {
             for d in set.items.iter_mut() {
-                let moved = cx.transform(sector, [d.x, d.y, 0.0], [d.x, d.y, 0.0]);
+                let moved = cx.transform(sector, [d.x, d.y, 0.0], [d.x, d.y, 0.0]).await;
                 d.x = moved[0];
                 d.y = moved[1];
             }
         }
         if let Some(extra) = req.extra {
-            let moved = cx.transform(sector, extra.centre, [0.0; 3]);
+            let moved = cx.transform(sector, extra.centre, [0.0; 3]).await;
             if discs.items.len() != ctx.limits.discs {
                 discs.items.push(Disc {
                     flags: 1,
@@ -466,7 +477,7 @@ fn leg<C: RouteCut>(
                 discs.counted_a += 1;
             }
         }
-        cx.refine(discs, p.clearance);
+        cx.refine(discs, p.clearance).await;
     }
 
     if seg.flags != -1 || discs.items.is_empty() {
@@ -489,13 +500,13 @@ fn leg<C: RouteCut>(
             strict,
             bsp: ctx.bsp,
         };
-        let mut found = search.run(cx, &mut discs.items, &run(0, from, from_tag));
+        let mut found = search.run(cx, &mut discs.items, &run(0, from, from_tag)).await;
         if !found {
             if !ctx.by_link {
                 if !(discs.counted_a > 0) {
                     return fail(route, discs, last);
                 }
-                found = search.run(cx, &mut discs.items, &run(1, from, from_tag));
+                found = search.run(cx, &mut discs.items, &run(1, from, from_tag)).await;
             } else {
                 let result = search.nodes.result;
                 let linked = discs.counted_b > 0 && result != -1;
@@ -514,7 +525,7 @@ fn leg<C: RouteCut>(
                     from = p.segments[i - 1].point;
                     from_tag = p.segments[i - 1].tag;
                 }
-                found = search.run(cx, &mut discs.items, &run(1, from, from_tag));
+                found = search.run(cx, &mut discs.items, &run(1, from, from_tag)).await;
             }
             if !found {
                 return fail(route, discs, last);
@@ -568,7 +579,7 @@ fn leg<C: RouteCut>(
     walk.tag = tag;
 
     if seg.flags == -1 && route.blocker == Some(u32::MAX) {
-        report_blocker(cx, p, route, discs, &mut report, link, finishing, walk.before);
+        report_blocker(cx, p, route, discs, &mut report, link, finishing, walk.before).await;
     }
     walk.before = route.waypoints.len();
     Flow::Next
@@ -592,7 +603,7 @@ fn fail(route: &mut Route, discs: &DiscSet, last: bool) -> Flow {
 /// `49de` to `4cc5`: copies the discs of the sector the search ended in to `report` (when it ended
 /// in one), then sweeps each new leg (from waypoint `before` on) against `report`; the first disc
 /// a leg crosses gives the route's blocker and code.
-fn report_blocker<C: RouteCut>(
+async fn report_blocker<C: RouteCut>(
     cx: &mut C,
     p: &Plan<'_>,
     route: &mut Route,
@@ -619,9 +630,9 @@ fn report_blocker<C: RouteCut>(
             }
         }
     }
-    let x = fp::x87();
     let mut j = before;
     while j < route.waypoints.len() {
+        let x = fp::x87();
         let w = route.waypoints[j];
         if w.flags == -1 {
             let (c, c_tag) = if j == 0 {
@@ -657,7 +668,8 @@ fn report_blocker<C: RouteCut>(
                     flag_a: true,
                     flag_b: false,
                     strict: 0,
-                });
+                })
+                .await;
                 if out.hit >= 0 && (out.hit as usize) < report.items.len() {
                     let d = report.items[out.hit as usize];
                     route.blocker = Some(d.tag);
@@ -684,11 +696,11 @@ mod tests {
     }
 
     impl Cut for World {
-        fn sweep(&mut self, call: &Sweep<'_>) -> SweepOut {
+        async fn sweep(&mut self, call: &Sweep<'_>) -> SweepOut {
             SweepOut { tag: call.to, ..SweepOut::miss(call.reach) }
         }
 
-        fn trace(&mut self, call: &Trace) -> TraceOut {
+        async fn trace(&mut self, call: &Trace) -> TraceOut {
             TraceOut {
                 point: [
                     call.origin[0] + call.dir[0] * call.length,
@@ -700,19 +712,19 @@ mod tests {
     }
 
     impl RouteCut for World {
-        fn project(&mut self, _sector: i16, _from: [f32; 3]) -> Option<[f32; 3]> {
+        async fn project(&mut self, _sector: i16, _from: [f32; 3]) -> Option<[f32; 3]> {
             None
         }
 
-        fn transform(&mut self, _sector: i16, src: [f32; 3], _dst: [f32; 3]) -> [f32; 3] {
+        async fn transform(&mut self, _sector: i16, src: [f32; 3], _dst: [f32; 3]) -> [f32; 3] {
             src
         }
 
-        fn build_discs(&mut self, call: &mut BuildDiscs<'_>) {
+        async fn build_discs(&mut self, call: &mut BuildDiscs<'_>) {
             call.discs.items = self.discs.clone();
         }
 
-        fn refine(&mut self, _discs: &mut DiscSet, _margin: f32) {}
+        async fn refine(&mut self, _discs: &mut DiscSet, _margin: f32) {}
     }
 
     fn ctx() -> Context {
@@ -766,7 +778,7 @@ mod tests {
     fn no_segments_is_a_route() {
         let mut req = Request::default();
         let mut r = route();
-        assert!(plan(&mut World::default(), &ctx(), &mut req, &[], &mut r));
+        assert!(crate::path::block_on(plan(&mut World::default(), &ctx(), &mut req, &[], &mut r)));
         assert!(r.waypoints.is_empty());
     }
 
@@ -780,7 +792,7 @@ mod tests {
             Waypoint { flags: 0, tag: 4, point: [1.0, 2.0, 3.0], ..Waypoint::default() },
             planned(5, [9.0, 0.0, 0.0]),
         ];
-        assert!(plan(&mut World::default(), &c, &mut req, &segments, &mut r));
+        assert!(crate::path::block_on(plan(&mut World::default(), &c, &mut req, &segments, &mut r)));
         assert_eq!(r.waypoints, vec![segments[0]]);
         assert!(!r.keep);
     }
@@ -790,7 +802,7 @@ mod tests {
         let mut req = Request::default();
         let mut r = route();
         let segments = [planned(5, [9.0, 0.0, 0.0])];
-        assert!(plan(&mut World::default(), &ctx(), &mut req, &segments, &mut r));
+        assert!(crate::path::block_on(plan(&mut World::default(), &ctx(), &mut req, &segments, &mut r)));
         assert_eq!(r.waypoints, segments.to_vec());
     }
 
@@ -802,7 +814,7 @@ mod tests {
             World { discs: vec![Disc { x: 100.0, y: 100.0, radius: 1.0, sector: 8, ..Disc::default() }] };
         let mut r = route();
         let segments = [planned(5, [10.0, 0.0, 2.0])];
-        assert!(plan(&mut world, &ctx(), &mut req, &segments, &mut r));
+        assert!(crate::path::block_on(plan(&mut world, &ctx(), &mut req, &segments, &mut r)));
         assert_eq!(
             r.waypoints,
             vec![Waypoint { flags: -1, kind: 0, tag: 5, extra: -1, point: [10.0, 0.0, 2.0], sector: 3 }]
@@ -816,30 +828,30 @@ mod tests {
     fn the_blocker_is_the_first_disc_a_new_leg_crosses() {
         struct Crossing(World);
         impl Cut for Crossing {
-            fn sweep(&mut self, call: &Sweep<'_>) -> SweepOut {
+            async fn sweep(&mut self, call: &Sweep<'_>) -> SweepOut {
                 if call.flag_a && call.to == u32::MAX && !call.discs.is_empty() {
                     SweepOut { hit: 0, ..SweepOut::miss(call.reach) }
                 } else {
-                    self.0.sweep(call)
+                    self.0.sweep(call).await
                 }
             }
-            fn trace(&mut self, call: &Trace) -> TraceOut {
-                self.0.trace(call)
+            async fn trace(&mut self, call: &Trace) -> TraceOut {
+                self.0.trace(call).await
             }
         }
         impl RouteCut for Crossing {
-            fn project(&mut self, s: i16, f: [f32; 3]) -> Option<[f32; 3]> {
-                self.0.project(s, f)
+            async fn project(&mut self, s: i16, f: [f32; 3]) -> Option<[f32; 3]> {
+                self.0.project(s, f).await
             }
-            fn transform(&mut self, s: i16, a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
-                self.0.transform(s, a, b)
+            async fn transform(&mut self, s: i16, a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+                self.0.transform(s, a, b).await
             }
-            fn build_discs(&mut self, call: &mut BuildDiscs<'_>) {
-                self.0.build_discs(call);
+            async fn build_discs(&mut self, call: &mut BuildDiscs<'_>) {
+                self.0.build_discs(call).await;
                 call.report.items = vec![Disc { flags: 0x20, tag: 77, ..Disc::default() }];
             }
-            fn refine(&mut self, d: &mut DiscSet, m: f32) {
-                self.0.refine(d, m);
+            async fn refine(&mut self, d: &mut DiscSet, m: f32) {
+                self.0.refine(d, m).await;
             }
         }
         let mut req = Request { clearance: 1.0, ..Request::default() };
@@ -847,7 +859,7 @@ mod tests {
             Crossing(World { discs: vec![Disc { x: 100.0, y: 100.0, radius: 1.0, ..Disc::default() }] });
         let mut r = Route { blocker: Some(0), ..route() };
         let segments = [planned(5, [10.0, 0.0, 2.0])];
-        assert!(plan(&mut world, &ctx(), &mut req, &segments, &mut r));
+        assert!(crate::path::block_on(plan(&mut world, &ctx(), &mut req, &segments, &mut r)));
         assert_eq!((r.blocker, r.code), (Some(77), 1));
     }
 }

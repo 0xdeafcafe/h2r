@@ -377,6 +377,14 @@ impl X87 {
         self.settle(F80::INDEFINITE)
     }
 
+    /// `fpatan`: `atan2(y, x)` (`y` is `st(1)`, `x` is `st(0)`) in the model's extended
+    /// result, its exceptions raised.
+    pub fn patan(&self, y: St, x: St) -> St {
+        let (v, f) = x87::patan(y.wide(), x.wide());
+        self.raise(f);
+        self.settle(v)
+    }
+
     /// `fchs`.
     pub fn neg(&self, a: St) -> St {
         match a.0 {
