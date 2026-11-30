@@ -447,8 +447,12 @@ to try first, by turning angles or by path length) and `find_corner` (`2c3030`: 
 round, by walking links, hints and the ring of links at a vertex). They read the graph through `path/net.rs` (`Net`, a
 borrowed view of the pathfinding element) and leave the island through `Gate` (`1fa6b0`) and `SmoothCut` (`322bd8`
 `2104b0`, `26ccb0` with its found flag, `26c4e0`); the 4 waypoints, the 20 units of reach and the 50 links around a
-vertex are `SmoothLimits`. Not ported yet: the head `270930` `270d90` `26f3f0` `270400`; the one `replaces_guest`
-entry is `270930`, installed when they are.
+vertex are `SmoothLimits`. The head is `path/head.rs`: `270930` (`f270930`), `270d90`, `26f3f0` and `270400`, which only `270930`
+reaches. `path/region.rs` binds `Gate`, `Cut`, `RouteCut` and `SmoothCut` to the `x::path` wrappers
+(`1fa6b0`, `26ccb0`, `26c590`, `26c4e0`, `2104b0`, `210690`, `2c0d60`, `2c1fb0`, `272700`, `270240`, `26d100`;
+`322bd8` is `fp::acos`) and reads the pathfinding element, path state and actor from guest memory. The one
+`replaces_guest` entry is `270930` (`AI_PATH_REQUEST`); the other three leave the lift with it. The request's
+cache (`state+0x50`) is a named gap.
 
 ### Lane 4: aim, fire, dialogue
 

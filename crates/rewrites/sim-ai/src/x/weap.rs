@@ -15,5 +15,5 @@ pub async fn f101a10(cx: &mut AiCx<'_>, weapon: impl Word, v: f32) {
 pub async fn f1018b0(cx: &mut AiCx<'_>, weapon: impl Word, value: &mut u16) {
     let mut mem = [Some(Mem::new(Slot::Stack(1), &[u32::from(*value)])), None];
     call_mem(cx, 0x1018b0, &[], &[weapon.word()], &mut mem).await;
-    *value = mem[0].expect("the block comes back").words[0] as u16;
+    *value = mem[0].as_ref().expect("the block comes back").words[0] as u16;
 }

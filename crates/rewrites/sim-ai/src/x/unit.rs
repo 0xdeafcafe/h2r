@@ -33,7 +33,7 @@ pub async fn f10e9f0(cx: &mut AiCx<'_>, unit: u32, level: f32, scale: f32, count
 pub async fn f118e80(cx: &mut AiCx<'_>, unit: Handle) -> [f32; 3] {
     let mut mem = [Some(Mem::new(Slot::Reg(Reg::Esi), &[0; 3])), None];
     call_mem(cx, 0x118e80, &[(Reg::Eax, unit.raw())], &[], &mut mem).await;
-    mem[0].expect("the block comes back").to_floats::<3>()
+    mem[0].as_ref().expect("the block comes back").to_floats::<3>()
 }
 
 /// `c6de0` (`eax` a unit, `ecx` a pointer to the `0x7c`-byte control packet): applies the packet
@@ -95,7 +95,7 @@ pub async fn f110ab0(cx: &mut AiCx<'_>, unit: u32) -> bool {
 pub async fn fe6900(cx: &mut AiCx<'_>, unit: u32, block: &mut [u32; 8]) -> bool {
     let mut mem = [Some(Mem::new(Slot::Reg(Reg::Edi), &*block)), None];
     let r = call_mem(cx, 0xe6900, &[(Reg::Eax, unit)], &[], &mut mem).await;
-    block.copy_from_slice(&mem[0].expect("the block comes back").words[..8]);
+    block.copy_from_slice(&mem[0].as_ref().expect("the block comes back").words[..8]);
     r.eax as u8 != 0
 }
 
@@ -122,5 +122,5 @@ pub fn f10f8f0(cx: &mut AiCx, object: u32) -> u32 {
 pub async fn f118e10(cx: &mut AiCx<'_>, unit: u32) -> [f32; 3] {
     let mut mem = [Some(Mem::new(Slot::Reg(Reg::Esi), &[0; 3])), None];
     call_mem(cx, 0x118e10, &[(Reg::Eax, unit)], &[], &mut mem).await;
-    mem[0].expect("the block comes back").to_floats::<3>()
+    mem[0].as_ref().expect("the block comes back").to_floats::<3>()
 }

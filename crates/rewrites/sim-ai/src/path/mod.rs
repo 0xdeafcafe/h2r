@@ -2,8 +2,23 @@
 
 pub mod block;
 pub mod build;
+pub mod gm;
+pub mod head;
 pub mod net;
 pub mod refs;
+pub mod region;
 pub mod route;
 pub mod search;
 pub mod smooth;
+
+/// Drives a future that never suspends: a test's mock answers every call at once.
+#[cfg(test)]
+pub(crate) fn block_on<T>(f: impl std::future::Future<Output = T>) -> T {
+    let mut f = std::pin::pin!(f);
+    let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+    loop {
+        if let std::task::Poll::Ready(v) = f.as_mut().poll(&mut cx) {
+            return v;
+        }
+    }
+}

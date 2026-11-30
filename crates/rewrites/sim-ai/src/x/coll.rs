@@ -22,7 +22,7 @@ pub async fn f11bed0(cx: &mut AiCx<'_>, point: [f32; 3]) -> Location {
     let bits = point.map(f32::to_bits);
     let mut mem = [Some(Mem::new(Slot::Reg(Reg::Esi), &[0; 2])), Some(Mem::new(Slot::Reg(Reg::Edx), &bits))];
     call_mem(cx, 0x11bed0, &[], &[], &mut mem).await;
-    let out = mem[0].expect("the block comes back");
+    let out = mem[0].as_ref().expect("the block comes back");
     Location { leaf: out.words[0], cluster: out.words[1] as u16 as i16, bsp: (out.words[1] >> 16) as u16 as i16 }
 }
 

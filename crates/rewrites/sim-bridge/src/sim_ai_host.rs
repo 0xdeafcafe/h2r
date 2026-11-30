@@ -38,7 +38,7 @@ impl GuestHost {
 }
 
 /// The bytes a block of `words` takes in scratch, each block on a 16-byte boundary.
-fn block_bytes(len: u8) -> u32 {
+fn block_bytes(len: u16) -> u32 {
     (u32::from(len) * 4).next_multiple_of(16)
 }
 
@@ -114,7 +114,7 @@ impl Host for GuestHost {
         Box::pin(async move {
             assert_eq!(args.regs[6], 0, "sim-ai: callout {addr:#x} needs ebp, which a guest call does not set");
             let what = format!("sim-ai callout {addr:#x}");
-            let total: u32 = args.mem.iter().flatten().map(|m| block_bytes(m.len)).sum();
+            let total: u32 = args.mem.iter().flatten().map(|m| block_bytes(m.words.len() as u16)).sum();
             let scratch = Scratch::new(&self.cx, total);
             let mut regs = args.regs;
             let mut stack = args.stack;
@@ -123,7 +123,7 @@ impl Host for GuestHost {
             for (i, m) in args.mem.iter().enumerate() {
                 let Some(m) = m else { continue };
                 at[i] = scratch.at(next);
-                next += block_bytes(m.len);
+                next += block_bytes(m.words.len() as u16);
                 match m.at {
                     Slot::Reg(r) => regs[r as usize] = at[i],
                     Slot::Stack(s) => stack[usize::from(s)] = at[i],
@@ -132,7 +132,7 @@ impl Host for GuestHost {
             self.cx.write(|mem| {
                 for (i, m) in args.mem.iter().enumerate() {
                     let Some(m) = m else { continue };
-                    let bytes: Vec<u8> = m.words[..usize::from(m.len)].iter().flat_map(|w| w.to_le_bytes()).collect();
+                    let bytes: Vec<u8> = m.words.iter().flat_map(|w| w.to_le_bytes()).collect();
                     mem.write_bytes(at[i], &bytes).unwrap_or_else(|e| panic!("{what}: scratch write: {e:?}"));
                 }
             });
@@ -153,7 +153,7 @@ impl Host for GuestHost {
             self.cx.read(|mem| {
                 for (i, m) in args.mem.iter_mut().enumerate() {
                     let Some(m) = m else { continue };
-                    let mut bytes = vec![0u8; usize::from(m.len) * 4];
+                    let mut bytes = vec![0u8; m.words.len() * 4];
                     mem.read_bytes(at[i], &mut bytes).unwrap_or_else(|e| panic!("{what}: scratch read: {e:?}"));
                     for (w, c) in m.words.iter_mut().zip(bytes.chunks_exact(4)) {
                         *w = u32::from_le_bytes([c[0], c[1], c[2], c[3]]);
