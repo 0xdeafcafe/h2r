@@ -224,3 +224,38 @@ export function createFailed(err: unknown): { kind: "tell"; text: string; then: 
   if (msg === TRANSPORT) return tell(`${TRANSPORT}.`, { kind: "list" });
   return tell(`Couldn't sign up: ${msg}.`, { kind: "confirm", selected: 0 });
 }
+
+// SIGN-IN CODE (docs/live/web/xdash/code.md, "Sign-in code"; the account
+// design's section 7 and Q3): the code level's `code` state, after a sign-up
+// (first look) or opened from the signed-in account (`Dashboard.tsx`
+// `openCodePanel`). SHOW CODE reveals the code for 30 s, COPY CODE copies its
+// digits; B on first look asks whether the code is saved, NO highlighted.
+
+/** How long COPY CODE reads COPIED after a copy, ms [by-eye] (retail has
+ * no copy). */
+export const COPIED_MS = 2000;
+
+/** The post-code question [owner's decision] (Q3; mock code-confirm). */
+export const SAVED_QUESTION = "Have you saved your sign-in code? It's how you sign in on another device.";
+
+export type CodeStep =
+  /** AskQuestion over the panel, `defaultButton` highlighted. */
+  | { kind: "ask"; text: string; defaultButton: "yes" | "no" }
+  /** Off the panel: home on first look, else back where it was opened from. */
+  | { kind: "leave" }
+  /** The panel stays, the code on it. */
+  | { kind: "stay" }
+  | { kind: "reveal" }
+  | { kind: "copy" };
+
+/** A on a button: SHOW CODE (0) reveals, COPY CODE (1) copies. */
+export const codeButton = (button: 0 | 1): CodeStep => (button === 0 ? { kind: "reveal" } : { kind: "copy" });
+
+/** B, or leaving the panel: on first look the question, NO highlighted (the
+ * retail passcode error's default, LT.xap:142); later straight off. */
+export const codeBack = (firstLook: boolean): CodeStep =>
+  firstLook ? { kind: "ask", text: SAVED_QUESTION, defaultButton: "no" } : { kind: "leave" };
+
+/** The question's answer: YES leaves (home, signed in), NO (and B, which the
+ * message turns into NO) stays on the code. */
+export const savedAnswer = (answer: "yes" | "no"): CodeStep => (answer === "yes" ? { kind: "leave" } : { kind: "stay" });

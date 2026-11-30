@@ -69,7 +69,8 @@ import XdashMenu, { type XdashMenuApi } from "./XdashMenu";
 import { rowAction, signInModel } from "./accountsModel";
 import { arriveRow, CONTINUE_ROW, EMPTY_VALUES, filled, keyboardDone, keyboardFor, recoverFailed, selectRow, shownValues, type FieldName, type FieldValues, type Step } from "./accountFlow";
 import { afterBack, confirmAnswer, createFailed, createKeyboard, createKeyboardDone, EMPTY_CREATE, type CreateField, type CreateStep, type CreateValues } from "./accountFlow";
-import { createConfirmView } from "../xdash/code";
+import { codeBack, codeButton, COPIED_MS, savedAnswer, type CodeStep } from "./accountFlow";
+import { arriveButton, createConfirmView } from "../xdash/code";
 import { recoverAccount } from "../state/recovery";
 import type { AccountRow } from "../xdash/accounts";
 import { emblemArt, packEmblem } from "../lib/art";
@@ -460,6 +461,7 @@ export default function Dashboard() {
     if (to.kind === "create") { startCreate(); return; }
     const a = identity.accounts().find((x) => x.xuid === to.xuid);
     if (a) { identity.signIn(a); navigate("/"); }
+    if (codeOpen()) return codeAct(a);
   }
 
   // Sign in with a code on the List's field list (accountFlow.ts): the
@@ -571,8 +573,8 @@ export default function Dashboard() {
     return out.kind !== "none";
   }
   /** YES: Wait, the site's sign-up, the account kept and signed in, then
-   * the sign-in code (a TellUser until the code panel's slice; the recovery
-   * setup shows once on the account screen, as the 2D sign-up's does). */
+   * SIGN-IN CODE on the same level, its first look (the code showing, the
+   * authenticator QR on the orb). A server without sign-in codes flies home. */
   async function submitCreate(gamertag: string, invite: string | undefined) {
     xdash?.wait(true);
     try {
@@ -582,9 +584,10 @@ export default function Dashboard() {
       await identity.add(account);
       adminState.reset();
       xdash?.wait(false);
-      const done = () => { inConfirm = false; createValues = EMPTY_CREATE; navigate(recovery ? "/dash/account" : "/"); };
-      if (recovery) xdash?.tell(`${account.gamertag} is yours. Your sign-in code is ${recovery.code}; keep the setup on the next screen.`, done);
-      else done();
+      inConfirm = false;
+      createValues = EMPTY_CREATE;
+      if (recovery) openCodePanel(() => navigate("/"));
+      else navigate("/");
     } catch (x) {
       xdash?.wait(false);
       runCreate(createFailed(x));
@@ -606,6 +609,66 @@ export default function Dashboard() {
   /** Studio, on the room's PC, with the remembered disc: the click lets the
    * browser grant it now, as for playing. */
   async function openEditor() {
+  // SIGN-IN CODE (accountFlow.ts, the code steps): the code level's `code`
+  // state over whatever screen opened it. The code's state (the fresh setup
+  // on first look, else read from the server; rolling, revealed for 30 s)
+  // is Recovery.tsx's. Any route change closes it.
+  const [codeOpen, setCodeOpen] = createSignal<{ leave: () => void } | null>(null);
+  const codeRec = createRecovery(() => codeOpen() !== null);
+  const [copied, setCopied] = createSignal(false);
+  let copiedTimer: ReturnType<typeof setTimeout> | undefined;
+  onCleanup(() => clearTimeout(copiedTimer));
+  createEffect(on(screen, () => setCodeOpen(null), { defer: true }));
+  /** Open SIGN-IN CODE on the code level for the signed-in account (flown
+   * to from wherever the camera is); `leave` runs when it is left (B, or YES
+   * on first look's question). Right after a sign-up, with its setup kept
+   * by `keepFreshRecovery`, it is the first look: the code shows, COPY CODE
+   * is lit, the QR is on the orb, and B asks whether the code is saved. The
+   * ACCOUNT page under SETTINGS opens it with its own `leave`. */
+  function openCodePanel(leave: () => void) {
+    setCopied(false);
+    setCodeOpen({ leave });
+    xdash?.codePanel(codeShown(), arriveButton(codeRec.isNew()));
+  }
+  const codeShown = () => {
+    const r = codeRec.rec(), phase = codeRec.phase();
+    return {
+      code: r?.code ?? null,
+      revealed: codeRec.revealed(),
+      left: r && codeRec.revealed() ? codeRec.left() : null,
+      // The authenticator setup on first look only (design.md section 7).
+      qr: r && codeRec.isNew() ? r.otpauth || null : null,
+      copied: copied(),
+      note: phase === "loading" ? "" : phase === "none" ? "NOT SET UP" : phase === "error" ? "UNAVAILABLE" : "",
+    };
+  };
+  // The panel follows the code: the seconds, the roll, the reveal running out.
+  createEffect(() => { if (codeOpen()) xdash?.codePanel(codeShown()); });
+  function runCode(step: CodeStep) {
+    switch (step.kind) {
+      case "reveal": if (!codeRec.revealed()) codeRec.toggleReveal(); return;
+      case "copy":
+        void codeRec.copyCode().then((ok) => {
+          if (!ok) { xdash?.tell("Couldn't copy the code. Show it and write it down.", () => {}); return; }
+          setCopied(true);
+          clearTimeout(copiedTimer);
+          copiedTimer = setTimeout(() => setCopied(false), COPIED_MS);
+        });
+        return;
+      case "ask": xdash?.ask(step.text, step.defaultButton, (a) => runCode(savedAnswer(a))); return;
+      case "leave": { const o = codeOpen(); setCodeOpen(null); o?.leave(); return; }
+      case "stay": return;
+    }
+  }
+  /** Input on SIGN-IN CODE: left and right between SHOW CODE and COPY CODE, A presses, B leaves (or asks). */
+  function codeAct(a: Action): boolean {
+    const input = a === "left" || a === "right" || a === "select" || a === "back" ? a : null;
+    if (!input || !xdash) return false;
+    const out = xdash.code(input);
+    if (out.kind === "answer") runCode(codeButton(out.button));
+    else if (out.kind === "back") runCode(codeBack(codeRec.isNew()));
+    return out.kind !== "none";
+  }
     const r = disc();
     if (r && !(await grant(r).catch(() => false))) return;
     location.assign(STUDIO_PAGE);
@@ -647,6 +710,7 @@ export default function Dashboard() {
     else if (s === "session") go("/dash/live", "back");
     else if (s === "signup" || s === "server") go("/dash/settings", "back");
     else if (s === "teams") go(`/dash/${menuHome("teams")}`, "back");
+    if (codeOpen()) { codeAct("back"); return; }
     else go("/", "back");
   }
 
@@ -667,6 +731,7 @@ export default function Dashboard() {
         else if (id === "signin") navigate("/dash/signin");
         else if (id === "signup" && !identity.me()) createFromHome();
         else go(`/dash/${id}`, "deeper");
+    if (codeOpen()) { codeAct("select"); return; }
         break;
       }
       case "recovery":
@@ -706,6 +771,7 @@ export default function Dashboard() {
         else if (a === "pageUp") setSel(Math.max(0, sel() - 6));
         else if (a === "select" || a === "right") select();
         else if (a === "back" || a === "left") back();
+    if (codeOpen()) return codeAct(a);
         else return false;
         return true;
       default: {

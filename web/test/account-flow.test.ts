@@ -2,6 +2,8 @@ import { describe, expect, test } from "bun:test";
 import {
   afterBack, arriveRow, confirmAnswer, CONTINUE_ROW, createFailed, createKeyboard, createKeyboardDone, EMPTY_CREATE, continueStep, EMPTY_VALUES, FIELD_KEYBOARD, filled, keyboardDone, recoverFailed, selectRow, shownValues,
 } from "../src/dash/accountFlow";
+import { codeBack, codeButton, savedAnswer, SAVED_QUESTION } from "../src/dash/accountFlow";
+import { createMessage } from "../src/xdash/message";
 import { SignUpError } from "../src/state/account";
 import { RecoverError, recoverMessage } from "../src/state/recovery";
 
@@ -125,5 +127,46 @@ describe("create account", () => {
     expect(at(new SignUpError("forbidden", "invite already used"))!.then).toEqual({ kind: "keyboard", field: "invite" });
     expect(at(new Error("Live credentials require HTTPS or loopback"))).toEqual({ kind: "tell", text: "Live credentials require HTTPS or loopback.", then: { kind: "list" } });
     expect(at(new TypeError("Failed to fetch"))).toEqual({ kind: "tell", text: "Couldn't sign up: Failed to fetch.", then: { kind: "confirm", selected: 0 } });
+  });
+});
+
+describe("SIGN-IN CODE: the post-code question", () => {
+  // The message's words are painted on canvases: a stand-in, as only the
+  // highlight and the answers matter here (xdash-message.test.ts's).
+  const ctx: object = new Proxy({}, { get: (_t, k) => (k === "measureText" ? () => ({ width: 10, actualBoundingBoxAscent: 5, actualBoundingBoxDescent: 1 }) : () => ctx), set: () => true });
+  (globalThis as { document?: unknown }).document ??= { createElement: () => ({ width: 1, height: 1, getContext: () => ctx, style: {} }) };
+  // The flow's steps run against the real message overlay (message.ts).
+  const ask = () => {
+    const step = codeBack(true);
+    expect(step).toEqual({ kind: "ask", text: SAVED_QUESTION, defaultButton: "no" });
+    const m = createMessage();
+    if (step.kind === "ask") m.ask(step.text, step.defaultButton, 0);
+    return m;
+  };
+  const answer = (r: { answer: string | null }) => savedAnswer(r.answer === "yes" ? "yes" : "no");
+
+  test("B on first look opens AskQuestion with the saved-code words and NO selected", () => {
+    const m = ask();
+    expect(m.kind).toBe("ask");
+    expect(m.text).toBe("Have you saved your sign-in code? It's how you sign in on another device.");
+    expect(m.selected).toBe("no");
+  });
+
+  test("A on NO stays on the code, and so does B", () => {
+    expect(answer(ask().act("select", 1))).toEqual({ kind: "stay" });
+    expect(answer(ask().act("back", 1))).toEqual({ kind: "stay" });
+  });
+
+  test("YES leaves", () => {
+    const m = ask();
+    expect(m.act("left", 1).answer).toBeNull();
+    expect(m.selected).toBe("yes");
+    expect(answer(m.act("select", 2))).toEqual({ kind: "leave" });
+  });
+
+  test("B later (not first look) leaves without asking; SHOW reveals, COPY copies", () => {
+    expect(codeBack(false)).toEqual({ kind: "leave" });
+    expect(codeButton(0)).toEqual({ kind: "reveal" });
+    expect(codeButton(1)).toEqual({ kind: "copy" });
   });
 });

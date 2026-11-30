@@ -1,8 +1,8 @@
-# The 3D dashboard's code level: create account
+# The 3D dashboard's code level: create account and the sign-in code
 
-Status: Partly built. CREATE ACCOUNT? (the `confirm` state) and the create path; the SIGN-IN CODE state is a TellUser until its slice.
-Code: `web/src/xdash/code.ts` (`createCodeScreen`, `codeViewpoint`, `confirmPlane`, `createConfirmView`), `confirm.ts` (`createConfirmPanel`), `confirmLayout.ts`, `createOrb.ts`; the flow `web/src/dash/accountFlow.ts` (the create path), run by `Dashboard.tsx` through `XdashMenu.tsx`. Tests: `web/test/xdash-code.test.ts`, `web/test/account-flow.test.ts`.
-Switch: none (the harness takes `xdash.html?screen=code&state=confirm&values=<gamertag>&row=0|1`).
+Status: Built. CREATE ACCOUNT? (the `confirm` state), the create path, SIGN-IN CODE (the `code` state) with its first look, QR and post-code question; the ACCOUNT list under SETTINGS that opens it later is the ACCOUNT page's.
+Code: `web/src/xdash/code.ts` (`createCodeScreen`, `codeViewpoint`, `confirmPlane`, `createConfirmView`, `signInCodeView`, `codeValue`), `confirm.ts` (`createConfirmPanel`), `confirmLayout.ts`, `createOrb.ts` (`QR`, `paintQr`); the flow `web/src/dash/accountFlow.ts` (the create path, the code steps), run by `Dashboard.tsx` (`openCodePanel`) through `XdashMenu.tsx`; the QR encoder `web/src/lib/qr.ts`. Tests: `web/test/xdash-code.test.ts`, `web/test/account-flow.test.ts`.
+Switch: none (the harness takes `xdash.html?screen=code&state=confirm&values=<gamertag>&row=0|1`, and `&state=code&values=<code>,<seconds>&hidden=1&row=0|1&qr=<text>|1`).
 
 The code level is where a new account is confirmed, and later where its
 sign-in code shows. Retail makes accounts in the online dashboard, which
@@ -28,6 +28,8 @@ world on that plane.
 | YES and NO | slim bars with square ends, 4.7 : 1; lit GameHilite_01 with a HilightedType word, unlit FlatSurfaces with NavType (`UpdatePanelMenu`); words 0.64 of the bar | capture; data |
 | Hint tab | a FlatSurfaces slab whose upper-left side follows the frame's stepped end; its fill ramps from 21,57,13 to 56,108,30; three Body lines that follow the highlight (`UpdateRootMeta`) | capture; data for the behaviour |
 | Heading `?` | a grid glyph (`text.ts`) 0.56 of a cap wide, in the face's stroke | capture |
+| SIGN-IN CODE | the same panel, its words changed in place: heading SIGN-IN CODE, plate CODE, the value bar `123 456  17s` or the mask `*** ***` (an asterisk a digit, as the passcode level's asterisk line), SHOW CODE and COPY CODE, the hint following the highlight (`signInCodeView`) | data for the mask and the behaviour; our words |
+| QR | the otpauth URI (`lib/qr.ts`, error correction L), dark 8,20,4 on a light 214,232,190 square with the 4-module quiet zone, 1.3 glass radii across, at the harness sphere's centre facing the main menu's eye, drawn after the orb's shells (`createOrb.ts` `QR`) | by eye (no retail QR; it must scan) |
 
 Every number is in `confirmLayout.ts` and `code.ts` with its source. The
 line weight is one chamfer, 1.3 units (0.052 of the plate).
@@ -41,18 +43,19 @@ flowchart LR
   kb -- invite only, or no answer --> inv[ENTER INVITE CODE]
   kb -- open server --> confirm[code level: CREATE ACCOUNT?]
   inv --> confirm
-  confirm -- YES, Wait, signUp --> code[TellUser with the code, then the account screen]
+  confirm -- YES, Wait, signUp --> code[SIGN-IN CODE, first look]
   confirm -- NO or B, fly --> kb
 ```
 
 `accountFlow.ts` holds the path as pure steps. `Dashboard.tsx` runs them
 with `XdashMenuApi`'s `keyboard`, `confirm`, `code`, `toList`, `wait` and
 `tell`, and `state/account.ts` `signUp`. NO and B fly back to the List,
-then reopen the gamertag keyboard with its text wholly selected. The
-server's facts (`GET /v1/server`) say whether an invite is needed; with no
+then reopen the gamertag keyboard with its text wholly selected.
+
+The server's facts (`GET /v1/server`) say whether an invite is needed; with no
 answer the invite keyboard opens. On success the account is kept and
-signed in, the recovery setup is kept for the account screen, and a
-TellUser shows the code.
+signed in and the same level turns to SIGN-IN CODE, its first look (no
+flight). A server that answers no sign-in code setup flies home.
 
 Every refusal is a TellUser with the error sound; OK returns to:
 
@@ -68,12 +71,56 @@ Every refusal is a TellUser with the error sound; OK returns to:
 The pointer has a button over YES and NO; hover moves the highlight (by
 eye: retail has no pointer).
 
+## Sign-in code
+
+```mermaid
+flowchart LR
+  signup[CREATE ACCOUNT? YES, signed up] --> first[SIGN-IN CODE, first look]
+  account[ACCOUNT under SETTINGS: SIGN-IN CODE] -- openCodePanel --> later[SIGN-IN CODE, masked]
+  first -- B --> ask[AskQuestion: saved your code? NO lit]
+  ask -- NO, or B --> first
+  ask -- YES --> home[home, signed in]
+  later -- B --> back[where it was opened from]
+```
+
+`Dashboard.tsx` `openCodePanel(leave)` opens the state for the signed-in
+account over whatever screen is up, flying to the code level, and runs
+`leave` when it is left. The code's state is `Recovery.tsx`
+`createRecovery`'s: the setup a sign-up keeps with `keepFreshRecovery` is
+the first look, else the code is read from the server; it rolls every
+period, re-read at most every 2 s, and a reveal lasts 30 s
+(`REVEAL_MS`), ending when the tab hides or the panel closes.
+
+| | First look (after sign-up) | Later (`openCodePanel` from ACCOUNT) |
+|---|---|---|
+| The code | shown with its seconds left, for 30 s | `*** ***` until SHOW CODE |
+| Lit on arrival | COPY CODE (mock `code-ours`) | SHOW CODE |
+| The orb | the otpauth URI's QR on its disc | the orb |
+| B | AskQuestion "Have you saved your sign-in code? It's how you sign in on another device.", NO lit; YES runs `leave` (home), NO or B keeps the code | `leave` |
+
+Left and right move between the buttons. A on SHOW CODE reveals the code;
+A on COPY CODE writes its six digits (no dash) to the clipboard and the
+button reads COPIED for 2 s (`COPIED_MS`); a refused clipboard tells
+"Couldn't copy the code. Show it and write it down." Any route change
+closes the state. The pointer has a button over each of the two, and
+screen readers hear the code as digits, or "hidden", not the seconds.
+
+The ACCOUNT list under SETTINGS (SIGN-IN CODE, AUTHENTICATOR SETUP, NEW
+CODE, SIGNED IN, SWITCH ACCOUNT, SIGN OUT) belongs to the ACCOUNT page;
+its SIGN-IN CODE row calls `openCodePanel` with its own `leave`.
+
 ## Rules and limits
 
 - The stills, the edge match against the capture and the browser run
-  against the mock are in [the create note](../notes/2026-11-30-create-confirm.md).
+  against the mock are in [the create note](../notes/2026-11-30-create-confirm.md);
+  SIGN-IN CODE's stills, the QR read back and its run against the mock in
+  [the sign-in code note](../notes/2026-11-30-sign-in-code.md).
 - The panel is fitted on the 4:3 capture; at other window shapes it
   stretches as the rest of the world does.
 - The value's Body words are the data face, narrower than the capture's.
 - The orb's shells sit about 14 px right of the capture's at 1280 x 960.
-- The SIGN-IN CODE state and the post-code question are the next slice.
+- The QR's size and colours, the seconds after the code, COPIED and the
+  SHOW CODE hint are by eye: retail shows no code. The QR covers the orb's
+  core while it shows.
+- AUTHENTICATOR SETUP's secret in the hint tab is not built; the first
+  look's QR is the setup.

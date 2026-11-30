@@ -1,7 +1,10 @@
 // The code level and its confirm panel (docs/live/web/xdash/code.md).
 import { describe, expect, test } from "bun:test";
 import * as THREE from "three";
-import { CAPTURE_ORB, captureNdc, codeViewpoint, confirmPlane, POD_SPHERE, PASSCODE_LEVEL } from "../src/xdash/code";
+import { arriveButton, CAPTURE_ORB, captureNdc, codeValue, codeViewpoint, confirmPlane, MASKED, POD_SPHERE, PASSCODE_LEVEL, signInCodeView } from "../src/xdash/code";
+import { qrEncode } from "../src/lib/qr";
+import { QR } from "../src/xdash/createOrb";
+import { measureData } from "../src/xdash/kit";
 import { buttonOutline, CONFIRM, CONFIRM_WORDS, PLATE_H } from "../src/xdash/confirmLayout";
 import { stillCamera } from "../src/xdash/createOrb";
 import { measure } from "../src/xdash/text";
@@ -51,5 +54,43 @@ describe("the confirm panel's layout", () => {
   test("the heading's ? is 0.56 of a cap wide, as the capture's, in the face's stroke", () => {
     expect(measure("heading", "?")).toBeCloseTo(0.56, 5);
     expect(measure("heading", "ACCOUNT?")).toBeLessThan(measure("heading", "ACCOUNTS"));
+  });
+});
+
+describe("SIGN-IN CODE", () => {
+  const code = { code: "123-456", revealed: true, left: 17, qr: null };
+
+  test("the value bar reads the code in two groups and the seconds, or the mask", () => {
+    expect(codeValue(code)).toBe("123 456  17s");
+    expect(codeValue({ ...code, left: null })).toBe("123 456");
+    expect(codeValue({ ...code, revealed: false })).toBe(MASKED);
+    expect(codeValue({ ...code, code: null, note: "NOT SET UP" })).toBe("NOT SET UP");
+  });
+
+  test("its words: SIGN-IN CODE, CODE, SHOW CODE and COPY CODE (COPIED after a copy), the hint on COPY CODE", () => {
+    const v = signInCodeView(code, 1);
+    expect([v.heading, v.label, ...v.buttons]).toEqual(["SIGN-IN CODE", "CODE", "SHOW CODE", "COPY CODE"]);
+    expect(v.hints[1]).toBe("Keep this code. It's how you sign in on another device.");
+    expect(signInCodeView({ ...code, copied: true }, 1).buttons[1]).toBe("COPIED");
+    expect(arriveButton(true)).toBe(1);
+    expect(arriveButton(false)).toBe(0);
+  });
+
+  test("the longest value fits its bar", () => {
+    // The bar's inner width at the value's cap, in caps of the data face.
+    const xs = CONFIRM.bar.map((p) => p[0]);
+    const inner = Math.max(...xs) - Math.min(...xs) - 2 * CONFIRM_WORDS.value.cap;
+    for (const s of ["123 456  30s", MASKED, "UNAVAILABLE"]) expect(measureData(s) * CONFIRM_WORDS.value.cap).toBeLessThan(inner);
+  });
+
+  test("the QR fits the disc, its modules big enough to scan", () => {
+    const uri = "otpauth://totp/h2%20live:ABCDEFGHIJKLMNO?secret=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP&issuer=h2%20live&algorithm=SHA1&digits=6&period=30";
+    const q = qrEncode(uri, "L");
+    // The square inside the disc: its side is at most root 2 radii.
+    expect(QR.side).toBeLessThanOrEqual(Math.SQRT2);
+    // A module of the capture's orb at 942 px tall (the glass's 58 of 415 px):
+    // at least 3 px.
+    const r = (CAPTURE_ORB.glass / 415) * 942;
+    expect((QR.side * r) / (q.size + 2 * QR.quiet)).toBeGreaterThan(3);
   });
 });

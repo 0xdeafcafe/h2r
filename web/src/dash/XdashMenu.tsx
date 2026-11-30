@@ -12,7 +12,8 @@
 // flows that open the keyboard (`keyboard`), and the message's dialog
 // (messageDialog.ts) for the flows' messages (`tell`). The List's field list
 // (`showFields`) takes the List's buttons: one per field and CONTINUE. The
-// code level's CREATE ACCOUNT? (`confirm`) has a button over YES and NO.
+// code level's CREATE ACCOUNT? (`confirm`) and SIGN-IN CODE (`codePanel`)
+// have a button over each of their two buttons.
 
 import * as THREE from "three";
 import { For, createEffect, createSignal, on, onCleanup, onMount, type JSX } from "solid-js";
@@ -22,8 +23,8 @@ import { createXdash, type Xdash } from "../xdash/scene";
 import { createDashSound } from "./dashSound";
 import { KEYBOARD_FIELDS, mountKeyboardInput, type KeyboardField } from "./keyboardInput";
 import { mountMessageDialog } from "./messageDialog";
-import type { MessageInput } from "../xdash/message";
-import { type CodeInput, type CodeOutcome } from "../xdash/code";
+import type { MessageButton, MessageInput } from "../xdash/message";
+import { type CodeInput, type CodeOutcome, type SignInCode } from "../xdash/code";
 import type { ConfirmView } from "../xdash/confirm";
 import { dashShown } from "../RoomDoor";
 import { takeXdash } from "./xdashReady";
@@ -55,9 +56,15 @@ export interface XdashMenuApi {
   wait(on: boolean): void;
   /** TellUser over the level with the error sound; `closed` once OK is pressed. */
   tell(text: string, closed: () => void): void;
+  /** AskQuestion over the level, `defaultButton` highlighted; `answered`
+   * hears YES or NO (B is NO). */
+  ask(text: string, defaultButton: "yes" | "no", answered: (answer: "yes" | "no") => void): void;
   /** The code level's CREATE ACCOUNT? showing `view`, flown to from the List. */
   confirm(view: ConfirmView): void;
-  /** Input on CREATE ACCOUNT?; none while the camera moves. */
+  /** The code level's SIGN-IN CODE showing `c` (flown to when the camera
+   * is elsewhere), the highlight on `selected` when it arrives. */
+  codePanel(c: SignInCode, selected?: 0 | 1): void;
+  /** Input on CREATE ACCOUNT? or SIGN-IN CODE; none while the camera moves. */
   code(input: CodeInput): CodeOutcome;
   /** To the List (flown to from wherever the camera is), the highlight on
    * `key`'s row; `arrived` once the camera has landed there. */
@@ -110,6 +117,8 @@ export default function XdashMenu(props: {
   // On the code level (CREATE ACCOUNT?): its YES and NO buttons in the List's place.
   const [onCode, setOnCode] = createSignal(false);
   const [confirmShown, setConfirmShown] = createSignal<{ label: string; current: boolean }[]>([]);
+  // SIGN-IN CODE's words for screen readers: the code as digits, or hidden.
+  const [codeSaid, setCodeSaid] = createSignal<string | null>(null);
   const confirmHits: HTMLButtonElement[] = [];
   // Called once when the camera lands from `toList`.
   let landed: (() => void) | null = null;
@@ -150,8 +159,8 @@ export default function XdashMenu(props: {
     });
     onCleanup(() => kbInput.dispose());
     // The message's dialog: OK, YES and NO for the pointer, the keys and screen readers.
-    let closed: (() => void) | null = null;
-    const answered = () => { const f = closed; closed = null; f?.(); };
+    let closed: ((answer: MessageButton) => void) | null = null;
+    const answered = (a: MessageButton) => { const f = closed; closed = null; f?.(a); };
     const dialog = mountMessageDialog({ host: overlay, x: dash, clock: () => performance.now() / 1000, cue: (c) => sound.cue(c), answered });
     onCleanup(() => dialog.dispose());
     const now = () => performance.now() / 1000;
@@ -159,11 +168,11 @@ export default function XdashMenu(props: {
     /** A shown message takes the pad's and keys' input (its dialog's buttons take theirs). */
     const toMessage = (input: string): boolean => {
       if (dash.layers.owner !== dash.message.layer) return false;
-      const i: MessageInput | null = input === "select" || input === "back" ? input : null;
+      const i: MessageInput | null = input === "select" || input === "back" || input === "left" || input === "right" ? input : null;
       if (!i) return true;
       const r = dash.message.act(i, now());
       for (const c of r.cues) sound.cue(c);
-      if (r.answer) answered();
+      if (r.answer) answered(r.answer);
       return true;
     };
     props.bind?.({
@@ -173,12 +182,19 @@ export default function XdashMenu(props: {
         showConfirmRows();
         if (dash.screen !== "code") { sound.cue("fly"); dash.goTo("code"); }
       },
+      codePanel: (c, selected) => {
+        dash.code().showCode(c, selected);
+        setOnCode(true);
+        showConfirmRows();
+        if (dash.screen !== "code") { sound.cue("fly"); dash.goTo("code"); }
+      },
       code: (input) => {
         if (toMessage(input)) return { kind: "moved" };
         const out: CodeOutcome = dash.moving || dash.screen !== "code" ? { kind: "none" } : dash.code().act(input, now());
         if (out.kind === "moved") { sound.cue("move"); showConfirmRows(); }
-        // A on NO is B [design] (CREATE ACCOUNT?'s inputs table).
-        else if (out.kind === "answer") sound.cue(out.button === 0 ? "select" : "back");
+        // A on NO is B [design] (CREATE ACCOUNT?'s inputs table); on SIGN-IN
+        // CODE either button is A.
+        else if (out.kind === "answer") sound.cue(out.button === 0 || dash.code().state === "code" ? "select" : "back");
         else if (out.kind === "back") sound.cue("back");
         return out;
       },
@@ -194,7 +210,8 @@ export default function XdashMenu(props: {
       setFields: (values, row) => { dash.accounts().setFields(values, row); showRows(); },
       showList: (key) => { dash.accounts().showList(now(), key); showRows(); },
       wait: (on) => { const l = dash.layers.get("wait")!; if (on) l.show(now()); else l.hide(now()); },
-      tell: (text, f) => { closed = f; sound.cue("error"); dash.message.tell(text, now()); },
+      tell: (text, f) => { closed = () => f(); sound.cue("error"); dash.message.tell(text, now()); },
+      ask: (text, d, f) => { closed = (a) => f(a === "yes" ? "yes" : "no"); dash.message.ask(text, d, now()); },
       press: () => { dash.press(); sound.cue("select"); },
       games: (input) => {
         const out: GamesOutcome = dash.moving || dash.screen !== "games" ? { kind: "none" } : dash.games().act(input, performance.now() / 1000);
@@ -293,7 +310,7 @@ export default function XdashMenu(props: {
 
   createEffect(on(() => props.words.join("\n"), () => { x?.setItems(props.words); x?.select(props.selected); }, { defer: true }));
   createEffect(on(() => props.selected, (i) => { if (x && i !== x.selected) sound.cue("move"); x?.select(i); }, { defer: true }));
-  createEffect(on(() => props.screen ?? "menu", (s) => { if (x && s !== x.screen) sound.cue("fly"); x?.goTo(s, props.accountsRow); showRows(); }, { defer: true }));
+  createEffect(on(() => props.screen ?? "menu", (s) => { setOnCode(false); if (x && s !== x.screen) sound.cue("fly"); x?.goTo(s, props.accountsRow); showRows(); }, { defer: true }));
   createEffect(() => { const m = props.games; if (m && x) { x.games().setModel(m); showPictures(m); } });
   createEffect(() => { const m = props.accounts; if (m && x) { x.accounts().setModel(m); showEmblems(m); showRows(); } });
   /** The List's rows on its bars now, for the page's buttons; on the field
@@ -315,11 +332,15 @@ export default function XdashMenu(props: {
     setRowsShown(rows.slice(a.top, a.top + 4).map((r, b) => ({ label: r.meta ? `${r.label}, ${r.meta}` : r.label, current: a.top + b === a.index })));
   };
   const onList = () => props.screen === "accounts" && !onCode();
-  /** CREATE ACCOUNT?'s buttons for the pointer and screen readers. */
+  /** The code level's two buttons for the pointer and screen readers, and
+   * SIGN-IN CODE's code (its digits, or hidden; not the seconds, which
+   * would be read each second). */
   const showConfirmRows = () => {
     if (!x) return;
-    const v = x.code().confirm;
+    const c = x.code(), v = c.confirm;
     setConfirmShown(v.buttons.map((b, i) => ({ label: b.charAt(0) + b.slice(1).toLowerCase(), current: v.selected === i })));
+    const said = c.state !== "code" ? null : v.value.startsWith("*") ? "Sign-in code hidden" : `Sign-in code ${v.value.replace(/\s+\d+s$/, "")}`;
+    setCodeSaid(said);
   };
   /** The pointer on YES or NO: the highlight moves to it, without a sound (by eye). */
   const pointButton = (i: 0 | 1) => { if (x && !x.moving && x.screen === "code" && x.code().point(i)) showConfirmRows(); };
@@ -441,7 +462,8 @@ export default function XdashMenu(props: {
           )}
         </For>
       </nav>
-      <nav class="dx-xdash-hits" aria-label="Create account?" style={{ display: onCode() ? undefined : "none" }}>
+      <nav class="dx-xdash-hits" aria-label={codeSaid() === null ? "Create account?" : "Sign-in code"} style={{ display: onCode() ? undefined : "none" }}>
+        <output class="dx-xdash-label" aria-live="polite">{onCode() ? codeSaid() ?? "" : ""}</output>
         <For each={confirmShown()}>
           {(r, i) => (
             <button

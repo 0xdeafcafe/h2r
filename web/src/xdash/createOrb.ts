@@ -15,6 +15,7 @@
 // main menu's orb scaled and moved on the screen would be.
 
 import * as THREE from "three";
+import { qrEncode } from "../lib/qr";
 import { falloff, MATERIALS } from "./falloff";
 import { createMainMenu, type MainMenu } from "./menu";
 import { MAIN_MENU, pose, type Viewpoint } from "./scene";
@@ -59,6 +60,46 @@ export const SHELLS: { r: number; s: [number, number, number]; at: [number, numb
 const RPM = 7.75;
 /** The clock at which the shells sit as laid out above (the sheet's stills). */
 const STILL_T = 3;
+
+/** The QR code on the orb's disc (the account design's Q2: on the pod's
+ * disc, Main_pod_backing01, flat to the camera, black modules on a light
+ * square), centred on the glass the disc fills, in the glass's radii: its side with the
+ * 4-module quiet zone 1.3 r (inside the square the glass holds, 1.41 r, and
+ * clear of the panel's header to its left) [by-eye] (no retail QR; it must scan from a phone, slice 11's note). The
+ * light square 214,232,190 and the modules 8,20,4 [by-eye] (the glass's
+ * green, dark and light enough for a phone's reader). */
+export const QR = { side: 1.3, light: [214, 232, 190], dark: [8, 20, 4], quiet: 4 } as const;
+
+const QR_TEXELS = 8;
+
+const QR_FRAG = /* glsl */ `
+  uniform sampler2D map;
+  uniform float fade;
+  varying vec2 vUv;
+  void main() { gl_FragColor = vec4(texture2D(map, vUv).rgb, fade); }
+`;
+
+/** The QR of `text` painted on a canvas, `QR_TEXELS` texels a module (so
+ * the picture's filtering keeps every module one width), quiet zone
+ * included. Error correction L: a screen shows it undamaged, and L's fewer
+ * modules are each larger (a 15-letter gamertag's URI is version 6, 41
+ * modules, against M's version 8, 49) [derived]. */
+export function paintQr(text: string): HTMLCanvasElement | null {
+  if (typeof document === "undefined") return null;
+  let q;
+  try { q = qrEncode(text, "L"); } catch { return null; }
+  const n = q.size + 2 * QR.quiet;
+  const c = document.createElement("canvas");
+  c.width = c.height = n * QR_TEXELS;
+  const g = c.getContext("2d");
+  if (!g) return null;
+  g.fillStyle = `rgb(${QR.light.join(",")})`;
+  g.scale(QR_TEXELS, QR_TEXELS);
+  g.fillRect(0, 0, n, n);
+  g.fillStyle = `rgb(${QR.dark.join(",")})`;
+  q.modules.forEach((row, y) => row.forEach((on, x) => { if (on) g.fillRect(x + QR.quiet, y + QR.quiet, 1, 1); }));
+  return c;
+}
 
 /** The main menu nodes the orb keeps [data] (layout.ts): the ball and the
  * harness sphere; the MenuCell shells (main_pod), the claws and sockets
@@ -137,6 +178,10 @@ export interface CreateOrb {
   /** Place it so its sphere lands on view point `at` of the camera `cam`
    * (still, the level's viewpoint) with a picture half-height `r` (NDC). */
   place(cam: THREE.PerspectiveCamera, at: THREE.Vector3, r: number): void;
+  /** The QR code of `text` on the disc, or none. */
+  qr(text: string | null): void;
+  /** The QR's mesh, for the pointer and the stills. */
+  readonly qrMesh: THREE.Mesh;
   advance(now: number): void;
 }
 
@@ -221,7 +266,24 @@ export function createCreateOrb(order: number): CreateOrb {
     extras.add(spin);
     return spin;
   });
+  // The QR on the disc, after the shells so nothing crosses it.
+  const qrMat = new THREE.ShaderMaterial({
+    uniforms: { map: { value: null }, fade: { value: 1 } },
+    vertexShader: CORE_VERT, fragmentShader: QR_FRAG, transparent: true, depthWrite: false, depthTest: false,
+  });
+  materials.push(qrMat);
+  // On the glass the disc fills: at the sphere's centre, facing the eye, so
+  // its picture is the glass's own size (it draws over the glass by order,
+  // not depth).
+  const qrMesh = new THREE.Mesh(new THREE.PlaneGeometry(QR.side * radius, QR.side * radius), qrMat);
+  qrMesh.name = "qr";
+  qrMesh.position.copy(centre);
+  qrMesh.quaternion.copy(main.quaternion);
+  qrMesh.renderOrder = o++;
+  qrMesh.visible = false;
+  let qrText: string | null = null;
   menu.group.add(extras);
+  menu.group.add(qrMesh);
 
   const group = new THREE.Group();
   group.name = "createOrb";
@@ -236,6 +298,19 @@ export function createCreateOrb(order: number): CreateOrb {
       const L = orbMap(a, harnessHalf, at, r, tan(main), tan(cam));
       group.matrix.copy(cam.matrixWorld).multiply(L).multiply(main.matrixWorldInverse);
       group.matrixWorldNeedsUpdate = true;
+    },
+    qrMesh,
+    qr(text) {
+      if (text === qrText) return;
+      qrText = text;
+      (qrMat.uniforms.map!.value as THREE.Texture | null)?.dispose();
+      const c = text ? paintQr(text) : null;
+      if (!c) { qrMat.uniforms.map!.value = null; qrMesh.visible = false; return; }
+      const t = new THREE.CanvasTexture(c);
+      t.anisotropy = 4;
+      t.colorSpace = THREE.NoColorSpace;
+      qrMat.uniforms.map!.value = t;
+      qrMesh.visible = true;
     },
     advance(now) {
       menu.advance(now);
