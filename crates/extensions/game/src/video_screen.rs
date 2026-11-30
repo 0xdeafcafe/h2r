@@ -206,7 +206,7 @@ pub static DISPLAY_HELP: [(&str, &str); 5] = [
 pub static GRAPHICS_HELP: [(&str, &str); 7] = [
     (
         "graphics.preset",
-        "Retail is the game as it shipped. Enhanced turns on the sharper rows. Custom shows when a row below was changed.",
+        "Retail is the game as it shipped. Enhanced sharpens it. Custom shows when a row below was changed.",
     ),
     (
         "graphics.lighting",
@@ -218,7 +218,7 @@ pub static GRAPHICS_HELP: [(&str, &str); 7] = [
     ),
     (
         "graphics.reflections",
-        "Retail mirrors the sky in the ocean. Planar mirrors the world and objects too, 1 to 3 ms more.",
+        "Retail mirrors the sky. Planar adds the world, 1 to 3 ms. Full adds shiny materials, 1 to 2.5 ms.",
     ),
     (
         "graphics.anti_aliasing",

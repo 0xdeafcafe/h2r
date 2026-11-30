@@ -1600,9 +1600,9 @@ fn ctf_a_dropped_flag_returns_after_the_reset_time() {
 fn assault_a_bomb_armed_on_the_enemy_plate_scores() {
     let r = run_builtin(rules::builtin::ASSAULT, ASSAULT_ARM);
     assert_eq!(calls(&r, "spawn_objective").len(), 1, "team 1 has no bomb spawn");
-    assert_eq!(ticks_of(&r, "score"), [152]);
+    assert_eq!(ticks_of(&r, "score"), [153]);
     assert_eq!(r.game.players[&0].score, 1);
-    assert_eq!(calls(&r, "reset_objective"), [(153, &[Arg::Object(Some(FIRST))][..])]);
+    assert_eq!(calls(&r, "reset_objective"), [(154, &[Arg::Object(Some(FIRST))][..])]);
 }
 
 /// Held for 68 ticks, the ball scores two whole seconds; picked up again

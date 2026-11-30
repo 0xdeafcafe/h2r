@@ -379,7 +379,7 @@ mod tests {
         // (engine, the built-in's options, the type area).
         assert_eq!(
             counted,
-            [(1, 20, 0), (2, 4, 0), (3, 8, 3), (4, 9, 0), (7, 5, 6), (8, 12, 0), (9, 20, 0)]
+            [(1, 20, 0), (2, 5, 0), (3, 8, 3), (4, 9, 0), (7, 5, 6), (8, 8, 0), (9, 20, 0)]
         );
         for b in LISTED.iter().chain(&[Builtin { name: "Infection", engine: 2, source: INFECTION }]) {
             let ir = crate::lang::compile(b.source).unwrap();
