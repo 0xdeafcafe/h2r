@@ -514,3 +514,5 @@ In [formats.md](formats.md#object-definitions-and-models).
 ## Shader instance setup
 
 In [formats.md](formats.md#shader-instance-setup).
+
+What we have changed on top of this map, group by group: [overlay.md](../../rewrites/overlay.md).

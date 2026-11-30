@@ -32,7 +32,7 @@ All                             ███▓░░░░░░░░░░░░
 
 ## The table
 
-Functions / KB, from `scripts/sim-attribution/overlay_table.py`. The same rows, in the same group names, key the retail map in `docs/retail/`.
+Functions / KB, from `scripts/sim-attribution/overlay_table.py`. The same rows, in the same group names, key the retail map, [engine-map](../retail/engine-map/README.md).
 
 | Group | Rust | Hooked | Lifted | Pruned | Host | Total |
 |---|---:|---:|---:|---:|---:|---:|
