@@ -420,14 +420,23 @@ pub async fn f28f290(cx: &mut AiCx<'_>, object: u32, aim: &mut [f32; 3], up: &mu
     ret.eax as u8 != 0
 }
 
-/// `26dc20` (`eax` an actor).
-pub async fn f26dc20(cx: &mut AiCx<'_>, actor: Handle) {
-    call(cx, 0x26dc20, &[(Reg::Eax, actor.raw())], &[]).await;
+/// `262890` (`eax` an actor, stack 0 a key): whether the key is one of the four six-byte entries the actor keeps at
+/// `+0x402` (and not the none key `[0x470fa0]`).
+pub async fn f262890(cx: &mut AiCx<'_>, actor: Handle, key: u32) -> bool {
+    call(cx, 0x262890, &[(Reg::Eax, actor.raw())], &[key]).await.eax as u8 != 0
 }
 
-/// `26dde0` (stack 0 an actor).
-pub async fn f26dde0(cx: &mut AiCx<'_>, actor: Handle) {
-    call(cx, 0x26dde0, &[], &[actor.raw()]).await;
+/// `26d570` (`eax` an object): the firing set made for the object, none when it cannot make one.
+pub async fn f26d570(cx: &mut AiCx<'_>, object: u32) -> u32 {
+    call(cx, 0x26d570, &[(Reg::Eax, object)], &[]).await.eax
+}
+
+/// `26d290` (`ecx` a pointer to a scenario point, `edx` a pointer to a position record, both read for their first two
+/// floats; `edi` a word; `ebx` a pointer to a word, written): whether the position is reachable from the point (`al`);
+/// the word is `edi` or the word `26c590` found. `to` and `out` are guest pointers, as the caller holds them.
+pub async fn f26d290(cx: &mut AiCx<'_>, from: [u32; 4], to: u32, word: u32, out: u32) -> bool {
+    let mut mem = [Some(Mem::new(Slot::Reg(Reg::Ecx), &from)), None];
+    call_mem(cx, 0x26d290, &[(Reg::Edx, to), (Reg::Edi, word), (Reg::Ebx, out)], &[], &mut mem).await.eax as u8 != 0
 }
 
 /// `272a00` (`ecx` an actor): the actor's style, `(byte +0x32, word +0x24)`, none without one
@@ -931,9 +940,4 @@ pub async fn f201a50(cx: &mut AiCx<'_>, handle: u32, object: u32) {
 /// `2103d0` (`edx` an object): the object leaves the vocalisations.
 pub async fn f2103d0(cx: &mut AiCx<'_>, object: u32) {
     call(cx, 0x2103d0, &[(Reg::Edx, object)], &[]).await;
-}
-
-/// `26e370` (`ebx` an object): the firing sets let go of the object.
-pub async fn f26e370(cx: &mut AiCx<'_>, object: u32) {
-    call(cx, 0x26e370, &[(Reg::Ebx, object)], &[]).await;
 }

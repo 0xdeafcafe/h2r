@@ -70,3 +70,11 @@ pub async fn f210850(cx: &mut AiCx<'_>, point: [u32; 4]) -> [f32; 3] {
     super::call_mem(cx, 0x210850, &[], &[], &mut mem).await;
     mem[0].as_ref().expect("the block comes back").to_floats::<3>()
 }
+
+/// `210a30` (`eax` and `edi` two scenario points of four words, read; the answer in `xmm0`): the squared distance
+/// between the two places; the points are compared as they are when they name the same frame (word `+0xc`).
+pub async fn f210a30(cx: &mut AiCx<'_>, a: [u32; 4], b: [u32; 4]) -> f32 {
+    use crate::entry::{Mem, Reg, Slot};
+    let mut mem = [Some(Mem::new(Slot::Reg(Reg::Eax), &a)), Some(Mem::new(Slot::Reg(Reg::Edi), &b))];
+    super::call_mem(cx, 0x210a30, &[], &[], &mut mem).await.float
+}

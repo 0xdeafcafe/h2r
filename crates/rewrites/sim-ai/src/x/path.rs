@@ -96,6 +96,15 @@ pub async fn f210690_ok(cx: &mut AiCx<'_>, sector: i16, src: [f32; 3], dst: [f32
     (ok, mem[1].as_ref().expect("the block comes back").to_floats::<3>())
 }
 
+/// `210690` as [`f210690`] with the output a guest pointer, as `26e180` holds it (`ebx` is the record's address):
+/// whether the point is in the sector's frame (`al`); the output is written whether or not.
+pub async fn f210690_to(cx: &mut AiCx<'_>, sector: i16, src: [f32; 3], dst: u32) -> bool {
+    let mut mem = [vec3(Slot::Reg(Reg::Ecx), src)];
+    call_mem(cx, 0x210690, &[(Reg::Eax, u32::from(sector as u16)), (Reg::Ebx, dst)], &[], &mut mem).await.eax as u8 != 0
+}
+
+}
+
 /// `26ccb0` (fourteen stack words: the world, a pointer to the disc set, the disc it leaves, a pointer to the
 /// origin, the aux word, the end's tag, a pointer to the direction, the margin, the reach, two flag bytes, the
 /// strict byte, the filter, a pointer to the 16-byte output): the sweep of a ray over a disc set. `al` is set

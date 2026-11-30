@@ -1,6 +1,8 @@
 //! `x::math`: maths and the CRT, typed where the callee is small enough to read whole.
 
+use super::call_mem;
 use crate::cx::AiCx;
+use crate::entry::{Mem, Reg, Slot};
 use crate::fp;
 
 /// `2b400` (`eax` a pointer to two floats, normalised in place; the length in `xmm0`): as `30bf0`
@@ -29,6 +31,37 @@ pub fn f2b400(_cx: &mut AiCx, v: &mut [f32; 3]) -> f32 {
 /// length stored as an `f32`, in the SSE unit.
 pub fn f30bf0(_cx: &mut AiCx, v: &mut [f32; 3]) -> f32 {
     fp::normalise3(v)
+}
+
+/// `11df30` (`ecx` a pointer to a direction of three floats, read; `eax` a pointer to two floats, written): the
+/// direction's heading and pitch, `fpatan` of its second and first and of its third and its length in the plane.
+pub async fn f11df30(cx: &mut AiCx<'_>, direction: [f32; 3]) -> [f32; 2] {
+    let mut mem = [Some(Mem::new(Slot::Reg(Reg::Eax), &[0; 2])), Some(Mem::floats(Slot::Reg(Reg::Ecx), &direction))];
+    call_mem(cx, 0x11df30, &[], &[], &mut mem).await;
+    mem[0].as_ref().expect("the block comes back").to_floats::<2>()
+}
+
+/// `11e000` (`eax` a segment's vector, `ecx` its origin, `edx` a point: three floats each, read; the answer in `xmm0`):
+/// the squared distance from the point to the segment from the origin along the vector.
+pub async fn f11e000(cx: &mut AiCx<'_>, vector: [f32; 3], origin: [f32; 3], point: [f32; 3]) -> f32 {
+    let mut mem = [
+        Some(Mem::floats(Slot::Reg(Reg::Eax), &vector)),
+        Some(Mem::floats(Slot::Reg(Reg::Ecx), &origin)),
+        Some(Mem::floats(Slot::Reg(Reg::Edx), &point)),
+    ];
+    call_mem(cx, 0x11e000, &[], &[], &mut mem).await.float
+}
+
+/// `11e130` (`eax` and `esi` two vectors, `ecx` and `edi` two points: three floats each, read; the answer in `xmm0`):
+/// the squared distance between the lines through the two points along the two vectors.
+pub async fn f11e130(cx: &mut AiCx<'_>, first: [f32; 3], second: [f32; 3], first_point: [f32; 3], second_point: [f32; 3]) -> f32 {
+    let mut mem = [
+        Some(Mem::floats(Slot::Reg(Reg::Eax), &first)),
+        Some(Mem::floats(Slot::Reg(Reg::Esi), &second)),
+        Some(Mem::floats(Slot::Reg(Reg::Ecx), &first_point)),
+        Some(Mem::floats(Slot::Reg(Reg::Edi), &second_point)),
+    ];
+    call_mem(cx, 0x11e130, &[], &[], &mut mem).await.float
 }
 
 /// `13da70` (`ecx` the count, `eax` the base, stack: the element size, the comparator, a context): the

@@ -164,3 +164,21 @@ pub async fn f16a040(cx: &mut AiCx<'_>, start: [f32; 3], end: [f32; 3], flags: u
 pub async fn f11c010(cx: &mut AiCx<'_>, column: i16, row: i16) -> bool {
     super::call(cx, 0x11c010, &[(Reg::Ecx, column as u32)], &[row as u32]).await.eax as u8 != 0
 }
+
+/// `14a280` (`eax` the start node 0, `ecx` the collision tree `[0x4e0340]`, `edx` a pointer to a point of three
+/// floats, read): the leaf of the structure bsp the point is in, none (`u32::MAX`) when it is in none.
+pub async fn f14a280(cx: &mut AiCx<'_>, point: [f32; 3]) -> u32 {
+    let tree = cx.mem_u32(0x004e_0340);
+    let mut mem = [vec3(Slot::Reg(Reg::Edx), point)];
+    super::call_mem(cx, 0x14a280, &[(Reg::Eax, 0), (Reg::Ecx, tree)], &[], &mut mem).await.eax
+}
+
+/// The cluster word of a leaf: the first word of the leaf's eight bytes in the table at `+0x30` of the structure
+/// bsp (`[0x4e0348]`), as `1fa7f0`'s callers read it (`26d9c0`). None is `0xffff`.
+pub fn bsp_leaf_cluster(cx: &mut AiCx<'_>, leaf: u32) -> u16 {
+    let bsp = cx.mem_u32(0x004e_0348);
+    let table = cx.mem_u32(bsp.wrapping_add(0x30));
+    let mut word = [0u8; 2];
+    cx.mem_read(table.wrapping_add(leaf.wrapping_mul(8)), &mut word);
+    u16::from_le_bytes(word)
+}

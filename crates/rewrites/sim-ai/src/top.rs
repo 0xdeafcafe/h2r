@@ -834,7 +834,7 @@ pub async fn f1c9f30(cx: &mut AiCx<'_>, object: u32) {
     }
     if mask & 0x8c3 != 0 {
         x::ai::f2103d0(cx, object).await;
-        x::ai::f26e370(cx, object).await;
+        crate::firing_positions::sets::f26e370(cx, object);
     }
     if !(kind == 5 && cx.obj(object).field(foreign::OBJECT_B2) & 2 == 0) {
         let mut it = ActorIter::new(false);

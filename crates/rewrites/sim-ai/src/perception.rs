@@ -71,6 +71,7 @@ pub const PORTS: &[Port] = &[
     (0x25dac0, "perception::f25dac0"),
     (0x25dd20, "perception::f25dd20"),
     (0x25dd30, "perception::f25dd30"),
+    (0x25dd50, "perception::f25dd50"),
     (0x25b120, "perception::f25b120"),
     (0x25b440, "perception::f25b440"),
     (0x25a380, "perception::f25a380"),
@@ -2851,4 +2852,231 @@ mod sense {
             Ret::eax(u32::from(r))
         })
     }
+}
+
+/// `[0x45dbc0]`: `1.0`.
+const ONE: f32 = 1.0;
+
+/// `25dd50` (stack 0 an actor, stack 1 a pointer to the view of `0x69c` bytes, stack 2 a count, stack 3 a pointer to
+/// `count` candidate records of `0x78` bytes, written): scores each live candidate (byte `+0x4c`) for the actor in the
+/// float at `+0x54`, and may retire it (clear `+0x4c`) when the view's byte `+0x14` is clear.
+///
+/// A candidate is a firing position: `+0` a pointer to it (its flags word is `+0xe` there), `+4` its reference, `+0xc`
+/// its place and `+0x1c` its direction, `+0x4d` a byte set when the position is taken for good, `+0x5a` a byte. In
+/// the order retail runs them, for each live candidate:
+/// - when `262890` says the reference is one of the actor's own, `+0x4d` is set (and the candidate retired unless
+///   `+0x14`);
+/// - with the view's `+0x51` set, a candidate within `r + 2.5` of the actor's reference place (`+0x3a0`, `r` the float
+///   at `+0x39c`) is inside the actor's own space: the squared distance to the segment (`+0x370` along `+0x388 -
+///   +0x370`, `11e000`) is under `[+0x36c]` squared (taken, `+0x4d`), or scores up to `20` by how far outside it is;
+///   then when the actor's reach (`+0x394`, `+0x398`) allows, a segment test of the position of the actor
+///   (`+0x238`) against the direction (`11e000`, `11e130`) may take it too;
+/// - the view's list of discs (count `+0x70`, `16` bytes each from `+0x74`: a radius and a place) adds up to `10` for the
+///   nearest disc's closeness;
+///
+/// then a flags pass (`+0x698`: `4` for a position whose flags hold the mask at `+0x69a`; `+0x5a` with no target:
+/// `4`), a facing pass against the unit's place and the object at the actor's target (when `+0x5b`: a weight `+0x60`
+/// scaled by how nearly the direction faces the object), and a flat `10` for the candidate whose reference is the
+/// view's (`+0x694`, when `+0x692`).
+pub async fn f25dd50(cx: &mut AiCx<'_>, actor: Handle, view: u32, count: i16, entries: u32) {
+    const ENTRY: usize = 0x78;
+    const SCORE: usize = 0x54;
+    let n = usize::try_from(count).unwrap_or(0);
+    let mut e = vec![0u8; n * ENTRY];
+    if n > 0 {
+        cx.mem_read(entries, &mut e);
+    }
+    let mut s = vec![0u8; 0x69c];
+    cx.mem_read(view, &mut s);
+    let a: Vec<u8> = cx.actor(actor).bytes.to_vec();
+    let af = |o: usize| rdf(&a, o);
+    let (target, unit) = (rd32(&a, 0x26c), rd32(&a, 0x18));
+    let origin = [af(0x370), af(0x374), af(0x378)];
+    let at = [af(0x238), af(0x23c), af(0x240)];
+    let dir = [af(0x388) - af(0x370), af(0x38c) - af(0x374), af(0x390) - af(0x378)];
+    let add = |e: &mut [u8], b: usize, v: f32| {
+        let score = rdf(e, b + SCORE);
+        wrf(e, b + SCORE, score + v);
+    };
+
+    for i in 0..n {
+        let b = i * ENTRY;
+        if e[b + 0x4c] == 0 {
+            continue;
+        }
+        if x::ai::f262890(cx, actor, rd32(&e, b + 4)).await {
+            e[b + 0x4d] = 1;
+            if s[0x14] == 0 {
+                e[b + 0x4c] = 0;
+                continue;
+            }
+        }
+        let pos = [rdf(&e, b + 0xc), rdf(&e, b + 0x10), rdf(&e, b + 0x14)];
+        if s[0x51] != 0 {
+            let reach = af(0x39c) + 2.5;
+            let (dz, dy, dx) = (pos[2] - af(0x3a8), pos[1] - af(0x3a4), pos[0] - af(0x3a0));
+            let near = (dz * dz + dy * dy) + dx * dx;
+            if reach * reach > near {
+                let d2 = if f25dd50_segment(dir) {
+                    x::math::f11e000(cx, dir, origin, pos).await
+                } else {
+                    f25dd50_apart(origin, pos)
+                };
+                let ra = af(0x36c);
+                let more = if ra * ra > d2 {
+                    e[b + 0x4d] = 1;
+                    if s[0x14] == 0 {
+                        e[b + 0x4c] = 0;
+                        continue;
+                    }
+                    0.0
+                } else if (ra + 2.5) * (ra + 2.5) > d2 {
+                    f25dd50_outside(d2, ra)
+                } else {
+                    20.0
+                };
+                add(&mut e, b, more);
+            }
+            let top = af(0x39c) + 3.0;
+            if top * top > af(0x398) && af(0x394) > af(0x36c) {
+                let ra = af(0x36c);
+                if x::math::f11e000(cx, dir, origin, at).await > ra * ra {
+                    let v = [rdf(&e, b + 0x1c) * 3.0, rdf(&e, b + 0x20) * 3.0, rdf(&e, b + 0x24) * 3.0];
+                    if (v[2] * v[2] + v[1] * v[1]) + v[0] * v[0] > 1e-4f32 {
+                        let apart = x::math::f11e130(cx, dir, v, origin, at).await;
+                        if ra * ra > apart {
+                            e[b + 0x4d] = 1;
+                            if s[0x14] == 0 {
+                                e[b + 0x4c] = 0;
+                                continue;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        let discs = rd32(&s, 0x70) as i32;
+        if discs > 0 {
+            let mut best = ONE;
+            for j in 0..discs {
+                let o = 0x74 + 16 * usize::from(j as i16 as u16);
+                let radius = rdf(&s, o);
+                let mut v = f32::MAX;
+                if radius > 0.0 {
+                    let (dx, dy, dz) = (rdf(&s, o + 4) - pos[0], rdf(&s, o + 8) - pos[1], rdf(&s, o + 12) - pos[2]);
+                    v = ((dz * dz + dy * dy) + dx * dx) / (radius * radius);
+                }
+                if best > v {
+                    best = v;
+                }
+            }
+            let more = if ONE > best { f25dd50_closeness(best) } else { 10.0 };
+            add(&mut e, b, more);
+        }
+    }
+
+    for i in 0..n {
+        let b = i * ENTRY;
+        if e[b + 0x4c] == 0 {
+            continue;
+        }
+        if s[0x698] != 0 {
+            let mut word = [0u8; 2];
+            cx.mem_read(rd32(&e, b).wrapping_add(0xe), &mut word);
+            let flags = i16::from_le_bytes(word);
+            let mask = rd16(&s, 0x69a) as i16;
+            if mask & flags == flags {
+                add(&mut e, b, 4.0);
+            }
+        }
+        if e[b + 0x5a] != 0 && target == NONE {
+            add(&mut e, b, 4.0);
+        }
+    }
+
+    if s[0x5b] != 0 && n > 0 {
+        let object = if target == NONE { unit } else { target };
+        let upos = x::obj::fb9dd0(cx, unit).await;
+        let o = |off: u32| l2::body_f32(cx, object, off);
+        let facing = [o(0x70), o(0x74), o(0x78)];
+        let speed = [o(0x88), o(0x8c), o(0x90)];
+        for i in 0..n {
+            let b = i * ENTRY;
+            if e[b + 0x4c] == 0 {
+                continue;
+            }
+            let (dx, dy, dz) = (rdf(&e, b + 0xc) - upos[0], rdf(&e, b + 0x10) - upos[1], rdf(&e, b + 0x14) - upos[2]);
+            let d2 = (dx * dx + dz * dz) + dy * dy;
+            if 1e-4f32 > d2.abs() || !(900.0 > d2) {
+                continue;
+            }
+            let c = f25dd50_cosine([dx, dy, dz], facing, d2);
+            let still = (speed[0] * speed[0] + speed[1] * speed[1]) + speed[2] * speed[2];
+            if (s[0x5c] != 0 || still > 6.25) && 64.0 > d2 && f32::from_bits(0x3f35_04f3) > c {
+                e[b + 0x4d] = 1;
+                if s[0x14] == 0 {
+                    e[b + 0x4c] = 0;
+                    continue;
+                }
+            }
+            let mut w = rdf(&s, 0x60);
+            w = if w > 0.0 { w * 0.5 } else { 5.0 };
+            if 0.0 > c {
+                w -= (w * c) * -1.0;
+            } else if c > f32::from_bits(0x3f5d_b3d7) {
+                w = ((c - f32::from_bits(0x3f5d_b3d7)) * f32::from_bits(0x40ee_d9ea) + ONE) * w;
+            }
+            add(&mut e, b, w);
+        }
+    }
+
+    if s[0x692] != 0 {
+        for i in 0..n {
+            let b = i * ENTRY;
+            if rd32(&e, b + 4) == rd32(&s, 0x694) && e[b + 0x4c] != 0 {
+                add(&mut e, b, 10.0);
+            }
+        }
+    }
+    if n > 0 {
+        cx.mem_write(entries, &e);
+    }
+}
+
+/// `25dd50`: whether the segment's vector is longer than nothing: `sqrt(z*z + y*y + x*x)` on the x87 is above zero.
+fn f25dd50_segment(v: [f32; 3]) -> bool {
+    let x = fp::x87();
+    let l = |f: f32| fp::ld(&x, f);
+    let root = x.sqrt(x.add(x.add(x.mul(l(v[2]), l(v[2])), x.mul(l(v[1]), l(v[1]))), x.mul(l(v[0]), l(v[0]))));
+    fp::above(&x, root, l(0.0))
+}
+
+/// `25dd50`: the squared distance between two places on the x87, `dz*dz + dy*dy + dx*dx` of `a - b`, stored as a float.
+fn f25dd50_apart(a: [f32; 3], b: [f32; 3]) -> f32 {
+    let x = fp::x87();
+    let l = |f: f32| fp::ld(&x, f);
+    let (dx, dy, dz) = (x.sub(l(a[0]), l(b[0])), x.sub(l(a[1]), l(b[1])), x.sub(l(a[2]), l(b[2])));
+    f32::from_bits(x.store32(x.add(x.add(x.mul(dz, dz), x.mul(dy, dy)), x.mul(dx, dx))))
+}
+
+/// `25dd50`: `(sqrt(d2) - r) * 8` on the x87, stored as a float.
+fn f25dd50_outside(d2: f32, r: f32) -> f32 {
+    let x = fp::x87();
+    let l = |f: f32| fp::ld(&x, f);
+    f32::from_bits(x.store32(x.mul(x.sub(x.sqrt(l(d2)), l(r)), l(8.0))))
+}
+
+/// `25dd50`: `sqrt(best) * 10` on the x87, stored as a float.
+fn f25dd50_closeness(best: f32) -> f32 {
+    let x = fp::x87();
+    let l = |f: f32| fp::ld(&x, f);
+    f32::from_bits(x.store32(x.mul(x.sqrt(l(best)), l(10.0))))
+}
+
+/// `25dd50`: `(dz*f.z + dy*f.y + dx*f.x) / sqrt(d2)` on the x87, stored as a float.
+fn f25dd50_cosine(d: [f32; 3], f: [f32; 3], d2: f32) -> f32 {
+    let x = fp::x87();
+    let l = |v: f32| fp::ld(&x, v);
+    let dot = x.add(x.add(x.mul(l(d[2]), l(f[2])), x.mul(l(d[1]), l(f[1]))), x.mul(l(d[0]), l(f[0])));
+    f32::from_bits(x.store32(x.div(dot, x.sqrt(l(d2)))))
 }
