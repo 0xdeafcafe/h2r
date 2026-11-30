@@ -426,13 +426,14 @@ impl Rig {
         let theirs = fixture.arena();
         if !same_pages(&ours, &theirs) {
             return Err(RigError::PlanMismatch(format!(
-                "this plan maps {} arena pages ({:#x} bytes), the fixture {} ({:#x} bytes); first difference {}; {}",
+                "this plan maps {} arena pages ({:#x} bytes), the fixture {} ({:#x} bytes); first difference {}; {}; {}",
                 ours.len(),
                 ours.iter().map(|m| m.len).sum::<u32>(),
                 theirs.len(),
                 theirs.iter().map(|m| m.len).sum::<u32>(),
                 first_difference(&ours, &theirs),
-                feature_diff(&plan, &fixture.header.build.switches)
+                feature_diff(&plan, &fixture.header.build.switches),
+                allocs_near(&plan, &ours, &theirs)
             )));
         }
         // The fixture's mappings win where they overlap a mapping the plan
@@ -699,4 +700,18 @@ fn feature_diff(plan: &hooks::Plan, key: &str) -> String {
     let only_ours: Vec<_> = ours.difference(&theirs).collect();
     let only_theirs: Vec<_> = theirs.difference(&ours).collect();
     format!("features only in this plan {only_ours:?}, only in the fixture's {only_theirs:?}")
+}
+
+/// This plan's allocations from the first differing mapping on, for
+/// telling which feature's size or order moved the arena.
+fn allocs_near(plan: &hooks::Plan, a: &[Mapping], b: &[Mapping]) -> String {
+    let i = a.iter().zip(b).position(|(x, y)| (x.virtual_start, x.len) != (y.virtual_start, y.len)).unwrap_or(0);
+    let from = a.get(i).map_or(0, |m| m.virtual_start);
+    let mut near: Vec<_> = plan.allocs.iter().filter(|x| x.addr >= from.saturating_sub(0x2000)).collect();
+    near.sort_by_key(|x| x.addr);
+    let shown: Vec<String> = near.iter().take(12).map(|x| format!("{}@{:#x}+{:#x}", x.feature, x.addr, x.len)).collect();
+    let maps = |v: &[Mapping]| -> String {
+        v.iter().skip(i.saturating_sub(2)).take(10).map(|m| format!("{:#x}+{:#x}", m.virtual_start, m.len)).collect::<Vec<_>>().join(" ")
+    };
+    format!("this plan's allocations from there [{}]; mappings here [{}], fixture [{}]", shown.join(", "), maps(a), maps(b))
 }

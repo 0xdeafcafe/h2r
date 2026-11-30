@@ -694,6 +694,11 @@ fn registry_over(
     } else {
         Ok(crate::telemetry::TelemetryConfig::default())
     };
+    // Boot always prepares a map catalogue (the retail list when the menu's
+    // is unread), and `map-select` installs only over one.
+    if case.host_parts {
+        crate::map_select::prepare(crate::map_select::Catalogue::default());
+    }
     let core = register_core_film(
         &mut features,
         CoreInputs {
