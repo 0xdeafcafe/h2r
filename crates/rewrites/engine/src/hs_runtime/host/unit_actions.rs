@@ -296,3 +296,74 @@ fn record_seat_event(m: &mut dyn GuestMemory, unit: u32) -> Result<(), MemFault>
     }
 }
 
+/// `0x000ea8e0(unit: eax, immediate)`: take the unit out of the seat it
+/// occupies. A unit without a parent (`+0x14`) or a seat (`+0x1fc`) answers
+/// nothing. A vehicle (type byte `+0xaa` of 1) leaves at once; anything
+/// else first takes its exit animation ([`exit_animation`], with the flags
+/// `0x0400000c` when immediate and `0x0800001e` when not). The parent is
+/// told ([`seat_request`], `0xd12b0`), the body notes the parent (`+0x250`)
+/// and the tick (`+0x254`) and drops the seat (`+0x1fc` to `-1`), and the
+/// rest of the teardown — the detach bookkeeping `0xb9a90`/`0xb9b90`, the
+/// animation bits `0xcdeb0`/`0xe8720`/`0xee460` and the calls `0xcc810`,
+/// `0xe0070`, `0xbd020`, `0x1bba70`, `0x1bbcc0`, `0xdb670`, `0xd1000` —
+/// runs as named gaps.
+fn exit_seat(m: &mut dyn GuestMemory, unit: u32, immediate: bool) -> Result<(), MemFault> {
+    let body = object_body(m, unit)?;
+    let vehicle = m.u8(body.wrapping_add(0xaa))? == 1;
+    let parent = m.u32(body.wrapping_add(0x14))?;
+    let seat = i32::from(m.u16(body.wrapping_add(0x1fc))? as i16);
+    if parent == u32::MAX || seat == -1 {
+        return Ok(());
+    }
+    let mut animation = u32::MAX;
+    let mut flags = u32::MAX;
+    if !vehicle {
+        animation = exit_animation(m, unit, false, true)?;
+        flags = if immediate { 0x0400_000c } else { 0x0800_001e };
+    }
+    seat_request(m, 0x17, parent, seat, 0, 0)?;
+    let tick = m.u32(m.u32(GAME_TIME)?.wrapping_add(8))?;
+    m.set_u32(body.wrapping_add(0x250), parent)?;
+    m.set_u32(body.wrapping_add(0x254), tick)?;
+    m.set_u16(body.wrapping_add(0x1fc), 0xffff)?;
+    logging::gap!((), "seat exit: the detach bookkeeping 0xb9a90 (unit {unit:#x}, tick {tick:#x}) is not ported: no lifted fallback");
+    logging::gap!((), "seat exit: the detach bookkeeping 0xb9b90 (unit {unit:#x}) is not ported: no lifted fallback");
+    let body = object_body(m, unit)?;
+    let attached = m.u32(body.wrapping_add(4))?;
+    if attached & 1 != 0 {
+        m.set_u32(body.wrapping_add(4), attached & !1)?;
+        if root_present(m, unit)? {
+            logging::gap!((), "seat exit: the detach touch 0xbef30 (unit {unit:#x}, 0, 1, 0, 0) is not ported: no lifted fallback");
+        }
+        logging::gap!((), "seat exit: the prediction record 0xb8b70 (unit {unit:#x}) is not ported: no lifted fallback");
+    }
+    let effect = m.u32(body.wrapping_add(0xd4))?;
+    if effect != u32::MAX {
+        object_leaves::effect_flag(m, effect, 0x800)?;
+    }
+    if !vehicle {
+        let marker = logging::gap!(u32::MAX, "seat exit: the exit lookup 0xcbd50 (unit {unit:#x}, byte {:#x} of the body) is not ported: no lifted fallback; it answers none", i32::from(m.u8(body.wrapping_add(0x212))? as i8));
+        if marker == u32::MAX {
+            let slot = logging::gap!(0u8, "seat exit: the animation byte 0xcdeb0 (unit {unit:#x}, state {animation:#x}) is not ported: no lifted fallback; it answers zero");
+            m.set_u8(body.wrapping_add(0x216), slot)?;
+            logging::gap!((), "seat exit: the animation state touch 0xe8720 (unit {unit:#x}, state {animation:#x}) is not ported: no lifted fallback");
+        }
+        logging::gap!((), "seat exit: the animation flags 0xee460 (unit {unit:#x}, state {animation:#x}, flags {flags:#x}) are not ported: no lifted fallback");
+    }
+    logging::gap!((), "seat exit: the parent call 0xcc810 (parent {parent:#x}) is not ported: no lifted fallback");
+    if !vehicle && m.u8(body.wrapping_add(0xaa))? == 0 {
+        logging::gap!((), "seat exit: the biped call 0xe0070 (unit {unit:#x}, parent {parent:#x}) is not ported: no lifted fallback");
+    }
+    logging::gap!((), "seat exit: the object call 0xbd020 (unit {unit:#x}) is not ported: no lifted fallback");
+    let actor = m.u32(body.wrapping_add(0x12c))?;
+    if actor != u32::MAX {
+        logging::gap!((), "seat exit: the seat call 0x1bba70 (parent {parent:#x}, seat {seat:#x}) is not ported: no lifted fallback");
+    }
+    let seat_record = m.u32(body.wrapping_add(0x13c))?;
+    if seat_record != u32::MAX {
+        logging::gap!((), "seat exit: the seat call 0x1bbcc0 (parent {parent:#x}, record {seat_record:#x}, seat {seat:#x}) is not ported: no lifted fallback");
+    }
+    logging::gap!((), "seat exit: the unit call 0xdb670 (unit {unit:#x}, parent {parent:#x}) is not ported: no lifted fallback");
+    logging::gap!((), "seat exit: the unit call 0xd1000 (unit {unit:#x}) is not ported: no lifted fallback");
+}
+
