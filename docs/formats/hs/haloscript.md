@@ -22,7 +22,7 @@ and cache contents, not an execution trace.
 
 Sources are the local executable and disc, inspected using this repository's
 `h2 disasm` and bounded cache reader. The starting anchors and source-use policy
-are [engine-map.md](../../retail/engine-map.md) and [map-format.md](../map/map-format.md).
+are [engine-map.md](../../retail/engine-map/README.md) and [map-format.md](../map/map-format.md).
 The prior scenario schema supplied the initial `+0x1a8/+0x1b0` leads. The engine
 map supplied the HS address window, pools and stride leads. No outside HS
 layouts, opcode lists, implementation bodies, or XML were fetched, translated,

@@ -111,7 +111,7 @@ Preallocation entries are two guest words at `00408c57`; the adapter validates
 them without starting USB. Both init entry addresses above reach that same ABI.
 
 The direct call to `XInputGetState` is at `0x00124c34`, inside the controller
-input routine at `0x00124c00` (see the input phase in [engine-map.md](../../retail/engine-map.md)).
+input routine at `0x00124c00` (see the input phase in [engine-map.md](../../retail/engine-map/README.md)).
 
 `004098c5` is the consuming XGetDeviceChanges function. With Chg=0, write two
 zero masks and return false. Otherwise compute:

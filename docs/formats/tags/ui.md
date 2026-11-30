@@ -13,7 +13,7 @@ document or in the tests. The tests build invented tags in memory.
 ## Evidence and provenance
 
 Every interpreted field below was found by reading the retail XBE's UI code
-(SHA-256 `03215919…7935d`, see [engine-map.md](../../retail/engine-map.md)) and then checked
+(SHA-256 `03215919…7935d`, see [engine-map.md](../../retail/engine-map/README.md)) and then checked
 against the disc. No outside tag definition was consulted for these layouts.
 Field names describe what the engine does with a value.
 
@@ -28,7 +28,7 @@ Labels used in the tables:
 
 Disassembly came from a linear sweep of the analyzer's function starts with
 `iced-x86`, kept in scratch space (`$TMPDIR`). Addresses are guest virtual
-addresses. The walkers are listed in [engine-map.md](../../retail/engine-map.md#ui-tag-walkers).
+addresses. The walkers are listed in [engine-map.md](../../retail/engine-map/README.md#ui-tag-walkers).
 
 ## The tag graph
 

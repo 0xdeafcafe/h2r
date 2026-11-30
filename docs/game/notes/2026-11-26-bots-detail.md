@@ -3598,7 +3598,7 @@ the game).** Read from the log tail and the disassembly; no run yet.
   `four_phantoms_in_one_frame_get_a_peer_each`.
 - **The crash is not the peers.** `#GP` at `0x28c589` is `movaps xmm1,
   [eax]` in `0x28c530`, codec 8's (`blend_screen`) interpolated rotation
-  (the codec table in docs/retail/engine-map.md), called from the
+  (the codec table in docs/retail/engine-map/README.md), called from the
   evaluation setup `0x2798a0` (return `0x279d2c`). `eax` was
   `0x820f922c`: not 16-byte aligned, so `movaps` faults. The address is
   the stream (`[0x504480]`) plus `0x20` plus channel × stride plus frame

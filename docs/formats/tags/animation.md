@@ -17,7 +17,7 @@ Every layout below was derived from the retail engine's own code and the disc,
 not transcribed from a community definition.
 
 - **E** engine: the field is read at that offset by the retail animation code
-  (addresses in [engine-map.md](../../retail/engine-map.md), "Animation graphs").
+  (addresses in [engine-map.md](../../retail/engine-map/README.md), "Animation graphs").
 - **V** disc: checked on every `jmad` tag of the retail disc (2,268 tags,
   77,856 animations, counted per map, so shared graphs repeat). For blocks this
   means counts times stride fit the payload and the modelled blocks never

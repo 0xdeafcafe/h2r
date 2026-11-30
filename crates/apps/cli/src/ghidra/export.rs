@@ -244,7 +244,7 @@ pub fn collect_static(repo: &Path) -> Knowledge {
     }
     // The overridable functions' adapters name functions the table may not.
     for o in guest_layout::abi::OVERRIDES {
-        let p = Point::new(o.name, o.addr, Sig::Opaque, "docs/retail/engine-map.md");
+        let p = Point::new(o.name, o.addr, Sig::Opaque, "docs/retail/engine-map/README.md");
         add_point(&mut rows, point_row(&p));
     }
     k.points = rows.into_values().collect();

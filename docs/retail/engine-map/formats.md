@@ -1,12 +1,12 @@
 # Halo 2 retail Xbox engine map: data layouts
 
 Status: Reference (retail Xbox build).
-Part of [engine-map.md](engine-map.md): the collision and physics model layouts, the UI tag walkers, animation graphs, Bink, the effect tags, object definitions and shader instances.
+Part of [engine-map.md](README.md): the collision and physics model layouts, the UI tag walkers, animation graphs, Bink, the effect tags, object definitions and shader instances.
 
 ## Collision and physics model layouts
 
 Static analysis of the same XBE (Ghidra decompilation plus `h2 disasm`), done to
-establish the `coll` and `phmo` layouts in [collision.md](../formats/tags/collision.md). Addresses
+establish the `coll` and `phmo` layouts in [collision.md](../../formats/tags/collision.md). Addresses
 are guest virtual addresses; "bsp pointer" below means the pointer to element
 `+4` of a 0x44-byte collision BSP element, because that is what the engine
 passes around. Names are assigned descriptions. No executable bytes are quoted.
@@ -31,7 +31,7 @@ passes around. Names are assigned descriptions. No executable bytes are quoted.
 
 Appended by the UI tag survey. Found with an `iced-x86` sweep of analyser
 function starts and checked against the disc; field layouts are in
-[ui.md](../formats/tags/ui.md). No UI group FourCC appears as an immediate in the XBE: these
+[ui.md](../../formats/tags/ui.md). No UI group FourCC appears as an immediate in the XBE: these
 functions reach tags through the inline `(datum & 0xffff) * 16` index on
 `[0x004e3b44]+8`. Labels are descriptive, not recovered symbols.
 
@@ -82,7 +82,7 @@ Constants used by these paths: `0x0045dc70` = 0.001, `0x0045dccc` = 1000.0,
 ## Animation graphs (`jmad`) and animation decompression
 
 Added with the animation decoder (`crates/formats/tags/src/anim.rs`, `anim_sample.rs`;
-[animation.md](../formats/tags/animation.md)). Names are assigned descriptions, except codec
+[animation.md](../../formats/tags/animation.md)). Names are assigned descriptions, except codec
 and cache names, which are strings the executable itself carries. All addresses
 are guest virtual addresses read in Ghidra's decompilation and cross-checked with
 `h2 disasm`; every layout claim was then confirmed by decoding every `jmad` tag
@@ -132,12 +132,12 @@ stream, then the offsets listed (all relative to the stream start):
 What the engine does not say: the meaning of `reverse_` (codecs 6 and 7 use
 exactly the functions of 4 and 5; on the disc all of their key times ascend like
 the non-reverse codecs), and the two ints in each table record. See
-[animation.md](../formats/tags/animation.md) for the open items.
+[animation.md](../../formats/tags/animation.md) for the open items.
 
 ## Bink player and movie wrapper
 
 Identified by hand (no signatures cover Bink); details, argument lists and
-evidence are in [bink-hle.md](../platform/bink-hle/bink-hle.md). Calling convention is stdcall.
+evidence are in [bink-hle.md](../../platform/bink-hle/bink-hle.md). Calling convention is stdcall.
 
 | Entry | Role | Confidence |
 |---|---|---|
@@ -149,7 +149,7 @@ evidence are in [bink-hle.md](../platform/bink-hle/bink-hle.md). Calling convent
 ## Effects: damage, contrail, decal, light, lens flare
 
 Static analysis only; names are assigned descriptions. Layouts and evidence are
-in [effects.md](../formats/tags/effects.md).
+in [effects.md](../../formats/tags/effects.md).
 
 | Address / assigned name | Confidence | Evidence |
 |---|---|---|
@@ -160,12 +160,12 @@ in [effects.md](../formats/tags/effects.md).
 | `0x0017ee20` / `0x0017ef10` decal add | Likely | Walks a chain of decal tags (`next_decal`), reads `+6` (skip if zero), `+0x14`, `+0x18`. |
 | `0x0017b7cb` contrail arrays init | Confirmed | Creates "contrail" and "contrail point" data arrays. |
 | `0x0017d23c` decal array init | Confirmed | "decals" data array. |
-| `0x0017ab2e` `ligh` case, `0x0017a8bd` `lens` case | Confirmed (dispatch only) | Light and lens flare creation. The light case calls `0x000c0350`; the light array, update and render path (`0x00031c80`, `0x00031170`) are in [e3-lighting.md](../rewrites/native-render/lighting/e3-lighting.md), "Phase 0 findings". Lens flare render not traced. |
+| `0x0017ab2e` `ligh` case, `0x0017a8bd` `lens` case | Confirmed (dispatch only) | Light and lens flare creation. The light case calls `0x000c0350`; the light array, update and render path (`0x00031c80`, `0x00031170`) are in [e3-lighting.md](../../rewrites/native-render/lighting/e3-lighting.md), "Phase 0 findings". Lens flare render not traced. |
 
 ## Effects: function evaluator
 
 Static analysis only; names are assigned descriptions. Layout, evidence and the
-Rust port (`crates/formats/tags/src/effects/function.rs`) are in [effects.md](../formats/tags/effects.md).
+Rust port (`crates/formats/tags/src/effects/function.rs`) are in [effects.md](../../formats/tags/effects.md).
 
 | Address / assigned name | Confidence | Evidence |
 |---|---|---|
@@ -179,7 +179,7 @@ Rust port (`crates/formats/tags/src/effects/function.rs`) are in [effects.md](..
 ## Effects: particles and particle movement
 
 Static analysis only (no boot). Names are assigned descriptions. Details and
-the tag layouts they support are in [effects.md](../formats/tags/effects.md).
+the tag layouts they support are in [effects.md](../../formats/tags/effects.md).
 
 | Address / assigned name | Confidence | Evidence |
 |---|---|---|
@@ -196,7 +196,7 @@ the tag layouts they support are in [effects.md](../formats/tags/effects.md).
 ## Effects: effects, events, parts, particle systems
 
 Static analysis only; names are assigned descriptions. Layouts and evidence are
-in [effects.md](../formats/tags/effects.md).
+in [effects.md](../../formats/tags/effects.md).
 
 | Address / assigned name | Confidence | Evidence |
 |---|---|---|
@@ -210,7 +210,7 @@ in [effects.md](../formats/tags/effects.md).
 
 ## Object definitions and models
 
-These addresses support the tag layouts in [objects.md](../formats/tags/objects.md). Every
+These addresses support the tag layouts in [objects.md](../../formats/tags/objects.md). Every
 row was checked with `h2 disasm`, and with Ghidra where it has a function.
 
 | Address / assigned name | Confidence | Evidence |
@@ -244,7 +244,7 @@ entry, and spawns the effect at definition `+0x50`. Ghidra has no functions at
 ## Shader instance setup
 
 Static analysis of the draw-time material path, used to derive the `shad`,
-`stem` and `spas` layouts in [shader-instances.md](../formats/tags/shader-instances.md).
+`stem` and `spas` layouts in [shader-instances.md](../../formats/tags/shader-instances.md).
 D3D identities are XDK signature matches (`h2 symbols`).
 
 | Address / assigned name | Confidence | Evidence |
@@ -278,4 +278,4 @@ The raw block's section is one vertex buffer descriptor at offset 0: byte `+0` t
 
 ## Related
 
-- [engine-map.md](engine-map.md): the page this was split from.
+- [engine-map.md](README.md): the page this was split from.

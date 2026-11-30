@@ -422,7 +422,7 @@ result into the guest's buffer.
 - Not traced. We do not know how Halo 2 serialises a name on the wire, nor
   whether the session, lobby and squad-name structures use fixed-width 16-bit
   fields, 8-bit fields or a conversion that drops characters. The transport
-  functions are identified but not audited ([engine-map.md](../../retail/engine-map.md)),
+  functions are identified but not audited ([engine-map.md](../../retail/engine-map/README.md)),
   and no multiplayer path is exercised yet.
 - Real Xbox Live is gone, and Live's own gamertag rules are not ours to extend.
   Gamertag-entry contexts (friend and clan-mate lookup) feed a service and must

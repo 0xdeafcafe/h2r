@@ -7,7 +7,7 @@ static PROCESS_TRANSITION: Point = Point::new(
     "PROCESS_TRANSITION",
     0x0018_e810,
     Sig::Site,
-    "docs/retail/engine-map.md",
+    "docs/retail/engine-map/README.md",
 );
 
 static START_GAME: Point = Point::new(

@@ -124,7 +124,7 @@ Its only caller is the per-tick update `0x0015ae70`, which walks
 
 **Object creation (E).** `object_new` (`0x000b7b40`) takes a placement
 record filled by `0x000b7930`, returns a salted object ID and rolls back on
-failure ([engine-map.md](../../retail/engine-map.md)). The object pool is 2,048 headers
+failure ([engine-map.md](../../retail/engine-map/README.md)). The object pool is 2,048 headers
 and 1 MiB of bodies (`0x000b67c0`). 34 call sites call it directly.
 
 **HaloScript (E).** The VM and builtin catalogue are decoded

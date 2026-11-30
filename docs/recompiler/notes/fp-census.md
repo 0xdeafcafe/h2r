@@ -12,7 +12,7 @@ words actually reach a collision query. [All claimed status-save sites](../../re
 
 ## 2026-11-15
 
-Measured with `h2 fpstats` ([crates/recompiler/analyze/src/fpstats.rs](../../../crates/recompiler/analyze/src/fpstats.rs)) over the retail `default.xbe` (SHA-256 `03215919...935d`), at commit 1ec714ed0 (the commit that added the tool; the tool's output has not been rerun since this note was written). Reproduce with `cargo h2 fpstats [disc] [--root 0x12190]`. The tool is static: it counts what the analyzer decoded and claimed, which is not what executes. `--root` adds start points for the reachability split; `0x12190` is `game_main` in [engine-map.md](../../retail/engine-map.md).
+Measured with `h2 fpstats` ([crates/recompiler/analyze/src/fpstats.rs](../../../crates/recompiler/analyze/src/fpstats.rs)) over the retail `default.xbe` (SHA-256 `03215919...935d`), at commit 1ec714ed0 (the commit that added the tool; the tool's output has not been rerun since this note was written). Reproduce with `cargo h2 fpstats [disc] [--root 0x12190]`. The tool is static: it counts what the analyzer decoded and claimed, which is not what executes. `--root` adds start points for the reachability split; `0x12190` is `game_main` in [engine-map.md](../../retail/engine-map/README.md).
 
 ### What the game uses
 
@@ -23,7 +23,7 @@ cargo h2 fpstats [disc] [--root 0x12190]
 ```
 
 `--root` adds start points for the reachability split. `0x12190` is
-`game_main` in [engine-map.md](../../retail/engine-map.md).
+`game_main` in [engine-map.md](../../retail/engine-map/README.md).
 
 #### Mix (measured)
 

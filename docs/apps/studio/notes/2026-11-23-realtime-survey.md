@@ -211,7 +211,7 @@ Mechanism ids from the table above.
 | `hmt ` HUD message text | HUD, text | strings read when a message shows; a new string grows the block | F, ARENA | evidence; `moves` for growth | S | string IDs must exist in the map's table |
 | `wgit` screen widget | UI | built into a runtime widget when the screen opens (docs/formats/tags/ui.md) | UIW | reopen action | S | an open screen holds pointers into the tag |
 | `skin` list skin | UI | as `wgit` | UIW | as `wgit` | S | as `wgit` |
-| `wgtz` UI globals | UI | through `matg+0x110` at use (docs/retail/engine-map.md) | F, ONCE | evidence | S | none |
+| `wgtz` UI globals | UI | through `matg+0x110` at use (docs/retail/engine-map/README.md) | F, ONCE | evidence | S | none |
 | `wigl` UI shared globals | UI | as `wgtz` | F, ONCE | evidence | S | none |
 | `unic` unicode string list | text | strings read when shown; growth and new string IDs: reload | F, ARENA, NEW | `moves` for longer strings; a new string ID is NEW | S; new IDs XL | the string ID table is not grown anywhere |
 | `sily` text value pairs | UI | read when the settings list builds | UIW | as `wgit` | S | none |
