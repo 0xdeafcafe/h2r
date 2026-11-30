@@ -14,11 +14,11 @@
 //! | 1 | `0x2e90a0(0)`: stores the byte `0` at `0x461f08` | the same store, no call |
 //! | 2 | step record `[0x51eca8]`: byte `+0x18` = 1 | the same store |
 //! | 3 | timer object `[0x47f044]` set: the monitor stream's three calls | a named panic (the monitor is off, havok-world-design.md, "Rules and limits") |
-//! | 4 | `{dt, [0x45dbc0] / dt}` on the stack (the `divss` raises its sticky flags in MXCSR); `0x146bf0` | [`crate::havok_pressure::pressure`] inline, the flags as the next call's MXCSR edit |
+//! | 4 | `{dt, [0x45dbc0] / dt}` on the stack (the `divss` raises its sticky flags in MXCSR); `0x146bf0` | [`crate::havok_pressure::Check`] inline over [`Callee::Evict`], [`Callee::Teardown`], [`Callee::Rebuild`], [`Callee::Report`]; the flags ride the first call after the divide |
 //! | 5 | `_controlfp(0x9001f, 0x8001f)` | [`Callee::Control`] |
 //! | 6 | MXCSR `\|= 0x1f80`; `0x311100(world, &{dt, 1/dt})`, which is the collide phase `0x30fcb0` then the integrate phase `0x30fef0` | the two frames below, inline; [`Want::mxcsr`] on the first call after |
 //! | 7 | MXCSR `&= !0x3f`; `0x3212c5` (`_clearfp`) | [`Callee::Clear`], the MXCSR edit on that call |
-//! | 8 | `_controlfp(0x9001f, 0xfffff)`; `0x278f00`; `0x1c4260`; `0x146bf0` | [`Callee::Control`], [`Callee::Overflow`], [`Callee::Bodies`], [`crate::havok_pressure::pressure`] inline |
+//! | 8 | `_controlfp(0x9001f, 0xfffff)`; `0x278f00`; `0x1c4260`; `0x146bf0` | [`Callee::Control`], [`Callee::Overflow`], [`Callee::Bodies`], [`crate::havok_pressure::Check`] inline |
 //! | 9 | timer object set: `0x2d8ab0` | the same named panic |
 //! | 10 | walk depth `[0x51ecb0]` += 1; record byte `+0x18` = 0 | the same stores |
 //! | 11 | the world's body iterator `0x2797a0`; per hit `0x1c4a20(entity)` | [`Callee::Next`], [`Callee::Sync`] |
@@ -188,6 +188,14 @@ pub enum Callee {
     LifoAlloc,
     /// The LIFO's `vt[+4]`: storage freed (thiscall LIFO, `(block)`, `ret 4`).
     LifoFree,
+    /// `0x1c4040`: one pressure eviction (thiscall, `ecx` = the round, `al` = the last tier, `(step, recent, -1)`, `ret 0xc`, `al` = evicted).
+    Evict,
+    /// `0x1c27a0`: the world's teardown of the pressure loop.
+    Teardown,
+    /// `0x1c2690`: the world's rebuild of the pressure loop.
+    Rebuild,
+    /// `0x1c4590`: the level 3 pressure report (`(1)`, `ret 4`).
+    Report,
 }
 
 const PHYSICS: StoreSet = StoreSet::of(&[StoreId::Physics]);
@@ -201,7 +209,7 @@ const fn declared(entry: u32, name: &'static str, reads: StoreSet, writes: Store
 /// The callees the row declares, indexed by [`Callee`]. The step, the
 /// overflow handling and the destructor may run any Halo callback, so they
 /// read and write both stores; the sync writes the object it names.
-pub const CALLEES: [Declared; 27] = [
+pub const CALLEES: [Declared; 31] = [
     declared(0x0032_12d6, "controlfp", StoreSet::EMPTY, StoreSet::EMPTY),
     // Not a function: the target is the listener's table's, read at the call.
     declared(0, "havok_listener", BOTH, BOTH),
@@ -237,6 +245,12 @@ pub const CALLEES: [Declared; 27] = [
     // Not functions: the targets are the LIFO's table's, read at the call.
     declared(0, "havok_lifo_alloc", PHYSICS, PHYSICS),
     declared(0, "havok_lifo_free", PHYSICS, PHYSICS),
+    // The pressure loop's callouts (`engine::havok_pressure`): the eviction frees objects and
+    // tears the world down, the teardown and rebuild run Halo's own physics and object lists.
+    declared(0x001c_4040, "pressure_evict", BOTH, BOTH),
+    declared(0x001c_27a0, "pressure_teardown", BOTH, BOTH),
+    declared(0x001c_2690, "pressure_rebuild", BOTH, BOTH),
+    declared(0x001c_4590, "pressure_report", BOTH, BOTH),
 ];
 
 /// Every fixed function the row calls, for the lift (`calls_guest_slice`).
@@ -249,6 +263,10 @@ pub const GUEST_CALLS: &[u32] = &[
     0x001c_4a20,
     0x0037_28c0,
     0x0031_6460,
+    0x001c_4040,
+    0x001c_27a0,
+    0x001c_2690,
+    0x001c_4590,
 ];
 
 /// One guest call the shell makes.
@@ -333,6 +351,8 @@ pub enum Next {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Stage {
     Start,
+    /// The pressure check ([`crate::havok_pressure::Check`]) is running; `after_check` follows it.
+    Pressure,
     Control,
     Step,
     /// The first pending pass returned.
@@ -594,6 +614,9 @@ pub struct Shell {
     step_only: bool,
     /// The divide's sticky flags, owed to the first call after `0x146bf0`.
     divide_flags: u32,
+    /// The pressure check in progress, and where it returns to.
+    check: Option<crate::havok_pressure::Check>,
+    after_check: Stage,
     /// The island pass in progress.
     pass: Option<Pass>,
     /// The island the integrate phase just integrated, whose `+0x30` byte clears.
@@ -649,7 +672,7 @@ enum Pass {
 impl Shell {
     /// A shell whose locals ([`FRAME`] bytes) are at `block`.
     pub fn new(block: u32) -> Self {
-        Shell { block, stage: Stage::Start, world: 0, record: 0, step_world: 0, edit: None, walk: Walk::CollideStep, walk_arg: 0, kept: false, after_remove: Stage::Finished, after_merge: Stage::Finished, after_wake: Stage::Finished, after_int: Stage::Finished, quiet_skip: false, agents_next: Stage::Finished, saved_pass: None, rel_after: None, after_walk: Stage::Finished, after_pass: Stage::Finished, constraints: false, step_only: false, divide_flags: 0, pass: None, integrated: None, deact_island: 0, deact_entity: 0, after_deact: Stage::Finished, op: None, chain: VecDeque::new(), defer: None }
+        Shell { block, stage: Stage::Start, world: 0, record: 0, step_world: 0, edit: None, walk: Walk::CollideStep, walk_arg: 0, kept: false, after_remove: Stage::Finished, after_merge: Stage::Finished, after_wake: Stage::Finished, after_int: Stage::Finished, quiet_skip: false, agents_next: Stage::Finished, saved_pass: None, rel_after: None, after_walk: Stage::Finished, after_pass: Stage::Finished, constraints: false, step_only: false, divide_flags: 0, check: None, after_check: Stage::Finished, pass: None, integrated: None, deact_island: 0, deact_entity: 0, after_deact: Stage::Finished, op: None, chain: VecDeque::new(), defer: None }
     }
 
     /// The step alone, from `_controlfp(0x9001f, 0x8001f)` to the
@@ -730,17 +753,36 @@ impl Shell {
                     let inverse = simd::divss(&mut mxcsr, one, dt).expect("masked SSE") as u32;
                     m.set_u32(self.block.wrapping_add(STEP_ARGS), dt)?;
                     m.set_u32(self.block.wrapping_add(STEP_ARGS + 4), inverse)?;
-                    // `0x146bf0`, inline.
-                    crate::havok_pressure::pressure(m)?;
-                    self.stage = Stage::Control;
                     // The divide's flags ride the first call the guest makes after it.
                     self.divide_flags = mxcsr & MXCSR_FLAGS;
+                    // `0x146bf0`, inline.
+                    self.check = Some(crate::havok_pressure::Check::new());
+                    self.after_check = Stage::Control;
+                    self.stage = Stage::Pressure;
+                }
+                Stage::Pressure => {
+                    let Some(check) = self.check.as_mut() else { unreachable!("the pressure check is made before it runs") };
+                    match check.advance(m, eax)? {
+                        crate::havok_pressure::Step::Call(out) => {
+                            let mut want = pressure_want(out);
+                            let flags = std::mem::take(&mut self.divide_flags);
+                            if flags != 0 {
+                                want.mxcsr = Some((u32::MAX, flags));
+                            }
+                            return Ok(self.call(want));
+                        }
+                        crate::havok_pressure::Step::Done => {
+                            self.check = None;
+                            self.stage = self.after_check;
+                        }
+                    }
                 }
                 Stage::Control => {
                     self.stage = Stage::Step;
                     let mut want = Want::new(Callee::Control).args(&CONTROL_BEFORE);
-                    if self.divide_flags != 0 {
-                        want.mxcsr = Some((u32::MAX, self.divide_flags));
+                    let flags = std::mem::take(&mut self.divide_flags);
+                    if flags != 0 {
+                        want.mxcsr = Some((u32::MAX, flags));
                     }
                     return Ok(Next::Call(want));
                 }
@@ -2191,8 +2233,9 @@ impl Shell {
                 }
                 Stage::PressureAfter => {
                     // `0x146bf0`, inline.
-                    crate::havok_pressure::pressure(m)?;
-                    self.stage = Stage::Walk;
+                    self.check = Some(crate::havok_pressure::Check::new());
+                    self.after_check = Stage::Walk;
+                    self.stage = Stage::Pressure;
                 }
                 Stage::Walk => {
                     monitor_off(m, "after the step")?;
@@ -2667,6 +2710,17 @@ fn monitor_off(m: &dyn GuestMemory, when: &str) -> Result<(), MemFault> {
         "physics.shell: the monitor timer {timer:#x} at [{MONITOR_TIMER:#x}] is live {when}; the monitor stream (0x2d8910, 0x2d8890, 0x2d8ab0) has no port"
     );
     Ok(())
+}
+
+/// The call a pressure check's callout is ([`crate::havok_pressure::Out`]).
+fn pressure_want(out: crate::havok_pressure::Out) -> Want {
+    use crate::havok_pressure::Out;
+    match out {
+        Out::Report => Want::new(Callee::Report).args(&[1]),
+        Out::Evict { round, last, step, recent } => Want::new(Callee::Evict).eax(u32::from(last)).ecx(round).args(&[u32::from(step), u32::from(recent), u32::MAX]),
+        Out::Teardown => Want::new(Callee::Teardown),
+        Out::Rebuild => Want::new(Callee::Rebuild),
+    }
 }
 
 /// The `World` row: the [`Shell`] over the row's callouts.
