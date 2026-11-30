@@ -86,8 +86,23 @@ guest_layout::record! {
     pub struct PlayerGlobals: 0x130, storage = bytes {
         /// How many local players the game splits the screen for.
         local_player_count @ 0x08: u16,
+        /// How many controllers are bound to a player.
+        controller_count @ 0x0a: u16,
         /// The player index each of the four local users maps to,
         /// `u32::MAX` for an unmapped user.
         local_users @ 0x0c: [u32; 4],
+        /// The player handle each of the four controllers is bound to,
+        /// `u32::MAX` for an unbound one.
+        controllers @ 0x1c: [u32; 4],
+        /// Bit `i`: machine slot `i` of [`Self::machines`] is in the session.
+        machine_mask @ 0x2c: u32,
+        /// The 16 machine slots' ids, six bytes each.
+        machines @ 0x30: [u8; 0x60],
+        /// Non-zero: the host's machine id at `+0x91` is set.
+        host_set @ 0x90: u8,
+        /// The host's machine id.
+        host_machine @ 0x91: [u8; 6],
+        /// The machine slot of the host, -1 for none.
+        host_slot @ 0x98: i32,
     }
 }
