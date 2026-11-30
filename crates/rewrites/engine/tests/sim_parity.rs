@@ -445,6 +445,26 @@ fn compare(m: &Machine, entry: &[u8], tick: &Tick, dead: &Range<u32>, rows: &Row
     diffs.sort_unstable();
     let &(addr, phys) = diffs.first()?;
     let rust_byte = |p: usize| tick.exit_page((p / PAGE) as u32).map_or(entry[p], |pg| pg.bytes[p % PAGE]);
+    // `H2_SIM_PARITY_DUMP=1`: every differing byte run, with its owner and both sides' bytes.
+    if std::env::var_os("H2_SIM_PARITY_DUMP").is_some() {
+        let mut i = 0;
+        while i < diffs.len() {
+            let mut j = i + 1;
+            while j < diffs.len() && diffs[j].0 == diffs[j - 1].0 + 1 && j - i < 32 {
+                j += 1;
+            }
+            let hex = |f: &dyn Fn(usize) -> u8| diffs[i..j].iter().map(|&(_, p)| format!("{:02x}", f(p))).collect::<String>();
+            eprintln!(
+                "sim-parity-diff\t{:#010x}\t{}\t{}\tlifted {}\trust {}",
+                diffs[i].0,
+                j - i,
+                owner(regions, m.maps, diffs[i].0),
+                hex(&|p| m.ram[p]),
+                hex(&|p| rust_byte(p)),
+            );
+            i = j;
+        }
+    }
     let mut owners = Vec::new();
     for &(v, _) in diffs.iter().take(100_000) {
         let o = owner(regions, m.maps, v);
