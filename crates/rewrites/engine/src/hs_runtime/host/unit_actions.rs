@@ -530,7 +530,7 @@ mod tests {
         g.put_u32(TAGS + (1 << 4) + 8, 0x0053_1000);
         g.put_u32(0x0053_1000 + 0x1cc, seats);
         // Seat 3's definition lacks bit 15: no request leaves, so no gap.
-        g.put_u32(seats + 3 * 0xb0, 0x7fff_ffff);
+        g.put_u32(seats + 3 * 0xb0, 0xffff_7fff);
         seat_request(&mut g, 0x17, 0, 3, 0, 0).unwrap();
         seat_request(&mut g, 0x18, 0, 3, 0, 0).unwrap();
         seat_request(&mut g, 0x17, u32::MAX, 3, 0, 0).unwrap();
