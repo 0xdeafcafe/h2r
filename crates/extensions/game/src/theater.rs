@@ -29,6 +29,9 @@ mod objectives;
 mod record;
 mod state_track;
 pub mod effect_defs;
+// Publishes through render-bridge's scene step, which only a build with the
+// native renderer has (the Linux host builds without it).
+#[cfg(feature = "desktop-runtime")]
 pub mod state_watch;
 pub mod start_point;
 pub mod start_play;
