@@ -209,3 +209,151 @@ pub fn leaf_001564e0(m: &mut dyn GuestMemory) -> Result<u32, MemFault> {
     let x = X87::new(CONTROL);
     Ok(x.fist32(x.load32(real)).max(0) as u32)
 }
+
+/// The director flag byte pointer (`[0x004e8c34]`), the four director
+/// records (`0x004e8c44`, `0x140` bytes each: the camera callback at
+/// `+0xc`, the state at `+0x10` and `+0x14`, the seat word at `+0x58`, the
+/// blend real at `+0x10c`, the flag byte at `+0x108`), the scripted camera
+/// callback `0x0016c840`, the first-person callback `0x0023c110`, the real
+/// one (`0x0045dbc0`), the scripted camera state pointer (`[0x00510c6c]`:
+/// the on byte at `+0`, the changed byte at `+1`, the cutscene point
+/// words at `+0x40` and `+0x42`) and the scenario block pointer
+/// (`[0x004e0350]`: the cutscene camera point count at `+0x1e8`, their
+/// array at `+0x1ec`, `0x40` bytes each).
+const DIRECTOR_FLAG: u32 = 0x004e_8c34;
+const DIRECTORS: u32 = 0x004e_8c44;
+const DIRECTOR_STRIDE: u32 = 0x140;
+const SCRIPTED_CALLBACK: u32 = 0x0016_c840;
+const FIRST_PERSON_CALLBACK: u32 = 0x0023_c110;
+const ONE: u32 = 0x0045_dbc0;
+const SCRIPTED_CAMERA: u32 = 0x0051_0c6c;
+const SCENARIO: u32 = 0x004e_0350;
+
+/// `0x00155a30(on)`: `camera_control`. The director flag byte takes `on`.
+/// With `on` each of the four directors installs the scripted camera
+/// callback (`0x0016c840`, blend 1, flag 0). Without it each installs the
+/// callback of the player's unit seat: `0x00155810` classifies the unit
+/// (the player's unit handle at `+0x2c`, the player of local slot `i` of
+/// `[0x004e8c20] + 0xc`, `-1` for no player) as seat kind 1 (following,
+/// `0x0023cbb0`) or any other (first person, `0x0023c110`, the record's
+/// `+0x10` and `+0x14` reals zeroed), and that kind's word lands at `+0x58`.
+/// `0x00155810`, with its callees `0x000badc0`, `0x0010f5f0` and
+/// `0x000c7070`, has no port: it is a gap and answers kind 0. Either way
+/// the scripted camera state's on byte takes `on` and its changed byte 1.
+pub fn leaf_00155a30(m: &mut dyn GuestMemory, on: u8) -> Result<(), MemFault> {
+    let flag = m.u32(DIRECTOR_FLAG)?;
+    m.set_u8(flag, on)?;
+    let one = m.u32(ONE)?;
+    let state = m.u32(SCRIPTED_CAMERA)?;
+    let controls = m.u32(CONTROLS)?;
+    for user in 0..4u32 {
+        let record = DIRECTORS + user * DIRECTOR_STRIDE;
+        if on != 0 {
+            m.set_u32(record + 0xc, SCRIPTED_CALLBACK)?;
+            m.set_u32(record + 0x10c, one)?;
+            m.set_u8(record + 0x108, 0)?;
+        } else {
+            let handle = m.u32(controls.wrapping_add(0xc + 4 * user))?;
+            if handle != u32::MAX {
+                let data = m.u32(m.u32(PLAYERS)?.wrapping_add(0x44))?;
+                let _unit = m.u32(data.wrapping_add((handle & 0xffff).wrapping_mul(0x21c)).wrapping_add(0x2c))?;
+            }
+            logging::gap!(
+                (),
+                "hs camera_control: the seat classifier 0x00155810 (with 0x000badc0, 0x0010f5f0, 0x000c7070) has no port: no lifted fallback; every director goes to first person"
+            );
+            m.set_u32(record + 0x10, 0)?;
+            m.set_u32(record + 0x14, 0)?;
+            m.set_u32(record + 0xc, FIRST_PERSON_CALLBACK)?;
+            m.set_u32(record + 0x10c, one)?;
+            m.set_u8(record + 0x108, 0)?;
+            m.set_u16(record + 0x58, 0)?;
+        }
+        m.set_u8(state, on)?;
+        m.set_u8(state.wrapping_add(1), 1)?;
+    }
+    Ok(())
+}
+
+/// `0x0016c2f0(ticks, -1)` with the point in `dx` (`ticks` the first stack
+/// argument, `-1` the second and constant): `camera_set`. A point word below 0 or at
+/// or past the scenario's cutscene camera point count does nothing. Else the
+/// scripted camera state (`[0x00510c6c]`) takes the changed word 1 at `+2`
+/// and byte 1 at `+1`, the point at `+0x40` and its word `+2` at `+0x42`,
+/// its position (`+0x28`, 12 bytes) at `+0x18`, the forward at `+0x24` and
+/// up at `+0x30` of the angle basis (`0x0011df60`, over the three reals at
+/// `+0x34`: yaw, pitch, roll, as `0x00141ce0`), the length in game ticks
+/// `ticks / 30 * tick rate` rounded by `fistp` at `+0x14`, and `-1` at
+/// `+0x3c`. The immediate director (`0x001554b0`) and observer (`0x0016f280`)
+/// updates are gaps: the frame loop runs both next frame.
+pub fn leaf_0016c2f0(m: &mut dyn GuestMemory, ticks: u16, point: u16) -> Result<(), MemFault> {
+    let index = point as i16;
+    if index < 0 {
+        return Ok(());
+    }
+    let scenario = m.u32(SCENARIO)?;
+    if i32::from(index) >= m.u32(scenario.wrapping_add(0x1e8))? as i32 {
+        return Ok(());
+    }
+    let points = m.u32(scenario.wrapping_add(0x1ec))?;
+    let record = points.wrapping_add((index as i32 as u32) << 6);
+    let state = m.u32(SCRIPTED_CAMERA)?;
+    let at = |offset: u32| state.wrapping_add(offset);
+    m.set_u16(at(2), 1)?;
+    m.set_u8(at(1), 1)?;
+    let ticks = i32::from(ticks as i16);
+    let mut fp = Fp::guest(MXCSR);
+    let seconds = fp.mul(det::from_int(ticks), m.u32(THIRTIETH)?);
+    let sequence = m.u16(record.wrapping_add(2))?;
+    m.set_u16(at(0x42), sequence)?;
+    m.set_u16(at(0x40), index as u16)?;
+    for i in 0..3 {
+        let word = m.u32(record.wrapping_add(0x28 + 4 * i))?;
+        m.set_u32(at(0x18 + 4 * i), word)?;
+    }
+    let angle = |i: u32| m.u32(record.wrapping_add(0x34 + 4 * i));
+    let (forward, up) = axes(&mut fp, angle(0)?, angle(1)?, angle(2)?);
+    for i in 0..3 {
+        m.set_u32(at(0x24 + 4 * i as u32), forward[i])?;
+        m.set_u32(at(0x30 + 4 * i as u32), up[i])?;
+    }
+    let clock = m.u32(GAME_TIME)?;
+    let rate = i32::from(m.u16(clock.wrapping_add(2))? as i16);
+    let length = fp.mul(det::from_int(rate), seconds);
+    let x = X87::new(CONTROL);
+    m.set_u32(at(0x14), x.fist32(x.load32(length)) as u32)?;
+    m.set_u32(at(0x3c), u32::MAX)?;
+    logging::gap!(
+        (),
+        "hs camera_set: the immediate director update 0x001554b0(0) and observer update 0x0016f280(1e-4) are not run from a script leaf; the next frame's run applies the camera"
+    );
+    Ok(())
+}
+
+/// `0x0011df60(yaw, pitch, roll)`: the forward and up axes of the angle
+/// matrix `0x00141ce0` builds (the guest stores each x87 sine and cosine as a
+/// binary32).
+fn axes(fp: &mut Fp, yaw: u32, pitch: u32, roll: u32) -> ([u32; 3], [u32; 3]) {
+    let x = X87::new(CONTROL);
+    let sincos = |angle: u32| {
+        let a = x.load32(angle);
+        (x.store32(x.sin(a)), x.store32(x.cos(a)))
+    };
+    let (sr, cr) = sincos(roll);
+    let (sp, cp) = sincos(pitch);
+    let (sy, cy) = sincos(yaw);
+    let sp_sr = fp.mul(sp, sr);
+    let sp_cr = fp.mul(sp, cr);
+    let skew = fp.mul(sp_sr, cy);
+    let fx = fp.mul(cy, cp);
+    let sy_cr = fp.mul(sy, cr);
+    let fy = fp.sub(sy_cr, skew);
+    let a = fp.mul(sp_cr, cy);
+    let b = fp.mul(sy, sr);
+    let fz = fp.add(a, b);
+    let ux = fp.sub(0, sp);
+    let cp_sr = fp.mul(cp, sr);
+    let uy = fp.sub(0, cp_sr);
+    let uz = fp.mul(cp, cr);
+    ([fx, fy, fz], [ux, uy, uz])
+}

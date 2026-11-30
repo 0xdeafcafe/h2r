@@ -433,6 +433,13 @@ its lifted evaluator in `hs_builtin` goes in `scripts/hs-gen-dropped.txt`.
 Leaves with no port are listed by callee. `scripts/hs-gen.py --emit --eval
 0xADDR=name` adds evaluators the census does not reach.
 
+`camera_control` (`0x2a8970`, leaf `0x155a30`) and `camera_set` (`0x2a89b0`,
+leaf `0x16c2f0`) are ported leaves. Their callees with no port are gaps that
+log once: the seat classifier `0x155810` (with `0xbadc0`, `0x10f5f0`,
+`0xc7070`; `camera_control off` answers first person) and the immediate
+director `0x1554b0` and observer `0x16f280` updates after `camera_set` (the
+frame loop runs both the next frame).
+
 ## Host policies
 
 These are not retail behaviour. Each reports a `Fault`, stops that thread and
