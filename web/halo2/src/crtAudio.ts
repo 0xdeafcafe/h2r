@@ -142,12 +142,27 @@ export interface RoomSound {
    * the tube): its sound comes from the set and follows the room's mute.
    * Silent until the first gesture. */
   play(el: HTMLMediaElement): void;
+  /** Decoded sound the set is playing (the intro movie, intro.ts): chunks
+   * of interleaved i16 samples, each scheduled straight after the one
+   * before, from the set, under the room's mute and hush. Null before the
+   * audio clock runs (no gesture yet) or where there is no Web Audio. */
+  stream(channels: number, rate: number, lead: number): PcmStream | null;
   readonly muted: boolean;
   mute(on: boolean): void;
   /** The game has the speakers: the whole room fades out (and back in when
    * it is gone), without touching the visitor's mute. */
   hush(on: boolean): void;
   dispose(): void;
+}
+
+/** A run of decoded sound from the set (RoomSound `stream`). */
+export interface PcmStream {
+  /** Queue the next chunk: interleaved i16 samples. */
+  push(samples: Int16Array): void;
+  /** Seconds of the stream heard so far, on the audio clock (0 before it starts). */
+  time(): number;
+  /** Stop at once and drop what is queued. */
+  stop(): void;
 }
 
 function stored(): boolean {
@@ -557,6 +572,39 @@ export function createRoomSound(): RoomSound {
       carried = el;
       carriedWired = false;
       carry();
+    },
+    stream(channels, rate, lead) {
+      if (!ctx || !tvPan || ctx.state !== "running" || channels < 1 || rate < 1) return null;
+      const c = ctx, out = tvPan;
+      const start = c.currentTime + lead;
+      let next = start, stopped = false;
+      const playing = new Set<AudioBufferSourceNode>();
+      return {
+        push(samples) {
+          const frames = Math.floor(samples.length / channels);
+          if (stopped || frames === 0) return;
+          const buf = c.createBuffer(channels, frames, rate);
+          for (let ch = 0; ch < channels; ch++) {
+            const plane = buf.getChannelData(ch);
+            for (let i = 0; i < frames; i++) plane[i] = samples[i * channels + ch]! / 32768;
+          }
+          const src = c.createBufferSource();
+          src.buffer = buf;
+          src.connect(out);
+          // A chunk that comes late plays at once; the ones after follow it.
+          next = Math.max(next, c.currentTime);
+          src.start(next);
+          next += frames / rate;
+          playing.add(src);
+          src.onended = () => playing.delete(src);
+        },
+        time: () => Math.max(0, c.currentTime - start),
+        stop() {
+          stopped = true;
+          for (const s of playing) { try { s.stop(); } catch { /* Not started. */ } s.disconnect(); }
+          playing.clear();
+        },
+      };
     },
     mute(on) {
       muted = on;

@@ -1,0 +1,62 @@
+# The intro movie on the room's TV
+
+Status: Partly built. The movie plays from the visitor's disc on the room's TV; it is unchecked in a browser ("Not verified").
+Code: `web/halo2/src/intro.ts` (`playIntro`), `introState.ts` (`INTRO`, `introStep`), `Home.tsx` (`startIntro`, `send`, `skip`), `room.ts` (`Room.film`), `crtAudio.ts` (`RoomSound.stream`), `pageInput.ts` (`prompt`, `deviceOf`, `firstDevice`); the decoder in `crates/apps/h2-web/src/movie.rs`. Tests: `web/halo2/test/introState.test.ts`, `web/halo2/test/pageInput.test.ts`, `crates/apps/h2-web/src/movie.rs` (`mod tests`).
+Switch: none. The module's `movie` feature (on by default) holds the decoder ([web-play.md](web-play.md), "The intro movie").
+
+| The movie | The TV shows | Skip | The game's picture |
+|---|---|---|---|
+| `racing`: opened, no frame yet | dark | no | waits |
+| `playing` | the movie, with the loading line under it | once the game's first frame is in | waits for the end or a skip |
+| `over`: ended, skipped, or failed part way | the setup screen | no | arrives once ready |
+| `none`: lost the race, no intro, reduced motion | the setup screen | no | arrives once ready |
+
+## How it works
+
+When play starts on a disc image (or a game folder with
+`bink/intro_60.bik`), Halo 2's own intro plays on the TV while the game
+comes up: `intro.ts` plays it, decoded frame by frame in the page's worker
+([web-play.md](web-play.md), "The intro movie"), and `introState.ts` holds
+its rules.
+
+- The race: the movie is opened as play starts and has `INTRO.firstFrame`
+  (1.5 s) for its first frame. Meanwhile the tube is dark (`Room.film`).
+  In time, the TV plays the movie and the setup screen never shows first;
+  too late, or failed, the setup screen shows as it does without a movie,
+  and the movie does not come in after.
+- The picture is a `THREE.DataTexture` in the dashboard's place on the
+  tube (`Room.film`), fed each frame at the file's rate; its mean colour is
+  the TV's light on the room. The sound comes from the set: the decoded
+  chunks are scheduled one after another as `AudioBufferSourceNode`s
+  through the TV's panner (`RoomSound.stream`), so they follow the room's
+  mute and hush. The picture keeps to the sound's clock.
+- While it plays, a thin line and the step under way (the setup screen's
+  words, with a percentage) sit along the window's foot (`.land-intro`).
+  The page's menu is hidden and its keys paused; Escape, B and the Back
+  button still go back.
+- Skipping: Enter, Space, a click or a tap, or A or Start on a pad skip
+  the movie only once loading is at 100%, the game's first frame in
+  (`onStage("picture")`). Before that nothing says skipping exists; at
+  100% the line under the TV is the skip prompt, "Press Space to skip" on
+  a computer ("Prompts").
+- When the movie ends or is skipped, the game's picture arrives on the
+  glass (`arrive("tv")`) if it is ready. A movie that ends before the game
+  is ready gives the tube back to the setup screen until it is.
+- No movie: without the live room, with reduced motion, without an intro
+  on the disc, or with a module built without its `movie` feature. The
+  setup screen and the arrival then run as before.
+
+## Prompts
+
+The page's own prompts name what the visitor presses on the input used
+last (`prompt` and `deviceOf` in `pageInput.ts`, fed by the listeners
+`Home.tsx` already has): "Press Space to start" and "Press Space to skip"
+after a key or the mouse, "Press start" and "Press start to skip" after a
+pad, "Tap to start" and "Tap to skip" after a touch. Before any input a
+device whose every pointer is coarse is touch (`firstDevice`). Inside the
+game the runtime picks its button prompts by the same rule
+([web-runtime.md](web-runtime.md), "Input").
+
+## Not verified
+
+- The movie has not played in a browser: its decode rate in wasm, whether its first frame beats `INTRO.firstFrame` on a disc read from a local file, the sound's sync with the picture, and the picture's orientation on the tube are unchecked.

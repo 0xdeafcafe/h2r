@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { AT_REST, Held, gameFocused, padWords, portNames, portReports, type PadLike } from "../src/pageInput";
+import { AT_REST, Held, deviceOf, firstDevice, gameFocused, padWords, portNames, portReports, prompt, type PadLike } from "../src/pageInput";
 
 /** A standard-mapping pad with `pressed` button indices held fully and `axes`. */
 const pad = (pressed: number[] = [], axes: number[] = [0, 0, 0, 0], values: Record<number, number> = {}): PadLike => ({
@@ -98,4 +98,28 @@ test("held keys and buttons pass once each way and let go on focus loss", () => 
 test("each port's name is its pad's id, in the ports' order", () => {
   const ps = { ...pad(), id: "054c-0ce6-Wireless Controller" };
   expect(portNames([null, ps, pad()])).toEqual(["054c-0ce6-Wireless Controller", null, null, null]);
+});
+
+test("the page's prompts name what the device in use presses", () => {
+  expect(prompt("keys", "start")).toBe("Press Space to start");
+  expect(prompt("keys", "skip")).toBe("Press Space to skip");
+  expect(prompt("pad", "start")).toBe("Press start");
+  expect(prompt("pad", "skip")).toBe("Press start to skip");
+  expect(prompt("touch", "start")).toBe("Tap to start");
+  expect(prompt("touch", "skip")).toBe("Tap to skip");
+});
+
+test("the last input picks the device: a touch is touch, a mouse or a key the keys", () => {
+  expect(deviceOf({ type: "pointerdown", pointerType: "touch" })).toBe("touch");
+  expect(deviceOf({ type: "pointermove", pointerType: "mouse" })).toBe("keys");
+  expect(deviceOf({ type: "pointerdown", pointerType: "pen" })).toBe("keys");
+  expect(deviceOf({ type: "keyup" })).toBe("keys");
+});
+
+test("before any input, a touch-only device is touch and anything with a fine pointer the keys", () => {
+  const media = (fine: boolean, coarse: boolean) => (q: string) => (q === "(any-pointer: fine)" ? fine : q === "(pointer: coarse)" ? coarse : false);
+  expect(firstDevice(media(false, true))).toBe("touch");
+  expect(firstDevice(media(true, true))).toBe("keys");
+  expect(firstDevice(media(true, false))).toBe("keys");
+  expect(firstDevice(media(false, false))).toBe("keys");
 });

@@ -7,7 +7,7 @@ license.workspace = true
 
 [package.metadata.h2]
 status = "in progress"
-doc = ["runtime/web-play.md", "editor/web-editor.md"]
+doc = ["runtime/web-play.md", "runtime/web-intro.md", "editor/web-editor.md"]
 
 [lib]
 # cdylib: the wasm32-unknown-unknown module the page loads (web/halo2/). rlib: the
@@ -15,7 +15,7 @@ doc = ["runtime/web-play.md", "editor/web-editor.md"]
 crate-type = ["cdylib", "rlib"]
 
 [features]
-default = ["module", "boot"]
+default = ["module", "boot", "movie"]
 # The page module's imports (`h2w.read_at`, `h2w.file_size`) and the
 # `h2w_*` exports that use them. Studio's web build (crates/apps/studio,
 # feature `web`) takes the document and its methods without them, so its
@@ -24,6 +24,9 @@ module = []
 # The boot load (src/boot.rs, docs/runtime/web-play.md "The boot load"):
 # the game's asset loads and the font parser over the page's files.
 boot = ["dep:assets", "dep:font"]
+# The intro movie (src/movie.rs, docs/runtime/web-play.md "The intro movie"):
+# the disc's Bink file decoded a frame at a time for the room's TV.
+movie = ["dep:infinitier_bik_decoder"]
 
 [dependencies]
 xiso = { path = "../../formats/xiso" }
@@ -37,6 +40,11 @@ serde_json.workspace = true
 # The boot load's resource reads and bitmap decode, and the fonts.
 assets = { workspace = true, optional = true }
 font = { path = "../../formats/font", optional = true }
+# The intro movie's Bink v1 video and audio decoder: a pure-Rust port of
+# FFmpeg's. Licence GPL-3.0-or-later (as is its infinitier_datasource);
+# the owner has accepted it for the site's module. The same version as
+# crates/platform/bink-hle's.
+infinitier_bik_decoder = { version = "0.1.0", optional = true }
 
 [dev-dependencies]
 # The web editor's method names are Studio's: a test checks them against

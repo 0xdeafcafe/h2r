@@ -4,7 +4,7 @@
 // FileReaderSync, which only a worker has: the module reads a 7 GB image a
 // few kilobytes at a time and nothing is copied whole or uploaded.
 
-import type { Request, Reply } from "./protocol";
+import type { MovieFrame, Request, Reply } from "./protocol";
 
 interface Exports {
   memory: WebAssembly.Memory;
@@ -28,7 +28,36 @@ interface Exports {
   h2w_boot_step?(): number;
   h2w_boot_summary?(): number;
   h2w_boot_end?(): number;
+  // The intro movie (docs/runtime/web-play.md, "The intro movie"); absent
+  // from a module built without the `movie` feature.
+  h2w_movie_open?(handle: number, ptr: number, len: number): number;
+  h2w_movie_next?(): number;
+  h2w_movie_pixels_ptr?(): number;
+  h2w_movie_pixels_len?(): number;
+  h2w_movie_audio_ptr?(): number;
+  h2w_movie_audio_len?(): number;
+  h2w_movie_close?(): number;
 }
+
+/** The movie exports, or the error a build without them answers. */
+function movieOf(m: Exports) {
+  const { h2w_movie_open: open, h2w_movie_next: next, h2w_movie_pixels_ptr: pixelsPtr, h2w_movie_pixels_len: pixelsLen, h2w_movie_audio_ptr: audioPtr, h2w_movie_audio_len: audioLen, h2w_movie_close: close } = m;
+  if (!open || !next || !pixelsPtr || !pixelsLen || !audioPtr || !audioLen || !close) throw new Error("this build of the site has no movie player");
+  return { open, next, pixelsPtr, pixelsLen, audioPtr, audioLen, close };
+}
+
+/** The decoded frame's buffers copied out of the module's memory, once, into
+ * buffers of their own that the reply transfers. */
+function movieFrame(m: Exports): MovieFrame {
+  const mv = movieOf(m);
+  const pixels = new Uint8Array(m.memory.buffer, mv.pixelsPtr(), mv.pixelsLen()).slice().buffer;
+  const samples = mv.audioLen();
+  const audio = samples ? new Int16Array(m.memory.buffer, mv.audioPtr(), samples).slice().buffer : null;
+  return { pixels, audio };
+}
+
+/** The file the open movie is read from, while it is open. */
+let movieFile = 0;
 
 /** The boot load's exports, or the error a build without them answers. */
 function bootOf(m: Exports) {
@@ -90,7 +119,7 @@ function hold(f: File): number {
 
 self.onmessage = async (ev: MessageEvent<Request>) => {
   const q = ev.data;
-  const reply = (r: Omit<Reply, "id">) => self.postMessage({ id: q.id, ...r } as Reply);
+  const reply = (r: Omit<Reply, "id">, transfer: Transferable[] = []) => self.postMessage({ id: q.id, ...r } as Reply, transfer);
   try {
     if (q.op === "decodeMenuAudio") {
       const { decodeMenuAsf } = await import("./menuAsf");
@@ -163,6 +192,30 @@ self.onmessage = async (ev: MessageEvent<Request>) => {
         break;
       case "boot.end":
         reply({ ok: call(m, () => bootOf(m).end()) });
+        break;
+      case "movie.open": {
+        const mv = movieOf(m);
+        if (movieFile) files.delete(movieFile);
+        movieFile = 0;
+        if ("file" in q) {
+          const h = (movieFile = hold(q.file));
+          reply({ ok: call(m, () => mv.open(h, 0, 0)) });
+        } else {
+          reply({ ok: call(m, (p, n) => mv.open(q.handle, p, n), q.inside) });
+        }
+        break;
+      }
+      case "movie.next": {
+        const more = call(m, () => movieOf(m).next()) as boolean;
+        if (!more) { reply({ ok: null }); break; }
+        const frame = movieFrame(m);
+        reply({ ok: frame }, frame.audio ? [frame.pixels, frame.audio] : [frame.pixels]);
+        break;
+      }
+      case "movie.close":
+        if (movieFile) files.delete(movieFile);
+        movieFile = 0;
+        reply({ ok: call(m, () => movieOf(m).close()) });
         break;
     }
   } catch (e) {

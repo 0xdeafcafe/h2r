@@ -23,7 +23,31 @@ export type Request = Base &
     | { op: "boot.step" }
     | { op: "boot.summary" }
     | { op: "boot.end" }
+    /** Open a movie (intro.ts): the file at `inside` of the disc image
+     * `handle`, or a loose `file` (a game folder's). Answers MovieInfo. */
+    | { op: "movie.open"; handle: number; inside: string }
+    | { op: "movie.open"; file: File }
+    /** The open movie's next frame (MovieFrame, its buffers transferred), or null at its end. */
+    | { op: "movie.next" }
+    | { op: "movie.close" }
   );
+
+/** A movie's picture size, rate (`fps_num / fps_den`), frames and sound (0 channels: none). */
+export interface MovieInfo {
+  width: number;
+  height: number;
+  fps_num: number;
+  fps_den: number;
+  frames: number;
+  sample_rate: number;
+  channels: number;
+}
+
+/** One decoded frame: RGBA8 rows top first, and the interleaved i16 sound it carried (maybe none). */
+export interface MovieFrame {
+  pixels: ArrayBuffer;
+  audio: ArrayBuffer | null;
+}
 
 /** Where the worker holds a map: a loose map's handle, or a disc image's and the map's path in it. */
 export type Held = { handle: number; inside?: string };

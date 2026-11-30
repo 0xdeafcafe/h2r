@@ -6,7 +6,8 @@
 // crates. Until they are seen building for wasm32 in the Pages check, a
 // failed build falls back to the module without it: the reports still
 // deploy, and the page says the boot load isn't in this build
-// (docs/runtime/web-play.md, "The boot load").
+// (docs/runtime/web-play.md, "The boot load"). The intro movie (feature
+// `movie`) is in both builds.
 import { $ } from "bun";
 import { copyFileSync, mkdirSync } from "node:fs";
 import { resolve } from "node:path";
@@ -15,7 +16,7 @@ const root = resolve(import.meta.dir, "../../..");
 const build = $`cargo build -p h2-web --release --target wasm32-unknown-unknown`.cwd(root).nothrow();
 if ((await build).exitCode !== 0) {
   console.warn("h2-web with the boot load did not build for wasm32; building it without (feature `boot` off)");
-  await $`cargo build -p h2-web --release --target wasm32-unknown-unknown --no-default-features --features module`.cwd(root);
+  await $`cargo build -p h2-web --release --target wasm32-unknown-unknown --no-default-features --features module,movie`.cwd(root);
 }
 const target = process.env.CARGO_TARGET_DIR ?? resolve(root, "target");
 mkdirSync(resolve(import.meta.dir, "../public"), { recursive: true });

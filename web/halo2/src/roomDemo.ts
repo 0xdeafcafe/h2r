@@ -23,5 +23,6 @@ export function demoDisc(): Opened {
     menuAudioSource: async () => new Blob(),
     fontFiles: [],
     file: () => undefined,
+    intro: null,
   };
 }
