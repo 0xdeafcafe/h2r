@@ -49,6 +49,8 @@ pub(super) struct Mock {
     flavours: [u8; 15],
     state_byte: u8,
     projectiles: Vec<u32>,
+    sound_calls: Vec<sound::SoundCall>,
+    class_targets: Vec<(u32, u32, u32)>,
 }
 
 impl Mock {
@@ -383,6 +385,25 @@ impl sound::SoundHost for Mock {
     fn suppress_ambience_update_on_revert(&mut self) -> HostResult<()> {
         self.note("suppress ambience");
         Ok(())
+    }
+    fn sound_call(&mut self, call: sound::SoundCall) -> HostResult<()> {
+        self.sound_calls.push(call);
+        Ok(())
+    }
+    fn class_target(&mut self, word: u32, decibels: u32, seconds: u32) -> HostResult<()> {
+        self.class_targets.push((word, decibels, seconds));
+        Ok(())
+    }
+    /// A mock conversion: the bits plus one.
+    fn gain_decibels(&mut self, gain: u32) -> u32 {
+        gain.wrapping_add(1)
+    }
+    fn sound_word(&mut self, at: u32) -> HostResult<u32> {
+        Ok(match at {
+            sound::START_WORD => 0xaaaa,
+            sound::CLASS_SECONDS => 0.5f32.to_bits(),
+            _ => 0,
+        })
     }
 }
 
@@ -1099,4 +1120,100 @@ fn render_flags_and_blocks_take_the_argument() {
         m.log,
         ["shadows 0", "shadows 1", "cache block", "shown 1", "screen start false", "screen stop", "kill volume -1"]
     );
+}
+
+#[test]
+fn the_sound_starts_call_the_sound_system_with_the_evaluators_registers() {
+    use sound::{SoundCall, SoundThen};
+    let mut m = Mock::default();
+    call(&mut m, 0x002a_9d70, &[7]);
+    call(&mut m, 0x002a_9db0, &[1, 2, 3, 4]);
+    call(&mut m, 0x002a_9e00, &[1, 2, 3]);
+    call(&mut m, 0x002a_9e60, &[1, 2, 3, 40, 50]);
+    call(&mut m, 0x002a_9ed0, &[1, 2, 3, 4]);
+    let neg = u32::MAX;
+    let mut start = SoundCall::new(0x0018_9a50, SoundThen::Void);
+    (start.edi, start.esi, start.eax, start.stack) = (1, 2, 4, vec![3]);
+    let words = |tail: [u32; 4]| {
+        let mut c = SoundCall::new(0x0018_9cd0, SoundThen::Void);
+        c.stack = vec![1, 2, 3, tail[0], tail[1], tail[2], tail[3]];
+        c
+    };
+    assert_eq!(
+        m.sound_calls,
+        [
+            start,
+            words([0xaaaa, 0xaaaa, neg, 0]),
+            words([41, 51, neg, 0]),
+            words([0xaaaa, 0xaaaa, 4, 0]),
+        ],
+        "the predict makes no call; the 3d start converts both gains"
+    );
+}
+
+#[test]
+fn the_sound_queries_and_stops_name_their_entry_and_answer() {
+    use sound::{SoundCall, SoundThen};
+    let mut m = Mock::default();
+    call(&mut m, 0x002a_9f30, &[9]);
+    call(&mut m, 0x002a_9f70, &[9, 5]);
+    call(&mut m, 0x002a_9fe0, &[9]);
+    call(&mut m, 0x002a_a020, &[9]);
+    call(&mut m, 0x002a_a060, &[9, 8, 7]);
+    call(&mut m, 0x002a_a0b0, &[9]);
+    call(&mut m, 0x002a_a0f0, &[9, 8, 7]);
+    call(&mut m, 0x002a_a140, &[9]);
+    call(&mut m, 0x002a_a180, &[9]);
+    let entries: Vec<(u32, SoundThen)> = m.sound_calls.iter().map(|c| (c.entry, c.then)).collect();
+    assert_eq!(
+        entries,
+        [
+            (0x18a1c0, SoundThen::Eax),
+            (0x18a2f0, SoundThen::Time),
+            (0x18a240, SoundThen::Void),
+            (0x18a380, SoundThen::Void),
+            (0x189b20, SoundThen::Void),
+            (0x18a3e0, SoundThen::Void),
+            (0x18a430, SoundThen::Void),
+            (0x18a4d0, SoundThen::Void),
+            (0x18a530, SoundThen::Void),
+        ]
+    );
+    let c = &m.sound_calls;
+    assert_eq!((c[0].eax, c[1].edi, c[1].stack.clone()), (9, 9, vec![5]));
+    assert_eq!((c[3].edx, c[4].edi, c[4].stack.clone(), c[6].stack.clone()), (9, 9, vec![8, 7], vec![9, 8, 7]));
+    assert_eq!((c[7].edi, c[8].ebx), (9, 9));
+    let _: &SoundCall = &c[0];
+}
+
+#[test]
+fn a_looping_scale_or_flag_looks_the_loop_up_unless_the_tag_is_none() {
+    use sound::SoundThen;
+    let mut m = Mock::default();
+    call(&mut m, 0x002a_a1c0, &[u32::MAX, 1.0f32.to_bits()]);
+    call(&mut m, 0x002a_a240, &[u32::MAX, 1]);
+    assert!(m.sound_calls.is_empty(), "a none tag skips the lookup");
+    call(&mut m, 0x002a_a1c0, &[5, 2.0f32.to_bits()]);
+    call(&mut m, 0x002a_a240, &[5, 0x100]);
+    assert_eq!(
+        m.sound_calls.iter().map(|c| (c.entry, c.stack.clone(), c.then)).collect::<Vec<_>>(),
+        [
+            (0x18d1c0, vec![5], SoundThen::LoopScale { scale: 2.0f32.to_bits() }),
+            (0x18d1c0, vec![5], SoundThen::LoopFlag { on: false }),
+        ],
+        "the flag is the argument's low byte"
+    );
+}
+
+#[test]
+fn the_class_gains_set_targets_in_rust_over_half_the_ticks_in_seconds() {
+    let mut m = Mock::default();
+    call(&mut m, 0x002a_a2c0, &[3, 10, 4]);
+    call(&mut m, 0x002a_a330, &[3, 10, 0xfffe]);
+    assert_eq!(m.class_targets, [(3, 11, 2.0f32.to_bits()), (3, 10, (-1.0f32).to_bits())]);
+    assert!(m.sound_calls.is_empty());
+    call(&mut m, 0x002a_a3a0, &[6, 0x101]);
+    call(&mut m, 0x002a_a3f0, &[6]);
+    assert_eq!((m.sound_calls[0].entry, m.sound_calls[0].ebx, m.sound_calls[0].stack.clone()), (0x221a20, 1, vec![6]));
+    assert_eq!((m.sound_calls[1].entry, m.sound_calls[1].ebx), (0x225ef0, 6));
 }
