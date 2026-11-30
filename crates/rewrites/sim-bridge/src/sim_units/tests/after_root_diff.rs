@@ -70,7 +70,7 @@ fn the_typed_after_root_matches_112dc0() {
             }
         }
         assert!(done, "112dc0 seed {seed}: no end in {STEPS} steps");
-        assert_eq!(cpu.gpr[4], STACK + 8, "seed {seed}: the slot pops its two arguments");
+        assert_eq!(cpu.gpr[4], STACK + 12, "seed {seed}: the slot pops its return address and two arguments");
 
         let mem = Arc::new(Mutex::new(typed_g));
         {

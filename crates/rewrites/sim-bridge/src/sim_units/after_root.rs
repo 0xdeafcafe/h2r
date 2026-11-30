@@ -27,6 +27,9 @@ use sim_core::math::NodeMatrix;
 /// The label of the entry.
 pub const LABEL: &str = "unit after root: typed";
 
+/// The point whose lifted body this replaces.
+pub const REPLACED: [&points::Point; 1] = [&points::UNIT_AFTER_ROOT];
+
 const NONE: u32 = u32::MAX;
 /// The unit's body: the offset of the block holding the parent handle, and
 /// the handle's offset in it.

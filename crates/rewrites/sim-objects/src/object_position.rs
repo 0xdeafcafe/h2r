@@ -69,6 +69,9 @@ mod tests {
     use super::*;
     use guest_layout::{FlatRam, MemMut};
 
+    /// Where the fixture lives: inside the RAM that holds the two pointers.
+    const B: u32 = 0x4f_0000;
+
     fn w(m: &mut FlatRam, at: u32, v: u32) {
         m.write_bytes(at, &v.to_le_bytes()).unwrap();
     }
@@ -76,24 +79,24 @@ mod tests {
     /// Objects 1 (a child) and 2 (its root); the root's model instance 0
     /// has the node `index` of `count`, node 2 holding the position.
     fn world(index: u8, count: u32, model: u32) -> FlatRam {
-        let mut m = FlatRam::new(0, 0x10000);
-        w(&mut m, OBJECTS, 0x1000);
-        w(&mut m, 0x1044, 0x2000);
-        for (slot, body) in [(1u32, 0x3000u32), (2, 0x3100)] {
-            w(&mut m, 0x2000 + slot * 12 + 8, body);
+        let mut m = FlatRam::new(0x4e_0000, 0x4_0000);
+        w(&mut m, OBJECTS, B + 0x1000);
+        w(&mut m, B + 0x1044, B + 0x2000);
+        for (slot, body) in [(1u32, B + 0x3000), (2, B + 0x3100)] {
+            w(&mut m, B + 0x2000 + slot * 12 + 8, body);
         }
-        w(&mut m, 0x3000 + PARENT, 2);
-        w(&mut m, 0x3100 + PARENT, u32::MAX);
-        w(&mut m, 0x3100 + MODEL, model);
-        w(&mut m, MODELS, 0x4000);
-        w(&mut m, 0x4044, 0x5000);
-        m.write_bytes(0x5018, &[index]).unwrap();
-        w(&mut m, 0x5074, count);
-        w(&mut m, 0x5070, 0x6000);
-        w(&mut m, 0x6000 + 2 * 0x60 + 0x40, 0x7000);
-        w(&mut m, 0x703c, 0x7100);
+        w(&mut m, B + 0x3000 + PARENT, 2);
+        w(&mut m, B + 0x3100 + PARENT, u32::MAX);
+        w(&mut m, B + 0x3100 + MODEL, model);
+        w(&mut m, MODELS, B + 0x4000);
+        w(&mut m, B + 0x4044, B + 0x5000);
+        m.write_bytes(B + 0x5018, &[index]).unwrap();
+        w(&mut m, B + 0x5074, count);
+        w(&mut m, B + 0x5070, B + 0x6000);
+        w(&mut m, B + 0x6000 + 2 * 0x60 + 0x40, B + 0x7000);
+        w(&mut m, B + 0x703c, B + 0x7100);
         for (i, v) in [1u32, 2, 3].into_iter().enumerate() {
-            w(&mut m, 0x7170 + 4 * i as u32, v);
+            w(&mut m, B + 0x7170 + 4 * i as u32, v);
         }
         m
     }

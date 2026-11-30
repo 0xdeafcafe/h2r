@@ -429,7 +429,7 @@ mod tests {
         assert!(!plan.chains.contains_key(&points::CACHE_TAGS_LOAD.base));
         assert_eq!(
             plan.chains.len(),
-            PHYSICS_PORTS.len() + 13,
+            PHYSICS_PORTS.len() + 14,
             "unexpected extra chains"
         );
     }
