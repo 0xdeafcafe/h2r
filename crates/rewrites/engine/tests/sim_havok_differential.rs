@@ -5535,9 +5535,29 @@ fn prime_pressure(code: &mut lifted::Original) {
     }
 }
 
+/// The level 3 report `0x1c4590(1)` (`ret 4`). The model makes no call for it, so the lifted side
+/// skips it unlogged and counts it ([`sh_skip_report`]); `pressure_report_writes_nothing` proves
+/// the skip changes no byte.
+const SH_REPORT: u32 = 0x001c_4590;
+thread_local! {
+    static SH_REPORTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Answers a stop at the report as `ret 4` with nothing written.
+fn sh_skip_report(cpu: &mut Cpu, mem: &FlatMemory) -> bool {
+    if cpu.eip != SH_REPORT {
+        return false;
+    }
+    SH_REPORTS.with(|n| n.set(n.get() + 1));
+    let sp = cpu.gpr[4];
+    cpu.eip = sh_word(&mem.bytes, sp);
+    cpu.gpr[4] = sp + 8;
+    true
+}
+
 /// The callees the lifted shell reaches, stubbed: entry, kind, stack
 /// arguments, bytes the callee pops.
-const SH_STUBS: [(u32, ShellCallee, u32, u32); 26] = [
+const SH_STUBS: [(u32, ShellCallee, u32, u32); 25] = [
     (0x0032_12d6, ShellCallee::Control, 2, 0),
     (SH_LISTENER, ShellCallee::Listener, 2, 8),
     (SH_BP_QUERY, ShellCallee::BroadphaseQuery, 2, 8),
@@ -5571,7 +5591,6 @@ const SH_STUBS: [(u32, ShellCallee, u32, u32); 26] = [
     (0x001c_4040, ShellCallee::Evict, 3, 12),
     (0x001c_27a0, ShellCallee::Teardown, 0, 0),
     (0x001c_2690, ShellCallee::Rebuild, 0, 0),
-    (0x001c_4590, ShellCallee::Report, 1, 4),
 ];
 
 /// What the stubs answer, drawn once per case so both sides get the same.
@@ -6100,7 +6119,6 @@ fn sh_call(callee: ShellCallee, target: u32, ecx: u32, edi: u32, eax: u32, args:
         ShellCallee::Control => (call.a0, call.a1) = (a0, a1),
         // The pressure loop's callouts: `al` and the stack words' bytes are what retail sets (the rest of each is stack residue).
         ShellCallee::Evict => (call.ecx, call.eax, call.a0, call.a1, call.a2) = (ecx, eax & 0xff, a0 & 0xff, a1 & 0xff, a2),
-        ShellCallee::Report => call.a0 = a0,
         ShellCallee::LifoTake | ShellCallee::LifoRelease => (call.ecx, call.a0, call.a1) = (ecx, a0, a1),
         ShellCallee::LifoGrow => (call.ecx, call.a0, call.a1, call.a2) = (ecx, a0, a1, a2),
         ShellCallee::LifoBlock => (call.ecx, call.a0) = (ecx, a0),
@@ -6127,10 +6145,13 @@ fn sh_lifted(code: &mut lifted::Original, mem: &mut FlatMemory, mut script: Shel
     cpu.x87.control = 0x027f;
     let mut log = Vec::new();
     loop {
-        let stop = |c: &Cpu| c.eip == EXIT || SH_STUBS.iter().any(|s| s.0 == c.eip);
+        let stop = |c: &Cpu| c.eip == EXIT || c.eip == SH_REPORT || SH_STUBS.iter().any(|s| s.0 == c.eip);
         lifted::code::run_until(code, &mut cpu, mem, 5_000_000, stop).unwrap_or_else(|e| panic!("the lifted shell: {e}"));
         if cpu.eip == EXIT {
             return (log, cpu.mxcsr);
+        }
+        if sh_skip_report(&mut cpu, mem) {
+            continue;
         }
         let &(target, callee, count, pop) = SH_STUBS.iter().find(|s| s.0 == cpu.eip).unwrap();
         let sp = cpu.gpr[4];
@@ -6205,7 +6226,8 @@ fn havok_shell_matches_lifted() {
     }
     let (mut walked, mut destroyed, mut empty, mut islands, mut listeners) = (0, 0, 0, 0, 0);
     let (mut removed, mut grown, mut heard, mut flagged) = (0, 0, 0, 0);
-    let (mut reported, mut evicted, mut torn, mut remade) = (0, 0, 0, 0);
+    let (mut evicted, mut torn, mut remade) = (0, 0, 0);
+    SH_REPORTS.with(|n| n.set(0));
     for seed in 0..512u64 {
         let mut r = Rng(0x001c_3d30_0000 + seed);
         let mut mem = base.clone();
@@ -6238,13 +6260,13 @@ fn havok_shell_matches_lifted() {
         removed += lifted_log.iter().filter(|c| c.target == SH_BP_QUERY).count();
         grown += lifted_log.iter().filter(|c| c.target == SH_LIFO_TAKE).count();
         heard += lifted_log.iter().filter(|c| c.target == SH_LISTENER1).count();
-        reported += lifted_log.iter().filter(|c| c.target == 0x001c_4590).count();
         evicted += lifted_log.iter().filter(|c| c.target == 0x001c_4040).count();
         torn += lifted_log.iter().filter(|c| c.target == 0x001c_27a0).count();
         remade += usize::from(sh_word(&mem.bytes, 0x0047_989c) == SH_POOLS + 0x800);
     }
     // The pools hold entries in most seeds, so the check runs the level 3 path: a report, the
     // evictions, the teardowns and rebuilds, and the heap pool made again when a rebuild drops it.
+    let reported = SH_REPORTS.with(|n| n.get());
     assert!(reported > 128 && evicted > 128 && torn > 32 && remade > 8, "{reported} reports, {evicted} evictions, {torn} teardowns, {remade} heap pools remade");
     // A removal is one `vt[+0x0c]` query of the broadphase, made for an object of the world's removal
     // list (`W+0xf0`, `sh_world`) that is still in an island, with the world unlocked (`+0x12c` is 0
@@ -6337,7 +6359,6 @@ fn br_pressure(callee: BracketCallee) -> Option<ShellCallee> {
         BracketCallee::Evict => Some(ShellCallee::Evict),
         BracketCallee::Teardown => Some(ShellCallee::Teardown),
         BracketCallee::Rebuild => Some(ShellCallee::Rebuild),
-        BracketCallee::Report => Some(ShellCallee::Report),
         _ => None,
     }
 }
@@ -6372,10 +6393,13 @@ fn br_lifted(code: &mut lifted::Original, mem: &mut FlatMemory, mut script: Brac
     cpu.x87.control = 0x027f;
     let mut log = Vec::new();
     loop {
-        let stop = |c: &Cpu| c.eip == EXIT || BR_STUBS.iter().any(|s| s.0 == c.eip) || SH_STUBS.iter().any(|s| s.0 == c.eip);
+        let stop = |c: &Cpu| c.eip == EXIT || c.eip == SH_REPORT || BR_STUBS.iter().any(|s| s.0 == c.eip) || SH_STUBS.iter().any(|s| s.0 == c.eip);
         lifted::code::run_until(code, &mut cpu, mem, 5_000_000, stop).unwrap_or_else(|e| panic!("the lifted bracket: {e}"));
         if cpu.eip == EXIT {
             return (log, cpu.mxcsr);
+        }
+        if sh_skip_report(&mut cpu, mem) {
+            continue;
         }
         let sp = cpu.gpr[4];
         let arg = |i: u32| sh_word(&mem.bytes, sp + 4 + 4 * i);
@@ -6400,53 +6424,10 @@ fn br_lifted(code: &mut lifted::Original, mem: &mut FlatMemory, mut script: Brac
     }
 }
 
-/// The model's bracket over a copy of the same memory, answered by the same script.
-fn br_model(bytes: Vec<u8>, mut script: BracketScript, mxcsr: u32) -> (Vec<ShellCall>, u32, Vec<u8>) {
-    let mut port = guest_layout::FlatMemory { base: 0, bytes };
-    let (mut model, mut eax, mut mx, mut log) = (Bracket::new(SH_BLOCK), 0, mxcsr, Vec::new());
-    loop {
-        match model.advance(&mut port, eax).unwrap_or_else(|f| panic!("the model's bracket: {f:?}")) {
-            BracketNext::Done => return (log, mx, port.bytes),
-            BracketNext::Call(call) if br_pressure(call.callee).is_some() => {
-                // The pressure loop's callouts log and answer as the shell's do.
-                let callee = br_pressure(call.callee).unwrap();
-                let args = [call.args.first().copied().unwrap_or(0), call.args.get(1).copied().unwrap_or(0), call.args.get(2).copied().unwrap_or(0)];
-                let ecx = call.ecx.unwrap_or(0);
-                log.push(sh_call(callee, call.target, ecx, 0, call.eax.unwrap_or(0), args, &port.bytes, mx));
-                let reply = script.shell.reply(callee, ecx, args);
-                eax = sh_apply(&mut port.bytes, reply);
-            }
-            BracketNext::Call(call) => {
-                let regs = [call.eax.unwrap_or(0), 0, call.edx.unwrap_or(0), call.esi.unwrap_or(0), call.edi.unwrap_or(0)];
-                let a0 = call.args.first().copied().unwrap_or(0);
-                log.push(br_log(call.target, regs, a0, &port.bytes, mx));
-                eax = if call.callee == BracketCallee::Next { script.next(&mut port.bytes, a0) } else { 0xdead_beef };
-            }
-            BracketNext::Step(want) => {
-                if let Some((and, or)) = want.mxcsr {
-                    mx = (mx & and) | or;
-                }
-                let args = [want.args.first().copied().unwrap_or(0), want.args.get(1).copied().unwrap_or(0), want.args.get(2).copied().unwrap_or(0)];
-                let args = sh_wide(want.callee, args, &|i| want.args.get(i as usize).copied().unwrap_or(0));
-                let (ecx, edi) = (want.ecx.unwrap_or(0), want.edi.unwrap_or(0));
-                log.push(sh_call(want.callee, want.target, ecx, edi, want.eax.unwrap_or(0), args, &port.bytes, mx));
-                let reply = script.shell.reply(want.callee, ecx, args);
-                eax = sh_apply(&mut port.bytes, reply);
-            }
-        }
-    }
-}
-
-/// The bracket on seeded worlds: the lifted `0x1c2b10` (its callees stubbed,
-/// `0x311100` and `0x30fcb0` lifted) and the model make the same calls in
-/// the same order with the same registers, iterator words and MXCSR, and
-/// leave the same RAM outside the dead stack and the same MXCSR.
-#[test]
-fn havok_bracket_matches_lifted() {
-    let Some((image, base)) = ram() else { return };
-    let mut code = image.original();
+/// The lifted bracket's functions, lifted for the test: its own, the step's and the island passes'.
+fn prime_bracket(code: &mut lifted::Original) {
     code.prime(bracket::ENTRY);
-    prime_pressure(&mut code);
+    prime_pressure(code);
     code.prime(0x0031_1100);
     code.prime(0x0030_fcb0);
     code.prime(0x0031_5fe0);
@@ -6467,8 +6448,66 @@ fn havok_bracket_matches_lifted() {
     for pass in [0x0031_75e0, 0x0031_73f0, 0x0031_7950, 0x0031_7c00, 0x0030_d870, 0x0030_d900, 0x002d_9160, 0x002d_91d0, 0x002d_8db0, 0x0037_2b50, 0x0037_2a80, 0x0030_d9a0, 0x0030_da30, 0x0031_7060, 0x0031_7100, 0x0031_63c0] {
         code.prime(pass);
     }
+}
+
+/// What the model's side does for one call of the bracket: logs it as the lifted side's stub does,
+/// answers it from `script` and returns the `eax` it leaves.
+fn br_handle(port: &mut guest_layout::FlatMemory, script: &mut BracketScript, log: &mut Vec<ShellCall>, mx: &mut u32, next: BracketNext) -> u32 {
+    match next {
+        BracketNext::Done => unreachable!("the caller ends at the bracket's end"),
+        BracketNext::Call(call) if br_pressure(call.callee).is_some() => {
+            // The pressure loop's callouts log and answer as the shell's do.
+            let callee = br_pressure(call.callee).unwrap();
+            let args = [call.args.first().copied().unwrap_or(0), call.args.get(1).copied().unwrap_or(0), call.args.get(2).copied().unwrap_or(0)];
+            let ecx = call.ecx.unwrap_or(0);
+            log.push(sh_call(callee, call.target, ecx, 0, call.eax.unwrap_or(0), args, &port.bytes, *mx));
+            let reply = script.shell.reply(callee, ecx, args);
+            sh_apply(&mut port.bytes, reply)
+        }
+        BracketNext::Call(call) => {
+            let regs = [call.eax.unwrap_or(0), 0, call.edx.unwrap_or(0), call.esi.unwrap_or(0), call.edi.unwrap_or(0)];
+            let a0 = call.args.first().copied().unwrap_or(0);
+            log.push(br_log(call.target, regs, a0, &port.bytes, *mx));
+            if call.callee == BracketCallee::Next { script.next(&mut port.bytes, a0) } else { 0xdead_beef }
+        }
+        BracketNext::Step(want) => {
+            if let Some((and, or)) = want.mxcsr {
+                *mx = (*mx & and) | or;
+            }
+            let args = [want.args.first().copied().unwrap_or(0), want.args.get(1).copied().unwrap_or(0), want.args.get(2).copied().unwrap_or(0)];
+            let args = sh_wide(want.callee, args, &|i| want.args.get(i as usize).copied().unwrap_or(0));
+            let (ecx, edi) = (want.ecx.unwrap_or(0), want.edi.unwrap_or(0));
+            log.push(sh_call(want.callee, want.target, ecx, edi, want.eax.unwrap_or(0), args, &port.bytes, *mx));
+            let reply = script.shell.reply(want.callee, ecx, args);
+            sh_apply(&mut port.bytes, reply)
+        }
+    }
+}
+
+/// The model's bracket over a copy of the same memory, answered by the same script.
+fn br_model(bytes: Vec<u8>, mut script: BracketScript, mxcsr: u32) -> (Vec<ShellCall>, u32, Vec<u8>) {
+    let mut port = guest_layout::FlatMemory { base: 0, bytes };
+    let (mut model, mut eax, mut mx, mut log) = (Bracket::new(SH_BLOCK), 0, mxcsr, Vec::new());
+    loop {
+        match model.advance(&mut port, eax).unwrap_or_else(|f| panic!("the model's bracket: {f:?}")) {
+            BracketNext::Done => return (log, mx, port.bytes),
+            next => eax = br_handle(&mut port, &mut script, &mut log, &mut mx, next),
+        }
+    }
+}
+
+/// The bracket on seeded worlds: the lifted `0x1c2b10` (its callees stubbed,
+/// `0x311100` and `0x30fcb0` lifted) and the model make the same calls in
+/// the same order with the same registers, iterator words and MXCSR, and
+/// leave the same RAM outside the dead stack and the same MXCSR.
+#[test]
+fn havok_bracket_matches_lifted() {
+    let Some((image, base)) = ram() else { return };
+    let mut code = image.original();
+    prime_bracket(&mut code);
     let (mut released, mut overflowed, mut nexts, mut stepped, mut freed) = (0, 0, 0, 0, 0);
-    let (mut reported, mut evicted, mut torn) = (0, 0, 0);
+    let (mut evicted, mut torn) = (0, 0);
+    SH_REPORTS.with(|n| n.set(0));
     for seed in 0..512u64 {
         let mut r = Rng(0x001c_2b10_0000 + seed);
         let mut mem = base.clone();
@@ -6492,14 +6531,252 @@ fn havok_bracket_matches_lifted() {
         nexts += lifted_log.iter().filter(|c| c.target == 0x000b_aeb0).count();
         stepped += lifted_log.iter().filter(|c| c.target == 0x0032_12c5).count();
         freed += lifted_log.iter().filter(|c| c.target == 0x0016_ba40).count();
-        reported += lifted_log.iter().filter(|c| c.target == 0x001c_4590).count();
         evicted += lifted_log.iter().filter(|c| c.target == 0x001c_4040).count();
         torn += lifted_log.iter().filter(|c| c.target == 0x001c_27a0).count();
     }
+    let reported = SH_REPORTS.with(|n| n.get());
     assert!(reported > 128 && evicted > 128 && torn > 32, "{reported} reports, {evicted} evictions, {torn} teardowns");
     assert!(
         released > 128 && overflowed > 128 && nexts > 512 && stepped == 512 && freed == released,
         "{released} releases, {overflowed} overflows, {nexts} iterator calls, {stepped} steps, {freed} frees"
+    );
+}
+
+// ---- Physics' teardown `0x001c27a0` (docs/engine/world-teardown.md, lane T2) ----
+
+use engine::havok_teardown::{self as teardown, Callee as TdCallee, Teardown};
+
+const TD_BASE: u32 = 0x0077_0000;
+const TD_TABLE: u32 = TD_BASE + 0x100;
+const TD_OBJECT: u32 = TD_BASE + 0x200;
+const TD_SHAPE: u32 = TD_BASE + 0x240;
+const TD_BODY: u32 = TD_BASE + 0x280;
+const TD_ARRAY: u32 = TD_BASE + 0x304;
+const TD_LISTENER: u32 = TD_BASE + 0x400;
+const TD_WORLD_LISTENER: u32 = TD_BASE + 0x440;
+const TD_RECORD: u32 = TD_BASE + 0x480;
+const TD_ACTIVITY: u32 = TD_BASE + 0x500;
+
+/// The teardown's own callees: entry, stack arguments, bytes the callee pops. (The bracket's are
+/// `BR_STUBS` and the destructor is `SH_DESTRUCTOR`.)
+const TD_STUBS: [(u32, u32, u32); 6] = [(0x0030_f800, 2, 8), (0x0030_c3e0, 1, 4), (0x0027_9740, 1, 0), (0x0032_1379, 1, 0), (0x002d_7f00, 0, 0), (0x0014_6ac0, 0, 0)];
+
+/// What the stubs answer: the bracket's, and whether `0x279740` keeps an object alive.
+#[derive(Clone)]
+struct TeardownScript {
+    bracket: BracketScript,
+    keeps: std::collections::VecDeque<bool>,
+}
+
+impl TeardownScript {
+    fn new(r: &mut Rng) -> Self {
+        TeardownScript { bracket: BracketScript::new(r), keeps: (0..16).map(|_| r.below(2) == 1).collect() }
+    }
+
+    /// `eax` for `0x279740`: only `al` is read.
+    fn keep(&mut self) -> u32 {
+        0xdead_be00 | u32::from(self.keeps.pop_front().unwrap_or(false))
+    }
+}
+
+/// What a teardown callee reads, as both sides log it.
+fn td_log(target: u32, ecx: u32, args: [u32; 2], mxcsr: u32) -> ShellCall {
+    let mut call = ShellCall { target, ecx: 0, edi: 0, esi: 0, edx: 0, eax: 0, a0: 0, a1: 0, a2: 0, mxcsr };
+    match target {
+        0x0030_f800 => (call.ecx, call.a0, call.a1) = (ecx, sh_norm(args[0]), args[1]),
+        0x0030_c3e0 => (call.ecx, call.a0) = (ecx, args[0]),
+        0x0027_9740 | 0x0032_1379 => call.a0 = args[0],
+        _ => {}
+    }
+    call
+}
+
+/// The world the teardown leaves: the bracket's world, with the level body, the listeners, the
+/// counted objects and the pools the teardown walks.
+fn td_world(r: &mut Rng, mem: &mut FlatMemory) {
+    br_world(r, mem);
+    assert!(mem.load(0x0047_f05b, &[r.below(2) as u8]));
+    assert!(mem.load(0x0051_0c58, &[r.below(2) as u8]));
+    word(mem, 0x0046_1df4, 0x002d_7f00);
+    for slot in 0..16 {
+        word(mem, TD_TABLE + 4 * slot, SH_DESTRUCTOR);
+    }
+    let counted = |mem: &mut FlatMemory, at: u32, refs: u32| {
+        word(mem, at, TD_TABLE);
+        assert!(mem.load(at + 6, &(refs as u16).to_le_bytes()));
+    };
+    // The world (`[0x51e9a4]` is the shell's), the object it holds, the shape and the body, and the
+    // world's listener and the step record.
+    counted(mem, SH_WORLD, 1 + r.below(2));
+    counted(mem, TD_OBJECT, 1 + r.below(2));
+    counted(mem, TD_SHAPE, 1 + r.below(2));
+    counted(mem, TD_BODY, 1 + r.below(2));
+    counted(mem, TD_WORLD_LISTENER, 1);
+    counted(mem, TD_RECORD, 1);
+    word(mem, 0x0051_e9ac, TD_OBJECT);
+    word(mem, 0x004f_55b0, if r.below(4) == 0 { 0 } else { TD_SHAPE });
+    word(mem, 0x0047_f048, TD_BODY);
+    word(mem, 0x0051_e9a8, if r.below(3) == 0 { 0 } else { TD_WORLD_LISTENER });
+    word(mem, 0x0051_eca8, if r.below(3) == 0 { 0 } else { TD_RECORD });
+    word(mem, 0x0051_ecac, TD_LISTENER);
+    word(mem, 0x0047_f050, 1 + r.below(5));
+    word(mem, 0x0047_f04c, r.below(8));
+    // The level body's listener array: the listener sometimes, and a word before the array that an
+    // absent listener has zeroed.
+    let count = [0u32, 1, 2, 4, u32::MAX][r.below(5) as usize];
+    word(mem, TD_BODY + 0x64, count);
+    word(mem, TD_BODY + 0x60, TD_ARRAY);
+    word(mem, TD_ARRAY - 4, 0xabcd);
+    for i in 0..4 {
+        word(mem, TD_ARRAY + 4 * i, [TD_LISTENER, 0x1111, 0x2222][r.below(3) as usize]);
+    }
+    // The activity pools and the component pool's live records.
+    for (k, slot) in [0x0051_ebfc, 0x0051_ec00].into_iter().enumerate() {
+        let pool = TD_ACTIVITY + 0x40 * k as u32;
+        word(mem, slot, pool);
+        assert!(mem.load(pool + 0x29, &[1]));
+    }
+    word(mem, 0x0051_e9b8, BR_COMPONENTS);
+    word(mem, BR_COMPONENTS + 0x24, 0xa0);
+    word(mem, BR_COMPONENTS + 0x38, r.below(5));
+    word(mem, BR_COMPONENTS + 0x48, BR_COMPONENTS + 0x80);
+    word(mem, BR_COMPONENTS + 0x80, r.below(1 << 4));
+    assert!(mem.load(BR_COMPONENTS + 0x29, &[1]));
+}
+
+/// The lifted teardown, every callee below the bracket's step answered by `script` and logged.
+fn td_lifted(code: &mut lifted::Original, mem: &mut FlatMemory, mut script: TeardownScript, mxcsr: u32) -> (Vec<ShellCall>, u32) {
+    word(mem, STACK, EXIT);
+    let mut cpu = Cpu { gpr: [0, 0, 0, 0x1111, STACK, 0x2222, 0x3333, 0x4444], eip: teardown::ENTRY, ..Cpu::default() };
+    cpu.mxcsr = mxcsr;
+    cpu.x87.control = 0x027f;
+    let mut log = Vec::new();
+    // The entry is in the shell's stub table (the pressure loop's callout); here it is the function run.
+    let sh_stub = |eip: u32| eip != teardown::ENTRY && SH_STUBS.iter().any(|s| s.0 == eip);
+    let stop = |c: &Cpu| c.eip == EXIT || c.eip == SH_REPORT || TD_STUBS.iter().any(|s| s.0 == c.eip) || BR_STUBS.iter().any(|s| s.0 == c.eip) || sh_stub(c.eip);
+    // The first stop is the entry's own: step past it by running with the entry exempt.
+    let mut first = true;
+    loop {
+        let skip = first;
+        first = false;
+        lifted::code::run_until(code, &mut cpu, mem, 5_000_000, |c: &Cpu| !(skip && c.eip == teardown::ENTRY) && stop(c)).unwrap_or_else(|e| panic!("the lifted teardown: {e}"));
+        if cpu.eip == EXIT {
+            return (log, cpu.mxcsr);
+        }
+        if sh_skip_report(&mut cpu, mem) {
+            continue;
+        }
+        let sp = cpu.gpr[4];
+        let arg = |i: u32| sh_word(&mem.bytes, sp + 4 + 4 * i);
+        if let Some(&(target, count, pop)) = TD_STUBS.iter().find(|s| s.0 == cpu.eip) {
+            let args = [if count > 0 { arg(0) } else { 0 }, if count > 1 { arg(1) } else { 0 }];
+            log.push(td_log(target, cpu.gpr[1], args, cpu.mxcsr));
+            cpu.gpr[0] = if target == 0x0027_9740 { script.keep() } else { 0xdead_beef };
+            cpu.eip = sh_word(&mem.bytes, sp);
+            cpu.gpr[4] = sp + 4 + pop;
+            continue;
+        }
+        if let Some(&(target, count, pop)) = BR_STUBS.iter().find(|s| s.0 == cpu.eip) {
+            let a0 = if count > 0 { arg(0) } else { 0 };
+            let regs = [cpu.gpr[0], cpu.gpr[1], cpu.gpr[2], cpu.gpr[6], cpu.gpr[7]];
+            log.push(br_log(target, regs, a0, &mem.bytes, cpu.mxcsr));
+            cpu.gpr[0] = if target == 0x000b_aeb0 { script.bracket.next(&mut mem.bytes, a0) } else { 0xdead_beef };
+            cpu.eip = sh_word(&mem.bytes, sp);
+            cpu.gpr[4] = sp + 4 + pop;
+            continue;
+        }
+        let &(target, callee, count, pop) = SH_STUBS.iter().find(|s| s.0 == cpu.eip).unwrap();
+        let args = [if count > 0 { arg(0) } else { 0 }, if count > 1 { arg(1) } else { 0 }, if count > 2 { arg(2) } else { 0 }];
+        let args = sh_wide(callee, args, &arg);
+        let (ecx, edi) = (cpu.gpr[1], cpu.gpr[7]);
+        log.push(sh_call(callee, target, ecx, edi, cpu.gpr[0], args, &mem.bytes, cpu.mxcsr));
+        let reply = script.bracket.shell.reply(callee, ecx, args);
+        cpu.gpr[0] = sh_apply(&mut mem.bytes, reply);
+        cpu.eip = sh_word(&mem.bytes, sp);
+        cpu.gpr[4] = sp + 4 + pop;
+    }
+}
+
+/// The model's teardown over a copy of the same memory, answered by the same script.
+fn td_model(bytes: Vec<u8>, mut script: TeardownScript, mxcsr: u32) -> (Vec<ShellCall>, u32, Vec<u8>) {
+    let mut port = guest_layout::FlatMemory { base: 0, bytes };
+    let (mut model, mut eax, mut mx, mut log) = (Teardown::new(SH_BLOCK), 0, mxcsr, Vec::new());
+    loop {
+        match model.advance(&mut port, eax).unwrap_or_else(|f| panic!("the model's teardown: {f:?}")) {
+            teardown::Step::Done => return (log, mx, port.bytes),
+            teardown::Step::Bracket(next) => eax = br_handle(&mut port, &mut script.bracket, &mut log, &mut mx, next),
+            teardown::Step::Call(call) => {
+                let a = |i: usize| call.args.get(i).copied().unwrap_or(0);
+                match call.callee {
+                    TdCallee::Overflow => {
+                        log.push(br_log(call.target, [0; 5], 0, &port.bytes, mx));
+                        eax = 0xdead_beef;
+                    }
+                    TdCallee::Component => {
+                        log.push(br_log(call.target, [0, 0, 0, call.esi.unwrap_or(0), call.edi.unwrap_or(0)], 0, &port.bytes, mx));
+                        eax = 0xdead_beef;
+                    }
+                    TdCallee::Destroy => {
+                        let ecx = call.ecx.unwrap_or(0);
+                        log.push(sh_call(ShellCallee::Destroy, call.target, ecx, 0, 0, [a(0), 0, 0], &port.bytes, mx));
+                        let reply = script.bracket.shell.reply(ShellCallee::Destroy, ecx, [a(0), 0, 0]);
+                        eax = sh_apply(&mut port.bytes, reply);
+                    }
+                    TdCallee::Release => {
+                        log.push(td_log(call.target, 0, [a(0), 0], mx));
+                        eax = script.keep();
+                    }
+                    _ => {
+                        log.push(td_log(call.target, call.ecx.unwrap_or(0), [a(0), a(1)], mx));
+                        eax = 0xdead_beef;
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The teardown on seeded worlds: the lifted `0x1c27a0` (the bracket and the helpers `0x30bd50`,
+/// `0x1c34a0`, `0x1c2890` and `0x1cec80` lifted, every callee below them stubbed) and the model make
+/// the same calls in the same order with the same registers, and leave the same RAM outside the
+/// dead stack and the same MXCSR.
+#[test]
+fn havok_teardown_matches_lifted() {
+    let Some((image, base)) = ram() else { return };
+    let mut code = image.original();
+    prime_bracket(&mut code);
+    for entry in [teardown::ENTRY, 0x0030_bd50, 0x001c_34a0, 0x001c_2890, 0x001c_ec80] {
+        code.prime(entry);
+    }
+    let (mut left, mut detached, mut released, mut destroyed, mut components, mut quit) = (0, 0, 0, 0, 0, 0);
+    for seed in 0..512u64 {
+        let mut r = Rng(0x001c_27a0_0000 + seed);
+        let mut mem = base.clone();
+        td_world(&mut r, &mut mem);
+        let script = TeardownScript::new(&mut r);
+        let mxcsr = 0x1f80 | r.below(0x40) | [0, 0x8040][r.below(2) as usize];
+        let why = format!("seed {seed}");
+
+        let (model_log, model_mxcsr, mut model_bytes) = td_model(mem.bytes.clone(), script.clone(), mxcsr);
+        let (lifted_log, lifted_mxcsr) = td_lifted(&mut code, &mut mem, script, mxcsr);
+        assert_eq!(model_log, lifted_log, "{why}: the calls, in order");
+        assert_eq!(model_mxcsr, lifted_mxcsr, "{why}: MXCSR at the return");
+        let dead = (STACK - 0x1000) as usize..(STACK + 0x10) as usize;
+        model_bytes[dead.clone()].fill(0);
+        mem.bytes[dead].fill(0);
+        let at = mem.bytes.iter().zip(&model_bytes).position(|(a, b)| a != b);
+        assert_eq!(at, None, "{why}: first different byte outside the dead stack");
+
+        left += lifted_log.iter().filter(|c| c.target == 0x0030_f800).count();
+        detached += lifted_log.iter().filter(|c| c.target == 0x0030_c3e0).count();
+        released += lifted_log.iter().filter(|c| c.target == 0x0027_9740).count();
+        destroyed += lifted_log.iter().filter(|c| c.target == SH_DESTRUCTOR).count();
+        components += lifted_log.iter().filter(|c| c.target == 0x001c_f9f0).count();
+        quit += lifted_log.iter().filter(|c| c.target == 0x0014_6ac0).count();
+    }
+    assert!(
+        left == 512 && quit == 512 && detached > 128 && released > 128 && destroyed > 512 && components > 256,
+        "{left} leaves, {detached} detaches, {released} reference tests, {destroyed} destructors, {components} component releases, {quit} quits"
     );
 }
 

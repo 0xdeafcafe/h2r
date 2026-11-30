@@ -9,7 +9,7 @@
 //! | 2 | `0x146fd0`: the level, the largest of three | [`level`] |
 //! | 3 | byte `[0x47f05b]` = 1 | the same store |
 //! | 4 | level below 2: byte = 0, return | the same stores |
-//! | 5 | level 2 or more: the rebuild loop (three rounds of three tiers: `0x1c4590(1)` at level 3, `0x1c4040` evictions, `0x146da0` = `0x1c27a0`, `0x1c2690`, `0x146b80`) | [`Check`], a stage machine over four callouts ([`Out`]); `0x146b80` and `0x146da0` inline |
+//! | 5 | level 2 or more: the rebuild loop (three rounds of three tiers: `0x1c4040` evictions, `0x146da0` = `0x1c27a0`, `0x1c2690`, `0x146b80`) | [`Check`], a stage machine over three callouts ([`Out`]); the level 3 report `0x1c4590` is no call; `0x146b80` and `0x146da0` inline |
 //!
 //! The level is 3 for a pool whose entry count (`+0x20`) is above 0 at
 //! `[0x4798a0]` or `[0x47989c]`; and the heap's own, for the pool at
@@ -131,8 +131,6 @@ pub fn rebuild_pool(m: &mut dyn GuestMemory) -> R<()> {
 /// A guest call the loop makes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Out {
-    /// `0x1c4590(1)`: the level 3 report (`ret 4`).
-    Report,
     /// `0x1c4040`: one eviction (thiscall, `ecx` = the round, `al` = the last tier, stack `(step, recent, -1)`, `ret 0xc`, `al` = evicted).
     /// `step` is 1 from the second tier on; `recent` is whether a rebuild ran fewer than 10 ticks ago.
     Evict { round: u32, last: bool, step: bool, recent: bool },
@@ -154,7 +152,7 @@ enum Stage {
     Start,
     /// The top of a round: the level test.
     Round,
-    /// The level 3 report returned (or was not owed): the level is read again.
+    /// The round's start: the level is read again, as retail does after the level 3 report.
     Reported,
     /// The top of a tier.
     Tier,
@@ -230,10 +228,9 @@ impl Check {
                         continue;
                     }
                     self.evicted = 0;
+                    // At level 3 retail calls the report `0x1c4590(1)` here; it writes nothing outside its
+                    // own stack (docs/engine/world-teardown.md, "The report"), so there is no call.
                     self.stage = Stage::Reported;
-                    if self.level >= 3 {
-                        return Ok(Step::Call(Out::Report));
-                    }
                 }
                 Stage::Reported => {
                     self.level = level(m)?;
@@ -419,7 +416,7 @@ mod tests {
     }
 
     #[test]
-    fn level_three_reports_first_and_a_success_that_relieves_ends_the_tier() {
+    fn level_three_a_success_that_relieves_ends_the_tier() {
         let mut g = guest();
         let pool = HEAP_AT + 0xf1000;
         g.put_u32(POOL_A, pool).put_u32(pool + COUNT, 1);
@@ -431,7 +428,7 @@ mod tests {
             }
             0
         });
-        assert_eq!(calls, [Out::Report, evict(0, false, false, false)]);
+        assert_eq!(calls, [evict(0, false, false, false)]);
     }
 
     #[test]
@@ -441,13 +438,11 @@ mod tests {
         g.put_u32(POOL_A, pool).put_u32(pool + COUNT, 1);
         // Every eviction succeeds and the level stays 3: 51 attempts a tier.
         let calls = drive(&mut g, |out, _| u32::from(matches!(out, Out::Evict { .. })));
-        assert_eq!(calls[0], Out::Report);
-        assert!(calls[1..9].iter().all(|c| matches!(c, Out::Evict { .. })));
-        assert_eq!(calls[9..11], [Out::Teardown, Out::Rebuild]);
+        assert!(calls[0..8].iter().all(|c| matches!(c, Out::Evict { .. })));
+        assert_eq!(calls[8..10], [Out::Teardown, Out::Rebuild]);
         // Three rounds of three tiers of 51 attempts; a round's 153 successes tear down at 8, 16, ... 152.
         assert_eq!(calls.iter().filter(|c| matches!(c, Out::Evict { .. })).count(), 3 * 3 * 51);
         assert_eq!(calls.iter().filter(|c| **c == Out::Teardown).count(), 3 * 19);
-        assert_eq!(calls.iter().filter(|c| **c == Out::Report).count(), 3);
         assert_eq!(g.u8(ACTIVE).unwrap(), 0);
     }
 

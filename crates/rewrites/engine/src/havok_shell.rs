@@ -14,7 +14,7 @@
 //! | 1 | `0x2e90a0(0)`: stores the byte `0` at `0x461f08` | the same store, no call |
 //! | 2 | step record `[0x51eca8]`: byte `+0x18` = 1 | the same store |
 //! | 3 | timer object `[0x47f044]` set: the monitor stream's three calls | a named panic (the monitor is off, havok-world-design.md, "Rules and limits") |
-//! | 4 | `{dt, [0x45dbc0] / dt}` on the stack (the `divss` raises its sticky flags in MXCSR); `0x146bf0` | [`crate::havok_pressure::Check`] inline over [`Callee::Evict`], [`Callee::Teardown`], [`Callee::Rebuild`], [`Callee::Report`]; the flags ride the first call after the divide |
+//! | 4 | `{dt, [0x45dbc0] / dt}` on the stack (the `divss` raises its sticky flags in MXCSR); `0x146bf0` | [`crate::havok_pressure::Check`] inline over [`Callee::Evict`], [`Callee::Teardown`], [`Callee::Rebuild`]; the flags ride the first call after the divide |
 //! | 5 | `_controlfp(0x9001f, 0x8001f)` | [`Callee::Control`] |
 //! | 6 | MXCSR `\|= 0x1f80`; `0x311100(world, &{dt, 1/dt})`, which is the collide phase `0x30fcb0` then the integrate phase `0x30fef0` | the two frames below, inline; [`Want::mxcsr`] on the first call after |
 //! | 7 | MXCSR `&= !0x3f`; `0x3212c5` (`_clearfp`) | [`Callee::Clear`], the MXCSR edit on that call |
@@ -194,8 +194,6 @@ pub enum Callee {
     Teardown,
     /// `0x1c2690`: the world's rebuild of the pressure loop.
     Rebuild,
-    /// `0x1c4590`: the level 3 pressure report (`(1)`, `ret 4`).
-    Report,
 }
 
 const PHYSICS: StoreSet = StoreSet::of(&[StoreId::Physics]);
@@ -250,7 +248,6 @@ pub const CALLEES: [Declared; 31] = [
     declared(0x001c_4040, "pressure_evict", BOTH, BOTH),
     declared(0x001c_27a0, "pressure_teardown", BOTH, BOTH),
     declared(0x001c_2690, "pressure_rebuild", BOTH, BOTH),
-    declared(0x001c_4590, "pressure_report", BOTH, BOTH),
 ];
 
 /// Every fixed function the row calls, for the lift (`calls_guest_slice`).
@@ -266,7 +263,6 @@ pub const GUEST_CALLS: &[u32] = &[
     0x001c_4040,
     0x001c_27a0,
     0x001c_2690,
-    0x001c_4590,
 ];
 
 /// One guest call the shell makes.
@@ -2716,7 +2712,6 @@ fn monitor_off(m: &dyn GuestMemory, when: &str) -> Result<(), MemFault> {
 fn pressure_want(out: crate::havok_pressure::Out) -> Want {
     use crate::havok_pressure::Out;
     match out {
-        Out::Report => Want::new(Callee::Report).args(&[1]),
         Out::Evict { round, last, step, recent } => Want::new(Callee::Evict).eax(u32::from(last)).ecx(round).args(&[u32::from(step), u32::from(recent), u32::MAX]),
         Out::Teardown => Want::new(Callee::Teardown),
         Out::Rebuild => Want::new(Callee::Rebuild),

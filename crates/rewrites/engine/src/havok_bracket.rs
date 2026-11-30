@@ -99,12 +99,10 @@ pub enum Callee {
     Teardown,
     /// `0x1c2690`: the pressure loop's rebuild.
     Rebuild,
-    /// `0x1c4590`: the level 3 report (`(1)`, `ret 4`).
-    Report,
 }
 
 /// `(entry, name)` of [`Callee`], in its order.
-pub const CALLEES: [(u32, &str); 9] = [
+pub const CALLEES: [(u32, &str); 8] = [
     (0x0027_8300, "physics_pending_tail"),
     (0x000b_aeb0, "object_iterator_next"),
     (0x001c_f9f0, "physics_component_release"),
@@ -113,12 +111,11 @@ pub const CALLEES: [(u32, &str); 9] = [
     (0x001c_4040, "pressure_evict"),
     (0x001c_27a0, "pressure_teardown"),
     (0x001c_2690, "pressure_rebuild"),
-    (0x001c_4590, "pressure_report"),
 ];
 
 /// Every fixed function the bracket calls, for the lift: its own, then the
 /// step's ([`crate::havok_shell::GUEST_CALLS`] names the step's leaves).
-pub const GUEST_CALLS: &[u32] = &[0x0027_8300, 0x000b_aeb0, 0x001c_f9f0, 0x0016_ba40, 0x0027_8f00, 0x001c_4040, 0x001c_27a0, 0x001c_2690, 0x001c_4590];
+pub const GUEST_CALLS: &[u32] = &[0x0027_8300, 0x000b_aeb0, 0x001c_f9f0, 0x0016_ba40, 0x0027_8f00, 0x001c_4040, 0x001c_27a0, 0x001c_2690];
 
 /// One call the bracket makes itself.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -422,11 +419,6 @@ impl Bracket {
 fn pressure_call(out: crate::havok_pressure::Out) -> Call {
     use crate::havok_pressure::Out;
     match out {
-        Out::Report => {
-            let mut call = Call::new(Callee::Report);
-            call.args = vec![1];
-            call
-        }
         Out::Evict { round, last, step, recent } => {
             let mut call = Call::new(Callee::Evict);
             (call.eax, call.ecx, call.args) = (Some(u32::from(last)), Some(round), vec![u32::from(step), u32::from(recent), u32::MAX]);
