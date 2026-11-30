@@ -10,6 +10,7 @@
 // screen reader and a password manager see.
 
 import { keyboardPadHeld, type KeyboardCue, type KeyboardInput, type KeyboardState } from "../xdash/keyboard";
+import { ownedPads } from "../lib/pads";
 import type { Xdash } from "../xdash/scene";
 
 /** A field the keyboard edits: the input's name, label and hints. */
@@ -319,7 +320,8 @@ export function mountKeyboardInput(o: {
     padRaf = 0;
     if (!kb.shown) { held = new Set(); return; }
     const now = new Set<string>();
-    for (const p of navigator.getGamepads?.() ?? []) if (p) for (const i of keyboardPadHeld(p)) now.add(i);
+    // Only the tab that owns the pads (lib/pads.ts): a press never types in a second window.
+    for (const p of ownedPads()) if (p) for (const i of keyboardPadHeld(p)) now.add(i);
     for (const i of now) if (!held.has(i)) pad(i as KeyboardInput);
     held = now;
     padRaf = requestAnimationFrame(pollPads);
