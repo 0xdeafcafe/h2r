@@ -117,3 +117,66 @@ fn actor_exit_order(m: &mut dyn GuestMemory, actor: u32) -> Result<(), MemFault>
     logging::gap!((), "seat exit: the actor order 0x20ba60 (order 69h, unit {unit:#x}, word {word:#x}) of 0x1bba20 is not ported: no lifted fallback; the order is not given");
 }
 
+/// `0x0010f630(unit: eax)`: the animation state pair of the unit's
+/// animation block — `+0x70` and `+0x7c` — when the block holds a graph
+/// (its `+0x68` and `+0` not `-1`, its `+6` word not `-1`); else `(-1, -1)`
+/// and no.
+fn animation_state(m: &mut dyn GuestMemory, unit: u32) -> Result<(bool, u32, u32), MemFault> {
+    let anim = animation_block(m, object_body(m, unit)?)?;
+    if m.u32(anim.wrapping_add(0x68))? == u32::MAX
+        || m.u32(anim)? == u32::MAX
+        || m.u16(anim.wrapping_add(6))? == 0xffff
+    {
+        return Ok((false, u32::MAX, u32::MAX));
+    }
+    Ok((true, m.u32(anim.wrapping_add(0x70))?, m.u32(anim.wrapping_add(0x7c))?))
+}
+
+/// `0x0010eef0(unit: eax, crouched: dl, exit_now)`: the animation state the
+/// unit exits a seat to. The body's current state (`+0x14c`) maps to a
+/// target: `0x50000cb` answers itself at once, an unknown state (and a
+/// target the mapping cannot build) answers `0x7000101`. `0x6000086` and
+/// `0x6000085` add `crouched` (one and two); `0x6000084`, `0x4000089`,
+/// `0x700002c`, `0x7000039` and `0x70000c9` answer themselves. With
+/// `exit_now`, or no animation state, or the state already at the target,
+/// the target answers. Otherwise the `+0x33e` block's counter byte `+3`
+/// counts down: while it stays non-negative the notice `0x1ce180` (a named
+/// gap) is sent and the current state answers; once it runs out it resets
+/// to 4 and the target answers.
+fn exit_animation(
+    m: &mut dyn GuestMemory,
+    unit: u32,
+    crouched: bool,
+    exit_now: bool,
+) -> Result<u32, MemFault> {
+    let body = object_body(m, unit)?;
+    let counts = body.wrapping_add(i32::from(m.u16(body.wrapping_add(0x33e))? as i16) as u32);
+    let none = 0x0700_0101u32;
+    let target = match m.u32(body.wrapping_add(0x14c))? {
+        0x0500_00cb => return Ok(0x0500_00cb),
+        0x0600_0086 => 0x0600_0086 + u32::from(crouched),
+        0x0600_0085 => 0x0600_0085 + 2 * u32::from(crouched),
+        0x0600_0084 => 0x0600_0084,
+        0x0400_0089 => 0x0400_0089,
+        0x0700_002c => 0x0700_002c,
+        0x0700_0039 => 0x0700_0039,
+        0x0700_00c9 => 0x0700_00c9,
+        _ => return Ok(none),
+    };
+    if exit_now {
+        return Ok(target);
+    }
+    let (found, state, _) = animation_state(m, unit)?;
+    if !found || state == target {
+        return Ok(target);
+    }
+    let left = m.u8(counts.wrapping_add(3))?.wrapping_sub(1);
+    m.set_u8(counts.wrapping_add(3), left)?;
+    if left as i8 >= 0 {
+        logging::gap!((), "seat exit: the notice 0x1ce180 (7000101h, state {target:#x}) of 0x10eef0 is not ported: no lifted fallback; the transition is not queued");
+        return Ok(state);
+    }
+    m.set_u8(counts.wrapping_add(3), 4)?;
+    Ok(target)
+}
+
