@@ -1456,6 +1456,122 @@ fn device_pacing_follows_the_sink_and_its_rate() {
     assert!(played.lock().unwrap().iter().any(|&v| v != 0.0));
 }
 
+/// A device that plays at wall rate from its first write: what it has not
+/// been given by the time it is due is an underrun (silence played).
+struct WallSink {
+    rate: u32,
+    state: Mutex<WallState>,
+    stats: Arc<Mutex<audio::SinkStats>>,
+}
+
+#[derive(Default)]
+struct WallState {
+    start: Option<timeline::host_clock::Instant>,
+    written: u64,
+}
+
+impl WallSink {
+    /// Plays what is due now; returns the frames still waiting.
+    fn settle(&self) -> u64 {
+        let mut s = self.state.lock().unwrap();
+        let Some(start) = s.start else { return 0 };
+        let due = (start.elapsed().as_secs_f64() * f64::from(self.rate)) as u64;
+        let mut st = self.stats.lock().unwrap();
+        if due > s.written {
+            st.underruns += 1;
+            st.underrun_frames += due - s.written;
+            s.written = due;
+        }
+        st.played_frames = due;
+        s.written - due
+    }
+}
+
+impl audio::AudioSink for WallSink {
+    fn sample_rate(&self) -> u32 {
+        self.rate
+    }
+    fn queued_frames(&self) -> usize {
+        self.settle() as usize
+    }
+    fn free_frames(&self) -> usize {
+        (self.rate as usize).saturating_sub(self.settle() as usize)
+    }
+    fn write(&mut self, samples: &[f32]) -> usize {
+        let free = self.free_frames();
+        let mut s = self.state.lock().unwrap();
+        s.start.get_or_insert_with(timeline::host_clock::Instant::now);
+        let n = (samples.len() / 2).min(free);
+        s.written += n as u64;
+        n
+    }
+    fn stats(&self) -> audio::SinkStats {
+        self.settle();
+        *self.stats.lock().unwrap()
+    }
+}
+
+#[test]
+fn realtime_pacing_keeps_the_device_fed_through_a_stalled_frame() {
+    let (mut w, status_of, seen) = status_world();
+    let stream = stream_of(&mut w, 8);
+    // 8000 Hz mono: four 128 ms packets, 512 ms of sound.
+    for event in 0xa1..=0xa4u32 {
+        let status = tone_packet(&mut w, stream, 1024, 4096, event);
+        status_of.lock().unwrap().push((event, status));
+    }
+    let stats = Arc::new(Mutex::new(audio::SinkStats::default()));
+    let sink_stats = Arc::clone(&stats);
+    let output = w
+        .hle
+        .spawn_output(
+            Arc::clone(&w.runtime),
+            move || WallSink {
+                rate: 8000,
+                state: Mutex::default(),
+                stats: sink_stats,
+            },
+            dsound::OutputConfig {
+                period: Duration::from_millis(5),
+                pacing: dsound::Pacing::Realtime {
+                    playout: dsound::Playout {
+                        target_ms: 150,
+                        max_target_ms: 200,
+                        ..dsound::Playout::default()
+                    },
+                },
+                halt_when: None,
+                side: None,
+            },
+        )
+        .unwrap();
+    // The runner is stuck in one long frame: it never advances audio time
+    // (and advancing it would do nothing on this clock).
+    assert_eq!(output.advance_to(0).unwrap(), 0);
+    thread::sleep(Duration::from_millis(400));
+    // The output kept rendering on its own clock: the device never ran
+    // dry, and packets completed on host time, in order.
+    let st = *stats.lock().unwrap();
+    assert!(st.played_frames >= 2400, "{st:?}");
+    assert_eq!(st.underruns, 0, "{st:?}");
+    let out = output.stats();
+    assert!(out.rendered_frames >= 3200, "{out:?}");
+    assert_eq!(out.playout.map(|p| p.starves), Some(0), "{out:?}");
+    let done = seen.lock().unwrap().clone();
+    assert!(done.len() >= 2, "{done:?}");
+    for (i, (event, status)) in done.iter().enumerate() {
+        assert_eq!((*event, *status), (0xa1 + i as u32, XMEDIAPACKET_STATUS_SUCCESS));
+    }
+    assert_eq!(
+        output.snapshot_blockers().len(),
+        1,
+        "no saved point on a wall clock"
+    );
+    drop(output);
+    assert!(w.hle.take_stops().is_empty());
+    assert!(w.hle.take_signal_failures().is_empty());
+}
+
 #[test]
 fn the_output_thread_is_the_only_consumer() {
     let mut w = world();

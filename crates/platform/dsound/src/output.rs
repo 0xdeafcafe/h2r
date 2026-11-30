@@ -3,7 +3,7 @@
 //! [`Hle::spawn_output`] starts a thread that owns an [`AudioSink`] (a
 //! `audio::output::DeviceSink` in the app, anything else in tests). It
 //! replaces the discard renderers: one consumer renders, so audio time runs
-//! once. Two pacings decide who renders and when packets complete:
+//! once. The pacing decides who renders and when packets complete:
 //!
 //! - [`Pacing::Device`]: the thread renders what the device wants and then
 //!   completes what that finished (`Hle::do_work`). Real time: packets keep
@@ -18,6 +18,13 @@
 //!   never touches the mixer, guest memory or events. Guest-visible audio
 //!   state then depends only on the order of guest operations and
 //!   `advance_to` calls, never on host thread timing.
+//!
+//! - [`Pacing::Realtime`]: `h2 play`'s. The thread renders on its own
+//!   clock, ahead of the device, with the same per-quantum render and
+//!   completion step as the logical path; the runner's time is not
+//!   consulted. A frame the guest takes long over delays the voice state it
+//!   sets, never the output. Completion timing follows the host, so it is
+//!   for watched play only; deterministic runs keep `Logical`.
 //!
 //! Completion order is the same either way: each packet's completed size
 //! and status reach guest memory, in submission order, before its event is
@@ -92,6 +99,20 @@ pub enum Pacing {
         max_queued: Duration,
         playout: Option<Playout>,
     },
+    /// The mixer renders on its own real-time clock, as a game's audio
+    /// engine does: the output thread keeps `playout.target_ms` of audio
+    /// rendered ahead of the device and completes packets after each
+    /// quantum, whatever the runner is doing. The guest sets voice state on
+    /// its own (logical) ticks; a slow frame means that state reaches the
+    /// mix late, never that the device runs dry. Rendering needs no runner
+    /// call: [`Output::advance_to`] is a no-op. A device underrun raises the
+    /// lead by `step_ms` (up to `max_target_ms`). A sink that stops draining
+    /// (no device) is fed at wall rate and the excess dropped, so audio time
+    /// keeps moving. Packet completion times follow the host clock, as with
+    /// [`Pacing::Device`]: not for deterministic runs, and snapshots are
+    /// refused.
+    #[cfg(feature = "playback")]
+    Realtime { playout: Playout },
     /// Logical packet and cursor timing with no sample rendering or sink.
     Completions { origin: u64 },
 }
@@ -373,6 +394,31 @@ impl Shared {
         self.gate.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    /// Counts a wake `gap` after the one before.
+    #[cfg(feature = "playback")]
+    fn note_wake(&self, gap: Duration, period: Duration) {
+        if gap > period + LATE_WAKE {
+            self.late_wakes.fetch_add(1, Ordering::AcqRel);
+        }
+        self.max_wake_gap_us
+            .fetch_max(gap.as_micros() as u64, Ordering::AcqRel);
+    }
+
+    /// Publishes the playout's state, widening the window's fill range.
+    #[cfg(feature = "playback")]
+    fn publish_playout(&self, p: PlayoutStats) {
+        let mut slot = self.playout.lock().unwrap_or_else(|e| e.into_inner());
+        let stats = match slot.stats {
+            Some(old) => PlayoutStats {
+                min_fill_ms: old.min_fill_ms.min(p.fill_ms),
+                max_fill_ms: old.max_fill_ms.max(p.fill_ms),
+                ..p
+            },
+            None => p,
+        };
+        slot.publish(Some(stats), |p| p.map_or(0, |p| p.starves), self.elapsed_us());
+    }
+
     #[cfg(feature = "playback")]
     fn note_dropped(&self, frames: u64) {
         if frames > 0 {
@@ -462,7 +508,9 @@ pub struct Output {
     join: Option<std::thread::JoinHandle<()>>,
     hle: Arc<Hle>,
     runtime: Arc<Runtime>,
-    lease: Lease,
+    /// Shared with the output thread under real-time pacing, which renders
+    /// with it.
+    lease: Arc<Lease>,
     grid: Option<Mutex<Grid>>,
     #[cfg(feature = "playback")]
     tap: Arc<Mutex<Option<SampleTap>>>,
@@ -474,8 +522,10 @@ pub struct Output {
 }
 
 impl Output {
-    /// Observe logical-time PCM before the device queue can drop old samples.
-    /// Clock-only output has no PCM. The tap must not reenter DirectSound.
+    /// Observe the rendered PCM before the device queue can drop old
+    /// samples: on logical time, or on the output thread's clock under
+    /// [`Pacing::Realtime`]. Clock-only output has no PCM. The tap must not
+    /// reenter DirectSound.
     #[cfg(feature = "playback")]
     pub fn tap_samples(&mut self, tap: impl FnMut(&[f32]) + Send + 'static) {
         *self.tap.lock().unwrap_or_else(|e| e.into_inner()) = Some(Box::new(tap));
@@ -651,21 +701,14 @@ impl Output {
             }
             #[cfg(feature = "playback")]
             if let Some((block, side)) = &mut samples {
-                let side_live = self.shared.side_live.load(Ordering::Acquire);
-                self.hle.render_leased(
-                    &self.runtime,
-                    &mut block[..],
-                    side_live.then_some(&mut side[..]),
-                    &self.lease,
-                )?;
-                drop(gate);
-                if let Some(tap) = self.tap.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
-                    tap(stereo_of(block, width, &mut stereo));
-                }
-                if side_live {
-                    self.shared.push_side(side, g.max_queued);
-                }
-                self.shared.push_main(block, width, g.max_queued);
+                let quantum = Quantum {
+                    hle: &self.hle,
+                    runtime: &self.runtime,
+                    lease: &self.lease,
+                    shared: &self.shared,
+                    tap: &self.tap,
+                };
+                quantum.render(gate, block, side, width, g.max_queued, &mut stereo)?;
             } else {
                 self.hle.advance_audio_leased(&self.runtime, QUANTUM, &self.lease)?;
             }
@@ -714,12 +757,12 @@ pub const SECTION: snapshot::Tag = snapshot::Tag::new("audioout");
 const SECTION_VERSION: u32 = 1;
 
 impl Output {
-    /// What refuses a save of this output: device pacing renders on wall
-    /// time, so no saved point in it can be found again.
+    /// What refuses a save of this output: device and real-time pacing
+    /// render on wall time, so no saved point in it can be found again.
     pub fn snapshot_blockers(&self) -> Vec<String> {
         match self.grid {
             Some(_) => Vec::new(),
-            None => vec!["the audio output is paced by the device (wall time)".into()],
+            None => vec!["the audio output renders on wall time (device or real-time pacing)".into()],
         }
     }
 
@@ -834,8 +877,10 @@ impl Hle {
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
                 .sample_rate();
-            (lease, rate)
+            (Arc::new(lease), rate)
         };
+        #[cfg(feature = "playback")]
+        let tap: Arc<Mutex<Option<SampleTap>>> = Arc::new(Mutex::new(None));
         let OutputConfig {
             period,
             pacing,
@@ -871,6 +916,10 @@ impl Hle {
         #[cfg(feature = "playback")]
         let (mode, grid) = match pacing {
             Pacing::Device { target_latency_ms } => (Some(Mode::Device(target_latency_ms)), None),
+            Pacing::Realtime { playout } => {
+                shared.rate.store(mixer_rate, Ordering::Release);
+                (Some(Mode::Realtime(mixer_rate, playout)), None)
+            }
             Pacing::Completions { origin } => {
                 shared.rate.store(mixer_rate, Ordering::Release);
                 (None, Some(Mutex::new(Grid {
@@ -910,7 +959,7 @@ impl Hle {
         // never opened (docs/runtime/web-runtime/web-runtime.md, "Sound").
         #[cfg(all(feature = "playback", target_arch = "wasm32", target_os = "unknown"))]
         let join: Option<std::thread::JoinHandle<()>> = {
-            let _ = (mode, open, side, period);
+            let _ = (mode, open, side, period, &tap);
             None
         };
         #[cfg(all(feature = "playback", not(all(target_arch = "wasm32", target_os = "unknown"))))]
@@ -918,13 +967,15 @@ impl Hle {
             let hle = Arc::clone(self);
             let rt = Arc::clone(&runtime);
             let sh = Arc::clone(&shared);
+            let lease = Arc::clone(&lease);
+            let tap = Arc::clone(&tap);
             std::thread::Builder::new()
                 .name("dsound-output".into())
                 .spawn(move || {
                     let sink = open();
                     let playout = match mode {
                         Mode::Logical(_, p) => p,
-                        Mode::Device(_) => None,
+                        Mode::Device(_) | Mode::Realtime(..) => None,
                     };
                     let side = side.map(|s| Side::open(s, Arc::clone(&sh), playout));
                     if let Mode::Logical(..) = mode {
@@ -934,6 +985,16 @@ impl Hle {
                         Mode::Device(ms) => run_device(hle, rt, sink, side, period, ms, sh),
                         Mode::Logical(rate, playout) => {
                             run_logical(sink, side, period, rate, playout, sh)
+                        }
+                        Mode::Realtime(rate, playout) => {
+                            let quantum = Quantum {
+                                hle: &hle,
+                                runtime: &rt,
+                                lease: &lease,
+                                shared: &sh,
+                                tap: &tap,
+                            };
+                            run_realtime(quantum, sink, side, period, rate, playout)
                         }
                     }
                 })
@@ -947,7 +1008,7 @@ impl Hle {
             lease,
             grid,
             #[cfg(feature = "playback")]
-            tap: Arc::new(Mutex::new(None)),
+            tap,
             #[cfg(feature = "playback")]
             mix: None,
             clock_only,
@@ -960,6 +1021,8 @@ enum Mode {
     Device(u32),
     /// The grid's (the mixer's) rate.
     Logical(u32, Option<Playout>),
+    /// The mixer's rate; the lead's settings.
+    Realtime(u32, Playout),
 }
 
 #[cfg(feature = "playback")]
@@ -1046,14 +1109,8 @@ fn run_logical<S: AudioSink>(
     while !shared.stop.load(Ordering::Acquire) {
         std::thread::sleep(period);
         let now = timeline::host_clock::Instant::now();
-        let gap = now.duration_since(last);
+        shared.note_wake(now.duration_since(last), period);
         last = now;
-        if gap > period + LATE_WAKE {
-            shared.late_wakes.fetch_add(1, Ordering::AcqRel);
-        }
-        shared
-            .max_wake_gap_us
-            .fetch_max(gap.as_micros() as u64, Ordering::AcqRel);
         if !shared.gate().open() {
             return;
         }
@@ -1061,22 +1118,243 @@ fn run_logical<S: AudioSink>(
         let short = feed.play(&mut sink, &shared.queue, rate);
         shared.note_dropped(short);
         if let Some(p) = feed.stats() {
-            let mut slot = shared.playout.lock().unwrap_or_else(|e| e.into_inner());
-            let stats = match slot.stats {
-                Some(old) => PlayoutStats {
-                    min_fill_ms: old.min_fill_ms.min(p.fill_ms),
-                    max_fill_ms: old.max_fill_ms.max(p.fill_ms),
-                    ..p
-                },
-                None => p,
-            };
-            slot.publish(Some(stats), |p| p.map_or(0, |p| p.starves), shared.elapsed_us());
+            shared.publish_playout(p);
         }
         if let Some(s) = side.as_mut() {
             s.maintain();
             s.play(rate);
         }
         publish_sink(&shared, &sink);
+        shared.wakes.fetch_add(1, Ordering::AcqRel);
+    }
+}
+
+/// What one inline render step needs: the logical path's
+/// ([`Output::advance_to`]) and the real-time thread's
+/// ([`Pacing::Realtime`]) are the same step on different clocks.
+#[cfg(feature = "playback")]
+struct Quantum<'a> {
+    hle: &'a Arc<Hle>,
+    runtime: &'a Runtime,
+    lease: &'a Lease,
+    shared: &'a Shared,
+    tap: &'a Mutex<Option<SampleTap>>,
+}
+
+#[cfg(feature = "playback")]
+impl Quantum<'_> {
+    /// Renders one quantum into `block` (and `side` while the side sink is
+    /// live) and completes what it finished, with `gate` held across the
+    /// guest-memory step; then feeds the tap and queues the PCM to play.
+    fn render(
+        &self,
+        gate: MutexGuard<'_, Gate>,
+        block: &mut [f32],
+        side: &mut [f32],
+        width: usize,
+        max_queued: usize,
+        stereo: &mut Vec<f32>,
+    ) -> Result<(), Stop> {
+        let side_live = self.shared.side_live.load(Ordering::Acquire);
+        self.hle.render_leased(
+            self.runtime,
+            &mut *block,
+            side_live.then_some(&mut *side),
+            self.lease,
+        )?;
+        drop(gate);
+        if let Some(tap) = self.tap.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+            tap(stereo_of(block, width, stereo));
+        }
+        if side_live {
+            self.shared.push_side(side, max_queued);
+        }
+        self.shared.push_main(block, width, max_queued);
+        Ok(())
+    }
+}
+
+/// A sink whose device has played nothing for this long is not draining
+/// (no device, or it stopped): [`Pacing::Realtime`] then renders at wall
+/// rate so audio time keeps moving, and the excess is dropped.
+#[cfg(feature = "playback")]
+#[cfg_attr(all(target_arch = "wasm32", target_os = "unknown"), allow(dead_code))]
+pub const NO_DRAIN: Duration = Duration::from_millis(250);
+
+/// How far [`Pacing::Realtime`] may run ahead of wall time beyond its
+/// lead: a sink that reports nothing queued (it drains at once, or lies)
+/// cannot make audio time run away. Device clock drift of 50 ppm takes 11
+/// hours to reach it.
+#[cfg(feature = "playback")]
+#[cfg_attr(all(target_arch = "wasm32", target_os = "unknown"), allow(dead_code))]
+pub const MAX_AHEAD: Duration = Duration::from_secs(2);
+
+/// The most quanta one real-time wake renders (340 ms at 48 kHz): a wake
+/// after a long host stall catches up over a few wakes, not in one burst.
+#[cfg(feature = "playback")]
+#[cfg_attr(all(target_arch = "wasm32", target_os = "unknown"), allow(dead_code))]
+const MAX_QUANTA_PER_WAKE: u64 = 64;
+
+/// How far [`Pacing::Realtime`] renders ahead of the device, and when.
+#[cfg(feature = "playback")]
+#[cfg_attr(all(target_arch = "wasm32", target_os = "unknown"), allow(dead_code))]
+#[derive(Debug)]
+struct Lead {
+    playout: Playout,
+    rate: u32,
+    target_ms: f64,
+    fill_ms: f64,
+    /// The sink's underrun count when last looked at.
+    underruns: u64,
+    starves: u64,
+    /// Quanta rendered.
+    quanta: u64,
+    /// The device's played frames when last looked at.
+    played: u64,
+    /// The wall time and quanta rendered when they last moved.
+    drained_at: (Duration, u64),
+}
+
+#[cfg(feature = "playback")]
+#[cfg_attr(all(target_arch = "wasm32", target_os = "unknown"), allow(dead_code))]
+impl Lead {
+    fn new(playout: Playout, rate: u32) -> Self {
+        Self {
+            playout,
+            rate: rate.max(1),
+            target_ms: f64::from(playout.target_ms),
+            fill_ms: 0.0,
+            underruns: 0,
+            starves: 0,
+            quanta: 0,
+            played: 0,
+            drained_at: (Duration::ZERO, 0),
+        }
+    }
+
+    /// The quanta to render at wall time `now` (since the output started),
+    /// with `fill_ms` of audio waiting for the device (sink plus queue):
+    /// enough to bring the fill up to the target. An underrun after the
+    /// first render raises the target by a step. A sink that has not
+    /// drained for [`NO_DRAIN`] gets wall time's worth since it last did.
+    /// Never more than [`MAX_AHEAD`] past wall time and the target.
+    fn quanta_due(&mut self, now: Duration, fill_ms: f64, sink: SinkStats) -> u64 {
+        if sink.underruns > self.underruns {
+            if self.quanta > 0 {
+                self.starves += 1;
+                let max = self.playout.max_target_ms.max(self.playout.target_ms);
+                self.target_ms =
+                    (self.target_ms + f64::from(self.playout.step_ms)).min(f64::from(max));
+            }
+            self.underruns = sink.underruns;
+        }
+        self.fill_ms = fill_ms;
+        let quantum_ms = QUANTUM as f64 * 1000.0 / f64::from(self.rate);
+        let mut n = ((self.target_ms - fill_ms) / quantum_ms).ceil().max(0.0) as u64;
+        if sink.played_frames != self.played {
+            self.played = sink.played_frames;
+            self.drained_at = (now, self.quanta);
+        } else if now.saturating_sub(self.drained_at.0) >= NO_DRAIN {
+            let (at, quanta) = self.drained_at;
+            let wall = (now - at).as_secs_f64() * f64::from(self.rate) / QUANTUM as f64;
+            n = n.max((quanta + wall as u64).saturating_sub(self.quanta));
+        }
+        let ahead_ms = self.target_ms + MAX_AHEAD.as_secs_f64() * 1000.0;
+        let ceiling =
+            (now.as_secs_f64() + ahead_ms / 1000.0) * f64::from(self.rate) / QUANTUM as f64;
+        let n = n.min(MAX_QUANTA_PER_WAKE).min((ceiling as u64).saturating_sub(self.quanta));
+        self.quanta += n;
+        n
+    }
+
+    fn stats(&self) -> PlayoutStats {
+        PlayoutStats {
+            fill_ms: self.fill_ms,
+            min_fill_ms: self.fill_ms,
+            max_fill_ms: self.fill_ms,
+            target_ms: self.target_ms,
+            primed: true,
+            starves: self.starves,
+            trim_ppm: 0,
+        }
+    }
+}
+
+/// Real-time pacing: the thread renders on its own clock, keeping the
+/// [`Lead`] of audio ahead of the device, and completes packets after each
+/// quantum. It never waits on the runner.
+#[cfg(feature = "playback")]
+#[cfg_attr(all(target_arch = "wasm32", target_os = "unknown"), allow(dead_code))]
+fn run_realtime<S: AudioSink>(
+    q: Quantum<'_>,
+    mut sink: S,
+    mut side: Option<Side>,
+    period: Duration,
+    rate: u32,
+    playout: Playout,
+) {
+    let shared = q.shared;
+    let slots = sink.object_slots();
+    let width = audio::objects::frame_width(slots);
+    shared.set_width(width);
+    let mixer = Arc::clone(q.hle.direct_sound().mixer());
+    mixer
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .set_object_slots(slots);
+    let max_queued = logical_queue_limit(Duration::from_millis(250), Some(playout), rate);
+    let mut feed = Feed::new(None);
+    feed.width = width;
+    let mut lead = Lead::new(playout, rate);
+    let mut block = vec![0.0f32; width * QUANTUM as usize];
+    let mut side_block = [0.0f32; 2 * QUANTUM as usize];
+    let mut stereo = Vec::new();
+    let started = timeline::host_clock::Instant::now();
+    let mut last = started;
+    while !shared.stop.load(Ordering::Acquire) {
+        std::thread::sleep(period);
+        let now = timeline::host_clock::Instant::now();
+        shared.note_wake(now.duration_since(last), period);
+        last = now;
+        sink.maintain();
+        if let Some(s) = side.as_mut() {
+            s.maintain();
+        }
+        let queued = shared.queue.lock().unwrap_or_else(|e| e.into_inner()).len() / width;
+        let device_rate = f64::from(sink.sample_rate().max(1));
+        let fill_ms = sink.queued_frames() as f64 * 1000.0 / device_rate
+            + queued as f64 * 1000.0 / f64::from(rate);
+        let due = lead.quanta_due(now.duration_since(started), fill_ms, sink.stats());
+        for _ in 0..due {
+            let mut gate = shared.gate();
+            if !gate.open() {
+                return;
+            }
+            let rendered =
+                q.render(gate, &mut block, &mut side_block, width, max_queued, &mut stereo);
+            if let Err(stop) = rendered {
+                q.hle.record_stop(StopRecord {
+                    addr: 0,
+                    name: "Hle::output",
+                    args: Vec::new(),
+                    stop,
+                });
+                return;
+            }
+            shared.rendered.fetch_add(QUANTUM, Ordering::AcqRel);
+            shared.note_dropped(feed.play(&mut sink, &shared.queue, rate));
+        }
+        if due == 0 {
+            if !shared.gate().open() {
+                return;
+            }
+            shared.note_dropped(feed.play(&mut sink, &shared.queue, rate));
+        }
+        shared.publish_playout(lead.stats());
+        if let Some(s) = side.as_mut() {
+            s.play(rate);
+        }
+        publish_sink(shared, &sink);
         shared.wakes.fetch_add(1, Ordering::AcqRel);
     }
 }
@@ -1563,6 +1841,48 @@ mod sim {
             .filter(|w| (w[1] - w[0]).abs() > 0.02)
             .count() as u64;
         out
+    }
+
+    #[test]
+    fn the_real_time_lead_tops_the_device_up_and_keeps_time_with_no_device() {
+        let p = Playout {
+            target_ms: 50,
+            max_target_ms: 100,
+            step_ms: 25,
+            relax_after: Duration::from_secs(30),
+        };
+        let mut lead = Lead::new(p, MIX);
+        let st = |underruns, played_frames| SinkStats {
+            underruns,
+            underrun_frames: 0,
+            played_frames,
+        };
+        let ms = Duration::from_millis;
+        // An empty device: enough 5.3 ms quanta to reach 50 ms.
+        assert_eq!(lead.quanta_due(ms(0), 0.0, st(0, 0)), 10);
+        // At the target: nothing more.
+        assert_eq!(lead.quanta_due(ms(5), 53.3, st(0, 240)), 0);
+        // The device ran dry: the target grows a step, to 75 ms.
+        assert_eq!(lead.quanta_due(ms(10), 53.3, st(1, 480)), 5);
+        assert_eq!((lead.stats().starves, lead.stats().target_ms), (1, 75.0));
+        // Nothing drains (no device): after NO_DRAIN, wall time's worth
+        // since it last drained, a quantum per 5.3 ms from then on.
+        assert_eq!(lead.quanta_due(ms(10) + NO_DRAIN, 1000.0, st(1, 480)), 41);
+        assert_eq!(lead.quanta_due(ms(15) + NO_DRAIN, 1000.0, st(1, 480)), 1);
+        // The target stops at its maximum.
+        lead.quanta_due(ms(300), 0.0, st(2, 960));
+        lead.quanta_due(ms(305), 0.0, st(3, 1200));
+        assert_eq!(lead.stats().target_ms, 100.0);
+        // A sink that never reports anything queued cannot run audio time
+        // away: at most MAX_AHEAD and the target past wall time.
+        let mut lead = Lead::new(p, MIX);
+        let mut now = Duration::ZERO;
+        for i in 1..=2000u64 {
+            now = ms(5 * i);
+            lead.quanta_due(now, 0.0, st(0, i * 240));
+        }
+        let ahead = lead.quanta as f64 * QUANTUM as f64 / f64::from(MIX) - now.as_secs_f64();
+        assert!(ahead <= 2.051 && ahead > 1.9, "{ahead}");
     }
 
     #[test]

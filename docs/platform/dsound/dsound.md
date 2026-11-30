@@ -494,6 +494,7 @@ an `audio::Pump` of the caller's own): pick one.
 |---|---|---|
 | `Hle::spawn_output`, device pacing (the default for a runner, see below) | its thread, into a sink (a device) | the same thread, each wake, and the game's own `DoWork`/`GetStatus`/`Process` |
 | `Hle::spawn_output`, logical pacing (deterministic runs) | `Output::advance_to`, called by the runner at its scheduler points; its thread only plays the result | `advance_to`, and the game's own calls |
+| `Hle::spawn_output`, real-time pacing (`h2 play`) | its thread, on its own clock, a lead ahead of the device | the same thread, after each quantum, and the game's own calls |
 | `crates/apps/app`'s `AudioOut` (legacy) | the app | `Hle::spawn_pump(runtime, period, false)` or the game's calls |
 | nothing (headless boot, tests) | `Hle::spawn_pump(runtime, period, true)`, or `DirectSound::set_frames_per_do_work`, or `Hle::tick`/`advance_audio` by hand | the same call |
 
@@ -537,13 +538,17 @@ from the completion DPC (see "Notification and callback contracts").
   does not grow the queue. Audio time stands still between
   `advance_to` calls, so a runner that stops calling it while the game
   waits on a stream event with no timeout would hang the game.
+- `Realtime { playout }`. The thread renders on its own clock, the same
+  per-quantum render and completion step as `advance_to`, and the runner's
+  time is not consulted (`advance_to` is a no-op). See "Real-time output".
 
 `Output::stats()` reports rendered and dropped frames, wakes, late wakes,
 the playout's state, the rate,
 whether it halted, and the sink's counters. Dropping the `Output` stops and
 joins the thread, drops the sink and releases the lease. With device
-pacing a `Stop` from `do_work` ends the thread and is recorded by
-`take_stops` as `Hle::output`; with logical pacing `advance_to` returns it.
+and real-time pacing a `Stop` from the thread's completion step ends the
+thread and is recorded by `take_stops` as `Hle::output`; with logical
+pacing `advance_to` returns it.
 
 The thread does not know when the runner faults or stops (the runtime has
 no shared terminal state), and with device pacing left alone it would keep
@@ -558,8 +563,8 @@ the event bridge, and not while holding the guest memory guard.
 
 Streaming during loading: stream packets complete and their events are
 signalled whether or not the game calls any DirectSound entry (by the
-output thread with device pacing, by the runner's `advance_to` with logical
-pacing), so music keeps flowing while the game sits in a loading loop that
+output thread with device or real-time pacing, by the runner's
+`advance_to` with logical pacing), so music keeps flowing while the game sits in a loading loop that
 waits on those events (Halo's streams use events and poll
 `GetStatus`/`Process`).
 
@@ -589,8 +594,10 @@ discard renderer. `frames_rendered()` counts what the shim's manual,
 
 ### Mixing off the game thread
 
-With logical pacing, `Output::enable_mix_thread()` (on in `h2 play`;
-`H2_MIX_THREAD=0` turns it off) splits each quantum of `advance_to` in two
+With logical pacing, `Output::enable_mix_thread()` (on whenever
+`boot::dsound_glue` builds a logical output; `H2_MIX_THREAD=0` turns it
+off; a no-op under real-time pacing, which already renders on its own
+thread) splits each quantum of `advance_to` in two
 ([audio.md](../audio/audio.md#mixing-off-the-game-thread)):
 
 - On the caller's thread, under the same guest memory, `DirectSound` and gate
@@ -616,11 +623,80 @@ mixes what is queued. Filter and reverb memory is not in a snapshot, as it
 never reached the guest. `StreamHealth::unrouted_frames` counts on the
 `Synth` (`MixThread::unrouted_frames`).
 
+### Real-time output
+
+`h2 play` (and `h2host`) render on the output's own clock:
+`Pacing::Realtime { playout }`, picked by `boot::dsound_glue::AudioClock`.
+The logical output trailed wall time by every slow frame. In `h2 play`
+nothing makes logical time catch up, so a frame over budget drained the
+buffer, and a game running under real time drained it for good (the
+rate trim pinned at its -0.5% limit). The real-time output works like a
+console's audio engine:
+
+| | logical (`Logical`) | real-time (`Realtime`) |
+|---|---|---|
+| who renders | the runner, `advance_to` between slices | the output thread, each 5 ms wake |
+| audio time | the kernel's logical time | the thread's wall clock, kept a lead ahead of the device |
+| a slow frame | no render until it ends; the device runs dry | voice state set by the frame reaches the mix late; the device keeps playing |
+| packet completion | at logical times, ordered with guest calls | after each quantum on host time, under the same locks |
+| deterministic | yes: same guest state as a headless run | no |
+| snapshots | saved (`audioout`) | refused (`Output::snapshot_blockers`) |
+
+Each wake the thread measures what waits for the device (sink plus queue)
+and renders whole quanta (`output::QUANTUM`) until it reaches the lead
+(`output.rs`, `Lead`). Each quantum is `Hle::render_leased`, the step
+`advance_to` takes inline: render, then complete under the guest memory
+and `DirectSound` locks, the gate held across it, then the tap, the side
+queue and the main queue. Rendering needs no runner call, so a frame the
+guest takes long over never stops it. The guest memory lock parks a
+running guest at its next safe point, as device pacing's `do_work` does.
+
+- The lead starts at `Playout::target_ms` (50 ms, `H2_AUDIO_LATENCY_MS`).
+  A device underrun after the first render raises it by `step_ms` (25), up
+  to `max_target_ms` (150). There is no rate trim: the thread renders to
+  the device's demand, so the device's clock is the audio clock.
+- A sink that has played nothing for `NO_DRAIN` (250 ms: no device, or
+  the `NullSink` `h2 play` uses with sound off) gets wall time's worth of
+  quanta since it last drained, and the excess is dropped. Audio time
+  never stops for want of a device.
+- A wake renders at most 64 quanta (340 ms), so a long host stall is made
+  up over a few wakes.
+- Audio time never runs more than `MAX_AHEAD` (2 s) and the lead past
+  wall time, so a sink that reports nothing queued cannot run it away.
+- The wide frames of a spatial sink, the side output and the sample tap
+  (`audio.meter`) work as under logical pacing. The mixer keeps its 48 kHz
+  rate and `Feed` resamples to the device.
+- The guest still sets voice and stream state on its own ticks, so the
+  simulation is unchanged. What moves is guest-visible audio timing:
+  packet completions and the events and callbacks they raise land on host
+  time. The completion DPC still delivers callbacks on logical time.
+- When every guest thread waits on audio, `dsound_glue::wake_idle` sleeps
+  a quantum of wall time before it advances logical time by one, so the
+  thread can finish what the guest waits for.
+
+`boot` keeps logical time where the machine is compared or recorded:
+lockstep (`H2_LOCKSTEP`, `H2_INPUT_RECORD`, `H2_INPUT_REPLAY`), a replay,
+a sim match, and a theater export's sound (`Host::film_capture`). Headless
+runs (`h2 run`, `h2 serve`, tests) never had a device sink and stay
+logical. `H2_AUDIO_CLOCK=logical` turns the real-time output off.
+
+Movie sound (`bink-hle`) is a stream in the same mixer, timed on the wall
+clock; under the real-time output it is consumed at wall rate too, so the
+picture and the sound share a clock. Under the logical output it still
+depends on the wall-time charges for `BinkWait` spins and decode
+([bink-hle.md](../bink-hle/bink-hle.md#behaviour)).
+
+Tests: `realtime_pacing_keeps_the_device_fed_through_a_stalled_frame`
+(`tests/register.rs`: the runner never advances for 400 ms, the device
+never runs dry and packets complete in order), and
+`the_real_time_lead_tops_the_device_up_and_keeps_time_with_no_device`
+(`output::sim`).
+
 ### Playout: the jitter buffer (logical pacing)
 
-`Pacing::Logical { playout: Some(Playout) }` is what `h2 play` uses
-(`boot::dsound_glue`). The runner renders in a burst at each slice
-boundary, and logical time trails wall time by the frame's work. The app's
+`Pacing::Logical { playout: Some(Playout) }` is what a logical output with
+a device uses (`boot::dsound_glue`, `AudioClock::Logical`). The runner
+renders in a burst at each slice boundary, and logical time trails wall time by the frame's work. The app's
 pacer lets logical time lead wall time by at most 2 ms. The device pulls at
 its own steady rate. Before the buffer, the thread wrote each burst straight
 into the device ring. The ring then held about one burst (a mean of about
@@ -692,9 +768,10 @@ audio: 5.0s fill 48ms (30-70) target 75ms trim -1200ppm | dropouts +1 | dev unde
   complete in one quantum: 1 or 2 per callback stream. A larger number
   means callbacks are not being delivered (no DPC installed, or the game
   held at raised IRQL).
-- `rendered % of real time`: logical audio time over wall time. Under
-  100% means the guest ran slower than real time, and the device must run
-  dry.
+- `rendered % of real time`: audio time over wall time. On the logical
+  clock, under 100% means the guest ran slower than real time, and the
+  device must run dry. On the real-time clock it stays at about 100%
+  whatever the guest does; `target` is the lead and `trim` is 0.
 - `pad ...`: the controller speaker's sink, when configured.
 
 A headless run plays into `audio::NullSink`, which nothing drains: `fill`

@@ -86,7 +86,8 @@ points.
 - The boot's main loop (`boot/src/lib.rs`, the loop around `m.run(1)`) runs
   one slice at a time and, between slices, services input
   (`xapi::service_input`), the lockstep harness and agent `after_slice`,
-  and advances audio (`dsound_glue::advance`).
+  and advances audio (`dsound_glue::advance`; a no-op for the real-time
+  output of a played session, which refuses snapshots).
 - Direct calls between generated handlers nest on the host stack, but a
   handler that hands a transfer up returns all the way out; the runner
   replays those frames into its shadow stack (`runtime/src/direct.rs`).

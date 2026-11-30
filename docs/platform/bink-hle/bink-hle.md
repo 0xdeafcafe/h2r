@@ -321,27 +321,27 @@ missing file is a skip in this mode too.
   past the last frame. `BinkWait` only reads the clock: no feeding and no
   mixer lock.
 
-  Why not the sound's position: the first playback build used it, and the
-  intro ran at 0.3 to 0.5 fps with about 1.4 s of game CPU per present
-  (`mean ms cpu 1408.8`, d3d 0.1; 240 to 400 fps over the same presents
-  with `--no-movies`). The wrapper's service spins on `BinkWait`
-  (`0x155fc2..0x155fd0`) until it returns 0, and the mixer renders on the
-  kernel's logical clock, which moves by executed guest work (1 ns per
-  access). One spin iteration charges about 4 ns, so the sound took about
-  8 million `BinkWait` calls to cover one 33 ms frame.
-
-  On the wall clock a
-  spin ends within one frame of real time
+  Why not the sound's position: the first playback build used it, and the intro
+  ran at 0.3 to 0.5 fps with about 1.4 s of game CPU per present (`mean ms cpu
+  1408.8`, d3d 0.1; 240 to 400 fps over the same presents with `--no-movies`).
+  The wrapper's service spins on `BinkWait` (`0x155fc2..0x155fd0`) until it
+  returns 0, and the mixer renders on the kernel's logical clock, which moves by
+  executed guest work (1 ns per access). One spin iteration charges about 4 ns,
+  so the sound took about 8 million `BinkWait` calls to cover one 33 ms frame.
+  On the wall clock a spin ends within one frame of real time
   (`a_spin_on_bink_wait_ends_on_the_wall_clock_with_the_sound_frozen`).
 - **Spin and decode cost.** The pacer never makes logical time catch up
-  (`crates/runtime/kernel/src/pacer.rs`), so at 4 ns a call the spin alone would leave
-  the mixer rendering movie sound at a fraction of real time: one note,
-  then a dry output. As on the Xbox, both cost the guest their wall time
-  at 1 ns an access (`playback.rs`, `ACCESSES_PER_US`), at most a frame a
-  call: each `BinkWait` "not yet" after a spin's first charges the time
-  since the one before; `BinkDoFrame` and `0x1568d0` charge the decode
-  and feed. Logical time keeps up with the movie and never runs ahead
-  (`a_spin_on_bink_wait_charges_its_wall_time_to_the_guest`).
+  (`crates/runtime/kernel/src/pacer.rs`), so at 4 ns a call the spin alone would
+  leave a logical-clock mixer rendering movie sound at a fraction of real time:
+  one note, then a dry output. As on the Xbox, both cost the guest their wall
+  time at 1 ns an access (`playback.rs`, `ACCESSES_PER_US`), at most a frame a
+  call: each `BinkWait` "not yet" after a spin's first charges the time since
+  the one before; `BinkDoFrame` and `0x1568d0` charge the decode and feed.
+  Logical time keeps up with the movie and never runs ahead
+  (`a_spin_on_bink_wait_charges_its_wall_time_to_the_guest`). In `h2 play` the
+  mixer runs on the wall clock
+  ([dsound.md](../dsound/dsound.md#real-time-output)), so movie sound keeps the
+  picture's clock.
 - **Cost.** Measured in release by the tests below on the development Mac: `BinkWait`
   about 1.3 us a call through the test runner; `CopyToBuffer` 33 us at
   640x480 and 75 us at 1280x720 (one `write_bytes` for the whole picture

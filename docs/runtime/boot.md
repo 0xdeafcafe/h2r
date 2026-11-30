@@ -75,7 +75,7 @@ calls come from memory and are complete.
 | Field | Instead of | Goes to |
 | --- | --- | --- |
 | `gfx: Option<d3d::GfxBackend>` | `RecordingBackend` or `H2_BOOT_GFX` | `d3d_glue::install_with` (present hook already attached) |
-| `audio_sink: Option<dsound_glue::SinkOpener>` | a `NullSink` | `dsound_glue::install_with_sink`: the same logical-time output, advanced after every slice, playing into the sink the opener returns (called on the output thread; `DeviceSink` is not `Send`) |
+| `audio_sink: Option<dsound_glue::SinkOpener>` | a `NullSink` | `dsound_glue::install_with_sinks`: an output playing into the sink the opener returns (called on the output thread; `DeviceSink` is not `Send`). It renders on its own real-time clock (`AudioClock::Realtime`), or on logical time after every slice for lockstep, a replay, a sim match, a theater export or `H2_AUDIO_CLOCK=logical` ([dsound.md](../platform/dsound/dsound.md#real-time-output)) |
 | `input: Option<input::InputManager>` | a headless keyboard pad | `xapi_glue::register_with` |
 | `keyboard: Option<KeyboardMouse>` | that pad | what `H2_BOOT_INPUT` presses |
 | `trace_limit: Option<usize>` | every call in memory | `trace::install_bounded`: the last N calls, and at most N older ones still open (calls that never return, such as thread exits, age out), stay in memory; the TSV still gets every completed call |
