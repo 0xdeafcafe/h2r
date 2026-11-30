@@ -351,10 +351,13 @@ pub const RUST_OWNED: StoreSet = StoreSet::of(&[StoreId::Anim, StoreId::Scripts,
 /// Every store a seam can carry: what a row whose sets are still unmapped declares.
 pub const EVERY: StoreSet = StoreSet::EVERY.without(RUST_OWNED);
 
+/// The row phases 24 and 25 run before: `first_person`.
+const FIRST_PERSON: u32 = 0x0016_5dc1;
+
 /// The phases in the order `game_tick` calls them
 /// (docs/reviews/2026-11-20-sim.md, section 2.1), less phases 24 and 25
 /// (`0x123430`, `0x225730`), which the frame's services run
-/// ([`crate::frame_services`]). Phase 1 takes the record as a stack argument
+/// ([`crate::frame_services`]), which `run_table` runs before row 26. Phase 1 takes the record as a stack argument
 /// with `ECX` = record; the rest take no argument and see `EBX` = record
 /// ([`Form`]). `first_person` (`0x165dc1`) and `hud` (`0x1917b2`) are odd
 /// addresses; the differential test checks the table, with those two
@@ -1107,6 +1110,14 @@ pub async fn run_table(
             Present::LocalOnly => cx.read(|m| local_users(m)),
         };
         for (i, phase) in table.iter().enumerate() {
+            // Phases 24 and 25 (the frame's services) run between the
+            // timed block and `first_person`, as `game_tick` calls them,
+            // so the first-person walk's cache requests stamp the frame
+            // the cache's tick has just stepped. The lifted reference
+            // keeps them in its own table.
+            if phase.entry == FIRST_PERSON && bodies.rust {
+                crate::frame_services::step(&cx, GUEST_RESERVE).await?;
+            }
             if views == 0 && is_presentation(i) {
                 if let Some(answer) = (rows.after)(phase.name) {
                     return answer(cx.clone()).await;
