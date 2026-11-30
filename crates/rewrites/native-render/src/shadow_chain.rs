@@ -107,6 +107,7 @@ impl Pair {
             color: Some([1.0, 1.0, 1.0, 0.0]),
             depth: Some(1.0),
             stencil: Some(0),
+            color_mask: None,
         }
     }
 

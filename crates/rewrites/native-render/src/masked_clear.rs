@@ -3,7 +3,8 @@
 //! which a render pass's load cannot make: one triangle over the whole
 //! bound colour whose blend writes the blend constant into the named
 //! channels only. The ocean's alpha clear (`0x0003c515`, D3D `0x80`) is
-//! one.
+//! one. The frame graph draws a `gfx::Clear` whose `color_mask` names a
+//! subset through [`encode`]; [`MaskedClear`] is the same as a stage.
 
 use std::sync::Mutex;
 
@@ -82,34 +83,40 @@ fn pipeline(device: &wgpu::Device, format: wgpu::TextureFormat, channels: wgpu::
     p
 }
 
+/// The clear recorded on `encoder` over all of `view`: one pass that loads
+/// the colour and writes `colour` into `channels`.
+pub fn encode(device: &wgpu::Device, encoder: &mut wgpu::CommandEncoder, view: &wgpu::TextureView, format: wgpu::TextureFormat, channels: wgpu::ColorWrites, colour: [f32; 4]) {
+    let [r, g, b, a] = colour;
+    let constant = wgpu::Color { r: r.into(), g: g.into(), b: b.into(), a: a.into() };
+    let pipeline = pipeline(device, format, channels);
+    let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        label: Some("masked clear"),
+        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+            view,
+            depth_slice: None,
+            resolve_target: None,
+            ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
+        })],
+        ..Default::default()
+    });
+    pass.set_pipeline(&pipeline);
+    pass.set_blend_constant(constant);
+    pass.draw(0..3, 0..1);
+}
+
 impl Stage for MaskedClear {
     fn name(&self) -> &'static str {
         "masked clear"
     }
 
     fn record(&mut self, t: &ExternalAttachments, _: &ViewInputs) -> StageWork {
-        let pipeline = pipeline(&t.device, t.color_format, self.channels);
-        let (color, [r, g, b, a]) = (t.color.clone(), self.colour);
-        let constant = wgpu::Color { r: r.into(), g: g.into(), b: b.into(), a: a.into() };
+        let (device, color, format) = (t.device.clone(), t.color.clone(), t.color_format);
+        let (channels, colour) = (self.channels, self.colour);
         StageWork::Encoded(gfx::external::ExternalEncoded {
             ranges: 1,
             draws: 1,
             passes: 1,
-            commands: Box::new(move |encoder| {
-                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                    label: Some("masked clear"),
-                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                        view: &color,
-                        depth_slice: None,
-                        resolve_target: None,
-                        ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
-                    })],
-                    ..Default::default()
-                });
-                pass.set_pipeline(&pipeline);
-                pass.set_blend_constant(constant);
-                pass.draw(0..3, 0..1);
-            }),
+            commands: Box::new(move |encoder| encode(&device, encoder, &color, format, channels, colour)),
         })
     }
 }
