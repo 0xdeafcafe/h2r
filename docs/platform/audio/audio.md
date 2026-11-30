@@ -422,7 +422,8 @@ the tap's wiring in boot's `lib.rs`. Tests: `meter.rs`'s own and
 
 `audio.meter` ([agent-api.md](../../extensions/agent/agent-api-input.md#audiometer))
 reads the level of the mixer's output bus: the interleaved stereo `f32`
-DirectSound's output thread renders in logical time, handed to
+DirectSound's output renders (in logical time, or on the output thread's
+own clock in a played session), handed to
 `dsound::Output::tap_samples` before the device queue. The same tap
 carries a recording film's sound. A run with no audio device renders
 into a `NullSink` and meters the same samples a speaker would get. A
