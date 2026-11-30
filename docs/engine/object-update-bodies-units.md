@@ -533,10 +533,14 @@ third clamp step, for a function start (`h2 analyze --explain de336`:
 the lifter marks those jumps as tail calls. The body runs it as its own
 block; the harness's lifted side steps on through it (`SPLITS`).
 
-**Not ported.** The movement and animation steps `e01d0`, `dc5c0` and
-`e24f0` (with `df380` below them;
+**Not ported.** The movement step `e24f0` (with `df380` below it;
 `e0dc0`, also below them, is a slice 7b body) and the seat updates `e3380`
-and `e3700`. The state 3 step `e0ef0` is `biped::state3_step`, a typed
+and `e3700`. The facing update `e01d0` is `biped::facing_update` and the movement input
+`dc5c0` is `biped::movement_input`, typed kernels over the retail frame (the
+guest callees stay callouts; the movement state picks one of five finishes,
+and a state outside 1 to 5 is a named gap), checked by
+`sim_biped::facing_update_tests` and `sim_biped::movement_input_tests`.
+The state 3 step `e0ef0` is `biped::state3_step`, a typed
 kernel over the retail frame (the state byte `+34b` picks the entry, the
 periodic or the fallback; the guest callees stay callouts, and the random
 range `259d0` answers in `st(0)`), checked by `sim_biped::state3_step_tests`.

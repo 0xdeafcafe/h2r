@@ -150,7 +150,6 @@ const PHYSICS_PREPARE: u32 = 0x001e_68a0;
 const BODY_VELOCITY: u32 = 0x001d_0870;
 const SEAT_UPDATE: u32 = 0x000e_3380;
 const SEAT_EXIT: u32 = 0x000e_3700;
-const MOVEMENT_INPUT: u32 = 0x000d_c5c0;
 const MOVE_VECTORS: u32 = 0x001e_5af0;
 const MOVEMENT_STEP: u32 = 0x000e_24f0;
 const STATE3_TURN: u32 = 0x000e_3910;
@@ -584,7 +583,13 @@ impl BipedHost for BipedCalls {
         al != 0
     }
     async fn movement_input(&mut self, object: u32, out: u32) {
-        self.go("biped movement input dc5c0", GuestCall::new(MOVEMENT_INPUT).args([object, out])).await;
+        // `dc5c0`: the kernel over guest memory
+        // (`sim_objects::biped::movement_input`), as `e01d0` above.
+        self.flush();
+        let entry = self.cx.entry().esp.wrapping_sub(self.held).wrapping_sub(16);
+        let mut rt = Rt::new(&self.cx, entry);
+        sim_objects::biped::movement_input::movement_input(&mut rt, entry, object, out).await;
+        self.reload();
     }
     async fn move_vectors(&mut self, out: u32, up: u32, state: u32, forward: u32) {
         let g = GuestCall::new(MOVE_VECTORS).eax(out).ecx(up).edx(state).args([forward]);
@@ -751,7 +756,21 @@ const CALLS: &[u32] = &[
     sim_objects::biped::facing_update::addr::F_1417B0,
     sim_objects::biped::facing_update::addr::F_142360,
     sim_objects::biped::facing_update::addr::F_1FAF80,
-    MOVEMENT_INPUT,
+    sim_objects::biped::movement_input::addr::IMPORT_FRACTION,
+    sim_objects::biped::movement_input::addr::CROUCH_FORCED,
+    sim_objects::biped::movement_input::addr::IN_SIGHT,
+    sim_objects::biped::movement_input::addr::CROUCH_GATE,
+    sim_objects::biped::movement_input::addr::SEAT_AIM,
+    sim_objects::biped::movement_input::addr::SEAT_CLEARANCE,
+    sim_objects::biped::movement_input::addr::VECTORS,
+    sim_objects::biped::movement_input::addr::COMPONENT,
+    sim_objects::biped::movement_input::addr::PREPARE,
+    sim_objects::biped::movement_input::addr::STATE1,
+    sim_objects::biped::movement_input::addr::STATE2,
+    sim_objects::biped::movement_input::addr::STATE3,
+    sim_objects::biped::movement_input::addr::STATE4,
+    sim_objects::biped::movement_input::addr::STATE5,
+    sim_objects::biped::movement_input::addr::DIFFICULTY_SCALE,
     MOVE_VECTORS,
     MOVEMENT_STEP,
     state3_step::addr::POST_STATE_GATE,
@@ -823,3 +842,5 @@ pub(crate) fn install(b: &mut Builder) {
 }
 #[cfg(test)]
 mod facing_update_tests;
+#[cfg(test)]
+mod movement_input_tests;
