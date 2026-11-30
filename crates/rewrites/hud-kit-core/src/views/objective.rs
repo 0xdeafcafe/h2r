@@ -1,12 +1,14 @@
 //! The display of a scripted game (docs/game/game-types-without-carriers.md,
-//! "The display"): a base HUD with the score under the type's `points`
+//! "The display"): a base HUD, shown in a Party game alone
+//! (`game::rules::base_hud`), with the score under the type's `points`
 //! label and the clock, and one HUD for each objective type, fed by the
 //! script's state: the flag, the bomb, the ball, the hill, the territories.
 //!
 //! Each HUD is data (`content/modes/huds/<name>.hud.yaml`); a state here
 //! is what the script replicates for it, and `values` turns the state into
 //! the elements' values: rows of text from the frame's bottom left, as the
-//! superbounce readout's, a navpoint over the objective with its distance,
+//! superbounce readout's (the base's from its bottom right, above the
+//! score plate), a navpoint over the objective with its distance,
 //! and the timed banner (the message routine's centred line) for the
 //! moment an objective changes hands.
 
@@ -109,7 +111,8 @@ pub fn feed(name: &str, fed: &Fed) -> Option<Values> {
     })
 }
 
-/// The base HUD ([`Base`]): what the base shows of any scripted game.
+/// The base HUD ([`Base`]): what the base shows of a Party game, the one
+/// game type with no score plate of its own (`game::rules::base_hud::shows`).
 pub mod base {
     use super::*;
 
@@ -749,10 +752,28 @@ macro_rules! describe {
     };
 }
 
-describe!(
-    /// The base HUD's description.
-    Base, base
-);
+/// The base HUD's description.
+pub struct Base;
+
+impl Describe for Base {
+    fn hud(&self) -> Hud {
+        base::hud()
+    }
+    fn states(&self) -> Vec<(&'static str, Values)> {
+        base::views()
+            .into_iter()
+            .map(|(n, s)| (n, base::values(&s)))
+            .collect()
+    }
+
+    /// The base HUD is a Party game's alone (`game::rules::base_hud::shows`),
+    /// and its lines lie where the Firefight block's and the Siege block's
+    /// do: each of those games shows its own HUD there.
+    fn never_with(&self) -> &'static [&'static str] {
+        &[super::firefight::NAME, siege::NAME]
+    }
+}
+
 describe!(
     /// The Capture the Flag HUD's description.
     Ctf, ctf
@@ -831,6 +852,40 @@ mod tests {
         assert_eq!(names, ["base", "ctf", "assault", "oddball", "koth", "territories", "siege"]);
         for n in names {
             assert!(crate::views::find(n).is_some(), "{n}");
+        }
+    }
+
+    /// The base HUD's two lines sit at the frame's bottom right, above the
+    /// score plate and off Halo 2's weapon at the top right: the score
+    /// where the Firefight block's and the Siege block's lowest line is,
+    /// the clock a line's height above it, so the two never overlap. A
+    /// Party game alone shows the base (`game::rules::base_hud::shows`),
+    /// so it declares both.
+    #[test]
+    fn the_base_hud_sits_above_the_score_plate_and_never_with_the_blocks_there() {
+        use crate::model::Anchor;
+        let place = |hud: &Hud, id: &str| {
+            let e = hud.element(id).unwrap();
+            (e.at.anchor, e.at.full)
+        };
+        let (ours, ff, siege_hud) = (base::hud(), super::super::firefight::hud(), siege::hud());
+        let score = (Anchor::BottomRight, (0, -58));
+        let clock = (Anchor::BottomRight, (0, -79));
+        assert_eq!(place(&ours, base::SCORE), score);
+        assert_eq!(place(&ours, base::TIME), clock);
+        assert_eq!(place(&ff, super::super::firefight::SCORE), score);
+        assert_eq!(place(&siege_hud, siege::CLOCK), score);
+        // The HUD font's line is 20 pixels, 21 as the kit measures a text:
+        // the clock's line ends where the score's starts.
+        assert_eq!((clock.1).1 + 21, (score.1).1);
+        let never = Base.never_with();
+        assert_eq!(never.len(), 2);
+        assert!(never.contains(&super::super::firefight::NAME));
+        assert!(never.contains(&siege::NAME));
+        // Fullscreen alone, as the lines were.
+        for id in [base::SCORE, base::TIME] {
+            let e = ours.element(id).unwrap();
+            assert_eq!((e.at.half, e.at.quarter), (None, None), "{id}");
         }
     }
 

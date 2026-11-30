@@ -633,6 +633,24 @@ pub fn points_label() -> Option<String> {
     rt.running().map(|r| r.vm.ir().header.points.clone())
 }
 
+/// The type of the game's script, for the base HUD
+/// ([`super::base_hud`]): the running script's declared type (a `uses`
+/// script's own, not the built-in it plays), and else, on a machine that
+/// runs none, the record's script reference's among the scripts this
+/// machine has ([`super::header::script_type`]); none where neither reads.
+pub fn game_type(m: &dyn GuestMemory) -> Option<::rules::types::Type> {
+    if let Some(rt) = SHARED.get()
+        && let Some(ty) = rt.lock().running().map(runtime::Running::game_type)
+    {
+        return Some(ty);
+    }
+    let script = super::guest::block(m)
+        .ok()
+        .flatten()
+        .map(|b| variants::ext::Ext::in_effect(&b).script);
+    script.and_then(super::header::script_type)
+}
+
 /// The problems the host's start gate blocked the last game on, while the
 /// block holds (until the next game starts); none without the feature.
 /// The lobby's verdict (`rules::gate`) reads it, so the status line names

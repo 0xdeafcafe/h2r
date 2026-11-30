@@ -455,4 +455,50 @@ fn a_firefight_record_starts_on_the_script_index_and_runs_no_rules_script() {
     assert!(!s.lock().state().running);
     // The Firefight HUD shows its score; the base HUD stays hidden.
     assert!(!crate::rules::base_hud::on_script_index(&m));
+    assert!(!crate::rules::base_hud::shows(&m));
+}
+
+/// The base HUD shows in a Party game alone. Every game starts on the
+/// script index, so the index alone once showed it in a Slayer game, over
+/// retail's own score plate: the built-in Slayer, any retail type's
+/// built-in, Siege's block above the plate and a record whose script this
+/// machine lacks all keep it hidden, and so does a record off the index.
+#[test]
+fn the_base_hud_shows_in_a_party_game_alone() {
+    use crate::rules::base_hud;
+    use hud_kit_core::views::objective::base;
+    // What the feed publishes to the first user for a game.
+    let score = |m: &FakeGuest| {
+        base_hud::values(m, Some("Kills"), Some(0))
+            .get(base::SCORE)
+            .is_some_and(|v| v.shown)
+    };
+
+    let party = ::rules::compile(::rules::builtin::SUPERBOUNCE).unwrap();
+    let (m, _) = script_game(block(prefix(&party.id()), 0));
+    assert!(base_hud::on_script_index(&m));
+    assert!(base_hud::shows(&m));
+    assert!(score(&m));
+
+    // A Slayer game: retail's score plate shows its score.
+    let (m, _) = script_game(block(prefix(&slayer().id), 2));
+    assert!(
+        base_hud::on_script_index(&m),
+        "Slayer plays on the script index"
+    );
+    assert!(!base_hud::shows(&m));
+    assert!(!score(&m));
+    for b in builtins() {
+        let (m, _) = script_game(block(prefix(&b.id), 0));
+        assert!(!base_hud::shows(&m), "the built-in of engine {}", b.engine);
+    }
+    // Siege's block above the plate, a script this machine lacks, and a
+    // record off the script index.
+    let siege = crate::community_variants::listed_named("Siege").unwrap();
+    let (m, _) = script_game(siege.block());
+    assert!(!base_hud::shows(&m));
+    let (m, _) = script_game(block([9; 8], 0));
+    assert!(!base_hud::shows(&m));
+    let (m, _) = guest(block(prefix(&party.id()), 0), 2);
+    assert!(!base_hud::shows(&m));
 }
