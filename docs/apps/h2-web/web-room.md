@@ -477,11 +477,12 @@ silent until the PC is clicked on (`pcPower`), and runs while it is on:
 
 The console's own sound is the owner's recreated recordings (`SOUND.mix`,
 `web/public/halo2/room/sound/`), the one sound the room loads as files: the
-dashboard's three ambience beds, looped and played mixed, and the drive's
-buzz beneath them. Each file's level in `SOUND.mix.files` is set against
-its measured loudness, so the three beds land about equal and the buzz sits
-under. The mix starts when the console has booted, at the boot animation's
-end, and runs from then on, the console never being switched off.
+dashboard's three ambience beds, looped, and the drive's buzz beneath them.
+The beds take turns (`SOUND.mix.cycle`): one holds for 50 s, then fades into
+the next over 12 s. Levels in `SOUND.mix.files` are set against each file's
+measured loudness. The mix starts at the boot animation's end and runs from
+then on; a hidden tab fades the room's sound out, so two tabs never both
+play it.
 
 The mix rises with attention: from `SOUND.mix.rest` toward
 `SOUND.mix.focus` as the camera's line comes within about 25 degrees of the

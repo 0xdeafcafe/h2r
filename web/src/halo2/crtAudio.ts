@@ -58,10 +58,10 @@ export const SOUND = {
     click: 0.016,
   },
   /** The console's own sound, as the owner's recorded files (its boot
-   * animation's audio with it): the dashboard's three ambience beds, played
-   * mixed once the console has booted, and the drive's buzz under them. The
-   * mix rises from `rest` toward `focus` the nearer the eye and the pointer
-   * are to the console. */
+   * animation's audio with it): the dashboard's three ambience beds, one at
+   * a time and each fading into the next (`cycle`), once the console has
+   * booted, and the drive's buzz under them. The mix rises from `rest`
+   * toward `focus` the nearer the eye and the pointer are to the console. */
   mix: {
     /** Where the files live, under the site's base. */
     dir: "room/sound",
@@ -70,8 +70,10 @@ export const SOUND = {
      * the buzz sits under them. */
     files: [["bussy", 1.8], ["dash-1", 0.9], ["dash-2", 1.3], ["dash-3", 0.75]] as const,
     /** The mix's level once the console is on, at rest and leaned in over the console: an ambience under the room, never over it. */
-    rest: 0.05,
-    focus: 0.13,
+    rest: 0.025,
+    focus: 0.065,
+    /** The beds take turns: seconds each holds alone, and seconds the next fades in as it fades out. */
+    cycle: { hold: 50, fade: 12 },
     /** Seconds for the mix to come up when the console comes on, and to follow the eye. */
     rise: 2.5,
     lean: 0.45,
@@ -181,7 +183,11 @@ export function createRoomSound(): RoomSound {
   // The console's recorded sound: the beds, mixed through one gain, and the boot animation's own audio.
   let mixGain: GainNode | undefined;
   const beds: HTMLAudioElement[] = [];
-  let xboxOn = false, near = 0, mixAt = 0;
+  const bedGains: GainNode[] = [];
+  let xboxOn = false, near = 0, mixAt = 0, turn = Math.floor(Math.random() * 3);
+  let cycleTimer: ReturnType<typeof setTimeout> | undefined;
+  // A hidden tab fades the room out: two tabs never both play it.
+  let away = typeof document !== "undefined" && document.hidden;
   let carried: HTMLMediaElement | undefined, carriedWired = false;
 
   function build(): boolean {
@@ -292,10 +298,13 @@ export function createRoomSound(): RoomSound {
         if (xboxOn) void el.play().catch(() => {});
       }).catch(() => {});
       const gain = ctx.createGain();
-      gain.gain.value = level;
+      // The buzz (the first file) always; the beds only on their turn.
+      gain.gain.value = beds.length === 0 || beds.length === 1 + turn ? level : 0;
       ctx.createMediaElementSource(el).connect(gain).connect(mixGain);
       beds.push(el);
+      bedGains.push(gain);
     }
+    cycleLater();
     carry();
     applyMix();
     seekLater();
@@ -320,6 +329,24 @@ export function createRoomSound(): RoomSound {
     const turn = (mixAt === 0) !== (want === 0);
     mixAt = want;
     mixGain.gain.setTargetAtTime(want, ctx.currentTime, (turn ? SOUND.mix.rise : SOUND.mix.lean) / 3);
+  }
+
+  /** After a bed's hold, it fades out as the next fades in. */
+  function cycleLater() {
+    const C = SOUND.mix.cycle, n = SOUND.mix.files.length - 1;
+    cycleTimer = setTimeout(() => {
+      if (!ctx) return;
+      const from = bedGains[1 + turn], next = (turn + 1) % n, to = bedGains[1 + next];
+      const now = ctx.currentTime;
+      for (const [g, want] of [[from, 0], [to, SOUND.mix.files[1 + next]![1]]] as const) {
+        if (!g) continue;
+        g.gain.cancelScheduledValues(now);
+        g.gain.setValueAtTime(g.gain.value, now);
+        g.gain.linearRampToValueAtTime(want, now + C.fade);
+      }
+      turn = next;
+      cycleLater();
+    }, (C.hold + C.fade) * 1000);
   }
 
   /** Start or stop the beds where they are, once their files are in. */
@@ -382,7 +409,9 @@ export function createRoomSound(): RoomSound {
 
   const ready = () => !!ctx && ctx.state === "running" && !muted && !hushed;
   /** The master's level for the mute and the hush, over `time` seconds. */
-  const loud = (time: number) => { if (ctx) master!.gain.setTargetAtTime(muted || hushed ? 0 : SOUND.level, ctx.currentTime, time / 3); };
+  const loud = (time: number) => { if (ctx) master!.gain.setTargetAtTime(muted || hushed || away ? 0 : SOUND.level, ctx.currentTime, time / 3); };
+  const visible = () => { away = document.hidden; loud(away ? 0.8 : 1.5); };
+  if (typeof document !== "undefined") document.addEventListener("visibilitychange", visible);
 
   return {
     get muted() { return muted; },
@@ -624,6 +653,9 @@ export function createRoomSound(): RoomSound {
     dispose() {
       clearTimeout(seekTimer);
       clearTimeout(hushTimer);
+      clearTimeout(cycleTimer);
+      if (typeof document !== "undefined") document.removeEventListener("visibilitychange", visible);
+      bedGains.length = 0;
       for (const el of [...beds, ...(carried ? [carried] : [])]) {
         el.pause();
         el.removeAttribute("src");
