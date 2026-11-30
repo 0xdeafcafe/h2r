@@ -25,6 +25,7 @@
 # `0x188cd0` of row 21 is Rust over the class rows (`tick_phases::sound_classes`).
 # The sound store is at 0 in all three tables: `Sounds` is Rust's alone.
 # The AI line counts the unported guest functions the AI port calls: the path port's eleven (`sim_ai::x::path`: 1fa6b0, 2104b0, 210690, 26c4e0, 26c590, 26ccb0, 26d100, 270240, 272700, 2c0d60, 2c1fb0) are real seams until each is ported; the line falls with them.
+# It also counts the 63 further `sim_ai::x` wrapper callees (ai.rs, coll.rs, unit.rs, obj.rs) that `engine::ai_update::callees::TABLE` has rows for: obj a7b30 a7bc0 b58c0 b7360 b7930 b7b40 b83b0 b8460 b9c60 b9ef0 cb500 11dfb0 211640; unit cccd0 ccff0 cd0c0 d0620 d0690 d5c90 e68c0; coll 11c010 16a040; ai 1a80e0 1c3770 1e1150 1e1250 1e17d0 1e18f0 1e28b0 1e2990 1e5450 1eb640 1ec570 1f03e0 1f34b0 1fc210 1fc2f0 1fc350 200240 201a50 203360 2036c0 203900 203cc0 203d70 204390 204d30 205320 210020 210280 2103d0 210c90 268810 26e370 28dab0 28e090 28e2b0 290250 290b90 290bf0 292f10 292f60 295e60.
 # Row 15, the effects, declares
 # 3: the alive test's function value `0xbab40` and render-state record `0x3ddd0` and the
 # event clock `0x1792b0` (`engine::effects_seam::rows`; the cluster and seen
@@ -157,14 +158,14 @@ input = 0
 seats = 0
 
 [callout_rows]
-rng = 237
-objects = 296
+rng = 300
+objects = 359
 physics = 32
 anim = 0
 players = 62
 sound = 0
 effects = 3
-ai = 222
+ai = 285
 scripts = 0
 ext = 0
 lights = 2

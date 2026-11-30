@@ -2051,7 +2051,12 @@ pub(crate) mod tests {
             Inst::mac(MacOp::Dp4, Some(O::v(0)), Some(O::c(20)), None).to_out(false, OutReg::Pos, 0xf),
         ]);
         let fetch = [shaders::vsh::InputFetch::Float; 16];
-        let p = object_pass(map::TagId(0xe000_0001), &lit(), &[], &code, WORLD, fetch, true)
+        // `lit()` declares `c[20]` (an instance register); this material does not.
+        let mut undeclared = lit();
+        undeclared.vertex_constants.retain(|r| r.index != 20);
+        let declared = object_pass(map::TagId(0xe000_0001), &lit(), &[], &code, WORLD, fetch, true).unwrap();
+        assert!(!declared.inherits_c20, "a material that declares c[20] sets it itself");
+        let p = object_pass(map::TagId(0xe000_0001), &undeclared, &[], &code, WORLD, fetch, true)
             .unwrap_or_else(|e| panic!("{e}"));
         assert!(p.inherits_c20);
         assert!(!p.inherits_c18);
