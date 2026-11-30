@@ -14,7 +14,7 @@ A sound is a record in `sim_sound::instances::Sounds`: its tag, owner, source, s
 
 ## End ticks
 
-`end = start + duration_ticks(duration_ms)` (`sim_sound::schedule::duration_ticks`): the engine's own rounding (`0x18a13b`, `0x18a1c0`), `fistp(f32(ms) * 0.001f32 * 30.0f32)`, nearest and ties to even, so 16 ms is 0 ticks and 17 ms is 1. A looping sound has no end tick and ends only by a stop.
+`end = start + duration_ticks(duration_ms)` (`sim_sound::schedule::duration_ticks`): the engine's own rounding (`0x18a13b`, `0x18a1c0`), `fistp(f32(ms) * 0.001f32 * 30.0f32)`, nearest and ties to even, so 16 ms is 0 ticks and 17 ms is 1. `duration_ms` is the permutation's length from its encoded size, `0x218ca0` with pitch 0 (`guest_tags::length_ms`): size times 1000 times samples a byte (by compression) times the per-channel factor (by encoding), over the sample rate and `2^(lowest pitch / 1200)`. The permutation's `+6` is the "language neutral time" that only dialogue fills, so it is no length. A codec (WMA) stream's size is its WMA bytes, so its length is retail's estimate, not the decoded length. A looping sound has no end tick and ends only by a stop.
 
 ## Script waits
 

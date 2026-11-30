@@ -475,7 +475,8 @@ One ledger, `sim_sound::entries::SoundLedger` beside `Sounds::counters`, read by
 | `sound.pool_reads` | our reads of the guest pool | 0 from D1 |
 | `sound.unported_entries` | an entry reached with no named body (the call is refused with its address) | 0 |
 | `sound.refused_unknown_owner` | a request whose callback table is not one of the known tables | 0 |
-| `sound.refused_no_length` | a permutation with no length in the tag | 0 |
+| `sound.refused_no_length` | a permutation with no length in the tag: a rate, encoding or compression index outside `0x218b80`'s tables | 0 |
+| `sound.zero_length` | admissions whose length rounds to 0 ticks: they play out on their first step, and a loop segment of one moves its chain on at once | near 0; a climb is lengths read from the wrong field |
 | `sound.refused_unknown_tag`, `sound.refused_no_level`, `sound.refused_unreadable`, `sound.refused_choose` | a start whose tag is not in `SoundTags`, whose levels source names itself in `Levels::refused` (`0x1251e0` until the guest port), whose record faulted, or that the chooser could not choose for | 0 once the map's tags and levels are wired |
 | `sound.refused_entry`, `sound.refused_entry.<address>` | calls to a body that refuses by name | 0 |
 | `sound.entry_guest_calls` | the guest calls the bodies make: the create, dispose and listener originals | falls as bodies move to Rust |
