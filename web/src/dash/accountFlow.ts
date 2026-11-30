@@ -4,10 +4,10 @@
 // where an error's OK returns to, so the tests run it without the canvas.
 // Dashboard.tsx runs the steps against the replica (XdashMenu: the field
 // list, the keyboard, Wait and the message) and the site's API
-// (state/recovery.ts `recoverAccount`). The sign-in code path is here; the
-// create path joins it in its own slice.
+// (state/recovery.ts `recoverAccount`, state/account.ts `signUp`): the
+// sign-in code path, then the create path.
 
-import { gamertagError } from "../state/account";
+import { gamertagError, SignUpError } from "../state/account";
 import { codeError, normalizeCode, RecoverError } from "../state/recovery";
 import type { KeyboardField } from "./keyboardInput";
 import { KEYBOARD_FIELDS } from "./keyboardInput";
@@ -134,4 +134,93 @@ export function filled(name: string, value: string, v: FieldValues, row: number)
   if (!field) return null;
   const values = { ...v, [field]: field === "code" ? normalizeCode(value) : value.trim() };
   return { values, row: values.gamertag && values.code ? CONTINUE_ROW : row };
+}
+
+// The create path (docs/live/web/xdash/code.md, "Create account"; the
+// account design's screen sequence): CHOOSE A GAMERTAG, ENTER INVITE CODE
+// when the server needs one, CREATE ACCOUNT? on the code level, then Wait
+// and the server's answer. Dashboard.tsx runs it with state/account.ts
+// `signUp`.
+
+/** What the create path holds: the gamertag and the invite code as typed. */
+export interface CreateValues { gamertag: string; invite: string }
+export const EMPTY_CREATE: CreateValues = { gamertag: "", invite: "" };
+
+/** The create path's keyboards [design] (the keyboard's uses table). */
+export type CreateField = "gamertag" | "invite";
+export const CREATE_KEYBOARD: Record<CreateField, { title: string; field: KeyboardField }> = {
+  gamertag: { title: "CHOOSE A GAMERTAG", field: KEYBOARD_FIELDS.username },
+  invite: { title: "ENTER INVITE CODE", field: KEYBOARD_FIELDS.invite },
+};
+
+/** Where the create path lands: a keyboard over the List (its text wholly
+ * selected), CREATE ACCOUNT? on the code level with a button highlighted
+ * (0 YES), or the List on NEW ACCOUNT. */
+export type CreateTarget =
+  | { kind: "keyboard"; field: CreateField }
+  | { kind: "confirm"; selected: 0 | 1 }
+  | { kind: "list" };
+
+export type CreateStep =
+  | { kind: "keyboard"; field: CreateField; title: string; text: string; keyboard: KeyboardField }
+  /** TellUser with the error sound; OK goes to `then`. */
+  | { kind: "tell"; text: string; then: CreateTarget }
+  /** Fly to the code level's CREATE ACCOUNT?, `selected` highlighted. */
+  | { kind: "confirm"; values: CreateValues; selected: 0 | 1 }
+  /** Fly back to the List on NEW ACCOUNT, then reopen the gamertag keyboard. */
+  | { kind: "back"; values: CreateValues }
+  /** Wait over the level while the server is asked. */
+  | { kind: "submit"; gamertag: string; invite: string | undefined };
+
+/** A create keyboard with its text loaded (and wholly selected). */
+export function createKeyboard(field: CreateField, v: CreateValues): CreateStep {
+  const k = CREATE_KEYBOARD[field];
+  return { kind: "keyboard", field, title: k.title, text: v[field], keyboard: k.field };
+}
+
+/** DONE on a create keyboard [design]: the gamertag's local check, then the
+ * invite keyboard when the server is invite only or its answer is missing
+ * (`inviteOnly` not false), else CREATE ACCOUNT? with YES highlighted; the
+ * invite code must not be empty. A failed check tells and reopens the same
+ * keyboard. */
+export function createKeyboardDone(field: CreateField, text: string, v: CreateValues, inviteOnly: boolean | null): CreateStep {
+  if (field === "gamertag") {
+    const bad = fieldError("gamertag", text);
+    if (bad) return { kind: "tell", text: bad, then: { kind: "keyboard", field } };
+    const values = { ...v, gamertag: text.trim() };
+    return inviteOnly === false ? { kind: "confirm", values, selected: 0 } : createKeyboard("invite", values);
+  }
+  const invite = text.trim();
+  if (!invite) return { kind: "tell", text: "Enter your invite code.", then: { kind: "keyboard", field } };
+  return { kind: "confirm", values: { ...v, invite }, selected: 0 };
+}
+
+/** A on CREATE ACCOUNT?: YES (0) submits; NO (1) is B [owner's decision]:
+ * back to the List, the gamertag keyboard reopened with the text. */
+export function confirmAnswer(button: 0 | 1, v: CreateValues): CreateStep {
+  return button === 0 ? { kind: "submit", gamertag: v.gamertag, invite: v.invite || undefined } : { kind: "back", values: v };
+}
+
+/** What follows the flight back to the List: the gamertag keyboard, its text
+ * the gamertag as typed. */
+export const afterBack = (v: CreateValues): CreateStep => createKeyboard("gamertag", v);
+
+/** A refused or failed sign-up: the message and where OK returns to
+ * [design] (the message's error table). An invite refusal (403, the
+ * server's "invite: ..." and "this server needs an invite code") reopens
+ * the invite keyboard; plain HTTP off loopback goes to the List; a network
+ * failure goes back to CREATE ACCOUNT? on YES to retry; every other HTTP
+ * refusal (409 taken, 400, 429, 403 banned) reopens the gamertag keyboard.
+ * The words are state/account.ts `signUp`'s. */
+export function createFailed(err: unknown): { kind: "tell"; text: string; then: CreateTarget } {
+  const tell = (text: string, then: CreateTarget) => ({ kind: "tell" as const, text, then });
+  const sentence = (s: string) => { const t = s.trim(); return /[.!?]$/.test(t) ? t : `${t}.`; };
+  if (err instanceof SignUpError) {
+    const text = sentence(err.message[0]!.toUpperCase() + err.message.slice(1));
+    if (err.code === "forbidden" && /invite/i.test(err.message)) return tell(text, { kind: "keyboard", field: "invite" });
+    return tell(text, { kind: "keyboard", field: "gamertag" });
+  }
+  const msg = err instanceof Error ? err.message : String(err);
+  if (msg === TRANSPORT) return tell(`${TRANSPORT}.`, { kind: "list" });
+  return tell(`Couldn't sign up: ${msg}.`, { kind: "confirm", selected: 0 });
 }

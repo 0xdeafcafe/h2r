@@ -74,13 +74,24 @@ const GRID: Record<string, Block> = {
   ":": { w: 1, rects: [[0, 1.2, 1, 1], [0, 4.2, 1, 1]] },
   "-": { w: 3, rects: [[0, 2.5, 3, 1]] },
   ".": { w: 1, rects: [[0, 5, 1, 1]] },
+  // CREATE ACCOUNT?'s mark (the create capture): three strokes across, a
+  // top bar, the right side down to the middle, a bar back to the middle
+  // stroke, which drops to a gap and the dot.
+  "?": { w: 3, rects: [[0, 0, 3, 1], [2, 0, 1, 3.4], [1, 2.4, 2, 1], [1, 2.4, 1, 1.6], [1, 5, 1, 1]] },
 };
 
+/** The question mark's width: 0.56 cap [capture] (the create capture's
+ * CREATE ACCOUNT?, rectified on its panel's plane: 5.6 of a 10.0 cap,
+ * account-design values.md "Confirm panel"). */
+const HEADING_QUESTION = 0.56 * 6;
+
 /** The width a grid glyph takes in the face: a letter or digit
- * `HEADING_W`; a stroke-wide mark (' : .) one stroke; the hyphen 0.6 of a
- * letter, by eye (no retail capture shows one). */
+ * `HEADING_W`; a stroke-wide mark (' : .) one stroke; the question mark
+ * `HEADING_QUESTION`; the hyphen 0.6 of a letter, by eye (no retail capture
+ * shows one). */
 function fittedWidth(ch: string, w: number): number {
   if (w <= 1) return HEADING_STROKE;
+  if (ch === "?") return HEADING_QUESTION;
   return ch === "-" ? HEADING_W * 0.6 : HEADING_W;
 }
 

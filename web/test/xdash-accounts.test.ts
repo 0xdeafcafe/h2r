@@ -48,7 +48,7 @@ describe("the List's rows", () => {
     expect(rows.map(rowAction)).toEqual([
       { kind: "signIn", xuid: "x-MasterChief" },
       { kind: "fields" },
-      { kind: "go", href: "/dash/signup" },
+      { kind: "create" },
       { kind: "go", href: "/dash/server/import" },
     ]);
   });

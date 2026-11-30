@@ -1,6 +1,6 @@
 # The 3D dashboard's account List
 
-Status: Partly built. SIGN IN's List and its field list (sign in with a code) on the [3D dashboard](../xdash.md); create account opens the site's 2D screen.
+Status: Partly built. SIGN IN's List and its field list (sign in with a code) on the [3D dashboard](../xdash.md); create account on the [code level](code.md).
 Code: `web/src/xdash/accounts.ts` (`createAccountsScreen`, `ListSelection`, `accountRows`), `accountsParts.ts`, `podParts.ts`, `fields.ts`, `fieldsLayout.ts`, `slab.ts`; the site's model `web/src/dash/accountsModel.ts` and flow `web/src/dash/accountFlow.ts`. Tests: `web/test/xdash-accounts.test.ts`, `web/test/account-flow.test.ts`.
 Switch: none.
 
@@ -9,7 +9,7 @@ Switch: none.
 | SELECT ACCOUNT | SIGN IN, or the model's title |
 | The console's Live accounts | The accounts this browser keeps for the server, the signed-in one first |
 | ACCOUNT RECOVERY | SIGN IN WITH A CODE (the field list, in place) |
-| NEW ACCOUNT | NEW ACCOUNT (`/dash/signup`) |
+| NEW ACCOUNT | NEW ACCOUNT (the create path, [code.md](code.md)) |
 | (none) | IMPORT ACCOUNT (`/dash/server/import`) |
 | The Live icon in the pod | The highlighted account's emblem, or the Live icon on a way in |
 
@@ -23,7 +23,8 @@ flowchart LR
   list -- A on SIGN IN WITH A CODE --> fields[field list, no flight]
   fields -- B --> list
   fields -- CONTINUE, Wait, signed in --> menu
-  list -- A on another way in --> page[its /dash page]
+  list -- A on NEW ACCOUNT --> create[gamertag keyboard, then the code level]
+  list -- A on IMPORT ACCOUNT --> page[the import page]
 ```
 
 `ACCOUNTS_LEVEL` is retail's `theAccountSelectionLevel` [data]

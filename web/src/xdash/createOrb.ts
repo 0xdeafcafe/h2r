@@ -1,0 +1,247 @@
+// The create orb (docs/live/web/xdash/code.md, "How it works"): the orb the
+// create capture shows right of its panel belongs to the online dashboard
+// (xonlinedash.xbe), none of whose files are in the set, so it is composed
+// from retail pieces (the account design's construction.md, recipe E): the
+// main menu orb's ball (Main_pod_backing01, MainMenuOrb, its X dropped) and
+// harness sphere (Main_memory_pod03), as menu.ts builds them; a core of
+// orangeEggGlow under LiveToday's Pulse1; a Wireframe skin and shells. Each
+// piece's material is data; how they are put together is by eye, against the
+// capture, as signed off on mock sheet 12 (values.md, "The create orb").
+//
+// The orb is seen from the main menu's own viewpoint and carried onto the
+// code level by a linear map of the main camera's view space into the code
+// camera's (`orbMap`): the sphere's centre to the capture's orb, its radius to
+// the capture's, and the main menu's perspective kept, as a picture of the
+// main menu's orb scaled and moved on the screen would be.
+
+import * as THREE from "three";
+import { falloff, MATERIALS } from "./falloff";
+import { createMainMenu, type MainMenu } from "./menu";
+import { MAIN_MENU, pose, type Viewpoint } from "./scene";
+
+/** Pulse1.tga [data] (livetoday.xip entry 6, 512 x 16 A8R8G8B8): rgb
+ * 255,114,0 in every texel; alpha the same down every column, across u every
+ * 32 texels from u 0 to 0.5, mirrored about 0.5. */
+export const PULSE1_ALPHA = [0, 21, 51, 87, 126, 165, 202, 232, 252];
+export const PULSE1_RGB = [255, 114, 0] as const;
+/** orangeEggGlow: MK_SOLID 254,255,188,255 [data] (materials_retail.inl:164),
+ * modulated by Pulse1 (x_livetoday/default.xap:232-255, Cylinder02). */
+export const ORANGE_EGG_GLOW = [254, 255, 188, 255] as const;
+/** Wireframe: MK_FALLOFFTEX, side 125,198,34,100, front 125,198,34,0 [data]
+ * (materials_retail.inl:118); no mesh in the set names its texture, so white. */
+export const WIREFRAME = { side: [125, 198, 34, 100], front: [125, 198, 34, 0] } as const;
+
+/** The ball drawn at this share of its alpha, so the glass reads green and
+ * see-through [by-eye] (the capture's interior 72,95,25 against the ball's
+ * 150-209,160-196,10-16 at full alpha). */
+export const BALL_FADE = 0.4;
+/** The core, in sphere radii in the eye's frame [by-eye] (no data for a
+ * core): Pulse1's alpha x 0.55, rim 0.62 R, 0.37 R left and 0.11 R down of
+ * the sphere's centre; it breathes 8% on the dashboard's 2 s pulse. */
+export const CORE = { at: [-0.37, -0.11, 0] as const, r: 0.62, alpha: 0.55, breathe: 0.08 };
+/** A Wireframe skin at the ball's rim, both faces, for the capture's bright
+ * rim [by-eye] (the material data). */
+export const SKIN_R = 1.0;
+/** The shells [by-eye] (no data): Wireframe both faces, flattened and dented
+ * so they read as lumps; one wide flat disc round the right, four lumps over
+ * the top left, one under the left. Sizes in sphere radii, the eye's frame. */
+export const SHELLS: { r: number; s: [number, number, number]; at: [number, number, number]; tilt: [number, number, number]; theta: number; dent: number; seed: number }[] = [
+  { r: 1.3, s: [1.2, 1.05, 0.15], at: [0.3, -0.05, -0.5], tilt: [0, 0, 0.25], theta: 3.1416, dent: 0.03, seed: 1 },
+  { r: 0.62, s: [1.2, 0.5, 0.45], at: [-0.6, 0.9, -0.1], tilt: [-0.35, 0.15, 0.12], theta: 1.9, dent: 0.1, seed: 2 },
+  { r: 0.55, s: [1.1, 0.5, 0.45], at: [-1.0, 0.55, -0.1], tilt: [0.3, 0.6, 0.75], theta: 1.8, dent: 0.1, seed: 3 },
+  { r: 0.5, s: [1.3, 0.42, 0.45], at: [-0.15, 1.05, -0.2], tilt: [-0.9, 0.1, -0.1], theta: 1.7, dent: 0.1, seed: 4 },
+  { r: 0.5, s: [1.2, 0.45, 0.45], at: [-1.05, 0.15, 0], tilt: [0.2, 0.9, 1.3], theta: 1.7, dent: 0.1, seed: 6 },
+  { r: 0.5, s: [1.3, 0.42, 0.4], at: [-0.55, -0.95, -0.1], tilt: [1.0, 0.2, -0.3], theta: 1.8, dent: 0.1, seed: 7 },
+];
+/** The shells' spin, 7.75 rpm, alternate ones opposite ways [data] (the
+ * cell form's Spinners, layout.ts Main_pod_backing02), about the eye's axis
+ * [by-eye]. */
+const RPM = 7.75;
+/** The clock at which the shells sit as laid out above (the sheet's stills). */
+const STILL_T = 3;
+
+/** The main menu nodes the orb keeps [data] (layout.ts): the ball and the
+ * harness sphere; the MenuCell shells (main_pod), the claws and sockets
+ * (MainPod_4_Spinner), the ring and the items are not drawn (the owner's
+ * choice, sheet 11). */
+const KEEP = ["Main_pod_backing01", "Main_memory_pod03"];
+
+const CORE_FRAG = /* glsl */ `
+  uniform float table[9];
+  uniform vec3 colour;
+  uniform float k;
+  uniform float fade;
+  varying vec2 vUv;
+  float pulse1(float u) {
+    float m = u > 0.5 ? 1.0 - u : u;
+    float f = clamp(m, 0.0, 0.5) * 16.0;
+    int i = int(min(floor(f), 7.0));
+    return mix(table[i], table[i + 1], f - float(i)) / 255.0;
+  }
+  void main() {
+    float r = length(vUv * 2.0 - 1.0);
+    // Pulse1's u from its peak (0.5) at the middle to its edge (0) at the rim.
+    float a = r >= 1.0 ? 0.0 : pulse1(0.5 - 0.5 * r);
+    gl_FragColor = vec4(colour, a * k * fade);
+  }
+`;
+const CORE_VERT = /* glsl */ `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
+
+/** A partial sphere, its radius dented by a low, smooth wobble. */
+function lump(r: number, theta: number, dent: number, seed: number): THREE.BufferGeometry {
+  const g = new THREE.SphereGeometry(r, 48, 24, 0, Math.PI * 2, 0, theta);
+  const p = g.getAttribute("position");
+  const v = new THREE.Vector3();
+  for (let i = 0; i < p.count; i++) {
+    v.fromBufferAttribute(p, i);
+    const n = v.clone().normalize();
+    const w = Math.sin(3 * n.x + seed) * Math.sin(2.3 * n.y + 1.7 * seed) + 0.6 * Math.sin(4.1 * n.z + 0.9 * seed);
+    v.multiplyScalar(1 + dent * w);
+    p.setXYZ(i, v.x, v.y, v.z);
+  }
+  g.computeVertexNormals();
+  return g;
+}
+
+/** A camera at a viewpoint at the retail aspect, without the drift. */
+export function stillCamera(vp: Viewpoint): THREE.PerspectiveCamera {
+  const cam = new THREE.PerspectiveCamera(60, 1.5, 0.1, 1000);
+  pose(cam, vp, cam.quaternion);
+  cam.updateMatrixWorld(true);
+  return cam;
+}
+
+/** The linear map of a camera's view space into another's that takes a
+ * sphere's centre at view point `a`, its picture half-height `ra` (NDC), to
+ * view point `b` with half-height `rb`, and keeps the first camera's
+ * perspective: x' = s x + kx z, y' = s y + ky z, z' = l z. Through the second
+ * camera that is the first's picture scaled by rb / ra about the sphere and
+ * moved onto `b`, at any aspect [derived]. `fromTan` and `toTan` are the
+ * cameras' tan(fov / 2). */
+export function orbMap(a: THREE.Vector3, ra: number, b: THREE.Vector3, rb: number, fromTan: number, toTan: number): THREE.Matrix4 {
+  const l = b.z / a.z;
+  const s = (rb / ra) * l * (toTan / fromTan);
+  const kx = (b.x - s * a.x) / a.z, ky = (b.y - s * a.y) / a.z;
+  return new THREE.Matrix4().set(
+    s, 0, kx, 0,
+    0, s, ky, 0,
+    0, 0, l, 0,
+    0, 0, 0, 1,
+  );
+}
+
+export interface CreateOrb {
+  /** The orb's group: put it in the level; its matrix carries the main menu's world into the level's. */
+  readonly group: THREE.Group;
+  readonly materials: THREE.ShaderMaterial[];
+  /** Place it so its sphere lands on view point `at` of the camera `cam`
+   * (still, the level's viewpoint) with a picture half-height `r` (NDC). */
+  place(cam: THREE.PerspectiveCamera, at: THREE.Vector3, r: number): void;
+  advance(now: number): void;
+}
+
+/** The orb, its meshes' draw order from `order`. */
+export function createCreateOrb(order: number): CreateOrb {
+  const menu: MainMenu = createMainMenu(order);
+  const keep = (o: THREE.Object3D): boolean => { for (let p: THREE.Object3D | null = o; p; p = p.parent) if (KEEP.includes(p.name)) return true; return false; };
+  const materials: THREE.ShaderMaterial[] = [];
+  menu.group.updateMatrixWorld(true);
+  menu.group.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (!m.isMesh) return;
+    if (!keep(m)) { m.visible = false; return; }
+    materials.push(m.material as THREE.ShaderMaterial);
+  });
+  // The ball see-through, its X dropped; the harness sphere at PodParts' own
+  // side alpha 51 [data] (falloff.ts podParts, the retail table's), not the
+  // main menu's halved PodHarness.
+  for (const m of menu.orb()) {
+    const u = (m.material as THREE.ShaderMaterial).uniforms;
+    if (u.fade) u.fade.value = BALL_FADE;
+    if (u.cross) u.cross.value = 0;
+  }
+  const harness = falloff(MATERIALS.podParts);
+  menu.named.get("Main_memory_pod03")?.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (!m.isMesh) return;
+    materials.splice(materials.indexOf(m.material as THREE.ShaderMaterial), 1, harness);
+    m.material = harness;
+  });
+
+  // The harness sphere's centre and radius in the main menu's world.
+  const box = new THREE.Box3().setFromObject(menu.named.get("Main_memory_pod03")!);
+  const centre = box.getCenter(new THREE.Vector3());
+  const radius = Math.max(...box.getSize(new THREE.Vector3()).toArray()) / 2;
+  const main = stillCamera(MAIN_MENU);
+  // The harness sphere's picture half-height through the main menu's camera
+  // (NDC, its vertices' extent up the picture): what the capture's orb radius
+  // is matched to.
+  let y0 = Infinity, y1 = -Infinity;
+  const v = new THREE.Vector3();
+  menu.named.get("Main_memory_pod03")!.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (!m.isMesh) return;
+    const pos = m.geometry.getAttribute("position");
+    for (let i = 0; i < pos.count; i++) {
+      v.fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld).project(main);
+      y0 = Math.min(y0, v.y); y1 = Math.max(y1, v.y);
+    }
+  });
+  const harnessHalf = (y1 - y0) / 2;
+
+  // The core, skin and shells round the sphere, facing the main menu's eye.
+  const extras = new THREE.Group();
+  extras.position.copy(centre);
+  extras.quaternion.copy(main.quaternion);
+  extras.scale.setScalar(radius);
+  let o = order + 500;
+  const colour = new THREE.Vector3(...ORANGE_EGG_GLOW.slice(0, 3).map((c, i) => (c * PULSE1_RGB[i]!) / 255 / 255) as [number, number, number]);
+  const coreMat = new THREE.ShaderMaterial({
+    uniforms: { table: { value: PULSE1_ALPHA }, colour: { value: colour }, k: { value: CORE.alpha }, fade: { value: 1 } },
+    vertexShader: CORE_VERT, fragmentShader: CORE_FRAG, transparent: true, depthWrite: false,
+  });
+  materials.push(coreMat);
+  const core = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), coreMat);
+  core.position.set(...CORE.at);
+  core.renderOrder = o++;
+  extras.add(core);
+  const wire = falloff({ side: WIREFRAME.side, front: WIREFRAME.front, twoSided: true });
+  materials.push(wire);
+  const skin = new THREE.Mesh(new THREE.SphereGeometry(SKIN_R, 48, 24), wire);
+  skin.renderOrder = o++;
+  extras.add(skin);
+  const spins = SHELLS.map((s) => {
+    const spin = new THREE.Group();
+    const m = new THREE.Mesh(lump(s.r, s.theta, s.dent, s.seed), wire);
+    m.position.set(...s.at);
+    m.scale.set(...s.s);
+    m.rotation.set(...s.tilt);
+    m.renderOrder = o++;
+    spin.add(m);
+    extras.add(spin);
+    return spin;
+  });
+  menu.group.add(extras);
+
+  const group = new THREE.Group();
+  group.name = "createOrb";
+  group.matrixAutoUpdate = false;
+  group.add(menu.group);
+  return {
+    group,
+    materials,
+    place(cam, at, r) {
+      const a = centre.clone().applyMatrix4(main.matrixWorldInverse);
+      const tan = (c: THREE.PerspectiveCamera) => Math.tan(THREE.MathUtils.degToRad(c.fov) / 2);
+      const L = orbMap(a, harnessHalf, at, r, tan(main), tan(cam));
+      group.matrix.copy(cam.matrixWorld).multiply(L).multiply(main.matrixWorldInverse);
+      group.matrixWorldNeedsUpdate = true;
+    },
+    advance(now) {
+      menu.advance(now);
+      spins.forEach((s, i) => { s.rotation.z = (i % 2 ? -1 : 1) * ((now - STILL_T) * RPM / 60) * 2 * Math.PI; });
+      const breathe = 1 - CORE.breathe * Math.abs(Math.sin((now * Math.PI) / 2));
+      core.scale.setScalar(CORE.r * breathe);
+    },
+  };
+}

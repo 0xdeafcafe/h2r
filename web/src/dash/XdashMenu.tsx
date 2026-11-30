@@ -11,7 +11,8 @@
 // keyboard's hidden input (keyboardInput.ts) is mounted over it, for the
 // flows that open the keyboard (`keyboard`), and the message's dialog
 // (messageDialog.ts) for the flows' messages (`tell`). The List's field list
-// (`showFields`) takes the List's buttons: one per field and CONTINUE.
+// (`showFields`) takes the List's buttons: one per field and CONTINUE. The
+// code level's CREATE ACCOUNT? (`confirm`) has a button over YES and NO.
 
 import * as THREE from "three";
 import { For, Show, createEffect, createSignal, on, onCleanup, onMount, type JSX } from "solid-js";
@@ -22,6 +23,8 @@ import { createDashSound } from "./dashSound";
 import { KEYBOARD_FIELDS, mountKeyboardInput, type KeyboardField } from "./keyboardInput";
 import { mountMessageDialog } from "./messageDialog";
 import type { MessageInput } from "../xdash/message";
+import { type CodeInput, type CodeOutcome } from "../xdash/code";
+import type { ConfirmView } from "../xdash/confirm";
 import { dashShown } from "../RoomDoor";
 import { takeXdash } from "./xdashReady";
 import "../styles/dash-xdash.css";
@@ -52,6 +55,13 @@ export interface XdashMenuApi {
   wait(on: boolean): void;
   /** TellUser over the level with the error sound; `closed` once OK is pressed. */
   tell(text: string, closed: () => void): void;
+  /** The code level's CREATE ACCOUNT? showing `view`, flown to from the List. */
+  confirm(view: ConfirmView): void;
+  /** Input on CREATE ACCOUNT?; none while the camera moves. */
+  code(input: CodeInput): CodeOutcome;
+  /** To the List (flown to from wherever the camera is), the highlight on
+   * `key`'s row; `arrived` once the camera has landed there. */
+  toList(key: string | null, arrived?: () => void): void;
 }
 
 export default function XdashMenu(props: {
@@ -102,6 +112,12 @@ export default function XdashMenu(props: {
   const arrowHits: Partial<Record<"up" | "down", HTMLButtonElement>> = {};
   const [rowsShown, setRowsShown] = createSignal<{ label: string; current: boolean }[]>([]);
   const [listState, setListState] = createSignal<"list" | "fields">("list");
+  // On the code level (CREATE ACCOUNT?): its YES and NO buttons in the List's place.
+  const [onCode, setOnCode] = createSignal(false);
+  const [confirmShown, setConfirmShown] = createSignal<{ label: string; current: boolean }[]>([]);
+  const confirmHits: HTMLButtonElement[] = [];
+  // Called once when the camera lands from `toList`.
+  let landed: (() => void) | null = null;
   let x: Xdash | null = null;
   let later: ReturnType<typeof setTimeout> | undefined;
   // Its sounds (dashSound.ts): a tick per move, a chime for A, a fall for B,
@@ -133,7 +149,7 @@ export default function XdashMenu(props: {
     let finished: ((r: { kind: "done"; text: string } | { kind: "cancel" }) => void) | null = null;
     const kbInput = mountKeyboardInput({
       host: overlay, x: dash, clock: () => performance.now() / 1000, cue: (c) => sound.cue(c),
-      fields: [KEYBOARD_FIELDS.username, KEYBOARD_FIELDS.code],
+      fields: [KEYBOARD_FIELDS.username, KEYBOARD_FIELDS.code, KEYBOARD_FIELDS.invite],
       finished: (r) => { const f = finished; finished = null; f?.(r); },
       filled: (name, value) => props.onKeyboardFill?.(name, value),
     });
@@ -144,7 +160,40 @@ export default function XdashMenu(props: {
     const dialog = mountMessageDialog({ host: overlay, x: dash, clock: () => performance.now() / 1000, cue: (c) => sound.cue(c), answered });
     onCleanup(() => dialog.dispose());
     const now = () => performance.now() / 1000;
+    dash.onArrive = () => { const f = landed; landed = null; f?.(); };
+    /** A shown message takes the pad's and keys' input (its dialog's buttons take theirs). */
+    const toMessage = (input: string): boolean => {
+      if (dash.layers.owner !== dash.message.layer) return false;
+      const i: MessageInput | null = input === "select" || input === "back" ? input : null;
+      if (!i) return true;
+      const r = dash.message.act(i, now());
+      for (const c of r.cues) sound.cue(c);
+      if (r.answer) answered();
+      return true;
+    };
     props.bind?.({
+      confirm: (view) => {
+        dash.code().showConfirm(view);
+        setOnCode(true);
+        showConfirmRows();
+        if (dash.screen !== "code") { sound.cue("fly"); dash.goTo("code"); }
+      },
+      code: (input) => {
+        if (toMessage(input)) return { kind: "moved" };
+        const out: CodeOutcome = dash.moving || dash.screen !== "code" ? { kind: "none" } : dash.code().act(input, now());
+        if (out.kind === "moved") { sound.cue("move"); showConfirmRows(); }
+        // A on NO is B [design] (CREATE ACCOUNT?'s inputs table).
+        else if (out.kind === "answer") sound.cue(out.button === 0 ? "select" : "back");
+        else if (out.kind === "back") sound.cue("back");
+        return out;
+      },
+      toList: (key, f) => {
+        setOnCode(false);
+        landed = f ?? null;
+        if (dash.screen !== "accounts") { sound.cue("fly"); dash.goTo("accounts", key); }
+        else if (!dash.moving) { landed = null; f?.(); }
+        showRows();
+      },
       keyboard: (k, f) => { finished = f; kbInput.open(k); },
       showFields: (values, row) => { dash.accounts().showFields(now(), values, row); showRows(); },
       setFields: (values, row) => { dash.accounts().setFields(values, row); showRows(); },
@@ -160,15 +209,7 @@ export default function XdashMenu(props: {
         return out;
       },
       accounts: (input) => {
-        // A shown message takes the pad's and keys' input (its dialog's buttons take theirs).
-        if (dash.layers.owner === dash.message.layer) {
-          const i: MessageInput | null = input === "select" || input === "back" ? input : null;
-          if (!i) return { kind: "none" };
-          const r = dash.message.act(i, now());
-          for (const c of r.cues) sound.cue(c);
-          if (r.answer) answered();
-          return { kind: "moved" };
-        }
+        if (toMessage(input)) return { kind: "moved" };
         const out: AccountsOutcome = dash.moving || dash.screen !== "accounts" ? { kind: "none" } : dash.accounts().act(input, performance.now() / 1000);
         if (out.kind === "moved") sound.cue("move");
         else if (out.kind === "pick" || out.kind === "field" || out.kind === "continue") sound.cue("select");
@@ -216,6 +257,19 @@ export default function XdashMenu(props: {
         el.style.height = `${(b.y1 - b.y0) * 100}%`;
       };
       rowHits.forEach((el, b) => follow(el, `bar:${b}`));
+      // CREATE ACCOUNT?'s buttons follow YES and NO.
+      const onCodeLevel = dash.screen === "code" && !dash.moving;
+      const codeTargets = onCodeLevel ? dash.code().targets() : [];
+      confirmHits.forEach((el, i) => {
+        const t = codeTargets.find((q) => q.key === `button:${i}`);
+        el.style.display = t ? "" : "none";
+        if (!t) return;
+        const b = dash.boxOf(t.meshes);
+        el.style.left = `${b.x0 * 100}%`;
+        el.style.top = `${b.y0 * 100}%`;
+        el.style.width = `${(b.x1 - b.x0) * 100}%`;
+        el.style.height = `${(b.y1 - b.y0) * 100}%`;
+      });
       follow(arrowHits.up, "up");
       follow(arrowHits.down, "down");
       // The pods' buttons follow the pods; hidden while the camera moves.
@@ -273,7 +327,15 @@ export default function XdashMenu(props: {
     }
     setRowsShown(rows.slice(a.top, a.top + 4).map((r, b) => ({ label: r.meta ? `${r.label}, ${r.meta}` : r.label, current: a.top + b === a.index })));
   };
-  const onList = () => props.screen === "accounts";
+  const onList = () => props.screen === "accounts" && !onCode();
+  /** CREATE ACCOUNT?'s buttons for the pointer and screen readers. */
+  const showConfirmRows = () => {
+    if (!x) return;
+    const v = x.code().confirm;
+    setConfirmShown(v.buttons.map((b, i) => ({ label: b.charAt(0) + b.slice(1).toLowerCase(), current: v.selected === i })));
+  };
+  /** The pointer on YES or NO: the highlight moves to it, without a sound (by eye). */
+  const pointButton = (i: 0 | 1) => { if (x && !x.moving && x.screen === "code" && x.code().point(i)) showConfirmRows(); };
   /** The pointer on a List bar: the highlight moves to it, without a sound
    * (this project's; retail has no pointer). */
   const pointRow = (b: number) => { if (x && !x.moving && x.accounts().point(b)) showRows(); };
@@ -407,6 +469,22 @@ export default function XdashMenu(props: {
           {(k) => (
             <button ref={(el) => { arrowHits[k] = el; }} class="dx-xdash-hit" tabIndex={-1} style={{ display: "none" }} onClick={() => scrollRows(k === "up" ? -1 : 1)}>
               <span class="dx-xdash-label">{k === "up" ? "Scroll up" : "Scroll down"}</span>
+            </button>
+          )}
+        </For>
+      </nav>
+      <nav class="dx-xdash-hits" aria-label="Create account?" style={{ display: onCode() ? undefined : "none" }}>
+        <For each={confirmShown()}>
+          {(r, i) => (
+            <button
+              ref={(el) => { confirmHits[i()] = el; }}
+              class="dx-xdash-hit"
+              aria-current={r.current ? "true" : undefined}
+              onPointerEnter={() => pointButton(i() as 0 | 1)}
+              onFocus={() => pointButton(i() as 0 | 1)}
+              onClick={() => { pointButton(i() as 0 | 1); props.onAccountPick?.(); }}
+            >
+              <span class="dx-xdash-label">{r.label}</span>
             </button>
           )}
         </For>

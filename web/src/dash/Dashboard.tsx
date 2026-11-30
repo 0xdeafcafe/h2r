@@ -68,6 +68,8 @@ import { MENU_WORDS, keepMenu, keptMenu, menuFor, settingsRows, type MenuId, typ
 import XdashMenu, { type XdashMenuApi } from "./XdashMenu";
 import { rowAction, signInModel } from "./accountsModel";
 import { arriveRow, CONTINUE_ROW, EMPTY_VALUES, filled, keyboardDone, keyboardFor, recoverFailed, selectRow, shownValues, type FieldName, type FieldValues, type Step } from "./accountFlow";
+import { afterBack, confirmAnswer, createFailed, createKeyboard, createKeyboardDone, EMPTY_CREATE, type CreateField, type CreateStep, type CreateValues } from "./accountFlow";
+import { createConfirmView } from "../xdash/code";
 import { recoverAccount } from "../state/recovery";
 import type { AccountRow } from "../xdash/accounts";
 import { emblemArt, packEmblem } from "../lib/art";
@@ -442,6 +444,7 @@ export default function Dashboard() {
    *  landing on SIGN IN; A takes the row's way (accountsModel.ts `rowAction`).
    *  On its field list B goes back to the rows and A runs the flow. */
   function accountsAct(a: Action): boolean {
+    if (inConfirm) return confirmAct(a);
     const input = a === "up" || a === "down" || a === "select" || a === "back" ? a : null;
     if (!input || !xdash) return false;
     const out = xdash.accounts(input);
@@ -454,6 +457,7 @@ export default function Dashboard() {
     const to = rowAction(row);
     if (to.kind === "go") { go(to.href, "deeper"); return; }
     if (to.kind === "fields") { inFields = true; xdash?.showFields(shownValues(codeValues), arriveRow(codeValues)); return; }
+    if (to.kind === "create") { startCreate(); return; }
     const a = identity.accounts().find((x) => x.xuid === to.xuid);
     if (a) { identity.signIn(a); navigate("/"); }
   }
@@ -463,7 +467,7 @@ export default function Dashboard() {
   let codeValues: FieldValues = EMPTY_VALUES;
   let inFields = false;
   let codeRow = 0;
-  createEffect(on(screen, (s) => { if (s !== "accounts") { codeValues = EMPTY_VALUES; inFields = false; } }));
+  createEffect(on(screen, (s) => { if (s !== "accounts") { codeValues = EMPTY_VALUES; inFields = false; inConfirm = false; createValues = EMPTY_CREATE; setListRow(null); } }));
   function leaveFields() { inFields = false; xdash?.showList("#recover"); }
   function showValues(row: number) { codeRow = row; xdash?.setFields(shownValues(codeValues), row); }
   /** Run one of the flow's steps against the replica and the site's API. */
@@ -502,6 +506,88 @@ export default function Dashboard() {
     } catch (x) {
       xdash?.wait(false);
       runStep(recoverFailed(x));
+    }
+  }
+  // Create account (accountFlow.ts, the create path): the gamertag and
+  // invite code typed stay until the List is left; CREATE ACCOUNT? is the
+  // code level's `confirm` state.
+  let createValues: CreateValues = EMPTY_CREATE;
+  let inConfirm = false;
+  let inviteOnly: boolean | null = null;
+  const [listRow, setListRow] = createSignal<string | null>(null);
+  /** NEW ACCOUNT on the List, or HOME's CREATE ACCOUNT once the camera has
+   * landed on the List: the gamertag keyboard. The server's facts say whether
+   * it needs an invite (an older server without them, or no answer yet, asks). */
+  function startCreate() {
+    createValues = EMPTY_CREATE;
+    inviteOnly = null;
+    fetchServerFacts(live.server().api).then((f) => { inviteOnly = f ? f.invite_only : null; }, () => {});
+    runCreate(createKeyboard("gamertag", createValues));
+  }
+  /** HOME's CREATE ACCOUNT: fly to the List with NEW ACCOUNT highlighted,
+   * then the gamertag keyboard at once [design]. */
+  function createFromHome() {
+    setListRow("#create");
+    navigate("/dash/signin");
+    xdash?.toList("#create", startCreate);
+  }
+  function showConfirm(selected: 0 | 1) {
+    inConfirm = true;
+    xdash?.confirm(createConfirmView(createValues.gamertag, selected));
+  }
+  function backToList(then?: () => void) {
+    inConfirm = false;
+    xdash?.toList("#create", then);
+  }
+  /** Run one of the create path's steps against the replica and the site's API. */
+  function runCreate(step: CreateStep) {
+    if (!xdash) return;
+    switch (step.kind) {
+      case "keyboard": {
+        const field: CreateField = step.field;
+        xdash.keyboard({ title: step.title, text: step.text, field: step.keyboard }, (r) => { if (r.kind === "done") runCreate(createKeyboardDone(field, r.text, createValues, inviteOnly)); });
+        return;
+      }
+      case "tell":
+        xdash.tell(step.text, () => {
+          const t = step.then;
+          if (t.kind === "confirm") showConfirm(t.selected);
+          else if (t.kind === "keyboard") { const k = () => runCreate(createKeyboard(t.field, createValues)); if (inConfirm) backToList(k); else k(); }
+          else backToList();
+        });
+        return;
+      case "confirm": createValues = step.values; showConfirm(step.selected); return;
+      case "back": createValues = step.values; backToList(() => runCreate(afterBack(createValues))); return;
+      case "submit": void submitCreate(step.gamertag, step.invite);
+    }
+  }
+  /** Input on CREATE ACCOUNT?: left and right between YES and NO, A answers, B is NO. */
+  function confirmAct(a: Action): boolean {
+    const input = a === "left" || a === "right" || a === "select" || a === "back" ? a : null;
+    if (!input || !xdash) return false;
+    const out = xdash.code(input);
+    if (out.kind === "answer") runCreate(confirmAnswer(out.button, createValues));
+    else if (out.kind === "back") runCreate(confirmAnswer(1, createValues));
+    return out.kind !== "none";
+  }
+  /** YES: Wait, the site's sign-up, the account kept and signed in, then
+   * the sign-in code (a TellUser until the code panel's slice; the recovery
+   * setup shows once on the account screen, as the 2D sign-up's does). */
+  async function submitCreate(gamertag: string, invite: string | undefined) {
+    xdash?.wait(true);
+    try {
+      const wk = live.wellKnown() ?? (await fetchWellKnown(live.server().base));
+      const { account, recovery } = await signUp(live.server().api, live.server().base, wk.id, gamertag, invite);
+      if (recovery) keepFreshRecovery(account.xuid, recovery);
+      await identity.add(account);
+      adminState.reset();
+      xdash?.wait(false);
+      const done = () => { inConfirm = false; createValues = EMPTY_CREATE; navigate(recovery ? "/dash/account" : "/"); };
+      if (recovery) xdash?.tell(`${account.gamertag} is yours. Your sign-in code is ${recovery.code}; keep the setup on the next screen.`, done);
+      else done();
+    } catch (x) {
+      xdash?.wait(false);
+      runCreate(createFailed(x));
     }
   }
   /** A password manager filled the code form's other field. */
@@ -577,6 +663,7 @@ export default function Dashboard() {
         // no page transition.
         else if (id === "games") navigate("/dash/games");
         else if (id === "signin") navigate("/dash/signin");
+        else if (id === "signup" && !identity.me()) createFromHome();
         else go(`/dash/${id}`, "deeper");
         break;
       }
@@ -744,6 +831,7 @@ export default function Dashboard() {
                 screen={screen() === "games" || screen() === "accounts" ? screen() as "games" | "accounts" : "menu"}
                 games={gamesModel()}
                 accounts={accountsList()}
+                accountsRow={listRow()}
                 onAccountPick={() => accountsAct("select")}
                 onKeyboardFill={onKeyboardFill}
                 words={items().map((id) => MENU_WORDS[id])}

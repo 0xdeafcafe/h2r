@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- Dev page for the dashboard scene (src/xdash/): ?w=&h= size (a picture larger than the window is scaled down to fit it, never cropped); ?attract=1 flies the menu in; ?items=A,B,C,D[,E] sets the bars' words; ?art=<url> holds a picture in the orb; ?screen=games starts on the Games screen; ?screen=accounts starts on the account List (&accounts=MasterChief,Arbiter its kept accounts, the first the active one, empty for none; &title= its title; &into=accounts makes A on the main menu fly there instead of to Games; &state=fields shows its field list, SIGN IN WITH A CODE, with &values=MasterChief,123 456 in its value bars and &row=0..2 highlighted; A on SIGN IN WITH A CODE shows it, B goes back); ?overlay=wait shows the wait cursor's layer over it (W shows or hides it); ?overlay=keyboard shows the on-screen keyboard (&title=, &text=, &max=, &field=username|code|invite; K shows it) over its hidden input (keyboardInput.ts: typing, paste, IME, Enter for DONE, Escape to cancel, and a pad's buttons), and, while the input hasn't the focus, the keys Enter (A), Escape (B), Tab (X, the next page), Backspace (LB), Space (RB), Shift (L3), [ and ] (LT and RT) and End (Start); ?overlay=message shows the message (&kind=block|tell|ask, &text=, &default=yes|no; M shows or hides it), whose page buttons and keys (arrows, Enter, Escape) are messageDialog.ts's; arrows move, Enter or A presses (into Games from the main menu), Escape or B backs out; ?ref=<file in public/_ref/> lays a reference over it (&split=0..1 its share, from the left); ?still=1 stops the clock (window.renderAt(seconds) draws one frame). Not built. -->
+<!-- Dev page for the dashboard scene (src/xdash/): ?w=&h= size (a picture larger than the window is scaled down to fit it, never cropped); ?attract=1 flies the menu in; ?items=A,B,C,D[,E] sets the bars' words; ?art=<url> holds a picture in the orb; ?screen=games starts on the Games screen; ?screen=accounts starts on the account List (&accounts=MasterChief,Arbiter its kept accounts, the first the active one, empty for none; &title= its title; &into=accounts makes A on the main menu fly there instead of to Games; &state=fields shows its field list, SIGN IN WITH A CODE, with &values=MasterChief,123 456 in its value bars and &row=0..2 highlighted; A on SIGN IN WITH A CODE shows it, B goes back); ?screen=code starts on the code level (&state=confirm, the default, shows CREATE ACCOUNT? with &values=<gamertag> in its value bar and &row=0|1 its YES or NO lit; left and right move, A logs the answer, B goes back to the menu); ?overlay=wait shows the wait cursor's layer over it (W shows or hides it); ?overlay=keyboard shows the on-screen keyboard (&title=, &text=, &max=, &field=username|code|invite; K shows it) over its hidden input (keyboardInput.ts: typing, paste, IME, Enter for DONE, Escape to cancel, and a pad's buttons), and, while the input hasn't the focus, the keys Enter (A), Escape (B), Tab (X, the next page), Backspace (LB), Space (RB), Shift (L3), [ and ] (LT and RT) and End (Start); ?overlay=message shows the message (&kind=block|tell|ask, &text=, &default=yes|no; M shows or hides it), whose page buttons and keys (arrows, Enter, Escape) are messageDialog.ts's; arrows move, Enter or A presses (into Games from the main menu), Escape or B backs out; ?ref=<file in public/_ref/> lays a reference over it (&split=0..1 its share, from the left); ?still=1 stops the clock (window.renderAt(seconds) draws one frame). Not built. -->
 <html><head><meta charset="utf-8"><title>xdash</title>
 <style>@font-face { font-family: "Barlow Condensed"; src: url("/src/dash/fonts/BarlowCondensed-Medium.ttf") format("truetype"); font-weight: 500; }
 html,body{margin:0;background:#000;overflow:hidden}#stage{position:relative;transform-origin:0 0}canvas{display:block}#ref{position:absolute;left:0;top:0;pointer-events:none}#ui{position:absolute;left:0;top:0}</style></head>
@@ -7,6 +7,7 @@ html,body{margin:0;background:#000;overflow:hidden}#stage{position:relative;tran
 <script type="module">
 import { createXdash } from "/src/xdash/scene.ts";
 import { accountRows } from "/src/xdash/accounts.ts";
+import { createConfirmView } from "/src/xdash/code.ts";
 import { TextureLoader } from "three";
 import { mountMessageDialog } from "/src/dash/messageDialog.ts";
 import { createDashSound } from "/src/dash/dashSound.ts";
@@ -63,6 +64,10 @@ addEventListener("keydown", (e) => {
     else if (out.kind === "back") x.goTo("menu");
     else if (out.kind === "pick" && out.row.kind === "code") a.showFields(clock(), fieldValues(), +(q.get("row") ?? 0));
     else if (out.kind !== "none" && out.kind !== "moved") console.log(out);
+  } else if (x.screen === "code") {
+    const out = x.code().act(k === "up" || k === "down" ? "none" : k, clock());
+    if (out.kind === "back") x.goTo("menu");
+    else if (out.kind === "answer") console.log(out);
   } else {
     const out = x.games().act(k, clock());
     if (out.kind === "back") x.goTo("menu");
@@ -84,6 +89,10 @@ const fieldValues = () => (q.get("values") ?? "").split(",").concat(["", ""]).sl
 if (q.get("screen") === "accounts") {
   x.goTo("accounts"); x.render(clock()); x.update(clock() + 3);
   if (q.get("state") === "fields") { x.accounts().showFields(clock(), fieldValues(), +(q.get("row") ?? 0)); x.update(clock() + 3); }
+}
+if (q.get("screen") === "code") {
+  x.code().showConfirm(createConfirmView(q.get("values") ?? "MasterChief", q.get("row") === "1" ? 1 : 0));
+  x.goTo("code"); x.render(clock()); x.update(clock() + 3);
 }
 if (q.get("attract")) x.attract();
 const sound = createDashSound();

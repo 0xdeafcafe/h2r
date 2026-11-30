@@ -14,6 +14,8 @@ const BALL_FRAG = /* glsl */ `
   // A game's picture held in the glass in the X's place (art, 0 to 1 of the way in),
   // and its shape: width over height.
   uniform sampler2D picture; uniform float art; uniform float shape;
+  // The X's share (1 on the main menu; 0 drops it, as the create orb does).
+  uniform float cross;
   varying vec2 vUv;
 
   // The ball's colour by distance from its hot spot.
@@ -82,7 +84,7 @@ const BALL_FRAG = /* glsl */ `
       // The upward edges catch the light; the others are cut darker.
       float rim = 1.0 - smoothstep(0.8, 2.6, inside);
       face = mix(face, lit > 0.0 ? vec3(0.9, 0.95, 0.82) : col * 0.6, rim * abs(lit) * 0.9);
-      col = mix(col, face, k * (1.0 - art));
+      col = mix(col, face, k * (1.0 - art) * cross);
     }
     // Lit from the right: the right side brighter, the left falling away
     // into the dark of the shape behind it.
@@ -111,7 +113,7 @@ const SQUARE = [0.489, 0.0116] as const;
 
 export function ballMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
-    uniforms: { fade: { value: 1 }, square: { value: new THREE.Vector2(...SQUARE) }, picture: { value: null }, art: { value: 0 }, shape: { value: 1 } },
+    uniforms: { fade: { value: 1 }, square: { value: new THREE.Vector2(...SQUARE) }, picture: { value: null }, art: { value: 0 }, shape: { value: 1 }, cross: { value: 1 } },
     vertexShader: BALL_VERT,
     fragmentShader: BALL_FRAG,
     transparent: true,

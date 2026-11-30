@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import {
-  arriveRow, CONTINUE_ROW, continueStep, EMPTY_VALUES, FIELD_KEYBOARD, filled, keyboardDone, recoverFailed, selectRow, shownValues,
+  afterBack, arriveRow, confirmAnswer, CONTINUE_ROW, createFailed, createKeyboard, createKeyboardDone, EMPTY_CREATE, continueStep, EMPTY_VALUES, FIELD_KEYBOARD, filled, keyboardDone, recoverFailed, selectRow, shownValues,
 } from "../src/dash/accountFlow";
+import { SignUpError } from "../src/state/account";
 import { RecoverError, recoverMessage } from "../src/state/recovery";
 
 const both = { gamertag: "MasterChief", code: "123456" };
@@ -86,5 +87,43 @@ describe("sign in with a code: a password manager's fill", () => {
     expect(filled("code", "123-456", { gamertag: "MasterChief", code: "" }, 0)).toEqual({ values: both, row: CONTINUE_ROW });
     expect(filled("username", "MasterChief", EMPTY_VALUES, 1)).toEqual({ values: { gamertag: "MasterChief", code: "" }, row: 1 });
     expect(filled("invite", "x", EMPTY_VALUES, 0)).toBeNull();
+  });
+});
+
+describe("create account", () => {
+  const tag = { gamertag: "BlueOneTrunk", invite: "" };
+
+  test("CHOOSE A GAMERTAG goes to CREATE ACCOUNT? on YES, or the invite keyboard first", () => {
+    expect(createKeyboard("gamertag", EMPTY_CREATE)).toMatchObject({ kind: "keyboard", title: "CHOOSE A GAMERTAG", text: "", keyboard: { name: "username" } });
+    expect(createKeyboardDone("gamertag", " BlueOneTrunk ", EMPTY_CREATE, false)).toEqual({ kind: "confirm", values: tag, selected: 0 });
+    for (const inviteOnly of [true, null]) {
+      expect(createKeyboardDone("gamertag", "BlueOneTrunk", EMPTY_CREATE, inviteOnly)).toMatchObject({ kind: "keyboard", field: "invite", title: "ENTER INVITE CODE", keyboard: { name: "invite" } });
+    }
+    expect(createKeyboardDone("invite", " K7Q-2MX ", tag, true)).toEqual({ kind: "confirm", values: { ...tag, invite: "K7Q-2MX" }, selected: 0 });
+  });
+
+  test("a failed check tells and reopens the same keyboard", () => {
+    expect(createKeyboardDone("gamertag", "1abc", EMPTY_CREATE, false)).toEqual({ kind: "tell", text: "That gamertag won't work: must start with a letter.", then: { kind: "keyboard", field: "gamertag" } });
+    expect(createKeyboardDone("invite", "  ", tag, true)).toEqual({ kind: "tell", text: "Enter your invite code.", then: { kind: "keyboard", field: "invite" } });
+  });
+
+  test("YES submits; NO and B fly back to the List and reopen the gamertag keyboard with the text", () => {
+    expect(confirmAnswer(0, tag)).toEqual({ kind: "submit", gamertag: "BlueOneTrunk", invite: undefined });
+    expect(confirmAnswer(0, { ...tag, invite: "K7Q" })).toEqual({ kind: "submit", gamertag: "BlueOneTrunk", invite: "K7Q" });
+    const back = confirmAnswer(1, tag);
+    expect(back).toEqual({ kind: "back", values: tag });
+    expect(afterBack(tag)).toMatchObject({ kind: "keyboard", field: "gamertag", title: "CHOOSE A GAMERTAG", text: "BlueOneTrunk" });
+  });
+
+  test("each refusal returns to its step", () => {
+    const at = (e: unknown) => createFailed(e);
+    expect(at(new SignUpError("conflict", "Someone already has that gamertag."))).toEqual({ kind: "tell", text: "Someone already has that gamertag.", then: { kind: "keyboard", field: "gamertag" } });
+    expect(at(new SignUpError("invalid", "That gamertag won't work: 1 to 15 characters."))!.then).toEqual({ kind: "keyboard", field: "gamertag" });
+    expect(at(new SignUpError("rate_limited", "slow down"))).toEqual({ kind: "tell", text: "Slow down.", then: { kind: "keyboard", field: "gamertag" } });
+    expect(at(new SignUpError("forbidden", "this server needs an invite code"))).toEqual({ kind: "tell", text: "This server needs an invite code.", then: { kind: "keyboard", field: "invite" } });
+    expect(at(new SignUpError("forbidden", "invite: no such code"))!.then).toEqual({ kind: "keyboard", field: "invite" });
+    expect(at(new SignUpError("forbidden", "invite already used"))!.then).toEqual({ kind: "keyboard", field: "invite" });
+    expect(at(new Error("Live credentials require HTTPS or loopback"))).toEqual({ kind: "tell", text: "Live credentials require HTTPS or loopback.", then: { kind: "list" } });
+    expect(at(new TypeError("Failed to fetch"))).toEqual({ kind: "tell", text: "Couldn't sign up: Failed to fetch.", then: { kind: "confirm", selected: 0 } });
   });
 });
