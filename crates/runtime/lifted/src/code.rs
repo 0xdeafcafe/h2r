@@ -159,6 +159,19 @@ pub fn step<M: Memory>(
     Ok(flow)
 }
 
+/// [`step`] over the lifted original and the interpreter's flat RAM, built
+/// here: the generic step is otherwise compiled in the caller, which a dev
+/// build leaves unoptimised (`[profile.dev.package.lifted]`), and the
+/// oracle tests spend nearly all their time in it.
+#[inline(never)]
+pub fn step_original(
+    code: &mut Original,
+    cpu: &mut Cpu,
+    mem: &mut interp::FlatMemory,
+) -> Result<Flow, StepError> {
+    step(code, cpu, mem)
+}
+
 /// Run from `cpu.eip` to the next call or return, the boundary a
 /// segmented port hands back at: the transfer as a port returns it.
 pub fn segment<M: Memory>(

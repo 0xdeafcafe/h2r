@@ -4720,14 +4720,7 @@ mod tests {
         let f = {
             let m = Arc::clone(&m);
             move |cx| -> EntryFuture {
-                Box::pin(row_chosen(
-                    cx,
-                    Arc::new(ModelRows {
-                        model: Arc::clone(&m),
-                        screen: video_screen::DISPLAY_SCREEN,
-                    }),
-                    None,
-                ))
+                Box::pin(row_chosen(cx, Arc::new(PickAtOnce(Arc::clone(&m))), None))
             }
         };
         let regs = Regs {
@@ -4737,6 +4730,28 @@ mod tests {
         let run = testing::run(&f, g, regs, |_, _| unreachable!("no guest call"));
         assert_eq!(run.result, Ok(Ret::new(0, 8)));
         assert_eq!(fps.get(), 60);
+    }
+
+    /// The Display screen's rows, whose Frame Rate row opens a select
+    /// dialog: choosing a value in it is the step, so this makes it at once.
+    struct PickAtOnce(Arc<Model>);
+    impl Rows for PickAtOnce {
+        fn title(&self) -> u32 {
+            0
+        }
+        fn count(&self) -> usize {
+            self.0.rows(video_screen::DISPLAY_LIST).len()
+        }
+        fn texts(&self, _: i16) -> Vec<(u32, u32)> {
+            Vec::new()
+        }
+        fn press(&self, row: i16) -> Chosen {
+            let row = self.0.row(video_screen::DISPLAY_LIST, row).unwrap();
+            assert_eq!(self.0.press(row), Chosen::Open(crate::ui_kit::picker::NAME));
+            let pick = crate::ui_kit::picker::current().unwrap();
+            (pick.set)(1);
+            Chosen::Stepped("picked".into())
+        }
     }
 
     fn mock_pane(g: &mut FakeGuest) {

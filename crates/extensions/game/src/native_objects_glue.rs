@@ -2069,6 +2069,18 @@ fn log_override_refusal(shader: u32, layer: u8, why: &str) {
     }
 }
 
+/// The part indices an item key names (`ItemKey::part` is a byte). Retail's
+/// record walk gives a section any number of parts (Delta Halo's debris
+/// piles have parts 21 to 24 with layers 1 and 3), so the lit build takes
+/// every one the key can name, not the first 16.
+const PART_INDICES: usize = 1 << u8::BITS;
+
+/// Whether part `index` of a section is one an item key can name
+/// ([`PART_INDICES`]).
+fn has_part_index(index: usize) -> bool {
+    index < PART_INDICES
+}
+
 /// A render model may have no scene-layer upload: kind 4's sorted draw
 /// uses the live indexed range, and the game never submits kinds 0 or 5.
 fn needs_object_program(part: &tags::geometry::Part) -> bool {
@@ -2115,6 +2127,7 @@ fn load_model_tinted(
     let mut materials = HashMap::new();
     let mut material_errors = Vec::new();
     let mut reflective = false;
+    let default_texture = o.lib.rasterizer_datum(tags::material::RASTERIZER_DEFAULT);
     for (index, m) in geo.materials.iter().enumerate() {
         reflective |= o.lib.shader(m.shader.id).ok().is_some_and(|s| {
             s.compiled()
@@ -2128,7 +2141,14 @@ fn load_model_tinted(
                 }
             })
             .map_err(|e| e.to_string())
-            .and_then(|material| lit_material(o, material));
+            .and_then(|mut material| {
+                // Engine textures 18 and 27 bind the default texture while
+                // no view is given for them (a `texture_camera` screen).
+                if let Some(default) = default_texture {
+                    native_render::object_program::bind_default_engine_textures(&mut material, default);
+                }
+                lit_material(o, material)
+            });
         match result {
             Ok(lit) => { materials.insert(index as u16, lit); }
             Err(why) => material_errors.push(format!("material {index}: {why}")),
@@ -2193,7 +2213,7 @@ fn load_model_tinted(
     for (i, s) in geo.sections.iter().enumerate() {
         let Ok(section) = u16::try_from(i) else { continue };
         let parts: Option<Vec<(u8, u32, u8)>> = s.geometry.parts.iter().enumerate()
-            .filter(|(k, p)| *k < 16 && p.is_drawn())
+            .filter(|(k, p)| has_part_index(*k) && p.is_drawn())
             .map(|(k, p)| {
                 let lit = materials.get(&p.material)?;
                 let layers = &lit.material.layers;
@@ -2206,8 +2226,8 @@ fn load_model_tinted(
             .collect();
         // Every drawn part must qualify: a section with another kind of
         // part stays a gap of the whole section.
-        if let Some(parts) = parts.filter(|p| !p.is_empty() && p.len() == s.geometry.parts.iter().take(16).filter(|p| p.is_drawn()).count()
-            && s.geometry.parts.iter().skip(16).all(|p| !p.is_drawn())) {
+        if let Some(parts) = parts.filter(|p| !p.is_empty() && p.len() == s.geometry.parts.iter().take(PART_INDICES).filter(|p| p.is_drawn()).count()
+            && s.geometry.parts.iter().skip(PART_INDICES).all(|p| !p.is_drawn())) {
             layer15_parts.insert(section, parts);
         }
     }
@@ -2331,7 +2351,7 @@ fn lit_parts(o: &mut Opened, geo: &RenderModelGeometry, materials: &HashMap<u16,
                 .parts
                 .iter()
                 .enumerate()
-                .filter(|(i, p)| *i < 16 && p.is_drawn())
+                .filter(|(i, p)| has_part_index(*i) && p.is_drawn())
                 .map(|(k, p)| (k as u8, p.material, g.part_triangles(p)))
                 .collect(),
             // A record with bit 6 may draw a choice of them
@@ -2340,7 +2360,7 @@ fn lit_parts(o: &mut Opened, geo: &RenderModelGeometry, materials: &HashMap<u16,
                 .parts
                 .iter()
                 .enumerate()
-                .filter(|(i, p)| *i < 16 && p.is_drawn())
+                .filter(|(i, p)| has_part_index(*i) && p.is_drawn())
                 .filter_map(|(k, p)| Some((k as u8, lit_subparts(&g.indices, &g.subparts, p)?)))
                 .collect(),
             // A record without bit 9 draws a strip part as a list.
@@ -2348,7 +2368,7 @@ fn lit_parts(o: &mut Opened, geo: &RenderModelGeometry, materials: &HashMap<u16,
                 .parts
                 .iter()
                 .enumerate()
-                .filter(|(i, p)| *i < 16 && p.is_drawn())
+                .filter(|(i, p)| has_part_index(*i) && p.is_drawn())
                 .filter_map(|(k, p)| Some((k as u8, lit_listed(&g.indices, p)?)))
                 .collect(),
         });
@@ -2717,6 +2737,14 @@ pub(crate) fn accumulation_target(mem: &dyn GuestMemory) -> Option<native_render
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Delta Halo's debris models have parts 21 to 24 with layers 1 and 3: a
+    /// part index the item key names is lit, not only the first 16.
+    #[test]
+    fn parts_past_the_sixteenth_are_lit() {
+        assert!([0, 15, 16, 24, 255].into_iter().all(has_part_index));
+        assert!(!has_part_index(256));
+    }
 
     /// Lockout's masterchief hlmt: its row names the plasma shield and the
     /// overshield shaders for both views; a model without a row names none.

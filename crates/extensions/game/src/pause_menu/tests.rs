@@ -229,7 +229,8 @@ fn video_opens_display_which_still_changes_its_settings_live() {
         p.step(&mut focus, Input::A),
         ListEffect::Open(crate::ui_kit::picker::NAME)
     );
-    (crate::ui_kit::picker::current().unwrap().set)(1);
+    let pick = crate::ui_kit::picker::current().unwrap();
+    (pick.set)(pick.values.iter().position(|v| v == "75").unwrap());
     assert_eq!(m.store().handle::<u32>(FOV.key).get(), 75);
     assert_eq!(
         m.line(m.row(video_screen::DISPLAY_LIST, 2).unwrap()),

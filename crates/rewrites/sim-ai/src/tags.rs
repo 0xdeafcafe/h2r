@@ -469,9 +469,13 @@ impl AiTags {
                 let d = bytes(src, loc.address + 0xd0, 4)?;
                 f_d0.insert(index, f32_at(&d, 0));
             }
-            if matches!(&loc.group, b"bipd" | b"vehi") {
+            // `1e18f0` ranks any two objects an actor weighs (a weapon on the
+            // ground against the one it holds) by the float at `+0x238`.
+            if matches!(&loc.group, b"bipd" | b"vehi" | b"weap") {
                 let b = bytes(src, loc.address + 0x238, 4)?;
                 f238.insert(index, f32_at(&b, 0));
+            }
+            if matches!(&loc.group, b"bipd" | b"vehi") {
                 let w = bytes(src, loc.address, 0x248)?;
                 unit_words.insert(index, UnitWords { f4: f32_at(&w, 0x4), d1ec: u32_at(&w, 0x1ec), w244: i16_at(&w, 0x244), wc2: i16_at(&w, 0xc2) });
                 let first = if (u32_at(&w, 0x5c) as i32) > 0 { Some(u8_at(&bytes(src, u32_at(&w, 0x60), 1)?, 0)) } else { None };
@@ -746,11 +750,12 @@ impl AiTags {
         }
     }
 
-    /// `[definition tag + 0x238]`: the float `2675f0` compares a seated unit with.
+    /// `[definition tag + 0x238]`: the float `2675f0` compares a seated unit with and
+    /// `1e18f0` ranks two objects by (a biped, vehicle or weapon definition).
     pub fn unit_definition_f238(&self, definition: u32) -> f32 {
         match self.f238.get(&(definition as u16)) {
             Some(f) => *f,
-            None => panic!("sim-ai: AiTags::unit_definition_f238 (0x2675f0): tag {definition:#010x} is not a biped or vehicle definition"),
+            None => panic!("sim-ai: AiTags::unit_definition_f238 (0x2675f0): tag {definition:#010x} is not a biped, vehicle or weapon definition"),
         }
     }
 
