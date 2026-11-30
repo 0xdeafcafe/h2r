@@ -71,3 +71,43 @@ fn the_explicit_lod_form_takes_no_derivatives() {
     assert!(ps.body.contains("textureSampleLevel(xps_sun_d"));
     assert!(!ps.body.contains("dpdx(wpos)"));
 }
+
+fn receiving() -> PixelOptions {
+    PixelOptions { texture_dims: [Some(TextureDim::D2), None, None, None], sun_receive: true, ..Default::default() }
+}
+
+/// Slice 5: an object's lit pass scales its vertex-lit diffuse by the
+/// cascades' lit fraction over the object's direct share, with the sun's
+/// resources in group 3 and the share in `xps.eye.w`.
+#[test]
+fn a_receiving_pass_scales_the_diffuse_by_the_shadow_in_group_three() {
+    let ps = psh::translate(&def(), &receiving());
+    assert!(ps.warnings.is_empty(), "{:?}", ps.warnings);
+    // Naga validates the module, derivatives and uniformity included.
+    common::check(&ps.module());
+    let text = &ps.body;
+    for (n, binding) in psh::SUN_RECEIVE_BINDINGS.into_iter().enumerate() {
+        assert!(text.contains(&format!("@group({}) @binding({binding})", psh::SUN_RECEIVE_GROUP)), "binding {n}");
+    }
+    assert!(!text.contains("@group(1) @binding(9)"), "the world's bindings are not declared");
+    assert!(text.contains("v0 = vec4f(v0.rgb * xps_sun_receive(xps_frag, xps.eye.w), v0.a);"));
+    assert!(text.contains("xps_frag = v.position;"));
+    // The lightmap's fetch is the plain one: only the world's stage swaps it.
+    assert!(!text.contains("indirect.rgb + direct.rgb * lit"));
+    assert!(psh::sun_receive_wgsl().contains("fn xps_sun_receive("));
+}
+
+#[test]
+fn a_pass_that_does_not_receive_is_retails_program_byte_for_byte() {
+    let plain = PixelOptions { texture_dims: [Some(TextureDim::D2), None, None, None], ..Default::default() };
+    let retail = psh::translate(&def(), &plain);
+    assert!(!retail.body.contains("xps_sun"));
+    assert!(!retail.body.contains("xps_frag"));
+    let json = serde_json::to_string(&plain).unwrap();
+    assert!(!json.contains("sun_receive"), "{json}");
+    assert!(serde_json::to_string(&receiving()).unwrap().contains("sun_receive"));
+    // A world sun stage and the receive option together declare the lookup once.
+    let both = psh::translate(&def(), &PixelOptions { sun_stage: Some(0), ..receiving() });
+    common::check(&both.module());
+    assert!(!both.body.contains("xps_sun_receive"));
+}

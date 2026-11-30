@@ -143,6 +143,16 @@ pub struct PixelOptions {
     /// program, byte for byte, and is left out of persisted keys.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sun_stage: Option<u8>,
+    /// The pass is an object's lit pass that receives the live sun's
+    /// shadow (docs/graphics/dynamic-lighting.md, slice 5): the vertex-lit
+    /// diffuse `v0` is scaled by [`sun_receive_wgsl`]'s `xps_sun_receive`
+    /// of the object's direct share (`xps.eye.w`). The sun's block,
+    /// cascades and sampler are bound as group [`SUN_RECEIVE_GROUP`]. A
+    /// draw whose share is zero, or whose block is off, is retail's
+    /// colour exactly. `false` (the default) is retail's program, byte
+    /// for byte, and is left out of persisted keys.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub sun_receive: bool,
 }
 
 impl PixelOptions {
@@ -165,6 +175,43 @@ pub const SUN_BINDINGS: [u32; 4] = [8, 9, 10, 11];
 
 /// The number of cascades [`SUN_WGSL`] selects among.
 pub const SUN_CASCADES: usize = 3;
+
+/// The bind group index of a program with [`PixelOptions::sun_receive`]:
+/// after the uniforms (0), the textures (1) and the march's (2), so a
+/// pipeline layout may leave 2 empty.
+pub const SUN_RECEIVE_GROUP: u32 = 3;
+
+/// The bindings of [`SUN_RECEIVE_GROUP`]: the sun block, the cascades and
+/// their comparison sampler.
+pub const SUN_RECEIVE_BINDINGS: [u32; 3] = [0, 1, 2];
+
+/// [`SUN_WGSL`]'s lookup with its three resources in
+/// [`SUN_RECEIVE_GROUP`] ([`SUN_RECEIVE_BINDINGS`]), and
+/// `xps_sun_receive`: the factor an object's vertex-lit diffuse is scaled
+/// by at the fragment `p` (`@builtin(position)`), `1 - share * (1 - lit)`
+/// for `share` the part of the object's lighting record that is direct
+/// light (`0..1`) and `lit` the cascades' lit fraction there. The
+/// derivatives are taken before the early return, so the call may sit in
+/// uniform control flow whatever `share` is.
+pub fn sun_receive_wgsl() -> String {
+    let mut s = SUN_WGSL
+        .replace("@group(1) @binding(9)", "@group(3) @binding(0)")
+        .replace("@group(1) @binding(10)", "@group(3) @binding(1)")
+        .replace("@group(1) @binding(11)", "@group(3) @binding(2)");
+    s.push_str(
+        r#"
+fn xps_sun_receive(p: vec4f, share: f32) -> f32 {
+    let wpos = xps_sun_world(p, 1.0 / p.w);
+    let n = cross(dpdx(wpos), dpdy(wpos));
+    if share <= 0.0 {
+        return 1.0;
+    }
+    return 1.0 - clamp(share, 0.0, 1.0) * (1.0 - xps_sun_lit(p, n));
+}
+"#,
+    );
+    s
+}
 
 /// The live sun's lookup (docs/graphics/dynamic-lighting.md, "The frame"),
 /// added to a program whose [`PixelOptions::sun_stage`] is set.
@@ -244,6 +291,10 @@ pub const COUNT_DEPTH_ENTRY: &str = "fs_count_depth";
 
 fn is_zero(v: &u8) -> bool {
     *v == 0
+}
+
+fn is_false(v: &bool) -> bool {
+    !*v
 }
 
 fn no_hard_shadow(v: &[u8; 4]) -> bool {
@@ -627,7 +678,10 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
     }
     if sun_stage.is_some() {
         s.push_str(SUN_WGSL);
+    } else if options.sun_receive {
+        s.push_str(&sun_receive_wgsl());
     }
+    let sun_frag = sun_stage.is_some() || options.sun_receive;
 
     // Texture bindings.
     let mut textures = [None; 4];
@@ -681,7 +735,7 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
         s.push_str(super::ssr::WGSL);
     }
     // The fragment's position, which the sun lookup and the march both read.
-    if ssr_used || sun_stage.is_some() {
+    if ssr_used || sun_frag {
         s.push_str("var<private> xps_frag: vec4f;\n");
     }
 
@@ -695,6 +749,10 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
         s.push_str("    var v1 = clamp(i.d1, vec4f(0.0), vec4f(1.0));\n");
     }
     s.push_str("    let fogr = vec4f(xps.fog_color.rgb, xps_fog_factor(i.fog));\n");
+    if options.sun_receive && sun_stage.is_none() {
+        // The object's direct share rides in `eye.w`, which no stage reads.
+        s.push_str("    v0 = vec4f(v0.rgb * xps_sun_receive(xps_frag, xps.eye.w), v0.a);\n");
+    }
     s.push_str("    var t0 = vec4f(0.0, 0.0, 0.0, 1.0);\n    var t1 = t0;\n    var t2 = t0;\n    var t3 = t0;\n");
     s.push_str("    var dot1 = 0.0;\n    var dot2 = 0.0;\n    var dot3 = 0.0;\n");
 
@@ -1165,7 +1223,7 @@ fn fs_main(v: XboxVaryings, @builtin(front_facing) front: bool) -> @location(0) 
     // The fragment's position, for the sun lookup.
     let body = s.replace(
         "    SUN_FRAG\n",
-        if sun_stage.is_some() && !ssr_used { "    xps_frag = v.position;\n" } else { "" },
+        if sun_frag && !ssr_used { "    xps_frag = v.position;\n" } else { "" },
     );
     PixelShader {
         body,

@@ -462,6 +462,22 @@ pub fn pass_memo_counters() -> impl Iterator<Item = (&'static str, u64)> {
     [("native_object_pass_compiled", compiled), ("native_object_pass_reused", reused)].into_iter()
 }
 
+/// Whether an object's pass takes the live sun's shadow
+/// (docs/graphics/dynamic-lighting.md, slice 5): the launch's Lighting is
+/// Dynamic, the pass is a base layer-3 pass (the one that binds the
+/// lightmap, drawn opaque), and its implementation reads the object's
+/// lighting, so the diffuse the vertex program builds from the record is
+/// what the shadow scales. Passes of other layers and unlit passes are
+/// retail's program.
+fn receives_sun(imp: &ResolvedImplementation, lightmap: bool, blends: bool) -> bool {
+    if !lightmap || blends || !crate::sun_world::receive_enabled() {
+        return false;
+    }
+    let vector = imp.vector_bindings.iter().any(|b| b.source < 64 && LIGHTING_VECTORS >> b.source & 1 != 0);
+    let scalar = imp.scalar_bindings.iter().any(|b| b.source < 64 && LIGHTING_SCALARS >> b.source & 1 != 0);
+    vector || scalar
+}
+
 #[allow(clippy::too_many_arguments)]
 fn compile_object_pass(
     pass: map::TagId,
@@ -510,6 +526,7 @@ fn compile_object_pass(
         fetch,
         blends,
         true,
+        receives_sun(imp, lightmap, blends),
     )?;
     let default_final = !program.def.has_final_combiner();
     program.state = Some(state);
@@ -780,7 +797,7 @@ pub fn compile_object_stages(
     provided_inputs: u16,
     input_fetch: [shaders::vsh::InputFetch; 16],
 ) -> Result<MaterialProgram, String> {
-    compile_with_layer_constants(look, engine, microcode, alpha_test, provided_inputs, input_fetch, false, false)
+    compile_with_layer_constants(look, engine, microcode, alpha_test, provided_inputs, input_fetch, false, false, false)
         .map(|(program, _, _)| program)
 }
 
@@ -821,6 +838,7 @@ fn compile_with_layer_constants(
     input_fetch: [shaders::vsh::InputFetch; 16],
     inherits_material_constants: bool,
     structure_constants: bool,
+    sun_receive: bool,
 ) -> Result<(MaterialProgram, bool, u8), String> {
     const STRUCTURE: usize = frame_scene::StructureParameters::FIRST_CONSTANT;
     let mut inherits_c18 = false;
@@ -899,6 +917,7 @@ fn compile_with_layer_constants(
             shadow: [None; 4],
             sharp_shadow: 0,
             sun_stage: None,
+            sun_receive,
             // Objects, the first person and the ocean draw in a game
             // view; the first person's depth toggle rewrites `c[0..3]`
             // alone (`object_program_gpu::with_aux_depth`).
@@ -1108,6 +1127,10 @@ pub fn object_pixel_uniforms(
         let x = tags::material::engine_scalar(f32::from_bits(s), usize::from(transform));
         put_packed(&mut u, c1, slot, mask, pack_engine_colour([x; 4], half));
     }
+    // The part of the record that is direct light, which a pass that
+    // receives the live sun scales by the shadow (`eye.w`, unread by any
+    // combiner stage; [`crate::sun_world::direct_share`]).
+    u.eye[3] = crate::sun_world::direct_share(inputs.lighting);
     Ok(u)
 }
 

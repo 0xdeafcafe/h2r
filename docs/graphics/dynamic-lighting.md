@@ -1,7 +1,7 @@
 # Dynamic lighting: a live sun over the baked lightmaps
 
-Status: Partly built. The static BSP census, offline split, single-BSP display atlas replacement, the live sun on the world (slice 3) and objects casting (slice 4) have implementations. Objects receiving (slice 5), local-light shadow maps (slice 6) and indirect transport modes are designs. The GPU tests of slices 3 and 4 are written and not yet run. The room comparison needs an owner-disc run.
-Code: `crates/apps/cli/src/lighting/census.rs` and `crates/apps/cli/src/lighting/solver/`. The entry point is `crates/apps/cli/src/lighting/split.rs`. The live sun: `crates/rewrites/native-render/src/sun_world.rs` (cascade fit, `SunBlock`, `SunDepth`, `caster_meshes`), `program.rs` (`ProgramSet::install_sun`, the sun arm), `gpu.rs` (`GpuWorld::sun_frame`), `crates/formats/shaders/src/psh/wgsl.rs` (`PixelOptions::sun_stage`, `SUN_WGSL`), `crates/extensions/game/src/relight.rs` (`load_sun`) and `native_world_glue.rs`. Sun tests: `crates/formats/shaders/tests/sun.rs`, `sun_world::tests`, `tests/world_layers_gpu/sun_world.rs`. Tests: the census module, `crates/formats/tags/src/lighting_tests.rs` and the solver's invented forward bakes in `solver/solve/tests.rs` and `solver/lamp.rs`.
+Status: Partly built. The static BSP census, offline split, single-BSP display atlas replacement, the live sun on the world (slice 3), objects casting (slice 4) and objects receiving (slice 5) have implementations. Local-light shadow maps (slice 6) and indirect transport modes are designs. The GPU tests of slices 3 to 5 are written and not yet run. The room comparison needs an owner-disc run.
+Code: `crates/apps/cli/src/lighting/census.rs` and `crates/apps/cli/src/lighting/solver/`. The entry point is `crates/apps/cli/src/lighting/split.rs`. The live sun: `crates/rewrites/native-render/src/sun_world.rs` (cascade fit, `SunBlock`, `SunDepth`, `caster_meshes`), `program.rs` (`ProgramSet::install_sun`, the sun arm), `gpu.rs` (`GpuWorld::sun_frame`), `crates/formats/shaders/src/psh/wgsl.rs` (`PixelOptions::sun_stage`, `SUN_WGSL`), `crates/extensions/game/src/relight.rs` (`load_sun`) and `native_world_glue.rs`. Objects receiving: `sun_world.rs` (`direct_share`, `receive_enabled`, `SunShared::receive_*`), `PixelOptions::sun_receive` and `sun_receive_wgsl` in `wgsl.rs`, `object_program.rs` (`receives_sun`, `object_pixel_uniforms`), `object_program_gpu.rs` (`Shared::sun_group`, `LitObjects::set_sun_live`) and `native_objects_glue.rs`. Sun tests: `crates/formats/shaders/tests/sun.rs`, `sun_world::tests`, `tests/world_layers_gpu/sun_world.rs`. Tests: the census module, `crates/formats/tags/src/lighting_tests.rs` and the solver's invented forward bakes in `solver/solve/tests.rs` and `solver/lamp.rs`.
 Switch: [offline lighting options](../runtime/switches.md#tools) and the [lighting launch setting](../runtime/switches.md#settings). The live-sun design adds `dynamic` to the Lighting row.
 
 An opt-in mode that takes the sun out of Halo 2's baked lightmaps and
@@ -341,7 +341,9 @@ incomplete and damaged bundles.
    bump modulation, specular, alpha test and every later layer are
    untouched.
 3. **Objects.** An object draws with the lighting record the guest
-   computed, unchanged, until slice 5. It casts from slice 4.
+   computed. It casts (slice 4) and receives (slice 5): its lit pass's
+   vertex-lit diffuse is scaled per pixel by the cascades' shadow over
+   the record's direct share.
 4. **Local lights.** Retail's per-light passes stay. The renderer draws a
    shadow map for any typed light it chooses, without changing the
    guest's own decision.
@@ -488,6 +490,18 @@ them on the tenant path would be written twice.
 
 Slices 3 and 4 as built: `h2 lighting split <map> --light <sky id> --install` writes the `I` and `D` pages and a manifest with the sun's direction under `<data>/sunlight/<map>-bsp<N>/`. At map load, with that bundle present and the same gate as the lamp bake, the world's layer-3 programs are translated with `sun_stage` (the lightmap fetch becomes `I + D * S`) and `Lighting::Dynamic` selects that program arm. Each view fits three cascades (2048 squared, practical splits, texel-snapped spheres) and draws the static world and the scene's `nearby_casters` (skinned by the blended nodes) into them ahead of the world draws, through `ExternalDraws::writes`. Without a bundle the row logs once and draws retail. Parts that are alpha-tested cast solid shadows, the mirror pass keeps retail lightmaps, a live shader refresh drops the sun arm, and the cascades are redrawn every frame.
 
+Slice 5 as built, with the launch's Lighting `dynamic`:
+
+| Piece | How |
+|---|---|
+| Which passes | an object's base layer-3 pass whose implementation reads the object's lighting, translated with `PixelOptions::sun_receive` (`sun_world::receive_enabled` reads `H2_LIGHTING` once; other layers and unlit passes stay retail's program) |
+| The shadow | the pixel program rebuilds the fragment's world position as the world's does and scales the diffuse `v0` by `xps_sun_receive`, `1 - share * (1 - S)`, `S` the same cascade lookup |
+| The share | `sun_world::direct_share`: the luma of the record's `+0x30` colour over the luma of it and the `+0x10` colour, packed per object into `PixelUniforms::eye[3]` by `object_pixel_uniforms` |
+| The resources | the sun's block, cascades and sampler as bind group 3 of the object pipeline (`SUN_RECEIVE_GROUP`), the buffer the world stage writes before its draws, so an object's shadow and the world's agree |
+| Where it is off | `LitObjects::set_sun_live` zeroes the share in the ocean's mirror and while the row is not Dynamic; the first person's draws, under their own projection, are zeroed per draw |
+
+A zero share and a block that is off leave the colour exactly retail's. A pass compiled without the option is retail's program byte for byte.
+
 ## Risks and open choices
 
 Risks, largest first:
@@ -502,8 +516,12 @@ Risks, largest first:
 3. **The model is wrong for a level**: emitters that are not on the
    disc near a shadow edge, two sky lights, a sun whose baked penumbra is
    wider than its disc. The report catches these; the level is refused.
-4. **Objects lag behind the world.** Until slice 5 an object under a
-   live shadow is lit as the lightmap sample under it says.
+4. **Objects take the shadow by a share.** An object's diffuse is one
+   vertex colour from the record, so its shadow scales that colour by the
+   record's direct share (the `+0x30` colour's luma over the sum with the
+   `+0x10` colour's), not only the sun's own term. Where the programs
+   mix the two colours otherwise, an object in shadow is darker or
+   lighter than its ambient alone.
 5. **Casters beyond the view.** Whether an unseen object's node matrices
    are current is **S**; if they are not, far casters pop.
 6. **The frame may not fit.** The retail frame's GPU time at 4x on a
@@ -531,7 +549,10 @@ Choices for the owner, with the design's pick:
   bake, and that the `shad +0x0c` block holds the bake's emitter inputs.
 - That the per-vertex colour buckets are scenery, which objects have
   them, and whether the bake counted scenery as casters.
-- What the object lighting record's inputs mean.
+- What the object lighting record's inputs mean. Slice 5 reads the
+  `+0x10` colour as the ambient and the `+0x30` colour as the direct light
+  from the input table (vectors 24 and 23); the lit vertex programs'
+  use of them is not read.
 - Whether node matrices of objects outside the view are current.
 - The open wgpu Metal ray-query bugs, read through a third party.
 - Halo 1 maps converted by `h1convert`: the split applies to any BSP
