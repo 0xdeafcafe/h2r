@@ -17,7 +17,9 @@
 //!   thread with the handler's PC ([`RustScope`]) while one runs, and
 //!   `Guest`'s accessors complete an unmapped access the same way instead
 //!   of returning the fault, so the body goes on from its next statement.
-//!   The PC is the handler's (its entry or resume site). Other threads
+//!   The PC is the handler's (its entry or resume site). A callback
+//!   continuation's PC is a token, so its report also names the
+//!   continuation's maker and the guest call it resumed after. Other threads
 //!   (render, telemetry) are never marked and keep getting the fault.
 
 use std::cell::Cell;
@@ -53,18 +55,26 @@ fn carries_on() -> bool {
     }
 }
 
+/// The Rust code a callback continuation stands for: the name its maker
+/// gave it (`ExecCtx::call_guest_named`, else the closure's type name) and
+/// the guest function whose return it resumes after.
+pub(crate) type ContinuationSite = (&'static str, u32);
+
+type Mark = Option<(u32, Option<ContinuationSite>)>;
+
 thread_local! {
-    /// The PC of the Rust handler running on this thread, if any.
-    static RUST_PC: Cell<Option<u32>> = const { Cell::new(None) };
+    /// The PC of the Rust handler running on this thread, if any, and for a
+    /// callback continuation, whose PC is only a token, what it is.
+    static RUST_PC: Cell<Mark> = const { Cell::new(None) };
 }
 
 /// Marks the thread as running the Rust handler at `pc` until dropped,
 /// then restores the mark it found (a nested run's handler).
-pub(crate) struct RustScope(Option<u32>);
+pub(crate) struct RustScope(Mark);
 
 impl RustScope {
-    pub(crate) fn enter(pc: u32) -> Self {
-        Self(RUST_PC.with(|c| c.replace(Some(pc))))
+    pub(crate) fn enter(pc: u32, site: Option<ContinuationSite>) -> Self {
+        Self(RUST_PC.with(|c| c.replace(Some((pc, site)))))
     }
 }
 
@@ -76,13 +86,43 @@ impl Drop for RustScope {
 
 /// [`skip`] for a `Guest` accessor: only inside a Rust handler, at its PC.
 pub(crate) fn skip_in_rust(fault: &GuestFault) -> bool {
-    RUST_PC.with(Cell::get).is_some_and(|pc| skip(pc, fault))
+    RUST_PC
+        .with(Cell::get)
+        .is_some_and(|(pc, site)| skip(pc, site, fault))
+}
+
+/// The key a gap logs once under, and the words that say where it ran. A
+/// token PC names nothing (a fresh one per call, in the control-only range
+/// 0xb0000000..0xf0000000, not host or guest code), so a continuation is
+/// told by its maker and the guest call it resumes after; a Rust handler or
+/// generated access by its PC.
+pub(crate) fn describe(
+    pc: u32,
+    site: Option<ContinuationSite>,
+    addr: u32,
+    what: &str,
+) -> (String, String) {
+    let token = (crate::continuation::BASE..crate::continuation::END).contains(&pc);
+    match site {
+        Some((origin, target)) => (
+            format!("continuation {origin} {target:#x} {addr:#x} {what}"),
+            format!(
+                "pc {pc:#010x} (a callback token, not code): Rust continuation {origin}, \
+                 resuming after guest call to {target:#010x}"
+            ),
+        ),
+        None if token => (
+            format!("continuation {addr:#x} {what}"),
+            format!("pc {pc:#010x} (a callback token, not code)"),
+        ),
+        None => (format!("{pc:#x} {what}"), format!("pc {pc:#010x}")),
+    }
 }
 
 /// Whether the fault at `pc` is one that carries on; logs it the first
 /// time `pc` faults with that access. The caller then completes the access
 /// as a no-op (zeros for a read).
-pub(crate) fn skip(pc: u32, fault: &GuestFault) -> bool {
+pub(crate) fn skip(pc: u32, site: Option<ContinuationSite>, fault: &GuestFault) -> bool {
     if fault.reason != FaultReason::Unmapped
         || !matches!(fault.access, Access::Read | Access::Write)
         || !carries_on()
@@ -93,19 +133,42 @@ pub(crate) fn skip(pc: u32, fault: &GuestFault) -> bool {
         Access::Read => ("read", "read as 0"),
         _ => ("write", "write dropped"),
     };
-    // A callback continuation runs at a token (crate::continuation) that is
-    // fresh for every call, so a token keys nothing: those log once per
-    // faulting address instead.
-    let token = (crate::continuation::BASE..crate::continuation::END).contains(&pc);
-    let site = if token { format!("continuation {:#x}", fault.addr) } else { format!("{pc:#x}") };
+    let (key, place) = describe(pc, site, fault.addr, what);
     logging::log_once!(
         error,
         target: "gap",
-        key: format_args!("unmapped-access {site} {what}"),
-        "unmapped guest {what} at pc {pc:#010x}: {len} bytes at {addr:#010x}; {then}, carrying on \
+        key: format_args!("unmapped-access {key}"),
+        "unmapped guest {what} at {place}: {len} bytes at {addr:#010x}; {then}, carrying on \
          (H2_GAPS=panic stops here)",
         len = fault.len,
         addr = fault.addr,
     );
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_continuation_gap_names_its_maker_and_guest_call() {
+        let (key, place) = describe(0xb000_9201, Some(("scenario_load", 0x1234)), 0x88, "read");
+        assert!(place.contains("scenario_load"), "{place}");
+        assert!(place.contains("0x00001234"), "{place}");
+        assert!(key.contains("scenario_load") && key.contains("0x88"), "{key}");
+        // Another resume of the same maker shares the key; another address does not.
+        let (again, _) = describe(0xb000_a301, Some(("scenario_load", 0x1234)), 0x88, "read");
+        assert_eq!(key, again);
+        let (other, _) = describe(0xb000_9201, Some(("scenario_load", 0x1234)), 0x80, "read");
+        assert_ne!(key, other);
+    }
+
+    #[test]
+    fn plain_pcs_keep_their_own_key() {
+        let (key, place) = describe(0x2_1000, None, 0x88, "write");
+        assert_eq!(place, "pc 0x00021000");
+        assert!(key.starts_with("0x21000"));
+        let (_, token) = describe(0xb000_0401, None, 0x88, "read");
+        assert!(token.contains("callback token"));
+    }
 }

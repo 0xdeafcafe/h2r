@@ -208,7 +208,7 @@ unsafe fn read(
     let result = ctx.memory().read_bytes_from(pc, addr, out, alignment);
     // An unmapped read carries on as zeros (unmapped.rs, `H2_GAPS`).
     if let Err(fault) = &result
-        && unmapped::skip(pc, fault)
+        && unmapped::skip(pc, None, fault)
     {
         out.fill(0);
         return 0;
@@ -346,7 +346,7 @@ unsafe fn write(
     let result = ctx.memory().write_bytes_from(pc, addr, value, alignment);
     // An unmapped write is dropped (unmapped.rs, `H2_GAPS`).
     if let Err(fault) = &result
-        && unmapped::skip(pc, fault)
+        && unmapped::skip(pc, None, fault)
     {
         return 0;
     }
