@@ -22,5 +22,19 @@ guest_layout::record! {
         o30 @ 0x30: u8,
         /// The tick `26b7a0` last stamped.
         o34 @ 0x34: u32,
+        /// The clump's position (`269e60` measures the distance from it): `+4`, `+8`, `+0xc`.
+        o4 @ 0x4: f32,
+        o8 @ 0x8: f32,
+        oc @ 0xc: f32,
+        /// Actors counted on the clump (`26b290` divides the class tallies by it).
+        o10 @ 0x10: i16,
+        /// The tick a clump went idle at (`26a4f0` ages it).
+        o20 @ 0x20: u32,
+        /// How many props the clump may hold (`26a4f0` raises it when it takes one from a victim).
+        o24 @ 0x24: i16,
+        /// The tick the state `+0x26` last changed (`26b290`).
+        o28 @ 0x28: u32,
+        /// The clump's radius scale (`269e60` divides the distance by it).
+        o2c @ 0x2c: f32,
     }
 }

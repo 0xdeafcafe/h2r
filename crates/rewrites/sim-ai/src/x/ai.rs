@@ -941,3 +941,44 @@ pub async fn f2103d0(cx: &mut AiCx<'_>, object: u32) {
 pub async fn f26e370(cx: &mut AiCx<'_>, object: u32) {
     call(cx, 0x26e370, &[(Reg::Ebx, object)], &[]).await;
 }
+
+/// The clump class table's functions `26b630` to `26b750` (stack 0 a clump, stack 1 a pointer to the
+/// thirteen class counts, stack 2 a pointer to the thirteen cumulative ones, both divided by the
+/// clump's actor count): the word each leaves in `eax`.
+async fn clump_class(cx: &mut AiCx<'_>, addr: u32, clump: u32, counts: &mut [f32; 13], cumulative: &mut [f32; 13]) -> u32 {
+    let mut mem = [Some(Mem::floats(Slot::Stack(1), counts)), Some(Mem::floats(Slot::Stack(2), cumulative))];
+    let ret = call_mem(cx, addr, &[], &[clump], &mut mem).await.eax;
+    *counts = mem[0].as_ref().expect("the block comes back").to_floats::<13>();
+    *cumulative = mem[1].as_ref().expect("the block comes back").to_floats::<13>();
+    ret
+}
+
+/// `26b630` (clump table entry 0): the state a clump of state 0 holds or moves to (`ax`, `0xffff` for none).
+pub async fn f26b630(cx: &mut AiCx<'_>, clump: u32, counts: &mut [f32; 13], cumulative: &mut [f32; 13]) -> u16 {
+    clump_class(cx, 0x26b630, clump, counts, cumulative).await as u16
+}
+
+/// `26b660` (clump table entry 1): as `26b630`, for state 1.
+pub async fn f26b660(cx: &mut AiCx<'_>, clump: u32, counts: &mut [f32; 13], cumulative: &mut [f32; 13]) -> u16 {
+    clump_class(cx, 0x26b660, clump, counts, cumulative).await as u16
+}
+
+/// `26b6b0` (clump table entry 2): as `26b630`, for state 2.
+pub async fn f26b6b0(cx: &mut AiCx<'_>, clump: u32, counts: &mut [f32; 13], cumulative: &mut [f32; 13]) -> u16 {
+    clump_class(cx, 0x26b6b0, clump, counts, cumulative).await as u16
+}
+
+/// `26b700` (clump table entry 3): as `26b630`, for state 3.
+pub async fn f26b700(cx: &mut AiCx<'_>, clump: u32, counts: &mut [f32; 13], cumulative: &mut [f32; 13]) -> u16 {
+    clump_class(cx, 0x26b700, clump, counts, cumulative).await as u16
+}
+
+/// `26b6e0` (the promotion test of clump table entry 1, `al`): whether a clump of a lower state moves up to state 2.
+pub async fn f26b6e0(cx: &mut AiCx<'_>, clump: u32, counts: &mut [f32; 13], cumulative: &mut [f32; 13]) -> bool {
+    clump_class(cx, 0x26b6e0, clump, counts, cumulative).await as u8 != 0
+}
+
+/// `26b750` (the promotion test of clump table entry 2, `al`): whether a clump of a lower state moves up to state 3.
+pub async fn f26b750(cx: &mut AiCx<'_>, clump: u32, counts: &mut [f32; 13], cumulative: &mut [f32; 13]) -> bool {
+    clump_class(cx, 0x26b750, clump, counts, cumulative).await as u8 != 0
+}

@@ -519,7 +519,7 @@ pub fn f25c3e0(cx: &mut AiCx, at: u32) {
     cx.mem_write(at, &image);
 }
 
-fn empty_observation(block: &mut [u8]) {
+pub(crate) fn empty_observation(block: &mut [u8]) {
     wr32(block, 0x40, NONE);
     for at in [0x66, 0x62, 0x5e, 0x64, 0x61, 0x5f] {
         wr8(block, at, 0);
