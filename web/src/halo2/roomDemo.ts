@@ -22,7 +22,6 @@ export function demoDisc(): Opened {
     tags: async () => [],
     where: () => ({ handle: 0 }),
     menuAudioSource: async () => new Blob(),
-    fontFiles: [],
     file: () => undefined,
     intro: null,
   };

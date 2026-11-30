@@ -1,7 +1,7 @@
 # h2r in the browser
 
-Status: Partly built. The site reads a disc image or a game folder, browses each map's tags, runs the game's boot load (fonts, the main menu's maps, scenario, level geometry, lightmaps, shaders and bitmaps) over it, and Play runs the lifted game; it does not run the game yet: the browser runs our Rust game once it builds for wasm32 ("Playing in the browser").
-Code: `web/src/halo2/` (`Home.tsx`, `disc.ts`, `worker.ts`, `remember.ts`, `boot.ts`, `Loading.tsx`, `siteBlobs.ts`, `intro.ts`, `introState.ts`), `web/scripts/halo2/site-blobs.ts` and `crates/live/live-worker/src/siteblob.rs` (the heavy files), `crates/apps/h2-web/src/lib.rs` (the exports), `crates/apps/h2-web/src/report.rs` (the reports), `crates/apps/h2-web/src/boot.rs` (the boot load), `crates/apps/h2-web/src/movie.rs` (the intro movie). Tests: `web/test/halo2/`, `crates/apps/h2-web/src/report.rs` (`mod tests`), `crates/apps/h2-web/src/boot/tests.rs`, `crates/apps/h2-web/src/movie.rs` (`mod tests`; the retail intro's test reads `H2_ISO` or `disc/halo2.iso` and skips without one).
+Status: Partly built. The site reads a disc image or a game folder, browses each map's tags, and Play runs the lifted game; it does not run the game yet: the browser runs our Rust game once it builds for wasm32 ("Playing in the browser").
+Code: `web/src/halo2/` (`Home.tsx`, `disc.ts`, `worker.ts`, `remember.ts`, `siteBlobs.ts`, `intro.ts`, `introState.ts`), `web/scripts/halo2/site-blobs.ts` and `crates/live/live-worker/src/siteblob.rs` (the heavy files), `crates/apps/h2-web/src/lib.rs` (the exports), `crates/apps/h2-web/src/report.rs` (the reports), `crates/apps/h2-web/src/boot.rs` (the boot load), `crates/apps/h2-web/src/movie.rs` (the intro movie). Tests: `web/test/halo2/`, `crates/apps/h2-web/src/report.rs` (`mod tests`), `crates/apps/h2-web/src/boot/tests.rs`, `crates/apps/h2-web/src/movie.rs` (`mod tests`; the retail intro's test reads `H2_ISO` or `disc/halo2.iso` and skips without one).
 Switch: the module's `boot` feature (on by default) holds the boot load, its `movie` feature (on by default) the intro movie.
 
 A route of the Live web app at live.forbes.red/halo2/ ("Building and
@@ -14,7 +14,6 @@ visitor’s machine. The room behind the menu loads its own files from `web/publ
 |---|---|---|
 | Home | `web/src/halo2/Home.tsx` | The room is the menu ([web-room.md](web-room.md)): click the Xbox to open your Halo 2 ISO (or drop one on the page), the case or the TV to continue with the disc the page remembers, the PC for the editor. The page's own buttons say the same, with Open a game folder and Forget it. Once a disc is open: Browse tags and Back, and the game comes up on the TV. Back returns to the room. Problems appear below the menu. |
 | Report, over Home | `web/src/halo2/DiscReport.tsx` | Disc check results, the XBE's certificate, sections and XDK libraries, each map, and a tag browser |
-| Loading | `web/src/halo2/Loading.tsx`, `loading.css` | The boot load's screen: each stage with its count and what it read last, then the summary of what loaded; Home does not mount it (Play runs the lifted game) |
 | The lifted game, over the page | `web/src/halo2/LiftedGame.tsx`, `liftedGame.css` | Play, for a disc image: the visitor's `default.xbe` lifted in the tab, stepped on the web runtime and drawn full screen by the native game's renderer on WebGPU, with the worker's log and how far the boot got in a panel over it; without WebGPU it runs undrawn and says so; Esc or Back returns ([web-runtime.md](../../runtime/web-runtime/web-runtime.md), "In the page") |
 
 ## The room
@@ -101,8 +100,9 @@ Imports, module `h2w`: `read_at(handle, offset, ptr, len) -> copied` and
 What the game reads from the disc to reach the main menu, run in the
 worker over the visitor's files with the game's own readers: `tags` and
 `assets` (the loads `native-render/src/load.rs` builds the native world
-from) and `font`. The page calls `h2w_boot_step` until `finished`, so each
-step is short and `Loading.tsx` shows where it is.
+from) and `font`. A caller steps `h2w_boot_step` until `finished`, so each
+step is short. The site's worker has no boot operations and no page drives
+it: Play runs the lifted game.
 
 | Stage | One step | Reads |
 |---|---|---|
@@ -124,12 +124,8 @@ step is short and `Loading.tsx` shows where it is.
   read from the visitor's files (`boot::Counted`).
 - Nothing is kept for drawing: each decoded image is counted and
   dropped. Nothing in the page draws them: Play runs the lifted game.
-- `web/src/halo2/boot.ts` (`boot`) drives it from the page: `bootSources` finds
-  the maps in the report (`opened.where`) and the fonts (a folder's font
-  Files, `Opened.fontFiles`, or the image's own folder), then it steps and
-  reports each `BootProgress`. `web/scripts/halo2/wasm.ts` builds the module
-  without the `boot` feature when it does not build for wasm32; the worker
-  then answers that this build has no boot load.
+- `web/scripts/halo2/wasm.ts` builds the module without the `boot` feature
+  when it does not build for wasm32.
 
 ## The intro movie
 

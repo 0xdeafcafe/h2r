@@ -72,9 +72,6 @@ export interface Opened {
   tags(map: MapReport): Promise<TagRow[]>;
   where(map: MapReport): Where;
   menuAudioSource(part: "intro" | "loop", permutation?: number): Promise<Blob>;
-  /** A folder's font files, for the boot load (boot.ts); a disc image's
-   * fonts are read inside it. */
-  fontFiles: readonly File[];
   /** The File the worker holds under `handle` (a `where` handle), for the
    * workers that read the same files themselves. */
   file(handle: number): File | undefined;
@@ -120,7 +117,6 @@ export async function open(files: readonly File[], progress: (p: Progress) => vo
       tags: (m) => ask<TagRow[]>({ op: "tags", handle, inside: m.path }),
       where: (m) => ({ handle, inside: m.path }),
       menuAudioSource: (part, permutation = 0) => ask({ op: "menuAudioSource", handle, iso: true, part, permutation }),
-      fontFiles: [],
       file: (h) => (h === handle ? p.image : undefined),
       intro: { handle, inside: INTRO_PATH },
     };
@@ -167,7 +163,6 @@ export async function open(files: readonly File[], progress: (p: Progress) => vo
       if (!menu) throw new Error("The menu music needs mainmenu.map.");
       return ask({ op: "menuAudioSource", handle: handles.get(menu.path)!, iso: false, part, permutation });
     },
-    fontFiles: p.fonts,
     file: (h) => held.get(h),
     intro: ((f) => (f ? { file: f } : null))(introIn(files)),
   };

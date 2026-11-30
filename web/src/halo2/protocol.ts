@@ -21,13 +21,6 @@ export type Request = Base &
     | { op: "doc.open"; handle: number; inside?: string }
     /** The same map with Studio's patches written into it (`DocSaved`). */
     | { op: "doc.save"; handle: number; inside?: string; patches: ArrayBuffer }
-    /** Begin the boot load (boot.ts): the maps as `tags` names them, a
-     * folder's font Files, or the disc image whose maps/fonts to read. */
-    | { op: "boot.begin"; mainmenu: Held; shared?: Held; single_player_shared?: Held; fonts: File[]; fontsIn?: number }
-    /** One unit of the boot load. */
-    | { op: "boot.step" }
-    | { op: "boot.summary" }
-    | { op: "boot.end" }
     /** Open a movie (intro.ts): the file at `inside` of the disc image
      * `handle`, or a loose `file` (a game folder's). Answers MovieInfo. */
     | { op: "movie.open"; handle: number; inside: string }
