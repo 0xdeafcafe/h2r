@@ -80,9 +80,12 @@ pub fn next_object(cx: &AiCx, object: u32) -> u32 {
     }
 }
 
-/// `28d930`: the swarm array and the five spawners are made; each spawner has no first handle and a zero count.
+/// `28d930`: the swarm array (`limits.swarms` slots) and the spawners (`limits.swarm_spawners`, retail
+/// five) are made; each spawner has no first handle and a zero count.
 pub fn f28d930(cx: &mut AiCx) {
-    cx.ai.swarms = sim_world::Pool::new(crate::store::SWARM_CAPACITY, crate::store::name::SWARM);
+    let limits = cx.ai.limits;
+    cx.ai.swarms = sim_world::Pool::new(limits.swarms, crate::store::name::SWARM);
+    cx.ai.swarm_spawners.resize_with(limits.swarm_spawners as usize, Default::default);
     for s in cx.ai.swarm_spawners.iter_mut() {
         s.set_count(0);
         s.set_first(NONE);

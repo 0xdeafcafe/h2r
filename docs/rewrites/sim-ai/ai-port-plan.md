@@ -107,7 +107,8 @@ rows lie in AI windows and are already Rust: row 4, the recorded animation
 
 `Ai` is one `Pool` per retail datum array plus the fixed blocks, in retail's
 slot order with retail's salts. Sizes and counts are the arguments of the
-allocator calls (**E**, `h2 disasm` at the store address). The datum
+allocator calls (**E**, `h2 disasm` at the store address); the counts are
+fields of `sim_ai::Limits`, which the store is built with ("Fixed counts"). The datum
 array primitive `16b5f0` takes the element size in `edx` and the count in
 `ebx` (`16b650` stores them at the array's `+0x24` and `+0x20`); a block
 from `163ba0` is one fixed size at `[esp+0x10]`.
@@ -563,6 +564,47 @@ Report in 12 lines: behaviours ported by index, gaps by name, questions.
 - Tests: `sim-ai/tests/differential/oracle.rs` runs each case against the lifted function (the guest's arrays laid out by `Ai::lay_out` above the image, callees answered by the lifted image). The object table is laid out the way the sim-objects differentials lay it (`lay_objects`: the array header behind `global::OBJECTS`, the headers, the bitmap, a body address for each seeded body, scattered with `ObjectTable::scatter`); the oracle's table and every callout's result are read back with `ObjectTable::import`, and `Cmp::Objects` compares the two tables' canonical bytes. The object memory pool (`[4de2ec]`) is laid out empty (`OBJECT_POOL_BYTES`, header with the region behind it, gap filling on), so a callee that allocates an object body (`18e2b0`) runs and its blocks come back with `ObjectTable::import`. A case whose function has no `Entry` is skipped (counted); it needs `H2_XBE`.
 - Each actor block is its own `record!` file (`storage = bytes`, `salt_bytes = 2`, as `sim-effects/src/table.rs`), so lanes never share one actor file.
 - Ports take code addresses as values where retail passes them (`259430`, `259d90`, `258cf0` into `258b60`).
+
+### Fixed counts
+
+`sim_ai::Limits` (`sim-ai/src/limits.rs`) holds every count retail writes as
+an immediate; `Limits::RETAIL` is retail's and is what the differentials
+prove. `Ai::with_limits` builds the store from it, and the ported
+allocators `1c7790`, `1dfae0`, `25c170` and `28d930` size their pools from
+`Ai::limits`. The retail allocators `200930` and `257d00` are hooked in their
+`x::ai` wrappers (`limits::after_retail_allocation`): the guest's arrays
+become the store's, the limit takes the guest's count, and a guest array
+shorter than its limit is a named gap. An import sets the array limits to
+the guest's counts (`campaign_squad_pool`'s reservation included).
+
+A count raised past retail is safe only where no retail function repeats it.
+These do (**E**: `h2 graph touches <global>`, then `h2 disasm` of each
+toucher for the count, its `count - 1` mask and `count x element`; contexts
+read by hand):
+
+| Count | Retail | Allocated at | Repeated by | Owner |
+|---|---:|---|---|---|
+| `actors` | 256 | `1dfb09` | none in the 783 touchers | |
+| `tidy_items` | 256 | | `1c875c`, `1c8816` (`cmp dx, 0x100`) | ported (`top::f1c8700`) |
+| `props`, `prop_refs`, `tracks` | 256, 1024, 100 | `25c198`, `25c1d1`, `25c20a` | none | |
+| `clumps` | 20 | `1c786f` | `269bcb`: `cmp word [esp+0x14], 0x14`, a count of clumps in `269870` (**S**) | lane 16 |
+| `joints`, `firing_sets` | 20, 15 | `1c78a8`, `1c78ea` | none | |
+| `squads`, `squad_groups` | 335, 100 | `200974`, `2009ad` (retail, hooked) | none | |
+| `swarms` | 32 | `28d959` | none (the `and 0x1f` hits are bitmap words) | |
+| `swarm_spawners` | 5 | `28d9aa`, block `0x190` at `28d994` | `28e27f` (loop of 5 in `28e200`), `290272` (`cmp ax, 5` in `290250`), `290ba2` (loop of 5 in `290b90`), `2902b9` (a `0x190`-byte local copy of the block in `2902b0`) | swarms: 23 written functions, no lane |
+| `flocks` | 10 | `1c796e` | none | |
+| `command_scripts` | 40 | `257d28` (retail, hooked) | none | |
+| `cs_records` | 10 | `257d61` (retail, hooked) | `258128`: `min(n, 10)` of a scenario count in `2580c0` (**S**: may be a participant bound, not the array's) | lane 5 |
+| `vocalisations` | 15 | `20b992` | none | |
+| `pair_timers` | 8 | | `1df70b` (`cmp bp, 8`) | ported (`pair_timers::f1df6c0`); `sim_game::timers::MAX_TIMERS` is the guest table's size |
+| player slots | 2 | `1c77f9` (block `0x38`) | ported: `1c7fa0`, `1c7fe0`, `1c8010`, `1c80f0`, `1c8150`, `1c8180`, `1c81c0`, `1c8390`; retail: `1b8e7a` (`1b8d80`), `1bbcf8` (`1bbcc0`), `26692d` and `266b8b` (`266640`) | not in `Limits`: `records::PLAYER_SLOTS` until the retail four are ported |
+| teams | 16 | | `pair_timers::SIDE` (the 16 x 16 matrices) | `rules::Limits` holds the team count |
+
+Not counts (checked): the `0xff` and `-1` bytes among the actor touchers,
+`0x14` stack adjustments, `1b404a` (`rep stosd` of `0x14` words, a clump-sized
+local), `1b87b5` (`100` into a local of `1b85a0`, **S**), `20fc50` (`cmp si,
+0xf`, a kind). The scan finds only functions that load the array's global; a
+count repeated in a function that is handed a pointer is not found.
 
 ### Risks
 

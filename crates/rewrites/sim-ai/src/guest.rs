@@ -515,7 +515,28 @@ impl Ai {
         let mut tables = vec![0u8; FLOCK_TABLE_BYTES];
         m.read_bytes(at::FLOCK_TABLES, &mut tables)?;
         self.flock_tables = tables_from(&tables);
+        self.limits_from_pools();
         Ok(())
+    }
+
+    /// The array counts of [`Ai::limits`] become the pools' capacities: after an import the
+    /// guest's arrays are the store's, whatever counts its allocators made.
+    fn limits_from_pools(&mut self) {
+        let l = &mut self.limits;
+        l.actors = self.actors.capacity();
+        l.props = self.props.capacity();
+        l.prop_refs = self.prop_refs.capacity();
+        l.tracks = self.tracks.capacity();
+        l.clumps = self.clumps.capacity();
+        l.joints = self.joints.capacity();
+        l.firing_sets = self.firing_sets.capacity();
+        l.squads = self.squads.capacity();
+        l.squad_groups = self.squad_groups.capacity();
+        l.swarms = self.swarms.capacity();
+        l.flocks = self.flocks.capacity();
+        l.command_scripts = self.command_scripts.capacity();
+        l.cs_records = self.cs_records.capacity();
+        l.vocalisations = self.vocalisations.capacity();
     }
 
     /// Writes what the Rust side changed into the guest: the dirty slots of each array with its
@@ -642,7 +663,7 @@ impl Ai {
             return Err(RestoreError::SectionVersion { kind: kind::AI, version });
         }
         let mut r = Reader::new(body);
-        let mut ai = Ai::with_squad_capacity(self.squads.capacity());
+        let mut ai = Ai::with_limits(self.limits);
         macro_rules! pool {
             ($($p:ident: $name:expr),*) => {$({
                 let n = r.u32()? as usize;

@@ -65,9 +65,11 @@ pub async fn f1fc7e0(cx: &mut AiCx<'_>, actor: Handle) {
     call(cx, 0x1fc7e0, &[], &[actor.raw()]).await;
 }
 
-/// `200930` (no arguments): the squad arrays' init after `1c7790`'s allocation.
+/// `200930` (no arguments): the squad arrays' init after `1c7790`'s allocation. Hooked: the arrays
+/// it made take the store's limits ([`crate::limits::after_retail_allocation`]).
 pub async fn f200930(cx: &mut AiCx<'_>) {
     call(cx, 0x200930, &[], &[]).await;
+    crate::limits::after_retail_allocation(cx.ai, crate::limits::RetailAllocator::Squads);
 }
 
 /// `200b30` (no arguments): empties the squad arrays.
@@ -142,9 +144,11 @@ pub async fn f210180(cx: &mut AiCx<'_>, object: Handle) {
     call(cx, 0x210180, &[], &[object.raw()]).await;
 }
 
-/// `257d00` (no arguments): the command script arrays' init.
+/// `257d00` (no arguments): the command script arrays' init. Hooked: the arrays it made take the
+/// store's limits ([`crate::limits::after_retail_allocation`]).
 pub async fn f257d00(cx: &mut AiCx<'_>) {
     call(cx, 0x257d00, &[], &[]).await;
+    crate::limits::after_retail_allocation(cx.ai, crate::limits::RetailAllocator::CommandScripts);
 }
 
 /// `258600` (`edi` an actor).

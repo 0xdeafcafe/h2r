@@ -16,6 +16,7 @@ pub mod entry;
 pub mod fx;
 pub mod guest;
 pub mod l2;
+pub mod limits;
 pub mod nav;
 pub mod records;
 pub mod store;
@@ -63,6 +64,7 @@ pub mod squads;
 pub use cx::{AiCx, Game, Objects, Players};
 pub use entry::{Args, Entry, Port, Reg, Ret, RetKind, Sig};
 pub use nav::Nav;
+pub use limits::Limits;
 pub use store::Ai;
 pub use tags::AiTags;
 

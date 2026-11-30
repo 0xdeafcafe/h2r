@@ -38,7 +38,7 @@ fn war_needs_two_distinct_teams_in_range_in_mode_one() {
 #[test]
 fn an_added_pair_is_set_up_and_fired_once() {
     let mut s = State::default();
-    let n = f1df6c0(&mut s, 1, 8, 4, 7, 1, 2, 9, 30);
+    let n = f1df6c0(&mut s, 1, &Limits::RETAIL, 4, 7, 1, 2, 9, 30);
     assert_eq!(n, Some(AiNotice { timer: 0, a: 4, b: 7, value: 0, force: 0 }));
     let t = s.timers[0];
     assert_eq!((t.a, t.b, t.target, t.period, t.ba, t.ab), (4, 7, 9, 30, 1, 2));
@@ -50,26 +50,31 @@ fn an_added_pair_is_set_up_and_fired_once() {
 #[test]
 fn a_pair_that_is_there_is_found_either_way_round_and_reset() {
     let mut s = state(&[timer(1, 2), timer(3, 4)]);
-    f1df6c0(&mut s, 1, 8, 4, 3, 0, 1, 5, 6);
+    f1df6c0(&mut s, 1, &Limits::RETAIL, 4, 3, 0, 1, 5, 6);
     assert_eq!(s.timers.len(), 2);
     assert_eq!((s.timers[1].a, s.timers[1].b), (4, 3), "the pair is rewritten as it was given");
     assert_eq!((s.timers[1].target, s.timers[1].period, s.timers[1].repeats, s.timers[1].left), (5, 6, 0, 0));
     assert_eq!(s.timers[0], timer(1, 2));
 }
 
+/// Retail's limits with a table of `n` timers.
+fn timers(n: usize) -> Limits {
+    Limits { pair_timers: n, ..Limits::RETAIL }
+}
+
 #[test]
 fn the_table_limit_is_a_value() {
     let mut s = state(&[timer(1, 2), timer(3, 4)]);
-    assert_eq!(f1df6c0(&mut s, 1, 2, 5, 6, 0, 0, 0, 0), None);
+    assert_eq!(f1df6c0(&mut s, 1, &timers(2), 5, 6, 0, 0, 0, 0), None);
     assert_eq!(s.timers.len(), 2, "full at 2");
-    assert!(f1df6c0(&mut s, 1, 3, 5, 6, 0, 0, 0, 0).is_some());
+    assert!(f1df6c0(&mut s, 1, &timers(3), 5, 6, 0, 0, 0, 0).is_some());
     assert_eq!(s.timers.len(), 3);
 }
 
 #[test]
 fn a_pair_is_not_added_outside_mode_one() {
     let mut s = State::default();
-    assert_eq!(f1df6c0(&mut s, 2, 8, 1, 2, 0, 0, 0, 0), None);
+    assert_eq!(f1df6c0(&mut s, 2, &Limits::RETAIL, 1, 2, 0, 0, 0, 0), None);
     assert!(s.timers.is_empty());
 }
 
