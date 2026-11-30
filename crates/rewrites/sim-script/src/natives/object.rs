@@ -60,6 +60,12 @@ pub trait ObjectHost {
     /// `0x000b9dd0`: the object's world position (the float bits), from
     /// its unchecked body.
     fn object_position(&mut self, object: u32) -> HostResult<[u32; 3]>;
+    /// The object iterator's next (`0x000baeb0`, no required flags): the
+    /// first live object at or after pool index `cursor` whose type bit is
+    /// in `types`, with the cursor to resume from; none at the pool's end.
+    fn object_next(&mut self, types: u32, cursor: u16) -> HostResult<Option<(u32, u16)>>;
+    /// `0x000b8540`: delete the object (and, as it does, its children).
+    fn delete_object(&mut self, object: u32) -> HostResult<()>;
     /// The `width` bytes at body offset `at` of the object `object`
     /// names, zero-extended; none when a checked access finds no object.
     fn body_read(&mut self, object: u32, access: Access, at: u32, width: Width) -> HostResult<Option<u32>>;

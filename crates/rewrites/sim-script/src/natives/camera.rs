@@ -27,6 +27,12 @@ pub trait CameraHost {
     fn has_camera_settings(&mut self) -> HostResult<bool>;
     /// The far clip distance (settings `+0x194`), bits.
     fn set_far_clip(&mut self, bits: u32) -> HostResult<()>;
+    /// Reset the camera settings (`[0x005093e0]`, nothing without it): its
+    /// `0x3fc` bytes zeroed, then 1.0 at `+0x180`, `+0x184`, `+0x188`,
+    /// `+0x18c` and `+0x3f8`, and 0.0 at `+0x190`.
+    fn reset_camera_settings(&mut self) -> HostResult<()>;
+    /// The camera clock block's words `+4`..`+0x14` (`[0x00510c6c]`) zeroed.
+    fn clear_camera_clock_words(&mut self) -> HostResult<()>;
     /// The bloom override's enable byte (`[[0x005093e4]]`).
     fn set_bloom_override(&mut self, enabled: u8) -> HostResult<()>;
 }

@@ -52,6 +52,8 @@ const TEXTURE_CAMERA: u32 = 0x004b_9970;
 const TEXTURE_CAMERA_BYTES: usize = 0x30;
 const TEXTURE_CAMERA_ENABLE: u32 = 0x0050_93fc;
 const CAMERA_SETTINGS: u32 = 0x0050_93e0;
+/// The render state record pointer (`[0x0050934c]`).
+const RENDER_STATE: u32 = 0x0050_934c;
 const BLOOM_OVERRIDE: u32 = 0x0050_93e4;
 
 /// The effect blocks: the fade and player effect block pointer, the
@@ -262,6 +264,10 @@ impl GameHost for GuestHost<'_> {
             (0..5).try_for_each(|i| m.set_u32(block.wrapping_add(i * 4), 0))
         })
     }
+    /// Game globals `+0xc`.
+    fn game_state_byte(&mut self) -> HostResult<u8> {
+        self.at(|m| m.u8(record(m, GAME_GLOBALS, 0xc)?))
+    }
     fn set_scene_byte(&mut self, at: u32, value: u8) -> HostResult<()> {
         self.at(|m| m.set_u8(record(m, SCENE, at)?, value))
     }
@@ -360,6 +366,36 @@ impl ObjectHost for GuestHost<'_> {
             }
             Ok(list)
         })
+    }
+    /// `0x000baeb0` over the object pool: records of 12 bytes from the
+    /// data (`+0x44`) up to the high-water word (`+0x38`); a record matches
+    /// with a nonzero salt (`+0`) and its type bit (`+3`) in `types`. The
+    /// handle is the salt over the index.
+    fn object_next(&mut self, types: u32, cursor: u16) -> HostResult<Option<(u32, u16)>> {
+        self.at(|m| {
+            let array = m.u32(OBJECTS)?;
+            let bound = m.i32(array.wrapping_add(0x38))?;
+            let data = m.u32(array.wrapping_add(0x44))?;
+            let mut index = i32::from(cursor as i16);
+            while index < bound {
+                let at = data.wrapping_add((index as u32).wrapping_mul(12));
+                let salt = m.u16(at)?;
+                let next = (index + 1) as u16;
+                if salt != 0 && types & (1u32 << (m.u8(at.wrapping_add(3))? & 31)) != 0 {
+                    return Ok(Some(((u32::from(salt) << 16) | index as u32, next)));
+                }
+                index += 1;
+            }
+            Ok(None)
+        })
+    }
+    /// The delete (`0x000b8540`) runs as the object system's resumable
+    /// callout, not as a call a body can make: a named gap until
+    /// `sim-objects` owns it (docs/engine/hs_vm.md, "Builtins in Rust").
+    fn delete_object(&mut self, object: u32) -> HostResult<()> {
+        panic!(
+            "hs builtin gap: object delete (0x000b8540, object {object:#010x}) has no Rust owner; port it in sim-objects"
+        )
     }
     fn body_read(&mut self, object: u32, access: Access, at: u32, width: Width) -> HostResult<Option<u32>> {
         self.at(|m| {
@@ -527,6 +563,25 @@ impl CameraHost for GuestHost<'_> {
             m.set_u8(TEXTURE_CAMERA_ENABLE, 0)
         })
     }
+    fn reset_camera_settings(&mut self) -> HostResult<()> {
+        self.at(|m| {
+            let settings = m.u32(CAMERA_SETTINGS)?;
+            if settings == 0 {
+                return Ok(());
+            }
+            m.write(settings, &[0; 0x3fc])?;
+            for at in [0x180, 0x184, 0x188, 0x18c, 0x3f8] {
+                m.set_u32(settings.wrapping_add(at), 0x3f80_0000)?;
+            }
+            m.set_u32(settings.wrapping_add(0x190), 0)
+        })
+    }
+    fn clear_camera_clock_words(&mut self) -> HostResult<()> {
+        self.at(|m| {
+            let block = m.u32(CAMERA_CLOCK)?;
+            (1..5).try_for_each(|i| m.set_u32(block.wrapping_add(i * 4), 0))
+        })
+    }
     fn has_camera_settings(&mut self) -> HostResult<bool> {
         self.at(|m| Ok(m.u32(CAMERA_SETTINGS)? != 0))
     }
@@ -551,6 +606,15 @@ impl CinematicHost for GuestHost<'_> {
     }
     fn start_outro(&mut self) -> HostResult<()> {
         self.at(|m| m.set_u8(record(m, CINEMATIC, 0x22)?, 1))
+    }
+    fn set_in_cinematic(&mut self, on: bool) -> HostResult<()> {
+        self.at(|m| m.set_u8(record(m, CINEMATIC, 5)?, u8::from(on)))
+    }
+    fn set_game_cinematic(&mut self, on: bool) -> HostResult<()> {
+        self.at(|m| m.set_u8(record(m, GAME_GLOBALS, 0x11f8)?, u8::from(on)))
+    }
+    fn set_render_cinematic(&mut self, on: bool) -> HostResult<()> {
+        self.at(|m| m.set_u8(m.u32(RENDER_STATE)?, u8::from(on)))
     }
 }
 
