@@ -336,7 +336,7 @@ films and goldens get re-recorded per build.
    |---|---|---|
    | capture | the machine's RAM and mappings at each Rust tick's entry (before the sim's rows) and exit (after the frame's services), as page deltas; the input and everything else between ticks is the next entry's delta | `sim.parity.capture` ([agent API](../runtime/agent-api-sim.md#simparity-traces-for-the-parity-harness)), `scripts/sim-parity-capture.sh SCENARIO` |
    | run | for each tick, the lifted `GAME_TICK` on the IR interpreter from the entry state, every callee lifted, `fs` at the trace's KPCR | `run_lifted` |
-   | compare | every mapped byte of physical RAM against the Rust tick's exit, less the dead stack (the current thread's stack limit up to the entry `esp`) | `compare` |
+   | compare | every mapped byte of physical RAM against the Rust tick's exit, less the dead stack (the current thread's stack limit up to the entry `esp`) and the declared dead scratch: retail scratch the Rust ports leave unwritten, each range with its no-reader-before-the-next-writer evidence (the anim stream family's `0x504410..0x5044c4`, [anim-sampling.md](anim-sampling.md#writes)) | `compare`, `DEAD_SCRATCH` |
    | report | the first tick and lowest address that differ, the owner (a named global, a datum array and slot from the globals, the game-state arena, an image section, else the mapping), the lifted row that last wrote it, whether the Rust tick wrote it, and the owners of the rest | `scripts/sim-parity.sh` prints one row per map and scenario |
 
    The oracle never runs in the game. It follows the driver's two declared

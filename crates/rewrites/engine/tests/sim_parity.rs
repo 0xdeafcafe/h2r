@@ -6,7 +6,8 @@
 //! tick. For each tick the lifted original runs on the IR interpreter from
 //! the entry state, every callee lifted, through the trace's mappings onto
 //! a copy of physical RAM. What it leaves is compared with what the Rust
-//! tick left, byte for byte, over every mapped page but the dead stack.
+//! tick left, byte for byte, over every mapped page but the dead stack
+//! and the declared dead scratch ([`DEAD_SCRATCH`]).
 //! The first difference is reported with the tick, the address, the region
 //! that owns it and the lifted row that last wrote it.
 //!
@@ -48,6 +49,29 @@ const MXCSR: u32 = 0x1f80;
 /// The x87 control word the game thread holds (53-bit precision); the
 /// tick sets its own through `_controlfp` first.
 const X87_CONTROL: u16 = 0x027f;
+
+/// Guest scratch the retail tick writes and nothing reads before its next
+/// writer, which the Rust ports leave unwritten. Compared like the dead
+/// stack: not at all. Each range names its evidence.
+///
+/// The animation stream family (`0x2798a0`, its decoders `0x279860` ->
+/// `0x27a3c0`.. and codecs `0x28c090`..`0x28d840`, `0x2c4d60`..`0x2c4de0`,
+/// and the single-value decode `0x1c73a0`): docs/engine/anim-sampling.md,
+/// "Writes". `0x2798a0` writes every context field from `0x504450` to
+/// `0x5044b0` before it reads one (its one branch before the writes,
+/// `0x2798b9`, returns); the decoders write `0x5044b4..0x5044c4` on entry
+/// and the codecs' output at `[0x5044c0]` (`0x504410..0x504450`) before
+/// reading it; `0x1c73a0` writes `0x504464/68/6c/80` and `0x5044b8/c0`,
+/// all its five codecs (`[0x47fb28 + 0x28k]`: `0x28c4e0`, `0x2c4da0`,
+/// `0x28c750`, `0x28cf40`, `0x28d6f0`) read (`h2 graph touches`). The
+/// decoders are reached only from `0x2798a0` and the codec table only from
+/// `0x1c73a0`; no function outside the family reads the ranges.
+const DEAD_SCRATCH: &[(Range<u32>, &str)] = &[(0x0050_4410..0x0050_44c4, "anim stream context and codec output")];
+
+/// The [`DEAD_SCRATCH`] ranges.
+fn dead_scratch() -> Vec<Range<u32>> {
+    DEAD_SCRATCH.iter().map(|(r, _)| r.clone()).collect()
+}
 
 /// The rows the lifted tick runs, by id: 0 is no writer, 1 the body.
 struct Rows {
@@ -402,8 +426,17 @@ enum Outcome {
 }
 
 /// Every mapped virtual address whose physical byte differs between the
-/// lifted run and the Rust tick's exit, the dead stack left out.
-fn compare(m: &Machine, entry: &[u8], tick: &Tick, dead: &Range<u32>, rows: &Rows, regions: &[Region]) -> Option<Divergence> {
+/// lifted run and the Rust tick's exit, the dead stack and the dead
+/// scratch (`scratch`, virtual ranges) left out.
+fn compare(
+    m: &Machine,
+    entry: &[u8],
+    tick: &Tick,
+    dead: &Range<u32>,
+    scratch: &[Range<u32>],
+    rows: &Rows,
+    regions: &[Region],
+) -> Option<Divergence> {
     // Physical pages the dead stack covers.
     let mut dead_phys = BTreeSet::new();
     let mut a = dead.start & !(PAGE as u32 - 1);
@@ -435,7 +468,7 @@ fn compare(m: &Machine, entry: &[u8], tick: &Tick, dead: &Range<u32>, rows: &Row
         for i in 0..PAGE {
             let phys = at + i;
             if rust[i] != got[i] && !in_dead(phys) {
-                if let Some(v) = virt_of(m.maps, phys as u32) {
+                if let Some(v) = virt_of(m.maps, phys as u32).filter(|v| !scratch.iter().any(|r| r.contains(v))) {
                     bytes += 1;
                     diffs.push((v, phys));
                 }
@@ -507,6 +540,7 @@ fn check_tick(
     entry: &[u8],
     start: u32,
     dead: Option<Range<u32>>,
+    scratch: &[Range<u32>],
     limit: u64,
 ) -> Outcome {
     let mut m = Machine::new(entry, &tick.mappings);
@@ -521,7 +555,7 @@ fn check_tick(
     if let Err(Stopped(why)) = run_lifted(code, &mut m, rows, setup, tick.regs, start, limit) {
         return Outcome::Oracle(why);
     }
-    match compare(&m, entry, tick, &dead, rows, &regions) {
+    match compare(&m, entry, tick, &dead, scratch, rows, &regions) {
         None => Outcome::Same,
         Some(d) => Outcome::Differs(d),
     }
@@ -547,6 +581,7 @@ fn check_trace(
     let ticks = k.map_or(trace.ticks.len(), |k| k.min(trace.ticks.len()));
     let mut report = Report { ticks, run: 0, first: None, differing: 0 };
     let mut setup: Option<Setup> = None;
+    let scratch = dead_scratch();
     trace.replay(|n, tick, entry| {
         if n >= ticks {
             return false;
@@ -566,7 +601,7 @@ fn check_trace(
         let out = if setup.fs_base == 0 {
             Outcome::Oracle("no KPCR in the trace's memory".into())
         } else {
-            check_tick(&mut *code, &mut *rows, setup, xbe, tick, entry, start, None, limit)
+            check_tick(&mut *code, &mut *rows, setup, xbe, tick, entry, start, None, &scratch, limit)
         };
         report.run += 1;
         let stop = matches!(out, Outcome::Oracle(_));
@@ -690,13 +725,18 @@ fn one_tick(rust: u32) -> Trace {
 }
 
 fn run_one(rust: u32) -> Outcome {
+    run_one_with(rust, &[])
+}
+
+/// [`run_one`] with `scratch` declared dead.
+fn run_one_with(rust: u32, scratch: &[Range<u32>]) -> Outcome {
     let trace = one_tick(rust);
     let mut code = assembled();
     let mut rows = Rows::new();
     let setup = Setup { fs_base: 0, imports: HashMap::new() };
     let mut out = None;
     trace.replay(|_, tick, entry| {
-        out = Some(check_tick(&mut code, &mut rows, &setup, None, tick, entry, BASE, Some(ESP - 0x1000..ESP), 1000));
+        out = Some(check_tick(&mut code, &mut rows, &setup, None, tick, entry, BASE, Some(ESP - 0x1000..ESP), scratch, 1000));
         false
     });
     out.expect("one tick")
@@ -736,12 +776,41 @@ fn the_dead_stack_is_not_compared_and_a_missing_callee_stops_the_oracle() {
     imports.insert(0x9000, 49);
     let setup = Setup { fs_base: 0, imports };
     trace.replay(|_, tick, entry| {
-        let out = check_tick(&mut asm, &mut rows, &setup, None, tick, entry, BASE, Some(ESP - 0x1000..ESP), 1000);
+        let out = check_tick(&mut asm, &mut rows, &setup, None, tick, entry, BASE, Some(ESP - 0x1000..ESP), &[], 1000);
         let Outcome::Oracle(why) = out else { panic!("{out:?}") };
         assert!(why.contains("kernel import ordinal 49"), "{why}");
         assert!(why.contains("call 0x00009000"), "{why}");
         false
     });
+}
+
+/// A word the lifted tick writes in declared scratch is not compared; a
+/// byte outside it still is.
+#[test]
+fn dead_scratch_is_not_compared() {
+    // The lifted phase stores 1; the Rust tick 0x02020202: four bytes differ.
+    let rust = 0x0202_0202;
+    let Outcome::Differs(d) = run_one_with(rust, &[]) else { panic!("no scratch: the word differs") };
+    assert_eq!(d.bytes, 4);
+    let out = run_one_with(rust, &[STORE..STORE + 4]);
+    assert!(matches!(out, Outcome::Same), "{out:?}");
+    let Outcome::Differs(d) = run_one_with(rust, &[STORE + 1..STORE + 4]) else { panic!("the first byte is still compared") };
+    assert_eq!((d.addr, d.bytes), (STORE, 1));
+}
+
+/// The declared scratch ranges are disjoint, each with its reason, and
+/// clear of the arena pointer and the seed pointer the oracle reads.
+#[test]
+fn the_dead_scratch_table_holds_together() {
+    for (i, (a, _)) in DEAD_SCRATCH.iter().enumerate() {
+        for (b, _) in &DEAD_SCRATCH[i + 1..] {
+            assert!(a.end <= b.start || b.end <= a.start, "{a:?} overlaps {b:?}");
+        }
+    }
+    for (r, why) in DEAD_SCRATCH {
+        assert!(r.start < r.end && !why.is_empty(), "{r:?}");
+        assert!(!r.contains(&ARENA_POINTER) && !r.contains(&guest_layout::global::RANDOM_SEEDS.base), "{why}");
+    }
 }
 
 #[test]
