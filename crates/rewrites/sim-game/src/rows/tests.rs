@@ -24,7 +24,7 @@ fn tick(dt: f32) -> Tick {
 }
 
 fn fires_next_tick(a: i16, b: i16) -> Timer {
-    Timer { a, b, period: 7, value: 1, fired: 0, repeats: 1, left: 1 }
+    Timer { a, b, period: 7, value: 1, fired: 0, repeats: 1, left: 1, ..Timer::default() }
 }
 
 #[test]

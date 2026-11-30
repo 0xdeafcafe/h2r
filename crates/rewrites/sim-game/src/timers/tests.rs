@@ -10,6 +10,7 @@ fn t(left: i16, repeats: u16, period: u16, a: i16, b: i16, value: u8) -> Timer {
         fired: 0,
         repeats,
         left: left as u16,
+        ..Timer::default()
     }
 }
 

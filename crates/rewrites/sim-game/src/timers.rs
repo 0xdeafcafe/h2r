@@ -23,8 +23,15 @@ pub struct Timer {
     pub a: i16,
     /// The pair's second side (`+2`), signed.
     pub b: i16,
+    /// The repeat count the pair is raised to (`+4`), signed: none (-1) never raises it
+    /// (`0x1df820`).
+    pub target: i16,
     /// Ticks per repeat (`+6`).
     pub period: u16,
+    /// Set: the pair listed as (`b`, `a`) takes `0x1df820`'s raise (`+8`).
+    pub ba: u8,
+    /// Set: the pair listed as (`a`, `b`) takes `0x1df820`'s raise (`+9`).
+    pub ab: u8,
     /// The pair's value (`+0xa`).
     pub value: u8,
     /// The pair has fired (`+0xb`).
@@ -33,6 +40,8 @@ pub struct Timer {
     pub repeats: u16,
     /// Ticks left in this repeat (`+0xe`), signed: at or under 0 it is stopped.
     pub left: u16,
+    /// The game tick of the last raise (`+0x10`).
+    pub stamp: u32,
 }
 
 /// The AI's notice of a fired pair: the pair's raw words.
@@ -128,21 +137,29 @@ impl Record for Timer {
     fn write(&self, w: &mut Writer) {
         w.u16(self.a as u16);
         w.u16(self.b as u16);
+        w.u16(self.target as u16);
         w.u16(self.period);
+        w.u8(self.ba);
+        w.u8(self.ab);
         w.u8(self.value);
         w.u8(self.fired);
         w.u16(self.repeats);
         w.u16(self.left);
+        w.u32(self.stamp);
     }
     fn read(r: &mut Reader<'_>) -> Result<Self, RestoreError> {
         Ok(Self {
             a: r.u16()? as i16,
             b: r.u16()? as i16,
+            target: r.u16()? as i16,
             period: r.u16()?,
+            ba: r.u8()?,
+            ab: r.u8()?,
             value: r.u8()?,
             fired: r.u8()?,
             repeats: r.u16()?,
             left: r.u16()?,
+            stamp: r.u32()?,
         })
     }
 }

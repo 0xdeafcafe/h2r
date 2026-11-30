@@ -7,5 +7,7 @@ guest_layout::record! {
         o2 @ 0x2: u8,
         /// `272a00`: the scenario squad's index, -1 for none.
         scenario_squad @ 0x2a: i16,
+        /// The team byte `1e0160` and `1e02f0` give a squad that has none from its first actor.
+        o76 @ 0x76: u8,
     }
 }

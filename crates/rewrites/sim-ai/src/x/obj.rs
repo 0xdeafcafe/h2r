@@ -115,3 +115,48 @@ pub async fn fba1d0(cx: &mut AiCx<'_>, object: impl Word) -> [f32; 3] {
     call_mem(cx, 0xba1d0, &[(Reg::Eax, object.word())], &[0], &mut mem).await;
     mem[0].expect("the block comes back").to_floats::<3>()
 }
+
+/// The words of an object placement block: `b7930` fills it, the AI sets fields and `b7b40` makes the object of it.
+pub const PLACEMENT_WORDS: usize = 48;
+
+/// `b7930` (`esi` a pointer to the placement block, written; stack 0 a definition tag, stack 1 an owner, stack 2 a flag,
+/// `ret 0xc`): begins the placement of an object of the definition.
+pub async fn fb7930(cx: &mut AiCx<'_>, definition: u32, owner: u32, flag: u32) -> [u32; PLACEMENT_WORDS] {
+    let mut mem = [Some(Mem::new(Slot::Reg(Reg::Esi), &[0; PLACEMENT_WORDS])), None];
+    call_mem(cx, 0xb7930, &[], &[definition, owner, flag], &mut mem).await;
+    let mut out = [0u32; PLACEMENT_WORDS];
+    out.copy_from_slice(&mem[0].expect("the block comes back").words[..PLACEMENT_WORDS]);
+    out
+}
+
+/// `b7b40` (stack 0 a pointer to the placement block): makes the object the placement describes; its handle, none
+/// when it cannot be made.
+pub async fn fb7b40(cx: &mut AiCx<'_>, placement: &mut [u32; PLACEMENT_WORDS]) -> u32 {
+    let mut mem = [Some(Mem::new(Slot::Stack(0), &*placement)), None];
+    let ret = call_mem(cx, 0xb7b40, &[], &[0], &mut mem).await;
+    placement.copy_from_slice(&mem[0].expect("the block comes back").words[..PLACEMENT_WORDS]);
+    ret.eax
+}
+
+/// `a7b30` (`edi` an object): the creation scope's close after a placement; `1e0850` hands it the unit it made,
+/// or none.
+pub async fn fa7b30(cx: &mut AiCx<'_>, object: u32) {
+    call(cx, 0xa7b30, &[(Reg::Edi, object)], &[]).await;
+}
+
+/// `b9c60` (`eax` a unit, stack 0 a flag): sets the unit's hold flag.
+pub async fn fb9c60(cx: &mut AiCx<'_>, unit: u32, flag: u32) {
+    call(cx, 0xb9c60, &[(Reg::Eax, unit)], &[flag]).await;
+}
+
+/// `11dfb0` (`eax` a pointer to three angles, `edx` a pointer to three floats, written, `ecx` a pointer to three
+/// floats, written): the forward (`edx`) and up (`ecx`) vectors of the angles.
+pub async fn f11dfb0(cx: &mut AiCx<'_>, angles: [f32; 3]) -> ([f32; 3], [f32; 3]) {
+    let mut mem = [
+        Some(Mem::floats(Slot::Reg(Reg::Eax), &angles)),
+        Some(Mem::new(Slot::Reg(Reg::Edx), &[0; 3])),
+        Some(Mem::new(Slot::Reg(Reg::Ecx), &[0; 3])),
+    ];
+    call_mem(cx, 0x11dfb0, &[], &[], &mut mem).await;
+    (mem[1].expect("the block comes back").to_floats::<3>(), mem[2].expect("the block comes back").to_floats::<3>())
+}

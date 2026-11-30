@@ -77,6 +77,8 @@ guest_layout::record! {
         joint_refs @ 0x194: [u8; 0x30],
         /// A byte `25bcb0` and `25bcf0` clear.
         o223 @ 0x223: u8,
+        /// Set by `1e0850` when the unit's held weapon has a word at `+0x2f4` other than none.
+        o22a @ 0x22a: u8,
         o225 @ 0x225: u8,
         /// The actor's position (`1ca2d0`).
         o238 @ 0x238: [f32; 3],
@@ -197,7 +199,192 @@ guest_layout::record! {
     }
 }
 
+/// What `1dfb90` takes from the world to set a new actor up.
+#[derive(Clone, Copy, Debug)]
+pub struct SpawnInit {
+    /// The character tag.
+    pub character: u32,
+    /// The first dword of the character's block at `+0x34` (`1e4990`): bit 0 is the mounted flag, bit 1 another.
+    pub flags: u32,
+    /// The word at `+4` of that element.
+    pub word4: i16,
+    /// The game tick (`[[0x510c54]+8]`).
+    pub time: u32,
+    /// `[0x4686c4]`.
+    pub word_4686c4: i16,
+    /// `[0x470fa0]`.
+    pub word_470fa0: u32,
+}
+
 impl Actor {
+    fn put8(&mut self, at: usize, v: u8) {
+        self.bytes[at] = v;
+    }
+
+    fn put16(&mut self, at: usize, v: u16) {
+        self.bytes[at..at + 2].copy_from_slice(&v.to_le_bytes());
+    }
+
+    fn put32(&mut self, at: usize, v: u32) {
+        self.bytes[at..at + 4].copy_from_slice(&v.to_le_bytes());
+    }
+
+    fn put_vec(&mut self, at: usize, v: [f32; 3]) {
+        for (i, f) in v.iter().enumerate() {
+            self.put32(at + 4 * i, f.to_bits());
+        }
+    }
+
+    /// The stores of `1dfb90` from the actor's character to the call of `1a80e0`, in the order retail makes them.
+    pub fn spawn_init_before_behaviour(&mut self, w: SpawnInit) {
+        const NONE: u32 = u32::MAX;
+        self.put32(0x54, w.character);
+        self.put8(0x7, (w.flags & 1) as u8);
+        self.put16(0x4, w.word4 as u16);
+        for at in [0x18, 0x1c, 0x30, 0x28, 0x34] {
+            self.put32(at, NONE);
+        }
+        self.put16(0x2c, 0xffff);
+        self.put8(0x8, 1);
+        self.put32(0x10, NONE);
+        self.put32(0x14, NONE);
+        for at in [0xa, 0x3c, 0x9, 0xc] {
+            self.put8(at, 0);
+        }
+        self.put32(0x4c, w.time);
+        self.put16(0x42, 0);
+        self.put16(0x46, 0);
+        self.put32(0x58, NONE);
+        for at in (0x5c..=0x78).step_by(4) {
+            self.put32(at, NONE);
+        }
+        self.put16(0x3e, w.word_4686c4 as u16);
+        self.put32(0x7c, NONE);
+        self.put32(0x32c, NONE);
+        self.put32(0x418, w.word_470fa0);
+        self.put8(0x3f2, 0);
+        self.put32(0x3f4, NONE);
+        self.put32(0x3f8, NONE);
+        self.put16(0x3fc, 0xffff);
+        self.put16(0x3fe, 3);
+        for k in 0..4 {
+            self.put32(0x402 + 6 * k, w.word_470fa0);
+        }
+        self.put16(0x84, 3);
+        self.put16(0x86, 1);
+        self.put32(0x88, 0);
+        self.put8(0x220, 0);
+        self.put8(0x221, 0);
+        self.put8(0x229, (w.flags >> 1 & 1) as u8);
+        for at in [0x227, 0x228, 0x222, 0x22a, 0x223, 0x225, 0x226, 0x224] {
+            self.put8(at, 0);
+        }
+        self.bytes[STACK..STACK + 4 * LAYER].fill(0);
+        for k in 0..4 {
+            self.put16(STACK + LAYER * k, 0xffff);
+            self.put32(STACK + 8 + LAYER * k, NONE);
+        }
+        self.put16(0x190, 0xffff);
+    }
+
+    /// The stores of `1dfb90` after the call of `1a80e0`. `rate` is the game time's ticks per second and `forward`
+    /// and `zero` the vectors at `[0x4687a8]` and `[0x468788]`.
+    pub fn spawn_init_after_behaviour(&mut self, rate: i16, forward: [f32; 3], zero: [f32; 3]) {
+        const NONE: u32 = u32::MAX;
+        for at in (0x1e8..=0x21c).step_by(4) {
+            self.put32(at, NONE);
+        }
+        for k in 0..3 {
+            self.put16(0x1c4 + 12 * k, 0xffff);
+        }
+        for k in 0..4 {
+            self.put16(0x194 + 12 * k, 0xffff);
+        }
+        for at in [0x858, 0x85c, 0x28c, 0x26c, 0x274] {
+            self.put32(at, NONE);
+        }
+        for at in [0x2e0, 0x266, 0x268, 0x267] {
+            self.put8(at, 0);
+        }
+        self.put16(0x270, 0);
+        self.bytes[0x3d4..0x3f0].fill(0);
+        self.put32(0x3e8, NONE);
+        self.put8(0x3e4, 0);
+        self.put8(0x50c, 0);
+        self.put32(0x5ac, NONE);
+        self.put16(0x5b0, 0xffff);
+        self.put16(0x5b4, 0);
+        self.put16(0x5b6, 0);
+        self.put16(0x4ac, 0);
+        self.put16(0x504, 0);
+        self.put16(0x6fe, 1);
+        self.put8(0x714, 1);
+        self.put8(0x5d0, 0);
+        self.put8(0x5d1, 0);
+        self.put32(0x634, NONE);
+        self.put16(0x6fc, 0);
+        self.put16(0x700, 0);
+        self.put32(0x718, NONE);
+        self.put32(0x71c, 0.0f32.to_bits());
+        for at in [0x720, 0x702, 0x704, 0x706] {
+            self.put16(at, 0);
+        }
+        self.put32(0x734, 0);
+        self.put32(0x724, NONE);
+        self.put16(0x7c4, 0);
+        self.put32(0x7c8, NONE);
+        self.put32(0x7e0, NONE);
+        self.put8(0x7cc, 0);
+        self.put32(0x7ac, 0.0f32.to_bits());
+        self.put32(0x710, 1.0f32.to_bits());
+        self.put8(0x6d0, 0);
+        self.put16(0x686, 0);
+        self.put8(0x6c0, 0);
+        self.put32(0x6c4, NONE);
+        self.put_vec(0x6e0, forward);
+        self.put_vec(0x6d4, forward);
+        self.put_vec(0x6ec, forward);
+        self.put8(0x6f8, 1);
+        self.put16(0x6fa, 0);
+        self.put8(0x605, 0);
+        self.put16(0x61e, 0);
+        self.put32(0x6c8, 0);
+        self.put8(0x6cc, 0);
+        self.bytes[0x654..0x67c].fill(0);
+        self.put8(0x5d8, 0);
+        self.put16(0x5da, 0);
+        self.put_vec(0x5dc, zero);
+        self.put32(0x7f8, NONE);
+        self.put16(0x5e8, 0);
+        self.put8(0x604, 0);
+        self.put32(0x338, NONE);
+        self.put32(0x33c, 0);
+        self.put8(0x340, 0);
+        for at in [0x350, 0x344, 0x348] {
+            self.put32(at, NONE);
+        }
+        self.put8(0x354, 0);
+        self.put32(0x2e8, NONE);
+        self.put16(0x2ec, 0xffff);
+        self.put16(0x2ee, 0xffff);
+        self.put8(0x2f0, 0);
+        self.put16(0x2f4, (rate as u16).wrapping_mul(10));
+        self.put16(0x2f2, 0xffff);
+        self.put32(0x2f8, 0);
+        self.put32(0x2fc, NONE);
+        self.put32(0x300, NONE);
+        self.put16(0x304, 0);
+        self.put16(0x306, 0);
+        self.put32(0x308, NONE);
+        self.put8(0x30c, 0);
+        self.put16(0x30e, 0);
+        self.put16(0x310, 0xffff);
+        self.put32(0x318, 0.0f32.to_bits());
+        self.put16(0x31c, 0xffff);
+        self.put16(0x31e, 0);
+        self.put16(0x320, 0);
+    }
+
     /// The behaviour index of layer `i` (its first word).
     pub fn layer_behaviour(&self, i: i16) -> i16 {
         let at = STACK + LAYER * i as usize;
