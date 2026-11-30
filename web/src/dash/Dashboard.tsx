@@ -632,7 +632,9 @@ export default function Dashboard() {
   function back() {
     (document.activeElement as HTMLElement | null)?.blur();
     const s = section();
-    if (screen() === "menu") return;
+    // Back on the main menu: out of the TV, the camera pulling back to the
+    // couch, as the menu's escape item does.
+    if (screen() === "menu") { throughTheTv(navigate, ROOMS[0]); return; }
     if (screen() === "games") { gamesAct("back"); return; }
     if (screen() === "accounts") { accountsAct("back"); return; }
     if (screen() === "recovery" && recovery.confirming()) recovery.cancelReset();
