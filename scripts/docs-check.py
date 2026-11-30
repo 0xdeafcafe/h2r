@@ -12,6 +12,8 @@ Checks:
   names   H2_* variables and impl.* switches a doc names exist in the code
   switches  every H2_* variable the code reads has a row in
           docs/runtime/switches.md (a `H2_FOO_*` row covers the family)
+  tree    docs/<group>/<crate>/ names crates/<group>/<crate> (or a family:
+          tools/h1, live/web); folders below a crate folder are free (always fails)
   paths   backticked crates/, platform/, scripts/, deploy/ and web/ paths exist
   style   headings that record history instead of the design
   voice   an em dash, a banned word, an American spelling, connective filler
@@ -60,6 +62,37 @@ def git_lines(*args):
         ["git", "-C", ROOT, *args], text=True, capture_output=True
     ).stdout
     return [line for line in out.split("\n") if line]
+
+
+# docs/<group>/<crate>/...: a folder under a crate group's docs names a crate.
+# These folders hold a family of crates, or code outside crates/.
+TREE_FAMILIES = {"tools/h1", "live/web"}
+# Group-level folders that are not crates.
+TREE_FOLDERS = {"notes"}
+
+
+def tree_problem(path):
+    """Why docs path `path` breaks the docs/<group>/<crate>/ layout, or None."""
+    parts = path.split("/")
+    if len(parts) < 4 or parts[0] != "docs":
+        return None
+    group, crate = parts[1], parts[2]
+    if not os.path.isdir(os.path.join(ROOT, "crates", group)):
+        return None  # not a crate group: dev/, meta/, reviews/, retail/, images/
+    if crate in TREE_FOLDERS or f"{group}/{crate}" in TREE_FAMILIES:
+        return None
+    if os.path.isdir(os.path.join(ROOT, "crates", group, crate)):
+        return None
+    return f"docs/{group}/{crate}/ is not crates/{group}/{crate} (or a listed family)"
+
+
+def check_tree(all_docs):
+    found = []
+    for path in all_docs:
+        why = tree_problem(path)
+        if why:
+            found.append(f"{path}: {why}")
+    return found
 
 
 def is_record(path):
@@ -319,7 +352,7 @@ def check_code_refs():
     hits = git_lines(
         "grep", "-nE", r"docs/[A-Za-z0-9_/.-]+\.md", "--",
         "crates", "platform", "scripts", "web", "deploy", "justfile", ":!*.md",
-        ":!scripts/docs-check.py",
+        ":!scripts/docs-check.py", ":!scripts/docs-move.py", ":!scripts/docs-pathmap.tsv",
     )
     for hit in hits:
         src, number, text = hit.split(":", 2)
@@ -502,6 +535,7 @@ def main(argv):
     checks = [
         ("links", check_links(files), True),
         ("index", check_index(all_docs), True),
+        ("tree", check_tree(all_docs), True),
         ("code", missing, True),
         ("code-sections", sections, False),
         ("names", check_names(files), False),
