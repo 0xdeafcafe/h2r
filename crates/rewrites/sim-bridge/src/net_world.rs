@@ -21,6 +21,15 @@
 //! ([`NetWorld::set_definitions`]); a capture that needs one without it
 //! panics by name.
 //!
+//! Every entity type retail registers has a writer: types 9, 10, 12, 13 and
+//! 14 from their object types (above); generic (11), turret (15) and device
+//! (16) from an object the caller gives the type with [`NetWorld::attach`]
+//! (a device's fractions through [`NetWorld::set_device`]); and the engine
+//! globals (0 to 5), game-engine player (6), statborg (7) and breakable
+//! group (8) from a [`Record`] the owner of that state gives
+//! ([`NetWorld::set_record`], `records.rs`). Which retail object types get
+//! entities 11, 15 and 16 is not read, so no object type maps to them yet.
+//!
 //! What is not mapped is a panic by name, at the body that needs it:
 //!
 //! | Entity type | Gap |
@@ -37,6 +46,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use sim_net::device::{self, Device};
 use sim_net::kinds::{self, Item, Weapon};
 use sim_net::object::Object;
 use sim_net::relevance::{Place, Target, ViewerPlayer};
@@ -52,12 +62,20 @@ use sim_objects::{ObjectCore, ObjectRecord, ObjectTable, UnitPart};
 use sim_players::PlayersState;
 
 mod capture;
+mod records;
 pub use capture::{Definitions, NoDefinitions};
+pub use records::Record;
 
 /// Entity types (`docs/game/notes/ai-networking.md`, "Entity types").
 const TYPE_ITEM: u16 = 10;
+/// A generic object, a turret and a device: no object type is mapped to
+/// them (which retail gives an entity is not read), so an object takes one
+/// through [`NetWorld::attach`].
+pub const TYPE_GENERIC: u16 = 11;
 const TYPE_PROJECTILE: u16 = 13;
 const TYPE_WEAPON: u16 = 14;
+pub const TYPE_TURRET: u16 = 15;
+pub const TYPE_DEVICE: u16 = 16;
 
 /// The shared record's ten fields.
 const SHARED_FIELDS: u32 = 0x3ff;
@@ -138,6 +156,12 @@ pub struct WorldBodies<'a> {
     pub units: &'a HashMap<u32, Unit>,
     pub items: &'a HashMap<u32, Item>,
     pub weapons: &'a HashMap<u32, Weapon>,
+    /// The type an attached object (generic, turret, device) replicates as.
+    pub attached: &'a HashMap<u32, u16>,
+    /// A device's two fractions (position, power), by entity id.
+    pub devices: &'a HashMap<u32, (f32, f32)>,
+    /// The bodies with no object behind them, by entity id.
+    pub records: &'a HashMap<u32, Record>,
     /// The sorted weapon definition ids a unit's slot codes index.
     pub weapon_ids: &'a [u32],
     /// The width of an id on the wire (the table's).
@@ -152,6 +176,16 @@ fn kept<'a, T>(map: &'a HashMap<u32, T>, id: u32, what: &str) -> &'a T {
 
 impl WorldBodies<'_> {
     fn write(&mut self, id: u32, dirty: u32, w: &mut Stream, reserve: i32, written: &mut u32, gate: Option<&dyn Fn(u32) -> bool>) -> bool {
+        if let Some(record) = self.records.get(&id) {
+            // The mask's bits past the type's fields mean nothing: they count as sent.
+            return match record.encode(dirty, reserve, w) {
+                Some(done) => {
+                    *written = done | (dirty & !record.fields());
+                    true
+                }
+                None => false,
+            };
+        }
         let raw = *self
             .by_entity
             .get(&id)
@@ -160,11 +194,11 @@ impl WorldBodies<'_> {
             .objects
             .by_raw(raw)
             .unwrap_or_else(|| panic!("sim-net bridge: entity {id:#x}'s object {raw:#x} is gone from the objects store"));
-        let kind = entity_type(rec.kind).unwrap_or_else(|| panic!("sim-net bridge: entity {id:#x} is an object of type {}", rec.kind));
+        let kind = self.attached.get(&id).copied().or_else(|| entity_type(rec.kind)).unwrap_or_else(|| panic!("sim-net bridge: entity {id:#x} is an object of type {}", rec.kind));
         let object = shared_object(rec);
         // The mask's bits past the type's fields mean nothing: they count as sent.
         let (result, fields) = match kind {
-            TYPE_VEHICLE => (kinds::encode_generic(&object, dirty, reserve, false, self.space, w), SHARED_FIELDS),
+            TYPE_VEHICLE | TYPE_GENERIC | TYPE_TURRET => (kinds::encode_generic(&object, dirty, reserve, false, self.space, w), SHARED_FIELDS),
             TYPE_UNIT => {
                 let mut u = *kept(self.units, id, "unit");
                 u.object = object;
@@ -181,7 +215,17 @@ impl WorldBodies<'_> {
                 wp.item.object = object;
                 (kinds::encode_weapon(&wp, dirty, reserve, self.space, w), (1u32 << 14) - 1)
             }
-            other => panic!("sim-net bridge: entity type {other} has no body written from the store"),
+            TYPE_DEVICE => {
+                let (f90, f94) = *self
+                    .devices
+                    .get(&id)
+                    .unwrap_or_else(|| panic!("sim-net bridge: device entity {id:#x} has no fractions (`set_device` has not seen it)"));
+                let d = Device { object, f90, f94 };
+                (device::encode_device(&d, dirty, reserve, false, self.space, w), (1u32 << (10 + device::DEVICE_FIELDS)) - 1)
+            }
+            other => panic!(
+                "sim-net bridge: entity {id:#x} of type {other} is an object, and type {other} is written from a record (`set_record`)"
+            ),
         };
         match result {
             Ok(Some(enc)) => {
@@ -260,6 +304,13 @@ pub struct NetWorld {
     weapon_ids: Vec<u32>,
     defs: Box<dyn Definitions>,
     machines: HashMap<[u8; 6], usize>,
+    /// Object handle to the type it was attached as.
+    attached_raw: HashMap<u32, u16>,
+    /// The same by entity id.
+    attached: HashMap<u32, u16>,
+    devices: HashMap<u32, (f32, f32)>,
+    records: HashMap<u32, Record>,
+    records_by_key: HashMap<u32, u32>,
 }
 
 impl NetWorld {
@@ -278,6 +329,79 @@ impl NetWorld {
             weapon_ids: Vec::new(),
             defs: Box::new(NoDefinitions),
             machines: HashMap::new(),
+            attached_raw: HashMap::new(),
+            attached: HashMap::new(),
+            devices: HashMap::new(),
+            records: HashMap::new(),
+            records_by_key: HashMap::new(),
+        }
+    }
+
+    /// Makes an object an entity of a type its object type does not give:
+    /// generic (11), turret (15) or device (16). Its shared fields come from
+    /// the objects store like any other; a device's fractions from
+    /// [`NetWorld::set_device`]. Which retail objects are these is not read.
+    pub fn attach(&mut self, objects: &ObjectTable, raw: u32, kind: u16) -> u32 {
+        assert!(
+            matches!(kind, TYPE_GENERIC | TYPE_TURRET | TYPE_DEVICE),
+            "sim-net bridge: attach(type {kind}): only generic, turret and device attach to an object"
+        );
+        assert!(objects.by_raw(raw).is_some(), "sim-net bridge: attach to object {raw:#x}, which is not in the objects store");
+        self.attached_raw.insert(raw, kind);
+        let id = self.ensure(objects, raw, 0).expect("the object is in the store");
+        self.attached.insert(id, kind);
+        id
+    }
+
+    /// A device's position and power fractions (0 to 1); marks fields 10
+    /// and 11 that changed.
+    pub fn set_device(&mut self, id: u32, position: f32, power: f32) {
+        assert!(self.attached.get(&id) == Some(&TYPE_DEVICE), "sim-net bridge: set_device({id:#x}): not an attached device");
+        let old = self.devices.insert(id, (position, power));
+        let mask = match old {
+            None => 0xc00,
+            Some((p, w)) => u32::from(p != position) << 10 | u32::from(w != power) << 11,
+        };
+        if mask != 0 {
+            self.layer.mark_dirty(id, mask);
+        }
+    }
+
+    /// The body of an entity with no object: the engine globals, a
+    /// game-engine player, the statborg or a breakable surface group. The
+    /// first call for `key` creates the entity; later calls mark the fields
+    /// that changed. Returns the entity id.
+    pub fn set_record(&mut self, key: u32, record: Record) -> u32 {
+        let kind = record.entity_type();
+        let existing = self.records_by_key.get(&key).copied();
+        let id = match existing {
+            Some(id) => id,
+            None => {
+                let target = Target { handle: NO_ENTITY, place: None };
+                let id = self.layer.create_entity(kind, None, target, false);
+                self.records_by_key.insert(key, id);
+                id
+            }
+        };
+        if let Some(old) = self.records.insert(id, record.clone()) {
+            assert!(
+                old.entity_type() == kind,
+                "sim-net bridge: record key {key:#x} changes type {} to {kind}",
+                old.entity_type()
+            );
+            let mask = record.changed(&old);
+            if mask != 0 {
+                self.layer.mark_dirty(id, mask);
+            }
+        }
+        id
+    }
+
+    /// Deletes the entity of a record key.
+    pub fn clear_record(&mut self, key: u32) {
+        if let Some(id) = self.records_by_key.remove(&key) {
+            self.records.remove(&id);
+            self.layer.delete_entity(id);
         }
     }
 
@@ -317,7 +441,7 @@ impl NetWorld {
             return Some(id);
         }
         let rec = objects.by_raw(raw)?;
-        let kind = entity_type(rec.kind)?;
+        let kind = self.attached_raw.get(&raw).copied().or_else(|| entity_type(rec.kind))?;
         assert!(depth < 8, "sim-net bridge: object {raw:#x} has a chain of attachments deeper than 8");
         let parent = rec.field(ObjectCore::PARENT);
         let parent = if parent.is_none() { None } else { self.ensure(objects, parent.raw(), depth + 1) };
@@ -350,10 +474,10 @@ impl NetWorld {
     pub fn sync(&mut self, objects: &ObjectTable, players: &PlayersState) {
         let mut live = HashSet::new();
         for (h, rec) in objects.iter() {
-            if entity_type(rec.kind).is_none() {
+            let raw = h.raw();
+            if entity_type(rec.kind).is_none() && !self.attached_raw.contains_key(&raw) {
                 continue;
             }
-            let raw = h.raw();
             live.insert(raw);
             let Some(id) = self.ensure(objects, raw, 0) else { continue };
             self.layer.set_state(id, Some(place_of(rec)), driven_of(rec));
@@ -372,6 +496,9 @@ impl NetWorld {
                 self.units.remove(&id);
                 self.items.remove(&id);
                 self.weapons.remove(&id);
+                self.attached.remove(&id);
+                self.attached_raw.remove(&raw);
+                self.devices.remove(&id);
                 self.layer.delete_entity(id);
             }
         }
@@ -424,6 +551,9 @@ impl NetWorld {
             units: &self.units,
             items: &self.items,
             weapons: &self.weapons,
+            attached: &self.attached,
+            devices: &self.devices,
+            records: &self.records,
             weapon_ids: &self.weapon_ids,
             wire: IdWire::of(self.layer.limits()),
         };

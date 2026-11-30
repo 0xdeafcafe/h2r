@@ -192,3 +192,5 @@ fn a_weapon_without_definitions_is_a_named_gap() {
     let mut w = world();
     w.sync(&objects, &PlayersState::default());
 }
+
+mod types;
