@@ -15,7 +15,7 @@
 //! | `0x2e6d40` | `0x4129dc`, `0x412a30` | the child at `+0x0c`, then the one at `+0x10` when set (cleared) |
 //! | `0x2ebc50` | `0x412a54`, `0x412a74`, `0x412b60`, `0x412b80` | the children at `+4` of each eight-byte entry of the array `+0x0c` (count `+0x10`) |
 //! | `0x2e90b0` | `0x412a98`, `0x412adc`, `0x412b08`, `0x412b28`, `0x412f5c`, `0x412f7c`, `0x412fb0`, `0x412fd0` | the child at `+8` of each twelve-byte entry of the array `+0x0c` (count `+0x10`), when set |
-//! | `0x2ed770` | `0x412be4` | the type `0x16` shapes' detach `vt[+0x2c]` (not ported: a named stop) |
+//! | `0x2ed770` | `0x412be4` | the type `0x16` shapes' detach `vt[+0x2c]` `0x1eb2a0` ([`phantom_leave`]) |
 //! | `0x2eda00` | `0x412c08`, `0x412c28` | the children of the pointer array `+0x0c` (count `+0x10`) |
 //! | `0x2ee2b0` | `0x412c48`, `0x412290` | `0x3029d0`: each point of the array `+0x30` (count `+0x18`, records of `0x30` bytes, last first) leaves the manager by its half at `+0x1c` |
 //! | `0x2ef220` | `0x412c90` | the halves of the six-byte entries from `+0x34` (count `+0x64`) leave the manager |
@@ -77,6 +77,14 @@ const EIGHT_HALVES: u32 = 0x002f_7ae0;
 const FLAGGED_HALVES: u32 = 0x002f_8970;
 const CLEARED_HALF: u32 = 0x002e_f940;
 const EMPTY: u32 = 0x0017_5f40;
+
+/// The type `0x16` shape's `vt[+0x2c]` (`0x455f8c`), the phantom callback's leave.
+const PHANTOM_LEAVE: u32 = 0x001e_b2a0;
+/// The datum arrays' base words `[0x51e9b8]` (records of `0xa0`), `[0x4e0300]` (records of `12`) and
+/// `[0x4e3b44]` (tag instances of `16`), each with its data at `+0x44` (`+8` for the last's).
+const DATA_A: u32 = 0x0051_e9b8;
+const DATA_B: u32 = 0x004e_0300;
+const DATA_TAGS: u32 = 0x004e_3b44;
 
 /// The deleting destructors: `vt[0]` of the agent tables, each a body then the free.
 const DELETE_BASE: u32 = 0x002f_4380;
@@ -194,8 +202,18 @@ fn destroy(m: &mut dyn GuestMemory, d: &mut Destroy, object: u32) -> R<()> {
             delete_agent(m, d, object)
         }
         SHAPE_DETACH => {
-            let (first, second) = (m.u32(object.wrapping_add(0x1c))?, m.u32(object.wrapping_add(0x20))?);
-            panic!("physics.agents: the type 0x16 agent {object:#x} (kinds {first:#x}, {second:#x}) detaches from its shapes through `vt[+0x2c]`, which is not ported, and there is no lifted fallback");
+            // `0x2ed770`: each side of kind `0x16` has its shape leave the pair, `shape->vt[+0x2c](a, b)`
+            // with `(a, b)` the two bodies at `+0x0c`, `+0x10` and the second side's reversed.
+            let (a, b) = (m.u32(object.wrapping_add(0x0c))?, m.u32(object.wrapping_add(0x10))?);
+            if m.u32(object.wrapping_add(0x1c))? == 0x16 {
+                let shape = m.u32(object.wrapping_add(0x14))?;
+                phantom_leave(m, d, shape, a, b)?;
+            }
+            if m.u32(object.wrapping_add(0x20))? == 0x16 {
+                let shape = m.u32(object.wrapping_add(0x18))?;
+                phantom_leave(m, d, shape, b, a)?;
+            }
+            delete_agent(m, d, object)
         }
         CHILDREN_POINTERS => {
             if (m.u32(object.wrapping_add(0x10))? as i32) > 0 {
@@ -454,4 +472,226 @@ fn leave_listeners(m: &mut dyn GuestMemory, d: &mut Destroy, body: u32, constrai
         d.items.push(Item::Defer { world, entity: body });
     }
     Ok(())
+}
+
+/// `0x1cf280` and `0x1cf300`: the value of the first `{tag, value}` pair (eight bytes, array `+0x30`, signed
+/// count `+0x34`) of `body` with `tag`, or 0.
+fn property(m: &dyn GuestMemory, body: u32, tag: u32) -> R<u32> {
+    let count = m.u32(body.wrapping_add(0x34))? as i32;
+    let array = m.u32(body.wrapping_add(0x30))?;
+    for i in 0..count.max(0) as u32 {
+        let at = array.wrapping_add(i.wrapping_mul(8));
+        if m.u32(at)? == tag {
+            return m.u32(at.wrapping_add(4));
+        }
+    }
+    Ok(0)
+}
+
+/// `shape->vt[+0x2c](a, b)`, `0x1eb2a0` (ret 8): when `a` and `b` are both type-1 bodies holding the
+/// properties `0x2001` (not -1) and `0x2002`, `0x1d2070` takes the shape's key off the datum's array.
+fn phantom_leave(m: &mut dyn GuestMemory, d: &mut Destroy, shape: u32, a: u32, b: u32) -> R<()> {
+    let table = m.u32(shape)?;
+    let target = m.u32(table.wrapping_add(0x2c))?;
+    assert_eq!(target, PHANTOM_LEAVE, "physics.agents: the shape {shape:#x}'s detach virtual is {target:#x}, not {PHANTOM_LEAVE:#x}: no lifted fallback");
+    let key = m.u32(shape.wrapping_add(8))?;
+    let side = |m: &dyn GuestMemory, x: u32| -> R<u32> { if m.u32(x.wrapping_add(0x18))? == 1 { m.u32(x.wrapping_add(0x20)) } else { Ok(0) } };
+    let (first, second) = (side(&*m, a)?, side(&*m, b)?);
+    if first == 0 || second == 0 {
+        return Ok(());
+    }
+    let raw = property(&*m, first, 0x2001)?;
+    if raw == u32::MAX {
+        return Ok(());
+    }
+    let level = property(&*m, first, 0x2002)?;
+    let base = m.u32(m.u32(DATA_A)?.wrapping_add(0x44))?;
+    let datum = base.wrapping_add((raw & 0xffff).wrapping_mul(0xa0));
+    phantom_drop(m, d, second, datum, raw, level, key)
+}
+
+/// `0x1d2070(eax = body; datum, raw, level, key)` (ret 0x10): the reference `{key, ., count, level}` of the
+/// datum's list (`+0x94`: `{array, count, capacity}`) that matches body `body`'s own datum loses one; at
+/// zero it leaves the list (the last takes its slot), clears the body's reference if the owning tag asks
+/// for it, and an emptied list is given back.
+fn phantom_drop(m: &mut dyn GuestMemory, d: &mut Destroy, body: u32, datum: u32, raw: u32, level: u32, key: u32) -> R<()> {
+    let own = property(&*m, body, 0x2001)?;
+    let value = property(&*m, body, 0x2002)?;
+    if own == u32::MAX || own == raw {
+        return Ok(());
+    }
+    let list = m.u32(datum.wrapping_add(0x94))?;
+    if list == 0 {
+        return Ok(());
+    }
+    let base = m.u32(m.u32(DATA_A)?.wrapping_add(0x44))?;
+    let other = base.wrapping_add((own & 0xffff).wrapping_mul(0xa0));
+    let field = m.u32(other.wrapping_add(8))?;
+    let count = m.u32(list.wrapping_add(4))?;
+    let sbyte = |x: u8| i32::from(x as i8) as u32;
+    if (count as i32) > 0 {
+        let array = m.u32(list)?;
+        for i in 0..count {
+            let e = array.wrapping_add(i.wrapping_mul(8));
+            if m.u32(e.wrapping_add(4))? == field
+                && sbyte(m.u8(e.wrapping_add(3))?) == level
+                && sbyte(m.u8(e.wrapping_add(1))?) == value
+                && sbyte(m.u8(e)?) == key
+            {
+                let n = m.u8(e.wrapping_add(2))?.wrapping_sub(1);
+                m.set_u8(e.wrapping_add(2), n)?;
+                if n != 0 {
+                    break;
+                }
+                phantom_release(m, datum, field, list, array, i, count, key)?;
+                break;
+            }
+        }
+    }
+    if m.u32(list.wrapping_add(4))? != 0 {
+        return Ok(());
+    }
+    let capacity = m.u32(list.wrapping_add(8))?;
+    if (capacity as i32) >= 0 {
+        d.free(m.u32(list)?, (capacity & 0x7fff_ffff) << 3, CLASS_ARRAY);
+    }
+    d.free(list, 0x0c, CLASS_ARRAY);
+    m.set_u32(datum.wrapping_add(0x94), 0)
+}
+
+/// The reference at `slot` reached zero (`0x1d2154`): the list's last entry takes its place, and the
+/// record the datum's tag chain names for `key` (`0x68` bytes) decides whether the object holding the
+/// datum's pair forgets it (`+0x3e4` back to -1).
+fn phantom_release(m: &mut dyn GuestMemory, datum: u32, field: u32, list: u32, array: u32, slot: u32, count: u32, key: u32) -> R<()> {
+    let b = m.u32(DATA_B)?;
+    let tags = m.u32(DATA_TAGS)?;
+    let tag = |m: &dyn GuestMemory, id: u32| -> R<u32> { m.u32(tags.wrapping_add((id & 0xffff) << 4).wrapping_add(8)) };
+    let entry = m.u32(m.u32(b.wrapping_add(0x44))?.wrapping_add((m.u32(datum.wrapping_add(8))? & 0xffff).wrapping_mul(12)).wrapping_add(8))?;
+    let r1 = tag(&*m, m.u32(entry)?)?;
+    let r2 = tag(&*m, m.u32(r1.wrapping_add(0x38))?)?;
+    let r3 = tag(&*m, m.u32(r2.wrapping_add(0x24))?)?;
+    let index = m.u16(m.u32(r3.wrapping_add(0x44))?.wrapping_add(key.wrapping_mul(12)).wrapping_add(8))? as i16 as i32 as u32;
+    let record = m.u32(r3.wrapping_add(0x2c))?.wrapping_add(index.wrapping_mul(0x68));
+    let last = count.wrapping_sub(1);
+    m.set_u32(list.wrapping_add(4), last)?;
+    let from = array.wrapping_add(last.wrapping_mul(8));
+    let to = array.wrapping_add(slot.wrapping_mul(8));
+    let (lo, hi) = (m.u32(from)?, m.u32(from.wrapping_add(4))?);
+    m.set_u32(to, lo)?;
+    m.set_u32(to.wrapping_add(4), hi)?;
+    if m.u32(record)? & 0x0100_0000 != 0 {
+        let slot12 = m.u32(b.wrapping_add(0x44))?.wrapping_add((field & 0xffff).wrapping_mul(12));
+        if m.u8(slot12.wrapping_add(3))? & 0x1f == 0 {
+            let owner = m.u32(slot12.wrapping_add(8))?;
+            if m.u32(owner.wrapping_add(0x3e4))? == m.u32(datum.wrapping_add(8))? {
+                m.set_u32(owner.wrapping_add(0x3e4), u32::MAX)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use guest_layout::memory::FlatMemory;
+
+    const AGENT: u32 = 0x58_0000;
+    const LIST: u32 = 0x58_7000;
+    const ARRAY: u32 = 0x58_8000;
+    const OWNER: u32 = 0x58_c000;
+
+    fn put(m: &mut FlatMemory, at: u32, words: &[u32]) {
+        for (i, w) in words.iter().enumerate() {
+            m.set_u32(at + 4 * i as u32, *w).unwrap();
+        }
+    }
+
+    /// A type `0x16` agent over two bodies, one reference `{key 3, value 1, count, level 2}` in the
+    /// first body's datum's list, and the tag chain that names a record with the forget flag.
+    fn world(count: u8, entries: u32) -> FlatMemory {
+        let mut m = FlatMemory::new(0x40_0000, 0x20_0000);
+        // The agent, its table and its shapes.
+        put(&mut m, AGENT, &[0x58_1000, 0, 0, 0x58_3000, 0x58_4000, 0x58_2000, 0x58_2100, 0x16, 0]);
+        m.set_u16(AGENT + 4, 0x30).unwrap();
+        put(&mut m, 0x58_1000, &[DELETE_BASE]);
+        put(&mut m, 0x58_1000 + 0x14, &[SHAPE_DETACH]);
+        put(&mut m, 0x58_2000, &[0x58_2200]);
+        put(&mut m, 0x58_2008, &[3]);
+        put(&mut m, 0x58_2200 + 0x2c, &[PHANTOM_LEAVE]);
+        // Two type-1 bodies, each with its properties.
+        for (body, x, props, own) in [(0x58_3000, 0x58_3100, 0x58_3200, [0x2001, 0x1_0005, 0x2002, 2]), (0x58_4000, 0x58_4100, 0x58_4200, [0x2001, 0x1_0007, 0x2002, 1])] {
+            put(&mut m, body + 0x18, &[1]);
+            put(&mut m, body + 0x20, &[x]);
+            put(&mut m, x + 0x30, &[props, 2]);
+            put(&mut m, props, &own);
+        }
+        // The datum arrays: `[0x51e9b8]`, `[0x4e0300]` and the tags `[0x4e3b44]`.
+        put(&mut m, DATA_A, &[0x58_6000]);
+        put(&mut m, 0x58_6044, &[0x59_0000]);
+        let datum = |i: u32| 0x59_0000 + i * 0xa0;
+        put(&mut m, datum(5) + 8, &[0x2_0009]);
+        put(&mut m, datum(5) + 0x94, &[LIST]);
+        put(&mut m, datum(7) + 8, &[0x3_0011]);
+        put(&mut m, LIST, &[ARRAY, entries, 2]);
+        let entry = |key: u8, value: u8, n: u8, level: u8| u32::from_le_bytes([key, value, n, level]);
+        put(&mut m, ARRAY, &[entry(3, 1, count, 2), 0x3_0011, entry(9, 1, 1, 2), 0x3_0011]);
+        put(&mut m, DATA_B, &[0x58_9000]);
+        put(&mut m, 0x58_9044, &[0x58_a000]);
+        put(&mut m, 0x58_a000 + 9 * 12 + 8, &[0x58_d000]);
+        put(&mut m, 0x58_d000, &[1]);
+        put(&mut m, 0x58_a000 + 0x11 * 12 + 3, &[]);
+        m.write(0x58_a000 + 0x11 * 12 + 3, &[0x20]).unwrap();
+        put(&mut m, 0x58_a000 + 0x11 * 12 + 8, &[OWNER]);
+        put(&mut m, OWNER + 0x3e4, &[0x2_0009]);
+        put(&mut m, DATA_TAGS, &[0x58_b000]);
+        for (id, rec) in [(1u32, 0x58_e000u32), (2, 0x58_e100), (3, 0x58_e200)] {
+            put(&mut m, 0x58_b000 + (id << 4) + 8, &[rec]);
+        }
+        put(&mut m, 0x58_e000 + 0x38, &[2]);
+        put(&mut m, 0x58_e100 + 0x24, &[3]);
+        put(&mut m, 0x58_e200 + 0x44, &[0x58_f000]);
+        put(&mut m, 0x58_e200 + 0x2c, &[0x58_f800]);
+        m.write(0x58_f000 + 3 * 12 + 8, &[4, 0]).unwrap();
+        put(&mut m, 0x58_f800 + 4 * 0x68, &[0x0100_0000]);
+        m
+    }
+
+    #[test]
+    fn the_last_reference_leaves_the_list_and_the_owner_forgets() {
+        let mut m = world(1, 2);
+        let mut d = Destroy::new(0x5f_0000);
+        destroy(&mut m, &mut d, AGENT).unwrap();
+        assert_eq!(m.u32(LIST + 4).unwrap(), 1);
+        // The last entry took the first's slot.
+        assert_eq!(m.u32(ARRAY).unwrap(), u32::from_le_bytes([9, 1, 1, 2]));
+        assert_eq!(m.u32(0x58_c000 + 0x3e4).unwrap(), u32::MAX);
+        assert_eq!(d.items, [Item::Free { storage: AGENT, bytes: 0x30, class: CLASS_AGENT }]);
+    }
+
+    #[test]
+    fn a_reference_with_more_counts_only_loses_one() {
+        let mut m = world(3, 2);
+        let mut d = Destroy::new(0x5f_0000);
+        destroy(&mut m, &mut d, AGENT).unwrap();
+        assert_eq!(m.u32(LIST + 4).unwrap(), 2);
+        assert_eq!(m.u8(ARRAY + 2).unwrap(), 2);
+        assert_eq!(m.u32(0x58_c000 + 0x3e4).unwrap(), 0x2_0009);
+    }
+
+    #[test]
+    fn an_emptied_list_goes_back_to_the_heap() {
+        let mut m = world(1, 1);
+        let mut d = Destroy::new(0x5f_0000);
+        destroy(&mut m, &mut d, AGENT).unwrap();
+        assert_eq!(m.u32(0x59_0000 + 5 * 0xa0 + 0x94).unwrap(), 0);
+        assert_eq!(
+            d.items,
+            [
+                Item::Free { storage: ARRAY, bytes: 16, class: CLASS_ARRAY },
+                Item::Free { storage: LIST, bytes: 0x0c, class: CLASS_ARRAY },
+                Item::Free { storage: AGENT, bytes: 0x30, class: CLASS_AGENT },
+            ]
+        );
+    }
 }
