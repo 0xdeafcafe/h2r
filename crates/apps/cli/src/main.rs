@@ -79,6 +79,8 @@ mod ghidra;
 #[cfg(feature = "desktop")]
 mod graph;
 #[cfg(feature = "desktop")]
+mod port;
+#[cfg(feature = "desktop")]
 mod h1_cmd;
 #[cfg(feature = "desktop")]
 mod parity;
@@ -344,6 +346,10 @@ const USAGE: &str = "usage: h2 <command> [disc]
         | regions | boundary <set> | vital | dead | clusters | core | cut <set>   [--json] [--direct] [--db <file>]
                           the image's call and global-data graph in SQLite, and
                           queries over it (docs/tools/graph.md; `h2 graph` lists options)
+  port plumb <cluster id> [--check] [--json] [--db <file>] [--ports <dir>]
+                          rewrite a draft port's plumbing (calls across the cut, guest
+                          calls, raw field access) into its one form and write the
+                          cluster's registration rows (docs/tools/port.md)
   lift [--stats] [--histogram] [--run-entry] [--dump <addr>]...
                           lower discovered functions to IR: coverage (--stats,
                           the default), mnemonic counts, one function's IR, or
@@ -486,6 +492,9 @@ fn desktop_command(cmd: String, mut args: impl Iterator<Item = String>) -> Resul
     }
     if cmd == "graph" {
         return graph::run(args.collect());
+    }
+    if cmd == "port" {
+        return port::run(args.collect());
     }
     if cmd == "movies" {
         std::process::exit(movies_cmd::run(args.collect()));
