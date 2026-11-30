@@ -46,7 +46,7 @@ impl Host for Probe {
 /// An `AiCx` over the world `$w`, at tick 100.
 macro_rules! cx_of {
     ($w:expr) => {{
-        let w = &mut *$w;
+        let w = &mut $w;
         let players = Box::leak(Box::new(Players::default()));
         let game = Box::leak(Box::new(Game::default()));
         let nav = Box::leak(Box::new(Nav::default()));
@@ -111,7 +111,7 @@ impl World {
 
     /// A reference of `actor` to `prop`, first in both chains.
     fn reference(&mut self, actor: u32, prop: u32) -> u32 {
-        let r = f26a8d0(&mut cx_of!(self), prop);
+        let r = f26a8d0(&mut cx_of!(*self), prop);
         let old_actor = self.ai.actors.get(Handle::from_raw(actor)).expect("live").prop_refs();
         let old_prop = l2::prop(&self.ai, prop).first_ref();
         if old_actor != NONE {

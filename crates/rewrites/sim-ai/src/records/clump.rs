@@ -13,10 +13,6 @@ guest_layout::record! {
         /// The first actor of the clump, none when it has none (`1c89b0`); the rest follow the
         /// actors' `next_in_clump`.
         first_actor @ 0x18: u32,
-        /// A signed count the density test `26bc60` sums over the clumps of a side.
-        o10 @ 0x10: i16,
-        /// The tick the clump's age (`26b660`) counts from.
-        o28 @ 0x28: u32,
         /// The tick `26b770` last stamped.
         o40 @ 0x40: u32,
         /// A count `1c95d0` compares with 3.
@@ -32,13 +28,13 @@ guest_layout::record! {
         o4 @ 0x4: f32,
         o8 @ 0x8: f32,
         oc @ 0xc: f32,
-        /// Actors counted on the clump (`26b290` divides the class tallies by it).
+        /// Actors counted on the clump (`26b290` divides the class tallies by it; the density test `26bc60` sums it over a side's clumps).
         o10 @ 0x10: i16,
         /// The tick a clump went idle at (`26a4f0` ages it).
         o20 @ 0x20: u32,
         /// How many props the clump may hold (`26a4f0` raises it when it takes one from a victim).
         o24 @ 0x24: i16,
-        /// The tick the state `+0x26` last changed (`26b290`).
+        /// The tick the state `+0x26` last changed (`26b290`); the clump's age (`26b660`) counts from it.
         o28 @ 0x28: u32,
         /// The clump's radius scale (`269e60` divides the distance by it).
         o2c @ 0x2c: f32,
