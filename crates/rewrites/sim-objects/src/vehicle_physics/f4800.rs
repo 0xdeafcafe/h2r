@@ -202,328 +202,147 @@ pub async fn f4800<H: Callout>(h: &mut H, entry: u32, object: u32, buffer: u32) 
     h.put_f32(l(0x7c), drive_z);
     h.write_u8(l(0x85), ((flags >> 4) & 1) as u8);
 
+    // Block 7: how much of the lean the body's reach uses: one for a body
+    // that is hovering with nothing attached, otherwise the reach over the
+    // definition's `+1f4` (or `+1f8` when the reach is not positive), zero
+    // when that divisor is below the epsilon.
+    let reach_in = h.f32_at(body.wrapping_add(0x354));
+    let ratio = if (flags >> 4) & 1 != 0 && h.read_u8(l(0xcd)) == 0 && (flags >> 3) & 1 == 0 {
+        one
+    } else if s.above(reach_in, zero) {
+        let magnitude = abs_of(&mut s, lift);
+        if s.above(h.f32_at(0x0045_dc70), magnitude) { zero } else { s.div(reach_in, lift) }
+    } else {
+        let divisor = h.f32_at(def.wrapping_add(0x1f8));
+        let magnitude = abs_of(&mut s, divisor);
+        if s.above(h.f32_at(0x0045_dc70), magnitude) {
+            zero
+        } else {
+            let q = s.div(reach_in, divisor);
+            s.sub(zero, q)
+        }
+    };
+
+    // Block 8: the difference `f1380` of the two scaled definition rates
+    // (`+1fc`, `+200`) and the step, over the root velocity.
+    let clock_step = h.read_u32(h.read_u32(CLOCK).wrapping_add(4));
+    let rate_b = s.mul(h.f32_at(def.wrapping_add(0x200)), ratio);
+    h.write_u32(l(0xec), clock_step);
+    h.put_f32(l(0xf0), rate_b);
+    let rate_a = s.mul(h.f32_at(def.wrapping_add(0x1fc)), ratio);
+    h.put_f32(l(0xf4), rate_a);
+    h.call(
+        "difference f1380",
+        GuestCall::new(DIFFERENCE).eax(l(0xb8)).ecx(l(0x84)).edx(l(0xcc)).args([rate_a.to_bits(), rate_b.to_bits(), clock_step]),
+    )
+    .await;
+
+    // Block 9: a body whose reach is exactly zero takes the velocity's
+    // part off the first axis, normalises it (`30bf0`) and, when its length
+    // is not the retail constant, pushes the difference along it by the
+    // definition's `+200`. Zero is reloaded after the difference call.
+    let reach_in = h.f32_at(body.wrapping_add(0x354));
+    let zero = 0.0f32;
+    if !s.differs(reach_in, zero) {
+        let (p, q, r) = (h.f32_at(l(0x6c)), h.f32_at(l(0x68)), h.f32_at(l(0x64)));
+        let (dx, dy) = (h.f32_at(l(0xcc)), h.f32_at(l(0xc8)));
+        let along_x = s.mul(p, dx);
+        let along_y = s.mul(q, dy);
+        let along_xy = s.add(along_x, along_y);
+        let along_z = s.mul(r, h.f32_at(l(0xc4)));
+        let along = s.add(along_xy, along_z);
+        let part_x = s.mul(p, along);
+        let part_y = s.mul(q, along);
+        let rest_x = s.sub(dx, part_x);
+        let rest_y = s.sub(dy, part_y);
+        h.put_f32(l(0x84), rest_x);
+        h.put_f32(l(0x80), rest_y);
+        h.put_f32(l(0x7c), zero);
+        let r = h.call("normalise 30bf0", GuestCall::new(NORMALISE).eax(l(0x84))).await;
+        let length = f32::from_bits(r.xmm0 as u32);
+        if s.differs(length, h.f32_at(0x0045_dbd8)) {
+            let rate = abs_of(&mut s, h.f32_at(def.wrapping_add(0x200)));
+            let pushed = s.mul(rate, h.f32_at(0x0046_78d0));
+            let back = s.sub(0.0, pushed);
+            let (bx, by) = (h.f32_at(l(0xb8)), h.f32_at(l(0xb4)));
+            let along_x = s.mul(h.f32_at(l(0x84)), back);
+            let along_y = s.mul(h.f32_at(l(0x80)), back);
+            let along_z = s.mul(back, h.f32_at(l(0x7c)));
+            let bz = s.add(along_z, h.f32_at(l(0xb0)));
+            let nx = s.add(bx, along_x);
+            let ny = s.add(by, along_y);
+            h.put_f32(l(0xb8), nx);
+            h.put_f32(l(0xb4), ny);
+            h.put_f32(l(0xb0), bz);
+        }
+    }
+
+    // Block 10: a body whose reach is not above zero takes the difference
+    // plus the velocity as its `a - 0x84` vector, then flips each cell of
+    // the difference whose sign disagrees with it.
+    let mut diff_y = h.f32_at(l(0xb4));
+    let mut diff_x = h.f32_at(l(0xb8));
+    let vel_z = h.f32_at(l(0xc4));
+    if !s.below(zero, h.f32_at(body.wrapping_add(0x354))) {
+        let sum_x = s.add(diff_x, h.f32_at(l(0xcc)));
+        let sum_y = s.add(diff_y, h.f32_at(l(0xc8)));
+        let sum_z = s.add(vel_z, h.f32_at(l(0xb0)));
+        h.put_f32(l(0x84), sum_x);
+        h.put_f32(l(0x80), sum_y);
+        h.put_f32(l(0x7c), sum_z);
+        for cell in [0u32, 4, 8] {
+            let at_b = l(0xb8).wrapping_add(cell);
+            let not_above = !s.below(zero, h.f32_at(at_b));
+            let not_below = !s.below(h.f32_at(l(0x84).wrapping_add(cell)), zero);
+            let flipped = if not_below != not_above {
+                let d = h.f32_at(l(0xcc).wrapping_add(cell));
+                s.sub(zero, d)
+            } else {
+                h.f32_at(at_b)
+            };
+            h.put_f32(at_b, flipped);
+        }
+        diff_y = h.f32_at(l(0xb4));
+        diff_x = h.f32_at(l(0xb8));
+        h.put_f32(l(0xb0), zero);
+    }
+
+    // Block 11: the attach timer test `f42f0`, which with the attach state
+    // (`+350` one or two) says the body is armed. A hovering body that is
+    // not armed goes straight to the magnitude blocks; otherwise the ramp
+    // is the attach fraction `f4250` (one less it, scaled by `[4678cc]` and
+    // the lean `a - 0xd8`) when armed, one when not.
+    x.r[3] = diff_y;
+    x.r[4] = zero;
+    x.r[5] = diff_x;
+    x.r[6] = vel_z;
+    let call = x.pass(GuestCall::new(TIMER_TEST).eax(object), &[3, 4, 5, 6]);
+    let r = h.call("attach timer f42f0", call).await;
+    x.adopt(&r, &[3, 4, 5, 6]);
+    let state = h.read_u8(body.wrapping_add(0x350));
+    let armed = (r.eax & 0xff) != 0 && (state == 1 || state == 2);
+    let hover_bit = h.read_u8(l(0x85)) != 0;
+    let skip_ramp = hover_bit && !armed;
+    if armed {
+        let call = x.pass(GuestCall::new(FRACTION).eax(object), &[4, 6]);
+        let r = h.call("attach fraction f4250", call).await;
+        x.adopt(&r, &[4, 6]);
+        let fraction = f32::from_bits(r.xmm0 as u32);
+        let remaining = s.sub(h.f32_at(0x0045_dbc0), fraction);
+        let scaled = s.mul(remaining, h.f32_at(0x0046_78cc));
+        x.r[5] = s.mul(scaled, h.f32_at(l(0xd8)));
+    } else if !skip_ramp {
+        x.r[5] = h.f32_at(0x0045_dbc0);
+    }
+
     // The registers the unconverted blocks read.
     let mut args = [object, buffer];
     let mut fl = Fl::default();
     let (mut eax, mut ecx, mut edx, mut ebx, mut ebp, mut esi, mut edi) =
-        ((global & 0xffff_0000) | flags, 0u32, 0u32, def, body, axis, slot);
-    x.r[0] = drive;
-    x.r[1] = drive_z;
-    x.r[2] = lift;
-    x.r[3] = scale;
-    x.r[4] = zero;
-    x.r[5] = tilt;
-    x.r[6] = one;
-    let mut pc: u32 = if (flags >> 4) & 1 == 0 { 0xf4a9e } else { 0xf4a8a };
+        (object, u32::from(hover_bit), 0u32, def, body, axis, slot);
+    let mut pc: u32 = if skip_ramp { 0xf502e } else { 0xf4d77 };
     loop {
         match pc {
-            0xf4a8a => {
-                ecx = (ecx & 0xffff_ff00) | ((u32::from(h.read_u8(entry.wrapping_sub(0xcd)))) & 0xff);  // f4a8a
-                let (r, nf) = x86::logic((ecx & 0xff) & (ecx & 0xff), 8); fl = nf;  // f4a8e
-                pc = if !fl.zf { 0xf4a9e } else { 0xf4a92 };
-            }
-            0xf4a92 => {
-                let (r, nf) = x86::shr((eax & 0xff), 0x3, 8, fl); fl = nf;  // f4a92
-                eax = (eax & 0xffff_ff00) | ((r) & 0xff);  // f4a92
-                let (r, nf) = x86::logic((eax & 0xff) & 0x1, 8); fl = nf;  // f4a95
-                pc = if !fl.zf { 0xf4a9e } else { 0xf4a99 };
-            }
-            0xf4a99 => {
-                x.r[0] = x.r[6];  // f4a99
-                pc = 0xf4b1a;
-            }
-            0xf4a9e => {
-                x.r[0] = h.f32_at(ebp.wrapping_add(0x354));  // f4a9e
-                fl = Fl::from_compare(x.cmp(x.r[0], x.r[4]));  // f4aa6
-                pc = if fl.jbe() { 0xf4adc } else { 0xf4aab };
-            }
-            0xf4aab => {
-                fl = Fl::from_compare(x.cmp(x.r[2], x.r[4]));  // f4aab
-                pc = if fl.cf { 0xf4ab5 } else { 0xf4ab0 };
-            }
-            0xf4ab0 => {
-                x.r[0] = x.r[2];  // f4ab0
-                pc = 0xf4abc;
-            }
-            0xf4ab5 => {
-                x.r[0] = x.r[4];  // f4ab5
-                x.sub(0, x.r[2]);  // f4ab8
-                pc = 0xf4abc;
-            }
-            0xf4abc => {
-                x.r[1] = h.f32_at(0x45dc70);  // f4abc
-                fl = Fl::from_compare(x.cmp(x.r[1], x.r[0]));  // f4ac4
-                pc = if fl.jbe() { 0xf4ace } else { 0xf4ac9 };
-            }
-            0xf4ac9 => {
-                x.r[0] = x.r[4];  // f4ac9
-                pc = 0xf4b1a;
-            }
-            0xf4ace => {
-                x.r[0] = h.f32_at(ebp.wrapping_add(0x354));  // f4ace
-                x.div(0, x.r[2]);  // f4ad6
-                pc = 0xf4b1a;
-            }
-            0xf4adc => {
-                x.r[0] = h.f32_at(ebx.wrapping_add(0x1f8));  // f4adc
-                fl = Fl::from_compare(x.cmp(x.r[0], x.r[4]));  // f4ae4
-                pc = if fl.cf { 0xf4aeb } else { 0xf4ae9 };
-            }
-            0xf4ae9 => {
-                pc = 0xf4af6;
-            }
-            0xf4aeb => {
-                x.r[0] = x.r[4];  // f4aeb
-                x.sub(0, h.f32_at(ebx.wrapping_add(0x1f8)));  // f4aee
-                pc = 0xf4af6;
-            }
-            0xf4af6 => {
-                x.r[1] = h.f32_at(0x45dc70);  // f4af6
-                fl = Fl::from_compare(x.cmp(x.r[1], x.r[0]));  // f4afe
-                x.r[0] = x.r[4];  // f4b01
-                pc = if fl.ja() { 0xf4b1a } else { 0xf4b06 };
-            }
-            0xf4b06 => {
-                x.r[1] = h.f32_at(ebp.wrapping_add(0x354));  // f4b06
-                x.div(1, h.f32_at(ebx.wrapping_add(0x1f8)));  // f4b0e
-                x.sub(0, x.r[1]);  // f4b16
-                pc = 0xf4b1a;
-            }
-            0xf4b1a => {
-                edx = h.read_u32(0x510c54);  // f4b1a
-                eax = h.read_u32(edx.wrapping_add(0x4));  // f4b20
-                x.r[1] = h.f32_at(ebx.wrapping_add(0x200));  // f4b23
-                h.write_u32(entry.wrapping_sub(0xec), eax);  // f4b2b
-                x.mul(1, x.r[0]);  // f4b2c
-                h.put_f32(entry.wrapping_sub(0xf0), x.r[1]);  // f4b33
-                x.r[1] = h.f32_at(ebx.wrapping_add(0x1fc));  // f4b39
-                x.mul(1, x.r[0]);  // f4b41
-                eax = entry.wrapping_sub(0xb8);  // f4b45
-                ecx = entry.wrapping_sub(0x84);  // f4b49
-                edx = entry.wrapping_sub(0xcc);  // f4b4d
-                h.put_f32(entry.wrapping_sub(0xf4), x.r[1]);  // f4b51
-                {
-                let call = x.pass(GuestCall::new(0xf1380).eax(eax).ecx(ecx).edx(edx).args([h.read_u32(entry.wrapping_sub(0xf4)), h.read_u32(entry.wrapping_sub(0xf0)), h.read_u32(entry.wrapping_sub(0xec))]), &[3, 4, 5, 6, 7]);  // f4b56
-                let r = h.call("difference f1380", call).await;  // f4b56
-                x.adopt(&r, &[3, 4, 5, 6, 7]);  // f4b56
-                }
-                x.r[0] = h.f32_at(ebp.wrapping_add(0x354));  // f4b5b
-                x.r[4] = 0.0;  // f4b63
-                fl = Fl::from_compare(x.ucmp(x.r[0], x.r[4]));  // f4b66
-                eax = (eax & 0xffff_00ff) | (fl.ah() << 8);  // f4b69
-                let (r, nf) = x86::logic(((eax >> 8) & 0xff) & 0x44, 8); fl = nf;  // f4b6a
-                pc = if fl.pf { 0xf4c62 } else { 0xf4b73 };
-            }
-            0xf4b73 => {
-                x.r[1] = h.f32_at(entry.wrapping_sub(0x6c));  // f4b73
-                x.r[2] = h.f32_at(entry.wrapping_sub(0x68));  // f4b79
-                x.r[3] = h.f32_at(entry.wrapping_sub(0xcc));  // f4b82
-                x.r[5] = h.f32_at(entry.wrapping_sub(0xc8));  // f4b88
-                x.r[0] = x.r[1];  // f4b8e
-                x.mul(0, x.r[3]);  // f4b91
-                x.r[6] = x.r[2];  // f4b95
-                x.mul(6, x.r[5]);  // f4b98
-                x.add(0, x.r[6]);  // f4b9c
-                x.r[6] = h.f32_at(entry.wrapping_sub(0x64));  // f4ba0
-                x.mul(6, h.f32_at(entry.wrapping_sub(0xc4)));  // f4ba9
-                x.add(0, x.r[6]);  // f4baf
-                x.mul(1, x.r[0]);  // f4bb3
-                x.mul(2, x.r[0]);  // f4bb7
-                x.sub(3, x.r[1]);  // f4bbb
-                x.sub(5, x.r[2]);  // f4bbf
-                eax = entry.wrapping_sub(0x84);  // f4bc3
-                h.put_f32(entry.wrapping_sub(0x84), x.r[3]);  // f4bc7
-                h.put_f32(entry.wrapping_sub(0x80), x.r[5]);  // f4bcd
-                h.put_f32(entry.wrapping_sub(0x7c), x.r[4]);  // f4bd3
-                {
-                let call = x.pass(GuestCall::new(0x30bf0).eax(eax), &[3, 4, 5, 6, 7]);  // f4bd9
-                let r = h.call("normalise 30bf0", call).await;  // f4bd9
-                x.adopt(&r, &[3, 4, 5, 6, 7]);  // f4bd9
-                x.r[0] = f32::from_bits(r.xmm0 as u32);  // f4bd9
-                }
-                fl = Fl::from_compare(x.ucmp(x.r[0], h.f32_at(0x45dbd8)));  // f4bde
-                eax = (eax & 0xffff_00ff) | (fl.ah() << 8);  // f4be5
-                let (r, nf) = x86::logic(((eax >> 8) & 0xff) & 0x44, 8); fl = nf;  // f4be6
-                pc = if !fl.pf { 0xf4c5f } else { 0xf4beb };
-            }
-            0xf4beb => {
-                x.r[1] = h.f32_at(ebx.wrapping_add(0x200));  // f4beb
-                x.r[0] = 0.0;  // f4bf3
-                fl = Fl::from_compare(x.cmp(x.r[1], x.r[0]));  // f4bf6
-                pc = if fl.cf { 0xf4bfd } else { 0xf4bfb };
-            }
-            0xf4bfb => {
-                pc = 0xf4c08;
-            }
-            0xf4bfd => {
-                x.r[1] = x.r[0];  // f4bfd
-                x.sub(1, h.f32_at(ebx.wrapping_add(0x200)));  // f4c00
-                pc = 0xf4c08;
-            }
-            0xf4c08 => {
-                x.mul(1, h.f32_at(0x4678d0));  // f4c08
-                x.r[2] = h.f32_at(entry.wrapping_sub(0x80));  // f4c10
-                x.r[5] = h.f32_at(entry.wrapping_sub(0xb8));  // f4c16
-                x.r[3] = h.f32_at(entry.wrapping_sub(0xb4));  // f4c1c
-                x.r[4] = 0.0;  // f4c22
-                x.sub(0, x.r[1]);  // f4c25
-                x.r[1] = h.f32_at(entry.wrapping_sub(0x84));  // f4c29
-                x.mul(1, x.r[0]);  // f4c2f
-                x.mul(2, x.r[0]);  // f4c33
-                x.mul(0, h.f32_at(entry.wrapping_sub(0x7c)));  // f4c37
-                x.add(0, h.f32_at(entry.wrapping_sub(0xb0)));  // f4c3d
-                x.add(5, x.r[1]);  // f4c43
-                x.add(3, x.r[2]);  // f4c47
-                h.put_f32(entry.wrapping_sub(0xb8), x.r[5]);  // f4c4b
-                h.put_f32(entry.wrapping_sub(0xb4), x.r[3]);  // f4c51
-                h.put_f32(entry.wrapping_sub(0xb0), x.r[0]);  // f4c57
-                pc = 0xf4c6e;
-            }
-            0xf4c5f => {
-                x.r[4] = 0.0;  // f4c5f
-                pc = 0xf4c62;
-            }
-            0xf4c62 => {
-                x.r[3] = h.f32_at(entry.wrapping_sub(0xb4));  // f4c62
-                x.r[5] = h.f32_at(entry.wrapping_sub(0xb8));  // f4c68
-                pc = 0xf4c6e;
-            }
-            0xf4c6e => {
-                fl = Fl::from_compare(x.cmp(x.r[4], h.f32_at(ebp.wrapping_add(0x354))));  // f4c6e
-                x.r[6] = h.f32_at(entry.wrapping_sub(0xc4));  // f4c75
-                pc = if fl.cf { 0xf4d0d } else { 0xf4c81 };
-            }
-            0xf4c81 => {
-                x.add(5, h.f32_at(entry.wrapping_sub(0xcc)));  // f4c81
-                x.add(3, h.f32_at(entry.wrapping_sub(0xc8)));  // f4c87
-                x.r[0] = x.r[6];  // f4c8d
-                x.add(0, h.f32_at(entry.wrapping_sub(0xb0)));  // f4c90
-                h.put_f32(entry.wrapping_sub(0x84), x.r[5]);  // f4c96
-                h.put_f32(entry.wrapping_sub(0x80), x.r[3]);  // f4c9c
-                h.put_f32(entry.wrapping_sub(0x7c), x.r[0]);  // f4ca2
-                let (r, nf) = x86::logic(eax ^ eax, 32); fl = nf;  // f4ca8
-                eax = r;  // f4ca8
-                ebx = ebx;  // f4caa
-                pc = 0xf4cb0;
-            }
-            0xf4cb0 => {
-                fl = Fl::from_compare(x.cmp(x.r[4], h.f32_at(entry.wrapping_sub(0xb8).wrapping_add(eax))));  // f4cb0
-                pc = if fl.cf { 0xf4cbb } else { 0xf4cb7 };
-            }
-            0xf4cb7 => {
-                edx = (edx & 0xffff_ff00) | ((0x1) & 0xff);  // f4cb7
-                pc = 0xf4cbd;
-            }
-            0xf4cbb => {
-                let (r, nf) = x86::logic((edx & 0xff) ^ (edx & 0xff), 8); fl = nf;  // f4cbb
-                edx = (edx & 0xffff_ff00) | ((r) & 0xff);  // f4cbb
-                pc = 0xf4cbd;
-            }
-            0xf4cbd => {
-                x.r[0] = h.f32_at(entry.wrapping_sub(0x84).wrapping_add(eax));  // f4cbd
-                fl = Fl::from_compare(x.cmp(x.r[0], x.r[4]));  // f4cc3
-                pc = if fl.cf { 0xf4ccf } else { 0xf4cc8 };
-            }
-            0xf4cc8 => {
-                ecx = 0x1;  // f4cc8
-                pc = 0xf4cd1;
-            }
-            0xf4ccf => {
-                let (r, nf) = x86::logic(ecx ^ ecx, 32); fl = nf;  // f4ccf
-                ecx = r;  // f4ccf
-                pc = 0xf4cd1;
-            }
-            0xf4cd1 => {
-                edx = (edx & 0xff);  // f4cd1
-                let (r, nf) = x86::sub(ecx, edx, 32); fl = nf;  // f4cd4
-                pc = if !fl.zf { 0xf4ce0 } else { 0xf4cd8 };
-            }
-            0xf4cd8 => {
-                x.r[0] = h.f32_at(entry.wrapping_sub(0xb8).wrapping_add(eax));  // f4cd8
-                pc = 0xf4ce9;
-            }
-            0xf4ce0 => {
-                x.r[0] = x.r[4];  // f4ce0
-                x.sub(0, h.f32_at(entry.wrapping_sub(0xcc).wrapping_add(eax)));  // f4ce3
-                pc = 0xf4ce9;
-            }
-            0xf4ce9 => {
-                h.put_f32(entry.wrapping_sub(0xb8).wrapping_add(eax), x.r[0]);  // f4ce9
-                let (r, nf) = x86::add(eax, 0x4, 32); fl = nf;  // f4cef
-                eax = r;  // f4cef
-                let (r, nf) = x86::sub(eax, 0xc, 32); fl = nf;  // f4cf2
-                pc = if fl.jl() { 0xf4cb0 } else { 0xf4cf7 };
-            }
-            0xf4cf7 => {
-                x.r[3] = h.f32_at(entry.wrapping_sub(0xb4));  // f4cf7
-                x.r[5] = h.f32_at(entry.wrapping_sub(0xb8));  // f4cfd
-                edi = h.read_u32(entry.wrapping_sub(0xc0));  // f4d03
-                h.put_f32(entry.wrapping_sub(0xb0), x.r[4]);  // f4d07
-                pc = 0xf4d0d;
-            }
-            0xf4d0d => {
-                eax = args[0];  // f4d0d
-                {
-                let call = x.pass(GuestCall::new(0xf42f0).eax(eax), &[3, 4, 5, 6, 7]);  // f4d14
-                let r = h.call("attach timer f42f0", call).await;  // f4d14
-                x.adopt(&r, &[3, 4, 5, 6, 7]);  // f4d14
-                eax = r.eax;  // f4d14
-                }
-                let (r, nf) = x86::logic((eax & 0xff) & (eax & 0xff), 8); fl = nf;  // f4d19
-                pc = if fl.zf { 0xf4d2f } else { 0xf4d1d };
-            }
-            0xf4d1d => {
-                eax = (eax & 0xffff_ff00) | ((u32::from(h.read_u8(ebp.wrapping_add(0x350)))) & 0xff);  // f4d1d
-                let (r, nf) = x86::sub((eax & 0xff), 0x1, 8); fl = nf;  // f4d23
-                pc = if fl.zf { 0xf4d2b } else { 0xf4d27 };
-            }
-            0xf4d27 => {
-                let (r, nf) = x86::sub((eax & 0xff), 0x2, 8); fl = nf;  // f4d27
-                pc = if !fl.zf { 0xf4d2f } else { 0xf4d2b };
-            }
-            0xf4d2b => {
-                eax = (eax & 0xffff_ff00) | ((0x1) & 0xff);  // f4d2b
-                pc = 0xf4d31;
-            }
-            0xf4d2f => {
-                let (r, nf) = x86::logic((eax & 0xff) ^ (eax & 0xff), 8); fl = nf;  // f4d2f
-                eax = (eax & 0xffff_ff00) | ((r) & 0xff);  // f4d2f
-                pc = 0xf4d31;
-            }
-            0xf4d31 => {
-                ecx = (ecx & 0xffff_ff00) | ((u32::from(h.read_u8(entry.wrapping_sub(0x85)))) & 0xff);  // f4d31
-                let (r, nf) = x86::logic((ecx & 0xff) & (ecx & 0xff), 8); fl = nf;  // f4d35
-                pc = if fl.zf { 0xf4d43 } else { 0xf4d39 };
-            }
-            0xf4d39 => {
-                let (r, nf) = x86::logic((eax & 0xff) & (eax & 0xff), 8); fl = nf;  // f4d39
-                pc = if fl.zf { 0xf502e } else { 0xf4d41 };
-            }
-            0xf4d41 => {
-                pc = 0xf4d47;
-            }
-            0xf4d43 => {
-                let (r, nf) = x86::logic((eax & 0xff) & (eax & 0xff), 8); fl = nf;  // f4d43
-                pc = if fl.zf { 0xf4d6f } else { 0xf4d47 };
-            }
-            0xf4d47 => {
-                eax = args[0];  // f4d47
-                {
-                let call = x.pass(GuestCall::new(0xf4250).eax(eax), &[3, 4, 5, 6, 7]);  // f4d4e
-                let r = h.call("attach fraction f4250", call).await;  // f4d4e
-                x.adopt(&r, &[3, 4, 5, 6, 7]);  // f4d4e
-                x.r[0] = f32::from_bits(r.xmm0 as u32);  // f4d4e
-                }
-                x.r[5] = h.f32_at(0x45dbc0);  // f4d53
-                x.sub(5, x.r[0]);  // f4d5b
-                x.mul(5, h.f32_at(0x4678cc));  // f4d5f
-                x.mul(5, h.f32_at(entry.wrapping_sub(0xd8)));  // f4d67
-                pc = 0xf4d77;
-            }
-            0xf4d6f => {
-                x.r[5] = h.f32_at(0x45dbc0);  // f4d6f
-                pc = 0xf4d77;
-            }
             0xf4d77 => {
                 x.r[0] = h.f32_at(ebx.wrapping_add(0x1f4));  // f4d77
                 x.mul(0, x.r[5]);  // f4d7f
