@@ -11,7 +11,7 @@ use super::{call, call_mem, vec3};
 use crate::cx::AiCx;
 use crate::entry::{Mem, Reg, Slot};
 use crate::path::block::{Sweep, SweepOut, Trace, TraceOut};
-use crate::path::route::{BuildDiscs, DiscSet};
+use crate::path::route::DiscSet;
 use crate::path::search::Disc;
 use crate::path::smooth::{TraceHit, TraceTo};
 
@@ -87,40 +87,6 @@ pub async fn f210690(cx: &mut AiCx<'_>, sector: i16, src: [f32; 3], dst: [f32; 3
     let mut mem = [vec3(Slot::Reg(Reg::Ecx), src), vec3(Slot::Reg(Reg::Ebx), dst)];
     call_mem(cx, 0x210690, &[(Reg::Eax, u32::from(sector as u16))], &[], &mut mem).await;
     mem[1].as_ref().expect("the block comes back").to_floats::<3>()
-}
-
-/// `2c0d60` (`ecx` a pointer to the actor's vector or 0; stack: the actor's handle, the flags, a pointer to the
-/// movement words, the set the search uses, the report set, the point, the reach, the aim, two request
-/// words): the discs around the way, into the two sets.
-pub async fn f2c0d60(cx: &mut AiCx<'_>, call_: &mut BuildDiscs<'_>) {
-    let mut mem = [
-        Some(Mem::new(Slot::Stack(3), &set_words(call_.discs))),
-        Some(Mem::new(Slot::Stack(4), &set_words(call_.report))),
-        vec3(Slot::Stack(5), call_.point),
-        vec3(Slot::Stack(7), call_.aim),
-    ];
-    let stack = [
-        call_.handle,
-        call_.flags,
-        call_.movement_at,
-        0,
-        0,
-        0,
-        call_.reach.to_bits(),
-        0,
-        call_.args[0],
-        call_.args[1],
-    ];
-    call_mem(cx, 0x2c0d60, &[(Reg::Ecx, call_.actor_at)], &stack, &mut mem).await;
-    *call_.discs = set_of(&mem[0].as_ref().expect("the block comes back"));
-    *call_.report = set_of(&mem[1].as_ref().expect("the block comes back"));
-}
-
-/// `2c1fb0` (`esi` a pointer to the set, stack 0 the margin): the set's discs widened and counted.
-pub async fn f2c1fb0(cx: &mut AiCx<'_>, set: &mut DiscSet, margin: f32) {
-    let mut mem = [Some(Mem::new(Slot::Reg(Reg::Esi), &set_words(set)))];
-    call_mem(cx, 0x2c1fb0, &[], &[margin.to_bits()], &mut mem).await;
-    *set = set_of(&mem[0].as_ref().expect("the block comes back"));
 }
 
 /// `26ccb0` (fourteen stack words: the world, a pointer to the disc set, the disc it leaves, a pointer to the

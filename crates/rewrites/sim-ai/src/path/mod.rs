@@ -6,6 +6,7 @@ pub mod discs;
 pub mod gm;
 pub mod head;
 pub mod net;
+pub mod obstacles;
 pub mod refs;
 pub mod region;
 pub mod route;
