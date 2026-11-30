@@ -27,6 +27,7 @@ use crate::callout::Callout;
 use crate::damage::guest::GuestMem;
 use crate::projectile_hit::fpu::Fpu;
 use crate::vehicle_leaves::slide;
+use crate::sse::Sse;
 use crate::xmm::Xmm;
 
 /// Bytes of the frame below the entry's `ESP`: `0xfc` of locals and four
@@ -62,39 +63,44 @@ pub async fn f2360<H: Callout>(h: &mut H, entry: u32, object: u32, buffer0: u32)
     h.enter(a);
     let l = move |o: u32| a.wrapping_add(o);
     let mut buffer = buffer0;
-    let mut x = Xmm::new();
     let mut f = Fpu::new();
     let (mut eax, mut ecx, mut edx, mut esi);
 
     let header = h.header(Datum(object));
     let body = h.read_u32(header.wrapping_add(8));
     let mut def = h.definition(h.read_u32(body));
-    x.r[0] = h.f32_at(h.read_u32(CLOCK).wrapping_add(4));
+    let mut s = Sse::new();
+
+    // Block 1: the step, the hover scale and the lift limit.
+    let step = h.f32_at(h.read_u32(CLOCK).wrapping_add(4));
+    h.put_f32(l(0x10), step);
+    let hover = h.f32_at(def.wrapping_add(0x280));
+    h.put_f32(l(0x34), hover);
     let flags = h.read_u8(body.wrapping_add(0x348));
-    h.put_f32(l(0x10), x.r[0]);
-    x.r[0] = h.f32_at(def.wrapping_add(0x280));
-    h.put_f32(l(0x34), x.r[0]);
-    if (flags >> 4) & 1 != 0 {
+    let (scale, unit) = if (flags >> 4) & 1 != 0 {
         let r = h.call("hover unit scale d1210", GuestCall::new(UNIT_SCALE).eax(object)).await;
-        x.r[7] = h.f32_at(0x0045_dbc0);
-        x.r[6] = f32::from_bits(r.xmm0 as u32);
-        x.r[0] = h.f32_at(def.wrapping_add(0x1d0));
-        x.sub(0, x.r[7]);
-        x.mul(6, x.r[0]);
-        x.add(6, x.r[7]);
+        let unit = h.f32_at(0x0045_dbc0);
+        let unit_scale = f32::from_bits(r.xmm0 as u32);
+        let span = s.sub(h.f32_at(def.wrapping_add(0x1d0)), unit);
+        let scaled = s.mul(unit_scale, span);
+        (s.add(scaled, unit), unit)
     } else {
-        x.r[7] = h.f32_at(0x0045_dbc0);
-        x.r[6] = x.r[7];
-    }
-    x.r[5] = h.f32_at(def.wrapping_add(0x1f4));
-    // `push ecx` of `a + 14`, the root velocity's out argument.
-    let out_arg = l(0x14);
-    x.mul(5, x.r[6]);
-    h.put_f32(l(0x38), x.r[5]);
+        let unit = h.f32_at(0x0045_dbc0);
+        (unit, unit)
+    };
+    let lift = s.mul(h.f32_at(def.wrapping_add(0x1f4)), scale);
+    h.put_f32(l(0x38), lift);
     esi = body.wrapping_add(0x150);
-    let call = x.pass(GuestCall::new(ROOT_VELOCITY).eax(object).ecx(l(0x40)).args([out_arg]), &[5, 6, 7]);
+    // The root velocity's callee may leave `xmm5..xmm7` changed; its out
+    // argument is `a + 14`.
+    let mut x = Xmm::new();
+    x.r[5] = lift;
+    x.r[6] = scale;
+    x.r[7] = unit;
+    let call = x.pass(GuestCall::new(ROOT_VELOCITY).eax(object).ecx(l(0x40)).args([l(0x14)]), &[5, 6, 7]);
     let r = h.call("hover root velocity ba1d0", call).await;
     x.adopt(&r, &[5, 6, 7]);
+    let (lift, scale, unit) = (x.r[5], x.r[6], x.r[7]);
 
     let w134 = h.read_u32(body.wrapping_add(0x134));
     if (w134 >> 23) & 1 != 0 {
