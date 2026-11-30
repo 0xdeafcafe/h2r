@@ -6,6 +6,7 @@ version.workspace = true
 license.workspace = true
 
 [dependencies]
+logging.workspace = true
 anyhow.workspace = true
 xbe.workspace = true
 xiso.workspace = true

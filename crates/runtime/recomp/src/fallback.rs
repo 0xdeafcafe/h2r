@@ -481,9 +481,24 @@ fn run_from(cpu: &mut CpuAbi, ctx: &mut ExecCtx, owner: Option<u32>) -> Transfer
                     break Ok(TransferAbi::jump(pc));
                 }
             }
+            // Left-out code a path Rust does not cover still reaches: a
+            // named gap, logged once per caller and target, and the
+            // interpreter runs the original from the XBE. `H2_GAPS=panic`
+            // stops there as before (docs/lifter/lift-pruning.md, "Boot
+            // safety").
             if let Some(hit) = PRUNED.get().and_then(|p| p.at(pc)) {
-                pruned = Some((pc, prev, hit));
-                break Err(format!("fallback: {pc:#x} was left out of the lift"));
+                if logging::gap::panics() {
+                    pruned = Some((pc, prev, hit));
+                    break Err(format!("fallback: {pc:#x} was left out of the lift"));
+                }
+                // Each entry into a range, not each step inside it.
+                if steps == 0 || !PRUNED.get().is_some_and(|p| p.at(prev).is_some()) {
+                    runtime::pruned::count_hit();
+                    let from = if steps == 0 { "a call or jump" } else { "lifted code" };
+                    logging::error_once!(target: "gap", key: pc,
+                        "pruned code hit at {pc:#x} from {from} (replaced entry {:#x} `{}`); interpreting the original",
+                        hit.root, hit.point);
+                }
             }
             prev = pc;
             if steps >= MAX_STEPS {
@@ -758,8 +773,12 @@ pub fn configure_analysis(rt: &runtime::Runtime, prewarm: bool) {
         d.set_entry_fallback(
             |addr| {
                 let tables = TABLES.get().unwrap();
+                // Unread jump-table targets, and left-out code (a named gap,
+                // interpreted; the runner only sends it here when gaps do
+                // not panic).
                 !tables.resumes.contains(&addr)
-                    && unread().is_some_and(|u| u.all.binary_search(&addr).is_ok())
+                    && (unread().is_some_and(|u| u.all.binary_search(&addr).is_ok())
+                        || PRUNED.get().is_some_and(|p| p.at(addr).is_some()))
             },
             |cpu, ctx, addr| {
                 cpu.eip = addr;

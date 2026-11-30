@@ -332,8 +332,9 @@ does not know, so the lift can keep more than the report says.
 flowchart TD
     call[call, tail jump or return<br/>lands on a dropped address] --> how{registered?}
     how -->|no handler resolves| table{in the pruned table?}
-    table -->|yes| stop[Event::Pruned stop: target, owning point, caller PC]
-    stop --> log[fatal, by name; counter lift_pruned_hits]
+    table -->|yes| gaps{H2_GAPS=panic?}
+    gaps -->|no| interp[entry fallback interprets the original<br/>one gap error per address; counter lift_pruned_hits]
+    gaps -->|yes| stop[Event::Pruned stop: target, owning point, caller PC]
     boot[boot] --> chk{every pruned root replaced<br/>in the live plan?}
     chk -->|no| refuse[refuse to start: names the switch or feature<br/>and says H2_LIFT_PRUNE=0]
     chk -->|yes| run[run]
@@ -342,9 +343,9 @@ flowchart TD
 | Path into dropped code | What happens |
 |---|---|
 | direct call from kept generated code to a dropped entry | a dropped entry has no entry index, so the call is emitted as a dispatched call; a replaced entry's hook chain answers it; no `h2fn_<entry>` symbol exists |
-| any call, jump, return or resume nothing resolves | the runner looks the target up in the pruned table (`Dispatch::set_pruned`, `crates/runtime/runtime/src/runner.rs`) and stops with `Event::Pruned`, naming the range's replaced entry |
-| the entry fallback (unread jump-table targets) | never asked about a pruned address (`Runtime::resolve_with_generation`) |
-| the fallback interpreter (`crates/runtime/recomp/src/fallback.rs`) | `recover` does not handle the stop, and the interpreter stops with `Event::Pruned` at a pruned range instead of decoding it from guest memory |
+| any call, jump, return or resume nothing resolves | the entry fallback takes a pruned address (`Runtime::resolve_with_generation`, `crates/runtime/runtime/src/services.rs`) and the interpreter runs the original from the XBE |
+| the fallback interpreter (`crates/runtime/recomp/src/fallback.rs`) | on each entry into a pruned range it logs `pruned code hit at <pc> ... (replaced entry <root> <point>)` once per address, target `gap`, and carries on decoding |
+| under `H2_GAPS=panic` (set by `cargo xtask test`) | the runner looks the target up in the pruned table (`runner.rs`) and stops with `Event::Pruned`, naming the range's replaced entry; the interpreter stops the same way |
 | a hook marked `replaces_guest()` that transfers to its body anyway | the same stop, naming the point |
 | a switch or profile that turns the replacing feature off | boot refuses before the first guest instruction (`boot::registration::check_pruned`) |
 
@@ -354,9 +355,11 @@ runnable. Each is owned by the lowest replaced entry whose cut body
 reaches it. **Code**: `crates/recompiler/emit/src/pruned.rs`,
 `crates/runtime/runtime/src/pruned.rs`.
 
-There is no fallback arm. The message names the dropped address, the
-replaced point it hangs from, and the caller: a call's return address,
-else the EIP the transfer left.
+A hit is a path Rust does not cover yet, so each gap line is the next
+port. Interpreting is slow, so a gap on a hot path shows in the frame
+time. The stop's message names the dropped address, the replaced point
+it hangs from, and the caller: a call's return address, else the EIP the
+transfer left.
 
 ### Static checks
 

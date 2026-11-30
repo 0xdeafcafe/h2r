@@ -393,8 +393,11 @@ impl Runtime {
             if found.is_some() || !matches!(t.route, abi::ENTRY | abi::RETURN_TARGET) {
                 return (generation, found);
             }
-            // Left-out code is never interpreted: the runner stops by name.
-            if d.pruned_at(t.target_pc).is_some() {
+            // Left-out code goes to the entry fallback, which interprets the
+            // original and logs a named gap; under `H2_GAPS=panic` the
+            // runner stops by name instead (docs/lifter/lift-pruning.md,
+            // "Boot safety").
+            if d.pruned_at(t.target_pc).is_some() && logging::gap::panics() {
                 return (generation, None);
             }
             let Some(fallback) = d.entry_fallback() else {

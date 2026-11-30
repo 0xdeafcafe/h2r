@@ -8,6 +8,7 @@ license.workspace = true
 guest-file-reads = ["dep:vfs"]
 
 [dependencies]
+logging.workspace = true
 # The kernel can supply a range pinned and certified immutable by the VFS.
 vfs = { workspace = true, optional = true }
 thiserror.workspace = true
