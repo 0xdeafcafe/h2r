@@ -37,10 +37,11 @@
 
 mod ai;
 mod builtins;
+mod delete;
 mod host;
 pub(crate) use builtins::volume_marker;
 
-pub use builtins::{evaluators as rust_evaluators, run as run_rust_builtin};
+pub use builtins::{Outcome, evaluators as rust_evaluators, run as run_rust_builtin};
 
 use crate::hs_guest;
 use crate::hs_object_lists::{self, LISTS, NODES};
@@ -51,12 +52,13 @@ use guest_layout::handle::DatumHandle;
 use guest_layout::memory::{GuestMemory, MemFault};
 use guest_layout::points;
 use hs::vm::{
-    Answer, Category, Cell, Engine, EngineCall, EngineError, GuestText, HsType, Pass, Started, StringRef, TextRef,
+    Answer, Category, Cell, Engine, EngineCall, EngineError, GuestText, HsType, Pass, PendingCall, Started, StringRef, TextRef,
     Vm, VmImage,
 };
 use sim_script::{ScriptRuntime, Shared};
 use hs::{Catalog, Scenario};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 /// `u8` `+0x29` of the thread pool header: cleared by the new-map body.
 const THREADS_FLAG: u32 = 0x29;
@@ -95,7 +97,21 @@ const CODE_END: u32 = 0x0040_0000;
 const EMPTY_STRING: u32 = 0x0047_0010;
 /// The new-map entry: the console path goes back through the guest's entry
 /// so every hook on the point runs.
-pub const GUEST_CALLS: &[u32] = &[points::HS_NEW_MAP.base];
+pub const GUEST_CALLS: &[u32] = &[
+    points::HS_NEW_MAP.base,
+    // The object delete a body asks for (`delete`): its callees.
+    sim_objects::object_delete::addr::EXEMPT,
+    sim_objects::object_delete::addr::REPORTED,
+    sim_objects::object_delete::addr::REPORT,
+    sim_objects::object_delete::addr::MARK,
+    sim_objects::object_delete::addr::TYPE6,
+    sim_objects::object_delete::addr::BODY,
+    sim_objects::object_delete::addr::LINK,
+    sim_objects::object_delete::addr::UNLINK,
+    sim_objects::object_delete::addr::WAKE,
+    sim_objects::object_delete::addr::CELLS,
+    sim_objects::object_delete::addr::TAIL,
+];
 /// The scenario header's string-data address.
 const STRINGS: u32 = 0x1b4;
 
@@ -153,6 +169,11 @@ static RUNTIME: Mutex<Held> = Mutex::new(Held(None));
 fn with<T>(f: impl FnOnce(&mut Runtime) -> T) -> Option<T> {
     RUNTIME.lock().unwrap_or_else(|e| e.into_inner()).0.as_mut().map(f)
 }
+
+/// The object a parked body asked the driver to delete (`u32::MAX` for
+/// none): set by [`GuestEngine::call`] inside the segment, taken by
+/// [`finish`] right after it.
+static DELETING: AtomicU32 = AtomicU32::new(u32::MAX);
 
 /// A hook run when a global is stored (`0x0020a490`'s entry): the guest
 /// cell already holds the value. The word is `eax`.
@@ -575,6 +596,11 @@ pub async fn update(cx: &Cx, reserve: u32) -> Result<(), EntryError> {
 async fn finish(cx: &Cx, reserve: u32, mut pass: Pass) -> Result<(), EntryError> {
     while pass == Pass::Pending {
         let call = with(|r| r.vm.pending().cloned()).flatten().expect("a parked pass has a call");
+        let deleting = DELETING.swap(u32::MAX, Ordering::Relaxed);
+        if deleting != u32::MAX {
+            pass = delete_and_resume(cx, reserve, &call, deleting).await?;
+            continue;
+        }
         let guest = cx.write(|m| {
             if let Some(view) = with(|r| (hs_guest::mirror(m, &r.vm), sync_globals(m, &r.vm, r.strings))) {
                 view.0?;
@@ -608,6 +634,42 @@ async fn finish(cx: &Cx, reserve: u32, mut pass: Pass) -> Result<(), EntryError>
     cx.write(|m| show(m))?;
     publish();
     Ok(())
+}
+
+/// A parked body asked for the delete of `object` ([`builtins::Outcome`]):
+/// run it, then run the body again until it ends, deleting what it asks for
+/// each time, and resume the pass with its value.
+async fn delete_and_resume(
+    cx: &Cx,
+    reserve: u32,
+    call: &PendingCall,
+    mut object: u32,
+) -> Result<Pass, EntryError> {
+    let value = loop {
+        delete::object(cx, reserve, object).await;
+        let outcome = cx.write(|m| {
+            let call = EngineCall {
+                index: call.index,
+                name: None,
+                evaluate: call.evaluate,
+                return_type: call.return_type,
+                parameters: &call.parameters,
+                arguments: &call.arguments,
+                thread: call.thread,
+            };
+            Ok::<_, MemFault>(builtins::run(m, &call).expect("a parked delete came from a Rust body"))
+        })?;
+        match outcome {
+            builtins::Outcome::Delete(next) => object = next,
+            builtins::Outcome::Done(value) => break value?,
+        }
+    };
+    Ok(cx.write(|m| {
+        let mut e = GuestEngine::new(m)?;
+        let Some(pass) = with(|r| r.vm.resume(&mut e, Answer::Returned(value))) else { return Ok(Pass::Done) };
+        let pass = pass.unwrap_or_else(|er| panic!("hs_runtime: resume: {er}"));
+        e.finish(pass)
+    })?)
 }
 
 /// The guest's cell of global `word` (`+4` is the value): a scenario
@@ -804,11 +866,20 @@ impl Engine for GuestEngine<'_> {
     /// segments ([`hs_guest`]); any other builtin is a named gap
     /// ([`builtins::gap`]): logged once, answered as none or zero.
     fn call(&mut self, call: EngineCall<'_>) -> Result<Cell, EngineError> {
-        let Some(answer) = builtins::run(&mut *self.m, &call) else {
+        let Some(outcome) = builtins::run(&mut *self.m, &call) else {
             if !builtins::runs_in_guest(call.evaluate) {
                 return Ok(builtins::gap(&call));
             }
             return Err(EngineError::Pending);
+        };
+        let answer = match outcome {
+            builtins::Outcome::Done(answer) => answer,
+            // The delete makes guest calls: park the pass, and the driver
+            // deletes the object and runs the body again ([`finish`]).
+            builtins::Outcome::Delete(object) => {
+                DELETING.store(object, Ordering::Relaxed);
+                return Err(EngineError::Pending);
+            }
         };
         Ok(match answer {
             Ok(value) => value,
