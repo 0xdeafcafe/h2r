@@ -293,6 +293,13 @@ pushes the block on its size's list, `FREE[c]` up, the counter down; a size
 over `0x2000` calls an import. Tables: size to class bytes `+0xac`, large
 classes `+0x2b0`, class sizes `+0x68`. **E**
 
+`mem::init` (`0x00146a20`) writes the directory pool at the heap's base, calls
+`mem::class_construct` (`0x0022c3e0`) at `base + 0x15040`, sets the mode to 1
+and raises the count `[0x004798b4]`; `mem::quit` (`0x00146ac0`) releases the
+borrowed (`0x00146de0`), directory and class pools through `vt[+0x20]`
+(`0x001470f0`) and zeroes their globals, the mode and the flag byte
+`[0x00479880]`. A quit that finds an overflow pool declines. **E**
+
 `sim_havok::mem` models all of it over guest words on a write journal
 (`Journal`); the engine adapter `sim_physics/alloc.rs` runs a call on the
 journal first and answers natively only if the model covers the route.

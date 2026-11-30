@@ -70,7 +70,7 @@ object, a tag or the stack. **Design** unless labelled.
 | State | Where retail keeps it | In `Space` as | Evidence |
 |---|---|---|---|
 | The heap: pools, world, islands, bodies, motions, agents, contacts | `[base - 8, base + 0x105470)`, base at `[0x479888]`, its own virtual allocation | region `heap`, the block `Heap` holds | **E** `0x146b30`; **Code** `sim_havok::heap` |
-| Memory-system globals | `0x479888..0x4798a4`: base, mode, directory, class, borrowed and overflow pool pointers | region `globals`; `Heap::globals` grows from six words to seven | **E**: `0x147090` reads `[0x47989c]` and `[0x4798a0]` |
+| Memory-system globals | `0x479888..0x4798a4`: base, mode, directory, class, borrowed and overflow pool pointers | region `globals`; `Heap::globals` holds all seven words | **E**: `0x147090` reads `[0x47989c]` and `[0x4798a0]` |
 | The borrowed block | `0x452e8` bytes at `[0x510c44]`, lent flag `[0x510c48]`; its pool object sits in the heap at `base + 0x105410`, its directory at the block's end | region `borrowed`, present while lent | **E** `0x146b80` |
 | The overflow block | `0x800000` bytes from the general allocator `0x12d2f0`, built on first use by `0x146e30` | region `overflow`, absent until used | **E** `0x146e30` |
 | Havok statics | memory system `[0x480118]` and its dispatcher `0x4798b0`, solver buffer object `[0x484b38]` and its bytes, solver tables `0x480c60`, monitor head and end `0x480154`, `0x480158` | region `statics`, a typed record | **E** [havok-step.md](havok-step.md) |

@@ -85,6 +85,29 @@ pub const DIRECTORY_POOL: u32 = 0x0047_9894;
 pub const CLASS_POOL: u32 = 0x0047_9898;
 pub const BORROWED_POOL: u32 = 0x0047_989c;
 pub const OVERFLOW_POOL: u32 = 0x0047_98a0;
+/// What `0x00146a20` sets and `0x00146ac0` clears: a byte flag, the
+/// word `0x00146a20` sets to -1 (nothing reads it back here), the block
+/// handed to `0x0012d520` when the overflow pool goes, the count of
+/// initialisations, and the borrowed block's lent byte (`0x00146b80`).
+pub const MEM_FLAG: u32 = 0x0047_9880;
+pub const MEM_MINUS_ONE: u32 = 0x0047_9884;
+pub const OVERFLOW_BLOCK: u32 = 0x0047_988c;
+pub const MEM_INITS: u32 = 0x0047_98b4;
+pub const BORROWED_LENT: u32 = 0x0051_0c48;
+/// Every pool's `vt[+0x20]` is `0x001470f0`: with its flag word 0 it stores
+/// the base pool vtable `0x00453760` in the object and returns.
+pub const POOL_RELEASE_SLOT: u32 = 0x20;
+pub const POOL_RELEASE: u32 = 0x0014_70f0;
+pub const POOL_BASE_VTABLE: u32 = 0x0045_3760;
+/// `0x00146a20` puts the directory pool at the heap's base (its directory
+/// `+0x30`, `0x15000` bytes) and the class pool `0x15040` above it.
+pub const DIRECTORY_AT: u32 = 0x30;
+pub const DIRECTORY_POOL_BYTES: u32 = 0x15000;
+pub const CLASS_POOL_AT: u32 = 0x15040;
+/// The class pool's scratch LIFO area (`0x0022c3e0` points the descriptor at
+/// it): `this + 0x33f` rounded down to 16, `0x4000` bytes.
+pub const CLASS_LIFO_AT: u32 = 0x33f;
+pub const CLASS_LIFO_BYTES: u32 = 0x4000;
 /// The directory pool's vtable and the class pool's.
 pub const DIRECTORY_VTABLE: u32 = 0x0045_76a4;
 pub const CLASS_VTABLE: u32 = 0x0045_7620;
@@ -117,6 +140,10 @@ pub const CLASS_ALLOCATIONS: u32 = 0x2e8;
 pub const CLASS_PAGE_COUNT: u32 = 0xf0340;
 pub const CLASS_CHARGED: u32 = 0xf0344;
 pub const CLASS_FREE: u32 = 0xf0388;
+/// The two words `0x0022c3e0` sets after the carve counters, at `+0x2e0`:
+/// the page size and `0x40`.
+pub const CLASS_PAGE_BYTES_AT: u32 = 0x2e0;
+pub const CLASS_SMALL_BLOCKS: u32 = 0x40;
 /// First page, page size, page limit, and the class count (index 0 unused).
 pub const CLASS_PAGES: u32 = 0x4340;
 pub const CLASS_PAGE_BYTES: u32 = 0x2000;
