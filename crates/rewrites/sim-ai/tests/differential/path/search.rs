@@ -176,10 +176,36 @@ fn no_record(f: &mut Fixture) {
     pad_masks(f);
 }
 
+/// One record of kind 3 (which asks no corner and no edge) at the goal, in the start's sector: `270d90` makes one leg of it.
+fn one_leg(f: &mut Fixture) {
+    level(f);
+    state(f, true, 5.0, 0, 1.0, &[Record { next: NONE, tag: 0x42, kind: 3, index: 0, point: [10.0, 0.0, 0.0], leg: 0 }]);
+    pad_masks(f);
+}
+
+/// Two records, both of a kind that asks nothing, on legs 0 and 1.
+fn two_legs(f: &mut Fixture) {
+    level(f);
+    state(
+        f,
+        true,
+        5.0,
+        0,
+        1.0,
+        &[
+            Record { next: 1, tag: 0x41, kind: 3, index: 0, point: [5.0, 0.0, 0.0], leg: 0 },
+            Record { next: NONE, tag: 0x42, kind: 3, index: 0, point: [10.0, 0.0, 0.0], leg: 1 },
+        ],
+    );
+    pad_masks(f);
+}
+
 pub fn cases() -> Vec<Case> {
     use Cmp::*;
     vec![
         sim_ai::case!(0x270930, "a state that is not awake leaves the block", seed: asleep, args: args(), compare: [Ret, Raw]),
         sim_ai::case!(0x270930, "no record to start from", seed: no_record, args: args(), compare: [Ret, Raw]),
+        sim_ai::case!(0x270930, "one record makes one leg", seed: one_leg, args: args(), compare: [Ret, Raw]),
+        sim_ai::case!(0x270930, "two records make two legs", seed: two_legs, args: args(), compare: [Ret, Raw]),
     ]
 }
