@@ -103,6 +103,9 @@ pub struct Outcome {
     pub changed: bool,
     /// Why the file was not written, when it was not.
     pub not_saved: Option<String>,
+    /// The value given was not one the setting knows, so it was reset to
+    /// the default: the log line, naming the setting.
+    pub reset: Option<String>,
 }
 
 impl Outcome {
@@ -111,6 +114,9 @@ impl Outcome {
     pub fn describe(&self, def: &Def) -> String {
         let name = def.key;
         let s = &self.state;
+        if let Some(reset) = &self.reset {
+            return reset.clone();
+        }
         match (s.locked, s.pending) {
             (true, _) => format!("{name}: set by {}; row locked", s.source),
             (false, true) => format!("{name}: {} from the next launch", def.name(s.shown)),
@@ -273,6 +279,9 @@ impl Store {
             });
         }
         let mut entries = Vec::new();
+        // Settings whose file entry holds a value the game does not know:
+        // rewritten to the default once the store is built.
+        let mut rewrite: Vec<&'static Def> = Vec::new();
         for &def in defs {
             let mut report = |message: String| {
                 problems.push(Problem {
@@ -280,14 +289,17 @@ impl Store {
                     message,
                 })
             };
-            let from_file = table.as_ref().and_then(|t| {
-                file::lookup(t, def)
-                    .map_err(|e| {
-                        let path = file.map(|p| p.display().to_string()).unwrap_or_default();
-                        report(format!("{path}: {e}; ignored"))
-                    })
-                    .ok()
-                    .flatten()
+            // A value the game does not know (a file's, the environment's)
+            // is not used: the setting resets to its default.
+            let reset_to = format!("reset to the default, {}", def.name(def.default));
+            let from_file = table.as_ref().and_then(|t| match file::lookup(t, def) {
+                Ok(v) => v,
+                Err(e) => {
+                    let path = file.map(|p| p.display().to_string()).unwrap_or_default();
+                    report(format!("{path}: {e}; {reset_to}"));
+                    rewrite.push(def);
+                    Some(def.default)
+                }
             });
             let from_env = def.env.and_then(|name| {
                 let text = env(name)?;
@@ -295,10 +307,13 @@ impl Store {
                 if text.is_empty() {
                     return None;
                 }
-                def.parse_env_text(text)
-                    .map_err(|e| report(format!("{name}={text:?}: {e}; ignored")))
-                    .ok()
-                    .map(|v| (v, Source::Env(name)))
+                match def.parse_env_text(text) {
+                    Ok(v) => Some((v, Source::Env(name))),
+                    Err(e) => {
+                        report(format!("{name}={text:?}: {e}; {reset_to}"));
+                        Some((def.default, Source::Default))
+                    }
+                }
             });
             let from_env = from_env.or_else(|| {
                 let scale = def.legacy_scale()?;
@@ -343,6 +358,16 @@ impl Store {
                 })
             })
             .unwrap_or_default();
+        if let Some(path) = file {
+            for def in rewrite {
+                if let Err(e) = file::write_value(path, def, def.default) {
+                    problems.push(Problem {
+                        key: Some(def.key),
+                        message: format!("{}: not rewritten to the default: {e}", def.key),
+                    });
+                }
+            }
+        }
         let store = Store {
             file: file.map(Path::to_path_buf),
             inner: Mutex::new(Inner {
@@ -451,7 +476,18 @@ impl Store {
             let mut g = self.lock();
             let i = Self::index(&g, key).ok_or_else(|| SetError::Unknown(key.into()))?;
             let def = g.entries[i].def;
-            let v = def.check(v).map_err(SetError::Invalid)?;
+            // A value the setting does not know resets it to the default.
+            let (v, reset) = match def.check(v) {
+                Ok(v) => (v, None),
+                Err(e) => (
+                    def.default,
+                    Some(format!(
+                        "{}: {e}; reset to the default, {}",
+                        def.key,
+                        def.name(def.default)
+                    )),
+                ),
+            };
             let e = &mut g.entries[i];
             if e.source.locks() || e.saved == v {
                 let state = e.state();
@@ -459,6 +495,7 @@ impl Store {
                     state,
                     changed: false,
                     not_saved: None,
+                    reset,
                 });
             }
             e.saved = v;
@@ -473,6 +510,7 @@ impl Store {
                 state,
                 changed: true,
                 not_saved,
+                reset,
             };
             (outcome, fire)
         };
@@ -717,6 +755,34 @@ mod tests {
     }
 
     #[test]
+    fn an_unknown_file_value_resets_to_the_default_and_the_file_is_rewritten() {
+        let path = tmp("reset-file");
+        std::fs::write(&path, "[graphics]\nfps = 45\nfov = 95\n").unwrap();
+        let (s, p) = load(&path, &[], &[]);
+        assert_eq!(s.get("graphics.fps"), Some(Value::Int(30)));
+        assert_eq!(s.state("graphics.fps").unwrap().saved, Value::Int(30));
+        assert_eq!(s.get("graphics.fov"), Some(Value::Int(95)), "a known value stays");
+        assert_eq!(p.len(), 1, "{p:?}");
+        assert!(p[0].message.contains("reset to the default"), "{}", p[0]);
+        let table: toml::Table = std::fs::read_to_string(&path).unwrap().parse().unwrap();
+        assert_eq!(table["graphics"]["fps"].as_integer(), Some(30));
+        assert_eq!(table["graphics"]["fov"].as_integer(), Some(95));
+        let (_, p) = load(&path, &[], &[]);
+        assert!(p.is_empty(), "the rewritten file is clean: {p:?}");
+    }
+
+    #[test]
+    fn an_unknown_env_value_resets_to_the_default() {
+        let path = tmp("reset-env");
+        std::fs::write(&path, "[graphics]\nfov = 95\n").unwrap();
+        let (s, p) = load(&path, &[("H2_FOV", "999")], &[]);
+        let st = s.state("graphics.fov").unwrap();
+        assert_eq!((st.value, st.source, st.locked), (Value::Int(70), Source::Default, false));
+        assert_eq!(p.len(), 1);
+        assert!(p[0].message.contains("H2_FOV") && p[0].message.contains("reset to the default"));
+    }
+
+    #[test]
     fn bad_values_are_problems_and_the_next_source_is_used() {
         let path = tmp("bad");
         std::fs::write(
@@ -742,9 +808,9 @@ mod tests {
             p[1]
         );
         assert!(p[2].message.contains("--fps graphics.fps"), "{}", p[2]);
-        // The environment's bad value falls to the file; the file's bad
-        // values to the defaults.
-        assert_eq!(s.get("graphics.fov"), Some(Value::Int(95)));
+        // A value the game does not know resets the setting to its
+        // default, from the environment or the file alike.
+        assert_eq!(s.get("graphics.fov"), Some(Value::Int(70)));
         assert_eq!(s.get("graphics.fps"), Some(Value::Int(30)));
         assert_eq!(s.get("pad_speaker.enabled"), Some(Value::Bool(true)));
         // A file that is not TOML: one problem, every setting at its default.
@@ -776,10 +842,9 @@ mod tests {
         assert!(p[0].message.contains("no such setting"));
         assert!(Flag::parse_set("graphics.fov").is_err());
         let s = Store::defaults(ALL);
-        assert!(matches!(
-            s.set("graphics.fov", Value::Int(200)),
-            Err(SetError::Invalid(_))
-        ));
+        let out = s.set("graphics.fov", Value::Int(200)).unwrap();
+        assert_eq!(s.get("graphics.fov"), Some(Value::Int(70)));
+        assert!(out.reset.is_some_and(|m| m.contains("graphics.fov") && m.contains("reset to the default")));
         assert!(matches!(
             s.set("graphics.nope", Value::Int(1)),
             Err(SetError::Unknown(_))

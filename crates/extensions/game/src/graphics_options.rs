@@ -62,11 +62,10 @@ pub static LIGHTING: Def = row!(
     "graphics.lighting",
     "Lighting",
     "Retail is the game's own lights. E3 lights each pixel with the 16 best lights, the first-person \
-     and flashlight lights too: about 1 ms a frame more at 4x on a base M3 (an estimate). Dynamic \
-     lights a level's sun live, so the level shadows it, where the level has a sun bake.",
+     and flashlight lights too: about 1 ms a frame more at 4x on a base M3 (an estimate).",
     "H2_LIGHTING",
     Some(lighting_env),
-    [choice(0, "retail", "Retail"), choice(1, "e3", "E3"), choice(2, "dynamic", "Dynamic")]
+    [choice(0, "retail", "Retail"), choice(1, "e3", "E3")]
 );
 
 pub static SHADOWS: Def = row!(
@@ -82,11 +81,10 @@ pub static SHADOWS: Def = row!(
 pub static REFLECTIONS: Def = row!(
     "graphics.reflections",
     "Reflections",
-    "Planar draws the world and objects in the ocean's mirror: 1 to 3 ms more on ocean views. Full also \
-     traces the screen for shiny materials: 1 to 2.5 ms more (estimates).",
+    "Planar draws the world and objects in the ocean's mirror: 1 to 3 ms more on ocean views (an estimate).",
     "H2_REFLECTIONS",
     None,
-    [choice(0, "retail", "Retail"), choice(1, "planar", "Planar"), choice(2, "full", "Full")]
+    [choice(0, "retail", "Retail"), choice(1, "planar", "Planar")]
 );
 
 pub static ANTI_ALIASING: Def = row!(
@@ -407,6 +405,65 @@ mod tests {
         assert_eq!(get(&s, &LIGHTING), 0);
         let (s, _) = with_env(&[("H2_LIGHTING", "e3")]);
         assert_eq!(get(&s, &LIGHTING), 1);
+    }
+
+    #[test]
+    fn dynamic_is_a_launch_value_and_leaves_the_row_at_retail() {
+        let (s, problems) = with_env(&[("H2_LIGHTING", "dynamic")]);
+        assert!(problems.is_empty(), "{problems:?}");
+        assert_eq!(get(&s, &LIGHTING), 0);
+    }
+
+    /// A value the game does not offer resets the setting to its default,
+    /// from the file (and the file entry is rewritten), the environment and
+    /// a set.
+    #[test]
+    fn reflections_full_is_unknown_and_resets_to_retail() {
+        let dir = std::env::temp_dir().join(format!("h2-gfx-full-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("settings.toml");
+        std::fs::write(&path, "[graphics]\nreflections = \"full\"\nshadows = 1\n").unwrap();
+        let (s, problems) = Store::load(&crate::setting_defs::defs(), Some(&path), &|_| None, &[]);
+        assert_eq!(get(&s, &REFLECTIONS), 0);
+        assert_eq!(get(&s, &SHADOWS), 1, "a known value stays");
+        assert!(problems.iter().any(|p| p.message.contains("graphics.reflections") || p.message.contains("reset to the default")), "{problems:?}");
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(!text.contains("full"), "{text}");
+        assert!(text.contains("reflections"), "{text}");
+        let _ = std::fs::remove_dir_all(&dir);
+
+        let env = |k: &str| (k == "H2_REFLECTIONS").then(|| "full".to_owned());
+        let (s, problems) = Store::load(&crate::setting_defs::defs(), None, &env, &[]);
+        assert_eq!(get(&s, &REFLECTIONS), 0);
+        assert!(problems.iter().any(|p| p.message.contains("H2_REFLECTIONS")), "{problems:?}");
+
+        let s = store();
+        let out = s.set(REFLECTIONS.key, Value::Int(2)).unwrap();
+        assert_eq!(get(&s, &REFLECTIONS), 0);
+        assert!(out.reset.is_some_and(|m| m.contains("graphics.reflections") && m.contains("retail")));
+    }
+
+    /// The Defs hold exactly the values the page offers, so a press (or the
+    /// picker) can never land on one that is not offered.
+    #[test]
+    fn every_row_holds_only_the_values_the_page_offers_and_steps_among_them() {
+        for row in page().unwrap() {
+            let held: Vec<i64> = row.def.values().iter().filter_map(|v| v.as_int()).collect();
+            assert_eq!(held, row.offered, "{}", row.def.key);
+            let mut v = row.def.default;
+            for _ in 0..held.len() * 2 {
+                v = row.def.next(v);
+                assert!(row.offered.contains(&v.as_int().unwrap()), "{}", row.def.key);
+            }
+        }
+    }
+
+    #[test]
+    fn an_unknown_value_names_as_the_rows_default() {
+        assert_eq!(name_or_default(&REFLECTIONS, 2), "retail");
+        assert_eq!(name_or_default(&REFLECTIONS, 1), "planar");
+        assert_eq!(name_or_default(&LIGHTING, -4), "retail");
     }
 
     #[test]

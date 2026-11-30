@@ -497,7 +497,7 @@ is copied, and H2V's addresses and structures differ.
   is reported, treated as retail and the file is not overwritten when it
   is not TOML. `H2_FOV=<degrees>` (30 to 150) or `H2_FOV=0` locks
   the value for the run; the row shows it and pressing it does nothing. A
-  bad `H2_FOV` is reported and ignored. Headless runs (`h2 run`) install
+  bad `H2_FOV` is reported and resets the setting to its default. Headless runs (`h2 run`) install
   neither the row nor the camera hook.
 
 ### Why culling stays right and the simulation does not change
@@ -568,7 +568,7 @@ and whether a change applies at once (`Live`) or at the next launch
 A new setting with a Video row is one `Def` with
 `menu: Some(Menu { screen: "video", order })`. `H2_FOV=0` means retail,
 `"uncapped"` is written as a string, and `H2_PAD_SPEAKER` may name a routes
-file. A bad `H2_PAD_MUTE` is ignored (the file or on). The log line after
+file. A bad `H2_PAD_MUTE` is reported and resets the setting to its default (on). The log line after
 a press names the key (`graphics.fps: 60`, or for a `Restart` setting
 `<key>: <value> from the next launch`).
 

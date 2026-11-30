@@ -273,7 +273,7 @@ pub type LiveOptions = native_render::frame_owner::Options;
 /// The Graphics rows (`crate::graphics_options`, docs/graphics/graphics-options.md)
 /// for the frame owner: with a store, the rows' live values, so a change
 /// lands between frames; without one, the variables read once. A value
-/// that is not one of the rows' names panics by name. The relight review
+/// a row does not know is the row's default. The relight review
 /// values of `H2_LIGHTING` are launch values with no row, so they stay as
 /// the launch set them.
 pub fn render_options(settings: Option<&Arc<settings::Store>>) -> Result<LiveOptions, String> {
