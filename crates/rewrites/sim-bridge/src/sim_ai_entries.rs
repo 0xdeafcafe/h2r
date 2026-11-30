@@ -19,7 +19,6 @@ use guest_layout::points::{self, Point};
 use hooks::Builder;
 use sim_ai::entry::{Args, Reg, RetKind, Sig, Thunk};
 use sim_ai::{AiCx, Nav};
-use sim_game::GameState;
 use sim_players::PlayersState;
 use sim_world::{Rng, Tick};
 
@@ -124,11 +123,10 @@ pub async fn run_entry(cx: Cx, sig: Sig, thunk: Thunk, needs_tags: bool) -> Entr
     // copy, which the outer call scattered before it called out), the objects and the stream.
     let mut ai = std::mem::take(&mut *sim_ai::guest::lock(&sim_ai::guest::AI));
     let mut players = PlayersState::default();
-    let mut game = GameState::default();
     // The AI's arrays stay in the guest: the headers and salts now, each record when the port
     // first touches it, through this entry's memory while `_reading` is held.
     let _reading = sim_ai::guest::reading(&cx);
-    let (rng, tick, mut objects, objects_at) = cx.write(|m| {
+    let (rng, tick, mut objects, objects_at, game) = cx.write(|m| {
         // The objects the last entry left, read again for what the guest
         // wrote since (`crate::object_writes`), not imported whole.
         let (objects, objects_at) = crate::object_writes::take(&mut *m);
@@ -138,14 +136,14 @@ pub async fn run_entry(cx: Cx, sig: Sig, thunk: Thunk, needs_tags: bool) -> Entr
             Ok(()) | Err(sim_players::ImportError::Fault(_)) => {}
             Err(e) => panic!("sim-ai entry: the guest's players array is corrupt: {e:?}"),
         }
-        game.inputs.engine = Some(
-            engine::game_seam::engine::env(m).unwrap_or_else(|e| panic!("sim-ai entry: the engine's globals: {e:?}")),
-        );
+        // The engine's globals and the live team pair tables (`1df560`, `1df5d0`, `20f040`).
+        let game = engine::game_seam::ai_view(m)
+            .unwrap_or_else(|e| panic!("sim-ai entry: the engine's globals and the pair tables: {e:?}"));
         let time = m.u32(points::GAME_TIME.base).unwrap_or_else(|e| panic!("sim-ai entry: the game time: {e:?}"));
         let now = m.u32(time.wrapping_add(engine::sim_tick::TIME_TICK)).unwrap_or(0);
         let rate = m.u16(time.wrapping_add(2)).unwrap_or(0) as i16;
         let rng = engine::players_seam::read_seed(m).unwrap_or_else(|e| panic!("sim-ai entry: the stream: {e:?}"));
-        (rng, Tick::new(now, rate.max(0) as u32), objects, objects_at)
+        (rng, Tick::new(now, rate.max(0) as u32), objects, objects_at, game)
     });
     // The map lifecycle slots run at a map load and dispose, before (or without) the AI's tags:
     // a multiplayer map has none to read. They read no tag, so they get empty views.

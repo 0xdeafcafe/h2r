@@ -297,7 +297,7 @@ reaches `HS_THREAD_EXECUTE` `0x209850`.
 | Object core | 37: `b9dd0` (63 callers), `bfe60` (21), `badc0` `b8d30` (20), `baf80` (17), `b8540` (16), `b9fc0` (11), `baf40` (10), `b7360` (8) | reads of the object record, the world basis and the walks' helpers; `ObjectCore` accessors cover the field reads |
 | Collision | 19: `1697c0` (13), `14a280` (6), `1dee80` (5), `11c010`, `11bed0` | `sim_collision::queries`; line of sight `29dd50` is lane 3's and calls `1697c0` |
 | Physics glue and Havok | 22, one caller each: 13 from lane 5 (recorded animation, squad placement), 3 from lane 1, 2 from lane 4, 1 from lane 3 | physics calls back into `1fc4b0` `1fc620` (lane 4), `1fa810` `1faa20` `1faeb0` `277840` (lane 5) |
-| Game | allegiance `1df560` (29), `15e020` (20); game time `1469f0` (16) | `sim_game`; `Tick` replaces the time reads |
+| Game | allegiance `1df560` (29), `15e020` (20); game time `1469f0` (16) | `sim_game`; `Tick` replaces the time reads. `AiCx::game` is `engine::game_seam::ai_view`, read from the guest at each AI row and Rust entry: the engine globals and, in the campaign, the live pair tables at `[0x4f55ec]`, so a script's `ai_allegiance` holds at once |
 | Sound | 7: `219430` (6) | `sim_sound`, from dialogue |
 | Seats | `1e9700`, `1e96a0`, `1e9720` | per-player targeting state, read by lanes 4 and 6 (**S**: lifecycle 21 in the owner map) |
 | Datum primitives, maths, CRT | 7, 26, 6 | `Pool`, `sim-core`; `320560` is the stack probe |

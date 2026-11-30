@@ -65,6 +65,22 @@ pub fn import(m: &dyn GuestMemory, g: &Mutex<GameState>) -> Result<(), MemFault>
         .collect()
 }
 
+/// The game store as the AI reads it (`sim_ai::AiCx::game`), live from the guest: the engine's
+/// globals and, in the campaign (mode 1), the pair timers' table with its two 16x16 matrices,
+/// which the team tests `1df560`, `1df5d0` and `20f040` read. The AI row and every Rust AI
+/// entry take it at their start, so a script's `ai_allegiance` (`2742f0` to `1df6c0`, whose
+/// fire `1df9c0` sets the pair's bits) holds from the next AI call on. Outside the campaign the
+/// tests do not read the matrices and the table may not be there, so they stay clear.
+pub fn ai_view(m: &dyn GuestMemory) -> Result<GameState, MemFault> {
+    let env = engine::env(m)?;
+    let mut game = GameState::default();
+    if env.mode == 1 {
+        game.timers = timers::read(m)?;
+    }
+    game.inputs.engine = Some(env);
+    Ok(game)
+}
+
 /// What the row at `entry` reads: only its own record and inputs.
 pub fn import_for(entry: u32, m: &dyn GuestMemory, g: &Mutex<GameState>) -> Result<(), MemFault> {
     match entry {

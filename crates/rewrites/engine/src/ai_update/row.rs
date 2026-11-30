@@ -15,7 +15,8 @@
 //!
 //! The players and the game's engine globals are read only: the players are taken out of the
 //! world for the row (no callee names them, so the guest's copy stays the one its functions read),
-//! and the engine's mode word is read from the guest at the row's start.
+//! and the engine's globals and the team pair tables (`game_seam::ai_view`) are read from the guest
+//! at the row's start.
 
 use std::sync::Arc;
 
@@ -24,7 +25,6 @@ use guest_layout::memory::{GuestMemory, MemFault};
 use sim_ai::entry::{Args, MEMS, Ret, Slot};
 use sim_ai::x::{Host, HostFuture, Stores};
 use sim_ai::{AiCx, AiTags, Nav};
-use sim_game::GameState;
 use sim_objects::ObjectTable;
 use sim_objects::store::{ObjectStore, lock_objects, scatter_objects_at};
 use sim_players::PlayersState;
@@ -177,9 +177,8 @@ impl Host for RowHost<'_, '_, '_> {
 
 fn body<'a>(a: &'a mut Access<'_>, t: &'a Tick, c: &'a Callouts<'a>) -> RowFuture<'a> {
     Box::pin(async move {
-        // The engine's globals, read before any store leaves the world.
-        let mut game = GameState::default();
-        game.inputs.engine = Some(c.read(|m| crate::game_seam::engine::env(m)).map_err(EntryError::Fault)?);
+        // The engine's globals and the live team pair tables, read before any store leaves the world.
+        let game = c.read(|m| crate::game_seam::ai_view(m)).map_err(EntryError::Fault)?;
         // The stores out of the world: the AI (`enter` imported it), the objects, the stream and
         // the players, which the AI reads and no callee names.
         // `enter` read the AI's headers and salts; each record loads through the row's memory
