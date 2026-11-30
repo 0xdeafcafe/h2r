@@ -30,3 +30,79 @@ pub fn f2b400(_cx: &mut AiCx, v: &mut [f32; 3]) -> f32 {
 pub fn f30bf0(_cx: &mut AiCx, v: &mut [f32; 3]) -> f32 {
     fp::normalise3(v)
 }
+
+/// `13da70` (`ecx` the count, `eax` the base, stack: the element size, the comparator, a context): the
+/// engine's quicksort over `slots`, with the comparator as retail calls it: `after(a, b)` is whether
+/// `a` sorts after `b`. A range of more than eight elements is partitioned around its middle element
+/// (moved to the front), scanning in from both ends while the comparator does not fire, the smaller
+/// side first; a short range moves its first greatest element to the end, repeatedly. Equal keys end
+/// where those swaps leave them, which a stable sort would not give.
+pub fn f13da70<T: Copy>(mut slots: &mut [T], after: &impl Fn(T, T) -> bool) {
+    while slots.len() > 8 {
+        slots.swap(0, slots.len() / 2);
+        let pivot = slots[0];
+        let (mut left, mut right) = (0, slots.len());
+        loop {
+            left += 1;
+            while left < slots.len() && !after(slots[left], pivot) {
+                left += 1;
+            }
+            right -= 1;
+            while right > 0 && !after(pivot, slots[right]) {
+                right -= 1;
+            }
+            if right < left {
+                break;
+            }
+            slots.swap(left, right);
+        }
+        slots.swap(0, right);
+        let (lo, tail) = slots.split_at_mut(right);
+        let hi = &mut tail[left - right..];
+        if lo.len() < hi.len() {
+            f13da70(lo, after);
+            slots = hi;
+        } else {
+            f13da70(hi, after);
+            slots = lo;
+        }
+    }
+    for end in (1..slots.len()).rev() {
+        let mut largest = 0;
+        for i in 1..=end {
+            if after(slots[i], slots[largest]) {
+                largest = i;
+            }
+        }
+        slots.swap(largest, end);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::f13da70;
+
+    #[test]
+    fn a_short_range_moves_the_first_greatest_to_the_end() {
+        // Keys equal in the first field: the first of the two greatest is the one moved to the end.
+        let mut v = [(1, 'a'), (3, 'b'), (3, 'c'), (2, 'd')];
+        f13da70(&mut v, &|a, b| a.0 > b.0);
+        assert_eq!(v, [(1, 'a'), (2, 'd'), (3, 'c'), (3, 'b')]);
+    }
+
+    #[test]
+    fn a_long_range_comes_out_ordered() {
+        let mut v: Vec<u32> = (0..100).map(|i| (i * 37 + 11) % 101).collect();
+        f13da70(&mut v, &|a, b| a > b);
+        assert!(v.windows(2).all(|w| w[0] <= w[1]));
+    }
+
+    #[test]
+    fn nothing_and_one_are_left_alone() {
+        let mut none: [u8; 0] = [];
+        f13da70(&mut none, &|a, b| a > b);
+        let mut one = [7u8];
+        f13da70(&mut one, &|a, b| a > b);
+        assert_eq!(one, [7]);
+    }
+}

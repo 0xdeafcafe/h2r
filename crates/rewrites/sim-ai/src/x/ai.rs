@@ -674,3 +674,97 @@ pub async fn f26a210(cx: &mut AiCx<'_>, clump: u32) {
 pub async fn f26b290(cx: &mut AiCx<'_>, clump: u32) {
     call(cx, 0x26b290, &[], &[clump]).await;
 }
+
+/// `204390` (`ebx` a squad index, or none): whether the squad is one the hand-off of the structure bsp
+/// keeps (`al`).
+pub async fn f204390(cx: &mut AiCx<'_>, squad: u32) -> bool {
+    call(cx, 0x204390, &[(Reg::Ebx, squad)], &[]).await.eax as u8 != 0
+}
+
+/// `203cc0` (`edx` a squad index): clears the squad's flag bit 7 and takes it off the bsp it was handed to.
+pub async fn f203cc0(cx: &mut AiCx<'_>, squad: u32) {
+    call(cx, 0x203cc0, &[(Reg::Edx, squad)], &[]).await;
+}
+
+/// `203d70` (stack 0 an actor, stack 1 a squad index, stack 2 a flag): puts the actor into the squad.
+pub async fn f203d70(cx: &mut AiCx<'_>, actor: Handle, squad: u32, flag: u32) {
+    call(cx, 0x203d70, &[], &[actor.raw(), squad, flag]).await;
+}
+
+/// `295e60` (stack 0 a structure bsp index): the flocks' pass for the bsp the hand-off chose.
+pub async fn f295e60(cx: &mut AiCx<'_>, bsp: i32) {
+    call(cx, 0x295e60, &[], &[bsp as u32]).await;
+}
+
+/// `210280` (no arguments): the scenario's AI points are refreshed for the loaded bsp.
+pub async fn f210280(cx: &mut AiCx<'_>) {
+    call(cx, 0x210280, &[], &[]).await;
+}
+
+/// `292f10` (no arguments): the scenario's flocks are made for the loaded bsp.
+pub async fn f292f10(cx: &mut AiCx<'_>) {
+    call(cx, 0x292f10, &[], &[]).await;
+}
+
+/// `292f60` (no arguments): the flocks' tick.
+pub async fn f292f60(cx: &mut AiCx<'_>) {
+    call(cx, 0x292f60, &[], &[]).await;
+}
+
+/// `204d30` (`eax` a squad or none, `ecx` a pointer to the three-word iterator, written): the first
+/// actor of the squad, or of the detached list for none (`[iterator + 8]`).
+pub async fn f204d30(cx: &mut AiCx<'_>, squad: u32) -> u32 {
+    let mut mem = [Some(Mem::new(Slot::Reg(Reg::Ecx), &[0; 3])), None];
+    call_mem(cx, 0x204d30, &[(Reg::Eax, squad)], &[], &mut mem).await;
+    mem[0].expect("the block comes back").words[2]
+}
+
+/// `1e2990` (`ecx` an actor, stack 0 a flag): the actor is let go.
+pub async fn f1e2990(cx: &mut AiCx<'_>, actor: u32, flag: u32) {
+    call(cx, 0x1e2990, &[(Reg::Ecx, actor)], &[flag]).await;
+}
+
+/// `1fc210` (`eax` an object, stack 0 an actor): the actor is told of the object.
+pub async fn f1fc210(cx: &mut AiCx<'_>, object: u32, actor: u32) {
+    call(cx, 0x1fc210, &[(Reg::Eax, object)], &[actor]).await;
+}
+
+/// `1e28b0` (`eax` an actor): the actor's weapon check.
+pub async fn f1e28b0(cx: &mut AiCx<'_>, actor: u32) {
+    call(cx, 0x1e28b0, &[(Reg::Eax, actor)], &[]).await;
+}
+
+/// `1e17d0` (`ebx` an actor, stack 0 an object): the actor lets go of the object.
+pub async fn f1e17d0(cx: &mut AiCx<'_>, actor: u32, object: u32) {
+    call(cx, 0x1e17d0, &[(Reg::Ebx, actor)], &[object]).await;
+}
+
+/// `205320` (stack 0 an object): the squads let go of the object.
+pub async fn f205320(cx: &mut AiCx<'_>, object: u32) {
+    call(cx, 0x205320, &[], &[object]).await;
+}
+
+/// `210020` (stack 0 an object): the object's dialogue entries are dropped.
+pub async fn f210020(cx: &mut AiCx<'_>, object: u32) {
+    call(cx, 0x210020, &[], &[object]).await;
+}
+
+/// `290b90` (stack 0 an object): the swarm spawners let go of the object.
+pub async fn f290b90(cx: &mut AiCx<'_>, object: u32) {
+    call(cx, 0x290b90, &[], &[object]).await;
+}
+
+/// `201a50` (`eax` a handle, `ecx` an object): the squad entry of a vehicle's passenger is dropped.
+pub async fn f201a50(cx: &mut AiCx<'_>, handle: u32, object: u32) {
+    call(cx, 0x201a50, &[(Reg::Eax, handle), (Reg::Ecx, object)], &[]).await;
+}
+
+/// `2103d0` (`edx` an object): the object leaves the vocalisations.
+pub async fn f2103d0(cx: &mut AiCx<'_>, object: u32) {
+    call(cx, 0x2103d0, &[(Reg::Edx, object)], &[]).await;
+}
+
+/// `26e370` (`ebx` an object): the firing sets let go of the object.
+pub async fn f26e370(cx: &mut AiCx<'_>, object: u32) {
+    call(cx, 0x26e370, &[(Reg::Ebx, object)], &[]).await;
+}

@@ -35,6 +35,10 @@ guest_layout::record! {
         countdown @ 0x22: i16,
         /// Three pairs of handles the level init sets to none (`1c8010`).
         pairs @ 0x24: [u32; 6],
+        /// How many handles the list at `+0x344` holds (`1c9f30` takes a deleted object out of it).
+        list_count @ 0x342: i16,
+        /// The handle list `1c9f30` keeps.
+        list @ 0x344: [u32; 8],
         /// Handle at `+0x364`, none after the level init.
         o364 @ 0x364: u32,
         /// Handle at `+0x36c`, none after the level init.

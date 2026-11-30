@@ -14,6 +14,8 @@ pub const CONTROL: u16 = 0x027f;
 pub const FORWARD: [f32; 3] = [1.0, 0.0, 0.0];
 /// `[[0x4687b0]]`: the up vector, (0, 0, 1).
 pub const UP: [f32; 3] = [0.0, 0.0, 1.0];
+/// `[0x4687bc]`: down.
+pub const DOWN: [f32; 3] = [0.0, 0.0, -1.0];
 /// `[[0x4687a4]]`: the zero vector.
 pub const ZERO: [f32; 3] = [0.0; 3];
 

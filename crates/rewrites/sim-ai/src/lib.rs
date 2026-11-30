@@ -28,6 +28,7 @@ pub mod actors;
 pub mod flocks;
 pub mod foreign;
 pub mod friendly;
+pub mod top;
 pub mod fp;
 pub mod lifecycle;
 pub mod notices;
@@ -69,6 +70,7 @@ pub fn all_ports() -> Vec<(&'static str, &'static [Port])> {
         ("swarms", swarms::PORTS),
         ("flocks", flocks::PORTS),
         ("friendly", friendly::PORTS),
+        ("top", top::PORTS),
         ("perception", perception::PORTS),
         ("targeting", targeting::PORTS),
         ("clumps", clumps::PORTS),
@@ -101,6 +103,7 @@ pub fn all_entries() -> Vec<(&'static str, &'static [Entry])> {
         ("swarms", swarms::ENTRIES),
         ("flocks", flocks::ENTRIES),
         ("friendly", friendly::ENTRIES),
+        ("top", top::ENTRIES),
         ("perception", perception::ENTRIES),
         ("targeting", targeting::ENTRIES),
         ("clumps", clumps::ENTRIES),

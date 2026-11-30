@@ -124,3 +124,31 @@ pub async fn f118e10(cx: &mut AiCx<'_>, unit: u32) -> [f32; 3] {
     call_mem(cx, 0x118e10, &[(Reg::Eax, unit)], &[], &mut mem).await;
     mem[0].expect("the block comes back").to_floats::<3>()
 }
+
+/// `e68c0` (`ecx` an action code, stack 0 an object): the biped's action (`BIPED_ACTION`).
+pub async fn fe68c0(cx: &mut AiCx<'_>, code: u32, object: u32) {
+    call(cx, 0xe68c0, &[(Reg::Ecx, code)], &[object]).await;
+}
+
+/// The seat walk's iterator (`UNIT_SEATS_BEGIN`'s block): the start, the end, the cursor, the parent,
+/// the object the last step found (word 4) and its seat word (word 5).
+pub type SeatWalk = [u32; 6];
+
+/// `d0620` (`eax` an object, `ebx` a pointer to the six-word [`SeatWalk`], written): begins the walk over
+/// the objects the root of `object` carries.
+pub async fn fd0620(cx: &mut AiCx<'_>, object: u32) -> SeatWalk {
+    let mut mem = [Some(Mem::new(Slot::Reg(Reg::Ebx), &[0; 6])), None];
+    call_mem(cx, 0xd0620, &[(Reg::Eax, object)], &[], &mut mem).await;
+    let mut walk = [0u32; 6];
+    walk.copy_from_slice(&mem[0].expect("the block comes back").words[..6]);
+    walk
+}
+
+/// `d0690` (`edx` a pointer to the [`SeatWalk`], read and written): steps the walk; whether it found an
+/// object (`al`, word 4 of the walk).
+pub async fn fd0690(cx: &mut AiCx<'_>, walk: &mut SeatWalk) -> bool {
+    let mut mem = [Some(Mem::new(Slot::Reg(Reg::Edx), walk)), None];
+    let ret = call_mem(cx, 0xd0690, &[], &[], &mut mem).await;
+    walk.copy_from_slice(&mem[0].expect("the block comes back").words[..6]);
+    ret.eax as u8 != 0
+}

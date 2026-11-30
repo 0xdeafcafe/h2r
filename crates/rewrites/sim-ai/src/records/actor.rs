@@ -32,10 +32,14 @@ guest_layout::record! {
         flag_d @ 0xd: u8,
         /// The game tick the actor went inactive (`1e35f0`).
         inactive_since @ 0x10: u32,
+        /// The game tick the squad hand-off (`1c7bb0`) put the actor on the detached list.
+        detached_at @ 0x14: u32,
         /// The driven unit (object handle).
         unit @ 0x18: u32,
         /// A second object handle `1e2f50` uses when `unit` is none (a swarm).
         other @ 0x1c: u32,
+        /// The next actor of the actor's squad, or of the detached list (`1c7bb0`, `1c8700`), none at the end.
+        next_in_squad @ 0x20: u32,
         /// Team index.
         team @ 0x24: i16,
         /// Squad handle.
@@ -179,6 +183,8 @@ guest_layout::record! {
         o722 @ 0x722: i16,
         o724 @ 0x724: u32,
         o764 @ 0x764: f32,
+        /// The factor `1c8440` scales a damage by, when positive.
+        o7c0 @ 0x7c0: f32,
         o7e0 @ 0x7e0: u32,
         /// The animation mode the unit control hands the unit (`1e4390`).
         animation_mode @ 0x7fc: u32,

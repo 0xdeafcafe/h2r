@@ -99,3 +99,10 @@ pub fn block_word(block: u32, at: u32) -> Off<u32> {
 /// Body `+70` and `+7c`: the vectors `28e770` copies into a swarm block.
 pub const OBJECT_70: Off<[f32; 3]> = Off::new(0x70);
 pub const OBJECT_7C: Off<[f32; 3]> = Off::new(0x7c);
+
+/// Body `+130`: the word `1c9f30` hands `a7bc0` when it deletes a unit.
+pub const OBJECT_130: Off<u32> = Off::new(0x130);
+/// Body `+b2`: flag bits; bit 1 `1c9f30` tests.
+pub const OBJECT_B2: Off<u8> = Off::new(0xb2);
+/// Vehicle body `+3a0`: a handle `1c9f30` hands `201a50` when it deletes a vehicle.
+pub const VEHICLE_3A0: Off<u32> = Off::new(0x3a0);

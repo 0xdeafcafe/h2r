@@ -115,3 +115,25 @@ pub async fn fba1d0(cx: &mut AiCx<'_>, object: impl Word) -> [f32; 3] {
     call_mem(cx, 0xba1d0, &[(Reg::Eax, object.word())], &[0], &mut mem).await;
     mem[0].expect("the block comes back").to_floats::<3>()
 }
+
+/// `b83b0` (stack 0 an object, stack 1 a flag): deletes the object and its children
+/// (`OBJECT_DELETE_TREE`).
+pub async fn fb83b0(cx: &mut AiCx<'_>, object: u32, flag: u32) {
+    call(cx, 0xb83b0, &[], &[object, flag]).await;
+}
+
+/// `b8460` (stack 0 an object, stack 1 a flag): frees the object and its children
+/// (`OBJECT_FREE_TREE`).
+pub async fn fb8460(cx: &mut AiCx<'_>, object: u32, flag: u32) {
+    call(cx, 0xb8460, &[], &[object, flag]).await;
+}
+
+/// `211640` (`edx` an object): the object's state thunk (`OBJECT_STATE_THUNK_B`).
+pub async fn f211640(cx: &mut AiCx<'_>, object: u32) {
+    call(cx, 0x211640, &[(Reg::Edx, object)], &[]).await;
+}
+
+/// `a7bc0` (`eax` the word at body `+0x130`, `edx` an object): lets go of what the word names.
+pub async fn fa7bc0(cx: &mut AiCx<'_>, word: u32, object: u32) {
+    call(cx, 0xa7bc0, &[(Reg::Eax, word), (Reg::Edx, object)], &[]).await;
+}
