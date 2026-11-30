@@ -8,6 +8,13 @@
 //! a copy of physical RAM. What it leaves is compared with what the Rust
 //! tick left, byte for byte, over every mapped page but the dead stack
 //! and the declared dead scratch ([`DEAD_SCRATCH`]).
+//! A call into an entry over a Rust-owned store ([`RUST_OWNED`]) is not run
+//! lifted: the oracle runs the Rust entry the game's hook runs
+//! (`sim_bridge::sim_sound::entries::run`) over the sound table the trace
+//! records at the tick's entry ([`Sound`]), on the machine through a
+//! `Cx` ([`drive`]). The entry's guest calls run lifted on the same
+//! machine. After the tick the table is compared with the one the Rust
+//! tick left, as owner `sound-table`.
 //! The first difference is reported with the tick, the address, the region
 //! that owns it and the lifted row that last wrote it.
 //!
@@ -26,10 +33,15 @@
 
 use std::collections::{BTreeSet, HashMap};
 use std::ops::Range;
+use std::sync::{Arc, Mutex};
 
-use engine::parity_trace::{self, Mapping, PAGE, Tick, Trace};
+use engine::parity_trace::{self, Mapping, PAGE, SoundSection, Tick, Trace};
+use guest_layout::entry::{self as gentry, Cx, EntryFuture, GuestCall, Regs, Step};
+use sim_bridge::sim_sound::entries as sound_entries;
+use sim_sound::instances::Sounds;
 use engine::sim_tick::{self, SYSTEMS};
 use guest_layout::memory::GuestMemory;
+use guest_layout::points::{self, Point};
 use ir::interp::{Cpu, Flow, MemFault, Memory};
 use lifted::code::{Code, StepError};
 
@@ -71,6 +83,67 @@ const DEAD_SCRATCH: &[(Range<u32>, &str)] = &[(0x0050_4410..0x0050_44c4, "anim s
 /// The [`DEAD_SCRATCH`] ranges.
 fn dead_scratch() -> Vec<Range<u32>> {
     DEAD_SCRATCH.iter().map(|(r, _)| r.clone()).collect()
+}
+
+/// An entry the game's plan replaces whose lifted body reads a Rust-owned
+/// store. Where the game runs the Rust entry, the oracle must not run the
+/// lifted body (it reads a guest pointer the Rust side leaves null): it
+/// runs the Rust entry over the trace's table ([`run_rust_entry`]).
+struct RustOwned {
+    point: &'static Point,
+    /// The store the entry reads.
+    store: &'static str,
+}
+
+const fn owned(point: &'static Point, store: &'static str) -> RustOwned {
+    RustOwned { point, store }
+}
+
+/// The sound manager's entries (`sim_bridge::sim_sound::entries::ENTRIES`,
+/// installed on every run). The instance pool `[0x4e637c]` is 0 in guest
+/// memory after `0x1253d0`'s Rust body: "a guest function that still reads
+/// the pool faults at once with its address", and 47 functions read it
+/// (docs/engine/sound-instances.md, "The table", "Design", and "E"). The
+/// instance, loop and start pools and the chooser's history are the table's
+/// `Sounds`, which is no part of the trace's RAM: the trace holds them as
+/// the sound section of each tick's entry and exit.
+///
+/// A call into one of these runs the Rust function the game's hook runs,
+/// over the machine and the table decoded from the entry's section
+/// ([`run_rust_entry`]). `0x21d110` is the one the oracle met on
+/// cyclotron-walk tick 1: `0x126000` (`SOUND_IMPULSE_ALLOCATE`, called from
+/// `0x21d2af`, inside `0x21d110`) reads `[0x4e637c]`.
+///
+/// The sound entries that read guest state only (`0x125f10`, `0x125d60`,
+/// `0x125360`, `0x125a90`, `0x1272c0`, `0x126660`, `0x127400`, `0x219430`,
+/// `0x2194a0`) are not here: their lifted bodies run, and one that reads
+/// the pool still faults with its address. `0x18c8c0` (the dialogue finish
+/// callback) and the pool's other readers are reached only through the
+/// entries above. A store that leaves guest memory later (the actor and
+/// squad arrays, sim-rewrite.md section 5) joins this table with its entries.
+static RUST_OWNED: &[RustOwned] = &[
+    owned(&points::SOUND_START_RECORD, "instance pool, start pool, chooser"),
+    owned(&points::SOUND_STARTS_UPDATE, "start pool"),
+    owned(&points::SOUND_START_LAYER_NEW, "start pool"),
+    owned(&points::SOUND_START_LAYER_PLAY, "start pool"),
+    owned(&points::SOUND_START_LAYER_RUN, "start pool, instance pool"),
+    owned(&points::SOUND_STOP_INSTANCE, "instance pool"),
+    owned(&points::SOUND_STOP_ALL, "instance pool"),
+    owned(&points::SOUND_STOP_FLAGS, "instance pool, start pool"),
+    owned(&points::SOUND_MAP_DISPOSE, "instance, loop and start pools"),
+    owned(&points::SOUND_BSP_LOADED, "instance pool"),
+    owned(&points::SOUND_MANAGER_CREATE, "instance pool, channels"),
+    owned(&points::SOUND_MANAGER_DISPOSE, "instance pool, channels"),
+    owned(&points::SOUND_UPDATE, "instance and loop pools"),
+    owned(&points::SOUND_LOOP_UPDATE, "loop pool"),
+    owned(&points::SOUND_LOOP_SOURCE, "loop pool"),
+    owned(&points::SOUND_CHOOSE, "chooser history"),
+    owned(&points::SOUND_PICK, "chooser history"),
+];
+
+/// The [`RUST_OWNED`] row for a call target.
+fn rust_owned(target: u32) -> Option<&'static RustOwned> {
+    RUST_OWNED.iter().find(|r| r.point.base == target)
 }
 
 /// The rows the lifted tick runs, by id: 0 is no writer, 1 the body.
@@ -270,12 +343,39 @@ fn run_lifted(
     m: &mut Machine,
     rows: &mut Rows,
     setup: &Setup,
+    sound: &mut Sound,
     regs: [u32; 8],
     entry: u32,
     limit: u64,
 ) -> Result<u64, Stopped> {
     let mut cpu = Cpu { gpr: regs, eip: entry, eflags: 0x2, mxcsr: MXCSR, fs_base: setup.fs_base, ..Default::default() };
     cpu.x87.control = X87_CONTROL;
+    run_cpu(code, m, rows, setup, sound, cpu, limit).map(|(steps, _)| steps)
+}
+
+/// Where a stop is: the open calls (callee, call site), the row and the
+/// registers.
+fn stopped(rows: &Rows, what: String, calls: &[(u32, u32)], row: u16, regs: [u32; 8]) -> Stopped {
+    let chain: Vec<String> = calls.iter().rev().take(8).map(|(f, c)| format!("{f:#x} from {c:#x}")).collect();
+    Stopped(format!(
+        "{what}, in row {}; regs eax..edi {:x?}; calls (innermost first) [{}]",
+        rows.name(row),
+        regs,
+        chain.join(", ")
+    ))
+}
+
+/// [`run_lifted`] from a CPU: to the return of the function it enters, the
+/// steps and the CPU as it returned.
+fn run_cpu(
+    code: &mut dyn Code,
+    m: &mut Machine,
+    rows: &mut Rows,
+    setup: &Setup,
+    sound: &mut Sound,
+    mut cpu: Cpu,
+    limit: u64,
+) -> Result<(u64, Cpu), Stopped> {
     let users = sim_tick::local_users(&View(m));
     // The seed words, and their writers, as a presentation phase found them.
     let seeds = guest_layout::global::RANDOM_SEEDS.base;
@@ -294,14 +394,20 @@ fn run_lifted(
                 },
                 e => format!("{e} at {at:#010x}"),
             };
-            let chain: Vec<String> = calls.iter().rev().take(8).map(|(f, c)| format!("{f:#x} from {c:#x}")).collect();
-            Stopped(format!(
-                "{what}, in row {}; regs eax..edi {:x?}; calls (innermost first) [{}]",
-                rows.name(m.row),
-                regs_now,
-                chain.join(", ")
-            ))
+            stopped(rows, what, &calls, m.row, regs_now)
         })?;
+        // A call into an entry over a Rust-owned store is not run lifted:
+        // the Rust entry runs over the trace's table.
+        if let Flow::Call { target, continuation } = flow {
+            if let Some(r) = rust_owned(target) {
+                if let Err(why) = run_rust_entry(code, m, rows, setup, sound, &mut cpu, target, continuation, limit) {
+                    calls.push((target, continuation));
+                    let what = format!("{} ({target:#010x}), run as the Rust entry over the trace's sound table ({}): {why}", r.point.name, r.store);
+                    return Err(stopped(rows, what, &calls, m.row, regs_now));
+                }
+                continue;
+            }
+        }
         match flow {
             Flow::Call { target, continuation } => calls.push((target, continuation)),
             Flow::Return { .. } => {
@@ -331,7 +437,7 @@ fn run_lifted(
                 }
                 depth += 1;
             }
-            Flow::Return { .. } if depth == 0 => return Ok(steps + 1),
+            Flow::Return { .. } if depth == 0 => return Ok((steps + 1, cpu)),
             Flow::Return { .. } => {
                 depth -= 1;
                 if depth == 0 {
@@ -351,6 +457,222 @@ fn run_lifted(
     }
     Err(Stopped(format!("past {limit} steps at {:#010x}, in row {}", cpu.eip, rows.name(m.row))))
 }
+
+/// The machine as `GuestMemory`, for a Rust entry to run on: the same
+/// translation and the same all-or-nothing writes as the lifted code gets,
+/// with the writing row on the words it writes.
+impl GuestMemory for Machine<'_> {
+    fn read(&self, addr: u32, buf: &mut [u8]) -> Result<(), guest_layout::memory::MemFault> {
+        read(self, addr, buf).map_err(|f| guest_layout::memory::MemFault { addr: f.addr, len: buf.len() as u32, write: false })
+    }
+    fn write(&mut self, addr: u32, data: &[u8]) -> Result<(), guest_layout::memory::MemFault> {
+        <Machine<'_> as Memory>::write(self, addr, data)
+            .map_err(|f| guest_layout::memory::MemFault { addr: f.addr, len: data.len() as u32, write: true })
+    }
+}
+
+/// The sound table over one tick: the Rust sound entries the oracle runs
+/// share it, as the game's hooks share the process's table. It starts as
+/// the table the trace records at the tick's entry
+/// ([`parity_trace::SoundSection`]) and is compared with the one the Rust
+/// tick left ([`compare_sound`]).
+struct Sound {
+    table: sound_entries::Shared,
+    /// The tick's mappings, leaked once so a [`Machine`] can move into a
+    /// `Cx` (which holds its memory for `'static`). A few hundred bytes a
+    /// tick, in a test process.
+    maps: Option<&'static [Mapping]>,
+}
+
+impl Sound {
+    /// The table the section holds; no bytes is an empty table. The table
+    /// reads its tags and levels from the machine at each call, as the
+    /// game's does.
+    fn new(section: &SoundSection) -> Result<Sound, String> {
+        let mut table = sound_entries::Table::guest();
+        if !section.bytes.is_empty() {
+            let sounds = Sounds::decode(section.version, &section.bytes).map_err(|e| {
+                format!("the trace's sound section (version {}, {} bytes) does not decode: {e}", section.version, section.bytes.len())
+            })?;
+            table.restore(sounds);
+        }
+        Ok(Sound { table: Arc::new(Mutex::new(table)), maps: None })
+    }
+
+    /// The table's snapshot section bytes now.
+    fn encode(&self) -> Vec<u8> {
+        sound_entries::lock(&self.table).sounds.encode()
+    }
+
+    fn maps(&mut self, maps: &[Mapping]) -> &'static [Mapping] {
+        *self.maps.get_or_insert_with(|| Box::leak(maps.to_vec().into_boxed_slice()))
+    }
+}
+
+/// A call into the Rust-owned entry at `target`, as the game's hook runs
+/// it: the same `entries::run` over the table, with the CPU's registers
+/// as the hook's entry registers. The CPU then returns as the hook
+/// returns: `eax`, `esp` past the return address and the argument bytes
+/// the entry pops, and `esi` or `xmm0` where the entry sets them.
+#[allow(clippy::too_many_arguments)]
+fn run_rust_entry(
+    code: &mut dyn Code,
+    m: &mut Machine,
+    rows: &mut Rows,
+    setup: &Setup,
+    sound: &mut Sound,
+    cpu: &mut Cpu,
+    target: u32,
+    continuation: u32,
+    limit: u64,
+) -> Result<(), String> {
+    let entry = sound_entries::ENTRIES
+        .iter()
+        .find(|e| e.point.base == target)
+        .ok_or_else(|| format!("the sound table installs no entry at {target:#010x}"))?;
+    let regs = Regs {
+        eax: cpu.gpr[0],
+        ecx: cpu.gpr[1],
+        edx: cpu.gpr[2],
+        ebx: cpu.gpr[3],
+        esp: cpu.gpr[4],
+        ebp: cpu.gpr[5],
+        esi: cpu.gpr[6],
+        edi: cpu.gpr[7],
+        xmm0: cpu.xmm[0],
+        xmm_hi: [cpu.xmm[3], cpu.xmm[4], cpu.xmm[5], cpu.xmm[6], cpu.xmm[7]],
+        st0: None,
+    };
+    let table = Arc::clone(&sound.table);
+    let make = move |cx: Cx| -> EntryFuture { Box::pin(sound_entries::run(cx, Arc::clone(&table), entry)) };
+    let row = rows.of(target);
+    let ret = drive(code, m, rows, setup, sound, regs, row, &make, limit)?;
+    cpu.eip = continuation;
+    cpu.gpr[0] = ret.eax;
+    cpu.gpr[4] = cpu.gpr[4].wrapping_add(4 + u32::from(ret.pop));
+    if let Some(esi) = ret.esi {
+        cpu.gpr[6] = esi;
+    }
+    if let Some(x) = ret.xmm0 {
+        cpu.xmm[0] = u128::from(x);
+    }
+    Ok(())
+}
+
+/// Runs an entry body to its return on the machine: the machine's RAM
+/// moves into the body's `Cx` for the run and comes back after it, whatever
+/// the body returned. A guest call the body makes runs lifted on the same
+/// machine ([`guest_call`]), as the runtime's driver makes it. Writes the
+/// body makes carry `row`.
+#[allow(clippy::too_many_arguments)]
+fn drive(
+    code: &mut dyn Code,
+    m: &mut Machine,
+    rows: &mut Rows,
+    setup: &Setup,
+    sound: &mut Sound,
+    regs: Regs,
+    row: u16,
+    make: &dyn Fn(Cx) -> EntryFuture,
+    limit: u64,
+) -> Result<gentry::Ret, String> {
+    let kept = m.row;
+    let owned = Machine { ram: std::mem::take(&mut m.ram), maps: sound.maps(m.maps), writer: std::mem::take(&mut m.writer), row };
+    let shared = Arc::new(Mutex::new(owned));
+    let cx = Cx::new(Arc::clone(&shared), regs);
+    let mut fut = make(cx.clone());
+    let result = loop {
+        match gentry::poll(&mut fut, &cx) {
+            Step::Done(Ok(ret)) => break Ok(ret),
+            Step::Done(Err(e)) => break Err(format!("the entry failed: {e}")),
+            Step::Call(call) => {
+                let mut g = shared.lock().unwrap_or_else(|e| e.into_inner());
+                g.row = row;
+                match guest_call(code, &mut g, rows, setup, sound, &regs, &call, limit) {
+                    Ok(out) => gentry::resume(&cx, out),
+                    Err(e) => break Err(e),
+                }
+            }
+        }
+    };
+    drop(fut);
+    drop(cx);
+    let owned = match Arc::try_unwrap(shared) {
+        Ok(mutex) => mutex.into_inner().unwrap_or_else(|e| e.into_inner()),
+        Err(_) => panic!("the entry kept a handle on the machine's memory"),
+    };
+    m.ram = owned.ram;
+    m.writer = owned.writer;
+    m.row = kept;
+    result
+}
+
+/// One guest call of an entry body, run lifted: the registers the call
+/// sets over the entry's, its arguments and a return address at the stack
+/// the body reserved ([`GuestCall::esp`]), and the callee's registers
+/// back. A call that loads the x87 stack or sets the MXCSR is not made.
+#[allow(clippy::too_many_arguments)]
+fn guest_call(
+    code: &mut dyn Code,
+    m: &mut Machine,
+    rows: &mut Rows,
+    setup: &Setup,
+    sound: &mut Sound,
+    entry: &Regs,
+    call: &GuestCall,
+    limit: u64,
+) -> Result<Regs, String> {
+    let target = call.target;
+    if !call.x87.is_empty() || call.mxcsr.is_some() {
+        return Err(format!("its guest call to {target:#010x} loads the x87 stack or sets the MXCSR, which the oracle does not do"));
+    }
+    let esp = call.esp(entry.esp);
+    for (i, v) in std::iter::once(&GUEST_CALL_RETURN).chain(&call.args).enumerate() {
+        let at = esp.wrapping_add(4 * i as u32);
+        Memory::write(m, at, &v.to_le_bytes())
+            .map_err(|f| format!("its guest call to {target:#010x}: the stack at {:#010x} does not write", f.addr))?;
+    }
+    let mut cpu = Cpu { eip: target, eflags: 0x2, mxcsr: MXCSR, fs_base: setup.fs_base, ..Default::default() };
+    cpu.x87.control = X87_CONTROL;
+    cpu.gpr = [
+        call.eax.unwrap_or(entry.eax),
+        call.ecx.unwrap_or(entry.ecx),
+        call.edx.unwrap_or(entry.edx),
+        call.ebx.unwrap_or(entry.ebx),
+        esp,
+        entry.ebp,
+        call.esi.unwrap_or(entry.esi),
+        call.edi.unwrap_or(entry.edi),
+    ];
+    cpu.xmm[0] = call.xmm0.unwrap_or(entry.xmm0);
+    cpu.xmm[1] = call.xmm1.unwrap_or(0);
+    cpu.xmm[2] = call.xmm2.unwrap_or(0);
+    for n in 0..5 {
+        cpu.xmm[3 + n] = call.xmm_hi[n].unwrap_or(entry.xmm_hi[n]);
+    }
+    let kept = m.row;
+    m.row = rows.of(target);
+    let out = run_cpu(code, m, rows, setup, sound, cpu, limit);
+    m.row = kept;
+    let (_, cpu) = out.map_err(|Stopped(why)| format!("its guest call to {target:#010x}: {why}"))?;
+    Ok(Regs {
+        eax: cpu.gpr[0],
+        ecx: cpu.gpr[1],
+        edx: cpu.gpr[2],
+        ebx: cpu.gpr[3],
+        esp: cpu.gpr[4],
+        ebp: cpu.gpr[5],
+        esi: cpu.gpr[6],
+        edi: cpu.gpr[7],
+        xmm0: cpu.xmm[0],
+        xmm_hi: [cpu.xmm[3], cpu.xmm[4], cpu.xmm[5], cpu.xmm[6], cpu.xmm[7]],
+        st0: None,
+    })
+}
+
+/// The return address of an entry's guest call: the lifted callee's `ret`
+/// at depth 0 ends the run, so nothing runs there.
+const GUEST_CALL_RETURN: u32 = 0xffff_fff0;
 
 /// A labelled range of guest memory.
 #[derive(Debug, Clone)]
@@ -568,13 +890,52 @@ fn check_tick(
         },
     };
     let regions = regions(&m, xbe);
-    if let Err(Stopped(why)) = run_lifted(code, &mut m, rows, setup, tick.regs, start, limit) {
+    let mut sound = match Sound::new(&tick.sound_entry) {
+        Ok(s) => s,
+        Err(e) => return Outcome::Oracle(e),
+    };
+    if let Err(Stopped(why)) = run_lifted(code, &mut m, rows, setup, &mut sound, tick.regs, start, limit) {
         return Outcome::Oracle(why);
     }
-    match compare(&m, entry, tick, &dead, scratch, rows, &regions) {
-        None => Outcome::Same,
-        Some(d) => Outcome::Differs(d),
+    let table = compare_sound(&sound, tick);
+    match (compare(&m, entry, tick, &dead, scratch, rows, &regions), table) {
+        (None, None) => Outcome::Same,
+        (None, Some(t)) => Outcome::Differs(t),
+        (Some(mut d), t) => {
+            if t.is_some() && !d.owners.iter().any(|o| o == SOUND_OWNER) {
+                d.owners.push(SOUND_OWNER.to_owned());
+            }
+            Outcome::Differs(d)
+        }
     }
+}
+
+/// The owner a difference in the sound table is reported under.
+const SOUND_OWNER: &str = "sound-table";
+
+/// The oracle's table after the tick against the section the Rust tick
+/// left: the first differing byte of the encode, as the address.
+/// A trace with no section on either side has no table to compare.
+fn compare_sound(sound: &Sound, tick: &Tick) -> Option<Divergence> {
+    if tick.sound_entry.bytes.is_empty() && tick.sound_exit.bytes.is_empty() {
+        return None;
+    }
+    let (oracle, rust) = (sound.encode(), &tick.sound_exit.bytes);
+    if oracle == *rust {
+        return None;
+    }
+    let at = oracle.iter().zip(rust).position(|(a, b)| a != b).unwrap_or(oracle.len().min(rust.len()));
+    let bytes = oracle.iter().zip(rust).filter(|(a, b)| a != b).count() + oracle.len().abs_diff(rust.len());
+    Some(Divergence {
+        addr: at as u32,
+        lifted: oracle.get(at).copied().unwrap_or(0),
+        rust: rust.get(at).copied().unwrap_or(0),
+        row: "rust sound entries".into(),
+        rust_wrote: *rust != tick.sound_entry.bytes,
+        owner: format!("{SOUND_OWNER} +{at:#x}"),
+        bytes,
+        owners: vec![SOUND_OWNER.to_owned()],
+    })
 }
 
 /// A whole trace's outcome.
@@ -729,14 +1090,19 @@ fn assembled() -> lifted::code::Assembled {
 /// A one-tick trace: the entry RAM with a return address at `ESP`, and the
 /// Rust tick's exit storing `rust` at `STORE`.
 fn one_tick(rust: u32) -> Trace {
+    one_tick_sound(rust, &SoundSection::default(), &SoundSection::default())
+}
+
+/// [`one_tick`] with the sound table's sections at the entry and exit.
+fn one_tick_sound(rust: u32, sound_entry: &SoundSection, sound_exit: &SoundSection) -> Trace {
     let maps = vec![Mapping { virtual_start: 0, len: RAM as u32, physical_start: 0, perms: 7 }];
     let header = parity_trace::Header { map: "test".into(), scenario: "store".into(), name: "t".into(), ticks_wanted: 1 };
     let mut r = parity_trace::Recorder::new(Vec::new(), &header, RAM).unwrap();
     let mut ram = vec![0u8; RAM];
     ram[ESP as usize..ESP as usize + 4].copy_from_slice(&0xdead_0000u32.to_le_bytes());
-    r.entry(&ram, &maps, 7, [0, 0, 0, 0, ESP, 0, 0, 0]).unwrap();
+    r.entry(&ram, &maps, 7, [0, 0, 0, 0, ESP, 0, 0, 0], sound_entry).unwrap();
     ram[STORE as usize..STORE as usize + 4].copy_from_slice(&rust.to_le_bytes());
-    r.exit(&ram, 8).unwrap();
+    r.exit(&ram, 8, sound_exit).unwrap();
     parity_trace::read(&r.finish().unwrap()[..]).unwrap()
 }
 
@@ -746,7 +1112,11 @@ fn run_one(rust: u32) -> Outcome {
 
 /// [`run_one`] with `scratch` declared dead.
 fn run_one_with(rust: u32, scratch: &[Range<u32>]) -> Outcome {
-    let trace = one_tick(rust);
+    run_trace(&one_tick(rust), scratch)
+}
+
+/// The one tick of `trace` against the assembled body.
+fn run_trace(trace: &Trace, scratch: &[Range<u32>]) -> Outcome {
     let mut code = assembled();
     let mut rows = Rows::new();
     let setup = Setup { fs_base: 0, imports: HashMap::new() };
@@ -845,4 +1215,179 @@ fn the_kpcr_is_found_by_its_self_pointers() {
     assert_eq!(find_kpcr(&m), Some(kpcr));
     assert_eq!(dead_stack(&m, kpcr, 0x1_9000), Ok(0x1_8000..0x1_9000));
     assert!(dead_stack(&m, kpcr, 0x1_7000).is_err());
+}
+
+/// `call target` at `at` in a body assembled at [`BASE`].
+fn call(code: &mut [u8], at: usize, target: u32) {
+    code[at] = 0xe8;
+    let rel = target.wrapping_sub(BASE + at as u32 + 5);
+    code[at + 1..at + 5].copy_from_slice(&rel.to_le_bytes());
+}
+
+/// [`run_lifted`] on `code` from [`BASE`] over a zeroed RAM, the entry's
+/// return address at [`ESP`]. The machine comes back with its RAM.
+fn run_body(code: &[u8]) -> (Result<u64, Stopped>, Vec<u8>) {
+    let maps = vec![Mapping { virtual_start: 0, len: RAM as u32, physical_start: 0, perms: 7 }];
+    let mut ram = vec![0u8; RAM];
+    ram[ESP as usize..ESP as usize + 4].copy_from_slice(&0xdead_0000u32.to_le_bytes());
+    let mut m = Machine::new(&ram, &maps);
+    let mut asm = lifted::code::Assembled::new(BASE, code);
+    let setup = Setup { fs_base: 0, imports: HashMap::new() };
+    let mut sound = Sound::new(&SoundSection::default()).expect("an empty table");
+    let r = run_lifted(&mut asm, &mut m, &mut Rows::new(), &setup, &mut sound, [0, 0, 0, 0, ESP, 0, 0, 0], BASE, 1000);
+    (r, m.ram)
+}
+
+fn word_at(ram: &[u8], addr: u32) -> u32 {
+    u32::from_le_bytes(ram[addr as usize..addr as usize + 4].try_into().unwrap())
+}
+
+/// A call into a Rust-owned entry runs the Rust entry: there is no code at
+/// `0x219c30` or `0x126400`, so what comes back is the Rust body's answer
+/// and the argument bytes it pops.
+#[test]
+fn a_call_into_a_rust_owned_entry_runs_the_rust_entry() {
+    let loop_source = points::SOUND_LOOP_SOURCE.base;
+    // mov eax, 7; push 0; call SOUND_LOOP_SOURCE; mov [STORE], eax;
+    // mov eax, esp; mov [STORE + 4], eax; ret
+    let mut code = vec![0x90u8; 0x40];
+    code[0..5].copy_from_slice(&[0xb8, 7, 0, 0, 0]);
+    code[5..7].copy_from_slice(&[0x6a, 0]);
+    call(&mut code, 7, loop_source);
+    code[12] = 0xa3;
+    code[13..17].copy_from_slice(&STORE.to_le_bytes());
+    code[17..19].copy_from_slice(&[0x89, 0xe0]);
+    code[19] = 0xa3;
+    code[20..24].copy_from_slice(&(STORE + 4).to_le_bytes());
+    code[24] = 0xc3;
+    let (r, ram) = run_body(&code);
+    r.expect("the Rust entry ran");
+    assert_eq!(word_at(&ram, STORE), 0, "the Rust body's eax");
+    assert_eq!(word_at(&ram, STORE + 4), ESP, "its four argument bytes and the return address are popped");
+
+    // mov eax, 7; call SOUND_STOP_ALL; mov [STORE], eax; ret. The Rust
+    // body reads the sound globals, which this machine does not map: it
+    // does nothing, returns 0 and pops no arguments.
+    let mut code = vec![0x90u8; 0x20];
+    code[0..5].copy_from_slice(&[0xb8, 7, 0, 0, 0]);
+    call(&mut code, 5, points::SOUND_STOP_ALL.base);
+    code[10] = 0xa3;
+    code[11..15].copy_from_slice(&STORE.to_le_bytes());
+    code[15] = 0xc3;
+    let (r, ram) = run_body(&code);
+    r.expect("the Rust entry ran");
+    assert_eq!(word_at(&ram, STORE), 0, "the Rust body's eax, not the 7 the body set");
+}
+
+/// An entry body runs on the machine: its writes land in the RAM with the
+/// row it was given, its guest calls run lifted on the same machine with
+/// their arguments and return their registers, and the machine comes
+/// back whole. A body that fails, or a call the oracle cannot make, is
+/// named.
+#[test]
+fn an_entry_body_runs_on_the_machine_and_its_guest_calls_run_lifted() {
+    let maps = vec![Mapping { virtual_start: 0, len: RAM as u32, physical_start: 0, perms: 7 }];
+    let mut ram = vec![0u8; RAM];
+    ram[ESP as usize..ESP as usize + 4].copy_from_slice(&0xdead_0000u32.to_le_bytes());
+    // 0x1100: mov eax, [esp + 4]; add eax, 5; ret
+    let mut bytes = vec![0x90u8; 0x110];
+    bytes[0x100..0x108].copy_from_slice(&[0x8b, 0x44, 0x24, 0x04, 0x83, 0xc0, 0x05, 0xc3]);
+    let mut asm = lifted::code::Assembled::new(BASE, &bytes);
+    let setup = Setup { fs_base: 0, imports: HashMap::new() };
+    let regs = Regs { esp: ESP, ..Regs::default() };
+    let row = 5;
+
+    let make = |cx: Cx| -> EntryFuture {
+        Box::pin(async move {
+            let r = cx.call(GuestCall::new(0x1100).args([37])).await?;
+            cx.write(|m| m.set_u32(STORE, r.eax))?;
+            Ok(gentry::Ret::new(r.eax, 4))
+        })
+    };
+    let mut m = Machine::new(&ram, &maps);
+    m.row = 9;
+    let mut sound = Sound::new(&SoundSection::default()).unwrap();
+    let ret = drive(&mut asm, &mut m, &mut Rows::new(), &setup, &mut sound, regs, row, &make, 1000).expect("the body returns");
+    assert_eq!((ret.eax, ret.pop), (42, 4), "the lifted callee's answer comes back through the call");
+    assert_eq!(word_at(&m.ram, STORE), 42, "the body's write is in the machine's RAM");
+    assert_eq!(m.writer[STORE as usize / 4], row, "and carries the row the body ran under");
+    assert_eq!((m.ram.len(), m.writer.len(), m.row), (RAM, RAM / 4, 9), "the machine comes back whole");
+    assert_eq!(word_at(&m.ram, ESP - 8 + 4), 37, "the call's argument was pushed where the body reserved");
+
+    let fails = |_: Cx| -> EntryFuture { Box::pin(async { Err::<gentry::Ret, _>(gentry::EntryError::Stalled) }) };
+    let why = drive(&mut asm, &mut m, &mut Rows::new(), &setup, &mut sound, regs, row, &fails, 1000).expect_err("a failing body");
+    assert!(why.contains("the entry failed"), "{why}");
+    assert_eq!(m.ram.len(), RAM, "the RAM is back after a failure");
+
+    let mxcsr = |cx: Cx| -> EntryFuture {
+        Box::pin(async move {
+            cx.call(GuestCall::new(0x1100).mxcsr(0, 0)).await?;
+            Ok(gentry::Ret::new(0, 0))
+        })
+    };
+    let why = drive(&mut asm, &mut m, &mut Rows::new(), &setup, &mut sound, regs, row, &mxcsr, 1000).expect_err("an MXCSR call");
+    assert!(why.contains("MXCSR"), "{why}");
+    assert_eq!(m.ram.len(), RAM);
+
+    let nowhere = |cx: Cx| -> EntryFuture {
+        Box::pin(async move {
+            cx.call(GuestCall::new(0x9000)).await?;
+            Ok(gentry::Ret::new(0, 0))
+        })
+    };
+    let why = drive(&mut asm, &mut m, &mut Rows::new(), &setup, &mut sound, regs, row, &nowhere, 1000).expect_err("a call into nothing");
+    assert!(why.contains("its guest call to 0x00009000") && why.contains("no lifted code"), "{why}");
+}
+
+fn section(bytes: &[u8]) -> SoundSection {
+    SoundSection { version: Sounds::VERSION, bytes: bytes.to_vec() }
+}
+
+/// The table the trace holds at the entry is the one the oracle starts
+/// with, and the one it ends with is compared with the Rust tick's, as owner
+/// `sound-table`: the first differing byte of the encode, whatever memory
+/// says.
+#[test]
+fn the_sound_table_is_decoded_at_the_entry_and_compared_at_the_exit() {
+    let empty = Sounds::new().encode();
+    assert_eq!(Sound::new(&section(&empty)).unwrap().encode(), empty, "a table decodes and encodes to the same bytes");
+
+    // The same table on both sides, and the lifted body's write matching.
+    let out = run_trace(&one_tick_sound(1, &section(&empty), &section(&empty)), &[]);
+    assert!(matches!(out, Outcome::Same), "{out:?}");
+
+    // The Rust tick left a different table; memory agrees.
+    let mut other = empty.clone();
+    other[0] ^= 1;
+    let Outcome::Differs(d) = run_trace(&one_tick_sound(1, &section(&empty), &section(&other)), &[]) else { panic!("the tables differ") };
+    assert_eq!((d.addr, d.bytes, d.owner.as_str()), (0, 1, "sound-table +0x0"));
+    assert_eq!((d.lifted, d.rust), (empty[0], other[0]));
+    assert_eq!(d.owners, ["sound-table"]);
+    assert!(d.rust_wrote);
+
+    // Both differ: the memory difference is the first, the table an owner.
+    let Outcome::Differs(d) = run_trace(&one_tick_sound(2, &section(&empty), &section(&other)), &[]) else { panic!("both differ") };
+    assert_eq!(d.addr, STORE);
+    assert!(d.owners.iter().any(|o| o == "sound-table"), "{:?}", d.owners);
+
+    // A section that does not decode stops the oracle by name.
+    let Outcome::Oracle(why) = run_trace(&one_tick_sound(1, &section(&[1, 2, 3]), &section(&empty)), &[]) else { panic!("an undecodable table") };
+    assert!(why.contains("sound section") && why.contains("does not decode"), "{why}");
+
+    // A trace with no section on either side has no table to compare.
+    assert!(matches!(run_one(1), Outcome::Same));
+}
+
+/// Every row names an entry the sound table installs, once, and its store.
+#[test]
+fn the_rust_owned_table_holds_together() {
+    for (i, a) in RUST_OWNED.iter().enumerate() {
+        assert!(!a.store.is_empty(), "{}", a.point.name);
+        assert!(RUST_OWNED[i + 1..].iter().all(|b| b.point.base != a.point.base), "{} twice", a.point.name);
+        assert!(a.point.name.starts_with("SOUND_"), "{}", a.point.name);
+    }
+    for a in RUST_OWNED {
+        assert!(sound_entries::ENTRIES.iter().any(|e| e.point.base == a.point.base), "{} is not an entry the sound table installs", a.point.name);
+    }
+    assert!(rust_owned(0x0021_d110).is_some() && rust_owned(0x0012_6000).is_none());
 }

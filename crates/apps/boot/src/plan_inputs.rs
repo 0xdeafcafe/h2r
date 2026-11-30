@@ -35,6 +35,8 @@ pub struct PlanInputs {
     /// A level boot or `H2_PERF_FROM=level`.
     pub level: bool,
     pub agent: bool,
+    /// A DirectSound device (the agent's looping-sound monitor).
+    pub audio: bool,
     pub lockstep: bool,
     pub coop_probe: bool,
     pub theater: bool,
@@ -53,7 +55,7 @@ const PLAN: &str = "; plan ";
 const FEATURES: &str = "; features ";
 
 impl PlanInputs {
-    fn flags(&self) -> [(&'static str, bool); 17] {
+    fn flags(&self) -> [(&'static str, bool); 18] {
         let film = self.film.unwrap_or_default();
         [
             ("settings", self.settings),
@@ -63,6 +65,7 @@ impl PlanInputs {
             ("telemetry", self.telemetry),
             ("level", self.level),
             ("agent", self.agent),
+            ("audio", self.audio),
             ("lockstep", self.lockstep),
             ("coop_probe", self.coop_probe),
             ("theater", self.theater),
@@ -110,6 +113,7 @@ impl PlanInputs {
                 "telemetry" => inputs.telemetry = on,
                 "level" => inputs.level = on,
                 "agent" => inputs.agent = on,
+                "audio" => inputs.audio = on,
                 "lockstep" => inputs.lockstep = on,
                 "coop_probe" => inputs.coop_probe = on,
                 "theater" => inputs.theater = on,
@@ -154,6 +158,7 @@ mod tests {
             vfs: true,
             level: true,
             agent: true,
+            audio: true,
             theater: true,
             takeover: true,
             film: Some(Film { player_features: true, live_service: false }),

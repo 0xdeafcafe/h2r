@@ -5,6 +5,9 @@
 use std::collections::BTreeSet;
 
 use super::analysis;
+use super::grade;
+use super::islands;
+use super::brief;
 use super::model::{Acc, Edge, Func, Indirect, Metrics, Model, OwnerRow, Region, Side, parse_rows};
 use super::query::{self, SideFilter};
 
@@ -20,7 +23,7 @@ fn acc(func: u32, base: u32, off: i32, ptr: bool, read: bool, write: bool) -> Ac
     Acc { func, base, off, ptr, size: 4, read, write, indexed: false, site: func, n: 1 }
 }
 
-const TICK: u32 = 0x1000;
+use super::query::TICK;
 const A: u32 = 0x2000; // lifted, called by the tick and by B
 const B: u32 = 0x3000; // rust, calls A
 const C: u32 = 0x4000; // lifted, reached from A through a held address
@@ -195,7 +198,7 @@ fn the_sql_creates_every_table_and_escapes_text() {
     }
     assert!(sql.contains("INSERT INTO functions VALUES(8192,8224,32,'.text','Call','obj_update','lifted',0);"));
     assert!(sql.contains("'it''s quoted'"));
-    assert!(sql.contains("INSERT INTO calls VALUES(4096,8192,'call',4096,1);"));
+    assert!(sql.contains("INSERT INTO calls VALUES(1277920,8192,'call',1277920,1);"));
     assert!(sql.trim_end().ends_with("COMMIT;"));
     // Same model, same script.
     assert_eq!(sql, m.to_sql());
@@ -465,4 +468,323 @@ fn table_fan_out_weighs_less_than_a_call() {
     let call = e.iter().find(|x| (x.0, x.1) == (0, 1)).unwrap().2;
     let table = e.iter().find(|x| (x.0, x.1) == (0, 2)).unwrap().2;
     assert!(call >= 10.0 * table, "{call} {table}");
+}
+
+// ---------------------------------------------------------------------------
+// grade
+// ---------------------------------------------------------------------------
+
+const L_TICK: u32 = 0x7000; // library, called twice by A and once by B
+const L_HOST: u32 = 0x7100; // library, called by A, a host answer
+const L_ROOT: u32 = 0x7200; // library, called by an entry point only
+const L_DEAD: u32 = 0x7300; // library, called by D only
+const L_RENDER: u32 = 0x7400; // library, called by a render cluster
+const L_CHAIN: u32 = 0x7500; // library, called only by another library function
+const ENTRY: u32 = 0x6000;
+const R1: u32 = 0x6100;
+const R2: u32 = 0x6200;
+
+fn graded() -> Model {
+    let mut m = model();
+    for (a, n) in [(L_TICK, "XapiThing"), (L_HOST, "RtlFill"), (L_ROOT, "memcpy"), (L_DEAD, "strlen"), (L_RENDER, "D3DDevice_Draw"), (L_CHAIN, "inner")] {
+        m.funcs.insert(a, Func { library: true, ..func(a, n, Side::Lifted) });
+    }
+    m.funcs.insert(ENTRY, Func { source: "Entry".into(), ..func(ENTRY, "", Side::Lifted) });
+    m.funcs.insert(R1, func(R1, "render_scene", Side::Lifted));
+    m.funcs.insert(R2, func(R2, "render_post", Side::Lifted));
+    m.edges.extend([
+        Edge { n: 2, ..edge(A, L_TICK, "call") },
+        edge(B, L_TICK, "call"),
+        edge(A, L_HOST, "call"),
+        edge(ENTRY, L_ROOT, "call"),
+        edge(D, L_DEAD, "call"),
+        edge(R1, L_RENDER, "call"),
+        edge(R1, R2, "call"),
+        edge(L_TICK, L_CHAIN, "call"),
+    ]);
+    m.owners.push(OwnerRow { addr: L_HOST, side: "host".into(), point: String::new(), feature: String::new(), label: String::new(), kind: "host_answer".into(), source: String::new() });
+    m
+}
+
+fn grade_of(rows: &[grade::Row], a: u32) -> char {
+    rows.iter().find(|r| r.addr == a).unwrap().grade
+}
+
+#[test]
+fn library_functions_grade_by_reach_and_host_replacement() {
+    let mut m = graded();
+    // A cluster the names mark as render, holding R1 and R2.
+    for a in [R1, R2] {
+        m.analysis.insert(a, Metrics { cluster: 1, kcore: 3, between: 0 });
+    }
+    let rows = grade::rows(&m);
+    assert_eq!(rows.len(), 6, "only library functions are graded");
+    assert_eq!(grade_of(&rows, L_TICK), 'A');
+    assert_eq!(grade_of(&rows, L_CHAIN), 'A');
+    assert_eq!(grade_of(&rows, L_HOST), 'B');
+    assert_eq!(grade_of(&rows, L_RENDER), 'A');
+    assert_eq!(grade_of(&rows, L_ROOT), 'C');
+    assert_eq!(grade_of(&rows, L_DEAD), 'D');
+    let t = rows.iter().find(|r| r.addr == L_TICK).unwrap();
+    assert_eq!((t.calls, t.callers, t.reach, t.host, t.bytes), (3, 2, "tick", false, 0x20));
+    let r = rows.iter().find(|r| r.addr == L_RENDER).unwrap();
+    assert_eq!((r.reach, r.kcore), ("render", 3));
+    // A before B before C before D; by calls within a grade.
+    assert!(rows.windows(2).all(|w| w[0].grade <= w[1].grade));
+    assert_eq!(rows[0].addr, L_TICK);
+}
+
+#[test]
+fn without_clusters_render_reach_is_empty_and_the_report_says_so() {
+    let m = graded();
+    let rows = grade::rows(&m);
+    // R1 is called by nobody, so with no render cluster its library callee is dead.
+    assert_eq!(grade_of(&rows, L_RENDER), 'D');
+    let r = grade::grade(&m, 3);
+    assert!(r.text.contains("no clusters stored"));
+    assert_eq!(r.json["grades"]["A"]["functions"], 2);
+    assert_eq!(r.json["grades"]["B"]["functions"], 1);
+    assert_eq!(r.json["grades"]["D"]["functions"], 2);
+    assert_eq!(r.json["functions"].as_array().unwrap().len(), 6);
+    // The text lists the summary first, then at most `limit` rows.
+    assert!(r.text.find("A: 2").unwrap() < r.text.find("function\n").unwrap());
+    assert_eq!(r.text.lines().filter(|l| l.contains(" [lifted]")).count(), 3);
+}
+
+// ---------------------------------------------------------------------------
+// brief
+// ---------------------------------------------------------------------------
+
+/// [`model`] with A and C in cluster 2 and nothing else placed.
+fn briefed() -> Model {
+    let mut m = model();
+    for a in [A, C] {
+        m.analysis.insert(a, Metrics { cluster: 2, kcore: 1, between: 0 });
+    }
+    m
+}
+
+#[test]
+fn a_brief_scopes_a_cluster_by_id_or_by_a_member_else_one_function() {
+    let m = briefed();
+    let by_id = brief::scope(&m, "c2").unwrap();
+    assert_eq!(by_id.members, BTreeSet::from([A, C]));
+    assert_eq!(by_id.cluster, Some(2));
+    assert_eq!(brief::scope(&m, "2").unwrap().members, by_id.members);
+    let by_member = brief::scope(&m, "0x2004").unwrap();
+    assert_eq!(by_member.members, by_id.members);
+    assert!(by_member.title.contains("obj_update"), "{}", by_member.title);
+    // B has no stored cluster: the brief is B alone.
+    let alone = brief::scope(&m, "obj_think").unwrap();
+    assert_eq!((alone.cluster, alone.members), (None, BTreeSet::from([B])));
+    assert!(brief::scope(&m, "c9").is_err());
+}
+
+#[test]
+fn a_brief_marks_each_far_side_of_the_cut_rust_or_lifted() {
+    let m = briefed();
+    let r = brief::brief(&m, &brief::scope(&m, "c2").unwrap(), None, 100);
+    let ins = r.json["calls_in"].as_array().unwrap();
+    let far = |from: u32| ins.iter().find(|v| v["from"] == from).map(|v| v["far_side"].as_str().unwrap().to_owned());
+    assert_eq!(far(B).as_deref(), Some("already Rust"));
+    assert_eq!(far(TICK).as_deref(), Some("lifted"));
+    assert_eq!(far(D).as_deref(), Some("lifted"));
+    // A -> C stays inside the cluster.
+    assert!(r.json["calls_out"].as_array().unwrap().is_empty());
+    assert!(r.text.contains("| 0x00003000 obj_think [rust] | 0x00002000 obj_update [lifted] | call | already Rust |"), "{}", r.text);
+    // B's brief: its call out reaches lifted A, and its port is listed.
+    let rb = brief::brief(&m, &brief::scope(&m, "obj_think").unwrap(), None, 100);
+    assert_eq!(rb.json["calls_out"][0]["to"], A);
+    assert_eq!(rb.json["calls_out"][0]["far_side"], "lifted");
+    assert_eq!(rb.json["rust"][0]["point"], "OBJ_THINK");
+    assert_eq!(rb.json["rust"][0]["source"], "crates/x.rs:1");
+    assert_eq!(rb.json["indirect_calls"][0]["via"], "vtable");
+    // The cluster has no Rust member.
+    assert!(r.json["rust"].as_array().unwrap().is_empty());
+}
+
+#[test]
+fn a_brief_names_the_globals_and_who_else_writes_them() {
+    let m = briefed();
+    let r = brief::brief(&m, &brief::scope(&m, "c2").unwrap(), None, 100);
+    let g = r.json["globals"].as_array().unwrap();
+    let find = |ptr: bool, addr: u32| g.iter().find(|v| v["pointer_target"] == ptr && v["addr"] == addr).unwrap();
+    let store = find(false, STORE);
+    assert_eq!(store["name"], "OBJECT_STORE");
+    assert_eq!(store["readers"], serde_json::json!([A]));
+    let through = find(true, STORE);
+    assert_eq!(through["offsets"], serde_json::json!([0x10]));
+    assert_eq!(through["writers"], serde_json::json!([A]));
+    assert_eq!(through["outside_writers"], serde_json::json!([B]));
+    let flag = find(false, FLAG);
+    assert_eq!((flag["name"].as_str(), flag["kind"].as_str()), (Some("FLAG"), Some("const")));
+    assert_eq!(flag["outside_writers"], serde_json::json!([D]));
+    assert!(r.text.contains("| [OBJECT_STORE] |"), "{}", r.text);
+    // No image: the disassembly is left out by name.
+    assert!(r.text.contains("## Disassembly\n\nLeft out"));
+}
+
+#[test]
+fn a_brief_disassembles_each_member_and_names_what_it_reaches() {
+    let m = briefed();
+    // A: call C; mov eax, [FLAG]; push &B; ret. C has no bytes.
+    let mut code_a = vec![0xe8, 0xfb, 0x1f, 0x00, 0x00, 0xa1, 0x00, 0x91, 0x00, 0x00, 0x68, 0x00, 0x30, 0x00, 0x00, 0xc3];
+    code_a.resize(0x20, 0xcc);
+    let read = |va: u32, len: usize| (va == A).then(|| code_a[..len.min(code_a.len())].to_vec());
+    let r = brief::brief(&m, &brief::scope(&m, "c2").unwrap(), Some(&read), 4);
+    let lines: Vec<&str> = r.json["disassembly"][0]["lines"].as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();
+    assert_eq!(lines.len(), 4);
+    assert!(lines[0].starts_with("0x00002000  e8fb1f0000") && lines[0].ends_with("; 0x00004000 [lifted] (inside)"), "{}", lines[0]);
+    assert!(lines[1].ends_with("; FLAG"), "{}", lines[1]);
+    assert!(lines[2].ends_with("; &0x00003000 obj_think [rust]"), "{}", lines[2]);
+    assert!(lines[3].contains("ret") && !lines[3].contains(';'), "{}", lines[3]);
+    assert!(r.text.contains("Cut at 4 instructions"));
+    assert!(r.json["disassembly"][1]["lines"].is_null());
+    assert!(r.text.contains("### 0x00004000\n\nNo bytes in the image."));
+}
+
+#[test]
+fn disasm_lines_print_as_h2_disasm_does() {
+    let lines = brief::disasm_lines(&[0xc3], 0x1000, 10, &|_: &iced_x86::Instruction| None);
+    assert_eq!(lines, vec![format!("0x00001000  {:<20} ret", "c3")]);
+}
+
+// ---------------------------------------------------------------------------
+// islands
+// ---------------------------------------------------------------------------
+
+const ENTRY_I: u32 = 0x1000;
+const P: u32 = 0x1100;
+const Q: u32 = 0x1200;
+const R: u32 = 0x1300;
+const S: u32 = 0x1400;
+const OUT: u32 = 0x6000;
+const RS: u32 = 0x7000;
+const G_OUT: u32 = 0x9200; // written inside, read outside
+const G_IN: u32 = 0x9300; // read inside, written outside
+const G_RO: u32 = 0x9400; // read on both sides
+const G_PRIV: u32 = 0x9500; // written and read only inside
+
+/// tick -> ENTRY_I, tick -> OUT; ENTRY_I -> P, Q; P, Q -> R (a diamond);
+/// R -> S; S -> RS (Rust). ENTRY_I dominates ENTRY_I, P, Q, R, S and RS.
+fn island_model() -> Model {
+    let mut m = Model::default();
+    for (a, s) in [
+        (TICK, Side::Lifted),
+        (ENTRY_I, Side::Lifted),
+        (P, Side::Lifted),
+        (Q, Side::Lifted),
+        (R, Side::Lifted),
+        (S, Side::Lifted),
+        (OUT, Side::Lifted),
+        (RS, Side::Rust),
+    ] {
+        m.funcs.insert(a, func(a, "", s));
+    }
+    m.edges = vec![
+        edge(TICK, ENTRY_I, "call"),
+        edge(TICK, OUT, "call"),
+        edge(ENTRY_I, P, "call"),
+        edge(ENTRY_I, Q, "tail"),
+        edge(P, R, "call"),
+        edge(Q, R, "branch"),
+        edge(R, S, "call"),
+        edge(S, RS, "call"),
+    ];
+    m.accesses = vec![
+        acc(P, G_OUT, 0, false, false, true),
+        acc(OUT, G_OUT, 0, false, true, false),
+        acc(S, G_IN, 0, false, true, false),
+        acc(OUT, G_IN, 0, false, false, true),
+        acc(P, G_RO, 0, false, true, false),
+        acc(OUT, G_RO, 0, false, true, false),
+        acc(Q, G_PRIV, 0, false, false, true),
+        acc(R, G_PRIV, 0, false, true, false),
+    ];
+    m
+}
+
+fn dominated(d: &islands::Doms, e: u32) -> BTreeSet<u32> {
+    d.dominated(e).unwrap().into_iter().collect()
+}
+
+#[test]
+fn a_region_is_what_its_entry_dominates() {
+    let m = island_model();
+    let d = islands::Doms::new(&m);
+    assert_eq!(dominated(&d, ENTRY_I), BTreeSet::from([ENTRY_I, P, Q, R, S, RS]));
+    // The diamond's join is dominated by the entry, not by either arm.
+    assert_eq!(d.idom(R), Some(ENTRY_I));
+    assert_eq!(dominated(&d, P), BTreeSet::from([P]));
+    assert_eq!(d.idom(ENTRY_I), Some(TICK));
+    assert_eq!(d.idom(TICK), None);
+    // A second way in from outside takes the join (and what it leads to) out.
+    let mut m2 = island_model();
+    m2.edges.push(edge(OUT, R, "call"));
+    let d2 = islands::Doms::new(&m2);
+    assert_eq!(d2.idom(R), Some(TICK));
+    assert_eq!(dominated(&d2, ENTRY_I), BTreeSet::from([ENTRY_I, P, Q]));
+}
+
+#[test]
+fn held_addresses_make_roots_and_declared_edges_need_a_rust_caller() {
+    // A held address to R makes it a root: only the virtual root dominates it.
+    let mut m = island_model();
+    m.edges.push(edge(OUT, R, "ref"));
+    let d = islands::Doms::new(&m);
+    assert_eq!(d.idom(R), None);
+    assert_eq!(dominated(&d, ENTRY_I), BTreeSet::from([ENTRY_I, P, Q]));
+    // `declared` counts only from Rust: from lifted OUT it adds nothing.
+    let mut m = island_model();
+    m.edges.push(edge(OUT, R, "declared"));
+    assert_eq!(islands::Doms::new(&m).idom(R), Some(ENTRY_I));
+    m.funcs.insert(0x7100, func(0x7100, "", Side::Rust));
+    m.edges.push(edge(TICK, 0x7100, "call"));
+    m.edges.push(edge(0x7100, R, "declared"));
+    assert_eq!(islands::Doms::new(&m).idom(R), Some(TICK));
+    // A function nothing reaches has no region.
+    let mut m = island_model();
+    m.funcs.insert(0x8000, func(0x8000, "", Side::Lifted));
+    assert!(islands::Doms::new(&m).dominated(0x8000).is_none());
+}
+
+#[test]
+fn islands_count_what_the_region_shares_with_the_rest() {
+    let m = island_model();
+    let d = islands::Doms::new(&m);
+    let r = islands::regions(&m, &d);
+    let i = r.iter().find(|i| i.entry == ENTRY_I).unwrap();
+    assert_eq!((i.functions, i.bytes), (5, 5 * 0x20)); // the Rust RS is not counted
+    assert_eq!((i.callers, i.is_root, i.tick), (1, false, true));
+    assert_eq!(i.globals, 4);
+    // G_OUT (written in, read out) and G_IN (read in, written out) are shared;
+    // G_RO and G_PRIV are not.
+    assert_eq!(i.wshared, 2);
+    assert_eq!(i.calls_rust, 1);
+    // OUT alone is too small.
+    assert!(r.iter().all(|i| i.entry != OUT));
+    // Maximal only: the tick's region holds ENTRY_I's, so only the tick shows.
+    let report = islands::islands(&m, 10);
+    assert_eq!(report.json["islands"].as_array().unwrap().len(), 1);
+    assert_eq!(report.json["islands"][0]["entry"], TICK);
+    assert_eq!(report.json["islands"][0]["root"], true);
+}
+
+#[test]
+fn a_brief_can_be_scoped_to_an_island() {
+    let m = island_model();
+    let s = brief::island_scope(&m, "0x1000").unwrap();
+    assert_eq!(s.members, BTreeSet::from([ENTRY_I, P, Q, R, S, RS]));
+    assert_eq!(s.cluster, None);
+    assert!(s.title.starts_with("island 0x00001000"), "{}", s.title);
+    let r = brief::brief(&m, &s, None, 100);
+    assert_eq!(r.json["calls_in"][0]["from"], TICK);
+    assert!(r.json["calls_out"].as_array().unwrap().is_empty());
+    let globals = r.json["globals"].as_array().unwrap();
+    let g = |a: u32| globals.iter().find(|v| v["addr"] == a).unwrap();
+    assert_eq!(g(G_IN)["outside_writers"][0], OUT);
+    // No root reaches it: no island.
+    let mut m = island_model();
+    m.funcs.insert(0x8000, func(0x8000, "", Side::Lifted));
+    assert!(brief::island_scope(&m, "0x8000").is_err());
 }

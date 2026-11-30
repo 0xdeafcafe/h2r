@@ -486,7 +486,10 @@ rows, and at its exit, after the frame's services: the part of the Rust tick
 that retail's `GAME_TICK` does.
 
 Both are page deltas, so a trace of 90 ticks
-is about the RAM in use plus the pages each tick and each gap writes. What
+is about the RAM in use plus the pages each tick and each gap writes. Each
+entry and exit also carries the sound table's whole snapshot section (the
+bytes the world's sound store encodes), because the sound pools are
+Rust-owned and no part of RAM; the oracle runs the sound entries over it. What
 the game does between ticks (the input it read, the frame, the tick rows at
 the start and end, the node matrices, the sound phase) is in the next entry's
 delta, so the recorded input is in the trace as the bytes it wrote.
@@ -494,7 +497,7 @@ delta, so the recorded input is in the trace as the bytes it wrote.
 The trace goes to `sim-parity/<name>.h2pt` under the agent output root
 (`H2_AGENT_OUT`, else the cache directory), named by the input-log rules.
 An existing trace is kept unless `replace` is true, and one capture runs at
-a time (`BUSY`). The capture only reads RAM, and slows the ticks it records
+a time (`BUSY`). The capture only reads RAM and the sound table, and slows the ticks it records
 by two whole-RAM compares a tick.
 
 `scripts/sim-parity-capture.sh SCENARIO` saves a machine snapshot and an

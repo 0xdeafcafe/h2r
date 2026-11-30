@@ -1872,7 +1872,7 @@ fn the_rig_plans_from_the_games_recorded_inputs() {
     assert!(case.settings && case.xapi && case.vfs && case.level && case.agent && case.theater);
     assert!(!case.live && !case.coop_live && !case.light && !case.replaying && !case.lockstep);
     let rt = Arc::new(runtime::Runtime::new(runtime::Guest::new(), runtime::Dispatch::default()));
-    let rig = super::profiles::rig_registry(&rt, &read).unwrap();
+    let rig = super::profiles::rig_registry(&rt, &read, None).unwrap();
     assert_eq!(on_features(rig), on_features(registry(&case)));
     let window = super::profiles::profile_cases().into_iter().find(|(n, _)| *n == "window").unwrap().1;
     assert_ne!(

@@ -461,6 +461,13 @@ pub(crate) struct Case {
     /// non-player features and Forge with no film or a film's header
     /// (`registration::non_player`, `registration::local_forge`).
     pub replaying: bool,
+    /// A DirectSound device (`agent-audio`), when `host_parts`.
+    pub audio: bool,
+    /// The host parts the plan tests leave out and a played game has: the
+    /// Video screen's list classes (a model from the settings store), the
+    /// agent's controller routes (XAPI pads) and its looping-sound monitor.
+    /// Only the sim rig turns it on, so the lift's profiles stay as they are.
+    pub host_parts: bool,
 }
 
 impl Case {
@@ -484,6 +491,8 @@ impl Case {
             light: false,
             host_lobby: false,
             replaying: false,
+            audio: false,
+            host_parts: false,
         }
     }
 
@@ -511,6 +520,8 @@ impl Case {
             light: inputs.light,
             host_lobby: false,
             replaying: inputs.replaying,
+            audio: inputs.audio,
+            host_parts: true,
             ..Case::none(&inputs.switches)
         }
     }
@@ -577,20 +588,23 @@ pub(crate) fn registry_with_film(
         runtime::Guest::new(),
         runtime::Dispatch::default(),
     ));
-    registry_over(case, profile, film, &rt)
+    registry_over(case, profile, film, &rt, None)
 }
 
 /// The registry of the game that saved a fixture: its recorded plan inputs
 /// (`crate::plan_inputs`, in the snapshot's build key) as the [`Case`] the
 /// plan tests use, with every feature built over `rt`: the sim rig's plan
-/// (`crate::sim_rig`, docs/runtime/sim-rig.md).
+/// (`crate::sim_rig`, docs/runtime/sim-rig.md). `pins` is the saved game's
+/// allocation table: every feature's guest allocations land where it
+/// recorded them (`hooks::Registry::pin_layout`).
 pub(crate) fn rig_registry(
     rt: &Arc<runtime::Runtime>,
     inputs: &crate::plan_inputs::PlanInputs,
+    pins: Option<Vec<hooks::arena::Pin>>,
 ) -> Result<hooks::Registry, String> {
     hooks::Switches::parse(&inputs.switches)?;
     let film = inputs.film.map(rig_film);
-    Ok(registry_over(&Case::from_inputs(inputs), super::compiled_render_hooks(), film, rt))
+    Ok(registry_over(&Case::from_inputs(inputs), super::compiled_render_hooks(), film, rt, pins))
 }
 
 /// A recording session standing in for the saved game's: it decides the
@@ -637,6 +651,7 @@ fn registry_over(
     profile: film::RenderHooks,
     film: Option<Arc<crate::theater::Session>>,
     rt: &Arc<runtime::Runtime>,
+    pins: Option<Vec<hooks::arena::Pin>>,
 ) -> hooks::Registry {
     let rt = Arc::clone(rt);
     let settings = case
@@ -646,6 +661,9 @@ fn registry_over(
         hooks::Switches::parse(&case.switches).unwrap(),
         case.light,
     ));
+    if let Some(pins) = pins {
+        features.pin_layout(pins);
+    }
     let nowhere = Path::new("");
     let live = case
         .live
@@ -683,6 +701,11 @@ fn registry_over(
     } else {
         Ok(crate::telemetry::TelemetryConfig::default())
     };
+    // Boot always prepares a map catalogue (the retail list when the menu's
+    // is unread), and `map-select` installs only over one.
+    if case.host_parts {
+        crate::map_select::prepare(crate::map_select::Catalogue::default());
+    }
     let core = register_core_film(
         &mut features,
         CoreInputs {
@@ -690,7 +713,17 @@ fn registry_over(
             rt: &rt,
             telemetry,
             vfs: case.vfs.then(|| Arc::new(Mutex::new(vfs::Vfs::new()))),
-            model: None,
+            // Boot's Video screen model (settings store, platform rows).
+            model: case
+                .host_parts
+                .then(|| settings.clone())
+                .flatten()
+                .map(|store| {
+                    Arc::new(
+                        crate::video_screen::model(store, crate::video_screen::Switches::PLATFORM)
+                            .expect("the video screen's model"),
+                    )
+                }),
             campaigns: None,
             settings: settings.clone(),
             live: live.clone(),
@@ -752,6 +785,7 @@ fn registry_over(
                 AgentSource::None
             },
             allow_bot_add: !case.light || core.bots_on,
+            plan_agent_routes: case.host_parts && case.xapi,
             host_light: case.light,
             playback: case.replaying,
             xa: None,
@@ -805,6 +839,11 @@ fn registry_over(
     if let (Some(theater), Some(a)) = (&theater, &late.agent) {
         theater.connect(&a.agent);
     }
+    // The agent's looping-sound monitor, with a DirectSound device
+    // (`run_hosted_with_live`, after the takeover and the Theater).
+    if case.host_parts && case.audio && late.agent.is_some() {
+        crate::dsound_glue::add_loop_agent_feature(&mut features).unwrap();
+    }
     // Every profile runs the Rust simulation (`run_hosted_with_live`).
     features
         .add(&sim_bridge::sim_native::SimNative::new(&rt))
@@ -838,7 +877,7 @@ fn registry_over(
         }
     }
     #[cfg(feature = "gpu")]
-    if windowed && !lockstep_on {
+    if windowed && !lockstep_on && film.is_none() {
         features
             .add(&crate::return_to_menu::ReturnToMenu(Arc::new(|_| {})))
             .unwrap();

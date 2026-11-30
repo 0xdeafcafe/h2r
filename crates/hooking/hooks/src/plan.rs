@@ -830,6 +830,13 @@ impl Plan {
         out
     }
 
+    /// The plan's allocations as a recorded layout ([`arena::Pin`]s): what a
+    /// snapshot stores so a later build can pin to it
+    /// ([`crate::Registry::pin_layout`]).
+    pub fn alloc_table(&self) -> Vec<arena::Pin> {
+        arena::pins_of(&self.allocs)
+    }
+
     /// Bytes of guest pages the plan maps (`len` of every [`Self::mappings`]).
     pub fn arena_used(&self) -> u32 {
         self.mappings(|_| true).iter().map(|m| m.len).sum()

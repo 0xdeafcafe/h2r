@@ -107,6 +107,11 @@ serde_json.workspace = true
 tokio.workspace = true
 # Sim configuration and `h2 live maps import` read TOML.
 toml = { workspace = true }
+# `h2 port plumb` parses a port's Rust and rewrites it by byte span
+# (docs/engine/translated-tier.md "The rewrite tool").
+syn = { version = "2", features = ["full", "visit"] }
+proc-macro2 = { version = "1", features = ["span-locations"] }
+quote = "1"
 # map.glb's surface pictures are JPEG where opaque (live_looks.rs).
 image = { version = "0.25", default-features = false, features = ["jpeg"], optional = true }
 # map.glb.gz beside map.glb, for the art server to send compressed.

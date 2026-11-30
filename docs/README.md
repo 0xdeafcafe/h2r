@@ -263,7 +263,7 @@ follow [meta/docs-style.md](meta/docs-style.md).
 - [world-teardown.md](engine/world-teardown.md): design for the world's teardown and rebuild as Rust: the 68-row lifecycle table and its four drivers, physics' teardown, rebuild and pressure eviction step by step, what each store needs, and the lanes (the drivers are built)
 - [sim-world-design.md](engine/sim-world-design.md): the end state of the simulation (typed stores per subsystem, the system schedule and its store sets, the seams to guest memory) and the migration order, slice by slice (design)
 - [lifted-to-rust-map.md](engine/lifted-to-rust-map.md): what the build still lifts, by subsystem with counts and sizes, the Rust crate each part ends in, what is deleted without a port, and the order (design)
-- [translated-tier.md](engine/translated-tier.md): the two Rust tiers (`translated`, generated bit-exact from the IR, and `native`): how structure is recovered, the exactness contract, the generated ABI, moving a cluster to native, build budget and rollout (design)
+- [translated-tier.md](engine/translated-tier.md): hybrid porting: `h2 graph cut` scopes a cluster, `h2 graph brief` prints its port brief, a rewrite tool plumbs cut calls, guest calls and fields, agents write the logic, tick parity proves it before the prune (partly built)
 - [ai-port-plan.md](engine/ai-port-plan.md): the AI port: the function census, the `Ai` store's records, the seams with units, HaloScript, objects and Havok, and six leaf-first lanes with their entries and briefs (design)
 - [effects-parts.md](engine/effects-parts.md): the effects phase of the tick in Rust: the effect walk, the damage part arm compared with the guest, decal, light and lens flare parts as scene events (`sim-effects`, `sim-bridge`)
 - [sound-sim.md](engine/sound-sim.md): the native sound simulation, the Rust sound table on every run: sounds as records with end ticks computed from the tag, no voice state, the host mixer fed from events (`sim-sound`, `sim-bridge`)
@@ -567,6 +567,7 @@ Reading and converting Halo 1 data:
 
 - [ghidra.md](tools/ghidra.md): the Ghidra project of the retail XBE with the repo's knowledge applied: `h2 ghidra export` (the JSON), `h2 ghidra build` and the apply script (`crates/apps/cli/src/ghidra`, `scripts/ghidra-scripts`)
 - [graph.md](tools/graph.md): the retail XBE's call and global-data graph in SQLite with the Rust/lifted ownership overlay, and `h2 graph` queries (`callers`, `path`, `reach`, `touches`, `boundary`, `vital`, `dead`, `clusters`, `core`, `cut`) for choosing what to port (`crates/recompiler/analyze/src/access.rs`, `crates/apps/cli/src/graph`)
+- [port.md](tools/port.md): `h2 port plumb <cluster>`, the static rewrite tool of hybrid porting: calls across the cut, guest calls and raw field access into one form, plus the cluster's registration rows (`crates/apps/cli/src/port`)
 
 ## Reviews
 

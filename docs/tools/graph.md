@@ -1,7 +1,7 @@
 # The call and data graph
 
 Status: Built; the last changes (weights, splitting, library marking, tick edges, pointer hop) are written but not yet compiled or run (see "Not verified").
-Code: `crates/recompiler/analyze/src/access.rs` (the facts), `crates/recompiler/analyze/src/tables.rs` (table and declared edges), `crates/apps/cli/src/graph/` (`build.rs`, `model.rs`, `query.rs`, `analysis.rs`). Tests: `access.rs` and `tables.rs` (`mod tests`), `crates/apps/cli/src/graph/tests.rs`.
+Code: `crates/recompiler/analyze/src/access.rs` (the facts), `crates/recompiler/analyze/src/tables.rs` (table and declared edges), `crates/apps/cli/src/graph/` (`build.rs`, `model.rs`, `query.rs`, `analysis.rs`, `brief.rs`). Tests: `access.rs` and `tables.rs` (`mod tests`), `crates/apps/cli/src/graph/tests.rs`.
 Switch: none. The `sqlite3` tool must be on `PATH` (it ships with macOS).
 
 `h2 graph` maps every function of the retail XBE to the functions it calls and the globals it reads and writes, then answers what is vital to port to Rust and what stays lifted behind generated interop.
@@ -15,8 +15,8 @@ functions, edges, accesses, indirect calls
    │   point and library names, named regions
    ▼
 ~/Library/Caches/h2recomp/graph/h2.db  (SQLite)
-   │ h2 graph callers | callees | path | reach | touches | regions | boundary | vital
-   │         dead | clusters | core | cut
+   │ h2 graph callers | callees | path | reach | touches | regions | boundary | vital | grade
+   │         dead | clusters | core | islands | cut | brief
    ▼
 text, or --json
 ```
@@ -39,6 +39,9 @@ text, or --json
 | `clusters [--min N] [--top N] [--resolution G] [--max-size N]` | communities of the call and shared-data graph, library code left out; stores a cluster id per function |
 | `core [--root fn] [--top N] [--samples N]` | k-core and betweenness per function (stored); clusters ranked by tick reach times centrality |
 | `cut <ids\|@owned\|file\|a,b,c>` | the edges crossing a set's boundary and the data both sides touch |
+| `islands [--limit N]` | single-entry regions of lifted code by dominator tree, largest first ([Islands](#islands)) |
+| `brief --island <entry>` | the brief below, scoped to the region `<entry>` dominates instead of a cluster |
+| `brief <id\|fn> [--image xbe\|iso] [--limit N]` | one markdown page to port a cluster from: members with names and point signatures, each one's disassembly (calls and named globals annotated), the cut with each far side marked Rust or lifted, globals touched and who else writes them, the Rust that already owns a member. A function no cluster holds is briefed alone; the image defaults to the one the database was built from ([translated-tier.md](../engine/translated-tier.md) "The brief") |
 
 ## What is recorded
 
@@ -104,6 +107,19 @@ A declared guest callee is a lifted function Rust calls; it has an `owners` row 
 | `core` | k-core numbers over the undirected graph of all edge kinds (library code left out), and betweenness on the directed one by Brandes' algorithm from at most `--samples` (default 256) evenly spaced sources, scaled to the full count. Clusters are ranked by tick reach (their functions the root reaches) times centrality (the sum of those functions' betweenness, each as a fraction of the largest), so a system the tick runs through outranks a pile of leaf helpers. Runs `clusters` first if none are stored |
 | `cut` | the set is cluster ids (`3,7` or `c3,c7`; a bare number of up to three digits is an id) or what `boundary` takes. Lists each edge crossing out and in with its kinds, then the `boundary` report: calls out, calls in, regions both sides touch, indirect call sites. `--json` is what the interop generator reads |
 
+## Grading library code
+
+`h2 graph grade [--limit N] [--json] [--db F]` ranks the `library` functions (XDK, CRT, D3D and kernel code) so you can choose which to port (`crates/apps/cli/src/graph/grade.rs`). It prints a count and byte total per grade, then a table sorted by grade, then game call sites, most first: grade, calls, distinct game callers, reach (`tick`, `render` or both), the largest k-core among the callers (0 until `core` has run), whether a host replacement exists, bytes. Calls and callers count only non-library callers.
+
+| Grade | Meaning |
+|---|---|
+| A | reached from the tick or a render cluster, no host replacement |
+| B | reached, but a host replacement exists: an `owners` row of side `host` or `rust` at the function, or the function is `rust` |
+| C | reachable from a `dead` root, not from the tick or a render cluster |
+| D | dead: no `dead` root reaches it |
+
+Tick reach is a forward walk over every edge kind from the game tick (its `declared` edges come from `boot::registration::tick_edges`). A render cluster is a stored cluster whose guessed name holds a render word (`render`, `draw`, `hud`, `d3d`, `shader` and the like, `RENDER_WORDS`), and render reach is the walk from its members; run `clusters` first, or no function is render-reached and the report says so.
+
 ## The boundary
 
 `boundary` takes the functions to own in Rust and lists what a generator has to cover, counting only functions that stay in the lift (not `dropped`).
@@ -114,6 +130,25 @@ A declared guest callee is a lifted function Rust calls; it has an `owners` row 
 | `calls_in` | entries in the set called from outside, with the outside callers: the lift calls into Rust |
 | `shared_data` | regions touched by both sides, with each side's readers and writers; `both_write` flags regions both write |
 | `indirect_calls` | indirect call sites inside the set and how far each resolved |
+
+## Islands
+
+`islands` (`graph/islands.rs`) finds code that has one way in. A function's region is everything it dominates in the call graph: every path from a root reaches those functions through it, so owning the region in Rust leaves one lifted-to-Rust entry.
+
+- **Graph:** every edge kind except `address_taken`, `ref` and `vtable` (their targets become roots) and `declared` from a function that is not Rust. Roots are those targets, functions found as `Entry`, `CodeRef` or `DataPointer`, and the tick. A virtual root has an edge to every root. Dominators are Cooper, Harvey and Kennedy's iterative algorithm over the reverse postorder.
+- **Kept:** the entry is lifted and not library code, and the region holds at least 5 lifted non-library functions.
+- **Listed:** largest by bytes first, maximal regions only (one inside a region already shown is skipped), entries with at most 3 callers.
+
+| Column | Meaning |
+|---|---|
+| bytes, fns | lifted non-library functions in the region |
+| callers, root | distinct callers of the entry; `y` when the entry is itself a root |
+| globals | globals (by base address) the region's functions touch |
+| wshared | globals written inside and touched outside, or written outside and touched inside |
+| calls to Rust | edges from the region to Rust functions outside it |
+| tick | the tick reaches the entry without going through the virtual root |
+
+`brief --island <entry>` takes the region as the brief's members, Rust and dropped functions in it included.
 
 ## Ranking
 
