@@ -165,37 +165,33 @@ pub async fn f2360<H: Callout>(h: &mut H, entry: u32, object: u32, buffer0: u32)
     x.r[1] = a_scaled;
     x.r[2] = b_scaled;
     x.r[3] = inv_lift;
-    // f2544
+    // Block 4: the three lean force terms and the unit axis `n`, from the
+    // velocity at `esi` and the scaled, clamped lean cells.
+    let (vx, vy, vz) = (h.f32_at(esi), h.f32_at(esi.wrapping_add(4)), h.f32_at(esi.wrapping_add(8)));
+    let c370_scaled = s.mul(clamped_370, inv_lift);
     f.ld(h.read_u32(esi.wrapping_add(8)));
-    x.mul(0, x.r[3]);
     f.op_mem(arith_op::MUL, h.read_u32(esi));
-    x.r[3] = x.r[0];
-    x.mul(3, x.r[0]);
-    x.r[0] = h.f32_at(body.wrapping_add(0x25c));
+    let c370_sq = s.mul(c370_scaled, c370_scaled);
+    let mass = h.f32_at(body.wrapping_add(0x25c));
     f.chs();
-    x.mul(1, x.r[1]);
+    let a_sq = s.mul(a_scaled, a_scaled);
     h.write_u32(l(0x20), f.store(true));
-    x.r[5] = x.r[0];
     f.ld(h.read_u32(esi.wrapping_add(8)));
-    x.mul(5, x.r[1]);
+    let force_a = s.mul(mass, a_sq);
     f.op_mem(arith_op::MUL, h.read_u32(esi.wrapping_add(4)));
-    x.r[1] = x.r[0];
-    x.mul(0, x.r[3]);
-    h.put_f32(l(0x1c), x.r[0]);
-    x.r[0] = h.f32_at(esi.wrapping_add(8));
+    let force_c = s.mul(mass, c370_sq);
+    h.put_f32(l(0x1c), force_c);
     f.chs();
     h.write_u32(l(0x24), f.store(true));
-    x.mul(2, x.r[2]);
-    x.mul(1, x.r[2]);
-    h.put_f32(l(0x18), x.r[1]);
-    x.r[1] = x.r[0];
-    x.mul(1, x.r[0]);
-    x.r[0] = x.r[7];
-    x.sub(0, x.r[1]);
-    h.put_f32(l(0x28), x.r[0]);
+    let b_sq = s.mul(b_scaled, b_scaled);
+    let force_b = s.mul(mass, b_sq);
+    h.put_f32(l(0x18), force_b);
+    let vz_sq = s.mul(vz, vz);
+    let z_axis = s.sub(unit, vz_sq);
+    h.put_f32(l(0x28), z_axis);
+    h.put_f32(l(0x14), force_a);
     f.ld(h.read_u32(l(0x28)));
     f.op_mem(arith_op::MUL, h.read_u32(l(0x28)));
-    h.put_f32(l(0x14), x.r[5]);
     f.ld(h.read_u32(l(0x24)));
     f.op_mem(arith_op::MUL, h.read_u32(l(0x24)));
     f.faddp();
@@ -208,30 +204,31 @@ pub async fn f2360<H: Callout>(h: &mut H, entry: u32, object: u32, buffer0: u32)
     f.ld(h.read_u32(0x0045_dbdc));
     let short = f.above();
     f.drop_top();
-    let mut default = short;
+    let mut use_default = short;
+    let (mut nx, mut ny, mut nz) = (unit, zero, zero);
     if !short {
-        x.r[3] = h.f32_at(l(0x10));
-        let fl = x.ucmp(x.r[3], x.r[4]);
-        x.r[6] = x.r[7];
-        x.div(6, x.r[3]);
-        x.r[2] = x.r[6];
-        x.mul(2, h.f32_at(l(0x20)));
-        x.r[1] = x.r[6];
-        x.mul(1, h.f32_at(l(0x24)));
-        x.mul(6, x.r[0]);
-        h.put_f32(l(0x20), x.r[2]);
-        h.put_f32(l(0x24), x.r[1]);
-        h.put_f32(l(0x28), x.r[6]);
-        default = !fl.jp();
+        let len = h.f32_at(l(0x10));
+        let exact_zero = !s.differs(len, zero);
+        let inv_len = s.div(unit, len);
+        nx = s.mul(inv_len, h.f32_at(l(0x20)));
+        ny = s.mul(inv_len, h.f32_at(l(0x24)));
+        nz = s.mul(inv_len, z_axis);
+        h.put_f32(l(0x20), nx);
+        h.put_f32(l(0x24), ny);
+        h.put_f32(l(0x28), nz);
+        use_default = exact_zero;
     }
-    if default {
-        x.r[2] = x.r[7];
-        x.r[1] = x.r[4];
-        x.r[6] = x.r[4];
-        h.put_f32(l(0x20), x.r[2]);
-        h.put_f32(l(0x24), x.r[1]);
-        h.put_f32(l(0x28), x.r[6]);
+    if use_default {
+        nx = unit;
+        ny = zero;
+        nz = zero;
+        h.put_f32(l(0x20), nx);
+        h.put_f32(l(0x24), ny);
+        h.put_f32(l(0x28), nz);
     }
+    x.r[2] = nx;
+    x.r[1] = ny;
+    x.r[6] = nz;
     // f263c
     x.r[5] = h.f32_at(esi.wrapping_add(0x8));  // f263c
     x.r[0] = h.f32_at(esi.wrapping_add(0x4));  // f2641
