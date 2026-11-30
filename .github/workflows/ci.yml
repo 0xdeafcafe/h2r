@@ -60,9 +60,10 @@ jobs:
           cache-on-failure: true
       # Style lints the workspace doesn't follow: guest-shaped code keeps wide
       # signatures, tuple results and index loops that mirror the original.
+      # --keep-going: every crate's lints in one run, not the first crate's.
       - name: Clippy
         run: >-
-          cargo clippy --locked --workspace --all-targets -- -D warnings
+          cargo clippy --locked --workspace --all-targets --keep-going -- -D warnings
           -A clippy::type_complexity -A clippy::too_many_arguments
           -A clippy::needless_range_loop -A clippy::identity_op
           -A clippy::chunks_exact_to_as_chunks -A clippy::manual_is_multiple_of
