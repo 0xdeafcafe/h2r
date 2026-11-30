@@ -72,12 +72,15 @@ pub struct SoundCall {
     pub edi: u32,
     /// The stack words, the first the one nearest the return address.
     pub stack: Vec<u32>,
+    /// XMM registers the entry reads, as (register 0-7, the low single's
+    /// bits); the rest of the register is zero.
+    pub xmm: Vec<(usize, u32)>,
     pub then: SoundThen,
 }
 
 impl SoundCall {
     pub fn new(entry: u32, then: SoundThen) -> Self {
-        Self { entry, eax: 0, ecx: None, ebx: 0, edx: 0, esi: 0, edi: 0, stack: Vec::new(), then }
+        Self { entry, eax: 0, ecx: None, ebx: 0, edx: 0, esi: 0, edi: 0, stack: Vec::new(), xmm: Vec::new(), then }
     }
 }
 
