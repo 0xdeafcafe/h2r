@@ -25,11 +25,16 @@ struct Fake {
     asked: Arc<Mutex<Vec<ClipKey>>>,
     /// Keys whose whole clip is still decoding, though a stream serves them.
     decoding: Arc<Mutex<Vec<ClipKey>>>,
+    /// Keys that are codec (WMA) sounds.
+    codec: Arc<Mutex<Vec<ClipKey>>>,
 }
 
 impl Fake {
     fn pending_get(&self, key: ClipKey) {
         self.decoding.lock().unwrap().push(key);
+    }
+    fn codec(&self, key: ClipKey) {
+        self.codec.lock().unwrap().push(key);
     }
     fn set(&self, key: ClipKey, a: Answer) {
         self.answers.lock().unwrap().insert(key, a);
@@ -69,6 +74,9 @@ impl Clips for Fake {
             Some(Answer::Chunks(runs)) => Ok(Box::new(Runs(runs.into()))),
             _ => Err(ClipError::Refused("no stream".into())),
         }
+    }
+    fn is_codec(&mut self, key: ClipKey) -> bool {
+        self.codec.lock().unwrap().contains(&key)
     }
 }
 
@@ -689,21 +697,21 @@ fn a_track_streams_submix_lives_and_goes_with_the_stream() {
 #[test]
 fn a_music_track_streams_from_chunks() {
     let (mut h, fake, mixer) = host();
-    // Ten runs of 100 ms.
+    // Twenty runs of 100 ms.
     let run = vec![500i16; (RATE / 10) as usize];
-    fake.set(clip_key(TAG, 0, 0), Answer::Chunks(vec![run; 10]));
+    fake.set(clip_key(TAG, 0, 0), Answer::Chunks(vec![run; 20]));
     fixture_event(&mut h, &on_track(started(handle(1), (0, 0), 0), None));
     h.frame(&scene(0));
     assert!(h.voice(handle(1)).unwrap().streamed);
     assert_eq!(lock(&mixer).buffer_count(), 0);
     assert_eq!(lock(&mixer).stream_count(), 1);
-    assert_eq!(h.feed_counters().streamed_chunks, 5, "500 ms ahead");
+    assert_eq!(h.feed_counters().streamed_chunks, 10, "1000 ms ahead");
     render(&mixer, 300);
     h.frame(&scene(9));
-    assert_eq!(h.feed_counters().streamed_chunks, 8, "kept 500 ms ahead of the cursor");
+    assert_eq!(h.feed_counters().streamed_chunks, 13, "kept 1000 ms ahead of the cursor");
     render(&mixer, 1000);
     h.frame(&scene(40));
-    assert_eq!(h.feed_counters().streamed_chunks, 10);
+    assert_eq!(h.feed_counters().streamed_chunks, 20);
 }
 
 #[test]
@@ -843,10 +851,88 @@ fn a_played_out_track_drains_its_queue_not_its_reader() {
     h.frame(&scene(0));
     assert_eq!(lock(&mixer).stream_count(), 1);
     h.event(&TableEvent::Ended { handle: handle(1), reason: Reason::PlayedOut, tick: 3 });
-    for t in 4..=12 {
+    for t in 4..=15 {
         h.frame(&scene(t));
         render(&mixer, 100);
     }
-    assert_eq!(h.feed_counters().streamed_chunks, 5, "only the 500 ms the start queued");
+    assert_eq!(h.feed_counters().streamed_chunks, 10, "only the 1000 ms the start queued");
     assert_eq!((h.held(), lock(&mixer).stream_count()), (0, 0), "the queue plays out and the stream goes");
+}
+
+/// The feeder thread keeps a track's stream fed with no guest frame at all:
+/// a frame that takes seconds (a CPU-bound sim, a load) no longer starves
+/// music or dialogue. One frame starts the track, then the output renders
+/// 1.5 s, more than the 1 s the start queued, and the stream never runs dry.
+#[test]
+fn a_stream_keeps_its_playout_fed_with_no_guest_frames() {
+    let (mut h, fake, mixer) = host();
+    let run = vec![500i16; (RATE / 10) as usize];
+    fake.set(clip_key(TAG, 0, 0), Answer::Chunks(vec![run; 50]));
+    fixture_event(&mut h, &on_track(started(handle(1), (0, 0), 0), None));
+    h.frame(&scene(0));
+    assert_eq!(h.feed_counters().streamed_chunks, 10);
+    h.spawn_feeder(Duration::from_millis(1)).unwrap();
+    let id = h.voices()[0].voice.unwrap();
+    let mut rendered = 0u64;
+    for _ in 0..30 {
+        // The feeder tops up to 1000 ms past the cursor, a 100 ms chunk at a time.
+        let want = (rendered + 1000).div_ceil(100);
+        let deadline = timeline::host_clock::Instant::now() + Duration::from_secs(10);
+        while h.feed_counters().streamed_chunks < want {
+            assert!(timeline::host_clock::Instant::now() < deadline, "no top-up past {rendered} ms");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        let pending = lock(&mixer).stream(audio::StreamId::from_raw(id)).map(|s| s.pending());
+        assert!(pending.is_some_and(|p| p > 0), "dry at {rendered} ms");
+        render(&mixer, 50);
+        rendered += 50;
+    }
+    assert_eq!(lock(&mixer).stream_health().starves, 0);
+    drop(h);
+}
+
+/// A codec (WMA) one-shot, a line of dialogue, plays from a stream at its
+/// start, as Halo plays it on a sound core stream: it never waits on a
+/// whole-clip decode.
+#[test]
+fn a_codec_one_shot_streams_from_its_start() {
+    let (mut h, fake, mixer) = host();
+    let key = clip_key(TAG, 0, 0);
+    fake.set(key, Answer::Chunks(vec![vec![500i16; (RATE / 10) as usize]; 30]));
+    fake.codec(key);
+    fixture_event(&mut h, &started(handle(1), (0, 0), 0));
+    let v = h.voices()[0];
+    assert_eq!((v.kind, v.looping), (FeedKind::Stream, None));
+    assert_eq!(*fake.asked.lock().unwrap(), [key], "streamed, not decoded whole");
+    h.frame(&scene(0));
+    assert_eq!(h.voice(handle(1)).unwrap().volume_mb, 0);
+    assert_eq!((lock(&mixer).stream_count(), lock(&mixer).buffer_count()), (1, 0));
+    assert_eq!(h.feed_counters().streamed_chunks, 10);
+}
+
+/// `audio.voices` names why a voice sits at -10000 mB.
+#[test]
+fn a_voice_at_the_floor_says_why() {
+    let (mut h, fake, _) = host();
+    fake.set(clip_key(TAG, 0, 0), Answer::Ready(clip(1000)));
+    // No channel gain: the frame gave none.
+    h.event(&started(handle(1), (0, 0), 0));
+    // A world sound nobody hears.
+    let mut world = started(handle(2), (0, 0), 0);
+    if let TableEvent::Started { source, .. } = &mut world {
+        *source = world_at(0.0, 0.0, 5.0);
+    }
+    fixture_event(&mut h, &world);
+    // A stop whose fade has run out, and one still sounding.
+    fixture_event(&mut h, &started(handle(3), (0, 0), 0));
+    h.event(&TableEvent::Stopped { handle: handle(3), fade_ticks: 3, tick: 0 });
+    fixture_event(&mut h, &started(handle(4), (0, 0), 0));
+    h.frame(&scene(3));
+    let voices = h.voices();
+    let of = |n: u32| voices.iter().find(|v| v.handle == handle(n).raw()).unwrap().silent;
+    assert_eq!(
+        [of(1), of(2), of(3), of(4)],
+        [Some(SILENT_NO_LEVEL), Some(SILENT_NO_LISTENER), Some(SILENT_FADED), None]
+    );
+    assert_eq!(h.voice(handle(4)).unwrap().volume_mb, 0);
 }

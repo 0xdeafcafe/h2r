@@ -6,6 +6,7 @@
 //! | Sound | Voice |
 //! |---|---|
 //! | one-shot | a `SoundBuffer` of the decoded clip ([`Clips::get`]); a clip still decoding starts late at the elapsed offset, or past [`LATE_LIMIT_MS`] plays from its stream, cut to the offset |
+//! | codec (WMA) one-shot: dialogue, a cinematic's music | an `audio::Stream` from its start ([`Clips::is_codec`]), as Halo plays it on a sound core stream |
 //! | loop track | an `audio::Stream` fed chunk by chunk ([`Clips::stream`]), [`STREAM_AHEAD_MS`] ahead; a segment that follows another queues behind it on the same stream, so a loop or a music track plays with no gap |
 //!
 //! Each frame the service hands the feed the tick's events in the table's
@@ -14,9 +15,15 @@
 //! `0x1290d0`, `0x128020`, `0x1282d0`, `0x21ee80`). The feed reads the
 //! events and the scene, never the table, so the table's hash is the same
 //! with it, with [`sim_sound::feed::NullTableHost`] or with nothing.
+//!
+//! What plays when is the frame's; feeding the streams is not. The feeder
+//! thread ([`MixerHost::spawn_feeder`]) decodes ahead and tops every stream
+//! up on its own clock, so a slow guest frame never starves one.
 
 use std::collections::{BTreeMap, VecDeque};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Duration;
 
 use audio::dsound::{Mode3d, PacketId, Source3d, Vec3};
 use sim_sound::events::{TICKS_PER_SECOND, TableEvent};
@@ -33,8 +40,12 @@ pub const LATE_LIMIT_MS: u32 = 250;
 /// Voices the feed plays at once. A start past it is culled and counted;
 /// the table runs the sound's ticks and callbacks all the same.
 pub const MAX_VOICES: usize = 128;
-/// How far ahead of the play cursor a track's stream is kept fed.
-pub const STREAM_AHEAD_MS: u32 = 500;
+/// How far ahead of the play cursor a track's stream is kept fed: deep
+/// enough that a feeder thread descheduled under a pegged CPU still keeps
+/// up (a WMA chunk is one codec packet, about 370 ms).
+pub const STREAM_AHEAD_MS: u32 = 1000;
+/// How often the game's feeder thread tops the streams up.
+pub const FEED_PERIOD_MS: u64 = 10;
 /// The most a following segment may wait behind the one before it: the
 /// table starts a segment on its predecessor's rounded end tick, so the
 /// stream can run ahead of the sim. Past this the new segment is cut in
@@ -47,6 +58,10 @@ pub trait Clips: Send {
     fn get(&mut self, key: ClipKey) -> Result<Got, ClipError>;
     /// The clip a chunk at a time, for a track's stream.
     fn stream(&mut self, key: ClipKey) -> Result<Box<dyn Chunks>, ClipError>;
+    /// Whether `key` is a codec (WMA) sound, which plays from a stream.
+    fn is_codec(&mut self, _key: ClipKey) -> bool {
+        false
+    }
 }
 
 /// A permutation's samples in runs: [`sound_clips::ChunkReader`].
@@ -75,6 +90,9 @@ impl Clips for sound_clips::ClipSource {
     }
     fn stream(&mut self, key: ClipKey) -> Result<Box<dyn Chunks>, ClipError> {
         sound_clips::ClipSource::stream(self, key).map(|r| Box::new(r) as Box<dyn Chunks>)
+    }
+    fn is_codec(&mut self, key: ClipKey) -> bool {
+        sound_clips::ClipSource::is_codec(self, key)
     }
 }
 
@@ -294,6 +312,8 @@ struct Voice {
     ended: bool,
     /// A buffer's 3D submix while it is positioned ([`route_bus`]).
     bus: Option<audio::MixInId>,
+    /// Why the last frame held it at the floor ([`FeedVoice::silent`]).
+    silent: Option<&'static str>,
 }
 
 /// One segment waiting to be streamed: its reader and the frames cut from
@@ -330,12 +350,105 @@ impl TrackStream {
     }
 }
 
+/// The track streams and what feeding them counted. The feed makes, joins
+/// and ends tracks on the game thread; the feeder thread
+/// ([`MixerHost::spawn_feeder`]) keeps them fed between guest frames. Lock
+/// order: this, then the mixer.
+#[derive(Default)]
+struct Tracks {
+    map: BTreeMap<u32, TrackStream>,
+    streamed_chunks: u64,
+    clip_refused: u64,
+    clip_failed: u64,
+}
+
+fn lock_tracks(t: &Mutex<Tracks>) -> MutexGuard<'_, Tracks> {
+    t.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Feed track `t`'s stream up to [`STREAM_AHEAD_MS`] ahead. Each chunk is
+/// read and decoded outside the mixer lock, so the output thread never
+/// waits on a decode.
+fn pump(tracks: &mut Tracks, mixer: &Mutex<audio::Mixer>, t: u32) {
+    let Tracks { map, streamed_chunks, clip_refused, clip_failed } = tracks;
+    let Some(track) = map.get_mut(&t) else { return };
+    let target = u64::from(STREAM_AHEAD_MS) * u64::from(track.rate) / 1000;
+    let channels = u64::from(track.channels.max(1));
+    loop {
+        {
+            let mut mixer = lock(mixer);
+            let Some(stream) = mixer.stream_mut(track.stream) else { return };
+            let done: Vec<PacketId> = stream.take_completed().into_iter().map(|(id, _)| id).collect();
+            track.queued.retain(|(id, _)| !done.contains(id));
+            if track.ahead(stream) >= target {
+                return;
+            }
+        }
+        let Some(front) = track.readers.front_mut() else { return };
+        match front.chunks.next_chunk() {
+            Ok(Some(pcm)) => {
+                let frames = pcm.len() as u64 / channels;
+                let skip = front.cut.min(frames);
+                front.cut -= skip;
+                let pcm = &pcm[(skip * channels) as usize..];
+                if pcm.is_empty() {
+                    continue;
+                }
+                let bytes: Vec<u8> = pcm.iter().flat_map(|s| s.to_le_bytes()).collect();
+                let mut mixer = lock(mixer);
+                let Some(stream) = mixer.stream_mut(track.stream) else { return };
+                if let Ok(id) = stream.submit(&bytes) {
+                    track.queued.push_back((id, frames - skip));
+                    *streamed_chunks += 1;
+                }
+            }
+            Ok(None) => {
+                track.readers.pop_front();
+            }
+            Err(e) => {
+                track.readers.pop_front();
+                match e {
+                    ClipError::Refused(_) => *clip_refused += 1,
+                    ClipError::Failed(_) => *clip_failed += 1,
+                }
+            }
+        }
+    }
+}
+
+/// Pump every track, taking the lock per track so the game thread waits on
+/// at most one chunk's decode.
+fn pump_all(tracks: &Mutex<Tracks>, mixer: &Mutex<audio::Mixer>) {
+    let ids: Vec<u32> = lock_tracks(tracks).map.keys().copied().collect();
+    for t in ids {
+        pump(&mut lock_tracks(tracks), mixer, t);
+    }
+}
+
+/// The feeder thread: stopped and joined when the feed drops it.
+struct Feeder {
+    stop: Arc<AtomicBool>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+impl Drop for Feeder {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Release);
+        if let Some(thread) = self.thread.take() {
+            thread.thread().unpark();
+            let _ = thread.join();
+        }
+    }
+}
+
 pub struct MixerHost<C: Clips> {
+    /// Dropped first: the thread stops before the tracks go.
+    feeder: Option<Feeder>,
     mixer: Arc<Mutex<audio::Mixer>>,
     clips: C,
     /// By the table's raw handle.
     voices: BTreeMap<u32, Voice>,
-    tracks: BTreeMap<u32, TrackStream>,
+    tracks: Arc<Mutex<Tracks>>,
     next_track: u32,
     counters: FeedCounters,
 }
@@ -346,11 +459,49 @@ fn lock(m: &Mutex<audio::Mixer>) -> MutexGuard<'_, audio::Mixer> {
 
 impl<C: Clips> MixerHost<C> {
     pub fn new(mixer: Arc<Mutex<audio::Mixer>>, clips: C) -> Self {
-        MixerHost { mixer, clips, voices: BTreeMap::new(), tracks: BTreeMap::new(), next_track: 0, counters: FeedCounters::default() }
+        MixerHost {
+            feeder: None,
+            mixer,
+            clips,
+            voices: BTreeMap::new(),
+            tracks: Arc::default(),
+            next_track: 0,
+            counters: FeedCounters::default(),
+        }
+    }
+
+    /// Keep the track streams fed from a thread of their own, waking every
+    /// `period`: a guest frame that takes long (a CPU-bound sim, a load)
+    /// then never starves music or dialogue, as on an Xbox, where the
+    /// sound core's streams play on while a frame runs. The frame still
+    /// pumps too, so a run whose audio time outruns the wall clock (a
+    /// logical-time run) stays fed. Without it streams are fed only by
+    /// frames.
+    pub fn spawn_feeder(&mut self, period: Duration) -> std::io::Result<()> {
+        let stop = Arc::new(AtomicBool::new(false));
+        let flag = Arc::clone(&stop);
+        let tracks = Arc::downgrade(&self.tracks);
+        let mixer = Arc::clone(&self.mixer);
+        let thread = std::thread::Builder::new().name("sound-feed".into()).spawn(move || {
+            while !flag.load(Ordering::Acquire) {
+                let Some(tracks) = tracks.upgrade() else { break };
+                pump_all(&tracks, &mixer);
+                drop(tracks);
+                std::thread::park_timeout(period);
+            }
+        })?;
+        self.feeder = Some(Feeder { stop, thread: Some(thread) });
+        Ok(())
     }
 
     pub fn feed_counters(&self) -> FeedCounters {
-        self.counters
+        let t = lock_tracks(&self.tracks);
+        FeedCounters {
+            streamed_chunks: t.streamed_chunks,
+            clip_refused: self.counters.clip_refused + t.clip_refused,
+            clip_failed: self.counters.clip_failed + t.clip_failed,
+            ..self.counters
+        }
     }
 
     /// Voices held: playing, fading, waiting or playing out.
@@ -361,15 +512,16 @@ impl<C: Clips> MixerHost<C> {
     /// The voice of a table handle, as the mixer plays it.
     pub fn voice(&self, handle: Handle) -> Option<VoiceView> {
         let v = self.voices.get(&handle.raw())?;
+        let tracks = lock_tracks(&self.tracks);
         let mixer = lock(&self.mixer);
         let params = match v.plays {
             Plays::Buffer(id) => mixer.buffer(id).map(|b| b.params().clone()),
-            Plays::Track(t) => self.tracks.get(&t).and_then(|t| mixer.stream(t.stream)).map(|s| s.params().clone()),
+            Plays::Track(t) => tracks.map.get(&t).and_then(|t| mixer.stream(t.stream)).map(|s| s.params().clone()),
             Plays::Waiting { .. } => None,
         };
         // A positioned voice's place is its 3D submix's.
         let bus = match v.plays {
-            Plays::Track(t) => self.tracks.get(&t).and_then(|t| t.bus),
+            Plays::Track(t) => tracks.map.get(&t).and_then(|t| t.bus),
             _ => v.bus,
         };
         Some(VoiceView {
@@ -418,21 +570,26 @@ impl<C: Clips> MixerHost<C> {
             return;
         }
         let selection = (key.range as u8 as i8, key.permutation as u8 as i8);
-        let voice = |plays| Voice { plays, tag: info.0, selection, track: info.1, base_db: None, flat: None, pitch, distance, submix_distance, source, fade: None, ended: false, bus: None };
-        if track {
+        let voice = |plays| Voice { plays, tag: info.0, selection, track: info.1, base_db: None, flat: None, pitch, distance, submix_distance, source, fade: None, ended: false, bus: None, silent: None };
+        // A loop's track, and any codec (WMA) sound: Halo plays those on its
+        // sound core's streams, decoded as they play, never from a buffer
+        // (docs/platform/dsound/dsound.md, "How Halo feeds its streams").
+        if track || self.clips.is_codec(key) {
             let chunks = match self.clips.stream(key) {
                 Ok(c) => c,
                 Err(e) => return self.refuse(&e),
             };
-            let Some((t, cut)) = self.track_for(follows, &*chunks) else { return };
-            if let Some(stream) = self.tracks.get_mut(&t) {
+            let shared = Arc::clone(&self.tracks);
+            let mut tracks = lock_tracks(&shared);
+            let Some((t, cut)) = self.track_for(&mut tracks, follows, &*chunks) else { return };
+            if let Some(stream) = tracks.map.get_mut(&t) {
                 stream.members.push(handle);
                 stream.draining = false;
                 stream.readers.push_back(Pending { chunks, cut });
             }
             self.voices.insert(handle, voice(Plays::Track(t)));
             self.counters.started += 1;
-            self.pump(t);
+            pump(&mut tracks, &self.mixer, t);
             return;
         }
         match self.clips.get(key) {
@@ -453,7 +610,7 @@ impl<C: Clips> MixerHost<C> {
     /// The stream a track segment plays on and the frames to cut from its
     /// start: its predecessor's stream when it follows one of the same
     /// format, cut by the lead past [`SEAM_LEAD_MS`]; else a new one.
-    fn track_for(&mut self, follows: Option<u32>, chunks: &dyn Chunks) -> Option<(u32, u64)> {
+    fn track_for(&mut self, tracks: &mut Tracks, follows: Option<u32>, chunks: &dyn Chunks) -> Option<(u32, u64)> {
         let (channels, rate) = (chunks.channels(), chunks.rate());
         let before = follows.and_then(|f| match self.voices.get(&f)?.plays {
             Plays::Track(t) => Some(t),
@@ -461,10 +618,9 @@ impl<C: Clips> MixerHost<C> {
         });
         if let Some(t) = before {
             // Played-out packets leave the count first.
-            self.pump(t);
-            let mixer = lock(&self.mixer);
-            if let Some(stream) = self.tracks.get_mut(&t).filter(|s| (s.channels, s.rate) == (channels, rate)) {
-                let ahead = mixer.stream(stream.stream).map_or(0, |s| stream.ahead(s));
+            pump(tracks, &self.mixer, t);
+            if let Some(stream) = tracks.map.get_mut(&t).filter(|s| (s.channels, s.rate) == (channels, rate)) {
+                let ahead = lock(&self.mixer).stream(stream.stream).map_or(0, |s| stream.ahead(s));
                 let lead = u64::from(SEAM_LEAD_MS) * u64::from(rate) / 1000;
                 if stream.readers.is_empty() && ahead > lead {
                     self.counters.seam_cuts += 1;
@@ -479,7 +635,7 @@ impl<C: Clips> MixerHost<C> {
         let id = lock(&self.mixer).add_stream(stream);
         let t = self.next_track;
         self.next_track = self.next_track.wrapping_add(1);
-        self.tracks.insert(t, TrackStream { stream: id, channels, rate, queued: VecDeque::new(), readers: VecDeque::new(), members: Vec::new(), draining: false, bus: None });
+        tracks.map.insert(t, TrackStream { stream: id, channels, rate, queued: VecDeque::new(), readers: VecDeque::new(), members: Vec::new(), draining: false, bus: None });
         Some((t, 0))
     }
 
@@ -492,46 +648,6 @@ impl<C: Clips> MixerHost<C> {
         buffer.set_volume(audio::dsound::VOLUME_MIN_MB);
         buffer.play(false);
         Some(lock(&self.mixer).add_buffer(buffer))
-    }
-
-    /// Feed track `t`'s stream up to [`STREAM_AHEAD_MS`] ahead.
-    fn pump(&mut self, t: u32) {
-        let Some(track) = self.tracks.get_mut(&t) else { return };
-        let mut mixer = lock(&self.mixer);
-        let Some(stream) = mixer.stream_mut(track.stream) else { return };
-        let done: Vec<PacketId> = stream.take_completed().into_iter().map(|(id, _)| id).collect();
-        track.queued.retain(|(id, _)| !done.contains(id));
-        let ahead = u64::from(STREAM_AHEAD_MS) * u64::from(track.rate) / 1000;
-        let channels = u64::from(track.channels.max(1));
-        while track.ahead(stream) < ahead {
-            let Some(front) = track.readers.front_mut() else { break };
-            match front.chunks.next_chunk() {
-                Ok(Some(pcm)) => {
-                    let frames = pcm.len() as u64 / channels;
-                    let skip = front.cut.min(frames);
-                    front.cut -= skip;
-                    let pcm = &pcm[(skip * channels) as usize..];
-                    if pcm.is_empty() {
-                        continue;
-                    }
-                    let bytes: Vec<u8> = pcm.iter().flat_map(|s| s.to_le_bytes()).collect();
-                    if let Ok(id) = stream.submit(&bytes) {
-                        track.queued.push_back((id, frames - skip));
-                        self.counters.streamed_chunks += 1;
-                    }
-                }
-                Ok(None) => {
-                    track.readers.pop_front();
-                }
-                Err(e) => {
-                    track.readers.pop_front();
-                    match e {
-                        ClipError::Refused(_) => self.counters.clip_refused += 1,
-                        ClipError::Failed(_) => self.counters.clip_failed += 1,
-                    }
-                }
-            }
-        }
     }
 
     /// Drop a voice; a track's stream goes with its last member, or drains
@@ -558,7 +674,8 @@ impl<C: Clips> MixerHost<C> {
             }
             Plays::Track(t) => {
                 self.voices.remove(&handle);
-                let Some(track) = self.tracks.get_mut(&t) else { return };
+                let mut tracks = lock_tracks(&self.tracks);
+                let Some(track) = tracks.map.get_mut(&t) else { return };
                 track.members.retain(|&m| m != handle);
                 if !track.members.is_empty() {
                     return;
@@ -572,7 +689,7 @@ impl<C: Clips> MixerHost<C> {
                     // map's sounds.
                     track.draining = true;
                     track.readers.clear();
-                } else if let Some(track) = self.tracks.remove(&t) {
+                } else if let Some(track) = tracks.map.remove(&t) {
                     let mut mixer = lock(&self.mixer);
                     mixer.remove_stream(track.stream);
                     if let Some(bus) = track.bus {
@@ -587,6 +704,8 @@ impl<C: Clips> MixerHost<C> {
     fn place(&mut self, scene: &Scene) {
         let sources: BTreeMap<u32, SourceParams> = scene.sources.iter().map(|(h, s)| (h.raw(), *s)).collect();
         let gains: BTreeMap<_, _> = scene.gains.iter().map(|(h, db)| (h.raw(), *db)).collect();
+        let shared = Arc::clone(&self.tracks);
+        let mut tracks = lock_tracks(&shared);
         let mut mixer = lock(&self.mixer);
         let axes = listener_axes(mixer.listener());
         for (handle, v) in self.voices.iter_mut() {
@@ -620,8 +739,14 @@ impl<C: Clips> MixerHost<C> {
             } else {
                 (distance, 0)
             };
+            v.silent = match v.base_db {
+                None => Some(SILENT_NO_LEVEL),
+                Some(_) if heard == Heard::Silent => Some(SILENT_NO_LISTENER),
+                Some(_) if !fade.is_finite() => Some(SILENT_FADED),
+                Some(_) => None,
+            };
             let mb = match v.base_db {
-                Some(db) if heard != Heard::Silent && fade.is_finite() => millibels(db + fade + channel_db),
+                Some(db) if v.silent.is_none() => millibels(db + fade + channel_db),
                 _ => audio::dsound::VOLUME_MIN_MB,
             };
             let spatial = at.map(|p| {
@@ -650,7 +775,7 @@ impl<C: Clips> MixerHost<C> {
                     }
                 }
                 Plays::Track(t) => {
-                    let Some(track) = self.tracks.get_mut(&t) else { continue };
+                    let Some(track) = tracks.map.get_mut(&t) else { continue };
                     // The latest member sets the stream.
                     if track.members.last() != Some(handle) {
                         continue;
@@ -703,15 +828,16 @@ impl<C: Clips> MixerHost<C> {
                         }
                     }
                 }
-                // A long line (dialogue, a cinematic's music) can take longer
-                // to decode whole than a short sound lasts. Past the limit it
-                // plays from its stream, cut to where it should be, rather
-                // than being dropped.
+                // A long line can take longer to decode whole than a short
+                // sound lasts. Past the limit it plays from its stream, cut
+                // to where it should be, rather than being dropped.
                 Ok(Got::Pending) if elapsed_ms > LATE_LIMIT_MS => {
                     let Ok(chunks) = self.clips.stream(key) else { continue };
-                    let Some((t, _)) = self.track_for(None, &*chunks) else { continue };
+                    let shared = Arc::clone(&self.tracks);
+                    let mut tracks = lock_tracks(&shared);
+                    let Some((t, _)) = self.track_for(&mut tracks, None, &*chunks) else { continue };
                     let cut = u64::from(elapsed_ms) * u64::from(chunks.rate()) / 1000;
-                    if let Some(stream) = self.tracks.get_mut(&t) {
+                    if let Some(stream) = tracks.map.get_mut(&t) {
                         stream.members.push(handle);
                         stream.draining = false;
                         stream.readers.push_back(Pending { chunks, cut });
@@ -719,7 +845,7 @@ impl<C: Clips> MixerHost<C> {
                     if let Some(v) = self.voices.get_mut(&handle) {
                         v.plays = Plays::Track(t);
                     }
-                    self.pump(t);
+                    pump(&mut tracks, &self.mixer, t);
                 }
                 Ok(Got::Pending) => {}
                 Err(e) => {
@@ -732,6 +858,8 @@ impl<C: Clips> MixerHost<C> {
 
     /// Free played-out buffers and drained streams.
     fn sweep(&mut self) {
+        let shared = Arc::clone(&self.tracks);
+        let mut tracks = lock_tracks(&shared);
         let mut mixer = lock(&self.mixer);
         self.voices.retain(|_, v| match v.plays {
             Plays::Buffer(id) if v.ended => {
@@ -746,7 +874,7 @@ impl<C: Clips> MixerHost<C> {
             }
             _ => true,
         });
-        self.tracks.retain(|_, t| {
+        tracks.map.retain(|_, t| {
             let drained = t.draining && t.readers.is_empty() && mixer.stream(t.stream).is_none_or(|s| s.pending() == 0);
             if drained {
                 mixer.remove_stream(t.stream);
@@ -758,6 +886,15 @@ impl<C: Clips> MixerHost<C> {
         });
     }
 }
+
+/// [`FeedVoice::silent`]: the channel gain did not read (the sound system
+/// is off, or a level read faulted: `sound.refused_unreadable`), or the
+/// frame gave none for the sound.
+pub const SILENT_NO_LEVEL: &str = "no level";
+/// A world sound with no listener to hear it from ([`Heard::Silent`]).
+pub const SILENT_NO_LISTENER: &str = "no listener";
+/// A stop's fade has run out.
+pub const SILENT_FADED: &str = "faded";
 
 impl<C: Clips> TableHost for MixerHost<C> {
     fn event(&mut self, event: &TableEvent) {
@@ -779,14 +916,12 @@ impl<C: Clips> TableHost for MixerHost<C> {
     fn frame(&mut self, scene: &Scene) {
         self.late(scene.tick);
         self.place(scene);
-        let tracks: Vec<u32> = self.tracks.keys().copied().collect();
-        for t in tracks {
-            self.pump(t);
-        }
+        pump_all(&self.tracks, &self.mixer);
         self.sweep();
     }
 
     fn clear(&mut self) {
+        let mut tracks = lock_tracks(&self.tracks);
         let mut mixer = lock(&self.mixer);
         for v in self.voices.values() {
             if let Plays::Buffer(id) = v.plays {
@@ -796,28 +931,30 @@ impl<C: Clips> TableHost for MixerHost<C> {
                 mixer.remove_mix_in(bus);
             }
         }
-        for t in self.tracks.values() {
+        for t in tracks.map.values() {
             mixer.remove_stream(t.stream);
             if let Some(bus) = t.bus {
                 mixer.remove_mix_in(bus);
             }
         }
+        tracks.map.clear();
         drop(mixer);
+        drop(tracks);
         self.voices.clear();
-        self.tracks.clear();
     }
 
     fn voices(&self) -> Vec<FeedVoice> {
+        let tracks = lock_tracks(&self.tracks);
         self.voices
             .iter()
             .map(|(&handle, v)| {
                 let (voice, kind) = match v.plays {
                     Plays::Buffer(id) => (Some(id.raw()), FeedKind::Buffer),
-                    Plays::Track(t) => (self.tracks.get(&t).map(|t| t.stream.raw()), FeedKind::Stream),
+                    Plays::Track(t) => (tracks.map.get(&t).map(|t| t.stream.raw()), FeedKind::Stream),
                     Plays::Waiting { .. } => (None, FeedKind::Waiting),
                 };
                 let bus = match v.plays {
-                    Plays::Track(t) => self.tracks.get(&t).and_then(|t| t.bus),
+                    Plays::Track(t) => tracks.map.get(&t).and_then(|t| t.bus),
                     _ => v.bus,
                 };
                 FeedVoice {
@@ -829,13 +966,14 @@ impl<C: Clips> TableHost for MixerHost<C> {
                     range: v.selection.0,
                     permutation: v.selection.1,
                     looping: v.track,
+                    silent: v.silent,
                 }
             })
             .collect()
     }
 
     fn counters(&self) -> Vec<(&'static str, u64)> {
-        let c = self.counters;
+        let c = self.feed_counters();
         vec![
             ("feed.started", c.started),
             ("feed.culled", c.culled),

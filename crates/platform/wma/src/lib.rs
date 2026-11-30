@@ -11,7 +11,7 @@ pub mod diagnostics;
 pub mod oracle;
 mod tables;
 mod transform;
-pub use container::{Decoded, decode_asf};
+pub use container::{Decoded, Packets, asf_packets, decode_asf};
 pub use decoder::{Decoder, Format};
 pub use tables::Tables;
 pub type Result<T> = std::result::Result<T, Error>;

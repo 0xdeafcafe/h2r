@@ -18,7 +18,7 @@ use map::TagId;
 use tags::sound::{Compression, Encoding, Gestalt, ResourceReader, SoundHeader};
 
 use crate::{
-    Clip, ClipError, NEEDS_EXECUTABLE, adpcm_format, decode, decode_adpcm, decode_wma,
+    Clip, ClipError, NEEDS_EXECUTABLE, adpcm_format, decode, decode_adpcm,
     needs_executable,
 };
 
@@ -342,7 +342,7 @@ impl ClipSource {
         }
         let kind = match adpcm_or_codec(&header)? {
             Kind::Adpcm { channels, rate } => ReaderKind::Adpcm { channels, rate },
-            Kind::Codec => ReaderKind::Codec { decoded: None },
+            Kind::Codec => ReaderKind::Codec { state: None },
         };
         let count = self.inner.library.chunk_count(&key)?;
         let (channels, rate) = match &kind {
@@ -359,6 +359,15 @@ impl ClipSource {
             channels,
             rate,
         })
+    }
+
+    /// Whether `key` is a codec (WMA) stream: the sounds Halo plays on its
+    /// sound core's streams (music and dialogue), not from cached buffers.
+    pub fn is_codec(&self, key: ClipKey) -> bool {
+        self.inner
+            .library
+            .header(key.tag)
+            .is_ok_and(|h| needs_executable(&h))
     }
 
     pub fn stats(&self) -> Stats {
@@ -404,11 +413,11 @@ enum ReaderKind {
         channels: usize,
         rate: u32,
     },
-    /// A codec stream cannot be cut at a chunk: it decodes whole on the
-    /// first read, then hands out [`ChunkReader::CODEC_FRAMES`] at a time.
-    Codec {
-        decoded: Option<(Arc<[i16]>, usize)>,
-    },
+    /// A codec stream is split into its codec packets on the first read
+    /// (no decode), then decoded a packet at a time, at least
+    /// [`ChunkReader::CODEC_FRAMES`] per read, so the first read costs one
+    /// packet's decode and not the whole permutation's.
+    Codec { state: Option<CodecState> },
 }
 
 /// A permutation decoded one chunk at a time. Xbox ADPCM blocks are
@@ -460,27 +469,55 @@ impl ChunkReader {
                     )))
                 }
             }
-            ReaderKind::Codec { decoded } => {
-                if decoded.is_none() {
+            ReaderKind::Codec { state } => {
+                if state.is_none() {
                     let tables = self
                         .inner
                         .tables
-                        .as_deref()
+                        .clone()
                         .ok_or_else(|| ClipError::Refused(NEEDS_EXECUTABLE.into()))?;
                     let data = self.inner.encoded(&self.key)?;
-                    *decoded = Some((decode_wma(tables, &data)?.pcm, 0));
+                    let split = wma::asf_packets(&data).map_err(wma_error)?;
+                    let decoder =
+                        wma::Decoder::new_shared(tables, split.format).map_err(wma_error)?;
+                    *state = Some(CodecState {
+                        decoder,
+                        packets: split.packets.into(),
+                        declared_frames: split.declared_frames,
+                        done: false,
+                    });
                 }
-                let (pcm, at) = decoded.as_mut().expect("decoded above");
-                if *at >= pcm.len() {
-                    return Ok(None);
+                let s = state.as_mut().expect("made above");
+                let mut pcm = Vec::new();
+                while !s.done && pcm.len() < Self::CODEC_FRAMES * 2 {
+                    match s.packets.pop_front() {
+                        Some(packet) => pcm.extend(s.decoder.push(&packet).map_err(wma_error)?),
+                        None => {
+                            s.done = true;
+                            pcm.extend(s.decoder.finish().map_err(wma_error)?);
+                            if s.decoder.frames != s.declared_frames {
+                                return Err(ClipError::Failed(
+                                    "WMA: decoded frame count differs from packet headers".into(),
+                                ));
+                            }
+                        }
+                    }
                 }
-                let end = (*at + Self::CODEC_FRAMES * 2).min(pcm.len());
-                let chunk = PcmChunk {
-                    pcm: pcm[*at..end].to_vec(),
-                };
-                *at = end;
-                Ok(Some(chunk))
+                Ok((!pcm.is_empty()).then_some(PcmChunk { pcm }))
             }
         }
     }
+}
+
+/// A codec stream mid-decode: the packets not yet decoded and the decoder
+/// that carries the overlap between them.
+struct CodecState {
+    decoder: wma::Decoder<'static>,
+    packets: std::collections::VecDeque<Vec<u8>>,
+    declared_frames: u64,
+    done: bool,
+}
+
+fn wma_error(e: wma::Error) -> ClipError {
+    ClipError::Failed(format!("WMA: {e}"))
 }
