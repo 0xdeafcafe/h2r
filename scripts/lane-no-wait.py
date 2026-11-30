@@ -32,7 +32,7 @@ import os
 import re
 import sys
 
-COORDINATOR_WORKTREES = {"d3d-frame-tail"}
+COORDINATOR_WORKTREES = {"d3d-frame-tail", "coord-integ"}
 
 BUILD = re.compile(
     r"(?:^|[;&|(\n]|\$\()\s*(?:\w+=\S*\s+)*(?:rtk\s+(?:proxy\s+)?)?"
@@ -44,12 +44,12 @@ BUILD = re.compile(
 _CRATES = r"(?:\s+-p\s+[\w-]+)+"
 _PREFIX = r"^\s*(?:cd\s+\S+\s*&&\s*)?(?:\w+=\S*\s+)*(?:rtk\s+(?:proxy\s+)?)?"
 _SUFFIX = r"(?:\s+2>&1)?(?:\s*\|\s*(?:tail|head|grep|rg)\b[^;&|`$()]*)*\s*$"
+# `-p <crate>` and the flags in any order.
+_CHECK_ARGS = r"(?:\s+(?:-p\s+[\w-]+|--tests|--all-features|--no-default-features|--features[ =][\w,-]+|--quiet|-q))+"
+_TEST_ARGS = r"(?:\s+(?:-p\s+[\w-]+|--disc|-E\s+(?:'[^']*'|\"[^\"]*\")))+"
 ALLOWED = [
-    re.compile(_PREFIX + r"cargo\s+check" + _CRATES
-               + r"(?:\s+(?:--tests|--all-features|--no-default-features|--features[ =][\w,-]+|--quiet|-q))*"
-               + _SUFFIX),
-    re.compile(_PREFIX + r"cargo\s+xtask\s+test" + _CRATES
-               + r"(?:\s+--disc)?\s+-E\s+(?:'[^']*'|\"[^\"]*\")" + _SUFFIX),
+    re.compile(_PREFIX + r"cargo\s+check" + _CHECK_ARGS + _SUFFIX),
+    re.compile(_PREFIX + r"cargo\s+xtask\s+test" + _TEST_ARGS + _SUFFIX),
 ]
 
 
@@ -73,7 +73,10 @@ def code_only(cmd: str) -> str:
 
 
 def allowed(cmd: str) -> bool:
-    return "\n" not in cmd.strip() and any(a.match(cmd) for a in ALLOWED)
+    if "\n" in cmd.strip() or not any(a.match(cmd) for a in ALLOWED):
+        return False
+    # Both forms name their crates; a test run names its filter.
+    return " -p " in cmd and ("xtask" not in cmd or " -E " in cmd)
 
 
 WAIT = re.compile(

@@ -1,3 +1,8 @@
+# Merges take the lower count per line (`merge=ledger-min`, scripts/ledger-merge.py;
+# register it once per clone: git config merge.ledger-min.driver
+# 'python3 scripts/ledger-merge.py %O %A %B'). After a merge, bless each line down
+# to its measured count: SEAM_LEDGER_BLESS=1 cargo xtask test -p sim-bridge
+# -E 'test(seam_ratchet)'. Bless never raises a line.
 # The ratchet for the tick's row seams (src/tick.rs `WorldSeam`,
 # docs/engine/sim-world-design.md, "Guest memory and the seams"): per store,
 # the `Port` rows and the `Guest` rows of `engine::sim_tick::SYSTEMS` whose

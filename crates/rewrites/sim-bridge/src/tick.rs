@@ -864,24 +864,48 @@ mod tests {
             }
         }
         assert_eq!(allowed.len(), 3 * StoreId::ALL.len(), "every store has a line in all three tables");
+        // What the tables count now, per (table, store).
+        let mut counted = std::collections::BTreeMap::new();
         for store in StoreId::ALL {
-            let counted = sim_tick::callout_rows(SYSTEMS, store) + sim_tick::callout_rows(sim_tick::ENVELOPE_TABLE, store);
-            let name = store.name();
-            let line = allowed.get(&("callout_rows".to_owned(), name.to_owned()));
-            let line = line.unwrap_or_else(|| panic!("seam-ledger.toml has no callout_rows line for {name}"));
-            assert!(counted <= *line, "callout_rows.{name}: {counted} callouts seam it, seam-ledger.toml allows {line}");
+            let n = sim_tick::callout_rows(SYSTEMS, store) + sim_tick::callout_rows(sim_tick::ENVELOPE_TABLE, store);
+            counted.insert(("callout_rows".to_owned(), store.name().to_owned()), n);
         }
         let port = |r: &Run| matches!(r, Run::Port);
         let guest = |r: &Run| matches!(r, Run::Guest);
         for store in StoreId::ALL {
             for (table, is_kind) in [("port_rows", &port as &dyn Fn(&Run) -> bool), ("guest_rows", &guest)] {
-                let rows = SYSTEMS.iter().filter(|row| is_kind(&row.run) && row.seam_before().contains(store));
-                let counted = rows.count();
-                let line = allowed.get(&(table.to_owned(), store.name().to_owned()));
-                let line = line.unwrap_or_else(|| panic!("seam-ledger.toml has no {table} line for {}", store.name()));
-                let name = store.name();
-                assert!(counted <= *line, "{table}.{name}: {counted} rows seam it, seam-ledger.toml allows {line}");
+                let n = SYSTEMS.iter().filter(|row| is_kind(&row.run) && row.seam_before().contains(store)).count();
+                counted.insert((table.to_owned(), store.name().to_owned()), n);
             }
+        }
+        // SEAM_LEDGER_BLESS=1 lowers each line to its count (never raises
+        // one), so a merge settles at the measured numbers
+        // (scripts/ledger-merge.py).
+        if std::env::var_os("SEAM_LEDGER_BLESS").is_some() {
+            let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("seam-ledger.toml");
+            let mut table = String::new();
+            let blessed: Vec<String> = text.lines().map(|raw| {
+                let line = raw.trim();
+                if let Some(name) = line.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
+                    table = name.to_owned();
+                } else if !line.is_empty() && !line.starts_with('#')
+                    && let Some((store, _)) = line.split_once('=')
+                {
+                    let key = (table.clone(), store.trim().to_owned());
+                    if let (Some(&n), Some(&cap)) = (counted.get(&key), allowed.get(&key))
+                        && n < cap
+                    {
+                        return format!("{} = {n}", key.1);
+                    }
+                }
+                raw.to_owned()
+            }).collect();
+            std::fs::write(&path, blessed.join("\n") + "\n").expect("write seam-ledger.toml");
+        }
+        for ((table, name), n) in &counted {
+            let line = allowed.get(&(table.clone(), name.clone()));
+            let line = line.unwrap_or_else(|| panic!("seam-ledger.toml has no {table} line for {name}"));
+            assert!(n <= line, "{table}.{name}: {n} seam it, seam-ledger.toml allows {line}");
         }
     }
 

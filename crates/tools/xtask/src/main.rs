@@ -284,11 +284,19 @@ fn nextest_command(ws: &Workspace, packages: &BTreeSet<String>, tier: Tier, list
         c.args(["nextest", "run", "--locked", "--profile", "xtask", "--no-fail-fast"]);
         c.arg("--no-tests=warn");
     }
-    if tier == Tier::Disc {
-        c.args(["--run-ignored", "ignored-only", "-E", "not test(/bench|slow/)"]);
-    }
-    if let Some(f) = filter {
-        c.args(["-E", f]);
+    // nextest ORs repeated `-E`s, so the disc tier's filter is one
+    // expression: the caller's filter and not the benches.
+    match (tier, filter) {
+        (Tier::Disc, Some(f)) => {
+            c.args(["--run-ignored", "ignored-only", "-E"]).arg(format!("({f}) & not test(/bench|slow/)"));
+        }
+        (Tier::Disc, None) => {
+            c.args(["--run-ignored", "ignored-only", "-E", "not test(/bench|slow/)"]);
+        }
+        (Tier::Normal, Some(f)) => {
+            c.args(["-E", f]);
+        }
+        (Tier::Normal, None) => {}
     }
     c.args(package_args(ws, packages));
     c
@@ -551,7 +559,7 @@ fn cmd_test(ws: &Workspace, o: &Opts) -> Result<bool> {
             println!("  {}", proc::show(&doc_command(ws, &docs)));
         }
         if o.disc && !sel.packages.is_empty() {
-            let mut c = nextest_command(ws, &sel.packages, Tier::Disc, false, None);
+            let mut c = nextest_command(ws, &sel.packages, Tier::Disc, false, filter);
             c.envs(&disc_vars);
             println!("  {}", proc::show(&c));
             for (_, _, args, env) in &disc_steps {
@@ -604,7 +612,10 @@ fn cmd_test(ws: &Workspace, o: &Opts) -> Result<bool> {
     if to_run.is_empty() {
         steps.note("tests", if ledgered.is_empty() { "NOT NEEDED" } else { "LEDGER" }, "no package to run");
     } else {
-        let r = run_nextest(ws, &to_run, Tier::Normal, &BTreeMap::new(), filter)?;
+        // With --disc the normal tier gets the disc too: its differentials
+        // read `H2_XBE` and pass vacuously without it.
+        let normal_env = if o.disc { disc_vars.clone() } else { BTreeMap::new() };
+        let r = run_nextest(ws, &to_run, Tier::Normal, &normal_env, filter)?;
         if r.pruned.0 > 0 {
             let (n, b) = r.pruned;
             steps.note("prune", "DONE", format!("{n} stale test executables and debug leftovers, {} MiB", b >> 20));
@@ -658,7 +669,7 @@ fn cmd_test(ws: &Workspace, o: &Opts) -> Result<bool> {
     }
 
     if o.disc {
-        disc_tier(ws, &sel.packages, &disc_vars, &disc_steps, &have, &mut steps)?;
+        disc_tier(ws, &sel.packages, &disc_vars, &disc_steps, &have, filter, &mut steps)?;
     }
 
     if let Some(t) = web_thread {
@@ -695,6 +706,7 @@ fn disc_tier(
     disc_vars: &BTreeMap<String, String>,
     disc_steps: &[&DiscStep],
     have: &dyn Fn(&str) -> bool,
+    filter: Option<&str>,
     steps: &mut Steps,
 ) -> Result<()> {
     // An empty package list would be the whole workspace to nextest.
@@ -707,7 +719,7 @@ fn disc_tier(
         return Ok(());
     }
     let mut summary = Summary::new();
-    let r = run_nextest(ws, packages, Tier::Disc, disc_vars, None)?;
+    let r = run_nextest(ws, packages, Tier::Disc, disc_vars, filter)?;
     match &r.cases {
         Some(cases) if !cases.is_empty() => {
             add_cases(&mut summary, cases, r.skipped.as_ref());
@@ -715,12 +727,22 @@ fn disc_tier(
             steps.add("disc tests", r.ok && failed == 0, format!("{} tests, {failed} failed", cases.len()));
         }
         _ if !r.ok => steps.add("disc tests", false, "nextest failed before running a disc test"),
+        _ if filter.is_some() => steps.note("disc tests", "NOT NEEDED", "no ignored test matches the filter"),
         _ if disc_steps_cover(packages, disc_steps) => steps.note(
             "disc tests",
             "NOT NEEDED",
             "no ignored test in the selected packages; their disc steps below run the disc tests",
         ),
         _ => steps.add("disc tests", false, "no disc test ran; a disc tier that runs nothing proves nothing"),
+    }
+    // A filtered run proves its own tests; the whole-package disc steps
+    // (the lift oracle, the map suites) run unfiltered, so they wait for an
+    // unfiltered run.
+    if filter.is_some() {
+        if !disc_steps.is_empty() {
+            steps.note("disc steps", "SKIPPED", "a filtered run; run without -E for them");
+        }
+        return Ok(());
     }
     for (label, package, args, env) in disc_steps {
         if *package == "lift" && !have("H2_ORACLE_FIXTURES") {

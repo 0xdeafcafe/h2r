@@ -17,3 +17,6 @@ web/halo2/public/room/sound/*.mp3 filter=lfs diff=lfs merge=lfs -text
 web/halo2/public/room/xbox-boot.mp4 filter=lfs diff=lfs merge=lfs -text
 
 web/halo2/scripts/fonts/*.ttf filter=lfs diff=lfs merge=lfs -text
+
+# The seam ledgers merge at the lower count per line (scripts/ledger-merge.py).
+crates/rewrites/sim-bridge/seam-ledger.toml merge=ledger-min
