@@ -622,6 +622,32 @@ fn render_methods_drive_the_hub() {
     assert!(hub.source(0xab).is_some());
     let e = c.call(method::RENDER_TOGGLE, json!({"name": "overrides", "on": 1}));
     assert_eq!(e["error"]["code"], code::INVALID_PARAMS);
+    // A host toggle with a setter (the renderer's `pass.*`): listed, and
+    // each set and reset reaches the setter.
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let log = std::sync::Arc::clone(&seen);
+    hub.declare_toggle_with("pass.objects", true, "opaque objects", move |on| {
+        log.lock().unwrap().push(on)
+    });
+    let l = c.ok(method::RENDER_TOGGLE, Value::Null);
+    assert!(
+        l["toggles"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|t| t["name"] == "pass.objects" && t["on"] == true),
+        "{l}"
+    );
+    let t = c.ok(
+        method::RENDER_TOGGLE,
+        json!({"name": "pass.objects", "on": false}),
+    );
+    assert_eq!(t["on"], false);
+    c.ok(
+        method::RENDER_TOGGLE,
+        json!({"name": "pass.objects", "on": null}),
+    );
+    assert_eq!(*seen.lock().unwrap(), [true, false, true]);
 
     // Programs and dumps: what the provider publishes.
     let e = c.call(method::RENDER_DUMP, json!({"program": PROGRAM}));

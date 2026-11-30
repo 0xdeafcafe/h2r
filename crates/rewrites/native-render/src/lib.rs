@@ -155,6 +155,8 @@ pub mod effect_bitmaps;
 pub mod ribbon_draw;
 pub mod particle_system;
 pub mod particles;
+// Live pass switches (`render.toggle`'s `pass.*`): pure, read by render-bridge too.
+pub mod passes;
 #[cfg(feature = "gpu")]
 pub mod pass_state;
 #[cfg(feature = "gpu")]

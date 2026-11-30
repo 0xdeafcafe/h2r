@@ -21,6 +21,7 @@ use guest_layout::memory::GuestMemory;
 use frame_scene::{LayerItem, LayerOwner, LayerPass, PartFlags};
 use native_render::fog_gpu::{LayerSamples, sampled_constants};
 use native_render::layer_pass;
+use native_render::passes::Pass;
 use native_render::object_program_gpu::{LitObjects, PlannedDraw};
 use native_render::camera::RenderCamera;
 use native_render::gpu::PassViewport;
@@ -142,15 +143,18 @@ pub(crate) fn push_object_layer(
     view: u8, token: u64, layer: u8, models: Arc<dyn LayerModels>, draws: Vec<(u32, PlannedDraw)>,
     texaccum: Option<(u32, u32)>,
 ) {
-    push_object_layer_at(SlotAt { slot: layer_slot(layer), view }, token, layer, models, draws, texaccum);
+    let slot = layer_slot(layer);
+    let pass = if slot == Slot::Transparents { Pass::TransparentObjects } else { Pass::Objects };
+    push_object_layer_at(SlotAt { slot, view }, token, layer, models, draws, texaccum, pass);
 }
 
 /// [`push_object_layer`] in `slot`: the first person's layers draw in its
 /// view's transparents slot, around its layer 3
 /// (`native_first_person_glue`).
+/// `pass`: the `render.toggle` pass the object runs belong to.
 pub(crate) fn push_object_layer_at(
     slot: SlotAt, token: u64, layer: u8, models: Arc<dyn LayerModels>, draws: Vec<(u32, PlannedDraw)>,
-    texaccum: Option<(u32, u32)>,
+    texaccum: Option<(u32, u32)>, pass: Pass,
 ) {
     use frame_types::TargetRef;
     let frames = frame_builder();
@@ -163,6 +167,7 @@ pub(crate) fn push_object_layer_at(
             ready: None, objects: Some(models), texaccum, layer, runs: vec![LayerRun::Objects(draws)],
             samples: LayerSamples::new(), fogs: HashMap::new(), stencil: gfx::state::StencilState::default(),
             copy_at: None, camera: None, token, targets: Vec::new(), engines: Vec::new(), world_view: false,
+            objects_pass: pass,
         }),
     });
     if layer == 1 {
@@ -224,6 +229,11 @@ struct LayerViewPass {
     /// the bound colour is copied before the structure's first run, as
     /// the water edge blend's is.
     world_view: bool,
+    /// The `render.toggle` pass the object runs belong to: switched off,
+    /// the stage draws its structure runs alone ([`passes::drawn`]).
+    ///
+    /// [`passes::drawn`]: native_render::passes::drawn
+    objects_pass: Pass,
 }
 
 /// The scratch textures of the view's colour copies for structure passes
@@ -251,7 +261,7 @@ pub(crate) fn push_holograms(view: u8, models: Arc<dyn LayerModels>, draws: Vec<
             samples: LayerSamples::new(), fogs: HashMap::new(), stencil: Default::default(),
             copy_at: None, camera: None, token: 0,
             targets: texaccum.map(|_| TargetRef::Game(1)).into_iter().collect(), engines: Vec::new(),
-            world_view: false,
+            world_view: false, objects_pass: Pass::TransparentObjects,
         }),
     });
 }
@@ -338,6 +348,15 @@ impl Stage for LayerViewPass {
     /// run by run in the list's order; a layer that samples the view or
     /// culls on the GPU as commands ([`LayerViewPass::encoded`]).
     fn record(&mut self, t: &ExternalAttachments, view: &ViewInputs) -> StageWork {
+        // A pass switched off live (`render.toggle pass.*`) drops the
+        // object runs for this frame; the structure's still draw.
+        if !native_render::passes::drawn(self.objects_pass) {
+            self.runs.retain(|r| matches!(r, LayerRun::World(_)));
+            self.copy_at = None;
+            if self.runs.is_empty() {
+                return nothing();
+            }
+        }
         // The draws made here march the frame's copies (Reflections: Full).
         let _march = (self.layer == native_render::frame_graph::reflections::LAYER)
             .then(|| native_render::frame_graph::reflections::bind(t));
@@ -694,7 +713,7 @@ impl LayerViewPass {
 
 #[cfg(test)]
 mod accumulation_tests {
-    use super::{HashMap, LayerRun, LayerSamples, LayerViewPass, Segment, TargetRef, layer_segments};
+    use super::{HashMap, LayerRun, LayerSamples, LayerViewPass, Pass, Segment, TargetRef, layer_segments};
     use native_render::stage::Stage;
 
     /// Each draw sampling the accumulation target starts a segment with a
@@ -720,6 +739,7 @@ mod accumulation_tests {
             ready: None, objects: None, texaccum: texaccum.then_some((1, 1)), layer, runs: Vec::new(),
             samples: LayerSamples::new(), fogs: HashMap::new(), stencil: gfx::state::StencilState::default(),
             copy_at: None, camera: None, token: 0, targets, engines: Vec::new(), world_view: false,
+            objects_pass: Pass::Objects,
         }
     }
 

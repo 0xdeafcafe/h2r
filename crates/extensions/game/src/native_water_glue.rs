@@ -333,6 +333,10 @@ impl FrameStage for WaterViewPass {
         "water"
     }
 
+    fn pass(&self) -> Option<native_render::passes::Pass> {
+        Some(native_render::passes::Pass::Water)
+    }
+
     fn samples(&self) -> Vec<TargetRef> {
         self.targets.clone()
     }

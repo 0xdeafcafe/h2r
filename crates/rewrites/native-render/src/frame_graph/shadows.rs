@@ -256,6 +256,10 @@ impl Stage for ShadowStage {
         "object shadows"
     }
 
+    fn pass(&self) -> Option<crate::passes::Pass> {
+        Some(crate::passes::Pass::Shadows)
+    }
+
     fn record(&mut self, t: &ExternalAttachments, _: &ViewInputs) -> StageWork {
         StageWork::Encoded(self.encode_on(t))
     }

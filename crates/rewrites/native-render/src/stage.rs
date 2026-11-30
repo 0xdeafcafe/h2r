@@ -140,6 +140,13 @@ pub trait Stage: Send {
         None
     }
 
+    /// The pass the stage belongs to, which `render.toggle`'s `pass.*`
+    /// switches skip live ([`crate::passes`]); `None` for a stage no
+    /// switch covers.
+    fn pass(&self) -> Option<crate::passes::Pass> {
+        None
+    }
+
     /// The guest layer this stage draws, when it draws one: the frame
     /// graph places Ambient Occlusion's stage after the last stage of
     /// layers 3 to 5 and before the first of layer 7 or above

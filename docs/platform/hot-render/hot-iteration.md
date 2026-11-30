@@ -87,6 +87,7 @@ by re-registering (pipelines); nothing else on the host caches tag data.
 | a shader bitmap slot's image and LOD offset (`postprocess[0].bitmaps[n].image`, `.lod_offset`) | next frame | read at each draw with the datum (E `0x00016f60`, `0x0001b15c`); `shad.txt` marks them `applies=frame` |
 | bytes the D3D device made a host copy of | next draw that samples them | the write barrier (above) |
 | an override file, a parameter, the `overrides` toggle | next frame | the provider's once-a-frame look at the hub |
+| a `pass.*` toggle | next stage drawn | its setter switches a bit the frame graph reads at each stage (`native_render::passes`) |
 | the shader `parameters` block | never by itself | the draw path does not read it (shad.txt): edit the postprocess |
 | a bitmap's own header or LOD pointers | when the game reloads it | its texture cache already holds the pixels |
 | placements, object definitions | when the object is made again | read once at creation |
@@ -111,6 +112,7 @@ cp ~/Library/Caches/h2recomp/render-overrides/translated/<id>.wgsl \
 h2 agent render overrides            # applied, or why not
 h2 agent render param tint 0.25      # a {{tint=...}} in the file
 h2 agent render toggle overrides off # compare with the translation
+h2 agent render toggle pass.shadows off # skip a native pass (agent-api-edit.md, "Pass toggles")
 
 # Tags
 h2 agent edit tags shad metal
@@ -169,9 +171,10 @@ unknown bytes as hex.
 - **Definitions for lights, fog and sky.** Their groups have no
   definition yet, so they take raw fields only. Names need engine
   evidence, as the other definitions have (docs/formats/tags/tag-definitions.md).
-- **Native pass knobs.** The hub has parameters and toggles; no native
-  pass reads one yet. The candidates are E3 lighting's shadow factor and
-  the reprojection's limits, owned by other work at the moment.
+- **Native pass knobs.** The `pass.*` toggles skip whole native passes
+  ([agent-api-edit.md, "Pass toggles"](../../extensions/agent/agent-api-edit.md#pass-toggles)); no native
+  pass reads a parameter yet. The candidates are E3 lighting's shadow
+  factor and the reprojection's limits, owned by other work at the moment.
 - **`impl.render.*` at run time.** Those switches choose guest-function
   overrides when the feature plan is built; switching one mid-run means
   swapping dispatch entries while the render front-end may be inside

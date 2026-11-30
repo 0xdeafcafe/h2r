@@ -177,6 +177,29 @@ fn host_parameters_do_not_recompile() {
 }
 
 #[test]
+fn a_toggle_with_a_setter_hands_it_every_change() {
+    use std::sync::{Arc, Mutex};
+    let hub = Hub::new();
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let log = Arc::clone(&seen);
+    hub.declare_toggle_with("pass.sky", true, "the sky", move |on| log.lock().unwrap().push(on));
+    assert_eq!(*seen.lock().unwrap(), [true], "declaring hands it the state now");
+    hub.set_toggle("pass.sky", Some(false)).unwrap();
+    hub.set_toggle("pass.sky", None).unwrap();
+    assert_eq!(*seen.lock().unwrap(), [true, false, true]);
+    // A second declaration keeps the state and replaces the setter.
+    hub.set_toggle("pass.sky", Some(false)).unwrap();
+    let again = Arc::new(Mutex::new(Vec::new()));
+    let log = Arc::clone(&again);
+    hub.declare_toggle_with("pass.sky", true, "the sky", move |on| log.lock().unwrap().push(on));
+    assert_eq!(*again.lock().unwrap(), [false]);
+    hub.set_toggle("pass.sky", Some(true)).unwrap();
+    assert_eq!(*again.lock().unwrap(), [false, true]);
+    assert_eq!(seen.lock().unwrap().len(), 4, "the replaced setter hears no more");
+    assert!(hub.toggles().iter().any(|t| t.name == "pass.sky" && t.on));
+}
+
+#[test]
 fn dumps_queue_for_the_provider() {
     let hub = Hub::new();
     assert!(!hub.dumps_pending());

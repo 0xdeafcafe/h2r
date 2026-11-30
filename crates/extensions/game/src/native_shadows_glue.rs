@@ -112,6 +112,10 @@ impl Stage for ShadowFilterPass {
         "shadow_filter"
     }
 
+    fn pass(&self) -> Option<native_render::passes::Pass> {
+        Some(native_render::passes::Pass::Shadows)
+    }
+
     /// With no private chain the filter draws on the graph's targets 10
     /// and 11, which it names rather than binds.
     fn samples(&self) -> Vec<frame_types::TargetRef> {

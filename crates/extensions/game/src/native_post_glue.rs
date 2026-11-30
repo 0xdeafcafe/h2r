@@ -854,6 +854,10 @@ impl Stage for ScreenPass {
         "post: screen effect"
     }
 
+    fn pass(&self) -> Option<native_render::passes::Pass> {
+        Some(native_render::passes::Pass::Post)
+    }
+
     fn samples(&self) -> Vec<frame_types::TargetRef> {
         self.refs.clone()
     }
@@ -886,6 +890,10 @@ struct GlowPass {
 impl Stage for GlowPass {
     fn name(&self) -> &'static str {
         "post: glow"
+    }
+
+    fn pass(&self) -> Option<native_render::passes::Pass> {
+        Some(native_render::passes::Pass::Post)
     }
 
     fn samples(&self) -> Vec<frame_types::TargetRef> {
