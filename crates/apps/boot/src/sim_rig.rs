@@ -426,12 +426,13 @@ impl Rig {
         let theirs = fixture.arena();
         if !same_pages(&ours, &theirs) {
             return Err(RigError::PlanMismatch(format!(
-                "this plan maps {} arena pages ({:#x} bytes), the fixture {} ({:#x} bytes); first difference {}",
+                "this plan maps {} arena pages ({:#x} bytes), the fixture {} ({:#x} bytes); first difference {}; {}",
                 ours.len(),
                 ours.iter().map(|m| m.len).sum::<u32>(),
                 theirs.len(),
                 theirs.iter().map(|m| m.len).sum::<u32>(),
-                first_difference(&ours, &theirs)
+                first_difference(&ours, &theirs),
+                feature_diff(&plan, &fixture.header.build.switches)
             )));
         }
         // The fixture's mappings win where they overlap a mapping the plan
@@ -682,4 +683,20 @@ mod tests {
         assert!(!same_pages(&a, &c));
         assert!(first_difference(&a, &c).contains("fixture 0xa0c81000+0x1000"));
     }
+}
+
+/// The on features this plan and the fixture's game differ by, from the
+/// build key's `; features a,b,...` list.
+fn feature_diff(plan: &hooks::Plan, key: &str) -> String {
+    let theirs: std::collections::BTreeSet<&str> = key
+        .split_once("; features ")
+        .map(|(_, rest)| rest.split(';').next().unwrap_or(""))
+        .unwrap_or("")
+        .split(',')
+        .filter(|s| !s.is_empty())
+        .collect();
+    let ours: std::collections::BTreeSet<&str> = plan.features.iter().filter(|f| f.off.is_none()).map(|f| f.id).collect();
+    let only_ours: Vec<_> = ours.difference(&theirs).collect();
+    let only_theirs: Vec<_> = theirs.difference(&ours).collect();
+    format!("features only in this plan {only_ours:?}, only in the fixture's {only_theirs:?}")
 }
