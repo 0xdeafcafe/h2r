@@ -178,8 +178,19 @@ pub fn brief(m: &Model, s: &Scope, code: Option<CodeBytes<'_>>, max: usize) -> R
     // The cut.
     let mut out: BTreeMap<(u32, u32), BTreeSet<&str>> = BTreeMap::new();
     let mut inn: BTreeMap<(u32, u32), BTreeSet<&str>> = BTreeMap::new();
+    // `declared` edges are a Rust crate's whole guest-call list and
+    // `address_taken` ones every holder of a pointer: counted, not listed.
+    let mut summarised: BTreeMap<(&str, bool), usize> = BTreeMap::new();
     for e in &m.edges {
         if e.from == e.to || !m.funcs.contains_key(&e.from) || !m.funcs.contains_key(&e.to) {
+            continue;
+        }
+        if matches!(e.kind.as_str(), "declared" | "address_taken") {
+            match (inside.contains(&e.from), inside.contains(&e.to)) {
+                (true, false) => *summarised.entry((e.kind.as_str(), true)).or_default() += 1,
+                (false, true) => *summarised.entry((e.kind.as_str(), false)).or_default() += 1,
+                _ => {}
+            }
             continue;
         }
         match (inside.contains(&e.from), inside.contains(&e.to)) {
@@ -212,6 +223,9 @@ pub fn brief(m: &Model, s: &Scope, code: Option<CodeBytes<'_>>, max: usize) -> R
         text.push('\n');
         js
     };
+    if !summarised.is_empty() {
+        let _ = writeln!(text, "Not listed: {}.\n", summarised.iter().map(|((k, out), n)| format!("{n} {k} edges {}", if *out { "out" } else { "in" })).collect::<Vec<_>>().join(", "));
+    }
     let out_js = cut_table("Calls out (inside calls outside)", &out, true, &mut text);
     let in_js = cut_table("Calls in (outside calls inside)", &inn, false, &mut text);
     let ind: Vec<_> = m.indirect.iter().filter(|i| inside.contains(&i.from)).collect();
@@ -309,6 +323,11 @@ pub fn brief(m: &Model, s: &Scope, code: Option<CodeBytes<'_>>, max: usize) -> R
                 let len = if f.end > a { f.end - a } else { f.bytes };
                 let head = if f.name.is_empty() { format!("{a:#010x}") } else { format!("{a:#010x} {}", f.name) };
                 let _ = writeln!(text, "### {head}\n");
+                if f.side == Side::Rust {
+                    let _ = writeln!(text, "Already Rust: see Existing Rust.\n");
+                    djs.push(json!({"addr": a, "lines": Value::Null, "rust": true}));
+                    continue;
+                }
                 let Some(bytes) = code(a, len as usize) else {
                     let _ = writeln!(text, "No bytes in the image.\n");
                     djs.push(json!({"addr": a, "lines": Value::Null}));
