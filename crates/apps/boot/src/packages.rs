@@ -19,7 +19,7 @@ use std::sync::{Arc, OnceLock};
 use agent::{Access, Agent};
 use agent_proto::method;
 use vfs::Backend as _;
-use workspace::{GameSet, KitInputs, Origin, PackageRewrite, Served};
+use workspace::{GameSet, KitInputs, PackageRewrite, Served};
 
 mod baked {
     include!(concat!(env!("OUT_DIR"), "/packages_baked.rs"));
@@ -73,12 +73,7 @@ pub fn read_set(data_root: &Path, feature_on: &dyn Fn(&str) -> bool) -> BootSet 
     // Our own packages: a refusal of one for a map (a `from`, `was` or
     // `replaces` that does not match the base) stops the map's build, where
     // an installed package refused is off for that map with its reason.
-    let strict = set
-        .on
-        .iter()
-        .filter(|e| e.origin == Origin::Baked)
-        .map(|e| e.loaded.package.name().to_owned())
-        .collect();
+    let strict = workspace::serve::strict(&set);
     BootSet {
         summary: set.list(&Served::default()),
         refusal: set.network_refusal(),
@@ -90,10 +85,7 @@ pub fn read_set(data_root: &Path, feature_on: &dyn Fn(&str) -> bool) -> BootSet 
 /// The `map-variant` items of `loaded` as the map variant store holds
 /// them. One that does not read is left out; `h2 package check` names it.
 pub fn packaged_variants(loaded: &[workspace::Loaded]) -> Vec<forge::files::variants::Packaged> {
-    workspace::map_variants(loaded)
-        .iter()
-        .filter_map(|v| forge::files::variants::Packaged::read(&v.package, &v.stem, &v.bytes))
-        .collect()
+    workspace::serve::packaged_variants(loaded)
 }
 
 /// Install the boot's package set. `kits` is what the set's `kit` items run on:
@@ -101,29 +93,18 @@ pub fn packaged_variants(loaded: &[workspace::Loaded]) -> Vec<forge::files::vari
 /// tag store the maps are served from (`store-maps`), if they are: the
 /// set's map items then reach the game as level images.
 pub fn at_boot(data_root: &Path, set: BootSet, kits: KitInputs, store: Option<&Path>) -> Packages {
-    // The built-in list entries are the `variant` items of the packages
-    // that are on: a package off takes its entries out of the game's list.
-    // This is before the list is first read (`community_variants::install`).
-    game::community_variants::install_registry(workspace::script_registry(&set.loaded));
-    // The set's `map-variant` items join the map variant store: the lobby,
-    // Change Map, Forge and a game variant's suggestions list and load
-    // them with the ones saved here (`forge::files::variants`).
-    forge::files::variants::install_packaged(packaged_variants(&set.loaded));
+    // The set's list entries and map variants, before either list is first
+    // read, and its one rewrite: what every host does (`workspace::serve`;
+    // the browser's is `web_runtime::content`). The host's part is the
+    // cache under the data root, or the tag store's levels.
+    workspace::serve::install_entries(&set.loaded);
     let loaded: Arc<[workspace::Loaded]> = set.loaded.into();
-    let mut rewrite = PackageRewrite::new(Arc::clone(&loaded)).strict(set.strict.clone());
+    let mut rewrite = workspace::serve::rewrite(Arc::clone(&loaded), set.strict.clone(), kits);
     if store.is_some() {
         rewrite = rewrite.levels_from_store();
     } else {
         rewrite = rewrite.with_cache(data_root);
     }
-    // Read the pogo stick's weapons and the superbounce HUD font from
-    // the rewritten maps and fonts that the game actually receives.
-    let rewrite = rewrite
-        .with_kits(kits)
-        .observing_fonts(game::superbounce_font::Capture::keep)
-        .observed(|stem, map| {
-            content_kit::served::publish(stem, std::io::BufReader::new(content::patch::Reader::new(map)))
-        });
     let served = rewrite.served();
     let levels = store.map(|root| {
         workspace::level::StoreLevels::new(

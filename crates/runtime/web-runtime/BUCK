@@ -18,6 +18,7 @@ crate_tree(
     name = "lib-tree",
     files = [
         ":src",
+        "//:content",
     ],
 )
 
@@ -25,11 +26,26 @@ crate_tree(
     name = "test-tree",
     files = [
         ":all",
+        "//:content",
     ],
+)
+
+workspace_buildscript(
+    name = "build-script",
+    features = [
+        "default",
+        "machine",
+    ],
+    manifest = "crates/runtime/web-runtime",
+    package = "web-runtime",
+    tree = ":lib-tree",
+    version = "0.1.0",
+    deps = [],
 )
 
 workspace_library(
     name = "web-runtime",
+    buildscript = ":build-script",
     crate = "web_runtime",
     crate_root = "crates/runtime/web-runtime/src/lib.rs",
     description = "The runtime the lifted game needs in the browser: guest RAM in linear memory, the cooperative kernel stepped a frame at a time, the disc and saves through the page (docs/runtime/web-runtime.md)",
@@ -56,6 +72,7 @@ workspace_library(
 
 workspace_test(
     name = "unit-tests",
+    buildscript = ":build-script",
     crate = "web_runtime",
     crate_root = "crates/runtime/web-runtime/src/lib.rs",
     description = "The runtime the lifted game needs in the browser: guest RAM in linear memory, the cooperative kernel stepped a frame at a time, the disc and saves through the page (docs/runtime/web-runtime.md)",
@@ -86,6 +103,7 @@ workspace_test(
 
 workspace_test(
     name = "retail_boot",
+    buildscript = ":build-script",
     crate = "retail_boot",
     crate_root = "crates/runtime/web-runtime/tests/retail_boot.rs",
     description = "The runtime the lifted game needs in the browser: guest RAM in linear memory, the cooperative kernel stepped a frame at a time, the disc and saves through the page (docs/runtime/web-runtime.md)",

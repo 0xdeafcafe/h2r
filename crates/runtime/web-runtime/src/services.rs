@@ -102,7 +102,7 @@ mod enabled {
     thread_local! {
         static SERVICES: RefCell<Option<Services>> = const { RefCell::new(None) };
         /// The page's keyboard and the button icons that follow it, made
-        /// once: the disc's font rewrite ([`disc_fonts`]) needs them before
+        /// once: the disc's rewrite ([`content_disc`]) needs them before
         /// [`attach`], which installs them.
         static PAGE_INPUT: (KeyboardMouse, Arc<game::icons::Icons>) = {
             let keyboard = KeyboardMouse::new(input::bindings::Bindings::default());
@@ -125,10 +125,20 @@ mod enabled {
         PAGE_INPUT.with(|(_, i)| Arc::clone(i))
     }
 
-    /// The disc with every icon set drawn into its fonts
-    /// (`game::icons::FontIcons`), as boot's `glyphs` kit serves them.
-    pub fn disc_fonts<B: vfs::Backend + 'static>(disc: B) -> vfs::RewriteBackend<B, game::icons::FontIcons> {
-        vfs::RewriteBackend::new(disc, game::icons::FontIcons(page_icons()))
+    /// The plan's switches: boot's profile over the defaults, no light
+    /// host. The content set reads its features from the same ones.
+    fn page_switches() -> hooks::Switches {
+        game::registration::profile_switches(hooks::Switches::defaults(), false)
+    }
+
+    /// The disc as the game reads it: through the content set's rewrite,
+    /// its kits on the page's button icons (`crate::content::mount`), as
+    /// boot's `packages::at_boot` serves it.
+    pub fn content_disc<B: vfs::Backend + 'static>(
+        disc: B,
+    ) -> vfs::RewriteBackend<B, workspace::PackageRewrite> {
+        let switches = page_switches();
+        crate::content::mount(disc, &|name| switches.feature(name, true), page_icons())
     }
 
     /// The machine whose swaps [`swapped`] raises: `frame_wait::on_swap`
@@ -583,7 +593,7 @@ mod enabled {
         #[cfg(feature = "draw")] view: Option<game::plan::View>,
         #[cfg(not(feature = "draw"))] view: Option<std::convert::Infallible>,
     ) -> Result<(hooks::Installed, game::plan::Game), String> {
-        let mut features = hooks::Registry::new(game::registration::profile_switches(hooks::Switches::defaults(), false));
+        let mut features = hooks::Registry::new(page_switches());
         let nowhere = std::path::Path::new("");
         let game = game::plan::register_game(
             &mut features,

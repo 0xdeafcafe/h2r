@@ -101,7 +101,7 @@ source = "map-variants/lockout/castle.h2mapvariant"
 |---|---|---|
 | Check | `workspace::map_variants::check` (`h2 package check`) | the source's name is `<stem>.h2mapvariant`, the stem letters, digits, `_` and `-`; the bytes read as a Forge document that passes `ForgeDoc::check_variant`; the item names no `tag` |
 | Build | `workspace::map_variants::apply` | changes no map: the variant's map is built when a lobby picks it ("Materialising for a match") |
-| Boot | `boot::packages::at_boot` | gives the store the `map-variant` items of the packages that are on (`workspace::map_variants`, `variants::install_packaged`) |
+| Boot | `boot::packages::at_boot`, and the browser's `web_runtime::content::mount` | gives the store the `map-variant` items of the packages that are on (`workspace::serve::install_entries`: `workspace::map_variants`, `variants::install_packaged`) |
 | List, load | `variants::list`, `load`, `suggestable`, `duplicate` | a packaged variant is a row of source `Package` after the saved and fetched ones, with the same checks and `Problem`s; its handle is `<package>.<stem>`, which no file stem is |
 
 A packaged variant is used wherever a saved one is, since every reader
