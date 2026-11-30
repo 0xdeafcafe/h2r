@@ -3090,6 +3090,7 @@ dependencies = [
  "live-hle",
  "live-proto",
  "settings",
+ "timeline",
  "vfs",
  "xiso",
 ]
