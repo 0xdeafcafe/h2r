@@ -523,9 +523,8 @@ pub fn decode_game_engine_event(out: &mut GameEngineEvent, r: &mut Stream) -> De
             out.d1c = r.read_bits(32);
         }
     }
-    if out.kind == 9 {
-        out.w20 = sub1(r, 4) as i16;
-    }
+    // `0xa5640`: any other kind clears the word.
+    out.w20 = if out.kind == 9 { sub1(r, 4) as i16 } else { 0 };
     Decoded::good()
 }
 

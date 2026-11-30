@@ -37,7 +37,7 @@ fn rf(rng: &mut Rng, lo: f32, hi: f32) -> f32 {
 fn pick_id(rng: &mut Rng) -> u32 {
     match rng.next() % 4 {
         0 => control::NONE,
-        1 => 0x1000_0777,
+        1 => 0x1000_0377,
         _ => UNIT_IDS[rng.next() as usize % UNIT_IDS.len()],
     }
 }

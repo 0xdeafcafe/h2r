@@ -152,7 +152,9 @@ pub fn write(w: &mut Stream, v: [f32; 3]) -> Option<u32> {
 
 /// The read the unit decode inlines (`0x9e688`): 17 bits, then [`decode`].
 pub fn read(r: &mut Stream) -> Result<[f32; 3], BadFace> {
-    decode(r.read_bits(BITS))
+    let d = decode(r.read_bits(BITS));
+    r.bad_face |= d.is_err();
+    d
 }
 
 #[cfg(test)]
