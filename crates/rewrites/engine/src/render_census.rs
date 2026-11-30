@@ -27,6 +27,7 @@ static LAST_BIT30: AtomicU64 = AtomicU64::new(0);
 static LAST_PENDING: AtomicU64 = AtomicU64::new(0);
 static MAX_PENDING: AtomicU64 = AtomicU64::new(0);
 static SUM_PENDING: AtomicU64 = AtomicU64::new(0);
+static FRAME_POSE_BUILDS: AtomicU64 = AtomicU64::new(0);
 
 /// The counters at one moment.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -53,6 +54,13 @@ pub struct Snapshot {
     /// The most `pending` objects any scan found, and their sum over scans.
     pub max_pending: u64,
     pub sum_pending: u64,
+    /// Poses the frame built after its import of the arena
+    /// (`sim_bridge::tick::build_frame_poses`): bit 30 set again between
+    /// the tick's end and the frame.
+    pub frame_pose_builds: u64,
+    /// `0x000bd090` calls, tick end and frame, that left bit 30 set
+    /// ([`crate::tick_poses::Stats::left_dirty`]).
+    pub pose_builds_left_dirty: u64,
 }
 
 pub fn snapshot() -> Snapshot {
@@ -67,6 +75,8 @@ pub fn snapshot() -> Snapshot {
         last_pending: LAST_PENDING.load(Relaxed),
         max_pending: MAX_PENDING.load(Relaxed),
         sum_pending: SUM_PENDING.load(Relaxed),
+        frame_pose_builds: FRAME_POSE_BUILDS.load(Relaxed),
+        pose_builds_left_dirty: crate::tick_poses::stats().left_dirty,
     }
 }
 
@@ -103,6 +113,11 @@ pub fn selector_call(gameplay: bool) {
 /// The native setup refused a dirty shared pose.
 pub fn setup_pose_refusal() {
     SETUP_POSE_REFUSALS.fetch_add(1, Relaxed);
+}
+
+/// The frame built `n` poses after its import of the arena.
+pub fn frame_pose_builds(n: u64) {
+    FRAME_POSE_BUILDS.fetch_add(n, Relaxed);
 }
 
 /// What one pool scan found.

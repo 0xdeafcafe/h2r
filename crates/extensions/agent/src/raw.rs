@@ -44,7 +44,18 @@ fn parts(p: &RawParams) -> Result<Vec<Part>, RpcError> {
     names.iter().map(|name| parse_part(name)).collect()
 }
 
+/// A bare object handle (`0xe54d02cd`, as `sim.objects` and the log name
+/// one): it reaches objects `world.query` does not list, such as a
+/// cinematic's actors. The slot's salt is checked when the parts are read.
+fn handle(id: &str) -> Option<u32> {
+    let hex = id.strip_prefix("0x")?;
+    (hex.len() == 8).then(|| u32::from_str_radix(hex, 16).ok()).flatten()
+}
+
 fn datum(ctx: &mut GameCtx<'_>, id: &str) -> Result<u32, RpcError> {
+    if let Some(datum) = handle(id) {
+        return Ok(datum);
+    }
     let objects = ctx
         .reader
         .objects()
@@ -177,6 +188,14 @@ mod tests {
 
     const OBJECTS_HDR: u32 = 0x8010_0000;
     const BODY: u32 = 0x8020_0000;
+
+    #[test]
+    fn a_bare_handle_names_its_datum() {
+        assert_eq!(handle("0xe54d02cd"), Some(0xe54d_02cd));
+        assert_eq!(handle("body.e54d02cd"), None);
+        assert_eq!(handle("0xe54d"), None);
+        assert_eq!(handle("0xzz4d02cd"), None);
+    }
     const COMPONENTS_HDR: u32 = 0x8030_0000;
     const COMPONENT_DATA: u32 = 0x8031_0000;
     const RIGIDS: u32 = 0x8040_0000;

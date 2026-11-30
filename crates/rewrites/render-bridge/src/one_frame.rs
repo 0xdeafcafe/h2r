@@ -115,6 +115,11 @@ fn game_views(cpu: &mut CpuAbi, ctx: &mut ExecCtx, at: u32) -> Result<TransferAb
             // writes outside one reads them fresh, as the tick does.
             cx.read(|m| sim_bridge::world::import_objects(m, &sim_bridge::world::objects()));
             cx.read(|m| sim_bridge::world::reread_players(m));
+            // A pose the guest dirtied since the tick's end comes in with
+            // that import; it is built now, before the view records go
+            // below the entry stack and before anything reads a pose
+            // (docs/rewrites/sim-bridge/sim-render-split.md, "2. Node matrices").
+            sim_bridge::tick::build_frame_poses(&cx, &sim_bridge::world::objects()).await?;
             let call = cx.write(|m| {
                 let built = vr::build(m, float, sim_locals())
                     .unwrap_or_else(|why| panic!("one_frame: view records: {}", why.name()));

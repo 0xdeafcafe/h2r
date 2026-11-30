@@ -33,6 +33,11 @@ pub struct RenderWritesReply {
     /// Hashed pages the frame step dirtied: the frame guard's count
     /// (slice 1). 0 until the guard exists.
     pub guarded_pages_dirtied: u64,
+    /// Poses the frame built after its import of the arena: objects whose
+    /// bit 30 was set again between the tick's end and the frame.
+    pub frame_pose_builds: u64,
+    /// `0x000bd090` calls (tick end and frame) that left bit 30 set.
+    pub pose_builds_left_dirty: u64,
 }
 
 #[cfg(test)]
@@ -53,10 +58,13 @@ mod tests {
             pending_max: 9,
             pending_sum: 2400,
             guarded_pages_dirtied: 0,
+            frame_pose_builds: 4,
+            pose_builds_left_dirty: 0,
         };
         let json = serde_json::to_value(&reply).unwrap();
         assert_eq!(json["selector_in_frame"], 3);
         assert_eq!(json["pending_sum"], 2400);
+        assert_eq!(json["frame_pose_builds"], 4);
         assert_eq!(serde_json::from_value::<RenderWritesReply>(json).unwrap(), reply);
         assert_eq!(crate::sim::method::RENDER_WRITES, "sim.render_writes");
         assert!(crate::sim::method::ALL.contains(&crate::sim::method::RENDER_WRITES));
