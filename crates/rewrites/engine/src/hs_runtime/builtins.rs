@@ -68,11 +68,14 @@ pub fn runs_in_guest(evaluate: u32) -> bool {
     !RETAIL_EVALUATORS.contains(&evaluate) || HOOKED.contains(&evaluate)
 }
 
-/// The panic of a retail builtin with no Rust body: the project rule is
-/// that a gap is named and a crash drives the next port, so the call never
-/// falls back to the lifted evaluator.
-pub fn gap(call: &EngineCall<'_>) -> ! {
-    panic!(
+/// A retail builtin with no Rust body: a named gap ([`logging::gap!`]). It
+/// logs once and answers none for an object type, zero for any other, so
+/// the script runs on; the call never falls back to the lifted evaluator.
+/// `H2_GAPS=panic` makes it a panic, and a crash drives the next port.
+pub fn gap(call: &EngineCall<'_>) -> Cell {
+    let none = if call.return_type.is_object() { Cell::NONE } else { Cell::ZERO };
+    logging::gap!(
+        none,
         "hs builtin gap: `{}` (index {}, evaluator {:#010x}) has no Rust body; port it in sim_script::natives",
         call.name.unwrap_or("unnamed"),
         call.index,

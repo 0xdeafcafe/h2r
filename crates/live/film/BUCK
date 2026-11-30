@@ -39,12 +39,12 @@ workspace_library(
     tree = ":lib-tree",
     version = "0.1.0",
     deps = [
+        "//crates/live/live-net:live-net",
         "//crates/live/live-proto:live-proto",
         "//third-party/rust:anyhow",
         "//third-party/rust:serde",
         "//third-party/rust:serde_json",
         "//third-party/rust:sha2-0_10",
-        "//third-party/rust:ureq",
         "//third-party/rust:url",
         "//third-party/rust:zstd",
     ] + select({
@@ -66,12 +66,12 @@ workspace_test(
     tree = ":test-tree",
     version = "0.1.0",
     deps = [
+        "//crates/live/live-net:live-net",
         "//crates/live/live-proto:live-proto",
         "//third-party/rust:anyhow",
         "//third-party/rust:serde",
         "//third-party/rust:serde_json",
         "//third-party/rust:sha2-0_10",
-        "//third-party/rust:ureq",
         "//third-party/rust:url",
         "//third-party/rust:zstd",
     ] + select({
