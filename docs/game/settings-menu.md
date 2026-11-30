@@ -136,8 +136,13 @@ A host-side file, not the guest profile.
 - The guest profile is signed and sized by the game, and writes to it go
   through retail code. Our settings are per install, not per gamertag, and
   do not travel with a save someone else loads.
-- Format: TOML. An unknown key or an out-of-range value is reported and names
-  the key. A file that is not TOML is reported and never overwritten.
+- Format: TOML. An unknown key is reported and names the key. A value the
+  game does not know (out of range, not one of a choice's names, the wrong
+  type) resets the setting to its default: the load reports it once by key,
+  and the file entry is rewritten to the default. The same holds for a bad
+  variable (the setting runs its default and is not locked) and for a `Store::set`
+  of such a value (`Outcome::reset` carries the log line). A choice's known
+  values are the ones the game offers. A file that is not TOML is reported and never overwritten.
 - Writes are atomic: a temporary file, then a rename (`settings::file`).
 - Precedence, highest first: flag, environment variable, settings file,
   default. Flags and variables win so scripts, benchmarks and `--follow` runs
@@ -349,8 +354,7 @@ The render thread applies resolution at a frame boundary
 (`ScaledBackend::follow_resolution`).
 See [high resolution](../graphics/high-resolution.md).
 A locked row shows the variable's value and A
-does nothing. A bad variable is reported and ignored, so the saved value is
-used. Above 30, the frame rate redraws the newest game frame more often
+does nothing. A bad variable is reported and the setting resets to its default. Above 30, the frame rate redraws the newest game frame more often
 ([high-framerate.md](high-framerate.md)). Headless runs (`h2 run`) have none of it.
 
 Video's **Graphics** row opens the Graphics page
