@@ -462,7 +462,7 @@ sets the effect flag (`0xb58c0`). The gaps left:
 | Builtin | Callee not ported |
 |---|---|
 | `custom_animation`, `custom_animation_loop` | `0x1101e0` (the start: `0x11b710` stop, `0x1c6470` channel set, `0x1cb0d0`, `0x1cb490`, `0x1ccc50`, `0x114330`) |
-| `vehicle_load_magic`, `vehicle_unload` | the seat filter `0x2116f0`, `0xc8f60`, and the unit action requests `0xe6900`/`0xe68c0` (an indirect table at `0x4677c8`) |
+| `vehicle_load_magic`, `vehicle_unload` | the seat collector `0x2116f0` with its filter `0x211830`, `0xc8f60`, `0xc8200` and the requests `0xe6900`/`0xe68c0` (wake `0xb7360`) are ported; the handlers of the table at `0x4677c8` for kinds `0x1c` (`0xea830`), `0x1d` (`0xeab80`) and `0x1e` (`0xeaea0`) and the notice `0x1ce180` of `0x1cb920` are not, so no unit enters or leaves |
 | `objects_can_see_object`, `objects_can_see_flag` | the marker frame of `0xb8d30` (`0x142a60` node matrices) and the angle test `0xcc2b0` |
 | `device_set_position_track` | `0x1420f0`, `0x1cbf50`, `0x1cbde0`, `0xb8bd0`, `0x142a60` |
 | `device_set_overlay_track` | `0x1087c0` (`0x1cb4c0`, `0x1dbc80`, `0x1c6470`) |

@@ -1304,12 +1304,172 @@ mod object_leaves {
         Ok(u32::from(seated))
     }
 
+    /// The seat tables of the object filter `0x00211830` (`[0x004e0350]`, the
+    /// array at `+0x22c`, eight bytes an entry).
+    const FILTERS: u32 = 0x004e_0350;
+
+    /// `0x00211830(query: ecx, handle: edx, seat: stack)`: whether the seat
+    /// passes the filter. A query of `-1` passes all; else the query's low
+    /// word names the first of `count` (its high word) entries of the filter
+    /// array, and the seat passes when an entry holds the object's tag handle
+    /// (body word `+0`) and has the seat's bit set in its bit words (from
+    /// `+4`, the entry's own address the base).
+    fn seat_filter(m: &mut dyn GuestMemory, query: u32, handle: u32, seat: i32) -> Result<bool, MemFault> {
+        let body = object_body(m, handle)?;
+        let tag = m.u32(body)?;
+        if query == u32::MAX {
+            return Ok(true);
+        }
+        let array = m.u32(m.u32(FILTERS)?.wrapping_add(0x22c))?;
+        let first = array.wrapping_add((query & 0xffff).wrapping_mul(8));
+        for i in 0..(query >> 16) as i32 {
+            let entry = first.wrapping_add((i as u32).wrapping_mul(8));
+            if m.u32(entry)? == tag {
+                let word = m.u32(entry.wrapping_add(((seat >> 5) as u32).wrapping_mul(4)).wrapping_add(4))?;
+                return Ok(word & (1u32 << (seat & 31)) != 0);
+            }
+        }
+        Ok(false)
+    }
+
+    /// `0x000c8f60(handle, seat)`: the unit that sits in the seat of the
+    /// object: the first of its children (body `+0x10`, then each one's `+0xc`)
+    /// that is a unit or vehicle (type mask 3) with the seat word (`+0x1fc`)
+    /// `seat`; `-1` when none (or no child).
+    fn seat_occupant(m: &mut dyn GuestMemory, handle: u32, seat: u16) -> Result<u32, MemFault> {
+        let mut child = m.u32(object_body(m, handle)?.wrapping_add(0x10))?;
+        while child != u32::MAX {
+            let body = object_body(m, child)?;
+            if (1u32 << (m.u8(body.wrapping_add(0xaa))? & 31)) & UNITS != 0 && m.u16(body.wrapping_add(0x1fc))? == seat {
+                return Ok(child);
+            }
+            child = m.u32(body.wrapping_add(0xc))?;
+        }
+        Ok(u32::MAX)
+    }
+
+    /// `0x002116f0(query, mode, test, out, capacity)`: the seats of the
+    /// object (`0x000c8a40`, at most `0x40`) that pass the filter
+    /// ([`seat_filter`]), the seat-definition test of `mode` (0: flag bit 2
+    /// clear, 1: bit 3 set, 2: bits 2 and 3 clear, 3: bit 2 set; any other
+    /// passes) and the occupancy test (`test` 1: occupied, 2: empty, else
+    /// either), as (object, seat, definition) triples, `capacity` at most.
+    fn collect_filtered_seats(m: &mut dyn GuestMemory, vehicle: u32, query: u32, mode: u32, test: u32, capacity: usize) -> Result<Vec<(u32, u16, u32)>, MemFault> {
+        let mut all = Vec::new();
+        collect_seats(m, vehicle, &mut all, 0x40)?;
+        let mut kept = Vec::new();
+        for (owner, index, definition) in all {
+            if kept.len() >= capacity {
+                break;
+            }
+            if !seat_filter(m, query, owner, i32::from(index as i16))? {
+                continue;
+            }
+            let flags = m.u32(definition)?;
+            let by_mode = match mode {
+                0 => (flags >> 2) & 1 == 0,
+                1 => (flags >> 3) & 1 != 0,
+                2 => (flags >> 2) & 1 == 0 && (flags >> 3) & 1 == 0,
+                3 => (flags >> 2) & 1 != 0,
+                _ => true,
+            };
+            if !by_mode {
+                continue;
+            }
+            let pass = match test {
+                1 => seat_occupant(m, owner, index)? != u32::MAX,
+                2 => seat_occupant(m, owner, index)? == u32::MAX,
+                _ => true,
+            };
+            if pass {
+                kept.push((owner, index, definition));
+            }
+        }
+        Ok(kept)
+    }
+
+    /// `0x001dd560(table, key, stride)`: the entry of a sorted table (`+0`
+    /// the count, `+4` the data) whose first dword is the key (signed binary
+    /// search); 0 when none.
+    fn table_find(m: &mut dyn GuestMemory, table: u32, key: u32, stride: u32) -> Result<u32, MemFault> {
+        let data = m.u32(table.wrapping_add(4))?;
+        let mut low = 0i32;
+        let mut high = (m.u32(table)? as i32).wrapping_sub(1);
+        while low <= high {
+            let mid = (high + low) >> 1;
+            let entry = data.wrapping_add((mid as u32).wrapping_mul(stride));
+            let at = m.u32(entry)? as i32;
+            if at == key as i32 {
+                return Ok(entry);
+            }
+            if at > key as i32 {
+                high = mid - 1;
+            } else {
+                low = mid + 1;
+            }
+        }
+        Ok(0)
+    }
+
+    /// `0x000c8200(owner: eax, unit: ecx, seat: dx)`: whether the unit may
+    /// take the seat of the owner. A seat outside the owner's definition
+    /// (`+0x1c8` seats) says no; a unit of object type 1 always may; else the
+    /// seat's name (`+4` of its `0xb0`-byte definition at `+0x1cc`) must be
+    /// in the unit's table `0x001cb920` (the tag at body `+0x68` of the
+    /// pointer the body's `+0x12a` offsets, the table at its data's `+0x34`,
+    /// `0x14` bytes an entry). The notice `0x001ce180` a hit sends is a named
+    /// gap.
+    fn seat_compatible(m: &mut dyn GuestMemory, owner: u32, unit: u32, seat: u16) -> Result<bool, MemFault> {
+        let owner_body = object_body(m, owner)?;
+        let definition = tag_data(m, m.u32(owner_body)?)?;
+        let seat = i32::from(seat as i16);
+        if seat < 0 || seat >= m.u32(definition.wrapping_add(0x1c8))? as i32 {
+            return Ok(false);
+        }
+        let body = object_body(m, unit)?;
+        if m.u8(body.wrapping_add(0xaa))? == 1 {
+            return Ok(true);
+        }
+        let key = m.u32(m.u32(definition.wrapping_add(0x1cc))?.wrapping_add((seat as u32).wrapping_mul(0xb0)).wrapping_add(4))?;
+        let pointer = body.wrapping_add(i32::from(m.u16(body.wrapping_add(0x12a))? as i16) as u32);
+        let tag = m.u32(pointer.wrapping_add(0x68))?;
+        if tag == u32::MAX {
+            return Ok(false);
+        }
+        let table = tag_data(m, tag)?.wrapping_add(0x34);
+        if table_find(m, table, key, 0x14)? == 0 {
+            return Ok(false);
+        }
+        logging::gap!((), "seat entry: the notice 0x1ce180 (7000101h, key {key:#x}) of 0x1cb920 is not ported: no lifted fallback; the notice is not sent");
+        Ok(true)
+    }
+
+    /// `0x000e6900(unit: eax, request: edi)`: the unit action request. The
+    /// unit and its parents are woken (`0xb7360`), then the handler the
+    /// descriptor `[0x004677c8 + kind * 4]` names runs on the request: kind
+    /// `0x1c` (seat entry `0xea830`, with `0xea1f0`, `0xea6b0`, `0xd1360`),
+    /// `0x1d` (seat exit `0xeab80`, with `0xe69c0`, `0xeaad0`, `0x1bba20`) and
+    /// `0x1e` (`0xeaea0`, the exit `0xea8e0`) are not ported, so the request
+    /// is refused (answer 0) and its answer is not logged (`0x1e77c0`).
+    fn unit_request(m: &mut dyn GuestMemory, unit: u32, request: &[u32; 8]) -> Result<bool, MemFault> {
+        mark_chain(m, unit)?;
+        logging::gap!(Ok(false), "unit action request {:#x} on unit {unit:#x}: the descriptor's handler (0xea830 enter, 0xeab80 exit, 0xeaea0 leave) is not ported: no lifted fallback; the request is refused", request[0])
+    }
+
+    /// `0x000e68c0(action: ecx, unit: stack)`: the request `{action, 0...}`
+    /// to [`unit_request`].
+    fn unit_action(m: &mut dyn GuestMemory, action: u32, unit: u32) -> Result<bool, MemFault> {
+        unit_request(m, unit, &[action, 0, 0, 0, 0, 0, 0, 0])
+    }
+
     /// `0x0011b0c0(seats, list, vehicle)` (`vehicle_load_magic`): load the
-    /// units of the list into the vehicle's seats; answers how many entered,
-    /// as a short. No vehicle, or one whose body has bit 2 of `+0x10a`, loads
-    /// none. The seat filter `0x002116f0`, the compatibility test `0x000c8200`
-    /// and the entry requests `0x000e6900` and `0x000e68c0` are not ported, so
-    /// no unit enters.
+    /// units of the list into the vehicle's empty seats (the filter `seats`);
+    /// answers how many entered, as a short. No vehicle, or one whose body
+    /// has bit 2 of `+0x10a`, loads none. Each unit or vehicle of the list is
+    /// offered each empty seat in turn that it may take ([`seat_compatible`]):
+    /// a unit that has a parent first leaves it (action `0x1e`), then takes
+    /// the seat by request `0x1c` ([`unit_request`]); the seat taken is
+    /// struck from the free seats. Both requests are refused for now.
     pub fn leaf_0011b0c0(m: &mut dyn GuestMemory, seats: u32, list: u32, vehicle: u32) -> Result<u32, MemFault> {
         if vehicle == u32::MAX {
             return Ok(0);
@@ -1318,19 +1478,49 @@ mod object_leaves {
         if (m.u8(body.wrapping_add(0x10a))? >> 2) & 1 != 0 {
             return Ok(0);
         }
-        logging::gap!(Ok(0), "vehicle_load_magic: the seat filter 0x2116f0 and the entry requests 0xe6900/0xe68c0 (vehicle {vehicle:#x}, seats {seats:#x}, list {list:#x}) are not ported: no lifted fallback; no unit enters")
+        let mut free = collect_filtered_seats(m, vehicle, seats, 4, 2, 0x40)?;
+        let mut entered = 0u32;
+        let (mut unit, mut cursor) = first_node(m, list)?;
+        while unit != u32::MAX && !free.is_empty() {
+            let unit_body = object_body(m, unit)?;
+            if (1u32 << (m.u8(unit_body.wrapping_add(0xaa))? & 31)) & UNITS != 0 {
+                for i in 0..free.len() {
+                    let (owner, index, _) = free[i];
+                    if !seat_compatible(m, owner, unit, index)? {
+                        continue;
+                    }
+                    if m.u32(unit_body.wrapping_add(0x14))? != u32::MAX {
+                        unit_action(m, 0x1e, unit)?;
+                    }
+                    if unit_request(m, unit, &[0x1c, owner, u32::from(index), 0, 0, 0, 0, 0])? {
+                        entered += 1;
+                        free.remove(i);
+                        break;
+                    }
+                }
+            }
+            unit = next_node(m, &mut cursor)?;
+        }
+        Ok(entered & 0xffff)
     }
 
-    /// `0x0011b2b0(seats, vehicle)` (`vehicle_unload`): request the exit of
-    /// the occupants of the vehicle's seats; answers how many, as a short. No
-    /// vehicle answers 0. The seat filter `0x002116f0`, the occupant lookup
-    /// `0x000c8f60` and the exit request `0x000e6900` are not ported, so no
-    /// occupant leaves.
-    pub fn leaf_0011b2b0(_m: &mut dyn GuestMemory, seats: u32, vehicle: u32) -> Result<u32, MemFault> {
+    /// `0x0011b2b0(seats, vehicle)` (`vehicle_unload`): request the exit
+    /// (kind `0x1d`) of the occupants of the vehicle's occupied seats (the
+    /// filter `seats`); answers how many accepted, as a short. No vehicle
+    /// answers 0. The exit handler is not ported ([`unit_request`]), so none
+    /// is accepted.
+    pub fn leaf_0011b2b0(m: &mut dyn GuestMemory, seats: u32, vehicle: u32) -> Result<u32, MemFault> {
         if vehicle == u32::MAX {
             return Ok(0);
         }
-        logging::gap!(Ok(0), "vehicle_unload: the seat filter 0x2116f0, the occupant lookup 0xc8f60 and the exit request 0xe6900 (vehicle {vehicle:#x}, seats {seats:#x}) are not ported: no lifted fallback; no occupant leaves")
+        let mut accepted = 0u32;
+        for (owner, index, _) in collect_filtered_seats(m, vehicle, seats, 4, 1, 0x40)? {
+            let occupant = seat_occupant(m, owner, index)?;
+            if occupant != u32::MAX && unit_request(m, occupant, &[0x1d, 0, 0, 0, 0, 0, 0, 0])? {
+                accepted += 1;
+            }
+        }
+        Ok(accepted & 0xffff)
     }
 
     /// `0x0011b520(name, boolean, -1, loop, unit, graph)`: start a custom
