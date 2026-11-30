@@ -20,12 +20,14 @@ pub struct Fixture {
     /// (scenario `+0x350`, the structure bsp's blocks, the vehicle definitions) before it runs
     /// the lifted function.
     pub tags: AiTags,
+    /// The engine's mode word (`[0x4e6948]+8`), which both sides read: 1 is the campaign.
+    pub engine_mode: u32,
 }
 
 impl Fixture {
     /// An empty store, no objects, the stream at seed 1.
     pub fn new() -> Self {
-        Self { ai: Ai::new(), objects: Objects::default(), rng: Rng::new(1), tags: AiTags::default() }
+        Self { ai: Ai::new(), objects: Objects::default(), rng: Rng::new(1), tags: AiTags::default(), engine_mode: 1 }
     }
 }
 
