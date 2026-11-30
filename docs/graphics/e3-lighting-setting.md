@@ -1,7 +1,7 @@
 # The Lighting row on the D3D path
 
 Status: Built, D3D path only. This page describes the scaled D3D backend (`d3d::scaled`), which FrameScene slice R10 deletes. No setting, file key or Video row selects the lighting; `H2_LIGHTING=e3` at launch reaches this backend alone. The native frame graph draws the game's retail light passes.
-Code: `crates/platform/d3d/src/scaled.rs` (`Lighting`, `follow_lighting`, `shadow_scale`), `crates/formats/shaders/src/psh/shadow.rs` (`PixelOptions::hard_shadow`). Tests: `crates/platform/d3d/tests/render_scale.rs`, `crates/formats/shaders/tests/shadow.rs`.
+Code: `crates/formats/shaders/src/psh/shadow.rs` (`PixelOptions::hard_shadow`). Tests: `crates/formats/shaders/tests/shadow.rs`.
 Switch: `H2_LIGHTING` (`retail`), listed in [switches.md](../runtime/switches.md).
 
 With `H2_LIGHTING=e3`, the scaled backend ([high-resolution.md](high-resolution.md)) draws the guest's own shadow maps larger and compares them with one tap, in the shown image only.
@@ -63,15 +63,7 @@ the guest's size (`tex_scale`), so a larger map needs no change there.
 
 No game run: `crates/formats/shaders/tests/shadow.rs` (retail and E3 golden
 WGSL; one tap on the interpreter and the GPU; the mean of two stages over one
-map) and the E3 section of `crates/platform/d3d/tests/render_scale.rs`:
-`e3_shadow_maps_scale_in_the_view_and_the_guest_reads_retail_bytes`,
-`retail_lighting_leaves_shadow_maps_to_the_reference`,
-`e3_shadows_are_one_tap_and_follow_the_caster_closer`,
-`lighting_changes_at_a_frame_boundary`,
-`e3_shadow_maps_survive_halos_render_target_pool` (the order Halo uses: shadow
-pass, a colour level over the map's bytes, swap),
-`the_lighting_ab_draws_retail_and_e3_from_one_run` and
-`a_frame_covered_by_a_small_level_shows_no_lighting_difference`.
+map).
 
 ## Diagnostics
 

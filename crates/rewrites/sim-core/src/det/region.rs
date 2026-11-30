@@ -165,12 +165,6 @@ impl Checked {
         self.ordinary_results.set(false);
     }
 
-    fn operands(&self, a: f32, b: f32) {
-        if !checked_inputs(&[a.to_bits(), b.to_bits()]) {
-            self.decline();
-        }
-    }
-
     pub fn add(&self, a: f32, b: f32) -> f32 {
         self.scalar(a, b, || host::add32(a, b), simd::addss)
     }

@@ -750,7 +750,7 @@ fn disc_tier(
     // A filter of one `test(name)` also runs inside the cargo-test disc steps (a
     // differential behind its package's feature) as libtest's name filter, ignored
     // tests included; any other filterset waits for an unfiltered run.
-    let name = filter.as_deref().and_then(single_test_name);
+    let name = filter.and_then(single_test_name);
     if filter.is_some() && name.is_none() {
         if !disc_steps.is_empty() {
             steps.note("disc steps", "SKIPPED", "a filtered run; run without -E (or with one test(name)) for them");

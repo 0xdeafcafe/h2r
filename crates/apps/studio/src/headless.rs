@@ -43,15 +43,12 @@ impl Headless {
     /// A studio of `size` points at `scale` pixels per point. Errors when
     /// the machine has no wgpu adapter.
     pub fn new(size: [f32; 2], scale: f32) -> Result<Self> {
-        let instance = gfx::instance();
-        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-            power_preference: wgpu::PowerPreference::HighPerformance,
-            ..Default::default()
-        }))
-        .map_err(|e| anyhow!("no wgpu adapter: {e}"))?;
-        let (device, queue) = pollster::block_on(adapter.request_device(&Default::default()))
-            .context("request a wgpu device")?;
-        let census = mem_watch::gpu::DeviceRegistration::new(&instance, &adapter, &device);
+        // The process's one headless instance, as `view.*`'s renders use
+        // (`api::view::Gpu`): devices of separate instances can compare
+        // equal, and the viewport's per-device caches would mix them.
+        let gpu = gfx::GfxContext::headless().map_err(|e| anyhow!("wgpu: {e}"))?;
+        let census = gpu.watch_resources();
+        let (device, queue) = (gpu.device, gpu.queue);
         let (mut ctx, fonts) = crate::context(None);
         let io = ctx.io_mut();
         io.set_display_size(size);

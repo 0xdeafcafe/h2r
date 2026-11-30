@@ -147,13 +147,16 @@ fn smooth_pulls_a_spike_to_its_neighbours_mean() {
             pivot: None,
         },
     );
+    // The detail is measured along the edges, and the spike's edges are
+    // sqrt(5) long: a detail of 3 keeps the strokes from refining them.
+    let unrefined = |s: Stroke| Stroke { detail: Some(3.0), falloff: Falloff::Constant, ..s };
     // Only the spike is inside a half-unit radius.
-    let s = Stroke { falloff: Falloff::Constant, ..dab(Brush::Smooth, [2.0, 2.0, 0.0], 0.5, 0.25) };
+    let s = unrefined(dab(Brush::Smooth, [2.0, 2.0, 0.0], 0.5, 0.25));
     sculpt(&mut m, s);
     assert!(close(m.position(spike)[2], 1.5), "a quarter of the way to 0");
     // Each vertex reads its neighbours as they were (one pass, not in
     // place): a full-strength pass over the spike and its ring.
-    let s = Stroke { falloff: Falloff::Constant, ..dab(Brush::Smooth, [2.0, 2.0, 0.0], 1.1, 1.0) };
+    let s = unrefined(dab(Brush::Smooth, [2.0, 2.0, 0.0], 1.1, 1.0));
     sculpt(&mut m, s);
     assert!(close(m.position(spike)[2], 0.0));
     for n in m.vert_neighbors(spike) {

@@ -40,6 +40,7 @@ workspace_library(
     version = "0.1.0",
     deps = [
         "//crates/platform/frame-types:frame-types",
+        "//crates/runtime/timeline:timeline",
         "//third-party/rust:bytemuck",
         "//third-party/rust:serde",
     ],
@@ -57,6 +58,7 @@ workspace_test(
     version = "0.1.0",
     deps = [
         "//crates/platform/frame-types:frame-types",
+        "//crates/runtime/timeline:timeline",
         "//third-party/rust:bytemuck",
         "//third-party/rust:serde",
     ],

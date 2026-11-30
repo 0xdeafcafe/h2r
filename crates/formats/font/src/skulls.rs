@@ -244,6 +244,11 @@ mod tests {
             assert_eq!((off.len(), on.len()), (n * n, n * n));
             for (i, coverage) in mask.iter().enumerate() {
                 assert_eq!(off[i] & 0x0fff, 0x0fff);
+                // Every texel is its coverage at full level when on and at
+                // the track's when off.
+                let at = |level: f32| (f32::from(*coverage) / 255.0 * 15.0 * level).round();
+                assert_eq!(on[i] >> 12, at(1.0) as u16, "slot {slot} texel {i} lit");
+                assert_eq!(off[i] >> 12, at(ring::TRACK) as u16, "slot {slot} texel {i} faint");
                 if *coverage == 255 {
                     assert_eq!(on[i] >> 12, 15, "slot {slot} texel {i} lit");
                     assert_eq!(off[i] >> 12, 4, "slot {slot} texel {i} faint");
@@ -252,7 +257,12 @@ mod tests {
                     assert_eq!((on[i] >> 12, off[i] >> 12), (0, 0), "slot {slot} texel {i}");
                 }
             }
-            assert!(on.iter().any(|p| p >> 12 == 15), "slot {slot} has ink");
+            // A one-texel line lights no texel fully at this size (Catch's
+            // brightest is 13 of 15, Thunderstorm's 14), so ink is the
+            // brightest texel well above the off track's.
+            let brightest = |p: &[u16]| p.iter().map(|p| p >> 12).max().unwrap_or(0);
+            assert!(brightest(&on) >= 13, "slot {slot} has ink");
+            assert!(brightest(&on) > 2 * brightest(&off), "slot {slot} is lit above its track");
             let edge = (0..n).flat_map(|k| [k, (n - 1) * n + k, k * n, k * n + n - 1]);
             for t in edge {
                 assert_eq!(on[t] >> 12, 0, "slot {slot} inks its edge");

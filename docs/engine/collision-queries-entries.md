@@ -352,7 +352,7 @@ and the function pops the radius. The adapter in
 `crates/rewrites/sim-collision/src/queries/abi/sphere.rs` selects this call by
 its return PC. Other callers use the lifted function.
 
-`crates/rewrites/sim-collision/src/sphere.rs` computes the relative start
+`crates/rewrites/sim-collision/src/queries/sphere.rs` computes the relative start
 and the squared distance from the sphere, with products summed in Z, Y, X
 order. A start strictly inside accepts without reading the delta. From
 outside, the projection, discriminant and endpoint comparisons keep the

@@ -468,8 +468,7 @@ sets the clip's output dimensions. The writer takes one frame per tick,
 so `fps` above 30 is refused: display frames between scenes are not
 written to clip slots. PNG readback and encoding may slow capture.
 
-The state is in `crates/extensions/agent/src/render/clip.rs`. The GPU
-writer is in `crates/extensions/game/src/d3d_glue/clip_png.rs`.
+The state is in `crates/extensions/agent/src/render/clip.rs`.
 
 ### Picture feed: `render.picture`
 

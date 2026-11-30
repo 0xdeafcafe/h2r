@@ -1,4 +1,4 @@
-//! The scene the browser draws (docs/runtime/web-scene.md, "The scene"):
+//! The scene the browser draws (docs/runtime/web-scene.md, "How it works"):
 //! every structure BSP of a map's scenario as one vertex and index list,
 //! grouped into draws by base map, lightmap page and blend, with the
 //! textures decoded to RGBA8.

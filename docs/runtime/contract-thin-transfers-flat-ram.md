@@ -232,7 +232,7 @@ All **Code**; the ranking is an **Estimate**.
 | # | Cause | Where |
 |---|---|---|
 | P1 | A flat access does not remove the paged checks, it precedes them. A flat load is: gate held, capability bit, page-table load, permission, size, window bit. That is the same count as `H2_HELD_TRY` and the same page-table cache miss. Each site carries both paths plus the cold call, so the image grows. | `h2fastmem.h:464-494`, `:509-515` |
-| P2 | The D3D write barrier watches all 64 MiB, so a watch is active for the whole run and every store takes the mirror branch: physical-range test, mirror pointer, plane, and a second address formed from the physical page. | `crates/extensions/game/src/d3d_glue.rs:1683-1688`; `h2fastmem.h:471-486` |
+| P2 | The D3D write barrier watches all 64 MiB, so a watch is active for the whole run and every store takes the mirror branch: physical-range test, mirror pointer, plane, and a second address formed from the physical page. | `h2fastmem.h:471-486` |
 | P3 | Once any page is promoted, the mirror pointer published to C is null, and every store also loads a bit from the promoted-page bitmap. A store to a promoted page fails the flat probe and then runs the full paged store with dirty marking. Promoted pages are by construction the ones written most. | `flat.rs:240-244`; `h2fastmem.h:476-481`; `protection.rs:258-265` |
 | P4 | Each first store to a watched clean page is a signal and an `mprotect`. Pages are re-protected whenever the watch epoch moves: every `take_dirty`, every mute or unmute, every subscription change. | `protection.rs:60-92`, `:275-319`; `crates/runtime/runtime/src/watch.rs:131`, `:151`, `:312` |
 | P5 | Every Rust guard got heavier: `publish_flat` on take, `flat_view` (with `rearm`) on drop. HLE-heavy ticks take thousands. | `ffi/memory.rs:124`, `:226-241` |
@@ -463,10 +463,8 @@ Runtime only. Old images keep running on the paged path.
   so its guards never take the gate or drain the bitmap
   (`ffi/memory.rs`, `Memory::lock`). The bitmap and the gate stay for
   paged images until F8.
-- Tests: `barrier_sees_every_store_between_draws` (in that file, on a
-  flat runtime); `flat_runtime_lends_no_paged_view`
-  (`crates/runtime/runtime/src/window/tests.rs`); the existing
-  `crates/apps/boot/tests/write_barrier.rs`.
+- Tests: `flat_runtime_lends_no_paged_view`
+  (`crates/runtime/runtime/src/window/tests.rs`).
 - Exit: gameplay frame time on the lab level not worse than paged with
   rendering on (M5); no signal in a steady-state run.
 

@@ -21,6 +21,8 @@ vfs.workspace = true
 xiso.workspace = true
 kernel.workspace = true
 settings = { path = "../../formats/settings" }
+# The host clock the touch log is stamped with (input::touch).
+timeline = { path = "../../runtime/timeline" }
 # Live on by default (live_hle::platform) and cloud saves when signed in
 # (docs/live/live-cloud-saves.md).
 live-hle = { path = "../../live/live-hle" }

@@ -89,13 +89,7 @@ impl ViewFog {
         let third = reciprocal(self.third[1]);
         let plane = reciprocal(self.plane_scale);
         let offset = 0.0 - self.plane_offset * plane;
-        let offset = if 0.0 > offset {
-            0.0
-        } else if offset > 1.0 {
-            1.0
-        } else {
-            offset
-        };
+        let offset = offset.clamp(0.0, 1.0);
         let [a, b, c, w] = self.plane;
         let [z, ac, x] = self.copied;
         [

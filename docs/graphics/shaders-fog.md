@@ -1,7 +1,7 @@
 # Shaders: fog
 
-Status: Built. Reference for `psh::fog` and `d3d::nv2a::d3d_fog`; part of [shaders.md](shaders.md).
-Code: `crates/formats/shaders/src/psh/fog.rs` (`psh::fog`), `crates/platform/d3d/src/nv2a.rs` (`d3d_fog`, `PassthroughFog`). Tests: `crates/formats/shaders/tests/psh.rs`, `gpu.rs` (`fog_unit_modes_on_gpu`), `corpus.rs` (`corpus_fog_census`), `crates/platform/d3d/tests/fog_xbe.rs` (ignored, `$H2_XBE`).
+Status: Built. Reference for `psh::fog`; part of [shaders.md](shaders.md).
+Code: `crates/formats/shaders/src/psh/fog.rs` (`psh::fog`), Tests: `crates/formats/shaders/tests/psh.rs`, `gpu.rs` (`fog_unit_modes_on_gpu`), `corpus.rs` (`corpus_fog_census`).
 Switch: none.
 
 ```mermaid

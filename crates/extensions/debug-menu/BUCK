@@ -41,6 +41,7 @@ workspace_library(
     deps = [
         "//crates/extensions/agent-proto:agent-proto",
         "//crates/platform/input:input",
+        "//crates/runtime/timeline:timeline",
         "//third-party/rust:serde_json",
     ],
 )
@@ -58,6 +59,7 @@ workspace_test(
     deps = [
         "//crates/extensions/agent-proto:agent-proto",
         "//crates/platform/input:input",
+        "//crates/runtime/timeline:timeline",
         "//third-party/rust:serde_json",
     ],
 )

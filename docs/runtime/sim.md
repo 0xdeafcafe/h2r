@@ -49,7 +49,7 @@ Old Mombasa, "Render front-end versus simulation"):
 |---|---|---|---|
 | The tick: players, AI, scripts, objects, Havok (`game_tick` `0x00137fe0`) and the per-frame work around it (input poll, frame timing, network, director, observer) | guest code | yes | 6.2 (1000 draws) to 7.8 (2000 draws) |
 | The render front-end: `render_frame_and_present` `0x00223240` and everything under it (views, passes, objects, lights, the push buffer) | guest code | **yes** | 16.3 to 18.9 |
-| Our D3D layer called from it: entry wrappers, state resolve, stream copies, push-buffer decode | `crates/platform/d3d` HLE | **yes**, into a `RecordingBackend` that forgets every call | 5.2 to 7.7 |
+| Our D3D layer called from it: entry wrappers, state resolve, stream copies, push-buffer decode | the renderer's guest-entry layer | **yes**, into a recording backend that forgets every call | 5.2 to 7.7 |
 | GPU: encode, submit, present, read-backs | `crates/platform/gfx`, wgpu | no (only with `H2_BOOT_GFX` or a window) | 0 |
 | Vblank interrupt (60 Hz DPC, `0x0012b2a0` bumps the vblank counter) | kernel periodic source | yes | tiny |
 | The frame wait (`0x0012b2e0`, `FrameWait::HALO2_CLOCKED`) | d3d HLE | yes, but on the logical clock: an idle advance, no wall time | 0 |

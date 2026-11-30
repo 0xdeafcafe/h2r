@@ -72,7 +72,9 @@ percent-encoding = { version = "=2.3.2", default-features = false, features = ["
 png = { version = "=0.18.1", default-features = false }
 pollster = { version = "=1.0.1", default-features = false }
 portable-pty = { version = "=0.9.0", default-features = false, features = ["default"] }
+proc-macro2 = { version = "=1.0.107", default-features = false, features = ["default", "proc-macro", "span-locations"] }
 quick-xml = { version = "=0.41.0", default-features = false, features = ["default", "overlapped-lists", "serde", "serialize"] }
+quote = { version = "=1.0.47", default-features = false, features = ["default", "proc-macro"] }
 reqwest = { version = "=0.13.5", default-features = false, features = ["__rustls", "__tls", "http2", "rustls-no-provider", "stream"] }
 rfd = { version = "=0.18.0", default-features = false, features = ["default", "pollster", "wayland", "wayland-backend", "wayland-client", "wayland-protocols", "xdg-portal"] }
 rustc-demangle = { version = "=0.1.28", default-features = false }

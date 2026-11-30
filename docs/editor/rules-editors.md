@@ -201,9 +201,10 @@ scenario is offered for each `<script name>*.json` beside the script.
 ## CI
 
 `.github/workflows/editors.yml` runs on pushes to master and on pull
-requests that touch `editors/**`, `crates/formats/rules/src/ide/**`,
-`crates/formats/hs/src/ide/**`, `rules_lsp.rs`, `hs_lsp.rs`,
-`studio_link.rs`, `rules_editors.rs` or the workflow:
+requests that touch `editors/**` or the workflow. The language servers
+and the `ide` modules (`rules::ide`, `hs::ide`, and the `rules_`,
+`hs_lsp` and `studio_link` tests of the `h2-tools` binary) are tested
+with the workspace, in `ci.yml`.
 
 - **tree-sitter-rules**: installs the tree-sitter CLI, runs
   `tree-sitter generate`, fails if `src/` differs from what is
@@ -215,10 +216,7 @@ requests that touch `editors/**`, `crates/formats/rules/src/ide/**`,
   file as `h2-rules.vsix`.
 - **zed**: builds the extension for `wasm32-wasip2` and uploads the
   folder with `extension.wasm` as `h2-rules-zed.zip`.
-- **lsp**: `cargo test -p rules --lib ide`, `cargo test -p hs --lib ide`,
-  and the `rules_`, `hs_lsp` and `studio_link` tests of the `h2-tools`
-  binary.
-- **release** (master only, after the four pass): moves the
+- **release** (master only, after the three pass): moves the
   `editors-latest` tag to the commit, creating the prerelease the first
   time, and replaces its assets with the `.vsix` and the Zed zip.
 

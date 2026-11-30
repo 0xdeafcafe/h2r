@@ -346,7 +346,7 @@ impl SubpartRanges {
 /// the overlay layer 2 (`layer_pass::OVERLAY_LAYER`, the scene's and the
 /// first person's) and 17 (`layer_pass::BLOOM_LAYER`), and from the sorted list's handlers the camouflage's 18 and 19
 /// and the hologram's 21 (docs/graphics/native-water-fog.md), and the geometry
-/// answer's 15 (docs/graphics/retire-d3d-r2.md, "The draw's answer"). In layer 5 an item whose model has
+/// answer's 15 (docs/graphics/retire-d3d-r2.md, "R2's answer"). In layer 5 an item whose model has
 /// a PRT block draws its pass's PRT variant ([`LitLayerPass::prt`]) with
 /// the stream and constants the geometry draw adds
 /// (`frame_scene::PrtStream`).
@@ -5105,10 +5105,13 @@ mod tests {
             crate::program::INPUT_MASK, [shaders::vsh::InputFetch::Float; 16]).unwrap() };
         let row20: Row = [1.0, 2.0, 3.0, 4.0];
         let mut vertex = compiled.program.vertex.clone();
-        let c = MaterialConstant18::new([0.0; 4], None, Some(false)).with_row20(Some(row20.map(f32::to_bits)));
+        // `lit` writes `c[18].xyz`: the binder fills the row's other lane
+        // from the bank, so the bank's row reads.
+        let bank = Some([0.0f32; 4].map(f32::to_bits));
+        let c = MaterialConstant18::new([0.0; 4], bank, Some(false)).with_row20(Some(row20.map(f32::to_bits)));
         c.apply(&compiled, &mut vertex).unwrap();
         assert_eq!(vertex.constants[20], row20);
-        let unread = MaterialConstant18::new([0.0; 4], None, Some(false));
+        let unread = MaterialConstant18::new([0.0; 4], bank, Some(false));
         assert!(unread.apply(&compiled, &mut compiled.program.vertex.clone()).unwrap_err().contains("c[20]"));
     }
 

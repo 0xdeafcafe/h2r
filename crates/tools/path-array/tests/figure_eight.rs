@@ -33,8 +33,8 @@ fn it_crosses_itself_at_the_centre() {
     assert_near(second.position, [0.0; 3], 1e-6);
     // The two passes cross at a right angle.
     assert!(dot(first.forward, second.forward).abs() < 1e-3);
-    assert_near(first.forward, [0.707_106_78, 0.707_106_78, 0.0], 1e-3);
-    assert_near(second.forward, [-0.707_106_78, 0.707_106_78, 0.0], 1e-3);
+    assert_near(first.forward, [std::f64::consts::FRAC_1_SQRT_2, std::f64::consts::FRAC_1_SQRT_2, 0.0], 1e-3);
+    assert_near(second.forward, [-std::f64::consts::FRAC_1_SQRT_2, std::f64::consts::FRAC_1_SQRT_2, 0.0], 1e-3);
     // The lobes are mirror images.
     let a = curve.frame_at(l * 0.25).position;
     let b = curve.frame_at(l * 0.75).position;

@@ -5,7 +5,7 @@
 /// Out of range or NaN is the integer indefinite, `0x80000000`.
 pub fn fistp_f32(v: f32) -> i32 {
     let r = v.round_ties_even();
-    if r >= -2_147_483_648.0 && r < 2_147_483_648.0 {
+    if (-2_147_483_648.0..2_147_483_648.0).contains(&r) {
         r as i32
     } else {
         i32::MIN

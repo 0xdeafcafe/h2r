@@ -549,7 +549,7 @@ pub unsafe extern "C" fn h2host_touch_update(
     }
     k.set_touch_context(input::touch_layout::context());
     let state = k.touch_update(&f.frame());
-    if let Some(line) = t.touch_log.line(&state, std::time::Instant::now()) {
+    if let Some(line) = t.touch_log.line(&state, timeline::host_clock::Instant::now()) {
         eprintln!("h2host: touch {line}");
     }
     true

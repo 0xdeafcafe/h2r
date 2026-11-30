@@ -305,7 +305,7 @@ mod tests {
                 assert!(a[y * side + x].abs_diff(b[x * side + y]) <= 1, "at {x},{y}");
             }
         }
-        assert!(a.iter().any(|v| *v == 255) && a.iter().any(|v| *v == 0));
+        assert!(a.contains(&255) && a.contains(&0));
     }
 
     /// At the display's own fractional scale each texel of a glyph maps to

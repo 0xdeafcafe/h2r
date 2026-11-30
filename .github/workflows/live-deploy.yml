@@ -2,7 +2,8 @@ name: Live deploy
 
 # Deploys the Live Worker, the web, h2r in the browser at /halo2/ and the
 # dedicated host image to production once the Linux workflow has passed on a
-# push to master (docs/live/live-worker.md, "Deploy from CI"). It deploys the commit that workflow tested, not the branch tip.
+# push to master (docs/live/live-worker.md, "Deploy from CI"). It deploys
+# the commit that workflow tested, not the branch tip.
 # The host image holds public code only: this job builds the Linux h2
 # (deploy/host/build.sh --h2, glibc 2.36 through cargo-zigbuild) and
 # deploy.sh pushes the image by content tag. The game module compiled from
@@ -28,7 +29,9 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  deploy:
+  # A job's `if` cannot read secrets: this one says whether the token is
+  # set, so the deploy job skips as a whole without it.
+  gate:
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (github.event.workflow_run.conclusion == 'success' &&
@@ -36,89 +39,88 @@ jobs:
       github.event.workflow_run.head_branch == 'master' &&
       github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      token: ${{ steps.token.outputs.set }}
+    steps:
+      - id: token
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          if [ -n "$CLOUDFLARE_API_TOKEN" ]; then
+            echo set=true >> "$GITHUB_OUTPUT"
+          else
+            echo "CLOUDFLARE_API_TOKEN is not set; nothing deployed"
+          fi
+
+  deploy:
+    needs: gate
+    if: needs.gate.outputs.token == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
     environment: production
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       H2_WORKER_HOME: ${{ github.workspace }}/.worker-home
+      CARGO_INCREMENTAL: "0"
       RUSTC_WRAPPER: ""
     steps:
-      - name: Skip without a Cloudflare token
-        if: env.CLOUDFLARE_API_TOKEN == ''
-        run: echo "CLOUDFLARE_API_TOKEN is not set; nothing deployed"
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        if: env.CLOUDFLARE_API_TOKEN != ''
         with:
-          # The commit the Linux workflow tested; a manual run deploys the commit it was
-          # started on.
+          # The commit the Linux workflow tested; a manual run deploys the
+          # commit it was started on.
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
-          lfs: true # web/public/art
+      - uses: ./.github/actions/lfs # web/public/art
       - uses: oven-sh/setup-bun@735343b667d3e6f658f44d0eca948eb6282f2b76 # v2.0.2
-        if: env.CLOUDFLARE_API_TOKEN != ''
-      - uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
-        if: env.CLOUDFLARE_API_TOKEN != ''
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: .worker-home
           key: worker-home-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
           restore-keys: worker-home-
-      # The Linux host: Rust from rust-toolchain.toml with the glibc target,
-      # and cargo-zigbuild with Zig, the same tools build.sh uses on a Mac.
-      - name: Install Rust, Zig and cargo-zigbuild for the Linux host
-        if: env.CLOUDFLARE_API_TOKEN != ''
+      # The Linux host: Rust from rust-toolchain.toml with the glibc target
+      # (and wasm32 for h2r in the browser's modules, the /halo2/ steps
+      # below), and cargo-zigbuild with Zig, the same tools build.sh uses on
+      # a Mac.
+      - name: Install Rust
+        run: >-
+          scripts/ci/install-rust.sh
+          --target x86_64-unknown-linux-gnu --target wasm32-unknown-unknown
+      - name: Install Zig and cargo-zigbuild
         run: |
-          channel=$(awk -F'"' '/^channel/ { print $2 }' rust-toolchain.toml)
-          # wasm32 for h2r in the browser's modules (the /halo2/ steps below).
-          rustup toolchain install "$channel" --profile minimal \
-            --target x86_64-unknown-linux-gnu --target wasm32-unknown-unknown
-          # Pin the job to that toolchain, so rustup never installs
-          # rust-toolchain.toml's clippy and rustfmt here: on the runner that
-          # install collides with the image's own cargo-fmt.
-          echo "RUSTUP_TOOLCHAIN=$channel" >> "$GITHUB_ENV"
           python3 -m venv "$RUNNER_TEMP/zig"
           "$RUNNER_TEMP/zig/bin/pip" install --quiet cargo-zigbuild==0.24.1 ziglang==0.17.1
           printf '#!/bin/sh\nexec "%s" -m ziglang "$@"\n' "$RUNNER_TEMP/zig/bin/python3" > "$RUNNER_TEMP/zig/bin/zig"
           chmod +x "$RUNNER_TEMP/zig/bin/zig"
           echo "$RUNNER_TEMP/zig/bin" >> "$GITHUB_PATH"
       - uses: Swatinem/rust-cache@aa7c1c80a07a27a84c0aa76d0cef0aad3830e330 # v2.7.8
-        if: env.CLOUDFLARE_API_TOKEN != ''
         with:
           shared-key: live-host
           cache-on-failure: true
       - name: Stage the Linux h2
-        if: env.CLOUDFLARE_API_TOKEN != ''
         run: deploy/host/build.sh --h2
       # h2r in the browser at live.forbes.red/halo2/ (docs/runtime/web-play.md,
       # "On live.forbes.red"): the modules the Pages workflow builds into
-      # web/halo2/public/, which deploy.sh's halo2 build (`bun run build`, base /halo2/) copies into
-      # web/dist/halo2/. Each is continue-on-error: the Live deploy never
-      # waits on the browser page, and a module that did not build is one
-      # the page says isn't in this build.
+      # web/halo2/public/, which deploy.sh's halo2 build (`bun run build`,
+      # base /halo2/) copies into web/dist/halo2/. Each is continue-on-error:
+      # the Live deploy never waits on the browser page, and a module that
+      # did not build is one the page says isn't in this build.
+      - uses: ./.github/actions/web-tools
+        continue-on-error: true
       - name: Build h2r's Rust module for the browser
-        if: env.CLOUDFLARE_API_TOKEN != ''
         continue-on-error: true
         working-directory: web
         run: bun install --frozen-lockfile && bun run wasm
-      - name: Install wasm-bindgen for the browser modules
-        if: env.CLOUDFLARE_API_TOKEN != ''
-        continue-on-error: true
-        run: command -v wasm-bindgen >/dev/null || cargo install wasm-bindgen-cli --version 0.2.130 --locked
       - name: Build the main menu scene for the browser
-        if: env.CLOUDFLARE_API_TOKEN != ''
         continue-on-error: true
         run: scripts/play-web.sh
       - name: Build the lifted game's modules for the browser
-        if: env.CLOUDFLARE_API_TOKEN != ''
         continue-on-error: true
         run: scripts/game-web.sh
       - name: Build Studio for the browser (/halo2/editor/)
-        if: env.CLOUDFLARE_API_TOKEN != ''
         continue-on-error: true
         run: |
-          git clone --depth 1 https://github.com/emscripten-core/emsdk "$RUNNER_TEMP/emsdk"
-          "$RUNNER_TEMP/emsdk/emsdk" install 7.0.1
-          "$RUNNER_TEMP/emsdk/emsdk" activate 7.0.1
-          source "$RUNNER_TEMP/emsdk/emsdk_env.sh"
+          source ~/emsdk/emsdk_env.sh
           scripts/studio-web.sh
       - name: Deploy production
-        if: env.CLOUDFLARE_API_TOKEN != ''
         run: crates/live/live-worker/deploy.sh production --yes-production

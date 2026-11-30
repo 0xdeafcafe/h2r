@@ -1,5 +1,6 @@
 use super::fixture::{floors, grid_with_far_floor, square};
 use super::*;
+use tags::collision::Bsp;
 use tags::pathfinding::Ref;
 
 /// A square arena with shared collision edges. A detached square to
@@ -356,15 +357,16 @@ fn a_drop_with_no_sector_is_refused_by_name() {
 
 /// A map too small for six drop zones keeps five; one with room keeps six
 /// or more. Arenas from 3x3 to 7x7 squares are tried: none yields fewer
-/// than five, the largest keeps the target, and a size lands on five.
+/// than five and the largest keeps the target. The smallest square, 3x3,
+/// already has room for six, so the five comes from a 2x2 square with an
+/// arm of three squares east: seven sectors, with the starts in the
+/// square's corner and the arm's first square.
 #[test]
 fn an_area_with_room_for_five_drop_zones_builds_with_five() {
-    let mut counts = Vec::new();
-    for side in 3..=7 {
-        let (pf, data) = build_with_pathfinding(&square(side, &[]), 0, 7).unwrap();
-        let far = (4 * side - 2) as f32;
-        let starts = [[2., 2., 0.], [far, far, 0.]];
-        let arena = choose_zones(
+    let zones = |bsp: &Bsp, far: V3| {
+        let (pf, data) = build_with_pathfinding(bsp, 0, 7).unwrap();
+        let starts = [[2., 2., 0.], far];
+        choose_zones(
             &pf,
             &data,
             &starts,
@@ -373,12 +375,18 @@ fn an_area_with_room_for_five_drop_zones_builds_with_five() {
             |_| Some(3),
             &Labels::default(),
             &mut |_| {},
-        );
-        counts.push(arena.map(|a| a.zones.len()));
+        )
+        .map(|a| a.zones.len())
+    };
+    let mut counts = Vec::new();
+    for side in 3..=7 {
+        let far = (4 * side - 2) as f32;
+        counts.push(zones(&square(side, &[]), [far, far, 0.]));
     }
     for n in counts.iter().flatten() {
         assert!(*n >= MIN_ZONES, "{counts:?}");
     }
     assert!(counts.last().unwrap().unwrap() >= TARGET_ZONES, "{counts:?}");
-    assert!(counts.contains(&Some(MIN_ZONES)), "{counts:?}");
+    let arm = square(2, &[(2, 0), (3, 0), (4, 0)]);
+    assert_eq!(zones(&arm, [10., 2., 0.]), Some(MIN_ZONES));
 }
