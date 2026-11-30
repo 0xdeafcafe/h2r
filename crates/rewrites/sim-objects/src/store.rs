@@ -96,21 +96,15 @@ pub fn scatter_objects(m: &mut dyn guest_layout::memory::GuestMemory, objects: &
 }
 
 /// [`scatter_objects`], naming the calling seam in the stale-write
-/// diagnostic ([`ObjectTable::scatter_at`]).
+/// diagnostic ([`ObjectTable::scatter_dirty_at`]). Only the dirty slots and
+/// block headers go: a slot the table did not change agrees with the guest
+/// already, and its body's page stays unwritten for the next watched read.
 pub fn scatter_objects_at(
     m: &mut dyn guest_layout::memory::GuestMemory,
     objects: &Mutex<ObjectTable>,
     site: &'static str,
 ) -> Result<(), MemFault> {
-    let t = lock_objects(objects);
-    if !t.is_dirty() {
-        return Ok(());
-    }
-    let sent = t.scatter_at(&mut *m, site);
-    if sent.is_ok() {
-        t.clear_dirty();
-    }
-    sent
+    Ok(lock_objects(objects).scatter_dirty_at(&mut *m, site)?)
 }
 
 /// The shared light table: the pool is the truth for the lights array, and

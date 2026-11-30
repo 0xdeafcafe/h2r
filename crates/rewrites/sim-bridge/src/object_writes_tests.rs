@@ -53,10 +53,10 @@ fn an_entry_called_n_times_in_one_tick_imports_once() {
     let (mut g, _) = guest();
     let mut e = EntryObjects::default();
     for _ in 0..5 {
-        let (t, at) = e.take(&mut g);
+        let t = e.take(&mut g);
         assert_eq!(t.len(), 3);
-        assert!(at.is_some());
-        e.put(t, at);
+        assert!(t.read_at().is_some());
+        e.put(t);
     }
     assert_eq!(e.imports(), 1);
     assert_eq!(e.vouched(), 4);
@@ -68,22 +68,22 @@ fn an_entry_called_n_times_in_one_tick_imports_once() {
 fn a_guest_write_between_two_entries_is_seen_by_the_second() {
     let (mut g, p) = guest();
     let mut e = EntryObjects::default();
-    let (t, at) = e.take(&mut g);
-    e.put(t, at);
+    let t = e.take(&mut g);
+    e.put(t);
     store_health(&mut g, &p, 1, 0.25);
-    let (t, at) = e.take(&mut g);
+    let t = e.take(&mut g);
     let h = t.handle_at(1).unwrap();
     assert_eq!(t.get(h).unwrap().field(Object::HEALTH), 0.25);
     assert_eq!(t.encode(), import(&g).encode());
     assert_eq!((e.imports(), e.vouched()), (1, 1));
-    e.put(t, at);
+    e.put(t);
 
     // What the watch vouches for: the page of slots 0 and 1 is written, the
     // page of slot 4 is not, and nothing outside the watched span is.
     store_health(&mut g, &p, 0, 0.5);
-    let since = e.writes.drain(&mut g);
-    assert_eq!(since, e.held.last().unwrap().at);
-    let pages = Pages { writes: &e.writes, guest: &g };
+    let since = e.reads.writes.drain(&mut g);
+    assert_eq!(since.map(|n| (e.reads.id, n)), e.held.last().unwrap().read_at());
+    let pages = Pages { writes: &e.reads.writes, guest: &g };
     assert!(!pages.unwritten(body(0), 0x130));
     assert!(!pages.unwritten(body(1), 0x130));
     assert!(pages.unwritten(body(4), 0x130));
@@ -97,17 +97,17 @@ fn a_guest_write_between_two_entries_is_seen_by_the_second() {
 fn a_nested_entry_breaks_the_vouch_but_not_the_read() {
     let (mut g, p) = guest();
     let mut e = EntryObjects::default();
-    let (t, at) = e.take(&mut g);
-    e.put(t, at);
-    let (outer, outer_at) = e.take(&mut g);
+    let t = e.take(&mut g);
+    e.put(t);
+    let outer = e.take(&mut g);
     // The nested entry finds no table held: an import.
-    let (inner, inner_at) = e.take(&mut g);
+    let inner = e.take(&mut g);
     assert_eq!(e.imports(), 2);
     store_health(&mut g, &p, 4, 0.75);
-    e.put(inner, inner_at);
-    e.put(outer, outer_at);
+    e.put(inner);
+    e.put(outer);
     let vouched = e.vouched();
-    let (t, _) = e.take(&mut g);
+    let t = e.take(&mut g);
     assert_eq!(e.vouched(), vouched, "the outer table predates the nested drain");
     assert_eq!(t.get(t.handle_at(4).unwrap()).unwrap().field(Object::HEALTH), 0.75);
     assert_eq!(t.encode(), import(&g).encode());
@@ -118,8 +118,8 @@ fn a_nested_entry_breaks_the_vouch_but_not_the_read() {
 fn an_allocation_between_entries_is_followed_in_place() {
     let (mut g, _) = guest();
     let mut e = EntryObjects::default();
-    let (t, at) = e.take(&mut g);
-    e.put(t, at);
+    let t = e.take(&mut g);
+    e.put(t);
     let mut p = pool();
     p.free(1);
     guest_layout::MemMut::write_bytes(&mut p.ram, synth::POOL + 0x34, &1i32.to_le_bytes()).unwrap();
@@ -129,9 +129,117 @@ fn an_allocation_between_entries_is_followed_in_place() {
     let mut bytes = vec![0u8; LEN as usize];
     guest_layout::Mem::read_bytes(&p.ram, synth::BASE, &mut bytes).unwrap();
     GuestMemory::write(&mut g, synth::BASE, &bytes).unwrap();
-    let (t, _) = e.take(&mut g);
+    let t = e.take(&mut g);
     assert_eq!(e.imports(), 1);
     assert!(t.handle_at(1).is_none());
     assert_eq!(t.handle_at(2).map(|h| h.salt()), Some(0xef65));
     assert_eq!(t.encode(), import(&g).encode());
+}
+
+/// A callout inside an entry (`sim_ai_host::take_stores`) reads the entry's
+/// table over the same watch: the callee's write is seen, the entry's next
+/// take is still vouched for, and nothing is imported again.
+#[test]
+fn a_callouts_read_keeps_the_entrys_vouch() {
+    let (mut g, p) = guest();
+    let mut e = EntryObjects::default();
+    let t = e.take(&mut g);
+    e.put(t);
+    let mut t = e.take(&mut g);
+    store_health(&mut g, &p, 4, 0.5);
+    e.reads.sync(&mut g, &mut t);
+    assert_eq!(t.get(t.handle_at(4).unwrap()).unwrap().field(Object::HEALTH), 0.5);
+    assert_eq!(t.encode(), import(&g).encode());
+    e.put(t);
+    let t = e.take(&mut g);
+    assert_eq!((e.imports(), e.vouched()), (1, 3));
+    assert_eq!(t.encode(), import(&g).encode());
+}
+
+/// Two readers over their own watches (the entries' and the world's) do
+/// not break each other's vouch: a table carries its reader's stamp.
+#[test]
+fn two_readers_keep_their_own_vouch() {
+    let (mut g, p) = guest();
+    let mut a = ObjectReads::new("test reader a");
+    let mut b = ObjectReads::new("test reader b");
+    let (mut ta, mut tb) = (ObjectTable::default(), ObjectTable::default());
+    for i in 0..4 {
+        a.sync(&mut g, &mut ta);
+        store_health(&mut g, &p, 0, i as f32);
+        b.sync(&mut g, &mut tb);
+        assert_eq!(tb.get(tb.handle_at(0).unwrap()).unwrap().field(Object::HEALTH), i as f32);
+    }
+    a.sync(&mut g, &mut ta);
+    assert_eq!(ta.get(ta.handle_at(0).unwrap()).unwrap().field(Object::HEALTH), 3.0);
+    assert_eq!(ta.encode(), import(&g).encode());
+    assert_eq!((a.imports(), a.vouched()), (1, 4));
+    assert_eq!((b.imports(), b.vouched()), (1, 3));
+    // A table the other reader stamped is compared whole, not vouched for.
+    b.sync(&mut g, &mut ta);
+    assert_eq!(b.vouched(), 3);
+}
+
+/// A Rust write scattered as dirty slots only (`ObjectTable::scatter_dirty_at`,
+/// what the world seam and the row seams write) reaches the changed body's
+/// page and no other, so the next watched read keeps the rest unread.
+#[test]
+fn a_dirty_scatter_writes_only_the_changed_pages() {
+    let (mut g, _) = guest();
+    let mut r = ObjectReads::new("test dirty scatter");
+    let mut t = ObjectTable::default();
+    r.sync(&mut g, &mut t);
+    let h = t.handle_at(4).unwrap();
+    t.get_mut(h).unwrap().set_field(Object::HEALTH, 0.125);
+    assert_eq!(t.dirty_slots(), vec![4]);
+    t.scatter_dirty_at(&mut g as &mut dyn GuestMemory, "test").unwrap();
+    assert!(!t.is_dirty());
+    assert!(r.writes.drain(&mut g).is_some());
+    let pages = Pages { writes: &r.writes, guest: &g };
+    assert!(pages.unwritten(body(0), 0x130), "slot 0's page was not scattered");
+    assert!(!pages.unwritten(body(4), 0x130));
+    assert_eq!(t.encode(), import(&g).encode());
+}
+
+/// A drain that found no page written vouches for the whole span at once,
+/// and a page is folded once per drain, then answered from the memo.
+#[test]
+fn the_pages_answer_from_the_drain_once() {
+    let (mut g, p) = guest();
+    let mut r = ObjectReads::new("test pages");
+    let mut t = ObjectTable::default();
+    r.sync(&mut g, &mut t);
+    r.writes.drain(&mut g);
+    assert!(r.writes.clean);
+    let pages = Pages { writes: &r.writes, guest: &g };
+    assert!(pages.unwritten(body(0), 0x130) && pages.unwritten(body(4), 0x130));
+    assert!(!pages.unwritten(synth::DATA, 12), "outside the span is never vouched for");
+    store_health(&mut g, &p, 1, 0.5);
+    r.writes.drain(&mut g);
+    assert!(!r.writes.clean);
+    let pages = Pages { writes: &r.writes, guest: &g };
+    for _ in 0..2 {
+        assert!(!pages.unwritten(body(0), 0x130));
+        assert!(pages.unwritten(body(4), 0x130));
+    }
+    let page = (body(0) >> PAGE_SHIFT) - r.writes.memo_base;
+    assert_eq!(r.writes.memo[page as usize].get(), WRITTEN);
+    let page = (body(4) >> PAGE_SHIFT) - r.writes.memo_base;
+    assert_eq!(r.writes.memo[page as usize].get(), CLEAN);
+}
+
+/// The world's callout read (`world::import_object_table_watched`) follows
+/// the guest's writes into the shared table. Its reader is the process's,
+/// which other tests drain too, so only the result is checked here.
+#[test]
+fn the_worlds_watched_read_follows_the_guest() {
+    let (mut g, p) = guest();
+    let shared = std::sync::Mutex::new(ObjectTable::default());
+    for i in 0..3 {
+        store_health(&mut g, &p, 4, i as f32);
+        crate::world::import_object_table_watched(&mut g, &shared);
+        let t = shared.lock().unwrap();
+        assert_eq!(t.get(t.handle_at(4).unwrap()).unwrap().field(Object::HEALTH), i as f32);
+        assert_eq!(t.encode(), import(&g).encode());
+    }
 }

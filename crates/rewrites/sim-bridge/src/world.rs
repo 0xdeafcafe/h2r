@@ -97,6 +97,22 @@ pub fn import_object_table(m: &(impl guest_layout::Mem + ?Sized), objects: &Mute
     *lock_objects(objects) = table;
 }
 
+/// The world's reads of the object table after a callout, over their own
+/// write watch (`crate::object_writes::ObjectReads`).
+static WORLD_READS: LazyLock<Mutex<crate::object_writes::ObjectReads>> =
+    LazyLock::new(|| Mutex::new(crate::object_writes::ObjectReads::new("sim-world objects")));
+
+/// [`import_object_table`] over a write watch (docs/rewrites/sim-objects/sim-rewrite-objects.md,
+/// "Reading the guest again"): what a callout's guest code wrote is read
+/// again, and a body on a page no store reached since the table was last
+/// read this way is kept, not compared. The seam around a callout
+/// ([`import_callout`]) reads through it; a memory with no runtime guest
+/// (a test's) compares every body.
+pub fn import_object_table_watched(m: &mut dyn guest_layout::memory::GuestMemory, objects: &Mutex<ObjectTable>) {
+    let mut reads = WORLD_READS.lock().unwrap_or_else(|e| e.into_inner());
+    reads.sync(m, &mut lock_objects(objects));
+}
+
 /// The in-place read `held` is a whole import of the arena, bit for bit: a
 /// difference is a bug in [`ObjectTable::resync_in_place`], and panics.
 pub(crate) fn assert_resync_is_import(m: &(impl guest_layout::Mem + ?Sized), held: &ObjectTable) {
@@ -454,17 +470,15 @@ fn scatter_stores(
     first
 }
 
-/// The objects store's half of [`scatter_dirty`]: when the table has
-/// dirty slots, write it to the arena and mark it clean. A guest call made
-/// outside a row seam (the tick-end node matrices, `crate::tick`) brackets
-/// itself with this and [`import_object_table`].
+/// The objects store's half of [`scatter_dirty`]: the table's dirty slots
+/// and block headers to the arena ([`ObjectTable::scatter_dirty_at`]), and
+/// the table clean. The slots it left alone are not written, so their
+/// pages stay unwritten for the callout's watched read
+/// ([`import_object_table_watched`]). A guest call made outside a row seam
+/// (the tick-end node matrices, `crate::tick`) brackets itself with this
+/// and [`import_object_table`].
 pub fn scatter_object_table(m: &mut dyn guest_layout::memory::GuestMemory, objects: &Mutex<ObjectTable>) -> Result<(), MemFault> {
-    let t = lock_objects(objects);
-    if t.is_dirty() {
-        t.scatter(&mut *m)?;
-        t.clear_dirty();
-    }
-    Ok(())
+    sim_objects::store::scatter_objects_at(m, objects, "world seam")
 }
 
 /// After a row: read each held store in `stores` back from the arena. An
@@ -529,10 +543,11 @@ pub fn check_objects_level(row: &str, m: &dyn guest_layout::memory::GuestMemory)
 /// [`import_stores`] it reads the object table alone (not the lights and
 /// effects arrays), the players, and the shared random stream; the game
 /// store's inputs are read when the row leaves.
-pub fn import_callout(stores: StoreSet, world: &mut World, m: &dyn guest_layout::memory::GuestMemory) -> Result<(), MemFault> {
+pub fn import_callout(stores: StoreSet, world: &mut World, m: &mut dyn guest_layout::memory::GuestMemory) -> Result<(), MemFault> {
     if stores.contains(StoreId::Objects) {
-        import_object_table(m, &OBJECT_TABLE);
+        import_object_table_watched(&mut *m, &OBJECT_TABLE);
     }
+    let m: &dyn guest_layout::memory::GuestMemory = &*m;
     if stores.contains(StoreId::Lights) {
         import_lights(m, &LIGHTS);
     }
