@@ -495,8 +495,8 @@ pub struct EffectParticleStats {
     /// Particle walks (`0x00175610`) answered in Rust, and their births.
     pub walks: u64,
     pub births: u64,
-    /// Walks refused, by refusal name (`orientation_2`,
-    /// `template_particle_additive_tint`, ...).
+    /// Walks refused, by refusal name (`orientation_3`,
+    /// `template_particle_alpha_blend_distortion`, ...).
     pub refused: BTreeMap<String, u64>,
     /// Systems the frame graph's particle stage drew.
     pub drawn: u64,

@@ -372,6 +372,7 @@ mod tests {
             (Blend::Additive, F::SrcAlpha, F::One, W::COLOR, Program::Plain, false, "fs_w"),
             (Blend::MultiplyAdd, F::One, F::OneMinusSrcAlpha, W::COLOR, Program::ColourAlpha, true, "fs_w_colour_alpha_tested"),
             (Blend::Glass, F::One, F::OneMinusSrcAlpha, W::ALL, Program::OwnAlpha, false, "fs_w_own_alpha"),
+            (Blend::AdditiveTint, F::SrcAlpha, F::One, W::COLOR, Program::TintMix, false, "fs_w_additive_tint"),
         ];
         for (_, _, p) in &placed {
             let blends: Vec<Blend> = p.set.systems.iter().map(|s| s.blend).collect();

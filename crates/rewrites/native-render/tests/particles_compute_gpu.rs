@@ -14,8 +14,8 @@ mod reference;
 
 use native_render::particle_compute::{Blend, GpuParticles, ParticleCompute, ParticleDraw};
 use native_render::particle_system::{
-    ColourProperty, Counts, Definition, GRADIENT, Input, NO_INPUT, Particle, Property, Spawn, Sprite, View, args, flag,
-    modifier, pack,
+    ColourProperty, Counts, Definition, GRADIENT, Input, Look, NO_INPUT, Particle, Property, Spawn, Sprite, View, args,
+    flag, modifier, orientation, pack,
 };
 
 const DT: f32 = 1.0 / 60.0;
@@ -130,6 +130,7 @@ fn invented() -> (Definition, Vec<Sprite>) {
         size,
         frame,
         colour,
+        look: Look::default(),
     };
     (definition, sprites)
 }
@@ -149,6 +150,7 @@ fn spawns(rng: &mut Lcg, first: u32, n: u32) -> Vec<Spawn> {
             // Phases either side of zero, turning either way.
             spin: rng.unit() * 4.0 - 2.0,
             spin_rate: rng.unit() * 6.0 - 3.0,
+            axis: [rng.unit() - 0.5, rng.unit() - 0.5, rng.unit()],
             ..Default::default()
         })
         .collect()
@@ -205,6 +207,7 @@ fn the_compute_update_equals_the_cpu_reference_over_forty_frames() {
             assert!(colour_close(g.colour, want.colour), "{at}: colour {:08x} vs {:08x}", g.colour, want.colour);
             assert!(close(g.size, want.size), "{at}: size {} vs {}", g.size, want.size);
             assert!(close(g.spin, want.spin), "{at}: spin {} vs {}", g.spin, want.spin);
+            assert_eq!(g.axis, want.axis, "{at}: the birth's axis, carried as it is");
             if *edge {
                 edges += 1;
                 continue;
@@ -343,6 +346,7 @@ fn the_draw_count_comes_from_the_gpu_buffer() {
         up: [0.0, 1.0, 0.0, 0.0],
         w_row: [0.0; 4],
         depth: [0.0; 4],
+        eye: [0.0; 4],
     };
     use wgpu::util::DeviceExt;
     let view = ctx.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -436,4 +440,182 @@ fn every_blend_builds_its_draw_plain_and_w_buffered() {
         let error = pollster::block_on(scope.pop());
         assert!(error.is_none(), "{blend:?}: {error:?}");
     }
+}
+
+/// One mirrored frame of `spawns` (each a [`plain`] square, 0.25 a side
+/// from its centre, red, alpha 1, on a white sprite) drawn with `blend`
+/// and `look` over black, the eye at `eye`, clip z half the world's plus
+/// a half: the target's side and pixels. `None` without an adapter.
+fn drawn(spawns: &[Spawn], blend: Blend, look: Look, eye: [f32; 3]) -> Option<(u32, Vec<u8>)> {
+    let ctx = gfx::GfxContext::headless().ok()?;
+    const SIZE: u32 = 64;
+    let compute = ParticleCompute::new(&ctx.device);
+    let definition = Definition { look, ..plain() };
+    let mut s = GpuParticles::new(&ctx.device, &compute, &definition, &[], spawns.len() as u32).unwrap();
+    s.emit(spawns);
+    let view = View {
+        clip_from_world: [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 0.5, 0.0], [0.0, 0.0, 0.5, 1.0]],
+        right: [1.0, 0.0, 0.0, 0.0],
+        up: [0.0, 1.0, 0.0, 0.0],
+        w_row: [0.0; 4],
+        depth: [0.0; 4],
+        eye: [eye[0], eye[1], eye[2], 0.0],
+    };
+    use wgpu::util::DeviceExt;
+    let view = ctx.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: None,
+        contents: bytemuck::bytes_of(&view),
+        usage: wgpu::BufferUsages::UNIFORM,
+    });
+    let texture = |size, usage| {
+        ctx.device.create_texture(&wgpu::TextureDescriptor {
+            label: None,
+            size: wgpu::Extent3d { width: size, height: size, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage,
+            view_formats: &[],
+        })
+    };
+    let white = texture(1, wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST);
+    ctx.queue.write_texture(
+        white.as_image_copy(),
+        &[255; 4],
+        wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(4), rows_per_image: None },
+        wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
+    );
+    let target = texture(SIZE, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC);
+    let tv = target.create_view(&Default::default());
+    let sampler = ctx.device.create_sampler(&Default::default());
+    let draw = ParticleDraw::new(&ctx.device, wgpu::TextureFormat::Rgba8Unorm, None, blend);
+    let binding = draw.bind(&ctx.device, &s, &view, &white.create_view(&Default::default()), &sampler);
+    let mut enc = ctx.device.create_command_encoder(&Default::default());
+    s.mirror(&compute, &ctx.queue, &mut enc);
+    {
+        let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: None,
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &tv,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        draw.draw(&mut pass, &s, &binding);
+    }
+    let out = ctx.device.create_buffer(&wgpu::BufferDescriptor {
+        label: None,
+        size: u64::from(SIZE * SIZE * 4),
+        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+        mapped_at_creation: false,
+    });
+    enc.copy_texture_to_buffer(
+        target.as_image_copy(),
+        wgpu::TexelCopyBufferInfo {
+            buffer: &out,
+            layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(SIZE * 4), rows_per_image: Some(SIZE) },
+        },
+        wgpu::Extent3d { width: SIZE, height: SIZE, depth_or_array_layers: 1 },
+    );
+    ctx.queue.submit([enc.finish()]);
+    out.slice(..).map_async(wgpu::MapMode::Read, |r| r.unwrap());
+    ctx.device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+    let px = out.slice(..).get_mapped_range().unwrap().to_vec();
+    Some((SIZE, px))
+}
+
+type Picture = (u32, Vec<u8>);
+
+fn pixel((size, px): &Picture, x: u32, y: u32) -> [u8; 4] {
+    let i = ((y * size + x) * 4) as usize;
+    [px[i], px[i + 1], px[i + 2], px[i + 3]]
+}
+
+/// Pixels not black.
+fn lit((_, px): &Picture) -> usize {
+    px.chunks(4).filter(|p| p[..3] != [0, 0, 0]).count()
+}
+
+/// Lit pixels in the middle row.
+fn row(p: &Picture) -> usize {
+    (0..p.0).filter(|&x| pixel(p, x, p.0 / 2)[0] > 0).count()
+}
+
+fn with_axis(axis: [f32; 3]) -> Spawn {
+    Spawn { axis, ..at([0.0; 3], 10.0, 1) }
+}
+
+/// The eye straight down -z from the particle at the origin.
+const EYE: [f32; 3] = [0.0, 0.0, -10.0];
+
+#[test]
+fn class_2_lays_the_quad_across_its_axis_and_fades_it_edge_on() {
+    let plane = |edge_fade| Look { orientation: orientation::PLANE, edge_fade, ..Look::default() };
+    // The axis at the eye: within acos(sqrt(0.99)) of z, so r is x; the
+    // quad's axes are y and -x: class 0's square, turned a quarter.
+    let Some(facing) = drawn(&[with_axis([0.0, 0.0, 1.0])], Blend::Additive, plane(1.0), EYE) else {
+        eprintln!("no wgpu adapter; skipping");
+        return;
+    };
+    let view = drawn(&[with_axis([0.0, 0.0, 1.0])], Blend::Additive, Look::default(), EYE).unwrap();
+    assert_eq!(pixel(&facing, 32, 32), [255, 0, 0, 255], "|d| 1: no fade");
+    assert_eq!(lit(&facing), lit(&view), "class 0's square");
+    // Edge on: the yz plane, a line on screen; alpha 1 - (1 - 0)^4 = 0.
+    let edge = drawn(&[with_axis([1.0, 0.0, 0.0])], Blend::Additive, plane(1.0), EYE).unwrap();
+    assert_eq!(lit(&edge), 0, "nothing drawn edge on");
+    // Tilted 60 degrees off the eye line about y: r is z, the axes -y and
+    // (cos, 0, -sin), half as wide.
+    let (c, s) = (0.5f32, 0.75f32.sqrt());
+    let tilted = drawn(&[with_axis([s, 0.0, c])], Blend::Additive, plane(0.0), EYE).unwrap();
+    assert!(row(&tilted).abs_diff(row(&view) / 2) <= 1, "{} vs half of {}", row(&tilted), row(&view));
+    assert_eq!(pixel(&tilted, 32, 32), [255, 0, 0, 255], "v15.w 0: no fade");
+    // v15.w 1: |d| 0.5, 1 - (1 - 0.5)^4 = 0.9375 on the alpha.
+    let dim = drawn(&[with_axis([s, 0.0, c])], Blend::Additive, plane(1.0), EYE).unwrap();
+    let r = pixel(&dim, 32, 32)[0];
+    assert!(r.abs_diff(239) <= 1, "red times alpha 0.9375: {r}");
+}
+
+#[test]
+fn class_1_lays_the_quad_along_its_axis_turned_to_the_eye_and_fades_end_on() {
+    let along = |edge_fade| Look { orientation: orientation::AXIS, edge_fade, ..Look::default() };
+    // Across the view: u the axis (x, any length), v =
+    // normalize(cross(centre - eye, u)) = y: class 0's square.
+    let Some(across) = drawn(&[with_axis([2.0, 0.0, 0.0])], Blend::Additive, along(1.0), EYE) else {
+        eprintln!("no wgpu adapter; skipping");
+        return;
+    };
+    let view = drawn(&[with_axis([1.0, 0.0, 0.0])], Blend::Additive, Look::default(), EYE).unwrap();
+    assert_eq!(pixel(&across, 32, 32), [255, 0, 0, 255], "|d| 0: 1 - 0^4, no fade");
+    assert_eq!(lit(&across), lit(&view));
+    // Tilted 60 degrees towards the eye: as wide as the axis's sine, and
+    // 1 - 0.5^4 = 0.9375 on the alpha.
+    let (c, s) = (0.5f32, 0.75f32.sqrt());
+    let tilted = drawn(&[with_axis([s, 0.0, c])], Blend::Additive, along(1.0), EYE).unwrap();
+    let want = (row(&view) as f32 * s).round() as usize;
+    assert!(row(&tilted).abs_diff(want) <= 1, "{} vs {want}", row(&tilted));
+    let r = pixel(&tilted, 32, 32)[0];
+    assert!(r.abs_diff(239) <= 1, "red times alpha 0.9375: {r}");
+}
+
+#[test]
+fn the_additive_tint_mixes_the_sprite_times_the_colour_with_its_fourth_power_blend() {
+    // A white sprite and a red colour of alpha 1, added over black: c0.a
+    // 1 is t v, red; c0.a 0 is (1 - v) t^4 + v t, white.
+    let tint = |tint_mix| Look { tint_mix, ..Look::default() };
+    let Some(times) = drawn(&[with_axis([0.0; 3])], Blend::AdditiveTint, tint(1.0), EYE) else {
+        eprintln!("no wgpu adapter; skipping");
+        return;
+    };
+    assert_eq!(pixel(&times, 32, 32), [255, 0, 0, 255]);
+    let power = drawn(&[with_axis([0.0; 3])], Blend::AdditiveTint, tint(0.0), EYE).unwrap();
+    assert_eq!(pixel(&power, 32, 32), [255, 255, 255, 255]);
+    let half = drawn(&[with_axis([0.0; 3])], Blend::AdditiveTint, tint(128.0 / 255.0), EYE).unwrap();
+    let g = pixel(&half, 32, 32)[1];
+    assert!(g.abs_diff(127) <= 1, "green 1 - c0.a: {g}");
 }

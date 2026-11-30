@@ -1,6 +1,72 @@
 # Particles: the setup's routines, read
 
-Evidence for [retire-d3d-r2.md](../../../graphics/retire-d3d-r2.md), "R2's materials". Nothing here states what the code does today; the design page does. Entries are newest first.
+Evidence for [retire-d3d-r2.md](../../../graphics/retire-d3d-r2.md), "R2's materials", and [native-particles.md](../objects/native-particles.md), "Orientations" and "Templates". Nothing here states what the code does today; the design pages do. Entries are newest first.
+
+## 2026-11-30: the orientation programs, the tint and distortion passes, and a refusal census
+
+Read at `2774af4418`. Programs from `h2 extract-shaders --out <scratch>`
+(its `manifest.tsv` names each `<sha>.xvu` by `vrtx` and index), decoded
+with `shaders::vsh`'s field table; passes and bindings from the tag
+repository (`h2 tags extract`) `stem`, `spas` and `prt3` files.
+
+| `particle` program | Corner offset `turned.x u + turned.y v` | Alpha factor `k f + (1 - k)`, `k` = `v15.w` |
+|---|---|---|
+| 7 (`3cc3d35a41c96091`) | `u` `c[5]`, `v` `c[4]` (view right, up) | `f` 1 |
+| 8 (`d26ff2fda42091c5`) | `u` `normalize(v1)`; `v` `normalize(cross(centre - c[7], u))` | `f` = `1 - d^4` |
+| 9 (`d9bb0c93e67ccece`) | `r` = `(1, 0, 0)` if `v1.z^2 >= c[168].z dot(v1, v1)` else `(0, 0, 1)`; `u` `normalize(cross(v1, r))`; `v` `normalize(cross(v1, u))` | `f` = `1 - (1 - d)^4` |
+
+`d` is `abs(dot(normalize(centre - c[7]), normalize(v1)))`; `v1` the
+emitter's axis, `c[7]` the eye. All three share the rest (fog-like `r8`
+from `c[12..15]`, windows `v3`/`v7`, frame blend `v2.x` into `oD0.w`).
+`c[148..169]` is one upload in `0x0023e460` (`0x0023ea5c`: 0x58 dwords at
+`c[0x94]`); `c[168]` is `([0x45dbc0] 1.0, 0, [0x45e0dc] 0.99,
+[0x45e3b0] 42.0)` (`0x0023e7b2..0x0023e7f6`).
+
+Bindings of implementation 0 (`stem` compiled postprocess): the four
+transparent templates and `particle_additive_tint` bind `c[18]` to the
+`prt3`'s vector 0 whole (`0x01b0`) and `v15.w` to vector 1's `w`
+(`0x1c6f`, mode 3); glass binds neither. `particle_additive_tint` also
+binds the final combiner's `c0` to colour 0 under lane mask 3 (alpha).
+On the disc every `prt3` of these templates has vector 0 `(1, 1, 0, 0)`
+and no animation; vector 1's `w` is 1 or 0; colour 0's alpha 0, 128 or 255.
+
+`effect_shader_additive_tint` implementation 0 (`28148657ccf35ebc`):
+`t0`, `t1` the sprite's two windows; stage 0 `t0 = mix(t0, t1, v0.a)`,
+1 `r0 = t0.rgb^2`, `t0.a *= v1.a`, 2 `r0 = r0^2`, 3 `r0 = (1 - v1) r0 +
+v1 t0`; final `c0.a (t0 v1) + (1 - c0.a) r0`, alpha `t0.a`. States
+`SRCALPHA`, `ONE`, `BLENDOP` add, colour write RGB, no Z write, cull none.
+
+`effect_shader_alphablend_distortion` implementation 0 (`cc888406dc61c739`),
+vertex `particle_distortion` program 7 (`8087762549a70544`): stage 0 the
+sprite (projected), stage 1 `BUMPENVMAP` of engine texture 23 (the frame)
+at `oT1` = the corner's screen position in pixels (`oPos` after the
+viewport scale), offset by stage 1's bump matrix times `t0.rg` (dot
+mapping `-1..1`); final `t1.rgb v1.rgb`, alpha `v1.a`; `SRCALPHA`,
+`INVSRCALPHA`, alpha test greater (`ALPHAREF` not set by the pass). The
+program's `oT0.y` is `v0.y v3.w + v3.x` (`v3.xxxx`, not `v3.xyyy`). The
+bump matrix is not in the pass's stage states; `distortion_ripple`'s
+`prt3` holds eight animations of stage-state targets 4 to 6 (parameter
+`value` 5.0), not yet read through.
+
+Census (`python3 scripts/particle-census.py`): 8,729 (map, `prt3`) pairs
+over 52 maps, 257 paths, by the first refusal in the walk's order.
+
+| First refusal | Pairs before | Paths before | Pairs after | Paths after |
+|---|---|---|---|---|
+| drawn | 4,689 | 134 | 8,122 | 232 |
+| `orientation_1` | 2,283 | 64 | 0 | 0 |
+| `template_particle_additive_tint` | 913 | 32 | 0 | 0 |
+| `orientation_2` | 352 | 13 | 0 | 0 |
+| `lacks_4` (upper bound) | 293 | 7 | 350 | 9 |
+| `template_particle_alpha_blend_distortion` | 104 | 4 | 104 | 4 |
+| `template_particle_alpha_test_no_lighting` | 51 | 1 | 51 | 1 |
+| `lacks_13` (upper bound) | 0 | 0 | 47 | 2 |
+| `lacks_5` (upper bound) | 42 | 1 | 42 | 1 |
+| `template_particle_alpha_blend_tint` | 2 | 1 | 13 | 8 |
+
+"Before" is classes 0 and the four templates; "after" adds classes 1, 2
+and `particle_additive_tint`. A `lacks_<n>` count is an upper bound: a
+property whose function does not depend on input `n` is not refused.
 
 ## 2026-11-28: the particle setup `0x0023ea80` and what it calls
 
