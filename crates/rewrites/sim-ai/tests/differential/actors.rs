@@ -114,6 +114,7 @@ fn reset_actor(f: &mut Fixture) {
     a.set_stack_top(-1);
     a.set_other(u32::MAX);
     a.set_prop_refs(u32::MAX);
+    hold_no_position(a);
 }
 
 /// `reset_actor`, with a prop (slot 0), a reference to it that holds a track (slot 0), and the actor
@@ -142,6 +143,12 @@ fn character_with_block(f: &mut Fixture) {
 const OBJECT0: u32 = 0xe26f_0000;
 /// `[0x4687a4]` points here: the zero vector `1e2570`'s callee `25b9f0` reads (the image's data).
 const ZERO_VECTOR_PTR: u32 = 0x0044_0af4;
+
+/// The actor holds no sight-cache position (`+0x418` none): `1e22d0`'s `2628f0` otherwise lets the zero a
+/// default actor holds go through the cache, which the harness does not lay out.
+fn hold_no_position(a: &mut Actor) {
+    a.bytes[0x418..0x41c].copy_from_slice(&u32::MAX.to_le_bytes());
+}
 
 /// An actor `1e1500` resets: no behaviour layers, no swarm, no prop references, no target.
 fn reset_idle(f: &mut Fixture) {
@@ -180,6 +187,7 @@ fn reset_unit(f: &mut Fixture) {
     let a = f.ai.actors.get_mut(h).expect("live");
     a.set_stack_top(-1);
     a.set_prop_refs(u32::MAX);
+    hold_no_position(a);
     a.set_o3f8(u32::MAX);
     a.set_o3f4(u32::MAX);
 }
