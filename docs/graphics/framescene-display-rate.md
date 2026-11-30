@@ -33,6 +33,7 @@ flowchart LR
 - `plan(a, b, due)` gives `Plan::Newest` (B's own values at `alpha >= 1`, on a pause or load, on a cut or menu transition, across map epochs, or for missing, unordered or more than 45 ms apart publish stamps) or `Plan::Blend(alpha)`.
 - `blend(a, b, alpha)` returns `Blended`: cameras parallel to `B.views`, node matrices to `B.nodes`, palette rows to `B.rows` and light candidates to `B.lights`, with `BlendCounts`.
 - It follows section 7's table for cameras, instances, parts and lights: positions and scales linear, rotations by shortest-path slerp. A row that is sheared, mirrored or moved over `MAX_MOVE` (5 units) keeps B's value, as does a teleported, unmatched, re-modelled or re-noded instance.
+- An instance of B matches A's instance of the same key and model, the nth for the nth (`blend::matching`): the first person's owner holds its arms and its look-down body as two models under one key.
 - The first person view's nodes and rows blend in camera space and return through the blended camera. The frame graph passes the displayed scene's palette rows to the first-person, opaque-object and model light stages before recording them. Each scene part keeps its row range through planning. The first-person and opaque-object draws upload that range at `c[50]`.
 
 **The display-rate loop** (section 7).
