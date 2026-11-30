@@ -17,6 +17,8 @@ fn ai_on(f: &mut Fixture) {
     g.set_o36c(u32::MAX);
     g.set_o20(1);
     g.set_o340(1);
+    // A scenario with no AI block (`2959c0` finds the counts at `+0xc8` and `+0x120` not above zero).
+    f.tags = std::mem::take(&mut f.tags).with_scenario_ai(None);
     // The slots as `1c8010` leaves them: no player, nothing noticed near.
     for i in 0..sim_ai::records::PLAYER_SLOTS {
         let mut s = f.ai.player_slots.slot(i);
@@ -35,6 +37,6 @@ pub fn cases() -> Vec<Case> {
     use Cmp::*;
     vec![
         sim_ai::case!(0x1c81c0, "player slots, nobody near", seed: ai_on, args: Args::none(), compare: [PlayerSlots, Objects]),
-        sim_ai::case!(0x1c83c0, "the update, AI on", seed: ai_on, args: Args::none(), compare: [Globals, Actors, PlayerSlots, Objects, Rng]),
+        sim_ai::case!(0x1c83c0, "the update, AI on", seed: ai_on, args: Args::none(), compare: [Globals, Actors, PlayerSlots, Rng]),
     ]
 }

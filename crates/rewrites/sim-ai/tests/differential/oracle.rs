@@ -290,7 +290,15 @@ fn run_case(image: &Image, module: &str, c: &Case) -> bool {
     host.l.read_back(&mut pargs, &at);
     for cmp in c.compare {
         match cmp {
-            Cmp::Ret => assert_eq!((pret.eax, pret.float.to_bits()), (oret.eax, oret.float.to_bits()), "{name}: the return"),
+            Cmp::Ret => {
+                // A `bool` return is `al`; the rest of `eax` is whatever the body last held.
+                let mask = if entry.sig.ret == sim_ai::entry::RetKind::Al { 0xff } else { u32::MAX };
+                assert_eq!(
+                    (pret.eax & mask, pret.float.to_bits()),
+                    (oret.eax & mask, oret.float.to_bits()),
+                    "{name}: the return"
+                );
+            }
             Cmp::Mem => assert_eq!(pargs.mem, oargs.mem, "{name}: the pointer blocks"),
             Cmp::Rng => assert_eq!(f.rng.state(), orng.state(), "{name}: the stream"),
             Cmp::Objects => panic!("{name}: Cmp::Objects is a named gap of the harness (no object layout above the image)"),

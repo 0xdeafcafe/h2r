@@ -18,6 +18,13 @@ fn lone(f: &mut Fixture) {
     a.set_unit(u32::MAX);
 }
 
+/// `lone` with no target reference (`+0x26c` none): where `25c050` returns before it reads the unit.
+fn no_target(f: &mut Fixture) {
+    lone(f);
+    let h = f.ai.actors.handle_at(0).expect("slot 0 is live");
+    f.ai.actors.get_mut(h).expect("live").set_o26c(u32::MAX);
+}
+
 /// `lone`, one prop (slot 0) and one reference to it (slot 0): kind 1, no track, no object, state 0.
 fn with_ref(f: &mut Fixture) {
     lone(f);
@@ -159,7 +166,7 @@ pub fn cases() -> Vec<Case> {
         sim_ai::case!(0x25b620, "actor without a clump", seed: lone, args: Args::none().with_reg(Reg::Eax, 0).with_reg(Reg::Ecx, 0).with_stack(0, 1), compare: [Actors]),
         sim_ai::case!(0x25b910, "reference is not the target", seed: lone, args: Args::none().with_reg(Reg::Eax, 0).with_reg(Reg::Ecx, 0), compare: [Actors, Rng]),
         sim_ai::case!(0x25bf10, "teams apart", seed: lone, args: Args::none().with_reg(Reg::Eax, 0).with_reg(Reg::Edx, u32::MAX).with_stack(0, 0), compare: [Actors]),
-        sim_ai::case!(0x25c050, "no target reference", seed: lone, args: Args::none().with_reg(Reg::Eax, u32::MAX).with_reg(Reg::Ecx, 0), compare: [Actors, PlayerSlots]),
+        sim_ai::case!(0x25c050, "no target reference", seed: no_target, args: Args::none().with_reg(Reg::Eax, u32::MAX).with_reg(Reg::Ecx, 0), compare: [Actors, PlayerSlots]),
         sim_ai::case!(0x25c3e0, "the empty observation", seed: |_| {}, args: Args::none().with_mem(Slot::Reg(Reg::Eax), &[0; 27]), compare: [Mem]),
         sim_ai::case!(0x25c440, "the empty track block", seed: |_| {}, args: Args::none().with_mem(Slot::Reg(Reg::Eax), &[0; 46]), compare: [Mem]),
         sim_ai::case!(0x25c4e0, "reference with no track", seed: with_ref, args: Args::none().with_reg(Reg::Eax, 0), compare: [Tracks, Props]),
