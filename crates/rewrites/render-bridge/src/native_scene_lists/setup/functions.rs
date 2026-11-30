@@ -25,8 +25,14 @@ const CALLBACK: u32 = 0x000b_e8b0;
 const POSTPROCESS: u32 = 0x20;
 const PROPERTIES: u32 = 0x3c;
 const PROPERTY_STRIDE: u32 = 0x14;
-/// The float state the setup runs under (`lighting::SETUP_FPU`).
-const ENV: Env = Env { mxcsr: 0x1f80, x87_control: 0x027f, x87_ready: true };
+/// The float state the setup runs under (`lighting::SETUP_FPU`, MXCSR
+/// `0x1f80`) with the precision flag sticky (`0x20`), the state the
+/// evaluator's exact path takes (`sim_core::det::fast_env`). The setup
+/// keeps no MXCSR, so a precision flag the guest's arithmetic would raise
+/// has no reader, and every value is the one it computes at `0x1f80`.
+/// At `0x1f80` itself the evaluator declines every call as a float
+/// state, and no object's function values were given.
+const ENV: Env = Env { mxcsr: 0x1fa0, x87_control: 0x027f, x87_ready: true };
 
 /// Guest memory as the evaluator reads it.
 struct Read<'a>(&'a dyn GuestMemory);
@@ -145,6 +151,12 @@ mod tests {
             w.push((0x4000 + i as u32 * PROPERTY_STRIDE + 4, input_a));
         }
         Words(w)
+    }
+
+    #[test]
+    fn the_setups_float_state_is_one_the_evaluator_answers_in() {
+        assert!(sim_core::det::fast_env(ENV.mxcsr), "{:#x}", ENV.mxcsr);
+        assert_eq!(ENV.mxcsr & !0x20, 0x1f80, "the setup's MXCSR with only the precision flag added");
     }
 
     #[test]
