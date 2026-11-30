@@ -43,6 +43,10 @@ export default defineConfig({
   worker: { format: "es" },
   server: {
     port: 5174,
+    // The Halo 2 room's fallback stills are docs/images/web-room/*.webp
+    // (src/halo2/styles.css), outside web/: the build bundles them, the dev
+    // server may serve them.
+    fs: { allow: [".", "../docs/images"] },
     proxy: {
       // changeOrigin stays off so the mock's well-known names this origin.
       "/v1": { target: mock, ws: true },
