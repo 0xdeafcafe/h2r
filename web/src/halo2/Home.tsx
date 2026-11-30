@@ -19,7 +19,7 @@ import { keepMenu, keptMenu, menuFor, menuWords } from "../dash/menu";
 import { prepareXdash, releaseXdash } from "../dash/xdashReady";
 import { identity } from "../state/identity";
 import type { Room, ScreenRect } from "./room";
-import { IDLE_SECONDS, inRoom, phaseOf, viewSeat, wheelStep, type Phase, type Seat } from "./roomState";
+import { IDLE_SECONDS, inRoom, leaveBy, phaseOf, viewSeat, wheelStep, type Phase, type Seat } from "./roomState";
 import { listNav } from "./nav";
 import { open, type Opened, type Progress } from "./disc";
 import { canBoot, check } from "./report";
@@ -65,8 +65,12 @@ const IN_THE_END = "https://en.wikipedia.org/wiki/In_the_End";
 const visit = (href: string) => { window.open(href, "_blank", "noopener"); };
 /** In development, `?room=title|reading|disc|boot|editor` shows the room in
  * that phase with a stand-in disc; `?room=ask` a remembered disc waiting on
- * the browser's permission; `?room=launch` the launch, the TV gone black. */
-const DEMO = import.meta.env.DEV ? (new URLSearchParams(location.search).get("room") as Phase | "ask" | "launch" | null) : null;
+ * the browser's permission; `?room=launch` the launch, the TV gone black;
+ * `?room=quit` the launch with the camera inside the glass, then, DEMO_QUIT
+ * seconds after the room is ready, the quit Halo 2's sign-out makes (`quit`). */
+const DEMO = import.meta.env.DEV ? (new URLSearchParams(location.search).get("room") as Phase | "ask" | "launch" | "quit" | null) : null;
+/** Seconds `?room=quit` holds the launch before it quits. */
+const DEMO_QUIT = 8;
 
 /** TellUser's first line for a failed install, by the step that failed
  * (boot-design-2 design.md, "Errors"); the second is the report's first
@@ -164,12 +168,14 @@ export function Home(props: { where: Accessor<Where> }) {
   const timers: ReturnType<typeof setTimeout>[] = [];
   const later = (seconds: number, f: () => void) => { timers.push(setTimeout(f, seconds * 1000)); };
 
+  /** When a key, a click, a pad or the pointer last touched the page (the idle clock). */
+  let lastTouch = performance.now();
   let gone = false;
   onMount(() => {
     const owner = getOwner();
     if (DEMO === "ask") void import("./roomDemo").then(({ demoRemembered }) => setWaiting(demoRemembered()));
     if (DEMO === "reading") { setBusy("Reading the disc image"); setProg({ step: "maps", done: 5, total: 13, current: "coagulation.map" }); }
-    if (DEMO === "disc" || DEMO === "boot" || DEMO === "launch") void import("./roomDemo").then(({ demoDisc }) => { setOpened(demoDisc()); if (DEMO === "boot") { setStage("lift"); setFetched({ done: 31_000_000, total: 31_000_000 }); setBuilt("analyse"); } if (DEMO === "launch") { setStage("boot"); setFetched("cached"); setBuilt("cached"); } });
+    if (DEMO === "disc" || DEMO === "boot" || DEMO === "launch" || DEMO === "quit") void import("./roomDemo").then(({ demoDisc }) => { setOpened(demoDisc()); if (DEMO === "boot") { setStage("lift"); setFetched({ done: 31_000_000, total: 31_000_000 }); setBuilt("analyse"); } if (DEMO === "launch" || DEMO === "quit") { setStage("boot"); setFetched("cached"); setBuilt("cached"); } if (DEMO === "quit") stepSeat("glass"); });
     void last().then(setKept);
     void discardLegacyScore();
     // Opened at the game's address (the Games screen's PLAY or OPEN ISO, a
@@ -188,6 +194,7 @@ export function Home(props: { where: Accessor<Where> }) {
           menuPick: pickBar,
           ready: () => {
             setRoomReady(true);
+            if (DEMO === "quit") later(DEMO_QUIT, quit);
             // The site's menu made ahead, so the TV's glass hands over to it without a stall.
             later(2, () => { if (!gone) prepareXdash(menuWords(!!identity.me())); });
           },
@@ -247,7 +254,6 @@ export function Home(props: { where: Accessor<Where> }) {
     // click, a pad or the wheel turned in wakes it; the pointer only moving
     // doesn't, so it can wander the room from the sofa. Escape, or the wheel
     // turned out, sits back again.
-    let lastTouch = performance.now();
     const touch = () => { lastTouch = performance.now(); if (idle()) setIdle(false); };
     const sitBack = () => {
       if (driving()) { leaveTv(); return; }
@@ -640,9 +646,30 @@ export function Home(props: { where: Accessor<Where> }) {
    * agree; the address leaving the game's brings the room back (`leave`). */
   function back() {
     backAt = performance.now();
-    if (props.where().at !== "play") leave();
-    else if (pushed) history.back();
+    const how = leaveBy(props.where().at === "play", pushed);
+    if (how === "here") leave();
+    else offPlay(how);
+  }
+  /** The address off the game's, to the room's; the address's change ends the visit (`leave`). */
+  function offPlay(how: "history" | "replace") {
+    if (how === "history") history.back();
     else navigate(roomPath(props.where().root, "room"), { replace: true });
+  }
+
+  /** Halo 2 signed out and quit from its own main menu (LiftedGame's
+   * `onQuit`; the owner's answer 5a, boot-design-2): the game ends as Back
+   * ends it (`leave`: the player and its worker stopped, the intro and the
+   * install cleared, the remembered disc kept), but the camera stays at the
+   * TV, out of the glass if the game filled it, and the TV's dashboard, back
+   * on its main menu, is driven, so B goes to the couch (`leaveTv`). The
+   * address leaves the game's as `back` has it. */
+  function quit() {
+    const how = leaveBy(props.where().at === "play", pushed);
+    leave();
+    lastTouch = performance.now();
+    setIdle(false);
+    drive(true);
+    if (how !== "here") offPlay(how);
   }
   /** Whether going back is the visitor's to do: the camera away from the
    * couch at the TV (not the TV's dashboard, which has its own B), the game
@@ -832,7 +859,7 @@ export function Home(props: { where: Accessor<Where> }) {
     paused: () => idle() || report() || shown() === "full" || onTube() || (loading() && !!opened()) || scene() || introHolds(intro()) || asking(),
   });
 
-  const phase = (): Phase => phaseOf({ idle: idle(), busy: busy() !== null, opened: !!opened(), booting: loading() || scene() || lifted() || DEMO === "boot" || DEMO === "launch", editor: editor(), held: !!failure() || !!waiting() });
+  const phase = (): Phase => phaseOf({ idle: idle(), busy: busy() !== null, opened: !!opened(), booting: loading() || scene() || lifted() || DEMO === "boot" || DEMO === "launch" || DEMO === "quit", editor: editor(), held: !!failure() || !!waiting() });
 
   /** The install as the TV's CD player shows it, while there is one. */
   const cdView = () => {
@@ -910,7 +937,7 @@ export function Home(props: { where: Accessor<Where> }) {
       <Show when={drag()}><p class="land-drop-message">Drop your Halo 2 ISO</p></Show>
       <div class="land-shade" aria-hidden="true" />
       <div ref={tvHost} class="land-tv-dialog" />
-      <Show when={!report() && shown() !== "full" && !onTube() && !(loading() && opened()) && DEMO !== "boot" && DEMO !== "launch" && !introHolds(intro())}>
+      <Show when={!report() && shown() !== "full" && !onTube() && !(loading() && opened()) && DEMO !== "boot" && DEMO !== "launch" && !(DEMO === "quit" && opened()) && !introHolds(intro())}>
         <nav class="land-menu" aria-label="Main menu">
           <h1 class="land-sr-only">H2R</h1>
           <Show when={busy()}>
@@ -965,7 +992,7 @@ export function Home(props: { where: Accessor<Where> }) {
       <Show when={lifted() && opened()}>
         {(o) => (
           <div class="land-game" classList={{ "land-game-on": shown() !== "off", "land-game-glass": shown() === "glass", "land-game-full": shown() === "full", "land-game-tube": onTube() }} style={placed()}>
-            <LiftedGame opened={o()} quiet onBack={back} onStage={onStage} onInstall={onInstall} onError={(why) => fail(INSTALL_STEPS[stepOf(install())]!.key, why)}
+            <LiftedGame opened={o()} quiet onBack={back} onQuit={quit} onStage={onStage} onInstall={onInstall} onError={(why) => fail(INSTALL_STEPS[stepOf(install())]!.key, why)}
               tube={onTube} onPicture={(frame) => { const r = room(); if (r) r.feed(frame); else frame.close(); }}
               viewTaken bind={(api) => { game = api; }} />
           </div>

@@ -43,7 +43,9 @@ At the TV there is no Back button. Until the game runs (its intro counts as
 not yet), Escape, Backspace, a pad's B or the wheel turned out goes back to
 the room (`mayGoBack`, `goBack` in `Home.tsx`). Once it runs, the view
 control above is the only page control, and the game's own main menu is the
-way to quit. Only the PC's editor keeps a Back button, top left.
+way to quit: signing out there ends the game and leaves the camera at the
+TV on the dashboard's main menu ([web-room-install.md](web-room-install.md),
+"Quitting"). Only the PC's editor keeps a Back button, top left.
 
 ### The picture on the tube
 

@@ -80,6 +80,15 @@ export function wheelStep(o: { installing: boolean; seat: Seat; mayGoBack: boole
   return o.installing && o.seat === "tv" && !o.asking ? "glass" : "wake";
 }
 
+/** How the address leaves the game's (`<room>/halo2`) when the room takes
+ * back over (Home.tsx `back`, `quit`): nothing to do off it; through the
+ * browser's history when the game added it this visit (`pushed`), so the
+ * address and the Back button agree; otherwise replaced by the room's. */
+export function leaveBy(atPlay: boolean, pushed: boolean): "here" | "history" | "replace" {
+  if (!atPlay) return "here";
+  return pushed ? "history" : "replace";
+}
+
 /** The view control (` or the touchpad) while the game comes up: the couch,
  * and back to the close view it left (`close`). */
 export function viewSeat(seat: Seat, close: "tv" | "glass"): Seat {

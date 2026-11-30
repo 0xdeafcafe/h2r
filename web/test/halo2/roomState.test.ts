@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { ATTENTION, BOB, DISC_HOLD, glide, IDLE_SECONDS, TIERS, actFor, approach, bob, glowSet, inRoom, invites, keyStops, lookOf, lower, nearestIn, noDisc, onConsole, phaseOf, pickTier, restOn, ringLight, tipFor, trayPlan, viewOf, viewSeat, wheelStep, type Phase, type Target } from "../../src/halo2/roomState";
+import { ATTENTION, BOB, DISC_HOLD, glide, IDLE_SECONDS, TIERS, actFor, approach, bob, glowSet, inRoom, invites, keyStops, leaveBy, lookOf, lower, nearestIn, noDisc, onConsole, phaseOf, pickTier, restOn, ringLight, tipFor, trayPlan, viewOf, viewSeat, wheelStep, type Phase, type Target } from "../../src/halo2/roomState";
 import { TITLE_BRIGHT, tvScreen } from "../../src/halo2/dashboard";
 import { EMPTY_CD_VIEW } from "../../src/xdash/cdPlayer";
 import layout from "../../src/halo2/roomLayout.json";
@@ -204,6 +204,23 @@ test("the wheel steps the camera while the game comes up: out of the glass to th
   // In the room, or once the game is on the glass: Back where it may, else sit back.
   expect(wheelStep(at("tv", { installing: false, mayGoBack: false }), true)).toBe("sit");
   expect(wheelStep(at("glass", { installing: false }), true)).toBe("back");
+});
+
+test("Halo 2's quit ends the game in the room: no disc in, the TV on its main menu, the wheel out leaves the TV", () => {
+  // Home.tsx `quit`: `leave` drops the disc, the game and the install; the remembered disc stays.
+  const after = phaseOf(page({ opened: false, booting: false }));
+  expect(after).toBe("nodisc");
+  expect(tvScreen({ phase: after, remembered: "halo2.iso", cd: null, launching: false })).toBe("menu");
+  // Driving the TV, nothing is installing and Back is not the page's: the wheel out sits back (`leaveTv`).
+  expect(wheelStep({ installing: false, seat: "tv", mayGoBack: false, asking: false }, true)).toBe("sit");
+});
+
+test("the address leaves the game's as it came: by history when the game added it, else replaced", () => {
+  expect(leaveBy(false, false)).toBe("here");
+  expect(leaveBy(false, true)).toBe("here");
+  expect(leaveBy(true, true)).toBe("history");
+  // A reload or a link at /couch/halo2: no entry of the page's to go back over.
+  expect(leaveBy(true, false)).toBe("replace");
 });
 
 test("the view control while the game comes up: to the couch, and back to the close view it left", () => {

@@ -116,6 +116,29 @@ The TV's messages wait for its flight to the CD player
 (`LEVEL_MOVE.seconds` after it starts), as a shown message holds the
 replica's level change.
 
+### Quitting
+
+Halo 2 quits from its own main menu: Back, then sign out. The runtime's
+launch to the dashboard ends the machine, and `LiftedGame` calls `onQuit`
+(`quit` in `Home.tsx`; the owner's answer 5a, boot-design-2), as a real
+console goes back to its dashboard:
+
+- The game ends as Back ends it (`leave`): the player and its worker
+  stop, and the intro and the install are cleared. The remembered disc
+  stays, so the case and Continue still offer it.
+- The camera stays at the TV, out of the glass if the game filled the
+  window, and the TV's dashboard is driven, so B, Escape or the wheel
+  turned out goes to the couch (`leaveTv`).
+- With no install and no launch, the replica flies back to its main menu
+  (`tvScreen`).
+- The address leaves `<room>/halo2` for the room's as Back's does
+  (`leaveBy` in `roomState.ts`): through the browser's history when the
+  game added it this visit, otherwise replaced.
+
+`?room=quit` in development shows it: the launch with a stand-in disc and
+the camera inside the glass, then the quit `DEMO_QUIT` (8) seconds after
+the room is ready.
+
 ## How it works
 
 `InstallSnapshot` is the page's signals at a moment: the read's
