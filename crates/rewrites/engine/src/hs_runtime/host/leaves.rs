@@ -1340,7 +1340,8 @@ mod object_leaves {
     /// that is a unit or vehicle (type mask 3) with the seat word (`+0x1fc`)
     /// `seat`; `-1` when none (or no child).
     fn seat_occupant(m: &mut dyn GuestMemory, handle: u32, seat: u16) -> Result<u32, MemFault> {
-        let mut child = m.u32(object_body(m, handle)?.wrapping_add(0x10))?;
+        let first = object_body(m, handle)?.wrapping_add(0x10);
+        let mut child = m.u32(first)?;
         while child != u32::MAX {
             let body = object_body(m, child)?;
             if (1u32 << (m.u8(body.wrapping_add(0xaa))? & 31)) & UNITS != 0 && m.u16(body.wrapping_add(0x1fc))? == seat {
@@ -1424,7 +1425,8 @@ mod object_leaves {
     /// gap.
     fn seat_compatible(m: &mut dyn GuestMemory, owner: u32, unit: u32, seat: u16) -> Result<bool, MemFault> {
         let owner_body = object_body(m, owner)?;
-        let definition = tag_data(m, m.u32(owner_body)?)?;
+        let tag = m.u32(owner_body)?;
+        let definition = tag_data(m, tag)?;
         let seat = i32::from(seat as i16);
         if seat < 0 || seat >= m.u32(definition.wrapping_add(0x1c8))? as i32 {
             return Ok(false);
