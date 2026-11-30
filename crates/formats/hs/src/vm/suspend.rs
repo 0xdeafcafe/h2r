@@ -165,6 +165,7 @@ impl Vm<'_> {
             Answer::Returned(v) => self.ret(e, t, v),
             Answer::AtNodeType(v) => {
                 self.ret_uncast(t, v);
+                self.apply_wake(e, t);
                 Ok(())
             }
             Answer::Failed(error) => Err(VmError::Engine { index, error }),

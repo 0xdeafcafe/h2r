@@ -29,6 +29,13 @@ pub fn take() -> Option<SoundCall> {
     REQUEST.lock().unwrap_or_else(|e| e.into_inner()).take()
 }
 
+/// The command script index `[0x502410]`, and the array `[0x502408]` whose
+/// data (`+0x44`) holds the `0xd4`-byte records.
+const COMMAND_SCRIPT_CURRENT: u32 = 0x0050_2410;
+const COMMAND_SCRIPTS: u32 = 0x0050_2408;
+const SCRIPT_ROWS: u32 = 0x44;
+const SCRIPT_ROW: u32 = 0xd4;
+
 /// The sound globals pointer; `+0x44` the loop rows (`0x18` bytes a row).
 const GLOBALS: u32 = 0x004e_d28c;
 const LOOP_ROWS: u32 = 0x44;
@@ -149,6 +156,20 @@ pub async fn run(cx: &Cx, reserve: u32, call: SoundCall) -> u32 {
                 let first = if first_local { local(0) } else { first };
                 if let Err(e) = cx.call(GuestCall::new(entry).args([first, second]).reserve(reserve)).await {
                     panic!("hs sound builtin {:#x}: the guest call {entry:#x} failed: {e}", call.entry);
+                }
+            }
+            0
+        }
+        SoundThen::ScriptBytes { at, len } => {
+            let index = read(COMMAND_SCRIPT_CURRENT);
+            if index != u32::MAX {
+                let rows = cx
+                    .read(|m| m.u32(m.u32(COMMAND_SCRIPTS)?.wrapping_add(SCRIPT_ROWS)))
+                    .unwrap_or_else(|e| panic!("hs sound builtin: the command scripts: {e:?}"));
+                let record = rows.wrapping_add((index & 0xffff).wrapping_mul(SCRIPT_ROW));
+                for i in 0..u32::from(len) {
+                    let to = record.wrapping_add(at).wrapping_add(i);
+                    cx.write(|m| m.set_u8(to, 1)).unwrap_or_else(|e| panic!("hs sound builtin: write {to:#x}: {e:?}"));
                 }
             }
             0

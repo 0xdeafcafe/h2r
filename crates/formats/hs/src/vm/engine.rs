@@ -122,6 +122,16 @@ pub trait Engine {
     /// An engine-facing builtin.
     fn call(&mut self, call: EngineCall<'_>) -> Result<Cell, EngineError>;
 
+    /// Asked once the call on `thread` has answered (right after the
+    /// return cast, `0x00209ae0`): the wake word the builtin left in its
+    /// thread's record, `None` for a builtin that leaves it. The `cs_`
+    /// builtins that wait for their command write -3 there, after they
+    /// answer (`mov dword ptr [thread * 0x418 + pool + 8], -3`), so the
+    /// thread stops until the command script's advance releases it.
+    fn thread_wake(&mut self, _thread: u16) -> Option<i32> {
+        None
+    }
+
     /// An engine builtin that can inspect or update scenario globals. Retail
     /// extensions can access these values by index in the guest interpreter.
     fn call_with_globals(

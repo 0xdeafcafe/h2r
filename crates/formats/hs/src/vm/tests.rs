@@ -1159,3 +1159,59 @@ fn a_failed_answer_faults_the_thread_and_the_pass_goes_on() {
     assert_eq!(vm.thread(0).unwrap().state(), ThreadState::Finished);
     assert!(vm.resume(&mut e, Answer::Returned(Cell::ZERO)).is_err(), "nothing is parked");
 }
+
+/// Leaves the wake word -3 after the `probe` call answers, as a `cs_`
+/// builtin that waits for its command does ([`Engine::thread_wake`]).
+struct Waking {
+    inner: RecordingEngine,
+    armed: bool,
+    asked: Vec<u16>,
+}
+impl Engine for Waking {
+    fn game_time(&self) -> i32 {
+        self.inner.game_time()
+    }
+    fn random_seed(&mut self) -> &mut u32 {
+        self.inner.random_seed()
+    }
+    fn call(&mut self, call: EngineCall<'_>) -> Result<Cell, EngineError> {
+        self.armed = call.index == op::PROBE;
+        self.inner.call(call)
+    }
+    fn thread_wake(&mut self, thread: u16) -> Option<i32> {
+        self.asked.push(thread);
+        std::mem::take(&mut self.armed).then_some(-3)
+    }
+    fn object_type(&mut self, object: u32) -> Option<u8> {
+        self.inner.object_type(object)
+    }
+    fn object_from_name(&mut self, name: i16) -> u32 {
+        self.inner.object_from_name(name)
+    }
+    fn object_list_new(&mut self, objects: &[u32]) -> u32 {
+        self.inner.object_list_new(objects)
+    }
+    fn object_list_from_ai(&mut self, ai: u32) -> u32 {
+        self.inner.object_list_from_ai(ai)
+    }
+}
+
+#[test]
+fn a_wake_the_engine_leaves_after_a_call_stops_the_thread() {
+    let mut b = B::default();
+    let one = b.real(1.0);
+    let probe = b.call(op::PROBE, REAL, &[one]);
+    let after = log(&mut b, 1);
+    let root = b.call(op::BEGIN, VOID, &[probe, after]);
+    b.script("main", 0, VOID, root);
+    let (s, c, image) = (b.build(), catalog(), image());
+    let mut vm = Vm::new(&s, &c, &image);
+    let mut e = Waking { inner: RecordingEngine::new(Policy::Neutral), armed: false, asked: Vec::new() };
+    assert_eq!(vm.initialize(&mut e).unwrap(), Pass::Done);
+    vm.update(&mut e);
+    let indexes: Vec<u16> = e.inner.log.iter().map(|c| c.index).collect();
+    assert_eq!(indexes, [op::PROBE], "the call after the wake never runs");
+    assert_eq!(vm.thread(0).unwrap().wake(), -3);
+    assert_eq!(vm.command_status(0), 1, "held by an outside release");
+    assert!(e.asked.iter().all(|&t| t == 0));
+}

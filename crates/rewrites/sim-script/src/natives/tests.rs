@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 mod calls;
 mod campaign;
 mod cinematic_calls;
+mod cs_commands;
 mod guest_calls;
 mod hand_calls;
 
@@ -52,6 +53,9 @@ pub(super) struct Mock {
     cs_current: bool,
     cs: BTreeMap<u32, Vec<u8>>,
     cs_moving: bool,
+    /// The command script context words, and the threads parked.
+    cs_words: Option<[u32; 2]>,
+    parks: u32,
     flavours: [u8; 15],
     state_byte: u8,
     projectiles: Vec<u32>,
@@ -451,6 +455,13 @@ impl cs::CommandScriptHost for Mock {
     }
     fn command_script_moving(&mut self) -> HostResult<bool> {
         Ok(self.cs_moving)
+    }
+    fn command_script_words(&mut self) -> HostResult<[u32; 2]> {
+        Ok(self.cs_words.unwrap_or(if self.cs_current { [3, 5] } else { [NONE, NONE] }))
+    }
+    fn park_thread(&mut self) -> HostResult<()> {
+        self.parks += 1;
+        Ok(())
     }
 }
 

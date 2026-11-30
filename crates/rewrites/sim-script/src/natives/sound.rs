@@ -77,6 +77,11 @@ pub enum SoundThen {
     /// real of the short `fistp(seconds * [0x45dcfc])` (`0x2a64a0`,
     /// `ai_play_line_on_object`).
     LineTime { local: usize },
+    /// The builtin answers void; after the call, `len` bytes of 1 are stored
+    /// at `at` in the current command script's record (`[0x00502408]`'s data
+    /// at `[0x00502410] * 0xd4`): the `cs_face*` builtins' `+0x50` and
+    /// `+0x51` flags (`mov al,1; mov [esi+50h],al; mov [esi+51h],al`).
+    ScriptBytes { at: u32, len: u8 },
 }
 
 /// Where a call's address of a local goes: a register, or a stack word.
