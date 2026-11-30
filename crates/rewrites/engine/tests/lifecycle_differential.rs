@@ -144,7 +144,13 @@ fn model_run(bytes: Vec<u8>, column: Column, options: u32) -> (Vec<Logged>, Vec<
                 log.push(logged(call.target, &call.args, &port.bytes));
                 eax = 0xdead_beef;
             }
-            Next::Rust { row } => panic!("row {row} is a Rust slot in an all-guest table"),
+            // A native slot stands for retail's callback: the same call, in
+            // the same place (its own differential is the slot's).
+            Next::Native { entry, .. } => {
+                log.push(logged(entry, &[], &port.bytes));
+                eax = 0xdead_beef;
+            }
+            Next::Rust { row } => panic!("row {row} is a Rust slot over an Access, which no row holds"),
         }
     }
 }
@@ -160,6 +166,7 @@ fn lifecycle_table_matches_the_image() {
             let want = match row.slot(column) {
                 Slot::None => image == 0 || image == lifecycle::NO_OP,
                 Slot::Guest(target) => image == target,
+                Slot::Native { entry, .. } => image == entry,
                 Slot::Rust(_) => true,
             };
             assert!(want, "row {i} ({}) {column:?}: the image holds {image:#x}", row.name);
@@ -202,7 +209,7 @@ fn lifecycle_drivers_match_lifted() {
     // Every callback of a column is called once per case, plus new map's two.
     let per_case: usize = [Column::NewMap, Column::DisposeMap, Column::ActivateBsp, Column::DeactivateBsp]
         .iter()
-        .map(|&c| TABLE.iter().filter(|r| r.slot(c).guest().is_some()).count())
+        .map(|&c| TABLE.iter().filter(|r| r.slot(c).address().is_some()).count())
         .sum::<usize>()
         + 2;
     assert_eq!(calls, per_case * 64, "callbacks called");

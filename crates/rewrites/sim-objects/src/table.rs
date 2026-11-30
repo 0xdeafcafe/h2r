@@ -941,5 +941,7 @@ impl MemMut for PoolMemMut<'_> {
     }
 }
 
+pub mod lifecycle;
+
 #[cfg(test)]
 mod tests;

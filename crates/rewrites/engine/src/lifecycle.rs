@@ -6,7 +6,10 @@
 //! The table is [`TABLE`]: one [`Row`] per retail row, four [`Slot`]s each
 //! (retail's columns 2 to 5). A slot a lane has not ported is
 //! [`Slot::Guest`], a guest call the driver makes in retail's place and
-//! order; [`Slot::None`] is a null word or the shared no-op `0x175f40`. The
+//! order; [`Slot::Native`] is a Rust body over the driver's `Cx` that stands
+//! for retail's callback at its `entry` (the objects row,
+//! [`crate::lifecycle_objects`]); [`Slot::None`] is a null word or the shared
+//! no-op `0x175f40`. The
 //! walk is [`Walk`], a stage machine in the shape of
 //! [`crate::havok_bracket::Bracket`]: `advance(m, eax)` does what retail does
 //! between two calls and names the next call. [`new_map`], [`dispose_map`],
@@ -28,6 +31,9 @@
 //! The differential is `tests/lifecycle_differential.rs`: the lifted drivers
 //! beside [`Walk`] with every callback stubbed and logged, over the image's
 //! own table.
+
+use std::future::Future;
+use std::pin::Pin;
 
 use guest_layout::entry::{Cx, EntryFuture, GuestCall, Ret};
 use guest_layout::memory::{GuestMemory, MemFault};
@@ -84,13 +90,31 @@ pub enum Slot {
     /// A Rust body over the stores; the async entries have no `Access`, so a
     /// walk that reaches one names the gap ([`Next::Rust`]).
     Rust(for<'a> fn(&'a mut Access<'_>) -> RowFuture<'a>),
+    /// A Rust body that runs over the driver's own [`Cx`]: the stores it
+    /// owns are process statics (`sim_objects::store::OBJECT_TABLE`) and its
+    /// callouts are `cx.call`. `entry` is retail's callback it replaces, so
+    /// the differential against the lifted driver sees the same call.
+    Native { entry: u32, run: fn(Cx) -> NativeFuture },
 }
+
+/// The future of a [`Slot::Native`] body. A fault in guest memory or a
+/// callout is a named panic in the body, as in the kernels it runs.
+pub type NativeFuture = Pin<Box<dyn Future<Output = ()> + Send>>;
 
 impl Slot {
     /// The guest address a [`Slot::Guest`] calls.
     pub fn guest(self) -> Option<u32> {
         match self {
             Slot::Guest(addr) => Some(addr),
+            _ => None,
+        }
+    }
+
+    /// Retail's callback address for a slot that has one: a guest call, or
+    /// the callback a [`Slot::Native`] replaces.
+    pub fn address(self) -> Option<u32> {
+        match self {
+            Slot::Guest(addr) | Slot::Native { entry: addr, .. } => Some(addr),
             _ => None,
         }
     }
@@ -155,6 +179,10 @@ const fn g(addr: u32) -> Slot {
     Slot::Guest(addr)
 }
 
+const fn native(entry: u32, run: fn(Cx) -> NativeFuture) -> Slot {
+    Slot::Native { entry, run }
+}
+
 const fn row(name: &'static str, new_map: Slot, dispose_map: Slot, activate_bsp: Slot, deactivate_bsp: Slot) -> Row {
     Row { name, new_map, dispose_map, activate_bsp, deactivate_bsp }
 }
@@ -191,7 +219,13 @@ pub const TABLE: &[Row] = &[
     row("row 24", g(0x0011_be20), g(0x0011_be40), N, N),
     row("row 25", g(0x001e_b5f0), N, N, N),
     row("row 26", N, N, N, N),
-    row("objects", g(0x000b_69d0), g(0x000b_6ab0), g(0x000b_6bb0), g(0x000b_6c50)),
+    row(
+        "objects",
+        native(0x000b_69d0, crate::lifecycle_objects::new_map),
+        native(0x000b_6ab0, crate::lifecycle_objects::dispose_map),
+        native(0x000b_6bb0, crate::lifecycle_objects::activate_bsp),
+        native(0x000b_6c50, crate::lifecycle_objects::deactivate_bsp),
+    ),
     row("object globals 0", g(0x0010_9360), g(0x0010_9380), N, N),
     row("object globals 1", g(0x0010_a9e0), g(0x0010_aab0), N, N),
     row("kill volumes", g(0x001e_c480), g(0x001e_c4b0), N, N),
@@ -260,6 +294,8 @@ pub enum Next {
     Call(Call),
     /// A [`Slot::Rust`] at this row.
     Rust { row: usize },
+    /// A [`Slot::Native`] at this row; `entry` is retail's callback.
+    Native { row: usize, entry: u32 },
     Done,
 }
 
@@ -361,6 +397,7 @@ impl Walk {
                         Slot::None => {}
                         Slot::Guest(target) => return Ok(Next::Call(Call::to(target))),
                         Slot::Rust(_) => return Ok(Next::Rust { row: index }),
+                        Slot::Native { entry, .. } => return Ok(Next::Native { row: index, entry }),
                     }
                 }
                 Stage::Finished => return Ok(Next::Done),
@@ -396,7 +433,7 @@ pub fn guest_calls() -> Vec<u32> {
     let mut out: Vec<u32> = TABLE
         .iter()
         .flat_map(|r| [r.new_map, r.dispose_map, r.activate_bsp, r.deactivate_bsp])
-        .filter_map(Slot::guest)
+        .filter_map(Slot::address)
         .collect();
     out.extend([CONTROLFP, COPY_OPTIONS]);
     out.sort_unstable();
@@ -448,6 +485,12 @@ fn run(cx: Cx, mut walk: Walk, pop: u16) -> EntryFuture {
                     return Ok(Ret::new(0, pop));
                 }
                 Next::Call(call) => eax = cx.call(call.guest_call()).await?.eax,
+                Next::Native { row, .. } => {
+                    let Slot::Native { run, .. } = TABLE[row].slot(walk.column()) else {
+                        unreachable!("Walk names a native row only for a native slot")
+                    };
+                    run(cx.clone()).await;
+                }
                 Next::Rust { row } => {
                     logging::gap!((), "lifecycle: row {row} ({}) has a Rust slot and the driver entry has no store access: skipped", TABLE[row].name);
                 }
@@ -500,7 +543,8 @@ mod tests {
         loop {
             match w.advance(g, 0).unwrap() {
                 Next::Call(c) => calls.push(c),
-                Next::Rust { .. } => unreachable!("every slot is retail's"),
+                Next::Rust { .. } => unreachable!("no slot is a Rust slot over an Access"),
+                Next::Native { entry, .. } => calls.push(Call::to(entry)),
                 Next::Done => return calls,
             }
         }
@@ -530,7 +574,7 @@ mod tests {
         let mut g = guest();
         g.put_u16(BLOCK + G_BSP, 3);
         let calls = walk(Walk::deactivate_bsp(), &mut g);
-        let rows: Vec<u32> = TABLE.iter().rev().filter_map(|r| r.deactivate_bsp.guest()).collect();
+        let rows: Vec<u32> = TABLE.iter().rev().filter_map(|r| r.deactivate_bsp.address()).collect();
         assert_eq!(targets(&calls), rows);
         assert_eq!(rows.first(), Some(&0x21_0e10), "visibility first");
         assert_eq!(rows.last(), Some(&0xb_6c50), "objects last");
@@ -547,7 +591,7 @@ mod tests {
         }
         g.put_u32(BLOCK + G_CLEARED[0] + 4 * CLEARED_DWORDS, 0xbbbb_bbbb);
         let calls = walk(Walk::activate_bsp(), &mut g);
-        let rows: Vec<u32> = TABLE.iter().filter_map(|r| r.activate_bsp.guest()).collect();
+        let rows: Vec<u32> = TABLE.iter().filter_map(|r| r.activate_bsp.address()).collect();
         assert_eq!(targets(&calls), rows);
         assert_eq!(g.u16(BLOCK + G_BSP).unwrap(), 3);
         for table in G_CLEARED {
@@ -568,10 +612,14 @@ mod tests {
         assert_eq!(second, Next::Call(Call { target: COPY_OPTIONS, args: vec![0x1234] }));
         assert_eq!((g.u8(BLOCK).unwrap(), g.u8(BLOCK + 1).unwrap()), (1, 0));
         let mut rows = Vec::new();
-        while let Next::Call(c) = w.advance(&mut g, 0).unwrap() {
-            rows.push(c.target);
+        loop {
+            match w.advance(&mut g, 0).unwrap() {
+                Next::Call(c) => rows.push(c.target),
+                Next::Native { entry, .. } => rows.push(entry),
+                Next::Rust { .. } | Next::Done => break,
+            }
         }
-        let want: Vec<u32> = TABLE.iter().filter_map(|r| r.new_map.guest()).collect();
+        let want: Vec<u32> = TABLE.iter().filter_map(|r| r.new_map.address()).collect();
         assert_eq!(rows, want);
         assert_eq!((g.u8(BLOCK).unwrap(), g.u8(BLOCK + 1).unwrap()), (0, 1));
     }
@@ -585,7 +633,7 @@ mod tests {
         assert_eq!(g.u8(BLOCK + G_DISPOSING).unwrap(), 0, "cleared before the first row");
         assert_eq!(g.u8(BLOCK + G_LOADED).unwrap(), 1);
         let Next::Call(first) = first else { panic!("a call") };
-        let rows: Vec<u32> = TABLE.iter().rev().filter_map(|r| r.dispose_map.guest()).collect();
+        let rows: Vec<u32> = TABLE.iter().rev().filter_map(|r| r.dispose_map.address()).collect();
         assert_eq!(first.target, rows[0]);
         while w.advance(&mut g, 0).unwrap() != Next::Done {}
         assert_eq!(g.u8(BLOCK + G_LOADED).unwrap(), 0);
