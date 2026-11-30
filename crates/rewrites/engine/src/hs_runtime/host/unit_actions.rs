@@ -742,6 +742,7 @@ mod tests {
         let mut g = guest();
         record_prediction(&mut g, 0).unwrap();
         g.put_u8(SLOTS + 2, 0x40).put_u32(BODY + 4, 0x200);
-        record_prediction(&mut g, 0).unwrap();
+        let gap = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| record_prediction(&mut g, 0)));
+        assert!(gap.is_err(), "both bits set reach the named gap");
     }
 }
