@@ -19,15 +19,17 @@
 //! whose byte `+0x70` names a `0x18`-byte plane (`+0x68`; bit 7 set to use
 //! it): below is `dot(normal, position) - d < 0`.
 //!
-//! What is not here: the place record `0x178bc0` builds from the effect and
-//! the location (the caller gives each location's place), and the system's
-//! colour `0x175a80`, which the tag interface's vtable slots `+0x44` and
-//! `+0x48` decide (a named gap: the system keeps its colour).
+//! The place record `0x178bc0` is [`place_record`] (the caller builds each
+//! location's place with it), and the system's colour `0x175a80` is
+//! [`super::colour`], applied after the node copy when the walk is given the
+//! tag interface's answers ([`Walk::tint`]).
 
 use sim_world::Handle;
 
 use super::clock::{self, Lod, Tick};
+use super::colour::{self, Tint};
 use super::emitter::{Ctx, PlaceRecord};
+use super::place::compose;
 use super::records::NONE;
 use super::shape::Retail;
 use super::table::ParticleTable;
@@ -86,6 +88,52 @@ pub fn below_surface(r: &dyn Retail, world: u32, node: u16, point: [f32; 3]) -> 
     0.0 > subss(dot, f(0x10))
 }
 
+/// What `0x178bc0` reads of the effect datum: the object it rides on
+/// (`+0x48`) and that object's node matrices (`+0x116`, `0x34` bytes each),
+/// as scale, three axes and the point.
+#[derive(Clone, Copy, Debug)]
+pub struct Mounted<'a> {
+    /// The object word; [`NONE`] for none.
+    pub object: u32,
+    /// The object's node table.
+    pub nodes: &'a [PlaceRecord],
+}
+
+fn words(p: &PlaceRecord) -> [f32; 13] {
+    let m = p.matrix;
+    [p.scale, m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7], m[8], p.position[0], p.position[1], p.position[2]]
+}
+
+fn record(w: [f32; 13]) -> PlaceRecord {
+    PlaceRecord { scale: w[0], matrix: [w[1], w[2], w[3], w[4], w[5], w[6], w[7], w[8], w[9]], position: [w[10], w[11], w[12]] }
+}
+
+/// `0x178bc0(esi = effect, ebx = location)`: the place a location emits
+/// from. A location with no node (`0xffff`), or an effect with no object,
+/// keeps its own `local` place (the record at `+8`). Else the location's
+/// node matrix of the object (`0x17af30`, which is `0x17aec0`'s table copy
+/// at `node & 0x7fff`) takes the location's place after it (`0x142a60`).
+///
+/// A flagged node of an effect with a view-model (`+0x58`) reads the local
+/// player's hand matrices (`0x1664a5`, `0x1664da`), and the visible-cluster
+/// shift `0x3eb20` / `0x3ebd0` moves the result into the view: both are the
+/// live game's views, which playback has not, so they are logged gaps and
+/// the object's own node and the unshifted place are taken.
+pub fn place_record(node: u16, local: &PlaceRecord, on: &Mounted<'_>) -> PlaceRecord {
+    if node == 0xffff || on.object == NONE {
+        return *local;
+    }
+    let index = usize::from(node & 0x7fff);
+    let Some(base) = on.nodes.get(index) else {
+        return logging::gap!(*local, "effect place record: node {index} is past the object's {} node matrices (0x178bc0)", on.nodes.len());
+    };
+    if node & 0x8000 != 0 {
+        logging::gap!((), "effect place record: a flagged node reads the view-model's hand matrices (0x1664a5, 0x1664da), which playback has not; the object's node matrix is taken (0x178bc0)");
+    }
+    logging::gap!((), "effect place record: the view's cluster shift (0x3eb20, 0x3ebd0) is not applied (0x178bc0)");
+    record(compose(&words(base), &words(local)))
+}
+
 /// `0x175180`: the system and each of its descendants take the effect's two
 /// node words (`+0x1c`, `+0x20`).
 pub fn copy_node(table: &mut ParticleTable, system: Handle, words: [u32; 2]) {
@@ -115,6 +163,10 @@ pub struct Walk<'a> {
     pub node: Option<[u32; 2]>,
     /// The effect locations of the entry's slot, in chain order.
     pub locations: &'a [EffectLoc],
+    /// The particle tag interface's two answers and the effect's colours
+    /// (`0x175a80`); `None` when the caller has none, which keeps the
+    /// system's colour.
+    pub tint: Option<Tint>,
 }
 
 /// `0x178c80`: one system's tick over the effect's locations. Returns the
@@ -123,6 +175,11 @@ pub fn run(c: &mut Ctx<'_>, w: &Walk<'_>, lod: &Lod) -> usize {
     let r = c.r;
     if let Some(words) = w.node {
         copy_node(c.table, w.system, words);
+    }
+    if let Some(colour) = w.tint.as_ref().and_then(|t| colour::system_colour(r, t)) {
+        if let Some(s) = c.table.systems.get_mut(w.system) {
+            s.set_colour(colour);
+        }
     }
     let mode = r.half(w.entry.wrapping_add(0x12)) as i16;
     let surface = r.half(w.entry.wrapping_add(0xe)) as i16;

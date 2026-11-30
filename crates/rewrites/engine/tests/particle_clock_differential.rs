@@ -23,6 +23,13 @@
 //!   surface test and loop (`0x178c80`) are the typed code's over those
 //!   leaves and `clock::system_tick`.
 //!
+//! - the system colour (`colour::system_colour`) against `0x175a80` with
+//!   its unpack and pack, the place record (`walk::place_record`) against
+//!   `0x178bc0` with `0x3eb20` answering no (the view's shift is a logged
+//!   gap), and the event start (`stepper::event_duration`, `begin_system`)
+//!   against `0x1782a0` with `0x17add0`: the duration from the effect's
+//!   stream, the effect's event words and each system's flags, age and rate.
+//!
 //! The emitter step `0x247470` inside `0x248970` and `0x175270` itself are
 //! not run here: the step has its own differential
 //! (`particle_emitter_differential.rs`) and the tick's own words are the
@@ -680,4 +687,295 @@ fn location_filter(image: &FlatMemory, mut l: Lifted<'_>) {
         }
     }
     eprintln!("location filter: all equal; {seen:#?}");
+}
+
+// ---------------------------------------------------------------------------
+// The system colour `0x175a80`, the place record `0x178bc0` and the event
+// start `0x1782a0` with `0x17add0` (`particle::colour`, `walk::place_record`,
+// `stepper::event_duration` and `begin_system`) against the lifted
+// originals.
+// ---------------------------------------------------------------------------
+
+const SYSTEM_COLOUR: u32 = 0x0017_5a80;
+const PLACE_RECORD: u32 = 0x0017_8bc0;
+const CLUSTER_VISIBLE: u32 = 0x0003_eb20;
+const EVENT_START: u32 = 0x0017_82a0;
+const OBJECT_POOL: u32 = 0x004e_0300;
+const TAG_TABLE_PTR: u32 = 0x004e_3b44;
+
+const EV_TAGS: u32 = 0x0320_0000;
+const EV_TAG_DATA: u32 = 0x0320_0100;
+const EV_EVENTS: u32 = 0x0320_0200;
+const EV_STREAMS: u32 = 0x0320_0400;
+const PR_EFFECT: u32 = 0x0320_0500;
+const PR_LOCATION: u32 = 0x0320_0a00;
+const PR_OUT: u32 = 0x0320_0b00;
+const PR_BODY: u32 = 0x0320_1000;
+
+#[test]
+fn the_system_colour_matches_the_lifted_original() {
+    if !with_image(system_colour) {
+        eprintln!("SKIPPED the_system_colour_matches_the_lifted_original: no XBE (set H2_XBE)");
+    }
+}
+
+fn system_colour(image: &FlatMemory, mut l: Lifted<'_>) {
+    use sim_effects::particle::colour::{self, Tint};
+    l.lift(SYSTEM_COLOUR);
+    let mut seen: BTreeMap<String, u32> = BTreeMap::new();
+    for seed in seeds() {
+        for n in 0..512u32 {
+            let mut r = Rng(seed.wrapping_mul(0x2545_f491_4f6c_dd1d) ^ u64::from(n));
+            let at = format!("seed {seed} case {n}");
+            let mut mem = image.clone();
+            let before = r.u32();
+            put(&mut mem, SYSTEM_REC + 0x50, before);
+            // Colours with every byte value reachable, the top byte included.
+            let (a, b) = (r.u32(), r.u32());
+            let (slot44, slot48) = (r.chance(2), r.chance(2));
+            let by_effect = u32::from(slot44) * (1 + r.below(255));
+            let modulate = u32::from(slot48) * (1 + r.below(255));
+
+            let esp = STACK_TOP - 0x400;
+            put(&mut mem, esp, HARNESS_EXIT);
+            put(&mut mem, esp + 4, (r.u32() & 0xffff_ff00) | by_effect);
+            let mut c = cpu(&mut r, SYSTEM_COLOUR, esp);
+            c.gpr[0] = (r.u32() & 0xffff_ff00) | modulate;
+            c.gpr[1] = a;
+            c.gpr[6] = SYSTEM_REC;
+            c.gpr[7] = b;
+            l.run(&mut c, &mut mem, &[HARNESS_EXIT]).unwrap_or_else(|e| panic!("{at}: the original stopped at {e}"));
+            assert_eq!(c.gpr[4], esp + 4 + 4, "{at}: ret 4");
+
+            let tint = Tint { by_effect: slot44, modulate: slot48, colours: [a, b] };
+            let typed = colour::system_colour(&Image_(&mem), &tint).unwrap_or(before);
+            assert_eq!(word(&mem, SYSTEM_REC + 0x50), typed, "{at}: the colour ({tint:x?}, was {before:#x})");
+            *seen.entry(format!("by_effect {slot44} modulate {slot48}")).or_default() += 1;
+        }
+    }
+    eprintln!("system colour: all equal; {seen:#?}");
+}
+
+#[test]
+fn the_place_record_matches_the_lifted_original() {
+    if !with_image(place_record) {
+        eprintln!("SKIPPED the_place_record_matches_the_lifted_original: no XBE (set H2_XBE)");
+    }
+}
+
+fn place_record(image: &FlatMemory, mut l: Lifted<'_>) {
+    use sim_effects::particle::emitter::PlaceRecord;
+    use sim_effects::particle::walk::{self, Mounted};
+    l.lift(PLACE_RECORD);
+    let mut seen: BTreeMap<String, u32> = BTreeMap::new();
+    let to_place = |w: &[u32; 13]| {
+        let f = |i: usize| f32::from_bits(w[i]);
+        PlaceRecord { scale: f(0), matrix: [f(1), f(2), f(3), f(4), f(5), f(6), f(7), f(8), f(9)], position: [f(10), f(11), f(12)] }
+    };
+    let to_words = |p: &PlaceRecord| -> [u32; 13] {
+        let m = p.matrix.map(f32::to_bits);
+        [p.scale.to_bits(), m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7], m[8], p.position[0].to_bits(), p.position[1].to_bits(), p.position[2].to_bits()]
+    };
+    for seed in seeds() {
+        for n in 0..256u32 {
+            let mut r = Rng(seed.wrapping_mul(0x2545_f491_4f6c_dd1d) ^ u64::from(n));
+            let at = format!("seed {seed} case {n}");
+            let mut mem = image.clone();
+
+            // The object pool: slot 3 holds one body, its node table at +0x200.
+            let header = ARRAYS + 0x8_0000;
+            array(&mut mem, OBJECT_POOL, header, 8, 12);
+            put(&mut mem, header + 0x100 + 3 * 12 + 8, PR_BODY);
+            let count = 1 + r.below(6);
+            put16(&mut mem, PR_BODY + 0x116, 0x200);
+            let mut nodes = Vec::new();
+            for i in 0..count {
+                let w: [u32; 13] = std::array::from_fn(|_| r.signed(8).to_bits());
+                for (k, v) in w.iter().enumerate() {
+                    put(&mut mem, PR_BODY + 0x200 + i * 0x34 + 4 * k as u32, *v);
+                }
+                nodes.push(to_place(&w));
+            }
+
+            // The effect: its object (or none), no view-model (+0x58 is -1).
+            let object = if r.chance(5) { NONE } else { 0x0001_0003 };
+            for o in (0..0x190).step_by(4) {
+                put(&mut mem, PR_EFFECT + o, r.u32());
+            }
+            put(&mut mem, PR_EFFECT + 0x48, object);
+            put(&mut mem, PR_EFFECT + 0x58, NONE);
+
+            // The location: a node (none, flagged or plain, in range) and its own place.
+            let node = match r.below(4) {
+                0 => 0xffff,
+                1 => 0x8000 | r.below(count) as u16,
+                _ => r.below(count) as u16,
+            };
+            put16(&mut mem, PR_LOCATION + 2, node);
+            let local: [u32; 13] = std::array::from_fn(|_| r.signed(8).to_bits());
+            for (k, v) in local.iter().enumerate() {
+                put(&mut mem, PR_LOCATION + 8 + 4 * k as u32, *v);
+            }
+
+            let typed = walk::place_record(node, &to_place(&local), &Mounted { object, nodes: &nodes });
+
+            // 0x3eb20 (the view's cluster test) answers no: nothing is shifted.
+            let esp = STACK_TOP - 0x400;
+            put(&mut mem, esp, HARNESS_EXIT);
+            put(&mut mem, esp + 4, r.u32());
+            let mut c = cpu(&mut r, PLACE_RECORD, esp);
+            c.gpr[3] = PR_LOCATION;
+            c.gpr[6] = PR_EFFECT;
+            c.gpr[7] = PR_OUT;
+            loop {
+                let stopped = l.run(&mut c, &mut mem, &[HARNESS_EXIT, CLUSTER_VISIBLE]).unwrap_or_else(|e| panic!("{at}: the original stopped at {e}"));
+                if stopped == HARNESS_EXIT {
+                    break;
+                }
+                c.gpr[0] &= !0xff;
+                c.eip = word(&mem, c.gpr[4]);
+                c.gpr[4] += 4;
+            }
+            assert_eq!(c.gpr[4], esp + 4 + 4, "{at}: ret 4");
+            let out: [u32; 13] = std::array::from_fn(|k| word(&mem, c.gpr[0] + 4 * k as u32));
+            assert_eq!(out, to_words(&typed), "{at}: the place (node {node:#x}, object {object:#x})");
+            let kind = if node == 0xffff || object == NONE {
+                "own place"
+            } else if node & 0x8000 != 0 {
+                "flagged node"
+            } else {
+                "node"
+            };
+            *seen.entry(kind.into()).or_default() += 1;
+        }
+    }
+    eprintln!("place record: all equal; {seen:#?}");
+}
+
+#[test]
+fn the_event_start_matches_the_lifted_original() {
+    if !with_image(event_start) {
+        eprintln!("SKIPPED the_event_start_matches_the_lifted_original: no XBE (set H2_XBE)");
+    }
+}
+
+fn event_start(image: &FlatMemory, mut l: Lifted<'_>) {
+    use sim_effects::particle::stepper::{EventSpan, begin_system, event_duration};
+    l.lift(EVENT_START);
+    let mut seen: BTreeMap<String, u32> = BTreeMap::new();
+    for seed in seeds() {
+        for n in 0..256u32 {
+            let mut r = Rng(seed.wrapping_mul(0x2545_f491_4f6c_dd1d) ^ u64::from(n));
+            let at = format!("seed {seed} case {n}");
+            let mut mem = image.clone();
+
+            // The tag table: tag 1's data has `+0x14` events at `+0x18`; bit 2 of
+            // its first word picks the stream word.
+            put(&mut mem, TAG_TABLE_PTR, EV_TAGS);
+            put(&mut mem, EV_TAGS + 16 + 8, EV_TAG_DATA);
+            let second = r.chance(2);
+            put(&mut mem, EV_TAG_DATA, (r.u32() & !4) | if second { 0 } else { 4 });
+            let events = 1 + r.below(3);
+            put(&mut mem, EV_TAG_DATA + 0x14, events);
+            put(&mut mem, EV_TAG_DATA + 0x18, EV_EVENTS);
+            let mut spans = Vec::new();
+            for e in 0..events {
+                let lo = r.up_to(6);
+                let hi = if r.chance(3) { lo } else { lo + r.up_to(6) };
+                put(&mut mem, EV_EVENTS + e * 0x38 + 8, lo.to_bits());
+                put(&mut mem, EV_EVENTS + e * 0x38 + 0xc, hi.to_bits());
+                spans.push(EventSpan { lo, hi });
+            }
+            put(&mut mem, STREAM_PTR, EV_STREAMS);
+            let streams = [r.u32(), r.u32()];
+            put(&mut mem, EV_STREAMS, streams[0]);
+            put(&mut mem, EV_STREAMS + 4, streams[1]);
+
+            // The event asked for, and the one the effect had ended.
+            let di: i32 = if r.chance(8) { events as i32 + r.below(3) as i32 } else if r.chance(8) { -1 } else { r.below(events) as i32 };
+            let valid = di >= 0 && (di as u32) < events;
+            let ended = r.below(events) as i32;
+
+            // Up to four systems of one effect, linked by `+0x38`, each of an event `+0x14`.
+            let mut table = ParticleTable::with_capacity(4, 4, 4);
+            let mut handles = Vec::new();
+            let count = 1 + r.below(4) as usize;
+            for _ in 0..count {
+                let mut sys = System::default();
+                for o in (0..0x54).step_by(4) {
+                    sys.set_word(o, r.u32());
+                }
+                let of = match r.below(3) {
+                    0 => di,
+                    1 => ended,
+                    _ => r.below(5) as i32,
+                };
+                sys.set_word(0x14, of as u32);
+                sys.set_word(0x38, NONE);
+                handles.push(table.systems.alloc(sys).unwrap());
+            }
+            for w in handles.windows(2) {
+                table.systems.get_mut(w[0]).unwrap().set_word(0x38, w[1].raw());
+            }
+            array(&mut mem, SYSTEMS, ARRAYS, 4, 0x54);
+            table.scatter(&mut RamMut(&mut mem)).unwrap();
+
+            // The effect pool: slot 0, salt 1; its tag is tag 1 (the low half).
+            let header = ARRAYS + 0x4_0000;
+            array(&mut mem, EFFECT_POOL, header, 2, 0x190);
+            put(&mut mem, header + 0x38, 2);
+            let datum = header + 0x100;
+            for o in (0..0x190).step_by(4) {
+                put(&mut mem, datum + o, r.u32());
+            }
+            put16(&mut mem, datum, 1);
+            put(&mut mem, datum + 4, 0x0001_0001);
+            put16(&mut mem, datum + 0x5e, ended as u16);
+            put(&mut mem, datum + 0xfc, handles[0].raw());
+
+            // The typed side, from the same bytes.
+            let mut t_table = ParticleTable::import(&RamRef(&mem)).unwrap();
+            let mut t_stream = streams[usize::from(second)];
+            let mut t_effect = bytes(&mem, datum, 0x190);
+            if valid {
+                let span = spans[di as usize];
+                t_effect[2] &= 0xfe;
+                t_effect[0x5c..0x5e].copy_from_slice(&(di as i16).to_le_bytes());
+                t_effect[0x60..0x64].copy_from_slice(&0.0f32.to_bits().to_le_bytes());
+                let duration = event_duration(&Image_(&mem), span, &mut t_stream);
+                t_effect[0x64..0x68].copy_from_slice(&duration.to_bits().to_le_bytes());
+                for &h in &handles {
+                    let s = t_table.systems.get_mut(h).unwrap();
+                    let of = s.word(0x14) as i32;
+                    if of == i32::from(di as i16) {
+                        begin_system(s, duration);
+                    } else if of == i32::from(ended as i16) {
+                        s.set_flags(s.flags() & !1);
+                    }
+                }
+            }
+
+            // 0x1782a0(edx = the effect's handle, di = the event).
+            let esp = STACK_TOP - 0x400;
+            put(&mut mem, esp, HARNESS_EXIT);
+            let mut c = cpu(&mut r, EVENT_START, esp);
+            c.gpr[2] = 0x0001_0000;
+            c.gpr[7] = (r.u32() & 0xffff_0000) | u32::from(di as i16 as u16);
+            l.run(&mut c, &mut mem, &[HARNESS_EXIT]).unwrap_or_else(|e| panic!("{at}: the original stopped at {e}"));
+            assert_eq!(c.gpr[4], esp + 4, "{at}: ret");
+            assert_eq!(bytes(&mem, datum, 0x190), t_effect, "{at}: the effect (event {di})");
+            let guest = ParticleTable::import(&RamRef(&mem)).unwrap_or_else(|e| panic!("{at}: the guest's arrays: {e:?}"));
+            assert_eq!(guest.systems.encode(), t_table.systems.encode(), "{at}: the systems");
+            assert_eq!(word(&mem, EV_STREAMS + 4 * u32::from(second)), t_stream, "{at}: the stream");
+            let kind = if !valid {
+                "no event"
+            } else if spans[di as usize].lo == spans[di as usize].hi {
+                "fixed"
+            } else {
+                "drawn"
+            };
+            *seen.entry(kind.into()).or_default() += 1;
+        }
+    }
+    eprintln!("event start: all equal; {seen:#?}");
 }
