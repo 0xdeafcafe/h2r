@@ -293,7 +293,7 @@ Display's rows:
 | HUD Position | Pinned (default), Centred (drawn as `Centered`) | `[graphics] hud_position` (`"pinned"`, `"centered"`) | live | `H2_HUD_POSITION` |
 | LOD Distance | Retail, 0.5x, 1x, 1.5x, 2x, 3x, 4x, Highest (default) | `[graphics] lod_distance` (number, `"retail"` or `"highest"`) | next view | `H2_LOD_DISTANCE` |
 
-A on Resolution, HUD Position or LOD Distance opens a select dialog. A confirms the
+A on any Display row opens a select dialog, as a Graphics row with three or more values does; no row steps with arrows. A confirms the
 highlighted option and saves it to `<data>/settings.toml`. B cancels. Native
 follows the physical viewport on each frame, including the backing pixels
 on Retina. Choosing a numbered size fixes the render target at that size.

@@ -41,7 +41,7 @@ use settings::Store;
 use crate::layout_glue::Gm;
 use crate::list_class::{ListClass, ListLayout, Panel, PictureSpec, TextBlock};
 use crate::setting_defs::{
-    AIM_ASSIST, FOV, HUD_POSITION, LOD_DISTANCE, PAD_LIGHTBAR, PAD_SPEAKER, RESOLUTION,
+    AIM_ASSIST, FOV, FPS, HUD_POSITION, LOD_DISTANCE, PAD_LIGHTBAR, PAD_SPEAKER, RESOLUTION,
     STEAM_LEFT_PAD, STEAM_SENSITIVITY, STEAM_SPEAKER, SUPERBOUNCE_FALL_ASSIST, TOUCH_ACCEL, TOUCH_AUTO_FIRE, TOUCH_CROUCH,
     TOUCH_GYRO, TOUCH_LOOK,
 };
@@ -369,7 +369,7 @@ pub fn model_with_native_target(
     let mut graphics = Screen::new(GRAPHICS_SCREEN).title(GRAPHICS_NAME);
     if on.video_screen {
         // A row offers the values whose stage is built; one with more
-        // than two opens a picker, as Display's do.
+        // than two opens a select dialog, as every Display row does.
         for row in crate::graphics_options::page()? {
             let key = row.def.key;
             graphics = graphics.row(Row::setting(key)).offer(key, row.offered);
@@ -381,6 +381,8 @@ pub fn model_with_native_target(
         display = display
             .rows_from_menu(&store.defs(), SCREEN)
             .with_picker(RESOLUTION.key)
+            .with_picker(FPS.key)
+            .with_picker(FOV.key)
             .with_picker(HUD_POSITION.key)
             .with_picker(LOD_DISTANCE.key)
             .describe(&DISPLAY_HELP);
@@ -1090,25 +1092,29 @@ mod tests {
             store.on_change(key, move |v| told.lock().unwrap().push((key, *v)));
         }
         let m = model(Arc::clone(&store), Switches::ALL).unwrap();
-        assert_eq!(
-            press(&m, DISPLAY_LIST, 1),
-            Chosen::Stepped("graphics.fps: 60".into())
-        );
+        use crate::ui_kit::picker;
+        // Frame Rate and Field of View open select dialogs, as Resolution
+        // does; only choosing a value changes the setting.
+        assert_eq!(press(&m, DISPLAY_LIST, 1), Chosen::Open(picker::NAME));
+        let pick = picker::current().unwrap();
+        assert_eq!(pick.values, ["30", "60", "120", "Uncapped"]);
+        assert_eq!(pick.current, 0);
+        assert_eq!(fps.get(), 30, "opening leaves it alone");
+        (pick.set)(1);
         assert_eq!(drawn(&m, DISPLAY_LIST, 1), s("Frame Rate", "60"));
         assert_eq!(fps.get(), 60, "applies at once");
-        press(&m, DISPLAY_LIST, 1);
-        press(&m, DISPLAY_LIST, 1);
+        (pick.set)(2);
+        (pick.set)(3);
         assert_eq!(drawn(&m, DISPLAY_LIST, 1), s("Frame Rate", "Uncapped"));
         assert_eq!(fps.get(), 0);
-        press(&m, DISPLAY_LIST, 1);
+        (pick.set)(0);
         assert_eq!(drawn(&m, DISPLAY_LIST, 1), s("Frame Rate", "30"));
-        assert_eq!(
-            press(&m, DISPLAY_LIST, 2),
-            Chosen::Stepped("graphics.fov: 75".into())
-        );
+        assert_eq!(press(&m, DISPLAY_LIST, 2), Chosen::Open(picker::NAME));
+        let pick = picker::current().unwrap();
+        assert_eq!(pick.values.len(), 11);
+        (pick.set)(1);
         assert_eq!(drawn(&m, DISPLAY_LIST, 2), s("Field of View", "75"));
         assert_eq!(fov.get(), 75, "applies at once");
-        use crate::ui_kit::picker;
         assert_eq!(press(&m, DISPLAY_LIST, 0), Chosen::Open(picker::NAME));
         let pick = picker::current().unwrap();
         assert_eq!(pick.values, ["Native (640x480)", "640x480"]);
