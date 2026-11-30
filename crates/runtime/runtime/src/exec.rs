@@ -509,6 +509,18 @@ impl ExecCtx {
         }
         self.continuations.take(pc)
     }
+    /// [`Self::take_continuation`] with the maker's name and the guest call
+    /// it waited on, for the gap report (ffi/unmapped.rs).
+    #[inline]
+    pub(crate) fn take_continuation_named(
+        &mut self,
+        pc: u32,
+    ) -> Option<(Continuation, &'static str, u32)> {
+        if !crate::continuation::is_token_address(pc) {
+            return None;
+        }
+        self.continuations.take_named(pc)
+    }
 
     /// The guest call chain as the runner has recorded it, innermost first,
     /// with frame 0 at `pc`. Right after a run stops this is the chain at the

@@ -83,13 +83,18 @@ from data on the user's own disc (`boot::skulls_model`, feature
 - **How it joins the page**: at each row text the list class notes the
   screen's picture widget, its block and the focused row's look
   (`Rows::model_picture`, `skulls_model::note`); the screen's destructor
-  forgets it. The native UI walk asks its host at each sorted widget
-  whether it draws the widget itself (`native_hud::Host::replace_widget`,
-  [native-post-hud.md](../../rewrites/native-render/post/native-post-hud.md)). For the noted
-  widget with the same block and a loaded model, the host queues the
-  picture's pass at that point in the walk (`Device::external_pass_now`)
-  and the game's bitmap draw is skipped. Any other widget, or no model,
-  draws as the game does.
+  forgets it. The widget is the host's (`native_hud::Host::ui_custom_widget`,
+  `skulls_model::gpu::custom_widget`) only when the feature is on, it is
+  the noted widget with the same block, and the model has loaded. Then the
+  native UI walk's claim leaves it out of its runs, and at its sorted call
+  the host queues the picture's pass (`Host::replace_widget`,
+  [native-post-hud.md](../../rewrites/native-render/post/native-post-hud.md),
+  `Device::external_pass_now`); the game's bitmap draw is skipped. Any
+  other widget, or the picture before the model loads, is an ordinary
+  bitmap widget the overlay draws natively. No path reaches the game's
+  bitmap draw (`0x002b0540` → `0x00235e5e` → `0x0023675a` → the D3D
+  screen quad `0x00052040`): a custom widget the host does not draw is a
+  gap (`render_bridge::native_hud::ui`, `replaced`) and draws nothing.
 
 **Glyphs.** Our own line art, one per skull, a simple sign for the
 effect; none copies a Halo game's skull symbols. They are vector data in

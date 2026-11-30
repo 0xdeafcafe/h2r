@@ -152,6 +152,11 @@ impl Continuations {
     }
 
     pub(crate) fn take(&mut self, token: u32) -> Option<Continuation> {
+        self.take_named(token).map(|(c, _, _)| c)
+    }
+
+    /// [`Self::take`], with the maker's name and the guest call target.
+    pub(crate) fn take_named(&mut self, token: u32) -> Option<(Continuation, &'static str, u32)> {
         if !is_token_address(token) {
             return None;
         }
@@ -166,7 +171,7 @@ impl Continuations {
         if generation < MAX_GENERATION {
             self.reusable.push_back(index);
         }
-        Some(continuation)
+        Some((continuation, slot.origin, slot.target))
     }
 
     /// Every live continuation, in slot order.

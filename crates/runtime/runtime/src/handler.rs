@@ -12,7 +12,8 @@ impl OriginalHandler {
 
 pub(crate) enum Invocation {
     Handler(Handler),
-    Continuation(Continuation),
+    /// The closure and what it stands for (maker name, guest call target).
+    Continuation(Continuation, &'static str, u32),
 }
 pub(crate) fn execute(
     invocation: Invocation,
@@ -56,11 +57,11 @@ pub(crate) fn execute_dispatched<const DIAG: bool>(
                 ctx.spend_accesses(crate::preempt::HLE_COST);
             }
             // An unmapped access in the body carries on (ffi/unmapped.rs).
-            let _scope = crate::ffi::unmapped::RustScope::enter(selector);
+            let _scope = crate::ffi::unmapped::RustScope::enter(selector, None);
             f(cpu, ctx, selector)
         }
-        Invocation::Continuation(f) => {
-            let _scope = crate::ffi::unmapped::RustScope::enter(cpu.eip);
+        Invocation::Continuation(f, origin, target) => {
+            let _scope = crate::ffi::unmapped::RustScope::enter(cpu.eip, Some((origin, target)));
             f(cpu, ctx)
         }
     };

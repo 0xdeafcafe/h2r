@@ -211,6 +211,96 @@ impl FilmGather {
     }
 }
 
+/// What a phantom's gathers gave its unit (`bots.stats` `gather`,
+/// docs/extensions/agent/agent-api-sim.md, "Bot combat"): the latest
+/// outcome and the pad behind it, and a count of each outcome. A bot that
+/// stands still names its link here: no gather at all (`tick` stays put
+/// while the game runs), a seat the gather cannot find, a pad held neutral,
+/// or a build that gave nothing.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize)]
+pub struct GatherView {
+    /// The game tick of the latest gather for this phantom's slot.
+    pub tick: Option<u32>,
+    /// What it gave ([`Outcome::name`]).
+    pub outcome: Option<&'static str>,
+    /// Why the pad it built from was neutral ([`Neutral::name`]); `None`
+    /// for the brain's own pad.
+    pub neutral: Option<&'static str>,
+    /// The latest tick whose built action the slot took.
+    pub built_tick: Option<u32>,
+    /// Gathers by outcome since the phantom was added.
+    pub counts: std::collections::BTreeMap<&'static str, u64>,
+}
+
+/// One gather's outcome for a phantom's slot.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Outcome {
+    /// An action built from the pad, accepted by retail's check `0x14d0a0`.
+    Built,
+    /// The previous tick's action, repeated over one missed build.
+    Replayed,
+    /// The round takes no input (not playing, ending, or
+    /// `player_enable_input` off): the input stream is dropped.
+    RoundClosed,
+    /// The slot's player is not listed or is not this phantom's machine.
+    NoPlayer,
+    /// The player has no unit, or the unit's object is gone (dead or
+    /// waiting to spawn).
+    NoUnit,
+    /// The action build gave nothing (the `phantoms` log says why).
+    NoAction,
+    /// The built action failed retail's check `0x14d0a0`.
+    Rejected,
+}
+
+impl Outcome {
+    pub fn name(self) -> &'static str {
+        match self {
+            Outcome::Built => "built",
+            Outcome::Replayed => "replayed",
+            Outcome::RoundClosed => "round_closed",
+            Outcome::NoPlayer => "no_player",
+            Outcome::NoUnit => "no_unit",
+            Outcome::NoAction => "no_action",
+            Outcome::Rejected => "rejected",
+        }
+    }
+}
+
+/// Why a gather built from a neutral pad in place of the brain's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Neutral {
+    /// The thinker is retiring a think from the previous game.
+    Retiring,
+    /// The match's opening fade (the host's black overlay, or retail's
+    /// opening clock on a host with no local user).
+    MatchFade,
+    /// The phantom's own spawn fade (player `+0x194`).
+    SpawnFade,
+}
+
+impl Neutral {
+    pub fn name(self) -> &'static str {
+        match self {
+            Neutral::Retiring => "retiring",
+            Neutral::MatchFade => "match_fade",
+            Neutral::SpawnFade => "spawn_fade",
+        }
+    }
+}
+
+impl GatherView {
+    pub(super) fn note(&mut self, tick: u32, outcome: Outcome, neutral: Option<Neutral>) {
+        self.tick = Some(tick);
+        self.outcome = Some(outcome.name());
+        self.neutral = neutral.map(Neutral::name);
+        if outcome == Outcome::Built {
+            self.built_tick = Some(tick);
+        }
+        *self.counts.entry(outcome.name()).or_default() += 1;
+    }
+}
+
 /// The arrived XInput report and the identity for one retail action build.
 #[derive(Clone, Copy)]
 pub struct SeatInput {
@@ -336,27 +426,37 @@ impl Phantoms {
             let Some(tick) = guest::game_tick(m) else {
                 return Ok(None);
             };
-            let Some(seat) = seat_at(m, slot)? else {
-                return Ok(None);
-            };
+            let mut slot_mac = [0; 6];
+            m.read(slot + SLOT_MAC, &mut slot_mac)?;
+            let seat = seat_why(m, slot)?;
             let mut books = self.lock();
             let books = &mut *books;
             let Some(session) = books.hosted_game else {
                 return Ok(None);
             };
-            // Only a joined phantom with a live slot and unit reaches its pad source.
+            // The slot's phantom, by the slot's machine id (a seat that
+            // reads has the same id).
             let Some(i) = books
                 .list
                 .iter()
-                .position(|p| p.made && p.info.machine == seat.mac)
+                .position(|p| p.made && p.info.machine == slot_mac)
             else {
                 return Ok(None);
+            };
+            // Only a live slot and unit reaches its pad source.
+            let seat = match seat {
+                Ok(seat) => seat,
+                Err(why) => {
+                    books.list[i].gather.note(tick, why, None);
+                    return Ok(None);
+                }
             };
             let unit = seat.unit;
             if !guest::round::playing(m).unwrap_or(false) {
                 // Drop queued input and any repeat of this seat's previous
                 // action while retail holds the round closed.
                 books.list[i].invalidate_input();
+                books.list[i].gather.note(tick, Outcome::RoundClosed, None);
                 return Ok(None);
             }
             let mut state = books.list[i].buttons;
@@ -381,7 +481,16 @@ impl Phantoms {
             };
             books.opening_fade = Some((tick, match_fading));
             let retiring = !books.thinker.ready_for_game();
-            let gated = retiring || match_fading || guest::phantom_spawn_fading(m, player_addr, rate)?;
+            let neutral = if retiring {
+                Some(Neutral::Retiring)
+            } else if match_fading {
+                Some(Neutral::MatchFade)
+            } else if guest::phantom_spawn_fading(m, player_addr, rate)? {
+                Some(Neutral::SpawnFade)
+            } else {
+                None
+            };
+            let gated = neutral.is_some();
             let mode = books.thinker.mode();
             let pad = if retiring {
                 HostPadState::default()
@@ -419,12 +528,13 @@ impl Phantoms {
                     gamepad: pad.to_gamepad(&Default::default(), false),
                 },
             };
-            Ok(Some((books.list[i].info.handle, state, Some((sample, gated)))))
+            Ok(Some((books.list[i].info.handle, state, Some((sample, neutral)))))
         })?;
         let Some((handle, mut state, sample)) = input else {
             return Ok(Ret::new(0, 8));
         };
-        if let Some((sample, gated)) = sample {
+        if let Some((sample, neutral)) = sample {
+            let gated = neutral.is_some();
             let (tick, unit) = (sample.tick, sample.unit);
             let candidate = if let Some(bytes) = build(sample).await {
                 // The builder's guest writes are discarded, so its control
@@ -447,7 +557,9 @@ impl Phantoms {
                 None
             };
             state.publication = Publication::Missing;
+            let mut outcome = Outcome::NoAction;
             if let Some((bytes, publication)) = candidate {
+                outcome = Outcome::Rejected;
                 cx.write(|m| m.write(out, &bytes))?;
                 if cx.call(GuestCall::new(0x14d0a0).ecx(out)).await?.eax as u8 != 0 {
                     cx.write(|m| -> Result<(), MemFault> {
@@ -462,6 +574,10 @@ impl Phantoms {
                             Some((sample.player.index() as u8, sample.pad.gamepad));
                     }
                     state.publication = publication;
+                    outcome = match publication {
+                        Publication::Replayed => Outcome::Replayed,
+                        _ => Outcome::Built,
+                    };
                 }
             }
             state.sample = Some((unit, tick));
@@ -472,6 +588,7 @@ impl Phantoms {
                 .find(|p| p.info.handle == handle)
             {
                 p.buttons = state;
+                p.gather.note(tick, outcome, neutral);
             }
             if state.publication == Publication::Missing {
                 return Ok(Ret::new(0, 8));
@@ -520,29 +637,35 @@ fn release_facing(m: &mut dyn GuestMemory, unit: DatumHandle) -> Result<bool, Me
 }
 
 fn seat_at(m: &dyn GuestMemory, slot: u32) -> Result<Option<SlotSeat>, MemFault> {
+    Ok(seat_why(m, slot)?.ok())
+}
+
+/// [`seat_at`], with why a slot has no seat: [`Outcome::NoPlayer`] or
+/// [`Outcome::NoUnit`].
+fn seat_why(m: &dyn GuestMemory, slot: u32) -> Result<Result<SlotSeat, Outcome>, MemFault> {
     let index = m.u32(slot)?;
     if index >= session::MAX {
-        return Ok(None);
+        return Ok(Err(Outcome::NoPlayer));
     }
     let Some(players) = players::array(m)? else {
-        return Ok(None);
+        return Ok(Err(Outcome::NoPlayer));
     };
     let Some(player) = players.get_absolute(m, index as i32)? else {
-        return Ok(None);
+        return Ok(Err(Outcome::NoPlayer));
     };
     let mac = player.machine(m)?;
     let mut slot_mac = [0; 6];
     m.read(slot + SLOT_MAC, &mut slot_mac)?;
     if slot_mac != mac || !player.listed(m)? {
-        return Ok(None);
+        return Ok(Err(Outcome::NoPlayer));
     }
     let Some(unit) = player.unit(m)? else {
-        return Ok(None);
+        return Ok(Err(Outcome::NoUnit));
     };
     let Some(_) = objects::get(m, unit)? else {
-        return Ok(None);
+        return Ok(Err(Outcome::NoUnit));
     };
-    Ok(Some(SlotSeat {
+    Ok(Ok(SlotSeat {
         index,
         player_addr: player.addr,
         mac,

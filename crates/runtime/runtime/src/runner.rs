@@ -284,7 +284,7 @@ pub(crate) fn step<const SCOPED: bool, const DIAG: bool, const THUNK: bool>(
         p.transfers += 1;
     }
     if transfer.kind == abi::RETURN
-        && let Some(continuation) = ctx.take_continuation(transfer.target_pc)
+        && let Some((continuation, origin, target)) = ctx.take_continuation_named(transfer.target_pc)
     {
         cpu.eip = transfer.target_pc;
         if DIAG && diag.stats {
@@ -293,7 +293,7 @@ pub(crate) fn step<const SCOPED: bool, const DIAG: bool, const THUNK: bool>(
         }
         ctx.direct_begin(*remaining);
         let next = execute_dispatched::<DIAG>(
-            Invocation::Continuation(continuation),
+            Invocation::Continuation(continuation, origin, target),
             cpu,
             ctx,
             transfer.target_pc,

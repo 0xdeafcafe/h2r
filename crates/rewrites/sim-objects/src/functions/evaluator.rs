@@ -139,6 +139,9 @@ pub struct Globals {
     pub vehicle_import: u32,
     pub projectile_import: u32,
     pub device_import: u32,
+    /// The scenario pointer (`bc970` reads its `+10`, `+1c` is the
+    /// scenario's other half).
+    pub scenario: u32,
 }
 
 /// A handle hash: `(handle * mul + add) >> 16`.
@@ -211,9 +214,21 @@ pub struct Constants {
     /// The string IDs and image constants of the unit, biped, vehicle,
     /// projectile and device levels.
     pub levels: types::LevelNames,
+    /// The emblem component callout's image constants.
+    pub emblem: Emblem,
     /// The curve kernel's constants. Its table addresses are replaced by
     /// the Rust-owned [`Tables`].
     pub curve: Image,
+}
+
+/// `bc970`'s image constants: the byte scales of the emblem's foreground
+/// (`[45de4c]`, body `+24`) and background (`[45de50]`, body `+25`) indices,
+/// and the value a clear colour-flag bit answers (`[45dbcc]`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Emblem {
+    pub foreground_scale: u32,
+    pub background_scale: u32,
+    pub clear: u32,
 }
 
 /// The shape and wave tables, copied out of the image.
@@ -443,9 +458,11 @@ fn decode(m: &impl Memory, count: u32, table: u32) -> Option<Arc<[Export]>> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Base {
     Missing,
-    /// A callout answers it (`bca70`, `bcbb0`, `bcad0`, `bcb10`, `bcb60`,
-    /// `c18e0`, the facing angle, the component names).
+    /// A callout the evaluator does not carry answers it (`bca70`,
+    /// `bcbb0`, `bcad0`, `bcb10`, `bcb60`, `c18e0`, the facing angle).
     Callout,
+    /// The emblem names `bc970` answers (`bcfa2`).
+    Component,
     Random,
     One,
     Zero,
@@ -509,7 +526,7 @@ fn classify_mid(name: u32, k: &BaseNames) -> Base {
     }
     if n > k.body_ec as i32 {
         if n == k.component as i32 {
-            return Base::Callout;
+            return Base::Component;
         }
         return if n == k.body_f0 as i32 {
             Base::Field(0xf0)
@@ -549,7 +566,7 @@ fn classify_high(name: u32, k: &BaseNames) -> Base {
             return Base::Missing;
         }
         return if n <= k.component_hi as i32 {
-            Base::Callout
+            Base::Component
         } else {
             Base::Missing
         };
@@ -580,11 +597,11 @@ fn classify_top(name: u32, k: &BaseNames) -> Base {
         if n <= k.component_lo_b as i32 || n > k.component_hi_b as i32 {
             return Base::Missing;
         }
-        return Base::Callout;
+        return Base::Component;
     }
     let e = name.wrapping_sub(k.component_b);
     if e == 0 {
-        return Base::Callout;
+        return Base::Component;
     }
     let e = e.wrapping_sub(k.world_70_delta);
     if e == 0 {
@@ -787,6 +804,7 @@ impl<M: Memory> Eval<'_, M> {
         let value = match classify(name, &k.base) {
             Base::Missing => return Ok(None),
             Base::Callout => return Err(Decline::Import),
+            Base::Component => return self.component(handle, body, name),
             Base::Random => {
                 if !self.env.x87_ready {
                     return Err(Decline::Float);

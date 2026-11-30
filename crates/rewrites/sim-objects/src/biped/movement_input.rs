@@ -189,7 +189,7 @@ pub async fn movement_input<H: Callout>(h: &mut H, entry: u32, object: u32, out:
             if b != 0 && h.read_u8(s(0x38)) == 0 {
                 let globals = h.read_u32(at::GAME_GLOBALS);
                 let g = h.read_u32(globals.wrapping_add(0x134));
-                let r = call!("movement crouch gate dfa60", GuestCall::new(a::CROUCH_GATE).eax(object).ebx(body).esi(def).edi(object));
+                let r = call!("movement crouch gate dfa60", GuestCall::new(a::CROUCH_GATE).eax(object).ebx(body).esi(g).edi(object));
                 x.r[0] = f32::from_bits(r.xmm0 as u32);
                 x.r[1] = h.f32_at(body.wrapping_add(0x2e4));
                 x.mul(1, h.f32_at(g.wrapping_add(0x78)));

@@ -48,7 +48,9 @@ fn fixture(mem: &mut FlatMemory, initial_z: f32, slowdown: f32) {
 }
 
 // The moving-support query, velocity access, effects and wakes are the
-// service boundary. No stub computes the impulse, gravity or position.
+// service boundary. No stub computes the impulse, gravity or position. The
+// fall impact `e4d90` is typed and runs as the lifted body on the other
+// side; the body's state byte is not 1, so it calls nothing.
 fn launch_services() -> Vec<Callee> {
     let service = |target, args, masks: &'static [(usize, u32)]| Callee {
         target,
@@ -60,7 +62,6 @@ fn launch_services() -> Vec<Callee> {
     vec![
         service(0x109e00, 3, &[(1, 0)]),
         service(0xba1d0, 1, &[]),
-        service(0xe4d90, 3, &[]),
         service(0xb7740, 1, &[]),
         service(0x1c4b00, 2, &[]),
         service(0xb9b90, 1, &[]),
