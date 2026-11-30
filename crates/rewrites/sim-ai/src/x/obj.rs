@@ -340,3 +340,17 @@ pub async fn f1427f0(cx: &mut AiCx<'_>, v: [f32; 3], frame: &Frame) -> [f32; 3] 
     call_mem(cx, 0x1427f0, &[], &[], &mut mem).await;
     mem[2].as_ref().expect("the block comes back").to_floats::<3>()
 }
+
+/// `bba80` (`eax` an object): whether a player can see the unit (`al`).
+pub async fn fbba80(cx: &mut AiCx<'_>, object: u32) -> bool {
+    call(cx, 0xbba80, &[(Reg::Eax, object)], &[]).await.eax as u8 != 0
+}
+
+/// `baeb0` (stack 0 a pointer to the four-word object iterator, read and written): steps to the next object of the
+/// iterator's type mask (word 0); whether there is one (`eax` is its body, and word 2 the handle it stops at).
+pub async fn fbaeb0(cx: &mut AiCx<'_>, iterator: &mut [u32; 4]) -> bool {
+    let mut mem = [Some(Mem::new(Slot::Stack(0), &*iterator)), None];
+    let ret = call_mem(cx, 0xbaeb0, &[], &[0], &mut mem).await;
+    iterator.copy_from_slice(&mem[0].as_ref().expect("the block comes back").words[..4]);
+    ret.eax != 0
+}

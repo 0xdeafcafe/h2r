@@ -2,6 +2,7 @@
 
 pub mod queries;
 pub mod membership;
+pub mod upkeep;
 
 use sim_world::Handle;
 

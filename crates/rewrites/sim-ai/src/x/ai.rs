@@ -290,7 +290,7 @@ pub async fn f262ba0(cx: &mut AiCx<'_>, actor: Handle) {
 
 /// `268c60` (`eax` a clump): the clump's report of a prop it has not heard.
 pub async fn f268c60(cx: &mut AiCx<'_>, clump: u32) {
-    call(cx, 0x268c60, &[(Reg::Eax, clump)], &[]).await;
+    crate::clumps::upkeep::f268c60(cx, clump);
 }
 
 /// `265d30` (stack 0 an actor, stack 1 a prop reference): the reference's priority for the actor, in
@@ -363,7 +363,7 @@ pub async fn f268510(cx: &mut AiCx<'_>) {
 
 /// `2694d0` (`eax` a clump, `edx` an actor): the clump forgets the actor.
 pub async fn f2694d0(cx: &mut AiCx<'_>, clump: impl Word, actor: Handle) {
-    call(cx, 0x2694d0, &[(Reg::Eax, clump.word()), (Reg::Edx, actor.raw())], &[]).await;
+    crate::clumps::upkeep::f2694d0(cx, clump.word(), actor).await;
 }
 
 /// `26ae30` (stack 0 an object).
@@ -559,9 +559,15 @@ pub async fn f1e51a0(cx: &mut AiCx<'_>, actor: Handle) -> Option<f32> {
     f1e51a0_at(cx, actor, 0x18).await
 }
 
+/// `1e51a0` (`eax` an actor): the actor's character's perception block as a guest pointer, zero when
+/// it has none.
+pub async fn f1e51a0_block(cx: &mut AiCx<'_>, actor: Handle) -> u32 {
+    call(cx, 0x1e51a0, &[(Reg::Eax, actor.raw())], &[]).await.eax
+}
+
 /// `1e51a0` and the float at `+at` of the block it finds, none when there is no block.
 pub async fn f1e51a0_at(cx: &mut AiCx<'_>, actor: Handle, at: u32) -> Option<f32> {
-    let block = call(cx, 0x1e51a0, &[(Reg::Eax, actor.raw())], &[]).await.eax;
+    let block = f1e51a0_block(cx, actor).await;
     if block == 0 {
         return None;
     }
@@ -733,17 +739,17 @@ pub async fn f263810(
 
 /// `268700` (`eax` a clump): the clump's per-tick pass over its props and actors.
 pub async fn f268700(cx: &mut AiCx<'_>, clump: u32) {
-    call(cx, 0x268700, &[(Reg::Eax, clump)], &[]).await;
+    crate::clumps::upkeep::f268700(cx, clump).await;
 }
 
 /// `268840` (no arguments): the clump array's own pass, once a second.
 pub async fn f268840(cx: &mut AiCx<'_>) {
-    call(cx, 0x268840, &[], &[]).await;
+    crate::clumps::upkeep::f268840(cx).await;
 }
 
 /// `269870` (`eax` a clump): the clump's first aging pass.
 pub async fn f269870(cx: &mut AiCx<'_>, clump: u32) {
-    call(cx, 0x269870, &[(Reg::Eax, clump)], &[]).await;
+    crate::clumps::upkeep::f269870(cx, clump).await;
 }
 
 /// `26a210` (`eax` a clump): the clump's second aging pass.
@@ -826,7 +832,7 @@ pub async fn f28e2b0(cx: &mut AiCx<'_>, swarm: u32) {
 
 /// `268810` (`eax` a clump): the clump is in use (byte `+0x1c` 1, word `+0x24` 1).
 pub async fn f268810(cx: &mut AiCx<'_>, clump: u32) {
-    call(cx, 0x268810, &[(Reg::Eax, clump)], &[]).await;
+    crate::clumps::upkeep::f268810(cx, clump);
 }
 
 /// `203360` (stack 0 a squad): the squad's per-member reset.
@@ -1215,4 +1221,117 @@ pub async fn f1f46f0(cx: &mut AiCx<'_>, actor: Handle, mode: u32, position: u32,
 /// block's element into its list of places. `block_at` is a guest address.
 pub async fn f29db90(cx: &mut AiCx<'_>, block_at: u32, element: u32, block: u32) {
     call(cx, 0x29db90, &[(Reg::Eax, element), (Reg::Edx, block), (Reg::Esi, block_at)], &[]).await;
+}
+
+/// `2683f0` (`eax` a prop reference, `ebx` an actor, stack 0 a word): how fast the actor lets the
+/// reference's observation pass (`xmm0`), `clumps::upkeep`'s port.
+pub async fn f2683f0(cx: &mut AiCx<'_>, reference: u32, actor: Handle, mode: i16) -> f32 {
+    crate::clumps::upkeep::f2683f0(cx, reference, actor, mode).await
+}
+
+/// `2684f0` (`eax` an actor): the state word of the track of the actor's reference `+0x338` (`ax`),
+/// zero when it has none, `clumps::upkeep`'s port.
+pub fn f2684f0(cx: &AiCx<'_>, actor: Handle) -> i16 {
+    crate::clumps::upkeep::f2684f0(cx, actor)
+}
+
+/// `263d30` (`eax` an actor): 2 when the actor's word `+0x86` is 3 or more, else 1 when its word `+0x84`
+/// is 4 or more, else 0 (`eax`).
+pub async fn f263d30(cx: &mut AiCx<'_>, actor: Handle) -> i16 {
+    call(cx, 0x263d30, &[(Reg::Eax, actor.raw())], &[]).await.eax as i16
+}
+
+/// `26aaf0` (stack 0 a clump's record, stack 1 a prop): takes the prop out of the clump.
+pub async fn f26aaf0(cx: &mut AiCx<'_>, clump: u32, prop: u32) {
+    call(cx, 0x26aaf0, &[], &[clump, prop]).await;
+}
+
+/// `26b1d0` (`eax` an actor): the actor's prop references are given to the clump they join.
+pub async fn f26b1d0(cx: &mut AiCx<'_>, actor: Handle) {
+    call(cx, 0x26b1d0, &[(Reg::Eax, actor.raw())], &[]).await;
+}
+
+/// `26b120` (`eax` a clump, `edi` an object): the prop of the clump that holds the object (a swarm
+/// object counts as its swarm's first element), none when it has none (`eax`).
+pub async fn f26b120(cx: &mut AiCx<'_>, clump: u32, object: u32) -> u32 {
+    call(cx, 0x26b120, &[(Reg::Eax, clump), (Reg::Edi, object)], &[]).await.eax
+}
+
+/// `26abd0` (`esi` a prop reference's record): takes the reference out of its actor's list.
+pub async fn f26abd0(cx: &mut AiCx<'_>, reference: u32) {
+    call(cx, 0x26abd0, &[(Reg::Esi, reference)], &[]).await;
+}
+
+/// `26ac60` (`ecx` a prop reference's record): takes the reference out of its prop's list.
+pub async fn f26ac60(cx: &mut AiCx<'_>, reference: u32) {
+    call(cx, 0x26ac60, &[(Reg::Ecx, reference)], &[]).await;
+}
+
+/// `26a8d0` (`eax` a prop): makes a prop reference for the prop; its handle, none when the array is full (`eax`).
+pub async fn f26a8d0(cx: &mut AiCx<'_>, prop: u32) -> u32 {
+    call(cx, 0x26a8d0, &[(Reg::Eax, prop)], &[]).await.eax
+}
+
+/// `26aa40` (`eax` an actor, `edx` a prop reference): puts the reference in the actor's list.
+pub async fn f26aa40(cx: &mut AiCx<'_>, actor: Handle, reference: u32) {
+    call(cx, 0x26aa40, &[(Reg::Eax, actor.raw()), (Reg::Edx, reference)], &[]).await;
+}
+
+/// `26a860` (`eax` a prop's record): a copy of the prop for another clump; its handle, none when the array is full (`eax`).
+pub async fn f26a860(cx: &mut AiCx<'_>, prop: u32) -> u32 {
+    call(cx, 0x26a860, &[(Reg::Eax, prop)], &[]).await.eax
+}
+
+/// `26a960` (`eax` a clump's record, stack 0 a prop): puts the prop in the clump's list.
+pub async fn f26a960(cx: &mut AiCx<'_>, clump: u32, prop: u32) {
+    call(cx, 0x26a960, &[(Reg::Eax, clump)], &[prop]).await;
+}
+
+/// `26a4f0` (stack 0 a clump's record, stack 1 a word, a score): a new prop for the clump; its handle,
+/// none when the clump holds enough or the array is full (`eax`).
+pub async fn f26a4f0(cx: &mut AiCx<'_>, clump: u32, score: u32) -> u32 {
+    call(cx, 0x26a4f0, &[], &[clump, score]).await.eax
+}
+
+/// `26a310` (`eax` an object, `cx` a kind, `edx` a clump's record, `edi` a prop's record, stack 0 a score
+/// word): fills the new prop.
+pub async fn f26a310(cx: &mut AiCx<'_>, object: u32, kind: i16, clump: u32, prop: u32, score: u32) {
+    call(cx, 0x26a310, &[(Reg::Eax, object), (Reg::Ecx, kind.word()), (Reg::Edx, clump), (Reg::Edi, prop)], &[score]).await;
+}
+
+/// The candidates `269870` gathers: the callees' 16-byte entries, at most this many.
+pub const CANDIDATES: usize = 100;
+
+/// One candidate of `269870`: its word `+0` a kind, its dword `+4` an object, its word `+8` a score and its
+/// dword `+0xc` a prop, none when it has none.
+pub type Candidate = [u32; 4];
+
+/// `269e60` (stack 0 an object, stack 1 a clump's record, stack 2 a prop, stack 3 a pointer to the candidate
+/// written, stack 4 zero): the prop's candidate for the clump and its score (`ax`).
+pub async fn f269e60(cx: &mut AiCx<'_>, object: u32, clump: u32, prop: u32, entry: &mut Candidate) -> i16 {
+    let mut mem = [Some(Mem::new(Slot::Stack(3), &*entry)), None];
+    let ret = call_mem(cx, 0x269e60, &[], &[object, clump, prop, 0, 0], &mut mem).await;
+    entry.copy_from_slice(&mem[0].as_ref().expect("the block comes back").words[..4]);
+    ret.eax as i16
+}
+
+/// `269de0` (stack 0 an object, stack 1 a clump's record, stack 2 a pointer to the candidates, stack 3 a pointer
+/// to the count): adds the object's candidate, if it has one, and counts it.
+pub async fn f269de0(cx: &mut AiCx<'_>, object: u32, clump: u32, entries: &mut [Candidate; CANDIDATES], count: &mut u32) {
+    let flat: Vec<u32> = entries.iter().flatten().copied().collect();
+    let mut mem = [Some(Mem::new(Slot::Stack(2), &flat)), Some(Mem::new(Slot::Stack(3), &[*count]))];
+    call_mem(cx, 0x269de0, &[], &[object, clump, 0, 0], &mut mem).await;
+    let words = &mem[0].as_ref().expect("the block comes back").words;
+    for (i, e) in entries.iter_mut().enumerate() {
+        e.copy_from_slice(&words[i * 4..i * 4 + 4]);
+    }
+    *count = mem[1].as_ref().expect("the block comes back").words[0];
+}
+
+/// `25ccd0` (`edx` zero, stack 0 a pointer to the observation block written, stack 1 an object, stack 2 all
+/// ones): makes the block of an observation of the object nobody has seen.
+pub async fn f25ccd0(cx: &mut AiCx<'_>, block: &mut [u32; 27], object: u32) {
+    let mut mem = [Some(Mem::new(Slot::Stack(0), &*block)), None];
+    call_mem(cx, 0x25ccd0, &[(Reg::Edx, 0)], &[0, object, u32::MAX], &mut mem).await;
+    block.copy_from_slice(&mem[0].as_ref().expect("the block comes back").words[..27]);
 }

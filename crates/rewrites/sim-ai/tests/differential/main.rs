@@ -64,6 +64,7 @@ pub fn all_cases() -> Vec<(&'static str, Vec<Case>)> {
         ("clumps", clumps::cases()),
         ("clumps::queries", clumps::queries::cases()),
         ("clumps::membership", clumps_membership::cases()),
+        ("clumps::upkeep", clumps::upkeep::cases()),
         ("firing_positions", firing_positions::cases()),
         ("firing_positions::eval", firing_positions_eval::cases()),
         ("firing_positions::sets", firing_sets::cases()),
