@@ -42,7 +42,7 @@ use ::sim_objects::functions::curve::Image;
 use ::sim_objects::functions::evaluator::levels::{ComponentNames, WeaponNames};
 use ::sim_objects::functions::evaluator::types::{LevelNames, UnitNames};
 use ::sim_objects::functions::evaluator::{
-    Answer, BaseNames, Constants, Decline, Env, Globals, Hash, Library, Memory, Tables,
+    Answer, BaseNames, Constants, Decline, Emblem, Env, Globals, Hash, Library, Memory, Tables,
 };
 use runtime::{CpuAbi, Guest};
 use sim_core::det;
@@ -52,6 +52,13 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 /// The three stack words `bab40`'s `ret 0c` pops, besides the return.
 pub const ARGS: u32 = 0x0c;
+
+/// The scenario pointer `bc970` reads (`[scenario + 0x10]`), and the f32s
+/// it scales the emblem's indices by and answers a clear flag with.
+const SCENARIO: u32 = 0x004e_0350;
+const EMBLEM_FOREGROUND_SCALE: u32 = 0x0045_de4c;
+const EMBLEM_BACKGROUND_SCALE: u32 = 0x0045_de50;
+const EMBLEM_CLEAR: u32 = 0x0045_dbcc;
 
 /// Matched calls, with no mismatch, before the evaluator answers.
 pub const PROVEN_AFTER: u64 = 4096;
@@ -268,10 +275,16 @@ fn compare(p: Prediction, cpu: &CpuAbi, guest: &Guest) {
 /// image and the object tables; `env` is the float state the caller runs
 /// under.
 pub fn function_value(m: &impl Memory, env: Env, handle: u32, name: u32) -> Option<f32> {
+    function_answer(m, env, handle, name).ok()
+}
+
+/// [`function_value`] with the reason it declines: [`Decline::name`], or
+/// `library` when the map's constants do not load.
+pub fn function_answer(m: &impl Memory, env: Env, handle: u32, name: u32) -> Result<f32, &'static str> {
     let mut library = LIBRARY.lock().unwrap_or_else(|e| e.into_inner());
-    let library = library.get_or_insert_with(|| load(m)).as_mut()?;
-    let answer = library.value(m, env, handle, name).ok()?;
-    Some(if answer.al != 0 { f32::from_bits(answer.value) } else { 0.0 })
+    let library = library.get_or_insert_with(|| load(m)).as_mut().ok_or("library")?;
+    let answer = library.value(m, env, handle, name).map_err(Decline::name)?;
+    Ok(if answer.al != 0 { f32::from_bits(answer.value) } else { 0.0 })
 }
 
 /// The evaluator's answer to the call `cpu` is entering.
@@ -352,6 +365,7 @@ fn load(m: &impl Memory) -> Option<Library> {
             vehicle_import: vehicle::ENTRY,
             projectile_import: projectile::ENTRY,
             device_import: device::ENTRY,
+            scenario: SCENARIO,
         },
         one: w(ONE)?,
         zero: w(ZERO)?,
@@ -370,6 +384,11 @@ fn load(m: &impl Memory) -> Option<Library> {
         base: names,
         weapon: weapon_names(m)?,
         levels: level_names(m)?,
+        emblem: Emblem {
+            foreground_scale: w(EMBLEM_FOREGROUND_SCALE)?,
+            background_scale: w(EMBLEM_BACKGROUND_SCALE)?,
+            clear: w(EMBLEM_CLEAR)?,
+        },
         component: ComponentNames {
             flag: w(machine::COMPONENT_IMPORT + 2)?,
             step: w(machine::COMPONENT_IMPORT + 0x0f)?,

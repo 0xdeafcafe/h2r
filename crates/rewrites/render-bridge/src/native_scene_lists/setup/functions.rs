@@ -11,7 +11,7 @@
 //! holds the values ([`frame_scene::Lighting::functions`]).
 
 use ::sim_objects::functions::evaluator::{Env, Memory};
-use engine::sim_objects::functions::arm::function_value;
+use engine::sim_objects::functions::arm::function_answer;
 use frame_scene::FunctionValues;
 
 use super::*;
@@ -115,8 +115,17 @@ fn evaluate(m: &dyn GuestMemory, object: u32, names: &[u32]) -> FunctionValues {
     let mem = Read(m);
     let mut values = FunctionValues::default();
     for &name in std::iter::once(&0).chain(names) {
-        if let Some(value) = function_value(&mem, ENV, object, name) {
-            values.insert(name, value);
+        match function_answer(&mem, ENV, object, name) {
+            Ok(value) => {
+                values.insert(name, value);
+            }
+            // Said once a run for the name and reason: the draws that read
+            // it are refused by name (`animated constants: object_animation`).
+            Err(why) => {
+                if logging::once::first(format_args!("object function declined\0{name:#x}\0{why}")) {
+                    logging::warn!(target: "object_functions", "name {name:#010x} declined: {why}");
+                }
+            }
         }
     }
     values

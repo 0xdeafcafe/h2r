@@ -213,17 +213,18 @@ The evaluator runs at the setup's MXCSR with the precision flag sticky (`0x1fa0`
 
 The values go in the lighting copy (`frame_scene::Lighting::functions`, 24 names at most). The pass compiles from a baseline where every value is 0; each draw samples with the object's values (`object_program::animated_blocks`, `PassAnimation::sample_with_inputs`).
 
-The evaluator answers the base level's imports and the type levels': the weapon's (`ff5f0`), the machine and crate levels' (`11bd60`, through the physics component's `1d3550`), the unit's (`c6b90`, with `d1210`), the biped's (`de3b0`), the projectile's (`fbe70`) and the device's (`106d70`; `sim_objects::functions::evaluator::{levels, types}`). A level asks the next one for a name it does not know, as `108d90` does. The first person's arms and weapon take their values the same way (`setup::viewmodels` through `setup::functions::give`, over the shaders of the parts that object's records draw).
+The evaluator answers the base level's imports and the type levels': the weapon's (`ff5f0`), the machine and crate levels' (`11bd60`, through the physics component's `1d3550`), the unit's (`c6b90`, with `d1210`), the biped's (`de3b0`), the projectile's (`fbe70`) and the device's (`106d70`; `sim_objects::functions::evaluator::{levels, types}`).
+
+The base level's emblem names (`bc970`, through `bcfa2`: the emblem toggle and active names, the foreground and background indices and the two flag names; the colour flags and indices are body `+26`, `+24`, `+25`) and the unit's animation ratio (`1c6e30`: the record's position `+1c` over its clip's frame count, the clip resolved as `1daea0` does without its preload) are answered too. A level asks the next one for a name it does not know, as `108d90` does. The first person's arms and weapon take their values the same way (`setup::viewmodels` through `setup::functions::give`, over the shaders of the parts that object's records draw).
 
 | Declined (the guest's) | Why |
 |---|---|
 | a scripted override (body `+c0` bit 9) | `10aac0` |
-| a base callout (`bca70`, `bcbb0`, `bcad0`, `bcb10`, `bcb60`, `c18e0`, the facing angle, the component names) | calls the evaluator does not carry |
+| a base callout (`bca70`, `bcbb0`, `bcad0`, `bcb10`, `bcb60`, `c18e0`, the facing angle) | calls the evaluator does not carry (the clock names `bcad0`, `bcb10` and `bcb60` read the wall clock through `139030`) |
 | every name the vehicle level (`f6d10`) answers | `f78b0`, `f78e0`, `24590` and x87 dot products over the body's vectors; a name it does not answer goes on to the next level |
-| the unit's animation ratio (`d1410`) while the animation record holds a clip | `1c6e30` |
 | the weapon's game type 9 value | `162b70` |
 
-A declined name leaves the draw its refusal `animated constants: object_animation`. A lighting whose callback is not `0x000be8b0`, or no lighting, gives no values: only game-time properties read.
+A declined name leaves the draw its refusal `animated constants: object_animation`, and the setup says the name and the reason (`Decline::name`) once a run (`object_functions`, `object function declined`). The plasma shields' names are `shield_hit` (the Master Chief's, property 1) and `shield_glow_source` (the Elite's, properties 1 and 20), exports of the biped definition driven by the base level's `current_shield_damage` (body `+f4`); the emblem parts' are `emblem_toggle_foreground`, `emblem_foreground_index` and `emblem_background_index`; the skin's, `shield_vitality`, `elite_burnt` and `scripted_object_function_a` (world `+70`). A lighting whose callback is not `0x000be8b0`, or no lighting, gives no values: only game-time properties read.
 
 #### Unit node adjustments
 
