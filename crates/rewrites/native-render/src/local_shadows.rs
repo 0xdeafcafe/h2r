@@ -76,8 +76,8 @@ impl Source {
     /// no volume, a shape that is neither or a volume that is not finite.
     pub fn of(light: &Light) -> Option<Self> {
         let c = light.candidate.as_ref()?;
-        match c.volume? {
-            LightVolume::Sphere { origin, radius } => {
+        match c.volume.as_ref()? {
+            &LightVolume::Sphere { origin, radius } => {
                 (radius.is_finite() && radius > 0.0 && origin.iter().all(|v| v.is_finite()))
                     .then(|| Self::sphere(origin, radius))
             }
