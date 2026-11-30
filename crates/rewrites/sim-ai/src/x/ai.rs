@@ -1133,41 +1133,39 @@ pub async fn f260160(cx: &mut AiCx<'_>, candidate: u32, query: u32, actor: Handl
     crate::props::second::f260160(cx, candidate, query, actor).await != 0
 }
 
-/// `2605d0` (`edi` an actor, stack 0 to 3 four words; `ret 0x10`): the position the query settles the actor on, all
-/// ones for none.
-pub async fn f2605d0(cx: &mut AiCx<'_>, actor: Handle, words: [u32; 4]) -> u32 {
-    call(cx, 0x2605d0, &[(Reg::Edi, actor.raw())], &words).await.eax
+/// `2605d0` (`edi` an actor, `ebx` a query, stack 0 a pointer to an entry of `0x78` bytes the best candidate is copied
+/// to or none, stack 1 a pointer to the word the position's holder is put in or none, stack 2 a path scratch buffer
+/// (`1caae0`'s), stack 3 a pointer to a byte; `ret 0x10`): the position the query settles the actor on, all ones for
+/// none (`props::second::f2605d0`). The entry, the word, the buffer and the byte are guest addresses.
+pub async fn f2605d0(
+    cx: &mut AiCx<'_>,
+    actor: Handle,
+    query: u32,
+    best: u32,
+    holder: u32,
+    scratch: u32,
+    flag: u32,
+) -> u32 {
+    crate::props::second::f2605d0(cx, actor, query, best, holder, scratch, flag).await
 }
 
-/// `260670` (stack 0 an actor, stack 1 a query, stack 2 a candidate entry of `0x78` bytes, stack 3 a word, stack 4
-/// an entry of `0x78` bytes, stack 5 a pointer to a word, stack 6 a scratch buffer, stack 7 a pointer to a byte;
-/// `ret 0x20`): the position key the search settles on. The two entries, the word and the byte are in and out; the
-/// query is a guest address.
+/// `260670` (stack 0 an actor, stack 1 a query, stack 2 a candidate array of entries of `0x78` bytes, stack 3 their
+/// count, stack 4 a pointer to an entry the best is copied to or none, stack 5 a pointer to the word the holder is
+/// put in or none, stack 6 a path scratch buffer, stack 7 a pointer to a byte; `ret 0x20`): the position key the
+/// search settles on (`props::second::f260670`). Every pointer is a guest address.
 #[allow(clippy::too_many_arguments)]
 pub async fn f260670(
     cx: &mut AiCx<'_>,
     actor: Handle,
     query: u32,
-    entry: &mut [u32; 30],
-    word: u32,
-    best: &mut [u32; 30],
-    held: &mut u32,
+    candidates: u32,
+    count: u32,
+    best: u32,
+    holder: u32,
     scratch: u32,
-    flag: &mut u32,
+    flag: u32,
 ) -> u32 {
-    let mut mem = [
-        Some(Mem::new(Slot::Stack(2), entry)),
-        Some(Mem::new(Slot::Stack(4), best)),
-        Some(Mem::new(Slot::Stack(5), &[*held])),
-        Some(Mem::new(Slot::Stack(7), &[*flag])),
-    ];
-    let stack = [actor.raw(), query, 0, word, 0, 0, scratch, 0];
-    let ret = call_mem(cx, 0x260670, &[], &stack, &mut mem).await;
-    entry.copy_from_slice(&mem[0].as_ref().expect("the entry comes back").words);
-    best.copy_from_slice(&mem[1].as_ref().expect("the entry comes back").words);
-    *held = mem[2].as_ref().expect("the word comes back").words[0];
-    *flag = mem[3].as_ref().expect("the byte comes back").words[0];
-    ret.eax
+    crate::props::second::f260670(cx, actor, query, candidates, count, best, holder, scratch, flag).await
 }
 
 /// `262a30` (stack 0 a position key; `ret 4`): the actor that holds the position in the sight cache, all ones when
@@ -1310,4 +1308,23 @@ pub async fn f25ccd0(cx: &mut AiCx<'_>, block: &mut [u32; 27], object: u32) {
     let mut mem = [Some(Mem::new(Slot::Stack(0), &*block)), None];
     call_mem(cx, 0x25ccd0, &[(Reg::Edx, 0)], &[0, object, u32::MAX], &mut mem).await;
     block.copy_from_slice(&mem[0].as_ref().expect("the block comes back").words[..27]);
+}
+
+/// `1f90f0` (`ebx` a pointer to a path request of twenty words, written, stack 0 an actor; `ret 4`): the request for the
+/// actor (its speed, a mode byte, the leg's place). The words are what the callee writes; the rest are as the
+/// caller's stack held them, zero here.
+pub async fn f1f90f0(cx: &mut AiCx<'_>, actor: Handle) -> [u32; 20] {
+    let mut mem = [Some(Mem::new(Slot::Reg(Reg::Ebx), &[0; 20]))];
+    call_mem(cx, 0x1f90f0, &[], &[actor.raw()], &mut mem).await;
+    let w = &mem[0].as_ref().expect("the block comes back").words;
+    std::array::from_fn(|i| w[i])
+}
+
+/// `1f9240` (`edi` a pointer to seven words, written, stack 0 an actor; `ret 4`): the actor's movement words, the
+/// block a path state keeps at `+0x140b8`. The bytes the callee leaves (`+0xd`, `+0x16`, `+0x17`) are zero here.
+pub async fn f1f9240(cx: &mut AiCx<'_>, actor: Handle) -> [u32; 7] {
+    let mut mem = [Some(Mem::new(Slot::Reg(Reg::Edi), &[0; 7]))];
+    call_mem(cx, 0x1f9240, &[], &[actor.raw()], &mut mem).await;
+    let w = &mem[0].as_ref().expect("the block comes back").words;
+    std::array::from_fn(|i| w[i])
 }

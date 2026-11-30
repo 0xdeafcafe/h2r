@@ -715,7 +715,7 @@ pub async fn f261280(
 ) -> u32 {
     let wants = a32(cx, actor, 0x418) != NONE && a8(cx, actor, 0x3f0) != 0;
     s8(cx, query.wrapping_add(0x15), u8::from(!wants));
-    let settled = x::ai::f2605d0(cx, actor, [candidate, out_word, word, out_byte]).await;
+    let settled = x::ai::f2605d0(cx, actor, query, candidate, out_word, word, out_byte).await;
     if settled != NONE {
         return settled;
     }
@@ -783,14 +783,16 @@ pub async fn f2613d0(cx: &mut AiCx<'_>, actor: Handle, key: u32, query: u32) -> 
         wr8(&mut entry, 0x59, (!(flags >> 6) & 1) as u8);
     }
     let scratch = f1caae0(cx).await;
-    let mut words = [0u32; 30];
-    for (w, c) in words.iter_mut().zip(entry.chunks_exact(4)) {
-        *w = rd32(c, 0);
-    }
-    let mut best = [0u32; 30];
-    let mut held = record;
-    let mut flag = 0u32;
-    let settled = x::ai::f260670(cx, actor, query, &mut words, 1, &mut best, &mut held, scratch, &mut flag).await;
+    // The entry, the best's copy, the holder's word and the byte are in the buffer past the path state, as retail's
+    // stack holds them.
+    let at = super::second::array_of(scratch);
+    cx.mem_write(at, &entry);
+    cx.mem_write(at.wrapping_add(ENTRY_BYTES as u32), &[0u8; ENTRY_BYTES]);
+    let (holder, flag) = (at.wrapping_add(2 * ENTRY_BYTES as u32), at.wrapping_add(2 * ENTRY_BYTES as u32 + 4));
+    s32(cx, holder, record);
+    s8(cx, flag, 0);
+    let settled =
+        x::ai::f260670(cx, actor, query, at, 1, at.wrapping_add(ENTRY_BYTES as u32), holder, scratch, flag).await;
     f1cab80(cx, scratch).await;
     settled == key
 }

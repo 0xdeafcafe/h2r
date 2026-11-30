@@ -112,6 +112,40 @@ scenes! {
     rate_sight_skips_bound: ctx [(0, [4u8]), (0x56, [1u8])], cand [];
 }
 
+/// The search block `[0x4f55d0]` names (its byte `+3` is set by `260670`) and the byte the search clears.
+const SEARCH_BLOCK_PTR: u32 = 0x004f_55d0;
+const SEARCH_BLOCK: u32 = RAW_BASE + 0x4000;
+const FLAG: u32 = RAW_BASE + 0x4100;
+
+/// The actor in slot 0, with `+0x30` (the squad) none.
+fn no_squad(f: &mut Fixture) {
+    scene(f, &[], &[]);
+    let h = f.ai.actors.handle_at(0).expect("seeded");
+    f.ai.actors.get_mut(h).expect("live").bytes[0x30..0x34].copy_from_slice(&NONE.to_le_bytes());
+}
+
+/// The actor in slot 0, with its byte `+7` set.
+fn byte_seven(f: &mut Fixture) {
+    scene(f, &[], &[]);
+    let h = f.ai.actors.handle_at(0).expect("seeded");
+    f.ai.actors.get_mut(h).expect("live").bytes[7] = 1;
+}
+
+/// A search with no candidates: the search block and the flag byte (set) are in memory.
+fn no_candidates(f: &mut Fixture) {
+    scene(f, &[], &[]);
+    word(f, SEARCH_BLOCK_PTR, SEARCH_BLOCK);
+    f.raw.push((SEARCH_BLOCK, vec![0u8; 16]));
+    f.raw.push((FLAG, vec![9u8; 4]));
+}
+
+/// The handle of the actor in slot 0 of `seed`.
+fn first(seed: fn(&mut Fixture)) -> u32 {
+    let mut f = Fixture::new();
+    seed(&mut f);
+    f.ai.actors.handle_at(0).expect("seeded").raw()
+}
+
 fn callback(ctx: u32, cand: u32) -> Args {
     Args::none().with_stack(0, 0).with_stack(1, ctx).with_stack(2, cand)
 }
@@ -185,6 +219,9 @@ pub fn cases() -> Vec<Case> {
         sim_ai::case!(0x2600e0, "a candidate against itself", seed: sort, args: Args::none().with_stack(0, 1).with_stack(1, 1), compare: [Ret]),
         sim_ai::case!(0x260160, "a candidate rated by the tables", seed: rate_kind4, args: Args::none().with_reg(Reg::Eax, CAND).with_reg(Reg::Ecx, CTX).with_reg(Reg::Esi, 0), compare: [Ret, Raw]),
         sim_ai::case!(0x260160, "the sight byte skips the bound", seed: rate_sight_skips_bound, args: Args::none().with_reg(Reg::Eax, CAND).with_reg(Reg::Ecx, CTX).with_reg(Reg::Esi, 0), compare: [Ret, Raw]),
+        sim_ai::case!(0x2601f0, "a squad of none", seed: no_squad, args: Args::none().with_reg(Reg::Eax, first(no_squad)).with_stack(0, POINT).with_stack(1, 1).with_stack(2, 5.0f32.to_bits()).with_stack(3, 0), compare: [Ret]),
+        sim_ai::case!(0x2605d0, "an actor with its byte 7 set", seed: byte_seven, args: Args::none().with_reg(Reg::Edi, first(byte_seven)).with_reg(Reg::Ebx, CTX), compare: [Ret, Raw]),
+        sim_ai::case!(0x260670, "no candidates clears the keys and the byte", seed: no_candidates, args: Args::none().with_stack(0, first(no_candidates)).with_stack(1, CTX).with_stack(2, CAND).with_stack(3, 0).with_stack(7, FLAG), compare: [Ret, Raw]),
         sim_ai::case!(0x260530, "a near candidate, direction kept", seed: near, args: Args::none().with_reg(Reg::Eax, CAND).with_reg(Reg::Edi, CTX), compare: [Raw]),
         sim_ai::case!(0x260530, "a near candidate, direction not kept", seed: near_unstored, args: Args::none().with_reg(Reg::Eax, CAND).with_reg(Reg::Edi, CTX), compare: [Raw]),
         sim_ai::case!(0x260530, "a far candidate", seed: far, args: Args::none().with_reg(Reg::Eax, CAND).with_reg(Reg::Edi, CTX), compare: [Raw]),

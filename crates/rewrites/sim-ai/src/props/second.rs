@@ -1,5 +1,5 @@
 //! Props, second (lane 20): `25fb60` to `260670`, the candidate evaluation of the target and
-//! position search.
+//! position search, and the search itself (`2601f0`, `2605d0`, `260670`).
 //!
 //! The functions work on three guest blocks the callers build: a **context** (`ctx`, the search's
 //! description: a kind byte at `+0`, flags from `+0x10`, the origin at `+0x620`, the score `+0x680`),
@@ -15,9 +15,16 @@
 
 use sim_world::Handle;
 
+use super::third::{f261510, f261d20};
+use crate::actor_helpers::f1e4a50;
 use crate::cx::AiCx;
 use crate::entry::Port;
+use crate::fp;
 use crate::l2;
+use crate::path::build::f270590;
+use crate::path::build2::{f270750, f271300, f2715a0};
+use crate::path::refs::{Located, f210850};
+use crate::top_tail::{f1caae0, f1cab80};
 use crate::x;
 
 /// Guest address to Rust path, one row per ported function of this module.
@@ -32,7 +39,10 @@ pub const PORTS: &[Port] = &[
     (0x2600a0, "props::second::f2600a0"),
     (0x2600e0, "props::second::f2600e0"),
     (0x260160, "props::second::f260160"),
+    (0x2601f0, "props::second::f2601f0"),
     (0x260530, "props::second::f260530"),
+    (0x2605d0, "props::second::f2605d0"),
+    (0x260670, "props::second::f260670"),
 ];
 
 /// Functions of this module called from outside the AI.
@@ -528,6 +538,632 @@ pub fn f260530(cx: &mut AiCx<'_>, cand: u32, ctx: u32) {
     }
 }
 
+// ---------------------------------------------------------------------------------------------
+// The position search: `2601f0`, `2605d0`, `260670`
+// ---------------------------------------------------------------------------------------------
+
+/// `[0x4e0350]`: the scenario.
+const SCENARIO: u32 = 0x004e_0350;
+/// `[0x557c6c]`: the sight cache.
+const SIGHT_CACHE: u32 = 0x0055_7c6c;
+/// `[0x4f55d0]`: a pointer to the block whose byte `+3` the search sets.
+const SEARCH_BLOCK: u32 = 0x004f_55d0;
+/// `[0x502418]`: the datum array `260670` indexes (`0x3c` bytes each, the data at `+0x44`) for a held reference.
+const HELD_ARRAY: u32 = 0x0050_2418;
+/// `[0x51ec9c]` and `[0x51eca0]`: the candidate count and base `2600e0` sorts over.
+const CANDIDATE_COUNT: u32 = 0x0051_ec9c;
+/// What no position, holder or candidate is.
+const NONE: u32 = u32::MAX;
+/// `[0x45dbdc]`: `1e-4`, under which a length is not normalised.
+const EPSILON: u32 = 0x38d1_b717;
+/// `[0x45dc68]`: `0.1`, what `2601f0` lifts the look's start by.
+const LIFT: f32 = f32::from_bits(0x3dcc_cccd);
+/// What the path search keeps in a pool buffer: the state ends at `+0x1418a` (`271300`, `2715a0`).
+const STATE_BYTES: u32 = 0x14200;
+/// The top of a pool buffer, past the state and the candidate array: the locals retail keeps on the stack, the
+/// request (`0x50` bytes), the movement words (`0x1c`), a vector and a word.
+const FRAME_BYTES: u32 = 0x100;
+/// The locals' offsets in the frame.
+const F_REQUEST: u32 = 0;
+const F_MOVEMENT: u32 = 0x50;
+const F_VECTOR: u32 = 0x70;
+const F_COST: u32 = 0x7c;
+
+/// The bytes of the pool buffer that starts at `base` (the guest's two have `0x22974`).
+fn buffer_bytes(cx: &AiCx<'_>, base: u32) -> u32 {
+    cx.ai.scratch.buffers.iter().find(|b| b.base == base).map_or(crate::top_tail::ScratchLimits::RETAIL.bytes, |b| b.size)
+}
+
+/// The frame of locals at the top of the pool buffer `scratch`.
+fn frame_of(cx: &AiCx<'_>, scratch: u32) -> u32 {
+    scratch.wrapping_add(buffer_bytes(cx, scratch) - FRAME_BYTES)
+}
+
+/// Where the candidate array of a search over the pool buffer `scratch` starts: past the path state. Retail's
+/// `2605d0` keeps it on its stack (`0xf000` bytes, room for `0x200` candidates); here it is in the buffer.
+pub(crate) fn array_of(scratch: u32) -> u32 {
+    scratch.wrapping_add(STATE_BYTES)
+}
+
+/// How many candidates fit between the array and the frame: `0x1eb` of retail's `0x200`.
+pub(crate) fn array_room(cx: &AiCx<'_>, scratch: u32) -> i32 {
+    ((buffer_bytes(cx, scratch) - FRAME_BYTES - STATE_BYTES) / CANDIDATE_BYTES) as i32
+}
+
+fn rd32(cx: &mut AiCx<'_>, at: u32) -> u32 {
+    cx.mem_u32(at)
+}
+
+fn wr16(cx: &mut AiCx<'_>, at: u32, v: u16) {
+    cx.mem_write(at, &v.to_le_bytes());
+}
+
+fn wr32(cx: &mut AiCx<'_>, at: u32, v: u32) {
+    cx.set_mem_u32(at, v);
+}
+
+fn put_words(cx: &mut AiCx<'_>, at: u32, words: &[u32]) {
+    let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
+    cx.mem_write(at, &bytes);
+}
+
+fn copy_bytes(cx: &mut AiCx<'_>, to: u32, from: u32, n: usize) {
+    let mut b = vec![0u8; n];
+    cx.mem_read(from, &mut b);
+    cx.mem_write(to, &b);
+}
+
+/// The byte `v` at the byte offset `at` of a request of twenty words.
+fn set_byte(r: &mut [u32; 20], at: usize, v: u8) {
+    let shift = 8 * (at % 4);
+    r[at / 4] = r[at / 4] & !(0xff << shift) | u32::from(v) << shift;
+}
+
+/// The actor's speed as the first element of its character's block `+0x5c` gives it (`1e4a50`, `+4`); a character
+/// without one is the low page, which reads 0.
+fn character_speed(cx: &mut AiCx<'_>, actor: Handle) -> f32 {
+    let character = cx.actor(actor).character();
+    let block = f1e4a50(cx, character);
+    if block == 0 { 0.0 } else { rdf(cx, block.wrapping_add(4)) }
+}
+
+/// The query's origin (`+0x620`).
+fn origin_of(cx: &mut AiCx<'_>, ctx: u32) -> [f32; 3] {
+    [rdf(cx, ctx.wrapping_add(0x620)), rdf(cx, ctx.wrapping_add(0x624)), rdf(cx, ctx.wrapping_add(0x628))]
+}
+
+/// `x*x + z*z + y*y`, as the SSE unit sums the three squares.
+fn sum_xzy(d: [f32; 3]) -> f32 {
+    d[0] * d[0] + d[2] * d[2] + d[1] * d[1]
+}
+
+/// `z*z + y*y + x*x`.
+fn sum_zyx(d: [f32; 3]) -> f32 {
+    d[2] * d[2] + d[1] * d[1] + d[0] * d[0]
+}
+
+/// `fld`, `fsqrt`, `fst dword`, `fabs`, the compare with `1e-4` (`ja`): the root of `sum` as the `f32` the store
+/// leaves, and whether `1e-4` is above the root's magnitude.
+fn root_of(sum: f32) -> (f32, bool) {
+    let x = fp::x87();
+    let root = x.sqrt(fp::ld(&x, sum));
+    let length = f32::from_bits(x.store32(root));
+    let epsilon = fp::ld(&x, f32::from_bits(EPSILON));
+    (length, fp::above(&x, epsilon, x.abs(root)))
+}
+
+/// `fld`, `fsqrt`, `fstp dword` of an `f32`.
+fn sqrt_stored(sum: f32) -> f32 {
+    let x = fp::x87();
+    f32::from_bits(x.store32(x.sqrt(fp::ld(&x, sum))))
+}
+
+/// The x87 length `260670` takes of an offset: `x*x + z*z`, `+ y*y`, `fsqrt`, `fst dword`, and whether `1e-4` is
+/// above it.
+fn xzy_length(v: [f32; 3]) -> (f32, bool) {
+    let x = fp::x87();
+    let (a, b, c) = (fp::ld(&x, v[0]), fp::ld(&x, v[1]), fp::ld(&x, v[2]));
+    let sum = x.add(x.add(x.mul(a, a), x.mul(c, c)), x.mul(b, b));
+    let root = x.sqrt(sum);
+    let length = f32::from_bits(x.store32(root));
+    let epsilon = fp::ld(&x, f32::from_bits(EPSILON));
+    (length, fp::above(&x, epsilon, x.abs(root)))
+}
+
+/// The actor's four recent position keys (`+0x402`, `6` bytes each) are none and their count word is 3.
+fn reset_keys(cx: &mut AiCx<'_>, actor: Handle) {
+    let a = cx.actor_mut(actor);
+    a.set_o3fe(3);
+    for i in 0..4 {
+        a.bytes[0x402 + 6 * i..0x406 + 6 * i].copy_from_slice(&NONE.to_le_bytes());
+    }
+}
+
+/// `2601f0` (`eax` an actor, stack 0 a pointer to a scenario point of four words, stack 1 a position index, stack 2 a
+/// radius, stack 3 a margin; `ret 0x10`): whether a position of the squad's blocks is within the radius of the
+/// point and clear. Nothing without a squad (`+0x30`), or with a position index (a signed word) the structure bsp's
+/// block does not hold, unless the actor's byte `+0x229` is set. A path buffer (`1caae0`) is held for the call.
+/// With `+0x229` clear and a positive margin the actor's path state starts a search from the point (the request
+/// of the character's speed, the point and the index; the actor's movement words `1f9240`; `271300`, `2715a0`).
+/// The squad's positions (`204ec0` mode 15, the flag that the actor has a target `+0x26c`; `205010`) are walked,
+/// each element of each block of the scenario's `+0x16c` (`0x38` bytes a block, the elements at `+0x34`, `0x88`
+/// bytes each, with their first position and count at `+0x38` and `+0x3a`) in order, a position being `0x20` bytes
+/// of the block's `+0x2c` below its count `+0x28`. A position within the radius (`z*z + y*y + x*x`, in the point's
+/// frame when both name the same one, else in the world's) counts: with `+0x229` set when the look from the point
+/// (`29e050`, the point lifted by `0.1`, from the unit `+0x18`) sees it; else a margin that is not above zero is a
+/// yes, and a larger one needs the path cost to the position (`270750`) under it.
+pub async fn f2601f0(cx: &mut AiCx<'_>, actor: Handle, point: u32, key: i32, radius: f32, margin: f32) -> bool {
+    let squad = cx.actor(actor).squad();
+    let bsp = rd32(cx, BSP);
+    let count = rd32(cx, bsp.wrapping_add(0xc4)) as i32;
+    let block = if count > 0 { rd32(cx, bsp.wrapping_add(0xc8)) } else { 0 };
+    if squad == NONE {
+        return false;
+    }
+    let reaches = cx.actor(actor).o229();
+    let inside = key >= 0 && block != 0 && key < rd32(cx, block) as i32;
+    if !inside && reaches == 0 {
+        return false;
+    }
+    let state = f1caae0(cx).await;
+    assert!(state != 0, "sim-ai: 2601f0: both path buffers are in use");
+    let frame = frame_of(cx, state);
+    if reaches == 0 && margin > 0.0 {
+        let mut r = [0u32; 20];
+        r[0] = character_speed(cx, actor).to_bits();
+        r[1] = 1;
+        r[2] = NONE;
+        r[3] = NONE;
+        r[4] = 1;
+        for i in 0..4 {
+            r[5 + i] = rd32(cx, point.wrapping_add(4 * i as u32));
+        }
+        r[9] = key as u32;
+        set_byte(&mut r, 0x45, 1);
+        r[18] = margin.to_bits();
+        put_words(cx, frame + F_REQUEST, &r);
+        let movement = x::ai::f1f9240(cx, actor).await;
+        put_words(cx, frame + F_MOVEMENT, &movement);
+        f271300(cx, state, 0, frame + F_MOVEMENT, frame + F_REQUEST, 0);
+        f2715a0(cx, state).await;
+    }
+    let target = u32::from(cx.actor(actor).o26c() != NONE);
+    let mut it = x::ai::f204ec0(cx, squad as u16, 0xf, target).await;
+    let mut found = false;
+    'walk: loop {
+        let (ax, next) = x::ai::f205010(cx, it).await;
+        it = next;
+        if ax == 0xffff {
+            break;
+        }
+        let block = (it[1] >> 16) as u16;
+        let element = (it[0] >> 16) as u16 as i16;
+        let scenario = rd32(cx, SCENARIO);
+        let sets = rd32(cx, scenario.wrapping_add(0x16c));
+        let set = sets.wrapping_add(u32::from(block).wrapping_mul(0x38));
+        let elements = rd32(cx, set.wrapping_add(0x34));
+        let at = elements.wrapping_add(i32::from(element).wrapping_mul(0x88) as u32);
+        let first = rd16(cx, at.wrapping_add(0x38)) as i16;
+        let n = rd16(cx, at.wrapping_add(0x3a)) as i16;
+        let mut j = u32::from(first as u16);
+        if i32::from(first) >= i32::from(n) + i32::from(first) {
+            continue;
+        }
+        loop {
+            let jj = j as u16 as i16;
+            if jj >= 0 && i32::from(jj) < rd32(cx, set.wrapping_add(0x28)) as i32 {
+                let list = rd32(cx, set.wrapping_add(0x2c));
+                let position = list.wrapping_add((i32::from(jj) << 5) as u32);
+                let here = [rdf(cx, point), rdf(cx, point.wrapping_add(4)), rdf(cx, point.wrapping_add(8))];
+                let there = [rdf(cx, position), rdf(cx, position.wrapping_add(4)), rdf(cx, position.wrapping_add(8))];
+                let sector = rd16(cx, point.wrapping_add(0xc));
+                let position_sector = rd16(cx, position.wrapping_add(0xc));
+                let d = if sector == position_sector {
+                    [there[0] - here[0], there[1] - here[1], there[2] - here[2]]
+                } else {
+                    let a = f210850(cx, Located { point: here, sector: sector as i16 }).await;
+                    let b = f210850(cx, Located { point: there, sector: position_sector as i16 }).await;
+                    [b[0] - a[0], b[1] - a[1], b[2] - a[2]]
+                };
+                if radius * radius > sum_zyx(d) {
+                    let yes = if reaches != 0 {
+                        let mut start = f210850(cx, Located { point: here, sector: sector as i16 }).await;
+                        start[2] += LIFT;
+                        for (i, c) in start.iter().enumerate() {
+                            wrf(cx, frame + F_VECTOR + 4 * i as u32, *c);
+                        }
+                        let unit = cx.actor(actor).unit();
+                        x::ai::f29e050(cx, frame + F_VECTOR, unit, position, NONE, 0).await
+                    } else if !(margin > 0.0) {
+                        true
+                    } else {
+                        let index = rd32(cx, position.wrapping_add(0x14));
+                        f270750(cx, position, index, state, frame + F_COST, 0, 0).await;
+                        margin > rdf(cx, frame + F_COST)
+                    };
+                    if yes {
+                        found = true;
+                        break 'walk;
+                    }
+                }
+            }
+            j = j.wrapping_add(1);
+            let first = rd16(cx, at.wrapping_add(0x38)) as i16;
+            let n = rd16(cx, at.wrapping_add(0x3a)) as i16;
+            if i32::from(j as u16 as i16) >= i32::from(first) + i32::from(n) {
+                break;
+            }
+        }
+    }
+    f1cab80(cx, state).await;
+    found
+}
+
+/// `2605d0` (`edi` an actor, `ebx` a query, stack 0 a pointer to an entry the best candidate is copied to or none, stack 1
+/// a pointer to the word the position's holder is put in or none, stack 2 a path buffer, stack 3 a pointer to a
+/// byte; `ret 0x10`): the position the query settles the actor on, all ones for none. An actor whose byte `+7` is
+/// set settles on none. The query is filled for the actor (`261510`); with the actor's `+0x220` set its `+0x3f2`
+/// goes up; the candidates the actor's walk gives (`261d20`, into the buffer past the state) are searched
+/// (`260670`). Retail's array is `0x200` candidates on the stack; here it is what [`array_room`] holds.
+pub async fn f2605d0(cx: &mut AiCx<'_>, actor: Handle, query: u32, best: u32, holder: u32, scratch: u32, flag: u32) -> u32 {
+    if cx.actor(actor).o7() != 0 {
+        return NONE;
+    }
+    f261510(cx, actor, query).await;
+    if cx.actor(actor).o220() != 0 {
+        cx.actor_mut(actor).set_o3f2(1);
+    }
+    let array = array_of(scratch);
+    let room = array_room(cx, scratch);
+    let count = f261d20(cx, actor, array, room, query).await;
+    f260670(cx, actor, query, array, u32::from(count as u16), best, holder, scratch, flag).await
+}
+
+/// `260670` (stack 0 an actor, stack 1 a query, stack 2 an array of candidates, stack 3 their count (a word), stack 4 a
+/// pointer to an entry the best is copied to or none, stack 5 a pointer to the word the holder goes in or none,
+/// stack 6 a path buffer, stack 7 a pointer to a byte; `ret 0x20`): the position key of the best candidate, all
+/// ones for none. The byte is cleared and the search block's byte `+3` (`[0x4f55d0]`) set; with no candidates the
+/// actor's recent keys are cleared ([`reset_keys`]) and that is the answer.
+///
+/// 1. A query with `+0x618` and `+0x53` set measures the candidates: with the sight byte `+0x56` by `260530`,
+///    else by the path state of the query's key (`+0x64c`, none skips it): the actor's request (`1f9240`, `270590`)
+///    starts a search in a buffer of its own (`271300`, `2715a0`) and each candidate not named by the byte pairs
+///    (`+0x58` with the query's `+0x5a`, `+0x59` with `+0x58`) gets the cost of reaching it (`270750`, `+0x28`,
+///    the direction `+0x34` with `+0x54`). A query without them, with `+0x54`, normalises each candidate's offset
+///    from the query's origin (`+0x34`, `30bf0`). With `+0x55` the offsets (`+0x40`) are normalised on the x87.
+/// 2. Without the sight byte the request of the actor (`1f90f0`; the query's place when `+0x46` and `+0x618` hold,
+///    else the actor's own when its `+0x358` is positive) starts the search in the buffer given (`271300`,
+///    `2715a0`: the byte is set when it answers).
+/// 3. Each candidate gets its squared distance from the origin (`+0x30`, with `+0x618`) and, within the query's
+///    reach (`+0x1c`) of the actor, the cost to it (`270750`: `+0x18` the cost, `+0x2c` the near distance, `+0x1c`
+///    the direction with `+0x51`) or, for the sight byte or its pairs, the straight distance (`+0x18`), direction
+///    and the length from the actor's line to the query (`+0x2c`). A candidate whose distance is not within the
+///    reach has its valid byte cleared. The actor's try counter (`+0x5e8`) counts up while no candidate came within
+///    the reach, none stayed open, the actor has no `+0x264`, and its `+0x28c` is none or the path answered with
+///    fewer than eight records; else it is cleared.
+/// 4. A query with `+0x15` set and a candidate within the reach takes one at random (one draw of the shared stream)
+///    and rates only it (`260160`); the actor's keys and the byte are cleared. Otherwise the first table rates
+///    all (`260060`), the order of the candidates is the engine's quicksort over `2600e0`, the second table runs
+///    once with no candidate (`2600a0`, its answer to `+0x67c`) and the candidates are taken in order while valid
+///    and not under the best score: `25f7b0` with `+0x618`, the score copied to `+0x50`, the second table; the
+///    highest answered score wins.
+/// 5. The winner is copied out, its key (`+4`) answered, the holder is the actor of the sight cache's element for
+///    the key (none when it is the actor's own), and the actor's `+0x3f2` clears when its `+0x220` and the
+///    winner's `+0x5b` are clear. With the sight byte the buffer is made a state as `271300` would (`1f90f0`)
+///    and the byte is set.
+pub async fn f260670(
+    cx: &mut AiCx<'_>,
+    actor: Handle,
+    ctx: u32,
+    cands: u32,
+    count: u32,
+    best_out: u32,
+    holder_out: u32,
+    scratch: u32,
+    flag: u32,
+) -> u32 {
+    let count_w = count as u16 as i16;
+    let n = u32::from(count as u16);
+    let cand = |i: u32| cands.wrapping_add(i.wrapping_mul(CANDIDATE_BYTES));
+    wr8(cx, flag, 0);
+    let block = rd32(cx, SEARCH_BLOCK);
+    wr8(cx, block.wrapping_add(3), 1);
+    if count_w == 0 {
+        reset_keys(cx, actor);
+        return NONE;
+    }
+    let frame = frame_of(cx, scratch);
+    if rd8(cx, ctx.wrapping_add(0x618)) != 0 && rd8(cx, ctx.wrapping_add(0x53)) != 0 {
+        if rd8(cx, ctx.wrapping_add(0x56)) != 0 {
+            if count_w > 0 {
+                for i in 0..n {
+                    f260530(cx, cand(i), ctx);
+                }
+            }
+        } else {
+            let key = rd32(cx, ctx.wrapping_add(0x64c));
+            if key != NONE {
+                let mut r = [0u32; 20];
+                r[0] = character_speed(cx, actor).to_bits();
+                r[1] = u32::from(cx.actor(actor).o3e4());
+                r[2] = NONE;
+                r[3] = NONE;
+                put_words(cx, frame + F_REQUEST, &r);
+                f270590(cx, ctx.wrapping_add(0x650), frame + F_REQUEST, key);
+                wr8(cx, frame + F_REQUEST + 0x45, 1);
+                wrf(cx, frame + F_REQUEST + 0x48, F20);
+                wrf(cx, frame + F_REQUEST + 0x4c, 0.0);
+                let movement = x::ai::f1f9240(cx, actor).await;
+                put_words(cx, frame + F_MOVEMENT, &movement);
+                let state = f1caae0(cx).await;
+                assert!(state != 0, "sim-ai: 260670: both path buffers are in use");
+                f271300(cx, state, 0, frame + F_MOVEMENT, frame + F_REQUEST, 0);
+                f2715a0(cx, state).await;
+                for i in 0..n {
+                    let c = cand(i);
+                    let pairs = (rd8(cx, c.wrapping_add(0x58)) != 0 && rd8(cx, ctx.wrapping_add(0x5a)) != 0)
+                        || (rd8(cx, c.wrapping_add(0x59)) != 0 && rd8(cx, ctx.wrapping_add(0x58)) != 0);
+                    if pairs {
+                        f260530(cx, c, ctx);
+                    } else {
+                        let direction = if rd8(cx, ctx.wrapping_add(0x54)) != 0 { c.wrapping_add(0x34) } else { 0 };
+                        let position = rd32(cx, c);
+                        let index = rd32(cx, position.wrapping_add(0x14));
+                        f270750(cx, position, index, state, c.wrapping_add(0x28), 0, direction).await;
+                    }
+                }
+                f1cab80(cx, state).await;
+            }
+        }
+    } else if rd8(cx, ctx.wrapping_add(0x54)) != 0 && count_w > 0 {
+        for i in 0..n {
+            let c = cand(i);
+            let o = origin_of(cx, ctx);
+            let mut v = [rdf(cx, c.wrapping_add(0xc)) - o[0], rdf(cx, c.wrapping_add(0x10)) - o[1], rdf(cx, c.wrapping_add(0x14)) - o[2]];
+            x::math::f30bf0(cx, &mut v);
+            for (k, f) in v.iter().enumerate() {
+                wrf(cx, c.wrapping_add(0x34 + 4 * k as u32), *f);
+            }
+        }
+    }
+    if rd8(cx, ctx.wrapping_add(0x55)) != 0 && count_w > 0 {
+        for i in 0..n {
+            let c = cand(i);
+            let o = origin_of(cx, ctx);
+            let mut v = [rdf(cx, c.wrapping_add(0xc)) - o[0], rdf(cx, c.wrapping_add(0x10)) - o[1], rdf(cx, c.wrapping_add(0x14)) - o[2]];
+            let (length, tiny) = xzy_length(v);
+            if !tiny {
+                let inverse = 1.0f32 / length;
+                v = [v[0] * inverse, v[1] * inverse, v[2] * inverse];
+            }
+            for (k, f) in v.iter().enumerate() {
+                wrf(cx, c.wrapping_add(0x40 + 4 * k as u32), *f);
+            }
+        }
+    }
+    let sight = rd8(cx, ctx.wrapping_add(0x56)) != 0;
+    if !sight {
+        let mut r = x::ai::f1f90f0(cx, actor).await;
+        set_byte(&mut r, 0x45, 1);
+        r[0x48 / 4] = rd32(cx, ctx.wrapping_add(0x1c));
+        if rd8(cx, ctx.wrapping_add(0x46)) != 0 && rd8(cx, ctx.wrapping_add(0x618)) != 0 {
+            let held = rd32(cx, ctx.wrapping_add(0x664));
+            let place = if held != NONE {
+                let array = rd32(cx, HELD_ARRAY);
+                let data = rd32(cx, array.wrapping_add(0x44));
+                rd32(cx, data.wrapping_add((held & 0xffff).wrapping_mul(0x3c)).wrapping_add(0x20))
+            } else {
+                NONE
+            };
+            set_byte(&mut r, 0x28, 1);
+            for i in 0..3 {
+                r[0x2c / 4 + i] = rd32(cx, ctx.wrapping_add(0x620 + 4 * i as u32));
+            }
+            r[0x38 / 4] = place;
+            r[0x3c / 4] = rd32(cx, ctx.wrapping_add(0x4c));
+            r[0x40 / 4] = rd32(cx, ctx.wrapping_add(0x48));
+            let wants = rd8(cx, ctx.wrapping_add(0x50)) == 0;
+            set_byte(&mut r, 0x44, u8::from(wants));
+        } else if (cx.actor(actor).o358() as i16) > 0 {
+            let a = cx.actor(actor);
+            let (float, object, at) = (a.o36c(), a.o360(), a.o370());
+            set_byte(&mut r, 0x28, 1);
+            for i in 0..3 {
+                r[0x2c / 4 + i] = at[i].to_bits();
+            }
+            r[0x38 / 4] = object;
+            r[0x3c / 4] = float;
+            r[0x40 / 4] = F10.to_bits();
+            set_byte(&mut r, 0x44, 1);
+        }
+        put_words(cx, frame + F_REQUEST, &r);
+        let movement = x::ai::f1f9240(cx, actor).await;
+        put_words(cx, frame + F_MOVEMENT, &movement);
+        f271300(cx, scratch, 0, frame + F_MOVEMENT, frame + F_REQUEST, 0);
+        if f2715a0(cx, scratch).await {
+            wr8(cx, flag, 1);
+        }
+    }
+    let (mut in_reach, mut open) = (false, false);
+    if count_w > 0 {
+        for i in 0..n {
+            let c = cand(i);
+            if rd8(cx, ctx.wrapping_add(0x618)) != 0 {
+                let o = origin_of(cx, ctx);
+                let d = [rdf(cx, c.wrapping_add(0xc)) - o[0], rdf(cx, c.wrapping_add(0x10)) - o[1], rdf(cx, c.wrapping_add(0x14)) - o[2]];
+                wrf(cx, c.wrapping_add(0x30), sum_xzy(d));
+            }
+            let me = cx.actor(actor).o238();
+            let d = [rdf(cx, c.wrapping_add(0xc)) - me[0], rdf(cx, c.wrapping_add(0x10)) - me[1], rdf(cx, c.wrapping_add(0x14)) - me[2]];
+            let s = sum_xzy(d);
+            let reach = rdf(cx, ctx.wrapping_add(0x1c));
+            if reach * reach > s {
+                let looked = sight
+                    || (rd8(cx, c.wrapping_add(0x58)) != 0 && rd8(cx, ctx.wrapping_add(0x5a)) != 0)
+                    || (rd8(cx, c.wrapping_add(0x59)) != 0 && rd8(cx, ctx.wrapping_add(0x58)) != 0);
+                if !looked {
+                    let direction = if rd8(cx, ctx.wrapping_add(0x51)) != 0 { c.wrapping_add(0x1c) } else { 0 };
+                    let position = rd32(cx, c);
+                    let index = rd32(cx, position.wrapping_add(0x14));
+                    f270750(cx, position, index, scratch, c.wrapping_add(0x18), c.wrapping_add(0x2c), direction).await;
+                } else {
+                    let o = origin_of(cx, ctx);
+                    let to_origin = [o[0] - me[0], o[1] - me[1], o[2] - me[2]];
+                    let sum = if s > f32::from_bits(EPSILON) {
+                        let t = (to_origin[2] * d[2] + to_origin[1] * d[1] + to_origin[0] * d[0]) / s;
+                        let u = if 0.0 > t {
+                            0.0
+                        } else if t > 1.0 {
+                            1.0
+                        } else {
+                            t
+                        };
+                        let nu = 0.0 - u;
+                        sum_zyx([nu * d[0] + to_origin[0], d[1] * nu + to_origin[1], d[2] * nu + to_origin[2]])
+                    } else {
+                        sum_zyx([me[0] - o[0], me[1] - o[1], me[2] - o[2]])
+                    };
+                    wrf(cx, c.wrapping_add(0x2c), sqrt_stored(sum));
+                    let (length, tiny) = root_of(s);
+                    let mut v = d;
+                    let distance = if tiny {
+                        0.0
+                    } else {
+                        let inverse = 1.0f32 / length;
+                        v = [inverse * d[0], d[1] * inverse, d[2] * inverse];
+                        length
+                    };
+                    wrf(cx, c.wrapping_add(0x18), distance);
+                    if rd8(cx, ctx.wrapping_add(0x51)) != 0 {
+                        for (k, f) in v.iter().enumerate() {
+                            wrf(cx, c.wrapping_add(0x1c + 4 * k as u32), *f);
+                        }
+                    }
+                }
+            }
+            let distance = rdf(cx, c.wrapping_add(0x18));
+            if rdf(cx, ctx.wrapping_add(0x1c)) > distance {
+                in_reach = true;
+            } else {
+                wr8(cx, c.wrapping_add(0x4c), 0);
+                if f32::MAX > distance {
+                    open = true;
+                }
+            }
+        }
+    }
+    let retrying = !in_reach
+        && !open
+        && !sight
+        && cx.actor(actor).o264() == 0
+        && (cx.actor(actor).o28c() == NONE
+            || (rd8(cx, flag) != 0 && count_w > 0 && (rd16(cx, scratch.wrapping_add(0xae)) as i16) < 8));
+    let tries = if retrying { cx.actor(actor).o5e8().wrapping_add(1) } else { 0 };
+    cx.actor_mut(actor).set_o5e8(tries);
+    let mut chosen = NONE;
+    let mut taken = false;
+    if rd8(cx, ctx.wrapping_add(0x15)) != 0 && !in_reach {
+        let r = cx.rng.next_u32() >> 16;
+        chosen = ((r as i32).wrapping_mul(i32::from(count_w)) as u32) >> 16;
+        wr8(cx, flag, 0);
+        reset_keys(cx, actor);
+        let c = cands.wrapping_add(i32::from(chosen as u16 as i16).wrapping_mul(0x78) as u32);
+        if f260160(cx, c, ctx, actor).await == 0 {
+            return NONE;
+        }
+        taken = true;
+    }
+    if !taken {
+        f260060(cx, ctx, cands, actor, count).await;
+        let mut order: Vec<u32> = (0..n).collect();
+        cx.mem_write(CANDIDATE_COUNT, &(count as u16).to_le_bytes());
+        wr32(cx, CANDIDATE_COUNT + 4, cands);
+        {
+            let shared = std::cell::RefCell::new(&mut *cx);
+            x::math::f13da70(&mut order, &|a, b| f2600e0(&mut shared.borrow_mut(), a, b));
+        }
+        wrf(cx, ctx.wrapping_add(0x680), 0.0);
+        let answer = f2600a0(cx, ctx, 0, actor).await;
+        wr8(cx, ctx.wrapping_add(0x67c), answer);
+        let mut best = 0.0f32;
+        for i in 0..count_w.max(0) as usize {
+            let index = order[i] as u16;
+            let c = cands.wrapping_add(i32::from(index as i16).wrapping_mul(0x78) as u32);
+            if rd8(cx, c.wrapping_add(0x4c)) == 0 {
+                break;
+            }
+            if rd8(cx, ctx.wrapping_add(0x67c)) != 0 {
+                let with_penalty = rdf(cx, c.wrapping_add(0x54)) + rdf(cx, ctx.wrapping_add(0x680));
+                if best >= with_penalty {
+                    break;
+                }
+            }
+            if rd8(cx, ctx.wrapping_add(0x618)) != 0 {
+                x::ai::f25f7b0(cx, actor, ctx, c).await;
+            }
+            let score = cx.mem_u32(c.wrapping_add(0x54));
+            wr32(cx, c.wrapping_add(0x50), score);
+            if f2600a0(cx, ctx, c, actor).await != 0 {
+                let score = rdf(cx, c.wrapping_add(0x54));
+                if score > best {
+                    chosen = u32::from(index);
+                    best = score;
+                }
+            }
+        }
+    }
+    if chosen as u16 == 0xffff {
+        return NONE;
+    }
+    let winner = cands.wrapping_add(i32::from(chosen as u16 as i16).wrapping_mul(0x78) as u32);
+    if best_out != 0 {
+        copy_bytes(cx, best_out, winner, 0x78);
+    }
+    let key = rd32(cx, winner.wrapping_add(4));
+    if holder_out != 0 {
+        let cache = rd32(cx, SIGHT_CACHE);
+        let record = x::cache::f13e2d0(cx, cache, key).await;
+        let mut holder = NONE;
+        if record != 0 {
+            let size = rd32(cx, cache.wrapping_add(0x28));
+            if size == 4 {
+                holder = rd32(cx, record.wrapping_add(0xc));
+            } else {
+                logging::gap!((), "sim-ai gap: a sight-cache entry of {size} bytes ({:#x})", 0x260670);
+            }
+        }
+        wr32(cx, holder_out, if holder == actor.raw() { NONE } else { holder });
+    }
+    let (pending, own) = {
+        let a = cx.actor(actor);
+        (a.o3f2() != 0, a.o220() != 0)
+    };
+    if pending && !own && rd8(cx, winner.wrapping_add(0x5b)) == 0 {
+        cx.actor_mut(actor).set_o3f2(0);
+    }
+    if sight {
+        let r = x::ai::f1f90f0(cx, actor).await;
+        wr8(cx, scratch.wrapping_add(0x54), 0);
+        wr16(cx, scratch.wrapping_add(0x90), 0xffff);
+        wr16(cx, scratch.wrapping_add(0xae), 0);
+        wr16(cx, scratch.wrapping_add(0x110b0), 0);
+        wr16(cx, scratch.wrapping_add(0x70), 0);
+        wr16(cx, scratch.wrapping_add(0x72), 0);
+        let bsp = rd32(cx, BSP);
+        let blocks = rd32(cx, bsp.wrapping_add(0xc4)) as i32;
+        let element = if blocks > 0 { rd32(cx, bsp.wrapping_add(0xc8)) } else { 0 };
+        wr32(cx, scratch.wrapping_add(0x8c), element);
+        wr32(cx, scratch.wrapping_add(0x50), 0);
+        wr8(cx, scratch.wrapping_add(0xac), 0);
+        put_words(cx, scratch, &r);
+        put_words(cx, scratch.wrapping_add(0x140b8), &[0; 7]);
+        wr16(cx, scratch.wrapping_add(0x14188), 0);
+        copy_bytes(cx, scratch.wrapping_add(0x140d4), ctx.wrapping_add(0x6a0), 0xb6);
+        wr8(cx, flag, 1);
+    }
+    key
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
@@ -555,12 +1191,14 @@ mod tests {
         calls: Vec<(u32, Args)>,
         mem: BTreeMap<u32, u8>,
         answer: u32,
+        /// Answers taken one by one before `answer` is.
+        queue: Vec<u32>,
     }
 
     impl Host for Probe {
         fn callout<'a>(&'a mut self, addr: u32, args: &'a mut Args, _st: Stores<'a>) -> HostFuture<'a> {
             self.calls.push((addr, args.clone()));
-            let eax = self.answer;
+            let eax = if self.queue.is_empty() { self.answer } else { self.queue.remove(0) };
             Box::pin(async move { Ret::eax(eax) })
         }
 
@@ -968,5 +1606,198 @@ mod tests {
         w.put32(BSP_AT + 0xc4, 0);
         assert_eq!(with_cx!(w, cx, f260160(&mut cx, CAND, CTX, a).await), 0);
         assert!(w.probe.calls.is_empty());
+    }
+
+    // The position search: `2601f0`, `2605d0`, `260670`. Guest addresses of the tests below stay apart: the pool
+    // buffer is at `ARENA`, the scenario's blocks at `SCENE`.
+    const ARENA: u32 = 0x4_0000;
+    const SCENE: u32 = 0x8000;
+    const FLAG: u32 = 0x9100;
+    const SEARCH: u32 = 0x9200;
+
+    /// The scenario with one block of one element of one position at `SCENE + 0x400` (at `x`, `y`, `z`), the
+    /// structure bsp's block of four elements, and the arena the pool buffer takes.
+    fn scene(w: &mut World, at: [f32; 3]) {
+        const SETS: u32 = SCENE + 0x100;
+        const ELEMENTS: u32 = SCENE + 0x200;
+        const LIST: u32 = SCENE + 0x400;
+        w.put32(0x4e0350, SCENE);
+        w.put32(SCENE + 0x16c, SETS);
+        w.put32(SETS + 0x28, 1);
+        w.put32(SETS + 0x2c, LIST);
+        w.put32(SETS + 0x34, ELEMENTS);
+        w.put16(ELEMENTS + 0x38, 0);
+        w.put16(ELEMENTS + 0x3a, 1);
+        for (i, f) in at.iter().enumerate() {
+            w.putf(LIST + 4 * i as u32, *f);
+        }
+        w.put16(LIST + 0xc, 0xffff);
+        w.put32(LIST + 0x14, 1);
+        w.put32(0x4e0348, SCENE + 0x600);
+        w.put32(SCENE + 0x600 + 0xc4, 1);
+        w.put32(SCENE + 0x600 + 0xc8, SCENE + 0x700);
+        w.put32(SCENE + 0x700, 4);
+        w.put32(0x510c44, ARENA);
+        // The scenario point the search starts from: (1, 2, 3) in the world's frame.
+        for (i, f) in [1.0f32, 2.0, 3.0].iter().enumerate() {
+            w.putf(POINT + 4 * i as u32, *f);
+        }
+        w.put16(POINT + 0xc, 0xffff);
+    }
+
+    #[test]
+    fn f2601f0_stops_without_a_squad_or_a_position() {
+        let mut w = World::new();
+        let a = w.actor();
+        scene(&mut w, [1.0, 2.0, 3.0]);
+        w.ai.actors.get_mut(a).unwrap().set_squad(u32::MAX);
+        assert!(!with_cx!(w, cx, f2601f0(&mut cx, a, POINT, 1, 5.0, 0.0).await));
+        // A position index the bsp's block does not hold, with the byte `+0x229` clear.
+        w.ai.actors.get_mut(a).unwrap().set_squad(5);
+        assert!(!with_cx!(w, cx, f2601f0(&mut cx, a, POINT, 4, 5.0, 0.0).await));
+        assert!(!with_cx!(w, cx, f2601f0(&mut cx, a, POINT, -1, 5.0, 0.0).await));
+        assert!(w.probe.calls.is_empty());
+    }
+
+    #[test]
+    fn f2601f0_walks_the_squads_positions_and_answers_a_clear_one() {
+        let mut w = World::new();
+        let a = w.actor();
+        scene(&mut w, [1.0, 2.0, 3.0]);
+        w.ai.actors.get_mut(a).unwrap().set_squad(5);
+        w.probe.answer = 1;
+        // No margin: a position within the radius answers at once, and no path state is started.
+        assert!(with_cx!(w, cx, f2601f0(&mut cx, a, POINT, 1, 5.0, 0.0).await));
+        let calls: Vec<u32> = w.probe.calls.iter().map(|c| c.0).collect();
+        assert_eq!(calls, vec![0x204ec0, 0x205010]);
+        let (_, args) = &w.probe.calls[0];
+        assert_eq!((args.edx(), args.stack(0), args.stack(1)), (5, 0xf, 1));
+        assert!(!w.ai.scratch.ready, "the pool buffer is let go");
+    }
+
+    #[test]
+    fn f2601f0_a_position_out_of_the_radius_is_not_taken() {
+        let mut w = World::new();
+        let a = w.actor();
+        scene(&mut w, [10.0, 2.0, 3.0]);
+        w.ai.actors.get_mut(a).unwrap().set_squad(5);
+        // The walk gives the one position, then ends.
+        w.probe.queue = vec![0, 1, 0xffff];
+        assert!(!with_cx!(w, cx, f2601f0(&mut cx, a, POINT, 1, 5.0, 0.0).await));
+        assert_eq!(w.probe.calls.len(), 3);
+        // Just inside: (4, 2, 3) is 3 away.
+        scene(&mut w, [4.0, 2.0, 3.0]);
+        w.probe.queue = vec![0, 1];
+        assert!(with_cx!(w, cx, f2601f0(&mut cx, a, POINT, 1, 5.0, 0.0).await));
+    }
+
+    #[test]
+    fn f2601f0_looks_from_the_point_lifted_when_the_byte_is_set() {
+        let mut w = World::new();
+        let a = w.actor();
+        scene(&mut w, [1.0, 2.0, 3.0]);
+        {
+            let rec = w.ai.actors.get_mut(a).unwrap();
+            rec.set_squad(5);
+            rec.set_o229(1);
+            rec.set_unit(0x77);
+        }
+        w.probe.answer = 1;
+        // The index is outside the block; the byte `+0x229` lets it stand.
+        assert!(with_cx!(w, cx, f2601f0(&mut cx, a, POINT, 9, 5.0, 3.0).await));
+        let (addr, args) = w.probe.calls.last().unwrap().clone();
+        assert_eq!(addr, 0x29e050);
+        let frame = ARENA + 0x22974 - 0x100;
+        assert_eq!((args.eax(), args.ebx(), args.stack(1), args.stack(2)), (frame + 0x70, 0x77, u32::MAX, 0));
+        assert_eq!(args.stack(0), SCENE + 0x400);
+        assert_eq!((w.getf(frame + 0x70), w.getf(frame + 0x74), w.getf(frame + 0x78)), (1.0, 2.0, 3.0 + LIFT));
+    }
+
+    #[test]
+    fn f2605d0_an_actor_with_its_byte_set_settles_on_none() {
+        let mut w = World::new();
+        let a = w.actor();
+        w.ai.actors.get_mut(a).unwrap().set_o7(1);
+        assert_eq!(with_cx!(w, cx, f2605d0(&mut cx, a, CTX, 0, 0, ARENA, FLAG).await), NONE);
+        assert!(w.probe.calls.is_empty());
+    }
+
+    #[test]
+    fn the_array_sits_past_the_state_and_leaves_room_for_the_frame() {
+        let mut w = World::new();
+        assert_eq!(array_of(ARENA), ARENA + 0x14200);
+        let (room, end, frame) = with_cx!(
+            w,
+            cx,
+            (array_room(&cx, ARENA), array_of(ARENA) + array_room(&cx, ARENA) as u32 * CANDIDATE_BYTES, frame_of(&cx, ARENA))
+        );
+        assert_eq!(room, 0x1eb);
+        assert!(end <= frame);
+    }
+
+    #[test]
+    fn f260670_with_no_candidates_clears_the_keys() {
+        let mut w = World::new();
+        let a = w.actor();
+        w.put32(0x4f55d0, SEARCH);
+        w.put8(FLAG, 9);
+        let r = with_cx!(w, cx, f260670(&mut cx, a, CTX, CAND, 0, 0, 0, ARENA, FLAG).await);
+        assert_eq!(r, NONE);
+        assert_eq!((w.get8(SEARCH + 3), w.get8(FLAG)), (1, 0));
+        let rec = w.ai.actors.get(a).unwrap();
+        assert_eq!(rec.o3fe(), 3);
+        for i in 0..4 {
+            assert_eq!(&rec.bytes[0x402 + 6 * i..0x406 + 6 * i], &u32::MAX.to_le_bytes());
+        }
+    }
+
+    #[test]
+    fn f260670_normalises_the_offsets_and_leaves_an_invalid_candidate() {
+        let mut w = World::new();
+        let a = w.actor();
+        w.put32(0x4f55d0, SEARCH);
+        // The sight byte, the offset bytes `+0x54` and `+0x55`, kind 4: the first table's rows are `25dd50` and
+        // `25ec90`, which pass over an invalid candidate.
+        w.put8(CTX, 4);
+        w.put8(CTX + 0x56, 1);
+        w.put8(CTX + 0x54, 1);
+        w.put8(CTX + 0x55, 1);
+        for (i, f) in [1.0f32, 2.0, 3.0].iter().enumerate() {
+            w.putf(CTX + 0x620 + 4 * i as u32, *f);
+        }
+        for (i, f) in [4.0f32, 6.0, 3.0].iter().enumerate() {
+            w.putf(CAND + 0xc + 4 * i as u32, *f);
+        }
+        let r = with_cx!(w, cx, f260670(&mut cx, a, CTX, CAND, 1, 0, 0, ARENA, FLAG).await);
+        assert_eq!(r, NONE);
+        let inverse = 1.0f32 / 5.0;
+        // Retail has `30bf0` leave the vector unnormalised on a count of one candidate only through the sight
+        // byte's own measure; here the offset is (3, 4, 0), length 5.
+        for at in [0x34, 0x40] {
+            assert_eq!((w.getf(CAND + at), w.getf(CAND + at + 4), w.getf(CAND + at + 8)), (3.0 * inverse, 4.0 * inverse, 0.0));
+        }
+        // The second table ran once with no candidate: the sight kind pays 15 and answers one.
+        assert_eq!((w.getf(CTX + 0x680), w.get8(CTX + 0x67c)), (15.0, 1));
+        // The candidates were set for the sort.
+        assert_eq!((w.get32(CANDIDATE_COUNT), w.get32(CANDIDATE_COUNT + 4)), (1, CAND));
+        assert_eq!(w.get8(CAND + 0x4c), 0);
+    }
+
+    #[test]
+    fn set_byte_puts_a_byte_into_a_word() {
+        let mut r = [0u32; 20];
+        set_byte(&mut r, 0x45, 1);
+        assert_eq!(r[0x44 / 4], 0x100);
+        set_byte(&mut r, 0x45, 0);
+        set_byte(&mut r, 0x47, 0xab);
+        assert_eq!(r[0x44 / 4], 0xab00_0000);
+    }
+
+    #[test]
+    fn the_x87_lengths_are_the_roots_of_their_sums() {
+        assert_eq!(xzy_length([3.0, 4.0, 0.0]), (5.0, false));
+        assert_eq!(xzy_length([0.0, 0.0, 0.0]).1, true);
+        assert_eq!(root_of(25.0), (5.0, false));
+        assert_eq!(sqrt_stored(2.25), 1.5);
     }
 }
