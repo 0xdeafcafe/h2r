@@ -33,6 +33,7 @@ use sim_players::apply::{self, ApplySeams, PRE_SAVE};
 use sim_players::{PlayersState, leaving, membership};
 use sim_world::{Access, CONTROL_BYTES, EVENT_BYTES, StoreId as S, StoreSet, Tick};
 
+use crate::game_seam::leaves;
 use crate::record_callees;
 use crate::record_close::{self, PeerWalk};
 use crate::players_seam::tick_input::{self, CHANGE, EVENT_COUNT, EVENT_FIRST};
@@ -110,6 +111,10 @@ const GAME_TIME: u32 = 0x0051_0c54;
 /// engines table at `0x55e4d0` and whose `+0x2c` holds each player's entity.
 const GAME_ENGINE_GLOBALS: u32 = 0x004e_9ae8;
 const ENGINES: u32 = 0x0055_e4d0;
+/// Juggernaut's globals pointer (`[0x510c9c]`: roles word, teams word) and
+/// its engine's slot `+0x1c`.
+const JUGGERNAUT_GLOBALS: u32 = 0x0051_0c9c;
+const JUGGERNAUT_LEAVE: u32 = 0x0019_21f0;
 /// The event applies by kind: `84f30(eax)`, `84fb0(event)`, `850c0(eax)`,
 /// `85140(event)`, `854c0(event)`.
 pub const EVENT: [Callee; 5] = [
@@ -395,9 +400,11 @@ impl membership::Seams for SetSeams<'_, '_, '_> {
 }
 
 /// The callees below the player's leaving ([`leaving::Seams`]). The objects
-/// are the world's store; the engine's slots, events and entity updates, the
-/// unit release and the network's peer list are not ported, and each is a
-/// named gap that logs once and is skipped (no lifted fallback).
+/// are the world's store; the entity update, the user view, the peer list
+/// and Juggernaut's slot are Rust over guest memory. The target walk, the
+/// unit release, the engine hook, the event post and flush, and the other
+/// engines' slots are not ported: each is a named gap that logs once and is
+/// skipped (no lifted fallback).
 impl leaving::Seams for SetSeams<'_, '_, '_> {
     fn tick(&mut self) -> Result<u32, EntryError> {
         Ok(self.c.read(|m| m.u32(m.u32(GAME_TIME)?.wrapping_add(8)))?)
@@ -424,8 +431,7 @@ impl leaving::Seams for SetSeams<'_, '_, '_> {
     }
 
     fn entity_event(&mut self, entity: u32, flags: u32) -> Result<(), EntryError> {
-        logging::gap!((), "players.leave: the entity update 0xb58c0({entity:#x}, {flags:#x}) is not ported; no lifted fallback; skipped");
-        Ok(())
+        Ok(self.c.write(|m| leaves::entity_queue(m, entity, flags))?)
     }
 
     fn release_unit(&mut self, unit: u32, _flag: u32) -> Result<(), EntryError> {
@@ -434,8 +440,7 @@ impl leaving::Seams for SetSeams<'_, '_, '_> {
     }
 
     fn user_released(&mut self, user: i32) -> Result<(), EntryError> {
-        logging::gap!((), "players.leave: the user view release 0x13ac42 (user {user}) is not ported; no lifted fallback; skipped");
-        Ok(())
+        Ok(self.c.write(|m| leaves::user_view_clear(m, user))?)
     }
 
     fn peer_cookie(&mut self) -> Result<Option<u32>, EntryError> {
@@ -448,14 +453,8 @@ impl leaving::Seams for SetSeams<'_, '_, '_> {
         })?)
     }
 
-    fn forget_peer(&mut self, player: u32, _cookie: u32) -> Result<(), EntryError> {
-        logging::gap!((), "players.leave: the peer list update 0x69580 for player {player:#x} is not ported; no lifted fallback; skipped");
-        Ok(())
-    }
-
-    fn detached(&mut self) -> Result<(), EntryError> {
-        logging::gap!((), "players.leave: the rescan 0x152340 after a detach is not ported; no lifted fallback; skipped");
-        Ok(())
+    fn forget_peer(&mut self, player: u32, cookie: u32) -> Result<(), EntryError> {
+        Ok(self.c.write(|m| leaves::forget_peer(m, player, cookie))?)
     }
 
     fn engine_loaded(&mut self) -> Result<bool, EntryError> {
@@ -475,8 +474,36 @@ impl leaving::Seams for SetSeams<'_, '_, '_> {
         Ok(())
     }
 
-    fn engine_slot_leave(&mut self, player: u32) -> Result<(), EntryError> {
-        logging::gap!((), "players.leave: the engine's slot +0x1c (the role mask and teams of Juggernaut, 0x1921f0) for player {player:#x} is a guest virtual and is not ported; no lifted fallback; skipped");
+    fn engine_slot_leave(&mut self, players: &PlayersState, player: u32) -> Result<(), EntryError> {
+        let slot = self.c.read(|m| {
+            let globals = m.u32(GAME_ENGINE_GLOBALS)?;
+            let index = m.u32(globals.wrapping_add(0xc14))?;
+            let engine = m.u32(ENGINES.wrapping_add(index.wrapping_mul(4)))?;
+            m.u32(m.u32(engine)?.wrapping_add(0x1c))
+        })?;
+        if slot != JUGGERNAUT_LEAVE {
+            logging::gap!((), "players.leave: the engine's slot +0x1c {slot:#x} (only Juggernaut's {JUGGERNAUT_LEAVE:#x} is ported) for player {player:#x} is a guest virtual; no lifted fallback; skipped");
+            return Ok(());
+        }
+        // `1921f0`: nothing on a distributed client (engine type 4).
+        if leaving::Seams::engine_type(self)? == 4 {
+            return Ok(());
+        }
+        let (block, roles, entity, loaded) = self.c.read(|m| {
+            let block = m.u32(JUGGERNAUT_GLOBALS)?;
+            let globals = m.u32(GAME_ENGINE_GLOBALS)?;
+            let index = m.u32(globals.wrapping_add(0xc14))?;
+            let loaded = m.u32(ENGINES.wrapping_add(index.wrapping_mul(4)))? != 0;
+            Ok::<_, MemFault>((block, m.u16(block)?, m.u32(globals.wrapping_add(0x24))?, loaded))
+        })?;
+        let (roles, teams) = leaving::juggernaut_leave(players, roles, player);
+        self.c.write(|m| {
+            m.set_u16(block, roles)?;
+            if loaded && entity != u32::MAX {
+                leaves::entity_queue(m, entity, 0x20)?;
+            }
+            m.set_u16(block.wrapping_add(2), teams)
+        })?;
         Ok(())
     }
 

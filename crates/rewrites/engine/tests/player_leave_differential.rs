@@ -3,13 +3,13 @@
 //! `sim_players::leaving::leave`, and the engine's notice `0x157de0` as
 //! `sim_players::leaving::engine_notice`, over seeded players, globals,
 //! objects and engine blocks. The callees below them are stubbed and logged
-//! on both sides (the control bind, the block refresh, the unit's delete
-//! mark `b7360`, the target walk `baeb0`, the entity update `b58c0`, the unit
-//! release `cbf60`, the user view release `13ac42`, the peer update `69580`,
-//! the rescan `152340`; for the notice, the engine hook `158140`, its slot
+//! on both sides (the control bind, the block refresh, the target walk `baeb0`, the entity update `b58c0`, the unit
+//! release `cbf60`, the user view release `13ac42`, the peer update `69580`;
+//! the rescan `152340` runs for real; for the notice, the engine hook `158140`, its slot
 //! `+0x1c`, the event post `19eb30` and the flush `196470`). Compared: the
 //! calls in order with their arguments, the globals block, every player
-//! datum and the objects' bodies after.
+//! datum and the objects' bodies and header flags after. The delete mark
+//! `b7360` and its parent walk run for real, over objects linked by `+0x14`.
 //!
 //! Needs the user's XBE (`H2_XBE`, or `disc/default.xbe`); skipped without it.
 #![cfg(feature = "differential")]
@@ -18,6 +18,7 @@ use guest_layout::RecordImage;
 use ir::interp::{Cpu, FlatMemory, Flow, Memory};
 use lifted::Code;
 use sim_players::leaving::{self, Seams};
+use sim_objects::{ObjectRecord, ObjectTable};
 use sim_players::membership;
 use sim_players::{GLOBALS_SIZE, PLAYER_CAPACITY, PLAYER_SIZE, Globals, PlayerGlobals, Player, PlayersState};
 use sim_world::Pool;
@@ -53,18 +54,19 @@ const ENGINE_INDEX: u32 = 3;
 
 const BIND: u32 = 0x0018_72d0;
 const REFRESH: u32 = 0x0016_82bf;
-const DELETE: u32 = 0x000b_7360;
 const TARGETS: u32 = 0x000b_aeb0;
 const ENTITY: u32 = 0x000b_58c0;
 const RELEASE: u32 = 0x000c_bf60;
 const USER: u32 = 0x0013_ac42;
 const FORGET: u32 = 0x0006_9580;
-const DETACHED: u32 = 0x0015_2340;
 const NOTICE: u32 = 0x0015_7de0;
 const HOOK: u32 = 0x0015_8140;
 const EVENT: u32 = 0x0019_eb30;
 const FLUSH: u32 = 0x0019_6470;
 const LEAVE: u32 = 0x0015_2df0;
+const JUGGERNAUT: u32 = 0x0019_21f0;
+const JUGGERNAUT_PTR: u32 = 0x0051_0c9c;
+const JUGGERNAUT_BLOCK: u32 = 0x0078_1a00;
 
 struct Seed(u64);
 
@@ -92,13 +94,11 @@ fn bytes(mem: &mut FlatMemory, at: u32, len: usize) -> Vec<u8> {
 enum Call {
     Bind { user: i32, unit: u32 },
     Refresh { unit: u32, user: i32, mode: u32 },
-    Delete { unit: u32 },
     Targets,
     Entity { entity: u32, flags: u32 },
     Release { unit: u32, flag: u32 },
     User { user: i32 },
     Forget { player: u32, cookie: u32 },
-    Detached,
     Notice { player: u32 },
     Hook,
     Slot { player: u32 },
@@ -112,6 +112,8 @@ struct Scene {
     datums: Vec<Vec<u8>>,
     live: Vec<bool>,
     bodies: Vec<Vec<u8>>,
+    /// Each object's header flags (`+2`).
+    flags: Vec<u8>,
     entities: Vec<u32>,
     engine_type: u8,
     net_flag: bool,
@@ -152,14 +154,22 @@ fn scene(seed: &mut Seed) -> Scene {
         if seed.next() % 3 == 0 {
             b[0xd4..0xd8].copy_from_slice(&u32::MAX.to_le_bytes());
         }
+        // The parent link (`+0x14`): none, or a later slot (no cycle: `b7360`
+        // has no bound of its own).
+        let at = bodies.len() as u32;
+        let up = if at == 15 || seed.next() % 2 == 0 { u32::MAX } else { at + 1 + seed.next() % (15 - at) };
+        let parent = if up == u32::MAX { up } else { (0x8001 + up) << 16 | up };
+        b[0x14..0x18].copy_from_slice(&parent.to_le_bytes());
         bodies.push(b);
     }
+    let flags = (0..16).map(|_| seed.next() as u8).collect();
     let entities = (0..16).map(|_| if seed.next() % 3 == 0 { u32::MAX } else { seed.next() }).collect();
     Scene {
         globals,
         datums,
         live,
         bodies,
+        flags,
         entities,
         engine_type: [2, 3, 4][seed.next() as usize % 3],
         net_flag: seed.next() % 2 == 0,
@@ -191,6 +201,7 @@ fn load(mem: &mut FlatMemory, s: &Scene) {
     for (i, b) in s.bodies.iter().enumerate() {
         let at = BODIES + (BODY * i) as u32;
         put(mem, OBJHDR + 12 * i as u32 + 8, &at.to_le_bytes());
+        put(mem, OBJHDR + 12 * i as u32 + 2, &[s.flags[i]]);
         put(mem, at, b);
     }
     put(mem, TIME_PTR, &TIME.to_le_bytes());
@@ -239,7 +250,7 @@ fn lifted(mem: &mut FlatMemory, entry: u32, args: &[u32], esi: u32) -> Vec<Call>
     cpu.gpr[6] = esi;
     cpu.x87.control = 0x027f;
     let mut calls = Vec::new();
-    let stubs = [BIND, REFRESH, DELETE, TARGETS, ENTITY, RELEASE, USER, FORGET, DETACHED, NOTICE, HOOK, SLOT, EVENT, FLUSH];
+    let stubs = [BIND, REFRESH, TARGETS, ENTITY, RELEASE, USER, FORGET, NOTICE, HOOK, SLOT, EVENT, FLUSH];
     for _ in 0..200_000 {
         match lifted::code::step(&mut code, &mut cpu, mem).unwrap_or_else(|e| panic!("{entry:#x}: {e}")) {
             Flow::Return { target } if target == EXIT => return calls,
@@ -255,10 +266,6 @@ fn lifted(mem: &mut FlatMemory, entry: u32, args: &[u32], esi: u32) -> Vec<Call>
                     REFRESH => {
                         calls.push(Call::Refresh { unit: eax, user: arg(0) as i32, mode: arg(1) });
                         8
-                    }
-                    DELETE => {
-                        calls.push(Call::Delete { unit: eax });
-                        0
                     }
                     TARGETS => {
                         // The walk's first answer is no object: it ends.
@@ -280,10 +287,6 @@ fn lifted(mem: &mut FlatMemory, entry: u32, args: &[u32], esi: u32) -> Vec<Call>
                     }
                     FORGET => {
                         calls.push(Call::Forget { player: eax, cookie: ecx });
-                        0
-                    }
-                    DETACHED => {
-                        calls.push(Call::Detached);
                         0
                     }
                     NOTICE => {
@@ -325,7 +328,7 @@ fn lifted(mem: &mut FlatMemory, entry: u32, args: &[u32], esi: u32) -> Vec<Call>
 /// `whole` is set, else the port's own.
 struct Log {
     calls: Vec<Call>,
-    bodies: Vec<Vec<u8>>,
+    objects: ObjectTable,
     s: Scene,
     whole: bool,
 }
@@ -356,8 +359,7 @@ impl Seams for Log {
         Ok(self.s.engine_type)
     }
     fn delete_unit(&mut self, unit: u32) -> Result<(), ()> {
-        self.bodies[(unit & 0xffff) as usize][0x10b] |= 4;
-        self.calls.push(Call::Delete { unit });
+        leaving::mark_unit_deleted(&mut self.objects, unit);
         Ok(())
     }
     fn clear_targets(&mut self, _: u32) -> Result<(), ()> {
@@ -365,10 +367,7 @@ impl Seams for Log {
         Ok(())
     }
     fn detach_fields(&mut self, unit: u32, player: u32) -> Result<u32, ()> {
-        let b = &mut self.bodies[(unit & 0xffff) as usize];
-        b[0x13c..0x140].copy_from_slice(&u32::MAX.to_le_bytes());
-        b[0x140..0x144].copy_from_slice(&player.to_le_bytes());
-        Ok(u32::from_le_bytes([b[0xd4], b[0xd5], b[0xd6], b[0xd7]]))
+        Ok(leaving::unit_detach_fields(&mut self.objects, unit, player))
     }
     fn entity_event(&mut self, entity: u32, flags: u32) -> Result<(), ()> {
         self.calls.push(Call::Entity { entity, flags });
@@ -389,10 +388,6 @@ impl Seams for Log {
         self.calls.push(Call::Forget { player, cookie });
         Ok(())
     }
-    fn detached(&mut self) -> Result<(), ()> {
-        self.calls.push(Call::Detached);
-        Ok(())
-    }
     fn notice(&mut self, players: &PlayersState, player: u32) -> Result<(), ()> {
         if self.whole {
             self.calls.push(Call::Notice { player });
@@ -411,7 +406,7 @@ impl Seams for Log {
         self.calls.push(Call::Hook);
         Ok(())
     }
-    fn engine_slot_leave(&mut self, player: u32) -> Result<(), ()> {
+    fn engine_slot_leave(&mut self, _: &PlayersState, player: u32) -> Result<(), ()> {
         self.calls.push(Call::Slot { player });
         Ok(())
     }
@@ -446,13 +441,19 @@ fn compare(mem: &mut FlatMemory, st: &PlayersState, log: &Log, case: usize, what
         let at = DATA + PLAYER_SIZE * u32::from(h.index());
         assert_eq!(p.bytes[2..], bytes(mem, at, PLAYER_SIZE as usize)[2..], "{what} case {case}: player {}", h.index());
     }
-    for (i, b) in log.bodies.iter().enumerate() {
-        assert_eq!(*b, bytes(mem, BODIES + (BODY * i) as u32, BODY), "{what} case {case}: object body {i}");
+    for i in 0..16u16 {
+        let o = log.objects.at_slot_of(u32::from(i)).expect("a live object").1;
+        assert_eq!(o.body, bytes(mem, BODIES + (BODY * usize::from(i)) as u32, BODY), "{what} case {case}: object body {i}");
+        assert_eq!(o.flags, bytes(mem, OBJHDR + 12 * u32::from(i) + 2, 1)[0], "{what} case {case}: object header flags {i}");
     }
 }
 
 fn log_of(s: Scene, whole: bool) -> Log {
-    Log { calls: Vec::new(), bodies: s.bodies.clone(), s, whole }
+    let mut objects = ObjectTable::new(16, 0x626f);
+    for (body, flags) in s.bodies.iter().zip(&s.flags) {
+        objects.alloc(ObjectRecord { flags: *flags, body_size: BODY as u16, body: body.clone(), ..Default::default() }).expect("a slot");
+    }
+    Log { calls: Vec::new(), objects, s, whole }
 }
 
 #[test]
@@ -461,7 +462,7 @@ fn player_leaving_matches_lifted() {
     let mut base = image.ram.clone();
     base.bytes.truncate(RAM);
     let mut seed = Seed(0x51ee_70f0_cafe_d00d);
-    let (mut seen, mut with_unit, mut with_user, mut walked, mut forgot) = (0, 0, 0, 0, 0);
+    let (mut seen, mut with_unit, mut with_user, mut walked, mut forgot, mut chained) = (0, 0, 0, 0, 0, 0);
     for case in 0..400 {
         let s = scene(&mut seed);
         let mut mem = base.clone();
@@ -472,10 +473,13 @@ fn player_leaving_matches_lifted() {
         let unit = st.players.get(st.players.handle_at(h as u16).unwrap()).unwrap().unit();
         let user = st.players.get(st.players.handle_at(h as u16).unwrap()).unwrap().local_user();
         let mut log = log_of(s, true);
+        let before: Vec<u8> = (0..16).map(|i| log.objects.at_slot_of(i).unwrap().1.flags).collect();
         block_on(leaving::leave(&mut st, &mut log, h)).unwrap();
         let want = lifted(&mut mem, LEAVE, &[h], 0);
         assert_eq!(log.calls, want, "leave case {case}: the callee calls");
         compare(&mut mem, &st, &log, case, "leave");
+        let marked = (0..16u32).filter(|i| log.objects.at_slot_of(*i).unwrap().1.flags != before[*i as usize]).count();
+        chained += usize::from(marked > 1);
         seen += 1;
         with_unit += usize::from(unit != u32::MAX);
         with_user += usize::from(user != -1);
@@ -484,6 +488,7 @@ fn player_leaving_matches_lifted() {
     }
     assert_eq!(seen, 400);
     assert!(with_unit > 200 && with_user > 100, "the cases reach the detach ({with_unit}, {with_user})");
+    assert!(chained > 20, "the cases mark a parent walk ({chained})");
     assert!(walked > 50 && forgot > 50, "the cases reach the walk and the peer update ({walked}, {forgot})");
 }
 
@@ -510,4 +515,45 @@ fn engine_notice_matches_lifted() {
         hooked += usize::from(want.contains(&Call::Hook));
     }
     assert!(posted > 100 && hooked > 20, "the cases reach the post and the hook ({posted}, {hooked})");
+}
+
+/// Juggernaut's slot `+0x1c` (`0x1921f0` with the teams' rebuild `0x192b20`)
+/// as `leaving::juggernaut_leave` and the entity update the slot makes:
+/// the roles and teams words, and the one `b58c0` call.
+#[test]
+fn juggernaut_leave_matches_lifted() {
+    let Some(image) = lifted::image::Image::get() else { return };
+    let mut base = image.ram.clone();
+    base.bytes.truncate(RAM);
+    let mut seed = Seed(0x1a66_e12a_07d0_5eed);
+    let (mut changed, mut teamed, mut updated) = (0, 0, 0);
+    for case in 0..400 {
+        let s = scene(&mut seed);
+        let roles = seed.next() as u16;
+        let teams = seed.next() as u16;
+        let entity = if seed.next() % 3 == 0 { u32::MAX } else { seed.next() };
+        let mut mem = base.clone();
+        load(&mut mem, &s);
+        put(&mut mem, JUGGERNAUT_PTR, &JUGGERNAUT_BLOCK.to_le_bytes());
+        put(&mut mem, JUGGERNAUT_BLOCK, &roles.to_le_bytes());
+        put(&mut mem, JUGGERNAUT_BLOCK + 2, &teams.to_le_bytes());
+        put(&mut mem, ENGINE_GLOBALS + 0x24, &entity.to_le_bytes());
+        let st = state(&s);
+        let handles = st.players.handles();
+        let h = handles[seed.next() as usize % handles.len()].raw();
+        let (want_roles, want_teams, mut want_calls) = if s.engine_type == 4 {
+            (roles, teams, Vec::new())
+        } else {
+            let (r, t) = leaving::juggernaut_leave(&st, roles, h);
+            let calls = if s.loaded && entity != u32::MAX { vec![Call::Entity { entity, flags: 0x20 }] } else { Vec::new() };
+            (r, t, calls)
+        };
+        let calls = lifted(&mut mem, JUGGERNAUT, &[h], 0);
+        assert_eq!(calls, std::mem::take(&mut want_calls), "juggernaut case {case}: the entity update");
+        assert_eq!(bytes(&mut mem, JUGGERNAUT_BLOCK, 4), [want_roles.to_le_bytes(), want_teams.to_le_bytes()].concat(), "juggernaut case {case}: the roles and teams");
+        changed += usize::from(want_roles != roles);
+        teamed += usize::from(want_teams != 0);
+        updated += calls.len();
+    }
+    assert!(changed > 50 && teamed > 50 && updated > 50, "the cases reach the clear, the teams and the update ({changed}, {teamed}, {updated})");
 }
