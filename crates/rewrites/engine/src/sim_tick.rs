@@ -1475,7 +1475,7 @@ mod tests {
         g.map(guest_layout::points::TICK_CLOCK.base & !0xfff, 0x1000);
         g.put_u32(guest_layout::points::TICK_CLOCK.base, clock).put_u32(clock + CLOCK_COUNTER, 5);
         let log: &'static Log = Box::leak(Box::new(Log::default()));
-        let lend: &'static Lend = Box::leak(Box::new(Lend(Mutex::new(Some(World::new(1))))));
+        let lend: &'static Lend = Box::leak(Box::new(Lend(Mutex::new(Some(GameWorld.take())))));
         let ledger: &'static Mutex<Ledger> = Box::leak(Box::new(Mutex::new(Ledger::new())));
         let rows: &'static Rows<'static> = Box::leak(Box::new(Rows {
             rate_hz: 4,
@@ -1547,7 +1547,7 @@ mod tests {
         let l = d.ledger.lock().unwrap();
         // The row's one callout, and the envelope's three under its own row.
         assert_eq!((l.callouts(0), l.callouts(ENVELOPE_ROW), l.total_callouts(), l.total_calls()), (1, 3, 4, 0));
-        assert_eq!(callout_rows(ENVELOPE_TABLE, S::Objects), 6, "the player-set change and the five event applies");
+        assert_eq!(callout_rows(ENVELOPE_TABLE, S::Objects), 5, "the envelope's object callouts (seam ledger)");
         assert_eq!((callout_rows(WORLD_TABLE, S::Objects), callout_rows(WORLD_TABLE, S::Rng)), (1, 1));
         assert_eq!(callout_rows(WORLD_TABLE, S::Players), 0);
         assert_eq!(callout_rows(SYSTEMS, S::Rng), 18, "the real table's World rows call out into the RNG 18 times (seam-ledger.toml)");

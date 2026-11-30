@@ -366,7 +366,8 @@ mod tests {
         let nodes = nodes(&[9.0, 1.0, 2.0, 3.0]);
         let mut list = OpenList { open: vec![0, 1, 2, 3] };
         list.sift_down(&nodes, 0);
-        assert_eq!(list.open, vec![1, 0, 2, 3]);
+        // 9 sinks past 1 (cost 1), then past 3 (cost 3).
+        assert_eq!(list.open, vec![1, 3, 2, 0]);
         let mut list = OpenList { open: vec![0, 1, 2, 3] };
         list.sift_down(&nodes, 4);
         assert_eq!(list.open, vec![0, 1, 2, 3]);
@@ -380,7 +381,8 @@ mod tests {
         nodes.nodes[0].limit = 2;
         nodes.nodes[1].limit = 1;
         nodes.close_chain(2, 7);
-        assert!(nodes.nodes[2].closed && nodes.nodes[1].closed && nodes.nodes[0].closed);
+        // Node 0 still waits for a second child: it stays open.
+        assert!(nodes.nodes[2].closed && nodes.nodes[1].closed && !nodes.nodes[0].closed);
         assert_eq!(nodes.nodes[2].link, 7);
         assert_eq!(nodes.nodes[0].closed_children, 1);
         assert_eq!(nodes.result, -1);

@@ -101,7 +101,7 @@ mod tests {
         let r = handle(&rt, json!({"addrs": [0x337100, "0x500000"], "reset": true})).unwrap();
         assert_eq!(r["total"], 0);
         assert_eq!(r["rows"][1], json!({"addr": "0x500000", "entries": 0}));
-        assert_eq!(handle(&rt, Value::Null).unwrap()["rows"].as_array().unwrap().len(), 4, "reads the set kept");
+        assert_eq!(handle(&rt, Value::Null).unwrap()["rows"].as_array().unwrap().len(), 3, "reads the set kept: the two ranged entries and 0x500000");
     }
 
     #[test]
