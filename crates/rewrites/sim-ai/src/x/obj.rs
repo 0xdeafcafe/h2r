@@ -207,3 +207,71 @@ pub async fn f211640(cx: &mut AiCx<'_>, object: u32) {
 pub async fn fa7bc0(cx: &mut AiCx<'_>, word: u32, object: u32) {
     call(cx, 0xa7bc0, &[(Reg::Eax, word), (Reg::Edx, object)], &[]).await;
 }
+
+/// `2960e0` (`esi` the word `[0x4e0350]`, `ebx` a pointer to `limit` words, written, stack 0 `limit`): the
+/// objects of the scenario's AI points, one handle a word from the front of the block (none after the last);
+/// `eax` is how many. `limit` is `0x7d0`, the block's words.
+pub async fn f2960e0(cx: &mut AiCx<'_>, source: u32, limit: u32) -> (i32, Vec<u32>) {
+    let mut mem = [Some(Mem::new(Slot::Reg(Reg::Ebx), &vec![0; limit as usize]))];
+    let ret = call_mem(cx, 0x2960e0, &[(Reg::Esi, source)], &[limit], &mut mem).await;
+    (ret.eax as i32, mem[0].take().expect("the block comes back").words)
+}
+
+/// `1efb40` (`esi` a pointer to five words, written, stack 0 an object): whether the object has a frame to
+/// describe (`al`); the words are what it found, which the callers do not read.
+pub async fn f1efb40(cx: &mut AiCx<'_>, object: u32) -> bool {
+    let mut mem = [Some(Mem::new(Slot::Reg(Reg::Esi), &[0; 5]))];
+    call_mem(cx, 0x1efb40, &[], &[object], &mut mem).await.eax as u8 != 0
+}
+
+/// A frame of an object: its `0x34` bytes as the words a matrix callee reads (the scale, the nine of the
+/// rotation, the translation).
+pub type Frame = [u32; 13];
+
+/// `142570` (`eax` a pointer to three floats, `edx` a pointer to three floats, written, stack 0 a pointer to the
+/// frame): the vector carried by the frame.
+pub async fn f142570(cx: &mut AiCx<'_>, v: [f32; 3], frame: &Frame) -> [f32; 3] {
+    let mut mem = [
+        vec3(Slot::Reg(Reg::Eax), v),
+        vec3(Slot::Reg(Reg::Edx), [0.0; 3]),
+        Some(Mem::new(Slot::Stack(0), frame)),
+    ];
+    call_mem(cx, 0x142570, &[], &[0], &mut mem).await;
+    mem[1].as_ref().expect("the block comes back").to_floats::<3>()
+}
+
+/// `142640` (`eax` a pointer to three floats, `ecx` a pointer to the frame, `edx` a pointer to three floats,
+/// written): the vector carried by the frame, as `142570` with the frame in a register.
+pub async fn f142640(cx: &mut AiCx<'_>, v: [f32; 3], frame: &Frame) -> [f32; 3] {
+    let mut mem = [
+        vec3(Slot::Reg(Reg::Eax), v),
+        Some(Mem::new(Slot::Reg(Reg::Ecx), frame)),
+        vec3(Slot::Reg(Reg::Edx), [0.0; 3]),
+    ];
+    call_mem(cx, 0x142640, &[], &[], &mut mem).await;
+    mem[2].as_ref().expect("the block comes back").to_floats::<3>()
+}
+
+/// `142700` (`esi` a pointer to three floats, `ecx` a pointer to the frame, `edx` a pointer to three floats,
+/// written): the point as the frame sees it (the translation taken off, then the frame undone).
+pub async fn f142700(cx: &mut AiCx<'_>, v: [f32; 3], frame: &Frame) -> [f32; 3] {
+    let mut mem = [
+        vec3(Slot::Reg(Reg::Esi), v),
+        Some(Mem::new(Slot::Reg(Reg::Ecx), frame)),
+        vec3(Slot::Reg(Reg::Edx), [0.0; 3]),
+    ];
+    call_mem(cx, 0x142700, &[], &[], &mut mem).await;
+    mem[2].as_ref().expect("the block comes back").to_floats::<3>()
+}
+
+/// `1427f0` (`eax` a pointer to three floats, `ecx` a pointer to the frame, `edx` a pointer to three floats,
+/// written): the direction as the frame sees it (the frame undone, no translation).
+pub async fn f1427f0(cx: &mut AiCx<'_>, v: [f32; 3], frame: &Frame) -> [f32; 3] {
+    let mut mem = [
+        vec3(Slot::Reg(Reg::Eax), v),
+        Some(Mem::new(Slot::Reg(Reg::Ecx), frame)),
+        vec3(Slot::Reg(Reg::Edx), [0.0; 3]),
+    ];
+    call_mem(cx, 0x1427f0, &[], &[], &mut mem).await;
+    mem[2].as_ref().expect("the block comes back").to_floats::<3>()
+}
