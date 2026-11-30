@@ -30,10 +30,6 @@ pub const ID: &str = "sim-tick";
 /// The process's ledger, over every tick the driver runs.
 pub static LEDGER: Mutex<Ledger> = Mutex::new(Ledger::new());
 
-/// The tick number the frame's services last ran for
-/// ([`engine::frame_services::step`]).
-static SERVICES_AT: Mutex<Option<u32>> = Mutex::new(None);
-
 /// A copy of the ledger now.
 pub fn ledger() -> Ledger {
     *LEDGER.lock().unwrap_or_else(|e| e.into_inner())
@@ -129,13 +125,9 @@ async fn body(
         world: Some(&ProcessWorld),
     };
     // The parity capture brackets what retail's `GAME_TICK` does: the
-    // sim's rows and the frame's services ([`crate::parity`]).
+    // sim's rows and, inside it, the frame's services ([`crate::parity`]).
     crate::parity::entry(&cx, &sound);
     let ret = sim_tick::run_rows(cx.clone(), &LEDGER, present, bodies, &seamed).await?;
-    // The lifted reference ([`sim_tick::Bodies::NONE`]) has no Rust services.
-    if bodies.rust {
-        engine::frame_services::step(&cx, sim_tick::GUEST_RESERVE, &SERVICES_AT).await?;
-    }
     crate::parity::exit(&cx, &sound);
     engine::tick_poses::run(&cx, sim_tick::GUEST_RESERVE).await?;
     crate::sim_sound::entries::phase(&cx, &sound).await?;

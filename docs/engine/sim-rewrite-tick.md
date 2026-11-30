@@ -101,8 +101,9 @@ seam and after a row that writes the game or players store) and `scatter`
 (before every seam row and every callout, for the records a row marked
 `Dirty`); a fault in either ends the tick. The AI's notice is
 row 19's callee (`engine::game_seam::rows`); the end fade is Rust. Rows 24 and 25 are not
-rows of the table: `engine::frame_services::step` runs them once per tick
-number after the table (the frame's services, docs/engine/sim-world-design.md,
+rows of the table: `engine::frame_services::step` runs them inside
+`sim_tick::run_table`, before row 26 `first_person` and only in a tick whose run
+flag is set, as `game_tick` calls them (the frame's services, docs/engine/sim-world-design.md,
 "Outside the World"). The other rows of this table still import their record at
 each run, as below.
 
