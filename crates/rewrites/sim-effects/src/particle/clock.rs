@@ -22,7 +22,8 @@
 //! `{a, b, cursor}`, the place record and the `always` byte. It handles one
 //! location, and hands the cursor on to the next. How long a system
 //! lives, and so how many ticks it is called for, is not here: the effect's
-//! location walk `0x178c80` and the system's event clock decide it.
+//! event time (`0x1792b0`, [`super::stepper`]) and its location walk
+//! `0x178c80` ([`super::walk`]) decide it.
 //!
 //! The observers the fade measures from are the local players' views
 //! (`[0x4e8c20]`, `0x358` bytes each from `0x4e9c8c`); the distance is the
@@ -60,8 +61,8 @@ pub struct Observer {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Lod {
     /// The local players, `[0x4e8c20] + 8` of them. `None` when `[0x4686c4]`
-    /// is -1: retail then reads page zero for the observer, which is a named
-    /// gap here.
+    /// is -1: retail then reads page zero for the observer, a logged gap
+    /// that takes one observer at zero with scale zero.
     pub observers: Option<Vec<Observer>>,
     /// `[0x510c50]` set with its byte `+5` non-zero: every system is seen at full emission.
     pub no_lod: bool,
@@ -192,8 +193,14 @@ pub fn fade(r: &dyn Retail, entry: u32, flags: u16, lod: &Lod, position: [f32; 3
     if count == 0 {
         return 0.0;
     }
-    let Some(observers) = &lod.observers else {
-        panic!("particles: the emission fade measures from a director that is not set ([0x4686c4] is -1): retail reads page zero for the observer");
+    // Retail reads page zero for the observer: position and scale zero.
+    let page_zero;
+    let observers = match &lod.observers {
+        Some(o) => o,
+        None => {
+            page_zero = logging::gap!(vec![Observer { position: [0.0; 3], scale: 0.0 }], "particles: the emission fade measures from a director that is not set ([0x4686c4] is -1): retail reads page zero for the observer, taken as an observer at zero with scale zero (0x248970)");
+            &page_zero
+        }
     };
     let range = Range::read(r, entry);
     let floor = if flags & FLOOR != 0 { 1.0 } else { 0.0 };
@@ -294,6 +301,7 @@ pub fn system_tick(c: &mut Ctx<'_>, k: &Tick, lod: &Lod) -> u32 {
             frame: &frame,
             spawned: &mut *c.spawned,
             unborn: &mut *c.unborn,
+            owners: &mut *c.owners,
         };
         emitter::step(&mut inner, &call);
         next = c.table.emitters.get(em).expect("a live emitter").next();

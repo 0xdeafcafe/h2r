@@ -19,6 +19,10 @@
 //!   with its attachments and event tail, over the typed table.
 //! - [`clock`]: the system clock `0x175270`, the location `0x248620` and
 //!   `0x248d90`, and the emission fade `0x248970`.
+//! - [`owner`]: the effect owner's 16 system pairs `0x178af0`, `0x178b30`
+//!   and `0x178b80`.
+//! - [`walk`]: the effect's location walk `0x178c80` with the location
+//!   filter `0x17ae50` and the surface test, over the system clock.
 //! - [`stepper`]: `start`, `tick` and `read`, with no guest running.
 //!
 //! What the world answers (the systems of a tag, the interface objects, the
@@ -29,12 +33,14 @@ pub mod birth;
 pub mod clock;
 pub mod emitter;
 pub mod inputs;
+pub mod owner;
 pub mod place;
 pub mod records;
 pub mod shape;
 pub mod stepper;
 pub mod table;
 pub mod update;
+pub mod walk;
 
 #[cfg(test)]
 mod clock_tests;

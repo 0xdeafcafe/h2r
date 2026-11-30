@@ -292,7 +292,7 @@ impl Tail for Spec {
 
 impl StepEnv for Spec {
     fn systems(&mut self, effect: u32) -> Option<Vec<SystemSpec>> {
-        (effect == 1).then(|| vec![SystemSpec { flags: 0, entry: 0, emitters: vec![], tag_data: 0 }])
+        (effect == 1).then(|| vec![SystemSpec { flags: 0, entry: 0, emitters: vec![], tag_data: 0, span: None }])
     }
     fn child(&mut self, _: u32) -> Option<SystemSpec> {
         None

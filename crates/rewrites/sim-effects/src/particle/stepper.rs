@@ -22,18 +22,20 @@
 //! with it.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Arc, OnceLock};
 
 use sim_world::Handle;
 
-use super::clock::{self, Lod, Tick};
+use super::clock::{self, Lod};
 use super::emitter::{self, Ctx, Frame, Location, PlaceRecord, Props, Spawned, Tail};
+use super::owner::Owners;
 use super::place;
 use super::records::{NONE, System, system_flag};
 use super::shape::Retail;
 use super::table::ParticleTable;
 use super::update::{self, Call};
+use super::walk::{self, EffectLoc, Walk};
 
 pub use super::emitter::{BirthEvent, EventRef, Ground, Interface};
 
@@ -78,8 +80,15 @@ pub struct EmitterSpec {
     /// The emitter's block in the definition (`0xb8` bytes): its rate and
     /// shape properties.
     pub params: u32,
-    /// Ticks the emitter births for.
-    pub emit_ticks: u32,
+}
+
+/// The effect event a system belongs to, as its definition gives it: the
+/// duration is `lo` when it equals `hi`, else a draw between them
+/// (`0x1782a0`, event `+8` and `+0xc`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct EventSpan {
+    pub lo: f32,
+    pub hi: f32,
 }
 
 /// One particle system of an effect.
@@ -93,20 +102,25 @@ pub struct SystemSpec {
     pub emitters: Vec<EmitterSpec>,
     /// The particle tag's data, non-zero to run the movement stage.
     pub tag_data: u32,
+    /// The event the system's effect plays it in: it is ticked while the
+    /// event runs (`0x1792b0` steps the event's time, `0x178c80` ticks).
+    /// `None` for a child, which lives with its particle, and for a system
+    /// with no event, which is not ticked.
+    pub span: Option<EventSpan>,
 }
 
 impl SystemSpec {
-    /// The system an entry defines: its `+0x30` emitters at `+0x34`, each
-    /// birthing for `emit_ticks`, and the flags `0x173fd0` gives a system of
-    /// it.
-    pub fn from_entry(r: &dyn Retail, entry: u32, tag_data: u32, emit_ticks: u32) -> Self {
+    /// The system an entry defines: its `+0x30` emitters at `+0x34`, in the
+    /// event `span`, and the flags `0x173fd0` gives a system of it.
+    pub fn from_entry(r: &dyn Retail, entry: u32, tag_data: u32, span: Option<EventSpan>) -> Self {
         let count = r.word(entry.wrapping_add(0x30)) as i32;
         let blocks = r.word(entry.wrapping_add(0x34));
         Self {
             flags: emitter::system_flags(r.byte(entry.wrapping_add(0x16))),
             entry,
-            emitters: (0..count.max(0) as u32).map(|i| EmitterSpec { params: blocks.wrapping_add(0xb8 * i), emit_ticks }).collect(),
+            emitters: (0..count.max(0) as u32).map(|i| EmitterSpec { params: blocks.wrapping_add(0xb8 * i) }).collect(),
             tag_data,
+            span,
         }
     }
 
@@ -173,6 +187,63 @@ struct Live {
     /// The particle a child system follows.
     parent: Option<Handle>,
     depth: u16,
+    /// The effect's owner, whose 16 pairs bound its systems.
+    owner: u32,
+    /// The event clock a start's systems share; `None` for a child.
+    clock: Option<Clock>,
+}
+
+/// The event a start plays, shared by its systems: the duration is drawn
+/// once, at the first tick that has the retail space for the scale.
+struct Window {
+    span: EventSpan,
+    duration: OnceLock<f32>,
+}
+
+/// One system's copy of the effect's event time (`+0x60`, `+0x64`), stepped
+/// as `0x1792b0` steps it.
+struct Clock {
+    window: Arc<Window>,
+    time: f32,
+    ended: bool,
+    /// The system's age and rate are set (`0x17add0`).
+    begun: bool,
+}
+
+impl Clock {
+    fn duration(&self, r: &dyn Retail, stream: &AtomicU32) -> f32 {
+        *self.window.duration.get_or_init(|| {
+            let EventSpan { lo, hi } = self.window.span;
+            // `ucomiss lo, hi`: only an ordered, equal pair is taken as it is.
+            if lo == hi {
+                return lo;
+            }
+            // The start's stream stands for the effect's (`0x177c20`).
+            let mut x87 = crate::event::state();
+            let seed = crate::event::drawn("duration", crate::random::range(&mut x87, stream.load(Ordering::Relaxed), r.word(crate::random::SCALE), lo.to_bits(), hi.to_bits()));
+            stream.store(seed, Ordering::Relaxed);
+            f32::from_bits(crate::event::drawn("duration", crate::random::store_f32(&mut x87)))
+        })
+    }
+
+    /// `0x1792b0`'s step of the event: the time before and the step taken,
+    /// `None` once the event has ended. The step is the tick, or what is
+    /// left of the duration; the tick that reaches it ends the event.
+    fn advance(&mut self, duration: f32, dt: f32) -> Option<(f32, f32)> {
+        if self.ended {
+            return None;
+        }
+        let remaining = duration - self.time;
+        let step = if remaining > dt { dt } else { remaining };
+        let before = self.time;
+        if dt < remaining {
+            self.time += dt;
+        } else {
+            self.time = duration;
+            self.ended = true;
+        }
+        Some((before, step))
+    }
 }
 
 /// One particle as the renderer reads it.
@@ -209,6 +280,9 @@ pub struct Stepper {
     pub dropped: u64,
     /// Births the pool had no slot for, or the owner stopped.
     pub unborn: u64,
+    /// The effect owners' system pairs.
+    owners: Owners,
+    next_owner: u32,
 }
 
 /// [`update::Env`] over a stepper [`Env`].
@@ -262,7 +336,7 @@ impl Stepper {
     }
 
     pub fn with_table(table: ParticleTable) -> Self {
-        Self { table, lives: Vec::new(), previous: BTreeMap::new(), gaps: BTreeSet::new(), dropped: 0, unborn: 0 }
+        Self { table, lives: Vec::new(), previous: BTreeMap::new(), gaps: BTreeSet::new(), dropped: 0, unborn: 0, owners: Owners::default(), next_owner: 0 }
     }
 
     pub fn table(&self) -> &ParticleTable {
@@ -289,6 +363,7 @@ impl Stepper {
         self.table = ParticleTable::with_capacity(t.particles.capacity(), t.emitters.capacity(), t.systems.capacity());
         self.lives.clear();
         self.previous.clear();
+        self.owners = Owners::default();
     }
 
     /// Start effect `effect` at `place`, its births drawing from `seed`.
@@ -299,21 +374,33 @@ impl Stepper {
             return;
         };
         let stream = Arc::new(AtomicU32::new((seed ^ (seed >> 32)) as u32));
+        // The effect's handle: its 16 pairs bound the systems it owns.
+        let owner = self.next_owner;
+        self.next_owner = self.next_owner.wrapping_add(1) % NONE;
+        self.owners.open(owner);
+        let window = specs.iter().find_map(|s| s.span).map(|span| Arc::new(Window { span, duration: OnceLock::new() }));
         for (index, spec) in specs.into_iter().enumerate() {
-            if let Some(live) = self.make(effect, index, place, spec, stream.clone(), None, 0) {
+            let clock = spec.span.and(window.clone()).map(|window| Clock { window, time: 0.0, ended: false, begun: false });
+            if let Some(live) = self.make(effect, index, place, spec, stream.clone(), None, 0, owner, clock) {
                 self.lives.push(live);
             }
         }
+        self.owners.close_if_empty(owner);
     }
 
     /// A system in the table, or none when the pool is full. Its location and
     /// emitters are the first tick's.
     #[allow(clippy::too_many_arguments)]
-    fn make(&mut self, effect: u32, index: usize, place: Place, spec: SystemSpec, stream: Arc<AtomicU32>, parent: Option<Handle>, depth: u16) -> Option<Live> {
+    fn make(&mut self, effect: u32, index: usize, place: Place, spec: SystemSpec, stream: Arc<AtomicU32>, parent: Option<Handle>, depth: u16, owner: u32, clock: Option<Clock>) -> Option<Live> {
+        // `0x173fd0`: an owner with every pair in use makes no system.
+        if !self.owners.has_free(owner) {
+            self.dropped += 1;
+            return None;
+        }
         let mut system = System::default();
         system.set_flags(spec.flags | system_flag::ACTIVE);
         system.set_tag(effect);
-        system.set_owner(NONE);
+        system.set_owner(owner);
         system.set_colour(emitter::DEFAULT_COLOUR);
         system.set_word(0x14, NONE);
         for link in [0x30usize, 0x34, 0x38, 0x3c, 0x40, 0x44, 0x4c] {
@@ -323,6 +410,8 @@ impl Stepper {
             self.dropped += 1;
             return None;
         };
+        // `0x178b30`: the owner pairs the entry with the system.
+        self.owners.add(owner, spec.entry, handle.raw());
         Some(Live {
             effect,
             index,
@@ -337,6 +426,8 @@ impl Stepper {
             bounds: [f32::MAX, -f32::MAX, f32::MAX, -f32::MAX, f32::MAX, -f32::MAX],
             parent,
             depth,
+            owner,
+            clock,
         })
     }
 
@@ -371,7 +462,11 @@ impl Stepper {
         lives.append(&mut children);
         lives.retain(|live| {
             let drained = live.emitters.iter().all(|&e| self.table.emitters.get(e).is_none_or(|e| e.first() == NONE));
-            let emitting = live.spec.emitters.iter().any(|e| live.ticks < e.emit_ticks);
+            // A start emits while its event runs; a child while its particle lives.
+            let emitting = match &live.clock {
+                Some(c) => !c.ended,
+                None => live.parent.is_some(),
+            };
             let active = self.table.systems.get(live.system).is_some_and(|s| s.flags() & system_flag::ACTIVE != 0);
             // A child lives while the particle it follows does.
             let orphaned = live.parent.is_some_and(|p| self.table.particles.get(p).is_none());
@@ -387,18 +482,35 @@ impl Stepper {
     /// The system's tick (`0x175270`): its inputs, its location's emission
     /// and each emitter's rate, placement and births. A child it makes is a
     /// new system (`children`) that steps from the next tick. The ticks a
-    /// system is called for are the env's ([`EmitterSpec::emit_ticks`]): the
-    /// owner's location walk (`0x178c80`) decides them in retail.
+    /// system is called for are its event's: [`Clock::advance`] steps the
+    /// event time as `0x1792b0` does, and the location walk (`0x178c80`,
+    /// [`walk::run`]) makes the system's tick.
     fn births(&mut self, env: &mut dyn Env, r: &dyn Retail, live: &mut Live, scene: &Scene, children: &mut Vec<Live>) {
-        if !live.spec.emitters.iter().any(|e| live.ticks < e.emit_ticks) {
+        let (a, b) = match &mut live.clock {
+            Some(clock) => {
+                let duration = clock.duration(r, &live.stream);
+                if !clock.begun {
+                    // `0x17add0`: the system's time is 0 and its rate is `1 / duration`, or 1.
+                    clock.begun = true;
+                    let s = self.table.systems.get_mut(live.system).expect("a live system");
+                    s.set_flags(s.flags() | system_flag::ACTIVE);
+                    s.set_age(0.0);
+                    s.set_rate(if duration > 0.0 { 1.0 / duration } else { 1.0 });
+                }
+                match clock.advance(duration, TICK) {
+                    Some(step) => step,
+                    None => return,
+                }
+            }
+            // A child: its age, as it follows its particle.
+            None if live.parent.is_some() => (self.table.systems.get(live.system).expect("a live system").age(), TICK),
+            None => return,
+        };
+        if live.spec.emitters.is_empty() {
             return;
         }
         let frame = frame(scene);
         let lod = env.lod();
-        let (age, first) = {
-            let s = self.table.systems.get(live.system).expect("a live system");
-            (s.age(), s.word(0x30))
-        };
         // A child follows its particle; a start stays where it was made.
         let prev = match live.parent.and_then(|p| self.table.particles.get(p)) {
             Some(p) => PlaceRecord::at(p.position),
@@ -407,7 +519,8 @@ impl Stepper {
         let mut stream = live.stream.load(Ordering::Relaxed);
         let mut spawned: Vec<Spawned> = Vec::new();
         {
-            let tick = Tick { system: live.system, entry: live.spec.entry, a: age, b: TICK, cursor: first, place: prev, dt: TICK };
+            let locations = [EffectLoc { node: 0xffff, position: prev.position, place: prev }];
+            let walk = Walk { system: live.system, entry: live.spec.entry, a, b, dt: TICK, node: None, locations: &locations };
             let mut tail = TailOf(&mut *env);
             let mut c = Ctx {
                 r,
@@ -418,10 +531,11 @@ impl Stepper {
                 frame: &frame,
                 spawned: &mut spawned,
                 unborn: &mut self.unborn,
+                owners: &mut self.owners,
             };
             // The walk starts at the system's first location; with none the
             // call makes one.
-            clock::system_tick(&mut c, &tick, &lod);
+            walk::run(&mut c, &walk, &lod);
             live.location = c.table.systems.get(live.system).map_or(NONE, |s| s.word(0x30));
         }
         live.emitters = clock::emitters_of(&self.table, live.location);
@@ -460,11 +574,21 @@ impl Stepper {
             bounds: [f32::MAX, -f32::MAX, f32::MAX, -f32::MAX, f32::MAX, -f32::MAX],
             parent: Some(s.parent),
             depth: parent.depth + 1,
+            owner: parent.owner,
+            clock: None,
         }
     }
 
     fn release_system(&mut self, system: Handle) {
+        self.forget(system);
         let _ = self.table.systems.free(system);
+    }
+
+    /// `0x178b80`: the owner's pair for the system is free again.
+    fn forget(&mut self, system: Handle) {
+        let Some(owner) = self.table.systems.get(system).map(|s| s.owner()) else { return };
+        self.owners.forget(owner, system.raw());
+        self.owners.close_if_empty(owner);
     }
 
     /// Free a finished system's slots.
@@ -481,6 +605,7 @@ impl Stepper {
         if let Some(loc) = self.table.locations.at_chain(live.location) {
             let _ = self.table.locations.free(loc);
         }
+        self.forget(live.system);
         let _ = self.table.systems.free(live.system);
     }
 

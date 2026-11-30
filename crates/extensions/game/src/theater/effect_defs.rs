@@ -8,14 +8,13 @@
 //!
 //! ```text
 //! effe data   +0x14 count, +0x18 events (0x38 each)
-//!   event     +0x30 count, +0x34 systems (0x38 each)     first event only
+//!   event     +0x08/+0x0c duration bounds, +0x30 count, +0x34 systems (0x38 each)     first event only
 //!   system    +0x04 particle tag, +0x16 flags, +0x30 count, +0x34 emitters (0xb8 each)
 //! prt3 data   the interface (0x137bd0) objects, answered by `Interface`
 //! ```
 //!
 //! What it does not answer is named: the effect's later events (the event
-//! clock `0x17add0` times them), the system's emission length (the effect's
-//! location walk `0x178c80` decides it, so a system is ticked for [`EMIT_TICKS`]), the particles'
+//! clock `0x17add0` times them), the particles'
 //! looks (the particle tag's size, colour and bitmap properties, drawn by
 //! the renderer's own effect materials; [`Looks`] come from the caller),
 //! and the particle tags' interface objects, which are the guest's
@@ -28,16 +27,11 @@ use std::sync::{Arc, Mutex};
 use guest_layout::memory::GuestMemory;
 use sim_effects::particle::records::Particle;
 use sim_effects::particle::shape::Retail;
-use sim_effects::particle::stepper::{Interface, SystemSpec};
+use sim_effects::particle::stepper::{EventSpan, Interface, SystemSpec};
 use theater_state::particles::{EffectDefs, Looks, SystemDef};
 
 /// The tag table's pointer (`[0x4e3b44]`).
 const TAGS: u32 = 0x004e_3b44;
-/// Ticks a system is ticked for: the system tick `0x175270` is ported, but
-/// the effect's location walk `0x178c80` that decides how long is not, so a
-/// system runs this long (20 s at 30 Hz) and then drains.
-pub const EMIT_TICKS: u32 = 30 * 20;
-
 /// The guest's memory as the stepper's retail space: the image and the
 /// tag data. An unmapped address reads 0, as a flat space would.
 pub struct Tags<'a>(pub &'a dyn GuestMemory);
@@ -93,6 +87,8 @@ impl<'a, I: Interfaces> MapEffects<'a, I> {
             return None;
         }
         let event = r.word(data.wrapping_add(0x18));
+        // The event's duration bounds (`+8`, `+0xc`): the systems tick for it.
+        let span = EventSpan { lo: f32::from_bits(r.word(event.wrapping_add(8))), hi: f32::from_bits(r.word(event.wrapping_add(0xc))) };
         let count = r.word(event.wrapping_add(0x30)) as i32;
         let systems = r.word(event.wrapping_add(0x34));
         let defs = (0..count.max(0) as u32)
@@ -100,7 +96,7 @@ impl<'a, I: Interfaces> MapEffects<'a, I> {
                 let entry = systems.wrapping_add(0x38 * i);
                 let particle = r.word(entry.wrapping_add(4));
                 let tag_data = r.data(particle).unwrap_or(0);
-                let spec = SystemSpec::from_entry(r, entry, tag_data, EMIT_TICKS);
+                let spec = SystemSpec::from_entry(r, entry, tag_data, Some(span));
                 let looks = self.interfaces.looks(particle);
                 SystemDef { looks: spec.emitters.iter().filter_map(|_| looks).collect(), spec }
             })
@@ -122,7 +118,7 @@ impl<I: Interfaces> EffectDefs for MapEffects<'_, I> {
     fn child(&self, entry: u32) -> Option<SystemSpec> {
         let r = &self.tags;
         let particle = r.word(entry.wrapping_add(4));
-        Some(SystemSpec::from_entry(r, entry, r.data(particle).unwrap_or(0), EMIT_TICKS))
+        Some(SystemSpec::from_entry(r, entry, r.data(particle).unwrap_or(0), None))
     }
 
     fn interface(&self, tag: u32) -> Option<Interface> {
@@ -178,6 +174,8 @@ mod tests {
         m.0.insert(table + 0x10 + 8, effe);
         m.0.insert(effe + 0x14, 1);
         m.0.insert(effe + 0x18, events);
+        m.0.insert(events + 8, 2.0f32.to_bits());
+        m.0.insert(events + 0xc, 2.0f32.to_bits());
         m.0.insert(events + 0x30, 2);
         m.0.insert(events + 0x34, systems);
         for (i, emitters) in [3u32, 1].into_iter().enumerate() {
@@ -197,7 +195,8 @@ mod tests {
         assert_eq!(systems[0].spec.emitters.len(), 3);
         assert_eq!(systems[1].spec.emitters.len(), 1);
         assert_eq!(systems[0].spec.emitters[1].params, 0x5000 + 0xb8);
-        assert_eq!(systems[0].spec.emitters[0].emit_ticks, EMIT_TICKS);
+        assert_eq!(systems[0].spec.span, Some(EventSpan { lo: 2.0, hi: 2.0 }));
+        assert_eq!(systems[1].spec.span, systems[0].spec.span);
         // The answer is kept: the same slice again.
         assert!(Arc::ptr_eq(&systems, &defs.systems(1).unwrap()));
     }
