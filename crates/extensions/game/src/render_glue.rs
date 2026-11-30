@@ -290,14 +290,15 @@ pub fn render_options(settings: Option<&Arc<settings::Store>>) -> Result<LiveOpt
         let mut options = launch;
         for (field, def, value) in &rows {
             let value = i64::from(value.get());
-            let name = crate::graphics_options::choice_name(def, value)
-                .unwrap_or_else(|| panic!("render options: {}: {value} is not one of its values", def.key));
-            // The relight arms are launch values: the Lighting row stays at
-            // Retail beside them.
-            if *field == "lighting" && launch.lighting.is_relight() {
+            let name = crate::graphics_options::name_or_default(def, value);
+            // The relight arms and Dynamic are launch values with no row:
+            // the Lighting row stays at Retail beside them.
+            if *field == "lighting" && (launch.lighting.is_relight() || launch.lighting == native_render::Lighting::Dynamic) {
                 continue;
             }
-            options.apply(field, name).unwrap_or_else(|e| panic!("render options: {e}"));
+            if let Err(e) = options.apply(field, name) {
+                logging::error_once!(target: "graphics", "render options: {e}; the row runs its default");
+            }
         }
         options
     }))

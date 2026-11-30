@@ -125,7 +125,9 @@ pub static AMBIENT_OCCLUSION: Def = row!(
 /// by `native_render::lighting`; here they leave the row at Retail.
 fn lighting_env(text: &str) -> Result<Value, String> {
     let t = text.trim();
-    if t.eq_ignore_ascii_case("relight-on") || t.eq_ignore_ascii_case("relight-off") {
+    // The relight review values and Dynamic are launch values with no row
+    // (native_render reads them): the row stays at Retail.
+    if ["relight-on", "relight-off", "dynamic"].iter().any(|v| t.eq_ignore_ascii_case(v)) {
         return Ok(Value::Int(0));
     }
     LIGHTING.parse(t)
@@ -279,6 +281,15 @@ pub fn choice_name(def: &Def, value: i64) -> Option<&'static str> {
         Kind::Choice(choices) => choices.iter().find(|c| c.value == value).map(|c| c.name),
         _ => None,
     }
+}
+
+/// The name of `value`, or of the row's default when `value` is none of
+/// its values: a value the game does not know runs as the default
+/// (docs/graphics/graphics-options.md, "Known values").
+pub fn name_or_default(def: &Def, value: i64) -> &'static str {
+    choice_name(def, value)
+        .or_else(|| def.default.as_int().and_then(|d| choice_name(def, d)))
+        .expect("a row's default is one of its values")
 }
 
 /// Each row's field and the name of the value `store` holds, for
@@ -464,9 +475,17 @@ mod tests {
 
     #[test]
     fn an_unknown_value_names_as_the_rows_default() {
-        assert_eq!(name_or_default(&REFLECTIONS, 2), "retail");
+        assert_eq!(name_or_default(&REFLECTIONS, 7), "retail");
+        assert_eq!(name_or_default(&REFLECTIONS, 2), "full");
         assert_eq!(name_or_default(&REFLECTIONS, 1), "planar");
         assert_eq!(name_or_default(&LIGHTING, -4), "retail");
+    }
+
+    #[test]
+    fn dynamic_lighting_is_a_launch_value_with_no_row() {
+        assert_eq!(lighting_env("dynamic"), Ok(Value::Int(0)));
+        assert_eq!(lighting_env("Dynamic"), Ok(Value::Int(0)));
+        assert!(LIGHTING.check(Value::Int(2)).is_err(), "Dynamic is not a value of the row");
     }
 
     #[test]
