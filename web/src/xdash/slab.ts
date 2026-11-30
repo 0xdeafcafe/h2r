@@ -8,9 +8,9 @@
 // faces the eye (|n.v| 1) and the band turns away (the data's 0.555)
 // [data] (settings_list.xip S_Aud_panel_support_21's normals and rings).
 // Seen off-axis, side walls drew dark bands either side of each line that the
-// captures don't have, so there are none [by-eye]. Behind a panel, a flat
-// backing polygon stands in for the mask texture's shape (MK_BACKING's
-// colour, a hard edge [by-eye: the masks' 10-30 texel feather isn't drawn]).
+// captures don't have, so there are none [by-eye]. Behind a panel, a mask
+// backing (filesMaterials.ts, MK_BACKING) gives the dark fill: its contour the
+// panel's outer edge, its feather a retail mask's.
 
 import * as THREE from "three";
 import { falloff, type Falloff, type Rgba } from "./falloff";
@@ -104,8 +104,6 @@ export const SLAB_MATERIALS = {
   DarkSurfaces2: { side: [203, 205, 85, 90], front: [10, 100, 0, 0] },
 } as const satisfies Record<string, Falloff>;
 
-/** PanelBacking_03 [data] (mat:154): the panels' dark fill. */
-export const PANEL_BACKING_03: Rgba = [4, 20, 0, 240];
 /** A ring dot's dark hole [capture] (rec: the dots' centres, 0,8,0). */
 export const DOT_HOLE: Rgba = [0, 8, 0, 230];
 

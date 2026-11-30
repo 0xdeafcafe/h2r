@@ -106,11 +106,15 @@ materials, so only their fade differs.
 | Label plate | 14.5 h, a top-left cut, a tail down the left, a 45° chevron end; JewelSurface02 unlit, GameHilite on GameHilite_01 lit; label Heading, NavType or HilightedType | capture (rec); materials data |
 | Value bar | under the plate by 0.07 h, 1.06 h tall, its end nesting under the chevron; DarkSurfaces2; value Body | capture; data |
 | Frame | header, right bracket and bottom strip in FlatSurfaces, four ring dots, PanelBacking_03 behind; re-cut for two rows | capture; data |
+| Backing | PanelBacking_03 (4, 20, 0 at 240) under the whole panel as a mask backing (`filesMaterials.ts`): its 50% contour the frame's outer edge and the well's left side, its feather panel_select's median, 0.8465 world units (`BACKING_FEATHER`); nothing behind shows through but left of the plates' tails, as the capture shows the orb there | data for the colour and feather; contour derived |
 | CONTINUE | a slim bar 9.1 × 0.95 h in the strip, 0.12-of-height cuts, lit as a plate | capture |
-| Place | the capture's first plate at the same place and size on the picture through the level's viewpoint, on the bars' plane z −166.3; the box centred on the picture's height (`fieldsPlace`) | capture on the data's camera; owner's decision |
+| Place | the capture's first plate at the same place and size on the picture through the level's viewpoint, on the bars' plane z −166.3; the box centred on the picture's height (`fieldsPlace`); `h` comes out at 1.052 world units | capture on the data's camera; owner's decision |
 
 `h` is one plate body's height; every number is in `fieldsLayout.ts` with
-its source. The pointer and screen-reader buttons are one per field
+its source. The stills against the mock and the capture at four picture
+shapes, and the browser run against the mock, are in
+[the field list note](../notes/2026-11-30-field-list.md). The pointer and
+screen-reader buttons are one per field
 ("Gamertag, MasterChief" / "Sign-in code, empty") and Continue.
 
 ## Sign in with a code
@@ -145,9 +149,8 @@ Every refusal is a TellUser with the error sound; OK returns to:
 
 ## Not verified
 
-- The field list's stills against `retail-account-recovery.webp` and the
-  signed-off `recover-ours.png`, and the browser run against the mock:
-  not yet taken.
+- The frame's fill: retail's header, bracket and strip read mid-green over
+  a darker well; ours are the backing's dark under FlatSurfaces' clear front.
 
 - The emblem's orientation in the pod against a retail Live icon.
 - Metal_Chrome's look: its anisotropic shader is not in the data, so the

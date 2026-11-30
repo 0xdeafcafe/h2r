@@ -9,6 +9,7 @@
 // top-left corner; `fieldsPlace` puts them in the world.
 
 import * as THREE from "three";
+import { ACCOUNTS_MASKS } from "./accountsParts";
 import { pose, type Viewpoint } from "./scene";
 import type { P2 } from "./slab";
 
@@ -82,7 +83,7 @@ export interface FieldRowLayout {
 
 /** The whole panel for `n` fields, in h, y up. */
 export interface FieldsLayout {
-  /** PanelBacking_03 between the header and the strip, the plates' left to the bracket. */
+  /** PanelBacking_03's mask contour under the whole panel: the frame's outer edge. */
   backing: P2[];
   /** FlatSurfaces frame pieces: the header, the right bracket, the bottom strip. */
   frame: P2[][];
@@ -112,7 +113,13 @@ export function fieldsLayout(n = 2): FieldsLayout {
   const R = REC, L = R.L;
   const lastBar = (n - 1) * R.pitch + 1 + R.gap + R.bar;
   const T = lastBar + R.toStrip, B = T + R.strip;
-  const backing = down([[-0.1, -R.headGap], [15.25, -R.headGap], [15.25, T], [-0.1, T]]);
+  // The backing under the whole panel: the frame's outer edge (the header, the
+  // bracket and the strip, as below) and the well's left side, x -0.1 (the
+  // plates' tails) [derived].
+  const backing = down([
+    [-0.35, -0.5], [-0.35, -1.6], [0.3, -2.25], [9.5, -2.25], [9.9, -2.65], [14.35, -2.65], [15.25, -1.75], [15.25, -1.55],
+    [15.9, -2.2], [16.45, -2.2], [16.45, B - 0.55], [15.9, B], [-1.3, B], [-2.75, T + 0.9], [-2.0, T], [-0.1, T], [-0.1, -R.headGap],
+  ]);
   const frame = [
     down([[-1.3, -0.3], [14.6, -0.3], [15.25, -0.95], [15.25, -1.75], [14.35, -2.65], [9.9, -2.65], [9.5, -2.25], [0.3, -2.25], [-0.35, -1.6], [-0.35, -0.5], [-1.3, -0.45]]),
     down([[15.25, -1.55], [15.9, -2.2], [16.45, -2.2], [16.45, B - 0.55], [15.9, B], [15.25, B]]),
@@ -142,6 +149,15 @@ export function fieldsLayout(n = 2): FieldsLayout {
     box: [x0, y0, x1, y1],
   };
 }
+
+/** The backing's feather in world units: the median of panel_select's per-edge
+ * feather on the List's own panel_backing, 0.8465 [data] (ACCOUNTS_MASKS, the
+ * 10%-90% run across each edge). The field list's backing is the same
+ * PanelBacking_03 under the same mask's edge, on the same plane. */
+export const BACKING_FEATHER = (() => {
+  const f = [...ACCOUNTS_MASKS.as_panel_backing!.feather].sort((a, b) => a - b);
+  return (f[(f.length - 1) >> 1]! + f[f.length >> 1]!) / 2;
+})();
 
 /** The List's panel plane [data] (accountselection.xip: the bars at z
  * -166.3, as/:533-708). */

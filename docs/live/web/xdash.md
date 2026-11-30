@@ -107,7 +107,8 @@ the room goes (`releaseXdash`).
 
 The dev page `web/xdash.html` (not built) takes:
 
-- `?w=&h=` for its size;
+- `?w=&h=` for its size; a picture larger than the window is scaled down
+  to fit it, its drawing buffer still `w` × `h`, so it is never cropped;
 - `?ref=<file in public/_ref/>&split=` to lay a capture over the left part
   of the frame;
 - `?attract=1` to fly the menu in;

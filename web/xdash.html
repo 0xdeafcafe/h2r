@@ -1,9 +1,9 @@
 <!doctype html>
-<!-- Dev page for the dashboard scene (src/xdash/): ?w=&h= size; ?attract=1 flies the menu in; ?items=A,B,C,D[,E] sets the bars' words; ?art=<url> holds a picture in the orb; ?screen=games starts on the Games screen; ?screen=accounts starts on the account List (&accounts=MasterChief,Arbiter its kept accounts, the first the active one, empty for none; &title= its title; &into=accounts makes A on the main menu fly there instead of to Games; &state=fields shows its field list, SIGN IN WITH A CODE, with &values=MasterChief,123 456 in its value bars and &row=0..2 highlighted; A on SIGN IN WITH A CODE shows it, B goes back); ?overlay=wait shows the wait cursor's layer over it (W shows or hides it); ?overlay=keyboard shows the on-screen keyboard (&title=, &text=, &max=, &field=username|code|invite; K shows it) over its hidden input (keyboardInput.ts: typing, paste, IME, Enter for DONE, Escape to cancel, and a pad's buttons), and, while the input hasn't the focus, the keys Enter (A), Escape (B), Tab (X, the next page), Backspace (LB), Space (RB), Shift (L3), [ and ] (LT and RT) and End (Start); ?overlay=message shows the message (&kind=block|tell|ask, &text=, &default=yes|no; M shows or hides it), whose page buttons and keys (arrows, Enter, Escape) are messageDialog.ts's; arrows move, Enter or A presses (into Games from the main menu), Escape or B backs out; ?ref=<file in public/_ref/> lays a reference over it (&split=0..1 its share, from the left); ?still=1 stops the clock (window.renderAt(seconds) draws one frame). Not built. -->
+<!-- Dev page for the dashboard scene (src/xdash/): ?w=&h= size (a picture larger than the window is scaled down to fit it, never cropped); ?attract=1 flies the menu in; ?items=A,B,C,D[,E] sets the bars' words; ?art=<url> holds a picture in the orb; ?screen=games starts on the Games screen; ?screen=accounts starts on the account List (&accounts=MasterChief,Arbiter its kept accounts, the first the active one, empty for none; &title= its title; &into=accounts makes A on the main menu fly there instead of to Games; &state=fields shows its field list, SIGN IN WITH A CODE, with &values=MasterChief,123 456 in its value bars and &row=0..2 highlighted; A on SIGN IN WITH A CODE shows it, B goes back); ?overlay=wait shows the wait cursor's layer over it (W shows or hides it); ?overlay=keyboard shows the on-screen keyboard (&title=, &text=, &max=, &field=username|code|invite; K shows it) over its hidden input (keyboardInput.ts: typing, paste, IME, Enter for DONE, Escape to cancel, and a pad's buttons), and, while the input hasn't the focus, the keys Enter (A), Escape (B), Tab (X, the next page), Backspace (LB), Space (RB), Shift (L3), [ and ] (LT and RT) and End (Start); ?overlay=message shows the message (&kind=block|tell|ask, &text=, &default=yes|no; M shows or hides it), whose page buttons and keys (arrows, Enter, Escape) are messageDialog.ts's; arrows move, Enter or A presses (into Games from the main menu), Escape or B backs out; ?ref=<file in public/_ref/> lays a reference over it (&split=0..1 its share, from the left); ?still=1 stops the clock (window.renderAt(seconds) draws one frame). Not built. -->
 <html><head><meta charset="utf-8"><title>xdash</title>
 <style>@font-face { font-family: "Barlow Condensed"; src: url("/src/dash/fonts/BarlowCondensed-Medium.ttf") format("truetype"); font-weight: 500; }
-html,body{margin:0;background:#000}canvas{display:block}#ref{position:absolute;left:0;top:0;pointer-events:none}#ui{position:absolute;left:0;top:0}</style></head>
-<body><canvas id="c" aria-hidden="true"></canvas><img id="ref" alt=""><div id="ui"></div>
+html,body{margin:0;background:#000;overflow:hidden}#stage{position:relative;transform-origin:0 0}canvas{display:block}#ref{position:absolute;left:0;top:0;pointer-events:none}#ui{position:absolute;left:0;top:0}</style></head>
+<body><div id="stage"><canvas id="c" aria-hidden="true"></canvas><img id="ref" alt=""><div id="ui"></div></div>
 <script type="module">
 import { createXdash } from "/src/xdash/scene.ts";
 import { accountRows } from "/src/xdash/accounts.ts";
@@ -17,6 +17,12 @@ const c = document.getElementById("c");
 c.style.width = w + "px"; c.style.height = h + "px";
 const ui = document.getElementById("ui");
 ui.style.width = w + "px"; ui.style.height = h + "px";
+// A w x h picture larger than the window is shown whole, scaled down to fit
+// (its drawing buffer stays w x h): never cropped at the right or bottom.
+const stage = document.getElementById("stage");
+const fit = () => { const k = Math.min(1, innerWidth / w, innerHeight / h); stage.style.transform = k < 1 ? `scale(${k})` : ""; };
+fit();
+addEventListener("resize", fit);
 const x = createXdash(c, q.get("items")?.split(","));
 x.resize(w, h);
 window.xdash = x;

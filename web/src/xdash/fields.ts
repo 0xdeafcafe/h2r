@@ -10,11 +10,12 @@
 // HilightedType, as the sl/ plate does [data] (S3.xap:1519-1545).
 
 import * as THREE from "three";
-import { CHAMFER, DOT_R, fieldsLayout, fieldsPlace, WORDS } from "./fieldsLayout";
+import { BACKING_FEATHER, CHAMFER, DOT_R, fieldsLayout, fieldsPlace, WORDS } from "./fieldsLayout";
+import { createFilesMaterials } from "./filesMaterials";
 import { dataText } from "./kit";
 import { gameHilite } from "./materials";
 import type { Viewpoint } from "./scene";
-import { DOT_HOLE, flatMaterial, PANEL_BACKING_03, polygonGeometry, ring, slabGeometry, slabMaterial, type P2 } from "./slab";
+import { DOT_HOLE, flatMaterial, offset, polygonGeometry, ring, slabGeometry, slabMaterial, type P2 } from "./slab";
 import { CAP, textMesh, TYPE_COLOURS } from "./text";
 
 /** A field of the list: its label and the value shown in its bar. */
@@ -62,7 +63,19 @@ export function createFieldsPanel(view: FieldsView, viewpoint: Viewpoint, order:
   const lit = own(gameHilite("GameHilite_01"));
   lit.side = THREE.DoubleSide;
 
-  add(polygonGeometry(L.backing, -0.01), own(flatMaterial(PANEL_BACKING_03)));
+  // PanelBacking_03 under the whole panel, shaped as the List's own backing is
+  // (slice 3's mask backing): 4,20,0 at 240 [data] (mat:154) under a mask
+  // whose 50% contour is the frame's outer edge [derived] and whose feather is
+  // panel_select's [data] (BACKING_FEATHER, in world units, so / scale). The
+  // mask shader reads the mesh's own x and z: the polygon is laid in x, z and
+  // turned up into the panel's plane.
+  const feather = BACKING_FEATHER / place.scale;
+  // The mesh reaches a feather past the contour, where the mask is spent.
+  const backingGeo = polygonGeometry(offset(L.backing, -feather)).rotateX(Math.PI / 2);
+  const mask = { polygon: L.backing, feather: L.backing.map(() => feather), peak: 1 };
+  const backing = add(backingGeo, own(createFilesMaterials({ fieldsBacking: mask }).get("PanelBacking_03", backingGeo, "fieldsBacking")!));
+  backing.rotation.x = -Math.PI / 2;
+  backing.position.z = -0.01;
   for (const f of L.frame) add(slab(f), flat);
   const hole = own(flatMaterial(DOT_HOLE));
   for (const [x, y] of L.dots) {

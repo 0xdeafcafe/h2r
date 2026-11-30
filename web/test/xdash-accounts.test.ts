@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import * as THREE from "three";
 import { ACCOUNTS_LEVEL, ACCOUNTS_SCENE, accountRows, BARS, createAccountsScreen, fieldStep, firstRow, ListSelection, LIST_ONLY, STATE_FADE, WAYS_IN } from "../src/xdash/accounts";
-import { barOutline, CHAMFER, fieldsLayout, fieldsPlace, plateOutline, REC, slimOutline } from "../src/xdash/fieldsLayout";
+import { BACKING_FEATHER, barOutline, CHAMFER, fieldsLayout, fieldsPlace, plateOutline, REC, slimOutline } from "../src/xdash/fieldsLayout";
 import { offset, signedArea, slabGeometry } from "../src/xdash/slab";
 import { ACCOUNTS_MASKS } from "../src/xdash/accountsParts";
-import { MASK_POINTS } from "../src/xdash/filesMasks";
+import { MASK_POINTS, maskAlpha } from "../src/xdash/filesMasks";
 import { partGeometry } from "../src/xdash/parts";
 import { createXdashScene } from "../src/xdash/scene";
 import { rowAction, SIGN_IN_TITLE, signInModel } from "../src/dash/accountsModel";
@@ -189,6 +189,16 @@ describe("the field list (SIGN IN WITH A CODE)", () => {
     expect(contTop).toBeLessThan(lastBarBottom);
     expect(Math.max(...strip.map(([, y]) => y))).toBeCloseTo(lastBarBottom - REC.toStrip, 6);
     expect(contTop).toBeCloseTo(lastBarBottom - REC.toStrip - REC.contTop, 6);
+  });
+
+  test("the backing: PanelBacking_03's mask under the whole panel, panel_select's feather", () => {
+    const L = fieldsLayout(2);
+    expect(L.backing.length).toBeLessThanOrEqual(MASK_POINTS);
+    expect(BACKING_FEATHER).toBeCloseTo(0.8465, 4);
+    const mask = { polygon: L.backing, feather: L.backing.map(() => 0.8), peak: 1 };
+    // Solid well inside the header, the well, the bracket and the strip; spent well outside.
+    for (const [x, y] of [[5, 1.2], [5, -1.5], [15.85, -2], [5, L.box[1] + 0.9], [12, -3.6]] as const) expect(maskAlpha(mask, x, y)).toBeGreaterThan(0.98);
+    for (const [x, y] of [[5, 3.6], [17.6, -1], [-3.5, -1]] as const) expect(maskAlpha(mask, x, y)).toBeLessThan(0.01);
   });
 
   test("placed on the List's panel plane, its box centred on the picture's height", () => {
