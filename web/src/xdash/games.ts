@@ -56,11 +56,10 @@ export const INLINE_FADE = 0.5;
  * (GetTextNode's -11.2). A word wider than its width is squeezed to it. */
 export const TEXT_WIDTH = { heading: 14, line: 17, meta: [8.7, 8.7, 9, 9], name: 11.2 } as const;
 
-/** The data face's cap height in a Body Text node's units: the retail body
- * face's, measured on the Memory screen's capture (the TOTAL line and the
- * grid's names stand about 11 of the 480 lines tall). Smaller than the main
- * menu's own body face (text.ts CAP.body), whose glyphs are drawn wider. */
-export const DATA_CAP = 0.53;
+/** The data face's cap height in a Body Text node's units, set by eye
+ * against the Memory screen's capture (video frame 35.0 s): the TOTAL line,
+ * the meta panel's lines and the grid's names. */
+export const DATA_CAP = 0.7;
 
 /** One of a list's things: an icon on the grid, and the meta panel's lines
  * when it is selected (its name first). */
@@ -455,6 +454,10 @@ export function createGamesScreen(model: GamesModel, firstOrder = 1000): GamesSc
     items: { icon: Piece; panel: Piece }[];
   }
   let titles: Title[] = [];
+  const hiliteLit = mats.get("MemoryHeaderHilite")!;
+  const hiliteRest = mats.get("MemoryHeader")!;
+  patch(hiliteLit, alpha);
+  patch(hiliteRest, alpha);
   const ring = piece("podRing", gridRoot);
   const iconHilite = piece("smallIconHilite", gridRoot);
 
@@ -549,6 +552,10 @@ export function createGamesScreen(model: GamesModel, firstOrder = 1000): GamesSc
         place(t.panel, podX, y, podZ, a);
         // The ring once the list has stopped, on the title itself.
         if (on && sel.scrollStart === null && sel.item === -1) place(ring, podX, y, podZ, a);
+        // The script's OnSelChange: the selected title's bar is
+        // MemoryHeaderHilite while the title itself is selected, and
+        // MemoryHeader once one of its items is.
+        if (on) for (const m of t.hilite.meshes) m.material = sel.item === -1 ? hiliteLit : hiliteRest;
         place(on ? t.hilite : t.header, podX, y, podZ, a);
         const s = G.frame.scale;
         t.name.holder.visible = true;
@@ -591,7 +598,9 @@ export function createGamesScreen(model: GamesModel, firstOrder = 1000): GamesSc
     words.get("MEM_L2_text_total/freememory")?.(m.header.line);
     const list = sel.title >= 0 ? m.lists[sel.title] : undefined;
     const item = list && sel.item >= 0 ? list.items[sel.item] : undefined;
-    const lines = item ? [item.name, ...item.lines] : list ? [list.name, ...list.lines] : [m.disc.name, ...m.disc.lines];
+    // As the script's OnSelChange fills them: with an item selected, the
+    // title's name, then the item's name and its lines.
+    const lines = item ? [list!.name, item.name, ...item.lines] : list ? [list.name, ...list.lines] : [m.disc.name, ...m.disc.lines];
     for (let i = 0; i < 4; i++) words.get(`metaTextLine${i + 1}`)?.(lines[i] ?? "");
   };
 

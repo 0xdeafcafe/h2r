@@ -226,6 +226,11 @@ The model (`GamesModel`) fills it:
 | A saved game | One of the list's things |
 | The meta panel | The selection's name and lines |
 
+The selected title's bar is MemoryHeaderHilite while the title itself is
+selected and MemoryHeader once one of its things is, and the meta panel's
+lines follow the selection, as the script's `OnSelChange` sets them: with a
+thing selected, the list's name, then the thing's name and its lines.
+
 `act(input)` answers `pick` with the list's key (`disc` for the top row) and
 the item's, for the caller to act on. `picture(key, texture)` sets the disc's,
 a list's or a thing's picture (`list/item`); until one arrives, its badge
@@ -241,6 +246,7 @@ The files materials (`filesMaterials.ts`) add to the table above:
 | Black80 | solid | 0,0,0,204 |
 | PanelBacking_01 | backing | 4,20,0,255 |
 | DarkenBacking | backing | 4,50,0,255, mask factor 10, at most 0.8 |
+| MemoryHeaderHilite | falloff | 199,232,0,240 / 97,114,0,130 |
 | TitleIcon, SavedGameIcon | icon | the picture, mask factor 3, at most 1 |
 
 A backing's or icon's mask is `clamp((1 − d) · factor, 0, most)`, with `d`

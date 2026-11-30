@@ -77,8 +77,7 @@ const ICON_FRAG = /* glsl */ `
   uniform float fade;
   varying vec2 vUv;
   void main() {
-    vec2 p = abs(vUv * 2.0 - 1.0);
-    float a = clamp((1.0 - max(p.x, p.y)) * mask.x, 0.0, mask.y);
+    float a = clamp((1.0 - length(vUv * 2.0 - 1.0)) * mask.x, 0.0, mask.y);
     vec4 c = has > 0.5 ? texture2D(map, vUv) : vec4(4.0 / 255.0, 50.0 / 255.0, 0.0, 0.6);
     gl_FragColor = vec4(c.rgb, c.a * a * fade);
   }
