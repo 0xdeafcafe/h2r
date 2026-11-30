@@ -424,6 +424,7 @@ impl Host for Glue {
                     .map(|(_, c)| c.clone())
                     .collect(),
                 map_epoch: scene.id.map_epoch,
+                view: view.key.view,
             }),
         });
     }
@@ -909,6 +910,9 @@ struct WorldPass {
     /// Dynamic lighting row skins them into its cascades.
     casters: Vec<frame_scene::NearbyCaster>,
     map_epoch: u64,
+    /// The game view, whose light stages offer the lights the Dynamic row
+    /// shadows ([`native_render::local_shadows::offer`]).
+    view: u8,
 }
 
 /// A game view in one frame, for the pyramid its layer 3 builds
@@ -1023,8 +1027,13 @@ impl native_render::stage::Stage for WorldPass {
         // retail's lightmaps, said once.
         let sun = if t.lighting == gfx::external::Lighting::Dynamic {
             let casters = native_render::sun_world::caster_meshes(&t.device, self.map_epoch, &self.casters);
-            let frame = gpu.sun_frame(&view, &self.cull_camera, &casters);
+            // The view's local lights (the light stages' offer) are planned
+            // with it and published for the light passes after this stage;
+            // a view with no sun withdraws the last frame's.
+            let lights = native_render::local_shadows::take_offer(self.view);
+            let frame = gpu.sun_frame(&view, &self.cull_camera, &casters, &lights);
             if frame.is_none() {
+                native_render::local_shadows::withdraw(&t.device);
                 note_no_sun(&self.ready, gpu.has_sun());
             }
             frame

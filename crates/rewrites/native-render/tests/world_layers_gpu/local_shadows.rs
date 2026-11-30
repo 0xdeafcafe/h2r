@@ -259,3 +259,157 @@ fn a_refused_light_and_a_missing_one_read_as_lit() {
     let plan = local_shadows::plan(&sources, 3);
     assert_eq!(plan.refused, vec![0]);
 }
+
+/// The frame a view publishes is what a light pass finds by device and
+/// reads by datum, and a withdrawn frame finds nothing: a pass whose light
+/// has no record, or whose view has no frame, draws its receivers as lit.
+#[test]
+fn a_published_frame_is_found_by_device_and_datum_until_it_is_withdrawn() {
+    let Some(ctx) = test_gpu() else { return };
+    let sources = [Source::sphere(LIGHT, 40.0), Source::sphere([-6.0, 0.0, 6.0], 40.0)];
+    let plan = local_shadows::plan(&sources, local_shadows::max_layers(&ctx.device));
+    let mut maps = LocalShadowMaps::new(&ctx.device);
+    maps.prepare(&ctx.device, &plan);
+    local_shadows::withdraw(&ctx.device);
+    assert!(local_shadows::published(&ctx.device).is_none());
+    let slots = std::collections::HashMap::from([(40u32, 0u32), (41, 1)]);
+    local_shadows::publish(&ctx.device, maps.published(slots));
+    let frame = local_shadows::published(&ctx.device).expect("published");
+    assert_eq!((frame.slot(40), frame.slot(41), frame.slot(42)), (Some(0), Some(1), None));
+    local_shadows::publish(&ctx.device, maps.published(Default::default()));
+    let again = local_shadows::published(&ctx.device).expect("published again");
+    assert_ne!(again.generation, frame.generation, "a pass's kept group is for one publication");
+    local_shadows::withdraw(&ctx.device);
+    assert!(local_shadows::published(&ctx.device).is_none());
+}
+
+/// A receiver's lookup lives in a light pass's texture group: the sun's
+/// block at 8 to 11 and the lookup at 12 to 15
+/// (`shaders::psh::local_receive_wgsl`). With the sun's block unwritten (the
+/// view's rows not given), and for a light with no slot, the lookup is lit;
+/// the module, layout and bind group validate together.
+#[test]
+fn a_receivers_group_validates_and_reads_lit_without_the_views_rows_or_a_slot() {
+    let Some(ctx) = test_gpu() else { return };
+    let sources = [Source::sphere(LIGHT, 40.0)];
+    let plan = local_shadows::plan(&sources, local_shadows::max_layers(&ctx.device));
+    let mut maps = LocalShadowMaps::new(&ctx.device);
+    maps.prepare(&ctx.device, &plan);
+    let frame = maps.published([(1u32, 0u32)].into());
+    let sun = native_render::sun_world::SunShared::new(&ctx.device, &ctx.queue);
+
+    let source = format!(
+        "{}\n{}",
+        shaders::psh::local_receive_wgsl(),
+        r#"
+@vertex
+fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
+    let p = vec2f(f32((i << 1u) & 2u), f32(i & 2u));
+    return vec4f(p * 2.0 - 1.0, 0.5, 1.0);
+}
+
+@fragment
+fn fs(@builtin(position) p: vec4f) -> @location(0) vec4f {
+    // Slot 0 is no light; slot 1 is the first record, whose block is unwritten.
+    return vec4f(xps_local_receive(p, 0.0), xps_local_receive(p, 1.0), 0.0, 1.0);
+}
+"#
+    );
+    let module = ctx.device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("local receiver test"),
+        source: wgpu::ShaderSource::Wgsl(source.into()),
+    });
+    let mut layout_entries = Vec::new();
+    layout_entries.extend(native_render::sun_world::SunShared::layout_entries());
+    layout_entries.extend(local_shadows::receive_layout_entries());
+    let group_layout = ctx.device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("local receiver test"),
+        entries: &layout_entries,
+    });
+    let mut entries = Vec::new();
+    entries.extend(sun.entries(None));
+    entries.extend(frame.receive_entries());
+    let group = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("local receiver test"),
+        layout: &group_layout,
+        entries: &entries,
+    });
+    let empty = ctx.device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("empty"), entries: &[] });
+    let pipeline_layout = ctx.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some("local receiver test"),
+        bind_group_layouts: &[Some(&empty), Some(&group_layout)],
+        immediate_size: 0,
+    });
+    let pipeline = ctx.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("local receiver test"),
+        layout: Some(&pipeline_layout),
+        vertex: wgpu::VertexState { module: &module, entry_point: Some("vs"), compilation_options: Default::default(), buffers: &[] },
+        primitive: wgpu::PrimitiveState::default(),
+        depth_stencil: None,
+        multisample: wgpu::MultisampleState::default(),
+        fragment: Some(wgpu::FragmentState {
+            module: &module,
+            entry_point: Some("fs"),
+            compilation_options: Default::default(),
+            targets: &[Some(wgpu::TextureFormat::Rgba8Unorm.into())],
+        }),
+        multiview_mask: None,
+        cache: None,
+    });
+    let target = ctx.device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("local receiver test colour"),
+        size: wgpu::Extent3d { width: SIZE, height: SIZE, depth_or_array_layers: 1 },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8Unorm,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        view_formats: &[],
+    });
+    let view = target.create_view(&Default::default());
+    let mut enc = ctx.device.create_command_encoder(&Default::default());
+    {
+        let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("local receiver test"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        pass.set_pipeline(&pipeline);
+        pass.set_bind_group(1, &group, &[]);
+        pass.draw(0..3, 0..1);
+    }
+    ctx.queue.submit([enc.finish()]);
+    let pixels = gfx::readback::read_texture(&ctx, &target, wgpu::TextureAspect::All, 4, (SIZE, SIZE));
+    for p in pixels.chunks_exact(4) {
+        assert_eq!((p[0], p[1]), (255, 255), "unwritten block and slot 0 are lit: {p:?}");
+    }
+}
+
+/// The ranked plan the world stage makes: a light placed in the array has
+/// a slot and a record with faces, and one past the array's layers is named
+/// and has a record with none, which the lookup reads as lit.
+#[test]
+fn the_ranked_frame_places_the_near_light_and_names_the_one_that_does_not_fit() {
+    use native_render::local_shadows::Candidate;
+    let at = |handle, x| Candidate {
+        handle,
+        source: Source::sphere([x, 0.0, 6.0], 40.0),
+        brightness: 1.0,
+    };
+    let mut lights = vec![at(2, 30.0), at(1, 1.0)];
+    local_shadows::rank(&mut lights, [0.0; 3]);
+    let sources: Vec<Source> = lights.iter().map(|c| c.source).collect();
+    let plan = local_shadows::plan(&sources, 6);
+    let (placed, refused) = local_shadows::slots(&lights, &plan);
+    assert_eq!(placed.get(&1), Some(&0), "the nearer light is first and gets the six layers");
+    assert_eq!(refused, [2]);
+    assert_eq!(plan.lights[1].info[1], 0.0, "the refused light has no faces");
+}

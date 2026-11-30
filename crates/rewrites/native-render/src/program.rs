@@ -902,6 +902,30 @@ pub(crate) fn march_scope(layer: u8) -> MarchScope {
     MarchScope(MARCH.replace(layer == crate::frame_graph::reflections::LAYER))
 }
 
+thread_local! {
+    /// Whether the passes this thread now compiles are light receivers for
+    /// Lighting Dynamic ([`local_shadow_scope`]).
+    static LOCAL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Holds [`local_shadow_scope`]'s value until it is dropped.
+pub(crate) struct LocalScope(bool);
+
+impl Drop for LocalScope {
+    fn drop(&mut self) {
+        LOCAL.set(self.0);
+    }
+}
+
+/// Until the result is dropped, the passes this thread compiles take the
+/// local lights' lookup where they compare a depth map
+/// (`shaders::psh::PixelOptions::local_shadow`, docs/graphics/dynamic-lighting.md,
+/// slice 6): a light's receivers for Lighting Dynamic, compiled beside the
+/// retail program ([`crate::shadow_look::compile_receiver_local`]).
+pub(crate) fn local_shadow_scope() -> LocalScope {
+    LocalScope(LOCAL.replace(true))
+}
+
 /// A program's bind group layouts: its uniforms and textures, and the
 /// march's (`march`, [`crate::frame_graph::reflections::layout`]) when it
 /// marches.
@@ -1040,6 +1064,7 @@ fn translate_program(
         sharp_shadow: p.sharp_shadow,
         sun_stage: p.sun_stage,
         sun_receive: p.sun_receive,
+        local_shadow: LOCAL.get(),
         // A pass compiled in a marching layer ([`march_scope`]) marches
         // the view's copies for its reflections.
         ssr: if MARCH.get() { psh::ssr::reflection_stages(&def, p.dims) } else { 0 },

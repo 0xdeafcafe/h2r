@@ -191,6 +191,7 @@ impl Glue {
             caster_map: None,
             tile: None,
             frozen: None,
+            local: None,
         })
     }
 
@@ -577,6 +578,11 @@ pub struct Compiled {
     /// (`ExternalAttachments::sharp_shadows`); `None` for a pass that
     /// compares no depth map.
     sharp: Option<Arc<Compiled>>,
+    /// The same receiver compiled for Lighting Dynamic
+    /// (`native_render::shadow_look::compile_receiver_local`): the local
+    /// lights' lookup where it compares a depth map; `None` for a pass
+    /// that compares none, or a launch that is not Dynamic.
+    local: Option<Arc<Compiled>>,
 }
 
 impl Compiled {
@@ -1334,13 +1340,23 @@ struct PreparedLight {
     tile: Option<host::shadow::Tile>,
     /// A receiver run's map, frozen by its light's caster run before it.
     frozen: Option<host::shadow::Frozen>,
+    /// The datum of the light whose receivers these are, in Lighting
+    /// Dynamic: they look the light up in the frame's local shadows
+    /// ([`native_render::local_shadows::published`]) instead of a map.
+    local: Option<u32>,
 }
 
 impl PreparedLight {
-    /// `p`'s draw, with the Sharp shadow edge's program when `sharp`.
-    fn draw<'a>(&'a self, p: &'a Planned, sharp: bool) -> LightDraw<'a> {
+    /// `p`'s draw with `compiled`, one of its program's variants
+    /// ([`Compiled::edge`], `Compiled::local`), and the light's record in
+    /// the frame of local shadows when `compiled` looks one up.
+    fn draw<'a>(
+        &'a self,
+        p: &'a Planned,
+        compiled: &'a Compiled,
+        local: Option<native_render::light_gpu::LocalDraw<'a>>,
+    ) -> LightDraw<'a> {
         let c = &self.constants;
-        let compiled = p.compiled.edge(sharp);
         let inputs = LightInputs::from_constants(c);
         LightDraw {
             program: &compiled.program,
@@ -1354,6 +1370,7 @@ impl PreparedLight {
             gel_view: None,
             gel_scale: self.binding.map(Binding::tex_scale),
             shadow_map: None,
+            local,
             ranges: &p.ranges,
             placement: p.placement.as_ref(),
             model: None,
@@ -1511,22 +1528,49 @@ impl RunPass {
             Some(frozen) => Some(frozen.get().ok_or("no caster map frozen before the receivers")?),
             None => None,
         };
+        // A local receiver (Lighting Dynamic) draws where its light has a
+        // record in the frame the view's world stage published; a light
+        // that found no layer, or a view with no frame, is lit: its
+        // receivers draw nothing.
+        let published = match (self.light.local, t.lighting) {
+            (Some(handle), gfx::external::Lighting::Dynamic) => native_render::local_shadows::published(&t.device)
+                .and_then(|frame| frame.slot(handle).map(|slot| (frame, slot))),
+            _ => None,
+        };
+        let receiving = self.light.local.is_some();
         let draws: Vec<_> = self
             .light
             .draws
             .iter()
-            .map(|p| {
-                let mut draw = self.light.draw(p, t.sharp_shadows);
+            .filter_map(|p| {
+                let (compiled, local) = match (receiving, p.compiled.local.as_ref()) {
+                    (true, Some(program)) => match &published {
+                        Some((frame, slot)) => {
+                            (&**program, Some(native_render::light_gpu::LocalDraw { frame, slot: *slot }))
+                        }
+                        None => return None,
+                    },
+                    _ => (&**p.compiled.edge(t.sharp_shadows), None),
+                };
+                let mut draw = self.light.draw(p, compiled, local);
                 draw.shadow_map = frozen.as_ref();
                 if let Some(m) = &p.model {
-                    draw.model = Some(
-                        m.geometry(&t.device)
-                            .ok_or("model light part unavailable")?,
-                    );
+                    match m.geometry(&t.device) {
+                        Some(geometry) => draw.model = Some(geometry),
+                        None => return Some(Err("model light part unavailable")),
+                    }
                 }
-                Ok(draw)
+                Some(Ok(draw))
             })
             .collect::<Result<_, &'static str>>()?;
+        if draws.is_empty() && receiving {
+            return Ok(gfx::external::ExternalDraws {
+                ranges: 0,
+                packets: Vec::new(),
+                discards: false,
+                writes: Vec::new(),
+            });
+        }
         let target = LightTarget {
             device: &t.device,
             queue: &t.queue,

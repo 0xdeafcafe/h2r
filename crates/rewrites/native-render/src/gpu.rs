@@ -392,6 +392,10 @@ struct SunState {
     /// How far towards the sun a static part can shadow the view, in world
     /// units: the world's own extent.
     reach: f32,
+    /// The local lights' depth array and buffers, kept across frames
+    /// ([`GpuWorld::sun_frame`]).
+    local: std::sync::Mutex<crate::local_shadows::LocalShadowMaps>,
+    device: wgpu::Device,
 }
 
 /// One view's sun: the writes to run ahead of the world's packets, and the
@@ -406,6 +410,8 @@ struct SunPass {
     depth_draws: SunDrawer,
     geometry: crate::sun_world::SunGeometry,
     casters: Vec<crate::sun_tiles_gpu::SunMesh>,
+    /// The view's local-light faces and the device that draws them.
+    local: Option<(crate::local_shadows::LocalPass, wgpu::Device)>,
 }
 
 /// The depth pass shared with [`GpuWorld`] so a recorded pass outlives the
@@ -417,11 +423,15 @@ impl SunFrame {
     pub fn record(&self, encoder: &mut wgpu::CommandEncoder) {
         let p = &self.pass;
         p.depth_draws.record(encoder, &p.shared, &p.geometry, &p.casters);
+        if let Some((local, device)) = &p.local {
+            local.record(device, encoder, &p.depth_draws, &p.geometry, &p.casters);
+        }
     }
 
     /// Cascade draws the pass makes (the casters count once a cascade).
     pub fn draws(&self) -> usize {
-        crate::sun_world::CASCADES * (usize::from(!self.pass.geometry.ranges.is_empty()) + self.pass.casters.len())
+        let per = usize::from(!self.pass.geometry.ranges.is_empty()) + self.pass.casters.len();
+        (crate::sun_world::CASCADES + self.pass.local.as_ref().map_or(0, |(l, _)| l.faces())) * per
     }
 }
 
@@ -686,6 +696,8 @@ impl GpuWorld {
                 ranges: Arc::new(ranges),
             },
             reach,
+            local: std::sync::Mutex::new(crate::local_shadows::LocalShadowMaps::new(device)),
+            device: device.clone(),
         });
         true
     }
@@ -709,6 +721,7 @@ impl GpuWorld {
     /// bake or the view's clip rows cannot be inverted.
     pub fn sun_frame(
         &self, view: &ViewInputs, camera: &RenderCamera, casters: &[crate::sun_tiles_gpu::SunMesh],
+        lights: &[crate::local_shadows::Candidate],
     ) -> Option<SunFrame> {
         let sun = self.sun.as_ref()?;
         let to_sun = self.programs.as_ref()?.sun_direction()?;
@@ -716,6 +729,7 @@ impl GpuWorld {
         let block = crate::sun_world::SunBlock::new(view, camera, &cascades, to_sun)?;
         let mut writes = sun.depth.writes(&cascades);
         writes.push((sun.shared.block.clone(), 0, bytemuck::bytes_of(&block).to_vec()));
+        let local = self.local_frame(sun, camera, lights);
         Some(SunFrame {
             writes,
             pass: SunPass {
@@ -723,8 +737,40 @@ impl GpuWorld {
                 depth_draws: Arc::clone(&sun.depth),
                 geometry: sun.geometry.clone(),
                 casters: casters.to_vec(),
+                local,
             },
         })
+    }
+
+    /// The view's local lights (docs/graphics/dynamic-lighting.md, slice 6):
+    /// `lights` ranked for `camera`'s eye, given layers until the depth
+    /// array's are used, the frame published for the light passes
+    /// ([`crate::local_shadows::publish`]) and the faces to draw after the
+    /// cascades. Each light that found no layers is named once and reads as
+    /// lit. `None` when no light is offered.
+    fn local_frame(
+        &self, sun: &SunState, camera: &RenderCamera, lights: &[crate::local_shadows::Candidate],
+    ) -> Option<(crate::local_shadows::LocalPass, wgpu::Device)> {
+        use crate::local_shadows as local;
+        if lights.is_empty() {
+            local::withdraw(&sun.device);
+            return None;
+        }
+        let mut ranked = lights.to_vec();
+        local::rank(&mut ranked, camera.position);
+        let sources: Vec<local::Source> = ranked.iter().map(|c| c.source).collect();
+        let plan = local::plan(&sources, local::max_layers(&sun.device));
+        let (placed, refused) = local::slots(&ranked, &plan);
+        for handle in refused {
+            logging::gap!(
+                (),
+                "dynamic lighting: local light {handle:#x} found no layer in the shadow array, so it is lit with no shadow"
+            );
+        }
+        let mut maps = sun.local.lock().unwrap_or_else(|e| e.into_inner());
+        maps.prepare(&sun.device, &plan);
+        local::publish(&sun.device, maps.published(placed));
+        Some((maps.pass(plan), sun.device.clone()))
     }
 
     /// Program worlds never bind the fixed-function batch groups.
