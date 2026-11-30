@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex};
 
 use dsound::{DirectSound, Hle, Layout};
 
-pub use crate::audio_loop_agent::install as add_loop_agent_method;
+pub use crate::audio_loop_agent::{install as add_loop_agent_method, install_for_plan as add_loop_agent_feature};
 
 /// Read-only routing view for comparing one emitter at several distances.
 #[cfg(feature = "local-io")]

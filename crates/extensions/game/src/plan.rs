@@ -176,6 +176,7 @@ pub fn register_game(features: &mut hooks::Registry, host: Host<'_>) -> anyhow::
             lockstep: crate::lockstep_glue::Config::default(),
             agent: AgentSource::None,
             allow_bot_add: true,
+            plan_agent_routes: false,
             host_light: false,
             playback: false,
             xa,

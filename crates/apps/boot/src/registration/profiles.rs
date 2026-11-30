@@ -461,6 +461,13 @@ pub(crate) struct Case {
     /// non-player features and Forge with no film or a film's header
     /// (`registration::non_player`, `registration::local_forge`).
     pub replaying: bool,
+    /// A DirectSound device (`agent-audio`), when `host_parts`.
+    pub audio: bool,
+    /// The host parts the plan tests leave out and a played game has: the
+    /// Video screen's list classes (a model from the settings store), the
+    /// agent's controller routes (XAPI pads) and its looping-sound monitor.
+    /// Only the sim rig turns it on, so the lift's profiles stay as they are.
+    pub host_parts: bool,
 }
 
 impl Case {
@@ -484,6 +491,8 @@ impl Case {
             light: false,
             host_lobby: false,
             replaying: false,
+            audio: false,
+            host_parts: false,
         }
     }
 
@@ -511,6 +520,8 @@ impl Case {
             light: inputs.light,
             host_lobby: false,
             replaying: inputs.replaying,
+            audio: inputs.audio,
+            host_parts: true,
             ..Case::none(&inputs.switches)
         }
     }
@@ -690,7 +701,17 @@ fn registry_over(
             rt: &rt,
             telemetry,
             vfs: case.vfs.then(|| Arc::new(Mutex::new(vfs::Vfs::new()))),
-            model: None,
+            // Boot's Video screen model (settings store, platform rows).
+            model: case
+                .host_parts
+                .then(|| settings.clone())
+                .flatten()
+                .map(|store| {
+                    Arc::new(
+                        crate::video_screen::model(store, crate::video_screen::Switches::PLATFORM)
+                            .expect("the video screen's model"),
+                    )
+                }),
             campaigns: None,
             settings: settings.clone(),
             live: live.clone(),
@@ -752,6 +773,7 @@ fn registry_over(
                 AgentSource::None
             },
             allow_bot_add: !case.light || core.bots_on,
+            plan_agent_routes: case.host_parts && case.xapi,
             host_light: case.light,
             playback: case.replaying,
             xa: None,
@@ -805,6 +827,11 @@ fn registry_over(
     if let (Some(theater), Some(a)) = (&theater, &late.agent) {
         theater.connect(&a.agent);
     }
+    // The agent's looping-sound monitor, with a DirectSound device
+    // (`run_hosted_with_live`, after the takeover and the Theater).
+    if case.host_parts && case.audio && late.agent.is_some() {
+        crate::dsound_glue::add_loop_agent_feature(&mut features).unwrap();
+    }
     // Every profile runs the Rust simulation (`run_hosted_with_live`).
     features
         .add(&sim_bridge::sim_native::SimNative::new(&rt))
@@ -838,7 +865,7 @@ fn registry_over(
         }
     }
     #[cfg(feature = "gpu")]
-    if windowed && !lockstep_on {
+    if windowed && !lockstep_on && film.is_none() {
         features
             .add(&crate::return_to_menu::ReturnToMenu(Arc::new(|_| {})))
             .unwrap();

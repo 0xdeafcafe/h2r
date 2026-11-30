@@ -1401,6 +1401,7 @@ fn run_configured(
     // the probes (registration.rs, the rest of the plan's features).
     plan_inputs.agent = !matches!(agent_source, registration::AgentSource::None);
     plan_inputs.coop_probe = coop_probe.is_some();
+    plan_inputs.audio = ds.is_some();
     #[cfg(feature = "gpu")]
     {
         plan_inputs.drawing = output_size.is_some();
@@ -1418,6 +1419,7 @@ fn run_configured(
             lockstep: lockstep_config,
             agent: agent_source,
             allow_bot_add: !host_light || core.bots_on,
+            plan_agent_routes: false,
             host_light,
             playback: replaying,
             xa: xa.as_ref(),

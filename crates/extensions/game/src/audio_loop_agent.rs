@@ -132,7 +132,8 @@ impl History {
 struct Monitor {
     history: Arc<Mutex<History>>,
     mixer: Arc<Mutex<audio::Mixer>>,
-    output: OutputHealthProbe,
+    /// `None` for the plan alone ([`install_for_plan`]): no output to read.
+    output: Option<OutputHealthProbe>,
 }
 
 impl Monitor {
@@ -182,7 +183,7 @@ impl hooks::Feature for Monitor {
                         tick,
                         present: crate::presents::presents(),
                         logical_100ns: o.clock(),
-                        elapsed_us: monitor.output.elapsed_us(),
+                        elapsed_us: monitor.output.as_ref().map_or(0, OutputHealthProbe::elapsed_us),
                     };
                     let stream = monitor.read_stream();
                     let mut history = monitor.history();
@@ -195,6 +196,16 @@ impl hooks::Feature for Monitor {
     }
 }
 
+/// The `agent-audio` feature alone, with no audio device, as `install` adds
+/// it to the plan: for the plan tests and the sim rig, which have no output.
+pub fn install_for_plan(registry: &mut hooks::Registry) -> Result<bool, hooks::BuildError> {
+    registry.add(&Monitor {
+        history: Arc::default(),
+        mixer: Arc::new(Mutex::new(audio::Mixer::new(48_000))),
+        output: None,
+    })
+}
+
 pub fn install(
     registry: &mut hooks::Registry,
     agent: &agent::Agent,
@@ -204,7 +215,7 @@ pub fn install(
     let monitor = Monitor {
         history: Arc::default(),
         mixer: audio.mixer(),
-        output: audio.output.health_probe(),
+        output: Some(audio.output.health_probe()),
     };
     let records_transitions = registry.add(&monitor)?;
     let wma = audio.wma.clone();
@@ -216,7 +227,7 @@ pub fn install(
             tracks = audio_loops::read(g);
             menu = MenuMusic::read(g).ok().flatten();
         });
-        let output = monitor.output.read();
+        let output = monitor.output.as_ref().expect("installed with an output").read();
         let stream = monitor.read_stream();
         let (changes, menu_changes, last_stream_starve_us) = {
             let mut history = monitor.history();
