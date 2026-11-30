@@ -21,6 +21,7 @@ pub mod jump;
 pub mod local_pose;
 pub mod look;
 pub mod movement_input;
+pub mod movement_step;
 pub mod notice;
 pub mod request;
 pub mod post;

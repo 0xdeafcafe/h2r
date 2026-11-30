@@ -493,7 +493,7 @@ the bodies make every stack store retail makes so they match.
 
 **Callees** of the typed update that stay host callouts (`BipedHost`), with
 the bytes `ret` pops: `e3700`, `113e40`, `30bf0` (0); `e3380` (4); `e01d0`, `dc5c0`, `b58c0`, `111650`,
-`10f340` (8); `e24f0`, `e4d90` (`c`); `e3910` (0: the state 3 turn); the notice's `1cd070` (`14`),
+`10f340` (8); `e4d90` (`c`); `e3910` (0: the state 3 turn); the notice's `1cd070` (`14`),
 `113740` (0), `1cc0a0` (0), `ba350` (4), `113410` (4); `1e54d0` (4: the
 movement state change) and the shared `1e5af0` (4), `b8d30` (`c`); the
 action handlers (8, called through the descriptor table). `bba20`,
@@ -533,13 +533,18 @@ third clamp step, for a function start (`h2 analyze --explain de336`:
 the lifter marks those jumps as tail calls. The body runs it as its own
 block; the harness's lifted side steps on through it (`SPLITS`).
 
-**Not ported.** The movement step `e24f0` (with `df380` below it;
-`e0dc0`, also below them, is a slice 7b body) and the seat updates `e3380`
-and `e3700`. The facing update `e01d0` is `biped::facing_update` and the movement input
-`dc5c0` is `biped::movement_input`, typed kernels over the retail frame (the
-guest callees stay callouts; the movement state picks one of five finishes,
-and a state outside 1 to 5 is a named gap), checked by
-`sim_biped::facing_update_tests` and `sim_biped::movement_input_tests`.
+**Not ported.** The seat updates `e3380` and `e3700` (`df380` and `e0dc0`
+stay guest callees of the movement kernels). The facing update `e01d0` is
+`biped::facing_update`, the movement input `dc5c0` is `biped::movement_input`
+and the movement step `e24f0` is `biped::movement_step`, typed kernels over
+the retail frame (the guest callees stay callouts; the input's movement state
+picks one of five finishes, and a state outside 1 to 5 is a named gap),
+checked by `sim_biped::facing_update_tests`,
+`sim_biped::movement_input_tests` and `sim_biped::movement_step_tests`. The
+step's frame (`0xd0` bytes of locals) keeps the `1e55d0` block at `+30`, the
+position it integrates at `+18` and the two `141710`/`1427f0` blocks at `+a0`
+and `+ac`, as the retail slots; the early exit answers the byte `ddfb0`
+left, the full step answers 1.
 The state 3 step `e0ef0` is `biped::state3_step`, a typed
 kernel over the retail frame (the state byte `+34b` picks the entry, the
 periodic or the fallback; the guest callees stay callouts, and the random
