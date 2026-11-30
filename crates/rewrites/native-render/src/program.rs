@@ -504,6 +504,33 @@ pub fn world_constants_read(look: &PassLook, microcode: &[u8]) -> Result<(), Str
     Ok(())
 }
 
+/// [`world_constants_read`] for a layer pass whose draw makes the structure's
+/// parameter block upload (`structure`: [`crate::fog_gpu::Selection::structure`],
+/// a flagged shader's prologue `0x0003d000`): a live read of `c[21..26]` the
+/// pass does not set is the upload's (`StructureParameters::constants`), not a
+/// refusal. Returns the rows read, bit `n` for `c[21 + n]`; the draw must set
+/// them ([`crate::fog_gpu::LayerConstants::with_structure_rows`]).
+pub fn world_constants_read_structure(look: &PassLook, microcode: &[u8], structure: bool) -> Result<u8, String> {
+    const FIRST: u8 = frame_scene::StructureParameters::FIRST_CONSTANT as u8;
+    const ROWS: u8 = 5;
+    let program = vsh::Program::parse(microcode).map_err(|e| format!("vertex program: {e:?}"))?;
+    let set = set_constants(&look.vertex_constants);
+    constants_read(&program)?;
+    let row = |c: u8| structure && (FIRST..FIRST + ROWS).contains(&c) && !set(c);
+    let dead = dead_texcoords(look);
+    if let Some(c) = live_unset_read(&program, &|c| set(c) || row(c), dead) {
+        return Err(format!("vertex program reads c[{c}], which the native pass does not set"));
+    }
+    let mut reads = 0u8;
+    for n in 0..ROWS {
+        // Only this row missing: is it read live?
+        if row(FIRST + n) && live_unset_read(&program, &|c| c != FIRST + n, dead).is_some() {
+            reads |= 1 << n;
+        }
+    }
+    Ok(reads)
+}
+
 /// Explicit register reads in the active general combiners and final combiner.
 /// Implicit inputs, such as the initial r0.a from texture 0, are the caller's.
 pub(crate) fn combiner_reads(c: &psh::Combiners, reg: psh::Reg) -> bool {
@@ -6053,6 +6080,35 @@ mod tests {
             compile_world(&world_pass(unsampled), &plain_program()).is_ok(),
             "only a sampled stage counts"
         );
+    }
+
+    /// A layer pass whose draw makes the structure's upload takes the rows of
+    /// `c[21..26]` its program reads; without it the read refuses, and a row
+    /// the pass sets itself is never the upload's.
+    #[test]
+    fn a_structure_row_a_program_reads_is_the_uploads_where_the_draw_makes_it() {
+        use shaders::vsh::encode::{Inst, Operand as O, program};
+        use shaders::vsh::{MacOp, OutReg};
+        let code = program(&[
+            Inst::mac(MacOp::Dp4, Some(O::v(0)), Some(O::c(0)), None).to_out(false, OutReg::Pos, 8),
+            Inst::mac(MacOp::Mov, Some(O::c(23)), None, None).to_out(false, OutReg::Pos, 4),
+        ]);
+        let look = final_look(false);
+        assert_eq!(
+            world_constants_read_structure(&look, &code, false).unwrap_err(),
+            "vertex program reads c[23], which the native pass does not set"
+        );
+        assert_eq!(world_constants_read_structure(&look, &code, true), Ok(1 << 2));
+        let set = PassLook {
+            vertex_constants: vec![Register {
+                index: 23,
+                value: [1.0; 4],
+                written: 0xf,
+                origin: tags::material::Origin::Instance,
+            }],
+            ..look
+        };
+        assert_eq!(world_constants_read_structure(&set, &code, true), Ok(0), "the pass's own row stays");
     }
 
     /// A light pass reads its border in the shader (`border_scope`): the

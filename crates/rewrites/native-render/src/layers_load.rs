@@ -424,7 +424,12 @@ fn compile<R: std::io::Read + std::io::Seek>(
         }
         // The marched layer's cube reflections are marked for the march.
         let _march = program::march_scope(layer);
-        let mut program = FogProgram::compile_with_dims(p, &code, None, dims)?;
+        // A flagged shader's draw uploads the structure's parameter block:
+        // its `c[21..26]` rows a program reads are the upload's
+        // (`FogProgram::structure_reads`). The fog layer's own glue does not
+        // make the upload, so its programs still refuse them.
+        let structure = selection.structure && usize::from(layer) != crate::fog::FOG_LAYER;
+        let mut program = FogProgram::compile_structure(p, &code, None, dims, structure)?;
         if let Some(rigid) = look::rigid_program(map, lib.metadata(), p.look.vertex_shader)
             && given.is_none_or(|g| program::ungiven_view_read(&rigid, g).is_none())
             && let Ok(r) = program::compile_section_rigid(&p.look, p.state.alpha_test, &rigid, dims)

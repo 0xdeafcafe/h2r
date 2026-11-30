@@ -160,7 +160,7 @@ impl PlanarBindings {
                 crate::object_program::put_packed(&mut pixel, c1, slot, mask, pack_engine_colour(value, half));
             }
         }
-        LayerConstants { vertex: Vec::new(), defaults: Vec::new(), c0: pixel.c0, c1: pixel.c1, frames: [None; 4], bump: [None; 4] }
+        LayerConstants { vertex: Vec::new(), defaults: Vec::new(), c0: pixel.c0, c1: pixel.c1, frames: [None; 4], bump: [None; 4], rows: [None; 5] }
     }
 }
 
@@ -711,6 +711,11 @@ pub struct FogProgram {
     /// [`FogPass::frames`]: the image count of each stage an animated
     /// frame reaches.
     pub frames: [Option<u32>; 4],
+    /// The rows of the structure's parameter block upload the program
+    /// reads and its pass does not set (bit `n`: `c[21 + n]`,
+    /// [`crate::program::world_constants_read_structure`]); the draw sets
+    /// them from the upload ([`LayerConstants::with_structure_rows`]).
+    pub structure_reads: u8,
 }
 
 impl FogProgram {
@@ -747,7 +752,21 @@ impl FogProgram {
         rigid_microcode: Option<&[u8]>,
         dims: [Option<shaders::psh::TextureDim>; 4],
     ) -> Result<Self, String> {
-        world_constants_read(&pass.look, microcode)?;
+        Self::compile_structure(pass, microcode, rigid_microcode, dims, false)
+    }
+
+    /// [`FogProgram::compile_with_dims`] for a pass whose draw makes the
+    /// structure's parameter block upload (`structure`): the rows of
+    /// `c[21..26]` its program reads are recorded in
+    /// [`FogProgram::structure_reads`], not refused.
+    pub fn compile_structure(
+        pass: &FogPass,
+        microcode: &[u8],
+        rigid_microcode: Option<&[u8]>,
+        dims: [Option<shaders::psh::TextureDim>; 4],
+        structure: bool,
+    ) -> Result<Self, String> {
+        let structure_reads = crate::program::world_constants_read_structure(&pass.look, microcode, structure)?;
         let mut program = crate::program::compile_pass_dims(&pass.look, microcode, pass.state.alpha_test, dims)?;
         // The pass's polygon offset is its fragments' (`frame_pixel` keeps
         // it under the frame's depth scale).
@@ -758,7 +777,7 @@ impl FogProgram {
         let rigid = rigid_microcode
             .map(|code| crate::program::compile_section_rigid(&pass.look, pass.state.alpha_test, code, dims))
             .transpose()?;
-        Ok(FogProgram { program, state: pass.state, words: pass.fog, planar: pass.planar.clone(), rigid, frames: pass.frames })
+        Ok(FogProgram { program, state: pass.state, words: pass.fog, planar: pass.planar.clone(), rigid, frames: pass.frames, structure_reads })
     }
 }
 
@@ -776,6 +795,9 @@ pub struct LayerConstants {
     /// Each stage's bump-environment matrix (`00`, `01`, `10`, `11`) where
     /// the draw sets one ([`LayerConstants::with_bump`]).
     bump: [Option<[f32; 4]>; 4],
+    /// The structure upload's rows of `c[21..26]` where the draw sets them
+    /// ([`LayerConstants::with_structure_rows`]).
+    rows: [Option<[f32; 4]>; 5],
 }
 
 impl LayerConstants {
@@ -789,7 +811,20 @@ impl LayerConstants {
             c1: program.pixel.c1,
             frames: [None; 4],
             bump: [None; 4],
+            rows: [None; 5],
         }
+    }
+
+    /// The sample with the rows of `c[21..26]` the structure's parameter
+    /// block upload sets (`0x0003d000`, `StructureParameters::constants`)
+    /// that the pass reads (`reads`, [`FogProgram::structure_reads`]).
+    pub fn with_structure_rows(mut self, upload: &frame_scene::StructureParameters, reads: u8) -> Self {
+        for (n, row) in upload.constants.iter().enumerate() {
+            if reads >> n & 1 != 0 {
+                self.rows[n] = Some(row.map(f32::from_bits));
+            }
+        }
+        self
     }
 
     /// The sample with the bump-environment matrices of stages 1 to 3 the
@@ -805,7 +840,7 @@ impl LayerConstants {
     pub fn from_implementation(imp: &ResolvedImplementation) -> Self {
         let def = PixelShaderDef::from_bytes(&imp.pixel_shader).expect("fixed-size pixel shader definition");
         let (c0, c1) = def.embedded_constants();
-        Self { vertex: imp.vertex_constants.clone(), defaults: imp.vertex_defaults.clone(), c0, c1, frames: [None; 4], bump: [None; 4] }
+        Self { vertex: imp.vertex_constants.clone(), defaults: imp.vertex_defaults.clone(), c0, c1, frames: [None; 4], bump: [None; 4], rows: [None; 5] }
     }
 
     /// The sample with each stage's animated frame
@@ -829,6 +864,14 @@ impl LayerConstants {
         }
         for r in &self.defaults {
             crate::program::put(&mut vertex.defaults, r);
+        }
+        // The upload's rows go over the pass's own, which it does not set
+        // where they are read.
+        let first = frame_scene::StructureParameters::FIRST_CONSTANT;
+        for (n, row) in self.rows.iter().enumerate() {
+            if let Some(row) = row {
+                vertex.constants[first + n] = *row;
+            }
         }
         vertex
     }
@@ -1737,7 +1780,7 @@ pub(crate) mod tests {
         let state = state();
         (
             FogPass { look, state, fog: FogWords::default(), planar: None, frames: [None; 4], inherits_cull: false },
-            FogProgram { program, state, words: FogWords::default(), planar: None, rigid: Some(rigid), frames: [None; 4] },
+            FogProgram { program, state, words: FogWords::default(), planar: None, rigid: Some(rigid), frames: [None; 4], structure_reads: 0 },
         )
     }
 
@@ -2725,6 +2768,26 @@ mod parity_tests {
         assert!(has_bump(&def(0x07 << 15)));
         assert!(!has_bump(&def(0x0b << 10)));
         assert!(!has_bump(&def(0)));
+    }
+
+    /// The upload's `c[21..26]` rows land in the vertex constants of the rows
+    /// the pass reads, and only those.
+    #[test]
+    fn the_uploads_rows_reach_the_vertex_constants_the_pass_reads() {
+        let f = |v: f32| v.to_bits();
+        let upload = frame_scene::StructureParameters {
+            bump_env: [[0; 4]; 3],
+            constants: std::array::from_fn(|n| std::array::from_fn(|i| f((10 * n + i) as f32))),
+            fog_colour: 0,
+            scratch: [0; 13],
+        };
+        let imp = crate::engine_states::tests::implementation(Vec::new(), 0);
+        let sample = LayerConstants::from_implementation(&imp).with_structure_rows(&upload, 1 << 2);
+        let base = VertexUniforms::default();
+        let vertex = sample.vertex(&base);
+        assert_eq!(vertex.constants[23], [20.0, 21.0, 22.0, 23.0]);
+        assert_eq!(vertex.constants[21], base.constants[21]);
+        assert_eq!(vertex.constants[24], base.constants[24]);
     }
 
     /// The upload's matrices land in stages 1 to 3 as the pixel shader
