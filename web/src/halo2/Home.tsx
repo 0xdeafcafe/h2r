@@ -136,7 +136,9 @@ export function Home(props: { where: Accessor<Where> }) {
             if (busy()) return;
             if (act === "open") void choose(pickIso, isoInput, "Reading the disc image");
             else if (act === "continue") { const r = kept(); if (r) void resume(r); }
-            else if (act === "dashboard") drive(true);
+            else if (act === "dashboard") { if (tvOn) drive(true); }
+            else if (act === "tvpower") { tvOn = !tvOn; started.power(tvOn); }
+            else if (act === "mute") { started.sound.mute(!quiet()); setQuiet(!quiet()); }
             else if (act === "editor") startEditor();
             else if (act === "lamp") setLampOn(!lampOn());
             else if (act === "github") visit(REPO);
@@ -414,7 +416,7 @@ export function Home(props: { where: Accessor<Where> }) {
   // the camera goes to the TV, the keys or pad move its menu, A opens the
   // item on the site through the glass, B gives the room back.
   const [driving, setDriving] = createSignal(false);
-  let tvSel = 0, leftTv = -Infinity;
+  let tvSel = 0, leftTv = -Infinity, tvOn = true;
   function drive(on: boolean) {
     setDriving(on);
     room()?.drive(on);

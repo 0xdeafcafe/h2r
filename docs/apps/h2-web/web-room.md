@@ -72,7 +72,9 @@ the disc's title and the progress.
 |---|---|---|
 | the Xbox: its box, tray, eject and power buttons, jewel | open your Halo 2 ISO | nothing |
 | the game case | continue with the remembered disc (nothing without one) | nothing |
-| the TV set | use the dashboard: the keys or the pad drive the TV's menu | nothing |
+| the TV set | use the dashboard: the keys or the pad drive the TV's menu (not while the TV is off) | nothing |
+| the TV's power button | switch the TV; the console follows it off 3 seconds later (`POWER_DOWN`), and boots again, animation and all, when the TV next comes on | nothing |
+| the TV's first key | mute the room's sound | nothing |
 | the PC | open the editor | nothing |
 | the lamp | switch the lamp | nothing |
 | the GitHub print | open the repository | nothing |

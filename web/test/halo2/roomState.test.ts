@@ -270,8 +270,8 @@ test("the layout keeps the console at the 2001 Xbox's size and the picture at 4:
 });
 
 test("the keys stop once on each thing a click in the room answers", () => {
-  expect(keyStops("nodisc")).toEqual(["console", "screen", "pc", "lamp", "poster", "plaque", "github"]);
-  expect(keyStops("nodisc", true)).toEqual(["console", "case", "screen", "pc", "lamp", "poster", "plaque", "github"]);
+  expect(keyStops("nodisc")).toEqual(["console", "screen", "tvpower", "mute", "pc", "lamp", "poster", "plaque", "github"]);
+  expect(keyStops("nodisc", true)).toEqual(["console", "case", "screen", "tvpower", "mute", "pc", "lamp", "poster", "plaque", "github"]);
   for (const t of keyStops("title", true)) expect(actFor(t, "title", true)).not.toBeNull();
   expect(keyStops("disc", true)).toEqual([]);
   expect(keyStops("editor")).toEqual([]);

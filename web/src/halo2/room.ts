@@ -59,6 +59,9 @@ export interface Room {
   /** The pad (or keys) driving the TV's dashboard (true): the camera goes to
    * the TV and the room's things stop answering; false hands them back. */
   drive(on: boolean): void;
+  /** The TV's power button: off takes the console down with it (its light, its
+   * sound, the picture); on brings both back. */
+  power(on: boolean): void;
   /** Up (-1) or down (+1) the TV's main menu while driving; the item now selected. */
   menuMove(by: -1 | 1): number;
   /** A film on the tube in the dashboard's place (the intro movie,
@@ -303,6 +306,12 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
   let into: "tv" | "pc" | null = null;
   /** The TV's dashboard is being driven (Room's `drive`): the camera is at the TV. */
   let driving = false;
+  /** The TV is on (its power button, Room's `power`). */
+  let powered = true;
+  /** The console is on: it goes off POWER_DOWN seconds after the TV does,
+   * and boots again (its animation) when the TV next comes on. */
+  let consoleOn = true;
+  let powerTimer: ReturnType<typeof setTimeout> | undefined;
   /** The view the camera takes: the phase's, or the TV's while it is driven. */
   const viewNow = () => (driving ? "tv" : viewOf(state.phase));
   const animLight = new THREE.Color(...ANIM.light);
@@ -448,6 +457,25 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
     centres.console = vec(layout.xbox.at).add(new THREE.Vector3(0, 0.05, 0.04));
     centres.tray = centres.eject = centres.console;
     centres.power = centres.jewel = centres.console;
+    // The TV's power button and its first key (mute), as click targets on the
+    // set's front, in the set's own frame (room.py, `television`): just proud
+    // of the set's own target, whose block reaches 0.275 forward.
+    {
+      const set = new THREE.Group();
+      set.position.set(layout.tv.at[0]!, layout.tv.at[1]!, layout.tv.at[2]!);
+      set.rotation.y = layout.tv.turn;
+      scene.add(set);
+      const buttons: [string, [number, number, number], [number, number, number]][] = [["hit_tvpower", [0.285, 0.06, 0.282], [0.034, 0.034, 0.012]], ["hit_mute", [0.07, 0.06, 0.282], [0.03, 0.022, 0.012]]];
+      for (const [name, at, size] of buttons) {
+        const hull = new THREE.Mesh(new THREE.BoxGeometry(...size), new THREE.MeshBasicMaterial());
+        hull.name = name;
+        hull.position.set(...at);
+        set.add(hull);
+        disposables.push(hull.geometry);
+      }
+      set.updateMatrixWorld(true);
+      for (const hull of [...set.children] as THREE.Mesh[]) adoptHit(hull);
+    }
     // A room baked before the poster was a link has no hull for it: one from the layout.
     if (!found.has("hit_poster")) {
       const { at: [x, y], size: [w, h] } = layout.art.poster;
@@ -864,6 +892,8 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
 
   /** The set comes on once, and the console boots on it. */
   let switched = false;
+  /** How long after the TV goes off the console follows it. */
+  const POWER_DOWN = 3;
   function switchOn() {
     if (switched || stopped) return;
     switched = true;
@@ -920,7 +950,7 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
     stepTray(seconds, dt);
     stepLamp(dt);
     const ring = consoleParts.ring?.material as THREE.MeshStandardMaterial | undefined;
-    if (ring) { ring.emissive.setRGB(...ringLight(state.phase, seconds)); ring.emissiveIntensity = 3; }
+    if (ring) { ring.emissive.setRGB(...ringLight(state.phase, seconds)); ring.emissiveIntensity = consoleOn ? 3 : 0; }
     const jewel = consoleParts.jewel?.material as THREE.MeshStandardMaterial | undefined;
     if (jewel) jewel.emissiveIntensity = 0.3 + (still ? 0 : 0.06 * Math.sin(seconds * 1.3));
 
@@ -1038,6 +1068,29 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
       wake();
     },
     menuMove: (by) => dashboard.menuMove(by),
+    power(on) {
+      if (powered === on) return;
+      powered = on;
+      clearTimeout(powerTimer);
+      if (!on) {
+        tube?.power(false);
+        powerTimer = setTimeout(() => {
+          consoleOn = false;
+          sound.xbox(false);
+          wake();
+        }, POWER_DOWN * 1000);
+      } else if (consoleOn) {
+        tube?.power(true);
+      } else {
+        // The console was off: it boots again, animation and all.
+        consoleOn = true;
+        clearTimeout(animTimer);
+        Object.assign(anim, { started: false, done: false, cut: 0 });
+        tube?.power(true);
+        startAnim();
+      }
+      wake();
+    },
     film() {
       endFilm();
       // Dark until the first frame: the setup screen does not show first.
@@ -1097,6 +1150,7 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
       stopped = true;
       cancelAnimationFrame(raf);
       clearTimeout(animTimer);
+      clearTimeout(powerTimer);
       film?.texture.dispose();
       film = null;
       anim.texture?.dispose();
