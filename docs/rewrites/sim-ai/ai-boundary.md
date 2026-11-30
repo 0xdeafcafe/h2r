@@ -229,7 +229,7 @@ Stage 3, closing the boundary:
 
 - Swarms and flocks stay as they are: 23 written functions (21 live), no further lanes. Their arrays' counts are in lane 10.
 - A two-copy reader is proved the same as any port, by its differential; the lifted copy is not pruned.
-- A raised limit is safe only for a count no retail function repeats as a constant. Lane 10 finds those; one that exists puts its function on the owned list.
+- A raised limit is safe only for a count no retail function repeats as a constant. [ai-port-plan.md](ai-port-plan.md), "Fixed counts" lists them; one that exists puts its function on the owned list.
 - The Halo 1 raw hooks on `1a7cc0` and `1e4390` are unchanged by A and B; lane 9 makes `1e4390`'s a typed hook.
 
 ## Evidence
@@ -240,7 +240,7 @@ Stage 3, closing the boundary:
 
 ## Not verified
 
-- Which retail functions repeat an array's count as a constant. Lane 10 lists them; until then the limits of option A are **S**.
+- That the fixed-count scan is complete: it reads only the functions that load an array's global ([ai-port-plan.md](ai-port-plan.md), "Fixed counts").
 - The cost of one hook crossing with the store in place. A count of crossings per tick on a campaign encounter, after lane 1, decides which small readers are worth a hook.
 - "Live" and "not reached" come from a name match over Rust source, not a compiler's call graph.
 - That a behaviour descriptor's slots are the only way a behaviour is entered (8 behaviour functions are called from outside the AI).

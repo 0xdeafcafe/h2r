@@ -15,6 +15,7 @@ use sim_game::timers::{Notice, State, Timer};
 
 use crate::entry::Port;
 use crate::fp;
+use crate::limits::Limits;
 
 /// Guest address to Rust path, one row per ported function of this module.
 pub const PORTS: &[Port] = &[
@@ -85,10 +86,11 @@ pub fn f1df640(state: &State, mode: u32, a: i16, b: i16) -> bool {
 /// `1df6c0` (`di` a team, `bx` another, stack 0 the byte for (`b`, `a`) at `+8`, stack 1 the byte for (`a`, `b`) at `+9`,
 /// stack 2 the repeat target at `+4`, stack 3 the period at `+6`, `ret 0x10`): adds the pair a timer, or
 /// finds the one it has, and sets it up: repeats and ticks left 0, value 1, then fired with value 0 (`1df9c0`),
-/// so the pair's bits are set. `limit` is how many timers the table holds (retail 8, `MAX_TIMERS`); a pair that does
-/// not fit is not added. Only in mode 1. The fire's notice comes back.
+/// so the pair's bits are set. `limits.pair_timers` is how many timers the table holds (retail 8, `cmp bp, 8` at
+/// `1df70b`); a pair that does not fit is not added. Only in mode 1. The fire's notice comes back.
 #[allow(clippy::too_many_arguments)]
-pub fn f1df6c0(state: &mut State, mode: u32, limit: usize, a: i16, b: i16, ba: u8, ab: u8, target: i16, period: u16) -> Option<AiNotice> {
+pub fn f1df6c0(state: &mut State, mode: u32, limits: &Limits, a: i16, b: i16, ba: u8, ab: u8, target: i16, period: u16) -> Option<AiNotice> {
+    let limit = limits.pair_timers;
     if mode != CAMPAIGN {
         return None;
     }

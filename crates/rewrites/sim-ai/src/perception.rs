@@ -499,13 +499,14 @@ pub async fn f25c050(cx: &mut AiCx<'_>, player: u32, actor: Handle) {
     cx.ai.player_slots.set_slot(i, &s);
 }
 
-/// `25c170`: the prop, prop reference and track arrays are made (`0xc4`, `0x3c` and `0x124` bytes, 256,
-/// 1024 and 100 slots).
+/// `25c170`: the prop, prop reference and track arrays are made (`0xc4`, `0x3c` and `0x124` bytes;
+/// `limits.props`, `limits.prop_refs` and `limits.tracks` slots, retail 256, 1024 and 100).
 pub fn f25c170(cx: &mut AiCx) {
-    use crate::store::{PROP_CAPACITY, PROP_REF_CAPACITY, TRACK_CAPACITY, name};
-    cx.ai.props = sim_world::Pool::new(PROP_CAPACITY, name::PROP);
-    cx.ai.prop_refs = sim_world::Pool::new(PROP_REF_CAPACITY, name::PROP);
-    cx.ai.tracks = sim_world::Pool::new(TRACK_CAPACITY, name::TRACK);
+    use crate::store::name;
+    let limits = cx.ai.limits;
+    cx.ai.props = sim_world::Pool::new(limits.props, name::PROP);
+    cx.ai.prop_refs = sim_world::Pool::new(limits.prop_refs, name::PROP);
+    cx.ai.tracks = sim_world::Pool::new(limits.tracks, name::TRACK);
 }
 
 /// `25c3e0` (`eax` a guest pointer to a block of `0x6a` bytes): the empty observation: its handles

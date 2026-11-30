@@ -13,13 +13,14 @@
 //! | Notices | `1c9830` (a pair of teams' props), `1c9b50` (the clusters actors stand in), `1c9c00` (a unit and its carrier tell each other's actors), `1c9e10` (an object's actor) |
 //! | Numbers | `1c9e50` (a float of the globals tag), `1c9ee0` (a per-second fraction as a per-tick one) |
 //!
-//! The numbers retail fixes are [`TopLimits`] values (docs/rewrites/sim-rewrite.md, section 1
-//! "Headroom"): the list `1c8700` makes holds 256 elements.
+//! The numbers retail fixes are [`Limits`] values (docs/rewrites/sim-rewrite.md, section 1
+//! "Headroom"): the list `1c8700` makes holds `tidy_items` (retail 256) elements.
 
 use sim_world::{Handle, Pool};
 
 use crate::actors::{ActorIter, f1e46c0};
 use crate::cx::AiCx;
+use crate::limits::Limits;
 use crate::entry::{Entry, Port};
 use crate::foreign;
 use crate::fp;
@@ -56,17 +57,6 @@ pub const PORTS: &[Port] = &[
 
 /// Functions of this module called from outside the AI: the hooks are another lane's.
 pub const ENTRIES: &[Entry] = &[];
-
-/// What retail fixes in these functions.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct TopLimits {
-    /// How many elements the list `1c8700` makes holds (`cmp dx, 0x100`).
-    pub tidy_items: usize,
-}
-
-impl TopLimits {
-    pub const RETAIL: Self = Self { tidy_items: 256 };
-}
 
 /// `data_next_index` (`16bc00`) over a pool: the first live slot at or after `from`, below the
 /// array's high water mark; none for a negative `from` too.
@@ -380,7 +370,7 @@ pub fn f1c86d0(a: &TidyItem, b: &TidyItem) -> bool {
 /// detached actors (from the globals' `+0x14`, along `next_in_squad`) that are inactive and stamped, then the
 /// squads (by slot) whose flag bit 7 is clear, that hold actors and have a key, up to `limits.tidy_items`
 /// elements; the engine's quicksort (`13da70`, with `1c86d0`) puts them in order.
-pub fn f1c8700(cx: &mut AiCx, limits: &TopLimits) -> TidyList {
+pub fn f1c8700(cx: &mut AiCx, limits: &Limits) -> TidyList {
     let mut list = TidyList::default();
     let full = |list: &TidyList| list.items.len() >= limits.tidy_items;
     if enabled(cx) {
@@ -1021,7 +1011,7 @@ mod tests {
                 f.ai.squads.get_mut(skipped).unwrap().set_o0a(0);
             },
             None,
-            |cx| (f1c8700(cx, &TopLimits::RETAIL), f1c8700(cx, &TopLimits { tidy_items: 2 })),
+            |cx| (f1c8700(cx, &Limits::RETAIL), f1c8700(cx, &Limits { tidy_items: 2, ..Limits::RETAIL })),
         );
         let (full, short) = list;
         let keys: Vec<(u8, i32)> = full.items.iter().map(|i| (i.kind, i.key)).collect();
