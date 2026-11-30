@@ -200,6 +200,22 @@ guest_layout::record! {
         o227 @ 0x227: u8,
         /// Tested by `1e3920` and `1e4290` for the target.
         o229 @ 0x229: u8,
+        /// A byte `2605d0` tests: set, it puts `o3f2` up.
+        o220 @ 0x220: u8,
+        /// A byte `260670` tests before it counts a try (`o5e8`).
+        o264 @ 0x264: u8,
+        /// A byte `260670` copies into the path request it builds (`+4`).
+        o3e4 @ 0x3e4: u8,
+        /// A byte `261280` and `260670` test with `+0x418`: the actor holds a position.
+        o3f0 @ 0x3f0: u8,
+        /// Set by `2605d0`; `260670` clears it when the chosen candidate's byte `+0x5b` is clear and `o220` is.
+        o3f2 @ 0x3f2: u8,
+        /// The count word of the four position keys at `+0x402`; 3 when they are cleared (`260670`).
+        o3fe @ 0x3fe: u16,
+        /// A place `260670` aims a path request at when `o358` is positive (`+0x370`, with `+0x36c` and `+0x360`).
+        o370 @ 0x370: [f32; 3],
+        /// The tries `260670` counts without a path, reset to 0 when it settles or gives up.
+        o5e8 @ 0x5e8: u16,
         /// Cleared by `1e17d0` with the target reference's `+0x266`.
         o270 @ 0x270: u16,
         /// A reference `1e17d0` lets go of.
