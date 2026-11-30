@@ -604,3 +604,182 @@ pub async fn f270930(cx: &mut AiCx<'_>, b: u32, handle: u32, out: u32) -> bool {
     wf(cx, out + 0x18, distance);
     done(cx)
 }
+
+#[cfg(test)]
+mod tests {
+    //! `270d90` on a hand-built state: the legs of a chain of records, the pairs it keeps, the edge projection and
+    //! the cut of the far legs. A kind that asks `26f3f0` and a sector that differs from the start's need callouts
+    //! and are the differential's (`tests/differential/path/search.rs`).
+
+    use super::*;
+    use crate::cx::{Game, Objects, Players};
+    use crate::entry::Args;
+    use crate::nav::Nav;
+    use crate::store::Ai;
+    use crate::tags::AiTags;
+    use crate::x::{Host, HostFuture, Stores};
+    use sim_world::{Rng, Tick};
+    use std::collections::BTreeMap;
+
+    #[derive(Default)]
+    struct Mem(BTreeMap<u32, u8>);
+
+    impl Host for Mem {
+        fn callout<'a>(&'a mut self, addr: u32, _args: &'a mut Args, _st: Stores<'a>) -> HostFuture<'a> {
+            panic!("an unexpected callout to {addr:#x}");
+        }
+        fn read_mem(&mut self, addr: u32, out: &mut [u8]) {
+            for (i, b) in out.iter_mut().enumerate() {
+                *b = self.0.get(&(addr + i as u32)).copied().unwrap_or(0);
+            }
+        }
+        fn write_mem(&mut self, addr: u32, bytes: &[u8]) {
+            for (i, b) in bytes.iter().enumerate() {
+                self.0.insert(addr + i as u32, *b);
+            }
+        }
+    }
+
+    const B: u32 = 0x1_0000;
+    const R: u32 = 0x2_0000;
+    const NET: u32 = 0x3_0000;
+    const LINKS: u32 = 0x3_1000;
+    const VERTS: u32 = 0x3_2000;
+    const START_SECTOR: u16 = 7;
+
+    struct Fixture {
+        mem: Mem,
+    }
+
+    impl Fixture {
+        /// A state with clearance 1, the start in sector 7 at the origin, and an element of `links` links whose
+        /// link 0 runs from `v0` to `v1` and has its top bit set.
+        fn new(links: i32, v0: [f32; 3], v1: [f32; 3]) -> Self {
+            let mut f = Fixture { mem: Mem::default() };
+            f.put(B, 1.0f32.to_bits());
+            f.put16(B + 0x20, START_SECTOR);
+            f.put(B + 0x8c, NET);
+            f.put(NET + 8, links as u32);
+            f.put(NET + 0xc, LINKS);
+            f.put(NET + 0x2c, VERTS);
+            f.put16(LINKS, 0);
+            f.put16(LINKS + 2, 1);
+            f.mem.write_mem(LINKS + 4, &[0x80]);
+            for (i, v) in [v0, v1].into_iter().enumerate() {
+                for (k, c) in v.into_iter().enumerate() {
+                    f.put(VERTS + 12 * i as u32 + 4 * k as u32, c.to_bits());
+                }
+            }
+            f.put16(R + 0x10, START_SECTOR);
+            f
+        }
+
+        fn put(&mut self, at: u32, v: u32) {
+            self.mem.write_mem(at, &v.to_le_bytes());
+        }
+
+        fn put16(&mut self, at: u32, v: u16) {
+            self.mem.write_mem(at, &v.to_le_bytes());
+        }
+
+        /// A record: `next` (`+2`), tag (`+8`), kind (`+0x10`), index (`+0x14`), the sector its end point is in
+        /// (`+0x24`) and its leg (`+0x3e`).
+        fn record(&mut self, i: u32, next: u16, tag: u32, kind: u16, index: u32, leg: u16) {
+            let r = B + 0xb0 + 0x44 * i;
+            self.put16(r + 2, next);
+            self.put(r + 8, tag);
+            self.put16(r + 0x10, kind);
+            self.put(r + 0x14, index);
+            self.put16(r + 0x24, START_SECTOR);
+            self.put16(r + 0x3e, leg);
+        }
+
+        fn legs(&mut self, first: i16, cap: i16, max_pairs: i16) -> Legs {
+            let mut ai = Ai::new();
+            let mut objects = Objects::default();
+            let mut rng = Rng::new(1);
+            let tags = AiTags::default();
+            let (players, game, nav) = (Players::default(), Game::default(), Nav::default());
+            let mut cx = AiCx {
+                ai: &mut ai,
+                objects: &mut objects,
+                players: &players,
+                game: &game,
+                rng: &mut rng,
+                tick: Tick::new(1, 30),
+                tags: &tags,
+                nav: &nav,
+                host: &mut self.mem,
+            };
+            super::super::block_on(f270d90(&mut cx, B, u32::MAX, R, first, cap, max_pairs))
+        }
+    }
+
+    #[test]
+    fn no_first_record_makes_no_legs() {
+        let mut f = Fixture::new(0, [0.0; 3], [0.0; 3]);
+        let l = f.legs(-1, 0x28, 10);
+        assert_eq!((l.count, l.complete, l.pairs.len(), l.waypoints.len()), (0, true, 0, 0x28));
+        assert!(l.waypoints.iter().all(|w| w.flags == -1 && w.extra == -1));
+    }
+
+    #[test]
+    fn a_link_record_makes_the_first_leg_from_the_answer_blocks_point() {
+        let mut f = Fixture::new(0, [0.0; 3], [0.0; 3]);
+        for (k, c) in [1.0f32, 2.0, 3.0].into_iter().enumerate() {
+            f.put(R + 4 + 4 * k as u32, c.to_bits());
+        }
+        f.record(0, 0xffff, 0x77, 0xffff, 0, 0);
+        let l = f.legs(0, 0x28, 10);
+        assert_eq!((l.count, l.complete), (1, true));
+        assert_eq!((l.waypoints[0].tag, l.waypoints[0].point, l.waypoints[0].sector), (0x77, [1.0, 2.0, 3.0], START_SECTOR as i16));
+        // Link 0 is not below the element's link count 0: the record keeps no pair.
+        assert!(l.pairs.is_empty());
+    }
+
+    #[test]
+    fn a_link_with_its_top_bit_is_kept_with_the_next_non_link_record() {
+        let mut f = Fixture::new(1, [0.0; 3], [100.0, 0.0, 0.0]);
+        f.record(0, 1, 0x10, 0xffff, 0, 0);
+        f.record(1, 0xffff, 0x20, 3, 9, 1);
+        let l = f.legs(0, 0x28, 10);
+        assert_eq!(l.pairs, vec![[0xffff, 0], [3, 9]]);
+        assert_eq!(l.waypoints[1].tag, 0x20);
+    }
+
+    #[test]
+    fn a_full_pair_list_keeps_no_more() {
+        let mut f = Fixture::new(1, [0.0; 3], [100.0, 0.0, 0.0]);
+        f.record(0, 1, 0x10, 3, 4, 0);
+        f.record(1, 0xffff, 0x20, 3, 5, 1);
+        assert_eq!(f.legs(0, 0x28, 1).pairs, vec![[3, 4]]);
+    }
+
+    #[test]
+    fn a_leg_past_the_buffer_leaves_the_legs_incomplete() {
+        let mut f = Fixture::new(0, [0.0; 3], [0.0; 3]);
+        f.record(0, 0xffff, 0x10, 3, 0, 5);
+        let l = f.legs(0, 1, 10);
+        assert_eq!((l.count, l.complete), (0, false));
+    }
+
+    #[test]
+    fn an_edge_puts_its_leg_at_the_clearance_from_the_edges_start() {
+        let mut f = Fixture::new(1, [0.0; 3], [100.0, 0.0, 0.0]);
+        f.record(0, 1, 0x10, 0xffff, 0, 1);
+        f.record(1, 0xffff, 0x20, 3, 9, 1);
+        let l = f.legs(0, 0x28, 10);
+        let scale = 1.0f32 * 1.2f32;
+        assert_eq!((l.count, l.complete), (2, true));
+        assert_eq!(l.waypoints[1].point, [scale, 0.0, 0.0]);
+    }
+
+    #[test]
+    fn a_leg_far_from_the_start_ends_the_list_there() {
+        let mut f = Fixture::new(1, [1000.0, 0.0, 0.0], [2000.0, 0.0, 0.0]);
+        f.record(0, 1, 0x10, 0xffff, 0, 2);
+        f.record(1, 0xffff, 0x20, 3, 9, 1);
+        let l = f.legs(0, 0x28, 10);
+        assert_eq!((l.count, l.complete), (2, false));
+    }
+}
