@@ -1061,11 +1061,94 @@ mod object_leaves {
         Ok(if ticks <= 0 { 0 } else { ticks as u32 })
     }
 
-    /// `0x000b8d30(object, marker, 1)`'s answer for one model target: whether
-    /// the marker lookup finds the marker on the object. Not ported: it finds
-    /// it, so the target is not counted.
-    fn target_present(object: u32, marker: u32) -> bool {
-        logging::gap!(true, "object_model_targets_destroyed: the marker lookup 0xb8d30 (object {object:#x}, marker {marker:#x}) is not ported: no lifted fallback; the target counts as present")
+    /// `0x0010cf50(object)`: body `+0x12c` bit 0 set and bit 1 clear.
+    fn attached_flag(m: &mut dyn GuestMemory, object: u32) -> Result<bool, MemFault> {
+        let body = object_body(m, object)?;
+        let flags = m.u8(body.wrapping_add(0x12c))?;
+        Ok(flags & 1 != 0 && (flags >> 1) & 1 == 0)
+    }
+
+    /// `0x000b8ca0(object)`: the object a marker lookup works on. It walks
+    /// up through the parents while the object's definition (`+2` bit 4)
+    /// says it is attached to its parent (body `+0x14`); a body with bit 0
+    /// of `+4` set, a state (`+0xaa`) of 2 to 4 and the flag `0x10cf50`
+    /// answers the object at `+0x154`; otherwise the object itself.
+    fn marker_object(m: &mut dyn GuestMemory, mut object: u32) -> Result<u32, MemFault> {
+        loop {
+            let body = object_body(m, object)?;
+            let parent = m.u32(body.wrapping_add(0x14))?;
+            if parent != u32::MAX {
+                let tag = m.u32(body)?;
+                let definition = tag_data(m, tag)?;
+                if (m.u8(definition.wrapping_add(2))? >> 4) & 1 != 0 {
+                    object = parent;
+                    continue;
+                }
+            }
+            if m.u8(body.wrapping_add(4))? & 1 != 0
+                && (1u32.wrapping_shl(u32::from(m.u8(body.wrapping_add(0xaa))?)) & 0x1c) != 0
+                && attached_flag(m, object)?
+            {
+                return m.u32(body.wrapping_add(0x154));
+            }
+            return Ok(object);
+        }
+    }
+
+    /// `0x000b8d30(ebx: block, cl 0; object, marker, 1)`'s answer: whether
+    /// it finds the marker on the object (its `ax` is not 0). The object
+    /// resolves through `0x000b8ca0`; its model's render tag (the model
+    /// data's `+4`) names the marker groups (`0x1d8f00`: records of 12
+    /// bytes at `+0x5c`, count at `+0x58`, the name in the first word; no
+    /// name or group finds none), and the first marker of the group (36
+    /// bytes each, its region byte and permutation byte filtered against
+    /// the body's table at `+0x11a`, `0x1d8f50` with a limit of 1) is the
+    /// match. A marker name of 0 is the object's own origin and is always
+    /// found. The block it fills (the marker's frame) is not read here.
+    fn marker_found(m: &mut dyn GuestMemory, object: u32, marker: u32) -> Result<bool, MemFault> {
+        let target = marker_object(m, object)?;
+        if target != u32::MAX {
+            let body = object_body(m, target)?;
+            let tag = m.u32(body)?;
+            let definition = tag_data(m, tag)?;
+            let model = m.u32(definition.wrapping_add(0x38))?;
+            if model != u32::MAX {
+                let model_data = tag_data(m, model)?;
+                let render = m.u32(model_data.wrapping_add(4))?;
+                if render != u32::MAX && marker != 0 {
+                    let groups = tag_data(m, render)?;
+                    let count = m.u32(groups.wrapping_add(0x58))? as i32;
+                    let records = m.u32(groups.wrapping_add(0x5c))?;
+                    let mut group = None;
+                    for i in 0..count.max(0) as u32 {
+                        if m.u32(records.wrapping_add(i.wrapping_mul(12)))? == marker {
+                            group = Some(i);
+                            break;
+                        }
+                    }
+                    if let Some(i) = group {
+                        let record = records.wrapping_add(i.wrapping_mul(12));
+                        let markers = m.u32(record.wrapping_add(4))? as i32;
+                        let array = m.u32(record.wrapping_add(8))?;
+                        let table = body.wrapping_add(i32::from(m.u16(body.wrapping_add(0x11a))? as i16) as u32);
+                        for j in 0..markers.max(0) as u32 {
+                            let at = array.wrapping_add(j.wrapping_mul(0x24));
+                            let region = m.u8(at)?;
+                            if region == 0xff || m.u8(table.wrapping_add(i32::from(region as i8) as u32))? == m.u8(at.wrapping_add(1))? {
+                                return Ok(true);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Ok(marker == 0)
+    }
+
+    /// `0x000b8d30(object, marker, 1)`'s answer for one model target:
+    /// whether the marker lookup finds the marker on the object.
+    fn target_present(m: &mut dyn GuestMemory, object: u32, marker: u32) -> Result<bool, MemFault> {
+        marker_found(m, object, marker)
     }
 
     /// `0x000d88f0(object, name)` (`object_model_targets_destroyed`): how
@@ -1095,7 +1178,7 @@ mod object_leaves {
                         let targets = m.u32(model.wrapping_add(0x68))? as i32;
                         for i in 0..targets.max(0) as u32 {
                             let target = m.u32(model.wrapping_add(0x6c))?.wrapping_add(i.wrapping_mul(0x1c));
-                            if m.u32(target)? == name && !target_present(at, name) {
+                            if m.u32(target)? == name && !target_present(m, at, name)? {
                                 count = count.wrapping_add(1);
                             }
                         }
