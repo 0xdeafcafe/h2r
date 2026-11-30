@@ -7,8 +7,8 @@
 //! [`RenderOptions::default`] is retail everywhere. A value whose stage is
 //! not built panics by name in the walk (`frame_graph::walk`), so the
 //! Graphics page offers only the built ones (Reflections: Planar is
-//! built, `frame_graph::mirror`; Ambient Occlusion: Contact,
-//! `frame_graph::contact`).
+//! built, `frame_graph::mirror`, and Full, `frame_graph::reflections`;
+//! Ambient Occlusion: Contact, `frame_graph::contact`).
 
 use crate::lighting::{Lighting, lighting_from};
 
@@ -225,9 +225,9 @@ impl RenderOptions {
     /// The first option whose stage is not built, as the walk names it
     /// (`None` when every value is drawn).
     pub fn unbuilt(&self) -> Option<String> {
-        let rows = [
-            ("Reflections", self.reflections == Reflections::Full, self.reflections.name()),
-        ];
+        // Every value of every row has its stage; a row whose next value
+        // has none lists it here as `(row, set, value name)`.
+        let rows: [(&str, bool, &str); 0] = [];
         rows.into_iter()
             .find(|(_, set, _)| *set)
             .map(|(row, _, value)| format!("{row} {value}: no stage draws it yet (docs/graphics/graphics-options.md, \"Slices\")"))
@@ -376,9 +376,9 @@ mod tests {
     }
 
     #[test]
-    fn the_first_option_without_a_stage_is_named() {
+    fn every_option_has_its_stage() {
         let o = RenderOptions { reflections: Reflections::Full, ..Default::default() };
-        assert!(o.unbuilt().unwrap().starts_with("Reflections full"));
+        assert_eq!(o.unbuilt(), None, "Full has its stage (frame_graph::reflections)");
         let o = RenderOptions { anti_aliasing: AntiAliasing::Edge, ..Default::default() };
         assert_eq!(o.unbuilt(), None, "Edge has its stage");
         let o = RenderOptions { shadows: Shadows::Ultra, ..Default::default() };

@@ -316,6 +316,9 @@ impl Stage for LayerViewPass {
     /// run by run in the list's order; a layer that samples the view or
     /// culls on the GPU as commands ([`LayerViewPass::encoded`]).
     fn record(&mut self, t: &ExternalAttachments, view: &ViewInputs) -> StageWork {
+        // The draws made here march the frame's copies (Reflections: Full).
+        let _march = (self.layer == native_render::frame_graph::reflections::LAYER)
+            .then(|| native_render::frame_graph::reflections::bind(t));
         if self.world_runs().next().is_some() {
             if let Err(why) = self.parts_bind() {
                 logging::error_once!(target: "native_layers", "layers: {why}; the layer draws nothing");

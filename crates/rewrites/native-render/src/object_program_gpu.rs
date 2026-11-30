@@ -27,7 +27,7 @@ use crate::object_program::{
     IMPLEMENTATIONS, ObjectInputs, ObjectPass, Row, animated_blocks, object_layer3, object_pass, object_pixel_uniforms,
     object_vertex_uniforms,
 };
-use crate::object_program::{object_layer_levels, object_layer_pass, object_layer_passes, texaccum_dimensions};
+use crate::object_program::{object_layer_levels, object_layer_pass, object_layer_pass_in, object_layer_passes, texaccum_dimensions};
 use scene_extract::layout::structure_lit::{COLOUR_STREAM, LIGHTING_STREAM, PACKED_COLOUR_STREAM};
 use crate::object_streams::{Attribute, Element, SLOT, StreamData, StreamElement, StreamFormats, declaration, gather, registers};
 use crate::object_state::{self, DrawState, EntryStates};
@@ -723,6 +723,10 @@ type InheritedState = std::sync::Mutex<Option<(bool, EntryStates, DrawState)>>;
 type PipelineSlot = (wgpu::TextureFormat, wgpu::TextureFormat, usize, DrawState, Vec<Attribute>, bool);
 
 struct LitProgram {
+    /// A program that marks its reflections binds the march's group
+    /// ([`crate::frame_graph::reflections::bound`]): this is what it binds
+    /// where no stage supplies one.
+    march: Option<wgpu::BindGroup>,
     source_map: Option<&'static str>,
     /// `pass.program.wgsl` is emptied once the module exists: this is the
     /// set's one copy of the source, for the stipple variant
@@ -992,9 +996,12 @@ impl Shared {
         }
         self.created.shader_modules += 1;
         let module = crate::shader_cache::module(device, "native object program", wgsl)?;
+        // A program that marks its reflections for the march binds its
+        // group after the textures'.
+        let march = wgsl.contains("xps_ssr_colour").then(|| crate::frame_graph::reflections::layout(device));
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("native object program"),
-            bind_group_layouts: &[Some(uniforms), Some(textures.1)],
+            bind_group_layouts: &[Some(uniforms), Some(textures.1)].into_iter().chain(march.as_ref().map(Some)).collect::<Vec<_>>(),
             immediate_size: 0,
         });
         let shader = ShaderProgram {
@@ -1452,11 +1459,12 @@ impl LitObjects {
         };
         // The module is made and the shared copy kept: a program per model,
         // material and pass would otherwise each own the whole source.
+        let march = crate::frame_graph::reflections::marches(&pass.program).then(|| crate::frame_graph::reflections::no_march(device));
         pass.program.wgsl = String::new();
         static PROGRAMS: mem_watch::Counter = mem_watch::Counter::new("native.object_programs");
         Some(LitProgram {
             _count: PROGRAMS.track(1),
-            source_map, wgsl, pass, compiler, stipple: None, layout_entries, textures_layout, views, frame_views, frame_groups: Vec::new(), samplers, textures,
+            march, source_map, wgsl, pass, compiler, stipple: None, layout_entries, textures_layout, views, frame_views, frame_groups: Vec::new(), samplers, textures,
             accum_groups: Vec::new(), pipelines: HashMap::new(), inherited: Default::default(),
         })
     }
@@ -2151,10 +2159,11 @@ impl LitObjects {
             };
             gfx::churn::native_cache(resident[i]);
             discards |= d.state.alpha_test.is_some() || d.stipple.is_some();
-            let groups = vec![
+            let mut groups = vec![
                 BoundGroup { index: 0, group: uniforms.group.clone(), offsets: uniforms.offsets(i).to_vec() },
                 BoundGroup::new(1, textures),
             ];
+            groups.extend(crate::frame_graph::reflections::bound(p.march.as_ref()));
             // Carry the resolved reference, including a marked part's mode 2.
             let state = gfx::state::RenderState { stencil: d.state.stencil, ..Default::default() };
             // A PRT draw's stream, gathered at the hook, in this
@@ -3344,7 +3353,7 @@ fn compile_layer_sections(
             all.push(p.to_vec());
         }
         let full = declaration(&semantics, &all);
-        let mut compiled = object_layer_pass(pass, imp, properties, &microcode, registers(&full), input_fetch(&full))
+        let mut compiled = object_layer_pass_in(layer, pass, imp, properties, &microcode, registers(&full), input_fetch(&full))
             .map_err(|e| format!("section {}: {}", s.index, name_unsupplied(e, &semantics, registers(&full))))?;
         if compiled.inherits_c18 && !matches!(layer, 1 | crate::layer_pass::BLOOM_LAYER) {
             return Err(format!("section {}: layer {layer} does not capture inherited c[18]", s.index));

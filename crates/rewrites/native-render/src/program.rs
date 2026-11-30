@@ -877,6 +877,41 @@ pub fn part_fit(
     Ok(())
 }
 
+thread_local! {
+    /// Whether the passes this thread now compiles are a marching layer's.
+    static MARCH: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Holds [`march_scope`]'s value until it is dropped.
+pub(crate) struct MarchScope(bool);
+
+impl Drop for MarchScope {
+    fn drop(&mut self) {
+        MARCH.set(self.0);
+    }
+}
+
+/// Until the result is dropped, the passes this thread compiles mark their
+/// cube reflections for the screen-space march (`shaders::psh::ssr`) when
+/// `layer` is the marched one ([`crate::frame_graph::reflections::LAYER`]).
+/// The marked program binds [`crate::frame_graph::reflections`]'s group 2
+/// and draws the same as retail wherever the march finds nothing, so it
+/// is made whatever the Reflections row is.
+pub(crate) fn march_scope(layer: u8) -> MarchScope {
+    MarchScope(MARCH.replace(layer == crate::frame_graph::reflections::LAYER))
+}
+
+/// A program's bind group layouts: its uniforms and textures, and the
+/// march's (`march`, [`crate::frame_graph::reflections::layout`]) when it
+/// marches.
+fn march_layouts<'a>(
+    uniforms: &'a wgpu::BindGroupLayout,
+    textures: &'a wgpu::BindGroupLayout,
+    march: Option<&'a wgpu::BindGroupLayout>,
+) -> Vec<Option<&'a wgpu::BindGroupLayout>> {
+    vec![Some(uniforms), Some(textures)].into_iter().chain(march.map(Some)).collect()
+}
+
 /// What [`translate_pass`] translates: one implementation's programs,
 /// what its stages hold and its instance constants.
 pub(crate) struct PassParts<'a> {
@@ -1000,6 +1035,9 @@ fn translate_program(
         shadow: p.shadow,
         sharp_shadow: p.sharp_shadow,
         sun_stage: p.sun_stage,
+        // A pass compiled in a marching layer ([`march_scope`]) marches
+        // the view's copies for its reflections.
+        ssr: if MARCH.get() { psh::ssr::reflection_stages(&def, p.dims) } else { 0 },
         ..Default::default()
     };
     let mut signed = [[false; 4]; 4];
@@ -1756,6 +1794,10 @@ fn stage_state(s: &StageStates) -> Option<gfx::state::TextureStageState> {
 /// One compiled program's GPU side: its module, uniforms, samplers, stage
 /// textures and pipelines (by target formats).
 pub(crate) struct Gpu {
+    /// A program that marks its reflections binds the march's group
+    /// ([`crate::frame_graph::reflections::bound`]): this is what it
+    /// binds where no stage supplies one.
+    pub(crate) march: Option<wgpu::BindGroup>,
     pub(crate) program: MaterialProgram,
     pub(crate) pipelines: WorldPipelines,
     textures_layout: wgpu::BindGroupLayout,
@@ -2115,9 +2157,10 @@ impl Gpu {
             label: Some("native world program textures"),
             entries: &entries,
         });
+        let march = crate::frame_graph::reflections::marches(&program).then(|| crate::frame_graph::reflections::layout(device));
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("native world program"),
-            bind_group_layouts: &[Some(&uniforms_layout), Some(&textures_layout)],
+            bind_group_layouts: &march_layouts(&uniforms_layout, &textures_layout, march.as_ref()),
             immediate_size: 0,
         });
         let buffer = |label, contents: &[u8]| {
@@ -2157,6 +2200,7 @@ impl Gpu {
         });
         let pipelines =
             WorldPipelines::material(device, &program.wgsl, layout, WORLD_CLUSTER_PROGRAM, program.inputs)?;
+        let fallback = march.is_some().then(|| crate::frame_graph::reflections::no_march(device));
         Some(Gpu {
             program,
             pipelines,
@@ -2166,6 +2210,7 @@ impl Gpu {
             uniforms,
             samplers,
             raised: Default::default(),
+            march: fallback,
             stage_views,
         })
     }
@@ -2505,9 +2550,10 @@ impl Rigid {
                 uniform_entry(1, wgpu::ShaderStages::VERTEX_FRAGMENT),
             ],
         });
+        let march = crate::frame_graph::reflections::marches(&gpu.program).then(|| crate::frame_graph::reflections::layout(device));
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("native world rigid program"),
-            bind_group_layouts: &[Some(&uniforms_layout), Some(&gpu.textures_layout)],
+            bind_group_layouts: &march_layouts(&uniforms_layout, &gpu.textures_layout, march.as_ref()),
             immediate_size: 0,
         });
         let mut initial = vec![0; (stride * (slots.len() as u64 - 1) + size) as usize];
@@ -2586,9 +2632,10 @@ impl Rigid {
                 label: Some("native world rigid stipple uniforms"),
                 entries: &[dynamic(0), dynamic(1)],
             });
+            let march = crate::frame_graph::reflections::marches(&g.program).then(|| crate::frame_graph::reflections::layout(device));
             let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("native world rigid stipple program"),
-                bind_group_layouts: &[Some(&uniforms_layout), Some(&g.textures_layout)],
+                bind_group_layouts: &march_layouts(&uniforms_layout, &g.textures_layout, march.as_ref()),
                 immediate_size: 0,
             });
             let pixel = gfx::churn::create_buffer_init(
