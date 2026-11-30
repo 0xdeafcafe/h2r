@@ -1,6 +1,6 @@
 # The 3D dashboard
 
-Status: Partly built. The main menu, the Games screen behind it and the site's sounds are built; sign-in and Settings are not.
+Status: Partly built. The main menu, the Games screen and the account List behind it, and the site's sounds are built; sign in with a code, create account and Settings are not.
 Code: `web/src/xdash/scene.ts` (`createXdash`). Tests: `web/test/xdash.test.ts`. Dev page: `web/xdash.html`.
 Switch: none.
 
@@ -19,6 +19,7 @@ was set by eye to match a capture says so where it is set.
 | [type.md](xdash/type.md) | the heading, body and data faces, Body Text layout | `text.ts`, `kit.ts` |
 | [main-menu.md](xdash/main-menu.md) | the orb, the layout, the selection and the attract | `menu.ts`, `layout.ts`, `ball.ts` |
 | [games.md](xdash/games.md) | the Games screen: grid, selection, files materials, masks | `games.ts`, `files*.ts` |
+| [accounts.md](xdash/accounts.md) | the account List: SIGN IN's kept accounts and ways in, its selection and pod icon | `accounts.ts`, `accountsParts.ts`, `podParts.ts` |
 | [overlays.md](xdash/overlays.md) | the layer, the keyboard, the message, the wait cursor | `layer.ts`, `keyboard.ts`, `message.ts`, `wait.ts` |
 
 ## How it works
@@ -84,10 +85,13 @@ the room goes (`releaseXdash`).
   place, seen through the green and fading in over half a second; null
   fades it back to the X;
 - `attract()`: the fly-in;
-- `goTo(screen)` and `onArrive`: the move between the main menu and the
-  Games screen;
+- `goTo(screen, row?)` and `onArrive`: the move between the main menu,
+  the Games screen and the account List (`row` the List row the highlight
+  starts on);
 - `games()`: the Games screen (`setModel`, `picture`, `act`, `point`,
   `targets`);
+- `accounts()`: the account List (`setModel`, `enter`, `act`, `point`,
+  `scroll`, `picture`, `targets`, `hover`);
 - `layers`: the overlays (`get("message")`, `get("wait")`, `show(now)`,
   `hide(now)`, `owner`);
 - `message`: the message overlay (`tell`, `ask`, `block`, `close`, `act`,
@@ -120,6 +124,10 @@ The dev page `web/xdash.html` (not built) takes:
 - `?overlay=message` to show the message: by default f069's BlockUser, or
   `&kind=tell|ask`, `&text=` and `&default=yes|no`. M shows or hides it,
   and `messageDialog.ts` lays its buttons over the canvas;
+- `?screen=accounts` to start on the account List, with
+  `&accounts=MasterChief,Arbiter` its kept accounts (the first active,
+  empty for none) and `&title=`; `&into=accounts` makes A on the main menu
+  fly there in place of the Games screen;
 - the arrow keys to move, Enter or A to press.
 
 ### Sound
@@ -139,12 +147,14 @@ key, click or touch. The room's TV has its own (`crtAudio.ts`).
 ## Rules and limits
 
 - No original file ships: not a mesh, texture, font or sound. Numbers only.
-- Three values are set by eye against the captures, each commented where it
+- These values are set by eye against the captures, each commented where it
   is set:
   - the wall's tile counts;
   - the harness sphere's alpha;
   - the heading's baseline drop, and the hyphen's and the digit 1's
-    shapes in the heading face (no capture shows them).
+    shapes in the heading face (no capture shows them);
+  - the List's Live icon chrome (Metal_Chrome's anisotropic shader is not
+    in the data) and its emblem in the icon's place.
 - The camera's flight eases out where the retail's keeps a constant rate.
 - The message has no progress bar (ShowProgress), and panel8's one-texel
   bottom rule is not drawn. Its Body words are in the data face, narrower
@@ -155,7 +165,7 @@ key, click or touch. The room's TV has its own (`crtAudio.ts`).
 - The layer's wash lerps in a straight line: Theseus names the lerper but
   not its curve, and the transform lerps are straight.
 - The Games screen's game picker (the retail device picker, for more than
-  one game), its per-list screens, sign-in, Settings and the Theseus-only
+  one game), its per-list screens, sign in with a code, create account, Settings and the Theseus-only
   cell orb are not built. Game variants, map variants and theater films
   have no source yet.
 

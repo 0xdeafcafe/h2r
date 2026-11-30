@@ -36,6 +36,8 @@ export const BACKINGS: Record<string, Backing> = {
   PanelBacking_01: { colour: [4, 20, 0, 255], kind: "mask" },
   // The keyboard's panel back: black at 255 under keyboard_alpha [data] (mat:153).
   PanelBacking_02: { colour: [0, 0, 0, 255], kind: "mask" },
+  // The account List's panel back: 4,20,0 at 240 under panel_select [data] (mat:154).
+  PanelBacking_03: { colour: [4, 20, 0, 240], kind: "mask" },
   DarkenBacking: { colour: [4, 50, 0, 255], kind: "round", factor: 10, max: 0.8 },
 };
 

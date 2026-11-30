@@ -1,11 +1,12 @@
 <!doctype html>
-<!-- Dev page for the dashboard scene (src/xdash/): ?w=&h= size; ?attract=1 flies the menu in; ?items=A,B,C,D[,E] sets the bars' words; ?art=<url> holds a picture in the orb; ?screen=games starts on the Games screen; ?overlay=wait shows the wait cursor's layer over it (W shows or hides it); ?overlay=keyboard shows the on-screen keyboard (&title=, &text=, &max=, &field=username|code|invite; K shows it) over its hidden input (keyboardInput.ts: typing, paste, IME, Enter for DONE, Escape to cancel, and a pad's buttons), and, while the input hasn't the focus, the keys Enter (A), Escape (B), Tab (X, the next page), Backspace (LB), Space (RB), Shift (L3), [ and ] (LT and RT) and End (Start); ?overlay=message shows the message (&kind=block|tell|ask, &text=, &default=yes|no; M shows or hides it), whose page buttons and keys (arrows, Enter, Escape) are messageDialog.ts's; arrows move, Enter or A presses (into Games from the main menu), Escape or B backs out; ?ref=<file in public/_ref/> lays a reference over it (&split=0..1 its share, from the left); ?still=1 stops the clock (window.renderAt(seconds) draws one frame). Not built. -->
+<!-- Dev page for the dashboard scene (src/xdash/): ?w=&h= size; ?attract=1 flies the menu in; ?items=A,B,C,D[,E] sets the bars' words; ?art=<url> holds a picture in the orb; ?screen=games starts on the Games screen; ?screen=accounts starts on the account List (&accounts=MasterChief,Arbiter its kept accounts, the first the active one, empty for none; &title= its title; &into=accounts makes A on the main menu fly there instead of to Games); ?overlay=wait shows the wait cursor's layer over it (W shows or hides it); ?overlay=keyboard shows the on-screen keyboard (&title=, &text=, &max=, &field=username|code|invite; K shows it) over its hidden input (keyboardInput.ts: typing, paste, IME, Enter for DONE, Escape to cancel, and a pad's buttons), and, while the input hasn't the focus, the keys Enter (A), Escape (B), Tab (X, the next page), Backspace (LB), Space (RB), Shift (L3), [ and ] (LT and RT) and End (Start); ?overlay=message shows the message (&kind=block|tell|ask, &text=, &default=yes|no; M shows or hides it), whose page buttons and keys (arrows, Enter, Escape) are messageDialog.ts's; arrows move, Enter or A presses (into Games from the main menu), Escape or B backs out; ?ref=<file in public/_ref/> lays a reference over it (&split=0..1 its share, from the left); ?still=1 stops the clock (window.renderAt(seconds) draws one frame). Not built. -->
 <html><head><meta charset="utf-8"><title>xdash</title>
 <style>@font-face { font-family: "Barlow Condensed"; src: url("/src/dash/fonts/BarlowCondensed-Medium.ttf") format("truetype"); font-weight: 500; }
 html,body{margin:0;background:#000}canvas{display:block}#ref{position:absolute;left:0;top:0;pointer-events:none}#ui{position:absolute;left:0;top:0}</style></head>
 <body><canvas id="c" aria-hidden="true"></canvas><img id="ref" alt=""><div id="ui"></div>
 <script type="module">
 import { createXdash } from "/src/xdash/scene.ts";
+import { accountRows } from "/src/xdash/accounts.ts";
 import { TextureLoader } from "three";
 import { mountMessageDialog } from "/src/dash/messageDialog.ts";
 import { createDashSound } from "/src/dash/dashSound.ts";
@@ -49,7 +50,11 @@ addEventListener("keydown", (e) => {
   if (x.screen === "menu") {
     if (k === "up") x.move(-1);
     else if (k === "down") x.move(1);
-    else if (k === "select") { x.press(); x.goTo("games"); }
+    else if (k === "select") { x.press(); x.goTo(q.get("into") === "accounts" ? "accounts" : "games"); }
+  } else if (x.screen === "accounts") {
+    const out = x.accounts().act(k === "left" || k === "right" ? "none" : k, clock());
+    if (out.kind === "back") x.goTo("menu");
+    else if (out.kind === "pick") console.log("pick", out.row);
   } else {
     const out = x.games().act(k, clock());
     if (out.kind === "back") x.goTo("menu");
@@ -63,6 +68,11 @@ const tick = () => { if (held === null) x.render(clock()); requestAnimationFrame
 if (q.get("still")) held = 0;
 tick();
 if (q.get("screen") === "games") { x.goTo("games"); x.render(clock()); x.update(clock() + 2); }
+if (q.has("accounts") || q.get("title")) {
+  const names = (q.get("accounts") ?? "MasterChief").split(",").filter(Boolean);
+  x.accounts().setModel({ title: q.get("title") ?? "SIGN IN", rows: accountRows(names.map((n) => ({ xuid: n, gamertag: n })), names[0] ?? null) });
+}
+if (q.get("screen") === "accounts") { x.goTo("accounts"); x.render(clock()); x.update(clock() + 3); }
 if (q.get("attract")) x.attract();
 const sound = createDashSound();
 mountMessageDialog({ host: ui, x, clock, cue: (cue) => sound.cue(cue) });

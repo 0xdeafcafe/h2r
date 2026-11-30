@@ -66,12 +66,17 @@ import { useMotd } from "../state/motd";
 import { motdHeader } from "../lib/motd";
 import { MENU_WORDS, keepMenu, keptMenu, menuFor, settingsRows, type MenuId, type SectionId } from "./menu";
 import XdashMenu, { type XdashMenuApi } from "./XdashMenu";
+import { rowAction, signInModel } from "./accountsModel";
+import type { AccountRow } from "../xdash/accounts";
+import { emblemArt, packEmblem } from "../lib/art";
+import { emblemPath } from "../lib/emblem";
+import { appearanceOf } from "../state/appearance";
 import { dashShown, intoTheGame, takeFromRoom, throughTheTv } from "../RoomDoor";
 import { canRemember, grant, last, pickIso, type Remembered } from "../halo2/remember";
 import { siteUrl } from "../halo2/siteBlobs";
 import { dashboardPlayerHref, LIVE_ADMIN, ROOMS, STATS_ROOT, STUDIO_PAGE, statsPath } from "../routes";
 
-type ScreenId = "menu" | "messages" | "games" | "list" | "player" | "signup" | "recovery" | "recover" | "server" | "social" | "signins";
+type ScreenId = "menu" | "messages" | "games" | "accounts" | "list" | "player" | "signup" | "recovery" | "recover" | "server" | "social" | "signins";
 
 const LABELS: Record<SectionId, () => string> = {
   live: () => "live now",
@@ -181,7 +186,8 @@ export default function Dashboard() {
     // /dash/account/signins: where the account is signed in.
     if (s === "account" && params.tag === "signins" && identity.me()) return "signins";
     if ((s === "account" || (s === "signup" && params.tag === "recovery")) && identity.me()) return "recovery";
-    if (s === "signin" || s === "account") return "list";
+    // The sign-in list is the replica's account List (XdashMenu, accounts.ts).
+    if (s === "signin" || s === "account") return "accounts";
     if (s === "signup") return identity.me() ? "player" : "signup";
     return viewed() ? "player" : "list";
   });
@@ -205,7 +211,7 @@ export default function Dashboard() {
   const boot = !booted && !params.section && !crossing() && !fromTv;
   // A screen of the page's own (not the replica's, which says when it has
   // drawn): the transition out of the room may show it once it is in place.
-  onMount(() => { if (fromTv && screen() !== "menu" && screen() !== "games") dashShown(); });
+  onMount(() => { if (fromTv && screen() !== "menu" && screen() !== "games" && screen() !== "accounts") dashShown(); });
   if (!booted) { booted = true; if (!kept) setMenuId(menuId()); }
   // The room's TV may have moved the menu since this module loaded (its
   // keys keep the place too, and PLAY MORE comes in on escape): take it up.
@@ -430,6 +436,29 @@ export default function Dashboard() {
     return out.kind !== "none";
   }
 
+  /** Input on the account List (the replica's, XdashMenu): B flies home,
+   *  landing on SIGN IN; A takes the row's way (accountsModel.ts `rowAction`). */
+  function accountsAct(a: Action): boolean {
+    const input = a === "up" || a === "down" || a === "select" || a === "back" ? a : null;
+    if (!input || !xdash) return false;
+    const out = xdash.accounts(input);
+    if (out.kind === "back") navigate("/");
+    else if (out.kind === "pick") openAccountRow(out.row);
+    return out.kind !== "none";
+  }
+  function openAccountRow(row: AccountRow) {
+    const to = rowAction(row);
+    if (to.kind === "go") { go(to.href, "deeper"); return; }
+    const a = identity.accounts().find((x) => x.xuid === to.xuid);
+    if (a) { identity.signIn(a); navigate("/"); }
+  }
+  /** The List's rows: the kept accounts with their emblems (Emblem.tsx's
+   *  picture, the art pack's to fall back on), then the ways in. */
+  const accountsList = createMemo(() => signInModel(identity.accounts(), identity.me()?.xuid ?? null, (xuid) => ({
+    picture: live.server().base + emblemPath(xuid, appearanceOf(xuid)),
+    fallback: emblemArt(packEmblem(xuid), 256).src,
+  })));
+
   /** Studio, on the room's PC, with the remembered disc: the click lets the
    * browser grant it now, as for playing. */
   async function openEditor() {
@@ -461,6 +490,7 @@ export default function Dashboard() {
     const s = section();
     if (screen() === "menu") return;
     if (screen() === "games") { gamesAct("back"); return; }
+    if (screen() === "accounts") { accountsAct("back"); return; }
     if (screen() === "recovery" && recovery.confirming()) recovery.cancelReset();
     else if (screen() === "recovery" || screen() === "recover") go(s === "signup" ? "/dash/signup" : "/", "back");
     else if (screen() === "player" && s !== "signup") go(`/dash/${s}`, "back");
@@ -478,14 +508,17 @@ export default function Dashboard() {
     switch (screen()) {
       case "social": case "signins": screenAct?.("select"); break;
       case "games": gamesAct("select"); break;
+      case "accounts": accountsAct("select"); break;
       case "menu": {
         const id = items()[menu()]!;
         xdash?.press();
         // Escape: out of the TV, the camera pulling back to the couch.
         if (id === "escape") throughTheTv(navigate, ROOMS[0]);
-        // Games is the replica's own level behind the menu: the canvas stays
-        // and the camera flies there (XdashMenu), so no page transition.
+        // Games and the sign-in List are the replica's own levels behind the
+        // menu: the canvas stays and the camera flies there (XdashMenu), so
+        // no page transition.
         else if (id === "games") navigate("/dash/games");
+        else if (id === "signin") navigate("/dash/signin");
         else go(`/dash/${id}`, "deeper");
         break;
       }
@@ -508,6 +541,7 @@ export default function Dashboard() {
   function act(a: Action): boolean {
     if (leaving()) return false;
     if (screen() === "games") return gamesAct(a);
+    if (screen() === "accounts") return accountsAct(a);
     if (ownInput()) return screenAct?.(a) ?? false;
     const n = items().length;
     switch (screen()) {
@@ -593,7 +627,7 @@ export default function Dashboard() {
   const aim = createMemo((): TunnelAim => {
     switch (screen()) {
       case "menu": return { x: 0.36, y: 0.44, dim: 0 };
-      case "games": case "list": return { x: 0.66, y: 0.38, dim: 1 };
+      case "games": case "accounts": case "list": return { x: 0.66, y: 0.38, dim: 1 };
       default: return { x: 0.5, y: 0.36, dim: 1 };
     }
   });
@@ -646,11 +680,13 @@ export default function Dashboard() {
 
       <main class="dx-stage">
         <Switch>
-          <Match when={screen() === "menu" || screen() === "games"}>
+          <Match when={screen() === "menu" || screen() === "games" || screen() === "accounts"}>
             <div class="dx-screen dx-menu" onWheel={onWheel}>
               <XdashMenu
-                screen={screen() === "games" ? "games" : "menu"}
+                screen={screen() === "games" || screen() === "accounts" ? screen() as "games" | "accounts" : "menu"}
                 games={gamesModel()}
+                accounts={accountsList()}
+                onAccountPick={() => accountsAct("select")}
                 words={items().map((id) => MENU_WORDS[id])}
                 labels={items().map((id) => MENU_WORDS[id].toLowerCase())}
                 selected={menu()}

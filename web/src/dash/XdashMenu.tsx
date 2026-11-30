@@ -1,17 +1,19 @@
-// The dashboard's main menu and the Games screen behind it: the replica of
-// the original dashboard's (src/xdash/, docs/live/web/xdash.md) on a canvas
-// behind the page, filling the window. It stays up across the two, so going
-// between them is the retail level change (the camera's flight and the
-// crossfade). The page's own buttons sit over its bars, unseen, for the
+// The dashboard's main menu and the screens behind it (the Games screen and
+// the account List): the replica of the original dashboard's (src/xdash/,
+// docs/live/web/xdash.md) on a canvas behind the page, filling the window.
+// It stays up across them, so going between them is the retail level change
+// (the camera's flight and the crossfade). The page's own buttons sit over its bars, unseen, for the
 // pointer and for screen readers (a click turns to the item and opens it;
-// hovering turns nothing, so the bars never move out from under it), and
-// over the A and B pods (hovering lights the pod, a click is the button);
+// hovering turns nothing, so the bars never move out from under it), over
+// the List's bars (hovering moves the highlight, a click is A on the bar)
+// and its scroll arrows, and over the A and B pods (hovering lights the pod, a click is the button);
 // the keyboard and pads drive it through Dashboard.tsx. The on-screen
 // keyboard's hidden input (keyboardInput.ts) is mounted over it, for the
 // flows that open the keyboard (`keyboard`).
 
 import * as THREE from "three";
-import { For, Show, createEffect, on, onCleanup, onMount, type JSX } from "solid-js";
+import { For, Show, createEffect, createSignal, on, onCleanup, onMount, type JSX } from "solid-js";
+import type { AccountsInput, AccountsModel, AccountsOutcome } from "../xdash/accounts";
 import { type Crop, DISC, type GamesInput, type GamesModel, type GamesOutcome } from "../xdash/games";
 import { createXdash, type Xdash } from "../xdash/scene";
 import { createDashSound } from "./dashSound";
@@ -30,6 +32,8 @@ export interface XdashMenuApi {
   press(): void;
   /** Input on the Games screen; none while the camera moves between screens. */
   games(input: GamesInput): GamesOutcome;
+  /** Input on the account List; none while the camera moves between screens. */
+  accounts(input: AccountsInput): AccountsOutcome;
   /** Open the on-screen keyboard over a field (keyboardInput.ts); `finished`
    * hears DONE's text or a cancel. */
   keyboard(o: { title: string; text?: string; field?: KeyboardField }, finished: (outcome: { kind: "done"; text: string } | { kind: "cancel" }) => void): void;
@@ -50,10 +54,16 @@ export default function XdashMenu(props: {
   art?: string | null;
   /** The orb as a button (a game to go straight into), or not one. */
   orb?: { label: string; onPick: () => void } | null;
-  /** The screen shown: the main menu, or the Games screen behind it. */
-  screen?: "menu" | "games";
+  /** The screen shown: the main menu, or a screen behind it. */
+  screen?: "menu" | "games" | "accounts";
   /** What the Games screen shows. */
   games?: GamesModel;
+  /** What the account List shows, and the row its highlight starts on
+   * when it is flown to (accounts.ts `firstRow`). */
+  accounts?: AccountsModel;
+  accountsRow?: string | null;
+  /** A click on a List bar: A on that row (the bar is highlighted first). */
+  onAccountPick?: () => void;
   /** A click on the A or B pod: the button itself. */
   onPod?: (key: "A" | "B") => void;
   /** Came out of the room's TV (RoomDoor.tsx, `outOfTheRoom`): the menu
@@ -71,6 +81,9 @@ export default function XdashMenu(props: {
   let overlay!: HTMLDivElement;
   const hits: HTMLButtonElement[] = [];
   const podHits: Partial<Record<"A" | "B", HTMLButtonElement>> = {};
+  const rowHits: HTMLButtonElement[] = [];
+  const arrowHits: Partial<Record<"up" | "down", HTMLButtonElement>> = {};
+  const [rowsShown, setRowsShown] = createSignal<{ label: string; current: boolean }[]>([]);
   let x: Xdash | null = null;
   let later: ReturnType<typeof setTimeout> | undefined;
   // Its sounds (dashSound.ts): a tick per move, a chime for A, a fall for B,
@@ -89,12 +102,15 @@ export default function XdashMenu(props: {
     if (props.fromTv) dash.update(performance.now() / 1000 + 2);
     if (props.attract && !matchMedia("(prefers-reduced-motion: reduce)").matches) dash.attract();
     if (props.games) { dash.games().setModel(props.games); showPictures(props.games); }
+    if (props.accounts) { dash.accounts().setModel(props.accounts); showEmblems(props.accounts); }
     // Straight onto the Games screen (its address loaded): no flight. Out of
     // the TV the menu shows first, as the TV had it, and the camera flies on
     // to the Games screen once the room's picture has crossfaded into this one.
     if (props.screen === "games" && props.fromTv) void dash.warm().catch(() => {});
     if (props.screen === "games" && props.fromTv) later = setTimeout(() => { if (x && props.screen === "games") { sound.cue("fly"); x.goTo("games"); } }, FLY_AFTER * 1000);
     else if (props.screen === "games") { dash.goTo("games"); dash.update(performance.now() / 1000 + 2); }
+    // Straight onto the List (its address loaded): no flight.
+    else if (props.screen === "accounts") { dash.goTo("accounts", props.accountsRow); dash.update(performance.now() / 1000 + 2); }
     // The keyboard's hidden input, with the account flows' fields in its form.
     let finished: ((r: { kind: "done"; text: string } | { kind: "cancel" }) => void) | null = null;
     const kbInput = mountKeyboardInput({
@@ -111,6 +127,14 @@ export default function XdashMenu(props: {
         if (out.kind === "moved") sound.cue("move");
         else if (out.kind === "pick") sound.cue("select");
         else if (out.kind === "back") sound.cue("back");
+        return out;
+      },
+      accounts: (input) => {
+        const out: AccountsOutcome = dash.moving || dash.screen !== "accounts" ? { kind: "none" } : dash.accounts().act(input, performance.now() / 1000);
+        if (out.kind === "moved") sound.cue("move");
+        else if (out.kind === "pick") sound.cue("select");
+        else if (out.kind === "back") sound.cue("back");
+        if (out.kind === "moved") showRows();
         return out;
       },
     });
@@ -138,6 +162,23 @@ export default function XdashMenu(props: {
         el.style.width = `${(b.x1 - b.x0) * 100}%`;
         el.style.height = `${(b.y1 - b.y0) * 100}%`;
       });
+      // The List's buttons follow its bars and arrows; hidden while the camera moves.
+      const onList = dash.screen === "accounts" && !dash.moving;
+      const targets = onList ? dash.accounts().targets() : [];
+      const follow = (el: HTMLElement | undefined, key: string) => {
+        if (!el) return;
+        const t = targets.find((q) => q.key === key);
+        el.style.display = t ? "" : "none";
+        if (!t) return;
+        const b = dash.boxOf(t.meshes);
+        el.style.left = `${b.x0 * 100}%`;
+        el.style.top = `${b.y0 * 100}%`;
+        el.style.width = `${(b.x1 - b.x0) * 100}%`;
+        el.style.height = `${(b.y1 - b.y0) * 100}%`;
+      };
+      rowHits.forEach((el, b) => follow(el, `bar:${b}`));
+      follow(arrowHits.up, "up");
+      follow(arrowHits.down, "down");
       // The pods' buttons follow the pods; hidden while the camera moves.
       const pods = dash.pods();
       for (const k of ["A", "B"] as const) {
@@ -172,8 +213,33 @@ export default function XdashMenu(props: {
 
   createEffect(on(() => props.words.join("\n"), () => { x?.setItems(props.words); x?.select(props.selected); }, { defer: true }));
   createEffect(on(() => props.selected, (i) => { if (x && i !== x.selected) sound.cue("move"); x?.select(i); }, { defer: true }));
-  createEffect(on(() => props.screen ?? "menu", (s) => { if (x && s !== x.screen) sound.cue("fly"); x?.goTo(s); }, { defer: true }));
+  createEffect(on(() => props.screen ?? "menu", (s) => { if (x && s !== x.screen) sound.cue("fly"); x?.goTo(s, props.accountsRow); showRows(); }, { defer: true }));
   createEffect(() => { const m = props.games; if (m && x) { x.games().setModel(m); showPictures(m); } });
+  createEffect(() => { const m = props.accounts; if (m && x) { x.accounts().setModel(m); showEmblems(m); showRows(); } });
+  /** The List's rows on its bars now, for the page's buttons. */
+  const showRows = () => {
+    if (!x) return;
+    const a = x.accounts(), rows = a.model.rows;
+    setRowsShown(rows.slice(a.top, a.top + 4).map((r, b) => ({ label: r.meta ? `${r.label}, ${r.meta}` : r.label, current: a.top + b === a.index })));
+  };
+  const onList = () => props.screen === "accounts";
+  /** The pointer on a List bar: the highlight moves to it, without a sound
+   * (this project's; retail has no pointer). */
+  const pointRow = (b: number) => { if (x && !x.moving && x.accounts().point(b)) showRows(); };
+  /** An arrow's click or a wheel notch: a row up or down, with the scroll beep. */
+  const scrollRows = (by: -1 | 1) => { if (x && !x.moving && x.screen === "accounts" && x.accounts().scroll(by)) { sound.cue("move"); showRows(); } };
+  let wheelSum = 0, wheelAt = 0;
+  const onWheel = (e: WheelEvent) => {
+    if (!onList()) return;
+    e.preventDefault();
+    const t = performance.now();
+    if (t - wheelAt > 400) wheelSum = 0;
+    wheelSum += e.deltaY;
+    if (Math.abs(wheelSum) < 40 || t - wheelAt < 120) return;
+    scrollRows(wheelSum > 0 ? 1 : -1);
+    wheelSum = 0;
+    wheelAt = t;
+  };
   const onMenu = () => (props.screen ?? "menu") === "menu";
   // The game's picture in the glass: loaded once per URL, shown as the
   // replica's colours are, untouched (it writes display colours).
@@ -238,8 +304,23 @@ export default function XdashMenu(props: {
   };
   onCleanup(() => { for (const p of textures.values()) void p.then((t) => t?.dispose()); });
 
+  // The List's emblems: each account's picture, or the art pack's when the
+  // server has none; handed to the List by the row's key.
+  const emblems = new Map<string, string | null>();
+  const showEmblems = (m: AccountsModel) => {
+    for (const r of m.rows) {
+      if (r.kind !== "account") continue;
+      const url = r.picture ?? r.fallback ?? null;
+      if (emblems.get(r.key) === url) continue;
+      emblems.set(r.key, url);
+      if (!url) { x?.accounts().picture(r.key, null); continue; }
+      void loadPicture(url).then(async (t) => t ?? (r.fallback && r.fallback !== url ? await loadPicture(r.fallback) : null))
+        .then((t) => { if (emblems.get(r.key) === url) x?.accounts().picture(r.key, t); });
+    }
+  };
+
   return (
-    <div class="dx-xdash">
+    <div class="dx-xdash" onWheel={onWheel}>
       {canvas}
       <nav class="dx-xdash-hits" aria-label="Dashboard" style={{ display: onMenu() ? undefined : "none" }}>
         <For each={props.labels}>
@@ -252,6 +333,29 @@ export default function XdashMenu(props: {
               onClick={() => props.onPick(i())}
             >
               <span class="dx-xdash-label">{label}</span>
+            </button>
+          )}
+        </For>
+      </nav>
+      <nav class="dx-xdash-hits" aria-label="Sign in" style={{ display: onList() ? undefined : "none" }}>
+        <For each={rowsShown()}>
+          {(r, b) => (
+            <button
+              ref={(el) => { rowHits[b()] = el; }}
+              class="dx-xdash-hit"
+              aria-current={r.current ? "true" : undefined}
+              onPointerEnter={() => pointRow(b())}
+              onFocus={() => pointRow(b())}
+              onClick={() => { pointRow(b()); props.onAccountPick?.(); }}
+            >
+              <span class="dx-xdash-label">{r.label}</span>
+            </button>
+          )}
+        </For>
+        <For each={["up", "down"] as const}>
+          {(k) => (
+            <button ref={(el) => { arrowHits[k] = el; }} class="dx-xdash-hit" tabIndex={-1} style={{ display: "none" }} onClick={() => scrollRows(k === "up" ? -1 : 1)}>
+              <span class="dx-xdash-label">{k === "up" ? "Scroll up" : "Scroll down"}</span>
             </button>
           )}
         </For>
