@@ -91,12 +91,14 @@ the room goes (`releaseXdash`).
 - `press()`: the A button;
 - `attract()`: the fly-in;
 - `goTo(screen, row?)` and `onArrive`: the move between the main menu,
-  the Games screen and the account List (`row` the List row the highlight
-  starts on);
+  the Games screen, the account List, the code level and the Audio CD
+  player (`row` the List row the highlight starts on);
 - `games()`: the Games screen (`setModel`, `picture`, `act`, `point`,
   `targets`);
 - `accounts()`: the account List (`setModel`, `enter`, `act`, `point`,
   `scroll`, `picture`, `targets`, `hover`);
+- `cd()`: the Audio CD player (`set`, `cover`, `act`, `targets`,
+  `hover`);
 - `layers`: the overlays (`get("message")`, `get("wait")`, `show(now)`,
   `hide(now)`, `owner`);
 - `message`: the message overlay (`tell`, `ask`, `block`, `close`, `act`,
@@ -133,6 +135,9 @@ The dev page `web/xdash.html` (not built) takes:
   `&accounts=MasterChief,Arbiter` its kept accounts (the first active,
   empty for none) and `&title=`; `&into=accounts` makes A on the main menu
   fly there in place of the Games screen;
+- `?screen=cd` to start on the Audio CD player with a sample install:
+  `&p=0..1` the knob and the percentage (0.46 by default), `&lit=0..3` the
+  lit row, `&cover=0` to leave the orb dark; B goes back to the menu;
 - the arrow keys to move, Enter or A to press.
 
 ### Sound

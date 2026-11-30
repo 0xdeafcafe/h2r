@@ -29,11 +29,23 @@ buttons_copy, buttons_edit, the equalizer backing and the More arrows.
 
 Rasterised through musicPlayerViewpoint (fov 1.316, `music2.xap:1136-1142`)
 at the capture's 4:3 picture, the scene lies on
-`retail-web-music.png` (the owner's capture, not in the repo) to within a
-few pixels: the B pod spans x 0.203-0.263 of the width, the A pod
-0.712-0.766, the track list 0.364-0.869, each matching the capture. The
-orientation's angle has to be negated in the rasteriser to match three.js
-(`rast.py set_cam`).
+`retail-web-music.png` (the owner's capture, not in the repo) across: the
+B pod spans x 0.203-0.263 of the width, the A pod 0.712-0.766, the track
+list 0.364-0.869, each matching the capture. Down, the pods, the button
+row and the panel's bottom lie on it, but the panel's top edge is about 20
+px of 736 (3%) under the capture's, and the list's eight lines are 38 px
+apart where the capture's are 40. The orientation's angle has to be
+negated in the rasteriser to match three.js (`rast.py set_cam`).
+
+The level drawn by the engine (`xdash.html?screen=cd&still=1`, the clock
+held at 0 so the camera has no drift) gives the same picture as the
+rasteriser, the same 20 px included. Its words sit where the capture's do
+inside the panel: measured down from the header's top edge at 1472 px,
+the count's baseline is 45 px (capture) and 50 (ours), the title's 110 and
+115, the list's top 150 and 150, the first row's baseline 205 and 210.
+Turning the panel's 1.5-degree tilt the other way (+0.02618) moves its top
+by under 5 px, so the sign of `StartMusicPlayer`'s rotation is not the
+cause.
 
 To reproduce: `python3 cdscene.py render out.png 1011 736` (the xip and
 xap paths are set at the top of the script), then `python3 overlay.py

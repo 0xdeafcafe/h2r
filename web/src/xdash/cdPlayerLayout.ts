@@ -183,19 +183,21 @@ export const CD_PLAYER_SCENE: CdNode[] = [
       { name: "MU_L3_arm01_06", t: [-0.6754, 0.4757, 0.1507], r: [0.002964, -0.6978, 0.7163, -3.16], s: 0.03564, shape: { geo: "MU_L3_arm01_06", mat: "Cell_Light" } }, // 2562
       { name: "MU_L3_panel_support_02", t: [-0.3022, -0.7695, 0.05724], r: [0, -0.6978, 0.7163, -3.142], s: 0.1247, shape: { geo: "MU_L3_panel_support_02", mat: "FlatSurfaces" } }, // 2583
       { name: "MU_L3_panel_support_01", t: [-0.5427, -0.07171, 0.05027], r: [-0.5757, -0.5907, -0.5654, -2.089], s: 0.1247, shape: { geo: "MU_L3_panel_support_01", mat: "FlatSurfaces" } }, // 2604
+      // The transport row with no button selected: each FlatSurfaces under a
+      // NavType word or icon (UpdatePlayerMenu, music2.xap:741-768) [data].
       { name: "play_buttons", t: [-46.83, 55.23, -204.2], kids: [ // 3193
-        { name: "MU_L3_button_rewind", t: [46.4, -56.16, 204.3], r: [-0.9999, -0.008726, 0.008958, -1.545], s: 0.1247, shape: { geo: "MU_L3_button_rewind", mat: "GameHilite" } }, // 3197
+        { name: "MU_L3_button_rewind", t: [46.4, -56.16, 204.3], r: [-0.9999, -0.008726, 0.008958, -1.545], s: 0.1247, shape: { geo: "MU_L3_button_rewind", mat: "FlatSurfaces" } }, // 3197
         { name: "MU_L3_icon_rewind", t: [47.28, -56.15, 204.4], r: [-0.9999, -0.008726, 0.008958, -1.545], s: 0.1847, kids: [ // 3222
           { t: [2.35, -0.2, 0], shape: { geo: "MU_L3_icon_rewind", mat: "NavType" } }, // 3226
           { t: [2.35, -0.2, 0], shape: { geo: "MU_L3_icon_rewind_1", mat: "NavType" } }, // 3226 (piece 1)
           { t: [2.35, -0.2, 0], shape: { geo: "MU_L3_icon_rewind_2", mat: "NavType" } }, // 3226 (piece 2)
         ] },
-        { name: "MU_L3_button_play", t: [46.64, -56.16, 204.3], r: [-0.9999, -0.008726, 0.008958, -1.545], s: 0.1247, shape: { geo: "MU_L3_button_play_01", mat: "GameHilite" } }, // 3251
+        { name: "MU_L3_button_play", t: [46.64, -56.16, 204.3], r: [-0.9999, -0.008726, 0.008958, -1.545], s: 0.1247, shape: { geo: "MU_L3_button_play_01", mat: "FlatSurfaces" } }, // 3251
         { name: "MU_L3_play_icon_pause", t: [46.64, -56.15, 204.4], r: [-0.9999, -0.008726, 0.008958, -1.545], s: 0.1847, kids: [ // 3304
           { t: [0.2, -0.2, 0], shape: { geo: "MU_L3_icon_pause", mat: "NavType" } }, // 3308
           { t: [0.2, -0.2, 0], shape: { geo: "MU_L3_icon_pause_1", mat: "NavType" } }, // 3308 (piece 1)
         ] },
-        { name: "MU_L3_button_stop", t: [46.89, -56.16, 204.3], r: [-0.9999, -0.008726, 0.008958, -1.545], s: 0.1247, shape: { geo: "MU_L3_button_stop_01", mat: "GameHilite" } }, // 3326
+        { name: "MU_L3_button_stop", t: [46.89, -56.16, 204.3], r: [-0.9999, -0.008726, 0.008958, -1.545], s: 0.1247, shape: { geo: "MU_L3_button_stop_01", mat: "FlatSurfaces" } }, // 3326
         { name: "MU_L3_icon_stop", t: [46.89, -56.15, 204.4], r: [-0.9999, -0.008726, 0.008958, -1.545], s: 0.1847, kids: [ // 3351
           { t: [0, -0.2, 0], shape: { geo: "MU_L3_icon_stop", mat: "NavType" } }, // 3355
         ] },
