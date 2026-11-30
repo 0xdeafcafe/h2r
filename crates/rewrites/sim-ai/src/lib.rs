@@ -55,8 +55,6 @@ pub mod behaviour;
 pub mod path;
 pub mod props;
 
-// Props (lanes 19 to 21).
-pub mod props;
 
 // Lane 4 and 5.
 pub mod command_scripts;

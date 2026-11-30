@@ -31,7 +31,6 @@ mod pair_timers;
 mod path;
 mod props;
 mod perception;
-mod props;
 mod script_commands;
 mod seed;
 mod spawn;
