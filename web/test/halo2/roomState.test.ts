@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
-import { ATTENTION, BOB, DISC_HOLD, glide, IDLE_SECONDS, TIERS, actFor, approach, bob, glowSet, inRoom, invites, keyStops, lower, noDisc, onConsole, phaseOf, pickTier, restOn, ringLight, tipFor, trayPlan, viewOf, type Phase, type Target } from "../src/roomState";
-import { SCREEN_H, SCREEN_W, STYLE, homeBar, homeItem, homeOrb, screenOf, stepWords, tileLabel, tileSpot } from "../src/dashboard";
-import layout from "../src/roomLayout.json";
+import { ATTENTION, BOB, DISC_HOLD, glide, IDLE_SECONDS, TIERS, actFor, approach, bob, glowSet, inRoom, invites, keyStops, lower, noDisc, onConsole, phaseOf, pickTier, restOn, ringLight, tipFor, trayPlan, viewOf, type Phase, type Target } from "../../src/halo2/roomState";
+import { SCREEN_H, SCREEN_W, STYLE, homeBar, homeItem, homeOrb, screenOf, stepWords, tileLabel, tileSpot } from "../../src/halo2/dashboard";
+import layout from "../../src/halo2/roomLayout.json";
 
 const page = (over: Partial<Parameters<typeof phaseOf>[0]> = {}) => ({ idle: false, busy: false, opened: false, booting: false, ...over });
 const ALL: Phase[] = ["title", "nodisc", "reading", "disc", "boot", "editor"];

@@ -1,16 +1,16 @@
 """Build the site's Xbox room, bake its light and write what the page loads
 (docs/apps/h2-web/web-room.md).
 
-    blender -b --python web/halo2/scripts/room.py -- --out DIR --xbox DIR/xbox.glb \
+    blender -b --python web/scripts/halo2/room.py -- --out DIR --xbox DIR/xbox.glb \
         [--cover PICTURE] [--bake] [--stills --screen-nodisc A.png --screen-disc B.png]
 
 The room is modelled here from primitives and procedural materials; the
 game case's cover is drawn by room_cover.py, and the wall art and the click
 targets by room_art.py. Nothing is downloaded. --cover puts a picture of the
 owner's own on the case instead. Its measurements come from
-web/halo2/src/roomLayout.json. web/halo2/scripts/room-build.mjs runs every step.
+web/src/halo2/roomLayout.json. web/scripts/halo2/room-build.mjs runs every step.
 
---bake writes, for web/halo2/scripts/room-pack.mjs:
+--bake writes, for web/scripts/halo2/room-pack.mjs:
   DIR/room.gltf (+ .bin)   the room's meshes, one unique UV set, materials
                            named <group>.<finish>; the nodes screen, tv_led and
                            pc_screen; the click targets hit_<target> (room_art.py)
@@ -38,7 +38,7 @@ import room_cover  # noqa: E402
 import room_kit as k  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-LAYOUT = json.load(open(os.path.join(HERE, "..", "src", "roomLayout.json")))
+LAYOUT = json.load(open(os.path.join(HERE, "..", "..", "src", "halo2", "roomLayout.json")))
 RW, RD, RH = 5.0, 4.6, 2.5
 BENCH_TOP = 0.5
 ATLAS = {"shell": 2048, "furn": 2048, "case": 1024, "art": 1024}
@@ -54,7 +54,7 @@ LIGHT = {
     "shade": 5.0,
     "sky": 1.6,
     "fstop": 1.6,
-    # The display look; web/halo2/src/roomGrade.ts repeats it from room_look.py's table.
+    # The display look; web/src/halo2/roomGrade.ts repeats it from room_look.py's table.
     "look": "AgX - Punchy",
 }
 
@@ -500,7 +500,7 @@ def plant(M):
 def computer(M):
     """A late-nineties beige PC on a desk between the plant and the bench: the
     tower, a 15-inch monitor gone to sleep, a keyboard, a mouse and a mug.
-    The page's sound gives it its fans and its disk (web/halo2/src/crtAudio.ts).
+    The page's sound gives it its fans and its disk (web/src/halo2/crtAudio.ts).
     Returns the monitor's glass (`pc_screen`, which the page draws on; its
     middle, size and facing are `pc` in roomLayout.json) and the click target."""
     g = k.group("pc", (-1.4, 0, 0.36), 0.1)

@@ -3,9 +3,9 @@
 
 `cover()` returns a (760, 540, 3) array in sRGB, its first row at the top: a
 green header band, a ringed planet against a dusk of blue and amber, and the
-words HALO 2 in letters built from the strokes in GLYPHS. web/halo2/scripts/room.py
+words HALO 2 in letters built from the strokes in GLYPHS. web/scripts/halo2/room.py
 bakes it into the `case` atlas and writes it as cover.webp for the dashboard's
-picture orb (web/halo2/src/dashboard.ts).
+picture orb (web/src/halo2/dashboard.ts).
 """
 
 import math

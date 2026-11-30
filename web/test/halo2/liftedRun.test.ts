@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
-import { discImage, functionImports, functionTable, menuSceneRequested, outcomeName, parseStep, runnable, ticksText } from "../src/liftedRun";
-import type { DiscReport, MapReport } from "../src/report";
+import { discImage, functionImports, functionTable, menuSceneRequested, outcomeName, parseStep, runnable, ticksText } from "../../src/halo2/liftedRun";
+import type { DiscReport, MapReport } from "../../src/halo2/report";
 
 const map = (name: string): MapReport => ({ path: `/maps/${name}`, bytes: 1, name, kind: "", scenario: "", tags: 1, groups: [] });
 const disc = (source: "iso" | "folder", names: string[]): DiscReport => ({ source, partition_offset: 0, files: 0, xbe: null, maps: names.map(map), problems: [] });

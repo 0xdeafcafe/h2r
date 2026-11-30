@@ -1,8 +1,8 @@
 """Turn a downloaded Xbox model into the room's console (docs/apps/h2-web/web-room.md,
 "The console"): the one step that replaces xbox_placeholder.py's stand-in.
 
-    blender -b --python web/halo2/scripts/xbox_import.py -- --src DOWNLOAD --out DIR \
-        [--turn 0|180] [--flip] [--tris 60000] [--parts web/halo2/scripts/xbox_parts.json] \
+    blender -b --python web/scripts/halo2/xbox_import.py -- --src DOWNLOAD --out DIR \
+        [--turn 0|180] [--flip] [--tris 60000] [--parts web/scripts/halo2/xbox_parts.json] \
         [--title T --author A --licence L --href URL --licence-href URL]
 
 DOWNLOAD is a model file (.glb, .gltf, .fbx, .obj) or a folder holding one.
@@ -21,7 +21,7 @@ The script:
   4. writes DIR/xbox.glb with the nodes body, tray (and disc_seat), eject,
      power, ring and jewel, DIR/xbox-parts.png (the parts in flat colours,
      to check the regions against) and, given --title, the model's credit in
-     web/halo2/src/roomCredits.json.
+     web/src/halo2/roomCredits.json.
 Then bake and pack with it: room.py --xbox DIR/xbox.glb --bake --stills, and
 room-pack.mjs --room DIR --xbox DIR/xbox.glb.
 """
@@ -40,7 +40,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import room_kit as k  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-LAYOUT = json.load(open(os.path.join(HERE, "..", "src", "roomLayout.json")))
+LAYOUT = json.load(open(os.path.join(HERE, "..", "..", "src", "halo2", "roomLayout.json")))
 WIDTH, HEIGHT, DEPTH = LAYOUT["xbox"]["size"]
 FRONT = DEPTH / 2
 FORMATS = {".glb": "gltf", ".gltf": "gltf", ".fbx": "fbx", ".obj": "obj"}

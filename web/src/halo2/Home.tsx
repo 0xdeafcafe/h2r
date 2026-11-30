@@ -25,6 +25,7 @@ import { canRemember, forget, last, discardLegacyScore, pickFolder, pickIso, reo
 import { INTRO, NO_INTRO, canSkip, introDone, introHolds, introStart, introStep, introStopped, tvShows, type IntroEvent } from "./introState";
 import { playIntro, type IntroPlayer } from "./intro";
 import { deviceOf, firstDevice, prompt, type Device } from "./pageInput";
+import { publicPath } from "./siteBlobs";
 
 /** One action in the page's list; `hint` describes it to a screen reader. */
 type Item = { label: string; hint: string; disabled?: boolean; go: () => void };
@@ -44,9 +45,15 @@ const STEP_OF: Record<GameStage, number> = { fetch: 1, lift: 2, boot: 3, picture
  * camera to go into the glass (room.ts, `into`) before the picture takes the window anyway. */
 const ARRIVE = { fade: 1.1, grow: 0.9, into: 3 } as const;
 
-/** The history entry the game adds over the room (`play`): Back leaves it. */
+/** The history entry the game adds over the room (`play`): Back leaves it.
+ * The entry keeps what the app's router keeps in the state (its `_depth`),
+ * so the router reads it as its own. */
 const PLAY = { h2r: "play" } as const;
-const playing = () => (history.state as { h2r?: string } | null)?.h2r === PLAY.h2r;
+type State = { h2r?: string } & Record<string, unknown>;
+const state = () => (history.state as State | null) ?? {};
+const playing = () => state().h2r === PLAY.h2r;
+/** The state without the game's mark. */
+const unmarked = () => { const { h2r: _, ...rest } = state(); return rest; };
 
 export function Home() {
   let canvas!: HTMLCanvasElement;
@@ -162,7 +169,7 @@ export function Home() {
     const popped = () => { if (!playing()) leave(); };
     addEventListener("popstate", popped);
     // A reload at `#play` opens on the room: the disc is not in any more.
-    if (location.hash === "#play") history.replaceState(null, "", `${location.pathname}${location.search}`);
+    if (location.hash === "#play") history.replaceState(unmarked(), "", `${location.pathname}${location.search}`);
     onCleanup(() => {
       removeEventListener("popstate", popped);
       removeEventListener("pageshow", shownAgain);
@@ -225,7 +232,7 @@ export function Home() {
   /** The disc is in and can boot: the game comes up on the TV. The address
    * gains `#play` (PLAY), so the browser's Back comes back to the room. */
   function play() {
-    if (!playing()) history.pushState(PLAY, "", `${location.pathname}${location.search}#play`);
+    if (!playing()) history.pushState({ ...state(), ...PLAY }, "", `${location.pathname}${location.search}#play`);
     setStage(null);
     if (menuSceneRequested(location.search)) { setLoading(true); return; }
     setLifted(true);
@@ -301,7 +308,7 @@ export function Home() {
       const r = room(), rect = r?.screenRect("pc");
       setMonitor(r && rect ? { ...rect, picture: r.pcPicture() } : null);
       // A frame for the glass to be drawn where it is before the page goes.
-      requestAnimationFrame(() => requestAnimationFrame(() => { location.href = `${import.meta.env.BASE_URL}editor/index.html`; }));
+      requestAnimationFrame(() => requestAnimationFrame(() => { location.href = publicPath("editor/index.html"); }));
     });
   }
 

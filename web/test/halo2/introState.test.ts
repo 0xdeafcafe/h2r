@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { INTRO, NO_INTRO, canSkip, introDone, introHolds, introStart, introStep, introStopped, tvShows, type IntroEvent, type IntroState } from "../src/introState";
+import { INTRO, NO_INTRO, canSkip, introDone, introHolds, introStart, introStep, introStopped, tvShows, type IntroEvent, type IntroState } from "../../src/halo2/introState";
 
 const run = (s: IntroState, ...events: IntroEvent[]) => events.reduce(introStep, s);
 

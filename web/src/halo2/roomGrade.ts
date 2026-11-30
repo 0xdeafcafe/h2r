@@ -1,5 +1,5 @@
 // The Xbox room's tone mapping: AgX with the look its stills are rendered
-// with in Blender ("AgX - Punchy", web/halo2/scripts/room.py, LIGHT), so the live
+// with in Blender ("AgX - Punchy", web/scripts/halo2/room.py, LIGHT), so the live
 // room and the still behind it agree. three.js has an AgX of its own, a
 // little brighter than Blender's, and no looks. This bends it to Blender's
 // result with one curve, applied where OpenColorIO applies a look: on AgX's
@@ -10,7 +10,7 @@ import * as THREE from "three";
 
 /** The curve over AgX's log encoding, 0 to 1 in 40 steps: the value at which
  * three's AgX shows the grey Blender shows, with the look, for this one.
- * Printed by web/halo2/scripts/room_look.py, with the colours it was checked on
+ * Printed by web/scripts/halo2/room_look.py, with the colours it was checked on
  * (a lamplit wall comes out within 5 of 255 of Blender's); run it again if
  * LIGHT's look or three's AgX changes. */
 export const LOOK = [

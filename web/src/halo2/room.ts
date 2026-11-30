@@ -1,7 +1,7 @@
 // The home screen's backdrop and its menu: a living room around 2002 by
 // lamplight, a CRT on a walnut bench, an Xbox beside it, a beige PC humming
 // on a desk in the corner. The room is modelled and
-// its light baked in Blender (web/halo2/scripts/room.py); this file loads it,
+// its light baked in Blender (web/scripts/halo2/room.py); this file loads it,
 // plays the console's boot animation on the tube as the page loads, puts the
 // dashboard there after it, and moves the tray, the lights and the camera to
 // follow what the page is doing. See docs/apps/h2-web/web-room.md.
@@ -17,7 +17,7 @@ import { createPost, type Post } from "./roomPost";
 import { roomToneMapping } from "./roomGrade";
 import { createRoomSound, type RoomSound } from "./crtAudio";
 import { createBios } from "./bios";
-import { siteUrl } from "./siteBlobs";
+import { publicPath, siteUrl } from "./siteBlobs";
 import { GLOW_LAYER, HIT_LAYER, HOVER, createGlow, createTip } from "./roomHover";
 import {
   ANIM, ATTENTION, IDLE, LAMP, TIERS, actFor, approach, bob, glide, glowSet, inRoom, invites, keyStops, lower, noDisc, onConsole, pickTier, restOn, ringLight, tipFor, trayPlan, viewOf,
@@ -34,7 +34,7 @@ export interface Room {
   /** The table lamp, on or off. */
   lamp(on: boolean): void;
   readonly sound: RoomSound;
-  /** The dashboard's picture as it is now, as a PNG data URL (web/halo2/scripts/room-shots.mjs). */
+  /** The dashboard's picture as it is now, as a PNG data URL (web/scripts/halo2/room-shots.mjs). */
   picture(): string;
   /** Move the keys' highlight to the next thing in the room a click would
    * answer (`by` 1 rightward, -1 leftward, in the window's order), lit and
@@ -42,7 +42,7 @@ export interface Room {
   steer(by: 1 | -1): void;
   /** Act on what the keys' highlight is on, as a click there; false when it is on nothing. */
   choose(): boolean;
-  /** Where a thing is in the window, for pointing at it (web/halo2/scripts/room-shots.mjs). */
+  /** Where a thing is in the window, for pointing at it (web/scripts/halo2/room-shots.mjs). */
   where(target: Target): { x: number; y: number } | null;
   /** Where the TV's glass or the PC's is in the window, for laying a page's
    * canvas over it as the camera arrives (Home.tsx). */
@@ -292,7 +292,7 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
   const shapes = new Map<Target, THREE.Object3D[]>();
   let dimRoom: ((level: number) => void) | undefined;
 
-  /** A click target baked into the room (web/halo2/scripts/room_art.py): never drawn, read by the pointer's ray and lit as its thing's shape. */
+  /** A click target baked into the room (web/scripts/halo2/room_art.py): never drawn, read by the pointer's ray and lit as its thing's shape. */
   function adoptHit(o: THREE.Mesh) {
     const name = o.name.slice(4);
     const target: Target = name === "tv" ? "screen" : (name as Target);
@@ -318,7 +318,7 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
   const tubeLamp = new THREE.PointLight(0x9cff40, 0, 0, 2);
   scene.add(lamp, tubeLamp);
 
-  const ktx2 = new KTX2Loader().setTranscoderPath(`${import.meta.env.BASE_URL}basis/`).detectSupport(renderer);
+  const ktx2 = new KTX2Loader().setTranscoderPath(publicPath("basis/")).detectSupport(renderer);
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).setKTX2Loader(ktx2);
   disposables.push(ktx2);
   // The room's files are blobs on live.forbes.red (siteBlobs.ts).

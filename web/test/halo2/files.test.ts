@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { pick, size } from "../src/files";
+import { pick, size } from "../../src/halo2/files";
 
 const f = (path: string) => ({ name: path.split("/").pop()!, webkitRelativePath: path });
 

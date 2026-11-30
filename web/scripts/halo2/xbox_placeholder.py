@@ -2,7 +2,7 @@
 the parts the page moves and lights, under the names xbox_import.py gives the
 real model (docs/apps/h2-web/web-room.md, "The console").
 
-    blender -b --python web/halo2/scripts/xbox_placeholder.py -- --out DIR
+    blender -b --python web/scripts/halo2/xbox_placeholder.py -- --out DIR
 
 Writes DIR/xbox.glb: Y up, front toward +Z, the origin under the middle of
 the footprint. Nodes: body, tray (slides toward +Z to open; its child

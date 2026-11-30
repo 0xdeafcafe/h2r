@@ -1,16 +1,30 @@
 // The site's heavy files (docs/apps/h2-web/web-play.md, "Heavy files"). On
 // live.forbes.red the deploy moves every heavy file out of the static
-// assets into R2, content-addressed (scripts/site-blobs.ts), and lists it in
-// `<base>blobs.json`: logical path -> { sha256, size, type }. The Worker
-// serves each at `<base>blob/<sha256>` (crates/live/live-worker/src/siteblob.rs),
-// same-origin and kept a year. Every loader of a public file asks here for
-// its URL: with the manifest it gets the blob's, without one (the dev
-// server, the Pages check build) the plain path as before.
+// assets into R2, content-addressed (web/scripts/halo2/site-blobs.ts), and
+// lists it in `/halo2/blobs.json`: logical path -> { sha256, size, type }.
+// The Worker serves each at `/halo2/blob/<sha256>`
+// (crates/live/live-worker/src/siteblob.rs), same-origin and kept a year.
+// Every loader of a public file asks here for its URL: with the manifest it
+// gets the blob's, without one (the dev server, a build that wasn't split)
+// the plain path.
+//
+// The public files are web/public/halo2/, served under the route's own path
+// (PLAY_ROOT, src/routes.ts); BASE and publicPath are the one place that
+// says so.
 //
 // Which files are heavy is decided here too (isSiteBlob), so the build
 // script and the tests agree on it.
 
-/** The manifest's name, under the base path. */
+import { PLAY_ROOT } from "../routes";
+
+/** Where the public files are served from: `/halo2/`. */
+export const BASE = PLAY_ROOT;
+
+/** A public file's plain path, for the files that are never blobs
+ *  (`publicPath("editor/index.html")` is `/halo2/editor/index.html`). */
+export const publicPath = (path: string): string => `${BASE}${path}`;
+
+/** The manifest's name, under BASE. */
 export const MANIFEST = "blobs.json";
 
 /** One heavy file: its content's SHA-256 (lowercase hex), bytes, and content type. */
@@ -58,7 +72,7 @@ export function resolveIn(manifest: Manifest | null, base: string, path: string)
 let loading: Promise<Manifest | null> | null = null;
 
 /** The deploy's manifest, fetched once; null where there is none. */
-export function manifest(base: string = import.meta.env.BASE_URL): Promise<Manifest | null> {
+export function manifest(base: string = BASE): Promise<Manifest | null> {
   loading ??= fetch(`${base}${MANIFEST}`)
     .then(async (r) => (r.ok ? parseManifest(await r.text()) : null))
     .catch(() => null);
@@ -67,8 +81,7 @@ export function manifest(base: string = import.meta.env.BASE_URL): Promise<Manif
 
 /** A public file (`room/room.glb`, `game/lift_web.wasm`): where to fetch it, and its hash if it is a blob. */
 export async function siteFile(path: string): Promise<Resolved> {
-  const base = import.meta.env.BASE_URL;
-  return resolveIn(await manifest(base), base, path);
+  return resolveIn(await manifest(BASE), BASE, path);
 }
 
 /** A public file's URL. */
@@ -76,7 +89,7 @@ export async function siteUrl(path: string): Promise<string> {
   return (await siteFile(path)).url;
 }
 
-// ---- which files are heavy (the build's side, scripts/site-blobs.ts) ----
+// ---- which files are heavy (the build's side, web/scripts/halo2/site-blobs.ts) ----
 
 /** Over this, any file that isn't code or markup goes to R2. */
 export const HEAVY_BYTES = 1024 * 1024;
@@ -92,7 +105,8 @@ const CODE = new Set(["html", "js", "mjs", "css", "json", "map", "svg", "txt", "
 
 /**
  * Kept as static assets: Vite's `assets/` (named by hash and linked from the
- * bundles), the manifest itself, and the files whose loaders fetch them by
+ * bundles; the app's build writes them to its own `assets/`, outside the
+ * folder the split reads, so this entry is only a guard), the manifest itself, and the files whose loaders fetch them by
  * name and take no URL: three.js's Basis transcoder (KTX2Loader fetches
  * `basis/` + name) and the Dear ImGui provider's wasm (its Emscripten
  * wrapper finds it beside itself).

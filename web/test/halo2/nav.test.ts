@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { step } from "../src/nav";
+import { step } from "../../src/halo2/nav";
 
 test("menu steps skip disabled items and wrap", () => {
   const items = [{}, { disabled: true }, {}];

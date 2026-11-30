@@ -12,7 +12,7 @@ import StatsLayout, { Title } from "./stats/Layout";
 import { live } from "./state/live";
 import { startGameArt } from "./state/gameart";
 import { ThemeColor } from "./themeColor";
-import { GAMES_ROOT, LIVE_ADMIN, OLD_STATS_ROOT, STATS_ROOT, movedStatsPath, movedTheaterPath, statsPath } from "./routes";
+import { GAMES_ROOT, LIVE_ADMIN, OLD_STATS_ROOT, PLAY_ROOT, STATS_ROOT, movedStatsPath, movedTheaterPath, statsPath } from "./routes";
 
 // The dashboard (the front page) is in the main chunk; the stats pages,
 // admin and sign-in are chunks of their own that come in once the browser
@@ -63,6 +63,10 @@ const LiveAdmin = lazy(parts.liveAdmin);
 const DeckStyle = lazy(parts.deckStyle);
 const Usage = lazy(parts.usage);
 const EventLog = lazy(parts.eventLog);
+// h2r in the browser (src/halo2/): three.js, the room and its workers, so
+// a chunk that loads only when its route opens, never with `parts`. The
+// page fills the window over the app's own layer (halo2/styles.css, `.h2p`).
+const Play = lazy(() => import("./halo2/Page"));
 
 const idle = (f: () => void) =>
   "requestIdleCallback" in globalThis ? requestIdleCallback(f, { timeout: 3000 }) : setTimeout(f, 1500);
@@ -146,6 +150,7 @@ render(
       <Route path={[OLD_STATS_ROOT, `${OLD_STATS_ROOT}/*rest`]} component={OldStats} />
       <Route path={GAMES_ROOT} component={() => <Navigate href={STATS_ROOT} />} />
       <Route path="/signin" component={SignIn} />
+      <Route path={`${PLAY_ROOT}*rest`} component={Play} />
       <Route path="/games/:id" component={OldGame} />
       <Route path="/players/:tag" component={OldPlayer} />
       <Route path="/players" component={() => <Navigate href="/dash/players" />} />

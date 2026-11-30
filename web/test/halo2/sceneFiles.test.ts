@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
-import { devicePixels, hasWebGpu, sceneSources, statsLine, type SceneStats } from "../src/sceneFiles";
-import type { DiscReport, MapReport } from "../src/report";
+import { devicePixels, hasWebGpu, sceneSources, statsLine, type SceneStats } from "../../src/halo2/sceneFiles";
+import type { DiscReport, MapReport } from "../../src/halo2/report";
 
 const map = (name: string): MapReport => ({ path: `/maps/${name}`, bytes: 1, name, kind: "", scenario: "", tags: 1, groups: [] });
 const disc = (source: "iso" | "folder", names: string[]): DiscReport => ({ source, partition_offset: 0, files: 0, xbe: null, maps: names.map(map), problems: [] });

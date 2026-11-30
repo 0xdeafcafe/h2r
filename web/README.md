@@ -33,12 +33,10 @@ with `?server=https://live.example.net`.
 | `bun run dev` | the mock and Vite together |
 | `bun run mock` | the mock server alone (`H2_MOCK_PORT`, default 8075) |
 | `bun run vite` | Vite alone, for use against a real server |
-| `bun run build` | both builds: `build:app` into `web/dist`, then `build:halo2` into `web/dist/halo2` |
-| `bun run build:app`, `bun run build:halo2` | one of them (the halo2 page's base is `/halo2/`, or `H2_PLAY_BASE`) |
-| `bun run dev:halo2` | Vite for the halo2 page on http://localhost:5175 |
-| `bun run preview`, `bun run preview:halo2` | serve a production build |
-| `bun test` | unit tests (reducer, interpolation, replay, reconnect, signatures, derived stats, sign-up JWS, player models and shots; the halo2 page's too) |
-| `bun run typecheck` | `tsc --noEmit`, strict, for the Live app and the halo2 page (`typecheck:app`, `typecheck:halo2`) |
+| `bun run build` | the app into `web/dist` (the halo2 page's public files into `web/dist/halo2`) |
+| `bun run preview` | serve a production build |
+| `bun test` | unit tests (reducer, interpolation, replay, reconnect, signatures, derived stats, sign-up JWS, player models and shots; the halo2 page's too, `test/halo2/`) |
+| `bun run typecheck` | `tsc --noEmit`, strict, for the whole app |
 | `bun run wasm`, `bun run room`, `room:cover`, `room:poster` | the halo2 page's Rust module and its room ([web-play.md](../docs/apps/h2-web/web-play.md), [web-room.md](../docs/apps/h2-web/web-room.md)) |
 | `bun run banner` | draw the stats banners from extracted game art |
 | `bun run brand` | draw the favicons, app icons and link-preview card into `public/` |
@@ -49,7 +47,7 @@ with `?server=https://live.example.net`.
 - `src/state/`: the live store, the stream client, the pure reducer, frames and replays, signature verification.
 - `src/dash/`: the dashboard (the "live" side). `src/stats/`: the stats site. `src/map/`, `src/viewer/`: the 2D map and the 3D viewer.
 - `src/lib/`, `src/styles/`: pure helpers, CSS. `src/shared/`: what the halo2 page shares (the theme tokens, the Michroma face, the brand mark).
-- `halo2/`: h2r in the browser at `/halo2/`, a page of its own with its own Vite build ([web-play.md](../docs/apps/h2-web/web-play.md)).
+- `src/halo2/`: h2r in the browser, the lazy route at `/halo2/` (`test/halo2/`, `scripts/halo2/`; its public files in `public/halo2/`, Studio's page in `halo2/editor/index.html`) ([web-play.md](../docs/apps/h2-web/web-play.md)).
 - `mock/`: the Bun mock server, with real Ed25519 signing and a simulated world.
 - `public/art/`: original raster art ([ART.md](public/art/ART.md)).
 - `banner/`, `brand/`, `bench/`, `test/`: generators, benchmarks and tests.

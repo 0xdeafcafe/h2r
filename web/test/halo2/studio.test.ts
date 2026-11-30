@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { hostEvents, routeDrop } from "../src/studio/model";
-import type { DiscReport, MapReport } from "../src/report";
+import { hostEvents, routeDrop } from "../../src/halo2/studio/model";
+import type { DiscReport, MapReport } from "../../src/halo2/report";
 
 const map = (path: string): MapReport => ({ path, bytes: 1000, name: "zanzibar", kind: "multiplayer", scenario: "scenarios\\multi\\zanzibar\\zanzibar", tags: 9, groups: [] });
 const report = (maps: MapReport[], problems: DiscReport["problems"] = []): DiscReport =>

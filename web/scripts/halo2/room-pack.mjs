@@ -2,12 +2,12 @@
 // room"): meshopt-compressed geometry, KTX2 (Basis Universal) textures, one
 // GLB each for the room and the console. Run from web/:
 //
-//   bun scripts/room-pack.mjs --room DIR [--xbox DIR/xbox.glb] [--out public/room]
+//   bun scripts/halo2/room-pack.mjs --room DIR [--xbox DIR/xbox.glb] [--out public/halo2/room]
 //
 // DIR holds what scripts/room.py --bake wrote. The room's materials are named
 // <group>.<finish>; each gets its group's two baked images: <group>-a (the
 // room's own light) as the emissive texture and <group>-b (the TV's light)
-// as the base colour texture. src/room.ts reads them back under those roles.
+// as the base colour texture. src/halo2/room.ts reads them back under those roles.
 import { execFileSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -23,7 +23,7 @@ const arg = (name, fallback) => {
 };
 const roomDir = arg("room");
 const xboxPath = arg("xbox");
-const out = resolve(arg("out", join(here, "..", "public", "room")));
+const out = resolve(arg("out", join(here, "..", "..", "public", "halo2", "room")));
 if (!roomDir && !xboxPath) throw new Error("usage: room-pack.mjs --room DIR [--xbox FILE.glb] [--out DIR]");
 mkdirSync(out, { recursive: true });
 const work = mkdtempSync(join(tmpdir(), "h2r-room-"));

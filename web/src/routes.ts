@@ -12,6 +12,14 @@ export const STATS_ROOT = `${GAMES_ROOT}/halo2`;
 /** Where the stats site lived first; its links redirect to STATS_ROOT. */
 export const OLD_STATS_ROOT = "/stats";
 
+/** h2r in the browser (src/halo2/, docs/apps/h2-web/web-play.md): the
+ *  route, and the folder its public files are served from
+ *  (web/public/halo2/: the editor, the manifest, the heavy files). */
+export const PLAY_ROOT = "/halo2/";
+
+/** Whether `path` is h2r in the browser's route: PLAY_ROOT, with or without its slash, or under it. */
+export const isPlayPath = (path: string): boolean => path === PLAY_ROOT.slice(0, -1) || path.startsWith(PLAY_ROOT);
+
 export const LIVE_ADMIN = "/dash/admin";
 export const DASH_PLAYERS = "/dash/players";
 

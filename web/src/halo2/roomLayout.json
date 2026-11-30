@@ -1,5 +1,5 @@
 {
-  "about": "The Xbox room's measurements, in metres and radians, in the page's frame: +X right, +Y up, +Z toward the viewer, the TV wall at z = 0. web/halo2/scripts/room.py builds and bakes the room from this file and web/halo2/src/room.ts frames it, so the fallback stills and the live scene agree (docs/apps/h2-web/web-room.md).",
+  "about": "The Xbox room's measurements, in metres and radians, in the page's frame: +X right, +Y up, +Z toward the viewer, the TV wall at z = 0. web/scripts/halo2/room.py builds and bakes the room from this file and web/src/halo2/room.ts frames it, so the fallback stills and the live scene agree (docs/apps/h2-web/web-room.md).",
   "tv": { "at": [-0.4, 0.5, 0.27], "turn": 0.3 },
   "screen": { "gain": 2.4, "size": [0.508, 0.381], "centre": [0, 0.3125, 0.2275] },
   "xbox": { "at": [0.55, 0.5, 0.27], "turn": 0.3, "size": [0.324, 0.1, 0.265], "trayTravel": 0.118 },

@@ -19,9 +19,7 @@ import { STATS_NAME } from "../brand";
 import { STATS_ROOT } from "../routes";
 
 /** h2r in the browser: the visitor's own disc, read and run in their browser
- *  (web/halo2/, docs/apps/h2-web/web-play.md). Served beside this app at /halo2/
- *  (crates/live/live-worker/deploy.sh), a page of its own: the link carries
- *  rel="external" so the router leaves it to the browser. */
+ *  (src/halo2/, docs/apps/h2-web/web-play.md): this app's route at /halo2/. */
 export const PLAY_URL = "/halo2/";
 
 /** The disc's own pictures (crates/apps/cli/src/live_art.rs `TITLE_IMAGES`): the
@@ -170,7 +168,7 @@ function GameLinks(props: { onFocus: (f: string) => void }) {
   return (
     <div class="dx-game-links">
       <a data-stop onFocus={() => props.onFocus("stats")} class="dx-chip dx-chip--link dx-game-stats" href={STATS_ROOT}>{STATS_NAME}</a>
-      <a data-stop onFocus={() => props.onFocus("play")} class="dx-chip dx-chip--link dx-game-play" href={PLAY_URL} rel="external">Play in browser</a>
+      <a data-stop onFocus={() => props.onFocus("play")} class="dx-chip dx-chip--link dx-game-play" href={PLAY_URL}>Play in browser</a>
     </div>
   );
 }

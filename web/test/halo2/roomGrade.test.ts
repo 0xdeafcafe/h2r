@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import * as THREE from "three";
-import { LOOK, lookAt, roomToneMapping } from "../src/roomGrade";
+import { LOOK, lookAt, roomToneMapping } from "../../src/halo2/roomGrade";
 
 test("the look darkens and never turns back", () => {
   for (let i = 1; i < LOOK.length; i++) expect(LOOK[i]!).toBeGreaterThan(LOOK[i - 1]!);

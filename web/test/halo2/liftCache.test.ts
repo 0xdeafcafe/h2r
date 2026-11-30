@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
-import { cachedLift, entryName, isEntry, type Store } from "../src/liftCache";
-import { liftCacheWanted } from "../src/liftedRun";
+import { cachedLift, entryName, isEntry, type Store } from "../../src/halo2/liftCache";
+import { liftCacheWanted } from "../../src/halo2/liftedRun";
 
 /** A store in a map, with every call counted. */
 function memory() {

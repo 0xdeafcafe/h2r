@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { canBoot, check, HALO2_TITLE_ID, type DiscReport, type MapReport } from "../src/report";
+import { canBoot, check, HALO2_TITLE_ID, type DiscReport, type MapReport } from "../../src/halo2/report";
 
 const map = (name: string, kind: string): MapReport => ({ path: `/maps/${name}`, bytes: 1, name, kind, scenario: "", tags: 1, groups: [] });
 const disc = (over: Partial<DiscReport>): DiscReport => ({ source: "iso", partition_offset: 0, files: 0, xbe: null, maps: [], problems: [], ...over });

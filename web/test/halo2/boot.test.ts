@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
-import { STAGES, bootSources, percent, problemLines, stageState, summaryRows, type BootProgress, type BootSummary } from "../src/boot";
-import type { DiscReport, MapReport } from "../src/report";
+import { STAGES, bootSources, percent, problemLines, stageState, summaryRows, type BootProgress, type BootSummary } from "../../src/halo2/boot";
+import type { DiscReport, MapReport } from "../../src/halo2/report";
 
 const map = (name: string): MapReport => ({ path: `/maps/${name}`, bytes: 1, name, kind: "", scenario: "", tags: 1, groups: [] });
 const disc = (source: "iso" | "folder", names: string[]): DiscReport => ({ source, partition_offset: 0, files: 0, xbe: null, maps: names.map(map), problems: [] });

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { AT_REST, Held, deviceOf, firstDevice, gameFocused, padWords, portNames, portReports, prompt, type PadLike } from "../src/pageInput";
+import { AT_REST, Held, deviceOf, firstDevice, gameFocused, padWords, portNames, portReports, prompt, type PadLike } from "../../src/halo2/pageInput";
 
 /** A standard-mapping pad with `pressed` button indices held fully and `axes`. */
 const pad = (pressed: number[] = [], axes: number[] = [0, 0, 0, 0], values: Record<number, number> = {}): PadLike => ({

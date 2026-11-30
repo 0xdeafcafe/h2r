@@ -1,11 +1,11 @@
 """Measure the look the Xbox room's stills are rendered with, for the page to
 repeat (docs/apps/h2-web/web-room.md, "The light").
 
-    blender -b --python web/halo2/scripts/room_look.py
+    blender -b --python web/scripts/halo2/room_look.py
 
 room.py renders with Blender's AgX view and the look named in its LIGHT
 table. three.js has an AgX of its own, a little brighter than Blender's, and
-none of Blender's looks, so web/halo2/src/roomGrade.ts bends three's AgX to
+none of Blender's looks, so web/src/halo2/roomGrade.ts bends three's AgX to
 Blender's result with a curve over AgX's log encoding. This prints that
 curve as a table, and a few colours as Blender displays them, to check the
 page's result against.

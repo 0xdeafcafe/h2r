@@ -7,10 +7,10 @@
 import { Show, createSignal, onCleanup, onMount } from "solid-js";
 import type { Opened } from "./disc";
 import { devicePixels, hasWebGpu, sceneSources, statsLine, type SceneReply, type SceneRequest, type SceneStats } from "./sceneFiles";
-import { siteFile } from "./siteBlobs";
+import { publicPath, siteFile } from "./siteBlobs";
 import "./menuScene.css";
 
-const MODULE = `${import.meta.env.BASE_URL}scene/play-web.js`;
+const MODULE = publicPath("scene/play-web.js");
 /** The glue's module, which scripts/play-web.sh writes beside it. */
 const WASM = "scene/play-web_bg.wasm";
 

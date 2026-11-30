@@ -1,5 +1,5 @@
 {
-  "about": "Where the console's moving and lit parts are, for web/halo2/scripts/xbox_import.py: metres in the page's frame on the stood console (324 mm wide, base on y = 0, front face at z = 0.1325). A box is two corners (x, y, z). A disc facing the front is a centre (x, y) and radius on the front face; one facing up is a centre (x, z) and radius above a height. Tune against xbox-parts.png.",
+  "about": "Where the console's moving and lit parts are, for web/scripts/halo2/xbox_import.py: metres in the page's frame on the stood console (324 mm wide, base on y = 0, front face at z = 0.1325). A box is two corners (x, y, z). A disc facing the front is a centre (x, y) and radius on the front face; one facing up is a centre (x, z) and radius above a height. Tune against xbox-parts.png.",
   "tray": { "box": [[-0.146, 0.0475, 0.126], [0.0, 0.0685, 0.145]] },
   "eject": { "facing": "front", "centre": [0.024, 0.061], "radius": 0.0092 },
   "ring": { "facing": "front", "centre": [0.024, 0.061], "inner": 0.0092, "radius": 0.012 },

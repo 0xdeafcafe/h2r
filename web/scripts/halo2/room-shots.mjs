@@ -1,11 +1,11 @@
 // Frames of the home screen's room from a real browser, for checking the
-// built page and for the dashboard pictures web/halo2/scripts/room.py puts on the
+// built page and for the dashboard pictures web/scripts/halo2/room.py puts on the
 // TV in its stills (docs/apps/h2-web/web-room.md, "Looking at a phase"). It
 // starts Vite's dev server, opens the page in headless Chrome at each phase
 // (`?room=`), and saves what it shows. Run from web/:
 //
 //   bun add --no-save puppeteer-core
-//   bun scripts/room-shots.mjs --out DIR [--only disc-wide,nodisc-tall] [--wait 3500]
+//   bun scripts/halo2/room-shots.mjs --out DIR [--only disc-wide,nodisc-tall] [--wait 3500]
 //
 // Writes DIR/<phase>-<shape>.png, DIR/picture-<phase>.png (the 640 x 480
 // dashboard alone), DIR/hover-<phase>-<target>.png (the pointer resting on a
@@ -45,9 +45,9 @@ const save = (name, bytes) => { writeFileSync(join(out, `${name}.png`), bytes); 
 const pause = (ms) => new Promise((done) => setTimeout(done, ms));
 const png = (dataUrl) => Buffer.from(dataUrl.slice(dataUrl.indexOf(",") + 1), "base64");
 
-const server = await createServer({ root: join(dirname(fileURLToPath(import.meta.url)), ".."), server: { port, strictPort: true }, logLevel: "warn" });
+const server = await createServer({ root: join(dirname(fileURLToPath(import.meta.url)), "..", ".."), server: { port, strictPort: true }, logLevel: "warn" });
 await server.listen();
-const base = `http://localhost:${port}/`;
+const base = `http://localhost:${port}/halo2/`;
 
 async function session(flags, run) {
   const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ["--hide-scrollbars", "--autoplay-policy=no-user-gesture-required", ...flags] });

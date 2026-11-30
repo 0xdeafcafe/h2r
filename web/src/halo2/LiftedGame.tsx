@@ -15,7 +15,7 @@ import type { Opened } from "./disc";
 import { LIFTER_MODULE, RUNTIME_GLUE, RUNTIME_MODULE, discImage, liftCacheWanted, outcomeName, parseStep, ticksText, type GameReply, type GameRequest } from "./liftedRun";
 import { Held, gameFocused, portNames, portReports } from "./pageInput";
 import { devicePixels, hasWebGpu } from "./sceneFiles";
-import { siteFile } from "./siteBlobs";
+import { publicPath, siteFile } from "./siteBlobs";
 import "./liftedGame.css";
 
 /** How far the game has come up, for the room's setup screen (Home.tsx):
@@ -141,7 +141,7 @@ export function LiftedGame(props: {
     // (siteBlobs.ts); the glue is a static asset beside where the runtime's
     // module is when it isn't one.
     const abs = (url: string) => new URL(url, location.href).href;
-    const glue = abs(`${import.meta.env.BASE_URL}${RUNTIME_GLUE}`);
+    const glue = abs(publicPath(RUNTIME_GLUE));
     void Promise.all([siteFile(RUNTIME_MODULE), siteFile(LIFTER_MODULE)]).then(([runtime, lifter]) => {
       if (gone) return;
       const q: GameRequest = {

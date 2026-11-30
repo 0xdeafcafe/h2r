@@ -2,8 +2,8 @@ import { expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { split } from "../scripts/site-blobs";
-import { HEAVY_BYTES, contentType, isSiteBlob, parseManifest, resolveIn, type Manifest } from "../src/siteBlobs";
+import { split } from "../../scripts/halo2/site-blobs";
+import { HEAVY_BYTES, contentType, isSiteBlob, parseManifest, resolveIn, type Manifest } from "../../src/halo2/siteBlobs";
 
 const sha = (b: Uint8Array | string) => new Bun.CryptoHasher("sha256").update(b).digest("hex");
 

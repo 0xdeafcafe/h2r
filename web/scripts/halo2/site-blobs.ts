@@ -1,9 +1,10 @@
-// `bun run scripts/site-blobs.ts <build dir> <blob dir>`: take the heavy
-// files out of a built site (docs/apps/h2-web/web-play.md, "Heavy files").
-// crates/live/live-worker/deploy.sh runs it on web/dist/halo2 after the
-// /halo2/ build, then uploads the blob dir to R2.
+// `bun run scripts/halo2/site-blobs.ts <build dir> <blob dir>`: take the
+// heavy files out of a built site (docs/apps/h2-web/web-play.md, "Heavy
+// files"). crates/live/live-worker/deploy.sh runs it on web/dist/halo2 (the
+// public files web/public/halo2/ becomes in the build), then uploads the
+// blob dir to R2.
 //
-// Every file isSiteBlob (src/siteBlobs.ts) picks is hashed (SHA-256), moved
+// Every file isSiteBlob (src/halo2/siteBlobs.ts) picks is hashed (SHA-256), moved
 // to `<blob dir>/<sha256>` (one copy per content) and listed in
 // `<build dir>/blobs.json`, logical path -> { sha256, size, type }. The blob
 // dir is emptied first and gets `index.tsv` beside the blobs, one
@@ -12,7 +13,7 @@
 import { createHash } from "node:crypto";
 import { copyFileSync, createReadStream, mkdirSync, readdirSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
-import { MANIFEST, MAX_BLOB_BYTES, contentType, isSiteBlob, type Manifest } from "../src/siteBlobs";
+import { MANIFEST, MAX_BLOB_BYTES, contentType, isSiteBlob, type Manifest } from "../../src/halo2/siteBlobs";
 
 function walk(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
@@ -57,7 +58,7 @@ export async function split(dist: string, out: string): Promise<Manifest> {
 if (import.meta.main) {
   const [dist, out] = process.argv.slice(2);
   if (!dist || !out) {
-    console.error("usage: bun run scripts/site-blobs.ts <build dir> <blob dir>");
+    console.error("usage: bun run scripts/halo2/site-blobs.ts <build dir> <blob dir>");
     process.exit(2);
   }
   const manifest = await split(dist, out);

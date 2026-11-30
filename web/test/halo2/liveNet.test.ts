@@ -14,7 +14,7 @@ import {
   type NetRuntime,
   type SocketLike,
   type XhrLike,
-} from "../src/liveNet";
+} from "../../src/halo2/liveNet";
 
 const u32 = (v: number) => {
   const b = new Uint8Array(4);

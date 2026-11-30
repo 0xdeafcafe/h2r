@@ -21,6 +21,9 @@ export const STATS_NAME = "h2 Uplink";
  *  page_meta.rs carries the same two. */
 export const THEME = { dash: "#0c4406", stats: "#071a35" } as const;
 
+/** The browser's colour on h2r in the browser (PLAY_ROOT): its room's dark. */
+export const PLAY_THEME = "#0a0705";
+
 /** The manifest's splash background: the dashboard's black. */
 export const BACKGROUND = "#010a01";
 
