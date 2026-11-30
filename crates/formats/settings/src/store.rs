@@ -296,8 +296,14 @@ impl Store {
                 Ok(v) => v,
                 Err(e) => {
                     let path = file.map(|p| p.display().to_string()).unwrap_or_default();
-                    report(format!("{path}: {e}; {reset_to}"));
-                    rewrite.push(def);
+                    if def.host_listed() {
+                        // A device that is not plugged in: shown as the
+                        // default, kept in the file for the next run.
+                        report(format!("{path}: {e}; shown as the default, {}", def.name(def.default)));
+                    } else {
+                        report(format!("{path}: {e}; {reset_to}"));
+                        rewrite.push(def);
+                    }
                     Some(def.default)
                 }
             });

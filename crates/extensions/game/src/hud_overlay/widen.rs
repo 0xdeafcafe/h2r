@@ -305,7 +305,11 @@ mod tests {
     #[test]
     fn a_shrunk_axis_each_way_makes_corner_cells() {
         let f = [0.75, 0.75, 80.0, 60.0];
-        let made = extensions(&quad([0.0, 0.0, 600.0, 440.0], [0.0, 1.0]), f);
+        // A fill: a quad this tall would be a long bitmap (its v runs with y),
+        // which is background art and keeps the full view.
+        let mut panel = Overlay::new([640, 480]);
+        panel.push_fill(ClipRect::full([640, 480]), [0.0, 0.0, 600.0, 440.0], [1.0; 4], OverlayBlend::Off).unwrap();
+        let made = extensions(&panel, f);
         assert_eq!(made.len(), 3, "the corner cell and the two strips beside the fitted piece");
         // A piece across the whole canvas is background art: it keeps the
         // full view and grows nothing (`native_render::ui_fit`).

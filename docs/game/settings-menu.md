@@ -142,7 +142,9 @@ A host-side file, not the guest profile.
   and the file entry is rewritten to the default. The same holds for a bad
   variable (the setting runs its default and is not locked) and for a `Store::set`
   of such a value (`Outcome::reset` carries the log line). A choice's known
-  values are the ones the game offers. A file that is not TOML is reported and never overwritten.
+  values are the ones the game offers. The one exception is a device the host lists
+  (`settings::HOST_LISTED`: the voice microphone and output): a device that is not plugged in shows the
+  default, is reported, and stays in the file for the next run. A file that is not TOML is reported and never overwritten.
 - Writes are atomic: a temporary file, then a rename (`settings::file`).
 - Precedence, highest first: flag, environment variable, settings file,
   default. Flags and variables win so scripts, benchmarks and `--follow` runs

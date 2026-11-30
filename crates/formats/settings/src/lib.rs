@@ -19,7 +19,7 @@ mod file;
 mod resolution;
 mod store;
 
-pub use def::{Apply, Choice, Def, Kind, Menu, ParseFn, Scope, Tier, Unit, Value};
+pub use def::{Apply, Choice, Def, HOST_LISTED, Kind, Menu, ParseFn, Scope, Tier, Unit, Value};
 pub use file::{
     PROFILES, SETTINGS_FILE, path_in, write_profile_text, write_profile_value, write_value,
 };

@@ -868,11 +868,12 @@ mod tests {
         let all = ClipRect::full([640, 480]);
         let mut overlay = Overlay::new([640, 480]);
         overlay
-            .push_fill(all, [0.0, 240.0, 640.0, 480.0], [1.0; 4], OverlayBlend::Off)
+            .push_fill(all, [160.0, 240.0, 480.0, 480.0], [1.0; 4], OverlayBlend::Off)
             .unwrap();
         fit_overlay(&mut overlay, Some(fit));
         let xs: Vec<f32> = overlay.vertices.iter().map(|v| v.position[0]).collect();
-        assert_eq!(xs, [80.0, 560.0, 560.0, 80.0], "the safe area's x, in guest window units");
+        // A widget, not edge-to-edge background art (which keeps the full view).
+        assert_eq!(xs, [200.0, 440.0, 440.0, 200.0], "the fit's x, in guest window units");
         let ys: Vec<f32> = overlay.vertices.iter().map(|v| v.position[1]).collect();
         assert_eq!(ys, [240.0, 240.0, 480.0, 480.0]);
         let clip = &overlay.items[0].clip;
@@ -881,13 +882,13 @@ mod tests {
         // (`render_bridge::ui_layout::map_rect`).
         assert_eq!((clip.x, clip.y, clip.width, clip.height), (0, 0, 640, 480));
         // The plan then stretches the fitted units over the window: the
-        // fill's x spans 1440 of 1920, centred.
+        // fill's x spans 720 of 1920, centred.
         let plan = OverlayPlan::new(&overlay, [1920, 1080], &NoGlyphs);
         let left = plan.vertices[0].position[0];
         let right = plan.vertices[1].position[0];
         let to_display = |clip_x: f32| (clip_x + 1.0) * 0.5 * 1920.0;
-        assert!((to_display(left) - 240.0).abs() < 1e-2);
-        assert!((to_display(right) - 1680.0).abs() < 1e-2);
+        assert!((to_display(left) - 600.0).abs() < 1e-2);
+        assert!((to_display(right) - 1320.0).abs() < 1e-2);
         // A text run's glyph rectangles move with it.
         let fonts = Fonts::served(b"one", [("one".to_owned(), invented_font(&[(u16::from(b'A'), 2, 2, 15)]))]);
         let mut text = Overlay::new([640, 480]);

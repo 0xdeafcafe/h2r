@@ -437,7 +437,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("settings.toml");
-        std::fs::write(&path, "[graphics]\nreflections = \"mirror\"\nshadows = 1\n").unwrap();
+        std::fs::write(&path, "[graphics]\nreflections = \"mirror\"\nshadows = \"high\"\n").unwrap();
         let (s, problems) = Store::load(&crate::setting_defs::defs(), Some(&path), &|_| None, &[]);
         assert_eq!(get(&s, &REFLECTIONS), 0);
         assert_eq!(get(&s, &SHADOWS), 1, "a known value stays");
