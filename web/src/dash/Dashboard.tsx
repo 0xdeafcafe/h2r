@@ -461,6 +461,7 @@ export default function Dashboard() {
    *  landing on SIGN IN; A takes the row's way (accountsModel.ts `rowAction`).
    *  On its field list B goes back to the rows and A runs the flow. */
   function accountsAct(a: Action): boolean {
+    if (codeOpen()) return codeAct(a);
     if (inConfirm) return confirmAct(a);
     const input = a === "up" || a === "down" || a === "select" || a === "back" ? a : null;
     if (!input || !xdash) return false;
@@ -477,7 +478,6 @@ export default function Dashboard() {
     if (to.kind === "create") { startCreate(); return; }
     const a = identity.accounts().find((x) => x.xuid === to.xuid);
     if (a) { identity.signIn(a); navigate("/"); }
-    if (codeOpen()) return codeAct(a);
   }
 
   // Sign in with a code on the List's field list (accountFlow.ts): the
@@ -609,22 +609,6 @@ export default function Dashboard() {
       runCreate(createFailed(x));
     }
   }
-  /** A password manager filled the code form's other field. */
-  function onKeyboardFill(name: string, value: string) {
-    if (!inFields) return;
-    const f = filled(name, value, codeValues, codeRow);
-    if (f) { codeValues = f.values; showValues(f.row); }
-  }
-  /** The List's rows: the kept accounts with their emblems (Emblem.tsx's
-   *  picture, the art pack's to fall back on), then the ways in. */
-  const accountsList = createMemo(() => signInModel(identity.accounts(), identity.me()?.xuid ?? null, (xuid) => ({
-    picture: live.server().base + emblemPath(xuid, appearanceOf(xuid)),
-    fallback: emblemArt(packEmblem(xuid), 256).src,
-  })));
-
-  /** Studio, on the room's PC, with the remembered disc: the click lets the
-   * browser grant it now, as for playing. */
-  async function openEditor() {
   // SIGN-IN CODE (accountFlow.ts, the code steps): the code level's `code`
   // state over whatever screen opened it. The code's state (the fresh setup
   // on first look, else read from the server; rolling, revealed for 30 s)
@@ -685,6 +669,22 @@ export default function Dashboard() {
     else if (out.kind === "back") runCode(codeBack(codeRec.isNew()));
     return out.kind !== "none";
   }
+  /** A password manager filled the code form's other field. */
+  function onKeyboardFill(name: string, value: string) {
+    if (!inFields) return;
+    const f = filled(name, value, codeValues, codeRow);
+    if (f) { codeValues = f.values; showValues(f.row); }
+  }
+  /** The List's rows: the kept accounts with their emblems (Emblem.tsx's
+   *  picture, the art pack's to fall back on), then the ways in. */
+  const accountsList = createMemo(() => signInModel(identity.accounts(), identity.me()?.xuid ?? null, (xuid) => ({
+    picture: live.server().base + emblemPath(xuid, appearanceOf(xuid)),
+    fallback: emblemArt(packEmblem(xuid), 256).src,
+  })));
+
+  /** Studio, on the room's PC, with the remembered disc: the click lets the
+   * browser grant it now, as for playing. */
+  async function openEditor() {
     const r = disc();
     if (r && !(await grant(r).catch(() => false))) return;
     location.assign(STUDIO_PAGE);
@@ -710,6 +710,7 @@ export default function Dashboard() {
 
   function back() {
     (document.activeElement as HTMLElement | null)?.blur();
+    if (codeOpen()) { codeAct("back"); return; }
     const s = section();
     // Back on the main menu: out of the TV, the camera pulling back to the
     // TV in the room, as the menu's escape item does.
@@ -726,21 +727,19 @@ export default function Dashboard() {
     else if (s === "session") go("/dash/live", "back");
     else if (s === "signup" || s === "server") go("/dash/settings", "back");
     else if (s === "teams") go(`/dash/${menuHome("teams")}`, "back");
-    if (codeOpen()) { codeAct("back"); return; }
     else go("/", "back");
   }
 
   function select() {
+    if (codeOpen()) { codeAct("select"); return; }
     switch (screen()) {
       case "social": case "signins": screenAct?.("select"); break;
       case "games": gamesAct("select"); break;
       case "accounts": accountsAct("select"); break;
-      case "menu": {
+      case "menu":
         xdash?.press();
         openItem(items()[menu()]!);
-    if (codeOpen()) { codeAct("select"); return; }
         break;
-      }
       case "recovery":
         if (recovery.confirming()) recovery.setupOrReset();
         else sats()[sat()]?.act?.();
@@ -772,6 +771,7 @@ export default function Dashboard() {
   /** One step of input, from the keyboard or a gamepad. Says whether it meant anything here. */
   function act(a: Action): boolean {
     if (leaving()) return false;
+    if (codeOpen()) return codeAct(a);
     if (screen() === "games") return gamesAct(a);
     if (screen() === "accounts") return accountsAct(a);
     if (ownInput()) return screenAct?.(a) ?? false;
@@ -793,7 +793,6 @@ export default function Dashboard() {
         else if (a === "pageUp") setSel(Math.max(0, sel() - 6));
         else if (a === "select" || a === "right") select();
         else if (a === "back" || a === "left") back();
-    if (codeOpen()) return codeAct(a);
         else return false;
         return true;
       default: {
