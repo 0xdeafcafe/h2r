@@ -79,6 +79,10 @@ pub enum StepOutcome {
     HostStop,
     /// The kernel returned an error.
     Failed,
+    /// The guest asked for another title (XLaunchNewImageA): the dashboard,
+    /// or the image the step's detail names (`machine::Launch::detail`).
+    /// The machine stays stopped.
+    Launch,
 }
 
 impl StepOutcome {
@@ -92,6 +96,7 @@ impl StepOutcome {
             StepOutcome::Deadlock => 5,
             StepOutcome::HostStop => 6,
             StepOutcome::Failed => 7,
+            StepOutcome::Launch => 8,
         }
     }
     /// Whether the page may step again.
@@ -130,6 +135,7 @@ mod tests {
             StepOutcome::Deadlock,
             StepOutcome::HostStop,
             StepOutcome::Failed,
+            StepOutcome::Launch,
         ];
         for (i, o) in all.iter().enumerate() {
             assert_eq!(o.code(), i as u32);

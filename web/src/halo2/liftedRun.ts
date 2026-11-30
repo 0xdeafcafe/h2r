@@ -4,6 +4,7 @@
 // reads. Pure, so test/liftedRun.test.ts covers it without a browser.
 
 import type { Opened } from "./disc";
+import { BUILD_STAGES, type BuildStage } from "./installState";
 import type { FrameInput } from "./pageInput";
 import type { VisibleRequest } from "./workerFrames";
 
@@ -69,22 +70,35 @@ export function liftCacheWanted(search: string): boolean {
 }
 
 /** The worker to the page: a log line, whether the canvas draws (the adapter, or why not), how far
- * the download and the build have got, a step, or the end. */
+ * the download and the build have got, a step, the end, or the game quitting to the dashboard. */
 export type GameReply =
   | { kind: "log"; text: string }
   /** The runtime's module and the lifter read so far, in bytes, against their sizes together (0 when a size is unknown). */
   | { kind: "download"; done: number; total: number }
-  /** The lift: begun (its first stage, `analyse`), done, or taken from this browser's cache (liftCache.ts). */
-  | { kind: "build"; state: "analyse" | "done" | "cached" }
+  /** The lift: each stage as it starts (the lifter's `h2lift_stage`), done, or taken from this browser's cache (liftCache.ts). */
+  | { kind: "build"; state: BuildStage | "done" | "cached" }
   | { kind: "canvas"; drawing: boolean; text: string }
   | { kind: "step"; step: number; code: number; report: string }
   | { kind: "end"; code: number; report: string }
+  /** The game asked for the dashboard (XLaunchNewImageA with no path, `quitOf`): the machine has ended. */
+  | { kind: "quit" }
   | { kind: "error"; message: string }
   /** The canvas as a step left it, flipped bottom row first, for the room's tube (`tube`). */
   | { kind: "picture"; frame: ImageBitmap };
 
+/** The lifter's stage number (`h2lift_stage(n)`, `wasmgen::LiftStage`: 1 analyse to 4 lower) as the build's stage. */
+export function liftStage(n: number): BuildStage | null {
+  return BUILD_STAGES[n - 1] ?? null;
+}
+
 /** `frame::StepOutcome::code` (crates/runtime/web-runtime/src/frame.rs). */
-export const OUTCOMES = ["presented", "frame deadline", "slice budget", "exited", "stopped", "deadlock", "host stop", "failed"] as const;
+export const OUTCOMES = ["presented", "frame deadline", "slice budget", "exited", "stopped", "deadlock", "host stop", "failed", "launch"] as const;
+
+/** Whether an ended step is the game asking for the dashboard: outcome `launch` (code 8) with
+ * detail `launch=dashboard` (`machine::Launch::detail`). A launch of another image is not a quit. */
+export function quitOf(code: number, report: string): boolean {
+  return outcomeName(code) === "launch" && parseStep(report)?.detail === "launch=dashboard";
+}
 
 export function outcomeName(code: number): string {
   return OUTCOMES[code] ?? `code ${code}`;

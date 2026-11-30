@@ -48,6 +48,8 @@ export function LiftedGame(props: {
   onInstall?: (report: InstallReport) => void;
   /** What stopped the game: the worker's error, or a disc it can't boot. */
   onError?: (message: string) => void;
+  /** The game quit to the dashboard (signed out from its main menu): the machine has ended. */
+  onQuit?: () => void;
   /** The panel starts closed: the room shows how far the game has come. */
   quiet?: boolean;
   /** The game plays on the room's TV (Home.tsx, the couch view): it draws at
@@ -169,6 +171,10 @@ export function LiftedGame(props: {
         setNow(null);
         setEnd(describe(r.code, r.report));
         add(`End: ${describe(r.code, r.report)}`);
+      } else if (r.kind === "quit") {
+        setNow(null);
+        setEnd("The game quit to the dashboard");
+        props.onQuit?.();
       } else {
         fail(r.message);
         add(`Error: ${r.message}`);

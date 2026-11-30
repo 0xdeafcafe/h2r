@@ -233,6 +233,17 @@ mod enabled {
         })
     }
 
+    /// The title launch the guest asked for (XLaunchNewImageA), taken from
+    /// XAPI: `WebMachine::step` asks when a thread stops, and ends the
+    /// machine with it (`StepOutcome::Launch`). `None` before [`attach`].
+    pub fn take_launch() -> Option<crate::machine::Launch> {
+        SERVICES.with(|s| {
+            let s = s.borrow();
+            let request = lock(&s.as_ref()?.xapi).take_launch_request()?;
+            Some(crate::machine::Launch { path: request.path })
+        })
+    }
+
     /// Port `port`'s report for the next [`service`]; `None` unplugs it.
     pub fn set_pad(port: usize, pad: Option<input::Gamepad>) -> Result<(), String> {
         SERVICES.with(|s| -> Result<(), String> {

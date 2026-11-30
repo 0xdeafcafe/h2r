@@ -43,8 +43,10 @@ pub fn service_input<S: Storage>(
   EAX/ESP back and returns `TransferAbi::ret(pc)`. On `Outcome::Launch` the
   CPU and stack stay untouched and the runner stops on an
   `Event::Unsupported { mnemonic: "xapi::XLaunchNewImageA", detail: "hle: ..." }`.
-  The host then calls `Xapi::take_launch_request` and reloads outside every
-  guard. (The runtime has no HLE-specific event yet. Use `ctx.report(id)` to
+  The host then calls `Xapi::take_launch_request` outside every guard: the
+  web runtime ends its machine with it (`WebMachine::step`,
+  [web-runtime.md](../../runtime/web-runtime/web-runtime.md#how-it-works));
+  the native boot does not take it, and its run ends on the stop. (The runtime has no HLE-specific event yet. Use `ctx.report(id)` to
   render the stop.)
 - **Last error.** The adapters that can set it (XInitDevices,
   XGetDeviceChanges, XPeekDevices, XInputOpen, XInputClose, Mount/Format,

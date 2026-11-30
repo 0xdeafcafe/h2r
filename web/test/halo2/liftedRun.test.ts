@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { discImage, functionImports, functionTable, menuSceneRequested, outcomeName, parseStep, runnable, runtimeWasmUrl, sizeOf, ticksText } from "../../src/halo2/liftedRun";
+import { discImage, functionImports, functionTable, liftStage, menuSceneRequested, outcomeName, parseStep, quitOf, runnable, runtimeWasmUrl, sizeOf, ticksText } from "../../src/halo2/liftedRun";
 import type { DiscReport, MapReport } from "../../src/halo2/report";
 
 const map = (name: string): MapReport => ({ path: `/maps/${name}`, bytes: 1, name, kind: "", scenario: "", tags: 1, groups: [] });
@@ -25,6 +25,21 @@ test("the outcome codes are the runtime's", () => {
   expect(outcomeName(4)).toBe("stopped");
   expect(outcomeName(9)).toBe("code 9");
   expect(ticksText(16_666_670)).toBe("1.67 s");
+});
+
+test("the lifter's stage numbers are the build's stages", () => {
+  expect([1, 2, 3, 4].map(liftStage)).toEqual(["analyse", "lift", "plan", "lower"]);
+  expect(liftStage(0)).toBeNull();
+  expect(liftStage(5)).toBeNull();
+});
+
+test("a launch of the dashboard is a quit; another launch or a stop is not", () => {
+  const line = (outcome: string, detail: string) => `outcome=${outcome} slices=1 ticks=0 frames=0 skipped=0 detail=${detail}`;
+  expect(outcomeName(8)).toBe("launch");
+  expect(runnable(8)).toBe(false);
+  expect(quitOf(8, line("Launch", "launch=dashboard"))).toBe(true);
+  expect(quitOf(8, line("Launch", "launch=D:\\update.xbe"))).toBe(false);
+  expect(quitOf(4, line("Stopped", "launch=dashboard"))).toBe(false);
 });
 
 test("Play boots the lifted game; ?boot=scene asks for the menu's scene instead", () => {

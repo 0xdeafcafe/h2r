@@ -13,7 +13,7 @@
 // kilobytes at a time, as worker.ts reads it for h2-web.
 
 import { cachedLift, entryName, opfsStore } from "./liftCache";
-import { functionImports, functionTable, outcomeName, parseStep, runnable, runtimeWasmUrl, sizeOf, type GameReply, type GameRequest } from "./liftedRun";
+import { functionImports, functionTable, liftStage, outcomeName, parseStep, quitOf, runnable, runtimeWasmUrl, sizeOf, type GameReply, type GameRequest } from "./liftedRun";
 import { liveNet } from "./liveNet";
 import { frameClock } from "./workerFrames";
 import type { FrameInput } from "./pageInput";
@@ -254,7 +254,14 @@ async function start(q: Extract<GameRequest, { op: "start" }>) {
   log(`Read default.xbe: ${(xbe.length / 1e6).toFixed(1)} MB`);
 
   t = performance.now();
-  const lifter = (await WebAssembly.instantiate(lifterBytes, {})).instance.exports as unknown as Lifter;
+  // The lifter's one import: each stage of the lift as it starts (1 analyse to 4 lower).
+  const env = {
+    h2lift_stage(n: number) {
+      const state = liftStage(n);
+      if (state) post({ kind: "build", state });
+    },
+  };
+  const lifter = (await WebAssembly.instantiate(lifterBytes, { env })).instance.exports as unknown as Lifter;
   if (lifter.h2lift_abi_version() !== m.h2rt_abi_version()) {
     throw new Error(`The lifter makes contract ${lifter.h2lift_abi_version()}, the runtime takes ${m.h2rt_abi_version()}`);
   }
@@ -264,8 +271,8 @@ async function start(q: Extract<GameRequest, { op: "start" }>) {
   const name = await entryName(xbe, lifterBytes, q.lifterSha256);
   const cached = await cachedLift(store, name, () => {
     log("Lifting default.xbe (analyse, lift, plan, lower): this takes a while");
-    // The lift runs its four stages in one call: only its start is seen here.
-    post({ kind: "build", state: "analyse" });
+    // The lift runs its four stages in this one call; the lifter posts each
+    // as it starts (`env.h2lift_stage` above).
     const p = lifter.h2lift_alloc(xbe.length);
     bytesAt(lifter.memory, p, xbe.length).set(xbe);
     const code = lifter.h2lift_run(p, xbe.length);
@@ -338,6 +345,11 @@ async function start(q: Extract<GameRequest, { op: "start" }>) {
     const out = result(m);
     // A changed hard disk comes first; the report follows. Not kept yet.
     const report = decoder.decode(out.subarray(m.h2rt_saves()));
+    if (quitOf(code, report)) {
+      post({ kind: "quit" });
+      log(`The game quit to the dashboard at step ${step}`);
+      return;
+    }
     if (!runnable(code)) {
       post({ kind: "end", code, report });
       log(`The machine ${outcomeName(code)} at step ${step}`);

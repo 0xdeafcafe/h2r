@@ -25,7 +25,10 @@ flowchart LR
 `wasmgen::lift_xbe` takes the XBE's bytes and runs the pipeline in one call:
 `xbe::Xbe::parse`, `analyze::analyze` (plus any `LiftOptions::expose`
 entries), `lift::Lifter`, `emit::plan_with` with `Passes::DEFAULT`, then
-`build`. On wasm32 `emit::par` runs on one thread and the stage clocks read
+`build`. `LiftOptions::on_stage`, when set, is called as each of the four
+stages starts (`LiftStage`: 1 analyse, 2 lift, 3 plan, 4 lower); the
+browser lifter hands it to the page as `env.h2lift_stage`. On wasm32
+`emit::par` runs on one thread and the stage clocks read
 0. `LiftReport` also has discovery's round count and the peak memory after
 each stage (`emit::usage`: the resident set on the host, the linear
 memory's size on wasm32), and `Output::sizes` splits the module into its

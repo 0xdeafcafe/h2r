@@ -1,7 +1,7 @@
 # The install on the room's TV
 
-Status: Partly built. The install shows on the TV's CD player, with Halo 2's box art in its orb and failures as TellUser; the build's middle stages are not reported.
-Code: `web/src/halo2/installState.ts` (`createInstall`, `InstallSnapshot`, `shareOf`, `detailOf`, `INSTALL_STEPS`, `BUILD_STAGES`); on the TV: `web/src/halo2/dashboard.ts` (`tvScreen`, `coverArt`), `Home.tsx` (`cdView`, `fail`, `FAILED`); its inputs: `web/src/halo2/gameWorker.ts` (`download`, the `build` posts), `LiftedGame.tsx` (`onInstall`, `onError`), `Home.tsx` (`install`). Tests: `web/test/halo2/installState.test.ts`, `web/test/halo2/liftedRun.test.ts`, `web/test/halo2/roomState.test.ts`.
+Status: Partly built. The install shows on the TV's CD player, with Halo 2's box art in its orb and failures as TellUser.
+Code: `web/src/halo2/installState.ts` (`createInstall`, `InstallSnapshot`, `shareOf`, `detailOf`, `INSTALL_STEPS`, `BUILD_STAGES`); on the TV: `web/src/halo2/dashboard.ts` (`tvScreen`, `coverArt`), `Home.tsx` (`cdView`, `fail`, `FAILED`); its inputs: `web/src/halo2/gameWorker.ts` (`download`, the `build` posts), `crates/apps/lift-web/src/lib.rs` (`h2lift_stage`), `LiftedGame.tsx` (`onInstall`, `onError`), `Home.tsx` (`install`). Tests: `web/test/halo2/installState.test.ts`, `web/test/halo2/liftedRun.test.ts`, `web/test/halo2/roomState.test.ts`.
 Switch: none.
 
 Halo 2's install shows on the TV as retail's Audio CD player
@@ -33,11 +33,10 @@ sixth and seventh rows, under a clear one, read "How long this takes" and
   through counted streams and posts the bytes read against their
   Content-Lengths together (`download`), unknown when one is missing or
   compressed.
-- The build: the worker posts `analyse` as the lift begins, `done` as it
-  ends and `cached` when this browser kept the module (`liftCache.ts`). The
-  lift is one call into the lifter (`h2lift_run`), so `lift`, `plan` and
-  `lower` are not seen: the bar sits at 50% through the lift and goes to
-  90% at its end.
+- The build: the lifter calls the worker's `env.h2lift_stage(n)` as each
+  stage of `h2lift_run` starts (`wasmgen::LiftStage`, 1 analyse to 4
+  lower), and the worker posts it (`liftStage`), then `done` as the lift
+  ends, or `cached` when this browser kept the module (`liftCache.ts`).
 - The start: LiftedGame's stages, `boot` and `picture`.
 
 `Home.tsx` (`install`) gathers them, and `cdView` turns them into the
