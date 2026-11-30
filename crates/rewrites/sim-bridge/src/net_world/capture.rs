@@ -66,6 +66,11 @@ pub trait Definitions {
     fn magazines(&self, definition: u32) -> i32;
     /// The word at `+0xa` of the first magazine's record (`+0x2c4`).
     fn magazine_capacity(&self, definition: u32) -> i16;
+    /// Whether a scenery of this definition is an entity (generic, 11): the
+    /// definition's tag reference at `+0x38` names a tag whose first block
+    /// element (`+0x60`, `+0x64`) has a count above 0 at `+0xbc` or `+0xe0`
+    /// (`0xb5a01`).
+    fn scenery_replicates(&self, definition: u32) -> bool;
 }
 
 /// The definitions of a world that has given none: any capture that reads
@@ -87,6 +92,9 @@ impl Definitions for NoDefinitions {
     }
     fn magazine_capacity(&self, definition: u32) -> i16 {
         Self::missing("magazine capacity", definition)
+    }
+    fn scenery_replicates(&self, definition: u32) -> bool {
+        Self::missing("scenery entity facts (+0x38)", definition)
     }
 }
 

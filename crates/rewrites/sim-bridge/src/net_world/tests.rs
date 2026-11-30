@@ -38,17 +38,28 @@ fn ack(sequence: u16) -> Header {
 
 #[test]
 fn the_object_types_map_to_the_entity_types() {
+    let at = |kind: u8, parent: bool| {
+        let mut r = body(kind, 0.0);
+        if parent {
+            r.set_field(ObjectCore::PARENT, Datum(7));
+        }
+        entity_type(&r, &Magazines)
+    };
     assert_eq!(
-        (0..13).map(entity_type).collect::<Vec<_>>(),
-        [Some(9), Some(12), Some(14), Some(10), Some(10), Some(13), None, None, None, None, None, None, None]
+        (0..13).map(|k| at(k, false)).collect::<Vec<_>>(),
+        [Some(9), Some(12), Some(14), Some(10), Some(10), Some(13), None, Some(16), Some(16), None, None, Some(11), None]
     );
+    assert_eq!((at(1, true), at(2, true)), (Some(15), None), "a child vehicle is a turret and a carried weapon has no entity");
+    let mut scenery = body(6, 0.0);
+    scenery.set_body_u32(0, 0x5ce);
+    assert_eq!(entity_type(&scenery, &Magazines), Some(11), "a scenery whose definition says so is generic");
 }
 
 #[test]
 fn objects_and_a_remote_player_become_entities_a_machine_and_a_packet() {
     let mut objects = ObjectTable::default();
     let car = objects.alloc(body(1, 10.0)).unwrap();
-    let scenery = objects.alloc(body(6, 20.0)).unwrap();
+    let scenery = objects.alloc(body(10, 20.0)).unwrap();
     let mut players = PlayersState::default();
     players.alloc(player(GUEST, car.raw())).unwrap();
     players.alloc(player(HOST, car.raw())).unwrap();
@@ -140,6 +151,9 @@ impl Definitions for Magazines {
     }
     fn magazine_capacity(&self, _: u32) -> i16 {
         8
+    }
+    fn scenery_replicates(&self, definition: u32) -> bool {
+        definition == 0x5ce
     }
 }
 

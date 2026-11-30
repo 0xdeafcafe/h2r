@@ -20,6 +20,7 @@ fn written_body(w: &NetWorld, objects: &ObjectTable, id: u32) -> (Stream, u32) {
         devices: &w.devices,
         records: &w.records,
         weapon_ids: &w.weapon_ids,
+        defs: &*w.defs,
         wire: IdWire::of(w.layer.limits()),
     };
     let mut s = Stream::writer(512);
