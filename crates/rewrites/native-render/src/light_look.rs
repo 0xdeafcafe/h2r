@@ -472,6 +472,10 @@ fn compile(
     fetch: [shaders::vsh::InputFetch; 16],
     model: bool,
 ) -> Result<LightProgram, String> {
+    // A stage addressed as `BORDER` reads its border colour in the shader
+    // (`crate::program::border_scope`): a light's attenuation volume is
+    // bordered.
+    let _border = crate::program::border_scope();
     let t = translate_pass(&PassParts {
         microcode,
         pixel_shader: &look.pixel_shader,
@@ -492,7 +496,7 @@ fn compile(
         sun_receive: false,
         view: crate::program::ViewGiven::game_view("lights"),
     })?;
-    crate::program::pixel_parity(&t.def, &look.stage_states, t.dims.map(|d| d.is_some()))?;
+    crate::program::pixel_parity_with(&t.def, &look.stage_states, t.dims.map(|d| d.is_some()), true)?;
     // The frame is uploaded before the material binds its constants. Our
     // per-light upload supplies all nine rows together.
     if look.vertex_constants.iter().any(|r| {
