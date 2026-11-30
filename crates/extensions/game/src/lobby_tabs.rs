@@ -31,7 +31,8 @@
 //! [`input`].
 
 use std::sync::Mutex;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use timeline::host_clock::Instant;
 
 use serde::Serialize;
 

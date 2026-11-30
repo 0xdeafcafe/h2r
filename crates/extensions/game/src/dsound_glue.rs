@@ -468,7 +468,7 @@ fn playout_from(latency_ms: Option<&str>) -> dsound::Playout {
 /// what the audio path did in that window (docs/audio/dsound.md, "Audio stats").
 #[cfg(feature = "local-io")]
 pub struct AudioReport {
-    last_at: std::time::Instant,
+    last_at: timeline::host_clock::Instant,
     last: Option<(dsound::OutputStats, audio::StreamHealth)>,
     max_callbacks: usize,
 }
@@ -482,7 +482,7 @@ impl AudioReport {
         std::env::var("H2_AUDIO_STATS")
             .is_ok_and(|v| v != "0" && !v.is_empty())
             .then(|| Self {
-                last_at: std::time::Instant::now(),
+                last_at: timeline::host_clock::Instant::now(),
                 last: None,
                 max_callbacks: 0,
             })
@@ -492,7 +492,7 @@ impl AudioReport {
     /// line once a window is up.
     pub fn tick(&mut self, a: &Audio) {
         self.max_callbacks = self.max_callbacks.max(a.hle.pending_callbacks());
-        let now = std::time::Instant::now();
+        let now = timeline::host_clock::Instant::now();
         let secs = now.duration_since(self.last_at).as_secs_f64();
         if secs < Self::EVERY.as_secs_f64() {
             return;

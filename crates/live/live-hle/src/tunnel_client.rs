@@ -10,8 +10,9 @@ use std::{
         atomic::{AtomicBool, Ordering},
         mpsc::{Receiver, SyncSender, TrySendError, sync_channel},
     },
-    time::{Duration, Instant},
+    time::Duration,
 };
+use timeline::host_clock::Instant;
 
 use crate::socket_wait::SocketWait;
 use actor_net::Packet;

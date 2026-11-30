@@ -883,7 +883,7 @@ fn qos_for_a_session_the_host_left_is_uncontacted_and_the_current_one_answers() 
     a.word(SET + 4, KID);
     a.word(SET + 8, KEY);
     let args = [1, SET, SET + 4, SET + 8, 0, 0, 0, 3, 0, 0, 0, OUT];
-    let started = std::time::Instant::now();
+    let started = timeline::host_clock::Instant::now();
     assert_eq!(a.call("XNetQosLookup", &args), 0);
     assert!(
         started.elapsed() >= std::time::Duration::from_millis(200),
@@ -1074,7 +1074,7 @@ fn fionbio_can_restore_blocking_mode_and_timeout_has_winsock_result() {
     w.nonblock(socket, true);
     w.nonblock(socket, false);
     w.option(socket, 0x1006, 30);
-    let begin = std::time::Instant::now();
+    let begin = timeline::host_clock::Instant::now();
     assert_eq!(w.call("recv", &[socket, DATA, 16, 0]), ERROR);
     assert_eq!(w.error(), 10060);
     assert!(begin.elapsed() >= Duration::from_millis(10));

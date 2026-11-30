@@ -41,7 +41,8 @@ pub mod setup;
 
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use timeline::host_clock::Instant;
 
 use guest_layout::datum::DatumArray;
 use guest_layout::entry::{Cx, EntryError, EntryFuture, GuestCall, Ret};

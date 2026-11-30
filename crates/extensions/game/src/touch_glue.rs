@@ -46,7 +46,7 @@
 //! against Zanzibar's weapon tags.
 
 use std::sync::Arc;
-use std::time::Instant;
+use timeline::host_clock::Instant;
 
 use input::touch_layout::{Context, Seat, Trigger};
 

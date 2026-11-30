@@ -15,7 +15,8 @@ use crate::loads::{LoadTracker, TimelineTotals, TotalsSource};
 use crate::tap::{self as input, AgentTap, Chain, Input};
 use crate::trace::{self, Recorders};
 use std::path::PathBuf;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use timeline::host_clock::Instant;
 
 use agent_proto::{
     At, Boundary, Capture, CaptureParams, CountParams, Counters, Counts, Event, EventKind,
@@ -1841,7 +1842,7 @@ impl State {
         }
         let stem = format!(
             "capture-{}",
-            std::time::SystemTime::now()
+            timeline::host_clock::system_now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map_or(0, |d| d.as_millis())
         );

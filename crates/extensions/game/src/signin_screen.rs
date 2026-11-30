@@ -484,7 +484,7 @@ impl Rows for SigninRows {
             return LiveText::default();
         };
         let prompt = self.hle.signin();
-        let now = std::time::SystemTime::now()
+        let now = timeline::host_clock::system_now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_secs() as i64);
         let mut s = self.lock();
@@ -915,7 +915,7 @@ impl crate::ui_kit::page::Page for SigninPage {
 
 impl Describe for SigninRows {
     fn spec(&self) -> ScreenSpec {
-        let now = std::time::SystemTime::now()
+        let now = timeline::host_clock::system_now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_secs() as i64);
         let entry = self.lock().entry.clone();

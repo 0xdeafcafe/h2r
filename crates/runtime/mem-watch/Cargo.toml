@@ -10,6 +10,7 @@ license.workspace = true
 gpu = ["dep:wgpu", "dep:objc2-metal"]
 
 [dependencies]
+timeline = { path = "../timeline" }
 serde.workspace = true
 serde_json.workspace = true
 # Sampled allocation stacks (H2_MEM_SAMPLE); capture and symbolization only.

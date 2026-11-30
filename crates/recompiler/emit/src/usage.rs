@@ -114,7 +114,7 @@ mod imp {
 #[derive(Debug, Clone, Copy)]
 pub struct Stage {
     #[cfg(not(target_arch = "wasm32"))]
-    wall: std::time::Instant,
+    wall: timeline::host_clock::Instant,
     at: Sample,
 }
 
@@ -122,7 +122,7 @@ impl Stage {
     pub fn start() -> Stage {
         Stage {
             #[cfg(not(target_arch = "wasm32"))]
-            wall: std::time::Instant::now(),
+            wall: timeline::host_clock::Instant::now(),
             at: sample(),
         }
     }

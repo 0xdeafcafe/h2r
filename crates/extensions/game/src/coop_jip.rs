@@ -28,7 +28,7 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::Instant;
+use timeline::host_clock::Instant;
 
 use guest_layout::entry::{Cx, EntryError, EntryFuture, GuestCall, Ret};
 use guest_layout::points;

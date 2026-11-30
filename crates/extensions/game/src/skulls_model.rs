@@ -17,7 +17,7 @@
 //! Feature `skulls-model`, on by default (`H2_FEATURES=skulls-model=off`).
 
 use std::sync::Mutex;
-use std::time::Instant;
+use timeline::host_clock::Instant;
 
 use crate::skull_glyphs::Stroke;
 use crate::skulls::{ABOUT, SkullTier};

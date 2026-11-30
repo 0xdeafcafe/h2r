@@ -61,7 +61,7 @@ impl FakeClock {
 
 /// Wall time since the first call, for real links.
 pub fn wall_clock() -> Clock {
-    let start = std::time::Instant::now();
+    let start = timeline::host_clock::Instant::now();
     Arc::new(move || start.elapsed().as_micros() as u64)
 }
 

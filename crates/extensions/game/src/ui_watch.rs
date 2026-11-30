@@ -55,7 +55,7 @@
 
 use std::path::Path;
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use timeline::host_clock::Instant;
 
 use guest_layout::points;
 

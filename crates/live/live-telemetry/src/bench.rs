@@ -17,7 +17,7 @@
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
-use std::time::Instant;
+use timeline::host_clock::Instant;
 
 use live_proto::game::Frame;
 use live_proto::pack;

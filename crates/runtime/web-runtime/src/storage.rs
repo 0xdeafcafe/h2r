@@ -2,9 +2,11 @@
 //! the hard disk's five partitions in memory, laid out as
 //! `vfs::Vfs::with_storage` lays out the host's (sizes, Partition1's
 //! `TDATA` and `UDATA` title directories). XAPI makes the drive letters
-//! itself. The page keeps the partitions between visits as one
+//! itself. The page keeps Partition1 and Partition2 between visits as one
 //! [`crate::store`] blob: [`Storage::export`] after a step that changed
-//! them, [`Storage::restore`] before the guest starts.
+//! them, [`Storage::restore`] before the guest starts. Partitions 3 to 5
+//! are the console's scratch caches (X:, Y:, Z:), which a title rebuilds
+//! whenever it finds them empty; they live for the visit only.
 
 use crate::disc::DiscSource;
 use crate::store;
@@ -19,6 +21,12 @@ pub fn partition_capacity(n: u8) -> u64 {
         _ => 750 * 1024 * 1024,
     }
 }
+
+/// The partitions a visit keeps for the next one ([`Storage::export`]):
+/// Partition1 (E:, saves) and Partition2 (C:). The caches are not kept:
+/// Halo 2 copies maps into its utility partition, hundreds of megabytes a
+/// visit has no need to write out again.
+pub const KEPT: [u8; 2] = [1, 2];
 
 /// The device a partition is mounted on.
 pub fn partition_device(n: u8) -> String {
@@ -172,22 +180,24 @@ impl Storage {
         Ok(())
     }
 
-    /// Whether the guest changed a partition since the last call.
+    /// Whether the guest changed a kept partition ([`KEPT`]) since the
+    /// last call.
     pub fn take_changed(&self) -> bool {
         // Every partition's flag is cleared, not just the first set one.
-        self.partitions
-            .iter()
-            .fold(false, |any, p| p.lock().take_changed() | any)
+        self.partitions.iter().enumerate().fold(false, |any, (i, p)| {
+            let changed = p.lock().take_changed();
+            any | (changed && KEPT.contains(&(i as u8 + 1)))
+        })
     }
 
-    /// Every partition's contents as one blob.
+    /// The kept partitions' contents ([`KEPT`]) as one blob.
     pub fn export(&self) -> Vec<u8> {
-        let locks: Vec<_> = self.partitions.iter().map(SharedVolume::lock).collect();
-        let entries = locks.iter().enumerate().flat_map(|(i, volume)| {
-            volume
-                .entries()
-                .into_iter()
-                .map(move |(path, data)| (i as u8 + 1, path, data))
+        let locks: Vec<_> = KEPT
+            .iter()
+            .map(|&n| (n, self.partitions[usize::from(n - 1)].lock()))
+            .collect();
+        let entries = locks.iter().flat_map(|(n, volume)| {
+            volume.entries().into_iter().map(move |(path, data)| (*n, path, data))
         });
         store::encode(entries)
     }
@@ -253,5 +263,19 @@ mod tests {
         let n = again.partitions[0].clone().read_at("UDATA\\4D530064\\save", 0, &mut buf).unwrap();
         assert_eq!(&buf[..n], b"progress");
         assert!(again.restore(b"junk").is_err());
+        assert!(again.partitions[4].clone().stat("cache").is_err(), "the caches are not kept");
+    }
+
+    /// A title filling its cache partition is not a save: the change is not
+    /// reported and the blob holds none of it.
+    #[test]
+    fn the_cache_partitions_are_not_kept() {
+        let s = Storage::new(0x4d53_0064).unwrap();
+        let empty = s.export();
+        let mut p5 = s.partitions[4].clone();
+        p5.create("mainmenu.map", false, 0).unwrap();
+        p5.write_at("mainmenu.map", 0, &[7u8; 4096]).unwrap();
+        assert!(!s.take_changed());
+        assert_eq!(s.export(), empty);
     }
 }

@@ -243,7 +243,7 @@ pub fn map_snapshot(s: &Snapshot) -> HostPadState {
 pub struct GameControllerPads<S: ControllerSource> {
     source: S,
     navs: std::collections::HashMap<u64, remote::RemoteNav>,
-    epoch: std::time::Instant,
+    epoch: timeline::host_clock::Instant,
     /// Each controller as of the last poll, before the remote merge
     /// ([`HostBackend::devices`]).
     devices: Vec<DeviceInfo>,
@@ -254,7 +254,7 @@ impl<S: ControllerSource> GameControllerPads<S> {
         Self {
             source,
             navs: Default::default(),
-            epoch: std::time::Instant::now(),
+            epoch: timeline::host_clock::Instant::now(),
             devices: Vec::new(),
         }
     }

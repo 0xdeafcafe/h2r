@@ -19,8 +19,9 @@ use std::{
     net::{Ipv4Addr, SocketAddrV4, TcpListener},
     path::PathBuf,
     sync::{Arc, mpsc},
-    time::{Duration, Instant},
+    time::Duration,
 };
+use timeline::host_clock::Instant;
 const DATA: u32 = 0x700000;
 const OUT: u32 = DATA + 0x1000;
 const USERS: u32 = DATA + 0x2000;

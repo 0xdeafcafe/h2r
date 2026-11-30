@@ -57,7 +57,9 @@ use runtime::Runtime;
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+#[cfg_attr(all(target_arch = "wasm32", target_os = "unknown"), allow(unused_imports))]
+use timeline::host_clock::Instant;
 
 /// Who drives audio time.
 pub enum Pacing {
@@ -1040,10 +1042,10 @@ fn run_logical<S: AudioSink>(
 ) {
     let mut feed = Feed::new(playout);
     feed.width = shared.width.load(Ordering::Acquire);
-    let mut last = std::time::Instant::now();
+    let mut last = timeline::host_clock::Instant::now();
     while !shared.stop.load(Ordering::Acquire) {
         std::thread::sleep(period);
-        let now = std::time::Instant::now();
+        let now = timeline::host_clock::Instant::now();
         let gap = now.duration_since(last);
         last = now;
         if gap > period + LATE_WAKE {

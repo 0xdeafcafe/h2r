@@ -15,7 +15,7 @@
 //! feature sections include the agent's own ([`Agent::save_state`]).
 
 use std::collections::VecDeque;
-use std::time::Instant;
+use timeline::host_clock::Instant;
 
 use agent_proto::state::{
     self as proto, Busy, Dropped, ForkParams, Forked, List, LoadParams, Loaded, NameParams,

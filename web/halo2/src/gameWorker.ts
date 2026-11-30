@@ -82,13 +82,25 @@ let sized = "";
 const post = (r: GameReply) => self.postMessage(r);
 const log = (text: string) => post({ kind: "log", text });
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
+/** A trap's wasm frames, innermost first, to the log: the panic line says
+ * what, these say where. */
+const frames = (e: unknown) => {
+  const stack = e instanceof Error ? (e.stack ?? "") : "";
+  const wasm = stack.split("\n").filter((l) => l.includes("wasm")).slice(0, 24);
+  if (wasm.length) log(`where:\n${wasm.map((l) => l.trim()).join("\n")}`);
+};
 const decoder = new TextDecoder();
+
+/** Bytes of a module's memory. Its exports hand pointers and lengths back as
+ * i32, which JS reads signed: a block past 2 GiB (the lifter's memory grows to
+ * 4 GiB) comes back negative, so both are taken unsigned. */
+const bytesAt = (memory: WebAssembly.Memory, ptr: number, len: number) => new Uint8Array(memory.buffer, ptr >>> 0, len >>> 0);
 
 const h2rt = {
   read_at(handle: number, offset: number, ptr: number, len: number): number {
     if (handle !== DISC || !disc || offset >= disc.size) return 0;
     const buf = reader.readAsArrayBuffer(disc.slice(offset, Math.min(offset + len, disc.size)));
-    new Uint8Array(rt!.memory.buffer, ptr, buf.byteLength).set(new Uint8Array(buf));
+    bytesAt(rt!.memory, ptr, buf.byteLength).set(new Uint8Array(buf));
     return buf.byteLength;
   },
   file_size(handle: number): number {
@@ -97,7 +109,7 @@ const h2rt = {
   now_ms: () => performance.now(),
   wall_ms: () => Date.now(),
   log(ptr: number, len: number) {
-    log(`runtime: ${decoder.decode(new Uint8Array(rt!.memory.buffer, ptr, len))}`);
+    log(`runtime: ${decoder.decode(bytesAt(rt!.memory, ptr, len))}`);
   },
 };
 // The runtime's imports are wasm-bindgen imports of this global (src/host.rs).
@@ -110,13 +122,13 @@ async function fetchModule(url: string, what: string): Promise<ArrayBuffer> {
 }
 
 /** The runtime's result buffer, copied out. */
-const result = (m: Runtime) => new Uint8Array(m.memory.buffer, m.h2rt_result_ptr(), m.h2rt_result_len()).slice();
+const result = (m: Runtime) => bytesAt(m.memory, m.h2rt_result_ptr(), m.h2rt_result_len()).slice();
 
 /** Copy `bytes` into a new block of the runtime's; its pointer. */
 function block(m: Runtime, bytes: Uint8Array): number {
   if (bytes.length === 0) return 0;
   const p = m.h2rt_alloc(bytes.length);
-  new Uint8Array(m.memory.buffer, p, bytes.length).set(bytes);
+  bytesAt(m.memory, p, bytes.length).set(bytes);
   return p;
 }
 
@@ -189,12 +201,12 @@ async function start(q: Extract<GameRequest, { op: "start" }>) {
   const cached = await cachedLift(store, name, () => {
     log("Lifting default.xbe (analyse, lift, plan, lower): this takes a while");
     const p = lifter.h2lift_alloc(xbe.length);
-    new Uint8Array(lifter.memory.buffer, p, xbe.length).set(xbe);
+    bytesAt(lifter.memory, p, xbe.length).set(xbe);
     const code = lifter.h2lift_run(p, xbe.length);
     lifter.h2lift_free(p, xbe.length);
-    const out = new Uint8Array(lifter.memory.buffer, lifter.h2lift_result_ptr(), lifter.h2lift_result_len()).slice();
+    const out = bytesAt(lifter.memory, lifter.h2lift_result_ptr(), lifter.h2lift_result_len()).slice();
     if (code !== 0) throw new Error(`The lift failed: ${decoder.decode(out)}`);
-    const report = decoder.decode(new Uint8Array(lifter.memory.buffer, lifter.h2lift_report_ptr(), lifter.h2lift_report_len()));
+    const report = decoder.decode(bytesAt(lifter.memory, lifter.h2lift_report_ptr(), lifter.h2lift_report_len()));
     lifter.h2lift_result_free();
     log(`Lifted in ${seconds(t)}: ${report}`);
     return out;
@@ -209,7 +221,7 @@ async function start(q: Extract<GameRequest, { op: "start" }>) {
   const names = functionImports(WebAssembly.Module.imports(module));
   const count = m.h2rt_import_count();
   if (names.length !== count) throw new Error(`The lifted module imports ${names.length} functions; the runtime serves ${count}`);
-  const slots = new Uint32Array(m.memory.buffer, m.h2rt_imports(), count).slice();
+  const slots = new Uint32Array(m.memory.buffer, m.h2rt_imports() >>> 0, count).slice();
   const table = m.__indirect_function_table;
   const h2: Record<string, unknown> = { memory: m.memory };
   names.forEach((name, i) => {
@@ -251,6 +263,7 @@ async function start(q: Extract<GameRequest, { op: "start" }>) {
       code = m.h2rt_step();
       m.h2rt_service?.();
     } catch (e) {
+      frames(e);
       post({ kind: "error", message: `Step ${step} trapped: ${message(e)}` });
       return;
     }
@@ -277,5 +290,8 @@ self.onmessage = (ev: MessageEvent<GameRequest>) => {
   }
   if (started) return;
   started = true;
-  start(q).catch((e) => post({ kind: "error", message: message(e) }));
+  start(q).catch((e) => {
+    frames(e);
+    post({ kind: "error", message: message(e) });
+  });
 };

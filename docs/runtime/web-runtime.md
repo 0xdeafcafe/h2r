@@ -84,7 +84,7 @@ sequenceDiagram
    `vfs::Timestamp::set_web_now`.
 6. The step's code (`frame::StepOutcome::code`) says whether to step again.
    The result buffer holds a report line and, when `h2rt_saves()` is
-   nonzero, the partitions as a store blob first, for the page to keep in
+   nonzero, the kept partitions as a store blob first, for the page to keep in
    OPFS or IndexedDB.
 
 Guest RAM is the runtime's `Backing::Heap` block in linear memory
@@ -159,6 +159,11 @@ memory, sized and laid out as `vfs::Vfs::with_storage` lays out the host's,
 each a `MemoryBackend` that follows `HostBackend`'s rules for names,
 capacity, clusters and attributes. The store blob is `H2RS`, a version,
 then each directory and file with its partition; timestamps are not kept.
+It holds Partition1 (E:) and Partition2 (C:) only (`storage::KEPT`):
+Partitions 3 to 5 are the console's scratch caches, which a title rebuilds
+when it finds them empty, and Halo 2 copies hundreds of megabytes of maps
+into its utility partition, so a change there is not a save and the caches
+live for the visit only.
 
 ## In the page
 
@@ -182,12 +187,20 @@ panel says nothing is drawn. So does a `h2rt_gpu` that rejects.
 `wasm32-unknown-unknown` into `web/halo2/public/game/` (ignored by git): the
 runtime with feature `draw` and `--export-table --growable-table` (the
 page binds imports from and adds handlers to its table), then
-`wasm-bindgen --target web` over it (the CLI at the lock's `wasm-bindgen`
+`wasm-bindgen --target web --keep-lld-exports` over it (without the flag
+it drops `__indirect_function_table`, which its own glue doesn't use; the CLI at the lock's `wasm-bindgen`
 version, 0.2.130) as `web_runtime.js` and `web_runtime_bg.wasm`; the
 lifter with `--max-memory=4294967296` as `lift_web.wasm`. The glue keeps
 the module's own exports: the worker takes the raw `h2rt_*` functions,
 `memory` and `__indirect_function_table` from what its init returns
-(`liftedRun.ts`, `functionTable`). On live.forbes.red the two `.wasm`
+(`liftedRun.ts`, `functionTable`). The runtime links zstd's C (through
+`zstd-sys`, for film and snapshot), which takes a clang with the
+WebAssembly backend and an `llvm-ar` that indexes wasm objects: the script
+sets `CC_wasm32_unknown_unknown` and `AR_wasm32_unknown_unknown` to
+Homebrew's LLVM on macOS (Apple's clang has no wasm backend and Apple's
+`ar` writes an empty archive, so the link fails on undefined `ZSTD_*`) or
+to `clang` and `llvm-ar`/`llvm-ar-NN` on PATH, unless they are already set.
+On live.forbes.red the two `.wasm`
 files are blobs and the glue a static asset ([web-play.md](web-play.md#heavy-files)). The Pages workflow runs it
 with `continue-on-error`; without the modules the panel says they are not
 in the build.

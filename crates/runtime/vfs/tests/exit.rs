@@ -4,7 +4,8 @@
 //! record back.
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use timeline::host_clock::Instant;
 use vfs::{Backend, BasicInfo, HostBackend, Timestamp};
 
 const CHILD: &str = "VFS_EXIT_TEST_CHILD";

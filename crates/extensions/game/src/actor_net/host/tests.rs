@@ -294,7 +294,7 @@ fn capture_32_actors_for_15_clients() {
     let mut host = Host::default();
     let mut clients: [Budget; 15] = std::array::from_fn(|_| Budget::default());
     let ticks = 3_000;
-    let start = std::time::Instant::now();
+    let start = timeline::host_clock::Instant::now();
     for tick in 0..ticks {
         host.capture(&guest, tick, true, &[]).unwrap();
         for (i, budget) in clients.iter_mut().enumerate() {

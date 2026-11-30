@@ -138,7 +138,8 @@ fn guard_on_helper_thread_does_not_deadlock() {
 /// arrive before the requester has entered its condition-variable wait.
 #[test]
 fn runners_handoff_between_threads() {
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
+    use timeline::host_clock::Instant;
 
     let rt = runtime(&[]);
     let memory = rt.memory_state();

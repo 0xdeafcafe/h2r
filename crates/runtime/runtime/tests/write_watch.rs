@@ -207,7 +207,7 @@ fn write_barrier_overhead() {
         }
         setup(&mut g);
         let pass = |g: &mut Guest| {
-            let start = std::time::Instant::now();
+            let start = timeline::host_clock::Instant::now();
             for i in 0..N {
                 let addr = 0x0010_0000 + (i & 63) * 0x10_0000 + ((i * 4) & 0xfffc);
                 g.set_u32(std::hint::black_box(addr), i).unwrap();
@@ -240,7 +240,7 @@ fn override_entry_overhead() {
     let id = g.subscribe_writes("bench");
     g.watch_writes(id, CONTIGUOUS_BASE, 0x0400_0000).unwrap();
     for dirty in [false, true] {
-        let start = std::time::Instant::now();
+        let start = timeline::host_clock::Instant::now();
         for i in 0..N {
             if dirty {
                 g.set_u32(VA + (i & 7) * PAGE_SIZE, i).unwrap();

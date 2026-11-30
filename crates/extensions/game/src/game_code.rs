@@ -9,7 +9,7 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 
 use agent::Access;
 use agent_proto::{RpcError, code};
@@ -106,7 +106,7 @@ pub fn banner_text(state: BuildState, elapsed: Duration) -> Option<String> {
 fn age(path: &std::path::Path) -> Option<Duration> {
     let m = std::fs::metadata(path).ok()?;
     let t = m.created().or_else(|_| m.modified()).ok()?;
-    SystemTime::now().duration_since(t).ok()
+    timeline::host_clock::system_now().duration_since(t).ok()
 }
 
 impl GameCode {

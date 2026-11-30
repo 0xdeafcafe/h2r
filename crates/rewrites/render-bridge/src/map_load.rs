@@ -19,7 +19,8 @@
 //! (`crate::frame_wait::hold`) until its set publishes.
 
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use timeline::host_clock::Instant;
 
 use guest_layout::memory::GuestMemory;
 

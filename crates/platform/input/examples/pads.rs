@@ -30,7 +30,7 @@ fn main() {
     let mut buzzed = false;
     let mut first = true;
     loop {
-        let tick = std::time::Instant::now();
+        let tick = timeline::host_clock::Instant::now();
         mgr.sync();
         let _ = mgr.take_completions();
         let (ins, rem) = mgr.device_changes();

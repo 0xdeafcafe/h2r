@@ -203,7 +203,7 @@ fn custom_combat_choices_reach_the_next_look_without_reseating_or_retuning_ident
 #[test]
 fn a_clankermatch_fill_ignores_the_hosts_custom_combat_rows() {
     let (_live, _, driver) = clankermatch("00000000000000c5", hopper(8, 8, 0));
-    driver.tick_match(std::time::Instant::now());
+    driver.tick_match(timeline::host_clock::Instant::now());
     driver.apply(Want { aggression: 2, twitchy: true, ..Want::OFF });
     let (mut source, _) = driver.clanker(Skill::Legendary, 15, "Rusty Lugnut");
     source.follow_page();
@@ -800,7 +800,8 @@ fn hopper(hopper_id: u32, players: u32, teams: u32) -> live_proto::hopper::clank
 /// never join the party's lobby, and clears it once they are gone.
 #[test]
 fn a_clankermatchs_phantoms_are_the_matchs_alone() {
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
+    use timeline::host_clock::Instant;
     const SESSION: &str = "00000000000000c5";
     let (live, ph, d) = clankermatch(SESSION, hopper(8, 8, 0));
     assert!(!ph.match_only());
@@ -821,7 +822,8 @@ fn a_clankermatchs_phantoms_are_the_matchs_alone() {
 
 #[test]
 fn a_clankermatch_lobby_fills_phantoms_on_balanced_teams() {
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
+    use timeline::host_clock::Instant;
     const SESSION: &str = "00000000000000c1";
     // A 4 v 4 clanker hopper hosted by this console (descriptor 9).
     let (live, ph, d) = clankermatch(SESSION, hopper(9, 8, 2));
@@ -901,7 +903,8 @@ fn a_clankermatch_lobby_fills_phantoms_on_balanced_teams() {
 /// the whole game this console serves, and go `FILL_GONE` after it.
 #[test]
 fn a_clankermatchs_bots_outlive_the_advertisement_while_the_game_runs() {
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
+    use timeline::host_clock::Instant;
     const SESSION: &str = "00000000000000c7";
     let (live, ph, d) = clankermatch(SESSION, hopper(10, 4, 2));
     let t0 = Instant::now();
@@ -934,7 +937,8 @@ fn a_clankermatchs_bots_outlive_the_advertisement_while_the_game_runs() {
 /// `FILL_GONE` after it, the session still held or not.
 #[test]
 fn a_clankermatchs_bots_stay_through_arbitration_into_the_match() {
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
+    use timeline::host_clock::Instant;
     const SESSION: &str = "00000000000000cb";
     let (live, ph, d) = clankermatch(SESSION, hopper(11, 8, 0));
     let t0 = Instant::now();
@@ -978,7 +982,8 @@ fn a_clankermatchs_bots_stay_through_arbitration_into_the_match() {
 /// player backed out of the handoff) ends the fill `FILL_GONE` later.
 #[test]
 fn a_clankermatch_left_before_its_game_releases_the_bots() {
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
+    use timeline::host_clock::Instant;
     const SESSION: &str = "00000000000000cd";
     let (live, ph, d) = clankermatch(SESSION, hopper(11, 4, 0));
     let t0 = Instant::now();
@@ -1000,7 +1005,7 @@ fn a_clankermatch_left_before_its_game_releases_the_bots() {
 
 #[test]
 fn a_clankermatch_balances_around_the_hosts_real_team() {
-    use std::time::Instant;
+    use timeline::host_clock::Instant;
     const SESSION: &str = "00000000000000c3";
     let (live, ph, d) = clankermatch(SESSION, hopper(9, 8, 2));
     // The host's player is on blue (team 1), as the game says.
@@ -1036,7 +1041,8 @@ fn a_clankermatch_balances_around_the_hosts_real_team() {
 
 #[test]
 fn a_clankermatch_of_two_v_two_is_three_phantoms() {
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
+    use timeline::host_clock::Instant;
     const SESSION: &str = "00000000000000c4";
     let (live, ph, d) = clankermatch(SESSION, hopper(10, 4, 2));
     let t0 = Instant::now();
@@ -1064,7 +1070,8 @@ fn a_clankermatch_of_two_v_two_is_three_phantoms() {
 /// player on a team of two.
 #[test]
 fn a_clankermatch_of_two_v_two_for_a_party_of_two_is_two_phantoms() {
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
+    use timeline::host_clock::Instant;
     const SESSION: &str = "00000000000000c6";
     let (live, ph, d) = clankermatch(SESSION, hopper(10, 4, 2));
     d.set_party(Some(2));
@@ -1093,7 +1100,7 @@ fn a_clankermatch_of_two_v_two_for_a_party_of_two_is_two_phantoms() {
 /// plans the fill again, and a new roster is asked for the new count.
 #[test]
 fn a_clankermatch_follows_the_party_until_the_first_bot_sits() {
-    use std::time::Instant;
+    use timeline::host_clock::Instant;
     const SESSION: &str = "00000000000000c7";
     let (live, ph, d) = clankermatch(SESSION, hopper(10, 4, 2));
     let t0 = Instant::now();
@@ -1128,7 +1135,8 @@ fn a_clankermatch_follows_the_party_until_the_first_bot_sits() {
 /// reason (and again while it holds), and nothing once the game runs.
 #[test]
 fn a_clankermatch_that_does_not_start_says_why() {
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
+    use timeline::host_clock::Instant;
     const SESSION: &str = "00000000000000c9";
     let (live, _ph, d) = clankermatch(SESSION, hopper(10, 4, 2));
     let t0 = Instant::now();
@@ -1166,7 +1174,8 @@ fn a_clankermatch_that_does_not_start_says_why() {
 /// A fill still waiting for its roster says so before the lobby's reason.
 #[test]
 fn a_clankermatch_waiting_for_its_roster_says_so_when_it_stalls() {
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
+    use timeline::host_clock::Instant;
     const SESSION: &str = "00000000000000ca";
     let (_live, _ph, d) = clankermatch(SESSION, hopper(10, 4, 2));
     let t0 = Instant::now();
@@ -1187,7 +1196,8 @@ fn a_clankermatch_waiting_for_its_roster_says_so_when_it_stalls() {
 /// A party as big as the playlist needs no bots, and says so.
 #[test]
 fn a_full_party_plays_a_clankermatch_without_bots() {
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
+    use timeline::host_clock::Instant;
     const SESSION: &str = "00000000000000c8";
     let (live, ph, d) = clankermatch(SESSION, hopper(10, 4, 2));
     d.set_party(Some(4));
@@ -1210,7 +1220,8 @@ fn a_full_party_plays_a_clankermatch_without_bots() {
 
 #[test]
 fn a_clankermatch_refused_a_roster_seats_host_made_bots() {
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
+    use timeline::host_clock::Instant;
     const SESSION: &str = "00000000000000c2";
     let (live, ph, d) = clankermatch(SESSION, hopper(8, 8, 0));
     let t0 = Instant::now();
@@ -1439,7 +1450,8 @@ fn two_team_firefight_balances_clankers() {
 /// difficulty's band.
 #[test]
 fn a_ranked_clankermatchs_phantoms_carry_a_rank() {
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
+    use timeline::host_clock::Instant;
     const SESSION: &str = "00000000000000c7";
     let (live, ph, d) = clankermatch(SESSION, hopper(8, 8, 0));
     let t0 = Instant::now();
@@ -1468,7 +1480,8 @@ fn a_ranked_clankermatchs_phantoms_carry_a_rank() {
 /// An unranked clanker hopper's phantoms carry none: nothing changes.
 #[test]
 fn an_unranked_clankermatchs_phantoms_carry_no_rank() {
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
+    use timeline::host_clock::Instant;
     const SESSION: &str = "00000000000000c8";
     let mut mark = hopper(15, 8, 0);
     mark.ranked = false;

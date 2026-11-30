@@ -826,7 +826,7 @@ fn materialise(mut bytes: Vec<u8>, patches: &[&Patch]) -> Result<Vec<u8>, PatchE
 
 fn touch(path: &Path) {
     if let Ok(f) = File::options().write(true).open(path) {
-        let _ = f.set_modified(SystemTime::now());
+        let _ = f.set_modified(timeline::host_clock::system_now());
     }
 }
 
@@ -1284,7 +1284,7 @@ pub(crate) mod tests {
                 .write(true)
                 .open(t.0.join(CACHE_DIR).join(format!("{id}.map")))
                 .unwrap();
-            f.set_modified(SystemTime::now() - std::time::Duration::from_secs(secs))
+            f.set_modified(timeline::host_clock::system_now() - std::time::Duration::from_secs(secs))
                 .unwrap();
         };
         lib.resolve("a", &mut &disc[..]).unwrap().unwrap();

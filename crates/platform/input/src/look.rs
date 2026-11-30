@@ -10,7 +10,8 @@
 //! [`STALE_MOTION`] is dropped rather than delivered late as a flick. See
 //! `docs/input/input.md`, "Keyboard and mouse".
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use timeline::host_clock::Instant;
 
 /// The read interval at which `delta * k` is the deflection.
 pub const LOOK_FRAME: Duration = Duration::from_nanos(1_000_000_000 / 60);

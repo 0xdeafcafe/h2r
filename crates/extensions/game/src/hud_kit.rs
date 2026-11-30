@@ -57,7 +57,7 @@
 
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, RwLock, RwLockReadGuard};
-use std::time::Instant;
+use timeline::host_clock::Instant;
 
 use guest_layout::entry::{EntryFuture, GuestCall, Ret};
 use guest_layout::handle::DatumHandle;

@@ -1247,7 +1247,7 @@ fn load_ready(
     let Some(_load) = crate::native_map::begin_load(Setup::World, || key.current()) else {
         return Ok(());
     };
-    let started = std::time::Instant::now();
+    let started = timeline::host_clock::Instant::now();
     let world_setup = Setup::World.worker();
     let _scope = mem_watch::scope("native.world.load");
     if !key.current() { return Ok(()); }

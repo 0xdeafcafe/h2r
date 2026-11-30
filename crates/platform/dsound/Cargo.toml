@@ -14,6 +14,7 @@ playback = []
 zstd = ["snapshot/zstd", "audio/zstd", "wma/zstd"]
 
 [dependencies]
+timeline = { path = "../../runtime/timeline" }
 # The device (cpal) feature is the host's business, not the shim's; the
 # snapshot sections are (src/register/snap.rs).
 audio = { path = "../audio", default-features = false, features = ["snapshot"] }

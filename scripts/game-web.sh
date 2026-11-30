@@ -35,6 +35,31 @@ else
   exit 1
 fi
 
+# zstd-sys compiles zstd's C for wasm32 (its wasm shim stands in for libc).
+# That takes a clang with the WebAssembly backend and an ar that indexes
+# wasm objects: Apple's clang has no wasm backend and Apple's ar writes an
+# empty archive, which then fails the link with undefined ZSTD_* symbols.
+# Use Homebrew's LLVM on macOS, or clang and llvm-ar (llvm-ar-NN on Ubuntu)
+# from PATH; CC_/AR_wasm32_unknown_unknown, if set, win.
+llvm_tool() {
+  local name="$1" prefix
+  for prefix in "$(brew --prefix llvm 2>/dev/null || true)" /opt/homebrew/opt/llvm /usr/local/opt/llvm; do
+    [ -n "$prefix" ] && [ -x "$prefix/bin/$name" ] && { echo "$prefix/bin/$name"; return; }
+  done
+  command -v "$name" 2>/dev/null && return
+  compgen -c "$name-" | grep -E "^$name-[0-9]+$" | sort -V | tail -1 || true
+}
+if [ -z "${AR_wasm32_unknown_unknown:-}" ]; then
+  AR_wasm32_unknown_unknown="$(llvm_tool llvm-ar)"
+  [ -n "$AR_wasm32_unknown_unknown" ] || { echo "game-web: llvm-ar not found (brew install llvm, or apt install llvm)" >&2; exit 1; }
+  export AR_wasm32_unknown_unknown
+fi
+if [ -z "${CC_wasm32_unknown_unknown:-}" ]; then
+  CC_wasm32_unknown_unknown="$(llvm_tool clang)"
+  [ -n "$CC_wasm32_unknown_unknown" ] || { echo "game-web: clang not found (brew install llvm, or apt install clang)" >&2; exit 1; }
+  export CC_wasm32_unknown_unknown
+fi
+
 mkdir -p "$out"
 cd "$root"
 echo "game-web: web-runtime --features draw (release, wasm32)"
@@ -42,7 +67,7 @@ cargo rustc --locked -p web-runtime --lib --release --target wasm32-unknown-unkn
   -C link-arg=--export-table \
   -C link-arg=--growable-table
 echo "game-web: wasm-bindgen web-runtime"
-wasm-bindgen --target web --no-typescript --out-name web_runtime --out-dir "$out" \
+wasm-bindgen --target web --no-typescript --keep-lld-exports --out-name web_runtime --out-dir "$out" \
   "$wasm/web_runtime.wasm"
 echo "game-web: lift-web (release, wasm32)"
 cargo rustc --locked -p lift-web --lib --release --target wasm32-unknown-unknown -- \

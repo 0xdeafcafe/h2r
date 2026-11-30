@@ -97,7 +97,7 @@ pub fn meta_damaged(name: &str, bytes: &[u8]) -> bool {
 
 /// Unix milliseconds now.
 pub fn now_ms() -> i64 {
-    std::time::SystemTime::now()
+    timeline::host_clock::system_now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_millis() as i64)
 }

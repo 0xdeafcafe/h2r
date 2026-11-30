@@ -3,8 +3,9 @@
 use crate::ExecCtx;
 use std::{
     fmt,
-    time::{Duration, Instant},
+    time::Duration,
 };
+use timeline::host_clock::Instant;
 
 /// Inclusive host wall time, not GPU completion time. Nested scopes overlap.
 #[derive(Clone, Copy, Debug)]

@@ -363,7 +363,7 @@ pub fn wait_background(out: &Path) -> Result<std::fs::File> {
         "tier: clang's background build is running (log {}); waiting for it",
         background_log(out).display()
     );
-    let t = std::time::Instant::now();
+    let t = timeline::host_clock::Instant::now();
     f.lock().with_context(|| format!("locking {}", path.display()))?;
     eprintln!("tier: the background build ended after {:.0} s", t.elapsed().as_secs_f64());
     Ok(f)

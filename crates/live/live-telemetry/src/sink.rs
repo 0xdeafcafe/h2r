@@ -1,7 +1,7 @@
 use std::fs::{File, OpenOptions};
 use std::io::{BufWriter, Write};
 use std::path::Path;
-use std::time::Instant;
+use timeline::host_clock::Instant;
 
 use live_proto::game::Frame;
 use serde::Serialize;

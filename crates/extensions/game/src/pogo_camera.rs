@@ -37,7 +37,7 @@
 
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard};
-use std::time::Instant;
+use timeline::host_clock::Instant;
 
 use guest_layout::{GuestMemory, points};
 use engine::render_loop::views::VIEW_STRIDE;

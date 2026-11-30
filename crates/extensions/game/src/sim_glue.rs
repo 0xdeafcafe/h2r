@@ -34,7 +34,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::Instant;
+use timeline::host_clock::Instant;
 
 use agent::Access;
 use agent_proto::{RpcError, code, method};

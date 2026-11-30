@@ -177,7 +177,7 @@ fn bench_back_edge_poll() {
         for _ in 0..15 {
             for (g, best) in built.iter().zip(&mut times) {
                 let (mut cpu, mut ctx) = state(0);
-                let t0 = std::time::Instant::now();
+                let t0 = timeline::host_clock::Instant::now();
                 let (t, _) = g.run(&mut cpu, &mut ctx, TransferAbi::new(JUMP, ENTRY, A), 4);
                 *best = best.min(t0.elapsed().as_secs_f64() / n as f64 * 1e9);
                 assert_eq!(t.target_pc, HARNESS_EXIT);

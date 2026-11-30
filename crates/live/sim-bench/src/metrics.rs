@@ -1621,13 +1621,13 @@ pub enum SetupStage {
 #[derive(Clone, Copy, Debug)]
 pub struct SetupClock {
     stage: SetupStage,
-    since: std::time::Instant,
+    since: timeline::host_clock::Instant,
     spent: SetupPhases,
 }
 
 impl SetupClock {
     /// In [`SetupStage::Boot`] from `start`.
-    pub fn new(start: std::time::Instant) -> SetupClock {
+    pub fn new(start: timeline::host_clock::Instant) -> SetupClock {
         SetupClock {
             stage: SetupStage::Boot,
             since: start,
@@ -1635,7 +1635,7 @@ impl SetupClock {
         }
     }
 
-    fn charge(&mut self, now: std::time::Instant) {
+    fn charge(&mut self, now: timeline::host_clock::Instant) {
         let s = now.saturating_duration_since(self.since).as_secs_f64();
         match self.stage {
             SetupStage::Boot => self.spent.boot_s += s,
@@ -1651,7 +1651,7 @@ impl SetupClock {
 
     /// Start `stage` at `now`. Going back, or to the stage already in, does
     /// nothing.
-    pub fn enter(&mut self, stage: SetupStage, now: std::time::Instant) {
+    pub fn enter(&mut self, stage: SetupStage, now: timeline::host_clock::Instant) {
         if stage > self.stage {
             self.charge(now);
             self.stage = stage;
@@ -1659,7 +1659,7 @@ impl SetupClock {
     }
 
     /// The time in each stage, the running one counted to `now`.
-    pub fn phases(&self, now: std::time::Instant) -> SetupPhases {
+    pub fn phases(&self, now: timeline::host_clock::Instant) -> SetupPhases {
         let mut c = *self;
         c.charge(now);
         c.spent
@@ -2614,7 +2614,8 @@ mod tests {
 
     #[test]
     fn the_setup_clock_charges_each_stage_and_only_moves_forward() {
-        use std::time::{Duration, Instant};
+        use std::time::Duration;
+        use timeline::host_clock::Instant;
         let t0 = Instant::now();
         let at = |s: u64| t0 + Duration::from_secs(s);
         let mut c = SetupClock::new(t0);

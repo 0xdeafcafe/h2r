@@ -15,7 +15,7 @@
 //! (docs/game/high-framerate.md, "World marks on made frames").
 
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
-use std::time::Instant;
+use timeline::host_clock::Instant;
 
 use frame_scene::Camera;
 use frame_scene::blend::{BlendCounts, Plan};

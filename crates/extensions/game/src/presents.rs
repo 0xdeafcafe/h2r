@@ -7,7 +7,7 @@
 use std::collections::VecDeque;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::time::Instant;
+use timeline::host_clock::Instant;
 
 static PRESENTS: AtomicU64 = AtomicU64::new(0);
 static KEEP_HISTORY: AtomicBool = AtomicBool::new(true);

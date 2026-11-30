@@ -21,8 +21,9 @@
 //! mid-session could fail unrelated loads.
 use std::{
     sync::{Arc, Mutex},
-    time::{Duration, Instant},
+    time::Duration,
 };
+use timeline::host_clock::Instant;
 
 use crate::layout_glue::Gm;
 

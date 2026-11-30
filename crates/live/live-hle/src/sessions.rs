@@ -86,7 +86,7 @@ enum Task {
     Session { id: [u8; 8], key: [u8; 16] },
     Done,
     EmptySearch,
-    HeldEmpty { until: std::time::Instant },
+    HeldEmpty { until: timeline::host_clock::Instant },
     Search {
         array: u32,
         count: u32,
@@ -159,7 +159,7 @@ pub(crate) struct Sessions {
     results: crate::qos_memory::QosMemory,
     tasks: BTreeMap<u32, Task>,
     /// The elected host gets an empty search, then publishes using this lease.
-    matchmaking: Option<(live_proto::matchmaking::Assignment, std::time::Instant)>,
+    matchmaking: Option<(live_proto::matchmaking::Assignment, timeline::host_clock::Instant)>,
     /// The queue's map-pack decision, tied to the published host session.
     matchmaking_hosted: Option<([u8; 8], u32, bool)>,
     /// The selected queue result. Keep the lease route for FindFromID and
@@ -209,9 +209,9 @@ pub(crate) struct Sessions {
     /// The sessions the title looked up (FindFromID): joins it started.
     looked_up: BTreeSet<[u8; 8]>,
     /// The last find line said and when ([`say_once_per`]).
-    said_find: Option<(String, std::time::Instant)>,
+    said_find: Option<(String, timeline::host_clock::Instant)>,
     /// The last OptiMatch search line said and when.
-    said_search: Option<(String, std::time::Instant)>,
+    said_search: Option<(String, timeline::host_clock::Instant)>,
     /// The players each hosted session was told of ([`Sessions::set_players`]).
     reported: BTreeMap<[u8; 8], BTreeSet<live_proto::Xuid>>,
     /// Clanker hoppers' search runs ([`crate::clankermatch::Hold`]).
@@ -977,7 +977,7 @@ impl Sessions {
             return Ok(None);
         };
         let task = match task {
-            Task::HeldEmpty { until } if std::time::Instant::now() >= until => Task::EmptySearch,
+            Task::HeldEmpty { until } if timeline::host_clock::Instant::now() >= until => Task::EmptySearch,
             task => task,
         };
         let task = if let Task::Pending { request, intent } = task {
@@ -1024,7 +1024,7 @@ impl Sessions {
                 }
                 Ok(Some(Outcome::Host(assignment))) => {
                     self.match_join = None;
-                    self.matchmaking = Some((assignment, std::time::Instant::now()));
+                    self.matchmaking = Some((assignment, timeline::host_clock::Instant::now()));
                     Task::EmptySearch
                 }
                 Ok(Some(Outcome::Incompatible(error))) => {
@@ -1434,7 +1434,7 @@ impl Sessions {
                 // after its delay, and the game hosts.
                 let clanker = optimatch.and_then(|q| crate::clankermatch::clanker_search(ctx_clankers, q.hopper));
                 if let Some(hopper) = clanker {
-                    let now = std::time::Instant::now();
+                    let now = timeline::host_clock::Instant::now();
                     let until = self.clanker_hold.answer_at(hopper, now, || {
                         let r = crate::network::random(4)
                             .ok()
@@ -1753,7 +1753,7 @@ impl Sessions {
 const FIND_REPEAT: std::time::Duration = std::time::Duration::from_secs(30);
 /// Whether to say `line`: not if it was the last said, within `within`.
 fn say_once_per(
-    last: &mut Option<(String, std::time::Instant)>,
+    last: &mut Option<(String, timeline::host_clock::Instant)>,
     line: &str,
     within: std::time::Duration,
 ) -> bool {
@@ -1763,7 +1763,7 @@ fn say_once_per(
     {
         return false;
     }
-    *last = Some((line.to_owned(), std::time::Instant::now()));
+    *last = Some((line.to_owned(), timeline::host_clock::Instant::now()));
     true
 }
 /// What FindFromID found: the host's endpoint (QoS answers on its port
@@ -2171,7 +2171,8 @@ mod tests {
 
     #[test]
     fn the_picker_requires_a_live_pack_assignment_for_its_hopper() {
-        use std::time::{Duration, Instant};
+        use std::time::Duration;
+        use timeline::host_clock::Instant;
 
         let mut sessions = Sessions::default();
         assert!(!sessions.allow_hopper_addons(4));
@@ -2199,7 +2200,7 @@ mod tests {
             "rtt_ms": {},
         })).unwrap();
         let id = assignment.id.clone();
-        sessions.matchmaking = Some((assignment, std::time::Instant::now()));
+        sessions.matchmaking = Some((assignment, timeline::host_clock::Instant::now()));
         let put = |assignment: &str| Intent::Put {
             session: Box::new(LocalSession {
                 id: [0; 8],

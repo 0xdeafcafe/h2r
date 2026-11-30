@@ -7,7 +7,8 @@ use std::net::{Shutdown, TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use timeline::host_clock::Instant;
 
 use live_proto::game::{self, FramePlayer, GameEnded, PlayerScore, ScoreChanged};
 use live_proto::sign::{self, AccountRequest, KeyPair};

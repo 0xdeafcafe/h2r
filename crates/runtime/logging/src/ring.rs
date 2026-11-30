@@ -6,7 +6,7 @@ use std::fmt::Write as _;
 use std::fs::File;
 use std::io::Write as _;
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use timeline::host_clock::Instant;
 
 use serde::{Deserialize, Serialize};
 use tracing::field::{Field, Visit};

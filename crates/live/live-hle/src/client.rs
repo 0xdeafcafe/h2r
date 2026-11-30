@@ -17,8 +17,9 @@ use std::{
         atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
         mpsc::{self, SyncSender},
     },
-    time::{Duration, Instant},
+    time::Duration,
 };
+use timeline::host_clock::Instant;
 use url::Url;
 
 mod publication;

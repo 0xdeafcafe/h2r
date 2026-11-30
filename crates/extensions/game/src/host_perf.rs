@@ -20,7 +20,8 @@
 //! time: a thread at 100% is busy, one well under is waiting somewhere.
 
 use std::sync::Mutex;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use timeline::host_clock::Instant;
 
 use timeline::host::{self, Role, Taken};
 use timeline::phase::{self, Counter, Interval, Phase};

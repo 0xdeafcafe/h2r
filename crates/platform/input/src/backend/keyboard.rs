@@ -33,7 +33,7 @@
 
 use std::collections::{HashSet, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::Instant;
+use timeline::host_clock::Instant;
 
 use crate::backend::HostBackend;
 use crate::bindings::{Bindings, Control, Input, MouseButton, canonical_key};

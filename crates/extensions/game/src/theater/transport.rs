@@ -3,7 +3,8 @@
 use super::{Mode, Presentation, SeekProgress, State};
 use agent_proto::{RpcError, code, theater as api};
 use serde::{Deserialize, Serialize};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use timeline::host_clock::Instant;
 
 /// How a film player process opens its film: the tick, the speed and the
 /// view (`h2 theater play` hands it to the process it starts).

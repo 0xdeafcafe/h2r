@@ -1116,7 +1116,7 @@ fn host_driven_clock_completes_packets_and_defers_callbacks() {
 }
 
 fn wait_for(limit: Duration, mut f: impl FnMut() -> bool) -> bool {
-    let start = std::time::Instant::now();
+    let start = timeline::host_clock::Instant::now();
     while start.elapsed() < limit {
         if f() {
             return true;

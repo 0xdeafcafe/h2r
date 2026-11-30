@@ -1244,7 +1244,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn host_tcp_listener_shares_the_unix_agent() {
-        use std::time::Instant;
+        use timeline::host_clock::Instant;
 
         struct Empty;
         impl agent::Reader for Empty {

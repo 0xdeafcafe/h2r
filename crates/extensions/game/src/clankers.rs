@@ -421,12 +421,12 @@ struct Fill {
     /// The playlist's teams (0 free for all).
     teams: u32,
     schedule: Vec<std::time::Duration>,
-    started: std::time::Instant,
+    started: timeline::host_clock::Instant,
     /// How many are in now.
     seated: usize,
     /// When this console stopped hosting a session (a handoff, or the
     /// player left): the fill ends [`FILL_GONE`] after.
-    gone: Option<std::time::Instant>,
+    gone: Option<timeline::host_clock::Instant>,
     /// This console has served the match's game ([`Driver::set_hosts_game`]):
     /// from then on the match session it still holds
     /// ([`Driver::set_holds_match`]) no longer keeps the bots, so they go
@@ -455,7 +455,7 @@ const STALL_REPEAT: std::time::Duration = std::time::Duration::from_secs(30);
 /// What [`Driver::stalled`] said last.
 #[derive(Default)]
 struct StallWatch {
-    said: Option<(String, std::time::Instant)>,
+    said: Option<(String, timeline::host_clock::Instant)>,
 }
 
 /// The fill's plan for a party of `humans` in `mark`'s playlist, for the
@@ -815,7 +815,7 @@ fn session_bots_of(own: &[Own], joined: impl Fn(PhantomHandle) -> bool) -> Vec<l
 impl Driver {
     /// Phantom peers only.
     pub fn new(phantoms: Phantoms) -> Self {
-        let seed = std::time::SystemTime::now()
+        let seed = timeline::host_clock::system_now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default()
             .as_nanos() as u64;
@@ -1312,7 +1312,7 @@ impl Driver {
     /// whole line. Called only once the wait is long enough.
     pub fn stalled(
         &self,
-        now: std::time::Instant,
+        now: timeline::host_clock::Instant,
         read: impl FnOnce() -> Option<(String, String)>,
     ) -> Option<String> {
         let due = self
@@ -1418,7 +1418,7 @@ impl Driver {
     /// game, the match session it hosts, [`Driver::set_holds_match`],
     /// counts as the game). Applies the last [`Want`] again when that changes
     /// what is seated. Lines for the log.
-    pub fn tick_match(&self, now: std::time::Instant) -> Vec<String> {
+    pub fn tick_match(&self, now: timeline::host_clock::Instant) -> Vec<String> {
         let Some(rosters) = &self.rosters else {
             return Vec::new();
         };
@@ -1654,7 +1654,7 @@ pub fn frame(
             logging::debug!(target: "clankers", "{line}");
         }
     }
-    let now = std::time::Instant::now();
+    let now = timeline::host_clock::Instant::now();
     for line in d.tick_match(now) {
         logging::debug!(target: "clankers", "{line}");
     }

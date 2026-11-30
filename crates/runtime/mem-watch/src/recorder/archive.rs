@@ -3,7 +3,7 @@
 use super::*;
 use std::collections::BTreeSet;
 use std::fs::TryLockError;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::UNIX_EPOCH;
 
 const RESERVATION: u64 = SEGMENTS as u64 * SEGMENT_BYTES;
 pub(super) const ARCHIVE_BYTES: u64 = 512 << 20;
@@ -52,7 +52,7 @@ pub(super) fn is_dead(dir: &Path, pid: u32) -> io::Result<bool> {
 }
 
 fn recovered_dir(dir: &Path, pid: u32) -> PathBuf {
-    let nanos = SystemTime::now()
+    let nanos = timeline::host_clock::system_now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_nanos();

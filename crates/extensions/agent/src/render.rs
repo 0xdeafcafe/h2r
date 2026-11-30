@@ -31,7 +31,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use timeline::host_clock::Instant;
 
 use agent_proto::{
     CaptureCamera, CaptureLighting, CaptureReply, CaptureSource, CompareParams, DrawRecord, FrameCaptureParams,

@@ -7,7 +7,8 @@ use std::net::{Shutdown, TcpStream, ToSocketAddrs};
 #[cfg(any(unix, windows))]
 use crate::local_socket::UnixStream;
 use std::path::Path;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use timeline::host_clock::Instant;
 
 use serde_json::Value;
 

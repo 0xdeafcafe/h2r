@@ -56,7 +56,8 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use timeline::host_clock::Instant;
 
 use crate::h1_options::{self, OptionRow};
 use crate::layout_glue::{ReadGm, chosen_row};

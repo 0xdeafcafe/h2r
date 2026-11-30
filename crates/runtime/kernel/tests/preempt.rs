@@ -573,7 +573,7 @@ fn an_interrupt_raised_from_another_host_thread_reaches_a_spinning_loop() {
             name: "test vblank",
         })
     });
-    let start = std::time::Instant::now();
+    let start = timeline::host_clock::Instant::now();
     let outcome = m.run(100).unwrap();
     assert_eq!(raiser.join().unwrap(), runtime::Raise::Queued);
     assert_eq!(

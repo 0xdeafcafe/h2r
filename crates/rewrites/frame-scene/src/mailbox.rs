@@ -4,7 +4,7 @@
 
 use std::collections::VecDeque;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
-use std::time::Instant;
+use timeline::host_clock::Instant;
 
 /// Whether the presentation clock or the simulation sets the pace.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

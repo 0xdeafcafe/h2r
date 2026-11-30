@@ -48,6 +48,38 @@ impl Instant {
     pub fn elapsed(&self) -> Duration {
         Instant::now().saturating_duration_since(*self)
     }
+
+    /// The time from `earlier` to this point; `None` when `earlier` is later.
+    #[inline]
+    pub fn checked_duration_since(&self, earlier: Instant) -> Option<Duration> {
+        (*self >= earlier).then(|| self.saturating_duration_since(earlier))
+    }
+
+    /// `d` after this point; `None` past the clock's range.
+    #[inline]
+    pub fn checked_add(&self, d: Duration) -> Option<Instant> {
+        imp::checked_add(self.0, d).map(Instant)
+    }
+
+    /// `d` before this point; `None` before the clock's earliest reading.
+    #[inline]
+    pub fn checked_sub(&self, d: Duration) -> Option<Instant> {
+        imp::checked_sub(self.0, d).map(Instant)
+    }
+}
+
+impl std::ops::AddAssign<Duration> for Instant {
+    #[inline]
+    fn add_assign(&mut self, d: Duration) {
+        *self = *self + d;
+    }
+}
+
+impl std::ops::SubAssign<Duration> for Instant {
+    #[inline]
+    fn sub_assign(&mut self, d: Duration) {
+        *self = *self - d;
+    }
 }
 
 impl Add<Duration> for Instant {
@@ -83,6 +115,20 @@ impl Sub<Instant> for Instant {
 /// reads before the epoch, or on wasm32 before a [`Source`] is installed.
 pub fn since_unix_epoch() -> Duration {
     imp::since_unix_epoch()
+}
+
+/// The host's wall clock as a `SystemTime`, for code that keeps one (file
+/// stamps, seeds): `SystemTime::now` natively, the installed [`Source`]'s
+/// wall clock on wasm32 (the epoch before one is installed).
+pub fn system_now() -> std::time::SystemTime {
+    #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+    {
+        std::time::SystemTime::now()
+    }
+    #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+    {
+        std::time::UNIX_EPOCH + since_unix_epoch()
+    }
 }
 
 /// The clocks the browser's host gives (wasm32 only): nanoseconds on a
@@ -125,6 +171,16 @@ mod imp {
     #[inline]
     pub fn sub(at: Raw, d: Duration) -> Raw {
         at.checked_sub(d).unwrap_or(at)
+    }
+
+    #[inline]
+    pub fn checked_add(at: Raw, d: Duration) -> Option<Raw> {
+        at.checked_add(d)
+    }
+
+    #[inline]
+    pub fn checked_sub(at: Raw, d: Duration) -> Option<Raw> {
+        at.checked_sub(d)
     }
 
     pub fn since_unix_epoch() -> Duration {
@@ -170,6 +226,16 @@ mod imp {
     #[inline]
     pub fn sub(at: Raw, d: Duration) -> Raw {
         at.saturating_sub(u64::try_from(d.as_nanos()).unwrap_or(u64::MAX))
+    }
+
+    #[inline]
+    pub fn checked_add(at: Raw, d: Duration) -> Option<Raw> {
+        at.checked_add(u64::try_from(d.as_nanos()).ok()?)
+    }
+
+    #[inline]
+    pub fn checked_sub(at: Raw, d: Duration) -> Option<Raw> {
+        at.checked_sub(u64::try_from(d.as_nanos()).ok()?)
     }
 
     pub fn since_unix_epoch() -> Duration {

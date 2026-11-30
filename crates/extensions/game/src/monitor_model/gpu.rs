@@ -240,7 +240,7 @@ impl native_render::Stage for Pass {
 }
 
 /// The seconds since the page first showed a monitor: the turn's clock.
-static SINCE: Mutex<Option<std::time::Instant>> = Mutex::new(None);
+static SINCE: Mutex<Option<timeline::host_clock::Instant>> = Mutex::new(None);
 
 /// The id of the screen that takes player one's input, when one does
 /// (`ui_watch::top`).
@@ -284,7 +284,7 @@ pub fn appearance_view(
     };
     let seconds = {
         let mut since = SINCE.lock().unwrap_or_else(|e| e.into_inner());
-        since.get_or_insert_with(std::time::Instant::now).elapsed().as_secs_f32()
+        since.get_or_insert_with(timeline::host_clock::Instant::now).elapsed().as_secs_f32()
     };
     // The widget as the page's camera sees it, with the first object's
     // sphere for the biped's: `forge::look::appearance::Widget`.

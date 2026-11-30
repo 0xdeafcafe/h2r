@@ -4,7 +4,8 @@ use guest_layout::testing::FakeGuest;
 use serde_json::{Value, json};
 use std::sync::atomic::AtomicUsize;
 use std::sync::mpsc::{Receiver, sync_channel};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use timeline::host_clock::Instant;
 
 const EDGE: Edge = [[-1.0, 3.0, 0.0], [1.0, 3.0, 0.0]];
 const CHECKSUM: u32 = 41;

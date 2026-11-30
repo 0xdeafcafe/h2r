@@ -4,7 +4,8 @@
 //! must see the right stick deflected.
 
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use timeline::host_clock::Instant;
 
 use input::backend::fallback::KeyboardFallback;
 use input::backend::keyboard::KeyboardMouse;

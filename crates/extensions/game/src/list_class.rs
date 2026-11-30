@@ -2668,7 +2668,7 @@ pub async fn event_with(
     use crate::ui_kit::lifecycle;
     let screen = cx.entry().ecx;
     let ev = cx.arg(0)?;
-    let now = std::time::Instant::now();
+    let now = timeline::host_clock::Instant::now();
     // A screen whose state can't be read is taken as not closing.
     let closing = cx.read(|m| lifecycle::while_closing(m, screen, now, m.u32(ev + 4)?));
     match closing.unwrap_or(None) {
@@ -6203,7 +6203,8 @@ mod tests {
     #[test]
     fn a_press_while_a_dialog_closes_goes_to_the_screen_beneath() {
         use crate::ui_kit::lifecycle as lc;
-        use std::time::{Duration, Instant};
+        use std::time::Duration;
+        use timeline::host_clock::Instant;
         const EVENT: u32 = 0x0061_0000;
         const BENEATH: u32 = 0x0062_0000;
         const BENEATH_VTABLE: u32 = 0x0063_0000;

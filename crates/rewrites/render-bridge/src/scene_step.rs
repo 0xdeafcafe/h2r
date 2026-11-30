@@ -9,7 +9,7 @@
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
-use std::time::Instant;
+use timeline::host_clock::Instant;
 
 use guest_layout::memory::GuestMemory;
 use guest_layout::points;

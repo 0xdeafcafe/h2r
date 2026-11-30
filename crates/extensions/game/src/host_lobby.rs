@@ -3,7 +3,8 @@
 //! method answers when the title acknowledges the transition.
 
 use std::sync::{Arc, Mutex, mpsc};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use timeline::host_clock::Instant;
 
 use agent::{Access, Agent, GameCtx};
 use agent_proto::host_lobby::OpenParams;

@@ -8,7 +8,8 @@
 
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use timeline::host_clock::Instant;
 
 use agent::Access;
 use agent_proto::takeover::{self, Ask, Decision, Operation, Request, Source};

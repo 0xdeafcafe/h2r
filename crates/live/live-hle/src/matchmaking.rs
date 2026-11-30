@@ -18,8 +18,9 @@ use std::{
     collections::BTreeMap,
     net::{Ipv4Addr, SocketAddrV4},
     sync::OnceLock,
-    time::{Duration, Instant},
+    time::Duration,
 };
+use timeline::host_clock::Instant;
 use url::Url;
 
 pub(crate) const BASE_MAPS_LOCAL: &str = "Base maps only. Install the Map Pack.";

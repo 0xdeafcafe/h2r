@@ -1048,7 +1048,7 @@ pub fn resource(metric: Metric, n: u64) {
     }
 }
 
-pub struct Timer(Option<(Stage, Metric, std::time::Instant, Option<Stage>)>);
+pub struct Timer(Option<(Stage, Metric, crate::host_clock::Instant, Option<Stage>)>);
 
 impl Timer {
     pub fn start(stage: Stage, metric: Metric) -> Self {
@@ -1056,7 +1056,7 @@ impl Timer {
             (
                 stage,
                 metric,
-                std::time::Instant::now(),
+                crate::host_clock::Instant::now(),
                 ACTIVE.with(|a| a.replace(Some(stage))),
             )
         }))

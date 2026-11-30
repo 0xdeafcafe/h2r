@@ -20,7 +20,8 @@ use std::io::ErrorKind;
 use std::net::{TcpStream, ToSocketAddrs};
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use timeline::host_clock::Instant;
 
 use live_proto::game::{self, Frame, GameCreated, MachinePosition, NewGame};
 use live_proto::pack;

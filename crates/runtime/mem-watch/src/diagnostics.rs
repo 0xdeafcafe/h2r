@@ -27,7 +27,8 @@ fn capture(program: &str, args: &[&str]) -> String {
     use std::os::fd::OwnedFd;
     use std::os::unix::net::UnixStream;
     use std::process::{Command, Stdio};
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
+    use timeline::host_clock::Instant;
 
     fn run(program: &str, args: &[&str]) -> io::Result<String> {
         const MAX_OUTPUT: usize = 256 * 1024;

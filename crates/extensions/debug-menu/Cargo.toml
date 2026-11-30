@@ -6,6 +6,7 @@ version.workspace = true
 license.workspace = true
 
 [dependencies]
+timeline = { path = "../../runtime/timeline" }
 agent-proto = { path = "../agent-proto" }
 serde_json.workspace = true
 input = { path = "../../platform/input", default-features = false }

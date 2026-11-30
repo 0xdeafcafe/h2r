@@ -4351,7 +4351,7 @@ mod tests {
     #[ignore = "manual benchmark: release mode"]
     fn measure_frame_cost() {
         use crate::memory::{fixture, world};
-        use std::time::Instant;
+        use timeline::host_clock::Instant;
         let mut guest = fixture::memory();
         let mut slot = 1;
         for i in 0..60 {

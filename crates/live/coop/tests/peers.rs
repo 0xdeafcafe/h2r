@@ -434,7 +434,7 @@ fn two_peers_over_real_udp_on_loopback() {
     let mut a = Machine::new(la, 0, 2);
     let mut b = Machine::new(lb, 1, 2);
     // No frame timer: as fast as the pads arrive.
-    let started = std::time::Instant::now();
+    let started = timeline::host_clock::Instant::now();
     while a.seen.len() < 120 || b.seen.len() < 120 {
         assert!(
             started.elapsed().as_secs() < 20,

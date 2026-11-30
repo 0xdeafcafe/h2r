@@ -7,6 +7,7 @@ license.workspace = true
 publish = false
 
 [dependencies]
+timeline = { path = "../../runtime/timeline" }
 live-proto.workspace = true
 # The change observer's report (vfs::Changed).
 vfs.workspace = true

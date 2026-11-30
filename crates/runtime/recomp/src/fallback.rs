@@ -235,7 +235,7 @@ fn state() -> &'static Mutex<State> {
     if let Some(s) = STATE.get() {
         return s;
     }
-    let t = std::time::Instant::now();
+    let t = timeline::host_clock::Instant::now();
     let s = build_state();
     let waited = t.elapsed().as_secs_f64();
     if waited > 0.1 {
@@ -249,7 +249,7 @@ const ANALYSIS_THREAD: &str = "fallback-analysis";
 fn build_state() -> &'static Mutex<State> {
     STATE.get_or_init(|| {
         let bytes = *XBE.get().unwrap();
-        let t = std::time::Instant::now();
+        let t = timeline::host_clock::Instant::now();
         let x: &'static xbe::Xbe<'static> = Box::leak(Box::new(xbe::Xbe::parse(bytes).unwrap()));
         // The build left this image's analysis in the cache, if it ran
         // since the analyzer last changed.

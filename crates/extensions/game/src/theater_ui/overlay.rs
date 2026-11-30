@@ -2,7 +2,8 @@
 //! input stream, including while the transport itself is hidden.
 
 use std::collections::{HashMap, HashSet};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use timeline::host_clock::Instant;
 
 use agent_proto::theater::{self as api, CameraMode};
 use debug_menu::sources::method::CHEAT_SET;

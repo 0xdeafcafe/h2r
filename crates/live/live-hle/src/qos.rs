@@ -9,8 +9,9 @@ use std::{
         atomic::{AtomicBool, AtomicU64, Ordering},
     },
     thread::JoinHandle,
-    time::{Duration, Instant},
+    time::Duration,
 };
+use timeline::host_clock::Instant;
 const QUERY: &[u8; 8] = b"H2QOS001";
 const REPLY: &[u8; 8] = b"H2QOR001";
 pub(crate) const LOOKUP_REQUEST_LEN: usize = 24;

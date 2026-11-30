@@ -5,6 +5,7 @@ version.workspace = true
 license.workspace = true
 
 [dependencies]
+timeline = { path = "../../runtime/timeline" }
 thiserror.workspace = true
 # The body of a Halo 1 Xbox map is one zlib stream, inflated in one pass
 # (zlib-rs); flate2 compresses the tests' invented maps.

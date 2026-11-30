@@ -30,8 +30,8 @@ struct Open {
 fn now() -> Duration {
     #[cfg(not(test))]
     {
-        static BASE: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
-        BASE.get_or_init(std::time::Instant::now).elapsed()
+        static BASE: std::sync::OnceLock<timeline::host_clock::Instant> = std::sync::OnceLock::new();
+        BASE.get_or_init(timeline::host_clock::Instant::now).elapsed()
     }
     #[cfg(test)]
     {

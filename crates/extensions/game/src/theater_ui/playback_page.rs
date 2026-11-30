@@ -100,7 +100,7 @@ fn selected_colour(player: Option<&Player>) -> Option<[u8; 3]> {
 /// The loading panel, from the film's queued game to its first played
 /// tick: a centred plate in the bar's style with the film, its map, the
 /// transport's status and a spinner (a block sweeping the rail).
-pub(super) fn loading(loading: &Loading, now: std::time::Instant) -> ScreenSpec {
+pub(super) fn loading(loading: &Loading, now: timeline::host_clock::Instant) -> ScreenSpec {
     const PLATE: [i16; 4] = [48, -200, -64, 200];
     const TRACK: [i16; 4] = [-30, -170, -38, 170];
     const BLOCK: i16 = 60;

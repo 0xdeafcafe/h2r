@@ -5,7 +5,8 @@
 //! moment (or has been changing for too long).
 
 use std::collections::BTreeMap;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use timeline::host_clock::Instant;
 
 use crate::Key;
 

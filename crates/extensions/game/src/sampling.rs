@@ -65,7 +65,8 @@ pub struct StopParams {
 #[cfg(feature = "perf")]
 mod imp {
     use std::sync::Mutex;
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
+    use timeline::host_clock::Instant;
 
     use perf::sample::{Sampler, ThreadTarget};
     use serde_json::{Value, json};
