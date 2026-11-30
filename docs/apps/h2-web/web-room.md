@@ -597,3 +597,4 @@ is [`THIRD_PARTIES.md`](../../../THIRD_PARTIES.md).
 - [web-scene.md](../play-web/web-scene.md): the game's own menu scene, drawn after the boot load.
 - [notes/2026-11-29-web-room-concept.md](notes/2026-11-29-web-room-concept.md): the path-traced concept beside the built room, and what was changed to match its feel.
 - [web-room-tv.md](web-room-tv.md): the game from the couch, and the TV's menu morphing to the site's framing through the glass.
+- [web-room-install.md](web-room-install.md): the install as the TV's Audio CD player shows it: the steps, the bar and the times.
