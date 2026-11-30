@@ -261,7 +261,7 @@ fn animation_transition(
 /// or clearing it on one without, answers nothing; the touches the change
 /// makes (`0xbef30`, `0xb8b70`) are named gaps, the first gated on the
 /// root of the unit's chain being present ([`root_present`]).
-fn set_attached(m: &mut dyn GuestMemory, unit: u32, on: bool) -> Result<(), MemFault> {
+pub(super) fn set_attached(m: &mut dyn GuestMemory, unit: u32, on: bool) -> Result<(), MemFault> {
     let body = object_body(m, unit)?;
     let flags = m.u32(body.wrapping_add(4))?;
     if on {

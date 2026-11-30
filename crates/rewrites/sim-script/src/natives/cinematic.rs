@@ -27,6 +27,12 @@ pub trait CinematicHost {
     fn set_in_cinematic(&mut self, on: bool) -> HostResult<()>;
     /// The game globals' cinematic byte (`[0x004e6948] + 0x11f8`).
     fn set_game_cinematic(&mut self, on: bool) -> HostResult<()>;
+    /// `0x0013b306(target, seconds)` (`hud_cinematic_fade`): the HUD fade
+    /// block (`[0x00510c4c]`): with `seconds` equal to 0.0 the words `+0x1d8`
+    /// and `+0x1dc` are `target` and the step `+0x1e0` is 0.0. Otherwise
+    /// `+0x1dc` is `target` and the step is `(target - [+0x1d8]) / n`, with
+    /// `n` the seconds in ticks (`0x001469f0`) but at least 1. Reals as bits.
+    fn hud_fade(&mut self, target: u32, seconds: u32) -> HostResult<()>;
     /// The render state record's first byte (`[[0x0050934c]]`).
     fn set_render_cinematic(&mut self, on: bool) -> HostResult<()>;
 }
@@ -41,6 +47,7 @@ pub const SPECS: &[Spec] = &[
     Spec::new(0x002a_97a0, "cinematic_skip_stop_internal", skip_stop),
     Spec::new(0x002a_9810, "cinematic_show_letterbox_immediate", show_letterbox_immediate),
     Spec::new(0x002a_c3e0, "cinematic_outro_start", outro_start),
+    Spec::new(0x002a_a590, "hud_cinematic_fade", hud_fade),
 ];
 
 /// `0x002a9780` (`cinematic_skip_start_internal`).
@@ -60,6 +67,12 @@ fn skip_stop(h: &mut dyn Host, _: &[Cell]) -> HostResult<Cell> {
 fn show_letterbox_immediate(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
     let shown = args[0].0 as u8;
     h.set_letterbox_immediate(shown, if shown != 0 { LETTERBOX_FULL } else { 0 })?;
+    Ok(VOID)
+}
+
+/// `0x002aa590` (`hud_cinematic_fade`): the two reals to `0x0013b306`.
+fn hud_fade(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
+    h.hud_fade(args[0].0, args[1].0)?;
     Ok(VOID)
 }
 

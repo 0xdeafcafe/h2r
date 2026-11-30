@@ -345,6 +345,8 @@ Ported evaluators (each read against `h2 disasm`):
 | | `0x2a2580`, `0x2a2660` | `object_set_shield` (the fraction clamped to 0..1, a NaN kept, times the body's full shield), `object_set_shield_stun_infinite` |
 | | `0x2a2140`, `0x2a21e0`, `0x2a2230` | object flag bits 19, 21, 24 (`+4`) set from a boolean (callees `0xbbf40`, `0xbc150`, `0xbbf80`) |
 | | `0x2a1920`, `0x2a19a0`, `0x2a1b50` | the byte `+0x19` bits 1 and 0, the byte `+0xc0` bit 7 (which a true argument clears) |
+| | `0x2a1610` | `object_hide` (`0xb9c60`: body flag bit 0, the attach touches `0xbef30` and `0xb8b70` named gaps) |
+| | `0x2a20c0`, `0x2a2100` | `object_cannot_take_damage`, `object_can_take_damage` (`0xd87e0`: bit 7 of the word `+0x10a` over the list, then the children with flag bit 26) |
 | | `0x2a2610` | `object_set_shield_stun` (the tick rate times the real, `fistp`, clamped to 0..0x7ffe) |
 | | `0x2a4780`, `0x2a46b0`, `0x2a4a20` | the device float `+0x134`, device word `+0x1cc` bits 4 and 2 (checked, type mask `0x80`) |
 | | `0x2a2820` | `objects_distance_to_object` (`0x29fad0` over the position `0xb9dd0`) |
@@ -369,8 +371,10 @@ Ported evaluators (each read against `h2 disasm`):
 | | `0x2a8dc0`, `0x2a8e70`, `0x2a2f50` | `pvs_set_object`, `pvs_clear`, `texture_camera_off` |
 | | `0x2ab400`, `0x2ac620` | `cinematic_set_far_clip_distance`, `rasterizer_bloom_override` |
 | `cinematic` | `0x2a9740`, `0x2a9760`, `0x2a9780`, `0x2a97a0`, `0x2a9810`, `0x2ac3e0` | `cinematic_start` (`0x13bff0`: scene, input, dialogue and cinematic bytes, the projectile sweep `0xf8190`, render and game bytes, ambience on, shadows off; the sweep's delete `0xb8540` is `sim_objects::object_delete`, run between segments: the body stops at it, `engine::hs_runtime::finish` deletes the object over the segment's `Cx` (`hs_runtime/delete.rs`) and runs the body again, which finds the next live projectile), `cinematic_stop` (`0x13ca80`: the reverse, with the camera settings reset and the camera clock words zeroed), `cinematic_skip_start_internal`, `cinematic_skip_stop_internal`, `cinematic_show_letterbox_immediate`, `cinematic_outro_start` |
+| | `0x2aa590` | `hud_cinematic_fade` (`0x13b306`: the HUD fade block `[0x510c4c]`, the step over the seconds in ticks) |
 | `sound` | `0x2ac9f0` | `sound_suppress_ambience_update_on_revert` |
 | `game` | `0x2a8d30`, `0x2a8d70` | `game_difficulty_get`, `game_difficulty_get_real` |
+| | `0x2a9580` | `switch_bsp_by_name` (`0x12b850`: the request word `0x547f78` and pending byte `0x547f73`; the campaign's player notice is a named gap) |
 | | `0x2a95c0`, `0x2a9a30`, `0x2a9a70` | `structure_bsp_index`, `game_is_cooperative`, `game_is_playtest` |
 | | `0x2a9a10`, `0x2a9aa0` | `game_revert`, `game_can_use_flashlights` |
 | | `0x2a2060`, `0x2a2080`, `0x2a37f0`, `0x2a3840`, `0x2a4660`, `0x2a2ea0` | the scene block bytes (`[0x4de2f4]` `+1`/`+2`, `+0x80`, `+0x81`, `+0x82` set when the argument is 0) and the flashlight mode byte |
