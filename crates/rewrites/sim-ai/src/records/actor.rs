@@ -28,6 +28,8 @@ guest_layout::record! {
         active @ 0x9: u8,
         /// A flag `1e1a00` picks its release by.
         oa @ 0xa: u8,
+        /// A byte `268c90` skips an actor without.
+        oc @ 0xc: u8,
         /// Set: the unit-less path of `1e2f50`.
         flag_d @ 0xd: u8,
         /// The game tick the actor went inactive (`1e35f0`).

@@ -58,6 +58,7 @@ pub fn all_cases() -> Vec<(&'static str, Vec<Case>)> {
         ("perception", perception::cases()),
         ("targeting", targeting::cases()),
         ("clumps", clumps::cases()),
+        ("clumps::upkeep", clumps::upkeep::cases()),
         ("firing_positions", firing_positions::cases()),
         ("path::refs", path::refs::cases()),
         ("path::build", path::build::cases()),

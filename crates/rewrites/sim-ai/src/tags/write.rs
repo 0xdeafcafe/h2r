@@ -367,6 +367,10 @@ impl AiTags {
                     w32(&mut head, 0x224, 1);
                     w32(&mut head, 0x228, o.block(&e)?);
                 }
+                if !s.rows.is_empty() {
+                    let rows: Vec<u8> = s.rows.iter().flat_map(|w| w.to_le_bytes()).collect();
+                    w32(&mut head, 0x58, o.block(&rows)?);
+                }
                 if let Some(c) = &s.coarse {
                     let mut coarse = c.clone();
                     coarse.resize(coarse.len().max(pairs), 0);

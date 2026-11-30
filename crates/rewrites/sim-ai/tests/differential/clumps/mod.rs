@@ -1,5 +1,7 @@
 //! Differential cases for `clumps`.
 
+pub mod upkeep;
+
 use sim_ai::case::{Case, Cmp, Fixture};
 use sim_ai::entry::Args;
 use sim_ai::records::Clump;

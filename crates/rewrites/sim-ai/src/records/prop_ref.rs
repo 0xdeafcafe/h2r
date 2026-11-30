@@ -21,6 +21,8 @@ guest_layout::record! {
         next @ 0x2c: u32,
         /// The next prop reference to the same prop (`1c9830`), none at the end.
         next_of_prop @ 0x34: u32,
+        /// The one before it in the prop's list (`269250`), none at the head.
+        prev_of_prop @ 0x38: u32,
         /// The perception kind: an index into the static table at `0x470f18` (`1e2570`).
         o18 @ 0x18: i16,
         /// A kind of the reference (`295bd0`: 1 and 2 count the same).
