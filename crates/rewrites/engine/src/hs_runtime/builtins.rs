@@ -42,6 +42,10 @@ pub enum Outcome {
     /// and so runs between segments ([`super::delete`]); the driver deletes
     /// the object and runs the body again.
     Delete(u32),
+    /// The body starts or stops a custom animation, which makes guest
+    /// calls too ([`super::animation`]): the driver runs it and resumes the
+    /// pass with its value.
+    Animate(super::animation::Animation),
 }
 
 impl Outcome {
@@ -50,6 +54,7 @@ impl Outcome {
         match self {
             Outcome::Done(r) => r,
             Outcome::Delete(o) => panic!("hs builtin: the body asks for the delete of {o:#010x}; the driver runs it"),
+            Outcome::Animate(a) => panic!("hs builtin: the body asks for {a:?}; the driver runs it"),
         }
     }
 }
@@ -63,6 +68,9 @@ pub fn run(m: &mut dyn GuestMemory, call: &EngineCall<'_>) -> Option<Outcome> {
     let answer = (spec.body)(&mut host, call.arguments);
     if let Some(object) = host.deleting.take() {
         return Some(Outcome::Delete(object));
+    }
+    if let Some(animation) = super::animation::take() {
+        return Some(Outcome::Animate(animation));
     }
     Some(Outcome::Done(match (answer, host.fault.take()) {
         (_, Some(fault)) => Err(fault),

@@ -657,6 +657,22 @@ fn the_rust_builtin_bodies_match_their_lifted_evaluators() {
         let got = loop {
             match run_rust_builtin(&mut Shim::new(&mut rust.ram), &call).expect("a body") {
                 Outcome::Delete(object) => rust.call_with(DELETE, &[object]),
+                // The custom animation (`engine::hs_runtime::animation`) is an
+                // async kernel over guest calls the harness cannot drive: the
+                // lifted evaluator answers it on the Rust side's world, so the
+                // body up to the request is what is compared; the kernel itself
+                // is not run here.
+                Outcome::Animate(_) => {
+                    let guest = {
+                        let mut m = Shim::new(&mut rust.ram);
+                        hs_guest::provision(&mut m, &pending, 0, 0, &[]).unwrap()
+                    };
+                    rust.call_with(guest.target, &guest.args);
+                    let Answer::AtNodeType(value) = hs_guest::answer(&Shim::new(&mut rust.ram), &pending).unwrap() else {
+                        panic!("{what}: the lifted evaluator left a frame");
+                    };
+                    break value;
+                }
                 done => break done.done().unwrap_or_else(|e| panic!("{what}: {e:?}")),
             }
         };
