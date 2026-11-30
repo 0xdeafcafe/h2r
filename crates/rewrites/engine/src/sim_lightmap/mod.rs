@@ -527,13 +527,14 @@ pub fn record_call(c: &mut CpuAbi, g: &mut dyn guest_layout::GuestMemory) -> Res
 /// arguments [`Fill::args`], its frame below `entry` (the record get's
 /// ESP at its entry), entry J natively ([`object::collide`]) under `c`'s
 /// float state; then [`Fill::finish`]. With no store the sample cannot be
-/// made, and stops by name; with no structure active (a map loading)
+/// made (a named gap: the record is left unsampled); with no structure active (a map loading)
 /// there is nothing to sample, and the record is left unsampled.
 pub fn tick_sample(c: &CpuAbi, g: &mut runtime::Guest, entry: u32, fill: Fill) -> Result<bool, GuestFault> {
     let store = match ensure(g) {
         Ok(store) => store,
         Err(Gap::NoStructure) => return Ok(false),
-        Err(gap) => unimplemented!("lightmap: the tick record's sample: {gap}"),
+        // A named gap: the record is left unsampled, as with no structure.
+        Err(gap) => return logging::gap!(Ok(false), "lightmap: the tick record's sample: {gap}"),
     };
     let fpu = crate::light_constants::Fpu {
         mxcsr: c.mxcsr,

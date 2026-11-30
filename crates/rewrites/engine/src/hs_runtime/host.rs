@@ -396,7 +396,9 @@ impl ObjectHost for GuestHost<'_> {
     /// callout, not as a call a body can make: a named gap until
     /// `sim-objects` owns it (docs/engine/hs_vm.md, "Builtins in Rust").
     fn delete_object(&mut self, object: u32) -> HostResult<()> {
-        panic!(
+        // A named gap: the object is not deleted.
+        logging::gap!(
+            Ok(()),
             "hs builtin gap: object delete (0x000b8540, object {object:#010x}) has no Rust owner; port it in sim-objects"
         )
     }

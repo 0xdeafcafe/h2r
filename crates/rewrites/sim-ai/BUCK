@@ -47,6 +47,7 @@ workspace_library(
         "//crates/rewrites/sim-players:sim-players",
         "//crates/rewrites/sim-tags:sim-tags",
         "//crates/rewrites/sim-world:sim-world",
+        "//crates/runtime/logging:logging",
     ],
 )
 
@@ -71,6 +72,7 @@ workspace_test(
         "//crates/rewrites/sim-tags:sim-tags",
         "//crates/rewrites/sim-world:sim-world",
         "//crates/runtime/lifted:lifted",
+        "//crates/runtime/logging:logging",
         "//crates/runtime/runtime:runtime",
     ],
 )
@@ -96,6 +98,7 @@ workspace_test(
         "//crates/rewrites/sim-tags:sim-tags",
         "//crates/rewrites/sim-world:sim-world",
         "//crates/runtime/lifted:lifted",
+        "//crates/runtime/logging:logging",
         "//crates/runtime/runtime:runtime",
         ":sim-ai",
     ],

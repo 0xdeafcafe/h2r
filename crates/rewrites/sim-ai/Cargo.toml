@@ -10,6 +10,7 @@ status = "in progress"
 doc = ["engine/ai-port-plan.md", "engine/sim-rewrite.md"]
 
 [dependencies]
+logging.workspace = true
 guest-layout = { path = "../../hooking/guest-layout" }
 sim-core.workspace = true
 sim-game.workspace = true

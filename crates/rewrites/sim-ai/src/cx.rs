@@ -122,12 +122,13 @@ impl AiCx<'_> {
     }
 }
 
-/// A case a port cannot do yet. The only body an unported case may have:
-/// it panics `sim-ai gap: <name> (<addr>)`, so a gap reached in the game is a
-/// named crash. Never a call to lifted code, never a default value.
+/// A case a port cannot do yet (docs/engine/sim-rewrite.md, "Named gaps"). The
+/// only body an unported case may have: it logs `sim-ai gap: <name> (<addr>)`
+/// once and evaluates to `$default`, the safest carry-on value (a skipped call,
+/// none, zero); `H2_GAPS=panic` makes it a panic. Never a call to lifted code.
 #[macro_export]
 macro_rules! gap {
-    ($name:expr, $addr:expr) => {
-        panic!("sim-ai gap: {} ({:#x})", $name, $addr)
+    ($default:expr, $name:expr, $addr:expr) => {
+        ::logging::gap!($default, "sim-ai gap: {} ({:#x})", $name, $addr)
     };
 }

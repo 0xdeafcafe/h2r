@@ -232,7 +232,7 @@ wait for it.
 | A ported function | `pub async fn name(cx: &mut AiCx, <register arguments in the order eax, ecx, edx, ebx, esi, edi, ebp>, <stack arguments, lowest first>) -> R`; a function that reaches no callout stays `fn`; `al` is `bool`, `eax` an integer or `Handle`, `st0` or `xmm0` an `f32`; a datum argument is a `Handle`, a record pointer is that record's `Handle` |
 | `PORTS` | per module: `&[(u32, &str)]`, guest address to Rust path, one row per function |
 | `x::<group>::f<addr>(cx, ...)` | every call that leaves the lane's list; groups are `ai`, `unit`, `obj`, `biped`, `veh`, `weap`, `dev`, `dmg`, `coll`, `havok`, `anim`, `sound`, `fx`, `game`, `players`, `hs`, `seat`, `cache`, `math` |
-| `gap!(name, addr)` | panics `sim-ai gap: <name> (<addr>)`; the only body an unported case may have |
+| `gap!(default, name, addr)` | logs `sim-ai gap: <name> (<addr>)` once and answers `default` (`H2_GAPS=panic` panics); the only body an unported case may have |
 | `ENTRIES` | per module: the address, its `Sig` and a thunk returning a boxed future (`Thunk`), for each function called from outside the AI |
 | `Mem` | a pointer argument: up to `entry::MEMS` (4) blocks per call, each in a register or stack slot, passed by address and read back (`Args::with_mem`, `x::call_mem`); the case compares them with `Cmp::Mem` |
 | `case!` | one differential case: the address, typed seed records, the arguments, the stores compared |
@@ -341,7 +341,7 @@ while the lane continues.
 1. The source is `target/play/h2 disasm <addr> <count>` on the retail XBE. One Rust function per guest function, its doc comment opening with the address, a row in the module's `PORTS`.
 2. State is read and written through record fields. A field a lane needs is added to the record in `sim-ai/src/records/<record>.rs` at its retail offset; no offset appears anywhere else.
 3. A call to a function outside the lane's list in the note is `x::<group>::f<addr>(cx, ...)`, with the arguments the callee's own prologue shows.
-4. A case the lane cannot port is `gap!`. Never a call to lifted code, never a default value, never a skipped branch.
+4. A case the lane cannot port is `gap!`. Never a call to lifted code; its default is the safest carry-on value (a skipped call, none, zero), see docs/engine/sim-rewrite.md, "Named gaps".
 5. Floats follow "Float rules for every Rust sim kernel" in [sim-rewrite.md](sim-rewrite.md): operations in instruction order, x87 code through `sim_core::det` and the `x87` crate, comparisons through `det::comiss` or `det::ucomiss` as the instruction is, no `mul_add`, no `std` transcendental.
 6. A site that updates `[0x4e7408]` is one `cx.rng.next_u32()`, at the same place in the control flow. Conditions keep the instruction order, so a short circuit skips the same draws.
 7. Walks go in slot order through `Pool::iter`. No record borrow is held across a call; the handle is resolved again.

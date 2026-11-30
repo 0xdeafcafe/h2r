@@ -1237,7 +1237,8 @@ pub async fn f1e2570(cx: &mut AiCx<'_>, actor: Handle, kind: i16, carrier: u32, 
             if track == NONE {
                 let row = match PERCEPTION_KIND_WORD.get(perception as usize) {
                     Some(w) => *w,
-                    None => gap!("the perception kind table beyond its nine rows (0x470f08)", 0x470f18u32),
+                    // An unknown kind is not the prop-with-a-track kind (row 2): skip its follow-up.
+                    None => gap!(0, "the perception kind table beyond its nine rows (0x470f08)", 0x470f18u32),
                 };
                 if row == 2 {
                     x::ai::f25c3a0(cx, actor, reference, 3).await;
@@ -1379,7 +1380,8 @@ pub(crate) fn position_record(cx: &AiCx, reference: Handle) -> PositionRecord {
     let kind = r.o18();
     let word = match PERCEPTION_KIND_RECORD_WORD.get(kind as usize) {
         Some(w) => *w,
-        None => gap!("the perception kind table beyond its nine rows (0x470f08)", 0x470f16u32),
+        // Word 0: the position is the prop's, as for every kind but row 1.
+        None => gap!(0, "the perception kind table beyond its nine rows (0x470f08)", 0x470f16u32),
     };
     if word != 1 && r.track() != NONE {
         PositionRecord::Track(r.track())

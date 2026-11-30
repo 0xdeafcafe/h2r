@@ -6873,6 +6873,7 @@ dependencies = [
  "guest-layout",
  "ir",
  "lifted",
+ "logging",
  "runtime",
  "sim-core",
  "sim-game",

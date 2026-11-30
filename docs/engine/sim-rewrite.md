@@ -128,6 +128,22 @@ A port that cannot follow a row says why in its doc and names the row.
 - Rewriting the renderer. The native renderer is a separate lane, and it
   consumes this work's outputs.
 
+## Named gaps
+
+A case a port cannot do yet is a named gap, not a stop: `logging::gap!(default,
+"...")` (`crates/runtime/logging/src/gap.rs`; `sim_ai::gap!` and the hs
+builtin gaps use it) logs one error per message and evaluates to the safest
+carry-on value, so one missing piece does not stop a run from testing the
+rest.
+
+The value is a skipped call (unit), none or -1 for a handle, 0 or false
+for a count or flag; the state is left as it was. A decline that would leave
+state half-written rolls back or does not start (the Havok journals apply
+their writes only on success). It never calls the lifted code. `H2_GAPS=panic`
+(set by `cargo xtask test`) makes every gap a panic. Memory faults, broken
+invariants and asserts stay panics. Declines with no carry-on value (a
+collision entry or an anim segment the kernel will not answer) stay stops.
+
 ## 2. Who owns state
 
 ```mermaid
