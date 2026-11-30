@@ -16,7 +16,6 @@ import { STUDIO_PAGE, roomPath, type RoomAt, type RoomRoot } from "../routes";
 import { outOfTheRoom, roomShown, takePlay, takeThroughTv } from "../RoomDoor";
 import { keepMenu, keptMenu, menuFor, menuWords } from "../dash/menu";
 import { prepareXdash, releaseXdash } from "../dash/xdashReady";
-import { siteUrl } from "./siteBlobs";
 import { identity } from "../state/identity";
 import type { Room, ScreenRect } from "./room";
 import { IDLE_SECONDS, inRoom, phaseOf, type Phase, type Row } from "./roomState";
@@ -42,7 +41,7 @@ const REPO = "https://github.com/0xdeafcafe/h2r";
  * takes over; it takes over as soon as the glass covers the window, in
  * about room.ts's INTO.glide. */
 const TV_GLIDE = 2;
-/** Seconds after the room opens from the orb before the remembered disc goes in: the camera is out of the TV. */
+/** Seconds after the room opens from the dashboard's Games screen before the remembered disc goes in: the camera is out of the TV. */
 const OUT_OF_TV_PLAY = 1.5;
 /** The plaque's link: the tool of the trade. */
 const LAGSWITCH = "https://en.wikipedia.org/wiki/Cain_and_Abel_(software)";
@@ -71,7 +70,7 @@ export function Home(props: { where: Accessor<Where> }) {
   let pushed = false;
   /** Come in from the dashboard: the camera starts inside the TV (RoomDoor.tsx). */
   const fromTv = takeThroughTv();
-  /** The dashboard's orb sent the visitor here to play the remembered disc. */
+  /** The dashboard's Games screen sent the visitor here to play the remembered disc. */
   const toPlay = takePlay();
   let canvas!: HTMLCanvasElement;
   let main!: HTMLElement;
@@ -123,7 +122,7 @@ export function Home(props: { where: Accessor<Where> }) {
   let gone = false;
   onMount(() => {
     const owner = getOwner();
-    // From the dashboard's orb: the disc goes in as the camera leaves the TV.
+    // From the dashboard's Games screen: the disc goes in as the camera leaves the TV.
     if (toPlay) void last().then((r) => { if (r) later(OUT_OF_TV_PLAY, () => { if (!busy() && !opened()) void resume(r); }); });
     if (DEMO === "reading") { setBusy("Reading the disc image"); setProg({ step: "maps", done: 5, total: 13, current: "coagulation.map" }); }
     if (DEMO === "disc" || DEMO === "boot") void import("./roomDemo").then(({ demoDisc }) => { setOpened(demoDisc()); if (DEMO === "boot") setStage("lift"); });
@@ -148,7 +147,7 @@ export function Home(props: { where: Accessor<Where> }) {
           ready: () => {
             setRoomReady(true);
             // The site's menu made ahead, so the TV's glass hands over to it without a stall.
-            later(2, () => { if (!gone) prepareXdash(menuWords(!!identity.me()), kept() ? siteUrl("room/cover.webp") : null); });
+            later(2, () => { if (!gone) prepareXdash(menuWords(!!identity.me())); });
           },
           failed: () => { setRoomErr(true); setRoomReady(false); roomShown(); },
           act: (act) => {
@@ -322,7 +321,7 @@ export function Home(props: { where: Accessor<Where> }) {
 
   /** The game case (its click, or Continue in the list): the remembered
    * disc goes in and the game plays on the TV with the camera staying on
-   * the couch. The TV, the console and the dashboard's orb go into the glass. */
+   * the couch. The TV, the console and the dashboard's Games screen go into the glass. */
   function fromTheCase(r: Remembered) {
     if (busy()) return;
     fromCouch = true;

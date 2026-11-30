@@ -4,24 +4,19 @@
 // over to the site. The room makes one while its TV is driven, in idle
 // time, and the site's menu (XdashMenu.tsx) takes it in place of making its own.
 
-import * as THREE from "three";
 import { createXdash, type Xdash } from "../xdash/scene";
-
-/** A made replica, and the picture already in its orb's glass, if any. */
-export type MadeXdash = Xdash & { readonly art?: { url: string; texture: THREE.Texture } };
 
 /** Seconds a made replica waits to be taken once the room has let it go. */
 const KEEP = 5;
 
-let ready: MadeXdash | null = null;
+let ready: Xdash | null = null;
 /** The words `ready` was made with. */
 let readyWords = "";
 let making = false;
 let dropTimer: ReturnType<typeof setTimeout> | undefined;
 
-/** Make the replica for the site's menu, once, when the browser is next idle,
- * with `art` (the remembered disc's cover, as the TV shows it) in its orb. */
-export function prepareXdash(words: readonly string[], art?: Promise<string> | null): void {
+/** Make the replica for the site's menu, once, when the browser is next idle. */
+export function prepareXdash(words: readonly string[]): void {
   if (ready || making) return;
   making = true;
   const idle = (f: () => void) => ("requestIdleCallback" in globalThis ? requestIdleCallback(f, { timeout: 1500 }) : setTimeout(f, 200));
@@ -32,14 +27,8 @@ export function prepareXdash(words: readonly string[], art?: Promise<string> | n
     try {
       const dash = createXdash(canvas, words);
       dash.resize(innerWidth, innerHeight);
-      const made: MadeXdash = dash;
-      ready = made;
+      ready = dash;
       readyWords = words.join("\n");
-      void art?.then((url) => new THREE.TextureLoader().load(url, (texture) => {
-        if (ready !== made) { texture.dispose(); return; }
-        dash.orbArt(texture);
-        (made as { art?: MadeXdash["art"] }).art = { url, texture };
-      })).catch(() => {});
       void dash.warm().catch(() => {});
     } catch {
       // No WebGL 2 here: the menu makes its own, or shows without it.
@@ -50,7 +39,7 @@ export function prepareXdash(words: readonly string[], art?: Promise<string> | n
 if (import.meta.env.DEV) (globalThis as { xdashReady?: () => boolean }).xdashReady = () => !!ready;
 
 /** The made replica, taken once, with the main menu's `words`: its canvas goes into the page. */
-export function takeXdash(words: readonly string[]): MadeXdash | null {
+export function takeXdash(words: readonly string[]): Xdash | null {
   clearTimeout(dropTimer);
   const dash = ready;
   ready = null;
@@ -62,5 +51,5 @@ export function takeXdash(words: readonly string[]): MadeXdash | null {
 /** The room is going: a replica not taken soon after is let go. */
 export function releaseXdash(): void {
   clearTimeout(dropTimer);
-  dropTimer = setTimeout(() => { ready?.art?.texture.dispose(); ready?.dispose(); ready = null; }, KEEP * 1000);
+  dropTimer = setTimeout(() => { ready?.dispose(); ready = null; }, KEEP * 1000);
 }

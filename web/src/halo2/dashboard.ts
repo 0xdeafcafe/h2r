@@ -427,8 +427,6 @@ export function createDashboard(renderer: THREE.WebGLRenderer, still: boolean): 
       holder.uniforms.picture.value = loaded;
       holder.uniforms.fit.value.set((width / 2 / half) * P.fill, (height / 2 / half) * P.fill, P.tilt);
     });
-    // The same picture for the menu's orb, untouched: the replica writes display colours.
-    orbCover = new THREE.TextureLoader().load(url, () => { if (!gone) orbArt(); });
   });
 
   // The words, bars, pods, plates and tiles: one 2D layer, redrawn when the state changes.
@@ -455,10 +453,7 @@ export function createDashboard(renderer: THREE.WebGLRenderer, still: boolean): 
   // Home is the site's main menu itself: the replica draws into a target of
   // its own, and a quad lays it on the picture under the shade.
   const xdash = createXdashScene();
-  let menuWords: string[] = [], menuSel = 0;
-  let orbCover: THREE.Texture | null = null;
-  /** As on the site: with a disc remembered, its cover in the orb while GAMES is selected. */
-  const orbArt = () => xdash.orbArt(orbCover?.image && wanted.remembered && menuWords[menuSel] === "GAMES" ? orbCover : null);
+  let menuWords: string[] = [];
   /** The lens's share and shapes (Dashboard `lens`). */
   let lensAt = { share: 0, window: 4 / 3, glass: 4 / 3 };
   const menuTarget = new THREE.WebGLRenderTarget(SCREEN_W, SCREEN_H, { samples: 4, depthBuffer: false });
@@ -918,15 +913,11 @@ export function createDashboard(renderer: THREE.WebGLRenderer, still: boolean): 
     glow,
     menuMove(by) {
       xdash.move(by);
-      menuSel = xdash.selected;
-      orbArt();
-      return menuSel;
+      return xdash.selected;
     },
     menu(next, selected) {
       if (next.join("\n") !== menuWords.join("\n")) { menuWords = [...next]; xdash.setItems(next); }
       xdash.select(selected);
-      menuSel = selected;
-      orbArt();
     },
     set(state) {
       if (same(state, wanted) && state.progress === wanted.progress) return;
@@ -941,7 +932,6 @@ export function createDashboard(renderer: THREE.WebGLRenderer, still: boolean): 
         return;
       }
       change(screenChange);
-      orbArt();
     },
     update(seconds, dt) {
       // A change of screen fades to black, swaps, and fades back.
@@ -1012,11 +1002,7 @@ export function createDashboard(renderer: THREE.WebGLRenderer, still: boolean): 
       renderer.setRenderTarget(before);
     },
     press() { xdash.press(); },
-    select(i) {
-      xdash.select(i);
-      menuSel = xdash.selected;
-      orbArt();
-    },
+    select(i) { xdash.select(i); },
     barAt(u, v) {
       if (!menuQuad.visible) return null;
       const i = xdash.bars().findIndex((b) => u >= b.x0 && u <= b.x1 && v >= b.y0 && v <= b.y1);
@@ -1056,7 +1042,6 @@ export function createDashboard(renderer: THREE.WebGLRenderer, still: boolean): 
       target.dispose();
       menuTarget.dispose();
       sharpTarget?.dispose();
-      orbCover?.dispose();
       xdash.scene.traverse((o) => {
         const m = o as THREE.Mesh;
         if (!m.isMesh) return;

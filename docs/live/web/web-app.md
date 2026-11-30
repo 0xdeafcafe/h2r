@@ -91,12 +91,12 @@ The dashboard has no header: the replica fills the window. Under
 its orb (`orb()`, `src/xdash/scene.ts`), and following it, are the server's
 name, its live games and players online, and the message of the day.
 
-When the room remembers a disc (`last`, `web/src/halo2/remember.ts`), the
-orb holds the game case's cover (`room/cover.webp`) while GAMES is
-selected, and is a button: a
-click asks the browser to read the disc again (`grant`), then goes out
-through the TV to the room (`intoTheGame`, `src/RoomDoor.tsx`), where the
-disc goes in as the camera leaves the TV.
+The orb is the retail X with nothing in its glass, and is no button. GAMES
+flies to the Games screen, the one place Halo 2 is played from: with a disc
+remembered (`last`, `web/src/halo2/remember.ts`), A on its disc tile asks
+the browser to read the disc again (`grant`), then goes out through the TV
+to the room (`intoTheGame`, `src/RoomDoor.tsx`), where the disc goes in as
+the camera leaves the TV.
 Server admins open **Live admin** (`/dash/admin`) from Settings for usage,
 dedicated hosts, the raw event log and the style sample.
 

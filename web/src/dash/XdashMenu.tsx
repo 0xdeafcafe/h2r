@@ -15,7 +15,7 @@
 // code level's CREATE ACCOUNT? (`confirm`) has a button over YES and NO.
 
 import * as THREE from "three";
-import { For, Show, createEffect, createSignal, on, onCleanup, onMount, type JSX } from "solid-js";
+import { For, createEffect, createSignal, on, onCleanup, onMount, type JSX } from "solid-js";
 import type { AccountsInput, AccountsModel, AccountsOutcome } from "../xdash/accounts";
 import { type Crop, DISC, type GamesInput, type GamesModel, type GamesOutcome } from "../xdash/games";
 import { createXdash, type Xdash } from "../xdash/scene";
@@ -75,10 +75,6 @@ export default function XdashMenu(props: {
   bind?: (api: XdashMenuApi) => void;
   /** Shown under the orb, following it. */
   children?: JSX.Element;
-  /** A game's picture to hold in the orb's glass (a URL), or none for the X. */
-  art?: string | null;
-  /** The orb as a button (a game to go straight into), or not one. */
-  orb?: { label: string; onPick: () => void } | null;
   /** The screen shown: the main menu, or a screen behind it. */
   screen?: "menu" | "games" | "accounts";
   /** What the Games screen shows. */
@@ -103,7 +99,6 @@ export default function XdashMenu(props: {
   const canvas = made?.canvas ?? document.createElement("canvas");
   canvas.className = "dx-xdash-canvas";
   canvas.setAttribute("aria-hidden", "true");
-  let orbHit: HTMLButtonElement | undefined;
   let below!: HTMLDivElement;
   let overlay!: HTMLDivElement;
   const hits: HTMLButtonElement[] = [];
@@ -290,14 +285,6 @@ export default function XdashMenu(props: {
       below.style.left = `${(mid - w / 2) * 100}%`;
       below.style.width = `${w * 100}%`;
       below.style.top = `${o.y1 * 100}%`;
-      if (orbHit) {
-        // The ball, a little inside the orb's whole box (its rings and claws reach past it).
-        const inset = 0.2, bw = o.x1 - o.x0, bh = o.y1 - o.y0;
-        orbHit.style.left = `${(o.x0 + bw * inset) * 100}%`;
-        orbHit.style.top = `${(o.y0 + bh * inset) * 100}%`;
-        orbHit.style.width = `${bw * (1 - 2 * inset) * 100}%`;
-        orbHit.style.height = `${bh * (1 - 2 * inset) * 100}%`;
-      }
       raf = requestAnimationFrame(frame);
     };
     raf = requestAnimationFrame(frame);
@@ -354,25 +341,6 @@ export default function XdashMenu(props: {
     wheelAt = t;
   };
   const onMenu = () => (props.screen ?? "menu") === "menu";
-  // The game's picture in the glass: loaded once per URL, shown as the
-  // replica's colours are, untouched (it writes display colours).
-  // A replica made ahead may come with the picture already in its glass (the
-  // room's TV showed it): kept until the page knows its own.
-  let shownArt: THREE.Texture | null = made?.art?.texture ?? null;
-  let madeArt = made?.art?.url ?? null;
-  createEffect(on(() => props.art, (url) => {
-    if (!url) { if (!madeArt) x?.orbArt(null); return; }
-    if (url === madeArt) { madeArt = null; return; }
-    madeArt = null;
-    new THREE.TextureLoader().load(url, (t) => {
-      if (props.art !== url || !x) { t.dispose(); return; }
-      shownArt?.dispose();
-      shownArt = t;
-      x.orbArt(t);
-    });
-  }));
-  onCleanup(() => shownArt?.dispose());
-
   // The Games screen's pictures (the disc's tile, saves' and maps' pictures):
   // each URL loaded once and kept, then handed to the screen by its key.
   const textures = new Map<string, Promise<THREE.Texture | null>>();
@@ -506,13 +474,6 @@ export default function XdashMenu(props: {
       </For>
       <div ref={overlay} class="dx-xdash-overlay" />
       <div ref={below} class="dx-xdash-below" style={{ display: onMenu() ? undefined : "none" }}>{props.children}</div>
-      <Show when={onMenu() && props.orb}>
-        {(o) => (
-          <button ref={(el) => { orbHit = el; }} class="dx-xdash-hit dx-xdash-orb" onClick={() => o().onPick()}>
-            <span class="dx-xdash-label">{o().label}</span>
-          </button>
-        )}
-      </Show>
     </div>
   );
 }

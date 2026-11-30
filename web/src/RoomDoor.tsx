@@ -33,7 +33,7 @@ addEventListener("popstate", () => {
 
 let playing = false;
 /** Go into the room through the TV and straight on into the remembered game
- * (the dashboard's orb, when a disc is remembered). */
+ * (the dashboard's Games screen, its disc tile with a disc remembered). */
 export function intoTheGame(navigate: (to: string) => void, path: string): void {
   playing = true;
   throughTheTv(navigate, path);

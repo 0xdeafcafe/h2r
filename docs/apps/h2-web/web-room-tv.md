@@ -33,7 +33,7 @@ no view button: from it the view is switched with the key or the pointer.
 
 | Launched from | Starts in |
 |---|---|
-| the TV (driving its dashboard, or the site's orb) or the console | full screen, gliding into the glass as before |
+| the TV (driving its dashboard, or the site's Games screen) or the console | full screen, gliding into the glass as before |
 | the game case: its click, or Continue in the list (`fromTheCase`) | the couch: the camera stays there while the disc is read and the intro plays |
 
 ### The picture on the tube

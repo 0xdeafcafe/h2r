@@ -45,8 +45,6 @@ export interface XdashScene {
   pods(): { key: "A" | "B"; box: Box }[];
   /** The pointer on a pod of the current screen (null for none). */
   hoverPod(key: "A" | "B" | null): void;
-  /** A game's picture in the orb's glass, or null for the X (kept across `setItems`). */
-  orbArt(picture: THREE.Texture | null): void;
   /** Fly the main menu in, as after boot. */
   attract(): void;
   /** The screen now current (the one shown, or being gone to). */
@@ -219,7 +217,6 @@ export function createXdashScene(words?: readonly string[]): XdashScene {
   const levelOf = (s: XdashScreen) => (s === "games" ? gamesScreen().level : s === "accounts" ? accountsScreen().level : s === "code" ? codeScreen().level : main);
   const nameOf = (l: Level): XdashScreen => (l === main ? "menu" : l === accounts?.level ? "accounts" : l === code?.level ? "code" : "games");
   let now = 0;
-  let art: THREE.Texture | null = null;
   const box = new THREE.Box3(), p = new THREE.Vector3();
   /** Where meshes land on the picture: their bounding boxes' corners, projected. */
   const boxOf = (meshes: THREE.Mesh[]): Box => {
@@ -271,7 +268,6 @@ export function createXdashScene(words?: readonly string[]): XdashScene {
         if (o.geometry instanceof THREE.PlaneGeometry) o.geometry.dispose();
       });
       menu = createMainMenu(2, next, keep);
-      if (art) menu.orbArt(-1e3, art);
       mainGroup.add(menu.group);
       fadeWithLevel(menu.group, main.alpha);
     },
@@ -303,7 +299,6 @@ export function createXdashScene(words?: readonly string[]): XdashScene {
       if (accounts) accounts.hover(levels.current === accounts.level ? key : null);
       if (code) code.hover(levels.current === code.level ? key : null);
     },
-    orbArt(picture) { art = picture; menu.orbArt(now, picture); },
     attract: () => menu.attract(now),
     tall: 1,
     layers,
@@ -383,7 +378,6 @@ export function createXdash(canvas: HTMLCanvasElement, words?: readonly string[]
     press: () => x.press(),
     pods: () => x.pods(),
     hoverPod: (k) => x.hoverPod(k),
-    orbArt: (p) => x.orbArt(p),
     attract: () => x.attract(),
     update: (s) => x.update(s),
     get tall() { return x.tall; },

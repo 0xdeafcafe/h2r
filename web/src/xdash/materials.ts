@@ -86,8 +86,6 @@ export interface Materials {
   flash(seconds: number): void;
   /** Hold EggGlow at HOVER while the pointer is on the pod. */
   hover(on: boolean): void;
-  /** A game's picture in the orb's glass, fading in from the clock (seconds); null fades it out. */
-  orbArt(picture: THREE.Texture | null, seconds: number): void;
 }
 
 /** How long EggGlow takes to fade out after a press (seconds). */
@@ -101,8 +99,6 @@ export function createMaterials(): Materials {
   const made = new Map<string, THREE.Material | null>();
   const pulsing: { m: THREE.ShaderMaterial; set: (level: number) => void }[] = [];
   let glow: THREE.ShaderMaterial | null = null;
-  let ball: THREE.ShaderMaterial | null = null;
-  let art: { picture: THREE.Texture | null; to: number; at: number } = { picture: null, to: 0, at: 0 };
   let flashed = -Infinity;
   let hovered = false;
   const make = (name: string): THREE.Material | null => {
@@ -113,7 +109,7 @@ export function createMaterials(): Materials {
       return m;
     }
     switch (name) {
-      case "MainMenuOrb": return (ball = ballMaterial());
+      case "MainMenuOrb": return ballMaterial();
       case "TextBacking": return plain(BACKING_FRAG, { colour: { value: new THREE.Vector4(0, 0, 0, 1) } });
       case "GameHilite": return gameHilite();
       // Clear at rest; lit by a press, then fading out (flash).
@@ -137,21 +133,6 @@ export function createMaterials(): Materials {
       pulseHilites(seconds);
       for (const p of pulsing) p.set(level);
       if (glow) glow.uniforms.fade!.value = Math.max(hovered ? HOVER : 0, 1 - (seconds - flashed) / FLASH);
-      if (ball) {
-        // The picture fades into the glass over half a second.
-        const step = art.at ? Math.min(1, (seconds - art.at) / 0.5) : 1;
-        const u = ball.uniforms;
-        u.art!.value = art.picture ? (art.to ? step : 1 - step) : 0;
-        if (art.picture) {
-          u.picture!.value = art.picture;
-          const img = art.picture.image as { width?: number; height?: number } | undefined;
-          u.shape!.value = img?.width && img.height ? img.width / img.height : 1;
-        }
-      }
-    },
-    orbArt(picture, seconds) {
-      if (picture) art = { picture, to: 1, at: seconds };
-      else if (art.picture) art = { ...art, to: 0, at: seconds };
     },
     flash(seconds) { flashed = seconds; },
     hover(on) { hovered = on; },

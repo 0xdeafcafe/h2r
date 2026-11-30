@@ -61,7 +61,7 @@ through the glass ([web-room-tv.md](../../apps/h2-web/web-room-tv.md),
 second, which would freeze the picture at the handover, so the room makes
 the site's replica ahead (`web/src/dash/xdashReady.ts`): `prepareXdash`, in
 idle time once the room is ready, on a canvas of its own not yet in the
-page, with the remembered disc's cover already in its orb, then `warm()`.
+page, then `warm()`.
 `XdashMenu.tsx` takes it (`takeXdash`) in place of making one, puts its
 canvas in the page and draws the first frame at once, not on the next
 animation frame, since the view transition holds animation frames until
@@ -82,9 +82,6 @@ the room goes (`releaseXdash`).
 - `bars()` and `orb()`: where the items' bars and the orb land on the
   picture, as boxes from 0 to 1, for the page to lay its own pieces over;
 - `press()`: the A button;
-- `orbArt(picture)`: a game's picture held in the orb's glass in the X's
-  place, seen through the green and fading in over half a second; null
-  fades it back to the X;
 - `attract()`: the fly-in;
 - `goTo(screen, row?)` and `onArrive`: the move between the main menu,
   the Games screen and the account List (`row` the List row the highlight
@@ -113,7 +110,6 @@ The dev page `web/xdash.html` (not built) takes:
 - `?ref=<file in public/_ref/>&split=` to lay a capture over the left part
   of the frame;
 - `?attract=1` to fly the menu in;
-- `?art=<url>` to hold a picture in the orb;
 - `?overlay=wait` to show the wait cursor's layer, and W to show or hide
   it;
 - `?overlay=keyboard` to show the keyboard over its hidden input: by
