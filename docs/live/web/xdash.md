@@ -68,7 +68,13 @@ animation frame, since the view transition holds animation frames until
 it is drawn (`dashShown`). Coming from the TV (`fromTv`), the menu starts
 as the TV left it, turned to the item with no attract; for GAMES it flies
 on to the Games screen `FLY_AFTER` (0.35) seconds after the picture has
-taken over. A replica the room made and nobody takes is let go 5 s after
+taken over, and any other item but escape the page opens as its own A
+does, `OPEN_AFTER` (0.35) seconds after (`takeOpening`, `Dashboard.tsx`).
+
+The TV's replica has the site's words as well as its own (`setItems`'s
+`others`, `blendWords`), so the escape item's PLAY MORE crossfades into
+the site's LIFE'S SHORT on the way into the glass
+([web-room-tv.md](../../apps/h2-web/web-room-tv.md), "The aspect's morph"). A replica the room made and nobody takes is let go 5 s after
 the room goes (`releaseXdash`).
 
 ## Interfaces

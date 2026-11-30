@@ -149,24 +149,34 @@ export interface MainMenu {
   hover(on: boolean): void;
   /** Fly the menu in, as it does after boot. */
   attract(now: number): void;
+  /** How far each item's other word (`createMainMenu`'s `others`) has
+   * crossfaded in over its own: 0 its own, 1 the other. */
+  blend(k: number): void;
   advance(now: number): void;
 }
 
 /** The menu: its words top to bottom (four or five, in a layout of the
- * retail script's), the first renderOrder to use, and the item selected at
- * the start. */
-export function createMainMenu(firstOrder: number, words: readonly string[] = RETAIL_WORDS, initial = 1): MainMenu {
+ * retail script's), the first renderOrder to use, the item selected at
+ * the start, and for each item another word it can crossfade to (`blend`),
+ * where it has one: the room's TV words the escape item PLAY MORE and the
+ * site LIFE'S SHORT (web/src/dash/menu.ts, `menuWords`). */
+export function createMainMenu(firstOrder: number, words: readonly string[] = RETAIL_WORDS, initial = 1, others: readonly string[] = []): MainMenu {
   const count = words.length === 5 ? 5 : 4;
   if (words.length !== count) throw new Error(`the main menu takes 4 or 5 items, not ${words.length}`);
   const layout = LAYOUTS[count].map((l, i) => ({ ...l, ...SLOTS[l.slot]!, word: words[i]! }));
   const used = new Set(layout.map((l) => l.slot));
   const hidden = new Set([...HIDDEN, ...SLOTS.filter((_, i) => !used.has(i)).map((s) => s.pin)]);
   const wordOf = new Map(layout.map((l) => [l.text as string, l.word]));
+  const otherOf = new Map(layout.flatMap((l, i) => (others[i] && others[i] !== l.word ? [[l.text as string, others[i]!] as const] : [])));
   const materials = createMaterials();
   const named = new Map<string, THREE.Object3D>();
   const xforms = new Map<string, Xform>();
   const panels = new Map<string, THREE.Mesh[]>();
   const texts = new Map<string, THREE.Mesh[]>();
+  /** The other words' meshes, by the same keys as `texts`. */
+  const otherTexts = new Map<string, THREE.Mesh[]>();
+  /** How far the other words are in (`blend`). */
+  let blended = 0;
   const at = new Map<string, V3>(layout.map((l) => [l.pin as string, l.at]));
   let order = firstOrder;
 
@@ -204,6 +214,14 @@ export function createMainMenu(firstOrder: number, words: readonly string[] = RE
         mesh.renderOrder = order++;
         if (k.matDef) keep(texts, k.matDef, mesh);
         o.add(mesh);
+        // The item's other word, in the same place, faded out until `blend`.
+        const other = k.matDef ? otherOf.get(k.matDef) : undefined;
+        const otherMesh = other ? textMesh(font.toLowerCase() === "body" ? "body" : "heading", other, k.mat, "begin") : null;
+        if (otherMesh && k.matDef) {
+          otherMesh.renderOrder = order++;
+          keep(otherTexts, k.matDef, otherMesh);
+          o.add(otherMesh);
+        }
       } else if (isShape(k)) {
         const geo = partGeometry(k.geo);
         const mat = materials.get(g.name === "Main_memory_pod03" ? "PodHarness" : k.mat);
@@ -232,6 +250,18 @@ export function createMainMenu(firstOrder: number, words: readonly string[] = RE
   let attracting: number | null = null;
   const x = (name: string) => xforms.get(name);
 
+  /** Each word's type colour, lit or not, its alpha shared with its other word by `blended`. */
+  const paint = () => {
+    layout.forEach((it, i) => {
+      const [r, g, b, a] = TYPE_COLOURS[i === selected ? "HilightedType" : "NavType"]!.map((v) => v / 255) as [number, number, number, number];
+      const has = otherTexts.has(it.text);
+      const set = (list: THREE.Mesh[] | undefined, share: number) => {
+        for (const m of list ?? []) ((m.material as THREE.ShaderMaterial).uniforms.colour!.value as THREE.Vector4).set(r, g, b, a * share);
+      };
+      set(texts.get(it.text), has ? 1 - blended : 1);
+      set(otherTexts.get(it.text), blended);
+    });
+  };
   // The script's Update4ButtonMainMenu and Update5ButtonMainMenu.
   const update = (now: number) => {
     const item = layout[selected]!;
@@ -241,11 +271,8 @@ export function createMainMenu(firstOrder: number, words: readonly string[] = RE
       if (glow) glow.visible = on;
       const panel = materials.get(on ? "GameHilite" : "FlatSurfaces2sided");
       for (const m of panels.get(it.panel) ?? []) if (panel) m.material = panel;
-      const rgba = TYPE_COLOURS[on ? "HilightedType" : "NavType"]!;
-      for (const m of texts.get(it.text) ?? []) {
-        ((m.material as THREE.ShaderMaterial).uniforms.colour!.value as THREE.Vector4).set(...rgba.map((v) => v / 255) as [number, number, number, number]);
-      }
     });
+    paint();
     x("Rotating_Large_X")?.setRotation(now, [0, 0, 1, item.turn]);
     x("theMenuItems")?.setRotation(now, [0, 0, 1, item.turn]);
     for (const it of layout) x(it.group)?.setRotation(now, [0, 1, 0, item.turn]);
@@ -286,6 +313,12 @@ export function createMainMenu(firstOrder: number, words: readonly string[] = RE
       return out;
     },
     hover: (on) => materials.hover(on),
+    blend(k) {
+      const next = Math.min(1, Math.max(0, k));
+      if (next === blended) return;
+      blended = next;
+      paint();
+    },
     attract(now) {
       const select = named.get("select");
       if (select) select.visible = false;

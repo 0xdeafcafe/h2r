@@ -5,7 +5,7 @@
 
 import { describe, expect, test } from "bun:test";
 import * as THREE from "three";
-import { tvLens } from "../../src/halo2/dashboard";
+import { WORDS_SWAP, tvLens } from "../../src/halo2/dashboard";
 import { glide } from "../../src/halo2/roomState";
 import { VIEW_KEYS, playStation, portReports, viewButton, type PadLike } from "../../src/halo2/pageInput";
 import { ASPECT, ASPECT_WIDE, MAIN_MENU, WIDE_FROM, createXdashScene, type Box } from "../../src/xdash/scene";
@@ -136,4 +136,46 @@ describe("the aspect's morph", () => {
       if (Math.abs(window - GLASS) > 0.01) expect(before).toBeGreaterThan(10);
     });
   }
+});
+
+describe("the escape item's words through the glass", () => {
+  const room = ["SIGN IN", "CREATE ACCOUNT", "GAMES", "PLAY MORE"], site = ["SIGN IN", "CREATE ACCOUNT", "GAMES", "LIFE'S SHORT"];
+  /** Each text mesh's alpha in the menu, highest first. */
+  const alphas = (x: ReturnType<typeof createXdashScene>) => {
+    const out: number[] = [];
+    x.scene.traverse((o) => {
+      const c = ((o as THREE.Mesh).material as THREE.ShaderMaterial | undefined)?.uniforms?.colour?.value;
+      if (c instanceof THREE.Vector4) out.push(c.w);
+    });
+    return out;
+  };
+  const blendAt = (s: number) => THREE.MathUtils.smoothstep(s, WORDS_SWAP[0], WORDS_SWAP[1]);
+
+  test("the TV's word on the set and the site's at either handover", () => {
+    expect(blendAt(0)).toBe(0);
+    for (const [W, H] of [[1280, 720], [1440, 1080], [900, 1200]] as const) {
+      const window = W / H, { cover } = distances(window);
+      expect(blendAt(share(window, glideTo(window, cover * PAST, 3)))).toBe(1);
+      expect(blendAt(share(window, cover))).toBe(1);
+    }
+  });
+
+  test("the two words crossfade, one mesh more than the menu's own", () => {
+    const own = createXdashScene();
+    own.setItems(site);
+    const x = createXdashScene();
+    x.setItems(room, site);
+    const base = alphas(own).filter((a) => a > 0).length;
+    expect(alphas(x).length).toBe(alphas(own).length + 1);
+    expect(alphas(x).filter((a) => a > 0).length).toBe(base);
+    x.blendWords(1);
+    expect(alphas(x).filter((a) => a > 0).length).toBe(base);
+    x.blendWords(0.5);
+    expect(alphas(x).filter((a) => a > 0).length).toBe(base + 1);
+    // Rebuilt (signing in, say), the menu keeps how far the words have gone.
+    x.blendWords(1);
+    x.setItems(room, site);
+    const lit = alphas(x).filter((a) => a > 0).length;
+    expect(lit).toBe(base);
+  });
 });

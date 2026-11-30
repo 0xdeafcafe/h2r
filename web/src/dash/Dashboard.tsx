@@ -76,7 +76,7 @@ import type { AccountRow } from "../xdash/accounts";
 import { emblemArt, packEmblem } from "../lib/art";
 import { emblemPath } from "../lib/emblem";
 import { appearanceOf } from "../state/appearance";
-import { dashShown, intoTheGame, takeFromRoom, throughTheTv } from "../RoomDoor";
+import { dashShown, intoTheGame, takeFromRoom, takeOpening, throughTheTv } from "../RoomDoor";
 import { canRemember, grant, last, pickIso, type Remembered } from "../halo2/remember";
 import { siteUrl } from "../halo2/siteBlobs";
 import { dashboardPlayerHref, LIVE_ADMIN, ROOMS, STATS_ROOT, STUDIO_PAGE, statsPath } from "../routes";
@@ -157,6 +157,11 @@ function safeDecode(s: string): string {
   try { return decodeURIComponent(s); } catch { return s; }
 }
 
+/** Seconds after the dashboard takes over from the room's TV before it
+ * opens the item picked there: the view transition's crossfade is over
+ * (as XdashMenu's FLY_AFTER for the Games screen). By eye. */
+const OPEN_AFTER = 0.35;
+
 export default function Dashboard() {
   const params = useParams<{ section?: string; tag?: string }>();
   const navigate = useNavigate();
@@ -217,6 +222,17 @@ export default function Dashboard() {
   // A screen of the page's own (not the replica's, which says when it has
   // drawn): the transition out of the room may show it once it is in place.
   onMount(() => { if (fromTv && screen() !== "menu" && screen() !== "games" && screen() !== "accounts") dashShown(); });
+  // An item picked on the room's TV: the menu shows first, as the TV had
+  // it, and once the room's picture has crossfaded into this one the site
+  // opens the item as its own A does (RoomDoor.tsx, `takeOpening`).
+  const opening = fromTv ? takeOpening() : null;
+  let openTimer: ReturnType<typeof setTimeout> | undefined;
+  onMount(() => {
+    const id = items().find((i) => i === opening);
+    if (!id || screen() !== "menu") return;
+    openTimer = setTimeout(() => { if (screen() === "menu" && !leaving()) openItem(id); }, OPEN_AFTER * 1000);
+  });
+  onCleanup(() => clearTimeout(openTimer));
   if (!booted) { booted = true; if (!kept) setMenuId(menuId()); }
   // The room's TV may have moved the menu since this module loaded (its
   // keys keep the place too, and PLAY MORE comes in on escape): take it up.
@@ -696,8 +712,8 @@ export default function Dashboard() {
     (document.activeElement as HTMLElement | null)?.blur();
     const s = section();
     // Back on the main menu: out of the TV, the camera pulling back to the
-    // couch, as the menu's escape item does.
-    if (screen() === "menu") { throughTheTv(navigate, ROOMS[0]); return; }
+    // TV in the room, as the menu's escape item does.
+    if (screen() === "menu") { throughTheTv(navigate, ROOMS[0], true); return; }
     if (screen() === "games") { gamesAct("back"); return; }
     if (screen() === "accounts") { accountsAct("back"); return; }
     if (screen() === "recovery" && recovery.confirming()) recovery.cancelReset();
@@ -720,17 +736,8 @@ export default function Dashboard() {
       case "games": gamesAct("select"); break;
       case "accounts": accountsAct("select"); break;
       case "menu": {
-        const id = items()[menu()]!;
         xdash?.press();
-        // Escape: out of the TV, the camera pulling back to the couch.
-        if (id === "escape") throughTheTv(navigate, ROOMS[0]);
-        // Games and the sign-in List are the replica's own levels behind the
-        // menu: the canvas stays and the camera flies there (XdashMenu), so
-        // no page transition.
-        else if (id === "games") navigate("/dash/games");
-        else if (id === "signin") navigate("/dash/signin");
-        else if (id === "signup" && !identity.me()) createFromHome();
-        else go(`/dash/${id}`, "deeper");
+        openItem(items()[menu()]!);
     if (codeOpen()) { codeAct("select"); return; }
         break;
       }
@@ -749,6 +756,19 @@ export default function Dashboard() {
     }
   }
 
+  /** A main menu item opened, as A on it does. */
+  function openItem(id: MenuId) {
+    // Escape: out of the TV, the camera pulling back to the TV in the room.
+    if (id === "escape") throughTheTv(navigate, ROOMS[0], true);
+    // Games and the sign-in List are the replica's own levels behind the
+    // menu: the canvas stays and the camera flies there (XdashMenu), so
+    // no page transition.
+    else if (id === "games") navigate("/dash/games");
+    else if (id === "signin") navigate("/dash/signin");
+    else if (id === "signup" && !identity.me()) createFromHome();
+    else go(`/dash/${id}`, "deeper");
+  }
+
   /** One step of input, from the keyboard or a gamepad. Says whether it meant anything here. */
   function act(a: Action): boolean {
     if (leaving()) return false;
@@ -762,6 +782,8 @@ export default function Dashboard() {
         if (a === "down") setMenu(Math.min(n - 1, menu() + 1));
         else if (a === "up") setMenu(Math.max(0, menu() - 1));
         else if (a === "select" || a === "right") select();
+        // B: out of the TV, back to the room (`back`).
+        else if (a === "back") back();
         else return false;
         return true;
       case "list":

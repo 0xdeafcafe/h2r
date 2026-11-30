@@ -87,6 +87,14 @@ bow flat over the last of the glide and, by the same distance (the glide's
 eye from the glass), sets the lens's share (`Dashboard.lens`, `tvLens`).
 The picture is redrawn every frame of the stretch, whatever the tier.
 
+The TV words the escape item PLAY MORE and the site LIFE'S SHORT
+(`menuWords`). The TV's replica holds both words (`setItems`'s `others`),
+and over the lens's share from 0.1 to 0.6 (`WORDS_SWAP`, `dashboard.ts`;
+by eye) the TV's word crossfades into the site's (`blendWords`, the
+menu's `blend`). That is while the camera moves and the whole menu
+reshapes, and it is done before the glass covers the window, so the last
+room frame going in and the first coming out carry the site's word.
+
 Into the glass (`pickOnTv`; `arrive` and `toFull` for the game), the page
 hands over when the glass covers the window (`whenCovered`, at most
 `TV_GLIDE` or `ARRIVE.into` seconds). The glide aims at `INTO.past` (0.97)
@@ -109,10 +117,17 @@ waits for the share to reach 1 (`Room.whenInside`, at most 0.6 s), then
 transition until the site's first frame (`dashShown`), and crossfades two
 pictures that are the same.
 
-An item that is not the main menu goes to
-`/dash/<item>`, where the menu starts on that item and, for GAMES, flies
-on to the Games screen from there ([xdash.md](../../live/web/xdash.md),
-"Into and out of the TV"). A click on a bar on the TV while it is driven
+Every item goes in to the site's main menu, turned to that item. GAMES
+goes to `/dash/games`, where the replica flies on to the Games screen; any
+other item but PLAY MORE is handed over (`outOfTheRoom`'s `open`,
+`takeOpening`) and the site opens it from its main menu as its own A
+does, once the room's picture has crossfaded into its own
+([xdash.md](../../live/web/xdash.md), "Into and out of the TV"). Back
+there returns to the main menu, and B on the main menu (or PLAY MORE, or
+the browser's Back) goes out through the glass and stops on the TV,
+driven, as it was gone into (`takeAtTv`, `Home.tsx`).
+
+A click on a bar on the TV while it is driven
 picks that item (`barUnder`, through the glass's bow, `bowedAt`); the
 pointer shows over a bar. With reduced motion, or without view
 transitions, the page navigates straight.
@@ -128,6 +143,8 @@ in [notes/2026-11-30-tv-handover.md](notes/2026-11-30-tv-handover.md).
   frame cost with it, and the switch both ways (tried with a stand-in
   worker only).
 - The handovers' offsets: computed from the geometry. Into the glass, GAMES
-  was checked frame by frame in Chrome (the last room frame and the site's
-  first match but for the escape item's word, which the site words
-  differently); the other items and reduced motion were not.
+  was checked frame by frame in Chrome; SIGN IN, FRIENDS and PLAY MORE, and
+  B out to the TV, were checked in Chrome by stills, not frame by frame.
+  Reduced motion was not.
+- The words' crossfade mid-way: the stills caught the ends (PLAY MORE on
+  the set, LIFE'S SHORT inside the glass), not a frame with both.

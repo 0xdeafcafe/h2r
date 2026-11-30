@@ -13,7 +13,7 @@ import { ownedPads } from "../lib/pads";
 import { useNavigate } from "@solidjs/router";
 import { For, Show, createEffect, createSignal, getOwner, on, onCleanup, onMount, runWithOwner, type Accessor } from "solid-js";
 import { STUDIO_PAGE, roomPath, type RoomAt, type RoomRoot } from "../routes";
-import { outOfTheRoom, roomShown, takePlay, takeThroughTv } from "../RoomDoor";
+import { outOfTheRoom, roomShown, takeAtTv, takePlay, takeThroughTv } from "../RoomDoor";
 import { keepMenu, keptMenu, menuFor, menuWords } from "../dash/menu";
 import { prepareXdash, releaseXdash } from "../dash/xdashReady";
 import { identity } from "../state/identity";
@@ -70,6 +70,8 @@ export function Home(props: { where: Accessor<Where> }) {
   let pushed = false;
   /** Come in from the dashboard: the camera starts inside the TV (RoomDoor.tsx). */
   const fromTv = takeThroughTv();
+  /** Back out of the dashboard: the camera stops on the TV, which is driven, as when it went in. */
+  const atTv = takeAtTv();
   /** The dashboard's Games screen sent the visitor here to play the remembered disc. */
   const toPlay = takePlay();
   let canvas!: HTMLCanvasElement;
@@ -82,7 +84,7 @@ export function Home(props: { where: Accessor<Where> }) {
   const [quiet, setQuiet] = createSignal(false);
   const [lampOn, setLampOn] = createSignal(true);
   // The page opens idle: the room comes on by itself, and the first key or click wakes the menu.
-  const [idle, setIdle] = createSignal(!DEMO || DEMO === "title");
+  const [idle, setIdle] = createSignal((!DEMO || DEMO === "title") && !atTv);
   const [opened, setOpened] = createSignal<Opened | null>(null);
   const [report, setReport] = createSignal(false);
   const [loading, setLoading] = createSignal(false);
@@ -168,9 +170,11 @@ export function Home(props: { where: Accessor<Where> }) {
         // The TV shows the site's main menu as the site has it: its items, and the one left selected.
         runWithOwner(owner, () => createEffect(() => {
           const signedIn = !!identity.me();
-          started.menu(menuWords(signedIn, true), Math.max(0, menuFor(signedIn).indexOf(keptMenu() ?? menuFor(signedIn)[0]!)));
+          started.menu(menuWords(signedIn, true), Math.max(0, menuFor(signedIn).indexOf(keptMenu() ?? menuFor(signedIn)[0]!)), menuWords(signedIn));
         }));
         setRoom(started);
+        // Back out of the dashboard: the camera pulls out of the glass to the TV, driven, as it was gone into.
+        if (atTv) drive(true);
         if (import.meta.env.DEV) (window as unknown as { h2rRoom?: Room }).h2rRoom = started;
       })
       .catch(() => setRoomErr(true));
@@ -182,14 +186,20 @@ export function Home(props: { where: Accessor<Where> }) {
     let lastTouch = performance.now();
     const touch = () => { lastTouch = performance.now(); if (idle()) setIdle(false); };
     const sitBack = () => { if (!idle() && !driving() && inRoom(phase()) && performance.now() - leftTv > 500) setIdle(true); };
+    // Escape sits back only when this page saw it go down: the Escape (or
+    // B) that left the dashboard comes up here, and must not.
+    const down = new Set<string>();
+    const keyDown = (e: KeyboardEvent) => { down.add(e.code); };
     const keyTouch = (e: KeyboardEvent) => {
       setDevice("keys");
+      const seen = down.delete(e.code);
       if (e.key !== "Escape") touch();
-      else if (!introHolds(intro()) && !(e.target instanceof HTMLInputElement)) sitBack();
+      else if (seen && !introHolds(intro()) && !(e.target instanceof HTMLInputElement)) sitBack();
     };
     const pointerTouch = (e: PointerEvent) => { touch(); setDevice(deviceOf(e)); };
     const pointerMove = (e: PointerEvent) => { lastTouch = performance.now(); setDevice(deviceOf(e)); };
     const wheel = (e: WheelEvent) => { if (e.deltaY > 0) sitBack(); else if (e.deltaY < 0) touch(); };
+    addEventListener("keydown", keyDown);
     addEventListener("keyup", keyTouch);
     addEventListener("pointermove", pointerMove);
     addEventListener("pointerdown", pointerTouch);
@@ -268,6 +278,7 @@ export function Home(props: { where: Accessor<Where> }) {
       removeEventListener("keydown", introKey);
       main.removeEventListener("pointerdown", introPoint);
       cancelAnimationFrame(padRaf);
+      removeEventListener("keydown", keyDown);
       removeEventListener("keyup", keyTouch);
       removeEventListener("pointermove", pointerMove);
       removeEventListener("wheel", wheel);
@@ -573,14 +584,17 @@ export function Home(props: { where: Accessor<Where> }) {
     r.into("tv");
     // The room's sound fades as the camera goes in; the site's takes over.
     r.sound.hush(true);
-    // PLAY MORE (escape, from the couch) goes in to the site's main menu; the
-    // rest to their screens. The site takes over as the glass covers the
-    // window, when the picture there is the site's own (room.ts, `flatten`
-    // and the flat pass), and a view transition holds it until the site has
-    // drawn the same (RoomDoor.tsx, `outOfTheRoom`). GAMES goes in to the
-    // main menu and the site's camera flies on from there to the Games screen.
+    // Every item goes in to the site's main menu, as the TV shows it. The
+    // site takes over as the glass covers the window, when the picture there
+    // is the site's own (room.ts, `flatten` and the flat pass), and a view
+    // transition holds it until the site has drawn the same (RoomDoor.tsx,
+    // `outOfTheRoom`). From there the site goes on to the item as its own A
+    // would: GAMES (`/dash/games`) flies on to the Games screen; the rest
+    // the site opens itself (`takeOpening`). PLAY MORE (escape) stays on the menu.
     whenCovered("tv", TV_GLIDE, () => !gone, () => r.whenInside(() => {
-      if (!gone) outOfTheRoom(navigate, id === "escape" ? "/" : `/dash/${id}`);
+      if (gone) return;
+      if (id === "games") outOfTheRoom(navigate, "/dash/games");
+      else outOfTheRoom(navigate, "/", id === "escape" ? null : id);
     }));
   }
   const nav = listNav({

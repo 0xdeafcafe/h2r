@@ -107,6 +107,14 @@ export function tvLens(share: number, window: number, glass: number): { fov: num
   return { fov: THREE.MathUtils.radToDeg(2 * Math.atan(v)), aspect: h / v };
 }
 
+/** The stretch of the lens's morph (`lens`'s share) over which the TV's
+ * words crossfade into the site's (PLAY MORE into LIFE'S SHORT, `menuWords`):
+ * while the camera is still moving and the whole menu is reshaping, and done
+ * before the glass covers the window, so the picture handed over (and the
+ * first one back out) is the site's word for word. By eye: the crossfade
+ * hidden in the morph. */
+export const WORDS_SWAP = [0.1, 0.6] as const;
+
 export interface Dashboard {
   /** The picture, 640 x 480. */
   readonly texture: THREE.Texture;
@@ -115,8 +123,10 @@ export interface Dashboard {
   set(state: RoomState): void;
   /** Draw a frame. `seconds` is the room's clock. */
   update(seconds: number, dt: number): void;
-  /** The main menu's words, top to bottom, and the item selected (the site's, `menuWords` and `keptMenu`). */
-  menu(words: readonly string[], selected: number): void;
+  /** The main menu's words, top to bottom, and the item selected (the site's,
+   * `menuWords` and `keptMenu`), and the site's own words, which the TV's
+   * crossfade into as the lens morphs to the site's (`WORDS_SWAP`, `lens`). */
+  menu(words: readonly string[], selected: number, site?: readonly string[]): void;
   /** Up (-1) or down (+1) the main menu, stopping at the ends; the item now selected. */
   menuMove(by: -1 | 1): number;
   /** The main menu's lens as the camera goes into the glass (`tvLens`):
@@ -454,6 +464,7 @@ export function createDashboard(renderer: THREE.WebGLRenderer, still: boolean): 
   // its own, and a quad lays it on the picture under the shade.
   const xdash = createXdashScene();
   let menuWords: string[] = [];
+  let siteWords: string[] = [];
   /** The lens's share and shapes (Dashboard `lens`). */
   let lensAt = { share: 0, window: 4 / 3, glass: 4 / 3 };
   const menuTarget = new THREE.WebGLRenderTarget(SCREEN_W, SCREEN_H, { samples: 4, depthBuffer: false });
@@ -915,8 +926,13 @@ export function createDashboard(renderer: THREE.WebGLRenderer, still: boolean): 
       xdash.move(by);
       return xdash.selected;
     },
-    menu(next, selected) {
-      if (next.join("\n") !== menuWords.join("\n")) { menuWords = [...next]; xdash.setItems(next); }
+    menu(next, selected, site) {
+      const others = site ?? [];
+      if (next.join("\n") !== menuWords.join("\n") || others.join("\n") !== siteWords.join("\n")) {
+        menuWords = [...next];
+        siteWords = [...others];
+        xdash.setItems(next, others);
+      }
       xdash.select(selected);
     },
     set(state) {
@@ -1024,6 +1040,7 @@ export function createDashboard(renderer: THREE.WebGLRenderer, still: boolean): 
     },
     lens(share, window, glass) {
       lensAt = { share: Math.min(1, Math.max(0, share)), window, glass };
+      xdash.blendWords(THREE.MathUtils.smoothstep(lensAt.share, WORDS_SWAP[0], WORDS_SWAP[1]));
     },
     picture() {
       const bytes = new Uint8Array(SCREEN_W * SCREEN_H * 4);

@@ -84,9 +84,8 @@ the disc's title and the progress.
 
 `actFor` holds that table. Using the dashboard (`drive` in `Home.tsx`,
 `Room.drive`) takes the camera to the TV's close-up; up and down move the
-TV's menu (`Room.menuMove`), A or Enter glides into the glass and opens the
-item on the site (`/dash/<item>`; PLAY MORE, the TV's escape, glides in to
-the site's main menu), Escape or B gives the room back. `room.ts` raycasts the pointer against the
+TV's menu (`Room.menuMove`), A or Enter glides into the glass to the site's
+main menu, which opens the item as its own A does, Escape or B gives the room back. `room.ts` raycasts the pointer against the
 console's parts, the case, the screen and the room's click targets, and
 reports `act`; `Home.tsx` runs the same functions its buttons run ("Open your
 Halo 2 ISO", "Continue with ...", "Open the editor"). The lamp and both links
@@ -414,8 +413,9 @@ plain move.
 The room starts inside the TV when `takeThroughTv` says so (`Home.tsx`,
 `startRoom`'s `from`): `outOfTheTv` in `room.ts` puts the camera at the
 TV's close-up with the set already on and the boot animation passed, holds
-it `OUT.hold` seconds, then glides out to the room's rest over `OUT.glide`,
-keeping the focus on the glass. The page's still and its fade are off for
+it `OUT.hold` seconds, then glides out over `OUT.glide`, keeping the focus
+on the glass: to the TV, driven, when the dashboard was left back the way
+it was come into (`takeAtTv`), else to the room's rest. The page's still and its fade are off for
 that load (`.land-tv`, `styles.css`), so the first frame is the room's
 own. The tube's reflection fades with the eye's distance from the glass
 (`crt.ts`), so the close-up shows the picture alone, and the menu on it is

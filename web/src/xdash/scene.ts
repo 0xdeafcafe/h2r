@@ -26,8 +26,12 @@ export interface XdashScene {
   readonly scene: THREE.Scene;
   /** Run the scene to the clock (seconds): sway, pulses, moves, drift. */
   update(seconds: number): void;
-  /** The main menu's words, top to bottom (4 or 5); rebuilds the menu. */
-  setItems(words: readonly string[]): void;
+  /** The main menu's words, top to bottom (4 or 5), and for each item the
+   * word it can crossfade to (`blendWords`), if any; rebuilds the menu. */
+  setItems(words: readonly string[], others?: readonly string[]): void;
+  /** How far the main menu's other words (`setItems`) have crossfaded in
+   * over its own, 0 to 1. */
+  blendWords(k: number): void;
   /** The selected item, 0 at the top. */
   readonly selected: number;
   /** Up (-1) or down (+1) the main menu; false when it can't move. */
@@ -162,6 +166,8 @@ export function createXdashScene(words?: readonly string[]): XdashScene {
   const wall = createWall();
   mainGroup.add(wall.group);
   let menu = createMainMenu(2, words);
+  /** The main menu's other words' share (`blendWords`), kept across `setItems`. */
+  let blend = 0;
   mainGroup.add(menu.group);
   fadeWithLevel(mainGroup, main.alpha);
   const levels = createLevels(camera, main);
@@ -255,8 +261,9 @@ export function createXdashScene(words?: readonly string[]): XdashScene {
       camera.updateMatrixWorld();
       return boxOf(meshes);
     },
-    setItems(next) {
+    setItems(next, others) {
       const keep = Math.min(menu.selected, next.length - 1);
+      const blended = blend;
       mainGroup.remove(menu.group);
       // The menu's own materials and its words' quads and textures; the
       // parts' geometry is shared and cached (parts.ts).
@@ -267,10 +274,12 @@ export function createXdashScene(words?: readonly string[]): XdashScene {
         m.dispose();
         if (o.geometry instanceof THREE.PlaneGeometry) o.geometry.dispose();
       });
-      menu = createMainMenu(2, next, keep);
+      menu = createMainMenu(2, next, keep, others);
+      menu.blend(blended);
       mainGroup.add(menu.group);
       fadeWithLevel(menu.group, main.alpha);
     },
+    blendWords(k) { blend = k; menu.blend(k); },
     move: (by) => (levels.moving || owned() || levels.current !== main ? false : menu.move(now, by)),
     select: (i) => { if (!owned()) menu.select(now, i); },
     bars() {
@@ -370,7 +379,8 @@ export function createXdash(canvas: HTMLCanvasElement, words?: readonly string[]
     accounts: () => x.accounts(),
     code: () => x.code(),
     boxOf: (m) => x.boxOf(m),
-    setItems: (w) => x.setItems(w),
+    setItems: (w, o) => x.setItems(w, o),
+    blendWords: (k) => x.blendWords(k),
     move: (by) => x.move(by),
     select: (i) => x.select(i),
     bars: () => x.bars(),
