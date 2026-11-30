@@ -2,6 +2,55 @@
 
 Evidence for [retire-d3d-r2.md](../../../graphics/retire-d3d-r2.md), "R2's materials", and [native-particles.md](../objects/native-particles.md), "Orientations" and "Templates". Nothing here states what the code does today; the design pages do. Entries are newest first.
 
+## 2026-12-01: the alpha-test and alpha-blend-tint passes, held inputs, and an exact census
+
+Read at `4c3203df93`. Passes from the tag repository's `stem` and `spas`
+files (decoded by hand from the H2TG nodes, `defs/stem.txt`,
+`defs/spas.txt`); the pixel programs' combiners from their
+`D3DPIXELSHADERDEF` bytes.
+
+| Pass (implementation 0) | Render states | Final combiner |
+|---|---|---|
+| `particle_alphatest` | `COLORWRITEENABLE` RGB, `ALPHABLENDENABLE` 0, `ZWRITEENABLE` 1, `ALPHATESTENABLE` 1, `ALPHAFUNC` greater, `SAMPLEALPHA` (`0x9e`) `0x110`, `CULLMODE` none; restores `ALPHATESTENABLE` 0, `SAMPLEALPHA` 0 | `r0 r0.a`, alpha `r0.a`: the glass pass's program byte for byte |
+| `effect_shader_alphablend_tint` | `effect_shader_alphablend`'s: `SRCALPHA`, `INVSRCALPHA`, `ALPHATESTENABLE` 1, `ALPHAREF` 1, greater | stages 0 to 3 as `effect_shader_additive_tint`; final `D` = `r0`, alpha `t0.a` (that is `t.a v.a`); its template binds no colour |
+
+`ALPHAREF` over every `spas` in the repository: 25 implementations set it
+(1 six times, 255 seventeen, 128 twice), all 25 restore it to 0, and no
+implementation drives it (`animated_render_states` target 2). Engine code
+outside passes is not read for it.
+
+Census: `python3 scripts/particle-census.py`, 8,729 (map, `prt3`) pairs,
+257 paths. "Old" is the script at `4c3203df93` (any input a property
+names counted, an upper bound); "exact" models the baker's reads
+(function kinds, ranged, colour stops, the frame on the sprite path) and
+its first refusal, before and after this change.
+
+| First refusal | Old pairs | Exact before | Exact after | Paths after |
+|---|---|---|---|---|
+| drawn | 8,122 | 8,346 | 8,625 | 253 |
+| `lacks_4` | 350 | 173 | 0 | 0 |
+| `template_particle_alpha_blend_distortion` | 104 | 104 | 104 | 4 |
+| `template_particle_alpha_test_no_lighting` | 51 | 51 | 0 | 0 |
+| `lacks_13` | 47 | 0 | 0 | 0 |
+| `lacks_5` | 42 | 42 | 0 | 0 |
+| `template_particle_alpha_blend_tint` | 13 | 13 | 0 | 0 |
+
+`lacks_13` was `plasma_drift` and `streaks`' constant rotation, which
+reads nothing. Of the drawn pairs 131 (4 paths: `fire_emitter_fade`,
+`smoke_soft_emitter_fade`, `smoke_volumetric_dark_emitter_fade`,
+`mortar_detonate_spill`) take alpha from a spline of input 4, so they
+draw on a frame the system's age is in 0..1. `water_burst_small` reads
+input 5 as a range, `plasma_generic` input 4 through an identity.
+
+Distortion, still refused: `distortion_ripple`'s (and `distortion`'s)
+compiled shader has two implementation records, `04 00 00 00 00 00 00 00
+00 00` and `08 00 04 00 01 00 00 00 04 00`, and eight animations
+`01 04 01 00`, `01 05 01 01`, `01 06 01 01`, `01 06 01 00`, twice (stage 1,
+state-table entries 4 to 6, two properties: constant 5.0 and constant
+0). Read as the shad's packed ranges every record's counts are 0, so
+which animations `0x00017532` gives implementation 0 is not this layout;
+the disassembly there is the next read.
+
 ## 2026-11-30: the orientation programs, the tint and distortion passes, and a refusal census
 
 Read at `2774af4418`. Programs from `h2 extract-shaders --out <scratch>`

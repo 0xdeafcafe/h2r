@@ -14,8 +14,8 @@ mod reference;
 
 use native_render::particle_compute::{Blend, GpuParticles, ParticleCompute, ParticleDraw};
 use native_render::particle_system::{
-    ColourProperty, Counts, Definition, GRADIENT, Input, Look, NO_INPUT, Particle, Property, Spawn, Sprite, View, args,
-    flag, modifier, orientation, pack,
+    ColourProperty, Counts, Definition, GRADIENT, Held, Input, Look, NO_INPUT, Particle, Property, Spawn, Sprite, View,
+    args, flag, modifier, orientation, pack,
 };
 
 const DT: f32 = 1.0 / 60.0;
@@ -75,7 +75,8 @@ fn curve(f: impl Fn(f32) -> f32) -> [f32; 16] {
 
 /// Every evaluation path: random sequence, frame blend, flips, the
 /// particle's tint, spin, mapped and modified properties, a ranged colour,
-/// and the spin phase (guest input 11) wrapping both ways.
+/// the spin phase (guest input 11) wrapping both ways, and two held guest
+/// inputs (slots 3 and 8 of `Spawn::guest`: inputs 7 and 13).
 fn invented() -> (Definition, Vec<Sprite>) {
     let sprites: Vec<Sprite> = (0..12)
         .map(|i| {
@@ -96,14 +97,16 @@ fn invented() -> (Definition, Vec<Sprite>) {
     alpha.modifier_input = Input::Random2 as u32;
     alpha.modifier = modifier::MULTIPLY;
     let mut size = Property::curve(Input::Life, curve(|x| 0.2 + 0.8 * x));
+    size.range = Input::Held1 as u32;
+    size.curve_hi = pack(curve(|x| 0.5 + 0.25 * x));
     size.modifier_input = Input::Random3 as u32;
     size.modifier = modifier::ADD;
     let frame = Property::curve(Input::Life, curve(|x| x));
     let colour = ColourProperty {
         input: Input::Life as u32,
         range: Input::Random0 as u32,
-        modifier_input: NO_INPUT,
-        modifier: modifier::NONE,
+        modifier_input: Input::Held0 as u32,
+        modifier: modifier::MULTIPLY,
         curve_lo: pack(curve(|x| x)),
         curve_hi: pack(curve(|x| 1.0 - x)),
         gradient: std::array::from_fn(|i| {
@@ -131,6 +134,7 @@ fn invented() -> (Definition, Vec<Sprite>) {
         frame,
         colour,
         look: Look::default(),
+        held: Held { lanes: [3, 8, NO_INPUT, NO_INPUT], ..Held::default() },
     };
     (definition, sprites)
 }
@@ -151,6 +155,7 @@ fn spawns(rng: &mut Lcg, first: u32, n: u32) -> Vec<Spawn> {
             spin: rng.unit() * 4.0 - 2.0,
             spin_rate: rng.unit() * 6.0 - 3.0,
             axis: [rng.unit() - 0.5, rng.unit() - 0.5, rng.unit()],
+            guest: std::array::from_fn(|_| rng.unit()),
             ..Default::default()
         })
         .collect()
@@ -208,6 +213,7 @@ fn the_compute_update_equals_the_cpu_reference_over_forty_frames() {
             assert!(close(g.size, want.size), "{at}: size {} vs {}", g.size, want.size);
             assert!(close(g.spin, want.spin), "{at}: spin {} vs {}", g.spin, want.spin);
             assert_eq!(g.axis, want.axis, "{at}: the birth's axis, carried as it is");
+            assert_eq!(g.held, want.held, "{at}: the held guest inputs, carried as they are");
             if *edge {
                 edges += 1;
                 continue;
@@ -447,10 +453,20 @@ fn every_blend_builds_its_draw_plain_and_w_buffered() {
 /// and `look` over black, the eye at `eye`, clip z half the world's plus
 /// a half: the target's side and pixels. `None` without an adapter.
 fn drawn(spawns: &[Spawn], blend: Blend, look: Look, eye: [f32; 3]) -> Option<(u32, Vec<u8>)> {
+    drawn_over(spawns, blend, Definition { look, ..plain() }, eye, wgpu::Color::BLACK)
+}
+
+/// [`drawn`] with its own `definition`, over `clear`.
+fn drawn_over(
+    spawns: &[Spawn],
+    blend: Blend,
+    definition: Definition,
+    eye: [f32; 3],
+    clear: wgpu::Color,
+) -> Option<Picture> {
     let ctx = gfx::GfxContext::headless().ok()?;
     const SIZE: u32 = 64;
     let compute = ParticleCompute::new(&ctx.device);
-    let definition = Definition { look, ..plain() };
     let mut s = GpuParticles::new(&ctx.device, &compute, &definition, &[], spawns.len() as u32).unwrap();
     s.emit(spawns);
     let view = View {
@@ -500,7 +516,7 @@ fn drawn(spawns: &[Spawn], blend: Blend, look: Look, eye: [f32; 3]) -> Option<(u
                 view: &tv,
                 depth_slice: None,
                 resolve_target: None,
-                ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
+                ops: wgpu::Operations { load: wgpu::LoadOp::Clear(clear), store: wgpu::StoreOp::Store },
             })],
             depth_stencil_attachment: None,
             timestamp_writes: None,
@@ -618,4 +634,74 @@ fn the_additive_tint_mixes_the_sprite_times_the_colour_with_its_fourth_power_ble
     let half = drawn(&[with_axis([0.0; 3])], Blend::AdditiveTint, tint(128.0 / 255.0), EYE).unwrap();
     let g = pixel(&half, 32, 32)[1];
     assert!(g.abs_diff(127) <= 1, "green 1 - c0.a: {g}");
+}
+
+/// [`plain`] with the alpha constant `alpha`.
+fn alpha_of(alpha: f32) -> Definition {
+    Definition { alpha: Property::constant(alpha), ..plain() }
+}
+
+const GREY: wgpu::Color = wgpu::Color { r: 0.5, g: 0.5, b: 0.5, a: 1.0 };
+
+#[test]
+fn the_alpha_test_pass_writes_its_colour_times_its_alpha_unblended_over_alpha_0() {
+    // particle_alphatest: rgb r0 r0.a, no blend, RGB written, alpha test
+    // greater than 0. Red at alpha 0.5 over grey replaces it with half red.
+    let Some(half) = drawn_over(&[with_axis([0.0; 3])], Blend::AlphaTest, alpha_of(0.5), EYE, GREY) else {
+        eprintln!("no wgpu adapter; skipping");
+        return;
+    };
+    let [r, g, b, a] = pixel(&half, 32, 32);
+    assert!(r.abs_diff(128) <= 1 && (g, b) == (0, 0), "r0 r0.a written as it is, not blended: {r} {g} {b}");
+    assert_eq!(a, 255, "RGB only: the target's alpha kept");
+    // Alpha 1/255 passes greater than 0; alpha 0 does not.
+    let faint = drawn_over(&[with_axis([0.0; 3])], Blend::AlphaTest, alpha_of(1.0 / 255.0), EYE, GREY).unwrap();
+    assert_eq!(pixel(&faint, 32, 32)[1], 0, "drawn: green gone");
+    let none = drawn_over(&[with_axis([0.0; 3])], Blend::AlphaTest, alpha_of(0.0), EYE, GREY).unwrap();
+    assert_eq!(pixel(&none, 32, 32), pixel(&none, 1, 1), "discarded: the grey stays");
+}
+
+#[test]
+fn the_alpha_blend_tint_blends_the_tint_stages_without_c0_and_tests_greater_than_1() {
+    // effect_shader_alphablend_tint: rgb r0 = (1 - v) t^4 + v t, alpha t.a
+    // v.a, SRCALPHA INVSRCALPHA. A white sprite: r0 is white whatever the
+    // colour, the tint mix not read.
+    let tinted = Definition { look: Look { tint_mix: 1.0, ..Look::default() }, ..alpha_of(0.5) };
+    let Some(half) = drawn_over(&[with_axis([0.0; 3])], Blend::AlphaTint, tinted, EYE, wgpu::Color::BLACK) else {
+        eprintln!("no wgpu adapter; skipping");
+        return;
+    };
+    let [r, g, b, _] = pixel(&half, 32, 32);
+    assert!(r.abs_diff(128) <= 1 && r == g && g == b, "white at alpha 0.5 over black: {r} {g} {b}");
+    let faint = alpha_of(1.0 / 255.0);
+    let tested = drawn_over(&[with_axis([0.0; 3])], Blend::AlphaTint, faint, EYE, wgpu::Color::BLACK).unwrap();
+    assert_eq!(lit(&tested), 0, "alpha 1 is not greater than ALPHAREF 1");
+}
+
+#[test]
+fn a_held_guest_input_is_the_births_own_value() {
+    let Ok(ctx) = gfx::GfxContext::headless() else {
+        eprintln!("no wgpu adapter; skipping");
+        return;
+    };
+    // Alpha the identity of held lane 0, which reads guest slot 2 (input 6).
+    let mut d = plain();
+    d.alpha = Property::curve(Input::Held0, curve(|x| x));
+    d.held = Held { lanes: [2, NO_INPUT, NO_INPUT, NO_INPUT], ..Held::default() };
+    let compute = ParticleCompute::new(&ctx.device);
+    let mut s = GpuParticles::new(&ctx.device, &compute, &d, &[], 4).unwrap();
+    let with = |v: f32, id| {
+        let mut b = Spawn { age: 1.0, ..at([0.0; 3], 4.0, id) };
+        b.guest[2] = v;
+        b.guest[0] = 0.9;
+        b
+    };
+    s.emit(&[with(0.25, 1), with(0.75, 2)]);
+    let mut enc = ctx.device.create_command_encoder(&Default::default());
+    s.mirror(&compute, &ctx.queue, &mut enc);
+    ctx.queue.submit([enc.finish()]);
+    let got = particles(&ctx, &s, counts(&ctx, &s).count);
+    let alpha: Vec<u32> = got.iter().map(|p| p.colour >> 24).collect();
+    assert_eq!(alpha, [64, 191], "guest slot 2, not slot 0");
+    assert_eq!(got[0].held, [0.25, 0.0, 0.0, 0.0], "an unused lane reads 0");
 }

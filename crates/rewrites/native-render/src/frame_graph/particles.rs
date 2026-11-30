@@ -365,25 +365,44 @@ mod tests {
         let systems = Blend::ALL.into_iter().map(|blend| System { blend, ..system(&sprite, 1) }).collect();
         let placed = stages(&Arc::new(Set { systems }), &ops(), &cameras());
         assert_eq!(placed.len(), 2);
-        // (blend, SRCBLEND, DESTBLEND, COLORWRITEENABLE, program, alpha
-        // test, the W-buffered entry), from each pass's implementation 0.
+        // (blend, SRCBLEND and DESTBLEND (none unblended), COLORWRITEENABLE,
+        // program, ALPHAREF of the alpha test, ZWRITEENABLE, the W-buffered
+        // entry), from each pass's implementation 0.
         let want = [
-            (Blend::Alpha, F::SrcAlpha, F::OneMinusSrcAlpha, W::COLOR, Program::Plain, true, "fs_w_tested"),
-            (Blend::Additive, F::SrcAlpha, F::One, W::COLOR, Program::Plain, false, "fs_w"),
-            (Blend::MultiplyAdd, F::One, F::OneMinusSrcAlpha, W::COLOR, Program::ColourAlpha, true, "fs_w_colour_alpha_tested"),
-            (Blend::Glass, F::One, F::OneMinusSrcAlpha, W::ALL, Program::OwnAlpha, false, "fs_w_own_alpha"),
-            (Blend::AdditiveTint, F::SrcAlpha, F::One, W::COLOR, Program::TintMix, false, "fs_w_additive_tint"),
+            (Blend::Alpha, Some((F::SrcAlpha, F::OneMinusSrcAlpha)), W::COLOR, Program::Plain, Some(1), false, "fs_w_tested"),
+            (Blend::Additive, Some((F::SrcAlpha, F::One)), W::COLOR, Program::Plain, None, false, "fs_w"),
+            (
+                Blend::MultiplyAdd,
+                Some((F::One, F::OneMinusSrcAlpha)),
+                W::COLOR,
+                Program::ColourAlpha,
+                Some(1),
+                false,
+                "fs_w_colour_alpha_tested",
+            ),
+            (Blend::Glass, Some((F::One, F::OneMinusSrcAlpha)), W::ALL, Program::OwnAlpha, None, false, "fs_w_own_alpha"),
+            (Blend::AdditiveTint, Some((F::SrcAlpha, F::One)), W::COLOR, Program::TintMix, None, false, "fs_w_additive_tint"),
+            (Blend::AlphaTest, None, W::COLOR, Program::OwnAlpha, Some(0), true, "fs_w_own_alpha_tested_zero"),
+            (Blend::AlphaTint, Some((F::SrcAlpha, F::OneMinusSrcAlpha)), W::COLOR, Program::TintMix, Some(1), false, "fs_w_tint_tested"),
         ];
         for (_, _, p) in &placed {
             let blends: Vec<Blend> = p.set.systems.iter().map(|s| s.blend).collect();
             assert_eq!(blends, Blend::ALL, "each system keeps its blend");
         }
-        for (blend, src, dst, mask, program, test, entry) in want {
+        assert_eq!(want.map(|w| w.0), Blend::ALL, "every blend checked");
+        for (blend, factors, mask, program, test, depth_write, entry) in want {
             let plan = blend.plan();
-            for c in [plan.blend.color, plan.blend.alpha] {
-                assert_eq!((c.src_factor, c.dst_factor, c.operation), (src, dst, wgpu::BlendOperation::Add), "{blend:?}");
-            }
-            assert_eq!((plan.write_mask, plan.program, plan.alpha_test), (mask, program, test), "{blend:?}");
+            let got = plan.blend.map(|b| {
+                assert_eq!(b.color, b.alpha, "{blend:?}: colour and alpha blend alike");
+                assert_eq!(b.color.operation, wgpu::BlendOperation::Add, "{blend:?}");
+                (b.color.src_factor, b.color.dst_factor)
+            });
+            assert_eq!(got, factors, "{blend:?}");
+            assert_eq!(
+                (plan.write_mask, plan.program, plan.alpha_test, plan.depth_write),
+                (mask, program, test, depth_write),
+                "{blend:?}"
+            );
             assert_eq!(plan.fragments[1], entry, "{blend:?}: the stage's draw is W-buffered");
             assert_eq!(plan.fragments[0], entry.replacen("fs_w", "fs", 1), "{blend:?}");
         }

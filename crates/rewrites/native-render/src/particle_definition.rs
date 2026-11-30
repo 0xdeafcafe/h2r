@@ -10,15 +10,20 @@
 //! property reads is one the guest computes. A tag function is baked to
 //! the two [`CURVE`] curves by evaluating it at range 0 and range 1
 //! (`tags::effects::function`); the colour function's stops are baked to
-//! the [`GRADIENT`] stops. An input the GPU evaluator does not have is a
-//! refusal, never a stand-in.
+//! the [`GRADIENT`] stops. A guest input the GPU does not compute is held:
+//! the mirrored particle carries the guest's own value
+//! ([`crate::particle_system::Held`]). An input neither computed nor held
+//! is a refusal, never a stand-in.
+
+use std::cell::Cell;
 
 use tags::effects::function::{Function, FunctionType, Tables};
 use tags::effects::particle::{PROPERTY_COUNT, Particle};
 use tags::effects::Property as TagProperty;
 
 use crate::particle_system::{
-    CURVE, ColourProperty, Definition, GRADIENT, Input, Look, NO_INPUT, Property, Sprite, modifier, pack,
+    CURVE, ColourProperty, Definition, GRADIENT, HELD, HELD_INPUTS, Held, Input, Look, NO_INPUT, Property, Sprite, modifier,
+    pack,
 };
 
 /// The guest's input indices (`0x00248df0`) the GPU has, and the lane each
@@ -37,6 +42,11 @@ pub const INPUT_LANES: [(i16, Input); 7] = [
 
 /// The inputs the callback computes (`+0x98 & 0xf80f`).
 const CALLBACK_INPUTS: u32 = 0xf80f;
+/// The held inputs whose value is in 0..1 by construction: 12 and 13
+/// are wrapped (`0x002490f4`, `engine::particle_emission` cases 12 and
+/// 13). The rest (the system's age and phases, the emission, the clock,
+/// the effect's scales) have no such bound.
+const HELD_IN_UNIT: [i16; 2] = [12, 13];
 /// The bitmap type whose sequences hold sprites (`bitmap + 0 == 3`).
 pub const SPRITES: u16 = 3;
 
@@ -85,8 +95,9 @@ pub enum Refused {
     NoFunction(Slot),
     /// The function data does not parse.
     BadFunction(Slot),
-    /// A property reads an input index the GPU evaluator has no lane for
-    /// (system, effect or camera values, or outside the table).
+    /// A property reads an input index the GPU neither computes nor holds:
+    /// 16 (the location's byte, past the callback's sixteen inputs) or one
+    /// outside the table.
     InputTheGpuLacks { slot: Slot, role: Role, input: i16 },
     /// A property reads an input the definition's `+0x98` mask leaves
     /// uncomputed.
@@ -96,6 +107,9 @@ pub enum Refused {
     AgeBeyondTheCurve(Slot),
     /// A wave or shape the tables passed in do not hold.
     MissingTable { slot: Slot, wave: bool, index: u8 },
+    /// The properties read more held guest inputs than the
+    /// [`crate::particle_system::HELD`] lanes.
+    HeldLanes,
     /// The bitmap's sequences hold different numbers of sprites; the GPU
     /// table is one count a sequence.
     UnevenSequences,
@@ -111,24 +125,15 @@ impl Refused {
             Refused::InputOutsideTheMask { .. } => "input_outside_the_mask",
             Refused::AgeBeyondTheCurve(_) => "age_beyond_the_curve",
             Refused::MissingTable { .. } => "missing_table",
+            Refused::HeldLanes => "held_lanes",
             Refused::UnevenSequences => "uneven_sequences",
         }
     }
 }
 
-/// A lacked input's counter name: its index for 4 to 10, 12, 13 and 16,
-/// `other` for the rest.
+/// A lacked input's counter name: `16` by its index, `other` for the rest.
 fn lacked(input: i16) -> &'static str {
     match input {
-        4 => "input_the_gpu_lacks_4",
-        5 => "input_the_gpu_lacks_5",
-        6 => "input_the_gpu_lacks_6",
-        7 => "input_the_gpu_lacks_7",
-        8 => "input_the_gpu_lacks_8",
-        9 => "input_the_gpu_lacks_9",
-        10 => "input_the_gpu_lacks_10",
-        12 => "input_the_gpu_lacks_12",
-        13 => "input_the_gpu_lacks_13",
         16 => "input_the_gpu_lacks_16",
         _ => "input_the_gpu_lacks_other",
     }
@@ -151,6 +156,7 @@ impl std::fmt::Display for Refused {
                 let kind = if *wave { "wave" } else { "shape" };
                 write!(f, "{} needs {kind} {index}, not in the tables", slot.name())
             }
+            Refused::HeldLanes => write!(f, "more than {HELD} held guest inputs"),
             Refused::UnevenSequences => write!(f, "sequences of different sprite counts"),
         }
     }
@@ -220,7 +226,7 @@ pub fn definition(tag: &Particle, sheet: Option<&Sheet>, image: &Image<'_>) -> R
             (frames as u32, s.sequences.len() as u32)
         }
     };
-    let b = Baker { mask: tag.flags_98 & CALLBACK_INPUTS, tables: image.tables };
+    let b = Baker { mask: tag.flags_98 & CALLBACK_INPUTS, tables: image.tables, held: Cell::new(Held::default()) };
     let p = |s: Slot| &tag.properties[s as usize];
     // The frame property is read only on the sprite path.
     let sprite_path = flags & crate::particle_system::flag::FIXED_WINDOW == 0 && frames > 0 && sequences > 0;
@@ -248,12 +254,15 @@ pub fn definition(tag: &Particle, sheet: Option<&Sheet>, image: &Image<'_>) -> R
         // The class (`+4`, u16); the template's constants are the host's
         // to set (`Look::edge_fade`, `Look::tint_mix`).
         look: Look { orientation: u32::from(tag.unknown_04 as u16), ..Look::default() },
+        held: b.held.get(),
     })
 }
 
 struct Baker<'a> {
     mask: u32,
     tables: &'a Tables,
+    /// The held lanes taken so far, in the order the properties read them.
+    held: Cell<Held>,
 }
 
 impl Baker<'_> {
@@ -277,8 +286,40 @@ impl Baker<'_> {
         Ok(f)
     }
 
-    /// The GPU lane of guest input `i`, read in `role`.
+    /// The held lane of guest input `i` ([`HELD_INPUTS`]), taken the first
+    /// time a property reads it; `None` for an input not held.
+    /// `bounded`: read as the argument of a function that does not hold
+    /// past 0..1 ([`Held::bounded`]).
+    fn held(&self, i: i16, bounded: bool) -> Result<Option<Input>, Refused> {
+        let Some(slot) = HELD_INPUTS.iter().position(|&g| g == i) else {
+            return Ok(None);
+        };
+        let mut h = self.held.get();
+        let k = match h.lanes.iter().position(|&l| l == slot as u32) {
+            Some(k) => k,
+            None => {
+                let k = h.lanes.iter().position(|&l| l == NO_INPUT).ok_or(Refused::HeldLanes)?;
+                h.lanes[k] = slot as u32;
+                k
+            }
+        };
+        if bounded && !HELD_IN_UNIT.contains(&i) {
+            h.bounded |= 1 << k;
+        }
+        self.held.set(h);
+        Ok(Some(Input::held(k)))
+    }
+
+    /// The GPU lane of guest input `i`, read in `role`. A held input is
+    /// the guest's value at the callback whatever the `+0x98` mask says.
     fn lane(&self, slot: Slot, role: Role, i: i16) -> Result<Input, Refused> {
+        self.lane_bounded(slot, role, i, false)
+    }
+
+    fn lane_bounded(&self, slot: Slot, role: Role, i: i16, bounded: bool) -> Result<Input, Refused> {
+        if let Some(lane) = self.held(i, bounded)? {
+            return Ok(lane);
+        }
         let lane = INPUT_LANES
             .iter()
             .find(|(g, _)| *g == i)
@@ -297,10 +338,11 @@ impl Baker<'_> {
         if matches!(f.kind, Constant | MultiLinearKey | MultiSpline | Unknown(_)) {
             return Ok(Input::Zero);
         }
-        let lane = self.lane(slot, Role::Input, i)?;
         // Identity clamps the argument and Transition's shape does, so both
         // hold their value at 1 past it.
-        if lane == Input::Age && !matches!(f.kind, Identity | Transition) {
+        let holds = matches!(f.kind, Identity | Transition);
+        let lane = self.lane_bounded(slot, Role::Input, i, !holds)?;
+        if lane == Input::Age && !holds {
             return Err(Refused::AgeBeyondTheCurve(slot));
         }
         Ok(lane)
@@ -530,22 +572,54 @@ mod tests {
 
     #[test]
     fn an_input_the_gpu_lacks_is_a_named_refusal() {
-        for input in [4, 6, 7, 12, 13, 16, -1] {
+        for input in [16, 17, -1] {
             let mut t = tag();
             t.properties[Slot::Rotation as usize].input = input;
             let e = definition(&t, None, &image()).unwrap_err();
             assert_eq!(e, Refused::InputTheGpuLacks { slot: Slot::Rotation, role: Role::Input, input });
-            let named = match input {
-                4 => "input_the_gpu_lacks_4",
-                6 => "input_the_gpu_lacks_6",
-                7 => "input_the_gpu_lacks_7",
-                12 => "input_the_gpu_lacks_12",
-                13 => "input_the_gpu_lacks_13",
-                16 => "input_the_gpu_lacks_16",
-                _ => "input_the_gpu_lacks_other",
-            };
+            let named = if input == 16 { "input_the_gpu_lacks_16" } else { "input_the_gpu_lacks_other" };
             assert_eq!(e.name(), named, "input {input} by its own name");
         }
+    }
+
+    #[test]
+    fn the_guest_inputs_the_gpu_lacks_are_held_in_the_order_read() {
+        use crate::particle_system::HELD_INPUTS;
+        let slot = |i: i16| HELD_INPUTS.iter().position(|&g| g == i).unwrap() as u32;
+        let mut t = tag();
+        // Outside the mask: a held input is the guest's value whatever it says.
+        t.flags_98 = 1;
+        // The frame and colour read life; rotation the system's age (an
+        // identity, which holds past 1); alpha phase 5 through a line, which
+        // does not; size the view input 13 through a line (wrapped, in
+        // 0..1) and phase 5 again as its modifier.
+        t.properties[Slot::Rotation as usize] = property(4, blob(0, 0, [0.0, 1.0], &[]));
+        t.properties[Slot::Alpha as usize] = property(5, linear(0, [0.0, 1.0], [1.0, 0.0], [0.0; 2]));
+        t.properties[Slot::Size as usize] = TagProperty {
+            output_modifier: modifier::MULTIPLY as u16,
+            modifier_input: 5,
+            ..property(13, linear(0, [0.0, 1.0], [1.0, 0.0], [0.0; 2]))
+        };
+        let d = definition(&t, None, &image()).unwrap();
+        assert_eq!(d.rotation.input, Input::Held0 as u32);
+        assert_eq!(d.alpha.input, Input::Held1 as u32);
+        let size = (d.size.input, d.size.modifier_input);
+        assert_eq!(size, (Input::Held2 as u32, Input::Held1 as u32), "5 keeps its lane");
+        assert_eq!(d.held.lanes, [slot(4), slot(5), slot(13), NO_INPUT]);
+        assert_eq!(d.held.bounded, 0b10, "only phase 5's line needs it in 0..1");
+    }
+
+    #[test]
+    fn more_held_inputs_than_lanes_are_refused() {
+        let mut t = tag();
+        let line = || linear(1, [0.0, 1.0], [1.0, 0.0], [0.0, 1.0]);
+        let ranged = |input, range| TagProperty { range_input: range, ..property(input, line()) };
+        t.properties[Slot::Rotation as usize] = ranged(4, 5);
+        t.properties[Slot::Alpha as usize] = ranged(6, 7);
+        assert_eq!(definition(&t, None, &image()).unwrap().held.lanes.iter().filter(|&&l| l != NO_INPUT).count(), 4);
+        t.properties[Slot::Size as usize] = property(8, blob(0, 0, [0.0, 1.0], &[]));
+        let e = definition(&t, None, &image()).unwrap_err();
+        assert_eq!((e.clone(), e.name()), (Refused::HeldLanes, "held_lanes"));
     }
 
     #[test]
@@ -573,9 +647,13 @@ mod tests {
         let mut t = tag();
         // A constant ignores its argument; an unused modifier reads nothing.
         t.properties[Slot::Rotation as usize] =
-            TagProperty { output_modifier: 0, modifier_input: 12, ..property(12, blob(1, 0, [0.25, 0.25], &[0.0, 0.0])) };
-        let r = definition(&t, None, &image()).unwrap().rotation;
+            TagProperty { output_modifier: 0, modifier_input: 16, ..property(16, blob(1, 0, [0.25, 0.25], &[0.0, 0.0])) };
+        let d = definition(&t, None, &image()).unwrap();
+        let r = d.rotation;
         assert_eq!((r.input, r.modifier_input, r.modifier), (Input::Zero as u32, NO_INPUT, modifier::NONE));
+        // Nor is an ignored held input given a lane.
+        t.properties[Slot::Rotation as usize] = property(4, blob(1, 0, [0.25, 0.25], &[0.0, 0.0]));
+        assert_eq!(definition(&t, None, &image()).unwrap().held, crate::particle_system::Held::default());
         assert!(unpack(r.curve_lo).iter().all(|&v| v == 0.0) && r.lo == 0.25);
     }
 

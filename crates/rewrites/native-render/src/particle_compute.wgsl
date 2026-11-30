@@ -79,17 +79,17 @@ fn sample(curve: array<vec4<f32>, 4>, x: f32) -> f32 {
     return lerp(c[i / 4u][i % 4u], c[j / 4u][j % 4u], f);
 }
 
-fn input_of(values: array<f32, 9>, i: u32) -> f32 {
+fn input_of(values: array<f32, 13>, i: u32) -> f32 {
     var inputs = values;
-    if i >= 9u {
+    if i >= 13u {
         return 0.0;
     }
     return inputs[i];
 }
 
-fn modify(inputs: array<f32, 9>, op: u32, i: u32, v: f32) -> f32 {
+fn modify(inputs: array<f32, 13>, op: u32, i: u32, v: f32) -> f32 {
     let m = input_of(inputs, i);
-    if i >= 9u {
+    if i >= 13u {
         return v;
     }
     if op == 1u {
@@ -102,7 +102,7 @@ fn modify(inputs: array<f32, 9>, op: u32, i: u32, v: f32) -> f32 {
 }
 
 // 0x00246cd0.
-fn property(p: Property, inputs: array<f32, 9>) -> f32 {
+fn property(p: Property, inputs: array<f32, 13>) -> f32 {
     let x = input_of(inputs, p.input);
     let r = input_of(inputs, p.range);
     var v = lerp(sample(p.curve_lo, x), sample(p.curve_hi, x), r);
@@ -114,7 +114,7 @@ fn property(p: Property, inputs: array<f32, 9>) -> f32 {
 }
 
 // 0x00246d80.
-fn colour_of(p: ColourProperty, inputs: array<f32, 9>) -> vec3<f32> {
+fn colour_of(p: ColourProperty, inputs: array<f32, 13>) -> vec3<f32> {
     let x = input_of(inputs, p.input);
     let r = input_of(inputs, p.range);
     let v = modify(inputs, p.modifier, p.modifier_input, lerp(sample(p.curve_lo, x), sample(p.curve_hi, x), r));
@@ -164,7 +164,8 @@ fn wrap(v: f32) -> f32 {
 fn evaluate(p: ptr<function, Particle>) {
     let life = select(0.0, (*p).age / (*p).lifetime, (*p).lifetime > 0.0);
     let r = (*p).random;
-    let inputs = array<f32, 9>(life, (*p).age, r.x, r.y, r.z, r.w, 1.0, 0.0, wrap((*p).spin));
+    let h = (*p).held;
+    let inputs = array<f32, 13>(life, (*p).age, r.x, r.y, r.z, r.w, 1.0, 0.0, wrap((*p).spin), h.x, h.y, h.z, h.w);
     let flags = definition.flags;
 
     var rotation = property(definition.rotation, inputs) * definition.angle_scale;
@@ -301,6 +302,14 @@ fn offsets(@builtin(local_invocation_index) l: u32) {
     }
 }
 
+// Birth `i`'s guest slot `lane` (a held lane of the definition), 0 for none.
+fn guest_of(i: u32, lane: u32) -> f32 {
+    if lane >= 12u {
+        return 0.0;
+    }
+    return spawns[i].guest[lane];
+}
+
 @compute @workgroup_size(256)
 fn scatter(@builtin(global_invocation_id) gid: vec3<u32>) {
     let i = gid.x;
@@ -326,6 +335,8 @@ fn scatter(@builtin(global_invocation_id) gid: vec3<u32>) {
         p.axis_x = s.axis_x;
         p.axis_y = s.axis_y;
         p.axis_z = s.axis_z;
+        let lanes = definition.held.lanes;
+        p.held = vec4<f32>(guest_of(i, lanes.x), guest_of(i, lanes.y), guest_of(i, lanes.z), guest_of(i, lanes.w));
         evaluate(&p);
         dst[state.alive + i] = p;
     }

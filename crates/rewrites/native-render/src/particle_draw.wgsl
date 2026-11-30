@@ -137,27 +137,40 @@ fn shaded(in: Out, program: u32) -> vec4<f32> {
     return s;
 }
 
-// D3D's alpha test as the passes set it: ALPHAFUNC greater, ALPHAREF 1,
-// on the 8-bit alpha.
-fn alpha_tested(c: vec4<f32>) -> vec4<f32> {
-    if (round(clamp(c.a, 0.0, 1.0) * 255.0) <= 1.0) {
+// D3D's alpha test, ALPHAFUNC greater than `reference` (ALPHAREF), on
+// the 8-bit alpha.
+fn alpha_over(c: vec4<f32>, reference: f32) -> vec4<f32> {
+    if (round(clamp(c.a, 0.0, 1.0) * 255.0) <= reference) {
         discard;
     }
     return c;
 }
 
+// As the blended passes set it: ALPHAREF 1.
+fn alpha_tested(c: vec4<f32>) -> vec4<f32> {
+    return alpha_over(c, 1.0);
+}
+
+// particle_alphatest leaves ALPHAREF as the last pass restored it: 0
+// (particle_compute.rs `Blend::AlphaTest`).
+fn alpha_tested_zero(c: vec4<f32>) -> vec4<f32> {
+    return alpha_over(c, 0.0);
+}
+
 // particle_additive_tint's combiner (effect_shader_additive_tint,
 // implementation 0): t the sprite pair mixed by the frame blend (stage
 // 0), v the colour; r0 = (1 - v.rgb) t^4 + v.rgb t (stages 1 to 3); the
-// final combiner c0.a (t v) + (1 - c0.a) r0, alpha t.a v.a.
-fn tint_mixed(in: Out) -> vec4<f32> {
+// final combiner c0.a (t v) + (1 - c0.a) r0, alpha t.a v.a; `m` is c0.a.
+// particle_alpha_blend_tint's (effect_shader_alphablend_tint) has the same
+// four stages and the final combiner r0 alone: `m` 0, whatever the look's
+// `tint_mix` (its template binds no c0).
+fn tint_mixed(in: Out, m: f32) -> vec4<f32> {
     let a = textureSample(sprite, sprite_sampler, in.uv);
     let b = textureSample(sprite, sprite_sampler, in.next_uv);
     let t = mix(a, b, in.blend);
     let v = in.colour;
     let t2 = t.rgb * t.rgb;
     let r0 = (vec3<f32>(1.0) - v.rgb) * (t2 * t2) + v.rgb * t.rgb;
-    let m = definition.look.tint_mix;
     let rgb = clamp(m * (t.rgb * v.rgb) + (1.0 - m) * r0, vec3<f32>(0.0), vec3<f32>(1.0));
     return vec4<f32>(rgb, t.a * v.a);
 }
@@ -169,7 +182,7 @@ fn fs(in: Out) -> @location(0) vec4<f32> {
 
 @fragment
 fn fs_additive_tint(in: Out) -> @location(0) vec4<f32> {
-    return tint_mixed(in);
+    return tint_mixed(in, definition.look.tint_mix);
 }
 
 @fragment
@@ -185,6 +198,16 @@ fn fs_colour_alpha_tested(in: Out) -> @location(0) vec4<f32> {
 @fragment
 fn fs_own_alpha(in: Out) -> @location(0) vec4<f32> {
     return shaded(in, 2u);
+}
+
+@fragment
+fn fs_own_alpha_tested_zero(in: Out) -> @location(0) vec4<f32> {
+    return alpha_tested_zero(shaded(in, 2u));
+}
+
+@fragment
+fn fs_tint_tested(in: Out) -> @location(0) vec4<f32> {
+    return alpha_tested(tint_mixed(in, 0.0));
 }
 
 struct Stored {
@@ -237,7 +260,17 @@ fn fs_w_own_alpha(in: Out) -> Stored {
 
 @fragment
 fn fs_w_additive_tint(in: Out) -> Stored {
-    return w_stored(in, tint_mixed(in));
+    return w_stored(in, tint_mixed(in, definition.look.tint_mix));
+}
+
+@fragment
+fn fs_w_own_alpha_tested_zero(in: Out) -> Stored {
+    return w_stored(in, alpha_tested_zero(shaded(in, 2u)));
+}
+
+@fragment
+fn fs_w_tint_tested(in: Out) -> Stored {
+    return w_stored(in, alpha_tested(tint_mixed(in, 0.0)));
 }
 
 // The strip draw (docs/rewrites/native-render/objects/native-particles.md, "Contrails and effect
