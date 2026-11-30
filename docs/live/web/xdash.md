@@ -92,6 +92,9 @@ the room goes (`releaseXdash`).
   `hide(now)`, `owner`);
 - `message`: the message overlay (`tell`, `ask`, `block`, `close`, `act`,
   `point`, `targets`, `selected`, `onChange`);
+- `keyboard`: the keyboard overlay (`show`, `close`, `act`, `point`,
+  `mirror`, `targets`, `lineBox`, `caretAt`, `onChange`), which
+  `web/src/dash/keyboardInput.ts` puts a hidden input behind;
 - `canvas`: the canvas it draws to;
 - `warm()`: compiles every level's shaders ahead, and, on a canvas not
   yet in the page, draws a frame with them, so their first use costs
@@ -107,11 +110,13 @@ The dev page `web/xdash.html` (not built) takes:
 - `?art=<url>` to hold a picture in the orb;
 - `?overlay=wait` to show the wait cursor's layer, and W to show or hide
   it;
-- `?overlay=keyboard` to show the keyboard: by default the scene file's
-  NAME SOUNDTRACK and "My Mix", or `&title=`, `&text=` and `&max=`. K shows
-  it; while shown, the arrows, Enter (A), Escape (B), Tab (X), Backspace
-  (LB), Space (RB), Shift (L3), `[` and `]` (LT and RT) and End (Start)
-  drive it;
+- `?overlay=keyboard` to show the keyboard over its hidden input: by
+  default the scene file's NAME SOUNDTRACK and "My Mix", or `&title=`,
+  `&text=`, `&max=` and `&field=username|code|invite`. K shows it. The
+  focused input takes typing, paste and IME, Enter for DONE and Escape to
+  cancel, and a pad drives the keys; with the input unfocused, the arrows,
+  Enter (A), Escape (B), Tab (X), Backspace (LB), Space (RB), Shift (L3),
+  `[` and `]` (LT and RT) and End (Start) do;
 - `?overlay=message` to show the message: by default f069's BlockUser, or
   `&kind=tell|ask`, `&text=` and `&default=yes|no`. M shows or hides it,
   and `messageDialog.ts` lays its buttons over the canvas;
@@ -144,9 +149,9 @@ key, click or touch. The room's TV has its own (`crtAudio.ts`).
 - The message has no progress bar (ShowProgress), and panel8's one-texel
   bottom rule is not drawn. Its Body words are in the data face, narrower
   than retail's, so a line holds more before it wraps.
-- The keyboard has no Japanese grid, no USB-keyboard path (TIDactivate:
-  slice 7's hidden input stands for it) and no fade at the end of the edit
-  line. Its pointer highlight is by eye.
+- The keyboard has no Japanese grid and no fade at the end of the edit
+  line; the hidden input stands for retail's USB-keyboard path
+  (TIDactivate). Its pointer highlight and the typing sounds are by eye.
 - The layer's wash lerps in a straight line: Theseus names the lerper but
   not its curve, and the transform lerps are straight.
 - The Games screen's game picker (the retail device picker, for more than

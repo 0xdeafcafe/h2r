@@ -555,6 +555,8 @@ export default function Dashboard() {
   }
   // A gamepad steers the same way; in a form its stick leaves the text caret alone.
   function onPad(a: Action) {
+    // The on-screen keyboard takes a pad's buttons itself (keyboardInput.ts).
+    if (document.querySelector("[data-xdash-keyboard]:not([hidden])")) return;
     const typing = document.activeElement?.closest?.("input, textarea, select");
     const rowField = typing && (document.activeElement as HTMLElement).dataset?.nav && (a === "up" || a === "down");
     if (typing && a !== "select" && a !== "back" && !rowField) return;

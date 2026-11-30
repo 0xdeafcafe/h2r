@@ -8,9 +8,10 @@
 // 0.25 s fade. The parts are keyboardParts.ts's numbers; no retail mesh ships
 // (THIRD_PARTIES.md).
 //
-// The typed text is the model's (`KeyboardState`). A hidden page input
-// (slice 7) mirrors into it with `mirror`, and `onChange` reports every edit
-// the 3D keys make so the input can follow.
+// The typed text is the model's (`KeyboardState`). The page's hidden input
+// (web/src/dash/keyboardInput.ts) mirrors into it with `mirror`, and
+// `onChange` reports every edit the 3D keys make so the input can follow;
+// `lineBox` and `caretAt` place the input over the edit line.
 
 import * as THREE from "three";
 import { falloff, type Falloff } from "./falloff";
@@ -348,6 +349,22 @@ const LABEL_SCALE = 5.25;
 /** The cursor quad in the line's units: x to x + 0.1, y -0.1 to 0.75, the
  * line's colour at full alpha [data] (Theseus Text.md, CreateCursorMesh). */
 const CARET = { w: 0.1, y0: -0.1, y1: 0.75 } as const;
+/** The edit line's box in its own units: its width 16.8 [data] (kb/:393-415,
+ * -16.8: no wrap) across, and the cursor's height with a little below for
+ * descenders (by eye: the box is only the tap target over the line). */
+export const LINE_BOX = { x0: 0, x1: 16.8, y0: -0.3, y1: 1 } as const;
+
+/** The caret nearest `x` along a line of `text`, `x` in the line's units and
+ * `width` a string's width in them: the code point boundary closest to it. */
+export function caretFor(text: string, x: number, width: (s: string) => number): number {
+  const cps = [...text];
+  let best = 0, bestD = Math.abs(x);
+  for (let i = 1; i <= cps.length; i++) {
+    const d = Math.abs(width(cps.slice(0, i).join("")) - x);
+    if (d < bestD) { best = i; bestD = d; }
+  }
+  return best;
+}
 
 /** A part's geometry with every face turned out (from the solid's middle),
  * for the keys, which cull their backs (MK_KEY has no cull-none flag). */
@@ -401,6 +418,11 @@ export interface Keyboard {
   /** The keys, where they land on a picture of `aspect` once grown, as boxes
    * from 0 to 1 (y down), each with its first cell. */
   targets(aspect: number, tall?: number): { row: number; col: number; box: Box }[];
+  /** The edit line (`LINE_BOX`) where it lands on a picture of `aspect` once
+   * grown, from 0 to 1 (y down); null while hidden. */
+  lineBox(aspect: number, tall?: number): Box | null;
+  /** The caret at `u` (0 to 1) across `lineBox`: a tap on the line. */
+  caretAt(u: number): number;
   /** Called after every change of the state, the title or shown. */
   onChange: ((s: KeyboardState) => void) | null;
 }
@@ -542,6 +564,34 @@ export function createKeyboard(): Keyboard {
   const layer = createLayer({ name: "keyboard", fade: LAYER.fade, viewpoint: KEYBOARD_VIEWPOINT, content: grow, tick: (now) => { advance(now); files.advance(now); } });
   const changed = () => api.onChange?.(state);
 
+  /** Runs `f` with the keyboard grown and the layer's camera set to `aspect`,
+   * `box` projecting a local box under a world matrix to the picture. */
+  const grown = <T>(aspect: number, tall: number, f: (box: (b: THREE.Box3, m: THREE.Matrix4) => Box) => T): T => {
+    const cam = layer.camera;
+    const fov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(KEYBOARD_VIEWPOINT.fov / 2) * tall));
+    if (cam.aspect !== aspect || cam.fov !== fov) { cam.aspect = aspect; cam.fov = fov; cam.updateProjectionMatrix(); }
+    // Where the keys land once grown, whatever the grow's moment.
+    const was = grow.matrix.clone();
+    grow.matrix.identity();
+    layer.scene.updateMatrixWorld(true);
+    cam.updateMatrixWorld();
+    const w = new THREE.Box3(), p = new THREE.Vector3();
+    const out = f((local, m) => {
+      const b = { x0: 1, y0: 1, x1: 0, y1: 0 };
+      w.copy(local).applyMatrix4(m);
+      for (let c = 0; c < 8; c++) {
+        p.set(c & 1 ? w.max.x : w.min.x, c & 2 ? w.max.y : w.min.y, c & 4 ? w.max.z : w.min.z).project(cam);
+        const x = (p.x + 1) / 2, y = (1 - p.y) / 2;
+        b.x0 = Math.min(b.x0, x); b.x1 = Math.max(b.x1, x);
+        b.y0 = Math.min(b.y0, y); b.y1 = Math.max(b.y1, y);
+      }
+      return b;
+    });
+    grow.matrix.copy(was);
+    layer.scene.updateMatrixWorld(true);
+    return out;
+  };
+
   const api: Keyboard = {
     layer,
     get shown() { return shown; },
@@ -590,31 +640,19 @@ export function createKeyboard(): Keyboard {
     },
     targets(aspect, tall = 1) {
       if (!shown) return [];
-      const cam = layer.camera;
-      const fov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(KEYBOARD_VIEWPOINT.fov / 2) * tall));
-      if (cam.aspect !== aspect || cam.fov !== fov) { cam.aspect = aspect; cam.fov = fov; cam.updateProjectionMatrix(); }
-      // Where the keys land once grown, whatever the grow's moment.
-      const was = grow.matrix.clone();
-      grow.matrix.identity();
-      layer.scene.updateMatrixWorld(true);
-      cam.updateMatrixWorld();
-      const box = new THREE.Box3(), p = new THREE.Vector3();
-      const out = keys.map((k, i) => {
-        const b = { x0: 1, y0: 1, x1: 0, y1: 0 };
+      return grown(aspect, tall, (box) => keys.map((k, i) => {
         if (!k.mesh.geometry.boundingBox) k.mesh.geometry.computeBoundingBox();
-        box.copy(k.mesh.geometry.boundingBox!).applyMatrix4(k.mesh.matrixWorld);
-        for (let c = 0; c < 8; c++) {
-          p.set(c & 1 ? box.max.x : box.min.x, c & 2 ? box.max.y : box.min.y, c & 4 ? box.max.z : box.min.z).project(cam);
-          const x = (p.x + 1) / 2, y = (1 - p.y) / 2;
-          b.x0 = Math.min(b.x0, x); b.x1 = Math.max(b.x1, x);
-          b.y0 = Math.min(b.y0, y); b.y1 = Math.max(b.y1, y);
-        }
         const cell = NODE_CELLS[i]!;
-        return { row: Math.floor(cell / COLS), col: cell % COLS, box: b };
-      });
-      grow.matrix.copy(was);
-      layer.scene.updateMatrixWorld(true);
-      return out;
+        return { row: Math.floor(cell / COLS), col: cell % COLS, box: box(k.mesh.geometry.boundingBox!, k.mesh.matrixWorld) };
+      }));
+    },
+    lineBox(aspect, tall = 1) {
+      if (!shown) return null;
+      const local = new THREE.Box3(new THREE.Vector3(LINE_BOX.x0, LINE_BOX.y0, 0), new THREE.Vector3(LINE_BOX.x1, LINE_BOX.y1, 0));
+      return grown(aspect, tall, (box) => box(local, lineText.matrixWorld));
+    },
+    caretAt(u) {
+      return caretFor(state.text, Math.max(0, Math.min(1, u)) * (LINE_BOX.x1 - LINE_BOX.x0) + LINE_BOX.x0, (w) => measureData(w) * BODY_CAP);
     },
   };
   return api;

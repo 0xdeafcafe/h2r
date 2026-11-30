@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- Dev page for the dashboard scene (src/xdash/): ?w=&h= size; ?attract=1 flies the menu in; ?items=A,B,C,D[,E] sets the bars' words; ?art=<url> holds a picture in the orb; ?screen=games starts on the Games screen; ?overlay=wait shows the wait cursor's layer over it (W shows or hides it); ?overlay=keyboard shows the on-screen keyboard (&title=, &text=, &max=; K shows or hides it), driven by arrows, Enter (A), Escape (B), Tab (X, the next page), Backspace (LB), Space (RB), Shift (L3), [ and ] (LT and RT) and End (Start); ?overlay=message shows the message (&kind=block|tell|ask, &text=, &default=yes|no; M shows or hides it), whose page buttons and keys (arrows, Enter, Escape) are messageDialog.ts's; arrows move, Enter or A presses (into Games from the main menu), Escape or B backs out; ?ref=<file in public/_ref/> lays a reference over it (&split=0..1 its share, from the left); ?still=1 stops the clock (window.renderAt(seconds) draws one frame). Not built. -->
+<!-- Dev page for the dashboard scene (src/xdash/): ?w=&h= size; ?attract=1 flies the menu in; ?items=A,B,C,D[,E] sets the bars' words; ?art=<url> holds a picture in the orb; ?screen=games starts on the Games screen; ?overlay=wait shows the wait cursor's layer over it (W shows or hides it); ?overlay=keyboard shows the on-screen keyboard (&title=, &text=, &max=, &field=username|code|invite; K shows it) over its hidden input (keyboardInput.ts: typing, paste, IME, Enter for DONE, Escape to cancel, and a pad's buttons), and, while the input hasn't the focus, the keys Enter (A), Escape (B), Tab (X, the next page), Backspace (LB), Space (RB), Shift (L3), [ and ] (LT and RT) and End (Start); ?overlay=message shows the message (&kind=block|tell|ask, &text=, &default=yes|no; M shows or hides it), whose page buttons and keys (arrows, Enter, Escape) are messageDialog.ts's; arrows move, Enter or A presses (into Games from the main menu), Escape or B backs out; ?ref=<file in public/_ref/> lays a reference over it (&split=0..1 its share, from the left); ?still=1 stops the clock (window.renderAt(seconds) draws one frame). Not built. -->
 <html><head><meta charset="utf-8"><title>xdash</title>
 <style>@font-face { font-family: "Barlow Condensed"; src: url("/src/dash/fonts/BarlowCondensed-Medium.ttf") format("truetype"); font-weight: 500; }
 html,body{margin:0;background:#000}canvas{display:block}#ref{position:absolute;left:0;top:0;pointer-events:none}#ui{position:absolute;left:0;top:0}</style></head>
@@ -9,6 +9,7 @@ import { createXdash } from "/src/xdash/scene.ts";
 import { TextureLoader } from "three";
 import { mountMessageDialog } from "/src/dash/messageDialog.ts";
 import { createDashSound } from "/src/dash/dashSound.ts";
+import { KEYBOARD_FIELDS, mountKeyboardInput } from "/src/dash/keyboardInput.ts";
 const q = new URLSearchParams(location.search);
 const w = +(q.get("w") ?? 1288), h = +(q.get("h") ?? 942);
 const c = document.getElementById("c");
@@ -28,13 +29,13 @@ const keys = { ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: 
 const kbKeys = { ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right", Enter: "select", Escape: "back", Tab: "page", Backspace: "backspace", " ": "space", Shift: "shift", "[": "caretLeft", "]": "caretRight", End: "done" };
 addEventListener("keydown", (e) => {
   if (x.layers.owner !== x.keyboard.layer) return;
+  // The hidden input takes its own keys (keyboardInput.ts).
+  if (e.target.closest?.("[data-xdash-keyboard]")) return;
   const k = kbKeys[e.key];
   if (!k) return;
   e.preventDefault();
   e.stopImmediatePropagation();
-  const r = x.keyboard.act(k, clock());
-  for (const cue of r.cues) sound.cue(cue);
-  if (r.outcome) console.log("keyboard", r.outcome);
+  kbInput.pad(k);
 }, { capture: true });
 addEventListener("keydown", (e) => {
   const k = keys[e.key];
@@ -74,7 +75,11 @@ const openMessage = () => {
   else x.message.block(text, clock());
 };
 // The retail scene file's title and a word, unless told otherwise.
-const openKeyboard = () => x.keyboard.show({ title: q.get("title") ?? "NAME SOUNDTRACK", text: q.get("text") ?? "My Mix", max: q.get("max") ? +q.get("max") : undefined }, clock());
+const kbFields = Object.values(KEYBOARD_FIELDS).filter((f) => f.name !== "text");
+const kbInput = mountKeyboardInput({ host: ui, x, clock, cue: (cue) => sound.cue(cue), fields: kbFields, finished: (r) => console.log("keyboard", r), filled: (name, value) => console.log("filled", name, value) });
+window.kbInput = kbInput;
+const kbField = () => { const f = KEYBOARD_FIELDS[q.get("field")] ?? KEYBOARD_FIELDS.text; return q.get("max") ? { ...f, maxLength: +q.get("max") } : f; };
+const openKeyboard = () => kbInput.open({ title: q.get("title") ?? "NAME SOUNDTRACK", text: q.get("text") ?? "My Mix", field: kbField() });
 addEventListener("keydown", (e) => {
   if (e.key !== "k" || x.layers.owner === x.keyboard.layer) return;
   openKeyboard();

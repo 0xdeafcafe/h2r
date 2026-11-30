@@ -6,13 +6,16 @@
 // pointer and for screen readers (a click turns to the item and opens it;
 // hovering turns nothing, so the bars never move out from under it), and
 // over the A and B pods (hovering lights the pod, a click is the button);
-// the keyboard and pads drive it through Dashboard.tsx.
+// the keyboard and pads drive it through Dashboard.tsx. The on-screen
+// keyboard's hidden input (keyboardInput.ts) is mounted over it, for the
+// flows that open the keyboard (`keyboard`).
 
 import * as THREE from "three";
 import { For, Show, createEffect, on, onCleanup, onMount, type JSX } from "solid-js";
 import { type Crop, DISC, type GamesInput, type GamesModel, type GamesOutcome } from "../xdash/games";
 import { createXdash, type Xdash } from "../xdash/scene";
 import { createDashSound } from "./dashSound";
+import { KEYBOARD_FIELDS, mountKeyboardInput, type KeyboardField } from "./keyboardInput";
 import { dashShown } from "../RoomDoor";
 import { takeXdash } from "./xdashReady";
 import "../styles/dash-xdash.css";
@@ -27,6 +30,9 @@ export interface XdashMenuApi {
   press(): void;
   /** Input on the Games screen; none while the camera moves between screens. */
   games(input: GamesInput): GamesOutcome;
+  /** Open the on-screen keyboard over a field (keyboardInput.ts); `finished`
+   * hears DONE's text or a cancel. */
+  keyboard(o: { title: string; text?: string; field?: KeyboardField }, finished: (outcome: { kind: "done"; text: string } | { kind: "cancel" }) => void): void;
 }
 
 export default function XdashMenu(props: {
@@ -62,6 +68,7 @@ export default function XdashMenu(props: {
   canvas.setAttribute("aria-hidden", "true");
   let orbHit: HTMLButtonElement | undefined;
   let below!: HTMLDivElement;
+  let overlay!: HTMLDivElement;
   const hits: HTMLButtonElement[] = [];
   const podHits: Partial<Record<"A" | "B", HTMLButtonElement>> = {};
   let x: Xdash | null = null;
@@ -88,7 +95,16 @@ export default function XdashMenu(props: {
     if (props.screen === "games" && props.fromTv) void dash.warm().catch(() => {});
     if (props.screen === "games" && props.fromTv) later = setTimeout(() => { if (x && props.screen === "games") { sound.cue("fly"); x.goTo("games"); } }, FLY_AFTER * 1000);
     else if (props.screen === "games") { dash.goTo("games"); dash.update(performance.now() / 1000 + 2); }
+    // The keyboard's hidden input, with the account flows' fields in its form.
+    let finished: ((r: { kind: "done"; text: string } | { kind: "cancel" }) => void) | null = null;
+    const kbInput = mountKeyboardInput({
+      host: overlay, x: dash, clock: () => performance.now() / 1000, cue: (c) => sound.cue(c),
+      fields: [KEYBOARD_FIELDS.username, KEYBOARD_FIELDS.code],
+      finished: (r) => { const f = finished; finished = null; f?.(r); },
+    });
+    onCleanup(() => kbInput.dispose());
     props.bind?.({
+      keyboard: (k, f) => { finished = f; kbInput.open(k); },
       press: () => { dash.press(); sound.cue("select"); },
       games: (input) => {
         const out: GamesOutcome = dash.moving || dash.screen !== "games" ? { kind: "none" } : dash.games().act(input, performance.now() / 1000);
@@ -255,6 +271,7 @@ export default function XdashMenu(props: {
           </button>
         )}
       </For>
+      <div ref={overlay} class="dx-xdash-overlay" />
       <div ref={below} class="dx-xdash-below" style={{ display: onMenu() ? undefined : "none" }}>{props.children}</div>
       <Show when={onMenu() && props.orb}>
         {(o) => (

@@ -1,7 +1,7 @@
 # The 3D dashboard's overlays: layer, keyboard, message and wait
 
 Status: Partly built. The layer, the keyboard, the message and the wait cursor of the [3D dashboard](../xdash.md); the message's progress bar is not built.
-Code: `web/src/xdash/layer.ts` (`Layers`), `keyboard.ts`, `keyboardParts.ts`, `message.ts`, `messageParts.ts`, `wait.ts`; the page's parts `web/src/dash/messageDialog.ts`. Tests: `web/test/xdash.test.ts`.
+Code: `web/src/xdash/layer.ts` (`Layers`), `keyboard.ts`, `keyboardParts.ts`, `message.ts`, `messageParts.ts`, `wait.ts`; the page's parts `web/src/dash/messageDialog.ts` and `web/src/dash/keyboardInput.ts`. Tests: `web/test/xdash.test.ts`, `web/test/xdash-keyboard.test.ts`, `web/test/xdash-keyboard-input.test.ts`.
 Switch: none.
 
 | Layer | Retail | Fade | Draw order |
@@ -86,7 +86,8 @@ the picture.
 
 `mirror(value, caret)` loads a page input's value and caret into the line
 (null for the whole string selected), and `onChange` reports each change
-the keys make, so a hidden `<input>` and the 3D line stay one text.
+the keys make, so [the hidden input](#the-hidden-input) and the 3D line
+stay one text.
 
 The scene is built in the order Render draws: the five tubes
 (TubesFade), the panel back (PanelBacking_02, black, under keyboard_alpha's
@@ -112,6 +113,53 @@ On a 1288 × 942 picture the keys and the frame land within 2 px of the
 account design's signed-off mock, which draws the same retail data, and the
 highlight and key fills match it to the unit
 ([notes/2026-11-30-keyboard.md](../notes/2026-11-30-keyboard.md)).
+
+### The hidden input
+
+`web/src/dash/keyboardInput.ts` (`mountKeyboardInput`) puts a real `<form>`
+behind the keyboard, so the browser does the typing, paste, IME, undo and
+autofill, and the 3D line shows the result.
+
+| Path | Into the model | Out to the input |
+|---|---|---|
+| typing, paste, IME, undo, autofill | `input` and `selectionchange`: `mirrorOf` then `mirror(value, caret)` | none: the input is the source |
+| the pad, the 3D keys | `act` | `onChange`: value and `selectionFor`'s selection |
+| a tap on the text line | `caretAt(u)` at the tap's place | the caret set there |
+
+- **The form.** One `<input>` per field the flow names (`KEYBOARD_FIELDS`:
+  `username`, `code` with `one-time-code` and `inputmode="numeric"`,
+  `invite`, `text`), each with its `<label>`, the form labelled by the
+  keyboard's title. The live field takes `tabindex=0` and the hint
+  "Enter to finish, Escape to cancel"; the others stay in the DOM,
+  `tabindex=-1` and `aria-hidden`, so a password manager sees the whole
+  sign-in form. A fill of another field goes to `filled`. Done is the
+  form's submit, Cancel a button.
+- **Where it sits.** Over the edit line (`lineBox`, `LINE_BOX`), its text
+  and caret transparent, 16 px so iOS doesn't zoom, a real box so IME,
+  autofill and assistive tech find it.
+- **Units.** The input counts UTF-16 units and the model code points
+  (`unitsOf`, `codePointsOf`). The whole value selected is the model's
+  cursor −1.
+- **Keys.** Enter is DONE and Escape cancels; every other key is the
+  input's own (arrows move its caret), and none reaches the page's key map.
+  Each accepted insert or delete plays `stroke2`, an insert past the
+  field's `maxlength` `error` (`typedCues`, `overLimit`; by eye).
+- **IME.** While composing, the line shows the composing text, pad keys
+  other than the d-pad play `error`, and Enter belongs to the IME.
+- **The pad.** While the keyboard shows, `mountKeyboardInput` polls the pads
+  (`keyboardPadHeld`) and acts on each press; `Dashboard.tsx` `onPad` stands
+  aside. A pad's A that opened the keyboard counts as held.
+- **The 3D keys.** An unseen, `aria-hidden` button over each (`targets`)
+  cancels `pointerdown`, so a click or tap never takes the focus: hover is
+  `point`, a click is `point` then A.
+- **Phones** (account design Q9). On a fine pointer, opening focuses the
+  input. On a coarse one nothing is focused, so the system keyboard stays
+  down and the 3D keys work alone; a tap on the line focuses the input and
+  the system keyboard rises.
+
+`XdashMenu.tsx` mounts it with the username and code fields and offers
+`keyboard(o, finished)` to the flows; `xdash.html` mounts it with every
+field (`&field=`).
 
 ### Message
 
