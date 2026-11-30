@@ -2,6 +2,8 @@
 
 pub mod block;
 pub mod build;
+pub mod net;
 pub mod refs;
 pub mod route;
 pub mod search;
+pub mod smooth;

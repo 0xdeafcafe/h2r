@@ -4,7 +4,16 @@
 # islands, L3 functions. Two panels, same layout: retail Halo 2 (all original
 # code) and now (lifted / Rust / pruned).
 import sqlite3, collections, sys, html, json
-db, out_svg, out_html, out_tab = sys.argv[1:5]
+# --html OUT [--ledger F]: the zoomable page (islands-treemap.html is its template);
+# then only <graph db> is needed. Otherwise the four positionals make the SVG, HTML and table.
+args = sys.argv[1:]; HTML_OUT = LEDGER = None
+for flag in ('--html', '--ledger'):
+    if flag in args:
+        i = args.index(flag); val = args[i + 1]; del args[i:i + 2]
+        if flag == '--html': HTML_OUT = val
+        else: LEDGER = val
+db = args[0]
+if not HTML_OUT: out_svg, out_html, out_tab = args[1:4]
 c = sqlite3.connect(db)
 F = {a: dict(side=s, bytes=b or 0, name=n or '', src=src, lib=lib) for a, s, b, n, src, lib in
      c.execute("select addr,side,bytes,coalesce(name,''),source,lib from functions")}
@@ -65,8 +74,9 @@ def cname(fs):
     if named: return f"{F[named[0]]['name']} and {len(fs)-1} more"
     return f"{min(fs):#x}..{max(fs):#x}"
 order_cl = sorted(groups, key=lambda k: -by(groups[k]))
-L1 = [(cname(groups[k]), k, groups[k]) for k in order_cl[:40]]
-L1.append(('Other systems', None, [a for k in order_cl[40:] for a in groups[k]]))
+NL1 = len(order_cl) if HTML_OUT else 40   # the page keeps every system, so none hides in "Other"
+L1 = [(cname(groups[k]), k, groups[k]) for k in order_cl[:NL1]]
+if order_cl[NL1:]: L1.append(('Other systems', None, [a for k in order_cl[NL1:] for a in groups[k]]))
 # Level 2: within a system, functions grouped by the island they sit in: the
 # nearest called-out island above them, else their top-level island.
 def home(a):
@@ -76,14 +86,48 @@ def home(a):
         top = v; v = idom[v]
     return top if a in idom else None
 H_OF = {a: home(a) for a in F}
+def tag_of(v):
+    if NET[0] <= v < NET[1]: return 'Network stack'
+    return CALLOUTS.get(v)
 def L2_of(k, fs):
     g = collections.defaultdict(list)
     for a in fs: g[H_OF[a]].append(a)
     items = sorted(g.items(), key=lambda kv: -by(kv[1]))
-    out = [(label(v) if v is not None else 'unreached', v, f) for v, f in items[:16]]
-    rest = [a for _, f in items[16:] for a in f]
+    keep = [kv for i, kv in enumerate(items) if i < 16 or (kv[0] is not None and tag_of(kv[0]))]
+    out = [(label(v) if v is not None else 'unreached', v, f) for v, f in keep]
+    rest = [a for i, (_, f) in enumerate(items) if i >= 16 and not (items[i][0] is not None and tag_of(items[i][0])) for a in f]
     if rest: out.append(('smaller islands', None, rest))
     return out
+if HTML_OUT:
+    import os, glob
+    ran = {}   # addr -> entries; covered -> counted by some session
+    covered = []
+    lp = LEDGER or (sorted(glob.glob(os.path.expanduser('~/Library/Caches/h2recomp/coverage/*.json')), key=os.path.getmtime) or [None])[-1]
+    if lp:
+        led = json.load(open(lp)); ran = {f['addr']: f['entries'] for f in led['functions']}
+        covered = [(x['start'], x['end']) for x in led['covered']]
+    def ran_of(a):
+        if a in ran: return ran[a]
+        return 0 if any(s <= a < e for s, e in covered) else -1
+    SIDE = {'lifted': 0, 'rust': 1, 'dropped': 2}
+    names = {}
+    def fn(a):
+        f = F[a]
+        if f['name']: names[a] = f['name']
+        return [a, f['bytes'], SIDE.get(f['side'], 0), len(pred[a] - {ROOT}), len(succ[a]), ran_of(a)]
+    tree = []
+    for n1, v1, fs1 in L1:
+        isl = []
+        for n2, v2, fs2 in L2_of(v1, fs1):
+            fs2 = sorted(fs2, key=lambda a: -F[a]['bytes'])
+            isl.append({'n': n2, 'v': v2, 'tag': tag_of(v2) if v2 is not None else None, 'f': [fn(a) for a in fs2]})
+        tree.append({'n': n1, 'i': isl})
+    data = {'tree': tree, 'names': {hex(a): n for a, n in names.items()}, 'ledger': bool(lp),
+            'regions': [{'tag': t, 'v': v} for v, t in list(CALLOUTS.items())] + [{'tag': 'Network stack', 'v': NET[0]}]}
+    tpl = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'islands-treemap.html')).read()
+    open(HTML_OUT, 'w').write(tpl.replace('/*DATA*/null', json.dumps(data, separators=(',', ':'))))
+    print('wrote', HTML_OUT, 'ledger' if lp else 'no ledger', sum(len(i['f']) for c in tree for i in c['i']), 'functions')
+    sys.exit(0)
 # Squarify.
 def squarify(items, x, y, w, h):
     items = [it for it in items if it[0] > 0]
