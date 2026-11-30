@@ -406,6 +406,7 @@ fn compile_with_sun(
         shadow: [None; 4],
         sharp_shadow: 0,
         sun_stage,
+        sun_receive: false,
         // The world's, the layers', the fog's and the water's passes draw
         // in a game view (an editor's layers check their own mask first,
         // `layers_load::load_with`).
@@ -942,6 +943,9 @@ pub(crate) struct PassParts<'a> {
     /// The lightmap stage the live sun puts `I + D * S` in
     /// ([`psh::PixelOptions::sun_stage`]); `None` is retail's.
     pub sun_stage: Option<u8>,
+    /// An object's lit pass that receives the sun's shadow
+    /// ([`psh::PixelOptions::sun_receive`]); `false` is retail's.
+    pub sun_receive: bool,
     /// The view constants the stage drawing the pass gives it: a program
     /// reading another is refused, named ([`ViewGiven::check`]).
     pub view: ViewGiven,
@@ -1035,6 +1039,7 @@ fn translate_program(
         shadow: p.shadow,
         sharp_shadow: p.sharp_shadow,
         sun_stage: p.sun_stage,
+        sun_receive: p.sun_receive,
         // A pass compiled in a marching layer ([`march_scope`]) marches
         // the view's copies for its reflections.
         ssr: if MARCH.get() { psh::ssr::reflection_stages(&def, p.dims) } else { 0 },

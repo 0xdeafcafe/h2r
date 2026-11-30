@@ -63,6 +63,7 @@ fn program(gel: bool) -> LightProgram {
         shadow: [None; 4],
         sharp_shadow: 0,
         sun_stage: None,
+        sun_receive: false,
         view: crate::program::ViewGiven::game_view("light tiles test"),
     })
     .expect("translates");

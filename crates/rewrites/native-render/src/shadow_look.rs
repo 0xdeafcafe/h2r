@@ -310,6 +310,7 @@ fn compile(
         shadow,
         sharp_shadow: if sharp { shadow_mask(&shadow) } else { 0 },
         sun_stage: None,
+        sun_receive: false,
         view,
     })?;
     crate::program::pixel_parity(&t.def, &look.stage_states, t.dims.map(|d| d.is_some()))?;

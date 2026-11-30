@@ -727,6 +727,10 @@ struct LitProgram {
     /// ([`crate::frame_graph::reflections::bound`]): this is what it binds
     /// where no stage supplies one.
     march: Option<wgpu::BindGroup>,
+    /// A program compiled with `PixelOptions::sun_receive` binds the sun's
+    /// block, cascades and sampler at `SUN_RECEIVE_GROUP`
+    /// ([`Shared::sun_group`]).
+    sun: Option<wgpu::BindGroup>,
     source_map: Option<&'static str>,
     /// `pass.program.wgsl` is emptied once the module exists: this is the
     /// set's one copy of the source, for the stipple variant
@@ -762,6 +766,13 @@ struct LitProgram {
     pipelines: HashMap<PipelineSlot, (PipelineKey, Arc<PendingPipeline>)>,
     inherited: InheritedState,
     _count: mem_watch::Gauge,
+}
+
+/// Whether a module's pixel half receives the live sun's shadow
+/// (`shaders::psh::PixelOptions::sun_receive`): it declares the block at
+/// `SUN_RECEIVE_GROUP`.
+fn receives_sun_shadow(wgsl: &str) -> bool {
+    wgsl.contains("@group(3) @binding(0) var<uniform> xps_sun")
 }
 
 /// The PRT stream's vertex layout `draw` binds with `program`: `Some(None)`
@@ -867,6 +878,9 @@ pub struct LitObjects {
     view_copies: [Option<wgpu::TextureView>; 2],
     /// The scene copies ([`LitObjects::scene_copy`]): the view snapshots.
     snapshots: crate::snapshot_gpu::Snapshots,
+    /// Whether the next draws take the live sun's shadow: the view's block
+    /// holds this view's rows ([`LitObjects::set_sun_live`]).
+    sun_live: bool,
 }
 
 /// The size of the scene copy: [`crate::snapshot_gpu::extent`].
@@ -940,6 +954,9 @@ struct Shared {
     /// Few distinct, and the descriptor does not hash.
     samplers: Vec<(wgpu::SamplerDescriptor<'static>, wgpu::Sampler)>,
     images: HashMap<StageImage, wgpu::TextureView>,
+    /// The sun's receive group ([`Shared::sun_layout`], [`Shared::sun_group`]).
+    sun_layout: Option<wgpu::BindGroupLayout>,
+    sun_group: Option<wgpu::BindGroup>,
     created: Created,
 }
 
@@ -968,6 +985,37 @@ impl Shared {
         });
         self.layouts.insert(entries.to_vec(), layout.clone());
         layout
+    }
+
+    /// The layout of the group a program that receives the sun's shadow
+    /// binds ([`crate::sun_world::SunShared::receive_layout_entries`]).
+    fn sun_layout(&mut self, device: &wgpu::Device) -> wgpu::BindGroupLayout {
+        self.sun_layout
+            .get_or_insert_with(|| {
+                device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                    label: Some("native object program sun"),
+                    entries: &crate::sun_world::SunShared::receive_layout_entries(),
+                })
+            })
+            .clone()
+    }
+
+    /// The device's sun block, cascades and sampler as that layout's
+    /// group: the buffer the world stage writes each view
+    /// ([`crate::gpu::GpuWorld::sun_frame`]).
+    fn sun_group(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) -> wgpu::BindGroup {
+        if let Some(group) = &self.sun_group {
+            return group.clone();
+        }
+        let layout = self.sun_layout(device);
+        let sun = crate::sun_world::shared(device, queue);
+        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("native object program sun"),
+            layout: &layout,
+            entries: &sun.receive_entries(),
+        });
+        self.sun_group = Some(group.clone());
+        group
     }
 
     fn sampler(&mut self, device: &wgpu::Device, descriptor: wgpu::SamplerDescriptor<'static>) -> wgpu::Sampler {
@@ -999,9 +1047,19 @@ impl Shared {
         // A program that marks its reflections for the march binds its
         // group after the textures'.
         let march = wgsl.contains("xps_ssr_colour").then(|| crate::frame_graph::reflections::layout(device));
+        // A program that receives the sun's shadow binds its group at 3,
+        // with group 2 left empty where there is no march.
+        let sun = receives_sun_shadow(wgsl).then(|| self.sun_layout(device));
+        let mut groups = vec![Some(uniforms), Some(textures.1)];
+        if march.is_some() || sun.is_some() {
+            groups.push(march.as_ref());
+        }
+        if sun.is_some() {
+            groups.push(sun.as_ref());
+        }
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("native object program"),
-            bind_group_layouts: &[Some(uniforms), Some(textures.1)].into_iter().chain(march.as_ref().map(Some)).collect::<Vec<_>>(),
+            bind_group_layouts: &groups,
             immediate_size: 0,
         });
         let shader = ShaderProgram {
@@ -1246,6 +1304,7 @@ impl LitObjects {
             shared: Shared::default(),
             view_copies: [None, None],
             snapshots: Default::default(),
+            sun_live: false,
         }
     }
 
@@ -1268,7 +1327,19 @@ impl LitObjects {
             shared: Shared::default(),
             view_copies: [None, None],
             snapshots: Default::default(),
+            sun_live: false,
         }
+    }
+
+    /// Whether the draws that follow take the live sun's shadow
+    /// (docs/graphics/dynamic-lighting.md, slice 5): true in a game view
+    /// whose world drew the sun's cascades and block
+    /// ([`crate::gpu::GpuWorld::sun_frame`]), false anywhere the block
+    /// holds other rows (the ocean's mirror) or the Lighting row is not
+    /// Dynamic. A pass compiled with `PixelOptions::sun_receive` then draws
+    /// retail's colour: its share is zeroed per draw (`issued`).
+    pub fn set_sun_live(&mut self, live: bool) {
+        self.sun_live = live;
     }
 
     /// The GPU resources this set made for its programs so far.
@@ -1460,11 +1531,12 @@ impl LitObjects {
         // The module is made and the shared copy kept: a program per model,
         // material and pass would otherwise each own the whole source.
         let march = crate::frame_graph::reflections::marches(&pass.program).then(|| crate::frame_graph::reflections::no_march(device));
+        let sun = receives_sun_shadow(&wgsl).then(|| self.shared.sun_group(device, queue));
         pass.program.wgsl = String::new();
         static PROGRAMS: mem_watch::Counter = mem_watch::Counter::new("native.object_programs");
         Some(LitProgram {
             _count: PROGRAMS.track(1),
-            march, source_map, wgsl, pass, compiler, stipple: None, layout_entries, textures_layout, views, frame_views, frame_groups: Vec::new(), samplers, textures,
+            march, sun, source_map, wgsl, pass, compiler, stipple: None, layout_entries, textures_layout, views, frame_views, frame_groups: Vec::new(), samplers, textures,
             accum_groups: Vec::new(), pipelines: HashMap::new(), inherited: Default::default(),
         })
     }
@@ -1871,6 +1943,12 @@ impl LitObjects {
         if let Some(rows) = d.stipple {
             pixel.stipple = rows;
         }
+        // The sun's block holds the view's rows: a draw under another
+        // projection (the first person's aux depth) or in another view
+        // takes no shadow.
+        if !self.sun_live || d.aux_depth.is_some() {
+            pixel.eye[3] = 0.0;
+        }
         if let Some(aux) = &d.aux_depth {
             with_aux_depth(&mut vertex, &mut pixel, aux);
             // This per-part matrix replaced the view upload above.
@@ -2164,6 +2242,9 @@ impl LitObjects {
                 BoundGroup::new(1, textures),
             ];
             groups.extend(crate::frame_graph::reflections::bound(p.march.as_ref()));
+            if let Some(sun) = &p.sun {
+                groups.push(BoundGroup::new(shaders::psh::SUN_RECEIVE_GROUP, sun.clone()));
+            }
             // Carry the resolved reference, including a marked part's mode 2.
             let state = gfx::state::RenderState { stencil: d.state.stencil, ..Default::default() };
             // A PRT draw's stream, gathered at the hook, in this

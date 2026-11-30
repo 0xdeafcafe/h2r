@@ -349,6 +349,72 @@ impl SunShared {
     }
 }
 
+impl SunShared {
+    /// The layout of the group a program with
+    /// `shaders::psh::PixelOptions::sun_receive` binds at
+    /// [`shaders::psh::SUN_RECEIVE_GROUP`]: the block, the cascades and the
+    /// comparison sampler of [`Self::layout_entries`], at
+    /// [`shaders::psh::SUN_RECEIVE_BINDINGS`].
+    pub fn receive_layout_entries() -> [wgpu::BindGroupLayoutEntry; 3] {
+        let [_, block, map, compare] = Self::layout_entries();
+        let [b, m, c] = shaders::psh::SUN_RECEIVE_BINDINGS;
+        [
+            wgpu::BindGroupLayoutEntry { binding: b, ..block },
+            wgpu::BindGroupLayoutEntry { binding: m, ..map },
+            wgpu::BindGroupLayoutEntry { binding: c, ..compare },
+        ]
+    }
+
+    /// The entries of [`Self::receive_layout_entries`]'s group.
+    pub fn receive_entries(&self) -> [wgpu::BindGroupEntry<'_>; 3] {
+        let [_, block, map, compare] = self.entries(None);
+        let [b, m, c] = shaders::psh::SUN_RECEIVE_BINDINGS;
+        [
+            wgpu::BindGroupEntry { binding: b, ..block },
+            wgpu::BindGroupEntry { binding: m, ..map },
+            wgpu::BindGroupEntry { binding: c, ..compare },
+        ]
+    }
+}
+
+/// Whether the launch's Lighting is Dynamic, read once from `H2_LIGHTING`
+/// ([`crate::lighting::lighting`]): the objects' lit passes then compile
+/// with `shaders::psh::PixelOptions::sun_receive`
+/// ([`crate::object_program`]), and their draws bind the sun's group. The
+/// value is a launch one with no row, so a pass compiled while it is off
+/// stays retail's for the process.
+pub fn receive_enabled() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| crate::lighting::lighting().is_ok_and(|l| l == crate::lighting::Lighting::Dynamic))
+}
+
+/// The share of an object's lighting record that is direct light, `0..1`:
+/// what its pass's pixel shader scales the live shadow by
+/// (`shaders::psh::sun_receive_wgsl`, in `PixelUniforms::eye[3]`). The
+/// record's `+0x10` colour is taken as the ambient of the lit programs'
+/// inputs and its `+0x30` colour as the directional light's
+/// (`object_lighting`: vectors 24 and 23, scalar 23 their summed luma; the
+/// roles are not yet read from the programs, so this is a reading, not a
+/// proof), and the share is the directional luma over the sum of both. `None` lighting,
+/// a black record or a non-finite word is 0: no shadow, retail's colour.
+pub fn direct_share(lighting: Option<&frame_scene::Lighting>) -> f32 {
+    let Some(l) = lighting else { return 0.0 };
+    let luma = |first: usize| {
+        // A word that is not finite poisons the sum (`max` would drop a NaN).
+        let c = |i: usize| {
+            let v = f32::from_bits(l.words[first + i]);
+            if v.is_finite() { v.max(0.0) } else { f32::NAN }
+        };
+        0.299 * c(0) + 0.587 * c(1) + 0.114 * c(2)
+    };
+    let (ambient, direct) = (luma(4), luma(12));
+    let total = ambient + direct;
+    if !total.is_finite() || total <= 1e-6 {
+        return 0.0;
+    }
+    (direct / total).clamp(0.0, 1.0)
+}
+
 /// Each device's [`SunShared`], made when a world with a sun bake loads
 /// and read where a sun program's texture groups are made.
 static SHARED: std::sync::Mutex<Vec<(wgpu::Device, SunShared)>> = std::sync::Mutex::new(Vec::new());
@@ -694,5 +760,42 @@ mod tests {
         assert_eq!(coalesce([(10, 5), (0, 3), (15, 5), (3, 2), (40, 0), (30, 3)]), vec![0..5, 10..20, 30..33]);
         assert_eq!(coalesce([(4, 4), (6, 4)]), vec![4..10]);
         assert!(coalesce([(0, 0)]).is_empty());
+    }
+
+    fn lighting(ambient: [f32; 3], direct: [f32; 3]) -> frame_scene::Lighting {
+        let mut words = [0u32; frame_scene::LIGHTING_WORDS];
+        for k in 0..3 {
+            words[4 + k] = ambient[k].to_bits();
+            words[12 + k] = direct[k].to_bits();
+        }
+        frame_scene::Lighting { words, root: None, functions: Default::default() }
+    }
+
+    #[test]
+    fn the_direct_share_is_the_directional_luma_over_the_sum() {
+        // Equal colours: half of the record is direct light.
+        let l = lighting([0.5, 0.25, 0.125], [0.5, 0.25, 0.125]);
+        assert!((direct_share(Some(&l)) - 0.5).abs() < 1e-6);
+        // No ambient: all of it; no direct light: none.
+        assert_eq!(direct_share(Some(&lighting([0.0; 3], [0.4, 0.4, 0.4]))), 1.0);
+        assert_eq!(direct_share(Some(&lighting([0.4, 0.4, 0.4], [0.0; 3]))), 0.0);
+        // Three times the luma gives three quarters.
+        let l = lighting([0.1, 0.1, 0.1], [0.3, 0.3, 0.3]);
+        assert!((direct_share(Some(&l)) - 0.75).abs() < 1e-6);
+    }
+
+    #[test]
+    fn no_lighting_a_black_record_or_a_bad_word_has_no_share() {
+        assert_eq!(direct_share(None), 0.0);
+        assert_eq!(direct_share(Some(&lighting([0.0; 3], [0.0; 3]))), 0.0);
+        assert_eq!(direct_share(Some(&lighting([f32::NAN; 3], [0.5; 3]))), 0.0);
+        assert_eq!(direct_share(Some(&lighting([-1.0; 3], [0.5; 3]))), 1.0, "a negative ambient counts as none");
+    }
+
+    #[test]
+    fn the_receive_group_holds_the_blocks_three_resources() {
+        let entries = SunShared::receive_layout_entries();
+        let bindings: Vec<u32> = entries.iter().map(|e| e.binding).collect();
+        assert_eq!(bindings, shaders::psh::SUN_RECEIVE_BINDINGS);
     }
 }
