@@ -126,7 +126,12 @@ impl World {
     }
 
     fn words(&self, call: usize) -> [u32; 48] {
-        self.probe.calls[call].1.mem[0].as_ref().expect("a block").words.as_slice().try_into().unwrap()
+        {
+            let words = &self.probe.calls[call].1.mem[0].as_ref().expect("a block").words;
+            let mut out = [0u32; 48];
+            out[..words.len().min(48)].copy_from_slice(&words[..words.len().min(48)]);
+            out
+        }
     }
 }
 
