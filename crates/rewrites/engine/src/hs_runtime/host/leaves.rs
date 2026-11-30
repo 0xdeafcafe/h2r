@@ -225,21 +225,142 @@ const DIRECTORS: u32 = 0x004e_8c44;
 const DIRECTOR_STRIDE: u32 = 0x140;
 const SCRIPTED_CALLBACK: u32 = 0x0016_c840;
 const FIRST_PERSON_CALLBACK: u32 = 0x0023_c110;
+const FOLLOWING_CALLBACK: u32 = 0x0023_cbb0;
 const ONE: u32 = 0x0045_dbc0;
 const SCRIPTED_CAMERA: u32 = 0x0051_0c6c;
 const SCENARIO: u32 = 0x004e_0350;
 
+/// The tag index table pointer (`[0x004e3b44]`, sixteen bytes an entry, the
+/// tag data pointer at `+8`) and the five seat values `0x000c7070` tests
+/// (`0x00467430` to `0x00467444`).
+const TAG_INDEX: u32 = 0x004e_3b44;
+const SEAT_VALUES: u32 = 0x0046_7430;
+const SEAT_VALUES_END: u32 = 0x0046_7444;
+
+/// The body pointer of the object slot of `handle` (`[0x004e0300]`: the data
+/// at `+0x44`, twelve bytes a slot, the body at `+8`), as `0x0010f5f0`,
+/// `0x000c7070` and the parent read of `0x00155810` take it.
+fn object_body(m: &mut dyn GuestMemory, handle: u32) -> Result<u32, MemFault> {
+    let data = m.u32(m.u32(OBJECTS)?.wrapping_add(0x44))?;
+    m.u32(data.wrapping_add((handle & 0xffff).wrapping_mul(12)).wrapping_add(8))
+}
+
+/// `0x000badc0(handle, mask)`: the body of the object of `handle` when the
+/// slot is live (the array's count at `+0x38`, the slot size at `+0x24`, the
+/// salt word at `+0` equal to the handle's high word) and its type byte
+/// (`+3`) is in `mask`, else 0.
+fn typed_body(m: &mut dyn GuestMemory, handle: u32, mask: u32) -> Result<u32, MemFault> {
+    if handle == u32::MAX {
+        return Ok(0);
+    }
+    let array = m.u32(OBJECTS)?;
+    let index = handle & 0xffff;
+    if index as i32 >= m.u32(array.wrapping_add(0x38))? as i32 {
+        return Ok(0);
+    }
+    let slot = m
+        .u32(array.wrapping_add(0x24))?
+        .wrapping_mul(index)
+        .wrapping_add(m.u32(array.wrapping_add(0x44))?);
+    let salt = m.u16(slot)? as i16;
+    if salt == 0 || i32::from(salt) != (handle as i32 >> 16) {
+        return Ok(0);
+    }
+    let kind = m.u8(slot.wrapping_add(3))?;
+    if mask & (1u32 << (kind & 31)) == 0 {
+        return Ok(0);
+    }
+    m.u32(slot.wrapping_add(8))
+}
+
+/// The unit's seat block (`body + movsx [body + 0x12a]`).
+fn seat_block(m: &mut dyn GuestMemory, unit: u32) -> Result<u32, MemFault> {
+    let body = object_body(m, unit)?;
+    let offset = m.u16(body.wrapping_add(0x12a))? as i16 as i32 as u32;
+    Ok(body.wrapping_add(offset))
+}
+
+/// `0x0010f5f0(unit)`: the seat value (`+0x7c` of the seat block), `-1` when
+/// the block's `+0x68` or `+0` dword or its `+6` word is `-1`.
+fn seat_value(m: &mut dyn GuestMemory, unit: u32) -> Result<u32, MemFault> {
+    let block = seat_block(m, unit)?;
+    if m.u32(block.wrapping_add(0x68))? == u32::MAX
+        || m.u32(block)? == u32::MAX
+        || m.u16(block.wrapping_add(6))? == 0xffff
+    {
+        return Ok(u32::MAX);
+    }
+    m.u32(block.wrapping_add(0x7c))
+}
+
+/// `0x000c7070(unit)`: whether the seat value is one of the five dwords at
+/// `0x00467430`.
+fn seat_in_table(m: &mut dyn GuestMemory, unit: u32) -> Result<bool, MemFault> {
+    let block = seat_block(m, unit)?;
+    let value = m.u32(block.wrapping_add(0x7c))?;
+    let mut at = SEAT_VALUES;
+    while at < SEAT_VALUES_END {
+        if m.u32(at)? == value {
+            return Ok(true);
+        }
+        at += 4;
+    }
+    Ok(false)
+}
+
+/// `0x00155810(unit, &out)`: the seat classifier. Returns the answer word
+/// (`ax`) and the out word. No unit body (a biped or vehicle: mask 3) or no
+/// parent answers 0 and 0. A parent of type biped or vehicle whose tag's seat
+/// definition (`[tag data + 0x1cc] + seat * 0xb0`, the seat index a word at
+/// `+0x1fc` of the unit body) has flag bit 6 answers 1 and out 1 when
+/// `0x000c7070` accepts the unit, 1 and out 3 when the seat value is
+/// `0x0400004a`; every other case answers flag bit 4 and out 2.
+fn classify_seat(m: &mut dyn GuestMemory, unit: u32) -> Result<(u16, u16), MemFault> {
+    let body = typed_body(m, unit, 3)?;
+    if body == 0 {
+        return Ok((0, 0));
+    }
+    let parent = m.u32(body.wrapping_add(0x14))?;
+    if parent == u32::MAX {
+        return Ok((0, 0));
+    }
+    let parent_body = object_body(m, parent)?;
+    let value = seat_value(m, unit)?;
+    let kind = m.u8(parent_body.wrapping_add(0xaa))?;
+    if (1u32 << (kind & 31)) & 3 == 0 {
+        return Ok((0, 2));
+    }
+    let tag = u32::from(m.u16(parent_body)?);
+    let tags = m.u32(TAG_INDEX)?;
+    let data = m.u32(tags.wrapping_add(tag << 4).wrapping_add(8))?;
+    let seat = m.u16(body.wrapping_add(0x1fc))? as i16 as i32;
+    let seats = m.u32(data.wrapping_add(0x1cc))?;
+    let flags = m.u32(seats.wrapping_add(seat.wrapping_mul(0xb0) as u32))?;
+    let local = ((flags >> 4) & 1) as u16;
+    if (flags >> 6) & 1 == 0 {
+        return Ok((local, 2));
+    }
+    if seat_in_table(m, unit)? {
+        return Ok((1, 1));
+    }
+    if value == 0x0400_004a {
+        return Ok((1, 3));
+    }
+    Ok((local, 2))
+}
+
 /// `0x00155a30(on)`: `camera_control`. The director flag byte takes `on`.
 /// With `on` each of the four directors installs the scripted camera
 /// callback (`0x0016c840`, blend 1, flag 0). Without it each installs the
-/// callback of the player's unit seat: `0x00155810` classifies the unit
-/// (the player's unit handle at `+0x2c`, the player of local slot `i` of
-/// `[0x004e8c20] + 0xc`, `-1` for no player) as seat kind 1 (following,
-/// `0x0023cbb0`) or any other (first person, `0x0023c110`, the record's
-/// `+0x10` and `+0x14` reals zeroed), and that kind's word lands at `+0x58`.
-/// `0x00155810`, with its callees `0x000badc0`, `0x0010f5f0` and
-/// `0x000c7070`, has no port: it is a gap and answers kind 0. Either way
-/// the scripted camera state's on byte takes `on` and its changed byte 1.
+/// callback of the player's unit seat: `0x00155810` (`classify_seat`, over
+/// the unit handle at `+0x2c` of the player of local slot `i` of
+/// `[0x004e8c20] + 0xc`, `-1` for no player) answers 1 for the following
+/// camera (`0x0023cbb0`: the record's bytes `+0x10` to `+0x14` and word
+/// `+0x16` zeroed, `+0x18` and `+0x1c` set to -1, `+0x20` and `+0x24`
+/// zeroed, `+0x28` one) and any other answer for first person
+/// (`0x0023c110`, the dwords `+0x10` and `+0x14` zeroed); the out word lands
+/// at `+0x58`. Either way the scripted camera state's on byte takes `on` and
+/// its changed byte 1.
 pub fn leaf_00155a30(m: &mut dyn GuestMemory, on: u8) -> Result<(), MemFault> {
     let flag = m.u32(DIRECTOR_FLAG)?;
     m.set_u8(flag, on)?;
@@ -254,20 +375,33 @@ pub fn leaf_00155a30(m: &mut dyn GuestMemory, on: u8) -> Result<(), MemFault> {
             m.set_u8(record + 0x108, 0)?;
         } else {
             let handle = m.u32(controls.wrapping_add(0xc + 4 * user))?;
-            if handle != u32::MAX {
+            let unit = if handle != u32::MAX {
                 let data = m.u32(m.u32(PLAYERS)?.wrapping_add(0x44))?;
-                let _unit = m.u32(data.wrapping_add((handle & 0xffff).wrapping_mul(0x21c)).wrapping_add(0x2c))?;
-            }
-            logging::gap!(
-                (),
-                "hs camera_control: the seat classifier 0x00155810 (with 0x000badc0, 0x0010f5f0, 0x000c7070) has no port: no lifted fallback; every director goes to first person"
-            );
-            m.set_u32(record + 0x10, 0)?;
-            m.set_u32(record + 0x14, 0)?;
-            m.set_u32(record + 0xc, FIRST_PERSON_CALLBACK)?;
+                m.u32(data.wrapping_add((handle & 0xffff).wrapping_mul(0x21c)).wrapping_add(0x2c))?
+            } else {
+                u32::MAX
+            };
+            let (answer, out) = classify_seat(m, unit)?;
+            let callback = if answer == 1 {
+                for at in [0x10, 0x11, 0x12, 0x13, 0x14] {
+                    m.set_u8(record + at, 0)?;
+                }
+                m.set_u16(record + 0x16, 0)?;
+                m.set_u32(record + 0x18, u32::MAX)?;
+                m.set_u16(record + 0x1c, 0xffff)?;
+                m.set_u32(record + 0x20, 0)?;
+                m.set_u32(record + 0x24, 0)?;
+                m.set_u32(record + 0x28, one)?;
+                FOLLOWING_CALLBACK
+            } else {
+                m.set_u32(record + 0x10, 0)?;
+                m.set_u32(record + 0x14, 0)?;
+                FIRST_PERSON_CALLBACK
+            };
+            m.set_u32(record + 0xc, callback)?;
             m.set_u32(record + 0x10c, one)?;
             m.set_u8(record + 0x108, 0)?;
-            m.set_u16(record + 0x58, 0)?;
+            m.set_u16(record + 0x58, out)?;
         }
         m.set_u8(state, on)?;
         m.set_u8(state.wrapping_add(1), 1)?;
@@ -284,8 +418,9 @@ pub fn leaf_00155a30(m: &mut dyn GuestMemory, on: u8) -> Result<(), MemFault> {
 /// up at `+0x30` of the angle basis (`0x0011df60`, over the three reals at
 /// `+0x34`: yaw, pitch, roll, as `0x00141ce0`), the length in game ticks
 /// `ticks / 30 * tick rate` rounded by `fistp` at `+0x14`, and `-1` at
-/// `+0x3c`. The immediate director (`0x001554b0`) and observer (`0x0016f280`)
-/// updates are gaps: the frame loop runs both next frame.
+/// `+0x3c`. The immediate director (`0x001554b0(0)`) and observer
+/// (`0x0016f280(1e-4)`) updates are queued (`sim_seats::camera::frame::queue_immediate`):
+/// the frame's own director and observer entries run them first.
 pub fn leaf_0016c2f0(m: &mut dyn GuestMemory, ticks: u16, point: u16) -> Result<(), MemFault> {
     let index = point as i16;
     if index < 0 {
@@ -323,10 +458,7 @@ pub fn leaf_0016c2f0(m: &mut dyn GuestMemory, ticks: u16, point: u16) -> Result<
     let x = X87::new(CONTROL);
     m.set_u32(at(0x14), x.fist32(x.load32(length)) as u32)?;
     m.set_u32(at(0x3c), u32::MAX)?;
-    logging::gap!(
-        (),
-        "hs camera_set: the immediate director update 0x001554b0(0) and observer update 0x0016f280(1e-4) are not run from a script leaf; the next frame's run applies the camera"
-    );
+    crate::sim_seats::camera::frame::queue_immediate();
     Ok(())
 }
 

@@ -434,11 +434,14 @@ Leaves with no port are listed by callee. `scripts/hs-gen.py --emit --eval
 0xADDR=name` adds evaluators the census does not reach.
 
 `camera_control` (`0x2a8970`, leaf `0x155a30`) and `camera_set` (`0x2a89b0`,
-leaf `0x16c2f0`) are ported leaves. Their callees with no port are gaps that
-log once: the seat classifier `0x155810` (with `0xbadc0`, `0x10f5f0`,
-`0xc7070`; `camera_control off` answers first person) and the immediate
-director `0x1554b0` and observer `0x16f280` updates after `camera_set` (the
-frame loop runs both the next frame).
+leaf `0x16c2f0`) are ported leaves. `camera_control off` classifies each
+player's unit with `classify_seat` (`0x155810`, with `0xbadc0`, `0x10f5f0`,
+`0xc7070`; over guest memory in `leaves.rs`): answer 1 installs the following
+camera `0x23cbb0`, any other the first-person one. `camera_set` queues the
+immediate director `0x1554b0(0)` and observer `0x16f280(1e-4)` updates
+(`sim_seats::camera::frame::queue_immediate`): the next director and observer
+entries run them first, before the frame reads the camera. Retail runs them at
+the call; the two entries are async and cannot run inside a sync leaf.
 
 ## Host policies
 
