@@ -320,8 +320,9 @@ impl ObjectTable {
         let mut heap_bytes = Reader::new(r.take(len)?);
         let heap = BlockPool::decode(&mut heap_bytes)?;
         heap_bytes.end(KIND)?;
-        let pool = Pool::decode(KIND, self.pool.capacity(), self.name, self.pool.version(), &body[8 + len..])?;
-        Ok(Self { pool, name: self.name, heap, data_addr })
+        let pool: Pool<ObjectRecord> = Pool::decode(KIND, self.pool.capacity(), self.name, self.pool.version(), &body[8 + len..])?;
+        let imported = pool.iter().map(|(h, r)| (h.index(), r.body.clone())).collect();
+        Ok(Self { pool, name: self.name, heap, data_addr, imported })
     }
 
     /// The table the guest's objects array holds now (`global::OBJECTS`):
