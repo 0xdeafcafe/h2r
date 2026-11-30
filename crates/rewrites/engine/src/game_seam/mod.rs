@@ -32,6 +32,7 @@ use crate::sim_tick::{Ledger, Rows, Run, SYSTEMS, Seam, System, WorldLend};
 pub mod check;
 pub mod clock;
 pub mod engine;
+pub mod event_walk;
 pub mod fade;
 pub mod leaves;
 pub mod policy;

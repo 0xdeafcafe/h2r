@@ -33,6 +33,7 @@ use sim_players::apply::{self, ApplySeams, PRE_SAVE};
 use sim_players::{PlayersState, leaving, membership};
 use sim_world::{Access, CONTROL_BYTES, EVENT_BYTES, StoreId as S, StoreSet, Tick};
 
+use crate::game_seam::event_walk::{self, World};
 use crate::game_seam::leaves;
 use crate::record_callees;
 use crate::record_close::{self, PeerWalk};
@@ -115,6 +116,9 @@ const ENGINES: u32 = 0x0055_e4d0;
 /// its engine's slot `+0x1c`.
 const JUGGERNAUT_GLOBALS: u32 = 0x0051_0c9c;
 const JUGGERNAUT_LEAVE: u32 = 0x0019_21f0;
+/// Slot `+0x1c` of every other engine (CTF, Assault, Slayer, Oddball, King
+/// of the Hill, Territories, and the host-owned Slayer): `ret 4`.
+const NO_LEAVE: u32 = 0x0007_2c70;
 /// The event applies by kind: `84f30(eax)`, `84fb0(event)`, `850c0(eax)`,
 /// `85140(event)`, `854c0(event)`.
 pub const EVENT: [Callee; 5] = [
@@ -401,10 +405,11 @@ impl membership::Seams for SetSeams<'_, '_, '_> {
 
 /// The callees below the player's leaving ([`leaving::Seams`]). The objects
 /// are the world's store; the entity update, the user view, the peer list
-/// and Juggernaut's slot are Rust over guest memory. The target walk, the
-/// unit release, the engine hook, the event post and flush, and the other
-/// engines' slots are not ported: each is a named gap that logs once and is
-/// skipped (no lifted fallback).
+/// and Juggernaut's slot are Rust over guest memory, as are the target walk,
+/// the engine hook and the event post's announcements. The unit release, the
+/// quit announcement's HUD text, the event flush, and the engines' slots
+/// other than Juggernaut's and the empty `72c70` are not ported: each is a named gap that logs once and is skipped (no lifted
+/// fallback).
 impl leaving::Seams for SetSeams<'_, '_, '_> {
     fn tick(&mut self) -> Result<u32, EntryError> {
         Ok(self.c.read(|m| m.u32(m.u32(GAME_TIME)?.wrapping_add(8)))?)
@@ -421,7 +426,8 @@ impl leaving::Seams for SetSeams<'_, '_, '_> {
     }
 
     fn clear_targets(&mut self, player: u32) -> Result<(), EntryError> {
-        logging::gap!((), "players.leave: the walk 0xbaeb0 that clears +0x2a8 of the objects holding player {player:#x} is not ported; no lifted fallback; the fields are kept");
+        let world = self.a.write(S::Objects);
+        leaving::clear_targets(&mut lock_objects(&world.get::<ObjectStore>().0), player);
         Ok(())
     }
 
@@ -469,9 +475,10 @@ impl leaving::Seams for SetSeams<'_, '_, '_> {
         Ok(self.c.read(|m| Ok::<_, MemFault>(m.u8(m.u32(GAME_ENGINE)?.wrapping_add(0x184))? & 1 != 0))?)
     }
 
-    fn notice_hook(&mut self) -> Result<(), EntryError> {
-        logging::gap!((), "players.leave: the engine hook 0x158140 is not ported; no lifted fallback; skipped");
-        Ok(())
+    fn notice_hook(&mut self, players: &PlayersState) -> Result<(), EntryError> {
+        let teams: Vec<(i8, bool)> =
+            players.players.iter().map(|(_, p)| (p.team(), p.flags() & sim_players::LEAVING != 0)).collect();
+        Ok(self.c.write(|m| leaves::engine_hook(m, &teams))?)
     }
 
     fn engine_slot_leave(&mut self, players: &PlayersState, player: u32) -> Result<(), EntryError> {
@@ -481,8 +488,12 @@ impl leaving::Seams for SetSeams<'_, '_, '_> {
             let engine = m.u32(ENGINES.wrapping_add(index.wrapping_mul(4)))?;
             m.u32(m.u32(engine)?.wrapping_add(0x1c))
         })?;
+        // Every other engine's slot is `ret 4` (`72c70`): nothing to do.
+        if slot == NO_LEAVE {
+            return Ok(());
+        }
         if slot != JUGGERNAUT_LEAVE {
-            logging::gap!((), "players.leave: the engine's slot +0x1c {slot:#x} (only Juggernaut's {JUGGERNAUT_LEAVE:#x} is ported) for player {player:#x} is a guest virtual; no lifted fallback; skipped");
+            logging::gap!((), "players.leave: the engine's slot +0x1c {slot:#x} (neither Juggernaut's {JUGGERNAUT_LEAVE:#x} nor the empty {NO_LEAVE:#x}) for player {player:#x} is a guest virtual; no lifted fallback; skipped");
             return Ok(());
         }
         // `1921f0`: nothing on a distributed client (engine type 4).
@@ -507,8 +518,25 @@ impl leaving::Seams for SetSeams<'_, '_, '_> {
         Ok(())
     }
 
-    fn post_event(&mut self, kind: u32, player: u32, team: i32) -> Result<(), EntryError> {
-        logging::gap!((), "players.leave: the engine event post 0x19eb30 (kind {kind}, player {player:#x}, team {team}) is not ported; no lifted fallback; skipped");
+    fn post_event(&mut self, players: &PlayersState, kind: u32, player: u32, team: i32) -> Result<(), EntryError> {
+        // `19eb30` over the event `157de0` builds: the announcements it makes
+        // are decided in Rust; each that draws (`19e890` past its early exits:
+        // the HUD text and the announcer) is a named gap.
+        let event = event_walk::quit_event(kind, player, team);
+        let drawn = self.c.read(|m| {
+            let world = event_walk::PlayersWorld { m, players };
+            let mut drawn = Vec::new();
+            for a in event_walk::plan(&world, &event)? {
+                let Some(seat) = world.seat(a.player)? else { continue };
+                if event_walk::draws(&world, &event, &seat)? {
+                    drawn.push(a.player);
+                }
+            }
+            Ok::<_, MemFault>(drawn)
+        })?;
+        for target in drawn {
+            logging::gap!((), "players.leave: the quit announcement 19e890 (kind {kind}, player {player:#x}) for player {target:#x} (HUD text and announcer) is not ported; no lifted fallback; skipped");
+        }
         Ok(())
     }
 

@@ -24,34 +24,14 @@
 //! | an event naming no player | `19eb30` with the event's player `-1` | `19eb90` ([`Target::Event`]): `19eb30` walks the players through the guest iterator `19f240` |
 
 use super::{Regs, GAME, MODE, PLAYERS, STRIDE, USERS};
+use crate::game_seam::event_walk::{BLOCKS, ROW, SETTINGS, TAGS};
 use runtime::{Guest, GuestFault};
 
 /// The network globals: `+4` the session, `+8` its state.
 const NETWORK: u32 = 0x004c_f77c;
 /// The word `a7c50` passes `b5a70` last.
 const POST_TAG: u32 = 0x004c_edf0;
-/// The game settings: `+0x16c` the globals tag.
-const SETTINGS: u32 = 0x004e_034c;
-/// The tag instance table: 16-byte rows, `+8` the definition.
-const TAGS: u32 = 0x004e_3b44;
 
-/// `19df10`'s first jump table, by the event's type: the offset of its
-/// announcement block in the globals' definition, or none (`ecx` stays 0).
-const BLOCKS: [Option<u32>; 11] = [
-    Some(0x98),
-    Some(0xa0),
-    Some(0xa8),
-    Some(0xb0),
-    Some(0xb8),
-    None,
-    Some(0xc8),
-    None,
-    Some(0xd8),
-    Some(0xe0),
-    Some(0xe8),
-];
-/// One announcement row's stride.
-const ROW: u32 = 0xa8;
 
 const SLOTS: usize = 16;
 /// The most live words one gate call writes.
