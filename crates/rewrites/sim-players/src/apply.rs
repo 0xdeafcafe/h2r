@@ -35,6 +35,14 @@ pub trait ApplySeams {
     /// Slot's control: the unit `handle` takes the packet when it is a unit
     /// ([`unit_control`] over the object table).
     fn unit_control(&mut self, handle: u32, packet: &[u8; CONTROL_BYTES]) -> Result<(), Self::Error>;
+    /// The slot controls are all in the unit bodies: the driver puts them in
+    /// the guest's array here, before anything reads it. Retail's apply wrote
+    /// the array itself; a seam that holds the units in Rust must hand them
+    /// to the guest at this point, or the next import of the array replaces
+    /// the controls with the bodies the guest still holds.
+    fn controls_landed(&mut self) -> Result<(), Self::Error> {
+        Ok(())
+    }
     /// `14c630(id, record + 0xdd8)`: the player-set change.
     fn set_change(&mut self, id: u32) -> impl Future<Output = Result<(), Self::Error>> + Send;
     /// The event apply of `kind` (0 to 4) over event `index`; its result is
@@ -67,6 +75,7 @@ pub async fn apply_input<S: ApplySeams>(input: &ApplyInput, seams: &mut S) -> Re
         };
         seams.unit_control(handle, packet)?;
     }
+    seams.controls_landed()?;
     if let Some(change) = &input.change {
         seams.set_change(change.id).await?;
     }
@@ -168,6 +177,10 @@ mod tests {
             self.calls.push(format!("control {handle:#x} {}", packet[0]));
             Ok(())
         }
+        fn controls_landed(&mut self) -> Result<(), ()> {
+            self.calls.push("landed".into());
+            Ok(())
+        }
         async fn set_change(&mut self, id: u32) -> Result<(), ()> {
             self.calls.push(format!("change {id}"));
             Ok(())
@@ -224,7 +237,7 @@ mod tests {
         let calls = run(&i, &mut Log::default());
         assert_eq!(
             calls,
-            ["control 0x102 2", "control 0x109 9", "control 0x10f 15", "change 7", "event 0 kind 0", "event 1 kind 4"]
+            ["control 0x102 2", "control 0x109 9", "control 0x10f 15", "landed", "change 7", "event 0 kind 0", "event 1 kind 4"]
         );
     }
 
@@ -235,9 +248,9 @@ mod tests {
         let mut i = input();
         i.events = vec![event(1), event(2), event(3)];
         let mut log = Log { results: vec![true, false], ..Log::default() };
-        assert_eq!(run(&i, &mut log), ["event 0 kind 1", "event 1 kind 2", "failed"]);
+        assert_eq!(run(&i, &mut log), ["landed", "event 0 kind 1", "event 1 kind 2", "failed"]);
         i.events = vec![event(0), event(5), event(0)];
-        assert_eq!(run(&i, &mut Log::default()), ["event 0 kind 0", "failed"]);
+        assert_eq!(run(&i, &mut Log::default()), ["landed", "event 0 kind 0", "failed"]);
     }
 
     /// The save table runs only for the engine types 3 and 5, after the
@@ -249,13 +262,13 @@ mod tests {
         i.events = vec![event(0)];
         for engine in [3, 5] {
             let calls = run(&i, &mut Log { engine, ..Log::default() });
-            assert_eq!(calls, ["event 0 kind 0", "pre_save 0", "pre_save 1", "pre_save 2", "pre_save 3", "save"]);
+            assert_eq!(calls, ["landed", "event 0 kind 0", "pre_save 0", "pre_save 1", "pre_save 2", "pre_save 3", "save"]);
         }
         for engine in [0, 2, 4, 6] {
-            assert_eq!(run(&i, &mut Log { engine, ..Log::default() }), ["event 0 kind 0"]);
+            assert_eq!(run(&i, &mut Log { engine, ..Log::default() }), ["landed", "event 0 kind 0"]);
         }
         i.save = false;
-        assert_eq!(run(&i, &mut Log { engine: 3, ..Log::default() }), ["event 0 kind 0"]);
+        assert_eq!(run(&i, &mut Log { engine: 3, ..Log::default() }), ["landed", "event 0 kind 0"]);
     }
 
     /// A failed walk still reaches the save check, as `6846e` falls into `68475`.
@@ -265,7 +278,7 @@ mod tests {
         i.save = true;
         i.events = vec![event(9)];
         let calls = run(&i, &mut Log { engine: 5, ..Log::default() });
-        assert_eq!(calls.first().map(String::as_str), Some("failed"));
+        assert_eq!(calls.get(1).map(String::as_str), Some("failed"));
         assert_eq!(calls.last().map(String::as_str), Some("save"));
     }
 
