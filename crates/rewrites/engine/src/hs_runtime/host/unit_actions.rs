@@ -180,3 +180,76 @@ fn exit_animation(
     Ok(target)
 }
 
+/// `0x0010f430(mode: eax, unit, current, state, target, group, a6, a7)`:
+/// move the unit's animation to the target state; answers whether it took.
+/// The mode gains `0x20` when the block's `+0x7c` group is the target or
+/// the target is none, `0x40` when the group is the target's partner in
+/// the two-state table at `0x468684`, and `0x200` when the body has a
+/// `+0x13c` record and the byte at `0x005107f8` is clear. A current and
+/// target of none takes the transition at once; any other pair goes
+/// through the state machine `0x1cd070`, which is not ported and answers
+/// no. The state touches (`0x113740`, `0x1cc0a0`, `0x1137b0`,
+/// `0xba350`, `0x113410`) are named gaps.
+fn animation_transition(
+    m: &mut dyn GuestMemory,
+    mode: u32,
+    unit: u32,
+    current: u32,
+    _state: u32,
+    target: u32,
+    group: u32,
+    _a6: u32,
+    a7: u8,
+) -> Result<bool, MemFault> {
+    let none = 0x0700_0101u32;
+    let mut mode = mode;
+    let body = object_body(m, unit)?;
+    let anim = animation_block(m, body)?;
+    let block_group = m.u32(anim.wrapping_add(0x7c))?;
+    let word = m.u32(anim.wrapping_add(0x70))?;
+    if block_group != u32::MAX {
+        if block_group == target || target == none {
+            mode |= 0x20;
+        } else {
+            const PAIRS: [(u32, u32); 4] = [
+                (0x0a00_0014, 0x0900_0015),
+                (0x0900_0015, 0x0a00_0014),
+                (0x0900_0016, 0x0a00_0017),
+                (0x0a00_0017, 0x0900_0016),
+            ];
+            if PAIRS.iter().any(|&(state, partner)| state == target && partner == block_group) {
+                mode |= 0x40;
+            }
+        }
+    }
+    if m.u32(body.wrapping_add(0x13c))? != u32::MAX && m.u8(0x0051_07f8)? == 0 {
+        mode |= 0x200;
+    }
+    let took = if current == none && target == current {
+        true
+    } else {
+        logging::gap!(false, "seat exit: the animation state machine 0x1cd070 (unit {unit:#x}, target {target:#x}, mode {mode:#x}) of 0x10f430 is not ported: no lifted fallback; the transition is refused")
+    };
+    if !took {
+        return Ok(false);
+    }
+    let changed = if word == current || current == none { a7 != 0 } else { true };
+    let follow = if block_group == group || group == none { a7 != 0 } else { true };
+    if changed {
+        logging::gap!((), "seat exit: the animation touch 0x113740 of the unit {unit:#x} is not ported: no lifted fallback");
+        let or = logging::gap!(false, "seat exit: the animation touch 0x1cc0a0 of the unit {unit:#x} is not ported: no lifted fallback");
+        let counts = body.wrapping_add(i32::from(m.u16(body.wrapping_add(0x33e))? as i16) as u32);
+        let byte = m.u8(counts)?;
+        m.set_u8(counts, if or { byte | 2 } else { byte & !2 })?;
+    } else if !follow {
+        return Ok(true);
+    }
+    let weight = logging::gap!(0.0f32, "seat exit: the animation weight 0x1137b0 (unit {unit:#x}) is not ported: no lifted fallback; it reads zero");
+    let scale = f32::from_bits(m.u32(0x0045_dbd8)?);
+    if weight > scale && m.u8(anim.wrapping_add(0x6c))? >> 4 & 1 == 0 {
+        logging::gap!((), "seat exit: the animation weight set 0xba350 (unit {unit:#x}) is not ported: no lifted fallback");
+    }
+    logging::gap!((), "seat exit: the animation touch 0x113410 of the unit {unit:#x} is not ported: no lifted fallback");
+    Ok(true)
+}
+
