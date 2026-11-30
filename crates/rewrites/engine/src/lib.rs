@@ -51,6 +51,7 @@ pub mod hud_effects;
 pub mod hud_sensor;
 pub mod glow;
 pub mod lifecycle;
+pub mod lifecycle_objects;
 pub mod light_constants;
 pub mod light_passes;
 pub mod map_status;

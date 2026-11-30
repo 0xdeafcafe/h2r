@@ -3,6 +3,9 @@
 # 'python3 scripts/ledger-merge.py %O %A %B'). After a merge, bless each line down
 # to its measured count: SEAM_LEDGER_BLESS=1 cargo xtask test -p sim-bridge
 # -E 'test(seam_ratchet)'. Bless never raises a line.
+# The objects row's four lifecycle slots (`0xb69d0`, `0xb6ab0`, `0xb6bb0`, `0xb6c50`, `engine::lifecycle_objects`) are `Slot::Native` in
+# `engine::lifecycle::TABLE`, not tick rows: no line below counts them. Their callouts scatter and gather the objects table, which
+# is `sim_objects::table::lifecycle`'s seam (`Host::scatter`, `Host::gather`), outside this ratchet.
 # The ratchet for the tick's row seams (src/tick.rs `WorldSeam`,
 # docs/engine/sim-world-design.md, "Guest memory and the seams"): per store,
 # the `Port` rows and the `Guest` rows of `engine::sim_tick::SYSTEMS` whose
