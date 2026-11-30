@@ -249,7 +249,10 @@ export function Home(props: { where: Accessor<Where> }) {
     // turned out, sits back again.
     let lastTouch = performance.now();
     const touch = () => { lastTouch = performance.now(); if (idle()) setIdle(false); };
-    const sitBack = () => { if (!idle() && !driving() && inRoom(phase()) && performance.now() - Math.max(leftTv, backAt) > 500) setIdle(true); };
+    const sitBack = () => {
+      if (driving()) { leaveTv(); return; }
+      if (!idle() && inRoom(phase()) && performance.now() - Math.max(leftTv, backAt) > 500) setIdle(true);
+    };
     // Escape sits back only when this page saw it go down: the Escape (or
     // B) that left the dashboard comes up here, and must not.
     const down = new Set<string>();
@@ -767,6 +770,13 @@ export function Home(props: { where: Accessor<Where> }) {
     room()?.drive(on);
     if (on) { const items = menuFor(!!identity.me()); tvSel = Math.max(0, items.indexOf(keptMenu() ?? items[0]!)); }
   }
+  /** Back from driving the TV (B, Escape, the wheel turned out): straight to
+   * the sofa, not the room's middle view, which from the TV looks the same. */
+  function leaveTv() {
+    drive(false);
+    leftTv = performance.now();
+    setIdle(true);
+  }
   /** The TV's item has been opened: the camera is on its way into the glass. */
   let picked = false;
   let pickTimer: ReturnType<typeof setTimeout> | undefined;
@@ -809,7 +819,7 @@ export function Home(props: { where: Accessor<Where> }) {
   const nav = listNav({
     items,
     pick: (i) => items()[i]?.go(),
-    back: () => { if (driving()) { drive(false); leftTv = performance.now(); } else if (!inRoom(phase())) goBack(); },
+    back: () => { if (driving()) leaveTv(); else if (!inRoom(phase())) goBack(); },
     // In the room the keys and a pad light the room's things, as the pointer
     // does; while the TV's dashboard is driven, they move its menu instead.
     steer: () => {
