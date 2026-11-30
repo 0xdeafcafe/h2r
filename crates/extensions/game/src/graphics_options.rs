@@ -81,7 +81,8 @@ pub static SHADOWS: Def = row!(
 pub static REFLECTIONS: Def = row!(
     "graphics.reflections",
     "Reflections",
-    "Planar draws the world and objects in the ocean's mirror: 1 to 3 ms more on ocean views (an estimate).",
+    "Planar draws the world and objects in the ocean's mirror: 1 to 3 ms more on ocean views. Full also \
+     traces the screen for shiny materials: 1 to 2.5 ms more (estimates).",
     "H2_REFLECTIONS",
     None,
     [choice(0, "retail", "Retail"), choice(1, "planar", "Planar"), choice(2, "full", "Full")]
