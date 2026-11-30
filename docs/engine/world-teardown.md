@@ -150,7 +150,7 @@ Every step, in retail's order (**E**, `h2 disasm 0x1c27a0 60`). `havok_teardown:
 | 3 | `[0x47f04c]` = 0; `0x3202bb(0x28)` then `0x277840` into `[0x51eca8]`; `0x3202bb(4)` with vtable `0x45a72c` into `[0x51ecac]` | the step record and the listener | none |
 | 4 | pools `[0x51ebfc]`, `[0x51ec00]`, `[0x51e9b8]`: `+0x29` = 1, `0x16b7a0`; `[0x502138]` = -1 | empty activity and component pools | `guest_layout::datum::DatumArray::delete_all` |
 | 5 | `[0x47f058]` = 1; `0x1c2910` | the profile section `0x4558f0` (`0x1e95d0`, `0x1e9650`); the object-record handle table `[0x51e9cc]` (`0x1edc10`, skipped when `[0x47f05a]` is set); the level body `[0x47f048]` from the active BSP's collision (`0x1c3b70`, wrapper `0x1c3b20`); the level shape `[0x4f55b0]` (`0x2df760`) when `[bsp + 0x204]` is above 0 | `engine::havok_level_body::LevelBody` |
-| 6 | `0x1c2d40` | the world, its broadphase, listeners and agent table | none |
+| 6 | `0x1c2d40` | the world, its broadphase, listeners and agent table | `engine::havok_world_build::Build` (below) |
 | 7 | `[0x510c58]` clear: mode `[0x479890]` = 2 | | none |
 | 8 | `[0x47989c]` is 0: `0x146b80` | the borrowed pool | `havok_pressure::rebuild_pool` |
 | 9 | `0x1c39c0(level body, 0)` | the level body enters the world (`0x30f2d0`), `[0x47f050]` up one | none |
@@ -161,6 +161,36 @@ Every step, in retail's order (**E**, `h2 disasm 0x1c27a0 60`). `havok_teardown:
 Inside the pressure loop the pressure byte is 1 for both calls, so step 11's
 checks return at once. From `BSP_SWITCH` the byte is clear after step 14 of
 the teardown, so a rebuild can itself enter the loop.
+
+### The world builder `0x1c2d40`
+
+`engine::havok_world_build::Build`, a stage machine with the locals' addresses
+retail's prologues give (`frame_base`, `listener_base`), so the config and
+shape-info pointers it hands the constructors equal retail's (**E**,
+`h2 disasm 0x1c2d40 400`).
+
+| # | Retail | Writes |
+|---:|---|---|
+| 1 | the allocator `[0x480118]`, `vt[+0x10](0x9c, 0x22)`; `0x2dfbf0`; five vtable words | the agent table object |
+| 2 | `0x3111d0` over the config at locals `+0x30`; then the scene `[0x4e0348]` box (`+0x1ec..+0x200`) less and plus the padding `[0x45dc90]` at `+0x50`, `+0x60`; the image's tolerance, one, limit and speed words; `+0x98`, `+0x9c` times `[0x45e1e4]`; `+0x7c` = 8; `+0xa4` | the config |
+| 3 | `vt[+0x10](0x260, 0x2a)`; `0x3101c0(config, 0x4f4c)`; world `[0x51e9a4]` | the world |
+| 4 | the arrays `[w + 0xc4] + 0x40` (0x400 of 16) and `+0x4c`, `+0x58`, `+0x64` (0x800 of 4) grown by `0x2d9160` when smaller | broadphase |
+| 5 | `0x30c170`; key `0x2001` found: `0x3123a0`; `0x312530(0x2001, -1)` | the carrier's properties |
+| 6 | `vt[+0x10](0x14, 0x10)`; `0x2784c0` (below); `[0x51e9ac]` | the listener |
+| 7 | `[0x47f06e]`: `0x30c1a0(record + 0x1c)`, `0x30cb70(1)`; else `0x30c500` | step listener |
+| 8 | `0x2df950(-1, -1)`; 47 `0x2df990` pairs (`REGISTRATIONS`); `0x310900(table, 0)`; the table's count `+6` down one, at zero `0x279740` picks set to 1 or `vt[0](1)` | agent table |
+| 9 | `0x1c3a40` (`Groups`, `GROUP_OPS`): the head, 22 group functions, four flag calls; `[0x47f06f]`: `0x2daf00`, `0x2dadb0` | agent groups |
+| 10 | `[0x47f07d]`: `0x3202bb(4)`, vtable `0x45a7a4` into `[0x51e9a8]`, `0x30cab0` | notifier |
+
+`0x2784c0` (`Listener`) sets the object's counts and vtables, registers it
+(`0x30cb30`), builds the shape info (`0x312310`) and six box shapes (`0x90`
+bytes each: `0x30b480`, `0x315910`, `0x30e4b0`, the reference dropped), then
+frees the info's storage through `vt[+0x14]`. Its boxes' floats are
+`BOXES`: halves from `[0x45e12c]` and `[0x45e128]`, one world float
+(`+0x210..+0x228`) each.
+
+The differential is `havok_world_build_matches_lifted`
+(`engine/tests/sim_havok_differential.rs`).
 
 ### One eviction `0x1c4040`
 
@@ -248,7 +278,7 @@ pub const TABLE: &[Row];
 |---|---|---|
 | The Havok heap is guest-held until HV12 ([havok-world-design.md](havok-world-design.md), "Data ownership") | teardown and rebuild write a megabyte the `World` only copies | the stage machines take `&mut dyn Words`; over guest memory first, over `Space` at HV12, with no change to them |
 | Virtual destructors: `vt[0](1)` on the world, the broadphase, the level shape and body, the step record and the listener | each is a Havok class destructor in the library band `0x2d7000..0x320560` | callouts by vtable address, as the shell's `Destroy`; they leave with HV11's entity and world API lane |
-| The world builder `0x1c2d40` (over 400 instructions, 46 registrations through `0x2df990`) | one frame over the world constructor `0x3111d0`, `0x3101c0` and the agent table | lane T7 ports the frame; constructors stay callouts until HV11 |
+| The world builder `0x1c2d40` (over 400 instructions, 47 registrations through `0x2df990`) | one frame over the world constructor `0x3111d0`, `0x3101c0` and the agent table | `engine::havok_world_build` is the frame; constructors stay callouts until HV11 |
 | Object body builders `0x1c35f0` and `0x1ce000..0x1d8000` | rebuild step 11 runs one per object | callout from the Rust loop; HV11 owns the band |
 | The component pool is not a `Pool` | steps 9 and 4 walk and reset it | guest walk through `DatumArray` until `Pool<Component>` |
 | `0xb8540` object delete is a guest call from every Rust caller | the eviction ends in it | `Evict` calls it as the damage and projectile ports do; it goes when the object kinds port it |

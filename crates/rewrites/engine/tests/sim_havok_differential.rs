@@ -7351,6 +7351,7 @@ fn mem_init_and_quit_match_lifted() {
         quits += 1;
     }
     assert!(quits > 0 && borrowed > 0 && declined > 0, "{quits} quits, {borrowed} with a borrowed pool, {declined} declined");
+}
 // ---- the level body `0x001c2910` (lane T8) ----------------------------------
 // (docs/engine/world-teardown.md, "Physics rebuild"; `engine::havok_level_body`)
 
@@ -7572,6 +7573,216 @@ fn lb_lifted(code: &mut lifted::Original, mem: &mut FlatMemory, mut script: LbSc
     loop {
         let stop = |c: &Cpu| c.eip == EXIT || stubs.iter().any(|s| s.0 == c.eip);
         lifted::code::run_until(code, &mut cpu, mem, 5_000_000, stop).unwrap_or_else(|e| panic!("the lifted level body: {e}"));
+// ---- the world builder `0x001c2d40` (docs/engine/world-teardown.md, lane T7) ----
+// (`engine::havok_world_build`)
+
+use engine::havok_world_build::{self as wbuild, Build as WbBuild, Callee as WbCallee, Next as WbNext};
+
+const WB_BASE: u32 = 0x0076_0000;
+const WB_ALLOC_OBJECT: u32 = WB_BASE;
+const WB_ALLOC_TABLE: u32 = WB_BASE + 0x40;
+const WB_SCENE: u32 = WB_BASE + 0x1000;
+const WB_RECORD: u32 = WB_BASE + 0x2000;
+const WB_LEVEL: u32 = WB_BASE + 0x3000;
+const WB_PROPS: u32 = WB_BASE + 0x3100;
+const WB_REF_TABLE: u32 = WB_BASE + 0x3200;
+const WB_ARRAYS: u32 = WB_BASE + 0x4000;
+const WB_HEAP: u32 = WB_BASE + 0x8000;
+/// The allocator's `vt[+0x10]`, its `vt[+0x14]` and a reference object's destructor: synthetic addresses the harness answers.
+const WB_STUB_ALLOC: u32 = 0x0060_0fa0;
+const WB_STUB_FREE: u32 = 0x0060_0fa8;
+const WB_STUB_DESTROY: u32 = 0x0060_0fb0;
+
+/// Every callee of the builder with a fixed entry.
+const WB_FIXED: [WbCallee; 26] = [
+    WbCallee::GroupCtor,
+    WbCallee::ConfigCtor,
+    WbCallee::WorldCtor,
+    WbCallee::Reserve,
+    WbCallee::Level,
+    WbCallee::PropFind,
+    WbCallee::PropSet,
+    WbCallee::ListenerAttach,
+    WbCallee::Stepper,
+    WbCallee::Plain,
+    WbCallee::Notify,
+    WbCallee::GroupFlags,
+    WbCallee::Register,
+    WbCallee::Bind,
+    WbCallee::Unref,
+    WbCallee::Debug,
+    WbCallee::GroupDebug,
+    WbCallee::New,
+    WbCallee::Head,
+    WbCallee::Flag,
+    WbCallee::Attach,
+    WbCallee::ShapeCfg,
+    WbCallee::ShapeNew,
+    WbCallee::ShapeBind,
+    WbCallee::ShapeAdd,
+    WbCallee::Agent,
+];
+
+/// One call as the differential compares it: the callee, the target, `ecx` for a thiscall, the stack
+/// arguments (a byte argument as its byte) and the bytes of the block the call is handed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct WbCall {
+    callee: WbCallee,
+    target: u32,
+    ecx: u32,
+    args: Vec<u32>,
+    snap: Vec<u8>,
+}
+
+fn wb_args(callee: WbCallee) -> usize {
+    match callee {
+        WbCallee::Reserve => 3,
+        WbCallee::Unref | WbCallee::Debug | WbCallee::GroupDebug | WbCallee::New | WbCallee::Agent => 1,
+        other => (other.pop() / 4) as usize,
+    }
+}
+
+fn wb_this(callee: WbCallee) -> bool {
+    !matches!(callee, WbCallee::Reserve | WbCallee::Unref | WbCallee::Debug | WbCallee::GroupDebug | WbCallee::New | WbCallee::Agent)
+}
+
+/// A byte argument is the byte alone: the rest of its stack word is residue.
+fn wb_norm(callee: WbCallee, args: &mut [u32]) {
+    match callee {
+        WbCallee::Flag | WbCallee::Stepper => args[0] &= 0xff,
+        WbCallee::Bind => args[1] &= 0xff,
+        _ => {}
+    }
+}
+
+fn wb_log(callee: WbCallee, target: u32, ecx: u32, mut args: Vec<u32>, bytes: &[u8]) -> WbCall {
+    wb_norm(callee, &mut args);
+    let ecx = if wb_this(callee) { ecx } else { 0 };
+    let snap = match callee {
+        // The world's config, `0xa8` bytes.
+        WbCallee::WorldCtor => bytes[args[0] as usize..args[0] as usize + 0xa8].to_vec(),
+        // The box's eight floats, `locals + 0x30` of the shape info at `locals + 0x10`.
+        WbCallee::ShapeNew => bytes[args[0] as usize + 0x20..args[0] as usize + 0x40].to_vec(),
+        _ => Vec::new(),
+    };
+    WbCall { callee, target, ecx, args, snap }
+}
+
+/// The harness's answers: the same on both sides, from one seed.
+#[derive(Clone)]
+struct WbScript {
+    seed: u64,
+    bump: u32,
+}
+
+impl WbScript {
+    fn pick(&mut self, n: u32) -> u32 {
+        let mut r = Rng(self.seed);
+        let v = r.below(n);
+        self.seed = r.0;
+        v
+    }
+
+    fn take(&mut self, size: u32) -> u32 {
+        let at = self.bump;
+        self.bump += (size + 0x3f) & !0x3f;
+        at
+    }
+
+    fn reply(&mut self, callee: WbCallee, ecx: u32, args: &[u32], bytes: &mut [u8]) -> u32 {
+        let put = |bytes: &mut [u8], at: u32, v: u32| bytes[at as usize..at as usize + 4].copy_from_slice(&v.to_le_bytes());
+        match callee {
+            WbCallee::Alloc => self.take(args[0]),
+            WbCallee::GroupCtor => {
+                let count = 1 + self.pick(2) as u16;
+                bytes[ecx as usize + 6..ecx as usize + 8].copy_from_slice(&count.to_le_bytes());
+                0
+            }
+            WbCallee::ConfigCtor => {
+                for at in [0x68, 0x6c] {
+                    let v = (1 + self.pick(100)) as f32 / 8.0;
+                    put(bytes, ecx + at, v.to_bits());
+                }
+                0
+            }
+            WbCallee::WorldCtor => {
+                put(bytes, ecx + 0xc4, WB_ARRAYS);
+                for at in [0x48, 0x54, 0x60, 0x6c] {
+                    let cap = [0, 0x1ff, 0x200, 0x400, 0x4ff, 0x500, 0x900, 0x8000_0010][self.pick(8) as usize];
+                    put(bytes, WB_ARRAYS + at, cap);
+                }
+                ecx
+            }
+            WbCallee::Level => WB_LEVEL,
+            WbCallee::ShapeCfg => {
+                let data = self.take(0x100);
+                put(bytes, ecx + 0xc, data);
+                put(bytes, ecx + 0x14, [0, 0x10, 0x8000_0010][self.pick(3) as usize]);
+                0
+            }
+            WbCallee::ShapeNew => self.take(0x100),
+            WbCallee::ShapeAdd => {
+                let reference = self.take(0x40);
+                put(bytes, reference, WB_REF_TABLE);
+                let count = 1 + self.pick(2) as u16;
+                bytes[reference as usize + 6..reference as usize + 8].copy_from_slice(&count.to_le_bytes());
+                reference
+            }
+            WbCallee::Unref => 0x4321_0000 + self.pick(2),
+            WbCallee::New => {
+                if self.pick(3) == 0 {
+                    0
+                } else {
+                    self.take(8)
+                }
+            }
+            _ => 0,
+        }
+    }
+}
+
+fn wb_world(r: &mut Rng, mem: &mut FlatMemory) {
+    word(mem, 0x0048_0118, WB_ALLOC_OBJECT);
+    word(mem, WB_ALLOC_OBJECT, WB_ALLOC_TABLE);
+    word(mem, WB_ALLOC_TABLE + 0x10, WB_STUB_ALLOC);
+    word(mem, WB_ALLOC_TABLE + 0x14, WB_STUB_FREE);
+    word(mem, 0x004e_0348, WB_SCENE);
+    for k in 0..6 {
+        word(mem, WB_SCENE + 0x1ec + 4 * k, ((r.below(200) as f32) / 8.0 - 10.0).to_bits());
+    }
+    word(mem, 0x0051_eca8, WB_RECORD);
+    for at in [0x0047_f06e, 0x0047_f06f, 0x0047_f07d] {
+        assert!(mem.load(at, &[r.below(2) as u8]));
+    }
+    word(mem, 0x0047_f05c, ((r.below(100) as f32) / 4.0).to_bits());
+    word(mem, 0x0047_f074, ((r.below(100) as f32) / 4.0).to_bits());
+    word(mem, WB_LEVEL + 0x34, r.below(4));
+    word(mem, WB_LEVEL + 0x30, WB_PROPS);
+    for k in 0..3 {
+        word(mem, WB_PROPS + 8 * k, [0x2001u32, 0x2000, 0x1000, 0x2001][r.below(4) as usize]);
+        word(mem, WB_PROPS + 8 * k + 4, r.u32());
+    }
+    word(mem, WB_REF_TABLE, WB_STUB_DESTROY);
+}
+
+/// The lifted entry's stubs: the fixed callees, the groups' functions, the allocator's virtuals and the destructors.
+fn wb_stubs(mem: &FlatMemory) -> Vec<(u32, WbCallee)> {
+    let mut stubs: Vec<(u32, WbCallee)> = WB_FIXED.iter().filter(|c| wbuild::CALLEES[**c as usize].0 != 0).map(|&c| (wbuild::CALLEES[c as usize].0, c)).collect();
+    stubs.extend(wbuild::GROUP_OPS.iter().filter_map(|op| if let wbuild::Op::Agent(t) = op { Some((*t, WbCallee::Agent)) } else { None }));
+    // The agent table's own destructor: slot 0 of the table the builder writes.
+    let table = mem.read_u32(0x0045_55ec).unwrap();
+    stubs.extend([(WB_STUB_ALLOC, WbCallee::Alloc), (WB_STUB_FREE, WbCallee::Free), (WB_STUB_DESTROY, WbCallee::Destroy), (table, WbCallee::Destroy)]);
+    stubs
+}
+
+fn wb_lifted(code: &mut lifted::Original, mem: &mut FlatMemory, mut script: WbScript, stubs: &[(u32, WbCallee)]) -> Vec<WbCall> {
+    word(mem, STACK, EXIT);
+    let mut cpu = Cpu { gpr: [0, 0, 0, 0x1111, STACK, 0x2222, 0x3333, 0x4444], eip: wbuild::ENTRY, mxcsr: 0x1f80, ..Cpu::default() };
+    cpu.x87.control = 0x027f;
+    let mut log = Vec::new();
+    loop {
+        let stop = |c: &Cpu| c.eip == EXIT || stubs.iter().any(|s| s.0 == c.eip);
+        lifted::code::run_until(code, &mut cpu, mem, 5_000_000, stop).unwrap_or_else(|e| panic!("the lifted world builder: {e}"));
         if cpu.eip == EXIT {
             return log;
         }
@@ -7581,6 +7792,12 @@ fn lb_lifted(code: &mut lifted::Original, mem: &mut FlatMemory, mut script: LbSc
         let (eax, ecx, esi) = (cpu.gpr[0], cpu.gpr[1], cpu.gpr[6]);
         log.push(lb_log(callee, target, ecx, eax, esi, &args, &mem.bytes));
         cpu.gpr[0] = script.reply(callee, ecx, eax, &args, &mut mem.bytes);
+        let args: Vec<u32> = (0..wb_args(callee) as u32).map(|i| sh_word(&mem.bytes, sp + 4 + 4 * i)).collect();
+        let ecx = cpu.gpr[1];
+        log.push(wb_log(callee, target, ecx, args.clone(), &mem.bytes));
+        let mut args = args;
+        wb_norm(callee, &mut args);
+        cpu.gpr[0] = script.reply(callee, ecx, &args, &mut mem.bytes);
         cpu.eip = sh_word(&mem.bytes, sp);
         cpu.gpr[4] = sp + 4 + callee.pop();
     }
@@ -7621,6 +7838,45 @@ fn havok_level_body_matches_lifted() {
 
         let (model_log, mut model_bytes) = lb_model(mem.bytes.clone(), script.clone());
         let lifted_log = lb_lifted(&mut code, &mut mem, script);
+fn wb_model(bytes: Vec<u8>, mut script: WbScript) -> (Vec<WbCall>, Vec<u8>) {
+    let mut port = guest_layout::FlatMemory { base: 0, bytes };
+    let (mut build, mut eax, mut log) = (WbBuild::new(STACK), 0, Vec::new());
+    loop {
+        match build.advance(&mut port, eax).unwrap_or_else(|f| panic!("the model's world builder: {f:?}")) {
+            WbNext::Done => return (log, port.bytes),
+            WbNext::Call(call) => {
+                let ecx = call.ecx.unwrap_or(0);
+                log.push(wb_log(call.callee, call.target, ecx, call.args.clone(), &port.bytes));
+                let mut args = call.args;
+                wb_norm(call.callee, &mut args);
+                eax = script.reply(call.callee, ecx, &args, &mut port.bytes);
+            }
+        }
+    }
+}
+
+/// The builder on seeded worlds: the lifted `0x1c2d40` (with `0x1c3a40` and `0x2784c0` running for real,
+/// every constructor, the allocator's virtuals and the destructors stubbed and logged) and the model make
+/// the same calls in the same order, hand them the same config and box bytes, and leave the same RAM
+/// outside the dead stack.
+#[test]
+fn havok_world_build_matches_lifted() {
+    let Some((image, base)) = ram() else { return };
+    let mut code = image.original();
+    for entry in [wbuild::ENTRY, wbuild::GROUPS_ENTRY, wbuild::LISTENER_ENTRY] {
+        code.prime(entry);
+    }
+    let stubs = wb_stubs(&base);
+    let mut seen = std::collections::BTreeMap::<String, usize>::new();
+    for seed in 0..256u64 {
+        let mut r = Rng(0x001c_2d40_0000 + seed);
+        let mut mem = base.clone();
+        wb_world(&mut r, &mut mem);
+        let script = WbScript { seed: 0x0027_84c0 + seed, bump: WB_HEAP };
+        let why = format!("seed {seed}");
+
+        let (model_log, mut model_bytes) = wb_model(mem.bytes.clone(), script.clone());
+        let lifted_log = wb_lifted(&mut code, &mut mem, script, &stubs);
         assert_eq!(model_log, lifted_log, "{why}: the calls, in order");
         let dead = (STACK - 0x1000) as usize..(STACK + 0x10) as usize;
         model_bytes[dead.clone()].fill(0);
@@ -7639,4 +7895,12 @@ fn havok_level_body_matches_lifted() {
     }
     assert!(accepted > 128 && filled > 128 && freed > 64, "{accepted} accepts, {filled} table entries, {freed} frees");
     assert!(dropped > 64 && hooked > 128 && shaped > 512, "{dropped} destructors, {hooked} hooks, {shaped} shape constructions");
+        for call in &lifted_log {
+            *seen.entry(format!("{:?}", call.callee)).or_default() += 1;
+        }
+    }
+    for (callee, least) in [("PropFind", 16), ("Destroy", 16), ("Free", 16), ("Notify", 16), ("ListenerAttach", 16), ("Unref", 32), ("Reserve", 64), ("GroupDebug", 16), ("Debug", 16)] {
+        let n = seen.get(callee).copied().unwrap_or(0);
+        assert!(n >= least, "{callee} called {n} times");
+    }
 }
