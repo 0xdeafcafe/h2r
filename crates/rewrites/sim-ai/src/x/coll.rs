@@ -182,3 +182,10 @@ pub fn bsp_leaf_cluster(cx: &mut AiCx<'_>, leaf: u32) -> u16 {
     cx.mem_read(table.wrapping_add(leaf.wrapping_mul(8)), &mut word);
     u16::from_le_bytes(word)
 }
+
+/// `14a280` as [`f14a280`], from a given node and table (`eax` a node word, `ecx` a bsp's node table, `edx` a pointer to three floats, read): walks the table from
+/// the node to the leaf the point falls in; the leaf's index, all ones when it is in none.
+pub async fn f14a280_in(cx: &mut AiCx<'_>, node: u32, table: u32, point: [f32; 3]) -> u32 {
+    let mut mem = [Some(Mem::floats(Slot::Reg(Reg::Edx), &point))];
+    call_mem(cx, 0x14a280, &[(Reg::Eax, node), (Reg::Ecx, table)], &[], &mut mem).await.eax
+}

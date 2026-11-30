@@ -159,6 +159,15 @@ pub async fn fcb500(cx: &mut AiCx<'_>, unit: u32, words: [u32; 4]) -> [f32; 3] {
     mem[0].as_ref().expect("the block comes back").to_floats::<3>()
 }
 
+/// `cb500` as `1e3b00` gives it a vector: stack 1 is the mode, stack 2 a pointer to three floats the callee reads
+/// (`vec`, put in guest scratch), the others zero; the position comes back through the pointer in stack 5.
+pub async fn fcb500_vec(cx: &mut AiCx<'_>, unit: u32, mode: u32, vec: [f32; 3]) -> [f32; 3] {
+    let stack = [unit, mode, 0, 0, 0, 0];
+    let mut mem = [Some(Mem::floats(Slot::Stack(2), &vec)), Some(Mem::new(Slot::Stack(5), &[0; 3]))];
+    call_mem(cx, 0xcb500, &[], &stack, &mut mem).await;
+    mem[1].as_ref().expect("the block comes back").to_floats::<3>()
+}
+
 /// The words of an object placement block: `b7930` fills it, the AI sets fields and `b7b40` makes the object of it.
 pub const PLACEMENT_WORDS: usize = 48;
 

@@ -277,10 +277,10 @@ pub async fn f294380(cx: &mut AiCx<'_>, flock: Handle, object: Handle) {
     call(cx, 0x294380, &[(Reg::Eax, flock.raw())], &[object.raw()]).await;
 }
 
-/// `2628f0` (stack 0 an actor, stack 1 the word `[0x470fa0]`, all ones as loaded; `ret 8`): the actor
-/// lets go of its prop reference to its target.
+/// `2628f0` (stack 0 an actor, stack 1 a position key, all ones for none; `ret 8`): the actor lets go of its
+/// held position (`props::third::f2628f0`, lane 21's port).
 pub async fn f2628f0(cx: &mut AiCx<'_>, actor: Handle) {
-    call(cx, 0x2628f0, &[], &[actor.raw(), u32::MAX]).await;
+    Box::pin(crate::props::third::f2628f0(cx, actor, u32::MAX)).await;
 }
 
 /// `262ba0` (`eax` an actor).
@@ -1074,4 +1074,103 @@ pub async fn props_first_table(cx: &mut AiCx<'_>, function: u32, ctx: u32, cand:
 /// result block; `ret 0xc`): whether the position is seen. Both blocks are in guest memory already.
 pub async fn f29e050(cx: &mut AiCx<'_>, start: u32, ebx: u32, position: u32, second: u32, result: u32) -> bool {
     call(cx, 0x29e050, &[(Reg::Eax, start), (Reg::Ebx, ebx)], &[position, second, result]).await.eax as u8 != 0
+}
+
+/// `204ec0` (`dx` a squad's word, `esi` a pointer to an iterator of five words, written; stack 0 a mode, stack 1 a
+/// flag): starts the walk over the scenario positions the squad's actors may take.
+pub async fn f204ec0(cx: &mut AiCx<'_>, squad: u16, mode: u32, flag: u32) -> [u32; 5] {
+    let mut mem = [Some(Mem::new(Slot::Reg(Reg::Esi), &[0; 5]))];
+    call_mem(cx, 0x204ec0, &[(Reg::Edx, u32::from(squad))], &[mode, flag], &mut mem).await;
+    let w = &mem[0].as_ref().expect("the block comes back").words;
+    [w[0], w[1], w[2], w[3], w[4]]
+}
+
+/// `205010` (`edx` a pointer to the iterator `204ec0` made, read and written; no stack arguments): steps it. `ax` is
+/// the next position's index, all ones when the walk is over; the iterator's words at `+2` and `+6` are then the
+/// element and the block of that position.
+pub async fn f205010(cx: &mut AiCx<'_>, iterator: [u32; 5]) -> (u16, [u32; 5]) {
+    let mut mem = [Some(Mem::new(Slot::Reg(Reg::Edx), &iterator))];
+    let ret = call_mem(cx, 0x205010, &[], &[], &mut mem).await;
+    let w = &mem[0].as_ref().expect("the block comes back").words;
+    (ret.eax as u16, [w[0], w[1], w[2], w[3], w[4]])
+}
+
+/// `260160` (`eax` a candidate entry, `ecx` a query, `esi` an actor): whether the candidate holds (`al`). The
+/// entry and the query are guest addresses (`props::second::f260160`).
+pub async fn f260160(cx: &mut AiCx<'_>, candidate: u32, query: u32, actor: Handle) -> bool {
+    crate::props::second::f260160(cx, candidate, query, actor).await != 0
+}
+
+/// `2605d0` (`edi` an actor, stack 0 to 3 four words; `ret 0x10`): the position the query settles the actor on, all
+/// ones for none.
+pub async fn f2605d0(cx: &mut AiCx<'_>, actor: Handle, words: [u32; 4]) -> u32 {
+    call(cx, 0x2605d0, &[(Reg::Edi, actor.raw())], &words).await.eax
+}
+
+/// `260670` (stack 0 an actor, stack 1 a query, stack 2 a candidate entry of `0x78` bytes, stack 3 a word, stack 4
+/// an entry of `0x78` bytes, stack 5 a pointer to a word, stack 6 a scratch buffer, stack 7 a pointer to a byte;
+/// `ret 0x20`): the position key the search settles on. The two entries, the word and the byte are in and out; the
+/// query is a guest address.
+#[allow(clippy::too_many_arguments)]
+pub async fn f260670(
+    cx: &mut AiCx<'_>,
+    actor: Handle,
+    query: u32,
+    entry: &mut [u32; 30],
+    word: u32,
+    best: &mut [u32; 30],
+    held: &mut u32,
+    scratch: u32,
+    flag: &mut u32,
+) -> u32 {
+    let mut mem = [
+        Some(Mem::new(Slot::Stack(2), entry)),
+        Some(Mem::new(Slot::Stack(4), best)),
+        Some(Mem::new(Slot::Stack(5), &[*held])),
+        Some(Mem::new(Slot::Stack(7), &[*flag])),
+    ];
+    let stack = [actor.raw(), query, 0, word, 0, 0, scratch, 0];
+    let ret = call_mem(cx, 0x260670, &[], &stack, &mut mem).await;
+    entry.copy_from_slice(&mem[0].as_ref().expect("the entry comes back").words);
+    best.copy_from_slice(&mem[1].as_ref().expect("the entry comes back").words);
+    *held = mem[2].as_ref().expect("the word comes back").words[0];
+    *flag = mem[3].as_ref().expect("the byte comes back").words[0];
+    ret.eax
+}
+
+/// `262a30` (stack 0 a position key; `ret 4`): the actor that holds the position in the sight cache, all ones when
+/// none does.
+pub async fn f262a30(cx: &mut AiCx<'_>, position: u32) -> u32 {
+    call(cx, 0x262a30, &[], &[position]).await.eax
+}
+
+/// `262b40` (stack 0 a position key; `ret 4`): where the position is: a pointer to its `0x20` bytes in the
+/// scenario's firing-set block (a firing set's dynamic ones for a key with bit 31 set), zero when there is none.
+pub async fn f262b40(cx: &mut AiCx<'_>, position: u32) -> u32 {
+    call(cx, 0x262b40, &[], &[position]).await.eax
+}
+
+/// `267840` (`eax` a prop reference, stack 0 an actor, stack 1 a pointer to three floats, written; `ret 8`): whether
+/// the actor may take the reference's place, and the place.
+pub async fn f267840(cx: &mut AiCx<'_>, reference: u32, actor: Handle) -> (bool, [f32; 3]) {
+    let mut mem = [Some(Mem::new(Slot::Stack(1), &[0; 3]))];
+    let ret = call_mem(cx, 0x267840, &[(Reg::Eax, reference)], &[actor.raw(), 0], &mut mem).await;
+    (ret.eax as u8 != 0, mem[0].as_ref().expect("the block comes back").to_floats::<3>())
+}
+
+/// `1f4280` (stack 0 an actor; `ret 4`): the actor's unit lets go of the position it was sent to.
+pub async fn f1f4280(cx: &mut AiCx<'_>, actor: Handle) {
+    call(cx, 0x1f4280, &[], &[actor.raw()]).await;
+}
+
+/// `1f46f0` (stack 0 an actor, stack 1 a mode, stack 2 a position key, stack 3 a word, stack 4 a flag; `ret 0x14`):
+/// whether the actor's unit takes the order to the position (`al`).
+pub async fn f1f46f0(cx: &mut AiCx<'_>, actor: Handle, mode: u32, position: u32, word: u32, flag: u32) -> bool {
+    call(cx, 0x1f46f0, &[], &[actor.raw(), mode, position, word, flag]).await.eax as u8 != 0
+}
+
+/// `29db90` (`eax` an element, `edx` a block, `esi` a pointer to the query's block at `+0x6a0`): the query takes the
+/// block's element into its list of places. `block_at` is a guest address.
+pub async fn f29db90(cx: &mut AiCx<'_>, block_at: u32, element: u32, block: u32) {
+    call(cx, 0x29db90, &[(Reg::Eax, element), (Reg::Edx, block), (Reg::Esi, block_at)], &[]).await;
 }
