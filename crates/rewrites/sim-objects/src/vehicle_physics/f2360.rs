@@ -102,44 +102,40 @@ pub async fn f2360<H: Callout>(h: &mut H, entry: u32, object: u32, buffer0: u32)
     x.adopt(&r, &[5, 6, 7]);
     let (lift, scale, unit) = (x.r[5], x.r[6], x.r[7]);
 
+    // Block 2: the lean cell at `+370` slides toward the lift limit.
     let w134 = h.read_u32(body.wrapping_add(0x134));
     if (w134 >> 23) & 1 != 0 {
         h.put_f32(body.wrapping_add(0x1b8), h.f32_at(0x0045_dbcc));
     } else if h.read_u8(body.wrapping_add(0x148)) & 2 != 0 {
-        h.put_f32(body.wrapping_add(0x1b8), x.r[7]);
+        h.put_f32(body.wrapping_add(0x1b8), unit);
     }
-    x.r[0] = h.f32_at(body.wrapping_add(0x1b8));
-    x.r[4] = 0.0;
-    let fl = x.cmp(x.r[4], x.r[0]);
-    x.r[3] = if fl.jbe() { h.f32_at(def.wrapping_add(0x1f4)) } else { h.f32_at(def.wrapping_add(0x1f8)) };
-    x.mul(3, x.r[0]);
-    x.r[0] = h.f32_at(body.wrapping_add(0x370));
-    let fl = x.cmp(x.r[0], x.r[3]);
+    let lift_input = h.f32_at(body.wrapping_add(0x1b8));
+    let zero = 0.0f32;
+    let lift_rate =
+        if s.at_most(zero, lift_input) { h.f32_at(def.wrapping_add(0x1f4)) } else { h.f32_at(def.wrapping_add(0x1f8)) };
+    let lean_target = s.mul(lift_rate, lift_input);
     ecx = body.wrapping_add(0x370);
     edx = def.wrapping_add(0x22c);
-    let step = h.f32_at(l(0x10));
-    // `2053c0` over the lean at `ecx` and the rates at `edx`: a pure leaf
-    // that leaves `ecx`, `edx` and `xmm3..xmm7` alone.
+    let lean_at = ecx;
+    let lean_now = h.f32_at(lean_at);
+    let slide_step = h.f32_at(l(0x10));
+    // `2053c0` over the lean at `lean_at` and the rates at `edx`: a pure
+    // leaf that leaves `ecx`, `edx` and `xmm3..xmm7` alone.
     let one = h.f32_at(0x0045_dbc0);
-    if !fl.jbe() {
-        let lean = slide(h.f32_at(ecx), rates(h, edx), one, -1.0, step);
-        h.put_f32(ecx, lean);
-        let fl = x.cmp(x.r[3], h.f32_at(ecx));
-        if !fl.jb() {
-            h.put_f32(ecx, x.r[3]);
+    if s.above(lean_now, lean_target) {
+        let lean = slide(lean_now, rates(h, edx), one, -1.0, slide_step);
+        h.put_f32(lean_at, lean);
+        if s.at_least(lean_target, lean) {
+            h.put_f32(lean_at, lean_target);
         }
-    } else {
-        let fl = x.cmp(x.r[3], h.f32_at(ecx));
-        if !fl.jbe() {
-            let lean = slide(h.f32_at(ecx), rates(h, edx), one, 1.0, step);
-            h.put_f32(ecx, lean);
-            x.r[0] = h.f32_at(ecx);
-            let fl = x.cmp(x.r[0], x.r[3]);
-            if !fl.jb() {
-                h.put_f32(ecx, x.r[3]);
-            }
+    } else if s.above(lean_target, lean_now) {
+        let lean = slide(lean_now, rates(h, edx), one, 1.0, slide_step);
+        h.put_f32(lean_at, lean);
+        if s.at_least(lean, lean_target) {
+            h.put_f32(lean_at, lean_target);
         }
     }
+    x.r[4] = zero;
     // f24c9
     x.r[1] = h.f32_at(body.wrapping_add(0x354));
     x.mul(1, x.r[6]);
