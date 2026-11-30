@@ -67,7 +67,7 @@ export function Home() {
   /** How far the game has come up (LiftedGame's stages). */
   const [stage, setStage] = createSignal<GameStage | null>(null);
   /** Where the PC's glass is in the window as the page leaves for the editor. */
-  const [monitor, setMonitor] = createSignal<ScreenRect | null>(null);
+  const [monitor, setMonitor] = createSignal<(ScreenRect & { picture: string }) | null>(null);
   /** Where the game's or the editor's picture is: not shown, on the glass, or filling the window. */
   const [shown, setShown] = createSignal<"off" | "glass" | "full">("off");
   const [glass, setGlass] = createSignal<ScreenRect | null>(null);
@@ -222,7 +222,8 @@ export function Home() {
     setEditor(true);
     room()?.pc(true);
     later(BIOS_SECONDS, () => {
-      setMonitor(room()?.screenRect("pc") ?? null);
+      const r = room(), rect = r?.screenRect("pc");
+      setMonitor(r && rect ? { ...rect, picture: r.pcPicture() } : null);
       // A frame for the glass to be drawn where it is before the page goes.
       requestAnimationFrame(() => requestAnimationFrame(() => { location.href = `${import.meta.env.BASE_URL}editor/index.html`; }));
     });
@@ -419,7 +420,7 @@ export function Home() {
         )}
       </Show>
       <Show when={monitor()}>
-        {(m) => <div class="land-monitor" aria-hidden="true" style={{ left: `${m().left}px`, top: `${m().top}px`, width: `${m().width}px`, height: `${m().height}px` }} />}
+        {(m) => <div class="land-monitor" aria-hidden="true" style={{ left: `${m().left}px`, top: `${m().top}px`, width: `${m().width}px`, height: `${m().height}px`, "background-image": `url(${m().picture})` }} />}
       </Show>
       <footer class="land-foot" onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") e.stopPropagation(); }}>
         <Show when={room()}>

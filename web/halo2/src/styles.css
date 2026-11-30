@@ -294,8 +294,11 @@ button.link { background: none; border: 0; color: var(--g-amber); cursor: pointe
 .land-game:not(.land-game-full) .lifted-game-panel { display: none; }
 
 /* The editor grows out of the PC's monitor (Home.tsx, `startEditor`): a
-   cross-document view transition between this box on the glass and the
-   editor's canvas (public/editor/index.html), which share the name. */
+   cross-document view transition between this box on the glass, holding the
+   BIOS's last picture, and the editor's canvas (public/editor/index.html),
+   which share the name. Both pictures fill the box as it grows, cropped
+   rather than squeezed, so the editor starts in the monitor's own shape. */
 @view-transition { navigation: auto; }
-.land-monitor { position: fixed; z-index: 55; background: #0b0d10; view-transition-name: monitor; pointer-events: none; }
+.land-monitor { position: fixed; z-index: 55; background: #0b0d10 center / 100% 100% no-repeat; view-transition-name: monitor; pointer-events: none; }
 ::view-transition-group(monitor) { animation-duration: .9s; animation-timing-function: cubic-bezier(.6, 0, .2, 1); }
+::view-transition-old(monitor), ::view-transition-new(monitor) { width: 100%; height: 100%; object-fit: cover; }

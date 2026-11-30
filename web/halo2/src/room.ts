@@ -43,6 +43,8 @@ export interface Room {
   screenRect(which: "tv" | "pc"): ScreenRect | null;
   /** The PC's screen: its BIOS runs from the top (true), or the screen goes dark (false). */
   pc(on: boolean): void;
+  /** The PC's screen as it is, as a PNG data URL. */
+  pcPicture(): string;
   /** Glide the camera into a screen until its glass covers the window, or
    * (null) back out to the close-up: the page's picture grows with the glass. */
   into(which: "tv" | "pc" | null): void;
@@ -885,6 +887,7 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
       }
       return { left, top, width: right - left, height: bottom - top };
     },
+    pcPicture: () => bios.picture(),
     into(which) {
       into = which;
       wake();
