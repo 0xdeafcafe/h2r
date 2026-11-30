@@ -149,8 +149,8 @@ export function createTip(surface: HTMLElement): TipLabel {
   return {
     show(tip, x = 0, y = 0) {
       if (!tip) { el.classList.remove("on"); return; }
-      const key = `${tip.badge} ${tip.text}`;
-      if (key !== shown) { shown = key; badge.textContent = tip.badge; words.textContent = tip.text; }
+      const key = `${tip.badge} ${tip.text} ${tip.off ? 1 : 0}`;
+      if (key !== shown) { shown = key; badge.textContent = tip.badge; words.textContent = tip.text; el.classList.toggle("off", !!tip.off); }
       // Keep it inside the window: flip to the pointer's other side at the right and bottom edges.
       const w = el.offsetWidth, h = el.offsetHeight;
       const left = x + w > window.innerWidth - 8 ? Math.max(8, x - w - 28) : x;

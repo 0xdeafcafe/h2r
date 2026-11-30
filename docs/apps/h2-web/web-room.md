@@ -75,6 +75,7 @@ the disc's title and the progress.
 | the TV set | use the dashboard: the keys or the pad drive the TV's menu (not while the TV is off) | nothing |
 | the TV's power button | switch the TV; the console follows it off 3 seconds later (`POWER_DOWN`), and boots again, animation and all, when the TV next comes on | nothing |
 | the TV's first key | mute the room's sound | nothing |
+| the corner armchair | nothing: it lights and says "be patient", its A greyed (`wait`, `Tip.off`; a hull from `layout.chair` unless the room bakes `hit_chair`) | nothing |
 | the PC | open the editor | nothing |
 | the lamp | switch the lamp | nothing |
 | the GitHub print | open the repository | nothing |

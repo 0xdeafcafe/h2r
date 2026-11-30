@@ -20,5 +20,6 @@
     "menu": { "fov": 66, "pos": [-0.45, 1.3, 4.5], "at": [-0.42, 0.8, 0.3] }
   },
   "lightmap": { "range": 4, "tvScale": 30, "tvBoost": 2.2 },
-  "exposure": 0.5
+  "exposure": 0.5,
+  "chair": { "at": [1.72, 0, 1.12], "turn": -0.85 }
 }

@@ -94,7 +94,7 @@ export function ringLight(phase: Phase, seconds: number): readonly [number, numb
 }
 
 /** Things in the room a pointer can land on. `screen` is the whole TV set, `pc` the whole computer. */
-export type Target = "console" | "tray" | "eject" | "power" | "jewel" | "case" | "screen" | "pc" | "lamp" | "github" | "plaque" | "poster" | "tvpower" | "mute";
+export type Target = "console" | "tray" | "eject" | "power" | "jewel" | "case" | "screen" | "pc" | "lamp" | "github" | "plaque" | "poster" | "tvpower" | "mute" | "chair";
 
 /** The console's own parts: the box, its tray, its eject and power buttons, and its jewel. */
 export const CONSOLE: readonly Target[] = ["console", "tray", "eject", "power", "jewel"];
@@ -106,7 +106,7 @@ export function onConsole(target: Target | null): boolean {
 
 /** What a click on a thing asks the page to do: open an ISO, continue with
  * the remembered one, start the editor, or the room's own links and lamp. */
-export type Act = "open" | "continue" | "dashboard" | "editor" | "lamp" | "github" | "lagswitch" | "poster" | "tvpower" | "mute" | null;
+export type Act = "open" | "continue" | "dashboard" | "editor" | "lamp" | "github" | "lagswitch" | "poster" | "tvpower" | "mute" | "wait" | null;
 
 /** Only the room answers clicks: the Xbox opens an ISO, the case continues
  * with the remembered one (and does nothing without one), the TV hands the
@@ -116,6 +116,8 @@ export function actFor(target: Target, phase: Phase, remembered = false): Act {
   if (target === "lamp") return "lamp";
   if (target === "tvpower") return "tvpower";
   if (target === "mute") return "mute";
+  // The corner chair lights and labels, but a click there does nothing ("be patient").
+  if (target === "chair") return "wait";
   if (target === "github") return "github";
   if (target === "plaque") return "lagswitch";
   if (target === "poster") return "poster";
@@ -129,7 +131,7 @@ export function actFor(target: Target, phase: Phase, remembered = false): Act {
  * action a click there takes (the console for every part of it), so a stop
  * lights and acts as the pointer on it would. */
 export function keyStops(phase: Phase, remembered = false): Target[] {
-  const all: Target[] = ["console", "case", "screen", "tvpower", "mute", "pc", "lamp", "poster", "plaque", "github"];
+  const all: Target[] = ["console", "case", "screen", "tvpower", "mute", "pc", "lamp", "poster", "plaque", "github", "chair"];
   return all.filter((t) => actFor(t, phase, remembered));
 }
 
@@ -282,7 +284,8 @@ export const TIERS: Record<Tier, { pixelRatio: number; depthOfField: boolean; sc
 // ---- the pointer --------------------------------------------------------
 
 /** The label by the pointer: what a click will do. */
-export interface Tip { badge: "a" | "b"; text: string }
+/** A label: its button badge and words; `off` greys the badge (a thing that lights but does nothing). */
+export interface Tip { badge: "a" | "b"; text: string; off?: boolean }
 
 /** The label for a thing under the pointer; `remembered` is the disc's name the case and TV continue with. */
 export function tipFor(target: Target, phase: Phase, remembered: string | null = null): Tip | null {
@@ -299,8 +302,9 @@ export function tipFor(target: Target, phase: Phase, remembered: string | null =
     github: "view the code on GitHub",
     lagswitch: "learn from the masters",
     poster: "in the eeeeeend",
+    wait: "be patient",
   }[act];
-  return { badge: "a", text };
+  return act === "wait" ? { badge: "a", text, off: true } : { badge: "a", text };
 }
 
 /** The things that light when the pointer is on one: itself, or the whole

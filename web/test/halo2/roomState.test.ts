@@ -270,8 +270,8 @@ test("the layout keeps the console at the 2001 Xbox's size and the picture at 4:
 });
 
 test("the keys stop once on each thing a click in the room answers", () => {
-  expect(keyStops("nodisc")).toEqual(["console", "screen", "tvpower", "mute", "pc", "lamp", "poster", "plaque", "github"]);
-  expect(keyStops("nodisc", true)).toEqual(["console", "case", "screen", "tvpower", "mute", "pc", "lamp", "poster", "plaque", "github"]);
+  expect(keyStops("nodisc")).toEqual(["console", "screen", "tvpower", "mute", "pc", "lamp", "poster", "plaque", "github", "chair"]);
+  expect(keyStops("nodisc", true)).toEqual(["console", "case", "screen", "tvpower", "mute", "pc", "lamp", "poster", "plaque", "github", "chair"]);
   for (const t of keyStops("title", true)) expect(actFor(t, "title", true)).not.toBeNull();
   expect(keyStops("disc", true)).toEqual([]);
   expect(keyStops("editor")).toEqual([]);
@@ -319,4 +319,10 @@ test("lookOf: a little in the middle, up to about 15° across at the edge", () =
   expect(lookOf(1, 0)).toBeCloseTo(ATTENTION.drift[0] + ATTENTION.look[0]);
   expect(lookOf(-1, 1)).toBeCloseTo(-(ATTENTION.drift[1] + ATTENTION.look[1]));
   expect(lookOf(0.7, 0)).toBeGreaterThan(lookOf(0.5, 0));
+});
+
+test("the corner chair lights and labels, but its A is greyed and a click there does nothing", () => {
+  expect(actFor("chair", "nodisc")).toBe("wait");
+  expect(tipFor("chair", "nodisc")).toEqual({ badge: "a", text: "be patient", off: true });
+  expect(glowSet("chair", "nodisc")).toEqual(["chair"]);
 });

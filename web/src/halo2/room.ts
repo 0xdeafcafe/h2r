@@ -8,6 +8,7 @@
 
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { KTX2Loader } from "three/addons/loaders/KTX2Loader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import layout from "./roomLayout.json";
@@ -478,6 +479,24 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
       set.updateMatrixWorld(true);
       for (const hull of [...set.children] as THREE.Mesh[]) adoptHit(hull);
     }
+    // The corner armchair, a target that lights and does nothing ("be
+    // patient"): a hull of its seat, back and arms (room.py, `armchair`),
+    // unless the room has its own.
+    if (!found.has("hit_chair") && layout.chair) {
+      const parts: [[number, number, number], [number, number, number]][] = [
+        [[0.78, 0.4, 0.74], [0, 0.2, -0.02]], [[0.78, 0.62, 0.2], [0, 0.55, -0.32]],
+        [[0.16, 0.36, 0.74], [0.39, 0.42, -0.02]], [[0.16, 0.36, 0.74], [-0.39, 0.42, -0.02]],
+      ];
+      const geometry = mergeGeometries(parts.map(([size, at]) => new THREE.BoxGeometry(...size).translate(...at)))!;
+      const hull = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial());
+      hull.name = "hit_chair";
+      hull.position.set(layout.chair.at[0]!, layout.chair.at[1]!, layout.chair.at[2]!);
+      hull.rotation.y = layout.chair.turn;
+      scene.add(hull);
+      hull.updateMatrixWorld(true);
+      disposables.push(geometry);
+      adoptHit(hull);
+    }
     // A room baked before the poster was a link has no hull for it: one from the layout.
     if (!found.has("hit_poster")) {
       const { at: [x, y], size: [w, h] } = layout.art.poster;
@@ -787,7 +806,7 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
     glowLevel = approach(glowLevel, lit.length ? 1 : 0, dt, still ? 0 : HOVER.fade[lit.length ? 0 : 1]);
     const shown = label();
     tip.show(shown?.tip ?? null, shown?.x, shown?.y);
-    surface.style.cursor = shown && hovered ? "pointer" : "";
+    surface.style.cursor = shown && hovered ? (shown.tip.off ? "not-allowed" : "pointer") : "";
     hear();
   }
 
@@ -828,7 +847,7 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
     camera.updateMatrixWorld();
     const found = under();
     const act = found && actFor(found, state.phase, !!state.remembered);
-    if (!act) return;
+    if (!act || act === "wait") return;
     if (anim.done) sound.cue("select");
     events.act?.(act);
   };
@@ -1069,6 +1088,7 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
     choose() {
       const act = keyed && !covered && actFor(keyed, state.phase, !!state.remembered);
       if (!act) return false;
+      if (act === "wait") return true;
       if (anim.done) sound.cue("select");
       events.act?.(act);
       return true;

@@ -239,6 +239,7 @@
   pointer-events: none; opacity: 0; transition: opacity 140ms ease;
 }
 :where(.h2p) .room-tip.on { opacity: 1; }
+:where(.h2p) .room-tip.off i { filter: grayscale(1); opacity: .45; box-shadow: none; }
 :where(.h2p) .room-tip i {
   display: grid; place-items: center; width: 1.9em; height: 1.9em;
   font-style: normal; font-size: 1.05em; line-height: 1; color: #e6ff84; padding-bottom: .12em; box-sizing: border-box;
