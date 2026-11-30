@@ -1,0 +1,21 @@
+name: Git LFS objects
+description: >-
+  Pulls the checkout's Git LFS objects (images, the app icon, fonts) through
+  the Actions cache, keyed on the object ids, so a run downloads from LFS
+  only when an object changed. Use after actions/checkout without `lfs`.
+runs:
+  using: composite
+  steps:
+    - name: List the LFS objects
+      shell: bash
+      run: git lfs ls-files --long | cut -d' ' -f1 | sort > .lfs-ids
+    - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      with:
+        path: .git/lfs
+        key: lfs-${{ runner.os }}-${{ hashFiles('.lfs-ids') }}
+        restore-keys: lfs-${{ runner.os }}-
+    - name: Pull the LFS objects
+      shell: bash
+      run: |
+        rm .lfs-ids
+        git lfs pull

@@ -4,15 +4,19 @@ on:
   push:
     branches: [master]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 env:
-  CC: clang
-  CXX: clang++
-  RUSTC_WRAPPER: ""
   CARGO_BUILD_JOBS: 4
+  CARGO_INCREMENTAL: "0"
+  RUSTC_WRAPPER: ""
 
 jobs:
   # Repo checks that need python3 only (docs/dev/crate-structure.md,
@@ -20,6 +24,7 @@ jobs:
   repo-checks:
     name: repo checks
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       # Fails on a dependency the domain rules in scripts/crate-domains.toml
@@ -28,58 +33,62 @@ jobs:
       - name: Crate layers
         run: python3 scripts/crate-graph.py layers --check
       - name: Crate table
+        if: ${{ !cancelled() }}
         run: python3 scripts/crate-table.py --check
       # --strict: every finding fails the run (links, index, cited docs and
       # sections, names, paths, style, undocumented H2_* switches).
       - name: Docs
+        if: ${{ !cancelled() }}
         run: python3 scripts/docs-check.py --strict
 
-  test:
-    name: ${{ matrix.os }}
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        # `emit` tests compile Apple targets and invoke Apple's `libtool`.
-        # Add Linux once the archive helper supports GNU toolchains.
-        os: [macos-latest]
-
+  # Clippy and the workspace's tests. macOS only: the `emit` tests compile
+  # Apple targets and invoke Apple's `libtool`; linux.yml covers Linux.
+  macos:
+    name: macos-latest
+    runs-on: macos-latest
+    timeout-minutes: 90
+    env:
+      CC: clang
+      CXX: clang++
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        with:
-          lfs: true # images, the app icon among them
-      # The compiler rust-toolchain.toml pins, with clippy; see the script.
+      - uses: ./.github/actions/lfs
       - name: Install Rust
         run: scripts/ci/install-rust.sh clippy
-      - uses: Swatinem/rust-cache@9d47c6ad4b02e050fd481d890b2ea34778fd09d6 # v2.7.8
+      - uses: Swatinem/rust-cache@aa7c1c80a07a27a84c0aa76d0cef0aad3830e330 # v2.7.8
+        with:
+          cache-on-failure: true
       # Style lints the workspace doesn't follow: guest-shaped code keeps wide
       # signatures, tuple results and index loops that mirror the original.
-      - run: >-
-          cargo clippy --workspace --all-targets -- -D warnings
+      - name: Clippy
+        run: >-
+          cargo clippy --locked --workspace --all-targets -- -D warnings
           -A clippy::type_complexity -A clippy::too_many_arguments
           -A clippy::needless_range_loop -A clippy::identity_op
           -A clippy::chunks_exact_to_as_chunks -A clippy::manual_is_multiple_of
           -A clippy::large_enum_variant -A clippy::collapsible_if
-      - run: cargo test --workspace --no-fail-fast
+      # Runs after a clippy failure too, so one push reports both.
+      - name: Test
+        if: ${{ !cancelled() }}
+        run: cargo test --locked --workspace --no-fail-fast
 
   # The browser builds compile for wasm32 (docs/runtime/wasm32-port.md,
   # docs/editor/web-editor.md): the game crates the site runs, the site's
   # module, Studio's web build, and the renderer the game draws through on
-  # WebGPU (gfx, native-render, scene-extract). A check only: the Pages workflow links
-  # and deploys them, and lets Studio's full build fail without holding the
-  # site, so this is where a break shows.
+  # WebGPU (gfx, native-render, scene-extract). A check only: the Pages
+  # workflow links them, and lets Studio's full build fail without holding
+  # the site, so this is where a break shows.
   wasm32:
     name: wasm32 check
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - name: Install Rust
-        run: scripts/ci/install-rust.sh
-      # RUSTUP_TOOLCHAIN, which the script writes to GITHUB_ENV, is set
-      # only from the next step on.
-      - name: Add the wasm target
-        run: rustup target add wasm32-unknown-unknown --toolchain "$RUSTUP_TOOLCHAIN"
-      - uses: Swatinem/rust-cache@9d47c6ad4b02e050fd481d890b2ea34778fd09d6 # v2.7.8
+        run: scripts/ci/install-rust.sh --target wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@aa7c1c80a07a27a84c0aa76d0cef0aad3830e330 # v2.7.8
+        with:
+          cache-on-failure: true
       - name: Check for wasm32
         run: >-
           cargo check --locked --target wasm32-unknown-unknown
@@ -91,6 +100,7 @@ jobs:
       # only. Its own step, as --no-default-features applies to every
       # package named.
       - name: Check the web runtime's page contract for wasm32
+        if: ${{ !cancelled() }}
         run: >-
           cargo check --locked --target wasm32-unknown-unknown
           -p web-runtime --no-default-features

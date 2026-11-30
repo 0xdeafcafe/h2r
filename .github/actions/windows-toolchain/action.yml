@@ -1,0 +1,30 @@
+name: Windows toolchain
+description: >-
+  The Windows jobs' toolchain (windows.yml, xbox.yml): the Rust compiler
+  rust-toolchain.toml pins, the MSVC developer environment for x64, and
+  LLVM 22 (clang, ld.lld, llvm-ar, llvm-nm, llvm-readobj) on PATH.
+runs:
+  using: composite
+  steps:
+    - name: Install Rust
+      shell: bash
+      run: scripts/ci/install-rust.sh --target x86_64-pc-windows-msvc
+    - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1
+      with:
+        arch: x64
+    # The runner image ships an LLVM; install 22.1.8 over it unless it is
+    # already a 22.
+    - name: Install LLVM 22
+      shell: pwsh
+      run: |
+        $bin = "$env:ProgramFiles\LLVM\bin"
+        if (!(Test-Path "$bin\clang.exe") -or ((& "$bin\clang.exe" --version)[0] -notmatch 'clang version 22\.')) {
+          $url = 'https://github.com/llvm/llvm-project/releases/download/llvmorg-22.1.8/LLVM-22.1.8-win64.exe'
+          $installer = "$env:RUNNER_TEMP\llvm.exe"
+          curl.exe -fLsS --retry 3 $url -o $installer
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $result = Start-Process $installer -ArgumentList '/S' -Wait -PassThru
+          if ($result.ExitCode) { exit $result.ExitCode }
+        }
+        & "$bin\clang.exe" --version
+        $bin >> $env:GITHUB_PATH
