@@ -11,8 +11,6 @@
 //! 0, nothing stored): the import dispatcher then asks the next level. The
 //! steps still the guest's decline ([`Decline::Import`]):
 //!
-//! - the unit's animation ratio `1c6e30` (through `d1410`), unless the
-//!   animation's record holds no clip;
 //! - every name the vehicle's handler answers (its values come from
 //!   `f78b0`, `f78e0`, `24590`, `f5d70` and x87 dot products over the
 //!   body's vectors, which are not carried). The names are told apart
@@ -173,6 +171,53 @@ impl<M: Memory> Eval<'_, M> {
         Ok(self.given_clamped(v))
     }
 
+    /// `bc970` (`bcfa2`): the emblem names the base level hands to its
+    /// component callout. The names are told by the compares `bc970`
+    /// makes: the emblem toggle (`component_b`) and the active name
+    /// (`component`), the two index names (`component_lo` plus one, then
+    /// plus two) and the two flag names above `component_lo_b`. The body's
+    /// byte `+26` holds the flags, `+24` and `+25` the indices. With a null
+    /// handle, or a scenario whose `+10` word is zero while byte `+26` bit 3
+    /// is clear, nothing is answered (value 0, inactive); a name it does not
+    /// know answers 0, active. The value is clamped as `bcfc0` does.
+    pub(super) fn component(&mut self, handle: u32, body: u32, name: u32) -> R<Option<(u32, u8)>> {
+        let k = *self.k();
+        if handle == NONE {
+            return Ok(Some((0, 0)));
+        }
+        let flags = self.b(body.wrapping_add(0x26))?;
+        if flags & 8 == 0 {
+            let scenario = self.w(k.globals.scenario)?;
+            if scenario != 0 && self.h(scenario.wrapping_add(0x10))? == 0 {
+                return Ok(Some((0, 0)));
+            }
+        }
+        let n = k.base;
+        let foreground = n.component_lo.wrapping_add(1);
+        let flag_one = n.component_lo_b.wrapping_add(1);
+        let bit = |bits: u8, set: u32, clear: u32| if flags & bits != 0 { set } else { clear };
+        let value = if name == n.component_b {
+            bit(1, 0, k.one)
+        } else if name == n.component {
+            k.one
+        } else if name == foreground || name == foreground.wrapping_add(1) {
+            let (at, scale) = if name == foreground {
+                (0x24, k.emblem.foreground_scale)
+            } else {
+                (0x25, k.emblem.background_scale)
+            };
+            let x = det::from_int(i32::from(self.b(body.wrapping_add(at))?));
+            self.fp.mul(x, scale)
+        } else if name == flag_one {
+            bit(2, k.one, k.emblem.clear)
+        } else if name == flag_one.wrapping_add(1) {
+            bit(4, k.one, k.emblem.clear)
+        } else {
+            0
+        };
+        Ok(Some((self.clamp(value), 1)))
+    }
+
     /// `c6b90`: the unit level.
     pub(super) fn unit(&mut self, body: u32, name: u32) -> R<Option<(u32, u8)>> {
         let k = *self.k();
@@ -290,9 +335,61 @@ impl<M: Memory> Eval<'_, M> {
             return Ok(k.one);
         };
         if self.w(record)? != NONE && self.h(record.wrapping_add(6))? != 0xffff {
-            return Err(Decline::Import);
+            let ratio = self.clip_progress(record)?;
+            return Ok(if complement { self.fp.sub(k.one, ratio) } else { ratio });
         }
         Ok(if complement { k.one } else { 0 })
+    }
+
+    /// `1c6e30`: how far the clip of the animation record has played, the
+    /// record's position (`+1c`) over the clip's frame count, clamped to
+    /// zero and one. The clip is the packed word at `+4` (`1daea0`'s
+    /// element, in the record's graph tag at `+0`: its element array at
+    /// `+30`, `0x6c` bytes each, and a slot's parent graph at `+50`/`+4c`;
+    /// [`Self::clip_element`]), whose frame count is the word at element
+    /// `+14`. A clip with no element half (`ffff`) is zero, as is one with
+    /// no frames (`1c6e30` leaves its saved zero).
+    fn clip_progress(&mut self, record: u32) -> R<u32> {
+        let clip = self.w(record.wrapping_add(4))?;
+        if (clip >> 16) as u16 == 0xffff {
+            return Ok(0);
+        }
+        let tags = self.w(self.k().globals.tags)?;
+        let graph = self.w(tags.wrapping_add((self.w(record)? & 0xffff) << 4).wrapping_add(8))?;
+        let element = self.clip_element(graph, clip)?;
+        let frames = i32::from(self.h(element.wrapping_add(0x14))? as i16);
+        if frames <= 0 {
+            return Ok(0);
+        }
+        let position = self.w(record.wrapping_add(0x1c))?;
+        let ratio = self.fp.div(position, det::from_int(frames));
+        Ok(self.clamp(ratio))
+    }
+
+    /// `1daea0` without its preload (a cache request, not state): the
+    /// element of a packed clip `(element << 16) | slot` in `graph`, or in
+    /// the slot's parent graph (`1dafc0`: the slot's `+4` tag id, none
+    /// when the slot is past the count). No element is a fault, as the
+    /// guest would read at address zero.
+    fn clip_element(&self, graph: u32, clip: u32) -> R<u32> {
+        let (element, slot) = ((clip >> 16) as u16, clip as u16);
+        let owner = if slot == 0xffff {
+            graph
+        } else {
+            let slot = i32::from(slot as i16);
+            if slot >= self.w(graph.wrapping_add(0x4c))? as i32 {
+                return Err(Decline::Fault);
+            }
+            let slots = self.w(graph.wrapping_add(0x50))?;
+            let parent = self.w(slots.wrapping_add((slot as u32) << 5).wrapping_add(4))?;
+            if parent == NONE {
+                return Err(Decline::Fault);
+            }
+            let tags = self.w(self.k().globals.tags)?;
+            self.w(tags.wrapping_add((parent & 0xffff) << 4).wrapping_add(8))?
+        };
+        let index = i32::from(element as i16);
+        Ok(self.w(owner.wrapping_add(0x30))?.wrapping_add((index as u32).wrapping_mul(0x6c)))
     }
 
     /// `de3b0`: the biped level, three names.

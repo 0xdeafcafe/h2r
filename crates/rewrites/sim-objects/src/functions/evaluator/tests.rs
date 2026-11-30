@@ -77,6 +77,8 @@ const PROJECTILE_IMPORT: u32 = 0x000f_be70;
 const DEVICE_IMPORT: u32 = 0x0010_6d70;
 const COMPONENTS_PTR: u32 = 0x114;
 const GROUPS_PTR: u32 = 0x118;
+const SCENARIO_PTR: u32 = 0x11c;
+const SCENARIO: u32 = 0xa400;
 const GROUP_POOL: u32 = 0xa200;
 const GROUP_DATA: u32 = 0xa300;
 const COMPONENT_POOL: u32 = 0xa000;
@@ -211,6 +213,13 @@ const LEVELS: types::LevelNames = types::LevelNames {
     vehicle_chain: [[640, 3], [650, 3], [660, 3], [670, 3], [680, 3]],
 };
 
+/// `bc970`'s constants, made up.
+const EMBLEM: Emblem = Emblem {
+    foreground_scale: 0.01f32.to_bits(),
+    background_scale: 0.02f32.to_bits(),
+    clear: 0.25f32.to_bits(),
+};
+
 const NAME_ONE: u32 = 1000;
 const NAME_ZERO: u32 = 1001;
 /// Export names.
@@ -255,6 +264,7 @@ fn constants() -> Constants {
             vehicle_import: VEHICLE_IMPORT,
             projectile_import: PROJECTILE_IMPORT,
             device_import: DEVICE_IMPORT,
+            scenario: SCENARIO_PTR,
         },
         one: 1.0f32.to_bits(),
         zero: 0,
@@ -274,6 +284,7 @@ fn constants() -> Constants {
         weapon: WEAPON,
         component: levels::ComponentNames { flag: 200, step: 10 },
         levels: LEVELS,
+        emblem: EMBLEM,
         curve: IMAGE,
     }
 }
@@ -300,6 +311,9 @@ fn world() -> (Ram, Library) {
     ram.set32(WORLD_PTR, WORLD);
     ram.set32(GAME_PTR, GAME);
     ram.set32(TIME_PTR, CLOCK);
+    ram.set32(SCENARIO_PTR, SCENARIO);
+    ram.zero(SCENARIO, 0x20);
+    ram.set16(SCENARIO + 0x10, 1);
     for (slot, body, tag) in [
         (1u32, BODY, DEF_TAG),
         (2, PARENT_BODY, PARENT_TAG),
@@ -678,7 +692,7 @@ fn classify_follows_the_compare_tree() {
         (32, Callout),
         (33, Callout),
         (40, Field(0xec)),
-        (41, Callout),
+        (41, Component),
         (42, Field(0xf0)),
         (50, Random),
         (51, Shield),
@@ -686,16 +700,16 @@ fn classify_follows_the_compare_tree() {
         (53, Field(0xf8)),
         (60, Callout),
         (61, Field(0xf4)),
-        (63, Callout),
-        (64, Callout),
+        (63, Component),
+        (64, Component),
         (70, F0LessOne),
-        (71, Callout),
+        (71, Component),
         (72, World(0x70)),
         (73, World(0x74)),
         (80, World(0x78)),
         (81, World(0x7c)),
-        (83, Callout),
-        (84, Callout),
+        (83, Component),
+        (84, Component),
     ];
     for (name, want) in cases {
         assert_eq!(classify(name, &NAMES), want, "name {name}");
@@ -782,7 +796,7 @@ fn the_base_level_answers_its_names_and_declines_its_callouts() {
             "name {name}"
         );
     }
-    for name in [20, 22, 23, 30, 32, 33, 41, 60, 63, 71, 83] {
+    for name in [20, 22, 23, 30, 32, 33, 60] {
         assert_eq!(
             value(&mut lib, &ram, OBJECT, name),
             Err(Decline::Import),
@@ -1337,10 +1351,101 @@ fn a_units_animation_ratio_is_the_guests_once_a_clip_plays() {
     ram.set32(record, 0);
     ram.set16(record + 6, 0xffff);
     answers(&mut lib, &ram, 301, 1.0);
-    // A clip: `1c6e30`'s ratio.
+    // A clip: `1c6e30`'s ratio, the record's position over the clip's
+    // frames. The record names a graph (tag 9) whose element array is at
+    // `+30`, the clip (`element << 16 | slot`) its element 2 in it.
     ram.set16(record + 6, 0);
-    assert_eq!(value(&mut lib, &ram, OBJECT, 301), Err(Decline::Import));
-    assert_eq!(value(&mut lib, &ram, OBJECT, 305), Err(Decline::Import));
+    ram.set32(record + 0x7c, 7);
+    const GRAPH_TAG: u32 = 9;
+    const GRAPH: u32 = 0x6c00;
+    const ELEMENTS: u32 = 0x6d00;
+    ram.set32(TAG_ENTRIES + GRAPH_TAG * 16 + 8, GRAPH);
+    ram.zero(GRAPH, 0x100);
+    ram.set32(GRAPH + 0x30, ELEMENTS);
+    ram.set16(ELEMENTS + 2 * 0x6c + 0x14, 20);
+    ram.set32(record, 0xe000_0000 | GRAPH_TAG);
+    ram.set32(record + 4, 2 << 16 | 0xffff);
+    ram.setf(record + 0x1c, 5.0);
+    answers(&mut lib, &ram, 301, 0.25);
+    answers(&mut lib, &ram, 305, 0.75);
+    // Past the end, before the start, and a clip with no frames.
+    ram.setf(record + 0x1c, 40.0);
+    answers(&mut lib, &ram, 301, 1.0);
+    answers(&mut lib, &ram, 305, 0.0);
+    ram.setf(record + 0x1c, -3.0);
+    answers(&mut lib, &ram, 301, 0.0);
+    answers(&mut lib, &ram, 305, 1.0);
+    ram.setf(record + 0x1c, 5.0);
+    ram.set16(ELEMENTS + 2 * 0x6c + 0x14, 0);
+    answers(&mut lib, &ram, 301, 0.0);
+    // A clip of a slot: the slot's parent graph holds the element. A slot
+    // past the count has none.
+    const PARENT_GRAPH_TAG: u32 = 10;
+    const PARENT_GRAPH: u32 = 0x6e00;
+    const PARENT_ELEMENTS: u32 = 0x6f00;
+    ram.set16(ELEMENTS + 2 * 0x6c + 0x14, 20);
+    ram.set32(TAG_ENTRIES + PARENT_GRAPH_TAG * 16 + 8, PARENT_GRAPH);
+    ram.zero(PARENT_GRAPH, 0x100);
+    ram.set32(PARENT_GRAPH + 0x30, PARENT_ELEMENTS);
+    ram.set16(PARENT_ELEMENTS + 0x6c + 0x14, 10);
+    ram.set32(GRAPH + 0x4c, 2);
+    ram.set32(GRAPH + 0x50, 0x7100);
+    ram.set32(0x7100 + 0x20 + 4, 0xe000_0000 | PARENT_GRAPH_TAG);
+    ram.set32(record + 4, 1 << 16 | 1);
+    answers(&mut lib, &ram, 301, 0.5);
+    ram.set32(record + 4, 1 << 16 | 2);
+    assert_eq!(value(&mut lib, &ram, OBJECT, 301), Err(Decline::Fault));
+}
+
+/// `bc970`'s names through the base level (`bcfa2`).
+#[test]
+fn the_emblem_names_read_the_bodys_flags_and_indices() {
+    let (mut ram, mut lib) = world();
+    let given = |v: f32, active: u8| Answer {
+        value: v.to_bits(),
+        al: active,
+        active,
+        xmm0: Some(v.to_bits()),
+    };
+    // Names: 71 the toggle, 41 active, 63 and 64 the indices, 83 and 84
+    // the flags.
+    ram.set8(BODY + 0x26, 0);
+    assert_eq!(value(&mut lib, &ram, OBJECT, 71), Ok(given(1.0, 1)));
+    assert_eq!(value(&mut lib, &ram, OBJECT, 41), Ok(given(1.0, 1)));
+    assert_eq!(value(&mut lib, &ram, OBJECT, 83), Ok(given(0.25, 1)));
+    assert_eq!(value(&mut lib, &ram, OBJECT, 84), Ok(given(0.25, 1)));
+    ram.set8(BODY + 0x26, 7);
+    assert_eq!(value(&mut lib, &ram, OBJECT, 71), Ok(given(0.0, 1)));
+    assert_eq!(value(&mut lib, &ram, OBJECT, 83), Ok(given(1.0, 1)));
+    assert_eq!(value(&mut lib, &ram, OBJECT, 84), Ok(given(1.0, 1)));
+    ram.set8(BODY + 0x26, 0x0a);
+    assert_eq!(value(&mut lib, &ram, OBJECT, 71), Ok(given(1.0, 1)));
+    assert_eq!(value(&mut lib, &ram, OBJECT, 83), Ok(given(1.0, 1)));
+    assert_eq!(value(&mut lib, &ram, OBJECT, 84), Ok(given(0.25, 1)));
+    // The indices: the byte times its scale.
+    ram.set8(BODY + 0x24, 50);
+    ram.set8(BODY + 0x25, 25);
+    let fg = (50.0f32 * 0.01).to_bits();
+    let bg = (25.0f32 * 0.02).to_bits();
+    assert_eq!(
+        value(&mut lib, &ram, OBJECT, 63),
+        Ok(Answer { value: fg, al: 1, active: 1, xmm0: Some(fg) })
+    );
+    assert_eq!(
+        value(&mut lib, &ram, OBJECT, 64),
+        Ok(Answer { value: bg, al: 1, active: 1, xmm0: Some(bg) })
+    );
+    // A scenario with a zero `+10` word answers nothing while the body's
+    // bit 3 is clear, the body's bit 3 overrides it.
+    ram.set8(BODY + 0x26, 0x02);
+    ram.set16(SCENARIO + 0x10, 0);
+    assert_eq!(value(&mut lib, &ram, OBJECT, 41), Ok(given(0.0, 0)));
+    ram.set8(BODY + 0x26, 0x0a);
+    assert_eq!(value(&mut lib, &ram, OBJECT, 41), Ok(given(1.0, 1)));
+    // No scenario at all answers as with one.
+    ram.set8(BODY + 0x26, 0x02);
+    ram.set32(SCENARIO_PTR, 0);
+    assert_eq!(value(&mut lib, &ram, OBJECT, 41), Ok(given(1.0, 1)));
 }
 
 #[test]
