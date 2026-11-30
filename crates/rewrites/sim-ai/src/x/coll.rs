@@ -109,7 +109,7 @@ pub async fn f1697c0_hit(cx: &mut AiCx<'_>, flags: u32, origin: [f32; 3], vector
         Some(Mem::new(Slot::Stack(5), &result)),
     ];
     let hit = call_mem(cx, 0x1697c0, &[], &[flags, 0, 0, pass, u32::MAX, 0], &mut mem).await.eax as u8 != 0;
-    let out = mem[2].expect("the block comes back");
+    let out = mem[2].as_ref().expect("the block comes back");
     hit.then(|| Hit { fraction: f32::from_bits(out.words[1]), object: out.words[16] })
 }
 
@@ -126,7 +126,7 @@ pub async fn f16a040(cx: &mut AiCx<'_>, start: [f32; 3], end: [f32; 3], flags: u
         Some(Mem::new(Slot::Stack(2), &result)),
     ];
     let hit = call_mem(cx, 0x16a040, &[(Reg::Edx, u32::MAX)], &[flags, pass, 0], &mut mem).await.eax as u8 != 0;
-    let out = mem[2].expect("the block comes back");
+    let out = mem[2].as_ref().expect("the block comes back");
     hit.then(|| Hit { fraction: f32::from_bits(out.words[1]), object: out.words[16] })
 }
 

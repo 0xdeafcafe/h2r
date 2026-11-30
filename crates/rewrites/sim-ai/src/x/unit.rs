@@ -152,11 +152,6 @@ pub async fn fd5c90(cx: &mut AiCx<'_>, unit: u32, first: f32, second: f32) {
     call_mem(cx, 0xd5c90, &[(Reg::Ecx, unit)], &[], &mut mem).await;
 }
 
-/// `e68c0` (`ecx` an action code, stack 0 an object): the biped's action (`BIPED_ACTION`).
-pub async fn fe68c0(cx: &mut AiCx<'_>, code: u32, object: u32) {
-    call(cx, 0xe68c0, &[(Reg::Ecx, code)], &[object]).await;
-}
-
 /// The seat walk's iterator (`UNIT_SEATS_BEGIN`'s block): the start, the end, the cursor, the parent,
 /// the object the last step found (word 4) and its seat word (word 5).
 pub type SeatWalk = [u32; 6];
@@ -167,7 +162,7 @@ pub async fn fd0620(cx: &mut AiCx<'_>, object: u32) -> SeatWalk {
     let mut mem = [Some(Mem::new(Slot::Reg(Reg::Ebx), &[0; 6])), None];
     call_mem(cx, 0xd0620, &[(Reg::Eax, object)], &[], &mut mem).await;
     let mut walk = [0u32; 6];
-    walk.copy_from_slice(&mem[0].expect("the block comes back").words[..6]);
+    walk.copy_from_slice(&mem[0].as_ref().expect("the block comes back").words[..6]);
     walk
 }
 
@@ -176,6 +171,6 @@ pub async fn fd0620(cx: &mut AiCx<'_>, object: u32) -> SeatWalk {
 pub async fn fd0690(cx: &mut AiCx<'_>, walk: &mut SeatWalk) -> bool {
     let mut mem = [Some(Mem::new(Slot::Reg(Reg::Edx), walk)), None];
     let ret = call_mem(cx, 0xd0690, &[], &[], &mut mem).await;
-    walk.copy_from_slice(&mem[0].expect("the block comes back").words[..6]);
+    walk.copy_from_slice(&mem[0].as_ref().expect("the block comes back").words[..6]);
     ret.eax as u8 != 0
 }

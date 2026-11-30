@@ -162,7 +162,7 @@ pub async fn fb7930(cx: &mut AiCx<'_>, definition: u32, owner: u32, flag: u32) -
     let mut mem = [Some(Mem::new(Slot::Reg(Reg::Esi), &[0; PLACEMENT_WORDS])), None];
     call_mem(cx, 0xb7930, &[], &[definition, owner, flag], &mut mem).await;
     let mut out = [0u32; PLACEMENT_WORDS];
-    out.copy_from_slice(&mem[0].expect("the block comes back").words[..PLACEMENT_WORDS]);
+    out.copy_from_slice(&mem[0].as_ref().expect("the block comes back").words[..PLACEMENT_WORDS]);
     out
 }
 
@@ -171,7 +171,7 @@ pub async fn fb7930(cx: &mut AiCx<'_>, definition: u32, owner: u32, flag: u32) -
 pub async fn fb7b40(cx: &mut AiCx<'_>, placement: &mut [u32; PLACEMENT_WORDS]) -> u32 {
     let mut mem = [Some(Mem::new(Slot::Stack(0), &*placement)), None];
     let ret = call_mem(cx, 0xb7b40, &[], &[0], &mut mem).await;
-    placement.copy_from_slice(&mem[0].expect("the block comes back").words[..PLACEMENT_WORDS]);
+    placement.copy_from_slice(&mem[0].as_ref().expect("the block comes back").words[..PLACEMENT_WORDS]);
     ret.eax
 }
 
@@ -195,19 +195,7 @@ pub async fn f11dfb0(cx: &mut AiCx<'_>, angles: [f32; 3]) -> ([f32; 3], [f32; 3]
         Some(Mem::new(Slot::Reg(Reg::Ecx), &[0; 3])),
     ];
     call_mem(cx, 0x11dfb0, &[], &[], &mut mem).await;
-    (mem[1].expect("the block comes back").to_floats::<3>(), mem[2].expect("the block comes back").to_floats::<3>())
-}
-
-/// `b83b0` (stack 0 an object, stack 1 a flag): deletes the object and its children
-/// (`OBJECT_DELETE_TREE`).
-pub async fn fb83b0(cx: &mut AiCx<'_>, object: u32, flag: u32) {
-    call(cx, 0xb83b0, &[], &[object, flag]).await;
-}
-
-/// `b8460` (stack 0 an object, stack 1 a flag): frees the object and its children
-/// (`OBJECT_FREE_TREE`).
-pub async fn fb8460(cx: &mut AiCx<'_>, object: u32, flag: u32) {
-    call(cx, 0xb8460, &[], &[object, flag]).await;
+    (mem[1].as_ref().expect("the block comes back").to_floats::<3>(), mem[2].as_ref().expect("the block comes back").to_floats::<3>())
 }
 
 /// `211640` (`edx` an object): the object's state thunk (`OBJECT_STATE_THUNK_B`).

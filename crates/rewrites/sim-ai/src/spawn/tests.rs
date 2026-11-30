@@ -15,7 +15,7 @@ use crate::{Ai, AiTags, Nav};
 const CHAR: u32 = 0xe001_0007;
 const PARENT: u32 = 0xe001_0008;
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 struct Call {
     addr: u32,
     args: Args,
@@ -35,7 +35,7 @@ struct Stub {
 
 impl Host for Stub {
     fn callout<'a>(&'a mut self, addr: u32, args: &'a mut Args, st: Stores<'a>) -> HostFuture<'a> {
-        self.calls.push(Call { addr, args: *args });
+        self.calls.push(Call { addr, args: args.clone() });
         if let Some(hook) = self.hook {
             hook(addr, args, st.ai);
         }
@@ -151,7 +151,7 @@ impl World {
     }
 
     fn call(&self, addr: u32) -> Call {
-        *self.host.calls.iter().find(|c| c.addr == addr).unwrap_or_else(|| panic!("no call of {addr:#x}"))
+        self.host.calls.iter().find(|c| c.addr == addr).unwrap_or_else(|| panic!("no call of {addr:#x}")).clone()
     }
 
     fn ret(&mut self, addr: u32, values: &[u32]) {
@@ -656,13 +656,13 @@ fn the_placements_variant_or_a_pick_goes_in_the_placement() {
     let (mut w, _) = unit_world();
     w.put32(0x5000 + 0x30, 0xe0bb_0002);
     run(f1e0850(&mut w.cx(), CHAR, NONE, 0x5000, 0));
-    let made = w.call(0xb7b40).args.mem.iter().flatten().next().copied().expect("the placement block");
+    let made = w.call(0xb7b40).args.mem.iter().flatten().next().cloned().expect("the placement block");
     assert_eq!(made.words[3], 0xe0bb_0002);
     // With none in the placement it is `1e06b0`'s pick of the character's own block.
     let (mut w, _) = unit_world();
     w.character(CHAR, NONE, &[block34(0, 3), (0x2c, 1, element(0x7777, 0).to_vec())]);
     run(f1e0850(&mut w.cx(), CHAR, NONE, 0x5000, 0));
-    let made = w.call(0xb7b40).args.mem.iter().flatten().next().copied().expect("the placement block");
+    let made = w.call(0xb7b40).args.mem.iter().flatten().next().cloned().expect("the placement block");
     assert_eq!(made.words[3], 0x7777);
 }
 
@@ -686,7 +686,7 @@ fn the_scenarios_starting_blocks_arm_the_unit() {
     w.put16(0x5000 + 0x22, 1);
     w.put16(0x5000 + 0x24, 0);
     run(f1e0850(&mut w.cx(), CHAR, NONE, 0x5000, 0));
-    let made: Vec<Call> = w.host.calls.iter().filter(|c| c.addr == 0xb7930).copied().collect();
+    let made: Vec<Call> = w.host.calls.iter().filter(|c| c.addr == 0xb7930).cloned().collect();
     assert_eq!(made.len(), 3, "the unit and the two weapons");
     assert_eq!(&made[1].args.stack[..3], &[0x2222, unit, 0]);
     assert_eq!(&made[2].args.stack[..3], &[0x1111, unit, 0]);

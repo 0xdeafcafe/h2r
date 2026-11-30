@@ -885,7 +885,7 @@ pub async fn f292f60(cx: &mut AiCx<'_>) {
 pub async fn f204d30(cx: &mut AiCx<'_>, squad: u32) -> u32 {
     let mut mem = [Some(Mem::new(Slot::Reg(Reg::Ecx), &[0; 3])), None];
     call_mem(cx, 0x204d30, &[(Reg::Eax, squad)], &[], &mut mem).await;
-    mem[0].expect("the block comes back").words[2]
+    mem[0].as_ref().expect("the block comes back").words[2]
 }
 
 /// `1e2990` (`ecx` an actor, stack 0 a flag): the actor is let go.
