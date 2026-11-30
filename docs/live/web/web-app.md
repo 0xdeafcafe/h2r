@@ -1,7 +1,7 @@
 # The Live web app
 
 Status: Built. A SolidJS front end for the Xbox Live replacement, served by `h2 live serve` or the Worker.
-Code: `web/` (`web/src/`, the dev mock in `web/mock/`; `web/src/shared/` is what it shares with the halo2 page in `web/halo2/`, [web-play.md](../../apps/h2-web/web-play.md)). Tests: `web/test/`, run with `bun test` (which also runs the halo2 page's, `web/halo2/test/`).
+Code: `web/` (`web/src/`, the dev mock in `web/mock/`; h2r in the browser is its `/halo2/` route, `web/src/halo2/`, [web-play.md](../../apps/h2-web/web-play.md)). Tests: `web/test/`, run with `bun test` (which also runs the halo2 page's, `web/test/halo2/`).
 Switch: the `H2_MOCK_*` knobs below read only by the dev mock (`web/mock/`), so they are not in [switches.md](../../runtime/switches.md).
 
 The web front end for h2recomp's Xbox Live replacement (`crates/live/live-server`).
@@ -45,7 +45,7 @@ waypoints, kills, scores, endings and new games.
 
 - `H2_MOCK_HISTORY_MIN`: minutes of simulated history at boot, default 20.
 - `H2_MOCK_TAMPER=<n>`: corrupt every nth event's data so the "bad signature" state shows up.
-- `H2_MOCK_STATIC=<dir>`: also serve a built app with SPA fallback, as `h2 live serve` does: `bun run build:app && H2_MOCK_STATIC=$PWD/dist bun run mock`.
+- `H2_MOCK_STATIC=<dir>`: also serve a built app with SPA fallback, as `h2 live serve` does: `bun run build && H2_MOCK_STATIC=$PWD/dist bun run mock`.
 - `H2_MOCK_GAME_ART=1`: serve a stand-in `/art/game` manifest so the game-art path runs (see [web-viewer.md](web-viewer.md), "Game art"). Without it `/art/game` has no pictures, like a server with no game art.
 - `H2_MOCK_MAP_GEOMETRY=0`: turn off the mock's own map geometry, which is otherwise served either way; `/art/game` then answers 404.
 - `H2_MOCK_SESSIONS=<n>`: how many open sessions the mock keeps for the stats home's Open Games table (default 5; 0 shows the empty state).

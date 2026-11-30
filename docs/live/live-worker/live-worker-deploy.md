@@ -35,13 +35,12 @@ passes this config to Wrangler and removes its temporary copy on exit.
    `~/.cache/h2-live-worker` (`$H2_WORKER_HOME`). `~/.rustup` and
    `~/.cargo` are not touched. The first run installs it.
 2. **Web.** `bun install --frozen-lockfile` and `bun run build` in `web/`:
-   the Live app into `web/dist`, the Worker's static assets, then h2r in
-   the browser: `web/halo2/` built with `H2_PLAY_BASE=/halo2/` into
-   `web/dist/halo2` (a Vite build of its own, in the same command), over
-   the modules `web/halo2/public/` holds (a warning names each one it lacks),
-   without Pages' `CNAME`. Its heavy files (every `.wasm`, `.glb` and
+   the app into `web/dist`, the Worker's static assets, with h2r in the
+   browser as its `/halo2/` route and the page's public files from
+   `web/public/halo2/` in `web/dist/halo2`, the modules among them (a
+   warning names each one it lacks). Its heavy files (every `.wasm`, `.glb` and
    picture the page fetches, and any other non-code file over 1 MiB) are
-   split out for R2: `web/halo2/scripts/site-blobs.ts` moves each to
+   split out for R2: `web/scripts/halo2/site-blobs.ts` moves each to
    `$H2_WORKER_HOME/site-blobs/<sha256>` and writes the manifest
    `web/dist/halo2/blobs.json`
    ([web-play.md](../../apps/h2-web/web-play.md#heavy-files)). Any file still over
@@ -103,7 +102,7 @@ workflows do not hold it back: the hosts run Linux. Before it, the
 job installs Rust from `rust-toolchain.toml`, Zig and cargo-zigbuild and
 runs `deploy/host/build.sh --h2`, so the deploy builds and pushes the
 host image for that commit's `h2` when the registry lacks its tag. It also
-builds h2r in the browser's modules into `web/halo2/public/` (the toolchain
+builds h2r in the browser's modules into `web/public/halo2/` (the toolchain
 with the wasm32 target, `bun run wasm`, wasm-bindgen 0.2.130,
 `scripts/play-web.sh`, `scripts/game-web.sh`, and `scripts/studio-web.sh`
 with Emscripten 7.0.1), each `continue-on-error`, so deploy.sh's step 2
@@ -145,8 +144,8 @@ What the Mac's server serves, and where it comes from on the Worker:
 | `/art/*` (the web's own art pack) | `web/dist` | static assets |
 | `/art/game/*` (art from the owner's disc) | served from `game-art/` (`--share-game-art`) | a redirect to the published copy (`H2_LIVE_GAME_ART_URL`), answered by the Worker without waking the hub, else a JSON 404 |
 | `/art/emblem/*` | composed from local game art, under the same sharing rules | composed from the published art in the Worker, without waking the hub |
-| `/halo2/*` (h2r in the browser) | not served | static assets from `web/dist/halo2`, cross-origin isolated (COOP `same-origin`, COEP `require-corp`) and `/halo2/assets/*` kept a year, from `web/public/_headers` ([web-play.md](../../apps/h2-web/web-play.md#on-liveforbesred)) |
-| `/halo2/blob/<sha256>` (its heavy files) | not served | the Worker (`run_worker_first`), from R2 `site/<sha256>`, without waking the hub: the stored content type, a year's `immutable` cache, the hash as `ETag`, ranges, CORP `same-origin` with `/halo2/`'s COOP and COEP; 404 for anything else ([web-play.md](../../apps/h2-web/web-play.md#heavy-files)) |
+| `/halo2/*` (h2r in the browser) | not served | the app's `index.html` for the route and static assets from `web/dist/halo2` for its public files; `/halo2/blob/*` is the Worker's ([web-play.md](../../apps/h2-web/web-play.md#on-liveforbesred)) |
+| `/halo2/blob/<sha256>` (its heavy files) | not served | the Worker (`run_worker_first`), from R2 `site/<sha256>`, without waking the hub: the stored content type, a year's `immutable` cache, the hash as `ETag`, ranges, CORP `same-origin`; 404 for anything else ([web-play.md](../../apps/h2-web/web-play.md#heavy-files)) |
 
 A game page's header model travels with the hub's existing
 `GET /v1/page-meta` reply. If the hub supplies a game preview without a

@@ -1,25 +1,25 @@
 # The site's Xbox room
 
 Status: Partly built. The room, its TV, the dashboard picture, the sound, the imported console and the fallback stills are built.
-Code: `web/halo2/src/room.ts` (`startRoom`), `roomState.ts`, `roomHover.ts`, `bios.ts`, `dashboard.ts`, `crt.ts`, `roomPost.ts`, `roomGrade.ts`, `crtAudio.ts`, `intro.ts`, `introState.ts`, `roomLayout.json`, `roomCredits.json`; `web/halo2/scripts/room.py`, `room_kit.py`, `room_art.py`, `room_cover.py`, `room_look.py`, `room-pack.mjs`, `room-build.mjs`, `xbox_placeholder.py`, `xbox_import.py`, `room-shots.mjs`. Tests: `web/halo2/test/roomState.test.ts`, `roomGrade.test.ts`, `introState.test.ts`, `pageInput.test.ts` (the prompts).
+Code: `web/src/halo2/room.ts` (`startRoom`), `roomState.ts`, `roomHover.ts`, `bios.ts`, `dashboard.ts`, `crt.ts`, `roomPost.ts`, `roomGrade.ts`, `crtAudio.ts`, `intro.ts`, `introState.ts`, `roomLayout.json`, `roomCredits.json`; `web/scripts/halo2/room.py`, `room_kit.py`, `room_art.py`, `room_cover.py`, `room_look.py`, `room-pack.mjs`, `room-build.mjs`, `xbox_placeholder.py`, `xbox_import.py`, `room-shots.mjs`. Tests: `web/test/halo2/roomState.test.ts`, `roomGrade.test.ts`, `introState.test.ts`, `pageInput.test.ts` (the prompts).
 Switch: none. The address takes `?tier=high|medium|low`; a dev server also takes `?room=<phase>`.
 
 | Piece | File | What it is |
 |---|---|---|
-| The room | `web/halo2/public/room/room.glb` | A living room by lamplight around a CRT on a walnut bench, with a beige PC on a desk, its light baked into textures |
-| The console | `web/halo2/public/room/xbox.glb` | The Xbox, from Marsoft's CC BY model through `xbox_import.py`, with the tray, eject button, power button, ring and jewel as nodes of their own |
-| The console's boot animation | `web/halo2/public/room/xbox-boot.mp4` | The owner's recreated boot animation, the 16:9 original letterboxed to the tube's 640 x 480, played once on the tube as the page loads, its own audio with it |
-| The console's sounds | `web/halo2/public/room/sound/` | The owner's recreated sounds: three dashboard ambience beds and the drive's buzz, looped mixed once the console has booted |
-| What the console reflects | `web/halo2/public/room/env.webp` | A panorama of the room from the console's place |
-| The game case's cover | `web/halo2/public/room/cover.webp` | The case's cover: the owner's own picture (the game's box art at present), 540 by 760, for the case, the disc's face and the wait screen's orb |
-| The poster's picture | `web/halo2/public/room/poster.webp` | The owner's own picture for the framed poster left of the TV, which every rebuild bakes ("Rebuilding the room"); the page does not load it |
-| The picture | `web/halo2/src/dashboard.ts` | The TV's picture, 640 by 480: this project's own drawing of the retail dashboard's look |
-| The wall art | `web/halo2/scripts/room_art.py` | A framed print of the GitHub mark and a whitewashed plaque over the bench, baked into the room; each is a link |
-| The tube | `web/halo2/src/crt.ts` | The material that shows the picture on the TV's glass |
+| The room | `web/public/halo2/room/room.glb` | A living room by lamplight around a CRT on a walnut bench, with a beige PC on a desk, its light baked into textures |
+| The console | `web/public/halo2/room/xbox.glb` | The Xbox, from Marsoft's CC BY model through `xbox_import.py`, with the tray, eject button, power button, ring and jewel as nodes of their own |
+| The console's boot animation | `web/public/halo2/room/xbox-boot.mp4` | The owner's recreated boot animation, the 16:9 original letterboxed to the tube's 640 x 480, played once on the tube as the page loads, its own audio with it |
+| The console's sounds | `web/public/halo2/room/sound/` | The owner's recreated sounds: three dashboard ambience beds and the drive's buzz, looped mixed once the console has booted |
+| What the console reflects | `web/public/halo2/room/env.webp` | A panorama of the room from the console's place |
+| The game case's cover | `web/public/halo2/room/cover.webp` | The case's cover: the owner's own picture (the game's box art at present), 540 by 760, for the case, the disc's face and the wait screen's orb |
+| The poster's picture | `web/public/halo2/room/poster.webp` | The owner's own picture for the framed poster left of the TV, which every rebuild bakes ("Rebuilding the room"); the page does not load it |
+| The picture | `web/src/halo2/dashboard.ts` | The TV's picture, 640 by 480: this project's own drawing of the retail dashboard's look |
+| The wall art | `web/scripts/halo2/room_art.py` | A framed print of the GitHub mark and a whitewashed plaque over the bench, baked into the room; each is a link |
+| The tube | `web/src/halo2/crt.ts` | The material that shows the picture on the TV's glass |
 | The stills | `docs/images/web-room/still-*.webp` | Four rendered frames: the page's first paint and its fallback without WebGL |
 
 The home page of live.forbes.red/halo2/ is a room in the evening, lit by one table
-lamp, with an original Xbox on a TV bench. `web/halo2/src/Home.tsx` owns the page's state and its controls;
+lamp, with an original Xbox on a TV bench. `web/src/halo2/Home.tsx` owns the page's state and its controls;
 `startRoom` draws that state. The room is the menu: the Xbox, the case, the
 TV and the PC are what a visitor clicks, or lights with the keys or a pad.
 Every control stays a DOM
@@ -122,7 +122,7 @@ something changes.
 
 ## The room
 
-`web/halo2/scripts/room.py` models the room in Blender from primitives and
+`web/scripts/halo2/room.py` models the room in Blender from primitives and
 procedural materials. Nothing in it is downloaded: its pictures (the rug,
 the poster, the game case's cover, the wall art) are drawn by the scripts. Its frame is the page's:
 +X right, +Y up, +Z toward the viewer, the TV wall at z = 0, in metres.
@@ -190,7 +190,7 @@ shader no longer has the two places the curve needs, the room falls back to
 plain AgX, and `roomGrade.test.ts` fails. `exposure` in `roomLayout.json`,
 in stops, lifts both the page and the stills.
 
-`.land-shade` in `web/halo2/src/styles.css` darkens the page's edges over the
+`.land-shade` in `web/src/halo2/styles.css` darkens the page's edges over the
 room and over the still alike.
 
 The light is baked with Cycles into four atlases (`shell`, `furn`, `case`,
@@ -213,8 +213,8 @@ light" describes.
 `room-pack.mjs` packs the bake: gltfpack for meshopt geometry, then KTX2
 textures (UASTC for the `-a` layers, ETC1S for `-b`) written with
 `KHR_texture_basisu`. The page loads them with three's `GLTFLoader`,
-`MeshoptDecoder` and `KTX2Loader`; `web/halo2/vite.config.ts` serves the Basis
-transcoder at `basis/` under the base path.
+`MeshoptDecoder` and `KTX2Loader`; `web/vite.config.ts` serves the Basis
+transcoder at `/halo2/basis/`.
 
 ## The wall art
 
@@ -224,7 +224,7 @@ in `roomLayout.json` (`art`), and bakes them into the `art` atlas.
 | Piece | Drawn from | A click opens |
 |---|---|---|
 | A black-framed print of the GitHub mark, black on white | the mark's outline in `MARK`, filled and rasterised by the script | `https://github.com/0xdeafcafe/h2r` |
-| A whitewashed plaque of three boards, in script: "Live · Laugh · Langswitch" over "slide your own disc in, we'll do the rest" (`PLAQUE`) | Great Vibes (`web/halo2/scripts/fonts/`, SIL Open Font License 1.1), set by Blender and rasterised into the plaque's picture | the repository's README |
+| A whitewashed plaque of three boards, in script: "Live · Laugh · Langswitch" over "slide your own disc in, we'll do the rest" (`PLAQUE`) | Great Vibes (`web/scripts/halo2/fonts/`, SIL Open Font License 1.1), set by Blender and rasterised into the plaque's picture | the repository's README |
 
 Both are pictures on a flat sheet, so no glyph outline ships in the room's
 mesh. GitHub's logo guidelines permit the mark as a link to GitHub.
@@ -318,12 +318,12 @@ cd web && bun run room:poster PICTURE
 scales it to cover 512 by 720, crops it about its middle and bakes it into
 the poster's frame in place of our drawing; the "H2R" under our drawing is
 left off. To set both in one rebuild, pass both flags:
-`bun halo2/scripts/room-build.mjs --cover A --poster B` in `web/`. Each run starts from the
+`bun scripts/halo2/room-build.mjs --cover A --poster B` in `web/`. Each run starts from the
 drawn defaults, so a run with only one flag puts the other back.
 
 ## The picture
 
-`createDashboard` (`web/halo2/src/dashboard.ts`) draws the TV's picture into
+`createDashboard` (`web/src/halo2/dashboard.ts`) draws the TV's picture into
 a 640 by 480 render target in the Live dashboard's own design
 (`web/src/dash`, `web/src/styles/dash*.css`), so the TV looks like
 live.forbes.red: the same orb, jelly pods, menu bars, plates, palette and
@@ -357,7 +357,7 @@ place the pieces; `stepWords` gives a step's glyph, tile label and what the
 screen says while it runs ("lifting default.xbe").
 
 The setup pod's picture is always `cover.webp`. The disc report
-(`web/halo2/src/report.ts`) carries the executable's title name and no title
+(`web/src/halo2/report.ts`) carries the executable's title name and no title
 image, so there is no picture of the visitor's own disc to show.
 
 ## The PC
@@ -439,7 +439,7 @@ silent until the PC is clicked on (`pcPower`), and runs while it is on:
 ### The console's mix
 
 The console's own sound is the owner's recreated recordings (`SOUND.mix`,
-`web/halo2/public/room/sound/`), the one sound the room loads as files: the
+`web/public/halo2/room/sound/`), the one sound the room loads as files: the
 dashboard's three ambience beds, looped and played mixed, and the drive's
 buzz beneath them. Each file's level in `SOUND.mix.files` is set against
 its measured loudness, so the three beds land about equal and the buzz sits
@@ -477,7 +477,7 @@ is hidden. The footer's **TV sound** button mutes all of it and the choice is ke
 | `still-disc-wide.webp`, `still-disc-tall.webp` | the title view, a disc in: the eject light green |
 
 `room.py --stills` renders them in Cycles from the title views, with the
-dashboard's own picture on the screen. `web/halo2/src/styles.css` shows one
+dashboard's own picture on the screen. `web/src/halo2/styles.css` shows one
 behind the page (`.land::before`), the tall pair below 4:5, the disc pair
 once a disc is open. The canvas fades in over it when the room's first
 frame is drawn.
@@ -497,29 +497,29 @@ cd web && bun run room -- --dir DIR
 
 `room-build.mjs` finds Blender at `--blender`, `$BLENDER` or
 `/Applications/Blender.app`. It builds the console's stand-in unless
-`--xbox FILE.glb` names a model, leaves `public/room/xbox.glb` as it is,
+`--xbox FILE.glb` names a model, leaves `public/halo2/room/xbox.glb` as it is,
 and skips the stills, saying so, if `room-shots.mjs` cannot run.
 `--no-stills` skips them, `--samples` sets the bake's samples, and
 `--cover PICTURE` is `bun run room:cover`. `--xbox` takes a model as
 `xbox_import.py` or `xbox_placeholder.py` writes it: Blender cannot read the
-packed `public/room/xbox.glb` (meshopt and KTX2).
+packed `public/halo2/room/xbox.glb` (meshopt and KTX2).
 
 Without `--cover` or `--poster`, the build bakes the committed
-`public/room/cover.webp` and `public/room/poster.webp`, copied into `DIR`
+`public/halo2/room/cover.webp` and `public/halo2/room/poster.webp`, copied into `DIR`
 first, and after the pack writes those two files back byte for byte, so a
 rebuild keeps the owner's pictures and never re-encodes them. Only when a
 file is missing does the drawn cover or poster stand in. A new `--poster`
-picture is baked but not kept: put it at `public/room/poster.webp` so the
+picture is baked but not kept: put it at `public/halo2/room/poster.webp` so the
 next rebuild has it.
 
 The steps by hand. The intermediates are large; keep `DIR` outside the
 repository.
 
 ```sh
-blender -b --python web/halo2/scripts/xbox_placeholder.py -- --out DIR
-blender -b --python web/halo2/scripts/room.py -- --out DIR --xbox DIR/xbox.glb --bake --samples 96
-bun web/halo2/scripts/room-pack.mjs --room DIR --xbox DIR/xbox.glb
-blender -b --python web/halo2/scripts/room.py -- --out DIR --xbox DIR/xbox.glb \
+blender -b --python web/scripts/halo2/xbox_placeholder.py -- --out DIR
+blender -b --python web/scripts/halo2/room.py -- --out DIR --xbox DIR/xbox.glb --bake --samples 96
+bun web/scripts/halo2/room-pack.mjs --room DIR --xbox DIR/xbox.glb
+blender -b --python web/scripts/halo2/room.py -- --out DIR --xbox DIR/xbox.glb \
     --stills --screen-nodisc picture-nodisc.png --screen-disc picture-disc.png
 ```
 
@@ -535,14 +535,14 @@ blender -b --python web/halo2/scripts/room.py -- --out DIR --xbox DIR/xbox.glb \
   same `--cover` and `--poster` to both `room.py` runs.
 - A bake at 96 samples and its pack take four to seven minutes on an
   M-series Mac, and the four stills about three more.
-- The stills go to `docs/images/web-room/`, the pack to `web/halo2/public/room/`.
+- The stills go to `docs/images/web-room/`, the pack to `web/public/halo2/room/`.
   `.gitattributes` keeps both in Git LFS.
 
 ## Looking at a phase
 
 On a dev server, `?room=title|nodisc|reading|disc|boot` holds the page in
 that phase with a stand-in disc (`roomDemo.ts`), and `window.h2rRoom` is the
-running `Room`. `bun web/halo2/scripts/room-shots.mjs --out DIR` starts a dev
+running `Room`. `bun web/scripts/halo2/room-shots.mjs --out DIR` starts a dev
 server and captures every phase in headless Chrome, wide and tall, the
 dashboard's picture alone, the pointer resting on each thing in the room
 (`Room.where` says where it is), and the fallback with WebGL off. It needs
@@ -555,7 +555,7 @@ dashboard's picture alone, the pointer resting on each thing in the room
 - Dashboard files and fonts from the console are not used. The dashboard is
   this project's own drawing of the retail look, with no one else's art in
   it. The console's own sound and boot animation
-  (`public/room/sound/`, `public/room/xbox-boot.mp4`) are the owner's
+  (`public/halo2/room/sound/`, `public/halo2/room/xbox-boot.mp4`) are the owner's
   recreated recordings, supplied the way `--cover`'s picture is: the
   owner's to supply and to have the right to publish.
 - The console model is Marsoft's under CC BY 4.0, credited in
@@ -574,7 +574,7 @@ dashboard's picture alone, the pointer resting on each thing in the room
 
 ## Credits
 
-`web/halo2/src/roomCredits.json` is the record of what the room's files
+`web/src/halo2/roomCredits.json` is the record of what the room's files
 contain. The footer shows none of it, asking instead for the visitor's own
 disc or pointing at the repository, but the scripts write to it
 (`xbox_import.py` adds a model's credit) and it says what ships. The
@@ -585,7 +585,7 @@ is [`THIRD_PARTIES.md`](../../../THIRD_PARTIES.md).
 |---|---|---|
 | The console model | Marsoft (https://sketchfab.com/bear59814) | CC BY 4.0 |
 | Michroma, the dashboard's type | Vernon Adams | SIL Open Font License 1.1 |
-| Great Vibes, the plaque's script | the Great Vibes Pro Project Authors | SIL Open Font License 1.1; `web/halo2/scripts/fonts/GreatVibes-OFL.txt` |
+| Great Vibes, the plaque's script | the Great Vibes Pro Project Authors | SIL Open Font License 1.1; `web/scripts/halo2/fonts/GreatVibes-OFL.txt` |
 | The GitHub mark, on the print | GitHub | GitHub's logo guidelines (https://github.com/logos): the mark may link to GitHub |
 
 ## Not verified

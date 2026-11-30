@@ -85,7 +85,7 @@ feature says, so `emit` builds there with its default features.
   same change in `wasmgen/src/lower.rs`, and the differential test of each.
 - `lift_xbe` caches nothing and analyses every time. The page keeps the
   whole lifted module instead, in OPFS, named by the SHA-256 of the XBE
-  and of the lifter's module (`web/halo2/src/liftCache.ts`,
+  and of the lifter's module (`web/src/halo2/liftCache.ts`,
   [web-runtime.md](../../runtime/web-runtime/web-runtime.md), "In the page"), so a later
   visit lifts nothing.
 - recomp exposes the retail render entries before lifting

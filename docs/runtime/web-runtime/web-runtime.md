@@ -1,7 +1,7 @@
 # The runtime in the browser
 
 Status: Partly built. The page contract, the in-memory partitions, the step loop, the lifted module's side of the `wasmgen-abi` contract, the browser's lifter, the page's game worker and the HLE services (XAPI, DirectSound, the D3D entries and the frame step, feature `services`; the canvas behind the present seam, feature `draw`) are written, and so is the disc served through our baked content packages with their kits (`content`, feature `services`); that has not been run in a browser. The feature plan is boot's, built by the same functions (`game::plan::register_game`), and the simulation reads the page's clock (`timeline::host_clock`); the plan does not build for wasm32 until the `game` crate does ([wasm32-port.md](wasm32-port.md), `game`). On the host the retail image lifts and runs to its first unanswered kernel call ("Not verified"); the worker gives the runtime its canvas's WebGPU device (`h2rt_gpu`). In Chrome the retail disc boots through its loading screen to the title screen, drawn by the native renderer on WebGPU ("Evidence").
-Code: `crates/runtime/web-runtime/src/machine.rs` (`WebMachine::init`, `WebMachine::step`), `src/lifted.rs` (`Lifted`, `register`, `import_table`, `TableHandlers`), `src/exports.rs` (`h2rt_*`), `src/page_gpu.rs` (`h2rt_gpu`, `h2rt_resize`, `h2rt_render_options`), `src/host.rs` (the `h2rt` imports), `src/services.rs` (`services::attach`, `services::service`, `services::draw::prepare`, `services::draw::take`, `services::draw::PageDraw`), `src/clock.rs` (`PageClock::install_host_clock`), `src/content.rs` (`content::mount`), `build.rs` (the baked packages), `crates/tools/workspace/src/serve.rs` (`install_entries`, `rewrite`), `crates/extensions/game/src/plan.rs` (`register_game`), `crates/extensions/game/src/registration.rs`, `crates/extensions/game/src/render_glue.rs` (`install_game`, `install_headless`, `take_page_frames`), `crates/rewrites/native-render/src/page.rs` (`PageFrames`), `crates/runtime/timeline/src/host_clock.rs`, `crates/apps/lift-web/src/lib.rs` (`h2lift_*`), `web/halo2/src/gameWorker.ts`, `web/halo2/src/liftCache.ts`, `web/halo2/src/LiftedGame.tsx`, `web/halo2/src/pageInput.ts`, `scripts/game-web.sh`, `crates/runtime/vfs/src/memory.rs` (`MemoryBackend`), `crates/runtime/web-runtime/src/storage.rs` (`open_disc`, `SharedDisc`), `crates/runtime/vfs/src/stream.rs` (`StreamFile`), `crates/platform/input/src/backend/page.rs` (`PagePads`). Tests: the unit tests in `crates/runtime/web-runtime/src/*.rs` (the content set's in `src/content.rs`, feature `services`), `crates/tools/workspace/src/serve.rs`, `crates/runtime/vfs/src/memory.rs` and `crates/platform/input/src/backend/page.rs`, `crates/runtime/web-runtime/tests/retail_boot.rs` (ignored, needs the disc), `web/halo2/test/liftedRun.test.ts`, `web/halo2/test/liftCache.test.ts`, `web/halo2/test/pageInput.test.ts`.
+Code: `crates/runtime/web-runtime/src/machine.rs` (`WebMachine::init`, `WebMachine::step`), `src/lifted.rs` (`Lifted`, `register`, `import_table`, `TableHandlers`), `src/exports.rs` (`h2rt_*`), `src/page_gpu.rs` (`h2rt_gpu`, `h2rt_resize`, `h2rt_render_options`), `src/host.rs` (the `h2rt` imports), `src/services.rs` (`services::attach`, `services::service`, `services::draw::prepare`, `services::draw::take`, `services::draw::PageDraw`), `src/clock.rs` (`PageClock::install_host_clock`), `src/content.rs` (`content::mount`), `build.rs` (the baked packages), `crates/tools/workspace/src/serve.rs` (`install_entries`, `rewrite`), `crates/extensions/game/src/plan.rs` (`register_game`), `crates/extensions/game/src/registration.rs`, `crates/extensions/game/src/render_glue.rs` (`install_game`, `install_headless`, `take_page_frames`), `crates/rewrites/native-render/src/page.rs` (`PageFrames`), `crates/runtime/timeline/src/host_clock.rs`, `crates/apps/lift-web/src/lib.rs` (`h2lift_*`), `web/src/halo2/gameWorker.ts`, `web/src/halo2/liftCache.ts`, `web/src/halo2/LiftedGame.tsx`, `web/src/halo2/pageInput.ts`, `scripts/game-web.sh`, `crates/runtime/vfs/src/memory.rs` (`MemoryBackend`), `crates/runtime/web-runtime/src/storage.rs` (`open_disc`, `SharedDisc`), `crates/runtime/vfs/src/stream.rs` (`StreamFile`), `crates/platform/input/src/backend/page.rs` (`PagePads`). Tests: the unit tests in `crates/runtime/web-runtime/src/*.rs` (the content set's in `src/content.rs`, feature `services`), `crates/tools/workspace/src/serve.rs`, `crates/runtime/vfs/src/memory.rs` and `crates/platform/input/src/backend/page.rs`, `crates/runtime/web-runtime/tests/retail_boot.rs` (ignored, needs the disc), `web/test/halo2/liftedRun.test.ts`, `web/test/halo2/liftCache.test.ts`, `web/test/halo2/pageInput.test.ts`.
 Switch: none. The page passes an options string instead (`src/options.rs`); Play boots the lifted game; `?boot=scene` on the page's address runs the boot load and the main menu's scene instead.
 
 The site's game worker runs the lifted game in the browser: this crate,
@@ -175,12 +175,12 @@ live for the visit only.
 
 | Piece | Does |
 |---|---|
-| `web/halo2/src/liftedRun.ts` | the messages, the step report's parse, which file boots (a disc image; a game folder can't yet) |
-| `web/halo2/src/liveNet.ts` | the network's `h2rt` imports ("The network"): a synchronous `XMLHttpRequest` per request, the WebSockets by the runtime's ids, each socket event handed to `h2rt_net_event` |
-| `web/halo2/src/gameWorker.ts` | the sequence above: the runtime's glue imported and the lifter fetched from `web/halo2/public/game/`, the canvas's device given to `h2rt_gpu`, the disc read with `FileReaderSync`, a step per `requestAnimationFrame` (a 60 Hz timer where the worker has none) |
-| `web/halo2/src/liftCache.ts` | the lifted module kept in the origin private file system between visits, named `lifted-<SHA-256 of default.xbe>-<SHA-256 of lift_web.wasm>.wasm` (the lifter's hash taken from the deploy's manifest when it names one, [web-play.md](../../apps/h2-web/web-play.md#heavy-files)): the lift is a pure function of the two, so a later visit with the same disc and lifter takes the module and skips step 2's lift. Storing an entry deletes the older ones; a store that fails only costs the next visit a lift; `?nocache` on the address lifts anyway |
-| `web/halo2/src/LiftedGame.tsx` | a full-screen canvas, handed to the worker (`transferControlToOffscreen`) with its size in device pixels and each change of it (`ResizeObserver`); over it a panel with the worker's log (hidden with Hide log), the current step and how the machine ended; Esc or Back returns |
-| `web/halo2/src/Home.tsx` | Play opens it; with `?boot=scene` on the address it opens the boot load instead |
+| `web/src/halo2/liftedRun.ts` | the messages, the step report's parse, which file boots (a disc image; a game folder can't yet) |
+| `web/src/halo2/liveNet.ts` | the network's `h2rt` imports ("The network"): a synchronous `XMLHttpRequest` per request, the WebSockets by the runtime's ids, each socket event handed to `h2rt_net_event` |
+| `web/src/halo2/gameWorker.ts` | the sequence above: the runtime's glue imported and the lifter fetched from `web/public/halo2/game/`, the canvas's device given to `h2rt_gpu`, the disc read with `FileReaderSync`, a step per `requestAnimationFrame` (a 60 Hz timer where the worker has none) |
+| `web/src/halo2/liftCache.ts` | the lifted module kept in the origin private file system between visits, named `lifted-<SHA-256 of default.xbe>-<SHA-256 of lift_web.wasm>.wasm` (the lifter's hash taken from the deploy's manifest when it names one, [web-play.md](../../apps/h2-web/web-play.md#heavy-files)): the lift is a pure function of the two, so a later visit with the same disc and lifter takes the module and skips step 2's lift. Storing an entry deletes the older ones; a store that fails only costs the next visit a lift; `?nocache` on the address lifts anyway |
+| `web/src/halo2/LiftedGame.tsx` | a full-screen canvas, handed to the worker (`transferControlToOffscreen`) with its size in device pixels and each change of it (`ResizeObserver`); over it a panel with the worker's log (hidden with Hide log), the current step and how the machine ended; Esc or Back returns |
+| `web/src/halo2/Home.tsx` | Play opens it; with `?boot=scene` on the address it opens the boot load instead |
 
 The game is drawn by the native game's renderer ("The frame"): each step
 that sees the game's `Swap` draws the newest sealed frame on the canvas.
@@ -191,7 +191,7 @@ panel says nothing is drawn. So does a `h2rt_gpu` that rejects.
 ## Building it
 
 `scripts/game-web.sh` builds both modules, release, for
-`wasm32-unknown-unknown` into `web/halo2/public/game/` (ignored by git): the
+`wasm32-unknown-unknown` into `web/public/halo2/game/` (ignored by git): the
 runtime with feature `draw` and `--export-table --growable-table` (the
 page binds imports from and adds handlers to its table), then
 `wasm-bindgen --target web --keep-lld-exports` over it (without the flag
@@ -369,10 +369,10 @@ inside its hooks, as on the host.
 ### Input
 
 A worker has no Gamepad API and sees no key or mouse events, so the page
-(`web/halo2/src/LiftedGame.tsx`, `web/halo2/src/pageInput.ts`) reads them
+(`web/src/halo2/LiftedGame.tsx`, `web/src/halo2/pageInput.ts`) reads them
 and posts them to the game worker once per animation frame
 (`{ op: "input" }`). The worker hands them to the runtime before the next
-step (`give` in `web/halo2/src/gameWorker.ts`):
+step (`give` in `web/src/halo2/gameWorker.ts`):
 
 - **Pads.** Each browser pad in the standard mapping becomes an Xbox report
   (`padWords`): A, B, X, Y and the triggers by pressure, LB as White and RB
@@ -482,7 +482,7 @@ Two seams are this crate's to fill:
 
 `src/net.rs` implements `live_net::page::Transport` for every Live client
 in the browser (`live_net::http`, the co-op relay's `RelayLink`), over
-five `h2rt` imports that `web/halo2/src/liveNet.ts` answers, raw or
+five `h2rt` imports that `web/src/halo2/liveNet.ts` answers, raw or
 wasm-bindgen as the others are (`src/host.rs`):
 
 | Import | Does |
@@ -622,9 +622,9 @@ dedicated tunnel does for a host (`tunnel_client.rs`); neither exists.
   with focus on the panel's Back button, ArrowDown leaves the game's menu
   as it was. With the keyboard last used, the profile screen's prompts
   are keycaps ("SPACE Select", "V Back").
-- **Test**: `web/halo2/test/pageInput.test.ts`: the standard mapping's
+- **Test**: `web/test/halo2/pageInput.test.ts`: the standard mapping's
   report, the ports, the focus rule, and held keys let go on focus loss.
-- **Test**: `web/halo2/test/liveNet.test.ts`: the network's wire (the
+- **Test**: `web/test/halo2/liveNet.test.ts`: the network's wire (the
   request `src/net.rs`'s test writes), a synchronous request with its
   headers, timeout and body, a failed one, and a socket's events handed to
   the runtime in order with their blocks freed.

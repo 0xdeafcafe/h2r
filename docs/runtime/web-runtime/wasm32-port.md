@@ -158,7 +158,7 @@ or a stand-in with the native API that reports the service as absent.
 - Wave 1 checks for `wasm32-unknown-unknown` (Pages run for `c5b68b5a8`);
   the other waves are read, not built. `cargo check --target
   wasm32-unknown-unknown -p <crate>` per row settles each "none found".
-  `web/halo2/scripts/wasm.ts` still builds `h2-web` without its `boot` feature
+  `web/scripts/halo2/wasm.ts` still builds `h2-web` without its `boot` feature
   when the full build fails.
 - That `memmap2` 0.9 and `backtrace` 0.3 build for wasm32 without features.
 - That waves 5 and 6 check clean: their CI steps are advisory until they do.

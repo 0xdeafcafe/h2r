@@ -1,7 +1,7 @@
 # The main menu's scene in the browser
 
 Status: Partly built, not yet run in a browser. After Play and the boot load, the site draws the main menu scenario's structure BSPs with their lightmap pages and base maps from the visitor's disc, on WebGPU, the camera on a slow orbit. It leaves out the shader templates' programs, base map scales, detail maps, the sky, objects and the menu itself.
-Code: `crates/apps/play-web/src/scene.rs` (`load`), `src/render.rs` (`Renderer`), `src/camera.rs` (`Orbit`), `src/web.rs` (`start`, `Viewer::frame`); `web/halo2/src/MenuScene.tsx`, `web/halo2/src/menuSceneWorker.ts`, `web/halo2/src/sceneFiles.ts`; `scripts/play-web.sh`. Tests: `crates/apps/play-web/src/scene/tests.rs`, `src/render/tests.rs`, `src/camera.rs` (`mod tests`), `web/halo2/test/sceneFiles.test.ts`.
+Code: `crates/apps/play-web/src/scene.rs` (`load`), `src/render.rs` (`Renderer`), `src/camera.rs` (`Orbit`), `src/web.rs` (`start`, `Viewer::frame`); `web/src/halo2/MenuScene.tsx`, `web/src/halo2/menuSceneWorker.ts`, `web/src/halo2/sceneFiles.ts`; `scripts/play-web.sh`. Tests: `crates/apps/play-web/src/scene/tests.rs`, `src/render/tests.rs`, `src/camera.rs` (`mod tests`), `web/test/halo2/sceneFiles.test.ts`.
 Switch: none.
 
 The first frame of Halo 2 the site draws itself: the level geometry the
@@ -16,8 +16,8 @@ code runs and nothing from the disc leaves the browser.
 | The renderer | `play-web/src/render.rs` | one pipeline for opaque parts, one blended; the same code draws to the canvas and to a texture in the host tests |
 | The camera | `play-web/src/camera.rs` | an orbit inside the scene's box, 120 s a turn, looking at its centre |
 | The module | `play-web/src/web.rs` | wasm-bindgen exports: `start(canvas, spec)` and `Viewer::frame(time, width, height)` |
-| The worker | `web/halo2/src/menuSceneWorker.ts` | holds the Files, answers the module's reads with `FileReaderSync`, calls `frame` each animation frame |
-| The screen | `web/halo2/src/MenuScene.tsx` | the full-screen canvas over Home, status and errors, Esc or Back to return |
+| The worker | `web/src/halo2/menuSceneWorker.ts` | holds the Files, answers the module's reads with `FileReaderSync`, calls `frame` each animation frame |
+| The screen | `web/src/halo2/MenuScene.tsx` | the full-screen canvas over Home, status and errors, Esc or Back to return |
 
 ## How it works
 
@@ -125,7 +125,7 @@ global scope.
 
 | Step | Command |
 |---|---|
-| The module | `scripts/play-web.sh` (needs the `wasm32-unknown-unknown` target and `wasm-bindgen-cli` 0.2.130); writes `web/halo2/public/scene/play-web.js` and `play-web_bg.wasm` |
+| The module | `scripts/play-web.sh` (needs the `wasm32-unknown-unknown` target and `wasm-bindgen-cli` 0.2.130); writes `web/public/halo2/scene/play-web.js` and `play-web_bg.wasm` |
 | Host tests | `cargo xtask test -p play-web` |
 | CI | `.github/workflows/ci.yml` job `wasm32` checks `play-web`; `.github/workflows/pages.yml` step "Build the main menu scene for the browser" builds it, with `continue-on-error` until it has passed once |
 

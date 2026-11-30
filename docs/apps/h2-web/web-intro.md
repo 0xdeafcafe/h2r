@@ -1,7 +1,7 @@
 # The intro movie on the room's TV
 
 Status: Partly built. The movie plays from the visitor's disc on the room's TV; it is unchecked in a browser ("Not verified").
-Code: `web/halo2/src/intro.ts` (`playIntro`), `introState.ts` (`INTRO`, `introStep`), `Home.tsx` (`startIntro`, `send`, `skip`), `room.ts` (`Room.film`), `crtAudio.ts` (`RoomSound.stream`), `pageInput.ts` (`prompt`, `deviceOf`, `firstDevice`); the decoder in `crates/apps/h2-web/src/movie.rs`. Tests: `web/halo2/test/introState.test.ts`, `web/halo2/test/pageInput.test.ts`, `crates/apps/h2-web/src/movie.rs` (`mod tests`).
+Code: `web/src/halo2/intro.ts` (`playIntro`), `introState.ts` (`INTRO`, `introStep`), `Home.tsx` (`startIntro`, `send`, `skip`), `room.ts` (`Room.film`), `crtAudio.ts` (`RoomSound.stream`), `pageInput.ts` (`prompt`, `deviceOf`, `firstDevice`); the decoder in `crates/apps/h2-web/src/movie.rs`. Tests: `web/test/halo2/introState.test.ts`, `web/test/halo2/pageInput.test.ts`, `crates/apps/h2-web/src/movie.rs` (`mod tests`).
 Switch: none. The module's `movie` feature (on by default) holds the decoder ([web-play.md](web-play.md), "The intro movie").
 
 | The movie | The TV shows | Skip | The game's picture |
