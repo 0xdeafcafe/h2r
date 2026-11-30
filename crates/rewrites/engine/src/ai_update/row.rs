@@ -183,8 +183,8 @@ fn body<'a>(a: &'a mut Access<'_>, t: &'a Tick, c: &'a Callouts<'a>) -> RowFutur
         // The stores out of the world: the AI (`enter` imported it), the objects, the stream and
         // the players, which the AI reads and no callee names.
         // `enter` read the AI's headers and salts; each record loads through the row's memory
-        // the first time a port touches it.
-        sim_ai::guest::set_reader(sim_ai::guest::reader_of(c.memory()));
+        // the first time a port touches it, while `_reading` is held.
+        let _reading = sim_ai::guest::reading(&c.memory());
         let mut ai = std::mem::take(&mut *sim_ai::guest::lock(&sim_ai::guest::AI));
         let mut objects = ObjectTable::default();
         let mut rng = Rng::new(0);

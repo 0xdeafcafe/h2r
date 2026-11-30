@@ -34,6 +34,9 @@ impl Mem for RtMem {
         let mut g = self.0.memory();
         f(&mut *g)
     }
+    fn process(&self) -> Option<Arc<dyn Mem>> {
+        Some(Arc::new(RtMem(Arc::clone(&self.0))))
+    }
 }
 
 // A guest call unwinds out of the poll before the executor starts it.

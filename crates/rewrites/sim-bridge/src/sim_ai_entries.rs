@@ -92,8 +92,8 @@ pub async fn run_entry(cx: Cx, sig: Sig, thunk: Thunk, needs_tags: bool) -> Entr
     let mut players = PlayersState::default();
     let mut game = GameState::default();
     // The AI's arrays stay in the guest: the headers and salts now, each record when the port
-    // first touches it, through this entry's memory.
-    sim_ai::guest::set_reader(sim_ai::guest::reader_of(cx.clone()));
+    // first touches it, through this entry's memory while `_reading` is held.
+    let _reading = sim_ai::guest::reading(&cx);
     let (rng, tick) = cx.read(|m| {
         ai.refresh(m).unwrap_or_else(|e| panic!("sim-ai entry: refresh the AI: {e:?}"));
         match ObjectTable::import(m) {

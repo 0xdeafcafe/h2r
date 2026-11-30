@@ -96,20 +96,63 @@ fn global<M: Mem + ?Sized>(m: &M, at: u32) -> Result<u32, Fault> {
 }
 
 /// Reads guest memory from outside a memory closure: what an in-place pool loads a slot through.
-/// Every crossing into the AI sets the process's one ([`set_reader`]).
+/// A crossing into the AI installs one for its length ([`reading`]); a harness sets its own
+/// ([`set_reader`]).
 pub type GuestReader = Arc<dyn Fn(u32, &mut [u8]) -> Result<(), Fault> + Send + Sync>;
 
 static READER: Mutex<Option<GuestReader>> = Mutex::new(None);
 
-/// The reader an in-place slot is loaded through, from here on.
-pub fn set_reader(r: GuestReader) {
-    *READER.lock().unwrap_or_else(|e| e.into_inner()) = Some(r);
+fn reader_slot() -> MutexGuard<'static, Option<GuestReader>> {
+    READER.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// A reader over an entry's guest memory: each read takes the memory for itself, so a slot is
-/// never loaded inside another memory closure (the crossings' own closures touch no unloaded slot).
-pub fn reader_of(cx: guest_layout::entry::Cx) -> GuestReader {
-    Arc::new(move |addr, buf| cx.read(|m| m.read(addr, buf)))
+/// The reader an in-place slot is loaded through, from here on: a harness's, over memory it
+/// keeps for the process.
+pub fn set_reader(r: GuestReader) {
+    *reader_slot() = Some(r);
+}
+
+/// The reader of a crossing, held while the crossing runs ([`reading`]).
+#[must_use = "the reader is the crossing's only while this is held"]
+pub struct Reading {
+    /// The reader to put back when the crossing ends: `Some` when the crossing's reader is over
+    /// memory the entry owns, which nothing may keep after it.
+    restore: Option<Option<GuestReader>>,
+}
+
+impl Drop for Reading {
+    fn drop(&mut self) {
+        if let Some(prev) = self.restore.take() {
+            *reader_slot() = prev;
+        }
+    }
+}
+
+/// Installs the reader of a crossing over `cx`'s memory, each read taking the memory for itself
+/// (so a slot is never loaded inside another memory closure: the crossings' own closures touch
+/// no unloaded slot). When `cx` runs on the process's memory ([`Cx::process_memory`]: the game's
+/// runtime) the reader is over that handle and stays after the crossing, for a load outside one
+/// (a save of the world). Otherwise the entry owns the memory: the reader holds the entry's `Cx`
+/// only until the returned [`Reading`] drops, which puts the previous reader back, so no entry
+/// handle outlives its entry.
+///
+/// [`Cx::process_memory`]: guest_layout::entry::Cx::process_memory
+pub fn reading(cx: &guest_layout::entry::Cx) -> Reading {
+    match cx.process_memory() {
+        Some(mem) => {
+            set_reader(Arc::new(move |addr, buf| {
+                let mut out = Ok(());
+                guest_layout::entry::Mem::with(&*mem, &mut |m| out = m.read(addr, buf));
+                out
+            }));
+            Reading { restore: None }
+        }
+        None => {
+            let cx = cx.clone();
+            let prev = reader_slot().replace(Arc::new(move |addr, buf| cx.read(|m| m.read(addr, buf))));
+            Reading { restore: Some(prev) }
+        }
+    }
 }
 
 thread_local! {
@@ -779,6 +822,23 @@ mod tests {
         back.import(&*mem.lock().unwrap()).expect("import");
         let firsts: Vec<u32> = back.clumps.iter().map(|(_, c)| c.first_actor()).collect();
         assert_eq!(firsts, vec![7, 42]);
+    }
+
+    #[test]
+    fn a_crossing_over_entry_memory_keeps_no_handle_after_it() {
+        use guest_layout::entry::{Cx, Regs};
+        let _laid = laid();
+        let before = reader_slot().clone().expect("laid set a reader");
+        let owned = Arc::new(Mutex::new(guest_layout::testing::FakeGuest::new()));
+        let cx = Cx::new(Arc::clone(&owned), Regs::default());
+        assert!(cx.process_memory().is_none(), "a harness's memory is the entry's own");
+        {
+            let _reading = reading(&cx);
+            assert!(!Arc::ptr_eq(&before, reader_slot().as_ref().expect("the crossing's reader")));
+        }
+        drop(cx);
+        assert!(Arc::ptr_eq(&before, reader_slot().as_ref().expect("put back")), "the previous reader is back");
+        assert_eq!(Arc::strong_count(&owned), 1, "no reader keeps the entry's memory");
     }
 
     #[test]

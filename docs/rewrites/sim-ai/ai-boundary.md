@@ -149,7 +149,8 @@ them in place (**Built**). A crossing moves no whole array:
 | `Pool::get_loaded` | same | the record if the pool holds it, never reading the source: what a scatter writes |
 | `Ai::refresh` | `sim-ai/src/guest.rs` | each array's header, bitmap and set bits' salts (`Take::InPlace`); the blocks and words as before |
 | `InPlace<T>` | same | the `Source`: `T::SIZE` bytes at `data + i * T::SIZE`, through the process's `GuestReader` |
-| `set_reader`, `reader_of` | same | every crossing in sets the reader from its own `Cx` (`Callouts::memory` in the row, the entry's `Cx` in `run_entry`) |
+| `reading` | same | a crossing in (`Callouts::memory` in the row, the entry's `Cx` in `run_entry`) installs the reader over its `Cx` and holds the returned `Reading`; on the process's memory (`Cx::process_memory`, the runtime's) the reader stays after the crossing for a load outside one (a world save), on memory the entry owns (a harness's) the drop puts the previous reader back, so no entry handle outlives its entry |
+| `set_reader` | same | a harness's reader, over memory it keeps |
 | `Ai::import` | same | every record now (`Take::Whole`): the harnesses' read, whose memory is gone after it |
 
 The crossings in are `enter` and `body` in `engine/src/ai_update/row.rs`,

@@ -6959,6 +6959,7 @@ dependencies = [
  "lifted",
  "logging",
  "runtime",
+ "sim-collision",
  "sim-core",
  "sim-game",
  "sim-objects",

@@ -340,6 +340,12 @@ pub type EntryFn = dyn Fn(Cx) -> EntryFuture + Send + Sync;
 /// Guest memory for a [`Cx`], taken for one closure at a time.
 pub trait Mem: Send + Sync {
     fn with(&self, f: &mut dyn FnMut(&mut dyn GuestMemory));
+    /// The process's guest memory, when this is it: a handle that may outlive the entry (the
+    /// runtime's). `None` for memory an entry owns (a harness's), which no reader may keep past
+    /// the entry.
+    fn process(&self) -> Option<Arc<dyn Mem>> {
+        None
+    }
 }
 
 impl<G: GuestMemory + Send> Mem for Mutex<G> {
@@ -352,6 +358,9 @@ impl<G: GuestMemory + Send> Mem for Mutex<G> {
 impl<M: Mem + ?Sized> Mem for Arc<M> {
     fn with(&self, f: &mut dyn FnMut(&mut dyn GuestMemory)) {
         (**self).with(f)
+    }
+    fn process(&self) -> Option<Arc<dyn Mem>> {
+        (**self).process()
     }
 }
 
@@ -384,6 +393,11 @@ impl Cx {
     /// The registers at entry (`esp` points at the return address).
     pub fn entry(&self) -> Regs {
         self.0.entry
+    }
+    /// The process's guest memory behind this entry, if it is the process's ([`Mem::process`]):
+    /// a handle a reader may keep after the entry ends.
+    pub fn process_memory(&self) -> Option<Arc<dyn Mem>> {
+        self.0.mem.process()
     }
     /// The `n`-th dword stack argument at entry (0-based: `[esp+4+4n]`).
     pub fn arg(&self, n: u32) -> Result<u32, MemFault> {
