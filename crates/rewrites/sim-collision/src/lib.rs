@@ -51,6 +51,7 @@ pub use world::{
 };
 
 thread_local! {
+    static LAST_FAULT: std::cell::Cell<Option<u32>> = const { std::cell::Cell::new(None) };
     static DATA_CAUSE: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
 }
 
@@ -60,6 +61,19 @@ thread_local! {
 pub fn data_bail(site: &str, detail: std::fmt::Arguments) -> Bail {
     DATA_CAUSE.with(|c| *c.borrow_mut() = Some(format!("{site}: {detail}")));
     Bail::Data
+}
+
+/// Replaces the cause with `detail` and, for a fault, the guest address
+/// that failed to read: the panic message of a call no Rust body answers
+/// names the query's inputs.
+pub fn note_cause(detail: std::fmt::Arguments) {
+    let fault = LAST_FAULT.with(std::cell::Cell::take);
+    DATA_CAUSE.with(|c| {
+        *c.borrow_mut() = Some(match fault {
+            Some(addr) => format!("{detail}; last unreadable guest address {addr:#x}"),
+            None => detail.to_string(),
+        });
+    });
 }
 
 /// The cause the last [`data_bail`] on this thread recorded, once.
@@ -148,7 +162,8 @@ impl Bail {
 }
 
 impl From<Fault> for Bail {
-    fn from(_: Fault) -> Self {
+    fn from(f: Fault) -> Self {
+        LAST_FAULT.with(|l| l.set(Some(f.addr)));
         Bail::Fault
     }
 }
