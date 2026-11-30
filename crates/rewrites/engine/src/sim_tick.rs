@@ -342,7 +342,13 @@ const fn set(ids: &[StoreId]) -> StoreSet {
 }
 
 const NONE: StoreSet = StoreSet::EMPTY;
-const EVERY: StoreSet = StoreSet::EVERY;
+/// The stores no seam carries: the world's typed input ([`StoreId::Input`],
+/// set by the envelope) and the anim, scripts and ext stores, which have no
+/// guest mirror to scatter or import (`sim_bridge::world::seam_held` is false
+/// for each). A row names none of them: what it touches of them is not a seam.
+pub const RUST_OWNED: StoreSet = StoreSet::of(&[StoreId::Anim, StoreId::Scripts, StoreId::Input, StoreId::Ext]);
+/// Every store a seam can carry: what a row whose sets are still unmapped declares.
+pub const EVERY: StoreSet = StoreSet::EVERY.without(RUST_OWNED);
 
 /// The phases in the order `game_tick` calls them
 /// (docs/reviews/2026-11-20-sim.md, section 2.1), less phases 24 and 25
@@ -391,7 +397,7 @@ pub const SYSTEMS: &[System] = &[
         0x0015_c150,
         "game_engine",
         set(&[S::Players, S::Objects, S::Game]),
-        set(&[S::Game, S::Ext, S::Players, S::Objects]),
+        set(&[S::Game, S::Players, S::Objects]),
     ),
     // The post-game results, a World row (crate::game_seam::results): the
     // CRT time and the engine's standings are its callees.
@@ -399,7 +405,7 @@ pub const SYSTEMS: &[System] = &[
     // The HaloScript scheduler, crate::hs_update; its threads stay guest.
     rust(0x0020_9310, "script_scheduler", EVERY, EVERY),
     // crate::tick_phases::cluster_visibility.
-    rust(0x0013_8c10, "cluster_visibility", set(&[S::Input]), set(&[S::Players])),
+    rust(0x0013_8c10, "cluster_visibility", NONE, set(&[S::Players])),
     guest(0x000b_6f10, "objects_before_physics", set(&[S::Physics]), set(&[S::Objects, S::Physics])),
     // The Havok step's shell, a World row (crate::havok_shell,
     // docs/engine/havok-world-design.md, HV2): the shell is Rust; the step,
@@ -428,7 +434,7 @@ pub const SYSTEMS: &[System] = &[
         0x0015_ca10,
         "post_game",
         set(&[S::Game, S::Players, S::Objects]),
-        set(&[S::Game, S::Players, S::Objects, S::Ext]),
+        set(&[S::Game, S::Players, S::Objects]),
         crate::game_seam::rows::POST_GAME,
     ),
     // A World row, crate::players_seam::rows: the players' counters, replies
@@ -1524,6 +1530,18 @@ mod tests {
         assert_eq!((callout_rows(WORLD_TABLE, S::Objects), callout_rows(WORLD_TABLE, S::Rng)), (1, 1));
         assert_eq!(callout_rows(WORLD_TABLE, S::Players), 0);
         assert_eq!(callout_rows(SYSTEMS, S::Rng), 18, "the real table's World rows call out into the RNG 18 times (seam-ledger.toml)");
+    }
+
+    /// The anim, scripts, ext and input stores have no seam: no `Port` or
+    /// `Guest` row names them and no callee does (`seam-ledger.toml` at 0).
+    #[test]
+    fn the_rust_owned_stores_have_no_seam() {
+        for store in RUST_OWNED.iter() {
+            for row in SYSTEMS.iter().filter(|r| !matches!(r.run, Run::World(_))) {
+                assert!(!row.seam_before().contains(store), "{} seams {}", row.name, store.name());
+            }
+            assert_eq!(callout_rows(SYSTEMS, store) + callout_rows(ENVELOPE_TABLE, store), 0, "{}", store.name());
+        }
     }
 
     #[test]

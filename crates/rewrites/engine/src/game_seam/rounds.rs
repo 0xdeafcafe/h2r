@@ -74,7 +74,7 @@ pub const STATE_VIRTUAL: Callee = callee(
     0,
     "engine_state_virtual",
     StoreSet::of(&[StoreId::Game, StoreId::Players, StoreId::Objects]),
-    StoreSet::of(&[StoreId::Game, StoreId::Ext, StoreId::Objects]),
+    StoreSet::of(&[StoreId::Game, StoreId::Objects]),
 );
 
 /// Every fixed function the row calls.
