@@ -544,7 +544,7 @@ mod tests {
             assert_eq!(plan.tier, expected);
             assert_eq!(plan.dylib.file_name().unwrap(), "h2game.dll");
             // SAFETY: this test prepared the module from its synthetic image with the running host's ABI.
-            let lib = unsafe { open_module(&plan.dylib) }.unwrap();
+            let lib = unsafe { native_load::open_module(&plan.dylib) }.unwrap();
             assert_eq!(unsafe { install_bridge(&lib, &shim::bridge()) }.unwrap(), 3);
         }
         let warm = tier::plan(&image, &dir, tier::Choice::Auto);
