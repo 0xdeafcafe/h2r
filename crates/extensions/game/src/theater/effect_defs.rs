@@ -14,8 +14,8 @@
 //! ```
 //!
 //! What it does not answer is named: the effect's later events (the event
-//! clock `0x17add0` times them), the system's emission length (the system
-//! clock `0x175270`, so a system emits for [`EMIT_TICKS`]), the particles'
+//! clock `0x17add0` times them), the system's emission length (the effect's
+//! location walk `0x178c80` decides it, so a system is ticked for [`EMIT_TICKS`]), the particles'
 //! looks (the particle tag's size, colour and bitmap properties, drawn by
 //! the renderer's own effect materials; [`Looks`] come from the caller),
 //! and the particle tags' interface objects, which are the guest's
@@ -33,8 +33,9 @@ use theater_state::particles::{EffectDefs, Looks, SystemDef};
 
 /// The tag table's pointer (`[0x4e3b44]`).
 const TAGS: u32 = 0x004e_3b44;
-/// Ticks a system emits for: the system clock is not ported, so a system
-/// runs its emitters this long (20 s at 30 Hz) and then drains.
+/// Ticks a system is ticked for: the system tick `0x175270` is ported, but
+/// the effect's location walk `0x178c80` that decides how long is not, so a
+/// system runs this long (20 s at 30 Hz) and then drains.
 pub const EMIT_TICKS: u32 = 30 * 20;
 
 /// The guest's memory as the stepper's retail space: the image and the

@@ -17,6 +17,8 @@
 //!   `0x1201a0`, `0x2ba3e0` and `0x4efb0`.
 //! - [`emitter`]: the emitter step `0x247470` and the birth `0x247950`
 //!   with its attachments and event tail, over the typed table.
+//! - [`clock`]: the system clock `0x175270`, the location `0x248620` and
+//!   `0x248d90`, and the emission fade `0x248970`.
 //! - [`stepper`]: `start`, `tick` and `read`, with no guest running.
 //!
 //! What the world answers (the systems of a tag, the interface objects, the
@@ -24,6 +26,7 @@
 //! that cannot answer an effect tag says so by name (`Stepper::gaps`).
 
 pub mod birth;
+pub mod clock;
 pub mod emitter;
 pub mod inputs;
 pub mod place;
@@ -33,6 +36,8 @@ pub mod stepper;
 pub mod table;
 pub mod update;
 
+#[cfg(test)]
+mod clock_tests;
 #[cfg(test)]
 mod tests;
 

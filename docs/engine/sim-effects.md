@@ -49,6 +49,7 @@ Rust-owned data, so Theater steps particles with no guest running.
 | `birth.rs` | `PARTICLE_BIRTH` `247950` (data half), `247470`'s accumulator loop | slot, head link, flags, variant and four 16-bit draws; lifespan and spin; whole births owed |
 | `shape.rs` | `PARTICLE_BIRTH`'s shape stage `249170`, the property sampler `246cd0` | rate, spin, position and direction of a newborn from one of ten shapes, over a `Retail` address space |
 | `inputs.rs` | `173ba0`, `248df0` | the values a property reads (age, draws, place, colour, clock, effect datum, fraction, alpha byte), for each bit of a mask |
+| `clock.rs` | `175270`, `248620`, `248d90`, `248970` | a system's tick, its location and the emission fade ([below](#system-clock-and-emission-fade)) |
 | `stepper.rs` | | `Stepper::start(env, effect, place, seed)`, `tick(env)` at the fixed 30 Hz and `read()` for the native particle stage |
 
 Every float in the update is one SSE scalar op on the `simd` model under
@@ -90,9 +91,27 @@ each leaf has a lifted differential (`engine/tests/particle_emitter_differential
 
 Inputs 12 and 13 read the view's position, forward and up through
 `inputs::Source`; the stepper's `Scene` carries them from the frame scene's
-`RenderCamera`. Not ported: the system clock `175270` (a system emits for
-`EMIT_TICKS`), the emission fade `248970`, and the effect-owner pair
-bookkeeping (`178af0`, `178b30`).
+`RenderCamera`. Not ported: the effect's location walk `178c80` (how long a
+system is ticked; the stepper's `EmitterSpec::emit_ticks` stands in for it)
+and the effect-owner pair bookkeeping (`178af0`, `178b30`).
+
+### System clock and emission fade
+
+`clock.rs` is one system's tick over one location.
+
+| Port | Retail | Notes |
+|---|---|---|
+| `clock::system_tick` | `175270` | flags `\|= 0x101`; no location at the cursor makes one; age `(b + a) * rate`; inputs refreshed; fade; each emitter block stepped; the cursor moves to the location's next |
+| `clock::new_location`, `link_location` | `248620`, `248d90` | a location at the origin vector with a colour byte from the effects stream, linked at the end of the system's list (`+0x30`, `+0x34`) |
+| `clock::fade` | `248970` up to its emitter loop | emission one when the owner asks, else the largest of the observers' ramps (zero, up across the entry's `+0x1c`, one, down across `+0x28`) and never below one for a system with flag bit 10; stored in the location and as input 7 |
+| emitter loop | `248970` | the location's emitters in order, each made and linked when the list runs out, then `emitter::step` |
+
+The distance is the x87's sum of squares (z, y, x) and root at binary64,
+times the observer's `+0x50`. The observers are the stepper `Env::lod`'s: the
+default has none (emission stays 0); Theater passes its camera at scale 1.
+A director that is not set (`[0x4686c4]` is -1) is a named panic, where retail
+reads page zero. Differential: `engine/tests/particle_clock_differential.rs`
+(`0x248620` with `0x248d90`, and `0x248970` with no emitter blocks).
 
 ### Birth: the shape stage
 
