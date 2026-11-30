@@ -214,7 +214,7 @@ pub static GRAPHICS_HELP: [(&str, &str); 7] = [
     ),
     (
         "graphics.shadows",
-        "Retail is the game's own. High is sharper, 0.4 ms. Ultra lets lamps cast, 0.8 ms. Off: no object shadows.",
+        "Retail is the game's own. High is sharper, 0.4 ms. Ultra lets lamps cast, 0.8 ms. Off has none.",
     ),
     (
         "graphics.reflections",
@@ -1111,8 +1111,9 @@ mod tests {
         assert_eq!(drawn(&m, DISPLAY_LIST, 1), s("Frame Rate", "30"));
         assert_eq!(press(&m, DISPLAY_LIST, 2), Chosen::Open(picker::NAME));
         let pick = picker::current().unwrap();
-        assert_eq!(pick.values.len(), 11);
-        (pick.set)(1);
+        assert_eq!(pick.values.len(), 121, "every degree, 30 to 150");
+        assert_eq!(pick.values[pick.current], "70");
+        (pick.set)(pick.values.iter().position(|v| v == "75").unwrap());
         assert_eq!(drawn(&m, DISPLAY_LIST, 2), s("Field of View", "75"));
         assert_eq!(fov.get(), 75, "applies at once");
         assert_eq!(press(&m, DISPLAY_LIST, 0), Chosen::Open(picker::NAME));

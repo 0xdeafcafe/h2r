@@ -272,7 +272,7 @@ impl Oracle {
                 }
                 _ => {}
             }
-            if let Err(e) = lifted::code::step(&mut self.code, &mut cpu, &mut self.ram) {
+            if let Err(e) = lifted::code::step_original(&mut self.code, &mut cpu, &mut self.ram) {
                 assert!(self.faults_allowed, "guest entry {entry:#x} faulted at {:#x}: {e:?}", cpu.eip);
                 self.faulted = Some(cpu.eip);
                 return;

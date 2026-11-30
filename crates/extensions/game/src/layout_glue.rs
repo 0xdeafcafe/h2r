@@ -2642,14 +2642,13 @@ mod tests {
         assert!(matches!(model.press(row), Chosen::Stepped(_)));
         assert!(!lightbar.get());
         assert_eq!(model.texts(row)[1].1, speaker_row::OFF_ID);
-        // The Frame Rate and Field of View rows step. The Resolution row opens a picker.
-        for r in 1..3 {
+        // Resolution, Frame Rate and Field of View open select dialogs.
+        for (r, value) in [(0, "640x480"), (1, "60"), (2, "75")] {
             let row = model.row(video_screen::DISPLAY_LIST, r).unwrap();
-            assert!(matches!(model.press(row), Chosen::Stepped(_)));
+            assert_eq!(model.press(row), Chosen::Open(crate::ui_kit::picker::NAME));
+            let pick = crate::ui_kit::picker::current().unwrap();
+            (pick.set)(pick.values.iter().position(|v| v == value).unwrap());
         }
-        let row = model.row(video_screen::DISPLAY_LIST, 0).unwrap();
-        assert_eq!(model.press(row), Chosen::Open(crate::ui_kit::picker::NAME));
-        (crate::ui_kit::picker::current().unwrap().set)(1);
         // A retail Controls row saves nothing new.
         let before = std::fs::read_to_string(&path).unwrap();
         assert_eq!(model.row(List::Controls, 5), None);
