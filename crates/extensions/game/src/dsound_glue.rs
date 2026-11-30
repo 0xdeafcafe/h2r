@@ -130,7 +130,7 @@ fn starts_json(p: &sim_bridge::sim_sound::entries::StartPath) -> serde_json::Val
             "freed_stale": p.loops_freed_stale, "deleted": p.loops_deleted,
         },
         "service_events": p.service_events, "host_connected": p.host_connected,
-        "host": p.host.iter().map(|(k, v)| (k.strip_prefix("feed.").unwrap_or(k).to_owned(), *v)).collect::<serde_json::Map<_, _>>(),
+        "host": p.host.iter().map(|(k, v)| (k.strip_prefix("feed.").unwrap_or(k).to_owned(), serde_json::Value::from(*v))).collect::<serde_json::Map<_, _>>(),
     })
 }
 
