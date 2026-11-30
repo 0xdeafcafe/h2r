@@ -352,7 +352,7 @@ def check_code_refs():
     hits = git_lines(
         "grep", "-nE", r"docs/[A-Za-z0-9_/.-]+\.md", "--",
         "crates", "platform", "scripts", "web", "deploy", "justfile", ":!*.md",
-        ":!scripts/docs-check.py",
+        ":!scripts/docs-check.py", ":!scripts/docs-move.py", ":!scripts/docs-pathmap.tsv",
     )
     for hit in hits:
         src, number, text = hit.split(":", 2)

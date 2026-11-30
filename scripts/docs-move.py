@@ -27,8 +27,8 @@ them after a rebase):
   1 check   old exists, new is free, no two rows share a new path, the new
             folder passes docs-check's `tree` rule, no new path is also an old one
   2 move    git mv old new
-  3 links   every relative link and image in every docs page: resolve it from
-            the page's old folder, map the target, write it relative to the
+  3 links   every relative link and image in every tracked .md page (docs,
+            crate READMEs, root pages): resolve it from the page's old folder, map the target, write it relative to the
             page's new folder, keep #anchors
   4 paths   every `docs/....md` mention in tracked files under crates,
             platform, scripts, web, editors, content, deploy, .github, .claude,
@@ -249,7 +249,7 @@ def main():
             continue
         new_path = mp.get(path, path)
         out = text
-        if path.startswith("docs/") and path.endswith(".md"):
+        if path.endswith(".md"):
             out, n = rewrite_links(out, path, new_path, mp)
             if n:
                 link_n += n
