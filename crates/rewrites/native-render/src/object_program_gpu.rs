@@ -1901,10 +1901,13 @@ impl LitObjects {
     /// ([`with_structure_parameters`]). `structure_lit`: the record is
     /// lit by the structure, so the item draws the implementation's
     /// structure-lit programs and the caller gathers their streams
-    /// ([`Self::fill_structure_lit`]).
+    /// ([`Self::fill_structure_lit`]). `row20`: the material bank's
+    /// register 2 at the draw, which a pass reading `c[20]` undeclared
+    /// takes ([`Self::row20_after`] carries it from draw to draw).
+    #[allow(clippy::too_many_arguments)]
     pub fn plan_part_of(
         &self, index: u32, scene: &FrameScene, instance: &Instance, part: &PartDraw, entry: &EntryStates,
-        time: Option<f64>, structure: Option<&StructureParameters>, structure_lit: bool,
+        time: Option<f64>, structure: Option<&StructureParameters>, structure_lit: bool, row20: Option<[u32; 4]>,
     ) -> Result<PlannedDraw, String> {
         let structure = uploaded(part.flags, structure)?;
         let inputs = PartInputs {
@@ -1916,6 +1919,7 @@ impl LitObjects {
             subparts: part.subparts.as_ref(),
             strip: Some(part.flags.contains(PartFlags::STRIP)),
             time,
+            row20,
         };
         let mut draw = self.plan_inputs(index, inputs, &part.key, scene.rows_of(part), entry, true)?;
         draw.scene_rows = part.rows.clone();
@@ -1968,6 +1972,15 @@ impl LitObjects {
             draw.scene_rows = item_scene_rows(item);
         }
         Ok(draws)
+    }
+
+    /// The material bank's register 2 after `draw`, planned for model
+    /// `index`: a pass that declares `c[20]` leaves its written lanes
+    /// there ([`MaterialConstant18::after`]), for the draws after it that
+    /// read the row undeclared.
+    pub fn row20_after(&self, index: u32, row20: Option<[u32; 4]>, draw: &PlannedDraw) -> Option<[u32; 4]> {
+        let c = MaterialConstant18::new([0.0; 4], None, None).with_row20(row20);
+        self.c18_after(index, c, std::slice::from_ref(draw)).row20()
     }
 
     /// The material `c[18]` row after `draws`, planned for model `index`:
@@ -2753,6 +2766,10 @@ struct PartInputs<'a> {
     /// implementation's structure-lit program where it has one and the
     /// caller gathers them ([`LitObjects::fill_structure_lit`]).
     structure_lit: bool,
+    /// The material bank's register 2, hardware `c[20]` at the draw
+    /// (`MaterialConstant18::row20`), for a pass that reads it undeclared
+    /// ([`ObjectPass::inherits_c20`]); `None` refuses one.
+    row20: Option<[u32; 4]>,
 }
 
 impl<'a> PartInputs<'a> {
@@ -2766,6 +2783,7 @@ impl<'a> PartInputs<'a> {
             time: None,
             structure: None,
             structure_lit: false,
+            row20: None,
         }
     }
 }
@@ -2907,6 +2925,12 @@ fn plan_indexed_part<'a>(
     let mut vertex = object_vertex_uniforms(&vertex_base, &pass.implementation, &inputs, rows, p.decompression)?;
     let mut pixel = object_pixel_uniforms(&pixel_base, &pass.implementation, &inputs)?;
     with_structure_parameters(pass, frame.structure, &mut vertex, &mut pixel)?;
+    if pass.inherits_c20 {
+        // Hardware `c[20]` is the bank's register 2, which the material
+        // leaves as it was (`0x00018e80` uploads only declared rows).
+        let row = frame.row20.ok_or("an inherited c[20] needs the material bank's register 2, which does not read")?;
+        vertex.constants[20] = row.map(f32::from_bits);
+    }
     let compiled = pass.program.state.as_ref().ok_or("its pass has no state")?.alpha_test;
     let resolve = if scene { object_state::resolve_scene } else { object_state::resolve };
     let mut cached = inherited.map(|s| s.lock().unwrap_or_else(|e| e.into_inner()));
@@ -5418,6 +5442,25 @@ mod tests {
         c.apply_c20(&compiled, &mut vertex).unwrap();
         assert_eq!(vertex.constants[20], row20);
         assert!(MaterialConstant18::new([0.0; 4], None, None).apply_c20(&compiled, &mut vertex).is_err());
+    }
+
+    /// A layer-3 part whose pass reads `c[20]` undeclared draws with the
+    /// bank's register 2 it is given (`PartInputs::row20`), and refuses
+    /// by name without one.
+    #[test]
+    fn a_layer_3_part_reading_an_undeclared_c20_takes_the_row_it_is_given() {
+        let passes = [ObjectPass { inherits_c20: true, ..equal_pass(0) }];
+        let pass_of = |i: usize| passes.get(i).map(|p| (p, None::<&InheritedState>));
+        let parts = [part(4, 0, [Some((0, 0)), None, None, None, None])];
+        let f = frame();
+        let rows = [[1.0f32; 4]; 3];
+        let row20: Row = [1.0, 2.0, 3.0, 4.0];
+        let inputs = PartInputs { row20: Some(row20.map(f32::to_bits)), ..PartInputs::of(&f) };
+        let d = plan_indexed_part(&parts, Some(0), &pass_of, inputs, &key(4, 0, 0), &rows, &entry(), false).unwrap();
+        assert_eq!(d.vertex.constants[20], row20);
+        let e = plan_indexed_part(&parts, Some(0), &pass_of, PartInputs::of(&f), &key(4, 0, 0), &rows, &entry(), false)
+            .unwrap_err();
+        assert!(e.contains("inherited c[20]"), "{e}");
     }
 
     #[test]

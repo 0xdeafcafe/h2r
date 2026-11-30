@@ -1090,6 +1090,9 @@ fn plan_walk(
     let read_bytes = |at: u32, len: usize| mem.bytes(at, len).ok();
     let mut draws = Vec::with_capacity(run.len());
     let tint = crate::h1_cinematics::reflection_tint(mem);
+    // Hardware `c[20]` through the run: the bank's register 2, then
+    // what each drawn pass that declares it leaves.
+    let mut row20 = bank_row20(mem);
     for (slot, item) in (first..).zip(run) {
         let (handle, part) = match item {
             Entry::Excluded => continue,
@@ -1130,7 +1133,7 @@ fn plan_walk(
             .map_err(|_| ObjectWalk::Inputs)?;
         let placement = (key_word >> 18 & 0x7ff) as u16;
         let structure_lit = native_render::structure_lit::adds_streams(part.key.implementation, placement);
-        let mut draw = lit.plan_part_of(model, scene, instance, scene_part, &entry.states, time, structure, structure_lit).map_err(|why| {
+        let mut draw = lit.plan_part_of(model, scene, instance, scene_part, &entry.states, time, structure, structure_lit, row20).map_err(|why| {
             count_refusal(&why);
             ObjectWalk::Inputs
         })?;
@@ -1169,6 +1172,7 @@ fn plan_walk(
         // above, else the one bound.
         draw.stipple = draw_stipple(mem, part.key.record, scene_part.flags.contains(PartFlags::FADE))
             .map_err(|()| ObjectWalk::State)?;
+        row20 = lit.row20_after(model, row20, &draw);
         draws.push((model, draw));
     }
     let lit = lit.ok_or(ObjectWalk::Model)?;
@@ -1541,17 +1545,20 @@ pub(crate) fn entry_states_with(
     let Some(row) = bank else {
         unimplemented!("objects: the material bank's c[18] row at the setup context does not read");
     };
-    // Register 2 of the same bank is hardware `c[20]`: a program that
-    // reads it without its material declaring it sees this row.
-    let row20 = (|| {
-        let mut row = [0; 4];
-        for (lane, word) in row.iter_mut().enumerate() {
-            *word = mem.u32(SETUP_CONTEXT + 0x1630 + 0x20 + lane as u32 * 4).ok()?;
-        }
-        Some(row)
-    })();
-    let c18 = MaterialConstant18::new(row.map(f32::from_bits), bank, dirty).with_row20(row20);
+    let c18 = MaterialConstant18::new(row.map(f32::from_bits), bank, dirty).with_row20(bank_row20(mem));
     (ObjectLayerEntry { states: entry.states, c18 }, entry.w_buffered)
+}
+
+/// Register 2 of the material bank (`SETUP_CONTEXT + 0x1650`), hardware
+/// `c[20]`: a program that reads it without its material declaring it
+/// sees this row. `None` when it does not read.
+pub(crate) fn bank_row20(mem: &dyn GuestMemory) -> Option<[u32; 4]> {
+    use engine::render_loop::layer::SETUP_CONTEXT;
+    let mut row = [0; 4];
+    for (lane, word) in row.iter_mut().enumerate() {
+        *word = mem.u32(SETUP_CONTEXT + 0x1630 + 0x20 + lane as u32 * 4).ok()?;
+    }
+    Some(row)
 }
 
 /// `D3DZB_USEW`: the `ZENABLE` a layer's first shader begin sets before any

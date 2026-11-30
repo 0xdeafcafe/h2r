@@ -570,6 +570,10 @@ fn compile_object_pass(
         provided,
         fetch,
         blends,
+        // Every object draw holds the bank's register 2 in hardware
+        // `c[20]`: the layer passes' entry and layer 3's parts
+        // (`PartInputs::row20`) put it in.
+        true,
         true,
         receives_sun(imp, lightmap, blends),
     )?;
@@ -843,7 +847,7 @@ pub fn compile_object_stages(
     provided_inputs: u16,
     input_fetch: [shaders::vsh::InputFetch; 16],
 ) -> Result<MaterialProgram, String> {
-    compile_with_layer_constants(look, engine, [None; 4], microcode, alpha_test, provided_inputs, input_fetch, false, false, false)
+    compile_with_layer_constants(look, engine, [None; 4], microcode, alpha_test, provided_inputs, input_fetch, false, false, false, false)
         .map(|(program, ..)| program)
 }
 
@@ -871,7 +875,9 @@ pub fn stipple_module(module: &str, program: &MaterialProgram) -> Result<String,
 
 /// [`compile_object_stages`] for an object pass: with
 /// `inherits_material_constants`, a read of `c[18]` the pass does not set
-/// is the device's (the second value), and likewise `c[20]` (the third);
+/// is the device's (the second value); with `inherits_bank_c20`, a read of
+/// `c[20]` is the material bank's register 2 (the third), in every layer,
+/// layer 3's opaque passes included;
 /// with `structure_constants`, reads
 /// of `c[21..25]` it does not set are the structure parameters' (the fourth
 /// value, [`ObjectPass::structure_reads`]). `layered`: the bitmap stages
@@ -886,6 +892,7 @@ fn compile_with_layer_constants(
     provided_inputs: u16,
     input_fetch: [shaders::vsh::InputFetch; 16],
     inherits_material_constants: bool,
+    inherits_bank_c20: bool,
     structure_constants: bool,
     sun_receive: bool,
 ) -> Result<(MaterialProgram, bool, bool, u8), String> {
@@ -931,7 +938,7 @@ fn compile_with_layer_constants(
         let c = usize::from(index);
         if c == 18 && inherits_material_constants {
             inherits_c18 = true;
-        } else if c == 20 && inherits_material_constants {
+        } else if c == 20 && inherits_bank_c20 {
             // Hardware `c[20]` is bank 1 register 2 (`0x00018e80` uploads
             // bank 1 at `c[18 + i]`): a material that does not declare the
             // row leaves what the bank holds.
@@ -2032,6 +2039,24 @@ pub(crate) mod tests {
             pass(&reads(O::c(26))).unwrap_err(),
             "vertex program reads c[26], which the object pass does not set"
         );
+    }
+
+    /// A layer-3 pass whose program reads `c[20]` its material does not
+    /// declare (`lightmap_dynamic_tex_detail` under `bush_vine`'s
+    /// implementation 2) compiles: hardware `c[20]` is the material bank's
+    /// register 2, which the draw puts in. `c[18]` stays the pass's.
+    #[test]
+    fn a_layer_3_pass_reading_an_undeclared_c20_takes_the_banks_register() {
+        let code = program(&[
+            Inst::mac(MacOp::Dp4, Some(O::v(0)), Some(O::c(20)), None).to_out(false, OutReg::Pos, 0xf),
+        ]);
+        let fetch = [shaders::vsh::InputFetch::Float; 16];
+        let p = object_pass(map::TagId(0xe000_0001), &lit(), &[], &code, WORLD, fetch, true)
+            .unwrap_or_else(|e| panic!("{e}"));
+        assert!(p.inherits_c20);
+        assert!(!p.inherits_c18);
+        let plain = object_pass(map::TagId(0xe000_0001), &lit(), &[], &rigid_program(), WORLD, fetch, true).unwrap();
+        assert!(!plain.inherits_c20, "a program that does not read it");
     }
 
     #[test]

@@ -458,6 +458,9 @@ impl Glue {
             let read = crate::native_world_glue::ReadMemory(mem);
             let mut formats = None;
             let bytes = |at: u32, len: usize| mem.bytes(at, len).ok();
+            // Hardware `c[20]` through the parts: the bank's register 2,
+            // then what each drawn pass that declares it leaves.
+            let mut row20 = layer_entry.c18.row20();
             for instance in scene.instances_of(view) {
                 let model = Some(models.drawn_model(instance.model, tint))
                     .filter(|&m| lit.has(m))
@@ -479,6 +482,7 @@ impl Glue {
                             time,
                             view.structure_parameters.as_ref(),
                             structure_lit,
+                            row20,
                         )
                         .and_then(|mut draw| {
                             if structure_lit {
@@ -496,6 +500,7 @@ impl Glue {
                         }
                     };
                     draw.stipple = fade_rows(mem, &fades, instance.key, part.key.section, 3);
+                    row20 = lit.row20_after(model, row20, &draw);
                     draws.push((model, draw));
                 }
             }

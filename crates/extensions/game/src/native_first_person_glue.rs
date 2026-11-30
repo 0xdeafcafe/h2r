@@ -325,6 +325,9 @@ impl Host for Glue {
             states: crate::native_objects_glue::opaque_states(),
             c18: crate::native_objects_glue::entry_states(mem).0.c18,
         };
+        // Hardware `c[20]` through layer 3's parts: the bank's register
+        // 2, then what each drawn pass that declares it leaves.
+        let mut row20 = layer_entry.c18.row20();
         {
             let mut lit = models.lit.lock().unwrap_or_else(|e| e.into_inner());
             for instance in scene.instances_of(view) {
@@ -341,9 +344,10 @@ impl Host for Glue {
                 let lit = lit.as_ref().expect("one_frame: first-person geometry unavailable");
                 for part in scene.parts_of(instance) {
                     let draw = lit.plan_part_of(instance.model, scene, instance, part, &states, time,
-                        view.structure_parameters.as_ref(), false).unwrap_or_else(|why| {
+                        view.structure_parameters.as_ref(), false, row20).unwrap_or_else(|why| {
                             panic!("one_frame: first-person model {:#x} part {:?}: {why}", instance.model, part.key)
                         });
+                    row20 = lit.row20_after(instance.model, row20, &draw);
                     draws.push((instance.model, draw));
                 }
             }
@@ -653,6 +657,9 @@ fn plan_parts(
         count_refusal("the first-person models are being replaced");
         return out;
     };
+    // Hardware `c[20]` through the parts: the bank's register 2, then
+    // what each drawn pass that declares it leaves.
+    let mut row20 = crate::native_objects_glue::bank_row20(mem);
     for &index in parts {
         let planned = (|| -> Result<(u32, PlannedDraw), String> {
             let part = scene.parts.get(index as usize).ok_or("the part is not in the scene")?;
@@ -685,7 +692,8 @@ fn plan_parts(
                 return Err("the stencil bracket of the geometry draw, where the draw state does not hold stencil mode 1, which its epilogue leaves".into());
             }
             let lit = lit.as_ref().ok_or("no first-person model is uploaded")?;
-            let mut draw = lit.plan_part_of(model, scene, instance, part, &entry.states, time, entry.structure.as_ref(), false)?;
+            let mut draw = lit.plan_part_of(model, scene, instance, part, &entry.states, time, entry.structure.as_ref(), false, row20)?;
+            row20 = lit.row20_after(model, row20, &draw);
             if marked {
                 native_render::object_state::mark(&mut draw.state);
             }
