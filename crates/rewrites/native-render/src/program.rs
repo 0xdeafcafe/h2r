@@ -541,6 +541,31 @@ pub(crate) fn combiner_reads(c: &psh::Combiners, reg: psh::Reg) -> bool {
     })
 }
 
+/// Whether the combiners read the interpolated value of `reg` (`v0` or
+/// `v1`): an explicit read of a channel no earlier stage wrote. A general
+/// stage reads all its inputs before it writes, so a read in the stage
+/// that first writes the register still sees the interpolant. The RGB
+/// portion and the final combiner's A to F read `.rgb` (or `.a`); the
+/// alpha portion and G read `.b` (or `.a`). `two_change_color`'s layer-1
+/// pass writes `v0.rgb` and `v1.rgb` as scratch before its final combiner
+/// reads them, so it reads neither colour from the vertex program.
+pub(crate) fn combiner_reads_interpolant(c: &psh::Combiners, reg: psh::Reg) -> bool {
+    // Channels written so far: (rgb, alpha).
+    let mut written = (false, false);
+    let read = |i: &psh::Input, written: (bool, bool)| i.reg == reg && if i.alpha { !written.1 } else { !written.0 };
+    for s in &c.stages {
+        if s.rgb.inputs.iter().chain(&s.alpha.inputs).any(|i| read(i, written)) {
+            return true;
+        }
+        let o = &s.rgb.output;
+        written.0 |= [o.ab, o.cd, o.sum].contains(&reg);
+        written.1 |= (o.ab == reg && o.ab_blue_to_alpha) || (o.cd == reg && o.cd_blue_to_alpha);
+        let a = &s.alpha.output;
+        written.1 |= [a.ab, a.cd, a.sum].contains(&reg);
+    }
+    c.final_combiner.as_ref().is_some_and(|f| [f.a, f.b, f.c, f.d, f.e, f.f, f.g].iter().any(|i| read(i, written)))
+}
+
 /// Coordinates ignored by the fragment shader. PASSTHRU copies oTn into tn
 /// without sampling. Its result matters only if the fragment program reads it.
 pub(crate) fn dead_texcoords(look: &PassLook) -> [bool; 4] {
@@ -1241,7 +1266,8 @@ fn only_unused_diffuse(program: &vsh::Program, missing: u16, def: &PixelShaderDe
 }
 
 /// Whether the pixel shader leaves the diffuse colour unread: an explicit
-/// final combiner, defined texture modes and no combiner input of `v0`.
+/// final combiner, defined texture modes and no combiner input of `v0`
+/// before a stage writes it ([`combiner_reads_interpolant`]).
 /// No NV2A texture mode reads the diffuse interpolant: each reads its own
 /// `oT` (and, for the dot, dependent and bump modes, earlier stages'
 /// results and coordinates), as `psh::wgsl` translates them. So a cube
@@ -1252,7 +1278,7 @@ fn diffuse_unread(def: &PixelShaderDef) -> bool {
     let c = def.decode();
     c.final_combiner.is_some()
         && c.texture_modes.iter().all(|m| !matches!(m, psh::TexMode::Reserved(_)))
-        && !combiner_reads(&c, psh::Reg::V0)
+        && !combiner_reads_interpolant(&c, psh::Reg::V0)
 }
 
 /// Whether the `missing` registers reach only outputs the pixel shader
@@ -5684,6 +5710,65 @@ mod tests {
         let mut both = blend.to_vec();
         both.push(Inst::mac(MacOp::Mov, Some(O::v(10)), None, None).to_out(false, OutReg::D1, 0xf));
         assert!(!only_dead_outputs(&parse(&both), missing, &def));
+    }
+
+    /// `fp_arms`' layer-1 pass (`default_texture_two_change_color_zwrite`,
+    /// `stencil_texture`): the program copies the unbound `v10` into `oD0`,
+    /// and the combiners write `v0.rgb` and `v1.rgb` as scratch (stages 1
+    /// and 2) before the final combiner reads them as E and F. The
+    /// interpolant is never read, so the copy is dead; a read of `v0` in
+    /// stage 0, or of `v0.a`, which no stage writes, keeps it live.
+    #[test]
+    fn a_diffuse_written_before_it_is_read_leaves_the_interpolant_unread() {
+        use psh::bits::{self, *};
+        use vsh::encode::{Inst, Operand as O, program};
+        use vsh::{MacOp, OutReg};
+
+        let code = vsh::Program::parse(&program(&[
+            Inst::mac(MacOp::Dp4, Some(O::v(0)), Some(O::c(0)), None).to_out(false, OutReg::Pos, 0xf),
+            Inst::mac(MacOp::Mov, Some(O::v(10)), None, None).to_out(false, OutReg::D0, 0xf),
+            Inst::mac(MacOp::Mov, Some(O::v(1)), None, None).to_out(false, OutReg::T(0), 0xf),
+        ]))
+        .unwrap();
+        let missing = 1 << 10;
+        let mut def = PixelShaderDef {
+            texture_modes: bits::texture_modes([TEX_PROJECT2D, TEX_PROJECT2D, 0, TEX_PROJECT2D]),
+            input_texture: bits::input_texture(0, 0),
+            combiner_count: 4 | COUNT_MUX_MSB | COUNT_UNIQUE_C0 | COUNT_UNIQUE_C1,
+            final_inputs_abcd: bits::inputs(REG_R0, REG_EF_PROD, REG_ZERO, REG_ZERO),
+            final_inputs_efg: bits::final_efg(REG_V0, REG_V1, REG_R0 | CHAN_ALPHA, 0x80),
+            ..Default::default()
+        };
+        // r0 = c0 . t3, r1 = c1 . t3
+        def.rgb_inputs[0] = bits::inputs(REG_C0, REG_T3, REG_C1, REG_T3);
+        def.rgb_outputs[0] = bits::outputs(REG_R0, REG_R1, REG_ZERO, OUT_AB_DOT_PRODUCT | OUT_CD_DOT_PRODUCT);
+        // v0 = (1 - r0) + r0 * c0, v1 = (1 - r1) + r1 * c0
+        def.rgb_inputs[1] = bits::inputs(REG_R0 | MAP_UNSIGNED_INVERT, ONE, REG_R0, REG_C0);
+        def.rgb_outputs[1] = bits::outputs(REG_ZERO, REG_ZERO, REG_V0, 0);
+        def.rgb_inputs[2] = bits::inputs(REG_R1 | MAP_UNSIGNED_INVERT, ONE, REG_R1, REG_C0);
+        def.rgb_outputs[2] = bits::outputs(REG_ZERO, REG_ZERO, REG_V1, 0);
+        // r0 = t0 * t1 x2, r0.a = t0.a * t1.a
+        def.rgb_inputs[3] = bits::inputs(REG_T0, REG_T1, REG_ZERO, REG_ZERO);
+        def.rgb_outputs[3] = bits::outputs(REG_R0, REG_ZERO, REG_ZERO, OUT_SHIFTLEFT_1);
+        def.alpha_inputs[3] = bits::inputs(REG_T0 | CHAN_ALPHA, REG_T1 | CHAN_ALPHA, REG_ZERO, REG_ZERO);
+        def.alpha_outputs[3] = bits::outputs(REG_R0, REG_ZERO, REG_ZERO, 0);
+        let c = def.decode();
+        assert!(combiner_reads(&c, psh::Reg::V0), "the final combiner names v0");
+        assert!(!combiner_reads_interpolant(&c, psh::Reg::V0));
+        assert!(!combiner_reads_interpolant(&c, psh::Reg::V1));
+        assert!(only_dead_outputs(&code, missing, &def), "the interpolated v0 is never read");
+        // Stage 1 reading v0 as it writes it reads the interpolant.
+        let stage1 = def.rgb_inputs[1];
+        def.rgb_inputs[1] = bits::inputs(REG_V0 | MAP_UNSIGNED_INVERT, ONE, REG_R0, REG_C0);
+        assert!(!only_dead_outputs(&code, missing, &def));
+        def.rgb_inputs[1] = stage1;
+        // G reading v0.a: stage 1 wrote only its colour.
+        def.final_inputs_efg = bits::final_efg(REG_V0, REG_V1, REG_V0 | CHAN_ALPHA, 0x80);
+        assert!(!only_dead_outputs(&code, missing, &def));
+        // Unless stage 1 also copies its blue into v0's alpha.
+        def.rgb_outputs[1] = bits::outputs(REG_V0, REG_ZERO, REG_ZERO, OUT_AB_BLUE_TO_ALPHA);
+        def.rgb_inputs[1] = bits::inputs(REG_R0, REG_C0, REG_ZERO, REG_ZERO);
+        assert!(only_dead_outputs(&code, missing, &def));
     }
 
     #[test]

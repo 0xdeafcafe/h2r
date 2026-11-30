@@ -118,6 +118,16 @@ order:
 | 1 | layer 1 (`native_layers_glue::push_object_layer_at`), into Game(1) and the scene depth | writes the depth that layer-3 passes testing `Equal` without writes need (`fp_arms`, part of each weapon), and the accumulation layer 3 samples |
 | 2 | layer 3, `FirstPersonPass` | the base parts |
 | 3 | layers 8, 20, 7 | as the scene's objects |
+
+The layer items compile as the scene's objects' do, so they share its
+gaps. `fp_arms`' layer-8 pass (`default_environment_map_tangent_space`)
+reflects through a cube bitmap on stage 3 (`dot_rflct_spec`), and the
+object compile binds a bitmap stage as 2D only
+(`object_program::compile_with_layer_constants`): it is a named
+`NotCompiled` (`object_plan_not_compiled_cube`) and the arms draw
+without their reflection. The structure's layers decode cube stages
+(`stage_images::layered_dimension`).
+
 A part sampling engine texture 3 binds the frame graph's accumulation
 colour target, Game(1), at its logical size.
 
