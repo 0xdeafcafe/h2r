@@ -623,6 +623,10 @@ mod tests {
         let area = peers[4].as_mut().unwrap().area.as_mut().unwrap();
         area.received = 1 << 3;
         area.records[3].set_u32(0, 0.5f32.to_bits());
+        // A blank entry's packed `+0x1e` dword (0xffff, and no weapon at
+        // `+0x20` or `+0x21`): two zero indices would be the same weapon,
+        // which `valid` refuses.
+        area.records[3].set_u32(0x12, NONE);
         let mut req = request(-1);
         let time = Time { seconds_per_tick: 1.0 / 30.0, tick: 50 };
         let got = newest(&mut req, &mut peers, time, &mut Stub::default()).expect("a fresh record");
