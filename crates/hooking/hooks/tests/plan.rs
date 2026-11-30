@@ -807,20 +807,24 @@ fn a_pinned_layout_places_each_feature_where_the_game_did() {
 }
 
 #[test]
-fn a_pinned_layout_names_missing_extra_and_resized_allocations() {
+fn a_pinned_layout_names_missing_and_unrecorded_allocations() {
     let table = alloc_plan(None, &[0x10, 0x3000], &[0x20]).alloc_table();
     let lacks = alloc_plan(Some(table.clone()), &[0x10], &[0x20]);
     let diff = hooks::arena::pin_differences(&table, &lacks.allocs);
     assert_eq!(diff.len(), 1, "{diff:?}");
-    assert!(diff[0].contains("feature a lacks allocation #1"), "{diff:?}");
+    assert!(diff[0].contains("feature a lacks an allocation (0x3000 bytes"), "{diff:?}");
 
+    // One the record lacks is placed past every recorded page.
     let extra = alloc_plan(Some(table.clone()), &[0x10, 0x3000], &[0x20, 0x40]);
     let diff = hooks::arena::pin_differences(&table, &extra.allocs);
     assert_eq!(diff.len(), 1, "{diff:?}");
-    assert!(diff[0].contains("feature b has an extra allocation #1"), "{diff:?}");
+    assert!(diff[0].contains("feature b has an allocation (0x40 bytes"), "{diff:?}");
+    let top = table.iter().map(|p| p.addr + p.len).max().unwrap();
+    let new = extra.allocs.iter().find(|x| x.feature == "b" && x.len == 0x40).unwrap();
+    assert!(new.addr >= top, "{:#x} under {top:#x}", new.addr);
 
+    // A resized one is both: the recorded one lacked, the new one placed.
     let resized = alloc_plan(Some(table.clone()), &[0x10, 0x4000], &[0x20]);
     let diff = hooks::arena::pin_differences(&table, &resized.allocs);
-    assert_eq!(diff.len(), 1, "{diff:?}");
-    assert!(diff[0].contains("feature a allocation #1 is 0x4000 bytes here, the game's was 0x3000"), "{diff:?}");
+    assert_eq!(diff.len(), 2, "{diff:?}");
 }

@@ -73,12 +73,13 @@ pub struct Pin {
     pub perms: Permissions,
 }
 
-/// The pinned layout of an [`Arena`]: each request is answered with the
-/// recorded address of its feature's next allocation, never placed.
+/// The pinned layout of an [`Arena`]: a request takes the recorded
+/// address of its feature's next unused allocation of the same length and
+/// protection; one the record lacks is placed past every recorded page.
 #[derive(Clone, Debug, Default)]
 struct Pinned {
     pins: Vec<Pin>,
-    taken: std::collections::HashMap<(String, bool), u32>,
+    taken: Vec<bool>,
 }
 
 /// The recorded layout of a plan's allocations ([`Pin`]s), in plan order.
@@ -108,41 +109,33 @@ pub fn pins_of(allocs: &[crate::Alloc]) -> Vec<Pin> {
 /// different length or protection, each naming its feature. Empty when
 /// they agree.
 pub fn pin_differences(recorded: &[Pin], ours: &[crate::Alloc]) -> Vec<String> {
-    let ours = pins_of(ours);
-    let mut keys: Vec<(&str, bool)> =
-        recorded.iter().chain(&ours).map(|p| (p.feature.as_str(), p.presentation_only)).collect();
-    keys.sort();
-    keys.dedup();
+    let mut left: Vec<Option<&Pin>> = recorded.iter().map(Some).collect();
     let mut out = Vec::new();
-    for (feature, high) in keys {
-        let of = |v: &[Pin]| {
-            v.iter().filter(|p| p.feature == feature && p.presentation_only == high).cloned().collect::<Vec<_>>()
-        };
-        let (theirs, mine) = (of(recorded), of(&ours));
-        let end = if high { " (presentation)" } else { "" };
-        for (i, t) in theirs.iter().enumerate() {
-            match mine.get(i) {
-                None => out.push(format!(
-                    "feature {feature}{end} lacks allocation #{i} ({:#x} bytes at {:#x}) that the game had",
-                    t.len, t.addr
-                )),
-                Some(m) if m.len != t.len => out.push(format!(
-                    "feature {feature}{end} allocation #{i} is {:#x} bytes here, the game's was {:#x} (at {:#x})",
-                    m.len, t.len, t.addr
-                )),
-                Some(m) if m.perms != t.perms => out.push(format!(
-                    "feature {feature}{end} allocation #{i} has protection {:?} here, the game's was {:?} (at {:#x})",
-                    m.perms, t.perms, t.addr
-                )),
-                Some(_) => {}
-            }
+    for a in ours {
+        let at = left.iter().position(|p| {
+            p.is_some_and(|p| {
+                p.feature == a.feature && p.presentation_only == a.presentation_only && p.addr == a.addr && p.len == a.len && p.perms == a.perms
+            })
+        });
+        match at {
+            Some(i) => left[i] = None,
+            None => out.push(format!(
+                "feature {}{} has an allocation ({:#x} bytes, {:?}) the game did not make",
+                a.feature,
+                if a.presentation_only { " (presentation)" } else { "" },
+                a.len,
+                a.perms
+            )),
         }
-        for (i, m) in mine.iter().enumerate().skip(theirs.len()) {
-            out.push(format!(
-                "feature {feature}{end} has an extra allocation #{i} ({:#x} bytes) the game did not make",
-                m.len
-            ));
-        }
+    }
+    for p in left.into_iter().flatten() {
+        out.push(format!(
+            "feature {}{} lacks an allocation ({:#x} bytes at {:#x}) the game had",
+            p.feature,
+            if p.presentation_only { " (presentation)" } else { "" },
+            p.len,
+            p.addr
+        ));
     }
     out
 }
@@ -180,21 +173,25 @@ impl Arena {
     /// [`ARENA_START`], and one whose length or protection differs keeps the
     /// recorded address: [`pin_differences`] names them after the build.
     pub fn pinned(pins: Vec<Pin>) -> Arena {
-        Arena { pinned: Some(Pinned { pins, taken: Default::default() }), ..Arena::default() }
+        let page_up = |a: u32| a.saturating_add(PAGE - 1) & !(PAGE - 1);
+        let next = pins.iter().map(|p| page_up(p.addr.saturating_add(p.len.max(1)))).filter(|&e| e <= ARENA_END).max().unwrap_or(ARENA_START).max(ARENA_START);
+        // The high end grows down from ARENA_END: below the lowest recorded
+        // presentation page.
+        let end = pins.iter().filter(|p| p.presentation_only).map(|p| p.addr & !(PAGE - 1)).min().unwrap_or(ARENA_END);
+        let taken = vec![false; pins.len()];
+        Arena { next, end: end.max(next), pinned: Some(Pinned { pins, taken }), ..Arena::default() }
     }
 
-    /// The next recorded address for `feature` when pinned, `None` when
-    /// the arena places allocations itself.
-    pub fn pinned_addr(&mut self, feature: &str, presentation_only: bool) -> Option<u32> {
+    /// The recorded address for `feature`'s next unused allocation of this
+    /// length and protection when pinned; `None` when unpinned or the
+    /// record has no such allocation (the request is then placed).
+    pub fn pinned_addr(&mut self, feature: &str, presentation_only: bool, len: u32, perms: Permissions) -> Option<u32> {
         let pinned = self.pinned.as_mut()?;
-        let n = pinned.taken.entry((feature.to_owned(), presentation_only)).or_default();
-        let ordinal = *n;
-        *n += 1;
-        let pin = pinned
-            .pins
-            .iter()
-            .find(|p| p.feature == feature && p.presentation_only == presentation_only && p.ordinal == ordinal);
-        Some(pin.map_or(ARENA_START, |p| p.addr))
+        let i = pinned.pins.iter().enumerate().position(|(i, p)| {
+            !pinned.taken[i] && p.feature == feature && p.presentation_only == presentation_only && p.len == len && p.perms == perms
+        })?;
+        pinned.taken[i] = true;
+        Some(pinned.pins[i].addr)
     }
 
     /// `len` bytes with protection `perms` from the low end, or `None` when
@@ -209,7 +206,7 @@ impl Arena {
     }
     /// A return shadow (executable), from the high end when `high`.
     pub fn alloc_shadow(&mut self, high: bool) -> Option<u32> {
-        if let Some(at) = self.pinned_addr("(plan)", high) {
+        if let Some(at) = self.pinned_addr("(plan)", high, SHADOW_STRIDE, Permissions::RX) {
             return Some(at);
         }
         let end = if high { End::High } else { End::Low };

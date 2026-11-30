@@ -411,14 +411,13 @@ impl Rig {
                 }
             }
         });
-        // The allocations were pinned to the game's: each feature must have
-        // made exactly the ones the game recorded, or the guest's pointers
-        // into the arena would be wrong.
+        // The allocations were pinned to the game's. A UI feature's
+        // allocations follow host data (display modes, strings), so one the
+        // game made and this plan did not, or the reverse, is named here and
+        // the rig goes on: the first keeps the fixture's bytes, the second
+        // gets fresh pages past the recorded ones.
         if let Some(problems) = layout_problems(&pins, &plan.allocs) {
-            return Err(RigError::PlanMismatch(format!(
-                "{problems}; {}",
-                feature_diff(&plan, &fixture.header.build.switches)
-            )));
+            eprintln!("sim rig: layout differs from the game's: {problems}");
         }
         let installed = plan.install(&rt).map_err(|e| RigError::Plan(format!("{e:?}")))?;
         for note in &installed.notes {
@@ -440,6 +439,16 @@ impl Rig {
         }
         all.sort_by_key(|m| m.virtual_start);
         restore(&rt, &fixture, all)?;
+
+        // 3b. The stores the game sizes from the map's arrays at load (the
+        //     objects, lights and effects tables) read the restored arena
+        //     first, as the game's map load did, so their sections decode
+        //     at the map's capacities.
+        {
+            let g = rt.memory();
+            let m: &dyn guest_layout::memory::GuestMemory = &*g;
+            sim_bridge::world::import_objects(m, &sim_bridge::world::objects());
+        }
 
         // 4. Each section feature of this plan takes its saved bytes; a
         //    feature the fixture's plan had and this one has not is left.
@@ -687,12 +696,9 @@ mod tests {
         let same = [alloc("skulls-mp-screen", 0xa0cb_b000, 0x5000), alloc("b", 0xa0cc_0000, 8)];
         assert_eq!(layout_problems(&pins, &same), None);
         let missing = layout_problems(&pins, &same[..1]).unwrap();
-        assert!(missing.contains("feature b lacks allocation #0"), "{missing}");
-        let extra = [same[0], same[1], alloc("b", 0xa0cc_0010, 8)];
-        assert!(layout_problems(&pins, &extra).unwrap().contains("feature b has an extra allocation #1"));
-        let resized = [alloc("skulls-mp-screen", 0xa0cb_b000, 0x2000), same[1]];
-        let resized = layout_problems(&pins, &resized).unwrap();
-        assert!(resized.contains("feature skulls-mp-screen allocation #0 is 0x2000 bytes here, the game's was 0x5000"), "{resized}");
+        assert!(missing.contains("feature b lacks an allocation (0x8 bytes at 0xa0cc0000)"), "{missing}");
+        let extra = [same[0], same[1], alloc("b", 0xa0cc_1000, 8)];
+        assert!(layout_problems(&pins, &extra).unwrap().contains("feature b has an allocation (0x8 bytes"));
     }
 }
 

@@ -743,7 +743,7 @@ impl<'r> Builder<'r> {
     /// requests of the same `perms`: use only the `len` bytes asked for. A
     /// page or more gets whole pages of its own ([`arena`]).
     pub fn guest_alloc(&mut self, len: u32, perms: Permissions) -> Result<u32, BuildError> {
-        let pinned = self.arena.pinned_addr(self.feature, self.presentation_only);
+        let pinned = self.arena.pinned_addr(self.feature, self.presentation_only, len, perms);
         let addr = if let Some(at) = pinned {
             Some(at)
         } else if self.presentation_only {
