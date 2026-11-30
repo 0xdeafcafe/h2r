@@ -590,6 +590,13 @@ export default function Dashboard() {
             </div>
           </Match>
 
+          <Match when={screen() === "messages"}>
+            <div class="dx-screen dx-list dx-pages">
+              <Plate small="messages" title="messages" main><p>No messages yet.</p></Plate>
+              <Prompts onB={back} />
+            </div>
+          </Match>
+
           <Match when={screen() === "games"}>
             <GamesScreen back={back} bind={(f) => { screenAct = f; }} />
           </Match>
