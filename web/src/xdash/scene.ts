@@ -22,12 +22,17 @@ export interface XdashScene {
   /** Select item `i`, 0 at the top. */
   select(i: number): void;
   /** Each item's bar on the picture, as boxes from 0 to 1 (y down). */
-  bars(): { x0: number; y0: number; x1: number; y1: number }[];
+  bars(): Box[];
+  /** The orb on the picture, as a box from 0 to 1 (y down). */
+  orb(): Box;
   /** The A button on the main menu. */
   press(): void;
   /** Fly the main menu in, as after boot. */
   attract(): void;
 }
+
+/** A box on the picture, from 0 to 1 across and down. */
+export interface Box { x0: number; y0: number; x1: number; y1: number }
 
 /** The dashboard on a canvas of its own. */
 export interface Xdash extends XdashScene {
@@ -88,6 +93,22 @@ export function createXdashScene(words?: readonly string[]): XdashScene {
   let menu = createMainMenu(2, words);
   scene.add(menu.group);
   let now = 0;
+  const box = new THREE.Box3(), p = new THREE.Vector3();
+  /** Where meshes land on the picture: their bounding boxes' corners, projected. */
+  const boxOf = (meshes: THREE.Mesh[]): Box => {
+    const out = { x0: 1, y0: 1, x1: 0, y1: 0 };
+    for (const m of meshes) {
+      if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
+      box.copy(m.geometry.boundingBox!).applyMatrix4(m.matrixWorld);
+      for (let c = 0; c < 8; c++) {
+        p.set(c & 1 ? box.max.x : box.min.x, c & 2 ? box.max.y : box.min.y, c & 4 ? box.max.z : box.min.z).project(camera);
+        const x = (p.x + 1) / 2, y = (1 - p.y) / 2;
+        out.x0 = Math.min(out.x0, x); out.x1 = Math.max(out.x1, x);
+        out.y0 = Math.min(out.y0, y); out.y1 = Math.max(out.y1, y);
+      }
+    }
+    return out;
+  };
   return {
     camera,
     scene,
@@ -112,21 +133,12 @@ export function createXdashScene(words?: readonly string[]): XdashScene {
     bars() {
       scene.updateMatrixWorld();
       camera.updateMatrixWorld();
-      const box = new THREE.Box3(), p = new THREE.Vector3();
-      return menu.bars().map((meshes) => {
-        const out = { x0: 1, y0: 1, x1: 0, y1: 0 };
-        for (const m of meshes) {
-          m.geometry.computeBoundingBox();
-          box.copy(m.geometry.boundingBox!).applyMatrix4(m.matrixWorld);
-          for (let c = 0; c < 8; c++) {
-            p.set(c & 1 ? box.max.x : box.min.x, c & 2 ? box.max.y : box.min.y, c & 4 ? box.max.z : box.min.z).project(camera);
-            const x = (p.x + 1) / 2, y = (1 - p.y) / 2;
-            out.x0 = Math.min(out.x0, x); out.x1 = Math.max(out.x1, x);
-            out.y0 = Math.min(out.y0, y); out.y1 = Math.max(out.y1, y);
-          }
-        }
-        return out;
-      });
+      return menu.bars().map(boxOf);
+    },
+    orb() {
+      scene.updateMatrixWorld();
+      camera.updateMatrixWorld();
+      return boxOf(menu.orb());
     },
     press: () => menu.press(now),
     attract: () => menu.attract(now),
@@ -177,6 +189,7 @@ export function createXdash(canvas: HTMLCanvasElement, words?: readonly string[]
     move: (by) => x.move(by),
     select: (i) => x.select(i),
     bars: () => x.bars(),
+    orb: () => x.orb(),
     press: () => x.press(),
     attract: () => x.attract(),
     update: (s) => x.update(s),

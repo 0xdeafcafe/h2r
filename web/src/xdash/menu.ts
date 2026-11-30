@@ -139,6 +139,8 @@ export interface MainMenu {
   select(now: number, i: number): void;
   /** Each item's bar meshes, top to bottom (for pointing at them). */
   bars(): THREE.Mesh[][];
+  /** The orb's ball, the disc its picture is drawn on. */
+  orb(): THREE.Mesh[];
   /** The A button: flashes the select pod. */
   press(now: number): void;
   /** Fly the menu in, as it does after boot. */
@@ -266,6 +268,11 @@ export function createMainMenu(firstOrder: number, words: readonly string[] = RE
       update(now);
     },
     bars: () => layout.map((it) => panels.get(it.panel) ?? []),
+    orb() {
+      const out: THREE.Mesh[] = [];
+      named.get("Main_pod_backing01")?.traverse((o) => { if (o instanceof THREE.Mesh) out.push(o); });
+      return out;
+    },
     press(now) {
       if (attracting === null) materials.flash(now);
     },

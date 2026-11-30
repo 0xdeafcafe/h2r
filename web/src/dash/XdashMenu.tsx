@@ -5,7 +5,7 @@
 // hovering turns nothing, so the bars never move out from under it); the
 // keyboard and pads drive it through Dashboard.tsx.
 
-import { For, createEffect, on, onCleanup, onMount } from "solid-js";
+import { For, createEffect, on, onCleanup, onMount, type JSX } from "solid-js";
 import { createXdash, type Xdash } from "../xdash/scene";
 import "../styles/dash-xdash.css";
 
@@ -23,8 +23,11 @@ export default function XdashMenu(props: {
   onFocus: (i: number) => void;
   onPick: (i: number) => void;
   bind?: (api: XdashMenuApi) => void;
+  /** Shown under the orb, following it. */
+  children?: JSX.Element;
 }) {
   let canvas!: HTMLCanvasElement;
+  let below!: HTMLDivElement;
   const hits: HTMLButtonElement[] = [];
   let x: Xdash | null = null;
 
@@ -53,6 +56,11 @@ export default function XdashMenu(props: {
         el.style.width = `${(b.x1 - b.x0) * 100}%`;
         el.style.height = `${(b.y1 - b.y0) * 100}%`;
       });
+      // Centred under the orb, a little wider than it.
+      const o = dash.orb(), mid = (o.x0 + o.x1) / 2, w = Math.max(0.3, (o.x1 - o.x0) * 1.6);
+      below.style.left = `${(mid - w / 2) * 100}%`;
+      below.style.width = `${w * 100}%`;
+      below.style.top = `${o.y1 * 100}%`;
       raf = requestAnimationFrame(frame);
     };
     raf = requestAnimationFrame(frame);
@@ -80,6 +88,7 @@ export default function XdashMenu(props: {
           )}
         </For>
       </nav>
+      <div ref={below} class="dx-xdash-below">{props.children}</div>
     </div>
   );
 }

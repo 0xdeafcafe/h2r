@@ -80,7 +80,9 @@ Escape leaves for the
 room through the TV (`throughTheTv`, `src/RoomDoor.tsx`). Live games and
 sessions sit under games, players and clans under friends, and the
 account, profile and server (`/dash/server`: service admin) under
-settings. The dashboard has no header: the replica fills the window.
+settings. The dashboard has no header: the replica fills the window. Under
+its orb (`orb()`, `src/xdash/scene.ts`), and following it, are the server's
+name, its live games and players online, and the message of the day.
 Server admins open **Live admin** (`/dash/admin`) from Settings for usage,
 dedicated hosts, the raw event log and the style sample.
 

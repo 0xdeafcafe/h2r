@@ -172,6 +172,8 @@ step back up in the same session.
 - `resize(w, h)`;
 - `move(±1)`: up or down the menu; false at either end or during the
   attract;
+- `bars()` and `orb()`: where the items' bars and the orb land on the
+  picture, as boxes from 0 to 1, for the page to lay its own pieces over;
 - `press()`: the A button;
 - `attract()`: the fly-in;
 - `dispose()`.

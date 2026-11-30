@@ -61,6 +61,8 @@ import { notifications } from "../state/notifications";
 import "../styles/social.css";
 import { DASH_NAME } from "../brand";
 import Legal from "../components/Legal";
+import { useMotd } from "../state/motd";
+import { motdHeader } from "../lib/motd";
 import { MENU_WORDS, keepMenu, keptMenu, menuFor, settingsRows, type MenuId, type SectionId } from "./menu";
 import XdashMenu, { type XdashMenuApi } from "./XdashMenu";
 import { throughTheTv } from "../RoomDoor";
@@ -505,6 +507,8 @@ export default function Dashboard() {
   onMount(() => document.addEventListener("keydown", onKey));
   // The server's message-of-the-day header, under the orb's count, as the
   // game shows it on its Live main menu. Hidden when there is none.
+  const motd = useMotd();
+  const server = () => live.wellKnown()?.id ?? new URL(live.server().base).host;
   onCleanup(() => document.removeEventListener("keydown", onKey));
 
   const aim = createMemo((): TunnelAim => {
@@ -573,7 +577,12 @@ export default function Dashboard() {
                 onFocus={setMenu}
                 onPick={pickItem}
                 bind={(api) => { xdash = api; }}
-              />
+              >
+                <div class="dx-orb-count" title={server()}>
+                  <span class="dx-orb-server">{server()}</span> <i /> <b>{liveGames(live.state).length}</b> live <i /> <b>{online().length}</b> online
+                </div>
+                <Show when={motdHeader(motd())}>{(h) => <p class="dx-motd">{h()}</p>}</Show>
+              </XdashMenu>
             </div>
           </Match>
 
