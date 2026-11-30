@@ -110,6 +110,9 @@ const TEST: &str = r#"
 struct View { c0: vec4f, c1: vec4f, c3: vec4f }
 @group(0) @binding(0) var<uniform> view: View;
 struct V { @builtin(position) pos: vec4f }
+// The program's own declaration: SUN_WGSL leaves it to the translator, which
+// shares one with the march.
+var<private> xps_frag: vec4f;
 
 @vertex
 fn vs(@location(0) p: vec3f) -> V {
