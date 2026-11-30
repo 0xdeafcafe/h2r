@@ -28,7 +28,29 @@ pub const PORTS: &[Port] = &[
 ];
 
 /// Functions of this module called from outside the AI.
-pub const ENTRIES: &[Entry] = &[Entry::new(0x1ca670, Sig::new(&[], 0, RetKind::Al), thunk_1ca670)];
+pub const ENTRIES: &[Entry] = &[
+    Entry::new(0x1ca2d0, Sig::new(&[], 1, RetKind::Eax), thunk_1ca2d0),
+    Entry::new(0x1ca630, Sig::new(&[], 1, RetKind::Al), thunk_1ca630),
+    Entry::new(0x1ca670, Sig::new(&[], 0, RetKind::Al), thunk_1ca670),
+];
+
+fn thunk_1ca2d0<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> std::pin::Pin<Box<dyn std::future::Future<Output = Ret> + Send + 'a>> {
+    Box::pin(async move { Ret::eax(f1ca2d0(cx, args.stack(0) as u8 != 0).await) })
+}
+
+/// The out word is a guest pointer (stack 0): read, handed to the port, and written back only when
+/// the function found an actor, as the guest writes it.
+fn thunk_1ca630<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> std::pin::Pin<Box<dyn std::future::Future<Output = Ret> + Send + 'a>> {
+    Box::pin(async move {
+        let at = args.stack(0);
+        let mut out = cx.mem_u32(at);
+        let found = f1ca630(cx, &mut out).await;
+        if found {
+            cx.set_mem_u32(at, out);
+        }
+        Ret::al(found)
+    })
+}
 
 fn thunk_1ca670<'a>(cx: &'a mut AiCx<'_>, _: &'a Args) -> std::pin::Pin<Box<dyn std::future::Future<Output = Ret> + Send + 'a>> {
     Box::pin(async move { Ret::al(f1ca670(cx).await) })

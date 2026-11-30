@@ -51,7 +51,10 @@ const TICK_RATE: u32 = 30;
 const ENGINE_GLOBALS: u32 = 0x004e_6948;
 const STEPS: u32 = 2_000_000;
 /// The room the laid-out arrays and the stream's word take above the image.
-const HEAP_BYTES: usize = 0x50_0000;
+const HEAP_BYTES: usize = 0x60_0000;
+/// The object memory pool's region (`[4de2ec]`, `+0x2c`), and the global that names its header.
+const OBJECT_POOL_BYTES: u32 = 0x4_0000;
+const OBJECT_POOL: u32 = 0x004d_e2ec;
 /// A guest object header's size (`ObjectHeader::SIZE`).
 const OBJECT_STRIDE: u32 = 12;
 
@@ -112,6 +115,17 @@ fn lay_objects(m: &mut Ram<'_>, heap: &mut u32, table: &mut ObjectTable) {
     put(m, header + 0x44, data);
     put(m, header + 0x48, bitmap);
     put(m, guest_layout::global::OBJECTS.base, header);
+    // The object memory pool (`18e1f0`'s header, `memory_pool.md`): empty, its region right behind
+    // the header, gap filling on (`18e2b0` tries the first gap, then the head, then the tail), so a
+    // callee that allocates an object body (`18e2b0`) runs; `ObjectTable::import` reads it back
+    // with the blocks the guest placed.
+    let pool = bump(heap, 0x40);
+    let region = bump(heap, OBJECT_POOL_BYTES);
+    put(m, pool + 0x28, region);
+    put(m, pool + 0x2c, OBJECT_POOL_BYTES);
+    put(m, pool + 0x30, OBJECT_POOL_BYTES);
+    m.write_bytes(pool + 0x3d, &[1]).expect("the object pool");
+    put(m, OBJECT_POOL, pool);
     let live: Vec<_> = table.iter().map(|(h, _)| h).collect();
     for h in live {
         let len = match table.get(h) {
