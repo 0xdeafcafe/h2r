@@ -174,12 +174,12 @@ pub async fn f25b9f0(cx: &mut AiCx<'_>, reference: u32, actor: Handle, a: u32) {
 
 /// `25c050` (`eax` a link, `ecx` an actor).
 pub async fn f25c050(cx: &mut AiCx<'_>, link: impl Word, actor: Handle) {
-    call(cx, 0x25c050, &[(Reg::Eax, link.word()), (Reg::Ecx, actor.raw())], &[]).await;
+    crate::perception::f25c050(cx, link.word(), actor).await;
 }
 
-/// `25c170` (no arguments): the prop arrays' init.
+/// `25c170` (no arguments): the prop arrays' init (`perception::f25c170`).
 pub async fn f25c170(cx: &mut AiCx<'_>) {
-    call(cx, 0x25c170, &[], &[]).await;
+    crate::perception::f25c170(cx);
 }
 
 /// `25c230` (stack 0 an actor, stack 1 a prop reference, stack 2 a level word): the actor first
@@ -253,7 +253,7 @@ pub async fn f264210(cx: &mut AiCx<'_>, reference: u32, actor: Handle) {
 /// `25d770` (`eax` an actor, stack 0 an object): the actor's prop reference to the object, none
 /// (all ones) when it has none.
 pub async fn f25d770(cx: &mut AiCx<'_>, actor: impl Word, object: impl Word) -> u32 {
-    call(cx, 0x25d770, &[(Reg::Eax, actor.word())], &[object.word()]).await.eax
+    crate::perception::f25d770(cx, Handle::from_raw(actor.word()), object.word()).await
 }
 
 /// `2938c0` (`eax` a flock): marks the flock's objects, and whether any of them is marked (`al`).
@@ -346,7 +346,7 @@ pub async fn f26ae30(cx: &mut AiCx<'_>, object: Handle) {
 /// `26b230` (`ecx` a clump, `edi` an object): the clump's prop of the object, none (all ones)
 /// when it has none.
 pub async fn f26b230(cx: &mut AiCx<'_>, clump: impl Word, object: impl Word) -> u32 {
-    call(cx, 0x26b230, &[(Reg::Ecx, clump.word()), (Reg::Edi, object.word())], &[]).await.eax
+    crate::perception::f26b230(cx, clump.word(), object.word())
 }
 
 /// `26c120` (`eax` an actor): whether the actor can report a notice (`al`).

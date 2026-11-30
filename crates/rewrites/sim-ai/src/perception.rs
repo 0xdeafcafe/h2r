@@ -91,6 +91,31 @@ pub const ENTRIES: &[Entry] = &[
     Entry::new(0x25d770, Sig::new(&[Reg::Eax], 1, RetKind::Eax), thunk_25d770).replaces_guest(),
     Entry::new(0x25db60, Sig::new(&[], 0, RetKind::Al), thunk_25db60).replaces_guest(),
     Entry::new(0x26b230, Sig::new(&[Reg::Ecx, Reg::Edi], 0, RetKind::Eax), thunk_26b230).replaces_guest(),
+    // The written senses (docs/rewrites/sim-ai/ai-boundary.md, lane 3); the thunks are in `sense` at the end of the file.
+    // `25bcb0` and `25bcf0` are not `replaces_guest`: `25d020` under them holds two named gaps.
+    // `25d670` is not hooked: it answers a guest pointer into the prop or track array, which the Rust
+    // copy cannot give; it is a two-copy reader (the lifted copy runs, `f25d670` serves the ports).
+    Entry::new(0x249c20, Sig::new(&[Reg::Eax, Reg::Ecx], 0, RetKind::Al), sense::thunk_249c20).replaces_guest(),
+    Entry::new(0x249d60, Sig::new(&[Reg::Eax, Reg::Ecx], 0, RetKind::Float), sense::thunk_249d60).replaces_guest(),
+    Entry::new(0x25a130, Sig::new(&[Reg::Eax, Reg::Ecx, Reg::Edx], 0, RetKind::None), sense::thunk_25a130).replaces_guest(),
+    Entry::new(0x25aa10, Sig::new(&[Reg::Eax], 1, RetKind::None), sense::thunk_25aa10).replaces_guest(),
+    Entry::new(0x25aba0, Sig::new(&[Reg::Eax], 0, RetKind::None), sense::thunk_25aba0).replaces_guest(),
+    Entry::new(0x25ac00, Sig::new(&[Reg::Eax, Reg::Ebx], 0, RetKind::None), sense::thunk_25ac00).replaces_guest(),
+    Entry::new(0x25bba0, Sig::new(&[Reg::Eax], 1, RetKind::None), sense::thunk_25bba0).replaces_guest(),
+    Entry::new(0x25bc20, Sig::new(&[Reg::Eax], 1, RetKind::None), sense::thunk_25bc20).replaces_guest(),
+    Entry::new(0x25bcb0, Sig::new(&[Reg::Eax, Reg::Ecx], 0, RetKind::None), sense::thunk_25bcb0),
+    Entry::new(0x25bcf0, Sig::new(&[Reg::Ecx, Reg::Edx], 1, RetKind::None), sense::thunk_25bcf0),
+    Entry::new(0x25bf10, Sig::new(&[Reg::Eax, Reg::Edx], 1, RetKind::None), sense::thunk_25bf10).replaces_guest(),
+    Entry::new(0x25c3e0, Sig::new(&[Reg::Eax], 0, RetKind::None), sense::thunk_25c3e0).replaces_guest(),
+    Entry::new(0x25c440, Sig::new(&[Reg::Eax], 0, RetKind::None), sense::thunk_25c440).replaces_guest(),
+    Entry::new(0x25c9d0, Sig::new(&[Reg::Eax, Reg::Ebx], 5, RetKind::Eax), sense::thunk_25c9d0).replaces_guest(),
+    Entry::new(0x25cb60, Sig::new(&[Reg::Eax, Reg::Edx], 5, RetKind::Eax), sense::thunk_25cb60).replaces_guest(),
+    Entry::new(0x25cca0, Sig::new(&[Reg::Ecx], 0, RetKind::Eax), sense::thunk_25cca0).replaces_guest(),
+    Entry::new(0x25d420, Sig::new(&[Reg::Ecx, Reg::Ebx], 1, RetKind::None), sense::thunk_25d420).replaces_guest(),
+    Entry::new(0x25d610, Sig::new(&[Reg::Ecx], 0, RetKind::Al), sense::thunk_25d610).replaces_guest(),
+    Entry::new(0x25d970, Sig::new(&[Reg::Eax], 0, RetKind::Al), sense::thunk_25d970).replaces_guest(),
+    Entry::new(0x25da00, Sig::new(&[Reg::Eax], 0, RetKind::Al), sense::thunk_25da00).replaces_guest(),
+    Entry::new(0x263ed0, Sig::new(&[Reg::Eax, Reg::Ecx, Reg::Edx], 3, RetKind::Eax), sense::thunk_263ed0).replaces_guest(),
 ];
 
 type Fut<'a> = std::pin::Pin<Box<dyn std::future::Future<Output = Ret> + Send + 'a>>;
@@ -2661,4 +2686,169 @@ pub async fn f26c180(cx: &mut AiCx<'_>, actor: Handle) {
         wr32(&mut a.bytes, 0x27c + 4 * i, *w);
     }
     wr32(&mut a.bytes, 0x28c, word);
+}
+
+/// The thunks of the written senses' entries: each reads its registers and stack words, and the
+/// blocks its pointer arguments name, and calls the typed port. A null pointer reads as zeros (the
+/// callee's early exits never look at it).
+mod sense {
+    use super::{Eye, Fut};
+    use crate::cx::AiCx;
+    use crate::entry::{Args, Ret};
+    use sim_world::Handle;
+
+    fn words(cx: &mut AiCx<'_>, at: u32, n: usize) -> Vec<u32> {
+        if at == 0 {
+            return vec![0; n];
+        }
+        (0..n).map(|i| cx.mem_u32(at.wrapping_add(4 * i as u32))).collect()
+    }
+
+    fn point(cx: &mut AiCx<'_>, at: u32) -> [f32; 3] {
+        let w = words(cx, at, 3);
+        [f32::from_bits(w[0]), f32::from_bits(w[1]), f32::from_bits(w[2])]
+    }
+
+    fn eye(cx: &mut AiCx<'_>, at: u32) -> Eye {
+        let w = words(cx, at, 14);
+        std::array::from_fn(|i| w[i])
+    }
+
+    /// A location: the leaf word, then the cluster and bsp words.
+    fn location(cx: &mut AiCx<'_>, at: u32) -> crate::x::coll::Location {
+        let w = words(cx, at, 2);
+        crate::x::coll::Location { leaf: w[0], cluster: w[1] as u16 as i16, bsp: (w[1] >> 16) as u16 as i16 }
+    }
+
+    pub fn thunk_249c20<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+        Box::pin(async move { Ret::al(super::f249c20(cx, args.eax() as i32, args.ecx() as i32)) })
+    }
+
+    pub fn thunk_249d60<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+        Box::pin(async move { Ret::float(super::f249d60(cx, args.eax() as i32, args.ecx() as i32)) })
+    }
+
+    pub fn thunk_25a130<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+        Box::pin(async move {
+            super::f25a130(cx, Handle::from_raw(args.eax()), args.ecx(), args.edx()).await;
+            Ret::none()
+        })
+    }
+
+    pub fn thunk_25aa10<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+        Box::pin(async move {
+            super::f25aa10(cx, Handle::from_raw(args.eax()), args.stack(0));
+            Ret::none()
+        })
+    }
+
+    pub fn thunk_25aba0<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+        Box::pin(async move {
+            super::f25aba0(cx, Handle::from_raw(args.eax()));
+            Ret::none()
+        })
+    }
+
+    pub fn thunk_25ac00<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+        Box::pin(async move {
+            super::f25ac00(cx, args.eax(), Handle::from_raw(args.ebx())).await;
+            Ret::none()
+        })
+    }
+
+    pub fn thunk_25bba0<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+        Box::pin(async move {
+            super::f25bba0(cx, Handle::from_raw(args.eax()), args.stack(0));
+            Ret::none()
+        })
+    }
+
+    pub fn thunk_25bc20<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+        Box::pin(async move {
+            super::f25bc20(cx, Handle::from_raw(args.eax()), args.stack(0));
+            Ret::none()
+        })
+    }
+
+    pub fn thunk_25bcb0<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+        Box::pin(async move {
+            super::f25bcb0(cx, args.eax(), Handle::from_raw(args.ecx())).await;
+            Ret::none()
+        })
+    }
+
+    pub fn thunk_25bcf0<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+        Box::pin(async move {
+            super::f25bcf0(cx, args.ecx(), args.edx(), Handle::from_raw(args.stack(0))).await;
+            Ret::none()
+        })
+    }
+
+    pub fn thunk_25bf10<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+        Box::pin(async move {
+            super::f25bf10(cx, Handle::from_raw(args.eax()), args.edx(), Handle::from_raw(args.stack(0))).await;
+            Ret::none()
+        })
+    }
+
+    pub fn thunk_25c3e0<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+        Box::pin(async move {
+            super::f25c3e0(cx, args.eax());
+            Ret::none()
+        })
+    }
+
+    pub fn thunk_25c440<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+        Box::pin(async move {
+            super::f25c440(cx, args.eax());
+            Ret::none()
+        })
+    }
+
+    pub fn thunk_25c9d0<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+        Box::pin(async move {
+            let (p, e) = (point(cx, args.stack(2)), eye(cx, args.stack(3)));
+            let r = super::f25c9d0(cx, args.eax(), args.ebx() as u8 != 0, Handle::from_raw(args.stack(0)), args.stack(1), p, &e, args.stack(4)).await;
+            Ret::eax(r)
+        })
+    }
+
+    pub fn thunk_25cb60<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+        Box::pin(async move {
+            let (e, p, t) = (eye(cx, args.stack(1)), point(cx, args.stack(2)), location(cx, args.stack(3)));
+            let r = super::f25cb60(cx, args.eax(), args.edx() as u16 as i16, Handle::from_raw(args.stack(0)), &e, p, t, args.stack(4) as u16 as i16).await;
+            Ret::eax(u32::from(r))
+        })
+    }
+
+    pub fn thunk_25cca0<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+        Box::pin(async move { Ret::eax(super::f25cca0(cx, args.ecx())) })
+    }
+
+    pub fn thunk_25d420<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+        Box::pin(async move {
+            super::f25d420(cx, args.ecx(), args.ebx() as u16 as i16, Handle::from_raw(args.stack(0))).await;
+            Ret::none()
+        })
+    }
+
+    pub fn thunk_25d610<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+        Box::pin(async move { Ret::al(super::f25d610(cx, args.ecx())) })
+    }
+
+    pub fn thunk_25d970<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+        Box::pin(async move { Ret::al(super::f25d970(cx, args.eax())) })
+    }
+
+    pub fn thunk_25da00<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+        Box::pin(async move { Ret::eax(u32::from(super::f25da00(cx, args.eax()))) })
+    }
+
+    pub fn thunk_263ed0<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+        Box::pin(async move {
+            let (p, e, t) = (point(cx, args.ecx()), eye(cx, args.edx()), location(cx, args.stack(0)));
+            let r = super::f263ed0(cx, Handle::from_raw(args.eax()), p, &e, t, args.stack(1) as u16 as i16, args.stack(2) as u16 as i16).await;
+            Ret::eax(u32::from(r))
+        })
+    }
 }

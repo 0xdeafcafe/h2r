@@ -3,7 +3,7 @@
 use sim_world::Handle;
 
 use crate::cx::AiCx;
-use crate::entry::{Entry, Port};
+use crate::entry::{Args, Entry, Port, Reg, Ret, RetKind, Sig};
 use crate::l2;
 use crate::x;
 
@@ -15,7 +15,26 @@ const NONE: u32 = u32::MAX;
 pub const PORTS: &[Port] = &[(0x26dbd0, "firing_positions::f26dbd0"), (0x26def0, "firing_positions::f26def0")];
 
 /// Functions of this module called from outside the AI.
-pub const ENTRIES: &[Entry] = &[];
+pub const ENTRIES: &[Entry] = &[
+    Entry::new(0x26dbd0, Sig::new(&[Reg::Ecx, Reg::Edx], 0, RetKind::None), thunk_26dbd0).replaces_guest(),
+    Entry::new(0x26def0, Sig::new(&[Reg::Eax, Reg::Edi], 0, RetKind::None), thunk_26def0).replaces_guest(),
+];
+
+type Fut<'a> = std::pin::Pin<Box<dyn std::future::Future<Output = Ret> + Send + 'a>>;
+
+fn thunk_26dbd0<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+    Box::pin(async move {
+        f26dbd0(cx, Handle::from_raw(args.ecx()), args.edx());
+        Ret::none()
+    })
+}
+
+fn thunk_26def0<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+    Box::pin(async move {
+        f26def0(cx, Handle::from_raw(args.eax()), args.edi()).await;
+        Ret::none()
+    })
+}
 
 /// `26dbd0` (`ecx` an actor, `edx` a firing set): the actor takes the firing set (word `+0x3f4`), and the set
 /// counts one more taker (the word at its `+0xa`). Nothing when the actor already has it. Retail does not

@@ -665,6 +665,52 @@ points! { ALL;
     /// Enters native postcombat behavior.
     AI_POSTCOMBAT_ENTER @ 0x001b_4240: [fn(actor: stack 0, state: stack 1) -> al ret 8]; "docs/tools/h1/ai/ai.md";
     HS_CONVERSATION_MAP_DISPOSE @ 0x0020_9290: [fn() ret 0]; "docs/tools/h1/ai/ai.md";
+    /// Whether the cluster pair is deafened: the pair's bit in the structure bsp's audibility element.
+    AI_SENSE_CLUSTERS_DEAF @ 0x0024_9c20: [fn(a: eax, b: ecx, bsp: edx) -> al ret 0]; "docs/rewrites/sim-ai/ai-boundary.md";
+    /// The sound distance of a cluster pair, in `xmm0`.
+    AI_SENSE_CLUSTERS_DISTANCE @ 0x0024_9d60: [fn(a: eax, b: ecx, bsp: edx) -> xmm0 ret 0]; "docs/rewrites/sim-ai/ai-boundary.md";
+    /// The direction a command-script record's kind names, from an object's facing, into the record.
+    AI_SENSE_RECORD_DIRECTION @ 0x0025_a130: [fn(actor: eax, record: ecx, object: edx) ret 0]; "docs/rewrites/sim-ai/ai-boundary.md";
+    /// Every command script in an actor's chain lets go of an object.
+    AI_SENSE_SCRIPTS_RELEASE @ 0x0025_aa10: [fn(actor: eax, object: stack 0) ret 4]; "docs/rewrites/sim-ai/ai-boundary.md";
+    /// An actor's three impulse records age.
+    AI_SENSE_IMPULSES_AGE @ 0x0025_aba0: [fn(actor: eax) ret 0]; "docs/rewrites/sim-ai/ai-boundary.md";
+    /// An actor with a unit takes notice of a prop that is not yet watched.
+    AI_SENSE_PROP_NOTICE @ 0x0025_ac00: [fn(reference: eax, actor: ebx) ret 0]; "docs/rewrites/sim-ai/ai-boundary.md";
+    /// An actor takes state 1 for a second and a half with a word.
+    AI_SENSE_STATE_ONE @ 0x0025_bba0: [fn(actor: eax, word: stack 0) ret 4]; "docs/rewrites/sim-ai/ai-boundary.md";
+    /// An actor takes state 6 for four seconds with a word.
+    AI_SENSE_STATE_SIX @ 0x0025_bc20: [fn(actor: eax, word: stack 0) ret 4]; "docs/rewrites/sim-ai/ai-boundary.md";
+    /// An actor takes notice of an object at mode 2.
+    AI_SENSE_OBJECT_NOTICE @ 0x0025_bcb0: [fn(object: eax, actor: ecx) ret 0]; "docs/rewrites/sim-ai/ai-boundary.md";
+    /// An actor takes notice of a reference's object or its driver's.
+    AI_SENSE_REFERENCE_NOTICE @ 0x0025_bcf0: [fn(reference: ecx, other: edx, actor: stack 0) ret 4]; "docs/rewrites/sim-ai/ai-boundary.md";
+    /// Tells another actor of a non-hostile pair.
+    AI_SENSE_PAIR_TELL @ 0x0025_bf10: [fn(actor: eax, reference: edx, other: stack 0) ret 4]; "docs/rewrites/sim-ai/ai-boundary.md";
+    /// The empty observation block (`0x6a` bytes).
+    AI_SENSE_OBSERVATION_EMPTY @ 0x0025_c3e0: [fn(block: eax) ret 0]; "docs/rewrites/sim-ai/ai-boundary.md";
+    /// The empty track block (`0xb4` bytes).
+    AI_SENSE_TRACK_EMPTY @ 0x0025_c440: [fn(block: eax) ret 0]; "docs/rewrites/sim-ai/ai-boundary.md";
+    /// Whether an actor looks at a reference's point.
+    AI_SENSE_LOOK @ 0x0025_c9d0: [fn(reference: eax, flag: ebx, actor: stack 0, mode: stack 1, point: stack 2, view: stack 3, word: stack 4) -> eax ret 20]; "docs/rewrites/sim-ai/ai-boundary.md";
+    /// Whether an actor takes notice of an object's point.
+    AI_SENSE_OBJECT_POINT @ 0x0025_cb60: [fn(object: eax, kind: edx, actor: stack 0, view: stack 1, point: stack 2, location: stack 3, mode: stack 4) -> ax ret 20]; "docs/rewrites/sim-ai/ai-boundary.md";
+    /// 3 when a reference's word `+0x1c` is 3, else 0.
+    AI_SENSE_REFERENCE_LEVEL @ 0x0025_cca0: [fn(reference: ecx) -> eax ret 0]; "docs/rewrites/sim-ai/ai-boundary.md";
+    /// Tells an actor's unit of a reference by kind.
+    AI_SENSE_REFERENCE_TELL @ 0x0025_d420: [fn(reference: ecx, kind: ebx, actor: stack 0) ret 4]; "docs/rewrites/sim-ai/ai-boundary.md";
+    /// Whether a reference's prop counts.
+    AI_SENSE_REFERENCE_COUNTS @ 0x0025_d610: [fn(reference: ecx) -> al ret 0]; "docs/rewrites/sim-ai/ai-boundary.md";
+    /// Whether a reference's track block's byte `+0x88` is clear.
+    AI_SENSE_TRACK_CLEAR @ 0x0025_d970: [fn(reference: eax) -> al ret 0]; "docs/rewrites/sim-ai/ai-boundary.md";
+    /// A reference's track block's byte `+0x88`.
+    AI_SENSE_TRACK_BYTE @ 0x0025_da00: [fn(reference: eax) -> al ret 0]; "docs/rewrites/sim-ai/ai-boundary.md";
+    /// Whether an actor takes notice of a point: 0 not, 2 within reach, 3 within reach and seen.
+    AI_SENSE_POINT_NOTICE @ 0x0026_3ed0: [fn(actor: eax, point: ecx, view: edx, location: stack 0, kind: stack 1, mode: stack 2) -> ax ret 12]; "docs/rewrites/sim-ai/ai-boundary.md";
+    /// The actor takes a firing set and the set counts one more taker.
+    AI_SENSE_FIRING_SET_TAKE @ 0x0026_dbd0: [fn(actor: ecx, set: edx) ret 0]; "docs/rewrites/sim-ai/ai-boundary.md";
+    /// The actor's firing position becomes a word and the set it held is let go.
+    AI_SENSE_FIRING_POSITION_SET @ 0x0026_def0: [fn(actor: eax, word: edi) ret 0]; "docs/rewrites/sim-ai/ai-boundary.md";
     /// `game_tick`: the per-tick phases, then the tick count. Called once per
     /// simulated tick by `game_update_ticks`.
     GAME_TICK @ 0x0013_7fe0: [fn() ret 0]; "docs/retail/engine-map.md";
