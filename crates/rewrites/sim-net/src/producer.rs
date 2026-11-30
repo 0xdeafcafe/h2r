@@ -34,6 +34,8 @@ pub const FORWARD_BYTES: usize = 0x34;
 pub const ENTRY_BYTES: usize = 0x5c;
 /// A control of the tick record (`0x69b50`'s `eax + 0x7c * slot`).
 pub const CONTROL_BYTES: usize = 0x7c;
+/// A state record of a peer's area (`+0x720` of the area, `0x40` bytes a slot).
+pub const STATE_BYTES: usize = 0x40;
 /// Network slots a machine has (entries and controls alike).
 pub const SLOTS: usize = 16;
 /// Peers a network block holds.
@@ -86,6 +88,7 @@ macro_rules! record {
 record!(Forwarded, FORWARD_BYTES);
 record!(Entry, ENTRY_BYTES);
 record!(Control, CONTROL_BYTES);
+record!(State, STATE_BYTES);
 
 impl Forwarded {
     /// Sets or clears bit `n` of the flag byte `+0x10`.
@@ -227,6 +230,10 @@ pub struct Area {
     pub pending: u32,
     pub received: u32,
     pub records: [Forwarded; 32],
+    /// The mask of state records received (`+0x71c`).
+    pub states_received: u32,
+    /// The 32 state records from `+0x720`, `0x40` bytes each.
+    pub states: [State; 32],
 }
 
 impl Area {
@@ -234,6 +241,17 @@ impl Area {
     fn store(&mut self, slot: u32, record: &Forwarded) {
         self.records[(slot & 31) as usize] = *record;
         self.pending |= 1u32.wrapping_shl(slot);
+    }
+
+    /// What `0x69110` does to a state record before applying it: the record
+    /// when its bit in the mask at `+0x71c` is set, the bit then cleared.
+    pub fn take_state(&mut self, slot: u32) -> Option<State> {
+        let bit = 1u32.wrapping_shl(slot);
+        if self.states_received & bit == 0 {
+            return None;
+        }
+        self.states_received &= !bit;
+        Some(self.states[(slot & 31) as usize])
     }
 
     /// `0x8b7f0(ebx = area, ecx = slot; push out)`: the record when its
