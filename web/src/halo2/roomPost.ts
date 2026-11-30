@@ -9,6 +9,7 @@
 // "Depth of field".
 
 import * as THREE from "three";
+import { fitTarget } from "./fitTarget";
 
 export const LENS = {
   /** Blur per unit of |1/focus - 1/distance|, as a fraction of the picture's height. */
@@ -136,10 +137,12 @@ export function createPost(renderer: THREE.WebGLRenderer): Post {
       renderer.render(flat, still);
     },
     setSize(width, height) {
-      target.setSize(width, height);
-      half.setSize(Math.max(1, Math.round(width / 2)), Math.max(1, Math.round(height / 2)));
-      (gather.uniforms.texel!.value as THREE.Vector2).set(1 / width, 1 / height);
-      gather.uniforms.height!.value = height;
+      // What the browser will hold (fitTarget): a big window may lose the
+      // multisampling, or size; the half-size blur follows what it got.
+      const [w, h] = fitTarget(renderer, target, width, height);
+      fitTarget(renderer, half, w / 2, h / 2);
+      (gather.uniforms.texel!.value as THREE.Vector2).set(1 / w, 1 / h);
+      gather.uniforms.height!.value = h;
     },
     dispose() {
       target.dispose();

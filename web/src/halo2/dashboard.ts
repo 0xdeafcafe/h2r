@@ -15,6 +15,7 @@ import { LEVEL_MOVE } from "../xdash/level";
 import { ASPECT, ASPECT_WIDE, MAIN_MENU, WIDE_FROM, createXdashScene, type XdashScene } from "../xdash/scene";
 import type { RoomState } from "./roomState";
 import { siteUrl } from "./siteBlobs";
+import { fitTarget } from "./fitTarget";
 
 export const SCREEN_W = 640, SCREEN_H = 480;
 
@@ -122,6 +123,8 @@ export function createDashboard(renderer: THREE.WebGLRenderer, still: boolean): 
   // The flat pass's picture (Dashboard `sharp`): the replica again, at the
   // window's size, drawn only while the room asks for it.
   let sharpTarget: THREE.WebGLRenderTarget | null = null, sharpDrawn = false;
+  /** The size last asked of the sharp target (it may hold less: fitTarget). */
+  let sharpWanted: [number, number] = [0, 0];
   const quad = new THREE.Mesh(new THREE.PlaneGeometry(SCREEN_W, SCREEN_H), new THREE.ShaderMaterial({
     uniforms: { picture: { value: menuTarget.texture }, bright },
     vertexShader: /* glsl */ `
@@ -265,12 +268,14 @@ export function createDashboard(renderer: THREE.WebGLRenderer, still: boolean): 
       if (w < 1 || h < 1) {
         sharpTarget?.dispose();
         sharpTarget = null;
+        sharpWanted = [0, 0];
         sharpDrawn = false;
         return null;
       }
       // As the site's canvas: antialiased, no depth (nothing writes it).
-      if (!sharpTarget) sharpTarget = new THREE.WebGLRenderTarget(w, h, { samples: 4, depthBuffer: false });
-      else if (sharpTarget.width !== w || sharpTarget.height !== h) sharpTarget.setSize(w, h);
+      // Sized once per change of size, to what the browser will hold (fitTarget).
+      if (!sharpTarget) { sharpTarget = new THREE.WebGLRenderTarget(w, h, { samples: 4, depthBuffer: false }); fitTarget(renderer, sharpTarget, w, h); sharpWanted = [w, h]; }
+      else if (sharpWanted[0] !== w || sharpWanted[1] !== h) { fitTarget(renderer, sharpTarget, w, h); sharpWanted = [w, h]; }
       sharpDrawn = draw;
       return sharpDrawn ? { texture: sharpTarget.texture, bright: bright.value } : null;
     },

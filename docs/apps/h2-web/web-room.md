@@ -418,6 +418,13 @@ with reduced motion). The focus
 follows what the pointer is over, or the phase's resting subject (`restOn`).
 The stills are rendered at f/1.6 (`LIGHT["fstop"]`).
 
+That target and the TV's full-window picture (`dashboard.ts`, `sharp`) are
+4x multisampled at the window's size, which a big window at a high pixel
+ratio can push past what the browser allows (Arc refuses it: "Texture
+total allocation size is too large"). `fitTarget.ts` allocates each as it
+is sized and checks the browser took it; if not, the target gives up its
+multisampling for the session, and then halves until it fits.
+
 | Tier | Pixel ratio, at most | Depth of field | The picture redrawn | Chosen for |
 |---|---|---|---|---|
 | `high` | 2 | yes | every frame | a desktop with float render targets |
