@@ -121,6 +121,8 @@ fn status_is_answered_at_once_during_a_load_and_keeps_its_place_in_line() {
     ask(&a, c, 3, method::STATUS, Value::Null);
     none(&rx);
     a.between_slices(&mut Fake::default(), 5);
+    // The queued world read goes first at the slice, then the status.
+    assert_eq!(next(&rx)["id"], 2, "the queued read first");
     assert_eq!(next(&rx)["id"], 3, "answered at the slice");
     // Another connection with nothing queued gets its answer at once.
     let (other, other_rx) = client(&a);
