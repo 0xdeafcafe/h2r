@@ -1588,6 +1588,56 @@ pub fn count_overlay(stats: &crate::overlay::OverlayStats) {
 mod tests {
     use super::*;
 
+    /// A 16:9 window shows the 4:3 canvas uniformly fitted and centred: a
+    /// widget keeps its shape (its display aspect is its canvas aspect)
+    /// and the centre; a background strip (a long bitmap on one edge) and an
+    /// edge-to-edge fill span the window's width and keep the height's fit.
+    #[test]
+    fn a_16_9_menu_keeps_widgets_4_3_and_spans_background_art() {
+        use crate::ui_fit::fit_overlay;
+        use frame_scene::{OverlayBlend, OverlayMaterial, OverlayVertex};
+        let output = (1920u32, 1080u32);
+        let fit = canvas_fit::window_fit(output, [320.0, 240.0]).unwrap();
+        let quad = |overlay: &mut Overlay, [x0, y0, x1, y1]: [f32; 4], u: [f32; 2]| {
+            let c = |x, y, u| OverlayVertex { position: [x, y], uv: [u, y / 480.0], color: [1.0; 4] };
+            overlay
+                .push_quad(
+                    OverlayMaterial::fill(OverlayBlend::Off),
+                    ClipRect::full([640, 480]),
+                    [c(x0, y0, u[0]), c(x1, y0, u[1]), c(x1, y1, u[1]), c(x0, y1, u[0])],
+                )
+                .unwrap();
+        };
+        let mut o = Overlay::new([640, 480]);
+        // 0: the widget, a 240x280 panel in the middle.
+        quad(&mut o, [200.0, 100.0, 440.0, 380.0], [0.0, 1.0]);
+        // 1: a scrolling strip: 300 wide at the left edge showing a quarter
+        // of its bitmap (the whole bitmap is 1200 long, past the canvas).
+        quad(&mut o, [0.0, 400.0, 300.0, 440.0], [0.0, 0.25]);
+        // 2: a full-view fill.
+        o.push_fill(ClipRect::full([640, 480]), [0.0, 0.0, 640.0, 480.0], [0.0, 0.0, 0.0, 0.5], OverlayBlend::Off).unwrap();
+        // 3: a short tab on the left edge keeps the fit.
+        quad(&mut o, [0.0, 50.0, 100.0, 90.0], [0.0, 1.0]);
+        fit_overlay(&mut o, fit);
+        let px = output.0 as f32 / 640.0;
+        let at = |i: usize| {
+            let v = o.vertices_of(&o.items[i]);
+            [v[0].position[0] * px, v[0].position[1] * px, v[2].position[0] * px, v[2].position[1] * px]
+        };
+        let widget = at(0);
+        let (w, h) = (widget[2] - widget[0], widget[3] - widget[1]);
+        assert!((w / h - 240.0 / 280.0).abs() < 1e-3, "the widget keeps its aspect: {w} x {h}");
+        assert!(((widget[0] + widget[2]) / 2.0 - 960.0).abs() < 1e-2, "centred");
+        let strip = at(1);
+        assert!(strip[0].abs() < 1e-3 && (strip[2] - 300.0 * px).abs() < 1e-2, "the strip keeps the full view");
+        let fill = at(2);
+        assert!(fill[0].abs() < 1e-3 && (fill[2] - 1920.0).abs() < 1e-2, "the fill spans the window");
+        assert!(fill[3] - 1080.0 < 1e-2 && fill[1].abs() < 1e-3);
+        let tab = at(3);
+        assert!((tab[0] - 80.0 * px).abs() < 1e-2, "a short tab keeps the fit, off the window's edge");
+        assert_eq!(o.items[2].clip, ClipRect::full([640, 480]), "a whole-canvas clip stays whole");
+    }
+
     #[test]
     fn overlay_blends_are_the_guests_d3d_values_and_others_are_refused() {
         use frame_scene::OverlayBlend;
