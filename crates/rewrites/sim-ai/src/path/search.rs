@@ -14,7 +14,7 @@
 //! | Part | Functions | Here |
 //! |---|---|---|
 //! | the request and its set-up | `270930`, `270d90`, `26f3f0`, `270400` | not yet |
-//! | the route's smoothing | `2c2060`, `2c2a70`, `2c3030` | not yet |
+//! | the route's smoothing | `2c2060`, `2c2a70`, `2c3030` | [`super::smooth::smooth`], [`super::smooth::prefers_first`], [`super::smooth::find_corner`] |
 //! | tangent geometry over discs | `2c0c40`, `2c1c00`, `2c1d90`, `2c2740`, `2c2910` | [`tangent_frame`], [`first_disc_within`], [`tangent_directions`], [`tangent_point`], [`tangent_apex`] |
 //! | the search's open list | `2c3550`, `2c35c0`, `2c3cc0` | [`OpenList::sift_up`], [`OpenList::sift_down`], [`Nodes::close_chain`] |
 //! | the search block | `2c3680`, `2c3900`, `2c39f0`, `2c3d40`, `2c4030` | [`super::block::Search`]: `add_node`, `start`, `expand`, `step`, `run` |
@@ -138,7 +138,7 @@ pub fn first_disc_within(discs: &[Disc], skip: i16, p: [f32; 2], margin: f32) ->
 /// The mixed length of `2c1d90` and `2c2910`'s second part: `dx` is stored as an `f32`, `dy` is
 /// stored with `fst` and so multiplied as the unrounded `f64` by its `f32` copy, then the root. Gives
 /// `dx`, `dy` as stored, the root as stored and whether it is under `1e-4`.
-fn stored_length(a: [f32; 2], b: [f32; 2]) -> (f32, f32, f32, bool) {
+pub(crate) fn stored_length(a: [f32; 2], b: [f32; 2]) -> (f32, f32, f32, bool) {
     let dx = (f64::from(a[0]) - f64::from(b[0])) as f32;
     let dy_wide = f64::from(a[1]) - f64::from(b[1]);
     let dy = dy_wide as f32;
