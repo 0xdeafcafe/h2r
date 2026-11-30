@@ -2,6 +2,8 @@ import { describe, expect, test } from "bun:test";
 import * as THREE from "three";
 import { FILES_GRID, FILES_GRID_PARTS, FILES_SCENE } from "../src/xdash/filesLayout";
 import { GridSelection, sampleGames } from "../src/xdash/games";
+import { settle } from "../src/xdash/level";
+import { ASPECT, ASPECT_WIDE, lens } from "../src/xdash/scene";
 import { type Group, isShape, MAIN_MENU_SCENE, type Shape } from "../src/xdash/layout";
 import { createMaterials, pulse } from "../src/xdash/materials";
 import { ATTRACT, LAYOUTS, SLOTS, transformMatrix } from "../src/xdash/menu";
@@ -197,3 +199,25 @@ describe("the Games screen's grid", () => {
     expect(m.lists.map((l) => l.name)).toEqual(["Game variants", "Map variants", "Cloud saves", "Theater films", "Recent matches"]);
   });
 });
+
+describe("the dashboard's lens and flight", () => {
+  test("a 4:3 picture and up to the widescreen shape keep the retail 1.5", () => {
+    expect(lens(4 / 3)).toEqual({ aspect: ASPECT, tall: 1 });
+    expect(lens(1.5)).toEqual({ aspect: ASPECT, tall: 1 });
+    expect(lens(16 / 9)).toEqual({ aspect: ASPECT_WIDE, tall: 1 });
+  });
+  test("a taller window keeps the 4:3 view across and sees more above and below", () => {
+    const shape = 0.9, l = lens(shape);
+    expect(l.tall).toBeCloseTo((4 / 3) / shape);
+    // Across: aspect x tan(fov / 2) x tall is the 4:3 view's ASPECT x tan(fov / 2).
+    expect(l.aspect * l.tall).toBeCloseTo(ASPECT);
+  });
+  test("the flight eases out from 0 to 1", () => {
+    expect(settle(0)).toBe(0);
+    expect(settle(1)).toBe(1);
+    expect(settle(0.5)).toBeCloseTo(0.875);
+    // The last quarter second covers only the last 1.6 % of the way.
+    expect(1 - settle(0.75)).toBeCloseTo(1 / 64);
+  });
+});
+

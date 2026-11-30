@@ -48,6 +48,10 @@ export interface XdashScene {
   games(): GamesScreen;
   /** Where meshes land on the picture, as a box from 0 to 1 (y down). */
   boxOf(meshes: THREE.Mesh[]): Box;
+  /** How much taller than the viewpoint's own the view is (1 or more): a
+   * window taller than 4:3 sees more above and below, never less across
+   * (`lens`). */
+  tall: number;
 }
 
 /** A box on the picture, from 0 to 1 across and down. */
@@ -91,6 +95,20 @@ export const RATIO = { max: 2, min: 1, step: 0.25, window: 60, longFrame: 18 };
 export const ASPECT_WIDE = 1.875;
 /** The picture's shape (width / height) from which the widescreen aspect is used. */
 export const WIDE_FROM = 1.6;
+/** The retail picture's shape, 4:3. A window narrower than it keeps the
+ * retail view across and sees more above and below (`lens`). */
+export const RETAIL_SHAPE = 4 / 3;
+
+/** The projection for a picture of `shape` (width / height): its aspect,
+ * and how much taller the view is than the viewpoint's (`tall`, the factor
+ * on tan(fov / 2)). From 4:3 to WIDE_FROM it is the retail 1.5, stretched
+ * as the retail picture is; wider, the widescreen 1.875; narrower, the 4:3
+ * view across with the same stretch, and taller to fill the window. */
+export function lens(shape: number): { aspect: number; tall: number } {
+  if (shape >= WIDE_FROM) return { aspect: ASPECT_WIDE, tall: 1 };
+  if (shape >= RETAIL_SHAPE) return { aspect: ASPECT, tall: 1 };
+  return { aspect: (ASPECT / RETAIL_SHAPE) * shape, tall: RETAIL_SHAPE / shape };
+}
 
 export function pose(camera: THREE.PerspectiveCamera, at: Viewpoint, into: THREE.Quaternion): void {
   camera.position.set(...at.position);
@@ -195,6 +213,7 @@ export function createXdashScene(words?: readonly string[]): XdashScene {
     press: () => menu.press(now),
     orbArt(picture) { art = picture; menu.orbArt(now, picture); },
     attract: () => menu.attract(now),
+    tall: 1,
     update(seconds) {
       now = seconds;
       levels.advance(seconds);
@@ -202,7 +221,9 @@ export function createXdashScene(words?: readonly string[]): XdashScene {
         wall.advance(seconds);
         menu.advance(seconds);
       }
-      if (games?.level.group.visible) games.advance(seconds);
+      if (games?.level.group.visible) { games.tall = api.tall; games.advance(seconds); }
+      const fov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(levels.current.viewpoint.fov / 2) * api.tall));
+      if (camera.fov !== fov) { camera.fov = fov; camera.updateProjectionMatrix(); }
       const t = seconds * 0.25;
       const deg = THREE.MathUtils.degToRad(WOBBLE);
       drift.set(Math.sin(t * Math.PI) * deg, Math.sin((t * Math.PI) / 2) * deg, 0, "YXZ");
@@ -261,6 +282,8 @@ export function createXdash(canvas: HTMLCanvasElement, words?: readonly string[]
     orbArt: (p) => x.orbArt(p),
     attract: () => x.attract(),
     update: (s) => x.update(s),
+    get tall() { return x.tall; },
+    set tall(k) { x.tall = k; },
     render(seconds) {
       governor();
       x.update(seconds);
@@ -269,7 +292,9 @@ export function createXdash(canvas: HTMLCanvasElement, words?: readonly string[]
     resize(w, h) {
       size = [w, h];
       renderer.setSize(w, h, false);
-      x.camera.aspect = w / h >= WIDE_FROM ? ASPECT_WIDE : ASPECT;
+      const l = lens(w / h);
+      x.camera.aspect = l.aspect;
+      x.tall = l.tall;
       x.camera.updateProjectionMatrix();
     },
     dispose() { renderer.dispose(); },

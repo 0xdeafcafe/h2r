@@ -2,12 +2,12 @@
 // retail engine's CLevel, as Theseus documents it (SceneGroups.md, "CLevel";
 // camera.cpp, CCamera::Set and Advance). Every level sits in one world at its
 // own place, with its own viewpoint and shell. Going to a level binds its
-// viewpoint, which flies the camera there over a second, straight and at a
-// constant rate (a lerp of the position, a slerp of the turn); the field of
-// view is the new viewpoint's at once. Over the same second the level being
-// left fades out and the new one fades in, each by `(end - now) / 0.75`
-// clamped to 0..1, so the old one holds for the first quarter second and the
-// new one shows from then. Input waits for the arrival.
+// viewpoint, which flies the camera there over a second, straight (a lerp of
+// the position, a slerp of the turn), easing out where the retail keeps a
+// constant rate (`settle`); the field of view is the new viewpoint's at once.
+// Over the same second the level being left fades out and the new one fades
+// in, each by `(end - now) / 0.75` clamped to 0..1, so the old one holds for
+// the first quarter second and the new one shows from then. Input waits for the arrival.
 
 import * as THREE from "three";
 import { pose, type Viewpoint } from "./scene";
@@ -21,6 +21,17 @@ export const LEVEL_MOVE = {
   /** A viewpoint bound with jump false moves the camera over 1.0 s (Viewpoint::Bind). */
   camera: 1,
 } as const;
+
+/** The camera's flight from 0 to 1 over its second: not the retail
+ * straight rate but an ease out, `1 - (1 - t)^3`. A level's shell is a few
+ * units across at the end of a flight hundreds long, so at the retail rate it
+ * grows from a dot to the whole picture in the last few frames; easing out,
+ * the camera crosses the empty space between the two fast and slows as it
+ * nears, and the shell opens over the last quarter second. */
+export function settle(t: number): number {
+  const u = 1 - Math.min(1, Math.max(0, t));
+  return 1 - u * u * u;
+}
 
 /** A level: its group (shell and children), its viewpoint, and the effect
  * alpha every one of its materials is multiplied by. */
@@ -123,10 +134,11 @@ export function createLevels(camera: THREE.PerspectiveCamera, first: Level, othe
     goBackTo(level, now) { api.goTo(level, now); },
     advance(now) {
       if (flight) {
-        const f = Math.min(1, Math.max(0, (now - flight.start) / LEVEL_MOVE.camera));
+        const t = Math.min(1, Math.max(0, (now - flight.start) / LEVEL_MOVE.camera));
+        const f = settle(t);
         eye.position.lerpVectors(flight.from, flight.to, f);
         eye.quaternion.slerpQuaternions(flight.fromQ, flight.toQ, f);
-        if (f >= 1) flight = null;
+        if (t >= 1) flight = null;
       }
       if (end > 0) {
         const t = Math.min(1, Math.max(0, (end - now) / LEVEL_MOVE.fade));

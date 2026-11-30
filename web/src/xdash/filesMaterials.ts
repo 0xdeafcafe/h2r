@@ -26,10 +26,11 @@ const FALLOFFS: Record<string, Falloff> = {
 /** The backings: their colour and their mask, `a = clamp((1 - d) * factor,
  * 0, max)` with d the distance from the middle on -1..1. PanelBacking_01's
  * own mask is a texture of the retail's that this project doesn't have: its
- * factor and most are set by eye against the capture (the panels' dark
- * glass, clearing only at the very edge). */
+ * factor and most are set by eye: dark enough in the middle to hide the
+ * rows that scroll up behind the header, clearing over the outer quarter of
+ * its shape so it has no hard edge. */
 export const BACKINGS: Record<string, { colour: Rgba; factor: number; max: number; square: boolean }> = {
-  PanelBacking_01: { colour: [4, 20, 0, 255], factor: 12, max: 0.85, square: true },
+  PanelBacking_01: { colour: [4, 20, 0, 255], factor: 3.5, max: 0.88, square: true },
   DarkenBacking: { colour: [4, 50, 0, 255], factor: 10, max: 0.8, square: false },
 };
 

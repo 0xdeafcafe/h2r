@@ -55,7 +55,8 @@ import { crossTo, crossing } from "./Veil";
 import "../styles/dash-pages.css";
 import SocialScreen from "./Social";
 import SignInsScreen from "./SignIns";
-import { sampleGames } from "../xdash/games";
+import { createGamesModel, PICK } from "./gamesModel";
+import { DISC } from "../xdash/games";
 import { NotificationSettingsPlate, notificationRows, NotificationSession } from "./Notifications";
 import { notifications } from "../state/notifications";
 import "../styles/social.css";
@@ -66,9 +67,9 @@ import { motdHeader } from "../lib/motd";
 import { MENU_WORDS, keepMenu, keptMenu, menuFor, settingsRows, type MenuId, type SectionId } from "./menu";
 import XdashMenu, { type XdashMenuApi } from "./XdashMenu";
 import { intoTheGame, throughTheTv } from "../RoomDoor";
-import { grant, last, type Remembered } from "../halo2/remember";
+import { canRemember, grant, last, pickIso, type Remembered } from "../halo2/remember";
 import { siteUrl } from "../halo2/siteBlobs";
-import { dashboardPlayerHref, LIVE_ADMIN, ROOMS, STATS_ROOT, statsPath } from "../routes";
+import { dashboardPlayerHref, gameHref, LIVE_ADMIN, ROOMS, STATS_ROOT, statsPath } from "../routes";
 
 type ScreenId = "menu" | "messages" | "games" | "list" | "player" | "signup" | "recovery" | "recover" | "server" | "social" | "signins";
 
@@ -414,9 +415,31 @@ export default function Dashboard() {
     if (!input || !xdash) return false;
     const out = xdash.games(input);
     if (out.kind === "back") navigate("/");
-    // The disc: into the game, or into the room to set one up.
-    else if (out.kind === "pick" && out.list === "disc") { if (disc()) void playDisc(); else throughTheTv(navigate, ROOMS[0]); }
+    else if (out.kind === "pick") {
+      // The disc: into the game, or open an ISO first (gamesModel.ts, PICK).
+      if (out.list === DISC) { if (disc()) void playDisc(); else void openIso(); }
+      else if (out.item === PICK.uplink || (out.list === PICK.stats && !out.item)) navigate(statsPath());
+      else if (out.item?.startsWith("match:")) navigate(gameHref(out.item.slice("match:".length)));
+    }
     return out.kind !== "none";
+  }
+
+  /** Open an ISO with the browser's picker from this key or click, remember
+   * it and go into the game through the TV; where the page can't remember
+   * one (no file system access) or the picker can't open here (a pad's
+   * button is no gesture), to the couch, whose own setup opens it. */
+  async function openIso() {
+    if (!canRemember()) { throughTheTv(navigate, ROOMS[0]); return; }
+    try {
+      const files = await pickIso();
+      if (!files.length) return;
+    } catch (x) {
+      if ((x as DOMException).name !== "AbortError") throughTheTv(navigate, ROOMS[0]);
+      return;
+    }
+    const r = await last();
+    setDisc(r);
+    if (r) intoTheGame(navigate, ROOMS[0]);
   }
 
   function back() {
@@ -543,14 +566,11 @@ export default function Dashboard() {
     if (!(await grant(r).catch(() => false))) return;
     intoTheGame(navigate, ROOMS[0]);
   }
-  // The Games screen's model: Halo 2 and its lists. The lists' contents are
-  // the sample's until each is wired to its data; the disc is the one remembered.
-  const gamesModel = createMemo(() => {
-    const m = sampleGames();
-    const d = disc();
-    m.disc = d ? { ...m.disc, lines: [d.name, "A to play", ""] } : { ...m.disc, lines: ["No disc set up", "A to set one up", ""] };
-    return m;
-  });
+  // The Games screen's model (gamesModel.ts): the disc remembered here, the
+  // player's hours, recent matches and cloud saves.
+  const [boxArt, setBoxArt] = createSignal<string | null>(null);
+  void siteUrl("room/cover.webp").then(setBoxArt, () => {});
+  const gamesModel = createGamesModel(() => disc(), boxArt);
   const server = () => live.wellKnown()?.id ?? new URL(live.server().base).host;
   onCleanup(() => document.removeEventListener("keydown", onKey));
 

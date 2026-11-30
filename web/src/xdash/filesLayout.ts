@@ -184,7 +184,10 @@ export const FILES_GRID_PARTS: Record<string, Group> = {
   MUhiliteHeader: { t: [-0.1, -0.25, 0], kids: [
   { geo: "MEM_L2_sc_panel_header01", mat: "MemoryHeader" },
 ] },
-  firstMURow: { t: [2.8, 0.1, 0.18], kids: [
+  // Wider to the left than the retail node (t 2.8, no scale), to cover the
+  // lit bar's leg under the pod as the retail capture's panel does; its
+  // right edge stays where it was.
+  firstMURow: { t: [0.88, 0.1, 0.18], s: [1.188, 1, 1], kids: [
   { geo: "MEM_L2_sc_panel_savedgames_00", mat: "FlatSurfacesMemory" },
 ] },
   header: { kids: [{ geo: "MEM_L2_hk_panel_header", mat: "FlatSurfacesMemory" }] },

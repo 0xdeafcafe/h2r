@@ -9,8 +9,9 @@
 
 import * as THREE from "three";
 import { For, Show, createEffect, on, onCleanup, onMount, type JSX } from "solid-js";
-import type { GamesInput, GamesModel, GamesOutcome } from "../xdash/games";
+import { type Crop, DISC, type GamesInput, type GamesModel, type GamesOutcome } from "../xdash/games";
 import { createXdash, type Xdash } from "../xdash/scene";
+import { createDashSound } from "./dashSound";
 import "../styles/dash-xdash.css";
 
 export interface XdashMenuApi {
@@ -45,6 +46,10 @@ export default function XdashMenu(props: {
   let below!: HTMLDivElement;
   const hits: HTMLButtonElement[] = [];
   let x: Xdash | null = null;
+  // Its sounds (dashSound.ts): a tick per move, a chime for A, a fall for B,
+  // and air while the camera flies between the screens.
+  const sound = createDashSound();
+  onCleanup(() => sound.dispose());
 
   onMount(() => {
     const dash = createXdash(canvas, props.words);
@@ -54,12 +59,18 @@ export default function XdashMenu(props: {
     dash.update(performance.now() / 1000);
     dash.select(props.selected);
     if (props.attract && !matchMedia("(prefers-reduced-motion: reduce)").matches) dash.attract();
-    if (props.games) dash.games().setModel(props.games);
+    if (props.games) { dash.games().setModel(props.games); showPictures(props.games); }
     // Straight onto the Games screen (its address loaded): no flight.
     if (props.screen === "games") { dash.goTo("games"); dash.update(performance.now() / 1000 + 2); }
     props.bind?.({
-      press: () => dash.press(),
-      games: (input) => (dash.moving || dash.screen !== "games" ? { kind: "none" } : dash.games().act(input, performance.now() / 1000)),
+      press: () => { dash.press(); sound.cue("select"); },
+      games: (input) => {
+        const out: GamesOutcome = dash.moving || dash.screen !== "games" ? { kind: "none" } : dash.games().act(input, performance.now() / 1000);
+        if (out.kind === "moved") sound.cue("move");
+        else if (out.kind === "pick") sound.cue("select");
+        else if (out.kind === "back") sound.cue("back");
+        return out;
+      },
     });
 
     const fit = () => dash.resize(canvas.clientWidth || innerWidth, canvas.clientHeight || innerHeight);
@@ -99,9 +110,9 @@ export default function XdashMenu(props: {
   });
 
   createEffect(on(() => props.words.join("\n"), () => { x?.setItems(props.words); x?.select(props.selected); }, { defer: true }));
-  createEffect(on(() => props.selected, (i) => x?.select(i), { defer: true }));
-  createEffect(on(() => props.screen ?? "menu", (s) => x?.goTo(s), { defer: true }));
-  createEffect(() => { const m = props.games; if (m && x) x.games().setModel(m); });
+  createEffect(on(() => props.selected, (i) => { if (x && i !== x.selected) sound.cue("move"); x?.select(i); }, { defer: true }));
+  createEffect(on(() => props.screen ?? "menu", (s) => { if (x && s !== x.screen) sound.cue("fly"); x?.goTo(s); }, { defer: true }));
+  createEffect(() => { const m = props.games; if (m && x) { x.games().setModel(m); showPictures(m); } });
   const onMenu = () => (props.screen ?? "menu") === "menu";
   // The game's picture in the glass: loaded once per URL, shown as the
   // replica's colours are, untouched (it writes display colours).
@@ -116,6 +127,50 @@ export default function XdashMenu(props: {
     });
   }));
   onCleanup(() => shownArt?.dispose());
+
+  // The Games screen's pictures (the disc's tile, saves' and maps' pictures):
+  // each URL loaded once and kept, then handed to the screen by its key.
+  const textures = new Map<string, Promise<THREE.Texture | null>>();
+  const loadPicture = (url: string, crop?: Crop) => {
+    const id = crop ? `${url}#${crop.join(",")}` : url;
+    let p = textures.get(id);
+    if (!p) {
+      p = new THREE.TextureLoader().loadAsync(url).then((t) => {
+        t.colorSpace = THREE.SRGBColorSpace;
+        if (!crop) return t;
+        // Only the cropped part, on a canvas of its own (the icon's shader
+        // reads its picture whole).
+        const img = t.image as HTMLImageElement;
+        const [x, y, w, h] = crop;
+        const sw = img.width * w, sh = img.height * h, size = Math.round(Math.min(512, Math.max(sw, sh)));
+        const c = document.createElement("canvas");
+        c.width = c.height = size;
+        c.getContext("2d")!.drawImage(img, img.width * x, img.height * y, sw, sh, 0, 0, size, size);
+        t.dispose();
+        const out = new THREE.CanvasTexture(c);
+        out.colorSpace = THREE.SRGBColorSpace;
+        return out;
+      }, () => null);
+      textures.set(id, p);
+    }
+    return p;
+  };
+  const shown = new Map<string, string | null>();
+  const showPictures = (m: GamesModel) => {
+    const want: [string, string | null, Crop?][] = [[DISC, m.disc.picture ?? null, m.disc.crop]];
+    for (const it of m.disc.items ?? []) want.push([`${DISC}/${it.key}`, it.picture ?? null]);
+    for (const l of m.lists) {
+      want.push([l.key, l.picture ?? null, l.crop]);
+      for (const it of l.items) want.push([`${l.key}/${it.key}`, it.picture ?? null]);
+    }
+    for (const [key, url, crop] of want) {
+      if (shown.get(key) === url) continue;
+      shown.set(key, url);
+      if (!url) { x?.games().picture(key, null); continue; }
+      void loadPicture(url, crop).then((t) => { if (shown.get(key) === url) x?.games().picture(key, t); });
+    }
+  };
+  onCleanup(() => { for (const p of textures.values()) void p.then((t) => t?.dispose()); });
 
   return (
     <div class="dx-xdash">

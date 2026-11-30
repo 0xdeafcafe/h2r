@@ -1,6 +1,6 @@
 # The 3D dashboard
 
-Status: Partly built. The main menu and the Games screen behind it are built; sign-in, Settings and the sound are not.
+Status: Partly built. The main menu, the Games screen behind it and the site's sounds are built; sign-in and Settings are not.
 Code: `web/src/xdash/scene.ts` (`createXdash`). Tests: `web/test/xdash.test.ts`. Dev page: `web/xdash.html`.
 Switch: none.
 
@@ -19,9 +19,12 @@ was set by eye to match a capture says so where it is set.
 each frame straight to a canvas of its own, and the room's TV draws them
 into its own target. The camera is the main menu's viewpoint (position,
 axis-angle orientation, a vertical field of view of 1.3 radians) with a
-projection whose aspect is fixed at 1.5 whatever the canvas's shape
-(`ASPECT_WIDE`, 1.875, on a canvas from 1.6 wide per unit high), near
-0.1 and far 1000, as the original's is. Its drift turns it at most 1° in
+projection whose aspect is the original's fixed 1.5 on a canvas from 4:3
+to 1.6 wide per unit high (`ASPECT_WIDE`, 1.875, from 1.6), near 0.1 and
+far 1000. A canvas taller than 4:3 keeps the 4:3 view across, stretched as
+the original's picture is, and sees more above and below (`lens`: aspect
+`1.125 · shape`, and `tan(fov / 2)` times `tall = (4/3) / shape`); the
+site's canvas fills the window at any shape. Its drift turns it at most 1° in
 yaw, `sin(t/4 · π/2)`, and in pitch, `sin(t/4 · π)`.
 
 The site's page (`src/dash/XdashMenu.tsx`) and the room's TV
@@ -170,8 +173,11 @@ at one unit to the cap height.
 `level.ts`. Every screen is a level at its own place in one world, with its
 own viewpoint and shell, as the retail engine's CLevel has them.
 
-Going to a level flies the camera to its viewpoint over a second, straight and at a
-constant rate, and takes the new field of view at once. Over the same
+Going to a level flies the camera to its viewpoint over a second, straight,
+and takes the new field of view at once. The retail flies at a constant
+rate; this one eases out, `1 − (1 − t)³` (`settle`): a level's shell is a
+few units across at the end of a flight hundreds long, so at a constant
+rate it grows from a dot to the whole picture in the last few frames. Over the same
 second the old level fades out and the new one in, each by
 `(end − now) / 0.75` clamped to 0..1, through a `levelAlpha` uniform that
 `fadeWithLevel` puts into every material of the level. Input waits for the
@@ -207,8 +213,12 @@ three rows of four icons 0.227 apart.
 The list runs down from the scroll:
 0.0092 under the header, 0.2455 after the first row, 0.24499 after each
 later one and 0.09 between titles. It stops below −1.25, and rows above 0.75
-aren't drawn. Unselected titles draw at half strength, easing as the
-selection moves.
+aren't drawn; a view taller than the retail one (`tall`) stretches both
+limits about their middle, so the rows reach the window's edges.
+Unselected titles draw at half strength, easing as the selection moves.
+A title's pod draws after its first row, which reaches under it: the disc
+row's panel (`firstMURow`) is widened to the left, by eye, to cover the lit
+bar's leg as the retail capture's panel does.
 
 `GridSelection` is the grid's selection: `selectTitle` scrolls the new title
 to the top over a quarter second and lands on the remembered column (in the
@@ -221,10 +231,12 @@ The model (`GamesModel`) fills it:
 | Retail | Games screen |
 |---|---|
 | The disk's name, and TOTAL and FREE | The game's name, and its hours played |
-| The device row | The game's disc (A sets it up or changes it) |
-| A title | A list: Game variants, Map variants, Cloud saves, Theater films, Recent matches |
-| A saved game | One of the list's things |
+| The device row | The game's disc, its pod the box art's "2", one badge: open an ISO, or play |
+| A title | Signed out: Halo 2 stats, one badge for h2 Uplink. Signed in: Halo 2, with the Uplink badge, the cloud saves and the recent matches |
+| A saved game | One of the title's things, its icon its kind's glyph (or a save's own picture) |
 | The meta panel | The selection's name and lines |
+
+The site's model is `web/src/dash/gamesModel.ts` (`gamesModelFrom`).
 
 The selected title's bar is MemoryHeaderHilite while the title itself is
 selected and MemoryHeader once one of its things is, and the meta panel's
@@ -233,8 +245,11 @@ thing selected, the list's name, then the thing's name and its lines.
 
 `act(input)` answers `pick` with the list's key (`disc` for the top row) and
 the item's, for the caller to act on. `picture(key, texture)` sets the disc's,
-a list's or a thing's picture (`list/item`); until one arrives, its badge
-word stands in.
+a list's or a thing's picture (`list/item`), cropped to `crop` where the
+model gives one; without one, its badge word and its kind's glyph
+(`GLYPHS`: disc, stats, save, match, variant, map, film) stand in, on a lit
+glass. A list with nothing in it shows one `emptySlot`, "None yet", that A
+does nothing on.
 
 The files materials (`filesMaterials.ts`) add to the table above:
 
@@ -244,7 +259,7 @@ The files materials (`filesMaterials.ts`) add to the table above:
 | MetaFlatSurfaces, SavedGameEgg, GameMenuEgg | falloff | 243,255,107,192 / 20,192,0,0 |
 | MemoryHeader | falloff | 60,198,67,122 / 7,104,0,37 |
 | Black80 | solid | 0,0,0,204 |
-| PanelBacking_01 | backing | 4,20,0,255 |
+| PanelBacking_01 | backing | 4,20,0,255, mask factor 3.5, at most 0.88 |
 | DarkenBacking | backing | 4,50,0,255, mask factor 10, at most 0.8 |
 | MemoryHeaderHilite | falloff | 199,232,0,240 / 97,114,0,130 |
 | TitleIcon, SavedGameIcon | icon | the picture, mask factor 3, at most 1 |
@@ -252,7 +267,8 @@ The files materials (`filesMaterials.ts`) add to the table above:
 A backing's or icon's mask is `clamp((1 − d) · factor, 0, most)`, with `d`
 the distance from its middle on −1..1. PanelBacking_01's mask is a texture
 of the retail's that this project doesn't have: its factor and most are set
-by eye. So is `DATA_CAP`, the data face's cap height on this screen.
+by eye, dark enough to hide the rows that scroll up behind the header and
+clearing over the outer quarter so it has no hard edge. So is `DATA_CAP`, the data face's cap height on this screen.
 
 ### The frame
 
@@ -295,6 +311,15 @@ The dev page `web/xdash.html` (not built) takes:
 - `?art=<url>` to hold a picture in the orb;
 - the arrow keys to move, Enter or A to press.
 
+### Sound
+
+`web/src/dash/dashSound.ts`, the site's only: a falling blip for a move, two
+notes a fifth apart for A, a falling note for B, and a band of noise that
+sweeps up and back with a low swell while the camera flies between screens
+(`DASH_SOUND`). All made with Web Audio; no retail sound ships. The room's
+mute (`h2r-room-sound`) mutes them, and they start with the visitor's first
+key, click or touch. The room's TV has its own (`crtAudio.ts`).
+
 ## Rules and limits
 
 - No original file ships: not a mesh, texture, font or sound. Numbers only.
@@ -303,11 +328,13 @@ The dev page `web/xdash.html` (not built) takes:
   - the wall's tile counts;
   - the harness sphere's alpha;
   - the type's cap heights and baseline drop;
-  - on the Games screen, PanelBacking_01's mask and the data face's cap
-    height.
+  - on the Games screen, PanelBacking_01's mask, the data face's cap
+    height and the disc row panel's width.
+- The camera's flight eases out where the retail's keeps a constant rate.
 - The Games screen's game picker (the retail device picker, for more than
-  one game), its per-list screens, sign-in, Settings, the sounds and the
-  Theseus-only cell orb are not built.
+  one game), its per-list screens, sign-in, Settings and the Theseus-only
+  cell orb are not built. Game variants, map variants and theater films
+  have no source yet.
 
 ## Evidence
 
