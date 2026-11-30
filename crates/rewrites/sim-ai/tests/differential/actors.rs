@@ -25,6 +25,15 @@ fn active_actor(f: &mut Fixture) {
     a.set_other(u32::MAX);
     a.set_character(u32::MAX);
     a.set_clump(u32::MAX);
+    // No behaviour layers (`+0x190` below zero): a default actor has one, whose hooks the harness has no
+    // behaviour table for.
+    a.set_stack_top(-1);
+}
+
+/// An active actor and the unit object in slot 0 (`OBJECT0`) that `1e31b0` hands its idle packet.
+fn idle_unit(f: &mut Fixture) {
+    active_actor(f);
+    seed::object(f, 0, 0);
 }
 
 /// An active actor that holds no prop references.
@@ -249,7 +258,7 @@ pub fn cases() -> Vec<Case> {
         sim_ai::case!(0x1e22d0, "reset an actor's tables", seed: active_actor, args: Args::none().with_reg(Reg::Ebx, 0).with_stack(0, 0), compare: [Actors]),
         sim_ai::case!(0x1e2a90, "weapon upkeep, no unit", seed: active_actor, args: Args::none().with_stack(0, 0), compare: [Actors, Clumps, Rng, Objects]),
         sim_ai::case!(0x1e2f50, "pick actors and update", seed: active_actor, args: Args::none(), compare: [Actors, Globals, Rng, Objects, Swarms, Clumps]),
-        sim_ai::case!(0x1e31b0, "idle packet for a unit", seed: active_actor, args: Args::none().with_reg(Reg::Edi, 0), compare: [Objects]),
+        sim_ai::case!(0x1e31b0, "idle packet for a unit", seed: idle_unit, args: Args::none().with_reg(Reg::Edi, OBJECT0), compare: [Objects]),
         sim_ai::case!(0x1e3240, "teardown", seed: active_actor, args: Args::none(), compare: [Actors, Objects, Swarms]),
         sim_ai::case!(0x1e34e0, "full update of an updating actor", seed: active_actor, args: actor_in_eax(), compare: [Actors, Globals, Rng, Objects]),
         sim_ai::case!(0x1e35f0, "prelude of an actor", seed: active_actor, args: actor_in_eax(), compare: [Ret, Actors, Globals, Objects]),
@@ -278,7 +287,7 @@ pub fn cases() -> Vec<Case> {
         sim_ai::case!(0x1e36d0, "count the timers", seed: active_actor, args: actor_in_eax(), compare: [Actors]),
         sim_ai::case!(0x1e3790, "notice counters", seed: active_actor, args: actor_in_eax(), compare: [Actors, Globals]),
         sim_ai::case!(0x1e3860, "reset the control block", seed: active_actor, args: actor_in_eax(), compare: [Actors]),
-        sim_ai::case!(0x1e4390, "unit control, no unit", seed: active_actor, args: actor_in_eax(), compare: [Actors, Objects]),
+        sim_ai::case!(0x1e4390, "unit control, a unit on foot", seed: foot::<0>, args: actor_in_eax(), compare: [Actors, Objects]),
         sim_ai::case!(0x1e4b50, "stance block", seed: active_actor, args: Args::none().with_reg(Reg::Ebx, 0), compare: [Ret]),
         sim_ai::case!(0x1e5280, "character weapon block", seed: active_actor, args: Args::none().with_reg(Reg::Ecx, 0).with_stack(0, 0), compare: [Ret]),
         sim_ai::case!(0x1e53e0, "character block 3c", seed: active_actor, args: Args::none().with_reg(Reg::Ecx, 0).with_stack(0, 0), compare: [Ret]),
