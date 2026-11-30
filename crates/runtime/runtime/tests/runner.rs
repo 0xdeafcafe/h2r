@@ -1031,3 +1031,33 @@ fn lean_and_diag_runners_refuse_a_broken_cpu_header() {
         assert_eq!(cpu.eax, image.cpu.eax, "diag={diag}: no handler ran");
     }
 }
+
+/// profile.entries: the runner counts each entry to a watched address (the
+/// run's first transfer and a CALL), and an unwatched run counts nothing.
+#[test]
+fn watched_entries_are_counted_by_the_runner_and_clear_with_the_watch() {
+    let image = load_xbe(&synthetic_xbe()).unwrap();
+    image.runtime.edit_dispatch(|d| {
+        register(d, ENTRY, entry_to_thunk);
+        register(d, WRAPPER, entry_to_thunk);
+    });
+    let run = || {
+        let mut ctx = image.context();
+        let mut cpu = image.cpu;
+        Runner::default().run(&mut cpu, &mut ctx, ENTRY)
+    };
+    run();
+    assert_eq!(image.runtime.entry_counts(&[ENTRY, WRAPPER], false), [(ENTRY, 0), (WRAPPER, 0)]);
+    image.runtime.watch_entries(&[ENTRY, WRAPPER, 0x7777]);
+    run();
+    run();
+    assert_eq!(
+        image.runtime.entry_counts(&[ENTRY, WRAPPER, 0x7777, 0x8888], true),
+        [(ENTRY, 2), (WRAPPER, 2), (0x7777, 0), (0x8888, 0)]
+    );
+    assert_eq!(image.runtime.entry_counts(&[ENTRY], false), [(ENTRY, 0)], "reset zeroed it");
+    image.runtime.clear_watched_entries();
+    run();
+    assert!(image.runtime.watched_entries().is_empty());
+    assert_eq!(image.runtime.entry_counts(&[ENTRY], false), [(ENTRY, 0)]);
+}

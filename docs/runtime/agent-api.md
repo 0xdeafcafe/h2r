@@ -61,7 +61,7 @@ connection to hold `session.claim`.
 | `pogo.state` | read | [`pogo`](agent-api-world.md#pogo-superbounces-pogo-stick) |
 | `pogo.test` | act | [`pogo`](agent-api-world.md#pogo-superbounces-pogo-stick) |
 | `profile.counters`, `profile.capture`, `profile.fallbacks`, `profile.memory`, `profile.faults` | read | [`profile`](agent-api-render.md#profile-where-a-frame-goes) |
-| `profile.sample.start`, `profile.sample.stop` | act | [`profile`](agent-api-render.md#profile-where-a-frame-goes) |
+| `profile.entries`, `profile.sample.start`, `profile.sample.stop` | act | [`profile`](agent-api-render.md#profile-where-a-frame-goes) |
 | `profile.sample.status` | read | [`profile`](agent-api-render.md#profile-where-a-frame-goes) |
 | `render.frame`, `render.stats` | read | [`render`](agent-api-render.md#render-the-frame-and-the-pipeline) |
 | `render.marks` | read | [`render.marks`](agent-api-render.md#rendermarks) |

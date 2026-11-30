@@ -243,6 +243,7 @@ impl Live {
     fn overridden_in(&self, d: &Dispatch) -> Vec<u32> {
         let mut v: Vec<u32> = d
             .enabled_overrides()
+            .chain(d.watched_entries())
             .filter_map(|a| self.rows.index_of(a))
             .collect();
         v.sort_unstable();
@@ -1097,5 +1098,22 @@ mod tests {
         d.register_override(0x1001, "elsewhere", |_, _, _| Ok(TransferAbi::stop(3)));
         live.sync_overrides(&d);
         assert_eq!(live.get(1), a as *const () as usize);
+    }
+
+    #[test]
+    fn a_watched_entry_takes_the_thunk_until_the_watch_is_cleared() {
+        let thunk = h2rt_thunk as GuestFn as usize;
+        let live = table();
+        let mut d = Dispatch::default();
+        live.check_code(1, vec![true, true, true], &d);
+        d.watch_entries([0x2000, 0x9999]);
+        live.sync_overrides(&d);
+        assert_eq!((live.get(1), live.get(3)), (a as *const () as usize, thunk));
+        // A re-check keeps it on the thunk.
+        live.check_code(2, vec![true, true, true], &d);
+        assert_eq!(live.get(3), thunk);
+        d.clear_watched_entries();
+        live.sync_overrides(&d);
+        assert_eq!(live.get(3), b as *const () as usize);
     }
 }

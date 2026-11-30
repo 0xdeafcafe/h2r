@@ -361,6 +361,14 @@ pub(crate) fn step<const SCOPED: bool, const DIAG: bool, const THUNK: bool>(
         crate::guest_watch::hit(cpu, ctx);
     }
     ctx.frames.enter(function);
+    // The agent's profile.entries (entry_count.rs): one relaxed load
+    // unwatched.
+    if ctx.runtime().entry_counts.armed()
+        && transfer.route == abi::ENTRY
+        && matches!(transfer.kind, abi::CALL | abi::JUMP)
+    {
+        ctx.runtime().entry_counts.note(transfer.target_pc);
+    }
     if DIAG && diag.stats {
         let c = if generated {
             let routed =
