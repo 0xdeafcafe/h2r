@@ -271,7 +271,14 @@ integer flags in `sim_objects::x86::Fl`; the normaliser `2b400` and the clamp
 `a75d0` are `vehicle_physics::leaves`; the root velocity `ba1d0`, `d1210`,
 `30bf0` and the solver stay callouts; checked by `sim_vehicle::type_tests`).
 `f4800` is a typed kernel too (`sim_objects::vehicle_physics::f4800`, over its
-guest callees; `sim_vehicle::type_tests`). `f1cd0`, `f1f80` and `2056e0` stay
+guest callees; `sim_vehicle::type_tests`). Its first sixteen blocks (the attach
+counter and timer, the heading and tilt, the unit scale, the root velocity, the
+drive vector, the attach ratio and the two `f1380` differences, the zero-reach
+push, the cell flips, the attach ramp, the speed blend; `0xf4800` to `0xf51ad`) are
+named values on `sim_objects::sse::Sse` and `Fpu` like `f2360`, with `Xmm` only
+across the calls that leave `xmm3..xmm7` live. From `0xf51ad` (the lean forces
+and the contact solver's push) the body is still one arm per basic block over the
+registers. `f1cd0`, `f1f80` and `2056e0` stay
 callouts, so the Halo 1 drive model's hooks on them run as before.
 
 **Not ported.** The rest of the tree stays guest: the type physics

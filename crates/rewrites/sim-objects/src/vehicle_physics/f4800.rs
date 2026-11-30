@@ -1,12 +1,16 @@
 //! The vehicle physics type `f4800` (the jump table's `f00c5`), as a typed
 //! kernel (docs/engine/object-update-bodies-units.md, "The type
-//! physics"), transcribed from `h2 disasm` instruction by instruction in
-//! the manner of [`super::f3010`]: each basic block is one arm of a
-//! `match` on the retail address, the branches test the flags
+//! physics"), transcribed from `h2 disasm`. The first sixteen blocks
+//! (`0xf4800` to `0xf51ad`) are named values, each op on the game's SSE
+//! ([`Sse`]) in retail's operand order and the x87 sequences on [`Fpu`], as
+//! [`super::f2360`]; [`Xmm`] holds `xmm3..xmm7` only across the calls that
+//! leave them live. The rest, from `0xf51ad`, is still the register
+//! transcription in the manner of [`super::f3010`]: each basic block one arm
+//! of a `match` on the retail address, the branches testing the flags
 //! ([`crate::x86::Fl`]) the instruction before them left, the registers
-//! `xmm0..xmm7` are [`Xmm`]'s and the x87 stack is [`Fpu`]'s. The frame is
-//! retail's: a pushed word, an outgoing argument and a vector a callee
-//! is handed are where retail put them.
+//! `xmm0..xmm7` [`Xmm`]'s. The frame is retail's: a pushed word, an
+//! outgoing argument and a vector a callee is handed are where retail put
+//! them (`l(o)` is retail's `[esp - o]`).
 //!
 //! `f4800 (stack: object, buffer)`; `ret 8`, no answer. Every guest callee
 //! is one [`Callout`] with the registers and stack arguments retail sets:
