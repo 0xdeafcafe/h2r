@@ -1,0 +1,542 @@
+#!/usr/bin/env python3
+"""HaloScript builtin generator (docs/engine/hs_vm.md, "The generator").
+
+Reads the retail evaluator of each builtin gap, classifies its shape from the
+disassembly and emits the Rust for the shapes that are mechanical:
+
+  sim-script  natives/generated.rs   Spec, body and `GeneratedHost` trait method
+  engine      hs_runtime/host/generated.rs   the `GuestHost` impl
+  sim-bridge  hs_differential/builtins/generated_cases.rs   the argument sets
+
+An evaluator is `unpack + one call`: it unpacks its arguments (`0x209d50`),
+loads them from the unpacked cells, calls one leaf and answers (`0x209ae0`).
+The shapes:
+
+  rust-leaf   the leaf has a hand-written port (`fn leaf_<addr>` in
+              engine/src/hs_runtime/host/leaves.rs): emitted and run.
+  guest-leaf  the leaf has no port yet: listed by callee, nothing emitted.
+  store       unpack + stores to a global or a field: reported (not emitted).
+  other       a branch, an unknown instruction, several calls: reported.
+
+Usage:
+  scripts/hs-gen.py                 report the shapes of the census's gaps
+  scripts/hs-gen.py --emit          write the three generated files
+  scripts/hs-gen.py --eval 0x2a2280=cinematic_lighting_set_primary_light ...
+                                    add evaluators the census does not reach
+  scripts/hs-gen.py --drop 0x2a2280 leave an evaluator out (one whose cases
+                                    did not match its lifted evaluator)
+
+Needs `h2` on PATH, `$H2_XBE` (the disc's default.xbe) and, for the gap list,
+the disc (`python3 scripts/crash-census.py` reads the same).
+"""
+
+import argparse
+import importlib.util
+import os
+import re
+import struct
+import subprocess
+import sys
+from collections import defaultdict
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+RW = os.path.join(REPO, "crates", "rewrites")
+OUT_NATIVES = os.path.join(RW, "sim-script/src/natives/generated.rs")
+OUT_HOST = os.path.join(RW, "engine/src/hs_runtime/host/generated.rs")
+OUT_CASES = os.path.join(RW, "sim-bridge/src/sim_native/hs_differential/builtins/generated_cases.rs")
+LEAVES = os.path.join(RW, "engine/src/hs_runtime/host/leaves.rs")
+DROPPED = os.path.join(REPO, "scripts/hs-gen-dropped.txt")
+
+FUNCTION_TABLE = 0x4744E0
+TYPE_NAMES = 0x46FF00
+UNPACK = 0x209D50
+ANSWER = 0x209AE0
+
+
+# ------------------------------------------------------------------ the image
+
+class Xbe:
+    def __init__(self, path):
+        self.path = path
+        self.data = open(path, "rb").read()
+        x = self.data
+        base, = struct.unpack_from("<I", x, 0x104)
+        n, = struct.unpack_from("<I", x, 0x11C)
+        sh, = struct.unpack_from("<I", x, 0x120)
+        self.secs = [struct.unpack_from("<5I", x, sh - base + i * 56)[1:] for i in range(n)]
+
+    def read(self, va, n):
+        for sva, vs, ra, _rs in self.secs:
+            if sva <= va < sva + vs:
+                return self.data[ra + va - sva: ra + va - sva + n]
+        raise KeyError(hex(va))
+
+    def u32(self, va):
+        return struct.unpack("<I", self.read(va, 4))[0]
+
+    def cstr(self, va):
+        b = self.read(va, 64)
+        return b.split(b"\0")[0].decode()
+
+    def catalog(self):
+        """index -> (return type name, [parameter type names], evaluator)."""
+        types = [self.cstr(self.u32(TYPE_NAMES + 4 * i)) for i in range(62)]
+        out = {}
+        for i in range(911):
+            d = self.u32(FUNCTION_TABLE + 4 * i)
+            h = self.read(d, 14)
+            ret, = struct.unpack_from("<H", h, 0)
+            ev, = struct.unpack_from("<I", h, 4)
+            count, = struct.unpack_from("<H", h, 12)
+            ps = struct.unpack("<%dH" % count, self.read(d + 14, 2 * count)) if count else ()
+            out[i] = (types[ret], [types[p] for p in ps], ev)
+        return out
+
+
+def xbe_path():
+    p = os.environ.get("H2_XBE")
+    if p:
+        return p
+    d = os.environ.get("H2_DISC")
+    if d:
+        cand = os.path.join(os.path.dirname(os.path.realpath(d)), "default.xbe")
+        if os.path.exists(cand):
+            return cand
+    cand = os.path.join(REPO, "disc/default.xbe")
+    return cand if os.path.exists(cand) else None
+
+
+def disasm(xbe, addr, n=60):
+    r = subprocess.run(["h2", "disasm", xbe, hex(addr), str(n)], capture_output=True, text=True)
+    out = []
+    for line in r.stdout.splitlines():
+        m = re.match(r"0x([0-9a-f]+)\s+([0-9a-f]+)\s+(.*)$", line)
+        if m:
+            out.append((int(m.group(1), 16), m.group(3).strip()))
+    return out
+
+
+# --------------------------------------------------------------- the analysis
+
+def num(s):
+    s = s.strip()
+    if s.lower().endswith("h"):
+        return int(s[:-1], 16)
+    return int(s, 16) if s.lower().startswith("0x") else int(s)
+
+
+REGS32 = ("eax", "ecx", "edx", "ebx", "esi", "edi")
+SUB = {"al": "eax", "cl": "ecx", "dl": "edx", "ax": "eax", "cx": "ecx", "dx": "edx"}
+MEM = re.compile(r"^(?:(byte|word|dword) ptr )?\[(?:(\w+))?(?:\+(\w+h?))?(?:([+-])([0-9a-f]+h))?\]$", re.I)
+
+
+def parse_mem(s):
+    """`[reg+off]` or `[abs]` -> (width|None, base reg|None, offset)."""
+    m = re.match(r"^(?:(byte|word|dword) ptr )?\[(.*)\]$", s.strip())
+    if not m:
+        return None
+    w = {"byte": 1, "word": 2, "dword": 4, None: None}[m.group(1)]
+    body = m.group(2)
+    if "*" in body:
+        return None
+    base, off = None, 0
+    for tok in re.findall(r"[+-]?[0-9a-zA-Z]+", body):
+        sign = -1 if tok.startswith("-") else 1
+        t = tok.lstrip("+-")
+        if t in REGS32 or t == "esp":
+            base = t
+        else:
+            off += sign * num(t)
+    return w, base, off
+
+
+def analyse(lines):
+    """Walk an evaluator linearly: the unpack, the loads, the calls, the answer.
+    Returns a dict, or {"shape": "other", "why": ...}."""
+    regs = {r: ("init",) for r in REGS32}
+    stack = []
+    slots = {}
+    unpacked = False
+    calls = []
+    stores = []
+    answer = None
+    dirty = set()
+    prev = ""
+    for addr, text in lines:
+        mn, _, rest = text.partition(" ")
+        ops = [o.strip() for o in re.split(r",(?![^\[]*\])", rest)] if rest else []
+
+        def other(why):
+            return {"shape": "other", "why": f"{addr:#x} {text}: {why}"}
+
+        if mn in ("int3",):
+            break
+        if mn == "ret":
+            break
+        if mn == "push":
+            dirty.clear()
+            v = ops[0]
+            if v in REGS32:
+                stack.append(("slot",) if regs[v] == ("init",) else regs[v])
+            elif re.match(r"^[0-9a-f]+h?$", v, re.I):
+                stack.append(("const", num(v)))
+            else:
+                return other("push operand")
+            prev = mn
+            continue
+        if mn == "pop":
+            if stack:
+                stack.pop()
+            regs[ops[0]] = ("unk",)
+            continue
+        if mn == "call":
+            target = num(ops[0])
+            if target == UNPACK:
+                unpacked = True
+                del stack[-4:]
+                regs["eax"] = ("p",)
+            elif target == ANSWER:
+                answer = regs["eax"]
+            else:
+                args = [v for v in stack if v != ("slot",)]
+                inputs = {r: regs[r] for r in ("ecx", "edx", "eax") if r in dirty and regs[r][0] in ("arg", "const")}
+                calls.append({"to": target, "stack": args, "regs": inputs})
+                regs["eax"] = ("res",)
+                regs["ecx"] = regs["edx"] = ("unk",)
+                stack = [v for v in stack if v == ("slot",)]
+            continue
+        if mn in ("test", "cmp"):
+            prev = text
+            continue
+        if mn in ("je", "jne", "jz", "jnz"):
+            if prev.startswith("test eax,eax") or prev.startswith("test eax, eax"):
+                continue
+            return other("branch")
+        if mn in ("movsx", "movzx", "mov"):
+            if len(ops) != 2:
+                return other("operands")
+            d, s = ops
+            dreg = SUB.get(d, d)
+            dw = {"al": 1, "cl": 1, "dl": 1, "ax": 2, "cx": 2, "dx": 2}.get(d)
+            if d in REGS32 or d in SUB:
+                dirty.add(dreg)
+                mem = parse_mem(s) if "[" in s else None
+                if "[" in s and mem is None:
+                    regs[dreg] = ("unk",)  # the descriptor lookup `[eax*4+table]`
+                elif mem is not None:
+                    w, base, off = mem
+                    if base == "esp":
+                        # a stack slot: the prologue's (unk) or a spilled answer
+                        key = (len(stack), s.split("[", 1)[1])
+                        regs[dreg] = slots.get(key, ("unk",))
+                    elif base is not None and regs[base] == ("p",):
+                        width = w or dw or 4
+                        regs[dreg] = ("arg", off, width, mn == "movsx")
+                    elif base is None:
+                        regs[dreg] = ("global", off, w or dw or 4)
+                    else:
+                        regs[dreg] = ("field", regs[base], off, w or dw or 4)
+                elif s in REGS32 or s in SUB:
+                    regs[dreg] = regs[SUB.get(s, s)]
+                elif re.match(r"^-?[0-9a-f]+h?$", s, re.I):
+                    regs[dreg] = ("const", num(s) if not s.startswith("-") else -num(s[1:]))
+                else:
+                    return other("mov source")
+                continue
+            # a store
+            mem = parse_mem(d)
+            if mem is None:
+                return other("store target")
+            w, base, off = mem
+            src = regs[SUB.get(s, s)] if (s in REGS32 or s in SUB) else ("const", num(s))
+            if base == "esp":
+                slots[(len(stack), d.split("[", 1)[1])] = src if src[0] != "init" else ("unk",)
+                if s in ("al", "ax", "cl"):
+                    slots[(len(stack), d.split("[", 1)[1])] = src
+                continue
+            stores.append({"base": (regs[base] if base else None), "off": off, "w": w, "src": src})
+            continue
+        if mn == "xor" and len(ops) == 2 and ops[0] == ops[1]:
+            regs[SUB.get(ops[0], ops[0])] = ("const", 0)
+            dirty.add(SUB.get(ops[0], ops[0]))
+            continue
+        if mn == "lea":
+            regs[ops[0]] = ("unk",)
+            continue
+        if mn == "or" and len(ops) == 2 and ops[1].lower() == "0ffffffffh":
+            regs[ops[0]] = ("const", 0xFFFFFFFF)
+            continue
+        return other(f"mnemonic {mn}")
+    nleaf = len(calls)
+    if nleaf == 1 and not stores:
+        shape = "leaf"
+    elif nleaf == 0 and stores:
+        shape = "store"
+    else:
+        return {"shape": "other", "why": f"{nleaf} calls, {len(stores)} stores"}
+    return {"shape": shape, "calls": calls, "stores": stores, "answer": answer, "unpacked": unpacked}
+
+
+# -------------------------------------------------------------------- the rust
+
+RUST_OF_WIDTH = {1: "u8", 2: "u16", 4: "u32"}
+
+
+def snake(s):
+    return re.sub(r"\W", "_", s)
+
+
+def leaf_fn(addr):
+    return f"leaf_{addr:08x}"
+
+
+def ported_leaves():
+    if not os.path.exists(LEAVES):
+        return set()
+    return {int(m, 16) for m in re.findall(r"fn leaf_([0-9a-f]{8})\b", open(LEAVES).read())}
+
+
+def leaf_signature(a):
+    """The leaf's inputs in call order: stack arguments from the last push (the
+    first parameter of a stdcall) then the register inputs. Returns a list of
+    ("arg", off, width, signed) | ("const", v)."""
+    call = a["calls"][0]
+    ins = list(reversed(call["stack"]))
+    for r in ("ecx", "edx", "eax"):
+        if r in call["regs"]:
+            ins.append(call["regs"][r])
+    return ins
+
+
+def rust_param(i, v):
+    if v[0] == "const":
+        return None
+    return RUST_OF_WIDTH[v[2]]
+
+
+# ------------------------------------------------------------------ the cases
+
+# Argument values by hs type; every list holds the edge values the branches
+# of a body can tell apart.
+REALS = ["0x00000000", "0x7fc00000", "0x7f800000", "0x3f800000", "0xbf800000", "0x3f000000", "0x40490fdb", "0xc0490fdb", "0x7f7fffff", "0x00000001", "0x42c80000", "0x3fc90fdb"]
+SHORTS = [0, 1, 0xFFFF, 0x7FFF, 0x8000, 30, 2]
+LONGS = [0, 1, 0xFFFFFFFF, 0x7FFFFFFF, 0x80000000, 30, 2]
+BOOLS = [0, 1, 2, 0x102]
+
+
+def values(ty):
+    if ty == "real":
+        return REALS
+    if ty in ("short", "ai_line", "enum"):
+        return SHORTS
+    if ty == "long":
+        return LONGS
+    if ty == "boolean":
+        return BOOLS
+    if ty == "object_list" or ty == "list":
+        return ["w.lists[0]", "w.lists[1]", "u32::MAX", "w.lists[0] ^ 0x0001_0000"]
+    if ty in ("object", "unit", "vehicle", "weapon", "device", "scenery", "effect_scenery"):
+        return ["w.objects[0]", "w.objects[1]", "w.objects[2]", "u32::MAX", "w.objects[0] ^ 0x0001_0000", "0x8000_0040"]
+    if ty in ("ai", "ai_actor", "ai_squad", "ai_group"):
+        return ["w.ai[0]", "w.ai[1]", "w.ai[2]", "w.ai[3]", "w.ai[4]", "w.ai[5]"]
+    if ty in ("trigger_volume", "cutscene_flag", "cutscene_camera_point", "cutscene_title", "cutscene_recording"):
+        return [0, 1, 2, 3, 0xFFFF, 0xFFFFFFFF]
+    return LONGS
+
+
+def case_rows(ptypes):
+    vs = [values(t) for t in ptypes]
+    if not vs:
+        return [[]]
+    rows = [[v[0] for v in vs]]
+    for i in range(max(len(v) for v in vs) + 3):
+        rows.append([v[(i + j) % len(v)] for j, v in enumerate(vs)])
+    # each parameter alone off its first value
+    for j, v in enumerate(vs):
+        for x in v[1:]:
+            r = [u[0] for u in vs]
+            r[j] = x
+            rows.append(r)
+    seen, out = set(), []
+    for r in rows:
+        k = tuple(map(str, r))
+        if k not in seen:
+            seen.add(k)
+            out.append(r)
+    return out
+
+
+def lit(v):
+    return str(v) if isinstance(v, str) else (f"{v:#x}" if v > 9 else str(v))
+
+
+# ------------------------------------------------------------------ the driver
+
+def load_census():
+    spec = importlib.util.spec_from_file_location("census", os.path.join(REPO, "scripts/crash-census.py"))
+    c = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(c)
+    gaps, reach = c.hs_gaps(c.native_specs(), c.hooked(), True)
+    return c, gaps, reach
+
+
+def names_by_evaluator(c):
+    """evaluator -> sorted builtin names, from every disc map's reached list."""
+    out = defaultdict(set)
+    for name, _ in c.disc_maps():
+        calls, rc = c.map_builtins(name)
+        if rc == 0:
+            for _idx, bname, _args, ev in calls:
+                out[ev].add(bname)
+    return out
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--emit", action="store_true")
+    ap.add_argument("--eval", nargs="*", default=[], help="0xADDR=name evaluators beyond the census's")
+    ap.add_argument("--drop", nargs="*", default=[])
+    args = ap.parse_args()
+
+    xbe_file = xbe_path()
+    if not xbe_file:
+        sys.exit("set $H2_XBE to the disc's default.xbe")
+    xbe = Xbe(xbe_file)
+    cat = xbe.catalog()
+    by_ev = defaultdict(list)
+    for i, (ret, ps, ev) in cat.items():
+        by_ev[ev].append(i)
+
+    c, gaps, _ = load_census()
+    names = names_by_evaluator(c)
+    wanted = {ev: sorted(g["names"].values()) for ev, g in gaps.items()}
+    for e in args.eval:
+        a, _, n = e.partition("=")
+        wanted[num(a)] = [n] if n else names.get(num(a), [])
+    dropped = {num(x) for x in args.drop}
+    if os.path.exists(DROPPED):
+        for line in open(DROPPED):
+            line = line.split("#")[0].strip()
+            if line:
+                dropped.add(num(line))
+
+    ported = ported_leaves()
+    rows = []
+    for ev in sorted(wanted):
+        idx = by_ev.get(ev, [])
+        if not idx:
+            continue
+        ret, ps, _ = cat[idx[0]]
+        a = analyse(disasm(xbe_file, ev))
+        a.update(ev=ev, names=wanted[ev] or sorted(names.get(ev, [])), ret=ret, ps=ps)
+        rows.append(a)
+
+    emit = []
+    pending = defaultdict(list)
+    print(f"{len(rows)} evaluators\n")
+    for a in rows:
+        label = f"{a['ev']:#x} {'/'.join(a['names'][:2])}({', '.join(a['ps'])}) -> {a['ret']}"
+        if a["shape"] == "leaf" and a["ret"] != "void" and a["answer"] != ("res",):
+            a.update(shape="other", why="the answer is not the leaf's")
+        if a["shape"] == "leaf":
+            leaf = a["calls"][0]["to"]
+            if leaf in ported and a["ev"] not in dropped:
+                emit.append(a)
+                print(f"emit        {label}  leaf {leaf:#x}")
+            else:
+                pending[leaf].append(label)
+                print(f"guest-leaf  {label}  leaf {leaf:#x}" + ("  (dropped)" if a["ev"] in dropped else ""))
+        elif a["shape"] == "store":
+            print(f"store       {label}  {len(a['stores'])} stores")
+        else:
+            print(f"other       {label}  {a['why']}")
+    print()
+    for leaf, labels in sorted(pending.items()):
+        print(f"leaf {leaf:#x}: {len(labels)}: " + "; ".join(labels))
+    print(f"\nreach: {len(rows)} evaluators, {len(emit)} emitted, "
+          f"{sum(len(v) for v in pending.values())} on {len(pending)} unported guest leaves")
+    if args.emit:
+        write(emit)
+
+
+# ---------------------------------------------------------------- the emitter
+
+def header(kind):
+    return (f"// GENERATED by scripts/hs-gen.py ({kind}); do not edit. Each evaluator's shape is read\n"
+            "// from its disassembly (docs/engine/hs_vm.md, \"The generator\").\n")
+
+
+def ret_rust(ret):
+    return None if ret == "void" else "u32"
+
+
+def args_of(a):
+    """The leaf's inputs as (rust param type, expression over `args`)."""
+    out = []
+    for v in leaf_signature(a):
+        if v[0] == "const":
+            out.append((None, f"{v[1]:#x}"))
+            continue
+        _, off, w, signed = v
+        i = off // 4
+        t = RUST_OF_WIDTH[w]
+        e = f"args[{i}].0" if w == 4 else f"args[{i}].0 as {t}"
+        out.append((t, e))
+    return out
+
+
+def write(emit):
+    for f in (OUT_NATIVES, OUT_HOST, OUT_CASES):
+        os.makedirs(os.path.dirname(f), exist_ok=True)
+    nat = [header("sim_script::natives")]
+    nat.append("use super::{Body, Host, HostResult, Spec, VOID};\nuse hs::vm::Cell;\n\n")
+    methods, specs, bodies, host_impls, mocks = [], [], [], [], []
+    case_blocks = []
+    for a in emit:
+        leaf = a["calls"][0]["to"]
+        fn = f"leaf_{leaf:08x}"
+        name = a["names"][0]
+        ins = args_of(a)
+        params = ", ".join(f"a{i}: {t}" for i, (t, _) in enumerate(ins) if t)
+        callargs = ", ".join(e for t, e in ins if t)
+        rr = ret_rust(a["ret"])
+        res = "" if not rr else f" -> HostResult<{rr}>"
+        sig_ret = "HostResult<()>" if not rr else f"HostResult<{rr}>"
+        methods.append(f"    /// The guest leaf `{leaf:#010x}` of `{name}` (`{a['ev']:#010x}`).\n"
+                       f"    fn {fn}(&mut self{', ' if params else ''}{params}) -> {sig_ret};\n")
+        specs.append(f"    Spec::new({a['ev']:#010x}, \"{name}\", {snake(name)} as Body),\n")
+        if not rr:
+            tail = f"    h.{fn}({callargs})?;\n    Ok(VOID)\n"
+        else:
+            tail = f"    Ok(Cell(h.{fn}({callargs})?))\n"
+        bodies.append(f"/// `{a['ev']:#010x}` (`{name}`): the unpacked cells to the leaf `{leaf:#010x}`.\n"
+                      f"fn {snake(name)}(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {{\n{tail}}}\n\n")
+        pnames = [f"a{i}" for i, (t, _) in enumerate(ins) if t]
+        host_impls.append(f"    fn {fn}(&mut self{', ' if params else ''}{params}) -> {sig_ret} {{\n"
+                          f"        self.at(|m| super::leaves::{fn}(m{''.join(', ' + p for p in pnames)}))\n    }}\n")
+        mocks.append(f"    fn {fn}(&mut self{', ' if params else ''}{params}) -> {sig_ret} {{\n"
+                     f"        {'let _ = (' + ', '.join(pnames) + ',);' if pnames else ''}\n"
+                     f"        unreachable!(\"the host's {fn} is run by the differential\")\n    }}\n")
+        rows = case_rows(a["ps"])
+        body = "".join(f"    add({a['ev']:#010x}, &[{', '.join(lit(v) for v in r)}]);\n" for r in rows)
+        case_blocks.append(f"    // {name}\n{body}")
+    nat.append("/// The leaves of the generated builtins: one method each, over guest memory in the engine.\n"
+               "pub trait GeneratedHost {\n" + "".join(methods) + "}\n\n")
+    nat.append("pub const SPECS: &[Spec] = &[\n" + "".join(specs) + "];\n\n")
+    nat.append("".join(bodies))
+    nat.append("#[cfg(test)]\nimpl GeneratedHost for super::tests::Mock {\n" + "".join(mocks) + "}\n")
+    open(OUT_NATIVES, "w").write("".join(nat))
+    open(OUT_HOST, "w").write(
+        header("engine host") + "use super::GuestHost;\nuse sim_script::natives::{HostResult, generated::GeneratedHost};\n\n"
+        "impl GeneratedHost for GuestHost<'_> {\n" + "".join(host_impls) + "}\n")
+    open(OUT_CASES, "w").write(
+        header("differential cases") + "use super::{Case, World};\n\n"
+        "/// The generated evaluators over their argument sets.\n"
+        "pub(super) fn cases(w: &World, game: (u32, u16, u8, u16), cases: &mut Vec<Case>) {\n    let _ = w;\n"
+        "    let mut add = |evaluate: u32, arguments: &[u32]| {\n"
+        "        cases.push(Case { evaluate, arguments: arguments.to_vec(), game, pokes: Vec::new() })\n    };\n"
+        + "".join(case_blocks) + "}\n")
+
+
+if __name__ == "__main__":
+    main()

@@ -418,6 +418,21 @@ bodies write. Stateful builtins run in the order that takes and refuses each
 branch. `sim_script::natives` has its own unit tests over an in-memory host
 (`natives/tests.rs`).
 
+### The generator
+
+`scripts/hs-gen.py` reads each gap evaluator's disassembly (name, parameters
+and return from `FUNCTION_TABLE`) and sorts it by shape: unpack + one call to
+a guest leaf, unpack + stores, or other (a branch, SSE compare, several
+calls). For a leaf that has a port (`fn leaf_<address>` in
+`engine/src/hs_runtime/host/leaves.rs`) it writes the `Spec` and body
+(`sim_script::natives::generated`), the `GeneratedHost` impl over guest memory
+(`hs_runtime/host/generated.rs`) and the argument sets of the differential
+(`hs_differential/builtins/generated_cases.rs`: none, valid and stale
+handles, extreme reals, both booleans). A generated body that does not match
+its lifted evaluator in `hs_builtin` goes in `scripts/hs-gen-dropped.txt`.
+Leaves with no port are listed by callee. `scripts/hs-gen.py --emit --eval
+0xADDR=name` adds evaluators the census does not reach.
+
 ## Host policies
 
 These are not retail behaviour. Each reports a `Fault`, stops that thread and
