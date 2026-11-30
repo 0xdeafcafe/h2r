@@ -8,6 +8,8 @@
 //! | `0x152df0(player)` | [`leave`] | the unit marked for deletion, the unit detached, the player's machine, user and controller cleared, `+2` bit 1 set and bit 0 cleared, the tick stored at `+0x10`, `G+0` counted down, the engine told |
 //! | `0x14cad0(player)`, no new unit | [`detach`] | the user's block unbound, the unit's controller fields, entity update and release, the player's unit and per-unit words cleared |
 //! | `0x157de0(player)` | [`engine_notice`] | the engine's slot `+0x1c`, the quit event 11 and the entity's dirty mark |
+//! | `0x152340` | [`rescan`] | the players' bookkeeping bytes `G+4` and `G+5` after a detach |
+//! | `0x1921f0(player)`, `0x192b20` | [`juggernaut_leave`] | Juggernaut's slot `+0x1c`: the role mask's bit cleared, the teams' mask rebuilt |
 //!
 //! The callees that touch the objects, the engine and the network are
 //! [`Seams`]; the control bind and the block refresh are
@@ -63,8 +65,6 @@ pub trait Seams: membership::Seams {
     fn peer_cookie(&mut self) -> Result<Option<u32>, Self::Error>;
     /// `0x69580(eax player, ecx cookie)`.
     fn forget_peer(&mut self, player: u32, cookie: u32) -> Result<(), Self::Error>;
-    /// `0x152340`: the players' bookkeeping rescan after a detach.
-    fn detached(&mut self) -> Result<(), Self::Error>;
     /// The engine's notice `0x157de0`; [`engine_notice`] unless a host
     /// answers it whole.
     fn notice(&mut self, players: &PlayersState, player: u32) -> Result<(), Self::Error>
@@ -79,8 +79,9 @@ pub trait Seams: membership::Seams {
     fn engine_net_flag(&mut self) -> Result<bool, Self::Error>;
     /// `0x158140`.
     fn notice_hook(&mut self) -> Result<(), Self::Error>;
-    /// The engine's slot `+0x1c` (`push player`, stdcall).
-    fn engine_slot_leave(&mut self, player: u32) -> Result<(), Self::Error>;
+    /// The engine's slot `+0x1c` (`push player`, stdcall), over the players
+    /// as the notice finds them (`player` already marked leaving).
+    fn engine_slot_leave(&mut self, players: &PlayersState, player: u32) -> Result<(), Self::Error>;
     /// `0x19eb30` over the event record `{+4 kind, +0xc player, +0x10 team}`.
     fn post_event(&mut self, kind: u32, player: u32, team: i32) -> Result<(), Self::Error>;
     /// `0x196470`.
@@ -166,7 +167,8 @@ pub async fn detach<S: Seams>(players: &mut PlayersState, s: &mut S, raw: u32) -
     p.set_u16(0x3c, 0);
     p.set_u16(0x17c, 0);
     p.set_u16(0x17e, 0);
-    s.detached()
+    rescan(players);
+    Ok(())
 }
 
 /// `0x157de0(player)`.
@@ -177,7 +179,7 @@ pub fn engine_notice<S: Seams>(players: &PlayersState, s: &mut S, raw: u32) -> R
     if s.engine_type()? != 4 && s.engine_net_flag()? {
         s.notice_hook()?;
     }
-    s.engine_slot_leave(raw)?;
+    s.engine_slot_leave(players, raw)?;
     let team = players
         .players
         .get(handle_of(players, raw))
@@ -231,4 +233,42 @@ pub fn unit_detach_fields(objects: &mut ObjectTable, unit: u32, player: u32) -> 
     o.body[CONTROL_PLAYER..CONTROL_PLAYER + 4].copy_from_slice(&player.to_le_bytes());
     let e = &o.body[ENTITY..ENTITY + 4];
     u32::from_le_bytes([e[0], e[1], e[2], e[3]])
+}
+
+/// `0x152340`: `G+4` set and `G+5` cleared, then each live player in slot
+/// order: one with a unit, or marked (`+2` bit 3), clears `G+4`; one with
+/// neither sets `G+5`.
+pub fn rescan(players: &mut PlayersState) {
+    let (mut a, mut b) = (1u8, 0u8);
+    for (_, p) in players.players.iter() {
+        if p.unit() != u32::MAX || p.u8_at(2) & 8 != 0 {
+            a = 0;
+        } else {
+            b = 1;
+        }
+    }
+    let g = &mut players.globals.record.bytes;
+    g[4] = a;
+    g[5] = b;
+}
+
+/// Juggernaut's slot `+0x1c` (`0x1921f0`, with `0x192b20` below it) on a
+/// client or host (not engine type 4): the player's bit cleared from the
+/// role word (`G+0` of `[0x510c9c]`, 16 bits; `cl` the handle's low byte,
+/// shifts mod 32), then the teams word (`+2`) rebuilt: each player not
+/// leaving whose index bit is in the roles contributes bit
+/// `team & 31`. Returns the new (roles, teams); the entity update
+/// `b58c0(entity, 0x20)` is the caller's.
+pub fn juggernaut_leave(players: &PlayersState, roles: u16, raw: u32) -> (u16, u16) {
+    let roles = roles & !(1u32 << (raw & 31)) as u16;
+    let mut teams = 0u16;
+    for (h, p) in players.players.iter() {
+        if p.u8_at(2) & 2 != 0 {
+            continue;
+        }
+        if u32::from(roles) & (1u32 << (u32::from(h.index() as u8) & 31)) != 0 {
+            teams |= (1u32 << (u32::from(p.team() as u8) & 31)) as u16;
+        }
+    }
+    (roles, teams)
 }

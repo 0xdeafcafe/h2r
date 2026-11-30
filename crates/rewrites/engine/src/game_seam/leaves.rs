@@ -7,6 +7,8 @@
 //! | Function | Retail | What |
 //! |---|---|---|
 //! | `entity_queue` | `0xb58c0` | ORs update flags into a replicated entity's queued word |
+//! | `user_view_clear` | `0x13ac42` | a local user's `0x270`-byte view record zeroed, its seven leading words -1 |
+//! | `forget_peer` | `0x69580` | a leaving player's peer record reset and its bit cleared from each connected peer's mask |
 //! | `bank_scores` | `0x1e97b0` | the results block's players' and teams' score words |
 //!
 //! The ones that read a store's records (the engine's words, the game's
@@ -47,6 +49,59 @@ pub fn entity_queue(m: &mut dyn GuestMemory, entity: u32, flags: u32) -> Result<
     let word = table.wrapping_add(ENTITY_ROWS).wrapping_add(slot << 5).wrapping_add(QUEUED);
     let queued = m.u32(word)?;
     m.set_u32(word, queued | flags)
+}
+
+/// The local users' view records: `0x270` bytes each.
+const USER_VIEWS: u32 = 0x004e_69d0;
+const USER_VIEW: u32 = 0x270;
+
+/// `0x13ac42 (edx: user)`: the user's view record zeroed (`0x9c` words), then
+/// its first seven words set to -1.
+pub fn user_view_clear(m: &mut dyn GuestMemory, user: i32) -> Result<(), MemFault> {
+    let at = USER_VIEWS.wrapping_add((user as u32).wrapping_mul(USER_VIEW));
+    for w in 0..(USER_VIEW / 4) {
+        m.set_u32(at.wrapping_add(4 * w), 0)?;
+    }
+    for w in 0..7 {
+        m.set_u32(at.wrapping_add(4 * w), u32::MAX)?;
+    }
+    Ok(())
+}
+
+/// A peer table's connected-peer pointers (`+0x40`, 15 of them) and its
+/// `0x88`-byte per-player records (from `+0x7c`).
+const PEER_POINTERS: u32 = 0x40;
+const PEERS: u32 = 15;
+const PEER_RECORDS: u32 = 0x7c;
+const PEER_RECORD: u32 = 0x88;
+/// The peer states the walk keeps: bits 2 and 4 of its mask `0x14`.
+const PEER_STATES: u32 = 0x14;
+
+/// `0x69580 (eax: player, ecx: peer table)`: the player's record (`+0x7c`
+/// of `0x88` bytes by its index) has `+0x20` cleared and its first three
+/// words set to -1; then every peer whose state byte (`+2`) is 2 or 4, that
+/// is not at -1 (`+0x3c`) and has `+0x75` set loses the player's bit from its
+/// word `+0x7c`.
+pub fn forget_peer(m: &mut dyn GuestMemory, player: u32, table: u32) -> Result<(), MemFault> {
+    let index = player & 0xffff;
+    let record = table.wrapping_add(PEER_RECORDS).wrapping_add(index.wrapping_mul(PEER_RECORD));
+    m.set_u32(record.wrapping_add(0x20), 0)?;
+    for w in 0..3 {
+        m.set_u32(record.wrapping_add(4 * w), u32::MAX)?;
+    }
+    for i in 0..PEERS {
+        let peer = m.u32(table.wrapping_add(PEER_POINTERS).wrapping_add(4 * i))?;
+        if peer == 0 || PEER_STATES & (1u32 << (u32::from(m.u8(peer.wrapping_add(2))?) & 31)) == 0 {
+            continue;
+        }
+        if m.u32(peer.wrapping_add(0x3c))? == u32::MAX || m.u8(peer.wrapping_add(0x75))? == 0 {
+            continue;
+        }
+        let word = peer.wrapping_add(0x7c);
+        let mask = m.u32(word)?;
+        m.set_u32(word, mask & !(1u32 << (index & 31)))?;
+    }
+    Ok(())
 }
 
 /// The results block's players: `0x1c` bytes each from `+0x1c`, whose words
@@ -105,6 +160,46 @@ pub fn bank_scores(m: &mut dyn GuestMemory, banked: &Banked) -> Result<(), MemFa
 pub(crate) mod tests {
     use super::*;
     use guest_layout::testing::FakeGuest;
+
+    #[test]
+    fn a_user_view_is_zeroed_with_seven_words_at_minus_one() {
+        let mut g = FakeGuest::new();
+        g.map(USER_VIEWS & !0xfff, 0x2000);
+        for w in 0..(4 * USER_VIEW / 4) {
+            g.put_u32(USER_VIEWS + 4 * w, 0x1111_1111);
+        }
+        user_view_clear(&mut g, 1).unwrap();
+        let at = USER_VIEWS + USER_VIEW;
+        for w in 0..(USER_VIEW / 4) {
+            let want = if w < 7 { u32::MAX } else { 0 };
+            assert_eq!(g.u32(at + 4 * w).unwrap(), want, "word {w}");
+        }
+        assert_eq!(g.u32(USER_VIEWS + USER_VIEW - 4).unwrap(), 0x1111_1111, "the user before is untouched");
+        assert_eq!(g.u32(at + USER_VIEW).unwrap(), 0x1111_1111, "the user after is untouched");
+    }
+
+    #[test]
+    fn a_leaving_player_is_forgotten_by_the_connected_peers_only() {
+        const TABLE: u32 = 0x0068_0000;
+        const PEER: u32 = 0x0069_0000;
+        let mut g = FakeGuest::new();
+        g.map(TABLE, 0x2000).map(PEER, 0x1000);
+        // Peer slot 0 is connected (state 2), slot 1 is in state 3, slot 2 has no link
+        // (`+0x3c` -1), slot 3 is not flagged (`+0x75` 0); every mask is all ones.
+        for (slot, (state, link, flag)) in [(2u8, 0u32, 1u8), (3, 0, 1), (4, u32::MAX, 1), (4, 0, 0)].into_iter().enumerate() {
+            let p = PEER + 0x100 * slot as u32;
+            g.put_u32(TABLE + PEER_POINTERS + 4 * slot as u32, p);
+            g.put_u8(p + 2, state).put_u32(p + 0x3c, link).put_u8(p + 0x75, flag).put_u32(p + 0x7c, u32::MAX);
+        }
+        g.put_u32(TABLE + PEER_RECORDS + 3 * PEER_RECORD + 0x20, 7);
+        forget_peer(&mut g, 0x8001_0003, TABLE).unwrap();
+        let record = TABLE + PEER_RECORDS + 3 * PEER_RECORD;
+        assert_eq!((g.u32(record).unwrap(), g.u32(record + 4).unwrap(), g.u32(record + 8).unwrap(), g.u32(record + 0x20).unwrap()), (u32::MAX, u32::MAX, u32::MAX, 0));
+        assert_eq!(g.u32(PEER + 0x7c).unwrap(), !(1u32 << 3), "the connected peer drops the bit");
+        for slot in 1..4u32 {
+            assert_eq!(g.u32(PEER + 0x100 * slot + 0x7c).unwrap(), u32::MAX, "peer {slot} is left alone");
+        }
+    }
 
     pub(crate) const NET: u32 = 0x0067_0000;
     pub(crate) const TABLE: u32 = 0x0067_8000;
