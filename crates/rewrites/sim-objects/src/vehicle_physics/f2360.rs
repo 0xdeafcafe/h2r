@@ -14,8 +14,12 @@
 //! their targets, builds the orientation blocks (`141590`, `142a60`,
 //! `141f60`, `11d790`) and hands the solver `2056e0` the forces.
 //!
-//! The registers `xmm0..xmm7` carry values between the branches, so they are
-//! [`Xmm`]'s. The frame is `0xfc` bytes of locals and four saved registers;
+//! The body is nine blocks over named values (the lean cells, the velocity
+//! `v`, the unit axis `n`, `w = v x n`, the pushes), each op on the game's
+//! SSE ([`Sse`]) in retail's operand order, the x87 sequences on [`Fpu`].
+//! Only the registers a callee can see (`xmm5..xmm7` across the root
+//! velocity call) are [`Xmm`]'s. The frame is `0xfc` bytes of locals, kept
+//! in guest memory because the callees read it, and four saved registers;
 //! `a` below is `ESP` after the saved registers, and a retail `[esp + x]`
 //! there is `a + x` (`a + x - p` with `p` bytes pushed since).
 
@@ -183,7 +187,6 @@ pub async fn f2360<H: Callout>(h: &mut H, entry: u32, object: u32, buffer0: u32)
             h.put_f32(lean_at, lean_target);
         }
     }
-    x.r[4] = zero;
     // Block 3: the lean cells `+354`, `+358` and `+370`, each clamped to
     // plus or minus the lift limit.
     let neg_lift = s.sub(zero, lift);
@@ -197,10 +200,6 @@ pub async fn f2360<H: Callout>(h: &mut H, entry: u32, object: u32, buffer0: u32)
     let clamped_358 = clamp_to(&mut s, lean_358, neg_lift, lift);
     let clamped_370 = clamp_to(&mut s, h.f32_at(ecx), neg_lift, lift);
     let b_scaled = s.mul(clamped_358, inv_lift);
-    x.r[0] = clamped_370;
-    x.r[1] = a_scaled;
-    x.r[2] = b_scaled;
-    x.r[3] = inv_lift;
     // Block 4: the three lean force terms and the unit axis `n`, from the
     // velocity at `esi` and the scaled, clamped lean cells.
     let (vx, vy, vz) = (h.f32_at(esi), h.f32_at(esi.wrapping_add(4)), h.f32_at(esi.wrapping_add(8)));
@@ -262,9 +261,6 @@ pub async fn f2360<H: Callout>(h: &mut H, entry: u32, object: u32, buffer0: u32)
         h.put_f32(l(0x24), ny);
         h.put_f32(l(0x28), nz);
     }
-    x.r[2] = nx;
-    x.r[1] = ny;
-    x.r[6] = nz;
     // Block 5: the lean's correction forces. `w` is the velocity crossed with
     // the unit axis `n`; `a` is the root velocity the callee wrote at
     // `l(0x40)`. Each lean error (the lean cell minus `a` projected on an
@@ -351,10 +347,6 @@ pub async fn f2360<H: Callout>(h: &mut H, entry: u32, object: u32, buffer0: u32)
         let cached = s.mul(rate, h.f32_at(0x0045_dc68));
         h.put_f32(CACHE_VALUE, cached);
     }
-    x.r[3] = dot_v;
-    x.r[5] = wx;
-    x.r[6] = push_y;
-    x.r[7] = push_z;
     // Block 6: each lean cell that is exactly zero is pulled toward zero by
     // the definition's rate, along `v` (cell `+354`), `w` (`+358`) and `n`
     // (the cell at `ecx`); the pushes at `l(0x14)` follow.
@@ -400,7 +392,6 @@ pub async fn f2360<H: Callout>(h: &mut H, entry: u32, object: u32, buffer0: u32)
         h.put_f32(l(0x18), push_y);
         h.put_f32(l(0x1c), push_z);
     }
-    x.r[5] = nx;
     // Block 7: the swing angle. The definition's hover constants go to
     // `l(0x60)`, `l(0x3c)` and `l(0x34)`; the angle is the signed ratio of
     // the velocity's turn against the lean, limited by `l(0x34)`, and left
@@ -482,7 +473,6 @@ pub async fn f2360<H: Callout>(h: &mut H, entry: u32, object: u32, buffer0: u32)
     // f2c75
     let neg_limit = s.sub(zero, swing_limit);
     h.put_f32(l(0x10), clamp_to(&mut s, angle, neg_limit, swing_limit));
-    x.r[5] = nx;
     // Block 8: the unit axis `n` turned by the swing angle about `v`, the
     // body's cross products, and the two orientation blocks at `l(0x70)`
     // and `l(0xa4)` the callees take.

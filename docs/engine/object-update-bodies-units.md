@@ -261,8 +261,9 @@ seven-entry table at `f069c` (read from the image by the host),
 (`VEHICLE_WHEEL_UPDATE`), nothing, `f2360`, `f3010` (with the cell),
 `f4800` or `2056e0` (`VEHICLE_CONTACT_SOLVE`); above 6 none. A table
 word that is none of these is a named panic. `f2360` is a typed kernel
-(`sim_objects::vehicle_physics::f2360`, the registers `xmm0..xmm7` kept in
-`sim_objects::xmm::Xmm`, the slide `2053c0` as `vehicle_leaves::slide`, the
+(`sim_objects::vehicle_physics::f2360`, nine blocks over named values on
+`sim_objects::sse::Sse` and `Fpu`, the frame in guest memory for the
+callees; `Xmm` only across the root velocity call; the slide `2053c0` as `vehicle_leaves::slide`, the
 orientation leaves `141590`, `142a60`, `141f60` and `11d790` and the
 solver `2056e0` as callouts, checked by `sim_vehicle::physics_tests`).
 `f3010` is a typed kernel too (`sim_objects::vehicle_physics::f3010`, the
