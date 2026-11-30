@@ -62,8 +62,12 @@ use sim_objects::{ObjectCore, ObjectRecord, ObjectTable, UnitPart};
 use sim_players::PlayersState;
 
 mod capture;
+mod receive;
 mod records;
+mod units;
 pub use capture::{Definitions, NoDefinitions};
+pub use receive::{NoReceiveEnv, ReceiveEnv, WorldReceiver};
+pub use units::{MovingScales, NoUnitEnv, TriggerRecord, UnitEnv, WeaponShape, WorldUnits};
 pub use records::Record;
 
 /// Entity types (`docs/game/notes/ai-networking.md`, "Entity types").
@@ -313,7 +317,7 @@ pub fn require_built(mode: Mode) {
         ),
         Mode::Multiplayer => logging::gap!(
             (),
-            "sim-net: multiplayer on the layer needs control forwarding (0x69a00), the receive side (0x8a460, the apply routines), \
+            "sim-net: multiplayer on the layer needs control forwarding (0x69a00), the receive side's creation (0x8a460) and the applier (0xaa260), \
              the budget's driver (0x78ac0), the session messages (0xac800 to 0xb2cc0) and the unit, item and weapon own fields \
              (docs/live/netcode-options.md)"
         ),
@@ -459,6 +463,19 @@ impl NetWorld {
     /// The view index of a machine id, once a player of it was seen.
     pub fn machine_of(&self, machine: &[u8; 6]) -> Option<usize> {
         self.machines.get(machine).copied()
+    }
+
+    /// The producer's answers over the stores ([`sim_net::producer::Units`]):
+    /// the packers' tail, the moving test, the player's unit and the tied
+    /// lookup (the control producer row of docs/live/netcode-options.md).
+    pub fn units<'a>(&'a self, objects: &'a mut ObjectTable, players: &'a PlayersState, env: &'a dyn UnitEnv) -> WorldUnits<'a> {
+        WorldUnits { objects, players, by_entity: &self.by_entity, env }
+    }
+
+    /// The receive side's apply of a state record to a unit
+    /// ([`sim_net::apply::Receiver`]).
+    pub fn receiver<'a>(&'a self, objects: &'a ObjectTable, env: &'a mut dyn ReceiveEnv) -> WorldReceiver<'a> {
+        WorldReceiver { objects, by_entity: &self.by_entity, env }
     }
 
     /// The entity an object replicates as.

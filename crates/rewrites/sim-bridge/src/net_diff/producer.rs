@@ -9,8 +9,11 @@
 //! RAM the case writes. Written, not yet run. Needs `H2_XBE`.
 
 use super::*;
+use sim_net::apply::{self, Receiver, Seen};
+use sim_net::control::StateRecord;
+use sim_net::correction::{Facts, Mode};
 use sim_net::producer::{
-    self, Area, CONTROL_BYTES, Control, ENTRY_BYTES, Entry, Facing, Forwarded, NetSlot, PEERS, Peer, Request, SLOTS, Time, UnitFacts, Units,
+    self, State, Area, CONTROL_BYTES, Control, ENTRY_BYTES, Entry, Facing, Forwarded, NetSlot, PEERS, Peer, Request, SLOTS, Time, UnitFacts, Units,
 };
 
 const NONE: u32 = u32::MAX;
@@ -197,6 +200,10 @@ fn put_peers(ram: &mut FlatMemory, peers: &[Option<Peer>; PEERS]) {
             put_u32(ram, area + 0x14, a.received);
             for (s, r) in a.records.iter().enumerate() {
                 put(ram, area + 0x18 + 0x34 * s as u32, &r.0);
+            }
+            put_u32(ram, area + 0x71c, a.states_received);
+            for (s, r) in a.states.iter().enumerate() {
+                put(ram, area + 0x720 + 0x40 * s as u32, &r.0);
             }
         }
     }
@@ -484,4 +491,494 @@ fn the_reuse_of_the_newest_control_matches_the_lifted_one() {
         assert_areas(case, &mut ram, &peers, false);
     }
     assert!(fresh > 5 && reused > 5 && none > 5, "the cases cover each: {fresh} fresh, {reused} reused, {none} none");
+}
+
+const REC: u32 = 0x0067_0000;
+const SCENE_OBJECTS: usize = 6;
+
+/// What `0x82980` reads of an object, per object of the scene.
+#[derive(Clone, Copy)]
+struct SceneObject {
+    kind: u8,
+    player: u32,
+    flag_byte: u8,
+    driver: u32,
+    parent: u32,
+}
+
+/// The objects and the entity table the apply gate reads, on both sides.
+struct Scene {
+    objects: [SceneObject; SCENE_OBJECTS],
+    /// The object each of 16 entity ids names.
+    ties: [u32; 16],
+}
+
+impl Scene {
+    fn random(rng: &mut Rng) -> Self {
+        let pick = |rng: &mut Rng, none_in: u32| if rng.next() % none_in == 0 { NONE } else { unit_id(rng.next() as usize % SCENE_OBJECTS) };
+        Self {
+            objects: std::array::from_fn(|_| SceneObject {
+                kind: [0u8, 1, 1, 2, 5][rng.next() as usize % 5],
+                player: rng.next() % 3,
+                flag_byte: if rng.next() % 3 == 0 { 4 } else { 0 },
+                driver: pick(rng, 3),
+                parent: pick(rng, 6),
+            }),
+            ties: std::array::from_fn(|_| pick(rng, 4)),
+        }
+    }
+
+    fn put(&self, ram: &mut FlatMemory) {
+        put_u32(ram, 0x4e0300, WORLD_HDR);
+        put_u32(ram, WORLD_HDR + 0x44, OBJ_TABLE);
+        for (i, o) in self.objects.iter().enumerate() {
+            let object = OBJECTS + 0x400 * i as u32;
+            put_u32(ram, OBJ_TABLE + 8 + 12 * i as u32, object);
+            put(ram, object + 0xaa, &[o.kind]);
+            put_u32(ram, object + 0x13c, o.player);
+            put(ram, object + 0x10a, &[o.flag_byte]);
+            put_u32(ram, object + 0x248, o.driver);
+            put_u32(ram, object + 0x14, o.parent);
+        }
+    }
+}
+
+impl Receiver for Scene {
+    fn tied(&mut self, handle: u32) -> u32 {
+        self.ties[(handle & 15) as usize]
+    }
+    fn seen(&self, object: u32) -> Option<Seen> {
+        let o = self.objects.get((object & 0xffff) as usize)?;
+        Some(Seen { kind: o.kind, player: o.player, flag: o.flag_byte >> 2 & 1 != 0, driver: o.driver, parent: o.parent })
+    }
+    fn facts(&self, _: u32, _: [f32; 3]) -> Facts {
+        unreachable!("the gate is compared here, not the decision")
+    }
+    fn blocked(&mut self, _: u32) -> bool {
+        unreachable!("the gate is compared here, not the decision")
+    }
+    fn apply(&mut self, _: u32, _: Mode, _: &StateRecord) {
+        unreachable!("the gate is compared here, not the applier")
+    }
+}
+
+#[test]
+fn the_state_apply_gate_matches_the_lifted_one() {
+    let Some(image) = Image::get() else { return };
+    let mut rng = Rng(0x7a11_c0de_0009_0009);
+    let (mut passed, mut refused) = (0, 0);
+    for case in 0..800 {
+        let mut scene = Scene::random(&mut rng);
+        let id = rng.next() % 16;
+        let player = rng.next() % 3;
+        let mut ram = image.ram.clone();
+        scene.put(&mut ram);
+        let mut bytes = [0u8; 0x40];
+        bytes[..4].copy_from_slice(&id.to_le_bytes());
+        put(&mut ram, REC, &bytes);
+        let ties = scene.ties;
+        let mut called: Option<u32> = None;
+        let mut applied: Option<(u32, u32)> = None;
+        {
+            let mut tied = |cpu: &mut Cpu, ram: &mut FlatMemory| {
+                cpu.gpr[0] = ties[(cpu.gpr[1] & 15) as usize];
+                ret(cpu, ram, 0);
+            };
+            // `0xa9f70(object, pass, position)`: answers the mode 2.
+            let mut decide = |cpu: &mut Cpu, ram: &mut FlatMemory| {
+                called = Some(word(ram, cpu.gpr[4] + 4));
+                cpu.gpr[0] = 2;
+                ret(cpu, ram, 0xc);
+            };
+            // `0xaa260(eax = mode, edx = object)`.
+            let mut apply_stub = |cpu: &mut Cpu, ram: &mut FlatMemory| {
+                applied = Some((cpu.gpr[0], cpu.gpr[2]));
+                ret(cpu, ram, 0x14);
+            };
+            let mut regs = [0; 8];
+            regs[0] = REC;
+            regs[1] = player;
+            run(0x82980, regs, &[], &mut ram, &mut [(0xa58d0, &mut tied), (0xa9f70, &mut decide), (0xaa260, &mut apply_stub)]);
+        }
+        let record = StateRecord { id, ..StateRecord::default() };
+        let want = apply::gate(&record, player, &mut scene);
+        assert_eq!(called, want, "case {case}: the object the decision is asked for");
+        assert_eq!(applied, want.map(|o| (2, o)), "case {case}: the applier's mode and object");
+        if want.is_some() { passed += 1 } else { refused += 1 }
+    }
+    assert!(passed > 40 && refused > 40, "the cases cover both: {passed} passed, {refused} refused");
+}
+
+/// A state record the validator `0xab9f0` accepts, or noise.
+fn gen_state_bytes(rng: &mut Rng) -> State {
+    if rng.next() % 4 == 0 {
+        return State(random_bytes(rng));
+    }
+    let mut s = State::default();
+    s.set_u32(0, rng.next() % 16);
+    for at in [4, 8, 0xc, 0x28, 0x2c, 0x30, 0x34, 0x38, 0x3c] {
+        s.set_u32(at, (rng.float(20.0)).to_bits());
+    }
+    // Forward along x, up along y: unit and perpendicular.
+    s.set_u32(0x10, 1.0f32.to_bits());
+    s.set_u32(0x20, 1.0f32.to_bits());
+    s
+}
+
+#[test]
+fn the_state_loop_of_the_local_controls_matches_the_lifted_one() {
+    let Some(image) = Image::get() else { return };
+    let mut rng = Rng(0x7a11_c0de_000a_000a);
+    let (mut applied_total, mut skipped) = (0, 0);
+    for case in 0..300 {
+        let mut peers = gen_peers(&mut rng);
+        for p in peers.iter_mut().flatten() {
+            if let Some(a) = p.area.as_mut() {
+                a.states_received = rng.next();
+                for s in a.states.iter_mut() {
+                    *s = gen_state_bytes(&mut rng);
+                }
+            }
+        }
+        let spread = rng.next() % 2;
+        let slots = gen_slots(&mut rng, spread);
+        let kinds: [u32; SLOTS] = std::array::from_fn(|_| [4, 4, 4, 5, 2][rng.next() as usize % 5]);
+        let mut ram = image.ram.clone();
+        put_peers(&mut ram, &peers);
+        put_slots(&mut ram, &slots, 0x7c, 0x88);
+        for (i, &kind) in kinds.iter().enumerate() {
+            put_u32(&mut ram, NET + 0x7c + 0x88 * i as u32 + 8, kind);
+            put_u32(&mut ram, NET + 0x7c + 0x88 * i as u32 + 0x20, NET);
+            // The controls' slots are all unused.
+            put_u32(&mut ram, NET + 0x8fc + 0x90 * i as u32, NONE);
+        }
+        let mut want_peers = peers.clone();
+        let mut got: Vec<(Vec<u8>, u32)> = Vec::new();
+        {
+            // The first loop's `0x84990` answers no control.
+            let mut newest = |cpu: &mut Cpu, ram: &mut FlatMemory| {
+                cpu.gpr[0] = 0;
+                ret(cpu, ram, 8);
+            };
+            let mut apply_stub = |cpu: &mut Cpu, ram: &mut FlatMemory| {
+                got.push((bytes_of(ram, cpu.gpr[0], 0x40), cpu.gpr[1]));
+                ret(cpu, ram, 0);
+            };
+            run(0x69110, [0; 8], &[NET, OUT0], &mut ram, &mut [(0x84990, &mut newest), (0x82980, &mut apply_stub)]);
+        }
+        let mut want: Vec<(Vec<u8>, u32)> = Vec::new();
+        let count = apply::apply_states(&slots, &kinds, &mut want_peers, &mut |r, player| {
+            // The record back to its bytes: the decode is lossless for the finite ones the validator lets through.
+            let mut b = Vec::new();
+            b.extend_from_slice(&r.id.to_le_bytes());
+            for v in [r.position, r.forward, r.up, r.velocity, r.angular] {
+                for c in v {
+                    b.extend_from_slice(&c.to_bits().to_le_bytes());
+                }
+            }
+            want.push((b, player));
+            true
+        });
+        assert_eq!(got, want, "case {case}: the records applied, in order, with their players");
+        assert_eq!(count as usize, want.len());
+        for (i, p) in peers.iter().enumerate() {
+            let Some(Peer { area: Some(_), .. }) = p else { continue };
+            let at = AREAS + 0x1000 * i as u32;
+            let a = want_peers[i].as_ref().and_then(|p| p.area.as_ref()).expect("the area stays");
+            assert_eq!(word(&mut ram, at + 0x71c), a.states_received, "case {case} peer {i}: the state mask after the taking");
+        }
+        applied_total += want.len();
+        skipped += usize::from(want.is_empty());
+    }
+    assert!(applied_total > 100 && skipped < 100, "the cases apply: {applied_total} records, {skipped} empty cases");
+}
+
+// ---- the World's answers to the producer: WorldUnits against 0x82d20 and 0x1a1d55 ----
+//
+// One forest of objects, the same bytes in the image's RAM and in an
+// `ObjectTable`: parents, children, siblings, `+0x24c` chains and slot
+// weapons; four weapon definitions with records and magazines; the session
+// table's flag bytes and the network mode; the moving test's thresholds.
+
+use crate::net_world::{MovingScales, TriggerRecord, UnitEnv, WeaponShape, WorldUnits};
+use sim_objects::{ObjectRecord, ObjectTable};
+use sim_players::PlayersState;
+use std::collections::HashMap;
+
+const FOREST: usize = 24;
+const U_BASE: u32 = 0x0068_0000;
+const U_HDR: u32 = U_BASE;
+const U_DATA: u32 = U_BASE + 0x1000;
+const U_BODIES: u32 = U_BASE + 0x2000;
+const U_TAG_TABLE: u32 = U_BASE + 0x1_0000;
+const U_DEFS: u32 = U_BASE + 0x1_1000;
+const U_RECORDS: u32 = U_BASE + 0x1_2000;
+const U_MAGAZINES: u32 = U_BASE + 0x1_3000;
+const U_SESSION_TABLE: u32 = U_BASE + 0x2_0000;
+const U_PEER_SESSION: u32 = U_BASE + 0x2_3000;
+const U_NET: u32 = U_BASE + 0x2_4000;
+const U_SRC: u32 = U_BASE + 0x2_5000;
+const U_MOVING: u32 = U_BASE + 0x2_6000;
+const U_OUT: u32 = U_BASE + 0x2_7000;
+const BODY: usize = 0x400;
+const NETWORK_AT: u32 = 0x004c_f77c;
+const OBJECTS_AT: u32 = 0x004e_0300;
+const TAGS_AT: u32 = 0x004e_3b44;
+const MOVING_A: u32 = 0x004e_034c;
+const MOVING_B: u32 = 0x0051_0c94;
+
+fn small(rng: &mut Rng) -> f32 {
+    match rng.next() % 10 {
+        0 => 0.0,
+        1 => f32::NAN,
+        _ => (rng.next() % 2001) as f32 / 100.0 - 10.0,
+    }
+}
+
+/// A byte that is often one of the flag values the code tests.
+fn flaggy(rng: &mut Rng) -> u8 {
+    match rng.next() % 6 {
+        0 => 0x80,
+        1 => 0xa0,
+        2 => 1,
+        3 => 2,
+        4 => 0,
+        _ => rng.next() as u8,
+    }
+}
+
+fn set32(v: &mut [u8], at: usize, x: u32) {
+    v[at..at + 4].copy_from_slice(&x.to_le_bytes());
+}
+
+struct Forest {
+    raws: Vec<u32>,
+    bodies: Vec<Vec<u8>>,
+    kinds: Vec<u8>,
+    env: ForestEnv,
+    /// The two thresholds the lifted code reads: the carrying one before its scale, and the other.
+    thresholds: (f32, f32),
+}
+
+struct ForestEnv {
+    shapes: Vec<WeaponShape>,
+    session: Vec<u8>,
+    mode: u32,
+    scales: MovingScales,
+}
+
+impl UnitEnv for ForestEnv {
+    fn weapon_shape(&self, definition: u32) -> Option<WeaponShape> {
+        Some(self.shapes[(definition & 0xffff) as usize % 4].clone())
+    }
+    fn rigid_velocity(&self, _: u32) -> Option<[f32; 3]> {
+        unreachable!("the forest has no rigid bodies")
+    }
+    fn moving_scales(&self) -> MovingScales {
+        self.scales
+    }
+    fn row_flags(&self, entity: u32) -> u8 {
+        self.session[((entity & 0x3ff) * 8 + 0x44) as usize]
+    }
+    fn network_mode(&self) -> u32 {
+        self.mode
+    }
+}
+
+/// The objects as an `ObjectTable` again, from the bodies a case started with.
+fn rebuild(f: &Forest) -> ObjectTable {
+    let mut table = ObjectTable::default();
+    for i in 0..FOREST {
+        let h = table.alloc(ObjectRecord::with_core(0, f.kinds[i], BODY as u16)).expect("room");
+        assert_eq!(h.raw(), f.raws[i], "the table gives its handles in the same order");
+        let mut rec = ObjectRecord::with_core(0, f.kinds[i], BODY as u16);
+        rec.body = f.bodies[i].clone();
+        *table.get_mut(h).expect("live") = rec;
+    }
+    table
+}
+
+impl Forest {
+    fn random(rng: &mut Rng, image: &mut FlatMemory) -> Self {
+        let mut table = ObjectTable::default();
+        let kinds: Vec<u8> = (0..FOREST).map(|_| (rng.next() % 4) as u8).collect();
+        let raws: Vec<u32> = (0..FOREST).map(|_| table.alloc(ObjectRecord::with_core(0, 0, BODY as u16)).expect("room").raw()).collect();
+        let pick = |rng: &mut Rng| if rng.next() % 4 == 0 { NONE } else { raws[rng.next() as usize % FOREST] };
+        let parent: Vec<u32> = (0..FOREST).map(|i| if i > 0 && rng.next() % 3 != 0 { raws[rng.next() as usize % i] } else { NONE }).collect();
+        let mut child = vec![NONE; FOREST];
+        let mut sibling = vec![NONE; FOREST];
+        let mut last = vec![NONE; FOREST];
+        for i in 0..FOREST {
+            if parent[i] == NONE {
+                continue;
+            }
+            let p = (parent[i] & 0xffff) as usize;
+            if child[p] == NONE {
+                child[p] = raws[i];
+            } else {
+                sibling[(last[p] & 0xffff) as usize] = raws[i];
+            }
+            last[p] = raws[i];
+        }
+        let mut bodies = Vec::new();
+        for i in 0..FOREST {
+            let mut v: Vec<u8> = (0..BODY).map(|_| flaggy(rng)).collect();
+            set32(&mut v, 0, rng.next() % 4);
+            set32(&mut v, 0xc, sibling[i]);
+            set32(&mut v, 0x10, child[i]);
+            set32(&mut v, 0x14, parent[i]);
+            v[0xaa] = kinds[i];
+            set32(&mut v, 0xb4, NONE);
+            for k in 0..3 {
+                set32(&mut v, 0x88 + 4 * k, small(rng).to_bits());
+            }
+            v[0xc1] = (rng.next() % 2) as u8;
+            let tied = rng.next();
+            set32(&mut v, 0xd4, if rng.next() % 3 == 0 { NONE } else { tied });
+            set32(&mut v, 0x13c, if rng.next() % 2 == 0 { NONE } else { 1 });
+            v[0x212] = [0xff, 0, 1, 2, 3][rng.next() as usize % 5];
+            v[0x213] = [0xff, 0, 1, 2, 3][rng.next() as usize % 5];
+            for k in 0..4 {
+                let h = pick(rng);
+                set32(&mut v, 0x218 + 4 * k, h);
+            }
+            let link = if i == 0 || rng.next() % 3 == 0 { NONE } else { raws[rng.next() as usize % i.min(8)] };
+            set32(&mut v, 0x24c, link);
+            bodies.push(v);
+        }
+        // The weapon definitions: records (a magazine index at +8, a kind at
+        // +0xc) and magazines (a word at +0x34, five entries so the highest
+        // index the records name is inside the table).
+        let shapes = (0..4)
+            .map(|_| {
+                let records = rng.next() % 4;
+                let states = rng.next() % 5;
+                WeaponShape {
+                    records: (0..records).map(|_| TriggerRecord { index: (rng.next() % 6) as i16 - 1, kind: (rng.next() % 4) as i16 }).collect(),
+                    states: states as i32,
+                    magazines: (0..5).map(|k| if k < 4 { (rng.next() % 3) as u16 } else { 0 }).collect(),
+                }
+            })
+            .collect();
+        let session: Vec<u8> = (0..0x2100).map(|_| rng.next() as u8).collect();
+        let mode = [2u32, 3, 4, 4, 5][rng.next() as usize % 5];
+        let thresholds = (small(rng), small(rng));
+        let scale_threshold = f32::from_bits(word(image, 0x45e1f0));
+        let scale_z = f32::from_bits(word(image, 0x45e1f4));
+        let scales = MovingScales { carrying: thresholds.0 * scale_threshold, other: thresholds.1, z: scale_z };
+        Self { raws, bodies, kinds, env: ForestEnv { shapes, session, mode, scales }, thresholds }
+    }
+
+    fn put(&self, ram: &mut FlatMemory) {
+        let mut header = vec![0u8; 0x100];
+        set32(&mut header, 0x24, 12);
+        set32(&mut header, 0x38, FOREST as u32);
+        set32(&mut header, 0x44, U_DATA);
+        put(ram, U_HDR, &header);
+        put_u32(ram, OBJECTS_AT, U_HDR);
+        let mut data = Vec::new();
+        for i in 0..FOREST {
+            let mut d = [0u8; 12];
+            d[0..2].copy_from_slice(&((self.raws[i] >> 16) as u16).to_le_bytes());
+            d[3] = self.kinds[i];
+            d[8..12].copy_from_slice(&(U_BODIES + (BODY * i) as u32).to_le_bytes());
+            data.extend_from_slice(&d);
+        }
+        put(ram, U_DATA, &data);
+        for (i, body) in self.bodies.iter().enumerate() {
+            put(ram, U_BODIES + (BODY * i) as u32, body);
+        }
+        put(ram, U_TAG_TABLE, &[0u8; 0x40]);
+        put_u32(ram, TAGS_AT, U_TAG_TABLE);
+        for (t, shape) in self.env.shapes.iter().enumerate() {
+            let t = t as u32;
+            let mut def = vec![0u8; 0x400];
+            set32(&mut def, 0x2c8, shape.records.len() as u32);
+            set32(&mut def, 0x2cc, U_RECORDS + 0x100 * t);
+            set32(&mut def, 0x2d0, shape.states as u32);
+            set32(&mut def, 0x2d4, U_MAGAZINES + 0x400 * t);
+            put(ram, U_DEFS + 0x400 * t, &def);
+            put_u32(ram, U_TAG_TABLE + 16 * t + 8, U_DEFS + 0x400 * t);
+            let mut recs = vec![0u8; 0x100];
+            for (r, rec) in shape.records.iter().enumerate() {
+                recs[0x40 * r + 8..0x40 * r + 10].copy_from_slice(&rec.index.to_le_bytes());
+                recs[0x40 * r + 0xc..0x40 * r + 0xe].copy_from_slice(&rec.kind.to_le_bytes());
+            }
+            put(ram, U_RECORDS + 0x100 * t, &recs);
+            let mut mags = vec![0u8; 0x400];
+            for (k, word) in shape.magazines.iter().enumerate() {
+                mags[0xec * k + 0x34..0xec * k + 0x36].copy_from_slice(&word.to_le_bytes());
+            }
+            put(ram, U_MAGAZINES + 0x400 * t, &mags);
+        }
+        let mut net = vec![0u8; 0x100];
+        set32(&mut net, 4, U_PEER_SESSION);
+        set32(&mut net, 8, self.env.mode);
+        put(ram, U_NET, &net);
+        put_u32(ram, NETWORK_AT, U_NET);
+        let mut session = vec![0u8; 0x2100];
+        set32(&mut session, 0x20a4, U_SESSION_TABLE);
+        put(ram, U_PEER_SESSION, &session);
+        put(ram, U_SESSION_TABLE, &self.env.session);
+        put(ram, U_MOVING, &[0u8; 0x400]);
+        put_u32(ram, MOVING_A, U_MOVING);
+        put_u32(ram, U_MOVING + 0x134, U_MOVING + 0x100);
+        put_u32(ram, U_MOVING + 0x100 + 0x3c, self.thresholds.0.to_bits());
+        put_u32(ram, MOVING_B, U_MOVING + 0x200);
+        put_u32(ram, U_MOVING + 0x200 + 0x294, self.thresholds.1.to_bits());
+    }
+}
+
+#[test]
+fn the_worlds_unit_answers_match_the_lifted_ones() {
+    let Some(image) = Image::get() else { return };
+    let mut rng = Rng(0x7a11_c0de_000b_000b);
+    let (mut flagged, mut triggered, mut moved, mut still) = (0, 0, 0, 0);
+    let (players, map) = (PlayersState::default(), HashMap::new());
+    for case in 0..120 {
+        let f = Forest::random(&mut rng, &mut image.ram.clone());
+        for k in 0..8 {
+            let unit = if k == 0 { NONE } else { f.raws[rng.next() as usize % FOREST] };
+            // The tail's input: a handle, a word and two timers.
+            let mut src = [0u8; 0x28];
+            let handle = if rng.next() % 4 == 0 { rng.next() } else { f.raws[rng.next() as usize % FOREST] };
+            set32(&mut src, 0, handle);
+            set32(&mut src, 4, rng.next());
+            for at in [0x1c, 0x20] {
+                set32(&mut src, at, [0.0f32, 0.5, -1.0, 2.0][rng.next() as usize % 4].to_bits());
+            }
+            let mut ram = image.ram.clone();
+            f.put(&mut ram);
+            put(&mut ram, U_SRC, &src);
+            put(&mut ram, U_OUT, &[0xaa; 0x40]);
+            let mut regs = [0; 8];
+            regs[0] = unit;
+            run(0x82d20, regs, &[U_SRC, U_OUT], &mut ram, &mut []);
+            let mut out = Forwarded([0xaa; 0x34]);
+            let mut table = rebuild(&f);
+            WorldUnits { objects: &mut table, players: &players, by_entity: &map, env: &f.env }.tail(unit, &src, &mut out);
+            assert_eq!(bytes_of(&mut ram, U_OUT, 0x34), out.0, "case {case}.{k}: the forwarded record's tail");
+            for i in 0..FOREST {
+                let want = bytes_of(&mut ram, U_BODIES + (BODY * i) as u32, BODY);
+                let got = &table.at_slot_of(f.raws[i]).expect("live").1.body;
+                assert_eq!(got, &want, "case {case}.{k}: the body of object {i} (a weapon's taken flag)");
+            }
+            flagged += usize::from(out.0[0x30] != 0 || out.0[0x31] != 0);
+            triggered += usize::from(out.u32(0x28) != NONE);
+        }
+        for &unit in &f.raws {
+            let mut ram = image.ram.clone();
+            f.put(&mut ram);
+            let cpu = run(0x1a1d55, [0; 8], &[unit], &mut ram, &mut []);
+            let mut table = rebuild(&f);
+            let ours = WorldUnits { objects: &mut table, players: &players, by_entity: &map, env: &f.env }.moving(unit);
+            assert_eq!(cpu.gpr[0] & 0xff != 0, ours, "case {case}: unit {unit:#x} moving");
+            if ours {
+                moved += 1;
+            } else {
+                still += 1;
+            }
+        }
+    }
+    assert!(flagged > 20 && triggered > 5 && moved > 100 && still > 100, "the cases cover it: {flagged} flagged, {triggered} triggered, {moved} moving, {still} still");
 }
