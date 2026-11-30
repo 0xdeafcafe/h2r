@@ -7,24 +7,20 @@
 //! its name and caller; an entry is answered only while a guest caller
 //! that is not Rust yet reaches it:
 //!
-//! - **Resource caches**, reached outside the frame by guest cache code:
-//!   `D3DResource_IsBusy` (`0x1de50`), `D3D_BlockOnResource` (`0x1d5e0`,
-//!   `0x1568d0`, `0x24ee0`), `D3D_SetFence` (the draw code) and
-//!   `CDevice_KickOff` (the cache allocators' kicks). The cache bodies that
-//!   called `Release` and `IsBusy` (`0x17d2a0`, `0x1db90`, `0x12d1a0`,
-//!   `0x12d200`, `0x223d80`) and `BlockOnResource` (`0x12d200`,
-//!   `0x223e00`) are Rust (`engine::native_cache_flush`), so `Release` is a
-//!   gap. `AddRef`, `BlockOnTime` and the device teardown are gaps: their
-//!   callers are Rust ([`crate::rasterizer`]).
+//! - **`D3D_SetFence`**, reached by the draw code. The cache bodies that
+//!   called `Release`, `IsBusy`, `BlockOnResource` and `KickOff` are Rust
+//!   (`engine::native_cache_flush`) or leave the call out: `0x17d2a0`,
+//!   `0x1db90`, `0x12d1a0`, `0x12d200`, `0x223d80`, `0x223e00`, `0x1d5e0`;
+//!   the allocators' kicks are skipped at their waits
+//!   (`guest_layout::points::cache_wait`). So `Release`, `IsBusy`,
+//!   `BlockOnResource` and `KickOff` are gaps, with `AddRef`, `BlockOnTime`
+//!   and the device teardown, whose callers are Rust ([`crate::rasterizer`]).
 //! - **State setters**: the `SetRenderState_*` and `SetTextureState_*`
 //!   entries store their value in the guest's own state arrays, which the
 //!   guest draw code reads back, and push nothing ([`crate::device_state`]).
 //! - **The static initialiser** `0x3f76e0`, which the CRT's initialiser
 //!   table calls before the title runs: its constants are stored
 //!   ([`device_defaults`]).
-//! - **`D3DDevice_SetPalette`**: the stage-0 clear in `0x445d0` still
-//!   calls it (the scene reset `0x15b70` and the lightmap bind `0x15c90` are
-//!   Rust).
 //! - **Gaps**: every other entry. `Swap` is a gap: the frame step seals
 //!   the frame ([`crate::scene_step::seal`], and
 //!   [`crate::frame_wait::swapped`] from the frame loops' present), and
@@ -197,18 +193,7 @@ fn answer(addr: u32) -> Answer {
         return Answer::State(s);
     }
     match addr {
-        // D3DResource_IsBusy: never busy.
-        0x003f_b710 => Answer::Return { eax: Some(0), cleanup: 0 },
-        // D3D_BlockOnResource: nothing in flight.
-        0x003f_ad50 => Answer::Return { eax: None, cleanup: 0 },
         0x003f_a680 => Answer::SetFence,
-        // CDevice_KickOff: no push buffer to hand over; EDX untouched.
-        0x003f_ac30 => Answer::Return { eax: None, cleanup: 0 },
-        // D3DDevice_SetPalette (from the scene reset 0x15b70, the lightmap
-        // bind 0x15c90, 0x445d0): the native draws read the game's own
-        // palette cache (`0x484dc0`,
-        // `game::native_targets_glue::stage_palette_header`), never D3D's.
-        0x003f_84d0 => Answer::Return { eax: None, cleanup: 4 },
         // The CRT initialiser table calls it (`0x2d1d0b`) before the title
         // runs; it stores constants and nothing else.
         0x003f_76e0 => Answer::DeviceDefaults,
@@ -308,13 +293,16 @@ mod tests {
             "D3DResource_AddRef",
             "D3D_BlockOnTime",
             "D3DDevice_SetShaderConstantMode",
+            "D3DResource_IsBusy (0x3fb710)",
+            "D3D_BlockOnResource",
+            "CDevice_KickOff",
+            "D3DDevice_SetPalette",
         ] {
             assert_eq!(named(gap), Answer::Gap, "{gap}");
         }
         // Its one live caller, `0x17d2a0`, is Rust (`engine::native_cache_flush`).
         assert_eq!(named("D3DResource_Release"), Answer::Gap);
         assert_eq!(named("D3D_SetFence"), Answer::SetFence);
-        assert_eq!(named("CDevice_KickOff"), Answer::Return { eax: None, cleanup: 0 });
     }
 
     /// Each entry that is a gap has only callers Rust implements in place
@@ -323,21 +311,66 @@ mod tests {
     #[test]
     fn a_gap_entry_has_only_replaced_callers() {
         use guest_layout::points;
-        let callers: [(&str, &[u32]); 6] = [
+        let callers: [(&str, &[u32]); 10] = [
             ("D3DDevice_Swap", &[points::BOOT_DISPLAY_ONCE.base, points::RENDER_PRESENT.base]),
             ("D3DDevice_PersistDisplay", &[points::DISPLAY_PERSIST.base]),
             ("D3D device teardown (0x3fc530)", &[points::BOOT_DISPLAY_ONCE.base, points::RASTERIZER_DISPOSE.base]),
             ("D3DResource_AddRef", &[points::RENDER_PRESENT.base, points::FRAME_BUFFERS_CREATE.base]),
             ("D3D_BlockOnTime", &[points::PALETTE_CREATE.base]),
             ("D3DDevice_SetShaderConstantMode", &[points::RASTERIZER_INITIALIZE.base]),
+            // `0x1de50`'s one caller is the view begin, which is Rust
+            // (`display::retire_targets` makes its walk without the busy checks).
+            (
+                "D3DResource_IsBusy (0x3fb710)",
+                &[
+                    points::TARGET_SLOT_FREE.base,
+                    points::RENDER_VIEW_BEGIN.base,
+                    points::CACHE_ENTRY_BLOCKED.base,
+                    points::CACHE_ENTRY_RELEASE.base,
+                    points::RESOURCE_LIST_BUSY.base,
+                ],
+            ),
+            // `0x1568d0` is `bink_hle`'s in playback and never reached with
+            // no movie; `0x24ee0`'s only call is its mode 2, which its one
+            // caller `0x245c0` never passes
+            // (`engine/tests/screen_record_differential.rs`).
+            (
+                "D3D_BlockOnResource",
+                &[
+                    points::RESOURCE_LOCK.base,
+                    points::CACHE_ENTRY_RELEASE.base,
+                    points::RESOURCE_LIST_BLOCK.base,
+                    points::RENDER_PRESENT.base,
+                    points::DEFAULT_TEXTURES_CREATE.base,
+                ],
+            ),
+            // The allocators' kicks are skipped at their waits
+            // (`guest_layout::points::cache_wait`).
+            (
+                "CDevice_KickOff",
+                &[points::CACHE_FLUSH.base, points::CACHE_FLUSH_SECOND.base, points::CACHE_UNLOAD_OWNER.base],
+            ),
+            (
+                "D3DDevice_SetPalette",
+                &[
+                    points::RASTERIZER_INITIALIZE.base,
+                    points::SCENE_PALETTES_RESET.base,
+                    points::PALETTE_BIND.base,
+                    points::LAYER_END.base,
+                ],
+            ),
         ];
-        let want: [&[u32]; 6] = [
+        let want: [&[u32]; 10] = [
             &[0x12420, 0x13f10],
             &[0x22376b],
             &[0x12420, 0x141c0],
             &[0x13f10, 0x14600],
             &[0x1d3f0],
             &[0x12560],
+            &[0x1db90, 0x12a50, 0x12d1a0, 0x12d200, 0x223d80],
+            &[0x1d5e0, 0x12d200, 0x223e00, 0x13f10, 0x1d0e0],
+            &[0x12d0a0, 0x12e0c0, 0x12e150],
+            &[0x12560, 0x15b70, 0x15c90, 0x445d0],
         ];
         for ((name, got), want) in callers.iter().zip(want) {
             assert_eq!(&got[..], want, "{name}");
@@ -348,7 +381,7 @@ mod tests {
     #[test]
     fn the_rest_are_named_gaps() {
         let gaps: Vec<&str> = ENTRIES.iter().filter(|e| answer(e.0) == Answer::Gap).map(|e| e.1).collect();
-        assert_eq!(gaps.len(), 89 - 34 - 6, "{gaps:?}");
+        assert_eq!(gaps.len(), 89 - 34 - 2, "{gaps:?}");
         for name in [
             "D3DDevice_Swap",
             "D3DResource_AddRef",
