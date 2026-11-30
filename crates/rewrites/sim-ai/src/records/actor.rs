@@ -180,6 +180,40 @@ guest_layout::record! {
         o724 @ 0x724: u32,
         o764 @ 0x764: f32,
         o7e0 @ 0x7e0: u32,
+        /// Set from a notice's bit 8 (`1e4570`, lane 9).
+        o224 @ 0x224: u8,
+        /// Cleared when `o225` is written (`1e4650`).
+        o226 @ 0x226: u8,
+        /// Cleared by `1e4570`.
+        o227 @ 0x227: u8,
+        /// Tested by `1e3920` and `1e4290` for the target.
+        o229 @ 0x229: u8,
+        /// Cleared by `1e17d0` with the target reference's `+0x266`.
+        o270 @ 0x270: u16,
+        /// A reference `1e17d0` lets go of.
+        o348 @ 0x348: u32,
+        /// A float `1e3920` answers when it is not zero.
+        o4cc @ 0x4cc: f32,
+        /// A position record `1e3370` reads when `o50c` is set (`+0x4ec`, with a word at `+0xc`).
+        o4ec @ 0x4ec: [f32; 4],
+        /// Tested by `1e3370`.
+        o5d0 @ 0x5d0: u8,
+        /// A position `1e3370` hands out when `o5d0` is set.
+        o5ec @ 0x5ec: [f32; 3],
+        /// Set by `1e4220`; bit 27 of `o810` follows it.
+        o6d0 @ 0x6d0: u8,
+        /// A vector `1e1e50` hands out.
+        o758 @ 0x758: [f32; 3],
+        /// A reference `1e17d0` lets go of.
+        o7e4 @ 0x7e4: u32,
+        /// The tick the unit command `1e4310` last got taken.
+        o7c8 @ 0x7c8: u32,
+        /// A word `1e1de0` compares with 2.
+        o328 @ 0x328: i16,
+        /// The amount `1e28b0` set (`o3b8` is its flag).
+        o3bc @ 0x3bc: f32,
+        /// The direction `1e28b0` set, normalised.
+        o3c0 @ 0x3c0: [f32; 3],
         /// The animation mode the unit control hands the unit (`1e4390`).
         animation_mode @ 0x7fc: u32,
         o800 @ 0x800: u32,

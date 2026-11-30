@@ -123,3 +123,32 @@ pub async fn fb9ef0(cx: &mut AiCx<'_>, object: u32) -> [f32; 3] {
     call_mem(cx, 0xb9ef0, &[(Reg::Eax, object)], &[], &mut mem).await;
     mem[0].as_ref().expect("the block comes back").to_floats::<3>()
 }
+
+/// `b7360` (`eax` an object): the object's body flag update that follows a flag write at `+0x10a`.
+pub async fn fb7360(cx: &mut AiCx<'_>, object: u32) {
+    call(cx, 0xb7360, &[(Reg::Eax, object)], &[]).await;
+}
+
+/// `b83b0` (stack 0 an object, stack 1 a flag): the object's first release step.
+pub async fn fb83b0(cx: &mut AiCx<'_>, object: u32, flag: u32) {
+    call(cx, 0xb83b0, &[], &[object, flag]).await;
+}
+
+/// `b8460` (stack 0 an object, stack 1 a flag): the object's second release step.
+pub async fn fb8460(cx: &mut AiCx<'_>, object: u32, flag: u32) {
+    call(cx, 0xb8460, &[], &[object, flag]).await;
+}
+
+/// `b58c0` (stack 0 a word, stack 1 a mask): queues the object word's effect.
+pub async fn fb58c0(cx: &mut AiCx<'_>, word: u32, mask: u32) {
+    call(cx, 0xb58c0, &[], &[word, mask]).await;
+}
+
+/// `cb500` (stack: the unit, four words, a pointer to three floats, written; `ret` by the callee): the unit's
+/// position for the four words `1e3b00` was given.
+pub async fn fcb500(cx: &mut AiCx<'_>, unit: u32, words: [u32; 4]) -> [f32; 3] {
+    let stack = [unit, words[0], words[1], words[2], words[3], 0];
+    let mut mem = [Some(Mem::new(Slot::Stack(5), &[0; 3]))];
+    call_mem(cx, 0xcb500, &[], &stack, &mut mem).await;
+    mem[0].expect("the block comes back").to_floats::<3>()
+}

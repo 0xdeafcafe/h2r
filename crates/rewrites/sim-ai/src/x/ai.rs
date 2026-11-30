@@ -274,10 +274,10 @@ pub async fn f294380(cx: &mut AiCx<'_>, flock: Handle, object: Handle) {
     call(cx, 0x294380, &[(Reg::Eax, flock.raw())], &[object.raw()]).await;
 }
 
-/// `2628f0` (stack 0 an actor): the actor lets go of its prop reference to its target
-/// (`[0x470fa0]`, none).
+/// `2628f0` (stack 0 an actor, stack 1 the word `[0x470fa0]`, all ones as loaded; `ret 8`): the actor
+/// lets go of its prop reference to its target.
 pub async fn f2628f0(cx: &mut AiCx<'_>, actor: Handle) {
-    call(cx, 0x2628f0, &[], &[actor.raw()]).await;
+    call(cx, 0x2628f0, &[], &[actor.raw(), u32::MAX]).await;
 }
 
 /// `262ba0` (`eax` an actor).
@@ -731,4 +731,58 @@ pub async fn f1c3770(cx: &mut AiCx<'_>, object: u32, flag: bool) {
 /// `200240` (`eax` a word, stack 0 a word, `ret 4`): what `1ca9f0` forwards to with the AI on.
 pub async fn f200240(cx: &mut AiCx<'_>, first: u32, second: u32) {
     call(cx, 0x200240, &[(Reg::Eax, first)], &[second]).await;
+}
+
+/// `290bf0` (`eax` a swarm): the swarm's lifecycle step for its first object (`1e1150` calls it after a team change).
+pub async fn f290bf0(cx: &mut AiCx<'_>, swarm: u32) {
+    call(cx, 0x290bf0, &[(Reg::Eax, swarm)], &[]).await;
+}
+
+/// `28e2b0` (`eax` a swarm): the swarm's objects take the flag `1e2a00` asks for.
+pub async fn f28e2b0(cx: &mut AiCx<'_>, swarm: u32) {
+    call(cx, 0x28e2b0, &[(Reg::Eax, swarm)], &[]).await;
+}
+
+/// `268810` (`eax` a clump): the clump is in use (byte `+0x1c` 1, word `+0x24` 1).
+pub async fn f268810(cx: &mut AiCx<'_>, clump: u32) {
+    call(cx, 0x268810, &[(Reg::Eax, clump)], &[]).await;
+}
+
+/// `203360` (stack 0 a squad): the squad's per-member reset.
+pub async fn f203360(cx: &mut AiCx<'_>, squad: u32) {
+    call(cx, 0x203360, &[], &[squad]).await;
+}
+
+/// `203d70` (stack 0 an actor, stack 1 a squad word, stack 2 a flag; `ret 0xc`): puts the actor in the squad.
+pub async fn f203d70(cx: &mut AiCx<'_>, actor: Handle, squad: u32, flag: u32) {
+    call(cx, 0x203d70, &[], &[actor.raw(), squad, flag]).await;
+}
+
+/// `1e5450` (`ecx` an actor, stack 0 a weapon definition tag; `ret 4`): the element of its character's block at
+/// tag `+0xe4` (stride `0xb4`, key `+4`) for the definition, searched along the character's parent chain, as a
+/// guest pointer; zero when none has one.
+pub async fn f1e5450(cx: &mut AiCx<'_>, actor: Handle, definition: u32) -> u32 {
+    call(cx, 0x1e5450, &[(Reg::Ecx, actor.raw())], &[definition]).await.eax
+}
+
+/// `210c90` (`eax` a pointer to a position record of four words, `ebx` a pointer to three floats, `edi` a pointer
+/// to three floats, written): the vector from the second to the first, or the record's own when its word `+0xc`
+/// is not none.
+pub async fn f210c90(cx: &mut AiCx<'_>, record: [u32; 4], from: [f32; 3]) -> [f32; 3] {
+    let mut mem = [
+        Some(Mem::new(Slot::Reg(Reg::Eax), &record)),
+        Some(Mem::floats(Slot::Reg(Reg::Ebx), &from)),
+        Some(Mem::new(Slot::Reg(Reg::Edi), &[0; 3])),
+    ];
+    call_mem(cx, 0x210c90, &[], &[], &mut mem).await;
+    mem[2].expect("the block comes back").to_floats::<3>()
+}
+
+/// `d0e00` (`eax` an object, `xmm0` a float): sets the object's body flags and the float `+0x2b8` (`xmm0` times `0.25`).
+pub async fn fd0e00(cx: &mut AiCx<'_>, object: u32, value: f32) {
+    let mut args = crate::entry::Args::none();
+    args.regs[Reg::Eax as usize] = object;
+    args.xmm0 = value.to_bits();
+    let st = super::Stores { ai: &mut *cx.ai, objects: &mut *cx.objects, rng: &mut *cx.rng };
+    cx.host.callout(0xd0e00, &mut args, st).await;
 }

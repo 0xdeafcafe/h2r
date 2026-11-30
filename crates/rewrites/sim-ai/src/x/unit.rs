@@ -124,3 +124,8 @@ pub async fn f118e10(cx: &mut AiCx<'_>, unit: u32) -> [f32; 3] {
     call_mem(cx, 0x118e10, &[(Reg::Eax, unit)], &[], &mut mem).await;
     mem[0].as_ref().expect("the block comes back").to_floats::<3>()
 }
+
+/// `e68c0` (`ecx` a command code, stack 0 a unit): runs the unit command of that code with no operands.
+pub async fn fe68c0(cx: &mut AiCx<'_>, code: u32, unit: u32) {
+    call(cx, 0xe68c0, &[(Reg::Ecx, code)], &[unit]).await;
+}
