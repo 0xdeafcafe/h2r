@@ -11,13 +11,22 @@
 //! | `0x152e53..0x152ea3` (the walk `0xbaeb0`, types 0 and 1) | [`clear_targets`] | each object holding the player at `+0x2a8` has it set to -1 (a distributed client's leaving) |
 //! | `0x152340` | [`rescan`] | the players' bookkeeping bytes `G+4` and `G+5` after a detach |
 //! | `0x1921f0(player)`, `0x192b20` | [`juggernaut_leave`] | Juggernaut's slot `+0x1c`: the role mask's bit cleared, the teams' mask rebuilt |
+//! | `0xcbf60(unit, flag)`, with `0x10ccc0` and `0xcc810` | [`release_unit`] | the unit's `+0x134` bits 0 and 1, each weapon at `+0x218` released (`0x10ccc0`: the `+0x12c` bit 3, the engine record `0x15e300` writes), then the seat walk `0xcc810` clearing and re-claiming `+0x248` and `+0x24c` over the children at `+0x10` |
 //!
 //! The callees that touch the objects, the engine and the network are
 //! [`Seams`]; the control bind and the block refresh are
 //! [`membership::Seams`]. `0x14cad0`'s second argument (the unit to attach)
 //! is the register `ebx`, which `0x152df0` holds at -1: its attach half
 //! (`0x14cbb7..0x14cc83`) never runs from here, and is not ported.
+//! [`release_unit`]'s seat-claim notice `0x1bbdf0` is the caller's (a named
+//! gap in `engine::envelope`); every other read the release makes is over
+//! the objects store, the tag definitions and the engine's globals. A body
+//! shorter than an offset the release reads, or an index that points
+//! outside it (the store's bodies are typed; retail's are not), reads as -1
+//! for a word, `0xffff` for a half and 0 for a byte, and a link such a
+//! word names is not followed.
 
+use guest_layout::memory::{GuestMemory, MemFault};
 use sim_objects::ObjectTable;
 use sim_world::Handle;
 
@@ -58,7 +67,8 @@ pub trait Seams: membership::Seams {
     fn detach_fields(&mut self, unit: u32, player: u32) -> Result<u32, Self::Error>;
     /// `0xb58c0(entity, flags)`: the entity's update flags.
     fn entity_event(&mut self, entity: u32, flags: u32) -> Result<(), Self::Error>;
-    /// `0xcbf60(unit, flag)`: the unit released from its seat or owner.
+    /// `0xcbf60(unit, flag)`: [`release_unit`] over the objects store, the
+    /// tag definitions and the engine's globals.
     fn release_unit(&mut self, unit: u32, flag: u32) -> Result<(), Self::Error>;
     /// `0x13ac42` (`edx` the user): the local user's view released.
     fn user_released(&mut self, user: i32) -> Result<(), Self::Error>;
@@ -299,4 +309,305 @@ pub fn juggernaut_leave(players: &PlayersState, roles: u16, raw: u32) -> (u16, u
         }
     }
     (roles, teams)
+}
+
+/// `[0x4e3b44]`: the tag datum array (16-byte entries, `+8` the tag's
+/// definition body). An object's body starts with its definition's tag.
+const TAGS: u32 = 0x004e_3b44;
+/// `[0x4e9ae8]`: the engine's globals (`+0xc14` the engine index, `+0xc18`
+/// the record count, `+0xc1c` the `0x10`-byte records `0x15e300` walks).
+const ENGINE_GLOBALS: u32 = 0x004e_9ae8;
+/// The engines table the index names.
+const ENGINES: u32 = 0x0055_e4d0;
+/// The unit's in-seat words the release's walk claims a child into:
+/// `+0x248` the seat that controls it, `+0x24c` the mount (a parent or a
+/// gunner's seat).
+const SEAT: usize = 0x248;
+const MOUNT: usize = 0x24c;
+/// The unit's first child (`+0x10`) and each child's next sibling (`+0xc`).
+const FIRST_CHILD: usize = 0x10;
+const NEXT_SIBLING: usize = 0xc;
+/// The child's seat index in its parent's definition (`+0x1fc`), and the
+/// index into its own body's arrays (`+0x346`: a byte at `+8`, a word at
+/// `+4`).
+const CHILD_SEAT: usize = 0x1fc;
+const CHILD_INDEX: usize = 0x346;
+/// The four weapons a unit holds (`+0x218`), each released by `0x10ccc0`.
+const WEAPONS: usize = 0x218;
+/// Retail's walks and recursions are unbounded; the port caps the sibling
+/// walk and the depth above what the retail object count can reach.
+const WALK_CAP: u32 = 0x1000;
+const DEPTH_CAP: u32 = 0x800;
+
+fn word(b: &[u8], at: usize) -> u32 {
+    b.get(at..at + 4).map_or(u32::MAX, |s| u32::from_le_bytes([s[0], s[1], s[2], s[3]]))
+}
+
+fn half(b: &[u8], at: usize) -> u16 {
+    b.get(at..at + 2).map_or(0xffff, |s| u16::from_le_bytes([s[0], s[1]]))
+}
+
+fn put_word(b: &mut [u8], at: usize, v: u32) {
+    if let Some(s) = b.get_mut(at..at + 4) {
+        s.copy_from_slice(&v.to_le_bytes());
+    }
+}
+
+/// The seat-claim notice the walk makes when a unit's `+0x248` changes:
+/// `0x1bbdf0(unit, old)`, `eax` the unit and `edx` the word it held. The
+/// caller's (a named gap in `engine::envelope`).
+pub type SeatNotice<'n> = dyn FnMut(u32, u32) -> Result<(), MemFault> + 'n;
+
+/// `0xcbf60(unit, flag)`: the unit released from its seat and its owner.
+/// The `+0x12c`, `+0x130` and `+0x13c` all -1 (no seat, no owner, no
+/// controller) leaves the release on `flag`; any of them set forces it on;
+/// the body's `+0x10a` bit 2 forces it off. On is the `+0x134` bits 0 and
+/// 1. Each of the four weapons at `+0x218` then goes through `0x10ccc0`
+/// ([`release_weapon`]), and the seat walk `0xcc810`
+/// ([`seat_walk`]) re-claims the unit's `+0x248` and `+0x24c` over its
+/// children, noticing through `notice` when `+0x248` changed.
+pub fn release_unit(
+    objects: &mut ObjectTable,
+    m: &mut dyn GuestMemory,
+    unit: u32,
+    flag: u32,
+    notice: &mut SeatNotice<'_>,
+) -> Result<(), MemFault> {
+    let Some(h) = objects.handle_at(unit as u16) else { return Ok(()) };
+    let weapons: [u32; 4] = {
+        let b = &mut objects.get_mut(h).expect("a live slot").body;
+        // `+0x12c`, `+0x130` and `+0x13c`: no seat, no owner, no controller.
+        let unseated = word(b, 0x12c) == u32::MAX
+            && word(b, 0x130) == u32::MAX
+            && word(b, CONTROL_PREV) == u32::MAX;
+        let mut on = if unseated { flag as u8 } else { 1 };
+        if b.get(0x10a).is_some_and(|v| v >> 2 & 1 != 0) {
+            on = 0;
+        }
+        let flags = if on != 0 { word(b, 0x134) | 3 } else { word(b, 0x134) & !3 };
+        put_word(b, 0x134, flags);
+        std::array::from_fn(|i| word(b, WEAPONS + 4 * i))
+    };
+    for w in weapons {
+        if w != u32::MAX {
+            release_weapon(objects, m, w)?;
+        }
+    }
+    seat_walk(objects, m, unit, 0, notice)
+}
+
+/// `0x10ccc0(handle)`: one weapon of a released unit. The `+0x12c` bit 0
+/// set names the object at `+0x154` whose controller (`+0x13c`) decides the
+/// weapon's `+0x12c` bit 3 (held). A weapon whose header type is 2 with the
+/// body's `+0x16c` bit 6 then has `0x15e300` ([`engine_record`]) copy its
+/// controller into the engine's record.
+fn release_weapon(
+    objects: &mut ObjectTable,
+    m: &mut dyn GuestMemory,
+    handle: u32,
+) -> Result<(), MemFault> {
+    let Some(h) = objects.handle_at(handle as u16) else { return Ok(()) };
+    let held = {
+        let o = objects.get(h).expect("a live slot");
+        o.body.get(0x12c).is_some_and(|v| v & 1 != 0)
+            && o.body.get(0x154..0x158).is_some()
+            && objects
+                .handle_at(word(&o.body, 0x154) as u16)
+                .and_then(|w| objects.get(w))
+                .is_some_and(|owner| word(&owner.body, CONTROL_PREV) != u32::MAX)
+    };
+    {
+        let b = &mut objects.get_mut(h).expect("a live slot").body;
+        if let Some(v) = b.get_mut(0x12c) {
+            *v = if held { *v | 8 } else { *v & 0xf7 };
+        }
+    }
+    let o = objects.get(h).expect("a live slot");
+    if (1u32 << (o.kind & 31)) & 4 != 0 && o.body.get(0x16c).is_some_and(|v| v >> 6 & 1 != 0) {
+        engine_record(objects, m, handle)?;
+    }
+    Ok(())
+}
+
+/// `0x15e300(handle)`: the engine globals' record array (`+0xc1c`, the
+/// count at `+0xc18`) walked for the last record holding `handle`; the
+/// object its `+8` names gives its `+0x13c` to the record's `+0xc`. No
+/// engine loaded, a `+8` of -1 or an object the store does not hold leaves
+/// the records alone.
+fn engine_record(
+    objects: &mut ObjectTable,
+    m: &mut dyn GuestMemory,
+    handle: u32,
+) -> Result<(), MemFault> {
+    let globals = m.u32(ENGINE_GLOBALS)?;
+    let index = m.u32(globals.wrapping_add(0xc14))?;
+    if m.u32(ENGINES.wrapping_add(index.wrapping_mul(4)))? == 0 {
+        return Ok(());
+    }
+    let count = m.u32(globals.wrapping_add(0xc18))? as i32;
+    let mut found = 0u32;
+    if count > 0 {
+        let mut at = globals.wrapping_add(0xc1c);
+        for _ in 0..count {
+            if m.u32(at)? == handle {
+                found = at;
+            }
+            at = at.wrapping_add(0x10);
+        }
+    }
+    let object = m.u32(found.wrapping_add(8))?;
+    if object == u32::MAX {
+        return Ok(());
+    }
+    if let Some(controller) = objects
+        .handle_at(object as u16)
+        .and_then(|o| objects.get(o))
+        .map(|o| word(&o.body, CONTROL_PREV))
+    {
+        m.set_u32(found.wrapping_add(0xc), controller)?;
+    }
+    Ok(())
+}
+
+/// The definition body of the tag an object's body names.
+fn definition(m: &dyn GuestMemory, body: &[u8]) -> Result<u32, MemFault> {
+    let tags = m.u32(TAGS)?;
+    // The low word of the salted datum names the entry (`and eax,0ffffh`).
+    let at = tags.wrapping_add((word(body, 0) & 0xffff).wrapping_mul(16).wrapping_add(8));
+    m.u32(at)
+}
+
+/// `0xcc810(unit)`: the seat walk of a released unit. `+0x248` and `+0x24c`
+/// are cleared; the unit's definition (`+0xbc` bit 26) with a parent at
+/// `+0x14`, an empty `+0x12c` and a mounting parent type (header 0 or 1)
+/// mounts the parent in `+0x24c`. Two passes then walk the children at
+/// `+0x10` (siblings at `+0xc`), each child of a body type 0 or 1 (`+0xaa`)
+/// with a seat (`+0x1fc`) in the unit's definition (`+0x1cc`, records of
+/// `0xb0`): the seat's bit 11 without bit 13 only recurses; bit 18 with a
+/// controller (`+0x13c`) forces the gunner (bit 3); pass 0 takes a child
+/// the seat's bit 2 (driver) with bit 11 clear and its `+0x346` array's
+/// byte at `+8` clear, pass 1 one with bit 11 set and the word at `+4`
+/// negative, each folding the seat the record's `+0x3e` names in first;
+/// the driver claims `+0x248` (unless `+0x134` bit 1 is set or the seat is
+/// taken) and the gunner `+0x24c` (when empty, or the seat it holds). A
+/// child with no seat takes `+0x24c` on its own definition's `+0xbc` bit
+/// 25. Every walked child recurses, and a changed `+0x248` notices
+/// (`0x1bbdf0`) at the walk's end.
+fn seat_walk(
+    objects: &mut ObjectTable,
+    m: &mut dyn GuestMemory,
+    unit: u32,
+    depth: u32,
+    notice: &mut SeatNotice<'_>,
+) -> Result<(), MemFault> {
+    if depth > DEPTH_CAP {
+        return Ok(());
+    }
+    let Some(h) = objects.handle_at(unit as u16) else { return Ok(()) };
+    let def = definition(m, &objects.get(h).expect("a live slot").body)?;
+    let before = {
+        let b = &mut objects.get_mut(h).expect("a live slot").body;
+        let before = word(b, SEAT);
+        put_word(b, SEAT, u32::MAX);
+        put_word(b, MOUNT, u32::MAX);
+        before
+    };
+    if m.u32(def.wrapping_add(0xbc))? >> 26 & 1 != 0 {
+        let o = objects.get(h).expect("a live slot");
+        let parent = word(&o.body, PARENT);
+        if parent != u32::MAX && word(&o.body, 0x12c) == u32::MAX {
+            let mounts = objects
+                .handle_at(parent as u16)
+                .and_then(|p| objects.get(p))
+                .is_some_and(|p| (1u32 << (p.kind & 31)) & 3 != 0);
+            if mounts {
+                put_word(&mut objects.get_mut(h).expect("a live slot").body, MOUNT, parent);
+            }
+        }
+    }
+    for pass in 0..2 {
+        let mut cur = word(&objects.get(h).expect("a live slot").body, FIRST_CHILD);
+        let mut steps = 0u32;
+        while cur != u32::MAX && steps < WALK_CAP {
+            steps += 1;
+            let Some(child) = objects.handle_at(cur as u16) else { break };
+            let body = &objects.get(child).expect("a live slot").body;
+            if (1u32 << (body.get(0xaa).unwrap_or(0) & 31)) & 3 != 0 {
+                let seat = half(body, CHILD_SEAT);
+                if seat == 0xffff {
+                    let cdef = definition(m, body)?;
+                    if m.u32(cdef.wrapping_add(0xbc))? >> 25 & 1 != 0 {
+                        claim_mount(objects, h, cur);
+                    }
+                } else {
+                    let seats = m.u32(def.wrapping_add(0x1cc))?;
+                    let at = seats.wrapping_add((seat as i16 as i32).wrapping_mul(0xb0) as u32);
+                    let flags = m.u32(at)?;
+                    let boarding = flags >> 11 & 1 != 0;
+                    if !(boarding && flags >> 13 & 1 == 0) {
+                        let mut driver = flags >> 2 & 1 != 0;
+                        let mut gunner = flags >> 3 & 1 != 0;
+                        if flags >> 18 & 1 != 0 && word(body, CONTROL_PREV) != u32::MAX {
+                            gunner = true;
+                        }
+                        let index = half(body, CHILD_INDEX) as i16 as i32;
+                        let take = if pass == 0 {
+                            !boarding && body.get((index + 8) as usize).is_some_and(|v| v & 1 == 0)
+                        } else {
+                            boarding && word(body, (index + 4) as usize) >> 31 & 1 != 0
+                        };
+                        if take {
+                            if boarding {
+                                let next = m.u16(at.wrapping_add(0x3e))?;
+                                if next != 0xffff {
+                                    let nflags =
+                                        m.u32(seats.wrapping_add((next as i16 as i32).wrapping_mul(0xb0) as u32))?;
+                                    if nflags >> 2 & 1 != 0 {
+                                        driver = true;
+                                    }
+                                    if nflags >> 3 & 1 != 0 {
+                                        gunner = true;
+                                    }
+                                }
+                            }
+                            claim_seat(objects, h, cur, driver, gunner);
+                        }
+                    }
+                }
+                seat_walk(objects, m, cur, depth + 1, notice)?;
+            }
+            cur = word(&objects.get(child).expect("a live slot").body, NEXT_SIBLING);
+        }
+    }
+    if word(&objects.get(h).expect("a live slot").body, SEAT) != before {
+        notice(unit, before)?;
+    }
+    Ok(())
+}
+
+/// The `0xcc9b1` claim: the driver takes `+0x248` (unless `+0x134` bit 1 is
+/// set or a seat is held, the gunner then taking `+0x24c` only while it is
+/// empty); without the driver, the gunner takes `+0x24c` while it is empty
+/// or holds the seat.
+fn claim_seat(objects: &mut ObjectTable, h: Handle, cur: u32, driver: bool, gunner: bool) {
+    let b = &mut objects.get_mut(h).expect("a live slot").body;
+    let (held, mount) = (word(b, SEAT), word(b, MOUNT));
+    if driver && word(b, 0x134) >> 1 & 1 == 0 && held == u32::MAX {
+        put_word(b, SEAT, cur);
+        if gunner && mount == u32::MAX {
+            put_word(b, MOUNT, cur);
+        }
+    } else if gunner && (mount == u32::MAX || mount == held) {
+        put_word(b, MOUNT, cur);
+    }
+}
+
+/// The `0xcca35` claim: the gunner's `+0x24c` while it is empty or holds
+/// the seat.
+fn claim_mount(objects: &mut ObjectTable, h: Handle, cur: u32) {
+    let b = &mut objects.get_mut(h).expect("a live slot").body;
+    let (held, mount) = (word(b, SEAT), word(b, MOUNT));
+    if mount == u32::MAX || mount == held {
+        put_word(b, MOUNT, cur);
+    }
 }

@@ -15,7 +15,12 @@
 //! `leaves::engine_hook`, compared on the words, the team flags and the team
 //! rows it writes; the event show `19eb30` (with `19de80`, `19df10` and the
 //! iterator `19f240`, `19e890` stubbed) is `event_walk::plan` over a
-//! random announcements table, compared on the announcements it makes.
+//! random announcements table, compared on the announcements it makes. The
+//! unit release `cbf60` (the weapon release `10ccc0`, the record write
+//! `15e300` and the seat walk `cc810` run for real; the seat-claim notice
+//! `1bbdf0` stubbed) is `leaving::release_unit` over seeded tag definitions,
+//! seat arrays and engine records, compared on the objects' bodies, the
+//! record words and the notices.
 //!
 //! Needs the user's XBE (`H2_XBE`, or `disc/default.xbe`); skipped without it.
 #![cfg(feature = "differential")]
@@ -55,7 +60,7 @@ const ENGINE_OBJECT: u32 = 0x0078_6000;
 const VTABLE: u32 = 0x0078_6100;
 const SLOT: u32 = 0x0078_6200;
 const BODIES: u32 = 0x0078_8000;
-const BODY: usize = 0x300;
+const BODY: usize = 0x360;
 const ENGINE_INDEX: u32 = 3;
 
 const BIND: u32 = 0x0018_72d0;
@@ -74,6 +79,20 @@ const LEAVE: u32 = 0x0015_2df0;
 const JUGGERNAUT: u32 = 0x0019_21f0;
 const JUGGERNAUT_PTR: u32 = 0x0051_0c9c;
 const JUGGERNAUT_BLOCK: u32 = 0x0078_1a00;
+/// `0x1bbdf0`, the seat-claim notice below the release `0xcbf60`: the one
+/// callee the release's test stubs.
+const SEAT_NOTICE: u32 = 0x001b_bdf0;
+/// The tag cache `[0x4e3b44]` names (16-byte entries, `+8` the definition)
+/// and its definitions (`+0xbc` the flags, `+0x1cc` the seat array).
+const TAG_CACHE: u32 = 0x0079_5000;
+const TAG_DEFS: u32 = 0x0079_6000;
+const TAG_COUNT: u32 = 4;
+/// Each definition's seats, `0xb0` apart (`+0` the flags, `+0x3e` the next).
+const SEAT_ARRAYS: u32 = 0x0079_8000;
+const SEATS_PER_DEF: u32 = 4;
+/// The engine globals' records `0x15e300` walks (`+0xc1c`, count `+0xc18`).
+const RECORDS: u32 = ENGINE_GLOBALS + 0xc1c;
+const RECORD_WORDS: usize = 0x30;
 
 thread_local! {
     /// Run `0xbaeb0` for real in [`lifted`].
@@ -117,6 +136,7 @@ enum Call {
     Event { kind: u32, player: u32, team: i32 },
     Flush,
     Announce { player: u32, row: u32, event: u32 },
+    SeatNotice { unit: u32, old: u32 },
 }
 
 /// The seeded scene.
@@ -256,11 +276,28 @@ fn state(s: &Scene) -> PlayersState {
 /// The lifted function at `entry` run to its return with the stack
 /// arguments `args` and the register `esi`, its callees stubbed.
 fn lifted(mem: &mut FlatMemory, entry: u32, args: &[u32], esi: u32) -> Vec<Call> {
-    lifted_edi(mem, entry, args, esi, 0)
+    lifted_stubs(mem, entry, args, esi, 0, &CALLEES)
 }
 
 /// [`lifted`] with `edi` too (the event `19eb30` takes there).
 fn lifted_edi(mem: &mut FlatMemory, entry: u32, args: &[u32], esi: u32, edi: u32) -> Vec<Call> {
+    lifted_stubs(mem, entry, args, esi, edi, &CALLEES)
+}
+
+/// The callees every leave-side test stubs.
+const CALLEES: [u32; 13] =
+    [BIND, REFRESH, TARGETS, ENTITY, RELEASE, USER, FORGET, NOTICE, HOOK, SLOT, EVENT, FLUSH, ANNOUNCE];
+
+/// The lifted function with the callees to stub named: the release's test
+/// runs everything below `0xcbf60` for real but the notice `1bbdf0`.
+fn lifted_stubs(
+    mem: &mut FlatMemory,
+    entry: u32,
+    args: &[u32],
+    esi: u32,
+    edi: u32,
+    stubs: &[u32],
+) -> Vec<Call> {
     let image = lifted::image::Image::get().expect("image");
     let mut code = image.original();
     code.prime(entry);
@@ -274,7 +311,6 @@ fn lifted_edi(mem: &mut FlatMemory, entry: u32, args: &[u32], esi: u32, edi: u32
     cpu.gpr[7] = edi;
     cpu.x87.control = 0x027f;
     let mut calls = Vec::new();
-    let stubs = [BIND, REFRESH, TARGETS, ENTITY, RELEASE, USER, FORGET, NOTICE, HOOK, SLOT, EVENT, FLUSH, ANNOUNCE];
     for _ in 0..200_000 {
         match lifted::code::step(&mut code, &mut cpu, mem).unwrap_or_else(|e| panic!("{entry:#x}: {e}")) {
             Flow::Return { target } if target == EXIT => return calls,
@@ -333,6 +369,12 @@ fn lifted_edi(mem: &mut FlatMemory, entry: u32, args: &[u32], esi: u32, edi: u32
                     ANNOUNCE => {
                         calls.push(Call::Announce { player: eax, row: ecx, event: arg(0) });
                         4
+                    }
+                    SEAT_NOTICE => {
+                        // `1bbdf0` takes the unit in `eax` and the seat it
+                        // held in `edx`, cdecl.
+                        calls.push(Call::SeatNotice { unit: eax, old: edx });
+                        0
                     }
                     _ => {
                         calls.push(Call::Flush);
@@ -828,4 +870,173 @@ fn target_walk_matches_lifted() {
     }
     REAL_WALK.set(false);
     assert!(cleared > 200 && skipped > 200, "the cases clear and keep targets ({cleared}, {skipped})");
+}
+
+/// The unit release `0xcbf60` as `leaving::release_unit`, run for real on
+/// both sides (the weapon release `10ccc0` with the record write `15e300`
+/// and the seat walk `cc810` included; only the seat-claim notice `1bbdf0`
+/// is stubbed on the lifted side and logged on the port's): the objects'
+/// bodies after, the engine's record words and the notices in order.
+///
+/// Every link and index the walk follows is seeded to name a live slot, one
+/// of the four tag definitions or none, so the lifted walk and the port
+/// read the same bytes: the sibling and child links point at later slots
+/// (no cycle; `cc810` has no bound of its own), every body names a seeded
+/// tag and seat, and the engine's records hold the one weapon handle the
+/// bodies carry.
+#[test]
+fn unit_release_matches_lifted() {
+    let Some(image) = lifted::image::Image::get() else { return };
+    let mut base = image.ram.clone();
+    base.bytes.truncate(RAM);
+    let mut seed = Seed(0x0cbf_6000_cc81_0ccc);
+    let (mut noticed, mut claimed, mut mounted, mut released, mut recorded) = (0, 0, 0, 0, 0);
+    for case in 0..400 {
+        let mut s = scene(&mut seed);
+        let wslot = seed.next() % 16;
+        let weapon = (0x8001 + wslot) << 16 | wslot;
+        for (i, b) in s.bodies.iter_mut().enumerate() {
+            let i = i as u32;
+            // The tag the body names, and the child links: none or a later
+            // slot, so no list or recursion cycles.
+            b[0..2].copy_from_slice(&((seed.next() % TAG_COUNT) as u16).to_le_bytes());
+            let link = |seed: &mut Seed| -> u32 {
+                if i == 15 || seed.next() % 2 == 0 {
+                    u32::MAX
+                } else {
+                    let up = i + 1 + seed.next() % (15 - i);
+                    (0x8001 + up) << 16 | up
+                }
+            };
+            b[0xc..0x10].copy_from_slice(&link(&mut seed).to_le_bytes());
+            b[0x10..0x14].copy_from_slice(&link(&mut seed).to_le_bytes());
+            // The object the held test reads, the seat the child takes, the
+            // index into the body's own arrays and the body's type.
+            let p = seed.next() % 16;
+            b[0x154..0x158].copy_from_slice(&((0x8001 + p) << 16 | p).to_le_bytes());
+            let seat =
+                if seed.next() % 3 == 0 { 0xffffu16 } else { (seed.next() % SEATS_PER_DEF) as u16 };
+            b[0x1fc..0x1fe].copy_from_slice(&seat.to_le_bytes());
+            b[0x346..0x348].copy_from_slice(&((0x200 + seed.next() % 8) as u16).to_le_bytes());
+            b[0xaa] = [0, 1, 2, 3, 32][seed.next() as usize % 5];
+            // The four weapons: none, or the one handle the records hold.
+            for w in 0..4usize {
+                let held = if seed.next() % 3 == 0 { u32::MAX } else { weapon };
+                b[0x218 + 4 * w..0x21c + 4 * w].copy_from_slice(&held.to_le_bytes());
+            }
+            // The unseated words: sometimes all -1, so the flag decides.
+            if seed.next() % 4 == 0 {
+                b[0x12c..0x130].copy_from_slice(&u32::MAX.to_le_bytes());
+            }
+            if seed.next() % 4 == 0 {
+                b[0x130..0x134].copy_from_slice(&u32::MAX.to_le_bytes());
+            }
+            if seed.next() % 4 == 0 {
+                b[0x13c..0x140].copy_from_slice(&u32::MAX.to_le_bytes());
+            }
+        }
+        let mut mem = base.clone();
+        load(&mut mem, &s);
+        put(&mut mem, TAGS_PTR, &TAG_CACHE.to_le_bytes());
+        for t in 0..TAG_COUNT {
+            let def = TAG_DEFS + 0x200 * t;
+            put(&mut mem, TAG_CACHE + 16 * t + 8, &def.to_le_bytes());
+            put(&mut mem, def + 0xbc, &seed.next().to_le_bytes());
+            put(&mut mem, def + 0x1cc, &(SEAT_ARRAYS + 0x400 * t).to_le_bytes());
+            for r in 0..SEATS_PER_DEF {
+                let at = SEAT_ARRAYS + 0x400 * t + 0xb0 * r;
+                put(&mut mem, at, &seed.next().to_le_bytes());
+                let next =
+                    if seed.next() % 3 == 0 { 0xffffu16 } else { (seed.next() % SEATS_PER_DEF) as u16 };
+                put(&mut mem, at + 0x3e, &next.to_le_bytes());
+            }
+        }
+        let count = 1 + seed.next() % 3;
+        put(&mut mem, ENGINE_GLOBALS + 0xc18, &count.to_le_bytes());
+        for r in 0..count {
+            let at = RECORDS + 0x10 * r;
+            put(&mut mem, at, &weapon.to_le_bytes());
+            let object = if seed.next() % 4 == 0 {
+                u32::MAX
+            } else {
+                let o = seed.next() % 16;
+                (0x8001 + o) << 16 | o
+            };
+            put(&mut mem, at + 8, &object.to_le_bytes());
+        }
+        let slot = seed.next() % 16;
+        let unit = (0x8001 + slot) << 16 | slot;
+        let flag = u32::from(seed.next() % 2 != 0);
+        let mut objects = ObjectTable::new(16, 0x626f);
+        for ((body, flags), kind) in s.bodies.iter().zip(&s.flags).zip(&s.kinds) {
+            objects
+                .alloc(ObjectRecord {
+                    flags: *flags,
+                    kind: *kind,
+                    body_size: BODY as u16,
+                    body: body.clone(),
+                    ..Default::default()
+                })
+                .expect("a slot");
+        }
+        let before: Vec<[u32; 3]> = (0..16)
+            .map(|i| {
+                let b = &objects.at_slot_of(i).unwrap().1.body;
+                [
+                    u32::from_le_bytes(b[0x248..0x24c].try_into().unwrap()),
+                    u32::from_le_bytes(b[0x24c..0x250].try_into().unwrap()),
+                    u32::from_le_bytes(b[0x12c..0x130].try_into().unwrap()),
+                ]
+            })
+            .collect();
+        let records_before = bytes(&mut mem, RECORDS, RECORD_WORDS);
+        let mut rust = mem.clone();
+        let mut notices = Vec::new();
+        {
+            let mut view = View(&mut rust);
+            leaving::release_unit(&mut objects, &mut view, unit, flag, &mut |unit, old| {
+                notices.push((unit, old));
+                Ok(())
+            })
+            .unwrap();
+        }
+        let want = lifted_stubs(&mut mem, RELEASE, &[unit, flag], 0, 0, &[SEAT_NOTICE]);
+        let want_notices: Vec<(u32, u32)> = want
+            .iter()
+            .filter_map(|c| match c { Call::SeatNotice { unit, old } => Some((*unit, *old)), _ => None })
+            .collect();
+        assert_eq!(notices, want_notices, "release case {case}: the seat-claim notices");
+        for i in 0..16u16 {
+            let o = objects.at_slot_of(i).unwrap().1;
+            assert_eq!(
+                o.body,
+                bytes(&mut mem, BODIES + (BODY * usize::from(i)) as u32, BODY),
+                "release case {case}: object body {i}"
+            );
+        }
+        assert_eq!(
+            bytes(&mut rust, RECORDS, RECORD_WORDS),
+            bytes(&mut mem, RECORDS, RECORD_WORDS),
+            "release case {case}: the engine records"
+        );
+        let after: Vec<[u32; 3]> = (0..16)
+            .map(|i| {
+                let b = &objects.at_slot_of(i).unwrap().1.body;
+                [
+                    u32::from_le_bytes(b[0x248..0x24c].try_into().unwrap()),
+                    u32::from_le_bytes(b[0x24c..0x250].try_into().unwrap()),
+                    u32::from_le_bytes(b[0x12c..0x130].try_into().unwrap()),
+                ]
+            })
+            .collect();
+        claimed += before.iter().zip(&after).filter(|(b, a)| b[0] != a[0]).count();
+        mounted += before.iter().zip(&after).filter(|(b, a)| b[1] != a[1]).count();
+        released += before.iter().zip(&after).filter(|(b, a)| b[2] != a[2]).count();
+        recorded += usize::from(records_before != bytes(&mut mem, RECORDS, RECORD_WORDS));
+        noticed += want_notices.len();
+    }
+    assert!(
+        claimed > 100 && mounted > 100 && released > 20 && noticed > 50 && recorded > 20,
+        "the cases claim seats and mounts, release weapons, notice and record ({claimed}, {mounted}, {released}, {noticed}, {recorded})"
+    );
 }
