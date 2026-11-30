@@ -454,3 +454,117 @@ pub fn seat_leave(m: &mut dyn GuestMemory, unit: u32) -> Result<bool, MemFault> 
     Ok(true)
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use guest_layout::testing::FakeGuest;
+
+    /// The object pool, one body, the tag index and the request table
+    /// pointing every kind at one zeroed descriptor.
+    const ARRAY: u32 = 0x0062_0000;
+    const SLOTS: u32 = 0x0062_1000;
+    const BODY: u32 = 0x0063_0000;
+    const TAGS: u32 = 0x0053_0000;
+    const DESCRIPTOR: u32 = 0x0052_6000;
+
+    fn guest() -> FakeGuest {
+        let mut g = FakeGuest::new();
+        g.map(0x004e_0000, 0x1_0000).map(0x0046_7000, 0x1000).map(0x004f_5000, 0x1000);
+        g.put_u32(OBJECTS, ARRAY).put_u32(ARRAY + 0x44, SLOTS);
+        g.put_u32(0x004e_3b44, TAGS);
+        for kind in 0..0x24u32 {
+            g.put_u32(REQUESTS + kind * 4, DESCRIPTOR);
+        }
+        g.map(DESCRIPTOR, 0x1000).map(SLOTS, 0x1000).map(BODY, 0x1000);
+        g.put_u32(SLOTS + 8, BODY);
+        g
+    }
+
+    #[test]
+    fn the_exit_animation_maps_the_current_state_when_the_exit_is_now() {
+        let mut g = guest();
+        for (current, crouched, answer) in [
+            (0x0600_0085u32, false, 0x0600_0085u32),
+            (0x0600_0085, true, 0x0600_0087),
+            (0x0600_0086, true, 0x0600_0087),
+            (0x0600_0086, false, 0x0600_0086),
+            (0x0600_0084, false, 0x0600_0084),
+            (0x0400_0089, false, 0x0400_0089),
+            (0x0700_002c, false, 0x0700_002c),
+            (0x0700_0039, false, 0x0700_0039),
+            (0x0700_00c9, false, 0x0700_00c9),
+            (0x0500_00cb, false, 0x0500_00cb),
+            (0x1234_5678, false, 0x0700_0101),
+        ] {
+            g.put_u32(BODY + 0x14c, current);
+            assert_eq!(exit_animation(&mut g, 0, crouched, true).unwrap(), answer);
+        }
+    }
+
+    #[test]
+    fn clearing_a_pending_action_drops_only_its_bit() {
+        let mut g = guest();
+        g.put_u32(BODY + 0x346, 0x100);
+        g.put_u32(BODY + 0x100 + 4, 0xffff_ffff);
+        clear_pending_action(&mut g, 0, 0x1d).unwrap();
+        assert_eq!(g.u32(BODY + 0x100 + 4).unwrap(), 0xdfff_ffff);
+        clear_pending_action(&mut g, 0, 0x1c).unwrap();
+        assert_eq!(g.u32(BODY + 0x100 + 4).unwrap(), 0xcfff_ffff);
+        g.put_u32(BODY + 0x100 + 8, 1);
+        clear_pending_action(&mut g, 0, 0x20).unwrap();
+        assert_eq!(g.u32(BODY + 0x100 + 8).unwrap(), 0);
+    }
+
+    #[test]
+    fn a_seat_request_gates_on_the_unit_the_seat_and_the_seat_definition() {
+        let mut g = guest();
+        let seats = 0x0053_2000;
+        g.put_u32(BODY, 0x8000_0001);
+        g.put_u32(TAGS + (1 << 4) + 8, 0x0053_1000);
+        g.put_u32(0x0053_1000 + 0x1cc, seats);
+        // Seat 3's definition lacks bit 15: no request leaves, so no gap.
+        g.put_u32(seats + 3 * 0xb0, 0x7fff_ffff);
+        seat_request(&mut g, 0x17, 0, 3, 0, 0).unwrap();
+        seat_request(&mut g, 0x18, 0, 3, 0, 0).unwrap();
+        seat_request(&mut g, 0x17, u32::MAX, 3, 0, 0).unwrap();
+        seat_request(&mut g, 0x17, 0, -1, 0, 0).unwrap();
+    }
+
+    #[test]
+    fn an_actor_order_never_leaves_a_disabled_ai() {
+        let mut g = guest();
+        g.put_u32(AI_GLOBALS, 0x0053_3000);
+        g.put_u8(0x0053_3000 + 1, 0);
+        actor_exit_order(&mut g, 0x8000_0007).unwrap();
+    }
+
+    #[test]
+    fn the_root_of_the_parent_chain_answers_the_presence_bit() {
+        let mut g = guest();
+        g.put_u32(SLOTS + 12 + 8, BODY + 0x400);
+        g.put_u32(BODY + 0x14, 1);
+        g.put_u32(BODY + 0x400 + 0x14, u32::MAX);
+        g.put_u8(SLOTS + 12 + 2, 0x40);
+        assert!(root_present(&mut g, 0).unwrap());
+        g.put_u8(SLOTS + 12 + 2, 0x00);
+        assert!(!root_present(&mut g, 0).unwrap());
+    }
+
+    #[test]
+    fn a_unit_already_leaving_refuses_a_second_exit_request() {
+        let mut g = guest();
+        g.put_u32(BODY + 0x346, 0x100);
+        g.put_u32(BODY + 0x100 + 4, 0x2000_0000);
+        assert!(!seat_exit(&mut g, 0, &[0x1d, 0, 0, 0, 0, 0, 0, 0]).unwrap());
+    }
+
+    #[test]
+    fn a_unit_without_a_parent_or_a_seat_cannot_leave_it() {
+        let mut g = guest();
+        g.put_u32(BODY + 0x14, u32::MAX);
+        assert!(!try_exit_seat(&mut g, 0).unwrap());
+        g.put_u32(BODY + 0x14, 0x8000_0009);
+        g.put_u16(BODY + 0x1fc, 0xffff);
+        assert!(!try_exit_seat(&mut g, 0).unwrap());
+    }
+}
