@@ -636,6 +636,12 @@ impl Running {
     pub fn pending(&self) -> &[Call] {
         &self.pending
     }
+
+    /// The type of the record's script: a `uses` script's own type, not
+    /// the built-in's the VM plays.
+    pub fn game_type(&self) -> Type {
+        self.game_type
+    }
 }
 
 /// The `uses` script a game's record names

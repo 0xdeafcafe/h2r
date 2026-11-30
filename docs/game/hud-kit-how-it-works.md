@@ -404,7 +404,12 @@ does the rest:
    material's (`0x004e6980`), as the text draw does. A gauge's
    text is the one character of its picture for the value's fill as it
    draws now (`records::Widget::text`), so an eased fill sweeps through
-   the steps at any frame rate.
+   the steps at any frame rate. A kit text is one line: the walk shapes a
+   seam's string in the measure's room at its rectangle's place, since
+   the game's line measure takes a last word to a row the string's own
+   rectangle does not draw
+   ([native-hud-overlay.md](../graphics/native-hud-overlay.md), "The
+   override seam").
 6. **Crop** (the seam's sprite): for a cropped widget the seam
    picks the sprite as the game does (`hud_kit::sprite_pick`: the mode's
    sequence and its first sprite; a sequence with no sprites, its

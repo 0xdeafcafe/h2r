@@ -1,6 +1,6 @@
 # Game types without carriers
 
-Status: Design, with GT0 (the reads, [the GT0 note](notes/2026-11-24-game-type-engine-reads.md)), GT1 (the header), GT2 (eligible Slayer scripts on index 6 and script role traits), GT3 (King of the Hill and Territories own their zones), GT4 (the flag, bomb and ball as script objects), GT5 (filing and round-start lines), GT7 (the record mapping and the `GAME_ACTIVATE` swap, "Retail records"), GE1 to GE4 (the record clean-up, the wire codec, the protocol map and the engine object for the script index, with `rules/scoring.rs` gone), GE5 (every record that would score beside a retail engine starts on index 6 at `GAME_ACTIVATE`, whatever started it: a template, a film, a session or a saved record; the base HUD's feed, `rules/base_hud.rs`), GM1 (`crates/tools/firefight-kit/src/ground.rs`), GM2 (Studio's labels, **Build AI ground**, `ground.*` and `ground.save`, `crates/apps/studio/src/app/ground.rs`, and the `map` item's `ground` file, `workspace::GroundFile`) and GM4 (`siege.rules`'s labels, `rules::labels::reads`) built, and GM3's document, session, screens and builder built (the loader that reloads the built map into the running Forge session is not, below); "What the carrier supplies" is the state of the code and the slices are the order to change the rest in.
+Status: Design, with GT0 (the reads, [the GT0 note](notes/2026-11-24-game-type-engine-reads.md)), GT1 (the header), GT2 (eligible Slayer scripts on index 6 and script role traits), GT3 (King of the Hill and Territories own their zones), GT4 (the flag, bomb and ball as script objects), GT5 (filing and round-start lines), GT7 (the record mapping and the `GAME_ACTIVATE` swap, "Retail records"), GE1 to GE4 (the record clean-up, the wire codec, the protocol map and the engine object for the script index, with `rules/scoring.rs` gone), GE5 (every record that would score beside a retail engine starts on index 6 at `GAME_ACTIVATE`, whatever started it: a template, a film, a session or a saved record; the base HUD's feed, `rules/base_hud.rs`, for a Party game alone), GM1 (`crates/tools/firefight-kit/src/ground.rs`), GM2 (Studio's labels, **Build AI ground**, `ground.*` and `ground.save`, `crates/apps/studio/src/app/ground.rs`, and the `map` item's `ground` file, `workspace::GroundFile`) and GM4 (`siege.rules`'s labels, `rules::labels::reads`) built, and GM3's document, session, screens and builder built (the loader that reloads the built map into the running Forge session is not, below); "What the carrier supplies" is the state of the code and the slices are the order to change the rest in.
 Code: `crates/formats/rules/src` (`ir.rs` the header, `types.rs` the type table, `lang/check.rs`, `caps.rs`, `builtin/`), `crates/extensions/game/src/rules/` (`runtime.rs`, `objectives.rs`, `roles.rs`), `crates/formats/variants/src/portable.rs` (`record_for`), `crates/formats/variants/src/record.rs` (`check`, `clean_up`, `protocol`), `crates/formats/variants/src/wire.rs` (the codec), `crates/extensions/game/src/rules/record.rs` (the record hooks), `crates/extensions/game/src/rules/engine_object.rs` (the engine object), `crates/hooking/guest-layout/src/points/game_types.rs` (its image entries), `crates/extensions/game/src/community_variants.rs`. Tests: `crates/formats/rules/tests/engines.rs`, `tests/modes.rs`, `crates/rewrites/engine/tests/variant_record_differential.rs`, `crates/extensions/game/src/rules/runtime/tests/script_index.rs`.
 Switch: none (the `rules` feature).
 
@@ -34,7 +34,7 @@ engine and settings. See [rules-variants.md](rules-variants.md#the-record-of-a-s
 | The type area of the record | each engine's own settings and editor pages (`oddball_ball_speed`, `ctf_flag_type`), applying on that carrier only (`rules::settings::TABLE`) | **Code** | script options and common settings, with a zero type area on index 6 |
 | The menu category | Each save keeps the content category of its retail loader template. The lobby and pause lists file it by the script header (`community_variants::filed_type`). | **Code**, [community-gametypes.md](community-gametypes.md#tweakers) | built (GT5) |
 | The announcer's line at the start | The authority waits for the seated players, then broadcasts the script type's retail event, sends its custom clip cue, or stays silent. The carrier's player-ready slot cannot post a second line. | **Code**, `rules/start_line.rs`; **E** for the event path, [the GT0 note](notes/2026-11-24-game-type-engine-reads.md) | built (GT5) |
-| The HUD's objective parts and the scoreboard's labels | the replicated engine-globals entity is applied by each client's own engine slots after a type match (`0xa45e0`..`0xa4910`); events and the statborg need no engine; the HUD widget state (`0x13a050`) reads no engine; which widget shows which engine's state is not traced | **E**, partial, [the GT0 note](notes/2026-11-24-game-type-engine-reads.md) | HUD kit HUDs fed by script state ([hud-kit.md](hud-kit.md)); labels from `type`; **E first** for the widget map |
+| The HUD's objective parts and the scoreboard's labels | the replicated engine-globals entity is applied by each client's own engine slots after a type match (`0xa45e0`..`0xa4910`); events and the statborg need no engine; the HUD widget state (`0x13a050`) reads no engine; which widget shows which engine's state is not traced | **E**, partial, [the GT0 note](notes/2026-11-24-game-type-engine-reads.md) | retail's score plate stays; HUD kit HUDs fed by script state ([hud-kit.md](hud-kit.md)), with the base HUD in a Party game alone; labels from `type`; **E first** for the widget map |
 | The post-game report | the statborg carries scores for every engine; the report's per-engine part is keyed on the record's engine index copied at game start (`0x195a40`, the build at `0x232d77`), and its per-engine stat rows are written only by engine code | **E**, [firefight.md](firefight.md), "The game engine underneath"; [the GT0 note](notes/2026-11-24-game-type-engine-reads.md) | the statborg as it is; labels from `type` |
 
 Firefight already works this way: its record starts on the script index
@@ -184,9 +184,14 @@ A script whose options do not fit is refused.
   The Firefight director also speaks its type at the start of each director
   round. The game's announcer queue shares playback with the custom clips.
   See [the clip sources](../../art/announcer/README.md).
-- **HUD and scoreboard.** Slayer's HUD shows score and time. The base HUD
-  (`base`) shows the score under the game's `points` label and the clock.
-  Each type's objective parts are a HUD kit HUD of the kit's own: `ctf`
+- **HUD and scoreboard.** The retail score plate shows score and time.
+  Its widgets read no engine, so the game draws it on the script index as
+  on a retail record. The base HUD (`base`) shows the score under the
+  game's `points` label and the clock, two lines at the frame's bottom
+  right above the plate, in a Party game alone (`rules::base_hud::shows`):
+  the seven retail types have retail's plate, and Firefight and Siege
+  their own block in the same place (`firefight`, `siege`). Each type's
+  objective parts are a HUD kit HUD of the kit's own: `ctf`
   (both flags' places), `assault` (the bomb, with its fuse once armed),
   `oddball` (the holder and your held time), `koth` (the hill's state, held
   time and a phase's seconds left), `territories` (those held of the total) and `siege`
@@ -204,11 +209,12 @@ A script whose options do not fit is refused.
   state to draw until the `Show` record is built, and the waypoint of a
   thing that moves waits for the entity read. The navpoint of a flag, bomb
   or ball is over its carrier or where it lies, and the Territories count
-  is each viewer's own. The base HUD is fed (`rules::base_hud`): on a record on the
-  script index, each tick, each local player's score (the team's in a team
-  game) under the script's `points` label with the record's score limit,
-  and the round clock when the record has a time limit; any other game
-  hides it. A machine that runs no script says `Score`. At each round start the VM tells the game the header's `points`
+  is each viewer's own. The base HUD is fed (`rules::base_hud`): each
+  tick, each local player's score (the team's in a team game) with the
+  record's score limit, and the round clock when the record has a time
+  limit; the game's type is the running script's, and on a machine that
+  runs none the record's script reference's among the scripts it has.
+  A machine that runs no script says `Score`. At each round start the VM tells the game the header's `points`
   (`Game::points_label`, `FakeGame::scoreboard_label`); the retail
   scoreboard's own label is not traced ([the GT0 note](notes/2026-11-24-game-type-engine-reads.md), "The HUD and the scoreboard").
 - **Post-game.** The statborg's scores, under the `points` label.
@@ -255,9 +261,10 @@ on every machine, so a record of the script index is kept by the host
 and by each guest's decode alike.
 
 A game using the host-owned object cannot reach the retail kill or
-objective scoring slots, and none is hooked. GT6 supplies the base score
-and time HUD. The engine-globals entity uses the shared Slayer body on
-each client.
+objective scoring slots, and none is hooked. Retail's score plate shows
+the score and the clock, as on a retail record; the base HUD shows them
+under the script's `points` label in a Party game alone. The
+engine-globals entity uses the shared Slayer body on each client.
 
 **Old records on the script index.** At each multiplayer start, on every
 machine, a `before` of `GAME_ACTIVATE` (`rules/record.rs`) moves the
@@ -278,7 +285,7 @@ area zero, and the rest stays. Three kinds of record move:
   dropped; no script or director writes a type-area setting. A Slayer
   record saved before scripts that ride Slayer took the script index is
   one. A Firefight game's base HUD stays hidden: its score plate is the
-  Firefight HUD's (`rules::base_hud::on_script_index`).
+  Firefight HUD's (`rules::base_hud::shows`).
 
 Siege has no retail type and no disc record. Its record is the script's own
 (`variants::portable::record_for`), made with team play, one life and no
@@ -507,6 +514,10 @@ and is stored nowhere but in the built map on each machine.
 - A game on index 6 receives its scores from the script. A script record
   on another retail index moves to index 6 at game start; a record the
   swap refused plays no rules and ends at its first tick.
+- The base HUD shows in a Party game alone
+  (`rules::base_hud::shows_type`). Every other type has a score plate of
+  its own: the seven retail types retail's, at the bottom right, and
+  Firefight and Siege a block of the kit's above it.
 - A type is display and filing. It changes no rule, and two scripts of
   one type need share nothing else.
 - A script names no engine. `variant.engine` is removed; CTF and
@@ -540,7 +551,7 @@ with tests, M under 2,500. Tests are headless on `rules::fake::FakeGame`.
 | GE2 (built) | **The codec**: native encode and decode with an empty type area for the script index | M | GE1 | every invented record of a retail index encodes to the bytes the model in `crates/formats/variants` gives and decodes back; a script record round-trips; an out-of-range index fails the decode |
 | GE3 (built) | **The protocol map**: the native answer at `0x161c90` | S | GE0 | the script index answers distributed; every retail index answers as the table of [live-coop.md](../live/live-coop.md) says |
 | GE4 (built) | **The engine object**. Index 6 selects a host-owned object with shared engine bodies. The runtime receives kills and round events from the common paths. | L | GE0 to GE3 | a scripted kill on index 6 reaches `on kill` without invoking a retail scoring slot |
-| GE5 (built) | **Every script game on the script index**. Every game's record, from a template, a film, a session or a save, passes `GAME_ACTIVATE`, where `move_onto_script_index` moves it. The retail scoring hooks are gone (`rules/scoring.rs`), so this also stops those records scoring twice. The base HUD (`rules::base_hud`) shows score and time. | M | GT2, GT6, GT7 | `tests/modes.rs` and `tests/engines.rs` pass on script-index records; no built-in's record is index 2; the base HUD compiles and shows an invented score and clock |
+| GE5 (built) | **Every script game on the script index**. Every game's record, from a template, a film, a session or a save, passes `GAME_ACTIVATE`, where `move_onto_script_index` moves it. The retail scoring hooks are gone (`rules/scoring.rs`), so this also stops those records scoring twice. The base HUD (`rules::base_hud`) shows score and time in a Party game alone. | M | GT2, GT6, GT7 | `tests/modes.rs` and `tests/engines.rs` pass on script-index records; no built-in's record is index 2; the base HUD compiles and shows an invented score and clock |
 | GM1 (built) | **Ground as a build step**: `firefight_kit`'s generator behind `ground::build(map, labels, recipe)`, labels in place of found bases and picked drops, the stale rule, the receipt | M | nothing | on the kit's invented court: no labels gives the tags `build_package` gives; a moved `ff_drop` moves its zone; the same inputs give the same bytes; over headroom is refused with its biggest part |
 | GM2 (built) | **Studio**: the AI and objectives group, **Build AI ground**, `ground.status`, `ground.build`, the Navigation layers, the `map` item's `ground` | M | GM1, PK9 of studio-redesign | a label placed in the window and by `scenario.add` make the same document; a build on an invented map lists its sectors; an edit that moves collision marks it stale |
 | GM3 (built, but for the reload) | **Forge**: the palette page, the `ground` recipe in the document and `Tier::Variant`, **Build AI ground**, the rebuild and reload (the build is built; the reload is not), build on save, the overlay | M | GM1 | a variant with labels and a recipe validates as a variant; materialising it equals GM1's build of the same inputs; a save with stale ground builds first |
@@ -563,6 +574,11 @@ new scripts. GE5 extends index 6 to the remaining games.
 
 ## Not verified
 
+- That retail's score plate shows the script's score and the clock on the
+  script index, which is why the base HUD keeps out of the retail types'
+  games. The HUD's widgets read no engine ([the GT0 note](notes/2026-11-24-game-type-engine-reads.md),
+  "The HUD and the scoreboard"); what writes the plate's own state is not
+  traced.
 - That a Slayer game whose script runs CTF's rules leaves every
   client's HUD and scoreboard consistent.
 - That a flag or ball a script spawns is carried, dropped and thrown as
