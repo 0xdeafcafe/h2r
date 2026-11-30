@@ -302,6 +302,18 @@ pub fn query_enter(cpu: &mut CpuAbi, guest: &mut Guest) -> Step {
     )
 }
 
+/// Why the query's arm cannot answer the call at its entry, by the reason
+/// name the decline counts under (`sim_havok::closest::Fallback::name`),
+/// or `"apply"` when the model captured the call but its stores did not
+/// land. The query has no lifted body to fall back to (`replaces_guest`),
+/// so the hook names this and stops.
+pub fn query_refusal(cpu: &CpuAbi, guest: &Guest) -> &'static str {
+    match convex_query::capture(cpu, guest) {
+        Ok(_) => "apply",
+        Err(why) => why.name(),
+    }
+}
+
 /// The add-point call's arm, at its entry: as [`integrate_enter`].
 pub fn point_enter(cpu: &mut CpuAbi, guest: &mut Guest) -> Step {
     use sim_havok::contact_point as model;

@@ -4285,6 +4285,8 @@ fn queries_the_model_does_not_cover_are_declined_and_counted() {
         assert!(matches!(parity::query_enter(&mut cpu, &mut g), Step::Guest), "{reason:?}");
         assert!(closest::fallbacks()[index].1 > before, "{reason:?} counted");
         assert!(parity::status()[9].3 > declined, "{reason:?} counted on the arm");
+        // The query is `replaces_guest`: the hook stops by this name.
+        assert_eq!(parity::query_refusal(&cpu, &g), reason.name(), "{reason:?} named for the hook");
         assert_eq!(cpu.esp, STACK, "{reason:?}: the frame is the guest's");
         let start = g.mappings()[0].physical_start as usize;
         assert!(g.physical_ram()[start..start + RAM] == mem.bytes[..], "{reason:?}: nothing written");

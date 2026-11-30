@@ -205,22 +205,25 @@ fn install_physics(b: &mut Builder) {
         })
         .context_only()
         .after_feature("sim-submix");
-    // The closest-feature query, as the process call.
+    // The closest-feature query, whole: it and the region only it reaches
+    // (the triangle case `0x303dd0` and its penetration call) leave the
+    // lift. A call the model refuses has no lifted body to run, so it stops
+    // by name (docs/engine/havok-convex.md, "The query arm").
     let query = &points::HAVOK_CLOSEST_QUERY;
     b.raw()
-        .implement(query, PHYSICS, move |cpu, ctx, pc| {
-            if pc == query.base {
-                let step = {
-                    let mut mem = ctx.memory();
-                    parity::query_enter(cpu, &mut mem)
-                };
-                if let Step::Answered { target } = step {
-                    return Ok(TransferAbi::ret(target));
-                }
+        .implement(query, PHYSICS, move |cpu, ctx, _| {
+            let mut mem = ctx.memory();
+            match parity::query_enter(cpu, &mut mem) {
+                Step::Answered { target } => Ok(TransferAbi::ret(target)),
+                Step::Guest => panic!(
+                    "havok closest query {:#010x}: no Rust answer ({}), and its lifted body is pruned",
+                    query.base,
+                    parity::query_refusal(cpu, &mem)
+                ),
             }
-            original(cpu, ctx, pc, false)
         })
         .context_only()
+        .replaces_guest()
         .after_feature("sim-submix");
     // The add-point call, as the process call. Cdecl: the return pops
     // nothing but its address.

@@ -540,8 +540,7 @@ reach it, `0x002ee47a` to `0x002ef02a`. `closest::query` runs
   frames below esp (`0x10000` bytes: the solver's `_alloca` alone takes
   `0x3004`) are left out. The x87 condition codes, the sticky exception
   flags and the XMM registers are not modelled.
-- Declines, counted by reason (`closest::fallbacks`, `havok.islands`'s
-  `query`):
+- `replaces_guest`: the query and the 24-function region only it reaches (`0x00303dd0`, `0x0030a6b0`) leave the lift; a refused call stops by name (`parity::query_refusal`). Declines, counted by reason (`closest::fallbacks`, `havok.islands`'s `query`):
 
 | Reason | When |
 |---|---|
