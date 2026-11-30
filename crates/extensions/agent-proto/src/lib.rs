@@ -221,6 +221,9 @@ pub mod method {
     pub const HOST_METRICS: &str = "host.metrics";
     /// Process footprint, recent samples, registered counters and saved reports.
     pub const HOST_MEMORY: &str = "host.memory";
+    /// The map load's progress as the host tracks it, answered on the
+    /// connection's thread so a load in progress still answers.
+    pub const LOAD_PROGRESS: &str = "load.progress";
     pub const HOST_PEER_RTTS: &str = "host.peer_rtts";
     pub const HOST_AUDIT: &str = "host.audit";
     pub const HOST_LOBBY_OPEN: &str = "host.lobby.open";

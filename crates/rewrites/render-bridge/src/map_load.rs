@@ -100,6 +100,7 @@ pub fn finish(runtime: &runtime::Runtime) {
     let sets = SETS.lock().unwrap_or_else(|e| e.into_inner()).clone();
     let key = (generation(), bsp_generation());
     if sets.is_empty() {
+        crate::load_progress::finished();
         return;
     }
     let wait = wait_for(&sets, &|poll| poll(&*runtime.memory()), LIMIT);
@@ -110,6 +111,7 @@ pub fn finish(runtime: &runtime::Runtime) {
             LIMIT.as_secs()
         );
     }
+    crate::load_progress::finished();
     timeline::frame();
     *LOADED.lock().unwrap_or_else(|e| e.into_inner()) = Some(key);
 }
@@ -128,13 +130,20 @@ fn wait_for(
     let mut start = None;
     loop {
         let mut loading = Vec::new();
+        let mut resident = 0u32;
         with_memory(&mut |mem| {
-            loading = sets
-                .iter()
-                .filter(|set| set.poll(mem) == Poll::Loading)
-                .map(|set| set.name())
-                .collect();
+            loading.clear();
+            resident = 0;
+            for set in sets {
+                match set.poll(mem) {
+                    Poll::Loading => loading.push(set.name()),
+                    Poll::Resident => resident += 1,
+                    Poll::Idle => {}
+                }
+            }
         });
+        // The host's progress (display only, `crate::load_progress`).
+        crate::load_progress::sets(resident, resident + loading.len() as u32);
         if loading.is_empty() {
             return Ok(());
         }

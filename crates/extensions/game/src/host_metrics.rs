@@ -183,6 +183,7 @@ pub fn install(
     host_light: bool,
 ) -> anyhow::Result<()> {
     agent.install_host_memory();
+    agent.install_load_progress();
     let shared = Arc::new(Sampler {
         ticks: AtomicU64::new(0),
         host_light,

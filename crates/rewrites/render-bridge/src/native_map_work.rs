@@ -165,10 +165,12 @@ pub(crate) fn activating() -> bool {
 
 fn activation_begins() {
     ACTIVATING.store(true, Ordering::Release);
+    crate::load_progress::activation_begins();
 }
 
 fn activation_ends() {
     ACTIVATING.store(false, Ordering::Release);
+    crate::load_progress::activation_ends();
 }
 
 /// A BSP switch or a revert returned: the active BSP's sets reload
