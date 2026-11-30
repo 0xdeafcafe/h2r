@@ -14,7 +14,6 @@ use guest_layout::entry::{Cx, GuestCall};
 use guest_layout::{Mem, MemMut};
 use sim_ai::entry::{Args, MEMS, Ret, Slot};
 use sim_ai::x::{Host, HostFuture, Stores};
-use sim_objects::ObjectTable;
 
 use crate::callouts::{Scratch, call};
 
@@ -99,18 +98,14 @@ pub fn put_stores(cx: &Cx, st: &mut Stores<'_>, what: &str) {
 }
 
 /// Reads back what the callee wrote: the AI's arrays and blocks, the objects and the stream. The
-/// objects are read in place, the callee's allocations and frees included; every body is compared
-/// (the callee's writes are not drained here: the next entry's drain still holds them).
+/// objects are read in place over the entries' write watch ([`crate::object_writes::sync`]), the
+/// callee's allocations and frees included: a body on a page the callee left alone is kept when the
+/// table was read at the watch's last drain, and compared otherwise.
 pub fn take_stores(cx: &Cx, st: &mut Stores<'_>, what: &str) {
-    cx.read(|mem| {
+    cx.write(|mem| {
+        crate::object_writes::sync(&mut *mem, st.objects);
+        let mem: &dyn guest_layout::memory::GuestMemory = &*mem;
         st.ai.refresh(mem).unwrap_or_else(|e| panic!("{what}: refresh the AI: {e:?}"));
-        if !matches!(st.objects.resync_with(mem, &sim_objects::AnyWritten), Ok(true)) {
-            match ObjectTable::import(mem) {
-                Ok(Some(t)) => *st.objects = t,
-                Ok(None) | Err(sim_objects::ImportError::Fault(_)) => *st.objects = ObjectTable::default(),
-                Err(e) => panic!("{what}: the guest's objects array is corrupt: {e:?}"),
-            }
-        }
         *st.rng = engine::players_seam::read_seed(mem).unwrap_or_else(|e| panic!("{what}: read the stream: {e:?}"));
     });
 }

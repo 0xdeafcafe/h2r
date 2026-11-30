@@ -49,13 +49,10 @@ pub fn scatter_players(world: &World, m: &mut dyn GuestMemory, force: bool) -> R
     Ok(())
 }
 
-/// The world's object table to the guest when a slot is dirty.
+/// The world's object table's dirty slots to the guest.
 pub fn scatter_objects(world: &World, m: &mut dyn GuestMemory) -> Result<(), MemFault> {
     let table = lock_objects(&world.get::<ObjectStore>().0);
-    if table.is_dirty() {
-        table.scatter_at(&mut *m, "players_seam scatter_objects")?;
-        table.clear_dirty();
-    }
+    table.scatter_dirty_at(&mut *m, "players_seam scatter_objects")?;
     Ok(())
 }
 

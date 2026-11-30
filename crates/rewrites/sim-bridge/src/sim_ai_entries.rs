@@ -126,10 +126,10 @@ pub async fn run_entry(cx: Cx, sig: Sig, thunk: Thunk, needs_tags: bool) -> Entr
     // The AI's arrays stay in the guest: the headers and salts now, each record when the port
     // first touches it, through this entry's memory while `_reading` is held.
     let _reading = sim_ai::guest::reading(&cx);
-    let (rng, tick, mut objects, objects_at, game) = cx.write(|m| {
+    let (rng, tick, mut objects, game) = cx.write(|m| {
         // The objects the last entry left, read again for what the guest
         // wrote since (`crate::object_writes`), not imported whole.
-        let (objects, objects_at) = crate::object_writes::take(&mut *m);
+        let objects = crate::object_writes::take(&mut *m);
         let m: &dyn guest_layout::memory::GuestMemory = &*m;
         ai.refresh(m).unwrap_or_else(|e| panic!("sim-ai entry: refresh the AI: {e:?}"));
         match players.reread(m) {
@@ -143,7 +143,7 @@ pub async fn run_entry(cx: Cx, sig: Sig, thunk: Thunk, needs_tags: bool) -> Entr
         let now = m.u32(time.wrapping_add(engine::sim_tick::TIME_TICK)).unwrap_or(0);
         let rate = m.u16(time.wrapping_add(2)).unwrap_or(0) as i16;
         let rng = engine::players_seam::read_seed(m).unwrap_or_else(|e| panic!("sim-ai entry: the stream: {e:?}"));
-        (rng, Tick::new(now, rate.max(0) as u32), objects, objects_at, game)
+        (rng, Tick::new(now, rate.max(0) as u32), objects, game)
     });
     // The map lifecycle slots run at a map load and dispose, before (or without) the AI's tags:
     // a multiplayer map has none to read. They read no tag, so they get empty views.
@@ -177,7 +177,7 @@ pub async fn run_entry(cx: Cx, sig: Sig, thunk: Thunk, needs_tags: bool) -> Entr
         }
         engine::players_seam::scatter_seed(&rng, m).unwrap_or_else(|e| panic!("sim-ai entry: scatter the stream: {e:?}"));
     });
-    crate::object_writes::put(objects, objects_at);
+    crate::object_writes::put(objects);
     *sim_ai::guest::lock(&sim_ai::guest::AI) = ai;
     let pop = u16::from(sig.stack) * 4;
     Ok(match sig.ret {

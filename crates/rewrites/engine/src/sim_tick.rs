@@ -195,7 +195,7 @@ impl Callouts<'_> {
         self.cx.write(|m| self.seam.call_before(&seam_row, a.lend(), m))?;
         self.ledger.lock().unwrap_or_else(|e| e.into_inner()).record_callout(self.index);
         let regs = self.cx.call(call).await?;
-        self.cx.read(|m| self.seam.call_after(&seam_row, a.lend(), m))?;
+        self.cx.write(|m| self.seam.call_after(&seam_row, a.lend(), m))?;
         Ok(regs)
     }
 
@@ -210,7 +210,7 @@ impl Callouts<'_> {
         self.cx.write(|m| self.seam.call_before(&seam_row, &mut World::new(1), m))?;
         self.ledger.lock().unwrap_or_else(|e| e.into_inner()).record_callout(self.index);
         let regs = self.cx.call(call).await?;
-        self.cx.read(|m| self.seam.call_after(&seam_row, &mut World::new(1), m))?;
+        self.cx.write(|m| self.seam.call_after(&seam_row, &mut World::new(1), m))?;
         Ok(regs)
     }
 
@@ -531,12 +531,14 @@ pub trait Seam: Sync {
         self.before(callee, m)
     }
     /// After a `World` row's callout: [`Seam::after`] for the callee as a
-    /// row, with the row's world.
+    /// row, with the row's world. The memory is lent mutably so a seam can
+    /// drain its write watch (`sim_bridge::world::import_callout`); it writes
+    /// no guest state.
     fn call_after(
         &self,
         callee: &System,
         _world: &mut World,
-        m: &dyn guest_layout::memory::GuestMemory,
+        m: &mut dyn guest_layout::memory::GuestMemory,
     ) -> Result<(), guest_layout::memory::MemFault> {
         self.after(callee, m)
     }

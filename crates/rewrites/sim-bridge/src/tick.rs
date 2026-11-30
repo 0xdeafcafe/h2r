@@ -263,7 +263,7 @@ impl sim_tick::Seam for WorldSeam {
         &self,
         callee: &sim_tick::System,
         world: &mut sim_world::World,
-        m: &dyn guest_layout::memory::GuestMemory,
+        m: &mut dyn guest_layout::memory::GuestMemory,
     ) -> Result<(), guest_layout::memory::MemFault> {
         crate::world::import_callout(callee.writes, world, m)
     }
