@@ -46,7 +46,8 @@ export const SOUND = {
   /** The console's own sound, as the owner's recorded files (its boot
    * animation's audio with it): the dashboard's three ambience beds, played
    * mixed once the console has booted, and the drive's buzz under them. The
-   * mix leans in while the pointer is on the console. */
+   * mix rises from `rest` toward `focus` the nearer the eye and the pointer
+   * are to the console. */
   mix: {
     /** Where the files live, under the site's base. */
     dir: "room/sound",
@@ -57,12 +58,17 @@ export const SOUND = {
     /** The mix's level once the console is on, at rest and leaned in over the console. */
     rest: 0.4,
     focus: 1,
-    /** Seconds for the mix to come up when the console comes on, and to lean in and out. */
+    /** Seconds for the mix to come up when the console comes on, and to follow the eye. */
     rise: 2.5,
     lean: 0.45,
   },
+  /** Seconds for a source's place between the speakers to follow the camera. */
+  pan: 0.12,
   key: "h2r-room-sound",
 } as const;
+
+/** Where each of the room's sources sits between the speakers, -1 left to 1 right. */
+export interface Panning { tv: number; xbox: number; pc: number }
 
 export type Cue = "move" | "select" | "back";
 
@@ -80,16 +86,16 @@ export interface RoomSound {
    * sound (SOUND.mix) runs or stops. Called before the first gesture, it
    * waits for one, like everything else. */
   xbox(on: boolean): void;
-  /** The pointer is on the console: its sound leans in. */
-  focus(on: boolean): void;
+  /** Where the sources sit between the speakers as the camera sees them,
+   * and how near the eye and pointer are to the console (0 away, 1 on it):
+   * its sound rises with that. */
+  listen(pan: Panning, near: number): void;
   /** A file the set itself is playing (the boot animation, its picture on
-   * the tube): its sound joins the room's through the master, and follows
-   * the room's mute and the tab's pause. Silent until the first gesture. */
+   * the tube): its sound comes from the set and follows the room's mute.
+   * Silent until the first gesture. */
   play(el: HTMLMediaElement): void;
   readonly muted: boolean;
   mute(on: boolean): void;
-  /** The tab is hidden, or back. */
-  pause(on: boolean): void;
   dispose(): void;
 }
 
@@ -100,13 +106,15 @@ function stored(): boolean {
 export function createRoomSound(): RoomSound {
   let ctx: AudioContext | undefined;
   let master: GainNode | undefined, bed: GainNode | undefined, noise: AudioBuffer | undefined;
-  let muted = stored(), level = 0, paused = false;
+  let muted = stored(), level = 0;
+  // The three places sound comes from, each panned to where the camera sees it.
+  let tvPan: StereoPannerNode | undefined, xboxPan: StereoPannerNode | undefined, pcPan: StereoPannerNode | undefined;
   const sources: AudioScheduledSourceNode[] = [];
   let seekTimer: ReturnType<typeof setTimeout> | undefined;
   // The console's recorded sound: the beds, mixed through one gain, and the boot animation's own audio.
   let mixGain: GainNode | undefined;
   const beds: HTMLAudioElement[] = [];
-  let xboxOn = false, focused = false, mixAt = 0;
+  let xboxOn = false, near = 0, mixAt = 0;
   let carried: HTMLMediaElement | undefined, carriedWired = false;
 
   function build(): boolean {
@@ -117,9 +125,13 @@ export function createRoomSound(): RoomSound {
     master = ctx.createGain();
     master.gain.value = muted ? 0 : SOUND.level;
     master.connect(ctx.destination);
+    const panner = () => { const n = ctx!.createStereoPanner(); n.connect(master!); return n; };
+    tvPan = panner();
+    xboxPan = panner();
+    pcPan = panner();
     bed = ctx.createGain();
     bed.gain.value = 0;
-    bed.connect(master);
+    bed.connect(tvPan);
     const start = (node: AudioScheduledSourceNode) => { node.start(); sources.push(node); };
     SOUND.hum.forEach((share, i) => {
       const osc = ctx!.createOscillator(), gain = ctx!.createGain();
@@ -148,7 +160,7 @@ export function createRoomSound(): RoomSound {
     hiss.connect(band).connect(hissGain).connect(bed);
     start(hiss);
 
-    // The PC: straight to the master, since it does not follow the set.
+    // The PC: from across the room, whether the set is on or not.
     const P = SOUND.pc;
     const filtered = (type: BiquadFilterType, hz: number, q: number, level: number, rate: number) => {
       const src = ctx!.createBufferSource(), filter = ctx!.createBiquadFilter(), gain = ctx!.createGain();
@@ -159,7 +171,7 @@ export function createRoomSound(): RoomSound {
       filter.frequency.value = hz;
       filter.Q.value = q;
       gain.gain.value = level;
-      src.connect(filter).connect(gain).connect(master!);
+      src.connect(filter).connect(gain).connect(pcPan!);
       start(src);
     };
     filtered("lowpass", P.windHz, 0.4, P.wind, 0.83);
@@ -174,31 +186,31 @@ export function createRoomSound(): RoomSound {
       osc.frequency.value = P.blade * (i + 1);
       wanderDepth.connect(osc.frequency);
       gain.gain.value = share;
-      osc.connect(gain).connect(master!);
+      osc.connect(gain).connect(pcPan!);
       start(osc);
     });
     for (const hz of [P.spindle, P.spindle + P.spindleBeat]) {
       const osc = ctx.createOscillator(), gain = ctx.createGain();
       osc.frequency.value = hz;
       gain.gain.value = P.spindleLevel;
-      osc.connect(gain).connect(master);
+      osc.connect(gain).connect(pcPan);
       start(osc);
     }
 
     // The console's beds: looped files, each through its level, all through
-    // one gain that `xbox` and `focus` move. Straight to the master: the
-    // console hums whether the set is on or off.
+    // one gain that `xbox` and `listen` move, from the console: it hums
+    // whether the set is on or off.
     const M = SOUND.mix;
     mixGain = ctx.createGain();
     mixGain.gain.value = 0;
-    mixGain.connect(master);
+    mixGain.connect(xboxPan);
     for (const [name, level] of M.files) {
       const el = document.createElement("audio");
       el.loop = true;
       el.preload = "auto";
       void siteUrl(`${M.dir}/${name}.mp3`).then((url) => {
         el.src = url;
-        if (xboxOn && !paused) void el.play().catch(() => {});
+        if (xboxOn) void el.play().catch(() => {});
       }).catch(() => {});
       const gain = ctx.createGain();
       gain.gain.value = level;
@@ -211,18 +223,19 @@ export function createRoomSound(): RoomSound {
     return true;
   }
 
-  /** The boot animation's sound, once the graph can carry it. */
+  /** The boot animation's sound, from the set, once the graph can carry it. */
   function carry() {
-    if (!ctx || !master || !carried || carriedWired) return;
+    if (!ctx || !tvPan || !carried || carriedWired) return;
     carriedWired = true;
-    ctx.createMediaElementSource(carried).connect(master);
+    ctx.createMediaElementSource(carried).connect(tvPan);
     carried.muted = false; // until now, unmuting it could only bypass the room's mute
   }
 
-  /** The beds' level: off, rested on, or leaned in; rising slowly when the console comes on. */
+  /** The beds' level: off, or from rest toward focus with how near the eye is; rising slowly when the console comes on. */
   function applyMix() {
     if (!mixGain || !ctx) return;
-    const want = !xboxOn ? 0 : focused ? SOUND.mix.focus : SOUND.mix.rest;
+    const M = SOUND.mix;
+    const want = !xboxOn ? 0 : M.rest + (M.focus - M.rest) * near;
     const turn = (mixAt === 0) !== (want === 0);
     mixAt = want;
     mixGain.gain.setTargetAtTime(want, ctx.currentTime, (turn ? SOUND.mix.rise : SOUND.mix.lean) / 3);
@@ -232,7 +245,7 @@ export function createRoomSound(): RoomSound {
   function run() {
     for (const el of beds) {
       if (!el.src) continue;
-      if (xboxOn && !paused) void el.play().catch(() => {});
+      if (xboxOn) void el.play().catch(() => {});
       else el.pause();
     }
   }
@@ -252,13 +265,13 @@ export function createRoomSound(): RoomSound {
     const count = P.clicks[0] + Math.floor(Math.random() * (P.clicks[1] - P.clicks[0] + 1));
     let at = ctx!.currentTime;
     for (let i = 0; i < count; i++) {
-      burst(at, "bandpass", 1500 + Math.random() * 1400, P.click * (0.5 + Math.random() * 0.5), 0.001, 0.012 + Math.random() * 0.01);
+      burst(at, "bandpass", 1500 + Math.random() * 1400, P.click * (0.5 + Math.random() * 0.5), 0.001, 0.012 + Math.random() * 0.01, pcPan);
       at += 0.025 + Math.random() * 0.07;
     }
   }
 
-  /** A burst of filtered noise shaped by an attack and a decay. */
-  function burst(at: number, type: BiquadFilterType, hz: number, peak: number, attack: number, decay: number) {
+  /** A burst of filtered noise shaped by an attack and a decay, from `to` (the set by default). */
+  function burst(at: number, type: BiquadFilterType, hz: number, peak: number, attack: number, decay: number, to: AudioNode = tvPan!) {
     const src = ctx!.createBufferSource(), filter = ctx!.createBiquadFilter(), gain = ctx!.createGain();
     src.buffer = noise!;
     src.loop = true;
@@ -267,13 +280,13 @@ export function createRoomSound(): RoomSound {
     gain.gain.setValueAtTime(0, at);
     gain.gain.linearRampToValueAtTime(peak, at + attack);
     gain.gain.exponentialRampToValueAtTime(0.0001, at + attack + decay);
-    src.connect(filter).connect(gain).connect(master!);
+    src.connect(filter).connect(gain).connect(to);
     src.start(at);
     src.stop(at + attack + decay + 0.05);
   }
 
-  /** A pitched note that slides from one frequency to another. */
-  function tone(at: number, type: OscillatorType, from: number, to: number, peak: number, length: number) {
+  /** A pitched note that slides from one frequency to another, from `out` (the set by default). */
+  function tone(at: number, type: OscillatorType, from: number, to: number, peak: number, length: number, out: AudioNode = tvPan!) {
     const osc = ctx!.createOscillator(), gain = ctx!.createGain();
     osc.type = type;
     osc.frequency.setValueAtTime(from, at);
@@ -281,7 +294,7 @@ export function createRoomSound(): RoomSound {
     gain.gain.setValueAtTime(0, at);
     gain.gain.linearRampToValueAtTime(peak, at + 0.012);
     gain.gain.exponentialRampToValueAtTime(0.0001, at + length);
-    osc.connect(gain).connect(master!);
+    osc.connect(gain).connect(out);
     osc.start(at);
     osc.stop(at + length + 0.05);
   }
@@ -291,7 +304,7 @@ export function createRoomSound(): RoomSound {
   return {
     get muted() { return muted; },
     wake() {
-      if (!build() || paused) return;
+      if (!build()) return;
       if (ctx!.state === "suspended") void ctx!.resume().catch(() => {});
       carry();
     },
@@ -310,9 +323,9 @@ export function createRoomSound(): RoomSound {
     tray(out) {
       if (!ready()) return;
       const t = ctx!.currentTime;
-      burst(t, "bandpass", 1900, 0.05, 0.08, 0.75);          // the motor and its gears
-      tone(t, "sawtooth", out ? 170 : 210, out ? 210 : 170, 0.018, 0.8);
-      burst(t + 0.82, "lowpass", 320, 0.22, 0.003, 0.09);    // the stop
+      burst(t, "bandpass", 1900, 0.05, 0.08, 0.75, xboxPan);  // the motor and its gears
+      tone(t, "sawtooth", out ? 170 : 210, out ? 210 : 170, 0.018, 0.8, xboxPan);
+      burst(t + 0.82, "lowpass", 320, 0.22, 0.003, 0.09, xboxPan); // the stop
     },
     cue(kind) {
       if (!ready() || level < 0.5) return;
@@ -326,9 +339,15 @@ export function createRoomSound(): RoomSound {
       run();
       applyMix();
     },
-    focus(on) {
-      if (focused === on) return;
-      focused = on;
+    listen(pan, nearness) {
+      if (!ctx) return;
+      const t = ctx.currentTime, k = SOUND.pan / 3;
+      tvPan!.pan.setTargetAtTime(pan.tv, t, k);
+      xboxPan!.pan.setTargetAtTime(pan.xbox, t, k);
+      pcPan!.pan.setTargetAtTime(pan.pc, t, k);
+      const next = Math.min(1, Math.max(0, nearness));
+      if (Math.abs(next - near) < 0.01) return;
+      near = next;
       applyMix();
     },
     play(el) {
@@ -340,18 +359,6 @@ export function createRoomSound(): RoomSound {
       muted = on;
       try { localStorage.setItem(SOUND.key, on ? "off" : "on"); } catch { /* Storage unavailable. */ }
       if (ctx) master!.gain.setTargetAtTime(on ? 0 : SOUND.level, ctx.currentTime, 0.05);
-    },
-    pause(on) {
-      paused = on;
-      if (!ctx) return;
-      if (on) {
-        void ctx.suspend().catch(() => {});
-        for (const el of [...beds, ...(carried ? [carried] : [])]) el.pause();
-      } else {
-        void ctx.resume().catch(() => {});
-        run();
-        if (carried && !carried.ended) void carried.play().catch(() => {});
-      }
     },
     dispose() {
       clearTimeout(seekTimer);

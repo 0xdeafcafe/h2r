@@ -371,17 +371,29 @@ its measured loudness, so the three beds land about equal and the buzz sits
 under. The mix starts when the console has booted, at the boot animation's
 end, and runs from then on, the console never being switched off.
 
-The mix leans in: from `SOUND.mix.rest` up to `SOUND.mix.focus` over about
-half a second while the pointer is on the console (`room.ts` calls `focus`
-from `attend`). The boot animation's own audio joins through the room's
-master (`play`), so the mute button and the tab's pause hold it too.
+The mix rises with attention: from `SOUND.mix.rest` toward
+`SOUND.mix.focus` as the camera's line comes within about 25 degrees of the
+console, fullest within 4 (`SPEAKERS` in `room.ts`), and fully while the
+pointer is on it. `room.ts` calls `listen` from `attend` each frame with that
+nearness and with where each source sits between the speakers: the set, the
+console and the PC (`PC_AT`) are each projected through the camera and
+panned left or right by a `StereoPannerNode` (`SOUND.pan` smooths it). The
+set's hum, whine, hiss, thump, the menu's cues and the boot animation's
+audio come from the set; the beds and the tray's motor from the console;
+the fans, spindle and seeks from the PC.
+
+The dashboard's sounds wait for the boot: the beds start at the animation's
+end, and the menu's move and select cues are silent until then. Once the
+video plays, the boot ends when it does; `ANIM.patience` only gives up on a
+video that never starts. The animation's audio joins through the room's
+master (`play`), so the mute button holds it too.
 
 The switch-on's thump lands as the picture warms and the animation starts;
 a first key or click while the set is still coming on gets it as well
 (`room.ts`, `onGesture`), since nothing plays before that first gesture.
 
 All of the room's sound starts with the visitor's first key or
-click and stops while the tab is hidden. The footer's **TV sound** button mutes all of it and the choice is kept in
+click and plays on while the tab is hidden. The footer's **TV sound** button mutes all of it and the choice is kept in
 `localStorage` under `h2r-room-sound`.
 
 ## The stills
@@ -473,8 +485,8 @@ dashboard's picture alone, the pointer resting on each thing in the room
   download h2r; it shows no credits and no notice. `roomCredits.json`
   remains what the build scripts write a model's credit into, and the record
   of what the room's files contain.
-- The room pauses while the tab is hidden, and while the report, the scene
-  or the lifted game covers it.
+- The room stops drawing while the tab is hidden, and while the report, the
+  scene or the lifted game covers it; its sound plays on.
 
 ## Credits
 

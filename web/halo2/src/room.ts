@@ -146,6 +146,14 @@ function gameDisc(): THREE.Mesh {
  * 4:3 (640 x 480) when it was imported, with its own sound. */
 const BOOT_ANIM = "room/xbox-boot.mp4";
 
+/** The PC across the room (room.py's `pc` group), for where its sound comes from. */
+const PC_AT = new THREE.Vector3(-1.4, 0.9, 0.36);
+
+/** The speakers: how far across them the picture's width spans, and the
+ * cosines between the camera's line and the console's at which its sound
+ * starts to rise (`wide`, about 25 degrees off) and is at its fullest (`on`). */
+const SPEAKERS = { width: 0.8, wide: Math.cos((25 * Math.PI) / 180), on: Math.cos((4 * Math.PI) / 180) } as const;
+
 /** The disc's flight from its case to the tray: its height on the tray, how
  * high the path arcs, and its bob while it hangs. */
 const DISC = { rest: 0.0012, arc: 0.075, bob: 0.004 } as const;
@@ -369,6 +377,7 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
     if (anim.done) return;
     anim.done = true;
     clearTimeout(animTimer);
+    anim.video?.pause(); // its sound stops with its picture
     if (anim.started && tube) tube.material.uniforms.picture!.value = dashboard.texture;
     anim.texture?.dispose();
     anim.video?.remove();
@@ -408,6 +417,9 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
         anim.texture = new THREE.VideoTexture(video);
         anim.texture.colorSpace = THREE.SRGBColorSpace;
         tube.material.uniforms.picture!.value = anim.texture;
+        // Playing, it ends when the video does: the patience is for a video that never starts.
+        clearTimeout(animTimer);
+        animTimer = setTimeout(animOver, ((Number.isFinite(video.duration) ? video.duration : ANIM.patience) + 2) * 1000);
         void video.play().then(() => sound.play(video)).catch(animOver);
       };
       video.addEventListener("canplay", go, { once: true });
@@ -570,9 +582,30 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
     const shown = label();
     tip.show(shown?.tip ?? null, shown?.x, shown?.y);
     surface.style.cursor = shown && hovered ? "pointer" : "";
-    // The console's sound leans in with the pointer.
-    sound.focus(!covered && onConsole(hovered));
+    hear();
     dashboard.choose(state.phase === "nodisc" && !covered && (hovered === "screen" || byKeys));
+  }
+
+  /** Each source between the speakers where the camera sees it, and the
+   * console's sound rising as the eye turns to it or the pointer is on it. */
+  const heard = new THREE.Vector3(), toward = new THREE.Vector3(), ahead = new THREE.Vector3();
+  function panOf(at: THREE.Vector3 | undefined): number {
+    if (!at) return 0;
+    heard.copy(at).project(camera);
+    // Behind the camera the projection flips: put it hard to its side.
+    const x = heard.z > 1 ? -Math.sign(heard.x) : heard.x;
+    return Math.max(-1, Math.min(1, x * SPEAKERS.width));
+  }
+  function hear() {
+    const xbox = centres.console;
+    let near = !covered && onConsole(hovered) ? 1 : 0;
+    if (xbox) {
+      camera.getWorldDirection(ahead);
+      const cos = ahead.dot(toward.copy(xbox).sub(camera.position).normalize());
+      const t = Math.max(0, Math.min(1, (cos - SPEAKERS.wide) / (SPEAKERS.on - SPEAKERS.wide)));
+      near = Math.max(near, t * t * (3 - 2 * t));
+    }
+    sound.listen({ tv: panOf(centres.screen), xbox: panOf(xbox), pc: panOf(PC_AT) }, near);
   }
 
   const point = (e: MouseEvent) => {
@@ -606,7 +639,7 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
     else if (state.phase !== "reading" && state.phase !== "boot" && !onConsole(found.target)) leanedIn = false;
     const row = rowFor(found.target, state.phase, found.row);
     if (row >= 0) {
-      if (!state.rows[row]?.off) { sound.cue("select"); events.pick?.(row); }
+      if (!state.rows[row]?.off) { if (anim.done) sound.cue("select"); events.pick?.(row); }
       return;
     }
     const act = actFor(found.target, state.phase);
@@ -747,13 +780,12 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
     }
   };
 
-  // Rest while the tab is hidden or the GPU context is lost.
+  // Rest while the tab is hidden or the GPU context is lost. The sound plays on.
   const visible = () => {
     cancelAnimationFrame(raf);
     raf = 0;
     last = 0;
     slow = counted = 0;
-    sound.pause(document.hidden);
     if (live && !stopped && !document.hidden && !renderer.getContext().isContextLost()) { owed = 3; raf = requestAnimationFrame(frame); }
   };
   document.addEventListener("visibilitychange", visible);
@@ -786,7 +818,8 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
     set(next) {
       if (next.phase === "reading" || next.phase === "boot") leanedIn = false;
       if (next.sel !== state.sel && next.phase === state.phase && next.rows.length === state.rows.length) {
-        sound.cue("move");
+        // The dashboard's sounds wait for the console to finish booting.
+        if (anim.done) sound.cue("move");
         // A move the pointer did not make came from the keys or a pad.
         if (next.sel !== hoveredRow) byKeys = true;
       }
