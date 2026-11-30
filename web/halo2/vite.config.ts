@@ -9,17 +9,17 @@ import solid from "vite-plugin-solid";
 // Live app's (web/vite.config.ts), so neither bundle holds the other's code.
 // The Rust module (crates/apps/h2-web) is built into public/h2-web.wasm by
 // `bun run wasm` or the workflow; the page loads it at run time.
-// Two pages: the site (index.html) and the lite editor (editor/lite/index.html,
-// served at /editor/lite/). Studio in the browser at /editor/ is a static page
-// in public/editor/ over the module scripts/studio-web.sh builds into
-// public/studio/ (docs/editor/web-editor.md); Vite copies both as they are.
-// Static files all, so Pages needs no SPA fallback.
+// Two pages: the site (index.html) and Studio in the browser at /editor/
+// (editor/index.html, docs/editor/web-editor.md), whose host and the site's
+// worker are bundled here and whose modules scripts/studio-web.sh builds
+// into public/studio/, which Vite copies as they are. Static files all, so
+// Pages needs no SPA fallback.
 //
 // The base path is a build input: H2_PLAY_BASE. A build defaults to "/halo2/"
 // (live.forbes.red/halo2/, which the Live deploy uses: crates/live/live-worker/
 // deploy.sh), the dev server to "/". The Pages check also builds at "/". Every
 // URL the page makes goes through import.meta.env.BASE_URL, or is relative
-// (public/editor/index.html). The build always writes to web/dist/halo2/.
+// (editor/index.html's importmap). The build always writes to web/dist/halo2/.
 const baseFor = (command: "build" | "serve") => {
   const raw = process.env.H2_PLAY_BASE?.trim() || (command === "build" ? "/halo2/" : "/");
   const withLead = raw.startsWith("/") ? raw : `/${raw}`;
@@ -64,7 +64,7 @@ export default defineConfig(({ command }) => {
       outDir: page("../dist/halo2"),
       emptyOutDir: true,
       target: "es2022",
-      rollupOptions: { input: { main: page("./index.html"), lite: page("./editor/lite/index.html") } },
+      rollupOptions: { input: { main: page("./index.html"), editor: page("./editor/index.html") } },
     },
   };
 });

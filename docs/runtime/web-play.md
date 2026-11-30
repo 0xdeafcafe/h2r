@@ -60,8 +60,10 @@ sequenceDiagram
   are `showOpenFilePicker` and `showDirectoryPicker`, and the handle is
   kept in the site's IndexedDB (`web/halo2/src/remember.ts`). The next visit
   offers "Continue", which asks the browser for read permission again on
-  that click; "Clear Continue" drops the handle. Elsewhere the page uses
-  a plain file input and remembers nothing.
+  that click; "Clear Continue" drops the handle. Studio at /editor/ reads
+  and writes the same entry, so a disc opened in either is the one the
+  other continues with. Elsewhere the page uses a plain file input and
+  remembers nothing.
 - The worker keeps each `File` under a handle. The module's `h2w.read_at`
   import reads through `FileReaderSync`, which only a worker has, so the
   format crates' `Read + Seek` readers work on a 7 GB image a few kilobytes
@@ -87,7 +89,10 @@ sequenceDiagram
 | `h2w_boot_step()` | one unit of the boot load: `{stage, index, done, total, detail, finished}` (`boot::Progress`) |
 | `h2w_boot_summary()` | what the boot load read (`boot::Summary`) |
 | `h2w_boot_end()` | drops the boot load |
-| `h2w_alloc`, `h2w_free` | memory for a string argument |
+| `h2w_doc_open(handle, path)` | Studio's open: `{name, scenario, tags, held, map}`, and the byte ranges the document's load read in the binary buffer (`h2_web::ranges`; [web-editor.md](../editor/web-editor.md), "How files get in") |
+| `h2w_doc_save(handle, path, patches)` | the map with Studio's patches written into its metadata, in the binary buffer; `{bytes, patches}` |
+| `h2w_saved_ptr`, `h2w_saved_len`, `h2w_saved_free` | the binary buffer (`h2w_menu_music`, `h2w_doc_open`, `h2w_doc_save`), until the page copies it |
+| `h2w_alloc`, `h2w_free` | memory for a string or byte argument |
 
 Imports, module `h2w`: `read_at(handle, offset, ptr, len) -> copied` and
 `file_size(handle)`. Offsets are `f64`, exact below 2^53.
@@ -167,19 +172,19 @@ cd web && H2_PLAY_BASE=/ bun run build:halo2
 Every URL the page makes goes through `import.meta.env.BASE_URL`: the Basis
 transcoder (`room.ts`), the scene module's glue (`MenuScene.tsx`), the
 web runtime's glue (`LiftedGame.tsx`), the
-Editor entry (`Home.tsx`) and the lite editor's way back
-(`editor/Editor.tsx`). The public files a heavy-file rule can pick (the
+Editor entry (`Home.tsx`) and Studio's modules (`studio/main.ts`). The public files a heavy-file rule can pick (the
 room's files in `room.ts` and `dashboard.ts`, `h2-web.wasm` in `disc.ts`,
-the scene's `play-web_bg.wasm` in `MenuScene.tsx`, the lifted game's
+the scene's `play-web_bg.wasm` in `MenuScene.tsx`, Studio's
+`studio-web_bg.wasm` in `studio/main.ts`, the lifted game's
 `web_runtime_bg.wasm` and `lift_web.wasm` in `LiftedGame.tsx`) go through `siteFile`/`siteUrl` in
 `web/halo2/src/siteBlobs.ts`, which adds the base and, on live.forbes.red, swaps
 the path for its blob's ("Heavy files").
 
-Vite rewrites the two HTML pages' own links. Studio's page, `web/halo2/public/editor/index.html`, is copied as it
-is, so its URLs are relative to `editor/`: `../studio/` for the modules and
-the importmap, `lite/` for the lite editor, `../blobs.json` and
-`../blob/<sha256>` for `studio-web_bg.wasm`. Otherwise the modules' glue
-finds its `.wasm` beside itself (`import.meta.url`), whatever the base.
+Vite rewrites the two HTML pages' own links (`index.html`,
+`editor/index.html`). It leaves Studio's importmap as it is, so the
+importmap's URLs are relative to `editor/` (`../studio/`). Otherwise the
+modules' glue finds its `.wasm` beside itself (`import.meta.url`),
+whatever the base.
 
 ### On live.forbes.red
 
@@ -188,8 +193,8 @@ The Live deploy (`crates/live/live-worker/deploy.sh`, run by
 `web/dist/halo2/`, after the Live app's build (`bun run build` in `web/`, two
 separate Vite builds, so neither bundle holds the other's code), so the site ships as the Live
 Worker's static assets ([live-worker.md](../live/live-worker.md),
-"Deploy"). The page is at https://live.forbes.red/halo2/, Studio at
-/halo2/editor/ and the lite editor at /halo2/editor/lite/. The workflow
+"Deploy"). The page is at https://live.forbes.red/halo2/ and Studio at
+/halo2/editor/. The workflow
 builds the modules first, as the Pages workflow does (`bun run wasm`,
 `scripts/play-web.sh`, `scripts/game-web.sh`, `scripts/studio-web.sh`),
 each `continue-on-error`; deploy.sh warns about each one `web/halo2/public/`
@@ -218,8 +223,7 @@ Everything else under `/halo2/` keeps the assets' default: the content type
 by extension (`application/wasm` for `.wasm`, which streaming compilation
 needs; the room's `.glb` carry their KTX2 textures inside, so no `.ktx2` is
 served) and revalidation on every load.
-The pages are files (`index.html`, `editor/index.html`,
-`editor/lite/index.html`), reached with or without the trailing slash, so
+The pages are files (`index.html`, `editor/index.html`), reached with or without the trailing slash, so
 the page needs no fallback of its own; an unknown path under `/halo2/` gets
 the web app's `index.html`, the assets' single-page fallback. The web app's
 Games screen links Play in browser to `/halo2/` (`PLAY_URL` in
@@ -324,9 +328,10 @@ runtime's wasm32 port. Lifted code is made in the browser from their disc
 and never served.
 
 The editor at live.forbes.red/halo2/editor/ is Studio's own `web` build, a module of
-its own (`crates/apps/studio-web`). The lite editor at /editor/lite/ is a
-Solid UI over the `map` and `tags` crates in this site's worker and module,
-driven by Studio's agent API methods. See [web-editor.md](../editor/web-editor.md).
+its own (`crates/apps/studio-web`). It opens the disc through this site's
+picker, the remembered disc and this worker: the worker reads the disc and
+hands Studio the bytes a map's document needs (`doc.open`), and writes the
+patched copy from the disc (`doc.save`). See [web-editor.md](../editor/web-editor.md).
 
 ## Not verified
 

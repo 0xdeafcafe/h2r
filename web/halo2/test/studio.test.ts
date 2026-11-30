@@ -1,0 +1,41 @@
+import { describe, expect, test } from "bun:test";
+import { hostEvents, routeDrop } from "../src/studio/model";
+import type { DiscReport, MapReport } from "../src/report";
+
+const map = (path: string): MapReport => ({ path, bytes: 1000, name: "zanzibar", kind: "multiplayer", scenario: "scenarios\\multi\\zanzibar\\zanzibar", tags: 9, groups: [] });
+const report = (maps: MapReport[], problems: DiscReport["problems"] = []): DiscReport =>
+  ({ source: "iso", partition_offset: 0, files: 3, xbe: null, maps, problems }) as DiscReport;
+
+describe("hostEvents", () => {
+  test("a disc's maps go to Studio as page.rs reads them", () => {
+    const [disc, ...rest] = hostEvents("halo2.iso", report([map("/maps/zanzibar.map")]));
+    expect(disc).toEqual({
+      kind: "disc",
+      name: "halo2.iso",
+      maps: [{ path: "/maps/zanzibar.map", name: "zanzibar", kind: "multiplayer", scenario: "scenarios\\multi\\zanzibar\\zanzibar", bytes: 1000 }],
+    });
+    expect(rest).toEqual([]);
+  });
+
+  test("no maps and unread files are said", () => {
+    const events = hostEvents("x", report([], [{ path: "/maps/a.map", error: "bad" }, { path: "/maps/b.map", error: "bad" }]));
+    expect(events.map((e) => e.kind)).toEqual(["disc", "failed", "failed"]);
+    expect(events[2]).toEqual({ kind: "failed", why: "/maps/a.map: bad (and 1 more)" });
+  });
+});
+
+describe("routeDrop", () => {
+  test("a disc image is opened alone", () => {
+    expect(routeDrop([{ name: "halo2.iso" }])).toEqual({ files: [{ name: "halo2.iso" }] });
+  });
+
+  test("map files are opened, other files left out", () => {
+    expect(routeDrop([{ name: "b.map" }, { name: "a.map" }, { name: "notes.txt" }])).toEqual({ files: [{ name: "a.map" }, { name: "b.map" }] });
+  });
+
+  test("anything else points at the folder picker", () => {
+    expect("why" in routeDrop([{ name: "notes.txt" }])).toBe(true);
+    const r = routeDrop([{ name: "default.xbe" }]);
+    expect("why" in r && r.why).toContain("Open game folder");
+  });
+});

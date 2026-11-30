@@ -1,7 +1,8 @@
 //! The web build's window (docs/editor/web-editor.md, "The window"): the
-//! menu bar, the dockspace and its panels, over one map the page read into
-//! memory. Nothing here touches the browser: the page hands files in as
-//! [`Incoming`] and takes [`Request`]s out, so the same code builds and
+//! menu bar, the dockspace and its panels, over the maps of a disc image or
+//! game folder the page's disc worker reads. Nothing here touches the
+//! browser: the page hands the disc's maps and a map's document ranges in
+//! as [`Incoming`] and takes [`Request`]s out, so the same code builds and
 //! tests on the host.
 //!
 //! The document and its methods are `h2_web`'s (`WebDoc`, `api`), the
@@ -10,7 +11,6 @@
 //! `tag.elements`, `doc.undo`).
 
 use std::collections::HashMap;
-use std::io::Cursor;
 
 use dear_imgui_rs::{
     DockLayout, DockLayoutApply, DockSplit, Key, ListClipper, StyleColor, TableColumnFlags,
@@ -18,6 +18,7 @@ use dear_imgui_rs::{
 };
 use h2_web::api;
 use h2_web::doc::{Access, WebDoc};
+use h2_web::ranges::{self, Ranges};
 use map::TagId;
 use serde_json::Value;
 
@@ -25,54 +26,84 @@ use super::gated::{self, GATED};
 use super::tree::{self, Folder, TagTree};
 use crate::theme::{self, icon};
 
-/// The largest map the page reads into memory. The module's memory is one
-/// fixed 256 MiB `WebAssembly.Memory` shared with the Dear ImGui provider
-/// (Rust and the provider's own data take the first 64 MiB); an open map
-/// holds its bytes, its metadata and, while saving, the patched copy.
-pub const MAX_MAP_BYTES: u64 = 80 << 20;
+/// The most Studio holds for one map: the bytes the disc worker's load
+/// read (the header, tag index, strings and metadata; never the map's raw
+/// data). The module's memory is one fixed 256 MiB `WebAssembly.Memory`
+/// shared with the Dear ImGui provider (Rust and the provider's own data
+/// take the first 64 MiB); an open map holds these bytes and its metadata
+/// once more in its document.
+pub const MAX_HELD_BYTES: u64 = 80 << 20;
 
-/// Where the lite editor, which reads disc images, is served.
-pub const LITE_EDITOR: &str = "/editor/lite/";
+/// One map of the open disc image or game folder, as the disc worker
+/// reported it (`web/halo2/src/report.ts`, `MapReport`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DiscMap {
+    /// Its path as the disc lists it (`/maps/zanzibar.map`, or a folder's
+    /// `halo2/maps/zanzibar.map`): what [`Request::OpenMap`] names.
+    pub path: String,
+    /// Its name from the map's header.
+    pub name: String,
+    /// Its cache kind (`multiplayer`, `campaign`, `shared`...).
+    pub kind: String,
+    pub scenario: String,
+    pub bytes: u64,
+}
+
+impl DiscMap {
+    /// The file name the path ends in.
+    pub fn file(&self) -> &str {
+        self.path.rsplit(['/', '\\']).next().unwrap_or(&self.path)
+    }
+}
 
 /// What the page hands the shell.
 #[derive(Debug)]
 pub enum Incoming {
-    /// A file is being read: its name.
+    /// Something is being read: its name.
     Reading(String),
-    /// A file's bytes: its name and contents.
-    Opened(String, Vec<u8>),
-    /// A file could not be read.
+    /// A disc image or game folder is open: its name and its maps.
+    Disc { name: String, maps: Vec<DiscMap> },
+    /// A map's document, as the byte ranges the disc worker's load read
+    /// (`h2_web::ranges::Ranges::encode`): its file name and the buffer.
+    Opened { file: String, ranges: Vec<u8> },
+    /// The disc worker wrote the patched map and the browser downloads it.
+    Saved { name: String, bytes: u64 },
+    /// The disc or folder the site remembers (`web/halo2/src/remember.ts`),
+    /// which File > Continue opens, or none.
+    Remembered(Option<String>),
+    /// Something could not be read or written.
     Failed(String),
 }
 
 /// What the shell asks of the page.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Request {
-    /// Show the file picker.
+    /// Show the picker for a disc image (`.iso`, `.xiso`).
+    PickDisc,
+    /// Show the folder picker for a game folder.
+    PickFolder,
+    /// Show the picker for loose `.map` files.
     PickMap,
-    /// Download `bytes` as `name`.
-    Download { name: String, bytes: Vec<u8> },
+    /// Open the disc or folder the site remembers.
+    ContinueLast,
+    /// Open the map at this [`DiscMap::path`] of the open disc.
+    OpenMap(String),
+    /// Write the open map with these patches (`h2_web::ranges::encode_patches`)
+    /// from the disc and download it as `name`.
+    Save { name: String, patches: Vec<u8> },
     /// Go to another page of the site.
     Navigate(String),
 }
 
-/// Why a picked file is not read, before reading it: a disc image, or a
-/// file over [`MAX_MAP_BYTES`].
-pub fn refusal(name: &str, size: u64) -> Option<String> {
-    let lower = name.to_ascii_lowercase();
-    if [".iso", ".xiso", ".xbe", ".zip"].iter().any(|ext| lower.ends_with(ext)) {
-        return Some(format!(
-            "{name}: Studio in the browser opens one .map file. Disc images open in the lite editor ({LITE_EDITOR})."
-        ));
-    }
-    if size > MAX_MAP_BYTES {
-        return Some(format!(
-            "{name} is {} MiB; the browser build opens maps up to {} MiB (its memory is fixed at 256 MiB).",
-            size >> 20,
-            MAX_MAP_BYTES >> 20
-        ));
-    }
-    None
+/// Why a map's ranges are not opened: more than [`MAX_HELD_BYTES`].
+pub fn too_big(file: &str, held: u64) -> Option<String> {
+    (held > MAX_HELD_BYTES).then(|| {
+        format!(
+            "{file}: its tags take {} MiB; Studio in the browser holds up to {} MiB of a map (its memory is fixed at 256 MiB).",
+            held >> 20,
+            MAX_HELD_BYTES >> 20
+        )
+    })
 }
 
 /// The download name for an edited copy of `file`: `zanzibar.map` gives
@@ -90,18 +121,23 @@ pub enum Tone {
     Bad,
 }
 
-/// One map open in the window.
+/// One map open in the window. Its bytes stay on the disc: the document
+/// holds what its load read, and the save is written by the disc worker.
 struct Opened {
     doc: WebDoc,
-    /// The file as read: the save reads it again through the lossless
-    /// writer.
-    source: Vec<u8>,
     file: String,
     tree: TagTree,
 }
 
+/// The open disc image or game folder.
+struct Disc {
+    name: String,
+    maps: Vec<DiscMap>,
+}
+
 /// Which panels are shown.
 struct Shown {
+    maps: bool,
     tags: bool,
     fields: bool,
     viewport: bool,
@@ -112,6 +148,7 @@ struct Shown {
 /// The panels' stable identities (the native editor's `ui::layout` keys).
 #[derive(Clone)]
 struct Keys {
+    maps: WindowKey,
     tags: WindowKey,
     fields: WindowKey,
     viewport: WindowKey,
@@ -126,6 +163,7 @@ fn key(id: &str, icon: &str, title: &str) -> WindowKey {
 impl Keys {
     fn new() -> Self {
         Self {
+            maps: key("web-maps", icon::DISC, "Maps"),
             tags: key("web-tags", icon::TREE, "Tags"),
             fields: key("web-fields", icon::SLIDERS, "Fields"),
             viewport: key("web-viewport", icon::EYE, "Viewport"),
@@ -134,17 +172,19 @@ impl Keys {
         }
     }
 
-    /// The default layout: the tree on the left, the fields in the centre
-    /// in front of the viewport, what is left out on the right, the log
-    /// along the bottom. In a node the last tab listed is in front.
+    /// The default layout: the disc's maps over the tag tree on the left,
+    /// the fields in the centre in front of the viewport, what is left out
+    /// on the right, the log along the bottom. In a node the last tab
+    /// listed is in front.
     fn layout(&self) -> DockLayout {
         let centre = DockLayout::tabs([&self.viewport, &self.fields]);
         let middle = DockLayout::split(DockSplit::Right, 0.27, DockLayout::tabs([&self.gated]), centre);
+        let left = DockLayout::split(DockSplit::Up, 0.32, DockLayout::tabs([&self.maps]), DockLayout::tabs([&self.tags]));
         DockLayout::split(
             DockSplit::Down,
             0.18,
             DockLayout::tabs([&self.log]),
-            DockLayout::split(DockSplit::Left, 0.26, DockLayout::tabs([&self.tags]), middle),
+            DockLayout::split(DockSplit::Left, 0.26, left, middle),
         )
     }
 }
@@ -163,6 +203,12 @@ pub struct WebStudio {
     layout: DockLayout,
     apply: DockLayoutApply,
     shown: Shown,
+    disc: Option<Disc>,
+    /// The disc or folder the site remembers, for File > Continue.
+    remembered: Option<String>,
+    /// A map asked for while the open one has edits: opened on a second
+    /// ask.
+    switch_to: Option<String>,
     open: Option<Opened>,
     /// The tag the Fields panel shows, and the element in it.
     selected: Option<TagId>,
@@ -195,7 +241,10 @@ impl WebStudio {
             keys,
             layout,
             apply: DockLayoutApply::IfMissing,
-            shown: Shown { tags: true, fields: true, viewport: true, log: true, gated: true },
+            shown: Shown { maps: true, tags: true, fields: true, viewport: true, log: true, gated: true },
+            disc: None,
+            remembered: None,
+            switch_to: None,
             open: None,
             selected: None,
             element: String::new(),
@@ -209,7 +258,11 @@ impl WebStudio {
             reading: None,
             requests: Vec::new(),
         };
-        s.say(Tone::Info, "Studio in the browser. File > Open map, or drop a .map on the window. Nothing is uploaded.");
+        s.say(
+            Tone::Info,
+            "Studio in the browser. File > Open disc image or Open game folder, or drop one on the window. \
+             The disc stays on your machine: it is read where it is, a few kilobytes at a time, and nothing is uploaded.",
+        );
         s
     }
 
@@ -218,14 +271,20 @@ impl WebStudio {
         std::mem::take(&mut self.requests)
     }
 
-    /// A file from the page.
+    /// Something from the page.
     pub fn incoming(&mut self, event: Incoming) {
         match event {
             Incoming::Reading(name) => {
                 self.say(Tone::Info, format!("Reading {name}..."));
                 self.reading = Some(name);
             }
-            Incoming::Opened(name, bytes) => self.open_bytes(name, bytes),
+            Incoming::Disc { name, maps } => self.open_disc(name, maps),
+            Incoming::Opened { file, ranges } => self.open_ranges(file, &ranges),
+            Incoming::Saved { name, bytes } => {
+                self.reading = None;
+                self.say(Tone::Good, format!("Saved {name}: {bytes} bytes. Your browser downloads it."));
+            }
+            Incoming::Remembered(name) => self.remembered = name,
             Incoming::Failed(why) => {
                 self.reading = None;
                 self.say(Tone::Bad, why);
@@ -233,11 +292,24 @@ impl WebStudio {
         }
     }
 
-    /// Open `bytes`, a map named `file`, in place of the one open.
-    pub fn open_bytes(&mut self, file: String, bytes: Vec<u8>) {
+    /// A disc image or game folder is open: list its maps. The map open
+    /// before, if any, stays open until another is picked.
+    pub fn open_disc(&mut self, name: String, maps: Vec<DiscMap>) {
         self.reading = None;
-        let len = bytes.len() as u64;
-        let loaded = h2_web::doc_open(Cursor::new(&bytes[..]), 0, len);
+        self.say(Tone::Good, format!("Opened {name}: {} maps. Pick one in the Maps panel.", maps.len()));
+        self.shown.maps = true;
+        self.switch_to = None;
+        self.disc = Some(Disc { name, maps });
+    }
+
+    /// Open a map from the ranges the disc worker sent, in place of the
+    /// one open.
+    pub fn open_ranges(&mut self, file: String, bytes: &[u8]) {
+        self.reading = None;
+        let loaded = Ranges::decode(bytes).and_then(|r| match too_big(&file, r.held()) {
+            Some(why) => Err(why),
+            None => ranges::replay(&r, tags::registry::Registry::builtin()),
+        });
         match loaded {
             Ok(doc) => {
                 let tree = TagTree::build(doc.tags());
@@ -245,12 +317,30 @@ impl WebStudio {
                     Tone::Good,
                     format!("Opened {file}: {} ({}), {} tags.", doc.name, doc.scenario_path, doc.tags().len()),
                 );
-                self.open = Some(Opened { doc, source: bytes, file, tree });
+                self.open = Some(Opened { doc, file, tree });
                 self.select(None);
                 self.hits = None;
             }
             Err(e) => self.say(Tone::Bad, format!("{file}: {e}")),
         }
+    }
+
+    /// Ask the page for the map at `path` of the open disc. With edits to
+    /// the open map, the first ask warns and the second opens it.
+    pub fn ask_map(&mut self, path: &str) {
+        let edited = self.open.as_ref().filter(|o| o.doc.can_undo()).map(|o| o.file.clone());
+        if let Some(file) = edited
+            && self.switch_to.as_deref() != Some(path)
+        {
+            self.say(
+                Tone::Bad,
+                format!("{file} has edits that are not saved. Pick {path} again to open it and drop them, or File > Save patched copy first."),
+            );
+            self.switch_to = Some(path.to_owned());
+            return;
+        }
+        self.switch_to = None;
+        self.requests.push(Request::OpenMap(path.to_owned()));
     }
 
     /// The open map's file name.
@@ -285,6 +375,7 @@ impl WebStudio {
     }
 
     fn close(&mut self) {
+        self.switch_to = None;
         if let Some(o) = self.open.take() {
             self.say(Tone::Info, format!("Closed {}.", o.file));
         }
@@ -308,29 +399,20 @@ impl WebStudio {
         }
     }
 
-    /// Write the patched copy and ask the page to download it.
-    fn save(&mut self) {
+    /// Ask the disc worker to write the patched copy, which the browser
+    /// then downloads: the edits go as patches, and the map's bytes are
+    /// read from the disc there, not here.
+    pub fn save(&mut self) {
         let Some(o) = self.open.as_ref() else { return };
-        let len = o.source.len() as u64;
-        let written = map::Map::from_region(Cursor::new(&o.source[..]), 0, len)
-            .map_err(|e| e.to_string())
-            .and_then(|mut m| {
-                let mut out = Cursor::new(Vec::new());
-                o.doc.save(&mut m, &mut out)?;
-                Ok(out.into_inner())
-            });
-        let name = edited_name(&o.file);
-        let patches = o.doc.patches().len();
-        match written {
-            Ok(bytes) => {
-                self.say(
-                    Tone::Good,
-                    format!("Saved {name}: {} bytes, {patches} changed runs. Your browser downloads it.", bytes.len()),
-                );
-                self.requests.push(Request::Download { name, bytes });
-            }
-            Err(e) => self.say(Tone::Bad, format!("Save: {e}")),
+        let patches = o.doc.patches();
+        if patches.is_empty() {
+            self.say(Tone::Info, format!("{} has no edits to save.", o.file));
+            return;
         }
+        let name = edited_name(&o.file);
+        self.say(Tone::Info, format!("Saving {name}: {} changed runs...", patches.len()));
+        self.reading = Some(name.clone());
+        self.requests.push(Request::Save { name, patches: ranges::encode_patches(&patches) });
     }
 
     /// One frame of the window.
@@ -343,6 +425,11 @@ impl WebStudio {
         }
         // The window labels borrow the keys as the panels borrow `self`.
         let keys = self.keys.clone();
+        if self.shown.maps {
+            let mut shown = true;
+            ui.window(&keys.maps).opened(&mut shown).build(|| self.maps_panel(ui));
+            self.shown.maps = shown;
+        }
         if self.shown.tags {
             let mut shown = true;
             ui.window(&keys.tags).opened(&mut shown).build(|| self.tags_panel(ui));
@@ -379,7 +466,7 @@ impl WebStudio {
         let shift = io.key_shift();
         let typing = io.want_text_input();
         if ui.is_key_pressed(Key::O) {
-            self.requests.push(Request::PickMap);
+            self.requests.push(if shift { Request::PickFolder } else { Request::PickDisc });
         }
         if ui.is_key_pressed(Key::S) && self.open.is_some() {
             self.save();
@@ -402,9 +489,21 @@ impl WebStudio {
         };
         let open = self.open.is_some();
         if let Some(_m) = ui.begin_menu("File") {
-            if ui.menu_item_with_shortcut(format!("{} Open map...", icon::FOLDER_OPEN), "Ctrl+O") {
+            if ui.menu_item_with_shortcut(format!("{} Open disc image...", icon::DISC), "Ctrl+O") {
+                self.requests.push(Request::PickDisc);
+            }
+            if ui.menu_item_with_shortcut(format!("{} Open game folder...", icon::FOLDER_OPEN), "Ctrl+Shift+O") {
+                self.requests.push(Request::PickFolder);
+            }
+            if ui.menu_item("Open map files...") {
                 self.requests.push(Request::PickMap);
             }
+            if let Some(name) = self.remembered.clone()
+                && ui.menu_item(format!("Continue with {name}"))
+            {
+                self.requests.push(Request::ContinueLast);
+            }
+            ui.separator();
             if ui.menu_item_enabled_selected_with_shortcut(
                 format!("{} Save patched copy", icon::SAVE),
                 "Ctrl+S",
@@ -416,14 +515,10 @@ impl WebStudio {
             if ui.menu_item_enabled_selected_no_shortcut("Close map", false, open) {
                 self.close();
             }
-            ui.separator();
-            gated_item(ui, &format!("{} Open disc image or folder...", icon::DISC), "Disc images, game folders and packages");
-            if ui.menu_item("Open the lite editor (disc images)") {
-                self.requests.push(Request::Navigate(LITE_EDITOR.to_owned()));
-            }
+            gated_item(ui, "Open package or project...", "Packages and projects");
             ui.separator();
             if ui.menu_item("Back to h2r") {
-                self.requests.push(Request::Navigate("/".to_owned()));
+                self.requests.push(Request::Navigate("../".to_owned()));
             }
         }
         if let Some(_m) = ui.begin_menu("Edit") {
@@ -447,6 +542,7 @@ impl WebStudio {
         if let Some(_m) = ui.begin_menu("View") {
             let s = &mut self.shown;
             for (label, flag) in [
+                ("Maps", &mut s.maps),
                 ("Tags", &mut s.tags),
                 ("Fields", &mut s.fields),
                 ("Viewport", &mut s.viewport),
@@ -464,7 +560,7 @@ impl WebStudio {
             }
             ui.separator();
             if ui.menu_item("Reset layout") {
-                self.shown = Shown { tags: true, fields: true, viewport: true, log: true, gated: true };
+                self.shown = Shown { maps: true, tags: true, fields: true, viewport: true, log: true, gated: true };
                 self.apply = DockLayoutApply::Replace;
             }
         }
@@ -484,7 +580,7 @@ impl WebStudio {
             if ui.menu_item("What is not in the browser") {
                 self.shown.gated = true;
             }
-            ui.text_disabled("Your files stay in this browser tab.");
+            ui.text_disabled("Your disc stays on your machine; nothing is uploaded.");
         }
         // The open map and its edits, after the menus.
         ui.separator();
@@ -498,17 +594,60 @@ impl WebStudio {
                     ui.text_disabled(o.file.as_str());
                 }
             }
-            (None, None) => ui.text_disabled("No map open"),
+            (None, None) => match &self.disc {
+                Some(d) => ui.text_disabled(format!("{}: no map open", d.name)),
+                None => ui.text_disabled("No disc open"),
+            },
+        }
+    }
+
+    /// The open disc's maps, or how to open one.
+    fn maps_panel(&mut self, ui: &Ui) {
+        let Some(disc) = self.disc.as_ref() else {
+            ui.text_wrapped(
+                "Open your Halo 2 disc image or game folder. It is read where it is, and the game uses the same one.",
+            );
+            ui.spacing();
+            if let Some(name) = self.remembered.clone()
+                && ui.button(format!("{} Continue with {name}", icon::DISC))
+            {
+                self.requests.push(Request::ContinueLast);
+            }
+            if ui.button(format!("{} Open disc image...", icon::DISC)) {
+                self.requests.push(Request::PickDisc);
+            }
+            ui.same_line();
+            if ui.button(format!("{} Open game folder...", icon::FOLDER_OPEN)) {
+                self.requests.push(Request::PickFolder);
+            }
+            ui.text_disabled("Or drop a disc image, a folder or .map files on the window.");
+            return;
+        };
+        ui.text(disc.name.as_str());
+        ui.text_disabled(format!("{} maps", disc.maps.len()));
+        let open_file = self.open.as_ref().map(|o| o.file.clone());
+        let mut pick = None;
+        ui.child_window("##disc-maps").build(ui, || {
+            for m in &disc.maps {
+                let label = format!("{}  {}##map-{}", m.file(), m.kind, m.path);
+                let open = open_file.as_deref() == Some(m.file());
+                if ui.selectable_config(label).selected(open).build() {
+                    pick = Some(m.path.clone());
+                }
+                ui.set_item_tooltip(format!("{}\n{}\n{} MB", m.path, m.scenario, m.bytes / 1_000_000));
+            }
+        });
+        if let Some(path) = pick {
+            self.ask_map(&path);
         }
     }
 
     fn tags_panel(&mut self, ui: &Ui) {
         if self.open.is_none() {
-            ui.text_wrapped("Open a map with File > Open map, or drop a .map file on the window.");
-            ui.spacing();
-            if ui.button(format!("{} Open map...", icon::FOLDER_OPEN)) {
-                self.requests.push(Request::PickMap);
-            }
+            ui.text_wrapped(match self.disc {
+                Some(_) => "Pick a map in the Maps panel to see its tags.",
+                None => "Open a disc image or game folder (File > Open), then pick a map.",
+            });
             return;
         }
         ui.set_next_item_width(-1.0);

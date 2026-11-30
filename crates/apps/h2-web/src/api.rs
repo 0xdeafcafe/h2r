@@ -655,4 +655,4 @@ fn diff(doc: &WebDoc) -> Value {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

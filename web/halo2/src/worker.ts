@@ -4,7 +4,7 @@
 // FileReaderSync, which only a worker has: the module reads a 7 GB image a
 // few kilobytes at a time and nothing is copied whole or uploaded.
 
-import type { Request, Reply } from "./protocol";
+import type { DocOpened, DocSaved, Request, Reply } from "./protocol";
 
 interface Exports {
   memory: WebAssembly.Memory;
@@ -19,10 +19,9 @@ interface Exports {
   h2w_inspect_map(handle: number, ptr: number, len: number): number;
   h2w_menu_music(handle: number, iso: number, looping: number, permutation: number): number;
   h2w_map_tags(handle: number, ptr: number, len: number): number;
-  // The web editor (docs/editor/web-editor.md).
+  // Studio's disc reader (docs/editor/web-editor.md, "How files get in").
   h2w_doc_open(handle: number, ptr: number, len: number): number;
-  h2w_doc_call(ptr: number, len: number): number;
-  h2w_doc_save(): number;
+  h2w_doc_save(handle: number, pathPtr: number, pathLen: number, patchPtr: number, patchLen: number): number;
   h2w_saved_ptr(): number;
   h2w_saved_len(): number;
   h2w_saved_free(): void;
@@ -71,18 +70,33 @@ async function load(url: string): Promise<Exports> {
 
 /** Call an export with an optional string argument; parse its JSON answer. */
 function call(m: Exports, run: (ptr: number, len: number) => number, text = ""): unknown {
-  const bytes = new TextEncoder().encode(text);
-  const ptr = bytes.length ? m.h2w_alloc(bytes.length) : 0;
-  if (bytes.length) new Uint8Array(m.memory.buffer, ptr, bytes.length).set(bytes);
+  return callWith(m, (args) => run(args[0]!, args[1]!), new TextEncoder().encode(text));
+}
+
+/** Call an export with byte arguments, each passed as a pointer and a
+ * length (0, 0 for an empty one); parse its JSON answer. */
+function callWith(m: Exports, run: (args: number[]) => number, ...parts: Uint8Array[]): unknown {
+  const held = parts.map((bytes) => {
+    const ptr = bytes.length ? m.h2w_alloc(bytes.length) : 0;
+    if (bytes.length) new Uint8Array(m.memory.buffer, ptr, bytes.length).set(bytes);
+    return [ptr, bytes.length] as const;
+  });
   try {
-    run(ptr, bytes.length);
+    run(held.flat());
   } finally {
-    if (bytes.length) m.h2w_free(ptr, bytes.length);
+    for (const [ptr, len] of held) if (len) m.h2w_free(ptr, len);
   }
   const out = new Uint8Array(m.memory.buffer, m.h2w_result_ptr(), m.h2w_result_len());
   const doc = JSON.parse(new TextDecoder().decode(out)) as { ok?: unknown; error?: string };
   if (doc.error !== undefined) throw new Error(doc.error);
   return doc.ok;
+}
+
+/** The module's binary result, copied out; then its buffer is freed. */
+function takeSaved(m: Exports): Uint8Array<ArrayBuffer> {
+  const bytes = new Uint8Array(m.memory.buffer, m.h2w_saved_ptr(), m.h2w_saved_len()).slice();
+  m.h2w_saved_free();
+  return bytes;
 }
 
 let next = 1;
@@ -94,7 +108,7 @@ function hold(f: File): number {
 
 self.onmessage = async (ev: MessageEvent<Request>) => {
   const q = ev.data;
-  const reply = (r: Omit<Reply, "id">) => self.postMessage({ id: q.id, ...r } as Reply);
+  const reply = (r: Omit<Reply, "id">, transfer: Transferable[] = []) => self.postMessage({ id: q.id, ...r } as Reply, transfer);
   try {
     if (q.op === "decodeMenuAudio") {
       const { decodeMenuAsf } = await import("./menuAsf");
@@ -146,18 +160,18 @@ self.onmessage = async (ev: MessageEvent<Request>) => {
         files.clear();
         reply({ ok: null });
         break;
-      case "doc.open":
-        reply({ ok: call(m, (p, n) => m.h2w_doc_open(q.handle, p, n), q.inside ?? "") });
+      case "doc.open": {
+        const info = call(m, (p, n) => m.h2w_doc_open(q.handle, p, n), q.inside ?? "") as Omit<DocOpened, "ranges">;
+        // A copy out of the module's memory, handed over without another.
+        const ranges = takeSaved(m).buffer as ArrayBuffer;
+        reply({ ok: { ...info, ranges } satisfies DocOpened }, [ranges]);
         break;
-      case "doc.call":
-        reply({ ok: call(m, (p, n) => m.h2w_doc_call(p, n), JSON.stringify({ method: q.method, params: q.params ?? {} })) });
-        break;
+      }
       case "doc.save": {
-        const info = call(m, () => m.h2w_doc_save()) as { bytes: number; name: string };
-        // A copy out of the module's memory, then the module's buffer is freed.
-        const bytes = new Uint8Array(m.memory.buffer, m.h2w_saved_ptr(), m.h2w_saved_len()).slice();
-        m.h2w_saved_free();
-        reply({ ok: { ...info, blob: new Blob([bytes], { type: "application/octet-stream" }) } });
+        const path = new TextEncoder().encode(q.inside ?? "");
+        const info = callWith(m, ([pp, pl, xp, xl]) => m.h2w_doc_save(q.handle, pp!, pl!, xp!, xl!), path, new Uint8Array(q.patches)) as Omit<DocSaved, "blob">;
+        const blob = new Blob([takeSaved(m)], { type: "application/octet-stream" });
+        reply({ ok: { ...info, blob } satisfies DocSaved });
         break;
       }
       case "boot.begin": {

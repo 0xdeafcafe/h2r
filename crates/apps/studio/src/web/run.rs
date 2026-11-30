@@ -19,9 +19,9 @@ use winit::platform::web::{EventLoopExtWebSys, WindowAttributesExtWebSys};
 use winit::window::{Window, WindowId};
 
 use super::page;
-use super::shell::{Incoming, Request, WebStudio};
+use super::shell::WebStudio;
 
-/// The page's canvas (`web/halo2/public/editor/index.html`).
+/// The page's canvas (`web/halo2/editor/index.html`).
 const CANVAS_ID: &str = "studio-canvas";
 
 /// The window once the GPU is ready.
@@ -174,15 +174,11 @@ impl Win {
             self.surface.configure(&self.device, &self.config);
         }
 
+        // Asked after the frame, inside the user-activation window of the
+        // click or key press that asked, so the host's pickers may open.
         for request in self.studio.take_requests() {
-            match request {
-                Request::PickMap => page::pick(),
-                Request::Download { name, bytes } => {
-                    if let Err(e) = page::download(&name, &bytes) {
-                        self.studio.incoming(Incoming::Failed(format!("download: {e}")));
-                    }
-                }
-                Request::Navigate(href) => page::navigate(&href),
+            if let Some(failed) = page::ask(request) {
+                self.studio.incoming(failed);
             }
         }
         let title = self.studio.title();
@@ -239,9 +235,6 @@ impl ApplicationHandler for Runner {
             event_loop.exit();
             return;
         };
-        if let Err(e) = page::install(&canvas) {
-            page::status(Some(&format!("The page's file input: {e}")));
-        }
         // The page sizes the canvas with CSS; winit follows its size and
         // pixel density.
         let attrs = Window::default_attributes().with_title("h2r Studio").with_canvas(Some(canvas));

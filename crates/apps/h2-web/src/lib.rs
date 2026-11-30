@@ -13,10 +13,11 @@
 //! and the exports that use them are the `module` feature (on by default);
 //! Studio's web build takes [`doc`] and [`api`] without them.
 //!
-//! The web editor (docs/editor/web-editor.md) keeps one open map here: its
-//! document ([`doc::WebDoc`]) answers Studio's agent API methods
-//! ([`api`]) through `h2w_doc_call`, and `h2w_doc_save` writes the patched
-//! copy the page downloads.
+//! For Studio in the browser (docs/editor/web-editor.md) this module is the
+//! disc reader: `h2w_doc_open` loads a map's document and hands the page
+//! the byte ranges it read ([`ranges`]), which Studio loads the same
+//! document from, and `h2w_doc_save` writes the patched map from the disc
+//! with Studio's edits.
 //!
 //! The boot load (`boot`, feature `boot`, on by default) runs the game's
 //! asset loads for the main menu over the page's files, one step per
@@ -28,6 +29,7 @@ pub mod boot;
 pub mod doc;
 #[cfg(feature = "module")]
 pub mod music;
+pub mod ranges;
 pub mod report;
 
 use serde::Serialize;
@@ -168,54 +170,54 @@ mod editor {
     use super::*;
     use std::cell::RefCell;
 
-    /// The open map: its document and where its bytes are, for the save.
-    struct Open {
-        doc: doc::WebDoc,
-        handle: u32,
-        base: u64,
-        len: u64,
-    }
-
     thread_local! {
-        static OPEN: RefCell<Option<Open>> = const { RefCell::new(None) };
-        /// Binary result for a saved map or an extracted cue, until the page copies it.
+        /// Binary result (a map's ranges, a saved map, an extracted cue),
+        /// until the page copies it.
         static SAVED: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
     }
 
-    /// Open a map for editing: the loose map `handle` when `path_len` is
-    /// 0, otherwise the map at `path` inside the disc image `handle`.
-    /// Answers `session.status`. Drops the map open before, and its edits.
+    /// The region of the map: the loose map `handle` when `path` is
+    /// empty, otherwise the map at `path` inside the disc image `handle`.
+    fn region(handle: u32, path: &str) -> Result<(u64, u64), String> {
+        let f = PageFile::new(handle);
+        if path.is_empty() { Ok((0, f.len)) } else { report::iso_file(f, path) }
+    }
+
+    /// The string at `ptr..+len` from `h2w_alloc`, or "" when `len` is 0.
+    ///
+    /// # Safety
+    /// As `arg`'s, when `len` is not 0.
+    unsafe fn path_arg(ptr: *const u8, len: u32) -> String {
+        // SAFETY: the caller's contract.
+        if len == 0 { String::new() } else { unsafe { arg(ptr, len) } }
+    }
+
+    /// Open a map for Studio (docs/editor/web-editor.md, "How files get
+    /// in"): load its document here over a recorder and put the ranges it
+    /// read in the binary result (`ranges::Ranges::encode`), which the
+    /// page hands to Studio. Answers `{name, scenario, tags, held, map}`.
+    /// Nothing is kept here.
     ///
     /// # Safety
     /// `path_ptr..+path_len` is from `h2w_alloc` (or `path_len` is 0).
     #[unsafe(no_mangle)]
     pub unsafe extern "C" fn h2w_doc_open(handle: u32, path_ptr: *const u8, path_len: u32) -> u32 {
-        OPEN.with_borrow_mut(|o| *o = None);
-        let f = PageFile::new(handle);
-        let region = if path_len == 0 {
-            Ok((0, f.len))
-        } else {
-            // SAFETY: the caller's contract.
-            let path = unsafe { arg(path_ptr, path_len) };
-            report::iso_file(f, &path)
-        };
-        answer(region.and_then(|(base, len)| {
-            let mut doc = doc_open(PageFile::new(handle), base, len)?;
-            let status = api::call(Some(&mut doc), api::method::STATUS, &serde_json::Value::Null)?;
-            OPEN.with_borrow_mut(|o| *o = Some(Open { doc, handle, base, len }));
-            Ok(status)
-        }))
-    }
-
-    /// One agent API call on the open map: `{"method", "params"}`.
-    ///
-    /// # Safety
-    /// `ptr..+len` is from `h2w_alloc`.
-    #[unsafe(no_mangle)]
-    pub unsafe extern "C" fn h2w_doc_call(ptr: *const u8, len: u32) -> u32 {
         // SAFETY: the caller's contract.
-        let text = unsafe { arg(ptr, len) };
-        answer(OPEN.with_borrow_mut(|o| api::call_text(o.as_mut().map(|o| &mut o.doc), &text)))
+        let path = unsafe { path_arg(path_ptr, path_len) };
+        answer((|| -> Result<serde_json::Value, String> {
+            let (base, len) = region(handle, &path)?;
+            let (doc, ranges) =
+                ranges::record(PageFile::new(handle), base, len, tags::registry::Registry::builtin())?;
+            let held = ranges.held();
+            SAVED.with_borrow_mut(|s| *s = ranges.encode());
+            Ok(serde_json::json!({
+                "name": doc.name,
+                "scenario": doc.scenario_path,
+                "tags": doc.tags().len(),
+                "held": held,
+                "map": len,
+            }))
+        })())
     }
 
     /// Read the retail ASF for one cue into the binary result buffer. The
@@ -235,20 +237,35 @@ mod editor {
         })())
     }
 
-    /// Write the open map with its edits into the saved buffer
-    /// (`h2w_saved_ptr`, `h2w_saved_len`); answers its length and a file
-    /// name. The source is read again through the page; nothing else
-    /// changes.
+    /// Write the map `h2w_doc_open` named, with Studio's patches
+    /// (`ranges::encode_patches`) written into its metadata, into the
+    /// binary result; answers `{bytes, patches}`. The source is read again
+    /// through the page; nothing else changes.
+    ///
+    /// # Safety
+    /// `path_ptr..+path_len` (or `path_len` 0) and `patch_ptr..+patch_len`
+    /// are from `h2w_alloc`.
     #[unsafe(no_mangle)]
-    pub extern "C" fn h2w_doc_save() -> u32 {
-        answer(OPEN.with_borrow(|o| -> Result<serde_json::Value, String> {
-            let o = o.as_ref().ok_or("no map is open")?;
-            let mut map = map::Map::from_region(PageFile::new(o.handle), o.base, o.len).map_err(|e| e.to_string())?;
+    pub unsafe extern "C" fn h2w_doc_save(
+        handle: u32,
+        path_ptr: *const u8,
+        path_len: u32,
+        patch_ptr: *const u8,
+        patch_len: u32,
+    ) -> u32 {
+        // SAFETY: the caller's contract.
+        let path = unsafe { path_arg(path_ptr, path_len) };
+        // SAFETY: the caller's contract.
+        let patches = unsafe { std::slice::from_raw_parts(patch_ptr, patch_len as usize) };
+        answer((|| -> Result<serde_json::Value, String> {
+            let patches = ranges::decode_patches(patches)?;
+            let (base, len) = region(handle, &path)?;
+            let mut map = map::Map::from_region(PageFile::new(handle), base, len).map_err(|e| e.to_string())?;
             let mut out = std::io::Cursor::new(Vec::new());
-            let n = o.doc.save(&mut map, &mut out)?;
+            let n = ranges::save_patched(&mut map, &patches, &mut out)?;
             SAVED.with_borrow_mut(|s| *s = out.into_inner());
-            Ok(serde_json::json!({ "bytes": n, "name": format!("{}.map", o.doc.name) }))
-        }))
+            Ok(serde_json::json!({ "bytes": n, "patches": patches.len() }))
+        })())
     }
 
     #[unsafe(no_mangle)]
@@ -261,7 +278,7 @@ mod editor {
         SAVED.with_borrow(|s| s.len() as u32)
     }
 
-    /// Drop the saved copy once the page has it.
+    /// Drop the binary result once the page has it.
     #[unsafe(no_mangle)]
     pub extern "C" fn h2w_saved_free() {
         SAVED.with_borrow_mut(|s| *s = Vec::new());
