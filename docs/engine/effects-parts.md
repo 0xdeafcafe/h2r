@@ -143,6 +143,8 @@ The delete's salt check `0x177590` is Rust (`sim_effects::attachment::forget_eff
 - The lifecycle and particle system kernels' differentials and the row's host have not been compiled or run: the lanes that wrote them could not run cargo or the image.
 - Not ported: the update `0x1792b0` with `0x179020` (`EFFECT_STEP_EMITTERS`: `0x155760`, `0x178eb0`, `0x178c80`), `0x179fb0` (`0x146320`, `0x17ae50` as its callee, `0x17aec0`, `0x0b7880`), `0x17a380`, the part switch `0x17a8a0` (a guest hook; `sim-bridge` is above `engine`) and `DECAL_CREATE` `0x17e670`, as typed systems over the store; the object function value `bab40` (its Rust evaluator, `sim_objects::functions::evaluator`, declines scripted overrides, imports a type level answers and curve kinds 9 and 10, and no fallback to the lifted code is allowed, so a total typed `bab40` with `0x10aac0`, `0x108d90` and `0x0ba8c0` is the work); the render-state record `0x3ddd0`, left a callout.
 
+- The effects store's seam ledger lines (`sim-bridge/seam-ledger.toml`: 2 port rows, 1 guest row, 4 callouts) fall to 0 when these are ported: the `Guest` row `objects_after_physics` and the `Port` rows `pool_walk_4f5724` and `script_scheduler` (the last runs every builtin's lifted evaluator, which creates effects), and the callees `bab40`, `1792b0`, the safety query `1778d0` and the checkpoint save `12b790`. The lights' lines (2, 1, 2) share the three rows and the save and wait on the link `c2d00`.
+
 - Whole-run parity: `h2 sim diff` of `docs/runtime/sim-examples/lockout-2v2.toml` against the lifted build.
 - The object, sound, character, decal and light answers run against the lifted leaves: the bridge tests drive them on a fake guest only. The `coln` answer's x87 state against the lifted `0x259d0`'s.
 
