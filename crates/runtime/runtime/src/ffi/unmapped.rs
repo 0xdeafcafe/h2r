@@ -2,7 +2,8 @@
 //! (docs/runtime/switches.md, `H2_GAPS`).
 //!
 //! An access that faults on an unmapped address (a null object body plus a
-//! field offset, most often) logs one error per faulting PC, target `gap`,
+//! field offset, most often) logs one error per faulting PC (per faulting address for a callback
+//! continuation, whose PC is a fresh token each call), target `gap`,
 //! and then succeeds: a read yields zeros and a write is dropped.
 //! `H2_GAPS=panic` keeps the stop. Only `Unmapped` reads and writes carry
 //! on: protection faults, access traps, MMIO and bad helper calls still
@@ -92,10 +93,15 @@ pub(crate) fn skip(pc: u32, fault: &GuestFault) -> bool {
         Access::Read => ("read", "read as 0"),
         _ => ("write", "write dropped"),
     };
+    // A callback continuation runs at a token (crate::continuation) that is
+    // fresh for every call, so a token keys nothing: those log once per
+    // faulting address instead.
+    let token = (crate::continuation::BASE..crate::continuation::END).contains(&pc);
+    let site = if token { format!("continuation {:#x}", fault.addr) } else { format!("{pc:#x}") };
     logging::log_once!(
         error,
         target: "gap",
-        key: format_args!("unmapped-access {pc:#x} {what}"),
+        key: format_args!("unmapped-access {site} {what}"),
         "unmapped guest {what} at pc {pc:#010x}: {len} bytes at {addr:#010x}; {then}, carrying on \
          (H2_GAPS=panic stops here)",
         len = fault.len,
