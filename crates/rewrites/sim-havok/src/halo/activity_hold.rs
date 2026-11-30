@@ -1088,7 +1088,8 @@ mod tests {
 
     #[test]
     fn a_level_is_raised_when_nothing_holds_it() {
-        let m = mem(&[(0x100 + 0x11, 0), (0x100 + 0x94, u32::MAX), (0x100 + 0x18, 0)]);
+        // The byte at `+0x11` is read from its aligned word, `+0x10`.
+        let m = mem(&[(0x100 + 0x10, 0), (0x100 + 0x94, u32::MAX), (0x100 + 0x18, 0)]);
         let mut j = Journal::new(&m);
         raise_level(&mut j, MASKED, 0x100, 1.5f32.to_bits()).unwrap();
         assert_eq!(j.get(0x118), Some(1.5f32.to_bits()));
