@@ -318,12 +318,6 @@ pub async fn f1e5240(cx: &mut AiCx<'_>, actor: Handle) -> u32 {
     call(cx, 0x1e5240, &[(Reg::Esi, actor.raw())], &[]).await.eax
 }
 
-/// `262b40` (stack 0 a handle, `ret 4`): the element of the scenario's block the handle names, as a guest pointer;
-/// zero for none. A handle with bit 15 of its high word set is another function's (`26e030`).
-pub async fn f262b40(cx: &mut AiCx<'_>, handle: u32) -> u32 {
-    call(cx, 0x262b40, &[], &[handle]).await.eax
-}
-
 /// `1b6070` (`ecx` a prop, stack 0 and 1 the low and high words of a handle, `ret 8`): whether the prop's list of
 /// handles (`+0x3e`, `+0x53` of them) holds the handle (`al`).
 pub async fn f1b6070(cx: &mut AiCx<'_>, prop: u32, low: u16, high: u16) -> bool {
