@@ -361,7 +361,7 @@ pub async fn f28f8d0(cx: &mut AiCx<'_>, object: u32) {
 pub async fn f1e3a00(cx: &mut AiCx<'_>, unit: u32, block: &mut [u32; 14]) {
     let mut mem = [Some(Mem::new(Slot::Stack(0), &*block))];
     call_mem(cx, 0x1e3a00, &[(Reg::Edi, unit)], &[], &mut mem).await;
-    block.copy_from_slice(&mem[0].expect("the block comes back").words[..14]);
+    block.copy_from_slice(&mem[0].as_ref().expect("the block comes back").words[..14]);
 }
 
 /// `267370` (stack 0 a unit; `xmm0` a float): a number the actor keeps at `+0x2cc`.
@@ -380,8 +380,8 @@ pub async fn f28e4b0(cx: &mut AiCx<'_>, target: u32, kind: i16) -> (bool, u32, [
         Some(Mem::new(Slot::Stack(0), &[0; 3])),
     ];
     let ret = call_mem(cx, 0x28e4b0, &[(Reg::Ecx, target), (Reg::Edx, kind.word())], &[], &mut mem).await;
-    let handle = mem[0].expect("comes back").words[0];
-    (ret.eax as u8 != 0, handle, mem[2].expect("comes back").to_floats::<3>(), mem[1].expect("comes back").to_floats::<3>())
+    let handle = mem[0].as_ref().expect("comes back").words[0];
+    (ret.eax as u8 != 0, handle, mem[2].as_ref().expect("comes back").to_floats::<3>(), mem[1].as_ref().expect("comes back").to_floats::<3>())
 }
 
 /// `2900b0` (`eax` an object, `edi` a pointer to three floats read, `ebx` a pointer to three floats
@@ -390,7 +390,7 @@ pub async fn f28e4b0(cx: &mut AiCx<'_>, target: u32, kind: i16) -> (bool, u32, [
 pub async fn f2900b0(cx: &mut AiCx<'_>, object: u32, point: [f32; 3], out: &mut [f32; 3], near: f32, far: f32) -> bool {
     let mut mem = [Some(Mem::floats(Slot::Reg(Reg::Edi), &point)), Some(Mem::floats(Slot::Reg(Reg::Ebx), out))];
     let ret = call_mem(cx, 0x2900b0, &[(Reg::Eax, object)], &[near.to_bits(), far.to_bits()], &mut mem).await;
-    *out = mem[1].expect("comes back").to_floats::<3>();
+    *out = mem[1].as_ref().expect("comes back").to_floats::<3>();
     ret.eax as u8 != 0
 }
 
@@ -406,8 +406,8 @@ pub async fn f28f0e0(cx: &mut AiCx<'_>, direction: [f32; 3], marker: &[u32; 27],
 pub async fn f28f290(cx: &mut AiCx<'_>, object: u32, aim: &mut [f32; 3], up: &mut [f32; 3]) -> bool {
     let mut mem = [Some(Mem::floats(Slot::Stack(0), aim)), Some(Mem::floats(Slot::Stack(1), up))];
     let ret = call_mem(cx, 0x28f290, &[(Reg::Eax, object)], &[], &mut mem).await;
-    *aim = mem[0].expect("comes back").to_floats::<3>();
-    *up = mem[1].expect("comes back").to_floats::<3>();
+    *aim = mem[0].as_ref().expect("comes back").to_floats::<3>();
+    *up = mem[1].as_ref().expect("comes back").to_floats::<3>();
     ret.eax as u8 != 0
 }
 
@@ -503,7 +503,7 @@ pub async fn f1e3480(cx: &mut AiCx<'_>, object: u32) -> u32 {
 pub async fn f28fa60(cx: &mut AiCx<'_>, swarm: u32, point: [f32; 3], block: &mut [u32; 14]) -> bool {
     let mut mem = [Some(Mem::floats(Slot::Reg(Reg::Ecx), &point)), Some(Mem::new(Slot::Stack(0), &*block))];
     let ret = call_mem(cx, 0x28fa60, &[(Reg::Eax, swarm)], &[], &mut mem).await;
-    block.copy_from_slice(&mem[1].expect("the block comes back").words[..14]);
+    block.copy_from_slice(&mem[1].as_ref().expect("the block comes back").words[..14]);
     ret.eax as u8 != 0
 }
 
@@ -555,7 +555,7 @@ pub async fn f26c240(cx: &mut AiCx<'_>, block: &mut [u8], object: u32) {
     }
     let mut mem = [Some(Mem::new(Slot::Reg(Reg::Eax), &words)), None];
     call_mem(cx, 0x26c240, &[(Reg::Ecx, object)], &[], &mut mem).await;
-    let out = mem[0].expect("the block comes back").words;
+    let out = &mem[0].as_ref().expect("the block comes back").words;
     for (i, c) in block.chunks_mut(4).enumerate() {
         let n = c.len();
         c.copy_from_slice(&out[i].to_le_bytes()[..n]);
@@ -594,8 +594,8 @@ pub async fn f26c180(cx: &mut AiCx<'_>, actor: Handle) {
 pub async fn f26bfa0(cx: &mut AiCx<'_>, object: u32, point: [u32; 4]) -> (u32, [u32; 4]) {
     let mut mem = [Some(Mem::new(Slot::Stack(0), &[u32::MAX])), Some(Mem::new(Slot::Stack(1), &point))];
     call_mem(cx, 0x26bfa0, &[(Reg::Ecx, object)], &[0, 0], &mut mem).await;
-    let word = mem[0].expect("the word comes back").words[0];
-    let w = mem[1].expect("the point comes back").words;
+    let word = mem[0].as_ref().expect("the word comes back").words[0];
+    let w = &mem[1].as_ref().expect("the point comes back").words;
     (word, [w[0], w[1], w[2], w[3]])
 }
 
@@ -611,7 +611,7 @@ pub async fn f1f4460(cx: &mut AiCx<'_>, actor: Handle, point: [u32; 4], word: u3
 pub async fn f1caa40(cx: &mut AiCx<'_>, object: u32) -> [f32; 3] {
     let mut mem = [Some(Mem::new(Slot::Reg(Reg::Esi), &[0; 3]))];
     call_mem(cx, 0x1caa40, &[(Reg::Eax, object)], &[], &mut mem).await;
-    mem[0].expect("the block comes back").to_floats::<3>()
+    mem[0].as_ref().expect("the block comes back").to_floats::<3>()
 }
 
 /// `1fa7f0` (no arguments): the structure bsp's first element at `+0xc8` when its count (`+0xc4`) is above
@@ -625,7 +625,7 @@ pub async fn f1fa7f0(cx: &mut AiCx<'_>) -> u32 {
 pub async fn f26d0e0(cx: &mut AiCx<'_>, position: [f32; 3], bsp: u32) -> (u32, [u32; 4]) {
     let mut mem = [Some(Mem::floats(Slot::Reg(Reg::Eax), &position)), Some(Mem::new(Slot::Reg(Reg::Edx), &[0; 4]))];
     let ret = call_mem(cx, 0x26d0e0, &[], &[bsp], &mut mem).await;
-    let w = mem[1].expect("the point comes back").words;
+    let w = &mem[1].as_ref().expect("the point comes back").words;
     (ret.eax, [w[0], w[1], w[2], w[3]])
 }
 

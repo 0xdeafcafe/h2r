@@ -20,10 +20,10 @@ pub async fn fb9fc0(cx: &mut AiCx<'_>, object: impl Word, forward: Option<&mut [
         up.as_deref().and_then(|v| vec3(Slot::Reg(Reg::Edi), *v)),
     ];
     call_mem(cx, 0xb9fc0, &[(Reg::Eax, object.word())], &[], &mut mem).await;
-    if let (Some(v), Some(m)) = (forward, mem[0]) {
+    if let (Some(v), Some(m)) = (forward, mem[0].as_ref()) {
         *v = m.to_floats::<3>();
     }
-    if let (Some(v), Some(m)) = (up, mem[1]) {
+    if let (Some(v), Some(m)) = (up, mem[1].as_ref()) {
         *v = m.to_floats::<3>();
     }
 }
@@ -32,7 +32,7 @@ pub async fn fb9fc0(cx: &mut AiCx<'_>, object: impl Word, forward: Option<&mut [
 pub async fn fb9dd0(cx: &mut AiCx<'_>, object: impl Word) -> [f32; 3] {
     let mut mem = [Some(Mem::new(Slot::Reg(Reg::Esi), &[0; 3])), None];
     call_mem(cx, 0xb9dd0, &[(Reg::Eax, object.word())], &[], &mut mem).await;
-    mem[0].expect("the block comes back").to_floats::<3>()
+    mem[0].as_ref().expect("the block comes back").to_floats::<3>()
 }
 
 /// `baf40` (`eax` an object word): the value the AI notes of a noticed unit.
@@ -57,7 +57,7 @@ pub async fn fb8d30(cx: &mut AiCx<'_>, unit: u32, flags: u32) -> ([u32; 27], i16
     let mut mem = [Some(Mem::new(Slot::Reg(Reg::Ebx), &[0; 27]))];
     let ret = call_mem(cx, 0xb8d30, &[(Reg::Ecx, 0)], &[unit, flags, 1], &mut mem).await;
     let mut out = [0u32; 27];
-    out.copy_from_slice(&mem[0].expect("the block comes back").words[..27]);
+    out.copy_from_slice(&mem[0].as_ref().expect("the block comes back").words[..27]);
     (out, ret.eax as i16)
 }
 
@@ -71,7 +71,7 @@ pub async fn fb9a90(cx: &mut AiCx<'_>, object: u32) {
 pub async fn fcbd80(cx: &mut AiCx<'_>, object: u32, out: &mut u32) -> u32 {
     let mut mem = [None, Some(Mem::new(Slot::Stack(1), &[*out]))];
     let ret = call_mem(cx, 0xcbd80, &[], &[object], &mut mem).await;
-    *out = mem[1].expect("the word comes back").words[0];
+    *out = mem[1].as_ref().expect("the word comes back").words[0];
     ret.eax
 }
 
@@ -80,7 +80,7 @@ pub async fn fcbd80(cx: &mut AiCx<'_>, object: u32, out: &mut u32) -> u32 {
 pub async fn f118f90(cx: &mut AiCx<'_>, packet: &mut [u32; 12]) {
     let mut mem = [Some(Mem::new(Slot::Reg(Reg::Edx), &*packet)), None];
     call_mem(cx, 0x118f90, &[], &[], &mut mem).await;
-    packet.copy_from_slice(&mem[0].expect("the block comes back").words[..12]);
+    packet.copy_from_slice(&mem[0].as_ref().expect("the block comes back").words[..12]);
 }
 
 /// `df5f0` (`eax` an object, `ecx` a pointer to three floats, written; stack 0 and 1 pointers to
@@ -94,7 +94,7 @@ pub async fn fdf5f0(cx: &mut AiCx<'_>, object: impl Word) -> ([f32; 3], f32, f32
         Some(Mem::new(Slot::Stack(1), &[0])),
     ];
     call_mem(cx, 0xdf5f0, &[(Reg::Eax, object.word())], &[], &mut mem).await;
-    let out = |i: usize| mem[i].expect("the block comes back");
+    let out = |i: usize| mem[i].as_ref().expect("the block comes back");
     (out(0).to_floats::<3>(), f32::from_bits(out(1).words[0]), f32::from_bits(out(2).words[0]))
 }
 
@@ -104,7 +104,7 @@ pub async fn fdf5f0(cx: &mut AiCx<'_>, object: impl Word) -> ([f32; 3], f32, f32
 pub async fn f1b9190(cx: &mut AiCx<'_>, object: u32) -> u32 {
     let mut mem = [Some(Mem::new(Slot::Reg(Reg::Edi), &[u32::MAX]))];
     call_mem(cx, 0x1b9190, &[(Reg::Ecx, object)], &[], &mut mem).await;
-    mem[0].expect("the word comes back").words[0]
+    mem[0].as_ref().expect("the word comes back").words[0]
 }
 
 /// `ba1d0` (`eax` an object, `ecx` a pointer to three floats, written, stack 0 a second such pointer,
@@ -113,5 +113,5 @@ pub async fn f1b9190(cx: &mut AiCx<'_>, object: u32) -> u32 {
 pub async fn fba1d0(cx: &mut AiCx<'_>, object: impl Word) -> [f32; 3] {
     let mut mem = [Some(Mem::new(Slot::Reg(Reg::Ecx), &[0; 3])), None];
     call_mem(cx, 0xba1d0, &[(Reg::Eax, object.word())], &[0], &mut mem).await;
-    mem[0].expect("the block comes back").to_floats::<3>()
+    mem[0].as_ref().expect("the block comes back").to_floats::<3>()
 }

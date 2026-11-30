@@ -81,8 +81,12 @@ async fn draw_record(
                 // are marked: each system's per-view update makes the frame's
                 // particle walk.
                 effects::update(cx).await?;
-                game::sample_lighting(rt, cpu, &visible.objects, stack);
-                cx.write(|m| game::draw_view(m, key, camera, fpu, stack, &visible))?;
+                // Headless (no GPU world host): the view gathers and its
+                // effects update, but nothing is lit or drawn.
+                if crate::native_world::has_host() {
+                    game::sample_lighting(rt, cpu, &visible.objects, stack);
+                    cx.write(|m| game::draw_view(m, key, camera, fpu, stack, &visible))?;
+                }
             }
             alternate::player(cx, addr, fpu, rows).await?;
         }

@@ -68,5 +68,5 @@ pub async fn f210850(cx: &mut AiCx<'_>, point: [u32; 4]) -> [f32; 3] {
     use crate::entry::{Mem, Reg, Slot};
     let mut mem = [Some(Mem::new(Slot::Reg(Reg::Eax), &[0; 3])), Some(Mem::new(Slot::Reg(Reg::Esi), &point))];
     super::call_mem(cx, 0x210850, &[], &[], &mut mem).await;
-    mem[0].expect("the block comes back").to_floats::<3>()
+    mem[0].as_ref().expect("the block comes back").to_floats::<3>()
 }

@@ -24,6 +24,7 @@
 # AI's notice `0x1c9830` (reads the game store, writes the AI's). The end fade
 # `0x188cd0` of row 21 is Rust over the class rows (`tick_phases::sound_classes`).
 # The sound store is at 0 in all three tables: `Sounds` is Rust's alone.
+# The AI line counts the unported guest functions the AI port calls: the path port's eleven (`sim_ai::x::path`: 1fa6b0, 2104b0, 210690, 26c4e0, 26c590, 26ccb0, 26d100, 270240, 272700, 2c0d60, 2c1fb0) are real seams until each is ported; the line falls with them.
 # Row 15, the effects, declares
 # 3: the alive test's function value `0xbab40` and render-state record `0x3ddd0` and the
 # event clock `0x1792b0` (`engine::effects_seam::rows`; the cluster and seen
@@ -156,14 +157,14 @@ input = 0
 seats = 0
 
 [callout_rows]
-rng = 226
-objects = 281
-physics = 28
+rng = 237
+objects = 296
+physics = 32
 anim = 0
-players = 60
+players = 62
 sound = 0
 effects = 3
-ai = 211
+ai = 222
 scripts = 0
 ext = 0
 lights = 2

@@ -151,10 +151,10 @@ mod tests {
 
     #[test]
     fn unused_source_words_do_not_reach_the_table() {
-        // The same request over two frames' residue reads the same.
+        // The same request over two frames' residue in words 12 to 16 reads the same.
         let (mut a, mut b) = (guest(0, 0), guest(0, 0));
         for (i, g) in [&mut a, &mut b].into_iter().enumerate() {
-            for w in 10..15 {
+            for w in 12..17 {
                 g.put_u32(RECORD + 12 + 4 * w, 0xaa00 + i as u32 * 0x87 + w as u32);
             }
         }

@@ -615,11 +615,12 @@ pub(crate) mod tests {
         for c in &run.calls {
             let callout = PLAYERS_CALLOUTS.contains(&c.target);
             let hud = hud_callouts().contains(&c.target);
-            // The HUD keeps the saved `esi` under its return address.
+            // The HUD keeps the saved `esi` (a 4 byte frame) under its return
+            // address; its reserve covers the frame rounded up to 16, as scratch does.
             let reserve = if callout {
                 sim_tick::GUEST_RESERVE + 0x200
             } else if hud {
-                sim_tick::GUEST_RESERVE + 4
+                sim_tick::below(4)
             } else {
                 sim_tick::GUEST_RESERVE
             };
@@ -843,6 +844,11 @@ pub(crate) mod tests {
         );
         assert_eq!(expected.len(), 2 * called().len());
         for row in SYSTEMS {
+            // The sound history is its own typed store, imported and scattered by
+            // its phase: the row writes no store a seam would copy back.
+            if row.name == "periodic_sound_walk" {
+                continue;
+            }
             assert!(!row.writes.is_empty(), "{}: a seam imports what the row writes", row.name);
         }
     }

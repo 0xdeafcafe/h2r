@@ -53,6 +53,13 @@ pub trait Host: Send + Sync {
 static HOST: Mutex<Option<Arc<dyn Host>>> = Mutex::new(None);
 
 /// Installs the host (boot). Without one nothing is skipped.
+/// Whether a GPU world host is installed: false when native rendering is
+/// off (headless `h2 serve`, the slim profile), where views gather but draw
+/// nothing (`one_frame::draw_record`).
+pub fn has_host() -> bool {
+    HOST.lock().unwrap_or_else(|e| e.into_inner()).is_some()
+}
+
 pub fn set_host(host: Arc<dyn Host>) {
     *HOST.lock().unwrap_or_else(|e| e.into_inner()) = Some(host);
 }

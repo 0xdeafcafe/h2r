@@ -79,7 +79,7 @@ fn exchange(a: &mut Access<'_>, st: &mut Stores<'_>) {
 }
 
 /// The bytes a block of `len` words takes in scratch, each block on a 16-byte boundary.
-fn block_bytes(len: u8) -> u32 {
+fn block_bytes(len: u16) -> u32 {
     (u32::from(len) * 4).next_multiple_of(16)
 }
 
@@ -102,7 +102,7 @@ impl Host for RowHost<'_, '_, '_> {
             };
             // The pointer arguments go in scratch below the record, each block on a 16-byte
             // boundary; the call is made below the scratch.
-            let total: u32 = args.mem.iter().flatten().map(|m| block_bytes(m.len)).sum();
+            let total: u32 = args.mem.iter().flatten().map(|m| block_bytes(m.words.len() as u16)).sum();
             let base = self.c.scratch(total);
             let mut regs = args.regs;
             let mut stack = args.stack;
@@ -111,7 +111,7 @@ impl Host for RowHost<'_, '_, '_> {
             for (i, m) in args.mem.iter().enumerate() {
                 let Some(m) = m else { continue };
                 at[i] = base.wrapping_add(next);
-                next += block_bytes(m.len);
+                next += block_bytes(m.words.len() as u16);
                 match m.at {
                     Slot::Reg(r) => regs[r as usize] = at[i],
                     Slot::Stack(s) => stack[usize::from(s)] = at[i],
@@ -122,7 +122,7 @@ impl Host for RowHost<'_, '_, '_> {
                 .write(|mem| -> Result<(), MemFault> {
                     for (i, m) in args.mem.iter().enumerate() {
                         let Some(m) = m else { continue };
-                        let bytes: Vec<u8> = m.words[..usize::from(m.len)].iter().flat_map(|w| w.to_le_bytes()).collect();
+                        let bytes: Vec<u8> = m.words.iter().flat_map(|w| w.to_le_bytes()).collect();
                         mem.write(at[i], &bytes)?;
                     }
                     Ok(())
@@ -149,7 +149,7 @@ impl Host for RowHost<'_, '_, '_> {
                 .read(|mem| -> Result<(), MemFault> {
                     for (i, m) in args.mem.iter_mut().enumerate() {
                         let Some(m) = m else { continue };
-                        let mut bytes = vec![0u8; usize::from(m.len) * 4];
+                        let mut bytes = vec![0u8; m.words.len() * 4];
                         mem.read(at[i], &mut bytes)?;
                         for (w, c) in m.words.iter_mut().zip(bytes.chunks_exact(4)) {
                             *w = u32::from_le_bytes([c[0], c[1], c[2], c[3]]);
