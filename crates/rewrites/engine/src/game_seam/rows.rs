@@ -59,7 +59,7 @@ fn timers_body<'a>(a: &'a mut Access<'_>, t: &'a Tick, c: &'a Callouts<'a>) -> R
             let table = steps::with(a, |g| g.env.timer_table);
             let call = c
                 .guest_call(&AI_NOTICE)
-                .reserve(GUEST_RESERVE.wrapping_add(timers::FRAME))
+                .reserve(crate::sim_tick::below(timers::FRAME))
                 .eax(0)
                 .ecx(u32::from(n.b))
                 .edx(u32::from(n.a))
@@ -115,12 +115,12 @@ fn results_body<'a>(a: &'a mut Access<'_>, _: &'a Tick, c: &'a Callouts<'a>) -> 
             return Ok(());
         }
         if let Some(row) = steps::results_open(a) {
-            let call = c.guest_call(&TIME_CALL).reserve(GUEST_RESERVE.wrapping_add(results::OPEN_DEPTH)).args([0]);
+            let call = c.guest_call(&TIME_CALL).reserve(crate::sim_tick::below(results::OPEN_DEPTH)).args([0]);
             let now = c.call(a, &TIME_CALL, call).await?.eax;
             steps::results_opened(a, now, row);
         }
         if steps::results_teams(a) {
-            let below = GUEST_RESERVE.wrapping_add(results::FRAME);
+            let below = crate::sim_tick::below(results::FRAME);
             let at = c.record().wrapping_sub(results::FRAME).wrapping_add(results::STANDINGS_AT);
             c.call(a, &STANDINGS, c.guest_call(&STANDINGS).reserve(below).args([1, 0]).esi(at)).await?;
             // The standings are the callee's out-block in the frame.

@@ -310,7 +310,7 @@ impl Want {
 
     /// The call with the shell's frame and the tick record kept clear.
     pub fn guest_call(&self) -> GuestCall {
-        self.guest_call_reserving(GUEST_RESERVE.wrapping_add(FRAME))
+        self.guest_call_reserving(crate::sim_tick::below(FRAME))
     }
 
     /// The call with `reserve` bytes below the entry's `ESP` kept clear: the

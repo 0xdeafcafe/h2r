@@ -230,7 +230,7 @@ fn opening_stamps_the_time_and_the_first_open_local_machine() {
         ..Default::default()
     });
     assert_eq!(targets(&run), [results::TIME]);
-    assert_eq!((run.calls[0].args.clone(), run.calls[0].reserve), (vec![0], GUEST_RESERVE + results::OPEN_DEPTH));
+    assert_eq!((run.calls[0].args.clone(), run.calls[0].reserve), (vec![0], crate::sim_tick::below(results::OPEN_DEPTH)));
     assert_eq!((run.guest.u8(results::OPENED).unwrap(), run.guest.u32(results::OPENED_AT).unwrap()), (1, 0x1234_5678));
     assert_eq!(run.guest.u8(m2 + 9).unwrap(), 1, "the local machine row opened it");
 }
@@ -252,7 +252,7 @@ fn teams_and_players_are_copied_and_the_ranked_standings_rank_them() {
     });
     assert_eq!(targets(&run), [results::STANDINGS]);
     let c = &run.calls[0];
-    assert_eq!((c.args.clone(), c.reserve), (vec![1, 0], GUEST_RESERVE + results::FRAME));
+    assert_eq!((c.args.clone(), c.reserve), (vec![1, 0], crate::sim_tick::below(results::FRAME)));
     assert_eq!(c.esi, Some(STACK - RECORD_SIZE - results::FRAME + results::STANDINGS_AT));
     let g = &run.guest;
     assert_eq!(g.u8(results::TEAM_ROWS + 0x18 * 2).unwrap(), 1, "team 2 is marked");
@@ -507,7 +507,7 @@ fn a_request_of_three_saves_now_and_tops_up_units_first() {
     let r = policy_run(g, safe_answers);
     assert_eq!(targets(&r), [save::SAVE]);
     assert_eq!((r.guest.f32(UNIT + 0xec).unwrap(), r.guest.u16(UNIT + 0x106).unwrap()), (1.0, 0));
-    assert_eq!(r.calls[0].reserve, GUEST_RESERVE + save::FRAME);
+    assert_eq!(r.calls[0].reserve, crate::sim_tick::below(save::FRAME));
 }
 
 /// An effect near a player's unit makes the check unsafe, in the effects

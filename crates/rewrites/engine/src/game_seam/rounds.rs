@@ -116,13 +116,13 @@ const REQUEST_AT: u32 = 8;
 /// A call from the row's body: its frame under the driver's, `esi` the game
 /// globals.
 fn row_call(c: &Callouts<'_>, callee: &Callee, g: u32) -> GuestCall {
-    c.guest_call(callee).reserve(GUEST_RESERVE.wrapping_add(POST_FRAME)).esi(g)
+    c.guest_call(callee).reserve(crate::sim_tick::below(POST_FRAME)).esi(g)
 }
 
 /// A call from the round state machine: both frames, `edi` and `esi` the game
 /// globals, `ebx` as the caller leaves it (`None`: as found).
 fn round_call(entry: u32, g: u32, ebx: Option<u32>) -> GuestCall {
-    let call = GuestCall::new(entry).reserve(GUEST_RESERVE.wrapping_add(POST_FRAME).wrapping_add(ROUND_FRAME)).edi(g).esi(g);
+    let call = GuestCall::new(entry).reserve(crate::sim_tick::below(POST_FRAME).wrapping_add(ROUND_FRAME)).edi(g).esi(g);
     match ebx {
         Some(b) => call.ebx(b),
         None => call,

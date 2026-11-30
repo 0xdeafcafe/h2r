@@ -166,7 +166,7 @@ impl Callouts<'_> {
     /// [`guest_call`](Self::guest_call) with the `bytes` of
     /// [`scratch`](Self::scratch) kept clear as well.
     pub fn guest_call_below(&self, callee: &Callee, bytes: u32) -> GuestCall {
-        GuestCall::new(callee.entry).reserve(GUEST_RESERVE.wrapping_add(bytes.next_multiple_of(16)))
+        GuestCall::new(callee.entry).reserve(below(bytes))
     }
 
     /// The guest's memory around a call: the argument block a row builds for
@@ -736,6 +736,14 @@ pub const RECORD_SIZE: u32 = 0x4048;
 /// keeps clear: the update record sits in it. A call's frame lies beneath
 /// this, whatever the record becomes (docs/engine/sim-world-design.md, P3a).
 pub const GUEST_RESERVE: u32 = RECORD_SIZE;
+
+/// The reserve that keeps a row's [`Callouts::scratch`] block of `bytes`
+/// clear as well. `scratch` rounds the block up to 16 bytes, so the reserve
+/// must too: an unrounded one left the block's first bytes (the Havok
+/// step's `dt`) under every callee's stack.
+pub const fn below(bytes: u32) -> u32 {
+    GUEST_RESERVE + bytes.next_multiple_of(16)
+}
 /// Clears the record (`EAX` = record).
 pub const RECORD_BUILD: u32 = 0x0006_82e0;
 /// Applies the record (one stack argument, `ret 4`).
