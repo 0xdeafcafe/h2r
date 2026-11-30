@@ -6,6 +6,7 @@
 
 mod bitmap_draw;
 mod composite;
+pub mod host;
 pub mod screen;
 
 use bitmap_draw::{bands, ring_item, sprite};
@@ -579,6 +580,7 @@ fn art(mem: &dyn GuestMemory, handle: u32) -> Result<Option<Art>, MemFault> {
 /// The end of the screen (`0x00029008`..`0x00029060`): the state words
 /// zeroed, the screen no longer loading.
 pub fn finish(mem: &mut dyn GuestMemory) -> Result<(), MemFault> {
+    host::forget();
     for at in STATE_WORDS {
         mem.set_u32(at, 0)?;
     }
@@ -674,6 +676,20 @@ fn draw_art(mem: &mut dyn GuestMemory, screen: u32, rect: Option<[f32; 4]>) -> R
         note(Ui::LoadingSkippedEmpty);
         return Ok(());
     };
+    // What the host redraws the screen from while the guest is away.
+    host::keep(host::Kept {
+        bitmaps: bitmaps.clone(),
+        tint: rgb,
+        rect,
+        timers,
+        offset: mem.f32(SMOOTH - 4)?,
+        fade,
+        start: i.start,
+        clock: i.now,
+        share,
+        step: host::STEP_DEFAULT,
+        at: timeline::host_clock::Instant::now(),
+    });
     let plan = screen::draw(package, &frame, &bitmaps, first_frame, rect);
     match plan {
         Ok(list) if !list.is_empty() => {

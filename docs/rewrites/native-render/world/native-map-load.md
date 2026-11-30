@@ -104,38 +104,65 @@ loading::draw_art   GAME_ACTIVATE      map_load::wait_for    map_load::finish
 ```text
 guest thread   copy steps | GAME_ACTIVATE (guest) | finish: poll, sleep ... | ticks
 workers                     world, objects, lights, post: read, decode, upload
-render thread  loading frames ........................................ | game frames
+load-screen    host loading frames every 16 ms once no guest frame for 100 ms
+render thread  draws what the mailbox holds ........................... | game frames
 agent conns    connection reads (load.progress, host.*) answered throughout
 ```
 
-Loading frames drawn by the render thread while the guest frame runs are
-not built yet. Until they are, the window keeps the last loading frame up.
-The design:
+### The host-drawn loading screen
 
-1. `loading::draw_art` keeps everything its plan needs, none of it in
-   guest memory: the bitmaps, the tint, the rectangle, `Timers`, the
-   screen's start time and clock, the offset, and the menu assets that
-   `hud_overlay::place_menu` resolved for the draw.
-2. Once no guest frame has sealed for a display interval and
-   `load_progress` is not idle, a host loop plans the screen again
-   (`Timers::fade_in`, `row_phase`, `loading::Frame::new`,
-   `loading::screen::draw`). The host clock takes the place of the game
-   clock, and the share is `max(guest share, snapshot().fraction)`. The
-   loop publishes a frame that holds only the overlay pass to the frame
-   owner's mailbox.
-3. The next sealed guest frame replaces it and the loop stops.
+```text
+guest draw     draw_art keeps Kept (art, tint, rect, timers, clock, share)
+guest sealed   no frame for 100 ms, load_progress not idle
+load-screen    every 16 ms: Replay::frame -> screen::draw -> Frame -> mailbox
+guest sealed   the next sealed frame replaces it; the loop sees it and rests
+```
+
+1. `loading::draw_art` keeps a `loading::host::Kept` for each draw, none of
+   it in guest memory: the five bitmaps' sizes, the tint, the view
+   rectangle, `Timers`, the widget's offset, the fade, the screen's start
+   and the game clock, the share it drew with, the host clock, and the
+   step between its last two draws. `loading::finish` forgets it.
+2. `game::hud_overlay::place_menu` hands the assets it resolved for a
+   loading pass (the one that samples the back buffer's hold) to
+   `game::loading_host`, which keeps them.
+3. `game::loading_host` runs on a thread of its own (`load-screen`, not in
+   locked runs, which take every frame in order). Once `load_progress` is
+   not idle, a guest frame has not sealed for `QUIET` (100 ms) and a
+   `Kept` exists, `Replay` plans the screen again: the host clock takes the
+   place of the game clock, the share is `max(guest share, load_progress
+   fraction)`, `Timers::fade_in` takes one step per guest frame length
+   passed (the guest's own step, measured between its last two draws),
+   the sweep starts when the fade does, and `row_phase`, `Frame::new` and
+   `screen::draw` build the overlay (not the first frame).
+4. The overlay goes out as a frame of its own scene with no view, cut from
+   the guest's (nothing blends toward it), whose one op is the same
+   `OverlayPass` the guest's loading draw places, in the rasterizer's
+   pixels. It is published to the frame owner's mailbox. The next sealed
+   guest frame replaces it, and the loop rests.
 
 The loop never writes guest memory (`write_draw_state` stays with the
 guest's draw), so the guest's next loading frame finds the state its last
-one left.
+one left. Its own fade state is the guest's from before the stall, so
+when the guest draws again the bar can step back to it from where the
+host's had moved. A pass whose bitmap images are not decoded in the kept
+assets is skipped with a named gap.
 
-The agent's core methods (`session.*`, `load.timeline`) run on the game
-thread and wait until the frame ends. Connection reads do not wait.
+### The agent during a load
+
+`session.status` is answered on the connection's thread while a load is
+running (`load_progress` not idle) and the connection has no request of its
+own queued, from the state last published at a boundary (`at` is that
+boundary's). Other core methods (`session.*` reads of the game,
+`load.timeline`) run on the game thread and wait until the frame ends.
+Connection reads (`load.progress`, `host.*`) do not wait.
 
 ## Not verified
 
-- The loading screen's last frame staying up in a window while `finish`
-  waits, and the load's length on a cold map.
+- The host-drawn loading screen on a live game: that its frames present
+  during `GAME_ACTIVATE` and `finish`, that the bar advances, and how the
+  hand back to the guest's frames looks.
+- The load's length on a cold map.
 - `load.progress` advancing through a load on a live game.
 
 ## Related

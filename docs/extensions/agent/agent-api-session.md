@@ -73,6 +73,8 @@ object count, byte rate and capture timings.
 | `session.takeover_status` | `{id}` | `{decision}` for the request |
 | `features.list` | none | `{at, plan, features}`: the feature plan text the game printed at start, and each feature as `{id, on, reason?}` (`reason` when the plan turned it off), read from the plan's `feature <id>: on` and `feature <id>: off (<reason>)` lines (`agent_proto::FeatureState`) |
 
+`session.status` is answered at once while a map load runs and the connection has nothing queued, from the state last published at a boundary ([native-map-load.md](../../rewrites/native-render/world/native-map-load.md#the-agent-during-a-load)).
+
 `until` takes `tick`, `ticks` (more ticks than when the wait began),
 `activation` (exact match), `map_ticks`, `present`, `phase`, `map` and `paused`; all given must hold,
 at least one is required. `wait` settles at tick boundaries (and between

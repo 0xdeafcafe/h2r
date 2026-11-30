@@ -423,8 +423,7 @@ fn place_with(mem: &mut dyn GuestMemory, overlay: Arc<Overlay>, assets: Arc<Mute
     // and their offscreen passes in the same rasterizer pixel space.
     // Only the loading screen samples the back buffer; menus with offscreen
     // passes (blurs, model views) keep the UI fit and widen.
-    let back_buffer = OverlayTexture::Held { hold: render_bridge::native_hud::loading::BACK_BUFFER };
-    let raster_space = overlay.textures().any(|t| t == back_buffer);
+    let raster_space = is_loading(&overlay);
     let fit = if raster_space { None } else { ui_fit().map(|f| f.transform) };
     let objects = model_view_objects(&*mem, &overlay);
     let pass = OverlayPass { history: Default::default(), overlay, assets: Some(assets), movie: None, objects, fit, tail: false, widen };
@@ -522,7 +521,36 @@ pub fn place_menu(
         let _ = fill_glyphs(&mut a.glyphs, part, &fonts, scale);
     }
     drop(a);
+    if is_loading(part) {
+        // The host's redraws of the loading screen while the guest is away
+        // (`crate::loading_host`) draw from these assets.
+        crate::loading_host::keep_assets(&assets);
+    }
     place_with(mem, Arc::clone(part), assets, true)
+}
+
+/// Whether `overlay` is the loading screen's: only it samples the back
+/// buffer's hold.
+fn is_loading(overlay: &Overlay) -> bool {
+    let back_buffer = OverlayTexture::Held { hold: render_bridge::native_hud::loading::BACK_BUFFER };
+    overlay.textures().any(|t| t == back_buffer)
+}
+
+/// The loading screen's pass for a frame the host makes
+/// (`crate::loading_host`): `overlay` drawn from `assets` over the bound
+/// target in the rasterizer's own pixels, as [`place_with`] places the guest's.
+pub(crate) fn loading_stage(overlay: Arc<Overlay>, assets: Arc<Mutex<OverlayAssets>>) -> native_render::FrameOp {
+    let pass = OverlayPass { history: Default::default(), overlay, assets: Some(assets), movie: None, objects: None, fit: None, tail: false, widen: false };
+    native_render::FrameOp::Stage { slot: frame_types::SlotAt { slot: FrameSlot::Overlay, view: 0 }, stage: Box::new(pass) }
+}
+
+/// Whether every bitmap image `overlay` names is decoded in `assets`.
+pub(crate) fn images_ready(overlay: &Overlay, assets: &Mutex<OverlayAssets>) -> bool {
+    let a = assets.lock().unwrap_or_else(|e| e.into_inner());
+    overlay.textures().all(|t| match t {
+        OverlayTexture::Bitmap { tag, image } => a.images.contains_key(&(tag, image)),
+        _ => true,
+    })
 }
 
 /// The renderer's overlay programs and resident textures, on the device

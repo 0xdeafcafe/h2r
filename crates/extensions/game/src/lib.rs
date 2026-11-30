@@ -129,6 +129,8 @@ pub mod hud;
 pub mod hud_native;
 #[cfg(feature = "gpu")]
 pub mod hud_overlay;
+#[cfg(feature = "gpu")]
+pub mod loading_host;
 pub mod hud_kit;
 pub mod hud_kit_world;
 pub mod hud_swap;
