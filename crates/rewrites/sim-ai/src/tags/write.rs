@@ -103,7 +103,7 @@ impl AiTags {
             Some(*b"styl")
         } else if self.vehicles.contains_key(&slot) {
             Some(*b"vehi")
-        } else if self.unit_words.contains_key(&slot) || self.f238.contains_key(&slot) || self.dynamic_flags.contains_key(&slot) {
+        } else if self.unit_words.contains_key(&slot) || self.dynamic_flags.contains_key(&slot) {
             Some(*b"bipd")
         } else if self.limit_e6.contains_key(&slot) {
             Some(*b"proj")
