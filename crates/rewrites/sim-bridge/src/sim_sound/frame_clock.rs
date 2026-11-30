@@ -136,7 +136,7 @@ mod tests {
         c.advance(533, true);
         assert_eq!(c.offset(), 0, "the paused half second is not added");
         c.advance(600, true);
-        assert_eq!(c.offset(), 2);
+        assert_eq!(c.offset(), 3, "500 to 600 ms is three ticks");
     }
 
     #[test]

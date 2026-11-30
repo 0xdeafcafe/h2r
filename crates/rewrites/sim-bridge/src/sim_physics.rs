@@ -430,7 +430,8 @@ mod tests {
         assert!(!plan.chains.contains_key(&points::CACHE_TAGS_LOAD.base));
         assert_eq!(
             plan.chains.len(),
-            PHYSICS_PORTS.len() + 14,
+            // 14 physics arms and the four lifecycle drivers.
+            PHYSICS_PORTS.len() + 14 + 4,
             "unexpected extra chains"
         );
     }
