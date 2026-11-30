@@ -9,9 +9,11 @@
 
 mod mem_block;
 mod memory;
+mod unmapped;
 pub use mem_block::H2Mem;
 pub(crate) use mem_block::MemBlock;
 pub use memory::{FastAccess, MemoryGuard, h2abi_v1_fast_acquire, h2abi_v1_fast_release};
+pub use unmapped::set_carry_on as set_unmapped_carry_on;
 pub(crate) use memory::{Memory, MemoryShared, OwnedFastAccess, release_lent_gate, sync_accesses};
 
 use crate::{
@@ -204,6 +206,13 @@ unsafe fn read(
     crate::slow_pages::note(pc, addr, width, false, || helper_seen(&*ctx));
     // `_from`: the access trap (crate::trap) attributes it to `pc`.
     let result = ctx.memory().read_bytes_from(pc, addr, out, alignment);
+    // An unmapped read carries on as zeros (unmapped.rs, `H2_GAPS`).
+    if let Err(fault) = &result
+        && unmapped::skip(pc, fault)
+    {
+        out.fill(0);
+        return 0;
+    }
     status(ctx, pc, result)
 }
 
@@ -335,6 +344,12 @@ unsafe fn write(
     let value = unsafe { std::slice::from_raw_parts(value, width as usize) };
     crate::slow_pages::note(pc, addr, width, true, || helper_seen(&*ctx));
     let result = ctx.memory().write_bytes_from(pc, addr, value, alignment);
+    // An unmapped write is dropped (unmapped.rs, `H2_GAPS`).
+    if let Err(fault) = &result
+        && unmapped::skip(pc, fault)
+    {
+        return 0;
+    }
     status(ctx, pc, result)
 }
 

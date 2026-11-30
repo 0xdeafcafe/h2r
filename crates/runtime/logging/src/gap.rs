@@ -7,8 +7,9 @@
 //! lifted code. `H2_GAPS=panic` makes every gap a panic again; xtask sets it
 //! for every test run, so a gap never passes a test.
 //!
-//! A gap is something not yet ported. A broken invariant or a memory fault
-//! is a bug, and stays a panic.
+//! A gap is something not yet ported. A broken invariant is a bug, and
+//! stays a panic. A generated access to unmapped guest memory logs and
+//! carries on the same way (`runtime`'s `ffi/unmapped.rs`).
 
 use std::sync::OnceLock;
 

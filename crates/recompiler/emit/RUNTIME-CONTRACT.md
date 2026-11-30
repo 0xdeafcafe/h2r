@@ -23,7 +23,9 @@ store uses these helpers unless `H2_FASTMEM` (on by default; `0` disables
 it) completes it inline under the protocol below. `alignment` is always 1. The
 16-byte alignment rule of the aligned SSE forms is checked by the
 generated code before the access (`#GP`, code 7 below), so the runtime never
-sees a misaligned aligned-SSE access. A non-zero status is an event id. The
+sees a misaligned aligned-SSE access. An access to an unmapped address
+returns 0 unless `H2_GAPS=panic`: a read fills `out` with zeros, a write
+stores nothing (docs/runtime/switches.md, `H2_GAPS`). A non-zero status is an event id. The
 handler then returns `FAULT`/`ENTRY` with that `event_id` and `eip` = the
 instruction's PC, and has made no other change for that instruction (the
 IR orders faulting accesses before register and flag writes). The one
