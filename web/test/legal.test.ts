@@ -1,6 +1,5 @@
-// Both sides carry the Game Content Usage Rules notice, worded as the rules
-// ask, with the rules linked: the stats footer (rendered) and the dashboard
-// menu (its component rendered; Dashboard.tsx is checked for using it).
+// The stats footer carries the Game Content Usage Rules notice, worded as the
+// rules ask, with the rules linked. The dashboard menu carries none.
 
 import { beforeAll, describe, expect, test } from "bun:test";
 import { plugin } from "bun";
@@ -53,9 +52,9 @@ describe("the Game Content Usage Rules notice", () => {
     expect(strip(dash)).toContain(noticeText(DASH_NAME));
   });
 
-  test("the dashboard menu renders it under its own name", async () => {
+  test("the dashboard menu does not render it", async () => {
     const src = await Bun.file(`${import.meta.dir}/../src/dash/Dashboard.tsx`).text();
-    expect(src).toContain("<Legal name={DASH_NAME}");
+    expect(src).not.toContain("<Legal");
   });
 
   test("the rules are linked, and it is not called fair use", () => {

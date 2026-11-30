@@ -60,8 +60,6 @@ import { DISC } from "../xdash/games";
 import { NotificationSettingsPlate, notificationRows, NotificationSession } from "./Notifications";
 import { notifications } from "../state/notifications";
 import "../styles/social.css";
-import { DASH_NAME } from "../brand";
-import Legal from "../components/Legal";
 import { useMotd } from "../state/motd";
 import { motdHeader } from "../lib/motd";
 import { MENU_WORDS, keepMenu, keptMenu, menuFor, settingsRows, type MenuId, type SectionId } from "./menu";
@@ -909,7 +907,6 @@ export default function Dashboard() {
       <Tunnel aim={aim()} />
       <Tubes />
 
-      <Show when={screen() === "menu"}><Legal name={DASH_NAME} class="dx-legal" /></Show>
 
       <main class="dx-stage">
         <Switch>
