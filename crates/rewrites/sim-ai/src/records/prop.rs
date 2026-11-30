@@ -13,6 +13,8 @@ guest_layout::record! {
         o10 @ 0x10: u32,
         /// The next prop of the clump (`26b230`).
         next @ 0x14: u32,
+        /// The first prop reference to the prop (`1c9830`); the rest follow each reference's `next_of_prop`.
+        first_ref @ 0x18: u32,
         /// The actor the prop belongs to, none when it has none (`1e1a00` clears it when the actor goes).
         actor @ 0x1c: u32,
         /// The prop's object (`1ca2d0`).

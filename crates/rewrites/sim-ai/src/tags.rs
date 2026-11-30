@@ -20,6 +20,10 @@ use sim_tags::{Decode, Fault, TagBytes};
 
 mod write;
 
+/// Where the floats of [`AiTags::globals_float`] lie in the globals tag's first block element: the jump table
+/// of `1c9e50` (`0x1c9ebc`) maps the indices 1 to 8 to them.
+pub const GLOBALS_FLOAT_OFFSETS: [usize; 8] = [0x0, 0x8, 0x10, 0x18, 0x20, 0x24, 0x28, 0x2c];
+
 /// The AI's static tag data.
 #[derive(Clone, Debug, Default)]
 pub struct AiTags {
@@ -36,6 +40,8 @@ pub struct AiTags {
     /// The first element of the globals tag's block at `+0xc8` (count) and `+0xcc`: its floats at `+0x158` and
     /// `+0x15c`; outer `None` before a globals tag is loaded, inner `None` when the count is not above zero.
     hold: Option<Option<(f32, f32)>>,
+    /// The eight floats `1c9e50` indexes in that first element, at [`GLOBALS_FLOAT_OFFSETS`]; the nesting is `hold`'s.
+    globals_floats: Option<Option<[f32; 8]>>,
     /// The dword at `+0xbc` of each biped, vehicle, weapon, equipment and projectile definition.
     flags_bc: BTreeMap<u16, u32>,
     /// The float at `+0x238` of each biped and vehicle definition.
@@ -363,9 +369,11 @@ impl AiTags {
         // at `+0x120` and `+0x124`, whose first element is three floats.
         let g = bytes(src, globals, 0xd0)?;
         let mut hold = None;
+        let mut globals_floats = None;
         let ai_block = if i32_at(&g, 0xc8) > 0 {
             let first = bytes(src, u32_at(&g, 0xcc), 0x160)?;
             hold = Some((f32_at(&first, 0x158), f32_at(&first, 0x15c)));
+            globals_floats = Some(GLOBALS_FLOAT_OFFSETS.map(|at| f32_at(&first, at)));
             if i32_at(&first, 0x120) > 0 {
                 let at = u32_at(&first, 0x124);
                 let w = bytes(src, at, 0xc)?;
@@ -452,6 +460,7 @@ impl AiTags {
             characters,
             ai_block: Some(ai_block),
             hold: Some(hold),
+            globals_floats: Some(globals_floats),
             flags_bc,
             f238,
             f_d0,
@@ -489,6 +498,23 @@ impl AiTags {
     pub fn with_hold(mut self, hold: Option<(f32, f32)>) -> Self {
         self.hold = Some(hold);
         self
+    }
+
+    /// The globals tag's eight floats of `1c9e50` (`None`: its block is empty), for a fixture.
+    pub fn with_globals_floats(mut self, floats: Option<[f32; 8]>) -> Self {
+        self.globals_floats = Some(floats);
+        self
+    }
+
+    /// `1c9e50`: the float `index` (1 to 8) names in `[0x4e034c]`'s first block element (at
+    /// [`GLOBALS_FLOAT_OFFSETS`]); 0.0 for any other index, for an empty block and, as retail does, when no
+    /// globals tag is loaded (`[0x4e034c]` is null).
+    pub fn globals_float(&self, index: i16) -> f32 {
+        let Some(Some(floats)) = self.globals_floats else { return 0.0 };
+        match u32::try_from(index) {
+            Ok(i @ 1..=8) => floats[i as usize - 1],
+            _ => 0.0,
+        }
     }
 
     /// `[0x4e034c]`'s first block element's floats at `+0x158` and `+0x15c` (`267550`, `2675f0`); `None` when

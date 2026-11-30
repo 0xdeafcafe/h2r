@@ -378,16 +378,22 @@ impl AiTags {
         }
 
         // The globals tag.
-        if self.hold.is_some() || self.ai_block.is_some() {
+        if self.hold.is_some() || self.ai_block.is_some() || self.globals_floats.is_some() {
             let mut root = vec![0u8; 0x100];
             let at = o.alloc(root.len());
             let hold = self.hold.flatten();
             let block = self.ai_block.flatten();
-            if hold.is_some() || block.is_some() {
+            let floats = self.globals_floats.flatten();
+            if hold.is_some() || block.is_some() || floats.is_some() {
                 let mut first = vec![0u8; 0x160];
                 if let Some((a, b)) = hold {
                     wf(&mut first, 0x158, a);
                     wf(&mut first, 0x15c, b);
+                }
+                if let Some(f) = floats {
+                    for (at, v) in crate::tags::GLOBALS_FLOAT_OFFSETS.iter().zip(f) {
+                        wf(&mut first, *at, v);
+                    }
                 }
                 if let Some(s) = block {
                     let mut w = vec![0u8; 0xc];

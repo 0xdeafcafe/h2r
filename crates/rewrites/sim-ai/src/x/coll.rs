@@ -90,3 +90,48 @@ pub async fn f11c120(cx: &mut AiCx<'_>, location: Location, flag: u32) -> bool {
     let mut mem = [Some(Mem::new(Slot::Reg(Reg::Ecx), &words))];
     call_mem(cx, 0x11c120, &[], &[flag], &mut mem).await.eax as u8 != 0
 }
+
+/// What `1697c0` leaves in its result record that the AI reads: the fraction of the vector the hit
+/// is at (`+4`) and the object it hit (`+0x40`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Hit {
+    pub fraction: f32,
+    pub object: u32,
+}
+
+/// `1697c0` as [`f1697c0`], with the fields of its result record `1c8df0` reads: `None` when it did not hit.
+pub async fn f1697c0_hit(cx: &mut AiCx<'_>, flags: u32, origin: [f32; 3], vector: [f32; 3], pass: u32) -> Option<Hit> {
+    let mut result = [0u32; 24];
+    result[9] = 0xffff;
+    let mut mem = [
+        vec3(Slot::Stack(1), origin),
+        vec3(Slot::Stack(2), vector),
+        Some(Mem::new(Slot::Stack(5), &result)),
+    ];
+    let hit = call_mem(cx, 0x1697c0, &[], &[flags, 0, 0, pass, u32::MAX, 0], &mut mem).await.eax as u8 != 0;
+    let out = mem[2].expect("the block comes back");
+    hit.then(|| Hit { fraction: f32::from_bits(out.words[1]), object: out.words[16] })
+}
+
+/// `16a040` (`eax` the start, `ecx` the end: three floats each, read; `edx` the object to pass, none
+/// here; stack 0 the test flags, stack 1 a second object to pass, stack 2 the result record): the
+/// collision test from the start to the end (`COLLISION_SEGMENT_QUERY`), which builds the vector and
+/// calls `1697c0`; the fields of the result `1c8df0` reads when it hit.
+pub async fn f16a040(cx: &mut AiCx<'_>, start: [f32; 3], end: [f32; 3], flags: u32, pass: u32) -> Option<Hit> {
+    let mut result = [0u32; 24];
+    result[9] = 0xffff;
+    let mut mem = [
+        vec3(Slot::Reg(Reg::Eax), start),
+        vec3(Slot::Reg(Reg::Ecx), end),
+        Some(Mem::new(Slot::Stack(2), &result)),
+    ];
+    let hit = call_mem(cx, 0x16a040, &[(Reg::Edx, u32::MAX)], &[flags, pass, 0], &mut mem).await.eax as u8 != 0;
+    let out = mem[2].expect("the block comes back");
+    hit.then(|| Hit { fraction: f32::from_bits(out.words[1]), object: out.words[16] })
+}
+
+/// `11c010` (`ecx` a cluster, stack 0 a second cluster): whether the cluster matrix of the structure bsp has the
+/// bit for the pair (`COLLISION_CLUSTER_MATRIX_BIT`; `al`).
+pub async fn f11c010(cx: &mut AiCx<'_>, column: i16, row: i16) -> bool {
+    super::call(cx, 0x11c010, &[(Reg::Ecx, column as u32)], &[row as u32]).await.eax as u8 != 0
+}

@@ -4,6 +4,8 @@
 guest_layout::record! {
     /// One clump, `0x50` bytes with the salt word. Module `clumps`.
     pub struct Clump: 0x50, storage = bytes, salt_bytes = 2 {
+        /// The clump's team word (`1c9830` compares it with a pair of teams).
+        team @ 0x12: i16,
         /// The first prop of the clump, none when it has none (`26b230`).
         first_prop @ 0x14: u32,
         /// Actors counted on the clump: `1e2a90` adds one a tick.

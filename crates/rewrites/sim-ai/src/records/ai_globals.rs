@@ -41,6 +41,10 @@ guest_layout::record! {
         noise_tail @ 0x3e: i16,
         /// The noise ring: 32 entries of `0x18` bytes (`1ca690`).
         noise_ring @ 0x40: [u8; 0x300],
+        /// How many handles the list at `+0x344` holds (`1c9f30` takes a deleted object out of it).
+        list_count @ 0x342: i16,
+        /// The handle list `1c9f30` keeps.
+        list @ 0x344: [u32; 8],
         /// Handle at `+0x364`, none after the level init.
         o364 @ 0x364: u32,
         /// Handle at `+0x36c`, none after the level init.

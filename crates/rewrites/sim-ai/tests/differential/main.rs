@@ -32,6 +32,7 @@ mod squads;
 mod store;
 mod swarms;
 mod top_tail;
+mod top;
 mod targeting;
 mod update;
 
@@ -49,6 +50,7 @@ pub fn all_cases() -> Vec<(&'static str, Vec<Case>)> {
         ("swarms", swarms::cases()),
         ("flocks", flocks::cases()),
         ("friendly", friendly::cases()),
+        ("top", top::cases()),
         ("perception", perception::cases()),
         ("targeting", targeting::cases()),
         ("clumps", clumps::cases()),
