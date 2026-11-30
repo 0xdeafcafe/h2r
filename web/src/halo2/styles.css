@@ -301,8 +301,9 @@
 :where(.h2p) .land-intro-skip { font: 500 clamp(13px, 1.9svh, 16px)/1.4 system-ui, sans-serif; letter-spacing: 0; color: #d9d3c4; }
 @media (prefers-reduced-motion: reduce) { :where(.h2p) .land-intro-bar i { transition: none; } }
 
-/* Back to the room from the TV or the PC (Home.tsx, `back`): small, top
-   left, over the room and over the editor once it fills the window. */
+/* Back to the room from the PC (Home.tsx, `back`): small, top left, over
+   the room and over the editor once it fills the window. At the TV there is
+   no button: Escape, Backspace, a pad's B or the wheel go back (`mayGoBack`). */
 :where(.h2p) .land-back {
   position: fixed; top: 1rem; left: 1rem; z-index: 60;
   padding: .35rem .9rem;

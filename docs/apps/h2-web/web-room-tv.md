@@ -36,6 +36,12 @@ no view button: from it the view is switched with the key or the pointer.
 | the TV (driving its dashboard, or the site's Games screen) or the console | full screen, gliding into the glass as before |
 | the game case: its click, or Continue in the list (`fromTheCase`) | the couch: the camera stays there while the disc is read and the intro plays |
 
+At the TV there is no Back button. Until the game runs (its intro counts as
+not yet), Escape, Backspace, a pad's B or the wheel turned out goes back to
+the room (`mayGoBack`, `goBack` in `Home.tsx`). Once it runs, the view
+control above is the only page control, and the game's own main menu is the
+way to quit. Only the PC's editor keeps a Back button, top left.
+
 ### The picture on the tube
 
 ```mermaid
