@@ -7351,4 +7351,292 @@ fn mem_init_and_quit_match_lifted() {
         quits += 1;
     }
     assert!(quits > 0 && borrowed > 0 && declined > 0, "{quits} quits, {borrowed} with a borrowed pool, {declined} declined");
+// ---- the level body `0x001c2910` (lane T8) ----------------------------------
+// (docs/engine/world-teardown.md, "Physics rebuild"; `engine::havok_level_body`)
+
+use engine::havok_level_body::{self as level, Callee as LbCallee, LevelBody, LevelNext};
+
+const LB_BASE: u32 = 0x0074_0000;
+const LB_ALLOCATOR: u32 = LB_BASE;
+const LB_ALLOC_TABLE: u32 = LB_BASE + 0x100;
+const LB_BSP: u32 = LB_BASE + 0x200;
+const LB_POOL: u32 = LB_BASE + 0x400;
+const LB_POOL_DATA: u32 = LB_BASE + 0x500;
+const LB_POOL_BITS: u32 = LB_BASE + 0x700;
+const LB_RECORDS_HEADER: u32 = LB_BASE + 0x720;
+const LB_RECORDS: u32 = LB_BASE + 0x800;
+const LB_OBJECTS: u32 = LB_BASE + 0xc00;
+const LB_TABLE: u32 = LB_BASE + 0x2000;
+const LB_HEAP: u32 = LB_BASE + 0x4000;
+/// The stubs: the allocator's two virtuals, the four hooks, the four destructors.
+const LB_ALLOC: u32 = LB_BASE + 0xff00;
+const LB_FREE: u32 = LB_BASE + 0xff10;
+const LB_HOOKS: u32 = LB_BASE + 0xff20;
+const LB_DTORS: u32 = LB_BASE + 0xff60;
+
+/// One call as both sides log it: the registers the callee reads (stack addresses folded
+/// to one value), its stack arguments and the words it will see through them.
+#[derive(Debug, PartialEq, Eq)]
+struct LbCall {
+    callee: u8,
+    target: u32,
+    ecx: u32,
+    eax: u32,
+    esi: u32,
+    args: Vec<u32>,
+    seen: Vec<u32>,
+}
+
+fn lb_args(callee: LbCallee) -> u32 {
+    match callee {
+        LbCallee::Free | LbCallee::Strcpy => 3,
+        LbCallee::Alloc | LbCallee::Hook | LbCallee::ShapeCtor => 2,
+        LbCallee::Release | LbCallee::Dtor | LbCallee::BodyCtor | LbCallee::Motion | LbCallee::Accept => 1,
+        LbCallee::ShapeSet | LbCallee::RecordInit => 0,
+    }
+}
+
+fn lb_log(callee: LbCallee, target: u32, ecx: u32, eax: u32, esi: u32, args: &[u32], bytes: &[u8]) -> LbCall {
+    let uses_ecx = matches!(callee, LbCallee::Alloc | LbCallee::Free | LbCallee::Dtor | LbCallee::ShapeCtor | LbCallee::RecordInit | LbCallee::BodyCtor);
+    let uses_eax = matches!(callee, LbCallee::ShapeSet | LbCallee::Accept);
+    let uses_esi = matches!(callee, LbCallee::Motion);
+    let word = |at: u32| sh_norm(sh_word(bytes, at));
+    let half = |at: u32| u32::from(u16::from_le_bytes([bytes[at as usize], bytes[at as usize + 1]]));
+    let seen = match callee {
+        // The record the body is built from: its first word, shape, array, capacity and the byte set last.
+        LbCallee::BodyCtor => {
+            let s = args[0];
+            vec![word(s), word(s + 4), word(s + 0xc), word(s + 0x14), u32::from(bytes[(s + 0xb4) as usize])]
+        }
+        LbCallee::Release | LbCallee::Dtor => vec![half(args[0] + 6)],
+        _ => Vec::new(),
+    };
+    LbCall {
+        callee: callee as u8,
+        target,
+        ecx: if uses_ecx { sh_norm(ecx) } else { 0 },
+        eax: if uses_eax { sh_norm(eax) } else { 0 },
+        esi: if uses_esi { esi } else { 0 },
+        args: args.iter().map(|&a| sh_norm(a)).collect(),
+        seen,
+    }
+}
+
+/// What the stubs answer, drawn once per case.
+#[derive(Clone)]
+struct LbScript {
+    accept: std::collections::VecDeque<bool>,
+    release: std::collections::VecDeque<bool>,
+    capacity: std::collections::VecDeque<u32>,
+}
+
+fn lb_put(bytes: &mut [u8], at: u32, v: &[u8]) {
+    bytes[at as usize..at as usize + v.len()].copy_from_slice(v);
+}
+
+impl LbScript {
+    fn new(r: &mut Rng) -> Self {
+        LbScript {
+            accept: (0..64).map(|_| r.below(4) != 0).collect(),
+            release: (0..16).map(|_| r.below(2) == 0).collect(),
+            capacity: (0..4).map(|_| [0u32, 4, 0x8000_0004, 0xffff_ffff, 0x10][r.below(5) as usize]).collect(),
+        }
+    }
+
+    /// The stub's effect on `bytes`; the value is `eax`.
+    fn reply(&mut self, callee: LbCallee, ecx: u32, eax: u32, args: &[u32], bytes: &mut [u8]) -> u32 {
+        match callee {
+            LbCallee::Alloc => {
+                let at = sh_word(bytes, LB_ALLOCATOR + 0x10);
+                lb_put(bytes, LB_ALLOCATOR + 0x10, &(at + ((args[0] + 15) & !15)).to_le_bytes());
+                at
+            }
+            LbCallee::Strcpy => {
+                let (dst, src) = (args[0] as usize, args[1] as usize);
+                let mut ended = false;
+                for i in 0..args[2] as usize {
+                    let b = if ended { 0 } else { bytes[src + i] };
+                    ended |= b == 0;
+                    bytes[dst + i] = b;
+                }
+                args[0]
+            }
+            LbCallee::Release => 0x5a00 | u32::from(self.release.pop_front().unwrap_or(false)),
+            LbCallee::ShapeSet => {
+                lb_put(bytes, eax + 6, &1u16.to_le_bytes());
+                lb_put(bytes, eax, &0x0045_60f8u32.to_le_bytes());
+                lb_put(bytes, eax + 8, &0u32.to_le_bytes());
+                eax
+            }
+            LbCallee::ShapeCtor => {
+                lb_put(bytes, ecx + 6, &1u16.to_le_bytes());
+                lb_put(bytes, ecx + 8, &0u32.to_le_bytes());
+                ecx
+            }
+            LbCallee::RecordInit => {
+                let at = sh_word(bytes, LB_ALLOCATOR + 0x10);
+                lb_put(bytes, LB_ALLOCATOR + 0x10, &(at + 0x40).to_le_bytes());
+                lb_put(bytes, ecx + 0xc, &at.to_le_bytes());
+                lb_put(bytes, ecx + 0x14, &self.capacity.pop_front().unwrap_or(0).to_le_bytes());
+                lb_put(bytes, ecx + 0xb4, &[1]);
+                ecx
+            }
+            LbCallee::BodyCtor => ecx,
+            LbCallee::Accept => 0x7700 | u32::from(self.accept.pop_front().unwrap_or(false)),
+            LbCallee::Free | LbCallee::Hook | LbCallee::Dtor | LbCallee::Motion => 0xdead_beef,
+        }
+    }
+}
+
+/// The pool, records, BSP header, allocator, flags and profiler of one case.
+fn lb_world(r: &mut Rng, mem: &mut FlatMemory) {
+    word(mem, 0x0048_0118, LB_ALLOCATOR);
+    word(mem, LB_ALLOCATOR, LB_ALLOC_TABLE);
+    word(mem, LB_ALLOCATOR + 0x10, LB_HEAP);
+    word(mem, LB_ALLOC_TABLE + 0x10, LB_ALLOC);
+    word(mem, LB_ALLOC_TABLE + 0x14, LB_FREE);
+    // The destructors the drops reach: slot 0 of the collection's, the holder's, the wrapper's and the shape set's tables.
+    for (k, vtable) in [0x0045_5598u32, 0x0045_5540, 0x0045_6160, 0x0045_60f8].into_iter().enumerate() {
+        word(mem, vtable, LB_DTORS + 0x10 * k as u32);
+    }
+    word(mem, 0x004e_0348, LB_BSP);
+    word(mem, LB_BSP + 0x1e4, r.below(8));
+    word(mem, LB_BSP + 0x204, [0u32, 1, 3, 0xffff_fff0][r.below(4) as usize]);
+    word(mem, LB_BSP + 0x208, r.u32());
+    // The object pool: up to 20 entries, many qualifying.
+    word(mem, 0x004e_0300, LB_POOL);
+    word(mem, LB_POOL + 0x24, 12);
+    word(mem, LB_POOL + 0x38, r.below(21));
+    word(mem, LB_POOL + 0x44, LB_POOL_DATA);
+    word(mem, LB_POOL + 0x48, LB_POOL_BITS);
+    word(mem, LB_POOL_BITS, r.u32() | r.u32());
+    for i in 0..20u32 {
+        let entry = LB_POOL_DATA + 12 * i;
+        let class = [6u8, 6, 6, 6, 5, 0, 38][r.below(7) as usize];
+        let flags = if r.below(4) == 0 { 0x10 | r.below(16) as u8 } else { r.below(16) as u8 };
+        let tag = [0xffffu16, 0, 1, 2][r.below(4) as usize];
+        assert!(mem.load(entry, &(r.below(0x10000) as u16).to_le_bytes()));
+        assert!(mem.load(entry + 2, &[flags, class]));
+        assert!(mem.load(entry + 4, &tag.to_le_bytes()));
+        word(mem, entry + 8, LB_OBJECTS + 0x40 * r.below(16));
+    }
+    for k in 0..16u32 {
+        let slot = if r.below(5) == 0 { 0xffffu16 } else { r.below(8) as u16 };
+        assert!(mem.load(LB_OBJECTS + 0x40 * k + 0x1a, &slot.to_le_bytes()));
+    }
+    word(mem, 0x004e_0350, LB_RECORDS_HEADER);
+    word(mem, LB_RECORDS_HEADER + 0x54, LB_RECORDS);
+    for k in 0..8u32 {
+        assert!(mem.load(LB_RECORDS + 0x5c * k + 0x58, &(r.below(40) as u16).to_le_bytes()));
+    }
+    // The table starts as junk, so the clear is seen.
+    word(mem, 0x0051_e9cc, LB_TABLE);
+    mem.bytes[LB_TABLE as usize..(LB_TABLE + 0x1f40) as usize].fill(0x5a);
+    assert!(mem.load(0x0047_f05a, &[(r.below(4) == 0) as u8]));
+    assert!(mem.load(0x0047_f06d, &[r.below(2) as u8]));
+    // The profiler: open or not, disabled or not, with or without each hook.
+    assert!(mem.load(0x004f_5618, &[(r.below(4) == 0) as u8]));
+    assert!(mem.load(0x004f_5619, &[r.below(2) as u8]));
+    for (k, at) in [0x004f_5608u32, 0x004f_5610, 0x004f_55f8, 0x004f_5600].into_iter().enumerate() {
+        word(mem, at, if r.below(2) == 0 { 0 } else { LB_HOOKS + 0x10 * k as u32 });
+    }
+    word(mem, 0x004f_5614, r.u32());
+    word(mem, 0x004f_5604, r.u32());
+}
+
+/// Every address the lifted run stops at: the fixed callees, the table's two virtuals, the hooks and the destructors.
+fn lb_stubs() -> Vec<(u32, LbCallee)> {
+    let mut stubs = vec![
+        (LB_ALLOC, LbCallee::Alloc),
+        (LB_FREE, LbCallee::Free),
+        (0x0032_03e0, LbCallee::Strcpy),
+        (0x0027_9740, LbCallee::Release),
+        (0x001e_ed40, LbCallee::ShapeSet),
+        (0x002d_f760, LbCallee::ShapeCtor),
+        (0x0031_1340, LbCallee::RecordInit),
+        (0x0031_1ba0, LbCallee::BodyCtor),
+        (0x001c_f2b0, LbCallee::Motion),
+        (0x000d_5910, LbCallee::Accept),
+    ];
+    stubs.extend((0..4).map(|k| (LB_HOOKS + 0x10 * k, LbCallee::Hook)));
+    stubs.extend((0..4).map(|k| (LB_DTORS + 0x10 * k, LbCallee::Dtor)));
+    stubs
+}
+
+fn lb_lifted(code: &mut lifted::Original, mem: &mut FlatMemory, mut script: LbScript) -> Vec<LbCall> {
+    word(mem, STACK, EXIT);
+    let mut cpu = Cpu { gpr: [0, 0, 0, 0x1111, STACK, 0x2222, 0x3333, 0x4444], eip: level::ENTRY, ..Cpu::default() };
+    cpu.x87.control = 0x027f;
+    let stubs = lb_stubs();
+    let mut log = Vec::new();
+    loop {
+        let stop = |c: &Cpu| c.eip == EXIT || stubs.iter().any(|s| s.0 == c.eip);
+        lifted::code::run_until(code, &mut cpu, mem, 5_000_000, stop).unwrap_or_else(|e| panic!("the lifted level body: {e}"));
+        if cpu.eip == EXIT {
+            return log;
+        }
+        let &(target, callee) = stubs.iter().find(|s| s.0 == cpu.eip).unwrap();
+        let sp = cpu.gpr[4];
+        let args: Vec<u32> = (0..lb_args(callee)).map(|i| sh_word(&mem.bytes, sp + 4 + 4 * i)).collect();
+        let (eax, ecx, esi) = (cpu.gpr[0], cpu.gpr[1], cpu.gpr[6]);
+        log.push(lb_log(callee, target, ecx, eax, esi, &args, &mem.bytes));
+        cpu.gpr[0] = script.reply(callee, ecx, eax, &args, &mut mem.bytes);
+        cpu.eip = sh_word(&mem.bytes, sp);
+        cpu.gpr[4] = sp + 4 + callee.pop();
+    }
+}
+
+fn lb_model(bytes: Vec<u8>, mut script: LbScript) -> (Vec<LbCall>, Vec<u8>) {
+    let mut port = guest_layout::FlatMemory { base: 0, bytes };
+    let (mut body, mut eax, mut log) = (LevelBody::new(SH_BLOCK), 0, Vec::new());
+    loop {
+        match body.advance(&mut port, eax).unwrap_or_else(|f| panic!("the model's level body: {f:?}")) {
+            LevelNext::Done => return (log, port.bytes),
+            LevelNext::Call(call) => {
+                log.push(lb_log(call.callee, call.target, call.ecx, call.eax, call.esi, &call.args, &port.bytes));
+                eax = script.reply(call.callee, call.ecx, call.eax, &call.args, &mut port.bytes);
+            }
+        }
+    }
+}
+
+/// The level body on seeded worlds: the lifted `0x1c2910` (with `0x1e95d0`, `0x1e9650`,
+/// `0x1edc10`, `0x1c3b70` and `0x1c3b20` running for real, the shape constructors, the
+/// body's, the profiler's copy and hooks, the allocator and the destructors stubbed) and the
+/// model make the same calls in the same order and leave the same RAM outside the dead stack.
+#[test]
+fn havok_level_body_matches_lifted() {
+    let Some((image, base)) = ram() else { return };
+    let mut code = image.original();
+    for entry in [level::ENTRY, 0x001c_3b70, 0x001c_3b20, 0x001e_dc10, 0x001e_95d0, 0x001e_9650] {
+        code.prime(entry);
+    }
+    let (mut accepted, mut filled, mut freed, mut dropped, mut hooked, mut shaped) = (0, 0, 0, 0, 0, 0);
+    for seed in 0..512u64 {
+        let mut r = Rng(0x001c_2910_0000 + seed);
+        let mut mem = base.clone();
+        lb_world(&mut r, &mut mem);
+        let script = LbScript::new(&mut r);
+        let why = format!("seed {seed}");
+
+        let (model_log, mut model_bytes) = lb_model(mem.bytes.clone(), script.clone());
+        let lifted_log = lb_lifted(&mut code, &mut mem, script);
+        assert_eq!(model_log, lifted_log, "{why}: the calls, in order");
+        let dead = (STACK - 0x1000) as usize..(STACK + 0x10) as usize;
+        model_bytes[dead.clone()].fill(0);
+        mem.bytes[dead].fill(0);
+        let at = mem.bytes.iter().zip(&model_bytes).position(|(a, b)| a != b);
+        assert_eq!(at, None, "{why}: first different byte outside the dead stack");
+
+        let count = |callee: LbCallee| lifted_log.iter().filter(|c| c.callee == callee as u8).count();
+        accepted += count(LbCallee::Accept);
+        freed += count(LbCallee::Free);
+        dropped += count(LbCallee::Dtor);
+        hooked += count(LbCallee::Hook);
+        shaped += count(LbCallee::ShapeCtor);
+        filled += (0..2000u32).filter(|k| !matches!(sh_word(&mem.bytes, LB_TABLE + 4 * k), u32::MAX | 0x5a5a_5a5a)).count();
+        assert_eq!(count(LbCallee::Strcpy), 1, "{why}: the section name is copied once");
+    }
+    assert!(accepted > 128 && filled > 128 && freed > 64, "{accepted} accepts, {filled} table entries, {freed} frees");
+    assert!(dropped > 64 && hooked > 128 && shaped > 512, "{dropped} destructors, {hooked} hooks, {shaped} shape constructions");
 }
