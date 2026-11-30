@@ -123,9 +123,10 @@ impl WebMachine {
             },
         )
         .map_err(|e| format!("kernel: {e:?}"))?;
-        // The fonts get the button icon sets (`services::disc_fonts`).
+        // The content set's rewrite: its per-map items, and its kits on the
+        // page's inputs (`services::content_disc`).
         #[cfg(feature = "services")]
-        let disc = crate::services::disc_fonts(disc);
+        let disc = crate::services::content_disc(disc);
         kernel
             .set_vfs(store.vfs(disc)?)
             .map_err(|e| format!("kernel: storage: {e:?}"))?;

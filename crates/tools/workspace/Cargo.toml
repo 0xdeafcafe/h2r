@@ -46,6 +46,9 @@ ui-prim = { path = "../../rewrites/ui-prim" }
 rules.workspace = true
 # The `map-variant` builder reads a Forge document.
 forge-doc.workspace = true
+# The set's `map-variant` items as the map variant store holds them
+# (`serve::packaged_variants`).
+forge.workspace = true
 # A `variant` item makes a record of its script.
 variants = { path = "../../formats/variants" }
 # The `sound` builder's import: Xbox ADPCM encoding and resampling.

@@ -25,10 +25,12 @@ machine = ["dep:runtime", "dep:kernel", "dep:vfs", "dep:x87", "dep:ir", "dep:xbe
 # The HLE services on the machine (src/services.rs): XAPI with the page's
 # pads, DirectSound with its samples for the page, every movie skipped, the
 # guest's D3D entries, the frame wait and vblank, and boot's feature plan
-# (`game::plan::register_game`) over them. Not default: the page contract
+# (`game::plan::register_game`) over them, and the disc served through
+# the content set's rewrite (src/content.rs, the packages build.rs bakes
+# from content/). Not default: the page contract
 # and the machine check without them (docs/runtime/web-runtime.md,
 # "Services").
-services = ["machine", "dep:xapi", "dep:dsound", "dep:audio", "dep:input", "dep:hooks", "dep:guest-layout", "dep:render-bridge", "dep:bink-hle", "dep:game"]
+services = ["machine", "dep:xapi", "dep:dsound", "dep:audio", "dep:input", "dep:hooks", "dep:guest-layout", "dep:render-bridge", "dep:bink-hle", "dep:game", "dep:workspace"]
 # The frame step's scenes drawn on the page's canvas: boot's renderer and
 # its glue (`game::render_glue::install_game`) on the page's device, drawn
 # by `services::draw::PageDraw` over `native_render::PageFrames` (WebGPU),
@@ -71,6 +73,9 @@ bink-hle = { path = "../../platform/bink-hle", default-features = false, optiona
 # the rules runtime the native game runs. It does not build for wasm32 yet
 # (docs/runtime/wasm32-port.md, `game`).
 game = { path = "../../extensions/game", default-features = false, features = ["rules"], optional = true }
+# The content set (src/content.rs): the baked packages, their kits and
+# the one rewrite of the game's files, boot's (`workspace::serve`).
+workspace = { path = "../../tools/workspace", optional = true }
 # The draw (feature `draw`).
 native-render = { path = "../../rewrites/native-render", optional = true }
 gfx = { path = "../../platform/gfx", optional = true }
