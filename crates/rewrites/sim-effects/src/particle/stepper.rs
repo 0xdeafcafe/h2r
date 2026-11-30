@@ -27,9 +27,10 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 use sim_world::Handle;
 
-use super::emitter::{self, Ctx, Frame, Location, PlaceRecord, Props, Spawned, StepCall, Tail};
+use super::clock::{self, Lod, Tick};
+use super::emitter::{self, Ctx, Frame, Location, PlaceRecord, Props, Spawned, Tail};
 use super::place;
-use super::records::{Emitter, NONE, System, system_flag};
+use super::records::{NONE, System, system_flag};
 use super::shape::Retail;
 use super::table::ParticleTable;
 use super::update::{self, Call};
@@ -92,8 +93,6 @@ pub struct SystemSpec {
     pub emitters: Vec<EmitterSpec>,
     /// The particle tag's data, non-zero to run the movement stage.
     pub tag_data: u32,
-    /// The location's `+0x1c`: a wrapping particle needs it above 0.
-    pub emission: f32,
 }
 
 impl SystemSpec {
@@ -108,7 +107,6 @@ impl SystemSpec {
             entry,
             emitters: (0..count.max(0) as u32).map(|i| EmitterSpec { params: blocks.wrapping_add(0xb8 * i), emit_ticks }).collect(),
             tag_data,
-            emission: 0.0,
         }
     }
 
@@ -148,6 +146,12 @@ pub trait Env: update::Env + Tail {
     fn child(&mut self, entry: u32) -> Option<SystemSpec>;
     /// The clock and the view this tick.
     fn scene(&self) -> Scene;
+    /// What the emission fade (`0x248970`) measures from: the local
+    /// players' views and the frame counter. The default has no observer,
+    /// so a location's emission stays 0.
+    fn lod(&self) -> Lod {
+        Lod::default()
+    }
 }
 
 struct Live {
@@ -156,6 +160,10 @@ struct Live {
     place: Place,
     system: Handle,
     spec: SystemSpec,
+    /// The system's location (`0x248620`), made by its first tick;
+    /// [`NONE`] before.
+    location: u32,
+    /// The location's emitters, made by the ticks.
     emitters: Vec<Handle>,
     /// The start's birth stream, shared by its systems.
     stream: Arc<AtomicU32>,
@@ -197,7 +205,7 @@ pub struct Stepper {
     previous: BTreeMap<u32, [f32; 3]>,
     /// Effect tags the env did not answer.
     pub gaps: BTreeSet<u32>,
-    /// Starts that found no free system or emitter slot.
+    /// Starts that found no free system slot.
     pub dropped: u64,
     /// Births the pool had no slot for, or the owner stopped.
     pub unborn: u64,
@@ -239,11 +247,11 @@ impl Default for Stepper {
     }
 }
 
-fn frame(scene: &Scene, spec: &SystemSpec) -> Frame {
+fn frame(scene: &Scene) -> Frame {
     Frame {
         clock: (scene.ticks, TICK.to_bits()),
         view: scene.view.map(f32::to_bits),
-        location: Location { emission: spec.emission, byte3: 0 },
+        location: Location::default(),
         effect: None,
     }
 }
@@ -298,7 +306,8 @@ impl Stepper {
         }
     }
 
-    /// A system and its emitters in the table, or none when a pool is full.
+    /// A system in the table, or none when the pool is full. Its location and
+    /// emitters are the first tick's.
     #[allow(clippy::too_many_arguments)]
     fn make(&mut self, effect: u32, index: usize, place: Place, spec: SystemSpec, stream: Arc<AtomicU32>, parent: Option<Handle>, depth: u16) -> Option<Live> {
         let mut system = System::default();
@@ -314,36 +323,14 @@ impl Stepper {
             self.dropped += 1;
             return None;
         };
-        let mut emitters: Vec<Handle> = Vec::with_capacity(spec.emitters.len());
-        for _ in &spec.emitters {
-            let Some(e) = self.table.emitters.alloc(Emitter::default()) else {
-                self.dropped += 1;
-                break;
-            };
-            let mut raw = Emitter::default();
-            raw.set_first(NONE);
-            raw.set_next(NONE);
-            raw.set_matrix(&PlaceRecord::IDENTITY);
-            *self.table.emitters.get_mut(e).expect("a live handle") = raw;
-            if let Some(&before) = emitters.last() {
-                self.table.emitters.get_mut(before).expect("a live handle").set_next(e.raw());
-            }
-            emitters.push(e);
-        }
-        if emitters.len() != spec.emitters.len() {
-            for e in emitters {
-                let _ = self.table.emitters.free(e);
-            }
-            let _ = self.table.systems.free(handle);
-            return None;
-        }
         Some(Live {
             effect,
             index,
             place,
             system: handle,
             spec,
-            emitters,
+            location: NONE,
+            emitters: Vec::new(),
             stream,
             props: Props::default(),
             ticks: 0,
@@ -365,6 +352,7 @@ impl Stepper {
         let mut children: Vec<Live> = Vec::new();
         for live in &mut lives {
             self.births(env, r, live, &scene, &mut children);
+            let emission = self.table.locations.at_chain(live.location).and_then(|h| self.table.locations.get(h)).map_or(0.0, |l| l.emission());
             for index in 0..live.emitters.len() {
                 let call = Call {
                     emitter: live.emitters[index],
@@ -372,7 +360,7 @@ impl Stepper {
                     tag_data: live.spec.tag_data,
                     expire_emitter: live.spec.expire_emitter(r),
                     wrap_on_emission: live.spec.wrap_on_emission(r),
-                    emission: live.spec.emission,
+                    emission,
                     location: live.place.owner,
                     dt: TICK,
                 };
@@ -396,13 +384,21 @@ impl Stepper {
         self.lives = lives;
     }
 
-    /// Every emitter of `live` stepped: the system's inputs, then each
-    /// emitter's rate, placement and births. A child it makes is a new
-    /// system (`children`) that steps from the next tick.
+    /// The system's tick (`0x175270`): its inputs, its location's emission
+    /// and each emitter's rate, placement and births. A child it makes is a
+    /// new system (`children`) that steps from the next tick. The ticks a
+    /// system is called for are the env's ([`EmitterSpec::emit_ticks`]): the
+    /// owner's location walk (`0x178c80`) decides them in retail.
     fn births(&mut self, env: &mut dyn Env, r: &dyn Retail, live: &mut Live, scene: &Scene, children: &mut Vec<Live>) {
-        let frame = frame(scene, &live.spec);
-        let system = self.table.systems.get(live.system).expect("a live system").clone();
-        live.props.refresh(&system, &frame);
+        if !live.spec.emitters.iter().any(|e| live.ticks < e.emit_ticks) {
+            return;
+        }
+        let frame = frame(scene);
+        let lod = env.lod();
+        let (age, first) = {
+            let s = self.table.systems.get(live.system).expect("a live system");
+            (s.age(), s.word(0x30))
+        };
         // A child follows its particle; a start stays where it was made.
         let prev = match live.parent.and_then(|p| self.table.particles.get(p)) {
             Some(p) => PlaceRecord::at(p.position),
@@ -410,20 +406,8 @@ impl Stepper {
         };
         let mut stream = live.stream.load(Ordering::Relaxed);
         let mut spawned: Vec<Spawned> = Vec::new();
-        for index in 0..live.emitters.len() {
-            let emitter = &live.spec.emitters[index];
-            if live.ticks >= emitter.emit_ticks {
-                continue;
-            }
-            let call = StepCall {
-                emitter: live.emitters[index],
-                system: live.system,
-                entry: live.spec.entry,
-                params: emitter.params,
-                prev: Some(prev),
-                colour: system.colour(),
-                dt: TICK,
-            };
+        {
+            let tick = Tick { system: live.system, entry: live.spec.entry, a: age, b: TICK, cursor: first, place: prev, dt: TICK };
             let mut tail = TailOf(&mut *env);
             let mut c = Ctx {
                 r,
@@ -435,8 +419,12 @@ impl Stepper {
                 spawned: &mut spawned,
                 unborn: &mut self.unborn,
             };
-            emitter::step(&mut c, &call);
+            // The walk starts at the system's first location; with none the
+            // call makes one.
+            clock::system_tick(&mut c, &tick, &lod);
+            live.location = c.table.systems.get(live.system).map_or(NONE, |s| s.word(0x30));
         }
+        live.emitters = clock::emitters_of(&self.table, live.location);
         live.stream.store(stream, Ordering::Relaxed);
         for s in spawned {
             if live.depth >= MAX_DEPTH {
@@ -448,54 +436,31 @@ impl Stepper {
                 continue;
             };
             // The child's system record is the one the birth made: its
-            // emitters are made here, as the location update makes them.
+            // location and emitters are made by its first tick.
             self.table.systems.get_mut(s.system).expect("a live system").set_tag(live.effect);
-            let made = self.adopt(live, s, spec);
-            match made {
-                Some(child) => children.push(child),
-                None => self.release_system(s.system),
-            }
+            let child = self.adopt(live, s, spec);
+            children.push(child);
         }
     }
 
-    /// The emitters of a child system the birth created.
-    fn adopt(&mut self, parent: &Live, s: Spawned, spec: SystemSpec) -> Option<Live> {
-        let mut emitters: Vec<Handle> = Vec::with_capacity(spec.emitters.len());
-        for _ in &spec.emitters {
-            let Some(e) = self.table.emitters.alloc(Emitter::default()) else {
-                self.dropped += 1;
-                break;
-            };
-            let mut raw = Emitter::default();
-            raw.set_first(NONE);
-            raw.set_next(NONE);
-            raw.set_matrix(&PlaceRecord::IDENTITY);
-            *self.table.emitters.get_mut(e).expect("a live handle") = raw;
-            if let Some(&before) = emitters.last() {
-                self.table.emitters.get_mut(before).expect("a live handle").set_next(e.raw());
-            }
-            emitters.push(e);
-        }
-        if emitters.len() != spec.emitters.len() {
-            for e in emitters {
-                let _ = self.table.emitters.free(e);
-            }
-            return None;
-        }
-        Some(Live {
+    /// The child system a birth made: its location and emitters are made
+    /// by its first tick, as retail's system tick makes them.
+    fn adopt(&mut self, parent: &Live, s: Spawned, spec: SystemSpec) -> Live {
+        Live {
             effect: parent.effect,
             index: parent.index,
             place: parent.place,
             system: s.system,
             spec,
-            emitters,
+            location: NONE,
+            emitters: Vec::new(),
             stream: parent.stream.clone(),
             props: Props::default(),
             ticks: 0,
             bounds: [f32::MAX, -f32::MAX, f32::MAX, -f32::MAX, f32::MAX, -f32::MAX],
             parent: Some(s.parent),
             depth: parent.depth + 1,
-        })
+        }
     }
 
     fn release_system(&mut self, system: Handle) {
@@ -512,6 +477,9 @@ impl Stepper {
                 let _ = self.table.particles.free(h);
             }
             let _ = self.table.emitters.free(e);
+        }
+        if let Some(loc) = self.table.locations.at_chain(live.location) {
+            let _ = self.table.locations.free(loc);
         }
         let _ = self.table.systems.free(live.system);
     }

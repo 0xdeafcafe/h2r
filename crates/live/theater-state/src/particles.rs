@@ -16,6 +16,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use film::state::{EffectStart, Frame};
+use sim_effects::particle::clock::{Lod, Observer};
 use sim_effects::particle::records::Particle;
 use sim_effects::particle::shape::Retail;
 use sim_effects::particle::stepper::{BirthEvent, Env, Ground, Interface, Place, Scene, Stepper, SystemSpec};
@@ -108,6 +109,11 @@ impl Env for Bridge<'_> {
     }
     fn scene(&self) -> Scene {
         self.1
+    }
+    /// The watcher's camera is the one observer, at scale 1.
+    fn lod(&self) -> Lod {
+        let v = self.1.view;
+        Lod { observers: Some(vec![Observer { position: [v[0], v[1], v[2]], scale: 1.0 }]), ..Lod::default() }
     }
 }
 
