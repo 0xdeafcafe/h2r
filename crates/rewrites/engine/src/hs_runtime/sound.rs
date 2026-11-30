@@ -13,7 +13,7 @@
 //! ([`crate::tick_phases::sound_classes::set_target`]), run inside the
 //! segment.
 use guest_layout::entry::{Cx, GuestCall};
-use sim_script::natives::sound::{SoundCall, SoundThen};
+use sim_script::natives::sound::{Place, SoundCall, SoundThen};
 use std::sync::Mutex;
 
 /// What the body asked for, taken by [`take`] right after it.
@@ -61,15 +61,43 @@ pub fn clamp_scale(scale: f32, max: f32) -> f32 {
 }
 
 /// Run `call` with `reserve` bytes of the driver's own stack kept below the
-/// entry; the builtin's value.
+/// entry; the builtin's value. The call's locals sit under that, in a region
+/// the call's own frame keeps clear ([`SoundCall::locals`]).
 pub async fn run(cx: &Cx, reserve: u32, call: SoundCall) -> u32 {
+    let own = 4 * call.locals.len() as u32;
+    let base = cx.entry().esp.wrapping_sub(reserve).wrapping_sub(own);
+    let local = |n: usize| base.wrapping_add(4 * n as u32);
+    if !call.locals.is_empty() {
+        cx.write(|m| {
+            for (n, word) in call.locals.iter().enumerate() {
+                m.set_u32(local(n), *word)?;
+            }
+            Ok::<(), guest_layout::memory::MemFault>(())
+        })
+        .unwrap_or_else(|e| panic!("hs sound builtin {:#x}: the locals: {e:?}", call.entry));
+    }
+    let reserve = reserve.wrapping_add(own);
+    let (mut eax, mut ecx, mut ebx, mut edx, mut esi, mut edi) =
+        (call.eax, call.ecx, call.ebx, call.edx, call.esi, call.edi);
+    let mut stack = call.stack.clone();
+    for &(place, n) in &call.refs {
+        match place {
+            Place::Eax => eax = local(n),
+            Place::Ecx => ecx = Some(local(n)),
+            Place::Ebx => ebx = local(n),
+            Place::Edx => edx = local(n),
+            Place::Esi => esi = local(n),
+            Place::Edi => edi = local(n),
+            Place::Stack(i) => stack[i] = local(n),
+        }
+    }
     let guest = GuestCall::new(call.entry)
-        .eax(call.eax)
-        .ebx(call.ebx)
-        .edx(call.edx)
-        .esi(call.esi)
-        .edi(call.edi)
-        .args(call.stack.iter().copied())
+        .eax(eax)
+        .ebx(ebx)
+        .edx(edx)
+        .esi(esi)
+        .edi(edi)
+        .args(stack.iter().copied())
         .reserve(reserve);
     let guest = call.xmm.iter().fold(guest, |g, &(n, bits)| match n {
         0 => g.xmm0(u128::from(bits)),
@@ -77,7 +105,7 @@ pub async fn run(cx: &Cx, reserve: u32, call: SoundCall) -> u32 {
         2 => g.xmm2(u128::from(bits)),
         n => g.xmm(n, u128::from(bits)),
     });
-    let guest = match call.ecx {
+    let guest = match ecx {
         Some(ecx) => guest.ecx(ecx),
         None => guest,
     };
@@ -95,6 +123,10 @@ pub async fn run(cx: &Cx, reserve: u32, call: SoundCall) -> u32 {
             let tick = f32::from_bits(read(read(TIME).wrapping_add(4)));
             time(eax, tick, f32::from_bits(read(TIME_SCALE)))
         }
+        SoundThen::Xmm0 => regs.xmm0 as u32,
+        SoundThen::ShortReal => short_real(eax),
+        SoundThen::AnimationFrames => animation_frames(regs.xmm0 as u32, f32::from_bits(read(TIME_SCALE))),
+        SoundThen::LineTime { local: n } => line_time(read(local(n)), f32::from_bits(read(TIME_SCALE))),
         SoundThen::LoopScale { scale } => {
             if eax != u32::MAX {
                 let max = f32::from_bits(read(SCALE_MAX));
@@ -112,6 +144,15 @@ pub async fn run(cx: &Cx, reserve: u32, call: SoundCall) -> u32 {
             }
             0
         }
+        SoundThen::ThenIfSet { entry, first, second, first_local } => {
+            if eax & 0xff != 0 {
+                let first = if first_local { local(0) } else { first };
+                if let Err(e) = cx.call(GuestCall::new(entry).args([first, second]).reserve(reserve)).await {
+                    panic!("hs sound builtin {:#x}: the guest call {entry:#x} failed: {e}", call.entry);
+                }
+            }
+            0
+        }
         SoundThen::LoopFlag { on } => {
             if eax != u32::MAX {
                 let at = loop_row(cx, eax).wrapping_add(LOOP_FLAGS);
@@ -122,6 +163,26 @@ pub async fn run(cx: &Cx, reserve: u32, call: SoundCall) -> u32 {
             0
         }
     }
+}
+
+/// `cvtsi2ss` of the sign extension of the low word of `eax` (`movsx ecx,ax`):
+/// the answer of the `ai_play_line*` builtins.
+pub fn short_real(eax: u32) -> u32 {
+    f32::from(eax as u16 as i16).to_bits()
+}
+
+/// `0x2a3450`'s answer for the leaf's seconds: `fistp(f32(seconds) * scale)`
+/// less 2, a value of 0 or below becomes 0, kept as the short the evaluator
+/// stores (`mov [esp+4],ax`).
+pub fn animation_frames(seconds: u32, scale: f32) -> u32 {
+    let ticks = crate::tick_phases::fpu::fistp_f32(f32::from_bits(seconds) * scale).wrapping_add(-2);
+    (if ticks <= 0 { 0 } else { ticks }) as u32 & 0xffff
+}
+
+/// `0x2a64a0`'s answer for the seconds the leaf wrote: the short of
+/// `fistp(seconds * scale)` (`movsx eax, word`) as a real.
+pub fn line_time(seconds: u32, scale: f32) -> u32 {
+    short_real(crate::tick_phases::fpu::fistp_f32(f32::from_bits(seconds) * scale) as u32)
 }
 
 /// The loop row of index `eax` (`eax & 0xffff`, `0x18` bytes a row).
@@ -144,6 +205,32 @@ mod tests {
         assert_eq!(time(5, 0.1, 1.0), 0);
         assert_eq!(time(15, 0.1, 1.0), 2);
         assert_eq!(time(u32::MAX, 1.0, 1.0) as i32, -1, "an eax of -1 is -1.0");
+    }
+
+    #[test]
+    fn a_short_is_answered_as_a_real_by_its_sign_extension() {
+        assert_eq!(short_real(3), 3.0f32.to_bits());
+        assert_eq!(short_real(0xffff), (-1.0f32).to_bits());
+        assert_eq!(short_real(0xdead_8000), (-32768.0f32).to_bits(), "only the low word counts");
+    }
+
+    #[test]
+    fn the_animation_frames_lose_two_and_stop_at_zero() {
+        // 1.0 s at 30 ticks: 30 - 2.
+        assert_eq!(animation_frames(1.0f32.to_bits(), 30.0), 28);
+        assert_eq!(animation_frames(0.0f32.to_bits(), 30.0), 0);
+        assert_eq!(animation_frames(0.05f32.to_bits(), 30.0), 0, "1.5 rounds to 2, then 0");
+        assert_eq!(animation_frames((-1.0f32).to_bits(), 30.0), 0);
+        assert_eq!(animation_frames(3000.0f32.to_bits(), 30.0), (90_000 - 2) & 0xffff, "the short wraps");
+        assert_eq!(animation_frames(f32::NAN.to_bits(), 30.0), 0xfffe, "the indefinite less 2 wraps past 0");
+    }
+
+    #[test]
+    fn the_line_time_rounds_to_even_and_keeps_a_short() {
+        assert_eq!(line_time(1.5f32.to_bits(), 1.0), 2.0f32.to_bits());
+        assert_eq!(line_time(2.5f32.to_bits(), 1.0), 2.0f32.to_bits());
+        assert_eq!(line_time(0.0f32.to_bits(), 30.0), 0);
+        assert_eq!(line_time(2000.0f32.to_bits(), 30.0), ((60_000i32 as i16) as f32).to_bits());
     }
 
     #[test]

@@ -83,6 +83,15 @@ pub trait WorldHost {
     /// (-1 none), and its bit in the set at `[0x0051e9c8]` (32 to a word) is
     /// raised.
     fn disable_kill_volume(&mut self, volume: i16) -> HostResult<()>;
+    /// `cinematic_screen_effect_set_crossfade`: the screen effect block
+    /// (`[0x005093e0]`, nothing without it) `+0x170` set to 1, `+0x174` the
+    /// real at `[0x0045dbc0]`, `+0x178` the double at `[0x004858a0]` as a
+    /// single and `+0x17c` that double plus the argument (`seconds`, bits), as
+    /// a single.
+    fn set_crossfade(&mut self, seconds: u32) -> HostResult<()>;
+    /// `set_global_sound_environment`: six words (`+0x228`, `+0x22c`, `+0x230`,
+    /// `+0x234`, `+0x238`, `+0x23c`) of the sound globals (`[0x004ed288]`).
+    fn set_sound_environment(&mut self, cells: [u32; 6]) -> HostResult<()>;
 }
 
 pub const SPECS: &[Spec] = &[
@@ -100,6 +109,7 @@ pub const SPECS: &[Spec] = &[
     Spec::new(0x002a_adb0, "player_effect_stop", effect_stop),
     Spec::new(0x002a_b1a0, "cinematic_screen_effect_start", screen_effect_start),
     Spec::new(0x002a_b370, "cinematic_screen_effect_stop", screen_effect_stop),
+    Spec::new(0x002a_b270, "cinematic_screen_effect_set_crossfade", screen_effect_crossfade),
     Spec::new(0x002a_c270, "ice_cream_flavor_available", ice_cream_available),
     Spec::new(0x002a_c400, "cinematic_enable_ambience_details", ambience_details),
     Spec::new(0x002a_c700, "rasterizer_bloom_override_threshold", bloom_threshold),
@@ -204,6 +214,13 @@ fn effect_stop(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
 /// `0x002ab1a0` (`cinematic_screen_effect_start`).
 fn screen_effect_start(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
     h.start_screen_effect(args[0].0 as u8 != 0)?;
+    Ok(VOID)
+}
+
+/// `0x002ab270` (`cinematic_screen_effect_set_crossfade`): the real is read
+/// whether or not there is a block.
+fn screen_effect_crossfade(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
+    h.set_crossfade(args[0].0)?;
     Ok(VOID)
 }
 

@@ -65,6 +65,9 @@ const TEXTURE_CAMERA: u32 = 0x004b_9970;
 const TEXTURE_CAMERA_BYTES: usize = 0x30;
 const TEXTURE_CAMERA_ENABLE: u32 = 0x0050_93fc;
 const CAMERA_SETTINGS: u32 = 0x0050_93e0;
+/// The crossfade's double (`fld qword`) and the real stored at `+0x174`.
+const CROSSFADE_BASE: u32 = 0x0048_58a0;
+const CROSSFADE_WINDOW: u32 = 0x0045_dbc0;
 /// The render state record pointer (`[0x0050934c]`).
 const RENDER_STATE: u32 = 0x0050_934c;
 const BLOOM_OVERRIDE: u32 = 0x0050_93e4;
@@ -761,6 +764,31 @@ impl WorldHost for GuestHost<'_> {
             m.write(block, &[0u8; 0x3fc])?;
             if m.u32(SCREEN_EFFECT_STOP_FLAG)? != 0 && m.u8(SCREEN_EFFECT_STOP_DONE)? == 0 {
                 m.set_u8(SCREEN_EFFECT_STOP_DONE, 1)?;
+            }
+            Ok(())
+        })
+    }
+    fn set_crossfade(&mut self, seconds: u32) -> HostResult<()> {
+        self.at(|m| {
+            let block = m.u32(CAMERA_SETTINGS)?;
+            if block == 0 {
+                return Ok(());
+            }
+            // `fld qword [0x4858a0]`, then `fst dword [+0x178]`.
+            let base = f64::from_bits(u64::from(m.u32(CROSSFADE_BASE)?) | u64::from(m.u32(CROSSFADE_BASE + 4)?) << 32);
+            m.set_u32(block.wrapping_add(0x178), (base as f32).to_bits())?;
+            m.set_u8(block.wrapping_add(0x170), 1)?;
+            let window = m.u32(CROSSFADE_WINDOW)?;
+            m.set_u32(block.wrapping_add(0x174), window)?;
+            let end = base + f64::from(f32::from_bits(seconds));
+            m.set_u32(block.wrapping_add(0x17c), (end as f32).to_bits())
+        })
+    }
+    fn set_sound_environment(&mut self, cells: [u32; 6]) -> HostResult<()> {
+        self.at(|m| {
+            let at = record(m, SOUND_GLOBALS, 0x228)?;
+            for (i, word) in cells.into_iter().enumerate() {
+                m.set_u32(at.wrapping_add(4 * i as u32), word)?;
             }
             Ok(())
         })
