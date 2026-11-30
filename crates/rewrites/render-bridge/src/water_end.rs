@@ -18,7 +18,7 @@
 //! Past them is the ocean (`0x0003c3ff..0x0003c632`), [`ocean::run`]:
 //! Rust makes the grid (`engine::ocean_grid`), the gates (the occlusion
 //! query over the native flare query's count pass, [`ocean::gate`]; the
-//! texture block's residency, [`ocean::cache`]), the shader lookup, the
+//! geometry block's residency, [`ocean::cache`]), the shader lookup, the
 //! copy `0x0003bea0` into target `0x16`, the alpha clear `0x0003c515`,
 //! the draw (the ocean's pass from the map over the frame's record,
 //! [`OceanHost`]) and the texture stamps, then returns as the body does.
@@ -133,6 +133,10 @@ const SCRATCH: u32 = 0x50;
 
 /// The ocean's draw on the device: boot's glue (`native_ocean_glue`).
 pub trait OceanHost: Send + Sync {
+    /// The quads of `draw`'s ocean: the definition's section as the map
+    /// holds it (retail's `[geometry + 0x20]` indices at `[geometry +
+    /// 0x24]`, drawn at `0x0003c598`), read at the world's load.
+    fn quads(&self, mem: &dyn GuestMemory, draw: &ocean::Draw) -> Result<frame_scene::late::WaterComposite, ocean::Cause>;
     /// Draws `draw` on the bound target, its quads as the scene holds
     /// them; `Err` names what it could not make.
     fn draw(&self, mem: &mut dyn GuestMemory, draw: &ocean::Draw, quads: &frame_scene::late::WaterComposite) -> Result<(), ocean::Cause>;
@@ -167,8 +171,10 @@ impl ocean::Device for Live {
     }
 
     fn draw(&mut self, mem: &mut dyn GuestMemory, draw: &ocean::Draw) -> Result<(), ocean::Cause> {
-        let quads = crate::scene_step::set_ocean(&*mem, draw.ocean, draw.indices, draw.count).ok_or("quads")?;
-        ocean_host().ok_or("host")?.draw(mem, draw, &quads)
+        let host = ocean_host().ok_or("host")?;
+        let quads = host.quads(&*mem, draw)?;
+        let quads = crate::scene_step::set_ocean(&*mem, draw.ocean, quads).ok_or("view")?;
+        host.draw(mem, draw, &quads)
     }
 
     fn visible(&mut self, mem: &mut dyn GuestMemory, definition: u32) -> Result<bool, ocean::Cause> {

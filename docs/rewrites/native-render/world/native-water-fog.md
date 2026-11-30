@@ -258,13 +258,13 @@ The water end after it is Rust (`render_bridge::water_end`, [retire-d3d-display.
 
 | Table | Names | Written by |
 |---|---|---|
-| `found` | `edge_materials`, `edge_parts` (layer 6, after the upload), `pool_shaders` (sorted layer 15), `oceans` (1 when the BSP's first water definition's pass loaded) | the world's load, per BSP (`native_water_glue::load`, `native_world_glue`) |
-| `drawn` | `edge_views` (a view's layer-6 stage pushed), `oceans` (an ocean stage pushed), `oceans_block_cold` (oceans past a texture block the guest's cache had not loaded) | `native_water_glue::draw_view`, `water_end::ocean::run` |
-| `refused` | retail's gates: `ocean_still` (`+0x7c` zero), `ocean_not_drawn`, `ocean_occluded` (`0x0003c270`), `ocean_empty_block` (`0x0012de70`), `ocean_no_shader`; gaps: `ocean_gap:<name>`, `edge_load:<cause>`, `edge_load:lightmap_page`, `edge_upload` | `water_end::draw_scene`, `ocean::run`, the load |
+| `found` | `edge_materials`, `edge_parts` (layer 6, after the upload), `pool_shaders` (sorted layer 15), `oceans` (1 when the BSP has a water definition, whether or not its ocean loads) | the world's load, per BSP (`native_water_glue::load`, `native_world_glue`) |
+| `drawn` | `edge_views` (a view's layer-6 stage pushed), `oceans` (an ocean stage pushed), `oceans_block_cold` (oceans past a geometry block the guest's cache had not loaded) | `native_water_glue::draw_view`, `water_end::ocean::run` |
+| `refused` | retail's gates: `ocean_still` (`+0x7c` zero), `ocean_not_drawn`, `ocean_occluded` (`0x0003c270`), `ocean_empty_block` (`0x0012de70`), `ocean_no_shader`; gaps: `ocean_gap:<name>`, `ocean_load` (the BSP's ocean pass or geometry did not load; the log names why), `edge_load:<cause>`, `edge_load:lightmap_page`, `edge_upload` | `water_end::draw_scene`, `ocean::run`, the load |
 
 A gap is named once in the log (`water ocean: <cause>`, `native water edge: <cause>`). A BSP with no water definition counts nothing for the ocean. Pool surfaces draw with the world's layer-15 set and count there (`native-layers: layer 15`).
 
-The ocean's texture block (`definition + 0x10`) is the guest cache's copy, which the native draw does not read. Retail asks the cache for a block it has not loaded (`0x0012dfba`: `call 0x0012e3a0`) and draws once it lands. Nothing asks for it here, so a cold block draws at once (`water_end::ocean::cache::Block::Cold`); only an empty block closes the gate, as in retail.
+The ocean's geometry block (`definition + 0x10`) is the guest cache's copy of the definition's section: the quads and the stream the draw reads. Retail's `0x0012de70(eax 3)` asks the cache for a block it has not loaded (`0x0012dfba`: `call 0x0012e3a0`), waits for it (`0x0012e038..0x0012e047`) and runs the fixup `0x00223c70`, so the ocean draws in the same frame. The native draw does not read the guest's copy: the world's load reads the section from the map's raw block (`native_render::load::ocean_geometry`), so a cold block draws at once (`water_end::ocean::cache::Block::Cold`); only an empty block closes the gate, as in retail.
 
 #### Scene-copy and reflection inputs
 

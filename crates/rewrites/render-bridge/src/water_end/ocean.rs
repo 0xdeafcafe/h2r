@@ -8,12 +8,12 @@
 //! |---|---|
 //! | grid `0x0003ca90` | Rust ([`engine::ocean_grid`]), its aspect widened to [`grid_lens`] |
 //! | gate `0x0003c270`, the ocean's occlusion query | [`Device::visible`]: Rust over the native flare query's count pass ([`gate`]) |
-//! | gate `0x0012de70`, the texture block's residency | Rust ([`cache::resident`]); an empty block goes to the stamps; one the guest's cache has not loaded draws, as retail's does once its request (`0x0012dfba`) lands |
+//! | gate `0x0012de70`, the geometry block's residency | Rust ([`cache::resident`]); an empty block goes to the stamps; one the guest's cache has not loaded draws, as retail's does once its blocking load (`0x0012dfba`, `0x0012e038..0x0012e047`) returns |
 //! | the shader `[definition + 4]` to its implementation's flags `+0x118`, an `MTRP` or `3trp`'s template through its group's object (`0x00137bd0`) | Rust ([`shader`], [`template_block`]) |
 //! | copy `0x0003bea0` (bit 20) | Rust ([`first_copy`]): the frame's first call restores the open shader, copies the bound colour into `Game(0x16)` through [`Host::copy_view`](crate::native_targets::Host::copy_view) and sets the frame's flags |
 //! | pass `0x00131ed0`, `0x0003bd00` (bit 19) | Rust ([`reflection::pass`]): the sky drawn into `Game(0x15)` from the camera mirrored about the water's height |
 //! | alpha clear `0x0003c515` | `native_targets::cut_clear(0x10, 0x00ffffff, 0, 0)` on the bound target |
-//! | the draw state, shader begin `0x0001bbf0`, quads `0x0001c8a0` | [`Device::draw`]: the native ocean program from the map over the frame's record ([`Draw`], `frame_scene::late::Ocean`) |
+//! | the draw state, shader begin `0x0001bbf0`, quads `0x0001c8a0(8, [geometry + 0x20], [geometry + 0x24])` | [`Device::draw`]: the native ocean program from the map over the frame's record ([`Draw`], `frame_scene::late::Ocean`); the quads and stream are the definition's section read from the map at the load (`native_render::load::OceanGeometry`), not the guest's copy |
 //! | stamps `0x0003bcb0` | Rust per image ([`stamps`], [`cache::stamp`]) |
 //!
 //! No device state of the draw is written: the stream record
@@ -25,9 +25,10 @@
 //! <cause>")` (`copy_cache`, `copy_restore`, `copy_target`, and the
 //! reflection's, [`reflection`]):
 //! `unread`, `unwritable`, `host`, `clear`,
-//! `structure` (the upload's float model refused), `quads` (no keyed
-//! view), `program` (the load compiled no ocean pass), `stream` (the
-//! grid's vertices do not read or match the program), `target` (a
+//! `structure` (the upload's float model refused), `view` (no keyed
+//! view to file the ocean in), `world` (the native world not loaded),
+//! `program` (the load made no ocean pass or geometry), `stream` (the
+//! grid's vertices do not match the program), `target` (a
 //! sampled target not made or aliased), `draw` (the native draw refused),
 //! `flare_host`, `placed` (the gate's count pass not placed). An image
 //! the texture cache does not hold yet is left unstamped ([`cache`]). The
@@ -64,15 +65,10 @@ pub const GROUP_MTRP: u32 = 0x5052_544d;
 pub const GROUP_3TRP: u32 = 0x7072_7433;
 pub const OBJECT_3TRP: u32 = 0x0047_9868;
 pub const OBJECT_MTRP: u32 = 0x0047_9874;
-/// The definition's words.
+/// The definition's words: its shader and its geometry block info (the
+/// block `0x0012de70` loads).
 pub const SHADER: u32 = 4;
-pub const GEOMETRY: u32 = 0xc;
-pub const TEXTURE_BLOCK: u32 = 0x10;
-/// The geometry's words: its stream record, the quads' index count and
-/// list.
-pub const GEOMETRY_STATE: u32 = 0x3c;
-pub const QUAD_COUNT: u32 = 0x20;
-pub const QUAD_INDICES: u32 = 0x24;
+pub const GEOMETRY_BLOCK: u32 = 0x10;
 /// The frame's structure target copy flag (`0x0003bea0` sets it; the frame
 /// step clears it) and the game target the copy is made into.
 pub const TARGET_COPIED: u32 = 0x0050_9430;
@@ -88,37 +84,12 @@ pub struct Ended {
     pub ecx: u32,
 }
 
-/// The grid's stream as the geometry names it (`[geometry + 0x3c]`, the
-/// record `0x0001cda0` reads): its type in the format table `0x0043f408`
-/// (`+0`), its vertex buffer (`+8`, a D3D resource) and byte offset
-/// (`+0x10`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Stream {
-    pub kind: u8,
-    pub buffer: u32,
-    pub offset: u32,
-}
-
-impl Stream {
-    pub fn read(mem: &dyn GuestMemory, at: u32) -> Result<Self, Cause> {
-        Ok(Self { kind: mem.u8(at).map_err(unread)?, buffer: word(mem, at.wrapping_add(8))?, offset: word(mem, at.wrapping_add(0x10))? })
-    }
-
-    /// The first vertex's address: the buffer's data word (`+4`, physical)
-    /// in the contiguous alias, plus the offset.
-    pub fn vertices(&self, mem: &dyn GuestMemory) -> Result<u32, Cause> {
-        Ok((word(mem, self.buffer.wrapping_add(4))? & 0x0fff_ffff | 0x8000_0000).wrapping_add(self.offset))
-    }
-}
-
-/// One ocean draw: the frame's record, the quads (`count` indices at
-/// `indices`, a quad list) and the grid's stream.
+/// One ocean draw: the frame's record. Its quads and stream are the
+/// definition's section, which the host reads from the map
+/// ([`crate::water_end::OceanHost::quads`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Draw {
     pub ocean: frame_scene::late::Ocean,
-    pub indices: u32,
-    pub count: u32,
-    pub stream: Stream,
 }
 
 /// The device side: boot's glue in a game, a recorder in the tests.
@@ -346,10 +317,10 @@ pub fn run(mem: &mut dyn GuestMemory, device: &mut dyn Device, definition: u32, 
         crate::water_stats::refused("ocean_occluded", 1);
         return stamps_then_return(mem, d, ecx);
     }
-    match cache::resident(mem, d.wrapping_add(TEXTURE_BLOCK))? {
+    match cache::resident(mem, d.wrapping_add(GEOMETRY_BLOCK))? {
         cache::Block::Resident => {}
-        // Retail asks the cache and draws once the block lands; the native
-        // draw does not read it ([`cache`]).
+        // Retail loads the block and waits for it; the native draw reads
+        // the section from the map, not the guest's copy ([`cache`]).
         cache::Block::Cold => crate::water_stats::drawn("oceans_block_cold"),
         cache::Block::Empty => {
             crate::water_stats::refused("ocean_empty_block", 1);
@@ -381,13 +352,10 @@ pub fn run(mem: &mut dyn GuestMemory, device: &mut dyn Device, definition: u32, 
 }
 
 /// The draw of `definition` with shader `index` (flags `flags`): the
-/// record (`crate::scene_step::ocean_record`), the quads and the stream.
+/// record (`crate::scene_step::ocean_record`).
 pub fn draw_of(mem: &dyn GuestMemory, definition: u32, index: u32, flags: u32, clear: bool) -> Result<Draw, Cause> {
-    let geometry = word(mem, definition.wrapping_add(GEOMETRY))?;
-    let stream = Stream::read(mem, word(mem, geometry.wrapping_add(GEOMETRY_STATE))?)?;
-    let (count, indices) = (word(mem, geometry.wrapping_add(QUAD_COUNT))?, word(mem, geometry.wrapping_add(QUAD_INDICES))?);
     let ocean = crate::scene_step::ocean_record(mem, definition, index, flags, clear).ok_or("structure")?;
-    Ok(Draw { ocean, indices, count, stream })
+    Ok(Draw { ocean })
 }
 
 /// The stamps, then the return (`ecx` what ECX holds when the shader is
