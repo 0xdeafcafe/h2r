@@ -24,6 +24,7 @@ pub mod tags_l2;
 pub mod x;
 
 // Lane 1.
+pub mod actor_helpers;
 pub mod actors;
 pub mod flocks;
 pub mod foreign;
@@ -66,6 +67,7 @@ pub fn all_ports() -> Vec<(&'static str, &'static [Port])> {
         ("notices", notices::PORTS),
         ("lifecycle", lifecycle::PORTS),
         ("actors", actors::PORTS),
+        ("actor_helpers", actor_helpers::PORTS),
         ("swarms", swarms::PORTS),
         ("flocks", flocks::PORTS),
         ("friendly", friendly::PORTS),
@@ -98,6 +100,7 @@ pub fn all_entries() -> Vec<(&'static str, &'static [Entry])> {
         ("notices", notices::ENTRIES),
         ("lifecycle", lifecycle::ENTRIES),
         ("actors", actors::ENTRIES),
+        ("actor_helpers", actor_helpers::ENTRIES),
         ("swarms", swarms::ENTRIES),
         ("flocks", flocks::ENTRIES),
         ("friendly", friendly::ENTRIES),

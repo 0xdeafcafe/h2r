@@ -10,6 +10,7 @@
 use sim_ai::case::Case;
 
 mod action;
+mod actor_helpers;
 mod actors;
 mod behaviour;
 mod clumps;
@@ -40,6 +41,7 @@ pub fn all_cases() -> Vec<(&'static str, Vec<Case>)> {
         ("notices", notices::cases()),
         ("lifecycle", lifecycle::cases()),
         ("actors", actors::cases()),
+        ("actor_helpers", actor_helpers::cases()),
         ("swarms", swarms::cases()),
         ("flocks", flocks::cases()),
         ("friendly", friendly::cases()),
