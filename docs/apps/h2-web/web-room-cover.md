@@ -61,7 +61,7 @@ cd web && bun run room:poster PICTURE
 scales it to cover 512 by 720, crops it about its middle and bakes it into
 the poster's frame in place of our drawing; the "H2R" under our drawing is
 left off. To set both in one rebuild, pass both flags:
-`bun halo2/scripts/room-build.mjs --cover A --poster B` in `web/`. A run
+`bun scripts/halo2/room-build.mjs --cover A --poster B` in `web/`. A run
 with one flag bakes the committed picture for the other
 ([web-room.md](web-room.md), "Rebuilding the room").
 
