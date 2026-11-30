@@ -113,11 +113,7 @@ impl Halo1Physics {
         // 0x002b928a tests bit 0 for structure collision. The extra object
         // mask is selected by the source point-physics flag at 0x0008094c.
         let flags: u32 = 1 | if self.flags & 2 != 0 { 0x10 } else { 0 };
-        set(
-            &mut root,
-            "unknown_8",
-            Val::Bytes(flags.to_le_bytes().to_vec()),
-        )?;
+        set(&mut root, "flags", Val::Flags(flags))?;
         set(&mut stage, "kind", Val::Int(1))?;
         set(
             &mut stage,
