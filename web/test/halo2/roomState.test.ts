@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { ATTENTION, BOB, DISC_HOLD, glide, IDLE_SECONDS, TIERS, actFor, approach, bob, glowSet, inRoom, invites, keyStops, lower, nearestIn, noDisc, onConsole, phaseOf, pickTier, restOn, ringLight, tipFor, trayPlan, viewOf, type Phase, type Target } from "../../src/halo2/roomState";
+import { ATTENTION, BOB, DISC_HOLD, glide, IDLE_SECONDS, TIERS, actFor, approach, bob, glowSet, inRoom, invites, keyStops, lookOf, lower, nearestIn, noDisc, onConsole, phaseOf, pickTier, restOn, ringLight, tipFor, trayPlan, viewOf, type Phase, type Target } from "../../src/halo2/roomState";
 import { SCREEN_H, SCREEN_W, STYLE, homeBar, homeItem, homeOrb, screenOf, stepWords, tileLabel, tileSpot } from "../../src/halo2/dashboard";
 import layout from "../../src/halo2/roomLayout.json";
 
@@ -311,4 +311,12 @@ test("nearestIn: a thing level with this one is never below it", () => {
   const stops = [{ target: "mute", at: { x: 813, y: 591 } }, { target: "console", at: { x: 1264, y: 600 } }];
   expect(nearestIn({ x: 813, y: 591 }, "down", stops, "mute")).toBeNull();
   expect(nearestIn({ x: 813, y: 591 }, "right", stops, "mute")).toBe("console");
+});
+
+test("lookOf: a little in the middle, up to about 15° across at the edge", () => {
+  expect(lookOf(0, 0)).toBe(0);
+  expect(lookOf(0.3, 0)).toBeCloseTo(0.3 * ATTENTION.drift[0]);
+  expect(lookOf(1, 0)).toBeCloseTo(ATTENTION.drift[0] + ATTENTION.look[0]);
+  expect(lookOf(-1, 1)).toBeCloseTo(-(ATTENTION.drift[1] + ATTENTION.look[1]));
+  expect(lookOf(0.7, 0)).toBeGreaterThan(lookOf(0.5, 0));
 });

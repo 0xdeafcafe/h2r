@@ -189,6 +189,13 @@ export const ATTENTION = {
   lean: 0.16,
   /** Radians the view turns with the pointer's place on the page, across and up. */
   drift: [0.018, 0.011],
+  /** Radians more the view turns as the pointer nears the window's edge
+   * (about 15° across, 7° up), from `lookFrom` of the way out from the middle:
+   * looking round the room, within reason. */
+  look: [0.26, 0.12],
+  lookFrom: 0.4,
+  /** Seconds for the view to follow the pointer's turn. */
+  lookTime: 0.7,
   /** Seconds for the aim to cover most of the way to a new target. */
   aimTime: 0.55,
   /** Seconds for the focus to follow. */
@@ -200,6 +207,15 @@ export const ATTENTION = {
   /** How much of the held camera's sway stays while it rests on a screen. */
   closeSway: 0.45,
 } as const;
+
+/** Radians the view turns for the pointer at `p` (-1 to 1, the window's
+ * edges) on one axis: a little everywhere (`drift`), and more once the
+ * pointer is past `lookFrom` toward the edge, easing in. */
+export function lookOf(p: number, axis: 0 | 1): number {
+  const out = Math.min(1, Math.max(0, (Math.abs(p) - ATTENTION.lookFrom) / (1 - ATTENTION.lookFrom)));
+  const ease = out * out * (3 - 2 * out);
+  return p * ATTENTION.drift[axis] + Math.sign(p) * ease * ATTENTION.look[axis];
+}
 
 export interface Sway { x: number; y: number; roll: number }
 

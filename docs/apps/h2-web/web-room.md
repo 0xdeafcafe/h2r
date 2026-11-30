@@ -124,7 +124,11 @@ window and `portrait` for one narrower than 4:5, each with `title` and
 closer, with the PC, the TV, the console and the case in frame. `place`
 moves the camera between views on a critically damped spring
 (`ATTENTION.travelTime`), sways it by `BOB`, and leans the aim toward what
-the pointer is over, pulling focus to it.
+the pointer is over, pulling focus to it. The pointer also turns the view to
+look round the room (`lookOf`): a little anywhere, and up to about 15°
+across and 7° up as it nears the window's edge (`ATTENTION.look`, from
+`lookFrom` of the way out), settling back when it leaves the window. A
+close-up on a screen holds still.
 
 Going into the TV, after Halo 2's intro has played on it ([web-intro.md](web-intro.md)): the game's picture fades in on the glass (`Home.tsx`,
 `arrive`), then the camera glides into the glass (`Room.into`, `INTO.glide`)

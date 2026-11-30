@@ -20,7 +20,7 @@ import { createBios } from "./bios";
 import { publicPath, siteUrl } from "./siteBlobs";
 import { GLOW_LAYER, HIT_LAYER, HOVER, createGlow, createTip } from "./roomHover";
 import {
-  ANIM, ATTENTION, IDLE, LAMP, TIERS, actFor, nearestIn, type Way, approach, bob, glide, glowSet, inRoom, invites, keyStops, lower, noDisc, onConsole, pickTier, restOn, ringLight, tipFor, trayPlan, viewOf,
+  ANIM, ATTENTION, IDLE, LAMP, TIERS, actFor, lookOf, nearestIn, type Way, approach, bob, glide, glowSet, inRoom, invites, keyStops, lower, noDisc, onConsole, pickTier, restOn, ringLight, tipFor, trayPlan, viewOf,
   type Act, type RoomState, type Target, type Tier, type Tip, type View,
 } from "./roomState";
 
@@ -711,7 +711,8 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
     // Coming out of the TV the lens holds the glass sharp as the camera moves.
     focus = seconds < outOf.end ? eye.distanceTo(sharp) : approach(focus, eye.distanceTo(sharp), dt, still ? 0 : ATTENTION.focusTime / 3);
 
-    drift.set(approach(drift.x, held ? 0 : pointer.x, dt, 0.5), approach(drift.y, held ? 0 : pointer.y, dt, 0.5));
+    // The pointer turns the view: a little in the middle, more toward the edges (`lookOf`).
+    drift.set(approach(drift.x, held ? 0 : lookOf(pointer.x, 0), dt, ATTENTION.lookTime), approach(drift.y, held ? 0 : lookOf(pointer.y, 1), dt, ATTENTION.lookTime));
     // A held camera sways; resting on a screen, it sways less.
     const swing = bob(seconds, still), share = into ? 0 : near ? ATTENTION.closeSway : 1;
     const sway = { x: swing.x * share, y: swing.y * share, roll: swing.roll * share };
@@ -719,8 +720,8 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
     camera.fov = fov;
     camera.updateProjectionMatrix();
     camera.lookAt(aim);
-    camera.rotateY(-drift.x * ATTENTION.drift[0]);
-    camera.rotateX(drift.y * ATTENTION.drift[1]);
+    camera.rotateY(-drift.x);
+    camera.rotateX(drift.y);
     camera.rotateZ(sway.roll);
     camera.translateX(sway.x);
     camera.translateY(sway.y);
