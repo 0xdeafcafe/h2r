@@ -5,7 +5,7 @@
 //!
 //! | Step | Retail | Here |
 //! |---|---|---|
-//! | 1 | byte `[0x47f05b]` set: return | [`pressure`] returns |
+//! | 1 | byte `[0x47f05b]` set: return | [`Check`] is done at once |
 //! | 2 | `0x146fd0`: the level, the largest of three | [`level`] |
 //! | 3 | byte `[0x47f05b]` = 1 | the same store |
 //! | 4 | level below 2: byte = 0, return | the same stores |
