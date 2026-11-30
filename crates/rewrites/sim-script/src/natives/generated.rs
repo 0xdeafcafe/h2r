@@ -11,6 +11,10 @@ pub trait GeneratedHost {
     fn leaf_000bbfc0(&mut self, a0: u32, a1: u32, a2: u32, a3: u32, a4: u32) -> HostResult<()>;
     /// The guest leaf `0x000bc070` of `cinematic_lighting_set_secondary_light` (`0x002a22d0`).
     fn leaf_000bc070(&mut self, a0: u32, a1: u32, a2: u32, a3: u32, a4: u32) -> HostResult<()>;
+    /// The guest leaf `0x00155a30` of `camera_control` (`0x002a8970`).
+    fn leaf_00155a30(&mut self, a0: u8) -> HostResult<()>;
+    /// The guest leaf `0x0016c2f0` of `camera_set` (`0x002a89b0`).
+    fn leaf_0016c2f0(&mut self, a0: u16, a2: u16) -> HostResult<()>;
     /// The guest leaf `0x00187ec0` of `controller_get_look_invert` (`0x002ab740`).
     fn leaf_00187ec0(&mut self) -> HostResult<u32>;
     /// The guest leaf `0x001564e0` of `bink_time` (`0x002ab910`).
@@ -21,6 +25,8 @@ pub const SPECS: &[Spec] = &[
     Spec::new(0x002a1720, "object_set_function_variable", object_set_function_variable as Body),
     Spec::new(0x002a2280, "cinematic_lighting_set_primary_light", cinematic_lighting_set_primary_light as Body),
     Spec::new(0x002a22d0, "cinematic_lighting_set_secondary_light", cinematic_lighting_set_secondary_light as Body),
+    Spec::new(0x002a8970, "camera_control", camera_control as Body),
+    Spec::new(0x002a89b0, "camera_set", camera_set as Body),
     Spec::new(0x002ab740, "controller_get_look_invert", controller_get_look_invert as Body),
     Spec::new(0x002ab910, "bink_time", bink_time as Body),
 ];
@@ -40,6 +46,18 @@ fn cinematic_lighting_set_primary_light(h: &mut dyn Host, args: &[Cell]) -> Host
 /// `0x002a22d0` (`cinematic_lighting_set_secondary_light`): the unpacked cells to the leaf `0x000bc070`.
 fn cinematic_lighting_set_secondary_light(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
     h.leaf_000bc070(args[0].0, args[1].0, args[2].0, args[3].0, args[4].0)?;
+    Ok(VOID)
+}
+
+/// `0x002a8970` (`camera_control`): the unpacked cells to the leaf `0x00155a30`.
+fn camera_control(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
+    h.leaf_00155a30(args[0].0 as u8)?;
+    Ok(VOID)
+}
+
+/// `0x002a89b0` (`camera_set`): the unpacked cells to the leaf `0x0016c2f0`.
+fn camera_set(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
+    h.leaf_0016c2f0(args[1].0 as u16, args[0].0 as u16)?;
     Ok(VOID)
 }
 
@@ -66,6 +84,14 @@ impl GeneratedHost for super::tests::Mock {
     fn leaf_000bc070(&mut self, a0: u32, a1: u32, a2: u32, a3: u32, a4: u32) -> HostResult<()> {
         let _ = (a0, a1, a2, a3, a4,);
         unreachable!("the host's leaf_000bc070 is run by the differential")
+    }
+    fn leaf_00155a30(&mut self, a0: u8) -> HostResult<()> {
+        let _ = (a0,);
+        unreachable!("the host's leaf_00155a30 is run by the differential")
+    }
+    fn leaf_0016c2f0(&mut self, a0: u16, a2: u16) -> HostResult<()> {
+        let _ = (a0, a2,);
+        unreachable!("the host's leaf_0016c2f0 is run by the differential")
     }
     fn leaf_00187ec0(&mut self) -> HostResult<u32> {
         

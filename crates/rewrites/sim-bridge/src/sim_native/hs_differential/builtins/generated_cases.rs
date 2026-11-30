@@ -196,6 +196,32 @@ pub(super) fn cases(w: &World, game: (u32, u16, u8, u16), cases: &mut Vec<Case>)
     add(0x002a22d0, &[0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000001]);
     add(0x002a22d0, &[0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x42c80000]);
     add(0x002a22d0, &[0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x3fc90fdb]);
+    // camera_control
+    add(0x002a8970, &[0]);
+    add(0x002a8970, &[1]);
+    add(0x002a8970, &[2]);
+    add(0x002a8970, &[0x102]);
+    // camera_set
+    add(0x002a89b0, &[0, 0]);
+    add(0x002a89b0, &[0, 1]);
+    add(0x002a89b0, &[1, 0xffff]);
+    add(0x002a89b0, &[2, 0x7fff]);
+    add(0x002a89b0, &[3, 0x8000]);
+    add(0x002a89b0, &[0xffff, 0x1e]);
+    add(0x002a89b0, &[0xffffffff, 2]);
+    add(0x002a89b0, &[1, 1]);
+    add(0x002a89b0, &[2, 0xffff]);
+    add(0x002a89b0, &[3, 0x7fff]);
+    add(0x002a89b0, &[1, 0]);
+    add(0x002a89b0, &[2, 0]);
+    add(0x002a89b0, &[3, 0]);
+    add(0x002a89b0, &[0xffff, 0]);
+    add(0x002a89b0, &[0xffffffff, 0]);
+    add(0x002a89b0, &[0, 0xffff]);
+    add(0x002a89b0, &[0, 0x7fff]);
+    add(0x002a89b0, &[0, 0x8000]);
+    add(0x002a89b0, &[0, 0x1e]);
+    add(0x002a89b0, &[0, 2]);
     // controller_get_look_invert
     add(0x002ab740, &[]);
     // bink_time
