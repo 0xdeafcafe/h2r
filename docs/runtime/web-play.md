@@ -1,8 +1,8 @@
 # h2r in the browser
 
 Status: Partly built. The site reads a disc image or a game folder, browses each map's tags, runs the game's boot load (fonts, the main menu's maps, scenario, level geometry, lightmaps, shaders and bitmaps) over it, then draws the main menu's level geometry on WebGPU ([web-scene.md](web-scene.md)); it does not run the game yet: the browser runs our Rust game once it builds for wasm32 ("Playing in the browser").
-Code: `web/halo2/src/` (`Home.tsx`, `disc.ts`, `worker.ts`, `remember.ts`, `boot.ts`, `Loading.tsx`, `siteBlobs.ts`), `web/halo2/scripts/site-blobs.ts` and `crates/live/live-worker/src/siteblob.rs` (the heavy files), `crates/apps/h2-web/src/lib.rs` (the exports), `crates/apps/h2-web/src/report.rs` (the reports), `crates/apps/h2-web/src/boot.rs` (the boot load). Tests: `web/halo2/test/`, `crates/apps/h2-web/src/report.rs` (`mod tests`), `crates/apps/h2-web/src/boot/tests.rs`.
-Switch: `H2_PLAY_BASE`, the build's base path ("Base path"). The module's `boot` feature (on by default) holds the boot load.
+Code: `web/halo2/src/` (`Home.tsx`, `disc.ts`, `worker.ts`, `remember.ts`, `boot.ts`, `Loading.tsx`, `siteBlobs.ts`, `intro.ts`, `introState.ts`), `web/halo2/scripts/site-blobs.ts` and `crates/live/live-worker/src/siteblob.rs` (the heavy files), `crates/apps/h2-web/src/lib.rs` (the exports), `crates/apps/h2-web/src/report.rs` (the reports), `crates/apps/h2-web/src/boot.rs` (the boot load), `crates/apps/h2-web/src/movie.rs` (the intro movie). Tests: `web/halo2/test/`, `crates/apps/h2-web/src/report.rs` (`mod tests`), `crates/apps/h2-web/src/boot/tests.rs`, `crates/apps/h2-web/src/movie.rs` (`mod tests`; the retail intro's test reads `H2_ISO` or `disc/halo2.iso` and skips without one).
+Switch: `H2_PLAY_BASE`, the build's base path ("Base path"). The module's `boot` feature (on by default) holds the boot load, its `movie` feature (on by default) the intro movie.
 
 A static site at live.forbes.red/halo2/, beside the Live web app ("On
 live.forbes.red"). The visitor opens their own
@@ -87,6 +87,9 @@ sequenceDiagram
 | `h2w_boot_step()` | one unit of the boot load: `{stage, index, done, total, detail, finished}` (`boot::Progress`) |
 | `h2w_boot_summary()` | what the boot load read (`boot::Summary`) |
 | `h2w_boot_end()` | drops the boot load |
+| `h2w_movie_open(handle, path)` | opens a Bink movie: `path` empty for a loose file, else the file's path in the image. Answers `{width, height, fps_num, fps_den, frames, sample_rate, channels}` (`movie::Info`; 0 channels: no sound) |
+| `h2w_movie_next()` | decodes the next frame: `true`, its picture in `h2w_movie_pixels_ptr`/`_len` (RGBA8, rows top first, bytes) and its sound in `h2w_movie_audio_ptr`/`_len` (interleaved i16, samples); `false` once the movie has ended |
+| `h2w_movie_close()` | drops the movie and its buffers |
 | `h2w_alloc`, `h2w_free` | memory for a string argument |
 
 Imports, module `h2w`: `read_at(handle, offset, ptr, len) -> copied` and
@@ -129,6 +132,29 @@ step is short and `Loading.tsx` shows where it is.
   reports each `BootProgress`. `web/halo2/scripts/wasm.ts` builds the module
   without the `boot` feature when it does not build for wasm32; the worker
   then answers that this build has no boot load.
+
+## The intro movie
+
+Halo 2's own intro, `/bink/intro_60.bik` on the disc (`movie::INTRO`, the
+`d:\bink\intro_60.bik` the game's player asks for), plays on the room's TV
+while the game comes up ([web-intro.md](web-intro.md)).
+A game folder's `bink/intro_60.bik` plays the same way (`introIn` in
+`disc.ts`).
+
+- The decoder is `infinitier_bik_decoder` 0.1.0 (Bink v1 video and audio, a
+  pure-Rust port of FFmpeg's), licensed GPL-3.0-or-later, as is its
+  `infinitier_datasource`; the site's module is built with it on purpose.
+  `crates/platform/bink-hle` uses the same version.
+- It streams: `h2w_movie_open` reads the file's header and frame index, and
+  each `h2w_movie_next` reads one frame's packet through `read_at`
+  (`movie::Region` over the file's bytes in the image). The file is never
+  read whole.
+- `worker.ts` copies each frame's picture and sound out of the module's
+  memory once, into buffers of their own, and transfers them to the page
+  (`movie.next`); `intro.ts` keeps `INTRO.ahead` frames decoded or on their
+  way.
+- A module built without the `movie` feature answers that it has no movie
+  player; the page then runs as without an intro.
 
 ## Building and deploying
 
@@ -326,7 +352,8 @@ its own (`crates/apps/studio-web`). See [web-editor.md](../editor/web-editor.md)
 
 ## Not verified
 
-- The wasm module has not been built here: `cargo build -p h2-web --target wasm32-unknown-unknown`, with the `boot` feature and without.
+- The wasm module has not been built here: `cargo build -p h2-web --target wasm32-unknown-unknown`, with the `boot` feature and without. What the `movie` feature adds to its size is unmeasured.
+- The intro movie has decoded only on the host (`movie.rs`, its first 30 frames of the retail disc's intro); in a browser its decode rate, whether its first frame beats `INTRO.firstFrame`, and the sound's sync are unchecked.
 - No retail disc has been opened in a browser, and the boot load has run only over built maps (`boot/tests.rs`): its counts on a retail main menu, and how long each step takes, are unmeasured.
 - live.forbes.red/halo2/ has not been deployed: the `_headers` rules (that `/halo2/*` matches `/halo2/` itself, that the headers reach the workers' scripts), the content types of `.wasm` and `.glb`, `crossOriginIsolated` in the page, and which modules fit under 25 MiB are unchecked.
 - Firefox and Safari: `webkitdirectory` folder picking and `FileReaderSync` are expected to work; untested.

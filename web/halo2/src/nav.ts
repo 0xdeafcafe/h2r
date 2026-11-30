@@ -52,12 +52,14 @@ export function listNav(opts: {
   const frame = (t: number) => {
     raf = requestAnimationFrame(frame);
     const pad = navigator.getGamepads?.().find((p) => p);
-    if (!pad || opts.paused?.()) return;
+    if (!pad) return;
+    const a = !!pad.buttons[0]?.pressed || (!!opts.startSelects?.() && !!pad.buttons[9]?.pressed);
+    const b = !!pad.buttons[1]?.pressed;
+    // A press made while paused (skipping the intro) is not one when the pause ends.
+    if (opts.paused?.()) { held = { up: 0, down: 0, a, b }; return; }
     const y = pad.axes[1] ?? 0;
     const down = !!pad.buttons[13]?.pressed || y > 0.6;
     const up = !!pad.buttons[12]?.pressed || y < -0.6;
-    const a = !!pad.buttons[0]?.pressed || (!!opts.startSelects?.() && !!pad.buttons[9]?.pressed);
-    const b = !!pad.buttons[1]?.pressed;
     const repeat = (dir: "up" | "down", on: boolean, by: 1 | -1) => {
       if (!on) { held[dir] = 0; return; }
       if (held[dir] === 0 || t - held[dir] > 180) { move(by); held[dir] = held[dir] === 0 ? t + 220 : t; }

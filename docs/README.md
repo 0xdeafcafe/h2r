@@ -81,6 +81,7 @@ follow [meta/docs-style.md](meta/docs-style.md).
 - [agent-api-world.md](runtime/agent-api-world.md): the agent API, the world, Havok and Superbounce views
 - [agent-api-render.md](runtime/agent-api-render.md): the agent API, profiling and `render.*`
 - [web-play.md](runtime/web-play.md): h2r in the browser at live.forbes.red/halo2/ (`web/halo2/`, `crates/apps/h2-web`): reading a disc in a worker, the build check and the Live deploy, the base path, the cross-origin isolation headers, and the plan for playing in the browser
+- [web-intro.md](runtime/web-intro.md): Halo 2's intro movie on the room's TV while the game comes up (`web/halo2/src/intro.ts`, `introState.ts`): the race for its first frame, skipping at 100%, and the page's prompts by the input used last
 - [web-room.md](runtime/web-room.md): the site's Xbox room (`web/halo2/src/room.ts`): the phases, the baked room and its console, the dashboard picture on the CRT, depth of field and quality tiers, the synthesised sound, the fallback stills, and rebuilding it in Blender
 - [web-scene.md](runtime/web-scene.md): the main menu's scene in the browser after Play (`crates/apps/play-web`): the BSP, lightmap pages and base maps from the visitor's disc on WebGPU in a worker
 - [web-runtime.md](runtime/web-runtime.md): the runtime in the browser: guest RAM in linear memory, the kernel stepped a frame at a time, the disc and saves through the page, the lifted module's side of the wasm contract, the browser's lifter and game worker, and the renderer's seam

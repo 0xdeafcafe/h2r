@@ -1,7 +1,7 @@
 # The site's Xbox room
 
 Status: Partly built. The room, its TV, the dashboard picture, the sound, the imported console and the fallback stills are built.
-Code: `web/halo2/src/room.ts` (`startRoom`), `roomState.ts`, `roomHover.ts`, `bios.ts`, `dashboard.ts`, `crt.ts`, `roomPost.ts`, `roomGrade.ts`, `crtAudio.ts`, `roomLayout.json`, `roomCredits.json`; `web/halo2/scripts/room.py`, `room_kit.py`, `room_art.py`, `room_cover.py`, `room_look.py`, `room-pack.mjs`, `room-build.mjs`, `xbox_placeholder.py`, `xbox_import.py`, `room-shots.mjs`. Tests: `web/halo2/test/roomState.test.ts`, `roomGrade.test.ts`.
+Code: `web/halo2/src/room.ts` (`startRoom`), `roomState.ts`, `roomHover.ts`, `bios.ts`, `dashboard.ts`, `crt.ts`, `roomPost.ts`, `roomGrade.ts`, `crtAudio.ts`, `intro.ts`, `introState.ts`, `roomLayout.json`, `roomCredits.json`; `web/halo2/scripts/room.py`, `room_kit.py`, `room_art.py`, `room_cover.py`, `room_look.py`, `room-pack.mjs`, `room-build.mjs`, `xbox_placeholder.py`, `xbox_import.py`, `room-shots.mjs`. Tests: `web/halo2/test/roomState.test.ts`, `roomGrade.test.ts`, `introState.test.ts`, `pageInput.test.ts` (the prompts).
 Switch: none. The address takes `?tier=high|medium|low`; a dev server also takes `?room=<phase>`.
 
 | Piece | File | What it is |
@@ -30,7 +30,7 @@ without the room.
 
 | Phase | The page | Disc | Eject light | Camera | The picture |
 |---|---|---|---|---|---|
-| `title` | the room left alone `IDLE_SECONDS` (30 s); the line says "Press start" | none | amber | `title`: the whole corner | Home, dimmed |
+| `title` | the room left alone `IDLE_SECONDS` (30 s); the line asks for start in the words of the input used last ([web-intro.md](web-intro.md), "Prompts") | none | amber | `title`: the whole corner | Home, dimmed |
 | `nodisc` | the room in use, no disc | none | amber | `menu`: TV and console | Home: the orb and the site's menu ring |
 | `reading` | reading a disc | on the tray | green and amber in turn | `tv`: the TV's glass | The setup: the cover's orb over a plate, reading disc, with how far it has got |
 | `disc` | a disc is open | on the tray | green | `tv` | The setup, the step under way |
@@ -106,7 +106,7 @@ moves the camera between views on a critically damped spring
 (`ATTENTION.travelTime`), sways it by `BOB`, and leans the aim toward what
 the pointer is over, pulling focus to it.
 
-Going into the TV: the game's picture fades in on the glass (`Home.tsx`,
+Going into the TV, after Halo 2's intro has played on it ([web-intro.md](web-intro.md)): the game's picture fades in on the glass (`Home.tsx`,
 `arrive`), then the camera glides into the glass (`Room.into`, `INTO.glide`)
 until the glass covers the window, the picture growing with it, and then the
 picture is the window's. Back brings the camera out (`into(null)`). In a

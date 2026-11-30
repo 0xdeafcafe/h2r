@@ -21,11 +21,17 @@
 //! The boot load (`boot`, feature `boot`, on by default) runs the game's
 //! asset loads for the main menu over the page's files, one step per
 //! `h2w_boot_step`.
+//!
+//! The intro movie ([`movie`], feature `movie`, on by default) decodes the
+//! disc's own Bink file one frame per `h2w_movie_next`, for the page to play
+//! on the room's TV while the game comes up.
 
 pub mod api;
 #[cfg(feature = "boot")]
 pub mod boot;
 pub mod doc;
+#[cfg(feature = "movie")]
+pub mod movie;
 #[cfg(feature = "module")]
 pub mod music;
 pub mod report;
@@ -422,6 +428,84 @@ mod boot_exports {
     #[unsafe(no_mangle)]
     pub extern "C" fn h2w_boot_end() -> u32 {
         BOOT.with_borrow_mut(|b| *b = None);
+        answer::<()>(Ok(()))
+    }
+}
+
+/// The intro movie's exports (docs/runtime/web-play.md, "The intro movie"):
+/// open a Bink file the page holds, then one decoded frame per call, its
+/// picture and sound left in buffers the page copies out of.
+#[cfg(all(target_arch = "wasm32", feature = "module", feature = "movie"))]
+mod movie_exports {
+    use super::*;
+    use std::cell::RefCell;
+
+    thread_local! {
+        static MOVIE: RefCell<Option<movie::Movie<movie::Region<PageFile>>>> = const { RefCell::new(None) };
+    }
+
+    /// Open a movie: the loose file `handle` when `path_len` is 0, otherwise
+    /// the file at `path` inside the disc image `handle`. Answers
+    /// `movie::Info`. Drops the movie open before.
+    ///
+    /// # Safety
+    /// `path_ptr..+path_len` is from `h2w_alloc` (or `path_len` is 0).
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn h2w_movie_open(handle: u32, path_ptr: *const u8, path_len: u32) -> u32 {
+        MOVIE.with_borrow_mut(|m| *m = None);
+        let f = PageFile::new(handle);
+        let opened = if path_len == 0 {
+            movie::Movie::open(movie::Region::new(f, 0, f.len), "movie")
+        } else {
+            // SAFETY: the caller's contract.
+            let path = unsafe { arg(path_ptr, path_len) };
+            movie::open_in_iso(f, &path)
+        };
+        answer(opened.map(|m| {
+            let info = m.info().clone();
+            MOVIE.with_borrow_mut(|o| *o = Some(m));
+            info
+        }))
+    }
+
+    /// Decode the open movie's next frame: answers true with its picture
+    /// (`h2w_movie_pixels_*`, RGBA8) and sound (`h2w_movie_audio_*`,
+    /// interleaved i16 samples) in the buffers, false once it has ended.
+    #[unsafe(no_mangle)]
+    pub extern "C" fn h2w_movie_next() -> u32 {
+        answer(MOVIE.with_borrow_mut(|m| m.as_mut().ok_or_else(|| "no movie is open".to_owned())?.next()))
+    }
+
+    fn with<T>(f: impl FnOnce(&movie::Movie<movie::Region<PageFile>>) -> T, none: T) -> T {
+        MOVIE.with_borrow(|m| m.as_ref().map_or(none, f))
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn h2w_movie_pixels_ptr() -> *const u8 {
+        with(|m| m.pixels().as_ptr(), std::ptr::null())
+    }
+
+    /// Bytes.
+    #[unsafe(no_mangle)]
+    pub extern "C" fn h2w_movie_pixels_len() -> u32 {
+        with(|m| m.pixels().len() as u32, 0)
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn h2w_movie_audio_ptr() -> *const i16 {
+        with(|m| m.audio().as_ptr(), std::ptr::null())
+    }
+
+    /// Samples (all channels'), not bytes.
+    #[unsafe(no_mangle)]
+    pub extern "C" fn h2w_movie_audio_len() -> u32 {
+        with(|m| m.audio().len() as u32, 0)
+    }
+
+    /// Drop the open movie and its buffers.
+    #[unsafe(no_mangle)]
+    pub extern "C" fn h2w_movie_close() -> u32 {
+        MOVIE.with_borrow_mut(|m| *m = None);
         answer::<()>(Ok(()))
     }
 }

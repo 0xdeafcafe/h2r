@@ -22,6 +22,9 @@ import { MenuScene } from "./MenuScene";
 import { Report } from "./DiscReport";
 import { BIOS_SECONDS } from "./bios";
 import { canRemember, forget, last, discardLegacyScore, pickFolder, pickIso, reopen, type Remembered } from "./remember";
+import { INTRO, NO_INTRO, canSkip, introDone, introHolds, introStart, introStep, introStopped, tvShows, type IntroEvent } from "./introState";
+import { playIntro, type IntroPlayer } from "./intro";
+import { deviceOf, firstDevice, prompt, type Device } from "./pageInput";
 
 /** One action in the page's list; `hint` describes it to a screen reader. */
 type Item = { label: string; hint: string; disabled?: boolean; go: () => void };
@@ -73,6 +76,11 @@ export function Home() {
   const [glass, setGlass] = createSignal<ScreenRect | null>(null);
   /** The keys, not the pointer, moved last: the chosen action's words show. */
   const [keyed, setKeyed] = createSignal(false);
+  /** The input used last, for the prompts' words (pageInput.ts). */
+  const [device, setDevice] = createSignal<Device>(firstDevice((q) => matchMedia(q).matches));
+  /** The intro movie on the TV while the game comes up (introState.ts). */
+  const [intro, setIntro] = createSignal(NO_INTRO);
+  let player: IntroPlayer | null = null;
   const timers: ReturnType<typeof setTimeout>[] = [];
   const later = (seconds: number, f: () => void) => { timers.push(setTimeout(f, seconds * 1000)); };
 
@@ -107,28 +115,58 @@ export function Home() {
     // Left alone a while, the room sits back and asks for start; anything wakes it.
     let lastTouch = performance.now();
     const touch = () => { lastTouch = performance.now(); if (idle()) setIdle(false); };
-    const keyTouch = (e: KeyboardEvent) => { touch(); if (e.key.startsWith("Arrow") || e.key === "Tab") setKeyed(true); };
-    const pointerTouch = () => { touch(); setKeyed(false); };
+    const keyTouch = (e: KeyboardEvent) => { touch(); setDevice("keys"); if (e.key.startsWith("Arrow") || e.key === "Tab") setKeyed(true); };
+    const pointerTouch = (e: PointerEvent) => { touch(); setKeyed(false); setDevice(deviceOf(e)); };
     addEventListener("keyup", keyTouch);
     addEventListener("pointermove", pointerTouch);
     addEventListener("pointerdown", pointerTouch);
     const watch = setInterval(() => {
       const pads = typeof navigator.getGamepads === "function" ? navigator.getGamepads() : [];
-      if (pads.some((p) => p?.buttons.some((b) => b.pressed))) touch();
+      if (pads.some((p) => p?.buttons.some((b) => b.pressed))) { touch(); setDevice("pad"); }
       if (!idle() && inRoom(phase()) && performance.now() - lastTouch > IDLE_SECONDS * 1000) setIdle(true);
     }, 500);
+    // While the intro holds the TV the menu's keys are paused: Enter and
+    // Space skip it (once they may), Escape goes back; a click or tap off
+    // the page's buttons skips; on a pad, A or Start skips and B goes back.
+    const introKey = (e: KeyboardEvent) => {
+      if (!introHolds(intro()) || e.target instanceof HTMLInputElement) return;
+      if (e.key === "Enter" || e.key === " ") skip();
+      else if (e.key === "Escape" || e.key === "Backspace") back();
+      else return;
+      e.preventDefault();
+    };
+    const introPoint = (e: PointerEvent) => {
+      if (introHolds(intro()) && !(e.target instanceof Element && e.target.closest("button, a"))) skip();
+    };
+    let padHeld = { go: true, back: true }, padRaf = 0;
+    const introPad = () => {
+      padRaf = requestAnimationFrame(introPad);
+      if (!introHolds(intro())) { padHeld = { go: true, back: true }; return; }
+      const pad = typeof navigator.getGamepads === "function" ? navigator.getGamepads().find((p) => p) : null;
+      const go = !!pad && (!!pad.buttons[0]?.pressed || !!pad.buttons[9]?.pressed);
+      const away = !!pad?.buttons[1]?.pressed;
+      if (go && !padHeld.go) { setDevice("pad"); skip(); }
+      if (away && !padHeld.back) back();
+      padHeld = { go, back: away };
+    };
+    padRaf = requestAnimationFrame(introPad);
+    addEventListener("keydown", introKey);
+    main.addEventListener("pointerdown", introPoint);
     // Back from the editor, the page comes back as it was left: at the PC. Sit back in the room.
     const shownAgain = (e: PageTransitionEvent) => { if (e.persisted && editor()) later(1, back); };
     addEventListener("pageshow", shownAgain);
     onCleanup(() => {
       removeEventListener("pageshow", shownAgain);
+      removeEventListener("keydown", introKey);
+      main.removeEventListener("pointerdown", introPoint);
+      cancelAnimationFrame(padRaf);
       removeEventListener("keyup", keyTouch);
       removeEventListener("pointermove", pointerTouch);
       removeEventListener("pointerdown", pointerTouch);
       clearInterval(watch);
     });
   });
-  onCleanup(() => { gone = true; timers.forEach(clearTimeout); room()?.stop(); });
+  onCleanup(() => { gone = true; timers.forEach(clearTimeout); player?.stop(); room()?.stop(); });
   createEffect(() => room()?.cover(report() || scene() || shown() === "full"));
   createEffect(() => room()?.sound.hush(shown() !== "off"));
   createEffect(() => room()?.lamp(lampOn()));
@@ -178,8 +216,35 @@ export function Home() {
   /** The disc is in and can boot: the game comes up on the TV. */
   function play() {
     setStage(null);
-    if (menuSceneRequested(location.search)) setLoading(true);
-    else setLifted(true);
+    if (menuSceneRequested(location.search)) { setLoading(true); return; }
+    setLifted(true);
+    startIntro();
+  }
+
+  /** The intro races INTRO.firstFrame from here: its first frame in time
+   * and it plays on the TV; otherwise the setup screen shows as without it.
+   * No movie without the live room, with reduced motion, or without an intro. */
+  function startIntro() {
+    const r = room(), source = opened()?.intro;
+    if (!r || !live() || !source || matchMedia("(prefers-reduced-motion: reduce)").matches) { setIntro(introStart(false)); return; }
+    setIntro(introStart(true));
+    player = playIntro(r, source, { first: () => send("frame"), ended: () => send("ended"), failed: () => send("failed") });
+    later(INTRO.firstFrame, () => send("late"));
+  }
+
+  /** One event for the intro's rules: the player stops when they end the
+   * movie, and the game's picture arrives when they let it. */
+  function send(e: IntroEvent) {
+    const was = intro(), now = introStep(was, e);
+    if (now === was) return;
+    setIntro(now);
+    if (introStopped(now) && player) { player.stop(); player = null; }
+    if (introDone(now) && !introDone(was)) arrive("tv");
+  }
+
+  /** Enter, Space, a click or a tap, or A or Start on a pad: skip the movie, once loading is at 100%. */
+  function skip() {
+    if (canSkip(intro())) send("skip");
   }
 
   /** Lay the page's picture on a screen's glass, fade it in, then grow it to fill the window. */
@@ -211,7 +276,7 @@ export function Home() {
 
   function onStage(next: GameStage) {
     setStage(next);
-    if (next === "picture") arrive("tv");
+    if (next === "picture") send("ready");
   }
 
   /** The PC: the camera glides to its monitor, the BIOS runs, then the page
@@ -231,6 +296,9 @@ export function Home() {
   /** Back to the room as it was before: the disc out, the game or the editor gone. */
   function back() {
     readId++;
+    player?.stop();
+    player = null;
+    setIntro(NO_INTRO);
     timers.forEach(clearTimeout);
     timers.length = 0;
     setShown("off");
@@ -276,7 +344,7 @@ export function Home() {
     pick: (i) => items()[i]?.go(),
     back: () => { if (!inRoom(phase())) back(); },
     // Waking from idle takes the first key; the game and the editor take theirs once they fill the window.
-    paused: () => idle() || report() || shown() === "full" || (loading() && !!opened()) || scene(),
+    paused: () => idle() || report() || shown() === "full" || (loading() && !!opened()) || scene() || introHolds(intro()),
   });
 
   const phase = (): Phase => phaseOf({ idle: idle(), busy: busy() !== null, opened: !!opened(), booting: loading() || scene() || lifted() || DEMO === "boot", editor: editor() });
@@ -326,6 +394,11 @@ export function Home() {
     return Math.round((p.done / p.total) * 100);
   };
 
+  /** How far the game has come up while the intro plays: the setup screen's step under way, and its share of the steps. */
+  const loadAt = () => STEP_OF[stage() ?? "fetch"];
+  const loadPct = () => Math.round((loadAt() / STEPS.length) * 100);
+  const loadStep = () => STEPS[loadAt()] ?? "READY";
+
   const warnings = () => {
     const disc = opened();
     return disc ? check(disc.report).filter(result => !result.ok) : [];
@@ -333,7 +406,7 @@ export function Home() {
 
   /** The one line under the room: press start when it sits idle, the chosen action while the keys move. */
   const line = () => {
-    if (idle()) return "Press start";
+    if (idle()) return prompt(device(), "start");
     if (!keyed() || !inRoom(phase())) return "";
     return items()[nav.sel()]?.label ?? "";
   };
@@ -366,7 +439,7 @@ export function Home() {
       <canvas ref={canvas} class="land-room" classList={{ ready: live() }} aria-hidden="true" />
       <Show when={drag()}><p class="land-drop-message">Drop your Halo 2 ISO</p></Show>
       <div class="land-shade" aria-hidden="true" />
-      <Show when={!report() && shown() !== "full" && !(loading() && opened()) && DEMO !== "boot"}>
+      <Show when={!report() && shown() !== "full" && !(loading() && opened()) && DEMO !== "boot" && !introHolds(intro())}>
         <nav class="land-menu" aria-label="Main menu">
           <h1 class="land-sr-only">H2R</h1>
           <Show when={busy()}>
@@ -398,6 +471,14 @@ export function Home() {
           <p id="land-hint" class="land-hint" aria-live="polite">{line()}</p>
           <Show when={err()}><p class="land-err" role="alert">{err()}</p></Show>
         </nav>
+      </Show>
+      <Show when={tvShows(intro()) === "movie"}>
+        <div class="land-intro" role="status" aria-live="polite">
+          <div class="land-intro-bar" role="progressbar" aria-label={loadStep()} aria-valuemin={0} aria-valuemax={100} aria-valuenow={loadPct()}>
+            <i style={{ width: `${loadPct()}%` }} />
+          </div>
+          <p class="land-intro-step" classList={{ "land-intro-skip": canSkip(intro()) }}>{canSkip(intro()) ? prompt(device(), "skip") : `${loadStep()} · ${loadPct()}%`}</p>
+        </div>
       </Show>
       <Show when={!inRoom(phase()) && shown() !== "full" && !report()}>
         <button type="button" class="land-back" onClick={back}>Back</button>

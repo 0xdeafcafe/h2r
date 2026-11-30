@@ -1,8 +1,8 @@
 // The page's side of the worker: open what the user picked, get a report.
 
-import type { Reply, Request } from "./protocol";
+import type { MovieFrame, MovieInfo, Reply, Request } from "./protocol";
 import type { DiscReport, MapReport, Problem, TagRow, XbeReport } from "./report";
-import { pathOf, pick } from "./files";
+import { pathOf, pick, type Named } from "./files";
 import { siteUrl } from "./siteBlobs";
 
 /** The Rust module's URL: a blob on live.forbes.red (siteBlobs.ts). */
@@ -42,6 +42,24 @@ export function decodeMenuAudio(source: Blob): Promise<Blob> {
   return ask({ op: "decodeMenuAudio", source });
 }
 
+/** Where a movie is: a file inside the disc image the worker holds, or a game folder's own file. */
+export type MovieSource = { handle: number; inside: string } | { file: File };
+
+/** Where Halo 2 keeps its intro, `d:\bink\intro_60.bik` (crates/apps/h2-web/src/movie.rs, `INTRO`). */
+export const INTRO_PATH = "/bink/intro_60.bik";
+
+/** Open a movie in the worker; one is open at a time (intro.ts). */
+export const movieOpen = (src: MovieSource) => ask<MovieInfo>({ op: "movie.open", ...src });
+/** The open movie's next frame, its buffers transferred, or null at its end. */
+export const movieNext = () => ask<MovieFrame | null>({ op: "movie.next" });
+export const movieClose = () => ask<null>({ op: "movie.close" });
+
+/** A game folder's intro: the file at INTRO_PATH under the folder, in any case. */
+export function introIn<F extends Named>(files: readonly F[]): F | null {
+  const want = INTRO_PATH.toLowerCase();
+  return files.find((f) => `/${pathOf(f).toLowerCase()}`.endsWith(want)) ?? null;
+}
+
 /** Where the worker holds a map: a loose map's handle, or a disc image's and the map's path in it. */
 export interface Where {
   handle: number;
@@ -60,6 +78,10 @@ export interface Opened {
   /** The File the worker holds under `handle` (a `where` handle), for the
    * scene worker (sceneFiles.ts), which reads the same files itself. */
   file(handle: number): File | undefined;
+  /** The disc's intro movie (INTRO_PATH): inside the image, or a game
+   * folder's file; null when a folder has none. Whether an image has one
+   * shows when it is opened. */
+  intro: MovieSource | null;
 }
 
 type Held<R> = { handle: number; report: R };
@@ -100,6 +122,7 @@ export async function open(files: readonly File[], progress: (p: Progress) => vo
       menuAudioSource: (part, permutation = 0) => ask({ op: "menuAudioSource", handle, iso: true, part, permutation }),
       fontFiles: [],
       file: (h) => (h === handle ? p.image : undefined),
+      intro: { handle, inside: INTRO_PATH },
     };
   }
   const problems: Problem[] = [];
@@ -146,5 +169,6 @@ export async function open(files: readonly File[], progress: (p: Progress) => vo
     },
     fontFiles: p.fonts,
     file: (h) => held.get(h),
+    intro: ((f) => (f ? { file: f } : null))(introIn(files)),
   };
 }

@@ -46,6 +46,18 @@ export interface Room {
   /** Glide the camera into a screen until its glass covers the window, or
    * (null) back out to the close-up: the page's picture grows with the glass. */
   into(which: "tv" | "pc" | null): void;
+  /** A film on the tube in the dashboard's place (the intro movie,
+   * intro.ts): dark until its first frame, then each frame the page hands
+   * it, until `end` gives the dashboard the tube back. One at a time; a new
+   * one ends the last. */
+  film(): Film;
+}
+
+/** A picture the page feeds the tube frame by frame (Room `film`). */
+export interface Film {
+  /** Show an RGBA8 picture, rows top first. */
+  frame(rgba: Uint8Array, width: number, height: number): void;
+  end(): void;
 }
 
 /** A rectangle of the window, in CSS pixels. */
@@ -63,6 +75,14 @@ export interface RoomEvents {
 type Triple = [number, number, number];
 interface Pose { fov: number; pos: Triple; at: Triple }
 const vec = (t: number[]) => new THREE.Vector3(t[0], t[1], t[2]);
+
+/** A film frame's light on the room: the mean of a sparse grid of its pixels, into `glow`. */
+function filmGlow(glow: THREE.Color, rgba: Uint8Array) {
+  const pixels = rgba.length >> 2, every = Math.max(1, Math.floor(pixels / 256));
+  let r = 0, g = 0, b = 0, n = 0;
+  for (let p = 0; p < pixels; p += every, n++) { r += rgba[p * 4]!; g += rgba[p * 4 + 1]!; b += rgba[p * 4 + 2]!; }
+  if (n) glow.setRGB(r / n / 255, g / n / 255, b / n / 255, THREE.SRGBColorSpace);
+}
 
 /** The room at the console's place, turned as it is. */
 function consolePlace(): THREE.Matrix4 {
@@ -245,6 +265,8 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
   // (ANIM in roomState.ts holds its light and its patience). The console has
   // booted — and its recorded sound starts — when it ends.
   const anim = { video: undefined as HTMLVideoElement | undefined, texture: undefined as THREE.VideoTexture | undefined, started: false, done: false, cut: 0 };
+  /** The film on the tube (Room's `film`): its texture and its light on the room. */
+  let film: { texture: THREE.DataTexture; glow: THREE.Color } | null = null;
   /** The screen the camera has gone into (Room's `into`), if any. */
   let into: "tv" | "pc" | null = null;
   const animLight = new THREE.Color(...ANIM.light);
@@ -417,12 +439,21 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
     anim.done = true;
     clearTimeout(animTimer);
     anim.video?.pause(); // its sound stops with its picture
-    if (anim.started && tube) tube.material.uniforms.picture!.value = dashboard.texture;
+    if (anim.started && tube) tube.material.uniforms.picture!.value = film?.texture ?? dashboard.texture;
     anim.texture?.dispose();
     anim.video?.remove();
     anim.video = undefined;
     anim.texture = undefined;
     sound.xbox(true);
+    wake();
+  }
+
+  /** The film is over: the dashboard has the tube back. */
+  function endFilm() {
+    if (!film) return;
+    film.texture.dispose();
+    film = null;
+    if (tube) tube.material.uniforms.picture!.value = dashboard.texture;
     wake();
   }
 
@@ -469,6 +500,8 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
       video.src = url;
       const go = () => {
         if (stopped || anim.done || anim.started || !tube) return;
+        // A film has the tube: the console's animation is over before it played.
+        if (film) { animOver(); return; }
         anim.started = true;
         anim.video = video;
         anim.texture = new THREE.VideoTexture(video);
@@ -809,7 +842,7 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
 
     // The picture, and its light on the room: the boot animation's while it plays.
     const every = TIERS[tier].screenEvery;
-    if (anim.done && frames % every === 0) dashboard.update(seconds, dt * every);
+    if (anim.done && !film && frames % every === 0) dashboard.update(seconds, dt * every);
     tube?.update(seconds, dt);
     cutting(dt);
     if (pcScreen) bios.update(dt);
@@ -818,8 +851,8 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
     wasOn = on > 0;
     sound.tv(on);
     const lit = on * on * layout.screen.gain;
-    tvLight.value.copy(anim.started && !anim.done ? animLight : dashboard.glow).multiplyScalar((lit * layout.lightmap.tvBoost) / layout.lightmap.tvScale);
-    tubeLamp.color.copy(dashboard.glow);
+    tvLight.value.copy(film ? film.glow : anim.started && !anim.done ? animLight : dashboard.glow).multiplyScalar((lit * layout.lightmap.tvBoost) / layout.lightmap.tvScale);
+    tubeLamp.color.copy(film ? film.glow : dashboard.glow);
     tubeLamp.intensity = lit * 0.6;
     led?.color.setRGB(on > 0.5 ? 0.02 : 0.5, on > 0.5 ? 0.6 : 0, 0);
 
@@ -889,6 +922,39 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
       into = which;
       wake();
     },
+    film() {
+      endFilm();
+      // Dark until the first frame: the setup screen does not show first.
+      const dark = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1);
+      dark.needsUpdate = true;
+      const mine = { texture: dark, glow: new THREE.Color(0, 0, 0) };
+      film = mine;
+      if (!anim.done) animOver();
+      if (tube) tube.material.uniforms.picture!.value = mine.texture;
+      wake();
+      return {
+        frame(rgba, width, height) {
+          if (film !== mine) return;
+          const img = mine.texture.image as { data: Uint8Array; width: number; height: number };
+          if (img.width !== width || img.height !== height) {
+            mine.texture.dispose();
+            mine.texture = new THREE.DataTexture(rgba, width, height);
+            mine.texture.colorSpace = THREE.SRGBColorSpace;
+            mine.texture.flipY = true;
+            mine.texture.minFilter = mine.texture.magFilter = THREE.LinearFilter;
+            if (tube) tube.material.uniforms.picture!.value = mine.texture;
+          } else {
+            img.data = rgba;
+          }
+          mine.texture.needsUpdate = true;
+          filmGlow(mine.glow, rgba);
+          wake();
+        },
+        end() {
+          if (film === mine) endFilm();
+        },
+      };
+    },
     pc(on) {
       if (on) bios.start(); else bios.stop();
       sound.pcPower(on);
@@ -915,6 +981,8 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
       stopped = true;
       cancelAnimationFrame(raf);
       clearTimeout(animTimer);
+      film?.texture.dispose();
+      film = null;
       anim.texture?.dispose();
       anim.video?.remove();
       surface.removeEventListener("pointermove", onMove);
