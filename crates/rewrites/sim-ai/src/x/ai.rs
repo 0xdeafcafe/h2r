@@ -1267,9 +1267,11 @@ pub async fn f26aa40(cx: &mut AiCx<'_>, actor: Handle, reference: u32) {
     crate::clumps::membership::f26aa40(cx, actor.raw(), reference).await;
 }
 
-/// `26a860` (`eax` a prop's record): a copy of the prop for another clump; its handle, none when the array is full (`eax`).
-pub async fn f26a860(cx: &mut AiCx<'_>, prop: u32) -> u32 {
-    call(cx, 0x26a860, &[(Reg::Eax, prop)], &[]).await.eax
+/// `26a860` (`eax` a prop's record, `ebx` a clump): a copy of the prop for the clump; its handle, none when the array
+/// is full (`eax`).
+pub async fn f26a860(cx: &mut AiCx<'_>, prop: u32, clump: u32) -> u32 {
+    let src = crate::l2::prop(&cx.ai, prop).bytes.to_vec();
+    crate::clumps::membership::f26a860(cx, &src, clump).await
 }
 
 /// `26a960` (`eax` a clump's record, stack 0 a prop): puts the prop in the clump's list.
@@ -1299,23 +1301,13 @@ pub type Candidate = [u32; 4];
 /// `269e60` (stack 0 an object, stack 1 a clump's record, stack 2 a prop, stack 3 a pointer to the candidate
 /// written, stack 4 zero): the prop's candidate for the clump and its score (`ax`).
 pub async fn f269e60(cx: &mut AiCx<'_>, object: u32, clump: u32, prop: u32, entry: &mut Candidate) -> i16 {
-    let mut mem = [Some(Mem::new(Slot::Stack(3), &*entry)), None];
-    let ret = call_mem(cx, 0x269e60, &[], &[object, clump, prop, 0, 0], &mut mem).await;
-    entry.copy_from_slice(&mem[0].as_ref().expect("the block comes back").words[..4]);
-    ret.eax as i16
+    crate::clumps::membership::f269e60(cx, object, clump, prop, Some(entry), 0).await
 }
 
 /// `269de0` (stack 0 an object, stack 1 a clump's record, stack 2 a pointer to the candidates, stack 3 a pointer
 /// to the count): adds the object's candidate, if it has one, and counts it.
 pub async fn f269de0(cx: &mut AiCx<'_>, object: u32, clump: u32, entries: &mut [Candidate; CANDIDATES], count: &mut u32) {
-    let flat: Vec<u32> = entries.iter().flatten().copied().collect();
-    let mut mem = [Some(Mem::new(Slot::Stack(2), &flat)), Some(Mem::new(Slot::Stack(3), &[*count]))];
-    call_mem(cx, 0x269de0, &[], &[object, clump, 0, 0], &mut mem).await;
-    let words = &mem[0].as_ref().expect("the block comes back").words;
-    for (i, e) in entries.iter_mut().enumerate() {
-        e.copy_from_slice(&words[i * 4..i * 4 + 4]);
-    }
-    *count = mem[1].as_ref().expect("the block comes back").words[0];
+    crate::clumps::membership::f269de0(cx, object, clump, entries, count).await;
 }
 
 /// `25ccd0` (`edx` zero, stack 0 a pointer to the observation block written, stack 1 an object, stack 2 all

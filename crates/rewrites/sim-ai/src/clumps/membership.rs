@@ -3,7 +3,7 @@
 //!
 //! A pointer to a clump, a prop or a prop reference in retail is its handle here (the slot's low
 //! word indexes the array, as retail does with no salt compare). The block `269e60` writes for its
-//! caller, the count word and the array of `269de0` are the caller's guest memory.
+//! caller, the count word and the array of `269de0` are the caller's Rust blocks ([`Candidate`]).
 
 use sim_world::Handle;
 
@@ -12,7 +12,7 @@ use crate::entry::{Entry, Port};
 use crate::fp;
 use crate::l2::{self, NONE, rd16, rd32, wr8, wr16, wr32};
 use crate::records::{Prop, PropRef};
-use crate::x;
+use crate::x::{self, ai::{CANDIDATES, Candidate}};
 
 /// Guest address to Rust path, one row per ported function of this module.
 pub const PORTS: &[Port] = &[
@@ -91,21 +91,22 @@ fn chain_next(cx: &AiCx<'_>, object: u32) -> u32 {
     l2::body_u32(cx, object, block.wrapping_add(0xc))
 }
 
-/// `269de0` (stack 0 an object, stack 1 a clump, stack 2 the guest address of an array of sixteen-byte
-/// entries, stack 3 the guest address of the count word): the object, its children and their siblings,
-/// in depth-first order, are judged for the clump (`269e60`, no prop, the entry written at the count);
-/// one whose level reaches the clump's `+0x24` counts. It stops at a hundred.
-pub async fn f269de0(cx: &mut AiCx<'_>, object: u32, clump: u32, array: u32, count: u32) {
+/// `269de0` (stack 0 an object, stack 1 a clump, stack 2 an array of sixteen-byte entries, stack 3 the count word):
+/// the object, its children and their siblings, in depth-first order, are judged for the clump (`269e60`, no prop,
+/// the entry written at the count); one whose level reaches the clump's `+0x24` counts (the count's low word rises,
+/// its high word stays). It stops at a hundred.
+pub async fn f269de0(cx: &mut AiCx<'_>, object: u32, clump: u32, entries: &mut [Candidate; CANDIDATES], count: &mut u32) {
     let mut parents: Vec<u32> = Vec::new();
     let mut at = object;
     loop {
-        if at != NONE && (mem_u16(cx, count) as i16) < 100 {
-            let n = i32::from(mem_u16(cx, count) as i16);
-            let entry = array.wrapping_add((n << 4) as u32);
-            let level = f269e60(cx, at, clump, NONE, entry, 0).await;
+        if at != NONE && (*count as u16 as i16) < 100 {
+            let n = *count as u16 as i16;
+            let Some(entry) = usize::try_from(n).ok().and_then(|n| entries.get_mut(n)) else {
+                return crate::gap!((), "the candidate count word is negative", 0x269de0u32);
+            };
+            let level = f269e60(cx, at, clump, NONE, Some(entry), 0).await;
             if level >= l2::clump(&cx.ai, clump).o24() {
-                let n = mem_u16(cx, count).wrapping_add(1);
-                cx.mem_write(count, &n.to_le_bytes());
+                *count = *count & 0xffff_0000 | u32::from((*count as u16).wrapping_add(1));
             }
             let child = l2::body_u32(cx, at, 0x10);
             if child != NONE {
@@ -263,19 +264,20 @@ async fn judge(cx: &mut AiCx<'_>, object: u32, clump: u32, prop: u32, flag: u8, 
     Judged { kind, level, skip_block }
 }
 
-/// `269e60` (stack 0 an object, stack 1 a clump, stack 2 a prop or none, stack 3 the guest address of a
-/// sixteen-byte block or zero, stack 4 a flag byte; the answer in `ax`): the level at which the clump takes
-/// the object, and its kind. With a block, the object is marked visited in this generation (a visited one
-/// is a level of zero), and the block takes the kind (`+0`, a word), the object (`+4`), the level (`+8`, a
-/// word) and the prop (`+0xc`), but for an object of a type the clump has no rule for. A flag
-/// (or a prop whose `+0x10` is past now) skips the distance test and the level's fall with it.
-pub async fn f269e60(cx: &mut AiCx<'_>, object: u32, clump: u32, prop: u32, out: u32, flag: u32) -> i16 {
-    let j = judge(cx, object, clump, prop, flag as u8, out != 0).await;
-    if out != 0 && !j.skip_block {
-        cx.mem_write(out, &(j.kind as u16).to_le_bytes());
-        cx.set_mem_u32(out.wrapping_add(0xc), prop);
-        cx.set_mem_u32(out.wrapping_add(4), object);
-        cx.mem_write(out.wrapping_add(8), &(j.level as u16).to_le_bytes());
+/// `269e60` (stack 0 an object, stack 1 a clump, stack 2 a prop or none, stack 3 a sixteen-byte block or zero, stack 4
+/// a flag byte; the answer in `ax`): the level at which the clump takes the object, and its kind. With a block, the
+/// object is marked visited in this generation (a visited one is a level of zero), and the block takes the kind (`+0`,
+/// a word), the object (`+4`), the level (`+8`, a word) and the prop (`+0xc`), but for an object of a type the clump
+/// has no rule for. A flag (or a prop whose `+0x10` is past now) skips the distance test and the level's fall with it.
+pub async fn f269e60(cx: &mut AiCx<'_>, object: u32, clump: u32, prop: u32, out: Option<&mut Candidate>, flag: u32) -> i16 {
+    let j = judge(cx, object, clump, prop, flag as u8, out.is_some()).await;
+    if let Some(block) = out
+        && !j.skip_block
+    {
+        block[0] = block[0] & 0xffff_0000 | u32::from(j.kind as u16);
+        block[3] = prop;
+        block[1] = object;
+        block[2] = block[2] & 0xffff_0000 | u32::from(j.level as u16);
     }
     j.level as i16
 }

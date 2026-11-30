@@ -702,7 +702,7 @@ pub async fn f269580(cx: &mut AiCx<'_>, dest: u32, src: u32) {
         if !mark(cx, object, stamp) {
             continue;
         }
-        let copy = x::ai::f26a860(cx, prop).await;
+        let copy = x::ai::f26a860(cx, prop, dest).await;
         if copy != NONE {
             x::ai::f26a960(cx, dest, copy).await;
         }
