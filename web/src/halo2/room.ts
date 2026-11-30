@@ -368,7 +368,7 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
       ${TUBE_RASTER}
       void main() {
         vec2 uv = bowed(vUv);
-        gl_FragColor = vec4(texture2D(picture, uv).rgb * bright, share * raster(uv));
+        gl_FragColor = vec4(texture2D(picture, uv).rgb * bright, share * raster(vUv));
       }`,
     transparent: true,
     depthTest: false,

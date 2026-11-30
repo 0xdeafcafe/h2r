@@ -374,19 +374,19 @@ crisp with the camera close in. Back, or returning to the page, runs
 
 ## The tube
 
-`createTube` builds the screen's material. `CRT` in `crt.ts` holds its
-numbers: the bow of the glass (`bow`: each axis pushed out by the other's
-square, so lines curve toward the edges, with the raster's rounded
-`corner`s), scan lines, the aperture grille (which fades as the screen gets
-small in the view), bleed from a blurred copy of the picture, the punch (a
-set in a dark room is contrasty: the lit parts burn brighter with a tight
-glow of only themselves, and the darks sink), the corners' vignette, the left, bottom
-and right edges burning brighter and greener (`edgeGlow`), flicker, the line that opens when the set is
-switched on (`warmUp`), and the glass's reflection of the room. The room
-eases the bow to flat over the last of the glide into the glass
-(`flatten` in `room.ts`), so the picture that fills the window, and hands
-over to the site's, has no curve; over the same stretch the main menu's
-lens morphs to the site's ("The aspect's morph").
+`createTube` builds the screen's material; `CRT` in `crt.ts` holds its
+numbers: the glass's `bow` (each axis pushed out by the other's square),
+scan lines, the grille (fading as the screen shrinks in view), bleed, the
+punch (lit parts burn brighter, darks sink), the vignette, the lit parts'
+left, bottom and right edges burning greener (`edgeGlow`), flicker, the
+switch-on (`warmUp`) and the room's reflection. The lit part (`raster`) is
+a rounded box on the glass inside a thin dark `border`, even all round, its
+sides a hair `fuller` mid-way, its edge a soft `rim`; the bowed picture
+just covers its corners (`cover`), so its own edge stays under the border
+(overscan). The switch-on opens that whole box, squeezed, from a line. The
+room eases the bow and the border to flat over the last of the glide in
+(`flatten` in `room.ts`; the flat pass and `bowedAt` share `bowed`), so the
+window's picture is whole, edge to edge ("The aspect's morph").
 `screen.gain` in the layout sets the picture's brightness against the baked
 room.
 
