@@ -78,11 +78,11 @@ pub trait EffectDefs {
     }
     /// The particle tag's rest query: whether a particle at rest expires.
     fn rest_query(&self, particle: &Particle) -> bool;
-    /// The effect's locations on the object whose model tag is
+    /// The effect's locations on the object whose definition tag is
     /// `object_tag`: each location's node word (the effect's marker name
-    /// found in the model's markers, `0x178360`) and its own place. `None`
-    /// when the loader cannot answer, which leaves a start with the one
-    /// location at its place.
+    /// found in the object's model, reached through the definition,
+    /// `0x178360`) and its own place. `None` when the loader cannot answer,
+    /// which leaves a start with the one location at its place.
     fn locations(&self, _effect: u32, _object_tag: u32) -> Option<Vec<StartLocation>> {
         None
     }
