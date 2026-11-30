@@ -2,7 +2,8 @@
 (docs/runtime/web-room.md, "The wall art").
 
 room.py calls `hang` for the two pieces and `targets` for the hulls the page
-raycasts and outlines. Both pictures are drawn here: the GitHub mark from its
+raycasts and outlines (`hull` joins the TV's and the PC's, which room.py
+builds beside their parts). Both pictures are drawn here: the GitHub mark from its
 outline in MARK, and the plaque's words set in Great Vibes
 (fonts/GreatVibes-Regular.ttf, SIL Open Font License 1.1) and rasterised, so
 no glyph outline ships in the room's mesh.
@@ -23,7 +24,7 @@ FONT = os.path.join(HERE, "fonts", "GreatVibes-Regular.ttf")
 PLAIN = os.path.join(HERE, "..", "..", "src", "shared", "fonts", "Michroma-Regular.ttf")
 
 # The plaque's two lines, exactly.
-PLAQUE = ("Live · Laugh · Lockout", "slide your own disc in, we'll do the rest")
+PLAQUE = ("Live · Laugh · Langswitch", "slide your own disc in, we'll do the rest")
 
 # The GitHub mark, 16 units square (GitHub's logo guidelines permit the mark
 # as a link to GitHub). M, C and c as in SVG; A is its one arc, flags apart.
@@ -232,24 +233,38 @@ def hang(layout):
     return out
 
 
-def targets(layout):
-    """Hulls of the things a pointer can land on that are baked into the
-    room: the TV, the lamp, the print and the plaque. Named hit_<target>,
-    never rendered; the page raycasts them and draws its hover glow on them."""
-    mat = bpy.data.materials.new("hit")
-    tv = layout["tv"]
-    g = k.group("hit_tv_at", tv["at"], tv["turn"])
-    hulls = [k.box("hit_tv", (0.71, 0.55, 0.40), (0, 0.277, 0.043), mat, bevel=0.02, parent=g)]
+def hit_material():
+    """The one material every click target carries; the page never draws it."""
+    return bpy.data.materials.get("hit") or bpy.data.materials.new("hit")
+
+
+def hull(name, pieces):
+    """One click target from solid pieces built where their thing's own parts
+    are (each parented as that part is): joined into one mesh named `name`,
+    placed in the room's frame, never rendered. The page lights its outline,
+    so the pieces follow the thing's silhouette rather than boxing it."""
+    bpy.context.view_layer.update()
+    o = k.join(pieces, name)
+    world = o.matrix_world.copy()
+    o.parent = None
+    o.matrix_world = world
+    o.hide_render = True
+    return o
+
+
+def targets(layout, built=()):
+    """The things a pointer can land on that are baked into the room, named
+    hit_<target> and never rendered; the page raycasts them and draws its
+    hover glow on them. room.py builds the TV's and the PC's beside the parts
+    they follow (`built`, made with `hull`); the lamp, the print and the
+    plaque are made here."""
+    mat = hit_material()
+    hulls = list(built)
     lx, _, lz = layout["lamp"]["at"]
     hulls.append(k.lathe("hit_lamp", [(0.0, 0.575), (0.086, 0.575), (0.086, 0.6), (0.045, 0.86), (0.19, 0.915), (0.13, 1.155), (0.0, 1.155)], (lx, 0, lz), mat, segs=24))
     for name in ("github", "plaque"):
         (x, y), (w, h) = layout["art"][name]["at"], layout["art"][name]["size"]
         hulls.append(k.box("hit_" + name, (w, h, 0.024), (x, y, 0.012), mat, bevel=0.003))
-    bpy.context.view_layer.update()
     for o in hulls:
-        world = o.matrix_world.copy()
-        o.parent = None
-        o.matrix_world = world
         o.hide_render = True
-    bpy.data.objects.remove(g)
     return hulls

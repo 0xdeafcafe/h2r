@@ -18,14 +18,34 @@ import { devicePixels, hasWebGpu } from "./sceneFiles";
 import { siteFile } from "./siteBlobs";
 import "./liftedGame.css";
 
-export function LiftedGame(props: { opened: Opened; onBack: () => void }) {
+/** How far the game has come up, for the room's setup screen (Home.tsx):
+ * fetching the runtime and the lifter, lifting default.xbe, booting the
+ * machine, and its first picture. */
+export type GameStage = "fetch" | "lift" | "boot" | "picture";
+
+/** The stage a worker's log line starts. */
+export function stageOf(line: string): GameStage | null {
+  if (line.startsWith("Loaded the runtime")) return "lift";
+  if (line.startsWith("Compiled the lifted module") || line.startsWith("Booted the machine")) return "boot";
+  return null;
+}
+
+export function LiftedGame(props: {
+  opened: Opened;
+  onBack: () => void;
+  /** Each stage as the game reaches it. */
+  onStage?: (stage: GameStage) => void;
+  /** The panel starts closed: the room shows how far the game has come. */
+  quiet?: boolean;
+}) {
   let canvas!: HTMLCanvasElement;
   const [lines, setLines] = createSignal<string[]>([]);
   const [now, setNow] = createSignal<string | null>(null);
   const [end, setEnd] = createSignal<string | null>(null);
   const [err, setErr] = createSignal<string | null>(null);
   const [drawing, setDrawing] = createSignal<string | null>(null);
-  const [logOpen, setLogOpen] = createSignal(true);
+  const [logOpen, setLogOpen] = createSignal(!props.quiet);
+  let pictured = false;
   let worker: Worker | null = null;
   let resize: ResizeObserver | null = null;
   let gone = false;
@@ -94,11 +114,19 @@ export function LiftedGame(props: { opened: Opened; onBack: () => void }) {
     worker = new Worker(new URL("./gameWorker.ts", import.meta.url), { type: "module" });
     worker.onmessage = (ev: MessageEvent<GameReply>) => {
       const r = ev.data;
-      if (r.kind === "log") add(r.text);
+      if (r.kind === "log") {
+        add(r.text);
+        const stage = stageOf(r.text);
+        if (stage) props.onStage?.(stage);
+      }
       else if (r.kind === "canvas") {
         add(r.text);
         setDrawing(r.drawing ? null : r.text);
-      } else if (r.kind === "step") setNow(`Step ${r.step}: ${describe(r.code, r.report)}`);
+      } else if (r.kind === "step") {
+        setNow(`Step ${r.step}: ${describe(r.code, r.report)}`);
+        // The first step that presents a frame: the game has a picture.
+        if (!pictured && (outcomeName(r.code) === "presented" || (parseStep(r.report)?.frames ?? 0) > 0)) { pictured = true; props.onStage?.("picture"); }
+      }
       else if (r.kind === "end") {
         setNow(null);
         setEnd(describe(r.code, r.report));
@@ -130,6 +158,7 @@ export function LiftedGame(props: { opened: Opened; onBack: () => void }) {
         ...pixels(),
       };
       worker?.postMessage(q, offscreen ? [offscreen] : []);
+      props.onStage?.("fetch");
       add("Starting the game worker");
       frame = requestAnimationFrame(post);
       if (offscreen) {
