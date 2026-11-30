@@ -6,15 +6,15 @@
 //! `dc5c0 (stack: object, out)`; `ret 8`. It gathers the unit's look and
 //! aim vectors and the body's flags, asks the physics prepare `1e5bb0` for
 //! the movement in `out`, then finishes by the body's movement state
-//! (`+3dc`, a jump table over 1 to 5):
+//! (`+3dc`, a jump table over 1 to 6):
 //!
 //! | State | Does |
 //! |---|---|
 //! | 1 | `1e6120` with the tick over the definition's `+214`, scaled by the crouch byte `+39d` |
 //! | 2 | `1e6360` with the body's `+2c4` and `+3a0` |
 //! | 3 | `1e67a0` with the byte `+34b` |
-//! | 4 | the vehicle-seat aim: a sweep (`1697c0`, twice) from the unit's position toward the seat's target, the clearance `df5f0`, then `1e6850` |
-//! | 5 | `1d0870` and `1cd510` into `1e67f0` |
+//! | 6 | the vehicle-seat aim: a sweep (`1697c0`, twice) from the unit's position toward the seat's target, the clearance `df5f0`, then `1e6850` |
+//! | 4, 5 | `e59e0`, `1d0870` and `1cd510` into `1e67f0` (both entries of retail's table are `dd051`) |
 //!
 //! Any other state indexes past retail's table into code; it is a named gap.
 //!
@@ -28,13 +28,13 @@
 //! | Slot | Holds |
 //! |---|---|
 //! | `13` | the target-found byte |
-//! | `14` | the definition (state 4: the clearance, a float) |
-//! | `18` | the unit's position (state 4: the sweep's end) |
-//! | `24`, `28` | the crouch bit and the special-part byte (state 4: the target body, a temp) |
-//! | `2c`, `54`, `64`, `48` | state 4's vectors |
-//! | `38` | the first special-part byte (state 4: the horizontal distance) |
+//! | `14` | the definition (state 6: the clearance, a float) |
+//! | `18` | the unit's position (state 6: the sweep's end) |
+//! | `24`, `28` | the crouch bit and the special-part byte (state 6: the target body, a temp) |
+//! | `2c`, `54`, `64`, `48` | state 6's vectors |
+//! | `38` | the first special-part byte (state 6: the horizontal distance) |
 //! | `3c` | the look vector |
-//! | `60` | the object's header offset (state 4: an out float) |
+//! | `60` | the object's header offset (state 6: an out float) |
 //! | `70` | the aim pointer, then its bit |
 //! | `74`, `80`, `8c` | the position, the second vector and the output position |
 //! | `98`, `9c` | the scale and the gaze |
@@ -336,8 +336,8 @@ pub async fn movement_input<H: Callout>(h: &mut H, entry: u32, object: u32, out:
             let call = GuestCall::new(a::STATE3).eax(state_at).ecx(out).args([1, (prepared.eax & !0xff) | flag]);
             call!("movement state 3 1e67a0", call);
         }
-        4 => seat_aim(h, &mut x, &mut f, sp, object, out, body, def).await,
-        5 => {
+        6 => seat_aim(h, &mut x, &mut f, sp, object, out, body, def).await,
+        4 | 5 => {
             call!("movement vectors e59e0", GuestCall::new(a::VECTORS).eax(object).ebx(s(0x3c)).esi(s(0x74)));
             let ecx = h.read_u32(s(0xa8));
             call!("movement body velocity 1d0870", GuestCall::new(a::BODY_VELOCITY).eax(0).ecx(ecx).edi(s(0x2c)));
@@ -355,7 +355,7 @@ pub async fn movement_input<H: Callout>(h: &mut H, entry: u32, object: u32, out:
     }
 }
 
-/// State 4 (`dca7a`): the seat's aim. The target is the body's `+390`; the
+/// State 6 (`dca7a`): the seat's aim. The target is the body's `+390`; the
 /// output position `8c` starts as the position `74`, and the look vector as
 /// the zero vector. When the target is a biped in state 2 that `183670`
 /// sights, the position is swept toward it and the output's height lowered
@@ -473,7 +473,7 @@ async fn seat_aim<H: Callout>(h: &mut H, x: &mut Xmm, f: &mut Fpu, sp: u32, obje
     }
     let found = h.read_u8(s(0x13));
     call!(
-        "movement state 4 1e6850",
+        "movement state 6 1e6850",
         GuestCall::new(a::STATE4).eax(out).ecx(s(0x3c)).edx(u32::from(found)).ebx(body).xmm0(u128::from(h.read_u32(s(0x14)))).args([s(0x8c)])
     );
 }
