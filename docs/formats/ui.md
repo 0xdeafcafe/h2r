@@ -193,6 +193,7 @@ strings are for:
 A text widget draws its string in its rectangle (E; `text_layout` in
 `crates/extensions/game/src/ui_kit/preview/` implements this):
 
+- **A clear wrap bit never breaks.** A glyph that does not fit is passed over: it stays on the line, out of its width (`0x0013f061` skips the break and `0x0013f089` scans on; `text_layout::Frame::wrap`). The rest of this section is the wrap bit set.
 - **It wraps.** The widget's text request is made with its wrap word
   set to 1 (`0x0022ccc9`), which the draw copies to the font renderer's
   flags (`0x0022d1a1`); bit 0 turns the break test on (`0x0013f4a1`).

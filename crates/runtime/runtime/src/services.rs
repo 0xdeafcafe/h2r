@@ -438,6 +438,12 @@ impl Runtime {
         self.dispatch.read().unwrap_or_else(|e| e.into_inner()).original_resume(pc)
             .map(|(handler,selector)| (OriginalHandler(handler),selector))
     }
+    /// Whether an image's generated functions are registered. A runtime
+    /// built only to plan hooks (`boot::registration::profiles`) has none,
+    /// so a wrapper of an original has nothing to wrap there.
+    pub fn has_generated(&self) -> bool {
+        self.dispatch.read().unwrap_or_else(|e| e.into_inner()).has_generated()
+    }
     pub fn resolve_original(&self, pc: u32) -> Option<OriginalHandler> {
         self.dispatch
             .read()

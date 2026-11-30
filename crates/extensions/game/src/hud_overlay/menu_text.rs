@@ -44,6 +44,22 @@ impl UiText for MenuText {
         shape_label(&face, units, rect, alignment, true, layout, &crate::icons::shown_unit_now)
     }
 
+    fn shape_unwrapped(
+        &self,
+        font: u16,
+        units: &[u16],
+        rect: [f32; 4],
+        alignment: Justify,
+    ) -> Option<Vec<OverlayGlyph>> {
+        let face = self.0.font(i16::try_from(font).ok()?)?;
+        Some(
+            shape_label_wrap(&face, units, rect, alignment, true, &TextLayout::default(), &crate::icons::shown_unit_now, false)?
+                .into_iter()
+                .map(|g| g.glyph)
+                .collect(),
+        )
+    }
+
     fn glyph(&self, font: u16, unit: u16) -> Option<u32> {
         Some(self.0.font(i16::try_from(font).ok()?)?.glyph_index(crate::icons::shown_unit_now(unit)))
     }
@@ -87,6 +103,22 @@ fn shape_label(
     layout: &TextLayout,
     shown: &dyn Fn(u16) -> u16,
 ) -> Option<Vec<UiGlyph>> {
+    shape_label_wrap(font, units, rect, alignment, buttons, layout, shown, true)
+}
+
+/// [`shape_label`] with the font state's wrap bit: clear, a line never
+/// breaks (`text_layout::Frame::wrap`).
+#[allow(clippy::too_many_arguments)]
+fn shape_label_wrap(
+    font: &Font<'_>,
+    units: &[u16],
+    rect: [f32; 4],
+    alignment: Justify,
+    buttons: bool,
+    layout: &TextLayout,
+    shown: &dyn Fn(u16) -> u16,
+    wrap: bool,
+) -> Option<Vec<UiGlyph>> {
     let button = |u: &u16| buttons && BUTTON_GLYPHS.contains(u);
     // The font's pictures (swatches, medals) are characters too, drawn as
     // they are: no active-device replacement.
@@ -128,6 +160,7 @@ fn shape_label(
         stops: &layout.stops,
         indents: layout.indents,
         scale: s,
+        wrap,
         align: match alignment {
             Justify::Left => text_layout::Align::Left,
             Justify::Right => text_layout::Align::Right,

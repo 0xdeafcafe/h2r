@@ -202,6 +202,13 @@ pub struct Frame<'a> {
     pub indents: [i16; 2],
     pub scale: f32,
     pub align: Align,
+    /// The wrap bit of the font state (`0x004e73a4`, tested at
+    /// `0x0013f061`). Clear, a glyph that does not fit is passed over: it
+    /// stays in the segment and out of its width, and the measure goes on
+    /// to the next unit (`0x0013f089` loops to `0x0013ef64`), so the
+    /// segment ends only at the string's end or a `\r`, tab or alignment
+    /// unit.
+    pub wrap: bool,
 }
 
 /// One measured piece of a row: its characters, where its pen starts
@@ -237,6 +244,7 @@ fn measure(
     start: usize,
     pen: f32,
     right: f32,
+    wrap: bool,
     parts: &dyn Fn(Option<char>, char) -> [f32; 3],
 ) -> (usize, usize, f32, End) {
     let (mut width, mut count) = (0f32, 0usize);
@@ -260,6 +268,12 @@ fn measure(
         let [a, x, k] = parts(glyph, c);
         // `comiss; ja`: unordered does not fit.
         let fits = right > pen + a + x + k + width;
+        if !fits && count > 0 && !wrap {
+            // Passed over: not in the width, but the scanner has moved on.
+            before = Some(c);
+            glyph = Some(c);
+            continue;
+        }
         if !fits && count > 0 {
             return match brk {
                 Some((at, w)) => (at, at, w, End::Wrap),
@@ -306,7 +320,7 @@ pub fn segments(text: &str, frame: &Frame, parts: &dyn Fn(Option<char>, char) ->
             let right = frame.stops.get(tab).map_or(frame.right, |&stop| f32::from(stop) * s);
             (x0, right)
         };
-        let (to, next, width, end) = measure(&chars, pos, x0, right, parts);
+        let (to, next, width, end) = measure(&chars, pos, x0, right, frame.wrap, parts);
         let x = match align {
             Align::Left => x0,
             Align::Right => (right - x0) + x0 - width,
@@ -419,7 +433,7 @@ mod tests {
     }
 
     fn frame(stops: &[i16]) -> Frame<'_> {
-        Frame { left: 100.0, right: 300.0, stops, indents: [0; 2], scale: 1.0, align: Align::Left }
+        Frame { left: 100.0, right: 300.0, stops, indents: [0; 2], scale: 1.0, align: Align::Left, wrap: true }
     }
 
     fn placed(s: &[Segment]) -> Vec<(&str, f32, i32)> {
@@ -444,6 +458,23 @@ mod tests {
         // the next group under row 1.
         let s = segments("aaaaaa\tb\rc", &frame(&[150]), &tens);
         assert_eq!(placed(&s), [("aaaaa", 100.0, 0), ("a", 100.0, 1), ("b", 150.0, 0), ("c", 100.0, 2)]);
+    }
+
+    #[test]
+    fn with_the_wrap_bit_clear_a_glyph_that_does_not_fit_is_passed_over() {
+        // 200 wide: nineteen glyphs fit; the rest stay on the one row and
+        // out of the width a right-justified segment is placed by.
+        let f = Frame { wrap: false, align: Align::Right, ..frame(&[]) };
+        let s = segments(&"a".repeat(24), &f, &tens);
+        assert_eq!(s.len(), 1);
+        assert_eq!(s[0].text.len(), 24);
+        assert_eq!(s[0].row, 0);
+        assert_eq!(s[0].x, 300.0 - 190.0);
+        // A later narrower glyph still fits against the same width.
+        let narrow = |_: Option<char>, c: char| if c == 'i' { [5.0, 0.0, 0.0] } else { [100.0, 0.0, 0.0] };
+        let s = segments("aai", &f, &narrow);
+        assert_eq!(s.len(), 1);
+        assert_eq!(s[0].x, 300.0 - 105.0);
     }
 
     #[test]

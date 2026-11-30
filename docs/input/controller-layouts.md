@@ -137,6 +137,8 @@ generated original, and the shadow-page pattern in `d3d_glue.rs` runs the origin
 `ctx.call_guest`. There is no way to patch inside a function, so a site that
 is a switch inside a big function needs the whole function wrapped.
 
+A runtime with no image loaded (the plan-only registry `boot::registration::profiles` builds) has no generated originals, so `layout_glue::original` skips every wrapper there without a note: the wrappers replace nothing. A runtime with an image that lacks an entry says so once, `layouts: no generated entry at <addr>; hook skipped`.
+
 1. List size: wrap `0x1a480d`. Its arguments are the array's name pointer at
    `[esp+4]` and the element size at `[esp+8]`; the count is **EAX** (it
    reaches `0x16b570` in EAX, which multiplies it by the element size and

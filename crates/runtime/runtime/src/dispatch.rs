@@ -511,6 +511,11 @@ impl Dispatch {
     pub fn has_resume(&self, pc: u32) -> bool {
         self.resumes.contains_key(&pc)
     }
+    /// Whether any generated function is registered: false on a runtime
+    /// built to plan hooks (no image loaded).
+    pub(crate) fn has_generated(&self) -> bool {
+        !self.generated.is_empty()
+    }
     pub(crate) fn resolve_original(&self, addr: u32) -> Option<Handler> {
         self.generated.get(&addr).cloned()
     }
