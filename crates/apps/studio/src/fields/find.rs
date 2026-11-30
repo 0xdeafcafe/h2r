@@ -1,5 +1,5 @@
 //! The field panel's search and **Changed only**
-//! (docs/editor/tag-editing.md, "Finding a field"): which fields a
+//! (docs/apps/studio/tag-editing.md, "Finding a field"): which fields a
 //! query's words name, over every element of every list from the element
 //! shown, and the budget that stops the walk. [`crate::ui::tags`] draws
 //! the hits in the filter's place; `tag.find` and `tag.view`'s `search`

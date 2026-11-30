@@ -1,5 +1,5 @@
 // Glitch Hunt: explore the maps with a sword and rockets, no score and no
-// clock. docs/game/community-gametypes.md.
+// clock. docs/formats/variants/community-gametypes.md.
 rules "Glitch Hunt" 1
 type party
 uses slayer

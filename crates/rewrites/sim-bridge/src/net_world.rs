@@ -38,7 +38,7 @@
 //!
 //! Scenery, crates, machines, controls, light fixtures, sound scenery and
 //! creatures are not entities: placed content is the same on every machine,
-//! and AI bodies are host-run (docs/game/notes/ai-networking.md).
+//! and AI bodies are host-run (docs/live/actor-net/notes/ai-networking.md).
 //!
 //! The viewer's eye is the unit's bound centre (**S**: retail's is the
 //! camera) and its facing the unit part's `aim`; zoom is "none" until the
@@ -70,7 +70,7 @@ pub use receive::{NoReceiveEnv, ReceiveEnv, WorldReceiver};
 pub use units::{MovingScales, NoUnitEnv, TriggerRecord, UnitEnv, WeaponShape, WorldUnits};
 pub use records::Record;
 
-/// Entity types (`docs/game/notes/ai-networking.md`, "Entity types").
+/// Entity types (`docs/live/actor-net/notes/ai-networking.md`, "Entity types").
 const TYPE_ITEM: u16 = 10;
 /// A generic object, a turret and a device: no object type is mapped to
 /// them (which retail gives an entity is not read), so an object takes one

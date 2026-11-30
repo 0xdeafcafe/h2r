@@ -1,4 +1,4 @@
-//! Each placed object's collision as wire shapes (docs/editor/editor.md): the `coll` BSPs and the `phmo` shapes its model names
+//! Each placed object's collision as wire shapes (docs/apps/studio/editor.md): the `coll` BSPs and the `phmo` shapes its model names
 //! (object → `hlmt` `+0x8` and `+0x20`, `tags::object`).
 //!
 //! Shapes are read once per object tag, in the object's model space, and
@@ -12,7 +12,7 @@
 //! Which node a shape follows:
 //! - a `coll` BSP: the BSP element's leading word, a node index (V on
 //!   every retail object, not proven against the engine;
-//!   docs/formats/collision.md, "Not established"), named through the
+//!   docs/formats/tags/collision.md, "Not established"), named through the
 //!   `coll` nodes and found in the `hlmt` nodes by that name;
 //! - a `phmo` shape: its rigid body's node (`+0`), named through the
 //!   `phmo` nodes the same way.

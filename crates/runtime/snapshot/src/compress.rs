@@ -1,6 +1,6 @@
 //! zstd for compressed sections and RAM frames, with the `zstd` feature
 //! (on by default). zstd is C, which the browser build does not compile
-//! (docs/runtime/web-runtime.md): without the feature every call answers
+//! (docs/runtime/web-runtime/web-runtime.md): without the feature every call answers
 //! `Unsupported`, so a compressed section or RAM image can be neither
 //! written nor read there, and stored sections still work.
 

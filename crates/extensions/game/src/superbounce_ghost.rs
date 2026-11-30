@@ -1,4 +1,4 @@
-//! Ghost runs (docs/game/superbounce.md, "Ghost runs"): a recorded run
+//! Ghost runs (docs/live/superbounce/superbounce.md, "Ghost runs"): a recorded run
 //! that bounced off a spot, replayed in the world on request as one faint
 //! outline figure in the HUD's colour, and nothing else: no trail, no
 //! ring, no button glyphs. Showing one is the `superbounce-ghost` feature,
@@ -57,7 +57,7 @@ use crate::superbounce_font::Look;
 /// the flashlight, which drives the bounce view, so that layout uses
 /// [`BUTTON_BUMPER_JUMPER`] ([`button_for`]).
 pub const BUTTON: u8 = 2;
-/// [`BUTTON`]'s glyph in the HUD font (docs/input/button-icons.md); the
+/// [`BUTTON`]'s glyph in the HUD font (docs/platform/input/button-icons.md); the
 /// prompts in `hud_kit_core::views::superbounce` write the same one.
 pub const BUTTON_GLYPH: char = '\u{e102}';
 /// The ghost button on the Bumper Jumper layout: B (1), on the ground.
@@ -636,7 +636,7 @@ pub fn showable(ghosts: &[Ghost], chosen: Option<Vec3>, on: bool) -> Vec<usize> 
 }
 
 /// Where a run left the floor for its bounce: the approach guide's lip
-/// (`superbounce_guide::Lip`, docs/game/superbounce.md, "The takeoff").
+/// (`superbounce_guide::Lip`, docs/live/superbounce/superbounce.md, "The takeoff").
 /// The last ground frame before the flight that touched down, the way
 /// and the ground speed of its first tick in the air, and whether that
 /// tick was a jump's (`file::JUMP`) or a walk-off's. `None` for a run
@@ -1272,7 +1272,7 @@ pub struct SuperbounceGhost;
 impl hooks::Feature for SuperbounceGhost {
     fn manifest(&self) -> hooks::Manifest {
         hooks::Manifest::new(FEATURE, "Superbounce ghost runs shown in the world")
-            .doc("docs/game/superbounce.md")
+            .doc("docs/live/superbounce/superbounce.md")
             .presentation_only()
             .off_by_default()
     }

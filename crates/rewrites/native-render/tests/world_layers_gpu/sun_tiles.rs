@@ -1,5 +1,5 @@
 //! E3 sun shadows from objects on invented scenes
-//! (docs/graphics/e3-lighting.md, slice L5). A 64-pixel top-down
+//! (docs/rewrites/native-render/lighting/e3-lighting.md, slice L5). A 64-pixel top-down
 //! orthographic view of world x and y in `[-4, 4]`: eight pixels a unit,
 //! pixel `(i, j)` centred at `x = -4 + (i + 0.5) / 8`, `y = 4 - (j + 0.5) / 8`.
 

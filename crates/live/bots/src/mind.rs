@@ -1,4 +1,4 @@
-//! The bot's mind, stages 2 and 3 (docs/game/bots.md, sections 3.1 to
+//! The bot's mind, stages 2 and 3 (docs/live/bots/bots.md, sections 3.1 to
 //! 3.4): what it sees through the map's walls, what it decides to do, how it
 //! moves along the nav mesh, and how a human-like hand aims.
 //!
@@ -41,7 +41,7 @@ use pad::{Buttons, Feet, Fidget, Tap};
 pub use practice::{EVENTS as PRACTICE_EVENTS, PracticeEvent, PracticeView, SpotTally};
 pub use route::{RouteMotion, RoutePad};
 
-/// How good a bot is (docs/game/bots.md, section 3.4).
+/// How good a bot is (docs/live/bots/bots.md, section 3.4).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum Skill {
     Easy,
@@ -185,7 +185,7 @@ pub const NO_SHIELD: f32 = 0.05;
 /// handicap or a variant with less shield. An overshield stays above 1.
 /// With no shields (full under [`NO_SHIELD`]) the body's vitality stands
 /// in, so the bot still backs off when hurt and comes back when healed
-/// (docs/game/bots.md §3.3, "Full shield").
+/// (docs/live/bots/bots.md §3.3, "Full shield").
 pub(crate) fn relative_shield(mut me: Me) -> Me {
     me.shield = if me.shield_full < NO_SHIELD {
         me.health
@@ -237,7 +237,7 @@ pub const SWITCH: HostButton = HostButton::North;
 pub const MELEE: HostButton = HostButton::East;
 pub const JUMP: HostButton = HostButton::South;
 /// Switch grenades: Black, the right bumper (Halo 2's default layout,
-/// docs/input/controller-layouts.md).
+/// docs/platform/input/controller-layouts.md).
 pub const SWAP_GRENADES: HostButton = HostButton::RightBumper;
 
 /// What the mind is doing.
@@ -398,7 +398,7 @@ pub struct Mind {
     stunt: Option<Stunt>,
     /// Show-off bounce sites this bot died trying this match (at most
     /// [`DEADLY_SITES`], the oldest going first): it never shows off at
-    /// them again until the map changes (docs/game/bots-glitches.md,
+    /// them again until the map changes (docs/live/bots/navigation/bots-glitches.md,
     /// "A show-off that kills").
     pub(crate) deadly: Vec<Vec3>,
     /// Practising bounces while the superbounce mode is on
@@ -601,7 +601,7 @@ impl Mind {
     }
 
     /// What the hand last saw of a tracked target (the sim's aim-motion
-    /// metrics; docs/runtime/sim.md §6).
+    /// metrics; docs/live/sim-bench/sim.md §6).
     pub fn aim_trace(&self) -> Option<AimTrace> {
         self.hand.trace()
     }

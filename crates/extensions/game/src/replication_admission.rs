@@ -1,6 +1,6 @@
 //! Replication admission at the guest session boundary. LAN discovery and
 //! Live QoS use the same game description. Direct, invited and queued requests
-//! converge on the host's session validator (docs/game/notes/creature-entity.md).
+//! converge on the host's session validator (docs/live/actor-net/notes/creature-entity.md).
 
 use guest_layout::{GuestMemory, MemFault, points};
 use hooks::{BuildError, Builder, Feature, Flow, Manifest, SnapshotPolicy};
@@ -124,7 +124,7 @@ impl Feature for ReplicationAdmission {
             FEATURE,
             "Require matching replication versions before a session join",
         )
-        .doc("docs/game/ai-networking.md")
+        .doc("docs/live/actor-net/ai-networking.md")
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {

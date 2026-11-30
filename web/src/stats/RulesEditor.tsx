@@ -1,4 +1,4 @@
-// The workbench's script editor (docs/game/rules-engine.md, "Workbench"):
+// The workbench's script editor (docs/formats/rules/rules-engine.md, "Workbench"):
 // Monaco with the `h2rules` language, loaded by a dynamic import on first
 // mount so neither Monaco nor its worker is in the main bundle. The value
 // is the page's; edits come back through onChange. Check errors and

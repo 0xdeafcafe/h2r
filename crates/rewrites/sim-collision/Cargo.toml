@@ -3,7 +3,7 @@ name = "sim-collision"
 edition.workspace = true
 version.workspace = true
 license.workspace = true
-description = "The native collision world: BSPs decoded once, queries as single Rust calls (docs/engine/sim-rewrite-collision.md)"
+description = "The native collision world: BSPs decoded once, queries as single Rust calls (docs/rewrites/sim-collision/sim-rewrite-collision.md)"
 
 [dependencies]
 bytemuck = { version = "1", features = ["derive"] }

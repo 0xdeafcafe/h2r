@@ -1,6 +1,6 @@
 //! Open files in a machine snapshot (`Vfs::state`, `Vfs::restore_state`):
 //! a file open for writing is carried whole and written back at load
-//! (docs/runtime/snapshots.md, "vfs and storage"). A larger one (a map
+//! (docs/runtime/snapshot/snapshots.md, "vfs and storage"). A larger one (a map
 //! cache slot) is carried by reference and rewound through the journal.
 use std::{
     collections::HashMap,

@@ -1,5 +1,5 @@
 //! `h2 forge looks`: the census of the models this disc can draw as a
-//! Forge monitor (docs/game/forge-monitor-appearance.md, "Which model").
+//! Forge monitor (docs/extensions/forge/forge-monitor-appearance.md, "Which model").
 //!
 //! The rules, the cache and the report live in `forge::look::census`; this
 //! file reads the user's own disc for them. Nothing is written but the

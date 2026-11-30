@@ -1,5 +1,5 @@
 //! Tick phase 1, `players_before` `0x0014d3a0`, as a system over the
-//! stores (docs/engine/sim-world.md, "Systems"). The body is read from
+//! stores (docs/rewrites/sim-world/sim-world.md, "Systems"). The body is read from
 //! `h2 disasm`. `P` is a player's datum (by its own offsets), `E` the
 //! engine globals, `G` the players' globals block, `R` the tick record:
 //!

@@ -1,7 +1,7 @@
 # The Flood pod
 
 The pod a Flood squad arrives in in Firefight
-([docs/game/firefight.md](../../docs/game/firefight.md), "The Flood pod"): a
+([docs/formats/firefight/firefight.md](../../docs/formats/firefight/firefight.md), "The Flood pod"): a
 fleshy seed that falls root first, lands on a bone tip and bursts open. A
 ribbed root bulb, a collar where four petals of shell hinge, a lit sac
 under them that the squad comes out of, and ribs, pustules and tendrils

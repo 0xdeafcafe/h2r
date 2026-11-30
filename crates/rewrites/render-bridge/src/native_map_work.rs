@@ -166,7 +166,7 @@ pub fn bsp_load_pending() -> bool {
 /// switch does: the loaded copy stops drawing at once (its key is no
 /// longer current) and the reload publishes when ready. A live edit the
 /// native copy cannot take in place asks for it
-/// (docs/editor/realtime-edits.md, "The native refresh").
+/// (docs/apps/studio/realtime-edits.md, "The native refresh").
 pub fn reload_bsp() {
     BSP_GENERATION.fetch_add(1, Ordering::Release);
     retire_bsp();
@@ -204,7 +204,7 @@ pub struct NativeMapWork;
 
 impl Feature for NativeMapWork {
     fn manifest(&self) -> Manifest {
-        Manifest::new(ID, "Native render map lifecycle").always_on().doc("docs/graphics/native-renderer.md")
+        Manifest::new(ID, "Native render map lifecycle").always_on().doc("docs/rewrites/native-render/native-renderer.md")
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {

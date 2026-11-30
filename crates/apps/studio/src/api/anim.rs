@@ -1,7 +1,7 @@
 //! Model poses and animation documents in the agent API. The Animation
 //! window and these methods share the Tags tool's animation state
-//! (`app::anim`). See docs/editor/agent-api.md ("Model poses") and
-//! docs/editor/studio-redesign.md ("The animation editor").
+//! (`app::anim`). See docs/apps/studio/agent-api/agent-api.md ("Model poses") and
+//! docs/apps/studio/studio-redesign.md ("The animation editor").
 
 use std::path::PathBuf;
 

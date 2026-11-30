@@ -1,4 +1,4 @@
-//! The subject on the invented game (docs/editor/live-editors.md, LE2):
+//! The subject on the invented game (docs/apps/studio/live-editors.md, LE2):
 //! where it stands, what a write queues after it, and that an attached
 //! game is left alone.
 use std::sync::{Arc, Mutex};

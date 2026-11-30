@@ -20,8 +20,8 @@ Halo 1 multiplayer maps converted to Halo 2 tags: collision, structure BSP and l
 
 ## Docs
 
-- [halo1/multiplayer.md](../../../docs/halo1/multiplayer.md)
-- [halo1/map-format.md](../../../docs/halo1/map-format.md)
-- [halo1/campaign.md](../../../docs/halo1/campaign.md)
-- [formats/collision.md](../../../docs/formats/collision.md)
-- [formats/map-builder.md](../../../docs/formats/map-builder.md)
+- [halo1/multiplayer.md](../../../docs/tools/h1/multiplayer/multiplayer.md)
+- [halo1/map-format.md](../../../docs/tools/h1/assets/map-format.md)
+- [halo1/campaign.md](../../../docs/tools/h1/campaign/campaign.md)
+- [formats/collision.md](../../../docs/formats/tags/collision.md)
+- [formats/map-builder.md](../../../docs/formats/map/map-builder.md)

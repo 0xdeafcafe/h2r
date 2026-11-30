@@ -1,6 +1,6 @@
 //! Tick phase 14, `0x2268e0` (`game_save_update` in the driver's table):
 //! the physics activity pool `[0x51ebfc]`. The system is
-//! [`sim_havok::activity`] (docs/engine/sim-world.md, "The activity
+//! [`sim_havok::activity`] (docs/rewrites/sim-world/sim-world.md, "The activity
 //! store"): the pool as a `Pool<Entry>`, its idle counts, distances and
 //! ranks. This module is its import, scatter and seams.
 //!

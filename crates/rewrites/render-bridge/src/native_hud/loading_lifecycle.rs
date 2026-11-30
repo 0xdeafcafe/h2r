@@ -36,7 +36,7 @@ impl hooks::Feature for CampaignLoading {
         )
         .always_on()
         .presentation_only()
-        .doc("docs/graphics/native-menus-overlay.md")
+        .doc("docs/rewrites/native-render/ui/native-menus-overlay.md")
     }
 
     fn build(&self, b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {

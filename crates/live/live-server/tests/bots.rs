@@ -1,4 +1,4 @@
-//! Bot accounts and rosters through the router (docs/game/bots.md §9):
+//! Bot accounts and rosters through the router (docs/live/bots/bots.md §9):
 //! `POST /v1/games/bots` for a session's host, persistent bots from the
 //! operator, and a game record's `bot: true` entries accepted only for the
 //! session's roster.
@@ -251,7 +251,7 @@ fn firefight_lobby(teams: u8) -> NewSession {
 /// every bot. In a Firefight session (its advertisement names the match)
 /// each bot takes a player team, balanced across two teams with team 0 on
 /// a tie, all on team 0 with one, so no roster puts a Clanker on the AI's
-/// team (docs/game/firefight.md, "Live"). The Worker composes the same
+/// team (docs/formats/firefight/firefight.md, "Live"). The Worker composes the same
 /// handler (`a_firefight_session_seats_balanced_clankers_on_the_worker`).
 #[tokio::test]
 async fn firefight_sessions_seat_clankers_on_player_teams_only() {
@@ -545,7 +545,7 @@ async fn only_the_sessions_host_records_its_roster() {
     assert_eq!(r.status, StatusCode::CREATED);
 }
 
-/// A host's own Clankers (docs/game/bots.md §6): `bot: true` with no xuid,
+/// A host's own Clankers (docs/live/bots/bots.md §6): `bot: true` with no xuid,
 /// with or without a session, at the start and on a join. The game record
 /// keeps them with their names, kills and deaths; the stats summary keeps
 /// them out of every player's row: the human's kill of a bot and a bot's

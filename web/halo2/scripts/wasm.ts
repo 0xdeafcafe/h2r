@@ -6,7 +6,7 @@
 // crates. Until they are seen building for wasm32 in the Pages check, a
 // failed build falls back to the module without it: the reports still
 // deploy, and the page says the boot load isn't in this build
-// (docs/runtime/web-play.md, "The boot load").
+// (docs/apps/h2-web/web-play.md, "The boot load").
 import { $ } from "bun";
 import { copyFileSync, mkdirSync } from "node:fs";
 import { resolve } from "node:path";

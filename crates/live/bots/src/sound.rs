@@ -57,7 +57,7 @@ pub(crate) fn recent_into(tick: u32, out: &mut Vec<ShotSound>) {
 
 /// The player slots that fired within [`HEARD_TICKS`] of `tick`, as a
 /// mask (`perceive::player_bit`): the motion tracker shows a firing player
-/// whether it moves or not (docs/game/bots.md, "The motion tracker").
+/// whether it moves or not (docs/live/bots/bots.md, "The motion tracker").
 pub(crate) fn firing(tick: u32) -> u16 {
     let shots = SHOTS.lock().unwrap_or_else(|e| e.into_inner());
     firing_in(shots.iter(), tick)

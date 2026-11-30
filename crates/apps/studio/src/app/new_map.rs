@@ -1,4 +1,4 @@
-//! File > New map (docs/editor/editor.md, "New maps"): a starter map built
+//! File > New map (docs/apps/studio/editor.md, "New maps"): a starter map built
 //! by `starter_map` from its template over the open Halo 2 source's tags,
 //! off the UI thread, and written as a derived package in the data
 //! directory. The window's dialog and `map.new` start the same build;

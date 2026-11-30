@@ -19,6 +19,6 @@ The agent API's wire types: JSON-RPC 2.0 over a Unix socket, one JSON object per
 
 ## Docs
 
-- [agent-api.md](../../../docs/runtime/agent-api.md)
-- [snapshots.md](../../../docs/runtime/snapshots.md)
-- [test-maps.md](../../../docs/game/test-maps.md)
+- [agent-api.md](../../../docs/extensions/agent/agent-api.md)
+- [snapshots.md](../../../docs/runtime/snapshot/snapshots.md)
+- [test-maps.md](../../../docs/tools/scenario-edit/test-maps.md)

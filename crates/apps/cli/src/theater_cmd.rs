@@ -1,5 +1,5 @@
 //! Launch an isolated film player. It plays the film from its game start
-//! and seeks in its own process (docs/game/theater-design.md, "Playback").
+//! and seeks in its own process (docs/live/theater-state/theater-design.md, "Playback").
 mod verify;
 use anyhow::{Context, Result, bail, ensure};
 use std::{
@@ -238,7 +238,7 @@ fn child_with_start(
         .context("no current module installed for this XBE (check --disc, --out and H2_OPT)")?;
     // A film plays from its game start: the data directory is empty and
     // private, with nothing of the viewer's disk read for it
-    // (docs/game/theater-design.md, "Playback").
+    // (docs/live/theater-state/theater-design.md, "Playback").
     ensure!(
         film::file::game_start_of(&opts.film)?.is_some(),
         "{}",

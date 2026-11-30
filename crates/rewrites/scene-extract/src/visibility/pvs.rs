@@ -1,5 +1,5 @@
 //! A cluster's row of the potentially visible set as `0x0016de20` gives
-//! it (docs/graphics/native-visibility.md, "Computed visible sets"): the
+//! it (docs/rewrites/native-render/world/native-visibility.md, "Computed visible sets"): the
 //! tag's row, or, for a cluster whose flags byte has bit 1, a row computed
 //! at run time from the open portals.
 //!

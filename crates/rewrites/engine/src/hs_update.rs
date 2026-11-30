@@ -1,5 +1,5 @@
 //! Tick phase 8, the HaloScript update `0x00209310` (`SCRIPT_UPDATE`), in
-//! Rust (docs/engine/hs_vm.md, "Guest adapter"; docs/engine/sim-rewrite.md,
+//! Rust (docs/formats/hs/hs_vm.md, "Guest adapter"; docs/rewrites/sim-rewrite.md,
 //! "The tick driver"). The scheduler is the Rust VM's
 //! ([`crate::hs_runtime::update`]); the tail call's object-list sweep is
 //! [`crate::hs_object_lists::sweep`].

@@ -1,6 +1,6 @@
 [package]
 name = "web-runtime"
-description = "The runtime the lifted game needs in the browser: guest RAM in linear memory, the cooperative kernel stepped a frame at a time, the disc and saves through the page (docs/runtime/web-runtime.md)"
+description = "The runtime the lifted game needs in the browser: guest RAM in linear memory, the cooperative kernel stepped a frame at a time, the disc and saves through the page (docs/runtime/web-runtime/web-runtime.md)"
 edition.workspace = true
 version.workspace = true
 license.workspace = true
@@ -26,7 +26,7 @@ machine = ["dep:runtime", "dep:kernel", "dep:vfs", "dep:x87", "dep:ir", "dep:xbe
 # pads, DirectSound with its samples for the page, every movie skipped, the
 # guest's D3D entries, the frame wait and vblank, and boot's feature plan
 # (`game::plan::register_game`) over them. Not default: the page contract
-# and the machine check without them (docs/runtime/web-runtime.md,
+# and the machine check without them (docs/runtime/web-runtime/web-runtime.md,
 # "Services").
 services = ["machine", "dep:xapi", "dep:dsound", "dep:audio", "dep:input", "dep:hooks", "dep:guest-layout", "dep:render-bridge", "dep:bink-hle", "dep:game"]
 # The frame step's scenes drawn on the page's canvas: boot's renderer and
@@ -43,11 +43,11 @@ draw = ["services", "dep:native-render", "dep:gfx", "game/gpu", "dep:wasm-bindge
 
 [dependencies]
 background = { path = "../background" }
-# The contract with the lifted module (docs/lifter/wasm-tier.md): imports,
+# The contract with the lifted module (docs/recompiler/wasmgen/wasm-tier.md): imports,
 # frame, registry and strings sections. No dependencies of its own.
 wasmgen-abi.workspace = true
 runtime = { workspace = true, optional = true }
-# No default features: zstd is C (docs/runtime/web-runtime.md).
+# No default features: zstd is C (docs/runtime/web-runtime/web-runtime.md).
 kernel = { path = "../kernel", default-features = false, optional = true }
 vfs = { workspace = true, optional = true }
 # The 35 x87 helpers and the SSE helper the import table hands the lifted module.
@@ -69,7 +69,7 @@ render-bridge = { path = "../../rewrites/render-bridge", optional = true }
 bink-hle = { path = "../../platform/bink-hle", default-features = false, optional = true }
 # The feature plan boot builds (`game::plan`, `game::registration`), with
 # the rules runtime the native game runs. It does not build for wasm32 yet
-# (docs/runtime/wasm32-port.md, `game`).
+# (docs/runtime/web-runtime/wasm32-port.md, `game`).
 game = { path = "../../extensions/game", default-features = false, features = ["rules"], optional = true }
 # The draw (feature `draw`).
 native-render = { path = "../../rewrites/native-render", optional = true }

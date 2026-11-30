@@ -26,6 +26,6 @@ The guest side of the native renderer: the stage hooks, admissions and the frame
 
 ## Docs
 
-- [graphics/framescene.md](../../../docs/graphics/framescene.md)
-- [graphics/native-renderer.md](../../../docs/graphics/native-renderer.md)
-- [engine/feature-engine.md](../../../docs/engine/feature-engine.md)
+- [graphics/framescene.md](../../../docs/rewrites/frame-scene/frame-scene.md)
+- [graphics/native-renderer.md](../../../docs/rewrites/native-render/native-renderer.md)
+- [engine/feature-engine.md](../../../docs/hooking/hooks/feature-engine.md)

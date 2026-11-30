@@ -1,5 +1,5 @@
 //! Which guest functions a lift can leave out once Rust replaces some
-//! entries (`docs/lifter/lift-pruning.md`, "Reachability").
+//! entries (`docs/recompiler/emit/lift-pruning.md`, "Reachability").
 //!
 //! Nodes are owners. An edge to a replaced function's entry stops there
 //! (the cut); an edge to one of its interior entries keeps the whole owner.
@@ -533,7 +533,7 @@ fn walk(
     Keep { kept, why, dropped, digest: h.0 }
 }
 
-/// A statically linked library: its XBE code sections (`docs/lifter/lift-pruning.md`,
+/// A statically linked library: its XBE code sections (`docs/recompiler/emit/lift-pruning.md`,
 /// "Library cuts").
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Library {

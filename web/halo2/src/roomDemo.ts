@@ -1,5 +1,5 @@
 // A stand-in disc for looking at the room's phases in development without
-// a real one (Home.tsx, `?room=`; docs/runtime/web-room.md, "Looking at a
+// a real one (Home.tsx, `?room=`; docs/apps/h2-web/web-room.md, "Looking at a
 // phase"). It has a retail disc's shape and nothing on it.
 
 import type { Opened } from "./disc";

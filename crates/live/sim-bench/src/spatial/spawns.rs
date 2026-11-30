@@ -1,4 +1,4 @@
-//! Spawn fairness and time to first engagement (docs/editor/playtest.md,
+//! Spawn fairness and time to first engagement (docs/apps/studio/playtest.md,
 //! "What is measured"): per starting location its uses, the seconds its
 //! players lived, the deaths within [`SPAWN_KILL_TICKS`], the enemies in
 //! sight at the spawn and the time to the first fight; the spawn kills as

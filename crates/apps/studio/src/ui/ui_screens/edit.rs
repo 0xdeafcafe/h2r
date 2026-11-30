@@ -1,4 +1,4 @@
-//! Editing on the UI Screens picture (docs/game/ui-builder.md "Editing in
+//! Editing on the UI Screens picture (docs/extensions/game/ui-builder.md "Editing in
 //! the editor"): click to select, drag to move, the handles to resize,
 //! a double-click on a text to retype it in place, arrow keys to nudge;
 //! and the inspector's **Selected** section and widget list. Every edit

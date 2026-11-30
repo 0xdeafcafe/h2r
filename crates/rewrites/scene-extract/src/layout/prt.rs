@@ -1,4 +1,4 @@
-//! Layer 5's PRT stream of an object's record (docs/graphics/framescene.md,
+//! Layer 5's PRT stream of an object's record (docs/rewrites/frame-scene/frame-scene.md,
 //! slice 4): what the geometry draw `0x0004d0b0` adds for an object item
 //! of layer 5, read as the guest reads it ([`read`]).
 //!

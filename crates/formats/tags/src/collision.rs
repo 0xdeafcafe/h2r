@@ -2,8 +2,8 @@
 //!
 //! Hand-written fixed codecs, deliberately independent of `schema.rs`, so this
 //! module merges without touching the generated records. Layouts and their
-//! provenance are recorded in `docs/formats/collision.md`; engine addresses are in
-//! `docs/engine/engine-map.md` ("Collision and physics model layouts").
+//! provenance are recorded in `docs/formats/tags/collision.md`; engine addresses are in
+//! `docs/retail/engine-map.md` ("Collision and physics model layouts").
 //!
 //! Both tags are one contiguous payload: a fixed root followed by every child
 //! block. A block is `{count, address}` where the address is a virtual address
@@ -11,7 +11,7 @@
 //!
 //! Collision BSPs here are the *object* collision model's BSPs. A structure
 //! BSP's (`sbsp`) collision BSP has the same blocks without the leading word;
-//! [`Bsp::decode_structure`] reads it (docs/formats/pathfinding.md).
+//! [`Bsp::decode_structure`] reads it (docs/formats/tags/pathfinding.md).
 use crate::bytes::{f32_at, i16_at, u16_at, u32_at};
 use crate::wire::StringId;
 use crate::{Error, Result};
@@ -230,7 +230,7 @@ pub struct Permutation {
     pub bsps: Vec<Bsp>,
     /// `+0xc`: number of 0x70-byte Havok slots the engine pairs with the
     /// first `n` BSPs. Retail fills one per BSP exactly on the `coll`s of
-    /// scenery with no physics model (docs/formats/collision.md, "BSP
+    /// scenery with no physics model (docs/formats/tags/collision.md, "BSP
     /// physics").
     pub bsp_physics_count: u32,
     /// The slots' tag-time fields, one per slot.
@@ -241,7 +241,7 @@ pub struct Permutation {
 pub const BSP_PHYSICS_SIZE: usize = 0x70;
 
 /// A BSP physics slot: a Havok shape over its collision BSP, wrapped in a
-/// MOPP tree (docs/formats/collision.md). Only the fields the tag carries;
+/// MOPP tree (docs/formats/tags/collision.md). Only the fields the tag carries;
 /// the engine writes the rest at load (`0x00246c60`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct BspPhysics {
@@ -252,7 +252,7 @@ pub struct BspPhysics {
     pub half_extents: [f32; 3],
     /// `+0x30`: a datum (retail: a tool-time tag datum; not read here).
     pub owner: u32,
-    /// `+0x64`: the MOPP code object (docs/formats/mopp.md), keyed by
+    /// `+0x64`: the MOPP code object (docs/formats/mopp/mopp.md), keyed by
     /// surface index, as its byte block holds it.
     pub mopp: Vec<u8>,
 }
@@ -262,7 +262,7 @@ pub struct Region {
     pub name: StringId,
     pub permutations: Vec<Permutation>,
 }
-/// 0x14 bytes. Layout inferred from data only (see docs/formats/collision.md).
+/// 0x14 bytes. Layout inferred from data only (see docs/formats/tags/collision.md).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PathfindingSphere {
     pub node: i16,
@@ -1154,7 +1154,7 @@ pub struct BoxShape {
     pub radius: f32,
     pub transform: Transform,
 }
-/// 0x100 bytes: header and a convex-vertices shape (see docs/formats/collision.md).
+/// 0x100 bytes: header and a convex-vertices shape (see docs/formats/tags/collision.md).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Polyhedron {
     pub header: ShapeHeader,

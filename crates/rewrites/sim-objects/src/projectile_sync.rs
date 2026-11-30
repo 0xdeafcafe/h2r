@@ -1,5 +1,5 @@
 //! The projectile step's replica settle `b9b90` and component sync `1c4b00`
-//! as typed kernels (docs/engine/lifted-to-rust-map.md, "Projectile tree").
+//! as typed kernels (docs/rewrites/sim-bridge/lifted-to-rust-map.md, "Projectile tree").
 //! Both are read at their addresses with `h2 disasm`. They reach guest code
 //! only through [`ReplicaHost`] and [`SyncHost`]: the effect-attachment
 //! element helpers `1d1c60`, `1d1c10`, `1d0c00`, `1d0dd0` and `1d0e50`, the

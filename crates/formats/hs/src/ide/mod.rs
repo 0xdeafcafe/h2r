@@ -1,6 +1,6 @@
 //! Language intelligence for a scenario's HaloScript as source: the
 //! working copy Studio writes for an outside editor
-//! (docs/editor/rules-editors.md, "HaloScript"). Problems, completion of
+//! (docs/formats/rules/rules-editors.md, "HaloScript"). Problems, completion of
 //! builtins, scripts, globals and the scenario's names, hover with the
 //! builtin's signature, usage text and documentation, signature help,
 //! definitions, references and highlights across the file, rename of a

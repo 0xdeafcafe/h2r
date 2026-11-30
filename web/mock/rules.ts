@@ -1,4 +1,4 @@
-// The rules workbench for the mock (docs/live/live-api.md "Rules scripts"),
+// The rules workbench for the mock (docs/live/live-server/api/live-api.md "Rules scripts"),
 // so the Game Types page runs with `bun run dev` and no server. The real
 // server compiles and verifies with the `rules` crate; this answers in the
 // same shapes from a few text checks:

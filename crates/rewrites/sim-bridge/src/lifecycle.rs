@@ -1,4 +1,4 @@
-//! The four lifecycle drivers as Rust entries (docs/engine/world-teardown.md,
+//! The four lifecycle drivers as Rust entries (docs/rewrites/engine/world-teardown.md,
 //! lane L1): new map `0x137ca0`, dispose map `0x137d00`, activate BSP
 //! `0x137d40` and deactivate BSP `0x137da0`, each `engine::lifecycle`'s walk
 //! over the table. Every row is still a guest call, so the game plays as

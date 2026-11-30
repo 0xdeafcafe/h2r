@@ -1,4 +1,4 @@
-//! The web editor's document (docs/editor/web-editor.md): one map's tags,
+//! The web editor's document (docs/apps/studio-web/web-editor.md): one map's tags,
 //! its ordinary metadata held in memory, the field edits as a byte overlay
 //! on it, and their undo stack. Nothing here touches the browser, so the
 //! host tests cover it.

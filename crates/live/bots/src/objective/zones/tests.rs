@@ -332,7 +332,7 @@ fn without_engine_globals_the_flags_give_the_first_hill_and_the_ball_spawns() {
 }
 
 /// A flag with an area is the hill, and the area decides who is in it, a
-/// notch of a concave path included (docs/game/gametype-markers.md, "In a
+/// notch of a concave path included (docs/formats/game-markers/gametype-markers.md, "In a
 /// script").
 #[test]
 fn a_flag_with_an_area_is_the_first_hill_and_the_area_is_its_zone() {

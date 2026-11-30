@@ -1,5 +1,5 @@
 //! The x87 runtime calls the weapon's fractional counters make, modelled
-//! (docs/engine/lifted-to-rust-map.md, "Weapon update callees"): `floor`
+//! (docs/rewrites/sim-bridge/lifted-to-rust-map.md, "Weapon update callees"): `floor`
 //! (`0x321099`, a binary64 on the stack, its answer in `st(0)`) and `_ftol2`
 //! (`0x322b0c`, `st(0)` truncated through 64 bits, the low word in `eax`).
 //! The game thread's control word keeps the x87 at a 53-bit significand, so

@@ -1,4 +1,4 @@
-//! The player comes first (docs/runtime/lab.md, "When the player opens a
+//! The player comes first (docs/apps/cli/lab.md, "When the player opens a
 //! game"). While a job runs, a game the player opens on this Mac asks them,
 //! once per game, what the job should do: Stop and pause, Keep running or
 //! Finish this one ([`takeover::PlayerGames`] holds the answers). The queue

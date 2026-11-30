@@ -1,4 +1,4 @@
-//! The areas a Studio map carries (docs/game/gametype-markers.md, "Areas
+//! The areas a Studio map carries (docs/formats/game-markers/gametype-markers.md, "Areas
 //! saved with a map"): a record Studio appends to the end of the `.map` it
 //! saves, which the game reads when the map loads.
 //!
@@ -38,7 +38,7 @@ pub const NETGAME_FLAGS: u8 = 0;
 /// The most rows a record holds.
 pub const MAX_ROWS: usize = 256;
 /// The bit of a row's shape byte that says the flag's play form shows in a
-/// match (docs/game/gametype-marker-forms.md, "When a form shows").
+/// match (docs/formats/game-markers/gametype-marker-forms.md, "When a form shows").
 pub const SHOWN: u8 = 0x80;
 /// The kind of a row that has no area, only [`Row::show`].
 pub const NO_AREA: u8 = 4;

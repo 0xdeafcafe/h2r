@@ -1,5 +1,5 @@
 //! S5: an edited WGSL override reaches the fake game's `render.reload`, and
-//! a revert takes it back (docs/editor/rich-editors.md, "Shaders").
+//! a revert takes it back (docs/apps/studio/rich-editors.md, "Shaders").
 use std::sync::{Arc, Mutex};
 
 use super::*;

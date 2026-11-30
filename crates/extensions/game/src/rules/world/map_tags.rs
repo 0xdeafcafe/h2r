@@ -1,5 +1,5 @@
 //! The loaded map's tag paths and the host's tag reads
-//! (docs/game/rules-world-api.md, "Advanced data").
+//! (docs/formats/rules/rules-world-api.md, "Advanced data").
 //!
 //! The game holds no tag paths: its tag entries carry a group, a datum and
 //! a data address, and the names are only in the map file. So at

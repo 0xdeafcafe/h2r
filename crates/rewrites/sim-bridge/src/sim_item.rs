@@ -1,5 +1,5 @@
-//! The item update `10b4d0` as a typed entry (docs/engine/object-update.md,
-//! "Typed guest callouts"; slice K5 of docs/engine/sim-world-design.md),
+//! The item update `10b4d0` as a typed entry (docs/rewrites/sim-objects/object-update.md,
+//! "Typed guest callouts"; slice K5 of docs/rewrites/sim-world/sim-world-design.md),
 //! replacing the register-level body of `engine::sim_objects::item`.
 //!
 //! The kernel is `sim_objects::item::update`; [`ItemCalls`] is the live

@@ -1,13 +1,13 @@
 //! The Game panel's picture: the paired game's own frames, uploaded from
 //! the picture ring (`play::picture`) to a texture and drawn above the
-//! session controls (docs/editor/game-view.md, "Attached mode").
+//! session controls (docs/apps/studio/game-view.md, "Attached mode").
 //!
 //! With a pose Studio sent (Free and Editor cameras), the picture is
 //! edited like the viewport: the viewport's toolbar sits over it, and its
 //! tools (select, the gizmo, place, draw a trigger volume, delete,
 //! duplicate, what is shown) take the picture's clicks through the same
 //! code (`viewport::tools`) while the game does not hold the input
-//! (docs/editor/game-view.md, "Editing in the panel"). An armed Forge
+//! (docs/apps/studio/game-view.md, "Editing in the panel"). An armed Forge
 //! palette item is one of those tools; without a pose (Player, or an
 //! attached game) its ray comes from the game's camera sample for the
 //! displayed frame instead.
@@ -251,7 +251,7 @@ fn sample(ui: &Ui) -> Frame {
     }
 }
 
-/// Playing in the picture (docs/editor/game-view.md, "Input"). While the
+/// Playing in the picture (docs/apps/studio/game-view.md, "Input"). While the
 /// panel holds the input it feeds the devices, and Escape (or losing the
 /// window's focus) releases; released, a click on a Player picture (which
 /// has no pose to edit from) captures. Returns true when the input is held,

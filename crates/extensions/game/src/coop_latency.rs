@@ -1,4 +1,4 @@
-//! The co-op latency line (docs/live/live-coop.md section 15): once a
+//! The co-op latency line (docs/live/coop/live-coop.md section 15): once a
 //! second, on each console of a co-op game over Live, what its part of a
 //! button press's trip costs.
 //!
@@ -196,7 +196,7 @@ impl hooks::Feature for CoopLatency {
             FEATURE,
             "Co-op over Live: a latency line a second (update gaps, input to update, the host's wait, traffic)",
         )
-        .doc("docs/live/live-coop.md")
+        .doc("docs/live/coop/live-coop.md")
     }
 
     fn build(&self, b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {
@@ -242,7 +242,7 @@ impl hooks::Feature for CoopLatency {
                 })
                 .optional();
         }
-        // docs/runtime/snapshots.md: an observer; its windows, wall-clock
+        // docs/runtime/snapshot/snapshots.md: an observer; its windows, wall-clock
         // times and traffic counters only make the log line.
         b.snapshot(hooks::SnapshotPolicy::Stateless);
         Ok(())

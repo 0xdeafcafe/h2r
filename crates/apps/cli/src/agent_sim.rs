@@ -1,5 +1,5 @@
 //! `h2 agent sim ...`: simulated players, host writes, expectations and
-//! lobby steps (docs/runtime/agent-api.md, "sim"). Each verb may be a line
+//! lobby steps (docs/extensions/agent/agent-api.md, "sim"). Each verb may be a line
 //! of an `h2 agent run` script; `sim run` is `h2 agent run` that removes
 //! the simulated players the script added when it ends.
 

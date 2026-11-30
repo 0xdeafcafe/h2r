@@ -1,6 +1,6 @@
-//! A light layer planned from the scene alone (docs/graphics/framescene.md,
+//! A light layer planned from the scene alone (docs/rewrites/frame-scene/frame-scene.md,
 //! slice 4, "The light passes and the shadow layers";
-//! docs/graphics/native-lights.md, "Gathered groups in the scene"): each
+//! docs/rewrites/native-render/lighting/native-lights.md, "Gathered groups in the scene"): each
 //! of a gathered group's sorted entries ([`frame_scene::LightGroup`])
 //! becomes a draw of the native geometry its stream names, with its pose
 //! and bindings from the scene, in the sorted order, duplicates kept.

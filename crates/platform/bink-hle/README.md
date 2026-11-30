@@ -33,5 +33,5 @@ against the retail binary and need `H2_XBE` set to your own `default.xbe`
 
 ## Docs
 
-- [docs/audio/bink-hle.md](../../../docs/audio/bink-hle.md)
-- [docs/audio/movies.md](../../../docs/audio/movies.md)
+- [docs/platform/bink-hle/bink-hle.md](../../../docs/platform/bink-hle/bink-hle.md)
+- [docs/formats/movies/movies.md](../../../docs/formats/movies/movies.md)

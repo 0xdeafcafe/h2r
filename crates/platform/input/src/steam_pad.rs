@@ -1,5 +1,5 @@
 //! Steam Controllers over raw HID: a thread that owns them, and the
-//! [`HostBackend`] the game's pads come from (`docs/input/steam-controller.md`).
+//! [`HostBackend`] the game's pads come from (`docs/platform/input/steam-controller.md`).
 //!
 //! No platform framework reads a Steam Controller as a gamepad
 //! (GameController.framework does not list it, and in lizard mode it is a

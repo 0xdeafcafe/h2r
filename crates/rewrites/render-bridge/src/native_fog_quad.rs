@@ -1,4 +1,4 @@
-//! The planar fog's screen quad (`0x00025d50`, docs/graphics/native-water-fog.md,
+//! The planar fog's screen quad (`0x00025d50`, docs/rewrites/native-render/world/native-water-fog.md,
 //! "The screen quad") for a game view of `one_frame`. It is the
 //! atmosphere's haze: the fog block's colour and density
 //! (`[0x004857a8]`, `[0x004857b4]`) blended over the finished world, so

@@ -1,7 +1,7 @@
 //! Rows 1 and 18 (`players_before` `0x14d3a0`, `players_after` `0x14d8b0`):
 //! the guest side of the `World` rows. The systems are
 //! `sim_players::system::{before, after}` over the world's players, the
-//! object table and the stream (docs/engine/sim-world.md, "Systems").
+//! object table and the stream (docs/rewrites/sim-world/sim-world.md, "Systems").
 //!
 //! - [`enter`] puts the world's dirty slots out to the guest, then reads
 //!   the stores, the stream and the [`Env`](sim_players::system::Env) from it.

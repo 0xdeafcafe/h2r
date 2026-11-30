@@ -1,6 +1,6 @@
 //! The HaloScript runtime on the running game: map initialisation
 //! (`0x002090a0`) runs in the Rust VM, so the guest never creates a script
-//! thread (docs/engine/hs_vm.md, "Guest adapter"; `engine::hs_runtime`).
+//! thread (docs/formats/hs/hs_vm.md, "Guest adapter"; `engine::hs_runtime`).
 //! The per-tick update is the tick driver's phase 8 (`engine::hs_update`).
 
 use guest_layout::entry::Ret;
@@ -16,7 +16,7 @@ pub struct HsRuntime;
 impl hooks::Feature for HsRuntime {
     fn manifest(&self) -> Manifest {
         Manifest::new("hs-runtime", "HaloScript map initialisation in the Rust VM")
-            .doc("docs/engine/hs_vm.md")
+            .doc("docs/formats/hs/hs_vm.md")
     }
 
     fn build(&self, b: &mut Builder<'_>) -> Result<(), BuildError> {
@@ -26,7 +26,7 @@ impl hooks::Feature for HsRuntime {
         // A builtin with a Rust body never reaches its lifted evaluator: the
         // adapter answers it in the segment, with no fallback and no
         // comparison. The lift may leave those evaluators out
-        // (docs/lifter/lift-pruning.md, "The replaced list").
+        // (docs/recompiler/emit/lift-pruning.md, "The replaced list").
         for (evaluator, name) in engine::hs_runtime::rust_evaluators() {
             b.replaces_guest_at(evaluator, name);
         }

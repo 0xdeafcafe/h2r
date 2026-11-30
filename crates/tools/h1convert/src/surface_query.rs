@@ -1,6 +1,6 @@
 //! The engine's vector test with surface lookup, modelled over both games'
 //! collision BSPs, so a converted structure BSP can be checked against its
-//! Halo 1 source surface for surface (docs/formats/collision.md, "What the
+//! Halo 1 source surface for surface (docs/formats/tags/collision.md, "What the
 //! engine does with a BSP").
 //!
 //! [`crate::query`] answers "solid or open"; this answers "which surface":

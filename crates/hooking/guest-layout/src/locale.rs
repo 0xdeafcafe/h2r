@@ -1,5 +1,5 @@
 //! Localized string lookup by packed StringID (`0x1a02d0`, `0x1a0310`).
-//! See `docs/engine/locale_string_id_find.md`.
+//! See `docs/hooking/guest-layout/locale_string_id_find.md`.
 //!
 //! A locale table is one of nine 0x1c-byte records at `matg + 0x188 +
 //! language * 0x1c`. `locale_tables_load` (`0x1a01e0`) fills in the two
@@ -17,7 +17,7 @@ type R<T> = Result<T, MemFault>;
 /// Callers copy from it unconditionally, so a miss reads as "".
 pub const EMPTY_STRING: u32 = 0x0043_e5e1;
 
-/// Locale-record fields (`docs/formats/map-format.md`, "LocaleDescriptor").
+/// Locale-record fields (`docs/formats/map/map-format.md`, "LocaleDescriptor").
 pub mod layout {
     /// Resident pointer to the index: `count` 8-byte entries.
     pub const INDEX: u32 = 0x00;

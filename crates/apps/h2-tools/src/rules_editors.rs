@@ -1,5 +1,5 @@
 //! `h2 rules editors [status|install]`: the rules language's editor
-//! extensions (docs/editor/rules-editors.md). `install` puts the VS Code
+//! extensions (docs/formats/rules/rules-editors.md). `install` puts the VS Code
 //! extension in VS Code (a `.vsix` built in `editors/vscode/`, else the
 //! one on the `editors-latest` release, else one built with npm) and
 //! prints the steps for Zed, which installs a dev extension from its own

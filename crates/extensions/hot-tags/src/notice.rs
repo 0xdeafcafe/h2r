@@ -1,4 +1,4 @@
-//! Tag-write notices (docs/editor/realtime-edits.md, "Realtime coverage",
+//! Tag-write notices (docs/apps/studio/realtime-edits.md, "Realtime coverage",
 //! slice R8).
 //!
 //! The lifted code and the D3D path read a tag field where it lies, so a

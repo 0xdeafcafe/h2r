@@ -1,4 +1,4 @@
-//! Machine snapshots (docs/runtime/snapshots.md): the file format, the
+//! Machine snapshots (docs/runtime/snapshot/snapshots.md): the file format, the
 //! guest RAM page codec, the runtime's own sections and the on-disk store.
 //!
 //! This crate is the foundation `state.save` / `state.load` build on. It

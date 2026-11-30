@@ -1,4 +1,4 @@
-//! The vehicle import handler `f6d10` (docs/engine/object-update.md,
+//! The vehicle import handler `f6d10` (docs/rewrites/sim-objects/object-update.md,
 //! "Slice 3 bodies"): slot `+4c` of the `vehi` descriptor.
 //!
 //! `f6d10 (object: stack 0, name: stack 1, value: stack 2, active:

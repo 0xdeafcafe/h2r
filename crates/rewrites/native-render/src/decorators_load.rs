@@ -1,4 +1,4 @@
-//! The decorator stage's loader (docs/graphics/native-decorators.md, "The
+//! The decorator stage's loader (docs/rewrites/native-render/objects/native-decorators.md, "The
 //! loader"): a decorator material's pass as the build picks it, its
 //! program translated with the set's stream and the instance registers
 //! supplied, and the set's vertices as that program reads them. Pure:
@@ -83,7 +83,7 @@ fn last_values(states: &[RenderStateValue]) -> Vec<RenderStateValue> {
 /// leaves the device's render states as drawing it would (`read`: the
 /// device's render state at a guest slot, at the layer-3 call), the rule
 /// `crate::layer_pass::skip_holds` applies to a world layer's items
-/// (docs/graphics/native-decorators.md, "The glue"; **Code**, `h2
+/// (docs/rewrites/native-render/objects/native-decorators.md, "The glue"; **Code**, `h2
 /// disasm`): the draw's shader begin `0x0001bbf0` sets the pass's list
 /// and its engine-driven values without comparing them with the device
 /// (`0x0001a170`; those values come from the shader instance's own inputs,
@@ -435,7 +435,7 @@ fn record_instances(block: &tags::geometry::LoadedBlock) -> tags::Result<Vec<Ins
     Ok(bytes.chunks_exact(INSTANCE_SIZE as usize).filter_map(InstanceWords::decode).collect())
 }
 
-/// A decorator set's geometry from its `DECR` tag (docs/engine/engine-map-formats.md,
+/// A decorator set's geometry from its `DECR` tag (docs/retail/engine-map-formats.md,
 /// "DECR"): the index block at root `+0x28` (inline `u16`s) and the
 /// geometry block info at `+0x38`. The info's raw block holds one section
 /// of one vertex-buffer descriptor (byte 0 the stream type, byte 1 the

@@ -1,5 +1,5 @@
 //! The start layer's bodies over the table's start rows
-//! (docs/engine/sound-instances.md, "The start layer").
+//! (docs/rewrites/sim-sound/sound-instances.md, "The start layer").
 //!
 //! | Entry | Body |
 //! |---|---|

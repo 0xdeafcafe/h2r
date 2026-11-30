@@ -1,4 +1,4 @@
-//! The biped's physics input `dd0d0` (docs/engine/sim-world-design.md, slice
+//! The biped's physics input `dd0d0` (docs/rewrites/sim-world/sim-world-design.md, slice
 //! K3): the record the physics step `1e68a0` takes, and the state's share of
 //! its answer.
 //!

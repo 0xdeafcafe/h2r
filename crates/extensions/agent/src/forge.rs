@@ -1,4 +1,4 @@
-//! Forge's tick-boundary probes (docs/game/forge-design.md, F3).
+//! Forge's tick-boundary probes (docs/extensions/forge/forge-design.md, F3).
 
 use std::collections::BTreeMap;
 
@@ -26,12 +26,12 @@ pub mod test;
 pub mod waves;
 
 const AI_GLOBALS: u32 = 0x004f_55d0;
-// The low and high physical arena cursors (docs/editor/scenario-editor.md §6).
+// The low and high physical arena cursors (docs/tools/scenario-edit/scenario-editor.md §6).
 const TAG_LOW: u32 = 0x004e_642c;
 const TAG_HIGH: u32 = 0x004e_6440;
 // scnr's kind is distinct from the running options' game mode.
 const SCENARIO_TYPE: u32 = 0x10;
-// The simulation world's out-of-sync latch (docs/live/live-coop.md).
+// The simulation world's out-of-sync latch (docs/live/coop/live-coop.md).
 const DESYNC: u32 = 0x2c;
 
 const HASH_ROWS_MAX: usize = 4096;

@@ -1,6 +1,6 @@
-# The bounce drill's ground truth (docs/runtime/sim.md, "The bounce
+# The bounce drill's ground truth (docs/live/sim-bench/sim.md, "The bounce
 # drill"): `h2 sim run` this file. One bot on Ascension tries the
-# measured spot only, the recipe's way (docs/game/superbounce.md, "The
+# measured spot only, the recipe's way (docs/live/superbounce/superbounce.md, "The
 # forced crouch leaves state"): it walks to the takeoff on the upper level,
 # the sim sets its pair word to -3 there (as `havok.pair.set` does), and
 # the try is the full-stick running jump off the level onto the patch at
@@ -11,7 +11,7 @@
 # word read at -3. The log says `bots: bounce drill: site ...` once the
 # site is found, then one `bots: bounce try: ...` line a try: the last
 # jump's takeoff (where A was pressed), ground and vertical speed, word,
-# air stick, touchdown and result (docs/game/bots.md, "Practising
+# air stick, touchdown and result (docs/live/bots/bots.md, "Practising
 # bounces").
 map = "ascension"
 game_type = "slayer"

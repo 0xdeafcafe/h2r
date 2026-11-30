@@ -4,8 +4,8 @@
 //! blob, so the blob's hash names the script. The checker
 //! ([`check::check`]) reports every error it finds, up to
 //! [`MAX_ERRORS`]; lowering reads a checked script and makes no type
-//! decision. See `docs/game/rules-engine.md`, "The language", and
-//! `docs/game/rules-language-types.md`, "The front end".
+//! decision. See `docs/formats/rules/rules-engine.md`, "The language", and
+//! `docs/formats/rules/rules-language-types.md`, "The front end".
 
 pub mod ast;
 pub mod check;
@@ -60,7 +60,7 @@ pub enum Severity {
 
 /// One finding of a compile: a stable code (`null.use`, `label.unknown`),
 /// its severity, where, and the message. The codes are those of
-/// `docs/game/rules-language-types.md`, "Diagnostics".
+/// `docs/formats/rules/rules-language-types.md`, "Diagnostics".
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Diagnostic {
     pub code: &'static str,

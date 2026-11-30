@@ -1,4 +1,4 @@
-//! The importers' one signature (docs/editor/tag-workspace.md, "Authoring
+//! The importers' one signature (docs/tools/workspace/tag-workspace.md, "Authoring
 //! and importing"): an [`Importer`] takes a source file and [`Options`] and
 //! gives the [`Imported`] item that builds the tag, or refuses by name
 //! ([`ImportRefusal`]). The WAV importer ([`WavImporter`], the writer of

@@ -1,6 +1,6 @@
 //! Preserve the retail idle/movie sequence when the attract clip is ready.
 //! If the decoder cannot prepare it, keep the menu music gate open and
-//! consume the deadline on the UI clock (docs/audio/bink-hle.md).
+//! consume the deadline on the UI clock (docs/platform/bink-hle/bink-hle.md).
 
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -290,7 +290,7 @@ impl hooks::Feature for Attract {
             "attract",
             "Prepare the idle movie before the menu music fades",
         )
-        .doc("docs/audio/bink-hle.md")
+        .doc("docs/platform/bink-hle/bink-hle.md")
     }
 
     fn build(&self, b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {

@@ -1,5 +1,5 @@
 //! The target select by index `0x00014bc0` in Rust
-//! (docs/graphics/retire-d3d-display.md, "The post and the screen
+//! (docs/rewrites/render-bridge/display.md, "The post and the screen
 //! effects"): the index's colour and depth, the scene's select
 //! `0x0001cd30` ([`native_targets::cut_select`]) and the viewport, so the
 //! bind makes no guest call.

@@ -460,7 +460,7 @@ impl SoundBuffer {
 /// feeds a 3D submix that the game moves with `SetPosition`.
 ///
 /// A mix-in passes audio only while playing; input sent to a stopped mix-in
-/// is dropped. The guest shim decides when that is (`docs/audio/dsound.md`,
+/// is dropped. The guest shim decides when that is (`docs/platform/dsound/dsound.md`,
 /// "Positioned sound").
 #[derive(Debug)]
 pub struct MixIn {
@@ -1209,7 +1209,7 @@ impl Listener {
 }
 
 /// The level terms of [`Listener::spatial`], one by one, for inspection
-/// (`audio.voices`, docs/runtime/agent-api.md).
+/// (`audio.voices`, docs/extensions/agent/agent-api.md).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Attenuation {
     /// The source position relative to the listener, in world units (as

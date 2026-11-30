@@ -1,4 +1,4 @@
-//! Light tiles on the GPU (docs/graphics/native-light-tiles.md): which
+//! Light tiles on the GPU (docs/rewrites/native-render/lighting/native-light-tiles.md): which
 //! lights the tiled path takes ([`admit_light`]), the binning pass
 //! ([`LightTiles::bin`]) and the run's layers 12 and 13 as instanced
 //! draws of the lights' own translated passes ([`LightTiles::record`],

@@ -1,4 +1,4 @@
-//! A screen declared rather than wired (docs/game/ui-screens.md "Adding a
+//! A screen declared rather than wired (docs/extensions/game/ui-screens.md "Adding a
 //! screen"): rows of four kinds, the legend from named glyphs, its texts
 //! served from a string-id family of the registry, B back, A on the row,
 //! left and right on value rows, the opener's press dropped, and closing
@@ -529,7 +529,7 @@ impl SlotTexts {
     }
 }
 
-/// A settings dialog's header (docs/game/ui-builder.md "The settings
+/// A settings dialog's header (docs/extensions/game/ui-builder.md "The settings
 /// dialog"): its icon and its lines, from its doc's `settings:` block,
 /// the same in every state. Nothing row-indexed reaches it: the icon is
 /// [`Rows::picture_image`], asked once as the screen opens, and the lines
@@ -611,7 +611,7 @@ impl KitScreen {
         Self::from_doc(feature, name, ids, &doc).unwrap_or_else(|e| panic!("{e}"))
     }
 
-    /// The screen as doc `doc` presents it (docs/game/ui-builder.md
+    /// The screen as doc `doc` presents it (docs/extensions/game/ui-builder.md
     /// "Screens in YAML"): its title, its legend, its kind and layout (the
     /// Controls list, the level select's, or a dialog on Quick Options or
     /// the large dialog over a named opener), its description block (a
@@ -714,7 +714,7 @@ impl KitScreen {
     }
 
     /// A settings dialog's parts from its doc's `settings:` block
-    /// (docs/game/ui-builder.md "The settings dialog"): the header, the
+    /// (docs/extensions/game/ui-builder.md "The settings dialog"): the header, the
     /// help block under the rows, the legend derived from its rows, and
     /// the caller's row. The component places every one of them
     /// (`design.yaml` `components.settings.*`); the doc gives none.
@@ -812,7 +812,7 @@ impl KitScreen {
         self
     }
 
-    /// A dialog of rows (docs/game/ui-builder.md "The Dialog kind"): the
+    /// A dialog of rows (docs/extensions/game/ui-builder.md "The Dialog kind"): the
     /// rows in `base`'s list, on its panel and header, opened over the
     /// screen beneath on the dialogs' window and closed by B, as the
     /// game's own dialogs are. `opener` is what the preview draws under
@@ -1455,7 +1455,7 @@ impl KitTexts {
 
 impl hooks::Feature for KitTexts {
     fn manifest(&self) -> hooks::Manifest {
-        hooks::Manifest::new(self.id(), "A kit screen's texts").doc("docs/game/ui-screens.md")
+        hooks::Manifest::new(self.id(), "A kit screen's texts").doc("docs/extensions/game/ui-screens.md")
     }
     fn build(&self, b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {
         b.calls_guest_slice(crate::ui_kit::screen::GUEST_CALLS);
@@ -1486,7 +1486,7 @@ impl hooks::Feature for KitTexts {
 
 const IDS: Family = ids::family("kit.example");
 
-/// The example screen of docs/game/ui-screens.md.
+/// The example screen of docs/extensions/game/ui-screens.md.
 pub fn example() -> (KitScreen, Arc<AtomicUsize>) {
     let grunts = Arc::new(AtomicUsize::new(0));
     let (g, s) = (Arc::clone(&grunts), Arc::clone(&grunts));

@@ -1,6 +1,6 @@
 //! Register-level ports of the collision reference lists (`0x1ded00` to
 //! `0x1defb0`) and the volume plane-tree walk (`0x1de220`)
-//! (docs/engine/collision-queries.md, "Reference lists"). Each body replays
+//! (docs/rewrites/sim-collision/collision-queries.md, "Reference lists"). Each body replays
 //! retail register for register; its guest calls (the node pool, the heads'
 //! array, the list manager's vtable, the walk's recursion and leaf handler)
 //! run as runner continuations resumed at the retail site after each.

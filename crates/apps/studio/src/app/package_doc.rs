@@ -1,4 +1,4 @@
-//! The package document (docs/editor/studio-redesign.md, "Packages" and
+//! The package document (docs/apps/studio/studio-redesign.md, "Packages" and
 //! "Studio's side"): what `package.*` reads and writes. A package is a
 //! folder under `<data>/packages/<id>/` with a `package.toml`, its files and
 //! a `package.lock`; the user's order and what is off are
@@ -238,7 +238,7 @@ pub fn list(data: &Path) -> Value {
     })
 }
 
-/// What an item adds to a map, by builder (docs/editor/studio-redesign.md,
+/// What an item adds to a map, by builder (docs/apps/studio/studio-redesign.md,
 /// "Contents").
 fn builds(item: &Item) -> Vec<String> {
     use content::package::Kind::*;

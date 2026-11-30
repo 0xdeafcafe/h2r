@@ -1,4 +1,4 @@
-//! Display frames between sealed scenes (docs/graphics/framescene.md,
+//! Display frames between sealed scenes (docs/rewrites/frame-scene/frame-scene.md,
 //! section 7 and slice 8).
 //!
 //! [`Display`] holds the render thread's [`DisplayLoop`] over the last two
@@ -12,7 +12,7 @@
 //! Each display frame is presented as `gfx::present_camera::Present::Synthetic`
 //! ([`marks_present`]): the window projects the world marks of the game's
 //! image with the cameras the frame drew its views with
-//! (docs/game/high-framerate.md, "World marks on made frames").
+//! (docs/extensions/game/high-framerate.md, "World marks on made frames").
 
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use timeline::host_clock::Instant;

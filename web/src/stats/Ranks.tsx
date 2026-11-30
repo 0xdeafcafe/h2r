@@ -1,4 +1,4 @@
-// Ranked playlists (docs/live/live-matchmaking.md §8): the side menu of
+// Ranked playlists (docs/live/live-hle/live-matchmaking.md §8): the side menu of
 // playlists the served hopper file holds (Ranked, Unranked, Clankermatch),
 // one playlist's header panel and leaderboard, and a player's own ranks
 // with the games that moved them. The server works ranks out; this only

@@ -1,7 +1,7 @@
 //! The chat provider: a model that answers in text and calls tools, with
 //! the answer streamed. [`OpenAiChat`] speaks OpenAI's chat completions
 //! with function tools; the transport is a trait so tests never touch the
-//! network. The chat panel (docs/editor/agent-api-media.md, "AI jobs") is
+//! network. The chat panel (docs/apps/studio/agent-api/agent-api-media.md, "AI jobs") is
 //! built on [`ChatProvider`]; [`super::tools`] makes its tools from the
 //! agent API's method table.
 

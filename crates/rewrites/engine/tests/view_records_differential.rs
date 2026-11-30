@@ -1,6 +1,6 @@
 //! `engine::view_records` against the original `render_game_views`
 //! `0x002234e0`, lifted and run on the IR interpreter up to its call of
-//! `render_views` (docs/graphics/native-visibility.md, "The view
+//! `render_views` (docs/rewrites/native-render/world/native-visibility.md, "The view
 //! records"). Each case seeds the player count, the local players, the
 //! display and widescreen flags, the camera override, the countdowns, the
 //! one-shot byte, the observers, the active structure and the screen. The

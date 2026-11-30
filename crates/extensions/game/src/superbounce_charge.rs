@@ -1,5 +1,5 @@
 //! The superbounce charge, the next thing to do and the landings
-//! (docs/game/superbounce.md, "Charge, crouch spots and landings").
+//! (docs/live/superbounce/superbounce.md, "Charge, crouch spots and landings").
 //!
 //! The pair word has no amount, so the charge is the player's place in the
 //! recipe (`near`, `under`, `held`, then `primed`) and, once primed, the
@@ -25,7 +25,7 @@ pub const NEAR_RADIUS: f32 = 1.5;
 /// A primed body moving slower than this (units/s) counts a still tick.
 pub const STILL_SPEED: f32 = 0.03;
 /// Still ticks after which a primed body sleeps and its pair is rebuilt at
-/// 0 (38 to 40 measured: docs/game/superbounce.md, "Charge").
+/// 0 (38 to 40 measured: docs/live/superbounce/superbounce.md, "Charge").
 pub const SLEEP_TICKS: u32 = 38;
 /// Ticks `lost` shows before the charge is hidden: a second at 30 Hz.
 pub const LOST_TICKS: u32 = 30;
@@ -63,7 +63,7 @@ pub const TOUCHDOWN_VZ: f32 = -1.0;
 pub const LANDED_VZ: f32 = -0.5;
 /// An origin this far (world units) under a strip's edge has gone through
 /// its floor ([`through`]): deeper than any measured bounce's sink, 0.07
-/// to 0.23 under the floor (docs/game/superbounce.md, "Traces" and "The
+/// to 0.23 under the floor (docs/live/superbounce/superbounce.md, "Traces" and "The
 /// touchdown tick"), so a real bounce's dip is never a fall through.
 pub const SINK: f32 = 0.3;
 /// A fall through the floor counts within this horizontal distance (world
@@ -96,10 +96,10 @@ pub enum ChargePhase {
     Lost,
 }
 
-/// Why the charge went (docs/game/superbounce.md, "Charge"). A landing
+/// Why the charge went (docs/live/superbounce/superbounce.md, "Charge"). A landing
 /// is not a reason: nothing measured has one use the charge up (the word
 /// stays -3 after a bounce until the body sleeps,
-/// docs/game/notes/superbounce-spots.md), so a loss on a landing is
+/// docs/live/superbounce/notes/superbounce-spots.md), so a loss on a landing is
 /// whichever of these it is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum LostReason {
@@ -222,7 +222,7 @@ impl Predicted {
         superbounce::catch_miss(self.edge, [self.at[0], self.at[1]])
     }
 
-    /// The lock (docs/game/superbounce.md, "Lock-on"): the landing is in
+    /// The lock (docs/live/superbounce/superbounce.md, "Lock-on"): the landing is in
     /// the slot and fast enough to sink onto it.
     pub fn locked(&self) -> bool {
         self.verdict == Course::OnSlot && self.speed >= self.need

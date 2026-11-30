@@ -80,7 +80,7 @@ struct Placement {
 
 impl Placement {
     // The Xbox placement and palette strides are recorded in
-    // docs/formats/effects.md. The Gen2 ScenarioLightBlock's common object
+    // docs/formats/tags/effects.md. The Gen2 ScenarioLightBlock's common object
     // header and trailing light fields follow the TagTool Gen2 Scenario
     // schema. Its geometry flags and lightmap mode start at +3e and +40.
     fn read(ctx: &mut Ctx<'_>, address: u32, index: usize, bsp: usize) -> Result<Self> {

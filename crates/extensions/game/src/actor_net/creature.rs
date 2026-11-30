@@ -327,7 +327,7 @@ pub struct CreatureProbe;
 impl hooks::Feature for CreatureProbe {
     fn manifest(&self) -> Manifest {
         Manifest::new(FEATURE, "Slot-17 creature replication probe")
-            .doc("docs/game/ai-networking.md")
+            .doc("docs/live/actor-net/ai-networking.md")
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {

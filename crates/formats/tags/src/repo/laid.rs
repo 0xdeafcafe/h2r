@@ -3,7 +3,7 @@
 //! set's [`map::build::Block`]s. A laid tree names tags by key, raw
 //! resources by their record and a BSP descriptor by the keys its element
 //! names, so it follows from the tag alone and a build can keep it for the
-//! next one (docs/editor/tag-workspace.md, "Build speed").
+//! next one (docs/tools/workspace/tag-workspace.md, "Build speed").
 //!
 //! Its sharing keys are salted with the tag's key where a block must not
 //! be shared with another tag's ([`super::build::IN_PLACE`] groups, BSP

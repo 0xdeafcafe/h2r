@@ -1,5 +1,5 @@
 //! The per-user `h2recomp` directories: data, cache and config, under the
-//! convention of the host (docs/runtime/storage.md, "Host directories").
+//! convention of the host (docs/runtime/vfs/storage.md, "Host directories").
 //!
 //! Each directory is one function of a [`Convention`] and an environment
 //! lookup, so every convention is tested on every host. [`Convention::HOST`]

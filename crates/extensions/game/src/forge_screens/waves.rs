@@ -1,4 +1,4 @@
-//! The Waves screens (docs/game/forge-firefight-ui.md, "The Waves
+//! The Waves screens (docs/extensions/forge/forge-firefight-ui.md, "The Waves
 //! screens"): WAVES, ROUND, WAVE and SQUAD, list pages on the in-game
 //! Controller Settings host, with the lists that can outgrow a page
 //! (the rounds, a wave's squads, the problems) on the large dialog, which
@@ -81,7 +81,7 @@ pub enum Page {
     Squad(At),
     Problems,
     /// DROP ZONE n, from 0: what lands at a drop marker and **Add squad
-    /// here...** (docs/game/forge-firefight-ui.md, "The AI tool").
+    /// here...** (docs/extensions/forge/forge-firefight-ui.md, "The AI tool").
     Drop(u8),
     /// The squads that prefer zone n, each opening its SQUAD page.
     DropSquads(u8),
@@ -1264,7 +1264,7 @@ pub fn apply(def: &Def, edit: &Edit, presets: &[Def]) -> Result<Def, String> {
 }
 
 /// The first problem as a notice: what **Test waves** and a save say
-/// (docs/game/forge-firefight.md, "The wave set"). `None` with none.
+/// (docs/extensions/forge/forge-firefight.md, "The wave set"). `None` with none.
 pub fn first_problem(def: &Def, problems: &[Problem]) -> Option<String> {
     problems.first().map(|p| p.sentence(def))
 }

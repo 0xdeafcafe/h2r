@@ -1,5 +1,5 @@
 //! The node-matrix arithmetic the slice 4 bodies share
-//! (docs/engine/object-update.md, "Slice 4 bodies"): a point or a vector
+//! (docs/rewrites/sim-objects/object-update.md, "Slice 4 bodies"): a point or a vector
 //! through a `34`-byte node matrix (`+0` scale, `+4` forward, `+10` left,
 //! `+1c` up, `+28` translation), on the guest's own `xmm` registers.
 //!

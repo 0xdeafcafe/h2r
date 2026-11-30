@@ -25,6 +25,6 @@ Domain `formats`; no workspace dependencies. `h2host`, `boot`, `cli`,
 
 ## Docs
 
-- [docs/engine/feature-engine.md](../../../docs/engine/feature-engine.md)
+- [docs/hooking/hooks/feature-engine.md](../../../docs/hooking/hooks/feature-engine.md)
 - [docs/runtime/switches.md](../../../docs/runtime/switches.md): the
   switches and variables the settings map to.

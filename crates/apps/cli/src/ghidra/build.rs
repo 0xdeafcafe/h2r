@@ -1,5 +1,5 @@
 //! `h2 ghidra build`: the Ghidra project with the repository's knowledge in
-//! it, run through Ghidra's headless analyzer (docs/tools/ghidra.md).
+//! it, run through Ghidra's headless analyzer (docs/apps/cli/ghidra.md).
 
 use std::fs;
 use std::path::{Path, PathBuf};

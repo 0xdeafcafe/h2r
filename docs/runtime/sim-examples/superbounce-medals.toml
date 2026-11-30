@@ -1,4 +1,4 @@
-# The lab session's medal checks, off the lab (docs/game/superbounce-ghosts-medals.md,
+# The lab session's medal checks, off the lab (docs/live/superbounce/superbounce-ghosts-medals.md,
 # "Checking the medals"): `h2 sim run` this file. Two bots on Ascension
 # run the bounce drill at the measured spot (as superbounce-ground-truth.toml
 # does), so the report's `bounce` block carries what the lab list asks:

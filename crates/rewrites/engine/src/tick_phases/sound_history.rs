@@ -2,7 +2,7 @@
 //! table): on a local game, every `round((i16) [T+2] * [0x45e028])` ticks,
 //! each `snd!` tag whose class keeps a history counts its 5-bit history
 //! counter down by one. The system is [`sim_sound::history`]
-//! (docs/engine/sim-world.md, "The phase stores"); this module is
+//! (docs/rewrites/sim-world/sim-world.md, "The phase stores"); this module is
 //! its import and scatter. The phase calls nothing in the guest.
 //!
 //! The guest body (`0x20b660..0x20b925`). `T` is the game time

@@ -1,5 +1,5 @@
 //! Import from a section's triangles and stable export
-//! (docs/editor/modeling.md, "Import and export").
+//! (docs/tools/mesh-edit/modeling.md, "Import and export").
 
 mod common;
 

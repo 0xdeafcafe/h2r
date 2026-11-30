@@ -3,7 +3,7 @@
 //! with a player whose `+0x24` is set, two timed levels fall on the
 //! kernel's millisecond clock.
 //!
-//! The system is `sim_world::net::Net` (docs/engine/sim-world.md, "The net
+//! The system is `sim_world::net::Net` (docs/rewrites/sim-world/sim-world.md, "The net
 //! store"). This module is its import and scatter, and the seams: the
 //! kernel clock, the local users and their players (the players' memory),
 //! the net byte the low mark clears and the net update `0x18fe9e` (the

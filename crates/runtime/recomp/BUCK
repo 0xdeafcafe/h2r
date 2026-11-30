@@ -67,7 +67,7 @@ workspace_library(
     buildscript = ":build-script",
     crate = "recomp",
     crate_root = "crates/runtime/recomp/src/lib.rs",
-    description = "Build and load: the XBE lifted, emitted and compiled into one host module, its build stamp, the module loaded with the boot bridge, and the interpreter for what the module leaves out (docs/runtime/BOOT.md)",
+    description = "Build and load: the XBE lifted, emitted and compiled into one host module, its build stamp, the module loaded with the boot bridge, and the interpreter for what the module leaves out (docs/runtime/boot.md)",
     features = [
         "desktop-runtime",
     ],
@@ -101,7 +101,7 @@ workspace_test(
     buildscript = ":build-script",
     crate = "recomp",
     crate_root = "crates/runtime/recomp/src/lib.rs",
-    description = "Build and load: the XBE lifted, emitted and compiled into one host module, its build stamp, the module loaded with the boot bridge, and the interpreter for what the module leaves out (docs/runtime/BOOT.md)",
+    description = "Build and load: the XBE lifted, emitted and compiled into one host module, its build stamp, the module loaded with the boot bridge, and the interpreter for what the module leaves out (docs/runtime/boot.md)",
     features = [
         "desktop-runtime",
     ],
@@ -136,7 +136,7 @@ workspace_test(
     buildscript = ":build-script",
     crate = "fast_tier",
     crate_root = "crates/runtime/recomp/tests/fast_tier.rs",
-    description = "Build and load: the XBE lifted, emitted and compiled into one host module, its build stamp, the module loaded with the boot bridge, and the interpreter for what the module leaves out (docs/runtime/BOOT.md)",
+    description = "Build and load: the XBE lifted, emitted and compiled into one host module, its build stamp, the module loaded with the boot bridge, and the interpreter for what the module leaves out (docs/runtime/boot.md)",
     features = [
         "desktop-runtime",
     ],
@@ -172,7 +172,7 @@ workspace_test(
     buildscript = ":build-script",
     crate = "lock_closure",
     crate_root = "crates/runtime/recomp/tests/lock_closure.rs",
-    description = "Build and load: the XBE lifted, emitted and compiled into one host module, its build stamp, the module loaded with the boot bridge, and the interpreter for what the module leaves out (docs/runtime/BOOT.md)",
+    description = "Build and load: the XBE lifted, emitted and compiled into one host module, its build stamp, the module loaded with the boot bridge, and the interpreter for what the module leaves out (docs/runtime/boot.md)",
     features = [
         "desktop-runtime",
     ],

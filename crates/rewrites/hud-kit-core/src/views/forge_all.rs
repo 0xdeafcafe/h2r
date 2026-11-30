@@ -3,7 +3,7 @@
 //! elements together, at the moments of one edit, each pairing a state of
 //! each HUD. The runtime compiles the two HUDs on their own
 //! ([`super::all`]); this one is never compiled into a map.
-//! docs/game/forge-map-variants-ui.md, "Previews".
+//! docs/extensions/forge/forge-map-variants-ui.md, "Previews".
 
 use crate::model::{Describe, Hud, Value, Values};
 use crate::world::Pose;

@@ -1,5 +1,5 @@
 """The wall art over the TV bench, and the room's click targets
-(docs/runtime/web-room.md, "The wall art").
+(docs/apps/h2-web/web-room.md, "The wall art").
 
 room.py calls `hang` for the two pieces and `targets` for the hulls the page
 raycasts and outlines (`hull` joins the TV's and the PC's, which room.py

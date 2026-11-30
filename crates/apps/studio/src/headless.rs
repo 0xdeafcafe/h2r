@@ -750,7 +750,7 @@ mod tests {
         assert_eq!((snap.grid_step, snap.angle_step), (1.0, 45.0));
     }
 
-    /// docs/editor/game-view.md, "Editing in the panel": the own game's
+    /// docs/apps/studio/game-view.md, "Editing in the panel": the own game's
     /// start brings the Game panel into the viewport's node, in front.
     #[test]
     fn the_game_panel_docks_beside_the_viewport_when_the_own_game_starts() {
@@ -1947,7 +1947,7 @@ mod tests {
         assert_eq!(app.session.selected_volume(), None);
     }
 
-    /// docs/editor/studio-redesign.md, "The shell": the bar is one row.
+    /// docs/apps/studio/studio-redesign.md, "The shell": the bar is one row.
     /// Home is its first tab and has no close button, the open documents
     /// follow with theirs, and neither a scope button nor a breadcrumb is
     /// drawn. Skipped without a wgpu adapter.
@@ -2006,7 +2006,7 @@ mod tests {
         assert!(app.home_front());
     }
 
-    /// docs/editor/studio-redesign.md, "States": with nothing open, no
+    /// docs/apps/studio/studio-redesign.md, "States": with nothing open, no
     /// panel of any scope is blank. Each panel on show draws the state
     /// `App::panel_state` gives it (what `shell.state` answers), and one
     /// that is ready has widgets of its own. Skipped without a wgpu

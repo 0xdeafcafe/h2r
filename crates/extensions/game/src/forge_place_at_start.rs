@@ -1,6 +1,6 @@
-//! An item spawner's place at start in play (docs/game/forge-map-variants.md,
+//! An item spawner's place at start in play (docs/extensions/forge/forge-map-variants.md,
 //! "Properties without a retail field"; the reading is
-//! docs/engine/notes/2026-11-27-forge-spawner-rows.md, "Place at start").
+//! docs/extensions/forge/notes/2026-11-27-forge-spawner-rows.md, "Place at start").
 //!
 //! The held-back entries are host state in
 //! `agent::forge::place_at_start::TABLE`, which the built map's Forge record
@@ -43,7 +43,7 @@ pub struct PlaceAtStart;
 impl hooks::Feature for PlaceAtStart {
     fn manifest(&self) -> hooks::Manifest {
         hooks::Manifest::new(FEATURE, "A Forge spawner's place at start")
-            .doc("docs/game/forge-map-variants.md")
+            .doc("docs/extensions/forge/forge-map-variants.md")
     }
     fn build(&self, b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {
         use hooks::points::GAME_ACTIVATE;

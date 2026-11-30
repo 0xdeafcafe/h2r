@@ -1,7 +1,7 @@
 //! The offline map, tag and script tools live in the `h2-tools` binary
 //! (crates/apps/h2-tools), which links none of the game. `h2 <tool> ...`
 //! runs it with the same words and exits with its status
-//! (docs/runtime/cli-tools.md).
+//! (docs/apps/h2-tools/cli-tools.md).
 //!
 //! An installed or built `h2` runs the `h2-tools` beside its own executable.
 //! Under `cargo run` of this package (`cargo h2`), it runs

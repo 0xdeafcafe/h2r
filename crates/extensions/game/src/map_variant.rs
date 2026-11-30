@@ -1,5 +1,5 @@
 //! The lobby's map variant and the build before Start Game
-//! (docs/game/forge-map-variants.md, "The lobby" and "Materialising for a
+//! (docs/extensions/forge/forge-map-variants.md, "The lobby" and "Materialising for a
 //! match").
 //!
 //! **The pick.** [`pick`] reads a variant of the lobby's map from the
@@ -20,7 +20,7 @@
 //! form (`forge_doc::session_form`, which asks for the `forge_kit` recipe),
 //! built and cached as any pick is. The session opens on that package, so
 //! its starting point, flag and item rows have the spare rows the kit's
-//! edits take ([`kit_start`]; docs/game/forge-editing.md, "The object menu").
+//! edits take ([`kit_start`]; docs/extensions/forge/forge-editing.md, "The object menu").
 //!
 //! **Suggestions.** [`suggest`] marks the variants a game variant's `maps`
 //! name; the picker opens on the first.
@@ -123,7 +123,7 @@ pub struct Picked {
     /// not a variant of the store.
     pub kit: bool,
     /// The pick's document has an AI ground recipe, which makes the lobby's
-    /// map a Firefight map (`ForgeDoc::ground_recipe`; docs/game/forge-firefight.md,
+    /// map a Firefight map (`ForgeDoc::ground_recipe`; docs/extensions/forge/forge-firefight.md,
     /// "Playing it").
     pub ground: bool,
     /// The pick's document holds a wave set of its own
@@ -203,7 +203,7 @@ pub fn installed(map: &str) -> Option<Sha256> {
 /// document id a suggestion on the base map `base` (this machine's
 /// SHA-256 of it) names. Suggestions for another base, or for a variant
 /// not on this machine, mark nothing. `game` only suggests: the pick is
-/// not changed (docs/game/forge-map-variants.md, "How a pick names a map variant").
+/// not changed (docs/extensions/forge/forge-map-variants.md, "How a pick names a map variant").
 pub fn suggest(
     listed: &mut [crate::lobby_mode::VariantEntry],
     game: &::variants::portable::Bundle,

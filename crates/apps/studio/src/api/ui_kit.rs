@@ -1,5 +1,5 @@
 //! `ui.consistency` and `ui.components`: the design system's checks and
-//! its catalogue (docs/game/ui-builder.md "The design system" and
+//! its catalogue (docs/extensions/game/ui-builder.md "The design system" and
 //! "Consistency"). Both read the kit alone: no disc, no window state.
 
 use serde_json::Value;

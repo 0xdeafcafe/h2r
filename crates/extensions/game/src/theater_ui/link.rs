@@ -535,7 +535,7 @@ pub(super) struct Driver(pub Theater);
 impl Feature for Driver {
     fn manifest(&self) -> hooks::Manifest {
         hooks::Manifest::new("theater-link", "Open a linked film page")
-            .doc("docs/runtime/agent-api.md")
+            .doc("docs/extensions/agent/agent-api.md")
     }
 
     fn build(&self, b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {

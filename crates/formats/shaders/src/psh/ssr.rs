@@ -1,4 +1,4 @@
-//! Screen-space reflections for cube fetches (docs/graphics/graphics-options.md,
+//! Screen-space reflections for cube fetches (docs/rewrites/native-render/post/graphics-options.md,
 //! "Reflections", the Full value).
 //!
 //! [`super::PixelOptions::ssr`] marks the stages whose cube fetch is a

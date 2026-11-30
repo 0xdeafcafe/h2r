@@ -1,5 +1,5 @@
 //! `d6a70`, the shield-depleted step the depletion `d6800` ends with, as a
-//! typed kernel (docs/engine/lifted-to-rust-map.md, slice K). Read at its
+//! typed kernel (docs/rewrites/sim-bridge/lifted-to-rust-map.md, slice K). Read at its
 //! address with `h2 disasm`; the object is in `edi`, there is no stack
 //! argument and it answers whatever `ba7f0` leaves in `eax`.
 //!

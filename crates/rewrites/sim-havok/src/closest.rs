@@ -1,5 +1,5 @@
 //! The closest-feature query `0x003048a0` as the game calls it
-//! (docs/engine/havok-convex.md, "The query arm"): [`query`] runs
+//! (docs/rewrites/sim-havok/havok-convex.md, "The query arm"): [`query`] runs
 //! [`gjk::query`] with every call it makes out answered in Rust. Each
 //! shape's `vt[+0x30]` and `vt[+0x34]` is picked by the function pointer
 //! in its vtable and answered by its port in [`crate::shape_support`];

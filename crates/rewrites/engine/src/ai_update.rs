@@ -1,5 +1,5 @@
 //! Tick phase 3, `ai_update` `0x001c83c0` (`AI_UPDATE`), in Rust
-//! (docs/engine/sim-rewrite.md, "AI: the port plan").
+//! (docs/rewrites/sim-rewrite.md, "AI: the port plan").
 //!
 //! The guest body, whole (no stack frame, no register inputs to its
 //! callees):

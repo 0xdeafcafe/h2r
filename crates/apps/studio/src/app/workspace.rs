@@ -1,4 +1,4 @@
-//! Studio's side of the tag workspace (docs/editor/tag-workspace.md):
+//! Studio's side of the tag workspace (docs/tools/workspace/tag-workspace.md):
 //! where the tags tree lives, the plan that keeps it current with the
 //! disc, extraction on a worker thread (the first start's every map, and
 //! the stale parts of a later start in the background), the sizes the
@@ -6,7 +6,7 @@
 //! (`ui/workspace.rs`) and the agent API's `workspace.*`
 //! (`api/workspace.rs`) are this state's two views.
 //!
-//! The tree is the extractor's cache (docs/formats/tag-repo.md): game
+//! The tree is the extractor's cache (docs/formats/tags/tag-repo.md): game
 //! data under the data root (the `tags_root` setting, `<data>/tags/`
 //! unless set), never inside a Git checkout, and nothing of it is
 //! committed. It is read-only to every tool but the extractor, and is
@@ -28,7 +28,7 @@ use tags::schema::Schema;
 use crate::App;
 
 /// A build cache is unused after this long
-/// (docs/editor/tag-workspace.md, "Size and cleanup").
+/// (docs/tools/workspace/tag-workspace.md, "Size and cleanup").
 const UNUSED_AFTER: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 
 /// The workspace state in the [`App`]: the tree's root and disc, the plan
@@ -37,7 +37,7 @@ const UNUSED_AFTER: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 #[derive(Default)]
 pub struct Workspace {
     /// The `tags_root` setting: where the tree lives, `<data>/tags/`
-    /// unless set (docs/editor/tag-workspace.md, "The tree and its
+    /// unless set (docs/tools/workspace/tag-workspace.md, "The tree and its
     /// versions"). Saved with the layout.
     root: Option<PathBuf>,
     /// The disc the tree is kept current with: the one last extracted
@@ -204,7 +204,7 @@ impl std::fmt::Display for ExtractRefusal {
     }
 }
 
-/// What the tree's record says (docs/formats/tag-repo.md, "Versions"):
+/// What the tree's record says (docs/formats/tags/tag-repo.md, "Versions"):
 /// the maps extracted, the tags, lossy and refused counts, the variants,
 /// and the versions it was extracted under.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -487,7 +487,7 @@ impl App {
             .unwrap_or_else(|| self.data_root().join("tags"))
     }
 
-    /// The first start's page shows (docs/editor/tag-workspace.md, "First
+    /// The first start's page shows (docs/tools/workspace/tag-workspace.md, "First
     /// start"): no tree, nothing extracted this session, and no source
     /// open other than a disc image (the disc the page asks for; a loose
     /// map or a folder of them is worked on without a tree).
@@ -499,7 +499,7 @@ impl App {
                 .is_none_or(|s| matches!(s, editor_core::MapSource::Disc(_)))
     }
 
-    /// The background plan of a later start (docs/editor/tag-workspace.md,
+    /// The background plan of a later start (docs/tools/workspace/tag-workspace.md,
     /// "First start"): with a tree and a disc, run the plan and extract
     /// what is stale while the window keeps working. With no tree the
     /// start page shows instead, and nothing runs.
@@ -708,7 +708,7 @@ impl App {
         self.poll_workspace();
     }
 
-    /// `workspace.status` (docs/editor/agent-api.md): the tree, the
+    /// `workspace.status` (docs/apps/studio/agent-api/agent-api.md): the tree, the
     /// plan's stale parts, an extraction in progress, the last one's
     /// outcome, and the sizes of everything the workspace holds. Sizes
     /// are walked once and kept until the next extraction or prune.
@@ -803,7 +803,7 @@ impl App {
         }
     }
 
-    /// `workspace.prune` (docs/editor/tag-workspace.md, "Size and
+    /// `workspace.prune` (docs/tools/workspace/tag-workspace.md, "Size and
     /// cleanup"): raw resources nothing names (no tag, manifest or extent table), generated layers no
     /// project asks for, and build caches unused for a week. The tree
     /// itself is never pruned in part. With `dry_run`, what would go.
@@ -906,7 +906,7 @@ pub fn disc_summary(disc: &Path) -> Result<(Vec<String>, u64), String> {
 }
 
 /// The bytes of everything the workspace accounts
-/// (docs/editor/tag-workspace.md, "Size and cleanup"): the tree, each
+/// (docs/tools/workspace/tag-workspace.md, "Size and cleanup"): the tree, each
 /// layer under `<data>/workspace/`, each project's build cache, and each
 /// package under `<data>/maps/`.
 #[derive(Clone, Debug, Default)]

@@ -1,5 +1,5 @@
 //! Open file objects as plain data, for machine snapshots
-//! (docs/runtime/snapshots.md, phase 3). A save records every open object
+//! (docs/runtime/snapshot/snapshots.md, phase 3). A save records every open object
 //! by device and path with its handle numbers, options, position and
 //! search cursor; a load re-opens them on the booted VFS's mounts under the
 //! same numbers. A file open for writing also carries its whole contents

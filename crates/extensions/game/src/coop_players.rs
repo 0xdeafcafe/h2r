@@ -1,4 +1,4 @@
-//! Co-op with more than two players (docs/live/live-coop-join.md section
+//! Co-op with more than two players (docs/live/coop/live-coop-join.md section
 //! 13): where players 3 to 16 start, respawn and stand when the level's
 //! scripts move only the first two.
 //!
@@ -85,7 +85,7 @@ pub const GROUND_PROBE: f32 = 0.5;
 /// `call rel32`): the return address its placement is known by.
 pub const RESPAWN_PLACE_RETURN: u32 = 0x0014_cffd + 5;
 
-/// Guest layouts (docs/live/live-coop-join.md section 13, all read in the
+/// Guest layouts (docs/live/coop/live-coop-join.md section 13, all read in the
 /// disassembly).
 pub mod layout {
     /// Datum array header: element data, the index limit, the in-use bits.
@@ -106,7 +106,7 @@ pub mod layout {
     pub const OBJECT_PARENT: u32 = 0x14;
     pub const OBJECT_POSITION: u32 = 0x30;
     /// Scenario: starting locations (count, then the address of the
-    /// first); `0x34` each, the position at `+0` (docs/editor/scenario-editor.md).
+    /// first); `0x34` each, the position at `+0` (docs/tools/scenario-edit/scenario-editor.md).
     pub const SCENARIO_STARTS: u32 = 0x100;
     pub const START_STRIDE: u32 = 0x34;
     /// Game globals: the options' mode (1 campaign) at `+8`.
@@ -274,7 +274,7 @@ pub fn game_tick<M: GuestMemory + ?Sized>(m: &M) -> Option<u32> {
 }
 
 /// Whether the spawn of `p` is a friend joining the running game
-/// (docs/live/live-coop-join.md 14.9.5): a first spawn at tick
+/// (docs/live/coop/live-coop-join.md 14.9.5): a first spawn at tick
 /// [`JOIN_SPAWN_TICKS`] or later, with another player alive to stand by
 /// ([`spots::group_anchor`]). Any index: a host that started alone has
 /// its first friend at index 1.
@@ -368,7 +368,7 @@ fn lock(s: &Mutex<State>) -> std::sync::MutexGuard<'_, State> {
 }
 
 /// Why `coop-players` can't be snapshotted now
-/// (docs/runtime/snapshots.md): armed ([`Arm::snapshot_live`]), or a
+/// (docs/runtime/snapshot/snapshots.md): armed ([`Arm::snapshot_live`]), or a
 /// spawn of ours is running. Disarmed, the gather, cinematic and volume
 /// state is read only while armed, and a load starts it fresh as a new
 /// session would; the spawn and gather calls themselves are continuations
@@ -816,7 +816,7 @@ impl hooks::Feature for CoopPlayers {
             FEATURE,
             "Co-op over Live: players 3 to 16 start on spots around the starting locations, follow the scripts' players and count for checkpoints by majority",
         )
-        .doc("docs/live/live-coop-join.md")
+        .doc("docs/live/coop/live-coop-join.md")
     }
 
     fn build(&self, b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {

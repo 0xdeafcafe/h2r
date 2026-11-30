@@ -1,7 +1,7 @@
-//! `host.quit` (docs/runtime/agent-api.md, "Close the window"): close the
+//! `host.quit` (docs/extensions/agent/agent-api.md, "Close the window"): close the
 //! game window as its close button does, asked for over the agent API. The
 //! lab uses it when the player allows a job to take the Mac
-//! (docs/runtime/lab.md, "Player consent before a job").
+//! (docs/apps/cli/lab.md, "Player consent before a job").
 //!
 //! The window shell (`app::shell`) [`attach`](Hub::attach)es to the
 //! process-wide [`Hub`] ([`hub`]) with a waker that asks its event loop to

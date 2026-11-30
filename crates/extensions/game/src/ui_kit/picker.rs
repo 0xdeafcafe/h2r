@@ -1,4 +1,4 @@
-//! The value picker (docs/game/ui-builder.md "The value picker"): A on a
+//! The value picker (docs/extensions/game/ui-builder.md "The value picker"): A on a
 //! setting row opens a dialog of that setting's values, as the game's own
 //! variant editor and Quick Options do. Its title is the setting's name in
 //! capitals, its list every value (more than six scroll), the current one
@@ -559,7 +559,7 @@ pub struct PickerTexts(pub Arc<Picker>);
 impl hooks::Feature for PickerTexts {
     fn manifest(&self) -> hooks::Manifest {
         hooks::Manifest::new(self.0.texts_id, "The value picker's texts")
-            .doc("docs/game/ui-builder.md")
+            .doc("docs/extensions/game/ui-builder.md")
     }
     fn build(&self, b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {
         let s = &self.0;

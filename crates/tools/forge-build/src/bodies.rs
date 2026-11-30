@@ -8,7 +8,7 @@
 //! holds them, with their sounds merged into the map's gestalt
 //! (`firefight_kit::copy_unit`). The bodies go in before the block-out
 //! set, so the starter set is what the cut order drops to make room for
-//! them (docs/game/forge-blockout.md, "The cut order").
+//! them (docs/extensions/forge/forge-blockout.md, "The cut order").
 //!
 //! A body that does not go in is a [`Row::Refused`] with its reason, and
 //! the build goes on: the Forge record names it (`record::BODY_REFUSED`),

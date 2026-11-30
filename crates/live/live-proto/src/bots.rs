@@ -1,4 +1,4 @@
-//! The bot roster (docs/game/bots.md §9.1): which bots a host runs, as the
+//! The bot roster (docs/live/bots/bots.md §9.1): which bots a host runs, as the
 //! server tells it, in Clankermatch's `MatchProposed` and in the answer to
 //! `POST /games/bots`. Bots are accounts: every entry has an xuid the
 //! server issued, and the host never changes a bot's identity, rank or
@@ -46,7 +46,7 @@ pub fn is_bot_xuid(x: Xuid) -> bool {
 }
 
 /// The mark a bot's name carries in the game: U+2699 GEAR and a space
-/// before its gamertag (docs/game/bots.md, "Clanker appearance and Live player options"). It is not part of the
+/// before its gamertag (docs/live/bots/bots.md, "Clanker appearance and Live player options"). It is not part of the
 /// account's name: a record names the bot without it ([`unmarked_units`]),
 /// and the site draws its own from the bot flag.
 pub const BOT_MARK: char = '\u{2699}';
@@ -144,7 +144,7 @@ pub struct RosterRequest {
     /// its lobby to this one (Halo 2 deletes the lobby's session and
     /// advertises a new one as a game starts and ends): the server rosters
     /// the bots of that session's roster again, so they keep their
-    /// accounts and names ([`CARRY_WINDOW_S`], docs/game/bots.md §9.5).
+    /// accounts and names ([`CARRY_WINDOW_S`], docs/live/bots/bots.md §9.5).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub carry_from: Option<String>,
 }
@@ -263,7 +263,7 @@ pub struct Personality {
     pub caution: f32,
     pub objective: f32,
     pub teamwork: f32,
-    /// 0 never taunts (docs/game/bots.md §3.5).
+    /// 0 never taunts (docs/live/bots/bots.md §3.5).
     pub taunt: f32,
 }
 

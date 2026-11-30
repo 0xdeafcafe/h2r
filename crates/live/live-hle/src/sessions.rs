@@ -49,22 +49,22 @@ pub struct LocalSession {
     /// Who finds it in the server's lists (and so in the custom games
     /// browser): the host's setting when it was last advertised.
     pub visibility: Visibility,
-    /// The host's loaded map, exactly (docs/game/maps.md §5), when a package
+    /// The host's loaded map, exactly (docs/formats/content/maps.md §5), when a package
     /// serves it; None for the disc's own map or when nothing says.
     pub map_id: Option<live_proto::maps::MapId>,
-    /// The skulls the host has on for its next game (docs/game/skulls.md "In
+    /// The skulls the host has on for its next game (docs/extensions/game/skulls.md "In
     /// multiplayer"), when any.
     pub skulls: Option<Vec<u8>>,
-    /// A co-op campaign lobby's level and difficulty (docs/live/live-coop.md,
+    /// A co-op campaign lobby's level and difficulty (docs/live/coop/live-coop.md,
     /// "Co-op over Live"): advertised with `flags: "coop"`.
     pub campaign: Option<live_proto::session::Campaign>,
     /// A co-op lobby's measured round trip to its guest, in ms.
     pub ping_ms: Option<u16>,
     /// The game variant's h2recomp options for the host's next game
-    /// (docs/game/game-options.md section 3), when the host set them.
+    /// (docs/extensions/game/game-options.md section 3), when the host set them.
     pub variant_ext: Option<live_proto::session::VariantExt>,
     /// The SHA-256 (64 lowercase hex digits) of the rules IR blob the host's
-    /// next game runs (docs/game/rules-engine.md, "Carrying a script"), when
+    /// next game runs (docs/formats/rules/rules-engine.md, "Carrying a script"), when
     /// the host set one.
     pub rules: Option<String>,
     /// The Firefight match the host's next game plays (docs/game/
@@ -80,7 +80,7 @@ struct Record {
     key: [u8; 16],
 }
 /// A guest task. `HeldEmpty` is a clanker hopper's search
-/// (docs/game/bots.md §8.4): no sessions, answered at `until` (running till
+/// (docs/live/bots/bots.md §8.4): no sessions, answered at `until` (running till
 /// then).
 enum Task {
     Session { id: [u8; 8], key: [u8; 16] },
@@ -507,7 +507,7 @@ impl Sessions {
     /// The host's game holds `bots` beside its signed-in users (boot, from
     /// the bot driver while a roster is in force): each hosted session is
     /// told of its players with `PlayerJoined` and `PlayerLeft`, so the
-    /// Live session counts them (docs/game/bots.md section 9.5). The bots
+    /// Live session counts them (docs/live/bots/bots.md section 9.5). The bots
     /// are `session`'s alone, the one their roster leased them to
     /// ([`session_players`]); every other session this console advertises
     /// (a Clankermatch's party lobby beside its match) gets its users only.
@@ -624,7 +624,7 @@ impl Sessions {
         }
     }
     /// Mark (or unmark) this console's open advertisements as a Forge-mode
-    /// lobby's (`flags: "forge"`, docs/game/forge-design.md): a shared
+    /// lobby's (`flags: "forge"`, docs/extensions/forge/forge-design.md): a shared
     /// Forge session's machines may use the co-op relay. A co-op campaign
     /// armed with [`Sessions::set_coop`] keeps its own flag; a lobby
     /// advertised while Forge is on is updated here, since the lobby itself
@@ -1430,7 +1430,7 @@ impl Sessions {
                     self.matchmaking = None;
                     self.matchmaking_hosted = None;
                 }
-                // A clanker hopper (docs/game/bots.md §8.4) returns no sessions
+                // A clanker hopper (docs/live/bots/bots.md §8.4) returns no sessions
                 // after its delay, and the game hosts.
                 let clanker = optimatch.and_then(|q| crate::clankermatch::clanker_search(ctx_clankers, q.hopper));
                 if let Some(hopper) = clanker {

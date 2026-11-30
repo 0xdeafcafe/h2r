@@ -1,5 +1,5 @@
 # Units (bipd, vehi): the object header, the unit layer 0xbc..0x1ec, then
-# each group. Layer bounds: docs/formats/objects.md.
+# each group. Layer bounds: docs/formats/tags/objects.md.
 struct unit 0x1c8
   0x0 struct obje obje -- the obje layer
   0xbc flags32 flags -- E bit 11 (no timed or linked control) and bit 28 (the ramp) tested by the control update 0x000c49b0; bit 11 also skips the powered seats 0x000c5eb0

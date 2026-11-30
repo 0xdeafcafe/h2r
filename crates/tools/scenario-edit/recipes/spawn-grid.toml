@@ -1,6 +1,6 @@
 # Sixteen starting locations on a 4 by 4 grid ahead of the base's first
 # one, three units apart, two teams in turn, each dropped onto the floor.
-# Nothing else is left in the level. docs/game/test-maps.md
+# Nothing else is left in the level. docs/tools/scenario-edit/test-maps.md
 name = "spawn-grid"
 title = "Spawn grid"
 purpose = "Sixteen starting locations on a grid three units apart, teams 0 and 1 in turn: where and how the game picks a spawn."

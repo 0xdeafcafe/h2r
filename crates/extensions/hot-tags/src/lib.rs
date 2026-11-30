@@ -1,4 +1,4 @@
-//! Live edits of the running game's tags (docs/graphics/hot-iteration.md).
+//! Live edits of the running game's tags (docs/platform/hot-render/hot-iteration.md).
 //!
 //! The loaded map's tags sit in guest memory at the addresses their own
 //! pointers use ([`index`]); the editor crates' definitions
@@ -24,7 +24,7 @@
 //! the tags but in the map files' raw blocks, which the guest pages in and
 //! evicts. [`raw`] writes them live: an overlay entry in the file view
 //! both the guest and the native renderer read, and the resident copy when
-//! there is one (docs/editor/realtime-edits.md).
+//! there is one (docs/apps/studio/realtime-edits.md).
 //!
 //! **Grown blocks.** A tag block that must hold more elements than the map
 //! gave it is copied into the edit [`arena`] and its `(count, address)`

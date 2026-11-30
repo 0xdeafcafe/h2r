@@ -1,4 +1,4 @@
-//! Converted levels in the tag store (docs/engine/asset-store.md, slice
+//! Converted levels in the tag store (docs/tools/workspace/asset-store.md, slice
 //! AS10): a map a converter wrote (the Halo 1 import, the Map Pack
 //! install) kept as a level of the store, found by its stem like a disc
 //! level, instead of a whole map file under `<data>/maps/` or

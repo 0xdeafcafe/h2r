@@ -1,4 +1,4 @@
-//! Watching a film from its state track (docs/game/theater.md, "Playing the
+//! Watching a film from its state track (docs/live/theater-state/theater.md, "Playing the
 //! state track"): `theater_state::Playback` steps the film's frames and its
 //! particles at 30 Hz, and each display frame its sample becomes the
 //! `FrameScene` the renderer draws, published through

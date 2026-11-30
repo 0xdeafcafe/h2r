@@ -1,6 +1,6 @@
 //! Which variant of a converted Halo 1 map the next game loads: Halo 1's
-//! sandbox (or assets) or Halo 2's (docs/halo1/multiplayer.md "Setting,
-//! Halo 1 maps sandbox", docs/halo1/campaign.md §5).
+//! sandbox (or assets) or Halo 2's (docs/tools/h1/multiplayer/multiplayer.md "Setting,
+//! Halo 1 maps sandbox", docs/tools/h1/campaign/campaign.md §5).
 //!
 //! The choice is made per game on the pregame screen and applies at the
 //! map's next open, with no restart:

@@ -1,6 +1,6 @@
 //! The aim net: a small network with weights written by hand, as an
 //! alternative to the hand-written tracking in `mind::look`
-//! (docs/game/bots.md §3.4.1). `aim_model = "net"` selects it.
+//! (docs/live/bots/bots.md §3.4.1). `aim_model = "net"` selects it.
 //!
 //! 18 inputs, one hidden layer of 24 ReLU units, 2 outputs clamped to
 //! -1..1. No training and no dependency: every weight below is built from

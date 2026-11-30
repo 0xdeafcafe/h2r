@@ -29,5 +29,5 @@ and need `H2_DISC` set to your own disc image
 
 ## Docs
 
-- [docs/formats/fonts.md](../../../docs/formats/fonts.md): format and evidence.
-- [docs/input/button-icons.md](../../../docs/input/button-icons.md)
+- [docs/formats/font/fonts.md](../../../docs/formats/font/fonts.md): format and evidence.
+- [docs/platform/input/button-icons.md](../../../docs/platform/input/button-icons.md)

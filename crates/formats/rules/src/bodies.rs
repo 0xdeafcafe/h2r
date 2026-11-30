@@ -1,7 +1,7 @@
 //! The bodies a host gives through `set_body`: Halo 2's two multiplayer
 //! bodies, each by the tag path a script names. See
-//! `docs/game/rules-engine.md`, "The engine API", and the evidence in
-//! `docs/game/notes/2026-11-24-siege-spawns-and-bodies.md`.
+//! `docs/formats/rules/rules-engine.md`, "The engine API", and the evidence in
+//! `docs/formats/rules/notes/2026-11-24-siege-spawns-and-bodies.md`.
 //!
 //! A multiplayer player's body is the map's player representation that the
 //! player's model byte picks (the active configuration's model, player

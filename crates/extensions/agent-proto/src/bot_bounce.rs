@@ -1,5 +1,5 @@
 //! `bots.bounce_to`, `bots.bounce_status`: send a brain-driven bot
-//! somewhere by way of a superbounce (docs/runtime/agent-api.md, "Bounce
+//! somewhere by way of a superbounce (docs/extensions/agent/agent-api.md, "Bounce
 //! routes"; the plan is `bots::bounce_route`). Wire types only.
 
 use serde::{Deserialize, Serialize};
@@ -102,7 +102,7 @@ pub struct BounceStatus {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub practice: Option<BouncePractice>,
     /// The knobs the route's site is flown with (its learned line's, or a
-    /// training try's; docs/game/bounce-search.md); `null` for the
+    /// training try's; docs/live/bots/training/bounce-search.md); `null` for the
     /// route's own.
     #[serde(default)]
     pub knobs: Option<LearnedKnobs>,
@@ -127,7 +127,7 @@ pub struct BouncePractice {
     pub train: Option<PracticeTrain>,
 }
 
-/// A training bot's round (docs/game/bounce-search.md, "The search").
+/// A training bot's round (docs/live/bots/training/bounce-search.md, "The search").
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct PracticeTrain {
     /// The site's stand point, as its learned line keys it.
@@ -146,7 +146,7 @@ pub struct PracticeTrain {
 }
 
 /// A bounce site's knobs, by the learned file's keys
-/// (docs/game/bounce-search.md, "The knobs"): only those set. One left out
+/// (docs/live/bots/training/bounce-search.md, "The knobs"): only those set. One left out
 /// is the route's own.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -192,7 +192,7 @@ pub struct LearnedKnobs {
 }
 
 /// What a map's learned file says of a bounce spot (`superbounce.spots`'
-/// `learned`; docs/game/bounce-search.md, "The file").
+/// `learned`; docs/live/bots/training/bounce-search.md, "The file").
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct SpotLearned {
     /// `open`, `learned`, `partial`, `dead` or `blocked`.

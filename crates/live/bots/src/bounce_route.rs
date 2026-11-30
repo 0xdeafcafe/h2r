@@ -1,4 +1,4 @@
-//! Bounce routes (docs/game/bots.md, "Superbounce routes"): get a bot
+//! Bounce routes (docs/live/bots/bots.md, "Superbounce routes"): get a bot
 //! from where it is to a point using a superbounce, and run that as the
 //! bot's whole pad.
 //!
@@ -46,7 +46,7 @@ pub const LEDGE_REACH: f32 = 3.0;
 /// The drop every takeoff aims for: from the flight's apex to the target,
 /// origin to origin
 /// (`superbounce::rule::DROP_BEST`). The sweep's one tick then comes as
-/// the body reaches the floor (docs/game/superbounce.md, "The bounce
+/// the body reaches the floor (docs/live/superbounce/superbounce.md, "The bounce
 /// rule").
 pub const DROP_AIM: f32 = rule::DROP_BEST;
 /// The landing aims this near (world units) a floor-polygon edge, or
@@ -109,7 +109,7 @@ pub fn launch_floor(m: &MapData, s: &Site) -> Option<Vec3> {
 }
 
 /// Where a drop onto `s` is taken from: the learned launch point
-/// (`fx fy fz`, docs/game/bounce-search.md), else the spot's own takeoff
+/// (`fx fy fz`, docs/live/bots/training/bounce-search.md), else the spot's own takeoff
 /// (a measured recipe's, [`crate::glitches::Bounce::takeoff`]), else what
 /// `ledge` finds ([`launch_floor`] in play).
 pub fn launch_from(s: &Site, ledge: Ledge) -> Option<Vec3> {
@@ -187,7 +187,7 @@ pub enum Step {
     /// [`drop_takeoff`]) and down onto the site, aiming at its target,
     /// until it launches.
     Drop { from: Vec3, site: Site },
-    /// The next bounce of a chain (docs/game/bots.md, "Chains"): in the
+    /// The next bounce of a chain (docs/live/bots/bots.md, "Chains"): in the
     /// air off the last launch, steer the landing onto the site's target,
     /// until it launches again or comes down without (the chain is over:
     /// any further `Chain` step is passed over).
@@ -493,7 +493,7 @@ fn route(ask: &Ask, c: &Candidate, why: Why) -> Plan {
 ///
 /// A site needs a crouch spot to prime at unless the bot is primed
 /// already: an unprimed landing does not bounce
-/// (docs/game/superbounce.md). Sites that need a drop onto them are not
+/// (docs/live/superbounce/superbounce.md). Sites that need a drop onto them are not
 /// used ([`plan_with`] uses them). Proven sites and crouch spots come
 /// before likely ones.
 pub fn plan(ask: &Ask, known: &Known, walk: Walk) -> Plan {
@@ -857,14 +857,14 @@ const TICKS: f32 = 30.0;
 /// superbounce scan's fit of the recipe (`superbounce::bounce`'s
 /// `GRAVITY`), and what the round-3 bounce-practice runs show: a standing
 /// jump's vertical speed goes from +3.08 to -2.90 in 43 ticks
-/// (docs/game/notes/2026-11-21-bot-bounce-sim.md).
+/// (docs/live/bots/notes/2026-11-21-bot-bounce-sim.md).
 pub const FALL_GRAVITY: f32 = 4.15;
 /// A jump's vertical speed on its first tick (world units a second): the
 /// same runs, every jump.
 pub const JUMP_VZ: f32 = 3.08;
 /// The ground speed at full stick (world units a second): the drill runs
 /// at a stick of 1 ran at 1.96 to 2.12 (ground-truth 7,
-/// docs/game/notes/2026-11-21-bot-bounce-sim.md).
+/// docs/live/bots/notes/2026-11-21-bot-bounce-sim.md).
 pub const RUN_SPEED: f32 = 2.0;
 /// The smallest stick that moves the body: past the move stick's dead
 /// zone (`nav::route`'s 0.15). The runs' standing jumps held 0.15 of
@@ -878,7 +878,7 @@ pub const TAKEOFF_EARLY: f32 = 0.05;
 /// Ticks from the pad asking to the body doing it: the drill runs' jumps
 /// left the floor 4 to 6 ticks after the press, and their air steering
 /// swung the sideways speed up and down 7 ticks a side, the swing of a
-/// steering some 4 ticks late (docs/game/notes/2026-11-21-bot-bounce-sim.md).
+/// steering some 4 ticks late (docs/live/bots/notes/2026-11-21-bot-bounce-sim.md).
 pub const INPUT_LAG: u32 = 5;
 /// In the air the stick lets go when the landing, as it flies, comes down
 /// this near the target (world units): the recipe's "easing off the stick
@@ -908,7 +908,7 @@ pub fn fall_time(height: f32, vz: f32) -> Option<f32> {
 }
 
 /// The ground speed (world units a second) a stick runs at, from what the
-/// drill runs measured (docs/game/notes/2026-11-21-bot-bounce-sim.md):
+/// drill runs measured (docs/live/bots/notes/2026-11-21-bot-bounce-sim.md):
 /// nothing inside the dead zone, about 1.05 at 0.6 to 0.85 of stick (the
 /// committed run asked for 0.6 to 0.8 and got 1.02 to 1.08; a gain of 2
 /// on the same asked more and got 0.9 to 1.75), and 2.0 at 1. Not linear:
@@ -1184,7 +1184,7 @@ pub fn air_stick(v: [f32; 2], miss: [f32; 2], rem: f32, gain: f32, letgo: f32) -
 
 // ---- the knobs a site is flown with ----
 
-/// The numbers a route flies a site by (docs/game/bounce-search.md, "How
+/// The numbers a route flies a site by (docs/live/bots/training/bounce-search.md, "How
 /// the route uses a line"): each is the site's learned knob
 /// ([`Site::knobs`]) when its line sets one, else the route's own. Made by
 /// [`flown`], the one place a knob meets the route; [`OrderRun`]'s drop,
@@ -1272,7 +1272,7 @@ fn takeoff_as(from: Vec3, site: &Site, slow: f32, jump: bool) -> Option<Takeoff>
 /// How `site` is flown from the launch point `from` (a standing site: its
 /// approach; only the heading reads it) with the route's tuning `tune`:
 /// each knob the site's line sets, else the route's own value
-/// (docs/game/bounce-search.md, "The knobs"). With no knob set it is
+/// (docs/live/bots/training/bounce-search.md, "The knobs"). With no knob set it is
 /// exactly what the route plays without a learned file. A drop's `how`
 /// with no `run` set takes the stick [`drop_takeoff`] would for that
 /// `how`.
@@ -1363,7 +1363,7 @@ enum State {
     },
 }
 
-/// Breaking the glass before a crouch spot's walk in (docs/game/bots.md,
+/// Breaking the glass before a crouch spot's walk in (docs/live/bots/bots.md,
 /// "Breaking the glass"): the pieces (`crate::glass`) in its way, by
 /// breakable index and where a shot at each aims, lowest first.
 #[derive(Clone, Debug)]
@@ -1488,7 +1488,7 @@ pub const FLIGHTS: usize = 8;
 
 /// One jump or drop of a bounce step, from the takeoff to the landing:
 /// what the practice's line for the try says
-/// (docs/game/bots.md, "Practising bounces").
+/// (docs/live/bots/bots.md, "Practising bounces").
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Leap {
     /// The tick it left: the jump pressed, or, a walk-off, the floor left.

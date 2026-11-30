@@ -1,5 +1,5 @@
 //! The projectile step's small callees as typed entries
-//! (docs/engine/lifted-to-rust-map.md, "Projectile leaves"), over
+//! (docs/rewrites/sim-bridge/lifted-to-rust-map.md, "Projectile leaves"), over
 //! `sim_objects::projectile_leaves`: `fd410`, `fd460`, `faa30`, `11d000`
 //! and `b9d20`. They call no guest code. Each is also what the lifted
 //! callers reach through the hook.

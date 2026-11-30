@@ -1,8 +1,8 @@
 //! The weapons a host gives through `set_loadout`: the multiplayer weapon
 //! list's, each by the tag path a script names and the starting-weapon
 //! value (settings 89 and 94) the game maps to the list's slot. See
-//! `docs/game/rules-engine.md`, "The engine API", and
-//! `docs/game/game-options.md`, "Starting weapon \"None\"".
+//! `docs/formats/rules/rules-engine.md`, "The engine API", and
+//! `docs/extensions/game/game-options.md`, "Starting weapon \"None\"".
 //!
 //! The host asks the game's own routine, `STARTING_WEAPON_PICK`
 //! (`0x19eda0`), for the tag of a value, so the map's multiplayer globals

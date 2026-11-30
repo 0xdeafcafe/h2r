@@ -1,5 +1,5 @@
 //! A candidate dynamic light and its guest draw, when selected
-//! (docs/graphics/framescene.md, slice 3): the light, and the layers it
+//! (docs/rewrites/frame-scene/frame-scene.md, slice 3): the light, and the layers it
 //! runs in the passes' order, each with the target it draws into and the
 //! stencil mode set before it. `scene_extract::layout::light_passes`
 //! derives the steps from the guest's inputs at the passes' entry.
@@ -53,7 +53,7 @@ pub struct Light {
     pub guest_weight: Option<f32>,
     /// View-candidate inputs and constants, when its record reads.
     pub candidate: Option<LightCandidate>,
-    /// A host light (docs/game/forge-monitor-appearance.md, ML5): a light
+    /// A host light (docs/extensions/forge/forge-monitor-appearance.md, ML5): a light
     /// the host process adds after extraction, with no light datum and no
     /// `ligh` tag; the seat whose body carries it. `None` for the game's
     /// own lights.
@@ -183,7 +183,7 @@ pub struct LightProjection {
 }
 
 /// One light's constants as its passes read them, words as the game
-/// stores them (docs/graphics/native-lights-constants.md, "Engine
+/// stores them (docs/rewrites/native-render/lighting/native-lights-constants.md, "Engine
 /// constants"); `engine::light_constants` and `engine::light_passes`
 /// compute them without writing guest memory.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]

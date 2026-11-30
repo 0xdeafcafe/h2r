@@ -1,6 +1,6 @@
 //! The game's own functions, called for `sim.*`: teleports
 //! (`sim.state.set`'s `pos` and facing), `sim.give` and `sim.spawn`
-//! (docs/runtime/agent-api.md, "sim").
+//! (docs/extensions/agent/agent-api.md, "sim").
 //!
 //! A game method can't call into the guest: it runs in the tick observer,
 //! after the tick. So it queues a [`Call`] on the [`Queue`] and defers its
@@ -8,7 +8,7 @@
 //! `game_tick`, finds the queue full at the start of the next tick, makes
 //! the calls with an async body ([`run_queued`]), then runs the tick itself
 //! (its chain runs again and, this time, continues), as our skulls do
-//! (docs/game/skulls.md, "Calls into the game"). The method's deferred
+//! (docs/extensions/game/skulls.md, "Calls into the game"). The method's deferred
 //! answer reads the outcome after that tick.
 //!
 //! What each call does, all in the retail XBE:
@@ -71,13 +71,13 @@
 //!   entry: the same `placement_data_new` and `object_new` as a respawn,
 //!   with the entry's index written at placement `+0x10` first
 //!   (`addr::PLACEMENT_INDEX`).
-//! - **Queue a game** is the level boot's sequence (docs/runtime/level-boot.md)
+//! - **Queue a game** is the level boot's sequence (docs/apps/app/level-boot.md)
 //!   run from a tick: the host gives the steps ([`GameStep`]: the game's
 //!   option builders, our field writes, its options check and its queue,
 //!   `0x18e790`), over an options block in the scratch
 //!   ([`SCRATCH_OPTIONS`]). The game loads the queued options at its next
 //!   transition, as it does the main menu's own start. `maps.test.load`
-//!   uses it (docs/game/test-maps.md).
+//!   uses it (docs/tools/scenario-edit/test-maps.md).
 //! - **Reactivate the structure** is the second half of a BSP switch to
 //!   the BSP already loaded, which `BSP_SWITCH` (`0x11c1b0`) itself skips
 //!   (it returns at once when the asked BSP is both the loaded one,
@@ -89,7 +89,7 @@
 //!   The BSP's tag data is not loaded again, so a live collision commit's
 //!   pairs stay. `edit.collision.commit` runs it
 //!   (`crate::hot::collision::QueuedActivation`;
-//!   docs/editor/realtime-edits.md, "Collision").
+//!   docs/apps/studio/realtime-edits.md, "Collision").
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -187,11 +187,11 @@ const SCRATCH_FORWARD: u32 = 0xdc;
 const SCRATCH_UP: u32 = 0xe8;
 /// Where [`Call::QueueGame`] builds its options.
 pub const SCRATCH_OPTIONS: u32 = 0x100;
-/// The game options block's size (docs/runtime/level-boot.md).
+/// The game options block's size (docs/apps/app/level-boot.md).
 pub const OPTIONS_SIZE: u32 = 0x1118;
-/// OPTIONS_QUEUE marks its single pending options block (docs/runtime/level-boot.md).
+/// OPTIONS_QUEUE marks its single pending options block (docs/apps/app/level-boot.md).
 pub(super) const OPTIONS_PENDING: u32 = 0x004e_d39d;
-/// Destination of OPTIONS_QUEUE's copy (docs/runtime/level-boot.md).
+/// Destination of OPTIONS_QUEUE's copy (docs/apps/app/level-boot.md).
 pub(super) const PENDING_OPTIONS: u32 = 0x004e_d3a8;
 /// The scratch [`CallsFeature`] allocates.
 pub const SCRATCH_SIZE: u32 = 0x1300;
@@ -704,7 +704,7 @@ impl Queue {
     }
 
     /// The edit arena placement blocks grow into
-    /// (docs/editor/realtime-edits.md, "Four write primitives").
+    /// (docs/apps/studio/realtime-edits.md, "Four write primitives").
     pub fn set_arena(&mut self, arena: hot_tags::arena::Link) {
         self.arena = Some(arena);
     }
@@ -2208,7 +2208,7 @@ impl hooks::Feature for CallsFeature {
             FEATURE,
             "Agent API: the game's own functions for sim.give, sim.spawn, teleports and maps.test.load",
         )
-        .doc("docs/runtime/agent-api.md")
+        .doc("docs/extensions/agent/agent-api.md")
     }
 
     fn build(&self, b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {

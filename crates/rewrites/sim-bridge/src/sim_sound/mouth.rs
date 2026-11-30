@@ -2,8 +2,8 @@
 //! and its body `0x18c720`, the sound class `0x221810`, the extra-info
 //! resource's residency (`0x12de70`, flags 2), the aperture sampler
 //! `0x218e50`, the aperture step `0x18c9b0` and the facial sequence
-//! `0x18ca20` (docs/engine/sound-instances.md, "Owners";
-//! docs/halo1/sounds.md, "Dialogue mouth curves").
+//! `0x18ca20` (docs/rewrites/sim-sound/sound-instances.md, "Owners";
+//! docs/tools/h1/assets/sounds.md, "Dialogue mouth curves").
 //!
 //! [`gate`] runs everything up to the residency answer and [`finish`]
 //! the rest, so a caller can ask the guest's resource cache in between

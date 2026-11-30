@@ -1,5 +1,5 @@
 //! Save, Save as and Load on the map variant store, with their questions
-//! and notices (docs/game/forge-map-variants-ui.md, "Saving, loading and
+//! and notices (docs/extensions/forge/forge-map-variants-ui.md, "Saving, loading and
 //! renaming").
 use std::time::Duration;
 

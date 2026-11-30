@@ -1,5 +1,5 @@
-//! `GET /v1/sessions/{id}/relay`: the co-op relay (docs/live/live-api.md, "Co-op
-//! relay"; docs/live/live-coop.md). A WebSocket that hands each binary message
+//! `GET /v1/sessions/{id}/relay`: the co-op relay (docs/live/live-server/api/live-api.md, "Co-op
+//! relay"; docs/live/coop/live-coop.md). A WebSocket that hands each binary message
 //! from one member of a co-op session to the other, for two machines that
 //! cannot reach each other directly.
 //!
@@ -7,7 +7,7 @@
 //! - The author must be a member: the session's host, or an account whose
 //!   invitation to this session was accepted. The session must be open and
 //!   advertised with `flags: "coop"` or `flags: "forge"` (a shared Forge
-//!   session, docs/game/forge-design.md).
+//!   session, docs/extensions/forge/forge-design.md).
 //! - A room holds two members. A member that connects again replaces its
 //!   old socket; a third account is refused.
 //! - A binary message is at most [`MAX_RELAY_MESSAGE`] bytes and a socket

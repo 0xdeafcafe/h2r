@@ -1,6 +1,6 @@
-//! A starting point's weight in the game (docs/game/forge-map-variants.md,
+//! A starting point's weight in the game (docs/extensions/forge/forge-map-variants.md,
 //! "Properties without a retail field"; the reading is
-//! docs/engine/notes/2026-11-27-forge-spawner-rows.md).
+//! docs/extensions/forge/notes/2026-11-27-forge-spawner-rows.md).
 //!
 //! The spawn chooser (`PLAYER_SPAWN_LOCATION`) keeps the starting location
 //! with the heaviest weight that passes the free-spot test. The weight

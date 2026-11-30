@@ -1,4 +1,4 @@
-//! Dedicated host rooms (docs/live/dedicated-host.md#packed-hosts). Only
+//! Dedicated host rooms (docs/live/live-server/dedicated-host/dedicated-host.md#packed-hosts). Only
 //! LiveHub can reach these bindings. Control requests have no public route.
 //!
 //! Each class binding holds three kinds of room, told apart by name:

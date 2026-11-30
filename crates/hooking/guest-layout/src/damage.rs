@@ -1,4 +1,4 @@
-//! The damage report (docs/live/live-gamestate.md section 7, "Damage-aware
+//! The damage report (docs/retail/live-gamestate.md section 7, "Damage-aware
 //! alternative"): the record the damage report function `0x000d9640`
 //! applies to its victim, once per damage instance (custom ABI: `EDI` the
 //! report, the victim object datum on the stack). It adds [`DamageReport::BODY`]
@@ -60,7 +60,7 @@ pub struct KillingDamage {
 }
 
 /// At PLAYER_KILLED entry, recover the depleting report from the active
-/// DAMAGE_REPORT call (docs/live/live-gamestate.md section 7). For a
+/// DAMAGE_REPORT call (docs/retail/live-gamestate.md section 7). For a
 /// direct call outside the attribution routine, use the supplied argument.
 pub fn killing_damage(
     memory: &dyn crate::GuestMemory,

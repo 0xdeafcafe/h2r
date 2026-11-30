@@ -1,5 +1,5 @@
 //! The scenery update `10a2f0` as typed Rust over typed guest callouts
-//! (docs/engine/object-update.md, "Typed guest callouts"), replacing the
+//! (docs/rewrites/sim-objects/object-update.md, "Typed guest callouts"), replacing the
 //! register-level body that was `engine::sim_objects::scenery`.
 //!
 //! The kernel is `sim_objects::scenery::update`, `async` over
@@ -145,7 +145,7 @@ pub const REPLACED: [&points::Point; 1] = [&points::SCENERY_UPDATE];
 
 /// The guest functions the entry calls out to, and the callback it hands
 /// the advance. Declared so the lift keeps them
-/// (docs/lifter/lift-pruning.md, "The replaced list").
+/// (docs/recompiler/emit/lift-pruning.md, "The replaced list").
 pub const GUEST_CALLS: &[u32] = &[ADVANCE, ADVANCE_CALLBACK, PRELOAD, WAKE];
 
 pub(crate) fn install(b: &mut Builder) {

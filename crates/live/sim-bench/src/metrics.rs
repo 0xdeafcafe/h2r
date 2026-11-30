@@ -1,4 +1,4 @@
-//! The metrics tally and the match report (docs/runtime/sim.md §6).
+//! The metrics tally and the match report (docs/live/sim-bench/sim.md §6).
 //!
 //! Pure: the boot glue reads the game (a snapshot each tick, the shot, hit
 //! and kill hooks, the bots' brains) and feeds plain values in here. Player
@@ -88,7 +88,7 @@ pub const AIM_STICK_MOVING: f32 = 0.05;
 /// fights: the time to kill starts again.
 pub const TTK_GAP: u32 = 150;
 
-/// How a bot's aim moved over a match (docs/runtime/sim.md §6).
+/// How a bot's aim moved over a match (docs/live/sim-bench/sim.md §6).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct AimReport {
     /// Views of a tracked target.
@@ -493,14 +493,14 @@ impl PhantomCosts {
     }
 }
 
-/// The guest arrays the census counts (docs/runtime/sim.md §6,
+/// The guest arrays the census counts (docs/live/sim-bench/sim.md §6,
 /// `guest_census`), by their data-array names; [`CensusSample::arrays`]
 /// is in this order.
 pub const CENSUS_ARRAYS: [&str; 5] = ["effect", "particle_system", "particles", "decals", "lights"];
 
 /// One tick's read of the guest's presentation-side state: what a
 /// headless match still holds that nobody looks at
-/// (docs/perf/sim-headless-skips.md). `None` where the read failed.
+/// (docs/live/sim-bench/sim-headless-skips.md). `None` where the read failed.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct CensusSample {
     /// The local-user count.
@@ -744,31 +744,31 @@ pub struct Report {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dispatch_per_tick: Option<BTreeMap<String, f64>>,
     /// The superbounce practice's tally, in a match with `superbounce`
-    /// on ([`crate::bounce`]; docs/runtime/sim.md, "Bounce practice").
+    /// on ([`crate::bounce`]; docs/live/sim-bench/sim.md, "Bounce practice").
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bounce: Option<crate::bounce::BounceReport>,
     /// The seam drops' records, in a match with a `[drops]` table
-    /// ([`crate::drops`]; docs/runtime/sim.md, "Seam drops").
+    /// ([`crate::drops`]; docs/live/sim-bench/sim.md, "Seam drops").
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub drops: Option<crate::drops::DropsRun>,
     /// The bounce search's records, in a match with a `[bounces]` table
-    /// ([`crate::bounces`]; docs/runtime/bounce-search.md).
+    /// ([`crate::bounces`]; docs/live/bots/training/bounce-search-fork.md).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bounces: Option<crate::bounces::BouncesRun>,
     /// A Firefight match's rounds cleared, outcome and per-team score
-    /// ([`crate::firefight::FirefightReport`]; docs/runtime/sim.md,
+    /// ([`crate::firefight::FirefightReport`]; docs/live/sim-bench/sim.md,
     /// "Firefight").
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub firefight: Option<crate::firefight::FirefightReport>,
     /// The scores at the start of each round of a rules script, in round
-    /// order (docs/runtime/sim.md, "Rounds"): the first round's, then each
+    /// order (docs/live/sim-bench/sim.md, "Rounds"): the first round's, then each
     /// later round's as the game reset it. Empty without a script.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub rounds: Vec<RoundScores>,
     /// The flat RAM window's fixups per tick; `None` without a window.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub flat: Option<FlatReport>,
-    /// The guest census over the match (docs/runtime/sim.md §6); `None`
+    /// The guest census over the match (docs/live/sim-bench/sim.md §6); `None`
     /// with no tick sampled.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub guest_census: Option<GuestCensus>,
@@ -817,7 +817,7 @@ pub struct PhaseMs {
     pub ms_per_tick: f64,
 }
 
-/// The tick driver's time per phase over a match (docs/engine/sim-rewrite.md,
+/// The tick driver's time per phase over a match (docs/rewrites/sim-rewrite.md,
 /// "The tick driver"; `sim.ledger` reads the same totals live).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct TickPhases {
@@ -1529,7 +1529,7 @@ impl Tally {
     }
 }
 
-// ---- census and lean reports (docs/perf/sim-light.md, lane L1) ----
+// ---- census and lean reports (docs/live/sim-bench/sim-light.md, lane L1) ----
 
 /// In a [`Detail::Training`] run, one `state_hashes_v1` row in this many
 /// ticks (one a game second), and the first.

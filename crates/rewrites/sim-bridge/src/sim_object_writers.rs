@@ -1,5 +1,5 @@
 //! The object table's writers, installed over the guest functions they
-//! replace (`sim_objects::writers`, docs/engine/object-update.md,
+//! replace (`sim_objects::writers`, docs/rewrites/sim-objects/object-update.md,
 //! "Table writers"): the parent detach `b9890`, the body free with its
 //! datum delete `bc300`, the body allocation `bc280` and the pool's
 //! compaction `18e470`. Each runs on the World's object table, which holds

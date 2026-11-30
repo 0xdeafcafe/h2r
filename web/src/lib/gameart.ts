@@ -1,5 +1,5 @@
 // Optional game art: a server may serve pictures extracted from its owner's
-// own disc (docs/live/live-api.md "Optional game art"). Nothing of it is in this
+// own disc (docs/live/live-server/api/live-api.md "Optional game art"). Nothing of it is in this
 // repo. Everything here is pure, so it can be tested; state/gameart.ts loads
 // the manifest and components fall back to the art pack when a key is absent.
 
@@ -82,7 +82,7 @@ type Fetch = (url: string) => Promise<{ ok: boolean; status: number; url?: strin
  *  with a public bucket) redirects `manifest.json` to the published copy
  *  (`<bucket>/art/<stamp>/manifest.json`), so every other file is fetched
  *  from there directly instead of through a redirect each; the published
- *  files are immutable and CORS-readable (docs/live/live-worker.md).
+ *  files are immutable and CORS-readable (docs/live/live-worker/live-worker.md).
  *  Otherwise, or when the final address is unknown, `root`. */
 export function artBase(root: string, finalUrl: string | undefined): string {
   if (!finalUrl) return root;
@@ -151,7 +151,7 @@ export function mapKey(map: string): string {
 }
 
 /** The stats banner a page's strip shows (`bun run banner` draws them
- *  from the owner's maps; docs/live/live-art.md, "Stats banners"): the
+ *  from the owner's maps; docs/live/live-server/art/live-art.md, "Stats banners"): the
  *  home page's tall one, else the slim strip. */
 export function bannerKey(kind: "home" | "players"): string {
   return kind === "home" ? "banner/home" : "banner/strip";
@@ -329,7 +329,7 @@ export function normalizeAppearance(v: unknown): Appearance | null {
     return typeof n === "number" && Number.isFinite(n) ? n : undefined;
   };
   // The game's telemetry sends it flat (`primary`..`quaternary`,
-  // `emblem_foreground`, `emblem_background`; docs/live/live-api.md); the nested
+  // `emblem_foreground`, `emblem_background`; docs/live/live-server/api/live-api.md); the nested
   // form is accepted too.
   const fg = idx(w.emblem, "fg") ?? idx(w, "emblem_foreground");
   const bg = idx(w.emblem, "bg") ?? idx(w, "emblem_background");

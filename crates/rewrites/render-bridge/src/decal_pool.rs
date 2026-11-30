@@ -1,5 +1,5 @@
 //! The vertex space of a new dynamic decal, with no device
-//! (docs/graphics/native-decals-research.md, "Creation").
+//! (docs/rewrites/native-render/objects/native-decals.md, "Creation").
 //!
 //! The decal build `0x00180d80` (from the decal add `0x0017ee20`) takes an
 //! allocation in the decal pool's allocator (`0x0013d370` on
@@ -68,7 +68,7 @@ impl Feature for DecalPool {
             "A new decal's vertex space in the game-state pool, with no device",
         )
         .always_on()
-        .doc("docs/graphics/native-decals-research.md")
+        .doc("docs/rewrites/native-render/objects/native-decals.md")
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {

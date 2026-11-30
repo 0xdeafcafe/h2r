@@ -1,6 +1,6 @@
 //! `MapId`: which map exactly, as a hash of what it is made from.
 //! `LevelId`: which assembled level exactly, as a hash of the assets and
-//! packages it is assembled from (docs/engine/asset-store.md, "Identity on
+//! packages it is assembled from (docs/tools/workspace/asset-store.md, "Identity on
 //! the network and in films").
 use std::{fmt, str::FromStr};
 
@@ -32,8 +32,8 @@ use crate::{
 /// Format 2 hashes `{"base":"<base hash>","forge":["<document hash>"],"format":2}`,
 /// with `"game":<engine index>` after `format` for a document whose objects
 /// have game types: the map is built for that engine
-/// (docs/game/forge-map-variants.md, "Game types"). Every other document
-/// keeps the id it has without the member. See docs/game/forge-design.md
+/// (docs/extensions/forge/forge-map-variants.md, "Game types"). Every other document
+/// keeps the id it has without the member. See docs/extensions/forge/forge-design.md
 /// for the document hash and expectations.
 ///
 /// Displays, parses and serialises as 64 lowercase hex digits.
@@ -142,7 +142,7 @@ impl<'de> Deserialize<'de> for MapId {
 pub const LEVEL_FORMAT: u32 = 1;
 
 /// What a level is assembled from: the identity [`LevelId`] hashes
-/// (docs/engine/asset-store.md, "Identity on the network and in films").
+/// (docs/tools/workspace/asset-store.md, "Identity on the network and in films").
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LevelInputs {
     /// The builders' version (`workspace::BUILDERS_VERSION`).

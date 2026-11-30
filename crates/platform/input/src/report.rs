@@ -1,5 +1,5 @@
 //! The host pads as the input layer sees them, for `h2 agent hostpads`
-//! (`input.host`, docs/runtime/agent-api.md).
+//! (`input.host`, docs/extensions/agent/agent-api.md).
 //!
 //! Two views, refreshed at every [`InputManager::sync`]:
 //!

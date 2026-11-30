@@ -1,4 +1,4 @@
-//! The engine's shared steps (docs/engine/lifted-to-rust-map.md, "Game
+//! The engine's shared steps (docs/rewrites/sim-bridge/lifted-to-rust-map.md, "Game
 //! engine and modes"): the lifted engine update `0x15c150` and the
 //! functions it calls, as Rust over guest memory. Row 6 (`game_engine`) is a
 //! `Port` row whose body is [`update`]: the rules host runs the game's rules

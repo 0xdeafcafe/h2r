@@ -193,7 +193,7 @@ impl<R: Read + Seek> MapEditor<'_, R> {
     /// block and the file, and never touch the header, the ordinary
     /// metadata, a BSP region, the index or the string and name tables.
     /// A block in another file (`mainmenu.map`, the shared caches) is
-    /// refused: the editor never writes those (docs/editor/modeling.md,
+    /// refused: the editor never writes those (docs/tools/mesh-edit/modeling.md,
     /// "Rules and limits").
     pub fn patch_raw(
         &mut self,
@@ -444,7 +444,7 @@ impl<R: Read + Seek> MapEditor<'_, R> {
     /// names them.
     ///
     /// The bytes go where the source's tag index starts, as `map::build`
-    /// places raw data (docs/editor/modeling-targets.md, "The session and
+    /// places raw data (docs/tools/mesh-edit/modeling-targets.md, "The session and
     /// the save"): on write the index and the ordinary metadata follow
     /// them, header `+0x10` and `+8` grow by the bytes padded to
     /// [`METADATA_GROWTH_ALIGN`], and every queued patch at or past the
@@ -834,7 +834,7 @@ pub fn cache_size_limit(cache_type: crate::CacheType) -> Result<u64> {
 /// retail map of the same type on the owner's disc (V), which that pool is
 /// known to tolerate on a retail arena, plus [`crate::arena::GROWTH`], the
 /// pages our runtime adds to the arena: the pool keeps at least retail's
-/// worst case. See docs/formats/map-format.md, "Growing the metadata".
+/// worst case. See docs/formats/map/map-format.md, "Growing the metadata".
 pub fn max_metadata_size(cache_type: crate::CacheType) -> Result<u32> {
     Ok(retail_max_metadata_size(cache_type)? + crate::arena::GROWTH)
 }

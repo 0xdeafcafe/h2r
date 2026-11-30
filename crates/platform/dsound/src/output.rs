@@ -30,7 +30,7 @@
 //! faulted or stopped.
 //!
 //! A second sink, the controller speaker ([`SideOutput`],
-//! `docs/audio/playstation-audio.md`), plays the voices the pad router labelled.
+//! `docs/platform/audio/playstation-audio.md`), plays the voices the pad router labelled.
 //! The mixer renders both from the same frames (`Mixer::render_split`), on
 //! the same clock; the side sink only has its own queue and resampler, so it
 //! can underrun on its own. While the side sink is absent or has lost its
@@ -42,7 +42,7 @@
 //! publishes the sink's frame width once it has opened it, `advance_to`
 //! gives the mixer that many slots and renders `audio::Mixer::render_wide`,
 //! and the queue, the jitter buffer and its rate trim carry every channel
-//! alike (`docs/audio/spatial-output.md`). The sample tap still
+//! alike (`docs/platform/audio/spatial-output.md`). The sample tap still
 //! gets stereo: the wide frames folded down (`audio::objects::downmix`).
 use crate::register::{Hle, StopRecord};
 use crate::state::{Consumer, Lease, Stop};
@@ -907,7 +907,7 @@ impl Hle {
         // The web worker (wasm32-unknown-unknown) starts no thread: with
         // logical pacing, `advance_to` renders on the page's step and the
         // sample tap ([`Output::tap_samples`]) is the output; the sink is
-        // never opened (docs/runtime/web-runtime.md, "Sound").
+        // never opened (docs/runtime/web-runtime/web-runtime.md, "Sound").
         #[cfg(all(feature = "playback", target_arch = "wasm32", target_os = "unknown"))]
         let join: Option<std::thread::JoinHandle<()>> = {
             let _ = (mode, open, side, period);

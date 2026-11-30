@@ -19,7 +19,7 @@ use std::sync::Arc;
 /// (a map inside an XISO). The source is only ever read.
 ///
 /// `bytes`, when set, are the map's current bytes held in memory (a map
-/// package resolved over this location, docs/game/maps.md); `path` and
+/// package resolved over this location, docs/formats/content/maps.md); `path` and
 /// `region` then name its base, the disc's map, which the shared caches
 /// are found beside and which a package's patch starts from.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -239,7 +239,7 @@ pub fn write_patched<R: Read + Seek>(
     }
     let changes = scenario.changes();
     // A geometry edit that cannot be written refuses the whole save,
-    // before anything is written (docs/editor/modeling.md, "Rules and
+    // before anything is written (docs/tools/mesh-edit/modeling.md, "Rules and
     // limits").
     if let Some(reason) = &changes.geometry_refusal {
         return Err(Error::Declined(format!("geometry: {reason}")));

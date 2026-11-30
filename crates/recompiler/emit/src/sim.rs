@@ -2,7 +2,7 @@
 //! looser contract of `docs/engine/sim-review.md` section 4.2. The image
 //! built by [`crate::write_module`] stays the *reference tier*; this one is
 //! for the functions the tick reaches. The experiment that measures it is
-//! `docs/engine/sim-tier-experiment.md`.
+//! `docs/recompiler/emit/sim-tier-experiment.md`.
 //!
 //! What changes against the reference contract:
 //!
@@ -24,7 +24,7 @@
 //!   base a parameter. No page table, gate, accounting or dirty marking.
 //! - **Floats.** SSE arithmetic is host binary32; a NaN result is a rare
 //!   event. x87 values are binary64 while they stay in the subset
-//!   `docs/lifter/x87-native.md` proves exact at PC=53 (zero, or normal with
+//!   `docs/recompiler/emit/x87-native.md` proves exact at PC=53 (zero, or normal with
 //!   exponent in [-400, 400]); PE and C1 are rebuilt exactly. Anything else
 //!   (a NaN, a denormal operand, a division by zero, a stack fault) is a
 //!   rare event.

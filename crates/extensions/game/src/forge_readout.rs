@@ -1,4 +1,4 @@
-//! The Forge readout's runtime (docs/game/forge-map-variants-ui.md, "The
+//! The Forge readout's runtime (docs/extensions/forge/forge-map-variants-ui.md, "The
 //! readout", slice H3): what the monitor sees each tick, as the readout's
 //! [`View`] and the poses of its world marks.
 //!

@@ -1,4 +1,4 @@
-//! The effect's particle systems torn down, typed (docs/engine/effects-parts.md,
+//! The effect's particle systems torn down, typed (docs/rewrites/sim-effects/effects-parts.md,
 //! "The particle system kernels"): the effect's clear `0x177460` and the
 //! leaves it calls, the system delete `0x174180`, the list unlink
 //! `0x175100`, the system's locations `0x1753f0` (with the location delete

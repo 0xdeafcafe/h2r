@@ -1,5 +1,5 @@
 //! `render_frame_and_present` `0x00223240` in Rust
-//! (docs/graphics/retire-d3d-display.md, "The frame step"): the guest's
+//! (docs/rewrites/render-bridge/display.md, "The frame step"): the guest's
 //! frame as a sequence of steps, none of which enters guest code that
 //! touches D3D.
 //!
@@ -202,7 +202,7 @@ impl RenderFrame {
 
 impl Feature for RenderFrame {
     fn manifest(&self) -> Manifest {
-        Manifest::new(ID, "render_frame_and_present as the Rust frame step").always_on().doc("docs/graphics/retire-d3d-display.md")
+        Manifest::new(ID, "render_frame_and_present as the Rust frame step").always_on().doc("docs/rewrites/render-bridge/display.md")
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {

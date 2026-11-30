@@ -1,4 +1,4 @@
-//! Clanker hoppers (docs/game/bots.md §8, §9.4): the playlists Clankermatch
+//! Clanker hoppers (docs/live/bots/bots.md §8, §9.4): the playlists Clankermatch
 //! plays, where every other player is a bot the host runs.
 //!
 //! The mark is not in the game's file: every descriptor byte is a game
@@ -49,7 +49,7 @@ impl Clankers {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ClankerHopper {
     /// The descriptor index (0..16), as sessions and searches name the
-    /// hopper (docs/live/live-matchmaking.md §6.7).
+    /// hopper (docs/live/live-hle/live-matchmaking.md §6.7).
     pub hopper_id: u32,
     /// The descriptor's playlist id (`+0x08`).
     pub playlist_id: u32,

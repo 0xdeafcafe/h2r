@@ -1,4 +1,4 @@
-//! The fast tier's shard object cache (docs/lifter/cranelift-tier.md, "The
+//! The fast tier's shard object cache (docs/recompiler/clif/cranelift-tier.md, "The
 //! object cache"): a shard whose owners and code generator are unchanged
 //! is taken from the cache instead of being compiled again, and every
 //! shard's object goes to disk as soon as its worker has it, so the

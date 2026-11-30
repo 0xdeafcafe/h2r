@@ -1,5 +1,5 @@
 //! `h2 siege layout <map>`: scaffold a Siege layout for a map from its own
-//! flags and starts (`forge_doc::siege_layout`; docs/game/rules-engine.md,
+//! flags and starts (`forge_doc::siege_layout`; docs/formats/rules/rules-engine.md,
 //! "Siege layouts"). It writes the labels-only document the built-in
 //! layouts are (`crates/formats/rules/src/builtin/layouts/siege/`), and
 //! with `--scenario` the fake-game walk through its phases that a layout's

@@ -1,6 +1,6 @@
 //! The Fly Machines provider: one lease is one Machine, created when
 //! matchmaking forms the lobby and destroyed with the match
-//! (docs/live/dedicated-host.md, "Fly Machines provider").
+//! (docs/live/live-server/dedicated-host/dedicated-host.md, "Fly Machines provider").
 //!
 //! It speaks the Machines API (`POST`/`DELETE`/`GET
 //! /v1/apps/{app}/machines`) through [`FlyHttp`], a one-method seam

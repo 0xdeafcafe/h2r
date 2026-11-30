@@ -1,4 +1,4 @@
-//! The players' tick phases in Rust (docs/engine/sim-rewrite-tick.md).
+//! The players' tick phases in Rust (docs/rewrites/sim-bridge/sim-rewrite-tick.md).
 //!
 //! Phase 26, `first_person` `0x00165dc1`, is here: for each of the four
 //! local users it finds the user's player, refreshes the first-person

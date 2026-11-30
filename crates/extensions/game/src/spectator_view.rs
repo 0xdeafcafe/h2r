@@ -11,7 +11,7 @@ const RENDER_CAMERA_BYTES: usize = 0x74;
 #[cfg(test)]
 pub(crate) const WORLD_VIEW_RETURN: u32 = 0x0022_3719;
 /// The game's view records, `VIEW_STRIDE` each, one per local screen
-/// (docs/graphics/native-visibility.md, "The view records"): `+0` is
+/// (docs/rewrites/native-render/world/native-visibility.md, "The view records"): `+0` is
 /// nonzero for a cinematic view, `+8` the local player (`-1` for none), and
 /// `+0xc` the render camera.
 const VIEW_RECORDS: u32 = 0x0047_f210;
@@ -43,7 +43,7 @@ pub const OVERLAY_FEATURE: &str = "private-view-overlay";
 impl Feature for PrivateViewOverlay {
     fn manifest(&self) -> Manifest {
         Manifest::new(OVERLAY_FEATURE, "No black overlay over a private playerless view")
-            .doc("docs/game/forge-design.md")
+            .doc("docs/extensions/forge/forge-design.md")
             .presentation_only()
     }
 

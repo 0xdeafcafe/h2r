@@ -41,7 +41,7 @@ pub async fn image(req: &HttpRequest, base: Option<&str>, ctx: &Context) -> Resp
     }
     let head = *req.method() == Method::HEAD;
     // A request that bears a token never reads from or fills the shared
-    // cache, so a cache key holds no auth (docs/live/live-api.md, Caching).
+    // cache, so a cache key holds no auth (docs/live/live-server/api/live-api.md, Caching).
     let shared = !req.headers().contains_key(header::AUTHORIZATION);
     let cache = Cache::default();
     let key = req.uri().to_string();

@@ -4,7 +4,7 @@
 //! compiler (`newLibraryWithSource` and `newRenderPipelineState`): about
 //! 70 ms for a typical NV2A program on an idle machine and 220 ms under
 //! load, against about 5 ms of WGSL translation, naga validation and MSL
-//! generation (docs/graphics/graphics.md, "Pipeline compiles"). wgpu's pipeline
+//! generation (docs/platform/gfx/graphics.md, "Pipeline compiles"). wgpu's pipeline
 //! cache is a no-op on Metal, so the way to keep that off the game thread
 //! is to start the compile early on a worker and only collect it when the
 //! draw is encoded.
@@ -30,7 +30,7 @@
 //!
 //! On wasm32 there are no workers ([`Compiler::with_worker_setup`]): every
 //! value is built inline by its first user, so [`Pending::get`] never waits
-//! (docs/runtime/wasm32-port.md, `gfx`).
+//! (docs/runtime/web-runtime/wasm32-port.md, `gfx`).
 
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU8, Ordering};

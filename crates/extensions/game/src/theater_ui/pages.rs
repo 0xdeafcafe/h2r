@@ -958,7 +958,7 @@ struct TextFeature(Arc<GuestTexts>);
 impl hooks::Feature for TextFeature {
     fn manifest(&self) -> hooks::Manifest {
         hooks::Manifest::new("theater-texts", "The Theater row and film library texts")
-            .doc("docs/game/theater.md")
+            .doc("docs/live/theater-state/theater.md")
     }
 
     fn build(&self, b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {

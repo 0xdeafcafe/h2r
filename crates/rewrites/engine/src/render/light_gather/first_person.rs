@@ -1,5 +1,5 @@
 //! The first-person lights: `0x000404b0` and the record replay of each
-//! slot, `0x000402b0` (docs/graphics/native-light-gather.md, "The
+//! slot, `0x000402b0` (docs/rewrites/native-render/lighting/native-light-gather.md, "The
 //! first-person lights", slice L6).
 //!
 //! [`plan`] reads and refuses before any write; a refused plan runs the
@@ -402,7 +402,7 @@ pub struct SceneSlots {
     pub guest: Vec<u32>,
 }
 
-/// [`run`] under the scene path (docs/graphics/native-lights.md, "First-
+/// [`run`] under the scene path (docs/rewrites/native-render/lighting/native-lights.md, "First-
 /// person lights from the scene"): each slot's volume and records as the
 /// guest makes them, then `at_slot`. A slot it takes stops there; a slot
 /// it refuses makes the rest of its steps. At the loop's exit, when any

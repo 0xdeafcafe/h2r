@@ -1,7 +1,7 @@
 //! The frame tail `0x00013b90`'s freeze frame for the native renderer
-//! (docs/graphics/retire-d3d-display.md, "The frame tail"): its copy and
+//! (docs/rewrites/render-bridge/display.md, "The frame tail"): its copy and
 //! composite as overlay items. The guest's tail is cut with the frame
-//! that called it (docs/graphics/render-loop.md, "One frame"); [`setup`]
+//! that called it (docs/rewrites/engine/render-loop.md, "One frame"); [`setup`]
 //! and [`finish`] produce the overlay at the end of the game views.
 //!
 //! The guest's body (Code, `0x00013b90..0x00013c17`):

@@ -38,7 +38,7 @@ pub fn parse_readobj(listing: &str) -> Vec<Import> {
 /// Imports outside `OneCoreUAP.lib` that the console is known to have:
 /// Rust std's (x86_64-pc-windows-msvc) random source and its ntdll file
 /// calls. `h2uwp.exe` importing all five launched on an Xbox Series X in
-/// Dev Mode on 2026-11-16 (docs/runtime/xbox.md).
+/// Dev Mode on 2026-11-16 (docs/apps/uwp-host/xbox.md).
 pub const PROVEN_ON_CONSOLE: &[&str] = &["ProcessPrng", "NtOpenFile", "NtReadFile", "NtWriteFile", "RtlNtStatusToDosError"];
 
 /// The function names an import library exports, from

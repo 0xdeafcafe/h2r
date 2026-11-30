@@ -146,7 +146,7 @@ pub(super) fn check(
                 };
                 // Retail characters carry the retail counterpart. A rebuilt
                 // character (a30's `crewman pistol`) carries Halo 1's own
-                // weapon in the Halo 1-assets variant (docs/halo1/ai.md,
+                // weapon in the Halo 1-assets variant (docs/tools/h1/ai/ai.md,
                 // Built — crew), converted under its source name.
                 let rebuilt = source
                     .actor_of(actor as usize)

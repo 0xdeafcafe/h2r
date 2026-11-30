@@ -1,11 +1,11 @@
 //! The squad place, hunt and erase entry shared by Firefight's director and
-//! Forge's "squad place" sink (docs/game/ai-networking.md, "Sharing with
+//! Forge's "squad place" sink (docs/live/actor-net/ai-networking.md, "Sharing with
 //! Forge").
 //!
 //! An entry is applied at a tick boundary through the engine's own squad
 //! routines, never by writing actor records. The engine half implements
 //! [`SquadEntry`]; until those routines are traced, only fakes do
-//! (docs/game/firefight.md, "Guest boundary").
+//! (docs/formats/firefight/firefight.md, "Guest boundary").
 
 /// Actors one placement may ask for (the definition's squad limit).
 pub const MAX_COUNT: u16 = 32;

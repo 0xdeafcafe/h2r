@@ -1,6 +1,6 @@
 // Bumper Cars: no weapons, only Warthogs and Ghosts. `starting_weapon =
 // none` is one of our added choices; without `variant_options` the entry
-// is left out. docs/game/game-options.md.
+// is left out. docs/extensions/game/game-options.md.
 rules "Bumper Cars" 1
 type party
 points "Kills"

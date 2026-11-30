@@ -1,6 +1,6 @@
 {
   "game": "ctf",
   "scenario": "ctf_capture",
-  "oracle": "the flag return 0x242660 with the capture flag clear: 0x242e00 scores 1 through SCORE_ADD (0x242e0e, EAX 1) to the carrier (docs/game/rules-engine-modes.md, 'Capture the Flag and Assault')",
+  "oracle": "the flag return 0x242660 with the capture flag clear: 0x242e00 scores 1 through SCORE_ADD (0x242e0e, EAX 1) to the carrier (docs/formats/rules/rules-engine-modes.md, 'Capture the Flag and Assault')",
   "rows": {"0": [1], "1": []}
 }

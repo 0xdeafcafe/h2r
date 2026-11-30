@@ -1,5 +1,5 @@
 //! Reads the retail Xbox plugin format described in
-//! `docs/editor/notes/tag-field-names.md`. The folder index reads root
+//! `docs/tools/workspace/notes/tag-field-names.md`. The folder index reads root
 //! headers only. Field names and comments are loaded on demand.
 //!
 //! Assembly opens a retail Halo 2 Xbox map with the plugins of

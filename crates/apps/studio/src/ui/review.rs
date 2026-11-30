@@ -1,5 +1,5 @@
 //! The Review panel in the bottom dock of every scope
-//! (docs/editor/editor-guide-content.md, "Reviewing agent work"): the work
+//! (docs/apps/studio/guide/editor-guide-content.md, "Reviewing agent work"): the work
 //! agents left for the owner's verdict, the items `review.list` answers
 //! (`app::review`).
 //!

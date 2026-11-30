@@ -1,5 +1,5 @@
 //! The default pad layout at the server's per-player action gather.
-//! docs/game/bots.md §5.1 traces the offsets and guest helpers.
+//! docs/live/bots/bots.md §5.1 traces the offsets and guest helpers.
 use std::collections::VecDeque;
 
 use super::{
@@ -389,7 +389,7 @@ impl Phantoms {
                 report
             } else {
                 // Keep observing and planning while the pad is gated
-                // (docs/game/bots.md §5.4).
+                // (docs/live/bots/bots.md §5.4).
                 // Every phantom sampled at this tick reads one object scan.
                 let mut ground = std::mem::take(&mut books.ground);
                 let key = u64::from(session) << 32 | u64::from(tick);
@@ -429,7 +429,7 @@ impl Phantoms {
             let candidate = if let Some(bytes) = build(sample).await {
                 // The builder's guest writes are discarded, so its control
                 // update's clear of the facing flag is made here on the
-                // live biped (docs/game/bots.md §5.1, "The facing release").
+                // live biped (docs/live/bots/bots.md §5.1, "The facing release").
                 if cx.write(|m| release_facing(m, unit))? {
                     self.lock().maintenance.facing_releases += 1;
                 }

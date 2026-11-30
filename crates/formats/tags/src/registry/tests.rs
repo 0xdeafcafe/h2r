@@ -470,7 +470,7 @@ fn a_unit_decides_whether_a_float_shows_as_an_angle() {
 #[test]
 fn a_shader_bitmap_slot_applies_on_the_next_frame() {
     // Every field of a postprocess bitmap entry is read at each draw
-    // (docs/graphics/hot-iteration.md, "What shows when"); the colour and
+    // (docs/platform/hot-render/hot-iteration.md, "What shows when"); the colour and
     // vector entries carry their own word.
     let r = Registry::builtin();
     let l = r.group(FourCC(*b"shad")).unwrap();

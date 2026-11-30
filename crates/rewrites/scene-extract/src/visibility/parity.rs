@@ -1,5 +1,5 @@
 //! The differential: a view's Rust visibility against the guest's, as
-//! sets (docs/graphics/native-visibility.md, "The differential").
+//! sets (docs/rewrites/native-render/world/native-visibility.md, "The differential").
 
 use std::fmt;
 

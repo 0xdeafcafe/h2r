@@ -1,6 +1,6 @@
 //! Usage accounting for the Live admin (`GET /v1/admin/usage`,
-//! `GET /v1/admin/usage/accounts`; docs/live/live-api.md "Usage",
-//! docs/live/web-boundary.md §5): what each account uploaded, stores and
+//! `GET /v1/admin/usage/accounts`; docs/live/live-server/api/live-api.md "Usage",
+//! docs/live/web/web-boundary.md §5): what each account uploaded, stores and
 //! did, per UTC day, for the last [`KEEP_DAYS`] days.
 //!
 //! Two sources, one book each, merged when read:

@@ -1,11 +1,11 @@
-//! Breakable glass in the structure BSP (docs/game/bots.md, "Breaking the
-//! glass"; docs/game/superbounce.md, "Zanzibar's window").
+//! Breakable glass in the structure BSP (docs/live/bots/bots.md, "Breaking the
+//! glass"; docs/live/superbounce/superbounce.md, "Zanzibar's window").
 //!
 //! A structure BSP surface with flag bit 3 (`0x08`) and a breakable index
 //! (`+5`, `0xff` none) is breakable: Zanzibar's window panes, cut into
 //! pieces, each piece its own surface. The game skips such a surface in
 //! collision once its bit in the BSP's live breakable mask is clear
-//! (the breakable mask in docs/formats/collision.md), so a broken piece is a
+//! (the breakable mask in docs/formats/tags/collision.md), so a broken piece is a
 //! gap a body walks through and the pieces left are solid.
 //!
 //! The nav build keeps the breakable surfaces beside the walls

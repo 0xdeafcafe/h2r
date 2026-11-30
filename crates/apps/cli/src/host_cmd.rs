@@ -24,7 +24,7 @@ const USAGE: &str = "usage:
   h2 host bundle --disc ISO --out DIR
 
 Supply H2_TOKEN and H2_DATA_URL in the host environment.
-See docs/live/dedicated-host.md for other boot inputs.";
+See docs/live/live-server/dedicated-host/dedicated-host.md for other boot inputs.";
 
 pub fn run(args: Vec<String>) -> Result<()> {
     let mut args = args.into_iter();

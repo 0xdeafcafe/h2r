@@ -1,4 +1,4 @@
-// Signing and identity for the iOS app (docs/runtime/ios.md). Put your own
+// Signing and identity for the iOS app (docs/apps/h2host/ios.md). Put your own
 // values in Local.xcconfig next to this file (not committed), e.g.
 //
 //   DEVELOPMENT_TEAM = ABCDE12345

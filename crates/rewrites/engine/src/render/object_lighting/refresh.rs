@@ -1,6 +1,6 @@
 //! `0x0003dfe0`: a root object's lighting record refreshed for the frame,
 //! as the object setup's `0x0003db00` calls it at `0x0003db98`
-//! (docs/graphics/native-objects.md, "Object setup").
+//! (docs/rewrites/native-render/objects/native-objects.md, "Object setup").
 //!
 //! ```text
 //! +8 == frame ─────────────────────────────────────────────▶ done

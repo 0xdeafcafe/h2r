@@ -1,6 +1,6 @@
 //! `d7b80`, one damage instance applied to an object and its parents, as a
 //! typed entry over `sim_objects::damage::instance`
-//! (docs/engine/object-update.md). The frame is retail's: `sub esp, f4` and
+//! (docs/rewrites/sim-objects/object-update.md). The frame is retail's: `sub esp, f4` and
 //! four pushes, so `ESP - 0x104` is where its locals lay: the byte `d9b60`
 //! sets at `+14`, the `0x34`-byte frame at `+34` and the report `d9490`
 //! builds at `+b0`. Each callout sets the registers its callee reads, with

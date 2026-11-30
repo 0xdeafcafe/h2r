@@ -35,7 +35,7 @@ pub enum Event {
     /// A death falling out of the map while trying a bounce. The Tracker
     /// follows it with a `bounced` `Medal`.
     Bounced(game::Bounced),
-    /// A teabag (docs/game/teabag.md). Both players lose the chance of an
+    /// A teabag (docs/extensions/game/teabag.md). Both players lose the chance of an
     /// `incel` `Medal`, which the Tracker writes at `GameEnded`.
     Teabag(game::Teabag),
     /// A medal the game itself awarded (one of `medals::OFFICIAL`). The
@@ -1012,7 +1012,7 @@ mod tests {
         );
     }
 
-    /// Incel at the game's end (docs/game/teabag.md, "The medal"): one
+    /// Incel at the game's end (docs/extensions/game/teabag.md, "The medal"): one
     /// `Medal` at `GameEnded`'s tick for each player who was in the game
     /// before its first death, is still in it, and was on neither side of a
     /// `Teabag`; a bot counts. A teabag is a stats record.

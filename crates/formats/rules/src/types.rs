@@ -4,7 +4,7 @@
 //! list a script's variants are filed under, the announcer's line when the
 //! game starts, and what a point is called when the script gives no
 //! `points` line. Two scripts of one type share nothing else. See
-//! `docs/game/game-types-without-carriers.md`, "The header".
+//! `docs/formats/rules/game-types-without-carriers.md`, "The header".
 
 /// A game type ([`TABLE`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]

@@ -14,7 +14,7 @@ pub struct Projectiles;
 impl Feature for Projectiles {
     fn manifest(&self) -> Manifest {
         Manifest::new("h1-projectiles", "Halo 1 projectile flight and impact")
-            .doc("docs/halo1/objects.md")
+            .doc("docs/tools/h1/objects/objects.md")
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {

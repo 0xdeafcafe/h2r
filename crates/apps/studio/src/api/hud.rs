@@ -3,7 +3,7 @@
 //! their fields and where they land, edits, the picture and its checks,
 //! the save. Edits go through the HUD tool's actions (`Action::Hud*`), so
 //! an agent's edit is the window's undo step and the window's save;
-//! docs/editor/hud-editor.md, docs/editor/agent-api.md.
+//! docs/tools/hud-edit/hud-editor.md, docs/apps/studio/agent-api/agent-api.md.
 
 use std::path::PathBuf;
 

@@ -1,4 +1,4 @@
-//! World marks (docs/game/hud-kit.md, "World marks"): elements of a HUD
+//! World marks (docs/tools/hud-kit/hud-kit.md, "World marks"): elements of a HUD
 //! that lie on the level's geometry, not on the screen. A
 //! [`Kind::WorldMark`](crate::model::Kind::WorldMark) element has a
 //! [`Shape`]; where it lies, which way it is turned and how big it is are
@@ -32,7 +32,7 @@ pub const TICK_DUTY: f32 = 0.55;
 /// A bar's band ends: this fraction of the bar's length.
 pub const BAR_END: f32 = 0.5;
 /// The go green: the one colour a world mark has beside the user's HUD
-/// colour, for "this fall will bounce" (docs/game/superbounce.md, "The
+/// colour, for "this fall will bounce" (docs/live/superbounce/superbounce.md, "The
 /// approach guide"). [`Style::Go`](crate::model::Style::Go) draws in it.
 pub const GO_GREEN: [f32; 3] = [0.35, 0.95, 0.45];
 
@@ -49,7 +49,7 @@ pub const AXIS_COLOURS: [[f32; 3]; AXES as usize] = [
 
 /// How many teams a game has: the teams [`Style::Team`](crate::model::Style::Team)
 /// can name (`0..TEAMS`), the rows of the team colours the game reads
-/// (docs/game/hud-kit.md, "Colours").
+/// (docs/tools/hud-kit/hud-kit.md, "Colours").
 pub const TEAMS: u8 = 8;
 
 /// What a world mark draws.

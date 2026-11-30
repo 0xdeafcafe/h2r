@@ -1,4 +1,4 @@
-//! The debug menu on the agent (docs/runtime/debug-menu.md): the menu is
+//! The debug menu on the agent (docs/extensions/debug-menu/debug-menu.md): the menu is
 //! an in-process connection ([`connect`]), so every row it shows is an
 //! agent answer and every change an agent call, answered on the game's
 //! thread like any client's. What `h2 agent` can read or change, the menu

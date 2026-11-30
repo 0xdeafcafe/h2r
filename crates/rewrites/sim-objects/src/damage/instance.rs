@@ -1,5 +1,5 @@
 //! `d7b80`, one damage instance applied to an object and its parents, as a
-//! typed kernel (docs/engine/object-update.md, "Slice 8: damage"). Read at
+//! typed kernel (docs/rewrites/sim-objects/object-update.md, "Slice 8: damage"). Read at
 //! its address with `h2 disasm`: six stack words (`ret 18h`), `ebp` the
 //! damage record, `ebx` the object; nothing is left in `eax` for the callers
 //! and `xmm0` at entry is not read.

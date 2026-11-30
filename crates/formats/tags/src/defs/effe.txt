@@ -1,4 +1,4 @@
-# effe: effect. Layout and evidence: docs/formats/effects.md (strides V by
+# effe: effect. Layout and evidence: docs/formats/tags/effects.md (strides V by
 # tiling every effe payload on the disc; E addresses there). A property is
 # i16 input, i16 range input, u16 output modifier, i16 modifier input, then
 # the function bytes (E 0x00246cd0).
@@ -7,7 +7,7 @@ struct property 0x10
   0x2 i16 range_input -- E 0x00246cd0
   0x4 u16 output_modifier -- E 0x00246cd0: 1 add, 2 multiply
   0x6 i16 modifier_input -- E 0x00246cd0; negative ignores the modifier
-  0x8 data function align 4 -- E 0x0013b390 evaluates these bytes (docs/formats/effects.md, Function data)
+  0x8 data function align 4 -- E 0x0013b390 evaluates these bytes (docs/formats/tags/effects.md, Function data)
 group effe 0x30 align 4
   0x0 u32 flags -- V values only; meaning unknown
   0x4 i16 loop_start_event -- V -1, 0 or 1; name D (an event index or none)

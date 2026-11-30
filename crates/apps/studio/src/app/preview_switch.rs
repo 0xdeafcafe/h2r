@@ -1,4 +1,4 @@
-//! The preview switch (docs/editor/studio-redesign.md, "Preview and the
+//! The preview switch (docs/apps/studio/studio-redesign.md, "Preview and the
 //! paired game"): where each document's preview shows (**Studio**,
 //! **My game** or **Attached**), and **In game**, which runs the
 //! document form of `pair.preview`.

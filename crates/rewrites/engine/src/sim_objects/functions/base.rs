@@ -1,4 +1,4 @@
-//! `bcc20` BASE_OBJECT_IMPORT (docs/engine/object-update.md, "Slice 3
+//! `bcc20` BASE_OBJECT_IMPORT (docs/rewrites/sim-objects/object-update.md, "Slice 3
 //! bodies"): the `obje` level's slot `+4c` import handler.
 //!
 //! `bcc20 (object, name, value out, active out) -> al` answers the

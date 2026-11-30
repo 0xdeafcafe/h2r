@@ -1,5 +1,5 @@
-//! **Use for lower LODs** with `auto` (docs/editor/modeling.md,
-//! "Retopology, unwrap and LODs"; docs/editor/modeling-targets.md,
+//! **Use for lower LODs** with `auto` (docs/tools/mesh-edit/modeling.md,
+//! "Retopology, unwrap and LODs"; docs/tools/mesh-edit/modeling-targets.md,
 //! "Render models"): the sections a model section's lower levels of
 //! detail name are filled with the section simplified
 //! (`MeshOp::Simplify`), one ratio per level, nearest level first.

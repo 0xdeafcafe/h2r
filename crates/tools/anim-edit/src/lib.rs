@@ -1,5 +1,5 @@
 //! Studio's in-memory sparse animation document. See the animation editor
-//! in `docs/editor/studio-redesign.md`.
+//! in `docs/apps/studio/studio-redesign.md`.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;

@@ -1,4 +1,4 @@
-//! Multiplayer bots, "Clankers" (docs/game/bots.md).
+//! Multiplayer bots, "Clankers" (docs/live/bots/bots.md).
 //!
 //! One brain, one way in. A bot is driven by a [`pad_source::PadSource`]: the
 //! brain ([`Brain`]), a script or a recording, each giving controller input
@@ -157,7 +157,7 @@ static PRACTICE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::
 
 /// Turns the bots' bounce practice on or off (the superbounce mode is on,
 /// `superbounce_mode` in the game): every brain stops fighting and
-/// practises bounces instead (`mind::practice`, docs/game/bots.md,
+/// practises bounces instead (`mind::practice`, docs/live/bots/bots.md,
 /// "Practising bounces").
 pub fn set_practice(on: bool) {
     PRACTICE.store(on, std::sync::atomic::Ordering::Relaxed);
@@ -200,7 +200,7 @@ impl Brain {
         }
     }
 
-    /// Gives the brain an outside order (docs/game/rules-world-api.md,
+    /// Gives the brain an outside order (docs/formats/rules/rules-world-api.md,
     /// "Bots"), or frees it (`None`): the mind's goal while it stands.
     pub fn set_order(&mut self, order: Option<brain::Order>) {
         self.mind.decisions.set_order(order);
@@ -738,7 +738,7 @@ impl Brain {
         // The superbounce mode's practice (mind::practice).
         self.mind.set_practice(practising());
         self.mind.set_drill(drill::current());
-        // A sim's training run (docs/game/bounce-search.md).
+        // A sim's training run (docs/live/bots/training/bounce-search.md).
         self.mind.set_train(learn::current(), &self.map);
         self.kills_seen = cursor;
         let p = &mut observation.perception;

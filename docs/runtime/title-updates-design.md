@@ -1,6 +1,6 @@
 # Title updates: the design
 
-Status: Design. Version detection, the per-version address map, hook translation, anchors, data, CLI and testing. Part of [Title updates](title-updates.md).
+Status: Design. Version detection, the per-version address map, hook translation, anchors, data, CLI and testing. Part of [Title updates](../formats/map/title-updates.md).
 
 ## 3. Design
 
@@ -160,7 +160,7 @@ Refactor so that no crate passes a literal address to `register_override`.
 Some of this pays for itself even without update files:
 
 - Fill in `xdk` on every hook with a signature behind it: about 130 entries
-  (`docs/graphics/d3d.md` "matched" column, `docs/audio/dsound.md`, `docs/runtime/xapi.md` "43
+  (`docs/graphics/d3d.md` "matched" column, `docs/platform/dsound/dsound.md`, `docs/platform/xapi/xapi.md` "43
   signature matches"). An `#[ignore]` test with `$H2_XBE` and `H2_XBSYMDB`
   then checks that symbols resolves each name to the table's address. That
   check is a cross-check on the hook tables in its own right.
@@ -195,7 +195,7 @@ Some of this pays for itself even without update files:
     layout. Run `crates/formats/tags` decoders over every tag, and diff the field
     sets against a disc map of the same name.
   - Downloadable map packs sit beside the update in `TDATA`, under `$c`.
-    Answered for the Map Pack disc ([map-pack.md](../game/map-pack.md)): its nine
+    Answered for the Map Pack disc ([map-pack.md](../formats/content/map-pack.md)): its nine
     maps have the same version 8 header and build string as the disc's, and
     `crates/formats/map` opens them. The update, unlike 1.0, lists them: 1.0 reads
     each package's `patch.lvl`, which only names Lockout, and the update
@@ -256,7 +256,7 @@ a local base and update XBE.
     images don't thrash one dylib.
 - **Guest relaunch.** 1.0's own startup code has a title-update path
   (`ApplyTitleUpdate`, `LaunchImageInternal` and the firmware reboot handoff,
-  `docs/runtime/xapi.md`). If an update XBE exists in the emulated `TDATA`, the base
+  `docs/platform/xapi/xapi.md`). If an update XBE exists in the emulated `TDATA`, the base
   may try to launch it itself. The runner then has to map the launch path to
   that image's prebuilt dylib and map, which means one stop and reload
   through `Outcome::Launch` and `HalReturnToFirmware`. If none is built, it

@@ -1,4 +1,4 @@
-//! The telemetry worker (docs/live/live-telemetry.md, "Threads"): the game
+//! The telemetry worker (docs/live/live-telemetry/live-telemetry.md, "Threads"): the game
 //! thread only reads the guest into plain observations and queues them;
 //! one worker thread runs the [`Session`] over them in order, builds the
 //! events and frames (strings, sorting, tag and team names) and hands them

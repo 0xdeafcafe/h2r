@@ -1,10 +1,10 @@
-//! Chains (docs/game/bots.md, "Chains"): after a bounce, the sites the
+//! Chains (docs/live/bots/bots.md, "Chains"): after a bounce, the sites the
 //! bot can come down on from its launch without touching the ground, so
 //! a practice route can plan the next bounce of a chain
 //! ([`super::Step::Chain`]).
 //!
 //! The flight is a [`Trajectory`]: what a launch off one site can reach.
-//! No flight after a bounce has been traced (docs/game/superbounce.md,
+//! No flight after a bounce has been traced (docs/live/superbounce/superbounce.md,
 //! "What is known about a second bounce"), so the one built in,
 //! [`Ballistic`], is the conservative model the route's own numbers give:
 //! the launch the site's estimate says, the measured fall gravity

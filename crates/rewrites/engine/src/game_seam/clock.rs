@@ -1,6 +1,6 @@
 //! Row 23's seam, `0x13c680` (`time_clock_13c680`): the timed block at
 //! `[0x510c50]` as `sim_game::clock::State`, and the inputs the row reads
-//! (docs/engine/sim-world.md, "Store slots"). `B` is `[0x510c50]`, `T`
+//! (docs/rewrites/sim-world/sim-world.md, "Store slots"). `B` is `[0x510c50]`, `T`
 //! `[0x4e0350]`:
 //!
 //! | Field | Guest |

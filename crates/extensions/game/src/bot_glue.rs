@@ -1,7 +1,7 @@
-//! Bots (docs/game/bots.md): the hooks around the `bots` crate.
+//! Bots (docs/live/bots/bots.md): the hooks around the `bots` crate.
 //!
 //! Every bot is a phantom peer ([`bots::phantom::global`],
-//! docs/game/bots.md §5.1): before each `RENDER_FRAME`, while this console
+//! docs/live/bots/bots.md §5.1): before each `RENDER_FRAME`, while this console
 //! hosts a pregame lobby (System Link or Xbox Live) or a multiplayer game,
 //! pending phantoms are written into the session as joining peers, so the
 //! lobby lists them and the game makes their players; each joined
@@ -65,7 +65,7 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 
 impl hooks::Feature for Bots {
     fn manifest(&self) -> Manifest {
-        Manifest::new(ID, "Bots (Clankers)").doc("docs/game/bots.md")
+        Manifest::new(ID, "Bots (Clankers)").doc("docs/live/bots/bots.md")
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
@@ -74,7 +74,7 @@ impl hooks::Feature for Bots {
 
         // A phantom's machine has no simulation view, so the game's "is
         // this machine in the game" says no and its player never spawns
-        // (docs/game/bots.md §5.1, "Phantoms in the game"): yes for a
+        // (docs/live/bots/bots.md §5.1, "Phantoms in the game"): yes for a
         // phantom with a peer in the session.
         let phantoms = self.phantoms.clone();
         b.raw().before(
@@ -96,7 +96,7 @@ impl hooks::Feature for Bots {
         let workspace = b.guest_alloc(retail_input::WORK_BYTES, runtime::guest::Permissions::RW)?;
         let input = Arc::new(std::sync::Mutex::new(None));
         // impl.sim.phantom-alias picks the path; the input stage and the
-        // builder's body always run in Rust (docs/perf/sim-phantom-build.md).
+        // builder's body always run in Rust (docs/live/sim-bench/sim-phantom-build.md).
         let path = retail_input::path_for(b.switches());
         b.raw().before(
             &points::SIMULATION_SLOT_ACTION,
@@ -132,7 +132,7 @@ impl hooks::Feature for Bots {
 
         // A game starting from the session with phantoms planned: this
         // console must start it as the distributed server, or phantoms
-        // never join (docs/game/bots.md §5.1, "Hosting the game").
+        // never join (docs/live/bots/bots.md §5.1, "Hosting the game").
         let phantoms = self.phantoms.clone();
         b.raw()
             .before(
@@ -176,7 +176,7 @@ impl hooks::Feature for Bots {
                 let _cpu = timeline::host::Subsystem::Bots.span();
                 let f = frame.fetch_add(1, Ordering::Relaxed);
                 // A Live session made after the Clankers page was set gets
-                // its roster (docs/game/bots.md stage 6c), and a
+                // its roster (docs/live/bots/bots.md stage 6c), and a
                 // Clankermatch lobby its bots.
                 let rt = Arc::clone(c.ctx.runtime());
                 crate::clankers::frame(
@@ -192,14 +192,14 @@ impl hooks::Feature for Bots {
                         s.or_else(|| bots::phantom::session::host_team(&*mem).ok().flatten())
                     },
                     // The party a Clankermatch's bots fill around
-                    // (docs/game/bots.md §8.4).
+                    // (docs/live/bots/bots.md §8.4).
                     || {
                         let mem = rt.memory();
                         let facts = bots::lobby::membership(&*mem).ok()?;
                         bots::lobby::party_players(&*mem, &facts).ok().flatten()
                     },
                     // Co-op and matchmaking lobbies take none of the
-                    // Clanker Options bots (docs/game/party-lobby.md).
+                    // Clanker Options bots (docs/extensions/game/party-lobby.md).
                     || crate::lobby_tabs::header::retail_now(&*rt.memory()),
                     // A game this console serves (its simulation world
                     // the distributed server, world mode 4): a
@@ -210,7 +210,7 @@ impl hooks::Feature for Bots {
                     // arbitration and the handoff (state 7) before the
                     // game is served, a Clankermatch's bots stay.
                     || bots::phantom::session::hosts_match(&*rt.memory()),
-                    // Why a Clankermatch lobby sits (docs/game/bots.md
+                    // Why a Clankermatch lobby sits (docs/live/bots/bots.md
                     // §8.4): the host update's checks, read the same way.
                     || match bots::lobby::match_wait::read(&*rt.memory()).ok()? {
                         Ok(None) => None,
@@ -334,7 +334,7 @@ impl hooks::Feature for Bots {
 const MAP_NAME: u32 = 0x0054_7898;
 
 /// The loaded map's cache type (the cache header's `+0x140`, `0x547840`,
-/// an `i16`; docs/live/live-gamestate.md "Cache identity").
+/// an `i16`; docs/retail/live-gamestate.md "Cache identity").
 const MAP_KIND: u32 = 0x0054_7840;
 
 /// The source checksum distinguishes edits and sandbox variants with the
@@ -410,7 +410,7 @@ fn load_map_data(
         return;
     }
     // A Forge session's generated nav for this map, while the document is
-    // still the one it was made from (docs/game/forge-nav.md, "The bots").
+    // still the one it was made from (docs/tools/forge-nav/forge-nav.md, "The bots").
     let staged = (usage == MapUse::Build)
         .then(|| crate::forge_glue::nav::staged(&name))
         .flatten();

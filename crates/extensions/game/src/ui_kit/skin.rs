@@ -1,4 +1,4 @@
-//! List skins as data (docs/game/adding-ui.md, "Scroll arrows").
+//! List skins as data (docs/extensions/game/adding-ui.md, "Scroll arrows").
 //!
 //! A list draws its scroll arrows at its skin's offsets (`skin +0xc`,
 //! `+0x10`; `0x24bda2`), so a list that wants them elsewhere uses a skin

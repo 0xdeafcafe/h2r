@@ -21,4 +21,4 @@ Cloud saves on the Live service: merge an account's saved items into the local s
 
 ## Docs
 
-- [live-cloud-saves.md](../../../docs/live/live-cloud-saves.md)
+- [live-cloud-saves.md](../../../docs/live/cloud-saves/live-cloud-saves.md)

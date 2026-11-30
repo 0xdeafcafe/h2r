@@ -1,10 +1,10 @@
 //! The object-function evaluator over Rust-owned data, phase 3 of the
-//! simulation rewrite (docs/engine/sim-rewrite.md, "Objects and units
+//! simulation rewrite (docs/rewrites/sim-rewrite.md, "Objects and units
 //! update (phase 3)"): `bab40` OBJECT_FUNCTION_VALUE, its export
 //! evaluator `ba8c0`, the import dispatcher `108d90`, the base level's
 //! import handler `bcc20`, and `13bb90`'s output range over the curve
 //! kernel [`super::curve`]. The register-level segment bodies in
-//! `engine::sim_objects::functions` are the oracle (docs/engine/object-update.md,
+//! `engine::sim_objects::functions` are the oracle (docs/rewrites/sim-objects/object-update.md,
 //! "Slice 3 bodies"); this is the same arithmetic as plain Rust calls.
 //!
 //! **Rust-owned data.** A [`Library`] is built once per map: the image

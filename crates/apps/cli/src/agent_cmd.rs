@@ -1,4 +1,4 @@
-//! `h2 agent`: talk to a running game's agent API (docs/runtime/agent-api.md).
+//! `h2 agent`: talk to a running game's agent API (docs/extensions/agent/agent-api.md).
 //!
 //! One call per run, or a script of calls on one connection (`-`), which is
 //! what pausing and stepping need: control ends when the connection does.

@@ -1,4 +1,4 @@
-// The Incel medal (docs/game/teabag.md, "The medal"): its name and art, the
+// The Incel medal (docs/extensions/game/teabag.md, "The medal"): its name and art, the
 // teabags and late joiners the reducer keeps from a game's stream and its
 // snapshot, and the server's award on the game. Live works the medal out;
 // the site only shows it.

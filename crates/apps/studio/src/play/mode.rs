@@ -1,7 +1,7 @@
 //! The mode Studio's own game starts in: a game type (a retail type's
 //! script), a rules script, a `.h2variant` file or Firefight, chosen in the
 //! Game panel next to **Start** or given to `game.start`, and remembered
-//! per document (docs/editor/editor-play.md, "Game variants").
+//! per document (docs/apps/studio/editor-play.md, "Game variants").
 //!
 //! A mode is only a choice of variant text. [`Mode::variant_text`] is that
 //! text, the one `h2 play --editor --game-variant` takes: the same

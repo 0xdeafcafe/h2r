@@ -1,4 +1,4 @@
-// The native world's lightmap pass (docs/graphics/native-renderer.md):
+// The native world's lightmap pass (docs/rewrites/native-render/native-renderer.md):
 // base map times the lightmap page, depth written the way the game's
 // W-buffer stores it.
 

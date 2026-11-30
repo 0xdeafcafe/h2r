@@ -1,5 +1,5 @@
 //! Server-wide stats for the stats site's home page
-//! (`GET /v1/stats/summary`, docs/live/live-api.md "Stats summary").
+//! (`GET /v1/stats/summary`, docs/live/live-server/api/live-api.md "Stats summary").
 //!
 //! A [`Subscriber`] folds the game streams into time buckets as events are
 //! applied: one bucket per UTC day and one small totals bucket per UTC hour,
@@ -13,19 +13,19 @@
 //! deaths and Legendary completions. Per-player rows are for players with an
 //! account (an `xuid`); totals count everyone.
 //!
-//! Bots (`bot: true`, docs/game/bots.md §6) are game-only: they have no
+//! Bots (`bot: true`, docs/live/bots/bots.md §6) are game-only: they have no
 //! per-player row (a rostered bot's xuid included), and a kill with a bot
 //! on either side counts in the totals but in nobody's row: not the human's
 //! kills or spree, nor their deaths. A bot's superbounces and bounce
 //! deaths count in the totals and in no row. The game record keeps them all.
 //!
-//! Medals (docs/live/live-api.md, "Medals") are counted as each game's
+//! Medals (docs/live/live-server/api/live-api.md, "Medals") are counted as each game's
 //! [`medals::Projection`] awards them: Halo 2's own from the host's
 //! `GameMedal`s, our modes' from their events, the same projection the
 //! film and the read model run. Totals count everyone's, bots' included;
 //! a row an account's.
 //!
-//! Firefight (docs/game/firefight.md, "Scoring and stats") is its own
+//! Firefight (docs/formats/firefight/firefight.md, "Scoring and stats") is its own
 //! section of the summary, [`firefight::Summary`], folded from the host's
 //! `FirefightScore` and `FirefightEnded`. It is not multiplayer's kills and
 //! deaths, and no rank reads it. The Worker composes this same projection,
@@ -77,7 +77,7 @@ pub struct Totals {
     pub multiplayer: u64,
     pub campaign: u64,
     pub matchmaking: u64,
-    /// Matchmade games against bots (docs/game/bots.md §8.2 item 1): their
+    /// Matchmade games against bots (docs/live/bots/bots.md §8.2 item 1): their
     /// own kind, so counted here and not in `matchmaking`; they still
     /// count in `games`, `multiplayer`, the playlists and every per-player
     /// number, like human games.
@@ -96,12 +96,12 @@ pub struct Totals {
     pub player_seconds: u64,
     /// Campaign levels finished on Legendary (one per game).
     pub legendary: u64,
-    /// Superbounces, every player's (docs/game/superbounce.md, "Medals").
+    /// Superbounces, every player's (docs/live/superbounce/superbounce.md, "Medals").
     pub bounces: u64,
     /// Deaths falling out of the map while trying a bounce (the `bounced`
     /// medal).
     pub bounced: u64,
-    /// Teabags, every player's (docs/game/teabag.md).
+    /// Teabags, every player's (docs/extensions/game/teabag.md).
     pub teabags: u64,
     /// Medals by id, every player's ([`medals::Projection`]).
     pub medals: BTreeMap<String, u64>,
@@ -1067,7 +1067,7 @@ pub struct PlayerRow {
     pub legendary: u64,
     pub bounces: u64,
     pub bounced: u64,
-    /// Teabags this player gave, and got (docs/game/teabag.md).
+    /// Teabags this player gave, and got (docs/extensions/game/teabag.md).
     pub teabags_given: u64,
     pub teabags_received: u64,
     /// Medals by id ([`medals::Projection`]).
@@ -1281,7 +1281,7 @@ pub async fn get_summary(
 }
 
 /// `GET /v1/accounts/{who}/medals`: an account's medals over every game it
-/// played (docs/live/live-api.md, "Medals").
+/// played (docs/live/live-server/api/live-api.md, "Medals").
 pub async fn get_account_medals(
     State(live): State<Arc<Live>>,
     headers: HeaderMap,
@@ -1574,7 +1574,7 @@ mod tests {
 
     /// Superbounces and bounce deaths count in the totals, a player's in
     /// their row; a bot's and an unlinked guest's in no row
-    /// (docs/game/superbounce.md, "Recording").
+    /// (docs/live/superbounce/superbounce.md, "Recording").
     #[test]
     fn bounces_count_in_the_totals_and_the_rows_of_players_with_accounts() {
         let mut log = Log::new();
@@ -1612,7 +1612,7 @@ mod tests {
 
     /// Teabags count in the totals, and as given and received in the rows
     /// of players with accounts; a bot's side and an unlinked guest's are
-    /// in no row (docs/game/teabag.md, "Recording").
+    /// in no row (docs/extensions/game/teabag.md, "Recording").
     #[test]
     fn teabags_count_given_and_received_in_the_rows_of_players_with_accounts() {
         let mut log = Log::new();

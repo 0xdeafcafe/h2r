@@ -1,4 +1,4 @@
-//! The sim parity trace (docs/engine/sim-rewrite.md, "Verification
+//! The sim parity trace (docs/rewrites/sim-rewrite.md, "Verification
 //! ladder", rung 2b): the whole machine's RAM at the entry and exit of
 //! every Rust tick of a real run, as page deltas.
 //!

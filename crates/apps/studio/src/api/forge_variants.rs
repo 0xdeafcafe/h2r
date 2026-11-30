@@ -1,5 +1,5 @@
 //! `forge.*`: Forge map variants as documents and the Forge palette
-//! (docs/editor/agent-api.md, "Forge variants and items";
+//! (docs/apps/studio/agent-api/agent-api.md, "Forge variants and items";
 //! `app/forge_variants.rs`, `app/assets/forge.rs`). A variant opens with
 //! `shell.open {asset}`, the asset a `map-variant` item's id or a saved
 //! file's `forge:<map>:<file>`; a field edit runs the window's own

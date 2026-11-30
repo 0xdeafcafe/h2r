@@ -1,5 +1,5 @@
 //! The two cleanups the destruction `d6bc0` ends with, as typed kernels
-//! (docs/engine/lifted-to-rust-map.md, slice K): `d6b60`, which walks an
+//! (docs/rewrites/sim-bridge/lifted-to-rust-map.md, slice K): `d6b60`, which walks an
 //! object's children, and `e6460`, which spawns what a destroyed unit
 //! leaves. Each is read at its address with `h2 disasm`; the object is the
 //! stack's one word and each answers `eax`, whole, as retail leaves it.

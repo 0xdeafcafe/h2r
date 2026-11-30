@@ -1,4 +1,4 @@
-# Seam drops (docs/runtime/sim.md, "Seam drops"): `h2 sim drops` this
+# Seam drops (docs/live/sim-bench/sim.md, "Seam drops"): `h2 sim drops` this
 # file. Fifteen phantom seats on Ascension, each put above a point of a
 # candidate collision edge from the map's `.spots` scan, its pair word set
 # to -3 and held there through touchdown, then dropped. Every run starts

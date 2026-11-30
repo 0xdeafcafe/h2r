@@ -1,4 +1,4 @@
-//! Skin files, the `skin` item (docs/game/adding-ui.md, "Scroll arrows").
+//! Skin files, the `skin` item (docs/extensions/game/adding-ui.md, "Scroll arrows").
 //!
 //! A skin of ours is a copy of a skin of the map with its scroll arrows
 //! moved ([`game::ui_kit::skin`]). The item adds the copy as a new `skin`

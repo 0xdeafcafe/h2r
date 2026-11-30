@@ -1,4 +1,4 @@
-//! The paired editor's presentation methods (docs/editor/agent-api.md).
+//! The paired editor's presentation methods (docs/apps/studio/agent-api/agent-api.md).
 //! Hosts list the methods they register in `session.methods`.
 
 use serde::{Deserialize, Serialize};

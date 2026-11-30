@@ -1,4 +1,4 @@
-// The workbench's test half (docs/game/rules-engine.md, "Workbench"): the
+// The workbench's test half (docs/formats/rules/rules-engine.md, "Workbench"): the
 // strip that sets up generated matches (players, team play, the seed and
 // its die), the summary of a batch of them (who wins, how games end, the
 // worst tick, warnings with the seed that shows each), one match's

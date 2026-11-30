@@ -98,7 +98,7 @@ pub const ISLAND_INTEGRATE: Port =
     port(&points::HAVOK_ISLAND_INTEGRATE, "sim.native.physics", Controls::World, world::INTEGRATE_SITES, world::integrate_island);
 
 /// The Havok world entries of phase 5, always installed
-/// (docs/engine/sim-rewrite-havok.md §7.8): the world passes, which replay
+/// (docs/rewrites/sim-havok/sim-rewrite-havok.md §7.8): the world passes, which replay
 /// the retail frame, and the leaves below. The step wrapper, the collide
 /// phase, the island collide and its passes, and the integrate phase are
 /// Rust in `crate::havok_shell`; the island integrate is
@@ -114,7 +114,7 @@ pub const PHYSICS_PORTS: &[Port] = {
         // (`sim_havok::island_solve::fallbacks`).
         port(&HAVOK_ISLAND_SOLVE, "sim.native.physics", Controls::Island, &[], island_solve::run),
         // The memory system's virtuals: Halo's builders call them too
-        // (docs/engine/havok-step.md, "Allocator"). No guest call inside.
+        // (docs/rewrites/sim-havok/havok-step.md, "Allocator"). No guest call inside.
         port(&HAVOK_ALLOC, "sim.native.physics", Controls::Memory, &[], alloc::run),
         port(&HAVOK_FREE, "sim.native.physics", Controls::Memory, &[], alloc::run),
         port(&HAVOK_LIFO_ALLOC, "sim.native.physics", Controls::Memory, &[], alloc::run),
@@ -123,9 +123,9 @@ pub const PHYSICS_PORTS: &[Port] = {
 };
 
 /// Ports kept as test oracles only, never installed: the subsystem that
-/// replaces them owns the switch now (docs/engine/sim-rewrite.md section 8).
+/// replaces them owns the switch now (docs/rewrites/sim-rewrite.md section 8).
 /// The additive-layer node evaluator runs under `0x2798a0`, which
-/// the animation group replaces whole (docs/engine/anim-sampling.md).
+/// the animation group replaces whole (docs/rewrites/sim-anim/anim-sampling.md).
 /// The object walks, the per-object updates, change colours, the light
 /// record update and the unit update's shell are object bodies
 /// (`crate::sim_objects`); their `oracle.*` names

@@ -1,4 +1,4 @@
-//! Game type markers (docs/game/gametype-markers.md): the shapes Forge
+//! Game type markers (docs/formats/game-markers/gametype-markers.md): the shapes Forge
 //! and Studio draw for the parts of a game type, and the area a hill, a
 //! territory or a site covers.
 //!
@@ -9,7 +9,7 @@
 //! the same mesh, so a marker is one shape in Forge, in Studio and in a
 //! render.
 //!
-//! A marker has two forms (docs/game/gametype-marker-forms.md): the edit
+//! A marker has two forms (docs/formats/game-markers/gametype-marker-forms.md): the edit
 //! form an author sees ([`Form::Edit`]) and the play form a match draws
 //! ([`Form::Play`]), a part of the edit form at the same place.
 //! [`Marker::mesh_in`] gives either; [`Marker::icon`] gives the plate with

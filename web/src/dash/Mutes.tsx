@@ -1,4 +1,4 @@
-// The mute list on the dashboard (docs/live/live-api.md "Mute list"), over
+// The mute list on the dashboard (docs/live/live-server/api/live-api.md "Mute list"), over
 // ../admin/mutes.ts: on the signed-in player's own screen, the players they
 // muted with Unmute on each; on another player's screen, Mute or Unmute.
 // The same list the game reads at sign-in, so a change here holds in the

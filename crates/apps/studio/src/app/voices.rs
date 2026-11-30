@@ -5,7 +5,7 @@
 //! API's `voice.characters`, `voice.dataset.*` and `voice.clone.*` share.
 //! A voice is a document (`Doc::Voice`): [`App::open_voice`].
 //! Saying a line is `App::voice_say` with `Engine::Clone`
-//! (`app::announcer`). docs/editor/voice-cloning.md.
+//! (`app::announcer`). docs/apps/studio/voice-cloning.md.
 //!
 //! Everything is written under `<data root>/voices/<character>/`
 //! (datasets, fine-tunes, lines) or the caches dir (the sidecar's venv and
@@ -96,7 +96,7 @@ impl Job {
 /// line at a time, beside the characters' clones.
 pub const ANNOUNCER: &str = "announcer";
 
-/// The pane of the voice document in front (docs/editor/studio-flow.md,
+/// The pane of the voice document in front (docs/apps/studio/studio-flow.md,
 /// "Voices and the announcer").
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Pane {

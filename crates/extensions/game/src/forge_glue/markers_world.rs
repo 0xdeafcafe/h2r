@@ -1,5 +1,5 @@
 //! Forge's game type markers, drawn as a world-line source
-//! (docs/game/gametype-markers.md, "The game"). The monitor shows a marker
+//! (docs/formats/game-markers/gametype-markers.md, "The game"). The monitor shows a marker
 //! for each spawn, flag, hill, teleporter, item spawner and ground label of
 //! the session: the shape [`game_markers`] makes for it, in the team's
 //! colour, with the game type's other things faded, a distance fade, a
@@ -11,14 +11,14 @@
 //! ([`draw`]) and keeps what it drew for `render.markers`.
 //!
 //! Each entry draws one of its marker's two forms
-//! (docs/game/gametype-marker-forms.md, "When a form shows"): with the
+//! (docs/formats/game-markers/gametype-marker-forms.md, "When a form shows"): with the
 //! monitor on, the edit form, its play form's parts at full strength and
 //! the edit-only parts at [`EDIT_ALPHA`]; its plate stands on its post
 //! turned about the upright to face the eye and scaled with the distance
 //! ([`plate`]).
 //!
 //! A running game's rules script shows the walls of the areas it names
-//! (`show_area`, docs/game/gametype-markers.md, "In a script"):
+//! (`show_area`, docs/formats/game-markers/gametype-markers.md, "In a script"):
 //! the rules runtime publishes them ([`publish_walls`]) and the same
 //! source draws each alone, with no pip and no label ([`draw_walls`]),
 //! whether or not a Forge session has markers.
@@ -368,7 +368,7 @@ pub fn entries(f: &Facts<'_>) -> Vec<Entry> {
 }
 
 /// The markers of the last **Generate nav**'s problems
-/// (docs/game/forge-nav.md, "The overlay"), in the problem tone: a start
+/// (docs/tools/forge-nav/forge-nav.md, "The overlay"), in the problem tone: a start
 /// off the mesh as a spawn, a teleporter end as that end, a solid left out
 /// as a cover mark. Each is named `nav:` and its subject.
 pub fn nav_problems(problems: &[forge::NavProblem]) -> Vec<Entry> {
@@ -411,7 +411,7 @@ static WALLS: Mutex<Vec<Wall>> = Mutex::new(Vec::new());
 static WALLS_ACTIVE: AtomicBool = AtomicBool::new(false);
 
 /// An area's wall a running script shows in play
-/// (docs/game/gametype-markers.md, "In a script"): the area round
+/// (docs/formats/game-markers/gametype-markers.md, "In a script"): the area round
 /// its centre marker's place, in the colour of a team, or neutral.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Wall {
@@ -436,7 +436,7 @@ fn walls() -> Vec<Wall> {
     WALLS.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
-/// The play forms a match draws (docs/game/gametype-marker-forms.md, "When
+/// The play forms a match draws (docs/formats/game-markers/gametype-marker-forms.md, "When
 /// a form shows"): the flags the document shows, read from the loaded
 /// map's census when the map was activated ([`refresh_play`]).
 static PLAY: Mutex<Vec<Entry>> = Mutex::new(Vec::new());
@@ -839,7 +839,7 @@ pub struct Drawn {
 }
 
 /// What `e` draws in `colour` seen from `eye`
-/// (docs/game/gametype-marker-forms.md, "When a form shows"). In the edit
+/// (docs/formats/game-markers/gametype-marker-forms.md, "When a form shows"). In the edit
 /// form the play form's parts are [`Drawn::full`] and the rest dim; in
 /// the play form only the play form draws. The plate ([`plate`]) goes
 /// with the part it is in that kind's play form. A path still in hand
@@ -962,7 +962,7 @@ fn answer(params: Json, report: &Report) -> Result<Json, RpcError> {
     Ok(report_json(report, p.kind.as_deref(), form))
 }
 
-/// `render.markers` (docs/runtime/agent-api.md, "render.markers"): what the
+/// `render.markers` (docs/extensions/agent/agent-api.md, "render.markers"): what the
 /// last present drew of the game type markers.
 pub fn add_method(agent: &agent::Agent) {
     agent.add_method(method::RENDER_MARKERS, Access::Read, |params| {
@@ -985,7 +985,7 @@ mod gpu {
     pub struct Source;
 
     /// The groups' faces and lines as the native renderer's batch
-    /// (docs/game/gametype-markers.md, "The game"): each vertex's alpha is
+    /// (docs/formats/game-markers/gametype-markers.md, "The game"): each vertex's alpha is
     /// the group's, times its fade at the vertex's distance from `eye`
     /// (none: no fade). Lines keep their individual mesh colour and opacity.
     pub fn batch(groups: &[Group], eye: Option<[f32; 3]>) -> native_render::markers::Batch {

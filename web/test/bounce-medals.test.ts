@@ -1,4 +1,4 @@
-// The superbounce medals (docs/game/superbounce.md, "Medals"): their ids
+// The superbounce medals (docs/live/superbounce/superbounce.md, "Medals"): their ids
 // and names, a game's bounces from its events and its snapshot, the
 // server's bounce medals on the game and in the service record, and the
 // medal art. Live works the medals out; the site only shows them.

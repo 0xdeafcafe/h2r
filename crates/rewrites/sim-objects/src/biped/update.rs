@@ -1,4 +1,4 @@
-//! The biped update `dd360` (docs/engine/sim-world-design.md, slice K3; the
+//! The biped update `dd360` (docs/rewrites/sim-world/sim-world-design.md, slice K3; the
 //! `bipd` descriptor's slot `+40`), over the typed systems of [`super`]: the
 //! carrier, the timer update, the action request, the animation kind, the
 //! landing test, the fall update, the animation state update, the look

@@ -253,7 +253,7 @@ pub struct RetailBack(pub Arc<Navigation>);
 impl hooks::Feature for RetailBack {
     fn manifest(&self) -> hooks::Manifest {
         hooks::Manifest::new(FEATURE, "Back returns to Game Setup from its nested selectors")
-            .doc("docs/game/ui-screens.md")
+            .doc("docs/extensions/game/ui-screens.md")
     }
 
     fn build(&self, b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {

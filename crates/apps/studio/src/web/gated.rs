@@ -1,4 +1,4 @@
-//! What the browser build leaves out, and why (docs/editor/web-editor.md,
+//! What the browser build leaves out, and why (docs/apps/studio-web/web-editor.md,
 //! "Limits"). The shell shows this list in its **Not in the browser**
 //! panel, and each menu item for a left-out part points at its row.
 
@@ -18,7 +18,7 @@ pub struct Gated {
 pub const GATED: &[Gated] = &[
     Gated {
         name: "Scenario viewport",
-        why: "draws through native-render and gfx, which need a device made synchronously, compile and render threads and a pipeline cache on disk (docs/runtime/wasm32-port.md)",
+        why: "draws through native-render and gfx, which need a device made synchronously, compile and render threads and a pipeline cache on disk (docs/runtime/web-runtime/wasm32-port.md)",
         instead: "the Viewport panel says so; tags and fields work without it",
     },
     Gated {

@@ -425,7 +425,7 @@ export class World {
   }
 
   /** A superbounce by slot `player`, `chain` into its chain, as the host
-   *  sends it (docs/game/superbounce.md, "Recording"). The simulated games
+   *  sends it (docs/live/superbounce/superbounce.md, "Recording"). The simulated games
    *  have none of their own; tests and dev tools call this. */
   bounce(g: SimGame, player: number, chain: number) {
     const data = { tick: g.tick, player, chain };

@@ -116,7 +116,7 @@ wait/completion references finish. Thread backing cannot yet be reclaimed (see A
 | 269, 304, 305 | RtlCompareMemoryUlong (whole leading DWORDs; unaligned source stops), RtlTimeFieldsToTime (validated, BOOLEAN) and RtlTimeToTimeFields (proleptic Gregorian from 1601; negative times stop). |
 | 335–337 | XcSHAInit/Update/Final: SHA-1 (FIPS 180-4) in the caller's 116-byte context. |
 | 340 | XcHMAC: HMAC-SHA1 (RFC 2104) over input then input2 (a zero length is not read); keys over 64 bytes stop. |
-| 323 DATA | XboxHDKey: filled with `crypto::XBOX_HD_KEY` (all zero, this console's key); `content` signs installed content with it (docs/game/map-pack.md). |
+| 323 DATA | XboxHDKey: filled with `crypto::XBOX_HD_KEY` (all zero, this console's key); `content` signs installed content with it (docs/formats/content/map-pack.md). |
 | 187, 197 | Close/duplicate typed guest handles, including file handles; current-thread pseudo-handle close is a no-op and duplication creates a real thread handle. |
 | 190, 202 | VFS create/open, root-directory-relative and ObDosDevices (root -3) opens, synchronous and asynchronous file objects, free-space-query opens, guest handle and IO_STATUS_BLOCK outputs. |
 | 198, 219, 236 | VFS flush/read/write in bounded 64 KiB host chunks, byte counts, explicit/current/append offsets, EOF and backend NTSTATUS errors; an Event argument is reset then signalled on completion. |
@@ -681,10 +681,10 @@ Public declarations and layouts were checked 2026-11-14 against
 [nxdk thread startup](https://github.com/XboxDev/nxdk/blob/master/lib/winapi/thread.c),
 and the independent
 [Cxbx guest layout definitions](https://github.com/Cxbx-Reloaded/Cxbx-Reloaded/blob/master/src/core/kernel/common/types.h).
-The compatibility contracts in [LIFTER.md](../../../docs/lifter/LIFTER.md),
-[kernel-imports.md](../../../docs/runtime/kernel-imports.md),
+The compatibility contracts in [LIFTER.md](../../../docs/recompiler/README.md),
+[kernel-imports.md](../../../docs/runtime/kernel/kernel-imports.md),
 [Runtime API changes](../runtime/API-CHANGES.md), and
-[VFS storage contract](../../../docs/runtime/storage.md) remain the integration references.
+[VFS storage contract](../../../docs/runtime/vfs/storage.md) remain the integration references.
 These moving references and synthetic tests are not hardware trace validation.
 
 ## Campaign cache integration
@@ -700,4 +700,4 @@ fixture boundaries, and remaining full-activation checks.
 With `ExecCtx::enable_profiling(true)`, kernel adapters count and time every
 invocation (including failed and stopped calls) in `perf::Scope::Kernel`.
 The duration is inclusive host wall time, unrelated to the guest clock. See
-[performance](../../../docs/perf/guest-memory.md) for aggregation and interpretation.
+[performance](../../../docs/recompiler/emit/guest-memory.md) for aggregation and interpretation.

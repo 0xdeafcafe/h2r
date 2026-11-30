@@ -368,7 +368,7 @@ struct PreparedOffscreen {
 }
 
 /// The overlay's depth format: what a model view's objects test and write
-/// (docs/graphics/native-menus-overlay.md, "Model views"). D24 with
+/// (docs/rewrites/native-render/ui/native-menus-overlay.md, "Model views"). D24 with
 /// stencil, as the game's own depth surface: the object programs write the
 /// W-buffer depth at D24's scale, and a marked part draws in stencil mode
 /// 2. The overlay's own items draw with no depth.
@@ -390,7 +390,7 @@ struct PreparedBlur {
 }
 
 /// The object stage of a planned model view
-/// (docs/graphics/native-menus-overlay.md, "Model views"): the packets
+/// (docs/rewrites/native-render/ui/native-menus-overlay.md, "Model views"): the packets
 /// that draw `view`'s objects with `inputs`, its view constants
 /// ([`crate::model_view::view_inputs`]: its camera, and `c[10]`, `c[11]`
 /// over its viewport), on a `color` target of `size` texels with the
@@ -927,7 +927,7 @@ impl OverlayGpu {
     /// the vertices and indices staged once in `uploads`, one packet a
     /// batch, in order. Adjacent packets on one target share a render
     /// pass, so a run of widget quads costs one pass, not one each
-    /// (docs/graphics/native-post-hud.md, "The HUD on the overlay"). A
+    /// (docs/rewrites/native-render/post/native-post-hud.md, "The HUD on the overlay"). A
     /// plan with a blur, a hold or a model view needs passes of its own
     /// ([`Self::prepare_with_objects`]) and is refused.
     #[allow(clippy::too_many_arguments)]
@@ -2020,7 +2020,7 @@ mod tests {
 
     /// A hold keeps the target as the batches before it drew it, and a
     /// later frame with no hold still samples it (the frame tail's
-    /// freeze frame, docs/graphics/retire-d3d-display.md, "The frame
+    /// freeze frame, docs/rewrites/render-bridge/display.md, "The frame
     /// tail"). Frame 1: red, hold, green, then the held texture over the
     /// right half; frame 2: blue, then the held texture over the whole.
     #[test]

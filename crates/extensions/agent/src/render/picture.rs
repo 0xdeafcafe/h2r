@@ -1,5 +1,5 @@
 //! `render.picture`: the game's presented frames for a client to show
-//! (docs/runtime/agent-api.md, "Picture feed"; docs/editor/game-view.md).
+//! (docs/extensions/agent/agent-api.md, "Picture feed"; docs/apps/studio/game-view.md).
 //!
 //! [`Pictures`] holds the open pictures. A worker thread, started with the
 //! first and gone with the last, reads the newest presented frame back

@@ -43,7 +43,7 @@ pub struct ForgeDoc {
     pub imports: Vec<ImportSlot>,
     #[serde(deserialize_with = "wire::bounded::<_, _, MAX_OPS>")]
     pub ops: Vec<Op>,
-    /// The map's own wave set (docs/game/forge-firefight.md, "The wave
+    /// The map's own wave set (docs/extensions/forge/forge-firefight.md, "The wave
     /// set"): a document with one is format [`crate::FORMAT_WAVES`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub waves: Option<crate::waves::Def>,

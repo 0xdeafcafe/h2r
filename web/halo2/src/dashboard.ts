@@ -11,7 +11,7 @@
 // plate with the step under way and the progress bar, and a plate of round
 // tiles, one per step. It renders to a target that ./crt.ts puts on the
 // tube. Its look is all in STYLE; its structure is this file.
-// See docs/runtime/web-room.md, "The picture".
+// See docs/apps/h2-web/web-room.md, "The picture".
 
 import * as THREE from "three";
 // The site's menu ring (where each item sits round the orb): shared, a pure module.

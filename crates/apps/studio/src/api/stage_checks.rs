@@ -1,4 +1,4 @@
-//! The content stage's checks (docs/editor/content-stage.md, "The agent
+//! The content stage's checks (docs/apps/studio/content-stage.md, "The agent
 //! flow", the checks table; "Determinism and references") and the game
 //! half of `stage.run`: shoot each bay, meter each cue, run the checks on
 //! the pictures and levels, and answer one report.

@@ -1,5 +1,5 @@
 //! The game's clock: the tick count and the rate the tick runs at
-//! (docs/engine/sim-world-design.md, "Stores"). The driver's [`Tick`]
+//! (docs/rewrites/sim-world/sim-world-design.md, "Stores"). The driver's [`Tick`]
 //! is the truth for a row's tick; the store keeps the last one a row saw, so
 //! a save carries the clock and a restore resumes it.
 

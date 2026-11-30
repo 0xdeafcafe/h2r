@@ -112,7 +112,7 @@ live_owned = ["cmd-drive", "cmd-live"]
 [[exception]]
 from = "native-render"
 to = "scene-extract"
-until = "the guest readers native-render re-exports (src/camera.rs, the `layout` modules in src/lib.rs, decorators_load.rs, object_streams.rs) are reached from render-bridge or scene-extract instead (docs/graphics/framescene.md, slices 3 to 6)"
+until = "the guest readers native-render re-exports (src/camera.rs, the `layout` modules in src/lib.rs, decorators_load.rs, object_streams.rs) are reached from render-bridge or scene-extract instead (docs/rewrites/frame-scene/frame-scene.md, slices 3 to 6)"
 
 [[exception]]
 from = "sim-core"
@@ -137,7 +137,7 @@ until = "the sampler is a hook boot installs: sampling.rs reaches the profiler b
 [[exception]]
 from = "workspace"
 to = "game"
-until = "the screen document parser, layout resolver and tag generator can be shared without constructing a game UI sample (docs/editor/studio-redesign.md, PK5)"
+until = "the screen document parser, layout resolver and tag generator can be shared without constructing a game UI sample (docs/apps/studio/studio-redesign.md, PK5)"
 
 [[exception]]
 from = "host-data"
@@ -187,57 +187,57 @@ until = "sim-world's store trait, section kinds and restore errors (table.rs) mo
 [[exception]]
 from = "web-runtime"
 to = "audio"
-until = "web-runtime, the browser's whole host (its machine, services and draw, docs/runtime/web-runtime.md), moves out of runtime to apps beside cli; optional, behind the `services` and `draw` features"
+until = "web-runtime, the browser's whole host (its machine, services and draw, docs/runtime/web-runtime/web-runtime.md), moves out of runtime to apps beside cli; optional, behind the `services` and `draw` features"
 
 [[exception]]
 from = "web-runtime"
 to = "bink-hle"
-until = "web-runtime, the browser's whole host (its machine, services and draw, docs/runtime/web-runtime.md), moves out of runtime to apps beside cli; optional, behind the `services` and `draw` features"
+until = "web-runtime, the browser's whole host (its machine, services and draw, docs/runtime/web-runtime/web-runtime.md), moves out of runtime to apps beside cli; optional, behind the `services` and `draw` features"
 
 [[exception]]
 from = "web-runtime"
 to = "dsound"
-until = "web-runtime, the browser's whole host (its machine, services and draw, docs/runtime/web-runtime.md), moves out of runtime to apps beside cli; optional, behind the `services` and `draw` features"
+until = "web-runtime, the browser's whole host (its machine, services and draw, docs/runtime/web-runtime/web-runtime.md), moves out of runtime to apps beside cli; optional, behind the `services` and `draw` features"
 
 [[exception]]
 from = "web-runtime"
 to = "game"
-until = "web-runtime, the browser's whole host (its machine, services and draw, docs/runtime/web-runtime.md), moves out of runtime to apps beside cli; optional, behind the `services` and `draw` features"
+until = "web-runtime, the browser's whole host (its machine, services and draw, docs/runtime/web-runtime/web-runtime.md), moves out of runtime to apps beside cli; optional, behind the `services` and `draw` features"
 
 [[exception]]
 from = "web-runtime"
 to = "gfx"
-until = "web-runtime, the browser's whole host (its machine, services and draw, docs/runtime/web-runtime.md), moves out of runtime to apps beside cli; optional, behind the `services` and `draw` features"
+until = "web-runtime, the browser's whole host (its machine, services and draw, docs/runtime/web-runtime/web-runtime.md), moves out of runtime to apps beside cli; optional, behind the `services` and `draw` features"
 
 [[exception]]
 from = "web-runtime"
 to = "guest-layout"
-until = "web-runtime, the browser's whole host (its machine, services and draw, docs/runtime/web-runtime.md), moves out of runtime to apps beside cli; optional, behind the `services` and `draw` features"
+until = "web-runtime, the browser's whole host (its machine, services and draw, docs/runtime/web-runtime/web-runtime.md), moves out of runtime to apps beside cli; optional, behind the `services` and `draw` features"
 
 [[exception]]
 from = "web-runtime"
 to = "hooks"
-until = "web-runtime, the browser's whole host (its machine, services and draw, docs/runtime/web-runtime.md), moves out of runtime to apps beside cli; optional, behind the `services` and `draw` features"
+until = "web-runtime, the browser's whole host (its machine, services and draw, docs/runtime/web-runtime/web-runtime.md), moves out of runtime to apps beside cli; optional, behind the `services` and `draw` features"
 
 [[exception]]
 from = "web-runtime"
 to = "input"
-until = "web-runtime, the browser's whole host (its machine, services and draw, docs/runtime/web-runtime.md), moves out of runtime to apps beside cli; optional, behind the `services` and `draw` features"
+until = "web-runtime, the browser's whole host (its machine, services and draw, docs/runtime/web-runtime/web-runtime.md), moves out of runtime to apps beside cli; optional, behind the `services` and `draw` features"
 
 [[exception]]
 from = "web-runtime"
 to = "native-render"
-until = "web-runtime, the browser's whole host (its machine, services and draw, docs/runtime/web-runtime.md), moves out of runtime to apps beside cli; optional, behind the `services` and `draw` features"
+until = "web-runtime, the browser's whole host (its machine, services and draw, docs/runtime/web-runtime/web-runtime.md), moves out of runtime to apps beside cli; optional, behind the `services` and `draw` features"
 
 [[exception]]
 from = "web-runtime"
 to = "render-bridge"
-until = "web-runtime, the browser's whole host (its machine, services and draw, docs/runtime/web-runtime.md), moves out of runtime to apps beside cli; optional, behind the `services` and `draw` features"
+until = "web-runtime, the browser's whole host (its machine, services and draw, docs/runtime/web-runtime/web-runtime.md), moves out of runtime to apps beside cli; optional, behind the `services` and `draw` features"
 
 [[exception]]
 from = "web-runtime"
 to = "xapi"
-until = "web-runtime, the browser's whole host (its machine, services and draw, docs/runtime/web-runtime.md), moves out of runtime to apps beside cli; optional, behind the `services` and `draw` features"
+until = "web-runtime, the browser's whole host (its machine, services and draw, docs/runtime/web-runtime/web-runtime.md), moves out of runtime to apps beside cli; optional, behind the `services` and `draw` features"
 
 [[exception]]
 from = "content"

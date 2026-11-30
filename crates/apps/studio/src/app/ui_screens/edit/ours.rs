@@ -1,4 +1,4 @@
-//! The "our screens" sink (docs/game/ui-builder.md "Editing in the
+//! The "our screens" sink (docs/extensions/game/ui-builder.md "Editing in the
 //! editor"): an edit of one of our screens sets a field of its
 //! `ScreenDoc` (`boot::ui_kit::data`, `content/ui/screens/<name>.yaml`) by
 //! widget id: a widget's `text`, `at` and `size`, or a row's `text`. On a
@@ -159,7 +159,7 @@ fn label_row(id: &str) -> Option<&str> {
 }
 
 /// The widgets of a settings dialog the `settings` component places
-/// (docs/game/ui-builder.md "The settings dialog"): the header's icon
+/// (docs/extensions/game/ui-builder.md "The settings dialog"): the header's icon
 /// and lines and the help block. Their words are the doc's; their places
 /// are `design.yaml`'s.
 fn settings_part(id: &str) -> bool {

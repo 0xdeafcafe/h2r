@@ -1,4 +1,4 @@
-//! Co-op test automation (`h2 coop test --auto`, docs/live/live-coop.md
+//! Co-op test automation (`h2 coop test --auto`, docs/live/coop/live-coop.md
 //! section 12): the host invites the named friends to its advertised lobby
 //! by itself, and a guest accepts an invitation from the named host by
 //! itself, as if each had pressed through the friends list. Off unless

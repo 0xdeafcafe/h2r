@@ -1,4 +1,4 @@
-//! Joining a session on a custom map (docs/game/maps.md §5, "As built"): before a
+//! Joining a session on a custom map (docs/formats/content/maps.md §5, "As built"): before a
 //! join, the session's `map_id` is compared with what this machine has; a
 //! published package's missing layers are downloaded from the server,
 //! checked against their SHA-256 and written as a package under
@@ -96,7 +96,7 @@ pub trait Fetch {
     fn get(&self, path: &str, cap: u64) -> Result<Got, String>;
     /// [`Fetch::get`] as the signed-in account, so the server counts a
     /// download (`GET /v1/maps/{id}` with a fresh `read` token,
-    /// docs/live/live-api.md "The mod repository"). Without an account it
+    /// docs/live/live-server/api/live-api.md "The mod repository"). Without an account it
     /// is a plain GET.
     fn get_counted(&self, path: &str, cap: u64) -> Result<Got, String> {
         self.get(path, cap)
@@ -218,7 +218,7 @@ pub enum Need {
         bytes: u64,
     },
     /// A Forge document to fetch and build from this machine's own disc:
-    /// no built byte travels (docs/game/forge-map-variants.md,
+    /// no built byte travels (docs/extensions/forge/forge-map-variants.md,
     /// "Materialising for a match"). The document's AI ground, when it has
     /// a recipe, is built with it.
     Build(Variant),
@@ -450,7 +450,7 @@ impl MapGate {
         Ok(dir)
     }
 
-    /// Install published map `id` from the mod repository (docs/game/maps.md
+    /// Install published map `id` from the mod repository (docs/formats/content/maps.md
     /// §5, "Mod downloads"): the join's checks and download, with no
     /// session. `progress` is told the bytes written so far and the bytes
     /// to fetch in all, after each layer. Returns the package directory.
@@ -466,7 +466,7 @@ impl MapGate {
     }
 
     /// Removes the package for map `id` that a download put here (the Mods
-    /// screen's Remove, docs/game/maps.md §5 "A mod's page"): only a
+    /// screen's Remove, docs/formats/content/maps.md §5 "A mod's page"): only a
     /// `live-<id>` directory of the maps directory, never a package the
     /// player put there by hand. The boot then removes its offer.
     /// Returns the directory removed.

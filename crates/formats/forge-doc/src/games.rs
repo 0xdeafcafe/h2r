@@ -1,4 +1,4 @@
-//! Game types as a set of engines (docs/game/forge-map-variants.md,
+//! Game types as a set of engines (docs/extensions/forge/forge-map-variants.md,
 //! "Game types"): what an item spawner's four game-type slots mean, and
 //! the game type a netgame flag is by its type.
 //!

@@ -1,4 +1,4 @@
-//! `render.picture`'s frame source (docs/runtime/agent-api.md, "Picture
+//! `render.picture`'s frame source (docs/extensions/agent/agent-api.md, "Picture
 //! feed"): the newest frame of the handoff, read back on the asking thread
 //! (the agent's picture worker), attached at [`agent_proto::picture::hub`]
 //! for as long as the window or the headless host lives.

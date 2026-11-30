@@ -1,6 +1,6 @@
 //! The custom game lobby's map (`h2 bots test --map NAME`): before Start
 //! Game, through the game's own Game Setup and Select Map screens (docs/
-//! game/bots.md, "Testing"; docs/game/map-select.md).
+//! game/bots.md, "Testing"; docs/extensions/game/map-select.md).
 //!
 //! The game has no setting for the lobby's map, so the driver presses it:
 //!

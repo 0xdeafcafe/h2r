@@ -1,5 +1,5 @@
 //! The envelope's leaf callees that are Rust, against the lifted originals on
-//! the IR interpreter over the image's RAM (docs/engine/sim-world-design.md,
+//! the IR interpreter over the image's RAM (docs/rewrites/sim-world/sim-world-design.md,
 //! P3b and P3d; `engine::record_callees`). The same seeded bytes go into the
 //! image's RAM for the lifted function and into a fake guest for the port,
 //! and the bytes either touched are compared afterwards.

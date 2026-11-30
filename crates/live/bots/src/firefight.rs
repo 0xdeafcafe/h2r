@@ -1,4 +1,4 @@
-//! Clankers in Firefight (docs/game/bots.md, "Firefight"; docs/game/firefight.md).
+//! Clankers in Firefight (docs/live/bots/bots.md, "Firefight"; docs/formats/firefight/firefight.md).
 //!
 //! A bot is always on a player team, never on the AI's. The AI's actors
 //! are its enemies, read from the actor pool ([`read_actors`]) and put in

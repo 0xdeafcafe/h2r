@@ -1,6 +1,6 @@
 //! What the `h2` and `h2-tools` binaries share: finding the disc, opening
 //! it and its maps, and writing exporter output that never clobbers it
-//! ([`safe_out`]). docs/runtime/cli-tools.md.
+//! ([`safe_out`]). docs/apps/h2-tools/cli-tools.md.
 
 use std::fs::{self, File};
 use std::io::{BufReader, Read};

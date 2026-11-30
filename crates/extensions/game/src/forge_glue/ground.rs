@@ -1,5 +1,5 @@
 //! **Build AI ground** and **Test waves** in a Forge session
-//! (docs/game/forge-map-variants.md, "AI ground").
+//! (docs/extensions/forge/forge-map-variants.md, "AI ground").
 //!
 //! The session asks for a build ([`forge::Session::build_ground`]) and the
 //! app supplies the builder ([`install`]): the Firefight kit's ground over
@@ -18,7 +18,7 @@
 //! game thread only ever asks [`available`], which does not wait for it.
 //!
 //! **Test waves** then runs the session's wave set on the running map
-//! (docs/game/forge-firefight.md, "Test waves"): [`waves_or_default`] is
+//! (docs/extensions/forge/forge-firefight.md, "Test waves"): [`waves_or_default`] is
 //! the set, and the editor hands it to the Firefight runtime once the map
 //! holds the current ground (`editing::Editor::test_waves`).
 use std::sync::{Mutex, TryLockError};
@@ -47,7 +47,7 @@ pub(super) fn wave_classes(session: &Session) -> Vec<String> {
     session.ground_built_classes()
 }
 
-/// The Enemy types page's rows (docs/game/forge-firefight-ui.md, "The
+/// The Enemy types page's rows (docs/extensions/forge/forge-firefight-ui.md, "The
 /// Waves screens"): each class past the Elite in the retail class table,
 /// On when the session asks for it, with its cost from the last build as
 /// the line ("Grunt. 212 KB.", "Hunter. Cut, no room."). The Elite is

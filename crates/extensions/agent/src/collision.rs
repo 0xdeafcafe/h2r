@@ -1,4 +1,4 @@
-//! `collision.stats` (docs/runtime/agent-api.md, "collision"): the native
+//! `collision.stats` (docs/extensions/agent/agent-api.md, "collision"): the native
 //! collision world's call, bail, decode and float-environment counters.
 //! A game method, answered at a tick boundary. The counters are process
 //! globals, so the answer needs no guest memory.

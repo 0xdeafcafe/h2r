@@ -1,31 +1,31 @@
 # Campaign co-op over Live (design; phase 0 slice, the phase 2 probe and Co-op over Live built): detail moved off the page
 
-Evidence and detail for [live-coop.md](../live-coop.md).
+Evidence and detail for [live-coop.md](../coop/live-coop.md).
 
 ## 2026-11-26: detail moved off the design page
 
-Read at commit `c7ed1e40c`. These blocks are the page's text at that commit, verbatim, moved here when the page was cut down to its design. Reproduce with `git show c7ed1e40c:docs/live/live-coop.md`. They describe the code as it was at that commit; the page states the current design.
+Read at commit `c7ed1e40c`. These blocks are the page's text at that commit, verbatim, moved here when the page was cut down to its design. Reproduce with `git show c7ed1e40c:docs/live/coop/live-coop.md`. They describe the code as it was at that commit; the page states the current design.
 
 ### Intro: history of what was decided and built
 
 Retail Halo 2 plays campaign co-op only in split screen on one console.
 This page answers "can we add co-op over our Live service?" and lays out
 the options. The owner has since decided
-([section 6](../live-coop.md#6-decisions)), and the first slice of phase 0
-is built on tests ([section 8](../live-coop.md#8-the-coop-crate)), as is
-the probe of the retail path ([section 9](../live-coop.md#9-probe-phase-2)) and, on the
+([section 6](../coop/live-coop.md#6-decisions)), and the first slice of phase 0
+is built on tests ([section 8](../coop/live-coop.md#8-the-coop-crate)), as is
+the probe of the retail path ([section 9](../coop/live-coop.md#9-probe-phase-2)) and, on the
 assumption that the probe's path works, Co-op over Live itself
-([section 10](../live-coop.md#10-co-op-over-live-built)).
+([section 10](../coop/live-coop.md#10-co-op-over-live-built)).
 The owner has Co-op over Live working in the game (2026-11-17).
 More than two players (up to 16, behind `coop.max_players`) is built on
-tests and traced in [section 13](../live-coop.md#13-more-than-two-players).
+tests and traced in [section 13](../coop/live-coop.md#13-more-than-two-players).
 Join in progress (a friend joins a running campaign, nobody reverts) is
 traced and its protocol built on tests in
-[section 14](../live-coop.md#14-join-in-progress), and wired through the retail
+[section 14](../coop/live-coop.md#14-join-in-progress), and wired through the retail
 synchronous join (14.9); it needs its first game run.
 Latency on the synchronous path is budgeted, measured by a
 `coop-live: latency` line, and prediction assessed in
-[section 15](../live-coop.md#15-latency-and-prediction).
+[section 15](../coop/live-coop.md#15-latency-and-prediction).
 
 ### In short: full bullets
 
@@ -67,7 +67,7 @@ In short:
 
 [local] There are two mode numberings, and they differ. The **game
 mode** is the byte in game options at `+4` (`G+0x0c` in
-[live-gamestate.md](../live-gamestate.md)); the options check `0x00138180`
+[live-gamestate.md](../../retail/live-gamestate.md)); the options check `0x00138180`
 accepts 0 to 5, and the name table at `0x00468c64` names it: none, local,
 sync-client, sync-server, dist-client, dist-server (0 to 5). The
 **simulation world's mode** is the dword at `+8` of the simulation globals
@@ -105,13 +105,13 @@ the two deprecated ones (Race, Headhunter) and for anything out of range.
 With the `rules` feature, `variants::record::protocol` answers the map
 natively: the same table, but Headhunter's index, the script index,
 plays distributed
-([game-types-without-carriers.md](../../game/game-types-without-carriers.md#no-retail-engine-object)).
+([game-types-without-carriers.md](../../formats/rules/game-types-without-carriers.md#no-retail-engine-object)).
 A new session also starts at protocol 1 (`0x00059d58`). The protocol and
 the difficulty are replicated session parameters: setters at `0x0005b8e0`
 and `0x0005bc10` (host only), applied from a parameters update near
 `0x0005dd0a` and `0x0005ddd0`.
 
-This confirms what [theater.md](../../game/theater.md) had from community sources:
+This confirms what [theater.md](../theater-state/theater.md) had from community sources:
 multiplayer is distributed, and the synchronous protocol is the campaign
 one.
 
@@ -121,7 +121,7 @@ one.
 is not `0xFFFF` it writes scenario type 1 (campaign) at options `+0`, the
 difficulty at `+0x12a`, "more than one player" at `+0x12c` from the
 session's player count, and skips the variant. The fields match the menu's
-own campaign start ([level-boot.md](../../runtime/level-boot.md), "How the game starts
+own campaign start ([level-boot.md](../../apps/app/level-boot.md), "How the game starts
 its first map"). The lobby side exists too: `0x0019a76d` sets the
 difficulty on the session (through `0x00064100`) and then clears the
 variant, which is what selects the synchronous protocol; `0x0019a728`
@@ -148,7 +148,7 @@ of using a non-local session type with the same calls.
 [local] `0x4048` is also the size of the per-tick record that `game_tick`
 (`0x00137fe0`) builds on its stack and passes to its envelope
 (`0x000682e0` build, `0x000683a0` before, `0x000684e0` after;
-[live-gamestate.md](../live-gamestate.md) calls it the simulation state).
+[live-gamestate.md](../../retail/live-gamestate.md) calls it the simulation state).
 So the synchronous update is not a side structure: every tick of every
 game, local ones included, already runs from this record. Reading the
 envelope:
@@ -156,7 +156,7 @@ envelope:
 - **Build, `0x000682e0` and `0x00069260`.** Outside sync-server mode the
   record is stamped with the update number (globals `+0x28`), the tick
   count (`game_time+8`) and the engine's shared random seed
-  (`*0x004e7408`, [engine/hs_vm.md](../../engine/hs_vm.md)) at `+0x4040` and
+  (`*0x004e7408`, [engine/hs_vm.md](../../formats/hs/hs_vm.md)) at `+0x4040` and
   `+0x4044`. In the two server modes those three are compared with the
   local values, and a mismatch sets the byte at globals `+0x2c`.
 - **Before, `0x000683a0`.** Applies the record: per-player entries for
@@ -220,7 +220,7 @@ from a session.
   game-state block that depends on them (object activation by distance to
   a local camera, effects that draw from the shared random seed in render
   code) desyncs two peers. The seed comparison every tick would catch it
-  at once. Our floats are bit-exact by construction ([FLOAT.md](../../lifter/FLOAT.md)),
+  at once. Our floats are bit-exact by construction ([FLOAT.md](../../recompiler/float.md)),
   so host hardware is not a source of drift; the game's own logic is.
 - **Cutscenes, checkpoints, reverts, respawn rules and level transitions**
   on a client. Unread.
@@ -237,7 +237,7 @@ two-player split-screen co-op. The guest is offline: no Live HLE, no XNet,
 cable unplugged, as in a plain `h2 play`. Pad port 0 is the host player,
 port 1 is the guest player, on both machines. The two hosts agree, frame
 by frame, on what every pad read returns, so both machines run the same
-instructions on the same schedule ([high-framerate.md](../../game/high-framerate.md)
+instructions on the same schedule ([high-framerate.md](../../extensions/game/high-framerate.md)
 section 1, "In our runtime"). Each host presents only its own player's
 view. A hash exchanged every tick proves the two machines are still the
 same.
@@ -247,13 +247,13 @@ What exists [local]: the logical clock and cooperative scheduler;
 `Replayer` keyed by read index); `crates/extensions/lockstep` (a hash of in-use guest
 RAM per tick, traces, `compare` naming the first differing record and
 MiB, and a toy guest in `lockstep::synthetic`); four input ports
-([input.md](../../input/input.md)); Live sessions and game-invite mailboxes
-([live-api.md](../live-api.md)); host UDP sockets in `live-hle`.
+([input.md](../../platform/input/input.md)); Live sessions and game-invite mailboxes
+([live-api.md](../live-server/api/live-api.md)); host UDP sockets in `live-hle`.
 
 What does not [local]: the two-run control on the retail game has not
-been reported ([high-framerate.md](../../game/high-framerate.md), "Next", item 1);
+been reported ([high-framerate.md](../../extensions/game/high-framerate.md), "Next", item 1);
 split screen has not been run in this runtime
-([high-resolution.md](../../graphics/high-resolution.md) lists it as "once it runs");
+([high-resolution.md](../../rewrites/native-render/post/high-resolution.md) lists it as "once it runs");
 only pad reads are taped.
 
 ### 2.2 Input exchange and latency: schedule, delay table, loss, rollback
@@ -289,7 +289,7 @@ only pad reads are taped.
   cannot hold 30 fps with two views slows both players.
 - **Rollback** (predict the remote pad, re-simulate on a miss) would
   remove the delay. It needs a machine snapshot and restore every frame,
-  which the runtime does not have ([theater.md](../../game/theater.md) phase 7,
+  which the runtime does not have ([theater.md](../theater-state/theater.md) phase 7,
   "in-memory machine forks", 4 to 8 weeks). Not in this plan.
 - **Cheating** is not a concern: this is for friends.
 
@@ -299,8 +299,8 @@ handshake compares, and refuses on any difference:
 
 | item | source |
 |---|---|
-| build | the image stamp (generated code, overrides, passes; [BOOT.md](../../runtime/BOOT.md)) |
-| features | the `exact` fingerprint of [feature-engine.md](../../engine/feature-engine.md) "Determinism": every `View` and `Sim` feature and setting, and the hook plan. Not built; section 5 says what the settings store needs for it |
+| build | the image stamp (generated code, overrides, passes; [BOOT.md](../../runtime/boot.md)) |
+| features | the `exact` fingerprint of [feature-engine.md](../../hooking/hooks/feature-engine.md) "Determinism": every `View` and `Sim` feature and setting, and the hook plan. Not built; section 5 says what the settings store needs for it |
 | disc | title id, XBE hash, hashes of the maps the level loads |
 | epoch | the NT epoch (`Config::epoch_100ns`), chosen by the host |
 | user data | profile, settings and campaign saves the game reads from the emulated disk |
@@ -327,12 +327,12 @@ guest's profile needs the save format read first (a research point).
 
 1. The host picks "Co-op over Live" in our shell (the Live side panel or
    a CLI flag), which creates a Live session with a co-op flag
-   ([live-api.md](../live-api.md), "Sessions": a new `flags` value) and
+   ([live-api.md](../live-server/api/live-api.md), "Sessions": a new `flags` value) and
    invites a friend through the existing mailbox.
 2. The friend accepts. Today an accepted invite becomes a local launch
    record; for a co-op session the shell handles it instead of the guest.
 3. The hosts connect: direct UDP to the session endpoint
-   ([live-matchmaking.md](../live-matchmaking.md) 3.5 and 3.6, same NAT
+   ([live-matchmaking.md](../live-hle/live-matchmaking.md) 3.5 and 3.6, same NAT
    limits), with a relay through the Live server's WebSocket as the
    fallback. Input is small enough that relaying it costs the server
    nothing, but it adds a hop of latency.
@@ -340,7 +340,7 @@ guest's profile needs the save format read first (a research point).
    from the title screen: both players drive the same menus, player two
    presses Start to join in the campaign lobby as on a console. A later
    version boots straight into the level with two players through the
-   level boot ([level-boot.md](../../runtime/level-boot.md); it adds one player today).
+   level boot ([level-boot.md](../../apps/app/level-boot.md); it adds one player today).
 5. Both report the hash each tick; the game runs.
 
 The guest never learns it is online, so none of the network boundaries
@@ -351,11 +351,11 @@ exist in the guest during co-op.
 Both machines must do the same guest work, so both guests render both
 split-screen views. Only presentation differs, and it must be `Host`
 class: after the device, holding no guest handle, as the scaled view of
-[high-resolution.md](../../graphics/high-resolution.md) is.
+[high-resolution.md](../../rewrites/native-render/post/high-resolution.md) is.
 
 - **Classify by viewport.** In split screen the game sets a smaller
   viewport per player (`0x00014bc0` calls `SetViewport`;
-  [high-resolution.md](../../graphics/high-resolution.md), "The game's 640x480
+  [high-resolution.md](../../rewrites/native-render/post/high-resolution.md), "The game's 640x480
   assumptions"). The presenter tags each draw with the viewport it was
   made under: top view, bottom view, or full screen. Full-screen draws
   are the things both players share: the pause menu, cutscene frames,
@@ -372,7 +372,7 @@ class: after the device, holding no guest handle, as the scaled view of
      and in the fingerprint, that makes the game render each split view
      with the full screen's field of view squeezed into the half-height
      viewport; the presenter stretches it back. The field-of-view hook on
-     `0x00187130` ([settings-menu.md](../../game/settings-menu.md)) is the handle.
+     `0x00187130` ([settings-menu.md](../../formats/settings/settings-menu.md)) is the handle.
      The HUD is drawn inside the same viewport and would be stretched, so
      HUD draws need their own placement in the presenter. [guess] This is
      the fiddly part.
@@ -426,14 +426,14 @@ mix that serves both players. Each machine plays it. It is correct for
 the couch and slightly wrong apart, since each player also hears the
 other's surroundings. [guess] A per-listener mix would need the sound
 code's listener choice to become a host-side filter; not in this plan.
-The audio output must use logical pacing ([dsound.md](../../audio/dsound.md),
+The audio output must use logical pacing ([dsound.md](../../platform/dsound/dsound.md),
 "Pacing"); device pacing is "not for deterministic runs". Voice chat is
 out of scope; players use something else.
 
 ### 2.9 Determinism risks: boundary tables
 
-The boundaries [feature-engine.md](../../engine/feature-engine.md) ("Recording and
-replay") and [theater.md](../../game/theater.md) ("What the recorder captures")
+The boundaries [feature-engine.md](../../hooking/hooks/feature-engine.md) ("Recording and
+replay") and [theater.md](../theater-state/theater.md) ("What the recorder captures")
 name, and what co-op does with each:
 
 | boundary | in co-op | risk |
@@ -453,13 +453,13 @@ two machines are different computers:
 
 | source | why it matters | what to do |
 |---|---|---|
-| **GPU readbacks** | render-to-texture write-backs and depth reads land in guest memory, and [high-resolution.md](../../graphics/high-resolution.md) says outright that they are not identical across GPUs or drivers | measure which occur in campaign; exclude pixel memory the CPU never branches on from the hash; for anything the CPU does read, make one peer's answer authoritative and send it like an input |
-| **Pixel counts** | `GetVisibilityTestResult` feeds the lens-flare pass (`0x00020bb0`); the count can differ by GPU, and the poll answers "incomplete" depending on *wall time* ([render-thread.md](../../graphics/render-thread.md)) | co-op forces a deterministic policy (wait, or a fixed frame delay) and takes the count from the host peer |
+| **GPU readbacks** | render-to-texture write-backs and depth reads land in guest memory, and [high-resolution.md](../../rewrites/native-render/post/high-resolution.md) says outright that they are not identical across GPUs or drivers | measure which occur in campaign; exclude pixel memory the CPU never branches on from the hash; for anything the CPU does read, make one peer's answer authoritative and send it like an input |
+| **Pixel counts** | `GetVisibilityTestResult` feeds the lens-flare pass (`0x00020bb0`); the count can differ by GPU, and the poll answers "incomplete" depending on *wall time* ([render-thread.md](../../rewrites/render-bridge/render-thread.md)) | co-op forces a deterministic policy (wait, or a fixed frame delay) and takes the count from the host peer |
 | **Frame overruns** | a frame that takes more than its logical 33.3 ms runs two ticks on the next one; identical only if charged work is identical | follows from the rows above; the whole-RAM hash and clock catch it |
-| **Storage timing and content** | write-behind and asynchronous completion ([storage.md](../../runtime/storage.md)) | completion must be on logical time; test it |
-| **Movies** | Bink playback length and skip timing; the optional MP4 conversion differs per machine | movie timing from the guest side only; check [bink-hle.md](../../audio/bink-hle.md) uses no wall clock in the guest-visible path |
+| **Storage timing and content** | write-behind and asynchronous completion ([storage.md](../../runtime/vfs/storage.md)) | completion must be on logical time; test it |
+| **Movies** | Bink playback length and skip timing; the optional MP4 conversion differs per machine | movie timing from the guest side only; check [bink-hle.md](../../platform/bink-hle/bink-hle.md) uses no wall clock in the guest-visible path |
 | **Audio** | `GetCurrentPosition` and `GetStatus` are guest-visible | logical pacing only |
-| **Host architecture** | arm64 and x86-64 builds of the same image | floats are software-exact by design ([FLOAT.md](../../lifter/FLOAT.md), [simd.md](../../lifter/simd.md)); still, start with same-architecture peers and prove cross-architecture with traces |
+| **Host architecture** | arm64 and x86-64 builds of the same image | floats are software-exact by design ([FLOAT.md](../../recompiler/float.md), [simd.md](../../recompiler/simd/simd.md)); still, start with same-architecture peers and prove cross-architecture with traces |
 | **Our own overrides** | a Rust override that reads host state (time, a file, a setting) on the guest thread | the fingerprint covers which are installed, not what they read; audit the `View` and `Sim` ones |
 | **Telemetry and the tick hook** | the lockstep observer refuses a tick that telemetry already wraps | one chain per point (feature-engine "Hooks"); until then, telemetry off in co-op |
 
@@ -512,13 +512,13 @@ that parted. So: build the base, probe section 1, then commit.
 |---|---|---|---|
 | 0 | **Base, tests only.** A two-port schedule tap (`InputTap` answering from agreed per-frame packets, deterministic packet numbers); a pad-exchange protocol with input delay, redundancy and stall; a simulated link (latency, jitter, loss, reorder) on a fake clock; a simulation hash over the game-state block beside the whole-RAM hash; on the settings layer (section 5): the co-op `Def`s, a store fingerprint by scope, releasing forced values, the tick observer chaining instead of refusing | no | 1.5 to 2 weeks |
 | 1 | **Controls on the real game.** Split-screen co-op boots and plays; a two-pad tape replays to an identical trace twice in two processes, then on a second machine; list every chunk that differs and close the boundaries of 2.9 (visibility policy, readbacks, storage, audio pacing) | yes: record one co-op session, run the replays, send the traces | 1 to 2 weeks, mostly waiting on what the traces show |
-| 2 | **Probe the retail path.** Two instances over system link in a pregame lobby; a Rust entry for the session start (`0x0006ec80` is the options builder [feature-engine.md](../../engine/feature-engine.md) already wants as a port) without the peer-count refusal; set the difficulty and a campaign map from the host through `0x0019a76d`; read the mode on both peers; per-pool simulation hashes on both; see how far a mission gets | yes: two instances, a few short sessions | 1 to 2 weeks, time-boxed |
+| 2 | **Probe the retail path.** Two instances over system link in a pregame lobby; a Rust entry for the session start (`0x0006ec80` is the options builder [feature-engine.md](../../hooking/hooks/feature-engine.md) already wants as a port) without the peer-count refusal; set the difficulty and a campaign map from the host through `0x0019a76d`; read the mode on both peers; per-pool simulation hashes on both; see how far a mission gets | yes: two instances, a few short sessions | 1 to 2 weeks, time-boxed |
 | 3a | **If the probe holds: finish the retail path.** A campaign lobby (invite, difficulty, level) on the session calls; the joinable predicate; fixes for whatever desyncs; disconnect handling | yes | 4 to 8 weeks, wide error bars |
 | 3b | **Otherwise: lockstep below the game.** Session data directory and start-state pack; handshake; UDP transport and server relay; stall and resume in the runner; desync report; the letterboxed own-view presenter | yes: two machines | 3 to 4 weeks |
 | 4b | Anamorphic view and HUD placement; direct level boot with two players; carry-on-alone; copy progress to the guest | yes | 2 to 4 weeks |
 
 Phases 0 and 1 serve Theater too: its phase 1 needs the same tape,
-manifest and hash ([theater.md](../../game/theater.md)).
+manifest and hash ([theater.md](../theater-state/theater.md)).
 
 ### The first slice (phase 0): the six tests
 
@@ -558,8 +558,8 @@ on master when this page was written): `crates/formats/settings` (`Def`, `Store`
 `boot::setting_defs`, `Dispatch::override_handler` in
 `runtime/src/dispatch.rs` with the chaining pattern of
 `level_boot::install_activate`, and the "What was built" sections of its
-[feature-engine.md](../../engine/feature-engine.md) and
-[settings-menu.md](../../game/settings-menu.md). [local: read on that branch.] Co-op
+[feature-engine.md](../../hooking/hooks/feature-engine.md) and
+[settings-menu.md](../../formats/settings/settings-menu.md). [local: read on that branch.] Co-op
 should be the first feature built on it rather than beside it.
 
 ### 5.1 Settings, and which must match: notes and fingerprints
@@ -711,7 +711,7 @@ Items 1 to 3 belong in phase 0 or 1; 4 to 6 and 10 in phase 3; 8 is the
   flush so a welcome crosses in a few round trips — and the beat,
   the 48 bytes of log head and stream position a machine reports in every
   datagram as the session's keep-alive
-  ([forge-design.md](../../game/forge-design.md), "F5 in detail").
+  ([forge-design.md](../../extensions/forge/forge-design.md), "F5 in detail").
   A datagram of another session, another version or another shape is
   counted and dropped.
 - `link`: `Link` is an unreliable datagram path. `UdpLink` is the direct
@@ -752,7 +752,7 @@ a running game) instead of all of RAM.
 
 ### 8. The coop crate: relay endpoint detail
 
-**Live server**: `GET /v1/sessions/{id}/relay` ([live-api.md](../live-api.md),
+**Live server**: `GET /v1/sessions/{id}/relay` ([live-api.md](../live-server/api/live-api.md),
 "Co-op relay"): a WebSocket for the two members of an open session
 advertised with `flags: "coop"` or `flags: "forge"` (a shared Forge
 session's lobby). The upgrade uses a `sessions.relay`
@@ -784,7 +784,7 @@ bearer token. The relay caps messages at 1200 bytes and rate-limits each socket
   per other machine of a synchronous network game
   (`game/src/forge_glue/link.rs`, pumping it each tick and offering its
   Forge lane to a shared Forge session,
-  [forge-design.md](../../game/forge-design.md) "F5 in detail"), over the
+  [forge-design.md](../../extensions/forge/forge-design.md) "F5 in detail"), over the
   direct channel or the relay (`Fallback`), but no
   runner holds a game's frames on a `Peer` yet: the hold at the scheduler
   point after a present, the tap's handle-to-port map from `xapi` (the
@@ -803,7 +803,7 @@ bearer token. The relay caps messages at 1200 bytes and rate-limits each socket
   session is on the server side only: the client does not send a fresh
   token yet, so a relay socket lasts one token lifetime.
 - UDP hole punching. Direct needs a reachable port, as System Link does
-  ([live-matchmaking.md](../live-matchmaking.md) 3.6); otherwise the relay.
+  ([live-matchmaking.md](../live-hle/live-matchmaking.md) 3.6); otherwise the relay.
 - The retail path's own packets through the relay (section 1): the relay
   forwards any bytes, but the XNet HLE does not use it.
 - A `coop` session shows in `GET /v1/sessions` like any other. The HLE's
@@ -920,7 +920,7 @@ broadcasts on the LAN), with each Mac's own LAN address and the same base
 port on both: `H2_XNET_ADDR=<this Mac's IP>:3074`. Both point
 `--live-server` at the one server over HTTPS (a client sends tokens over
 plain HTTP only to loopback), e.g. `h2 live serve --tunnel` on one Mac
-([live-hosting.md](../live-hosting.md)). Both Macs
+([live-hosting.md](../live-server/live-hosting.md)). Both Macs
 need UDP 3074 to 3080 open to each other (the macOS firewall asks the
 first time). Use the same `h2` build on both, and start with two Macs of
 the same architecture (section 6, item 6).
@@ -1121,7 +1121,7 @@ the host. The host advertises both (`coop_live::host_campaign_skulls`).
   Leaving sends `flags: "custom"`, which drops the campaign.
 - **Presence.** The HLE sends `activity: "Co-op: <level>"` with every
   presence change while armed (`live_proto::valid_activity`, at most 64
-  characters); the server keeps and serves it ([live-api.md](../live-api.md)).
+  characters); the server keeps and serves it ([live-api.md](../live-server/api/live-api.md)).
 - **Invites.** `Hle::invite_to_lobby` sends the same social `Send` the
   title's `XOnlineGameInviteSend` does, for this console's advertised
   session. The guest accepts with the retail invite flow and joins through
@@ -1198,7 +1198,7 @@ port 3074 (`H2_XNET_ADDR=<this Mac's IP>:3074`), and open UDP 3074 to 3080.
 The server must be reachable over HTTPS, since a client will not send a
 token over plain HTTP to a LAN address: `h2 live serve --tunnel`
 (or `h2 play --live-tunnel` on the host), and `--live-server
-https://<that URL>` on both ([live-hosting.md](../live-hosting.md)).
+https://<that URL>` on both ([live-hosting.md](../live-server/live-hosting.md)).
 `h2 play --live` (the default service) works the same way when both
 accounts are on it and friends there.
 
@@ -1614,7 +1614,7 @@ while the current one is answered with its data.
 `--auto` stops at the menus. What exists to press through them:
 
 - `--input-timeline FILE` (`input::backend::scripted::Timeline`,
-  docs/input/input.md): pad frames at absolute guest times, played *instead
+  docs/platform/input/input.md): pad frames at absolute guest times, played *instead
   of* live input, from launch. It knows nothing of the screen, so a press
   lands where the menu happens to be: the intro, the profile screen, the
   Live sign-in and the session made by Co-op Campaign take different
@@ -1623,7 +1623,7 @@ while the current one is answered with its data.
   while it plays.
 - `H2_BOOT_INPUT`: presses counted in scheduler slices, for headless
   runs; the same blindness, and slices are not even time.
-- The agent API (docs/runtime/agent-api.md) designs `input.pad` (timed
+- The agent API (docs/extensions/agent/agent-api.md) designs `input.pad` (timed
   packets through the normal input path) and the `ui` domain (which screen
   is open, which row has focus) and events like `screen`, but phase 1 has
   neither: only `session.*`, `world.*`, `profile.counters` and
@@ -2074,7 +2074,7 @@ on the state. The view machine's gates at `0x0006a0b7`
 (`*0x004ced48` ready peers, `*0x004ced54` a timer, `*0x004ced50`
 attempts) are in BSS but not zero: the network setup at
 `0x000679ea..0x00067a08` sets them to 8, 3 and 2000 (and `0x004ced40`
-to 10000). Found while tracing phantom peers (docs/game/bots.md §5.1);
+to 10000). Found while tracing phantom peers (docs/live/bots/bots.md §5.1);
 an earlier note here guessed they stayed zero.
 
 ### 14.9.4 What is wired: tests
@@ -2209,7 +2209,7 @@ any TCP), and our `select` waits exactly as long as the game asks.
 `+0x610` (`0x7c` bytes each), where the synchronous modes send the
 whole record. The image names "simulation distributed view",
 "replication-entity", "replication-event", "replication-game-results"
-and a "predicted data" pool (`.rdata` strings; docs/game/theater.md).
+and a "predicted data" pool (`.rdata` strings; docs/live/theater-state/theater.md).
 [community] Halo 2 multiplayer is host-authoritative: a client
 simulates its own player from its own input at once and sends its
 control to the host, the host replicates objects (entities) and events
@@ -2274,7 +2274,7 @@ synchronous path's exactness given up.
    remove the round trip from movement too. Cost: a game-state snapshot
    (`0x3fe000` bytes) per tick and re-simulating several ticks per
    frame (each tick is real guest work); sound, effects and the render
-   would replay; the snapshot work (docs/runtime/snapshots.md) is the
+   would replay; the snapshot work (docs/runtime/snapshot/snapshots.md) is the
    base. Months, high risk; not before 1 is measured.
 
 ### 15.5 What needs a game run: measurement plan
@@ -2287,7 +2287,7 @@ look inputs. Measure the time to the first displayed turn and the size
 and frequency of corrections when the authoritative aim catches up.
 Check that a cut or reconnect clears stale prediction and that the
 simulation sees the same inputs. Ping-aware host selection is being
-added to SBMM for distributed matches. [Matchmaking](../live-matchmaking.md#9-ping-aware-optimatch-assignments)
+added to SBMM for distributed matches. [Matchmaking](../live-hle/live-matchmaking.md#9-ping-aware-optimatch-assignments)
 
 ### 15.5 What needs a game run: checks and look prediction checklist
 

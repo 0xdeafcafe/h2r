@@ -1,5 +1,5 @@
 //! The unit action handlers the request `0x000e6900` dispatches over the
-//! descriptor table at `0x004677c8` (docs/engine/hs_vm.md): the seat exit
+//! descriptor table at `0x004677c8` (docs/formats/hs/hs_vm.md): the seat exit
 //! `0x000eab80` (kind `0x1d`) and the leave `0x000eaea0` (kind `0x1e`),
 //! with the exit core `0x000ea8e0` they share and the callees the exit path
 //! needs. A callee not ported is a `logging::gap!` that names it; the

@@ -1,4 +1,4 @@
-//! A screen's behaviour as a pure state machine (docs/game/ui-builder.md,
+//! A screen's behaviour as a pure state machine (docs/extensions/game/ui-builder.md,
 //! "Behaviour"): a [`Page`] steps a state on an event and says what the
 //! glue must do ([`Page::Effect`]); its [`ScreenSpec`] for any state is what
 //! the preview draws and the checks read. No guest memory, no game: the

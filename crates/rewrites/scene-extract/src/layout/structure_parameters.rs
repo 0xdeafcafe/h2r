@@ -2,7 +2,7 @@
 //! prologue `0x0004d640` uploads for a shader with flag bit 0
 //! (`0x0003c650`, `0x0003d000`): the arithmetic is
 //! `engine::render_loop::structure_parameters`, run here over guest
-//! memory under the game's x87 control word and MXCSR (docs/lifter/FLOAT.md:
+//! memory under the game's x87 control word and MXCSR (docs/recompiler/float.md:
 //! `0x027f`, `0x1f80`). The host takes a part that uploads them only where
 //! the device and the engine already hold every word, so a word computed
 //! otherwise than the guest's declines; it does not draw wrong.

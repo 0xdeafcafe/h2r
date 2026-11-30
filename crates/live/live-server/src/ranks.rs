@@ -1,4 +1,4 @@
-//! Per-playlist rank (docs/live/live-matchmaking.md §8): after a ranked
+//! Per-playlist rank (docs/live/live-hle/live-matchmaking.md §8): after a ranked
 //! matchmaking game finishes, the server applies [`live_proto::rank`] to its
 //! players and writes one server-signed `RankChanged` per player on
 //! `rank-<xuid>`. The read model keeps every player's standing per playlist,
@@ -67,7 +67,7 @@ impl Ranks {
     }
 
     /// Up to `n` of `bots` (persistent bot accounts) for a match at
-    /// `level` on `playlist` (docs/live/live-matchmaking.md §8.4, "Matched
+    /// `level` on `playlist` (docs/live/live-hle/live-matchmaking.md §8.4, "Matched
     /// to yours"): closest level first, then fewest games, then xuid. A bot
     /// with no games there stands at level 1. The roster endpoint fills any
     /// gap with made-up bots.
@@ -148,7 +148,7 @@ pub(crate) fn project(s: &mut State, e: &RecordedEvent) {
     });
 }
 
-/// Who an entrant of a ranked game is (docs/live/live-matchmaking.md §8.4).
+/// Who an entrant of a ranked game is (docs/live/live-hle/live-matchmaking.md §8.4).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Seat {
     /// A human who registered the game's arbitration round.
@@ -316,7 +316,7 @@ impl Live {
     }
 
     /// The playlist a Clankermatch game in hopper `playlist` (a descriptor
-    /// index) ranks in (docs/game/bots.md §8.2 item 1, §9.4 item 1): its
+    /// index) ranks in (docs/live/bots/bots.md §8.2 item 1, §9.4 item 1): its
     /// own index, or with `ranks_as` the index of the ranked hopper with
     /// that playlist id. `None` for an unranked clanker playlist, when the
     /// served file does not mark the hopper as a clanker one, or when
@@ -431,7 +431,7 @@ impl Live {
             let Some(playlist) = started.playlist_id.clone() else {
                 return Ok(());
             };
-            // Clankermatch games rank like human ones (docs/game/bots.md
+            // Clankermatch games rank like human ones (docs/live/bots/bots.md
             // §8.2 item 1), in their clanker hopper's rank playlist.
             if !finished || !live_proto::game::is_matchmade(started.kind()) {
                 return Ok(());
@@ -603,7 +603,7 @@ pub(crate) async fn player_history(
 struct Row {
     xuid: Xuid,
     gamertag: String,
-    /// A bot (docs/live/live-matchmaking.md §8.4): ranked with everyone,
+    /// A bot (docs/live/live-hle/live-matchmaking.md §8.4): ranked with everyone,
     /// marked so a view can leave bots out.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     bot: bool,
@@ -671,9 +671,9 @@ fn list<T: std::str::FromStr>(q: &BTreeMap<String, String>, key: &str) -> Result
 }
 
 /// `GET /v1/rank-stats?leaderboards=&xuids=&session=`: the game's stats
-/// read (docs/live/live-matchmaking.md §8.3). Each leaderboard is a
+/// read (docs/live/live-hle/live-matchmaking.md §8.3). Each leaderboard is a
 /// playlist id; one row per player for every leaderboard that is a ranked
-/// playlist (or a clanker one, docs/game/bots.md §9.4 item 1) in the
+/// playlist (or a clanker one, docs/live/bots/bots.md §9.4 item 1) in the
 /// served hopper file, a player with no games at level 1.
 /// Other leaderboards (the recent-players board, unranked playlists) have
 /// no rows. With `session`, a made-up bot of that session's current roster

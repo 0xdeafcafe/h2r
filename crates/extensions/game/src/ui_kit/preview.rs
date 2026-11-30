@@ -1,4 +1,4 @@
-//! A screen drawn offline as the game draws it (docs/game/ui-screens.md
+//! A screen drawn offline as the game draws it (docs/extensions/game/ui-screens.md
 //! "Preview"), from the disc's `mainmenu.map` and fonts:
 //!
 //! - the game shell's background screen (`game_shell_background`: the
@@ -234,7 +234,7 @@ const EMBLEM_BACKGROUND: &str = r"ui\global_bitmaps\emblems\background_small";
 /// An emblem from its two layers in `colours` (the foreground's two,
 /// then the background's two). Each layer is two masks, one in red and
 /// one in blue (`emblem_rules` in `crates/apps/cli/src/live_art.rs`,
-/// docs/live/live-api.md): a
+/// docs/live/live-server/api/live-api.md): a
 /// layer's colour is its first colour by red plus its second by blue,
 /// and the foreground covers the background by the larger of its masks.
 /// A pixel no mask covers is clear: the art fills only a corner of its
@@ -1407,7 +1407,7 @@ impl Disc {
                         tag.map(String::as_str),
                     );
                     // An item's bitmap covers its point's y up to y plus
-                    // its height (docs/formats/ui.md).
+                    // its height (docs/formats/tags/ui.md).
                     if let Some(img) = shown.and_then(|s| self.shown_image(b, s)) {
                         c.image(
                             &img,
@@ -1493,7 +1493,7 @@ impl Disc {
     }
 
     /// A retail screen's widgets as a [`View`], for the editor to select
-    /// and move (docs/game/ui-builder.md "Editing in the editor"), with
+    /// and move (docs/extensions/game/ui-builder.md "Editing in the editor"), with
     /// `places` applied: `title` (the header), then pane `r.pane`'s
     /// `bitmap.N`, `button.N`, `text.N`, `list.N` and `table.N` by their
     /// index in the tag's block, on screen only. A list's box is its
@@ -2281,7 +2281,7 @@ impl Traced {
 }
 
 /// [`render_view`] without the overflow marks, recording each widget's
-/// [`Footprint`] as it draws (docs/game/ui-builder.md "The checks").
+/// [`Footprint`] as it draws (docs/extensions/game/ui-builder.md "The checks").
 pub fn render_traced(v: &View, src: &dyn Source) -> Traced {
     let mut footprints = Vec::new();
     let canvas = render_composite(v, src, &|_| true, false, [0, 0, 0, 255], Some(&mut footprints));

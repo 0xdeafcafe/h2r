@@ -1,4 +1,4 @@
-//! The admin role and the admin-only title-file editors (docs/live/live-admin.md).
+//! The admin role and the admin-only title-file editors (docs/live/live-server/admin/live-admin.md).
 //!
 //! An admin may publish title files (the MOTD and the hopper/playlist file)
 //! where otherwise only the server operator's key can. Admins come from two
@@ -160,7 +160,7 @@ impl Admins {
 
     /// Makes `xuid` an admin until the process stops, without an event:
     /// the embedded server's playing account, which is re-granted on every
-    /// `h2 play --live-local` (docs/live/live-admin.md).
+    /// `h2 play --live-local` (docs/live/live-server/admin/live-admin.md).
     pub fn grant_runtime(&self, xuid: Xuid, tag: &str) {
         self.granted
             .write()
@@ -1059,7 +1059,7 @@ pub fn check_scripts_of(
 }
 
 /// The hopper gate's check of each entry's (script, map) pair
-/// (docs/game/rules-start-gate.md): every entry of each hopper in
+/// (docs/formats/rules/rules-start-gate.md): every entry of each hopper in
 /// `hoppers` whose variant runs a rules script, against the census Live
 /// holds for the entry's map and the teams the record's team setting
 /// gives (team play with the stored team count, 0 meaning the map's own
@@ -1277,7 +1277,7 @@ pub async fn get_hopper(
 }
 
 /// `GET /v1/hoppers/clankers`: which of Halo 2's served hoppers are
-/// clanker hoppers (docs/game/bots.md §9.4 item 1), by descriptor index.
+/// clanker hoppers (docs/live/bots/bots.md §9.4 item 1), by descriptor index.
 /// The marks are the default lineup's
 /// ([`live_proto::hopper::defaults::Playlist::clankers`]), kept where the
 /// file served now (the published one, or the built-in lineup) has the same
@@ -1768,7 +1768,7 @@ mod tests {
 
     /// Map Waves names no built-in set, so a hopper refuses it by the
     /// variant's name: it plays a map variant's own waves, and a hopper's
-    /// entry has none (docs/game/forge-firefight.md, "Playing it").
+    /// entry has none (docs/extensions/forge/forge-firefight.md, "Playing it").
     #[test]
     fn a_hopper_refuses_map_waves() {
         let mut file = base_file();
@@ -2256,7 +2256,7 @@ mod tests {
         assert_eq!((t[0].min_players, t[0].max_players), (Some(4), Some(8)));
     }
 
-    // Needs the `Live.admins` and `Policy.admins` wiring (docs/live/live-admin.md,
+    // Needs the `Live.admins` and `Policy.admins` wiring (docs/live/live-server/admin/live-admin.md,
     // "Wiring"); exercises grant, revoke and the admin publish path end to
     // end against the in-memory store.
     #[tokio::test]

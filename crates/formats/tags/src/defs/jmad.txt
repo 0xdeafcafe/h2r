@@ -1,4 +1,4 @@
-# jmad: animation graph. Names from crates/formats/tags/src/anim.rs and docs/formats/animation.md
+# jmad: animation graph. Names from crates/formats/tags/src/anim.rs and docs/formats/tags/animation.md
 # (E = read by the retail animation code, engine-map.md "Animation graphs"; V = disc).
 # Fields the doc marks S (name only from general vocabulary) keep offset-suffixed names.
 group jmad 0xbc align 4

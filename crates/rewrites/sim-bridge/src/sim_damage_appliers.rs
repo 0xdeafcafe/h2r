@@ -111,7 +111,7 @@ pub const REPLACED: [&points::Point; 13] = [
 ];
 
 /// The guest functions the entries call out to, declared so the lift keeps
-/// them (docs/lifter/lift-pruning.md, "The replaced list").
+/// them (docs/recompiler/emit/lift-pruning.md, "The replaced list").
 pub const GUEST_CALLS: &[u32] = &[
     RECHARGE_EFFECT,
     SHIELD_EFFECT,

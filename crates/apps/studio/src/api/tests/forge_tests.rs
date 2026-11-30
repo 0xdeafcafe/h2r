@@ -1,5 +1,5 @@
 //! `forge.*`, the Forge variants and Forge items kinds of `asset.list`,
-//! and a variant's links (docs/editor/studio-flow.md, "Forge variants and
+//! and a variant's links (docs/apps/studio/studio-flow.md, "Forge variants and
 //! items"), over an invented map variant that is a `map-variant` item of
 //! an invented package, one more saved through the game's own store
 //! (`forge::files::variants`), and the invented tree and package of

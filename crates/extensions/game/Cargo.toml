@@ -1,6 +1,6 @@
 [package]
 name = "game"
-description = "Our additions to the game: menus and settings screens, skulls, variants, the campaign picker, gameplay hooks and the glue to the platform crates (docs/game/settings-menu.md)"
+description = "Our additions to the game: menus and settings screens, skulls, variants, the campaign picker, gameplay hooks and the glue to the platform crates (docs/formats/settings/settings-menu.md)"
 edition.workspace = true
 version.workspace = true
 license.workspace = true
@@ -28,7 +28,7 @@ h1-runtime = { path = "../h1-runtime" }
 # The native renderer's and the native simulation's guest halves
 # (docs/dev/crate-structure.md, S3).
 render-bridge = { path = "../../rewrites/render-bridge", default-features = false }
-# The data-point registry and the UI primitives (docs/game/ui-primitives.md).
+# The data-point registry and the UI primitives (docs/rewrites/ui-prim/ui-primitives.md).
 ui-prim = { path = "../../rewrites/ui-prim" }
 canvas-fit = { path = "../../platform/canvas-fit" }
 sim-bridge = { path = "../../rewrites/sim-bridge" }
@@ -43,7 +43,7 @@ xiso.workspace = true
 runtime.workspace = true
 kernel.workspace = true
 vfs.workspace = true
-# Map packages under <data>/maps (docs/game/maps.md).
+# Map packages under <data>/maps (docs/formats/content/maps.md).
 content.workspace = true
 # The controller-speaker sound index reads the player's map files (pad_speaker).
 tags.workspace = true
@@ -65,7 +65,7 @@ toml = { workspace = true }
 chrono = { version = "0.4", default-features = false, features = ["alloc"] }
 font = { path = "../../formats/font" }
 ui-raster = { path = "../../formats/ui-raster" }
-# Our added game variant choices (variant_options, docs/game/game-options.md).
+# Our added game variant choices (variant_options, docs/extensions/game/game-options.md).
 variants = { path = "../../formats/variants" }
 anyhow.workspace = true
 gfx = { path = "../../platform/gfx", default-features = false }
@@ -77,10 +77,10 @@ wgpu = { version = "30", optional = true }
 # New maps' list previews from mainmenu.map's level pictures (new_maps).
 assets = { path = "../../platform/assets" }
 native-render = { path = "../../rewrites/native-render", optional = true }
-# The frame step's scene (docs/graphics/framescene.md); pure, no GPU.
+# The frame step's scene (docs/rewrites/frame-scene/frame-scene.md); pure, no GPU.
 frame-scene = { path = "../../rewrites/frame-scene" }
 # The HUD walk the overlay stage draws the HUD from (hud_overlay.rs,
-# docs/graphics/native-post-hud.md "The HUD on the overlay").
+# docs/rewrites/native-render/post/native-post-hud.md "The HUD on the overlay").
 hud-edit = { path = "../../tools/hud-edit", optional = true }
 shaders = { path = "../../formats/shaders", optional = true }
 serde.workspace = true
@@ -103,34 +103,34 @@ live-telemetry = { path = "../../live/live-telemetry" }
 # The superbounce game type's spot scan (superbounce_mode).
 superbounce = { path = "../../live/superbounce" }
 # The Pogo Stick's styles and where the map rewrite placed its tags
-# (pogo_loadout; docs/game/pogo-stick.md).
+# (pogo_loadout; docs/live/superbounce/pogo-stick.md).
 pogo = { path = "../../formats/pogo" }
 # The HUD kit's model, templates and record compiler (hud_kit,
-# superbounce_hud; docs/game/hud-kit.md).
+# superbounce_hud; docs/tools/hud-kit/hud-kit.md).
 hud-kit-core.workspace = true
 live-proto.workspace = true
 input = { path = "../../platform/input", default-features = false }
-# Phantom bots (docs/game/bots.md).
+# Phantom bots (docs/live/bots/bots.md).
 bots = { path = "../../live/bots" }
 # Threads below the game's priority for background work
-# (docs/runtime/background-work.md).
+# (docs/runtime/background/background-work.md).
 background.workspace = true
-# Sim mode's match, tuning and report files (docs/runtime/sim.md).
+# Sim mode's match, tuning and report files (docs/live/sim-bench/sim.md).
 sim-bench = { path = "../../live/sim-bench" }
 iced-x86 = { version = "1", default-features = false, features = ["std", "decoder", "instr_info"] }
 timeline = { path = "../../runtime/timeline" }
-# Structured logging (docs/runtime/logging.md).
+# Structured logging (docs/runtime/logging/logging.md).
 logging.workspace = true
 # The determinism harness (H2_LOCKSTEP, H2_INPUT_RECORD, H2_INPUT_REPLAY).
 lockstep = { path = "../lockstep" }
-# Machine snapshots: feature sections' codec (docs/runtime/snapshots.md).
+# Machine snapshots: feature sections' codec (docs/runtime/snapshot/snapshots.md).
 snapshot = { path = "../../runtime/snapshot" }
-# The agent API (H2_AGENT; docs/runtime/agent-api.md).
+# The agent API (H2_AGENT; docs/extensions/agent/agent-api.md).
 agent = { path = "../agent", default-features = false }
 agent-proto = { path = "../agent-proto" }
-# Our debug menu (debug_menu_glue.rs, docs/runtime/debug-menu.md).
+# Our debug menu (debug_menu_glue.rs, docs/extensions/debug-menu/debug-menu.md).
 debug-menu = { path = "../debug-menu" }
-# Hot iteration on the agent (src/hot_glue.rs, docs/graphics/hot-iteration.md).
+# Hot iteration on the agent (src/hot_glue.rs, docs/platform/hot-render/hot-iteration.md).
 hot-render = { path = "../../platform/hot-render", optional = true }
 hot-tags = { path = "../hot-tags" }
 # The agent glue's host methods (input.pad, profile.sample.*).
@@ -148,10 +148,10 @@ movie-playback = ["desktop-runtime", "bink-hle/playback", "dep:movies"]
 local-io = ["desktop-runtime", "dep:voice", "dsound/playback"]
 perf = ["dep:perf"]
 # maps.test.* on the agent: test maps built from recipes (test_maps.rs,
-# docs/game/test-maps.md). The recipes come from the caller (`Recipes`);
+# docs/tools/scenario-edit/test-maps.md). The recipes come from the caller (`Recipes`);
 # boot supplies the scenario editor's.
 test-maps = []
-# The rules host runtime (src/rules/, docs/game/rules-engine.md): compiled
+# The rules host runtime (src/rules/, docs/formats/rules/rules-engine.md): compiled
 # in; the `rules` entry of H2_FEATURES turns it on.
 rules = ["dep:rules"]
 

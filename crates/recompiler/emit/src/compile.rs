@@ -94,7 +94,7 @@ pub fn profile_flags(opt: Option<&str>, debug: Option<&str>) -> Result<Vec<Strin
 /// - On unless `0`: the inline RAM path (`H2_FASTMEM`), native x87
 ///   (`H2_X87_NATIVE`) and SSE (`H2_SSE_NATIVE`), whose off builds are the
 ///   exact reference paths for bisecting a divergence
-///   (docs/runtime/BOOT.md); direct calls between generated handlers
+///   (docs/runtime/boot.md); direct calls between generated handlers
 ///   (`H2_DIRECT_CALLS`, module feature 2), whose off build is the
 ///   reference the direct-call tests compare with.
 /// - Off unless `1`, the flat memory model (`H2_FLAT_RAM`, module feature
@@ -199,13 +199,13 @@ pub enum Arch {
     Arm64,
     /// Intel macOS.
     X86_64,
-    /// tvOS on an Apple TV (docs/runtime/tvos.md). Cross-compiled on a Mac against
+    /// tvOS on an Apple TV (docs/apps/h2host/tvos.md). Cross-compiled on a Mac against
     /// the appletvos SDK; never the host there.
     Arm64Tvos,
-    /// iOS and iPadOS on an iPhone or iPad (docs/runtime/ios.md). Cross-compiled on
+    /// iOS and iPadOS on an iPhone or iPad (docs/apps/h2host/ios.md). Cross-compiled on
     /// a Mac against the iphoneos SDK; never the host there.
     Arm64Ios,
-    /// 64-bit Windows (docs/runtime/windows.md), the MSVC ABI: a DLL for desktop
+    /// 64-bit Windows (docs/apps/app/windows.md), the MSVC ABI: a DLL for desktop
     /// Windows and, later, the UWP app on an Xbox in Dev Mode.
     /// Cross-compiled on a Mac with clang against the MSVC CRT and Windows
     /// SDK headers an xwin splat provides ([`XWIN_ENV`]), linked by
@@ -364,7 +364,7 @@ impl Arch {
     /// console with `H2_OPT` unset (`pack` refuses it), so its level has to
     /// be the target's default, and on the console's Zen 2 the generated
     /// code is CPU-bound where -O1 leaves about a sixth more instructions
-    /// than -O2 (docs/runtime/xbox.md).
+    /// than -O2 (docs/apps/uwp-host/xbox.md).
     pub fn default_opt(self) -> &'static str {
         match self {
             Arch::X86_64Windows => "2",
@@ -418,7 +418,7 @@ pub fn xwin_dir() -> Result<PathBuf, Error> {
     let dir = std::env::var_os(XWIN_ENV)
         .filter(|v| !v.is_empty())
         .map(PathBuf::from)
-        .ok_or_else(|| err(format!("{XWIN_ENV} is not set: a Windows module needs an xwin splat of the MSVC CRT and Windows SDK (docs/runtime/windows.md)")))?;
+        .ok_or_else(|| err(format!("{XWIN_ENV} is not set: a Windows module needs an xwin splat of the MSVC CRT and Windows SDK (docs/apps/app/windows.md)")))?;
     if !dir.join("crt/include").is_dir() || !dir.join("sdk/include/ucrt").is_dir() {
         return Err(err(format!("{XWIN_ENV}={}: no crt/include or sdk/include/ucrt (an xwin splat?)", dir.display())));
     }
@@ -442,7 +442,7 @@ fn windows_sysroot() -> Result<Option<PathBuf>, Error> {
 /// Static, because the Xbox (a UWP app container) has no desktop
 /// `vcruntime140.dll`, only the Store framework package's
 /// `vcruntime140_app.dll`, which xwin does not splat
-/// (docs/runtime/xbox.md). The module keeps a CRT of its own: the
+/// (docs/apps/uwp-host/xbox.md). The module keeps a CRT of its own: the
 /// generated C uses only the memory and math functions and never passes
 /// CRT state (heap blocks, `FILE*`, errno) across the host boundary.
 pub fn windows_target_args(xwin: Option<&Path>) -> Vec<String> {

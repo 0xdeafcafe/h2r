@@ -1,4 +1,4 @@
-//! Which touch layout to show, from player one's state (docs/runtime/ios.md,
+//! Which touch layout to show, from player one's state (docs/apps/h2host/ios.md,
 //! "Layouts"), and when the touch controls fire by themselves (Touch Auto
 //! Fire).
 //!

@@ -1,7 +1,7 @@
 //! A world material drawn with its own programs: the pass's vertex program
 //! and pixel shader definition through `shaders`, the instance constants
 //! where the game puts them, and the view's constants from the device
-//! each frame (docs/graphics/native-world.md, "What a world pass reads").
+//! each frame (docs/rewrites/native-render/world/native-world.md, "What a world pass reads").
 //! [`compile`] is pure (WGSL and uniform values); [`ProgramSet`] holds the
 //! GPU side for [`crate::gpu::GpuWorld`].
 
@@ -239,7 +239,7 @@ pub struct RigidProgram {
 }
 
 /// How a material's program compiled from an edited shader differs from
-/// the one drawing (docs/editor/realtime-edits.md, "The native refresh").
+/// the one drawing (docs/apps/studio/realtime-edits.md, "The native refresh").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ProgramChange {
     /// Nothing the GPU holds.
@@ -275,7 +275,7 @@ impl MaterialProgram {
     }
 
     /// Whether stage `n` is a plain fetch the Texture Filtering row may
-    /// raise (docs/graphics/graphics-options.md, "Texture Filtering"): a
+    /// raise (docs/rewrites/native-render/post/graphics-options.md, "Texture Filtering"): a
     /// bitmap's own image (decoded to RGBA8 at upload, so never a depth,
     /// palette or `HILO` format) fetched as an ordinary projective 2D
     /// texture, not a shadow map and with no `COLORSIGN`. The lightmap's
@@ -377,7 +377,7 @@ fn compile_with_textures(
 }
 
 /// [`compile_with_textures`] with the lightmap stage `sun_stage` fetching
-/// `I + D * S` (docs/graphics/dynamic-lighting.md, "The frame").
+/// `I + D * S` (docs/rewrites/native-render/lighting/dynamic-lighting.md, "The frame").
 fn compile_with_sun(
     look: &PassLook,
     microcode: &[u8],
@@ -965,7 +965,7 @@ impl Drop for LocalScope {
 
 /// Until the result is dropped, the passes this thread compiles take the
 /// local lights' lookup where they compare a depth map
-/// (`shaders::psh::PixelOptions::local_shadow`, docs/graphics/dynamic-lighting.md,
+/// (`shaders::psh::PixelOptions::local_shadow`, docs/rewrites/native-render/lighting/dynamic-lighting.md,
 /// slice 6): a light's receivers for Lighting Dynamic, compiled beside the
 /// retail program ([`crate::shadow_look::compile_receiver_local`]).
 pub(crate) fn local_shadow_scope() -> LocalScope {
@@ -1129,7 +1129,7 @@ fn translate_program(
         std::array::from_fn(|n| p.stage_states.get(n).copied());
     let mut options = PixelOptions {
         texture_dims: p.dims,
-        // The game's world is W-buffered (docs/graphics/native-renderer.md).
+        // The game's world is W-buffered (docs/rewrites/native-render/native-renderer.md).
         w_buffer: p.w_buffer,
         alpha_test: p.alpha_test.map(|(f, _)| alpha_func(f)),
         shadow: p.shadow,
@@ -1247,7 +1247,7 @@ fn only_unused_diffuse(program: &vsh::Program, missing: u16, def: &PixelShaderDe
 /// results and coordinates), as `psh::wgsl` translates them. So a cube
 /// or dot stage leaves `oD0` as unread as a plain fetch does; the sky's
 /// `transparent_generic_reflection` pass fetches a cube on stage 0
-/// (docs/graphics/native-objects.md, "The sky's vertex colours").
+/// (docs/rewrites/native-render/objects/native-objects.md, "The sky's vertex colours").
 fn diffuse_unread(def: &PixelShaderDef) -> bool {
     let c = def.decode();
     c.final_combiner.is_some()
@@ -1466,7 +1466,7 @@ impl ViewInputs {
     /// The view a game-free host (the editor) gives the translated passes
     /// for `camera` drawing a `size` target at the guest's own size, in
     /// the layout the game uploads before a view's draws
-    /// (docs/graphics/native-world.md, "What a world pass reads"):
+    /// (docs/rewrites/native-render/world/native-world.md, "What a world pass reads"):
     ///
     /// - `c[0..3]`: the view-projection rows (`dph` with the world
     ///   position), scaled by `zs / far` so the clip `w` is the view depth
@@ -1543,7 +1543,7 @@ pub const CAMERA_GIVEN: [u8; VIEW_CONSTANTS] = {
 /// draw's `c[15]` (`0x00174f80`, `0x00025ca0`; the particle stage draws
 /// with its own WGSL). The other constant uploads (`0x003f7330`,
 /// `0x003f7230`, `0x003f7410`, `0x003f71d0`, `0x003f7280`) start at
-/// `c[18]` or above (docs/graphics/native-world.md, "What a world pass
+/// `c[18]` or above (docs/rewrites/native-render/world/native-world.md, "What a world pass
 /// reads").
 pub const GAME_VIEW_GIVEN: [u8; VIEW_CONSTANTS] = [0xf; VIEW_CONSTANTS];
 
@@ -2392,7 +2392,7 @@ impl Gpu {
             .clone()
     }
 
-    /// The texture group of a sun program (docs/graphics/dynamic-lighting.md)
+    /// The texture group of a sun program (docs/rewrites/native-render/lighting/dynamic-lighting.md)
     /// with `page` its indirect page and `direct` its direct page: a black
     /// page when `direct` is `None`.
     pub(crate) fn textures_sun(
@@ -3117,7 +3117,7 @@ impl ProgramSet {
 
     /// Puts `edited` (by material, each compiled from the edited shader as
     /// the load compiles it) in place of the materials' programs
-    /// (docs/editor/realtime-edits.md, "The native refresh"). A
+    /// (docs/apps/studio/realtime-edits.md, "The native refresh"). A
     /// constants-only change ([`ProgramChange::Constants`]) rewrites the
     /// material's uniform buffers (and its rigid program's slots); any
     /// other builds its program, stage textures, rigid program and batch
@@ -3274,7 +3274,7 @@ impl ProgramSet {
 
     /// Rewrite every texture made from image `image` of `bitmap` in place
     /// with `decoded` (by stage, [`ProgramSet::image_stages`]), biased for
-    /// its signed channels as at load (docs/editor/realtime-edits.md,
+    /// its signed channels as at load (docs/apps/studio/realtime-edits.md,
     /// "The native refresh"). Every texture is checked before the first
     /// write; a size, level count or format change refuses them all.
     /// Returns how many textures were written.
@@ -4675,7 +4675,7 @@ mod tests {
 
     /// A live edit's pixels land in every texture made from the image,
     /// each signed variant biased as at load; a size change is refused
-    /// and writes nothing (docs/editor/realtime-edits.md, "The native
+    /// and writes nothing (docs/apps/studio/realtime-edits.md, "The native
     /// refresh").
     #[test]
     fn an_image_rewrite_reaches_every_variant_and_a_size_change_is_refused() {
@@ -4750,7 +4750,7 @@ mod tests {
 
     /// A lightmap page rewritten in place changes the texel the batch
     /// group samples, and every holder of the page is one texture; a size
-    /// change is refused and writes nothing (docs/editor/realtime-edits.md,
+    /// change is refused and writes nothing (docs/apps/studio/realtime-edits.md,
     /// "The native refresh").
     #[test]
     fn a_lightmap_page_rewrite_changes_the_sampled_texel() {

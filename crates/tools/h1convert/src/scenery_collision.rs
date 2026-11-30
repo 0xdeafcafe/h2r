@@ -34,7 +34,7 @@
 //! of the level, so it carries, with its own 2D references, those of each
 //! level leaf it stands in whose planes its cell there touches: a ray
 //! leaving the piece's open space into the level's solid looks its surface
-//! up in the leaf it leaves (`0x001dea00`, docs/formats/collision.md,
+//! up in the leaf it leaves (`0x001dea00`, docs/formats/tags/collision.md,
 //! "What the engine does with a BSP"), which tries every reference on the
 //! crossed plane and keeps a surface only when the point is on its
 //! polygon. Cells are clipped convex polyhedra in `f64`.
@@ -85,7 +85,7 @@ impl Pose {
     /// A scenario placement's: position, and yaw, pitch and roll in
     /// radians as `Rz(yaw) · Ry(−pitch) · Rx(roll)` (forward `+x`, pitch
     /// tips it up, roll turns `+y` up), the rotation the placement record
-    /// (`+0x14`) is drawn with (docs/live/live-art.md, checked on the disc
+    /// (`+0x14`) is drawn with (docs/live/live-server/art/live-art.md, checked on the disc
     /// by retail machines landing on their levels). A converted Halo 1
     /// scenery placement keeps Halo 1's three angles there.
     pub fn placement(position: [f32; 3], [yaw, pitch, roll]: [f32; 3]) -> Self {

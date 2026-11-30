@@ -5,7 +5,7 @@
 //! add or change. A tag in the base map that a decomposed map keeps pinned is
 //! laid out anew (through [`Unpin`]) only when an item changes it.
 //!
-//! Conflicts (docs/editor/studio-redesign.md, "Identity, dependencies and
+//! Conflicts (docs/apps/studio/studio-redesign.md, "Identity, dependencies and
 //! load order"):
 //!
 //! - two items that add the same tag path stop the build, the error naming
@@ -18,7 +18,7 @@
 //! A `from`, `was` or `replaces` that does not match what the base holds is
 //! a **refusal**: the item is for other content, and so is a patch of an
 //! asset an earlier package overrides whole without naming its hash, or a
-//! second override of one asset (docs/engine/asset-store.md, "Conflicts").
+//! second override of one asset (docs/tools/workspace/asset-store.md, "Conflicts").
 //! Here it stops the build like any failure. [`crate::build_map_settled`] is
 //! the same build for the game, where a refused package is off for the map,
 //! whole, with its reason in [`Report::refused`], and the rest still apply.
@@ -479,7 +479,7 @@ impl Cx<'_> {
 
     /// A patch of the asset `key` (an `edits` entry or a `tag-delta` item)
     /// whose base is the asset `was` names, when it names one
-    /// (docs/engine/asset-store.md, "Conflicts"). `Ok(true)` when the patch
+    /// (docs/tools/workspace/asset-store.md, "Conflicts"). `Ok(true)` when the patch
     /// is over an asset an earlier package overrides whole.
     ///
     /// - The tag is in the map, else the patch is off with the key.

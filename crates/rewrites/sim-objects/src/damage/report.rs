@@ -1,5 +1,5 @@
 //! `d9640`, the damage report's application to one object, as a typed
-//! kernel (docs/engine/lifted-to-rust-map.md, slice K). Read at its address
+//! kernel (docs/rewrites/sim-bridge/lifted-to-rust-map.md, slice K). Read at its address
 //! with `h2 disasm`: the report is in `edi` (`byte +0`, flags `+4`, the
 //! effect's tag `+8`, a word `+c`, the source object `+10`, a word `+14`,
 //! the direction `+18`, the point `+24`, floats `+34`, `+44`, `+48`, a word

@@ -3,7 +3,7 @@
 //! Every request goes to the one hub, which runs live-server's router
 //! over the log in its own SQLite storage and blobs in R2. `/v1/stream` is
 //! a hibernatable WebSocket ([`crate::sockets`]); the hub also runs ingest
-//! and authorizes co-op relay upgrades (docs/live/live-worker.md).
+//! and authorizes co-op relay upgrades (docs/live/live-worker/live-worker.md).
 
 // Dedicated host container binding and provider.
 #[path = "hostroom.rs"]

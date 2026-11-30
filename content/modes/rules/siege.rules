@@ -53,7 +53,7 @@
 // number. Each phase from the second opens a heavier loadout tier to
 // both sides to pick from. A map with no numbered site plays as the lines
 // above say: any sites in any order, spawns near them, the first tier.
-// docs/game/rules-engine.md, "Phases: attack and defend" (the Siege
+// docs/formats/rules/rules-engine.md, "Phases: attack and defend" (the Siege
 // section) and "Payoff".
 //
 // Entries a host cannot make yet (`verify::unhostable`): none.
@@ -77,7 +77,7 @@ settings {
 }
 
 // What the map supplies, when it has it. The author's places come first
-// (docs/game/game-types-without-carriers.md, "Maps for scripted games"):
+// (docs/formats/rules/game-types-without-carriers.md, "Maps for scripted games"):
 // `siege_site` flags are the sites (the map's territory flags when none
 // is placed, `rules::labels::reads`), a `siege_goal` is the final stand
 // (each team's CTF flag stand when none is placed), and `siege_line`
@@ -107,7 +107,7 @@ option wave_time: time 3s..30s = 10s "Respawn wave" "How long a side's dead wait
 option overtime_time: time 5s..60s = 30s "Overtime" "The most a phase runs on past its clock while an attacker is on its objective"
 option round_count: int 1..8 = 2 "Rounds" "How many rounds; the sides swap at each"
 
-// The HUD (docs/game/rules-engine.md, "The Siege HUD"): the front's state,
+// The HUD (docs/formats/rules/rules-engine.md, "The Siege HUD"): the front's state,
 // a banner, the phase's clock, the sites taken (of those needed, the
 // style), the phase and the round (each of its total, the style), the
 // attacking side, and a mark over the front.
@@ -296,7 +296,7 @@ fn show_front() {
     } else {
         focus = last_stand
     }
-    // The bots go for the front too (`bot_goal_*`, docs/game/bots.md, "A
+    // The bots go for the front too (`bot_goal_*`, docs/live/bots/bots.md, "A
     // script's goals"): the attackers' bots take it and the defenders'
     // bots hold it, set again only when the front moves.
     if focus != aimed {

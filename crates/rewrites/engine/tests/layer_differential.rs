@@ -1,6 +1,6 @@
 //! The Rust layer entry loop (`engine::render_loop::layer::Entries`,
 //! `0x0003bc30`) against the original, lifted and run on the IR
-//! interpreter, from the same seeded 64 MB state (docs/graphics/layer-draw.md).
+//! interpreter, from the same seeded 64 MB state (docs/rewrites/engine/layer-draw.md).
 //! The native lights' split test drives the loop through it.
 //!
 //! Every callee is a stub on both sides that logs the call (target, every general

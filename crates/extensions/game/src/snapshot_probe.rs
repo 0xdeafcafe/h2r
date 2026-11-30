@@ -1,5 +1,5 @@
 //! `H2_SNAPSHOT_PROBE`: how often could this run have been snapshotted,
-//! and what stopped it (docs/runtime/snapshots.md, "Quiescence probe").
+//! and what stopped it (docs/runtime/snapshot/snapshots.md, "Quiescence probe").
 //! Read-only; saves nothing.
 //!
 //! A `snapshot_probe` feature counts game ticks and, by default, asks the
@@ -43,7 +43,7 @@ struct TickCounter {
 impl hooks::Feature for TickCounter {
     fn manifest(&self) -> hooks::Manifest {
         hooks::Manifest::new("snapshot_probe", "Snapshot quiescence probe")
-            .doc("docs/runtime/snapshots.md")
+            .doc("docs/runtime/snapshot/snapshots.md")
     }
     fn build(&self, b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {
         let ticks = Arc::clone(&self.ticks);

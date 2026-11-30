@@ -22,7 +22,7 @@ interface Exports {
   h2w_saved_ptr(): number;
   h2w_saved_len(): number;
   h2w_saved_free(): void;
-  // The boot load (docs/runtime/web-play.md, "The boot load"); absent from
+  // The boot load (docs/apps/h2-web/web-play.md, "The boot load"); absent from
   // a module built without the `boot` feature.
   h2w_boot_begin?(ptr: number, len: number): number;
   h2w_boot_step?(): number;

@@ -1,4 +1,4 @@
-//! The window's side of interaction (docs/editor/studio-redesign.md,
+//! The window's side of interaction (docs/apps/studio/studio-redesign.md,
 //! "Interaction"): what is being dragged, which panel has the keyboard,
 //! the keys pressed as chords of the shortcut table, the system
 //! clipboard, and the Cmd+/ sheet. The edits themselves are

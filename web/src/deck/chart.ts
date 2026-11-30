@@ -1,4 +1,4 @@
-// The dense dashboard's data shaping (docs/live/web-boundary.md §3): number
+// The dense dashboard's data shaping (docs/live/web/web-boundary.md §3): number
 // and byte formats, daily buckets, scales and ticks, stacking, top-N with
 // "other", deltas and the crosshair's nearest point. Pure, so the charts
 // in ./Deck.tsx stay thin and every number they draw is tested here.

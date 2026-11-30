@@ -1,4 +1,4 @@
-//! The scene: flat arrays and index ranges (docs/graphics/framescene.md,
+//! The scene: flat arrays and index ranges (docs/rewrites/frame-scene/frame-scene.md,
 //! section 4.2), so a scene is a handful of allocations that are recycled
 //! ([`crate::FreeList`]) and can be walked without chasing pointers.
 //!
@@ -107,7 +107,7 @@ pub struct WorldState {
 }
 
 /// What the auxiliary state toggle `0x00012d50` sets for the view
-/// (docs/graphics/framescene.md, slice 3): the view-projection rows it
+/// (docs/rewrites/frame-scene/frame-scene.md, slice 3): the view-projection rows it
 /// uploads to `c[0..3]` and the program clip range (W-buffer units) it
 /// stores, on, as a part with [`PartFlags::AUX_DEPTH`] draws, and off, as
 /// the part's epilogue leaves the device. On is off times [`Self::scale`],
@@ -231,7 +231,7 @@ pub struct Instance {
 
 /// How a part draws beyond its material: what its render record's `+0`
 /// flags make the guest's geometry draw (`0x0004d0b0`) do around and in
-/// its draw call (docs/graphics/framescene.md, slice 3). A bitset.
+/// its draw call (docs/rewrites/frame-scene/frame-scene.md, slice 3). A bitset.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize)]
 pub struct PartFlags(pub u8);
 
@@ -395,13 +395,13 @@ pub struct ClusterGather {
     /// The view's object list (handles): the guest's list order, or
     /// ascending when [`VisibilitySource::Rust`] supplied it.
     pub objects: Vec<u32>,
-    /// Who computed `visible` and `objects` (docs/graphics/native-visibility.md).
+    /// Who computed `visible` and `objects` (docs/rewrites/native-render/world/native-visibility.md).
     pub source: VisibilitySource,
 }
 
 /// Which visibility a view's [`ClusterGather`] carries. The Rust sets are
 /// the default; the guest's lists are the fallback a declined computation
-/// takes (docs/graphics/native-visibility.md).
+/// takes (docs/rewrites/native-render/world/native-visibility.md).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum VisibilitySource {

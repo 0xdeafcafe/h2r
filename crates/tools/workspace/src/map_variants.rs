@@ -1,6 +1,6 @@
 //! The `map-variant` builder: a Forge map variant as a package item
-//! (docs/game/forge-map-variants.md, "A map variant in a package";
-//! docs/editor/studio-redesign.md, "Contents").
+//! (docs/extensions/forge/forge-map-variants.md, "A map variant in a package";
+//! docs/apps/studio/studio-redesign.md, "Contents").
 //!
 //! The item's source is a `.h2mapvariant` file, the document the variant
 //! store holds (`forge_doc::ForgeDoc` in its play form). It adds no tag

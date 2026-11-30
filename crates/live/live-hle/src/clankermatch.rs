@@ -1,9 +1,9 @@
-//! Clankermatch's search (docs/game/bots.md §8.4): a clanker hopper's
+//! Clankermatch's search (docs/live/bots/bots.md §8.4): a clanker hopper's
 //! OptiMatch search finds no session, after a plausible delay, so the game
 //! hosts its own lobby, which the host's Clankers fill.
 //!
 //! The game widens its search window step by step and searches again after
-//! each answer (docs/live/live-matchmaking.md §7.3), so one search run is
+//! each answer (docs/live/live-hle/live-matchmaking.md §7.3), so one search run is
 //! many `XOnlineMatchSearch` calls. The delay is the run's, not each
 //! call's: the first call of a run draws it, and every call of the run
 //! answers no sooner than the run's start plus that delay. A call more than

@@ -1,5 +1,5 @@
 //! Host waits and thread CPU time for the host perf line (`H2_HOST_PERF`,
-//! `boot::host_perf`; docs/runtime/xbox.md "Where frame time goes").
+//! `boot::host_perf`; docs/apps/uwp-host/xbox.md "Where frame time goes").
 //!
 //! [`phase`](crate::phase) splits each guest frame on the game and render
 //! threads. What it cannot see is the host around them: the shell's UI
@@ -257,7 +257,7 @@ pub fn process_cpu_ns() -> Option<u64> {
 #[cfg(windows)]
 #[allow(unsafe_code)]
 mod sys {
-    // kernel32, in OneCoreUAP.lib (docs/runtime/xbox.md, the API check).
+    // kernel32, in OneCoreUAP.lib (docs/apps/uwp-host/xbox.md, the API check).
     #[link(name = "kernel32")]
     unsafe extern "system" {
         fn GetCurrentThread() -> isize;

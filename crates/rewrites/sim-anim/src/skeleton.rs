@@ -1,7 +1,7 @@
 //! `build_matrices`: an object's node records turned into node matrices,
 //! as the skeleton walk of `bd090` does it with the pose matrix `1421f0`
-//! and the composition `142a60` (docs/engine/skeleton-walk.md; phase 1b
-//! of docs/engine/sim-rewrite.md).
+//! and the composition `142a60` (docs/rewrites/engine/skeleton-walk.md; phase 1b
+//! of docs/rewrites/sim-rewrite.md).
 //!
 //! The walk visits nodes 1 to `count - 1` in index order. A node whose bit
 //! is set in the keep mask keeps its matrix. Any other node's record (the

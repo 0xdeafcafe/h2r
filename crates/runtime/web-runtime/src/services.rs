@@ -1,4 +1,4 @@
-//! The HLE services on the browser's machine (docs/runtime/web-runtime.md,
+//! The HLE services on the browser's machine (docs/runtime/web-runtime/web-runtime.md,
 //! "Services"): what the host's boot installs around the kernel
 //! (`crates/apps/boot`, `crates/extensions/game`'s `xapi_glue`,
 //! `dsound_glue` and `render_glue`), for one worker thread with no clock,
@@ -119,7 +119,7 @@ mod enabled {
         PAGE_INPUT.with(|(k, _)| k.clone())
     }
 
-    /// The button icons for the device in use (`docs/input/button-icons.md`,
+    /// The button icons for the device in use (`docs/platform/input/button-icons.md`,
     /// `auto`): keyboard and mouse, or the pad by its kind.
     fn page_icons() -> Arc<game::icons::Icons> {
         PAGE_INPUT.with(|(_, i)| Arc::clone(i))

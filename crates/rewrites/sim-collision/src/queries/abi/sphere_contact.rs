@@ -1,4 +1,4 @@
-//! `0x0016a8e0`: the sphere contact query (docs/engine/collision-queries.md,
+//! `0x0016a8e0`: the sphere contact query (docs/rewrites/sim-collision/collision-queries.md,
 //! "Sphere contact"). Seven stack arguments (`ret 0x1c`): `[esp+8]` the
 //! radius (`xmm0`), `[esp+4]` the sphere centre, `[esp+0x14]` the contact
 //! point out, `[esp+0x18]` the distance out; the rest go to the volume query

@@ -1,6 +1,6 @@
 //! Xbox Live public-entry overrides for Halo 2 retail XONLINES 5849.
 //! Each Runtime owns one Hle. Locks are guest memory, then Live state, and
-//! neither guard escapes an invocation. See docs/live/live-boundary.md for the ABI.
+//! neither guard escapes an invocation. See docs/retail/live-boundary.md for the ABI.
 #![deny(unsafe_code)]
 
 pub mod account_setup;
@@ -95,7 +95,7 @@ pub mod status {
     pub const SERVERS_BUSY: u32 = 0x8015_1003;
     pub const CONNECTION_LOST: u32 = 0x8015_1004;
     /// The account needs attention on the dashboard: what a banned account
-    /// gets (docs/live/live-boundary.md, game result 2, dialog 0x27).
+    /// gets (docs/retail/live-boundary.md, game result 2, dialog 0x27).
     pub const ACCOUNT_REQUIRES_MANAGEMENT: u32 = 0x8015_1200;
     pub const BUFFER_TOO_SMALL: u32 = 0x8015_0001;
     /// HLE's customer HRESULT for a terminal Live queue refusal.
@@ -282,7 +282,7 @@ impl Hle {
     }
 
     /// Whose game this console is in, for its film
-    /// (docs/game/film-format.md, "The machine tape"): a client of a System Link or
+    /// (docs/live/film/film-format.md, "The machine tape"): a client of a System Link or
     /// Live game another console hosts, its host, or local (no session, or
     /// co-op, whose machines each simulate every update). Never waits and
     /// takes no guest memory.
@@ -508,7 +508,7 @@ impl Hle {
         self.lock().lobby_browser_changed(guest);
     }
     /// Lets advertisements name the host's selected map
-    /// (`NewSession.map_id`, docs/game/maps.md §5). Without it they name none.
+    /// (`NewSession.map_id`, docs/formats/content/maps.md §5). Without it they name none.
     pub fn set_map_probe(&self, probe: Option<MapProbe>) {
         self.state
             .lock()
@@ -522,7 +522,7 @@ impl Hle {
             .unwrap_or_else(|e| e.into_inner())
             .lobby_map_changed(guest);
     }
-    /// The host's multiplayer skulls (docs/game/skulls.md "In multiplayer"):
+    /// The host's multiplayer skulls (docs/extensions/game/skulls.md "In multiplayer"):
     /// advertisements carry them from now, and open ones are updated at
     /// once. No guest memory access.
     pub fn set_session_skulls(&self, skulls: Option<Vec<u8>>) {
@@ -532,7 +532,7 @@ impl Hle {
             .set_session_skulls(skulls)
     }
     /// Lets each advertisement and update the game makes read the host's
-    /// skulls afresh (docs/game/skulls.md "In multiplayer"); called with guest
+    /// skulls afresh (docs/extensions/game/skulls.md "In multiplayer"); called with guest
     /// memory held, so it must take no lock guest memory may come after.
     pub fn set_skulls_probe(&self, probe: Option<SkullsProbe>) {
         self.state
@@ -571,7 +571,7 @@ impl Hle {
     }
     /// The playlist (hopper descriptor index, as game records name it) and
     /// Live session id (16 hex digits) of the game about to start, for its
-    /// record (docs/live/live-matchmaking.md §8.3, §8.4): the dedicated
+    /// record (docs/live/live-hle/live-matchmaking.md §8.3, §8.4): the dedicated
     /// match, this console's advertisement when it hosts, or a joined session.
     /// `None` for a custom game or when nothing says. Never waits and never
     /// takes guest memory, so the game-start hook may call it.
@@ -603,7 +603,7 @@ impl Hle {
     pub fn allow_hopper_addons(&self, hopper: u32) -> bool {
         self.lock().allow_hopper_addons(hopper)
     }
-    /// The clanker hoppers the server served last (docs/game/bots.md §8):
+    /// The clanker hoppers the server served last (docs/live/bots/bots.md §8):
     /// the playlists the Clankermatch row lists and OptiMatch does not.
     /// Never waits.
     pub fn clanker_hoppers(&self) -> clankermatch::ClankerHoppers {
@@ -641,7 +641,7 @@ impl Hle {
             .any(|session| live_proto::sign::hex(&session.id) == id)
     }
     /// Asks the server for a bot roster for this console's session
-    /// (`POST /v1/games/bots` with a `games.write` token, docs/game/bots.md
+    /// (`POST /v1/games/bots` with a `games.write` token, docs/live/bots/bots.md
     /// §9.1). Returns at once; `done` is called on the Live worker with the
     /// roster, already [`live_proto::bots::Roster::check`]ed, or why there
     /// is none. A later roster for the same session replaces this one.
@@ -668,7 +668,7 @@ impl Hle {
         self.lock().check_mod_list()
     }
     /// A page of the mod repository, newest pack first (`GET /v1/mod-packs`
-    /// with a `read` token, docs/game/maps.md §5 "Mod downloads"). Returns
+    /// with a `read` token, docs/formats/content/maps.md §5 "Mod downloads"). Returns
     /// at once; `done` is called on the Live worker with the page, or why
     /// there is none. Never touches guest memory.
     pub fn mod_list(
@@ -725,7 +725,7 @@ impl Hle {
         }
     }
     /// What the host of the session this console joined advertised as the
-    /// Firefight match of its next game (docs/game/firefight.md, "Live"):
+    /// Firefight match of its next game (docs/formats/firefight/firefight.md, "Live"):
     /// [`Hle::joined`]'s answer.
     pub fn host_firefight(&self, wait: std::time::Duration) -> HostFirefight {
         match self.joined(wait) {
@@ -742,7 +742,7 @@ impl Hle {
     /// `GET /v1/rules/{hash}/ir` as the first account signed in. Waits at
     /// most `wait` for the server; call with no guest memory held, it never
     /// takes guest memory. The blob is as the server sent it: the caller
-    /// checks its hash and verifies it (docs/game/rules-engine.md, "The
+    /// checks its hash and verifies it (docs/formats/rules/rules-engine.md, "The
     /// host runtime").
     pub fn fetch_rules_ir(
         &self,
@@ -875,7 +875,7 @@ impl Hle {
             .set_session_players(session, bots)
     }
     /// Arms (Some) or leaves (None) a co-op campaign on this console's lobby
-    /// (docs/live/live-coop.md, "Co-op over Live"): its advertisements become
+    /// (docs/live/coop/live-coop.md, "Co-op over Live"): its advertisements become
     /// `coop` sessions naming the campaign, friends-only unless the host
     /// made them invite-only, carrying the host's campaign `skulls`
     /// (engine indices) in place of the multiplayer ones, and presence says
@@ -892,7 +892,7 @@ impl Hle {
             .set_coop(campaign, skulls)
     }
     /// Marks (`true`) or unmarks this console's open advertisements as a
-    /// Forge-mode lobby's (`flags: "forge"`, docs/game/forge-design.md):
+    /// Forge-mode lobby's (`flags: "forge"`, docs/extensions/forge/forge-design.md):
     /// a shared Forge session's machines may use the co-op relay. A
     /// co-op campaign armed with [`Hle::set_coop`] keeps its own flag.
     /// No guest memory access.
@@ -902,7 +902,7 @@ impl Hle {
             .unwrap_or_else(|e| e.into_inner())
             .set_forge(on)
     }
-    /// The co-op relay of `session` (docs/live/live-api.md, "Co-op relay"):
+    /// The co-op relay of `session` (docs/live/live-server/api/live-api.md, "Co-op relay"):
     /// its WebSocket URL and the bearer token for its upgrade, or why this
     /// console cannot serve one. Asks the Live worker (which mints the
     /// token itself; nothing is sent to the server), waits up to `wait`
@@ -931,7 +931,7 @@ impl Hle {
             Err(e) => Err(e),
         })
     }
-    /// Co-op ping, the guest's side (docs/live/live-coop.md, "Ping"): one
+    /// Co-op ping, the guest's side (docs/live/coop/live-coop.md, "Ping"): one
     /// ping to the host's QoS responder (its XNet endpoint's port + 2),
     /// carrying `report`, our last round trip, for the host to show. The
     /// round trip in ms, None when no echo came back within `timeout`.
@@ -1059,7 +1059,7 @@ impl Hle {
             .server_status()
     }
     /// The arbitration registrations and reports the game made, oldest
-    /// first (docs/live/live-matchmaking.md §8.3). Kept here only.
+    /// first (docs/live/live-hle/live-matchmaking.md §8.3). Kept here only.
     pub fn arbitration(&self) -> Vec<Arbitration> {
         self.lock().arbitration.snapshot()
     }
@@ -1177,7 +1177,7 @@ pub const LIBRARY_ANSWERS: &[(u32, &str)] = &[
 /// no account and no service, so sign-in finds no user and the link reads
 /// down, as a console with no network answers. Every boot installs this,
 /// one way or the other, so the lift can leave XOnline and XNet out
-/// (docs/lifter/lift-pruning.md, "Library cuts").
+/// (docs/recompiler/emit/lift-pruning.md, "Library cuts").
 pub fn register_entries(dispatch: &mut Dispatch, hle: &Arc<Hle>) -> Result<Registration, RegisterError> {
     for e in entries::ENTRIES {
         if dispatch.override_name(e.va).is_some() {

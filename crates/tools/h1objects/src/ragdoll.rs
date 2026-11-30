@@ -2,7 +2,7 @@
 //! by what kind of joint, with what frames and limits.
 //!
 //! Halo 2 makes a dead biped's rigid bodies dynamic and joins them with
-//! the physics model's constraints (docs/formats/collision.md,
+//! the physics model's constraints (docs/formats/tags/collision.md,
 //! "Constraints" and "Ragdolls"). A built biped has one body per Halo 1
 //! collision node with solid cells ([`crate::rebuild::Body`]); this joins
 //! each body to the body of its nearest ancestor node that has one, the

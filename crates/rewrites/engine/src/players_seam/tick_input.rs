@@ -1,4 +1,4 @@
-//! The tick's [`TickInput`] from the update record (docs/engine/sim-world-design.md,
+//! The tick's [`TickInput`] from the update record (docs/rewrites/sim-world/sim-world-design.md,
 //! P3b). The envelope builds it once, after the build `0x682e0` and the
 //! apply `0x683a0` have left the record as the phases see it
 //! ([`crate::sim_tick::ENVELOPE`]); rows 1 and 2 read it from the world and

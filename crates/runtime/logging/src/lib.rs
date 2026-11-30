@@ -1,4 +1,4 @@
-//! Structured logging (docs/runtime/logging.md): `tracing` events with a
+//! Structured logging (docs/runtime/logging/logging.md): `tracing` events with a
 //! level and a subsystem target, one filter (`H2_LOG`), a bounded ring the
 //! agent API reads (`log.read`), and an optional JSON lines file
 //! (`H2_LOG_JSON`).

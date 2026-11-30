@@ -1,5 +1,5 @@
 //! The Rust tick against the lifted `GAME_TICK`, tick by tick, from real
-//! game states (docs/engine/sim-rewrite.md, "Verification ladder", rung 2b).
+//! game states (docs/rewrites/sim-rewrite.md, "Verification ladder", rung 2b).
 //!
 //! A trace (`engine::parity_trace`, written by `sim.parity.capture` on a
 //! running game) holds the machine's RAM at the entry and exit of each Rust
@@ -21,7 +21,7 @@
 //! The lifted code is only the oracle: nothing here runs in the game.
 //!
 //! The oracle follows the two rules the tick driver states on purpose
-//! (docs/engine/sim-rewrite-tick.md, "Presentation phases"):
+//! (docs/rewrites/sim-bridge/sim-rewrite-tick.md, "Presentation phases"):
 //! - with no local user mapped, the presentation phases are not called;
 //! - with one, each presentation phase's draws leave the sim's two seed
 //!   words as they were (the driver swaps `PRESENT_SEEDS` in around it).
@@ -56,7 +56,7 @@ const KTHREAD_STACK_LIMIT: u32 = 0x20;
 /// The game-state arena (`lockstep::SimRegion::HALO2`).
 const ARENA_POINTER: u32 = 0x004e_6080;
 const ARENA_LEN: u32 = 0x003f_e000;
-/// The MXCSR the game thread runs at (docs/engine/sim-rewrite.md, "Float rules").
+/// The MXCSR the game thread runs at (docs/rewrites/sim-rewrite.md, "Float rules").
 const MXCSR: u32 = 0x1f80;
 /// The x87 control word the game thread holds (53-bit precision); the
 /// tick sets its own through `_controlfp` first.
@@ -68,7 +68,7 @@ const X87_CONTROL: u16 = 0x027f;
 ///
 /// The animation stream family (`0x2798a0`, its decoders `0x279860` ->
 /// `0x27a3c0`.. and codecs `0x28c090`..`0x28d840`, `0x2c4d60`..`0x2c4de0`,
-/// and the single-value decode `0x1c73a0`): docs/engine/anim-sampling.md,
+/// and the single-value decode `0x1c73a0`): docs/rewrites/sim-anim/anim-sampling.md,
 /// "Writes". `0x2798a0` writes every context field from `0x504450` to
 /// `0x5044b0` before it reads one (its one branch before the writes,
 /// `0x2798b9`, returns); the decoders write `0x5044b4..0x5044c4` on entry
@@ -103,7 +103,7 @@ const fn owned(point: &'static Point, store: &'static str) -> RustOwned {
 /// installed on every run). The instance pool `[0x4e637c]` is 0 in guest
 /// memory after `0x1253d0`'s Rust body: "a guest function that still reads
 /// the pool faults at once with its address", and 47 functions read it
-/// (docs/engine/sound-instances.md, "The table", "Design", and "E"). The
+/// (docs/rewrites/sim-sound/sound-instances.md, "The table", "Design", and "E"). The
 /// instance, loop and start pools and the chooser's history are the table's
 /// `Sounds`, which is no part of the trace's RAM: the trace holds them as
 /// the sound section of each tick's entry and exit.

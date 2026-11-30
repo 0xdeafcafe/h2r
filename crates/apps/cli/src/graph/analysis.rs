@@ -1,5 +1,5 @@
 //! Structure of the graph: `dead`, `clusters`, `core` and `cut`
-//! (docs/tools/graph.md, "Structure"). Pure functions over a [`Model`]; the
+//! (docs/apps/cli/graph.md, "Structure"). Pure functions over a [`Model`]; the
 //! per-function results (cluster, k-core, betweenness) are written back to the
 //! database's `analysis` table by the command.
 

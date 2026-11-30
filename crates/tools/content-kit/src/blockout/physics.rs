@@ -2,7 +2,7 @@
 //!
 //! A piece is a crate because the engine gives a rigid body only to
 //! bipeds, vehicles, machines, crates and creatures; a crate's body keeps
-//! the motion its tag gives (docs/formats/collision.md, "Which objects get
+//! the motion its tag gives (docs/formats/tags/collision.md, "Which objects get
 //! bodies"). The body is written by `h1objects::rebuild::physics_model`,
 //! its shape a polyhedron a hull (a list of them for more than one), with
 //! the words of [`piece_body`].

@@ -1,4 +1,4 @@
-//! The pruned table (docs/lifter/lift-pruning.md, "Boot safety"): what a
+//! The pruned table (docs/recompiler/emit/lift-pruning.md, "Boot safety"): what a
 //! pruned lift left out, carried in the module so both tiers' boot can
 //! stop by name on a transfer into it and refuse a plan that no longer
 //! replaces a left-out root.
@@ -66,14 +66,14 @@ pub struct Replaced {
     pub calls: BTreeSet<u32>,
     /// Library entries the host answers with an override registered in
     /// every boot, which [`Self::keep`] reads as answered
-    /// (docs/lifter/lift-pruning.md, "Library cuts"). Each root's feature
+    /// (docs/recompiler/emit/lift-pruning.md, "Library cuts"). Each root's feature
     /// starts with [`HOST_PREFIX`]. An entry outside every library is
     /// ignored.
     pub declared: BTreeMap<u32, Root>,
 }
 
 /// Code the image holds that nothing live runs, `[start, end)`
-/// (docs/lifter/lift-pruning.md, "Cold ranges"). Only a call from kept code
+/// (docs/recompiler/emit/lift-pruning.md, "Cold ranges"). Only a call from kept code
 /// keeps a function in one. Empty: the guest D3D library is reached through
 /// stored pointers at start-up (the CRT's initialiser table calls
 /// `0x3f76e0` from `0x2d1d0b`), which a cold range does not count.
@@ -82,7 +82,7 @@ pub const COLD: &[(u32, u32)] = &[];
 impl Replaced {
     /// The keep set ([`analyze::prune::keep_libraries`]): the replaced
     /// entries cut, and each library section whose every entry from kept
-    /// code is a replaced entry dropped whole (docs/lifter/lift-pruning.md,
+    /// code is a replaced entry dropped whole (docs/recompiler/emit/lift-pruning.md,
     /// "Library cuts").
     pub fn keep(&self, xbe: &xbe::Xbe, analysis: &analyze::Analysis) -> Keep {
         self.keep_audited(xbe, analysis).keep

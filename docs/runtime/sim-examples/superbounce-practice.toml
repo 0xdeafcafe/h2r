@@ -1,4 +1,4 @@
-# The superbounce practice (docs/runtime/sim.md, "Bounce practice"):
+# The superbounce practice (docs/live/sim-bench/sim.md, "Bounce practice"):
 # `h2 sim run` this file. Four bots practise bounces on Ascension, which
 # has the measured spot, for ten minutes of game time, unpaced and
 # unrendered. `[rules] script = "superbounce"` turns the superbounce mode on, so no

@@ -1,5 +1,5 @@
 //! A level's weather for the 3D viewer: where it rains or snows, in
-//! `map.glb`'s `asset.extras.weather` (docs/live/live-art.md, "Weather").
+//! `map.glb`'s `asset.extras.weather` (docs/live/live-server/art/live-art.md, "Weather").
 //!
 //! Of a structure BSP only these fields are read, the layout the disc
 //! agrees with (`geometry_from_the_disc` reports every level's weather):

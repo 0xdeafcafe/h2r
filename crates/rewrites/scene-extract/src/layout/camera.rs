@@ -2,7 +2,7 @@
 //! The camera and its math are the scene's ([`frame_scene::camera`]).
 //!
 //! The record (`0x0002f800` fills it per view;
-//! docs/graphics/occlusion-culling.md, "Camera and view"): position `+0`,
+//! docs/rewrites/engine/occlusion-culling.md, "Camera and view"): position `+0`,
 //! forward `+0xc`, up `+0x18`, vertical FOV `+0x28` (radians), viewport
 //! `+0x30` (i16 top, left, bottom, right), near `+0x40`, far `+0x44`.
 

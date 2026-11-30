@@ -1,5 +1,5 @@
 //! The projectile level's import handler `fbe70` (slot `+4c`;
-//! docs/engine/object-update.md, "Slice 3 bodies").
+//! docs/rewrites/sim-objects/object-update.md, "Slice 3 bodies").
 //!
 //! `fbe70 (object, name, value out, active out) -> al` answers five
 //! names from the projectile's body (`+12c` flags, `+158`, `+168`) and

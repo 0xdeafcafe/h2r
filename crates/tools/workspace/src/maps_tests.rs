@@ -1,4 +1,4 @@
-//! PK9 (docs/editor/studio-redesign.md): `map` and `map-patch` items on an
+//! PK9 (docs/apps/studio/studio-redesign.md): `map` and `map-patch` items on an
 //! invented base map. No disc bytes.
 use std::cell::RefCell;
 use std::collections::BTreeMap;

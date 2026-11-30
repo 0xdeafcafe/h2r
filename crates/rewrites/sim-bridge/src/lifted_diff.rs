@@ -1,5 +1,5 @@
 //! A typed entry against the lifted function it replaces
-//! (docs/engine/sim-world-design.md, slice K7; the differential per body).
+//! (docs/rewrites/sim-world/sim-world-design.md, slice K7; the differential per body).
 //!
 //! One [`Case`] starts both sides from the same memory: the lifted original
 //! of `point` on the IR interpreter over the image's RAM, and the typed

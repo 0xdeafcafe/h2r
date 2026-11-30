@@ -1,7 +1,7 @@
 //! `rules::settings::TABLE` held to the record: the rules crate does not
 //! depend on `variants`, so this is where each row's store is checked
 //! against `record::field`, its carriers against `schema::applies` and its
-//! range against the record clean-up's (docs/game/rules-variants.md, "The
+//! range against the record clean-up's (docs/formats/variants/rules-variants.md, "The
 //! settings block"). The disc test checks the stock record against the
 //! retail editor's offers.
 
@@ -190,7 +190,7 @@ fn the_table_matches_the_record() {
 
 /// The values slice 1 read from the record, checked where they live:
 /// rounds is setting 0, the weapon values follow `0x19eda0` (0 the map's
-/// own weapon, 1 none, 2 random; docs/game/game-options.md, "Starting
+/// own weapon, 1 none, 2 random; docs/extensions/game/game-options.md, "Starting
 /// weapon None") and the three penalty and damage rows name the settings
 /// `record::symbolic_name` gives those names.
 #[test]
@@ -240,7 +240,7 @@ fn record_of_block(ty: &str, block: &str) -> GameVariant {
 }
 
 /// The rows the default matchmaking variants need
-/// (docs/live/live-matchmaking.md, "6.8 The default set"): raw settings 12, 13, 14
+/// (docs/live/live-hle/live-matchmaking.md, "6.8 The default set"): raw settings 12, 13, 14
 /// and 25 (the hopper defaults writer clears 12 to 14), the second heavy
 /// vehicle, and the CTF and Assault settings that sit in the type area:
 /// CTF's bits `0xc` (flag at home, touch return) and Assault's `+0x14`
@@ -343,7 +343,7 @@ fn mainmenu() -> map::Map<std::io::BufReader<std::fs::File>> {
 
 /// Each carrier's stock values are values its `sily` definitions offer,
 /// with our added choices: else every script variant of the carrier is
-/// left out of the list (docs/game/rules-variants.md, "Not verified").
+/// left out of the list (docs/formats/variants/rules-variants.md, "Not verified").
 #[test]
 #[ignore = "needs the user's disc"]
 fn the_stock_record_is_offered() {

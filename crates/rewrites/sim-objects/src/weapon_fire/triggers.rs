@@ -1,6 +1,6 @@
 //! The trigger and barrel callees `102d60`, `102e10`, `102f10`, `103dd0` and
 //! `104030` of the weapon update as typed kernels
-//! (docs/engine/lifted-to-rust-map.md, "Weapon fire"), read at their
+//! (docs/rewrites/sim-bridge/lifted-to-rust-map.md, "Weapon fire"), read at their
 //! addresses with `h2 disasm`. A trigger's definition record is `0x40` bytes
 //! at `[def + 2cc]`, its body record `0xc` bytes at `+20c`; a barrel's block
 //! is `0x34` bytes at `+1a4`, its definition record `0xec` bytes at `[def +

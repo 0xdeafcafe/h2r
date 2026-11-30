@@ -1,5 +1,5 @@
 //! The listener: a Unix socket, or TCP for a game reached over the network
-//! (the Xbox app; docs/runtime/xbox.md, "Remote control"). One thread
+//! (the Xbox app; docs/apps/uwp-host/xbox.md, "Remote control"). One thread
 //! accepts; two per connection (lines in, lines out). Connection threads
 //! only queue; the game thread answers.
 

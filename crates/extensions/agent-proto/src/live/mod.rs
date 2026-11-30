@@ -20,7 +20,7 @@ pub const METHODS: &[&str] = &[SUBSCRIBE, STATUS, CLOSE];
 
 const OBJECTS: u8 = 1;
 const PLAYERS: u8 = 2;
-/// Ids follow the layer table in docs/editor/live-mirror.md; 3 to 6 are
+/// Ids follow the layer table in docs/apps/live-mirror/live-mirror.md; 3 to 6 are
 /// kept for the poses, anim, projectiles and devices layers.
 const CAMERA: u8 = 7;
 const MAX_FRAME: usize = 8 * 1024 * 1024;

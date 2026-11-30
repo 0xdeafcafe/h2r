@@ -1,4 +1,4 @@
-//! Interaction (docs/editor/studio-redesign.md, "Interaction"): the one
+//! Interaction (docs/apps/studio/studio-redesign.md, "Interaction"): the one
 //! clipboard and the drops, with no UI toolkit in sight.
 //!
 //! - [`Clip`] is what the clipboard holds: placements, a list element, a

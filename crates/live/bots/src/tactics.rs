@@ -1,4 +1,4 @@
-//! Combat decisions (docs/game/bots.md, section 3.4, "Built: combat
+//! Combat decisions (docs/live/bots/bots.md, section 3.4, "Built: combat
 //! boost"): whom to shoot, where on them, how to work the trigger of the
 //! weapon in hand, when a grenade is safe, where to pre-aim, and the
 //! signals the movement reads (the range to keep, wanting cover).

@@ -1,5 +1,5 @@
 //! The vehicle physics type `f3010` (the jump table's `f00b0`), as a typed
-//! kernel (docs/engine/object-update-bodies-units.md, "The type
+//! kernel (docs/rewrites/sim-objects/object-update-bodies-units.md, "The type
 //! physics"), transcribed from `h2 disasm` instruction by instruction.
 //! Control flow is retail's: each basic block is one arm of a `match` on
 //! the retail address, a jump sets it, and the flags a branch tests are

@@ -1,4 +1,4 @@
-//! The AI of the native simulation (docs/engine/ai-port-plan.md): store kind
+//! The AI of the native simulation (docs/rewrites/sim-ai/ai-port-plan.md): store kind
 //! 8 ([`Ai`]), the ports of the AI's 1,485 functions in six lanes, and the
 //! tables that name them.
 //!

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build Studio in the browser (docs/editor/web-editor.md, "Building it")
+# Build Studio in the browser (docs/apps/studio-web/web-editor.md, "Building it")
 # into web/halo2/public/studio/, where web/halo2/public/editor/index.html loads it:
 #
 #   1. crates/apps/studio-web for wasm32-unknown-unknown, linked to import

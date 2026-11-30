@@ -1,5 +1,5 @@
 // Clint Eastwood: a tough, fast Juggernaut against shotguns and magnums.
-// docs/game/community-gametypes.md.
+// docs/formats/variants/community-gametypes.md.
 rules "Clint Eastwood" 1
 type juggernaut
 uses juggernaut

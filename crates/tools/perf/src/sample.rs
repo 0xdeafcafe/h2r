@@ -2,7 +2,7 @@
 //! thread with Mach's `thread_suspend`, reads its registers with
 //! `thread_get_state`, walks its frame-pointer chain, and resumes it.
 //!
-//! On Windows (x86-64; the Xbox app, docs/runtime/xbox.md) it is
+//! On Windows (x86-64; the Xbox app, docs/apps/uwp-host/xbox.md) it is
 //! `SuspendThread`, `GetThreadContext` and a copy of the live stack, then,
 //! with the thread running again, `RtlVirtualUnwind` over the copy (see
 //! `imp` there): Windows x64 code keeps no frame-pointer chain, and the

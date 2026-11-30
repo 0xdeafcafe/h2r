@@ -1,7 +1,7 @@
-//! `sim.player.*`'s bots (`agent::sim::bots::Bots`) over docs/game/bots.md's
+//! `sim.player.*`'s bots (`agent::sim::bots::Bots`) over docs/live/bots/bots.md's
 //! `bots::phantom`.
 //!
-//! Every simulated player is a phantom peer (docs/game/bots.md §5.1): on
+//! Every simulated player is a phantom peer (docs/live/bots/bots.md §5.1): on
 //! the books at once, it joins once a multiplayer game this console hosts
 //! runs. A local controller seat is a real person's; `sim.player.add` with
 //! `kind = "local"` is refused with an error saying so. A phantom's source:
@@ -182,7 +182,7 @@ pub(crate) fn stats(
 
 /// A unit's level pair word: the word of its one pair against a fixed
 /// body (`live_telemetry::havok_agents`), which a forced crouch leaves at
-/// -3 (docs/game/superbounce.md, "The pair word"). `None` when the unit
+/// -3 (docs/live/superbounce/superbounce.md, "The pair word"). `None` when the unit
 /// has no single such pair.
 pub(crate) fn read_pair_word(m: &dyn guest_layout::GuestMemory, unit: u32) -> Option<u32> {
     live_telemetry::havok_agents::fixed_pair_word(m, unit).ok().flatten()
@@ -248,7 +248,7 @@ pub(crate) fn spots(raw: serde_json::Value) -> Result<serde_json::Value, agent_p
 }
 
 /// A bounce site's knobs as the agent API gives them: the set ones, by
-/// the learned file's keys (docs/game/bounce-search.md).
+/// the learned file's keys (docs/live/bots/training/bounce-search.md).
 fn knobs_view(k: &superbounce::learned::Knobs) -> agent_proto::bot_bounce::LearnedKnobs {
     agent_proto::bot_bounce::LearnedKnobs {
         how: k.how.map(|h| h.name().into()),
@@ -596,7 +596,7 @@ mod tests {
 
     #[test]
     fn a_phantom_goes_on_the_process_wide_books() {
-        // Pending until a hosted game runs (docs/game/bots.md §5.1).
+        // Pending until a hosted game runs (docs/live/bots/bots.md §5.1).
         let mut b = SimBots::new(false);
         assert!(
             b.add_phantom(

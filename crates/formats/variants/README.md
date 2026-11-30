@@ -28,5 +28,5 @@ saved (`cargo test -p variants -- --ignored`).
 
 ## Docs
 
-- [docs/editor/variants.md](../../../docs/editor/variants.md)
-- [docs/game/game-options.md](../../../docs/game/game-options.md)
+- [docs/formats/variants/variants.md](../../../docs/formats/variants/variants.md)
+- [docs/extensions/game/game-options.md](../../../docs/extensions/game/game-options.md)

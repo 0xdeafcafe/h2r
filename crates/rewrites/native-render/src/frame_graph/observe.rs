@@ -1,4 +1,4 @@
-//! Watching one walk of the frame graph (docs/runtime/agent-api-render.md,
+//! Watching one walk of the frame graph (docs/extensions/agent/agent-api-render.md,
 //! "`render.frame`"). A [`Frame`](crate::Frame) may carry an [`Observe`]:
 //! the walk makes its [`WalkObserver`] from the frame's scene and the
 //! launch's lighting, tells it each run of work on one pair of attachments

@@ -1,4 +1,4 @@
-//! One owner's IR to one Cranelift function (docs/lifter/cranelift-tier.md
+//! One owner's IR to one Cranelift function (docs/recompiler/clif/cranelift-tier.md
 //! section 3). The shape follows `emit::c`: registers and flags in
 //! variables, one shared exit that spills them and returns the transfer,
 //! a selector switch on entry, polls at loop headers.

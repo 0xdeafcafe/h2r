@@ -1,4 +1,4 @@
-//! The superbounce game type (docs/game/superbounce.md, "The superbounce
+//! The superbounce game type (docs/live/superbounce/superbounce.md, "The superbounce
 //! game type"): a HUD that says whether the local player's level pair is
 //! primed, lines over the map for the spots a primed landing launches
 //! from, and the `superbounce.state` agent method.
@@ -23,7 +23,7 @@
 //! and the agent method ([`reply`]) read that state.
 //!
 //! **The charge, the next thing to do and the landings**
-//! (docs/game/superbounce.md, "Charge, crouch spots and landings") are on
+//! (docs/live/superbounce/superbounce.md, "Charge, crouch spots and landings") are on
 //! the same state: [`State::charge`] and [`State::verb`] from the
 //! [`superbounce_charge`](crate::superbounce_charge) tracker, which also
 //! files [`State::last_landing`] (and [`State::off_spot`], the bounces
@@ -33,7 +33,7 @@
 //! behind `under` is [`crate::superbounce_capsule`], over the collision the
 //! scan reads.
 //!
-//! **The medals** (docs/game/superbounce.md, "Medals") are on it too:
+//! **The medals** (docs/live/superbounce/superbounce.md, "Medals") are on it too:
 //! every player's chain of bounces ([`crate::superbounce_chain`]), stepped
 //! each tick for every listed player, bots included, published as
 //! [`State::medals`]. What they see of each player's physics goes to the
@@ -41,7 +41,7 @@
 //! and each bounce they file as `on bounce`
 //! ([`crate::rules::feature::bounces`]).
 //!
-//! **The Pogo Stick's riders** (docs/game/pogo-stick.md) are stepped from
+//! **The Pogo Stick's riders** (docs/live/superbounce/pogo-stick.md) are stepped from
 //! here too, with the same players and awards ([`crate::pogo_ride`]).
 
 use std::collections::{HashMap, HashSet};
@@ -500,7 +500,7 @@ pub fn guide_reply(g: &crate::superbounce_guide::Guide) -> agent_proto::superbou
     }
 }
 
-/// The seam marks a player is given (docs/game/superbounce.md,
+/// The seam marks a player is given (docs/live/superbounce/superbounce.md,
 /// "Targets"): the target seams while primed only, as a seam is nothing
 /// to go for before then; the tag either way.
 pub fn primed_marks(marks: Marks, primed: bool) -> Marks {
@@ -515,7 +515,7 @@ pub fn primed_marks(marks: Marks, primed: bool) -> Marks {
 }
 
 /// The takeoff for the strip `spot` for a player whose feet are at
-/// `player` (docs/game/superbounce.md, "The takeoff"), with `floor(xy,
+/// `player` (docs/live/superbounce/superbounce.md, "The takeoff"), with `floor(xy,
 /// top)` the map's floor (`superbounce_capsule::Room::floor_at`): placed
 /// (`superbounce_guide::place`, flown at `superbounce_guide::CENTRE_LIFT`)
 /// from `run`, a ghost or verified run's lip
@@ -760,7 +760,7 @@ pub fn marked(all: &[Spot]) -> Vec<Spot> {
 /// The marked spots as the player standing at `at` is given them: a
 /// proven V's arm only from the far side of its bisector, so the arm
 /// marked is the one across from the player, the mirror of their approach
-/// (`superbounce::facing`; docs/game/superbounce.md, "Vs"). Nothing else
+/// (`superbounce::facing`; docs/live/superbounce/superbounce.md, "Vs"). Nothing else
 /// changes; with no V arm among them, `spots` itself.
 pub fn for_player(spots: &Arc<Vec<Spot>>, at: Option<Vec3>) -> Arc<Vec<Spot>> {
     if spots.iter().any(|s| s.arm.is_some()) {
@@ -1183,7 +1183,7 @@ fn keep_off_spot(mut o: OffSpot, all: &[Spot]) -> Vec<OffSpot> {
 static LOCAL: Mutex<Option<(u8, u8)>> = Mutex::new(None);
 
 /// Whether the awards are kept for sim mode's bounce practice
-/// (docs/runtime/sim.md, "Bounce practice"). Off but in sim mode.
+/// (docs/live/sim-bench/sim.md, "Bounce practice"). Off but in sim mode.
 static COLLECT: AtomicBool = AtomicBool::new(false);
 /// The awards kept since the sim last took them, oldest first.
 static COLLECTED: Mutex<Vec<chain::Award>> = Mutex::new(Vec::new());
@@ -1271,7 +1271,7 @@ fn decide(o: &hooks::Obs) {
         let guest = o.guest();
         let on = on_now(&*guest);
         // The HUD's pieces, as the variant's script options give them
-        // (docs/game/superbounce.md, "The HUD's options").
+        // (docs/live/superbounce/superbounce.md, "The HUD's options").
         crate::superbounce_options::set(if on {
             crate::superbounce_options::read(&*guest)
         } else {
@@ -1280,7 +1280,7 @@ fn decide(o: &hooks::Obs) {
         on
     };
     // The bots practise bounces instead of fighting while it is on
-    // (docs/game/bots.md, "Practising bounces").
+    // (docs/live/bots/bots.md, "Practising bounces").
     bots::set_practice(on);
     if ACTIVE.swap(on, Ordering::Relaxed) && !on {
         *lock(&STATE) = State::EMPTY;
@@ -1383,7 +1383,7 @@ fn on_tick(o: &hooks::Obs) {
         }
         _ => step.nav_target,
     };
-    // The seam targets and the tag (docs/game/superbounce.md, "Targets"):
+    // The seam targets and the tag (docs/live/superbounce/superbounce.md, "Targets"):
     // a tagged seam the mode marks is the chosen strip; the mode's own
     // navpoint is drawn on the ground only, and no target's goes on it.
     let tag = crate::superbounce_targets::step(&crate::superbounce_targets::Input {
@@ -1406,7 +1406,7 @@ fn on_tick(o: &hooks::Obs) {
     // and each has its line on the map (superbounce_seams).
     let shown = crate::superbounce_targets::current();
     // Primed, with no tag and no strip being fallen onto, the chosen
-    // strip is the seam the player faces (docs/game/superbounce.md, "The
+    // strip is the seam the player faces (docs/live/superbounce/superbounce.md, "The
     // faced seam"), so the navpoint, the takeoff, the guide and the
     // assist follow where the player is going.
     let faced = match live.position {
@@ -1444,7 +1444,7 @@ fn on_tick(o: &hooks::Obs) {
             .map(|n| n.at),
     );
     // The chosen strip's takeoff, from its run's lip or the map's
-    // (docs/game/superbounce.md, "The takeoff"), and the navpoint on it
+    // (docs/live/superbounce/superbounce.md, "The takeoff"), and the navpoint on it
     // while the player is too low for the strip.
     let strip = nav_target
         .filter(|n| n.kind == NavKind::Strip)
@@ -1485,7 +1485,7 @@ fn on_tick(o: &hooks::Obs) {
     };
     keep_awards(&awards);
     // In the flight after a bounce, the seams it can reach, the best
-    // first, on the target navpoints (docs/game/superbounce.md, "The
+    // first, on the target navpoints (docs/live/superbounce/superbounce.md, "The
     // second bounce").
     let second = match (live.position, live.velocity) {
         (Some(position), Some(velocity))
@@ -1515,7 +1515,7 @@ fn on_tick(o: &hooks::Obs) {
     };
     let marks = crate::superbounce_second::over(marks, &second);
     // The bounce rule's airborne phase and the approach guide, on the
-    // seam the player is going for (docs/game/superbounce.md, "The
+    // seam the player is going for (docs/live/superbounce/superbounce.md, "The
     // approach guide"), its jump cue settled against the last tick's.
     let (last_guide, last_apex) = {
         let previous = lock(&STATE);
@@ -1583,7 +1583,7 @@ fn on_tick(o: &hooks::Obs) {
         _ => None,
     };
     // The bots' and the verifier's bounces kept as ghost runs, and the
-    // ghost the player asks for (docs/game/superbounce.md, "Ghost runs").
+    // ghost the player asks for (docs/live/superbounce/superbounce.md, "Ghost runs").
     {
         let guest = o.guest();
         let m: &dyn GuestMemory = &*guest;
@@ -1596,7 +1596,7 @@ fn on_tick(o: &hooks::Obs) {
         // of runs, then each bounce on the tick it is filed.
         crate::rules::feature::bounces(m, &bodies, &physics, &awards);
         // The Pogo Stick's riders, on the chain's verdicts
-        // (docs/game/pogo-stick.md, "Phases and tricks").
+        // (docs/live/superbounce/pogo-stick.md, "Phases and tricks").
         // The local players' pistons are heard (pogo_sound.rs).
         let cues = crate::pogo_ride::on_tick(m, map.as_deref(), &players, &awards);
         crate::pogo_sound::play(&cues);
@@ -1608,7 +1608,7 @@ fn on_tick(o: &hooks::Obs) {
         let guest = o.guest();
         chain::record(&*t, &guest, &awards);
     }
-    // The Pogo Stick's chase camera (docs/game/pogo-stick.md, "The
+    // The Pogo Stick's chase camera (docs/live/superbounce/pogo-stick.md, "The
     // camera"): on while the local player holds a stick, its boom as
     // long as the level leaves room for.
     {
@@ -1666,7 +1666,7 @@ pub struct SuperbounceMode;
 impl hooks::Feature for SuperbounceMode {
     fn manifest(&self) -> hooks::Manifest {
         hooks::Manifest::new(FEATURE, "Superbounce game type: HUD and spot lines")
-            .doc("docs/game/superbounce.md")
+            .doc("docs/live/superbounce/superbounce.md")
             // A tick observer and start and end observers only: a recorded
             // film's hook digest does not include it.
             .presentation_only()
@@ -1739,7 +1739,7 @@ mod gpu {
             let spots = current_spots();
             let callouts = crate::superbounce_world::frame(guest, &s, &spots);
             // The lock-on eases by the wall clock between this tick's
-            // capture and the next (docs/game/superbounce.md, "Lock-on").
+            // capture and the next (docs/live/superbounce/superbounce.md, "Lock-on").
             // Fullscreen the approach guide's box is on the seam in its
             // place.
             let full = matches!(crate::hud_kit::mode(guest), Ok(hud_kit_core::Mode::Full));

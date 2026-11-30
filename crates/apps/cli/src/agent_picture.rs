@@ -1,5 +1,5 @@
 //! `h2 agent picture`: a running game's picture, live, through
-//! `render.picture` (docs/runtime/agent-api.md, "Picture feed").
+//! `render.picture` (docs/extensions/agent/agent-api.md, "Picture feed").
 //!
 //! A local game's frames come through the shared-memory ring, a remote
 //! one's (`--stream`, or any `tcp://` socket) as JPEGs on the connection.

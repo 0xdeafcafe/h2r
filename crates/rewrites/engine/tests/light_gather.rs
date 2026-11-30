@@ -1,5 +1,5 @@
 //! The light frame body (`engine::render::light_gather::frame`, slice L2
-//! of docs/graphics/native-light-gather.md) over `entry::testing::run`:
+//! of docs/rewrites/native-render/lighting/native-light-gather.md) over `entry::testing::run`:
 //! synthetic guest state, every guest call answered by a stub.
 
 use std::sync::{Arc, Mutex};

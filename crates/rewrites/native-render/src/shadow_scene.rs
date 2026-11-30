@@ -1,5 +1,5 @@
 //! A shadow layer planned from its frame-scene group
-//! (docs/graphics/native-shadow-layers.md, "The plan and the state").
+//! (docs/rewrites/native-render/lighting/native-shadow-layers.md, "The plan and the state").
 //! Geometry planning is the light layers': sorted entries and duplicates
 //! stay in order, and adjacent ranges of one stream join. The shadow
 //! target, projection and raster state must be in the group; a group

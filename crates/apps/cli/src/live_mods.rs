@@ -1,5 +1,5 @@
-//! Installed mods for the stats site's art (docs/live/live-art.md, "Mods";
-//! docs/game/maps.md, "Pictures and the 3D viewer"): every map package
+//! Installed mods for the stats site's art (docs/live/live-server/art/live-art.md, "Mods";
+//! docs/formats/content/maps.md, "Pictures and the 3D viewer"): every map package
 //! under `<data>/maps/` resolved to the bytes the game would load, so the
 //! 3D viewer draws the mod's own level, objects, scripted spawns and
 //! pictures, not the retail map's.

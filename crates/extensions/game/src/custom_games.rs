@@ -27,11 +27,11 @@
 //! at `[esp+8]`, `[[esp+4]+4]` the player index). We grow the count and
 //! show the rows in this order ([`Menu::layout`]): rows 0 and 1 as retail,
 //! row 2 Clankermatch (OptiMatch's press with `crate::clankermatch::active`
-//! set, docs/game/bots.md §8.3), then Co-op Campaign when enabled, Custom
+//! set, docs/live/bots/bots.md §8.3), then Co-op Campaign when enabled, Custom
 //! Games, Forge, the browser and Mods. Custom Games and Forge each run retail's Custom Game press (a Live squad session and
 //! the custom lobby) and ask for their mode ([`Row::mode`]), which the
 //! lobby switches to once it is up (`crate::lobby_tabs::request`,
-//! docs/game/party-lobby.md). The browser's row opens the Live browser with
+//! docs/extensions/game/party-lobby.md). The browser's row opens the Live browser with
 //! `0x149f1e(1 << player, 0x2531c9)`, the request the System Link path
 //! builds at `0x252951`; Mods (retail's Content Download, renamed) opens
 //! the Mods screen or the game's one-button dialog with our text
@@ -98,8 +98,8 @@ pub const RETAIL_OPTIMATCH_TEXT: &str = "Optimatch";
 pub const LIST_NAME: u32 = 0x0045_8c80;
 pub const VANILLA_ROWS: u32 = 4;
 /// The rows of the whole menu ([`Menu::ALL`], every row on), in order:
-/// Quickmatch and OptiMatch as retail, Clankermatch (docs/game/bots.md
-/// §8.3), Co-op Campaign (docs/live/live-coop.md), Custom Games, Forge, our Custom Game Browser, and Mods (retail's Content
+/// Quickmatch and OptiMatch as retail, Clankermatch (docs/live/bots/bots.md
+/// §8.3), Co-op Campaign (docs/live/coop/live-coop.md), Custom Games, Forge, our Custom Game Browser, and Mods (retail's Content
 /// Download, its row 3). A row that is off (the co-op row with
 /// `H2_NO_COOP_ROW=1`, Forge with its feature off) is left
 /// out and the rows under it close up ([`Menu::layout`]).
@@ -165,7 +165,7 @@ pub const TEXT: &str = "Custom Game Browser";
 /// The help text on our row's pane.
 pub const HELP_ID: u32 = ID_BASE + 0x33;
 pub const HELP: &str = "Find custom games hosted on your Live server and join one.";
-/// The co-op row's label and help (docs/live/live-coop.md, "Co-op over
+/// The co-op row's label and help (docs/live/coop/live-coop.md, "Co-op over
 /// Live"). "Co-op Campaign" renders narrower than "Custom Game Browser".
 pub const COOP_TEXT_ID: u32 = ID_BASE + 0x36;
 pub const COOP_TEXT: &str = "Co-op Campaign";
@@ -176,7 +176,7 @@ pub const COOP_HELP: &str =
 /// (`crate::mods_screen`), in place of retail's on its pane.
 pub const MODS_HELP_ID: u32 = ID_BASE + 0x38;
 pub const MODS_HELP: &str = "Download maps other players made and shared on your Live server.";
-/// The Clankermatch row's label and help (docs/game/bots.md §8.1). It
+/// The Clankermatch row's label and help (docs/live/bots/bots.md §8.1). It
 /// renders narrower than "Custom Game Browser".
 pub const CLANKERMATCH_TEXT_ID: u32 = ID_BASE + 0x39;
 pub const CLANKERMATCH_TEXT: &str = "Clankermatch";
@@ -253,7 +253,7 @@ pub const ERROR_LOOKUP: u32 = 0x0023_661f;
 pub const MAPPACK_ERROR: u32 = 0x6832_0001;
 const ENTRY_TITLE: u32 = 0xc;
 const ENTRY_MESSAGE: u32 = 0x10;
-/// Our dialog text (docs/game/map-pack.md section 4). The message box holds about
+/// Our dialog text (docs/formats/content/map-pack.md section 4). The message box holds about
 /// five lines of 240 units; each line renders under 220 in conduit-12.
 pub const MAPPACK_TITLE_ID: u32 = ID_BASE + 0x34;
 pub const MAPPACK_TITLE: &str = "Multiplayer Map Pack";
@@ -677,7 +677,7 @@ impl hooks::Feature for LiveMenuCursor {
             CURSOR_FEATURE,
             "The Xbox Live menu's cursor back on the row the player chose",
         )
-        .doc("docs/game/bots.md")
+        .doc("docs/live/bots/bots.md")
     }
     fn build(&self, b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {
         b.calls_guest_slice(GUEST_CALLS);
@@ -750,7 +750,7 @@ pub fn answer_error<M: Gm>(m: &mut M, entry: u32, error: u32) -> bool {
 
 // ---- the screen's tag: our panes; the rows' pitch ----
 //
-// The tag (`wgit`, docs/formats/ui.md) has four panes, one per row, each with the
+// The tag (`wgit`, docs/formats/tags/ui.md) has four panes, one per row, each with the
 // hint texts under the list, the "Y" callout, the row's help text and
 // picture; pane 0 also holds the list (anchor, up to eight visible items,
 // the default list skin). [`Menu::extend_tag`] adds a pane per row of ours (a
@@ -788,7 +788,7 @@ pub const ITEM_BOTTOM: i16 = -15;
 /// describes); the other blocks (callout, decoration) are copied as they are.
 const PICTURE_BLOCK: usize = 0;
 /// A bitmap block's image index (`i16`, used when under the bitmap's image
-/// count) and its bitmap reference's datum (docs/formats/ui.md "Bitmap block").
+/// count) and its bitmap reference's datum (docs/formats/tags/ui.md "Bitmap block").
 const BITMAP_IMAGE: usize = 0xa;
 const BITMAP_DATUM: u32 = 0x1c;
 /// The `bitm` tag's image count.

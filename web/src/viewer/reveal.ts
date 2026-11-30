@@ -1,4 +1,4 @@
-// The opening sweep's timeline and shader hooks (docs/live/viewer-overlay.md).
+// The opening sweep's timeline and shader hooks (docs/live/web/viewer-overlay.md).
 // The scene advances the shared uniforms without changing material programs.
 
 import { SEE_VERTEX_BODY, SEE_VERTEX_HEAD } from "./cutaway";

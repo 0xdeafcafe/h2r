@@ -1,5 +1,5 @@
 //! `import.bitmap`: a PNG as a `bitmap` item of a local package, a new
-//! `bitm` the package's build adds (docs/editor/live-editors.md, LE3). The
+//! `bitm` the package's build adds (docs/apps/studio/live-editors.md, LE3). The
 //! PNG is copied into the package unchanged; the `bitmap` builder
 //! (`workspace::bitmap`) decodes it and writes one linear `ARGB8888` image,
 //! so what is checked here is what the build will write. The check and the

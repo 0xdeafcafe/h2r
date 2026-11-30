@@ -1,4 +1,4 @@
-//! `world.raw` (docs/runtime/agent-api.md, "world.raw"): an object's body,
+//! `world.raw` (docs/extensions/agent/agent-api.md, "world.raw"): an object's body,
 //! physics component, Havok entity, motion and shape as raw guest bytes,
 //! as `live_telemetry::raw` reads them. `world.poke` writes within one of
 //! those parts at a tick boundary. `h2 agent raw-diff` compares two reads.

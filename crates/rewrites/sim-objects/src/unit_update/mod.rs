@@ -1,4 +1,4 @@
-//! The unit update as typed systems (docs/engine/sim-world-design.md, slice
+//! The unit update as typed systems (docs/rewrites/sim-world/sim-world-design.md, slice
 //! K1): `c6b30` (the unit descriptor's slot `+40`) and the bodies it calls
 //! that are typed here, each over the object table through
 //! [`ObjectCore`](crate::ObjectCore) and [`UnitPart`](crate::UnitPart)
@@ -29,7 +29,7 @@
 //! actors' team, the vehicle definition's seat flags, the tick, the skull
 //! gate) are reads, and every guest function a system calls is an `async`
 //! method of the host, the one place a system waits. The engine's host is a
-//! `World` row's `Callouts` (docs/engine/sim-world.md, "World rows and
+//! `World` row's `Callouts` (docs/rewrites/sim-world/sim-world.md, "World rows and
 //! callouts"): a callout scatters the table's dirty slots, calls the guest,
 //! and imports what it wrote, so a system re-reads a record after each
 //! callout and never holds one across it.

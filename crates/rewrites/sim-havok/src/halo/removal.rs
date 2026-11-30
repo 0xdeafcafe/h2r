@@ -1,4 +1,4 @@
-//! A contact point's removal (docs/engine/havok-convex.md, "Halo's contact
+//! A contact point's removal (docs/rewrites/sim-havok/havok-convex.md, "Halo's contact
 //! callback"): the contact manager's `vt[+8]` and what it calls, down to
 //! Halo's removal listener, which takes the contact out of the component's
 //! contact array.

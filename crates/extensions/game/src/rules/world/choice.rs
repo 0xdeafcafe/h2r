@@ -1,4 +1,4 @@
-//! The loadout choice (docs/game/rules-engine.md, "Phases: attack and
+//! The loadout choice (docs/formats/rules/rules-engine.md, "Phases: attack and
 //! defend"): a script's `offer(p, picker, count)` opens the first `count`
 //! rows of a picker to a player, `choice(p)` reads the row they last
 //! picked, and a pick before a spawn is the loadout that spawn gives.

@@ -1,5 +1,5 @@
 //! The rasterizer's start-up and shutdown in Rust, with no device
-//! (docs/graphics/d3d-entries.md, "Start-up and shutdown").
+//! (docs/rewrites/render-bridge/guest-entries.md, "Start-up and shutdown").
 //!
 //! Every guest function on the path from `game_main` (`0x12190`) to a D3D
 //! entry at start-up or shutdown is an implementation here
@@ -655,7 +655,7 @@ pub struct Rasterizer;
 
 impl Feature for Rasterizer {
     fn manifest(&self) -> Manifest {
-        Manifest::new(ID, "The rasterizer's start-up and shutdown, with no device").always_on().doc("docs/graphics/d3d-entries.md")
+        Manifest::new(ID, "The rasterizer's start-up and shutdown, with no device").always_on().doc("docs/rewrites/render-bridge/guest-entries.md")
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {

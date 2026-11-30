@@ -20,4 +20,4 @@ HTTP, and on wasm32 by `coop` (the relay's WebSocket) and `live-telemetry`.
 
 ## Docs
 
-- [docs/runtime/wasm32-port.md](../../../docs/runtime/wasm32-port.md), "Host services"
+- [docs/runtime/web-runtime/wasm32-port.md](../../../docs/runtime/web-runtime/wasm32-port.md), "Host services"

@@ -5,7 +5,7 @@
 //! Every method returns `Result<u32, Stop>`: `Ok` carries the guest's `EAX`
 //! (an HRESULT, or a count for `Release`), `Err` is a stop that must reach
 //! the harness. Unimplemented behaviour is always a [`Stop::Unimplemented`],
-//! never a quiet `S_OK`. Settings the mixer cannot honour (see `docs/audio/dsound.md`,
+//! never a quiet `S_OK`. Settings the mixer cannot honour (see `docs/platform/dsound/dsound.md`,
 //! "Voice effects") are stored and counted in [`DirectSound::ignored`] so a
 //! run can report exactly what was dropped. Filters, LFOs, envelopes,
 //! headroom, I3DL2 source and listener settings, Doppler and output buffers
@@ -48,7 +48,7 @@ pub type R = Result<u32, Stop>;
 
 /// What renders the mixer, and so drives audio time. Exactly one may hold
 /// the mixer: two would each render it and time would run twice. See
-/// `docs/audio/dsound.md` "Audio clock".
+/// `docs/platform/dsound/dsound.md` "Audio clock".
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Consumer {
     /// `set_frames_per_do_work`: the game's own `DirectSoundDoWork` calls.
@@ -138,7 +138,7 @@ const EFFECT_STATE_DSP_BASE: u32 = 0x1400;
 /// writes the port's voice mix into an output ring that the headphone feed
 /// (`0x334d1f`, through `0x332c9c`) reads: the ring's base at map +0x18,
 /// its size in bytes at map +0x1c, and the write offset at state +0x34
-/// (docs/live/live-voice.md, 3.3 item 7). The feed divides by the size,
+/// (docs/platform/voice/live-voice.md, 3.3 item 7). The feed divides by the size,
 /// so a zero size would be a divide fault the moment a headphone exists.
 /// [`VoiceRings`] writes them from the port's voice streams.
 const XHV_VOICE_EFFECT_FIRST: u32 = 0xb;
@@ -893,7 +893,7 @@ impl DirectSound {
 
     /// `GetEffectData`: bytes the game stored, and zeros elsewhere. The
     /// zeros stand in for the DSP image's initial parameter RAM, which is
-    /// not reproduced (see `docs/audio/dsound.md`, "Dry effects image").
+    /// not reproduced (see `docs/platform/dsound/dsound.md`, "Dry effects image").
     pub fn get_effect_data(
         &mut self,
         h: &mut dyn Host,
@@ -1545,7 +1545,7 @@ impl DirectSound {
 
     /// `SetBufferData(pvBufferData, dwBufferBytes)`: the buffer now plays the
     /// guest memory at `pv` (not copied permanently: it is re-read at `Play`
-    /// and `Unlock`, see `docs/audio/dsound.md`).
+    /// and `Unlock`, see `docs/platform/dsound/dsound.md`).
     pub fn set_buffer_data(&mut self, h: &mut dyn Host, ptr: u32, pv: u32, bytes: u32) -> R {
         let mixer = Arc::clone(&self.mixer);
         let b = self.buf(ptr)?;
@@ -1938,7 +1938,7 @@ impl DirectSound {
 
     /// `SetRolloffFactor(flRolloffFactor, dwApply)` on a buffer: multiplies
     /// the listener's rolloff for this voice. Halo 2 passes 0 (it attenuates
-    /// by distance itself through mix-bin volumes, `docs/audio/dsound.md`).
+    /// by distance itself through mix-bin volumes, `docs/platform/dsound/dsound.md`).
     pub fn buffer_set_rolloff(&mut self, ptr: u32, v: u32) -> R {
         self.buf(ptr)?.rolloff = f(v);
         self.refresh_3d(ptr)

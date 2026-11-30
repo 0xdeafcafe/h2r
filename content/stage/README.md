@@ -1,7 +1,7 @@
 # The content stage
 
 The sources of the content stage, Studio's test map
-([docs/editor/content-stage.md](../../docs/editor/content-stage.md)).
+([docs/apps/studio/content-stage.md](../../docs/apps/studio/content-stage.md)).
 `crates/tools/content-kit/src/stage` builds the map from them on the user's machine.
 
 - `layout.yaml`: the layout. It sets the bays, the floor, the spawn, the

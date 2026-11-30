@@ -133,7 +133,7 @@ struct Recording {
     starts: game_start::Starts,
 }
 
-/// Where a recording's films go (docs/game/film-format.md, "Recording
+/// Where a recording's films go (docs/live/film/film-format.md, "Recording
 /// every game").
 enum Dest {
     /// A default recording: each game is a film of its own in this library
@@ -309,7 +309,7 @@ impl Session {
     }
 
     /// Keep this recording's machine tape: a client's game seals with it
-    /// ([`machine`], docs/game/film-format.md "The machine tape"). Boot
+    /// ([`machine`], docs/live/film/film-format.md "The machine tape"). Boot
     /// attaches it before the guest runs, so the tape starts at boot.
     pub fn attach_machine(&self, machine: machine::Machine) {
         let mut s = self.lock();
@@ -663,7 +663,7 @@ impl Session {
     }
 
     /// Seal a default recording's game in play when its owner goes away
-    /// without a teardown (docs/game/film-format.md, "Recording every
+    /// without a teardown (docs/live/film/film-format.md, "Recording every
     /// game"). The boot loop holds one across its whole slice loop: an
     /// error exit or a panic that skips the final [`Session::finish`] still
     /// seals the game in play, where a hard kill leaves it unsealed. The
@@ -942,7 +942,7 @@ impl Session {
         }
         // A default recording seals each game's film at the game's end and
         // records the next game into a film of its own. At the session's
-        // end it seals the game in play, if any (docs/game/film-format.md,
+        // end it seals the game in play, if any (docs/live/film/film-format.md,
         // "Recording every game").
         if s.header.player_features {
             s.seal_game();
@@ -1035,7 +1035,7 @@ impl State {
 
     /// Seal the film of the game a default recording just played, at the
     /// tick it reached, and make ready for the next game, whose film opens
-    /// at its activation (docs/game/film-format.md, "Recording every
+    /// at its activation (docs/live/film/film-format.md, "Recording every
     /// game"). A client's game keeps its film with the machine tape, with
     /// or without updates of its own ([`machine`]). Any other game that
     /// never completed its first update (one gone before it, or a guest
@@ -1219,7 +1219,7 @@ pub const OBSERVER_FEATURE: &str = "theater-film";
 pub struct Observer(pub Arc<Session>, pub Option<agent::Agent>);
 impl hooks::Feature for Observer {
     fn manifest(&self) -> hooks::Manifest {
-        hooks::Manifest::new(OBSERVER_FEATURE, "Exact host film").doc("docs/game/theater.md")
+        hooks::Manifest::new(OBSERVER_FEATURE, "Exact host film").doc("docs/live/theater-state/theater.md")
     }
     fn build(&self, b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {
         // Hook installation changes guest dispatch boundaries. A v1 tape

@@ -1,5 +1,5 @@
 //! The shape stage `0x249170` of `PARTICLE_BIRTH` and the property sampler
-//! `0x246cd0` it reads every number through (docs/engine/sim-effects.md,
+//! `0x246cd0` it reads every number through (docs/rewrites/sim-effects/sim-effects.md,
 //! "Birth: the shape stage"), over a [`Retail`] address space.
 //!
 //! `0x249170(eax = values, edi = particle, params, place)`, `ret 8`:

@@ -366,7 +366,7 @@ impl Session {
 impl hooks::Feature for RenderHooks {
     fn manifest(&self) -> hooks::Manifest {
         hooks::Manifest::new(FEATURE, "Theater presentation")
-            .doc("docs/game/theater.md")
+            .doc("docs/live/theater-state/theater.md")
             .presentation_only()
     }
 

@@ -1,4 +1,4 @@
-# A Firefight sim match (docs/runtime/sim.md, "Firefight"): `h2 sim run`
+# A Firefight sim match (docs/live/sim-bench/sim.md, "Firefight"): `h2 sim run`
 # this file. Two Clankers hold Beaver Creek as one team against Holdout's
 # waves. The map is the kit package `h2 firefight kit beavercreek` builds.
 map = "firefight-beavercreek"

@@ -285,7 +285,7 @@ pub mod seal {
     }
 }
 
-/// Invite codes typed by people (docs/live/live-admin.md §5): generated
+/// Invite codes typed by people (docs/live/live-server/admin/live-admin.md §5): generated
 /// ones in the old Xbox Live shape, 25 characters in five groups of five
 /// from an alphabet without vowels or look-alikes; custom ones anything
 /// printable an admin picks. Both match ignoring case, spaces and dashes.

@@ -20,5 +20,5 @@ The Xbox (UWP, Dev Mode) app: a CoreApplication view that runs the game into a c
 
 ## Docs
 
-- [xbox.md](../../../docs/runtime/xbox.md)
-- [windows.md](../../../docs/runtime/windows.md)
+- [xbox.md](../../../docs/apps/uwp-host/xbox.md)
+- [windows.md](../../../docs/apps/app/windows.md)

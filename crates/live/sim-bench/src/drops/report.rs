@@ -1,4 +1,4 @@
-//! The drops report (`drops.json`, `drops.md`; docs/runtime/sim.md, "Seam
+//! The drops report (`drops.json`, `drops.md`; docs/live/sim-bench/sim.md, "Seam
 //! drops"): every run's records pooled, each target's bounce rate by
 //! height, across offset and carry, and the three numbers the drops measure for
 //! `superbounce`: the catch's half-width, the touchdown speed that

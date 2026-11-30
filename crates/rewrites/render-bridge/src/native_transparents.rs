@@ -19,7 +19,7 @@ pub struct NativeTransparents;
 impl Feature for NativeTransparents {
     fn manifest(&self) -> Manifest {
         Manifest::new(ID, "Ordered native draws for sorted transparents").always_on()
-            .doc("docs/graphics/native-transparents.md")
+            .doc("docs/rewrites/native-render/world/native-transparents.md")
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {

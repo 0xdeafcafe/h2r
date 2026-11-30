@@ -1,5 +1,5 @@
 //! The coverage ledger in `h2 graph`: the `ran` column of `islands` and
-//! `grade`, and `h2 graph unused` (docs/tools/graph.md, "Coverage"). The
+//! `grade`, and `h2 graph unused` (docs/apps/cli/graph.md, "Coverage"). The
 //! ledger is written by `H2_COVERAGE` runs (`game::coverage_ledger`).
 
 use std::fmt::Write as _;

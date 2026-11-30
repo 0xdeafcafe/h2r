@@ -1,5 +1,5 @@
-//! The crate update `11bce0` (slice 11 of docs/engine/sim-rewrite-objects.md;
-//! contract in docs/engine/object-update.md, "Slice 11 bodies"): the `bloc`
+//! The crate update `11bce0` (slice 11 of docs/rewrites/sim-objects/sim-rewrite-objects.md;
+//! contract in docs/rewrites/sim-objects/object-update.md, "Slice 11 bodies"): the `bloc`
 //! descriptor's slot `+40`.
 //!
 //! **`11bce0 (object: stack 0) -> al`; `ret 4`.** No frame beyond `push

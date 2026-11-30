@@ -1,5 +1,5 @@
 //! The MOPP code block: a 0x30-byte header followed by the bytecode, as a
-//! structure BSP's `sbsp+0x1e0` byte block holds it (docs/formats/mopp.md).
+//! structure BSP's `sbsp+0x1e0` byte block holds it (docs/formats/mopp/mopp.md).
 
 use std::fmt;
 

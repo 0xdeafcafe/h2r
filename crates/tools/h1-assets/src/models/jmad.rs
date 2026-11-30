@@ -9,7 +9,7 @@
 //! Record names come from [`crate::models::names`]. The player graph binds the engine
 //! keys by source slot.
 //!
-//! Layouts are those `crates/formats/tags` decodes (`docs/formats/animation.md`).
+//! Layouts are those `crates/formats/tags` decodes (`docs/formats/tags/animation.md`).
 
 mod biped;
 mod player;

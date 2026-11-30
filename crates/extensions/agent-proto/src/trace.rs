@@ -1,5 +1,5 @@
 //! `trace.*` and `flight.*`: per-tick rows of chosen objects, sampled
-//! inside the game at every tick boundary (docs/runtime/agent-api.md,
+//! inside the game at every tick boundary (docs/extensions/agent/agent-api.md,
 //! "Tick traces and the flight recorder").
 //!
 //! A trace streams one JSON line per tick ([`TickRow`]) to a file until

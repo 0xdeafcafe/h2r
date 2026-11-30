@@ -1,4 +1,4 @@
-//! The seats' differential harness (docs/engine/sim-rewrite.md, phase 7):
+//! The seats' differential harness (docs/rewrites/sim-rewrite.md, phase 7):
 //! every seat body runs once against the lifted original from the same
 //! synthetic state — the same registers, the same float environment and
 //! the same guest memory — and the two must agree at every call and
@@ -867,7 +867,7 @@ differential!(aim_shot_blend, "sim.seats.shot_aim", 5, aim_shot_blend_fixture);
 differential!(aim_search_scan, "sim.seats.aim_target_search", 3, aim_search_scan_fixture);
 
 // The action builder `0x186ab0` and the interaction search `0x151110`
-// (docs/perf/sim-phantom-build.md, "The builder body in Rust"): a player
+// (docs/live/sim-bench/sim-phantom-build.md, "The builder body in Rust"): a player
 // record, its control block, the unit with its weapon and grenade slots
 // and its facing, the zoom and pause globals, the frame's action as the
 // control update leaves it, and for the search the listed objects with a
@@ -2339,7 +2339,7 @@ fn player_pickup_scan_matches_lifted() {
 }
 
 // The phantom build's input stage (`sim_seats::input`,
-// docs/perf/sim-phantom-build.md): each piece against its lifted entry
+// docs/live/sim-bench/sim-phantom-build.md): each piece against its lifted entry
 // run to the return, from the same RAM and float environment. The pad
 // read's `XInputGetState` is answered as the phantom executor answers it:
 // the case's report, and success. Every byte of RAM outside the stack

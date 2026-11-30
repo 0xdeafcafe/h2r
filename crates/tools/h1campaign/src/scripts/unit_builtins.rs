@@ -1,5 +1,5 @@
 //! Retail equivalents for Halo 1's unit, object and miscellaneous builtins.
-//! Slot evidence is in docs/halo1/script-builtins.md.
+//! Slot evidence is in docs/extensions/h1-runtime/script-builtins.md.
 
 use crate::scripts::identified::{Identified, id};
 

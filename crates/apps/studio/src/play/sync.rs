@@ -2,7 +2,7 @@
 //! writes.
 //!
 //! The game holds the loaded map's scenario (`scnr`) in guest memory, and
-//! `edit.batch` writes a field there (docs/graphics/hot-iteration.md). The
+//! `edit.batch` writes a field there (docs/platform/hot-render/hot-iteration.md). The
 //! scenario has no tag definition, so a placement's field is reached with
 //! raw paths from `scenario_edit::layout`: `+<block>/<stride>[<i>].+<field>:
 //! bytes[n]`, the field's exact bytes as hex.
@@ -14,7 +14,7 @@
 //!
 //! A block whose layout revision differs goes to the game as one
 //! `world.placement.edit` instead ([`Baseline::transaction`],
-//! docs/editor/realtime-edits.md, "Placements"): the game's records, which
+//! docs/apps/studio/realtime-edits.md, "Placements"): the game's records, which
 //! document placement sits in each slot, and the bytes a removal left past
 //! the count are all here, so the transaction brings the game's block to the
 //! document's, and [`Baseline::placed`] advances the loaded revision on its
@@ -448,7 +448,7 @@ pub struct Record {
     pub was: Option<Vec<u8>>,
 }
 
-/// One `world.placement.edit` (docs/runtime/agent-api.md, "Placement edits"):
+/// One `world.placement.edit` (docs/extensions/agent/agent-api.md, "Placement edits"):
 /// indices in `delete` and the `from` of `relink` are the game's numbering,
 /// the rest the document's.
 #[derive(Clone, Debug, PartialEq)]

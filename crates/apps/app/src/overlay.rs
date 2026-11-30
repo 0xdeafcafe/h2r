@@ -27,7 +27,7 @@ pub enum NoticeKind {
     /// Something failed; the game keeps running as it is.
     Error,
     /// The game itself stopped (the guest thread ended): what happened,
-    /// and F5 starts it again (docs/runtime/app.md "When the game stops").
+    /// and F5 starts it again (docs/apps/app/app.md "When the game stops").
     Crashed,
 }
 

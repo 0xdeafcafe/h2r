@@ -1,6 +1,6 @@
 //! The guest side of `sim_anim::palette`: the first-person bone palette
 //! step of `16760c` as one gather, one kernel call and one scatter
-//! (docs/engine/palette.md; phase 1c of docs/engine/sim-rewrite.md).
+//! (docs/rewrites/engine/palette.md; phase 1c of docs/rewrites/sim-rewrite.md).
 //!
 //! The register-level port (`sim_physics::first_person`) stays the
 //! vehicle; at its palette step — the node count in `ax` of `eax`, the

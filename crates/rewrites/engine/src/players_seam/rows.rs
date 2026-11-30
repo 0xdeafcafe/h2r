@@ -1,4 +1,4 @@
-//! The players' rows as the driver's `World` rows (docs/engine/sim-world.md,
+//! The players' rows as the driver's `World` rows (docs/rewrites/sim-world/sim-world.md,
 //! "World rows and callouts"): rows 1, 2 and 18. The steps are `sim_players`,
 //! pure over the stores; these bodies run them over the `Access` the driver
 //! builds. Rows 1 and 18 take their stores out of the world for the system's

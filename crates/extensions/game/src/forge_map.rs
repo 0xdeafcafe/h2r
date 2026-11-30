@@ -57,7 +57,7 @@ pub(crate) fn admitted(m: &dyn GuestMemory) -> bool {
 
 /// A synchronous network game (co-op host or guest) on a multiplayer map,
 /// in which a shared Forge session may run
-/// (docs/game/forge-design.md, F5).
+/// (docs/extensions/forge/forge-design.md, F5).
 pub(crate) fn admitted_shared(m: &dyn GuestMemory) -> bool {
     GameGlobals::current(m).ok().flatten().is_some_and(|g| {
         g.map_active(m) == Ok(1)
@@ -423,7 +423,7 @@ fn kit_room<R: Read + Seek>(
     Ok(room)
 }
 
-/// The object definition header (`obje`, docs/formats/objects.md): its
+/// The object definition header (`obje`, docs/formats/tags/objects.md): its
 /// type, bounding sphere and model reference.
 const OBJECT_TYPE: usize = 0x0;
 const BOUNDING_RADIUS: usize = 0x4;
@@ -479,7 +479,7 @@ fn placeable(block: BlockKind, group: FourCC, def: &[u8]) -> Result<(Extent, Tag
 
 /// The scenario's teleporter flags for the Links tool: netgame flags of
 /// type 7 (sender) or 8 (receiver) at a finite position, with their
-/// identifier as the channel (docs/game/bots.md 3.2).
+/// identifier as the channel (docs/live/bots/bots.md 3.2).
 fn teleporters(view: &TagView<'_>, root: &[u8]) -> anyhow::Result<Vec<Teleporter>> {
     let def = scenario_layout::block(forge::BlockKind::NetgameFlags);
     let at = |name: &str| {
@@ -575,7 +575,7 @@ fn geometry<R: Read + Seek>(
 }
 
 /// The loaded scenario's rows, typed fields and prints. The session reads
-/// them once when it opens (docs/game/forge-map-variants.md, "Applying an
+/// them once when it opens (docs/extensions/forge/forge-map-variants.md, "Applying an
 /// edit in a session"), and the Things list is built from them.
 #[allow(dead_code)]
 pub(crate) mod rows;

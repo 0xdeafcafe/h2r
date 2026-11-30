@@ -2,7 +2,7 @@
 //! shader quad installs (`0x0022a659`: `[0x005021d4]`, with its context at
 //! `0x005021d0`) for the shader's animated properties (`0x0001b230` asks
 //! it for each property's `input` and `input_a`), read in Rust
-//! (docs/graphics/native-hud-overlay.md, "The material in Rust").
+//! (docs/rewrites/native-render/ui/native-hud-overlay.md, "The material in Rust").
 //!
 //! (Code, `h2 disasm 0x22ace7 100`.) The callback switches on the function
 //! name (a string ID) and returns the value at a fixed address, a value of

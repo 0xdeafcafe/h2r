@@ -1,4 +1,4 @@
-//! The object views over the table itself (docs/engine/sim-world-design.md,
+//! The object views over the table itself (docs/rewrites/sim-world/sim-world-design.md,
 //! slice O2): the same answers as [`crate::objects`] and [`crate::object`],
 //! read from [`sim_objects::ObjectRecord`]s through
 //! [`sim_objects::ObjectCore`] accessors instead of through guest memory.

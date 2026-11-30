@@ -1,6 +1,6 @@
 //! Why the scene-list arms and the object setup stop where the guest body
 //! would run: the check and its values, as a refused call's counter cause
-//! and as the one_frame panic names it (docs/graphics/native-objects.md,
+//! and as the one_frame panic names it (docs/rewrites/native-render/objects/native-objects.md,
 //! "Object setup").
 
 /// A check the arm does not reproduce: a float state, a view or list the

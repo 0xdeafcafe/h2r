@@ -1,4 +1,4 @@
-//! The game's set (docs/editor/studio-redesign.md, "How the game consumes
+//! The game's set (docs/apps/studio/studio-redesign.md, "How the game consumes
 //! packages"): the baked packages, then the user's under `<data>/packages/`,
 //! ordered and switched by `<data>/packages/set.toml`, with the packages
 //! whose game feature is off left out whole.

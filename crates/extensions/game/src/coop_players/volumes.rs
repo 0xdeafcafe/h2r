@@ -1,4 +1,4 @@
-//! Trigger volumes and players 3 to 16 (docs/live/live-coop-join.md 13.2).
+//! Trigger volumes and players 3 to 16 (docs/live/coop/live-coop-join.md 13.2).
 //!
 //! The scripts gate progress on `(volume_test_objects v (players))`, which
 //! counts every player. Two rules keep the squad together around those
@@ -24,7 +24,7 @@ use super::{FIRST_EXTRA, LEASH, NONE, Player, distance, object, script_players, 
 
 /// Scenario blocks (count, address): trigger volumes (`0x44` each), kill
 /// triggers (a `u16` volume each) and BSP switch volumes (`0xe` each, the
-/// volume an `i16` at `+0`). Read in docs/editor/scenario-editor.md and
+/// volume an `i16` at `+0`). Read in docs/tools/scenario-edit/scenario-editor.md and
 /// `debug_views/debug_static.rs`.
 pub const TRIGGER_VOLUMES: u32 = 0x108;
 pub const VOLUME_STRIDE: u32 = 0x44;

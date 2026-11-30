@@ -1,6 +1,6 @@
 //! Integer flag idioms the slice 11 bodies reproduce at their transfers:
 //! shifts, 16-bit compares and tests, and byte read-modify-writes
-//! (docs/engine/sim-rewrite-objects.md section 5, rule 3). The 32-bit
+//! (docs/rewrites/sim-objects/sim-rewrite-objects.md section 5, rule 3). The 32-bit
 //! `add`, `sub`, `cmp`, `and`, `or`, `xor` and `test` forms are
 //! `sim_physics::{arithmetic, logic}`.
 

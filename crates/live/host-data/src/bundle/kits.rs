@@ -1,5 +1,5 @@
 //! The Firefight kit of every bundled multiplayer map that takes one
-//! (docs/game/firefight.md, "The kit"), built here from the disc's own map
+//! (docs/formats/firefight/firefight.md, "The kit"), built here from the disc's own map
 //! by the offline builder `h2 firefight kit` uses, so the host's package is
 //! the one its players build from their discs. Each is carried as
 //! `firefight/firefight-<map>/` (the package's manifest and patch), with

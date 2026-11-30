@@ -1,5 +1,5 @@
 //! Contrails, effect quads and billboards in the frame graph
-//! (docs/graphics/native-particles.md, "Contrails and effect quads"). The
+//! (docs/rewrites/native-render/objects/native-particles.md, "Contrails and effect quads"). The
 //! game pushes each as an item of its view's effects
 //! ([`frame_scene::effect::EffectItem`]) when the guest would draw it;
 //! each game view of the frame gets one stage in slot 9, beside the
@@ -18,7 +18,7 @@
 //! the items, as a four-vertex strip of its own format
 //! ([`PLATE_STRIDE`]): the three layers' bitmaps on one sheet, over the
 //! scene where the scene is further than the sheet
-//! (docs/graphics/native-particles.md, "Weather").
+//! (docs/rewrites/native-render/objects/native-particles.md, "Weather").
 //!
 //! An item whose material has no pipeline (`ribbon_draw::check`), or whose
 //! bitmap the game did not register, is logged once and draws nothing.

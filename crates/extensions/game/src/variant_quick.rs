@@ -1,5 +1,5 @@
 //! The lobby's Quick Options for a variant whose record names a rules
-//! script (docs/game/rules-variants.md, "Quick Options in the lobby";
+//! script (docs/formats/variants/rules-variants.md, "Quick Options in the lobby";
 //! switch [`FEATURE`]).
 //!
 //! The shared part is [`rows`]: the script's `quick` marks read against
@@ -48,7 +48,7 @@ pub const FEATURE: &str = "variant-quick";
 pub const ROWS: usize = ::rules::ir::MAX_QUICK;
 
 /// The dialog's rows at most: the settings dialog's
-/// (docs/game/ui-builder-settings-dialog.md, "The settings dialog").
+/// (docs/extensions/game/ui-builder-settings-dialog.md, "The settings dialog").
 pub const DIALOG_ROWS: usize = 8;
 
 /// The most values a row's picker lists: a wider range is offered as a

@@ -2428,7 +2428,7 @@ impl Shell {
 }
 
 /// The world words the collide phase reads and writes
-/// (docs/engine/havok-collide.md).
+/// (docs/rewrites/sim-havok/havok-collide.md).
 /// The island's world pointer, and the world's adaptive-step byte.
 const W_ISLAND_WORLD: u32 = 0x20;
 const W_ADAPTIVE: u32 = 0x23e;

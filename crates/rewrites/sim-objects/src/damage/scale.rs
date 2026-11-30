@@ -1,5 +1,5 @@
 //! `d9b60`, the damage scale of one record, as a typed kernel
-//! (docs/engine/lifted-to-rust-map.md, "Damage instance callees"). Read at its
+//! (docs/rewrites/sim-bridge/lifted-to-rust-map.md, "Damage instance callees"). Read at its
 //! address with `h2 disasm`: `eax` the record, `ecx` the damage definition
 //! block (the definition's `+10`), `ebx` the victim; one stack word, a
 //! byte the callee sets to 1 on one path (the caller cleared it); `xmm0`

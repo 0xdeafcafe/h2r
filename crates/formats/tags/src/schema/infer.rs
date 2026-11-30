@@ -322,7 +322,7 @@ pub fn infer(maps: &mut [MapSample]) -> Schema {
 /// Groups only converters write: no retail map has an instance, so
 /// inference never sees them. Each takes its whole relocation layout from
 /// its definition. `hmt ` is the Halo 1 campaign's rebuilt HUD message list
-/// (`defs/hmt_.txt`, docs/halo1/text.md): retail scenarios leave
+/// (`defs/hmt_.txt`, docs/tools/h1/campaign/text.md): retail scenarios leave
 /// `scnr +0x208` null.
 pub const CONVERTER_GROUPS: &[FourCC] = &[FourCC(*b"hmt ")];
 
@@ -508,7 +508,7 @@ pub fn apply_engine_refs(schema: &mut Schema) {
 ///
 /// The scenery placement stride comes from the same object type table
 /// (`scenario_edit::layout::BLOCKS`). HaloScript syntax slots are 0x14
-/// bytes each (`hs::Scenario::decode`, docs/formats/haloscript.md).
+/// bytes each (`hs::Scenario::decode`, docs/formats/hs/haloscript.md).
 pub const ENGINE_STRIDES: &[(FourCC, u32, u32, &[u32])] = &[
     (FourCC(*b"scnr"), 0x50, 0x5c, &[]),
     (FourCC(*b"scnr"), 0x58, 0x28, &[0]),

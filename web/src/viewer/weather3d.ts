@@ -2,7 +2,7 @@
 // the map's own weather falls. The map glb's `asset.extras.weather` lists
 // each weather system with the boxes it falls in (the BSP clusters it is
 // set on) and the volumes it is kept out of (under roofs and overhangs;
-// docs/live/live-art.md, "Weather"). The particles are points in a box
+// docs/live/live-server/art/live-art.md, "Weather"). The particles are points in a box
 // around what the camera looks at, fixed in the world and wrapping as it
 // moves, falling and drifting on the GPU; each is drawn only inside one of
 // its system's boxes and outside all of its kept-out volumes. `weatherOf`

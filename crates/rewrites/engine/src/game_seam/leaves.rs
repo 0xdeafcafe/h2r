@@ -1,5 +1,5 @@
 //! Leaf guest functions the game rows called, as Rust over the guest memory
-//! no store holds (docs/engine/sim-world.md, "The phase stores"). Each is a
+//! no store holds (docs/rewrites/sim-world/sim-world.md, "The phase stores"). Each is a
 //! port of one retail function, registers and order as the guest has them;
 //! the row bodies run them through `Callouts::frame`, so the call, its
 //! scatter before it and its import after it are gone.

@@ -1,4 +1,4 @@
-//! `d6800`, the object's depletion (docs/engine/lifted-to-rust-map.md,
+//! `d6800`, the object's depletion (docs/rewrites/sim-bridge/lifted-to-rust-map.md,
 //! slice K), as a typed kernel. Read at its address with `h2 disasm`: the
 //! stack holds the object (`+0`), the damage's owner pointer (`+1`, the
 //! word `[0x467420]` for the destruction), the notify byte (`+2`) and the

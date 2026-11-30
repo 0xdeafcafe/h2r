@@ -1,4 +1,4 @@
-//! Node matrices at tick end (docs/engine/sim-render-split.md, "2. Node
+//! Node matrices at tick end (docs/rewrites/sim-bridge/sim-render-split.md, "2. Node
 //! matrices", slice 4). After the tick's phases, every object whose body
 //! still carries the dirty-pose bit (flags bit 30) without the hold bit
 //! (bit 29) has its shared node matrices built by `0x000bd090`, the tick's
@@ -10,7 +10,7 @@
 //!
 //! Order: object index order, an object's parent chain (body `+0x14`)
 //! before the object, so an attached object composes with a parent built
-//! this tick. Contract D (docs/engine/sim-rewrite.md,
+//! this tick. Contract D (docs/rewrites/sim-rewrite.md,
 //! section 3): retail has no camera-free order to match.
 
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};

@@ -1,4 +1,4 @@
-//! The `audio` snapshot section (docs/runtime/snapshots.md, phase 4): a
+//! The `audio` snapshot section (docs/runtime/snapshot/snapshots.md, phase 4): a
 //! mixer with every kind of voice and effect renders, is saved and renders
 //! more; a fresh mixer loads the save and renders the same PCM, bit for
 //! bit.

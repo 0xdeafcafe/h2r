@@ -1,10 +1,10 @@
 //! The projectile update `f8de0` and the projectile step's timers `f8eb0`
-//! (slice 11 of docs/engine/sim-rewrite-objects.md) over typed views: the
+//! (slice 11 of docs/rewrites/sim-objects/sim-rewrite-objects.md) over typed views: the
 //! inputs are the projectile's body and definition fields, the outputs are
 //! writes to the body. No registers, no `runtime`; the update is `async`
 //! over [`ProjectileHost`], which makes its guest calls (the early mover's
 //! displacement `109a00`, the step) as typed guest callouts
-//! (docs/engine/object-update.md, "Typed guest callouts"). The register-level bodies in
+//! (docs/rewrites/sim-objects/object-update.md, "Typed guest callouts"). The register-level bodies in
 //! `engine::sim_objects::{projectile, projectile_step}` are what these are
 //! tested against (`engine::sim_objects::projectile_tests`).
 //!

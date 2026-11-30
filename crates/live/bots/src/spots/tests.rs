@@ -259,7 +259,7 @@ fn a_verified_file_is_stored_merged_read_back_and_bumps_the_generation() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-// ---- the learned file (docs/game/bounce-search.md) ----
+// ---- the learned file (docs/live/bots/training/bounce-search.md) ----
 
 fn line(state: learned::State, at: Vec3) -> learned::Entry {
     learned::Entry {

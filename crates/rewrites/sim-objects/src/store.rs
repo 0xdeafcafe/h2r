@@ -1,4 +1,4 @@
-//! The object and light tables as the `World`'s stores (docs/engine/sim-world.md,
+//! The object and light tables as the `World`'s stores (docs/rewrites/sim-world/sim-world.md,
 //! "Store slots"). Each table is a process static behind its own `Mutex`,
 //! shared between the world (which saves, hashes and restores it) and the
 //! tick (whose seams scatter and import it around a guest call). A `World`
@@ -36,7 +36,7 @@ pub fn lock_objects(t: &Mutex<ObjectTable>) -> MutexGuard<'_, ObjectTable> {
 /// The object table as the world's objects store. A restore puts the
 /// decoded pool in the table; the guest arena comes back with the machine
 /// snapshot it was taken with, so the two halves are one checkpoint
-/// (docs/engine/sim-world.md, "Store slots").
+/// (docs/rewrites/sim-world/sim-world.md, "Store slots").
 pub struct ObjectStore(pub SharedObjects);
 
 impl Store for ObjectStore {

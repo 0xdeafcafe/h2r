@@ -1,8 +1,8 @@
 //! The frame's targets, by [`TargetRef`], all at one [`RenderScale`]
-//! (docs/graphics/high-resolution.md). The scene's colour and depth are
+//! (docs/rewrites/native-render/post/high-resolution.md). The scene's colour and depth are
 //! the game's 640x480 frame at the scale; nothing keeps a 1x copy. The
 //! game's own targets are the entries of Halo's render-target table
-//! ([`GAME`], docs/graphics/retire-d3d-display.md, "The graph's
+//! ([`GAME`], docs/rewrites/render-bridge/display.md, "The graph's
 //! targets"), each its guest size at the scale. A target the frame names
 //! that has no home here panics by name.
 

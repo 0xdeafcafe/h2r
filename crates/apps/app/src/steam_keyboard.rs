@@ -1,5 +1,5 @@
 //! Steam's on-screen keyboard for the game's virtual keyboard screen
-//! (docs/input/host-keyboard.md). Under Steam on Linux, when a text field
+//! (docs/platform/input/host-keyboard.md). Under Steam on Linux, when a text field
 //! gains focus after pad input, `steam://open/keyboard` goes to the running
 //! client over its command pipe; `steam://close/keyboard` follows when focus
 //! leaves. Steam types into the focused window as ordinary key input, which

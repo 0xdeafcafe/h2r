@@ -305,7 +305,7 @@ mod tests {
     fn strip_keeps_squads_and_sectors() {
         // A Firefight kit map: squads, zones and orders in the scenario,
         // trimmed sectors in each BSP, the group table moved to the end of
-        // the metadata (docs/game/firefight.md, "The kit").
+        // the metadata (docs/formats/firefight/firefight.md, "The kit").
         let kit = firefight_kit::testkit::court_kit();
         let dir = std::env::temp_dir().join(format!(
             "server-map-kit-{}-{}",

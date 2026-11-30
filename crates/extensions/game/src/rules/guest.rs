@@ -1,4 +1,4 @@
-//! The rules runtime's guest half (docs/game/rules-engine.md, "The engine
+//! The rules runtime's guest half (docs/formats/rules/rules-engine.md, "The engine
 //! API"): the reads behind the script's read entries, and the engine calls
 //! behind its actions.
 //!
@@ -22,7 +22,7 @@ pub const GUEST_CALLS: &[u32] = &[
 ];
 
 /// The active variant record in the game globals (`G+0x13c`,
-/// docs/live/live-gamestate.md).
+/// docs/retail/live-gamestate.md).
 pub const VARIANT: u32 = crate::variant_ext::ACTIVE_VARIANT;
 /// In the record: the engine index (`i32`), flags (bit 0 team play), the
 /// score limit and the time limit in seconds (`guest_layout::game::GameVariant`).
@@ -282,7 +282,7 @@ pub async fn set_lives(cx: &Cx, slot: u8, n: i32) -> anyhow::Result<()> {
 
 /// Game engine globals: the round state in force (`i16`; 1 a round in
 /// play), as the round state machine `0x15c550` keeps it
-/// (docs/engine/notes/2026-11-23-round-start-and-player-quit.md).
+/// (docs/formats/rules/notes/2026-11-23-round-start-and-player-quit.md).
 const ENGINE_ROUND_STATE: u32 = 0x6c;
 /// A round in play, the state `ENGINE_ROUND_RESET` begins.
 const ROUND_IN_PLAY: i16 = 1;
@@ -291,7 +291,7 @@ const ROUND_IN_PLAY: i16 = 1;
 /// with 0: the round-over event is posted): the engine's round state
 /// machine runs the round's end and the gap between rounds and begins the
 /// next through `ENGINE_ROUND_RESET`, where `on round_start` runs
-/// (docs/engine/notes/2026-11-27-next-round.md). An error, naming why, when
+/// (docs/formats/rules/notes/2026-11-27-next-round.md). An error, naming why, when
 /// there is no game engine, on a distributed client, after the game's end,
 /// or when the round is not in play or its end is already asked for: the
 /// engine would do nothing, or end the round twice.

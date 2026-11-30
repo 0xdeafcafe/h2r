@@ -313,7 +313,7 @@ impl NativeObjects {
 impl Feature for NativeObjects {
     fn manifest(&self) -> Manifest {
         Manifest::new(ID, "Objects' render models drawn and skinned by the native GPU renderer").always_on()
-            .doc("docs/graphics/native-renderer.md")
+            .doc("docs/rewrites/native-render/native-renderer.md")
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {

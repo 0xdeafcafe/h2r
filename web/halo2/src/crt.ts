@@ -3,7 +3,7 @@
 // 480 lines and the aperture grille's stripes show up close and melt away
 // with distance, bright parts bleed, the edges dim, and the glass carries a
 // faint reflection of the room. `power` runs the switch-on: a line that
-// opens into the picture. See docs/runtime/web-room.md, "The tube".
+// opens into the picture. See docs/apps/h2-web/web-room.md, "The tube".
 
 import * as THREE from "three";
 

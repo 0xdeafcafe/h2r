@@ -1,4 +1,4 @@
-//! The Xbox app (Dev Mode, a UWP app; docs/runtime/xbox.md).
+//! The Xbox app (Dev Mode, a UWP app; docs/apps/uwp-host/xbox.md).
 //!
 //! On Windows, [`shell`] is the app: a `CoreApplication` view with no XAML
 //! whose window shows a `Windows.UI.Composition` sprite; the game

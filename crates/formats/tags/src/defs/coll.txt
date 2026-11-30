@@ -1,5 +1,5 @@
 # coll: collision model. Names from crates/formats/tags/src/collision.rs (Collision::decode_at,
-# decode_bsp_blocks) and docs/formats/collision.md; engine addresses as cited there.
+# decode_bsp_blocks) and docs/formats/tags/collision.md; engine addresses as cited there.
 group coll 0x34 align 4
   0x0 pad 0x14 -- V five words zero on every retail tag (collision.rs Collision::reserved)
   0x14 block materials 0x4 align 4 -- D+V surface.material indexes this; every index in range (collision.md coll root)
@@ -65,7 +65,7 @@ group coll 0x34 align 4
         0x58 unknown 0x4 seen=zero
         0x5c u32 runtime_child_shape -- E 0x00246c60: MOPP shape's child = the slot's BSP shape
         0x60 u32 runtime_mopp_code -- E 0x00246c60: copied from +0x68
-        0x64 data mopp_code align 16 -- E +0x68 read at load; V every retail slot parses as a MOPP code object keyed by surface index (docs/formats/mopp.md)
+        0x64 data mopp_code align 16 -- E +0x68 read at load; V every retail slot parses as a MOPP code object keyed by surface index (docs/formats/mopp/mopp.md)
         0x6c unknown 0x4 seen=zero
   0x24 block pathfinding_spheres 0x14 align 16 -- D node in range, radius finite on all tags (collision.md coll root)
     0x0 i16 node -- D index into the root nodes, in range on every retail tag

@@ -1,4 +1,4 @@
-//! Guest looping-sound and source records (docs/runtime/agent-api.md,
+//! Guest looping-sound and source records (docs/extensions/agent/agent-api.md,
 //! "audio.loops"). The sound frame at 0x125b40 visits the loops at
 //! 0x21b0e0 before updating the sound instances and channels they use.
 
@@ -6,7 +6,7 @@ use crate::Datum;
 
 crate::layout! {
     /// One local user's sound listener in SOUND_GLOBALS, inspected by
-    /// `audio.listeners` (docs/runtime/agent-api.md).
+    /// `audio.listeners` (docs/extensions/agent/agent-api.md).
     pub struct SoundListener: 0x48 {
         ACTIVE active @ 0x06: u8,
         POSITION position @ 0x30: [f32; 3],

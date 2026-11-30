@@ -1,5 +1,5 @@
 //! The simulation's own part of the game-state arena, and a game start
-//! free of the process's history (docs/game/theater-design.md, "The start
+//! free of the process's history (docs/live/theater-state/theater-design.md, "The start
 //! hash").
 //!
 //! The arena holds two things a film's hash must not cover:

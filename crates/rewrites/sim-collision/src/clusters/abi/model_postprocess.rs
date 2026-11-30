@@ -1,4 +1,4 @@
-//! `0x002122b0`, the collision-model tag's post-process (`docs/formats/collision.md`,
+//! `0x002122b0`, the collision-model tag's post-process (`docs/formats/tags/collision.md`,
 //! "BSP physics"): for each region's each permutation, the callee `0x246c60`
 //! builds one Havok slot per BSP physics block. The loop's indices live in
 //! the frame; the body replays them in place, register, flag and stack

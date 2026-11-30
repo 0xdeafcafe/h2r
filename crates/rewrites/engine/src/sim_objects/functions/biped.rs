@@ -1,5 +1,5 @@
 //! The biped level's import handler `de3b0` (slot `+4c`;
-//! docs/engine/object-update.md, "Slice 3 bodies").
+//! docs/rewrites/sim-objects/object-update.md, "Slice 3 bodies").
 //!
 //! `de3b0 (object, name, value out, active out) -> al` answers three
 //! names: a body state byte compared with 2, a body flag byte, and the

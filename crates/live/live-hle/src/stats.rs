@@ -1,7 +1,7 @@
 //! Legacy XOnline stats. Writes are accepted locally and captured; captures
 //! own all nested values, and guest pointers never survive the call. Reads
 //! of a playlist's leaderboard ask the server for the players' ranks
-//! (docs/live/live-matchmaking.md §8); every other stat reads as absent.
+//! (docs/live/live-hle/live-matchmaking.md §8); every other stat reads as absent.
 use crate::{
     client::{Pending, Reply, Service, Session},
     state::{Error, Storage},
@@ -78,7 +78,7 @@ pub(crate) struct Context<'a> {
     pub service: Option<&'a Service>,
     pub session: Option<&'a Session>,
     /// The Live session this console is in (hex), for made-up bots'
-    /// roster levels (docs/live/live-matchmaking.md §8.4).
+    /// roster levels (docs/live/live-hle/live-matchmaking.md §8.4).
     pub game_session: Option<String>,
 }
 #[derive(Default)]

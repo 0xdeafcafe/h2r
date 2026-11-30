@@ -1,6 +1,6 @@
 # FrameScene measurements: how to run the A/B, the counters and the parity gates
 
-Status: Guide. Section 12 of [framescene.md](framescene.md): the commands that measure a slice. No measured row is recorded here; numbers go in `notes/` with the commit that produced them.
+Status: Guide. Section 12 of [framescene.md](../rewrites/frame-scene/frame-scene.md): the commands that measure a slice. No measured row is recorded here; numbers go in `notes/` with the commit that produced them.
 Switch: the `H2_FEATURES` arms below (`impl.render.native`, `frame-scene.sink`, `frame-scene.census`) are listed in [switches.md](../runtime/switches.md).
 
 | Check | Where | Section |
@@ -11,7 +11,7 @@ Switch: the `H2_FEATURES` arms below (`impl.render.native`, `frame-scene.sink`, 
 | 60 and 120 fps | laptop A/B with `H2_FPS` | 60 and 120 |
 
 Performance numbers come from the quiet laptop through `h2 lab`
-([lab.md](../runtime/lab.md)). Local runs are for parity and smoke
+([lab.md](../apps/cli/lab.md)). Local runs are for parity and smoke
 checks. Run each pair back to back, three times, and report medians.
 
 ## A/B on the laptop

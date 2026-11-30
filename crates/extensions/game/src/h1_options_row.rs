@@ -1,7 +1,7 @@
 //! The "Halo 1 Options..." row on a multiplayer custom game's Game Setup
 //! dialog, next to its map and game type, while the lobby's map is a
 //! converted Halo 1 map; and the page it opens (`crate::h1_options::page`,
-//! docs/halo1/multiplayer.md "Halo 1 options"). The row's text and its
+//! docs/tools/h1/multiplayer/multiplayer.md "Halo 1 options"). The row's text and its
 //! Game Setup description are the page's caller (`settings.caller` in
 //! `content/ui/screens/h1-options.yaml`), written from the page's own text
 //! slots, as the Clankers row's are.
@@ -23,7 +23,7 @@
 //! (window 3 in a lobby), with a request built from the dialog screen's
 //! `+0x74` and `+0x78`, as the variant editor's Skulls row does: the first
 //! Skulls row here opened through `0x149f1e`, which always says window 5,
-//! and went under the lobby (docs/game/skulls.md "Why the Game Setup row
+//! and went under the lobby (docs/extensions/game/skulls.md "Why the Game Setup row
 //! broke").
 //!
 //! **The lobby's map** is the map id at `0x51098c`: `0x19a6f2` stores it
@@ -62,7 +62,7 @@ pub const SETUP_ACTION: u32 = 2;
 pub const CHANGE_MAP: i16 = 0;
 /// Retail's "Quick Options..." row. For a variant whose rules script
 /// marks Quick Options rows, its press opens ours (`crate::variant_quick::page`,
-/// docs/game/rules-variants.md "Quick Options in the lobby"); for a
+/// docs/formats/variants/rules-variants.md "Quick Options in the lobby"); for a
 /// script with no marks it is greyed and does nothing.
 pub const QUICK_OPTIONS: i16 = 4;
 /// Retail's "Switch To:" rows (co-op 6, custom game 7, matchmaking 8; the
@@ -397,7 +397,7 @@ impl hooks::Feature for SetupRow {
             ROW_FEATURE,
             "The Halo 1 Options row on a custom game's Game Setup",
         )
-        .doc("docs/halo1/multiplayer.md")
+        .doc("docs/tools/h1/multiplayer/multiplayer.md")
     }
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
         use guest_layout::points::{

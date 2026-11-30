@@ -1,6 +1,6 @@
 //! Water edge blending at layer 6. The game frame supplies visible BSP
 //! clusters and placements, then runs the ocean teardown after the edges.
-//! See docs/graphics/native-water-fog.md.
+//! See docs/rewrites/native-render/world/native-water-fog.md.
 
 use std::sync::{Arc, Mutex};
 
@@ -42,7 +42,7 @@ pub struct NativeWater;
 impl Feature for NativeWater {
     fn manifest(&self) -> Manifest {
         Manifest::new(ID, "Native water edge blend").always_on()
-            .doc("docs/graphics/native-renderer.md")
+            .doc("docs/rewrites/native-render/native-renderer.md")
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
@@ -50,7 +50,7 @@ impl Feature for NativeWater {
             return Ok(());
         }
         // The teardown after it: its gates and its ocean's steps in Rust
-        // (docs/graphics/retire-d3d-display.md, "The water end").
+        // (docs/rewrites/render-bridge/display.md, "The water end").
         crate::water_end::place(b);
         b.snapshot(hooks::SnapshotPolicy::Stateless);
         Ok(())

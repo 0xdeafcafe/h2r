@@ -1,5 +1,5 @@
 //! The variant's other weapons as the starting and secondary weapon
-//! (docs/game/game-options.md, "Any weapon as the starting or secondary
+//! (docs/extensions/game/game-options.md, "Any weapon as the starting or secondary
 //! weapon").
 //!
 //! The spawn's weapon pass (`0x19ef40`) maps the record's two weapon bytes
@@ -198,7 +198,7 @@ impl State {
 impl hooks::Feature for Weapons {
     fn manifest(&self) -> Manifest {
         Manifest::new(FEATURE, "Game variant weapons outside the globals' list")
-            .doc("docs/game/game-options.md")
+            .doc("docs/extensions/game/game-options.md")
     }
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
         let me = Arc::clone(&self.0);

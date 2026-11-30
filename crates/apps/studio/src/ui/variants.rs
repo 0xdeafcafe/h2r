@@ -394,7 +394,7 @@ fn option_row(ui: &Ui, o: &OptionView) -> Option<i32> {
 }
 
 /// The `hx` extras the settings table has rows for (gravity, damage,
-/// shield, health, unlimited grenades; docs/game/game-options.md section
+/// shield, health, unlimited grenades; docs/extensions/game/game-options.md section
 /// 3) and the team count (setting 93, also a table row). Each is edited
 /// as its settings row ([`Action::SetVariantRow`]), the way a script's
 /// `settings` block names it; the extras no row stores are not shown.
@@ -515,7 +515,7 @@ fn more_options(ui: &Ui, v: &GameVariant) -> Option<Action> {
 }
 
 /// The weapons of ours the starting and secondary weapon can be, beyond
-/// the record's list (docs/game/game-options.md, "Any weapon as the
+/// the record's list (docs/extensions/game/game-options.md, "Any weapon as the
 /// starting or secondary weapon"): a choice of each slot, "Not Used" for
 /// the record's own. The action for what the user changed.
 fn weapon_rows(ui: &Ui, v: &GameVariant) -> Option<Action> {
@@ -566,7 +566,7 @@ fn weapon_rows(ui: &Ui, v: &GameVariant) -> Option<Action> {
 }
 
 /// Team count (setting 93, `+0xb4`): how many teams the game makes,
-/// capped by the map's; 0 is the map's own (docs/game/game-options.md,
+/// capped by the map's; 0 is the map's own (docs/extensions/game/game-options.md,
 /// "Team count"). The new value when changed.
 fn team_count_row(ui: &Ui, v: &GameVariant) -> Option<i32> {
     ui.table_next_row();
@@ -659,7 +659,7 @@ fn setting_row(
             if let Some(_c) = ui.begin_combo(&wid, shown) {
                 for c in &d.choices {
                     // Ours: the game plays it; its own editor shows it too
-                    // under h2recomp (docs/game/game-options.md).
+                    // under h2recomp (docs/extensions/game/game-options.md).
                     let label = if c.ours {
                         format!("{}  (h2recomp)", c.label)
                     } else {
@@ -860,7 +860,7 @@ fn export_action(
 
 /// The "Suggest map variants" section: this machine's map variants, ticked
 /// for the next Export. A game variant only suggests: the lobby opens its
-/// Map Variant picker on one (docs/game/forge-map-variants.md).
+/// Map Variant picker on one (docs/extensions/forge/forge-map-variants.md).
 fn suggest_section(ui: &Ui, app: &App, st: &mut VariantsUi) {
     let origin = app.variants.as_ref().and_then(|e| e.origin().cloned());
     if st.suggest_for != origin {

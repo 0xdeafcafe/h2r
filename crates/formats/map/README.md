@@ -26,6 +26,6 @@ the converters, the editors, `game`, `agent` and `boot` use it.
 
 ## Docs
 
-- [docs/formats/map-format.md](../../../docs/formats/map-format.md):
+- [docs/formats/map/map-format.md](../../../docs/formats/map/map-format.md):
   provenance, addressing rules and limits.
-- [docs/formats/map-builder.md](../../../docs/formats/map-builder.md)
+- [docs/formats/map/map-builder.md](../../../docs/formats/map/map-builder.md)

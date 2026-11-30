@@ -1,5 +1,5 @@
 //! The particle stepper: effect starts in, particles stepped at the fixed
-//! 30 Hz tick, particles out, with no guest running (docs/engine/sim-effects.md,
+//! 30 Hz tick, particles out, with no guest running (docs/rewrites/sim-effects/sim-effects.md,
 //! "Particle store, update and stepper"). Theater plays its film's particles with it.
 //!
 //! ```text

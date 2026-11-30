@@ -1,5 +1,5 @@
 //! The Forge map variant document (`Doc::Forge`,
-//! docs/editor/studio-flow.md, "Forge variants and items"): the variant's
+//! docs/apps/studio/studio-flow.md, "Forge variants and items"): the variant's
 //! things as rows, and the fields the variant writes of the selected one
 //! as text boxes. A box that loses focus after an edit sets the field
 //! ([`ForgeAction::Set`]); the header's Undo, Redo and Save act on the
@@ -47,7 +47,7 @@ pub(crate) fn row_label(thing: &Thing) -> String {
 
 /// The own game in Forge, under the header: what its `forge.things` last
 /// said and a refresh, or the start that makes the document drive it
-/// (docs/editor/game-view.md, "Forge in the own game").
+/// (docs/apps/studio/game-view.md, "Forge in the own game").
 fn live(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
     let state = &app.forge_variants.live;
     if app.forge_game() {

@@ -6,7 +6,7 @@
 //! shared decoder in [`crate::geometry`].
 //!
 //! Hand-written reader; every offset's provenance (engine instruction address
-//! or disc check) is in `docs/formats/structure-bsp.md`. Unlisted bytes are preserved
+//! or disc check) is in `docs/formats/tags/structure-bsp.md`. Unlisted bytes are preserved
 //! in `raw` fields, not interpreted.
 
 use crate::bytes::{f32_at, u16_at, u32_at};
@@ -17,7 +17,7 @@ use crate::{Error, Result};
 use map::{FourCC, Map, TagId};
 use std::io::{Read, Seek};
 
-/// The scenario's BSPs in active-index order (docs/formats/structure-bsp.md).
+/// The scenario's BSPs in active-index order (docs/formats/tags/structure-bsp.md).
 pub fn scenario_bsp_ids(scenario: &TagView<'_>) -> Result<Vec<TagId>> {
     Ok(scenario
         .block(scenario.bytes(), 0x210, 0x44)?
@@ -203,7 +203,7 @@ impl InstancedGeometryDefinition {
     /// The definition's collision BSP: the eight block fields of a
     /// structure collision BSP at `+0x70`, without a leading word (E: the
     /// instance trace tests the definition's BSP at `+0x70`,
-    /// docs/engine/collision-queries.md, entry E).
+    /// docs/rewrites/sim-collision/collision-queries.md, entry E).
     pub const COLLISION: usize = 0x70;
 
     /// The collision BSP of the definition `element`, a slice of `view`'s

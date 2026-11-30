@@ -142,7 +142,7 @@ pub enum Present {
         image: Option<Arc<Image>>,
         reference: bool,
     },
-    /// An in-between frame the host made (docs/game/high-framerate.md,
+    /// An in-between frame the host made (docs/extensions/game/high-framerate.md,
     /// "World marks on made frames").
     Synthetic {
         /// The genuine image the marks come from: the newest, or while a
@@ -159,7 +159,7 @@ pub enum Present {
 }
 
 impl Present {
-    /// A display frame's present (docs/game/high-framerate.md, "World
+    /// A display frame's present (docs/extensions/game/high-framerate.md, "World
     /// marks on made frames"): marks from `source`, each of its views
     /// moved onto the camera in `shown` at the same viewport (the frame's
     /// game views, as drawn). A view drawn with the source's own camera

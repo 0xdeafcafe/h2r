@@ -1,4 +1,4 @@
-// An installed mod's own art (docs/live/live-art.md, "Mods"): found by the
+// An installed mod's own art (docs/live/live-server/art/live-art.md, "Mods"): found by the
 // game's MapId, never by the base map's name alone.
 import { describe, expect, test } from "bun:test";
 import { mapFilesFor, parseMapFiles } from "../src/map/views";

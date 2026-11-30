@@ -1,5 +1,5 @@
 //! The adapter from `superbounce_mode::State` to the readout's view, the
-//! miss line's numbers and its time on screen (docs/game/hud-kit.md, "The
+//! miss line's numbers and its time on screen (docs/tools/hud-kit/hud-kit.md, "The
 //! superbounce readout").
 
 use std::f32::consts::{FRAC_PI_2, PI};

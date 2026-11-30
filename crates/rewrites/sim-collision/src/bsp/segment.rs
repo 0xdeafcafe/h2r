@@ -1,6 +1,6 @@
 //! The BSP vector test, `0x001de6d0` and its wrapper `0x001de630`, with
 //! the reference matcher `0x001dea00`, the 2D walk `0x00296520` and the
-//! ring test `0x001debd0` (docs/engine/collision-queries.md, entries C
+//! ring test `0x001debd0` (docs/rewrites/sim-collision/collision-queries.md, entries C
 //! and D).
 //!
 //! The guest recurses once per plane crossing and keeps its state in a

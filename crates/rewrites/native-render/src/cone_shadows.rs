@@ -1,6 +1,6 @@
 //! E3 lighting's shadows from local lights: which cones cast, the
 //! projection of each one's tile, and what it casts on
-//! (docs/graphics/e3-lighting.md, "Shadows from local lights").
+//! (docs/rewrites/native-render/lighting/e3-lighting.md, "Shadows from local lights").
 //!
 //! - **Cones cast; spheres do not.** A light casts when its effective
 //!   volume is a frustum (`LightVolume::Projected`, shape code 2) whose

@@ -1,4 +1,4 @@
-//! The Game types dialog (docs/game/forge-map-variants-ui.md, "The
+//! The Game types dialog (docs/extensions/forge/forge-map-variants-ui.md, "The
 //! Properties page"): **All game types**, a row an engine and **Done**. A
 //! on an engine ticks or unticks it, and the tick is the row's value
 //! column ([`ON`], [`OFF`]); A on **All game types** ticks every engine, or

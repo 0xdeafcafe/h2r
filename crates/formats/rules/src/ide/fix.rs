@@ -1,5 +1,5 @@
 //! Fixes, code actions and rename: text edits the editor applies. Each
-//! fix answers one diagnostic code of docs/game/rules-language-types.md,
+//! fix answers one diagnostic code of docs/formats/rules/rules-language-types.md,
 //! "Diagnostics and the editor", and is built from the source's tokens,
 //! the tree and what the checker said, never from a type of its own.
 

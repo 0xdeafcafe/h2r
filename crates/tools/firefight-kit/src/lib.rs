@@ -333,7 +333,7 @@ fn build(base: &[u8], base_name: &str, mode: Mode, config: &Config) -> Result<Bu
 }
 
 /// The kit on `base`, taking its places from `labels` where any are placed
-/// (`ground::build`, docs/game/game-types-without-carriers.md, "Maps for
+/// (`ground::build`, docs/formats/rules/game-types-without-carriers.md, "Maps for
 /// scripted games"; `labels` is the canonical set, `Labels::canonical`),
 /// with the transplanted `classes`, and the invented Elite rows
 /// (`ai::character::invented_rows`). The tests' and the testkit's build;
@@ -384,7 +384,7 @@ fn build_with_elite(
 /// (`0xc24000`) plus the arena's growth (`map::arena::GROWTH`). The engine
 /// reserves one physical arena for every map type, and a campaign map loads
 /// its largest beside its two shared maps, which is more than a multiplayer
-/// map of this size plus its one shared map (docs/game/firefight.md, "The
+/// map of this size plus its one shared map (docs/formats/firefight/firefight.md, "The
 /// kit"). It is not a loader constant: the multiplayer bound
 /// `max_metadata_size(Multiplayer)` is the largest retail multiplayer map
 /// plus the same growth.

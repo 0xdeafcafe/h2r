@@ -1,4 +1,4 @@
-//! Geometry and pixels against the fake game (docs/editor/realtime-edits.md,
+//! Geometry and pixels against the fake game (docs/apps/studio/realtime-edits.md,
 //! slice R5): the invented textured map with its metadata last (so a
 //! grown section can be appended), its floor cluster `cluster:e1000004:0`
 //! and its 4 by 4 `A8R8G8B8` floor bitmap. The fake game's `edit.batch`

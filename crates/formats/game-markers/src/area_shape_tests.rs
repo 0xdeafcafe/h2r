@@ -1,4 +1,4 @@
-//! The box and the sphere (docs/game/gametype-markers.md, "Areas"), on
+//! The box and the sphere (docs/formats/game-markers/gametype-markers.md, "Areas"), on
 //! invented numbers.
 use std::io::Cursor;
 

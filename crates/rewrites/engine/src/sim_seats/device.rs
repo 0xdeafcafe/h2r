@@ -1,5 +1,5 @@
 //! The bound controller's device bits (`185be0`, `0x185c6c`..`0x185ff4`
-//! and `0x18644f`..`0x186593`; docs/engine/sim-rewrite.md, "Seats and
+//! and `0x18644f`..`0x186593`; docs/rewrites/sim-rewrite.md, "Seats and
 //! rules (phase 7)"): what a seat with a controller reads from its port
 //! before the look curve or, input blocked, before the visibility walk.
 //!

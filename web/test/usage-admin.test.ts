@@ -16,7 +16,7 @@ const ME: LocalAccount = {
   key: "nWGxne_9WmC6hEr0kuwsxERJxWl7MmkZcDusAxyuf2A", x: "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo",
 };
 
-// As docs/live/live-api.md "Usage" shows it.
+// As docs/live/live-server/api/live-api.md "Usage" shows it.
 const OVERVIEW = {
   from: "2026-11-17", to: "2026-11-18", keep_days: 400,
   days: [

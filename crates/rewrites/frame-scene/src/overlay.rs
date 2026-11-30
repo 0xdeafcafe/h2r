@@ -233,7 +233,7 @@ pub enum OverlayKind {
 }
 
 /// An offscreen target and what is drawn into it (the motion sensor's
-/// target `0x1d`, docs/graphics/native-hud-overlay.md, "The motion sensor
+/// target `0x1d`, docs/rewrites/native-render/ui/native-hud-overlay.md, "The motion sensor
 /// in Rust"): `items` is a list over a target of `items.size`, positions
 /// in its pixels. A clear supplies RGBA (0 to 1), otherwise it loads what the
 /// previous pass left in the target. A
@@ -256,7 +256,7 @@ pub struct OverlayMovie {
 }
 
 /// The blur under a dialog (`0x00235756` running the Kawase blur
-/// `0x000211a0`; docs/graphics/native-post-hud.md, "The blur under a
+/// `0x000211a0`; docs/rewrites/native-render/post/native-post-hud.md, "The blur under a
 /// dialog"): each step makes every pixel a blend of four bilinear taps at
 /// the corners of a square, tap `k` moved by `spread * tap` guest pixels,
 /// positive for `k & 1` in x and `k & 2` in y, negative otherwise. The
@@ -297,7 +297,7 @@ pub struct OverlayCamera {
     pub projection: Option<[f32; 4]>,
 }
 
-/// A model widget's view (widget type 7, docs/formats/ui.md): the
+/// A model widget's view (widget type 7, docs/formats/tags/ui.md): the
 /// objects it shows and its camera. The item's clip is its viewport.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct OverlayModelView {

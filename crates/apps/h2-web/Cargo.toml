@@ -1,6 +1,6 @@
 [package]
 name = "h2-web"
-description = "The browser build's Rust half: reads a disc image, an XBE and maps the page hands it, through the same format crates the game uses (docs/runtime/web-play.md)"
+description = "The browser build's Rust half: reads a disc image, an XBE and maps the page hands it, through the same format crates the game uses (docs/apps/h2-web/web-play.md)"
 edition.workspace = true
 version.workspace = true
 license.workspace = true
@@ -19,9 +19,9 @@ default = ["module", "boot"]
 # The page module's imports (`h2w.read_at`, `h2w.file_size`) and the
 # `h2w_*` exports that use them. Studio's web build (crates/apps/studio,
 # feature `web`) takes the document and its methods without them, so its
-# own module imports nothing from the page (docs/editor/web-editor.md).
+# own module imports nothing from the page (docs/apps/studio-web/web-editor.md).
 module = []
-# The boot load (src/boot.rs, docs/runtime/web-play.md "The boot load"):
+# The boot load (src/boot.rs, docs/apps/h2-web/web-play.md "The boot load"):
 # the game's asset loads and the font parser over the page's files.
 boot = ["dep:assets", "dep:font"]
 
@@ -30,7 +30,7 @@ xiso = { path = "../../formats/xiso" }
 xbe = { path = "../../formats/xbe" }
 map = { path = "../../formats/map" }
 # The field registry the web editor's document reads tags through
-# (docs/editor/web-editor.md).
+# (docs/apps/studio-web/web-editor.md).
 tags = { path = "../../formats/tags" }
 serde.workspace = true
 serde_json.workspace = true

@@ -1,5 +1,5 @@
 //! What the game's code fills in on a retail screen, as data
-//! (docs/game/ui-builder.md "Retail screens in a believable state").
+//! (docs/extensions/game/ui-builder.md "Retail screens in a believable state").
 //!
 //! A screen tag lays out every block the game might show: the text for
 //! the party leader over the buttons everyone else lacks, a status line

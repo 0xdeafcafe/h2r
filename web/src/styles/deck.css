@@ -1,4 +1,4 @@
-/* The dense dashboard ("deck", src/deck/Deck.tsx; docs/live/web-boundary.md §3):
+/* The dense dashboard ("deck", src/deck/Deck.tsx; docs/live/web/web-boundary.md §3):
    the console screens' fonts, greens and cut-corner bevelled panels, at a
    working density for admin and ops screens. A scrolling page in real
    pixels, not the 1280 x 720 stage, so 13px figures stay crisp and a table

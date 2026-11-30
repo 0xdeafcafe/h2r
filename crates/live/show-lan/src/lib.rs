@@ -1,4 +1,4 @@
-//! The show channel's LAN carrier (docs/game/rules-world-api.md, "The show
+//! The show channel's LAN carrier (docs/formats/rules/rules-world-api.md, "The show
 //! channel", System Link; slice W11).
 //!
 //! A System Link session has no Live tunnel, so the actor channel's records

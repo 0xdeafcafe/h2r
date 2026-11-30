@@ -1,5 +1,5 @@
 //! The players' tick phases as systems over the World's pools
-//! (docs/engine/sim-world.md, "Systems"): phase 1 `players_before`
+//! (docs/rewrites/sim-world/sim-world.md, "Systems"): phase 1 `players_before`
 //! `0x0014d3a0` ([`before`]) and phase 18 `players_after` `0x0014d8b0`
 //! ([`after`]).
 //!

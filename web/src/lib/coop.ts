@@ -1,5 +1,5 @@
 // Finished co-op campaign games, as `GET /v1/coop/games` lists them
-// (docs/live/live-api.md "Co-op games"). The server derives them from the
+// (docs/live/live-server/api/live-api.md "Co-op games"). The server derives them from the
 // co-op sessions that closed after a guest joined. Everything here is pure.
 
 import { difficultyName, levelName, parseCampaign, type Campaign, type Visibility } from "./sessions";

@@ -1,5 +1,5 @@
 //! Where the converted Halo 1 HUD lands on screen, against where Halo 1
-//! puts it, from the discs' own tags (docs/halo1/hud.md, "Layout").
+//! puts it, from the discs' own tags (docs/extensions/h1-runtime/hud.md, "Layout").
 //!
 //! Each element's rectangle is computed as Halo 2 places the widget the
 //! converter writes (`h1hud::halo2_rect`, E `0x22aff1`) and as Halo 1
@@ -616,7 +616,7 @@ fn weapon_warnings_keep_their_predicate_and_thresholds() {
 /// The zoom-level readout (crosshair type 1, zoomed only): a widget per
 /// sprite of its sequence up to Halo 2's two zoom levels, each placed as
 /// Halo 1 places that sprite. The sniper rifle's is `hud_reticles_scope`
-/// sequence 1, "2x" then "10x" (docs/halo1/hud.md, "Zoom level").
+/// sequence 1, "2x" then "10x" (docs/extensions/h1-runtime/hud.md, "Zoom level").
 #[test]
 #[ignore = "reads the Halo 1 disc ($H1_ISO)"]
 fn the_zoom_level_readout_is_a_widget_per_level() {
@@ -665,7 +665,7 @@ fn the_zoom_level_readout_is_a_widget_per_level() {
 
 /// Every overlay element on the disc is shown always (mask `0x10`): Halo 1
 /// has none shown only empty, reloading or below a threshold, so there is
-/// nothing of that kind to convert (docs/halo1/hud.md).
+/// nothing of that kind to convert (docs/extensions/h1-runtime/hud.md).
 #[test]
 #[ignore = "reads the Halo 1 disc ($H1_ISO)"]
 fn no_overlay_on_the_disc_is_shown_on_a_condition() {

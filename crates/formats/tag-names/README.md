@@ -17,4 +17,4 @@ A developer comparison of retail plugin layouts (the Xbox reference, its fallbac
 
 ## Docs
 
-- [editor/notes/tag-field-names.md](../../../docs/editor/notes/tag-field-names.md)
+- [editor/notes/tag-field-names.md](../../../docs/tools/workspace/notes/tag-field-names.md)

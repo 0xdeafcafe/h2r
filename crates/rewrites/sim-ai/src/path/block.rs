@@ -1,11 +1,11 @@
 //! The search block of the route search (lane 3): `2c3680`, `2c3900`, `2c39f0`, `2c3d40` and
-//! `2c4030` (docs/engine/ai-port-plan.md, "Lane 3"; the region is described in [`super::search`]).
+//! `2c4030` (docs/rewrites/sim-ai/ai-port-plan.md, "Lane 3"; the region is described in [`super::search`]).
 //!
 //! `2c41b0` ([`super::route::plan`]) keeps one search block per segment of a route. Retail's block is
 //! `0xdb0` bytes: a header, 64 nodes of `0x34` bytes at `+0x2c`, the open list's count (`+0xd2c`) and
 //! its 64 slots (`+0xd2e`), and the link the first node ends with (`+0xdae`). [`Search`] is that block
 //! with named fields; the nodes and the open list are `Vec`s, and the two 64s are [`Limits`] a caller
-//! sets, so a bigger map's search is not cut short (docs/engine/sim-rewrite.md, section 1 "Headroom").
+//! sets, so a bigger map's search is not cut short (docs/rewrites/sim-rewrite.md, section 1 "Headroom").
 //!
 //! | Guest | Here | What it does |
 //! |---|---|---|

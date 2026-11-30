@@ -1,5 +1,5 @@
 //! Where an account is signed in, and signing the others out
-//! (docs/live/live-api.md "Sign-ins", docs/live/live-security.md §3).
+//! (docs/live/live-server/api/live-api.md "Sign-ins", docs/live/live-security.md §3).
 //!
 //! A sign-in is one of the account's current keys. Every device makes its
 //! own key (a game install at `h2 live account create` or with a sign-in

@@ -1,6 +1,6 @@
 //! The subject in Studio's own game: the object that stands for the tag
 //! being edited, and what is done after a write the game would otherwise
-//! keep showing the old way (docs/editor/live-editors.md, "The subject").
+//! keep showing the old way (docs/apps/studio/live-editors.md, "The subject").
 //!
 //! - The subject (`App::subject`) is made by `sim.spawn` where
 //!   `app::subject::place` says (the viewport camera's focus in a level,
@@ -168,7 +168,7 @@ impl Play {
                         self.subject.unread.insert(name);
                     }
                     // Now needs nothing; Reload is the build and reload of
-                    // docs/editor/game-view.md (GV6).
+                    // docs/apps/studio/game-view.md (GV6).
                     Effect::Now | Effect::Reload => {}
                 }
             }

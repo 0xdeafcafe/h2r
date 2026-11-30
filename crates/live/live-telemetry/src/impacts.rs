@@ -62,7 +62,7 @@ fn fired(m: &dyn GuestMemory, weapon: u32, index: u32) -> Result<Event, MemFault
 }
 
 fn impact(m: &dyn GuestMemory, report: u32, target: u32) -> Result<Option<Event>, MemFault> {
-    // DAMAGE_REPORT's source geometry, docs/live/live-gamestate.md §7.
+    // DAMAGE_REPORT's source geometry, docs/retail/live-gamestate.md §7.
     let Some(origin) = finite(m.vec3(report.wrapping_add(0x24))?) else {
         return Ok(None);
     };

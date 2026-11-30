@@ -1,5 +1,5 @@
 //! The decorators of a layer draw into the open view
-//! (docs/graphics/native-decorators.md): each item of the current list in
+//! (docs/rewrites/native-render/objects/native-decorators.md): each item of the current list in
 //! the layer whose build is the model decorators' becomes a
 //! [`frame_scene::DecoratorDraw`] with its instances, read by
 //! [`crate::layout::decorators::read`]. What does not read is the view's

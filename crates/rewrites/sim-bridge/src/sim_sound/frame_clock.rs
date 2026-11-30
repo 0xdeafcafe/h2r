@@ -1,5 +1,5 @@
 //! The sound clock outside gameplay ticks
-//! (docs/engine/sound-instances.md, "Frames without a tick").
+//! (docs/rewrites/sim-sound/sound-instances.md, "Frames without a tick").
 //!
 //! Retail steps the sounds in the frame service (`0x125b40`: the loops
 //! `0x21b0e0`, the ends `0x1290d0`), so a loading screen and a menu whose

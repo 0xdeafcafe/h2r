@@ -1,4 +1,4 @@
-//! The page side of the web build (docs/editor/web-editor.md, "How files
+//! The page side of the web build (docs/apps/studio-web/web-editor.md, "How files
 //! get in"): the file picker, a `.map` dropped on the window, the download
 //! of a patched copy, and the status line over the canvas.
 //!

@@ -1,5 +1,5 @@
 //! The Halo 2 Multiplayer Map Pack disc's layout, read from a directory
-//! listing alone (docs/game/map-pack.md section 1): content packages under
+//! listing alone (docs/formats/content/map-pack.md section 1): content packages under
 //! `/demos/dlc/<8 hex digits>/`, each with a `ContentMeta.xbx` and its
 //! `.map` files. Shared by the editor and anything else that needs "is this
 //! the map pack, and where are its maps" answered the same way.

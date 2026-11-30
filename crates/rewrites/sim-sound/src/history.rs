@@ -1,5 +1,5 @@
 //! The sound history counters (tick phase 5, `0x20b660`;
-//! docs/engine/sim-world.md, "The phase stores"): a sound class
+//! docs/rewrites/sim-world/sim-world.md, "The phase stores"): a sound class
 //! that keeps a history remembers which permutation a sound played last,
 //! and a 5-bit counter per remembered permutation falls by one every
 //! `round(rate * [0x45e028])` ticks on a local game, down to zero.

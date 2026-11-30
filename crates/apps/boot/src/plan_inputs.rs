@@ -3,7 +3,7 @@
 //! agent, a window). The played game writes them into a machine snapshot's
 //! build key ([`PlanInputs`]'s `Display`, `snapshot_glue::build_key`), and
 //! the sim rig builds its plan from the fixture's copy
-//! (`registration::rig_registry`, docs/runtime/sim-rig.md), so both map the
+//! (`registration::rig_registry`, docs/apps/boot/sim-rig.md), so both map the
 //! same feature arena pages.
 
 use std::fmt;

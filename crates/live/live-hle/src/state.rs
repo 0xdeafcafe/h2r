@@ -170,13 +170,13 @@ pub(crate) struct State {
     /// joined.
     read_keys: Option<Vec<[u8; 8]>>,
     /// The bot accounts the server leased to this console for this logon
-    /// (docs/game/bots.md §9.5): every bot of each roster it answered
+    /// (docs/live/bots/bots.md §9.5): every bot of each roster it answered
     /// [`State::roster_bots`] with, by xuid, with its gamertag. A local
     /// Clanker signed in as one of these passes a user change without a
     /// key; no other xuid outside the accounts file does. Cleared when the
     /// logon ends.
     leased: Leased,
-    /// The clanker hoppers the server served last (docs/game/bots.md §8),
+    /// The clanker hoppers the server served last (docs/live/bots/bots.md §8),
     /// for the Clankermatch row's playlists, the search and the lobby fill.
     clankers: crate::clankermatch::Marks,
     /// The co-op relay asked of the worker and not answered yet: the
@@ -376,7 +376,7 @@ impl State {
         Ok(Some(users))
     }
     /// The gamertag of the bot account `xuid`, when the server leased it
-    /// to this console in a roster this logon (docs/game/bots.md §9.5).
+    /// to this console in a roster this logon (docs/live/bots/bots.md §9.5).
     fn leased_bot(&self, xuid: u64) -> Option<String> {
         if !live_proto::bots::is_server_xuid(live_proto::Xuid(xuid)) {
             return None;
@@ -552,7 +552,7 @@ impl State {
             status = match reply {
                 Ok(Reply::Logon) => {
                     self.publish_users(m, &users)?;
-                    // The playlist screens filter by them (docs/game/bots.md
+                    // The playlist screens filter by them (docs/live/bots/bots.md
                     // §8.3): ask now, so the first list already has them.
                     if !self.machine()
                         && let Err(e) = self.refresh_clanker_hoppers()
@@ -718,7 +718,7 @@ impl State {
             return Err(INVALID_USER);
         }
         if self.service_user(controller as usize) == 0 {
-            // A leased bot: no presence of its own (docs/game/bots.md §9.5).
+            // A leased bot: no presence of its own (docs/live/bots/bots.md §9.5).
             return Ok(None);
         }
         match (&self.service, self.session()) {
@@ -842,7 +842,7 @@ impl State {
     /// Mark (Some) or unmark (None) this console's open advertisements as
     /// a Forge-mode lobby's (`flags: "forge"`): a shared Forge session's
     /// machines may use the co-op relay
-    /// ([`Sessions::set_forge`], docs/game/forge-design.md).
+    /// ([`Sessions::set_forge`], docs/extensions/forge/forge-design.md).
     pub fn set_forge(&mut self, on: bool) {
         let session = self.session();
         self.sessions
@@ -990,7 +990,7 @@ impl State {
                 eprintln!(
                     "coop-auto: {}'s invitation to session {} is accepted but the game hasn't \
                      taken it after {}s (its reader runs from one menu screen; \
-                     docs/live/live-coop.md 12.1)",
+                     docs/live/coop/live-coop.md 12.1)",
                     v.gamertag,
                     v.session_id,
                     crate::auto::UNREAD_AFTER
@@ -1164,7 +1164,7 @@ impl State {
             .clone()
     }
     /// The hosted session (hex) and its hopper's mark, while this console
-    /// hosts a lobby of a clanker hopper (docs/game/bots.md §8.4).
+    /// hosts a lobby of a clanker hopper (docs/live/bots/bots.md §8.4).
     pub fn clanker_hosted(&self) -> Option<(String, crate::clankermatch::ClankerHopper)> {
         let id = self.sessions.current_id()?;
         let hopper = self.sessions.current_playlist()?;
@@ -1203,7 +1203,7 @@ impl State {
             .map_err(|code| format!("Live is busy ({code:#010x})"))
     }
     /// Asks the server for a bot roster (`POST /games/bots`,
-    /// docs/game/bots.md §9.1); `done` gets the checked roster, or why
+    /// docs/live/bots/bots.md §9.1); `done` gets the checked roster, or why
     /// there is none, on the Live worker. Never waits.
     pub fn roster_bots(
         &self,

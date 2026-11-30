@@ -1,5 +1,5 @@
 //! `firefight.*`: the Firefight runtime of the loaded map
-//! (docs/runtime/agent-api.md, "firefight"; docs/game/firefight.md,
+//! (docs/extensions/agent/agent-api.md, "firefight"; docs/formats/firefight/firefight.md,
 //! "Interfaces"). Wire types only. Game methods: `session.methods` lists
 //! them where the game registered them (`game::agent_glue`).
 //!
@@ -29,7 +29,7 @@ pub mod method {
     /// **Test waves** in a local Forge session: start a wave test, building
     /// the AI ground first when the running map does not hold it, or stop
     /// one ([`super::WavesTestParams`], [`super::WavesTestReply`];
-    /// docs/game/forge-firefight.md, "Test waves"). A `forge.*` method the
+    /// docs/extensions/forge/forge-firefight.md, "Test waves"). A `forge.*` method the
     /// Forge session registers, beside the Firefight runtime's.
     pub const WAVES_TEST: &str = "forge.waves.test";
 }
@@ -88,7 +88,7 @@ pub struct State {
     pub pods: Option<Pods>,
 }
 
-/// The players' drop pods (docs/game/firefight.md, "Drop pods").
+/// The players' drop pods (docs/formats/firefight/firefight.md, "Drop pods").
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Pods {
     /// Pods are on for this match: the Drop Pods setting is on and the kit

@@ -1,5 +1,5 @@
 # phmo: physics model. Names from crates/formats/tags/src/collision.rs (PhysicsModel::decode) and
-# docs/formats/collision.md ("phmo root", "Shapes", "Rigid bodies"). Strides E 0x001ea9c0 / 0x001eaf30.
+# docs/formats/tags/collision.md ("phmo root", "Shapes", "Rigid bodies"). Strides E 0x001ea9c0 / 0x001eaf30.
 # Shape references are {u16 type, u16 index}; types (E 0x001eaf30): 0 sphere, 1 pill, 2 box,
 # 3 triangle, 4 polyhedron, 5 (0xb0 block), 6 (0x20 block), 0xe list, 0xf mopp.
 
@@ -216,7 +216,7 @@ group phmo 0x110 align 4
     0xc u16 child_shape_type -- E 0x001eae11..0x001eae24: the child must be a list
     0xe u16 child_shape_index -- E
     0x10 unknown 0x4 seen=many -- E runtime code pointer (collision.rs Mopp)
-  0xa8 data mopp_codes align 16 -- E 0x001ea9c0 cursor: each mopp's code run in element order, size u32 at run +0x20 rounded to 16 (docs/formats/mopp.md)
+  0xa8 data mopp_codes align 16 -- E 0x001ea9c0 cursor: each mopp's code run in element order, size u32 at run +0x20 rounded to 16 (docs/formats/mopp/mopp.md)
   0xb0 unknown 0x8 seen=zero
   0xb8 block ragdoll_constraints 0x94 align 8 -- E constraint type 2 (0x001eb1b0); limits read at 0x001d7b4f (collision.md "Constraints")
     0x0 struct header constraint_header

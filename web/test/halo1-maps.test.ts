@@ -5,7 +5,7 @@ import { isHalo1Map, mapTitle, setGameArtForTest, setMapTitles } from "../src/st
 import { gameMapGroupLabel, geometryChanged } from "../src/state/maps";
 
 // An invented manifest in the shape `h2 live assets extract` writes for
-// converted Halo 1 maps (docs/live/live-art.md, "Halo 1 maps").
+// converted Halo 1 maps (docs/live/live-server/art/live-art.md, "Halo 1 maps").
 const MANIFEST = {
   version: 1,
   images: { "map/h1_alpha/preview": { file: "map/h1_alpha/preview.png", width: 3, height: 2 } },

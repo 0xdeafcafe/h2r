@@ -1,4 +1,4 @@
-// The world's cull on the GPU (docs/graphics/native-world.md, "Cull"):
+// The world's cull on the GPU (docs/rewrites/native-render/world/native-world.md, "Cull"):
 // each draw's world bounds against the view's planes and, for a view the
 // pass can serve, a depth pyramid. It writes `instance_count` (word 1 of
 // each 20-byte slot) of the two indirect buffers the world draws from:

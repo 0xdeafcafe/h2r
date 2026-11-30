@@ -1,4 +1,4 @@
-//! The Firefight HUD (docs/game/firefight.md, "The HUD"): the block at the
+//! The Firefight HUD (docs/formats/firefight/firefight.md, "The HUD"): the block at the
 //! bottom right, above Halo 2's score plate, as kit elements, in Halo 2's
 //! own HUD font and colour. What it shows and how is Halo 3: ODST's
 //! Firefight (a lives count, the set's numeral, a circle a round and a
@@ -127,7 +127,7 @@ pub const COUNT_LONGEST: &str = "99";
 pub const COUNT_MAX: u16 = 99;
 
 /// The gap between the kit's two pills: the retail panel's, its count
-/// step (53) less a pill's width (50) (V: `grenade_bkd`; docs/game/hud-kit.md,
+/// step (53) less a pill's width (50) (V: `grenade_bkd`; docs/tools/hud-kit/hud-kit.md,
 /// "The pill").
 pub const PILL_GAP: i16 = 3;
 /// From one pill's left edge to the next's: the kit pill's width

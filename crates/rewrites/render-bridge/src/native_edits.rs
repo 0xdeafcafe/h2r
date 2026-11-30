@@ -1,5 +1,5 @@
 //! The native renderer's refresh queue for live edits
-//! (docs/editor/realtime-edits.md, "The native refresh").
+//! (docs/apps/studio/realtime-edits.md, "The native refresh").
 //!
 //! The hot-edit glue pushes one [`Edit`] per owner a batch changed, after
 //! the batch applies: a raw owner's ([`Edit::Section`], [`Edit::Model`],

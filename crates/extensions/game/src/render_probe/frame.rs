@@ -1,4 +1,4 @@
-//! The frame recorder's producer (docs/runtime/agent-api-render.md,
+//! The frame recorder's producer (docs/extensions/agent/agent-api-render.md,
 //! "`render.frame`"): the observer each sealed frame carries to the render
 //! thread. The frame graph's walk tells it each pass, slot, stage, draw,
 //! clear and copy; while `render.frame` is armed it records them through
@@ -98,7 +98,7 @@ fn stats(id: SceneId, present: u64, options: RenderOptions) -> FrameGraphStats {
 }
 
 /// `render.frame` and `render.stats`' `gpu` for what the timestamp ring
-/// has (docs/runtime/agent-api-render.md, "GPU time per stage").
+/// has (docs/extensions/agent/agent-api-render.md, "GPU time per stage").
 fn gpu_times(timing: &Timing, skipped: u64) -> GpuTimes {
     let empty = |status, reason: &str| GpuTimes {
         status,

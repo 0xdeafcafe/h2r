@@ -22,6 +22,6 @@ The feature registry. A feature declares the named points it attaches to; the re
 
 ## Docs
 
-- [feature-engine.md](../../../docs/engine/feature-engine.md)
-- [guest-layout.md](../../../docs/engine/guest-layout.md)
+- [feature-engine.md](../../../docs/hooking/hooks/feature-engine.md)
+- [guest-layout.md](../../../docs/hooking/guest-layout/guest-layout.md)
 - [switches.md](../../../docs/runtime/switches.md)

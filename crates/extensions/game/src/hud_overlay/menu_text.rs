@@ -408,7 +408,7 @@ mod tests {
     /// A button prompt follows the device in use: one string lays out and
     /// draws the keyboard set's glyph (its own record and width) on the
     /// keyboard and the pad's glyph on a controller
-    /// (`docs/input/button-icons.md`).
+    /// (`docs/platform/input/button-icons.md`).
     #[test]
     fn a_button_prompt_follows_the_input_in_use() {
         use font::icons::IconChoice;

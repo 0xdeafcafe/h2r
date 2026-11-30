@@ -1,5 +1,5 @@
 //! Dock identities and the default layout of each scope
-//! (docs/editor/studio-redesign.md, "The shell").
+//! (docs/apps/studio/studio-redesign.md, "The shell").
 //!
 //! Every scope has its own dockspace ([`dock_name`]) and its own windows,
 //! so Dear ImGui keeps each scope's arrangement, and the tab picked in
@@ -336,7 +336,7 @@ pub(super) fn dock_beside(window: &WindowKey, anchor: &WindowKey) -> bool {
 
 /// Brings the Game panel into the central area, a tab beside the
 /// viewport, when the game this editor started appears
-/// (docs/editor/game-view.md, "Editing in the panel"). Dear ImGui's
+/// (docs/apps/studio/game-view.md, "Editing in the panel"). Dear ImGui's
 /// settings keep it there.
 #[derive(Debug, Default)]
 pub(super) struct GameDock {

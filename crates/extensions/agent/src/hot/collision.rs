@@ -1,5 +1,5 @@
 //! Collision live: `edit.collision.stage` and `edit.collision.commit`
-//! (docs/editor/realtime-edits.md, "Collision"; docs/runtime/agent-api.md,
+//! (docs/apps/studio/realtime-edits.md, "Collision"; docs/extensions/agent/agent-api.md,
 //! "Collision edits").
 //!
 //! The lifted game reads collision in place, through each BSP's eight
@@ -57,7 +57,7 @@ use tags::collision::{BSP_BLOCKS_SIZE, BSP_STRIDES, Bsp};
 use super::{Stages, WithGuest, address, edit_error, invalid, object, permit, raw_bytes, whole, with};
 use crate::{Access, Agent, ConnId};
 
-/// A structure BSP's fields (docs/formats/structure-bsp.md,
+/// A structure BSP's fields (docs/formats/tags/structure-bsp.md,
 /// `tags::pathfinding`, `geometry_edit::level_collision`).
 pub mod sbsp {
     /// The collision material block: surfaces index it.

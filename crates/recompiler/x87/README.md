@@ -23,7 +23,7 @@ Exact software x87: the 80-bit extended arithmetic that the recompiler treats as
 
 ## Docs
 
-- [lifter/FLOAT-ABI.md](../../../docs/lifter/FLOAT-ABI.md)
-- [lifter/x87-transcendentals.md](../../../docs/lifter/x87-transcendentals.md)
-- [lifter/x87-native.md](../../../docs/lifter/x87-native.md)
-- [lifter/FLOAT.md](../../../docs/lifter/FLOAT.md)
+- [lifter/FLOAT-ABI.md](../../../docs/recompiler/x87/float-abi.md)
+- [lifter/x87-transcendentals.md](../../../docs/recompiler/x87/x87-transcendentals.md)
+- [lifter/x87-native.md](../../../docs/recompiler/emit/x87-native.md)
+- [lifter/FLOAT.md](../../../docs/recompiler/float.md)

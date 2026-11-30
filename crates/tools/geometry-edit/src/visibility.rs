@@ -1,9 +1,9 @@
 //! A structure section's visibility MOPP code (section `+0x28`, a data
 //! resource) and its reorder table (`+0x30`, `u16`s), for a grown write
-//! (docs/editor/modeling-targets.md, "Structure BSP render geometry").
+//! (docs/tools/mesh-edit/modeling-targets.md, "Structure BSP render geometry").
 //!
 //! The layout is the one `h1convert::structure::visibility_mopp` writes
-//! and docs/halo1/multiplayer.md ("The converted structure BSP") explains:
+//! and docs/tools/h1/multiplayer/multiplayer.md ("The converted structure BSP") explains:
 //! one leaf per subpart (one subpart per part, keyed by the part's index)
 //! over the part's box, and the table the keys in the order the engine's
 //! walk visits the leaves (`table[..n]`) and each key's position

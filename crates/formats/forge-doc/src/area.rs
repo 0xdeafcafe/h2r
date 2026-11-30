@@ -1,4 +1,4 @@
-//! Areas on netgame flags (docs/game/gametype-markers.md, "In the document").
+//! Areas on netgame flags (docs/formats/game-markers/gametype-markers.md, "In the document").
 use game_markers::Shape;
 use serde::{Deserialize, Serialize};
 

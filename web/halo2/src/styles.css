@@ -120,7 +120,7 @@ button.link { background: none; border: 0; color: var(--g-amber); cursor: pointe
   z-index: -1;
 }
 /* The room as Blender rendered it: shown until the live one is ready, and
-   kept where it cannot be drawn (docs/runtime/web-room.md, "The stills"). */
+   kept where it cannot be drawn (docs/apps/h2-web/web-room.md, "The stills"). */
 .land::before {
   content: "";
   position: fixed;

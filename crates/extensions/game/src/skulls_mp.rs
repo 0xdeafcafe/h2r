@@ -1,4 +1,4 @@
-//! Skulls in multiplayer games (docs/game/skulls.md "In multiplayer").
+//! Skulls in multiplayer games (docs/extensions/game/skulls.md "In multiplayer").
 //!
 //! **Why only two.** Every reader of the skull array (`0x4f55dc`) tests the
 //! active game options for a campaign (`[[0x4e6948]+8] == 1`) before it
@@ -361,7 +361,7 @@ pub fn restore_placement<M: Gm>(m: &mut M, placement: u32, old: [u16; 2]) -> boo
 // ---- Firefight ----
 
 /// The engine's skull array: one byte per skull, 1 = on
-/// (docs/game/skulls.md "What the game does").
+/// (docs/extensions/game/skulls.md "What the game does").
 pub const SKULL_ARRAY: u32 = 0x4f55dc;
 
 /// Skulls whose readers only the actors reach: Assassins, Thunderstorm,
@@ -676,7 +676,7 @@ impl MpSkulls {
     }
 
     /// The game's state as a machine snapshot keeps it
-    /// (docs/runtime/snapshots.md): the active set, which effects have
+    /// (docs/runtime/snapshot/snapshots.md): the active set, which effects have
     /// said they act, and the host's profiles as last read. Choices are
     /// the settings store's.
     fn save_state(&self) -> Vec<u8> {
@@ -754,7 +754,7 @@ pub struct SkullsMp(pub Arc<MpSkulls>);
 
 impl hooks::Feature for SkullsMp {
     fn manifest(&self) -> hooks::Manifest {
-        hooks::Manifest::new(FEATURE, "Skulls in multiplayer games").doc("docs/game/skulls.md")
+        hooks::Manifest::new(FEATURE, "Skulls in multiplayer games").doc("docs/extensions/game/skulls.md")
     }
     fn build(&self, b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {
         use hooks::Flow;
@@ -850,7 +850,7 @@ impl hooks::Feature for SkullsMp {
                 Ok(())
             });
         // A Firefight host's AI skulls: each reader's campaign gate
-        // (docs/game/skulls.md, "In Firefight"). Optional: an image built
+        // (docs/extensions/game/skulls.md, "In Firefight"). Optional: an image built
         // without the gates' entries drops them with a note, and the rest
         // of the multiplayer skulls stay.
         for gate in &guest_layout::points::skull_gates::GATES {

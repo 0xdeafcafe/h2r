@@ -1,5 +1,5 @@
 //! The kit's grenade-row pieces as one HUD, for the kit's own tests
-//! (docs/game/hud-kit.md, "The pill"): a short pill cut from the frag
+//! (docs/tools/hud-kit/hud-kit.md, "The pill"): a short pill cut from the frag
 //! pill's art, a text where a pill's count sits, and the battery strip's
 //! end under it, beside the motion tracker fullscreen and the grenade
 //! row's next pill in split screen. No game draws it: it is not

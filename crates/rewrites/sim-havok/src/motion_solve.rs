@@ -1,4 +1,4 @@
-//! The solver-side motion virtuals (docs/engine/havok-step.md, "Motions"
+//! The solver-side motion virtuals (docs/rewrites/sim-havok/havok-step.md, "Motions"
 //! and "The island solve"): `vt[+0x0c]` integrates the pending forces and
 //! fills the body's accumulator, `vt[+0x10]` takes the solved velocities
 //! back and integrates the pose. Both are `thiscall` on the motion with

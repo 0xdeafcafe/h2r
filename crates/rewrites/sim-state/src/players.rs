@@ -1,5 +1,5 @@
 //! Players and local users' first-person state as accessors over the
-//! World's [`PlayersState`] (docs/engine/sim-world.md, "The players store"),
+//! World's [`PlayersState`] (docs/rewrites/sim-world/sim-world.md, "The players store"),
 //! and the animation channels as typed views over any [`Mem`]. The HUD's two
 //! address-returning lookups, `local_player` and `player_by_datum`, stay
 //! views over [`PlayersMem`] until the seats slice moves them.

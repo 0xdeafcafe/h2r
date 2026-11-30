@@ -97,7 +97,7 @@ impl App {
     /// A new session document, its steps numbered on the tag document's
     /// clock (`TagDoc::next_step`): the steps of a graph's tab are its
     /// tag's writes and its documents' edits, undone in the order made
-    /// (docs/editor/studio-flow.md, "Shared patterns").
+    /// (docs/apps/studio/studio-flow.md, "Shared patterns").
     fn anim_add(&mut self, doc: AnimationDocument) -> u64 {
         let mut doc = doc;
         doc.clip.share_steps(self.tags.step_clock());

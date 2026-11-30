@@ -1,6 +1,6 @@
 //! `native-decorators`: the model decorators of the scene's layer 3 drawn
 //! by the native renderer, instanced, instead of the guest's build and
-//! per-instance draws (docs/graphics/native-decorators.md). On with the
+//! per-instance draws (docs/rewrites/native-render/objects/native-decorators.md). On with the
 //! native renderer (`impl.render.native`).
 //!
 //! The Rust view builds the visible model placements from its portal windows.
@@ -104,7 +104,7 @@ pub struct NativeDecorators;
 impl Feature for NativeDecorators {
     fn manifest(&self) -> Manifest {
         Manifest::new(ID, "Model decorators drawn instanced by the native GPU renderer").always_on()
-            .doc("docs/graphics/native-decorators.md")
+            .doc("docs/rewrites/native-render/objects/native-decorators.md")
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {

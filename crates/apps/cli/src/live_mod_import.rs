@@ -1,5 +1,5 @@
 //! `h2 live maps import FILE`: turn a third-party mod into a map package
-//! that shares no retail bytes (docs/game/maps.md §5, "Importing a mod").
+//! that shares no retail bytes (docs/formats/content/maps.md §5, "Importing a mod").
 //!
 //! Many old mods are whole modded `.map` files, which hold the retail map's
 //! bytes and may never be shared. Import reads the retail map the mod is
@@ -638,7 +638,7 @@ pub fn extras_in(dir: &Path) -> Result<Extras> {
     })
 }
 
-/// The Mods page's extras a package's `mod.toml` names (docs/game/maps.md
+/// The Mods page's extras a package's `mod.toml` names (docs/formats/content/maps.md
 /// §5, "A mod's page"), for `publish`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PageExtras {

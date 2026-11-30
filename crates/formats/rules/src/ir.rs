@@ -2,7 +2,7 @@
 //!
 //! The binary form is canonical: [`Ir::decode`] accepts exactly the bytes
 //! [`Ir::encode`] writes, so the SHA-256 of the encoding ([`Ir::id`]) names
-//! a script everywhere. See `docs/game/rules-engine.md`, "The IR and the VM".
+//! a script everywhere. See `docs/formats/rules/rules-engine.md`, "The IR and the VM".
 
 use content::Sha256;
 
@@ -149,7 +149,7 @@ pub struct Header {
     pub game_type: Type,
     /// The built-in game whose rules the script plays under its own record
     /// (`uses slayer`): the script holds settings only. One of the retail
-    /// types. See `docs/game/game-types-without-carriers.md`, "The header".
+    /// types. See `docs/formats/rules/game-types-without-carriers.md`, "The header".
     pub uses: Option<Type>,
     /// Teams the script needs; 0 is any.
     pub teams: u8,
@@ -168,7 +168,7 @@ impl Header {
     /// The retail engine index the script's record is on: the `uses`
     /// game's, else the type's ([`Type::engine`]). Every script record
     /// moves to index 2 in GT2 of
-    /// `docs/game/game-types-without-carriers.md`.
+    /// `docs/formats/rules/game-types-without-carriers.md`.
     pub fn engine(&self) -> u8 {
         self.uses.unwrap_or(self.game_type).engine()
     }
@@ -294,7 +294,7 @@ pub enum LabelKind {
     Spawn,
     /// The points of a flight path: placements numbered from 0 with no
     /// gap, at least two. Passed to `fly`, never visited
-    /// (docs/game/rules-world-api.md, "Vehicles and drop ships").
+    /// (docs/formats/rules/rules-world-api.md, "Vehicles and drop ships").
     Path,
 }
 

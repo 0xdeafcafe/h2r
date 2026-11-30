@@ -1,4 +1,4 @@
-//! The start-of-match warm-up (docs/game/bots.md, "Warm-up"): for the
+//! The start-of-match warm-up (docs/live/bots/bots.md, "Warm-up"): for the
 //! first seconds of its first life in a match a bot looks round and moves
 //! off its spawn as usual but picks no target, so it does not shoot,
 //! throw or melee. How long is the bot's own, from its name (the

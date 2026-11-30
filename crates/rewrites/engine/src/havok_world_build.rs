@@ -1,6 +1,6 @@
 //! Halo's Havok world builder `0x001c2d40`, its agent-group registrations
 //! `0x001c3a40` and the world's listener builder `0x002784c0`, in Rust
-//! (docs/engine/world-teardown.md, "Physics rebuild `0x1c2690`" step 6 and
+//! (docs/rewrites/engine/world-teardown.md, "Physics rebuild `0x1c2690`" step 6 and
 //! "The world builder"). The rebuild's step 6 makes the world, its
 //! broadphase arrays, the agent table and the listeners; the constructors
 //! stay guest calls ([`Callee`]) until the entity and world API lane

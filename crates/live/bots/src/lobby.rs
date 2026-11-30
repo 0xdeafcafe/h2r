@@ -1,4 +1,4 @@
-//! Why a lobby will not start (docs/game/bots.md §4.2, "The start
+//! Why a lobby will not start (docs/live/bots/bots.md §4.2, "The start
 //! check"): what the game's start state (`LOBBY_START_STATE`, `0x19a2ce`)
 //! reads, read the same way, so the log can say which check holds a
 //! Start press back.
@@ -43,7 +43,7 @@ pub const MAP_FAILED_HERE: u32 = 0x004c_d8f8;
 pub const SESSION: u32 = 0x0052_7364;
 /// The target session's address: the session a matchmaking search hosts
 /// or joins, and its game is played in, beside the party's squad session
-/// (docs/game/bots.md §8.4, "The matchmaking host's lobby"). `0x65340`
+/// (docs/live/bots/bots.md §8.4, "The matchmaking host's lobby"). `0x65340`
 /// picks the squad session for life-cycle types 1 to 4 and this one for
 /// 6 to 9 (its table at `0x65520`); `0x59780` prefers it whenever it has
 /// a state.
@@ -301,7 +301,7 @@ pub fn lobby_players(m: &dyn GuestMemory, f: &Facts) -> R<Option<u32>> {
 /// what `0x66050` holds against the hopper's party bounds). Every console
 /// of the party and each of its guests has a player there, and no phantom
 /// does: a Clankermatch's phantoms join the target session only
-/// (docs/game/bots.md §8.4, "Phantoms only"). `None` out of such a lobby,
+/// (docs/live/bots/bots.md §8.4, "Phantoms only"). `None` out of such a lobby,
 /// or with the squad session out of its lobby states.
 pub fn party_players(m: &dyn GuestMemory, f: &Facts) -> R<Option<u32>> {
     if !matchmaking_host(f) || !f.state.is_some_and(lobby_state) {

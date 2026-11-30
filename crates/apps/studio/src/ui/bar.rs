@@ -1,5 +1,5 @@
 //! The fixed bar under the main menu
-//! (docs/editor/studio-redesign.md, "The shell"): one row, the tab strip
+//! (docs/apps/studio/studio-redesign.md, "The shell"): one row, the tab strip
 //! (`doc_tabs`: Home, then the open documents) with the game link at the
 //! right end.
 

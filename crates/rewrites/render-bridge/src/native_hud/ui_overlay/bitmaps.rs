@@ -1,4 +1,4 @@
-//! Bitmap widgets on the overlay (docs/graphics/native-post-hud.md, "The
+//! Bitmap widgets on the overlay (docs/rewrites/native-render/post/native-post-hud.md, "The
 //! menus on the overlay", "Bitmap widgets"): what the bitmap widget's
 //! draw `0x002b0540` makes, read at the sorted list as one quad with its
 //! texture, tint, blend and coordinates, or why the game draws it.
@@ -150,7 +150,7 @@ pub mod at {
     /// full datum at `+4`, the data pointer at `+8`).
     pub const TAG_INSTANCES: u32 = 0x004e_3b44;
     /// The tag index header: the scenario's datum at `+0x0c`, the slot
-    /// count at `+0x18` (docs/engine/tag_get_checked.md).
+    /// count at `+0x18` (docs/hooking/guest-layout/tag_get_checked.md).
     pub const TAG_INDEX: u32 = 0x0054_7f00;
     /// The UI camera's distance (`0x002360c3`).
     pub const CAMERA_DISTANCE: u32 = 0x0054_d5b0;

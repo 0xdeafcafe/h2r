@@ -2,7 +2,7 @@
 //!
 //! Halo 1 keeps its BSPs under nodes (a node's BSP `i` is permutation `i`
 //! of the node's region); Halo 2 keeps them under region permutations
-//! (docs/formats/collision.md). So permutation `p` of region `r` gets, in
+//! (docs/formats/tags/collision.md). So permutation `p` of region `r` gets, in
 //! node order, BSP `p` of every node whose region is `r`, and the BSP's
 //! leading word holds that node's index (D: the retail word varies 0..=7,
 //! which fits a node index; not established). Each BSP is the same
@@ -12,7 +12,7 @@
 //! sees an object's collision only through its physics model or, with
 //! none, through the permutation's BSP physics slots: one `0x70`-byte slot
 //! per BSP, a Havok shape over the BSP inside a MOPP tree whose code keys
-//! the BSP's surfaces by index (docs/formats/collision.md, "BSP
+//! the BSP's surfaces by index (docs/formats/tags/collision.md, "BSP
 //! physics"). Retail writes the slots exactly for the `coll`s of scenery
 //! with no `phmo`, so [`convert_collision`] takes that choice. Without
 //! them the player walks through converted scenery.

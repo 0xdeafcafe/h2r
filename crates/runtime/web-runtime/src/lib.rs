@@ -1,4 +1,4 @@
-//! The runtime the lifted game needs in the browser (docs/runtime/web-runtime.md).
+//! The runtime the lifted game needs in the browser (docs/runtime/web-runtime/web-runtime.md).
 //!
 //! The page's game worker loads this crate built for
 //! `wasm32-unknown-unknown`, beside the module the WebAssembly lifter

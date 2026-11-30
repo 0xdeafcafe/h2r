@@ -1,13 +1,13 @@
 # Simulation rewrite: phase 1, animation
 
-Status: Partly built (1a to 1d; the table in [sim-rewrite.md](sim-rewrite.md) gives each slice).
+Status: Partly built (1a to 1d; the table in [sim-rewrite.md](../rewrites/sim-rewrite.md) gives each slice).
 Native only, no switch.
 
-The animation phase of [sim-rewrite.md](sim-rewrite.md): sampling (1a), node matrices (1b), unit pose, markers and first-person bodies (1c), manager and graph resolve (1d).
+The animation phase of [sim-rewrite.md](../rewrites/sim-rewrite.md): sampling (1a), node matrices (1b), unit pose, markers and first-person bodies (1c), manager and graph resolve (1d).
 
 ## Phase 1a: animation sampling
 
-Built; the contract is [anim-sampling.md](anim-sampling.md). The boundary is
+Built; the contract is [anim-sampling.md](../rewrites/sim-anim/anim-sampling.md). The boundary is
 the three evaluation wrappers `0x00279d80` (plain frame), `0x00279e40`
 (positional blend) and `0x0027a060` (interpolated), with everything below
 them: `2798a0`, the ~60 per-node evaluators `27a6e0..28c090`, every codec
@@ -43,9 +43,9 @@ lanes on and off, and the `#[ignore]` disc sweep at four frames per animation.
 ## Phases 1b to 1d
  One Rust call (`sim_anim::build_matrices`, through
 `engine::sim_anim::skeleton`) builds every node matrix of an object at the
-loop's entry in `bd090` ([skeleton-walk.md](skeleton-walk.md)). `1dd1c0` runs
+loop's entry in `bd090` ([skeleton-walk.md](../rewrites/engine/skeleton-walk.md)). `1dd1c0` runs
 the same leaves for the animation graph's callers; `sim_anim::graph_matrices`
-computes it in one call ([skeleton-walk.md](skeleton-walk.md#the-graph-walk-1dd1c0)).
+computes it in one call ([skeleton-walk.md](../rewrites/engine/skeleton-walk.md#the-graph-walk-1dd1c0)).
 The body answers (`anim.graph_walk`); a plan the walk declines panics with
 its reason. The ports `sim.port.transform_compose` and
 `sim.port.pose_matrix` install only where no subsystem body owns their point.
@@ -56,13 +56,13 @@ it calls.
 
 | Slice | Guest function | Port (vehicle) | Rust entry | Page |
 |---|---|---|---|---|
-| Markers | `b8d30`, wrapper `1d90b0`; scan `1d8f00`, transform fill `1d8f50`, basis leaf `141e10` | `sim_native::marker` | `sim_anim::model_markers` through `engine::sim_anim::markers` | [markers.md](markers.md) |
-| First-person palette | `16760c` | `sim_physics::first_person` | `sim_anim::palette` through `engine::sim_anim::palette` | [palette.md](palette.md) |
-| Unit pose | `112070` | `sim_native::unit::run` | plans the base and aim channels, angle projections and overlay tail one guest call at a time | [unit-pose.md](unit-pose.md) |
+| Markers | `b8d30`, wrapper `1d90b0`; scan `1d8f00`, transform fill `1d8f50`, basis leaf `141e10` | `sim_native::marker` | `sim_anim::model_markers` through `engine::sim_anim::markers` | [markers.md](../rewrites/engine/markers.md) |
+| First-person palette | `16760c` | `sim_physics::first_person` | `sim_anim::palette` through `engine::sim_anim::palette` | [palette.md](../rewrites/engine/palette.md) |
+| Unit pose | `112070` | `sim_native::unit::run` | plans the base and aim channels, angle projections and overlay tail one guest call at a time | [unit-pose.md](../rewrites/engine/unit-pose.md) |
 | Unit aim | `c7840` (nine return sites) | checked segment plan | `sim_anim::unit_aim` | |
-| First-person filters | `166d75` (40 return sites; five calls to `11eed0` can run within the segment) | checked segment plan | `sim_anim::first_person_filters` | [first-person-filters.md](first-person-filters.md) |
+| First-person filters | `166d75` (40 return sites; five calls to `11eed0` can run within the segment) | checked segment plan | `sim_anim::first_person_filters` | [first-person-filters.md](../rewrites/engine/first-person-filters.md) |
 
-The [channel manager](animation-manager.md) receives the unit pose's calls
+The [channel manager](../rewrites/sim-anim/animation-manager.md) receives the unit pose's calls
 through the dispatcher. Its contract describes the channel writes, callback
 frames and sampling view that the phase 1d arms compare.
 
@@ -84,5 +84,5 @@ at the boundaries and requires every site. The phase 1c ladder and cumulative
 timing gate are in the table above.
 
 The unit animation state `111650` is a body of the object update (slice 6c,
-[object-update.md](object-update.md)).
+[object-update.md](../rewrites/sim-objects/object-update.md)).
 

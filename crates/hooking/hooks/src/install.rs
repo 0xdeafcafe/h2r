@@ -21,7 +21,7 @@ use crate::{Call, Flow, Hook, ImplFn, Obs, Run};
 
 /// The continuation that runs a chain's `after` hooks and observers when
 /// the hooked function returns; named in snapshot quiescence reports, with
-/// the shadow entry it called (docs/runtime/snapshots.md).
+/// the shadow entry it called (docs/runtime/snapshot/snapshots.md).
 pub const AFTER_HOOKS: &str = "feature: after hooks";
 
 /// Tell every implementation that asked ([`HookRef::when_shared`](crate::HookRef::when_shared))

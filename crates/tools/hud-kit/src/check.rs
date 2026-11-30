@@ -1,4 +1,4 @@
-//! The eleven checks (docs/game/hud-kit.md, "The preview and the checks"),
+//! The eleven checks (docs/tools/hud-kit/hud-kit.md, "The preview and the checks"),
 //! over each state and screen mode of a HUD; each finding names the check,
 //! the elements and, where it has one, the state and mode.
 

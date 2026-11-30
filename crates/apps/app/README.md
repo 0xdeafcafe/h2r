@@ -28,7 +28,7 @@ The host shell: the window, presentation of the guest's frames, live input, the 
 
 ## Docs
 
-- [app.md](../../../docs/runtime/app.md)
-- [graphics.md](../../../docs/graphics/graphics.md)
-- [host-keyboard.md](../../../docs/input/host-keyboard.md)
-- [high-framerate.md](../../../docs/game/high-framerate.md)
+- [app.md](../../../docs/apps/app/app.md)
+- [graphics.md](../../../docs/platform/gfx/graphics.md)
+- [host-keyboard.md](../../../docs/platform/input/host-keyboard.md)
+- [high-framerate.md](../../../docs/extensions/game/high-framerate.md)

@@ -12,13 +12,13 @@
 //! (`0x00212f40`), with settings 12..14 cleared (`0x00193010`). Here each
 //! variant is the record of a script ([`variants`]): the same stock record
 //! and changes, written as the script's settings, so every default entry is
-//! mode 2 (docs/live/live-matchmaking.md, "6.8 The default set"). The
+//! mode 2 (docs/live/live-hle/live-matchmaking.md, "6.8 The default set"). The
 //! timings here are the game's (30 s base wait and 150 s search timeout
 //! for small games, 45 s and 300 s for big team games); the playlists,
 //! their sizes, maps and weights are this project's choice.
 //!
 //! After the eight human playlists come eight clanker playlists
-//! (docs/game/bots.md §8, §9.4 item 1): Clankermatch hoppers, where every
+//! (docs/live/bots/bots.md §8, §9.4 item 1): Clankermatch hoppers, where every
 //! other player is a bot the host runs. Their descriptors are ordinary ones;
 //! what makes them clanker hoppers is [`Playlist::clankers`], which the
 //! server keeps beside the file and serves as
@@ -27,7 +27,7 @@
 //!
 //! The default rotation uses maps from the base disc and Multiplayer Map
 //! Pack. Live filters the published rotation for consoles that cannot load
-//! the pack (docs/live/live-matchmaking.md, "Map Pack rotations").
+//! the pack (docs/live/live-hle/live-matchmaking.md, "Map Pack rotations").
 
 use super::clankers::Clankers;
 use super::layout::{Descriptor, Entry, PLAYLIST_IDS, Rules, default_skill_ceiling, start_waits};
@@ -259,7 +259,7 @@ pub struct Playlist {
     pub base_wait_ms: u32,
     pub search_timeout_ms: u32,
     pub entries: Vec<DefaultEntry>,
-    /// A clanker hopper's mark (docs/game/bots.md §9.4 item 1): not a game
+    /// A clanker hopper's mark (docs/live/bots/bots.md §9.4 item 1): not a game
     /// field, kept beside the descriptor and served on
     /// `GET /v1/hoppers/clankers`. `None` for a human hopper.
     pub clankers: Option<Clankers>,
@@ -572,7 +572,7 @@ pub fn playlists() -> Vec<Playlist> {
             clankers: None,
         },
     ];
-    // Clankermatch (docs/game/bots.md §8): one human (or a party) and bots
+    // Clankermatch (docs/live/bots/bots.md §8): one human (or a party) and bots
     // up to the most players. Every descriptor is an unranked type: the
     // game's own search and lobby read it, and a ranked type's party and
     // team-size rules are made for filling a game with humans. An unranked

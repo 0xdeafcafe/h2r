@@ -1,4 +1,4 @@
-//! When iOS shows its on-screen controls (`GCVirtualController`, docs/runtime/ios.md).
+//! When iOS shows its on-screen controls (`GCVirtualController`, docs/apps/h2host/ios.md).
 //!
 //! The overlay is itself a controller: the GameController backend sees it
 //! as one more extended gamepad, so it drives player one like any pad.

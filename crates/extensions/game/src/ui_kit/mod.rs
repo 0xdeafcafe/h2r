@@ -1,6 +1,6 @@
 //! The UI kit: screens of ours over [`crate::list_class`], declared rather
 //! than hand-wired, so the mistakes earlier screens made cannot be made
-//! again (docs/game/ui-screens.md).
+//! again (docs/extensions/game/ui-screens.md).
 //!
 //! - [`animation`]: tick-driven page transitions for the UI builder.
 //! - [`card`]: cards, the card row and the carousel, from a doc's `cards:`
@@ -14,7 +14,7 @@
 //! - [`ids`]: the one registry of string-id families, checked at compile
 //!   time.
 //! - [`inject`]: our screens as real `wgit` tags in the maps
-//!   (docs/game/ui-in-maps.md).
+//!   (docs/extensions/game/ui-in-maps.md).
 //! - [`retail_edits`]: retail screens' tag edits as data, applied to the
 //!   maps with our screens.
 //! - [`input`]: events as inputs, named glyphs and legends, the opener's

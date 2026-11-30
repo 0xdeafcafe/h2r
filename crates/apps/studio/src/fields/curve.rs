@@ -1,5 +1,5 @@
 //! The curve editor of a `view=function` data field
-//! (docs/editor/rich-editors.md, "Curves"): the row's small plot of the
+//! (docs/apps/studio/rich-editors.md, "Curves"): the row's small plot of the
 //! curve, and the dialog that shows it large with the type's handles.
 //! Both read and write the function blob through `TagDoc` alone: every
 //! write is a byte write of the same length at the data's start, except
@@ -209,7 +209,7 @@ fn type_name(kind: FunctionType) -> String {
     }
 }
 
-/// A shape's name (type 2; names **S**, docs/formats/effects.md).
+/// A shape's name (type 2; names **S**, docs/formats/tags/effects.md).
 fn shape_name(sub: u8) -> String {
     [
         "Linear",

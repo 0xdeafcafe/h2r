@@ -1,4 +1,4 @@
-//! The typed-record ratchet (docs/engine/sim-world.md, "Typed records"):
+//! The typed-record ratchet (docs/rewrites/sim-world/sim-world.md, "Typed records"):
 //! `untyped-bytes.toml` bounds the bytes of each `record!` record that no
 //! field names. Add a record to [`RECORDS`] when it is declared.
 

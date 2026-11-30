@@ -1,6 +1,6 @@
 //! Play and pair: start the game on the map being edited, or attach to a
 //! game already running, and keep the two together while it runs
-//! (docs/editor/editor.md, "Play and pair").
+//! (docs/apps/studio/editor.md, "Play and pair").
 //!
 //! * [`launch`]: the `h2 play` command, the `h2` binary, socket discovery.
 //! * [`link`]: the agent socket, on its own thread.
@@ -73,7 +73,7 @@ pub const LAUNCH_WAIT: Duration = Duration::from_secs(20 * 60);
 /// How often edits are looked for and sent while paired.
 pub const PUSH_EVERY: Duration = Duration::from_millis(200);
 /// A pause holds this long at most before the game resumes by itself
-/// (the agent's limit; docs/runtime/agent-api.md "Control").
+/// (the agent's limit; docs/extensions/agent/agent-api.md "Control").
 pub const PAUSE_MAX_MS: u64 = 600_000;
 /// Ticks into a level before a launched game's player is moved to the
 /// chosen spawn (the level's first ticks run its start-up scripts).
@@ -191,7 +191,7 @@ pub struct OwnGame {
     /// Started with `--editor` (no window of its own).
     pub editor: bool,
     /// Started with `--forge`: a Forge session the Forge document drives
-    /// (docs/editor/game-view.md, "Forge in the own game").
+    /// (docs/apps/studio/game-view.md, "Forge in the own game").
     pub forge: bool,
     /// The link is up on it; until then it is starting.
     pub running: bool,
@@ -310,7 +310,7 @@ pub struct Play {
     /// The `h2` binary typed in the panel (empty: found as `launch::find_h2`).
     pub h2_path: String,
     /// The Game panel's Bots: Clankers the own game starts with (`h2 play
-    /// --editor --bots N`, docs/editor/game-view.md, "Bots"). None: no bots.
+    /// --editor --bots N`, docs/apps/studio/game-view.md, "Bots"). None: no bots.
     pub bots: Option<boot::editor_bots::Request>,
     /// The socket typed in the panel.
     pub socket_text: String,
@@ -1012,7 +1012,7 @@ impl Play {
                 self.refresh_pending(app, false);
             }
         }
-        // Every write's deliveries (docs/editor/live-editors.md).
+        // Every write's deliveries (docs/apps/studio/live-editors.md).
         self.fan_out(app);
         let loaded = self.baseline.as_ref()
             .filter(|_| self.edits.world == Some(app.session.world_rev()))
@@ -1530,7 +1530,7 @@ impl Play {
 
     /// Sends the Shader tab's queued override changes: the file is written
     /// (or removed) here, then the game reads the directory again
-    /// (`render.reload {dir}`, docs/graphics/hot-iteration.md). Nothing is
+    /// (`render.reload {dir}`, docs/platform/hot-render/hot-iteration.md). Nothing is
     /// written when the game cannot be told, so a refused push leaves no file.
     fn send_shader_overrides(&mut self, app: &mut App) {
         if !app.shader_overrides.waiting() {

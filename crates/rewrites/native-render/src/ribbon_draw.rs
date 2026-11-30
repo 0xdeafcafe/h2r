@@ -1,5 +1,5 @@
 //! The contrail, effect-quad and billboard pipelines
-//! (docs/graphics/native-particles.md, "Contrails and effect quads"): one
+//! (docs/rewrites/native-render/objects/native-particles.md, "Contrails and effect quads"): one
 //! pipeline for a blend mode, a vertex stride, a depth test and a pair of
 //! target formats, drawing a strip of the scene item's own vertex bytes
 //! (a billboard's made by [`billboard_vertices`]). The state is what the
@@ -50,7 +50,7 @@ fn factor(d3d: u32) -> Result<wgpu::BlendFactor, &'static str> {
         // The device's blend colour (modes 8 and 9): no effect tag carries
         // one (`0x000142f0` sets only the factors, so the guest blends by
         // whatever the last setter left), and no disc contrail takes
-        // either mode (docs/graphics/notes/2026-11-28-effect-leaves.md).
+        // either mode (docs/rewrites/native-render/notes/2026-11-28-effect-leaves.md).
         0x8001 | 0x8002 => return Err("blend_constant"),
         _ => return Err("blend_factor"),
     })

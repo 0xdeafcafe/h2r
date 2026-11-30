@@ -1,5 +1,5 @@
 //! The `model` builder: a look of the Pogo Stick as the tags a map holds a
-//! model by (docs/editor/studio-redesign.md, "Contents").
+//! model by (docs/apps/studio/studio-redesign.md, "Contents").
 //!
 //! The source is our primitive YAML (`content_kit::source`: nodes, markers and
 //! lathes, sweeps and boxes), and the file its `atlas` names, `<atlas>.png`

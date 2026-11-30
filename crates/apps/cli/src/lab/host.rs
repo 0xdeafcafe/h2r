@@ -1,6 +1,6 @@
 //! `h2 lab host`: the lab's side on the machine that plays. One job at a
 //! time (a build, or a run that may build first), each in `runs/<id>/` with
-//! its log and metadata; later jobs wait in a FIFO. See docs/runtime/lab.md.
+//! its log and metadata; later jobs wait in a FIFO. See docs/apps/cli/lab.md.
 
 mod dedicated;
 mod memory;
@@ -1466,7 +1466,7 @@ fn run_job(
 /// arm and repeat, one after another in the order [`simbench::schedule`]
 /// gives, each in `runs/<id>/sim/<arm>-r<N>/`. Per-run data directories go
 /// as each step ends; the reports, logs and the summary stay
-/// (docs/runtime/lab.md, "Sim benchmarks").
+/// (docs/apps/cli/lab.md, "Sim benchmarks").
 fn run_sim(
     sh: &Arc<Shared>,
     id: &str,
@@ -1725,7 +1725,7 @@ fn frame_stats_env(cmd: &mut Command, run: &RunReq, run_dir: &Path) {
 }
 
 /// `h2 bots test --count N --map M` for a `--bots` run
-/// (docs/runtime/lab.md, "Bot games"): the same flow as on a developer's Mac,
+/// (docs/apps/cli/lab.md, "Bot games"): the same flow as on a developer's Mac,
 /// on the lab's image, with the run's frame CSV, agent socket, artifacts
 /// and window title. Its logs and `progress.json` go to `runs/<id>/bots/`.
 /// The game takes the graphics settings of the lab's data root. `--serve`

@@ -1,5 +1,5 @@
 //! E3 lighting's sun shadows from objects, drawn
-//! (docs/graphics/e3-lighting.md, "Sun shadows from objects").
+//! (docs/rewrites/native-render/lighting/e3-lighting.md, "Sun shadows from objects").
 //!
 //! [`SunShadows`] owns the persistent depth atlas and the planner of its
 //! tiles ([`crate::sun_tiles`]). Each frame it:

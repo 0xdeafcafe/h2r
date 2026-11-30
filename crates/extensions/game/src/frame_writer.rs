@@ -1,5 +1,5 @@
 //! Presented frames as PNGs: a whole-frame `render.capture` and
-//! `H2_BOOT_GFX`'s `frame-NNNNN.png` (docs/runtime/agent-api-render-checks.md,
+//! `H2_BOOT_GFX`'s `frame-NNNNN.png` (docs/extensions/agent/agent-api-render-checks.md,
 //! `render.capture`; docs/runtime/switches.md).
 //!
 //! At each sealed frame ([`crate::render_glue`]'s seal observer, present

@@ -1,5 +1,5 @@
 //! The BSP areas the Modeling tool and the viewport pick between
-//! (docs/editor/modeling.md, "Picking an area"): a structure BSP's
+//! (docs/tools/mesh-edit/modeling.md, "Picking an area"): a structure BSP's
 //! clusters and instanced geometry definitions with friendly names and
 //! face counts, the triangles of each cluster to pick under a ray, and the
 //! outline of an area on the screen. No UI.

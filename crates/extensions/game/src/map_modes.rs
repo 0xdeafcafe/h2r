@@ -1,4 +1,4 @@
-//! Which game types a map supports (docs/game/map-select.md, "One list,
+//! Which game types a map supports (docs/extensions/game/map-select.md, "One list,
 //! with the modes each map supports"): Firefight and Siege, listed in
 //! Change Map's pane under the map's description, the maps that play the
 //! lobby's game type first, and the rule that picks a supported map when

@@ -1,7 +1,7 @@
 //! The guest side of `sim_anim::graph_matrices`: the animation graph's node
 //! walk `1dd1c0` as one gather, one kernel call and one scatter
-//! (docs/engine/skeleton-walk.md, "The graph walk `1dd1c0`"; phase 1b of
-//! docs/engine/sim-rewrite.md).
+//! (docs/rewrites/engine/skeleton-walk.md, "The graph walk `1dd1c0`"; phase 1b of
+//! docs/rewrites/sim-rewrite.md).
 //!
 //! `1dd1c0(graph, matrices, records, root)` (stdcall, `ret 0x10`) poses
 //! every node it reaches from node 0 through the graph's child and sibling

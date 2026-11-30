@@ -3,9 +3,9 @@ name = "clif"
 edition.workspace = true
 version.workspace = true
 license.workspace = true
-description = "The Cranelift fast tier: planned IR straight to host objects (docs/lifter/cranelift-tier.md)"
+description = "The Cranelift fast tier: planned IR straight to host objects (docs/recompiler/clif/cranelift-tier.md)"
 
-# The Cranelift fast tier (docs/lifter/cranelift-tier.md). Every cranelift
+# The Cranelift fast tier (docs/recompiler/clif/cranelift-tier.md). Every cranelift
 # crate stays pinned to the one version below.
 [dependencies]
 ir.workspace = true

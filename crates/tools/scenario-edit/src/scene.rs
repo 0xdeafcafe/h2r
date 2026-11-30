@@ -6,7 +6,7 @@
 //! - The base map of a shader is the first bitmap of its compiled
 //!   postprocess whose tag name reads as diffuse ([`bitmap_role`]), the
 //!   same rule as `cli::live_models` and `cli::live_looks` for the Live
-//!   site's level art (docs/live/live-art.md, "Textures").
+//!   site's level art (docs/live/live-server/art/live-art.md, "Textures").
 //! - Bitmaps are decoded by `assets::decode_image`, once each, shrunk to at
 //!   most [`MAX_TEXTURE`] a side, with a box-filtered mip chain.
 //! - Objects resolve through `tags::object` (object → `hlmt` → `mode`) and
@@ -26,7 +26,7 @@
 //!   ([`material_blend`], [`template_blend`]); the sky's fog ([`Fog`])
 //!   covers the level.
 //! - [`Scene::materials`], [`Scene::lighting`] and [`Scene::atmosphere`]
-//!   are what `view.stats` reports (docs/editor/editor.md, "What the
+//!   are what `view.stats` reports (docs/apps/studio/editor.md, "What the
 //!   viewport shows").
 use crate::geometry::{
     self, Bounds, Marker, Ray, Vec3, WorldPart, add, dot, normalize, scale, sub,
@@ -905,7 +905,7 @@ pub struct Sun {
 }
 
 /// The sky's fog (its `fog_a` block's first element, the one
-/// `0x00131030` blends into the view; docs/halo1/sky.md, "Halo 2's sky
+/// `0x00131030` blends into the view; docs/tools/h1/assets/sky.md, "Halo 2's sky
 /// fog").
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Fog {
@@ -1157,7 +1157,7 @@ pub struct SceneSky {
 }
 
 /// `sky +0x10`: flags; bit 5 says the clear colour at [`SKY_CLEAR`]
-/// replaces the view's (docs/formats/structure-bsp.md, cluster `+6e`).
+/// replaces the view's (docs/formats/tags/structure-bsp.md, cluster `+6e`).
 pub const SKY_FLAGS: usize = 0x10;
 /// `sky +0xa0`: the clear colour, RGB 0..1.
 pub const SKY_CLEAR: usize = 0xa0;
@@ -1348,7 +1348,7 @@ pub fn resource_files(source: &MapSource) -> ResourceFiles {
 const MODE: FourCC = FourCC(*b"mode");
 
 /// The scenario's skies block: `(count, address)` at `scnr+0x8`, 8-byte
-/// tag references with the ID at +4 (docs/live/live-art.md, "Sky").
+/// tag references with the ID at +4 (docs/live/live-server/art/live-art.md, "Sky").
 pub const SCENARIO_SKIES: usize = 0x8;
 
 /// The skies a scenario payload (`bytes` at `address`) names, in order.
@@ -2194,7 +2194,7 @@ pub fn rest_frames(nodes: &[RestNode]) -> Vec<Mat4> {
 /// marker of each group): header `+0x58` is a block of marker groups (0xc:
 /// string-ID name, block of markers); a marker is 0x24 bytes with its node
 /// at `+2`, translation `+4` and rotation `+0x10`, relative to the node
-/// (docs/live/live-art.md, "Scripted spawns").
+/// (docs/live/live-server/art/live-art.md, "Scripted spawns").
 pub fn marker_frames<R: Read + Seek>(
     map: &mut Map<R>,
     mode: TagId,
@@ -2264,7 +2264,7 @@ pub fn markers_in(
 /// A shader's template name and bitmaps: `shad +0` is the template
 /// reference, `shad +0x20` the compiled postprocess (one element), whose
 /// `+4` block lists the bitmap parameters (0xc bytes, datum first;
-/// docs/formats/shader-instances.md).
+/// docs/formats/tags/shader-instances.md).
 ///
 /// The compiler shares identical compiled data between shaders: a
 /// shader whose postprocess matches another's points into that one's

@@ -93,12 +93,12 @@ for Halo 1 campaign headers, bounded by its own 520 MiB check. The VFS
 adds two slots' worth of growth to each selectable utility partition and
 accounts for the extra space in the synthetic disk geometry. The size
 lookup, slot selection and source inventory are documented with the
-converter. [Campaign audio](../halo1/sounds.md#campaign-loops-and-cache-slots-built).
+converter. [Campaign audio](../tools/h1/assets/sounds.md#campaign-loops-and-cache-slots-built).
 
 ## Changed maps
 
 A static read of the slot code (1.0 XBE), made when map packages became
-installable while the game runs (docs/game/maps.md §3):
+installable while the game runs (docs/formats/content/maps.md §3):
 
 - **Reuse is by path alone.** `0x214a60` normalises the requested path
   (`0x214db0`, which makes `d:\maps\<name>.map`, lowercased) and compares
@@ -137,7 +137,7 @@ If the bytes at a path change within a session, the game can reuse a
 stale copy while the slot still holds that path. Generated mods have
 their own `T:\$c\<offer>\<name>.map` paths, so a mod and its retail
 base already have distinct cache identities.
-[Generated offers](../game/maps-new-maps.md#package-offers)
+[Generated offers](../formats/content/maps-new-maps.md#package-offers)
 
 Without invalidation, a stale multiplayer copy persists until another
 multiplayer map loads. A campaign copy can survive up to two other
@@ -218,7 +218,7 @@ The pending transition tears down the active slot, the path lookup at
 `0x214a60` misses, and state 1 reopens the DVD source for the retail
 copier. The storage fixture exercises the individual copy and warm-lookup
 paths. An end-to-end fixture for active-slot teardown followed by that
-reopen is pending. [Level boot](level-boot.md#how-the-game-starts-its-first-map)
+reopen is pending. [Level boot](../apps/app/level-boot.md#how-the-game-starts-its-first-map)
 
 Tests: `map_slots` (synthetic guest memory: drops, the current slot, a
 copy in flight, the shared slots, a refilled slot) and
@@ -356,7 +356,7 @@ dead stack.
 ## Sim batches: a warm Z:
 
 Each `h2 sim batch` and `h2 sim train` run has a data directory of its own
-(`<out>/runs/<id>/data`, [sim.md](sim.md)), so every boot copies maps from
+(`<out>/runs/<id>/data`, [sim.md](../live/sim-bench/sim.md)), so every boot copies maps from
 the disc into the cache slots. What survives a boot decides what can be
 kept warm.
 
@@ -375,7 +375,7 @@ and the boot reads it back:
 
 - **The slot files.** Slot *n* is `cache%03d.map`: slots 0-1 on Z:
   (`disk/Partition5`), slots 2-5 on N: (`disk/Partition4`)
-  ([xapi.md](xapi.md#the-second-cache-volume-n)). Each starts with the
+  ([xapi.md](../platform/xapi/xapi.md#the-second-cache-volume-n)). Each starts with the
   map's 0x800-byte header (`head` at 0, `foot` at 0x7fc). The copier
   writes a zero header first and the map's header only after the payload
   is flushed, so a valid header means a finished copy
@@ -392,7 +392,7 @@ and the boot reads it back:
   (`crates/runtime/kernel/src/rawdisk.rs`).
 
 **What survives a boot.** XapiInitProcess mounts Z: without a format
-(`fFormatClean = FALSE`, [xapi.md](xapi.md#launch-utility-and-startup)),
+(`fFormatClean = FALSE`, [xapi.md](../platform/xapi/xapi.md#launch-utility-and-startup)),
 so slots 0 (`shared`) and 1 (`single_player_shared`) persist. N: is
 formatted by `XMountCacheDrive` on every boot
 (`crates/platform/xapi/src/cache.rs`, `VfsStorage::mount_cache`), so the
@@ -426,7 +426,7 @@ fewer frames before the main menu. The sim writes the shared random seed
 start. Lobby length and frame counts can already differ between cold
 runs (a copy job still running is left to the next frame, `map-copy`),
 and repeated runs give identical `state_hashes_v1`
-([notes/sim.md](notes/sim.md)). That a warm Z: leaves every tick hash
+([notes/sim.md](../live/sim-bench/notes/sim-mode.md)). That a warm Z: leaves every tick hash
 unchanged is inferred from this, not yet measured: an A/A `h2 sim diff`
 of a warm run against a cold one on the same seed checks it.
 

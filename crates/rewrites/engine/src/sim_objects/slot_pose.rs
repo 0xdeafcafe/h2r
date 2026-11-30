@@ -1,4 +1,4 @@
-//! The pose slot callees (docs/engine/object-update.md, "Slot pose
+//! The pose slot callees (docs/rewrites/sim-objects/object-update.md, "Slot pose
 //! callees"): the `vehi` and `devi` descriptors' slot `+6c`, which the
 //! pose dispatcher `109050` calls `(object, s0, s1, s2)`; both `ret 10`.
 //!

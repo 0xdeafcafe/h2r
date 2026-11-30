@@ -1,4 +1,4 @@
-//! AI ground in Studio (docs/game/game-types-without-carriers.md, "In
+//! AI ground in Studio (docs/formats/rules/game-types-without-carriers.md, "In
 //! Studio"): the ground labels placed on the open map, **Build AI ground**
 //! and what it made.
 //!

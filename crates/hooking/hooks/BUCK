@@ -32,7 +32,7 @@ workspace_library(
     name = "hooks",
     crate = "hooks",
     crate_root = "crates/hooking/hooks/src/lib.rs",
-    description = "The feature registry: named points, ordered hook chains, conflicts at plan time, switches, a guest arena, and the frame and game bridges (docs/engine/feature-engine.md)",
+    description = "The feature registry: named points, ordered hook chains, conflicts at plan time, switches, a guest arena, and the frame and game bridges (docs/hooking/hooks/feature-engine.md)",
     features = [
         "default",
     ],
@@ -51,7 +51,7 @@ workspace_test(
     name = "unit-tests",
     crate = "hooks",
     crate_root = "crates/hooking/hooks/src/lib.rs",
-    description = "The feature registry: named points, ordered hook chains, conflicts at plan time, switches, a guest arena, and the frame and game bridges (docs/engine/feature-engine.md)",
+    description = "The feature registry: named points, ordered hook chains, conflicts at plan time, switches, a guest arena, and the frame and game bridges (docs/hooking/hooks/feature-engine.md)",
     features = [
         "default",
     ],
@@ -72,7 +72,7 @@ workspace_test(
     name = "install",
     crate = "install",
     crate_root = "crates/hooking/hooks/tests/install.rs",
-    description = "The feature registry: named points, ordered hook chains, conflicts at plan time, switches, a guest arena, and the frame and game bridges (docs/engine/feature-engine.md)",
+    description = "The feature registry: named points, ordered hook chains, conflicts at plan time, switches, a guest arena, and the frame and game bridges (docs/hooking/hooks/feature-engine.md)",
     features = [
         "default",
     ],
@@ -94,7 +94,7 @@ workspace_test(
     name = "plan",
     crate = "plan",
     crate_root = "crates/hooking/hooks/tests/plan.rs",
-    description = "The feature registry: named points, ordered hook chains, conflicts at plan time, switches, a guest arena, and the frame and game bridges (docs/engine/feature-engine.md)",
+    description = "The feature registry: named points, ordered hook chains, conflicts at plan time, switches, a guest arena, and the frame and game bridges (docs/hooking/hooks/feature-engine.md)",
     features = [
         "default",
     ],

@@ -1,4 +1,4 @@
-//! A pruned lift (docs/lifter/lift-pruning.md, slice 3) on a synthetic XBE,
+//! A pruned lift (docs/recompiler/emit/lift-pruning.md, slice 3) on a synthetic XBE,
 //! never retail bytes: the entry calls A, A calls the replaced B, and only
 //! B calls C. `plan_image` with the keep set lifts the entry and A; the
 //! module carries the pruned table on both tiers; on the real runtime a

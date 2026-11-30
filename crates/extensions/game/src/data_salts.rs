@@ -1,5 +1,5 @@
 //! Every game starts with the datum arrays' salt counters a fresh process
-//! has (docs/game/theater-design.md, "The start hash").
+//! has (docs/live/theater-state/theater-design.md, "The start hash").
 //!
 //! `data_delete_all` re-seeds an array's counter from its name, but an
 //! array a map load empties one datum at a time keeps the salts it reached,
@@ -21,7 +21,7 @@ pub struct DataSalts;
 impl hooks::Feature for DataSalts {
     fn manifest(&self) -> hooks::Manifest {
         hooks::Manifest::new(FEATURE, "Datum array salts seeded at every game start")
-            .doc("docs/game/theater-design.md")
+            .doc("docs/live/theater-state/theater-design.md")
     }
 
     fn build(&self, b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {
@@ -66,7 +66,7 @@ pub fn reseed(m: &mut dyn GuestMemory) -> Result<usize, MemFault> {
 
 
 /// Every game load starts from clean object memory, as a fresh process does
-/// (docs/game/theater-design.md, "The start hash"). The object memory pool
+/// (docs/live/theater-state/theater-design.md, "The start hash"). The object memory pool
 /// is not zeroed when a game frees an object, so a game after another keeps
 /// the bytes of the earlier game's objects in the parts of the pool the new
 /// objects do not write. Before `GAME_ACTIVATE`, when the `object` array
@@ -92,7 +92,7 @@ pub struct ObjectPoolClear;
 impl hooks::Feature for ObjectPoolClear {
     fn manifest(&self) -> hooks::Manifest {
         hooks::Manifest::new(POOL_FEATURE, "Object memory pool cleared at every game load")
-            .doc("docs/game/theater-design.md")
+            .doc("docs/live/theater-state/theater-design.md")
     }
 
     fn build(&self, b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {

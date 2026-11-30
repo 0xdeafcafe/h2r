@@ -1,4 +1,4 @@
-//! `h2 sim`: bot matches without rendering (docs/runtime/sim.md).
+//! `h2 sim`: bot matches without rendering (docs/live/sim-bench/sim.md).
 //!
 //! - `run <match>`: one match in this process (`H2_SIM`), its report
 //!   written at the end.
@@ -63,7 +63,7 @@ const USAGE: &str = "usage:
 
 A match file names the map, the game type, the limits, the seed and up to 15
 phantom bots with their skill, team and tuning. The host occupies the sixteenth
-peer slot (docs/runtime/sim.md, \"Match file\").
+peer slot (docs/live/sim-bench/sim.md, \"Match file\").
 `run` boots headless with no rendering, no keyboard and the match's bots,
 and writes a JSON report (--report, default $TMPDIR/h2sim/<match>.report.json).
 It never builds: build the image first with `h2 build` (same H2_OPT).
@@ -85,11 +85,11 @@ at it, and a table per skill.
 --dry-run lists the runs.
 A run whose match has [rules] script = \"superbounce\" plays on its own copy of each map's
 verified and ghosts files, kept in <out>/runs/<id>/harvest/{start,end}
-(docs/runtime/sim.md, \"Bounce practice\").
+(docs/live/sim-bench/sim.md, \"Bounce practice\").
 
 `sweep` plays the sweep file's batch once per candidate bounce tuning, each in
 <out>/candidates/<id>/, and ranks them by bounce rate, then launch height
-(docs/runtime/sim.md, \"Sweeping the bounce tuning\"). Flags after the file
+(docs/live/sim-bench/sim.md, \"Sweeping the bounce tuning\"). Flags after the file
 go to each `h2 sim batch`.
 `harvest` merges what each run of a results directory proved and the ghost
 runs it kept into --data's bots/ (--dry-run: what it would add).
@@ -97,7 +97,7 @@ runs it kept into --data's bots/ (--dry-run: what it would add).
 bounce knobs of its shard's sites on its own copy of the map's .learned, then
 merges the runs' files into --data's bots/ (--no-merge: left in the runs'
 harvest/end for `harvest`) and writes <out>/train.json and train.md
-(docs/runtime/sim.md, \"Training the bounce sites\"). --budget and --map go over
+(docs/live/sim-bench/sim.md, \"Training the bounce sites\"). --budget and --map go over
 the file's values; --status prints the table from the running runs' files;
 --dry-run lists the runs and each shard's sites; --reopen first turns the
 dead and blocked sites back to open.
@@ -108,7 +108,7 @@ known seam; the targets are split over --parallel match processes (default: half
 the cores), each on its own copy of the map's verified file. It writes
 <out>/drops.json and drops.md, and exits with an error if a run's control did not
 bounce. --merge merges the proven targets into --data's bots/ (else `h2 sim
-harvest <out>`); --dry-run lists the runs (docs/runtime/sim.md, \"Seam drops\").";
+harvest <out>`); --dry-run lists the runs (docs/live/sim-bench/sim.md, \"Seam drops\").";
 
 pub fn run(args: Vec<String>) -> Result<()> {
     let mut it = args.into_iter();
@@ -183,7 +183,7 @@ pub fn run(args: Vec<String>) -> Result<()> {
 /// `h2 sim blind [--ticks N] [--no-arena] <name=file>...`: the first arm is
 /// the reference (the render skipped); each file is a sim report or a
 /// `sim.hashes` reply. Fails unless every arm has the reference's series
-/// (docs/engine/sim-render-split.md, "The proof").
+/// (docs/rewrites/sim-bridge/sim-render-split.md, "The proof").
 fn blind(args: Vec<String>) -> Result<()> {
     let mut needs = sim_bench::blind::Needs { ticks: 0, arena: true };
     let mut arms = Vec::new();
@@ -325,8 +325,8 @@ const BATCH_LOCKS_ENV: &str = "H2_SIM_BATCH_LOCKS";
 /// (`env_*`, `Some` when set at all), the match's `bot_threads` and
 /// `bot_pipeline`, then the default, serial: on the quiet laptop four
 /// phantoms think 9% slower batched than serial in one match
-/// (docs/perf/notes/sim-10x.md), and batched pads equal serial pads
-/// (docs/game/bots.md §5.5).
+/// (docs/live/sim-bench/notes/sim-10x.md), and batched pads equal serial pads
+/// (docs/live/bots/bots.md §5.5).
 fn think_env(
     config: &sim_bench::config::MatchConfig,
     env_threads: Option<&str>,
@@ -626,7 +626,7 @@ fn sim_options(disc: PathBuf, data_root: PathBuf) -> boot::RunOpts {
 
 /// `h2 sim spatial`: the measures of the traces named, each a
 /// `spatial.bin`, a run's directory or a batch's results directory
-/// (every `runs/*/spatial.bin`), together (docs/runtime/sim.md, "The
+/// (every `runs/*/spatial.bin`), together (docs/live/sim-bench/sim.md, "The
 /// spatial trace").
 fn spatial(args: Vec<String>) -> Result<()> {
     anyhow::ensure!(!args.is_empty() && !args.iter().any(|a| a.starts_with('-')), "{USAGE}");
@@ -1162,7 +1162,7 @@ fn play_runs(
 }
 
 /// `h2 sim sweep`: the sweep file's batch once per candidate, then the
-/// ranking (docs/runtime/sim.md, "Sweeping the bounce tuning").
+/// ranking (docs/live/sim-bench/sim.md, "Sweeping the bounce tuning").
 fn sweep(args: Vec<String>) -> Result<()> {
     use sim_bench::sweep::{self as sw, Method};
     let mut file = None;
@@ -1433,7 +1433,7 @@ fn reopen_learned(shared: &Path, maps: &[String]) -> Result<usize> {
 }
 
 /// `h2 sim train`: the train file's runs, then the report
-/// (docs/runtime/sim.md, "Training the bounce sites").
+/// (docs/live/sim-bench/sim.md, "Training the bounce sites").
 fn train(args: Vec<String>) -> Result<()> {
     let mut t = parse_train_args(args)?;
     let file = std::path::absolute(t.file.take().context(USAGE)?)?;
@@ -1622,7 +1622,7 @@ fn scan_targets(
 }
 
 /// `h2 sim drops`: the drops file's targets split over match processes,
-/// then the pooled report (docs/runtime/sim.md, "Seam drops").
+/// then the pooled report (docs/live/sim-bench/sim.md, "Seam drops").
 fn drops(args: Vec<String>) -> Result<()> {
     use sim_bench::drops::{Target, Targets, drops_per_target, shard_targets};
     let mut a = parse_drops_args(args)?;
@@ -1801,7 +1801,7 @@ fn drops(args: Vec<String>) -> Result<()> {
 }
 
 /// `h2 sim bounces`: the search file's sites split over match processes,
-/// then the ranked report (docs/runtime/bounce-search.md).
+/// then the ranked report (docs/live/bots/training/bounce-search-fork.md).
 fn bounces(args: Vec<String>) -> Result<()> {
     use sim_bench::bounces::Site;
     use sim_bench::drops::{Target, Targets, shard_targets};

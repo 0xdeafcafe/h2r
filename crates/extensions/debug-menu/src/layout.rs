@@ -1,4 +1,4 @@
-//! The menu as lines for the host overlay (docs/runtime/debug-menu.md
+//! The menu as lines for the host overlay (docs/extensions/debug-menu/debug-menu.md
 //! "Layout"): a title bar with the breadcrumb, the pinned header (status)
 //! right under it, the search being typed, a window of rows around the
 //! cursor (label left, value right, a page's chevron in one column just

@@ -1,6 +1,6 @@
 //! `ground.status`, `ground.build` and `ground.save`: the AI ground of the open map
-//! (docs/game/game-types-without-carriers.md, "In Studio";
-//! docs/editor/agent-api.md, "AI ground"). Labels are placed with
+//! (docs/formats/rules/game-types-without-carriers.md, "In Studio";
+//! docs/apps/studio/agent-api/agent-api.md, "AI ground"). Labels are placed with
 //! `scenario.add {block: "label"}`; the built ground's sectors draw in the
 //! Navigation layers and read through `nav.pathfinding`. `ground.save`
 //! writes the labels to the edit target as a `map` item with a ground file.

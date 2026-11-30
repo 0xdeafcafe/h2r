@@ -1,5 +1,5 @@
-//! Labels and prefabs in a session (docs/game/forge-editing.md,
-//! "Selection, groups and prefabs"; docs/game/rules-engine.md, "Forge
+//! Labels and prefabs in a session (docs/extensions/forge/forge-editing.md,
+//! "Selection, groups and prefabs"; docs/formats/rules/rules-engine.md, "Forge
 //! labels").
 //!
 //! A label is a Forge-family op ([`forge_doc::Forge::Label`]) and the

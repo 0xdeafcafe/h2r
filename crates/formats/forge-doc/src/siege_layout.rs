@@ -1,4 +1,4 @@
-//! The Siege layout recipe (docs/game/rules-engine.md, "Siege layouts"): a
+//! The Siege layout recipe (docs/formats/rules/rules-engine.md, "Siege layouts"): a
 //! labels-only document for one map, in the form of the built-in layouts
 //! (`rules::builtin::LAYOUTS`), scaffolded from the map's own rows.
 //!

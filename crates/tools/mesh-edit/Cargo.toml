@@ -1,6 +1,6 @@
 [package]
 name = "mesh-edit"
-description = "The modeling kernel of h2-editor: a radial-edge mesh in index arenas, selection, MeshOp operations as values, import and stable export (docs/editor/modeling.md)"
+description = "The modeling kernel of h2-editor: a radial-edge mesh in index arenas, selection, MeshOp operations as values, import and stable export (docs/tools/mesh-edit/modeling.md)"
 edition.workspace = true
 version.workspace = true
 license.workspace = true

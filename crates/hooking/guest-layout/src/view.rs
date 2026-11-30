@@ -1,5 +1,5 @@
 //! Typed views over guest memory: an address plus accessors, with the
-//! layout written once, beside its evidence (docs/engine/feature-engine.md, "Guest
+//! layout written once, beside its evidence (docs/hooking/hooks/feature-engine.md, "Guest
 //! data access").
 //!
 //! A view never caches and never owns: every accessor reads or writes
@@ -189,7 +189,7 @@ macro_rules! record {
             }
         }
     };
-    // The typed form (docs/engine/sim-world-design.md, "`record!`"): the
+    // The typed form (docs/rewrites/sim-world/sim-world-design.md, "`record!`"): the
     // record holds its own state, `storage = bytes` as retail-layout
     // bytes, `storage = fields` as Rust fields, with the same accessors
     // either way. `salt_bytes = n` leaves a datum array's salt prefix to
@@ -296,7 +296,7 @@ impl<T: Record> Datums<T> {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Tags;
 
-/// One tag-entry record (`docs/engine/tag_get_checked.md`).
+/// One tag-entry record (`docs/hooking/guest-layout/tag_get_checked.md`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Tag {
     /// The entry's address in the entry table.
@@ -340,7 +340,7 @@ impl Tags {
     }
 }
 
-/// Players (docs/live/live-gamestate.md).
+/// Players (docs/retail/live-gamestate.md).
 pub mod players {
     use super::*;
 
@@ -369,7 +369,7 @@ pub mod players {
     }
 
     /// The player's machine id (6 bytes): the console's Ethernet address,
-    /// or a phantom peer's made-up one (docs/game/bots.md §5.1).
+    /// or a phantom peer's made-up one (docs/live/bots/bots.md §5.1).
     pub const MACHINE: u32 = L::MACHINE.offset;
     /// The name's offset and capacity: UTF-16, 32 code units with the NUL.
     pub const NAME: u32 = L::NAME.offset;
@@ -414,7 +414,7 @@ pub mod players {
     }
 }
 
-/// Objects (docs/formats/objects.md, docs/live/live-gamestate.md).
+/// Objects (docs/formats/tags/objects.md, docs/retail/live-gamestate.md).
 pub mod objects {
     use super::*;
 
@@ -454,10 +454,10 @@ pub mod objects {
             position @ POSITION: Vec3,
             forward @ FORWARD: Vec3,
             up @ UP: Vec3,
-            /// Body vitality, 0 to 1 (docs/halo1/health.md: the HUD state
+            /// Body vitality, 0 to 1 (docs/extensions/h1-runtime/health.md: the HUD state
             /// copies it, regeneration and damage write it).
             health @ HEALTH: f32,
-            /// Shield vitality (docs/halo1/health.md, the HUD's shield).
+            /// Shield vitality (docs/extensions/h1-runtime/health.md, the HUD's shield).
             shield @ SHIELD: f32,
             /// Bit 2: body depleted.
             damage_flags @ DAMAGE_FLAGS: u16,
@@ -490,7 +490,7 @@ pub mod objects {
     }
 }
 
-/// Screens, list handlers and their item widgets (docs/formats/ui.md "Screen and
+/// Screens, list handlers and their item widgets (docs/formats/tags/ui.md "Screen and
 /// list classes"). The offsets are the Controls class's; a class of ours
 /// built from the Controls constructor has the same.
 pub mod ui {

@@ -1,4 +1,4 @@
-//! Hot iteration methods (docs/graphics/hot-iteration.md): live tag edits
+//! Hot iteration methods (docs/platform/hot-render/hot-iteration.md): live tag edits
 //! (`edit.*`) and the host renderer's overrides, parameters and toggles
 //! (`render.*`). Host methods: answered where the game's host registers
 //! them (crates/extensions/agent's `hot`), so `session.methods` lists them there.
@@ -15,7 +15,7 @@ pub mod method {
     /// Field writes, raw writes, evictions and block moves at one boundary
     /// under one journal id: `{writes, raw?: [{owner, offset, bytes, was?}],
     /// evict?: [owner], moves?: [{root, stride, count, capacity?, bytes,
-    /// was}], label?, epoch, confirm_peers?}` (docs/runtime/agent-api.md,
+    /// was}], label?, epoch, confirm_peers?}` (docs/extensions/agent/agent-api.md,
     /// "Raw edits" and "Block moves").
     pub const EDIT_BATCH: &str = "edit.batch";
     /// An extent past the end of a map file, for a grown raw block:
@@ -28,13 +28,13 @@ pub mod method {
     /// appended_bytes, owners}`.
     pub const EDIT_OVERLAY: &str = "edit.overlay";
     /// The edit arena: `{base, len, mapped, used, largest_free,
-    /// physical_free, physical_floor, moves}` (docs/runtime/agent-api.md,
+    /// physical_free, physical_floor, moves}` (docs/extensions/agent/agent-api.md,
     /// "Block moves").
     pub const EDIT_ARENA: &str = "edit.arena";
     /// A collision BSP's new blocks written into the edit arena, nothing
     /// pointing at them yet: `{target, blocks: {name: {count, bytes}},
     /// leaves?, mopp?, epoch, confirm_peers?}` → `{stage, bytes, blocks,
-    /// arena: {used, largest_free}, activation}` (docs/runtime/agent-api.md,
+    /// arena: {used, largest_free}, activation}` (docs/extensions/agent/agent-api.md,
     /// "Collision edits").
     pub const EDIT_COLLISION_STAGE: &str = "edit.collision.stage";
     /// Repoints a staged BSP's pairs at one tick boundary: `{stage, mode:

@@ -1,5 +1,5 @@
 //! Why a matchmaking lobby this console hosts has not started its game
-//! (docs/game/bots.md §8.4, "The matchmaking host's lobby"): what the
+//! (docs/live/bots/bots.md §8.4, "The matchmaking host's lobby"): what the
 //! host's matchmaking update reads, read the same way, so a Clankermatch
 //! that sits in its lobby says in one line which check holds it.
 //!

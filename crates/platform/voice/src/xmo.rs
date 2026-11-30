@@ -1,4 +1,4 @@
-//! The communicator's media objects (docs/live/live-voice.md, 3.3).
+//! The communicator's media objects (docs/platform/voice/live-voice.md, 3.3).
 //!
 //! [`MediaObjects::create`] is XVoiceCreateMediaObjectEx (`0x411143`, over
 //! XPP's `0x410f0c`): the same checks in the same order and the same

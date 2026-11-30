@@ -1,5 +1,5 @@
 //! GPU particle systems on a headless device (skips without an adapter;
-//! docs/graphics/native-particles.md, "GPU particle systems"). An invented
+//! docs/rewrites/native-render/objects/native-particles.md, "GPU particle systems"). An invented
 //! system runs on the GPU and on the CPU reference evaluator
 //! ([`reference`], test-only) for forty frames, more than a workgroup of
 //! particles dying across blocks; every frame's buffer equals the

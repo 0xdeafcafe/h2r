@@ -1,6 +1,6 @@
 //! Per-player aim assist in a multiplayer game: stronger for the local
 //! player on the touch controls, retail for everyone else
-//! (docs/game/aim-assist.md "Multiplayer").
+//! (docs/extensions/game/aim-assist.md "Multiplayer").
 //!
 //! **Where the values are used.** Every aim-assist value a player's own
 //! machine computes goes through the player-control update
@@ -40,7 +40,7 @@ use super::{
 pub use hooks::points::{AIM_ASSIST_PARAMS, PLAYER_CONTROL_UPDATE};
 
 /// The pointer to the loaded globals (`matg`) tag's definition; the
-/// player-control update reads `[[0x4e034c]+0xf4]` (docs/runtime/level-boot.md).
+/// player-control update reads `[[0x4e034c]+0xf4]` (docs/apps/app/level-boot.md).
 pub const GLOBALS_TAG: u32 = 0x004e_034c;
 
 /// The controller port the touch controls drive: the touch pad is merged

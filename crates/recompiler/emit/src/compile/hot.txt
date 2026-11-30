@@ -1,12 +1,12 @@
 # The default hot list for optimisation tiers (crates/recompiler/emit/src/compile/tiers.rs).
 # Guest function entries of the retail image, from the game-thread profiles
-# recorded in docs/perf/sim-budget.md (the guest function table, its chain
-# roots, animation evaluators and codecs) and docs/perf/notes/menu-budget.md
+# recorded in docs/live/sim-bench/sim-budget.md (the guest function table, its chain
+# roots, animation evaluators and codecs) and docs/live/sim-bench/notes/menu-budget.md
 # and gameplay-budget.md (the inclusive guest leaders). Addresses only: no
 # bytes of the image. A source holding the code of any of these compiles at
 # H2_OPT; the rest at the cold level.
 #
-# To replace it with a full profile, record one (docs/perf/profiling.md) and
+# To replace it with a full profile, record one (docs/tools/perf/profiling.md) and
 # keep its guest frames, one address per line, for example
 #   rg -o 'guest 0x[0-9a-f]{8}' profile.folded | sort -u
 # or point H2_HOT at the profile's folded stacks for one build.

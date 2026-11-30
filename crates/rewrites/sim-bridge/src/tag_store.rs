@@ -1,5 +1,5 @@
 //! The process-wide typed tag store over guest memory
-//! (docs/engine/tag-store.md).
+//! (docs/rewrites/sim-tags/tag-store.md).
 //!
 //! One [`TagStore`] holds the records the simulation reads from tags. It
 //! reads through [`GuestTags`] (the tag index at `[0x4e3b44]`), is dropped

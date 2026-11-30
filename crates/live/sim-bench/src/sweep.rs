@@ -1,4 +1,4 @@
-//! The bounce tuning sweep (docs/runtime/sim.md, "Sweeping the bounce
+//! The bounce tuning sweep (docs/live/sim-bench/sim.md, "Sweeping the bounce
 //! tuning"): `h2 sim sweep` plays a batch once per candidate bounce
 //! tuning and ranks the candidates by their bounce rate, then by their
 //! mean launch height.

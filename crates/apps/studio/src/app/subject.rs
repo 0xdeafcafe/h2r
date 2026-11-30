@@ -1,5 +1,5 @@
 //! The subject: the tag being edited, and where it stands in Studio's own
-//! game (docs/editor/live-editors.md, "The subject").
+//! game (docs/apps/studio/live-editors.md, "The subject").
 //!
 //! This module decides and carries no game state: [`place`] gives the
 //! subject's place for each rule of the kind registry
@@ -16,7 +16,7 @@ use super::kinds::{self, Subject};
 use super::shell::Doc;
 use super::{App, TagDoc, ToolKind};
 
-/// The content stage's map package (docs/editor/content-stage.md).
+/// The content stage's map package (docs/apps/studio/content-stage.md).
 pub const STAGE_MAP: &str = "stage";
 /// The bay a subject stands in: the flat-lit one.
 pub const STAGE_BAY: &str = "flat";

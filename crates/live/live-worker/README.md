@@ -21,5 +21,5 @@ The Live server as a Cloudflare Worker: `live-server`'s routes over D1, R2 and D
 
 ## Docs
 
-- [live-worker.md](../../../docs/live/live-worker.md)
-- [dedicated-host.md](../../../docs/live/dedicated-host.md)
+- [live-worker.md](../../../docs/live/live-worker/live-worker.md)
+- [dedicated-host.md](../../../docs/live/live-server/dedicated-host/dedicated-host.md)

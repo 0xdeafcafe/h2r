@@ -167,7 +167,7 @@ pub fn record_fade(m: &dyn GuestMemory, record: u16) -> Option<u8> {
 /// round to nearest, every exception masked. `platform_bootstrap`
 /// (`0x00012038`) sets it through `_control87` (`0x003212d6`) before any
 /// record draws, and the prologue `0x0004d640` changes none of it
-/// (docs/lifter/notes/fp-census.md).
+/// (docs/recompiler/notes/fp-census.md).
 pub const GAME_FCW: u16 = 0x027f;
 
 /// The 32 stipple rows a record with fade byte `byte` draws with, from

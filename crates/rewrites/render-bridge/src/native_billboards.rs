@@ -1,5 +1,5 @@
 //! The billboard leaf `0x000480a0`'s two callers, in Rust
-//! (docs/graphics/native-particles.md, "Billboards"): a light volume's
+//! (docs/rewrites/native-render/objects/native-particles.md, "Billboards"): a light volume's
 //! samples and a lens flare's reflections become billboards of the open
 //! view's effects ([`frame_scene::effect::Billboard`]), drawn by the frame
 //! graph's ribbon stage. The guest's material setups (`0x0004fe20`, the

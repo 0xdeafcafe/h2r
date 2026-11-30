@@ -1,5 +1,5 @@
 //! The retail playlist block reader, shared by validation and the weighted
-//! match picker (docs/live/live-matchmaking.md §6.5).
+//! match picker (docs/live/live-hle/live-matchmaking.md §6.5).
 
 use std::{
     collections::BTreeMap,
@@ -68,7 +68,7 @@ impl Feature for MapPackRotation {
             "live-map-pack-rotation",
             "Gate the matchmaking rotation by the installed maps and the assigned lobby",
         )
-        .doc("docs/live/live-matchmaking.md")
+        .doc("docs/live/live-hle/live-matchmaking.md")
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {

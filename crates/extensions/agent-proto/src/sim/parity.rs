@@ -1,8 +1,8 @@
 //! `sim.parity.capture`, `sim.parity.status`, `sim.parity.stop`: a trace
 //! of the machine's RAM at the entry and exit of the next N Rust ticks, for
 //! the tick-by-tick parity harness against the lifted original
-//! (docs/engine/sim-rewrite.md, "Verification ladder", rung 2b;
-//! docs/runtime/agent-api-sim.md, "sim.parity").
+//! (docs/rewrites/sim-rewrite.md, "Verification ladder", rung 2b;
+//! docs/extensions/agent/agent-api-sim.md, "sim.parity").
 
 use serde::{Deserialize, Serialize};
 

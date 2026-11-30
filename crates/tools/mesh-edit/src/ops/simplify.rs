@@ -1,6 +1,6 @@
 //! Quadric edge-collapse simplification: `MeshOp::Simplify`, which
 //! `geometry.lower_lods auto=` runs for each lower level of detail
-//! (docs/editor/modeling.md, "Retopology, unwrap and LODs").
+//! (docs/tools/mesh-edit/modeling.md, "Retopology, unwrap and LODs").
 //!
 //! After Garland and Heckbert's "Surface Simplification Using Quadric
 //! Error Metrics" (1997). The selected faces are lifted as triangles

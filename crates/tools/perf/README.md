@@ -21,6 +21,6 @@ Performance tooling: a guest-aware sampling profiler, timeline capture and the b
 
 ## Docs
 
-- [perf/profiling.md](../../../docs/perf/profiling.md)
-- [perf/sim-attribution.md](../../../docs/perf/sim-attribution.md)
-- [perf/sim-budget.md](../../../docs/perf/sim-budget.md)
+- [perf/profiling.md](../../../docs/tools/perf/profiling.md)
+- [perf/sim-attribution.md](../../../docs/live/sim-bench/sim-attribution.md)
+- [perf/sim-budget.md](../../../docs/live/sim-bench/sim-budget.md)

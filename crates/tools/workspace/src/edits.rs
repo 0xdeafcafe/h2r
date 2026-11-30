@@ -1,4 +1,4 @@
-//! Edit files over the tag tree (docs/editor/tag-workspace.md, "Edits are
+//! Edit files over the tag tree (docs/tools/workspace/tag-workspace.md, "Edits are
 //! data").
 //!
 //! An edit file is the YAML list the `edits` builder reads

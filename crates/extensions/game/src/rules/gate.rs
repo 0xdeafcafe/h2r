@@ -1,4 +1,4 @@
-//! The lobby's start gate (docs/game/rules-start-gate.md, "Where it runs"
+//! The lobby's start gate (docs/formats/rules/rules-start-gate.md, "Where it runs"
 //! and "What a blocked start shows"): the map the lobby has chosen, checked
 //! against the labels of the script its variant names before Start Game.
 //!

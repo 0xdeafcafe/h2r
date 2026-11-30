@@ -1,6 +1,6 @@
 //! Planar fog at the game view’s layer 16. The frame passes its visible
 //! BSP clusters and placements to the GPU host after the lighting stage.
-//! See docs/graphics/native-water-fog.md.
+//! See docs/rewrites/native-render/world/native-water-fog.md.
 
 use std::sync::{Arc, Mutex};
 
@@ -37,7 +37,7 @@ pub struct NativeFog;
 impl Feature for NativeFog {
     fn manifest(&self) -> Manifest {
         Manifest::new(ID, "Planar fog drawn by the native GPU renderer").always_on()
-            .doc("docs/graphics/native-renderer.md")
+            .doc("docs/rewrites/native-render/native-renderer.md")
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {

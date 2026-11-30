@@ -224,7 +224,7 @@ fn collision_regions(
     budget: &mut usize,
 ) -> Option<Vec<Vec<Vec<NodeEdges>>>> {
     // defs/hlmt.txt: render pose nodes are named. A coll BSP's leading
-    // word indexes coll.nodes (docs/formats/collision.md, "Not established").
+    // word indexes coll.nodes (docs/formats/tags/collision.md, "Not established").
     let nodes: HashMap<_, _> = block(meta, hlmt, 0x78, 0x5c, MAX_NODES)?
         .enumerate()
         .map(|(i, n)| (u32::from_le_bytes(n[..4].try_into().unwrap()), i))

@@ -3,7 +3,7 @@
 //! attached, every feature `game` holds planned onto the hooks
 //! (`registration`), and the entry thread run until something stops it.
 //! `game` is re-exported whole, so `boot::skulls` and `boot::RunOpts`
-//! resolve. See docs/runtime/BOOT.md.
+//! resolve. See docs/runtime/boot.md.
 //!
 //! Nothing derived from the disc is written outside the caller's output
 //! directory, which should be under `$TMPDIR` or `target/`.
@@ -16,7 +16,7 @@ pub mod packages;
 // `store.status`: the tag store and the maps it serves (store_status.rs).
 pub mod store_status;
 // The sim rig: game ticks in a test process on a fixture (sim_rig.rs,
-// docs/runtime/sim-rig.md).
+// docs/apps/boot/sim-rig.md).
 pub mod sim_rig;
 // What decides a boot's feature plan besides its switches, kept in a
 // snapshot's build key for the sim rig (plan_inputs.rs).
@@ -43,7 +43,7 @@ pub mod registration {
     #[cfg(test)]
     pub(crate) mod tests;
 }
-// maps.test.*: test maps from recipes (docs/game/test-maps.md).
+// maps.test.*: test maps from recipes (docs/tools/scenario-edit/test-maps.md).
 #[cfg(feature = "test-maps")]
 pub mod forge_maps;
 #[cfg(feature = "test-maps")]
@@ -121,7 +121,7 @@ pub fn perf_env_note(
 /// hosts); [`run`] and its variants call it too. Idempotent.
 pub fn register_image_entries() {
     recomp::register_retail_entries(image_entries());
-    // And what the lift may leave out (docs/lifter/lift-pruning.md).
+    // And what the lift may leave out (docs/recompiler/emit/lift-pruning.md).
     recomp::register_lift_replaced(registration::lift_replaced);
 }
 
@@ -299,7 +299,7 @@ fn run_configured(
     anyhow::ensure!(host_light, "the host binary requires the light host profile");
     let coalesce_host_ticks = host_light && switches.feature("host-light.tick-pacing", false);
     // `store-maps`: the disc's maps served from the tag store at
-    // <data>/tags (docs/engine/asset-store.md, AS2); off until AS2 is
+    // <data>/tags (docs/tools/workspace/asset-store.md, AS2); off until AS2 is
     // accepted. A disc with no maps of its own (`<data>/disc/`, the copy of
     // the image's other files) boots with the store's maps, or not at all
     // (store_status::serve_from_store).
@@ -457,7 +457,7 @@ fn run_configured(
     let mut coverage = game::coverage_ledger::Recorder::from_env(&loaded.runtime);
     let k = kernel::Kernel::for_image(&mut loaded).context("attaching the kernel")?;
     // The disc's map hashes, shared by the package resolver and the Live
-    // map gate's bases (docs/game/maps.md §5): each disc map is read at most
+    // map gate's bases (docs/formats/content/maps.md §5): each disc map is read at most
     // once a session, or not at all when the stamp under <data>/maps/cache
     // already has it.
     let disc_hashes = content::DiscHashes::default();
@@ -467,7 +467,7 @@ fn run_configured(
     // Studio's own game with bots (`h2 play --editor --bots N`): its level
     // is hosted as a System Link lobby on the same loopback port block a
     // sim's host reserves, so phantoms can join it and nothing else can
-    // (docs/editor/game-view.md, "Bots").
+    // (docs/apps/studio/game-view.md, "Bots").
     let editor_request = editor_bots::requested().filter(|_| sim_mode.is_none() && !replaying);
     let sim_network = (sim_mode.is_some() || editor_request.is_some())
         .then_some(())
@@ -501,7 +501,7 @@ fn run_configured(
     };
     let lockstep_config = lockstep_glue::Config::from_env();
     // A player session records into the film library by default
-    // (theater::autorecord, docs/game/film-format.md "Recording every game").
+    // (theater::autorecord, docs/live/film/film-format.md "Recording every game").
     let autorecord = {
         use theater::autorecord::{self, Decision};
         let decision = autorecord::decide(&autorecord::Inputs {
@@ -580,7 +580,7 @@ fn run_configured(
         None
     };
     // Features declare their hooks here; the plan is built and installed
-    // once, below, after the last of them (docs/engine/feature-engine.md).
+    // once, below, after the last of them (docs/hooking/hooks/feature-engine.md).
     let audit = host_audit::Audit::from_env(running_stamp, host_light);
     anyhow::ensure!(
         audit.is_none() || host_audit::module_from_env().is_none(),
@@ -681,7 +681,7 @@ fn run_configured(
         .filter(|i| i.enabled());
     // The game's content packages: their per-map items through one rewrite,
     // after the others, cached under <data>/packages/cache
-    // (docs/editor/studio-redesign.md, "How the game consumes packages").
+    // (docs/apps/studio/studio-redesign.md, "How the game consumes packages").
     // The pogo stick is the `pogo` package (content/pogo), on while the
     // `pogo` feature is.
     // Read the set before preparing its maps. The mount gives the same set
@@ -693,7 +693,7 @@ fn run_configured(
     // The maps those packages build (`map` and `map-patch` items) are written
     // as map packages under <data>/maps before the content library reads
     // that folder: a map built for the same inputs is left alone
-    // (docs/editor/studio-redesign.md, "How the game consumes packages").
+    // (docs/apps/studio/studio-redesign.md, "How the game consumes packages").
     let staged = packages::prepare_maps(&opts.data_root, &opts.disc, &content_set.loaded);
     // A headless match names its map up front: a package that did not
     // stage stops it here, rather than as a missing level later.
@@ -702,16 +702,16 @@ fn run_configured(
     }
     // Packages for maps the disc doesn't have become content packages
     // under T:\$c, which the main menu reads for its map list
-    // (docs/game/maps.md §4); before the VFS lists that folder.
+    // (docs/formats/content/maps.md §4); before the VFS lists that folder.
     let mods_not_shown = new_maps::install_at_boot(&opts.data_root, &opts.disc);
-    // The map select by category (docs/game/map-select.md), from the list
+    // The map select by category (docs/extensions/game/map-select.md), from the list
     // the main menu will build: the disc's maps and those packages.
     let _ = map_select::prepare_at_boot(&opts.data_root, &opts.disc, mods_not_shown);
     // The Halo 1 maps' sandbox and the campaign's assets start as the
     // settings say; the pregame screen changes them per game, and the VFS
-    // and the health model follow (h1_variants, docs/halo1/multiplayer.md).
+    // and the health model follow (h1_variants, docs/tools/h1/multiplayer/multiplayer.md).
     h1_variants::init_from_store(&setting_defs::load(&opts.data_root, &[]).0);
-    // A second campaign (docs/halo1/campaign-picker.md): read before the
+    // A second campaign (docs/extensions/h1-runtime/campaign-picker.md): read before the
     // VFS mounts, which serves its converted maps.
     let campaigns = campaigns::boot_state(&opts.data_root, &opts.disc);
     let campaign_maps = campaigns
@@ -750,7 +750,7 @@ fn run_configured(
     )?;
     let packages = workspace::converted::halo1_metadata(&store_status::root(&opts.data_root));
     // Our campaigns' level pictures, added to mainmenu as the VFS serves it
-    // (docs/halo1/campaign-picker.md, "Pictures").
+    // (docs/extensions/h1-runtime/campaign-picker.md, "Pictures").
     let cards = campaigns.as_ref().and_then(|s| {
         let levels: Vec<(String, String)> = s
             .built
@@ -763,14 +763,14 @@ fn run_configured(
     });
     // The game's content packages: their per-map items and kits through the
     // one rewrite, cached under <data>/packages/cache
-    // (docs/editor/studio-redesign.md, "How the game consumes packages").
+    // (docs/apps/studio/studio-redesign.md, "How the game consumes packages").
     // The pogo stick is the `pogo` package (content/pogo), on while the
     // `pogo` feature is. The `campaign-cards` kit (content/halo1) adds our
     // campaigns' level pictures to mainmenu and the `glyphs` kit (content/core)
     // puts the button icon sets, then the bot mark's gear and the HUD's
-    // marks, in every font (docs/game/bots.md, "Clanker appearance and Live
+    // marks, in every font (docs/live/bots/bots.md, "Clanker appearance and Live
     // player options"); the superbounce world labels' font is read from
-    // them as served (docs/game/superbounce.md, "Crouch spots in the world").
+    // them as served (docs/live/superbounce/superbounce.md, "Crouch spots in the world").
     #[cfg(feature = "desktop-runtime")]
     let font_icons = icons.clone();
     #[cfg(not(feature = "desktop-runtime"))]
@@ -785,7 +785,7 @@ fn run_configured(
         cfg.store_maps.as_deref(),
     );
     // With `store-maps`, a level the set lays items over is served from its
-    // image under <data>/store/images (docs/engine/asset-store.md,
+    // image under <data>/store/images (docs/tools/workspace/asset-store.md,
     // "Runtime assembly").
     cfg.store_levels = content_packages.levels.clone();
     let rewrites = content_packages.rewrite;
@@ -840,7 +840,7 @@ fn run_configured(
         let maps = new_maps::mounted_packages();
         let variants = h1_variants::mp_variants();
         // A member builds a map variant from its own disc, the AI ground
-        // with it (docs/game/forge-firefight.md, "Playing it").
+        // with it (docs/extensions/forge/forge-firefight.md, "Playing it").
         gate.on_build(Box::new(game::map_variant::build_document));
         gate.on_prepare(Box::new(move |id| {
             // The package this game loads, for a replica's Firefight genesis.
@@ -874,7 +874,7 @@ fn run_configured(
     }
     // The lightmap store reads the loaded map's geometry blocks and
     // lightmap pixels through the VFS, as the guest's caches would
-    // (docs/engine/sim-render-split.md, "6. Render scratch and stamps").
+    // (docs/rewrites/sim-bridge/sim-render-split.md, "6. Render scratch and stamps").
     if let Some(vfs) = k.vfs() {
         hot_glue::install_lightmap_files(vfs);
     }
@@ -882,7 +882,7 @@ fn run_configured(
         .stopgaps
         .then(|| stopgaps::install(&k, &loaded.runtime));
     // The kernel, XAPI and DSound rounds retired the boot's wrappers and
-    // game overrides (docs/runtime/BOOT.md "Retired"); only the
+    // game overrides (docs/runtime/boot.md "Retired"); only the
     // XMountUtilityDrive override stays, for --no-xapi.
     if let Some(u) = &uses
         && !opts.xapi
@@ -893,9 +893,9 @@ fn run_configured(
     community_variants::install_with_live(&loaded.runtime, _live.clone())
         .context("installing community variants and matchmaking strings")?;
     // Extra button layouts and the Controller Speaker row on the Controls
-    // screen (docs/input/controller-layouts.md, docs/audio/playstation-audio.md).
+    // screen (docs/platform/input/controller-layouts.md, docs/platform/audio/playstation-audio.md).
     // The Video row on the Settings list opens our Video screen
-    // (docs/game/settings-menu.md).
+    // (docs/formats/settings/settings-menu.md).
     let model = match host.settings.clone() {
         Some(store) => {
             // A film applies its own settings to the run.
@@ -909,7 +909,7 @@ fn run_configured(
         }
         None => None,
     };
-    // More than one campaign (docs/halo1/campaign-picker.md): campaigns
+    // More than one campaign (docs/extensions/h1-runtime/campaign-picker.md): campaigns
     // with a manifest and available levels get their level lists and the
     // picker ahead of Campaign Options. None installed: nothing is
     // hooked and the disc is not read for it.
@@ -1018,9 +1018,9 @@ fn run_configured(
         core.health_on,
     );
     // The bots' nav meshes, built in the background where missing or stale
-    // (docs/game/bots.md §10 stage 2); H2_BOTS_NAV_AUTO=0 turns it off.
+    // (docs/live/bots/bots.md §10 stage 2); H2_BOTS_NAV_AUTO=0 turns it off.
     // Sim mode never builds them: a build on a thread is at the wall
-    // clock's mercy (docs/runtime/sim.md §8).
+    // clock's mercy (docs/live/sim-bench/sim.md §8).
     let _nav_worker = if let (true, Some(vfs), None) = (core.bots_on, k.vfs(), &sim_mode) {
         bots_nav_auto::start(&opts.data_root, vfs, level_name.clone())
     } else {
@@ -1032,7 +1032,7 @@ fn run_configured(
         }
         // With no nav worker, the run's verified spots and ghost runs
         // still land in its data's bots directory, as a game's do
-        // (docs/runtime/sim.md, "Bounce practice").
+        // (docs/live/sim-bench/sim.md, "Bounce practice").
         bots::spots::set_verified_dir(bots::cache::dir(&opts.data_root));
         s.add_bots()?;
     }
@@ -1069,7 +1069,7 @@ fn run_configured(
     }
     // Frame species and weapon names come from the loaded map's tag names,
     // which stay on disc: let telemetry find the map file through the VFS.
-    // Which map exactly (docs/game/maps.md §5): a package's MapId, None for the
+    // Which map exactly (docs/formats/content/maps.md §5): a package's MapId, None for the
     // disc's own map. Games and advertisements carry it as `map_id`.
     if let (Some(t), Some(vfs)) = (&_telemetry, k.vfs()) {
         let binding = map_rebind.clone();
@@ -1079,9 +1079,9 @@ fn run_configured(
         }));
     }
     // A matchmaking game's record names its playlist and Live session
-    // (docs/live/live-matchmaking.md §8.3, §8.4): the server fills in the
+    // (docs/live/live-hle/live-matchmaking.md §8.3, §8.4): the server fills in the
     // hopper's title and finds the arbitration round by the session. A
-    // clanker hopper's game is a Clankermatch (docs/game/bots.md §8.2).
+    // clanker hopper's game is a Clankermatch (docs/live/bots/bots.md §8.2).
     if let (Some(t), Some(hle)) = (&_telemetry, &_live) {
         let lobby = Arc::clone(hle);
         t.set_hosted_session_locator(Box::new(move || lobby.hosted_session()));
@@ -1112,10 +1112,10 @@ fn run_configured(
         }));
     }
     // The frame rate for the frame owner's display frames between scenes
-    // (docs/graphics/framescene.md, section 7).
+    // (docs/rewrites/frame-scene/frame-scene.md, section 7).
     #[cfg(feature = "gpu")]
     let fps = render_glue::frame_rate(host.settings.as_ref());
-    // The Graphics rows (docs/graphics/graphics-options.md).
+    // The Graphics rows (docs/rewrites/native-render/post/graphics-options.md).
     #[cfg(feature = "gpu")]
     let render_options = render_glue::render_options(host.settings.as_ref()).map_err(anyhow::Error::msg)?;
     // No window: a headless run, which skips the movies by default.
@@ -1128,7 +1128,7 @@ fn run_configured(
     // A present-limited run consumes every sealed frame in order.
     let stop_at: Option<u64> = std::env::var("H2_BOOT_STOP_AT_PRESENT").ok().and_then(|v| v.parse().ok());
     // The guest's D3D entries and frame wait in every run; a renderer
-    // only with a window (docs/graphics/native-renderer.md).
+    // only with a window (docs/rewrites/native-render/native-renderer.md).
     #[cfg(feature = "gpu")]
     let mut d3d_calls = match (opts.d3d, host.gfx.take(), host.presenter.take()) {
         (false, _, _) => None,
@@ -1170,12 +1170,12 @@ fn run_configured(
     // Every world frame renders on its own random stream, so what the view
     // draws (a wider guest camera, Theater's free camera) never chooses the
     // simulation's random numbers, in lockstep and input tapes too
-    // (docs/graphics/high-resolution.md, "Determinism").
+    // (docs/rewrites/native-render/post/high-resolution.md, "Determinism").
     // Its scratch in the arena (the render-state cache, object `+0xcc`,
     // the light render fields) is the render's own copy while it draws
-    // (docs/engine/sim-render-split.md, "6. Render scratch and stamps").
+    // (docs/rewrites/sim-bridge/sim-render-split.md, "6. Render scratch and stamps").
     // The flare state is the render's: the simulation's bytes are put back
-    // after every frame (docs/engine/sim-render-split.md, "4. The flare
+    // after every frame (docs/rewrites/sim-bridge/sim-render-split.md, "4. The flare
     // visibility byte"). The browser's plan adds the same rows (game::plan).
     if opts.d3d && !host_light {
         game::plan::register_render_stream(&mut features)?;
@@ -1248,7 +1248,7 @@ fn run_configured(
         } else {
             setup_audible_mixer(&mixer, features.switches());
             // The sound table's sounds play through this mixer
-            // (game/src/sound_feed.rs, docs/engine/sound-instances.md,
+            // (game/src/sound_feed.rs, docs/rewrites/sim-sound/sound-instances.md,
             // "Mixer feed").
             #[cfg(feature = "gpu")]
             game::sound_feed::connect(Arc::clone(&mixer), audio.wma.as_ref().map(|w| w.tables()));
@@ -1296,7 +1296,7 @@ fn run_configured(
     let mut controller_lights = xa.as_ref().filter(|_| !host_light).map(|x| {
         controller_lights::ControllerLights::new(x, host.settings.as_deref())
     });
-    // Voice chat's communicator (docs/live/live-voice.md): off until a
+    // Voice chat's communicator (docs/platform/voice/live-voice.md): off until a
     // microphone is chosen on the Voice screen.
     #[cfg(feature = "local-io")]
     let mut voice_link = xa.as_ref().filter(|_| !host_light).and_then(|x| {
@@ -1315,7 +1315,7 @@ fn run_configured(
     #[cfg(feature = "desktop-runtime")]
     let script = xapi_glue::InputScript::from_env();
     // H2_LOCKSTEP / H2_INPUT_RECORD / H2_INPUT_REPLAY (lockstep_glue.rs).
-    // H2_AGENT=<socket>: the agent API (agent_glue.rs, docs/runtime/agent-api.md);
+    // H2_AGENT=<socket>: the agent API (agent_glue.rs, docs/extensions/agent/agent-api.md);
     // the debug menu talks to a local one with no socket.
     // With none set, a game that asks for it opens `<pid>.sock` in the agents
     // directory for editors to find (`H2_AGENT=off` keeps it closed).
@@ -1331,7 +1331,7 @@ fn run_configured(
     let native_sources = k.vfs().map(|vfs| native_map::mount(vfs, map_rebind.clone(), &opts.data_root));
     let editor_link = host.editor_link.take();
     // The live mirror's camera layer reads the sealed frame scene
-    // (docs/editor/live-mirror.md, "Cameras"): why this run seals none.
+    // (docs/apps/live-mirror/live-mirror.md, "Cameras"): why this run seals none.
     #[cfg(feature = "gpu")]
     let scene_camera_off = if render_hooks != film::RenderHooks::Gpu {
         Some("native rendering is off")
@@ -1387,7 +1387,7 @@ fn run_configured(
     let world_line_capture_requested = world_line_present.is_some();
     // A default recording keeps the machine's outside inputs from boot,
     // so a client's game leaves a film (theater::machine,
-    // docs/game/film-format.md "The machine tape"). Its pad recorder is
+    // docs/live/film/film-format.md "The machine tape"). Its pad recorder is
     // XAPI's innermost tap, under the assist's and the agent's; lockstep
     // owns the pad tap when it is on.
     if !replaying
@@ -1499,7 +1499,7 @@ fn run_configured(
         game::mixer_meter::add_agent_method(&a.agent);
     }
     let mut snapshot_probe = late.snapshot_probe;
-    // edit.* and render.* on the agent (hot_glue.rs, docs/graphics/hot-iteration.md).
+    // edit.* and render.* on the agent (hot_glue.rs, docs/platform/hot-render/hot-iteration.md).
     if let Some(a) = &agent {
         let maps = || {
             k.vfs().map(|vfs| -> hot_glue::MapLocator {
@@ -1565,7 +1565,7 @@ fn run_configured(
         }
     }
     // maps.test.*: test maps built from recipes and loaded through the
-    // agent's guest calls (test_maps.rs, docs/game/test-maps.md).
+    // agent's guest calls (test_maps.rs, docs/tools/scenario-edit/test-maps.md).
     #[cfg(feature = "test-maps")]
     if let Some(a) = &agent {
         test_maps::install(
@@ -1587,7 +1587,7 @@ fn run_configured(
         store_status::install(&a.agent, &opts.data_root, store_maps);
     }
     // game.menu: leave the game for the main menu through the agent's
-    // guest calls (game_menu.rs, docs/runtime/agent-api.md).
+    // guest calls (game_menu.rs, docs/extensions/agent/agent-api.md).
     if let Some(a) = &agent {
         game::game_menu::install(&a.agent, a.sim.as_ref().and_then(|s| s.calls()));
         // game.load / game.levels: any disc level queued the same way
@@ -1625,9 +1625,9 @@ fn run_configured(
         }
     }
     // Every profile runs the Rust simulation: the played game, `h2 sim`
-    // and the headless host (docs/engine/sim-rewrite.md), with the
+    // and the headless host (docs/rewrites/sim-rewrite.md), with the
     // simulation's lightmap sample, the tick's effect tint
-    // (docs/engine/sim-render-split.md, "6. Render scratch and stamps").
+    // (docs/rewrites/sim-bridge/sim-render-split.md, "6. Render scratch and stamps").
     // The browser's plan adds the same rows (game::plan).
     game::plan::register_sim(&mut features, &loaded.runtime)?;
     registration::register_viewer_skips(&mut features, host_light)?;
@@ -1645,7 +1645,7 @@ fn run_configured(
             "light host requires sim-frame (H2_FEATURES)"
         );
     }
-    // The frame step (docs/graphics/retire-d3d-display.md, "The frame
+    // The frame step (docs/rewrites/render-bridge/display.md, "The frame
     // step"): render_frame_and_present as Rust, with the native renderer
     // on. A light host's sim-frame owns the point.
     #[cfg(feature = "gpu")]
@@ -1796,7 +1796,7 @@ fn run_configured(
         anyhow::anyhow!("feature plan refused: {}", c.join("; "))
     })?;
     // A pruned module's cut roots must still be replaced: refused here,
-    // before any guest code runs (docs/lifter/lift-pruning.md).
+    // before any guest code runs (docs/recompiler/emit/lift-pruning.md).
     registration::check_pruned(&module.pruned, &plan)?;
     // Likewise the library entries the host answers need their layer.
     registration::check_host_answers(
@@ -2020,7 +2020,7 @@ fn run_configured(
     eprintln!("entry {:#010x}, running", loaded.cpu.eip);
     let t = Instant::now();
     // One slice at a time so XAPI's input pump runs between slices
-    // (docs/runtime/xapi.md "Input behavior and sources"); no guard is held here.
+    // (docs/platform/xapi/xapi.md "Input behavior and sources"); no guard is held here.
     let mut outcome = kernel::RunOutcome::SliceLimit;
     let mut host_stop = false;
     let mut input_errors = 0u64;
@@ -2032,7 +2032,7 @@ fn run_configured(
     let mut audio_report = ds
         .as_ref()
         .and_then(|_| dsound_glue::AudioReport::from_env());
-    // Machine snapshots (snapshot_glue.rs, docs/runtime/snapshots.md):
+    // Machine snapshots (snapshot_glue.rs, docs/runtime/snapshot/snapshots.md):
     // what holds state outside guest RAM, for `state.*` and the probe.
     let snap_host = snapshot_glue::Host {
         editor_agent: agent.as_ref().map(|a| &a.agent),
@@ -2047,7 +2047,7 @@ fn run_configured(
         rebuilders.add(trace::KERNEL_CALL_RETURN, trace::rebuilder(tr));
     }
     // The bounce search forks the machine in memory, and its sections
-    // carry the build key (docs/runtime/bounce-search.md, "The fork").
+    // carry the build key (docs/live/bots/training/bounce-search-fork.md, "The fork").
     let bounce_fork = sim_mode
         .as_ref()
         .is_some_and(|s| s.matched().config.bounces.is_some());
@@ -2073,7 +2073,7 @@ fn run_configured(
     #[cfg(not(feature = "gpu"))]
     let threaded = false;
     let host_perf = host_perf::start_from_env(threaded);
-    // H2_FRAME_STATS=1: frame times split by phase (docs/perf/notes/gameplay-budget.md).
+    // H2_FRAME_STATS=1: frame times split by phase (docs/live/sim-bench/notes/gameplay-budget.md).
     // `h2 play --frame-stats` may have started them already.
     let frame_stats = timeline::phase::enabled() || timeline::phase::start_from_env();
     let gpu = cfg!(feature = "gpu") && (!headless || boot_gfx);
@@ -2519,7 +2519,7 @@ fn run_configured(
 }
 
 /// Whether a host should try the spatial output for the game's audio
-/// (`audio.spatial`, on by default; docs/audio/spatial-output.md).
+/// (`audio.spatial`, on by default; docs/platform/audio/spatial-output.md).
 /// Read before the sink opens, so the opener can pick it.
 pub fn audio_spatial_wanted() -> bool {
     hooks::Switches::from_env().map_or(true, |s| s.audio_spatial())

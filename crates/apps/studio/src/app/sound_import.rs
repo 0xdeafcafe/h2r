@@ -1,5 +1,5 @@
 //! `import.sound`: a WAV file as a `sound` item of a local package
-//! (docs/editor/studio-redesign.md, "The sound editor"). The file is copied into the
+//! (docs/apps/studio/studio-redesign.md, "The sound editor"). The file is copied into the
 //! package unchanged; the package's build resamples it, encodes it as Xbox
 //! ADPCM and writes the `snd!` and its gestalt rows. The check and the item
 //! are `workspace::importer::WavImporter`, the one importer signature that

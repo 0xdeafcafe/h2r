@@ -32,7 +32,7 @@ pub struct FrameGraphStats {
     pub present: u64,
     pub scene_hash: String,
     pub lighting: CaptureLighting,
-    /// The Graphics rows the frame was drawn with (docs/graphics/graphics-options.md).
+    /// The Graphics rows the frame was drawn with (docs/rewrites/native-render/post/graphics-options.md).
     #[serde(default)]
     pub options: CaptureOptions,
     /// Work submitted by the four E3 lighting stages on this graph draw.
@@ -60,7 +60,7 @@ pub struct DisplayStats {
     pub tick: u32,
     pub present: u64,
     pub lighting: CaptureLighting,
-    /// The Graphics rows the frame was drawn with (docs/graphics/graphics-options.md).
+    /// The Graphics rows the frame was drawn with (docs/rewrites/native-render/post/graphics-options.md).
     #[serde(default)]
     pub options: CaptureOptions,
     /// Work submitted by the four E3 lighting stages on this graph draw.
@@ -73,7 +73,7 @@ pub struct DisplayStats {
     pub gpu: Option<GpuTimes>,
 }
 
-/// GPU time per frame-graph stage (docs/runtime/agent-api-render.md,
+/// GPU time per frame-graph stage (docs/extensions/agent/agent-api-render.md,
 /// "GPU time per stage"). The queries are read a few frames after the frame
 /// they timed, so `measured_frame` and `frames_late` say which frame this is.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

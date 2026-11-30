@@ -1,5 +1,5 @@
 //! Stronger aim assist, mainly for the iOS touch controls
-//! (docs/game/aim-assist.md).
+//! (docs/extensions/game/aim-assist.md).
 //!
 //! **What Halo 2 reads.** Each weapon tag holds its aim-assist cone:
 //! aim cone angle and range, pull angle and range (`weap +0x208` to
@@ -202,7 +202,7 @@ impl Remembered {
     }
 
     /// The fields held, as a machine snapshot keeps them
-    /// (docs/runtime/snapshots.md): without them the next activation
+    /// (docs/runtime/snapshot/snapshots.md): without them the next activation
     /// after a load would take a scaled value for retail and scale again.
     pub fn save_state(&self) -> Vec<u8> {
         let mut held: Vec<((u32, u32), Slot)> = self.0.iter().map(|(k, v)| (*k, *v)).collect();
@@ -295,7 +295,7 @@ impl Remembered {
         out
     }
 
-    /// A live edit (the agent's `edit.*`, docs/editor/realtime-edits.md,
+    /// A live edit (the agent's `edit.*`, docs/apps/studio/realtime-edits.md,
     /// "Realtime coverage") wrote `[start, end)` of tag `datum` of `group`
     /// at `address`: each aim-assist field there now holds the value in
     /// force, taken as retail and kept unscaled by the next activations
@@ -428,7 +428,7 @@ impl AimAssist {
 
 impl hooks::Feature for AimAssist {
     fn manifest(&self) -> hooks::Manifest {
-        hooks::Manifest::new(FEATURE, "Aim assist strength").doc("docs/game/aim-assist.md")
+        hooks::Manifest::new(FEATURE, "Aim assist strength").doc("docs/extensions/game/aim-assist.md")
     }
     fn build(&self, b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {
         use hooks::Flow;

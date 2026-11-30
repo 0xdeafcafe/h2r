@@ -1,6 +1,6 @@
 [package]
 name = "cli-common"
-description = "What the h2 and h2-tools binaries share: the default disc, opening it and its maps, and no-clobber exporter output (docs/runtime/cli-tools.md)"
+description = "What the h2 and h2-tools binaries share: the default disc, opening it and its maps, and no-clobber exporter output (docs/apps/h2-tools/cli-tools.md)"
 edition.workspace = true
 version.workspace = true
 license.workspace = true

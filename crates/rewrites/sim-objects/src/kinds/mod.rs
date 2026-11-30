@@ -1,4 +1,4 @@
-//! The kinds' typed methods (docs/engine/sim-world-design.md, "Stores"):
+//! The kinds' typed methods (docs/rewrites/sim-world/sim-world-design.md, "Stores"):
 //! what retail's per-type functions compute, written as methods of the
 //! kind's record ([`ObjectRecord`](crate::ObjectRecord)) over the kind's
 //! part, with no guest address or register. A method here replaces the

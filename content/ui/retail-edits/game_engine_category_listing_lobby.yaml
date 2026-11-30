@@ -1,5 +1,5 @@
-# Choose Rules shows every game type at once (docs/game/community-gametypes.md,
-# "Choose Rules"; docs/game/ui-in-maps.md, "Retail edits as data"). The
+# Choose Rules shows every game type at once (docs/formats/variants/community-gametypes.md,
+# "Choose Rules"; docs/extensions/game/ui-in-maps.md, "Retail edits as data"). The
 # disc's list shows nine rows, seven of them its own game types. Ours
 # (Party Games, Firefight, Siege) make ten, so the list shows ten and
 # none is off the bottom. This is Game Setup's

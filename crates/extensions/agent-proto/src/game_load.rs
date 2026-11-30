@@ -1,4 +1,4 @@
-//! `game.load` and `game.levels` (docs/runtime/agent-api.md, "Loading a
+//! `game.load` and `game.levels` (docs/extensions/agent/agent-api.md, "Loading a
 //! level"): queue any campaign mission or multiplayer map on the disc as
 //! the next game, as the level boot starts one (`game_load.rs` in `game`).
 
@@ -16,7 +16,7 @@ pub mod method {
 pub const DIFFICULTIES: &[&str] = &["easy", "normal", "heroic", "legendary"];
 
 /// Multiplayer game types, as `game.load`'s `variant` names them: index =
-/// the `goof` game type (docs/game/community-gametypes.md).
+/// the `goof` game type (docs/formats/variants/community-gametypes.md).
 pub const GAME_TYPES: &[&str] = &[
     "slayer",
     "oddball",

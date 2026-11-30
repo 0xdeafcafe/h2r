@@ -2,7 +2,7 @@
 //! (K-weighted, gated), the loudest 400 ms block, length and full-scale
 //! samples. Pure. Studio's `sound.measure` meters decoded 16-bit clips
 //! with [`measure`]; the game's `audio.meter` meters the mixer's output
-//! bus with [`measure_f32`] (docs/audio/audio.md, "Metering the mixer").
+//! bus with [`measure_f32`] (docs/platform/audio/audio.md, "Metering the mixer").
 
 /// What a level of silence reads (dB): a finite floor JSON can carry.
 pub const SILENCE_DB: f64 = -120.0;

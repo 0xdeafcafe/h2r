@@ -1,4 +1,4 @@
-//! The motion sensor in Rust (docs/graphics/native-hud-overlay.md, "The
+//! The motion sensor in Rust (docs/rewrites/native-render/ui/native-hud-overlay.md, "The
 //! motion sensor in Rust"): the HUD render's call of `HUD_SENSOR_DRAW`
 //! (`0x001a2823`) is Rust's. [`plan`] works out the point the render gives
 //! it and every draw the call asks for (`engine::hud_sensor`): the blips

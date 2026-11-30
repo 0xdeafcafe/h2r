@@ -1,4 +1,4 @@
-//! The string draw `0x0001f070` in Rust (docs/graphics/native-hud-overlay.md,
+//! The string draw `0x0001f070` in Rust (docs/rewrites/native-render/ui/native-hud-overlay.md,
 //! "Strings"). At its entry (`STRING_DRAW`) the string is laid out from
 //! the font renderer's state (`0x004e73a0`..) and the call's rectangle
 //! through the host's fonts ([`UiText`]): each glyph's quad, its shadow's,

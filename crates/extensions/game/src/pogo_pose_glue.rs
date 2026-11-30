@@ -1,4 +1,4 @@
-//! The Pogo Stick's pose in a frame (docs/game/pogo-stick.md, "The
+//! The Pogo Stick's pose in a frame (docs/live/superbounce/pogo-stick.md, "The
 //! pose"): the riders' node rows posed for the draw and put back after it.
 //!
 //! **Where.** An object's node rows are in its body

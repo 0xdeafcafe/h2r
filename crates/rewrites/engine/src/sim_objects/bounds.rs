@@ -1,5 +1,5 @@
-//! The bounds update `bdef0` (slice 4 of docs/engine/sim-rewrite-objects.md;
-//! contract in docs/engine/object-update.md, "Slice 4 bodies"): the
+//! The bounds update `bdef0` (slice 4 of docs/rewrites/sim-objects/sim-rewrite-objects.md;
+//! contract in docs/rewrites/sim-objects/object-update.md, "Slice 4 bodies"): the
 //! object's bounding spheres from its root node matrix, and its place in
 //! the spatial partition.
 //!

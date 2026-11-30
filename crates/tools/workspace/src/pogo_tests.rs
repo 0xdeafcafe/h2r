@@ -1,4 +1,4 @@
-//! PK4 (docs/editor/studio-redesign.md): the `pogo` package, `content/pogo`,
+//! PK4 (docs/apps/studio/studio-redesign.md): the `pogo` package, `content/pogo`,
 //! on `content_kit::fixture`'s invented multiplayer map. The package builds the
 //! tags `content_kit::kit::install_all` builds (what `inject::add_pogo` is
 //! made of), group by group; the `model`, `sound` and `data` builders refuse

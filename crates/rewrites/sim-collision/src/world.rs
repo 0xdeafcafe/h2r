@@ -32,7 +32,7 @@ pub fn take_bail() -> Option<(Entry, Bail)> {
     LAST_BAIL.take()
 }
 
-/// The guest entries the world monitors (docs/engine/collision-queries.md).
+/// The guest entries the world monitors (docs/rewrites/sim-collision/collision-queries.md).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(usize)]
 pub enum Entry {

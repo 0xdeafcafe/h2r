@@ -1,5 +1,5 @@
 //! The tag views lane 2 (perception, targeting, clumps, firing positions) reads
-//! (docs/engine/ai-port-plan.md, "The store"): the character tags' blocks as raw
+//! (docs/rewrites/sim-ai/ai-port-plan.md, "The store"): the character tags' blocks as raw
 //! element bytes, read at map load by [`AiTags::load`](crate::tags::AiTags::load),
 //! and the first zone's area table. Static: nothing here changes in a tick.
 //!

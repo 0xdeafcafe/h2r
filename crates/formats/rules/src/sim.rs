@@ -2,7 +2,7 @@
 //! [`FakeGame`](crate::fake::FakeGame) until the game ends, one match or a
 //! batch of seeds with a summary. `h2 rules sim` and Live's
 //! `/v1/rules/simulate` share it, so the same script, setup and seed give
-//! the same match everywhere. See `docs/game/rules-engine.md`, "Workbench".
+//! the same match everywhere. See `docs/formats/rules/rules-engine.md`, "Workbench".
 //!
 //! A match is a [`workbench::Scenario`] with the trace of running it:
 //! [`workbench::run`] over the scenario plays the same match again, so a

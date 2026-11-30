@@ -1,4 +1,4 @@
-//! The spatial trace's reads (docs/runtime/sim.md, "The spatial trace"):
+//! The spatial trace's reads (docs/live/sim-bench/sim.md, "The spatial trace"):
 //! each tick's snapshot as [`Pose`]s, the scenario's starting locations
 //! and netgame equipment from guest memory, and the bots' nav mesh and
 //! walls as the trace's [`Ground`]. The recorder itself is pure

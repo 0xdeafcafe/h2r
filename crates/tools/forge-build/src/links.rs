@@ -1,4 +1,4 @@
-//! Links written as retail data (docs/game/forge-design.md, "What the
+//! Links written as retail data (docs/extensions/forge/forge-design.md, "What the
 //! engine allows at runtime"). A teleporter link sets the shared identifier
 //! of a sender and receiver netgame flag through the scenario editor. A
 //! device group is a new scenario device group that the linked machines

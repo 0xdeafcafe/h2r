@@ -7,7 +7,7 @@
 //! (`crate::target_bind`) use them.
 //!
 //! The setup and the view end `0x00013c20` themselves are cut with the
-//! frame that called them (docs/graphics/render-loop.md, "One frame"):
+//! frame that called them (docs/rewrites/engine/render-loop.md, "One frame"):
 //! the frame graph binds and clears the frame's targets.
 
 use guest_layout::memory::{GuestMemory, MemFault};

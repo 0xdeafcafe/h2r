@@ -3,7 +3,7 @@
 //! The retail executable carries no tag field definitions, so these layouts
 //! come from data: [`infer`] reads every instance of every group across a set
 //! of maps and keeps a field only where all instances agree (see
-//! `docs/formats/tag-schema.md`). A [`Schema`] records, per group, the root
+//! `docs/formats/tags/tag-schema.md`). A [`Schema`] records, per group, the root
 //! element size and every layout-dependent field: tag blocks and data
 //! references (with their child layout), tag references, bare datums and
 //! string IDs. Everything else is copied as bytes.

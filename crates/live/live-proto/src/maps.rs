@@ -1,4 +1,4 @@
-//! Custom and modded maps over Live (docs/game/maps.md §5): the content store's
+//! Custom and modded maps over Live (docs/formats/content/maps.md §5): the content store's
 //! wire types and events, and which maps a hopper allows.
 //!
 //! A map is named exactly by its [`MapId`] (a base plus layers); sessions
@@ -236,7 +236,7 @@ pub struct Credited {
 }
 
 /// What a package changes, for the in-game Mods page's checklist
-/// (docs/game/maps.md §5, "A mod's page"). `h2 live maps import` derives
+/// (docs/formats/content/maps.md §5, "A mod's page"). `h2 live maps import` derives
 /// them from the patched map against its base (`crate`-external:
 /// `cli::live_mod_features`); a `mod.toml` may add any. Display data:
 /// not part of the `MapId`. In the order the page lists them.

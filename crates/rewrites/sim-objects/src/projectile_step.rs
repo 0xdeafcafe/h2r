@@ -1,4 +1,4 @@
-//! The projectile step `f8eb0` (slice K6 of docs/engine/sim-world-design.md;
+//! The projectile step `f8eb0` (slice K6 of docs/rewrites/sim-world/sim-world-design.md;
 //! the update `f8de0` that calls it is `projectile::update`) as a typed
 //! system over [`StepHost`]: no registers, no `runtime`. The body is the
 //! [`ObjectRecord`] the kernel holds a copy of ([`ObjectCore`] and

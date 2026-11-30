@@ -17,7 +17,7 @@
 //   chunk   decodeChunk of one ten second recorded chunk (150 frames, one
 //           keyframe then deltas, raw deflate; api/chunk.ts), per chunk:
 //           the replay target is at most 2 ms in V8 on one core
-//           (docs/live/replay-fidelity.md, "Compression")
+//           (docs/live/web/replay-fidelity.md, "Compression")
 //   derive  the per-rendered-frame pure sampling the map/3D viewers do each
 //           repaint (lib/game.ts liveFrameSource: sample, sampleActors,
 //           sampleVehicles, sampleHits, sampleBsp, sampleMachines,

@@ -65,7 +65,7 @@ workspace_library(
     buildscript = ":build-script",
     crate = "game",
     crate_root = "crates/extensions/game/src/lib.rs",
-    description = "Our additions to the game: menus and settings screens, skulls, variants, the campaign picker, gameplay hooks and the glue to the platform crates (docs/game/settings-menu.md)",
+    description = "Our additions to the game: menus and settings screens, skulls, variants, the campaign picker, gameplay hooks and the glue to the platform crates (docs/formats/settings/settings-menu.md)",
     features = [
         "default",
         "desktop-runtime",
@@ -184,7 +184,7 @@ workspace_test(
     buildscript = ":build-script",
     crate = "game",
     crate_root = "crates/extensions/game/src/lib.rs",
-    description = "Our additions to the game: menus and settings screens, skulls, variants, the campaign picker, gameplay hooks and the glue to the platform crates (docs/game/settings-menu.md)",
+    description = "Our additions to the game: menus and settings screens, skulls, variants, the campaign picker, gameplay hooks and the glue to the platform crates (docs/formats/settings/settings-menu.md)",
     features = [
         "default",
         "desktop-runtime",
@@ -304,7 +304,7 @@ workspace_test(
     buildscript = ":build-script",
     crate = "join_link_agent",
     crate_root = "crates/extensions/game/tests/join_link_agent.rs",
-    description = "Our additions to the game: menus and settings screens, skulls, variants, the campaign picker, gameplay hooks and the glue to the platform crates (docs/game/settings-menu.md)",
+    description = "Our additions to the game: menus and settings screens, skulls, variants, the campaign picker, gameplay hooks and the glue to the platform crates (docs/formats/settings/settings-menu.md)",
     features = [
         "default",
         "desktop-runtime",

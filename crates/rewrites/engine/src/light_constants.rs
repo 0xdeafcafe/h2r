@@ -1,6 +1,6 @@
 //! The per-light constants: `0x0004a1e0` and its callee `0x000497a0`, as
 //! one function that returns the globals block they write
-//! (docs/graphics/native-lights-constants.md,
+//! (docs/rewrites/native-render/lighting/native-lights-constants.md,
 //! "The light's constants").
 //!
 //! `render_light_passes` (`0x00031170`) calls `0x0004a1e0` once per light,

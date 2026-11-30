@@ -1,4 +1,4 @@
-//! The render-writes census (docs/engine/sim-render-split.md, slice 0):
+//! The render-writes census (docs/rewrites/sim-bridge/sim-render-split.md, slice 0):
 //! process counters for the places the frame step reaches the simulation's
 //! state, read by `sim.render_writes`. They are host memory, never hashed,
 //! never saved, and answer how often each coupling fires before the slices

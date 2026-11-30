@@ -1,4 +1,4 @@
-//! The Generate window (docs/editor/editor-guide.md, "Generating an
+//! The Generate window (docs/apps/studio/guide/editor-guide.md, "Generating an
 //! image"): a prompt, the references the user picks (the other images of
 //! the slot's bitmap, and PNG files), then the job's state and Apply,
 //! Accept, Discard and Regenerate. The Textures tool's inspector, a HUD

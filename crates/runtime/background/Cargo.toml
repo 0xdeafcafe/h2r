@@ -1,6 +1,6 @@
 [package]
 name = "background"
-description = "Background work in the game process: named threads below the game's own priority, and the worker cap for background jobs (docs/runtime/background-work.md)"
+description = "Background work in the game process: named threads below the game's own priority, and the worker cap for background jobs (docs/runtime/background/background-work.md)"
 edition.workspace = true
 version.workspace = true
 license.workspace = true

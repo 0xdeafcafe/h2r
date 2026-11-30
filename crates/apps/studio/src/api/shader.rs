@@ -3,7 +3,7 @@
 //! `shader.code` over `app::shader`, the tab's own read and draw. `shader.set` is
 //! `tag.set` at the slot's path (`app::shader::SlotKind::path`), so the
 //! write, its undo step and its refusals are the field panel's.
-//! docs/editor/rich-editors.md, "Shaders"; docs/editor/agent-api.md.
+//! docs/apps/studio/rich-editors.md, "Shaders"; docs/apps/studio/agent-api/agent-api.md.
 
 use std::path::PathBuf;
 

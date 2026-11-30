@@ -4,7 +4,7 @@
 //! ([`choices`]), historical preset playlists ([`presets`]), and the
 //! editor state with undo and file handling ([`session::HopperSession`]).
 //! h2-editor's playlist tool draws it
-//! (docs/live/live-admin.md, docs/editor/editor.md).
+//! (docs/live/live-server/admin/live-admin.md, docs/apps/studio/editor.md).
 //!
 //! Nothing here contains game data: map names and variants come from the
 //! user's own disc at run time; [`fixture`] is invented test data.

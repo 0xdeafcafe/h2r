@@ -3,7 +3,7 @@ name = "wasmgen-abi"
 edition.workspace = true
 version.workspace = true
 license.workspace = true
-description = "The import, memory and section contract between wasmgen's modules and the browser runtime (docs/lifter/wasm-tier.md)"
+description = "The import, memory and section contract between wasmgen's modules and the browser runtime (docs/recompiler/wasmgen/wasm-tier.md)"
 
 # No dependencies: the runtime's wasm32 build and the lifter both use it.
 [dependencies]

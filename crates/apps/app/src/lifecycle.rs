@@ -6,7 +6,7 @@
 //! a stop request.
 //!
 //! A pause holds the guest unless `host.step`'s gate is open
-//! ([`agent_proto::host_pause`], docs/runtime/agent-api.md "Window pause
+//! ([`agent_proto::host_pause`], docs/extensions/agent/agent-api.md "Window pause
 //! and frame step"): the guest runs that many game ticks under the
 //! window's pause, then is held again at the next slice boundary. The
 //! pause wait tells the hub when the guest is held.

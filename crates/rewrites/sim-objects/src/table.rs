@@ -1,5 +1,5 @@
-//! The object table as a Rust pool (docs/engine/sim-world.md "Store
-//! slots", docs/engine/sim-rewrite-objects.md section 4): retail's objects
+//! The object table as a Rust pool (docs/rewrites/sim-world/sim-world.md "Store
+//! slots", docs/rewrites/sim-objects/sim-rewrite-objects.md section 4): retail's objects
 //! datum array (`datum_new` 0x16b840, `datum_delete` 0x16ba40) held as a
 //! [`sim_world::Pool`] of header and body records. The pool is the truth;
 //! [`ObjectTable::scatter`] writes it to the guest's arena for the guest

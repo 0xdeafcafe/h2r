@@ -1,4 +1,4 @@
-//! `workspace.*` (docs/editor/agent-api.md, "The tag workspace"): the
+//! `workspace.*` (docs/apps/studio/agent-api/agent-api.md, "The tag workspace"): the
 //! tree's state, extraction and prune over `app::workspace`. The start
 //! page (`ui/workspace.rs`) makes the same calls through the window's
 //! buttons, so the API and the window are one path.

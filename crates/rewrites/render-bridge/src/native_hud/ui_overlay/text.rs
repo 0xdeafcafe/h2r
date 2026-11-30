@@ -1,5 +1,5 @@
 //! Screen text and button labels. Retail entry points and field evidence are
-//! recorded in docs/graphics/notes/2026-11-24-menu-text.md.
+//! recorded in docs/rewrites/native-render/notes/2026-11-24-menu-text.md.
 
 use guest_layout::memory::GuestMemory;
 use scene_extract::GuestRead;

@@ -24,7 +24,7 @@
 //! (`1.0`, `0.0`, `-1.0`, `1e-4`, `4.0`) or the pathfinding block, the discs are 20-byte records
 //! of a centre and a radius, and the open list is a binary min-heap of node numbers ordered by a
 //! float cost, 64 slots in retail's search block; the Rust value here is a `Vec`, so the 64 is
-//! not carried over (docs/engine/sim-rewrite.md, section 1 "Headroom").
+//! not carried over (docs/rewrites/sim-rewrite.md, section 1 "Headroom").
 //!
 //! Retail's x87 sequences run at 53-bit precision, so a product or sum of two `f32` values is the
 //! correctly rounded `f64` one; stores to memory round to `f32`. The SSE sequences are `f32`

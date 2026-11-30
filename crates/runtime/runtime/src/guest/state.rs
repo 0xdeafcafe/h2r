@@ -1,5 +1,5 @@
 //! Machine snapshots of [`Guest`]: its layout as plain data, and restoring
-//! that layout plus physical RAM in place (docs/runtime/snapshots.md).
+//! that layout plus physical RAM in place (docs/runtime/snapshot/snapshots.md).
 //!
 //! What a snapshot carries is what the guest can change at run time: the
 //! virtual mappings, their permissions and the physical allocator's

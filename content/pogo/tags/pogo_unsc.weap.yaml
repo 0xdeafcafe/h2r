@@ -1,5 +1,5 @@
 # The unsc stick as a weapon: inert, no triggers, barrels, magazines,
-# melee damage or zoom (docs/game/pogo-stick.md). Every field not named
+# melee damage or zoom (docs/live/superbounce/pogo-stick.md). Every field not named
 # here is the `weap` definition's default.
 #
 # It is held as the magnum's weapon class and type, which a unit takes only

@@ -1,5 +1,5 @@
 //! Shared ground for the native simulation subsystems
-//! (docs/engine/sim-rewrite.md): bit-level math types, the exact SSE-order
+//! (docs/rewrites/sim-rewrite.md): bit-level math types, the exact SSE-order
 //! `f32x4` lanes, the float rules every kernel follows, and the epoch that
 //! invalidates derived state.
 //!

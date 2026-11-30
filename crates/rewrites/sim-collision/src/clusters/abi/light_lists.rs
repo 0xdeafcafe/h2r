@@ -8,7 +8,7 @@
 //! These are not collision queries: they keep which clusters a light
 //! touches. The cluster queries they call (`0x14a550`, `0x14a5b0`) are the
 //! flood's entries, so the bodies live beside it
-//! (`docs/engine/collision-queries.md`, "Light cluster lists").
+//! (`docs/rewrites/sim-collision/collision-queries.md`, "Light cluster lists").
 //!
 //! Each body replays retail register, flag and stack effect for effect; its
 //! guest calls (the datum array's allocate and free, the cluster queries,

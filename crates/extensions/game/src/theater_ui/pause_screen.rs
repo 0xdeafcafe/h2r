@@ -1,4 +1,4 @@
-//! The Theater's pause menu as the game draws it (docs/game/theater.md,
+//! The Theater's pause menu as the game draws it (docs/live/theater-state/theater.md,
 //! "The pause menu"): our list class on the `theater.pause-menu` tag, and
 //! the kit's value picker over it, for a film whose picture is the guest's.
 //!
@@ -428,7 +428,7 @@ struct Driver(Arc<Screen>);
 impl hooks::Feature for Driver {
     fn manifest(&self) -> hooks::Manifest {
         hooks::Manifest::new(DRIVER, "Show the Theater's pause menu with the game's screens")
-            .doc("docs/game/theater.md")
+            .doc("docs/live/theater-state/theater.md")
             .presentation_only()
     }
 

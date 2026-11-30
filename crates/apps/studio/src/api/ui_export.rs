@@ -1,5 +1,5 @@
 //! `ui.export_edits`: the open map's retail screen edits as data
-//! (docs/game/ui-in-maps.md, "Retail edits as data"), registered in
+//! (docs/extensions/game/ui-in-maps.md, "Retail edits as data"), registered in
 //! [`super::seams`].
 //!
 //! A retail screen's edits in the editor (a move, a block hidden or
@@ -179,7 +179,7 @@ fn export(app: &mut App, p: &P) -> Reply {
                 &file,
                 &format!(
                     "{name}, pane {pane}: exported by the editor (ui.export_edits) from {map}.map.\n\
-                     Applied to the user's map at boot (docs/game/ui-in-maps.md, \"Retail edits as data\")."
+                     Applied to the user's map at boot (docs/extensions/game/ui-in-maps.md, \"Retail edits as data\")."
                 ),
             );
             std::fs::create_dir_all(&dir)

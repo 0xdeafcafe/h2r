@@ -1,6 +1,6 @@
 //! An item spawner's place at start in the game
-//! (docs/game/forge-map-variants.md, "Properties without a retail field";
-//! the reading is docs/engine/notes/2026-11-27-forge-spawner-rows.md,
+//! (docs/extensions/forge/forge-map-variants.md, "Properties without a retail field";
+//! the reading is docs/extensions/forge/notes/2026-11-27-forge-spawner-rows.md,
 //! "Place at start").
 //!
 //! The round reset (`ENGINE_ROUND_RESET`) leaves each netgame item entry

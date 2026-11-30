@@ -1,4 +1,4 @@
-//! The Playtest panel in the bottom dock (docs/editor/playtest.md, "What
+//! The Playtest panel in the bottom dock (docs/apps/studio/playtest.md, "What
 //! is measured"; slice PT5): the result `playtest.result` answers, as
 //! text, and a switch for each of its layers. [`rows`] makes the text
 //! from the shown result alone, so tests read it without a window.

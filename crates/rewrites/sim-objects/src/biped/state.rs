@@ -1,4 +1,4 @@
-//! The biped update's state systems (docs/engine/sim-world-design.md, slice
+//! The biped update's state systems (docs/rewrites/sim-world/sim-world-design.md, slice
 //! K3), each over a biped's record: the timer update `e2d80`, the action
 //! request `e68c0`, the fall update `e45e0` and the animation state update
 //! `e4c50`; the timer's state-two block `1faf30` is [`timer_block`].

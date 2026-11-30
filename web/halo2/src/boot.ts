@@ -1,4 +1,4 @@
-// The boot load from the page's side (docs/runtime/web-play.md, "The boot
+// The boot load from the page's side (docs/apps/h2-web/web-play.md, "The boot
 // load"): hand the worker the main menu map, the shared maps when the disc
 // has them and the fonts, then step the module's load
 // (crates/apps/h2-web/src/boot.rs) one unit at a time, reporting each.

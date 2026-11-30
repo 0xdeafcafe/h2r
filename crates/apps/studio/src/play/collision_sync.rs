@@ -1,7 +1,7 @@
 //! Collision live: the Modeling tool's collision edits sent to a paired
 //! game as `edit.collision.stage`, then `edit.collision.commit`
-//! (docs/editor/realtime-edits.md, "Collision" and "The editor";
-//! docs/editor/modeling.md, "In a running game"; docs/runtime/agent-api.md,
+//! (docs/apps/studio/realtime-edits.md, "Collision" and "The editor";
+//! docs/tools/mesh-edit/modeling.md, "In a running game"; docs/extensions/agent/agent-api.md,
 //! "Collision edits"). Three documents make them:
 //!
 //! * a solid added to a structure's level collision
@@ -44,7 +44,7 @@
 //!
 //! The Modeling tool's collision box makes the edits
 //! (`ModelAction::AddCollisionBox`, `geometry.collision.add_box`;
-//! docs/editor/modeling.md) through `App::set_level_collision`; with
+//! docs/tools/mesh-edit/modeling.md) through `App::set_level_collision`; with
 //! `Modeling::level_collision` empty and no collision in the geometry
 //! session nothing is sent.
 

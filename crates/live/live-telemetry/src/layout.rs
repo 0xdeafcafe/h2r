@@ -1,7 +1,7 @@
-//! Guest addresses and offsets from `docs/live/live-gamestate.md`.
+//! Guest addresses and offsets from `docs/retail/live-gamestate.md`.
 //!
 //! The structure offsets and global addresses are `guest_layout`'s
-//! (docs/engine/guest-layout.md); the names here alias them for the
+//! (docs/hooking/guest-layout/guest-layout.md); the names here alias them for the
 //! readers that add by hand. A layout fix goes there, once.
 
 use guest_layout::view::objects::{Body, Header as ObjectHeader};
@@ -23,9 +23,9 @@ pub const OPTIONS_TICK_RATE: u32 = guest_layout::GameOptions::TICK_RATE.offset;
 /// Campaign difficulty, `i16`: 0 easy, 1 normal, 2 heroic, 3 legendary.
 /// Confirmed: `0x00138110` defaults it to 1 and the menu's campaign start
 /// (`0x0023643f`) sets it from the selection; level boot writes it the same
-/// way (docs/runtime/level-boot.md).
+/// way (docs/apps/app/level-boot.md).
 pub const OPTIONS_DIFFICULTY: u32 = guest_layout::GameOptions::DIFFICULTY.offset;
-/// The skull array (docs/game/skulls.md): one byte per skull, 1 = on. Written
+/// The skull array (docs/extensions/game/skulls.md): one byte per skull, 1 = on. Written
 /// only by the pickup (`0x1df3e0`) and our campaign start; every reader
 /// gates on a campaign (confirmed).
 pub const SKULLS: u32 = guest_layout::global::SKULLS.base;
@@ -59,7 +59,7 @@ pub const PLAYER_FLAGS: u32 = Player::FLAGS;
 #[allow(dead_code)]
 pub const PLAYER_LOCAL_USER: u32 = Player::LOCAL_USER;
 /// The local controller index (`i32`, `-1` for a remote player;
-/// docs/live/live-gamestate.md, Players).
+/// docs/retail/live-gamestate.md, Players).
 pub const PLAYER_CONTROLLER: u32 = guest_layout::Player::CONTROLLER.offset;
 #[allow(dead_code)]
 pub const PLAYER_UNIT: u32 = Player::UNIT;
@@ -75,7 +75,7 @@ pub const PLAYER_NAME_CODE_UNITS: usize = guest_layout::view::players::NAME_UNIT
 // local player slots; a slot signed in with a profile (flags bit 4) embeds
 // the 0x1e0-byte profile raw at `PLAYER_SLOT_PROFILE`, and the profile's
 // appearance block sits `PROFILE_APPEARANCE` into it. Every offset below is
-// "likely" (same-hash community decompilation; docs/live/live-gamestate.md, local
+// "likely" (same-hash community decompilation; docs/retail/live-gamestate.md, local
 // player slots), not runtime-validated, so the reader range-checks each
 // value and drops what fails. Remote players' profiles never pass through
 // the local slots: their appearance reads as empty until the in-record
@@ -135,14 +135,14 @@ pub const OBJECT_TYPE_VEHICLE: u8 = guest_layout::ObjectType::Vehicle as u8;
 pub const BODY_DEFINITION: u32 = Body::DEFINITION;
 pub const OBJECT_TYPE_WEAPON: u8 = guest_layout::ObjectType::Weapon as u8;
 
-// Tag index (docs/engine/tag_get_checked.md). The cache loader `0x00122a52`
+// Tag index (docs/hooking/guest-layout/tag_get_checked.md). The cache loader `0x00122a52`
 // publishes the index header and reads the scenario datum from `+0x0c`
 // (`0x00122ad8`); the map file's own index carries the same datums, which is
 // how a host-side name table is checked against the loaded map.
 pub const TAG_INDEX_PTR: u32 = guest_layout::points::TAG_INDEX.base;
 pub const TAG_INDEX_SCENARIO: u32 = 0xc;
 
-// Unit body, players frame fields (docs/live/live-gamestate.md, "Unit aim and held
+// Unit body, players frame fields (docs/retail/live-gamestate.md, "Unit aim and held
 // weapon"). Layout confirmed: `unit_new` (`0x000c4410`) sets the four weapon
 // datums at `+0x218` and the two current-weapon indices at `+0x212`/`+0x213`
 // to none, and initialises five vectors from the object forward vector
@@ -153,7 +153,7 @@ pub const TAG_INDEX_SCENARIO: u32 = 0xc;
 /// (`[0x004f55f0]`, stride `0x888`) with it and copies the actor's team
 /// (`actor+0x24`) into the unit.
 pub const UNIT_ACTOR: u32 = guest_layout::Unit::ACTOR.offset;
-/// The unit's player datum, or none (docs/live/live-gamestate.md, confirmed).
+/// The unit's player datum, or none (docs/retail/live-gamestate.md, confirmed).
 pub const UNIT_PLAYER: u32 = guest_layout::Unit::PLAYER.offset;
 /// The unit's team, `i16`. Confirmed: `unit_new` takes it from the placement
 /// (and in campaign, when that is 0 or -1, from the unit definition `+0xc0`);
@@ -205,7 +205,7 @@ pub const LIKELY_FIELDS: &[(&str, u32)] = &[
 ];
 
 /// Pointer to a 0x24-byte game-state block that HaloScript's cinematics
-/// drive (confirmed, docs/live/live-gamestate.md, "Cinematics"). Allocated
+/// drive (confirmed, docs/retail/live-gamestate.md, "Cinematics"). Allocated
 /// in the game state by `0x0013bf00` (size `0x24` at `0x0013bf27`, stored
 /// at `0x0013bf4e`), so a checkpoint saves and restores it with the rest.
 pub const CINEMATIC_GLOBALS_PTR: u32 = guest_layout::global::CINEMATIC_GLOBALS.base;
@@ -223,7 +223,7 @@ pub const CINEMATIC_IN_PROGRESS: u32 = 0x5;
 /// `0x0011c1b0` / `0x00137d40` index the scenario's BSP block with it).
 pub const GLOBALS_ACTIVE_BSP: u32 = guest_layout::GameGlobals::ACTIVE_BSP.offset;
 
-/// Translational velocity (`f32[3]`, confirmed, docs/live/live-gamestate.md),
+/// Translational velocity (`f32[3]`, confirmed, docs/retail/live-gamestate.md),
 /// in world units a **second**, not a tick. Confirmed on the projectile
 /// update (`0x000f8ee2` on): it loads the seconds per tick (`T+0x04`) into
 /// a local, copies the velocity (`lea esi,[ebp+0x88]`, `0x000f90a0`),
@@ -270,7 +270,7 @@ pub const BODY_PLACEMENT_INDEX: u32 = guest_layout::Object::PLACEMENT_INDEX.offs
 pub const BODY_NETGAME_EQUIPMENT: u32 = guest_layout::Object::NETGAME_EQUIPMENT.offset;
 /// Object type 7 is a machine. Confirmed: the type table at `0x00468630`
 /// is bipd, vehi, weap, eqip, garb, proj, scen, mach, ctrl, lifi, ssce,
-/// bloc, crea (docs/formats/objects.md); the scarab of `03a`/`03b` is a `mach` tag.
+/// bloc, crea (docs/formats/tags/objects.md); the scarab of `03a`/`03b` is a `mach` tag.
 pub const OBJECT_TYPE_MACHINE: u8 = guest_layout::ObjectType::Machine as u8;
 /// Object type 3 is equipment and 5 a projectile (the same type table at
 /// `0x00468630`). A projectile's position (`+0x64`) and velocity (`+0x88`)
@@ -287,7 +287,7 @@ pub const SCENARIO_PTR: u32 = guest_layout::global::SCENARIO.base;
 /// Scenario placement blocks whose objects frames track: the object type
 /// (header `+3`), the block's `(count, address)` offset in `scnr` and the
 /// record stride, from the type table's descriptors (`+0xa`, `+0xe`;
-/// docs/formats/objects.md, confirmed). Machines travel in `machines` and sound
+/// docs/formats/tags/objects.md, confirmed). Machines travel in `machines` and sound
 /// scenery is not drawn, so neither is here.
 pub const PLACEMENT_BLOCKS: &[(u8, u32, u32)] = &[
     (0, 0x60, 0x54),   // bipd
@@ -350,7 +350,7 @@ pub const UNIT_GRENADE_COUNTS: u32 = guest_layout::Unit::GRENADE_COUNTS.offset;
 /// `e_biped_physics_mode`.
 pub const BIPED_PHYSICS_MODE: u32 = guest_layout::Biped::PHYSICS_MODE.offset;
 
-// The animation state (docs/live/replay-fidelity.md, "Animation state").
+// The animation state (docs/live/web/replay-fidelity.md, "Animation state").
 /// Where the object's animation manager is, `i16`: an offset from the
 /// object's own data, -1 none. Confirmed: `object_new` (`0x000b7b40`)
 /// builds the manager there (`0x000b80e0` into the constructor
@@ -474,7 +474,7 @@ pub const BIPED_MODE_GROUND: u8 = guest_layout::unit::MODE_GROUND;
 pub const BIPED_MODE_FLYING: u8 = guest_layout::unit::MODE_FLYING;
 pub const BIPED_MODE_MELEE: u8 = guest_layout::unit::MODE_MELEE;
 /// The first magazine's reserve and loaded rounds (`i16`), weapon body;
-/// confirmed (docs/live/live-gamestate.md, `0x00101a10`).
+/// confirmed (docs/retail/live-gamestate.md, `0x00101a10`).
 pub const WEAPON_MAGAZINE_RESERVE: u32 = guest_layout::Weapon::MAGAZINE_RESERVE.offset;
 pub const WEAPON_MAGAZINE_LOADED: u32 = guest_layout::Weapon::MAGAZINE_LOADED.offset;
 
@@ -540,7 +540,7 @@ pub struct KillSource {
 /// Weapon or environmental cause and headshot from the depleting damage
 /// report (or the fourth argument of a direct PLAYER_KILLED call).
 /// The game groups a collision credited against another player, or damage
-/// with modifier 3, as a splatter (docs/live/live-gamestate.md, section 7).
+/// with modifier 3, as a splatter (docs/retail/live-gamestate.md, section 7).
 pub(crate) fn kill_source(code: u8, killed_other: bool) -> Option<KillSource> {
     use guest_layout::damage::{modifier, reporting_type};
 

@@ -1,4 +1,4 @@
-//! The one speed model every seam shares (docs/game/superbounce.md,
+//! The one speed model every seam shares (docs/live/superbounce/superbounce.md,
 //! "Speed"). A primed landing on a seam bounces when it touches down at
 //! [`BOUNCE_SPEED`] or faster, the same threshold for every seam; the speed
 //! over it changes how high the launch goes, not whether it bounces
@@ -14,7 +14,7 @@ use crate::{Kind, STANDING, Spot};
 // TODO(sim): measure the threshold with the sim's training (`h2 sim
 // train`, drops from a range of heights onto one seam) and replace this.
 // 5.4 is the slowest touchdown measured to bounce: the recipe's 2.43 drop
-// at Ascension, stepped run tick 6753 (docs/game/superbounce.md, "The
+// at Ascension, stepped run tick 6753 (docs/live/superbounce/superbounce.md, "The
 // touchdown tick"). A standing jump lands at 3 and never bounced, so the
 // real threshold is between the two.
 pub const BOUNCE_SPEED: f32 = 5.4;

@@ -1,5 +1,5 @@
 //! A unit's dialogue line end over guest memory: `0x18c8c0`'s gate, the
-//! unit test `0xbadc0` and the end `0xd0dc0` (docs/engine/sound-instances.md,
+//! unit test `0xbadc0` and the end `0xd0dc0` (docs/rewrites/sim-sound/sound-instances.md,
 //! "Owners").
 //!
 //! | Data | Where |

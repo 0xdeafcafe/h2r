@@ -1,6 +1,6 @@
 # One of every vehicle the base map's tag index names, in a row seven
 # units apart ahead of a single spawn, on the base's open ground.
-# docs/game/test-maps.md
+# docs/tools/scenario-edit/test-maps.md
 name = "vehicle-course"
 title = "Vehicle course"
 purpose = "One of every vehicle the map has, side by side on open ground ahead of the spawn: entering, seats, driving and vehicle physics."

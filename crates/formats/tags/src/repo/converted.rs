@@ -1,4 +1,4 @@
-//! Converted levels' markers in the tag store (docs/engine/asset-store.md,
+//! Converted levels' markers in the tag store (docs/tools/workspace/asset-store.md,
 //! slice AS10): the read side, shared by the game's map lists and
 //! `workspace::converted`, which writes them.
 

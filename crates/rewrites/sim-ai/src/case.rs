@@ -1,4 +1,4 @@
-//! `case!`: one differential case (docs/engine/ai-port-plan.md, "Rules for
+//! `case!`: one differential case (docs/rewrites/sim-ai/ai-port-plan.md, "Rules for
 //! every lane" 8). A case names the function, seeds typed records, gives the
 //! arguments and lists the stores to compare. The coordinator's harness
 //! scatters the seed, runs the lifted function on the IR interpreter and the

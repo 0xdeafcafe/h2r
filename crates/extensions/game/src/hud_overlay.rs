@@ -1,6 +1,6 @@
 //! The overlay's stages: the HUD's and the menus' runs, movies, the
 //! present's blit and the frame tail, each placed at its point in the
-//! frame (docs/graphics/native-post-hud.md, "The HUD on the overlay") with
+//! frame (docs/rewrites/native-render/post/native-post-hud.md, "The HUD on the overlay") with
 //! the UI fit the layout rule sets there ([`set_ui_fit`]).
 //!
 //! The overlay's glyphs are every list's to share: [`fonts`] is the disc's fonts
@@ -257,7 +257,7 @@ pub fn atlas_for(output: (u32, u32)) -> (f32, u32) {
 
 /// The glyph pages' rasterisation scale and page side as the last
 /// `place_menu` left them (0, 0 before the first one): `render.stats`'s
-/// `ui` (docs/runtime/agent-api.md).
+/// `ui` (docs/extensions/agent/agent-api.md).
 /// The scale is an `f32`'s bits.
 static ATLAS_SCALE: AtomicU32 = AtomicU32::new(0);
 static ATLAS_SIDE: AtomicU32 = AtomicU32::new(0);

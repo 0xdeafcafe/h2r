@@ -1,4 +1,4 @@
-//! The Shader tab of a `shad` (docs/editor/rich-editors.md, "Shaders",
+//! The Shader tab of a `shad` (docs/apps/studio/rich-editors.md, "Shaders",
 //! slice S1): a header naming the template, the level of detail and
 //! every refusal of the preview; the preview on a sphere, a flat square
 //! or an object's model (a picker dialog chooses); then the slots in

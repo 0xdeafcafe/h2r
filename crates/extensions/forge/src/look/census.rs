@@ -1,5 +1,5 @@
 //! The census: which models this machine can draw as a monitor
-//! (docs/game/forge-monitor-appearance.md, "Which model").
+//! (docs/extensions/forge/forge-monitor-appearance.md, "Which model").
 //!
 //! The census walks the campaign maps of a [`Disc`], takes every biped
 //! tag by its species key, picks one tag a key, and records what the model

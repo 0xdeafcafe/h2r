@@ -2,7 +2,7 @@
 //! reviewed layouts in this crate. A tag can only move when every pointer in
 //! it is known; these functions check that the known records cover the whole
 //! payload and decline (return `None`) otherwise, leaving the tag pinned.
-//! See `docs/formats/map-builder.md`.
+//! See `docs/formats/map/map-builder.md`.
 use crate::records::{BitmapHeader, BitmapImage, BitmapSequence, BitmapSprite};
 use crate::wire::{BinaryRecord, TagBlock};
 use crate::{Error, Result};

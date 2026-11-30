@@ -1,4 +1,4 @@
-//! Mods in Studio (docs/engine/asset-store.md, "In Studio"; slice AS7):
+//! Mods in Studio (docs/tools/workspace/asset-store.md, "In Studio"; slice AS7):
 //! what the packages do to one asset, in load order, and the calls that
 //! change it.
 //!

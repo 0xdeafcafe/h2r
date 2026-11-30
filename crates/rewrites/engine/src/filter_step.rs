@@ -1,6 +1,6 @@
 //! The first-person filter step `11eed0` on gathered state: the
 //! arithmetic of [`crate::sim_anim::filter`] with no guest memory, CPU
-//! record or runtime under it (docs/engine/first-person-filters.md). It
+//! record or runtime under it (docs/rewrites/engine/first-person-filters.md). It
 //! builds without `runtime-glue`, so the players phases' leaf
 //! (`players_phases::leaves::filter`) and the crates that read the engine
 //! without the runtime (`scene-extract`, the wasm32 build) have it;

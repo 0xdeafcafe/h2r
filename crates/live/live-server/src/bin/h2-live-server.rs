@@ -1,5 +1,5 @@
 //! `h2-live-server`: the Live service on its own, for the Docker image
-//! (docs/live/live-hosting.md). Flags: [`live_server::standalone::USAGE`];
+//! (docs/live/live-server/live-hosting.md). Flags: [`live_server::standalone::USAGE`];
 //! `h2-live-server store copy ...` moves a log and blobs between backends
 //! ([`live_server::copy::USAGE`]); `store check` tries a bucket
 //! ([`live_server::check::USAGE`]).

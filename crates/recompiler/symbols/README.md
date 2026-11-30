@@ -18,4 +18,4 @@ Identifies statically linked Xbox SDK library functions in an XBE by OOVPA signa
 
 ## Docs
 
-- [lifter/xdk-libraries.md](../../../docs/lifter/xdk-libraries.md)
+- [lifter/xdk-libraries.md](../../../docs/recompiler/symbols/xdk-libraries.md)

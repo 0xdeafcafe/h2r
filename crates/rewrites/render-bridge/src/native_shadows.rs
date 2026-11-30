@@ -49,7 +49,7 @@ pub struct NativeShadows;
 impl Feature for NativeShadows {
     fn manifest(&self) -> Manifest {
         Manifest::new(ID, "Native shadow-map production and comparison").always_on()
-            .doc("docs/graphics/native-shadows.md")
+            .doc("docs/rewrites/native-render/lighting/native-shadows.md")
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {

@@ -26,7 +26,7 @@ pub mod method {
 }
 
 /// The kinds of thing `forge.things` names, as its `kind` filter and each
-/// thing's `kind` spell them (docs/game/forge-map-variants.md, "Things").
+/// thing's `kind` spell them (docs/extensions/forge/forge-map-variants.md, "Things").
 pub const THING_KINDS: [&str; 6] = [
     "object",
     "item_spawner",
@@ -37,7 +37,7 @@ pub const THING_KINDS: [&str; 6] = [
 ];
 
 /// The names a refused Forge edit carries in its error's `data.code`
-/// (docs/runtime/agent-api.md, "Local Forge session").
+/// (docs/extensions/agent/agent-api.md, "Local Forge session").
 pub mod refusal {
     /// The live object the edit names no longer resolves by kind and salt.
     pub const OBJECT_GONE: &str = "forge_object_gone";
@@ -112,7 +112,7 @@ pub mod refusal {
 
 /// `forge.status`'s `session` for a synchronous network game: the same
 /// reply as a local session's, with a `net` object
-/// (docs/runtime/agent-api.md, "Shared Forge session").
+/// (docs/extensions/agent/agent-api.md, "Shared Forge session").
 pub const SHARED_SESSION: &str = "shared";
 
 /// `forge.things`: every thing of the session, or those of one kind, or
@@ -133,7 +133,7 @@ pub struct ThingsParams {
 /// `forge.ground.build`: **Build AI ground**, or with `if_stale` **Test
 /// waves** (build only when the ground is stale or was never built). With
 /// `classes`, the enemy classes past the Elite the recipe asks for first
-/// (docs/game/forge-firefight.md, "Enemy classes"); `[]` asks for none.
+/// (docs/extensions/forge/forge-firefight.md, "Enemy classes"); `[]` asks for none.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct GroundBuildParams {
@@ -161,7 +161,7 @@ pub struct NavParams {
 pub const NAV_WAIT_TICKS: u64 = 3600;
 
 /// `forge.waves`: the session's wave set; with `set`, replace it with a
-/// `firefight::Def` first, or clear it with `null` (docs/game/forge-firefight.md,
+/// `firefight::Def` first, or clear it with `null` (docs/extensions/forge/forge-firefight.md,
 /// "The wave set"). An absent `set` reads; a `null` one clears.
 #[derive(Debug, Clone, Default, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]

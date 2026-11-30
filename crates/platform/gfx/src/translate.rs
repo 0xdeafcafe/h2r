@@ -8,7 +8,7 @@
 //! Handled by the pipeline: blend, depth/stencil, cull/front-face, fill mode,
 //! colour write mask, depth bias. Handled at draw time (not part of the
 //! pipeline): stencil reference, blend constant. Handled in shaders (future
-//! work, see `docs/graphics/graphics.md`): alpha test, fog, shade mode, texture-stage
+//! work, see `docs/platform/gfx/graphics.md`): alpha test, fog, shade mode, texture-stage
 //! combiners.
 
 use crate::state::*;
@@ -401,7 +401,7 @@ impl SamplerKey {
     }
 
     /// [`Self::from_stage`] with the Texture Filtering row's clamp
-    /// (docs/graphics/graphics-options.md, "Texture Filtering"): `raise` is
+    /// (docs/rewrites/native-render/post/graphics-options.md, "Texture Filtering"): `raise` is
     /// `Some(clamp)` for a stage the caller found plain (an ordinary image
     /// on a plain projective fetch, no `COLORSIGN`), and the clamp is then
     /// taken only where the guest's min and mag filters are linear with a

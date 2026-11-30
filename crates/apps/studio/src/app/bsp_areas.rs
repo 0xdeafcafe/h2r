@@ -1,4 +1,4 @@
-//! Picking a BSP area (docs/editor/modeling.md, "Picking an area"): which
+//! Picking a BSP area (docs/tools/mesh-edit/modeling.md, "Picking an area"): which
 //! cluster or instanced geometry definition the viewport edits, hovers and
 //! frames. The pure parts (names, the list, the hover pick, the outline)
 //! are `geometry_edit::areas`; this is the state, the mode and the

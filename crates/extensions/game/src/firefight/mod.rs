@@ -1,4 +1,4 @@
-//! Firefight in the running game (docs/game/firefight.md).
+//! Firefight in the running game (docs/formats/firefight/firefight.md).
 //!
 //! `host` drives the director over a [`host::Game`]; `guest` holds the
 //! guest bodies of its engine entries and the kit read; `runtime` is the

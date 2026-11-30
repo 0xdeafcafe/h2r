@@ -1,4 +1,4 @@
-//! The Firefight HUD's layout (docs/game/firefight.md, "The HUD"): where
+//! The Firefight HUD's layout (docs/formats/firefight/firefight.md, "The HUD"): where
 //! each element sits in a viewer's viewport, from the mode blob alone, and
 //! the checks that no element sits on one of Halo 2's own.
 //!
@@ -31,7 +31,7 @@ pub const PLATE_TOP: i16 = 44;
 pub const PLATE_SHOWS_TOTAL: bool = false;
 /// The enemies meter's size.
 /// The battery strip the kit draws the meter with is 92 by 8
-/// (`hud_kit_core::views::firefight`, docs/game/hud-kit.md, "The Firefight HUD").
+/// (`hud_kit_core::views::firefight`, docs/tools/hud-kit/hud-kit.md, "The Firefight HUD").
 pub const METER_W: i16 = 92;
 pub const METER_H: i16 = 8;
 /// The lives line at one life: it blinks as it appears.

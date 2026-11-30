@@ -1,4 +1,4 @@
-# The Theater's playback HUD (docs/game/theater.md, "The playback HUD"): a
+# The Theater's playback HUD (docs/live/theater-state/theater.md, "The playback HUD"): a
 # block centred at the top of the frame, clear of the grenade row, the
 # weapon panel, the prompt line under it and the mode HUDs' blocks at the
 # bottom. The status line, the rail under it and the view line are widgets;

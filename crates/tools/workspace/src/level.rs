@@ -1,4 +1,4 @@
-//! Level images (docs/engine/asset-store.md, "Runtime assembly"): a level
+//! Level images (docs/tools/workspace/asset-store.md, "Runtime assembly"): a level
 //! of the tag store with packages laid over it, built once and kept by its
 //! [`LevelId`].
 //!
@@ -31,7 +31,7 @@
 //! [`trim`] keeps the folder under a cap, least recently used first,
 //! sparing the ids a caller names (the images saved films use).
 //!
-//! **The conflict table** (docs/engine/asset-store.md, "Conflicts"). The
+//! **The conflict table** (docs/tools/workspace/asset-store.md, "Conflicts"). The
 //! build runs through [`build_map_settled`]: two packages that set
 //! different fields of one asset both apply; the same field goes to the
 //! later package and is listed (`Report::overrides`); an item that is for

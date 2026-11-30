@@ -1,5 +1,5 @@
 //! Shadow maps for the local lights of the Dynamic lighting mode
-//! (docs/graphics/dynamic-lighting.md, "Local lights", slice 6).
+//! (docs/rewrites/native-render/lighting/dynamic-lighting.md, "Local lights", slice 6).
 //!
 //! The sun's cascades (`sun_world`) shadow one direction. A typed light is
 //! a point in the scene with a reach, so its shadow is a perspective depth

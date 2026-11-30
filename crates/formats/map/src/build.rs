@@ -23,7 +23,7 @@
 //!
 //! A tag whose whole layout is known (for example a bitmap, through the
 //! `tags` crate) can be converted from pinned to built and then moves freely.
-//! See `docs/formats/map-builder.md` for the model, the layout rules and what
+//! See `docs/formats/map/map-builder.md` for the model, the layout rules and what
 //! has been verified.
 use crate::checksum::XorChecksum;
 use crate::writer::{cache_size_limit, max_metadata_size};
@@ -484,7 +484,7 @@ pub struct TagSet {
     /// instead of moving the whole entry table (default false). The groups
     /// (12 bytes each, 1.4 KB on a retail map) then cost tag memory in
     /// place of the entries (16 bytes per slot, about 80 KB): see
-    /// docs/formats/map-builder.md, "Adding tags to a pinned map". Only
+    /// docs/formats/map/map-builder.md, "Adding tags to a pinned map". Only
     /// when the entries then fit before the tail; otherwise the entries
     /// move as before.
     pub relocate_groups: bool,

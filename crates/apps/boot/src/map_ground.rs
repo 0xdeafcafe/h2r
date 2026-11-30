@@ -1,5 +1,5 @@
-//! The AI ground a `map` item asks for (docs/editor/studio-redesign.md,
-//! "Contents": `map`; docs/game/game-types-without-carriers.md, "In
+//! The AI ground a `map` item asks for (docs/apps/studio/studio-redesign.md,
+//! "Contents": `map`; docs/formats/rules/game-types-without-carriers.md, "In
 //! Studio"): `firefight_kit::ground::build` over the map the item makes,
 //! with the labels of its ground file. `workspace` holds the file
 //! (`workspace::GroundFile`) and asks for the build through

@@ -1176,7 +1176,7 @@ fn disc_scenarios_read_and_fields_are_plausible() {
     );
 }
 
-/// The matcher `0x0015a090` as read (docs/game/notes/2026-11-23-item-game-types.md).
+/// The matcher `0x0015a090` as read (docs/formats/rules/notes/2026-11-23-item-game-types.md).
 #[test]
 fn game_type_matcher_follows_the_engine_routine() {
     use layout::game_types::{ENGINE_CODES, first_match, slot_matches};
@@ -1227,7 +1227,7 @@ fn item_game_type_slots_are_the_typed_fields() {
     }
 }
 
-/// The D1 census (docs/game/forge-map-variants.md, "Slices"): every
+/// The D1 census (docs/extensions/forge/forge-map-variants.md, "Slices"): every
 /// multiplayer scenario on the owner's disc (`H2_DISC`, else
 /// `disc/halo2.iso`), read-only. Each netgame equipment slot must lie in
 /// the matcher's range and each respawn mode in the tick's; the counts
@@ -3036,7 +3036,7 @@ fn a_geometry_raw_append_saves_before_the_index_and_repoints_the_cluster() {
     let render = tags::structure::StructureRender::read(&mut m, id(4)).unwrap();
     let p = render.clusters[0].geometry.block.block.unwrap();
     assert_eq!(p.offset as usize, index);
-    // The geometry hash (docs/game/maps.md §1) covers a BSP's cluster
+    // The geometry hash (docs/formats/content/maps.md §1) covers a BSP's cluster
     // blocks only through a scenario entry with a file offset; this
     // fixture's BSP is ordinary metadata (offset 0), so its hash is the
     // same before and after. Retail BSPs have regions, and there the new

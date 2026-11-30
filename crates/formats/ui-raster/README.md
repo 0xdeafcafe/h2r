@@ -1,6 +1,6 @@
 # ui-raster
 
-The raster half of the UI preview (docs/game/ui-screens.md): a
+The raster half of the UI preview (docs/extensions/game/ui-screens.md): a
 `Canvas` of RGBA pixels with its fills, alpha blending, bitmap images and
 text runs, and `backdrop`, the blur the game draws under a dialog.
 

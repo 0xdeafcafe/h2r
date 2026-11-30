@@ -1,6 +1,6 @@
 //! What the Xbox Live replacement's clients (the game-side HLE, the CLI, the
 //! web app's model) and its server (`crates/live/live-server`) share: wire types
-//! (docs/live/live-api.md), signing and verification (docs/live/live-security.md,
+//! (docs/live/live-server/api/live-api.md), signing and verification (docs/live/live-security.md,
 //! [`sign`], [`jcs`]) and the title files the game downloads ([`motd`]).
 //!
 //! No runtime and no I/O, so the recomp can link it without tokio.
@@ -294,7 +294,7 @@ impl fmt::Display for Author {
     }
 }
 
-/// Stream names (docs/live/live-api.md, Events).
+/// Stream names (docs/live/live-server/api/live-api.md, Events).
 pub mod streams {
     use super::{Gamertag, TitleId, Xuid};
 
@@ -353,17 +353,17 @@ pub mod lxm {
     pub const SIGNINS_READ: &str = "signins.read";
     /// Signing the account's other sign-ins out (revoking their keys).
     pub const SIGNINS_WRITE: &str = "signins.write";
-    /// Content uploads, package publishing and reports (docs/game/maps.md §5).
+    /// Content uploads, package publishing and reports (docs/formats/content/maps.md §5).
     pub const CONTENT_WRITE: &str = "content.write";
     /// Admin moderation of uploaded content and hopper pins.
     pub const CONTENT_MODERATE: &str = "content.moderate";
-    /// Reporting another player (docs/live/live-api.md "Player reports").
+    /// Reporting another player (docs/live/live-server/api/live-api.md "Player reports").
     pub const REPORTS_WRITE: &str = "reports.write";
     /// Admins reading and reviewing player reports.
     pub const REPORTS_MODERATE: &str = "reports.moderate";
-    /// Changing one's own mute list (docs/live/live-voice.md §3.6).
+    /// Changing one's own mute list (docs/platform/voice/live-voice.md §3.6).
     pub const MUTES_WRITE: &str = "mutes.write";
-    /// Reading one's own cloud saves (docs/live/live-cloud-saves.md).
+    /// Reading one's own cloud saves (docs/live/cloud-saves/live-cloud-saves.md).
     pub const STORAGE_READ: &str = "storage.read";
     /// Writing and deleting one's own cloud saves.
     pub const STORAGE_WRITE: &str = "storage.write";
@@ -449,7 +449,7 @@ pub struct Discovery {
     pub software: String,
     pub federation: bool,
     /// The server's public base URL when it knows one (a tunnel or proxy,
-    /// docs/live/live-hosting.md). Informational: clients keep the base URL they
+    /// docs/live/live-server/live-hosting.md). Informational: clients keep the base URL they
     /// were given, and `api` stays relative to it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
@@ -483,13 +483,13 @@ pub struct AccountSummary {
     pub gamertag: Gamertag,
     pub created_at: String,
     pub online: bool,
-    /// Whether the account is an admin (docs/live/live-admin.md): configured at
+    /// Whether the account is an admin (docs/live/live-server/admin/live-admin.md): configured at
     /// startup or granted. Only this server's admins, not a federation view.
     #[serde(default)]
     pub admin: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub invite_grant: Option<InviteGrant>,
-    /// A bot account (docs/game/bots.md §9.5): issued by the server for
+    /// A bot account (docs/live/bots/bots.md §9.5): issued by the server for
     /// Clankers, never signed in with a key, never recovered or claimed.
     /// Absent for a human.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -523,7 +523,7 @@ pub struct AccountKeys {
     pub position: u64,
 }
 
-/// Presence states (docs/live/live-api.md, Clarifications 5). `playing` carries
+/// Presence states (docs/live/live-server/api/live-api.md, Clarifications 5). `playing` carries
 /// a `game_id`; offline is the absence of presence.
 pub const PRESENCE_STATES: [&str; 3] = ["online", "away", "playing"];
 
@@ -593,7 +593,7 @@ pub const MAX_PING_BATCH: usize = 4;
 
 /// `POST /v1/presence/ping/batch`'s body: every account a console has
 /// signed in, as the `events.write` token its own single ping would bear
-/// (docs/live/live-api.md, Presence heartbeats). A console's heartbeat is one
+/// (docs/live/live-server/api/live-api.md, Presence heartbeats). A console's heartbeat is one
 /// request instead of one per account.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PingBatch {
@@ -645,13 +645,13 @@ pub struct PresenceData {
 }
 
 /// Capabilities a console's build announces on presence, `name/version`
-/// (docs/game/game-options.md section 3, "Older builds").
+/// (docs/extensions/game/game-options.md section 3, "Older builds").
 pub mod capability {
     /// Applies a Live host's variant options: the extension block in the
     /// record's spare bytes, taken from the host's session (slice 4).
     pub const VARIANT_EXT: &str = "variant-ext/1";
     /// Runs a host's rules script: fetches the rules IR blob named by the
-    /// host's session `rules` hash and plays it (docs/game/rules-engine.md,
+    /// host's session `rules` hash and plays it (docs/formats/rules/rules-engine.md,
     /// "Carrying a script"). Not advertised by any build yet.
     pub const RULES: &str = "rules/1";
 }
@@ -695,7 +695,7 @@ pub fn valid_capabilities(c: &[String]) -> bool {
 /// The players among `xuids` whose presence lacks `capability`, in the
 /// order of `xuids`. A player with no presence (a bot, someone signed out)
 /// is left out: nothing says what it runs. The host's check of its guests
-/// before a game with variant options (docs/game/game-options.md section
+/// before a game with variant options (docs/extensions/game/game-options.md section
 /// 3); `xuids` may come from the session's roster or the game's own
 /// player list.
 pub fn lacking<'a>(
@@ -724,7 +724,7 @@ pub fn valid_activity(activity: &str) -> bool {
 /// The data a `FriendRequested`, `FriendAccepted` or `FriendDeclined` event
 /// signs: `from` is the requester, `to` the account the request is
 /// addressed to. Requests are directional; the friendship, once accepted,
-/// is mutual (docs/live/live-api.md, Friends).
+/// is mutual (docs/live/live-server/api/live-api.md, Friends).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FriendEventData {
     pub from: Xuid,
@@ -891,13 +891,13 @@ pub enum ErrorCode {
     /// 409: taken, replayed, or a version race.
     Conflict,
     /// 410: there was such a thing, and an admin took it down (hidden,
-    /// deleted or blocked content, docs/live/live-admin.md).
+    /// deleted or blocked content, docs/live/live-server/admin/live-admin.md).
     Gone,
     /// 413.
     TooLarge,
     /// 429.
     RateLimited,
-    /// 403: the account is banned (docs/live/live-admin.md "Bans"); the
+    /// 403: the account is banned (docs/live/live-server/admin/live-admin.md "Bans"); the
     /// message says until when.
     Banned,
     /// 501: in the contract, not built yet.

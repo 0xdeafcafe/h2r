@@ -1,6 +1,6 @@
-//! Native GPU renderer (docs/graphics/native-renderer.md).
+//! Native GPU renderer (docs/rewrites/native-render/native-renderer.md).
 //!
-//! It draws from [`frame_scene::FrameScene`] (docs/graphics/framescene.md).
+//! It draws from [`frame_scene::FrameScene`] (docs/rewrites/frame-scene/frame-scene.md).
 //! The guest offsets the world and object stages read moved to
 //! `scene_extract::layout` in slice 1; they are re-exported below at
 //! their old paths for the hooks in `feature` and `boot`, and for the
@@ -222,7 +222,7 @@ pub use scene_extract::layout::{
     structure_lit, structure_parameters, world_layers, world_ranges,
 };
 /// The sorted list's order, which the one frame's layer 15 draws
-/// structure and object parts in (docs/graphics/native-objects.md).
+/// structure and object parts in (docs/rewrites/native-render/objects/native-objects.md).
 pub use scene_extract::layer_sort;
 
 #[cfg(feature = "gpu")]

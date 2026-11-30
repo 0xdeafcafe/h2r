@@ -1,5 +1,5 @@
 //! The magazine slot tick `fdd50` as a typed kernel
-//! (docs/engine/lifted-to-rust-map.md, "Weapon update callees"), read at
+//! (docs/rewrites/sim-bridge/lifted-to-rust-map.md, "Weapon update callees"), read at
 //! its address with `h2 disasm`.
 //!
 //! `fdd50 (stack: object, magazine) -> al`; `ret 8`. A slot record is `+224

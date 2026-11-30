@@ -1,5 +1,5 @@
 //! The effects phase of the tick in Rust, always, with no switch
-//! (docs/engine/effects-parts.md).
+//! (docs/rewrites/sim-effects/effects-parts.md).
 //!
 //! Two pieces. The effect walk of `0x176e40` is the tick driver's Rust body
 //! for the phase (`engine::effects_seam`, a `World` row). This
@@ -336,7 +336,7 @@ fn leaf(target: u32, args: &[u32], r: [u32; 6]) -> GuestCall {
 }
 
 /// An answered object part: retail's seven leaves in retail's order
-/// (docs/engine/effects-parts.md "How it works", step 5). The vectors, the stream
+/// (docs/rewrites/sim-effects/effects-parts.md "How it works", step 5). The vectors, the stream
 /// pointer and the part words are read where retail reads them, after
 /// `0xa7640`, so the leaves see what retail's arm would pass them.
 async fn answer_object(cx: Cx, entry: object::Inputs) -> EntryResult {
@@ -471,7 +471,7 @@ fn read_u32(cx: &Cx, at: u32) -> Result<u32, MemFault> {
 }
 
 /// A decal part: retail's leaves in order, the draws between them in Rust
-/// on a copy of the entry's x87 state (docs/engine/effects-parts.md "How it
+/// on a copy of the entry's x87 state (docs/rewrites/sim-effects/effects-parts.md "How it
 /// works", step 9). The stream's seed is read where retail's draws read it.
 async fn answer_decal(cx: Cx, i: decal::Inputs) -> EntryResult {
     save_regs(&cx)?;
@@ -564,7 +564,7 @@ pub struct SimEffectsParts;
 impl Feature for SimEffectsParts {
     fn manifest(&self) -> Manifest {
         Manifest::new(ID, "The effects phase in Rust: the effect walk and an arm for each part class")
-            .doc("docs/engine/effects-parts.md")
+            .doc("docs/rewrites/sim-effects/effects-parts.md")
             .always_on()
     }
 

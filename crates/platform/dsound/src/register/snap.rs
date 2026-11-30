@@ -1,4 +1,4 @@
-//! Machine snapshots (docs/runtime/snapshots.md, phase 4): the `dsound`
+//! Machine snapshots (docs/runtime/snapshot/snapshots.md, phase 4): the `dsound`
 //! section, and the mixer's `audio` section with it.
 //!
 //! [`Hle::save_snapshot`] saves the [`DirectSound`] objects (decisions in

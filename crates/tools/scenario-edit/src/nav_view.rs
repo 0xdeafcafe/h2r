@@ -1,8 +1,8 @@
-//! Navigation as the viewport shows it (docs/editor/editor.md,
+//! Navigation as the viewport shows it (docs/apps/studio/editor.md,
 //! "Navigation"): each structure BSP's own pathfinding data, the sectors
 //! and links Halo 2's AI walks on (`sbsp+0xc4`, [`tags::pathfinding`];
-//! docs/formats/pathfinding.md), and the bots' nav mesh with the
-//! superbounce spots they use ([`BotNav`]; docs/game/bots.md, §3.2 and
+//! docs/formats/tags/pathfinding.md), and the bots' nav mesh with the
+//! superbounce spots they use ([`BotNav`]; docs/live/bots/bots.md, §3.2 and
 //! "Superbounce routes").
 //!
 //! The pathfinding data reads with the map ([`LevelPathfinding::read`]).
@@ -198,7 +198,7 @@ impl Sector {
         ring_distance(&self.ring, self.normal, p)
     }
     /// A floor: its normal within 45 degrees of up, as the pathfinding
-    /// generator counts walkable (docs/formats/pathfinding.md).
+    /// generator counts walkable (docs/formats/tags/pathfinding.md).
     pub fn floor(&self) -> bool {
         self.normal[2] >= std::f32::consts::FRAC_1_SQRT_2
     }

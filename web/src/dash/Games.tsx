@@ -19,7 +19,7 @@ import { STATS_NAME } from "../brand";
 import { STATS_ROOT } from "../routes";
 
 /** h2r in the browser: the visitor's own disc, read and run in their browser
- *  (web/halo2/, docs/runtime/web-play.md). Served beside this app at /halo2/
+ *  (web/halo2/, docs/apps/h2-web/web-play.md). Served beside this app at /halo2/
  *  (crates/live/live-worker/deploy.sh), a page of its own: the link carries
  *  rel="external" so the router leaves it to the browser. */
 export const PLAY_URL = "/halo2/";

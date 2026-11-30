@@ -1,4 +1,4 @@
-//! The Textures tool's canvas of h2-editor (docs/editor/modeling.md,
+//! The Textures tool's canvas of h2-editor (docs/tools/mesh-edit/modeling.md,
 //! "Texture editing"). It knows nothing of Halo formats: `studio`
 //! decodes a bitmap's images into [`Canvas`]es, performs [`BitmapOp`]s on
 //! a [`Bitmap`] and (a later slice) encodes the changed tiles back.

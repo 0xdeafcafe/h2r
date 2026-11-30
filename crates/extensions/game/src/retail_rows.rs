@@ -1,4 +1,4 @@
-//! Rows of ours on a retail list, as data (docs/engine/feature-engine.md "UI step
+//! Rows of ours on a retail list, as data (docs/hooking/hooks/feature-engine.md "UI step
 //! c"): the `ui` model's extension rows of that list, answered by `before`
 //! hooks on the plan at the list's row text and row chosen. A retail row
 //! goes on to the original; a row of ours never reaches it.
@@ -152,7 +152,7 @@ struct Ext {
 
 impl hooks::Feature for Extension {
     fn manifest(&self) -> Manifest {
-        Manifest::new(self.id, self.title).doc("docs/game/settings-menu.md")
+        Manifest::new(self.id, self.title).doc("docs/formats/settings/settings-menu.md")
     }
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
         let e = Arc::new(Ext {

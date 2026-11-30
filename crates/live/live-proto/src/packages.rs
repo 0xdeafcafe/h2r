@@ -1,5 +1,5 @@
-//! Packages over Live (docs/editor/studio-redesign.md, "Live: sharing,
-//! signing and credit"; docs/live/live-api.md, "Packages").
+//! Packages over Live (docs/apps/studio/studio-redesign.md, "Live: sharing,
+//! signing and credit"; docs/live/live-server/api/live-api.md, "Packages").
 //!
 //! A package's files go into the content store by SHA-256
 //! (`PUT /v1/content/{sha256}`); its manifest and lock go up as one
@@ -40,7 +40,7 @@ pub fn stream(id: &PackageId) -> String {
 }
 
 /// The item kinds that carry a custom model, which need the uploader's
-/// `model_uploads` flag (docs/game/forge-features.md, "Custom models on
+/// `model_uploads` flag (docs/extensions/forge/forge-features.md, "Custom models on
 /// Live").
 pub const MODEL_KINDS: [Kind; 2] = [Kind::Model, Kind::Animation];
 

@@ -1,7 +1,7 @@
 //! The guest side of `sim_anim::model_markers`: `b8d30`'s marker lookup
 //! with the group scan `1d8f00` and the transform fill `1d8f50` as one
-//! gather, one kernel call and one scatter (docs/engine/markers.md;
-//! phase 1c of docs/engine/sim-rewrite.md).
+//! gather, one kernel call and one scatter (docs/rewrites/engine/markers.md;
+//! phase 1c of docs/rewrites/sim-rewrite.md).
 //!
 //! The register-level port (`sim_native::marker`) is the whole of
 //! `b8d30`: it takes the entry, resolves the parent chain (`b8ca0`, with

@@ -1,6 +1,6 @@
 //! The object walks `b6f10`, `b7060` and `b7150` and the type update
 //! dispatch `108c60` as typed Rust over typed guest callouts
-//! (docs/engine/object-update.md, "Typed guest callouts"), replacing the
+//! (docs/rewrites/sim-objects/object-update.md, "Typed guest callouts"), replacing the
 //! register-level bodies of `engine::sim_objects::{walks, object}`.
 //!
 //! The kernels are `sim_objects::object_walks::{pre_physics, post_physics,

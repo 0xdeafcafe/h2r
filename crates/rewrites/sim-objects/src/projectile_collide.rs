@@ -1,5 +1,5 @@
 //! The projectile's collision test `fc030` as a typed kernel
-//! (docs/engine/lifted-to-rust-map.md, "Projectile tree"), read at its
+//! (docs/rewrites/sim-bridge/lifted-to-rust-map.md, "Projectile tree"), read at its
 //! address with `h2 disasm`.
 //!
 //! | Entry | In | Out |

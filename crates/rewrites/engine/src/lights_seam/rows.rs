@@ -1,4 +1,4 @@
-//! Row 16 (`0xc1400`, `lights`) as the driver's `World` row (docs/engine/sim-world.md,
+//! Row 16 (`0xc1400`, `lights`) as the driver's `World` row (docs/rewrites/sim-world/sim-world.md,
 //! "World rows and callouts"). The walk is `sim_objects::lights::walk` over
 //! the world's light and object stores; the record update `c0c80` it calls
 //! per light is `sim_objects::lights::record::update`. What stays in the

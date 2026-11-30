@@ -1,5 +1,5 @@
-//! The game start of a film (docs/game/film-format.md, "The film file";
-//! docs/game/theater-design.md, "The start state"): what a game started
+//! The game start of a film (docs/live/film/film-format.md, "The film file";
+//! docs/live/theater-state/theater-design.md, "The start state"): what a game started
 //! from, and nothing of the machine that recorded it. The player loads the
 //! map with [`GameStart::options`] and applies the film's updates.
 //!

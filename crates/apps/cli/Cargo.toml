@@ -12,7 +12,7 @@ required-features = ["host"]
 [dependencies]
 mem-watch.workspace = true
 film = { path = "../../live/film" }
-# The disc and output helpers h2-tools shares (docs/runtime/cli-tools.md).
+# The disc and output helpers h2-tools shares (docs/apps/h2-tools/cli-tools.md).
 cli-common = { path = "../cli-common", optional = true }
 # The default data root (`content::store::default_data_root`).
 content.workspace = true
@@ -48,39 +48,39 @@ movies = { workspace = true, optional = true }
 xbe = { workspace = true, optional = true }
 analyze = { workspace = true, optional = true }
 symbols = { workspace = true, optional = true }
-# `h2 ghidra export`: the named points and globals (docs/tools/ghidra.md).
+# `h2 ghidra export`: the named points and globals (docs/apps/cli/ghidra.md).
 guest-layout = { path = "../../hooking/guest-layout" }
 lift = { workspace = true, optional = true }
 emit = { workspace = true, optional = true }
 ir = { workspace = true, optional = true }
 anyhow.workspace = true
-# The heap profiler behind the `dhat-heap` feature (docs/perf/profiling.md).
+# The heap profiler behind the `dhat-heap` feature (docs/tools/perf/profiling.md).
 # Not optional, so the Buck rules always have it; unused without the feature.
 dhat = "0.3.3"
 sha2 = { workspace = true, optional = true }
 boot = { path = "../boot", default-features = false }
 # `h2 package prepare`: the convert items of the game's packages, run with
-# the Halo 1 and Map Pack converters (docs/editor/studio-redesign.md).
+# the Halo 1 and Map Pack converters (docs/apps/studio/studio-redesign.md).
 workspace = { path = "../../tools/workspace" }
 # The headless host only places bundled Firefight kits; the desktop build's
 # `h2 host bundle` builds them (`host-data/firefight`).
 host-data = { path = "../../live/host-data", default-features = false }
-# Bots for sim runs and `h2 bots nav` (docs/game/bots.md).
+# Bots for sim runs and `h2 bots nav` (docs/live/bots/bots.md).
 bots = { path = "../../live/bots" }
-# h2 sim: match, batch and report files, the comparison (docs/runtime/sim.md).
+# h2 sim: match, batch and report files, the comparison (docs/live/sim-bench/sim.md).
 sim-bench = { path = "../../live/sim-bench" }
-# `h2 agent` and `h2 serve` (docs/runtime/agent-api.md).
+# `h2 agent` and `h2 serve` (docs/extensions/agent/agent-api.md).
 agent-proto = { path = "../../extensions/agent-proto" }
 # `h2 agent frame compare`: render.compare run locally, with no game.
 agent = { path = "../../extensions/agent", default-features = false }
-# h2 studio: the editor's agent API client (docs/editor/agent-api.md).
+# h2 studio: the editor's agent API client (docs/apps/studio/agent-api/agent-api.md).
 studio-proto = { path = "../studio-proto", optional = true }
-# Scripts in Live's map details and `h2 play --watch` (docs/game/rules-engine.md).
+# Scripts in Live's map details and `h2 play --watch` (docs/formats/rules/rules-engine.md).
 rules.workspace = true
 # Our settings (play --set, h2 settings).
 settings = { path = "../../formats/settings" }
 timeline = { path = "../../runtime/timeline" }
-# Structured logging (docs/runtime/logging.md).
+# Structured logging (docs/runtime/logging/logging.md).
 logging.workspace = true
 app = { path = "../app", optional = true }
 debug-menu = { path = "../../extensions/debug-menu", optional = true }
@@ -100,7 +100,7 @@ sound-clips = { path = "../../platform/sound-clips", optional = true }
 live-hle = { path = "../../live/live-hle", optional = true }
 live-proto.workspace = true
 live-server.workspace = true
-# Cloud saves while signed in to Live (docs/live/live-cloud-saves.md).
+# Cloud saves while signed in to Live (docs/live/cloud-saves/live-cloud-saves.md).
 cloud-saves = { workspace = true, optional = true }
 serde.workspace = true
 serde_json.workspace = true
@@ -108,7 +108,7 @@ tokio.workspace = true
 # Sim configuration and `h2 live maps import` read TOML.
 toml = { workspace = true }
 # `h2 port plumb` parses a port's Rust and rewrites it by byte span
-# (docs/engine/translated-tier.md "The rewrite tool").
+# (docs/apps/cli/translated-tier.md "The rewrite tool").
 syn = { version = "2", features = ["full", "visit"] }
 proc-macro2 = { version = "1", features = ["span-locations"] }
 quote = "1"
@@ -121,9 +121,9 @@ ureq = { version = "2", default-features = false, features = ["tls"] }
 # `h2 live q events --follow` reads the event stream.
 tungstenite = { version = "0.26", features = ["rustls-tls-webpki-roots"] }
 # `h2 play --watch` watches the checkout: FSEvents on macOS, inotify on
-# Linux (docs/runtime/app.md, "Watching the checkout").
+# Linux (docs/apps/app/app.md, "Watching the checkout").
 notify = { version = "9", default-features = false, features = ["macos_fsevent"], optional = true }
-# `h2 profile` and `h2 bench` (docs/perf/profiling.md): off by default so ordinary
+# `h2 profile` and `h2 bench` (docs/tools/perf/profiling.md): off by default so ordinary
 # builds skip the profiler's dependencies. `cargo run -p cli --features perf`.
 perf = { path = "../../tools/perf", optional = true }
 

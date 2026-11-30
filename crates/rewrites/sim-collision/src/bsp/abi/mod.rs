@@ -1,6 +1,6 @@
 //! Guest adapters for entries A to D: the point-to-leaf walk, the
 //! location, the vector test and its context recursion. See
-//! docs/engine/collision-queries.md for the ABI and admission rules.
+//! docs/rewrites/sim-collision/collision-queries.md for the ABI and admission rules.
 //!
 //! Every entry is answered in Rust. A path checks its inputs and writable
 //! spans before it changes guest state, and a decline names its bail for

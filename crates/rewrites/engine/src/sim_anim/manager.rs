@@ -28,7 +28,7 @@ macro_rules! body {
                 concat!("ANIM_MANAGER_", stringify!($entry)),
                 $entry,
                 points::Sig::Opaque,
-                "docs/engine/animation-manager.md",
+                "docs/rewrites/sim-anim/animation-manager.md",
             ),
             entry: $entry,
             end: $end,

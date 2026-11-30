@@ -10,7 +10,7 @@ screen black, a sound far too loud. Studio (`h2-editor`,
 `crates/apps/studio`) is the workbench for models, weapons, objects,
 sounds, UI screens and HUD pieces. Open the content in Studio, render
 it, check it, then preview it in a running game through the pairing.
-The method shapes are in the [editor API](../../../docs/editor/agent-api.md).
+The method shapes are in the [editor API](../../../docs/apps/studio/agent-api/agent-api.md).
 For the game's own API, see the [agent API skill](../h2-agent-api/SKILL.md).
 
 Studio is a client of the game. It does not build an image or start a

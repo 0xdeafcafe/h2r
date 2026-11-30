@@ -2,7 +2,7 @@
 // with hills races with no kit. A player runs them in number order, from
 // the lowest, and back to the lowest for a lap; a hill a number skips is
 // no checkpoint. A lap is a point, and the first to `laps` wins.
-// docs/game/rules-engine.md, "Payoff".
+// docs/formats/rules/rules-engine.md, "Payoff".
 //
 // A hill is one zone, the polygon of its corners
 // (`game::rules::world::zones`), so a hill's number is its checkpoint's.

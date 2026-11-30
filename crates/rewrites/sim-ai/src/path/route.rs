@@ -1,5 +1,5 @@
 //! The route search of an actor's path request (lane 3): `2c41b0`
-//! (docs/engine/ai-port-plan.md, "Lane 3"; the region is described in [`super::search`]).
+//! (docs/rewrites/sim-ai/ai-port-plan.md, "Lane 3"; the region is described in [`super::search`]).
 //!
 //! `2c41b0` turns a list of segments (retail's 28-byte records of a point, a tag and a sector) into
 //! the waypoints of a route. A segment that is already a waypoint (its first word is not -1) is copied.
@@ -17,7 +17,7 @@
 //! Retail keeps the discs and the search block of each segment either on its stack or, when the request
 //! has a cache (`+0x50`), in the cache's slot for the segment (`+0x147b4` and `+0x15be4`, four slots).
 //! [`Scratch`] is that cache. The numbers retail fixes (4 waypoints out, 64 in a chain, 64 discs) are
-//! [`RouteLimits`] (docs/engine/sim-rewrite.md, section 1 "Headroom").
+//! [`RouteLimits`] (docs/rewrites/sim-rewrite.md, section 1 "Headroom").
 //!
 //! The calls to `2104b0`, `210690`, `2c0d60` and `2c1fb0` are the [`RouteCut`] trait; `26ccb0` and
 //! `26c590` are [`Cut`]; the normalise `30bf0` is [`fp::normalise3`].

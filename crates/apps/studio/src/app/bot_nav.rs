@@ -1,6 +1,6 @@
 //! The bots' nav mesh and superbounce spots for the open map, for the
-//! Bot nav mesh and Bot superbounce spots layers (docs/editor/editor.md,
-//! "Navigation"; docs/game/bots.md, §3.2 and "Superbounce routes").
+//! Bot nav mesh and Bot superbounce spots layers (docs/apps/studio/editor.md,
+//! "Navigation"; docs/live/bots/bots.md, §3.2 and "Superbounce routes").
 //!
 //! Loaded on its own thread when one of those layers is first shown for a
 //! map, or when `nav.bots` asks:

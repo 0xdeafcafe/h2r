@@ -1,7 +1,7 @@
 # spas: shader pass. The engine reads only the compiled postprocess (+0x1c):
 # implementations with the embedded D3DPIXELSHADERDEF and vrtx reference,
 # texture bindings, render and sampler states, variant combiner pieces and
-# engine-driven bindings (docs/formats/shader-instances.md "spas"; crates/formats/tags/src/shader.rs).
+# engine-driven bindings (docs/formats/tags/shader-instances.md "spas"; crates/formats/tags/src/shader.rs).
 # Ranges are packed u16: first element in the low 9 bits, count in the high 7.
 group spas 0x24 align 4
   0x0 unknown 0x1c
@@ -10,7 +10,7 @@ group spas 0x24 align 4
       0x0 u16 textures -- E 0x00018a97: range into texture_bindings (shader.rs:935)
       0x2 u16 render_states -- E 0x00016e2e: range into render_states applied on entry (shader.rs:936)
       0x4 u16 stage_states -- E 0x00016e3e: range into stage_states, position in the range = stage (shader.rs:937)
-      0x6 u8[0xd6] pixel_shader -- D3DPIXELSHADERDEF bytes 0x00..0xd6; E 0x00016e73 copies the whole 0xf0-byte definition (shader.rs:938); V offset checked in docs/graphics/shaders.md
+      0x6 u8[0xd6] pixel_shader -- D3DPIXELSHADERDEF bytes 0x00..0xd6; E 0x00016e73 copies the whole 0xf0-byte definition (shader.rs:938); V offset checked in docs/formats/shaders/shaders.md
       0xdc word pixel_shader_mid -- D3DPIXELSHADERDEF bytes 0xd6..0xda (PSCombinerCount high half and the next word's low half); part of the copied definition (shader.rs:938)
       0xe0 u8[0x16] pixel_shader_tail -- D3DPIXELSHADERDEF bytes 0xda..0xf0, end of the copied definition (shader.rs:938)
       0xf6 u16 fragments -- E 0x00016e6a, 0x0001ba3b: range into fragments; nonzero count makes a variant pixel shader (shader.rs:939)

@@ -1,5 +1,5 @@
 //! The chat session behind the Chat panel and `chat.*`
-//! (docs/editor/agent-api-media.md, "Chat"): the history, the one model
+//! (docs/apps/studio/agent-api/agent-api-media.md, "Chat"): the history, the one model
 //! turn in flight, the tool calls it asked for and the approval they wait
 //! on.
 //!

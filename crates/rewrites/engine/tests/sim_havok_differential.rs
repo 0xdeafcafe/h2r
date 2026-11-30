@@ -1,7 +1,7 @@
 //! The island solve `0x0031c100` (`sim_havok::island`, the port
 //! `HAVOK_ISLAND_SOLVE`) and the contact builder `0x0031f620`
 //! (`sim_havok::jacobian::contact`) against the lifted original
-//! (docs/engine/havok-step.md, "The island solve").
+//! (docs/rewrites/sim-havok/havok-step.md, "The island solve").
 //!
 //! Seeded islands are laid out in the image's RAM. The lifted entry runs to
 //! its return, stepping into every callee; a constraint's `vt[+0x24]` is a
@@ -2258,7 +2258,7 @@ fn ram_digest(m: &FlatMemory) -> u64 {
     m.bytes.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3))
 }
 
-/// The Havok corpus (docs/engine/sim-rewrite-havok.md, "9.3 Differential
+/// The Havok corpus (docs/rewrites/sim-havok/sim-rewrite-havok.md, "9.3 Differential
 /// tests", multi-step): seeded worlds stepped 600 times through the
 /// integrate phase, once by the lifted phase and once by the model, each
 /// step's writes landing on the state the step before left. A step the
@@ -2575,7 +2575,7 @@ fn every_disc_surface_polygon_matches_the_lifted_builder() {
 }
 
 // The convex agent's process call `0x002eeb40` (sim_havok::convex,
-// docs/engine/havok-convex.md): the separated-pair path against the
+// docs/rewrites/sim-havok/havok-convex.md): the separated-pair path against the
 // lifted call.
 
 use engine::sim_physics::convex_agent as convex_arm;
@@ -2752,7 +2752,7 @@ fn convex_calls_the_model_does_not_cover_are_declined_and_counted() {
 }
 
 // The closest-feature query's leaves (sim_havok::gjk,
-// docs/engine/havok-convex.md, "The query path") against the lifted
+// docs/rewrites/sim-havok/havok-convex.md, "The query path") against the lifted
 // functions, each seeded under every rounding mode.
 
 use sim_havok::gjk;
@@ -3030,7 +3030,7 @@ fn the_edge_case_matches_the_lifted_case() {
 }
 
 // The convex shapes' support virtuals (sim_havok::shape_support,
-// docs/engine/havok-convex.md, "Support virtuals") against the lifted
+// docs/rewrites/sim-havok/havok-convex.md, "Support virtuals") against the lifted
 // functions: 1024 seeds each under every rounding mode, the x87 state
 // sometimes holding a value and a sticky flag at the entry.
 
@@ -3488,7 +3488,7 @@ fn the_convex_vertices_match_the_lifted_vertices() {
 }
 
 // The closest-feature query (sim_havok::gjk::query,
-// docs/engine/havok-convex.md, "The query path") against the lifted
+// docs/rewrites/sim-havok/havok-convex.md, "The query path") against the lifted
 // 0x003048a0, on capsules and convex polygons through the ported
 // virtuals: 1024 seeds under every rounding mode.
 
@@ -3639,7 +3639,7 @@ fn the_query_matches_the_lifted_query() {
 }
 
 // The manifold refresh `0x00302eb0` (sim_havok::manifold,
-// docs/engine/havok-convex.md, "The manifold") against the lifted
+// docs/rewrites/sim-havok/havok-convex.md, "The manifold") against the lifted
 // function: points kept and dropped, the manager's removals logged by
 // `REMOVE_STUB`.
 
@@ -3765,7 +3765,7 @@ fn the_manifold_refresh_matches_the_lifted_refresh() {
 }
 
 // The query's triangle case (sim_havok::gjk::triangle_case,
-// docs/engine/havok-convex.md, "The triangle case") against the lifted
+// docs/rewrites/sim-havok/havok-convex.md, "The triangle case") against the lifted
 // 0x00303dd0, on capsules and convex polygons, every pair of sizes up to
 // four, under every rounding mode. The penetration call 0x0030a6b0 runs
 // lifted for both.
@@ -3903,7 +3903,7 @@ fn the_triangle_case_matches_the_lifted_triangle_case() {
 }
 
 // The penetration call 0x0030a6b0 and its solver 0x00309b50 with the
-// expanding polytope (sim_havok::penetration, docs/engine/havok-convex.md,
+// expanding polytope (sim_havok::penetration, docs/rewrites/sim-havok/havok-convex.md,
 // "The penetration call") against the lifted function, on capsules and
 // convex polygons, simplices of one to four vertex pairs, under every
 // rounding mode. The shapes' supports run through the ported virtuals.
@@ -4009,7 +4009,7 @@ fn the_penetration_call_matches_the_lifted_penetration_call() {
 
 // The biped wrapper's `vt[+0x34]` and the closest-feature query arm
 // (sim_havok::closest, engine::sim_physics::convex_query,
-// docs/engine/havok-convex.md, "The query arm"): the query with every
+// docs/rewrites/sim-havok/havok-convex.md, "The query arm"): the query with every
 // call out in Rust against the lifted query with every call out lifted.
 
 use engine::sim_physics::convex_query as query_arm;
@@ -4294,7 +4294,7 @@ fn queries_the_model_does_not_cover_are_declined_and_counted() {
 }
 
 // The add-point call `0x00302c70` with its cut `0x00302a10`
-// (sim_havok::manifold::add_point, docs/engine/havok-convex.md, "The
+// (sim_havok::manifold::add_point, docs/rewrites/sim-havok/havok-convex.md, "The
 // add-point call") against the lifted functions, the manager's add and
 // removal answered by `ADD_STUB` and `REMOVE_STUB`; then its arm.
 
@@ -4521,7 +4521,7 @@ fn add_points_the_model_does_not_cover_are_declined_and_counted() {
     }
 }
 
-// The contact commit `0x00318c10` (sim_havok::commit, docs/engine/havok-convex.md,
+// The contact commit `0x00318c10` (sim_havok::commit, docs/rewrites/sim-havok/havok-convex.md,
 // "The contact commit") against the lifted call, the listeners answered by
 // `LISTEN_STUB` and the removal by `REMOVE_STUB`; then its arm, at the
 // world listener walk's entry.
@@ -5234,7 +5234,7 @@ fn the_overflow_marks_match_the_lifted_hooks() {
 }
 
 // ---- the broadphase batch update `0x002e0350` -----------------------------
-// (docs/engine/sim-rewrite-havok.md, "Capture arms and the answering arms")
+// (docs/rewrites/sim-havok/sim-rewrite-havok.md, "Capture arms and the answering arms")
 
 const BP_WORLD: u32 = 0x0050_0000;
 const BP_NODES: u32 = 0x0050_1000;
@@ -5754,7 +5754,7 @@ fn sh_world(r: &mut Rng, mem: &mut FlatMemory) {
     word(mem, SH_INTEG + 0x700 + 0x14, SH_CSTEP);
     word(mem, SH_INTEG + 0x780 + 0x14, SH_QUIET);
     word(mem, SH_INTEG + 0x780 + 0x18, SH_QUIET_REST);
-    // The collide phase's world words (docs/engine/havok-collide.md).
+    // The collide phase's world words (docs/rewrites/sim-havok/havok-collide.md).
     word(mem, SH_WORLD + 0xc, [0u32, 1, 2, 3, u32::MAX][r.below(5) as usize]);
     word(mem, SH_WORLD + 0x24, [0u32, 1, 2, 4, u32::MAX][r.below(5) as usize]);
     // The pending pairs (some of one island, some of two) and the removal lists:
@@ -6544,7 +6544,7 @@ fn havok_bracket_matches_lifted() {
     );
 }
 
-// ---- Physics' teardown `0x001c27a0` (docs/engine/world-teardown.md, lane T2) ----
+// ---- Physics' teardown `0x001c27a0` (docs/rewrites/engine/world-teardown.md, lane T2) ----
 
 use engine::havok_teardown::{self as teardown, Callee as TdCallee, Teardown};
 
@@ -6783,7 +6783,7 @@ fn havok_teardown_matches_lifted() {
 }
 
 // ---- Halo's island deactivation pass `0x001c50c0` (slice HV11) -------------
-// (docs/engine/havok-step.md, "Save, revert and rebuild"; `engine::havok_rebuild`)
+// (docs/rewrites/sim-havok/havok-step.md, "Save, revert and rebuild"; `engine::havok_rebuild`)
 
 use engine::havok_rebuild::{self as rebuild, Rebuild};
 
@@ -6954,7 +6954,7 @@ fn havok_rebuild_matches_lifted() {
 }
 
 // ---- the island split pass `0x0030e720` (slice HV5) ------------------------
-// (docs/engine/havok-integrate.md, "The split pass"; `engine::havok_split`)
+// (docs/rewrites/sim-havok/havok-integrate.md, "The split pass"; `engine::havok_split`)
 
 use engine::havok_split::Split;
 
@@ -7357,7 +7357,7 @@ fn mem_init_and_quit_match_lifted() {
     assert!(quits > 0 && borrowed > 0 && declined > 0, "{quits} quits, {borrowed} with a borrowed pool, {declined} declined");
 }
 // ---- the level body `0x001c2910` (lane T8) ----------------------------------
-// (docs/engine/world-teardown.md, "Physics rebuild"; `engine::havok_level_body`)
+// (docs/rewrites/engine/world-teardown.md, "Physics rebuild"; `engine::havok_level_body`)
 
 use engine::havok_level_body::{self as level, Callee as LbCallee, LevelBody, LevelNext};
 
@@ -7646,7 +7646,7 @@ fn havok_level_body_matches_lifted() {
     assert!(dropped > 64 && hooked > 128 && shaped > 512, "{dropped} destructors, {hooked} hooks, {shaped} shape constructions");
 }
 
-// ---- the world builder `0x001c2d40` (docs/engine/world-teardown.md, lane T7) ----
+// ---- the world builder `0x001c2d40` (docs/rewrites/engine/world-teardown.md, lane T7) ----
 // (`engine::havok_world_build`)
 
 use engine::havok_world_build::{self as wbuild, Build as WbBuild, Callee as WbCallee, Next as WbNext};
@@ -7928,7 +7928,7 @@ fn havok_world_build_matches_lifted() {
 }
 
 // ---- the physics rebuild `0x001c2690` (lane T3) ------------------------------
-// (docs/engine/world-teardown.md, "Physics rebuild `0x1c2690`"; `engine::havok_teardown::Rebuild`)
+// (docs/rewrites/engine/world-teardown.md, "Physics rebuild `0x1c2690`"; `engine::havok_teardown::Rebuild`)
 
 use engine::havok_teardown::{REBUILD_ENTRY, Rebuild as WorldRebuild, RebuildCallee as RwCallee, RebuildStep as RwStep};
 
@@ -8177,7 +8177,7 @@ fn havok_world_rebuild_matches_lifted() {
     assert!(shrunk > 64 && objects > 32 && records > 128 && checked > 128 && pooled > 128, "{shrunk} shrinks, {objects} objects, {records} step records, {checked} nested checks, {pooled} heap pools");
 }
 
-// ---- the pressure eviction `0x001c4040` (docs/engine/world-teardown.md, lane T5) ----
+// ---- the pressure eviction `0x001c4040` (docs/rewrites/engine/world-teardown.md, lane T5) ----
 // (`engine::havok_evict`)
 
 use engine::havok_evict::{self as evict, Callee as EvCallee, Evict, Step as EvNext};

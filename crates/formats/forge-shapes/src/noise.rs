@@ -1,4 +1,4 @@
-//! Seeded lattice noise for the natural set (docs/game/forge-blockout.md,
+//! Seeded lattice noise for the natural set (docs/extensions/forge/forge-blockout.md,
 //! "The natural set"). An integer hash of the lattice cell and the seed,
 //! blended with a cubic in `f32`: `+ - *`, `floor` and integer work only,
 //! so a seed gives the same bits on every host.

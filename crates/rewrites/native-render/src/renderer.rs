@@ -1,4 +1,4 @@
-//! The renderer (docs/graphics/native-renderer.md, "How a frame flows"):
+//! The renderer (docs/rewrites/native-render/native-renderer.md, "How a frame flows"):
 //! it owns the GPU device and queue, the display's targets at the render
 //! scale and the upload arenas, and draws each [`Frame`] through the frame
 //! graph. Hosts and `h2 sim` build none.
@@ -73,7 +73,7 @@ impl Renderer {
     }
 
     /// GPU time per stage of a recent frame, or why there is none
-    /// (docs/runtime/agent-api-render.md, "GPU time per stage").
+    /// (docs/extensions/agent/agent-api-render.md, "GPU time per stage").
     pub fn gpu_timing(&self) -> gfx::timing::Timing {
         self.timer.latest()
     }

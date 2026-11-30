@@ -1,6 +1,6 @@
-//! The mute list (docs/live/live-voice.md §1.5 and §3.6): the XOnline calls
+//! The mute list (docs/platform/voice/live-voice.md §1.5 and §3.6): the XOnline calls
 //! the game builds its voice mute matrix from, backed by the server's
-//! per-account list (docs/live/live-api.md "Mute list").
+//! per-account list (docs/live/live-server/api/live-api.md "Mute list").
 //!
 //! - `XOnlineMutelistStartup(event, &task)` (`0x003a0841`, from `0x6c1a0`
 //!   after sign-in) loads every signed-in player's list; its task completes

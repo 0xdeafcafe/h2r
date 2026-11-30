@@ -1,5 +1,5 @@
 // Where the signed-in account is signed in, and signing the others out
-// (docs/live/live-api.md "Sign-ins"). A sign-in is one of the account's
+// (docs/live/live-server/api/live-api.md "Sign-ins"). A sign-in is one of the account's
 // keys: each browser and game install has its own.
 //
 //   - GET    /v1/accounts/by-xuid/{xuid}/signins                  lxm signins.read

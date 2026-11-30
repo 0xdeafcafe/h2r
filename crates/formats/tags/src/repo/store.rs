@@ -345,7 +345,7 @@ impl ExtractRecord {
     pub fn to_text(&self) -> String {
         let mut s = String::from(
             "# h2 tags extract: what this tree was extracted from, under which\n\
-             # versions (docs/formats/tag-repo.md). Game data: never commit it.\n",
+             # versions (docs/formats/tags/tag-repo.md). Game data: never commit it.\n",
         );
         s.push_str(&format!("extractor = {}\n", self.extractor));
         s.push_str(&format!("format = {}\n", self.format));

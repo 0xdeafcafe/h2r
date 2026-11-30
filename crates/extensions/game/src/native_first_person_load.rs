@@ -174,7 +174,7 @@ pub fn spawn_worker(
                     return background::Flow::Stop;
                 }
                 // A model asked for again is a live edit's reload
-                // (docs/editor/realtime-edits.md, "The native refresh"): the
+                // (docs/apps/studio/realtime-edits.md, "The native refresh"): the
                 // map is opened again, so the geometry is read as the raw
                 // overlay serves it now.
                 if !asked.insert(definition) {
@@ -257,7 +257,7 @@ pub fn spawn_worker(
 
 /// Applies the images of one drain of live edits to `models`, the first-person
 /// models of map `name` loaded at map generation `map_generation`
-/// (docs/editor/realtime-edits.md, "The native refresh"): each image is
+/// (docs/apps/studio/realtime-edits.md, "The native refresh"): each image is
 /// decoded again, from the map file the raw overlay serves edited, at the
 /// stages that sample it (through the palettes the load expanded
 /// through), and its textures are rewritten in place. An image whose size,

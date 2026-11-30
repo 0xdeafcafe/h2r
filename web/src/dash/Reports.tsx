@@ -1,4 +1,4 @@
-// The player-report queue (docs/live/live-admin.md §8), on the dashboard's
+// The player-report queue (docs/live/live-server/admin/live-admin.md §8), on the dashboard's
 // server screens at /dash/server/reports: complaints players filed about
 // each other from the game, newest first, each with the reported player's
 // record, and Note or Dismiss on each. A note closes the report and stays

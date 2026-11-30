@@ -1,5 +1,5 @@
-//! **Generate nav** for a Forge map (docs/game/forge-nav.md;
-//! docs/game/forge-design.md, slice F9).
+//! **Generate nav** for a Forge map (docs/tools/forge-nav/forge-nav.md;
+//! docs/extensions/forge/forge-design.md, slice F9).
 //!
 //! The bots walk a nav mesh made from the structure BSP's collision
 //! (`bots::cache::build`). A Forge map adds solid objects the BSP does not

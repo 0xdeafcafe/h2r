@@ -1,5 +1,5 @@
 //! The effect's stop, its attachment and its release, typed over the
-//! effects store (docs/engine/effects-parts.md, "The lifecycle kernels"):
+//! effects store (docs/rewrites/sim-effects/effects-parts.md, "The lifecycle kernels"):
 //! the stop `0x177310`, the release `0x1771a0`, and the leaves they call,
 //! the location search `0x17ae50`, the attachment `0x18a750` and the
 //! looping-sound gain `0x0c40f0`. The restart `0x177260` is

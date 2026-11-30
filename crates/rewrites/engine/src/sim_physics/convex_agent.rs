@@ -1,5 +1,5 @@
 //! The convex agent's process call `0x002eeb40` as a take-over arm
-//! (`parity`, docs/engine/havok-convex.md). The model is
+//! (`parity`, docs/rewrites/sim-havok/havok-convex.md). The model is
 //! `sim_havok::convex::process`: [`capture`] runs the separated-pair path
 //! on a journal and holds the bound's store and the registers the call
 //! leaves; every other path declines to the guest.

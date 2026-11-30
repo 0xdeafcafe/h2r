@@ -1,4 +1,4 @@
-# The Firefight HUD (docs/game/firefight.md, "The HUD"): the block at the
+# The Firefight HUD (docs/formats/firefight/firefight.md, "The HUD"): the block at the
 # bottom right above Halo 2's score plate, in the HUD font. Offsets are from
 # the frame's bottom right corner, up from the plate's top edge (44) in 14
 # pixel lines. What it shows is Halo 3: ODST's Firefight HUD (lives, the

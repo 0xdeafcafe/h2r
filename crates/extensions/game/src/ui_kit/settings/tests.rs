@@ -399,7 +399,7 @@ fn every_settings_list_is_the_shared_dialog_or_says_why() {
             assert!(
                 shared || NOT_SHARED.iter().any(|(n, _)| *n == name),
                 "{name}: {values} of {} rows are settings: give it a settings: doc \
-                 (docs/game/ui-builder.md \"The settings dialog\") or list it in NOT_SHARED with why",
+                 (docs/extensions/game/ui-builder.md \"The settings dialog\") or list it in NOT_SHARED with why",
                 s.rows.len()
             );
         }

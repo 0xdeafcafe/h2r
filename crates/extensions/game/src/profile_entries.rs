@@ -1,4 +1,4 @@
-//! `profile.entries` (docs/runtime/agent-api-render.md, "Entry counts"): how
+//! `profile.entries` (docs/extensions/agent/agent-api-render.md, "Entry counts"): how
 //! often each lifted function entry in a set is entered, over the wire.
 //! `runtime::entry_count` does the counting; this parses the set, expands
 //! ranges to the lifted entries in them, and lists every one, hit or not.

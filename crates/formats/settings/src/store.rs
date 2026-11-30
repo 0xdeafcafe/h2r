@@ -458,7 +458,7 @@ impl Store {
     /// Returns the value the run was using; giving it back to `run_as`
     /// puts the setting as it was. A film plays under the settings it was
     /// recorded with and hands the viewer's back afterwards
-    /// (docs/game/theater-design.md, "Starting a film in the running game").
+    /// (docs/live/theater-state/theater-design.md, "Starting a film in the running game").
     pub fn run_as(&self, key: &str, v: Value) -> Result<Value, SetError> {
         let (before, fire) = {
             let mut g = self.lock();

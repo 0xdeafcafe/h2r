@@ -4,7 +4,7 @@
 //! back to its folder. The thumbnails are CPU drawn in
 //! [`crate::app::UiScreens::draw_thumbs`], a bounded time per frame and
 //! only for tiles on screen; this module uploads them as textures.
-//! docs/editor/editor.md "UI Screens".
+//! docs/apps/studio/editor.md "UI Screens".
 
 use std::collections::HashMap;
 use std::time::Duration;

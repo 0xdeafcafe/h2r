@@ -1,4 +1,4 @@
-//! The Mods screens described for the UI kit (docs/game/ui-builder.md):
+//! The Mods screens described for the UI kit (docs/extensions/game/ui-builder.md):
 //! what the list and a map's page show, as [`ScreenSpec`]s the preview,
 //! the sheet and the layout checks read, over a sample repository whose
 //! entries are invented ([`sample_repo`]).

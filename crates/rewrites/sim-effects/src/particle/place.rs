@@ -1,6 +1,6 @@
 //! The placement leaves the emitter step and the birth tail call: `0x143070`,
 //! `0x142eb0`, `0x142da0`, `0x1201a0` and `0x2ba3e0`
-//! (docs/engine/sim-effects.md, "Emitter step and birth tail").
+//! (docs/rewrites/sim-effects/sim-effects.md, "Emitter step and birth tail").
 //!
 //! A matrix is nine `f32`, row-major in memory: row `i` (`m[3i..3i+3]`) is
 //! the image of the `i`th axis, so `v * m = v.x * row0 + v.y * row1 +

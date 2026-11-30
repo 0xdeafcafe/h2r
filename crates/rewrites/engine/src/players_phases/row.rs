@@ -1,5 +1,5 @@
 //! Phase 26, `first_person` `0x00165dc1`, as a `World` row
-//! (docs/engine/sim-world-design.md, slice S1b): the phase's Rust
+//! (docs/rewrites/sim-world/sim-world-design.md, slice S1b): the phase's Rust
 //! ([`super::first_person`]) over the row's [`Gx`], whose guest calls are the
 //! row's declared callouts ([`CALLEES`]), each counted in the ledger under
 //! the row and bracketed by the seam.

@@ -1,5 +1,5 @@
 //! The guest functions rows 1 and 18 call, as the callees their `World` rows
-//! declare (docs/engine/sim-world.md, "World rows and callouts"). Each is
+//! declare (docs/rewrites/sim-world/sim-world.md, "World rows and callouts"). Each is
 //! one callout: the seam scatters the players, the object table and the
 //! stream before it and imports what it writes after it.
 //!

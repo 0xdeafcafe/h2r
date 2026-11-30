@@ -99,7 +99,7 @@ fn cleared() -> Vec<(u32, &'static str)> {
 
 /// The stage's `map` item (`content/stage/map.toml`, a
 /// [`workspace::MapSpec`]) as this build makes it
-/// (docs/editor/tag-workspace.md, "Projects").
+/// (docs/tools/workspace/tag-workspace.md, "Projects").
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Project {
     /// The package directory and map name (`maps\<name>.map`).
@@ -676,7 +676,7 @@ pub struct Built {
     pub report: Report,
 }
 
-/// The build report (docs/editor/content-stage.md, "The map").
+/// The build report (docs/apps/studio/content-stage.md, "The map").
 #[derive(Clone, Debug, Serialize)]
 pub struct Report {
     /// SHA-256 over the stage's version, the YAML, the project and the
@@ -818,7 +818,7 @@ pub fn keys_free(base: &Base, keys: &Keys) -> Result<()> {
 /// with, the keys, the scenario already made the map's ([`edit_scenario`],
 /// and whatever a caller wrote into it after), more closure roots, and the
 /// build key the report carries. The stage's own [`build`] makes one; a new
-/// map (`starter-map`, docs/editor/editor.md, "New maps") makes another
+/// map (`starter-map`, docs/apps/studio/editor.md, "New maps") makes another
 /// from its template.
 pub struct Over {
     pub layout: Layout,

@@ -1,5 +1,5 @@
 //! A live edit's native refresh on a headless device (skips without an
-//! adapter; docs/editor/realtime-edits.md, "The native refresh"): a
+//! adapter; docs/apps/studio/realtime-edits.md, "The native refresh"): a
 //! section replaced in an uploaded world draws, culls and bounds exactly
 //! as a world loaded from the edited section, and a texture rewritten in
 //! place samples its new texels while a size or level change is refused.
@@ -240,7 +240,7 @@ fn a_rewritten_texture_samples_its_new_texels_and_a_size_change_is_refused() {
 /// What every holder shares: a held texture is written once however many
 /// holders list it, a signed stage is biased as at load, a stage with no
 /// decode refuses the lot, and a size change writes nothing
-/// (docs/editor/realtime-edits.md, "The native refresh").
+/// (docs/apps/studio/realtime-edits.md, "The native refresh").
 #[test]
 fn held_textures_are_rewritten_all_or_nothing_and_each_once() {
     let Ok(ctx) = gfx::GfxContext::headless() else {

@@ -1,4 +1,4 @@
-//! The `native-hud` feature (docs/graphics/native-post-hud.md, stage 5):
+//! The `native-hud` feature (docs/rewrites/native-render/post/native-post-hud.md, stage 5):
 //! its plan (context-only hooks).
 #![cfg(feature = "native-render")]
 

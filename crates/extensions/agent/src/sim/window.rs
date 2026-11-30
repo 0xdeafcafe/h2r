@@ -1,4 +1,4 @@
-//! `host.window.resize` (docs/runtime/agent-api.md, "Resize the window"):
+//! `host.window.resize` (docs/extensions/agent/agent-api.md, "Resize the window"):
 //! the game window's size or fullscreen, over [`agent_proto::host_window`]'s
 //! hub.
 //!

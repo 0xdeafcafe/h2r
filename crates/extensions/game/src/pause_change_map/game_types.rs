@@ -1,6 +1,6 @@
 //! Change Rules on the pause menu's Game Setup: the game types and their
 //! variants, as the lobby's Change Rules lists them
-//! (docs/game/settings-menu.md "Game Setup from the pause menu").
+//! (docs/formats/settings/settings-menu.md "Game Setup from the pause menu").
 //!
 //! The lobby's list (`crate::tweakers`, "SELECT GAME", screen 207) is in
 //! `mainmenu.map` only, so in a game the variants come from the game's

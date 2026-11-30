@@ -1,6 +1,6 @@
 //! `ui.check`: our screens checked in every state at 4:3 and 16:9, each
 //! finding named ([`super::Provider`], registered in [`super::seams`]);
-//! and `check.run`'s `ui` and `hud` checks. docs/editor/agent-api.md,
+//! and `check.run`'s `ui` and `hud` checks. docs/apps/studio/agent-api/agent-api.md,
 //! "Content checks".
 //!
 //! The checks are the kit's (`boot::ui_kit::findings::of_state`: fit,
@@ -12,7 +12,7 @@
 //! (`hud_kit::check::all`) over our kit HUDs, as `h2 hud sheet` runs them.
 //!
 //! **Aspects.** The game draws menus and the HUD in a 640 by 480 frame
-//! and the host fits it to the window (docs/graphics/high-resolution.md,
+//! and the host fits it to the window (docs/rewrites/native-render/post/high-resolution.md,
 //! "HUD and UI"): a menu uniformly into a centred 4:3 area, so its layout
 //! at 16:9 is its layout at 4:3; the HUD's Centered fit the same, and its
 //! Pinned fit moves each corner group to its viewport edge at the same

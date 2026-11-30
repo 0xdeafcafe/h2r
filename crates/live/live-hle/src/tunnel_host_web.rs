@@ -2,7 +2,7 @@
 //! there is none. A dedicated host listens for its peers' WebSockets on a
 //! TCP port (tunnel_host.rs), which a page cannot do, so every Winsock call
 //! takes XNet's ordinary path and the actor channel has no peers
-//! (docs/runtime/wasm32-port.md, "Host services").
+//! (docs/runtime/web-runtime/wasm32-port.md, "Host services").
 
 use super::{Network, Op, Result as WsaResult};
 use actor_net::{Packet, WireError};

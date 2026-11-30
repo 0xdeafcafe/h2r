@@ -1,4 +1,4 @@
-//! The charge segments (docs/game/hud-kit.md, "The charge segments"):
+//! The charge segments (docs/tools/hud-kit/hud-kit.md, "The charge segments"):
 //! nine arcs round the motion tracker's left, bottom and right sides,
 //! three a side, concentric with its rim and [`GAP`] clear of it. They are
 //! the priming indicator: they fill from the top of the left side, round

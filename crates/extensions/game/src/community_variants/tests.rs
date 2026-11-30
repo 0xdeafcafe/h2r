@@ -208,7 +208,7 @@ fn listed_names_carry_our_icon_and_avoid_retails() {
         assert!(l.display_name().ends_with(ICON));
         assert!(!l.display_name().contains('\u{e008}'), "never the padlock");
     }
-    // Retail names to avoid (docs/game/community-gametypes.md).
+    // Retail names to avoid (docs/formats/variants/community-gametypes.md).
     for clash in [
         "Rockets",
         "Swords",
@@ -635,7 +635,7 @@ fn a_failed_read_leaves_the_tag_alone() {
 
 /// Against your disc: the retail editor (with our added choices) offers
 /// every value of every listed script's record, so the list gets all of
-/// them (docs/game/rules-variants.md, "Built-in list entries").
+/// them (docs/formats/variants/rules-variants.md, "Built-in list entries").
 #[test]
 #[ignore = "reads $H2_DISC (the retail disc image)"]
 fn every_listed_script_is_offered_on_the_retail_disc() {
@@ -662,7 +662,7 @@ fn every_listed_script_is_offered_on_the_retail_disc() {
 
 /// The listed Firefight entries are the built-in sets in menu order and
 /// then Map Waves, which names the map-waves prefix and no definition
-/// (docs/game/forge-firefight.md, "Playing it").
+/// (docs/extensions/forge/forge-firefight.md, "Playing it").
 #[test]
 fn map_waves_is_listed_after_the_built_ins() {
     let fights: Vec<&Listed> = all_listed()

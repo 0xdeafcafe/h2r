@@ -1,4 +1,4 @@
-//! The world layers' load (docs/graphics/framescene.md, slice 4): each
+//! The world layers' load (docs/rewrites/frame-scene/frame-scene.md, slice 4): each
 //! world material's passes of every layer `layer_pass` plans (1, 5, 7, 8,
 //! 20, the overlay layer 2 and layer 17: `layer_pass::planned_layers`) compiled with their
 //! own programs (`fog_gpu::layer_passes_selected` and `FogProgram`, the same

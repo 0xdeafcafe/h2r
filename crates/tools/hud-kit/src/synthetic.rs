@@ -29,7 +29,7 @@ pub const SCOREBOARD_BAR_BITMAP: &str = "ui\\hud\\bitmaps\\new_hud\\bomb_meter";
 const ALWAYS: [u8; 20] = [
     0x00, 0x10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
 ];
-/// The frag grenade widgets' state flags (retail, V; docs/halo1/hud.md).
+/// The frag grenade widgets' state flags (retail, V; docs/extensions/h1-runtime/hud.md).
 const FRAG_STATE: [u8; 20] = [
     0x04, 0, 0, 0, 0, 0, 0, 0, 0x2a, 0x06, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
 ];
@@ -228,7 +228,7 @@ pub fn build() -> Result<Vec<u8>> {
         },
     )?;
     // The strip: 92 by 8, its blue rising from 0 at column 13 to 1 at the
-    // right, as docs/halo1/health.md has the retail one.
+    // right, as docs/extensions/h1-runtime/health.md has the retail one.
     bitmap(&mut set, STRIP_BITMAP, (128, 8), (92, 8), |x, _| {
         let blue = (x.saturating_sub(13) * 255 / 78).min(255) as u8;
         [80, 190, blue, 255]
@@ -333,7 +333,7 @@ pub fn build() -> Result<Vec<u8>> {
     let player = set.add_tag(hud_edit::model::NHDT, PLAYER, TagPayload::Built(player))?;
     // The scoreboard's arming bar: a 140 by 13 capsule whose blue rises
     // left to right, centre (0, 110), (0, 27) in split screen (retail's), registered
-    // at its centre, as retail's (docs/game/hud-kit.md, "The arming bar").
+    // at its centre, as retail's (docs/tools/hud-kit/hud-kit.md, "The arming bar").
     let bomb = bitmap(
         &mut set,
         SCOREBOARD_BAR_BITMAP,

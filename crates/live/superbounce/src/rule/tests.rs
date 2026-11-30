@@ -1,4 +1,4 @@
-//! The stepped runs of docs/game/notes/2026-11-23-why-bounces-work.md
+//! The stepped runs of docs/live/superbounce/notes/2026-11-23-why-bounces-work.md
 //! ("Tick by tick"): each case starts on a trace's row 0 (origin and
 //! velocity copied from the stepped game) with no stick, as the harness
 //! flew it, over two floor polygons built round the site's edge. The
@@ -404,9 +404,9 @@ fn launch_is_monotonic() {
     }
 }
 
-/// The decoded contact solver (docs/game/superbounce.md, "The launch")
+/// The decoded contact solver (docs/live/superbounce/superbounce.md, "The launch")
 /// against the stepped game's contacts and launches
-/// (docs/game/notes/2026-11-23-why-bounces-work.md, "Tick by tick").
+/// (docs/live/superbounce/notes/2026-11-23-why-bounces-work.md, "Tick by tick").
 #[test]
 fn pinch_matches_the_traced_impulses() {
     let near = |a: f64, b: f64, tol: f64| assert!((a - b).abs() <= tol, "{a} vs {b}");

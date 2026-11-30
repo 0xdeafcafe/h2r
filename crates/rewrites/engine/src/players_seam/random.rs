@@ -2,7 +2,7 @@
 //! On a machine in mode 1 with the game running, each of the update
 //! record's 16 action slots whose bit is set steps the shared seed once per
 //! its stick code. The system is `sim_players::input_random` over the
-//! world's [`sim_world::Rng`] (docs/engine/sim-world.md, "RNG"); this module
+//! world's [`sim_world::Rng`] (docs/rewrites/sim-world/sim-world.md, "RNG"); this module
 //! is the seam around it. `E` is `[0x4e6948]`; `R` the update record, whose
 //! mask and sticks are the world's [`sim_world::TickInput`]
 //! ([`super::tick_input`]), not read here:

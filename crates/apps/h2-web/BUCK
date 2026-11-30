@@ -32,7 +32,7 @@ workspace_library(
     name = "h2-web",
     crate = "h2_web",
     crate_root = "crates/apps/h2-web/src/lib.rs",
-    description = "The browser build's Rust half: reads a disc image, an XBE and maps the page hands it, through the same format crates the game uses (docs/runtime/web-play.md)",
+    description = "The browser build's Rust half: reads a disc image, an XBE and maps the page hands it, through the same format crates the game uses (docs/apps/h2-web/web-play.md)",
     features = [
         "boot",
         "default",
@@ -58,7 +58,7 @@ workspace_test(
     name = "unit-tests",
     crate = "h2_web",
     crate_root = "crates/apps/h2-web/src/lib.rs",
-    description = "The browser build's Rust half: reads a disc image, an XBE and maps the page hands it, through the same format crates the game uses (docs/runtime/web-play.md)",
+    description = "The browser build's Rust half: reads a disc image, an XBE and maps the page hands it, through the same format crates the game uses (docs/apps/h2-web/web-play.md)",
     features = [
         "boot",
         "default",

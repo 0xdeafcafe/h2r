@@ -9,7 +9,7 @@ use bytemuck::{Pod, Zeroable};
 
 /// One world vertex: what the lightmap pass reads. The first
 /// four fields are what stage 1's own program reads; the rest are what the
-/// game's world programs read (docs/graphics/native-world.md, "What a
+/// game's world programs read (docs/rewrites/native-render/world/native-world.md, "What a
 /// world pass reads"): `v2..v4` the tangent frame, `v5` the lighting
 /// vector.
 #[repr(C)]
@@ -96,7 +96,7 @@ impl Aabb {
 pub use frame_scene::Owner;
 
 /// A lightmap page through one palette: the cluster's or instance's
-/// render info in the lightmap group (docs/formats/lighting.md).
+/// render info in the lightmap group (docs/formats/tags/lighting.md).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct LightmapKey {
     /// Image index in the group's lightmap bitmap.
@@ -158,7 +158,7 @@ fn section_inputs(s: &SectionInput, lit: bool) -> u16 {
 
 /// One transparent part (kind 4) of a section, placed in the world: what
 /// a sorted transparent entry names by its owner and part index
-/// (docs/graphics/native-transparents.md, "Stage 3: transparents"). Not in
+/// (docs/rewrites/native-render/world/native-transparents.md, "Stage 3: transparents"). Not in
 /// any batch: the transparents draw them one entry at a time.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TransparentDraw {
@@ -291,7 +291,7 @@ pub struct World {
     pub placements: Vec<(u32, ModelRows)>,
     /// Where each added section's vertices are, in the order added: an
     /// editor moves a section's vertices in place with
-    /// `GpuWorld::set_section_vertices` (docs/editor/modeling.md).
+    /// `GpuWorld::set_section_vertices` (docs/tools/mesh-edit/modeling.md).
     pub sections: Vec<SectionRun>,
 }
 
@@ -356,7 +356,7 @@ impl World {
     }
 
     /// Replace `owner`'s section with `section`, decoded again from the
-    /// edited map (docs/editor/realtime-edits.md, "The native refresh"):
+    /// edited map (docs/apps/studio/realtime-edits.md, "The native refresh"):
     /// every vertex as [`WorldBuilder::add_section`] builds it, placed as
     /// when added, then the bounds of its draws and the world's
     /// recomputed. A placement keeps the lightmap coordinates and

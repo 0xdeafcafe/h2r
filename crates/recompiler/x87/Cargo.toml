@@ -7,7 +7,7 @@ license.workspace = true
 [features]
 default = ["abi"]
 # The `#[repr(C)]` state structs and the `extern "C"` `h2x87_v1_*` surface
-# (docs/lifter/FLOAT-ABI.md §1-§4).
+# (docs/recompiler/x87/float-abi.md §1-§4).
 abi = []
 
 [lints]

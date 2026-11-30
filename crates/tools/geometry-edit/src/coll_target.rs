@@ -1,5 +1,5 @@
-//! A `coll` BSP as a mesh target (docs/editor/modeling.md, slice 8, and
-//! docs/editor/modeling-targets.md, "Collision and physics models").
+//! A `coll` BSP as a mesh target (docs/tools/mesh-edit/modeling.md, slice 8, and
+//! docs/tools/mesh-edit/modeling-targets.md, "Collision and physics models").
 //!
 //! The target is `coll_bsp:<tag>:<n>`, `n` counting the tag's BSPs in
 //! region, permutation, BSP order (`Collision::bsps`). [`CollSource::read`]

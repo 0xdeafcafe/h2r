@@ -13,7 +13,7 @@ import { bodyColour, vitalsNumber, type Vitals } from "./vitals";
 
 export interface Bounds { minX: number; minY: number; maxX: number; maxY: number }
 
-/** `bot`: a Clanker bot, labelled with a BOT mark (docs/game/bots.md §6). */
+/** `bot`: a Clanker bot, labelled with a BOT mark (docs/live/bots/bots.md §6). */
 export interface RosterEntry { name: string; colour: string; bot?: boolean }
 
 /** A player's map label: the name, and a BOT mark for a bot. */

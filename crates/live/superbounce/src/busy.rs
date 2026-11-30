@@ -1,5 +1,5 @@
 //! Busy points: one floor vertex where many collision edges meet
-//! (docs/game/superbounce.md, "Busy points"). Coplanar triangulation
+//! (docs/live/superbounce/superbounce.md, "Busy points"). Coplanar triangulation
 //! edges count as much as creases: the stressed, busy points of a floor's
 //! mesh are where the capsule finds the most edges at once. The target is
 //! the vertex itself, to the float. Candidates for the sim's training,

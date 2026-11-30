@@ -1,4 +1,4 @@
-//! Grenades (docs/game/bots.md, section 3.6): the throw flown
+//! Grenades (docs/live/bots/bots.md, section 3.6): the throw flown
 //! against the map's collision ([`fly`]), the aim that lands it where it
 //! should go off ([`solve`]), and when and what to throw ([`Thrower`]).
 //!
@@ -15,7 +15,7 @@
 //! bot does. None of the numbers is read from the game yet: the grenade's
 //! projectile tag is reached through the globals' grenades block, which is
 //! not traced, and the gravity the projectile update applies (`0x000f9726`,
-//! docs/live/live-telemetry.md) comes from a field not traced either.
+//! docs/live/live-telemetry/live-telemetry.md) comes from a field not traced either.
 //! [`FRAG`] and [`PLASMA`] are assumed values, named as such, for a run to
 //! check (section "What needs a game run").
 //!
@@ -84,7 +84,7 @@ pub const ASSUMED_GRAVITY: f32 = 3.2;
 
 /// A frag grenade, assumed (not read): about 18 m of flat throw at 30
 /// degrees, a lively bounce, a 1 s fuse from the first touch (the 1.1
-/// update shortened it; docs/runtime/title-updates.md).
+/// update shortened it; docs/formats/map/title-updates.md).
 pub const FRAG: Ballistics = Ballistics {
     speed: 6.0,
     gravity: ASSUMED_GRAVITY,

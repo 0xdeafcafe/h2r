@@ -1,4 +1,4 @@
-//! Bot accounts and rosters (docs/game/bots.md §9). The server issues bots
+//! Bot accounts and rosters (docs/live/bots/bots.md §9). The server issues bots
 //! xuids in a range of their own (`live_proto::bots::SERVER_XUID_MARK`),
 //! each with a server-signed `BotIssued` on `bot-<xuid>`, and answers a
 //! host's `POST /v1/games/bots` with a roster, written as `BotsRostered` on
@@ -89,7 +89,7 @@ impl Bots {
 /// Whether `xuid` is a bot of `session`'s latest roster and `author` made
 /// that roster: a bot the host leased for its session (§9.5), which the
 /// host may report as one of the session's players (`PlayerJoined` on
-/// `session-<id>`, docs/game/bots.md stage 6c "the session's players").
+/// `session-<id>`, docs/live/bots/bots.md stage 6c "the session's players").
 pub(crate) fn leased_to(s: &State, session: &str, author: &Author, xuid: Xuid) -> bool {
     let Author::Account { xuid: host, .. } = author else {
         return false;
@@ -100,7 +100,7 @@ pub(crate) fn leased_to(s: &State, session: &str, author: &Author, xuid: Xuid) -
 }
 
 /// Whether a host's new session `to` may carry the roster of its previous
-/// session `from` (`RosterRequest::carry_from`, docs/game/bots.md §9.5):
+/// session `from` (`RosterRequest::carry_from`, docs/live/bots/bots.md §9.5):
 /// `old` is `from` as the server has it and `roster` its latest roster.
 /// Halo 2 hands its lobby to a new session as a game starts and ends
 /// (deletes the old, advertises a new); the bots go with it, so they keep
@@ -181,7 +181,7 @@ pub(crate) fn project(s: &mut State, e: &RecordedEvent) {
     }
 }
 
-/// The acceptance check (docs/game/bots.md §9.3) for players taken into a
+/// The acceptance check (docs/live/bots/bots.md §9.3) for players taken into a
 /// game recorded by `host` under `session` whose roster is the one in force
 /// before `before`: no host-made xuid, each `bot: true` entry with an xuid
 /// in the roster, which `host` itself made, and no issued bot played as a
@@ -357,7 +357,7 @@ impl Live {
         }
         // A clanker hopper's bots stand in its rank playlist (its own, or
         // `ranks_as`'s): where its games rank and the lobby's stat read
-        // answers (docs/game/bots.md §9.4 item 1).
+        // answers (docs/live/bots/bots.md §9.4 item 1).
         let rank_playlist = match &req.playlist {
             Some(p) => Some(self.clanker_rank_playlist(p).await.unwrap_or_else(|| p.clone())),
             None => None,
@@ -518,7 +518,7 @@ impl Live {
 }
 
 /// The player team each of `count` Clankers takes in a Firefight match of
-/// `teams` player teams (docs/game/firefight.md, "Live"), in roster order:
+/// `teams` player teams (docs/formats/firefight/firefight.md, "Live"), in roster order:
 /// each joins the team with fewer players, counting `players` already on
 /// teams 0 and 1 and the bots seated before it, team 0 on a tie. With one
 /// team (or any count but 2) every bot is on team 0. Never another team:

@@ -1,5 +1,5 @@
 //! Halo's overflow marks inside the Havok step
-//! (docs/engine/sim-rewrite-havok.md §3.2; docs/engine/havok-world-design.md,
+//! (docs/rewrites/sim-havok/sim-rewrite-havok.md §3.2; docs/engine/havok-world-design.md,
 //! slice HV1). Retail brackets each island's collide (`0x00278e60`,
 //! `0x00278e80`) and the pending operations (`0x00278eb0`, `0x00278ed0`):
 //! the opening call records how many bytes the borrowed and overflow pools

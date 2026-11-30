@@ -1,4 +1,4 @@
-//! The Skulls page's model picture (docs/game/skulls.md, "The model
+//! The Skulls page's model picture (docs/extensions/game/skulls.md, "The model
 //! picture"): with the native renderer on, the picture right of the list is
 //! Halo 2's own skull model, read from the user's disc at run time, lit,
 //! swaying slowly, tinted gold or silver bone, with the focused skull's

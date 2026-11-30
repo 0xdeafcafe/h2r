@@ -1,6 +1,6 @@
 //! Which guest pages are slow, and why: the pages outside the flat RAM
 //! window by reason and owner, and one page as the inline paths see it
-//! (the agent's `profile.memory.pages`, docs/runtime/agent-api-render.md,
+//! (the agent's `profile.memory.pages`, docs/extensions/agent/agent-api-render.md,
 //! "Flat RAM window"). The reasons follow the window's own rule
 //! ([`crate::window`]): they are computed from the same slots.
 

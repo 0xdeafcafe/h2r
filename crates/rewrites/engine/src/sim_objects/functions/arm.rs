@@ -1,4 +1,4 @@
-//! The object-function evaluator's shadow arm (docs/engine/sim-rewrite.md,
+//! The object-function evaluator's shadow arm (docs/rewrites/sim-rewrite.md,
 //! "Objects and units update (phase 3)"; the pattern of [`super::parity`]):
 //! at every entry of `bab40` OBJECT_FUNCTION_VALUE that the object
 //! driver runs, the Rust evaluator
@@ -24,7 +24,7 @@
 //! flags undefined. `eax` above `al`, `edx`, the upper lanes of `xmm0`,
 //! `xmm1`, `xmm2` and `xmm4`, and the x87 status and last-instruction
 //! pointers keep their values: no caller reads them after the call (the
-//! register liveness in docs/engine/object-update.md, and the curve arm's
+//! register liveness in docs/rewrites/sim-objects/object-update.md, and the curve arm's
 //! x87 rule). The audit compares what an answer writes.
 //!
 //! **Pending audits.** A compared call's prediction waits on a per-thread

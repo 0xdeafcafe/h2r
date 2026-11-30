@@ -1,11 +1,11 @@
 //! `game.menu`: leave the running campaign or multiplayer game for the
 //! main menu the way the title's own departure does, so a scripted run can
-//! measure the menu after a level (docs/runtime/agent-api.md, "Returning
+//! measure the menu after a level (docs/extensions/agent/agent-api.md, "Returning
 //! to the main menu"). The calls are made by the agent's guest calls at
 //! the next tick (`agent::sim::calls::Call::QueueGame`): the network
 //! sessions are retired, then `request_mainmenu(0)` queues the menu, which
 //! is what the return-to-menu picture and the level boot's later requests
-//! see (docs/runtime/level-boot.md#returning-to-the-main-menu).
+//! see (docs/apps/app/level-boot.md#returning-to-the-main-menu).
 
 use agent::sim::calls::{self, Arg, Call, GameStep};
 use agent::{Access, Agent, GameCtx};

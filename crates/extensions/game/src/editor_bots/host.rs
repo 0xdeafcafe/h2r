@@ -2,7 +2,7 @@
 //! hosted as a System Link lobby on loopback XNet, as `h2 sim`'s host
 //! opens one (`crate::sim_glue::hosted`), so the bots can join it as
 //! phantom peers. A level boot's game is local (session protocol 0, no
-//! peers), and no phantom joins one (docs/game/bots.md, "1. Decision").
+//! peers), and no phantom joins one (docs/live/bots/bots.md, "1. Decision").
 //!
 //! The boot reserves the loopback port block (`sim_glue::hosted::Network`)
 //! and hands the level here instead of to `level_boot`. Each menu tick
@@ -111,7 +111,7 @@ const PROFILE_SCRATCH: u32 = 0x800;
 impl Feature for EditorHost {
     fn manifest(&self) -> Manifest {
         Manifest::new(FEATURE, "Studio's own game with bots: a loopback System Link host")
-            .doc("docs/editor/game-view.md")
+            .doc("docs/apps/studio/game-view.md")
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {

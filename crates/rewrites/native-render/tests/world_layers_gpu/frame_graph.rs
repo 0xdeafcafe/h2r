@@ -436,7 +436,7 @@ fn an_observer_is_told_each_pass_stage_clear_and_snapshot_in_order() {
 
 /// Options with no stage are logged once and the frame draws without them;
 /// the default options draw as the renderer's own
-/// (docs/graphics/graphics-options.md, "Rules and limits").
+/// (docs/rewrites/native-render/post/graphics-options.md, "Rules and limits").
 #[test]
 fn an_option_with_no_stage_is_logged_and_drawn_without() {
     let Ok(ctx) = GfxContext::headless() else { return };
@@ -523,7 +523,7 @@ impl Stage for Fill {
 
 /// Anti-Aliasing: Edge smooths the game view's slanted edge and leaves
 /// the HUD, drawn after it, exactly as Off draws it
-/// (docs/graphics/graphics-options.md, "Slices", 9).
+/// (docs/rewrites/native-render/post/graphics-options.md, "Slices", 9).
 #[test]
 fn edge_smooths_the_game_view_and_not_the_hud() {
     let Ok(ctx) = GfxContext::headless() else { return };
@@ -575,7 +575,7 @@ fn default_options_draw_what_the_renderers_options_draw() {
 }
 
 mod planar {
-    //! The ocean's mirror (docs/graphics/graphics-options.md, "Slices" 7):
+    //! The ocean's mirror (docs/rewrites/native-render/post/graphics-options.md, "Slices" 7):
     //! Retail draws the reflection's own stages alone; Planar draws the
     //! view's opaque stages that mirror again, under the mirrored view, on
     //! the reflection's target between its clear and its sky.
@@ -734,7 +734,7 @@ impl Stage for ShadowProbe {
 
 /// The Shadows row's High draws the guest's shadow maps as tiles at
 /// `shadow_scale` with the Sharp edge: at 1x a 1024 map where Retail has
-/// 512, and at 4x the 2048 map both have (docs/graphics/graphics-options.md,
+/// 512, and at 4x the 2048 map both have (docs/rewrites/native-render/post/graphics-options.md,
 /// "Shadows"). The scene and its other targets do not move with the row.
 #[test]
 fn shadows_high_makes_the_map_a_shadow_scale_tile_with_the_sharp_edge() {
@@ -1009,7 +1009,7 @@ fn a_no_shadow_cone_shadows_the_ground_in_e3_and_not_in_retail() {
 }
 
 mod reflections_full {
-    //! Reflections: Full (docs/graphics/graphics-options.md, "Slices" 8):
+    //! Reflections: Full (docs/rewrites/native-render/post/graphics-options.md, "Slices" 8):
     //! the colour and depth are copied before each view's first layer-8
     //! stage, which then sees the copies; Retail and Planar copy nothing
     //! and give no stage copies.

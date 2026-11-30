@@ -483,7 +483,7 @@ async fn arbitration_calls_are_each_accounts_own() {
     );
 }
 
-/// `u` hosts a Live session (docs/live/live-api.md "Sessions"); its id.
+/// `u` hosts a Live session (docs/live/live-server/api/live-api.md "Sessions"); its id.
 async fn host_session(h: &Harness, u: &User) -> String {
     let lobby = live_proto::session::NewSession {
         addr: Some("192.168.2.4".parse().unwrap()),

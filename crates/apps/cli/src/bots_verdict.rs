@@ -1,5 +1,5 @@
 //! The bots test's log and verdict (`h2 bots test`, `h2 bots verdict`;
-//! docs/game/bots.md, "Testing"): which game lines go into the merged
+//! docs/live/bots/bots.md, "Testing"): which game lines go into the merged
 //! log, and which checks a log shows passed, in the order a run reaches
 //! them, each with the lines that explain it.
 //!
@@ -572,7 +572,7 @@ pub fn verdict(log: &str) -> Option<Verdict> {
         }
     });
 
-    // 7. The phantoms joined the pregame lobby (docs/game/bots.md §5.1,
+    // 7. The phantoms joined the pregame lobby (docs/live/bots/bots.md §5.1,
     // "Phantoms in the pregame lobby").
     let want = plan.phantoms();
     let joined: BTreeSet<&str> = l.texts.iter().filter_map(|t| phantom_joined(t)).collect();
@@ -630,7 +630,7 @@ pub fn verdict(log: &str) -> Option<Verdict> {
 
     // 8. The session's player count reached the host and every bot:
     // the slots the game filled in its advertisement, or the players the
-    // host reported joining (docs/game/bots.md §9.5), whichever is more.
+    // host reported joining (docs/live/bots/bots.md §9.5), whichever is more.
     let counts: Vec<(u64, u64)> = l.texts.iter().filter_map(|t| read_session(t)).collect();
     let filled = counts.iter().map(|c| c.0).max();
     let joined = counts.iter().map(|c| c.1).max();

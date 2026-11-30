@@ -1,6 +1,6 @@
 //! The menus' uniform fit and the art that keeps the full view
-//! (docs/graphics/high-resolution-widescreen.md, "Menus and the UI fit";
-//! docs/graphics/native-menus-overlay.md, "Widescreen menus").
+//! (docs/rewrites/native-render/post/high-resolution-widescreen.md, "Menus and the UI fit";
+//! docs/rewrites/native-render/ui/native-menus-overlay.md, "Widescreen menus").
 //!
 //! The overlay draws the guest's 640x480 canvas stretched to the window.
 //! A menu list is placed in the canvas's uniform fit (`canvas_fit::window_fit`):

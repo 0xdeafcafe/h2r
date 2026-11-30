@@ -403,7 +403,7 @@ fn movement_snap_uses_the_world_grid_or_the_pickups_own_grid() {
     assert_eq!(tool.ghost.unwrap().position, [1.37, 0.29, 0.12]);
 }
 
-// ---- aiming at every thing (docs/game/forge-map-variants.md, slice M9) ----
+// ---- aiming at every thing (docs/extensions/forge/forge-map-variants.md, slice M9) ----
 
 use crate::base_tests::{self as base, Call};
 use crate::tool::{MARK_RADIUS, Show, in_game};
@@ -773,7 +773,7 @@ fn the_nav_tool_aims_at_nothing_and_a_generates_the_nav() {
 }
 
 // Block-out pieces: the grid and the Resize draft
-// (docs/game/forge-blockout.md, "In the monitor").
+// (docs/extensions/forge/forge-blockout.md, "In the monitor").
 
 fn blockout_def(size: [u16; 3]) -> forge_shapes::PieceDef {
     forge_shapes::PieceDef::dev(forge_shapes::Shape::Block, size, 0)

@@ -1,4 +1,4 @@
-//! The seat bodies' leaf callees in Rust (docs/engine/sim-rewrite.md,
+//! The seat bodies' leaf callees in Rust (docs/rewrites/sim-rewrite.md,
 //! "Seats and rules (phase 7)"), each behind a shadow arm of its own (the
 //! pattern of [`crate::sim_seats::aim::arm`]).
 //!

@@ -1,5 +1,5 @@
-//! `pogo.state` and `pogo.test` (docs/runtime/agent-api.md, "pogo";
-//! docs/game/pogo-stick.md, "Interfaces"): the Pogo Stick as an agent
+//! `pogo.state` and `pogo.test` (docs/extensions/agent/agent-api.md, "pogo";
+//! docs/live/superbounce/pogo-stick.md, "Interfaces"): the Pogo Stick as an agent
 //! sees it and drives it.
 //!
 //! `pogo.state` reads what the last tick published: the script's options,

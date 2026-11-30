@@ -1,6 +1,6 @@
 //! `tag.names`: how much of each tag group the definitions name, and
 //! which fields are still unnamed, so a lane adding names to a group
-//! (docs/editor/tag-editing.md, "Where names come from") sees what is left.
+//! (docs/apps/studio/tag-editing.md, "Where names come from") sees what is left.
 
 use map::FourCC;
 use serde_json::{Value, json};

@@ -417,7 +417,7 @@ pub async fn run(cx: &Cx, p: Plan) -> Result<Ret, EntryError> {
 /// true the caster stops there: its layer 10 begin, draw and end, the
 /// filter `0x000222a0`, layer 11 and the tail `0x0004a780` do not run,
 /// and the caster returns as it would after them. The scene draws them
-/// instead (docs/graphics/native-shadows.md, "The object shadows from
+/// instead (docs/rewrites/native-render/lighting/native-shadows.md, "The object shadows from
 /// the scene").
 pub async fn run_with(
     cx: &Cx,

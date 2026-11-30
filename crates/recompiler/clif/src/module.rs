@@ -1,5 +1,5 @@
 //! The module's two objects besides the shards, built with Cranelift like
-//! them, so the fast tier compiles no C (docs/lifter/cranelift-tier.md
+//! them, so the fast tier compiles no C (docs/recompiler/clif/cranelift-tier.md
 //! section 2):
 //!
 //! - [`registry`]: `h2gen_module_abi_version` and `h2gen_module` with its
@@ -192,7 +192,7 @@ pub fn registry(isa: &OwnedTargetIsa, owners: &[Owner]) -> Result<Vec<u8>, Error
     emit(m)
 }
 
-/// The pruned table's object (docs/lifter/lift-pruning.md, "Boot
+/// The pruned table's object (docs/recompiler/emit/lift-pruning.md, "Boot
 /// safety"): `h2gen_pruned_v1`, the table's text and its NUL, exported as
 /// emit's `h2gen_pruned.c` exports it on the clang tier.
 pub fn pruned(isa: &OwnedTargetIsa, table: &emit::pruned::Table) -> Result<Vec<u8>, Error> {

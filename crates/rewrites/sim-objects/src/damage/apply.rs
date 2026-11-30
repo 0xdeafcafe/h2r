@@ -1,5 +1,5 @@
 //! `d82e0`, a damage record's section pass over one object and then its
-//! children, as a typed kernel (docs/engine/lifted-to-rust-map.md, "Damage
+//! children, as a typed kernel (docs/rewrites/sim-bridge/lifted-to-rust-map.md, "Damage
 //! instance callees"). Read at its address with `h2 disasm`: four stack
 //! words (`ret 10h`): the record, a scale word that is only handed on, the
 //! object and the instance's frame; `eax` is whatever the last callee left.

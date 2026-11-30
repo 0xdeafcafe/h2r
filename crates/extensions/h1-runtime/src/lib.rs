@@ -1,4 +1,4 @@
-//! Hooks that only converted Halo 1 maps need (docs/halo1/README.md):
+//! Hooks that only converted Halo 1 maps need (docs/tools/h1/README.md):
 //! projectile velocity curves and the scope zoom. The rest of Halo 1 in
 //! the game (AI control, conversations, HUD text, script builtins,
 //! cinematics) is `game`'s `h1_*` modules.

@@ -1,4 +1,4 @@
-# A sim batch (docs/runtime/sim.md §7): `h2 sim batch` this file.
+# A sim batch (docs/live/sim-bench/sim.md §7): `h2 sim batch` this file.
 # The base tuning against an aggressive one, 2 v 2 (red is A, blue is B),
 # three maps by five seeds: fifteen matches.
 out = "results/aggressive-vs-base"

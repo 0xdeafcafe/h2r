@@ -3,7 +3,7 @@ name = "wasmgen"
 edition.workspace = true
 version.workspace = true
 license.workspace = true
-description = "The WebAssembly tier: planned IR to one wasm module per image, built in the visitor's browser (docs/lifter/wasm-tier.md)"
+description = "The WebAssembly tier: planned IR to one wasm module per image, built in the visitor's browser (docs/recompiler/wasmgen/wasm-tier.md)"
 
 # Everything here builds for wasm32-unknown-unknown: emit without its host
 # feature (no dylib loading, no clang driving), wasm-encoder and wasmparser

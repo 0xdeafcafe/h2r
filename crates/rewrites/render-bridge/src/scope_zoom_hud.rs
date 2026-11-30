@@ -1,6 +1,6 @@
 //! Whether the HUD screen pass is drawing a converted scope-zoom profile
 //! (an `egor` tag in the `tags::scope_zoom` format, from a Halo 1 map),
-//! and the blur such a call asks for (docs/graphics/native-post.md, "The
+//! and the blur such a call asks for (docs/rewrites/native-render/post/native-post.md, "The
 //! Halo 1 scope"). The Halo 1 scope-zoom hook fills the call's values
 //! (`h1_runtime::h1_scope_zoom`); the native post plans the blur with
 //! [`zoom_blur`].

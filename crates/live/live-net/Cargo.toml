@@ -1,6 +1,6 @@
 [package]
 name = "live-net"
-description = "The network transport Live's clients run over, as a host service: ureq on the operating system's sockets natively, the page's fetch and WebSocket in the browser (docs/runtime/wasm32-port.md, \"Host services\")"
+description = "The network transport Live's clients run over, as a host service: ureq on the operating system's sockets natively, the page's fetch and WebSocket in the browser (docs/runtime/web-runtime/wasm32-port.md, \"Host services\")"
 edition.workspace = true
 version.workspace = true
 license.workspace = true

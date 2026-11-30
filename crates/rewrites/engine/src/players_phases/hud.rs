@@ -1,6 +1,6 @@
 //! Phase 28, `hud` `0x001917b2`: the HUD's per-tick update, a `World` row
 //! over the seats' state with its four guest callees as declared callouts
-//! (docs/engine/sim-world-design.md, slices H0 and S1b).
+//! (docs/rewrites/sim-world/sim-world-design.md, slices H0 and S1b).
 //!
 //! The guest body, whole (`0x1917b2..0x1917ea`, no arguments, `esi` saved).
 //! Retail enters it with `ebx` = the tick record; the loop keeps the user in

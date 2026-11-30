@@ -1,5 +1,5 @@
 //! The update record's apply against the lifted original on the IR
-//! interpreter over the image's RAM (docs/engine/sim-world-design.md, P3c):
+//! interpreter over the image's RAM (docs/rewrites/sim-world/sim-world-design.md, P3c):
 //!
 //! - `unit_control_matches_lifted`: `0xc6de0` (a unit takes a control packet)
 //!   as `sim_players::apply::unit_control`, over seeded packets and seeded unit
@@ -341,7 +341,7 @@ const PLAYER_GLOBALS: u32 = 0x004e_8c20;
 const GLOBALS_BLOCK: u32 = 0x0078_1000;
 
 /// `seat_user_leaves_match_lifted`: `0x14de70` and `0x14ddc0`
-/// (docs/engine/sim-world-design.md, S1) as `sim_players::seats::users`, for
+/// (docs/rewrites/sim-world/sim-world-design.md, S1) as `sim_players::seats::users`, for
 /// the user `-1` and each of the four users over seeded mappings (an unmapped
 /// user, a player index, and `-1`).
 #[test]

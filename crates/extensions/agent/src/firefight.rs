@@ -1,4 +1,4 @@
-//! `firefight.*` (docs/runtime/agent-api.md, "firefight"): the Firefight
+//! `firefight.*` (docs/extensions/agent/agent-api.md, "firefight"): the Firefight
 //! runtime of the loaded map, answered at a tick boundary.
 //!
 //! The runtime lives in the game (`game::firefight`), which this crate does

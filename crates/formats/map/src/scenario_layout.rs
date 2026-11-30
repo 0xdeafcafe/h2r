@@ -1,10 +1,10 @@
 //! Where each placement block lives in the scenario (`scnr`) root, its element
 //! stride, and the fields that scenario-edit reads and edits.
 //!
-//! Evidence labels follow docs/game/forge.md: **E** read from the retail XBE,
+//! Evidence labels follow docs/extensions/forge/forge.md: **E** read from the retail XBE,
 //! **V** checked over every scenario on the owner's disc, **C** a public
 //! community layout (cross-check only). Every byte of an element that is not
-//! listed here is preserved untouched; see docs/editor/scenario-editor.md for the
+//! listed here is preserved untouched; see docs/tools/scenario-edit/scenario-editor.md for the
 //! per-field addresses.
 
 /// The scenario blocks the editor and Forge share.
@@ -160,7 +160,7 @@ pub struct BlockDef {
     /// The typed fields in an element.
     pub fields: &'static [FieldDef],
     /// Why entries may not be swap-removed, or `None` when nothing in the
-    /// map refers to them by index (docs/editor/scenario-editor.md §6).
+    /// map refers to them by index (docs/tools/scenario-edit/scenario-editor.md §6).
     pub remove_refusal: Option<&'static str>,
     /// Why entries may not be added, or `None`.
     pub add_refusal: Option<&'static str>,
@@ -583,7 +583,7 @@ pub const RESPAWN_MODES: std::ops::RangeInclusive<i16> = 0..=1;
 /// (`0x0015af32`) and the starting equipment pass (`0x0019ef91`, slots at
 /// the same `+0x04`) (E, a search of `.text`). No reader of a starting
 /// location's bytes past `+0x10` but `+0x2c` was found:
-/// docs/editor/scenario-editor.md §2.
+/// docs/tools/scenario-edit/scenario-editor.md §2.
 pub mod game_types {
     /// Offset of the first slot in a netgame equipment entry (E: `lea
     /// edi,[ebp+4]` at `0x0015af2b`). Each slot is an `i16`.
@@ -591,7 +591,7 @@ pub mod game_types {
     /// How many slots the matcher reads (E: `push 4` at `0x0015af2e`).
     pub const SLOT_COUNT: usize = 4;
     /// The codes the engines pass: slot `+0x00` of each engine's vtable
-    /// (E, docs/engine/notes/2026-11-21-engine-vtables.md). King of the
+    /// (E, docs/rewrites/notes/2026-11-21-engine-vtables.md). King of the
     /// Hill 0, CTF 1, Slayer 2, Oddball 3, Juggernaut 7, Territories 8,
     /// Assault 9.
     pub const ENGINE_CODES: [i32; 7] = [0, 1, 2, 3, 7, 8, 9];

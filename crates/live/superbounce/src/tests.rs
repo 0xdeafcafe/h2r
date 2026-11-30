@@ -68,7 +68,7 @@ const RAMP: Vec3 = [0.0, 0.5433, 0.8396];
 const RAMP_SLOPE: f32 = 0.5433 / 0.8396;
 
 /// The bounce patch on Ascension, from `h2 superbounce scan ascension
-/// --near -10.62,4.0,-3.4` (docs/game/superbounce.md, "The geometry"):
+/// --near -10.62,4.0,-3.4` (docs/live/superbounce/superbounce.md, "The geometry"):
 /// floor at z −3.2 in two coplanar pieces meeting at a seam along y 4.0,
 /// the ramp meeting the floor's strip in a concave crease along y 3.8,
 /// and the slab's undersides, the face down from y 3.8 and a side wall
@@ -961,7 +961,7 @@ fn nearest_is_the_closest_bounce_edge() {
     assert!(nearest(&spots[2..], [0.0; 3]).is_none());
 }
 
-// ---- the stricter crouch rules (docs/game/superbounce.md, "Crouch
+// ---- the stricter crouch rules (docs/live/superbounce/superbounce.md, "Crouch
 // spots: the stricter rule") ----
 
 /// `polys` moved by `d`.

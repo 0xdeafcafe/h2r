@@ -1,5 +1,5 @@
-// The site's one screen (docs/runtime/web-play.md): a living room around
-// 2002 with an Xbox in it (./room.ts, docs/runtime/web-room.md). The room's
+// The site's one screen (docs/apps/h2-web/web-play.md): a living room around
+// 2002 with an Xbox in it (./room.ts, docs/apps/h2-web/web-room.md). The room's
 // things are the menu: a click on the Xbox opens your Halo 2 ISO, on the
 // game case or the TV continues with the one you opened last, on the PC
 // starts the editor. A disc going in takes the camera to the TV, where the

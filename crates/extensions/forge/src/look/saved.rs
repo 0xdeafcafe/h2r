@@ -1,5 +1,5 @@
 //! A look in the profile's settings: `[profiles."<name>".forge]` in
-//! `settings.toml` (docs/game/forge-monitor-appearance.md, "Where it is
+//! `settings.toml` (docs/extensions/forge/forge-monitor-appearance.md, "Where it is
 //! saved").
 //!
 //! Five of the eight keys are numbers and are [`settings::Def`]s, so the

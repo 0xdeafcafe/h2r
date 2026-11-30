@@ -1,5 +1,5 @@
 //! `d6c80`, the area damage's victim pass, as a typed entry over
-//! `sim_objects::damage::area` (docs/engine/object-update.md). The frame is
+//! `sim_objects::damage::area` (docs/rewrites/sim-objects/object-update.md). The frame is
 //! retail's: `push ebp`, `and esp, -8`, `sub esp, 1b4`, three pushes, so the
 //! locals and the `0x40`-entry list lie at the addresses the callees saw.
 //!

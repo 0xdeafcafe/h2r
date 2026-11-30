@@ -1,4 +1,4 @@
-//! GPU particle systems in the frame graph (docs/graphics/native-particles.md,
+//! GPU particle systems in the frame graph (docs/rewrites/native-render/objects/native-particles.md,
 //! "The frame graph's particle stage"). The game publishes a [`Set`]
 //! ([`crate::particle_set::publish`]); each game view of the frame gets
 //! one stage in slot 9 (the transparents and effects), after the view's

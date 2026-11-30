@@ -1,5 +1,5 @@
 //! `h2 coop test --drive`: the menus pressed for every game, on what each
-//! game says (docs/live/live-coop.md section 12.6). Each game runs with
+//! game says (docs/live/coop/live-coop.md section 12.6). Each game runs with
 //! `H2_UI_WATCH=1`, so it prints `ui: screen 0x..` whenever the screen
 //! player one's input goes to changes (`boot::ui_watch`); a [`Driver`] per
 //! game reads those and the co-op lines of every game, and asks for one

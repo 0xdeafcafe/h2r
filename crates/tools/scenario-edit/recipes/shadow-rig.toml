@@ -1,6 +1,6 @@
 # Open ground under the sun with dynamic shadow casters of different
 # sizes ahead of a spawn: a vehicle and a row of weapons.
-# docs/game/test-maps.md
+# docs/tools/scenario-edit/test-maps.md
 name = "shadow-rig"
 title = "Shadow rig"
 purpose = "Open ground under the base's sun with a vehicle and weapons ahead of the spawn: dynamic object shadows on terrain, at several sizes."

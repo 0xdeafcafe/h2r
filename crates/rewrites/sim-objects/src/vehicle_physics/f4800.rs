@@ -1,5 +1,5 @@
 //! The vehicle physics type `f4800` (the jump table's `f00c5`), as a typed
-//! kernel (docs/engine/object-update-bodies-units.md, "The type
+//! kernel (docs/rewrites/sim-objects/object-update-bodies-units.md, "The type
 //! physics"), transcribed from `h2 disasm` instruction by instruction in
 //! the manner of [`super::f3010`]: each basic block is one arm of a
 //! `match` on the retail address, the branches test the flags

@@ -1,6 +1,6 @@
 # FrameScene slices 7 to 10: outside frames, display rate, typed stages, deletion
 
-Status: Partly built. Slice 8's blend, pacer and display-rate loop are built; slices 7, 9 and 10 are design. Slices 7 to 10 of [framescene.md](framescene.md) (section 10); the rules for 60 and 120 fps are section 7 there.
+Status: Partly built. Slice 8's blend, pacer and display-rate loop are built; slices 7, 9 and 10 are design. Slices 7 to 10 of [framescene.md](../rewrites/frame-scene/frame-scene.md) (section 10); the rules for 60 and 120 fps are section 7 there.
 Code: `crates/rewrites/frame-scene/src/{blend,pace,display}.rs`, `crates/rewrites/native-render/src/frame_graph/display_rate.rs`, `crates/rewrites/native-render/src/frame_owner.rs`, `crates/platform/gfx/src/raster.rs`.
 
 | Slice | State | What |
@@ -44,11 +44,11 @@ flowchart LR
 | `native_render::FrameOwner` | waits on the scene mailbox until a new scene or the next display slot |
 | `native_render::frame_graph::display_rate` | the draws; `render.stats`' `display_rate` |
 
-`graphics.fps` drives it; there is no switch and no D3D-side interpolation. Each display frame is presented with synthetic present metadata, so the window projects the world marks with the cameras the frame drew ([high-framerate.md](../game/high-framerate.md), "World marks on made frames"). Above 1x a frame with fixed-size attachments beside the display grid draws them at their own size on fresh targets (`d3d::scaled::private_scene::MixedPrivatePass::into_image`), with no sun tile. The owner and the loop draw on any grid from 1x to `MAX_SCALE` on each axis, whole or fractional (below).
+`graphics.fps` drives it; there is no switch and no D3D-side interpolation. Each display frame is presented with synthetic present metadata, so the window projects the world marks with the cameras the frame drew ([high-framerate.md](../extensions/game/high-framerate.md), "World marks on made frames"). Above 1x a frame with fixed-size attachments beside the display grid draws them at their own size on fresh targets (`d3d::scaled::private_scene::MixedPrivatePass::into_image`), with no sun tile. The owner and the loop draw on any grid from 1x to `MAX_SCALE` on each axis, whole or fractional (below).
 
 The grid starts at the scene's publish stamp and keeps its phase when
 the owner picks up the scene late. A zero-tick scene can start a blend
-when both scenes are from the outside menu. See [Display frames from two scenes](../game/high-framerate.md#7-display-frames-from-two-scenes).
+when both scenes are from the outside menu. See [Display frames from two scenes](../extensions/game/high-framerate.md#7-display-frames-from-two-scenes).
 
 ### To write
 
@@ -82,16 +82,16 @@ A sealed scene replays on the grid of its display, a `RenderScale` (`crates/plat
 |---|---|
 | Which grids | `RenderScale::replayable_display(MAX_SCALE)`: no axis minifies, none magnifies past twice `MAX_SCALE` (12x), and the pixel count is at most `MAX_SCALE` squared times the guest's. A 5120x1440 window (8x across, 3x down) is in, an 8x8 one is not. A window smaller than 640x480 is refused (`SceneRefusal::Grid`) and runs the guest's commands |
 | Targets | each attachment the pass makes is `grid.size(width, height)`: guest edges times the ratio, rounded half up. A level whose edges round (an odd-sized auxiliary) has its own reduced ratio, `RenderScale::level`, which the surface records. `scene_target_matches` takes an existing target only with that size, format, kind and level ratio, so a borrowed target and a fresh one behave alike. Below the display grid's frame size, the scaled owner and `MixedPrivatePass` keep a level at 1x as at whole numbers |
-| Viewports and scissors | guest rectangles keep their guest coordinates up to the device. `RenderScale::rect` maps each edge on its own, so adjacent rectangles share their boundary, and the window-coordinate shift (`window_shift`) is per axis. Typed stages map their viewport the same way (`backend::external_viewport`). [high-resolution.md](high-resolution.md) has the rounding rules |
+| Viewports and scissors | guest rectangles keep their guest coordinates up to the device. `RenderScale::rect` maps each edge on its own, so adjacent rectangles share their boundary, and the window-coordinate shift (`window_shift`) is per axis. Typed stages map their viewport the same way (`backend::external_viewport`). [high-resolution.md](../rewrites/native-render/post/high-resolution.md) has the rounding rules |
 | Depth | depth and colour of a frame-sized pair are on one grid. A mixed pair (fixed-size colour over the scaled depth) goes through the single-copy backend's guest-size intermediate, as at whole numbers. 32-bit depth aliases decode on the GPU; reinterpreted cube and volume aliases decode at guest size |
 | Sampled targets | a live sample must name its attachment's image on the grid that attachment has (`live_view_matches`). A frozen sample uses its reference copy at 1x and its display copy on any other grid. Uploads into a fractional target are staged at its guest size and expanded on the GPU through the level's inverse ratio |
 | Shadows and E3 | E3's shadow tiles and sun tiles follow the grid's nearest whole vertical scale (`RenderScale::vertical_rounded`) |
-| Counters | `ScaledBackend::scene_refusal` gives the first reason a frame is refused (`SceneRefusal`); the frame owner counts each (`check_scene`) next to the frames it owned on whole and fractional grids, as `render.scene`'s `scene_owned_scaled_*` counters ([agent-api.md](../runtime/agent-api.md), "FrameScene checks") |
+| Counters | `ScaledBackend::scene_refusal` gives the first reason a frame is refused (`SceneRefusal`); the frame owner counts each (`check_scene`) next to the frames it owned on whole and fractional grids, as `render.scene`'s `scene_owned_scaled_*` counters ([agent-api.md](../extensions/agent/agent-api.md), "FrameScene checks") |
 
 ## Slice 9: type the carried stages that cost the most
 
-One stage per sub-slice, chosen by the guest time `render-timing` attributes to its producer: transparents (2.58 ms at the sorted dispatch when last measured), then particles and contrails ([native-particles.md](native-particles.md)), decals ([native-decals-research.md](native-decals-research.md)), gels. Each follows 8.2. Typed particles also turn to face the blended camera and move with their parent at display rate.
+One stage per sub-slice, chosen by the guest time `render-timing` attributes to its producer: transparents (2.58 ms at the sorted dispatch when last measured), then particles and contrails ([native-particles.md](../rewrites/native-render/objects/native-particles.md)), decals ([native-decals-research.md](../rewrites/native-render/objects/native-decals.md)), gels. Each follows 8.2. Typed particles also turn to face the blended camera and move with their parent at display rate.
 
 ## Slice 10: deletion
 
-Section 11 of [framescene.md](framescene.md), as its own lane, after a soak the user decides.
+Section 11 of [framescene.md](../rewrites/frame-scene/frame-scene.md), as its own lane, after a soak the user decides.

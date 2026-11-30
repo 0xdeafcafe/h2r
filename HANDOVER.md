@@ -124,5 +124,5 @@ cargo xtask test -p h1objects # no_halo1_drive_code_remains reads the moved file
 cargo +1.100.0 check --target wasm32-unknown-unknown -p timeline -p engine -p sim-bridge
 cargo +1.100.0 check --target wasm32-unknown-unknown -p web-runtime --features machine
 cargo +1.100.0 check --target wasm32-unknown-unknown -p web-runtime --features draw   # expected to stop in game's deps
-python3 scripts/docs-check.py docs/runtime/web-runtime.md docs/runtime/wasm32-port.md docs/dev/crate-structure.md
+python3 scripts/docs-check.py docs/runtime/web-runtime/web-runtime.md docs/runtime/web-runtime/wasm32-port.md docs/dev/crate-structure.md
 ```

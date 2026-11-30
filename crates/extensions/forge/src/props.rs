@@ -1,4 +1,4 @@
-//! The properties a thing shows, by name (docs/game/forge-map-variants.md,
+//! The properties a thing shows, by name (docs/extensions/forge/forge-map-variants.md,
 //! "Fields by kind"). Each is a typed, editable field of the layout whose
 //! write is proven, on the kinds of thing that have it: how it reads a
 //! thing and the one `EntryOp::Set` it writes. A field the design gives a
@@ -205,7 +205,7 @@ pub fn games_ops(thing: &Thing, set: GameSet) -> Result<Vec<EntryOp>, String> {
 }
 
 /// The name of the Properties row that shows a flag's play form in a match,
-/// On or Off (docs/game/gametype-marker-forms.md, "Interfaces"). It is no
+/// On or Off (docs/formats/game-markers/gametype-marker-forms.md, "Interfaces"). It is no
 /// field of the layout: its value is a document fact.
 pub const SHOW_IN_PLAY: &str = "Show in play";
 

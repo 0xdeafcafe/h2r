@@ -25,5 +25,5 @@ The HUD editor's UI-free logic: a map's `nhdt` HUDs and their widgets, the engin
 
 ## Docs
 
-- [editor/hud-editor.md](../../../docs/editor/hud-editor.md)
-- [editor/editor.md](../../../docs/editor/editor.md)
+- [editor/hud-editor.md](../../../docs/tools/hud-edit/hud-editor.md)
+- [editor/editor.md](../../../docs/apps/studio/editor.md)

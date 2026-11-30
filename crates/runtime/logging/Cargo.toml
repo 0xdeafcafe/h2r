@@ -1,6 +1,6 @@
 [package]
 name = "logging"
-description = "Structured logging: tracing with H2_LOG levels, a bounded ring for the agent API, an optional JSON lines file (docs/runtime/logging.md)"
+description = "Structured logging: tracing with H2_LOG levels, a bounded ring for the agent API, an optional JSON lines file (docs/runtime/logging/logging.md)"
 edition.workspace = true
 version.workspace = true
 license.workspace = true

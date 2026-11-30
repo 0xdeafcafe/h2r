@@ -1,6 +1,6 @@
 [package]
 name = "hud-kit"
-description = "HUD elements of ours drawn by Halo 2's own HUD: the element model, the compiler to nhdt widget records, the offline preview over the retail player HUD and its checks (docs/game/hud-kit.md)"
+description = "HUD elements of ours drawn by Halo 2's own HUD: the element model, the compiler to nhdt widget records, the offline preview over the retail player HUD and its checks (docs/tools/hud-kit/hud-kit.md)"
 edition.workspace = true
 version.workspace = true
 license.workspace = true

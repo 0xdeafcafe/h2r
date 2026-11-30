@@ -31,6 +31,6 @@ your home directory.
 
 ## Docs
 
-- [docs/runtime/storage.md](../../../docs/runtime/storage.md)
+- [docs/runtime/vfs/storage.md](../../../docs/runtime/vfs/storage.md)
 - [docs/runtime/cache-slots.md](../../../docs/runtime/cache-slots.md)
-- [docs/game/maps.md](../../../docs/game/maps.md)
+- [docs/formats/content/maps.md](../../../docs/formats/content/maps.md)

@@ -4,7 +4,7 @@
 //! icon (U+E006) where the retail ones carry the padlock (U+E008).
 //!
 //! The design, the addresses and the sources are in
-//! docs/game/community-gametypes.md and docs/game/rules-variants.md
+//! docs/formats/variants/community-gametypes.md and docs/formats/variants/rules-variants.md
 //! ("Built-in list entries"). In short: the built-in variants are a block
 //! in the `goof` tag of `mainmenu.map`, each a name, a game type, a list of
 //! `(setting, value)` pairs (the choices a player makes in the editor) and a
@@ -38,7 +38,7 @@ use runtime::{Guest, TransferAbi, abi};
 use variants::ext::{self, Ext};
 use variants::record::{GameType, GameVariant};
 
-// ---- guest addresses (hook points; see docs/game/community-gametypes.md) ----
+// ---- guest addresses (hook points; see docs/formats/variants/community-gametypes.md) ----
 
 pub const GUEST_CALLS: &[u32] = &[BUILTINS_LOAD];
 
@@ -196,7 +196,7 @@ impl Row {
 
 /// One listed script (`rules::builtin::LISTED`), compiled once: what its
 /// list entry and its record's block come from
-/// (docs/game/rules-variants.md, "Built-in list entries").
+/// (docs/formats/variants/rules-variants.md, "Built-in list entries").
 #[derive(Clone, Debug)]
 pub struct Listed {
     /// `header.name`.
@@ -265,7 +265,7 @@ fn registry() -> &'static ::rules::builtin::Registry {
 /// The script a word names: a script's key (`siege`, `gun_game`) or its
 /// name (`Gun Game`), in any case, among every script of the boot's set
 /// but the retail ports (a sim match's `[rules] script`,
-/// docs/runtime/sim.md, "Rules scripts").
+/// docs/live/sim-bench/sim.md, "Rules scripts").
 pub fn script_named(word: &str) -> Option<&'static ::rules::builtin::Script> {
     registry().scripts().iter().find(|s| {
         s.role != ::rules::builtin::Role::Retail
@@ -330,7 +330,7 @@ pub fn listed() -> &'static [Result<Listed, String>] {
             })
         });
         // Map Waves, last: it names no set of its own, the runtime plays
-        // the running map variant's (docs/game/forge-firefight.md,
+        // the running map variant's (docs/extensions/forge/forge-firefight.md,
         // "Playing it").
         let own = std::iter::once_with(|| {
             let name = ::firefight::builtin::MAP_WAVES_NAME;
@@ -827,7 +827,7 @@ fn register_strings(
 }
 
 // dh-client-join: the status widget on the retail matchmaking progress
-// screen uses these two string IDs (docs/live/live-motd.md §4).
+// screen uses these two string IDs (docs/live/live-hle/live-motd.md §4).
 fn matchmaking_status_text(id: u32, status: impl FnOnce() -> Option<String>) -> Option<String> {
     if matches!(id, 0x0e00_0761 | 0x1100_0762) {
         status()
@@ -931,7 +931,7 @@ pub fn install_with_live(
                         eprintln!("{line}");
                     }
                     // The game-variant store's after ours, in its own pairs
-                    // page (docs/game/community-gametypes.md, "The merged block").
+                    // page (docs/formats/variants/community-gametypes.md, "The merged block").
                     let offer = offer.unwrap_or_default();
                     remember_offered(&offer);
                     let retail = mem.u32(goof + GOOF_BUILTINS).unwrap_or(0);

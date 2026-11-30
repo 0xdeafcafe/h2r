@@ -1,4 +1,4 @@
-//! The Navigation layers as viewport overlays (docs/editor/editor.md,
+//! The Navigation layers as viewport overlays (docs/apps/studio/editor.md,
 //! "Navigation"): the game's pathfinding sectors and links, the bots'
 //! mesh and links by kind, and the superbounce spots by state
 //! ([`scenario_edit::nav_view`]). A hidden layer uploads nothing, so a

@@ -1,5 +1,5 @@
 //! `h2 ghidra`: a Ghidra project of the retail XBE that carries what the
-//! repository knows about it (docs/tools/ghidra.md).
+//! repository knows about it (docs/apps/cli/ghidra.md).
 //!
 //! - `export` writes the knowledge as JSON ([`export`]).
 //! - `build` imports `disc/default.xbe` when the project lacks it, analyses

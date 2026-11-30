@@ -17,7 +17,7 @@ use crate::{
 };
 
 /// A game's name for its stats container's header
-/// (docs/game/film-format.md, "Recording every game").
+/// (docs/live/film/film-format.md, "Recording every game").
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Described {
     pub(super) map: String,

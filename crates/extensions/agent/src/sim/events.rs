@@ -1,4 +1,4 @@
-//! `sim.events` (docs/runtime/agent-api.md, "sim"): the tick's simulation
+//! `sim.events` (docs/extensions/agent/agent-api.md, "sim"): the tick's simulation
 //! events from `sim_state::events`, read at a tick boundary, so the last
 //! tick's. No guest reads here: the events were read when they happened.
 

@@ -1,4 +1,4 @@
-//! The watermark's `full` level (docs/runtime/app.md, "Watermark"): the
+//! The watermark's `full` level (docs/apps/app/app.md, "Watermark"): the
 //! local player, the level and the render picture, as lines for the
 //! readout in the window's corner.
 //!

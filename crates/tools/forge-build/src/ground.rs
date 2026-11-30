@@ -1,5 +1,5 @@
 //! AI ground for a document that asks for it
-//! (docs/game/game-types-without-carriers.md, "Maps for scripted games").
+//! (docs/formats/rules/game-types-without-carriers.md, "Maps for scripted games").
 //!
 //! The materialiser reads the document's ground marks from the finished
 //! scenario (a flag's position, facing and team) and hands them, with the

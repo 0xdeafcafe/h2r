@@ -1,4 +1,4 @@
-//! LAN authentication for h2 lab (docs/runtime/lab.md). The pairing code carries
+//! LAN authentication for h2 lab (docs/apps/cli/lab.md). The pairing code carries
 //! the TLS server's pin and a one-time secret. Each paired connection proves
 //! its key against a fresh challenge before speaking the lab protocol.
 

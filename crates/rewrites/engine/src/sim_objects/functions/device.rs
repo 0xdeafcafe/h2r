@@ -1,5 +1,5 @@
 //! The device level's import handler `106d70` (slot `+4c`;
-//! docs/engine/object-update.md, "Slice 3 bodies").
+//! docs/rewrites/sim-objects/object-update.md, "Slice 3 bodies").
 //!
 //! `106d70 (object, name, value out, active out) -> al` answers seven
 //! names from the device's body (`+12c` flags, `+134`..`+164`, the

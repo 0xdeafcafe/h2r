@@ -156,7 +156,7 @@ pub fn active_map_file(
 /// The loaded map's bytes for the telemetry worker: its host region where it
 /// has one, else, for a map the VFS rewrites in memory (the pogo kit, the
 /// screens: no contiguous host file), those bytes. Frame names come from them
-/// (docs/live/live-telemetry.md, "Frame species, aim, weapon and shots").
+/// (docs/live/live-telemetry/live-telemetry.md, "Frame species, aim, weapon and shots").
 pub fn active_map_source(
     vfs: &mut vfs::Vfs,
     guest: &runtime::Guest,
@@ -359,14 +359,14 @@ pub fn mount<R: vfs::Rewrite + 'static>(
         };
     }
     // A level's Halo 2-assets map, when there is one, is served while the
-    // pregame screen chooses Halo 2's assets (docs/halo1/campaign.md §5).
+    // pregame screen chooses Halo 2's assets (docs/tools/h1/campaign/campaign.md §5).
     // A partial store directory still serves the other immutable maps from DVD.
     let dvd = vfs::open_disc_with_mapping(disc, cfg.mmap_disc)?;
     // Sim stores sit under every other map layer: an editor override or a
     // verified server copy still wins where one is set, and everything
     // they do not serve comes from the store before the disc
     // (crates/runtime/vfs/src/sim_store.rs).
-    // Store maps (`store-maps`, docs/engine/asset-store.md) replace the
+    // Store maps (`store-maps`, docs/tools/workspace/asset-store.md) replace the
     // disc's map files under everything else: the disc's are never read
     // (crates/runtime/vfs/src/store_map.rs). A level with packages over it
     // is served from its image (`cfg.store_levels`).

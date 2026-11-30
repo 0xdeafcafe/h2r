@@ -14,7 +14,7 @@
 //! kept the runtime's direct calls from matching; it was removed once
 //! registry dispatch had replaced it.
 //!
-//! The lifter lowers x87 itself now (docs/lifter/FLOAT.md), so this is a safety
+//! The lifter lowers x87 itself now (docs/recompiler/float.md), so this is a safety
 //! net, not the design: it keeps a boot or trace running through any
 //! instruction the lifter still rejects instead of stopping dead. It is
 //! slow, and interpreted transcendentals are not bit-exact.
@@ -56,7 +56,7 @@ pub fn register_cold(
 }
 
 static TABLES: OnceLock<Tables> = OnceLock::new();
-/// The module's left-out code (docs/lifter/lift-pruning.md, "Boot
+/// The module's left-out code (docs/recompiler/emit/lift-pruning.md, "Boot
 /// safety"): the interpreter stops there instead of decoding it from
 /// guest memory.
 static PRUNED: OnceLock<runtime::pruned::Pruned> = OnceLock::new();
@@ -484,7 +484,7 @@ fn run_from(cpu: &mut CpuAbi, ctx: &mut ExecCtx, owner: Option<u32>) -> Transfer
             // Left-out code a path Rust does not cover still reaches: a
             // named gap, logged once per caller and target, and the
             // interpreter runs the original from the XBE. `H2_GAPS=panic`
-            // stops there as before (docs/lifter/lift-pruning.md, "Boot
+            // stops there as before (docs/recompiler/emit/lift-pruning.md, "Boot
             // safety").
             if let Some(hit) = PRUNED.get().and_then(|p| p.at(pc)) {
                 if logging::gap::panics() {

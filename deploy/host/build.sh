@@ -2,7 +2,7 @@
 # Run from the repository root. Stages the Linux host binary (public code;
 # CI builds it on every deploy) and the game module compiled from the
 # owner's disc (macOS only; it goes into the private host-data bundle,
-# never into the image). docs/live/dedicated-host-build.md
+# never into the image). docs/live/live-server/dedicated-host/dedicated-host-build.md
 set -euo pipefail
 
 die() {

@@ -1,7 +1,7 @@
 //! The Waves screens' choices in a session: each is one `set_waves`, a
 //! refusal changes nothing and says the validator's sentence, Start from
 //! asks over an edited set, and Reset waves returns to the set as loaded
-//! (docs/game/forge-firefight-ui.md, "The Waves screens").
+//! (docs/extensions/forge/forge-firefight-ui.md, "The Waves screens").
 use super::*;
 use crate::forge_screens::waves::{At, Edit, WavesAsk};
 

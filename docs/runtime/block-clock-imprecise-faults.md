@@ -41,7 +41,7 @@ memory fault and what became of the state it left
    own state.
 
 Only `continued_generated` faults need a precise exit. The agent API
-reports the census as `profile.faults` ([agent-api.md](agent-api.md#profile-where-a-frame-goes)),
+reports the census as `profile.faults` ([agent-api.md](../extensions/agent/agent-api.md#profile-where-a-frame-goes)),
 with `precise_exits_needed` true when that count is not zero.
 
 ### The block clock
@@ -194,4 +194,4 @@ None of them changes the clock.
 
 - [contract-thin-transfers-flat-ram.md](contract-thin-transfers-flat-ram.md): the other contract changes; its fixup table keeps faults precise until this page's change.
 - `crates/recompiler/emit/RUNTIME-CONTRACT.md`, §1.5 "Optional access accounting" and §2 (module features).
-- [agent-api.md](agent-api.md): `profile.faults`.
+- [agent-api.md](../extensions/agent/agent-api.md): `profile.faults`.

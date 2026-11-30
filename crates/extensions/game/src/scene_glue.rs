@@ -1,5 +1,5 @@
-//! `render.scene`'s source (docs/runtime/agent-api.md): the frame step's
-//! last sealed `FrameScene` (`render_bridge::scene_step`, docs/graphics/framescene.md),
+//! `render.scene`'s source (docs/extensions/agent/agent-api.md): the frame step's
+//! last sealed `FrameScene` (`render_bridge::scene_step`, docs/rewrites/frame-scene/frame-scene.md),
 //! summarised per view (with its fog, water and post passes, slice 5),
 //! with the stages its frame queued ([`note_sealed`]) and those that drew
 //! nothing for work they had (`stalled`, `agent_proto::stalled_stages`),
@@ -51,7 +51,7 @@ pub fn install() {
     agent::render::set_scene_source(source);
 }
 
-/// The live mirror's `camera` layer (docs/editor/live-mirror.md,
+/// The live mirror's `camera` layer (docs/apps/live-mirror/live-mirror.md,
 /// "Cameras"): each view of the last sealed scene and the objects it drew.
 /// The stream worker calls it; the sealed scene is a shared immutable
 /// value, so the game thread does nothing for it.
@@ -227,7 +227,7 @@ fn summary(scene: &FrameScene, counters: BTreeMap<String, u64>) -> SceneReply {
     }
 }
 
-/// A late layer's summary (docs/graphics/framescene.md, slice 5).
+/// A late layer's summary (docs/rewrites/frame-scene/frame-scene.md, slice 5).
 fn late(scene: &FrameScene, layer: &frame_scene::LateLayer) -> SceneLateRecord {
     let c = scene.late_counts(layer);
     SceneLateRecord {

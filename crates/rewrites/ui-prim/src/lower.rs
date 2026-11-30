@@ -1,4 +1,4 @@
-//! Shapes to overlay items (docs/game/ui-primitives.md, "Base ops", the
+//! Shapes to overlay items (docs/rewrites/ui-prim/ui-primitives.md, "Base ops", the
 //! Overlay item column): no op adds a pipeline, a WGSL file or a pass. A
 //! fill is a `Fill`, a bitmap a `Quad` of `OverlayTexture::Bitmap` under
 //! `Combiner::Texture`, a text a `TextRun` of the host's glyphs, a model a

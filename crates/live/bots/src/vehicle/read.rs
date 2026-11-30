@@ -1,4 +1,4 @@
-//! Vehicles in guest memory (docs/game/bots.md, section 3.9, "Fields"):
+//! Vehicles in guest memory (docs/live/bots/bots.md, section 3.9, "Fields"):
 //! the vehicle objects, their seats from the `vehi` tag, and who sits
 //! where. Everything here works on [`GuestMemory`], so the tests run on
 //! synthetic guest memory.
@@ -270,7 +270,7 @@ pub fn unit_position(m: &dyn GuestMemory, body: objects::Body) -> R<Vec3> {
 /// Whose finger fires the weapon `weapon` (its object datum): the biped
 /// that holds it, or — for a weapon mounted on a vehicle or turret — the
 /// player seated at it. The sim's shot accounting reads this
-/// (docs/runtime/sim.md §6): a handheld weapon's holder comes back for
+/// (docs/live/sim-bench/sim.md §6): a handheld weapon's holder comes back for
 /// the caller to map to a player; a mounted one is resolved here,
 /// because the engine fires it from the seat, not from a biped.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

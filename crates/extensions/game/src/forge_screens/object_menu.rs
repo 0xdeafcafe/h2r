@@ -1,4 +1,4 @@
-//! The object actions menu (docs/game/ui-screens.md, "The floating
+//! The object actions menu (docs/extensions/game/ui-screens.md, "The floating
 //! menu"): Edit, Duplicate, Delete and Properties for the aimed or held
 //! object, as a floating menu at the object.
 //!

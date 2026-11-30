@@ -38,7 +38,7 @@
 //! **Counters**, always on and process-wide through [`process_stats`]:
 //! fixups taken, mapped pages outside the window, and bytes the congruent
 //! allocator skipped (`Guest::map_zeroed`). The agent API's
-//! `profile.memory` answers them (docs/runtime/agent-api.md).
+//! `profile.memory` answers them (docs/extensions/agent/agent-api.md).
 //!
 //! **The null window** ([`null_window`]) is one more reservation, shared by
 //! the process, that never holds anything. A flat-RAM handler on a context
@@ -54,7 +54,7 @@ const PAGE: usize = 4096;
 const VA_PAGES: usize = 1 << 20;
 #[cfg(target_pointer_width = "64")]
 const VA_SIZE: usize = 1 << 32;
-/// A 32-bit host (wasm32, docs/runtime/web-runtime.md) has no window:
+/// A 32-bit host (wasm32, docs/runtime/web-runtime/web-runtime.md) has no window:
 /// [`supported`] is false there, so no reservation is ever sized.
 #[cfg(not(target_pointer_width = "64"))]
 const VA_SIZE: usize = 0;

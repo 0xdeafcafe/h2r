@@ -267,7 +267,7 @@ impl Session {
         self.pcm.extend(pcm);
     }
 
-    /// Machine snapshots (docs/runtime/snapshots.md, phase 4): the whole
+    /// Machine snapshots (docs/runtime/snapshot/snapshots.md, phase 4): the whole
     /// instance, decoder included (overlap, reservoir packet, exponents,
     /// block sizes), so [`Session::load_state`] gives a session that
     /// produces exactly this one's PCM from the same input.

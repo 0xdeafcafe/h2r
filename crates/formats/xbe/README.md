@@ -24,5 +24,5 @@ retail addresses, and `boot`, `cli` and `game`.
 
 ## Docs
 
-- [docs/runtime/xbox.md](../../../docs/runtime/xbox.md)
-- [docs/runtime/BOOT.md](../../../docs/runtime/BOOT.md)
+- [docs/apps/uwp-host/xbox.md](../../../docs/apps/uwp-host/xbox.md)
+- [docs/runtime/boot.md](../../../docs/runtime/boot.md)

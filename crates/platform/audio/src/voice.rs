@@ -1,7 +1,7 @@
 //! Voice chat's host devices: which microphones and voice outputs the host
 //! has ([`Devices`]), and the stable key a setting keeps for one ([`key`]).
 //! Nothing here opens a device or moves a sample; capture and playback
-//! belong to the voice chat itself (docs/game/settings-menu.md "Voice
+//! belong to the voice chat itself (docs/formats/settings/settings-menu.md "Voice
 //! screen").
 //!
 //! A device is known by its host id (CoreAudio's device UID through cpal,

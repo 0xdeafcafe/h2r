@@ -1,5 +1,5 @@
 //! Block-out pieces materialised on content-kit's block-out invented map
-//! (docs/game/forge-blockout.md, "Materialising" and "The cut order").
+//! (docs/extensions/forge/forge-blockout.md, "Materialising" and "The cut order").
 //! Every definition, map and shader here is invented.
 use std::io::Cursor;
 

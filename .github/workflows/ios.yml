@@ -1,6 +1,6 @@
 name: iOS
 
-# What of the iPhone and iPad app (platform/ios, docs/runtime/ios.md) builds
+# What of the iPhone and iPad app (platform/ios, docs/apps/h2host/ios.md) builds
 # without the owner's disc:
 #
 #   - h2host, the Rust runtime, as libh2host.a for aarch64-apple-ios, built

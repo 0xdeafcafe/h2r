@@ -8,7 +8,7 @@ runtime crates (`scripts/crate-domains.toml`, checked by
 `scripts/crate-graph.py layers --check`). `platform`, `rewrites` and the
 apps sit above it and use it. See
 [docs/dev/crate-structure.md](../../docs/dev/crate-structure.md) and
-[docs/runtime/BOOT.md](../../docs/runtime/BOOT.md).
+[docs/runtime/boot.md](../../docs/runtime/boot.md).
 
 | Crate | What |
 |---|---|

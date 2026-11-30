@@ -1,6 +1,6 @@
 //! The layer draw's return (`render_bridge::frame_step::layer`) against a
 //! model of the guest body `0x00044550` read from the image
-//! (docs/graphics/layer-draw.md, "The read"): from the same seeded state,
+//! (docs/rewrites/engine/layer-draw.md, "The read"): from the same seeded state,
 //! the words after a return equal the words the body leaves, and where the
 //! body would call a function (an item's build, the cache's restore
 //! `0x00018900`) the frame step runs the guest instead and writes nothing.

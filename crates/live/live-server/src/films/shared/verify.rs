@@ -7,7 +7,7 @@ const WINDOW: u64 = 2 << 20;
 
 #[derive(Default, Serialize, Deserialize)]
 struct Cursor {
-    /// The walk over the film file (`H2FILM4!`, docs/game/film-format.md),
+    /// The walk over the film file (`H2FILM4!`, docs/live/film/film-format.md),
     /// the copy `film::file::share_copy` makes.
     scan: Scan,
     pos: u64,

@@ -3,7 +3,7 @@
 //! The output is a [`crate::models::Converted`] block tree (the same shape
 //! `map::build` consumes for converted models): a `0xac`-byte root with the
 //! sky's lights as child blocks. What maps where, and what has no Halo 2
-//! home, is listed in `docs/halo1/sky.md`.
+//! home, is listed in `docs/tools/h1/assets/sky.md`.
 //!
 //! Synthesised values (not read from the source sky, which has no such
 //! field): the light flags `15`, the retail-common value; the root word at
@@ -305,7 +305,7 @@ fn edge_on(a: [f32; 3], b: [f32; 3], c: [f32; 3]) -> bool {
 /// level. With them gone every surface left is at least the nearest one,
 /// which the model scale puts past the level. On the retail disc a50's
 /// `skynight0` has 12, b30's clear afternoon 20 and Damnation's dusk 1;
-/// a10's skies have none (docs/halo1/sky.md, "Edge-on triangles").
+/// a10's skies have none (docs/tools/h1/assets/sky.md, "Edge-on triangles").
 ///
 /// A part left with no triangle is removed, unless it is its geometry's
 /// last: that one keeps an empty strip.

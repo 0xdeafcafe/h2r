@@ -1,6 +1,6 @@
 //! The language servers' line to Studio (`h2-editor`) over its socket
-//! (docs/editor/agent-api.md): the commands VS Code and Zed run with
-//! `workspace/executeCommand` (docs/editor/rules-editors.md, "Commands
+//! (docs/apps/studio/agent-api/agent-api.md): the commands VS Code and Zed run with
+//! `workspace/executeCommand` (docs/formats/rules/rules-editors.md, "Commands
 //! that talk to Studio"). Each command is a few socket calls; [`Studio`]
 //! is the seam the tests fill with a fake.
 

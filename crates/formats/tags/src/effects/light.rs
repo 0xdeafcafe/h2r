@@ -8,7 +8,7 @@
 //! type byte; references resolve to `bitm`, `lens`, `MGS2`, `shad`.
 //!
 //! The shape, colour and intensity scalars are named from three sources,
-//! recorded per field below and in `docs/formats/effects.md` ("ligh"): the
+//! recorded per field below and in `docs/formats/tags/effects.md` ("ligh"): the
 //! disc's records (**V**), the engine's light update (**E**, docs/graphics/
 //! e3-lighting.md "The light record"), and paired study tags from the Digsite
 //! E3 tag set, whose fields sit in the same order (**D**; read outside the

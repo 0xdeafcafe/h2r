@@ -1,6 +1,6 @@
 //! Ordered host commands for Forge and Firefight.
 //!
-//! See `docs/game/ai-networking.md` for the session design.
+//! See `docs/live/actor-net/ai-networking.md` for the session design.
 
 pub use content::Sha256;
 use serde::{Deserialize, Serialize};

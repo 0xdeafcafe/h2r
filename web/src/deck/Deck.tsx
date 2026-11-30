@@ -1,5 +1,5 @@
 // The dense dashboard ("deck"): the dashboard's look for screens that carry
-// a lot of numbers, the admin and ops screens (docs/live/web-boundary.md §3).
+// a lot of numbers, the admin and ops screens (docs/live/web/web-boundary.md §3).
 // Same fonts, greens and bevelled cut-corner panels as the console screens,
 // but laid out as a scrolling page of panels instead of one scaled stage:
 // metric tiles with sparklines, time charts with a crosshair, ranked bars,

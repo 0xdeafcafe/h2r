@@ -1,6 +1,6 @@
 //! `review.*`: the Review panel's list over the agent API
 //! ([`super::Provider`], registered in [`super::seams`];
-//! docs/editor/agent-api.md, "Reviews").
+//! docs/apps/studio/agent-api/agent-api.md, "Reviews").
 //!
 //! An agent leaves its work with `review.add` (or `image.generate`'s
 //! `review`, `api/image_gen.rs`) and reads the owner's verdict with

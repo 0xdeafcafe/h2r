@@ -1,4 +1,4 @@
-//! The sim-tier experiment (`docs/engine/sim-tier-experiment.md`): the
+//! The sim-tier experiment (`docs/recompiler/emit/sim-tier-experiment.md`): the
 //! four leaf families with Rust ports and the Havok solver, compiled by
 //! `emit::sim` from the same lifted IR as the reference tier, checked
 //! against the IR interpreter and timed against the reference tier and the

@@ -1,5 +1,5 @@
 # goof: multiplayer variant settings (main menu): editor setting pages, built-in variants and per-game-type defaults.
-# Evidence: crates/formats/variants/src/schema.rs, crates/formats/variants/src/record.rs, crates/apps/cli/src/live_catalog.rs, docs/game/community-gametypes.md (E engine reads at the cited addresses).
+# Evidence: crates/formats/variants/src/schema.rs, crates/formats/variants/src/record.rs, crates/apps/cli/src/live_catalog.rs, docs/formats/variants/community-gametypes.md (E engine reads at the cited addresses).
 group goof 0x170 align 4
   0x0 unknown 0x18
   0x18 block setting_pages 0x18 align 4 -- E 0x2369b3, 0x236a3a; variants/src/schema.rs:21; community-gametypes.md:31

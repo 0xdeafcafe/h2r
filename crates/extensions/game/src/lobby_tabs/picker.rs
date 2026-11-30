@@ -1,4 +1,4 @@
-//! The GAME MODE picker (docs/game/party-lobby.md, "Changing mode"): X in
+//! The GAME MODE picker (docs/extensions/game/party-lobby.md, "Changing mode"): X in
 //! the pregame lobby, for the party leader, opens the kit's value picker
 //! (`crate::ui_kit::picker`) over the lobby, titled GAME MODE, its values
 //! the modes of [`MODES`] present, in title case, focused on the lobby's

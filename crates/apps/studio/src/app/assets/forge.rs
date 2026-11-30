@@ -1,4 +1,4 @@
-//! The **Forge items** kind (docs/editor/studio-flow.md, "Forge variants
+//! The **Forge items** kind (docs/apps/studio/studio-flow.md, "Forge variants
 //! and items"): the Forge palette as Browser rows. An item is a tag, so
 //! its id is `tag:<group>:<path>` and **Where used** lists the map
 //! variants that place it (`app::forge_variants::users`).
@@ -15,7 +15,7 @@ use super::*;
 use crate::app::forge_variants::{BLOCKOUT, ITEMS_KIND};
 
 /// The groups Forge places, and the menu of the Objects tool each is
-/// offered in (docs/game/forge-features.md, "Objects").
+/// offered in (docs/extensions/forge/forge-features.md, "Objects").
 pub const MENUS: &[(&str, &str)] = &[
     ("weap", "Weapons"),
     ("vehi", "Vehicles"),

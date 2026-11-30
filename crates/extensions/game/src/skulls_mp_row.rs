@@ -1,5 +1,5 @@
 //! The multiplayer Skulls screen and its row in the game variant editor
-//! (docs/game/skulls.md "In multiplayer").
+//! (docs/extensions/game/skulls.md "In multiplayer").
 //!
 //! **Where.** The variant editor's category list (`variant_editing_options`,
 //! screen 178: Match, Player, Team, Game Type, Vehicle and Equipment
@@ -19,7 +19,7 @@
 //! The Game Setup row it replaces opened through `0x149f1e`, which always
 //! says window 5 (the main menu's stack), from a dialog on window 3; the
 //! screen went onto the main menu's stack under the lobby and B closed it
-//! there (docs/game/skulls.md "Why the Game Setup row broke").
+//! there (docs/extensions/game/skulls.md "Why the Game Setup row broke").
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -104,7 +104,7 @@ pub fn opening(
 }
 
 /// Whose skulls the multiplayer screen shows, as a machine snapshot keeps
-/// it (docs/runtime/snapshots.md): the profile the last press opened it
+/// it (docs/runtime/snapshot/snapshots.md): the profile the last press opened it
 /// for. Its options are always none.
 pub fn save_state(screen: &SkullsScreen) -> Vec<u8> {
     let w = &mut snapshot::codec::Writer::new();
@@ -215,7 +215,7 @@ fn row_chosen(c: &mut Call, screen: &SkullsScreen, request_at: u32) -> Result<Fl
 impl hooks::Feature for VariantRow {
     fn manifest(&self) -> Manifest {
         Manifest::new(ROW_FEATURE, "The Skulls row in the game variant editor")
-            .doc("docs/game/skulls.md")
+            .doc("docs/extensions/game/skulls.md")
     }
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
         use guest_layout::points::{VARIANT_OPTIONS_ROW_CHOSEN, VARIANT_OPTIONS_ROW_TEXT};

@@ -13,7 +13,7 @@
 //!    device reset first ([`RESET_STATES`]), then `0x00016b90`: the
 //!    implementation's render and stage states, its combiner and its
 //!    bound bitmaps, its animation sampled (`tags::material`,
-//!    docs/formats/shader-instances.md);
+//!    docs/formats/tags/shader-instances.md);
 //! 4. program `class + 7` of implementation 0's `vrtx` (`+0x100`,
 //!    `0x0001c590` with BL 1);
 //! 5. the declaration of one stream of type [`STREAM_TYPE`], or

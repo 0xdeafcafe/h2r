@@ -1,6 +1,6 @@
 //! The menu's, the HUD's and the fade's overlay items reach the sealed
 //! frame through the one seam they all take (`native_hud::place_part`;
-//! docs/graphics/native-hud-overlay.md, "The HUD draw in Rust").
+//! docs/rewrites/native-render/ui/native-hud-overlay.md, "The HUD draw in Rust").
 #![cfg(feature = "native-render")]
 
 use std::sync::Arc;

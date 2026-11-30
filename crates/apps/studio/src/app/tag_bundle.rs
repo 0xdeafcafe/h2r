@@ -1,5 +1,5 @@
 //! Tags out of a map into a tag bundle, and back in
-//! ([`editor_core::tag_bundle`], docs/editor/editor.md "Tag bundles").
+//! ([`editor_core::tag_bundle`], docs/apps/studio/editor.md "Tag bundles").
 //!
 //! **Export** reads a tag of the document shown (edits included) through
 //! the registry's layouts: each element's bytes, and a fixup for every

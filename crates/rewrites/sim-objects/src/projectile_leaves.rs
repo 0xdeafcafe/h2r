@@ -1,5 +1,5 @@
 //! The projectile step's small callees as typed kernels
-//! (docs/engine/lifted-to-rust-map.md, "Projectile leaves"): the
+//! (docs/rewrites/sim-bridge/lifted-to-rust-map.md, "Projectile leaves"): the
 //! attachment slot `fd410` reads and `fd460` sets, the state `faa30`
 //! raises, the perpendicular `11d000` and the root test `b9d20`. Each is
 //! read at its address with `h2 disasm`; none calls guest code, and every

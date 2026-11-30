@@ -1,5 +1,5 @@
 //! What a document may be saved as: a map variant or a Forge map, its play
-//! and session forms, and a variant's name (docs/game/forge-map-variants.md,
+//! and session forms, and a variant's name (docs/extensions/forge/forge-map-variants.md,
 //! "The map variant file").
 //!
 //! A map variant holds scenario edits only: placement adds, entry ops, links,
@@ -15,7 +15,7 @@
 use crate::{Edit, Forge, ForgeDoc, Placement, Recipe, Refusal, Result};
 
 /// The generate recipe that makes the session kit part of a document
-/// (docs/game/forge-design.md, "The kit"). A session's document has it and
+/// (docs/extensions/forge/forge-design.md, "The kit"). A session's document has it and
 /// a saved variant does not.
 pub const KIT_RECIPE: &str = "forge_kit";
 

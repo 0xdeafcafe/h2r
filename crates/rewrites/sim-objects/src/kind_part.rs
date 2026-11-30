@@ -1,4 +1,4 @@
-//! A kind's part of an object body (docs/engine/sim-world-design.md,
+//! A kind's part of an object body (docs/rewrites/sim-world/sim-world-design.md,
 //! "Objects in particular", step 2): the bytes after the core
 //! ([`ObjectCore::SIZE`]) as one `record!` per type, offsets counted from
 //! the start of the part. The record is copied out of the body and back

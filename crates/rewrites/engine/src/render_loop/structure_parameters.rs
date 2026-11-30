@@ -3,7 +3,7 @@
 //! (`+0x16`) when the active structure (`[0x004e0348]`) has one
 //! (`+0x214` above 0): ESI the block's first element (`[+0x218]`), it
 //! calls `0x0003c650` and then `0x0003d000` (`0x0004d6ef`..`0x0004d709`;
-//! docs/graphics/native-objects.md, "Fade, the shader flag and the item's
+//! docs/rewrites/native-render/objects/native-objects.md, "Fade, the shader flag and the item's
 //! argument"). **Code**, `h2 disasm`:
 //!
 //! - **`0x0003c650`** builds a rotation from the up vector `a`

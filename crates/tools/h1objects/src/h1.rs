@@ -3,7 +3,7 @@
 //! Each reader takes the tag's bytes (its root and, after it, its own
 //! blocks) through [`h1map::H1Map`] and keeps the fields the conversion
 //! carries, plus every reference. Offsets and evidence are in
-//! `docs/halo1/objects.md`.
+//! `docs/tools/h1/objects/objects.md`.
 
 use tags::bytes::{f32_at, i16_at, u16_at, u32_at};
 use h1map::{Block, Group, H1Map, Tag, TagId, TagRef};
@@ -100,7 +100,7 @@ pub struct Object {
 /// and `+0x14` the lower and upper bound (RGB) a function scales
 /// between, `+0x20` its permutations (`0x1c` each). Only the
 /// permutations set the initial colour. Devices also update it from their function sources.
-/// V (docs/halo1/objects.md "Change colours"): the boulders' and trees'
+/// V (docs/tools/h1/objects/objects.md "Change colours"): the boulders' and trees'
 /// one permutation or three, the campaign cyborg's C (the Chief's green,
 /// lower and upper bound equal); the multiplayer cyborg's A and B have a
 /// function and no permutation.

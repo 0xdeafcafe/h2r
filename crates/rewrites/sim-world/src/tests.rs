@@ -114,7 +114,7 @@ fn stale_handle_is_refused() {
 
 #[test]
 fn rng_stream_is_golden() {
-    // Retail's generator (`imul 0x19660d; add 0x3c6ef35f`, docs/engine/sim-world.md)
+    // Retail's generator (`imul 0x19660d; add 0x3c6ef35f`, docs/rewrites/sim-world/sim-world.md)
     // from seed 7: the first draws, the last, and fnv64 over all 1,024 as
     // little-endian words.
     let mut r = Rng::new(7);

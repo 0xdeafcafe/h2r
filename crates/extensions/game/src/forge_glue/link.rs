@@ -1,5 +1,5 @@
-//! The co-op link that offers the Forge lanes (docs/game/forge-design.md,
-//! F5; docs/live/live-coop.md, section 8): one [`coop::Peer`] per other
+//! The co-op link that offers the Forge lanes (docs/extensions/forge/forge-design.md,
+//! F5; docs/live/coop/live-coop.md, section 8): one [`coop::Peer`] per other
 //! machine of a synchronous network game, over the co-op channel, pumped
 //! each tick and offered to the session as it opens.
 //!

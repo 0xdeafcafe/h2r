@@ -1,5 +1,5 @@
 //! The `map-pack` converter of `convert` items
-//! (docs/editor/studio-redesign.md, "Conversions"): the install above as a
+//! (docs/apps/studio/studio-redesign.md, "Conversions"): the install above as a
 //! [`workspace::Converter`]. Each map has a unit with its store marker
 //! as output. Installing the units also publishes the game's content
 //! metadata and the matching title update.

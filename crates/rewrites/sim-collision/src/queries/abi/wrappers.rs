@@ -5,7 +5,7 @@
 //! guest calls as call transfers resumed at the retail site after each
 //! (`guest_layout::points::COLLISION_SEGMENT_QUERY`,
 //! `COLLISION_SEGMENT_CLIP`, `COLLISION_INSTANCE_QUERY` and
-//! `COLLISION_OBJECT_QUERY`; docs/engine/collision-queries.md).
+//! `COLLISION_OBJECT_QUERY`; docs/rewrites/sim-collision/collision-queries.md).
 use super::regs::{self, low8, low16};
 use crate::glue::{Memory, add_flags, call, logic_flags, pop, push, ret};
 use runtime::{CpuAbi, GuestFault, TransferAbi};

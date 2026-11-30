@@ -1,5 +1,5 @@
 //! The viewport follows the Textures tool's painted pixels
-//! (docs/editor/realtime-edits.md, R15): an open bitmap whose pixels
+//! (docs/apps/studio/realtime-edits.md, R15): an open bitmap whose pixels
 //! changed is drawn again as the base map of every material of the level
 //! that took it, as the game follows the same pixels through R5 and R11.
 //!

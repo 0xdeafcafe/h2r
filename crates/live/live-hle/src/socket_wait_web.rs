@@ -2,7 +2,7 @@
 //! to wait on (its transport is `live_net::page`, polled between steps), so
 //! a readiness source never opens and the workers that need one (the QoS
 //! responder) do not start. The API matches socket_wait.rs so its callers
-//! compile unchanged (docs/runtime/wasm32-port.md, "Host services").
+//! compile unchanged (docs/runtime/web-runtime/wasm32-port.md, "Host services").
 
 use std::{
     io,

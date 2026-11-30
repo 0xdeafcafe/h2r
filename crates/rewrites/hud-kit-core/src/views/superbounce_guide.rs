@@ -1,5 +1,5 @@
-//! The superbounce approach guide (docs/game/hud-kit.md, "The approach
-//! guide"; docs/game/superbounce.md, "The approach guide"): five world
+//! The superbounce approach guide (docs/tools/hud-kit/hud-kit.md, "The approach
+//! guide"; docs/live/superbounce/superbounce.md, "The approach guide"): five world
 //! marks of the readout HUD ([`super::superbounce_readout`]) on the seam
 //! the player is going for, so the line-up is seen on the geometry and
 //! not guessed.

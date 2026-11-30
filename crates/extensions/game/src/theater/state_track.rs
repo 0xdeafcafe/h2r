@@ -1,4 +1,4 @@
-//! `theater.state_track` (docs/runtime/agent-api-modes.md, "Theater
+//! `theater.state_track` (docs/extensions/agent/agent-api-modes.md, "Theater
 //! transport"): the state track Theater plays, as a film file holds it or
 //! as the game being recorded writes it (`record::GameFiles::record_state`).
 

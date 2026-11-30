@@ -1,5 +1,5 @@
-//! `forge.waves.test` (docs/runtime/agent-api.md, "Local Forge session";
-//! the test itself is docs/game/forge-firefight.md, "Test waves").
+//! `forge.waves.test` (docs/extensions/agent/agent-api.md, "Local Forge session";
+//! the test itself is docs/extensions/forge/forge-firefight.md, "Test waves").
 //!
 //! The session's **Test waves** and **Stop waves** rows for an agent. The
 //! game's Forge session answers ([`WavesTest`]): a start whose ground is on

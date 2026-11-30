@@ -1,4 +1,4 @@
-//! Phantom peers (docs/game/bots.md, section 5 and stage 6): bots that are
+//! Phantom peers (docs/live/bots/bots.md, section 5 and stage 6): bots that are
 //! remote players of a machine that does not exist, made up in memory on
 //! the host.
 //!
@@ -25,7 +25,7 @@ use crate::guest;
 use crate::pad_source::PadSource;
 use crate::think::{Mode, Source, Thinker, lock_source};
 
-/// Who a phantom is (docs/game/bots.md, section 9.1): the server's account
+/// Who a phantom is (docs/live/bots/bots.md, section 9.1): the server's account
 /// and how the lobby shows it.
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Identity {
@@ -164,7 +164,7 @@ pub fn lobby_waiting_line(gamertag: &str, why: &str) -> String {
 }
 
 /// The environment switch for phantoms in the pregame lobby
-/// (docs/game/bots.md §5.1, "Phantoms in the pregame lobby"): `0`, `off`
+/// (docs/live/bots/bots.md §5.1, "Phantoms in the pregame lobby"): `0`, `off`
 /// or `false` keeps them out of the lobby, joining once the game runs and
 /// leaving when it ends, as before. On by default.
 pub const LOBBY_ENV: &str = "H2_PHANTOM_LOBBY";
@@ -194,7 +194,7 @@ struct Books {
     /// Sessions this console is leaving, keyed by address and incarnation.
     /// A matchmaking cancellation can take several frames to clear its lobby.
     retiring: Vec<(u32, u32)>,
-    /// How pads are sampled (`crate::think`, docs/game/bots.md §5.5).
+    /// How pads are sampled (`crate::think`, docs/live/bots/bots.md §5.5).
     thinker: Thinker,
     /// The batch sampled at a tick of a hosted game: each phantom's pad.
     batch: Option<Batch>,
@@ -366,7 +366,7 @@ impl Phantoms {
 
     /// Whether `machine` is a phantom of these books with a peer in the
     /// session: the game's "is this machine in the game" (`0x686e0`) is
-    /// answered yes for it (docs/game/bots.md §5.1, "Phantoms in the
+    /// answered yes for it (docs/live/bots/bots.md §5.1, "Phantoms in the
     /// game"), since it has no simulation view to say so.
     pub fn stands_for(&self, machine: [u8; 6]) -> bool {
         handle_of(machine).is_some()
@@ -387,7 +387,7 @@ impl Phantoms {
         }
     }
 
-    /// Whether the phantoms are a Clankermatch's (docs/game/bots.md §8.4,
+    /// Whether the phantoms are a Clankermatch's (docs/live/bots/bots.md §8.4,
     /// "Phantoms only"): they join the session the search hosted and its
     /// game (life cycle 6 to 9, [`crate::lobby::matchmaking_cycle`]), and
     /// leave any other, the party's lobby before the search and after the
@@ -517,7 +517,7 @@ impl Phantoms {
     }
 
     /// Gives the joined phantom whose player is `player` an outside order
-    /// (docs/game/rules-world-api.md, "Bots"), or frees it (`None`);
+    /// (docs/formats/rules/rules-world-api.md, "Bots"), or frees it (`None`);
     /// `false` when no phantom has the seat or its source takes no orders.
     pub fn order_player(&self, player: u32, order: Option<crate::brain::Order>) -> bool {
         let handle = self
@@ -625,7 +625,7 @@ impl Phantoms {
 }
 
 impl Phantoms {
-    /// One frame on the game thread (docs/game/bots.md §5.1). While this
+    /// One frame on the game thread (docs/live/bots/bots.md §5.1). While this
     /// console hosts a pregame lobby (System Link or Xbox Live), or a
     /// multiplayer game it hosts runs, pending phantoms get a peer, its
     /// properties and a session player, as a real peer joining does: in
@@ -1070,7 +1070,7 @@ pub fn player(handle: PhantomHandle) -> Option<u32> {
 }
 
 /// Gives the joined phantom whose player is `player` an outside order
-/// (docs/game/rules-world-api.md, "Bots"), or frees it (`None`).
+/// (docs/formats/rules/rules-world-api.md, "Bots"), or frees it (`None`).
 pub fn order(player: u32, order: Option<crate::brain::Order>) -> bool {
     global().order_player(player, order)
 }

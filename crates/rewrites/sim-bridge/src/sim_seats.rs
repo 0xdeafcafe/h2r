@@ -1,5 +1,5 @@
 //! Seats and rules, phase 7 of the simulation rewrite
-//! (docs/engine/sim-rewrite.md, section 4 "Seats and rules"). Always
+//! (docs/rewrites/sim-rewrite.md, section 4 "Seats and rules"). Always
 //! installed: there is no switch and no guest arm.
 //!
 //! Every entry in `engine::sim_seats::SEATS` gets its point and its

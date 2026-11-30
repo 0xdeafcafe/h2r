@@ -1,6 +1,6 @@
 # Decorator passes the stage leaves on D3D
 
-Evidence for [native-decorators.md](../native-decorators.md) ("Rules and limits": the lightmap and engine-driven states). Nothing here states what the code does today. Entries are newest first.
+Evidence for [native-decorators.md](../../rewrites/native-render/objects/native-decorators.md) ("Rules and limits": the lightmap and engine-driven states). Nothing here states what the code does today. Entries are newest first.
 
 ## 2026-11-22: where the engine-state slots come from, and how they convert
 

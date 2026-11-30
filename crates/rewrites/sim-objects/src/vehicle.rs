@@ -1,6 +1,6 @@
 //! The vehicle update `efde0`, its gate `f1320` and its contact reset
-//! `f06c0` as typed Rust (docs/engine/sim-world-design.md, slice K4; the
-//! contract is docs/engine/object-update-bodies-units.md, "Slice 10
+//! `f06c0` as typed Rust (docs/rewrites/sim-world/sim-world-design.md, slice K4; the
+//! contract is docs/rewrites/sim-objects/object-update-bodies-units.md, "Slice 10
 //! body"). The kind part of a vehicle's body is [`VehiclePart`], a
 //! `record!` beside [`ObjectCore`]; the update is `async` over
 //! [`VehicleHost`], which answers the reads of the game's data and makes

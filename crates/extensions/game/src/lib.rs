@@ -53,7 +53,7 @@ pub mod campaign_menu;
 pub mod campaigns;
 pub mod cheats;
 pub mod community_variants;
-// Game variants as bundles: the store, the list, porting (docs/game/rules-engine.md).
+// Game variants as bundles: the store, the list, porting (docs/formats/rules/rules-engine.md).
 pub mod game_variants;
 pub mod controls_text;
 pub mod coop_jip;
@@ -75,14 +75,14 @@ mod editor_glue;
 pub mod firefight;
 /// The match seed the rules VMs start with (`film::start::match_seed`).
 pub mod match_seed;
-// Rules scripts on the authoritative machine (docs/game/rules-engine.md).
+// Rules scripts on the authoritative machine (docs/formats/rules/rules-engine.md).
 #[cfg(feature = "rules")]
 pub mod rules;
 pub mod fov_row;
 pub mod render_counters;
 pub mod render_rng;
 pub mod render_scratch;
-// The flare state held by the render between frames (docs/engine/sim-render-split.md, slice 6).
+// The flare state held by the render between frames (docs/rewrites/sim-bridge/sim-render-split.md, slice 6).
 pub mod flare_store;
 #[cfg(feature = "gpu")]
 pub mod render_aspect;
@@ -316,7 +316,7 @@ pub mod pogo_ride;
 pub mod pogo_sound;
 #[cfg(feature = "gpu")]
 pub mod sound_feed;
-// `audio.meter`: the host mixer's output level (docs/audio/audio.md).
+// `audio.meter`: the host mixer's output level (docs/platform/audio/audio.md).
 pub mod mixer_meter;
 pub mod pogo_skeleton;
 pub mod superbounce_assist;

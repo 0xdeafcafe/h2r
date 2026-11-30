@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build the main menu's scene for the browser (docs/runtime/web-scene.md,
+# Build the main menu's scene for the browser (docs/apps/play-web/web-scene.md,
 # "Building it") into web/halo2/public/scene/, where the scene worker
 # (web/halo2/src/menuSceneWorker.ts) loads it:
 #

@@ -1,4 +1,4 @@
-//! A map's coarse visibility grid (docs/game/bots.md §3.1, "Visibility
+//! A map's coarse visibility grid (docs/live/bots/bots.md §3.1, "Visibility
 //! grid"): which pairs of cells of walkable space can never see each
 //! other, so a sight ray between them need not be cast.
 //!

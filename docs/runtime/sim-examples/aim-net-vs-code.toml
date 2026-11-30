@@ -1,4 +1,4 @@
-# The aim net against the code aim (docs/game/bots.md §3.4.1):
+# The aim net against the code aim (docs/live/bots/bots.md §3.4.1):
 #   H2_OPT=2 h2 sim batch docs/runtime/sim-examples/aim-net-vs-code.toml --disc disc/halo2.iso --parallel 3 --pace unpaced
 #
 # Two maps by four skills by five seeds, each played twice. The second leg

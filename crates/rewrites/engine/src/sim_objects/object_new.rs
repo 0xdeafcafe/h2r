@@ -1,5 +1,5 @@
 //! `object_new` `b7b40 (placement: stack 0) -> eax`, `ret 4`: make an
-//! object from a placement record (docs/engine/object-update.md, "Walk
+//! object from a placement record (docs/rewrites/sim-objects/object-update.md, "Walk
 //! callouts").
 //!
 //! The placement's definition tag (`+0`, none fails at once) names the

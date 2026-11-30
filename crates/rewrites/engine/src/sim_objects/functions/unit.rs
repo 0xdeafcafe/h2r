@@ -1,5 +1,5 @@
 //! The unit level's import handler `c6b90` (slot `+4c`) and its helper
-//! `d1410` (docs/engine/object-update.md, "Slice 3 bodies"). The other
+//! `d1410` (docs/rewrites/sim-objects/object-update.md, "Slice 3 bodies"). The other
 //! helper, `d1210`, is a typed entry (`sim_bridge::sim_units::leaves`).
 //!
 //! `c6b90 (object, name, value out, active out) -> al` answers the unit's

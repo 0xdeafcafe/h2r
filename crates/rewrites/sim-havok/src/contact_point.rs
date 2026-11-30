@@ -1,5 +1,5 @@
 //! The add-point call `0x00302c70` as the game calls it
-//! (docs/engine/havok-convex.md, "The add-point arm"): [`answer`] runs
+//! (docs/rewrites/sim-havok/havok-convex.md, "The add-point arm"): [`answer`] runs
 //! [`manifold::add_point`] when the new point moves a slot it matches,
 //! which makes no call out, and a point that takes a new slot, whose
 //! manager's add (`vt[+0x04]`, the contact commit with Halo's contact

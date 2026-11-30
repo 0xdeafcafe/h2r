@@ -1,4 +1,4 @@
-//! Our settings, one [`Def`] each (docs/game/settings-menu.md, docs/engine/feature-engine.md
+//! Our settings, one [`Def`] each (docs/formats/settings/settings-menu.md, docs/hooking/hooks/feature-engine.md
 //! "Settings"). The file keys and environment variables are the ones the
 //! hand-written settings used before the `settings` crate, so an existing
 //! `settings.toml` and existing launch scripts keep working.
@@ -76,7 +76,7 @@ pub static FPS: Def = Def {
 };
 
 /// The guest's back buffer: always 640x480. Halo 2's 480p mode is an
-/// upscale and its widescreen is anamorphic 640x480 (docs/graphics/high-resolution.md
+/// upscale and its widescreen is anamorphic 640x480 (docs/rewrites/native-render/post/high-resolution.md
 /// "Terms" and "Prior art"), so no video mode changes it.
 pub const GUEST_FRAME: (u32, u32) = (640, 480);
 
@@ -198,7 +198,7 @@ pub static PAD_SPEAKER: Def = Def {
     key: "pad_speaker.enabled",
     label: "Controller Speaker",
     help: "Play the sounds the controller-speaker routes pick on a DualSense's \
-           speaker (docs/audio/playstation-audio.md). H2_PAD_SPEAKER may also name a \
+           speaker (docs/platform/audio/playstation-audio.md). H2_PAD_SPEAKER may also name a \
            routes file; its `enabled` decides.",
     kind: Kind::Bool,
     default: Value::Bool(true),
@@ -255,7 +255,7 @@ pub static STEAM_SPEAKER: Def = Def {
     label: "Steam Pad Speaker",
     help: "With no DualSense speaker, a Steam Controller's trackpads buzz the pitch \
            and loudness of the sounds the controller-speaker routes pick, as haptics \
-           (docs/input/steam-controller.md). Controller Speaker must be on too.",
+           (docs/platform/input/steam-controller.md). Controller Speaker must be on too.",
     kind: Kind::Bool,
     default: Value::Bool(true),
     env: Some("H2_STEAM_SPEAKER"),
@@ -403,7 +403,7 @@ pub static LIVE_VISIBILITY: Def = Def {
 };
 
 /// The most players a co-op campaign over Live takes, one per console
-/// (`crate::coop_probe`, docs/live/live-coop.md section 12). Only the host's
+/// (`crate::coop_probe`, docs/live/coop/live-coop.md section 12). Only the host's
 /// value counts: it lifts the session's, the lobby's and the start's
 /// limits to it. 2 is retail co-op.
 pub static COOP_MAX_PLAYERS: Def = Def {
@@ -412,7 +412,7 @@ pub static COOP_MAX_PLAYERS: Def = Def {
     help: "The most players a co-op campaign you host over Xbox Live takes, one \
            per console: 2 (the game's own) up to 16. Above 2 is experimental: \
            players 3 and up start beside the others and the levels' scripts \
-           only know two players (docs/live/live-coop.md section 13). Applies \
+           only know two players (docs/live/coop/live-coop.md section 13). Applies \
            at the next launch.",
     kind: Kind::Int {
         valid: 2..=16,
@@ -440,14 +440,14 @@ pub fn coop_max_players(store: &Store) -> u32 {
 
 /// Whether a co-op campaign this console hosts over Xbox Live lets a friend
 /// join while it runs, and so starts with the host alone
-/// (docs/live/live-coop-join.md 13.4 and 14).
+/// (docs/live/coop/live-coop-join.md 13.4 and 14).
 pub static COOP_JOIN_IN_PROGRESS: Def = Def {
     key: "coop.join_in_progress",
     label: "Join In Progress",
     help: "A friend can join a co-op campaign you host while it runs, so you can \
            start alone: the game holds for a second or two while it sends them \
            where everyone is, and nobody goes back to a checkpoint. Off, joining \
-           waits for the next level (docs/live/live-coop.md section 14).",
+           waits for the next level (docs/live/coop/live-coop.md section 14).",
     kind: Kind::Bool,
     default: Value::Bool(true),
     env: Some("H2_COOP_JOIN_IN_PROGRESS"),
@@ -486,14 +486,14 @@ pub fn coop_join_in_progress(store: &Store) -> bool {
 }
 
 /// How strong the weapons' aim assist is (crate::aim_assist,
-/// docs/game/aim-assist.md). Campaign reads it at each map load.
+/// docs/extensions/game/aim-assist.md). Campaign reads it at each map load.
 pub static AIM_ASSIST: Def = Def {
     key: "controls.aim_assist",
     label: "Aim Assist",
     help: "How strongly the crosshair is pulled to and held on targets. Auto is Strong \
            while the on-screen touch controls show and the game's own otherwise; Strong and \
            Very strong widen the weapons' aim cone and pull. Campaign changes apply at the next map \
-           load. Local multiplayer touch input uses the setting during play (docs/game/aim-assist.md).",
+           load. Local multiplayer touch input uses the setting during play (docs/extensions/game/aim-assist.md).",
     kind: Kind::Choice(&[
         Choice {
             value: crate::aim_assist::SETTING_AUTO,
@@ -537,7 +537,7 @@ pub static AIM_ASSIST: Def = Def {
     }),
 };
 
-/// The iOS touch controls' rows (`input::touch`, docs/runtime/ios.md). On
+/// The iOS touch controls' rows (`input::touch`, docs/apps/h2host/ios.md). On
 /// the Controls screen on iOS, in place of the Steam Controller's
 /// (`video_screen::Switches`); read live by `h2host`.
 pub static TOUCH_LOOK: Def = Def {
@@ -672,7 +672,7 @@ pub static HALO1_SANDBOX: Def = Def {
     help: "Which sandbox converted Halo 1 multiplayer maps play with: Halo 1's \
            weapons, vehicles and health packs, or Halo 2's. Chosen on the \
            pregame lobby's Halo 1 Options screen; applies at the next game's map \
-           load (docs/halo1/multiplayer.md).",
+           load (docs/tools/h1/multiplayer/multiplayer.md).",
     kind: Kind::Choice(&[
         Choice {
             value: SANDBOX_HALO1,
@@ -720,7 +720,7 @@ const HALO_CHOICES: &[Choice] = &[
 ];
 
 /// Which assets a Halo 1 campaign level is played with (the level variant,
-/// docs/halo1/campaign.md §5). On the campaign's Skulls page
+/// docs/tools/h1/campaign/campaign.md §5). On the campaign's Skulls page
 /// (crate::h1_options).
 pub static HALO1_ASSETS: Def = Def {
     key: "campaign.halo1_assets",
@@ -728,7 +728,7 @@ pub static HALO1_ASSETS: Def = Def {
     help: "Which characters, weapons and vehicles a Halo 1 campaign level plays \
            with: Halo 1's own, converted, or Halo 2's. Chosen on the Skulls page \
            before the level; applies at the level's load \
-           (docs/halo1/campaign.md).",
+           (docs/tools/h1/campaign/campaign.md).",
     kind: Kind::Choice(HALO_CHOICES),
     default: Value::Int(HALO1),
     env: Some("H2_HALO1_ASSETS"),
@@ -783,7 +783,7 @@ pub fn halo1_sandbox(store: &Store) -> &'static str {
 }
 
 /// Whether the superbounce HUD's tutorial steps have been seen
-/// (docs/game/superbounce.md, "The superbounce game type").
+/// (docs/live/superbounce/superbounce.md, "The superbounce game type").
 /// `superbounce_hud` sets it when the last step closes; `false` shows the
 /// steps again the next time a game starts, and
 /// `H2_SUPERBOUNCE_TUTORIAL=1` shows them whatever it says.
@@ -804,7 +804,7 @@ pub static SUPERBOUNCE_TUTORIAL_SEEN: Def = Def {
     menu: None,
 };
 
-/// The superbounce fall assist, opt in (docs/game/superbounce.md, "Hold X:
+/// The superbounce fall assist, opt in (docs/live/superbounce/superbounce.md, "Hold X:
 /// the fall assist"): holding X in the air steers the player onto a
 /// strip. Off, nothing steers and nothing on the map or the HUD asks for
 /// X. Its row is on the Controls screen (`video_screen::model`);
@@ -841,7 +841,7 @@ pub fn superbounce_tutorial_shows(seen: bool, env: Option<&str>) -> bool {
 
 /// A Clanker brain plays `player.0`, the local human seat, through the pad
 /// tap, as `player.bot {"on": true}` turns it on
-/// (docs/runtime/agent-api-sim.md, "`player.bot`: a Clanker plays the
+/// (docs/extensions/agent/agent-api-sim.md, "`player.bot`: a Clanker plays the
 /// player's seat"): for a lab run that starts with it on (`h2 play --set
 /// player.bot=true`). `player_bot` follows it live; a real press hands
 /// the seat back. Host scope: what it changes is the pad, which a film
@@ -870,7 +870,7 @@ pub static ALL: &[&Def] = &[
     &RESOLUTION,
     &HUD_POSITION,
     &LOD_DISTANCE,
-    // The Graphics page (crate::graphics_options, docs/graphics/graphics-options.md).
+    // The Graphics page (crate::graphics_options, docs/rewrites/native-render/post/graphics-options.md).
     &crate::graphics_options::PRESET,
     &crate::graphics_options::LIGHTING,
     &crate::graphics_options::SHADOWS,
@@ -900,7 +900,7 @@ pub static ALL: &[&Def] = &[
     &SUPERBOUNCE_TUTORIAL_SEEN,
     &SUPERBOUNCE_FALL_ASSIST,
     &PLAYER_BOT,
-    // The campaign skulls, kept per profile (crate::skulls, docs/game/skulls.md).
+    // The campaign skulls, kept per profile (crate::skulls, docs/extensions/game/skulls.md).
     &crate::skulls::SKULLS[0],
     &crate::skulls::SKULLS[1],
     &crate::skulls::SKULLS[2],
@@ -924,7 +924,7 @@ pub static ALL: &[&Def] = &[
     &crate::skulls::SKULLS[19],
     &crate::skulls::SKULLS[20],
     // The Forge monitor's look, kept per profile (forge::look::saved,
-    // docs/game/forge-monitor-appearance.md).
+    // docs/extensions/forge/forge-monitor-appearance.md).
     &forge::look::saved::DEFS[0],
     &forge::look::saved::DEFS[1],
     &forge::look::saved::DEFS[2],
@@ -934,10 +934,10 @@ pub static ALL: &[&Def] = &[
     // docs/game/forge-design-slices.md, "The monitor body").
     &forge::body::DEF,
     // The Forge monitor's block-out grid and dev view (forge::piece,
-    // docs/game/forge-blockout.md).
+    // docs/extensions/forge/forge-blockout.md).
     &forge::piece::GRID,
     &forge::piece::DEV_VIEW,
-    // Skulls in multiplayer games (crate::skulls_mp, docs/game/skulls.md).
+    // Skulls in multiplayer games (crate::skulls_mp, docs/extensions/game/skulls.md).
     &crate::skulls_mp::MP_FAMINE,
     &crate::skulls_mp::MP_BLIND,
     &crate::skulls_mp::MP_LOW_GRAVITY,
@@ -951,7 +951,7 @@ pub static ALL: &[&Def] = &[
     &crate::voice_settings::MIC_MUTED,
     &crate::voice_settings::INCOMING_MUTED,
     // The Clankers page of a custom game's Game Setup (crate::clankers,
-    // docs/game/bots.md section 7).
+    // docs/live/bots/bots.md section 7).
     &crate::clankers::ENABLED,
     &crate::clankers::COUNT,
     &crate::clankers::DIFFICULTY,
@@ -961,7 +961,7 @@ pub static ALL: &[&Def] = &[
     &crate::clankers::TAUNTS,
     &crate::clankers::GLITCHES,
     // The Firefight page of a custom game's Game Setup
-    // (crate::firefight::options, docs/game/firefight.md).
+    // (crate::firefight::options, docs/formats/firefight/firefight.md).
     &crate::firefight::options::ENABLED,
     &crate::firefight::options::WAVE_SET,
     &crate::firefight::options::TEAMS,
@@ -1048,7 +1048,7 @@ mod tests {
 
     /// Every Graphics row starts at Retail (Off for the rows with no
     /// retail look), so a fresh install draws as the game shipped
-    /// (docs/graphics/graphics-options.md, "Decisions" 1); the preset
+    /// (docs/rewrites/native-render/post/graphics-options.md, "Decisions" 1); the preset
     /// reads Retail.
     #[test]
     fn every_graphics_row_defaults_to_retail() {

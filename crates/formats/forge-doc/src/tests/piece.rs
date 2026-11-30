@@ -1,4 +1,4 @@
-//! Block-out pieces in the document (docs/game/forge-blockout.md, "In the
+//! Block-out pieces in the document (docs/extensions/forge/forge-blockout.md, "In the
 //! document"). Every definition here is invented.
 use std::collections::BTreeMap;
 

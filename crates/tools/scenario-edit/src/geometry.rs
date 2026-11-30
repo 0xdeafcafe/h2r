@@ -156,7 +156,7 @@ fn shared_in(place: &Path, dir: bool) -> Vec<(ResourceFile, MapSource)> {
 }
 
 /// The scenario's structure BSP tags (`scnr+0x210`, stride 0x44, tag ID at
-/// `+0x14`; docs/live/live-art.md).
+/// `+0x14`; docs/live/live-server/art/live-art.md).
 pub fn scenario_bsps<R: Read + Seek>(map: &mut Map<R>) -> crate::Result<Vec<TagId>> {
     let scenario = map
         .scenario()
@@ -205,7 +205,7 @@ impl Default for WorldPart {
 }
 
 /// Part kind of transparent geometry. Only "0 and 5 are not drawn" is
-/// engine-backed (docs/formats/structure-bsp.md); 4 is the tool's
+/// engine-backed (docs/formats/tags/structure-bsp.md); 4 is the tool's
 /// "transparent", and on the disc only transparent-template shaders use it.
 pub const PART_TRANSPARENT: u16 = 4;
 
@@ -238,7 +238,7 @@ pub fn scenario_bsp_lightmaps<R: Read + Seek>(
 }
 
 /// A lightmap's pages: its bitmap (one P8 image per page) and the palettes
-/// the pages' indices go through (`ltmp` group, docs/formats/structure-bsp.md).
+/// the pages' indices go through (`ltmp` group, docs/formats/tags/structure-bsp.md).
 #[derive(Clone, Debug)]
 pub struct LightmapPages {
     pub bitmap: TagId,
@@ -278,7 +278,7 @@ pub fn world_parts<R: Read + Seek>(
 }
 
 /// How one of the scenario's BSPs is lit, as the viewport reports it
-/// (`view.stats`, docs/editor/agent-api.md).
+/// (`view.stats`, docs/apps/studio/agent-api/agent-api.md).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BspLighting {
     /// By its lightmap group's pages.
@@ -460,7 +460,7 @@ pub fn opaque_triangles(parts: &[WorldPart]) -> Vec<Tri> {
 }
 
 /// Per BSP material, its shader's tag ID (`sbsp +0xa4`, stride 0x20, shader
-/// ID at `+0xc`; docs/formats/map-format.md).
+/// ID at `+0xc`; docs/formats/map/map-format.md).
 pub fn bsp_shaders<R: Read + Seek>(map: &mut Map<R>, bsp: TagId) -> crate::Result<Vec<TagId>> {
     let tag = map.tag(bsp)?.clone();
     let location = tag
@@ -611,7 +611,7 @@ fn bsp_parts(
 }
 
 /// Rotation from yaw, pitch, roll (radians): `Rz(yaw) · Ry(−pitch) · Rx(roll)`
-/// as docs/live/live-art.md established for placements. Columns are the forward,
+/// as docs/live/live-server/art/live-art.md established for placements. Columns are the forward,
 /// left and up axes.
 pub fn rotation(ypr: Vec3) -> [Vec3; 3] {
     let (sy, cy) = ypr[0].sin_cos();

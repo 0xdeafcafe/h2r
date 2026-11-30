@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1.7
 # Public code only: the Linux h2, its entrypoint and runtime libraries. The
 # game module compiled from the owner's disc comes with the private
-# host-data bundle at start (docs/live/dedicated-host.md#container-image).
+# host-data bundle at start (docs/live/live-server/dedicated-host/dedicated-host.md#container-image).
 FROM --platform=linux/amd64 debian:bookworm-slim AS rootfs
 
 RUN set -eux; \

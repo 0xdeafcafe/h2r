@@ -42,8 +42,8 @@ const STARTS: Block = Block {
     marker: Marker::I16(0x2c),
 };
 
-// Retail strides from docs/formats/objects.md and docs/editor/scenario-editor.md.
-// Device groups: docs/halo1/scripts.md. Squad blocks: docs/halo1/ai.md.
+// Retail strides from docs/formats/tags/objects.md and docs/tools/scenario-edit/scenario-editor.md.
+// Device groups: docs/tools/h1/campaign/scripts.md. Squad blocks: docs/tools/h1/ai/ai.md.
 const BLOCKS: &[Block] = &[
     Block {
         name: "object_names",

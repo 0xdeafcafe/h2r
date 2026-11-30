@@ -1,4 +1,4 @@
-//! The face preview (docs/editor/rich-editors.md, "Sounds and facial
+//! The face preview (docs/apps/studio/rich-editors.md, "Sounds and facial
 //! animation", slice A3): a model posed with its graph's `talk` overlay
 //! at the weight a sound's mouth curve gives at one instant.
 //!

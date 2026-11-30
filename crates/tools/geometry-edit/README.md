@@ -19,5 +19,5 @@ The Modeling tool's targets and save, with no UI: a structure BSP's clusters and
 
 ## Docs
 
-- [editor/modeling.md](../../../docs/editor/modeling.md)
-- [editor/modeling-targets.md](../../../docs/editor/modeling-targets.md)
+- [editor/modeling.md](../../../docs/tools/mesh-edit/modeling.md)
+- [editor/modeling-targets.md](../../../docs/tools/mesh-edit/modeling-targets.md)

@@ -1,4 +1,4 @@
-//! What a scenario's scripts spawn, for `map.glb` (docs/live/live-art.md,
+//! What a scenario's scripts spawn, for `map.glb` (docs/live/live-server/art/live-art.md,
 //! "Scripted spawns"): objects a script creates that the level does not
 //! place at the start, and effects a script plays at a cutscene flag or on
 //! an object, with how often a looping script does it.
@@ -306,7 +306,7 @@ pub fn spawns(source: &str) -> Vec<Spawn> {
     out
 }
 
-/// A scenario object name's entry (`scnr+0x48`, docs/formats/objects.md):
+/// A scenario object name's entry (`scnr+0x48`, docs/formats/tags/objects.md):
 /// the name, the object type (type table index) and placement index.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ObjectName {
@@ -321,7 +321,7 @@ pub struct ObjectName {
 pub const OBJECT_NAMES: usize = 0x48;
 pub const OBJECT_NAME_STRIDE: usize = 0x24;
 /// Cutscene flags: `(count, address)` at `scnr+0x1e0`, stride `0x38`; name
-/// (32 bytes) at `+4`, position at `+0x24` (docs/halo1/scripts.md, "Level
+/// (32 bytes) at `+4`, position at `+0x24` (docs/tools/h1/campaign/scripts.md, "Level
 /// data the scripts name").
 pub const CUTSCENE_FLAGS: usize = 0x1e0;
 pub const CUTSCENE_FLAG_STRIDE: usize = 0x38;

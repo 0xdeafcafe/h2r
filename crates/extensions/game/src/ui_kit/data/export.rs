@@ -2,7 +2,7 @@
 //! `crate::ui_kit::screens::NAMES` in every state, read off the specs its
 //! Rust builds, written as `content/ui/screens/<name>.yaml`, and
 //! `content/ui/design.yaml` grown by what the screens use
-//! (docs/game/ui-builder.md "Screens in YAML").
+//! (docs/extensions/game/ui-builder.md "Screens in YAML").
 //!
 //! - A widget whose style (font, colour, justification) matches a preset of
 //!   the design system names it; one that matches none gets a preset of
@@ -19,7 +19,7 @@
 //!   the specimens and layouts); Rust makes the others'.
 //! - The design system's rules ([`house_rules`]) are applied to the
 //!   screens drawn from their docs (`super::FROM_DOC`), whose Rust holds no
-//!   copy to disagree with (docs/game/ui-builder.md "Consistency").
+//!   copy to disagree with (docs/extensions/game/ui-builder.md "Consistency").
 //! - A settings dialog's doc (one with a `settings:` block) is the source
 //!   its screen is built from (`crate::ui_kit::settings`): it is written
 //!   back as it was loaded, never rebuilt from its specs.

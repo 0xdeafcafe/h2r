@@ -1,5 +1,5 @@
 //! `ui.setting.add`: a setting row on a settings page of the UI package
-//! (docs/game/adding-ui.md, "Add a setting row"), registered in
+//! (docs/extensions/game/adding-ui.md, "Add a setting row"), registered in
 //! [`super::seams`].
 //!
 //! The page is a file of the checkout, `content/ui/settings/<page>.yaml`

@@ -1,5 +1,5 @@
 //! A project is a package and each `map` item a level
-//! (docs/editor/tag-workspace.md, "Projects"): `project.list` names the
+//! (docs/tools/workspace/tag-workspace.md, "Projects"): `project.list` names the
 //! levels, `project.build` of a package builds each and answers per level,
 //! and `doc.open {project, level}` opens one.
 

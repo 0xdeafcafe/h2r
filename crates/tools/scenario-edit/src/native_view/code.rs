@@ -1,5 +1,5 @@
 //! The programs of one pass of a material as text: the Shader tab's Code
-//! section and Studio's `shader.code` (docs/editor/rich-editors.md,
+//! section and Studio's `shader.code` (docs/apps/studio/rich-editors.md,
 //! "Shaders", slice S4). Each program is its disassembly, the WGSL the
 //! translators make of it (`shaders::vsh::translate`,
 //! `shaders::psh::translate`) and the translators' warnings, so what the

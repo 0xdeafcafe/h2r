@@ -1,7 +1,7 @@
 //! Every finding for one screen state in one list: the spec checks against
 //! the disc, the content checks, the layout checks (those on what was
 //! drawn included) and the consistency rules that read one view
-//! (docs/game/ui-builder.md "The checks"). `h2 ui preview` prints it, and
+//! (docs/extensions/game/ui-builder.md "The checks"). `h2 ui preview` prints it, and
 //! the editor's UI Screens counts and lists it.
 
 use std::fmt;

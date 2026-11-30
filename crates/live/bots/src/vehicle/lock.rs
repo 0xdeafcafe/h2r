@@ -1,4 +1,4 @@
-//! The rocket launcher's lock-on (docs/game/bots.md, section 3.9,
+//! The rocket launcher's lock-on (docs/live/bots/bots.md, section 3.9,
 //! "Lock-on"). Halo 2's rocket launcher locks on to a vehicle the
 //! reticle stays on for a moment; a locked rocket follows it. So against
 //! a vehicle the bot aims at the vehicle's middle, keeps it there until

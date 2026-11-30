@@ -22,9 +22,9 @@
 //!   the window redraws.
 //! - [`api`]: the agent API: every edit as a JSON method on a local
 //!   socket, answered by the window or by `h2-editor --serve`
-//!   (docs/editor/agent-api.md).
+//!   (docs/apps/studio/agent-api/agent-api.md).
 //! - [`web`] (feature `web`): Studio in the browser, the shell, tag tree
-//!   and tag fields over a map the page hands in (docs/editor/web-editor.md).
+//!   and tag fields over a map the page hands in (docs/apps/studio-web/web-editor.md).
 //!
 //! The modules above `theme` and `web` are the `native` feature (on by
 //! default): `h2-editor` and everything it reaches. The web build is

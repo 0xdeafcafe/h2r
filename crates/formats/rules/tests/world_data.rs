@@ -1,4 +1,4 @@
-//! Advanced data of the world API (docs/game/rules-world-api.md, "Advanced
+//! Advanced data of the world API (docs/formats/rules/rules-world-api.md, "Advanced
 //! data"): an object's health and shield, `on damage`, squad state and
 //! tag reads, over the fake game and invented tag definitions.
 

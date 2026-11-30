@@ -1,5 +1,5 @@
 //! The weapon's animation state setter `1058b0` as a typed kernel
-//! (docs/engine/lifted-to-rust-map.md, "Weapon fire"), read at its address
+//! (docs/rewrites/sim-bridge/lifted-to-rust-map.md, "Weapon fire"), read at its address
 //! with `h2 disasm`. The callees stay guest calls: the changed mark
 //! `b7360`, the held test `101f20` (typed), `cd660`, the animation
 //! start `1cd070` and the holder's notice `c9d00`.

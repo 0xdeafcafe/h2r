@@ -1,5 +1,5 @@
-//! The `hud` builder: a HUD of the HUD kit as YAML (docs/editor/studio-redesign.md,
-//! "Contents"; docs/game/hud-kit.md, "HUDs as data").
+//! The `hud` builder: a HUD of the HUD kit as YAML (docs/apps/studio/studio-redesign.md,
+//! "Contents"; docs/tools/hud-kit/hud-kit.md, "HUDs as data").
 //!
 //! A `hud` item adds no tag. Its records are compiled by the game against
 //! the map it loads (`hud_kit::install`), so the builder's work is the part

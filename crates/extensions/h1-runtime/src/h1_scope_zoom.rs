@@ -1,5 +1,5 @@
 //! Supply the converted Halo 1 HUD screen effect with inputs from the active
-//! view (docs/halo1/hud.md). The native post draws its copy, blur and pixel
+//! view (docs/extensions/h1-runtime/hud.md). The native post draws its copy, blur and pixel
 //! passes, the blur at the radius these values carry
 //! (`render_bridge::scope_zoom_hud::zoom_blur`).
 
@@ -28,7 +28,7 @@ pub struct ScopeZoom;
 
 impl Feature for ScopeZoom {
     fn manifest(&self) -> Manifest {
-        Manifest::new("h1-scope-zoom", "Halo 1 zoom filters").doc("docs/halo1/hud.md")
+        Manifest::new("h1-scope-zoom", "Halo 1 zoom filters").doc("docs/extensions/h1-runtime/hud.md")
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {

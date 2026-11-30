@@ -1,7 +1,7 @@
 //! A vehicle's flight along a labelled path: where it is at a tick and
 //! which way it faces. Pure integer math in 16.16, so every machine and a
 //! film compute the same pose from the same points, start and length
-//! (docs/game/rules-world-api.md, "Vehicles and drop ships").
+//! (docs/formats/rules/rules-world-api.md, "Vehicles and drop ships").
 //!
 //! The vehicle moves at one speed along the polyline of the path's points
 //! in number order, so it covers the path's length in exactly the stated

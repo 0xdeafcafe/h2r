@@ -38,7 +38,7 @@ const INNER_CHECK_SHARE: i64 = 8;
 const LEAF_CHECK_SHARE: i64 = 32;
 /// Only subtrees of at least this many surfaces rescale. These three knobs
 /// were tuned on the retail BSPs: the output is then about as large as
-/// retail's and slightly tighter (docs/formats/mopp.md).
+/// retail's and slightly tighter (docs/formats/mopp/mopp.md).
 const ZOOM_MIN_SURFACES: usize = 8;
 
 #[derive(Clone, Copy)]

@@ -1,6 +1,6 @@
 //! The vehicle update `efde0`, its gate `f1320` and its contact reset
-//! `f06c0` as typed entries (docs/engine/object-update.md, "Typed guest
-//! callouts"; slice K4 of docs/engine/sim-world-design.md), replacing the
+//! `f06c0` as typed entries (docs/rewrites/sim-objects/object-update.md, "Typed guest
+//! callouts"; slice K4 of docs/rewrites/sim-world/sim-world-design.md), replacing the
 //! register-level bodies of `engine::sim_objects::vehicle`, and the pose
 //! channels `f0760` and `f06e0` ([`pose`]).
 //!

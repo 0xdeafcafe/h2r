@@ -67,7 +67,7 @@ pub fn current_source<M: Gm>(m: &M) -> Option<String> {
 }
 
 /// The mounted object name used by the active scenario or main menu.
-/// Retail opens T: and W: paths verbatim (docs/game/map-pack.md, "What installing does").
+/// Retail opens T: and W: paths verbatim (docs/formats/content/map-pack.md, "What installing does").
 /// Let the VFS follow the guest's drive links, which can point into a subdirectory.
 pub fn active_file<M: Gm>(m: &M) -> Option<String> {
     let slot = m.u32(CURRENT)?;
@@ -175,7 +175,7 @@ pub fn map_name(path: &str) -> Option<String> {
 
 /// The VFS object name of the file a slot path was copied from: a disc
 /// map `d:\\maps\\<name>.map` on the DVD, or a content package's map
-/// `t:\\$c\\<offer>\\<map>.map` (a new map's, docs/game/map-pack.md
+/// `t:\\$c\\<offer>\\<map>.map` (a new map's, docs/formats/content/map-pack.md
 /// "Loading") on the data partition, where T: is `TDATA\\<title>`.
 pub fn slot_file(path: &str) -> Option<String> {
     if let Some(name) = map_name(path) {

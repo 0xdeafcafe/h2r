@@ -4,7 +4,7 @@
 //! bounds reset, and up to eight pending requests are started
 //! (`0x1239d0`); then the global tick `0x55e720` steps.
 //!
-//! The system is `sim_world::cache::Cache` (docs/engine/sim-world.md, "The
+//! The system is `sim_world::cache::Cache` (docs/rewrites/sim-world/sim-world.md, "The
 //! cache store"): the frame, the renormalise, the request passes and the
 //! tick. This module is its import (the guest's three datum arrays as
 //! `Pool`s), its scatter (the frame, the bounds, the ages, the request

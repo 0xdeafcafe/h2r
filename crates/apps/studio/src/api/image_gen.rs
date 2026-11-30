@@ -1,5 +1,5 @@
 //! `image.*`: image generation over the agent API ([`super::Provider`],
-//! registered in [`super::seams`]; docs/editor/agent-api.md, "Generating
+//! registered in [`super::seams`]; docs/apps/studio/agent-api/agent-api.md, "Generating
 //! images").
 //!
 //! `image.generate` checks its params, reads the slot and the references

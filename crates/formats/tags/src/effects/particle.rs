@@ -1,4 +1,4 @@
-//! `prt3` (particle). Layout provenance: `docs/formats/effects.md`.
+//! `prt3` (particle). Layout provenance: `docs/formats/tags/effects.md`.
 //!
 //! Root record (0xbc bytes) with: a shader-template reference, a block of
 //! 0x28-byte shader parameters (each may reference a bitmap), five

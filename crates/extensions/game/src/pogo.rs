@@ -1,4 +1,4 @@
-//! The Pogo Stick's rider (docs/game/pogo-stick.md, "Phases and tricks"):
+//! The Pogo Stick's rider (docs/live/superbounce/pogo-stick.md, "Phases and tricks"):
 //! what a player holding the stick is doing, from one read a tick.
 //!
 //! The stick is carried on the ground and ridden in the air. A [`Rider`]

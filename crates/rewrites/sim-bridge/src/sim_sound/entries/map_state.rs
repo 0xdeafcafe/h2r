@@ -1,4 +1,4 @@
-//! The sound manager's map lifecycle slots (docs/engine/sound-instances.md,
+//! The sound manager's map lifecycle slots (docs/rewrites/sim-sound/sound-instances.md,
 //! "Lifecycle"): `0x1257b0` (dispose from the old map) and `0x125920` (a
 //! new structure BSP), over the table in place of the guest pool.
 

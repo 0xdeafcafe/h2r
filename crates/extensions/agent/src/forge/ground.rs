@@ -1,6 +1,6 @@
 //! `forge.ground`, `forge.ground.build` and the `ground` field of
-//! `forge.status` (docs/runtime/agent-api.md, "Local Forge session"; the
-//! ground itself is docs/game/forge-map-variants.md, "AI ground").
+//! `forge.status` (docs/extensions/agent/agent-api.md, "Local Forge session"; the
+//! ground itself is docs/extensions/forge/forge-map-variants.md, "AI ground").
 //!
 //! The session holds the markers, the recipe and the last build's report;
 //! what only the game knows (a builder is installed, a build is running, the

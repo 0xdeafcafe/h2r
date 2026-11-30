@@ -1,5 +1,5 @@
 //! The HaloScript runtime of the running game: the Rust VM
-//! (`hs::vm`, docs/engine/hs_vm.md) owns the threads, frames, scenario
+//! (`hs::vm`, docs/formats/hs/hs_vm.md) owns the threads, frames, scenario
 //! globals and the scheduler, in place of the guest's `0x002090a0`
 //! (new-map initialisation) and `0x00209310` (the update).
 //!

@@ -24,7 +24,7 @@
 //! writer is `add esp, 100h`, so they depend on ESP, which the key holds).
 //! The original's other writes are to its own stack below the entry ESP,
 //! the dead stack a replacement does not reproduce
-//! (docs/engine/README.md, "How the contracts were checked").
+//! (docs/rewrites/engine/README.md, "How the contracts were checked").
 //!
 //! A path with no NUL in reach, a queued path with no NUL in its block,
 //! or a locale other than C (`tolower` at `0x321846` then reads tables)

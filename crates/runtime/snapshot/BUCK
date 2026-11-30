@@ -32,7 +32,7 @@ workspace_library(
     name = "snapshot",
     crate = "snapshot",
     crate_root = "crates/runtime/snapshot/src/lib.rs",
-    description = "Machine snapshots: the versioned container, compressed guest RAM pages and the snapshot store (docs/runtime/snapshots.md)",
+    description = "Machine snapshots: the versioned container, compressed guest RAM pages and the snapshot store (docs/runtime/snapshot/snapshots.md)",
     features = [
         "default",
         "zstd",
@@ -54,7 +54,7 @@ workspace_test(
     name = "unit-tests",
     crate = "snapshot",
     crate_root = "crates/runtime/snapshot/src/lib.rs",
-    description = "Machine snapshots: the versioned container, compressed guest RAM pages and the snapshot store (docs/runtime/snapshots.md)",
+    description = "Machine snapshots: the versioned container, compressed guest RAM pages and the snapshot store (docs/runtime/snapshot/snapshots.md)",
     features = [
         "default",
         "zstd",
@@ -77,7 +77,7 @@ workspace_test(
     name = "machine",
     crate = "machine",
     crate_root = "crates/runtime/snapshot/tests/machine.rs",
-    description = "Machine snapshots: the versioned container, compressed guest RAM pages and the snapshot store (docs/runtime/snapshots.md)",
+    description = "Machine snapshots: the versioned container, compressed guest RAM pages and the snapshot store (docs/runtime/snapshot/snapshots.md)",
     features = [
         "default",
         "zstd",

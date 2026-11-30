@@ -1,4 +1,4 @@
-//! Squads that arrive by pod (docs/game/firefight.md, "Drop pods"): the
+//! Squads that arrive by pod (docs/formats/firefight/firefight.md, "Drop pods"): the
 //! pool state of the kit's `ff_pod_NN` vehicles.
 //!
 //! A `DropSquad` with the pod arrival takes the first free pod and flies it

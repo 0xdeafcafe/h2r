@@ -1,4 +1,4 @@
-//! `host.screenshot` (docs/runtime/agent-api.md, "Window screenshots"):
+//! `host.screenshot` (docs/extensions/agent/agent-api.md, "Window screenshots"):
 //! the window's newest frame as a PNG, over [`agent_proto::host_shot`]'s
 //! hub.
 //!

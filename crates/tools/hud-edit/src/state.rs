@@ -76,8 +76,8 @@ pub enum Source {
     Unknown,
 }
 
-/// The inputs whose source is known (E `0x13ad48`, docs/halo1/health.md
-/// and docs/halo1/hud.md).
+/// The inputs whose source is known (E `0x13ad48`, docs/extensions/h1-runtime/health.md
+/// and docs/extensions/h1-runtime/hud.md).
 pub fn input_name(n: u8) -> Option<&'static str> {
     Some(match n {
         0 => "zero",

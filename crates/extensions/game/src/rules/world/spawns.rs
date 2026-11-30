@@ -1,6 +1,6 @@
-//! `spawn_areas` and `spawn_near` on the host (docs/game/rules-engine.md,
+//! `spawn_areas` and `spawn_near` on the host (docs/formats/rules/rules-engine.md,
 //! "The engine API"; the evidence is
-//! docs/game/notes/2026-11-24-siege-spawns-and-bodies.md).
+//! docs/formats/rules/notes/2026-11-24-siege-spawns-and-bodies.md).
 //!
 //! The VM keeps each team's spawn rule in its state (`rules::vm::Spawns`).
 //! The engine picks a spawn's starting location in
@@ -39,7 +39,7 @@ use super::super::census::Table;
 use super::zones::Zones;
 
 /// A starting location's position (`+0x00`, three `f32`;
-/// docs/editor/scenario-editor.md, "Player starting locations").
+/// docs/tools/scenario-edit/scenario-editor.md, "Player starting locations").
 pub const START_POSITION: u32 = 0x00;
 
 /// The loaded scenario's starting locations: the block's first entry and

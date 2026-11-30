@@ -1,5 +1,5 @@
 //! The sound manager's lifecycle as Rust bodies: create `0x1253d0` and
-//! drop `0x125600` (docs/engine/sound-instances.md, "Entries",
+//! drop `0x125600` (docs/rewrites/sim-sound/sound-instances.md, "Entries",
 //! "Lifecycle").
 //!
 //! The instance pool (`[0x4e637c]`) and the channel records

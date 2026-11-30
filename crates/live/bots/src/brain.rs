@@ -1,4 +1,4 @@
-//! The brain: what a bot sees in, controller input out (docs/game/bots.md,
+//! The brain: what a bot sees in, controller input out (docs/live/bots/bots.md,
 //! section 3). Pure: no guest memory, no clock but the tick it is handed.
 //!
 //! Stage 1 is the trivial brain. It turns toward the nearest living enemy,
@@ -7,7 +7,7 @@
 //! model yet (stages 2 and 3).
 //!
 //! Coordinates are the game's world units, Z up. A unit's aim is a unit
-//! vector in world space (unit `+0x168`, docs/live/live-gamestate.md).
+//! vector in world space (unit `+0x168`, docs/retail/live-gamestate.md).
 
 use input::host::HostPadState;
 
@@ -41,7 +41,7 @@ pub struct Me {
     /// `0x14cc79`): the variant's shields times its handicap's factor. 0
     /// with no shields; over 1 with overshields.
     pub shield_full: f32,
-    /// What it carries (docs/game/bots.md section 3.6); `None` when not
+    /// What it carries (docs/live/bots/bots.md section 3.6); `None` when not
     /// read, and then the brain never acts on ammunition.
     pub arms: Option<Arms>,
 }
@@ -79,7 +79,7 @@ pub struct Observations {
     /// The player slots (`perceive::player_bit`) moving faster than the
     /// motion tracker's threshold, and those that fired within
     /// `sound::HEARD_TICKS`: what shows through active camouflage
-    /// (docs/game/bots.md section 3.1, "Visual range"). Read for every
+    /// (docs/live/bots/bots.md section 3.1, "Visual range"). Read for every
     /// living player; perception keeps only what it sees.
     pub moving: u16,
     pub firing: u16,
@@ -115,7 +115,7 @@ pub struct Contact {
     pub crouching: bool,
 }
 
-/// An outside order (docs/game/rules-world-api.md, "Bots"): a hint a rules
+/// An outside order (docs/formats/rules/rules-world-api.md, "Bots"): a hint a rules
 /// script gives a phantom's brain on the host. The order is the bot's goal
 /// while it stands, in place of the objective's; the brain fights from it
 /// as it would from any goal. It returns nothing to whoever gave it.
@@ -164,7 +164,7 @@ pub struct Perception {
     pub tick: u32,
     /// The weapons lying in the world.
     pub pickups: Vec<Pickup>,
-    /// The gametype and its objective (docs/game/bots.md section 3.7):
+    /// The gametype and its objective (docs/live/bots/bots.md section 3.7):
     /// flags, balls, bombs and the hill. `None` in Slayer, or when it
     /// could not be read; the bot then plays as in Slayer.
     pub objective: Option<crate::objective::Objective>,

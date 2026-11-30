@@ -1,6 +1,6 @@
 //! The player's pickup scan `1508e0` (`PLAYER_PICKUP_SCAN`, `ret 4`, the
 //! argument a player index), a seat body over the retail frame
-//! (docs/engine/sim-rewrite.md, "Seats and rules (phase 7)").
+//! (docs/rewrites/sim-rewrite.md, "Seats and rules (phase 7)").
 //! `players_after` calls it for each player once the BSP switch volumes
 //! are done.
 //!

@@ -250,7 +250,7 @@ fn without_the_lift_or_the_lines_their_hooks_are_not_built() {
     assert!(!text.contains("host sends the state"), "{text}");
 }
 
-/// docs/runtime/snapshots.md: join in progress blocks a snapshot while a
+/// docs/runtime/snapshot/snapshots.md: join in progress blocks a snapshot while a
 /// co-op session has it armed, whatever stages are built.
 #[test]
 fn join_in_progress_blocks_snapshots_only_while_armed() {

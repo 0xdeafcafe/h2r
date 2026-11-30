@@ -4,8 +4,8 @@
 //! of every element of every list, `fields::colour::row_json`). Colours
 //! are written by `tag.set`, which takes `"#aarrggbb"` or `{rgba,
 //! intensity?}` for a colour field (`app::tag_api::set_field`), the same
-//! write the picker dialog makes. docs/editor/rich-editors.md,
-//! "Colours"; docs/editor/agent-api.md.
+//! write the picker dialog makes. docs/apps/studio/rich-editors.md,
+//! "Colours"; docs/apps/studio/agent-api/agent-api.md.
 
 use serde_json::{Value, json};
 use studio_proto::{code, method as m};

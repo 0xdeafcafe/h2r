@@ -1,6 +1,6 @@
 //! The collision reference lists `0x1ded00`..`0x1defb0`: the list heads'
 //! datum array (`[0x4f55d8]`), the node pool (`[0x4f55d4]`) and the eight
-//! small functions over them (`docs/engine/collision-queries.md`, "Reference
+//! small functions over them (`docs/rewrites/sim-collision/collision-queries.md`, "Reference
 //! lists"). Each body replays retail register, flag and stack effect for
 //! effect; its guest calls (the pool's allocate and free, the array's
 //! iteration, the list manager's vtable call) are call transfers resumed at

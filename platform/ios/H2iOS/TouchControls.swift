@@ -2,7 +2,7 @@ import CoreMotion
 import QuartzCore
 import UIKit
 
-/// The on-screen touch controls (docs/runtime/ios.md, "Touch").
+/// The on-screen touch controls (docs/apps/h2host/ios.md, "Touch").
 ///
 /// This view only tracks fingers and draws plain shapes. Each finger gets a
 /// role when it lands: a button (held until it lifts), the move stick (a

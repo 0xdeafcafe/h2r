@@ -48,7 +48,7 @@ fn the_full_plan_builds_and_reads_as_expected() {
         .unwrap();
     r.add(&hooks::leaves::EngineLeaves).unwrap();
     // The aim assist's map-load hook and its per-player multiplayer hooks
-    // (docs/game/aim-assist.md).
+    // (docs/extensions/game/aim-assist.md).
     let settings = settings::Store::defaults(boot::setting_defs::ALL);
     r.add(&boot::aim_assist::AimAssist::new(&settings)).unwrap();
     let plan = r.build(&hooks::Base).unwrap();
@@ -139,7 +139,7 @@ fn without_the_rust_lookup_one_bridge_hook_serves_our_strings() {
 
 /// The agent API (H2_AGENT) shares the tick with telemetry and lockstep,
 /// after both, so a pause holds the tick only once they've seen it; and
-/// it watches the cutscene start and stop (docs/runtime/agent-api.md).
+/// it watches the cutscene start and stop (docs/extensions/agent/agent-api.md).
 #[test]
 fn the_agent_observes_the_tick_last_and_the_cutscenes() {
     let path = std::env::temp_dir().join(format!("h2-plan-agent-{}.jsonl", std::process::id()));

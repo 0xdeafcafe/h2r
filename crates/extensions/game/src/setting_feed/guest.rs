@@ -1,5 +1,5 @@
 //! The setter and getter hooks: the retail setting editor asks about a
-//! setting number of ours and [`Feed`] answers (docs/game/adding-ui.md,
+//! setting number of ours and [`Feed`] answers (docs/extensions/game/adding-ui.md,
 //! "The setter and getter").
 //!
 //! | | Address | Registers in | Out |
@@ -72,7 +72,7 @@ impl hooks::Feature for SettingHooks {
             FEATURE,
             "The setting setter and getter answer the setting numbers of our pages",
         )
-        .doc("docs/game/adding-ui.md")
+        .doc("docs/extensions/game/adding-ui.md")
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {

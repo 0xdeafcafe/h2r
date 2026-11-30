@@ -6,9 +6,9 @@ the private host-data bundle, which the host downloads and verifies at
 start. With `H2_PACK=1` it runs `h2 host pack`,
 which takes several leases' matches over a private control port; Live on
 Cloudflare starts it that way.
-[Packed hosts](../../docs/live/dedicated-host.md#packed-hosts) Without it,
+[Packed hosts](../../docs/live/live-server/dedicated-host/dedicated-host.md#packed-hosts) Without it,
 it runs a single lease, as below. CI builds and pushes this image on
-every push to master ([Deploy from CI](../../docs/live/live-worker.md#deploy-from-ci)).
+every push to master ([Deploy from CI](../../docs/live/live-worker/live-worker.md#deploy-from-ci)).
 
 ## Build the Linux h2
 
@@ -41,7 +41,7 @@ host-data bundle, never in an image. Install LLVM's `clang`, `ld.lld`,
 bookworm sysroot with glibc development files, Linux headers and GCC
 support files. The script checks these prerequisites and prints
 installation hints.
-[Linux module build](../../docs/runtime/linux.md)
+[Linux module build](../../docs/apps/app/linux.md)
 
 Set `H2_DISC` to the owner's ISO or `default.xbe` and `H2_LINUX_SYSROOT`
 to the absolute sysroot path, check out the revision CI deployed, and
@@ -59,12 +59,12 @@ host runs, when it has a coverage list: `--coverage FILE`,
 `H2_HOST_COVERAGE`, or `deploy/host/host-coverage.txt` when that file
 exists. Git ignores that file; keep it private with the build. With no
 list it stages the full module.
-[Record and check a slim host](../../docs/live/dedicated-host-build.md#slim-host)
+[Record and check a slim host](../../docs/live/live-server/dedicated-host/dedicated-host-build.md#slim-host)
 
 The module's stamp must match the deployed `h2`: same generator revision
 and code-generation settings, such as `H2_OPT` (the container sets none).
 A host refuses a bundle whose module does not match, with a named error.
-[The game module](../../docs/live/dedicated-host-build.md#the-game-module)
+[The game module](../../docs/live/live-server/dedicated-host/dedicated-host-build.md#the-game-module)
 
 With neither `--h2` nor `--module`, the script stages both.
 
@@ -115,4 +115,4 @@ and the host runs the module from the verified bundle there; set
 `H2_IMAGE` and mount a module directory to run another.
 For reuse across runs, mount a volume there writable by UID 1000. The
 image exposes TCP 31100 for the Cloudflare datagram tunnel.
-[Dedicated host design](../../docs/live/dedicated-host.md#container-image)
+[Dedicated host design](../../docs/live/live-server/dedicated-host/dedicated-host.md#container-image)

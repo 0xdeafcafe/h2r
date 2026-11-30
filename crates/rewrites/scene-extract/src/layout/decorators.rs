@@ -1,5 +1,5 @@
 //! Model decorators as the guest builds and draws them
-//! (docs/graphics/native-decorators.md). Research points (Code, `h2
+//! (docs/rewrites/native-render/objects/native-decorators.md). Research points (Code, `h2
 //! disasm`):
 //!
 //! - The list builder `0x00041640` adds, per visible cluster (count

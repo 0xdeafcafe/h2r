@@ -26,5 +26,5 @@ The dedicated host's game data: build the owner's bundle from their disc, and fe
 
 ## Docs
 
-- [dedicated-host.md](../../../docs/live/dedicated-host.md)
-- [dedicated-host-build.md](../../../docs/live/dedicated-host-build.md)
+- [dedicated-host.md](../../../docs/live/live-server/dedicated-host/dedicated-host.md)
+- [dedicated-host-build.md](../../../docs/live/live-server/dedicated-host/dedicated-host-build.md)

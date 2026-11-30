@@ -1,4 +1,4 @@
-//! The render thread (docs/graphics/native-renderer.md, "How a frame
+//! The render thread (docs/rewrites/native-render/native-renderer.md, "How a frame
 //! flows"). [`FrameOwner`] takes each sealed [`Frame`] from the
 //! `frame_scene::mailbox`, draws it through the [`Renderer`] (or the blend
 //! toward it the display-rate loop asks for) and presents it on the
@@ -61,7 +61,7 @@ impl FrameOwner {
     }
 
     /// The options each turn draws with, read at its start: a row change
-    /// lands between frames (docs/graphics/graphics-options.md,
+    /// lands between frames (docs/rewrites/native-render/post/graphics-options.md,
     /// "Interfaces"). Without it the renderer keeps its launch options.
     pub fn with_options(mut self, options: Options) -> Self {
         self.options = Some(options);
@@ -70,7 +70,7 @@ impl FrameOwner {
 
     /// The size each turn draws at, read at its start: a window resize or a
     /// move to another display remakes the targets and the presented
-    /// surface at it (docs/graphics/high-resolution.md). Without it the
+    /// surface at it (docs/rewrites/native-render/post/high-resolution.md). Without it the
     /// renderer keeps its launch size.
     pub fn with_output(mut self, output: Output) -> Self {
         self.output = Some(output);

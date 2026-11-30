@@ -1,4 +1,4 @@
-//! The Cinematics panel's document (docs/editor/cinematics.md, slices 1
+//! The Cinematics panel's document (docs/apps/studio/cinematics.md, slices 1
 //! and 2): the open map's cutscenes, their timelines, and its camera
 //! points as they are edited.
 //!

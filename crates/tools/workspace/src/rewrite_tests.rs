@@ -1,4 +1,4 @@
-//! PK3 (docs/editor/studio-redesign.md): the game's set and
+//! PK3 (docs/apps/studio/studio-redesign.md): the game's set and
 //! [`PackageRewrite`] on an invented map. No disc bytes.
 use std::path::{Path, PathBuf};
 

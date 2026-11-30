@@ -334,7 +334,7 @@ fn image_dir(explicit: Option<&Path>, disc: &Path, data_sha: &str) -> Result<Pat
                     format!(
                         "the host data bundle {data_sha} carries no game module (image/{}); \
                          rebuild it with `h2 host bundle --image DIR` \
-                         (docs/live/dedicated-host-build.md#the-game-module) or set H2_IMAGE",
+                         (docs/live/live-server/dedicated-host/dedicated-host-build.md#the-game-module) or set H2_IMAGE",
                         host_data::IMAGE_FILES[0]
                     )
                 })?;
@@ -361,14 +361,14 @@ fn check_module(xbe: &[u8], image: &Path, source: &str) -> Result<()> {
     ensure!(
         plan.dylib.is_file(),
         "{source} has no game module at {}; build it with deploy/host/build.sh --module \
-         and bundle it (docs/live/dedicated-host-build.md#the-game-module)",
+         and bundle it (docs/live/live-server/dedicated-host/dedicated-host-build.md#the-game-module)",
         plan.dylib.display()
     );
     bail!(
         "the game module from {source} ({}) was not built for this h2 and this disc: \
          its stamp {} is not the one this h2 runs; rebuild the module with this revision \
          (deploy/host/build.sh --module) and bundle it again \
-         (docs/live/dedicated-host-build.md#the-game-module)",
+         (docs/live/live-server/dedicated-host/dedicated-host-build.md#the-game-module)",
         plan.dylib.display(),
         boot::stamp_path(&plan.dylib).display()
     )

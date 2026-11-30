@@ -1,5 +1,5 @@
-//! Tick row 3, `ai_update` `0x001c83c0`, as the driver's `World` row (docs/engine/ai-port-plan.md,
-//! "The store"; docs/engine/sim-rewrite.md, "AI: the port plan"). The body is
+//! Tick row 3, `ai_update` `0x001c83c0`, as the driver's `World` row (docs/rewrites/sim-ai/ai-port-plan.md,
+//! "The store"; docs/rewrites/sim-rewrite.md, "AI: the port plan"). The body is
 //! [`sim_ai::update::ai_update`] over the `Ai` store: the guard on the globals, the teardown, the
 //! first system (`1c81c0`), the countdown, then the squads (`201c80`), the maintenance
 //! (`268510`), the actor update (`1e2f50`), the dialogue queues (`20fb30`) and the slot updates

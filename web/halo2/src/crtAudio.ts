@@ -5,7 +5,7 @@
 // and now and then the disk seeking. The console's own sound is the one
 // exception, as recorded files (SOUND.mix). A browser plays nothing before
 // the visitor's first key or click, so `wake` is called from one. See
-// docs/runtime/web-room.md, "Sound".
+// docs/apps/h2-web/web-room.md, "Sound".
 
 import { siteUrl } from "./siteBlobs";
 

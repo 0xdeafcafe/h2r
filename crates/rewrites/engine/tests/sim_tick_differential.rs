@@ -1,4 +1,4 @@
-//! The tick driver against the lifted `game_tick` (docs/engine/sim-rewrite.md,
+//! The tick driver against the lifted `game_tick` (docs/rewrites/sim-rewrite.md,
 //! "The tick driver"): the lifted body runs on the IR interpreter with every
 //! callee answered by a stub that writes nothing, and the driver's async
 //! body runs on a sparse guest with the same answers. The call transcripts

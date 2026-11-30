@@ -110,19 +110,19 @@ pub struct Game {
     pub teams: Option<Vec<TeamScore>>,
     pub kills: VecDeque<KillRecord>,
     /// The last [`KEPT_BOUNCES`] superbounces, bots' included
-    /// (docs/game/superbounce.md, "Recording").
+    /// (docs/live/superbounce/superbounce.md, "Recording").
     pub bounces: VecDeque<BounceRecord>,
     /// The last [`KEPT_BOUNCES`] deaths trying a bounce.
     pub bounced: VecDeque<BouncedRecord>,
     /// The last [`KEPT_TEABAGS`] teabags, bots' included
-    /// (docs/game/teabag.md, "Recording").
+    /// (docs/extensions/game/teabag.md, "Recording").
     pub teabags: VecDeque<game::TeabagRecord>,
     /// The slots of players who joined after the game's first kill, while
-    /// they are in it: they earn no `incel` (docs/game/teabag.md, "The
+    /// they are in it: they earn no `incel` (docs/extensions/game/teabag.md, "The
     /// medal").
     pub joined_late: std::collections::BTreeSet<u32>,
     /// Works the game's medals out of its events as they are applied
-    /// (docs/live/live-api.md, "Medals").
+    /// (docs/live/live-server/api/live-api.md, "Medals").
     pub(crate) medal_projection: live_proto::film::events::medals::Projection,
     /// Every medal so far, by participant (join order).
     pub medals: BTreeMap<u32, game::PlayerMedals>,
@@ -258,7 +258,7 @@ pub struct State {
     pub files: HashMap<(TitleId, String), File>,
     pub presence: HashMap<Xuid, Presence>,
     pub looks: HashMap<Xuid, live_proto::PlayerLook>,
-    /// Friendship relations per account (docs/live/live-api.md, Friends). Only
+    /// Friendship relations per account (docs/live/live-server/api/live-api.md, Friends). Only
     /// accounts that ever sent or received a request have an entry.
     pub friends: HashMap<Xuid, Relations>,
     pub teams: live_proto::team::Store,

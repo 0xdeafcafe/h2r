@@ -1,4 +1,4 @@
-// The workbench editor's pure half (docs/game/rules-engine.md, "Workbench"):
+// The workbench editor's pure half (docs/formats/rules/rules-engine.md, "Workbench"):
 // the `h2rules` language's word lists and Monarch grammar, the IDE route's
 // answers (`POST /v1/rules/ide`, LSP field names) read defensively, the
 // position and range conversions between LSP (0-based, UTF-16) and Monaco
@@ -7,7 +7,7 @@
 // (the `rename` op) with their edits applied to a text, the request client
 // with its debounce, cancellation and per-version cache, and the Insert
 // menus with their Labels and "In the test map" groups
-// (docs/game/rules-language-types.md, "Diagnostics and the editor" and
+// (docs/formats/rules/rules-language-types.md, "Diagnostics and the editor" and
 // "The workbench"). Nothing here imports Monaco: stats/rulesMonaco.ts is
 // the thin half that does.
 

@@ -1,4 +1,4 @@
-//! A V's three targets (docs/game/superbounce.md, "Vs"): each arm's edge,
+//! A V's three targets (docs/live/superbounce/superbounce.md, "Vs"): each arm's edge,
 //! and the tip or the bottom line.
 //!
 //! Played at Zanzibar, the V's two converging edges met at the tip, and
@@ -191,7 +191,7 @@ pub(crate) fn parts(spots: Vec<Spot>) -> Vec<Spot> {
 /// approached from the other side. The landing arm mirrors the approach,
 /// so of a V's two arms the player is shown the one across the bisector
 /// from them. With no position, every spot (`superbounce_mode`'s marks
-/// and the assist go through it; docs/game/superbounce.md, "Vs").
+/// and the assist go through it; docs/live/superbounce/superbounce.md, "Vs").
 pub fn facing(spots: &[Spot], at: Option<Vec3>) -> Vec<Spot> {
     spots
         .iter()

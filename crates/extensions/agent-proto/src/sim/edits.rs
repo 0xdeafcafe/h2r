@@ -102,7 +102,7 @@ pub struct PlacementRelink {
     pub to: u16,
 }
 
-/// One transaction on one scenario placement block (docs/editor/realtime-edits.md,
+/// One transaction on one scenario placement block (docs/apps/studio/realtime-edits.md,
 /// "Placements"). Indices in `delete` and `relink.from` are the old numbering;
 /// `records`, `names`, `relink.to` and `create` are the new.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

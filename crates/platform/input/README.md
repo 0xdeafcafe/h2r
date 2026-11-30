@@ -36,5 +36,5 @@ guest, and `boot`, `game`, `app`, `h2host`, `agent`, `lockstep`,
 
 ## Docs
 
-- [docs/input/steam-controller.md](../../../docs/input/steam-controller.md)
-- [docs/runtime/debug-menu.md](../../../docs/runtime/debug-menu.md)
+- [docs/platform/input/steam-controller.md](../../../docs/platform/input/steam-controller.md)
+- [docs/extensions/debug-menu/debug-menu.md](../../../docs/extensions/debug-menu/debug-menu.md)

@@ -28,7 +28,7 @@ const USAGE: &str = "usage: h2-editor call <call> [args] | h2-editor --serve [--
 [--focus] [--camera <yaw>,<pitch>,<distance>] [--dialog unsaved|edit-target] \
 [--no-disc] [--nudge <x>,<y>,<z>] [--page <variant settings page>] [--screenshot <out.png> [--size <w>x<h>] [--scale <s>] [--do <steps>] \
 [--crop <target>]... [--pad <points>] [--crop-height <points>] [--callout <target>=<badge>]...]
---serve: the agent API with no window (docs/editor/agent-api.md); the window listens too, \
+--serve: the agent API with no window (docs/apps/studio/agent-api/agent-api.md); the window listens too, \
 on --socket, else $H2_STUDIO, else the cache directory's studio.sock (--no-listen: not at all). \
 `h2-editor call` (or `h2 studio`) is the client.
 --do steps (separated by ;): hover|click|rclick|dclick|move <target>, down, up, \
@@ -311,7 +311,7 @@ fn main() -> Result<()> {
         .unwrap_or_else(content::store::default_data_root);
     mem_watch::start(&data, option_env!("H2_BUILD_SHA"));
     let mut app = App::new();
-    // Edits are lines in the edit target (docs/editor/studio-redesign.md).
+    // Edits are lines in the edit target (docs/apps/studio/studio-redesign.md).
     app.edits_to_target();
     if let Some(d) = &args.data {
         app.set_data_root(d.clone());
@@ -499,7 +499,7 @@ fn main() -> Result<()> {
         .unwrap_or_else(studio_proto::default_socket);
     // A later start's plan: with a tree and a disc, what is stale
     // re-extracts in the background while the editor answers
-    // (docs/editor/tag-workspace.md, "First start"). With no tree the
+    // (docs/tools/workspace/tag-workspace.md, "First start"). With no tree the
     // start page shows instead.
     app.start_workspace();
     if args.serve {
@@ -885,7 +885,7 @@ impl ApplicationHandler for Runner {
             return;
         };
         // Frames at full rate while anything moves or is held; else one
-        // every tick (studio::perf::Redraw, docs/editor/agent-api.md,
+        // every tick (studio::perf::Redraw, docs/apps/studio/agent-api/agent-api.md,
         // "studio.perf").
         let held = (!self.keys.is_empty() || !self.buttons.is_empty()).then_some("held");
         let busy = held

@@ -1,6 +1,6 @@
 //! `forge.waves` and the `waves` of `forge.status`' `variant`
-//! (docs/runtime/agent-api.md, "Local Forge session"; the set itself is
-//! docs/game/forge-firefight.md, "The wave set").
+//! (docs/extensions/agent/agent-api.md, "Local Forge session"; the set itself is
+//! docs/extensions/forge/forge-firefight.md, "The wave set").
 //!
 //! The session keeps the set beside its document; the reply reads it from
 //! the session. Replacing it is the game's ([`super::local::LocalApi::set_waves`]),

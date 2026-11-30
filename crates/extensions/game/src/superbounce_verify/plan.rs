@@ -1,5 +1,5 @@
 //! A batch's plan: which spots, and each trial's start, from
-//! `superbounce.verify`'s params and the scan (docs/game/superbounce.md,
+//! `superbounce.verify`'s params and the scan (docs/live/superbounce/superbounce.md,
 //! "Verifying spots"). Pure: the tests drive it with made-up spots.
 
 use agent_proto::superbounce::{VerifyParams, VerifyPlanned, VerifyPoint, VerifySpot};

@@ -1,5 +1,5 @@
-//! `forge.pieces` (docs/runtime/agent-api.md, "Local Forge session"; the
-//! pieces themselves are docs/game/forge-blockout.md).
+//! `forge.pieces` (docs/extensions/agent/agent-api.md, "Local Forge session"; the
+//! pieces themselves are docs/extensions/forge/forge-blockout.md).
 //!
 //! The session knows each piece and its state, so the reply is read from
 //! it: a piece is `live` (an object of its definition's `bloc` stands),

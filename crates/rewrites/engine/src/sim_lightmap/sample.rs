@@ -1,6 +1,6 @@
 //! The lightmap sample `0x000d1e10` (stdcall, `ret 0x10`) and every
 //! function under it, as plain Rust over a [`View`]
-//! (docs/engine/sim-render-split.md, "6. Render scratch and stamps", the
+//! (docs/rewrites/sim-bridge/sim-render-split.md, "6. Render scratch and stamps", the
 //! effect tint). Its one caller here is `0x000d2a50` (`0x000d2b6d`), which
 //! passes the collision result of the ray `0x0014af40`.
 //!

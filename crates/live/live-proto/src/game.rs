@@ -1,5 +1,5 @@
 //! Game streams (`game-<id>`): event data, frames and the read shapes of
-//! `/v1/games` (docs/live/live-api.md, Events and Clarifications 6-10). The
+//! `/v1/games` (docs/live/live-server/api/live-api.md, Events and Clarifications 6-10). The
 //! server validates every game event against these types; clients build
 //! them.
 
@@ -17,15 +17,15 @@ pub const ACTOR_KILLED: &str = "ActorKilled";
 pub const FIREFIGHT_SCORE: &str = "FirefightScore";
 /// A Firefight match's end ([`crate::firefight`]).
 pub const FIREFIGHT_ENDED: &str = "FirefightEnded";
-/// A player bounced off a superbounce crease (docs/game/superbounce.md, "Medals").
+/// A player bounced off a superbounce crease (docs/live/superbounce/superbounce.md, "Medals").
 pub const SUPERBOUNCE: &str = "Superbounce";
 /// A player died falling out of or through the map while trying a bounce.
 pub const BOUNCED: &str = "Bounced";
-/// A player teabagged another's body (docs/game/teabag.md): the event the
+/// A player teabagged another's body (docs/extensions/game/teabag.md): the event the
 /// `incel` medal is worked out from.
 pub const TEABAG: &str = "Teabag";
 /// A medal Halo 2 itself awarded, as the game counts it
-/// (`film::events::medals::OFFICIAL`, docs/live/live-telemetry.md).
+/// (`film::events::medals::OFFICIAL`, docs/live/live-telemetry/live-telemetry.md).
 pub const GAME_MEDAL: &str = "GameMedal";
 pub const SCORE_CHANGED: &str = "ScoreChanged";
 pub const GAME_FRAME: &str = "GameFrame";
@@ -151,10 +151,10 @@ pub struct Player {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub local: Option<bool>,
     /// What the player looks like, as far as the game's memory says
-    /// (docs/live/live-telemetry.md, Player appearance).
+    /// (docs/live/live-telemetry/live-telemetry.md, Player appearance).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub appearance: Option<Appearance>,
-    /// A bot (docs/game/bots.md §6, §9.2). With an `xuid`, the server
+    /// A bot (docs/live/bots/bots.md §6, §9.2). With an `xuid`, the server
     /// accepts it only for an xuid in the session's roster. Without one it
     /// is a host's own phantom Clanker: no
     /// account, so no stats page, career stats or rank.
@@ -245,7 +245,7 @@ pub struct NewGame {
     /// `custom`, `matchmaking`, `clankermatch` or `campaign`; old senders
     /// leave it out and [`NewGame::kind`] infers it from `mode`. A
     /// `clankermatch` game is a matchmade game against bots the host runs
-    /// (docs/game/bots.md §8.2 item 1): its own kind, played in a clanker
+    /// (docs/live/bots/bots.md §8.2 item 1): its own kind, played in a clanker
     /// hopper, with a playlist like `matchmaking`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kind: Option<String>,
@@ -258,8 +258,8 @@ pub struct NewGame {
     /// Multiplayer only: the Live session the game was played in (16
     /// lowercase hex digits, `arbitration::valid_id`). A ranked game ranks
     /// the humans who registered an arbitration round under it
-    /// (docs/live/live-matchmaking.md §8.4); a game with bots names the
-    /// session whose roster they came from (docs/game/bots.md §9.4), custom
+    /// (docs/live/live-hle/live-matchmaking.md §8.4); a game with bots names the
+    /// session whose roster they came from (docs/live/bots/bots.md §9.4), custom
     /// games too.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session_id: Option<String>,
@@ -270,7 +270,7 @@ pub struct NewGame {
     /// Local split-screen co-op is more than one player without it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub online: Option<bool>,
-    /// Exactly which map (docs/game/maps.md §5): `map` stays the base map's name
+    /// Exactly which map (docs/formats/content/maps.md §5): `map` stays the base map's name
     /// (what the game loads as `maps\<map>.map`), so a modded Lockout is
     /// `map: "lockout"` with this set, and stats keep the two apart by it.
     /// None for retail maps from senders that do not know it, and for every
@@ -375,7 +375,7 @@ pub struct ActorKilled {
 }
 
 /// A bounce off a superbounce crease, with the count of the chain it is in
-/// (docs/game/superbounce.md, "The rule"). The medals are worked out from
+/// (docs/live/superbounce/superbounce.md, "The rule"). The medals are worked out from
 /// `chain` and `monster` wherever they are shown
 /// (`film::events::medals::bounce_medals_with`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -394,7 +394,7 @@ pub struct Superbounce {
 
 /// A death falling out of or through the map while trying a bounce: the
 /// `bounced` medal. The superbounce mode decides what an attempt is
-/// (docs/game/superbounce.md, "Medals"); the death itself is the
+/// (docs/live/superbounce/superbounce.md, "Medals"); the death itself is the
 /// `PlayerKilled` beside it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Bounced {
@@ -409,7 +409,7 @@ pub struct Bounced {
 
 /// A teabag: the player in slot `player` crouched over the body of the
 /// player in slot `victim`, as the game's teabag rule has it
-/// (docs/game/teabag.md, "The rule"). A player in a game with none, giving
+/// (docs/extensions/game/teabag.md, "The rule"). A player in a game with none, giving
 /// or getting one, who completed the game earns `incel`
 /// (`film::events::medals`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -456,7 +456,7 @@ pub const KILL_KINDS: [&str; 4] = ["kill", "suicide", "betrayal", "world"];
 ///
 /// This is the only rule. The kill function's third argument is not a
 /// betrayal flag: it is set for free-for-all kills too
-/// (docs/live/live-gamestate.md §7).
+/// (docs/retail/live-gamestate.md §7).
 pub fn is_betrayal(
     has_teammates: bool,
     killer: Option<u32>,
@@ -725,7 +725,7 @@ pub struct Frame {
     pub objects: Vec<FrameObject>,
     /// Set on the first frame after a campaign checkpoint revert or mission
     /// restart: the engine tick the game resumed at. The game's `tick`
-    /// keeps counting (docs/live/replay-fidelity.md, "The game clock"), so
+    /// keeps counting (docs/live/web/replay-fidelity.md, "The game clock"), so
     /// this is the one place the two meet (version 3).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cut: Option<u64>,
@@ -733,7 +733,7 @@ pub struct Frame {
     /// `cinematic_start` and `cinematic_stop`): the game sends no players,
     /// actors, vehicles, hits, machines or objects, only the tick and the
     /// BSP, so a viewer shows a cutscene rather than the puppets the
-    /// scripts move about (docs/live/live-telemetry.md, "Cinematics";
+    /// scripts move about (docs/live/live-telemetry/live-telemetry.md, "Cinematics";
     /// packed version 5; every version 6 frame carries the bit).
     #[serde(default, skip_serializing_if = "is_false")]
     pub cinematic: bool,
@@ -798,9 +798,9 @@ pub const MAX_FRAME_ITEMS: usize = 128;
 pub const MAX_PROJECTILE_SPEED: f64 = 100.0;
 
 /// Which scenario block a [`FrameObject`] is placed by. The order is the
-/// packed format's kind code (docs/live/live-telemetry.md, Packed frames). Its
+/// packed format's kind code (docs/live/live-telemetry/live-telemetry.md, Packed frames). Its
 /// JSON name is the placement's `kind` in map.glb's `scenario` node
-/// (docs/live/live-art.md): the tag group, and `netgame` for multiplayer spawns.
+/// (docs/live/live-server/art/live-art.md): the tag group, and `netgame` for multiplayer spawns.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum ObjectKind {
     /// `scnr+0x60`.
@@ -1195,7 +1195,7 @@ pub struct GameDetail {
     pub teabags: Vec<TeabagRecord>,
     /// The slots of the players in the game who joined it after its first
     /// `PlayerKilled`: they did not play all of it, so earn no `incel`
-    /// (docs/game/teabag.md, "The medal"). Left out when none.
+    /// (docs/extensions/game/teabag.md, "The medal"). Left out when none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub joined_late: Vec<u32>,
     pub winner: Option<Winner>,

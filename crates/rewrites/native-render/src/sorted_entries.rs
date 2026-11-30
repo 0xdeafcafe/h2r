@@ -1,5 +1,5 @@
 //! A layer's sorted entries, from the dispatch boundary `0x0003bc51`
-//! (`points::scene_effects::LAYER_BUILT`, docs/graphics/layer-draw.md)
+//! (`points::scene_effects::LAYER_BUILT`, docs/rewrites/engine/layer-draw.md)
 //! to the loop's end: the build `0x0003bab0` has written them, `0x0013da70`
 //! has sorted them, and the entry loop `0x0003bc30` dispatches them in
 //! order. At the boundary EAX holds the count and the sort buffer is at

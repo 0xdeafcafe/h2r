@@ -1,7 +1,7 @@
 //! The unit mouth (`0x18c6a0`) as the sound owners call it: the
 //! port over guest memory ([`crate::sim_sound::mouth`]), with the
 //! resource cache's touch (`0x12de70`) made by the guest when its answer
-//! needs I/O (docs/engine/sound-instances.md, "Owners").
+//! needs I/O (docs/rewrites/sim-sound/sound-instances.md, "Owners").
 
 use guest_layout::entry::{Cx, EntryError, GuestCall};
 use crate::sim_sound::mouth::{self, CACHE_TOUCH, Call, TOUCH_FLAGS};

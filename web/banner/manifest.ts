@@ -39,7 +39,7 @@ export function compressedCopies(bytes: Uint8Array): { br: Buffer; gz: Buffer } 
  *  `.gz` copies from the same bytes, each through a temporary file and a
  *  rename. The copies must be rewritten: the server and `h2 live assets
  *  publish` send the Brotli copy in place of the file, so a copy left from
- *  the extraction would hide the banners (docs/live/live-art.md, "Packing").
+ *  the extraction would hide the banners (docs/live/live-server/art/live-art.md, "Packing").
  *  Written after the file, the copies are never older than it. */
 export function writeManifest(path: string, m: Manifest): void {
   const bytes = Buffer.from(JSON.stringify(m, null, 2) + "\n");

@@ -1,6 +1,6 @@
 //! Effects, particles, contrails and decals: phase 6 of the simulation
-//! rewrite (docs/engine/sim-rewrite.md, "Effects (phase 6)"; contracts in
-//! docs/engine/sim-effects.md). Every port is installed, always, by
+//! rewrite (docs/rewrites/sim-rewrite.md, "Effects (phase 6)"; contracts in
+//! docs/rewrites/sim-effects/sim-effects.md). Every port is installed, always, by
 //! `sim_bridge::sim_effects`.
 //!
 //! A [`Port`] is a retail function or a stretch of one: an entry and the

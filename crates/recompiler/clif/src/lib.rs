@@ -1,6 +1,6 @@
 //! The Cranelift fast tier: planned IR (`emit::Owner`) straight to host
 //! objects, linked into the same kind of module clang's build makes
-//! (docs/lifter/cranelift-tier.md).
+//! (docs/recompiler/clif/cranelift-tier.md).
 //!
 //! A module is the shard objects from [`compile_shard`] (one handler
 //! `h2fn_<entry>` per owner, the C signature, and each shard's ABI probe),
@@ -213,7 +213,7 @@ pub fn build_dylib(owners: &[Owner], dir: &std::path::Path, out: &std::path::Pat
 }
 
 /// [`build_dylib`] for a pruned lift: the module carries `pruned`'s table
-/// (docs/lifter/lift-pruning.md, "Boot safety").
+/// (docs/recompiler/emit/lift-pruning.md, "Boot safety").
 pub fn build_dylib_pruned(
     owners: &[Owner],
     dir: &std::path::Path,

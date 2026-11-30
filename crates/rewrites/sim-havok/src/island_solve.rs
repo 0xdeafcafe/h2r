@@ -1,4 +1,4 @@
-//! The island solve `0x0031c100` (docs/engine/havok-step.md, "The island
+//! The island solve `0x0031c100` (docs/rewrites/sim-havok/havok-step.md, "The island
 //! solve"): cdecl, nine stack arguments, the caller pops `0x24`.
 //!
 //! [`solve`] runs the entry on a [`Journal`]. It returns the guest's `eax`,

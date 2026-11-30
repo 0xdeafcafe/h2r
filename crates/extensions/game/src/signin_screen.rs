@@ -513,7 +513,7 @@ impl Rows for SigninRows {
 }
 
 /// The prompt as a modal over `opener`, the screen the sign-in started
-/// from (docs/game/ui-builder.md "Screen kinds"): its title, body, code
+/// from (docs/extensions/game/ui-builder.md "Screen kinds"): its title, body, code
 /// cells, status line and legend. `call` is the server call a
 /// [`Phase::Working`] page waits on: the code stays in its cells while it
 /// is checked.
@@ -660,7 +660,7 @@ pub fn dialog_for(
     }
 }
 
-/// The prompt as the kit describes it (docs/game/ui-screens.md): one row,
+/// The prompt as the kit describes it (docs/extensions/game/ui-screens.md): one row,
 /// the description, the d-pad as digits and cursor (the list the game
 /// shows today), and the modal it becomes ([`dialog_for`]), which the
 /// preview draws.
@@ -723,7 +723,7 @@ pub struct SigninState {
     pub opener: Opener,
 }
 
-/// The sign-in prompt as a pure page (docs/game/ui-builder.md
+/// The sign-in prompt as a pure page (docs/extensions/game/ui-builder.md
 /// "Behaviour"): a press goes through [`CodeEntry::press`] as on the
 /// screen, and what the HLE does with the effect, typed text and the
 /// server's answers follow [`live_hle::signin`]'s own transitions
@@ -1058,7 +1058,7 @@ impl hooks::Feature for Strings {
 /// The window the prompt opens in: the dialogs' (window kind 1, as the
 /// game's own dialogs open) with `H2_SIGNIN_DIALOG=1`, else the main
 /// menu's, as `0x149f1e` opens a screen. Off until a game run settles it
-/// (docs/game/ui-builder.md "The game run").
+/// (docs/extensions/game/ui-builder.md "The game run").
 pub fn window(env: Option<&str>) -> u32 {
     use crate::ui_kit::dialog_tag::{DIALOG_WINDOW, MAIN_WINDOW};
     match env.map(str::trim) {

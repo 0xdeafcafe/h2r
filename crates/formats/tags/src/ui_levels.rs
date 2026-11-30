@@ -5,12 +5,12 @@
 //! shows them: the boot's map select (`boot::map_select`), the Live catalog
 //! (`cli::live_catalog`) and the editor's Maps list.
 //!
-//! Layout (docs/game/map-pack.md 8.1, docs/live/live-admin.md "The
+//! Layout (docs/formats/content/map-pack.md 8.1, docs/live/live-server/admin/live-admin.md "The
 //! catalog"):
 //!
 //! - `matg +0x170`: the levels the game starts, one element of 8 bytes
 //!   whose block at `+0` holds `0x108`-byte entries: `+0` campaign id, `+4`
-//!   map id, `+8` the scenario path (docs/runtime/level-boot.md).
+//!   map id, `+8` the scenario path (docs/apps/app/level-boot.md).
 //! - `matg +0x178`: the UI level data, one element of `0x18` bytes:
 //!   - its block at `+0x8`: the level select's campaign levels,
 //!     `0xb50`-byte entries: `+0` campaign id, `+4` map id, `+8` the

@@ -1,5 +1,5 @@
 //! Physics' deactivate slot `0x001c27a0`, the world's teardown, in Rust
-//! (docs/engine/world-teardown.md, "Physics teardown `0x1c27a0`"). Halo's
+//! (docs/rewrites/engine/world-teardown.md, "Physics teardown `0x1c27a0`"). Halo's
 //! pressure loop (`engine::havok_pressure::Check`) and the BSP switch's
 //! column 5 call it to leave Havok with no world, no listener, no component
 //! and no allocator.
@@ -44,7 +44,7 @@
 //! lifted `0x1c27a0` runs beside the model with every callee below the
 //! bracket's step stubbed and logged.
 //!
-//! [`Rebuild`] is physics' column 4, `0x1c2690` (docs/engine/world-teardown.md,
+//! [`Rebuild`] is physics' column 4, `0x1c2690` (docs/rewrites/engine/world-teardown.md,
 //! "Physics rebuild `0x1c2690`"), a stage machine of the same shape over
 //! [`RebuildStep`]. The memory system's init `0x146a20`
 //! ([`sim_havok::mem::init`]), the pools' clears `0x16b7a0`

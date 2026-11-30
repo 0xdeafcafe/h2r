@@ -1,4 +1,4 @@
-//! The live sun on the world (docs/graphics/dynamic-lighting.md, "The
+//! The live sun on the world (docs/rewrites/native-render/lighting/dynamic-lighting.md, "The
 //! frame"): the cascades the layer-3 passes read, and the block that tells
 //! a pass where a fragment is.
 //!
@@ -568,7 +568,7 @@ impl SunDepth {
     /// of its clip x, y, depth and w) with the world and `casters`, the
     /// pass the cascades use with a perspective's fourth row. Each face
     /// gets a uniform of its own, made here, so any number of faces may be
-    /// recorded in one submission (docs/graphics/dynamic-lighting.md,
+    /// recorded in one submission (docs/rewrites/native-render/lighting/dynamic-lighting.md,
     /// slice 6).
     pub fn record_faces(
         &self,

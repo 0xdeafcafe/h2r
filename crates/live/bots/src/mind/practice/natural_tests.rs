@@ -1,4 +1,4 @@
-//! The practice played like a person (docs/game/bots.md, "How each bot
+//! The practice played like a person (docs/live/bots/bots.md, "How each bot
 //! practises"): each name's own style, variety over the sites, fumbles,
 //! letting players go first, chains and Monsters.
 

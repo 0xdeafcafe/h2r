@@ -13,7 +13,7 @@
 //! ```
 //!
 //! Holding the guest is free: wall time is outside it
-//! (docs/game/high-framerate.md, "In our runtime").
+//! (docs/extensions/game/high-framerate.md, "In our runtime").
 
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
@@ -89,7 +89,7 @@ pub const FORGE_OUT_MAX: usize = 24 << 20;
 /// datagrams a second, which is what the relay allows.
 pub const FORGE_WINDOW: usize = 4;
 
-/// The Forge lane (docs/game/forge-design.md, F5): a reliable ordered byte
+/// The Forge lane (docs/extensions/forge/forge-design.md, F5): a reliable ordered byte
 /// stream each way, in the datagram's Forge section, and the machine's
 /// position in the keep-alive. Like the frames, the stream repeats from the
 /// other side's acknowledgement on, so a lost datagram costs nothing.

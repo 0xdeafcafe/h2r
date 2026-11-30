@@ -1,4 +1,4 @@
-//! `Session::budget_for` (docs/game/forge-map-variants-ui.md, "The budget").
+//! `Session::budget_for` (docs/extensions/forge/forge-map-variants-ui.md, "The budget").
 
 use forge_doc::{BlockKind, Edit, Placement};
 use map::scenario_layout as layout;

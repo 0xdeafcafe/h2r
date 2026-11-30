@@ -1,4 +1,4 @@
-//! The decals a view draws, typed (docs/graphics/native-decals-research.md):
+//! The decals a view draws, typed (docs/rewrites/native-render/objects/native-decals.md):
 //! one item per decal record the guest's decal callback `0x00044040` would
 //! draw, in its order, with the record's bitmap, tint and quad-list
 //! vertices. `scene_extract::decals` reads them from the decal datums;

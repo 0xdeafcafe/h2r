@@ -1,4 +1,4 @@
-//! Guest memory to `FrameScene` (docs/graphics/framescene.md, section
+//! Guest memory to `FrameScene` (docs/rewrites/frame-scene/frame-scene.md, section
 //! 4.1): the only render code with guest offsets.
 //!
 //! [`layout`] holds the offsets, one file per guest record, moved

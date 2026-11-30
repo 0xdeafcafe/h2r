@@ -1,7 +1,7 @@
 //! A file's bytes read through a shared reader rather than opened by a
 //! host path: the browser's disc, which the page holds as a `File` and
-//! reads on demand (docs/runtime/storage.md, "Filesystem implementations";
-//! docs/runtime/web-runtime.md, "Host services").
+//! reads on demand (docs/runtime/vfs/storage.md, "Filesystem implementations";
+//! docs/runtime/web-runtime/web-runtime.md, "Host services").
 
 use std::io::{self, Read, Seek, SeekFrom};
 use std::sync::Arc;

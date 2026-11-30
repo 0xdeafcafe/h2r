@@ -1,7 +1,7 @@
 //! Tick phase 4, `0x1fb510` (`pool_walk_4f5724` in the driver's table): the
 //! glue between retail's layout and the playbacks store. The system is
 //! [`sim_players::screen::Playbacks`] over the typed pool
-//! (docs/engine/sim-world.md, "The phase stores"); this module is the
+//! (docs/rewrites/sim-world/sim-world.md, "The phase stores"); this module is the
 //! import (the datum array `[0x4f5724]` to the typed pool, allocation
 //! state kept), the scatter (typed pool to the array) and the named
 //! seams: the recording readers, the unit's control and end steps and

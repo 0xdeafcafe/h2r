@@ -1,6 +1,6 @@
 [package]
 name = "studio-web"
-description = "Studio in the browser: the wasm32-unknown-unknown module of the editor at /editor/ (docs/editor/web-editor.md)"
+description = "Studio in the browser: the wasm32-unknown-unknown module of the editor at /editor/ (docs/apps/studio-web/web-editor.md)"
 edition.workspace = true
 version.workspace = true
 license.workspace = true

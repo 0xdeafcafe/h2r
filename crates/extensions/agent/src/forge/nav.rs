@@ -1,6 +1,6 @@
 //! `forge.nav` and the `nav` field of `forge.status`
-//! (docs/runtime/agent-api.md, "Local Forge session"; the nav itself is
-//! docs/game/forge-nav.md).
+//! (docs/extensions/agent/agent-api.md, "Local Forge session"; the nav itself is
+//! docs/tools/forge-nav/forge-nav.md).
 //!
 //! The session holds the last generation's report; what only the game
 //! knows (a generator is installed, a generation is running) comes in as

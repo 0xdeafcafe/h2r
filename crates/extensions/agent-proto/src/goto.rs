@@ -1,5 +1,5 @@
 //! `player.goto`, `player.goto_status`, `player.goto_cancel`: drive the
-//! local player somewhere with the bots' route brain (docs/runtime/agent-api.md,
+//! local player somewhere with the bots' route brain (docs/extensions/agent/agent-api.md,
 //! "`player.goto`: drive the player somewhere"; the autopilot is
 //! `bots::goto`, the glue `game::player_goto`). Wire types only.
 

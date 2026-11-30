@@ -1,4 +1,4 @@
-//! The lobby's mode (docs/game/forge-firefight-ui.md, "The lobbies"):
+//! The lobby's mode (docs/extensions/forge/forge-firefight-ui.md, "The lobbies"):
 //! Multiplayer, Forge or Firefight, chosen on Game Setup's Mode row
 //! ([`crate::lobby_mode`]), and the maps each mode plays.
 //!
@@ -177,9 +177,9 @@ pub enum Mode {
     #[default]
     Multiplayer,
     /// A Forge session: D-pad Up enters the monitor
-    /// (docs/game/forge-editing.md, "Controls").
+    /// (docs/extensions/forge/forge-editing.md, "Controls").
     Forge,
-    /// Firefight on a kit map (docs/game/firefight.md).
+    /// Firefight on a kit map (docs/formats/firefight/firefight.md).
     Firefight,
 }
 

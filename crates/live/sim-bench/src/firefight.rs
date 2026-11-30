@@ -1,9 +1,9 @@
-//! A Firefight match file (docs/runtime/sim.md, "Firefight"):
+//! A Firefight match file (docs/live/sim-bench/sim.md, "Firefight"):
 //! `game_type = "firefight"` and its `[firefight]` table, the seat rule
 //! for the bots, the choices the game reads, and the report's section.
 //!
 //! A Firefight match is a Slayer game with team play on, on a map that
-//! carries the Firefight kit (docs/game/firefight.md). The bots are the
+//! carries the Firefight kit (docs/formats/firefight/firefight.md). The bots are the
 //! players: they sit on the player teams `0..teams` only, never on the
 //! AI's team, which is not a seat.
 
@@ -268,7 +268,7 @@ impl Firefight {
 }
 
 /// The report's `firefight` section: how far the match got and the score
-/// (docs/runtime/sim.md, "Firefight").
+/// (docs/live/sim-bench/sim.md, "Firefight").
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FirefightReport {
     /// The wave set's name.

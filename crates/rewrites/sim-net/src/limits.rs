@@ -1,6 +1,6 @@
 //! The layer's sizes. `NetLimits::RETAIL` holds retail's; a bigger lobby
 //! or entity table is a different value, not new code
-//! (docs/engine/sim-rewrite.md section 1, Headroom).
+//! (docs/rewrites/sim-rewrite.md section 1, Headroom).
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NetLimits {

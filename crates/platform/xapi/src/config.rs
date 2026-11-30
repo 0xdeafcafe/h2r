@@ -8,7 +8,7 @@ pub struct DeviceTypes {
     /// Address of the guest XPP_DEVICE_TYPE object, not numeric XID type 1.
     pub gamepad: u32,
     /// The communicator's two device types, when the host answers for them
-    /// (docs/live/live-voice.md, 2.1). `None` leaves them unknown types:
+    /// (docs/platform/voice/live-voice.md, 2.1). `None` leaves them unknown types:
     /// every device call reports no ports, as before voice.
     pub voice: Option<VoiceTypes>,
 }
@@ -88,12 +88,12 @@ impl Default for CacheDrive {
 pub struct Config {
     pub devices: DeviceTypes,
     pub utility_partition: u8,
-    /// The second cache volume, N:. See docs/runtime/xapi.md "The second cache volume".
+    /// The second cache volume, N:. See docs/platform/xapi/xapi.md "The second cache volume".
     pub cache_drive: CacheDrive,
     /// Install the native save-game overrides (XCreateSaveGame,
     /// XDeleteSaveGame, XFindFirstSaveGame, XFindNextSaveGame) over
     /// `Storage::saves` instead of leaving the generated XDK code. Off by
-    /// default: nothing about boot changes. See docs/runtime/xapi.md.
+    /// default: nothing about boot changes. See docs/platform/xapi/xapi.md.
     pub save_games: bool,
 }
 

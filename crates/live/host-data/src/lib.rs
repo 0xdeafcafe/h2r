@@ -1,6 +1,6 @@
 //! Build, verify and cache the owner's private multiplayer DVD subset.
 //!
-//! See [Game data bundle](../../../../docs/live/dedicated-host.md#game-data-bundle)
+//! See [Game data bundle](../../../../docs/live/live-server/dedicated-host/dedicated-host.md#game-data-bundle)
 //! and contract 7 in the dedicated-host build plan.
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]

@@ -1,5 +1,5 @@
 //! The bounce region of one site in input space
-//! (docs/runtime/bounce-search.md, "The region and the ease"): each
+//! (docs/live/bots/training/bounce-search-fork.md, "The region and the ease"): each
 //! point's class over the Havok variants, the region's extent, and the
 //! window: the largest cube of human-sized steps around a bounce that
 //! holds no failure.

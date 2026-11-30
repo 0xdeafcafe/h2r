@@ -1,4 +1,4 @@
-# A sweep of the bounce tuning (docs/runtime/sim.md, "Sweeping the bounce
+# A sweep of the bounce tuning (docs/live/sim-bench/sim.md, "Sweeping the bounce
 # tuning"): `h2 sim sweep` this file. Every candidate plays the whole
 # batch (four maps by three seeds); they are ranked by bounce rate, then
 # mean launch height. c000 is the built-in route, the control.

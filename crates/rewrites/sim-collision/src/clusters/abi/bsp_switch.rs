@@ -2,7 +2,7 @@
 //! retail exactly, register and stack effect for effect, and makes its
 //! guest calls (the listener table's callbacks and the five direct
 //! callouts) as call transfers resumed at the retail site after each
-//! (`docs/editor/realtime-edits.md`, "Collision"; the point's contract in
+//! (`docs/apps/studio/realtime-edits.md`, "Collision"; the point's contract in
 //! `guest_layout::points::BSP_SWITCH`).
 //!
 //! The port pushes each call's arguments and the resume PC, as the

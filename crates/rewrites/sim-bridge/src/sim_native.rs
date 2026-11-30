@@ -68,7 +68,7 @@ fn simd_on(switches: &hooks::Switches) -> bool {
 
 impl Feature for SimNative {
     fn manifest(&self) -> Manifest {
-        Manifest::new("sim-native", "Native simulation functions").always_on().doc("docs/perf/sim-budget.md")
+        Manifest::new("sim-native", "Native simulation functions").always_on().doc("docs/live/sim-bench/sim-budget.md")
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
@@ -104,7 +104,7 @@ impl Feature for SimNative {
         }
         install_anim(b, &self.exported_anim);
         // The native collision world answers every collision query; there
-        // is no switch and no guest arm (docs/engine/collision-queries.md).
+        // is no switch and no guest arm (docs/rewrites/sim-collision/collision-queries.md).
         install_collision(b);
         crate::sim_objects::install(b);
         crate::sim_object_writers::install(b);
@@ -141,7 +141,7 @@ pub fn outside_counts() -> Vec<(&'static str, u64)> {
     OUTSIDE.lock().unwrap_or_else(|e| e.into_inner()).iter().map(|(&k, &v)| (k, v)).collect()
 }
 
-/// Animation sampling and pose (docs/engine/sim-rewrite.md), always
+/// Animation sampling and pose (docs/rewrites/sim-rewrite.md), always
 /// installed, and the label of its implementations. The group owns the
 /// channel manager, graph resolve, stream, marker, unit pose, unit aim and
 /// first-person filter entries and the graph walk; the palette, marker and
@@ -356,7 +356,7 @@ fn install_anim_points(b: &mut Builder) {
             .replaces_guest();
     }
     // The graph walk `1dd1c0`: the body answers every call
-    // (docs/engine/skeleton-walk.md, "The graph walk `1dd1c0`"); a
+    // (docs/rewrites/engine/skeleton-walk.md, "The graph walk `1dd1c0`"); a
     // declined plan panics with its reason.
     let walk = &points::ANIM_GRAPH_MATRICES;
     b.raw()
@@ -386,7 +386,7 @@ fn observe_anim_invalidate(b: &mut Builder) {
 }
 
 /// The collision queries' hook label. The native collision world is the
-/// only path, with no switch (docs/engine/collision-queries.md).
+/// only path, with no switch (docs/rewrites/sim-collision/collision-queries.md).
 pub const COLLISION: &str = "sim.native.collision";
 
 type CollisionBody = fn(
@@ -499,7 +499,7 @@ fn install_collision(b: &mut Builder) {
         .optional()
         .replaces_guest();
     // BSP_SWITCH's listener callbacks and direct callouts run through
-    // runner continuations (docs/engine/collision-queries.md).
+    // runner continuations (docs/rewrites/sim-collision/collision-queries.md).
     b.calls_guest(&points::STRUCTURE_BSP_DEACTIVATE);
     b.calls_guest(&points::STRUCTURE_BSP_ACTIVATE);
     b.calls_guest_at(0x0012_2bc0, "structure-bsp-unload");

@@ -5,7 +5,7 @@
 //! edges of those polygons: two-sided where the surface on the other side is
 //! walkable too, one-sided otherwise. Each walkable surface's ref names its
 //! sector directly, so no 2D BSP nodes are needed. See
-//! docs/formats/pathfinding.md, "Generator".
+//! docs/formats/tags/pathfinding.md, "Generator".
 use crate::geom::V3;
 use std::cmp::Ordering;
 use tags::collision::Bsp;
@@ -65,7 +65,7 @@ pub fn surface_normal(bsp: &Bsp, surface: usize) -> Option<V3> {
 }
 
 /// The edges around a surface with the vertex each starts at, following the
-/// ring rule of docs/formats/collision.md.
+/// ring rule of docs/formats/tags/collision.md.
 pub fn surface_edges(bsp: &Bsp, surface: usize) -> Option<Vec<(usize, usize)>> {
     let mut ring = Vec::new();
     read_surface_edges(bsp, surface, &mut ring)?;

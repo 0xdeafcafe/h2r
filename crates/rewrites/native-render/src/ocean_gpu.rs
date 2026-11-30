@@ -1,4 +1,4 @@
-//! The BSP ocean drawn from the map (docs/graphics/retire-d3d-display.md,
+//! The BSP ocean drawn from the map (docs/rewrites/render-bridge/display.md,
 //! "The water end"): the ocean shader's layer-3 pass 0, implementation 0,
 //! compiled as an object pass ([`crate::object_program::object_layer_pass`])
 //! with the grid stream's declaration, and drawn with the frame's words

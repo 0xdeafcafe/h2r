@@ -4,7 +4,7 @@
 // little brighter than Blender's, and no looks. This bends it to Blender's
 // result with one curve, applied where OpenColorIO applies a look: on AgX's
 // log-encoded colour, before its contrast curve. three gets the result as
-// its custom tone mapping. See docs/runtime/web-room.md, "The light".
+// its custom tone mapping. See docs/apps/h2-web/web-room.md, "The light".
 
 import * as THREE from "three";
 

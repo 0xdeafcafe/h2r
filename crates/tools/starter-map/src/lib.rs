@@ -1,4 +1,4 @@
-//! File > New map (docs/editor/editor.md, "New maps"): a derived map
+//! File > New map (docs/apps/studio/editor.md, "New maps"): a derived map
 //! package (`[base] derived = true`) that boots and plays at once, built
 //! from a template of ours ([`SOURCE`], `content/new-map/courtyard.yaml`)
 //! over a disc map's tags.

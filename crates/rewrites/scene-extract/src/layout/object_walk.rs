@@ -1,10 +1,10 @@
 //! Layer-3 object dispatches after the guest has selected render records
-//! and sorted the layer. See docs/graphics/native-renderer.md.
+//! and sorted the layer. See docs/rewrites/native-render/native-renderer.md.
 //!
 //! ## What a render record's flags make the geometry draw do
 //!
 //! The geometry draw `0x0004d0b0` (an item's `+4`) reads four bits of the
-//! render record's `+0` in layer 3 (**Code**, docs/graphics/framescene.md,
+//! render record's `+0` in layer 3 (**Code**, docs/rewrites/frame-scene/frame-scene.md,
 //! slice 3). A part is in the scene with the bits the native pass draws
 //! as [`PartFlags`]; a part whose flags' inputs do not read refuses, by
 //! its own cause ([`Refusal`]).

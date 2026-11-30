@@ -1,5 +1,5 @@
-//! The `Ai` store and the guest's AI arrays (docs/engine/ai-port-plan.md, "The store";
-//! docs/engine/sim-world.md, "The phase stores"): [`Ai::import`] reads every array and block the
+//! The `Ai` store and the guest's AI arrays (docs/rewrites/sim-ai/ai-port-plan.md, "The store";
+//! docs/rewrites/sim-world/sim-world.md, "The phase stores"): [`Ai::import`] reads every array and block the
 //! guest holds, [`Ai::scatter`] writes what the Rust side changed back, for the guest functions
 //! that remain.
 //!
@@ -541,7 +541,7 @@ impl Ai {
 
 /// The tag views of the map the AI runs in (`AiTags::load_guest`), with the map epoch they were
 /// read at (`sim_world::map_epoch`). `dispose_map` and `deactivate_bsp` move the epoch
-/// (docs/engine/world-teardown.md), so a map load or a bsp switch reads them again.
+/// (docs/rewrites/engine/world-teardown.md), so a map load or a bsp switch reads them again.
 static TAGS: Mutex<Option<((u64, [u32; 4]), Arc<AiTags>)>> = Mutex::new(None);
 
 /// The tag views, read from the guest's loaded tags when the map epoch has moved. A tag the views

@@ -5,7 +5,7 @@
 //! appends and swap-removes, and [`ForgeDoc::groups`](crate::ForgeDoc::groups)
 //! resolves the active groups to final indices. A group has no scenario
 //! bytes: it is document data a session keeps in its own table, so a game
-//! that reads none pays nothing for it (docs/game/forge-editing.md,
+//! that reads none pays nothing for it (docs/extensions/forge/forge-editing.md,
 //! "Selection, groups and prefabs").
 //!
 //! An object is in at most one group. [`Forge::Ungroup`] ends the group the

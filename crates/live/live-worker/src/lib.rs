@@ -1,4 +1,4 @@
-//! The Live server as a Cloudflare Worker (docs/live/live-worker.md).
+//! The Live server as a Cloudflare Worker (docs/live/live-worker/live-worker.md).
 //!
 //! The routes are live-server's own axum router, built without its
 //! `native` feature. Everything with one owner runs in one Durable Object,

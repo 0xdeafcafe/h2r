@@ -1,5 +1,5 @@
 //! One model shown on its own, as a menu picture: the Skulls page's skull
-//! (docs/game/skulls.md, "The model picture"). Pure: where the camera sits,
+//! (docs/extensions/game/skulls.md, "The model picture"). Pure: where the camera sits,
 //! where the forehead decal goes and how the look is lit, so the GPU pass
 //! ([`crate::showcase_gpu`]) and its tests agree on them.
 //!

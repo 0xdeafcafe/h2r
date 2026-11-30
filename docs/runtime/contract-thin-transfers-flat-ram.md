@@ -9,7 +9,7 @@ are `crates/recompiler/emit/tests/flat.rs` (the emitter's test host),
 runtime: the access-trap and MMIO cases) and the runtime's
 `window/tests.rs`. The F2 counters are on the
 agent API, not yet in the sim report. None has been measured yet. This is the spec for
-decision 7 of [sim-rewrite.md](../engine/sim-rewrite.md) section 8: change
+decision 7 of [sim-rewrite.md](../rewrites/sim-rewrite.md) section 8: change
 the recompiler contract, starting with two items of
 [2026-11-20-architecture.md](../reviews/2026-11-20-architecture.md):
 cheaper guest/host transfers, and flat RAM as the only memory model. The
@@ -178,7 +178,7 @@ A `Fallback` names every leave (`off`, `observer`, `depth`, `not_live`,
 `busy` before the call; `yield`, `fault`, `handed`, `resume_busy`,
 `resume_observed`, `dispatch` after) and `ExecCtx::inline_census`
 counts them per context. The spec and its users are in
-[sim-10x-callouts.md](../perf/sim-10x-callouts.md).
+[sim-10x-callouts.md](sim-10x-callouts.md).
 
 ### 2.4 The runner
 
@@ -202,7 +202,7 @@ access count after it. A generated handler entered this way then calls
 
 ### 2.5 Why the runner is entered so often
 
-**Measured** ([sim-attribution.md](../perf/sim-attribution.md), "Which
+**Measured** ([sim-attribution.md](../live/sim-bench/sim-attribution.md), "Which
 call patterns cause the runner's share"): the runner and scheduler are
 8.85% of the sim thread, direct-call glue 3.1%, ABI 2.6%. Of runner
 entries, 19% are indirect calls to functions no direct caller warmed,
@@ -290,7 +290,7 @@ See [Contract change 1: the target design](contract-thin-transfers-flat-ram-targ
 runner: the Waterworks match of the 2026-11-20 profile, 9,000 ticks, with
 `H2_FEATURES=impl.sim.arena-hash`, must give a report whose
 `state_hashes_v1` equals the baseline's at every tick
-(`h2 sim diff`, [sim.md](sim.md) "Post-tick state hashes"), on macOS
+(`h2 sim diff`, [sim.md](../live/sim-bench/sim.md) "Post-tick state hashes"), on macOS
 arm64 and on Linux x86-64, and the two hosts must equal each other. Plus
 one co-op campaign film replayed to its end on both.
 
@@ -423,7 +423,7 @@ Runtime only. Old images keep running on the paged path.
 - Counters, always on: fixups taken, pages outside the window, bytes
   skipped for congruence. Add them to the sim report and to the agent
   API's `profile` method, and document them in
-  [agent-api.md](agent-api.md). (An API expansion under AGENTS.md: later
+  [agent-api.md](../extensions/agent/agent-api.md). (An API expansion under AGENTS.md: later
   lanes need the fixup count to see a slow page.)
 - Tests: `alias_tracks_canonical_after_cow_copy` (both directions, D2);
   `window_survives_guest_replacement`; `non_congruent_page_is_guarded`;
@@ -514,7 +514,7 @@ Runtime only. Old images keep running on the paged path.
   `H2_DIRECT_VIEW`, `H2_EXIT_CALL`, `H2_COLD_STATS`, `H2_DIRECT_CALLS`. Rewrite
   RUNTIME-CONTRACT.md sections 1.1 and 4.
 - `crates/recompiler/clif` keeps calling the checked helpers; note it in
-  [cranelift-tier.md](../lifter/cranelift-tier.md) as its next step.
+  [cranelift-tier.md](../recompiler/clif/cranelift-tier.md) as its next step.
 - Exit: workspace tests; hash gate; a cold image build timed.
 
 ## 9. Risks
@@ -532,7 +532,7 @@ Runtime only. Old images keep running on the paged path.
   costs microseconds per access. The fixup counter is always on, in the
   sim report and the agent API, and F3's gate is zero per tick.
 - **R4. Debuggers.** lldb stops on every `EXC_BAD_ACCESS`. With faults
-  only on wild accesses this is rare; [fastmem-proto.md](../perf/notes/fastmem-proto.md)
+  only on wild accesses this is rare; [fastmem-proto.md](../recompiler/emit/notes/fastmem-proto.md)
   "lldb" has the `process handle` line.
 - **R5. `asm` accesses hide loads from the optimiser.** Clang can no
   longer fold a load into an x86 arithmetic instruction or remove a

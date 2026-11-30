@@ -7,7 +7,7 @@ static PROCESS_TRANSITION: Point = Point::new(
     "PROCESS_TRANSITION",
     0x0018_e810,
     Sig::Site,
-    "docs/engine/engine-map.md",
+    "docs/retail/engine-map.md",
 );
 
 static START_GAME: Point = Point::new(
@@ -18,7 +18,7 @@ static START_GAME: Point = Point::new(
         ret: Some(Loc::Al),
         pop: 4,
     },
-    "docs/live/live-gamestate.md",
+    "docs/retail/live-gamestate.md",
 );
 
 pub fn reload_hook_points() -> [&'static Point; 3] {

@@ -1,5 +1,5 @@
 //! Effects, particles, contrails and decals, phase 6 of the simulation
-//! rewrite (docs/engine/sim-effects.md; design docs/engine/sim-rewrite.md,
+//! rewrite (docs/rewrites/sim-effects/sim-effects.md; design docs/rewrites/sim-rewrite.md,
 //! "Effects (phase 6)"). Always installed, with no switch.
 //!
 //! Each port starts at its function entry and finishes in Rust. Guest

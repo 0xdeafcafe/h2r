@@ -1,6 +1,6 @@
-//! An autopilot for a seat that has no brain of its own (docs/game/bots.md,
+//! An autopilot for a seat that has no brain of its own (docs/live/bots/bots.md,
 //! "Driving a player"): the local player, sent somewhere by an agent
-//! (`player.goto`, docs/runtime/agent-api.md). It is the bots' route
+//! (`player.goto`, docs/extensions/agent/agent-api.md). It is the bots' route
 //! machinery with a watchdog round it, not a second one: the plan comes
 //! from [`crate::bounce_route`] (a walk, [`bounce_route::prime_steps`] or
 //! [`bounce_route::plan_site`]), it is played by [`OrderRun`] over the nav

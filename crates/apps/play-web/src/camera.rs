@@ -1,4 +1,4 @@
-//! The scene's camera (docs/runtime/web-scene.md, "How it works"): a slow
+//! The scene's camera (docs/apps/play-web/web-scene.md, "How it works"): a slow
 //! orbit inside the scene's box, looking at its centre, with a gentle rise
 //! and fall. Halo's world is Z up; matrices are column-major (`m[column]`),
 //! right-handed, with WebGPU's 0 to 1 clip depth.

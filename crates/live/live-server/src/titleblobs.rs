@@ -1,7 +1,7 @@
 //! An event store whose content-addressed blobs (title files) live in a
 //! [`BlobStore`], not beside the log: on the Worker, R2 rather than the
 //! hub's SQLite, where a row holds at most 2 MB and a title file may be up
-//! to 2 MiB (docs/live/live-worker.md). Everything else is the inner
+//! to 2 MiB (docs/live/live-worker/live-worker.md). Everything else is the inner
 //! store's. Blobs the inner store already had are still read from it.
 
 use std::sync::Arc;

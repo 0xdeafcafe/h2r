@@ -3,7 +3,7 @@
 //! They run on the client, since a step takes many ticks and screens.
 //!
 //! The screen ids and rows are the ones `h2 coop test --drive` presses on
-//! (docs/live/live-coop.md 12.1 and 12.6, `boot::ui_watch`), kept here so
+//! (docs/live/coop/live-coop.md 12.1 and 12.6, `boot::ui_watch`), kept here so
 //! both use one table. The recipes assume what the driver assumes: a menu
 //! opens with its cursor on row 0. A wrong row shows as the wrong screen,
 //! and the step fails saying what it saw.
@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use super::Rpc;
 use crate::{RpcError, code, method};
 
-/// Screen ids (docs/live/live-coop.md 12.1, `custom_games::SCREEN_ID`,
+/// Screen ids (docs/live/coop/live-coop.md 12.1, `custom_games::SCREEN_ID`,
 /// the System Link browser in Live mode).
 pub const MAIN_MENU: u32 = 0x09;
 pub const LIVE_MENU: u32 = 0xba;

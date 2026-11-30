@@ -1,6 +1,6 @@
 [package]
 name = "voice"
-description = "The communicator under the title's own voice engine: microphone and headphone media objects over host capture and playback (docs/live/live-voice.md)"
+description = "The communicator under the title's own voice engine: microphone and headphone media objects over host capture and playback (docs/platform/voice/live-voice.md)"
 edition.workspace = true
 version.workspace = true
 license.workspace = true

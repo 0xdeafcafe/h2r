@@ -1,4 +1,4 @@
-//! The game type script window (docs/editor/editor-guide.md, "Game type
+//! The game type script window (docs/apps/studio/guide/editor-guide.md, "Game type
 //! scripts"): a `.rules` file in a text widget coloured by the language's
 //! semantic tokens, with completion as you type, hover, signature help,
 //! underlined problems and their quick fixes, rename, go to definition,
@@ -323,7 +323,7 @@ fn open_in_editor(app: &mut App, only: Option<&'static str>) {
 }
 
 /// Once a frame, drawn or not: the outside editors and the files they
-/// edit (`App::poll_external`; docs/editor/editor-guide.md, "Scripts in
+/// edit (`App::poll_external`; docs/apps/studio/guide/editor-guide.md, "Scripts in
 /// VS Code and Zed").
 pub fn poll(app: &mut App) {
     app.poll_external(Instant::now());

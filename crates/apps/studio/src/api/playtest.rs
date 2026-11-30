@@ -1,5 +1,5 @@
 //! `playtest.static`: the open map's static checks
-//! ([`crate::app::playtest_static`]; docs/editor/playtest.md, "Static
+//! ([`crate::app::playtest_static`]; docs/apps/studio/playtest.md, "Static
 //! checks"). Read only. It starts the bots' mesh load when nothing has
 //! (`nav.bots`'s load), and `wait` blocks until it is done.
 //!

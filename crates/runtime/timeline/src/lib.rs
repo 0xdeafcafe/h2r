@@ -6,7 +6,7 @@
 //! The crate has no dependencies so the runtime, the kernel and gfx
 //! can all call it. Every hook is one relaxed atomic load and a branch
 //! while recording is off; nothing allocates, locks or reads the clock
-//! until [`start`] has switched a category on. See `docs/perf/profiling.md`.
+//! until [`start`] has switched a category on. See `docs/tools/perf/profiling.md`.
 //!
 //! ```
 //! use timeline::{Cat, Track};
@@ -360,7 +360,7 @@ mod clock {
 
 /// The browser (wasm32-unknown-unknown) has no `Instant`: it panics there.
 /// The web runtime pushes the page's monotonic clock in before each step
-/// ([`set_now_ns`], docs/runtime/web-runtime.md).
+/// ([`set_now_ns`], docs/runtime/web-runtime/web-runtime.md).
 #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
 mod clock {
     use std::sync::atomic::{AtomicU64, Ordering::Relaxed};

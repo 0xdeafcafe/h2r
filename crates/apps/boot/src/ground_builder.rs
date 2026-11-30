@@ -1,5 +1,5 @@
 //! The AI ground builder Forge's **Build AI ground** and **Test waves** rows
-//! run (docs/game/forge-map-variants.md, "AI ground"): `forge_build::build`
+//! run (docs/extensions/forge/forge-map-variants.md, "AI ground"): `forge_build::build`
 //! over the document's play form, with the ground recipe, over the maps of
 //! this machine's disc. `game` may not use `tools`, so the composition root
 //! supplies this, through `forge_glue::ground::install`.
@@ -11,10 +11,10 @@
 //! reloads the running map onto it. With no hook the map is dropped.
 //!
 //! **Rebuild map** builds its copy the same way ([`AppCopy`]), with the
-//! session's kit and without the ground (docs/game/forge-design.md,
+//! session's kit and without the ground (docs/extensions/forge/forge-design.md,
 //! "Rebuild map").
 //!
-//! **Enemy classes** (docs/game/forge-firefight.md, "Enemy classes"): a
+//! **Enemy classes** (docs/extensions/forge/forge-firefight.md, "Enemy classes"): a
 //! class's donor is the first of its campaign maps
 //! (`firefight_kit::retail::CLASSES`) the disc has, named in the recipe
 //! with its hash ([`choose_donors`]).

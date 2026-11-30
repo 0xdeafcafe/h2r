@@ -42,7 +42,7 @@ pub const GUEST_CALLS: &[u32] = &[
 const OPEN_LIVE: u32 = 0x0023_08e0;
 /// The accepted-invite getter, the main-menu delegate's selected-player
 /// setter, and the players screen's accepted-invite Join Game action
-/// (mode 4). See docs/live/live-coop.md, sections 12.1 and 12.5.
+/// (mode 4). See docs/live/coop/live-coop.md, sections 12.1 and 12.5.
 const SIGNED_IN: u32 = 0x0006_c7e0;
 const READ_INVITE: u32 = 0x0006_d210;
 const SELECT_TARGET: u32 = 0x0014_8893;

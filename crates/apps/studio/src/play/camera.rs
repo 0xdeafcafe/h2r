@@ -1,5 +1,5 @@
 //! The Game panel's cameras on the own game's `render.view`
-//! (docs/editor/game-view.md, "Own mode", "Cameras").
+//! (docs/apps/studio/game-view.md, "Own mode", "Cameras").
 //!
 //! * **Player**: the game's own first-person view; `render.view` is reset.
 //! * **Free**: a private world view, placed once (at the viewport's eye, or
@@ -10,7 +10,7 @@
 //! Every pose carries its lens (`fov`, horizontal degrees: the viewport's
 //! vertical lens widened to the picture's aspect), so the pose last sent
 //! ([`Sync::drawn`]) is the camera the picture was drawn from: the panel
-//! unprojects its pixels with [`Pose::camera`] (docs/editor/game-view.md,
+//! unprojects its pixels with [`Pose::camera`] (docs/apps/studio/game-view.md,
 //! "Editing in the panel").
 //!
 //! [`Sync::step`] is the whole policy over a [`Link`], so tests drive it with

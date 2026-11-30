@@ -28,5 +28,5 @@ The crate has no tests of its own; the converters and hooks that use it do.
 ## Docs
 
 - [docs/dev/crate-structure.md](../../../docs/dev/crate-structure.md)
-- [docs/halo1/text.md](../../../docs/halo1/text.md)
-- [docs/halo1/script-builtins.md](../../../docs/halo1/script-builtins.md)
+- [docs/tools/h1/campaign/text.md](../../../docs/tools/h1/campaign/text.md)
+- [docs/extensions/h1-runtime/script-builtins.md](../../../docs/extensions/h1-runtime/script-builtins.md)

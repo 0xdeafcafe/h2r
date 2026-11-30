@@ -1,5 +1,5 @@
 /// <reference lib="webworker" />
-// The scene worker (docs/runtime/web-scene.md, "Interfaces"): runs the
+// The scene worker (docs/apps/play-web/web-scene.md, "Interfaces"): runs the
 // play-web module (crates/apps/play-web) on the OffscreenCanvas the page
 // hands it. It holds the disc's Files and answers the module's reads
 // (`h2scene.readAt`, `h2scene.size`) with FileReaderSync, as worker.ts does

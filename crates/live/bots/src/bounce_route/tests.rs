@@ -715,7 +715,7 @@ fn play_drop(bounces: bool) -> (Option<Result<(), &'static str>>, OrderRun) {
 /// Plays a drop off the ledge from the launch point `from` onto `s`, with
 /// the motions it asked; the landing launches when it is within 0.1 of
 /// the slot, comes in faster than 4, and `bounces`. The body is the drill
-/// runs' (docs/game/notes/2026-11-21-bot-bounce-sim.md): on the ground it
+/// runs' (docs/live/bots/notes/2026-11-21-bot-bounce-sim.md): on the ground it
 /// moves at [`ground_speed`] of the stick (a crawl at least, so a walk's
 /// slowing end arrives); a jump leaves at [`JUMP_VZ`] [`INPUT_LAG`] ticks
 /// after the press, if the body is still on the floor; in the air the
@@ -993,7 +993,7 @@ fn the_air_reach_brakes_to_a_stop_and_pushes_toward_the_top() {
 
 #[test]
 fn the_measured_ascension_spot_is_a_full_stick_running_jump_from_its_takeoff() {
-    // docs/game/superbounce.md, "The forced crouch leaves state": a
+    // docs/live/superbounce/superbounce.md, "The forced crouch leaves state": a
     // running jump from (-8.4, 2.5, -0.76) heading (-0.8, 0.6), a 2.43
     // drop landing at -5.4. A standing jump lands at -3.
     let site = crate::spots::Site::measured(crate::glitches::SPOTS[0]);
@@ -1548,7 +1548,7 @@ fn a_goal_under_the_ramp_beside_it_is_walked_to_on_the_ramp() {
     panic!("never arrived: {at:?}");
 }
 
-// ---- learned knobs (docs/game/bounce-search.md) ----
+// ---- learned knobs (docs/live/bots/training/bounce-search.md) ----
 
 /// The fields of two [`Flown`]s that differ, by name.
 fn flown_diff(a: &Flown, b: &Flown) -> Vec<&'static str> {

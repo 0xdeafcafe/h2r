@@ -1,6 +1,6 @@
 //! Whether the standing capsule fits at a point: the test the superbounce
 //! charge's `under` phase and `world.object`'s `physics.standing_fits` use
-//! (docs/game/superbounce.md, "Charge").
+//! (docs/live/superbounce/superbounce.md, "Charge").
 //!
 //! The engine has its own answer, output flags bit 1 of the character
 //! physics update (`0x001e55d0`), but keeps it in no field a reader can

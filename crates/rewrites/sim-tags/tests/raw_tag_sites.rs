@@ -1,4 +1,4 @@
-//! The raw-read ratchet (docs/engine/tag-store.md, "Ratchet"):
+//! The raw-read ratchet (docs/rewrites/sim-tags/tag-store.md, "Ratchet"):
 //! `raw-tag-sites.toml` bounds the lines per crate that call `tag_data(`.
 //! Read a tag through the typed store instead, and lower its line.
 

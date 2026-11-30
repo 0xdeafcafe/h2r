@@ -1,5 +1,5 @@
 //! The projectile step `f8eb0` as typed Rust over typed guest callouts
-//! (docs/engine/object-update.md, "Typed guest callouts"): the kernel is
+//! (docs/rewrites/sim-objects/object-update.md, "Typed guest callouts"): the kernel is
 //! `sim_objects::projectile_step::step`, `async` over [`StepHost`];
 //! [`StepCalls`] is the live host. It reads the body and the definition
 //! through the entry's [`Cx`], writes the kernel's copy of the body to the
@@ -513,7 +513,7 @@ pub async fn entry(cx: Cx) -> EntryResult {
 }
 
 /// The guest functions the step calls out to. Declared so the lift keeps
-/// them (docs/lifter/lift-pruning.md, "The replaced list").
+/// them (docs/recompiler/emit/lift-pruning.md, "The replaced list").
 pub const GUEST_CALLS: &[u32] = &[
     ATTACHMENT,
     ATTACHMENT_STOP,

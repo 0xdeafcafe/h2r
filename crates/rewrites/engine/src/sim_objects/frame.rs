@@ -1,4 +1,4 @@
-//! Retail frame helpers for segment bodies (docs/engine/object-update.md,
+//! Retail frame helpers for segment bodies (docs/rewrites/sim-objects/object-update.md,
 //! "The callout contract"). A body keeps every value that lives across a
 //! guest call in the stack slot or callee-saved register retail keeps it
 //! in, so these are the only ways a body touches its frame.

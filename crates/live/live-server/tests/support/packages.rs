@@ -1,4 +1,4 @@
-//! The parity suite's package cases (docs/live/live-api.md, "Packages"):
+//! The parity suite's package cases (docs/live/live-server/api/live-api.md, "Packages"):
 //! both homes run these requests against their own event and blob stores.
 //! The native server runs it from `tests/packages.rs`, the Worker on its
 //! SQL store (`live-worker`, `worker_packages`); both must refuse and

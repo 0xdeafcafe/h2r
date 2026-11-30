@@ -1,4 +1,4 @@
-//! Sim mode (`H2_SIM=<match file>`, `h2 sim run`; docs/runtime/sim.md): the
+//! Sim mode (`H2_SIM=<match file>`, `h2 sim run`; docs/live/sim-bench/sim.md): the
 //! game's simulation with bots, without rendering, as fast as the host goes,
 //! ending in a JSON report.
 //!
@@ -341,7 +341,7 @@ pub fn tuning(p: &BotParams) -> bots::tuning::Tuning {
 }
 
 /// A tuning file's `[bounce]` over the built-in route
-/// (`bots::tuning::BOUNCE_DEFAULT`; docs/game/bots.md, "Tuning the
+/// (`bots::tuning::BOUNCE_DEFAULT`; docs/live/bots/bots.md, "Tuning the
 /// bounce"): a field left out plays the built-in value.
 pub fn bounce_tuning(p: &sim_bench::config::BounceParams) -> bots::tuning::BounceTuning {
     let d = bots::tuning::BOUNCE_DEFAULT;
@@ -707,7 +707,7 @@ impl Sim {
     pub fn add_bots(&self) -> Result<()> {
         bots::phantom::global().set_playerless_host(true);
         if let Some(f) = &self.0.matched.firefight {
-            // Firefight (docs/runtime/sim.md, "Firefight"): the runtime
+            // Firefight (docs/live/sim-bench/sim.md, "Firefight"): the runtime
             // reads the match file's choices as it reads Game Setup's page,
             // from a store of their own; the bots sit on the player teams
             // the match file resolved.
@@ -720,7 +720,7 @@ impl Sim {
                 .set_options(crate::firefight::options::source(&store));
             *lock_ended() = None;
         }
-        // The match's script (docs/runtime/sim.md, "Rules scripts"): the
+        // The match's script (docs/live/sim-bench/sim.md, "Rules scripts"): the
         // block of a lobby choosing that game type, on the game's record
         // at its start.
         if let Some(rules) = &self.0.matched.config.rules {
@@ -728,21 +728,21 @@ impl Sim {
             crate::game_variants::inject::set_sim_block(Some(block));
         }
         if self.0.matched.superbounce {
-            // Bounce practice (docs/runtime/sim.md, "Bounce practice"): the
+            // Bounce practice (docs/live/sim-bench/sim.md, "Bounce practice"): the
             // game plays the Superbounce script, which turns the mode on;
             // the bots' route reads its pair word, and the tally counts
             // the bounces.
             crate::superbounce_mode::collect_awards(true);
             crate::sim_bots::install_pair_reader();
             self.0.lock().tally.track_bounces();
-            // The bounce drill (docs/runtime/sim.md, "The bounce drill"):
+            // The bounce drill (docs/live/sim-bench/sim.md, "The bounce drill"):
             // one site, each try from its start with the word set to -3
             // (the "sim: drill word" hook writes it).
             bots::drill::set(self.0.matched.config.drill.map(|d| bots::drill::Drill {
                 site: d.site,
                 start: d.start,
             }));
-            // Bounce site training (docs/runtime/sim.md, "Training the
+            // Bounce site training (docs/live/sim-bench/sim.md, "Training the
             // bounce sites"): the bots fly the board's sites, this run's
             // shard, with the same word hook as the drill's.
             bots::learn::set(self.0.matched.config.train.map(|t| bots::learn::Train {
@@ -753,7 +753,7 @@ impl Sim {
             }));
         }
         if let Some(d) = &self.0.matched.config.drops {
-            // Seam drops (docs/runtime/sim.md, "Seam drops"): every seat
+            // Seam drops (docs/live/sim-bench/sim.md, "Seam drops"): every seat
             // is placed, primed and dropped by the "sim: drops" hook, its
             // pad held, its brain ignored.
             let map = &self.0.matched.config.map;
@@ -769,7 +769,7 @@ impl Sim {
             crate::sim_drops::set(map, job);
         }
         if let Some(b) = &self.0.matched.config.bounces {
-            // The bounce search (docs/runtime/bounce-search.md): every
+            // The bounce search (docs/live/bots/training/bounce-search-fork.md): every
             // seat is driven by the "sim: bounces" hook, its pad held, its
             // brain ignored.
             let map = &self.0.matched.config.map;
@@ -1098,7 +1098,7 @@ impl Sim {
     }
 
     /// `match.status`, `match.report`, `match.stop` and `sim.guest_census`
-    /// (docs/runtime/agent-api.md, "Sim matches").
+    /// (docs/extensions/agent/agent-api.md, "Sim matches").
     pub fn add_methods(&self, agent: &agent::Agent) {
         let me = self.clone();
         agent.add_method(method::MATCH_STATUS, Access::Read, move |_| Ok(me.status()));
@@ -1307,7 +1307,7 @@ fn build_report(inner: &Inner, s: &State) -> Report {
 }
 
 /// The report's `rounds`: the rules runtime's score log, a bot's name on
-/// the slot it holds (docs/runtime/sim.md, "Rounds").
+/// the slot it holds (docs/live/sim-bench/sim.md, "Rounds").
 fn round_scores(bots: &[BotInfo]) -> Vec<sim_bench::metrics::RoundScores> {
     use sim_bench::metrics::{RoundPlayer, RoundScores, RoundTeam};
     crate::sim_rounds::take()
@@ -1331,7 +1331,7 @@ fn round_scores(bots: &[BotInfo]) -> Vec<sim_bench::metrics::RoundScores> {
         .collect()
 }
 
-// ---- Firefight (docs/runtime/sim.md, "Firefight") ----
+// ---- Firefight (docs/live/sim-bench/sim.md, "Firefight") ----
 
 /// The result the Firefight runtime reported this run ([`note_firefight`]).
 static FIREFIGHT_ENDED: Mutex<Option<live_proto::firefight::FirefightEnded>> = Mutex::new(None);
@@ -1591,7 +1591,7 @@ struct SimMetrics {
 impl hooks::Feature for SimMetrics {
     fn manifest(&self) -> hooks::Manifest {
         hooks::Manifest::new("sim-metrics", "Sim mode: the match's metrics and its end")
-            .doc("docs/runtime/sim.md")
+            .doc("docs/live/sim-bench/sim.md")
     }
 
     fn build(&self, b: &mut hooks::Builder) -> std::result::Result<(), hooks::BuildError> {
@@ -1669,7 +1669,7 @@ impl hooks::Feature for SimMetrics {
         me.lock().pages.enabled = page_census;
         let full_detail = me.matched.config.detail().tally() == Detail::Full;
         let traces = me.matched.config.detail().traces();
-        // The Havok heap walk (docs/engine/sim-rewrite-havok.md §9.2): the
+        // The Havok heap walk (docs/rewrites/sim-havok/sim-rewrite-havok.md §9.2): the
         // arena hash cannot cover the heap, so its digest joins the named
         // components when the report has them.
         let havok_digest = full_detail && me.matched.config.components != Some(false);
@@ -1725,7 +1725,7 @@ impl hooks::Feature for SimMetrics {
                 Some((base, hash)) => (Some(base), Some(hash)),
                 None => (None, None),
             };
-            // A handful of reads (docs/runtime/sim.md §6, `guest_census`).
+            // A handful of reads (docs/live/sim-bench/sim.md §6, `guest_census`).
             let census = crate::sim_census::read(&*g);
             let voice_tick = audio.as_ref().map(|_| {
                 snap.as_ref()
@@ -1890,7 +1890,7 @@ impl hooks::Feature for SimMetrics {
                     // seated at a vehicle or turret weapon (a Ghost's
                     // plasma, a Warthog's chaingun), so mounted fire
                     // counts as the seated player's shots too
-                    // (docs/runtime/sim.md §6).
+                    // (docs/live/sim-bench/sim.md §6).
                     let fired_by = {
                         let g = o.guest();
                         bots::vehicle::read::firing_player(&*g, guest_layout::DatumHandle(w))
@@ -2063,7 +2063,7 @@ impl hooks::Feature for SimMetrics {
                 .last();
         }
         if self.sim.matched.config.drops.is_some() {
-            // Seam drops (docs/runtime/sim.md, "Seam drops"): every bound
+            // Seam drops (docs/live/sim-bench/sim.md, "Seam drops"): every bound
             // seat's body and level pairs read, and its act (the word, the
             // pad, a teleport) carried out, before each tick. Last: after
             // the guest calls have made last tick's teleports.
@@ -2108,7 +2108,7 @@ impl hooks::Feature for SimMetrics {
                 .last();
         }
         if self.sim.matched.config.bounces.is_some() {
-            // The bounce search (docs/runtime/bounce-search.md): the
+            // The bounce search (docs/live/bots/training/bounce-search-fork.md): the
             // drops' reads and acts before the tick, and a fork when the
             // job asks, after it (below).
             let me = Arc::clone(&self.sim);
@@ -2151,7 +2151,7 @@ impl hooks::Feature for SimMetrics {
                 })
                 .last();
             // The fork's slice ends after the tick returned, where
-            // `state.save` acts (docs/runtime/snapshots.md, "The rule"):
+            // `state.save` acts (docs/runtime/snapshot/snapshots.md, "The rule"):
             // inside the tick the game thread is in the tick chain's
             // after-hooks continuation, which no save can carry, so a
             // fork asked from the `before` above was refused every time.
@@ -2167,7 +2167,7 @@ impl hooks::Feature for SimMetrics {
     }
 }
 
-/// The word a forced crouch leaves (docs/game/superbounce.md, "The pair
+/// The word a forced crouch leaves (docs/live/superbounce/superbounce.md, "The pair
 /// word"): -3.
 const PRIMED_WORD: u32 = 0xffff_fffd;
 

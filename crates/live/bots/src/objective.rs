@@ -1,4 +1,4 @@
-//! Objectives (docs/game/bots.md, section 3.7): the gametype, the flags,
+//! Objectives (docs/live/bots/bots.md, section 3.7): the gametype, the flags,
 //! balls and bombs and who carries them, the scenario's netgame flags
 //! (flag spawns and returns, ball spawns, bomb plates, hill markers), the
 //! live hill, and the pure decision of what to do about them ([`plan`]).
@@ -64,7 +64,7 @@ pub enum Game {
 }
 
 impl Game {
-    /// The engine index's gametype (docs/live/live-gamestate.md, section 3).
+    /// The engine index's gametype (docs/retail/live-gamestate.md, section 3).
     pub fn from_engine(index: i32) -> Option<Game> {
         Some(match index {
             1 => Game::Ctf,
@@ -103,7 +103,7 @@ pub struct Spot {
 }
 
 /// The hill: its corners, in the scenario's order, or the area of its one
-/// flag (docs/game/gametype-markers.md, "In a script"): the zone a rules
+/// flag (docs/formats/game-markers/gametype-markers.md, "In a script"): the zone a rules
 /// script scores.
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct Hill {

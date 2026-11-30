@@ -24,5 +24,5 @@ needs a disc image.
 
 ## Docs
 
-- [docs/game/map-pack.md](../../../docs/game/map-pack.md)
-- [docs/runtime/storage.md](../../../docs/runtime/storage.md)
+- [docs/formats/content/map-pack.md](../../../docs/formats/content/map-pack.md)
+- [docs/runtime/vfs/storage.md](../../../docs/runtime/vfs/storage.md)

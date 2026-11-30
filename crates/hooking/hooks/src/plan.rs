@@ -843,7 +843,7 @@ impl Plan {
     }
 
     /// The function entries whose guest bodies no chain can reach, so the
-    /// lift may leave them out (docs/lifter/lift-pruning.md, "The replaced
+    /// lift may leave them out (docs/recompiler/emit/lift-pruning.md, "The replaced
     /// list"): the chain's implementation is marked
     /// [`replaces_guest`](crate::HookRef::replaces_guest), the address is
     /// one of `entries` (the analyser's function entries), and no hook in

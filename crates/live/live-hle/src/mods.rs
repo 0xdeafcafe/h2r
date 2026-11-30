@@ -1,4 +1,4 @@
-//! The mod repository's list (docs/game/maps.md §5, "Mod downloads"): the
+//! The mod repository's list (docs/formats/content/maps.md §5, "Mod downloads"): the
 //! server's published maps, newest first, as the game's Mods screen shows
 //! them, and what counts as new.
 //!
@@ -16,7 +16,7 @@
 //! mod is `credits.authors` (else the one-line `credit`), never the
 //! publishing account (`author`). What a mod changes (`features`), the
 //! game types it is made for and its version are read when the server
-//! lists them (docs/game/maps.md §5, "A mod's page"), unknown ids dropped.
+//! lists them (docs/formats/content/maps.md §5, "A mod's page"), unknown ids dropped.
 //! An admin's details add screenshots (`images`, each fetched from
 //! `/v1/maps/{id}/images/{n}`) and what the mod contains in words
 //! (`contents`); `description` is then the admin's longer one. A mod

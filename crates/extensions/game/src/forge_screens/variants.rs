@@ -1,5 +1,5 @@
 //! Save, Save as and Load on the map variant store
-//! (docs/game/forge-map-variants-ui.md, "Saving, loading and renaming").
+//! (docs/extensions/forge/forge-map-variants-ui.md, "Saving, loading and renaming").
 //!
 //! The Forge menu's **Save**, **Save as** and **Load** act on
 //! `forge::files::variants`; this module is their decisions, as plain

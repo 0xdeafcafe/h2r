@@ -1,5 +1,5 @@
 //! What a mod changes, read off the patched map against its base, for the
-//! in-game Mods page's checklist (docs/game/maps.md §5, "A mod's page";
+//! in-game Mods page's checklist (docs/formats/content/maps.md §5, "A mod's page";
 //! `live_proto::maps::FEATURES`). `h2 live maps import` runs it on the two
 //! maps it already holds and writes the result into the package's
 //! `mod.toml` (`features`), which `publish` sends.

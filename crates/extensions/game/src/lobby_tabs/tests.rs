@@ -15,7 +15,7 @@ const ALL_FACTS: Facts = Facts {
     remote_members: false,
 };
 
-/// Each mode's parts, the table of docs/game/party-lobby.md, "The modes".
+/// Each mode's parts, the table of docs/extensions/game/party-lobby.md, "The modes".
 #[test]
 fn every_tab_round_trips_through_its_parts() {
     let table: [(Tab, RetailMode, Mode); 5] = [
@@ -69,7 +69,7 @@ fn there_is_no_clankers_tab() {
     assert!(Tab::ALL.iter().all(|t| !t.name().contains("clanker")));
 }
 
-/// The table of docs/game/party-lobby.md, "Where each mode runs", cell by
+/// The table of docs/extensions/game/party-lobby.md, "Where each mode runs", cell by
 /// cell.
 #[test]
 fn availability_by_place() {

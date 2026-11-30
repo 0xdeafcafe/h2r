@@ -1,4 +1,4 @@
-//! Anti-Aliasing: Edge (docs/graphics/graphics-options.md, "How it
+//! Anti-Aliasing: Edge (docs/rewrites/native-render/post/graphics-options.md, "How it
 //! works"): SMAA 1x as three full-screen passes on the scene's colour,
 //! after the last game view's last op and before the HUD and the UI. Edge
 //! detection on luma writes the edges, the blend weights pass reads them

@@ -23,5 +23,5 @@ The collision compiler: convex, planar polygons in, a Halo 2 collision BSP out (
 
 ## Docs
 
-- [editor/modeling.md](../../../docs/editor/modeling.md)
-- [editor/modeling-targets.md](../../../docs/editor/modeling-targets.md)
+- [editor/modeling.md](../../../docs/tools/mesh-edit/modeling.md)
+- [editor/modeling-targets.md](../../../docs/tools/mesh-edit/modeling-targets.md)

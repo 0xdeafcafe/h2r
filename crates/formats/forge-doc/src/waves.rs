@@ -1,4 +1,4 @@
-//! The wave set a document holds (docs/game/forge-firefight.md, "The wave
+//! The wave set a document holds (docs/extensions/forge/forge-firefight.md, "The wave
 //! set").
 //!
 //! `ForgeDoc::waves` is one `firefight::Def`, the format the built-in sets
@@ -38,12 +38,12 @@ pub const DROPS_FULL: &str = "A map has 12 drop zones at most.";
 pub const CLASSES: [&str; 6] = ["elite", "grunt", "jackal", "drone", "brute", "hunter"];
 
 /// The class every ground has: the Elite the kit authors in stage one
-/// (docs/game/firefight.md, "The kit"). The recipe's classes
+/// (docs/formats/firefight/firefight.md, "The kit"). The recipe's classes
 /// (`GroundRecipe::classes`) come after it.
 pub const GROUND_CLASSES: [&str; 1] = ["elite"];
 
 /// The set a map with none of its own plays: Holdout, the first built-in
-/// (docs/game/firefight.md, "The definition").
+/// (docs/formats/firefight/firefight.md, "The definition").
 pub fn default_set() -> Def {
     let [holdout, ..] = firefight::builtin::definitions();
     holdout

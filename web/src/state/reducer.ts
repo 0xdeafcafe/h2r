@@ -26,7 +26,7 @@ export interface AccountState {
   presence: Presence | null;
   last_seen: string | null;
   invite_grant?: InviteGrant | null;
-  /** A bot account (docs/game/bots.md §6): its own page and career, no social,
+  /** A bot account (docs/live/bots/bots.md §6): its own page and career, no social,
    *  never in a human's played-with or the players list. */
   bot: boolean;
 }
@@ -45,7 +45,7 @@ export interface Kill {
 }
 
 /** A superbounce (`chain` 1 and up) or a death trying one (`chain` null),
- *  from the `Superbounce` and `Bounced` events (docs/game/superbounce.md).
+ *  from the `Superbounce` and `Bounced` events (docs/live/superbounce/superbounce.md).
  *  `monster` is set, true, only on a Monster bounce. */
 export interface Bounce {
   position: number;
@@ -76,7 +76,7 @@ export interface GamePlayerState extends GamePlayer {
   game_name: string | null;
   left: boolean;
   /** Joined after the game's first kill, so earns no `incel`
-   *  (docs/game/teabag.md, "The medal"). */
+   *  (docs/extensions/game/teabag.md, "The medal"). */
   late?: boolean;
   /** The player's appearance (emblem layers, profile colours), when roster
    *  events have carried one. */
@@ -124,7 +124,7 @@ export interface GameState extends DedicatedHostFields {
   bounces: Bounce[];
   /** Teabags, in log order (a bot's included). */
   teabags: TeabagEntry[];
-  /** The game's medals by slot, counts by medal id (docs/live/live-api.md,
+  /** The game's medals by slot, counts by medal id (docs/live/live-server/api/live-api.md,
    *  "Medals"): the server's, from the last game read, plus Halo 2's own
    *  awards (`GameMedal`) streamed since. A slot taken again after a leave
    *  adds to the same entry. */
@@ -281,7 +281,7 @@ export function applyEvent(s: LiveState, ev: WireEvent): boolean {
       break;
     }
     case "BotIssued": {
-      // A bot account (docs/game/bots.md §6). Never replaces a human account
+      // A bot account (docs/live/bots/bots.md §6). Never replaces a human account
       // with the same xuid (the 0x000B and 0x0009 ranges can't collide).
       const d = ev.data as BotIssued;
       const prev = s.accounts[d.xuid];

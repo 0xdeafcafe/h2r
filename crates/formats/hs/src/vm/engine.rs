@@ -39,7 +39,7 @@ pub enum EngineError {
     Unimplemented,
     Failed(String),
     /// The engine answers later: the VM parks the pass at this call and
-    /// [`super::Vm::resume`] finishes it (docs/engine/hs_vm.md, "Guest
+    /// [`super::Vm::resume`] finishes it (docs/formats/hs/hs_vm.md, "Guest
     /// adapter"). A host whose builtins call into the guest returns this
     /// because a guest call can only be made between VM steps.
     Pending,

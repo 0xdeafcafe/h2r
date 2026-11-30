@@ -107,7 +107,7 @@ impl Feature for NativeParticles {
             ID,
             "Native dynamic particle submissions; guest updates preserved",
         ).always_on()
-        .doc("docs/graphics/native-particles.md")
+        .doc("docs/rewrites/native-render/objects/native-particles.md")
     }
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
         if !on(b.switches()) {

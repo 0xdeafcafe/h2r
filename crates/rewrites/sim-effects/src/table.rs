@@ -1,5 +1,5 @@
 //! The effects datum array as a Rust pool, and the world's effects store
-//! (docs/engine/sim-world.md "Store slots"; docs/engine/effects-parts.md).
+//! (docs/rewrites/sim-world/sim-world.md "Store slots"; docs/rewrites/sim-effects/effects-parts.md).
 //! The global `[4ea93c]` points at retail's array of `0x190`-byte
 //! elements; [`EffectTable`] holds the same elements as [`Effect`] records,
 //! [`EffectTable::scatter`] writes them back for the guest functions that

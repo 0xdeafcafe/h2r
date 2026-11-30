@@ -208,7 +208,7 @@ fn inspect(m: &dyn GuestMemory, nav: &Navigation) -> Value {
 }
 
 /// The kit primitive on top, as its screen last said
-/// (docs/game/ui-screens.md, "Cards and the card row", "The floating
+/// (docs/extensions/game/ui-screens.md, "Cards and the card row", "The floating
 /// menu"): a card screen's row (`cards`) or a floating menu's anchor
 /// (`floating`), each null while none is up.
 fn kit() -> Value {

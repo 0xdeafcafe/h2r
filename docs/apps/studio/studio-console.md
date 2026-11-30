@@ -1,0 +1,77 @@
+# Studio Console
+
+Status: Built. Code: `crates/apps/studio/src/ui/console.rs`, `crates/apps/studio/src/app/jobs.rs`, `crates/apps/cli/build.rs`.
+Switch: `decline` (default Studio Cargo feature).
+
+| In the bottom Console tab | Action |
+|---|---|
+| Shell | Type a command or press Tab to complete an `h2` argument. The shell keeps its working directory when switching scopes. |
+| Shell history | Scroll the wheel to read earlier output. Drag over cells to select text. Cmd+C or Ctrl+Shift+C copies the selection, or the viewport when there is no selection. Typing returns to the live prompt. |
+| Run job... | Choose a job, fill in its fields and select Run. Cmd+R opens the form, except while a mesh is in edit mode, where it is the loop cut. |
+| Job list | Select a job to follow its output, stop it, copy the displayed output or open the saved log. |
+| Problems | Open a job diagnostic to highlight its output line. Older lines open from the saved log. |
+
+## How it works
+
+```text
+Shell keystrokes --> PTY <--> interactive shell
+                      |
+                      +--> Terminal Decline --> viewport --> Dear ImGui
+
+Run job / job.start --> job catalogue --> h2 child or Studio operation
+                                              |
+                                      timestamped lines
+                                       /      |      \
+                               recent log   JSONL   Problems
+```
+
+Each scope has a Console tab. The window owns one shell session across the five tabs. The PTY gives the foreground command its terminal dimensions and carries control keys, including Ctrl+C. Bash, Zsh and Fish use their own line editor with a completion function for `h2`.
+
+Studio embeds the MIT-licensed Rust core from [Terminal Decline v0.4.0](https://github.com/0xdeafcafe/terminal-decline/releases/tag/v0.4.0). The workspace pins its `vte` fork alongside `term-core`.
+
+The PTY reader feeds byte chunks to `Term::advance` and sends terminal replies back to the foreground program. Dear ImGui draws glyphs, backgrounds, selection and cursor from a reusable viewport snapshot. The core retains up to 2,000 history rows. A selection follows its text into scrollback as new output arrives.
+
+The shell draws in `Fonts::terminal` (`crates/apps/studio/src/theme.rs`): ProggyVector at the text size with Symbols Nerd Font Mono (MIT) merged in for `TERMINAL_SYMBOLS`, which covers Powerline, the Nerd Font private-use blocks, box drawing, block elements, arrows, geometric shapes, miscellaneous symbols and Braille. The font is bundled, cut to those ranges (`crates/apps/studio/assets/fonts/symbols-nerd-subset.ttf`, made as `README-symbols.txt` there says); `H2_TERMINAL_SYMBOLS_FONT` loads another file instead. A cell whose glyph no font has draws one hollow box (two for a wide glyph) rather than a `?`. Nerd Font codepoints above U+FFFF are drawn as that box.
+
+On macOS, Terminal Decline’s `term-keys` encodes keyboard input using the active terminal modes. Other platforms use Studio’s xterm key mapping. Building `studio` with `--no-default-features` selects the `vt100` backend. Both backends use the same PTY, renderer and clipboard shortcuts.
+
+The CLI generates its completion forms from its command declarations and the tools it forwards to. Studio supplies tag names for the active workspace. For example, `h2 complete -- tags project ''` lists the next words after `h2 tags project `. An empty final argument places the cursor after the space.
+
+## Interfaces
+
+| Studio agent method | Request | Result |
+|---|---|---|
+| `job.list` | `{}` | `catalog` lists the forms with their field names, hints and required fields. `jobs` lists this session's jobs in start order. |
+| `job.start` | `{"key":"h2-help"}` or a key with a `params` object | The new job's numeric `id`. Pass each form field as a string. |
+| `job.log` | `{"id":1,"after":0}` | `lines` in sequence order with `seq`, `at` (Unix milliseconds), `stream` and `text`. Pass `next` as the next request's exclusive `after`. |
+| `job.stop` | `{"id":1}` | The job ID. Read its state with `job.list`. |
+| `problems.list` | `{"source":"build"}` | Job diagnostics have area `jobs`. |
+
+## Rules and limits
+
+| Resource | Lifetime |
+|---|---|
+| Job history | Up to 50 jobs per session. Running jobs keep their place. |
+| Output ring | 1,024 lines per job. A `first` sequence greater than `after + 1` means older output has left the ring. |
+| Full output | One JSON Lines file per job under the Studio data directory's `jobs/`. The job's `log_path` names it. |
+| Interactive shell | Starts on opening Shell. Exit returns to a screen with a New shell button. Shell commands use the PTY and have separate output from catalogue jobs. |
+
+## Evidence
+
+| Check | Source |
+|---|---|
+| **Test**. Split UTF-8 and escape sequences, cursor reports, colours, scrollback and resize across both backends. | `decline_terminal_contract`, `vt100_terminal_contract` |
+| **Test**. Selected text stays attached to its history row and wide characters copy once. | `selection_follows_output_into_history_and_back_to_the_view`, `fallback_copies_wrapped_text_and_both_columns_of_a_wide_cell` |
+| **Test**. Completion resolves nested commands in both executables. | `completion_follows_desktop_forwarded_and_nested_command_tables` |
+| **Code**. UI and API validate job fields against one catalogue. | `crates/apps/studio/src/app/jobs/catalog.rs` |
+| **Test**. A failed child writes both streams and publishes a diagnostic. | `child_streams_finish_before_terminal_state_and_errors_reach_problems` |
+| **Test**. A slow reader can detect overwritten output and resume at the cursor. | `ring_eviction_and_exclusive_cursors` |
+
+## Not verified
+
+Interactive shell focus, completion against a disc tag tree and PTY resize need a windowed run.
+
+## Related
+
+- [Editor agent API](agent-api/agent-api.md)
+- [The Studio shell](studio-redesign.md#the-shell)

@@ -1,4 +1,4 @@
-//! One log line for every refused request (docs/live/live-worker.md,
+//! One log line for every refused request (docs/live/live-worker/live-worker.md,
 //! "Observability").
 //!
 //! The line names the method, the path (ids kept, query string dropped),

@@ -2,7 +2,7 @@
 //! ([`Section`]s of [`Tile`]s), the thumbnails drawn for it on the CPU with
 //! the same path as the picture (lazily, a bounded time per frame, cached),
 //! and the contact sheet the agent API writes of it.
-//! docs/editor/editor.md "UI Screens".
+//! docs/apps/studio/editor.md "UI Screens".
 
 use std::collections::HashMap;
 use std::sync::Arc;

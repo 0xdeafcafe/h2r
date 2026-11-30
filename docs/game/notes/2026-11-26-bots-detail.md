@@ -1,10 +1,10 @@
 # Bots: Clankers and Clankermatch: detail moved off the page
 
-Evidence and detail for [bots.md](../bots.md).
+Evidence and detail for [bots.md](../../live/bots/bots.md).
 
 ## 2026-11-26: detail moved off the design page
 
-Read at commit `c7ed1e40c`. These blocks are the page's text at that commit, verbatim, moved here when the page was cut down to its design. Reproduce with `git show c7ed1e40c:docs/game/bots.md`. They describe the code as it was at that commit; the page states the current design.
+Read at commit `c7ed1e40c`. These blocks are the page's text at that commit, verbatim, moved here when the page was cut down to its design. Reproduce with `git show c7ed1e40c:docs/live/bots/bots.md`. They describe the code as it was at that commit; the page states the current design.
 
 ### Clanker appearance and Live player options: appearance hash and web kernel
 
@@ -234,7 +234,7 @@ it occupies row 4, after System Link, and Settings moves to row 5.
 - `crates/extensions/game/src/custom_games.rs` adds our rows: row text `0x230f36`, row
   chosen `0x230f92`, last row `0x510a18`.
 
-**Matchmaking** ([live-matchmaking.md](../../live/live-matchmaking.md)).
+**Matchmaking** ([live-matchmaking.md](../../live/live-hle/live-matchmaking.md)).
 
 - The playlist UI `0x65530` keeps descriptor types {2,4,5}.
 - The start flow is `0x231066`; the session state machine is `0x192eb0`
@@ -247,13 +247,13 @@ it occupies row 4, after System Link, and Settings moves to row 5.
 **Game Setup** (`squad_settings_dialog`, screen 23, window 3; row chosen
 `0x2bb801`, jump table `0x2bb884`) already carries our **Halo 1 Options**
 row. That row opens the shared settings dialog `h1-options` (Sandbox and
-HUD; docs/game/ui-builder.md "The settings dialog"), whose values are
+HUD; docs/extensions/game/ui-builder.md "The settings dialog"), whose values are
 kept in the settings store (`crates/extensions/game/src/h1_options.rs`).
 
 ### 3.1 Perception: inputs list and line of sight detail
 
 The brain reads game state the way telemetry already does
-([live-gamestate.md](../../live/live-gamestate.md)):
+([live-gamestate.md](../../retail/live-gamestate.md)):
 
 - players and their units: position, facing, aim (`+0x168`), team
   (`+0x138`), health and shield, current weapon (`+0x212`) and weapons
@@ -489,7 +489,7 @@ a pit one drops into and cannot leave is in. A BSP no start or pad is on
 gets no flags. Every polygon is in until a classification marks some
 out. `autonav::mark_in_map` runs the same classification on one BSP's
 mesh for another caller: the Firefight kit keeps only in-map sectors
-([firefight.md](../firefight.md), "Sectors the AI can use").
+([firefight.md](../../formats/firefight/firefight.md), "Sectors the AI can use").
 
 Out-of-map polygons are kept, flagged, because a bot can still end up
 there: a superbounce route (§3.8, "Superbounce routes") lands it there
@@ -503,7 +503,7 @@ to find its way back in. The rules:
 | Teleporter flag position, type and channel | `scnr+0x118`, stride `0x20`, position `+0`, types `7` and `8` at `+0x10`, identifier `+0x14`. See `map::scenario_layout`, `h1convert/src/apply.rs` and the retail checks in `h1convert/tests/h2_scenario.rs`. |
 | Scenery, machine and crate placement | `scnr+0x50`/ `+0x58` (scenery block / palette, strides `0x5c` / `0x28`) and `+0xa8` / `+0xb0` (machine, `0x48` / `0x28`). Palette index `+0`, flags `+4` (bit 0 suppresses automatic placement), position `+8`, yaw `+0x14`, palette datum `+4`. See the object-type table `0x00468630`, palette access `0x000a743b` and `map::scenario_layout`. Crates use the placement at `+0x328` (stride `0x4c`) and palette at `+0x330`. |
 | Lift object identity and travel | The retail machine palette places `power_boost` on Ascension, `grav_colossus` four times on Colossus and `elevator_cyclotron` on Cyclotron. Name patterns for modded placements, the launch direction, travel envelope and exit timing are **[guess]**. The generator scans for a landing that fits a standing biped and checks the path against the BSP. The reverse axis used for Ascension projects onto raised playable BSP geometry. |
-| Jump and standing clearance | Retail multiplayer Chief has standing height 0.725 and crouch height 0.5. See [superbounce.md](../superbounce.md) and its traces of `0x000df66e`, `0x000dd8e0` and `0x000e2a06`. The sampled arc, shoulder offsets, and takeoff timing are **[guess]**. |
+| Jump and standing clearance | Retail multiplayer Chief has standing height 0.725 and crouch height 0.5. See [superbounce.md](../../live/superbounce/superbounce.md) and its traces of `0x000df66e`, `0x000dd8e0` and `0x000e2a06`. The sampled arc, shoulder offsets, and takeoff timing are **[guess]**. |
 
 The generator checks headroom at walk-sector centres and portals. The
 steering layer checks the standing capsule ahead on the floor, including
@@ -559,7 +559,7 @@ the game to establish which deck the engine actually reaches.
 
 The later Blastacular maps Tombstone (`highplains`) and Desolation
 (`derelict`) were absent from the available assets. Their link counts are
-unverified. See [Title updates and maps](../../runtime/title-updates.md).
+unverified. See [Title updates and maps](../../formats/map/title-updates.md).
 
 | Converted H1 scenario | Teleporter | Lift |
 |---|---:|---:|
@@ -1257,7 +1257,7 @@ metadata address, `tag_entry_checked`).
 
 | Field | Where | Type | Confidence | Evidence |
 |---|---|---|---|---|
-| held weapon slot | `U+0x212` | `i8`, -1 none | confirmed | docs/live/live-gamestate.md ("Unit aim, held weapon"): `unit_new` `0xc4410` sets -1; `0xc58f0`, `0xc85c0`, `0xcf3d0` index `+0x218` with it |
+| held weapon slot | `U+0x212` | `i8`, -1 none | confirmed | docs/retail/live-gamestate.md ("Unit aim, held weapon"): `unit_new` `0xc4410` sets -1; `0xc58f0`, `0xc85c0`, `0xcf3d0` index `+0x218` with it |
 | weapon datums | `U+0x218` | `u32[4]` | confirmed | as above; multiplayer fills two |
 | grenade counts | `U+0x23e` | `i8[2]` (frag, plasma) | confirmed offsets, names unverified | live-gamestate.md ("Unit stance"): `0xcdff0` and the HUD index it with `U+0x23c` |
 | magazine count, pointer | `D+0x2c0`, `D+0x2c4` | `i32`, `u32` | confirmed | `0x101a10` (sets a weapon's ammunition from a fraction): `mov eax,[edi+2C0h]; test eax,eax; jle`, then `mov ecx,[edi+2C4h]`; `0x101740` (ammunition between two weapons of one kind) loops over the block with stride `0x5c` (`add esi,5Ch`) |
@@ -1267,7 +1267,7 @@ metadata address, `tag_entry_checked`).
 | rounds loaded | `W+0x22c` (magazine state `+4`) | `i16` | confirmed | as above; magazine states are `0x10` apart (`0x101740`: `add eax,10h; add ebx,10h`) |
 | barrel count, pointer | `D+0x2d0`, `D+0x2d4` | `i32`, `u32` | confirmed | `0x101d20` loops `D+0x2d0` barrels from `D+0x2d4` with stride `0xec` (`imul ecx,0ECh`) |
 | battery used per shot | barrel definition `+0xa8` | `f32` | confirmed | `0x101d20` returns 1 (the weapon "ages") when `D+0x2c0` is 0 or any barrel's `+0xa8` is over 0; the fire path at `0x1036d1` loads `[esi+0A8h]` and calls `0x101db0`, which adds it to `W+0x184` (`addss xmm0,[esi+184h]`, `0x101e39`) and clamps at 1.0 (`[0x45dbc0]`) |
-| battery used | `W+0x184` | `f32`, 0 fresh to 1 dead | confirmed | as above; `0x101a10` writes `1 - fraction` there for an aging weapon; `0x101740` swaps it with a same-kind weapon's when theirs is fresher (`comiss`, then the swap). Skulls' Unlimited Ammo already keeps it at 0 (docs/game/skulls.md) |
+| battery used | `W+0x184` | `f32`, 0 fresh to 1 dead | confirmed | as above; `0x101a10` writes `1 - fraction` there for an aging weapon; `0x101740` swaps it with a same-kind weapon's when theirs is fresher (`comiss`, then the swap). Skulls' Unlimited Ammo already keeps it at 0 (docs/extensions/game/skulls.md) |
 | a weapon's holder | `W+0x14` | `u32` datum | confirmed | live-gamestate.md: the parent; none for a weapon on the ground |
 
 ### 3.6 Weapons and ammunition: how the bot reads them
@@ -1300,11 +1300,11 @@ layer (`Me::arms` is `None`); it never blinds it.
 | Field | Where | Confidence | From |
 |---|---|---|---|
 | zoom levels | `D+0x1fe` (`i16`) | checked on Zanzibar's tags | `boot::touch_glue` (sniper and beam rifle 2; battle rifle, carbine, rocket launcher 1) |
-| aim assist reach | `D+0x20c` `cone_range`, `D+0x214` `pull_range` (`f32`, world units) | confirmed (engine) | [aim-assist.md](../aim-assist.md) (`0x1a50a0`) |
-| triggers block | `D+0x2c8` count, `+0x2cc` pointer, `0x40` each; `+6` the behaviour (`u16`: 0 while held, 1/4/5 once per pull, 2/3 charge) | checked on Zanzibar's tags | `boot::touch_glue`; [halo1/objects.md](../../halo1/objects.md). None on the energy sword |
+| aim assist reach | `D+0x20c` `cone_range`, `D+0x214` `pull_range` (`f32`, world units) | confirmed (engine) | [aim-assist.md](../../extensions/game/aim-assist.md) (`0x1a50a0`) |
+| triggers block | `D+0x2c8` count, `+0x2cc` pointer, `0x40` each; `+6` the behaviour (`u16`: 0 while held, 1/4/5 once per pull, 2/3 charge) | checked on Zanzibar's tags | `boot::touch_glue`; [halo1/objects.md](../../tools/h1/objects/objects.md). None on the energy sword |
 | rounds a second | barrel `+8` (`f32`, the most) | checked on Zanzibar's tags | `boot::touch_glue` |
-| projectiles per shot | barrel `+0x6a` (`i16`) | field order from data, value pattern on retail | [halo1/objects.md](../../halo1/objects.md) |
-| projectile | barrel `+0x8c` (tag reference, datum at `+0x90`) | field order from data, value pattern on retail | [halo1/objects.md](../../halo1/objects.md); the bot accepts it only when the entry's group is `proj` |
+| projectiles per shot | barrel `+0x6a` (`i16`) | field order from data, value pattern on retail | [halo1/objects.md](../../tools/h1/objects/objects.md) |
+| projectile | barrel `+0x8c` (tag reference, datum at `+0x90`) | field order from data, value pattern on retail | [halo1/objects.md](../../tools/h1/objects/objects.md); the bot accepts it only when the entry's group is `proj` |
 | projectile speed | `proj+0x17c` (`f32`, world units a second) | confirmed (engine) | `live-telemetry` (`0xf8487`) |
 | projectile reach | `proj+0x16c` air damage range end, `proj+0xe0` maximum travel (`f32`, world units) | engine and disc | `0xfc016` copies the air endpoint into the live projectile. Blood Gulch's converted shotgun carries Halo 1's endpoint, 3, below its 40-unit travel limit. Coagulation's shotgun has 8 in both fields. |
 
@@ -1333,7 +1333,7 @@ band the trigger works in bursts from Normal up (§3.4). A plasma rifle or plasm
 automatic whose projectile is slower than 150 world units a second,
 keeps its target within 6 and so fires to 7.5 at most
 (`weapons::SLOW_BOLT_BAND`, `SLOW_BOLT_FIRE`): a strafing target steps out
-of slow bolts ([round 1 on Midship](../notes/2026-11-23-bots-natural-round1.md):
+of slow bolts ([round 1 on Midship](../../live/bots/notes/2026-11-23-bots-natural-round1.md):
 the plasma rifle hit 0.42 of its shots under 3 units, 0.17 from 3 to 12
 and almost none beyond). Beyond that the movement closes distance or the player draws
 another weapon. For a visible approaching enemy, the draw considers half
@@ -1465,14 +1465,14 @@ a visibly expired effect or ten seconds without confirmation clears it.
 **Fields.** Traced offline from the XBE with `h2 disasm` and a reading of
 its data section (static, no game run). `E` is the game-engine globals,
 `G` the game globals, `V` the variant (`G+0x13c`), as in
-docs/live/live-gamestate.md. Live telemetry reads none of these yet: it
+docs/retail/live-gamestate.md. Live telemetry reads none of these yet: it
 names the gametype by `V+0x44` and the weapons by tag name.
 
 | Field | Where | Type | Confidence | Evidence |
 |---|---|---|---|---|
 | game-engine globals | `[0x4e9ae8]` | pointer | confirmed | live-gamestate.md; `0x1574c0` zeroes `0x327` dwords of it |
 | engine index | `E+0xc14` | `i32` | confirmed | `0x1574c0` copies `[G+0x180]` (`V+0x44`) there, and writes 0 when the engine has no object or the globals tag lacks its multiplayer block (`0x157578`) |
-| engines | `0x55e4d0[index]` | pointer to a static object whose only dword is its vtable | confirmed | filled by `0x378500`: 1 CTF and 9 Assault share one (`[0x470a5c]` = `0x47f788`, vtable `0x459d18`); 2 Slayer `0x47fc80`, `0x45c6d8`; 3 Oddball `0x47fc84`, `0x45c7a8`; 4 KotH `0x47fc88`, `0x45c878`; 7 Juggernaut `0x47d8f0`, `0x453d38`; 8 Territories `0x47fc8c`, `0x45c948`. 51 thiscall slots each; the slot map is in [notes/2026-11-21-engine-vtables.md](../../engine/notes/2026-11-21-engine-vtables.md) |
+| engines | `0x55e4d0[index]` | pointer to a static object whose only dword is its vtable | confirmed | filled by `0x378500`: 1 CTF and 9 Assault share one (`[0x470a5c]` = `0x47f788`, vtable `0x459d18`); 2 Slayer `0x47fc80`, `0x45c6d8`; 3 Oddball `0x47fc84`, `0x45c7a8`; 4 KotH `0x47fc88`, `0x45c878`; 7 Juggernaut `0x47d8f0`, `0x453d38`; 8 Territories `0x47fc8c`, `0x45c948`. 51 thiscall slots each; the slot map is in [notes/2026-11-21-engine-vtables.md](../../rewrites/notes/2026-11-21-engine-vtables.md) |
 | objective object count | `E+0xc18` | `i32`, at most 8 | confirmed | `0x15e050` (register) bumps it after `cmp eax,8; jae`; `0x15e130` (unregister) moves the last record down and drops it |
 | objective records | `E+0xc1c`, `0x10` each | | confirmed | `0x15e050`: `shl eax,4; lea edi,[eax+ebx+0C1Ch]` |
 | record: the object | `+0` | `u32` datum | confirmed | `0x15e050` stores its first argument; every lookup (`0x15e180`, `0x15e2b4`, `0x15e327`) compares it |
@@ -1732,7 +1732,7 @@ aims at (`Bounce::landing`, the site's `Site::aim`). There is one:
 
 A bounce needs the player primed first: a forced crouch leaves the
 level pair word at -3 and only a landing with it at -3 bounces
-([superbounce.md](../superbounce.md), "The pair word"), and the landing
+([superbounce.md](../../live/superbounce/superbounce.md), "The pair word"), and the landing
 must come in fast enough: a standing jump lands at about −3 units/s and
 never bounces on Ascension's patch, which needs −5.4. The measured spot
 is therefore a drop from its takeoff (`spots::Site::measured`: fall 2.43,
@@ -1769,7 +1769,7 @@ one that needs a fall is dropped onto from its takeoff or a ledge
 (below).
 
 **Verified spots.** The map's verified file (`<data>/bots/<map>.verified`,
-written by `superbounce.verify`, [superbounce.md](../superbounce.md),
+written by `superbounce.verify`, [superbounce.md](../../live/superbounce/superbounce.md),
 "Verifying spots") is read beside the scan (`spots::verified_for`,
 cached; `spots::store_verified` merges a batch in and bumps
 `spots::generation`, so a bot's spots are rebuilt). A proven spot is
@@ -1781,7 +1781,7 @@ file's directory when it starts (`spots::set_verified_dir`, from
 `bots_nav_auto`).
 
 **Learned knobs.** The map's learned file (`<data>/bots/<map>.learned`,
-written by a sim's training run, [bounce-search.md](../bounce-search.md)) is
+written by a sim's training run, [bounce-search.md](../../live/bots/training/bounce-search.md)) is
 read from the same directory (`spots::learned_for`, cached;
 `spots::store_learned` replaces a site's line after a training round and
 bumps `spots::generation`). `Known::for_map` gives each site its line's
@@ -1827,7 +1827,7 @@ a walk-length function over the nav mesh:
    moves the body less than 0.002 units a tick for 12 ticks
    (`glitches::SETTLE_STILL_TICKS`) jumps from where it is, since a
    primed body that stands still 38 ticks sleeps and wakes with its word
-   at 0 ([superbounce.md](../superbounce.md), "Charge"). For a site that needs a fall, walk to its **launch
+   at 0 ([superbounce.md](../../live/superbounce/superbounce.md), "Charge"). For a site that needs a fall, walk to its **launch
    point** (`bounce_route::launch_from`): its takeoff when it has one,
    else its **launch floor** (`bounce_route::launch_floor`: the nav
    mesh's point nearest the site's aim sideways, within 3 units, whose
@@ -2004,7 +2004,7 @@ it is planned at the next sample from where the bot stands and played as
 the bot's whole pad (`mind::order`, through `RoutePad`, as an
 `input.route` is; a death or a change of map ends it, recorded as `died`
 or `map_changed`): the bot fights and picks up nothing until it is over
-(the agent API's `bots.bounce_to`, docs/runtime/agent-api.md). A route
+(the agent API's `bots.bounce_to`, docs/extensions/agent/agent-api.md). A route
 gives up after 200 s. `bots.bounce_status` gives its step and the step's
 phase and try, the last touchdown, and a log of each step and phase
 change (the last 64). `PadSource::hold_pad` (`Phantoms::hold_pad`) holds
@@ -2046,7 +2046,7 @@ it ends when the bot sees an enemy.
   before.
 
 `h2 agent world.breakable` reads the same mask
-([agent-api.md](../../runtime/agent-api.md#worldbreakable-broken-glass)).
+([agent-api.md](../../extensions/agent/agent-api.md#worldbreakable-broken-glass)).
 Tests (`cargo test -p bots`): `glass::tests` (only flagged, indexed
 surfaces are panes; the walk in goes through the low piece and under the
 lip's; a piece is whole while its bit is set),
@@ -2070,7 +2070,7 @@ is a practice loop (`mind::practice`, ahead of everything else in
 
 1. stand a moment, looking round (20 to 60 ticks at first, then 45 to
    150 between tries, drawn each time), stepping out of any player's
-   way ([Letting players go first](../bots.md#letting-players-go-first));
+   way ([Letting players go first](../../live/bots/bots.md#letting-players-go-first));
 2. pick a site within 120 units that a route reaches, the best weighed
    first (`practice::weight`):
 
@@ -2090,13 +2090,13 @@ is a practice loop (`mind::practice`, ahead of everything else in
    A try that failed on the way (a walk, a prime, no route) blacklists
    the site for a while (`Stuck::blacklist`), so the next try is
    somewhere else, and counts against what it failed at (below); a
-   landing that did not bounce is shrugged off ([Fumbles](../bots.md#fumbles)).
+   landing that did not bounce is shrugged off ([Fumbles](../../live/bots/bots.md#fumbles)).
    With no crouch spot to prime at (and the word not −3) or no site a
    route reaches, it waits 300 ticks and looks again (`waiting`);
 3. run the bounce route to the site (`bounce_route::plan_site`: that one
    site, priming at its paired crouch spot, then the jump or the drop,
    the touchdown classified, over once down from the launch; going on
-   into a chain when it planned one, [Chains](../bots.md#chains)), and tally
+   into a chain when it planned one, [Chains](../../live/bots/bots.md#chains)), and tally
    it: a try, a bounce when the route ended done by the site, else why
    (the route's error, or the landing's result for one that landed
    without launching).
@@ -2248,7 +2248,7 @@ usually picks another.
 **Chains**
 
 A chain is the 2nd to 6th bounce with no ground between
-([superbounce.md, "The rule"](../superbounce.md#the-rule)). At the start
+([superbounce.md, "The rule"](../../live/superbounce/superbounce.md#the-rule)). At the start
 of a try the bot may plan one (`bounce_route::chain`): from the site's
 launch, the sites a flight can come down on without touching the
 ground, the least steering first (the site itself among them, straight
@@ -2270,7 +2270,7 @@ counted, a touchdown at or over the link's `need`, and a V's arm only
 from across its bisector. No flight after a bounce has been traced, and
 whether a seam bounces a landing at a chain's speed (8 to 13 units/s
 in, against the 5.3 the measured drops come in at) is open
-([superbounce.md, "What is known about a second bounce"](../superbounce-ghosts-medals.md#what-is-known-about-a-second-bounce)):
+([superbounce.md, "What is known about a second bounce"](../../live/superbounce/superbounce-ghosts-medals.md#what-is-known-about-a-second-bounce)):
 `Ballistic::max_speed_in` is where a measured window goes, and until
 then a bot tries chains the game may not file.
 
@@ -2295,7 +2295,7 @@ site it found (`bots: bounce drill: site ... (a drop), aim ..., start
 ..., N sites known`), after any `no known site` said while the map's
 spots were still coming in.
 
-**Training.** A sim match's `[train]` ([bounce-search.md](../bounce-search.md),
+**Training.** A sim match's `[train]` ([bounce-search.md](../../live/bots/training/bounce-search.md),
 "Scheduling a batch") makes the practice fly the run's board instead
 (`Mind::set_train`, from `learn::current`; `learn::shared` keeps the
 board, built at the first pick from the known sites once the map's scan
@@ -2346,7 +2346,7 @@ about 0.5 units/s sideways at −5.4 near (−10.13 to −10.3, 3.85 to
 whatever the air stick asks, since the stick can't push a flight past
 about 1.2 units/s. A landing braked to a standstill over the crease
 fell through it once. The numbers are in
-[the bounce-practice notes](../notes/2026-11-21-bot-bounce-sim.md), "The
+[the bounce-practice notes](../../live/bots/notes/2026-11-21-bot-bounce-sim.md), "The
 drill four ways"; the route's plan for it is the drop above.
 
 The bots spread over the sites by claims on a board the process shares
@@ -2363,7 +2363,7 @@ verifier too.
 Each bounce a practising bot makes is recorded by the game as a ghost
 run, and the best run of each spot is kept in `<map>.ghosts` beside the
 spots and verified files, proving the spot as it goes
-([superbounce.md](../superbounce.md#ghost-runs)). Nothing in the bots crate
+([superbounce.md](../../live/superbounce/superbounce.md#ghost-runs)). Nothing in the bots crate
 records it: the game reads the bots' units each tick.
 
 The practice also queues an event for each route it starts, the first
@@ -2375,7 +2375,7 @@ chain's `links` planned, its `fumble` and whether it goes `again`;
 (`Yielded` with the ticks `waited` and whether it `gave_up`) and each
 step out of a player's way (`SteppedAside`); at most 64 between takes,
 the oldest dropped. `Mind::take_practice_events` drains them; sim mode counts them
-into its report ([sim.md, "Bounce practice"](../../runtime/sim.md#bounce-practice)).
+into its report ([sim.md, "Bounce practice"](../../live/sim-bench/sim.md#bounce-practice)).
 
 ### Tuning the bounce: field table
 
@@ -2447,7 +2447,7 @@ to check.
 Legendary with Glitches on Lots. The agent API reads what happened:
 `world.object player.N physics` (havok_pos, havok_velocity, airborne,
 crouch), `havok.contacts {object: player.N}` and `trace.start player.N`
-for a row every tick ([agent-api.md](../../runtime/agent-api.md)). Each line
+for a row every tick ([agent-api.md](../../extensions/agent/agent-api.md)). Each line
 is a yes or no:
 
 1. **Off.** Glitches Off: in five minutes no bot does any of the below.
@@ -2495,7 +2495,7 @@ interact with vehicles, try and board, go and take, lock on with
 | boarding target seat | `S+0x3e` | `i16` | traced | `0x000c92c0`, `h1objects::rebuild::SEAT_BOARDING` |
 | entry marker and admission limits | `S+0xc`, `+0x98`, `+0x9c`, `+0xa0`, `+0xa4` | string ID, four `f32`s | traced and disc-checked | `0x000c6fb0` resolves the marker, with the object's origin for an empty ID. `0x000c9040` checks eye-to-marker radius, marker facing, look cone and distance to the vehicle. See `h1objects/tests/vehicle_ground_disc.rs`. |
 | render-model reference and marker data | `V+0x38` → `hlmt+4` → `mode` | tag datums | traced and disc-checked | `defs/obje.txt` and `defs/hlmt.txt`. In `defs/mode.txt`, `mode+0x58` is the `0xc`-byte group block (ID `+0`, markers at `+4`); the `0x24`-byte marker holds variant indices at `+0/+1`, a node at `+2`, translation `+4` and quaternion `+0x10`. |
-| live marker transform | `O+0x114/+0x116` | block size and signed relative offset | traced | [native-renderer.md](../../graphics/native-objects.md#research-points-code-unless-marked-h2-disasm). Stride `0x34`; matrix scale `+0`, forward `+4`, left `+0x10`, up `+0x1c`, position `+0x28`. |
+| live marker transform | `O+0x114/+0x116` | block size and signed relative offset | traced | [native-renderer.md](../../rewrites/native-render/objects/native-objects.md#research-points-code-unless-marked-h2-disasm). Stride `0x34`; matrix scale `+0`, forward `+4`, left `+0x10`, up `+0x1c`, position `+0x28`. |
 | chassis dimensions | `mode+0x14` compression block | position bounds | disc-checked | `defs/mode.txt`; each record begins with six floats giving xyz min/max. The planner uses lateral extent and vertical span, with margin and class fallbacks **[guess]**. |
 | vehicle type | `V+0x1f0` | `u16` | traced and disc-checked | `0xef545` compares it with 5 and 6. `h1objects::rebuild::H1_VEHICLE_TYPE` and its disc test compare the classes by vehicle (tank 0, jeep 1, scout 4, fighter 5, turret 6). |
 | fighter secondary weapon | `V+0x1c0`, `weap+0x2c8/+0x2d0` | weapon references, trigger and barrel blocks | traced and disc-checked | `defs/unit.txt` and `bots::arms`. The retail Ascension Banshee weapon has two triggers and barrels. Barrel 1's projectile is `banshee_bomb`. The tag establishes availability in the weapon definition. The game decides whether the variant will fire it. |
@@ -3480,7 +3480,7 @@ ran. They now join the lobby as a real peer does.
   handicap put back to none, a team move) move the membership counters once, after all of them, not
   once per phantom, so the game rebuilds what depends on the membership
   once (`Phantoms::tick`, `Repairs`). `bots.stats` counts the frames that
-  wrote and each kind of repair ([agent-api.md](../../runtime/agent-api.md#bot-combat)).
+  wrote and each kind of repair ([agent-api.md](../../extensions/agent/agent-api.md#bot-combat)).
   Thirty writing frames in a row mean the game undoes a repair every
   frame; the log says so once per run (`bots: phantoms: the session's
   membership was rewritten on 30 frames in a row (...)`), with the
@@ -3570,7 +3570,7 @@ active flag for Phantom and unmapped slots.
 The sound owner check leaves a Clanker's attached weapon and unit sounds
 positioned. The retail mixer selects a human listener and handles
 distance, panning and obstruction. A human's first-person sound uses the
-retail owner check. The [agent's active listener list](../../runtime/agent-api.md#audio-voice-routing)
+retail owner check. The [agent's active listener list](../../extensions/agent/agent-api.md#audio-voice-routing)
 shows the slots and camera positions the game can select.
 
 ### 5.1 The user's Halo 1 run
@@ -3598,7 +3598,7 @@ the game).** Read from the log tail and the disassembly; no run yet.
   `four_phantoms_in_one_frame_get_a_peer_each`.
 - **The crash is not the peers.** `#GP` at `0x28c589` is `movaps xmm1,
   [eax]` in `0x28c530`, codec 8's (`blend_screen`) interpolated rotation
-  (the codec table in docs/engine/engine-map.md), called from the
+  (the codec table in docs/retail/engine-map.md), called from the
   evaluation setup `0x2798a0` (return `0x279d2c`). `eax` was
   `0x820f922c`: not 16-byte aligned, so `movaps` faults. The address is
   the stream (`[0x504480]`) plus `0x20` plus channel × stride plus frame
@@ -3624,7 +3624,7 @@ the game).** Read from the log tail and the disassembly; no run yet.
   is a 404 the client could not tell apart: the same status comes from a
   route the server does not have (`no such endpoint`: a server older than
   the roster endpoint, or a Worker hub still on an older release, see
-  docs/live/live-worker.md), which the client reported as a refused
+  docs/live/live-worker/live-worker.md), which the client reported as a refused
   session. The roster request now goes out after a read of the session as
   its host confirms the server has it (a bounded wait under `Retry`),
   and the 404's message decides the result: a missing route is
@@ -3650,7 +3650,7 @@ its slot. The control builder copies those arrays at `0x186570` and tests
 the relevant `k`. Finally `0x187029..0x187083` writes the record that the
 host consumes at `0x14d6d4..0x14d7e7`. The host translates that record
 to unit controls at `0x1505f0`. This is the same Default layout local
-Clanker profiles use. [Controller layout trace](../../input/controller-layouts.md)
+Clanker profiles use. [Controller layout trace](../../platform/input/controller-layouts.md)
 
 | Default pad input | Record field and timing | Local evidence |
 |---|---|---|
@@ -3928,7 +3928,7 @@ that peer. The scale uses retail's latency calculation, interpolating
 from six bars at 60 ms to one at 800 ms with nearest-even rounding.
 The pregame lists show voice activity. The agent reads the same
 connection ratings for their members through
-[`ui.lobby.players`](../../runtime/agent-api.md#ui-what-the-menus-show).
+[`ui.lobby.players`](../../extensions/agent/agent-api.md#ui-what-the-menus-show).
 
 ### 6. Phantom players in the game record: BOT mark and game-only stats detail
 
@@ -4055,7 +4055,7 @@ A row that is off leaves the list and the rows under it close up
 (`custom_games::Menu::layout`): without the co-op row
 (`H2_NO_COOP_ROW=1`) Custom Games is 3 and Mods 7. The lobby switches to
 the mode a row asks for at its first panel update
-([party-lobby.md](../party-lobby.md), "The modes"). `h2 bots test` drives
+([party-lobby.md](../../extensions/game/party-lobby.md), "The modes"). `h2 bots test` drives
 Custom Games at row 4.
 
 A moved retail row's press rewrites the press record's row (`[[esp+8]]`)
@@ -4165,7 +4165,7 @@ the GAME MODE picker changes mode, and its MULTIPLAYER mode is the one
 matchmaking lobby. There, action 9 reads Change Playlist... and lists
 the clanker and the human hoppers on one page (`clankermatch::Scope::All`),
 so the playlist picked is the Clanker or non-Clanker choice
-([party-lobby.md](../party-lobby.md#the-modes)).
+([party-lobby.md](../../extensions/game/party-lobby.md#the-modes)).
 
 ### 8.4 Search and lobby: the four steps in full
 
@@ -4375,7 +4375,7 @@ lobby never started.
   map status (`0x6e0f0`) and arbitration status (`0x72140`). For a full
   lobby that returns to the party, `live.matchmaking.trace` retains these
   inputs, the guest matchmaking result and the target key release.
-  [Agent API](../../runtime/agent-api-host.md#matchmaking-transitions)
+  [Agent API](../../extensions/agent/agent-api-host.md#matchmaking-transitions)
 - **Arbitration starts when the lobby fills.** Only a full, map-ready
   lobby reaches `0x71ac2`: it makes the round (`0x73ae0`,
   `XOnlineArbitrationCreateRoundID`) and sets it on the target
@@ -4533,7 +4533,7 @@ of one and of two), `-p live-worker a_clankermatch_game`.
      zoom and flashlight directly, add a scripted phantom in a hosted
      custom game with `sim.player.add`. Send right-stick clicks on a scoped
      weapon and White presses where a flashlight is available with
-     `sim.player.pad`. See the [agent API](../../runtime/agent-api.md).
+     `sim.player.pad`. See the [agent API](../../extensions/agent/agent-api.md).
    - Put a pickup, an empty vehicle and a slowly moving enemy vehicle in
      reach in separate attempts. Watch held X take the pickup, enter the
      free seat and board the occupied vehicle. Check the bot's unit parent
@@ -4735,7 +4735,7 @@ can also be checked with `h2 bots test` (§13).
      from the committed BSP for the running map
      (`autonav::collision_edited`, `cache::walls_of`), with no visibility
      grid, and leaves the nav mesh as it was
-     ([realtime-edits.md](../../editor/realtime-edits.md), "Collision").
+     ([realtime-edits.md](../../apps/studio/realtime-edits.md), "Collision").
    - **Visibility grid** (`bots::vis`, `<map>.<bsp>.vis`): which cells of
      walkable space never see each other, so `Walls::clear` skips the ray
      (§3.1, "Visibility grid"). Built and written by the same worker,
@@ -4771,7 +4771,7 @@ can also be checked with `h2 bots test` (§13).
        splits collision probes, tactical place scoring and grid rows
        across `background::workers` lowered threads
        (`vis::Threads::background`). The budget defaults to a quarter
-       of the cores ([background-work.md](../../runtime/background-work.md)).
+       of the cores ([background-work.md](../../runtime/background/background-work.md)).
        `h2 bots nav` uses half the cores, up to eight, at the default
        priority (`vis::Threads::foreground`).
      - **Cold builds.** `cache::build_with` reads each collision surface
@@ -4792,7 +4792,7 @@ can also be checked with `h2 bots test` (§13).
        `Vfs::resolves_on_use` and defers a cold package until the game
        opens it. On Unix the worker pins a detached reader for the mounted
        disc, file, store or overlay and does its IO outside the VFS lock
-       ([maps.md](../maps.md) section 2).
+       ([maps.md](../../formats/content/maps.md) section 2).
      - **The fingerprint** is FNV-1a (64-bit) over the map's 2 KiB cache
        header, which holds its size, the tag index's offsets, its name and
        the XOR checksum of the rest (every map writer here recomputes it).
@@ -4805,7 +4805,7 @@ can also be checked with `h2 bots test` (§13).
        keyed by SHA-256 of its exact `.bots` bytes and the grid version.
        Entries are checksummed and disposable. They live under `bots`
        in the cache directory
-       ([storage.md](../../runtime/storage.md#host-directories)).
+       ([storage.md](../../runtime/vfs/storage.md#host-directories)).
        A cache miss or inaccessible cache uses the local build path.
        Every file the game loads is still written under `<data>/bots`.
      - **The generator version** (`cache::GENERATOR`) is bumped whenever
@@ -5327,7 +5327,7 @@ can also be checked with `h2 bots test` (§13).
      The custom-game driver applies Aggression, Aim style and Taunts to
      existing seats as described in §7.
    - **The page** is the shared settings dialog, `clankers`
-     (`content/ui/screens/clankers.yaml`; docs/game/ui-builder.md "The
+     (`content/ui/screens/clankers.yaml`; docs/extensions/game/ui-builder.md "The
      settings dialog"): eight `setting:` rows over the settings above, on
      the lobby's own settings dialog, Quick Options, inside and out:
      Quick Options' panel, header ("CLANKERS"), list (its `setting_lists`
@@ -5358,7 +5358,7 @@ can also be checked with `h2 bots test` (§13).
      game's lobby (retail mode 2: the party lobby's CUSTOM GAMES, FORGE
      and FIREFIGHT modes, `clankers::admits_page`). In the co-op and the
      matchmaking lobby they stand down and come back in a custom mode
-     (`Driver::set_lobby`, [party-lobby.md](../party-lobby.md#clankers-by-tab)).
+     (`Driver::set_lobby`, [party-lobby.md](../../extensions/game/party-lobby.md#clankers-by-tab)).
    - **Nav meshes early.** A map picked in the lobby's map list with
      Clankers on, or Clankers coming on after a map was picked, asks
      `bots::autonav::build_soon` for its mesh (`clankers::map_picked`).
@@ -5545,7 +5545,7 @@ can also be checked with `h2 bots test` (§13).
      (5 on Normal, 4 on Heroic, 3 on Legendary, one per 8 ticks for an
      automatic).
    - **Dual wielding** (unit `+0x213`, the left hand's slot, traced in
-     docs/live/live-gamestate.md and `boot::touch_glue`). The left gun
+     docs/retail/live-gamestate.md and `boot::touch_glue`). The left gun
      reads as `Arms::left`; the left trigger fires it with the right's
      aim (`weapons::LeftHand`: a charge gun charges and lets go on target,
      a once-per-pull gun is pulled at its rate). An automatic in the left
@@ -5582,7 +5582,7 @@ can also be checked with `h2 bots test` (§13).
        plasma's `proj +0x17c` initial velocity, already confirmed, gives
        the throw speed);
      - the gravity the projectile update takes off a projectile's z
-       (`0x000f9726`, docs/live/live-telemetry.md): the global it loads
+       (`0x000f9726`, docs/live/live-telemetry/live-telemetry.md): the global it loads
        and the `proj` field that scales it (air gravity scale);
      - in `proj`: the detonation timer and whether it starts at the first
        touch, the material response block (offset, stride, the
@@ -6239,7 +6239,7 @@ join check includes any phantom wait or failure reasons.
 
 Single lines whose names or values the page no longer carries.
 
-- (`0x1c83d8`, [ai-control.md](../../halo1/ai-control.md)) and the game state
+- (`0x1c83d8`, [ai-control.md](../../extensions/h1-runtime/ai-control.md)) and the game state
 - (`Observations::moving`, `firing`); perception keeps only the bits of
 - the body is within 1.5 world units (about 4.5 m: `emote::NEAR`, the
 - (`crates/live/bots/src/arms.rs`), and a pure decision (`arms::plan`) turns

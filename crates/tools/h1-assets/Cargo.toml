@@ -1,6 +1,6 @@
 [package]
 name = "h1-assets"
-description = "Halo 1 assets as Halo 2 tags: bitmaps, models, sounds, skies and text, read from Xbox cache files (docs/halo1/README.md)"
+description = "Halo 1 assets as Halo 2 tags: bitmaps, models, sounds, skies and text, read from Xbox cache files (docs/tools/h1/README.md)"
 edition.workspace = true
 version.workspace = true
 license.workspace = true

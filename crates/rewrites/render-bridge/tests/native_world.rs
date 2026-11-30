@@ -1,4 +1,4 @@
-//! The `native-world` feature (docs/graphics/native-renderer.md): the one
+//! The `native-world` feature (docs/rewrites/native-render/native-renderer.md): the one
 //! frame builds the world's lists itself, so its plan places no hook, and its
 //! snapshot policy is a section.
 #![cfg(feature = "native-render")]

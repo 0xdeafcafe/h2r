@@ -1,5 +1,5 @@
 //! The palette survey: the surfaces a level is made of, for the Material
-//! picker (docs/game/forge-blockout.md, "Materials").
+//! picker (docs/extensions/forge/forge-blockout.md, "Materials").
 //!
 //! [`survey`] reads the scenario's structure BSPs: each drawn part's
 //! shader, its triangles and their texture coordinates, and the global

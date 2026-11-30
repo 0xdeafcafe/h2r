@@ -1,6 +1,6 @@
 //! The rest of the post-update shell (slice 4 of
-//! docs/engine/sim-rewrite-objects.md; contract in
-//! docs/engine/object-update.md, "Slice 4 bodies"): the physics component
+//! docs/rewrites/sim-objects/sim-rewrite-objects.md; contract in
+//! docs/rewrites/sim-objects/object-update.md, "Slice 4 bodies"): the physics component
 //! to object transform `bc5e0`, the attachment refresh `bef30` and the
 //! node-matrix notify `be1d0`. `bc820` calls all three; the bounds
 //! `bdef0` is in `bounds.rs`, the node matrices `bd090` in `pose.rs`.

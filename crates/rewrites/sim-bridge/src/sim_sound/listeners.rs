@@ -1,4 +1,4 @@
-//! `0x127400`: the listener update (docs/engine/sound-instances.md,
+//! `0x127400`: the listener update (docs/rewrites/sim-sound/sound-instances.md,
 //! "Entries"). For each of the four local users it fills the user's
 //! listener row in the sound globals (`+0x88`, `0x48` bytes a user) from the
 //! user's camera: the position, the BSP location and the orientation basis

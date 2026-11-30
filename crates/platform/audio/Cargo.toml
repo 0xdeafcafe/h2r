@@ -21,7 +21,7 @@ device = [
 ]
 # The mixer's machine-snapshot section (src/snap.rs). `snapshot` pulls the
 # runtime (guest memory through mmap) and zstd (C), so the wasm32 build
-# leaves it out (docs/runtime/wasm32-port.md).
+# leaves it out (docs/runtime/web-runtime/wasm32-port.md).
 snapshot = ["dep:snapshot"]
 # The snapshot section's compression (snapshot's `zstd`, C), on by default.
 zstd = ["snapshot?/zstd"]

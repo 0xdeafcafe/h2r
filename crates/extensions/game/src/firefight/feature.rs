@@ -1,4 +1,4 @@
-//! The `firefight` feature (docs/game/firefight.md, "The host runtime"):
+//! The `firefight` feature (docs/formats/firefight/firefight.md, "The host runtime"):
 //! the runtime at the game's start and at each tick boundary, and the
 //! agent API's view of it.
 //!
@@ -23,7 +23,7 @@
 //!
 //! A Forge session's **Test waves** reaches the runtime through
 //! [`WaveTests`] ([`wave_tests`]): the session asks, and the tick hook
-//! starts the test at the next boundary (docs/game/forge-firefight.md,
+//! starts the test at the next boundary (docs/extensions/forge/forge-firefight.md,
 //! "Test waves").
 
 use std::collections::BTreeSet;
@@ -116,7 +116,7 @@ fn manifest() -> hooks::Manifest {
         FEATURE,
         "Firefight: the director and its host log on a kit map",
     )
-    .doc("docs/game/firefight.md")
+    .doc("docs/formats/firefight/firefight.md")
 }
 
 /// Whether the `firefight` feature is on under `switches`, by its
@@ -341,7 +341,7 @@ pub fn install_with(
 }
 
 /// What a Forge session asks of the runtime for **Test waves** and **Stop
-/// waves** (docs/game/forge-firefight.md, "Test waves"). Each call runs on
+/// waves** (docs/extensions/forge/forge-firefight.md, "Test waves"). Each call runs on
 /// the game thread; a start is taken at the next tick boundary.
 pub trait WaveTests: Send + Sync {
     /// Start a test of `def` at seed 0 and Normal

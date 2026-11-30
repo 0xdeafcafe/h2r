@@ -1,4 +1,4 @@
-//! Reviews (docs/editor/editor-guide-content.md, "Reviewing agent work"):
+//! Reviews (docs/apps/studio/guide/editor-guide-content.md, "Reviewing agent work"):
 //! the work agents leave for the owner's verdict, listed by the Review
 //! panel (`ui/review.rs`) and `review.*` (`api/review.rs`).
 //!

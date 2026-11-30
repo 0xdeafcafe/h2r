@@ -1,5 +1,5 @@
 //! A start entry's request record read into the table's
-//! [`Request`] (docs/engine/sound-instances.md, "Admission").
+//! [`Request`] (docs/rewrites/sim-sound/sound-instances.md, "Admission").
 //!
 //! The record and the four arguments are the ones `0x126000` reads: the
 //! tag, a channel byte, the record, a promotion rule. Field by field the

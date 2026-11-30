@@ -1,7 +1,7 @@
 //! Halo 1 objects as Halo 2 tags.
 //!
 //! Object definitions carry source fields and references. The native program
-//! and physics layouts are described in `docs/halo1/objects.md`.
+//! and physics layouts are described in `docs/tools/h1/objects/objects.md`.
 
 use std::collections::HashMap;
 
@@ -205,7 +205,7 @@ pub mod h2 {
     pub const DEFAULT_VARIANT: usize = 0x30;
     pub const MODEL: usize = 0x34;
     /// Attachments: `0x18` each, an 8-byte reference first (E,
-    /// `docs/formats/objects.md`).
+    /// `docs/formats/tags/objects.md`).
     pub const ATTACHMENTS: usize = 0x94;
     pub const ATTACHMENT: usize = 0x18;
     /// `weap` root.
@@ -281,11 +281,11 @@ pub fn region_map(
 }
 
 /// Halo 1's cache keeps speeds per tick; Halo 2's tags hold them per
-/// second (S, docs/halo1/objects.md).
+/// second (S, docs/tools/h1/objects/objects.md).
 pub const TICKS_PER_SECOND: f32 = 30.0;
 
 /// Halo 1's health powerup type, which Halo 2 handles the same way
-/// (docs/halo1/health.md).
+/// (docs/extensions/h1-runtime/health.md).
 pub const POWERUP_HEALTH: i16 = 5;
 
 /// The rebuilt player-emblem instance, using Halo 2's emblem draw program.
@@ -337,7 +337,7 @@ pub struct Tree {
     /// What installing the sounds left out, and why.
     pub audio_notes: Vec<String>,
     /// The HUD each owner (the player biped) can switch between at game
-    /// start (`boot::hud`; docs/halo1/hud.md).
+    /// start (`boot::hud`; docs/extensions/h1-runtime/hud.md).
     pub hud_swaps: Vec<HudSwap>,
     /// Where the player's Halo 1 HUD centres the motion sensor's blips
     /// ([`crate::h1hud::sensor_centre`]), for `boot::hud_swap`.
@@ -724,7 +724,7 @@ fn add_point_markers(model: &mut h1_assets::models::h1::Model, points: &[Powered
 
 /// The `hlmt` field a rebuilt biped's converted dialogue goes in: the
 /// model's dialogue (`+0x8c`, `udlg`; V: where retail models name theirs,
-/// `docs/formats/objects.md`).
+/// `docs/formats/tags/objects.md`).
 pub const DIALOGUE_FIELD: &str = "udlg_ref_8c";
 
 /// A rebuilt unit's material effects (`obje +0x54`, `foot`).
@@ -1534,7 +1534,7 @@ impl<'a> Converter<'a> {
     /// physics slots, as retail static scenery with no `phmo`; neither
     /// makes scenery solid (the engine gives scenery no Havok body), so
     /// each placement's collision is merged into the level's
-    /// (`h1convert::scenery_collision`; docs/halo1/objects.md, "Collision
+    /// (`h1convert::scenery_collision`; docs/tools/h1/objects/objects.md, "Collision
     /// for Havok").
     fn scenery(&mut self, tag: &Tag) -> Result<TagId> {
         let bytes = self.h1.tag_data(tag)?;
@@ -3612,7 +3612,7 @@ impl Converter<'_> {
         if widgets.is_empty() {
             return Err(Error::Invalid(format!("{}: no drawable element", tag.name)));
         }
-        // Halo 1's grenade HUDs (docs/halo1/hud.md "Grenades"): each type's
+        // Halo 1's grenade HUDs (docs/extensions/h1-runtime/hud.md "Grenades"): each type's
         // grhi, shown while that type is selected, after the unit's.
         let grenades = crate::h1hud::grenade_huds(self.h1)?;
         let mut texts = Vec::new();

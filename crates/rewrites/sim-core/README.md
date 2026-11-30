@@ -23,7 +23,7 @@ Shared ground for the native simulation: bit-level math types, the exact SSE-ord
 
 ## Docs
 
-- [engine/sim-rewrite.md](../../../docs/engine/sim-rewrite.md)
-- [engine/collision-queries.md](../../../docs/engine/collision-queries.md)
-- [engine/sim-rewrite-objects.md](../../../docs/engine/sim-rewrite-objects.md)
-- [perf/sim-budget.md](../../../docs/perf/sim-budget.md)
+- [engine/sim-rewrite.md](../../../docs/rewrites/sim-rewrite.md)
+- [engine/collision-queries.md](../../../docs/rewrites/sim-collision/collision-queries.md)
+- [engine/sim-rewrite-objects.md](../../../docs/rewrites/sim-objects/sim-rewrite-objects.md)
+- [perf/sim-budget.md](../../../docs/live/sim-bench/sim-budget.md)

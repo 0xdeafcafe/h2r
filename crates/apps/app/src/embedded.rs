@@ -1,6 +1,6 @@
 //! The shell for a native host that owns the window and the run loop
-//! (the tvOS and iOS apps, platform/tvos and platform/ios; docs/runtime/tvos.md,
-//! docs/runtime/ios.md; later the UWP app for Xbox, docs/runtime/windows.md), in place
+//! (the tvOS and iOS apps, platform/tvos and platform/ios; docs/apps/h2host/tvos.md,
+//! docs/apps/h2host/ios.md; later the UWP app for Xbox, docs/apps/app/windows.md), in place
 //! of winit's.
 //!
 //! The host hands over its surface ([`host_surface`]) and calls [`Embedded::redraw`] from
@@ -11,7 +11,7 @@
 //! player-one pad (no key or mouse events arrive; the pad tracks the
 //! device last used, for the button icons). Text typed into the game's
 //! virtual keyboard comes from the host's system keyboard through
-//! [`Embedded::keyboard`] (docs/input/host-keyboard.md).
+//! [`Embedded::keyboard`] (docs/platform/input/host-keyboard.md).
 
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -35,7 +35,7 @@ pub mod host_surface {
     /// The surface the host passes as `layer`: a XAML `SwapChainPanel`
     /// (its `IInspectable*`), which wgpu's DX12 backend binds a swap chain
     /// to through `ISwapChainPanelNative`. The UWP host (Xbox Dev Mode,
-    /// docs/runtime/windows.md) owns it; wgpu 30 has no `CoreWindow` target.
+    /// docs/apps/app/windows.md) owns it; wgpu 30 has no `CoreWindow` target.
     #[cfg(windows)]
     pub const NAME: &str = "SwapChainPanel";
 

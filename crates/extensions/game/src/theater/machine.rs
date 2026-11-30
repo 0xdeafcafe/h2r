@@ -1,5 +1,5 @@
-//! A client's film is its machine (docs/game/film-format.md, "The machine
-//! tape"; docs/game/theater-design-recording-playback.md, "Kinds of
+//! A client's film is its machine (docs/live/film/film-format.md, "The machine
+//! tape"; docs/live/theater-state/theater-design-recording-playback.md, "Kinds of
 //! game").
 //!
 //! A client of a System Link or Live game another console hosts is sent

@@ -1,4 +1,4 @@
-//! The render thread's display-rate loop (docs/graphics/framescene.md,
+//! The render thread's display-rate loop (docs/rewrites/frame-scene/frame-scene.md,
 //! section 7 and slice 8): which display frames are drawn between two
 //! taken scenes, and at what alpha.
 //!

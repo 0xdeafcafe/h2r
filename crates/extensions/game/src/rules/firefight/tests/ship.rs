@@ -1,4 +1,4 @@
-//! The drop ship in the director's script (docs/game/firefight.md, "The
+//! The drop ship in the director's script (docs/formats/firefight/firefight.md, "The
 //! drop ship"): a squad arrives by ship when the zone has a path and the
 //! ship is free, and every other squad arrives on foot.
 

@@ -1,6 +1,6 @@
 //! The game's own globals: options and variant, game time, the local
 //! players, and the multiplayer engine's statistics
-//! (docs/live/live-gamestate.md, docs/runtime/level-boot.md).
+//! (docs/retail/live-gamestate.md, docs/apps/app/level-boot.md).
 //!
 //! Each structure is reached through the pointer a [`crate::global`]
 //! holds: [`GameGlobals::current`] reads [`crate::global::GAME_GLOBALS`].
@@ -27,8 +27,8 @@ pub fn through<V: View, M: Mem + ?Sized>(m: &M, global: &Global) -> Result<Optio
 }
 
 /// XOR checksum in the loaded v8 cache header. CACHE_MAP_NAME is its
-/// name at +0x198 (docs/live/live-gamestate.md); the checksum word is at
-/// +0x2d0 (docs/formats/map-format.md, "Checksum").
+/// name at +0x198 (docs/retail/live-gamestate.md); the checksum word is at
+/// +0x2d0 (docs/formats/map/map-format.md, "Checksum").
 pub fn cache_checksum<M: Mem + ?Sized>(m: &M) -> Result<u32, Fault> {
     crate::Off::<u32>::new(0x2d0).read(m, global::CACHE_MAP_NAME.base - 0x198)
 }
@@ -39,7 +39,7 @@ crate::layout! {
         /// The active structure-BSP index (confirmed: `0x0011c1b0` and
         /// `0x00137d40` index the scenario's BSP block with it).
         ACTIVE_BSP active_bsp @ 0x2: i16,
-        /// "A map is active" (docs/runtime/level-boot.md).
+        /// "A map is active" (docs/apps/app/level-boot.md).
         MAP_ACTIVE map_active @ 0x1120: u8,
         /// The end latch: set when the game has ended.
         GAME_ENDED game_ended @ 0x1128: u8,
@@ -189,7 +189,7 @@ pub const GAME_END_SEEN: u32 = 0xc08;
 /// `0x157ae0`) adds the round's score into the earlier rounds' and zeroes
 /// it; at the game's end ([`GAME_END_SEEN`]) it adds it in and keeps it,
 /// so from then on the earlier rounds' score is the game's
-/// (docs/engine/notes/2026-11-27-next-round.md, "The scores across a
+/// (docs/formats/rules/notes/2026-11-27-next-round.md, "The scores across a
 /// round reset").
 pub const fn game_score(round: i16, earlier: i16, end_seen: bool) -> i32 {
     if end_seen {

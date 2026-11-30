@@ -1,4 +1,4 @@
-//! The process's `World` (docs/engine/sim-world.md, "Store slots"): it
+//! The process's `World` (docs/rewrites/sim-world/sim-world.md, "Store slots"): it
 //! holds the sound table's `Sounds` as its sound store, the object
 //! table as its objects store, the players state as its players store and
 //! the Havok heap as its physics store, and its save is the one snapshot section of
@@ -60,7 +60,7 @@ pub fn objects() -> SharedObjects {
 // in `engine` reaches them through the world's typed lookup.
 pub use sim_objects::store::{OBJECT_TABLE, ObjectStore, SharedObjects, lock_objects};
 
-/// Read the guest's objects array into `objects` (docs/engine/sim-world.md,
+/// Read the guest's objects array into `objects` (docs/rewrites/sim-world/sim-world.md,
 /// "Store slots"): the table the world holds is the arena's live objects.
 /// No map loaded, or the global unreadable, leaves an empty table. An array
 /// that disagrees with itself is a bug in the writer that left it so.
@@ -133,7 +133,7 @@ pub fn effects() -> SharedEffects {
     Arc::clone(&EFFECT_TABLE)
 }
 
-/// The shared Havok heap (docs/engine/sim-world.md, "The physics heap").
+/// The shared Havok heap (docs/rewrites/sim-world/sim-world.md, "The physics heap").
 pub type SharedHeap = Arc<Mutex<Heap>>;
 
 /// The process's Havok heap.
@@ -223,7 +223,7 @@ pub fn with_all_stores(
     w.attach(Box::new(PhysicsStore(heap))).expect("a world without one takes the physics store");
     w.attach(Box::new(SoundStore(sounds))).expect("a world without one takes the sound store");
     w.attach(Box::new(sim_world::ext::store::ExtStore)).expect("a world without one takes the extension store");
-    // The small tick phases' stores (docs/engine/sim-world.md, "The phase stores"):
+    // The small tick phases' stores (docs/rewrites/sim-world/sim-world.md, "The phase stores"):
     // each lives in its owning crate, and the tick steps the process's copy.
     w.attach(Box::new(sim_game::GameStore(Arc::clone(&sim_game::GAME)))).expect("a world without one takes the game store");
     w.attach(Box::new(sim_ai::guest::AiStore(Arc::clone(&sim_ai::guest::AI)))).expect("a world without one takes the AI store");
@@ -327,7 +327,7 @@ impl Feature for SimWorld {
     fn manifest(&self) -> Manifest {
         Manifest::new(ID, "The native sim's World: its stores in one snapshot section")
             .always_on()
-            .doc("docs/engine/sim-world.md")
+            .doc("docs/rewrites/sim-world/sim-world.md")
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
@@ -340,7 +340,7 @@ impl Feature for SimWorld {
     }
 }
 
-// The row seams (docs/engine/sim-world-design.md, "Guest memory and the
+// The row seams (docs/rewrites/sim-world/sim-world-design.md, "Guest memory and the
 // seams"): before a `Port` or `Guest` row the dirty slots of its stores go to
 // the arena, and after it the stores it writes are read back. The driver
 // calls these through `crate::tick::WorldSeam`.
@@ -504,7 +504,7 @@ pub fn objects_compare_on() -> bool {
     *ON
 }
 
-/// The per-row compare of docs/engine/sim-world-design.md, row O1: an
+/// The per-row compare of docs/rewrites/sim-world/sim-world-design.md, row O1: an
 /// import of the arena equals the objects store, bit for bit, except what
 /// the store changed since the arena last agreed (`ObjectTable::differences`).
 /// A row that wrote objects in the arena without declaring `Objects` in its

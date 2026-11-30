@@ -1,4 +1,4 @@
-//! The AI store, kind 8 (docs/engine/ai-port-plan.md, "The store"): one
+//! The AI store, kind 8 (docs/rewrites/sim-ai/ai-port-plan.md, "The store"): one
 //! `Pool` per retail datum array and the fixed blocks, in retail's slot
 //! order with retail's salts. Sizes and slot counts are the arguments of the
 //! allocator calls (`1c7790`, `1dfae0`, `28d930`, `25c170`, `200930`,

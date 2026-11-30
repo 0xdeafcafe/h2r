@@ -1,11 +1,11 @@
-//! Zones on the host (docs/game/rules-world-api.md, "Zones"): what
+//! Zones on the host (docs/formats/rules/rules-world-api.md, "Zones"): what
 //! `inside`, `player_of`, `ticks_held`, `on enter`, `on leave`, `on spawn`
 //! and `on death` read in the running game.
 //!
 //! A zone is a labelled netgame flag ([`super::super::census::Table`]): the
 //! host's census has no trigger volumes, so every zone is a flag. Its
 //! shape is an [`Area`] round the flag, from the first of these that
-//! applies (docs/game/gametype-markers.md, "In a script"):
+//! applies (docs/formats/game-markers/gametype-markers.md, "In a script"):
 //!
 //! 1. The flag's own area, when the census has one (the Forge document's
 //!    area on the flag, `Thing::area`): a radius, a box, a sphere or a

@@ -19,4 +19,4 @@ The actor presentation channel for host-replicated sessions: versioned records f
 
 ## Docs
 
-- [game/ai-networking.md](../../../docs/game/ai-networking.md)
+- [game/ai-networking.md](../../../docs/live/actor-net/ai-networking.md)

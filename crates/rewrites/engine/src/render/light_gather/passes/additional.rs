@@ -2,7 +2,7 @@
 //! up its first matching object in the running visibility list. Only a
 //! match with flag 0x1000 can reach the marker lookup, suffix generation
 //! and layer draws. Otherwise the sole surviving store restores the
-//! cursor the function saved on entry (docs/graphics/native-light-gather.md).
+//! cursor the function saved on entry (docs/rewrites/native-render/lighting/native-light-gather.md).
 
 use guest_layout::memory::{GuestMemory, MemFault};
 use crate::render::light_gather::guest::{List, at, ptr};

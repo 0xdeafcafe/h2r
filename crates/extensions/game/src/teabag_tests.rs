@@ -231,7 +231,7 @@ fn only_a_depleted_unit_is_a_death() {
     assert_eq!(w.bodies().count(), 0);
 }
 
-/// A bot's emote (bots::emote, docs/game/bots.md §3.5) is a teabag: the
+/// A bot's emote (bots::emote, docs/live/bots/bots.md §3.5) is a teabag: the
 /// emoter hears a betrayal with the body at its feet and plays its burst
 /// with the real crouch, three to six presses at four to six ticks each,
 /// which the watch counts. Every seed's burst counts, so every bot teabag

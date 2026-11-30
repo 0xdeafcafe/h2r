@@ -36,7 +36,7 @@ On wasm32 it uses getrandom's JavaScript backends (0.2 `js` and 0.3 `wasm_js`) a
 - **`dosql`** (slice 2; it replaced slice 1's `d1`): the hub's own storage as `Sql`.
 - **`r2`**: R2 as an `ObjectStore`. It covers get, range, head, put (overwrite, create-only, if-match), delete and list; multipart and copy are not done yet.
 - **`entry`**: the fetch handler and the `LiveHub` object, which starts `Live` on its first request and answers with the router.
-- **`wrangler.toml`**: the local defaults and the `staging`, `cutover` and `production` environments ([Deploy](live-worker-deploy.md#deploy)).
+- **`wrangler.toml`**: the local defaults and the `staging`, `cutover` and `production` environments ([Deploy](live-worker/live-worker-deploy.md#deploy)).
 
 ### Building and running on this machine
 
@@ -80,4 +80,4 @@ checks, in order:
 - warm timings;
 - with `--seed N`, 2N more events so a restart has a log to replay.
 
-Measurements for slices 2 to 5 and the replay archive smoke: [notes/2026-11-18-worker-slice-results.md](notes/2026-11-18-worker-slice-results.md).
+Measurements for slices 2 to 5 and the replay archive smoke: [notes/2026-11-18-worker-slice-results.md](live-worker/notes/2026-11-18-worker-slice-results.md).

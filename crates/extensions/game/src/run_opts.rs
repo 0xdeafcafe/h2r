@@ -44,7 +44,7 @@ pub struct RunReport {
 /// logical-time audio into a `NullSink`, a keyboard pad
 /// only `H2_BOOT_INPUT` presses, every kernel call kept in memory, and
 /// `max_slices` as the only stop. A windowed host (`h2 play`, crates/apps/app)
-/// fills these in; see docs/runtime/BOOT.md "Hosted runs".
+/// fills these in; see docs/runtime/boot.md "Hosted runs".
 #[derive(Default)]
 pub struct Host {
     /// Record this boot to a new film file. Falls back to H2_FILM_OUT.
@@ -82,11 +82,11 @@ pub struct Host {
     pub audio_sink: Option<crate::dsound_glue::SinkOpener>,
     #[cfg(feature = "local-io")]
     /// Opens the host's microphone and voice output for voice chat
-    /// (`voice_glue`, docs/live/live-voice.md). `None`: the communicator
+    /// (`voice_glue`, docs/platform/voice/live-voice.md). `None`: the communicator
     /// still works when a microphone is chosen, with a silent microphone.
     pub voice_io: Option<voice::io::OpenIo>,
     #[cfg(feature = "local-io")]
-    /// The controller speaker (docs/audio/playstation-audio.md): a second sink
+    /// The controller speaker (docs/platform/audio/playstation-audio.md): a second sink
     /// for the sounds its routes pick, and the sound index built from each
     /// map the game opens. Needs `audio_sink`'s logical output; ignored
     /// without DirectSound.
@@ -101,7 +101,7 @@ pub struct Host {
     /// The keyboard pad `H2_BOOT_INPUT` presses, when `input` is given.
     #[cfg(feature = "desktop-runtime")]
     pub keyboard: Option<input::backend::keyboard::KeyboardMouse>,
-    /// Button icons for the device in use (`icons`, docs/input/button-icons.md).
+    /// Button icons for the device in use (`icons`, docs/platform/input/button-icons.md).
     /// `None` takes `H2_ICONS`; with that unset too, the fonts and the glyph
     /// lookups are left alone.
     #[cfg(feature = "desktop-runtime")]
@@ -109,7 +109,7 @@ pub struct Host {
     /// Keep only this many kernel calls in memory (`trace::install_bounded`).
     pub trace_limit: Option<usize>,
     /// Start this campaign level in place of the main menu (`level_boot`,
-    /// docs/runtime/level-boot.md). `None` reads `H2_LEVEL` and `H2_DIFFICULTY`.
+    /// docs/apps/app/level-boot.md). `None` reads `H2_LEVEL` and `H2_DIFFICULTY`.
     pub level: Option<crate::level_boot::Request>,
     /// Receives the kernel clock after servicing a slice and after an audio-only
     /// idle advance, before the scheduler retries. Returning false ends the run
@@ -119,7 +119,7 @@ pub struct Host {
     /// main menu. Headless and exact film runs have no loading picture.
     #[cfg(feature = "gpu")]
     pub return_to_menu: Option<crate::return_to_menu::LoadingScreen>,
-    /// Our debug menu (docs/runtime/debug-menu.md): its calls go to the
+    /// Our debug menu (docs/extensions/debug-menu/debug-menu.md): its calls go to the
     /// agent (`H2_AGENT`'s, else a local one with no socket), and it gets
     /// the menu's host methods (`settings.*`, `perf.overlay`, `cheat.*`).
     pub debug_menu: Option<debug_menu::Shared>,
@@ -137,7 +137,7 @@ pub struct Host {
     /// The perf overlay's on/off switch, for `perf.overlay`.
     pub perf_overlay: Option<Arc<std::sync::atomic::AtomicBool>>,
     /// The watermark's active-cheats line, which the debug menu glue keeps
-    /// filled from `cheat.list` (docs/runtime/debug-menu.md).
+    /// filled from `cheat.list` (docs/extensions/debug-menu/debug-menu.md).
     pub cheat_line: Option<Arc<std::sync::Mutex<Vec<String>>>>,
     /// The watermark's `full` readout (`H2_WATERMARK=full`): its level
     /// switch and the lines the game fills ([`crate::debug_readout`]).
@@ -154,7 +154,7 @@ pub struct Host {
     pub world_line_sources: Vec<Arc<dyn crate::world_lines::WorldLineSource>>,
     /// Called once with the kernel's VFS when it is attached, before the
     /// game runs: `h2 play` watches U: through it for cloud saves
-    /// (`vfs::Vfs::set_change_observer`, docs/live/live-cloud-saves.md).
+    /// (`vfs::Vfs::set_change_observer`, docs/live/cloud-saves/live-cloud-saves.md).
     pub on_vfs: Option<VfsReady>,
 }
 

@@ -1,4 +1,4 @@
-//! Porting variants into self-contained bundles (docs/game/rules-engine.md,
+//! Porting variants into self-contained bundles (docs/formats/rules/rules-engine.md,
 //! "Live game variants in the game"), through `variants::portable::port`:
 //!
 //! - [`port_saves`]: the player's saved variants (the XAPI save-game

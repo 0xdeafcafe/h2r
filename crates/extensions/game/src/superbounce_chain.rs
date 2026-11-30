@@ -1,4 +1,4 @@
-//! Superbounce medals (docs/game/superbounce.md, "Medals"): the chain of
+//! Superbounce medals (docs/live/superbounce/superbounce.md, "Medals"): the chain of
 //! bounces each player makes with no ground between them, the medals each
 //! bounce earns, and Bounced, a fall out of the map or through a strip's
 //! floor during a bounce.
@@ -16,14 +16,14 @@
 //! Each step also says what the chain saw of the player's physics
 //! ([`Physics`]): every touchdown, each landing judged a bounce with its
 //! launch, and the end of a run of bounces. A rules script hears them as
-//! `on touchdown`, `on launch` and `on grounded` (docs/game/rules-world-api.md,
+//! `on touchdown`, `on launch` and `on grounded` (docs/formats/rules/rules-world-api.md,
 //! "Physics") and keeps its own chain on them; the Superbounce script's
 //! chain is this one's, step for step (`superbounce_chain_tests.rs`).
 //!
 //! Each award of a tick is recorded for the film and Live through
 //! [`record`]: a bounce as `Telemetry::superbounce`, a Bounced as
 //! `Telemetry::bounced`, on the console whose simulation is the game's,
-//! as the kills are (docs/game/superbounce.md, "Recording").
+//! as the kills are (docs/live/superbounce/superbounce.md, "Recording").
 
 use std::collections::{BTreeMap, VecDeque};
 
@@ -53,7 +53,7 @@ pub const RECENT: usize = 8;
 /// A bounce whose launch (the best vertical speed of its window,
 /// [`Pending`]) comes out over this (units/s) is a Monster Bounce: above
 /// the top of every measured launch (7.97 to 13.22 on Ascension's strip,
-/// docs/game/superbounce.md, "Traces"), by about a fifth. Reasoned from
+/// docs/live/superbounce/superbounce.md, "Traces"), by about a fifth. Reasoned from
 /// those, not measured: no Monster has been traced.
 pub const MONSTER_VZ: f32 = 16.0;
 /// Game ticks a fall through a strip's floor keeps its Bounced armed
@@ -115,7 +115,7 @@ pub struct PlayerTick {
 }
 
 /// A bounce spot's id as a rules script's `on bounce(p, spot)` hears it
-/// (docs/game/rules-engine.md, "Firefight, AI and bounces"): FNV-1a over
+/// (docs/formats/rules/rules-engine.md, "Firefight, AI and bounces"): FNV-1a over
 /// the bits of its edge, in 31 bits so it is never `none`. The scan is a
 /// function of the map's geometry, so the id is the same in every game on
 /// the map, on every machine and in a film, whatever the verified file
@@ -186,7 +186,7 @@ impl Event {
 
 /// What a step saw of the player's physics, in the order it saw it: the
 /// host half of the world API's physics events
-/// (docs/game/rules-world-api.md, "Physics"). A rules script that keeps
+/// (docs/formats/rules/rules-world-api.md, "Physics"). A rules script that keeps
 /// a chain on [`Physics::Launch`] and [`Physics::Grounded`] counts as
 /// [`Chain`] does: the count grows on a launch while the run is live and
 /// starts at 1 otherwise, and a Grounded comes after every launch whose
@@ -207,7 +207,7 @@ pub enum Physics {
 }
 
 /// What a step read of a player's biped, for the rules script's reads
-/// `p.airborne`, `p.crouching` and `p.primed` (docs/game/rules-world-api.md, "Physics").
+/// `p.airborne`, `p.crouching` and `p.primed` (docs/formats/rules/rules-world-api.md, "Physics").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Body {
     pub slot: u8,

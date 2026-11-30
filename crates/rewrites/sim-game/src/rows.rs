@@ -1,4 +1,4 @@
-//! Tick rows 7, 17, 19, 20, 21, 22 and 23 as `World` rows (docs/engine/sim-world-design.md,
+//! Tick rows 7, 17, 19, 20, 21, 22 and 23 as `World` rows (docs/rewrites/sim-world/sim-world-design.md,
 //! "End-state rows"): `stats_update`, `post_game`, `state_4f55ec_update`,
 //! `game_over_check`, `script_globals_step`, `game_save_policy` and
 //! `time_clock_13c680`. Each is a function over the game store behind an

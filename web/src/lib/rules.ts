@@ -1,9 +1,9 @@
-// The game type script workbench's pure half (docs/game/rules-engine.md,
-// "Workbench"; docs/live/live-api.md, "Rules scripts"): the server's check
+// The game type script workbench's pure half (docs/formats/rules/rules-engine.md,
+// "Workbench"; docs/live/live-server/api/live-api.md, "Rules scripts"): the server's check
 // and trace answers read defensively, the generated matches and their
 // summary, the scenario built into the run request, the test map (its
 // things by label, what it lacks for the script's labels and "Add what the
-// script needs"; docs/game/rules-language-types.md, "The workbench"),
+// script needs"; docs/formats/rules/rules-language-types.md, "The workbench"),
 // times as they are typed and shown, the trace as lines and as a
 // timeline with the final standings, errors mapped onto the editor's text,
 // failures put in words, why a button is off, the editor's tab key, and

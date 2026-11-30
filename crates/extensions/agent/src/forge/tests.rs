@@ -986,7 +986,7 @@ fn a_teleporter_link_stages_one_channel_write_after_the_objects() {
     assert_eq!(session.document().ops.len(), 1);
 }
 
-// ---- the base calls (docs/game/forge-map-variants.md, "Applying an edit in a session") ----
+// ---- the base calls (docs/extensions/forge/forge-map-variants.md, "Applying an edit in a session") ----
 
 /// A session with no objects of its own, to stage base calls over.
 fn base_session() -> ::forge::Session {
@@ -1169,7 +1169,7 @@ fn the_inert_row_is_the_kits_spare_form_for_every_block() {
     }
 }
 
-// ---- the map's things over the agent API (docs/game/forge-map-variants.md, slice M10) ----
+// ---- the map's things over the agent API (docs/extensions/forge/forge-map-variants.md, slice M10) ----
 
 mod things {
     use std::sync::{Arc, Mutex};
@@ -1627,7 +1627,7 @@ mod things {
         }
     }
 
-    // ---- a shared session over the agent API (docs/game/forge-design.md, F5) ----
+    // ---- a shared session over the agent API (docs/extensions/forge/forge-design.md, F5) ----
 
     mod shared {
         use std::sync::{Arc, Mutex};
@@ -2004,7 +2004,7 @@ mod things {
     }
 }
 
-// ---- the AI ground over the agent API (docs/game/forge-map-variants.md, "AI ground") ----
+// ---- the AI ground over the agent API (docs/extensions/forge/forge-map-variants.md, "AI ground") ----
 
 mod ground {
     use std::sync::{Arc, Mutex};

@@ -83,7 +83,7 @@ struct Match {
     /// Added to the engine's tick for every tick the match sends. A
     /// campaign checkpoint revert or mission restart winds the engine's
     /// clock back within the same game; the game's ticks keep counting
-    /// (docs/live/live-telemetry.md, "Campaign"). Even, so frames
+    /// (docs/live/live-telemetry/live-telemetry.md, "Campaign"). Even, so frames
     /// stay on even ticks.
     tick_offset: u64,
     /// The latest tick the match has sent (offset applied).
@@ -190,10 +190,10 @@ pub struct Playlist {
     /// The hopper descriptor index.
     pub id: String,
     /// The Live session it is played in (16 hex digits), which its
-    /// arbitration round is registered under (docs/live/live-matchmaking.md
+    /// arbitration round is registered under (docs/live/live-hle/live-matchmaking.md
     /// §8.4).
     pub session_id: Option<String>,
-    /// A clanker hopper (docs/game/bots.md §8): the game is a
+    /// A clanker hopper (docs/live/bots/bots.md §8): the game is a
     /// Clankermatch, recorded as `kind: "clankermatch"`.
     pub clankers: bool,
     /// Live assigned this client to a session where the host uploads the frames.
@@ -289,7 +289,7 @@ impl Session {
     }
 
     /// The loaded map's `MapId` for the games that start from now on
-    /// (`NewGame.map_id`, docs/game/maps.md §5).
+    /// (`NewGame.map_id`, docs/formats/content/maps.md §5).
     pub fn set_map_id(&mut self, map_id: Option<live_proto::maps::MapId>) {
         self.map_id = map_id;
     }
@@ -817,7 +817,7 @@ impl Session {
                         seat: object.as_ref().and_then(frame_seat),
                         body: object.as_ref().and_then(|o| frame_vitality(o).0),
                         shield: object.as_ref().and_then(|o| frame_vitality(o).1),
-                        // Not read yet (docs/live/replay-fidelity.md).
+                        // Not read yet (docs/live/web/replay-fidelity.md).
                         actions_ago: None,
                     })
                 })
@@ -1005,7 +1005,7 @@ impl Session {
     }
 
     /// A Firefight `Score` command as the director credited it: a public
-    /// game event the host reports (docs/game/firefight.md, "Scoring and
+    /// game event the host reports (docs/formats/firefight/firefight.md, "Scoring and
     /// stats"). Its `tick` is the guest's; the match clock replaces it.
     pub(crate) fn firefight_score(&mut self, mut score: live_proto::firefight::FirefightScore) {
         let Some(current) = self.current.as_mut().filter(|m| !m.ended && !m.cinematic) else {
@@ -1038,7 +1038,7 @@ impl Session {
 
     /// A player of the match bounced off a superbounce crease at the
     /// engine's `tick`, `chain` bounces into its chain, a Monster when
-    /// `monster` (docs/game/superbounce.md, "Recording"). The superbounce mode calls
+    /// `monster` (docs/live/superbounce/superbounce.md, "Recording"). The superbounce mode calls
     /// it, through [`crate::Telemetry::superbounce`], for every player it
     /// watches. Like a kill it is not sent after the end or in a cinematic,
     /// and a slot that is not in the match, or a chain of 0, sends nothing.
@@ -1092,7 +1092,7 @@ impl Session {
     }
 
     /// A player of the match teabagged another's body at the engine's
-    /// `tick` (docs/game/teabag.md): `player` crouched, `victim` was the
+    /// `tick` (docs/extensions/game/teabag.md): `player` crouched, `victim` was the
     /// body's. The teabag watch calls it, through
     /// [`crate::Telemetry::teabag`], for every player it watches. The rules
     /// are those of [`Session::superbounce`]; both must be players of the
@@ -3454,7 +3454,7 @@ mod tests {
         assert_eq!(rejoin.data["player"]["xuid"], "0009a1b2c3d4e5f6");
     }
 
-    /// Phantom bots from a server roster (docs/game/bots.md stage 6c):
+    /// Phantom bots from a server roster (docs/live/bots/bots.md stage 6c):
     /// found by machine id, each carries its rostered xuid and `bot:
     /// true`, on the game's start and when it joins later; the game names
     /// the roster's session. A local-port Clanker and a phantom with a

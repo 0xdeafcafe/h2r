@@ -6,7 +6,7 @@ use guest_layout::points::{Point, Sig};
 use native_render::effect_immediate::Site;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-const DOC: &str = "docs/graphics/native-particles.md";
+const DOC: &str = "docs/rewrites/native-render/objects/native-particles.md";
 static CALLS: [AtomicU64; 3] = [const { AtomicU64::new(0) }; 3];
 
 const fn points(site: Site, leaf: EffectLeaf) -> (Site, Point, Point) {

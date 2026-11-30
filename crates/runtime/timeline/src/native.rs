@@ -81,7 +81,7 @@ pub enum Metric {
     CommandBuffers,
     /// Game-thread nanoseconds a scene stage spends deciding what the
     /// guest skips: guest reads and every check that can refuse
-    /// (docs/graphics/framescene.md, slice 2).
+    /// (docs/rewrites/frame-scene/frame-scene.md, slice 2).
     ExtractNs,
     /// Scene stages queued to the render thread.
     SceneStages,
@@ -569,7 +569,7 @@ pub enum SceneList {
     TransparentGeometry,
     Transparents,
     /// One call of `0x00031c80` by the light frame body
-    /// (docs/graphics/native-light-gather.md, slice L2).
+    /// (docs/rewrites/native-render/lighting/native-light-gather.md, slice L2).
     LightFrame,
     /// One light's volume (`0x000c17f0`) in the frame body.
     LightVolume,
@@ -722,7 +722,7 @@ const ANIMATION_COLUMNS: [&str; ShaderAnimation::Layer3Refused as usize + 1] = [
 pub(crate) const COLUMNS: usize = ANIMATION_OFFSET + ANIMATION_COLUMNS.len();
 
 /// Material passes with animated constants (`shad +0x3c`, sampled at the
-/// render clock, docs/formats/shader-instances.md "Animated constants"),
+/// render clock, docs/formats/tags/shader-instances.md "Animated constants"),
 /// by the native path that planned them with their sampled registers or
 /// refused them: the structure's layer planner (`layers`), the object
 /// passes of layer 3 and the world layers (`objects`), and the world's
@@ -817,7 +817,7 @@ pub enum Ui {
     OverlayWidgetQuads,
     OverlayScreenFallback,
     /// Menu widget draws the overlay claimed at their sorted list
-    /// (docs/graphics/native-post-hud.md, "The menus on the overlay").
+    /// (docs/rewrites/native-render/post/native-post-hud.md, "The menus on the overlay").
     OverlayMenuClaimed,
     /// The game's widget draws left out because the overlay drew them.
     OverlayMenuSkipped,
@@ -845,7 +845,7 @@ pub enum Ui {
     OverlayMenuRefusedUnlisted,
     /// Lists or runs whose pass the host did not place.
     OverlayMenuRefusedPass,
-    /// The blur under a dialog (docs/graphics/native-post-hud.md, "The
+    /// The blur under a dialog (docs/rewrites/native-render/post/native-post-hud.md, "The
     /// blur under a dialog"): calls whose draws the overlay's blur
     /// replaced; calls armed whose draws were given back (a draw off the
     /// plan, a pass that did not record); calls the host did not arm.
@@ -860,7 +860,7 @@ pub enum Ui {
     OverlayModalBlurRefusedCombiner,
     OverlayModalBlurRefusedTargets,
     /// The HUD's widget quads with their material read in Rust
-    /// (docs/graphics/native-hud-overlay.md, "The material in Rust"):
+    /// (docs/rewrites/native-render/ui/native-hud-overlay.md, "The material in Rust"):
     /// quads drawn with no guest shader setup; captured quads whose Rust
     /// material matched the guest's, and shaders proven by them; captured
     /// quads that did not match, by the first part that differed (the
@@ -876,7 +876,7 @@ pub enum Ui {
     OverlayHudRustMismatchCorners,
     OverlayHudRustRefused,
     OverlayHudRustRecheckFailed,
-    /// Movie frames (docs/graphics/retire-d3d-display.md, "Movies"): items
+    /// Movie frames (docs/rewrites/render-bridge/display.md, "Movies"): items
     /// the overlay drew over their movie's upload, and those it refused
     /// for want of one.
     OverlayMovieFrames,
@@ -889,7 +889,7 @@ pub enum Ui {
     MovieRefusedPicture,
     MovieRefusedHost,
     /// Left-out text draws whose reveal cursor step could not be read or
-    /// written (docs/graphics/native-menus-overlay.md, "What the list
+    /// written (docs/rewrites/native-render/ui/native-menus-overlay.md, "What the list
     /// reads").
     OverlayMenuRevealUnwritten,
 }

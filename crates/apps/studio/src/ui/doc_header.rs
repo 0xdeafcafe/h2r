@@ -1,6 +1,6 @@
 //! The strip over a document, one row: its state chip with one button, and
 //! the preview switch. The rest of a document's commands are the Edit
-//! menu's ([`edit_menu`]). See docs/editor/studio-flow.md, "The document
+//! menu's ([`edit_menu`]). See docs/apps/studio/studio-flow.md, "The document
 //! header".
 use dear_imgui_rs::{ItemHoveredFlags, StyleColor, StyleVar, Ui};
 use crate::app::{Action, App, Doc, Surface};

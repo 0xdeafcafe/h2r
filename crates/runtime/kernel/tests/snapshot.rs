@@ -1,4 +1,4 @@
-//! Machine snapshots, phase 3 (docs/runtime/snapshots.md): a synthetic
+//! Machine snapshots, phase 3 (docs/runtime/snapshot/snapshots.md): a synthetic
 //! multi-threaded guest runs N slices and is saved (guest RAM, TSC, kernel
 //! core, threads); the original runs M more. A second machine booted the
 //! same way loads the snapshot and runs M; the two are compared slice by

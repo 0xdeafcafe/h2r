@@ -1,4 +1,4 @@
-//! The Live sink (docs/live/live-telemetry.md, "Server ingest" and
+//! The Live sink (docs/live/live-telemetry/live-telemetry.md, "Server ingest" and
 //! "Reconnect"): games are created with `POST /v1/games`, frames and signed
 //! event batches go over the `/v1/ingest` WebSocket.
 //!
@@ -42,7 +42,7 @@ const MAX_INGEST_MESSAGE: usize = 16 * 1024;
 /// kill never waits for company.
 const MAX_BATCH_EVENTS: usize = 16;
 /// A packed keyframe every this many frames (ten seconds at 15 a second);
-/// the frames between are deltas (docs/live/live-telemetry.md, Packed frames).
+/// the frames between are deltas (docs/live/live-telemetry/live-telemetry.md, Packed frames).
 pub(crate) const FRAME_KEYFRAME_EVERY: u64 = 150;
 /// Game starts and events waiting for the server, at most. Past it the
 /// oldest event of a [`DROPPABLE`] kind goes; starts, ends, joins and
@@ -131,7 +131,7 @@ pub(crate) struct Timing {
     /// A connection up this long before it drops resets the backoff.
     pub steady: Duration,
     /// How long the first packed frame waits for a batch
-    /// (docs/live/live-telemetry.md, "Server ingest").
+    /// (docs/live/live-telemetry/live-telemetry.md, "Server ingest").
     pub frame_batch: Duration,
 }
 

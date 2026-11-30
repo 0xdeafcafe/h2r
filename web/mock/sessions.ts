@@ -1,4 +1,4 @@
-// Made-up session advertisements for the mock (docs/live/live-api.md
+// Made-up session advertisements for the mock (docs/live/live-server/api/live-api.md
 // "Sessions"): a handful of open games that people drift in and out of,
 // that fill up, close and get replaced for the stats site's Open Games
 // table. Read-only: `GET

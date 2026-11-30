@@ -1,5 +1,5 @@
-//! Forge map variants as documents (docs/game/forge-map-variants.md, "The
-//! map variant file"; docs/editor/studio-flow.md, "Forge variants and
+//! Forge map variants as documents (docs/extensions/forge/forge-map-variants.md, "The
+//! map variant file"; docs/apps/studio/studio-flow.md, "Forge variants and
 //! items").
 //!
 //! A map variant is a Forge document (`forge_doc::ForgeDoc`). It is a
@@ -19,7 +19,7 @@
 //!
 //! Save writes a `map-variant` item of the edit target
 //! (`App::save_forge_item`), as every document saves
-//! (docs/editor/studio-flow.md, "Shared patterns"): the item the variant
+//! (docs/apps/studio/studio-flow.md, "Shared patterns"): the item the variant
 //! was opened from when it is the target's, else a new one. Studio never
 //! writes the store's files; the game lists a package's variants with the
 //! ones saved there.
@@ -446,7 +446,7 @@ pub fn next_op_id(doc: &ForgeDoc) -> OpId {
 
 /// The endpoint an entry op names: an added entry by its op, an entry of
 /// the base map with its print, which the session checks as it applies
-/// the op (docs/runtime/agent-api-modes.md, "Local Forge session"). The
+/// the op (docs/extensions/agent/agent-api-modes.md, "Local Forge session"). The
 /// print is the one the document's own entry ops carry, else the one the
 /// own game's `forge.things` gave (`live`, its `things` rows).
 pub fn printed(doc: &ForgeDoc, live: Option<&[Value]>, target: Endpoint) -> Result<Endpoint, String> {
@@ -803,7 +803,7 @@ pub enum ForgeAction {
     Select(Option<String>),
     ToggleSelection(String),
     /// Place a palette item: a `Placement::Add` op. Sent to the own game
-    /// in Forge as `forge.propose` (docs/editor/game-view.md, "Forge in
+    /// in Forge as `forge.propose` (docs/apps/studio/game-view.md, "Forge in
     /// the own game").
     Place {
         block: BlockKind,
@@ -1108,7 +1108,7 @@ impl App {
                         open.undo.push(before);
                         open.redo.clear();
                         // The own game in Forge takes the same op
-                        // (docs/editor/game-view.md, "Forge in the own game").
+                        // (docs/apps/studio/game-view.md, "Forge in the own game").
                         if driving {
                             self.pairing.requests.push(Request::ForgePropose(op));
                         }

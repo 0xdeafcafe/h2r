@@ -1,6 +1,6 @@
 //! The three per-effect bodies the effect walk runs in Rust, as typed
-//! kernels over typed guest callouts (docs/engine/effects-parts.md, "The
-//! per-effect bodies"; docs/engine/object-update.md, "Typed guest
+//! kernels over typed guest callouts (docs/rewrites/sim-effects/effects-parts.md, "The
+//! per-effect bodies"; docs/rewrites/sim-objects/object-update.md, "Typed guest
 //! callouts"): the alive test `1794e0`, the cull `179730` and the delete
 //! `1774f0`. Each is `async` over a host trait whose reads are the
 //! effect's fields and whose `async` methods are the guest functions the
@@ -61,7 +61,7 @@ pub trait AliveHost {
 }
 
 /// `1794e0 (effect: stack 0) -> al`: the effect's object bookkeeping before
-/// its update; true when the effect is gone (docs/engine/effects-parts.md).
+/// its update; true when the effect is gone (docs/rewrites/sim-effects/effects-parts.md).
 ///
 /// With an object (`+48` not -1):
 ///

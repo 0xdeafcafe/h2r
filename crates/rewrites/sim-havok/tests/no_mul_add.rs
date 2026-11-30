@@ -1,5 +1,5 @@
 //! Retail's arithmetic is separate multiplies and adds, never fused
-//! (docs/engine/sim-rewrite.md section 3). The crate's `clippy.toml` denies
+//! (docs/rewrites/sim-rewrite.md section 3). The crate's `clippy.toml` denies
 //! the calls; this greps the sources as a backstop for a build that skips
 //! clippy.
 

@@ -1,4 +1,4 @@
-//! The browser build's Rust half (docs/runtime/web-play.md).
+//! The browser build's Rust half (docs/apps/h2-web/web-play.md).
 //!
 //! The page (`web/halo2/`) runs this module in a Web Worker. Files never leave
 //! the browser: the page keeps each opened `File` under a handle number and
@@ -13,7 +13,7 @@
 //! and the exports that use them are the `module` feature (on by default);
 //! Studio's web build takes [`doc`] and [`api`] without them.
 //!
-//! The web editor (docs/editor/web-editor.md) keeps one open map here: its
+//! The web editor (docs/apps/studio-web/web-editor.md) keeps one open map here: its
 //! document ([`doc::WebDoc`]) answers Studio's agent API methods
 //! ([`api`]) through `h2w_doc_call`, and `h2w_doc_save` writes the patched
 //! copy the page downloads.
@@ -337,7 +337,7 @@ mod exports {
     }
 }
 
-/// The boot load's exports (docs/runtime/web-play.md, "The boot load"): begin
+/// The boot load's exports (docs/apps/h2-web/web-play.md, "The boot load"): begin
 /// over the page's files, then one stage's unit of work per step.
 #[cfg(all(target_arch = "wasm32", feature = "module", feature = "boot"))]
 mod boot_exports {

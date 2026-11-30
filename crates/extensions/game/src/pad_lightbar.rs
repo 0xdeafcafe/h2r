@@ -1,6 +1,6 @@
 //! RGB for each Xbox controller port, read at a guest boundary. The
 //! palettes come from the loaded map, as they do for the player models
-//! and scoreboard. See docs/audio/playstation-audio.md.
+//! and scoreboard. See docs/platform/audio/playstation-audio.md.
 
 use guest_layout::tags::GroupTag;
 use guest_layout::view::{Tags, players};
@@ -133,7 +133,7 @@ pub fn seat_colour(m: &dyn GuestMemory, port: usize) -> Option<u8> {
 /// RGB of team `team`'s colour from the loaded map's multiplayer globals
 /// (`mulg`), the block the lightbar reads for a team match; `None` where
 /// the map has none or the team is outside it. The HUD kit's `Style::Team`
-/// draws in it (docs/game/hud-kit.md, "Colours").
+/// draws in it (docs/tools/hud-kit/hud-kit.md, "Colours").
 pub fn team_rgb(m: &dyn GuestMemory, team: u8) -> Option<[u8; 3]> {
     let matg = pointer(m, points::GLOBALS_TAG.base)?;
     team_palette(m, matg)?.rgb(m, u32::from(team))

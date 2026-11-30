@@ -363,7 +363,7 @@ impl ExecCtx {
     /// context does not give up its thread (a slice's end, a host request)
     /// while it is live. The preemption waits for the next safe point after
     /// the last atomic continuation returns, so a snapshot taken between
-    /// slices never finds one (docs/runtime/snapshots-quiescence.md,
+    /// slices never finds one (docs/runtime/snapshot/snapshots-quiescence.md,
     /// "Atomic continuations").
     pub fn call_guest_atomic<F>(
         &mut self,
@@ -383,7 +383,7 @@ impl ExecCtx {
     /// `state` and the context it runs on (its thread id, the runtime), so
     /// that whoever owns `origin` can rebuild it at the same token. Snapshot
     /// quiescence lists it as rebuildable instead of as a blocker
-    /// (docs/runtime/snapshots.md, "Rebuildable continuations").
+    /// (docs/runtime/snapshot/snapshots.md, "Rebuildable continuations").
     pub fn call_guest_rebuildable<F>(
         &mut self,
         cpu: &mut CpuAbi,

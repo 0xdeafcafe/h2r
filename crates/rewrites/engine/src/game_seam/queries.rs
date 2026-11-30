@@ -1,4 +1,4 @@
-//! Row 22's safety queries that are Rust now (docs/engine/sim-world.md, "The
+//! Row 22's safety queries that are Rust now (docs/rewrites/sim-world/sim-world.md, "The
 //! game store"). Retail's `0x226190` asks eight subsystems whether a
 //! checkpoint is safe, each told the blocker word `0x4701fc` to write the
 //! handle that blocks it (the store's `blocker`). Four of them walk only the

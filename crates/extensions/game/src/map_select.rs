@@ -1,4 +1,4 @@
-//! The multiplayer map select by category (docs/game/map-select.md): Game
+//! The multiplayer map select by category (docs/extensions/game/map-select.md): Game
 //! Setup's Change Map opens a list of categories (Halo 2, Map Pack, Mods,
 //! Halo: CE; an empty one is left out), and a category opens its maps,
 //! sorted. A on a map makes it the lobby's map and goes back to Game Setup;
@@ -25,7 +25,7 @@
 //!
 //! The catalogue is read at boot ([`read`]): `mainmenu.map`'s multiplayer
 //! list from the disc, then each content package's `patch.lvl`, as 1.0
-//! fills the list itself (`0x19c120`, docs/game/map-pack.md 8.1). It is
+//! fills the list itself (`0x19c120`, docs/formats/content/map-pack.md 8.1). It is
 //! read again when a package is installed while the game runs
 //! ([`packages_changed`]), and the game refreshes its content slots.
 
@@ -86,7 +86,7 @@ pub enum Category {
     Halo2,
     /// The Multiplayer Map Pack (`h2 import-mappack`).
     MapPack,
-    /// Maps of the community: new map packages (docs/game/maps.md §4) and
+    /// Maps of the community: new map packages (docs/formats/content/maps.md §4) and
     /// any other content package.
     Mods,
     /// Converted Halo 1 maps (`h2 import halo1`, `h1_<map>`).
@@ -122,10 +122,10 @@ impl Category {
     }
 }
 
-/// The Map Pack import's offers (docs/game/map-pack.md §5): `…0101` to
+/// The Map Pack import's offers (docs/formats/content/map-pack.md §5): `…0101` to
 /// `…03ff`.
 pub const MAP_PACK_OFFERS: std::ops::RangeInclusive<u32> = content::map_pack::OFFERS;
-/// Converted Halo 1 maps' names (docs/halo1/multiplayer.md "Converting a map").
+/// Converted Halo 1 maps' names (docs/tools/h1/multiplayer/multiplayer.md "Converting a map").
 pub const HALO1_PREFIX: &str = "h1_";
 
 /// The category of the map the game loads from `path`, a list slot's path
@@ -1228,7 +1228,7 @@ pub const FEATURE: &str = "map-select";
 impl hooks::Feature for MapSelect {
     fn manifest(&self) -> hooks::Manifest {
         hooks::Manifest::new(FEATURE, "The multiplayer map select by category")
-            .doc("docs/game/map-select.md")
+            .doc("docs/extensions/game/map-select.md")
     }
     fn build(&self, b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {
         b.calls_guest_slice(GUEST_CALLS);
@@ -1543,7 +1543,7 @@ impl hooks::Feature for MapSelect {
                             return c.ret(8).map(F::Return);
                         }
                         // With Clankers on, the map's nav mesh is asked for now
-                        // (docs/game/bots.md §10 stage 2).
+                        // (docs/live/bots/bots.md §10 stage 2).
                         let cat = sel.picker_catalogue();
                         let map = cat.all().find(|m| m.id == id).map(Map::short_name);
                         if let Some(map) = map {

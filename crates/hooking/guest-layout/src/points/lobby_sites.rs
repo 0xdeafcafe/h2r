@@ -1,7 +1,7 @@
 //! Interior sites the Live lobby features hook: the Quick Options
 //! formatter's page selector ([`super::MATCH_QUICK_OPTIONS_ENGINE`],
-//! docs/graphics/native-menus-overlay.md) and the Friends row's player
-//! cell bind ([`FRIEND_CELL_BIND`], docs/live/live-api-social.md). Each
+//! docs/rewrites/native-render/ui/native-menus-overlay.md) and the Friends row's player
+//! cell bind ([`FRIEND_CELL_BIND`], docs/live/live-server/api/live-api-social.md). Each
 //! must be an entry of the generated image, as the render sites are
 //! ([`super::scene_effects`]), so both image tiers expose them.
 use super::{Point, Sig};
@@ -10,7 +10,7 @@ use super::{Point, Sig};
 /// the row update `0x2b2ed4`: EAX the 0x74-byte cell (its 16-byte profile
 /// block at `+0x48`, flag 2 set), `[EBP+0x7c]` the row.
 pub const FRIEND_CELL_BIND: Point =
-    Point::new("FRIEND_CELL_BIND", 0x002b_37ee, Sig::Site, "docs/live/live-api-social.md");
+    Point::new("FRIEND_CELL_BIND", 0x002b_37ee, Sig::Site, "docs/live/live-server/api/live-api-social.md");
 
 /// Every site above, each once.
 pub fn instruction_entries() -> impl Iterator<Item = u32> {

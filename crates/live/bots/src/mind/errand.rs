@@ -1,4 +1,4 @@
-//! A walk to a weapon on the ground (docs/game/bots.md §3.6, "Trips that
+//! A walk to a weapon on the ground (docs/live/bots/bots.md §3.6, "Trips that
 //! fail"): each trip has a time budget from its length, and a bot that
 //! stands on the weapon without the weapons decision letting it go has not
 //! got it. Either way the weapon is refused for a while, so the bot goes

@@ -11,7 +11,7 @@
 //! (`GfxContext::for_offscreen_canvas`), and the worker's animation frame
 //! callback runs [`Presenter::acquire`] and [`Presenter::present`] once per
 //! page frame. Neither waits: WebGPU shows the canvas's texture when the
-//! callback returns (docs/runtime/wasm32-port.md, `gfx`).
+//! callback returns (docs/runtime/web-runtime/wasm32-port.md, `gfx`).
 
 use crate::context::{GfxContext, GfxError};
 
@@ -37,7 +37,7 @@ pub struct RenderTarget<'a> {
 
 /// `usage` beyond `RENDER_ATTACHMENT`: an offscreen target's depth is
 /// also `TEXTURE_BINDING`, so the native world's depth pyramid can read it
-/// (docs/graphics/native-world.md, "Cull").
+/// (docs/rewrites/native-render/world/native-world.md, "Cull").
 fn create_depth(device: &wgpu::Device, size: (u32, u32), usage: wgpu::TextureUsages) -> wgpu::TextureView {
     device
         .create_texture(&wgpu::TextureDescriptor {

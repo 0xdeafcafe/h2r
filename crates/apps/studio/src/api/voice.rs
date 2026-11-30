@@ -1,7 +1,7 @@
 //! The Announcer as the agent API ([`super::Provider`], registered in
 //! [`super::seams`]): `voice.say`, `voice.list` and `voice.commit`, over
 //! `app::announcer`, so the Announcer panel and the API are one path.
-//! docs/editor/agent-api.md, "Announcer"; docs/editor/announcer.md.
+//! docs/apps/studio/agent-api/agent-api.md, "Announcer"; docs/apps/studio/announcer.md.
 
 use std::path::{Path, PathBuf};
 

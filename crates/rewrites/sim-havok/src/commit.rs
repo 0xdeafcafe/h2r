@@ -1,6 +1,6 @@
 //! The contact commit: the contact manager's add (`0x00318c10`, vtable
 //! `0x00415074` slot 1), which the add-point call `0x00302c70` makes for a
-//! point no slot matches (docs/engine/havok-convex.md, "The contact
+//! point no slot matches (docs/rewrites/sim-havok/havok-convex.md, "The contact
 //! commit").
 //!
 //! - [`head`]: the call up to its listener walk. The constraint's point

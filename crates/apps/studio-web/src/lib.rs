@@ -1,4 +1,4 @@
-//! Studio in the browser (docs/editor/web-editor.md): the
+//! Studio in the browser (docs/apps/studio-web/web-editor.md): the
 //! wasm32-unknown-unknown module the page at /editor/ loads. All of the
 //! editor is Studio's `web` build (`studio::web`); this crate is the module's
 //! allocator and its start function. `scripts/studio-web.sh` builds it with

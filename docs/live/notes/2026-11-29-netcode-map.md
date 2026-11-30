@@ -1,7 +1,7 @@
 # Netcode map: retail's multiplayer networking, ours, and what to modernise
 
-Evidence for [dedicated-host.md](../dedicated-host.md), [ai-networking.md](../../game/ai-networking.md)
-and the "Network and session" group of [lifted-to-rust-map.md](../../engine/lifted-to-rust-map.md#network-and-session).
+Evidence for [dedicated-host.md](../live-server/dedicated-host/dedicated-host.md), [ai-networking.md](../actor-net/ai-networking.md)
+and the "Network and session" group of [lifted-to-rust-map.md](../../rewrites/sim-bridge/lifted-to-rust-map.md#network-and-session).
 Nothing here states what our code does today beyond the paths it cites.
 
 ## 2026-11-29: static read of the retail netcode, and options for dedicated hosts
@@ -50,7 +50,7 @@ address it gives.
 
 | Fact | Where | Label |
 |---|---|---|
-| Two protocols. Synchronous (campaign): the host sends each tick's whole update record and clients tick only from it. Distributed (multiplayer): below | `0x6ec80`, `0x68c00`; [live-coop-lockstep.md](../live-coop-lockstep.md) section 1 | E |
+| Two protocols. Synchronous (campaign): the host sends each tick's whole update record and clients tick only from it. Distributed (multiplayer): below | `0x6ec80`, `0x68c00`; [live-coop-lockstep.md](../coop/live-coop-lockstep.md) section 1 | E |
 | A distributed client builds its own tick record and runs `game_tick` at its own pace. After a tick it only counts updates; nothing is agreed per tick | `0x682e0`, `0x684e0` | E |
 | AI is the one system a distributed client skips | `0x1c83c0` | E |
 | A view is the host's stream to one machine. It holds three replication clients: events, entities and player control | `0x85650` (view `+0x5070`, `+0x30`, `+0x5098`) | E |
@@ -67,7 +67,7 @@ show it).
 
 | Fact | Where | Label |
 |---|---|---|
-| 17 entity types and 26 event types in one registry | `0x82240`; [notes](../../game/notes/ai-networking.md) | E |
+| 17 entity types and 26 event types in one registry | `0x82240`; [notes](../actor-net/notes/ai-networking.md) | E |
 | 1,024 entity slots per world. Each view keeps a row per slot for what that machine still lacks | `0x8a030`, `0x8a090`, view init `0x97f60` | E |
 | An update is a mask of fields plus the fields. Ten are shared by every object, a unit adds 14 | encoders `0xa69a0`, `0x9dfc0`; apply `0xa6430`, `0x9d950` | E |
 | Relevance per viewer: 1.0 for the viewer's own unit; else a linear falloff with distance to the nearest of the viewer's players | `0xaa4d0` | E |
@@ -102,7 +102,7 @@ dedicated host the ceiling, not the link, is what lowers the packet rate.
 
 | Fact | Where | Label |
 |---|---|---|
-| A client's input reaches the host as a quantised action record per player: look angles, throttle, trigger, weapon and grenade selection, button flags | store `0x847d0`, record validated at `0x14d0a0`; [bots-phantom-peers.md](../../game/bots-phantom-peers.md) | E |
+| A client's input reaches the host as a quantised action record per player: look angles, throttle, trigger, weapon and grenade selection, button flags | store `0x847d0`, record validated at `0x14d0a0`; [bots-phantom-peers.md](../bots/phantoms/bots-phantom-peers.md) | E |
 | The control codec writes 23 fields, about 28 bytes at most | `0x86f90` (write), `0x875fe` (read) | E for the widths; S that this is the client-to-host record |
 | The host keeps the latest action per simulation slot and reuses it for up to 2 s when nothing newer arrives | `0x84990`, `0x8b660` | E |
 | Discrete acts travel as events from the client: fire, reload, grenade start and release, melee start and damage, weapon pickup, put away and drop, vehicle enter, exit, flip and trick, device touch | generators `0xa7d50`, `0xa8c10` to `0xa9390`, each gated by the local test `0xa76b0` | E |
@@ -137,7 +137,7 @@ stick is held and drops a tap that started and ended inside the gap
 | Outside the margin the transform is set in one step. Nothing replays the inputs sent since | `0xaa260` (mode 1) | E |
 | Remote bipeds and vehicles with small errors go through a blend with a dead band | `0xaa260` (mode 2), `0xaaca0` | E for the path; S for how many ticks the blend takes |
 | Health, shields, weapon state, grenade counts and camouflage are host fields with no prediction | `0x9d950`, `0xa6430` | E |
-| The pending transform is applied in the object update | `0xa9570`; [object-update.md](../../engine/object-update.md) | E |
+| The pending transform is applied in the object update | `0xa9570`; [object-update.md](../../rewrites/sim-objects/object-update.md) | E |
 
 The host runs the same inputs a few ticks later, so the two positions
 normally agree and the wide margin hides the rest. When they part (a
@@ -206,7 +206,7 @@ sent whole or not at all.
 | Topic | Retail behaviour | Where | Label |
 |---|---|---|---|
 | Join in progress | Refused once the game has started; the session is joinable only in the lobby | `0x62fe0`, `0x63e00` | E |
-| Mid-game join, in principle | A new view is filled by creations for every live entity, as at game start | [ai-networking-budgets.md](../../game/ai-networking-budgets.md#join-in-progress) | S (probe P6) |
+| Mid-game join, in principle | A new view is filled by creations for every live entity, as at game start | [ai-networking-budgets.md](../actor-net/ai-networking-budgets.md#join-in-progress) | S (probe P6) |
 | Host migration | Election and handoff messages pick the new host. The chosen client frees its views, becomes world mode 4 and promotes its entity database, objects and players in place | `0x6aee0`, `0x89a20`; the reverse near `0x6ae66` | E |
 | Why migration is possible | Every client already holds every object and runs the full sim, so authority is a mode switch | follows from the model | S: not run |
 | Packet loss, state | Sequence numbers and an acknowledgement mask per channel. State fields are idempotent: the newest wins | `0x96360` | E; S that a lost update re-marks its fields |
@@ -232,26 +232,26 @@ sent whole or not at all.
 | Piece | What it is | Relation to retail's netcode | Label |
 |---|---|---|---|
 | XNet and XOnline HLE | `crates/live/live-hle` (`network.rs`, `sessions.rs`, `qos.rs`) | Carries retail's packets unchanged. The game's own channel, scheduler and codecs run as lifted code | Code |
-| Host tunnel | `crates/live/live-hle/src/network/tunnel.rs`, `tunnel_host.rs`, `tunnel_client.rs`; [dedicated-host-ops.md](../dedicated-host-ops.md#host-tunnel) | Retail datagrams inside WebSocket frames, so over TCP: one lost segment stalls every later datagram | Code |
-| Dedicated host | `h2 serve --system-link --host-light`, `h2 host run`; [dedicated-host.md](../dedicated-host.md), [host-halving.md](../host-halving.md) | Retail's distributed server on a machine with no local player. About 11 ms a tick | Code |
+| Host tunnel | `crates/live/live-hle/src/network/tunnel.rs`, `tunnel_host.rs`, `tunnel_client.rs`; [dedicated-host-ops.md](../live-server/dedicated-host/dedicated-host-ops.md#host-tunnel) | Retail datagrams inside WebSocket frames, so over TCP: one lost segment stalls every later datagram | Code |
+| Dedicated host | `h2 serve --system-link --host-light`, `h2 host run`; [dedicated-host.md](../live-server/dedicated-host/dedicated-host.md), [host-halving.md](../live-server/dedicated-host/host-halving.md) | Retail's distributed server on a machine with no local player. About 11 ms a tick | Code |
 | Phantom peers | `crates/live/bots/src/phantom` | Bots enter as remote machines with no channel; their actions go in through retail's own slot store (`0x847d0`) | Code |
 | Replication admission | `crates/extensions/game/src/replication_admission.rs` | A version gate added to retail's game description and join request, so mixed builds never exchange entities | Code |
 | Actor channel | `crates/live/actor-net`, `crates/extensions/game/src/actor_net` | A second host-to-client stream beside retail's, for what retail never replicates (AI posture, dialogue, mode state), with its own keys, budget and digest | Code |
-| Creature entity | [creature-entity.md](../../game/notes/creature-entity.md) | Entity type 17 in a spare slot of retail's registry | Code |
+| Creature entity | [creature-entity.md](../actor-net/notes/creature-entity.md) | Entity type 17 in a spare slot of retail's registry | Code |
 | Co-op lockstep | `crates/live/coop`, `crates/extensions/game/src/coop_live.rs`, `coop_jip.rs`, `coop_look.rs` | Replaces retail's synchronous transport for campaign: a pad schedule with input delay, tick hashes, join by state transfer, look prediction for the view only | Code |
 | Determinism traces | `crates/extensions/lockstep` | Ours. Proves two runs are the same tick by tick | Code |
-| Spectator track | [replay-fidelity-spectator.md](../replay-fidelity-spectator.md), `crates/live/live-telemetry` | Ours. A keyframe-and-delta stream by game tick for the viewer; not gameplay | Code |
-| Region placement | [host-halving.md](../host-halving.md#region-placement-by-ping) | Ours. Picks the host region from measured pings | Code |
+| Spectator track | [replay-fidelity-spectator.md](../web/replay-fidelity-spectator.md), `crates/live/live-telemetry` | Ours. A keyframe-and-delta stream by game tick for the viewer; not gameplay | Code |
+| Region placement | [host-halving.md](../live-server/dedicated-host/host-halving.md#region-placement-by-ping) | Ours. Picks the host region from measured pings | Code |
 
 Three gaps matter for what follows.
 
 - **The lifted netcode has no successor for distributed play.**
-  [lifted-to-rust-map.md](../../engine/lifted-to-rust-map.md#network-and-session)
+  [lifted-to-rust-map.md](../../rewrites/sim-bridge/lifted-to-rust-map.md#network-and-session)
   marks the group "not ported: all of it" and
-  [sim-world-design.md](../../engine/sim-world-design.md) replaces the
+  [sim-world-design.md](../../rewrites/sim-world/sim-world-design.md) replaces the
   update record with `TickInput`, lockstep and actor-net. Neither page
   says what replicates a 16-player match once the group is gone.
-  [sim-rewrite.md](../../engine/sim-rewrite.md) still lists the protocol
+  [sim-rewrite.md](../../rewrites/sim-rewrite.md) still lists the protocol
   as staying in guest code, which the two newer pages contradict.
 - **Retail trusts the client** for melee damage, the muzzle position and
   grenade throws. On a player-hosted console that was acceptable. On our
@@ -265,7 +265,7 @@ Every option keeps one rule: a host with default settings plays as
 retail does, and each improvement is a host setting that a playlist can
 turn on. `NetTuning::RETAIL` (new) holds retail's numbers the way
 `Limits::RETAIL` holds its sizes. The Headroom column names the rows of
-[sim-rewrite.md section 1](../../engine/sim-rewrite.md#1-goals-non-goals-done).
+[sim-rewrite.md section 1](../../rewrites/sim-rewrite.md#1-goals-non-goals-done).
 
 | # | Option | What changes | Feel and fairness | Cost here | Match the original | Headroom |
 |---|---|---|---|---|---|---|
@@ -277,7 +277,7 @@ turn on. `NetTuning::RETAIL` (new) holds retail's numbers the way
 | 6 | Interpolation buffer | Remote units are drawn a fixed delay behind, between two host snapshots, in place of dead reckoning | Smooth remote motion under jitter. Adds the buffer to what you see, so it needs row 4 to stay fair | Small on the client once snapshots are tick-stamped (row 2) | Off by default: retail extrapolates | Delay is a setting, in ticks |
 | 7 | Baseline delta compression | Fields are sent as deltas against the last snapshot the client acknowledged; keyframes recover loss | Less bandwidth per player; room for more entities per packet | Medium. The spectator track's keyframe-and-delta codec is the starting point | Invisible. Retail's "whole field or nothing" stays as the fallback encoding | Field tables come from the typed stores, so a new field is one row |
 | 8 | Uncapped send rate | The host's budget ceiling and target packet size become settings; a dedicated host sends at the tick rate always | Fewer stale remote players in busy fights | Trivial in row 2. On the lifted host it is a write to retail's tuning block | A dedicated host already differs from a 2004 uplink; the ladder stays for player hosts | Budget and ladder are `NetTuning` |
-| 9 | Higher tick rate | 60 Hz simulation | Halves input-to-photon and hit granularity | Large, and not ours to start: the sim must be rate-clean first ([sim-world-design.md](../../engine/sim-world-design.md)); host CPU doubles | Off by default. Physics feel changes with rate; needs its own proof | "30 Hz, with the rate a parameter" |
+| 9 | Higher tick rate | 60 Hz simulation | Halves input-to-photon and hit granularity | Large, and not ours to start: the sim must be rate-clean first ([sim-world-design.md](../../rewrites/sim-world/sim-world-design.md)); host CPU doubles | Off by default. Physics feel changes with rate; needs its own proof | "30 Hz, with the rate a parameter" |
 | 10 | Bigger lobbies | More than 16 players and 1,024 entities | New modes | Row 2 with wider `Limits`, row 7 for bandwidth, relevance culling already in retail's design | Not retail by definition; separate playlists | No literal 16, no 16-bit player mask, no 10-bit entity index in the wire |
 | 11 | Reconnect and mid-game join | A returning or new machine gets creations for the live world | Dropped players come back; backfill for long matches | Medium in row 2. On the lifted host it depends on probe P6 | Retail refuses; a host setting | Same view code as game start |
 
@@ -328,5 +328,5 @@ complaint forces them earlier.
 
 Retail disassembly at the addresses given; this repository at the commit
 above; the public accounts already cited in
-[dedicated-host.md](../dedicated-host.md#what-changes-for-the-player). No
+[dedicated-host.md](../live-server/dedicated-host/dedicated-host.md#what-changes-for-the-player). No
 leak-derived project was consulted.

@@ -1,5 +1,5 @@
 //! The BSP ocean of the water end (Code, `0x0003c3ff..0x0003c632`;
-//! docs/graphics/retire-d3d-display.md, "The water end"), in Rust.
+//! docs/rewrites/render-bridge/display.md, "The water end"), in Rust.
 //!
 //! [`run`] makes the body's steps in the guest's order, calls no guest
 //! helper, and returns what the body leaves in EAX and ECX:

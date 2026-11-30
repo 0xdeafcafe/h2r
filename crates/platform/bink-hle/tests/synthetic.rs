@@ -768,7 +768,7 @@ impl Sound {
     }
 }
 
-/// What the engine's wrapper does around the Bink API (docs/audio/bink-hle.md
+/// What the engine's wrapper does around the Bink API (docs/platform/bink-hle/bink-hle.md
 /// "The engine's movie wrapper"): MovieStart opens and blits the first
 /// frame; each tick asks BinkWait and, when a frame is due, runs the decode
 /// and blit (`0x1568d0`: DoFrame, NextFrame, lock, CopyToBuffer); the
@@ -1246,7 +1246,7 @@ fn decode_and_blit_cost_per_frame() {
 
 /// The native display: the tick's decode and blit never lock or copy into
 /// the guest's texture, and its draw hands the host the guest's quad and
-/// the decoded picture (docs/graphics/retire-d3d-display.md, "Movies").
+/// the decoded picture (docs/rewrites/render-bridge/display.md, "Movies").
 #[test]
 fn a_native_display_takes_the_picture_and_leaves_the_guest_texture_alone() {
     use bink_hle::{MovieDisplay, MovieDraw, display::MOVIE_RECORD, set_display};

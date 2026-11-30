@@ -1,4 +1,4 @@
-// Made-up custom map packages for the mock (docs/game/maps.md §5), so the web's
+// Made-up custom map packages for the mock (docs/formats/content/maps.md §5), so the web's
 // custom-map paths run without the game: `GET /v1/maps` and one package
 // (`/v1/maps/{map_id}`, its `/image` as a drawn PNG), reports, hopper pins,
 // and the admin's moderation (`/v1/admin/content`, hide / delete / block,
@@ -311,7 +311,7 @@ export class Content {
   }
 
   /** `GET /v1/maps`: sort=new|popular, base, author, category, q, limit,
-   *  cursor, as the server answers it (docs/live/live-api.md). */
+   *  cursor, as the server answers it (docs/live/live-server/api/live-api.md). */
   private list(sp: URLSearchParams, pos: number): Reply {
     const sort = sp.get("sort") ?? "new";
     if (sort !== "new" && sort !== "popular") return fail(400, "invalid", "sort is new or popular");

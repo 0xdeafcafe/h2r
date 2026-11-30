@@ -828,7 +828,7 @@ fn a_drill_with_no_known_site_near_it_waits() {
     assert_eq!(mind.order_view().state, "none");
 }
 
-// ---- the training run (docs/game/bounce-search.md) ----
+// ---- the training run (docs/live/bots/training/bounce-search.md) ----
 
 #[test]
 fn a_learned_site_weighs_more() {

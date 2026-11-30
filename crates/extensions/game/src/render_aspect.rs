@@ -30,7 +30,7 @@ pub trait UiLayoutSink: Send + Sync {
 struct RenderAspect {
     size: Size,
     /// Fit the guest camera to the window at `VIEW_PROJECTION_TERMS`
-    /// (docs/graphics/high-resolution.md, "Widescreen projection"): every
+    /// (docs/rewrites/native-render/post/high-resolution.md, "Widescreen projection"): every
     /// session but lockstep and input tapes. A game of several machines
     /// keeps the retail terms at the hook (`render_rng::networked`).
     guest_lens: bool,
@@ -95,7 +95,7 @@ fn projection_factor(mem: &impl GuestMemory, output: (u32, u32)) -> f32 {
 }
 
 /// The aspect of the lens a fitted guest camera gathers through, whatever
-/// the window's shape (docs/graphics/high-resolution.md, "Widescreen
+/// the window's shape (docs/rewrites/native-render/post/high-resolution.md, "Widescreen
 /// projection"): 12:5, which holds 16:9, 16:10 and the 21:9 monitors
 /// (2560x1080, 3440x1440, 3840x1600). A wider window gathers through its
 /// own lens.
@@ -434,7 +434,7 @@ pub fn hud_centre_fit() -> ([f32; 2], [f32; 4]) {
 }
 
 /// How the host moves the first view's bottom-left HUD group: guest pixel
-/// `p` is drawn at `p * [t0, t1] + [t2, t3]` (docs/game/superbounce.md,
+/// `p` is drawn at `p * [t0, t1] + [t2, t3]` (docs/live/superbounce/superbounce.md,
 /// "The bounce view").
 pub fn hud_bottom_left_fit() -> [f32; 4] {
     *HUD_BOTTOM_LEFT.lock().unwrap_or_else(|e| e.into_inner())
@@ -442,7 +442,7 @@ pub fn hud_bottom_left_fit() -> [f32; 4] {
 
 /// The window and the menu's fit as the layout hooks last set them
 /// ([`render_bridge::ui_layout`]): `render.stats`'s `ui`
-/// (docs/runtime/agent-api.md) and the glyph pages' density
+/// (docs/extensions/agent/agent-api.md) and the glyph pages' density
 /// ([`crate::hud_overlay::atlas_for`]). The window is the guest's own
 /// canvas before the first menu scope.
 static MENU_LAYOUT: Mutex<((u32, u32), [f32; 4])> =
@@ -812,7 +812,7 @@ impl Feature for RenderAspect {
                 }
             })
         };
-        // The HUD is `one_frame`'s Rust (docs/graphics/native-hud-overlay.md,
+        // The HUD is `one_frame`'s Rust (docs/rewrites/native-render/ui/native-hud-overlay.md,
         // "The HUD draw in Rust"): its fit is set and cleared at its rows.
         let begin = begin_fit.clone();
         b.render_row(At::Hud, hooks::Kind::Before, "fit this view's UI", move |rt, _| {
@@ -1901,7 +1901,7 @@ mod tests {
         };
         let fit = canvas.fit(None).unwrap();
         // The view's right edge is the canvas's, so it reaches the
-        // display's edge (docs/graphics/high-resolution.md, "Scissor, clears and viewport").
+        // display's edge (docs/rewrites/native-render/post/high-resolution.md, "Scissor, clears and viewport").
         assert_eq!(
             fit.map_rect(rect),
             PixelRect {

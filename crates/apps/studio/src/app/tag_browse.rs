@@ -286,7 +286,7 @@ impl App {
     /// address space): what a reader of the map sees once the edits save.
     /// A grown block's new room is not in it (it has no place in the
     /// file until the save appends it). The Shader tab's read and preview
-    /// read through it (docs/editor/rich-editors.md, "Shaders").
+    /// read through it (docs/apps/studio/rich-editors.md, "Shaders").
     pub fn open_shown_map_edited(&self) -> Result<AnyMap, String> {
         let patches = self.shown_tags().patches();
         if patches.is_empty() {

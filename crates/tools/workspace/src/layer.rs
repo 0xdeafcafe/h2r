@@ -1,5 +1,5 @@
 //! `Layered`: tag sources in order, first hit wins
-//! (docs/editor/tag-workspace.md, "Layers").
+//! (docs/tools/workspace/tag-workspace.md, "Layers").
 use map::TagGroup;
 use tags::repo::{LooseTag, RawRes, Result, TagKey, TagSource};
 

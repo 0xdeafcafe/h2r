@@ -1,4 +1,4 @@
-//! The runner over a fake sim (docs/editor/playtest.md, slice PT4): the
+//! The runner over a fake sim (docs/apps/studio/playtest.md, slice PT4): the
 //! files written, partial results, a cancel, a stale mark on a new build
 //! key and a cache hit; and the measures over invented traces.
 

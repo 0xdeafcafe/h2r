@@ -1,5 +1,5 @@
 //! `cinematic.*`: the loaded map's cutscenes listed, played and stopped,
-//! and a camera point moved (docs/runtime/agent-api-input.md,
+//! and a camera point moved (docs/extensions/agent/agent-api-input.md,
 //! "`cinematic`: play a cutscene"; the methods are
 //! `agent::cinematic`, the reading of a script as a cutscene
 //! `hs::cinematic`). Wire types only.

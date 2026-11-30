@@ -1,5 +1,5 @@
 //! The game type picture on the pregame lobby's panel: `0x250a43`
-//! ported to Rust (docs/game/ui-builder-settings-dialog.md, "The game
+//! ported to Rust (docs/extensions/game/ui-builder-settings-dialog.md, "The game
 //! type picture").
 //!
 //! **Retail's.** The lobby's panel update (`0x2501c0`, at `0x2502b3`) and

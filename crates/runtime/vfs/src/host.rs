@@ -58,7 +58,7 @@ struct Cache {
 /// How long write metadata may stay unstored: a crash or an exit that
 /// skips the backend's drop loses at most this much (plus one
 /// [`FLUSH_TICK`]) of write/change-time and archive-bit updates, never
-/// file data. docs/runtime/storage.md "Write metadata".
+/// file data. docs/runtime/vfs/storage.md "Write metadata".
 pub const METADATA_STALE: Duration = Duration::from_secs(1);
 /// How often the flusher thread looks for stale write metadata.
 /// Writable host files kept open at once (`HostBackend::handles`).
@@ -269,7 +269,7 @@ pub struct HostBackend {
     /// directory the copy lives in.
     guarded: Option<Guarded>,
     /// Host data writes queued off the calling thread; `None` writes
-    /// synchronously (`with_write_behind(false)`). docs/runtime/storage.md
+    /// synchronously (`with_write_behind(false)`). docs/runtime/vfs/storage.md
     /// "Write-behind".
     write_behind: Option<WriteBehind>,
     #[cfg(test)]
@@ -344,7 +344,7 @@ fn allocated(host: &fs::Metadata) -> u64 {
 /// and nothing that could be done: `File::open` on a directory fails with
 /// ERROR_ACCESS_DENIED (it needs FILE_FLAG_BACKUP_SEMANTICS), and NTFS
 /// journals directory changes itself. That failure stopped the hard disk
-/// from mounting on the Xbox (docs/runtime/xbox.md).
+/// from mounting on the Xbox (docs/apps/uwp-host/xbox.md).
 fn sync_directory(path: &Path) -> Result<()> {
     if cfg!(windows) {
         let _ = path;

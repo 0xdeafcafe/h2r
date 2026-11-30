@@ -125,7 +125,7 @@ fn a_doc_naming_what_does_not_exist_is_a_named_error() {
 
 /// A HUD over the running game is the HUD kit's, never a screen of ours:
 /// no doc may say `kind: hud`, and the compositor's Forge pages are gone
-/// from the sheet (docs/game/forge-firefight-ui.md, slice U7).
+/// from the sheet (docs/extensions/forge/forge-firefight-ui.md, slice U7).
 /// `forge.menu` is the game's Forge menu, a list page.
 #[test]
 fn no_screen_is_a_hud_and_the_forge_compositor_pages_are_gone() {

@@ -2,7 +2,7 @@
 //! (the base), what this machine has and what the server has. Pure: no
 //! I/O, so the rules are tested over invented trees.
 //!
-//! The rules (docs/live/live-cloud-saves.md "Conflicts"):
+//! The rules (docs/live/cloud-saves/live-cloud-saves.md "Conflicts"):
 //!
 //! 1. Both sides the same: nothing moves; that is the new base.
 //! 2. Only one side changed since the base: its change wins (a pull, a

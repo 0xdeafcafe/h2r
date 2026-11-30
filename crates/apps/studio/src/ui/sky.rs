@@ -1,5 +1,5 @@
 //! The viewport's sky and fog follow the `sky ` tag in the tag document
-//! (docs/editor/live-editors.md, "Sky and fog"). A sun direction, a
+//! (docs/apps/studio/live-editors.md, "Sky and fog"). A sun direction, a
 //! light's colour or the fog's density written to the sky is drawn on
 //! the next frame: [`live_atmosphere`] reads the first of the scenario's
 //! skies from the document's bytes, edits applied, and

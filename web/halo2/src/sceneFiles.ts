@@ -1,4 +1,4 @@
-// The main menu's scene from the page's side (docs/runtime/web-scene.md,
+// The main menu's scene from the page's side (docs/apps/play-web/web-scene.md,
 // "In the page"): which of the opened disc's files the scene worker needs,
 // the spec the module's `start` reads, and the messages between the page
 // (MenuScene.tsx) and the worker (menuSceneWorker.ts). Pure, so

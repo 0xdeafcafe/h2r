@@ -1,4 +1,4 @@
-//! Firefight in a film (docs/game/firefight.md, "Theater"): each host-log
+//! Firefight in a film (docs/formats/firefight/firefight.md, "Theater"): each host-log
 //! entry a machine applies is a film record
 //! (`live_proto::film::stream::FIREFIGHT`), its canonical JSON, at the tick
 //! it was applied. A film's playback runs the mode as a replica

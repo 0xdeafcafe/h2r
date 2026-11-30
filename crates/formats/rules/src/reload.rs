@@ -1,6 +1,6 @@
 //! Reloading a running script: whether a new blob keeps the old one's
 //! state shape, and carrying the slot values across when it does
-//! (`docs/game/rules-engine.md`, "Reloading a running script").
+//! (`docs/formats/rules/rules-engine.md`, "Reloading a running script").
 //!
 //! [`compatible`] is the whole decision. Two blobs have the same state
 //! shape when a [`RulesExt`] of one is a valid state of the other and

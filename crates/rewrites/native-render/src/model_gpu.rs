@@ -307,7 +307,7 @@ impl GpuModels {
 
     /// Uploads `model` in place of model `index`, which keeps its index: a
     /// live edit's model decoded again from the edited map
-    /// (docs/editor/realtime-edits.md, "The native refresh"). The next
+    /// (docs/apps/studio/realtime-edits.md, "The native refresh"). The next
     /// [`GpuModels::prepare`] draws it; one prepared before draws the old
     /// model's tables against the new buffers, so prepare again. False,
     /// changing nothing, when there is no model `index`.

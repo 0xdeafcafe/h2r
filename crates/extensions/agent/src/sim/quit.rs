@@ -1,4 +1,4 @@
-//! `host.quit` (docs/runtime/agent-api.md, "Close the window"): close the
+//! `host.quit` (docs/extensions/agent/agent-api.md, "Close the window"): close the
 //! game window as its close button does, over [`agent_proto::host_quit`]'s
 //! hub.
 //!

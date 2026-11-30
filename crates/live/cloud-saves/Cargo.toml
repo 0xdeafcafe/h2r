@@ -1,6 +1,6 @@
 [package]
 name = "cloud-saves"
-description = "Cloud saves on the Live service: merge an account's saved items into the local save storage at sign-in, and push changes as the game writes them (docs/live/live-cloud-saves.md)"
+description = "Cloud saves on the Live service: merge an account's saved items into the local save storage at sign-in, and push changes as the game writes them (docs/live/cloud-saves/live-cloud-saves.md)"
 edition.workspace = true
 version.workspace = true
 license.workspace = true

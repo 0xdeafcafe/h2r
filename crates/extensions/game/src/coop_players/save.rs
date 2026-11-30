@@ -1,4 +1,4 @@
-//! Checkpoints with more than two players (docs/live/live-coop-join.md
+//! Checkpoints with more than two players (docs/live/coop/live-coop-join.md
 //! 13.2).
 //!
 //! `SAVE_SAFE` (`0x226190`, the body of `game_safe_to_save`) refuses a

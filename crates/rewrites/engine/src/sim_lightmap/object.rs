@@ -1,5 +1,5 @@
 //! The object sample `0x000d1850` and every function under it but the
-//! sampler, in Rust (docs/engine/sim-render-split.md, "6. Render scratch
+//! sampler, in Rust (docs/rewrites/sim-bridge/sim-render-split.md, "6. Render scratch
 //! and stamps", the tick's record).
 //!
 //! | Guest | Here | Does |

@@ -1,6 +1,6 @@
 //! The first-person bone palette: the identity fill and the model-node
-//! overlay of `16760c` (docs/engine/palette.md; phase 1c of
-//! docs/engine/sim-rewrite.md).
+//! overlay of `16760c` (docs/rewrites/engine/palette.md; phase 1c of
+//! docs/rewrites/sim-rewrite.md).
 //!
 //! A first-person seat owns a palette of 32-byte node records (a
 //! quaternion, a translation, a scale), addressed by slot. `16760c`'s

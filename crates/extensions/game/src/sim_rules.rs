@@ -1,5 +1,5 @@
 //! A sim match's `[rules]` table as the script block on the game's record
-//! (docs/runtime/sim.md, "Rules scripts"): the script a lobby choosing
+//! (docs/live/sim-bench/sim.md, "Rules scripts"): the script a lobby choosing
 //! that game type would pick, with the options it would pick.
 //!
 //! [`block_for`] compiles the script (a built-in by key or name, or a

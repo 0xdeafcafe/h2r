@@ -29,7 +29,7 @@ const TAB_MENU: &str = "##game-tab-menu";
 const POP_OUT_WHY: &str = "Needs one OS window a panel (Dear ImGui viewports), which this build does not turn on";
 
 /// The Game view's **Pop out** menu item, disabled with its reason
-/// beside it (docs/editor/studio-redesign.md, "The shell").
+/// beside it (docs/apps/studio/studio-redesign.md, "The shell").
 pub(super) fn pop_out_item(ui: &Ui) {
     let off = ui.begin_disabled_with_cond(true);
     ui.menu_item("Pop out");
@@ -254,7 +254,7 @@ impl PlayUi {
     }
 
     /// `viewport` lends the picture its tools and gizmo
-    /// (docs/editor/game-view.md, "Editing in the panel"); `hint` is the
+    /// (docs/apps/studio/game-view.md, "Editing in the panel"); `hint` is the
     /// status bar's.
     pub fn window(
         &mut self,

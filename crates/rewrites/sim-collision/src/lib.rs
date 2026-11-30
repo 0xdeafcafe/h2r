@@ -1,6 +1,6 @@
 //! The collision world for the simulation rewrite, phase 2
-//! (docs/engine/sim-rewrite-collision.md; the guest contract is
-//! docs/engine/collision-queries.md).
+//! (docs/rewrites/sim-collision/sim-rewrite-collision.md; the guest contract is
+//! docs/rewrites/sim-collision/collision-queries.md).
 //!
 //! Each collision BSP the guest names is decoded once, from the bytes the
 //! guest itself would read, into flat arrays ([`Bsp`]), and each MOPP

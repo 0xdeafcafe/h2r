@@ -1,6 +1,6 @@
 //! The custom animation start `0x11b520` (`custom_animation`,
 //! `custom_animation_loop`) with its start `0x1101e0`, and the stop `0x11b710`
-//! (`cs_stop_custom_animation`), for a script builtin (docs/engine/hs_vm.md,
+//! (`cs_stop_custom_animation`), for a script builtin (docs/formats/hs/hs_vm.md,
 //! "Builtins in Rust").
 //!
 //! Each makes guest calls (the channel set `0x1c6470` through `0x1cb490`,

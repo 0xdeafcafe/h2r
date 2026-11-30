@@ -1,6 +1,6 @@
 //! The rules VM in the running game: the [`Game`] over guest memory, one
 //! game's script and state, and what each moment of the game does with it
-//! (docs/game/rules-engine.md, "The host runtime").
+//! (docs/formats/rules/rules-engine.md, "The host runtime").
 //!
 //! The feature (`super::feature`) and the superbounce mode call in at eight
 //! moments:
@@ -14,7 +14,7 @@
 //!   record's engine's lifted rules. A map the gate
 //!   blocks plays no rules at all: [`Status::Blocked`] keeps every problem,
 //!   no VM is made, and the first tick boundary ends the game
-//!   (docs/game/rules-start-gate.md, "What a blocked start shows"). A
+//!   (docs/formats/rules/rules-start-gate.md, "What a blocked start shows"). A
 //!   script with a `uses` line, after the policy check, runs that
 //!   type's built-in script under the record ([`used_builtin`],
 //!   [`Carried`]): every step after that is the built-in's, and a
@@ -645,7 +645,7 @@ impl Running {
 }
 
 /// The `uses` script a game's record names
-/// (docs/game/rules-variants.md, "A script that keeps its carrier's
+/// (docs/formats/variants/rules-variants.md, "A script that keeps its carrier's
 /// rules"): settings and a header, no handlers. The game runs the built-in
 /// script of the type it uses ([`used_builtin`]) under the record, and
 /// this keeps what the record named. The header's `requires` turn their
@@ -726,7 +726,7 @@ pub enum Status {
     /// found.
     Refused { hash: Option<String>, why: String },
     /// The start gate found the map lacks or breaks what the script needs
-    /// (docs/game/rules-start-gate.md): no VM, and the carrier's rules do
+    /// (docs/formats/rules/rules-start-gate.md): no VM, and the carrier's rules do
     /// not play either. `end`: the game is still to be ended at the next
     /// tick boundary; a Forge session (`forge`) is never ended.
     Blocked {
@@ -898,7 +898,7 @@ impl Runtime {
 
     /// The problems the start gate blocked this game on, while it holds
     /// the block: the seam the lobby's verdict reads
-    /// (docs/game/rules-start-gate.md, "What a blocked start shows").
+    /// (docs/formats/rules/rules-start-gate.md, "What a blocked start shows").
     pub fn blocked(&self) -> Option<&[String]> {
         match &self.status {
             Status::Blocked { problems, .. } => Some(problems),
@@ -906,7 +906,7 @@ impl Runtime {
         }
     }
 
-    /// The start gate (docs/game/rules-start-gate.md, "The check"): the
+    /// The start gate (docs/formats/rules/rules-start-gate.md, "The check"): the
     /// map's labelled things, and every problem the script's label and tag
     /// tables have with them for `teams`. A census that cannot be read is a
     /// problem for a script with either table: no script runs on a map the
@@ -1253,7 +1253,7 @@ impl Runtime {
             Ok(vm) => vm,
             Err(e) => return self.refuse(full, format!("the VM refused the blob: {e}")),
         };
-        // The first round's scores for a sim report (docs/runtime/sim.md,
+        // The first round's scores for a sim report (docs/live/sim-bench/sim.md,
         // "Rounds"); each later round's is [`Runtime::round_start`]'s.
         crate::sim_rounds::clear();
         crate::sim_rounds::push(crate::sim_rounds::read(m, 0));

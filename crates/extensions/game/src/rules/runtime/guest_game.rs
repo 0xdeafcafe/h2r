@@ -1,5 +1,5 @@
 //! The [`Game`] the VM reads and changes over guest memory at one moment
-//! (docs/game/rules-engine.md, "The host runtime"): reads are made at
+//! (docs/formats/rules/rules-engine.md, "The host runtime"): reads are made at
 //! once, actions are kept as [`Call`]s for the next tick boundary.
 
 use std::cell::OnceCell;
@@ -31,7 +31,7 @@ pub struct GuestGame<'a> {
     /// The map's labelled things; none reads as a map with none.
     pub table: Option<&'a Table>,
     /// This run plays a film back: a bot order is not replayed (the seat's
-    /// recorded pad plays), so none is made (docs/game/rules-world-api.md,
+    /// recorded pad plays), so none is made (docs/formats/rules/rules-world-api.md,
     /// "Films and Theater").
     film: bool,
     /// The map's zones, for `inside` and `ticks_held`; none reads as a map

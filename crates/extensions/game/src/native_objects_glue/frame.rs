@@ -1,5 +1,5 @@
 //! Object instances from the view's visibility gather, each part in the
-//! layers its item names (docs/graphics/native-objects.md, "The layers a
+//! layers its item names (docs/rewrites/native-render/objects/native-objects.md, "The layers a
 //! part draws in"): layer 3 in the opaque pass, layers 1, 8, 20 and 7 as
 //! object stages of the native layers (`native_layers_glue`), and the
 //! sorted list's layer 15 queued for slot 9, where it draws in one order
@@ -53,7 +53,7 @@ pub(crate) const ITEM_LAYERS: [u8; 11] = [1, 5, 8, 20, 7, 2, 17, SORTED_LAYER, 1
 pub(crate) const SORTED_LAYERS: [u8; 4] = [SORTED_LAYER, 18, 19, 21];
 
 /// Layers an object part's word can hold that another stage draws from the
-/// scene, or that no pass of the disc holds. docs/graphics/native-objects.md,
+/// scene, or that no pass of the disc holds. docs/rewrites/native-render/objects/native-objects.md,
 /// "The layers a part draws in", names each one's owner.
 pub(crate) const ELSEWHERE_LAYERS: [u8; 12] = [0, 4, 6, 9, 10, 11, 12, 13, 14, 16, 22, 23];
 
@@ -212,7 +212,7 @@ impl Glue {
                     Ok(records) => records,
                     // No tick has built this pose yet (the first frames of a
                     // level, before a tick's end): a named gap, drawn when a
-                    // tick has built it. docs/graphics/native-objects.md.
+                    // tick has built it. docs/rewrites/native-render/objects/native-objects.md.
                     Err(why @ render_bridge::native_scene_lists::FrameModelsError::DirtyPose { .. }) => {
                         log_gap(handle, "until a tick builds its pose", &why);
                         continue;
@@ -606,7 +606,7 @@ impl Glue {
 }
 
 /// The rows a faded record's draw masks with in `layer`
-/// (docs/graphics/native-objects-fade.md): the prologue's pattern for the
+/// (docs/rewrites/native-render/objects/native-objects-fade.md): the prologue's pattern for the
 /// record's fade byte (`opaque_material::faded_rows`, from the rest
 /// pattern, every row set) while the stipple is on, which the target mode
 /// call turns on before layers 1 and 3 and off before the later ones

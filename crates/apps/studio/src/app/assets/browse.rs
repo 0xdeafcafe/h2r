@@ -1,4 +1,4 @@
-//! The Browser's link views (docs/editor/studio-redesign.md, "The
+//! The Browser's link views (docs/apps/studio/studio-redesign.md, "The
 //! browser"): **Where used** lists what uses an asset and **Show edits**
 //! the package items that change it, both read from the link table
 //! (`app::links`, `asset.links`). The view is the app's, so a menu entry

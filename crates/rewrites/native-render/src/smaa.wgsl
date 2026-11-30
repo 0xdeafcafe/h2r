@@ -2,7 +2,7 @@
 // licence is data/smaa/LICENSE.txt): luma edge detection, blend weight
 // calculation and neighbourhood blending at the "high" preset (threshold
 // 0.1, 16 search steps, corner rounding 25, local contrast factor 2). The
-// diagonal pattern search is not ported. docs/graphics/graphics-options.md,
+// diagonal pattern search is not ported. docs/rewrites/native-render/post/graphics-options.md,
 // "How it works".
 //
 // One bind layout serves the three passes:

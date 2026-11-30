@@ -1,6 +1,6 @@
 # Islands: where Halo 2's code can be cut
 
-Supports [graph.md](../graph.md) (`h2 graph islands`) and [translated-tier.md](../../engine/translated-tier.md) (hybrid porting).
+Supports [graph.md](../../apps/cli/graph.md) (`h2 graph islands`) and [translated-tier.md](../../apps/cli/translated-tier.md) (hybrid porting).
 
 ## 2026-11-30: retail against now, at `bbdd517fa`
 

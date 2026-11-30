@@ -1,4 +1,4 @@
-//! The guest side of the HaloScript adapter (docs/engine/hs_vm.md, "Guest
+//! The guest side of the HaloScript adapter (docs/formats/hs/hs_vm.md, "Guest
 //! adapter"). The Rust VM owns threads, frames and scheduling; an engine
 //! builtin without a Rust body still runs its recompiled evaluator. This
 //! module keeps the guest's thread pool (`[0x4f9384]`, `0x418`-byte
@@ -28,7 +28,7 @@ use crate::hs_pool::THREADS;
 
 /// A thread record's stride in the guest's addressing.
 pub const RECORD: u32 = 0x418;
-/// Record fields (docs/engine/hs_vm.md, "Threads").
+/// Record fields (docs/formats/hs/hs_vm.md, "Threads").
 const CATEGORY: u32 = 2;
 const FLAGS: u32 = 3;
 const SCRIPT: u32 = 4;

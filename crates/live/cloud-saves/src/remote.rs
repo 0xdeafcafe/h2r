@@ -1,4 +1,4 @@
-//! The server's side: its storage endpoints (docs/live/live-api.md "Cloud
+//! The server's side: its storage endpoints (docs/live/live-server/api/live-api.md "Cloud
 //! saves"), behind a trait so the engine is tested against a fake.
 
 use std::time::Duration;

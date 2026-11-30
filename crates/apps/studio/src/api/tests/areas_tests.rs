@@ -1,7 +1,7 @@
 //! Picking a BSP area on the invented textured map (one cluster, the 4 by 4
 //! floor at z = 0, two triangles): the picker's list, the hover under a
 //! ray, select and frame, and the two click modes
-//! (docs/editor/modeling.md, "Picking an area").
+//! (docs/tools/mesh-edit/modeling.md, "Picking an area").
 
 use scenario_edit::geometry::Ray;
 

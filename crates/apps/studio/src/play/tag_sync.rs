@@ -2,7 +2,7 @@
 //! The sparse baseline keeps addresses after undo removes a document patch.
 //!
 //! Also the game side of the fan-out ([`super::Play::fan_out`],
-//! docs/editor/live-editors.md): each frame it takes the document's
+//! docs/apps/studio/live-editors.md): each frame it takes the document's
 //! changes, has `app::live` route them, and carries out each delivery
 //! over the link. A Pending row says its fan-out class (`class`) beside
 //! its effect.
@@ -19,7 +19,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use tags::registry::{Field, Kind, Layout};
 
 /// When a change to a field takes effect in a running game
-/// (docs/editor/tag-editing.md, "When it takes effect"): an id for the
+/// (docs/apps/studio/tag-editing.md, "When it takes effect"): an id for the
 /// API, a short chip for a row and a sentence for tooltips, details and
 /// the Pending tab.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -198,7 +198,7 @@ impl TagBaseline {
 }
 
 /// What the paired game says of its structure BSPs
-/// (docs/editor/realtime-edits.md, "Inactive BSPs"): the loaded one's
+/// (docs/apps/studio/realtime-edits.md, "Inactive BSPs"): the loaded one's
 /// index (`edit.map`'s `bsp`) and the regions whose writes it refused,
 /// by file offset, with why.
 #[derive(Clone, Debug, Default)]
@@ -376,7 +376,7 @@ pub fn effect(doc: &TagDoc, tag: TagId, at: u32, field: &Field) -> (Effect, &'st
 
 /// The fields a change wrote and when the game reads each: the field's
 /// name and its [`Effect`], once per field (the subject's follow-ups,
-/// docs/editor/live-editors.md). A range that no field covers is
+/// docs/apps/studio/live-editors.md). A range that no field covers is
 /// [`Effect::NotKnown`], named by its address.
 pub(crate) fn change_effects(doc: &TagDoc, change: &Change) -> Vec<(Effect, String)> {
     let mut out: Vec<(Effect, String)> = Vec::new();
@@ -821,7 +821,7 @@ impl BlockMove {
 }
 
 /// The block operations of tags the game has loaded as moves
-/// (docs/editor/realtime-edits.md, "The editor"), and the
+/// (docs/apps/studio/realtime-edits.md, "The editor"), and the
 /// Pending rows for them: a move row for each block the game is to be
 /// given, a Shape row under After reload, with the reason, for a block it
 /// cannot be given (one nested in another changed block, too large, a play
@@ -1297,7 +1297,7 @@ mod tests {
         }
     }
 
-    /// Slice R17 (docs/editor/realtime-edits.md, "Inactive BSPs"): a
+    /// Slice R17 (docs/apps/studio/realtime-edits.md, "Inactive BSPs"): a
     /// change to a BSP the game has not loaded is a region write for its
     /// index, at its offset in the region, checked against the file's
     /// bytes; the loaded BSP's change waits for a reload; once the game
@@ -1378,7 +1378,7 @@ mod tests {
     }
 }
 
-/// The fan-out on the invented game (docs/editor/live-editors.md, LE1).
+/// The fan-out on the invented game (docs/apps/studio/live-editors.md, LE1).
 #[cfg(all(test, unix))]
 mod fan_out_tests {
     use std::sync::Arc;

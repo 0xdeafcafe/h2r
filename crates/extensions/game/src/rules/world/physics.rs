@@ -1,4 +1,4 @@
-//! Physics events on the host (docs/game/rules-world-api.md, "Physics"):
+//! Physics events on the host (docs/formats/rules/rules-world-api.md, "Physics"):
 //! what the superbounce medal chain saw of each player's physics this
 //! tick (`superbounce_chain::Physics`, from `Medals::step`), as the VM's
 //! inputs.

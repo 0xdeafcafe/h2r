@@ -16,7 +16,7 @@ use crate::world::{self, LightmapKey, Owner, PartInput, Placement, SectionInput,
 pub type Error = Box<dyn std::error::Error + Send + Sync>;
 
 /// Part kind of transparent geometry (drawn by the transparents, not the
-/// lightmap layer; docs/formats/structure-bsp.md).
+/// lightmap layer; docs/formats/tags/structure-bsp.md).
 pub const PART_TRANSPARENT: u16 = 4;
 
 /// One BSP's world, ready to upload.
@@ -181,7 +181,7 @@ pub fn lighting_vectors(s: &Section) -> Vec<[f32; 3]> {
 /// (`tags::geometry::unpack_normpacked3`, the D3D path's
 /// `xvs_normpacked3`). Not the CPU's midpoint decode
 /// (`tags::lighting::unpack_lighting_vector`, `(2 s + 1) / (2^bits - 1)`,
-/// docs/formats/lighting.md), which sits up to half a step higher in every
+/// docs/formats/tags/lighting.md), which sits up to half a step higher in every
 /// component: with it the native world's layer 3 came out one level darker
 /// than the D3D path's on about 4% of 03a's pixels (03000), clusters and
 /// placements alike.
@@ -191,7 +191,7 @@ pub fn program_lighting_vector(word: u32) -> [f32; 3] {
 
 /// The page a cluster's or instance's render info names: none for page
 /// `-1` (unlit), a colour page for palette `-1` (the converted Halo 1
-/// pages, docs/halo1/bitmaps.md).
+/// pages, docs/tools/h1/assets/bitmaps.md).
 fn key(info: Option<&LightmapRenderInfo>) -> Option<LightmapKey> {
     let info = info?;
     Some(LightmapKey {
@@ -323,7 +323,7 @@ pub enum SectionOwner {
 /// definition once per placement of it (the placement's own
 /// lightmap coordinates are the world's to keep,
 /// `World::replace_section`). For a live edit's native refresh
-/// (docs/editor/realtime-edits.md, "The native refresh"). An owner that
+/// (docs/apps/studio/realtime-edits.md, "The native refresh"). An owner that
 /// does not exist or does not decode is an error: the host reloads the
 /// world.
 pub fn load_sections<R: Read + Seek>(
@@ -419,7 +419,7 @@ pub fn bucket_slice<T>(stream: &[T], offset: Option<u16>, vertices: usize) -> Op
 
 /// A P8 lightmap page's indices (one byte per texel) through a palette of
 /// `A8R8G8B8` words, to RGBA8. The palette is a lookup, applied before
-/// any filtering (docs/formats/lighting.md).
+/// any filtering (docs/formats/tags/lighting.md).
 pub fn expand_page(indices: &[u8], palette: &[u32; 256]) -> Vec<u8> {
     indices
         .iter()
@@ -525,7 +525,7 @@ pub fn decode_image<R: Read + Seek>(
 /// A shader's template name and its bitmaps in parameter order: `shad +4`
 /// the template's datum, `shad +0x20` the compiled postprocess (first
 /// element, `0x7c` bytes) whose `+4` block lists the bitmap parameters
-/// (`0xc` bytes, datum first; docs/formats/shader-instances.md).
+/// (`0xc` bytes, datum first; docs/formats/tags/shader-instances.md).
 pub fn shader_bitmaps<R: Read + Seek>(map: &mut Map<R>, shader: TagId) -> Result<(String, Vec<TagId>), Error> {
     let tag = map.tag(shader)?.clone();
     if tag.group != map::FourCC(*b"shad") {
@@ -554,7 +554,7 @@ pub fn shader_bitmaps<R: Read + Seek>(map: &mut Map<R>, shader: TagId) -> Result
 /// Whether a bitmap's tag name reads as a base (diffuse) map: not a
 /// default, detail, bump, reflection, change-colour, self-illumination,
 /// specular or mask map. A name rule, stage 1's stand-in until each
-/// template's own program draws its material (docs/graphics/native-world.md,
+/// template's own program draws its material (docs/rewrites/native-render/world/native-world.md,
 /// "Match the look").
 pub fn is_base_map_name(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();

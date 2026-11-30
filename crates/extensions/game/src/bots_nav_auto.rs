@@ -1,4 +1,4 @@
-//! The bots' nav meshes, built while the game runs (docs/game/bots.md §10,
+//! The bots' nav meshes, built while the game runs (docs/live/bots/bots.md §10,
 //! stage 2, "Built for you"): [`bots::autonav::Worker`] on a background
 //! thread of its own ([`background::spawn`]), with nav probes and
 //! visibility grid rows split across [`background::workers`] lowered

@@ -1,9 +1,9 @@
 //! Converted Halo 1 maps served in the sandbox chosen for the next game
-//! (docs/halo1/multiplayer.md, "The setting and the map list").
+//! (docs/tools/h1/multiplayer/multiplayer.md, "The setting and the map list").
 //!
 //! A converted multiplayer map has one stored level per sandbox.
 //! 1.0 opens a new map from
-//! its content package, `T:\$c\<offer>\<map>.map` (docs/game/map-pack.md
+//! its content package, `T:\$c\<offer>\<map>.map` (docs/formats/content/map-pack.md
 //! "Loading"), which `boot::new_maps` writes at boot. [`VariantFiles`] sits
 //! over the data partition and serves that path from the variant the
 //! [`SandboxChoice`] names when the file is opened, so the choice made on

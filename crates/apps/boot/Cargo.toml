@@ -25,7 +25,7 @@ emit.workspace = true
 runtime.workspace = true
 kernel.workspace = true
 vfs.workspace = true
-# Map packages under <data>/maps (docs/game/maps.md).
+# Map packages under <data>/maps (docs/formats/content/maps.md).
 content.workspace = true
 # The controller-speaker sound index reads the player's map files (pad_speaker).
 tags.workspace = true
@@ -46,7 +46,7 @@ guest-layout = { path = "../../hooking/guest-layout", features = ["runtime-glue"
 toml = { workspace = true }
 chrono = { version = "0.4", default-features = false, features = ["alloc"] }
 font = { path = "../../formats/font" }
-# Our added game variant choices (variant_options, docs/game/game-options.md).
+# Our added game variant choices (variant_options, docs/extensions/game/game-options.md).
 variants = { path = "../../formats/variants" }
 anyhow.workspace = true
 gfx = { path = "../../platform/gfx", default-features = false }
@@ -56,7 +56,7 @@ wgpu = { version = "30", optional = true }
 # New maps' list previews from mainmenu.map's level pictures (new_maps).
 assets = { path = "../../platform/assets" }
 native-render = { path = "../../rewrites/native-render", optional = true }
-# The frame step's scene (docs/graphics/framescene.md); pure, no GPU.
+# The frame step's scene (docs/rewrites/frame-scene/frame-scene.md); pure, no GPU.
 frame-scene = { path = "../../rewrites/frame-scene" }
 shaders = { path = "../../formats/shaders", optional = true }
 serde.workspace = true
@@ -72,29 +72,29 @@ live-hle = { path = "../../live/live-hle" }
 live-telemetry = { path = "../../live/live-telemetry" }
 live-proto.workspace = true
 input = { path = "../../platform/input", default-features = false }
-# Phantom bots (docs/game/bots.md).
+# Phantom bots (docs/live/bots/bots.md).
 bots = { path = "../../live/bots" }
-# Sim mode's match, tuning and report files (docs/runtime/sim.md).
+# Sim mode's match, tuning and report files (docs/live/sim-bench/sim.md).
 sim-bench = { path = "../../live/sim-bench" }
 iced-x86 = { version = "1", default-features = false, features = ["std", "decoder", "instr_info"] }
 timeline = { path = "../../runtime/timeline" }
-# Structured logging, installed by every host that does not go through `cli` (docs/runtime/logging.md).
+# Structured logging, installed by every host that does not go through `cli` (docs/runtime/logging/logging.md).
 logging.workspace = true
-# The sim rig's interpreter and its checks (sim_rig.rs, docs/runtime/sim-rig.md).
+# The sim rig's interpreter and its checks (sim_rig.rs, docs/apps/boot/sim-rig.md).
 lifted = { path = "../../runtime/lifted" }
 ir.workspace = true
 sim-state.workspace = true
 thiserror.workspace = true
 # The determinism harness (H2_LOCKSTEP, H2_INPUT_RECORD, H2_INPUT_REPLAY).
 lockstep = { path = "../../extensions/lockstep" }
-# Machine snapshots: feature sections' codec (docs/runtime/snapshots.md).
+# Machine snapshots: feature sections' codec (docs/runtime/snapshot/snapshots.md).
 snapshot = { path = "../../runtime/snapshot" }
-# The agent API (H2_AGENT; docs/runtime/agent-api.md).
+# The agent API (H2_AGENT; docs/extensions/agent/agent-api.md).
 agent = { path = "../../extensions/agent", default-features = false }
 agent-proto = { path = "../../extensions/agent-proto" }
-# Our debug menu (debug_menu_glue.rs, docs/runtime/debug-menu.md).
+# Our debug menu (debug_menu_glue.rs, docs/extensions/debug-menu/debug-menu.md).
 debug-menu = { path = "../../extensions/debug-menu" }
-# Hot iteration on the agent (src/hot_glue.rs, docs/graphics/hot-iteration.md).
+# Hot iteration on the agent (src/hot_glue.rs, docs/platform/hot-render/hot-iteration.md).
 hot-render = { path = "../../platform/hot-render", optional = true }
 hot-tags = { path = "../../extensions/hot-tags" }
 # The agent glue's host methods (input.pad, profile.sample.*).
@@ -120,9 +120,9 @@ movie-playback = ["desktop-runtime", "bink-hle/playback", "dep:movies", "game/mo
 local-io = ["desktop-runtime", "dep:voice", "dsound/playback", "game/local-io"]
 perf = ["dep:perf", "game/perf"]
 # maps.test.* on the agent: test maps built from recipes (test_maps.rs,
-# docs/game/test-maps.md). The scenario editor's crate pulls in wgpu.
+# docs/tools/scenario-edit/test-maps.md). The scenario editor's crate pulls in wgpu.
 test-maps = ["game/test-maps", "dep:scenario-edit", "dep:firefight-kit", "dep:forge-build", "dep:forge-nav"]
-# The rules host runtime (docs/game/rules-engine.md); on at run time
+# The rules host runtime (docs/formats/rules/rules-engine.md); on at run time
 # unless H2_FEATURES=-rules.
 rules = ["game/rules"]
 

@@ -1,5 +1,5 @@
 //! Entry counts behind the agent's `profile.entries`
-//! (docs/runtime/agent-api-render.md, "Entry counts"): how often each
+//! (docs/extensions/agent/agent-api-render.md, "Entry counts"): how often each
 //! watched lifted function entry is entered, so a range of lifted code that
 //! never runs in a real game can be told from one that does.
 //!
@@ -14,7 +14,7 @@
 //! over `[lowest, highest]` watched address maps an entry to its slot, and
 //! the slot's `AtomicU64` takes the increment (a read lock on the structure,
 //! no hashing), so `H2_COVERAGE=all` ([`crate::Runtime::watch_entries`] over
-//! every lifted entry) stays cheap per entry (docs/runtime/agent-api-render.md,
+//! every lifted entry) stays cheap per entry (docs/extensions/agent/agent-api-render.md,
 //! "Entry counts").
 
 use std::collections::BTreeMap;

@@ -17,7 +17,7 @@ use guest_layout::GuestMemory;
 use hooks::{BuildError, Builder, Feature, Manifest, SnapshotPolicy};
 
 /// The running rules script's show cues for this tick as `Cue` records
-/// (`crate::rules::world::show`, docs/game/rules-world-api.md, "The show
+/// (`crate::rules::world::show`, docs/formats/rules/rules-world-api.md, "The show
 /// channel"); none without the `rules` feature.
 fn show_cues() -> Vec<Record> {
     #[cfg(feature = "rules")]
@@ -128,7 +128,7 @@ impl Feature for Capture {
             "actor-net",
             "Capture distributed host actor presentation and apply it on clients",
         )
-        .doc("docs/game/ai-networking.md")
+        .doc("docs/live/actor-net/ai-networking.md")
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {

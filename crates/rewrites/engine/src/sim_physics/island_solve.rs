@@ -1,4 +1,4 @@
-//! The island solve `0x0031c100` (docs/engine/havok-step.md, "The island
+//! The island solve `0x0031c100` (docs/rewrites/sim-havok/havok-step.md, "The island
 //! solve"). The model is `sim_havok::island`: [`supported`] runs it on a
 //! journal and counts the reason when it declines, so the lifted entry
 //! runs for that island; [`run`] runs it again and stores the journal.

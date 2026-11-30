@@ -1,6 +1,6 @@
 //! `native-targets`: the scene's target select `0x0001cd30` and clear
 //! `0x00014b60` answered without their guest bodies (native-only plan,
-//! `nor-8b`; docs/graphics/framescene.md, "Slice 6"). On with the native
+//! `nor-8b`; docs/rewrites/frame-scene/frame-scene.md, "Slice 6"). On with the native
 //! renderer.
 //!
 //! Both are thin wrappers of a D3D entry. The cut makes the wrapper's
@@ -256,7 +256,7 @@ pub const TARGET_SLOTS: [u32; 10] =
 pub const TARGET_SLOT_DEPTH: u32 = 0x0050_93a8;
 
 /// The role of the surface at `header`, the device's role table
-/// (docs/graphics/retire-d3d-display.md, "The
+/// (docs/rewrites/render-bridge/display.md, "The
 /// graph's targets"), `word` a reader of guest words: a table entry's
 /// first surface is `Game(n)`, its others `GameLevel`; a header one of
 /// [`TARGET_SLOTS`] (or [`TARGET_SLOT_DEPTH`]) holds is `Slot` of that
@@ -394,7 +394,7 @@ pub struct NativeTargets;
 
 impl Feature for NativeTargets {
     fn manifest(&self) -> Manifest {
-        Manifest::new(ID, "The scene's target select and clear answered without their guest bodies").always_on().doc("docs/graphics/framescene.md")
+        Manifest::new(ID, "The scene's target select and clear answered without their guest bodies").always_on().doc("docs/rewrites/frame-scene/frame-scene.md")
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
@@ -402,12 +402,12 @@ impl Feature for NativeTargets {
         b.snapshot(hooks::SnapshotPolicy::Stateless);
         b.raw().implement(&guest_layout::points::SCENE_TARGET_SELECT, "native_targets_select", select_call).context_only().replaces_guest();
         b.raw().implement(&guest_layout::points::SCENE_CLEAR, "native_targets_clear", clear_call).context_only().replaces_guest();
-        // The depth range push (docs/graphics/render-loop.md).
+        // The depth range push (docs/rewrites/engine/render-loop.md).
         crate::scene_begin::place(b);
         // The target switch by index and the clear's prelude.
         crate::target_bind::place(b);
         // The combiner and vertex program helpers
-        // (docs/graphics/render-loop.md, "Pass setup").
+        // (docs/rewrites/engine/render-loop.md, "Pass setup").
         crate::pass_setup::place(b);
         // The stage texture commits.
         crate::flare_setup::place(b);

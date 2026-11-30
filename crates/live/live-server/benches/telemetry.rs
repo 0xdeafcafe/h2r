@@ -1,5 +1,5 @@
 //! The server side of the live telemetry pipeline, timed in process on a
-//! SQLite store (docs/live/live-telemetry.md, docs/live/live-api.md):
+//! SQLite store (docs/live/live-telemetry/live-telemetry.md, docs/live/live-server/api/live-api.md):
 //!
 //! 1. ingest: packed frames through what the ingest socket does with a
 //!    binary message (`pack::records` -> `Decoder::decode` ->

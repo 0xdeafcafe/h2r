@@ -7,7 +7,7 @@
 //! `0xb + port`). That DSP effect writes the port's mix into an output ring
 //! as 16 kHz 32-bit samples, and the headphone feed (`0x334d1f`, through
 //! `0x332c9c`) reads the ring: base at map +0x18, size at map +0x1c, the
-//! effect's write offset in bytes at state +0x34 (docs/live/live-voice.md,
+//! effect's write offset in bytes at state +0x34 (docs/platform/voice/live-voice.md,
 //! 3.3 item 7).
 //!
 //! Here the descriptor gives each of the four effects its own invented DSP

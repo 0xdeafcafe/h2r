@@ -1,4 +1,4 @@
-//! The own game in Forge (docs/editor/game-view.md, "Forge in the own
+//! The own game in Forge (docs/apps/studio/game-view.md, "Forge in the own
 //! game"): `h2 play --editor --forge` on the open map, opening with the
 //! open Forge document when it is a variant of that map
 //! (`--map-variant`), and the document's place, move and delete edits sent

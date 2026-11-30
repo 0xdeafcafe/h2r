@@ -1,5 +1,5 @@
 //! Live game variants and rules scripts, read by the game
-//! (docs/game/rules-engine.md, "Live game variants in the game"):
+//! (docs/formats/rules/rules-engine.md, "Live game variants in the game"):
 //!
 //! - `GET /v1/variants?author=<xuid>`: the signed-in player's game
 //!   variants ([`LiveVariant`]), for the custom-game variant list;
@@ -14,7 +14,7 @@
 
 use serde::{Deserialize, Serialize};
 
-/// The largest IR blob the server stores (docs/game/rules-engine.md,
+/// The largest IR blob the server stores (docs/formats/rules/rules-engine.md,
 /// "Limits"), and so the largest answer read.
 pub const MAX_IR: usize = 64 * 1024;
 /// The largest variant list read.

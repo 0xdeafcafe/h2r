@@ -1,5 +1,5 @@
 //! A light's frusta, `0x000c1d90`, bit for bit, as a shadow-arm
-//! [`Proposal`] (docs/graphics/native-visibility.md, "The shadow arms").
+//! [`Proposal`] (docs/rewrites/native-render/world/native-visibility.md, "The shadow arms").
 //!
 //! The light frame body calls it at its step 10 with four stack arguments,
 //! `[position, volume, frusta, count]`, and returns with `ret 10h`; EAX,
@@ -757,7 +757,7 @@ mod tests {
 }
 
 /// The shadow arm over the light frame's step 10
-/// (docs/graphics/native-visibility.md, "The shadow arms"): one byte arm
+/// (docs/rewrites/native-render/world/native-visibility.md, "The shadow arms"): one byte arm
 /// for every light's call, sampled by the render frame.
 pub mod arm {
     use std::sync::Mutex;

@@ -508,7 +508,7 @@ pub(crate) fn palette_with(app: &App, query: &str, assets: &Palette) -> Palette 
     }
 
     // The editors and windows the View menu opens, so every one is found
-    // by name (docs/editor/studio-flow.md, "One way in").
+    // by name (docs/apps/studio/studio-flow.md, "One way in").
     for (surface, name) in Surface::EDITORS {
         let label = format!("Open editor: {name}");
         if words_match(query, &label, OPEN_DETAIL) {

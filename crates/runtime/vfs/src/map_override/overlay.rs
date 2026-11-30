@@ -1,4 +1,4 @@
-//! The raw overlay (docs/editor/realtime-edits.md, "The edit overlay"):
+//! The raw overlay (docs/apps/studio/realtime-edits.md, "The edit overlay"):
 //! byte replacements and appended extents over the map files, held in
 //! memory beside whatever file serves a map.
 //!
@@ -222,7 +222,7 @@ impl RawOverlay {
     }
 
     /// Replaces `bytes.len()` bytes of `file`'s tag metadata at `at`: a
-    /// copy of a live tag write (docs/editor/realtime-edits.md, "The
+    /// copy of a live tag write (docs/apps/studio/realtime-edits.md, "The
     /// edit overlay"), so a reader of the file's metadata (the native
     /// `Map`, a BSP switch) reads what guest memory holds. Served as
     /// [`Self::put`]'s runs are; kept apart from them, since guest memory

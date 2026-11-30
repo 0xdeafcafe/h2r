@@ -1,5 +1,5 @@
 //! The Cinematics panel's camera points in the viewport
-//! (docs/editor/cinematics.md, slice 2): each point with the way it
+//! (docs/apps/studio/cinematics.md, slice 2): each point with the way it
 //! looks, the shown cutscene's camera path through them, the playhead's
 //! camera, and the gizmo's matrix for the picked point.
 use dear_imgui_rs::Ui;

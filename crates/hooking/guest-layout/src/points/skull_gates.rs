@@ -1,4 +1,4 @@
-//! The campaign gates of the AI skulls' readers (docs/game/skulls.md,
+//! The campaign gates of the AI skulls' readers (docs/extensions/game/skulls.md,
 //! "Where each effect lives" and "In Firefight").
 //!
 //! Every reader of an AI skull's byte in the skull array (`SKULLS`,
@@ -21,7 +21,7 @@
 //! follows a compare or a store.
 use super::{Point, Sig};
 
-const DOC: &str = "docs/game/skulls.md";
+const DOC: &str = "docs/extensions/game/skulls.md";
 
 /// One reader's gate: the skull it reads, the `jne` past its byte, and the
 /// byte load the `jne` falls through to.

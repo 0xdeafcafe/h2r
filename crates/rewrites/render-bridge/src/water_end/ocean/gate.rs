@@ -1,5 +1,5 @@
 //! The ocean's visibility gate `0x0003c270(definition)` in Rust
-//! (docs/graphics/retire-d3d-display.md, "The water end"), answered from
+//! (docs/rewrites/render-bridge/display.md, "The water end"), answered from
 //! the native flare query's count pass ([`crate::native_flare_query`]).
 //!
 //! | Guest | Rust |

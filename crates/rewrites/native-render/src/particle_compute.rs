@@ -1,5 +1,5 @@
 //! GPU particle systems: emission, update, compaction and the draw, all
-//! over GPU-resident buffers (docs/graphics/native-particles.md, "GPU
+//! over GPU-resident buffers (docs/rewrites/native-render/objects/native-particles.md, "GPU
 //! particle systems"). The records are [`crate::particle_system`]'s.
 //!
 //! A frame is [`GpuParticles::emit`] (births staged for the next update),
@@ -287,7 +287,7 @@ impl GpuParticles {
 }
 
 /// How a system's particles blend into the target: one a particle shader
-/// template whose pass the draw matches exactly (docs/graphics/native-particles.md,
+/// template whose pass the draw matches exactly (docs/rewrites/native-render/objects/native-particles.md,
 /// "Templates"). Each is that pass's implementation 0 (vertex shader
 /// `particle`): its pixel program, render states and colour mask.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

@@ -1,4 +1,4 @@
-//! The mind with vehicles (docs/game/bots.md, section 3.9): the glue
+//! The mind with vehicles (docs/live/bots/bots.md, section 3.9): the glue
 //! between [`Mind::step`] and the pure planners in [`crate::vehicle`].
 //!
 //! - In a vehicle, [`Mind::ride`] makes the whole pad: the driver follows

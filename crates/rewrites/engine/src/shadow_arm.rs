@@ -1,4 +1,4 @@
-//! Shadow arms (docs/graphics/native-visibility.md, "The shadow arms"): a
+//! Shadow arms (docs/rewrites/native-render/world/native-visibility.md, "The shadow arms"): a
 //! Rust port beside a guest function, held to it by a byte compare.
 //!
 //! The port builds what the function writes into a shadow buffer

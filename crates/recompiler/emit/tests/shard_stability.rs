@@ -1,5 +1,5 @@
 //! A shard's text depends on its own functions and what they call, not on
-//! the rest of the plan (docs/lifter/BUILD-CACHE.md, "Stable shards").
+//! the rest of the plan (docs/recompiler/emit/build-cache.md, "Stable shards").
 //! Direct calls name the callee's entry index by a symbol the registry
 //! defines, so adding, removing or rewriting a function renumbers the
 //! registry and rewrites only the shards that hold a changed function.

@@ -1,4 +1,4 @@
-//! Mouth curves, write (docs/editor/rich-editors.md, "Sounds and facial
+//! Mouth curves, write (docs/apps/studio/rich-editors.md, "Sounds and facial
 //! animation", slice A4): redrawing a permutation's curve on the Sound
 //! window's track or with the API, and **From the sound**, which fills it
 //! from the sound's loudness.
@@ -11,7 +11,7 @@
 //! but the checksum. The edits live here until the map is saved; each is
 //! one step of its sound's document beside the sound's own writes, numbered
 //! with them ([`super::TagDoc::next_step`]), so the sound's tab undoes them
-//! in the order they were made (docs/editor/studio-flow.md, "Shared
+//! in the order they were made (docs/apps/studio/studio-flow.md, "Shared
 //! patterns"). `sound.mouth`'s `undo` takes the last redraw of the shown
 //! map, any sound ([`App::sound_mouth_undo`]).
 //!

@@ -1,7 +1,7 @@
 //! What a script's header asks of the game outside its rules: the
 //! superbounce mode, and a row of ours in the game type list
-//! (docs/game/rules-engine.md, "Firefight, AI and bounces";
-//! docs/game/community-gametypes.md, "Tweakers").
+//! (docs/formats/rules/rules-engine.md, "Firefight, AI and bounces";
+//! docs/formats/variants/community-gametypes.md, "Tweakers").
 
 use ::rules::ir::Ir;
 use ::rules::types::Type;

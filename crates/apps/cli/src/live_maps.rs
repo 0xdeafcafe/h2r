@@ -1,5 +1,5 @@
 //! `h2 live maps publish|import|list`: share a map package over Live
-//! (docs/game/maps.md §5, docs/live/live-api.md "Custom maps").
+//! (docs/formats/content/maps.md §5, docs/live/live-server/api/live-api.md "Custom maps").
 //!
 //! `publish DIR` reads the package's `manifest.toml` (checked as the
 //! runtime checks it), uploads every layer and the preview image to the
@@ -15,7 +15,7 @@
 //! and `details` sets published packages' descriptions, screenshots,
 //! reports and map packs (crate::live_maps_details,
 //! docs/game/mod-details.toml). `census` sets a map's census for the
-//! hopper gate (docs/game/rules-start-gate.md).
+//! hopper gate (docs/formats/rules/rules-start-gate.md).
 use std::path::Path;
 
 use anyhow::{Context, Result, bail};
@@ -840,7 +840,7 @@ mod tests {
         assert_eq!(answer.map.summary.map_id, MapId::of(&m));
         assert_eq!(answer.map.summary.author.gamertag, "Modder");
         // The preview is uploaded, but a signed manifest alone does not
-        // clear it for display (docs/live/live-api.md "Verified
+        // clear it for display (docs/live/live-server/api/live-api.md "Verified
         // screenshot uploads").
         assert!(answer.map.summary.image.is_none());
         assert_eq!(

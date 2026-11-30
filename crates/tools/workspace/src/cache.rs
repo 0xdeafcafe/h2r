@@ -1,4 +1,4 @@
-//! The project build's incremental cache (docs/editor/tag-workspace.md,
+//! The project build's incremental cache (docs/tools/workspace/tag-workspace.md,
 //! "Build speed"), one directory per project beside the tree's other
 //! workspace data: `<data>/workspace/build/<project>/`. `workspace.status`
 //! counts its bytes under `sizes.projects` and `workspace.prune` removes a

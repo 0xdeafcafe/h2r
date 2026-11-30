@@ -1,7 +1,7 @@
-//! The lobby's modes on Game Setup (docs/game/forge-firefight-ui.md, "The
+//! The lobby's modes on Game Setup (docs/extensions/forge/forge-firefight-ui.md, "The
 //! lobbies"): Multiplayer, Forge and Firefight as modes of the retail
 //! pregame lobby, chosen in the party lobby's GAME MODE picker
-//! (`crate::lobby_tabs`, docs/game/party-lobby.md).
+//! (`crate::lobby_tabs`, docs/extensions/game/party-lobby.md).
 //!
 //! **No mode row.** X's GAME MODE picker is the one way to change mode in
 //! the lobby (`crate::lobby_tabs::input`, on `PREGAME_LOBBY_INPUT`, which
@@ -52,7 +52,7 @@
 //! what the variant's script needs, outside Forge mode; the status line
 //! names the first problem ([`gate_text_id`]). The party lobby's `before`
 //! on the panel update refreshes the gate's verdict: a changed map, Forge
-//! map or variant runs the check once (docs/game/rules-start-gate.md).
+//! map or variant runs the check once (docs/formats/rules/rules-start-gate.md).
 //!
 //! **Leaving.** The party's leave (`PARTY_LEAVE`) clears the mode
 //! ([`crate::lobby_start::clear`]), as does building the main menu or the
@@ -81,7 +81,7 @@ use crate::ui_kit::view::Opener;
 
 /// The party lobby's feature: its modes, the header that names them and
 /// X's GAME MODE picker. It has no switch ([`hooks::Manifest::always_on`]):
-/// it is how the lobby works (docs/game/party-lobby.md).
+/// it is how the lobby works (docs/extensions/game/party-lobby.md).
 pub const FEATURE: &str = "party-lobby";
 /// The Map Variant row's action: past Firefight Options' 13 (retail uses 0
 /// to 9; the row-chosen jump table has no bounds check, so the press never
@@ -288,7 +288,7 @@ pub fn map_variant_list(data: &Path, map: Option<u32>) -> Result<Vec<VariantEntr
 
 /// The saved and packaged map variants of the installed original map `map`
 /// that pass the store's checks: what Change Map lists under the map
-/// (docs/game/map-select.md, "A map with variants"). One with AI ground
+/// (docs/extensions/game/map-select.md, "A map with variants"). One with AI ground
 /// (`ground`) plays Firefight.
 pub fn usable_variants(
     data: &Path,
@@ -382,7 +382,7 @@ pub fn map_variant_pick(
 }
 
 /// [`map_variant_pick`] for a lobby playing Firefight when `firefight`:
-/// the map needs AI ground (docs/game/forge-firefight.md, "Playing it"),
+/// the map needs AI ground (docs/extensions/forge/forge-firefight.md, "Playing it"),
 /// so Original and a variant without ground are listed with
 /// [`NO_GROUND`] and cannot be chosen, and the picker opens on the held
 /// pick, else the first variant it can take.
@@ -427,7 +427,7 @@ pub fn map_variant_pick_for(
     let mut blocked = vec![firefight];
     blocked.extend(listed.iter().map(|v| v.sentence.is_some() || (firefight && !v.ground)));
     // The held pick; else the game variant's suggestion, so the picker
-    // opens on it (docs/game/forge-map-variants.md, "How a pick names a map variant"); else
+    // opens on it (docs/extensions/forge/forge-map-variants.md, "How a pick names a map variant"); else
     // Original. The order stays Original, then by name.
     let held = current
         .and_then(|c| listed.iter().position(|v| v.file == c).map(|i| i + 1))
@@ -780,7 +780,7 @@ pub fn start_state(retail: u32, refused: bool) -> u32 {
 /// A Game Setup hook of ours sits after every other row's on the plan, so
 /// the mode's arrangement sees the rows they add. That holds for `before`
 /// hooks; an `after` sitting inside another feature's runs *before* it
-/// (`after` hooks run in reverse, docs/engine/feature-engine.md, "Hook
+/// (`after` hooks run in reverse, docs/hooking/hooks/feature-engine.md, "Hook
 /// ordering"), so the list's arrangement is [`hooks::HookRef::first`]
 /// instead: the outermost `after`, which runs last.
 fn after_rows(h: hooks::HookRef<'_>) {
@@ -958,7 +958,7 @@ impl hooks::Feature for LobbyMode {
             FEATURE,
             "The party lobby: its modes, the header that names them and X's GAME MODE picker",
         )
-        .doc("docs/game/party-lobby.md")
+        .doc("docs/extensions/game/party-lobby.md")
         .always_on()
     }
 
@@ -1091,10 +1091,10 @@ impl hooks::Feature for LobbyMode {
         }));
         // The start gate's verdict, then the header and prompt line after
         // retail's panel update, inside `lobby-options`'s answer when that
-        // feature is on and alone when it is off (docs/game/party-lobby.md,
+        // feature is on and alone when it is off (docs/extensions/game/party-lobby.md,
         // "The header and the prompt"). The gate reads the lobby with guest
         // memory held and checks without it, since its census reads the
-        // map file (docs/game/rules-start-gate.md, "Where it runs").
+        // map file (docs/formats/rules/rules-start-gate.md, "Where it runs").
         let store = self.store.clone();
         b.raw()
             .before(&points::LOBBY_VARIANT_PANEL, "the lobby's header and the start gate", move |c| {
@@ -1111,7 +1111,7 @@ impl hooks::Feature for LobbyMode {
                 crate::lobby_tabs::header::panel(c, store.clone())
             })
             .after_feature(crate::lobby_options::FEATURE);
-        // X opens the GAME MODE picker (docs/game/party-lobby.md,
+        // X opens the GAME MODE picker (docs/extensions/game/party-lobby.md,
         // "Changing mode").
         let store = self.store.clone();
         b.raw().before(

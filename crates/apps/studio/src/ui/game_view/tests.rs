@@ -1,4 +1,4 @@
-//! Editing in the Game panel's picture (docs/editor/game-view.md,
+//! Editing in the Game panel's picture (docs/apps/studio/game-view.md,
 //! "Editing in the panel"): a click there selects what the same click in
 //! the viewport would, a gizmo drag is the viewport's document edit, and
 //! each viewport tool acts on a picture ray as on the viewport's.

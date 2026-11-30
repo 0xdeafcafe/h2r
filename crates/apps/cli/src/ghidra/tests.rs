@@ -29,7 +29,7 @@ fn a_register_point_has_its_row() {
     assert!(row.sig_read && row.hot);
     assert_eq!(row.args.len(), 1);
     assert_eq!((row.args[0].name.as_str(), row.args[0].loc.as_str()), ("vector", "eax"));
-    assert_eq!(row.doc, "docs/halo1/objects.md");
+    assert_eq!(row.doc, "docs/tools/h1/objects/objects.md");
 }
 
 #[test]

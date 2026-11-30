@@ -1,4 +1,4 @@
-//! `Pool<T>`: retail's datum array (docs/engine/datum_new.md) as a typed
+//! `Pool<T>`: retail's datum array (docs/hooking/guest-layout/datum_new.md) as a typed
 //! slot pool. Handles are `salt << 16 | index`; a slot is live when its
 //! salt is non-zero; allocation scans from `free_scan_start`, then takes
 //! `high_water`, exactly as `datum_new` does, so handles and iteration order
@@ -64,7 +64,7 @@ pub struct Pool<T> {
     /// `&` stores across a seam's await.
     hash: std::sync::OnceLock<u64>,
     /// Slots changed since the last scatter or import, one bit per slot
-    /// index (docs/engine/sim-world.md, "Dirty slots"). Interior (a mutex, so the pool
+    /// index (docs/rewrites/sim-world/sim-world.md, "Dirty slots"). Interior (a mutex, so the pool
     /// stays `Sync`), so a scatter that takes `&self` can clear it. Not state: never saved or
     /// hashed.
     dirty: std::sync::Mutex<Vec<u64>>,

@@ -1,4 +1,4 @@
-//! Local-light shadow maps (docs/graphics/dynamic-lighting.md, slice 6) on
+//! Local-light shadow maps (docs/rewrites/native-render/lighting/dynamic-lighting.md, slice 6) on
 //! the invented wall of the sun's tests: the perspective depth faces of a
 //! sphere light's cube and of a frustum light, drawn from the static world
 //! and from a caster's mesh, and `shaders::psh::local_shadow_wgsl`'s lookup

@@ -134,7 +134,7 @@ fn held_weapon(m: &dyn GuestMemory, unit: Body) -> Result<Option<Body>, RpcError
 }
 
 /// Player: lives remaining, `i16`; the engine writes it, -1 unlimited
-/// (docs/game/firefight.md, "Guest boundary", lives and respawn).
+/// (docs/formats/firefight/firefight.md, "Guest boundary", lives and respawn).
 pub const PLAYER_LIVES: u32 = 0x1ac;
 /// The game engine globals' per-player stat rows: `0x1c` bytes from `+0x308`,
 /// the score an `i16` at the row's `+0x00` (`SCORE_ADD`, `0x15b7c0`).

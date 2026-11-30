@@ -1,6 +1,6 @@
 //! `asset.fork`, `asset.revert`, `package.diff`, **Changed by** in
 //! `asset.links` and the conflict rows in Problems
-//! (docs/engine/asset-store.md, "In Studio"; slice AS7), over the invented
+//! (docs/tools/workspace/asset-store.md, "In Studio"; slice AS7), over the invented
 //! tags tree and package `kit-test` of `assets_tests` and the invented map
 //! `example`. No game data.
 

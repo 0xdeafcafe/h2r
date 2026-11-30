@@ -28,4 +28,4 @@ it.
 
 ## Docs
 
-- [docs/live/live-voice.md](../../../docs/live/live-voice.md)
+- [docs/platform/voice/live-voice.md](../../../docs/platform/voice/live-voice.md)

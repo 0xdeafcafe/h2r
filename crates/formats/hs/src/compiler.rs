@@ -1,7 +1,7 @@
 //! The script compiler: Lisp-style source, as the decompiler prints it or
 //! a person writes it, to syntax nodes in a scenario's tables
-//! (docs/formats/haloscript.md, "Compiling source";
-//! docs/editor/rich-editors.md, "Scripts").
+//! (docs/formats/hs/haloscript.md, "Compiling source";
+//! docs/apps/studio/rich-editors.md, "Scripts").
 //!
 //! [`compile`] reads every `(global ...)` and `(script ...)` in the source.
 //! A definition with the name of one in the scenario replaces it, keeping

@@ -141,7 +141,7 @@ impl State {
 
     /// Undo and Redo, and the gizmo's channel. The graph's tab is the
     /// document: Undo takes the newest of its steps, this document's key or
-    /// the tag's own write, as Cmd+Z does (docs/editor/studio-flow.md,
+    /// the tag's own write, as Cmd+Z does (docs/apps/studio/studio-flow.md,
     /// "Shared patterns"), so the buttons run `Action::UndoDoc` and
     /// `Action::RedoDoc` on it; `can` is what it can do. The action asked
     /// for.

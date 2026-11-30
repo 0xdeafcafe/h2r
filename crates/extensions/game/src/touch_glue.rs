@@ -1,4 +1,4 @@
-//! The iOS touch controls' game side (docs/runtime/ios.md, "Controls" and
+//! The iOS touch controls' game side (docs/apps/h2host/ios.md, "Controls" and
 //! "Layouts"): once a tick, while the touch controls show,
 //!
 //! 1. **Direct look.** The turn the touch host queued (`input::touch_look`)
@@ -28,7 +28,7 @@
 //! byte `0x4e8c99 + 0x140 * player` is set (scripted control); then the
 //! queued turn is dropped too.
 //!
-//! **Unit, seat and weapon** (docs/live/live-gamestate.md): the unit body's
+//! **Unit, seat and weapon** (docs/retail/live-gamestate.md): the unit body's
 //! parent (`+0x14`) is its vehicle and `+0x1fc` its seat index; seat flags
 //! are a u32 at `+0` of the vehicle definition's seats block (`+0x1c8`
 //! count, `+0x1cc` address, stride `0xb0`), bit 2 the driver (`0x18728b`;
@@ -311,7 +311,7 @@ pub struct TouchGlue;
 
 impl hooks::Feature for TouchGlue {
     fn manifest(&self) -> hooks::Manifest {
-        hooks::Manifest::new(FEATURE, "Touch look and layouts").doc("docs/runtime/ios.md")
+        hooks::Manifest::new(FEATURE, "Touch look and layouts").doc("docs/apps/h2host/ios.md")
     }
     fn build(&self, b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {
         b.tick()

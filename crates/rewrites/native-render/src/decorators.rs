@@ -1,4 +1,4 @@
-//! The decorator stage's plan (docs/graphics/native-decorators.md): a
+//! The decorator stage's plan (docs/rewrites/native-render/objects/native-decorators.md): a
 //! view's typed decorator draws ([`frame_scene::DecoratorDraw`]) as
 //! instanced draws. The guest draws each instance alone, one indexed draw
 //! after it sets `v11..v15`; here a run of consecutive instances, in the

@@ -279,7 +279,7 @@ fn draw_posed(ctx: &gfx::GfxContext, gpu: &mut GpuModels, m: u32) -> Vec<u8> {
 }
 
 /// A live edit's model replaces the uploaded one under the same index
-/// (docs/editor/realtime-edits.md, "The native refresh"): the object draws
+/// (docs/apps/studio/realtime-edits.md, "The native refresh"): the object draws
 /// the new vertices, exactly as a model uploaded from them, and the old
 /// square is gone.
 #[test]

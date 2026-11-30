@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Crash census: the named crashes a normal game can reach, ranked by how early they fire.
 
-Reruns from source (docs/engine/notes/2026-11-30-crash-census.md):
+Reruns from source (docs/rewrites/notes/2026-11-30-crash-census.md):
 
   python3 scripts/crash-census.py            # markdown report on stdout
   python3 scripts/crash-census.py --json     # the findings as JSON

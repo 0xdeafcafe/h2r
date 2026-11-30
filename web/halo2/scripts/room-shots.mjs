@@ -1,6 +1,6 @@
 // Frames of the home screen's room from a real browser, for checking the
 // built page and for the dashboard pictures web/halo2/scripts/room.py puts on the
-// TV in its stills (docs/runtime/web-room.md, "Looking at a phase"). It
+// TV in its stills (docs/apps/h2-web/web-room.md, "Looking at a phase"). It
 // starts Vite's dev server, opens the page in headless Chrome at each phase
 // (`?room=`), and saves what it shows. Run from web/:
 //

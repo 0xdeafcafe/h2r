@@ -1,4 +1,4 @@
-//! The native water's host (docs/graphics/native-water-fog.md, "Stage 4b:
+//! The native water's host (docs/rewrites/native-render/world/native-water-fog.md, "Stage 4b:
 //! water and the rest"): over the native world's loaded BSP, it compiles
 //! the transparent parts' layer-6 passes at the load ([`load`]), and at
 //! the layer-6 call puts the view's water in the frame step's scene

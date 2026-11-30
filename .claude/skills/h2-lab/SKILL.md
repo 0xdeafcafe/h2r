@@ -9,7 +9,7 @@ The lab host runs as an Aqua LaunchAgent in the playing Mac's logged-in
 desktop session. The driving Mac submits jobs and fetches results over
 paired TLS on the LAN. Setup uses Bonjour or an address on the LAN and
 requires no SSH. Lab runs open a real `h2 play` window and use Metal.
-See the [lab reference](../../../docs/runtime/lab.md).
+See the [lab reference](../../../docs/apps/cli/lab.md).
 
 Use a lab job when the task calls for a run on the other Mac. For a game
 that is already running, inspect it through the agent API. See the
@@ -158,7 +158,7 @@ opens its lobby. The job's `system_link` field in `h2 lab status` gives
 the address and port, and `--host-bots` lets `sim.player.add` add
 phantoms. Drive it with `h2 lab agent` and end it with `h2 lab stop`.
 The joiner runs the same commit with the same XNet base port, 3074 by
-default. See [Dedicated System Link host](../../../docs/runtime/lab.md#dedicated-system-link-host).
+default. See [Dedicated System Link host](../../../docs/apps/cli/lab.md#dedicated-system-link-host).
 
 ```sh
 h2 lab run --name "Join test" --host "$lab_host" --branch my-work --dedicated --host-bots \
@@ -172,7 +172,7 @@ h2 lab agent --host "$lab_host" "$lab_id" host.lobby.state '{}'
 custom game with N bots, frame stats in `frames.csv`, `bots/bots.log` and
 `bots/progress.json` kept. Use it, not `--level`, to time bot games.
 `--serve` keeps the game open after the verdict. See
-[Bot games](../../../docs/runtime/lab.md#bot-games).
+[Bot games](../../../docs/apps/cli/lab.md#bot-games).
 
 ```sh
 h2 lab run --name "bots 7" --host "$lab_host" --branch my-work --bots 7 --map lockout \
@@ -200,7 +200,7 @@ The default destination is `$RUSH_KEEP/lab` when set, otherwise `./lab`.
   summary in `meta.json`. `h2 lab mem --host "$lab_host" "$lab_id"`
   fetches only `mem/` and prints the largest growers. Add
   `--env H2_MEM_SAMPLE=1M` to a run to record allocation stacks. See
-  [Finding a leak after the fact](../../../docs/runtime/agent-api-host.md#finding-a-leak-after-the-fact).
+  [Finding a leak after the fact](../../../docs/extensions/agent/agent-api-host.md#finding-a-leak-after-the-fact).
 
 If the job fails, use its state and the last relevant section of the
 logs to tell a build failure from a runtime failure. Keep the fetched
@@ -222,7 +222,7 @@ h2 lab bench --name "Frame pacing benchmark" --host "$lab_host" --rev "$lab_rev"
 Set `lab_rev` to a revision already on the playing Mac. The fetched
 directory also contains `capture.json`, `render-stats.json` and
 `profile-counters.json`. Report the job IDs and settings with the
-comparison. See the [benchmark reference](../../../docs/runtime/lab.md#--serve-and-bench)
+comparison. See the [benchmark reference](../../../docs/apps/cli/lab.md#--serve-and-bench)
 for scale, pacing and LOD details.
 
 ## Record once and replay
@@ -247,7 +247,7 @@ h2 lab run --name "Replay baseline" --host "$lab_host" --current --replay run-sa
 
 Replay answers controller reads by index from a fresh boot. Treat
 comparisons as approximate if the build or starting state can change
-the sequence of reads. See [recording and replay](../../../docs/runtime/lab.md#recordings).
+the sequence of reads. See [recording and replay](../../../docs/apps/cli/lab.md#recordings).
 
 ## Update the host
 

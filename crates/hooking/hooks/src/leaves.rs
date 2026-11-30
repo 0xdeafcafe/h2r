@@ -41,7 +41,7 @@ fn leaf_points() -> &'static [&'static Point] {
                         o.name,
                         o.addr,
                         Sig::Opaque,
-                        "docs/engine/README.md",
+                        "docs/rewrites/engine/README.md",
                     )))
                 })
             })
@@ -52,7 +52,7 @@ fn leaf_points() -> &'static [&'static Point] {
 impl Feature for EngineLeaves {
     fn manifest(&self) -> Manifest {
         Manifest::new("engine-leaves", "Rust datum, tag and locale functions")
-            .doc("docs/engine/README.md")
+            .doc("docs/rewrites/engine/README.md")
     }
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
         for (o, point) in guest_layout::abi::OVERRIDES.iter().zip(leaf_points()) {

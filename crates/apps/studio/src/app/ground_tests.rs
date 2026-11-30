@@ -1,4 +1,4 @@
-//! AI ground in Studio on invented maps (docs/game/game-types-without-carriers.md,
+//! AI ground in Studio on invented maps (docs/formats/rules/game-types-without-carriers.md,
 //! "In Studio"): a label placed in the window and by `scenario.add` make
 //! the same document; a build on the kit's invented court lists its
 //! sectors; the stale rule; a failed build says why and goes to Problems.

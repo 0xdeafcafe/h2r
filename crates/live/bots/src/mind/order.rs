@@ -1,4 +1,4 @@
-//! The mind with bounce routes (docs/game/bots.md, "Superbounce routes"):
+//! The mind with bounce routes (docs/live/bots/bots.md, "Superbounce routes"):
 //! the glue between [`Mind::step`] and [`crate::bounce_route`].
 //!
 //! A route is asked for ([`Mind::order_bounce`]: from where the bot is to
@@ -316,7 +316,7 @@ impl Mind {
                 match bounce_route::plan_site(me.position, primed, site, &one, &walk, &ledge) {
                     Some(mut plan) => {
                         // A practice's chain on from the bounce
-                        // (`mind::practice`, docs/game/bots.md, "Chains").
+                        // (`mind::practice`, docs/live/bots/bots.md, "Chains").
                         bounce_route::chain_onto(&mut plan, &self.practice.take_chain());
                         plan
                     }

@@ -1,5 +1,5 @@
 //! The first-person arms and weapon, drawn by the native GPU renderer from
-//! the scene (docs/graphics/native-objects.md, "First person").
+//! the scene (docs/rewrites/native-render/objects/native-objects.md, "First person").
 //!
 //! `0x0003fdf0` is a cut producer ([`crate::cut`]): for both of its calls,
 //! argument 0 (before the first-person lights `0x000404b0`) and argument 1
@@ -520,7 +520,7 @@ pub struct NativeFirstPerson;
 impl Feature for NativeFirstPerson {
     fn manifest(&self) -> Manifest {
         Manifest::new(ID, "First-person arms and weapon drawn from the scene by the native GPU renderer").always_on()
-            .doc("docs/graphics/native-objects.md")
+            .doc("docs/rewrites/native-render/objects/native-objects.md")
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {

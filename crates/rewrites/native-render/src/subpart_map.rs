@@ -1,5 +1,5 @@
 //! A part's source index spans in its native index buffer
-//! (docs/graphics/native-lights.md, "Visible subparts"). The emitter
+//! (docs/rewrites/native-render/lighting/native-lights.md, "Visible subparts"). The emitter
 //! `0x0004daa0` draws a record's visible subparts as spans of the part's
 //! source indices: each its own strip in strip topology, consecutive ones
 //! as one list otherwise (`scene_extract::layout::world_ranges::emissions`).

@@ -24,7 +24,7 @@ settings = { path = "../../formats/settings" }
 # The host clock the touch log is stamped with (input::touch).
 timeline = { path = "../../runtime/timeline" }
 # Live on by default (live_hle::platform) and cloud saves when signed in
-# (docs/live/live-cloud-saves.md).
+# (docs/live/cloud-saves/live-cloud-saves.md).
 live-hle = { path = "../../live/live-hle" }
 live-proto.workspace = true
 cloud-saves.workspace = true

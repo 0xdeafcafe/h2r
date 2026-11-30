@@ -1,7 +1,7 @@
 // Infection: zombies on team 1, humans on team 0; a zombie's kill turns
 // the victim, and the round ends when no human is left or the time runs
-// out. Honour rules made real (docs/game/community-gametypes.md, Zombies).
-// docs/game/rules-engine.md, "Payoff".
+// out. Honour rules made real (docs/formats/variants/community-gametypes.md, Zombies).
+// docs/formats/rules/rules-engine.md, "Payoff".
 //
 // Entries a host cannot make yet (`verify::unhostable`):
 //   set_team         untraced (player `+0xc0`, no entry known)

@@ -9,8 +9,8 @@
 //!   byte identical except the patched fields and the header checksum.
 //! - [`script`]: JSON edit scripts for headless test maps (`h2 testmap`).
 //! - [`recipe`]: test-map recipes, built into map packages
-//!   (docs/game/test-maps.md, the agent API's `maps.test.*`).
-//! - [`package`]: save as a map package (docs/game/maps.md) and open one.
+//!   (docs/tools/scenario-edit/test-maps.md, the agent API's `maps.test.*`).
+//! - [`package`]: save as a map package (docs/formats/content/maps.md) and open one.
 //! - [`Session`]: the editor state and commands with no UI (open, select,
 //!   add, remove, drag, gizmo gestures, undo, save, packages), drawn by
 //!   `h2-editor` (`crates/apps/studio`).
@@ -38,7 +38,7 @@
 //! Entries are removed in place (swap with the last, lower the count) and
 //! added in place up to the source size; a block that grows past it is
 //! appended to the metadata through `MapEditor::append_metadata`. See
-//! docs/editor/scenario-editor.md §6. No game data is in this crate or its tests.
+//! docs/tools/scenario-edit/scenario-editor.md §6. No game data is in this crate or its tests.
 #![forbid(unsafe_code)]
 
 pub mod area_edit;

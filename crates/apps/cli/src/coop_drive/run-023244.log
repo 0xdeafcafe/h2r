@@ -53,7 +53,7 @@
 [+100.814] Bravo | live: qos: listening for session 896546b39455108f on 10.0.3.7:31012: on, 0 bytes of data
 [+100.814] Bravo | live: join: 10.0.3.7:31000 for session 896546b39455108f: address made (169.254.121.24)
 [+100.822] Bravo | live: join: qos lookup: 10.0.3.7:31002 session 896546b39455108f: contacted, 172 bytes of data
-[+102.092] Bravo | coop-auto: Alpha's invitation to session 839a2f4f068ec03d is accepted but the game hasn't taken it after 20s (its reader runs from one menu screen; docs/live/live-coop.md 12.1)
+[+102.092] Bravo | coop-auto: Alpha's invitation to session 839a2f4f068ec03d is accepted but the game hasn't taken it after 20s (its reader runs from one menu screen; docs/live/coop/live-coop.md 12.1)
 [+105.290] Charlie | custom games: row chosen active
 [+105.290] Charlie | custom games: opening the browser
 [+105.311] Charlie | live: join: qos lookup: 10.0.3.7:31002 session 839a2f4f068ec03d: contacted, 172 bytes of data

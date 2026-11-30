@@ -804,7 +804,7 @@ mod books {
     }
 }
 
-/// Phantoms in the pregame lobby (docs/game/bots.md §5.1, "Phantoms in
+/// Phantoms in the pregame lobby (docs/live/bots/bots.md §5.1, "Phantoms in
 /// the pregame lobby").
 mod lobby {
     use super::*;
@@ -1974,7 +1974,7 @@ mod lobby {
     }
 }
 
-/// Phantom spawning and the start's wait (docs/game/bots.md §5.1).
+/// Phantom spawning and the start's wait (docs/live/bots/bots.md §5.1).
 mod in_game {
     use super::*;
     use crate::phantom::{Identity, Phantoms, machine_id};

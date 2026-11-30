@@ -5,7 +5,7 @@
 //! server's notes. The page delivers messages between steps, so `recv`
 //! takes what has arrived and never blocks; there is no socket thread.
 //! Without the page's transport, [`RelayLink::connect`] reports
-//! [`live_net::NOT_CONNECTED`] (docs/runtime/wasm32-port.md, "Host services").
+//! [`live_net::NOT_CONNECTED`] (docs/runtime/web-runtime/wasm32-port.md, "Host services").
 
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};

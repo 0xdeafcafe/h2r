@@ -2,7 +2,7 @@
 //!
 //! Keep the unpruned Halo 1 indices until script references have been
 //! decoded. The converter may remove unplaced squads and renumber the
-//! remaining ones. See docs/halo1/ai-control.md.
+//! remaining ones. See docs/extensions/h1-runtime/ai-control.md.
 
 use std::collections::{BTreeMap, BTreeSet};
 

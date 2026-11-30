@@ -1,5 +1,5 @@
 //! One area in hand: a circle, a box, a sphere or a path
-//! (docs/game/gametype-marker-forms.md, "Interfaces"). Y cycles the four
+//! (docs/formats/game-markers/gametype-marker-forms.md, "Interfaces"). Y cycles the four
 //! shapes; only accepting the draft writes to the Forge document.
 use forge::camera::Camera;
 use forge::tool::{Action, Input};

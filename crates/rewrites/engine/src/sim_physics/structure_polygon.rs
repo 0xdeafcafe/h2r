@@ -1,5 +1,5 @@
 //! The structure polygon builder `0x001edd00` as a take-over arm
-//! (`parity`, docs/engine/havok-structure.md). The model is
+//! (`parity`, docs/rewrites/sim-havok/havok-structure.md). The model is
 //! `sim_havok::structure::build`: [`capture`] runs it on a journal and
 //! holds the shape's words and the registers the builder leaves.
 //!

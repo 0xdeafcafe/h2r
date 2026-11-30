@@ -1,5 +1,5 @@
 //! The lifted module: the one `wasmgen` makes from the visitor's XBE, under
-//! the contract in `wasmgen-abi` (docs/lifter/wasm-tier.md, "Interfaces").
+//! the contract in `wasmgen-abi` (docs/recompiler/wasmgen/wasm-tier.md, "Interfaces").
 //!
 //! - [`Lifted`] is what the module carries for the runtime: its
 //!   `h2w.registry` (entries, resumes and owners in table indices) and its

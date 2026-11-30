@@ -1,4 +1,4 @@
-//! `review.*` and the Review panel's commands (docs/editor/agent-api.md,
+//! `review.*` and the Review panel's commands (docs/apps/studio/agent-api/agent-api.md,
 //! "Reviews"): items added, listed, opened and given a verdict, a wait
 //! parked by the socket, a generated picture queued by `image.generate`'s
 //! `review`, and the list saved with the project or the workspace. The

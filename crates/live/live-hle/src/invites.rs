@@ -968,7 +968,7 @@ const MSG_FLAG_HAS_TEXT: u32 = 0x8;
 // The voice line is not read from the summary at all. The message screen's
 // update (0x002c74f9) shows its "Voice message" line only when the byte at
 // screen +0x7eb4 is set, and sets it in two places: when the account check
-// 0x001906da (docs/live/live-voice.md 1.2) fails for the screen's
+// 0x001906da (docs/platform/voice/live-voice.md 1.2) fails for the screen's
 // controller (0x002c75ed), or when detail property 0x03c2 reads 1 and the
 // attachment property 0x09c1 answers or needs a download (0x002c766b).
 // `property` answers neither 0x03c2 nor 0x09c1, so no voice is offered

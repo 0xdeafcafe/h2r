@@ -1,7 +1,7 @@
 # Devices (mach, ctrl): the object header, the device layer 0xbc..0x11c,
-# then each group. Layer bounds: docs/formats/objects.md. The disc has no
+# then each group. Layer bounds: docs/formats/tags/objects.md. The disc has no
 # lifi tags, so lifi has no definition (converted Halo 1 light fixtures are
-# machines: docs/formats/tag-definitions.md).
+# machines: docs/formats/tags/tag-definitions.md).
 #
 # The six rates are per second: the engine multiplies them by the seconds
 # per tick. Retail never holds a time here (a 0.02 rate is a 50 s tram

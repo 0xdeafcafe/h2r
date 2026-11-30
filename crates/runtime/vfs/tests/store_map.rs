@@ -1,4 +1,4 @@
-//! Maps served from the tag store (docs/engine/asset-store.md, AS2): an
+//! Maps served from the tag store (docs/tools/workspace/asset-store.md, AS2): an
 //! invented store written by the extractor's own writer, over an invented
 //! disc whose map files hold other bytes, so a byte from the disc shows.
 use std::path::PathBuf;

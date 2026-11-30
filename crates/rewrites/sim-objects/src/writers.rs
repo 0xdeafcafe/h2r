@@ -1,5 +1,5 @@
 //! Writers on the object table, ported from the lifted functions they
-//! replace (docs/engine/sim-rewrite-objects.md, section 4): each takes the
+//! replace (docs/rewrites/sim-objects/sim-rewrite-objects.md, section 4): each takes the
 //! table, the truth, which holds the object memory pool's header and block
 //! headers too ([`crate::heap::BlockPool`]), so a writer touches no guest
 //! memory. The `*_synced` forms run on the World's table kept across calls:

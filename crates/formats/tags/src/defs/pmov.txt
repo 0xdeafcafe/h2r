@@ -1,5 +1,5 @@
 # pmov: particle movement. A template reference and a block of movement stages, each with
-# {id, property} parameters. Evidence: crates/formats/tags/src/effects/movement.rs, docs/formats/effects.md
+# {id, property} parameters. Evidence: crates/formats/tags/src/effects/movement.rs, docs/formats/tags/effects.md
 # ("pmov root", "Property"). Stage/parameter meanings and root +0x8 stay unnamed.
 group pmov 0x14 align 4
   0x0 tagref template groups=pmov -- V 1,761/1,761 non-null resolve to pmov (movement.rs:42-44,76; effects.md:337)

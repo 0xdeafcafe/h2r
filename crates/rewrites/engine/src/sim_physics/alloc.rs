@@ -1,4 +1,4 @@
-//! The memory system's four virtuals (docs/engine/havok-step.md,
+//! The memory system's four virtuals (docs/rewrites/sim-havok/havok-step.md,
 //! "Allocator"), which Halo's world builders call as well as the step.
 //! The model is `sim_havok::mem`; this adapter reads the words it asks
 //! for, runs it on a journal, and stores the journal when the model

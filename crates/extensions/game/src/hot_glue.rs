@@ -1,4 +1,4 @@
-//! Hot iteration on the agent API (docs/graphics/hot-iteration.md):
+//! Hot iteration on the agent API (docs/platform/hot-render/hot-iteration.md):
 //! `edit.*` (live tag edits through the runtime's memory) and `render.*`
 //! (the host renderer's WGSL overrides, parameters and toggles, on
 //! `hot_render::global()`, which the renderer reads once a frame).
@@ -7,7 +7,7 @@
 //! `render-overrides`, watched for changes. Tag names come from the loaded
 //! map's file, found through the VFS as telemetry finds it.
 //!
-//! Live raw edits (docs/editor/realtime-edits.md) read the map files
+//! Live raw edits (docs/apps/studio/realtime-edits.md) read the map files
 //! through the VFS and write [`vfs::RawOverlay::global`]; [`RawGlue`]
 //! aliases each cache slot file the guest reads raw data from to the map
 //! it holds, and every applied raw act queues its native refresh on
@@ -70,7 +70,7 @@ fn install_overrides(agent: &agent::Agent, watch: bool) {
     }
     let r = agent::hot::watch_overrides(hub, agent_proto::hot::default_override_dir());
     logging::info!(
-        target: "render_overrides", "{} ({} loaded{}; docs/graphics/hot-iteration.md)",
+        target: "render_overrides", "{} ({} loaded{}; docs/platform/hot-render/hot-iteration.md)",
         r.dir.as_deref().unwrap_or("-"),
         r.loaded.len(),
         if r.problems.is_empty() {
@@ -105,7 +105,7 @@ fn install_edits(
     );
     // A live collision commit on the active structure makes the bots'
     // line-of-sight walls stale: rebuilt from the committed BSP
-    // (docs/editor/realtime-edits.md, "Collision").
+    // (docs/apps/studio/realtime-edits.md, "Collision").
     agent.on_structure_collision(|c| {
         if c.active {
             bots::autonav::collision_edited(Arc::clone(&c.bsp));
@@ -147,7 +147,7 @@ fn install_edits(
 /// `mode: rebuild`: the deactivate and activate pair `BSP_SWITCH` calls,
 /// queued on the agent's guest calls for the next tick
 /// (`agent::hot::collision::QueuedActivation`;
-/// docs/editor/realtime-edits.md, "Collision").
+/// docs/apps/studio/realtime-edits.md, "Collision").
 pub fn install_collision_activation(agent: &agent::Agent, calls: agent::sim::calls::Shared) {
     agent.set_collision_activation(Box::new(agent::hot::collision::QueuedActivation::new(calls)));
 }
@@ -179,7 +179,7 @@ fn names(g: &runtime::Guest, locate: &MapLocator) -> Option<hot_tags::Names> {
 
 /// Each tag's metadata region in a map's file, by tag index slot: the
 /// ordinary metadata, or a structure BSP's or lightmap's own region
-/// (docs/formats/map-format.md, "BSP and lightmap metadata").
+/// (docs/formats/map/map-format.md, "BSP and lightmap metadata").
 #[derive(Clone, Debug, Default)]
 pub struct Spaces {
     slots: std::collections::HashMap<u32, map::AddressSpace>,
@@ -226,7 +226,7 @@ pub fn overlay_metadata(
     put
 }
 
-/// The metadata overlay (docs/editor/realtime-edits.md, "The edit
+/// The metadata overlay (docs/apps/studio/realtime-edits.md, "The edit
 /// overlay"): every applied tag write and revert, as guest memory holds
 /// it after, at its file offset in the loaded map. The entries mirror
 /// guest bytes, so they never refuse a snapshot
@@ -295,20 +295,20 @@ impl MetaGlue {
 
 const SBSP: u32 = u32::from_be_bytes(*b"sbsp");
 const JMAD: u32 = u32::from_be_bytes(*b"jmad");
-/// `jmad` header's animation block pair (docs/formats/animation.md, "Tag layout").
+/// `jmad` header's animation block pair (docs/formats/tags/animation.md, "Tag layout").
 const ANIMATION_BLOCK: u32 = 0x2c;
 const NHDT: u32 = u32::from_be_bytes(*b"nhdt");
 const LTMP: u32 = u32::from_be_bytes(*b"ltmp");
 const BITM: u32 = u32::from_be_bytes(*b"bitm");
 
 /// The host subscribers of a tag-write notice
-/// (docs/editor/realtime-edits.md, "Realtime coverage", R8), called with
+/// (docs/apps/studio/realtime-edits.md, "Realtime coverage", R8), called with
 /// the guest held right after the edit applied:
 ///
 /// * every tag: `native_edits::Edit::Tag`, for the native copies (a
 ///   `shad`, `stem`, `spas` or `vrtx` is queued as `Edit::Shader`, R10);
 /// * every tag: `sim_bridge::tag_store::written`, the simulation's typed copy
-///   (docs/engine/tag-store.md);
+///   (docs/rewrites/sim-tags/tag-store.md);
 /// * `jmad`: the clip store drops the graph's animation records, including
 ///   a previous array displaced by a move or revert;
 /// * `nhdt`: the HUD kit copies the edited widget records again;
@@ -319,7 +319,7 @@ const BITM: u32 = u32::from_be_bytes(*b"bitm");
 fn tag_written(g: &mut runtime::Guest, n: &hot_tags::TagWrite) {
     let group = n.group.as_u32();
     render_bridge::native_edits::push(render_bridge::native_edits::Edit::Tag { group, tag: n.tag });
-    // The simulation's typed copy of the tag (docs/engine/tag-store.md).
+    // The simulation's typed copy of the tag (docs/rewrites/sim-tags/tag-store.md).
     sim_bridge::tag_store::written(&*g, n.tag);
     match group {
         JMAD => {
@@ -447,7 +447,7 @@ fn loaded_name(g: &runtime::Guest) -> Result<String, String> {
 }
 
 /// The lightmap store's reader of the loaded map
-/// (docs/engine/sim-render-split.md, "6. Render scratch and stamps"): raw
+/// (docs/rewrites/sim-bridge/sim-render-split.md, "6. Render scratch and stamps"): raw
 /// geometry blocks and bitmap levels through the VFS and the raw overlay,
 /// the bytes the guest's caches read.
 pub fn install_lightmap_files(vfs: Arc<Mutex<vfs::Vfs>>) {

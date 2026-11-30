@@ -1,4 +1,4 @@
-//! The game's side of a shared Forge session (docs/game/forge-design.md,
+//! The game's side of a shared Forge session (docs/extensions/forge/forge-design.md,
 //! F5): the lanes the co-op link gives it, the offer that opens a session
 //! over them, and the film records the session writes: its edits are the
 //! film's extension records ([`record_edit`], [`take_edits`]), played back
@@ -208,7 +208,7 @@ pub fn take_film() -> Vec<Vec<u8>> {
 }
 
 /// What the film's look and pose records have said so far, to repeat at a
-/// seek checkpoint (docs/game/forge-monitor-appearance.md, "Theater").
+/// seek checkpoint (docs/extensions/forge/forge-monitor-appearance.md, "Theater").
 static PRESENCE: Mutex<Recorder> = Mutex::new(Recorder::new());
 
 /// A seat's accepted look, as this machine applies it: a film record when

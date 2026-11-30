@@ -17,7 +17,7 @@
 //!
 //! The census (below) is the start gate's view of a map: each labelled
 //! thing with its class, number and team, and the object type of each tag
-//! (`rules::labels::Census`; docs/game/rules-start-gate.md, "The check").
+//! (`rules::labels::Census`; docs/formats/rules/rules-start-gate.md, "The check").
 //! It has two builders with one result, [`CensusOf::of_file`] and
 //! [`CensusOf::of_game`], over one function, [`labelled`].
 use std::collections::BTreeMap;
@@ -103,7 +103,7 @@ pub struct Labels {
 /// "ctf_flag_spawn"` works on every map. The number is the hill, 0 to 7,
 /// for King of the Hill corners and none otherwise.
 ///
-/// Types 0, 1, 4, 7, 8, 10 and 11 to 18 are traced (docs/game/bots.md 3.7;
+/// Types 0, 1, 4, 7, 8, 10 and 11 to 18 are traced (docs/live/bots/bots.md 3.7;
 /// `engine::objectives::kind`). Types 2 and 3 are the Assault bomb spawn and
 /// goal, which bots.md 3.7 gives as "bomb and plate" without naming the
 /// plate's role precisely, so their text is the less certain one. Types 5, 6
@@ -400,7 +400,7 @@ pub fn census(things: &[LabelledThing], tags: &BTreeMap<String, ObjectType>) -> 
 
 /// The two builders of a census, with one result: from a map file and the
 /// lobby's Forge document, and from the running game's scenario and the
-/// session's document (docs/game/rules-start-gate.md, "The check"). A
+/// session's document (docs/formats/rules/rules-start-gate.md, "The check"). A
 /// trait, since [`Census`] is the `rules` crate's: with it in scope they
 /// read `Census::of_file` and `Census::of_game`.
 pub trait CensusOf: Sized {

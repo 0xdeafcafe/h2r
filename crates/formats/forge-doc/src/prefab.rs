@@ -1,7 +1,7 @@
 //! Prefabs: a small file of tag keys and frames relative to a pivot.
 //!
 //! A prefab is the pieces of a build a player saved to place again
-//! (docs/game/forge-editing.md, "Selection, groups and prefabs"). It names
+//! (docs/extensions/forge/forge-editing.md, "Selection, groups and prefabs"). It names
 //! tags by key and holds nothing a [`ForgeDoc`](crate::ForgeDoc) could not:
 //! no game bytes, no index into a map. Placing one writes ordinary
 //! placement, label and group ops, so a document that holds a placed

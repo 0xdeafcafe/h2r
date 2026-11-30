@@ -1,4 +1,4 @@
-//! Where players 3 to 16 stand (docs/live/live-coop-join.md 13.2): a grid
+//! Where players 3 to 16 stand (docs/live/coop/live-coop-join.md 13.2): a grid
 //! of spots in rings around a point, none closer than [`MIN_GAP`] to a
 //! player's unit, and the group's anchor for a respawn.
 //!

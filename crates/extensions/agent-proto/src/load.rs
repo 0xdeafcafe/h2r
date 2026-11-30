@@ -1,5 +1,5 @@
 //! `load.timeline`: level loads as the agent saw them
-//! (docs/runtime/agent-api.md, phase 5).
+//! (docs/extensions/agent/agent-api.md, phase 5).
 
 use std::collections::BTreeMap;
 

@@ -1,5 +1,5 @@
 //! The respawn gate `15dd40` (`PLAYER_RESPAWN_READY`) in Rust
-//! (docs/engine/sim-rewrite.md, "Seats and rules (phase 7)"; the pattern of
+//! (docs/rewrites/sim-rewrite.md, "Seats and rules (phase 7)"; the pattern of
 //! [`crate::sim_seats::aim::arm`]): `eax` is a player's slot, the answer
 //! `al` says whether `players_before` may spawn it now.
 //!

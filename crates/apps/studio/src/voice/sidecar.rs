@@ -2,7 +2,7 @@
 //! script (`crates/apps/studio/sidecar/voice_clone.py`, built in), makes a
 //! venv for it under the caches dir, installs the backend's packages and
 //! weights on first use, then runs it and talks to it in JSON lines.
-//! docs/editor/voice-cloning.md, "The sidecar".
+//! docs/apps/studio/voice-cloning.md, "The sidecar".
 //!
 //! **Protocol.** Studio writes one request per line on the process's
 //! stdin, `{"id": n, "op": "...", "params": {...}}`. The process answers

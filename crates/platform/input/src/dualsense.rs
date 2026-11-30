@@ -6,7 +6,7 @@
 //! module is the byte-level half: parse an input report, keep the mute
 //! toggle, and build the output reports. Opening the HID device (IOKit or
 //! hidapi in shared mode) is the host's business; see
-//! `docs/audio/playstation-audio.md`.
+//! `docs/platform/audio/playstation-audio.md`.
 //!
 //! Layouts follow Linux's `hid-playstation` and `hid-sony` drivers and SDL's
 //! `SDL_hidapi_ps4.c` and `SDL_hidapi_ps5.c`. Report IDs occupy byte 0.

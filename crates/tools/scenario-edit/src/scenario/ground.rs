@@ -1,5 +1,5 @@
 //! Ground labels on netgame flags of a map in Studio
-//! (docs/game/game-types-without-carriers.md, "In Studio"): which flag
+//! (docs/formats/rules/game-types-without-carriers.md, "In Studio"): which flag
 //! marks a wave drop, a base, a cover position or a siege place, and the
 //! stamp of what the AI ground is built over.
 //!

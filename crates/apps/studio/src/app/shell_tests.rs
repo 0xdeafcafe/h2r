@@ -1,4 +1,4 @@
-//! The document tabs without a window (docs/editor/studio-redesign.md,
+//! The document tabs without a window (docs/apps/studio/studio-redesign.md,
 //! "The shell"), on the scenario crate's invented cache with invented
 //! weapon and item layouts (no game data).
 use std::path::{Path, PathBuf};
@@ -409,7 +409,7 @@ fn redrawn(app: &App) -> bool {
     app.sound_mouth_is_edited(weap_id(), 0, 0)
 }
 
-/// A sound's document is one stack (docs/editor/studio-flow.md, "Shared
+/// A sound's document is one stack (docs/apps/studio/studio-flow.md, "Shared
 /// patterns"): a field edit and a mouth redraw undo in the order they were
 /// made, with Cmd+Z and with the editor's own Undo, and redo in reverse.
 #[test]
@@ -498,7 +498,7 @@ fn a_mouth_redraw_and_a_field_edit_undo_in_the_order_made() {
     );
 }
 
-/// Two documents keep two stacks (docs/editor/studio-flow.md, "Shared
+/// Two documents keep two stacks (docs/apps/studio/studio-flow.md, "Shared
 /// patterns"): a sound's redraw and the map's placement are each undone in
 /// their own document, and each keeps its redo when the other steps.
 #[test]
@@ -536,7 +536,7 @@ fn a_sound_and_the_map_keep_two_stacks() {
 
 /// No window module draws an Undo or Redo button of its own: each runs
 /// `Action::UndoDoc` or `Action::RedoDoc` on its document
-/// (docs/editor/studio-flow.md, "Shared patterns").
+/// (docs/apps/studio/studio-flow.md, "Shared patterns").
 #[test]
 fn every_undo_button_runs_undo_doc() {
     /// The first string literal at or after `at`.

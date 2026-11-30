@@ -1,5 +1,5 @@
-//! The host's view of the map's labels (docs/game/rules-start-gate.md, "The
-//! check"; docs/game/rules-engine.md, "Forge labels"): the census the start
+//! The host's view of the map's labels (docs/formats/rules/rules-start-gate.md, "The
+//! check"; docs/formats/rules/rules-engine.md, "Forge labels"): the census the start
 //! gate checks, and the labelled things a running script reads.
 //!
 //! [`rows`] reads the loaded scenario in guest memory: each block's count,
@@ -18,7 +18,7 @@
 //! its placement id, its number and its team designator. A handle is
 //! [`HANDLE`] with the placement id: a netgame flag has no object datum,
 //! and the VM's object registers hold only values below `2^31`, which no
-//! salted datum is (salts have bit 15 set, docs/engine/datum_new.md).
+//! salted datum is (salts have bit 15 set, docs/hooking/guest-layout/datum_new.md).
 
 use ::rules::ir::Ir;
 use ::rules::labels::{self, Census, Class};

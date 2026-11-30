@@ -1,6 +1,6 @@
 //! The Worker's settings: wrangler.toml variables and secrets, under the
 //! names `h2-live-server` reads from its environment where there is one
-//! (docs/live/live-worker.md, "Settings").
+//! (docs/live/live-worker/live-worker.md, "Settings").
 //!
 //! | name | kind | meaning |
 //! |---|---|---|

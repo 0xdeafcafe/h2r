@@ -72,8 +72,8 @@ open: short, plain, direct.
 
 ## Paths and headings are an interface
 
-Code comments cite docs by path and often by section (`docs/game/maps.md §2`,
-`docs/halo1/sky.md, "Indoor fog"`): about 2,500 citations of 157 pages, 680
+Code comments cite docs by path and often by section (`docs/formats/content/maps.md §2`,
+`docs/tools/h1/assets/sky.md, "Indoor fog"`): about 2,500 citations of 157 pages, 680
 naming a section.
 
 - A page moves only when its crate does, or when its topic changes crates.

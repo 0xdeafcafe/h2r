@@ -1,4 +1,4 @@
-//! The charge ring (docs/game/hud-kit.md, "The charge segments"): nine
+//! The charge ring (docs/tools/hud-kit/hud-kit.md, "The charge segments"): nine
 //! arcs round the motion tracker's rim, down its left side, along the
 //! bottom and up the right, as glyphs at spare private-use code points.
 //! A HUD text widget draws one in the HUD's own text colour, as it draws

@@ -1,5 +1,5 @@
-//! The package build (docs/editor/studio-redesign.md, "Packages"; the layers
-//! and edits of docs/editor/tag-workspace.md).
+//! The package build (docs/apps/studio/studio-redesign.md, "Packages"; the layers
+//! and edits of docs/tools/workspace/tag-workspace.md).
 //!
 //! - [`registry`]: the closed list of builders: `tag` (a new tag from a
 //!   YAML file, or with `replaces` an override of an asset whole), `edits`
@@ -27,7 +27,7 @@
 //! - [`build_map_settled`]: [`build_map`] for the game, where a package
 //!   refused for the map is off for it whole, with its reason in
 //!   [`Report::refused`], and the rest apply
-//!   (docs/engine/asset-store.md, "Conflicts").
+//!   (docs/tools/workspace/asset-store.md, "Conflicts").
 //! - [`build_map_streamed`]: [`build_map_settled`] on a map read by offset
 //!   ([`base::Base`]), leaving its raw data and BSP regions in the source:
 //!   the game's rewrite of a map of any size.
@@ -37,7 +37,7 @@
 //! - [`Layered`]: tag sources in order, first hit wins.
 //! - [`edits`]: edit files (`assets/tag-edits/`, `<data>/workspace/edits/`)
 //!   applied to loose tags, [`edits::Edited`] a tag source with them over
-//!   the layers (docs/editor/tag-workspace.md, "Edits are data").
+//!   the layers (docs/tools/workspace/tag-workspace.md, "Edits are data").
 //! - [`project`]: projects, each a package's `map` item, and the stack a
 //!   build reads: edits over the authored layer ([`authored`], the `tag`
 //!   items the map takes, generated under `<data>/workspace/generated/`)
@@ -54,7 +54,7 @@
 //!   has (the Halo 1 import, the Map Pack install), each map stamped under
 //!   `<data>/packages/stamps/` ([`convert`](mod@crate::convert) module docs).
 //! - [`converted`]: a converter's output map kept in the tag store as a level
-//!   of its own (`converted::store_converted`; docs/engine/asset-store.md,
+//!   of its own (`converted::store_converted`; docs/tools/workspace/asset-store.md,
 //!   slice AS10).
 //! - [`build_map`]: [`build`] on a map file's bytes, laid out again.
 //! - [`GameSet`]: the game's packages, baked then `<data>/packages/`, under
@@ -63,7 +63,7 @@
 //!   `<data>/packages/cache/`.
 //! - [`level`]: a level of the tag store with the set laid over it, built
 //!   once into an image under `<data>/store/images/` and kept by its
-//!   `LevelId` (docs/engine/asset-store.md, "Runtime assembly").
+//!   `LevelId` (docs/tools/workspace/asset-store.md, "Runtime assembly").
 //!
 //! Nothing here reads a disc: the base map is the caller's (the VFS's, for
 //! the rewrite), and the tests build their own.

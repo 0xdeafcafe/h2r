@@ -1,4 +1,4 @@
-//! The Halo 1 health model on Halo 2's engine (docs/halo1/health.md).
+//! The Halo 1 health model on Halo 2's engine (docs/extensions/h1-runtime/health.md).
 //!
 //! Halo 2 regenerates a player's body vitality once the body's stun timer
 //! runs out; Halo 1 does not, and has health packs instead. For a Halo 1
@@ -140,7 +140,7 @@ pub fn model_for_map(name: &str, halo1_sandbox: bool) -> HealthModel {
 }
 
 /// The loaded map's short name, in the cache header the game keeps
-/// (docs/live/live-gamestate.md; `live_telemetry`'s `CACHE_MAP_NAME`).
+/// (docs/retail/live-gamestate.md; `live_telemetry`'s `CACHE_MAP_NAME`).
 pub const CACHE_MAP_NAME: u32 = 0x0054_7898;
 
 /// The loaded map's name ([`CACHE_MAP_NAME`], at most 32 bytes).
@@ -203,7 +203,7 @@ pub fn parse_override(v: Option<&str>) -> Result<Option<HealthModel>, String> {
     }
 }
 
-// ---- the guest layout (docs/halo1/health.md "What we do") ----
+// ---- the guest layout (docs/extensions/h1-runtime/health.md "What we do") ----
 
 /// Object body: health (body vitality) and shield, fractions (1.0 full),
 /// as `object_get_health` (`0x2a1a20`) and `object_get_shield`
@@ -321,7 +321,7 @@ pub struct H1Health {
 impl hooks::Feature for H1Health {
     fn manifest(&self) -> hooks::Manifest {
         hooks::Manifest::new(FEATURE, "Halo 1's health model on Halo 1 maps")
-            .doc("docs/halo1/health.md")
+            .doc("docs/extensions/h1-runtime/health.md")
     }
     fn build(&self, b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {
         use hooks::points::{BODY_RESTORE, OBJECT_DAMAGE_UPDATE};
@@ -393,7 +393,7 @@ impl hooks::Feature for H1Health {
         }
         {
             // Nothing saved: the model follows the loaded map, picked again
-            // from guest memory as at a game start (docs/runtime/snapshots.md).
+            // from guest memory as at a game start (docs/runtime/snapshot/snapshots.md).
             let s = Arc::clone(&self.state);
             b.snapshot(hooks::SnapshotPolicy::section_forbid_while(
                 move || s.live(),
@@ -468,7 +468,7 @@ pub fn install(registry: &mut hooks::Registry) -> anyhow::Result<bool> {
         Ok(Some(m)) => {
             force(Some(m));
             logging::info!(
-                target: "health", "DEBUG OVERRIDE {ENV}={}: the {} health model on every map (not for play; docs/halo1/health.md)",
+                target: "health", "DEBUG OVERRIDE {ENV}={}: the {} health model on every map (not for play; docs/extensions/h1-runtime/health.md)",
                 env.as_deref().unwrap_or_default().trim(),
                 m.name()
             );

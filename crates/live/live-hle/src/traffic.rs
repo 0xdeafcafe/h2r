@@ -1,5 +1,5 @@
 //! What the title's datagram sockets carry, counted for the co-op latency
-//! line (docs/live/live-coop.md section 15), and the knobs of our socket
+//! line (docs/live/coop/live-coop.md section 15), and the knobs of our socket
 //! layer that change timing.
 //!
 //! - `H2_XNET_LOWDELAY=1` marks the title's UDP sockets low delay (IP_TOS

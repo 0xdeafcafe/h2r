@@ -1,4 +1,4 @@
-//! The biped's ground probe `e30c0` (docs/engine/sim-world-design.md, slice
+//! The biped's ground probe `e30c0` (docs/rewrites/sim-world/sim-world-design.md, slice
 //! K3), the post update's third step.
 //!
 //! The stuck counter at body `+3ab` is zero unless the biped is in state 1

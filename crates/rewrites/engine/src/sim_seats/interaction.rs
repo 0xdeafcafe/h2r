@@ -1,4 +1,4 @@
-//! The interaction search `0x151110` (docs/perf/sim-phantom-build.md,
+//! The interaction search `0x151110` (docs/live/sim-bench/sim-phantom-build.md,
 //! "The builder body in Rust"): the weapons, vehicles, bipeds and
 //! devices in reach of the player's unit, each one's test writing the
 //! 0xc-byte record at `out` (`ebp + 0x6c` of the action builder).

@@ -1,4 +1,4 @@
-//! Our in-game debug menu (docs/runtime/debug-menu.md). The retail game
+//! Our in-game debug menu (docs/extensions/debug-menu/debug-menu.md). The retail game
 //! has none; this one is ours, drawn by the host over the game.
 //!
 //! * [`model`]: rows, sections and the navigation state machine. Every
@@ -36,7 +36,7 @@ pub trait Rpc: Send {
     fn recv(&mut self) -> Vec<(u64, Result<Value, String>)>;
 }
 
-/// The window's keys for the menu (docs/runtime/debug-menu.md "Keyboard").
+/// The window's keys for the menu (docs/extensions/debug-menu/debug-menu.md "Keyboard").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Key {
     /// Opens and closes it (Backquote).

@@ -1,5 +1,5 @@
 //! The sound manager's outside entries as Rust bodies over the table
-//! (docs/engine/sound-instances.md, "Entries", "The sound phase",
+//! (docs/rewrites/sim-sound/sound-instances.md, "Entries", "The sound phase",
 //! "Counters").
 //!
 //! [`ENTRIES`] is the doc's table: one [`Entry`] per guest function a
@@ -1191,7 +1191,7 @@ impl Feature for SoundTable {
     fn manifest(&self) -> Manifest {
         Manifest::new(ID, "Sound table: the sound entries over the Rust table")
             .always_on()
-            .doc("docs/engine/sound-instances.md")
+            .doc("docs/rewrites/sim-sound/sound-instances.md")
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {

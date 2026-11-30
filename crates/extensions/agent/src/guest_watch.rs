@@ -1,4 +1,4 @@
-//! `guest.watch*` (docs/runtime/agent-api-checks.md, "Guest call watch"):
+//! `guest.watch*` (docs/extensions/agent/agent-api-checks.md, "Guest call watch"):
 //! the wire over `runtime::guest_watch`, which records the hits where the
 //! runner dispatches a guest entry.
 

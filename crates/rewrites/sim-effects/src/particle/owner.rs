@@ -1,5 +1,5 @@
 //! The effect owner's 16 system pairs, as Rust-owned data
-//! (docs/engine/sim-effects.md, "Effect location walk and owner pairs").
+//! (docs/rewrites/sim-effects/sim-effects.md, "Effect location walk and owner pairs").
 //!
 //! An effect datum holds 16 `(key, system)` pairs at `+0x110`, 8 bytes each,
 //! that bound how many systems it owns. A pair is free when its system word

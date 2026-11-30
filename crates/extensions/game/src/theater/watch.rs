@@ -1,4 +1,4 @@
-//! Watching a film in the running game (docs/game/theater-design.md,
+//! Watching a film in the running game (docs/live/theater-state/theater-design.md,
 //! "Starting a film in the running game").
 //!
 //! One session records and watches. `theater.watch` and the Theater menu's
@@ -362,7 +362,7 @@ impl Session {
     /// The main menu activating while a film is armed is the film's game
     /// failing: the menu's Watch queued the film's options over the main
     /// menu, and the game loaded the menu again instead (a load that
-    /// failed falls back to it, docs/runtime/level-boot.md). The film is
+    /// failed falls back to it, docs/apps/app/level-boot.md). The film is
     /// disarmed and its page opens again with [`NOT_LOADED`]. A film given
     /// up before its game started (`theater.end`) has its page opened
     /// here too.

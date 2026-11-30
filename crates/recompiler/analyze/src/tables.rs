@@ -1,4 +1,4 @@
-//! Edges the direct call graph misses, for `h2 graph` (docs/tools/graph.md,
+//! Edges the direct call graph misses, for `h2 graph` (docs/apps/cli/graph.md,
 //! "Edges the code does not make").
 //!
 //! | Source | Edge kind | Rule |

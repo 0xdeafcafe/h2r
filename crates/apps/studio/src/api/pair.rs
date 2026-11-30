@@ -5,7 +5,7 @@
 //! leave requests on the app's [`crate::play::pair::Bridge`] and read what
 //! the window published there. The controls answer before the window acts.
 //! Read `pair.status` for the result. `pair.list` looks for games itself
-//! and works headless. docs/editor/agent-api.md, docs/editor/editor-guide.md.
+//! and works headless. docs/apps/studio/agent-api/agent-api.md, docs/apps/studio/guide/editor-guide.md.
 
 use agent_proto::discover::{self, MapMatch};
 use agent_proto::{Endpoint, RpcError};

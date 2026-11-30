@@ -1,4 +1,4 @@
-//! Retail tag edits past a rect (docs/game/ui-builder.md "Retail tag
+//! Retail tag edits past a rect (docs/extensions/game/ui-builder.md "Retail tag
 //! edits"): a text or bitmap block hidden, a text, button or bitmap block
 //! copied to the end of its block, and the string ID of a title, a text
 //! or a button set, and a list's skin ([`App::ui_retail_set_skin`]). Each is a write of the screen's `wgit` tag through

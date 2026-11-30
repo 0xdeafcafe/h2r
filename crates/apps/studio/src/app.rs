@@ -111,18 +111,18 @@ pub enum ToolKind {
     Variants,
     Playlists,
     /// Our native game screens, drawn and stepped offline
-    /// (docs/game/ui-builder.md).
+    /// (docs/extensions/game/ui-builder.md).
     UiScreens,
     /// A map's HUDs, drawn as the game places them and edited
-    /// (docs/editor/hud-editor.md).
+    /// (docs/tools/hud-edit/hud-editor.md).
     Hud,
-    /// Every field of every tag of the open map (docs/editor/editor.md).
+    /// Every field of every tag of the open map (docs/apps/studio/editor.md).
     Tags,
     /// The open map's scripts as source, read only
-    /// (docs/editor/rich-editors.md, "Scripts").
+    /// (docs/apps/studio/rich-editors.md, "Scripts").
     Scripts,
     /// The open map's bitmaps: paint, import and export PNGs
-    /// (docs/editor/modeling.md, "Texture editing").
+    /// (docs/tools/mesh-edit/modeling.md, "Texture editing").
     Textures,
     Package,
 }
@@ -220,12 +220,12 @@ pub enum Action {
     /// Draw a converted map's Halo 1 source over it.
     SetOverlay(bool),
     SetLayers(Layers),
-    /// The viewport's Lighting mode (docs/editor/editor.md).
+    /// The viewport's Lighting mode (docs/apps/studio/editor.md).
     SetLighting(scenario_edit::native_view::Lighting),
     /// Convert the Halo 1 map on show to Halo 2, in the background.
     ConvertHalo1(ConvertSandbox),
     /// File > New map: build a starter map of the kind, called `title`,
-    /// in the background, and open it (docs/editor/editor.md, "New maps").
+    /// in the background, and open it (docs/apps/studio/editor.md, "New maps").
     NewMap {
         title: String,
         kind: starter_map::Kind,
@@ -248,7 +248,7 @@ pub enum Action {
         merge: Option<u64>,
     },
     /// Set or clear the area of a netgame flag
-    /// (docs/game/gametype-markers.md, "Studio"). Edits with the same
+    /// (docs/formats/game-markers/gametype-markers.md, "Studio"). Edits with the same
     /// merge key in a row are one undo step (a handle's drag).
     SetArea {
         index: usize,
@@ -357,7 +357,7 @@ pub enum Action {
     /// The Shader tab's WGSL override box (`shader_override`).
     ShaderOverride(shader_override::OverrideAction),
     /// "Allow unverified geometry writes": while off, a save with
-    /// Modeling edits is refused (docs/editor/modeling.md).
+    /// Modeling edits is refused (docs/tools/mesh-edit/modeling.md).
     SetAllowUnverifiedGeometry(bool),
     /// A Modeling command: open, edit, undo a structure or model section.
     Model(modeling::ModelAction),
@@ -390,7 +390,7 @@ pub enum Action {
     /// other file opens as a source (`app::assets::drop`).
     DropFile { file: PathBuf, package: Option<String> },
     /// Copy, cut, paste, duplicate: the one clipboard (`app::interact`,
-    /// docs/editor/studio-redesign.md, "Interaction").
+    /// docs/apps/studio/studio-redesign.md, "Interaction").
     Clipboard(interact::ClipAction),
     /// Something dragged and let go on a target (`app::interact`).
     Drop { payload: interact::Payload, target: interact::Target },
@@ -554,7 +554,7 @@ pub enum Action {
     /// builtins from a documentation listing.
     Script(ScriptAction),
     /// A Cinematics panel command: show a cutscene, scrub it, play it in
-    /// the paired game, move a camera point (docs/editor/cinematics.md).
+    /// the paired game, move a camera point (docs/apps/studio/cinematics.md).
     Cinematic(CinematicAction),
 
     // Playlists.
@@ -744,7 +744,7 @@ pub struct App {
     compare: Option<Compare>,
     pub layers: Layers,
     /// The viewport's tool options: nudge steps, gravity, snaps and
-    /// random turns (docs/editor/scenario-editor.md, "Tool options").
+    /// random turns (docs/tools/scenario-edit/scenario-editor.md, "Tool options").
     pub tool_options: crate::viewport::placing::ToolOptions,
     /// What the viewport's level shows: the Lighting menu's mode.
     pub lighting: scenario_edit::native_view::Lighting,
@@ -789,7 +789,7 @@ pub struct App {
     /// (`app::preview_switch`).
     pub preview: preview_switch::PreviewSwitch,
     /// The fan-out of every write to the Preview, the own game and an
-    /// attached game (docs/editor/live-editors.md).
+    /// attached game (docs/apps/studio/live-editors.md).
     pub live: live::Fanout,
     /// The Modeling tool: the open map's geometry session.
     pub modeling: modeling::Modeling,
@@ -845,7 +845,7 @@ pub struct App {
     /// Window id requested by shell.panel, consumed after the destination docks draw.
     pub(crate) command_panel: Option<String>,
     /// The tag workspace: the tree's root, the plan, extraction and
-    /// prune (`app::workspace`, docs/editor/tag-workspace.md).
+    /// prune (`app::workspace`, docs/tools/workspace/tag-workspace.md).
     pub workspace: workspace::Workspace,
     /// The package set the window reads each frame, read once per change
     /// (`app::package_set`).
@@ -1750,7 +1750,7 @@ impl App {
     }
 
     fn undo_redo(&mut self, tool: ToolKind, undo: bool) {
-        // A target in edit mode takes the map's undo (docs/editor/modeling.md).
+        // A target in edit mode takes the map's undo (docs/tools/mesh-edit/modeling.md).
         if tool == ToolKind::Scenario && self.modeling.session.active.is_some() {
             return self.run_model(if undo {
                 modeling::ModelAction::Undo

@@ -1,10 +1,10 @@
-//! The design system (docs/game/ui-builder.md "The design system"): the
+//! The design system (docs/extensions/game/ui-builder.md "The design system"): the
 //! pieces our screens are built from. Their tokens and presets (colours,
 //! fonts by role, spacing, each component's font, colour and
 //! justification) are `content/ui/design.yaml` ([`crate::ui_kit::data`]);
 //! this module puts them together.
 //!
-//! - [`Screen`]: a screen of any kind (docs/game/ui-builder.md "Screen
+//! - [`Screen`]: a screen of any kind (docs/extensions/game/ui-builder.md "Screen
 //!   kinds"), its inputs following from its rows and its legend.
 //! - [`row`] and [`legend`]: the row kinds and the legend's prompts.
 //! - [`Specimen`]: the page that steps a specimen or a layout.

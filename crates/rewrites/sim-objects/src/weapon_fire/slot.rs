@@ -1,5 +1,5 @@
 //! The weapon's trigger-slot installer `105a80` as a typed kernel
-//! (docs/engine/lifted-to-rust-map.md, "Weapon fire"), read at its address
+//! (docs/rewrites/sim-bridge/lifted-to-rust-map.md, "Weapon fire"), read at its address
 //! with `h2 disasm`.
 //!
 //! `105a80 (eax: selector; stack: object, slot)`; `ret 8`. The object body's

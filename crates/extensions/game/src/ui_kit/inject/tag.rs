@@ -1,5 +1,5 @@
 //! A `wgit` for each of our screens, added to a decomposed map
-//! (docs/game/ui-in-maps.md, "The tag").
+//! (docs/extensions/game/ui-in-maps.md, "The tag").
 //!
 //! The template is the retail screen the tag is shaped like, read from the
 //! same map (`tags::ui::MapSource`): its root (`0x68` bytes), its first pane
@@ -31,7 +31,7 @@ use crate::ui_kit::dialog_tag::{BASE_BITMAPS, PaneTracks};
 use crate::ui_kit::spec::ListPlace;
 
 /// A root's panes block, a pane's lists and bitmaps blocks, and the
-/// fields `list_class::copy_tag` sets (docs/formats/ui.md).
+/// fields `list_class::copy_tag` sets (docs/formats/tags/ui.md).
 const ROOT_PANES: u32 = 0x20;
 const ROOT_ID: usize = 0x04;
 const PANE_ANIMATION: usize = 0x02;

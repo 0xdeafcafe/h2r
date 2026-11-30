@@ -1,5 +1,5 @@
 //! A speaking unit's display-only pose: `0x000bd7ca..0x000bd907` of the
-//! pose request `0x000bd610` (docs/graphics/native-objects.md, "Object
+//! pose request `0x000bd610` (docs/rewrites/native-render/objects/native-objects.md, "Object
 //! setup").
 //!
 //! When the unit's dialogue state (body `+i16 [+0x33e]`) passes

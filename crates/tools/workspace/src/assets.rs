@@ -1,5 +1,5 @@
 //! The asset hashes of a base level: what a mod's `was` and `replaces`
-//! name (docs/engine/asset-store.md, "Mods and packages").
+//! name (docs/tools/workspace/asset-store.md, "Mods and packages").
 //!
 //! An asset hash is `tags::repo::normal::hash` over a tag's normal form,
 //! read for its map. The form depends on the map (its sound gestalt, its

@@ -1,10 +1,10 @@
 # Agent API: driving the running game without pixels: detail moved off the page
 
-Evidence and detail for [agent-api.md](../agent-api.md).
+Evidence and detail for [agent-api.md](../../extensions/agent/agent-api.md).
 
 ## 2026-11-26: detail moved off the design page
 
-Read at commit `c7ed1e40c`. These blocks are the page's text at that commit, verbatim, moved here when the page was cut down to its design. Reproduce with `git show c7ed1e40c:docs/runtime/agent-api.md`. They describe the code as it was at that commit; the page states the current design.
+Read at commit `c7ed1e40c`. These blocks are the page's text at that commit, verbatim, moved here when the page was cut down to its design. Reproduce with `git show c7ed1e40c:docs/extensions/agent/agent-api.md`. They describe the code as it was at that commit; the page states the current design.
 
 ### Connecting: socket permissions and stale files
 
@@ -26,7 +26,7 @@ Read at commit `c7ed1e40c`. These blocks are the page's text at that commit, ver
 selected by `Host::discoverable_agent`). On Unix its directory has mode 0700,
 so only the user can connect. On Windows it inherits the profile directory's
 ACL. A windowed macOS game with an enabled agent also listens at this
-per-process socket when it has a custom endpoint, so the [lab](../lab.md) can
+per-process socket when it has a custom endpoint, so the [lab](../../apps/cli/lab.md) can
 find it. Both sockets serve the same agent. A game started any other way
 (`h2 serve`, `h2 run`, the Xbox app) opens a socket only where `H2_AGENT` or
 `--socket` says. `H2_AGENT=off` keeps `h2 play` from opening one
@@ -72,7 +72,7 @@ relative to its parent, as in `sim.objects`. Players carry their name,
 team, unit, held weapon, aim and local user.
 
 `camera` (layer id 7) carries each view of the last sealed frame scene
-(`frame_scene::View`; [framescene.md](../../graphics/framescene.md)
+(`frame_scene::View`; [framescene.md](../../rewrites/frame-scene/frame-scene.md)
 section 4). A view's key is `kind << 16 | player << 8 | view`, the kind
 indexing `game`, `cinematic`, `alternate`, `first_person`, which
 `agent_proto::live::View::name` writes as `render.scene` does
@@ -227,7 +227,7 @@ process exits once the guest has stopped. It answers `{closing: true}` at
 once, before the window has closed; the caller watches the process to
 see it go. It takes no params (`{}` or none), and a repeat is harmless.
 The lab calls it when the player answers **Close and start** to a
-[consent request](../agent-api.md#lab-consent) ([Player consent before a
+[consent request](../../extensions/agent/agent-api.md#lab-consent) ([Player consent before a
 job](../lab.md#player-consent-before-a-job)).
 
 The game has no save step of its own to run first: a campaign keeps what
@@ -317,9 +317,9 @@ another object answers `GONE` and never another object's data.
   which stays set after release until there is room to stand), `mode`,
   `airborne` (biped `+0x348` bit 0, likely) and `airborne_ticks`
   (`+0x399`), `hitbox_offset_ticks` and `hitbox_offset` (the offset a melee
-  lunge leaves, `+0x3aa`; [superbounce.md](../../game/superbounce.md)),
+  lunge leaves, `+0x3aa`; [superbounce.md](../../live/superbounce/superbounce.md)),
   `unit_flags`, `biped_flags`, `havok_pos` and `havok_velocity` (the first
-  Havok body; [`havok`](../agent-api.md#havok-the-physics-world) has every body and
+  Havok body; [`havok`](../../extensions/agent/agent-api.md#havok-the-physics-world) has every body and
   contact), and for bipeds `support`: what the biped physics update
   (`0x000dd990`) keeps of the ground (layout in `live-telemetry`'s
   `layout.rs`, `BIPED_SUPPORT_*` and `CHARACTER_CONTACT_*`). `support.flags`
@@ -337,16 +337,16 @@ another object answers `GONE` and never another object's data.
   `crouch_request`. It is the superbounce mode's capsule test against the
   loaded map's collision (`crates/extensions/game/src/superbounce_capsule.rs`),
   so it is there only while that mode is on and its scan is ready
-  ([superbounce.md](../../game/superbounce-landings.md#charge)).
+  ([superbounce.md](../../live/superbounce/superbounce-landings.md#charge)).
   Poll `object player.0` on one `h2 agent -` connection and keep one reply
-  per stamped tick for a movement trace, or use [a trace](../agent-api.md#tick-traces-and-the-flight-recorder).
+  per stamped tick for a movement trace, or use [a trace](../../extensions/agent/agent-api.md#tick-traces-and-the-flight-recorder).
 
 ### world.breakable: intro
 
 `world.breakable` reads one structure BSP's breakable-surface state at the
 tick boundary: which pieces of breakable glass are broken. The bots'
 break step reads the same state (`bots::guest::breakable`;
-[bots.md](../../game/bots.md#breaking-the-glass)).
+[bots.md](../../live/bots/bots.md#breaking-the-glass)).
 
 ### world.breakable: bullets
 
@@ -355,7 +355,7 @@ break step reads the same state (`bots::guest::breakable`;
 - `mask` is the BSP's 32 bytes from `[0x4ed280] + 1 + 32 * bsp`, lowest
   breakable index first, in hexadecimal. A set bit is a whole surface.
   The game fills the mask with ones at map reset and clears a bit when its
-  surface breaks ([collision.md](../../formats/collision.md#what-the-engine-does-with-a-bsp)).
+  surface breaks ([collision.md](../../formats/tags/collision.md#what-the-engine-does-with-a-bsp)).
 - `broken` lists the indices whose bits are clear, ascending. A surface's
   index is its collision surface's `+5` byte, used when flag bit 3 is set.
 - `UNAVAILABLE` while the state's pointer is null (no map) or the read
@@ -414,7 +414,7 @@ the client's `objects` for that group.
 **`actors.net`**
 
 `h2 agent actors.net` takes no parameters and returns the actor channel
-of [ai-networking.md](../../game/ai-networking.md) as this machine ran it
+of [ai-networking.md](../../live/actor-net/ai-networking.md) as this machine ran it
 on the last tick (`crates/extensions/agent/src/actors.rs`). The game
 publishes the report once a tick (`game::actor_net::report`): a
 distributed host after it schedules its peers, a distributed client
@@ -448,7 +448,7 @@ one `h2 agent -` connection next to `object player.0`: the contact with
 `b.fixed` is the level, and `impulse` over the body's `mass` is the
 velocity it gave. A type-`0x17` wrapper reports `kind: "other"` in
 `havok.bodies`; its current pill is the pointer at `shape+0x30`
-([Shapes](../../engine/havok-runtime.md#shapes)). A direct biped capsule's
+([Shapes](../../rewrites/sim-havok/havok-runtime.md#shapes)). A direct biped capsule's
 `shape.height` tells standing from crouching.
 
 ### `havok.agents` field bullets and bounds
@@ -490,15 +490,15 @@ empty manifold is still a candidate in the query box.
 
 ### `superbounce`: state row `targets`
 
-| `targets` | the seam targets ([superbounce.md](../../game/superbounce.md#targets)): `mode` (`common`, `likely` or `all`: the option's value, or the kinds the player switched to with a double tap of the flashlight), `count` (the seams `mode` shows on this map), `tag` (the tagged seam's point; absent with none) `marked` (the seams with a target navpoint, two at most: `second`'s in the flight after a bounce, none otherwise; the set's other seams are lines on the map) and `second` (absent when empty: in the flight after a bounce, the seams it can reach, the best first, each with `at`, `time`, `steer`, `reach`, `speed`, `need`, `cost` and `caught`; [superbounce.md](../../game/superbounce-game-type.md#the-second-bounce)) |
+| `targets` | the seam targets ([superbounce.md](../../live/superbounce/superbounce.md#targets)): `mode` (`common`, `likely` or `all`: the option's value, or the kinds the player switched to with a double tap of the flashlight), `count` (the seams `mode` shows on this map), `tag` (the tagged seam's point; absent with none) `marked` (the seams with a target navpoint, two at most: `second`'s in the flight after a bounce, none otherwise; the set's other seams are lines on the map) and `second` (absent when empty: in the flight after a bounce, the seams it can reach, the best first, each with `at`, `time`, `steer`, `reach`, `speed`, `need`, `cost` and `caught`; [superbounce.md](../../live/superbounce/superbounce-game-type.md#the-second-bounce)) |
 
 ### `superbounce`: state row `guide`
 
-| `guide` | the [approach guide](../../game/superbounce.md#the-approach-guide) on the seam the player is going for, absent while it is not shown: `seam` (its landing point), `call` (`off_line`, `lined_up`, `too_shallow`, `too_high`, `off_edge`, `no_drift`, `crouching`, `will_bounce`), `jump` (the player is on the ground: the landing is the jump's from the takeoff's line), `impact` (the pipper), `row` (the last free row), `ticks` to it and `speed` on it (units/s down), `caught` (within the catch), `deep` with `depth` (the margin under the depth cut; negative is too shallow) and `past` (the row's place past the edge along the drift), `across` (the speed along the drift), `chance` (the bounce's predicted [chance](../../game/superbounce-guide.md#the-chance) in a fall, 0 to 1: the call's confidence) and `chance_capped` (the seam has no measured landing and `chance` was cut to 0.6), on the ground the [jump cue](../../game/superbounce.md#the-jump-cue): `jump_in` (game ticks until the box says `Jump now`, 0 on the line, while it counts), `cue` (the box's words, settled: `Climb up`, `Walk to line`, `Jump in 0.7 s`, `Jump now` or `Walk off`) and `takeoff` (the [takeoff](../../game/superbounce.md#the-takeoff): `at`, the line's centre on its floor, `heading`, the way to run over it, `half`, half the band along it, `speed`, the ground speed it is for, and `walk`, the cue is not a count), and `strength` (the fade, 0 to 1). The fields from `impact` to `speed` are absent with no landing by the seam, `deep`, `depth`, `past` and `across` on a seam with no drift, `chance` on the ground, while not primed, on a seam with no drift, with no landing by the seam and in a fall slower than 5.2 units/s, `impact` to `speed` on the ground too unless the cue counts, `takeoff` and `cue` in the air, while not primed and where no takeoff is found for the seam, and `jump_in` too while the cue is not a count. The guide is absent while not primed |
+| `guide` | the [approach guide](../../live/superbounce/superbounce.md#the-approach-guide) on the seam the player is going for, absent while it is not shown: `seam` (its landing point), `call` (`off_line`, `lined_up`, `too_shallow`, `too_high`, `off_edge`, `no_drift`, `crouching`, `will_bounce`), `jump` (the player is on the ground: the landing is the jump's from the takeoff's line), `impact` (the pipper), `row` (the last free row), `ticks` to it and `speed` on it (units/s down), `caught` (within the catch), `deep` with `depth` (the margin under the depth cut; negative is too shallow) and `past` (the row's place past the edge along the drift), `across` (the speed along the drift), `chance` (the bounce's predicted [chance](../../live/superbounce/superbounce-guide.md#the-chance) in a fall, 0 to 1: the call's confidence) and `chance_capped` (the seam has no measured landing and `chance` was cut to 0.6), on the ground the [jump cue](../../live/superbounce/superbounce.md#the-jump-cue): `jump_in` (game ticks until the box says `Jump now`, 0 on the line, while it counts), `cue` (the box's words, settled: `Climb up`, `Walk to line`, `Jump in 0.7 s`, `Jump now` or `Walk off`) and `takeoff` (the [takeoff](../../live/superbounce/superbounce.md#the-takeoff): `at`, the line's centre on its floor, `heading`, the way to run over it, `half`, half the band along it, `speed`, the ground speed it is for, and `walk`, the cue is not a count), and `strength` (the fade, 0 to 1). The fields from `impact` to `speed` are absent with no landing by the seam, `deep`, `depth`, `past` and `across` on a seam with no drift, `chance` on the ground, while not primed, on a seam with no drift, with no landing by the seam and in a fall slower than 5.2 units/s, `impact` to `speed` on the ground too unless the cue counts, `takeoff` and `cue` in the air, while not primed and where no takeoff is found for the seam, and `jump_in` too while the cue is not a count. The guide is absent while not primed |
 
 ### `superbounce`: state row `medals`
 
-| `medals` | every player's medals this game, bots included ([superbounce.md](../../game/superbounce.md#medals)): `players`, a row for each slot that has a chain or a medal (`player` the slot, `chain` its last chain's count, `live` whether its next bounce adds to it, `counts` each medal id's total), and `recent`, the last 8 awards, oldest first (`player`, `tick`, `chain`, `medals`: the ids, lowest first; and for a bounce `strips`, how many bounce strips were within 0.5 of its touchdown). The ids are `superbounce`, `double-bounce`, `triple-bounce`, `quad-bounce`, `chain-bounce`, `bouncetacular`, `bounced` and `monster-bounce` |
+| `medals` | every player's medals this game, bots included ([superbounce.md](../../live/superbounce/superbounce.md#medals)): `players`, a row for each slot that has a chain or a medal (`player` the slot, `chain` its last chain's count, `live` whether its next bounce adds to it, `counts` each medal id's total), and `recent`, the last 8 awards, oldest first (`player`, `tick`, `chain`, `medals`: the ids, lowest first; and for a bounce `strips`, how many bounce strips were within 0.5 of its touchdown). The ids are `superbounce`, `double-bounce`, `triple-bounce`, `quad-bounce`, `chain-bounce`, `bouncetacular`, `bounced` and `monster-bounce` |
 
 ### `superbounce`: medal_test example outputs
 
@@ -590,7 +590,7 @@ bots at once. Overrides live in memory only and are gone with the
   `native_world_v1_display_ranges` is zero when the display copy fails
   validation. Frame captures also include `native_lights_worker_round_trips`
   and `native_lights_reference_passes` / `native_lights_display_passes`.
-  Definitions: [native-renderer.md](../../graphics/native-renderer.md#frame-counters).
+  Definitions: [native-renderer.md](../../rewrites/native-render/native-renderer.md#frame-counters).
 - During map preparation, `setup_<stage>_worker_ns` sums elapsed time on workers
   between presents for world, lights, fog, water, decorators, objects, layers,
   pipelines, nav and visibility. Concurrent jobs can contribute more than one
@@ -608,7 +608,7 @@ bots at once. Overrides live in memory only and are gone with the
   always on: an integer add into the calling thread's frame, or one relaxed
   load when frame stats are off
   ([retire-d3d.md](../../graphics/retire-d3d.md), slice R0;
-  [`render.residual`](../agent-api-render-checks.md) breaks them down).
+  [`render.residual`](../../extensions/agent/agent-api-render-checks.md) breaks them down).
   For inactive map slots, `map_slot_vfs_wait_ns` times the render-frame hook
   acquiring the shared VFS and `map_slot_check_ns` times its checks for
   changed source files after acquisition. A slot check runs at most twice a
@@ -660,7 +660,7 @@ bots at once. Overrides live in memory only and are gone with the
   resolves) and its sample count. Only an h2 built with `--features perf`
   on a host with a sampler has it; otherwise, or while a
   `profile.sample.start` run holds it, the capture still runs and
-  `sampling.unavailable` says why ([xbox.md](../xbox.md), "Profiling on the
+  `sampling.unavailable` says why ([xbox.md](../../apps/uwp-host/xbox.md), "Profiling on the
   console").
 
 ### render.frame: recorder with a native frame owner
@@ -765,12 +765,12 @@ and glyph quads (`hud_text_quads`), with `hud_tag_fallback` and
 `hud_text_fallback` for declined submissions. `hud_tag_recorded` counts
 display-copy recordings for both kinds and `hud_tag_record_failed` counts
 failed attempts per target copy, for every draw the overlay captures.
-See [the HUD on the overlay](../../graphics/native-post-hud.md#the-hud-on-the-overlay).
+See [the HUD on the overlay](../../rewrites/native-render/post/native-post-hud.md#the-hud-on-the-overlay).
 Menu shader bitmaps' quads count as `menu_shader_quads`, with
 `menu_shader_fallback` for those the UI fan path kept. The fade's, the
 bars' and the loading screen's draws count as `fade_quads`, `bar_quads`
 and `loading_quads`, with `screen_fallback` for those the UI fan path kept
-([the fade, the bars and the loading screen](../../graphics/native-post-hud.md#the-fade-the-bars-and-the-loading-screen)).
+([the fade, the bars and the loading screen](../../rewrites/native-render/post/native-post-hud.md#the-fade-the-bars-and-the-loading-screen)).
 The menus' (`menu_*`) are the widget draws claimed at their sorted list
 (`menu_claimed`), those left out (`menu_skipped`), the passes placed for
 runs with items (`menu_passes`), lists whose left-out draws did not match
@@ -782,7 +782,7 @@ other drawn widgets the game keeps by the draw not read
 (`menu_refused_text`, `_model`, `_draw`, `_unreadable`,
 `_unlisted`), and lists or runs whose pass was not placed
 (`menu_refused_pass`;
-[native-post-hud.md](../../graphics/native-post-hud.md#the-menus-on-the-overlay)).
+[native-post-hud.md](../../rewrites/native-render/post/native-post-hud.md#the-menus-on-the-overlay)).
 A list's scroll arrows and a button's image and label belong to the
 widget's claim. A failed glyph-page fill or bitmap decode leaves the
 whole run on the game renderer and counts under `menu_refused_pass`.
@@ -793,9 +793,9 @@ replaced its quads, `modal_blur_replayed` where the game's quads were
 given back, `modal_blur_refused_pass` where the host did not arm it, and
 `modal_blur_refused_arguments`, `_steps`, `_combiner` and `_targets` for
 calls not read
-([the blur under a dialog](../../graphics/native-post-hud.md#the-blur-under-a-dialog)).
+([the blur under a dialog](../../rewrites/native-render/post/native-post-hud.md#the-blur-under-a-dialog)).
 The object-shadow list, row gather and caster each count calls to their own
-entry ([native-light-gather.md](../../graphics/native-light-gather.md), L7).
+entry ([native-light-gather.md](../../rewrites/native-render/lighting/native-light-gather.md), L7).
 `counters` is `null` where the frame-stats window is not running.
 
 ### render.stats: E3 counter meanings
@@ -806,7 +806,7 @@ record. The per-frame counters are `lights_lit`, `lights_shadowed`,
 `shadows_over_cap`, `cones_refused`, `cones_drawn` and `cones_kept`. They
 count the E3 renderer's selections and atlas work.
 The graph draws the guest's shadow maps as tiles
-([e3-lighting.md](../../graphics/e3-lighting.md), "Shadows from local
+([e3-lighting.md](../../rewrites/native-render/lighting/e3-lighting.md), "Shadows from local
 lights"): `e3.tiles` counts the caster draws into them, `e3.marks` the
 receivers compared with the Sharp edge, `lights_shadowed` the tiles (one
 per shadowed light of the guest's) and `tiles_refused` the shadow maps
@@ -1025,7 +1025,7 @@ additional display-rate replays reuse the guest frame.
   `visibility_objects` the view's object list; `visibility_source` is
   `rust` when the Rust visibility supplied the clusters and objects (the
   default) and `guest` when it declined for the view
-  ([native-visibility.md](../../graphics/native-visibility.md)). All four
+  ([native-visibility.md](../../rewrites/native-render/world/native-visibility.md)). All four
   are absent if extraction cannot read the main gather at layer 3.
   A zero is a successfully read empty list. With `{"dump":true}`, the scene
   file has the BSP cluster IDs in `cluster_gathers[i].visible`, the
@@ -1136,7 +1136,7 @@ additional display-rate replays reuse the guest frame.
   `callback`, `device`), `scene_shadow_chains_private` (object masks
   drawn into a private chain) and `scene_shadow_chains_spilled` (of
   those, chains copied back to target 10 for the guest's filter)
-  ([native-shadow-layers.md](../../graphics/native-shadow-layers.md)),
+  ([native-shadow-layers.md](../../rewrites/native-render/lighting/native-shadow-layers.md)),
   `scene_fog_views`, `scene_fog_gate_held`, `scene_fog_drawn`,
   `scene_fog_parts` and the same four for `scene_water_` (late layers
   written, of those whose gate held, those the native stage took, and
@@ -1152,7 +1152,7 @@ additional display-rate replays reuse the guest frame.
   `scene_world_stipple_faded` and `scene_world_stipple_unreadable` count
   the records the sorted handler enters with a placement fade below full
   opacity, and of those how many the display detail drew solid (LOD
-  Distance; [occlusion-culling.md](../../graphics/occlusion-culling.md),
+  Distance; [occlusion-culling.md](../../rewrites/engine/occlusion-culling.md),
   "Projected size and level of detail"), how many still drew a stipple
   pattern, and how many fell back to the record's own byte because the
   placement did not read. They are session totals: the delta between two
@@ -1186,7 +1186,7 @@ additional display-rate replays reuse the guest frame.
   the alternate view's as `layer_plan_alt<layer>_*`, the first person's as `layer_plan_fp<layer>_*`, object items' causes
   named `object_*` (`render_bridge::native_layers`; framescene.md,
   slice 4); a later slice adds
-  `scene_held_draws`). With the [scene sink](../../graphics/framescene.md#slice-6-the-renderer-owns-game-view-frames)
+  `scene_held_draws`). With the [scene sink](../../rewrites/frame-scene/frame-scene.md#slice-6-the-renderer-owns-game-view-frames)
   enabled, the device files
   each guest D3D op by the frame's slot (`opaque`, `after_opaque`,
   `after_lights`, `transparents`, `after_post`, `overlay`, `outside`)
@@ -1287,7 +1287,7 @@ additional display-rate replays reuse the guest frame.
   scaled owner's refusals by their first reason: `grid` (an axis
   minifies or passes the scale limit), `two_copies`, `busy`, `sealed`,
   `history` (1x E3 with older pixels), `targets`, `live_views`,
-  `samples` and `stages` ([framescene.md](../../graphics/framescene.md),
+  `samples` and `stages` ([framescene.md](../../rewrites/frame-scene/frame-scene.md),
   slice 8, "Fractional grids").
   The private renderer reports its own publication queue in
   `scene_private_published`, `scene_private_taken`, `scene_private_replaced`
@@ -1520,7 +1520,7 @@ matching report's identifying fields; the full report, with `vmmap` and
 ### Finding a leak after the fact: lab and typical hunt
 
 For a lab job, `h2 lab mem <id>` fetches the job's `mem/` directory and
-prints the largest growers ([lab.md](../lab.md#memory-limits-and-reports)). A typical hunt:
+prints the largest growers ([lab.md](../../apps/cli/lab.md#memory-limits-and-reports)). A typical hunt:
 read `host.memory` for the growth rate, `host.memory.diff` from a time
 before the climb to name the growing tag or GPU count, then restart with
 `H2_MEM_SAMPLE=1M` and read `host.memory.heap` for the stacks inside it.
@@ -1531,7 +1531,7 @@ before the climb to name the growing tag or GPU count, then restart with
   Settings and Voice children report classes `video` and `voice` on
   screen 200. Press B or Back with `h2 agent press` (`input.pad`) to
   check that the previous screen returns on the same window and slot. See the
-  [pause Settings walkthrough](../../game/settings-menu-screens.md#to-check-in-game).
+  [pause Settings walkthrough](../../formats/settings/settings-menu-screens.md#to-check-in-game).
   The main menu's one row of ours, Theater, follows System Link, so
   Campaign, Xbox Live, Split Screen and System Link keep their retail rows
   0 to 3 and lobby scripts press them there. `main_menu_theater` and
@@ -1548,7 +1548,7 @@ before the climb to name the growing tag or GPU count, then restart with
   Their numeric ids identify the shared retail base class. Dialogs read as
   `"screen": null`, so this
   is how a driver tells one from another. The `ui: screen none` log line
-  names it the same way ([live-coop.md](../../live/live-coop.md), 12.6).
+  names it the same way ([live-coop.md](../../live/coop/live-coop.md), 12.6).
   `layout_findings` contains visible text and row rectangles outside the
   title-safe area or their container. Each entry has `screen`, `widget`,
   `rect` ([top, left, bottom, right] in UI units), `text` when readable,
@@ -1561,7 +1561,7 @@ before the climb to name the growing tag or GPU count, then restart with
   `source: "page_model"` and `screen_instance`. Model findings use the
   currently focused row and the installed fonts when available. The
   read does not activate controls. The
-  [UI builder](../../game/ui-builder.md#content-findings) checks each named
+  [UI builder](../../extensions/game/ui-builder.md#content-findings) checks each named
   state and exercises offline focus and input routes.
 
 ### ui: ui.campaign pick, list and press detail
@@ -1602,7 +1602,7 @@ Rows describe the materialized viewport. Moving focus exposes the other
 rows of a scrolling list. The Y menu exposes its materialized tabs and
 marks the selected pane. Source and widget layout are in
 [`ui_audit.rs`](../../../crates/extensions/game/src/ui_audit.rs) and
-[User-interface tags](../../formats/ui.md).
+[User-interface tags](../../formats/tags/ui.md).
 
 `issues` identifies affected surfaces, panes and rows. It includes
 missing or empty row text, empty labels, unreadable data, empty panes
@@ -1671,7 +1671,7 @@ requested and applied music state, the attract timeout, the music stop
 threshold from the current map, and whether a movie is active.
 `menu_changes` keeps the last 64 changes in the gate, music state, movie
 state or timer reset. The threshold applies on the screens eligible for
-the attract movie. See [the attract timer](../../audio/bink-hle.md#attract-timer).
+the attract movie. See [the attract timer](../../platform/bink-hle/bink-hle.md#attract-timer).
 
 `output` reports cumulative sink underruns and silent frames, playout
 starves, dropped frames and mixer stream starves. Their last-change times
@@ -1714,7 +1714,7 @@ restart or gap at the device.
   entry: the animation word at `+4` (graph -1, the channel's own, and the
   index), the frame at `+0x1c` set to 0 and the rate at `+0x18` to 1.
   It is made at the start of the next tick, like `sim.give`
-  ([`sim`](../agent-api.md#sim-simulated-players-and-direct-state)). The animation is
+  ([`sim`](../../extensions/agent/agent-api.md#sim-simulated-players-and-direct-state)). The animation is
   the graph's own: an inherited one is not found.
 - **Host only.** An object's pose is simulation state, so a co-op
   (synchronous) session refuses it as `sim.spawn` is refused.
@@ -1734,7 +1734,7 @@ restart or gap at the device.
 - **The call.** The recording player (`0x1fb360`; EAX the unit, CX the
   recording's index, the play flags as its one stack argument, `ret 4`,
   AL 0 when it starts nothing), made at the start of the next tick like
-  `sim.give` ([`sim`](../agent-api.md#sim-simulated-players-and-direct-state)). The
+  `sim.give` ([`sim`](../../extensions/agent/agent-api.md#sim-simulated-players-and-direct-state)). The
   flags are the ones the three evaluators push (`0x2a2d1a`, `0x2a2d7a`,
   `0x2a2dda`): 0 for `play`, 8 for `delete`
   (`recording_play_and_delete`), `0x10` for `hover`
@@ -1753,7 +1753,7 @@ the scenario's tables (`hs::Scenario::read_memory`), the builtin table
 from the running image (`hs::Catalog::from_memory`, named by the map's own
 calls) and the live cell of each scenario global. The text is wrapped in
 a static script of a copy of the tables (`hs::compile`) and run on
-`hs::vm`, the native evaluator ([hs_vm.md](../../engine/hs_vm.md)); nothing
+`hs::vm`, the native evaluator ([hs_vm.md](../../formats/hs/hs_vm.md)); nothing
 is written back to the game, so a `set` of a global changes the snapshot
 only. Control flow, arithmetic, comparison and reads of the map's globals
 run. A builtin that needs the game's objects, AI or sound is refused by
@@ -1798,7 +1798,7 @@ h2 agent route '[
 
 Compare the recorded jump with the reference takeoff heading `(-0.8, 0.6)`
 at about 1.6 horizontal units/s and the landing's incoming vertical
-velocity of about −5.4 units/s. See [Superbounce](../../game/superbounce.md) for the traces and
+velocity of about −5.4 units/s. See [Superbounce](../../live/superbounce/superbounce.md) for the traces and
 collision geometry.
 
 ### `input.host` field detail and notes
@@ -1825,7 +1825,7 @@ collision geometry.
   `touchpad`, `click`, `chord` (click and Start together), `chord_pending`
   (Start held back waiting for the click), `opened_by_press` (the click
   that opened the menu is still down) and `latched` (buttons hidden until
-  let go) ([debug-menu.md](../debug-menu.md)).
+  let go) ([debug-menu.md](../../extensions/debug-menu/debug-menu.md)).
 - `notes`: where a touchpad goes missing, in words: a plain `extended`
   profile, a DualShock 4 profile without touchpad elements, a touchpad
   under `devices` but on no pad the gate sees, no debug menu.
@@ -1921,12 +1921,12 @@ traces sampled for it. The overlay projects the sample with the image's
 split-screen cameras and draws hidden edges at full strength. The source
 and capture code live in `crates/extensions/game/src/debug_views.rs` and
 `crates/extensions/agent/src/debug_views/mod.rs`. See
-[Drawing world-space lines over the frame](../agent-api-edit.md#drawing-world-space-lines-over-the-frame).
+[Drawing world-space lines over the frame](../../extensions/agent/agent-api-edit.md#drawing-world-space-lines-over-the-frame).
 
 Traces observe the named `SIM_COLLISION_QUERY` entry and its return while
 enabled. A true hit draws the world position from the result record. The
-query's ABI and result layout are in [Collision rewrite, §5.4](../../engine/sim-rewrite-collision.md).
-See [Debug views](../debug-menu.md#debug-views) for the data sources, draw caps
+query's ABI and result layout are in [Collision rewrite, §5.4](../../rewrites/sim-collision/sim-rewrite-collision.md).
+See [Debug views](../../extensions/debug-menu/debug-menu.md#debug-views) for the data sources, draw caps
 and limits. The wire types are in `crates/extensions/agent-proto/src/debug.rs`.
 
 ### `editor`: marks capture, drawn reasons, pause behaviour
@@ -1951,7 +1951,7 @@ world camera, or waiting for a render with the set. Marks are also
 drawn on in-between frames (60 and 120 fps), from the source image's
 samples if it carries the current lease's marks, with the camera the
 frame drew each view with
-([high-framerate.md](../../game/high-framerate.md), "World marks on made frames";
+([high-framerate.md](../../extensions/game/high-framerate.md), "World marks on made frames";
 `crates/platform/d3d/src/present_camera.rs`,
 `crates/apps/cli/src/play_cmd.rs`, `crates/apps/app/src/shell.rs`).
 
@@ -1980,7 +1980,7 @@ cameras and aspect factors. Repeated scanout keeps the same samples
 and cameras. An in-between frame draws the samples of the newest
 genuine image, or of the one before while a blended replay is under
 half way, with each view's camera moved onto the one the frame drew
-the world with ([high-framerate.md](../../game/high-framerate.md), "World
+the world with ([high-framerate.md](../../extensions/game/high-framerate.md), "World
 marks on made frames"). The window draws
 all visible samples together in a 2D pass over the finished frame.
 There is no depth test, so hidden edges draw at full strength
@@ -2004,7 +2004,7 @@ counters: a join, a removal, or a repair. One frame's repairs share one
 bump. `props_writes` counts phantom peer properties rewritten to follow
 this console's. `identity_writes` counts phantom names or looks written
 back into the session's player records. `handicap_writes` counts phantom
-handicaps put back to none there ([bots.md](../../game/bots.md), "A phantom's
+handicaps put back to none there ([bots.md](../../live/bots/bots.md), "A phantom's
 player configuration"). `team_moves` counts team
 rebalance moves. `props_diff_chunks` is a mask of the 8-byte chunks of
 the `0xc8`-byte peer properties that differed on any rewrite: bit `i`
@@ -2018,7 +2018,7 @@ frames in a row (...)` once per run of such frames
 `facing_releases` is counted on the action gather, not on render frames.
 It counts built actions after which the host cleared a phantom biped's
 facing-set flag, as retail's control update does for a local player
-([bots.md](../../game/bots.md), "The facing release"). It rises by about
+([bots.md](../../live/bots/bots.md), "The facing release"). It rises by about
 one per melee lunge. A bot whose aim stops following its right stick
 while this stays flat points at a facing write the release does not
 cover.
@@ -2036,7 +2036,7 @@ difficulty’s reaction window.
 | `last_reaction_ticks`, `total_reaction_ticks`, `reactions` | Ticks from the selected target's first fight observation to the first attack decision on that target. The mean is the total divided by the sample count. |
 | `think_ms`, `total_think_ms`, `think_ticks` | Wall time for the latest brain decision and controller update, accumulated time and sample count. Guest reads, worker queueing and retail input processing fall outside this interval. |
 | `goal_decisions`, `standing_decisions` | Decisions per goal for the match, and those whose left stick (under 0.2) stood the bot still. `standing_decisions.recover / goal_decisions.recover` is the share of shield recovery spent standing. |
-| `look_asked`, `look_stalled` | Decisions after one whose right stick asked for a turn (over 0.3), and those whose observed aim had not moved since. A healthy bot stalls only for its input latency. A stall share near one means the look is not reaching the unit ([bots.md](../../game/bots.md), "The facing release"). |
+| `look_asked`, `look_stalled` | Decisions after one whose right stick asked for a turn (over 0.3), and those whose observed aim had not moved since. A healthy bot stalls only for its input latency. A stall share near one means the look is not reaching the unit ([bots.md](../../live/bots/bots.md), "The facing release"). |
 
 ### Bot combat: accuracy ranges and rows
 
@@ -2048,8 +2048,8 @@ host has no registered shots to report for that seat.
 
 ### Bounce routes: practice tally, training round, knobs
 
-([bots.md](../../game/bots.md#practising-bounces)). In a sim's training run
-([bounce-search.md](../../game/bounce-search.md)) `practice.train` gives the
+([bots.md](../../live/bots/bots.md#practising-bounces)). In a sim's training run
+([bounce-search.md](../../live/bots/training/bounce-search.md)) `practice.train` gives the
 round the bot flies: `site` (the stand its learned line keys), `stage`
 (`arms`, `shift`, `compass`, `scatter`), `axis` (in `compass`: `aim_along`,
 `aim_side`, `from_side`, `yaw`, `back`, `run`, `early`, `gain`, `letgo`,
@@ -2126,7 +2126,7 @@ or `null` for none. Each event has a `type`:
 
 Events are recorded only while `impl.sim.native.objects` is on; with it
 off the list is empty. The records and where they are read are in
-[object-update.md](../../engine/object-update.md), "Slice 8 body". The wire
+[object-update.md](../../rewrites/sim-objects/object-update.md), "Slice 8 body". The wire
 types are `agent_proto::sim::events`.
 
 ### h2 agent sim and scripts: example script
@@ -2186,7 +2186,7 @@ h2 agent sim run bot-team.txt
   (`0x15ab94..0x15abe6`): `placement_data_new` with no owner, the position
   at placement `+0x1c`, forward and up at `+0x28`/`+0x34`, then
   `object_new`. A distributed host with the
-  [creature probe](../../game/ai-networking.md#creature-slot-probe) enrolls a
+  [creature probe](../../live/actor-net/ai-networking.md#creature-slot-probe) enrolls a
   new creature after allocation. Any object group `object_new` knows (`bipd vehi weap eqip
   garb proj scen mach ctrl lifi ssce bloc crea`). A bare name is looked for
   among those groups; if it names tags in more than one, the answer asks for
@@ -2241,7 +2241,7 @@ h2 agent sim spawn <vehi tag name> 'pos=[40,-80,2]' yaw=180
   `crates/extensions/agent/src/sim/calls/placement.rs`.
   The placement builder's index flow is known. Calling it with a full
   scenario record requires its register and stack conventions.
-  [Placement index evidence](../../live/live-telemetry.md)
+  [Placement index evidence](../../live/live-telemetry/live-telemetry.md)
 
 ### Placement edits: order, room, linked creation, peers
 
@@ -2257,7 +2257,7 @@ h2 agent sim spawn <vehi tag name> 'pos=[40,-80,2]' yaw=180
   follows it.
 - **Room.** A block holds as many records as the map loaded it with, or
   the capacity of the edit arena extent it moved to
-  ([Block moves](../agent-api.md#block-moves)). The host records the loaded count at the
+  ([Block moves](../../extensions/agent/agent-api.md#block-moves)). The host records the loaded count at the
   block's first edit of a map activation. A removed entry's slot stays in
   the block, so an add after a remove reuses it. A `count` past the room
   moves the block into the arena with twice the room (at least `count`,
@@ -2301,9 +2301,9 @@ h2 agent sim spawn <vehi tag name> 'pos=[40,-80,2]' yaw=180
 
 ### Local Forge session: ground, nav, things field detail
 
-| `forge.ground` (read) | `{}` or omitted | The AI ground (docs/game/forge-map-variants.md, "AI ground"): `{state, building, available, loaded, recipe, counts, markers, problems, report}`. `state` is `not_built`, `current` or `stale`; `building` is true while a build runs (edits wait for it); `available` is whether this game has a builder; `loaded` is whether the running map was reloaded onto a build of the ground the document asks for now (false after an edit makes it stale, and while the game cannot reload the map). `recipe` is `{kit_version, home, probe}` or null before the first build. `counts` maps each label (`ff_drop`, `ff_base`, `ff_cover`, `siege_site`, `siege_goal`, `siege_line`, `siege_barrier`) to how many are placed (a `siege_barrier` is a label on a placed object, not a flag, so it is counted and is not in `markers`), and `markers` lists the flags as `{id, label, number, position, facing, team}`. `problems` is each label the last build could not honour, `{label, position, reason}`. `report` is null before a build, else `{zones, squads, problems, receipt}`, with `receipt` `{base, labels, kit_version}` as hex digests of the inputs the build covers |
+| `forge.ground` (read) | `{}` or omitted | The AI ground (docs/extensions/forge/forge-map-variants.md, "AI ground"): `{state, building, available, loaded, recipe, counts, markers, problems, report}`. `state` is `not_built`, `current` or `stale`; `building` is true while a build runs (edits wait for it); `available` is whether this game has a builder; `loaded` is whether the running map was reloaded onto a build of the ground the document asks for now (false after an edit makes it stale, and while the game cannot reload the map). `recipe` is `{kit_version, home, probe}` or null before the first build. `counts` maps each label (`ff_drop`, `ff_base`, `ff_cover`, `siege_site`, `siege_goal`, `siege_line`, `siege_barrier`) to how many are placed (a `siege_barrier` is a label on a placed object, not a flag, so it is counted and is not in `markers`), and `markers` lists the flags as `{id, label, number, position, facing, team}`. `problems` is each label the last build could not honour, `{label, position, reason}`. `report` is null before a build, else `{zones, squads, problems, receipt}`, with `receipt` `{base, labels, kit_version}` as hex digests of the inputs the build covers |
 | `forge.ground.build` (act) | `{if_stale?}` or omitted | **Build AI ground**, or with `if_stale: true` **Test waves** (build only when the ground is stale or was never built). Answers when the build has ended with `forge.ground`'s reply plus `built`, whether it built. The build runs off the game thread over a copy of the session, and edits wait meanwhile. Refused as `forge_refused` when this game has no builder (`This game cannot build AI ground.`), in a shared session, while another edit or file job waits, and with the build's own sentence when it fails (a map with no room for the ground names its cost and its biggest part); a failed build changes nothing |
-| `forge.nav` (act) | `{generate?}` or omitted | **Generate nav** ([forge-nav.md](../../game/forge-nav.md)): `{state, available, generating, counts, problems, overlay}`. `state` is `not_built`, `current` or `stale`; `available` is whether this game has a generator; `generating` is true while one runs (edits wait for it). `counts` is null before a generation, else `{sectors, links, out_of_map, solids}`, `links` mapping each link kind (`walk`, `drop`, `jump`, `crouch_jump`, `teleporter`, `lift`, `elevator`) to its count. `problems` lists `{kind, what, position, reason}`, `kind` one of `start_off_mesh`, `teleporter_off_mesh` and `solid_left_out`. `overlay` lists `{kind, a, b}` lines: each sector's sides (`sector`, or `out_of_map` where no start reaches) and each link but a walk, by its kind. With `generate: true` (a local multiplayer tick) it generates first and answers when it has ended; refused as `forge_refused` when this game has no generator (`This game cannot generate nav.`), in a shared session, while another edit or file job waits, and with the generator's sentence when it fails; a failed generation changes nothing |
+| `forge.nav` (act) | `{generate?}` or omitted | **Generate nav** ([forge-nav.md](../../tools/forge-nav/forge-nav.md)): `{state, available, generating, counts, problems, overlay}`. `state` is `not_built`, `current` or `stale`; `available` is whether this game has a generator; `generating` is true while one runs (edits wait for it). `counts` is null before a generation, else `{sectors, links, out_of_map, solids}`, `links` mapping each link kind (`walk`, `drop`, `jump`, `crouch_jump`, `teleporter`, `lift`, `elevator`) to its count. `problems` lists `{kind, what, position, reason}`, `kind` one of `start_off_mesh`, `teleporter_off_mesh` and `solid_left_out`. `overlay` lists `{kind, a, b}` lines: each sector's sides (`sector`, or `out_of_map` where no start reaches) and each link but a walk, by its kind. With `generate: true` (a local multiplayer tick) it generates first and answers when it has ended; refused as `forge_refused` when this game has no generator (`This game cannot generate nav.`), in a shared session, while another edit or file job waits, and with the generator's sentence when it fails; a failed generation changes nothing |
 | `forge.things` (read) | `{kind?, changed?}` or omitted | `{things, left_out}`. `things` is every thing of the session (the map's own entries in block and index order, then the added ones), or those of one `kind` (`object`, `item_spawner`, `starting_point`, `goal`, `teleporter`), or with `changed` those an entry op changes (`true`, which includes every added one) or not (`false`). Each is `{id, block, kind, own, changed, position, rotation, fields}`: `id` is the endpoint an entry op's `target` names, `{base:{block, index, print}}` or `{added: op}`; `fields` maps each layout field name to its value as the document writes one. Each netgame flag also has `area` in the document spelling, or `null` for an unshaped flag. An active area marks its flag as changed. A removed entry is not listed. `left_out` is each block of the map that did not read, as `"block: reason"`; its entries are not things |
 
 ### Local Forge session: look and monitors detail
@@ -2352,7 +2352,7 @@ for geometry refusals and `forge.log` for the area op written on save.
 
 ### Local Forge session: proposal handling detail
 
-A proposal uses the [Forge document's](../../game/forge-design.md#the-document)
+A proposal uses the [Forge document's](../../extensions/forge/forge-design.md#the-document)
 portable op and optional prior-value digest. The local host supplies the
 author and sequence. Placement waits for the engine's creation result.
 A saved document can create several objects in one tick. If the engine refuses
@@ -2367,7 +2367,7 @@ scenery) is refused as `forge_object_kind`.
 ### Local Forge session: entry op detail
 
 An entry op edits one of the map's own things
-([forge-map-variants.md](../../game/forge-map-variants.md), "Applying an
+([forge-map-variants.md](../../extensions/forge/forge-map-variants.md), "Applying an
 edit in a session"): read its `id` from `forge.things`, whose print the
 session checks against the row it kept when it opened. A set of its
 position or rotation moves it, a removal makes its row inert and a reset
@@ -2385,7 +2385,7 @@ is checked in order; a refusal changes nothing.
 ### Local Forge session: area op and teleporter link detail
 
 An area op names a netgame flag, own or added, and sets its
-[document area](../../game/gametype-markers.md#in-the-document). Send
+[document area](../../formats/game-markers/gametype-markers.md#in-the-document). Send
 `"area": null` to clear it. Radius, offsets and heights use the
 document's eight-digit lowercase hexadecimal float spelling. An area
 edit changes the document and can be undone through the edit log.
@@ -2415,7 +2415,7 @@ group and the live actor count for base-versus-kit comparisons. The
 candidates' behaviour is measured in the game.
 
 **Replication.** The host must be in a ticking `mp_host` session. The
-group must be one that [`sim.spawn`](../agent-api-sim.md#the-games-own-functions-teleport-give-spawn)
+group must be one that [`sim.spawn`](../../extensions/agent/agent-api-sim.md#the-games-own-functions-teleport-give-spawn)
 accepts. A tag may be a datum or name in that group. With the group alone,
 the probe uses its first valid loaded tag in index order. With `pos`
 omitted, it uses one world unit above the first eligible scenario
@@ -2430,7 +2430,7 @@ afterward. A refused or missing spawn leaves replication unmeasured.
 is 1). `variant_engine` shows the engine in the active game options
 (none is 0). `desync` is the simulation world's desync latch. Fields
 whose backing globals are absent are `null`. The probe supplies the
-current multiplayer map's [`sim.hashes`](../agent-api.md#framescene-checks-compare-capture-scene-parity-hashes)
+current multiplayer map's [`sim.hashes`](../../extensions/agent/agent-api.md#framescene-checks-compare-capture-scene-parity-hashes)
 rows up to the sampled tick. `from_tick` is inclusive. `max` defaults
 to 4096 and accepts 1 to 4096. During pregame, or when the hash observer
 has no samples for the current map, `rows` is empty. Compare matching
@@ -2516,7 +2516,7 @@ record), `scoring` who scores the game,
 `GAME_ENGINE_AUTHORITATIVE` answered at the first tick boundary (absent
 before it). `scoring` is `script`: the running script's VM scores. A
 script with a `uses` line has `scoring` `carrier`; its game
-([rules-variants.md](../../game/rules-variants.md#a-script-that-keeps-its-carriers-rules))
+([rules-variants.md](../../formats/variants/rules-variants.md#a-script-that-keeps-its-carriers-rules))
 runs the used type's built-in script, so `script`, `hash`, `source` and
 `options` are the built-in's. `stopped` names the script error that
 stopped the VM. `budget` is the VM's tick (`tick`), the ops it has used
@@ -2528,7 +2528,7 @@ last `rules.reload` on this run: its `mode` (`in_place`, `restarted` or
 `refused`), `hash`, `tick` and `reasons` (for a refusal, why).
 
 `blocked` lists every problem the host's start gate found with the map
-([rules-start-gate.md](../../game/rules-start-gate.md)), in the check's
+([rules-start-gate.md](../../formats/rules/rules-start-gate.md)), in the check's
 order, while the block holds: the game was ended in its first tick (or,
 in a Forge session, the script does not run), until the next game
 starts. In the lobby, with no script running and no block of the
@@ -2553,7 +2553,7 @@ of the zone order that made it: the flag's own `area`, a hill's
 path in offsets from `at`), `at` (the centre marker in world units) and
 `reports` (this zone reports its enters and leaves; a hill's other
 corners name the same zone and report none)
-([gametype-markers.md](../../game/gametype-markers.md), "In a script";
+([gametype-markers.md](../../formats/game-markers/gametype-markers.md), "In a script";
 `Runtime::zones` in `crates/extensions/game/src/rules/runtime.rs`).
 
 ### Rules scripts: reload detail
@@ -2586,7 +2586,7 @@ bits), `text` its text and `line` the panel's "Label: value". `help` is
 an option's description. `values` are what the row may take: for a
 setting, the values the editor offered at the last variant list load
 (none before one); for an option, its range. The panel's lines
-themselves are in [`ui.lobby_options`](../agent-api.md#ui-what-the-menus-show).
+themselves are in [`ui.lobby_options`](../../extensions/agent/agent-api.md#ui-what-the-menus-show).
 
 `variants.quick.set` sets row `slot` of the lobby variant to `value`,
 one of that row's `values`: a record setting, or the option's bits in
@@ -2599,7 +2599,7 @@ rows as they are then. A variant with no script this machine has is
 variant"); a slot past the script's marks, a value the row does not
 offer and a record `record::refused` refuses are `INVALID_PARAMS`, with
 the reason. It changes the lobby's variant, not a save, as the dialog
-does ([rules-variants.md](../../game/rules-variants.md#quick-options-in-the-lobby)).
+does ([rules-variants.md](../../formats/variants/rules-variants.md#quick-options-in-the-lobby)).
 
 ### Sim matches: lobby step detail
 
@@ -2643,7 +2643,7 @@ The start point methods are in `crates/extensions/agent-proto/src/theater.rs`
 and `crates/extensions/game/src/theater/start_point_agent.rs`, over the
 envelope in `theater/start_point.rs` and the state read and write in
 `theater/start_point_state.rs`. They serve the experiments of slice 15 in
-[theater-design.md](../../game/theater-design.md): capture at tick N, run on,
+[theater-design.md](../../live/theater-state/theater-design.md): capture at tick N, run on,
 load, and compare the `sim.hashes` rows that follow with the first run's.
 Use them on a local game; a load writes the arena of a running match, so a
 co-op or Live session would desync. Without `film_hash`, load takes the
@@ -2734,7 +2734,7 @@ is completed ticks per wall second divided by the film's tick rate and
 capped at the requested speed. It is null before a half-second sample
 or during a seek or step, and zero while held. A paused seek holds at
 its target until play. Fast-forward checks the film's gameplay digests
-([theater.md](../../game/theater.md)).
+([theater.md](../../live/theater-state/theater.md)).
 
 ### Theater transport: seek object
 
@@ -2804,7 +2804,7 @@ before a comparison boundary. The first difference for each function is
 retained in `first`, with the starting selector (`pc`), differing field
 (`what`), and both values (`plan` and `guest`). An entry with `first` set
 to `null` has no recorded difference. Compare counts before and after
-the scenario to establish coverage. See [animation-manager.md](../../engine/animation-manager.md).
+the scenario to establish coverage. See [animation-manager.md](../../rewrites/sim-anim/animation-manager.md).
 
 ```sh
 h2 agent anim.manager
@@ -2954,7 +2954,7 @@ CLI in `crates/apps/cli/src/agent_flight.rs`. File readback lives in
 
 The game puts `traces/`, `flights/` and `inputs/` under the
 [agent output root](../switches.md#tools), which defaults to its cache
-directory. For a [lab job](../lab.md#runs), that root is `runs/<id>` and
+directory. For a [lab job](../../apps/cli/lab.md#runs), that root is `runs/<id>` and
 `h2 lab fetch` includes the files.
 
 ```sh
@@ -3011,7 +3011,7 @@ h2 agent flight show ~/Library/Caches/h2recomp/flights/crouch-bug.jsonl \
   The command prints whole rows or selected fields such as
   `--field physics.crouch` and controller reads with `--field input`.
   Use `--from` and `--to` to select game ticks. To re-simulate a stretch,
-  start from a [snapshot](../agent-api.md#state-machine-snapshots).
+  start from a [snapshot](../../extensions/agent/agent-api.md#state-machine-snapshots).
 - **Access.** These methods require no claim and are answered between
   slices as well as at tick boundaries.
 
@@ -3029,7 +3029,7 @@ and resumes, including those reached inside a fused walk.
 
 `scripts/shadow-gate.sh` is the scripted disc gate over these methods: a
 headless sim match with the ports installed, checks on for N ticks, and a
-failure on any mismatch ([shadow-exec.md](../../engine/shadow-exec.md)).
+failure on any mismatch ([shadow-exec.md](../lifted/shadow-exec.md)).
 
 ### Scripted scenarios with a verdict: verdict detail
 
@@ -3047,7 +3047,7 @@ except kept ones, so a long scenario costs a few lines of context.
 
 ### Test maps: method table cell detail
 
-| `maps.load` | act | `{map_id}` → `{name, map {id, path}, check, queued, expect}`. Queues a local Slayer game on the installed multiplayer package with this full hash. The VFS verifies the list slot's package identity. When the id is not found, the offers are installed again and the VFS's map packages reloaded before the id is refused, so a package written while the game runs is found ([the tag workspace](../../editor/tag-workspace.md)). Wait for gameplay on the basename of the returned path before driving the camera. |
+| `maps.load` | act | `{map_id}` → `{name, map {id, path}, check, queued, expect}`. Queues a local Slayer game on the installed multiplayer package with this full hash. The VFS verifies the list slot's package identity. When the id is not found, the offers are installed again and the VFS's map packages reloaded before the id is refused, so a package written while the game runs is found ([the tag workspace](../../tools/workspace/tag-workspace.md)). Wait for gameplay on the basename of the returned path before driving the camera. |
 | `maps.test.list` | read | `{name?}` → `{recipes, maps}`: the built-in recipes (`name`, `title`, `base`, `fidelity`, `purpose`, `note`) and each test map (`name`, `base`, `state` `building`/`ready`/`failed`, `dir`, `error`, `map_id`, `listed {id, path}` once it has a multiplayer slot, `built`: the build report with `anchor`, `placed`, `counts`, `notes`, `expect`) |
 | `maps.test.create` | act | `{recipe: <built-in name> \| <recipe object>, base?, replace?}` → `{name, state: "building", dir}` at once; the build runs on its own thread, then the offers are installed again. `base` builds on another disc map (`<recipe>-<base>`) |
 | `maps.test.load` | act | `{name}` → after the next tick, `{name, map {id, path}, check, queued, expect}`: a local Slayer game on the map is queued through the `agent-calls` feature (`Call::QueueGame`, the level boot's steps). Wait for it with `session.wait` or `h2 agent maps load` |
@@ -3058,13 +3058,13 @@ except kept ones, so a long scenario costs a few lines of context.
 `map.reload {}` queues the active campaign or multiplayer map again and
 returns `{queued, map, activation}` with the map name, the activation
 reserved for this request and the executor's tick stamp. It uses the
-[object edit session rules and hooks](../agent-api.md#object-edits). Film and input
+[object edit session rules and hooks](../../extensions/agent/agent-api.md#object-edits). Film and input
 recording or playback refuse both forms of reload.
 `Sim::reload_map` in `crates/extensions/agent/src/sim/edits.rs` copies the active options block into
 `Call::QueueGame`'s scratch. This preserves the scenario path, players,
 variant and difficulty. `OPTIONS_QUEUE` takes the scratch address in EAX
 and copies the block to the pending transition. See
-[level-boot.md](../level-boot.md#addresses) for the active flag, block and
+[level-boot.md](../../apps/app/level-boot.md#addresses) for the active flag, block and
 entry. The answer confirms queueing. Pass its `activation` and `map` to
 `session.wait` together with `phase: "gameplay"` and `map_ticks: 1`.
 For a reply naming activation 4 on `lockout`, the wait is
@@ -3096,17 +3096,17 @@ Forge's **Rebuild map** and the reload after **Build AI ground** run the
 same reload from the game thread (`agent::sim::MapReloader`, which calls
 `Sim::start_reload` with the checks `map.reload {file}` makes), so the
 rules and refusals above apply to them as well
-([forge-design.md](../../game/forge-design.md), "Rebuild map").
+([forge-design.md](../../extensions/forge/forge-design.md), "Rebuild map").
 
 A light host, a server-map mount, a scenario loaded from a content path,
 or a host without the editor map mount returns `REFUSED` with `data.why`.
 A film named with `--film`, film playback and external Live sign-in also
 exclude file binding. A session's
-[default recording](../../game/film-format.md#recording-every-game) allows
+[default recording](../../live/film/film-format.md#recording-every-game) allows
 it: the first authorized editor write discards the film of the game in play; films of games already ended stay. After a file binding succeeds, restart
 the game before signing in to external Live. Machine snapshots and
 snapshot-based rewind are unavailable while a play copy is bound.
-See [Map overrides](../storage.md#map-overrides) and [Changed maps](../cache-slots.md#changed-maps).
+See [Map overrides](../vfs/storage.md#map-overrides) and [Changed maps](../cache-slots.md#changed-maps).
 
 ### Test maps: examples
 
@@ -3144,7 +3144,7 @@ agents do not.
 The game's content packages: ours baked into `h2` from `content/<id>/`,
 then the user's under `<data>/packages/<id>/`, ordered and switched by
 `<data>/packages/set.toml` and the game's features, and what each map the
-game read got from them ([studio-redesign.md](../../editor/studio-redesign.md),
+game read got from them ([studio-redesign.md](../../apps/studio/studio-redesign.md),
 "How the game consumes packages"). Registered by
 `crates/apps/boot/src/packages.rs`; the set and the rows are
 `workspace::GameSet`, the maps `workspace::PackageRewrite`'s record.
@@ -3187,7 +3187,7 @@ h2 agent packages.list
 
 The tag store at `<data>/tags` and the maps it can give back byte for
 byte from their skeletons and extent tables
-([asset-store.md](../../engine/asset-store.md)). With the `store-maps`
+([asset-store.md](../../tools/workspace/asset-store.md)). With the `store-maps`
 feature on, the game reads the disc's maps from it and never from the
 disc. Registered by `crates/apps/boot/src/store_status.rs`; the maps are
 `vfs::store_map::status`, read from the extent tables.
@@ -3237,7 +3237,7 @@ h2 agent store.status
 - `render.picture` against a running game, and its readback's cost to the
   game's frame time: the tests use a synthetic frame source.
 - `maps.test.*` against a running game: the build, the slot and the
-  queued load ([test-maps.md](../../game/test-maps.md#not-verified)).
+  queued load ([test-maps.md](../../tools/scenario-edit/test-maps.md#not-verified)).
 - Not provided: effect, projectile and particle counts; per-subsystem
   guest time; owner attribution of frame cost; kernel I/O seeks and cache
   hits in the load timeline; a widget-level HUD; setting a feature switch through the API; loading a named level
@@ -3272,9 +3272,9 @@ Single lines whose names or values the page no longer carries.
 - `$H2_AGENT`, then `agent.sock` in the user's cache directory
 - (`agent_proto::default_socket`; the directory per host is in
 - `tcp://HOST:PORT` selects unauthenticated TCP, including the Xbox app's
-- `h2 agent --xbox HOST` endpoint on port 4720 ([xbox.md](../xbox.md)).
+- `h2 agent --xbox HOST` endpoint on port 4720 ([xbox.md](../../apps/uwp-host/xbox.md)).
 - Another Mac.** `h2 lab agent --host H <run id> <call>` runs `h2 agent
-- `render` and `counters` in one command ([lab.md](../lab.md#driving-a-run-the-agent-api)).
+- `render` and `counters` in one command ([lab.md](../../apps/cli/lab.md#driving-a-run-the-agent-api)).
 - The CLI.** `h2 agent <method> [JSON]` calls any method; short forms
 - exist for common ones (`h2 agent --help` lists them). `h2 agent -` reads
 - <script>` is the same with `expect` lines and one JSON verdict
@@ -3358,7 +3358,7 @@ Single lines whose names or values the page no longer carries.
 - `after` (the bytes at the offset, lowercase hex).
 - Game methods (`agent::havok::install`), read only, answered at a tick
 | `havok.bodies` | `{near?, radius?, limit?}` | rigid bodies: `entity` (address, the key contacts use), `state` (`active`, `inactive`, `fixed`), `object` and `datum`, `pos`, `velocity`, `angular_velocity`, `inv_mass`, `mass`, `friction`, `restitution`, and `shape` where it reads: `addr`, `vtable`, `kind` (`capsule`: `a`, `b`, `radius`, `height`; `sphere`: `radius`; `transform`: `translation`, `child`; else `other`). `near` (an object id) keeps bodies within `radius` (default 5) of its body, nearest first, with `distance`; `limit` defaults to 64 |
-| `havok.agents` | `{object}` | collision pairs and cached state ([below](../agent-api.md#havokagents)) |
+| `havok.agents` | `{object}` | collision pairs and cached state ([below](../../extensions/agent/agent-api.md#havokagents)) |
 | `havok.contacts` | `{object?}` | contact constraints: `a`, `b` (`entity`, `object`, `datum`, `fixed` for the level and static bodies) and `points`: `pos`, `normal` (from `b` toward `a`, **S**), `distance` (negative is penetration), `impulse` (what the solver applied on its last step), `friction`, `restitution`. With `object`, only its contacts, with it as `a` |
 | `havok.digest` | `{}` | the ordered heap walk (sim-rewrite-havok.md §9.2): `digest` (16 hex digits, FNV-1a over every live byte and address), `bodies`, `constraints`, `pairs`, and `heap_used` (bytes in occupied pool slots). The arena hash does not cover the Havok heap, so this digest is what proves a physics rewrite; the sim report carries the same walk as its `havok.world` component |
 - `object` is required. The reply has `object`, a stamp (`at`) and `agents`.
@@ -3387,14 +3387,14 @@ Single lines whose names or values the page no longer carries.
 | `vz` | the local player's vertical velocity, world units a second, up positive |
 | `yaw` | the way the local player's unit aims, radians from +X toward +Y: the first-person camera's yaw |
 | `velocity` | the local player's velocity, world units a second; absent without a player |
-| `options` | the HUD's pieces this game, the Superbounce script's options as the variant set them: `targets` (`common`, `likely`, `all`) and the bools `velocity`, `alignment`, `miss_info`, `medals`, `second_bounce`, `approach_guide`, `charge_segments` ([superbounce.md](../../game/superbounce.md#the-huds-options)) |
-| `charge` | the charge meter: `phase` (`near`, `under`, `held`, `primed`, `lost`), `fill` (0, 1/3, 2/3, then 1 less `still_ticks` over 38 while primed, 0 while lost) and `still_ticks`; absent while hidden ([superbounce.md](../../game/superbounce-landings.md#charge)) |
+| `options` | the HUD's pieces this game, the Superbounce script's options as the variant set them: `targets` (`common`, `likely`, `all`) and the bools `velocity`, `alignment`, `miss_info`, `medals`, `second_bounce`, `approach_guide`, `charge_segments` ([superbounce.md](../../live/superbounce/superbounce.md#the-huds-options)) |
+| `charge` | the charge meter: `phase` (`near`, `under`, `held`, `primed`, `lost`), `fill` (0, 1/3, 2/3, then 1 less `still_ticks` over 38 while primed, 0 while lost) and `still_ticks`; absent while hidden ([superbounce.md](../../live/superbounce/superbounce-landings.md#charge)) |
 | `verb` | the prompt line's verb: `let_go_of_crouch` while `under`, `walk_out_to_stand` while `held`, `keep_moving` while primed and still for 19 ticks or more, `charge_again` for 150 ticks after a loss while no crouch step has begun |
-| `lost_reason` | why the charge went, while `lost` and while the verb is `charge_again`: `stood_still` (the word left −3 after 30 still ticks or more), `crouched` (a crouch while primed), `unknown` (the word left −3 for another reason); absent otherwise ([superbounce.md](../../game/superbounce-landings.md#charge)) |
-| `nav_target` | the navpoint's target: `at` (the spot's stand point), `kind` (`crouch` while not primed, `strip` while primed: the chosen strip, [superbounce.md](../../game/superbounce.md#floor-marks)), `distance` (world units), `fall` (a strip's drop, world units; 0 for a crouch spot) |
-| `landing` | while airborne and falling toward a strip, the landing the assist predicts: `at` (at the strip's floor height), `verdict` (`on_slot`, `fixable`, `miss`), `speed` (the touchdown speed, units/s), the strip's `need`, `miss` (world units outside the slot, 0 inside) and `locked` (in the slot at `need` or faster: the [lock-on](../../game/superbounce.md#lock-on) is red) |
-| `last_landing` | the last touchdown within 0.5 of a strip, or primed bounce anywhere, filed when its launch window (the touchdown tick and the 3 after) closes, or a primed fall through a strip's floor, filed on the tick it crosses: `result` (`bounce`, `not_primed`, `missed`, `too_slow`, `no_bounce`, `through`), the touchdown's game `tick` (for `through`, the touchdown's it followed, else the crossing's) and the origin `at` on the tick before ([superbounce.md](../../game/superbounce-landings.md#landings)) |
-| `off_spot` | the local player's last 16 bounces no marked strip accounts for (none within 0.5, or outside the catch of the one there is), oldest first; absent when none: the touchdown's `tick`, the origin `at`, the `edge` of the scanned bounce spot within 0.5 (absent with none), `speed_in` and `launch` ([superbounce.md](../../game/superbounce-landings.md#landings)) |
+| `lost_reason` | why the charge went, while `lost` and while the verb is `charge_again`: `stood_still` (the word left −3 after 30 still ticks or more), `crouched` (a crouch while primed), `unknown` (the word left −3 for another reason); absent otherwise ([superbounce.md](../../live/superbounce/superbounce-landings.md#charge)) |
+| `nav_target` | the navpoint's target: `at` (the spot's stand point), `kind` (`crouch` while not primed, `strip` while primed: the chosen strip, [superbounce.md](../../live/superbounce/superbounce.md#floor-marks)), `distance` (world units), `fall` (a strip's drop, world units; 0 for a crouch spot) |
+| `landing` | while airborne and falling toward a strip, the landing the assist predicts: `at` (at the strip's floor height), `verdict` (`on_slot`, `fixable`, `miss`), `speed` (the touchdown speed, units/s), the strip's `need`, `miss` (world units outside the slot, 0 inside) and `locked` (in the slot at `need` or faster: the [lock-on](../../live/superbounce/superbounce.md#lock-on) is red) |
+| `last_landing` | the last touchdown within 0.5 of a strip, or primed bounce anywhere, filed when its launch window (the touchdown tick and the 3 after) closes, or a primed fall through a strip's floor, filed on the tick it crosses: `result` (`bounce`, `not_primed`, `missed`, `too_slow`, `no_bounce`, `through`), the touchdown's game `tick` (for `through`, the touchdown's it followed, else the crossing's) and the origin `at` on the tick before ([superbounce.md](../../live/superbounce/superbounce-landings.md#landings)) |
+| `off_spot` | the local player's last 16 bounces no marked strip accounts for (none within 0.5, or outside the catch of the one there is), oldest first; absent when none: the touchdown's `tick`, the origin `at`, the `edge` of the scanned bounce spot within 0.5 (absent with none), `speed_in` and `launch` ([superbounce.md](../../live/superbounce/superbounce-landings.md#landings)) |
 | `standing_fits` | whether the standing capsule fits at the player's origin, as `world.object`'s `physics.standing_fits`; absent before the scan is ready |
 - `superbounce.set {"on": false|null}` (access: act) forces the mode off in
 - any game (`false`), or follows the game again (`null` or `{}`: its
@@ -3444,7 +3444,7 @@ Single lines whose names or values the page no longer carries.
 - every kind but `route` needs the `agent-calls` feature's teleport
 | `kind` | `crouch` (crouch outside the lip, walk in, let go under it, walk out: does the word turn −3?), `drop` (a fall onto a strip with the word set: does it launch?) or `route` (a bot's whole `bots.bounce_to` route) |
 | `spots` | the scan's spots of that kind by index, best score first (the order `dry_run` lists); default the first `max_spots` (12) that have not failed |
-| `points` | explicit spots instead: `{stand, out?, edge?, drift?, need?}` (a drop's hit is the one catch either side of `edge`, [superbounce.md, "The target: the collision edge"](../../game/superbounce.md#the-target-the-collision-edge)); never saved |
+| `points` | explicit spots instead: `{stand, out?, edge?, drift?, need?}` (a drop's hit is the one catch either side of `edge`, [superbounce.md, "The target: the collision edge"](../../live/superbounce/superbounce.md#the-target-the-collision-edge)); never saved |
 | `seat` | `player.<n>` (default `player.0`, driven through the first controller's pad) or a brain-driven bot by gamertag, handle or `player.<n>` (driven by holding its pad); `route` needs a bot |
 | `turns`, `distances`, `offsets` | crouch: approach turns in degrees from straight in (default `[0,25,-25]`), starts outside the lip along it (default `[0.3,0.6]`), and X/Y offsets (default `[[0,0]]`) |
 | `across`, `along`, `heights` | drop: offsets across the spot's target line toward the drift (default `[-0.1,-0.05,0,0.05,0.1]`), along it (`[0]`), and heights over the strip (`[1.5,2.5,3.5]`) |
@@ -3535,7 +3535,7 @@ Single lines whose names or values the page no longer carries.
 - readbacks come from `crates/platform/d3d/src/scaled.rs` and
 - `crates/platform/d3d/src/gfx_backend.rs`.
 - No params. `display_rate` is the frame owner's display-rate loop, the
-- ([framescene.md](../../graphics/framescene.md), section 7). `counters.line` is the frame-stats window's
+- ([framescene.md](../../rewrites/frame-scene/frame-scene.md), section 7). `counters.line` is the frame-stats window's
 - summary. `counters` also reports the per-frame means for `shadow_walk_layers`,
 - each `native_scene_lists_*` stage and the overlay stage's
 - `ui` is the layout the menus and the HUD are drawn with
@@ -3585,7 +3585,7 @@ Single lines whose names or values the page no longer carries.
 - latest clip. When `written` equals `frames`, all PNG files are closed.
 - The state is in `crates/extensions/agent/src/render/clip.rs`. The GPU
 - writer is in `crates/extensions/game/src/d3d_glue/clip_png.rs`.
-- ([game-view.md](../../editor/game-view.md)) and `h2 agent picture`. Frames
+- ([game-view.md](../../apps/studio/game-view.md)) and `h2 agent picture`. Frames
 - come from the same handoff `host.screenshot` reads (the window's newest
 - `render.capture`.
 | `render.picture.open` | read | `{width?, fps?, transport?}` | `{id, transport, path?, size, format, fps, at}`; then a `picture` event per frame (ring) or binary frames (stream) |
@@ -3736,7 +3736,7 @@ Single lines whose names or values the page no longer carries.
 - `unattributed`.** `{draws, entries}`: with producers, the `unknown`
 - Armed, it reads `[esp]`, copies the device's tally three times and
 - armed. The always-on frame counters `d3d_entries`, `d3d_residual_draws`
-- and `d3d_push_words` are in [`profile`](../agent-api.md#profile-where-a-frame-goes).
+- and `d3d_push_words` are in [`profile`](../../extensions/agent/agent-api.md#profile-where-a-frame-goes).
 - Tested in `crates/rewrites/render-bridge` (the window, caller rows,
 - draw rig (`tests/residual_tally.rs`: the drain and the entry's split
 - `load.timeline {"last": N}` is a core method (8 by default, 1 to 32 kept;
@@ -4039,7 +4039,7 @@ Single lines whose names or values the page no longer carries.
 - `input.route {player?, legs, timeout_ticks?}` starts a sequence on a local
 - through the same tap as `input.pad`. It uses the default stick and button
 - active BSP's bot nav mesh from the game's `bots` data directory, even
-- `h2 bots nav <map>`. See [Clankers' navigation](../../game/bots.md#32-navigation).
+- `h2 bots nav <map>`. See [Clankers' navigation](../../live/bots/bots.md#32-navigation).
 - `BUSY`. `input.pad` also returns `BUSY` while the port runs a route.
 | `{"move_to":[x,y,z],"crouch":false,"tolerance":0.1,"speed":1}` | Follow the bot nav mesh with the left stick and turn with the right stick. Stop within `tolerance` of the goal (default 0.1 map units). `speed` limits stick magnitude from 0 to 1 (default 1). `crouch: false` keeps the crouch button released. |
 | `{"face":yaw_deg}` or `{"face":[x,y]}` | Turn in place to a world yaw in degrees from +x toward +y, or toward a world point. |
@@ -4105,7 +4105,7 @@ Single lines whose names or values the page no longer carries.
 - or `{at,value,was?}` with hex bytes. An address is a u32 or a `0x` string.
 - If it holds neither value, error 8 (`MISMATCH`) returns `data.fields` with
 - `at`, `tag`, `path`, `was`, `holds` and `holds_bytes`. The entire batch and
-- Tag names come from the map file the game loaded ([`world`](../agent-api.md#world-what-is-in-the-level)).
+- Tag names come from the map file the game loaded ([`world`](../../extensions/agent/agent-api.md#world-what-is-in-the-level)).
 - are in `crates/extensions/agent/src/hot.rs`, the editor half in
 - `crates/extensions/hot-tags/src/raw.rs`, the overlay in
 - `crates/runtime/vfs/src/map_override/overlay.rs` and the game's glue in
@@ -4113,12 +4113,12 @@ Single lines whose names or values the page no longer carries.
 | `edit.batch` | act | adds `raw: [{owner, offset, bytes, was?}]` and `evict: [owner]`; `writes` may be left out when either is given | adds `raw: [{owner, offset, resident, refresh}]` and `evicted: [owner]` |
 | `edit.raw.append` | act | `{file?, bytes, align?, epoch?, confirm_peers?}` | `{id, pointer, len}` |
 | `edit.stage.put` | act | `{stage?, bytes}` | `{stage, len}` |
-| `edit.overlay` | read | none | `{entries, bytes, appended, appended_bytes, metadata, metadata_bytes, files, owners}`: raw runs, appended extents and metadata runs (copies of tag writes; docs/editor/realtime-edits.md, "The edit overlay") |
+| `edit.overlay` | read | none | `{entries, bytes, appended, appended_bytes, metadata, metadata_bytes, files, owners}`: raw runs, appended extents and metadata runs (copies of tag writes; docs/apps/studio/realtime-edits.md, "The edit overlay") |
 - `owner` is `{section: {tag, kind, index}}`, with `kind` one of `cluster`,
 - `instance_def` and `mode`, `{pixels: {tag, image, lod}}`, with `lod`
 - 0 to 2, `{sound: {tag, range, permutation, chunk}}`, one sample chunk
 - of a `snd!` permutation, each index counted within the sound
-- (docs/editor/realtime-edits.md, "Sound samples"), or `{bsp: {index}}`, the
+- (docs/apps/studio/realtime-edits.md, "Sound samples"), or `{bsp: {index}}`, the
 - scenario's structure BSP `index`. `tag` is a datum or a name. `offset`
 - descriptor), and the bytes must fit inside it. A `bsp` owner is refused
 - while it is the loaded BSP (`edit.map`'s `bsp`): its region is guest
@@ -4192,7 +4192,7 @@ Single lines whose names or values the page no longer carries.
 | `settings.set` | act | `{key, value}` | saves the value and applies it as the setting applies; `UNAVAILABLE` when something else set it for this run |
 | `perf.overlay` | act | `{}` reads, `{on}` sets | the perf overlay (the watermark) |
 | `cheat.list` | read | `{}` | `{refused, pending, cheats}`: each cheat's `name`, `label`, `about`, `kind` (`bool`, or `choice` with `choices`), `value`, `refused` (why the session refuses it) and `pending` (why it does nothing yet: on while no campaign or multiplayer game runs; it takes hold when one starts); the top-level `pending` says the same with no game running (`crates/extensions/game/src/cheats.rs`) |
-| `cheat.set` | act | `{name, value}` | sets one, for example `{"name":"hide_hud","value":true}` or `{"name":"game_speed","value":0.1}`; answers with `cheat.list`'s answer. Cheats: `god`, `infinite_ammo`, `bottomless_clip`, `game_speed` (0.1, 0.25, 0.5, 1, 1.5, 2, 4), `fly`, `noclip`, `hide_hud`, `ai_off` ([debug-menu.md](../debug-menu.md#cheats)) |
+| `cheat.set` | act | `{name, value}` | sets one, for example `{"name":"hide_hud","value":true}` or `{"name":"game_speed","value":0.1}`; answers with `cheat.list`'s answer. Cheats: `god`, `infinite_ammo`, `bottomless_clip`, `game_speed` (0.1, 0.25, 0.5, 1, 1.5, 2, 4), `fly`, `noclip`, `hide_hud`, `ai_off` ([debug-menu.md](../../extensions/debug-menu/debug-menu.md#cheats)) |
 | `debug.views` | read | none or `{}` | `{views, range, trace_ticks}` |
 | `debug.view` | act | one of `{name, on}`, `{range}` or `{trace_ticks}` | the updated listing |
 - Each row has `name`, `label`, `on` and an optional `why`. The names are
@@ -4266,7 +4266,7 @@ Single lines whose names or values the page no longer carries.
 - Host methods while sim mode is on (`H2_SIM=<match file>`, `h2 sim run
 - The `sim.*` methods above are a different thing: simulated players added to
 - an ordinary run. `sim.guest_census` is the one `sim.*` method of a sim
-| `match.status` | read | `match` (the file), `map`, `game_type`, `bots`, `phase` (`waiting` until the match's game starts, `binding` until every distributed seat has a player and unit, `playing`, `over`), `lobby` (startup progress, below), `bound_seats` (logical seat to player index for a distributed match), `ticks` (game ticks counted since the start), `max_ticks`, `game_seconds`, `wall_s` (since the boot), `match_s` (since the first tick), `speedup` (game over match wall time), `frames` (`skipped` world frames, `rendered_world` by `render_every`, `other` menu and loading frames, `stub_faults`), `end` (`game_over`, `tick_limit`, `wall_limit`, `stopped`; `null` while it plays), `drops` (a [seam drops](../sim.md#seam-drops) match's `planned` and `done` drops, its `control` (`off`, `running`, `passed`, `failed`) and its `error`; `null` without a `[drops]` table), `bounces` (a [bounce search](../bounce-search.md)'s `planned` and `done` trials, `sites`, `batches`, where it is (`phase`, `batch`, `variant`), its forks (`captures`, `restores`, `waves`, `busy`, and `last_busy`, what the last busy answer named) and its `error`; `null` without a `[bounces]` table) |
+| `match.status` | read | `match` (the file), `map`, `game_type`, `bots`, `phase` (`waiting` until the match's game starts, `binding` until every distributed seat has a player and unit, `playing`, `over`), `lobby` (startup progress, below), `bound_seats` (logical seat to player index for a distributed match), `ticks` (game ticks counted since the start), `max_ticks`, `game_seconds`, `wall_s` (since the boot), `match_s` (since the first tick), `speedup` (game over match wall time), `frames` (`skipped` world frames, `rendered_world` by `render_every`, `other` menu and loading frames, `stub_faults`), `end` (`game_over`, `tick_limit`, `wall_limit`, `stopped`; `null` while it plays), `drops` (a [seam drops](../../live/sim-bench/sim.md#seam-drops) match's `planned` and `done` drops, its `control` (`off`, `running`, `passed`, `failed`) and its `error`; `null` without a `[drops]` table), `bounces` (a [bounce search](../../live/bots/training/bounce-search-fork.md)'s `planned` and `done` trials, `sites`, `batches`, where it is (`phase`, `batch`, `variant`), its forks (`captures`, `restores`, `waves`, `busy`, and `last_busy`, what the last busy answer named) and its `error`; `null` without a `[bounces]` table) |
 | `match.report` | read | the report as it would be written now (`h2-sim-report/1`, sim.md section 6): players, kills so far, a note while the match has not ended (its `result.end` is then `aborted`) |
 | `match.stop` | act | end the match: `end` becomes `stopped` (unless it had ended), the boot loop stops at the next slice and the report is written. `{stopping, end, already_over}` |
 | `sim.guest_census` | read | no parameters (any other is `INVALID_PARAMS`). `{now, match}`: `now` is the guest census read at this boundary, `{local_users, local_visibility_empty, arrays: {effect, particle_system, particles, decals, lights}}`, each `null` where the read failed (`null` as a whole with no guest); `match` is the report's `guest_census` block so far (`ticks`, `local_users`, `local_visibility`, `arrays` with `samples`, `mean`, `peak`), `null` before the match's first counted tick. sim.md section 6 names every address (`game::sim_census`) |
@@ -4310,7 +4310,7 @@ Single lines whose names or values the page no longer carries.
 - `agent-probes`. Their names and wire types are in `agent-proto`'s `probe` module (`crates/extensions/agent-proto/src/probe.rs`); the implementation is `crates/extensions/agent/src/probe/`. Discover them with `session.methods`. The three acting
 - are full eight-digit hex datums, as returned by `sim.give`, `sim.spawn` or
 - a player's `world.query` row.
-- [high-framerate.md](../../game/high-framerate.md): `lockstep` and `xapi::tap`
-- [lab.md](../lab.md): `h2 lab`, runs on a second Mac over SSH with replays and frame stats
-- [hot-iteration.md](../../graphics/hot-iteration.md): `edit.*` and hot `render.*`
+- [high-framerate.md](../../extensions/game/high-framerate.md): `lockstep` and `xapi::tap`
+- [lab.md](../../apps/cli/lab.md): `h2 lab`, runs on a second Mac over SSH with replays and frame stats
+- [hot-iteration.md](../../platform/hot-render/hot-iteration.md): `edit.*` and hot `render.*`
 - [docs/live](../../live/): the Live service, the other reader of `live-telemetry`

@@ -1,6 +1,6 @@
 [package]
 name = "snapshot"
-description = "Machine snapshots: the versioned container, compressed guest RAM pages and the snapshot store (docs/runtime/snapshots.md)"
+description = "Machine snapshots: the versioned container, compressed guest RAM pages and the snapshot store (docs/runtime/snapshot/snapshots.md)"
 edition.workspace = true
 version.workspace = true
 license.workspace = true
@@ -8,7 +8,7 @@ license.workspace = true
 [features]
 default = ["zstd"]
 # Compressed sections and RAM frames (src/compress.rs). Off for the
-# browser build, which has no C compiler for zstd (docs/runtime/web-runtime.md).
+# browser build, which has no C compiler for zstd (docs/runtime/web-runtime/web-runtime.md).
 zstd = ["dep:zstd"]
 
 [dependencies]

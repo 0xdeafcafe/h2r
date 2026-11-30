@@ -1,4 +1,4 @@
-//! The tick's `Damage` and `Kill` events (docs/engine/object-update.md,
+//! The tick's `Damage` and `Kill` events (docs/rewrites/sim-objects/object-update.md,
 //! "Slice 8 body").
 //!
 //! The object damage update `d5de0` is a typed entry

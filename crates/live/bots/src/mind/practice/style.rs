@@ -1,4 +1,4 @@
-//! How a bot practises (docs/game/bots.md, "How each bot practises"):
+//! How a bot practises (docs/live/bots/bots.md, "How each bot practises"):
 //! its tastes, how often it fumbles, how long it waits for someone and
 //! how keen it is on chains and Monsters. Each is a continuous draw from
 //! the bot's name ([`crate::name_profile`]'s hash, the seed without one),

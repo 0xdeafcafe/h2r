@@ -8,12 +8,12 @@ Switch: `impl.sim.phantom-alias` (on), listed in [switches.md](switches.md).
 It runs guest code on a second host thread, at the same time as the game
 thread, against a copy-on-write snapshot of guest RAM. A render front-end
 one frame behind the simulation was built on it and removed
-([notes/pipelined-render.md](../graphics/notes/pipelined-render.md)).
+([notes/pipelined-render.md](../rewrites/render-bridge/notes/pipelined-render.md)).
 
 Today one host thread runs every guest thread. A guest thread is a CPU
 state and an `ExecCtx`, and the kernel's cooperative scheduler
 (`crates/runtime/kernel` `threads.rs`) hands the one host thread from one to the
-next (docs/runtime/snapshots.md, "How guest threads run"). Nothing in the
+next (docs/runtime/snapshot/snapshots.md, "How guest threads run"). Nothing in the
 runtime assumed a second host thread would run guest code; this page is
 the inventory of what that takes, then what was built.
 
@@ -205,7 +205,7 @@ A caller that wants a private world for a moment, and nothing of it
 afterwards, does not need a copy: `SecondExecutor::alias(main)` runs the
 executor on the main runtime's live RAM itself and puts back every byte
 when it closes. The phantoms' action build uses it
-([sim-phantom-build.md](../perf/sim-phantom-build.md)).
+([sim-phantom-build.md](../live/sim-bench/sim-phantom-build.md)).
 
 - **Live RAM in place.** `Guest::alias_ram` (`guest/view.rs`) exchanges
   the two Guests' RAM blocks: no mapping call, no copy. The executor's
@@ -264,7 +264,7 @@ thread the live state for a moment, with no alias:
   must not run inside a trial.
 
 The per-effect bodies' arm predicts each segment this way
-([effects-parts.md](../engine/effects-parts.md)).
+([effects-parts.md](../rewrites/sim-effects/effects-parts.md)).
 
 ## 4. Tests and measurements
 
@@ -329,4 +329,4 @@ The live path: the only change on it is `Guest`'s RAM field, a
 `runner_transfer_benchmark` after the change, minimum of 9 trials, ns per
 transfer: 41.1 (16 callees), 41.7 (256), 45.0 (1,024), 53.8 (4,096; median
 92.9, the machine was busy), against 39.2, 40.4, 42.2, 45.4 in
-docs/perf/guest-memory.md, within the noise of a shared machine.
+docs/recompiler/emit/guest-memory.md, within the noise of a shared machine.

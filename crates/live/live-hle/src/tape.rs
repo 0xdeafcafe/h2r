@@ -1,5 +1,5 @@
 //! The machine tape of a client film at the Live HLE boundary
-//! (docs/game/film-format.md, "The machine tape").
+//! (docs/live/film/film-format.md, "The machine tape").
 //!
 //! While a session records, every Live HLE entry the guest calls is kept
 //! in order: its arguments, the value it returned, the calling thread's

@@ -1,4 +1,4 @@
-//! Moving in a fight (docs/game/bots.md, section 3.2, "Moving in a
+//! Moving in a fight (docs/live/bots/bots.md, section 3.2, "Moving in a
 //! fight"): where the feet go while the hands aim. Pure but for its own
 //! seeded random numbers: what the bot knows in ([`FightIn`]), a walk
 //! direction and the jump and crouch buttons out ([`FightMove`]).

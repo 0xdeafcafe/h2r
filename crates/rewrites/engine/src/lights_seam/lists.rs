@@ -1,4 +1,4 @@
-//! The light cluster lists' removal `1cae40` over guest memory (docs/engine/collision-queries.md,
+//! The light cluster lists' removal `1cae40` over guest memory (docs/rewrites/sim-collision/collision-queries.md,
 //! "Light cluster lists"). The list record (`LIGHT_LISTS`) holds three
 //! pointers: the cluster head table (`+0`, one handle per cluster), the
 //! element array (`+4`, datum array of `{ _, light, next }` cells) and the

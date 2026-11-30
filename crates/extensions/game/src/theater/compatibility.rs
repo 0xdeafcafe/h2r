@@ -13,7 +13,7 @@ use std::path::PathBuf;
 /// semantics that is not already identified by the image or installed hooks.
 /// `h2-sim/2`: the call tape is the binary stream, the pure network
 /// operations take no call index, and a game that has made no socket holds
-/// no socket call (docs/game/input-film.md, "What the replay depends on").
+/// no socket call (docs/live/film/input-film.md, "What the replay depends on").
 pub(super) const SIMULATION_ABI: &str = "h2-sim/2";
 /// Why a film recorded before game starts does not open.
 pub const NO_GAME_START: &str =

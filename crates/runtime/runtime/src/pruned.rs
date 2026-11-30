@@ -1,4 +1,4 @@
-//! Guest code the lift left out (docs/lifter/lift-pruning.md, "Boot
+//! Guest code the lift left out (docs/recompiler/emit/lift-pruning.md, "Boot
 //! safety"): the module's pruned table, held by the dispatch tables. A
 //! transfer nothing resolves that lands in one of its ranges stops with
 //! [`Event::Pruned`](crate::Event::Pruned), naming the replaced entry the

@@ -1,5 +1,5 @@
-//! The collision compiler (docs/editor/modeling.md, slice 8, and
-//! docs/editor/modeling-targets.md, "Structure collision", step 1).
+//! The collision compiler (docs/tools/mesh-edit/modeling.md, slice 8, and
+//! docs/tools/mesh-edit/modeling-targets.md, "Structure collision", step 1).
 //!
 //! [`build`] turns convex, planar polygons into a Halo 2 collision BSP
 //! (`tags::collision::Bsp`): the eight blocks a structure BSP holds at
@@ -37,17 +37,17 @@
 //!
 //! [`coll`] opens a `coll` BSP as a `mesh_edit::Mesh`, compiles it back,
 //! rebuilds the permutation's BSP physics slots and stages the eight
-//! blocks for `edit.collision.stage` (docs/editor/realtime-edits.md,
+//! blocks for `edit.collision.stage` (docs/apps/studio/realtime-edits.md,
 //! "Collision"). [`from_render`] makes collision polygons from a render
 //! section's triangles.
 //!
 //! [`rebuild`] compiles a level again from its edited render surface,
-//! keeping portal planes and the per-leaf clusters (docs/editor/modeling.md,
+//! keeping portal planes and the per-leaf clusters (docs/tools/mesh-edit/modeling.md,
 //! "Sculpting").
 //!
 //! [`merge`] appends a compiled solid to a level's BSP keeping every
 //! existing index, and [`level`] adds a solid to a structure's level
-//! collision with its per-leaf block and MOPP (docs/editor/modeling.md,
+//! collision with its per-leaf block and MOPP (docs/tools/mesh-edit/modeling.md,
 //! slice 11).
 
 pub mod coll;

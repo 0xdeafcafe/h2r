@@ -1,4 +1,4 @@
-//! Vehicles and drop ships on the fake game (docs/game/rules-world-api.md,
+//! Vehicles and drop ships on the fake game (docs/formats/rules/rules-world-api.md,
 //! "Vehicles and drop ships"): a `path` label with a gap blocks the start,
 //! a ship flies a path in the stated ticks facing its tangent, and riders
 //! are placed and unloaded. The invented map is a line of points.

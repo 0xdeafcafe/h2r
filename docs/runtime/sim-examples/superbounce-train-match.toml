@@ -1,4 +1,4 @@
-# The match a training batch plays (docs/runtime/sim.md, "Training the
+# The match a training batch plays (docs/live/sim-bench/sim.md, "Training the
 # bounce sites"): `superbounce-train.toml` names it. Eight bots practise
 # bounces on the batch's map for thirty minutes of game time, unpaced and
 # unrendered; each trains the sites of its run's shard. The batch writes

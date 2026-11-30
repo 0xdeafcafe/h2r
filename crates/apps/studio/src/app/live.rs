@@ -1,5 +1,5 @@
 //! The fan-out: one write to the document, three deliveries
-//! (docs/editor/live-editors.md, "One write, three deliveries").
+//! (docs/apps/studio/live-editors.md, "One write, three deliveries").
 //!
 //! Every write path hands a [`Change`] to [`Fanout::emit`]: the tag
 //! document's writes, block changes, resizes, string adds, undo and redo
@@ -15,7 +15,7 @@
 //! - an **attached** game gets the same delivery while the pairing is in
 //!   Edit, and a row in Pending otherwise. A Shape change in an attached
 //!   game is always a Pending row: its map changes only as
-//!   docs/editor/live-mirror.md allows.
+//!   docs/apps/live-mirror/live-mirror.md allows.
 //!
 //! This module decides; `play::tag_sync` (`Play::fan_out`) carries the
 //! deliveries out over the game link.
@@ -28,7 +28,7 @@ pub enum Class {
     /// Fixed bytes of a tag the game holds: `edit.batch` at the next tick.
     Field,
     /// Pixels, vertices, indices, sound samples: the raw edits
-    /// (docs/editor/realtime-edits.md), at the next frame.
+    /// (docs/apps/studio/realtime-edits.md), at the next frame.
     Raw,
     /// A block grown or shrunk, data resized, a tag or a string added: a
     /// build of the project and a load of it.

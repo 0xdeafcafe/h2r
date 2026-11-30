@@ -1,6 +1,6 @@
 # sily: one multiplayer game-variant setting the variant editor offers,
 # named by a goof setting page. Evidence: crates/formats/variants/src/schema.rs
-# (SILY_* offsets, setting_def), docs/game/community-gametypes.md (layout
+# (SILY_* offsets, setting_def), docs/formats/variants/community-gametypes.md (layout
 # read from the XBE at 0x2369b3, 0x236a3a).
 group sily 0x24 align 4
   0x0 u32 setting -- E 0x2369b3 finds a setting's definition by it; variants/src/schema.rs SILY_SETTING

@@ -44,7 +44,7 @@ pub struct TagsUi {
     /// Export raw resources (pixels, geometry) as blobs.
     pub export_resources: bool,
     /// The Shader tab's state: the preview shape, its picture and the
-    /// bitmap picker (docs/editor/rich-editors.md, "Shaders").
+    /// bitmap picker (docs/apps/studio/rich-editors.md, "Shaders").
     pub shader: fields::shader::ShaderUi,
 }
 
@@ -162,7 +162,7 @@ fn tag_rows(
             view.select(t.id, None, actions);
         }
         // A double-click opens the tag as a document tab, in the editor
-        // its group gets (docs/editor/studio-redesign.md). The row reports
+        // its group gets (docs/apps/studio/studio-redesign.md). The row reports
         // its click on release; the double-click is the second press.
         if !view.browse
             && ui.is_item_hovered()
@@ -563,7 +563,7 @@ pub fn fields(
         });
     } else {
         // Nothing is pinned over the rows: the header scrolls with them, in
-        // the window (docs/editor/tag-editing.md, "Panels on short windows").
+        // the window (docs/apps/studio/tag-editing.md, "Panels on short windows").
         fields::panel_with_marks(
             ui,
             doc,

@@ -71,7 +71,7 @@ describe("ReplayTimeline", () => {
 });
 
 /** A campaign recording from before the game clock kept counting through
- *  reverts (docs/live/replay-fidelity.md): the player walks along x from
+ *  reverts (docs/live/web/replay-fidelity.md): the player walks along x from
  *  100 to 130, the game reverts to a checkpoint (tick 300 again) and they
  *  walk from 500, then the mission restarts (tick 4) at -50. */
 function rewound() {

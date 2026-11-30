@@ -1,4 +1,4 @@
-//! The shared settings dialog (docs/game/ui-builder.md "The settings
+//! The shared settings dialog (docs/extensions/game/ui-builder.md "The settings
 //! dialog"): one component for every settings page of ours, built from
 //! its doc, `content/ui/screens/<name>.yaml`, with a `settings:` block.
 //!

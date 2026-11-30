@@ -1,5 +1,5 @@
 //! Registers installed maps as multiplayer content offers. The game applies
-//! each offer's `patch.lvl` to a free slot (docs/game/map-pack.md §8).
+//! each offer's `patch.lvl` to a free slot (docs/formats/content/map-pack.md §8).
 //! The VFS resolves the map at that offer's path on demand.
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
@@ -24,7 +24,7 @@ const META: &str = "ContentMeta.xbx";
 const LVL: &str = "patch.lvl";
 /// FATX allows 42 bytes a name, so `<map>.map` leaves 38 for the map.
 const MAX_MAP_NAME: usize = 42 - 4;
-/// The Map Pack import's offers (docs/game/map-pack.md §5): `…0101` to `…03ff`.
+/// The Map Pack import's offers (docs/formats/content/map-pack.md §5): `…0101` to `…03ff`.
 const MAP_PACK_OFFERS: std::ops::RangeInclusive<u32> = 0x0101..=0x03ff;
 
 /// What the install did.
@@ -422,7 +422,7 @@ pub fn content_path(offer: u64, map: &str) -> String {
 }
 
 /// A converted map's two sandbox variants, when its package has both
-/// files (docs/halo1/multiplayer.md): read from its manifest, each with
+/// files (docs/tools/h1/multiplayer/multiplayer.md): read from its manifest, each with
 /// the `MapId` it has when loaded.
 pub fn variant_pair(p: &Package) -> Option<vfs::VariantPair> {
     let text = std::fs::read_to_string(p.dir.join(content::manifest::MANIFEST_FILE)).ok()?;
@@ -548,7 +548,7 @@ fn install_one(
 }
 
 // ---------------------------------------------------------------------------
-// ContentMeta.xbx (docs/game/map-pack.md §7).
+// ContentMeta.xbx (docs/formats/content/map-pack.md §7).
 
 const META_HEADER: usize = 0x88;
 /// The INI sections the Map Pack's names use, for our languages 0..8
@@ -578,7 +578,7 @@ const META_SECTIONS: [(&str, usize); 8] = [
 ///
 /// The names are UTF-16 INI text (`[Default]`, then a section a language,
 /// `Name=`). The file table lists no files: 1.0 hashes none of a package's
-/// files (docs/game/map-pack.md 8.4); the table only has to match its digest.
+/// files (docs/formats/content/map-pack.md 8.4); the table only has to match its digest.
 /// With `template` (an installed Map Pack package's) its words at `0x1c`,
 /// `0x30` and `0x6c..0x88` are kept.
 pub fn content_meta(names: &[String; 9], offer: u64, template: Option<&[u8]>) -> Vec<u8> {

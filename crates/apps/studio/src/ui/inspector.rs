@@ -990,7 +990,7 @@ fn tag_node(
 }
 
 /// **Changed by**: the packages with a patch on the tag, in load order
-/// (docs/editor/studio-redesign.md, "The shell"), each field's value with
+/// (docs/apps/studio/studio-redesign.md, "The shell"), each field's value with
 /// the one that wins plain and the others dimmed. **Fork for this map**
 /// writes the lines that reach the open map into a fork of the edit
 /// target; **Revert for this map** takes that fork out.

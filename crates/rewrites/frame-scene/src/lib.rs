@@ -1,4 +1,4 @@
-//! `FrameScene`: what the native renderer reads (docs/graphics/framescene.md).
+//! `FrameScene`: what the native renderer reads (docs/rewrites/frame-scene/frame-scene.md).
 //!
 //! Owned, typed data with no guest addresses and no borrowed guest
 //! memory: built on the sim thread during the frame step that follows the

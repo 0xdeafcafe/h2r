@@ -1,13 +1,13 @@
 # Forge map variants: slices, open decisions and evidence
 
-Status: part of [forge-map-variants.md](forge-map-variants.md); see there for status, labels and the index. This page: slices, open decisions, evidence and what is not verified.
+Status: part of [forge-map-variants.md](../extensions/forge/forge-map-variants.md); see there for status, labels and the index. This page: slices, open decisions, evidence and what is not verified.
 
 ## Slices
 
 Each is one lane of one to two hours: code and tests on invented data,
 no game run. The coordinator builds and runs. The UI slices (K5, H1 to
 H3, S1 to S6) are in
-[forge-map-variants-ui.md](forge-map-variants-ui.md), "Slices". Paths
+[forge-map-variants-ui.md](../extensions/forge/forge-map-variants-ui.md), "Slices". Paths
 are under `crates/` unless they start with `docs/`, `assets/` or `web/`.
 
 | # | Slice | Owns | Tests | Done when |
@@ -21,8 +21,8 @@ are under `crates/` unless they start with `docs/`, `assets/` or `web/`.
 | **M7** | The loaded map's things: `forge_map` reads every block's rows, typed fields and prints | `extensions/game/src/forge_map.rs`, its tests | on invented guest memory: each kind's things are listed with the layout's fields; a print equals `forge-build`'s for the same rows; a block that does not read is left out by name | tests pass |
 | **M8** | `ForgeWorld`'s base calls: object by type and placement index, scenario field writes, the inert row, restore | `extensions/agent/src/forge/{base.rs (new), local.rs, tests.rs}` | over the fake game: `base_move` moves the object and writes the placement; an object that is gone is `forge_object_gone` with nothing written; the inert row equals the kit's spare form; restore writes the kept row | tests pass; `cargo check -p cli --no-default-features --features host` |
 | **M9** | Aim at any thing: the reticle picks marks of starting points, goals and spawners with nothing out, and the map's own objects | `extensions/forge/src/{tool.rs, tool_tests.rs}`, `extensions/game/src/forge_glue/editing.rs` | a ray table: the nearest thing within its pick radius wins; a thing of another game type is aimed at only with Show at All | tests pass |
-| **M10** | Agent API: `forge.things`, entry ops in `forge.propose`, the variant in `forge.status` | `extensions/agent-proto/src/forge.rs`, `extensions/agent/src/forge.rs`, `extensions/agent/src/forge/tests.rs`, `docs/runtime/agent-api.md` | each method answers over the fake game; a refusal carries its name | `session.methods` lists them |
-| **D1** | Decode: the item spawner's and starting point's game-type slots, the respawn mode's two values, a census of how the disc's maps use them. Research with `h2 disasm`; names from the public layout are hints | `formats/map/src/scenario_layout.rs`, `tools/scenario-edit/src/tests.rs`, `docs/editor/scenario-editor.md` | the ignored disc test checks every value against the decoded range | each field has an **E** or is left out, and section 7 of the editor's page loses its line |
+| **M10** | Agent API: `forge.things`, entry ops in `forge.propose`, the variant in `forge.status` | `extensions/agent-proto/src/forge.rs`, `extensions/agent/src/forge.rs`, `extensions/agent/src/forge/tests.rs`, `docs/extensions/agent/agent-api.md` | each method answers over the fake game; a refusal carries its name | `session.methods` lists them |
+| **D1** | Decode: the item spawner's and starting point's game-type slots, the respawn mode's two values, a census of how the disc's maps use them. Research with `h2 disasm`; names from the public layout are hints | `formats/map/src/scenario_layout.rs`, `tools/scenario-edit/src/tests.rs`, `docs/tools/scenario-edit/scenario-editor.md` | the ignored disc test checks every value against the decoded range | each field has an **E** or is left out, and section 7 of the editor's page loses its line |
 | **D2** | `forge_doc::games`: the set, `encode`, `decode`, the flag type's game type | `formats/forge-doc/src/{games.rs (new), lib.rs}`, `tests/games.rs` (new) | a table of sets and slots both ways; five single engines are refused; an unknown slot value decodes to "not editable" | tests pass |
 | **D3** | Rows for D1's fields in `forge::props`: Game types, Place at start | `extensions/forge/src/{props.rs, props_tests.rs}` | the table gains the rows; a set change is one op a changed slot | tests pass |
 | **D4** | `EntryOp::Property` and the `team` property | `formats/forge-doc/src/{entry.rs, validate.rs}`, `tests/entry.rs`, `extensions/forge/src/props.rs` | golden vector; a property on a kind that has none is refused; `forge_doc::labelled` reports the team | tests pass |
@@ -30,19 +30,19 @@ are under `crates/` unless they start with `docs/`, `assets/` or `web/`.
 | **V1** | The variant store: per-map directories, `.h2mapvariant`, list, save, load, rename, duplicate, delete, the named errors | `extensions/forge/src/{files.rs, lib.rs}`, `extensions/forge/src/file_tests.rs` (new) | in a temporary directory: a save reads back to the same id; a name taken is refused without case; a file of the map tier is `variant_tier`; a base of another hash lists with `variant_base_hash` | tests pass |
 | **V2** | The lobby's pick and the build before Start: `lobby_start::map_variant`, the checks, the package selection | `extensions/game/src/{map_variant.rs (new), lobby_start.rs, lobby_status.rs}` | over a fake library: a pick builds once and reuses the receipt; each refusal of the table gives its sentence and holds the start state; a map change clears the pick | tests pass |
 | **V3** | `MapGate` for a variant: the document by id, the checks, the build callback, the member's sentence | `live/live-hle/src/maps.rs`, its tests | a joiner without the base is refused before load; a hidden document is `variant_missing`; a ranked session takes only a pinned id | tests pass |
-| **V4** | Live: the projection and the two routes, the unlisted upload, the 1 MiB cap, in the local server | `live/live-proto/src/map_variants.rs` (new), `live/live-server/src/map_variants.rs` (new), `live/live-server/src/content.rs`, `docs/live/live-api.md` | a document of the map tier is not listed; an oversize one is refused; the list is by base hash, newest first | tests pass |
+| **V4** | Live: the projection and the two routes, the unlisted upload, the 1 MiB cap, in the local server | `live/live-proto/src/map_variants.rs` (new), `live/live-server/src/map_variants.rs` (new), `live/live-server/src/content.rs`, `docs/live/live-server/api/live-api.md` | a document of the map tier is not listed; an oversize one is refused; the list is by base hash, newest first | tests pass |
 | **V5** | The same in the Worker, and the parity suite | `live/live-worker`, the parity suite's cases | each V4 case in both homes | the parity suite passes |
-| **V6** | Playlist entries: `map_variant` on a record, `HopperVariantsSet`, the publish checks, the pin | `live/live-proto/src/hopper`, `live/live-server/src/admin.rs`, `docs/live/live-admin.md` | a variant of another map than the record's is refused by name; a reorder with `from` carries the variant; two like records with two variants are refused | tests pass in both homes |
-| **V7** | A game variant's suggestions: `maps` in the bundle, the picker's order | `formats/variants/src/portable.rs`, `extensions/game/src/map_variant.rs`, `docs/editor/variants.md` | a bundle without `maps` keeps its bytes; more than eight are refused; the picker opens on a suggested variant | tests pass |
+| **V6** | Playlist entries: `map_variant` on a record, `HopperVariantsSet`, the publish checks, the pin | `live/live-proto/src/hopper`, `live/live-server/src/admin.rs`, `docs/live/live-server/admin/live-admin.md` | a variant of another map than the record's is refused by name; a reorder with `from` carries the variant; two like records with two variants are refused | tests pass in both homes |
+| **V7** | A game variant's suggestions: `maps` in the bundle, the picker's order | `formats/variants/src/portable.rs`, `extensions/game/src/map_variant.rs`, `docs/formats/variants/variants.md` | a bundle without `maps` keeps its bytes; more than eight are refused; the picker opens on a suggested variant | tests pass |
 | **V8** | The Live site: a map's variants and a variant's page, Download | `web/` (the Live site's pages) | the pages' own tests against the routes' fixtures | the pages render from fixtures |
-| **V9** | The editor: a map variant on a playlist entry; open a `.h2mapvariant` in the scenario tool | `apps/studio/src/ui/playlists.rs`, `apps/studio/src/api`, `docs/editor/agent-api.md` | the API's tests: an entry round-trips with its variant | tests pass |
-| **G1** | Objects by game type: the `games` property, the build for an engine, `game` in `MapId` format 2 | `formats/forge-doc/src/entry.rs`, `tools/forge-build/src/entry.rs`, `formats/content/src/id.rs`, `docs/game/maps.md` | golden vectors: an id without `game` is unchanged; a build for Slayer lacks a CTF-only crate and has the rest | tests pass |
+| **V9** | The editor: a map variant on a playlist entry; open a `.h2mapvariant` in the scenario tool | `apps/studio/src/ui/playlists.rs`, `apps/studio/src/api`, `docs/apps/studio/agent-api/agent-api.md` | the API's tests: an entry round-trips with its variant | tests pass |
+| **G1** | Objects by game type: the `games` property, the build for an engine, `game` in `MapId` format 2 | `formats/forge-doc/src/entry.rs`, `tools/forge-build/src/entry.rs`, `formats/content/src/id.rs`, `docs/formats/content/maps.md` | golden vectors: an id without `game` is unchanged; a build for Slayer lacks a CTF-only crate and has the rest | tests pass |
 
 M1 to M4 depend only on each other, in order. M5 and M6 need M2; M7
 and M8 need M1 and can run beside them; M9 and M10 need M5 to M8. D1
 is research and can start at once; D2 to D4 follow it. V1 needs M4; V2
 needs V1 and M3; V3 to V5 need V1; V6 and V7 need V4. G1 is last. P2 of
-[forge-design.md](forge-design.md) (kit sessions) is what lets a
+[forge-design.md](../extensions/forge/forge-design.md) (kit sessions) is what lets a
 session *add* a spawner, a starting point or a goal; every slice here
 that edits an own entry needs no kit.
 
@@ -95,7 +95,7 @@ above follow.
   variant: forge.md 1.1 and its sources.
 - **E**: the item spawner's game-type slots, the matcher and the respawn
   modes: scenario-editor.md section 2 and
-  [notes/2026-11-23-item-game-types.md](notes/2026-11-23-item-game-types.md).
+  [notes/2026-11-23-item-game-types.md](../formats/rules/notes/2026-11-23-item-game-types.md).
 - **C**: the absence of a team, a clip count and a weight: field names of
   the public Halo 2 scenario layout.
 - **Design**: the print, the `EntryOp` family, the inert row in a

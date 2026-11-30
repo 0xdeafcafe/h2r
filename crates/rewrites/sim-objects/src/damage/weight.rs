@@ -1,5 +1,5 @@
 //! `dc230`, the weight a damage chain link passes on, as a typed kernel
-//! (docs/engine/lifted-to-rust-map.md, "Damage instance callees"). Read at its
+//! (docs/rewrites/sim-bridge/lifted-to-rust-map.md, "Damage instance callees"). Read at its
 //! address with `h2 disasm`: `eax` the object, `ecx` the next object up the
 //! chain, `edx` the damage record; `xmm0` the weight (1.0 for none).
 //!

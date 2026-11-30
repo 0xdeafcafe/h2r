@@ -1,6 +1,6 @@
 // Cops and Robbers: blue cops with shotguns, red robbers with plasma
 // pistols. The jail rules stay in `about`.
-// docs/game/community-gametypes.md.
+// docs/formats/variants/community-gametypes.md.
 rules "Cops and Robbers" 1
 type party
 points "Kills"

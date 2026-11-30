@@ -1,6 +1,6 @@
 //! The effect cull `179730`, end `177610`, restart `177260` and delete `1774f0` as typed Rust
-//! over typed guest callouts (docs/engine/effects-parts.md, "The per-effect bodies";
-//! docs/engine/object-update.md, "Typed guest callouts"), for the lifted
+//! over typed guest callouts (docs/rewrites/sim-effects/effects-parts.md, "The per-effect bodies";
+//! docs/rewrites/sim-objects/object-update.md, "Typed guest callouts"), for the lifted
 //! callers that remain. The effect walk itself runs the same kernels as
 //! steps of row 15 (`engine::effects_seam`).
 //!
@@ -321,7 +321,7 @@ pub const REPLACED: [&points::Point; 4] =
     [&points::EFFECT_CULLED, &points::EFFECT_RETIRE, &points::EFFECT_DELETE, &points::EFFECT_RESTART];
 
 /// The guest functions the two entries call out to. Declared so the lift
-/// keeps them (docs/lifter/lift-pruning.md, "The replaced list").
+/// keeps them (docs/recompiler/emit/lift-pruning.md, "The replaced list").
 pub const GUEST_CALLS: &[u32] = &[SALT_CHECK, FREE];
 
 pub(crate) fn install(b: &mut Builder) {

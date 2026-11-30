@@ -1,5 +1,5 @@
 //! The weapon update's holder callees `102f70`, `106280`, `1061c0` and
-//! `105fa0` as typed kernels (docs/engine/lifted-to-rust-map.md, "Weapon
+//! `105fa0` as typed kernels (docs/rewrites/sim-bridge/lifted-to-rust-map.md, "Weapon
 //! update callees"), read at their addresses with `h2 disasm`.
 //!
 //! | Function | In | Does |

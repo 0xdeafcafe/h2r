@@ -1,5 +1,5 @@
 //! `player.bot`: hand `player.0`, the local human seat, to a Clanker brain
-//! for benchmarks and spectating, and back (docs/runtime/agent-api-sim.md,
+//! for benchmarks and spectating, and back (docs/extensions/agent/agent-api-sim.md,
 //! "`player.bot`: a Clanker plays the player's seat").
 //!
 //! The brain is the one phantoms run ([`bots::Brain`]), with the

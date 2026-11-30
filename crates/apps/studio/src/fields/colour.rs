@@ -1,4 +1,4 @@
-//! The colour picker of a colour field (docs/editor/rich-editors.md,
+//! The colour picker of a colour field (docs/apps/studio/rich-editors.md,
 //! "Colours"): the row's swatch and numbers, and the dialog with the
 //! saturation and value square, the hue bar, the alpha bar for a form
 //! with alpha, RGB, HSV and hex entry, the value in the file beside the

@@ -3,7 +3,7 @@ name = "sim-game"
 edition.workspace = true
 version.workspace = true
 license.workspace = true
-description = "The game state's small tick phases as systems over typed World stores (docs/engine/sim-world.md)"
+description = "The game state's small tick phases as systems over typed World stores (docs/rewrites/sim-world/sim-world.md)"
 
 [package.metadata.h2]
 status = "in progress"

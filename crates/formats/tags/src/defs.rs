@@ -17,7 +17,7 @@
 //! field by field with another ([`diff`]).
 //!
 //! The definitions are checked-in text files (`src/defs/*.txt`, format in
-//! `docs/formats/tag-definitions.md`). A field's evidence identifies the
+//! `docs/formats/tags/tag-definitions.md`). A field's evidence identifies the
 //! source of its layout. Its name and editor description are our own.
 
 use map::FourCC;
@@ -163,7 +163,7 @@ pub struct FieldDef {
     /// `view=<word>`: how a rich editor shows the field.
     pub view: Option<FieldView>,
     /// `runtime=1`: the game writes this field while it plays, so a decoded
-    /// copy of the tag (docs/engine/tag-store.md) must not hold it.
+    /// copy of the tag (docs/rewrites/sim-tags/tag-store.md) must not hold it.
     pub runtime: bool,
 }
 

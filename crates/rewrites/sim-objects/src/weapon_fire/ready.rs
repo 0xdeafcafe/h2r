@@ -1,5 +1,5 @@
 //! The weapon's animation readiness `105e80` as a typed kernel
-//! (docs/engine/lifted-to-rust-map.md, "Weapon update callees"), read at
+//! (docs/rewrites/sim-bridge/lifted-to-rust-map.md, "Weapon update callees"), read at
 //! its address with `h2 disasm`.
 //!
 //! `105e80 (stack: object) -> al`; `ret 4`. With the body's graph handle

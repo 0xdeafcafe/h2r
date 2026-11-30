@@ -1,4 +1,4 @@
-//! The derived-state invalidation counter (docs/engine/sim-rewrite.md
+//! The derived-state invalidation counter (docs/rewrites/sim-rewrite.md
 //! section 2, "Who owns state"). Hooks bump it when guest memory changes
 //! under Rust's feet: map load, checkpoint revert `0x123f60`, full restore
 //! `0x124380` and snapshot load. A store of derived or static state reads

@@ -1,5 +1,5 @@
 //! Guest addresses and record offsets the collision adapters read and
-//! write (docs/engine/collision-queries.md). Research points only: no
+//! write (docs/rewrites/sim-collision/collision-queries.md). Research points only: no
 //! values from the image are copied here.
 
 /// `i16`: the active structure BSP index (`-1` before a structure loads).
@@ -138,7 +138,7 @@ pub mod mopp_box {
 }
 
 /// Entry I, `0x00301800`, the general MOPP ray, and the interpreter call
-/// it makes (docs/engine/collision-queries.md, "Entry I").
+/// it makes (docs/rewrites/sim-collision/collision-queries.md, "Entry I").
 pub mod mopp_ray {
     /// The ray VM: code pointer, the stored `one / scale`, the input's
     /// two vectors, the early-out fraction, then the collector, parent

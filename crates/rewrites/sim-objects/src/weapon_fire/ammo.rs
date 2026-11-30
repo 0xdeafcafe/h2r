@@ -1,5 +1,5 @@
 //! The magazine total `1008f0` and the take `100b80` as typed kernels
-//! (docs/engine/lifted-to-rust-map.md, "Weapon fire"), read at their addresses
+//! (docs/rewrites/sim-bridge/lifted-to-rust-map.md, "Weapon fire"), read at their addresses
 //! with `h2 disasm`. The slot `index` of an object counts rounds in a block of
 //! `0x10` bytes from `+224` (the rounds are the word `+6` of it, `+22a`).
 //!

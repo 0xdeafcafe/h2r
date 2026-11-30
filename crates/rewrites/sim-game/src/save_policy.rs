@@ -1,5 +1,5 @@
 //! Tick phase 22 (`0x226050`, `game_save_policy`): when to take the
-//! checkpoint a save request asks for (docs/engine/sim-world.md, "The game
+//! checkpoint a save request asks for (docs/rewrites/sim-world/sim-world.md, "The game
 //! store"). A request waits until the game has been safe for three checks
 //! in a row, one check every `check_seconds`; a request of 3 or more saves
 //! at once; a request lapses after `lapse_seconds`.

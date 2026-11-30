@@ -1,4 +1,4 @@
-//! The viewport's tools (docs/editor/studio-redesign.md, "The shell"): icon
+//! The viewport's tools (docs/apps/studio/studio-redesign.md, "The shell"): icon
 //! buttons on one row, each with a one-line tooltip, in four groups:
 //! transform, snap, place and view. The row never wraps: the tools that do
 //! not fit are listed under its last button ([`fit`]). The ids behind the
@@ -159,7 +159,7 @@ pub(super) fn draw(
 }
 
 /// The editing tools the viewport and the Game panel's picture share
-/// (docs/editor/game-view.md, "Editing in the panel"): the gizmo's
+/// (docs/apps/studio/game-view.md, "Editing in the panel"): the gizmo's
 /// operation and axes, snapping, placing and drawing, delete and
 /// duplicate, and what is shown. Both surfaces' presses go to the same
 /// [`ViewportView::tool_input`]. `right` is the row's right edge.

@@ -1,5 +1,5 @@
 //! Entry F, `0x00300150`: the integer MOPP box query and the interpreter
-//! `0x002ff8b0` below it, as one kernel call (docs/engine/collision-queries.md,
+//! `0x002ff8b0` below it, as one kernel call (docs/rewrites/sim-collision/collision-queries.md,
 //! "Entry F").
 //!
 //! `ecx` is the box VM, the stack holds `code`, `aabb` and `array`, and the

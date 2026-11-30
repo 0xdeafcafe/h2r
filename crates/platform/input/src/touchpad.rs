@@ -1,5 +1,5 @@
 //! Gestures on a PlayStation touchpad (DualSense, DualShock 4), for the
-//! debug menu (docs/runtime/debug-menu.md).
+//! debug menu (docs/extensions/debug-menu/debug-menu.md).
 //!
 //! GameController reports the touchpad as a click and up to two finger
 //! positions ([`Touchpad`], -1..=1 with +y up). [`Gestures`] turns a run of

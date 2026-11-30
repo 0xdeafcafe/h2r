@@ -1,4 +1,4 @@
-//! Playtest's runner (docs/editor/playtest.md, "What a run is"): the
+//! Playtest's runner (docs/apps/studio/playtest.md, "What a run is"): the
 //! steps of `playtest.run` behind a [`Source`], the gather of a batch's
 //! traces into a run, its partial results, its cache and its stale mark.
 //!

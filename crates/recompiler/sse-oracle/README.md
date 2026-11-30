@@ -18,5 +18,5 @@ Bit-preserving SSE1 and MMX queries to an isolated x86-64 hardware runner. It su
 
 ## Docs
 
-- [lifter/sse-oracle.md](../../../docs/lifter/sse-oracle.md)
-- [lifter/simd.md](../../../docs/lifter/simd.md)
+- [lifter/sse-oracle.md](../../../docs/recompiler/sse-oracle/sse-oracle.md)
+- [lifter/simd.md](../../../docs/recompiler/simd/simd.md)

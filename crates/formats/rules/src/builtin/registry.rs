@@ -1,5 +1,5 @@
 //! The script registry: the built-in scripts as a set of packages gives
-//! them (docs/editor/studio-redesign.md, "Each content path as a package").
+//! them (docs/apps/studio/studio-redesign.md, "Each content path as a package").
 //!
 //! `core`'s `rules` items are the retail types' scripts; `modes`' `variant`
 //! items are the built-in list entries, in manifest order, and its other

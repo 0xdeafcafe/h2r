@@ -1,4 +1,4 @@
-//! Guest memory to a view's late passes (docs/graphics/framescene.md,
+//! Guest memory to a view's late passes (docs/rewrites/frame-scene/frame-scene.md,
 //! slice 5): what the fog's and the water's layer draws hold in the
 //! current list, and what `render_screen_effects` and its callees are
 //! asked to draw. The fog words come from the device, not from here: the

@@ -1,4 +1,4 @@
-//! The convex agent's process call `0x002eeb40` (docs/engine/havok-convex.md):
+//! The convex agent's process call `0x002eeb40` (docs/rewrites/sim-havok/havok-convex.md):
 //! thiscall on the agent, four stack arguments (collidable A, collidable
 //! B, the collision input, the result collector), `ret 0x10`. The convex
 //! agent `0x00412c48` (its `vt[+0x10]`) and the biped wrapper's agent

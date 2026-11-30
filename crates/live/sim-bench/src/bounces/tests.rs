@@ -752,7 +752,7 @@ fn a_placement_moved_by_its_search_fails_at_once() {
 
 /// A fall from rest: the speed a drop gives on each row is the tick
 /// steps' own, and a drop of 3.43 is in the band the tick before the
-/// sweep comes on starts in (docs/game/superbounce.md, "The bounce rule").
+/// sweep comes on starts in (docs/live/superbounce/superbounce.md, "The bounce rule").
 #[test]
 fn a_drops_speed_is_the_falls_on_its_rows() {
     for k in [1u32, 10, 38] {

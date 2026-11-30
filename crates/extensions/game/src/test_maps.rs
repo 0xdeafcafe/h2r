@@ -1,5 +1,5 @@
 //! `maps.test.*`: purpose-built test maps from recipes, built from the
-//! user's own disc and loaded by the running game (docs/game/test-maps.md).
+//! user's own disc and loaded by the running game (docs/tools/scenario-edit/test-maps.md).
 //!
 //! - `maps.test.create` checks the recipe, then builds it on a thread of its
 //!   own: the base map from the disc, built by the [`Recipes`] the caller
@@ -7,7 +7,7 @@
 //!   into `<data>/maps/test-<name>/`, then the offers are installed again
 //!   (`map_select::packages_changed`, else `new_maps::install_at_boot`) and
 //!   the VFS rescans, so the map has a multiplayer slot of its own, as a
-//!   Live download does (docs/game/maps.md §3).
+//!   Live download does (docs/formats/content/maps.md §3).
 //! - `maps.test.load` finds that slot in the list and queues a local
 //!   multiplayer game on it with the level boot's steps
 //!   (`level_boot::steps`, `level_boot::fill_options`), made by the agent's
@@ -257,7 +257,7 @@ fn build(
 /// `rescan` when the id is not found the first time: the catalogue under
 /// `root` is read fresh on each look, and the VFS asked to identify each
 /// slot. `maps.load` passes [`publish`] as the rescan, so a package
-/// written while the game runs is found (docs/editor/tag-workspace.md,
+/// written while the game runs is found (docs/tools/workspace/tag-workspace.md,
 /// "Interfaces"); nothing else rescans.
 fn installed_slot(
     vfs: &Arc<Mutex<vfs::Vfs>>,
@@ -488,7 +488,7 @@ pub fn install(
         let vfs = package_vfs.as_ref().ok_or_else(|| unavailable("no game VFS"))?;
         // A package written while the game runs is installed again and
         // the VFS's map packages reloaded before the id is refused
-        // (docs/editor/tag-workspace.md, "Interfaces").
+        // (docs/tools/workspace/tag-workspace.md, "Interfaces").
         let listed = installed_slot(vfs, &root, &map_id, &|| {
             publish(&load_paths.disc, &load_paths.data_root, package_vfs.as_ref());
         })
@@ -519,7 +519,7 @@ pub fn install(
         let listed = m.listed.ok_or_else(|| {
             unavailable(format!(
                 "{name} has no slot in the multiplayer list (the list may be full: \
-                 docs/game/maps.md §4); remove other packages or test maps"
+                 docs/formats/content/maps.md §4); remove other packages or test maps"
             ))
         })?;
         let expect: Vec<Value> = m

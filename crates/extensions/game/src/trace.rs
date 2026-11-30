@@ -22,7 +22,7 @@ use runtime::{TransferAbi, guest::Permissions};
 pub const SHADOW_BASE: u32 = 0xa0ff_0000;
 
 /// The continuation the kernel-call trace wraps around every kernel call
-/// (docs/runtime/snapshots.md, "Rebuildable continuations"). Its state is
+/// (docs/runtime/snapshot/snapshots.md, "Rebuildable continuations"). Its state is
 /// [`return_state`]: the caller's return address and the trace record's
 /// sequence number. Rebuilt after a load it returns to the caller; the
 /// trace record is gone, and `finish` of an unknown sequence does nothing.

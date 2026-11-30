@@ -1,4 +1,4 @@
-//! The Scripts tab of the Map workspace (docs/editor/rich-editors.md,
+//! The Scripts tab of the Map workspace (docs/apps/studio/rich-editors.md,
 //! "Scripts"): the globals and scripts with a search, the builtins and
 //! where their names come from, and in the Inspector the selected
 //! definition's source with every name a link. Read only; each panel is
@@ -132,7 +132,7 @@ pub fn list(
 
 /// The map's recorded animations: each with its length, and for the picked
 /// one the scripts that play it, its initial state and every event. Read
-/// only (docs/editor/rich-editors.md, "Recordings").
+/// only (docs/apps/studio/rich-editors.md, "Recordings").
 fn recordings(
     ui: &Ui,
     app: &App,
@@ -658,7 +658,7 @@ fn edit_row(
         }
     }
     // The compiles are the map document's steps while the Scripts surface
-    // shows it (docs/editor/studio-flow.md, "Shared patterns"): Undo and
+    // shows it (docs/apps/studio/studio-flow.md, "Shared patterns"): Undo and
     // Redo run on that document, as Cmd+Z does.
     let (undo, redo) = app.doc_can(Doc::Map);
     if undo || redo {

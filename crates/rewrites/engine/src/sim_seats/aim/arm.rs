@@ -1,4 +1,4 @@
-//! The aim-assist cone in Rust (docs/engine/sim-rewrite.md, "Seats and
+//! The aim-assist cone in Rust (docs/rewrites/sim-rewrite.md, "Seats and
 //! rules (phase 7)"): at every call of `1a50a0` (`AIM_ASSIST_PARAMS`), the idiomatic kernel
 //! `sim_objects::aim_assist` answers from a copy of every field the call
 //! reads (the unit's hands, each weapon's tag fields and trigger states)

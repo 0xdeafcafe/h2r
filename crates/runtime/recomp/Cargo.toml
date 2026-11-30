@@ -1,6 +1,6 @@
 [package]
 name = "recomp"
-description = "Build and load: the XBE lifted, emitted and compiled into one host module, its build stamp, the module loaded with the boot bridge, and the interpreter for what the module leaves out (docs/runtime/BOOT.md)"
+description = "Build and load: the XBE lifted, emitted and compiled into one host module, its build stamp, the module loaded with the boot bridge, and the interpreter for what the module leaves out (docs/runtime/boot.md)"
 edition.workspace = true
 version.workspace = true
 license.workspace = true
@@ -24,9 +24,9 @@ serde_json.workspace = true
 
 # Loading and building native code are host services (native_load.rs,
 # tier.rs): on wasm32 the code is the page's lifted wasm module, which
-# web-runtime loads (web_load.rs, docs/runtime/wasm32-port.md).
+# web-runtime loads (web_load.rs, docs/runtime/web-runtime/wasm32-port.md).
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-# The Cranelift fast tier (tier.rs, docs/lifter/cranelift-tier.md).
+# The Cranelift fast tier (tier.rs, docs/recompiler/clif/cranelift-tier.md).
 clif = { workspace = true, optional = true }
 libloading = { workspace = true }
 

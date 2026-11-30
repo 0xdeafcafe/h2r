@@ -1,4 +1,4 @@
-//! Ranked-game arbitration (docs/live/live-matchmaking.md §8.4). A round
+//! Ranked-game arbitration (docs/live/live-hle/live-matchmaking.md §8.4). A round
 //! id is made locally. Register, ExtendRound and Report are kept here,
 //! owned, with no guest pointers, and posted to the server as every
 //! account signed in on this console, through the Live worker: the task

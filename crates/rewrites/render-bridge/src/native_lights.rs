@@ -184,7 +184,7 @@ impl Feature for NativeLights {
             ID,
             "Dynamic lights and their shadows drawn by the native GPU renderer",
         ).always_on()
-        .doc("docs/graphics/native-renderer.md")
+        .doc("docs/rewrites/native-render/native-renderer.md")
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {

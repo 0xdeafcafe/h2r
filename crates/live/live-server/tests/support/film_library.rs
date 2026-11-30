@@ -23,7 +23,7 @@ fn pack(raw: &[u8]) -> Vec<u8> {
     ruzstd::encoding::compress_to_vec(raw, ruzstd::encoding::CompressionLevel::Uncompressed)
 }
 
-/// An account's shared film file of `game` (docs/game/film-format.md, "The
+/// An account's shared film file of `game` (docs/live/film/film-format.md, "The
 /// film file"), as `film::file::share_copy` writes it: a seed naming the
 /// film, its executable and simulation and no machine or account, and one
 /// tick chunk that is not a zstd frame, so an ingest that inflated it would
@@ -532,7 +532,7 @@ async fn private_seed_is_refused(live: &Arc<Live>) {
     assert!(refused, "the upload was never refused");
 }
 
-/// A sealed host film file of `game` (docs/game/input-film.md, "Layout"):
+/// A sealed host film file of `game` (docs/live/film/input-film.md, "Layout"):
 /// a seed naming the game and `chunks` tick chunks that are not zstd
 /// frames, so an ingest that inflated one would refuse it.
 fn host_film(game: &str, chunks: u32) -> Vec<u8> {

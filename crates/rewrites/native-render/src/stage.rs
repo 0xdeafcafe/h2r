@@ -1,4 +1,4 @@
-//! What the frame step hands the renderer (docs/graphics/native-renderer.md,
+//! What the frame step hands the renderer (docs/rewrites/native-render/native-renderer.md,
 //! "How a frame flows"): a sealed [`Frame`] of the scene and its ordered
 //! [`FrameOp`]s. Each slot's glue pushes its typed [`Stage`] with
 //! [`frame_builder`]; the frame step seals the frame at the present and
@@ -68,7 +68,7 @@ pub enum FrameOp {
     Copy { from: TargetRef, to: TargetRef },
     /// A typed stage at its slot, drawn on the bound attachments.
     Stage { slot: SlotAt, stage: Box<dyn Stage> },
-    /// The ocean's mirror (`0x0003bd00`, docs/graphics/graphics-options.md,
+    /// The ocean's mirror (`0x0003bd00`, docs/rewrites/native-render/post/graphics-options.md,
     /// "Reflections"): with Reflections at Planar, the stages of game view
     /// `view`'s opaque slot that [`Stage::mirrors`] draw again on the bound
     /// attachments (target `0x15`, no depth) under the mirrored view whose
@@ -86,7 +86,7 @@ pub enum FrameOp {
 }
 
 /// What became of a cone the renderer chose to shadow
-/// (docs/graphics/e3-lighting-cones.md, "Drawing").
+/// (docs/rewrites/native-render/lighting/e3-lighting-cones.md, "Drawing").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ConeMark {
     /// Its shadow sequence was pushed.
@@ -129,7 +129,7 @@ pub trait Stage: Send {
     fn name(&self) -> &'static str;
 
     /// The one lighting mode whose frames draw this stage; `None` for
-    /// every mode (docs/graphics/e3-lighting.md).
+    /// every mode (docs/rewrites/native-render/lighting/e3-lighting.md).
     fn lighting_only(&self) -> Option<Lighting> {
         None
     }
@@ -143,7 +143,7 @@ pub trait Stage: Send {
     /// The guest layer this stage draws, when it draws one: the frame
     /// graph places Ambient Occlusion's stage after the last stage of
     /// layers 3 to 5 and before the first of layer 7 or above
-    /// (docs/graphics/graphics-options.md, "Ambient Occlusion"), and copies
+    /// (docs/rewrites/native-render/post/graphics-options.md, "Ambient Occlusion"), and copies
     /// the view's colour and depth before layer 8's first stage when
     /// Reflections is Full ([`crate::frame_graph::reflections`]).
     fn layer(&self) -> Option<u8> {

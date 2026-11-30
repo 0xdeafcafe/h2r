@@ -1,5 +1,5 @@
 //! A game-engine event's post and show, seat bodies over the retail frame
-//! (docs/engine/sim-rewrite-sketches.md, "Seats and rules (phase 7): kernels"). The respawn
+//! (docs/rewrites/sim-rewrite-sketches.md, "Seats and rules (phase 7): kernels"). The respawn
 //! gate calls `19eb90` from its own frame for a host's message or an event
 //! naming no player; every other caller reaches them too.
 //!

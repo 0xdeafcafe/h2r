@@ -1,5 +1,5 @@
 //! Import WAV sounds, PNG bitmaps and YAML models into packages.
-//! See docs/editor/agent-api.md, "Sounds into a package" and "Models into a package".
+//! See docs/apps/studio/agent-api/agent-api.md, "Sounds into a package" and "Models into a package".
 
 use serde_json::Value;
 use studio_proto::{code, method as m};

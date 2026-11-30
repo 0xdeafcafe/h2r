@@ -1,4 +1,4 @@
-//! `state.*` (docs/runtime/snapshots.md, phase 5): machine snapshots.
+//! `state.*` (docs/runtime/snapshot/snapshots.md, phase 5): machine snapshots.
 //!
 //! `state.list` and `state.drop` touch only the store ([`Snapshots`]) and
 //! are answered at once. `state.save`, `state.load` and `state.fork` queue

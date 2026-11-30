@@ -1,6 +1,6 @@
 //! `h2 graph`: the retail image's functions, calls and global data in one
 //! database, and queries over it to decide what to port to Rust and what stays
-//! lifted behind generated interop (docs/tools/graph.md).
+//! lifted behind generated interop (docs/apps/cli/graph.md).
 //!
 //! - `build` analyses an XBE or disc image, adds the ownership overlay (the
 //!   boot plans' replaced functions and declared guest callees, the named
@@ -157,7 +157,7 @@ pub fn run(args: Vec<String>) -> Result<()> {
         }
         "unused" => {
             let Some((path, l)) = ran::load(a.ledger.as_deref())? else {
-                bail!("no coverage ledger: run the game with H2_COVERAGE=all (docs/tools/graph.md, \"Coverage\"), or pass --ledger")
+                bail!("no coverage ledger: run the game with H2_COVERAGE=all (docs/apps/cli/graph.md, \"Coverage\"), or pass --ledger")
             };
             ran::unused(&m, &path, &l, a.min_sessions.unwrap_or(1), a.limit.unwrap_or(40))
         }

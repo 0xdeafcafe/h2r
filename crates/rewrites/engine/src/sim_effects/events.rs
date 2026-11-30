@@ -33,7 +33,7 @@ const STEP: Point = Point::new(
         ret: Some(Loc::Al),
         pop: 8,
     },
-    "docs/engine/sim-rewrite.md",
+    "docs/rewrites/sim-rewrite.md",
 );
 
 // Return addresses, also used by the lifted function when a child yields.

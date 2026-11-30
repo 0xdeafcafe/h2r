@@ -1,5 +1,5 @@
 """Build the site's Xbox room, bake its light and write what the page loads
-(docs/runtime/web-room.md).
+(docs/apps/h2-web/web-room.md).
 
     blender -b --python web/halo2/scripts/room.py -- --out DIR --xbox DIR/xbox.glb \
         [--cover PICTURE] [--bake] [--stills --screen-nodisc A.png --screen-disc B.png]
@@ -44,7 +44,7 @@ BENCH_TOP = 0.5
 ATLAS = {"shell": 2048, "furn": 2048, "case": 1024, "art": 1024}
 TV_ATLAS = {"shell": 1024, "furn": 1024, "case": 256, "art": 256}
 
-# The room's own light (docs/runtime/web-room.md, "The light"): colour, then
+# The room's own light (docs/apps/h2-web/web-room.md, "The light"): colour, then
 # watts. The table lamp is the key, a second shaded lamp behind the viewer
 # fills, and the dusk in the window only rims the left of the room.
 LIGHT = {

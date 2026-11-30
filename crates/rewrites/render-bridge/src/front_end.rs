@@ -1,6 +1,6 @@
 //! The render front-end's remaining entries, answered in Rust in every
-//! profile (docs/lifter/lift-pruning.md, "The replaced list"; the holders
-//! are in docs/engine/notes/2026-11-29-render-front-end-holders.md).
+//! profile (docs/recompiler/emit/lift-pruning.md, "The replaced list"; the holders
+//! are in docs/rewrites/notes/2026-11-29-render-front-end-holders.md).
 //!
 //! Each entry below is a guest function the lift kept because a table or a
 //! kept caller reached it. Its answer is Rust: the state work the body did
@@ -47,7 +47,7 @@ use crate::frame_step::layer;
 
 pub const ID: &str = "render-front-end";
 
-const DOC: &str = "docs/lifter/lift-pruning.md";
+const DOC: &str = "docs/recompiler/emit/lift-pruning.md";
 
 macro_rules! entry_point {
     ($(#[$doc:meta])* $name:ident, $addr:expr, [$(($arg:literal, $loc:expr)),* $(,)?], $pop:expr) => {
@@ -207,7 +207,7 @@ pub const GUEST_CALLS: &[u32] = &[
 /// and the target selects, clears and query are frame ops and stages
 /// (`native_targets`, `native_flare_query`). A call that did arrive stops
 /// by name (`Event::Pruned`), and the lift leaves the bodies, and what only
-/// they reach, out (docs/lifter/lift-pruning.md, "The replaced list").
+/// they reach, out (docs/recompiler/emit/lift-pruning.md, "The replaced list").
 ///
 /// | Entry | Guest | Its callers |
 /// |---|---|---|

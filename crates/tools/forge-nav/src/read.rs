@@ -1,4 +1,4 @@
-//! The generator's inputs from a built map (docs/game/forge-nav.md,
+//! The generator's inputs from a built map (docs/tools/forge-nav/forge-nav.md,
 //! "Inputs"): the first structure BSP's collision, the starting
 //! locations, the teleporter flag pairs and the solid placements the
 //! caller names.
@@ -9,7 +9,7 @@
 //!   and the Firefight kit read it.
 //! - A teleporter: a netgame flag of type 7 (sender) and one of type 8
 //!   (receiver) with the same identifier, as `forge-build` writes a link
-//!   (docs/game/forge-design.md, "Slices", F6 in detail). Each sender pairs with each
+//!   (docs/extensions/forge/forge-design.md, "Slices", F6 in detail). Each sender pairs with each
 //!   receiver of its channel.
 //! - A solid: a scenery, crate or machine placement
 //!   ([`SOLID_BLOCKS`]) whose object's model names a `coll`; each

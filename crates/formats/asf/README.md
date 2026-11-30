@@ -25,5 +25,5 @@ Domain `formats`. It depends on no domain above it (`map`, `tags` and
 
 ## Docs
 
-- [docs/audio/wma.md](../../../docs/audio/wma.md): provenance and the
+- [docs/platform/wma/wma.md](../../../docs/platform/wma/wma.md): provenance and the
   features that are deliberately unsupported.

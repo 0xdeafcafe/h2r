@@ -1,5 +1,5 @@
 //! The light record update `c0c80` and its modulation step `c0b00` over
-//! the [`LightTable`] (docs/engine/object-update.md, "Slice 5 bodies").
+//! the [`LightTable`] (docs/rewrites/sim-objects/object-update.md, "Slice 5 bodies").
 //! The arithmetic is SSE single precision in retail's operand order; the
 //! three channel scalings of `c0b00` are x87 (`fild`, two `fmul`, `fstp`
 //! to binary32), which with a 64 bit significand is one rounding of the

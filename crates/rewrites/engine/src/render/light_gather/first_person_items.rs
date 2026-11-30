@@ -1,5 +1,5 @@
 //! The first-person draw's items: what `0x0003fdf0` builds before its
-//! layer draws, for its arms and weapon (docs/graphics/native-objects.md,
+//! layer draws, for its arms and weapon (docs/rewrites/native-render/objects/native-objects.md,
 //! "First person").
 //!
 //! Each call of `0x0003fdf0` (argument 0 and argument 1) rebuilds them,

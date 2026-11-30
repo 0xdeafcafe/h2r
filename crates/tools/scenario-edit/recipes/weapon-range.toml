@@ -1,6 +1,6 @@
 # One of every weapon the base map's tag index names, in a row two units
 # apart in front of a single spawn, as netgame items (so they respawn).
-# Objective items (flag, ball, bomb) are left out. docs/game/test-maps.md
+# Objective items (flag, ball, bomb) are left out. docs/tools/scenario-edit/test-maps.md
 name = "weapon-range"
 title = "Weapon range"
 purpose = "One of every weapon the map has, in a row in front of the spawn: pickups, firing, ammo and the HUD per weapon."

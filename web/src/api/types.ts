@@ -1,4 +1,4 @@
-// Wire types for the h2 live service, following docs/live/live-api.md.
+// Wire types for the h2 live service, following docs/live/live-server/api/live-api.md.
 // Optional fields are the ones the doc marks with `?`.
 
 import type { DedicatedHostFields } from "../lib/hosts";
@@ -29,7 +29,7 @@ export interface GamePlayer {
   local?: boolean;
   /** Emblem and colours read from the game (palette indices), when known. */
   appearance?: import("../lib/gameart").Appearance | null;
-  /** A Clanker bot (docs/game/bots.md §6): shown with a BOT mark, never
+  /** A Clanker bot (docs/live/bots/bots.md §6): shown with a BOT mark, never
    *  linked to a player page, and kept out of career stats. A rostered bot
    *  has a server-issued `xuid`; a host's own has none. */
   bot?: boolean | null;
@@ -316,7 +316,7 @@ export interface GameStarted extends GameKindFields, DedicatedHostFields {
   /** The console's own name for itself, if it gave one. */
   console?: string;
   map: string;
-  /** The map package played (docs/game/maps.md §5); `map` is then its base map.
+  /** The map package played (docs/formats/content/maps.md §5); `map` is then its base map.
    *  Absent for retail maps. */
   map_id?: string;
   mode: "campaign" | "multiplayer" | string;
@@ -343,15 +343,15 @@ export interface PlayerKilled {
 }
 /** A bounce off a superbounce crease; `chain` is its place in the chain,
  *  1 for a first bounce, and `monster` is true for a Monster bounce, absent
- *  otherwise (docs/game/superbounce.md, "Recording"). */
+ *  otherwise (docs/live/superbounce/superbounce.md, "Recording"). */
 export interface Superbounce { tick: number; player: number; chain: number; monster?: boolean }
 /** A death falling out of or through the map while trying a bounce. */
 export interface Bounced { tick: number; player: number; chain?: number }
 /** A teabag: `player` crouched over the body of `victim`
- *  (docs/game/teabag.md). Neither earns `incel` in that game. */
+ *  (docs/extensions/game/teabag.md). Neither earns `incel` in that game. */
 export interface Teabag { tick: number; player: number; victim: number }
 /** One of Halo 2's own medals, awarded by the game and reported by the host
- *  (docs/live/live-api.md, "Medals"). `medal` is its id ("double-kill").
+ *  (docs/live/live-server/api/live-api.md, "Medals"). `medal` is its id ("double-kill").
  *  Our modes' medals (the bounce family, `incel`) are never events: Live
  *  works them out, and they reach the site through the game reads and the
  *  stats. */
@@ -380,7 +380,7 @@ export interface ListResponse<T> { items: T[]; next: string | null; position: nu
 
 export interface InviteGrant { open_cap: number | null }
 
-/** `bot` is true for a bot account (docs/game/bots.md §6); absent for humans.
+/** `bot` is true for a bot account (docs/live/bots/bots.md §6); absent for humans.
  *  `GET /v1/accounts` never lists bots; `GET /v1/accounts/{tag}` answers for one. */
 export interface AccountSummary { xuid: Xuid; gamertag: string; created_at?: string; online?: boolean; admin?: boolean; bot?: boolean; invite_grant?: InviteGrant }
 

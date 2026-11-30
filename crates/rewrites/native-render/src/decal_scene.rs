@@ -1,4 +1,4 @@
-//! The scene's decals as draw groups (docs/graphics/native-decals-research.md,
+//! The scene's decals as draw groups (docs/rewrites/native-render/objects/native-decals.md,
 //! "Effective render state"): which slot each draws in, and the depth and
 //! blend state of each mode, as the guest's state wrapper `0x00043a40`
 //! sets them. The groups are what a host records on the device in slots 2,

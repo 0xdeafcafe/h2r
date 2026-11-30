@@ -547,7 +547,7 @@ fn temperament_aim_noise_changes_only_the_tracking_error() {
     }
 }
 
-// ---- the aim net against the code aim (docs/game/bots.md §3.4.1) ----
+// ---- the aim net against the code aim (docs/live/bots/bots.md §3.4.1) ----
 
 /// One chase with the view as late as the skill's perception and motor
 /// delays make it in a game: the code aim on the response table, the net
@@ -920,7 +920,7 @@ fn a_twitchy_hand_flicks_faster_with_the_selected_skill_accuracy() {
     }
 }
 
-// ---- a camouflaged target (docs/game/bots.md §3.1, "Visual range") ----
+// ---- a camouflaged target (docs/live/bots/bots.md §3.1, "Visual range") ----
 
 #[test]
 fn a_camouflaged_target_is_tracked_with_more_error_at_every_skill() {

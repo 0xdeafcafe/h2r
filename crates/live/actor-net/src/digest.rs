@@ -1,5 +1,5 @@
 //! The `Digest` record: what the host says its set is, and the client's
-//! check of its own replica against it. See docs/game/ai-networking.md,
+//! check of its own replica against it. See docs/live/actor-net/ai-networking.md,
 //! "Determinism and digests".
 
 use crate::set::ActorSet;

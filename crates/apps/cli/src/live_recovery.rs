@@ -1,6 +1,6 @@
 //! `h2 live account code|recovery|recover` and `h2 live invite
 //! create|list|revoke` (docs/live/live-security.md §1 Recovery,
-//! docs/live/live-admin.md §5).
+//! docs/live/live-server/admin/live-admin.md §5).
 //!
 //! - `account code` prints the current recovery code of a local account,
 //!   for typing on a new device.

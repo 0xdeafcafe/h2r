@@ -3,7 +3,7 @@
 //! app's guest thread under `boot::run_hosted`, presenting through the
 //! shell's frame handoff, playing DirectSound's logical-time output on the
 //! default audio device, and reading the window's keyboard and the host's
-//! pads. See docs/runtime/app.md "Playing: h2 play".
+//! pads. See docs/apps/app/app.md "Playing: h2 play".
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -39,7 +39,7 @@ const USAGE: &str = "usage:
 Opens a window and runs the recompiled game live (builds the dylib first when
 --out has none, or one built from another image or generator). --out and
 --data default to $TMPDIR/h2boot and `data` in the app data directory
-(docs/runtime/storage.md; $H2_DATA if set; saves live there), as for `h2 run`.
+(docs/runtime/vfs/storage.md; $H2_DATA if set; saves live there), as for `h2 run`.
 --tier (or H2_TIER) as for `h2 run`: by default clang's module, built first
 when it is not current; `bridge` starts on the Cranelift fast tier (built in
 seconds) with clang's build in the background for the next start. --slices
@@ -53,18 +53,18 @@ it and exit.
 H2_FRAME_STATS=1) shows fps, p50/p99/max frame time and the split into game
 CPU, push-buffer decode, wgpu encode, submit, GPU wait and pacing over the
 last 5 s, in the window and once a second on stderr, and the worst frames at
-exit (docs/perf/notes/gameplay-budget.md). A two-line development-build watermark (commit,
+exit (docs/live/sim-bench/notes/gameplay-budget.md). A two-line development-build watermark (commit,
 branch, build time, fps, frame time, draws, map, renderer) runs along the
 bottom of the picture; F3 toggles it, --no-watermark or H2_WATERMARK=0 turns
 it off; H2_WATERMARK=full adds the player, level, world and render picture. --input-timeline plays an
-input crate timeline (docs/input/input.md) on guest time instead of live input.
+input crate timeline (docs/platform/input/input.md) on guest time instead of live input.
 A mappack.iso next to the disc (or another .iso there with the map pack's
 layout) is installed into --data on the way in, once: a warning never stops
-the game. --no-mappack or H2_MAPPACK=0 skips it (docs/game/map-pack.md).
+the game. --no-mappack or H2_MAPPACK=0 skips it (docs/formats/content/map-pack.md).
 A halo1.iso next to the disc is converted into --data on the way in (its
 campaign under Campaign, its multiplayer maps in the map list), again only
 when the disc or the converter changed; a warning never stops the game.
---no-halo1 or H2_HALO1=0 skips it (docs/halo1/campaign.md).
+--no-halo1 or H2_HALO1=0 skips it (docs/tools/h1/campaign/campaign.md).
 The intro and credits play, with their sound, when `h2 movies` has installed
 them for this disc. An idle menu plays the attract movie from the same install.
 On a normal windowed boot with the default movie directory, a missing attract
@@ -82,22 +82,22 @@ Native resolution follows the window in physical pixels. H2_RESOLUTION
 accepts native or WIDTHxHEIGHT; H2_RENDER_SCALE accepts a legacy multiplier.
 --set KEY=VALUE sets any of our settings for this run only, as its environment
 variable would: it wins over the variable and the file and locks its row
-(`h2 settings list` shows them; docs/game/settings-menu.md).
+(`h2 settings list` shows them; docs/formats/settings/settings-menu.md).
 --editor starts the game for a tool to hold (Studio's own game): it needs
 --level, has no window unless --window is given, and is a local game with no
-Live, film or --input-timeline (docs/editor/game-view.md). --level MAP (or H2_LEVEL) starts that level instead of the main menu, with one
+Live, film or --input-timeline (docs/apps/studio/game-view.md). --level MAP (or H2_LEVEL) starts that level instead of the main menu, with one
 default player: no title, profile or menus. MAP is a map file name from the
 disc: a campaign level (03a_oldmombasa) at --difficulty (or H2_DIFFICULTY;
 normal by default), or a multiplayer map (ascension) as a local Slayer game
 with the default variant. --game-variant FILE supplies a portable .h2variant
-for an --editor multiplayer level. A name the disc lacks lists them (docs/runtime/level-boot.md).
+for an --editor multiplayer level. A name the disc lacks lists them (docs/apps/app/level-boot.md).
 --bots N (1 to 15) seats that many Clankers in an --editor multiplayer level at
 --bot-difficulty (normal by default; mixed is Normal, Heroic and Easy in turn).
 Each is a phantom peer: the level is hosted as a System Link lobby on loopback
-XNet, playerless, instead of the level boot's local game (docs/editor/game-view.md).
+XNet, playerless, instead of the level boot's local game (docs/apps/studio/game-view.md).
 --forge boots an --editor multiplayer level as a Forge session, and
 --map-variant FILE opens it with that .h2mapvariant of the level's map
-(docs/game/forge-editing.md, Starting in Forge).
+(docs/extensions/forge/forge-editing.md, Starting in Forge).
 --follow keeps the game running while it builds each new commit of the
 branch, then offers a restart (`h2 play --follow --help`). --watch watches your
 checkout instead: once a burst of edits or a git pull settles it reloads rules
@@ -120,7 +120,7 @@ authenticator app, which the game asks for when you sign in to Live
 with an invite too). Signed in, the
 account's saves (profiles, variants, campaign saves, profile settings) are
 merged into the data root before the game starts and uploaded as it writes
-them; H2_CLOUD_SAVES=0 turns that off (docs/live/live-cloud-saves.md).
+them; H2_CLOUD_SAVES=0 turns that off (docs/live/cloud-saves/live-cloud-saves.md).
 --live-local runs the service in the process instead (Postgres from
 $H2_LIVE_DB or postgres://localhost/h2live, made if missing; else a log in
 the live data directory's server/log, so accounts, friends, games and the
@@ -133,7 +133,7 @@ the embedded server through a cloudflared quick tunnel so friends can join with
 https://HOST (or --tunnel-name NAME --hostname HOST) it runs named tunnel NAME
 at that lasting URL instead, first logging in to Cloudflare (a browser link),
 creating the tunnel and routing HOST to it if any of that is missing;
---no-tunnel-setup skips those steps (docs/live/live-hosting.md).
+--no-tunnel-setup skips those steps (docs/live/live-server/live-hosting.md).
 
 --title names the window (Halo 2 by default); --tile I/N sizes it to
 column I (from 0) of N across the main screen and places it there, so
@@ -144,10 +144,10 @@ arrows d-pad, WASD left stick, mouse look (click to capture). Cmd+Q quits,
 Cmd+F fullscreen, Cmd+P pause, F3 the watermark, ` (backquote) the debug menu
 (a touchpad click on a DualSense or DualShock 4; H2_DEBUG_MENU=0 turns it off;
 `h2 agent hostpads` shows what the pads report;
-docs/runtime/debug-menu.md). With --follow or --watch, F5 restarts into a ready update
-and F6 hides the banner. --bindings reads a TOML table (docs/input/input.md).
+docs/extensions/debug-menu/debug-menu.md). With --follow or --watch, F5 restarts into a ready update
+and F6 hides the banner. --bindings reads a TOML table (docs/platform/input/input.md).
 --icons (or H2_ICONS) picks the button pictures in prompts: auto, the default,
-follows the device last used (docs/input/button-icons.md).";
+follows the device last used (docs/platform/input/button-icons.md).";
 
 /// The play bindings: input's Halo defaults, plus Enter for A and Backspace
 /// for B so the menus work the way a desktop user expects.
@@ -172,7 +172,7 @@ const TRACE_LIMIT: usize = 4096;
 /// off. Either way audio time stays the kernel's. On macOS, with `spatial`
 /// (`audio.spatial`, on by default), the device is opened through
 /// AVAudioEngine so positioned sounds play as spatial objects; if that
-/// cannot start, the stereo output plays (docs/audio/spatial-output.md).
+/// cannot start, the stereo output plays (docs/platform/audio/spatial-output.md).
 fn audio_sink(audio: bool, spatial: bool) -> boot::dsound_glue::SinkOpener {
     Box::new(move || -> Box<dyn audio::AudioSink> {
         #[cfg(target_os = "macos")]
@@ -220,13 +220,13 @@ type PadParts = (
 /// default; the speaker path), the on/off switch behind the Controls
 /// screen's Controller Speaker row (`pad_speaker.enabled` in `store`;
 /// `H2_PAD_SPEAKER`, when set, wins) and, unless `H2_PAD_SPEAKER=0` or audio
-/// is off, the controller-speaker output (docs/audio/playstation-audio.md). A bad
+/// is off, the controller-speaker output (docs/platform/audio/playstation-audio.md). A bad
 /// setting is reported and that part stays off.
 ///
 /// Where no PlayStation controller's audio device is found and a Steam
 /// Controller thread runs (`steam`), the routed sounds go to its trackpad
 /// actuators instead, as haptics (`H2_PAD_SPEAKER_DEVICE=haptics` asks for
-/// that alone; docs/input/steam-controller.md). The device list is read once here.
+/// that alone; docs/platform/input/steam-controller.md). The device list is read once here.
 fn pad_speaker(
     audio: bool,
     store: &Arc<settings::Store>,
@@ -780,7 +780,7 @@ pub(crate) fn run_with_theater(
             Err(e) => eprintln!("play: frame rate: {e}"),
         }
     });
-    // Steam Controllers over raw HID (docs/input/steam-controller.md): with the
+    // Steam Controllers over raw HID (docs/platform/input/steam-controller.md): with the
     // pads on, no scripted input, and not H2_STEAM_PAD=0. The pads and the
     // controller speaker share the thread.
     let steam = steam_pads(&config, &store);
@@ -789,7 +789,7 @@ pub(crate) fn run_with_theater(
         .or_else(|| std::env::var_os("H2_DISC").map(PathBuf::from))
         .context(USAGE)?;
     // --icons, then H2_ICONS, then auto: follow the device in use
-    // (docs/input/button-icons.md).
+    // (docs/platform/input/button-icons.md).
     let icons = boot::icons::IconOptions {
         choice: match icons {
             Some(c) => c,
@@ -880,7 +880,7 @@ pub(crate) fn run_with_theater(
     }
     // Signed in: the account's saves are merged into U: now, before the
     // game reads them, and pushed as the game writes
-    // (docs/live/live-cloud-saves.md).
+    // (docs/live/cloud-saves/live-cloud-saves.md).
     let cloud = session
         .as_ref()
         .and_then(|s| crate::play_cloud::start(s, &opts.data_root, &store));
@@ -926,7 +926,7 @@ pub(crate) fn run_with_theater(
         timeline::phase::start(timeline::phase::Config::live(WATERMARK_WINDOW_NS))
             .context("starting frame stats")?;
     }
-    // Our debug menu (docs/runtime/debug-menu.md): touchpad click + Options,
+    // Our debug menu (docs/extensions/debug-menu/debug-menu.md): touchpad click + Options,
     // or the backquote key. On unless H2_DEBUG_MENU=0.
     let debug_menu = debug_menu_on(std::env::var("H2_DEBUG_MENU").ok().as_deref())
         .then(debug_menu::Shared::default);
@@ -968,7 +968,7 @@ pub(crate) fn run_with_theater(
             steam,
         );
         // With no --film or H2_FILM_OUT, the session records into the film
-        // library (docs/game/film-format.md, "Recording every game").
+        // library (docs/live/film/film-format.md, "Recording every game").
         host.film_auto = film_auto;
         host.film_out = film_out;
         host.level = level;
@@ -980,7 +980,7 @@ pub(crate) fn run_with_theater(
                 input.set_gate(Box::new(menu.gate()));
             }
             // Editor mode: Start goes to the tool, so the in-game pause menu
-            // never opens (docs/editor/game-view.md).
+            // never opens (docs/apps/studio/game-view.md).
             if editor.is_some() {
                 input.add_gate(Box::new(self::editor::NoStart));
             }
@@ -988,7 +988,7 @@ pub(crate) fn run_with_theater(
         host.theater = theater;
         host.debug_menu = debug_menu;
         // Default to the agent socket where editors and the lab find games
-        // (docs/runtime/agent-api.md, "Finding a game").
+        // (docs/extensions/agent/agent-api.md, "Finding a game").
         host.discoverable_agent = true;
         host.embedded_live = live.local;
         host.perf_overlay = perf_overlay;
@@ -1002,7 +1002,7 @@ pub(crate) fn run_with_theater(
         let r = boot::run_hosted_with_live(&xbe, &lib, &opts, host, &live_config);
         // As `h2 run` does: the kernel's storage may outlive the run (or never
         // drop), so store its pending write metadata at a normal exit, whether
-        // the run ended well or not. See docs/runtime/storage.md "Write metadata".
+        // the run ended well or not. See docs/runtime/vfs/storage.md "Write metadata".
         vfs::flush_pending_metadata();
         let r = r?;
         for l in &r.kernel_log {
@@ -1195,7 +1195,7 @@ fn start_live(
 const WATERMARK_WINDOW_NS: u64 = 2_000_000_000;
 
 /// `H2_WATERMARK=full` adds the player, level, world and render-picture
-/// lines to the watermark (docs/runtime/app.md, "Watermark").
+/// lines to the watermark (docs/apps/app/app.md, "Watermark").
 fn watermark_full(env: Option<&str>) -> bool {
     env.is_some_and(|v| v.trim().eq_ignore_ascii_case("full"))
 }

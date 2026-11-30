@@ -1,4 +1,4 @@
-//! The game tick `0x00137fe0` from Rust (docs/engine/sim-rewrite.md, "The
+//! The game tick `0x00137fe0` from Rust (docs/rewrites/sim-rewrite.md, "The
 //! tick driver"): the x87 control word, the simulation update record, the
 //! phases in retail order, the record's close, and the tick count. Each
 //! phase is owned by the guest or by Rust ([`Owner`]); the [`Ledger`] counts
@@ -41,7 +41,7 @@ pub enum Form {
     EbxRecord,
 }
 
-/// Who runs a row's body, as the design's `Run` (docs/engine/sim-world-design.md,
+/// Who runs a row's body, as the design's `Run` (docs/rewrites/sim-world/sim-world-design.md,
 /// "The schedule"). A `Port` or `Guest` row is a seam: guest memory must
 /// agree with the world before it runs and the world must read what it
 /// wrote after.
@@ -49,7 +49,7 @@ pub enum Form {
 pub enum Run {
     /// Rust over typed stores. It touches no guest memory itself and has no
     /// row seam; a guest function it still needs is a counted callout
-    /// ([`Callouts`], docs/engine/sim-world.md, "World rows and callouts").
+    /// ([`Callouts`], docs/rewrites/sim-world/sim-world.md, "World rows and callouts").
     World(WorldRow),
     /// Rust that still addresses guest memory: a seam.
     Port,
@@ -364,7 +364,7 @@ const FIRST_PERSON: u32 = 0x0016_5dc1;
 /// services, against the lifted body.
 ///
 /// Each row's `reads` and `writes` are the stores of
-/// docs/engine/sim-world-design.md, "End-state rows". A row whose sets the
+/// docs/rewrites/sim-world/sim-world-design.md, "End-state rows". A row whose sets the
 /// design leaves open declares every store, so its seam copies all of them;
 /// the slice that ports it narrows them. Rows 10 and 12 also write the
 /// physics store: their guest bodies still wake and move Havok bodies in the
@@ -425,7 +425,7 @@ pub const SYSTEMS: &[System] = &[
     guest(0x000b_7150, "objects_final", NONE, set(&[S::Objects])),
     // crate::tick_phases::physics_activity.
     rust(0x0022_68e0, "game_save_update", set(&[S::Players]), set(&[S::Physics])),
-    // The effect walk, a World row (crate::effects_seam, docs/engine/effects-parts.md):
+    // The effect walk, a World row (crate::effects_seam, docs/rewrites/sim-effects/effects-parts.md):
     // the alive test, the cull and the delete are Rust; the guest functions
     // they call and the event clock (0x1792b0) are its callees.
     world(0x0017_6e40, "effects", set(&[S::Objects]), set(&[S::Effects, S::Objects, S::Rng]), crate::effects_seam::rows::EFFECTS_ROW),
@@ -737,7 +737,7 @@ pub const CONTROL_WORD_MASK: u32 = 0x000f_ffff;
 pub const RECORD_SIZE: u32 = 0x4048;
 /// The stack room below the entry `ESP` that every guest call of the tick
 /// keeps clear: the update record sits in it. A call's frame lies beneath
-/// this, whatever the record becomes (docs/engine/sim-world-design.md, P3a).
+/// this, whatever the record becomes (docs/rewrites/sim-world/sim-world-design.md, P3a).
 pub const GUEST_RESERVE: u32 = RECORD_SIZE;
 
 /// The reserve that keeps a row's [`Callouts::scratch`] block of `bytes`
@@ -755,7 +755,7 @@ pub const RECORD_BEFORE: u32 = 0x0006_83a0;
 pub const RECORD_AFTER: u32 = 0x0006_84e0;
 
 /// The envelope's open, a `World` row before row 1: the build, the edit
-/// point and the apply ([`crate::envelope`], docs/engine/sim-world-design.md,
+/// point and the apply ([`crate::envelope`], docs/rewrites/sim-world/sim-world-design.md,
 /// P3a to P3d).
 pub const ENVELOPE_OPEN: WorldRow = crate::envelope::OPEN;
 /// The envelope's close, the same row after the last: the close.
@@ -874,7 +874,7 @@ pub enum Present {
 }
 
 /// The presentation's own copy of the two shared random seeds
-/// (`[RANDOM_SEEDS]` `+0` and `+4`, docs/engine/sim-rewrite.md, "The tick
+/// (`[RANDOM_SEEDS]` `+0` and `+4`, docs/rewrites/sim-rewrite.md, "The tick
 /// driver"). Around each presentation phase the driver puts these in the
 /// guest's seed words and the sim's back after, so first person, the HUD
 /// and the camera step this stream and never the sim's. It starts as the
@@ -1391,7 +1391,7 @@ mod tests {
         assert!(sum <= l.tick_ns());
     }
 
-    // A `World` row with one callout (docs/engine/sim-world.md, "World rows
+    // A `World` row with one callout (docs/rewrites/sim-world/sim-world.md, "World rows
     // and callouts"), run by `run_table` over a one-row table.
 
     const CALLEE: Callee = Callee {

@@ -1,4 +1,4 @@
-//! `map.new`'s refusals (docs/editor/agent-api.md, "New maps"): the build
+//! `map.new`'s refusals (docs/apps/studio/agent-api/agent-api.md, "New maps"): the build
 //! itself is `starter-map`'s tests; here the wire says why it can't start.
 
 use super::*;

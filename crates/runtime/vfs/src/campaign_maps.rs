@@ -1,5 +1,5 @@
 //! A read-only backend that adds campaign maps the disc doesn't have
-//! (docs/halo1/campaign-picker.md §3).
+//! (docs/extensions/h1-runtime/campaign-picker.md §3).
 //!
 //! 1.0 opens a campaign level's map as `d:\maps\<basename of its scenario
 //! path>.map` (`0x214db0`). [`CampaignMapsBackend`] serves the named
@@ -9,7 +9,7 @@
 //! kept while they are the ones to serve; nothing is written.
 //!
 //! **Assets.** A map may have a second file, its level with Halo 2's
-//! assets (docs/halo1/campaign.md §5), served instead while the
+//! assets (docs/tools/h1/campaign/campaign.md §5), served instead while the
 //! [`SandboxChoice`] given to [`CampaignMapsBackend::with_assets`] says
 //! Halo 2. Without that file the Halo 1 one is served, with one line on
 //! stderr. The choice applies at a map's next open: an open file keeps

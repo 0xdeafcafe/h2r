@@ -1,5 +1,5 @@
 //! A projectile's own part of the body as a typed record
-//! (docs/engine/sim-world-design.md, "Objects in particular", step 2, kind
+//! (docs/rewrites/sim-world/sim-world-design.md, "Objects in particular", step 2, kind
 //! part; slice K6): the `0x84` bytes from `0x12c` to the body's end at
 //! `0x1b0`, beside [`ObjectCore`](crate::ObjectCore). The step
 //! (`projectile_step`) names a field here, not an offset; `projectile::Body`

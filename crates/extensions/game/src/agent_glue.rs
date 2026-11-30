@@ -1,5 +1,5 @@
 //! `H2_AGENT=<socket>` or `H2_AGENT=tcp://HOST:PORT`: the agent API
-//! (crates/extensions/agent, docs/runtime/agent-api.md).
+//! (crates/extensions/agent, docs/extensions/agent/agent-api.md).
 //!
 //! Listens, adds the `agent` feature (a tick observer that answers
 //! requests at tick boundaries), and answers between slices when the game
@@ -118,7 +118,7 @@ fn editor_points() -> impl Iterator<Item = &'static hooks::points::Point> {
 impl AgentGlue {
     /// The controller routes' feature alone, as `with_endpoint` adds it when
     /// XAPI pads are in, for the plan tests and the sim rig, which have no
-    /// pads (docs/runtime/sim-rig.md).
+    /// pads (docs/apps/boot/sim-rig.md).
     pub fn install_routes_for_plan(&self, registry: &mut hooks::Registry, data_root: &Path) -> Result<()> {
         crate::agent_route::install(registry, &self.agent, self.agent.input_tap(None).route_ports(), data_root)
     }
@@ -162,7 +162,7 @@ impl AgentGlue {
         }
         let agent = agent::Agent::new();
         add_host_methods(&agent);
-        // render.scene: the frame step's FrameScene (docs/graphics/framescene.md),
+        // render.scene: the frame step's FrameScene (docs/rewrites/frame-scene/frame-scene.md),
         // and the live mirror's camera layer from the same sealed scene.
         #[cfg(feature = "gpu")]
         {
@@ -188,13 +188,13 @@ impl AgentGlue {
         }
         agent::forge::install(&agent, sim.clone(), &agent::sim::hashes::HASHES);
         // firefight.*: the Firefight runtime, or why there is none
-        // (docs/game/firefight.md, "Agent API").
+        // (docs/formats/firefight/firefight.md, "Agent API").
         agent::firefight::install(
             &agent,
             std::sync::Arc::new(crate::firefight::feature::AgentSource::installed()),
         );
         // rules.state and rules.reload: the game's rules script, or why
-        // there is none, and putting a new one in (docs/game/rules-engine.md,
+        // there is none, and putting a new one in (docs/formats/rules/rules-engine.md,
         // "The host runtime", "Reloading a running script"). A restart
         // queues the game through the agent's guest calls; a film's
         // playback takes no reload.
@@ -207,7 +207,7 @@ impl AgentGlue {
             sim.calls(),
         );
         // variants.quick: the lobby variant's Quick Options rows as its
-        // script marks them (docs/game/rules-variants.md, "Quick Options
+        // script marks them (docs/formats/variants/rules-variants.md, "Quick Options
         // in the lobby").
         agent::variants::install(&agent, std::sync::Arc::new(crate::variant_quick::AgentSource));
         let probes = agent::probe::Probes::default();
@@ -226,7 +226,7 @@ impl AgentGlue {
             Err(e) => anyhow::bail!("agent-net: {e}"),
         }
         // actors.net: the actor channel's report of the last tick
-        // (docs/game/ai-networking.md, "Interfaces").
+        // (docs/live/actor-net/ai-networking.md, "Interfaces").
         agent::actors::install(&agent, crate::actor_net::report::get);
         agent::net::install(
             &agent,
@@ -263,17 +263,17 @@ impl AgentGlue {
         agent::collision::install(&agent);
         // The animation graph walk's arm and body (impl.sim.native.anim).
         agent::anim::install(&agent);
-        // `log.read`: recent log lines (docs/runtime/logging.md).
+        // `log.read`: recent log lines (docs/runtime/logging/logging.md).
         agent::logs::install(&agent);
         // Every native-sim arm in one read (`sim.arms`, the phase gate).
         agent::sim_arms::install(&agent);
         agent::raw::install(&agent, &sim);
         agent::havok::install_writes(&agent, &sim);
         // `world.*`'s `physics.standing_fits`: the superbounce mode's
-        // capsule test, while it is on (docs/game/superbounce.md, "Charge").
+        // capsule test, while it is on (docs/live/superbounce/superbounce.md, "Charge").
         agent.set_standing_fits(Box::new(crate::superbounce_mode::StandingFitsNow));
         // The superbounce game type's state, published each tick by
-        // `superbounce_mode` (docs/game/superbounce.md).
+        // `superbounce_mode` (docs/live/superbounce/superbounce.md).
         agent.add_game_method(
             agent_proto::superbounce::method::STATE,
             Access::Read,
@@ -336,7 +336,7 @@ impl AgentGlue {
             },
         );
         // The superbounce fall assist (superbounce_assist.rs,
-        // docs/game/superbounce.md, "Hold X: the fall assist").
+        // docs/live/superbounce/superbounce.md, "Hold X: the fall assist").
         agent.add_game_method(
             agent_proto::superbounce::ASSIST,
             Access::Read,
@@ -361,7 +361,7 @@ impl AgentGlue {
             },
         );
         // A bounce at a chain count for the first local player, as a real
-        // one shows (superbounce_chain.rs, docs/game/superbounce.md,
+        // one shows (superbounce_chain.rs, docs/live/superbounce/superbounce.md,
         // "Medals").
         agent.add_game_method(
             agent_proto::superbounce::MEDAL_TEST,
@@ -376,7 +376,7 @@ impl AgentGlue {
             },
         );
         // A structure BSP's breakable glass: which pieces are broken
-        // (bots::guest::breakable; docs/game/bots.md, "Breaking the
+        // (bots::guest::breakable; docs/live/bots/bots.md, "Breaking the
         // glass"), to check the bots' break step in a game.
         agent.add_game_method(method::WORLD_BREAKABLE, Access::Read, |params, ctx| {
             let p: agent_proto::BreakableParams = if params.is_null() {
@@ -399,22 +399,22 @@ impl AgentGlue {
             .expect("world.breakable serialises"))
         });
         // Trials of the spots in the game (superbounce_verify.rs,
-        // docs/game/superbounce.md, "Verifying spots").
+        // docs/live/superbounce/superbounce.md, "Verifying spots").
         crate::superbounce_verify::install(&agent);
         // The bounce view on the flashlight and the tracker
-        // (superbounce_view.rs, docs/game/superbounce.md, "The bounce view").
+        // (superbounce_view.rs, docs/live/superbounce/superbounce.md, "The bounce view").
         crate::superbounce_view::install(&agent);
         // The Pogo Stick's riders, camera and trick test (pogo_agent.rs,
-        // docs/game/pogo-stick.md, "Interfaces").
+        // docs/live/superbounce/pogo-stick.md, "Interfaces").
         crate::pogo_agent::install(&agent);
         // Ghost runs of the spots (superbounce_ghost.rs,
-        // docs/game/superbounce.md, "Ghost runs").
+        // docs/live/superbounce/superbounce.md, "Ghost runs").
         crate::superbounce_ghost::install(&agent);
         // Drive player.0 somewhere with the bots' route brain
-        // (player_goto.rs, docs/runtime/agent-api.md, "player.goto").
+        // (player_goto.rs, docs/extensions/agent/agent-api.md, "player.goto").
         crate::player_goto::install(&agent);
         // Hand player.0 to a Clanker brain and back (player_bot.rs,
-        // docs/runtime/agent-api-sim.md, "player.bot").
+        // docs/extensions/agent/agent-api-sim.md, "player.bot").
         crate::player_bot::install(&agent);
         // HaloScript state: the threads and globals of the running scenario.
         agent::hs_state::install(&agent);
@@ -482,7 +482,7 @@ impl AgentGlue {
         }
         for listener in &listeners {
             logging::info!(
-                target: "agent", "listening on {} (docs/runtime/agent-api.md)",
+                target: "agent", "listening on {} (docs/extensions/agent/agent-api.md)",
                 listener.endpoint()
             );
         }
@@ -494,7 +494,7 @@ impl AgentGlue {
     }
 
     /// An agent with no socket, for in-process clients (the debug menu,
-    /// docs/runtime/debug-menu.md) when `H2_AGENT` is unset: the host
+    /// docs/extensions/debug-menu/debug-menu.md) when `H2_AGENT` is unset: the host
     /// methods, answered between slices. No tick observer (the tick plan
     /// is what it would be without it), no input tap, nothing listening.
     pub fn local() -> AgentGlue {
@@ -844,7 +844,7 @@ pub fn add_host_methods(agent: &agent::Agent) {
         crate::sim_bots::stats(v, bots::phantom::global())
     });
     // bots.add, bots.remove: Clankers seated as phantom peers of the game
-    // this console hosts (docs/runtime/agent-api-sim.md, "Seating bots").
+    // this console hosts (docs/extensions/agent/agent-api-sim.md, "Seating bots").
     crate::editor_bots::add_methods(agent);
     agent.add_method(agent_proto::bot_bounce::BOUNCE_TO, Access::Act, |v| {
         crate::sim_bots::bounce_to(v, bots::phantom::global())

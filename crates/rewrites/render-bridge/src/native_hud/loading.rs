@@ -1,7 +1,7 @@
 //! Game-thread loading screen (scene call `0x2bd0f`). The screen record
 //! supplies five bitmap datums. The first five draws build target 1. Four
 //! full-screen fans composite the back buffer and the frame history around the
-//! wordmark and band draws (docs/graphics/native-menus-overlay.md).
+//! wordmark and band draws (docs/rewrites/native-render/ui/native-menus-overlay.md).
 //! All animation reads the loading widget's progress and game clock.
 
 mod bitmap_draw;

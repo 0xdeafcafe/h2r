@@ -1,5 +1,5 @@
 //! Extra lines in the custom game's pregame information panel
-//! (docs/game/ui-builder.md "The pregame lobby's Quick Options").
+//! (docs/extensions/game/ui-builder.md "The pregame lobby's Quick Options").
 //!
 //! The lobby update calls LOBBY_VARIANT_PANEL on the custom game pane.
 //! Its formatter (0x25092c) fills text widgets 6 through 10, one per
@@ -9,7 +9,7 @@
 //! For a variant whose record names a rules script, the script's Quick
 //! Options marks (`crate::variant_quick`, switch `variant-quick`) take the
 //! rows in place of the formatter's, "Label: value" in the script's order
-//! (docs/game/rules-variants.md, "Quick Options in the lobby"). A record
+//! (docs/formats/variants/rules-variants.md, "Quick Options in the lobby"). A record
 //! with no script keeps the formatter's rows.
 //!
 //! The lobby's mode (`crate::lobby_mode`) puts its lines first (the Forge
@@ -361,7 +361,7 @@ pub const FEATURE: &str = "lobby-options";
 impl hooks::Feature for LobbyOptions {
     fn manifest(&self) -> Manifest {
         Manifest::new(FEATURE, "Extra options in the custom game lobby")
-            .doc("docs/game/ui-builder.md")
+            .doc("docs/extensions/game/ui-builder.md")
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
@@ -369,7 +369,7 @@ impl hooks::Feature for LobbyOptions {
         b.calls_guest_slice(GUEST_CALLS);
         b.snapshot(hooks::SnapshotPolicy::Stateless);
         // The game type picture's own icon for our modes
-        // (docs/game/ui-builder-settings-dialog.md, "The game type picture").
+        // (docs/extensions/game/ui-builder-settings-dialog.md, "The game type picture").
         crate::game_type_picture::build(b)?;
         b.raw()
             .before(
@@ -407,7 +407,7 @@ impl hooks::Feature for LobbyOptions {
         if !b.switches().feature("ui-strings", true) {
             return Ok(());
         }
-        // A script variant's own rows (docs/game/rules-variants.md,
+        // A script variant's own rows (docs/formats/variants/rules-variants.md,
         // "Quick Options in the lobby"); off, its formatter rows stay.
         if b.switches().feature(crate::variant_quick::FEATURE, true) {
             crate::variant_quick::build(b)?;

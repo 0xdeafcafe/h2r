@@ -1,5 +1,5 @@
 //! The clipboard, the drops and the shortcut table over the agent API
-//! (docs/editor/studio-redesign.md, "Interaction"): placements on the
+//! (docs/apps/studio/studio-redesign.md, "Interaction"): placements on the
 //! invented map (two spawn points, two weapons of one palette entry),
 //! fields and list elements on the invented weapon of `app/tag_tests.rs`
 //! (speed 2.5; two parts in a full list: the kit with value 7, no tag

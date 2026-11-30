@@ -1,5 +1,5 @@
 //! The weapon's effect starters `1039a0` and `103a60` as typed kernels
-//! (docs/engine/lifted-to-rust-map.md, "Weapon fire"), each read at its
+//! (docs/rewrites/sim-bridge/lifted-to-rust-map.md, "Weapon fire"), each read at its
 //! address with `h2 disasm`. The callees stay guest calls: the holder
 //! `101ec0` (a typed entry), the effect probe `17b160`, the effect spawners
 //! `176780` and `1766b0`, and the sound start `189060`.

@@ -1,4 +1,4 @@
-//! The scene the browser draws (docs/runtime/web-scene.md, "How it works"):
+//! The scene the browser draws (docs/apps/play-web/web-scene.md, "How it works"):
 //! every structure BSP of a map's scenario as one vertex and index list,
 //! grouped into draws by base map, lightmap page and blend, with the
 //! textures decoded to RGBA8.
@@ -24,7 +24,7 @@ use tags::geometry::{RawSource, Section};
 use tags::structure::{LightmapGroup, LightmapRenderInfo, StructureRender, load_bucket};
 
 /// Part kind of transparent geometry (`native-render/src/load.rs`,
-/// `PART_TRANSPARENT`; docs/formats/structure-bsp.md).
+/// `PART_TRANSPARENT`; docs/formats/tags/structure-bsp.md).
 pub const PART_TRANSPARENT: u16 = 4;
 /// Largest texture side kept: larger top levels are dropped for the next
 /// level down, which keeps the decoded scene's memory bounded.

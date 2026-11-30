@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 /// The game's own Double Kill for Ada is recorded as the game awarded it,
 /// and kills alone award nothing. Ada, in it throughout with no teabag,
 /// earns incel at the end; Ben left and Cara joined after the first kill
-/// (docs/game/teabag.md, "The medal").
+/// (docs/extensions/game/teabag.md, "The medal").
 #[test]
 fn sealed_menu_medals_match_the_recorded_awards_across_a_seat_replacement() {
     let dir = std::env::temp_dir().join(format!("film-medals-{}", live_proto::sign::random_id()));
@@ -140,7 +140,7 @@ fn sealed_menu_medals_match_the_recorded_awards_across_a_seat_replacement() {
 
 /// A recorded game's bounces: each `Superbounce` and `Bounced` is a stats
 /// record, its medals are `Medal` records at its tick, and the sealed menu
-/// counts the same medals (docs/game/superbounce.md, "Recording").
+/// counts the same medals (docs/live/superbounce/superbounce.md, "Recording").
 #[test]
 fn sealed_menu_counts_the_recorded_bounce_medals() {
     let dir = std::env::temp_dir().join(format!("film-bounces-{}", live_proto::sign::random_id()));

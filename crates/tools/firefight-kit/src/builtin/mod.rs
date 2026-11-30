@@ -1,4 +1,4 @@
-//! Authored layouts for the built-in kit maps (docs/game/firefight.md,
+//! Authored layouts for the built-in kit maps (docs/formats/firefight/firefight.md,
 //! "Built-in layouts"). No map data is in the repo: a layout names places
 //! by the map's own data (its netgame flags, starting locations and weapon
 //! pads) and the builder resolves each on the player's own disc, adds the

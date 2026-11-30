@@ -1,5 +1,5 @@
 // SWAT: no shields, battle rifles and magnums.
-// docs/game/community-gametypes.md.
+// docs/formats/variants/community-gametypes.md.
 rules "SWAT" 1
 type slayer
 uses slayer

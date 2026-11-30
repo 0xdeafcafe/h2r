@@ -9,7 +9,7 @@
 //! H1_MAPS=all ...   # all multiplayer and campaign maps (default bloodgulch)
 //! ```
 //!
-//! What counts as a leak, per converted tag (`docs/halo1/role-audit.md`):
+//! What counts as a leak, per converted tag (`docs/tools/h1/objects/role-audit.md`):
 //!
 //! - **value**: a field its builder wrote from a role
 //!   (`h1objects::provenance`: role words, a role's named values, retail
@@ -107,7 +107,7 @@ const ALLOWED: &[Rule] = &[
 ///
 /// `unidentified` marks a Halo 2 unknown span: whether Halo 1 has its
 /// equivalent cannot be told until the span is named (by pairs, as the
-/// damage bounds were; docs/formats/tag-definitions.md). The suspects are
+/// damage bounds were; docs/formats/tags/tag-definitions.md). The suspects are
 /// listed; each is a bug until shown otherwise.
 const KNOWN: &[Rule] = &[
     ("vehi", "seats[]*", "value", "seat access thresholds used by the Halo 2 entry test"),

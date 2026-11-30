@@ -959,7 +959,7 @@ fn bipeds_rebuilt_from_the_source_unit() {
             }
 
             // The player: the HUD interfaces name Halo 1's HUD, written
-            // from scratch (docs/halo1/hud.md).
+            // from scratch (docs/extensions/h1-runtime/hud.md).
             if player {
                 players += 1;
                 let Some(Val::Block(hud)) = r.at(BIPD_HUD) else {

@@ -2,7 +2,7 @@
 //! of the source, or a converted Halo 1 package), its HUDs, the HUD shown
 //! with the state it is drawn at, the selected widget, the picture and the
 //! checks' findings. Edits, undo and the save live in
-//! [`hud_edit::HudSession`]; docs/editor/hud-editor.md.
+//! [`hud_edit::HudSession`]; docs/tools/hud-edit/hud-editor.md.
 
 use std::path::Path;
 use std::sync::Arc;

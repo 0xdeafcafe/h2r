@@ -1,4 +1,4 @@
-//! Nav meshes built without asking (docs/game/bots.md §10, stage 2, "Built
+//! Nav meshes built without asking (docs/live/bots/bots.md §10, stage 2, "Built
 //! for you").
 //!
 //! Every `.bots` file carries a [`Stamp`]: the generator version
@@ -385,7 +385,7 @@ fn link_and_mark(
 /// Mark which polygons of one structure BSP's mesh are in the map, as
 /// [`build_map`] does for the bots: the scenario's teleporters, lifts and
 /// elevators are linked in, and a polygon is in when a player start or a
-/// weapon pad reaches it without a glitch (docs/game/bots.md, "3.2
+/// weapon pad reaches it without a glitch (docs/live/bots/bots.md, "3.2
 /// Navigation"). `data` is a mesh from [`cache::build_with_pathfinding`] or
 /// [`cache::build`] for one of `map`'s BSPs. Returns how many polygons are
 /// out; with no start or pad on this BSP, none are.
@@ -1243,7 +1243,7 @@ pub fn offer(map: &str, data: Arc<MapData>, generation: u64) -> bool {
 }
 
 /// Publish a mesh made elsewhere for the loaded map `map`, whichever load
-/// of it: a Forge session's generated nav (docs/game/forge-nav.md). False
+/// of it: a Forge session's generated nav (docs/tools/forge-nav/forge-nav.md). False
 /// when another map is loaded.
 pub fn offer_loaded(map: &str, data: Arc<MapData>) -> bool {
     let l = LOADED.lock().unwrap_or_else(|e| e.into_inner());
@@ -1261,7 +1261,7 @@ pub fn offer_loaded(map: &str, data: Arc<MapData>) -> bool {
 static WALL_EDITS: AtomicU64 = AtomicU64::new(0);
 
 /// A live collision commit replaced the loaded map's structure collision
-/// (docs/editor/realtime-edits.md, "Collision"): its walls are stale.
+/// (docs/apps/studio/realtime-edits.md, "Collision"): its walls are stale.
 /// Rebuilds them from `bsp` ([`cache::walls_of`]) on a thread of its own
 /// and publishes them beside the same nav mesh and tactical places, for
 /// the map load this call saw. The new walls have no visibility grid, so

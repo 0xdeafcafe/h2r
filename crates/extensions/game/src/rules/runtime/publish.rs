@@ -1,5 +1,5 @@
 //! What the authority's running script publishes after each tick
-//! (docs/game/rules-engine.md, "The host runtime"): its show state to the
+//! (docs/formats/rules/rules-engine.md, "The host runtime"): its show state to the
 //! actor channel, the objective HUDs, the walls and the pickers' cues.
 //! Each is sent when it changes, or again on its repeat, and nothing is
 //! copied or encoded on a tick that leaves it as it was.

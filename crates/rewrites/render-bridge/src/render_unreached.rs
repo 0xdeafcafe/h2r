@@ -1,5 +1,5 @@
 //! The render front-end entries that a profile without the native stages
-//! never reaches (docs/lifter/lift-pruning.md, "The replaced list").
+//! never reaches (docs/recompiler/emit/lift-pruning.md, "The replaced list").
 //!
 //! The native stages (`native_hud`, `native_post`, `native_targets`,
 //! `native_flare_query`, ...) replace each of the entries below in the GPU
@@ -119,7 +119,7 @@ pub struct RenderEntriesUnreached;
 impl Feature for RenderEntriesUnreached {
     fn manifest(&self) -> Manifest {
         Manifest::new(ID, "The render front-end entries a profile with no native stage never reaches")
-            .doc("docs/lifter/lift-pruning.md")
+            .doc("docs/recompiler/emit/lift-pruning.md")
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
@@ -143,7 +143,7 @@ pub struct RenderListBuildersGone;
 impl Feature for RenderListBuildersGone {
     fn manifest(&self) -> Manifest {
         Manifest::new(LIST_BUILDERS_ID, "The guest scene-pass list builders the Rust frame never calls")
-            .doc("docs/lifter/lift-pruning.md")
+            .doc("docs/recompiler/emit/lift-pruning.md")
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {

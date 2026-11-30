@@ -1,5 +1,5 @@
 //! `DefTable`: object definitions read through the typed tag store
-//! (docs/engine/sim-rewrite-objects.md section 4, docs/engine/tag-store.md).
+//! (docs/rewrites/sim-objects/sim-rewrite-objects.md section 4, docs/rewrites/sim-tags/tag-store.md).
 //!
 //! A definition is the object header (`sim_tags::generated::Obje`) of the
 //! tag an object names, decoded once per epoch from the tag bytes resident
@@ -46,7 +46,7 @@ impl Def {
 
 /// The guest's tag index as a [`TagBytes`] source: the entry table at
 /// `[0x4e3b44]` and the index header at `[0x547f00]`
-/// (docs/engine/tag_get_checked.md). A slot resolves when it is below the
+/// (docs/hooking/guest-layout/tag_get_checked.md). A slot resolves when it is below the
 /// index's count and its entry has data.
 pub struct GuestTags<'a, M: Mem + ?Sized>(pub &'a M);
 

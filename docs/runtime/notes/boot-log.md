@@ -1,10 +1,10 @@
 # Boot log
 
-Evidence for [BOOT.md](../BOOT.md): how far the boot got and what stopped it, in the order it was found.
+Evidence for [BOOT.md](../boot.md): how far the boot got and what stopped it, in the order it was found.
 
 ## 2026-11-20: the milestone log, the menu benchmark and the retired stopgaps
 
-Read at commit bc48d2053 from the page this note was split out of. Entries are as they were written on that date; the numbers are from the master commits they name (fd3e969 and earlier), not from the current tree. To reproduce a run, use the recipe in [BOOT.md](../BOOT.md) "Measuring the idle menu".
+Read at commit bc48d2053 from the page this note was split out of. Entries are as they were written on that date; the numbers are from the master commits they name (fd3e969 and earlier), not from the current tree. To reproduce a run, use the recipe in [BOOT.md](../boot.md) "Measuring the idle menu".
 
 ### Current state
 
@@ -96,7 +96,7 @@ fallback (blocker 1): about 45k fallback entries by the main menu.
 
 When this was written the main menu ran at about 5-6 fps on an unloaded
 M-series Mac (1.9 fps at fd3e969); current in-level numbers are in
-[gameplay-budget.md](../../perf/notes/gameplay-budget.md). Audio runs on logical time through a
+[gameplay-budget.md](../../live/sim-bench/notes/gameplay-budget.md). Audio runs on logical time through a
 `NullSink` (its frames are counted as dropped, by design), vblanks on
 the 60 Hz logical clock. When every thread waits with nothing timed but
 audio is still playing, the runner moves logical time on one audio
@@ -165,7 +165,7 @@ not CPU time. Samples are taken between scheduler slices at those presents,
 so boundaries can differ slightly from the backend's frame timestamps.
 Compare CPU as well as FPS when shared-machine load changes. For pixel
 fidelity, `H2_GFX_MERGE_CHECK=N` renders frame N both merged and one pass
-per draw and reports the differences (docs/graphics/graphics.md, "Merged
+per draw and reports the differences (docs/platform/gfx/graphics.md, "Merged
 passes").
 
 #### Ranked blockers

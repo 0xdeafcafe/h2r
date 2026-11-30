@@ -424,7 +424,7 @@ impl Live {
     }
 }
 /// Who reads a list of finished games: what a co-op game's session
-/// visibility is judged against (docs/live/live-api.md, "Co-op games").
+/// visibility is judged against (docs/live/live-server/api/live-api.md, "Co-op games").
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Viewer {
     /// No bearer: only public games.
@@ -986,7 +986,7 @@ pub(crate) async fn create(HttpState(live): Shared, req: Request) -> Result<Resp
 
 impl Live {
     /// The seat and machine identifiers of the game a leased host's session
-    /// plays (docs/game/input-film.md, "On Live"), issued when the session
+    /// plays (docs/live/film/input-film.md, "On Live"), issued when the session
     /// is made so the film's seed holds them from its first tick. They are
     /// those of the lease's canonical game id, which `POST /v1/games`
     /// returns again; a session of an account learns its game's there.

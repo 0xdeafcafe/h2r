@@ -1,5 +1,5 @@
 //! The sim's visual effect parts and the stages that own them
-//! (docs/engine/effects-parts.md, "Scene events"). `FrameScene::part_events`
+//! (docs/rewrites/sim-effects/effects-parts.md, "Scene events"). `FrameScene::part_events`
 //! carries a decal, light or lens flare part the effects phase made. This
 //! module decides, per event, which existing stage owns it and counts the
 //! answer; it holds no GPU object, reads no guest memory and adds no

@@ -1,4 +1,4 @@
-//! The base HUD's feed (docs/game/game-types-without-carriers.md, "The
+//! The base HUD's feed (docs/formats/rules/game-types-without-carriers.md, "The
 //! display"): in a Party game, alone of the games on the script index,
 //! nothing else draws the score or the clock, so the HUD kit's `base` HUD
 //! (`hud_kit_core::views::objective::base`) shows them for each local
@@ -85,7 +85,7 @@ pub fn on_script_index(m: &dyn GuestMemory) -> bool {
 /// Whether the base HUD shows in a game whose script is of the type `ty`:
 /// none of the types that have a score plate of their own. The seven
 /// retail types have retail's, bottom right: the HUD's widgets read no
-/// engine (docs/game/notes/2026-11-24-game-type-engine-reads.md, "The HUD
+/// engine (docs/formats/rules/notes/2026-11-24-game-type-engine-reads.md, "The HUD
 /// and the scoreboard"), so the game draws it on the script index as on a
 /// retail record. Firefight and Siege have a block of the kit's above it
 /// with a clock of their own (`crate::firefight::hud`,
@@ -130,7 +130,7 @@ struct FeedFeature {
 impl hooks::Feature for FeedFeature {
     fn manifest(&self) -> hooks::Manifest {
         hooks::Manifest::new(FEED, "Score and clock of a Party game on the HUD kit")
-            .doc("docs/game/game-types-without-carriers.md")
+            .doc("docs/formats/rules/game-types-without-carriers.md")
             .presentation_only()
     }
 

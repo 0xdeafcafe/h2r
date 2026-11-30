@@ -1,5 +1,5 @@
 //! The guest call watch behind the agent's `guest.watch*` methods
-//! (docs/runtime/agent-api-checks.md, "Guest call watch").
+//! (docs/extensions/agent/agent-api-checks.md, "Guest call watch").
 //!
 //! While armed, each guest entry the runner dispatches to a watched
 //! address appends a [`Hit`] (the registers and the word at `esp`, plus

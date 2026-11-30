@@ -1,8 +1,8 @@
 //! Sound audition as the agent API ([`super::Provider`], registered in
 //! [`super::seams`]): `sound.read`, `sound.play`, `sound.stop` and
 //! `sound.mouth`, over the Tags tool's own audition (`app::audition`), so
-//! the window and the API are one path. docs/editor/agent-api.md,
-//! docs/editor/rich-editors.md.
+//! the window and the API are one path. docs/apps/studio/agent-api/agent-api.md,
+//! docs/apps/studio/rich-editors.md.
 
 use std::sync::Arc;
 

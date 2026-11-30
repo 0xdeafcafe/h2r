@@ -1,7 +1,7 @@
 //! Stage 4's GPU side: a compiled light pass ([`crate::light_look`]) with
 //! its stage textures, the engine's light textures (the normalization cube
 //! and the attenuation volume), and dynamic uniform offsets for the lights
-//! in each ordered run (docs/graphics/native-lights.md, "Stage 4").
+//! in each ordered run (docs/rewrites/native-render/lighting/native-lights.md, "Stage 4").
 
 use std::{
     collections::HashMap,
@@ -332,7 +332,7 @@ pub struct ModelLayout {
     pub attributes: Vec<wgpu::VertexAttribute>,
 }
 
-/// A light draw over a model's part (docs/graphics/native-lights.md,
+/// A light draw over a model's part (docs/rewrites/native-render/lighting/native-lights.md,
 /// "Gathered groups in the scene"): its section's buffers through the
 /// declaration its pass was compiled for
 /// ([`crate::light_look::compile_light_model`]), the entry's node rows

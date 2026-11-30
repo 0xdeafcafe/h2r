@@ -18,7 +18,7 @@ oracle = { path = "../oracle", optional = true, features = ["unicorn"] }
 # The test host (src/host.rs): loading generated dylibs, and its flat RAM
 # window (contract slice F3). Loading code is a host service, so these are
 # not on wasm32 even with `host` on: the module there is the page's lifted
-# wasm module (docs/runtime/wasm32-port.md, "Host services").
+# wasm module (docs/runtime/web-runtime/wasm32-port.md, "Host services").
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 libloading = { workspace = true, optional = true }
 libc = { workspace = true, optional = true }

@@ -1,4 +1,4 @@
-//! The Pogo Stick's pose (docs/game/pogo-stick.md, "The pose"): a rider's
+//! The Pogo Stick's pose (docs/live/superbounce/pogo-stick.md, "The pose"): a rider's
 //! and a stick's node rows from the rider's [`Sample`].
 //!
 //! Pure: [`pose`] takes a [`Skeleton`] (a model's nodes at rest, with the

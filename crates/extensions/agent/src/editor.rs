@@ -1,4 +1,4 @@
-//! Paired editor presentation (docs/runtime/agent-api.md, "`editor`: a paired editor").
+//! Paired editor presentation (docs/extensions/agent/agent-api.md, "`editor`: a paired editor").
 //! The agent owns the lease, and a window reads it on the UI thread.
 
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};

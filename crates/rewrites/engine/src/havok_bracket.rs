@@ -1,6 +1,6 @@
 //! The physics checkpoint bracket `0x001c2b10`, in Rust
 //! (docs/engine/havok-world-design.md, slice HV11's bracket; the save,
-//! revert and rebuild bracket of docs/engine/havok-step.md). Halo's save
+//! revert and rebuild bracket of docs/rewrites/sim-havok/havok-step.md). Halo's save
 //! (`0x001c3540`) calls it to take every object's physics body out of the
 //! world, then steps the world once with the image's fixed step, so the
 //! world holds no live body when the arena is copied.

@@ -401,7 +401,7 @@ impl<'a> Decoder<'a> {
         Ok(())
     }
 }
-/// Machine snapshots (docs/runtime/snapshots.md, phase 4): the decoder's
+/// Machine snapshots (docs/runtime/snapshot/snapshots.md, phase 4): the decoder's
 /// whole state, so a loaded decoder emits exactly the PCM this one would.
 impl Decoder<'static> {
     pub(crate) fn save(&self, w: &mut Writer) {

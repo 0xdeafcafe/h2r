@@ -1,4 +1,4 @@
-// The page's input for the lifted game (docs/runtime/web-runtime.md,
+// The page's input for the lifted game (docs/runtime/web-runtime/web-runtime.md,
 // "Input"). A worker has no Gamepad API and sees no key or mouse events, so
 // the page reads them and posts them to the game worker, which hands them
 // to the runtime before each step: each pad as `h2rt_pad`'s words, keys by

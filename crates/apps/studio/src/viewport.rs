@@ -36,7 +36,7 @@ use crate::play::select;
 
 /// Draws the Textures tool's painted bitmaps in `vp`'s native level, as the
 /// live viewport does (`view.snapshot` builds its own): how many textures
-/// were written (docs/editor/realtime-edits.md, R15).
+/// were written (docs/apps/studio/realtime-edits.md, R15).
 pub(crate) fn follow_paint(vp: &mut Viewport, queue: &wgpu::Queue, app: &App) -> usize {
     paint::Painted::default().sync(vp, queue, app).written
 }
@@ -158,7 +158,7 @@ pub fn gizmo_action(op: GizmoOp, t: &scenario_edit::Transform, operation: Operat
 const MESH_GIZMO_MERGE: u64 = 0x6d65_7368_6769_7a6d;
 
 /// The pictures a gizmo is drawn over: Studio's viewport, and the Game
-/// panel's picture of the game (docs/editor/game-view.md, "Editing in
+/// panel's picture of the game (docs/apps/studio/game-view.md, "Editing in
 /// the panel").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GizmoSurface {
@@ -253,7 +253,7 @@ pub struct ViewportView {
     sky_rev: Option<u64>,
     markers_rev: Option<u64>,
     /// The eye, to half a unit, the marker plates last turned to
-    /// (docs/game/gametype-marker-forms.md, "The parts of a marker").
+    /// (docs/formats/game-markers/gametype-marker-forms.md, "The parts of a marker").
     plate_eye: Option<[i32; 3]>,
     /// The session's native models last uploaded: a placement of a tag
     /// first placed after the map opened gives the session new ones.
@@ -397,7 +397,7 @@ impl ViewportView {
                 None => vp.set_world(gpu.device, session.world().0),
             }
             // The level itself through the native renderer, when its BSPs
-            // loaded (docs/editor/editor.md).
+            // loaded (docs/apps/studio/editor.md).
             let native = session.native_world().map_or(&[][..], |n| n.as_slice());
             vp.set_native(gpu.device, gpu.queue, native);
             self.world_rev = Some(session.world_rev());
@@ -405,13 +405,13 @@ impl ViewportView {
         }
         // The sky tag's sun and fog, as the document has them: a sun
         // direction written in the field panel moves the viewport's sun
-        // on this frame (docs/editor/live-editors.md, "Sky and fog").
+        // on this frame (docs/apps/studio/live-editors.md, "Sky and fog").
         if world_changed || self.sky_rev != Some(app.tags.rev()) {
             crate::ui::sky::apply(vp, session.scene().map(|s| &s.atmosphere), &app.tags);
             self.sky_rev = Some(app.tags.rev());
         }
         // The Modeling tool's in-place edits, redrawn over the sections
-        // they came from (docs/editor/modeling.md, "Interfaces").
+        // they came from (docs/tools/mesh-edit/modeling.md, "Interfaces").
         if world_changed || self.modeling_rev != Some(app.modeling_rev()) {
             for p in app.modeling_previews() {
                 for d in &p.drawn {
@@ -430,7 +430,7 @@ impl ViewportView {
             self.painted.reset();
         }
         // The Textures tool's painted pixels, drawn over the base maps the
-        // upload made (docs/editor/realtime-edits.md, R15). Dropped edits
+        // upload made (docs/apps/studio/realtime-edits.md, R15). Dropped edits
         // upload the level again from the map as saved, on the next frame.
         if self.painted.sync(vp, gpu.queue, app).reload {
             self.world_rev = None;
@@ -676,7 +676,7 @@ impl ViewportView {
                 && ui.is_mouse_clicked(MouseButton::Left),
             released: ui.is_mouse_released(MouseButton::Left),
             extend: cmd,
-            // Escape releases captured play first (docs/editor/game-view.md,
+            // Escape releases captured play first (docs/apps/studio/game-view.md,
             // "Input").
             cancel: !app.pairing.input.captured() && ui.is_key_pressed(Key::Escape),
             double: false,
@@ -777,7 +777,7 @@ impl ViewportView {
 
     /// The gizmo on the primary selection over the Game panel's picture,
     /// drawn with the camera the picture was drawn from
-    /// (docs/editor/game-view.md, "Editing in the panel"): the viewport's
+    /// (docs/apps/studio/game-view.md, "Editing in the panel"): the viewport's
     /// operation, axes and snapping, and the same edits. The game draws
     /// every placement, so the gizmo shows on a selection Studio's own
     /// layers draw nothing for.
@@ -927,7 +927,7 @@ impl ViewportView {
     }
 
     /// The gizmo on the camera point picked in the Cinematics panel
-    /// (docs/editor/cinematics.md, slice 2): it moves or turns the point,
+    /// (docs/apps/studio/cinematics.md, slice 2): it moves or turns the point,
     /// a whole drag as one undo step, written to the paired game when the
     /// drag ends.
     fn camera_point_gizmo(

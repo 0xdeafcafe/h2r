@@ -1,4 +1,4 @@
-//! The delete's salt check `177590` (docs/engine/effects-parts.md): the
+//! The delete's salt check `177590` (docs/rewrites/sim-effects/effects-parts.md): the
 //! effect's object forgets the effect, over the objects store.
 //!
 //! The guest function looks the effect's object up (`badc0` with every kind

@@ -712,7 +712,7 @@ fn an_input_tap_is_told_which_port_each_handle_opened_and_when_it_closed() {
 #[test]
 fn each_ports_last_state_is_readable_by_the_host() {
     // Voice chat's push-to-talk reads the pad the game last read, without
-    // a guest call (docs/live/live-voice.md, 5 step 4).
+    // a guest call (docs/platform/voice/live-voice.md, 5 step 4).
     let (mut xapi, mut memory, pads) = initialized();
     assert_eq!(xapi.last_input_state(0), None, "not open");
     let handle = open(&mut xapi, &memory);

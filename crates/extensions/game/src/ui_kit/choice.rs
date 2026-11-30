@@ -1,5 +1,5 @@
 //! A row of many choices over a setting of the profile store
-//! (docs/game/ui-screens.md "Choice rows").
+//! (docs/extensions/game/ui-screens.md "Choice rows").
 //!
 //! A setting's choices come from its [`Def`]: a [`Kind::Choice`]'s labels,
 //! a [`Kind::Int`]'s steps (else every whole number of its range), or Off

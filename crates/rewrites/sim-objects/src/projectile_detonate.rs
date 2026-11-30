@@ -1,6 +1,6 @@
 //! The projectile's detonation `fc330` and the two functions it runs,
 //! `fcbc0` and `fcea0`, as typed kernels
-//! (docs/engine/lifted-to-rust-map.md, "Projectile detonation and hit"),
+//! (docs/rewrites/sim-bridge/lifted-to-rust-map.md, "Projectile detonation and hit"),
 //! transcribed from `h2 disasm` by basic-block region. Every guest callee
 //! stays one [`Callout`] with the registers and stack arguments retail
 //! sets; the frames are retail's, so a callee that is handed a pointer into

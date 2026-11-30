@@ -1,5 +1,5 @@
 //! The view's fog ramps: the six vertex constants `c[12..17]` the view
-//! setup uploads before a view's draws (docs/graphics/native-world.md,
+//! setup uploads before a view's draws (docs/rewrites/native-render/world/native-world.md,
 //! "What a world pass reads").
 //!
 //! **Code** (`h2 disasm 0x13436 6`, `0x25a10 160`): the view setup

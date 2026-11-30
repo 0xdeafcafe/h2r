@@ -1,7 +1,7 @@
 //! The `jmad` animation encoder: the static stream (codec 1), the animated
 //! streams (codec 3, i16 quaternions; codec 8, float quaternions) and the
 //! per-node flag arrays, in the layouts [`crate::anim_sample`] decodes
-//! (`docs/formats/animation.md`).
+//! (`docs/formats/tags/animation.md`).
 
 use crate::anim_keys::Kind;
 use crate::anim_sample::flag_array_bytes;

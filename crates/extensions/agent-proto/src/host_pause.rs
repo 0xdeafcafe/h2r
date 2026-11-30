@@ -1,4 +1,4 @@
-//! `host.pause` and `host.step` (docs/runtime/agent-api.md, "Window
+//! `host.pause` and `host.step` (docs/extensions/agent/agent-api.md, "Window
 //! pause and frame step"): the window's own pause, the one Cmd+P toggles,
 //! asked for over the agent API, and N game ticks run while it holds.
 //!

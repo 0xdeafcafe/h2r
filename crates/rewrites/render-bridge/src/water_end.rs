@@ -1,5 +1,5 @@
 //! The water end `0x0003c3c0` in Rust with the native renderer
-//! (docs/graphics/retire-d3d-display.md, "The water end"). No guest body
+//! (docs/rewrites/render-bridge/display.md, "The water end"). No guest body
 //! runs.
 //!
 //! The late passes call it after layer 6 (`0x0002c132`): `(1, al)` with

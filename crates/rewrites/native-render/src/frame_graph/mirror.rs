@@ -1,4 +1,4 @@
-//! The ocean's mirror (docs/graphics/graphics-options.md, "Reflections";
+//! The ocean's mirror (docs/rewrites/native-render/post/graphics-options.md, "Reflections";
 //! `render_bridge::water_end::ocean::reflection`): with Reflections at
 //! Planar the view's opaque world and objects are drawn again into target
 //! `0x15` under the camera the reflection mirrored, before its sky.

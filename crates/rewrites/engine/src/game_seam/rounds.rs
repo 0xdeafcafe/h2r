@@ -1,5 +1,5 @@
 //! Row 17 (`0x15ca10`, `post_game`) as a `World` row, with the round state
-//! machine `0x15c550` it closes every round tick with (docs/engine/sim-world.md,
+//! machine `0x15c550` it closes every round tick with (docs/rewrites/sim-world/sim-world.md,
 //! "The phase stores"). The steps between the calls are `sim_game::rounds`
 //! over the engine's words (`sim_game::engine`, [`super::engine`] is their
 //! layout); this module is the calls, and the leaves that are Rust now.

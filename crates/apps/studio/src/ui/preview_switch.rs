@@ -1,4 +1,4 @@
-//! The **Preview** menu (docs/editor/studio-redesign.md, "Preview and the
+//! The **Preview** menu (docs/apps/studio/studio-redesign.md, "Preview and the
 //! paired game"): the front document's preview target (Studio, My game,
 //! Attached) and **In game**. The items are
 //! [`Action::SetPreviewTarget`] and [`Action::PreviewInGame`], the

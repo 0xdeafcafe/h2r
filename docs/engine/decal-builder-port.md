@@ -4,7 +4,7 @@ Status: Design. Nothing is built; this is the plan the implementation lanes foll
 Code: `crates/rewrites/sim-effects/src/decal_build/` (new), entry in `crates/rewrites/sim-bridge/src/sim_decal_build.rs` (new). Tests: `crates/rewrites/engine/tests/decal_build_differential.rs` (new).
 Switch: none.
 
-The decal builder is the single-entry island under `0x17ee20`: 18 lifted functions, about 16 KB, called only by `DECAL_CREATE` (`0x17e670`), from four sites. Given a `deca` tag and a hit on a collision BSP surface, it projects the decal's sprite quad onto that surface and its neighbours, clips it to each surface's edges, and writes the result as quads into the decal vertex pool with one record per cluster the decal touches. It then follows the tag's `next_decal` chain. The port replaces the island whole under the method of [translated-tier.md](translated-tier.md); the one rule is bar E, the same bits as the lifted code for every guest-visible write.
+The decal builder is the single-entry island under `0x17ee20`: 18 lifted functions, about 16 KB, called only by `DECAL_CREATE` (`0x17e670`), from four sites. Given a `deca` tag and a hit on a collision BSP surface, it projects the decal's sprite quad onto that surface and its neighbours, clips it to each surface's edges, and writes the result as quads into the decal vertex pool with one record per cluster the decal touches. It then follows the tag's `next_decal` chain. The port replaces the island whole under the method of [translated-tier.md](../apps/cli/translated-tier.md); the one rule is bar E, the same bits as the lifted code for every guest-visible write.
 
 Evidence labels are those of [docs-style.md](../meta/docs-style.md). Every address is a research point read from the island's brief (`h2 graph brief --island 0x17ee20`), label **E** unless a row says otherwise. The review that settled the open points read `h2 disasm` of the image for the code outside the island (`DECAL_CREATE`, its callers, the callouts, the CRT).
 
@@ -98,7 +98,7 @@ The brief lists 19 globals the island touches that code outside it writes. The i
 | `0x4e6488` | texture cache frame stamp, compared with the image's `+0x70` | reads | guest; the cache stays lifted; render-paced, risk 4 | guest |
 | `0x407488`, `0x408648` | device words | read only by `DECAL_VERTEX_SPACE` | not read: `decal_pool` drops the device step | none |
 
-**Decision: no global becomes a Rust-owned store in this port.** Records, pool, buckets, history and the owner table are persistent sim state that the decal update ports (`engine::sim_effects::decals`), checkpoints, the world teardown and the renderer read in guest memory, so rule (c) of [sim-rewrite.md](sim-rewrite.md) "Who owns state" keeps them there. Their move to a store is lane L7 of [world-teardown.md](world-teardown.md), which flips every reader at once. The builder writes through one trait so that move changes one implementation.
+**Decision: no global becomes a Rust-owned store in this port.** Records, pool, buckets, history and the owner table are persistent sim state that the decal update ports (`engine::sim_effects::decals`), checkpoints, the world teardown and the renderer read in guest memory, so rule (c) of [sim-rewrite.md](../rewrites/sim-rewrite.md) "Who owns state" keeps them there. Their move to a store is lane L7 of [world-teardown.md](../rewrites/engine/world-teardown.md), which flips every reader at once. The builder writes through one trait so that move changes one implementation.
 
 | Rust state | Kind (sim-rewrite §2) | Replaces |
 |---|---|---|
@@ -106,7 +106,7 @@ The brief lists 19 globals the island touches that code outside it writes. The i
 | kind table, axis table | static, read once from the image | `0x444a38`, `0x440b94` |
 | `Tuning` | static: named constants, `Tuning::RETAIL`, checked against the image's bytes by a test | the `0x45d...`, `0x43f17c`, `0x44aed4` floats |
 
-**Render side.** Nothing changes: `scene_extract::decals` reads the records and the pool from guest memory per view ([native-decals-research.md](../graphics/native-decals-research.md), "Creation"), and the builder leaves the same bytes there. **Clip scratch.** `0x55ec10..0x55ecd0` is not state: the port keeps the two buffers as Rust locals, writes nothing there, and the range joins `DEAD_SCRATCH` in `sim_parity.rs`. Evidence (**E**): a scan of the image for every 32-bit immediate in `0x55ec10..0x55ecd0` finds one, the `add ebx,55EC10h` at `0x17deae`; `0x55ec0c` below and `0x55ecd0` above are other code's words; the pointer goes only to `clip_polygon`; `h2 graph touches` reports no function, as the address is computed. Lane C confirms each call writes a buffer before it reads it.
+**Render side.** Nothing changes: `scene_extract::decals` reads the records and the pool from guest memory per view ([native-decals-research.md](../rewrites/native-render/objects/native-decals.md), "Creation"), and the builder leaves the same bytes there. **Clip scratch.** `0x55ec10..0x55ecd0` is not state: the port keeps the two buffers as Rust locals, writes nothing there, and the range joins `DEAD_SCRATCH` in `sim_parity.rs`. Evidence (**E**): a scan of the image for every 32-bit immediate in `0x55ec10..0x55ecd0` finds one, the `add ebx,55EC10h` at `0x17deae`; `0x55ec0c` below and `0x55ecd0` above are other code's words; the pointer goes only to `clip_polygon`; `h2 graph touches` reports no function, as the address is computed. Lane C confirms each call writes a buffer before it reads it.
 
 ## Module layout
 
@@ -133,7 +133,7 @@ crates/rewrites/sim-bridge/src/sim_decal_build.rs    hook, the two traits over g
 | `DecalWorld` (trait) | reads: tag fields, BSP surfaces, edges, vertices and planes, game time, the three caller words (`0x510c80`, `0x46dd4c`, `0x485aa0`); `shade(point)`; calls: the lifted callees below |
 | `DecalSink` (trait) | `allocate`, `record_new`, `record_clone`, `link_bucket`, `vertex_space`, history and count writes |
 
-**Headroom** ([sim-rewrite.md](sim-rewrite.md) §1), row by row:
+**Headroom** ([sim-rewrite.md](../rewrites/sim-rewrite.md) §1), row by row:
 
 | Row | Here |
 |---|---|
@@ -147,7 +147,7 @@ crates/rewrites/sim-bridge/src/sim_decal_build.rs    hook, the two traits over g
 
 ### Float rules
 
-**The control word is `0x027f`: 53-bit, round to nearest, all masked.** Every `fldcw` in the image is CRT code, no caller of `_control87` asks for 24 or 64 bits ([fp-census.md](../lifter/notes/fp-census.md), "Control words and rounding"), `GAME_TICK` sets the word at its top, and the scenario route runs under the bootstrap's same word. The island has no `fldcw`, `fnstcw` or `ldmxcsr`. The port does not hard-code it: the hook reads the entry's control word and MXCSR, x87 sequences run on `sim_core::det::guest87::X87` and SSE ones on `det::Fp::guest`, so the flags written back are the guest's and another word still gives the guest's bits.
+**The control word is `0x027f`: 53-bit, round to nearest, all masked.** Every `fldcw` in the image is CRT code, no caller of `_control87` asks for 24 or 64 bits ([fp-census.md](../recompiler/notes/fp-census.md), "Control words and rounding"), `GAME_TICK` sets the word at its top, and the scenario route runs under the bootstrap's same word. The island has no `fldcw`, `fnstcw` or `ldmxcsr`. The port does not hard-code it: the hook reads the entry's control word and MXCSR, x87 sequences run on `sim_core::det::guest87::X87` and SSE ones on `det::Fp::guest`, so the flags written back are the guest's and another word still gives the guest's bits.
 
 | Retail sequence | Sites | Rust |
 |---|---|---|
@@ -159,7 +159,7 @@ crates/rewrites/sim-bridge/src/sim_decal_build.rs    hook, the two traits over g
 | CRT `acos` `0x322bd8`, `st(0)` in and out | `gather` twice; the absorbed angle `0x11cf50` (from `clip_surface`) | `X87::acos`, new in `sim_core::det::guest87` (below) |
 | `cvttss2si` with the `cmpneqss`/`cmpltss` floor fix | `pack_vertex_word` | the same integer steps, not `f32::floor` |
 
-**`X87::acos`.** `sim_core::det` has `sin`, `cos`, `sqrt` and the arithmetic, and no `acos`; the float rules of [sim-rewrite.md](sim-rewrite.md) put every transcendental there, and 29 functions call `0x322bd8`, two of them Rust ports that cross to it today (`UNIT_AIM_UPDATE`, `DAMAGE_SECTION_PASS`). The routine is short (**E**, `0x322bd8..0x322c91`, `0x32800c`, `0x328022`, `0x32802f`):
+**`X87::acos`.** `sim_core::det` has `sin`, `cos`, `sqrt` and the arithmetic, and no `acos`; the float rules of [sim-rewrite.md](../rewrites/sim-rewrite.md) put every transcendental there, and 29 functions call `0x322bd8`, two of them Rust ports that cross to it today (`UNIT_AIM_UPDATE`, `DAMAGE_SECTION_PASS`). The routine is short (**E**, `0x322bd8..0x322c91`, `0x32800c`, `0x328022`, `0x32802f`):
 
 | Step | Code |
 |---|---|
@@ -204,7 +204,7 @@ Leaves are absorbed, not called (**E**: each is read whole and calls nothing but
 | `0x322bd8` | `gather`, `0x11cf50` | CRT `acos` | `X87::acos` |
 | `0x320560` | four members | `__chkstk` | none |
 
-The shade has a Rust body already. `surface_shade` and `lightmap_sample` call `0x14ac60`, `0x0d1d70`, `0x0d2bf0` and `0x0d2f90`, which `engine::sim_lightmap` ports for the object sample (`object::ray::structure_hit`, `sample::geometry::block`, `lightmap_uv`, `sample::texture::lightmap`) over its store, where every block is resident ([sim-render-split.md](sim-render-split.md), "The simulation's sample"). The guest's four read the geometry cache's residency, which follows the render and the I/O queue, so a decal's vertex shade from them is not the tick's to make. `engine::sim_lightmap::decal` holds the two members on those bodies, and `DecalWorld::shade` reaches it. `0x14ac60` reads a byte of its own frame it may not have set (`[esp+0x12]` at `0x14ae25`), so `structure_hit` takes the retail `esp` of the call at `0xd4803`, as its object caller does.
+The shade has a Rust body already. `surface_shade` and `lightmap_sample` call `0x14ac60`, `0x0d1d70`, `0x0d2bf0` and `0x0d2f90`, which `engine::sim_lightmap` ports for the object sample (`object::ray::structure_hit`, `sample::geometry::block`, `lightmap_uv`, `sample::texture::lightmap`) over its store, where every block is resident ([sim-render-split.md](../rewrites/sim-bridge/sim-render-split.md), "The simulation's sample"). The guest's four read the geometry cache's residency, which follows the render and the I/O queue, so a decal's vertex shade from them is not the tick's to make. `engine::sim_lightmap::decal` holds the two members on those bodies, and `DecalWorld::shade` reaches it. `0x14ac60` reads a byte of its own frame it may not have set (`[esp+0x12]` at `0x14ae25`), so `structure_hit` takes the retail `esp` of the call at `0xd4803`, as its object caller does.
 
 Lifted callees that stay are `GuestCall`s through the module's `Callout`.
 
@@ -227,7 +227,7 @@ The `ref` edges to `0x196470` (four members) and `0x41640` are not calls; lane A
 | 2. Tick parity | whole ticks holding decal creations, Rust against lifted `GAME_TICK` | `scripts/sim-parity.sh` on the existing traces and the two new scenarios |
 | 3. Run digests | `h2 sim diff` on a firefight run | arena digests cover the records and the pool, both in the game-state arena |
 
-Rung 1 does not wait for the per-function entry-state capture of [translated-tier.md](translated-tier.md): 1a builds its states by hand and 1b takes them from the trace's own RAM. When the capture exists, the stateful members (`setup`, `gather`, `emit`, the record functions) gain their own rows.
+Rung 1 does not wait for the per-function entry-state capture of [translated-tier.md](../apps/cli/translated-tier.md): 1a builds its states by hand and 1b takes them from the trace's own RAM. When the capture exists, the stateful members (`setup`, `gather`, `emit`, the record functions) gain their own rows.
 
 The lifted side of 1b and 2 runs the guest's shade, which reads the cache's residency as the trace holds it; the port reads the store. The oracle runs the four shade callees over the store's view on both sides, as it runs the sound entries, so the comparison is of the builder and not of which blocks were resident at capture.
 
@@ -280,7 +280,7 @@ A runs first and fixes the interfaces. B, C and D run in parallel on A's types; 
 | `acos` | not in `sim_core::det`; it gets `X87::acos`, in lane A | Float rules |
 | `0x55ec10` | one referencing instruction in the image, in `clip_surface`; `DEAD_SCRATCH` | State and ownership |
 | Escaping frame slots | four leaves absorbed, the four shade callees on `engine::sim_lightmap`; one frame slot is left (`0x131c20`'s out). Retail `esp` at every callout, through the three aligned frames | Interfaces, "Stack rule" |
-| Present counter `0x485aa0` | no break of tick parity or lockstep: `tick_writes` makes it on the logical frame clock, drawn or headless, and it does not move inside a tick. The history also picks its entry to overwrite by it, so it is read from guest memory | `engine::render_loop::tick_writes`; [sim-render-split.md](sim-render-split.md) "7. Frame counters"; `0x17f16c..0x17f1a4` |
+| Present counter `0x485aa0` | no break of tick parity or lockstep: `tick_writes` makes it on the logical frame clock, drawn or headless, and it does not move inside a tick. The history also picks its entry to overwrite by it, so it is read from guest memory | `engine::render_loop::tick_writes`; [sim-render-split.md](../rewrites/sim-bridge/sim-render-split.md) "7. Frame counters"; `0x17f16c..0x17f1a4` |
 | Differential before the entry-state capture | yes: rungs 1a and 1b | Proof |
 | Stack 2 to 6, `0x510c80` | read at the four sites and the scenario caller `0x23aad0` | Inputs and working data |
 
@@ -307,10 +307,10 @@ A runs first and fixes the interfaces. B, C and D run in parallel on A's types; 
 
 ## Related
 
-- [translated-tier.md](translated-tier.md): the method, the cut rules, the exactness rungs.
-- [sim-rewrite.md](sim-rewrite.md): state ownership, float rules, Headroom, the verification ladder.
-- [native-decals-research.md](../graphics/native-decals-research.md): the record, the pool and the render side.
-- [sim-effects.md](sim-effects.md), [effects-parts.md](effects-parts.md): the decal update ports and the part that calls `DECAL_CREATE`.
-- [sim-render-split.md](sim-render-split.md): the lightmap store the shade reads, the frame counters.
-- [fp-census.md](../lifter/notes/fp-census.md): the control word census.
-- [world-teardown.md](world-teardown.md): lane L7, the decal store.
+- [translated-tier.md](../apps/cli/translated-tier.md): the method, the cut rules, the exactness rungs.
+- [sim-rewrite.md](../rewrites/sim-rewrite.md): state ownership, float rules, Headroom, the verification ladder.
+- [native-decals-research.md](../rewrites/native-render/objects/native-decals.md): the record, the pool and the render side.
+- [sim-effects.md](../rewrites/sim-effects/sim-effects.md), [effects-parts.md](../rewrites/sim-effects/effects-parts.md): the decal update ports and the part that calls `DECAL_CREATE`.
+- [sim-render-split.md](../rewrites/sim-bridge/sim-render-split.md): the lightmap store the shade reads, the frame counters.
+- [fp-census.md](../recompiler/notes/fp-census.md): the control word census.
+- [world-teardown.md](../rewrites/engine/world-teardown.md): lane L7, the decal store.

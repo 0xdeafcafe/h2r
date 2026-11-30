@@ -1,7 +1,7 @@
 //! Names for the builtins no scenario calls, from a script documentation
 //! listing the user supplies (the `hs_doc` text the retail editing kit's
 //! script documentation is), read at run time and never stored.
-//! docs/formats/haloscript.md, "Builtin names from a documentation listing".
+//! docs/formats/hs/haloscript.md, "Builtin names from a documentation listing".
 //!
 //! A listing entry is a signature line, `(<return> name <param> ...)`,
 //! then lines of description up to a blank line. A `;` line names a

@@ -272,7 +272,7 @@ static ALIAS: Point = Point::new(
     "TICK_AGAIN",
     0x0020_0930,
     Sig::Opaque,
-    "docs/engine/feature-engine.md",
+    "docs/hooking/hooks/feature-engine.md",
 );
 
 #[test]
@@ -300,7 +300,7 @@ static TICK_COPY: Point = Point::new(
     "AI_SQUADS_ALLOCATE",
     0x0020_0930,
     Sig::Opaque,
-    "docs/engine/engine-map.md",
+    "docs/retail/engine-map.md",
 );
 
 #[test]
@@ -583,7 +583,7 @@ fn render_timing_is_off_by_default_and_observes_every_stage() {
     assert_eq!(places, [At::Start, At::View, At::ViewEnd, At::End]);
 }
 
-/// The replaced list (docs/lifter/lift-pruning.md, "The replaced list").
+/// The replaced list (docs/recompiler/emit/lift-pruning.md, "The replaced list").
 mod replaced {
     use std::collections::BTreeSet;
 

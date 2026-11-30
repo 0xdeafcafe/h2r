@@ -22,7 +22,7 @@ fn field(bytes: &[u8]) -> String {
 }
 
 // Read just the header; an old mod may have rebuilt tag tables or an
-// altered build string. See docs/formats/map-format.md for cache fields.
+// altered build string. See docs/formats/map/map-format.md for cache fields.
 fn multiplayer(mut reader: impl Read) -> Result<Option<Identity>> {
     let mut header = [0; HEADER_BYTES];
     reader.read_exact(&mut header)?;

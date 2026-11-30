@@ -4,7 +4,7 @@
 //! potentially visible rows): the players' set `E+0x1138`, the second set
 //! `E+0x1178` and the active set `E+0x11b8` (the players' set, the AI's
 //! clusters and the cluster an override names). The sets are a system over
-//! [`sim_game::clusters::State`] (docs/engine/sim-world.md, "The game
+//! [`sim_game::clusters::State`] (docs/rewrites/sim-world/sim-world.md, "The game
 //! store"); when the players' set or the active set changes, each listener
 //! in the 68-row table at `0x440df4` (`+0` the players' set, `+4` the
 //! active set) is told `(old, set, count)`.

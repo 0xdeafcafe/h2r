@@ -426,7 +426,7 @@ impl Runtime {
             }
             // Left-out code goes to the entry fallback, which interprets the
             // original and logs a named gap; under `H2_GAPS=panic` the
-            // runner stops by name instead (docs/lifter/lift-pruning.md,
+            // runner stops by name instead (docs/recompiler/emit/lift-pruning.md,
             // "Boot safety").
             if d.pruned_at(t.target_pc).is_some() && logging::gap::panics() {
                 return (generation, None);

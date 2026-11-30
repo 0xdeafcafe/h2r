@@ -1,4 +1,4 @@
-//! The motion sensor's draw as overlay items (docs/graphics/native-hud-overlay.md,
+//! The motion sensor's draw as overlay items (docs/rewrites/native-render/ui/native-hud-overlay.md,
 //! "The motion sensor in Rust"): the setup `0x00254200`, the blips
 //! `0x00254490` and the composite `0x002548f0` as one HUD list. The guest's
 //! target `0x1d` is an offscreen of the list ([`TARGET`]), cleared to zero

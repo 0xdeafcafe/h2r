@@ -8,7 +8,7 @@
 //! (the game shows "too many profiles"). The game never writes an empty
 //! one: a good file is UTF-16LE, the byte-order mark `FF FE`, then
 //! `key=value` lines with a `Name=` (`TitleName=` in `TitleMeta.xbx`).
-//! docs/runtime/xapi.md "Damaged save metadata".
+//! docs/platform/xapi/xapi.md "Damaged save metadata".
 
 use std::io;
 use std::path::{Path, PathBuf};

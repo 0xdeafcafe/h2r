@@ -1,4 +1,4 @@
-//! The script index's engine object (docs/game/game-types-without-carriers.md,
+//! The script index's engine object (docs/formats/rules/game-types-without-carriers.md,
 //! "No retail engine object"): a host-owned object at
 //! `ENGINE_TABLE[SCRIPT_INDEX]` (`0x55e4e8`) whose slots make none of a
 //! retail engine's rules, so a script game's record can carry
@@ -19,7 +19,7 @@
 //!   client builds the same entity whatever the index.
 //!
 //! The slot map and the reads are in
-//! docs/game/notes/2026-11-24-game-type-engine-reads.md, "GE4".
+//! docs/formats/rules/notes/2026-11-24-game-type-engine-reads.md, "GE4".
 //!
 //! [`register`] puts the object in at each game start (`GAME_ACTIVATE`,
 //! before the engine start copies the table entry at `0x1574c0`), on every
@@ -60,14 +60,14 @@ pub const OVERRIDES: [(u32, u32); 4] = [
 ];
 
 /// The retail engines' own rule bodies: the slots of the six retail
-/// vtables (docs/engine/notes/2026-11-21-engine-vtables.md, "Layout") that
+/// vtables (docs/rewrites/notes/2026-11-21-engine-vtables.md, "Layout") that
 /// hold a body of one engine, dispatched only while a game runs on that
 /// engine's index, and Slayer's four [`OVERRIDES`]. Every multiplayer
 /// record starts on the script index (`super::record::move_onto_script_index`,
 /// a record that cannot play blocked by name there), whose object holds
 /// none of them, so nothing runs one: [`register`] declares each with
 /// `replaces_guest_at`, the lift leaves it and what only it reaches out
-/// (docs/lifter/lift-pruning.md, "The replaced list"), and a call that
+/// (docs/recompiler/emit/lift-pruning.md, "The replaced list"), and a call that
 /// arrives stops by name.
 ///
 /// Not here: the bodies the script index's object keeps (Slayer's `+0x00`,

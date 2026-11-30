@@ -1,5 +1,5 @@
 //! `render.*`: frame passes, draws, target layouts, and the
-//! render pipeline's counters (docs/runtime/agent-api.md, phase 5).
+//! render pipeline's counters (docs/extensions/agent/agent-api.md, phase 5).
 
 use std::collections::BTreeMap;
 
@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 /// `render.markers`: the game type markers the last present drew
-/// (docs/runtime/agent-api.md, "render.markers").
+/// (docs/extensions/agent/agent-api.md, "render.markers").
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MarkersParams {
@@ -16,7 +16,7 @@ pub struct MarkersParams {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kind: Option<String>,
     /// Only the markers drawn in this form, `edit` or `play`
-    /// (docs/game/gametype-marker-forms.md); the counts still cover every
+    /// (docs/formats/game-markers/gametype-marker-forms.md); the counts still cover every
     /// marker.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub form: Option<String>,
@@ -420,7 +420,7 @@ pub struct SnapRecord {
 }
 
 /// `render.stats`' `ui`: the layout the menus and the HUD are drawn with
-/// (docs/graphics/high-resolution.md, "The game's 640x480 assumptions"),
+/// (docs/rewrites/native-render/post/high-resolution.md, "The game's 640x480 assumptions"),
 /// as the game's UI scopes last set it.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct UiStats {
@@ -454,7 +454,7 @@ pub struct RenderStats {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub private_frame: Option<crate::frame_graph::FrameGraphStats>,
     /// The frame owner's display-rate loop: display frames between sealed
-    /// scenes (docs/graphics/framescene.md, section 7). Absent without a
+    /// scenes (docs/rewrites/frame-scene/frame-scene.md, section 7). Absent without a
     /// paced frame owner.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub display_rate: Option<DisplayRateStats>,
@@ -509,7 +509,7 @@ pub struct DisplayRateStats {
 }
 
 /// `render.compare`: two PNG files compared pixel by pixel
-/// (docs/graphics/framescene.md, section 9.2).
+/// (docs/rewrites/frame-scene/frame-scene.md, section 9.2).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CompareParams {
@@ -571,7 +571,7 @@ pub enum CaptureLighting {
     RelightOff,
 }
 
-/// The Graphics rows (docs/graphics/graphics-options.md) by name: what a
+/// The Graphics rows (docs/rewrites/native-render/post/graphics-options.md) by name: what a
 /// private capture draws with, or what a frame was drawn with. A row left
 /// out is the setting's value, so default options are the same as none.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -731,7 +731,7 @@ pub struct SceneParams {
 }
 
 /// `render.scene`'s answer: the last sealed `FrameScene`
-/// (docs/graphics/framescene.md, section 4).
+/// (docs/rewrites/frame-scene/frame-scene.md, section 4).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct SceneReply {
     /// Counters from an actual native graph presented to the display.
@@ -946,7 +946,7 @@ pub struct SceneViewRecord {
     pub visibility_objects: Option<u32>,
     /// Who computed the view's visible clusters and objects: `rust`, or
     /// `guest` when the Rust visibility declined for the view
-    /// (docs/graphics/native-visibility.md).
+    /// (docs/rewrites/native-render/world/native-visibility.md).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub visibility_source: Option<String>,
     pub instances: u32,
@@ -989,7 +989,7 @@ pub struct SceneViewRecord {
     pub camera_use: BTreeMap<String, u32>,
     /// Model decorator draws (one per placement) of the view's layer 3,
     /// their instances, and the draws the guest still draws (refused by
-    /// extraction; docs/graphics/native-decorators.md).
+    /// extraction; docs/rewrites/native-render/objects/native-decorators.md).
     #[serde(default)]
     pub decorators: u32,
     #[serde(default)]

@@ -1,4 +1,4 @@
-//! The feature registry (docs/engine/feature-engine.md, "Hooks").
+//! The feature registry (docs/hooking/hooks/feature-engine.md, "Hooks").
 //!
 //! A feature declares what it attaches to through a [`Builder`]: frame and
 //! game events (the [`frame`](Builder::frame) and [`game`](Builder::game)
@@ -56,7 +56,7 @@ pub fn plan_verbose() -> bool {
 /// Whether `H2_NATIVE_VERBOSE=1`: the native renderer's per-definition
 /// and per-material load lines print. Without
 /// it each stage prints one summary line per level load (the environment
-/// table in `docs/runtime/BOOT.md`). Read once.
+/// table in `docs/runtime/boot.md`). Read once.
 pub fn native_verbose() -> bool {
     static VERBOSE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *VERBOSE.get_or_init(|| std::env::var("H2_NATIVE_VERBOSE").as_deref() == Ok("1"))
@@ -264,7 +264,7 @@ pub enum Run {
     Render(render_rows::At, Kind, Arc<render_rows::Callback>),
 }
 
-/// The kind of a hook (docs/engine/feature-engine.md, "Kinds").
+/// The kind of a hook (docs/hooking/hooks/feature-engine.md, "Kinds").
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Kind {
     ObserveBefore,
@@ -329,7 +329,7 @@ pub struct Hook {
     pub(crate) generated_sites: &'static [u32],
     /// An implementation that never transfers to its own guest body: the
     /// lift may leave that body out ([`HookRef::replaces_guest`],
-    /// [`Plan::replaced`], docs/lifter/lift-pruning.md).
+    /// [`Plan::replaced`], docs/recompiler/emit/lift-pruning.md).
     pub(crate) replaces_guest: bool,
     /// Told the point's address when the installed chain holds other
     /// hooks besides this implementation ([`HookRef::when_shared`]).
@@ -407,7 +407,7 @@ impl HookRef<'_> {
     /// and either returns synchronously or uses [`Call::answer_render_async`]
     /// for an owned render operation. A second executor runs such a chain on its own thread
     /// against its view instead of falling back
-    /// (docs/graphics/notes/pipelined-render.md).
+    /// (docs/rewrites/render-bridge/notes/pipelined-render.md).
     pub fn context_only(self) -> Self {
         self.0.context_only = true;
         self
@@ -423,7 +423,7 @@ impl HookRef<'_> {
     /// For an implementation: the author's statement that it never
     /// transfers to its own guest body (no refusing arm, no compare arm,
     /// no fallback), so the lift may leave that body out
-    /// (docs/lifter/lift-pruning.md, "The replaced list"). The feature is
+    /// (docs/recompiler/emit/lift-pruning.md, "The replaced list"). The feature is
     /// refused at build when any other kind carries it.
     pub fn replaces_guest(self) -> Self {
         self.0.replaces_guest = true;
@@ -641,7 +641,7 @@ pub struct Builder<'r> {
 impl<'r> Builder<'r> {
     /// Declares a guest function this feature's Rust calls. It stays in
     /// the lift whatever replaced code alone reaches it
-    /// (docs/lifter/lift-pruning.md, "Reachability"); a point missing from
+    /// (docs/recompiler/emit/lift-pruning.md, "Reachability"); a point missing from
     /// the image turns the feature off, as a hook's does.
     pub fn calls_guest(&mut self, point: &'static Point) {
         if !self.calls.iter().any(|(p, _)| p.name == point.name) {
@@ -671,7 +671,7 @@ impl<'r> Builder<'r> {
     /// Says the function at `addr` is replaced outright by this feature's
     /// Rust though no hook sits at its entry (a phase table row whose Rust
     /// body the driver runs): the lift may leave it, and what only it
-    /// reaches, out (docs/lifter/lift-pruning.md, "The replaced list"). A
+    /// reaches, out (docs/recompiler/emit/lift-pruning.md, "The replaced list"). A
     /// call into it stops by name. Only when nothing runs the body: no
     /// fallback, no comparison against it.
     pub fn replaces_guest_at(&mut self, addr: u32, name: &'static str) {
@@ -690,13 +690,13 @@ impl<'r> Builder<'r> {
             None => {
                 let mut made = MADE.lock().unwrap_or_else(|e| e.into_inner());
                 made.get_or_insert_with(HashMap::new).entry(addr).or_insert_with(|| {
-                    Box::leak(Box::new(Point::new(name(), addr, points::Sig::Opaque, "docs/lifter/lift-pruning.md")))
+                    Box::leak(Box::new(Point::new(name(), addr, points::Sig::Opaque, "docs/recompiler/emit/lift-pruning.md")))
                 })
             }
         }
     }
     /// What this feature holds outside guest RAM, for machine snapshots
-    /// (docs/runtime/snapshots.md). A feature that never says is
+    /// (docs/runtime/snapshot/snapshots.md). A feature that never says is
     /// [`SnapshotPolicy::Unaudited`] and blocks every snapshot.
     pub fn snapshot(&mut self, policy: SnapshotPolicy) {
         self.snapshot = Some(policy);

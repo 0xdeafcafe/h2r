@@ -806,7 +806,7 @@ fn op_cost() {
     println!("{best:.2} ns per op; a full {TICK_BUDGET}-op tick is {:.3} ms", best * f64::from(TICK_BUDGET) / 1e6);
 }
 
-// ---- the listed built-in variants (docs/game/rules-variants.md, "Built-in list entries") ----
+// ---- the listed built-in variants (docs/formats/variants/rules-variants.md, "Built-in list entries") ----
 
 /// What one listed script is: its name, the engine index its record is on,
 /// its type, the built-in game it uses (none for a script that scores),

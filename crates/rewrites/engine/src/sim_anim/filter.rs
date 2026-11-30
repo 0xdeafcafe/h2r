@@ -1,6 +1,6 @@
 //! The first-person filter step `11eed0` as one Rust call
-//! (docs/engine/first-person-filters.md; phase 1c of
-//! docs/engine/sim-rewrite.md).
+//! (docs/rewrites/engine/first-person-filters.md; phase 1c of
+//! docs/rewrites/sim-rewrite.md).
 //!
 //! `11eed0` moves one first-person axis — a position and its velocity —
 //! toward a target in one tick: it snaps when the target is within a

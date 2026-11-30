@@ -1,4 +1,4 @@
-//! The boot load (docs/runtime/web-play.md, "The boot load"): what the game
+//! The boot load (docs/apps/h2-web/web-play.md, "The boot load"): what the game
 //! reads from the disc to reach the main menu, run in the browser over the
 //! visitor's own files, one unit of work per [`Boot::step`] so the page can
 //! show its progress.
@@ -242,7 +242,7 @@ fn word(b: &[u8], o: usize) -> u32 {
 
 /// The scenario's (BSP, lightmap) pairs: `scnr+0x210`, stride `0x44`, BSP
 /// at `+0x14`, lightmap at `+0x1c` (as `native-render/src/load.rs`'s
-/// `scenario_bsps` reads them; docs/formats/structure-bsp.md).
+/// `scenario_bsps` reads them; docs/formats/tags/structure-bsp.md).
 pub fn scenario_bsps<R: Read + Seek>(map: &mut Map<R>) -> Result<Vec<(TagId, Option<TagId>)>, String> {
     let scenario = map.scenario().ok_or("the main menu has no scenario")?.clone();
     let location = scenario.location.ok_or("the scenario has no payload")?;
@@ -276,7 +276,7 @@ pub fn bsp_shaders<R: Read + Seek>(map: &mut Map<R>, bsp: TagId) -> Result<Vec<T
 /// A shader's bitmaps in parameter order: `shad +0x20`, the compiled
 /// postprocess (first element, `0x7c` bytes), whose `+4` block lists the
 /// bitmap parameters (`0xc` bytes, datum first; `native-render/src/load.rs`,
-/// `shader_bitmaps`; docs/formats/shader-instances.md).
+/// `shader_bitmaps`; docs/formats/tags/shader-instances.md).
 pub fn shader_bitmaps<R: Read + Seek>(map: &mut Map<R>, shader: TagId) -> Result<Vec<TagId>, String> {
     let tag = map.tag(shader).map_err(text)?;
     if tag.group != SHAD {

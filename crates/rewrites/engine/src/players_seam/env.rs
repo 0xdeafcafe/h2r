@@ -1,4 +1,4 @@
-//! What rows 1 and 18 read from outside the stores (docs/engine/sim-world.md,
+//! What rows 1 and 18 read from outside the stores (docs/rewrites/sim-world/sim-world.md,
 //! "Systems"): the engine's and the clock's globals and the scenario's switch
 //! volumes, as the [`Env`] the systems take. [`import`] reads it from the
 //! guest when a row starts; a callee may not change it within the row. The

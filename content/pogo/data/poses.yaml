@@ -1,4 +1,4 @@
-# The Pogo Stick's rider poses (docs/game/pogo-stick.md, "The pose"),
+# The Pogo Stick's rider poses (docs/live/superbounce/pogo-stick.md, "The pose"),
 # read by crates/extensions/game/src/pogo_pose.rs.
 #
 # Every number here is hand-keyed and unseen: nothing has been run in a

@@ -1,5 +1,5 @@
 //! The biped's facing update `e01d0`, as a typed kernel
-//! (docs/engine/object-update-bodies-units.md, "Slice 7a bodies"),
+//! (docs/rewrites/sim-objects/object-update-bodies-units.md, "Slice 7a bodies"),
 //! transcribed from `h2 disasm` instruction by instruction in the manner of
 //! [`crate::vehicle_physics::f3010`]: each basic block is one arm of a
 //! `match` on the retail address, the branches test the flags

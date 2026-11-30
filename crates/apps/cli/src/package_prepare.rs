@@ -1,5 +1,5 @@
 //! `h2 package prepare`, and the same step before `h2 play`, `h2 run` and
-//! `h2 serve` boot (docs/editor/studio-redesign.md, "How the game consumes
+//! `h2 serve` boot (docs/apps/studio/studio-redesign.md, "How the game consumes
 //! packages", Prepare; "Conversions"). The game's set (baked, then
 //! `<data>/packages/`, under `set.toml`) is read as prepare sees it, and
 //! its `convert` items run with the converters `h2` has: the Map Pack
@@ -105,7 +105,7 @@ pub fn summary(out: &Converted, offs: bool) -> Vec<String> {
 pub fn before_boot(disc: &Path, data: &Path, no_halo1: bool, no_mappack: bool) {
     // The store first: a stale one extracts (from the disc image, or from
     // itself with no image), a current one costs a stat of each map file
-    // (docs/engine/asset-store.md, "Extraction on compile").
+    // (docs/tools/workspace/asset-store.md, "Extraction on compile").
     crate::store_prepare::before_boot(disc, data);
     let o = Opts {
         force: false,

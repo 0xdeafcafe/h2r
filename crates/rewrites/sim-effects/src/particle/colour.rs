@@ -1,4 +1,4 @@
-//! The system colour `0x175a80` (docs/engine/sim-effects.md, "Effect
+//! The system colour `0x175a80` (docs/rewrites/sim-effects/sim-effects.md, "Effect
 //! location walk and owner pairs"), with the colour unpack `0x131bb0` and
 //! pack `0x131ed0` it is made of.
 //!

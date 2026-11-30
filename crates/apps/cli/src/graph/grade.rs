@@ -1,6 +1,6 @@
 //! `h2 graph grade`: ranks the library functions (XDK, CRT, D3D and kernel
 //! code: `functions.lib`) by how much the game leans on them, so the user can
-//! pick which to port (docs/tools/graph.md, "Grading library code").
+//! pick which to port (docs/apps/cli/graph.md, "Grading library code").
 //!
 //! | Grade | Meaning |
 //! |---|---|

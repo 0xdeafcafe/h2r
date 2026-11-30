@@ -1,5 +1,5 @@
-//! Published game variants (docs/live/live-api.md "Game variants",
-//! docs/game/rules-engine.md "Workbench").
+//! Published game variants (docs/live/live-server/api/live-api.md "Game variants",
+//! docs/formats/rules/rules-engine.md "Workbench").
 //!
 //! A game variant is a whole `.h2variant` file (`variants::portable`,
 //! version 2): name, description, author, the 0x130-byte record and, when
@@ -314,7 +314,7 @@ pub fn option_values(given: &Map<String, Value>) -> Vec<(String, rules::ir::Opti
 }
 
 /// Packs option values by name into the record's 32 option bits, in
-/// declaration order (docs/game/rules-engine.md, "Carrying a script").
+/// declaration order (docs/formats/rules/rules-engine.md, "Carrying a script").
 /// An option left out takes its default.
 pub fn pack_options(ir: &rules::Ir, given: &Map<String, Value>) -> ApiResult<u32> {
     ir.pack_options(&option_values(given))

@@ -1,4 +1,4 @@
-//! Can the machine be snapshotted right now (docs/runtime/snapshots.md,
+//! Can the machine be snapshotted right now (docs/runtime/snapshot/snapshots.md,
 //! "When a snapshot can be taken")? Asked between two `Machine::run`
 //! slices, when no guest code is on the host stack. Every guest thread is
 //! then a CPU state plus a transfer, which is plain data, unless Rust state
@@ -155,7 +155,7 @@ impl Machine {
 pub const PROBE_PREFIX: &str = "snapshot-probe:";
 
 /// Counts blockers over many checks, for the opt-in snapshot probe
-/// (`H2_SNAPSHOT_PROBE`, docs/runtime/snapshots.md "Quiescence probe"):
+/// (`H2_SNAPSHOT_PROBE`, docs/runtime/snapshot/snapshots.md "Quiescence probe"):
 /// how often the machine could have been saved, and what stopped it.
 /// Lines it returns are rate-limited: one when the set of machine blockers
 /// changes (at most `max_change_lines` of them), and a progress line every

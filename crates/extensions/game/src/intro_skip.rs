@@ -1,5 +1,5 @@
 //! The intro movie plays over the loading screen and skips only once the
-//! load reaches 100% (docs/audio/bink-hle.md, "Intro skip").
+//! load reaches 100% (docs/platform/bink-hle/bink-hle.md, "Intro skip").
 //!
 //! The game starts the Bungie intro (`d:\bink\intro_60.bik`) from its
 //! loading loop `0x163890` (start flags `0x3c6`) and from the boot intro
@@ -88,7 +88,7 @@ impl hooks::Feature for IntroSkip {
             FEATURE,
             "The intro movie skips only once the load reaches 100%",
         )
-        .doc("docs/audio/bink-hle.md")
+        .doc("docs/platform/bink-hle/bink-hle.md")
     }
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
         b.calls_guest_slice(GUEST_CALLS);

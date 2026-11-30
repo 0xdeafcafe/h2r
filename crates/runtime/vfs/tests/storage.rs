@@ -1782,7 +1782,7 @@ fn format_device_stays_inside_the_volume_after_root_or_ancestor_swaps() {
     }
 }
 
-/// Content installed on the host by `h2 import-mappack` (docs/game/map-pack.md)
+/// Content installed on the host by `h2 import-mappack` (docs/formats/content/map-pack.md)
 /// shows up to the guest under `T:\$c\<offer id>\`, and the guest can list it.
 #[test]
 fn installed_content_appears_under_t_content_dir() {
@@ -1843,7 +1843,7 @@ fn installed_content_appears_under_t_content_dir() {
 }
 
 /// The open observer and host-file lookups the controller-speaker sound
-/// index uses (docs/audio/playstation-audio.md): a disc entry is a region of the
+/// index uses (docs/platform/audio/playstation-audio.md): a disc entry is a region of the
 /// image file, a hard-disk file is the whole host file.
 #[test]
 fn opens_are_observed_with_their_host_bytes() {
@@ -1955,7 +1955,7 @@ fn titlemeta_open_if_on_a_fresh_disk() {
     assert!(r.is_ok(), "{r:?}");
 }
 
-/// The change observer cloud saves watch U: with (docs/live/live-cloud-saves.md):
+/// The change observer cloud saves watch U: with (docs/live/cloud-saves/live-cloud-saves.md):
 /// one report per finished change, at the last close, never for reads.
 #[test]
 fn changes_are_observed_at_close_and_removal() {

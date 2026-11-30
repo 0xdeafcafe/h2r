@@ -1,6 +1,6 @@
 //! A model's marker groups: the scan `1d8f00` and the transform fill
-//! `1d8f50` of `b8d30` (docs/engine/markers.md; phase 1c of
-//! docs/engine/sim-rewrite.md).
+//! `1d8f50` of `b8d30` (docs/rewrites/engine/markers.md; phase 1c of
+//! docs/rewrites/sim-rewrite.md).
 //!
 //! A model tag holds marker groups in name order, each a name, an
 //! instance count and an instance array; [`find_group`] is the linear

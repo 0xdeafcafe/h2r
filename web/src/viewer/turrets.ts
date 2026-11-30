@@ -2,7 +2,7 @@
 // Warthog's chaingun, the Scorpion's cannon, the Wraith's mortar) is a
 // vehicle of its own in the frames, with `parent` the vehicle it is
 // mounted on and `aim` where it points. The vehicle's glb carries it as
-// parts (docs/live/live-art.md, "Turrets"): a `turret_<n>` node that turns
+// parts (docs/live/live-server/art/live-art.md, "Turrets"): a `turret_<n>` node that turns
 // about its own up (yaw) with a `turret_<n>_pitch_<k>` node per gun that
 // turns about its own side (pitch); the yaw node's extras name the turret
 // tag (`{"turret": "chaingun"}`). viewer/scene.ts poses them.

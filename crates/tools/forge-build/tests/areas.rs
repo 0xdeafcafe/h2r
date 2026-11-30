@@ -1,5 +1,5 @@
 //! A built map carries the flags the document shows in play in its areas
-//! record, as a Studio map carries its areas (docs/game/gametype-marker-forms.md,
+//! record, as a Studio map carries its areas (docs/formats/game-markers/gametype-marker-forms.md,
 //! "When a form shows"): the game reads the record when it loads the map.
 use std::io::Cursor;
 

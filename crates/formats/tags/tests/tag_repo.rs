@@ -197,7 +197,7 @@ fn run(
     let again = tags::repo::plan(repo, &layouts, &disc, false)?;
     assert!(again.is_empty(), "--update after an extraction: {again:?}");
     // Every map is given back byte for byte by its skeleton and extents
-    // (docs/engine/asset-store.md, AS1; `update` checked each as it went).
+    // (docs/tools/workspace/asset-store.md, AS1; `update` checked each as it went).
     if !count_only {
         for (stem, hash) in &disc {
             repo.check_reassembly(stem, hash)?;

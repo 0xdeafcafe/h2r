@@ -1,4 +1,4 @@
-//! Clankermatch through the router (docs/game/bots.md §8, §9.4): the
+//! Clankermatch through the router (docs/live/bots/bots.md §8, §9.4): the
 //! clanker hoppers are served by descriptor index, and a game recorded as
 //! `kind: "clankermatch"` reads back as its own kind and ranks in its
 //! clanker hopper like a human game.
@@ -308,7 +308,7 @@ async fn doubles_session(h: &Harness, u: &User, filled: u32) -> String {
 }
 
 /// Team Skirmish from the lobby to a ranked game, for a party of one
-/// and of two (docs/game/bots.md §8.4): the host's match session, a roster
+/// and of two (docs/live/bots/bots.md §8.4): the host's match session, a roster
 /// of the seats the party leaves (three bots, or two) for the clanker
 /// playlist, every person's arbitration registration of the round the
 /// full lobby makes, and the host's game record with the party and the

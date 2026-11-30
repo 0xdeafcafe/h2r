@@ -1,8 +1,8 @@
 //! One object, or a render model alone, drawn offscreen through the native
 //! renderer the viewport draws placed objects with ([`NativeObjects`]),
 //! with no level around it: Studio's `model.render`
-//! (docs/editor/agent-api.md, "`model.*`") and its posed model
-//! (`anim.pose`, the M1 slice of docs/editor/rich-editors.md).
+//! (docs/apps/studio/agent-api/agent-api.md, "`model.*`") and its posed model
+//! (`anim.pose`, the M1 slice of docs/apps/studio/rich-editors.md).
 //!
 //! - [`object`]: an object tag's model at a variant (a collection stands
 //!   for its first entry, as the viewport draws it).
@@ -552,7 +552,7 @@ pub fn posed_bounds(piece: &Piece, nodes: &[NodeMatrix]) -> Option<([f32; 3], [f
 }
 
 /// What a material preview is drawn on (`shader.preview`'s `shape`,
-/// docs/editor/rich-editors.md, "Shaders").
+/// docs/apps/studio/rich-editors.md, "Shaders").
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Shape {
     /// A unit sphere ([`sphere`]).

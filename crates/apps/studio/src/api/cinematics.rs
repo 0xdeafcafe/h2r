@@ -1,6 +1,6 @@
 //! `cinematic.*`: the open map's cutscenes listed and read, played and
 //! stopped in the paired game, scrubbed in Studio, and its camera points
-//! edited (docs/editor/cinematics.md). The document is `app::cinematics`;
+//! edited (docs/apps/studio/cinematics.md). The document is `app::cinematics`;
 //! the game's side is its own `cinematic.*` (`agent::cinematic`).
 
 use std::time::Duration;

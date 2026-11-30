@@ -1,5 +1,5 @@
 //! The barrel's trigger step `102fb0` as a typed kernel
-//! (docs/engine/lifted-to-rust-map.md, "Weapon update callees"), read at
+//! (docs/rewrites/sim-bridge/lifted-to-rust-map.md, "Weapon update callees"), read at
 //! its address with `h2 disasm`.
 //!
 //! `102fb0 (stack: object, barrel word)`; `ret 8`. The frame is `0x1c60`

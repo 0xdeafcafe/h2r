@@ -127,17 +127,17 @@ pub enum Kind {
     Model,
     Bitmap,
     /// Images appended to a retail bitmap, one per PNG in `inputs`
-    /// (docs/game/adding-ui.md, "Art for a new screen").
+    /// (docs/extensions/game/adding-ui.md, "Art for a new screen").
     BitmapImages,
     Animation,
     Sound,
     Screens,
     ScreenEdits,
     /// A list skin of ours: a copy of the map's skin with its scroll
-    /// arrows moved (docs/game/adding-ui.md, "Scroll arrows").
+    /// arrows moved (docs/extensions/game/adding-ui.md, "Scroll arrows").
     Skin,
     /// Setting pages: `sily` definitions and `goof` pages
-    /// (docs/game/adding-ui.md, "Add a setting row").
+    /// (docs/extensions/game/adding-ui.md, "Add a setting row").
     Settings,
     Hud,
     Strings,
@@ -145,7 +145,7 @@ pub enum Kind {
     Variant,
     Playlist,
     /// A Forge map variant: a `.h2mapvariant` document the game lists
-    /// with the ones a player saved (docs/game/forge-map-variants.md).
+    /// with the ones a player saved (docs/extensions/forge/forge-map-variants.md).
     MapVariant,
     Map,
     MapPatch,
@@ -154,7 +154,7 @@ pub enum Kind {
     Kit,
     TagDelta,
     /// A UI primitive: a widget or screen of base ops and data points,
-    /// one YAML file per item (docs/game/ui-primitives.md, "How to add a
+    /// one YAML file per item (docs/rewrites/ui-prim/ui-primitives.md, "How to add a
     /// UI primitive").
     Primitives,
 }

@@ -1,5 +1,5 @@
-//! A rules script's objectives (docs/game/bots.md, section 3.7, "A
-//! script's goals"; docs/game/rules-world-api.md, "Bots"): the places a
+//! A rules script's objectives (docs/live/bots/bots.md, section 3.7, "A
+//! script's goals"; docs/formats/rules/rules-world-api.md, "Bots"): the places a
 //! script says matter to a team, which the retail engine's globals do not
 //! hold. A script sets them with `bot_goal_attack`, `bot_goal_defend` and
 //! `bot_goal_hold` and clears a team's with `bot_goal_clear`; the host

@@ -258,7 +258,7 @@ pub fn function(f: &IrFunction, shape: &OwnerShape<'_>) -> String {
 /// When a handler is cut into parts ("Handler parts" in `h2gen.h`).
 ///
 /// Clang's time on a function grows about as its lines^1.4
-/// (docs/lifter/notes/build-perf.md), and the few largest handlers are
+/// (docs/recompiler/emit/notes/build-perf.md), and the few largest handlers are
 /// about half of a cold build. A handler whose C is longer than `above`
 /// lines is emitted as static parts of about `part` lines each, cut at
 /// block starts in address order, behind a router with the handler's name.

@@ -1,4 +1,4 @@
-// The lifted game from the page's side (docs/runtime/web-runtime.md, "In the
+// The lifted game from the page's side (docs/runtime/web-runtime/web-runtime.md, "In the
 // page"): which file the game worker boots, the messages between the page
 // (LiftedGame.tsx) and the worker (gameWorker.ts), and how a step's report
 // reads. Pure, so test/liftedRun.test.ts covers it without a browser.

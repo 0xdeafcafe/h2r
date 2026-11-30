@@ -1,4 +1,4 @@
-//! The map package manifest (docs/game/maps.md §1), read from a package's
+//! The map package manifest (docs/formats/content/maps.md §1), read from a package's
 //! `manifest.toml`.
 //!
 //! ```toml
@@ -32,7 +32,7 @@
 //! description.ja = "..."     # likewise, from [package] description
 //! ```
 //!
-//! A map converted from Halo 1 (docs/halo1/multiplayer.md) is a derived
+//! A map converted from Halo 1 (docs/tools/h1/multiplayer/multiplayer.md) is a derived
 //! package holding one whole map per sandbox instead of `[[patch]]`:
 //!
 //! ```toml
@@ -76,7 +76,7 @@ pub struct Manifest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub result: Option<ResultInfo>,
     /// Display data for 1.0's multiplayer map list, for a map whose name the
-    /// disc doesn't have (docs/game/maps.md §4). Not part of the `MapId`.
+    /// disc doesn't have (docs/formats/content/maps.md §4). Not part of the `MapId`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub list: Option<ListInfo>,
     /// A converted map's variants, one whole map per sandbox. A package
@@ -101,18 +101,18 @@ pub struct Variant {
     pub sha256: Sha256,
     pub origin: Origin,
     /// Item swaps a precision game variant makes in this map at game start
-    /// (`boot::precision`; docs/halo1/multiplayer.md, "Precision
+    /// (`boot::precision`; docs/tools/h1/multiplayer/multiplayer.md, "Precision
     /// variants"). Not part of the `MapId`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub precision: Vec<Swap>,
     /// HUD references the HUD setting switches in this map at game start
-    /// (`boot::hud`; docs/halo1/hud.md). Not part of the `MapId`.
+    /// (`boot::hud`; docs/extensions/h1-runtime/hud.md). Not part of the `MapId`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub hud: Vec<HudSwap>,
     /// Where Halo 1's HUD centres the motion sensor's blips: an offset
     /// from the bottom-left corner, as Halo 2's own table at `0x47ff40`
     /// holds it (`boot::hud_swap` writes it there while Halo 1's HUD is
-    /// shown; docs/halo1/hud.md). Not part of the `MapId`.
+    /// shown; docs/extensions/h1-runtime/hud.md). Not part of the `MapId`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hud_sensor: Option<[i16; 2]>,
 }
@@ -137,7 +137,7 @@ pub struct Swap {
 }
 
 /// A converted campaign level's HUD pairs, written beside it as
-/// `<level>.hud.toml` (`boot::hud`; docs/halo1/hud.md): a campaign
+/// `<level>.hud.toml` (`boot::hud`; docs/extensions/h1-runtime/hud.md): a campaign
 /// folder's `campaign.toml` is a level list others write too, so the pairs
 /// live in a file of their own.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -166,7 +166,7 @@ impl LevelHud {
 }
 
 /// A variant's `origin`: the source of a map converted from another game
-/// (docs/halo1/multiplayer.md, "Importing"). Not part of the `MapId`.
+/// (docs/tools/h1/multiplayer/multiplayer.md, "Importing"). Not part of the `MapId`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Origin {
@@ -181,7 +181,7 @@ pub struct Origin {
 }
 
 /// The languages of the game's map list text, in the order its records hold
-/// them (docs/game/map-pack.md 8.1: nine languages a record).
+/// them (docs/formats/content/map-pack.md 8.1: nine languages a record).
 pub const LANGUAGES: [&str; 9] = ["en", "ja", "de", "fr", "es", "it", "ko", "zh", "pt"];
 
 /// `[list]`: how a new map appears in 1.0's multiplayer map list.
@@ -257,7 +257,7 @@ pub struct ForgeLayer {
     pub sha256: Sha256,
     /// The engine the map is built for, by its variant index, present only
     /// for a document whose objects have game types
-    /// (docs/game/forge-map-variants.md, "Game types"). Part of the `MapId`.
+    /// (docs/extensions/forge/forge-map-variants.md, "Game types"). Part of the `MapId`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub game: Option<u8>,
 }
@@ -360,7 +360,7 @@ impl Manifest {
     /// The identity a package with variants keeps whichever variant is
     /// loaded: from its first variant's origin (game and map), so the map
     /// list gives a converted map one ID in both sandboxes
-    /// (docs/halo1/multiplayer.md). `None` without variants.
+    /// (docs/tools/h1/multiplayer/multiplayer.md). `None` without variants.
     pub fn variants_key(&self) -> Option<MapId> {
         let o = &self.variants.first()?.origin;
         let key = format!("variants:{}:{}", o.game, o.map).to_ascii_lowercase();

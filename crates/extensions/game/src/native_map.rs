@@ -1,7 +1,7 @@
 //! The map and raw resource files behind the native render loaders.
 //!
 //! A live open serves every selector through the raw overlay
-//! ([`vfs::RawOverlay::global`], docs/editor/realtime-edits.md, "The edit
+//! ([`vfs::RawOverlay::global`], docs/apps/studio/realtime-edits.md, "The edit
 //! overlay"), so a world, model or image loaded after a live raw edit
 //! decodes the edited bytes; and reads the `Map` itself through it, so the
 //! tag metadata it decodes holds every live tag write too.

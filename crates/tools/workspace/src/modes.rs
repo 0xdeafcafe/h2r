@@ -1,7 +1,7 @@
 //! The `rules`, `variant` and `playlist` builders: game type scripts, the
 //! built-in list entries and the default hopper's playlists as package
-//! items (docs/editor/studio-redesign.md, "Contents";
-//! docs/game/rules-variants.md, "Built-in list entries").
+//! items (docs/apps/studio/studio-redesign.md, "Contents";
+//! docs/formats/variants/rules-variants.md, "Built-in list entries").
 //!
 //! None of them adds a tag. A script is read by the game when a record
 //! names it, so what the builders do is the part that needs no map: the

@@ -1,5 +1,5 @@
 //! What saving an edited bitmap image writes to the map
-//! (docs/editor/modeling.md, "Texture editing", "Writing"): a plan of
+//! (docs/tools/mesh-edit/modeling.md, "Texture editing", "Writing"): a plan of
 //! raw byte writes, new raw blocks and tag patches, with no map open and
 //! no file touched. The editor hands the plan to the map's save
 //! (`MapEditor::patch_raw`, `append_raw`, `patch_metadata`).

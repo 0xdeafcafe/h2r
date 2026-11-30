@@ -1,4 +1,4 @@
-//! The local action builder `0x186ab0` (docs/perf/sim-phantom-build.md,
+//! The local action builder `0x186ab0` (docs/live/sim-bench/sim-phantom-build.md,
 //! "The builder body in Rust"): one local user's control update, the
 //! dialog and input-block tests, the unit's weapon and grenade slots, the
 //! zoom and flashlight latches, the interaction search, the facing of a

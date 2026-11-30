@@ -1,4 +1,4 @@
-//! Bot brains off the game thread (docs/game/bots.md §5.5).
+//! Bot brains off the game thread (docs/live/bots/bots.md §5.5).
 //!
 //! A phantom's pad used to be sampled whole, read and think, when the
 //! simulation gathered its slot. In a batched [`Mode`] the first gather of

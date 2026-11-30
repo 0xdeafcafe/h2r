@@ -1,6 +1,6 @@
 //! A preview's game calls, on a thread and a connection of its own
-//! ([`spawn`]), in the order docs/editor/agent-api.md gives them. Every
-//! call is a game agent method (docs/runtime/agent-api.md); a method the
+//! ([`spawn`]), in the order docs/apps/studio/agent-api/agent-api.md gives them. Every
+//! call is a game agent method (docs/extensions/agent/agent-api.md); a method the
 //! game does not list is skipped with a note, or ends the job when the
 //! preview needs it.
 

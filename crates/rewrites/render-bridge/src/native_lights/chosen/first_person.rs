@@ -1,5 +1,5 @@
 //! A first-person object part and what the first-person light draw takes
-//! (docs/graphics/e3-lighting.md, "The flashlight and the first-person
+//! (docs/rewrites/native-render/lighting/e3-lighting.md, "The flashlight and the first-person
 //! pass"): each light's layers 12 and 13 over the first-person view's
 //! object parts, posed by their node rows.
 

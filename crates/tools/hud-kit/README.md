@@ -22,5 +22,5 @@ HUD elements of ours drawn by Halo 2's own HUD: a feature describes its HUD as k
 
 ## Docs
 
-- [game/hud-kit.md](../../../docs/game/hud-kit.md)
-- [editor/hud-editor.md](../../../docs/editor/hud-editor.md)
+- [game/hud-kit.md](../../../docs/tools/hud-kit/hud-kit.md)
+- [editor/hud-editor.md](../../../docs/tools/hud-edit/hud-editor.md)

@@ -6,13 +6,13 @@
 //! bitmap image/sequence/sprite records are decoded recursively in this stage.
 //! Localized text and compiled `unic` lists have a separate decoder in
 //! [`localization`]. Unknown nested records remain opaque; see
-//! `docs/formats/map-format.md` for evidence. Lighting and atmosphere have a separate
+//! `docs/formats/map/map-format.md` for evidence. Lighting and atmosphere have a separate
 //! decoder in [`lighting`], extending the shared [`structure`] lightmap reader.
 #![forbid(unsafe_code)]
 
 /// Little-endian slice readers and writers shared by the tag decoders and tools.
 pub mod bytes;
-/// The effects family (`effe`, `prt3`, `pmov`, ...); see `docs/formats/effects.md`.
+/// The effects family (`effe`, `prt3`, `pmov`, ...); see `docs/formats/tags/effects.md`.
 pub mod effects;
 /// Reviewed edits using the lossless cache writer.
 pub mod edit;
@@ -27,10 +27,10 @@ pub mod bitmap_grow;
 /// the globals tag: names, descriptions, pictures.
 pub mod ui_levels;
 /// Typed tag definitions: every field named or an explicit unknown span;
-/// see `docs/formats/tag-definitions.md`.
+/// see `docs/formats/tags/tag-definitions.md`.
 pub mod defs;
 /// Typed Rust structs generated from the definitions, for `sim-tags`
-/// (`docs/engine/tag-store.md`).
+/// (`docs/rewrites/sim-tags/tag-store.md`).
 pub mod rustgen;
 /// Tag layout schemas inferred from retail maps; relocation of any tag.
 pub mod schema;
@@ -38,28 +38,28 @@ pub mod schema;
 /// structure merged with the definitions' names.
 pub mod registry;
 /// The loose tag repository: one position-independent file per tag, extracted
-/// from retail maps and built back into maps; see `docs/formats/tag-repo.md`.
+/// from retail maps and built back into maps; see `docs/formats/tags/tag-repo.md`.
 pub mod repo;
 pub mod wire;
-/// Object collision and physics models (`coll`, `phmo`); see `docs/formats/collision.md`.
+/// Object collision and physics models (`coll`, `phmo`); see `docs/formats/tags/collision.md`.
 pub mod collision;
-/// Sound tags (`snd!`, `ugh!`); self-contained, see `docs/formats/sound.md`.
+/// Sound tags (`snd!`, `ugh!`); self-contained, see `docs/formats/tags/sound.md`.
 pub mod sound;
-/// User-interface tags (`wgit`, `wgtz`, `wigl`, `skin`); self-contained, see `docs/formats/ui.md`.
+/// User-interface tags (`wgit`, `wgtz`, `wigl`, `skin`); self-contained, see `docs/formats/tags/ui.md`.
 pub mod ui;
-/// Animation graphs (`jmad`) and their compressed frame data; see `docs/formats/animation.md`.
+/// Animation graphs (`jmad`) and their compressed frame data; see `docs/formats/tags/animation.md`.
 pub mod anim;
-/// Sparse keys for a decoded clip: the animation editor's key reduction; see `docs/editor/studio-redesign.md`.
+/// Sparse keys for a decoded clip: the animation editor's key reduction; see `docs/apps/studio/studio-redesign.md`.
 pub mod anim_keys;
 pub mod anim_sample;
-/// The `jmad` animation encoder (codecs 1, 3 and 8); see `docs/formats/animation.md`.
+/// The `jmad` animation encoder (codecs 1, 3 and 8); see `docs/formats/tags/animation.md`.
 pub mod anim_write;
-/// Object family (`obje` subtypes, `hlmt`, `itmc`, `vehc`); see `docs/formats/objects.md`.
+/// Object family (`obje` subtypes, `hlmt`, `itmc`, `vehc`); see `docs/formats/tags/objects.md`.
 pub mod object;
 /// Materials resolved from `shad` tags into ordered, ready-to-draw passes.
 pub mod material;
 /// Shader instances, templates and passes (`shad`, `stem`, `spas`); see
-/// `docs/formats/shader-instances.md`.
+/// `docs/formats/tags/shader-instances.md`.
 pub mod shader;
 pub mod scope_zoom;
 pub mod weapon_hud;
@@ -67,7 +67,7 @@ pub mod weapon_hud;
 /// Marks converted variable-speed H1 projectiles in the numerically
 /// zero guidance scalar at +0x198 (H2 tests it against zero at 0xf88df).
 pub const H1_PROJECTILE_VELOCITY_CURVE: u32 = (-0.0_f32).to_bits();
-/// Lightmap, sky and atmosphere tags; see `docs/formats/lighting.md`.
+/// Lightmap, sky and atmosphere tags; see `docs/formats/tags/lighting.md`.
 pub mod lighting;
 #[cfg(test)]
 mod lighting_tests;
@@ -85,17 +85,17 @@ pub use decode::*;
 // `geometry` is the one section decoder (block info, raw block, fixups,
 // parts, indices, vertex streams), driven by a per-owner `SectionLayout`.
 // `model` reads `mode` tags, `structure` reads `sbsp`/`ltmp` render blocks.
-// Provenance: docs/formats/map-format.md ("Render-model geometry") and
-// docs/formats/structure-bsp.md.
+// Provenance: docs/formats/map/map-format.md ("Render-model geometry") and
+// docs/formats/tags/structure-bsp.md.
 pub mod geometry;
-/// The section encoder, the decoder's inverse (docs/editor/modeling-targets.md).
+/// The section encoder, the decoder's inverse (docs/tools/mesh-edit/modeling-targets.md).
 pub mod geometry_write;
 pub mod model;
 pub mod structure;
 #[cfg(test)]
 mod structure_tests;
 // ---- end geometry sections -------------------------------------------------
-// AI pathfinding data in structure BSPs: docs/formats/pathfinding.md.
+// AI pathfinding data in structure BSPs: docs/formats/tags/pathfinding.md.
 pub mod pathfinding;
 #[cfg(test)]
 mod pathfinding_tests;

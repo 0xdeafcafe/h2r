@@ -1,4 +1,4 @@
-//! Physics reads and events of the world API (docs/game/rules-world-api.md,
+//! Physics reads and events of the world API (docs/formats/rules/rules-world-api.md,
 //! "Physics"): `airborne`, `crouching`, `primed`, `on touchdown` and the
 //! sight table behind `sees`, on the fake game. Every invented fixture; no
 //! game data. `push` and `launch` wait on R9 and have no entry.

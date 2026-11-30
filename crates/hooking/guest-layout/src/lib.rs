@@ -1,5 +1,5 @@
 //! Typed guest layouts: one definition per Halo 2 structure, and the one
-//! table of guest global addresses (docs/engine/guest-layout.md).
+//! table of guest global addresses (docs/hooking/guest-layout/guest-layout.md).
 //!
 //! A layout is declared once with [`layout!`]: a field's offset, type and
 //! evidence sit on one line, and readers name the field (`Unit::PLAYER`,
@@ -19,7 +19,7 @@
 //!
 //! What sits on top: `sim-state` (docs/engine/sim-review.md
 //! lane 6) builds `ObjectView`/`UnitView` and `SimRead` over [`object`],
-//! [`unit`], [`player`] and [`game`] (docs/engine/sim-rewrite-objects.md
+//! [`unit`], [`player`] and [`game`] (docs/rewrites/sim-objects/sim-rewrite-objects.md
 //! section 8). Bots, telemetry and the agent API read the same
 //! definitions, so a layout fix lands once.
 //!

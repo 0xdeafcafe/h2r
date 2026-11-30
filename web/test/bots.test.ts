@@ -1,4 +1,4 @@
-// Clanker bots in a game (docs/game/bots.md §6): players in the game record
+// Clanker bots in a game (docs/live/bots/bots.md §6): players in the game record
 // and the live view, with their own names and a BOT mark, a bot with a server account (an xuid) links to its page, a host's own
 // Clanker does not, and game-only: a kill of a bot or a death to one stays out of
 // the human's career. The scoreboard and carnage report are compiled for the

@@ -2,7 +2,7 @@
 // the manner of a late-1990s PC, our own words and layout (no vendor's
 // screen), typed out over a few seconds on the monitor's glass, with the
 // speaker's beep and the disk's clicks (crtAudio.ts, `pcBeep`, `pcSeek`).
-// See docs/runtime/web-room.md, "The PC".
+// See docs/apps/h2-web/web-room.md, "The PC".
 
 import * as THREE from "three";
 import type { RoomSound } from "./crtAudio";

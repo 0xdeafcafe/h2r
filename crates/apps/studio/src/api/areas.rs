@@ -1,6 +1,6 @@
 //! `area.list`, `area.select`, `area.mode` and `area.hover`: picking a BSP
 //! area (a structure BSP's cluster or instanced geometry definition) as the
-//! viewport, the Outliner and the Inspector do (docs/editor/modeling.md,
+//! viewport, the Outliner and the Inspector do (docs/tools/mesh-edit/modeling.md,
 //! "Picking an area"). Select and mode go through `Action::Area`, so an
 //! agent's pick is the window's.
 

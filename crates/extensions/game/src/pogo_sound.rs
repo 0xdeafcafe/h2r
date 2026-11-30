@@ -1,4 +1,4 @@
-//! The Pogo Stick's sounds (docs/game/pogo-stick.md, "Sounds"): the
+//! The Pogo Stick's sounds (docs/live/superbounce/pogo-stick.md, "Sounds"): the
 //! piston going in, springing out and easing out, for the local players.
 //!
 //! The clips are ours (`content/pogo/sounds/*.wav`, synthesised by

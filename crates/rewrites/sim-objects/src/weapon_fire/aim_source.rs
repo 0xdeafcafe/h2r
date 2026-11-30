@@ -1,5 +1,5 @@
 //! The weapon aim source `1fddd0` as a typed kernel
-//! (docs/engine/lifted-to-rust-map.md, "Weapon fire"), read at its address
+//! (docs/rewrites/sim-bridge/lifted-to-rust-map.md, "Weapon fire"), read at its address
 //! with `h2 disasm`.
 //!
 //! `1fddd0 (eax: player, edi: out vector, edx: reference point; stack: aim,

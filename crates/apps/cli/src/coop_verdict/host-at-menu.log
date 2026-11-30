@@ -16,7 +16,7 @@ registered 18854 entries, 64140 resumes in 2.5s
 map packages: 0 package(s) in /Users/u/Library/Application Support/h2recomp/coop-test/alpha/data/maps
 fallback: analyzed the image for the interpreter in 0.0s
 d3d: rendering at 1x; the guest sees a 1x reference
-agent: listening on /Users/u/Library/Caches/h2recomp/coop-alpha.sock (docs/runtime/agent-api.md)
+agent: listening on /Users/u/Library/Caches/h2recomp/coop-alpha.sock (docs/extensions/agent/agent-api.md)
 coop-live: co-op takes up to 3 players (coop.max_players)
 coop-live: 15 campaign levels (15 named)
 feature plan: feature live-telemetry: on

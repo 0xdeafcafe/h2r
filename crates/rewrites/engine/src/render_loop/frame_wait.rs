@@ -1,4 +1,4 @@
-//! The engine frame wait `0x0012b2e0` in Rust (docs/runtime/sim.md §2,
+//! The engine frame wait `0x0012b2e0` in Rust (docs/live/sim-bench/sim.md §2,
 //! "Frame timing"): the words it leaves for frame timing, and the watch
 //! that stops a wait no vblank will end.
 //!

@@ -1,4 +1,4 @@
-//! Which state differs first between two sim reports (docs/runtime/sim.md,
+//! Which state differs first between two sim reports (docs/live/sim-bench/sim.md,
 //! "Finding the first differing state").
 //!
 //! A report's `state_components_v1` is a per-tick breakdown of the state

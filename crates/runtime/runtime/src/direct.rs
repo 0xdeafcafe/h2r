@@ -69,7 +69,7 @@
 //! `depth` drops to the floor so nothing is replayed twice.
 //!
 //! Calls in place from Rust ([`ExecCtx::call_inline`];
-//! docs/perf/sim-10x-callouts.md). A Rust handler that would return
+//! docs/runtime/sim-10x-callouts.md). A Rust handler that would return
 //! `CALL target` to the runner and be entered again at the return site
 //! makes the call as a generated caller does instead: the same room and
 //! quiet tests, the same transfer and frame record, the entry table's

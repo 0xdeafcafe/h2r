@@ -1,4 +1,4 @@
-//! The players' typed records (docs/engine/sim-world.md, "Typed records"):
+//! The players' typed records (docs/rewrites/sim-world/sim-world.md, "Typed records"):
 //! [`Player`], one datum of retail's players array, and [`PlayerGlobals`],
 //! the players' globals block. Both keep retail's layout in `bytes` storage,
 //! so the phases that still address a field by its datum offset

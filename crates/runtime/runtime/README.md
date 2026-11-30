@@ -129,7 +129,7 @@ wake bit on the exact access that exhausts the budget; slow helpers and every
 handler exit settle the count into the context. No lock spans a handler,
 helper call or transfer. A view or RAM pointer must not escape its invocation,
 and accessor buffers must not alias the RAM view. See the emitter contract
-for the full foreign-code protocol and `docs/perf/guest-memory.md` for measurements.
+for the full foreign-code protocol and `docs/recompiler/emit/guest-memory.md` for measurements.
 
 ### Range protection, unmapping and physical reservations
 
@@ -196,7 +196,7 @@ DATA exports get backing. `load_xbe` reserves nothing. From the retail XBE,
 `XPhysicalAlloc(0x30e4000, 0x61000, 0, PAGE_READWRITE)` at `0x0012b43e`
 (`0x002d156a`, which becomes MmAllocateContiguousMemoryEx with low 0x61000 and
 high 0x3144fff). It drops the result. The game's `tag-arena` feature grows that
-request and the cursors to the reserved end (docs/formats/map-format.md, "The
+request and the cursors to the reserved end (docs/formats/map/map-format.md, "The
 tag arena"). Carvers such as `0x0001db10` subtract
 from the cursor, OR in `0x80000000` and call XPhysicalProtect with 0x404. Budget
 on the retail image: 0xf1c000 bytes lie outside the arena (as on a retail
@@ -468,5 +468,5 @@ check the resume table before entry dispatch.
 
 ## Performance instrumentation
 
-See [performance](../../../docs/perf/guest-memory.md) for opt-in per-context counters,
+See [performance](../../../docs/recompiler/emit/guest-memory.md) for opt-in per-context counters,
 coarse timers, generated `H2_PERF=1` counters, and the menu FPS acceptance test.

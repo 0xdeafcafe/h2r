@@ -449,9 +449,9 @@ Prints every finding of the kit's checks for each resting state (the spec
 against the disc, content, layout, what was drawn, consistency), and puts
 them in the state's JSON as `findings`, with each widget's drawn footprint
 as `drawn`. --strict exits non-zero when any state has a finding.
-docs/game/ui-builder.md.";
+docs/extensions/game/ui-builder.md.";
 
-const SHEET_USAGE: &str = "usage: h2 ui sheet [--synthetic] [--disc disc.iso] [--out DIR]\n\nEvery screen of ours in every state, as `h2 ui preview` draws them, and\nsheet.png with all of them on one page, into DIR (default\n$RUSH_KEEP/ui-builder). docs/game/ui-builder.md.";
+const SHEET_USAGE: &str = "usage: h2 ui sheet [--synthetic] [--disc disc.iso] [--out DIR]\n\nEvery screen of ours in every state, as `h2 ui preview` draws them, and\nsheet.png with all of them on one page, into DIR (default\n$RUSH_KEEP/ui-builder). docs/extensions/game/ui-builder.md.";
 
 /// The options `preview` and `sheet` share.
 #[derive(Default)]
@@ -523,7 +523,7 @@ fn animation_phases(value: &str) -> Result<Vec<boot::ui_kit::animation::Phase>> 
     Ok(vec![phase])
 }
 
-const INJECT_USAGE: &str = "usage: h2 ui inject [--map mainmenu|shared|single_player_shared] [--disc disc.iso] [--data DIR]\n\nBuilds the map with its retail edits (content/ui/retail-edits) and our screens\nthrough the baked UI package, caches it under DATA/packages/cache/ and runs\nthe h2 ui --all checks on it. The editor can open the result as a loose map. docs/game/ui-in-maps.md.";
+const INJECT_USAGE: &str = "usage: h2 ui inject [--map mainmenu|shared|single_player_shared] [--disc disc.iso] [--data DIR]\n\nBuilds the map with its retail edits (content/ui/retail-edits) and our screens\nthrough the baked UI package, caches it under DATA/packages/cache/ and runs\nthe h2 ui --all checks on it. The editor can open the result as a loose map. docs/extensions/game/ui-in-maps.md.";
 
 /// `h2 ui inject`: the map with our screens in it, built or read from the
 /// host cache, and checked the way `h2 ui --all` checks a map.
@@ -590,7 +590,7 @@ fn inject(args: &[String]) -> Result<()> {
     Ok(())
 }
 
-const EXPORT_USAGE: &str = "usage: h2 ui export-yaml [--out DIR]\n\nWrites every screen of ours (boot::ui_kit::screens::NAMES) as its doc,\nDIR/screens/<name>.yaml, and DIR/design.yaml with the tokens and presets\nthe screens use, starting from DIR/design.yaml (default DIR content/ui).\ndocs/game/ui-builder.md \"Screens in YAML\".";
+const EXPORT_USAGE: &str = "usage: h2 ui export-yaml [--out DIR]\n\nWrites every screen of ours (boot::ui_kit::screens::NAMES) as its doc,\nDIR/screens/<name>.yaml, and DIR/design.yaml with the tokens and presets\nthe screens use, starting from DIR/design.yaml (default DIR content/ui).\ndocs/extensions/game/ui-builder.md \"Screens in YAML\".";
 
 /// `h2 ui export-yaml`: the screens' presentation, from their Rust, as the
 /// files in `content/ui/` (`boot::ui_kit::data::export`).
@@ -613,7 +613,7 @@ fn export_yaml(args: &[String]) -> Result<()> {
 }
 
 /// `h2 ui preview`: a screen of ours drawn offline in its states
-/// (docs/game/ui-builder.md).
+/// (docs/extensions/game/ui-builder.md).
 fn preview(args: Vec<String>) -> Result<()> {
     use boot::ui_kit::{preview, screens};
     let Some(a) = draw_args(args, PREVIEW_USAGE)? else {

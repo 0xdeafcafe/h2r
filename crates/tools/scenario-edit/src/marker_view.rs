@@ -1,4 +1,4 @@
-//! The game type markers of an open map (docs/game/gametype-markers.md,
+//! The game type markers of an open map (docs/formats/game-markers/gametype-markers.md,
 //! "Drawing", "Studio"): the session's placements and trigger volumes
 //! turned into the shared `game_markers` shapes, placed in the world, and
 //! into the triangle and line lists of the layer each belongs to
@@ -89,7 +89,7 @@ impl Placed {
 /// has one) in the plane through the plate's centre that faces `eye`: the
 /// plate is turned about the upright, and scaled by
 /// [`game_markers::form::icon_scale`] of its distance from the eye so
-/// the icon keeps its size on screen (docs/game/gametype-marker-forms.md,
+/// the icon keeps its size on screen (docs/formats/game-markers/gametype-marker-forms.md,
 /// "The parts of a marker"). A plate exactly under or over the eye keeps
 /// the marker's front. Without an eye the plate keeps its authored size and orientation.
 pub fn mesh_turned(

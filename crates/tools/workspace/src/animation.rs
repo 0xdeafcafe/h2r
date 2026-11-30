@@ -1,4 +1,4 @@
-//! The package animation builder (docs/editor/studio-redesign.md,
+//! The package animation builder (docs/apps/studio/studio-redesign.md,
 //! "The animation editor"). It changes the clip's record and its raw
 //! resource, keeping every unrelated field and fixup in the graph.
 

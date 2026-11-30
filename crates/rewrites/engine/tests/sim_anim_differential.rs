@@ -4,7 +4,7 @@
 //!
 //! The native body replaces a whole subtree, so the comparison is final
 //! state, not the store transcript: guest memory outside the dead stack
-//! and the family's scratch globals (docs/engine/anim-sampling.md
+//! and the family's scratch globals (docs/rewrites/sim-anim/anim-sampling.md
 //! "Writes"), the callee-saved registers, `esp`, the return target,
 //! MXCSR and the x87 control, status and tag words. Each case runs the
 //! native body cold (empty clip store) on host lanes and warm (the clip

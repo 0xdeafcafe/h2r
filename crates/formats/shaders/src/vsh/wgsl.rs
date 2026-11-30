@@ -136,7 +136,7 @@ pub struct VertexUniforms {
     /// 0 at the guest's size. A target rendered at `s` times the guest's
     /// size takes `(2 s - 1) / (4 s)` (`gfx::renderer::window_shift`), so
     /// an edge on a guest pixel centre covers whole blocks of host pixels,
-    /// as it covers whole pixels at 1x (docs/graphics/high-resolution.md,
+    /// as it covers whole pixels at 1x (docs/rewrites/native-render/post/high-resolution.md,
     /// "Half-pixel and texel offsets"). Above 0 it also turns the 1/16
     /// truncation off, so seams between draws stay closed at scale
     /// ("Subpixel snapping and cracks").
@@ -313,7 +313,7 @@ fn xvs_lit(s: vec4f) -> vec4f {
 // lands up to 1/16 of a guest pixel off the neighbouring draw's edge: at
 // 1x that sliver covers few pixel centres, at 4x it is a quarter of a host
 // pixel wide and shows as a see-through line along the seam
-// (docs/graphics/high-resolution.md, "Subpixel snapping and cracks").
+// (docs/rewrites/native-render/post/high-resolution.md, "Subpixel snapping and cracks").
 fn xvs_fixup(p: vec4f) -> vec4f {
     let shift = vec2f(xvs.viewport.w, xvs.clip.w);
     let window = p.xy * xvs.ui_transform.xy + xvs.ui_transform.zw;
@@ -462,7 +462,7 @@ pub fn translate(
     }
     s.push_str("    var a0: i32 = 0;\n");
     if local_consts {
-        // Constant writes stay within this vertex; see docs/graphics/shaders.md.
+        // Constant writes stay within this vertex; see docs/formats/shaders/shaders.md.
         s.push_str("    var cw = xvs.c;\n");
     }
     for (i, inst) in program.instructions.iter().enumerate() {

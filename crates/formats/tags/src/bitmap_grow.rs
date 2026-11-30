@@ -1,5 +1,5 @@
 //! A bitmap tag taken apart into its records and laid out again, with
-//! images or sequences added (docs/editor/modeling.md, "Texture editing",
+//! images or sequences added (docs/tools/mesh-edit/modeling.md, "Texture editing",
 //! "Adding images").
 //!
 //! A `bitm` is a header (`0x4c`, schema `BitmapHeader`) with two blocks:

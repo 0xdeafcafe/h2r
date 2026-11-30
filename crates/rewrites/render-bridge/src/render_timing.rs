@@ -1,7 +1,7 @@
 //! Exclusive render time by frame, view list and view. The frame entry
 //! brackets the render phase on the game thread. The Rust frame runs
 //! the inner view clocks through `hooks::render_rows`.
-//! See docs/perf/notes/gameplay-budget.md for the guest measurements.
+//! See docs/live/sim-bench/notes/gameplay-budget.md for the guest measurements.
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -195,7 +195,7 @@ pub struct Site {
 pub const SCENE_PASSES_END: u32 = 0x0002_c336;
 
 /// The functions `render_scene_passes` calls (all direct calls, read with
-/// `h2 disasm`; docs/graphics/render-loop.md).
+/// `h2 disasm`; docs/rewrites/engine/render-loop.md).
 pub const SCENE_CALLEES: [u32; 37] = [
     0x0001_3450,
     0x0001_3630,
@@ -606,7 +606,7 @@ impl RenderTiming {
         s.run.clone()
     }
 
-    /// Why a machine snapshot must wait (docs/runtime/snapshots.md): a
+    /// Why a machine snapshot must wait (docs/runtime/snapshot/snapshots.md): a
     /// stage is open, between its before and after observers, so the stage
     /// stack (and, for the frame, the frame stats' render scope) is host
     /// state a load could not match. Between frames there is nothing but
@@ -630,7 +630,7 @@ impl Feature for RenderTiming {
     fn manifest(&self) -> Manifest {
         Manifest::new(ID, "Render front-end timing")
             .off_by_default()
-            .doc("docs/perf/notes/gameplay-budget.md")
+            .doc("docs/live/sim-bench/notes/gameplay-budget.md")
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {

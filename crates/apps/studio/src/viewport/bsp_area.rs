@@ -1,4 +1,4 @@
-//! The geometry mode's picture of BSP areas (docs/editor/modeling.md,
+//! The geometry mode's picture of BSP areas (docs/tools/mesh-edit/modeling.md,
 //! "Picking an area"): the pointer picks the one cluster under it, the
 //! hovered area gets one thin outline and a one-line name chip at the
 //! cursor, the selected one a solid outline and a line at the bottom of

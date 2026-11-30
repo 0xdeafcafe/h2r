@@ -36,7 +36,7 @@ pub struct NativeWorldLayers;
 
 impl Feature for NativeWorldLayers {
     fn manifest(&self) -> Manifest {
-        Manifest::new(ID, "World and object opaque layers").always_on().doc("docs/graphics/native-renderer.md")
+        Manifest::new(ID, "World and object opaque layers").always_on().doc("docs/rewrites/native-render/native-renderer.md")
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {

@@ -1,5 +1,5 @@
 //! Cloud saves for one signed-in account, as every host starts them:
-//! `h2 play` and the tvOS and iOS apps (docs/live/live-cloud-saves.md).
+//! `h2 play` and the tvOS and iOS apps (docs/live/cloud-saves/live-cloud-saves.md).
 //! [`start`] merges the account's saves into the data root before the game
 //! reads them, then runs the push [`Worker`] while it plays.
 

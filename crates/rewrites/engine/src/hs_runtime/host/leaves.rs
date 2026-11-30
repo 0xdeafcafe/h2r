@@ -1,5 +1,5 @@
 //! The guest leaves the generated builtins call (`scripts/hs-gen.py`,
-//! docs/engine/hs_vm.md, "The generator"). One `leaf_<address>` per retail
+//! docs/formats/hs/hs_vm.md, "The generator"). One `leaf_<address>` per retail
 //! function, hand-written once: the generator emits the evaluator, its host
 //! method and its cases for every leaf named here, and lists the leaves it
 //! finds with no port by callee.

@@ -1,5 +1,5 @@
-//! `stage.*` (docs/editor/content-stage.md, "The agent flow";
-//! docs/editor/agent-api-workspace.md, "The content stage"): the content
+//! `stage.*` (docs/apps/studio/content-stage.md, "The agent flow";
+//! docs/apps/studio/agent-api/agent-api-workspace.md, "The content stage"): the content
 //! stage on Studio's own game, registered in [`super::seams`].
 //!
 //! `stage.open` builds the stage project (`project.build`, kit `StageKit`),

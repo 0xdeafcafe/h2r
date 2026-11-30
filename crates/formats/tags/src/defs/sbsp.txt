@@ -1,6 +1,6 @@
 # sbsp: structure BSP. Names from crates/formats/tags/src/structure.rs (StructureRender), pathfinding.rs
 # (PathfindingData), collision.rs (Bsp::decode_structure), crates/apps/cli/src/live_weather.rs and
-# crates/tools/h1convert/src/ambience.rs; evidence in docs/formats/structure-bsp.md, pathfinding.md, mopp.md.
+# crates/tools/h1convert/src/ambience.rs; evidence in docs/formats/tags/structure-bsp.md, pathfinding.md, mopp.md.
 # The schema infers the cluster (+0x9c, engine stride 0xb0), material (+0xa4) and instanced
 # definition (+0x138, engine stride 0xc8) elements too small, so their fields stay typed-only here.
 group sbsp 0x23c align 16

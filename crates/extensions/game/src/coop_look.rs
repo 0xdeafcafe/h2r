@@ -34,7 +34,7 @@ const ACTION_BYTES: u32 = 0x5c;
 
 /// A film's update: write each local user's recorded facing to its
 /// player-control look (`PC_YAW`, `PC_PITCH`), so a first-person view
-/// looks where the recording looked (docs/game/theater-design.md,
+/// looks where the recording looked (docs/live/theater-state/theater-design.md,
 /// "What the guest is given while a film plays"). `update` is the
 /// 0x4048-byte record, read as a tick input (`engine::players_seam::tick_input`):
 /// its action mask and the entries by player datum index. A user with no subject (dead, in a vehicle, a
@@ -457,7 +457,7 @@ impl Feature for Look {
             "coop-look-prediction",
             "Draw pending synchronous co-op guest look",
         )
-        .doc("docs/live/live-coop.md")
+        .doc("docs/live/coop/live-coop.md")
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), hooks::BuildError> {

@@ -1,4 +1,4 @@
-//! `host.pause` and `host.step` (docs/runtime/agent-api.md, "Window pause
+//! `host.pause` and `host.step` (docs/extensions/agent/agent-api.md, "Window pause
 //! and frame step"): the window's own pause (Cmd+P's) over the agent API,
 //! through [`agent_proto::host_pause`]'s hub.
 //!

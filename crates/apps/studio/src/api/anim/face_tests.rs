@@ -1,4 +1,4 @@
-//! `sound.face` (docs/editor/rich-editors.md, slice A3) over two invented
+//! `sound.face` (docs/apps/studio/rich-editors.md, slice A3) over two invented
 //! maps: the two-bone stickman of `anim.*`'s tests for the pose, and the
 //! sound with a mouth curve of `sound.*`'s tests for the weight. Every
 //! byte is invented.

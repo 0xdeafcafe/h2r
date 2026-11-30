@@ -1,4 +1,4 @@
-//! Firefight on Live (docs/game/firefight.md, "Scoring and stats"): the two
+//! Firefight on Live (docs/formats/firefight/firefight.md, "Scoring and stats"): the two
 //! game events the host reports, and the summary the stats projection
 //! reads out of them.
 //!

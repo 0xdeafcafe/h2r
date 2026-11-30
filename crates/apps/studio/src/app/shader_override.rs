@@ -1,8 +1,8 @@
-//! WGSL overrides from the Shader tab (docs/editor/rich-editors.md,
+//! WGSL overrides from the Shader tab (docs/apps/studio/rich-editors.md,
 //! "Shaders", slice S5): the text of a pass's linked program edited here,
 //! checked as the game would parse it, saved as an override file in the
 //! directory the game watches, and the game told to read it again
-//! (`render.reload`, docs/graphics/hot-iteration.md). A revert removes the
+//! (`render.reload`, docs/platform/hot-render/hot-iteration.md). A revert removes the
 //! file and reloads.
 //!
 //! An override changes how our renderer draws. It is never written into a

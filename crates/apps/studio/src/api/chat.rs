@@ -1,5 +1,5 @@
 //! `chat.*`: the Chat panel over the agent API (`ai::session`;
-//! docs/editor/agent-api-media.md, "Chat").
+//! docs/apps/studio/agent-api/agent-api-media.md, "Chat").
 //!
 //! A model drives Studio through its own agent API: the tools of a turn
 //! are the method table ([`crate::ai::tools::chat_tools`]), and each call

@@ -1,4 +1,4 @@
-//! `set_loadout` on the host (docs/game/rules-world-api.md, "Loadouts"):
+//! `set_loadout` on the host (docs/formats/rules/rules-world-api.md, "Loadouts"):
 //! the player's living unit gets the weapons the script names, at the
 //! next tick boundary.
 //!

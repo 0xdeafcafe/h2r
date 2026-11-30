@@ -1,5 +1,5 @@
-//! The biped update's leaves (slice 7a of docs/engine/sim-rewrite-objects.md;
-//! contracts in docs/engine/object-update.md, "Slice 7a bodies"): the
+//! The biped update's leaves (slice 7a of docs/rewrites/sim-objects/sim-rewrite-objects.md;
+//! contracts in docs/rewrites/sim-objects/object-update.md, "Slice 7a bodies"): the
 //! register-level bodies of the carrier `baf40`, the animation kind `dd300`,
 //! the landing test `e4050` and the seconds-to-ticks conversion `1469f0`,
 //! which other register-level trees still fuse. The update `dd360` itself is

@@ -1,5 +1,5 @@
 //! The Chat panel in the bottom dock of every scope
-//! (docs/editor/editor-guide-content.md, "Chatting with Studio"): a model
+//! (docs/apps/studio/guide/editor-guide-content.md, "Chatting with Studio"): a model
 //! that drives Studio through its own agent API (`ai::session`,
 //! `api/chat.rs`).
 //!

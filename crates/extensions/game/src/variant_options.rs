@@ -1,5 +1,5 @@
 //! Our added game variant choices in the game's own editor
-//! (docs/game/game-options.md, "Showing them").
+//! (docs/extensions/game/game-options.md, "Showing them").
 //!
 //! Every editor row is a `sily` setting definition with a block of options
 //! (`+0x1c` count, `+0x20` address; `0xc` bytes each: default flag, value,

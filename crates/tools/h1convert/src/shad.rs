@@ -266,7 +266,7 @@ pub const FADE_PERPENDICULAR: u16 = 1;
 pub const FADE_PARALLEL: u16 = 2;
 
 /// An animated stem's instance tree (postprocess `+0x1c` to `+0x54`,
-/// docs/formats/shader-instances.md): one LOD whose mask names the
+/// docs/formats/tags/shader-instances.md): one LOD whose mask names the
 /// animated layer, every layer's pass range, one implementation's five
 /// animation ranges, and the bindings, all reading property range 0.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -1945,7 +1945,7 @@ pub const SOSO_NOT_ALPHA_TESTED: u16 = 1 << 2;
 /// bump map's alpha (slot 0), not the base's, so the object converter
 /// binds a flat bump cut out where the base is
 /// (`h1_assets::bitmaps::mask::cutout_bump`, converter version 92; shown live on
-/// Blood Gulch's whitebark tree, docs/halo1/objects.md "Cut-out model
+/// Blood Gulch's whitebark tree, docs/tools/h1/objects/objects.md "Cut-out model
 /// shaders").
 pub fn soso_alpha_tested(flags: u16, base_has_alpha: bool) -> bool {
     flags & SOSO_NOT_ALPHA_TESTED == 0 && base_has_alpha
@@ -2062,7 +2062,7 @@ pub fn textureless_layout(group: h1map::Group, bytes: &[u8]) -> Option<&'static 
     // A model shader with no map, no reflection and no change colour (the
     // `invisible` of the spray and waterfall emitters): its base and detail
     // bind white and neutral as a map-less `senv`'s do, the white lit
-    // surface `docs/halo1/role-audit.md` gives the waterfall emitter.
+    // surface `docs/tools/h1/objects/role-audit.md` gives the waterfall emitter.
     if group == h1map::Group::new(b"soso")
         && zero(0x28, 2)
         && zero(SOSO_CHANGE_COLOUR, 2)
@@ -3158,7 +3158,7 @@ pub fn soso_multipurpose(h1: &h1map::H1Map, tag: &h1map::Tag) -> Option<h1map::T
 /// object's change colour A to D, which tints the diffuse where the
 /// multipurpose map's blue says (on the Xbox disc; the cyborg's armour
 /// plates are blue there, its undersuit not). V (every `soso` on the
-/// disc, docs/halo1/objects.md "Change colours"): 1 on the scenery,
+/// disc, docs/tools/h1/objects/objects.md "Change colours"): 1 on the scenery,
 /// vehicles, Covenant and doors that have one, 2 on the marines' faces and
 /// the Flood, 3 on the cyborg's armour, visor and first-person hands; no
 /// object's model reads two of A and C.

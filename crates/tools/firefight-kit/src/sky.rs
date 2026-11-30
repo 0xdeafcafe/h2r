@@ -1,4 +1,4 @@
-//! Drop pods the kit carries (docs/game/firefight.md, "Drop pods"): the
+//! Drop pods the kit carries (docs/formats/firefight/firefight.md, "Drop pods"): the
 //! pod tag, two pools of parked pods, a fall for each drop zone with a
 //! clear column and one for each player start under open sky.
 //!

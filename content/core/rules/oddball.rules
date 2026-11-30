@@ -1,7 +1,7 @@
 // Oddball (engine index 3): balls at the type-4 spawns, a point for each
 // second a player holds one, carrier traits, and a dropped ball's reset.
-// docs/game/rules-engine.md, "Porting the seven engines"; the retail rules
-// it follows are in docs/game/rules-engine-modes.md, "Oddball".
+// docs/formats/rules/rules-engine.md, "Porting the seven engines"; the retail rules
+// it follows are in docs/formats/rules/rules-engine-modes.md, "Oddball".
 //
 // The script owns its balls: it makes each at its spawn (`spawn_objective`,
 // retail's ball spawn 0x2bc1f0), returns a ball left lying for the reset
@@ -24,7 +24,7 @@ requires hud.widgets, hud.waypoints
 
 label oddball_spawn: objects
 
-// The HUD (docs/game/game-types-without-carriers.md, "The display"): the
+// The HUD (docs/formats/rules/game-types-without-carriers.md, "The display"): the
 // ball's holder, the seconds that player has held it and a banner for a
 // pickup or a drop. The mark follows the ball that is held, or the first
 // one lying: over its carrier, or where it lies.

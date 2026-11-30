@@ -1,5 +1,5 @@
 //! The paired game's picture: `render.picture` read for the Game panel
-//! (docs/editor/game-view.md, "Frames" and "Attached mode").
+//! (docs/apps/studio/game-view.md, "Frames" and "Attached mode").
 //!
 //! A [`Picture`] opens the game's shared-memory ring on a connection of its
 //! own. A thread keeps that connection: it makes the `render.picture.open`

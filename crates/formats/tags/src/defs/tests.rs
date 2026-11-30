@@ -669,7 +669,7 @@ fn builtin_applies_timings_for_the_covered_groups() {
 
 /// Every `view=` in the checked-in definitions cites its source: an `E`
 /// or `V` word in the meaning, or the retail reference
-/// (`docs/editor/rich-editors.md`, "Colours"). The colour forms of slice
+/// (`docs/apps/studio/rich-editors.md`, "Colours"). The colour forms of slice
 /// C2 are on their fields.
 #[test]
 fn builtin_view_lines_cite_their_source() {

@@ -1,5 +1,5 @@
 //! The object system's four lifecycle slots as [`crate::lifecycle::Slot::Native`]
-//! bodies (docs/engine/world-teardown.md, lane L3, row 27): the kernels of
+//! bodies (docs/rewrites/engine/world-teardown.md, lane L3, row 27): the kernels of
 //! [`sim_objects::table::lifecycle`] run over the driver's [`Cx`] and the
 //! process's object table (`sim_objects::store::OBJECT_TABLE`).
 //!

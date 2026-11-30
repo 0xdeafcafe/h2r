@@ -156,7 +156,7 @@ impl hooks::Feature for Monitor {
             "agent-audio",
             "Agent API: records looping-sound transitions",
         )
-        .doc("docs/runtime/agent-api.md")
+        .doc("docs/extensions/agent/agent-api.md")
     }
 
     fn build(&self, b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {

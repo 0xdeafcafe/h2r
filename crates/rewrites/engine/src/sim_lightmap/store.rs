@@ -1,7 +1,7 @@
 //! The lightmap store's bytes: every geometry block the sampler reads of
 //! the active structure and its lightmap, and the lightmap bitmaps'
 //! pixels, read from the map file once per structure
-//! (docs/engine/sim-render-split.md, "6. Render scratch and stamps").
+//! (docs/rewrites/sim-bridge/sim-render-split.md, "6. Render scratch and stamps").
 //!
 //! The guest reads these through its geometry cache (`0x0012de70`, which
 //! loads a block and runs the fixup `0x00223c70` on it) and its texture
@@ -23,7 +23,7 @@ pub const ALIGN: u32 = 16;
 pub const MAX_BLOCK: u32 = 16 << 20;
 
 /// The geometry block info's fields the fixup reads (`0x00223c70`;
-/// docs/formats/structure-bsp.md, "Geometry block info").
+/// docs/formats/tags/structure-bsp.md, "Geometry block info").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Info {
     /// `+0`: the raw pointer, the file in the top two bits.

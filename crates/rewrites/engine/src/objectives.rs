@@ -133,7 +133,7 @@ pub struct TerritoryState {
     pub occupants: u16,
 }
 
-/// Scoring ownership and presence, by site (docs/game/bots.md §3.7).
+/// Scoring ownership and presence, by site (docs/live/bots/bots.md §3.7).
 pub fn territories(m: &dyn GuestMemory, t: u32) -> Result<Vec<TerritoryState>, MemFault> {
     check_span(t, 0x116)?;
     let count = (m.u16(t + 0x114)? as i16).clamp(0, 8) as usize;

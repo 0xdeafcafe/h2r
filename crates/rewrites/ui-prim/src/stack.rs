@@ -2,7 +2,7 @@
 //! bottom first, each a primitive doc with the values and behaviour a
 //! feature gives it. The stack draws them bottom to top into one overlay
 //! and ticks the top one; a press or a tick leaves a screen only as a
-//! [`Transition`] (docs/game/adding-ui.md, "Decisions", row 3).
+//! [`Transition`] (docs/extensions/game/adding-ui.md, "Decisions", row 3).
 
 use frame_scene::Overlay;
 

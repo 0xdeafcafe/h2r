@@ -5,7 +5,7 @@
 //! host runtime link the same code. Source compiles to an [`Ir`] blob whose
 //! SHA-256 names the script; the verifier reads the blob alone and refuses
 //! it whole; the VM runs a verified blob against a [`Game`].
-//! See [the design](../../../../docs/game/rules-engine.md).
+//! See [the design](../../../../docs/formats/rules/rules-engine.md).
 #![forbid(unsafe_code)]
 
 pub mod bodies;
@@ -49,7 +49,7 @@ pub use vm::{Call, Fired, Game, Input, RulesExt, ScriptError, Vm};
 /// record to Slayer, the codec refuses it, the protocol map answers
 /// synchronous. The record clean-up and the protocol map answer it
 /// natively (`variants::record::clean_up`, `variants::record::protocol`).
-/// See docs/game/game-types-without-carriers.md, "No retail engine object".
+/// See docs/formats/rules/game-types-without-carriers.md, "No retail engine object".
 pub const SCRIPT_INDEX: u8 = 6;
 
 /// Why source did not become a runnable blob.

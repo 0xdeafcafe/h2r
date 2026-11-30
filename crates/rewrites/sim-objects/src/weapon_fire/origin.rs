@@ -1,5 +1,5 @@
 //! The shot origin `c8290` as a typed kernel
-//! (docs/engine/lifted-to-rust-map.md, "Weapon fire"), read at its address
+//! (docs/rewrites/sim-bridge/lifted-to-rust-map.md, "Weapon fire"), read at its address
 //! with `h2 disasm`.
 //!
 //! `c8290 (eax: direction, ecx: position; stack: object, velocity, spread,

@@ -1,5 +1,5 @@
 // What the web sends so the server shows a signed-in reader what its account
-// may see (docs/live/live-api.md "Co-op games"): a `read` token on the
+// may see (docs/live/live-server/api/live-api.md "Co-op games"): a `read` token on the
 // games, account, log and stats reads, and an auth message on the stream.
 import { describe, expect, test } from "bun:test";
 import { api } from "../src/api/http";

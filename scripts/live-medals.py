@@ -37,7 +37,7 @@ Writes, under DIR:
                          shows in a pack medal's place
     hires/<id>-512.png,  with `--hires`: the same drawing sampled at 512 with
     hires/<id>-256.png   no quantisation, and halved; source art, checked in
-                         as web/art-source/medals/ (docs/live/live-art.md,
+                         as web/art-source/medals/ (docs/live/live-server/art/live-art.md,
                          "Stats banners"); hires.png is their sheet
 
 Needs Pillow. `--only id,id` draws a few; `--jobs N` sets the worker count.

@@ -2,7 +2,7 @@
 //! [`AnimationClip::sample`]. Plain `[f32; N]` math, no vector library.
 //!
 //! An animation's data blob (inside a cache resource) holds up to two
-//! *streams* and two *flag sets*; see `docs/formats/animation.md` for the layout and
+//! *streams* and two *flag sets*; see `docs/formats/tags/animation.md` for the layout and
 //! for which engine function each codec below was read from. In short:
 //!
 //! * the **static stream** (blob offset 0) holds one value per flagged node
@@ -22,7 +22,7 @@ use std::ops::Range;
 use std::sync::Arc;
 
 /// The per-stream compression scheme (first byte of a stream). Names are the
-/// engine's own (assigned in its codec table, `docs/engine/engine-map.md`).
+/// engine's own (assigned in its codec table, `docs/retail/engine-map.md`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Codec {
     UncompressedStatic = 1,
@@ -176,7 +176,7 @@ pub fn mat_mul(a: &Mat4, b: &Mat4) -> Mat4 {
 }
 
 /// The Hamilton product `a ⊗ b`, the engine's own rotation composition
-/// (its `a ⊗ b` operation order, docs/engine/anim-sampling.md,
+/// (its `a ⊗ b` operation order, docs/rewrites/sim-anim/anim-sampling.md,
 /// "Evaluators"): components `[x, y, z, w]`, `b`'s rotation applying
 /// first.
 pub fn hamilton(a: [f32; 4], b: [f32; 4]) -> [f32; 4] {
@@ -218,7 +218,7 @@ impl Pose {
     }
 
     /// Apply an overlay's sample over this pose with the engine's
-    /// scaled-add rule (its mode 3, docs/engine/anim-sampling.md,
+    /// scaled-add rule (its mode 3, docs/rewrites/sim-anim/anim-sampling.md,
     /// "Evaluators"): rotations compose `r ⊗ s'` where `s'` blends the
     /// overlay quaternion towards the nearer of ±1 by `weight` and scales
     /// its vector part by it, translations add `weight * s`, scale adds

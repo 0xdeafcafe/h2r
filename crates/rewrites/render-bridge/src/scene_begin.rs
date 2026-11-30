@@ -1,4 +1,4 @@
-//! The depth range push `0x00015720` in Rust (docs/graphics/render-loop.md,
+//! The depth range push `0x00015720` in Rust (docs/rewrites/engine/render-loop.md,
 //! "One frame"): the bound viewport set again with the depth range
 //! `[0x00485adc]`, `[0x00485ae0]` ([`push_range`]), for its callers outside
 //! the cut frame (`0x00254200`, `0x0004a780`). The scene passes' begin

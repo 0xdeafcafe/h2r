@@ -1,5 +1,5 @@
 //! `rules.*`: the rules script of the game running now
-//! (docs/runtime/agent-api.md, "Rules scripts"; docs/game/rules-engine.md,
+//! (docs/extensions/agent/agent-api.md, "Rules scripts"; docs/formats/rules/rules-engine.md,
 //! "The host runtime"). Wire types only. Game methods: `session.methods`
 //! lists them where the game registered them (`game::agent_glue`).
 
@@ -51,7 +51,7 @@ pub struct State {
     pub carrier: Option<u8>,
     /// Who scores the game the script runs in: `script` when its VM
     /// runs. A `uses` script's game runs the built-in it uses, which is a
-    /// script too (docs/game/rules-variants.md, "A script that keeps its
+    /// script too (docs/formats/variants/rules-variants.md, "A script that keeps its
     /// carrier's rules").
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scoring: Option<Scoring>,
@@ -78,7 +78,7 @@ pub struct State {
     pub last_reload: Option<LastReload>,
     /// Every problem the start gate found with the map: each label or tag
     /// the script needs that the map lacks or breaks, in the check's
-    /// order (docs/game/rules-start-gate.md). Present while the host
+    /// order (docs/formats/rules/rules-start-gate.md). Present while the host
     /// holds the block: the game was ended in its first tick, or in a
     /// Forge session the script does not run.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -121,7 +121,7 @@ pub struct Labelled {
 
 // ---- rules.zones ----
 
-/// One zone the host built (docs/game/gametype-markers.md, "In a
+/// One zone the host built (docs/formats/game-markers/gametype-markers.md, "In a
 /// script"): a netgame flag's, with the shape a script's `inside` tests.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Zone {

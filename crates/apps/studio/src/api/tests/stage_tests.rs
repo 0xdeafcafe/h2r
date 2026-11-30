@@ -1,4 +1,4 @@
-//! `stage.*` (docs/editor/agent-api-workspace.md, "The content stage"):
+//! `stage.*` (docs/apps/studio/agent-api/agent-api-workspace.md, "The content stage"):
 //! the answers that need no game and no disc. The calls the stage makes of
 //! a game, both lightings and the game half of the refusals are
 //! `play::stage`'s tests over the invented game.

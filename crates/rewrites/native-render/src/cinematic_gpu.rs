@@ -1,5 +1,5 @@
 //! The Halo 1 cinematic screen pass: blur, light, desaturation, tint and the
-//! video effect over a colour target (docs/graphics/native-post-hud.md).
+//! video effect over a colour target (docs/rewrites/native-render/post/native-post-hud.md).
 //! The host (the game's `native_cinematic_glue`) supplies the target and the
 //! parameters; nothing here reads guest memory or names the device.
 use crate::gpu::Image;

@@ -1,4 +1,4 @@
-// Ambient Occlusion: Contact (docs/graphics/graphics-options.md, "Ambient
+// Ambient Occlusion: Contact (docs/rewrites/native-render/post/graphics-options.md, "Ambient
 // Occlusion"). Two passes over the scene's W-buffer depth:
 //
 //   fs_occlusion  half resolution, one texel per 2x2 of the scene. A texel

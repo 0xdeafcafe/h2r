@@ -162,7 +162,7 @@ struct Metrics(Arc<Sampler>);
 impl Feature for Metrics {
     fn manifest(&self) -> Manifest {
         Manifest::new("host-metrics", "Host resource use per game tick")
-            .doc("docs/runtime/agent-api.md")
+            .doc("docs/extensions/agent/agent-api.md")
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {

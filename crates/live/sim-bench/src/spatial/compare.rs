@@ -1,4 +1,4 @@
-//! Before and after (docs/editor/playtest.md, "Before and after"): two
+//! Before and after (docs/apps/studio/playtest.md, "Before and after"): two
 //! results over the same seeds and match file, compared.
 //!
 //! An edit changes the map, so the matches differ from the first tick and

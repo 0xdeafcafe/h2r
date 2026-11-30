@@ -1,6 +1,6 @@
 //! x87 sequences under the game thread's control word (53-bit precision,
 //! round to nearest, all exceptions masked), through `sim_core::det::X87`
-//! (docs/engine/ai-port-plan.md, "Rules for every lane" 5). A function that
+//! (docs/rewrites/sim-ai/ai-port-plan.md, "Rules for every lane" 5). A function that
 //! runs x87 code builds one [`x87`] and performs the instructions in order.
 
 use std::cmp::Ordering;

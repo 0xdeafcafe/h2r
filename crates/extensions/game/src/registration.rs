@@ -2,14 +2,14 @@
 //!
 //! It lives in `game`, beside the features it adds, so boot and the
 //! browser's runtime build the plan from the same functions (`crate::plan`,
-//! docs/runtime/web-runtime.md, "The feature plan"); boot re-exports it as
+//! docs/runtime/web-runtime/web-runtime.md, "The feature plan"); boot re-exports it as
 //! `boot::registration` with the plan's checks
 //! (`crates/apps/boot/src/registration/`).
 //!
 //! Boot's `run_hosted_with_live` builds the feature
 //! plan from a registry that many installs add to. Two features that hook
 //! the same point with no order between them make the plan refuse, and the
-//! game stops at boot (docs/engine/feature-engine.md, "Hook ordering").
+//! game stops at boot (docs/hooking/hooks/feature-engine.md, "Hook ordering").
 //! Every `features.add` and `install` call lives in [`register_core`] and
 //! [`register_late`], in the order boot always made them; boot calls both,
 //! with its host-only work (the window, audio, input) between them, and the
@@ -105,7 +105,7 @@ pub struct Core {
 /// film): a light host, a sim, or a film that turns them off. With a film
 /// the header decides, never whether this boot records or replays it, so a
 /// recording and its replay plan the same hooks
-/// (docs/game/film-format.md, "Recording every game").
+/// (docs/live/film/film-format.md, "Recording every game").
 pub fn non_player(
     film: Option<&crate::theater::Session>,
     replaying: bool,
@@ -156,7 +156,7 @@ pub struct TakeoverInputs {
     pub replaying: bool,
 }
 
-/// The lab takeover (`lab_takeover`, docs/runtime/lab.md, "Player consent
+/// The lab takeover (`lab_takeover`, docs/apps/cli/lab.md, "Player consent
 /// before a job"): whether a boot plans its dialog's hooks, and whether it
 /// takes a lab's request.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -209,9 +209,9 @@ pub fn register_core_film(
     // A film turns the player features below off while it records and
     // when it plays back, so both run the same plan. A player session's
     // default recording, and its replay, keep them on
-    // (theater::autorecord, docs/game/film-format.md "Recording every game").
+    // (theater::autorecord, docs/live/film/film-format.md "Recording every game").
     let features_off = film.as_ref().is_some_and(|f| !f.player_features());
-    // The grown tag arena (docs/formats/map-format.md, "The tag arena"):
+    // The grown tag arena (docs/formats/map/map-format.md, "The tag arena"):
     // every boot, since maps built for it may need its room.
     features
         .add(&crate::tag_arena::TagArena)
@@ -256,7 +256,7 @@ pub fn register_core_film(
                 eprintln!("actor-net: sending host tick {tick}: {error}");
             }
             // The picks a client's players made, back up the channel into
-            // the host's VM (docs/game/rules-world-api.md, "Pickers").
+            // the host's VM (docs/formats/rules/rules-world-api.md, "Pickers").
             #[cfg(feature = "rules")]
             for (bytes, seats) in crate::actor_net_link::take_picks(live.as_deref(), m) {
                 crate::actor_net::pick::receive(&bytes, &seats);
@@ -268,7 +268,7 @@ pub fn register_core_film(
     )
     // A distributed client's half: drain the tunnel's actor inbox before
     // the tick and ask the host for a key when the replica needs one
-    // (docs/game/ai-networking.md, "On a client, each tick").
+    // (docs/live/actor-net/ai-networking.md, "On a client, each tick").
     .with_client(move |client, tick| {
         crate::actor_net_link::pre_tick(inbox.as_deref(), |packet| {
             client.receive(&packet, tick);
@@ -277,7 +277,7 @@ pub fn register_core_film(
             eprintln!("actor-net: tick {tick}: no actor tunnel to ask the host for a key");
         }
         // This machine's players' picks, back up the channel
-        // (docs/game/rules-world-api.md, "Pickers"), and whether the
+        // (docs/formats/rules/rules-world-api.md, "Pickers"), and whether the
         // tunnel carries them at all.
         #[cfg(feature = "rules")]
         crate::rules::world::pick::client_ready(crate::actor_net_link::pick_upstream(
@@ -301,7 +301,7 @@ pub fn register_core_film(
     // Maps copy to their cache slots several steps a loading frame, not one
     // (docs/runtime/cache-slots.md, "Copy speed on the loading screen").
     // The intro movie skips only once the load shows 100%
-    // (docs/audio/bink-hle.md, "Intro skip").
+    // (docs/platform/bink-hle/bink-hle.md, "Intro skip").
     features
         .add(&crate::intro_skip::IntroSkip)
         .map_err(|e| anyhow::anyhow!("intro skip: {e}"))?;
@@ -321,10 +321,10 @@ pub fn register_core_film(
         .context("installing the map select")?;
     // GAME MENU's Game Setup for the party leader: the map, the rules and
     // Quick Options for a restart, Clanker Options at once
-    // (docs/game/settings-menu.md "Game Setup from the pause menu").
+    // (docs/formats/settings/settings-menu.md "Game Setup from the pause menu").
     crate::pause_change_map::install(features, i.settings.clone().filter(|_| i.bots))
         .context("installing the pause menu's Game Setup")?;
-    // The Halo 1 / Halo 2 options (docs/halo1/multiplayer.md "Halo 1
+    // The Halo 1 / Halo 2 options (docs/tools/h1/multiplayer/multiplayer.md "Halo 1
     // options"): the switches follow the settings, the HUD style is picked
     // at each game start, and a custom game's Game Setup gets the Halo 1
     // Options row while its map is a converted Halo 1 map.
@@ -346,10 +346,10 @@ pub fn register_core_film(
             })
             .map_err(|e| anyhow::anyhow!("h1 options row: {e}"))?;
         // The value picker A opens on a setting row, and our Game Setup
-        // rows' picture and description (docs/game/ui-builder.md).
+        // rows' picture and description (docs/extensions/game/ui-builder.md).
         crate::ui_kit::picker::install(features).context("installing the value picker")?;
         // Quick Options for a script variant: the dialog its marks fill
-        // and the Game Setup row that opens it (docs/game/rules-variants.md).
+        // and the Game Setup row that opens it (docs/formats/variants/rules-variants.md).
         crate::variant_quick::page::install(features).context("installing Quick Options for script variants")?;
         // The row's description on Game Setup: the page's caller help,
         // from the page's own slot.
@@ -369,7 +369,7 @@ pub fn register_core_film(
     custom_games::browser_filters::install(features, live_browser, i.data_root)
         .context("installing the custom games browser filters")?;
     // The setting setter and getter answer our setting numbers
-    // (`content/ui/settings/`; docs/game/adding-ui.md, "The setter and
+    // (`content/ui/settings/`; docs/extensions/game/adding-ui.md, "The setter and
     // getter"); retail's numbers keep the retail body.
     match crate::setting_feed::guest::SettingHooks::new(i.settings.clone()) {
         Ok(hooks) => {
@@ -380,7 +380,7 @@ pub fn register_core_film(
         Err(e) => eprintln!("setting feed: {e}"),
     }
     // The game variant editor's More Options row and page (our options in
-    // the record's extension block; docs/game/game-options.md section 3).
+    // the record's extension block; docs/extensions/game/game-options.md section 3).
     {
         let page = Arc::new(variant_page::Page::new());
         let class = variant_page::class(page, skulls_menu::DESCRIPTION_TEXT, skulls_menu::LIST_LAYOUT);
@@ -393,7 +393,7 @@ pub fn register_core_film(
     }
     // The game type list's rows of ours after Territories (Party Games,
     // Firefight and Siege), and their variant lists
-    // (docs/game/community-gametypes.md "Tweakers").
+    // (docs/formats/variants/community-gametypes.md "Tweakers").
     features
         .add(&crate::tweakers::Tweakers)
         .map_err(|e| anyhow::anyhow!("tweakers: {e}"))?;
@@ -416,7 +416,7 @@ pub fn register_core_film(
         .context("installing Live join links")?;
     // A campaign level in place of the main menu (`h2 play --level`,
     // H2_LEVEL) and the level-loaded mark H2_PERF_FROM=level waits on
-    // (docs/runtime/level-boot.md).
+    // (docs/apps/app/level-boot.md).
     let mut level = i.level;
     let preview_script = level
         .as_mut()
@@ -425,23 +425,23 @@ pub fn register_core_film(
     level_boot::install(rt, features, level, i.perf_level, i.show_campaign_loading && !non_player)
         .context("installing the level boot")?;
     // Campaign skulls kept per profile: a pickup is remembered and a
-    // campaign start turns on the profile's chosen skulls (docs/game/skulls.md).
+    // campaign start turns on the profile's chosen skulls (docs/extensions/game/skulls.md).
     // Headless runs (no settings store) leave skulls as retail. Hooks on
     // the feature plan; the line after the plan installs says where.
     let skulls = skulls::install(features, i.settings.clone()).context("installing the skulls")?;
     // Skulls in multiplayer games: the host's set, advertised to guests on
     // our Live service and applied on every machine at game start
-    // (docs/game/skulls.md "In multiplayer").
+    // (docs/extensions/game/skulls.md "In multiplayer").
     let skulls_mp_on = skulls_mp::install(features, i.settings.clone(), i.live.clone(), telemetry.clone())
         .context("installing the multiplayer skulls")?;
     // The game variant's options sent to Live guests at each multiplayer
-    // start (docs/game/game-options.md section 3).
+    // start (docs/extensions/game/game-options.md section 3).
     features
         .add(&variant_ext::Transport { hle: i.live.clone() })
         .map_err(|e| anyhow::anyhow!("variant options transport: {e}"))?;
     // The game-variant store: its variants in the variant list, their
     // options and script on the game at its start, the saved variants
-    // ported at boot (docs/game/rules-engine.md, "Live game variants in the
+    // ported at boot (docs/formats/rules/rules-engine.md, "Live game variants in the
     // game").
     crate::game_variants::install(
         features,
@@ -472,7 +472,7 @@ pub fn register_core_film(
         .add(&variant_ext::Speed)
         .map_err(|e| anyhow::anyhow!("variant options speed: {e}"))?;
     // Our own skulls (from 15): hidden in campaign levels, their effects
-    // ours on the tick (docs/game/skulls.md "Our skulls"). The skull weapon's
+    // ours on the tick (docs/extensions/game/skulls.md "Our skulls"). The skull weapon's
     // tag comes from the loaded map's file, found through the VFS.
     let custom_maps: Option<skulls_custom::MapLocator> = i.vfs.clone().map(|vfs| -> skulls_custom::MapLocator {
         Box::new(move |name, path| {
@@ -495,7 +495,7 @@ pub fn register_core_film(
         features, i.settings.clone(), telemetry.clone(), custom_maps, sources.as_deref(),
     )
         .context("installing our skulls")?;
-    // Firefight on a kit map (docs/game/firefight.md, "The host runtime"):
+    // Firefight on a kit map (docs/formats/firefight/firefight.md, "The host runtime"):
     // on by default, `-firefight` turns it off. A film replays the host's
     // entries; a default recording and its replay run the director.
     // Its Game Setup row and options page come with it, where there is a
@@ -515,7 +515,7 @@ pub fn register_core_film(
         }
     }) as Box<crate::firefight::runtime::ReportSink>);
     // A Live host names the match in its session data, so its guests and
-    // Live's Clanker roster know it (docs/game/firefight.md, "Live").
+    // Live's Clanker roster know it (docs/formats/firefight/firefight.md, "Live").
     let firefight_session = i.live.clone().map(|hle| {
         Box::new(move |f: Option<live_proto::session::Firefight>| {
             hle.set_session_firefight(f)
@@ -540,7 +540,7 @@ pub fn register_core_film(
             .context("installing the Firefight options page")?;
     }
     // The party lobby: its GAME MODE picker and Multiplayer, Forge and
-    // Firefight as modes of the lobby (docs/game/party-lobby.md). It has
+    // Firefight as modes of the lobby (docs/extensions/game/party-lobby.md). It has
     // no switch. It is in every run a settings store is opened for, as
     // Game Setup's other rows of ours are.
     if let Some(store) = i.settings.as_ref() {
@@ -549,7 +549,7 @@ pub fn register_core_film(
             firefight: firefight_on,
         };
         // The FORGE and FIREFIGHT modes, with their features
-        // (docs/game/party-lobby.md, "Where each mode runs"). CO-OP is
+        // (docs/extensions/game/party-lobby.md, "Where each mode runs"). CO-OP is
         // retail's co-op lobby and always present; co-op over Xbox Live
         // (`coop_live`, below) is read when the lobby is on Live.
         crate::lobby_tabs::set_present(|p| {
@@ -568,7 +568,7 @@ pub fn register_core_film(
         )
         .context("installing the party lobby")?;
     }
-    // Rules scripts (docs/game/rules-engine.md, "The host runtime"): on
+    // Rules scripts (docs/formats/rules/rules-engine.md, "The host runtime"): on
     // unless H2_FEATURES turns `rules` off. A Live host puts the script's hash
     // on its session. A film replays a game whose host passed the start
     // gate, so the gate does not run in Theater. A default recording runs it.
@@ -600,7 +600,7 @@ pub fn register_core_film(
     features
         .add(&crate::h1_command_atoms::CommandAtoms)
         .map_err(|e| anyhow::anyhow!("Halo 1 command lists: {e}"))?;
-    // Halo 1's health model on Halo 1 maps (docs/halo1/health.md): no body
+    // Halo 1's health model on Halo 1 maps (docs/extensions/h1-runtime/health.md): no body
     // regeneration, health packs, a health meter. Off (Halo 2's) until the
     // map's identity or the H2_HEALTH_MODEL debug override says Halo 1.
     features
@@ -617,7 +617,7 @@ pub fn register_core_film(
         .add(&crate::h1_script_builtins::ScriptBuiltins::default())
         .map_err(|e| anyhow::anyhow!("Halo 1 script builtins: {e}"))?;
     // Precision variants on converted Halo 1 maps in the Halo 2 sandbox
-    // (docs/halo1/multiplayer.md): the battle rifle for the SMG at game
+    // (docs/tools/h1/multiplayer/multiplayer.md): the battle rifle for the SMG at game
     // activation, from the swaps each package's manifest records.
     features
         .add(&crate::data_salts::DataSalts)
@@ -626,7 +626,7 @@ pub fn register_core_film(
         .add(&crate::data_salts::ObjectPoolClear)
         .map_err(|e| anyhow::anyhow!("object pool clear: {e}"))?;
     precision::install(features, i.packages).context("installing the precision swaps")?;
-    // A Forge spawner's spare clips (docs/game/forge-map-variants.md): each
+    // A Forge spawner's spare clips (docs/extensions/forge/forge-map-variants.md): each
     // weapon the spawner makes takes the session's clips in reserve.
     features
         .add(&crate::forge_spare_clips::SpareClips)
@@ -648,20 +648,20 @@ pub fn register_core_film(
             .add(&crate::forge_record::Record { vfs })
             .map_err(|e| anyhow::anyhow!("forge record: {e}"))?;
     }
-    // Halo 1's or Halo 2's HUD on converted Halo 1 maps (docs/halo1/hud.md):
+    // Halo 1's or Halo 2's HUD on converted Halo 1 maps (docs/extensions/h1-runtime/hud.md):
     // the owners' HUD references at game activation, by `hud::style_for_map`.
     hud_swap::install(features, i.packages, i.data_root).context("installing the HUD swap")?;
     crate::h1_hud_text::install(features)
         .map_err(|e| anyhow::anyhow!("installing Halo 1 HUD text: {e}"))?;
-    // Stronger aim assist (docs/game/aim-assist.md): the weapons' aim cone and
+    // Stronger aim assist (docs/extensions/game/aim-assist.md): the weapons' aim cone and
     // pull at each map load, from the Aim Assist setting (Auto: Strong
     // while the touch controls show). Headless runs keep retail.
     aim_assist::install(features, i.settings.clone()).context("installing the aim assist")?;
     // The superbounce game type's HUD plate and spot lines
-    // (docs/game/superbounce.md): idle unless the game's script requires
+    // (docs/live/superbounce/superbounce.md): idle unless the game's script requires
     // `hud.superbounce`.
     crate::superbounce_mode::install(features, telemetry.clone()).context("installing the superbounce mode")?;
-    // Superbounce's Pogo Stick (docs/game/pogo-stick.md): the secondary
+    // Superbounce's Pogo Stick (docs/live/superbounce/pogo-stick.md): the secondary
     // weapon of a game whose script has `pogo` on, on a map with the kit.
     crate::pogo_mode::install(features).context("installing the pogo stick")?;
     // No black overlay over a private playerless view (Forge's monitor,
@@ -669,40 +669,40 @@ pub fn register_core_film(
     features
         .add(&crate::spectator_view::PrivateViewOverlay)
         .map_err(|e| anyhow::anyhow!("private-view-overlay: {e}"))?;
-    // Teabags in every game, for the incel medal (docs/game/teabag.md):
+    // Teabags in every game, for the incel medal (docs/extensions/game/teabag.md):
     // recorded to Live and the film on the console that records the game.
     crate::teabag::install(features, telemetry.clone()).context("installing the teabag watch")?;
-    // HUD elements of ours drawn by the game's HUD (docs/game/hud-kit.md),
+    // HUD elements of ours drawn by the game's HUD (docs/tools/hud-kit/hud-kit.md),
     // and the superbounce HUD on it, fed from the mode's state; its
     // tutorial's seen flag is a setting.
     crate::hud_kit::install(features).context("installing the HUD kit")?;
     crate::superbounce_hud::install(features, i.settings.clone())
         .context("installing the superbounce HUD")?;
     // The Theater's playback HUD on the kit, fed from the host's transport
-    // (docs/game/theater.md, "The playback HUD"); hidden outside a film.
+    // (docs/live/theater-state/theater.md, "The playback HUD"); hidden outside a film.
     crate::theater_ui::hud::register();
     // The Firefight HUD on the kit, fed from the mode blob
-    // (docs/game/firefight.md, "The HUD").
+    // (docs/formats/firefight/firefight.md, "The HUD").
     if firefight_on {
         crate::firefight::hud::install(features).context("installing the Firefight HUD")?;
     }
     // The base HUD (score and clock) of a Party game on the script index
-    // (docs/game/game-types-without-carriers.md, "The display"); hidden
+    // (docs/formats/rules/game-types-without-carriers.md, "The display"); hidden
     // in every other game, each of which has a score plate of its own.
     #[cfg(feature = "rules")]
     crate::rules::base_hud::install(features).context("installing the base HUD")?;
     // The announcer speaks the HUD's medal lines (medal_announcer.rs,
-    // docs/audio/audio.md, "Our medals' announcer lines"); boot gives it
+    // docs/platform/audio/audio.md, "Our medals' announcer lines"); boot gives it
     // the mixer once the audio is up.
     crate::medal_announcer::install(features).context("installing the medal announcer")?;
     // Hold X while falling to steer onto a bounce strip, opt in by the
     // superbounce.fall_assist setting
-    // (docs/game/superbounce.md, "Hold X: the fall assist"). Its input tap
+    // (docs/live/superbounce/superbounce.md, "Hold X: the fall assist"). Its input tap
     // goes in with the XAPI input taps (register_late).
     crate::superbounce_assist::install(features, i.settings.clone())
         .context("installing the superbounce assist")?;
     // A Clanker brain on player.0's pad through that tap, by the
-    // player.bot setting (player_bot.rs, docs/runtime/agent-api-sim.md,
+    // player.bot setting (player_bot.rs, docs/extensions/agent/agent-api-sim.md,
     // "player.bot").
     if let Some(s) = &i.settings {
         crate::player_bot::follow_setting(s);
@@ -712,7 +712,7 @@ pub fn register_core_film(
             .map_err(anyhow::Error::msg)
             .context("installing Live player appearance")?;
     }
-    // Bots (docs/game/bots.md): phantom peers in a session this console
+    // Bots (docs/live/bots/bots.md): phantom peers in a session this console
     // hosts. Idle with none.
     let mut bots_on = false;
     if i.bots {
@@ -741,7 +741,7 @@ pub fn register_core_film(
             ))
             .map_err(|e| anyhow::anyhow!("lobby options: {e}"))?;
     }
-    // The iOS touch controls' game side (docs/runtime/ios.md): direct
+    // The iOS touch controls' game side (docs/apps/h2host/ios.md): direct
     // look into player one's facing, and the layout from player one's
     // seat and weapon. Idle while no touch controls show.
     touch_glue::install(features).context("installing the touch glue")?;
@@ -785,7 +785,7 @@ pub struct LateInputs<'a> {
     pub agent: AgentSource,
     pub allow_bot_add: bool,
     /// The headless host: it draws nothing, so it registers the Slim
-    /// profile whatever the build's (docs/live/dedicated-host.md, "Light host").
+    /// profile whatever the build's (docs/live/live-server/dedicated-host/dedicated-host.md, "Light host").
     pub host_light: bool,
     /// Theater playback: the HUD and UI path the frame step's one_frame
     /// draws registers whatever the render hook profile is.
@@ -842,7 +842,7 @@ pub fn register_late_for_profile(
     // the agent's tap, over a recording's or replay's, so a recording logs the
     // pad the guest got and a replay overwrites it.
     crate::superbounce_assist::install_tap(xa);
-    // H2_AGENT=<socket>: the agent API (agent_glue.rs, docs/runtime/agent-api.md).
+    // H2_AGENT=<socket>: the agent API (agent_glue.rs, docs/extensions/agent/agent-api.md).
     let agent = match i.agent {
         // Over TCP (the Xbox app) a refused port must not stop the game:
         // it runs on, undriven, and says why.
@@ -884,12 +884,12 @@ pub fn register_late_for_profile(
         .add(&hooks::leaves::EngineLeaves)
         .map_err(|e| anyhow::anyhow!("engine leaves: {e}"))?;
     // The rasterizer's start-up and shutdown with no device
-    // (docs/graphics/d3d-entries.md, "Start-up and shutdown"): every run.
+    // (docs/rewrites/render-bridge/guest-entries.md, "Start-up and shutdown"): every run.
     features
         .add(&render_bridge::rasterizer::Rasterizer)
         .map_err(|e| anyhow::anyhow!("rasterizer: {e}"))?;
     // A new decal's vertex space in the game-state pool, with no device
-    // (docs/graphics/native-decals-research.md, "Creation"): every run, as
+    // (docs/rewrites/native-render/objects/native-decals.md, "Creation"): every run, as
     // the decal build runs in the tick.
     features
         .add(&render_bridge::decal_pool::DecalPool)
@@ -899,15 +899,15 @@ pub fn register_late_for_profile(
     features
         .add(&render_bridge::cache_flush::CacheFlush)
         .map_err(|e| anyhow::anyhow!("cache flush: {e}"))?;
-    // The sound table (docs/engine/sound-instances.md): its bodies answer
+    // The sound table (docs/rewrites/sim-sound/sound-instances.md): its bodies answer
     // every sound entry and the tick driver runs its phase. Every run.
     features.add(&sim_bridge::sim_sound::entries::SoundTable::process())
         .map_err(|e| anyhow::anyhow!("sound table: {e}"))?;
     // The World that holds the table's sounds: the snapshot's sim section
-    // (docs/engine/sim-world.md). Every run.
+    // (docs/rewrites/sim-world/sim-world.md). Every run.
     features.add(&sim_bridge::world::SimWorld::process())
         .map_err(|e| anyhow::anyhow!("sim world: {e}"))?;
-    // The effects phase in Rust (docs/engine/effects-parts.md): the part arm
+    // The effects phase in Rust (docs/rewrites/sim-effects/effects-parts.md): the part arm
     // here, the effect walk in the tick driver below.
     features.add(&sim_bridge::sim_effects_parts::SimEffectsParts)
         .map_err(|e| anyhow::anyhow!("effect parts: {e}"))?;
@@ -918,7 +918,7 @@ pub fn register_late_for_profile(
     features.add(&sim_bridge::sim_physics::NativePhysics)
         .map_err(|e| anyhow::anyhow!("simulation physics: {e}"))?;
     // SimExt, the extension records saved with checkpoints and snapshots
-    // (docs/engine/sim-rewrite.md section 2). Always on; with no records it
+    // (docs/rewrites/sim-rewrite.md section 2). Always on; with no records it
     // saves nothing and leaves the sim hash alone.
     features
         .add(&sim_bridge::sim_ext::SimExtFeature)
@@ -952,14 +952,14 @@ pub fn register_late_for_profile(
         .add(&render_bridge::front_end::FrontEnd { loading: loading_here })
         .map_err(|e| anyhow::anyhow!("render front-end: {e}"))?;
     // The frame step leaves the game-state arena as it found it, under
-    // impl.sim.frame-guard (off; docs/engine/sim-render-split.md, "The proof").
+    // impl.sim.frame-guard (off; docs/rewrites/sim-bridge/sim-render-split.md, "The proof").
     features
         .add(&lockstep::frame_guard::FrameGuard::default())
         .map_err(|e| anyhow::anyhow!("frame guard: {e}"))?;
     // Theater playback draws with the frame step's one_frame whatever the
     // film's render hook profile is, so the scene seal and the HUD/UI
     // producers it hands the overlay stages to register for it too
-    // (docs/graphics/render-loop.md, "One frame"). The Gpu profile
+    // (docs/rewrites/engine/render-loop.md, "One frame"). The Gpu profile
     // registers both below.
     #[cfg(feature = "gpu")]
     if i.playback && render_hooks != film::RenderHooks::Gpu {
@@ -986,14 +986,14 @@ pub fn register_late_for_profile(
             .add(&render_bridge::native_map_work::NativeMapWork)
             .map_err(|e| anyhow::anyhow!("native map lifecycle: {e}"))?;
         // The frame step's FrameScene: camera, world and objects extracted
-        // for the native stages (docs/graphics/framescene.md).
+        // for the native stages (docs/rewrites/frame-scene/frame-scene.md).
         features
             .add(&render_bridge::scene_step::FrameSceneStep {
                 present: i.world_line_present,
             })
             .map_err(|e| anyhow::anyhow!("frame scene: {e}"))?;
         // The static world on the native GPU renderer
-        // (on by default; docs/graphics/native-renderer.md). Its layer-draw observer
+        // (on by default; docs/rewrites/native-render/native-renderer.md). Its layer-draw observer
         // runs after render-timing's. The world reads its map and resources
         // through the VFS (native_map).
         features
@@ -1001,7 +1001,7 @@ pub fn register_late_for_profile(
             .map_err(|e| anyhow::anyhow!("native world: {e}"))?;
         // Planar fog, layer 16, on the native GPU renderer
         // (on by default since 2026-11-20;
-        // docs/graphics/native-water-fog.md, "Stage 4b"). Its layer-draw
+        // docs/rewrites/native-render/world/native-water-fog.md, "Stage 4b"). Its layer-draw
         // observer sits inside render-timing's and the world's; the fog
         // materials load with the world (native_world_glue's worker,
         // native_fog_glue's load).
@@ -1014,7 +1014,7 @@ pub fn register_late_for_profile(
             .add(&render_bridge::native_water::NativeWater)
             .map_err(|e| anyhow::anyhow!("native water: {e}"))?;
         // Model decorators (layer 3), instanced on the native GPU renderer
-        // (docs/graphics/native-decorators.md). Its layer-draw observer
+        // (docs/rewrites/native-render/objects/native-decorators.md). Its layer-draw observer
         // follows the frame scene's; the passes load with the world
         // (native_world_glue's worker, native_decorators_glue's load).
         features
@@ -1022,7 +1022,7 @@ pub fn register_late_for_profile(
             .map_err(|e| anyhow::anyhow!("native decorators: {e}"))?;
         // Objects' render models on the native GPU renderer, skinned on the
         // GPU (on by default since 2026-11-20;
-        // docs/graphics/native-objects.md, stage 2). Its observers on the
+        // docs/rewrites/native-render/objects/native-objects.md, stage 2). Its observers on the
         // layer draw sit inside render-timing's and the world's; the models
         // load per map through native_objects_glue.
         features
@@ -1049,7 +1049,7 @@ pub fn register_late_for_profile(
             .map_err(|e| anyhow::anyhow!("native transparents: {e}"))?;
         // Dynamic decals in their seven observed pass positions
         // (on by default since 2026-11-20;
-        // docs/graphics/native-decals-research.md). Only a fully resolved callback
+        // docs/rewrites/native-render/objects/native-decals.md). Only a fully resolved callback
         // is replaced; all others keep their D3D draws.
         features
             .add(&render_bridge::native_decals::NativeDecals)
@@ -1063,7 +1063,7 @@ pub fn register_late_for_profile(
             .map_err(|e| anyhow::anyhow!("native particles: {e}"))?;
         // The dynamic lights on the native GPU renderer
         // (on by default since 2026-11-20;
-        // docs/graphics/native-lights.md): the one frame's light pass
+        // docs/rewrites/native-render/lighting/native-lights.md): the one frame's light pass
         // draws them through its host (native_lights_glue); the feature
         // places no guest hook.
         features
@@ -1083,7 +1083,7 @@ pub fn register_late_for_profile(
     if render_hooks == film::RenderHooks::Gpu {
         // The view's post passes on the native GPU renderer
         // (on by default since 2026-11-20;
-        // docs/graphics/native-post-hud.md, stage 5): a context-only hook at
+        // docs/rewrites/native-render/post/native-post-hud.md, stage 5): a context-only hook at
         // the colour pass's entry. Its host (native_post_glue, installed with
         // the world's) plans the glow, has the device drop exactly its quads
         // and draws the glow natively in place of the last; the game's code
@@ -1144,11 +1144,11 @@ pub fn register_late_for_profile(
     // change and `ui.screen` (`h2 coop test --drive`; ui_watch.rs).
     ui_watch::install(features, i.disc)?;
     // H2_COOP_PROBE=1: the retail synchronous campaign path over System Link
-    // (docs/live/live-coop.md section 9). Added last, so it can see every
+    // (docs/live/coop/live-coop.md section 9). Added last, so it can see every
     // override placed outside the plan and refuse instead of failing it.
     let probe_on = i.coop_probe.is_some();
     coop_probe::install(i.rt, features, i.coop_probe, i.disc, i.data_root)?;
-    // Co-op over Live (docs/live/live-coop.md, "Co-op over Live (built)"):
+    // Co-op over Live (docs/live/coop/live-coop.md, "Co-op over Live (built)"):
     // the Xbox Live menu's Co-op Campaign row and screens, and the probe's
     // hooks armed only for a co-op session. With H2_COOP_PROBE on, the
     // probe holds those hooks and the screens only advertise and invite.
@@ -1166,14 +1166,14 @@ pub fn register_late_for_profile(
                 agent.as_ref().map(|a| &a.agent),
             )?;
         }
-        // coop.max_players: the host's co-op limit (docs/live/live-coop.md 12).
+        // coop.max_players: the host's co-op limit (docs/live/coop/live-coop.md 12).
         if let (Some(arm), Some(store)) = (&arm, &i.settings) {
             let n = arm.set_max_players(i64::from(crate::setting_defs::coop_max_players(store)));
             if n != coop_probe::MAX_PLAYERS {
                 eprintln!("coop-live: co-op takes up to {n} players (coop.max_players)");
             }
             // coop.join_in_progress: the host lets friends join a running
-            // game (docs/live/live-coop.md 14).
+            // game (docs/live/coop/live-coop.md 14).
             let jip = crate::setting_defs::coop_join_in_progress(store);
             crate::coop_jip::set_enabled(jip);
             if !jip {
@@ -1183,12 +1183,12 @@ pub fn register_late_for_profile(
         let on = crate::coop_live::install(features, i.live.clone(), arm, i.settings.clone(), i.disc)?;
         custom_games::set_coop_row(on);
     }
-    // The mod repository (docs/game/maps.md §5, "Mod downloads"): the Xbox
+    // The mod repository (docs/formats/content/maps.md §5, "Mod downloads"): the Xbox
     // Live menu's last row opens our Mods screens in place of Content
     // Download's Map Pack dialog.
     let mods_on = crate::mods_screen::install(features, i.live.clone(), i.map_gate, i.data_root)?;
     custom_games::set_mods_row(mods_on);
-    // Clankermatch (docs/game/bots.md §8): the Live menu's row splits the
+    // Clankermatch (docs/live/bots/bots.md §8): the Live menu's row splits the
     // OptiMatch playlists into the server's clanker hoppers and the rest.
     if i.allow_bot_add {
         crate::clankermatch::install(features, i.live.clone()).context("installing Clankermatch")?;
@@ -1200,7 +1200,7 @@ pub fn register_late_for_profile(
     // row the player chose, past the four rows retail restores.
     custom_games::install_cursor(features).context("installing the Live menu's cursor")?;
     // H2_SNAPSHOT_PROBE=1: count, per game tick, what would stop a machine
-    // snapshot (snapshot_probe.rs, docs/runtime/snapshots.md).
+    // snapshot (snapshot_probe.rs, docs/runtime/snapshot/snapshots.md).
     let snapshot_probe = snapshot_probe::Probe::from_env(features)?;
     Ok(Late { harness, agent, snapshot_probe })
 }

@@ -32,7 +32,7 @@ workspace_library(
     name = "voice",
     crate = "voice",
     crate_root = "crates/platform/voice/src/lib.rs",
-    description = "The communicator under the title's own voice engine: microphone and headphone media objects over host capture and playback (docs/live/live-voice.md)",
+    description = "The communicator under the title's own voice engine: microphone and headphone media objects over host capture and playback (docs/platform/voice/live-voice.md)",
     features = [
         "device",
     ],
@@ -50,7 +50,7 @@ workspace_test(
     name = "unit-tests",
     crate = "voice",
     crate_root = "crates/platform/voice/src/lib.rs",
-    description = "The communicator under the title's own voice engine: microphone and headphone media objects over host capture and playback (docs/live/live-voice.md)",
+    description = "The communicator under the title's own voice engine: microphone and headphone media objects over host capture and playback (docs/platform/voice/live-voice.md)",
     features = [
         "device",
     ],
@@ -68,7 +68,7 @@ workspace_test(
     name = "hle",
     crate = "hle",
     crate_root = "crates/platform/voice/tests/hle.rs",
-    description = "The communicator under the title's own voice engine: microphone and headphone media objects over host capture and playback (docs/live/live-voice.md)",
+    description = "The communicator under the title's own voice engine: microphone and headphone media objects over host capture and playback (docs/platform/voice/live-voice.md)",
     features = [
         "device",
     ],
@@ -87,7 +87,7 @@ workspace_test(
     name = "xmo",
     crate = "xmo",
     crate_root = "crates/platform/voice/tests/xmo.rs",
-    description = "The communicator under the title's own voice engine: microphone and headphone media objects over host capture and playback (docs/live/live-voice.md)",
+    description = "The communicator under the title's own voice engine: microphone and headphone media objects over host capture and playback (docs/platform/voice/live-voice.md)",
     features = [
         "device",
     ],

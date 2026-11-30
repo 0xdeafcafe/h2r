@@ -18,4 +18,4 @@ The editor's live object and player stream, sample store and interpolation. The 
 
 ## Docs
 
-- [editor/agent-api.md](../../../docs/editor/agent-api.md): `mirror.*`
+- [editor/agent-api.md](../../../docs/apps/studio/agent-api/agent-api.md): `mirror.*`

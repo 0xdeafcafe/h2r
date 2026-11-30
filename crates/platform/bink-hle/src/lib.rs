@@ -17,7 +17,7 @@
 //!
 //! No Bink decoding happens here. Decoded frames come from a
 //! `MovieStream`, normally fed from the transcoded MOV (see
-//! `docs/audio/movies.md`) by a platform decoder behind `MovieDecoder`.
+//! `docs/formats/movies/movies.md`) by a platform decoder behind `MovieDecoder`.
 #![deny(unsafe_code)]
 
 #[cfg(all(feature = "playback", target_os = "macos"))]
@@ -207,7 +207,7 @@ pub fn register(dispatch: &mut Dispatch, hle: &Arc<BinkHle>) -> (Mode, Vec<Regis
 /// EAX and the argument bytes the stdcall pops. The values are the playback
 /// overrides' with no stream (a failed `BinkOpen` is NULL; the wrapper never
 /// passes a handle on, since `ST_BINK` stays 0). The retail player is never
-/// run, so the lift leaves it out (docs/lifter/lift-pruning.md, "Library
+/// run, so the lift leaves it out (docs/recompiler/emit/lift-pruning.md, "Library
 /// cuts").
 const NO_MOVIE_API: [(u32, &str, u32, u32); 10] = [
     (addr::BINK_SET_SOUND_SYSTEM, "bink_hle::BinkSetSoundSystem (no movie)", 1, 8),

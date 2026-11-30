@@ -1,4 +1,4 @@
-//! The lobby's header and its prompt line (docs/game/party-lobby.md,
+//! The lobby's header and its prompt line (docs/extensions/game/party-lobby.md,
 //! "The header and the prompt"), and the lobby as the modes read it.
 //!
 //! **The status line** is the lobby tag's pane 0 text block 0, the first
@@ -10,7 +10,7 @@
 //!
 //! **The prompt line** is a text block of the lobby tag's pane 0, one row
 //! above its privacy line: block [`PROMPT_BLOCK`], which the lobby's tag
-//! edit appends (docs/game/party-lobby.md, "The prompt line"). The update
+//! edit appends (docs/extensions/game/party-lobby.md, "The prompt line"). The update
 //! sets its text ([`super::CHANGE_MODE_TEXT`]) and shows it for the party
 //! leader only, and not while the countdown runs or a search has its lobby
 //! (its visible byte). A lobby whose tag has no such block has no prompt

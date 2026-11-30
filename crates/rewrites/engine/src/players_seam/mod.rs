@@ -1,6 +1,6 @@
 //! The players' guest seam: retail's layout for what the `World` rows 2, 1
-//! and 18 read and write outside the stores (docs/engine/sim-world.md, "The
-//! players store"; docs/engine/sim-world-design.md, "Guest memory and the
+//! and 18 read and write outside the stores (docs/rewrites/sim-world/sim-world.md, "The
+//! players store"; docs/rewrites/sim-world/sim-world-design.md, "Guest memory and the
 //! seams"). The rows are `sim_players` systems over the world's stores; this
 //! module moves bytes:
 //!
@@ -46,7 +46,7 @@ pub fn row(entry: u32) -> Option<&'static System> {
 }
 
 /// The players array, globals and first-person block from the guest into
-/// the world's players state (docs/engine/sim-world.md, "The players
+/// the world's players state (docs/rewrites/sim-world/sim-world.md, "The players
 /// store"). No game initialised, or the globals unreadable, leaves an empty
 /// state; the state's derived [`PlayersState::env`] is kept. An array that
 /// disagrees with itself is a bug in the writer that left it so.

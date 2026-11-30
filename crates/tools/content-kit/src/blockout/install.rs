@@ -210,7 +210,7 @@ fn render_model(
     .map_err(|e| anyhow!("{path}.mode: {e}"))
 }
 
-/// Adds `def`'s tags to `set` (docs/game/forge-blockout.md, "A definition
+/// Adds `def`'s tags to `set` (docs/extensions/forge/forge-blockout.md, "A definition
 /// as tags"). Refused, with nothing added, when the definition does not
 /// generate, its collision fails its check, a `Map` material names a
 /// shader the set lacks, or the set has the definition already.

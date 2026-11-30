@@ -1,5 +1,5 @@
 //! The weapon group's barrel and magazine writers as typed entries
-//! (docs/engine/lifted-to-rust-map.md, slice K), over
+//! (docs/rewrites/sim-bridge/lifted-to-rust-map.md, slice K), over
 //! `sim_objects::weapon::writers`: `100390`, `1003e0`, `102a80`, `102b90`
 //! and `102cc0`.
 //!
@@ -53,7 +53,7 @@ pub const REPLACED: [&points::Point; 5] = [
 ];
 
 /// The guest functions the entries call out to, declared so the lift keeps
-/// them (docs/lifter/lift-pruning.md, "The replaced list").
+/// them (docs/recompiler/emit/lift-pruning.md, "The replaced list").
 /// `START_EFFECT`, `SET_STATE`, `ROUNDS`, `ROUNDS_CHANGED` and `NOTIFY` are typed entries (`sim_weapon_fire`), reached through their hooks.
 pub const GUEST_CALLS: &[u32] = &[REPLICATE];
 

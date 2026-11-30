@@ -1,6 +1,6 @@
 //! A private spectator camera for photographing the currently loaded
 //! scenario: `render.spawn_view` at a player starting location, and
-//! `render.view` at an explicit eye (docs/runtime/agent-api.md).
+//! `render.view` at an explicit eye (docs/extensions/agent/agent-api.md).
 use std::sync::{
     Arc, Mutex,
     atomic::{AtomicBool, Ordering},

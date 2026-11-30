@@ -2,7 +2,7 @@
 //! A gap never stops the game. It is logged once a run by its name,
 //! counted by the caller's own counter, and the draw is nothing (or the
 //! fallback the caller names). Sim and memory-corruption stops stay
-//! panics (docs/graphics/native-menus-overlay.md, "Gaps").
+//! panics (docs/rewrites/native-render/ui/native-menus-overlay.md, "Gaps").
 
 use std::fmt::Display;
 

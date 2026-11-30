@@ -1,4 +1,4 @@
-//! Published game variants (docs/live/live-api.md "Game variants"): an
+//! Published game variants (docs/live/live-server/api/live-api.md "Game variants"): an
 //! account publishes a whole `.h2variant` file, or one built from a
 //! script; anyone reads it, its file and an author's public list; its
 //! author deletes it; a second server on the log reads the same. Run with

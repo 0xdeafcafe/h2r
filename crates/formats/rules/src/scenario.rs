@@ -3,7 +3,7 @@
 //! Live's `/v1/rules/run` builds a [`crate::workbench::Scenario`]. Both
 //! step every tick through [`step`] over the same game model
 //! ([`FakeGame::apply`]), so a scenario plays the same in either.
-//! See `docs/game/rules-engine.md`, "Tooling".
+//! See `docs/formats/rules/rules-engine.md`, "Tooling".
 
 use std::collections::BTreeMap;
 

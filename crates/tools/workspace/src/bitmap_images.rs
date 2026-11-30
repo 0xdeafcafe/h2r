@@ -1,5 +1,5 @@
 //! The `bitmap-images` builder: PNGs appended as images to a retail
-//! `bitm` (docs/game/adding-ui.md, "Art for a new screen").
+//! `bitm` (docs/extensions/game/adding-ui.md, "Art for a new screen").
 //!
 //! An item names the bitmap (`tag`: its path, or its bare name when one
 //! bitmap of the map ends so), lists the PNGs in `inputs` in order

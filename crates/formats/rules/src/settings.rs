@@ -11,8 +11,8 @@
 //! by the record's setting numbers (`variants::record::SettingId`) and the
 //! `hx` block's fields (`variants::ext::Ext`), and a test in `variants`
 //! holds the table to `record::field`, `schema::applies` and the record
-//! clean-up's ranges. See `docs/game/rules-variants.md`, "The settings
-//! block", and `docs/game/rules-engine.md`, "The language".
+//! clean-up's ranges. See `docs/formats/variants/rules-variants.md`, "The settings
+//! block", and `docs/formats/rules/rules-engine.md`, "The language".
 
 use crate::caps::CARRIERS;
 
@@ -82,7 +82,7 @@ impl Kind {
 }
 
 /// A field of the `hx` block (`variants::ext::Ext`), the extras the game
-/// applies (docs/game/game-options.md).
+/// applies (docs/extensions/game/game-options.md).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ExtField {
     Gravity,
@@ -685,7 +685,7 @@ pub const TABLE: &[Row] = &[
         ALL,
     ),
     // The settings the hopper defaults writer (`0x00193010`) clears and the
-    // built-in matchmaking variants change (docs/live/live-matchmaking.md,
+    // built-in matchmaking variants change (docs/live/live-hle/live-matchmaking.md,
     // "6.8 The default set"): flag bits 4 and 5 (settings 12 and 13, no label of the
     // game's), setting 14 (`+0x58`), the respawn modifier and the second
     // heavy vehicle.

@@ -1,4 +1,4 @@
-//! The players, as the native simulation holds them (docs/engine/sim-world.md,
+//! The players, as the native simulation holds them (docs/rewrites/sim-world/sim-world.md,
 //! "The players store"): retail's players datum array (`players_initialize`
 //! `0x0014b4b0`: 16 slots of `0x21c` bytes, `datum_new` `0x0016b840` and
 //! `datum_delete` `0x0016ba40` over it), the players' globals block (`0x130`

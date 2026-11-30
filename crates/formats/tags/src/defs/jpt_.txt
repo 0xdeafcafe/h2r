@@ -1,4 +1,4 @@
-# Damage effects. Names: docs/formats/tag-definitions.md (Weapons,
+# Damage effects. Names: docs/formats/tags/tag-definitions.md (Weapons,
 # equipment, projectiles and damage).
 group jpt! 0xc8
   0x0 f32[2] radius

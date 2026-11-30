@@ -34,7 +34,7 @@ workspace_library(
     name = "native-render",
     crate = "native_render",
     crate_root = "crates/rewrites/native-render/src/lib.rs",
-    description = "Native GPU renderer: the static world (structure BSP) loaded once from the map's tags, culled and drawn with indirect draws (docs/graphics/native-renderer.md)",
+    description = "Native GPU renderer: the static world (structure BSP) loaded once from the map's tags, culled and drawn with indirect draws (docs/rewrites/native-render/native-renderer.md)",
     features = [
         "default",
         "gpu",
@@ -68,7 +68,7 @@ workspace_test(
     name = "unit-tests",
     crate = "native_render",
     crate_root = "crates/rewrites/native-render/src/lib.rs",
-    description = "Native GPU renderer: the static world (structure BSP) loaded once from the map's tags, culled and drawn with indirect draws (docs/graphics/native-renderer.md)",
+    description = "Native GPU renderer: the static world (structure BSP) loaded once from the map's tags, culled and drawn with indirect draws (docs/rewrites/native-render/native-renderer.md)",
     features = [
         "default",
         "gpu",
@@ -107,7 +107,7 @@ workspace_test(
     name = "it",
     crate = "it",
     crate_root = "crates/rewrites/native-render/tests/it.rs",
-    description = "Native GPU renderer: the static world (structure BSP) loaded once from the map's tags, culled and drawn with indirect draws (docs/graphics/native-renderer.md)",
+    description = "Native GPU renderer: the static world (structure BSP) loaded once from the map's tags, culled and drawn with indirect draws (docs/rewrites/native-render/native-renderer.md)",
     features = [
         "default",
         "gpu",

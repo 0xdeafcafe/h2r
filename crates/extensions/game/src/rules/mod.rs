@@ -1,4 +1,4 @@
-//! Rules scripts in the running game (docs/game/rules-engine.md, "The host
+//! Rules scripts in the running game (docs/formats/rules/rules-engine.md, "The host
 //! runtime").
 //!
 //! `guest` holds the reads and engine calls behind the script's API
@@ -31,6 +31,6 @@ pub mod reload;
 pub mod roles;
 pub mod runtime;
 pub(crate) mod start_line;
-/// The world API (docs/game/rules-world-api.md): bot orders, show cues,
+/// The world API (docs/formats/rules/rules-world-api.md): bot orders, show cues,
 /// zones and loadouts.
 pub mod world;

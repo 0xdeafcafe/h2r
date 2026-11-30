@@ -1,6 +1,6 @@
-//! The node matrices `bd090` (slice 4 of docs/engine/sim-rewrite-objects.md;
-//! contract in docs/engine/object-update.md, "Slice 4 bodies"), shared
-//! with phase 1b of docs/engine/sim-rewrite.md.
+//! The node matrices `bd090` (slice 4 of docs/rewrites/sim-objects/sim-rewrite-objects.md;
+//! contract in docs/rewrites/sim-objects/object-update.md, "Slice 4 bodies"), shared
+//! with phase 1b of docs/rewrites/sim-rewrite.md.
 //!
 //! Phase 1 owns the arithmetic, this phase the orchestration (design
 //! section 6): the body is the register-level port
@@ -14,7 +14,7 @@
 //! composition run inline through `sim_native`'s exact bodies. The
 //! skeleton walk is phase 1b's: `sim_anim::build_matrices` through
 //! `crate::sim_anim::skeleton`, with the
-//! port's per-node loop as its fallback (docs/engine/skeleton-walk.md).
+//! port's per-node loop as its fallback (docs/rewrites/engine/skeleton-walk.md).
 //!
 //! The port makes its transfers through the runtime's stack helpers
 //! (`Guest::call` pushes the return address, `Guest::ret` pops it and the

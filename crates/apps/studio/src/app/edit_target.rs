@@ -1,4 +1,4 @@
-//! Edits go to the edit target (docs/editor/studio-redesign.md, "Editing a
+//! Edits go to the edit target (docs/apps/studio/studio-redesign.md, "Editing a
 //! disc asset"). The edit target is a local package
 //! (`<data>/packages/target.txt`, `package_doc::target`). Every change to
 //! the open map's tags is written there as edit lines
@@ -71,7 +71,7 @@ pub struct EditState {
     pub(super) project: Option<ProjectEdits>,
 }
 
-/// A project's build open as the map (docs/editor/tag-workspace.md,
+/// A project's build open as the map (docs/tools/workspace/tag-workspace.md,
 /// "Interfaces"). The build already holds the edit file's lines, so the
 /// document's changes are said over them: a touched tag's lines are the
 /// file's lines from when the build opened with the document's set lines

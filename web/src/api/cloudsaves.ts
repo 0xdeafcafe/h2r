@@ -1,5 +1,5 @@
-// The signed-in player's cloud saves (docs/live/live-cloud-saves.md, the
-// endpoints in docs/live/live-api.md "Cloud saves"), as the dashboard's
+// The signed-in player's cloud saves (docs/live/cloud-saves/live-cloud-saves.md, the
+// endpoints in docs/live/live-server/api/live-api.md "Cloud saves"), as the dashboard's
 // Games screen shows them: one row per save container, the way the original
 // Xbox dashboard's Memory screen listed a game's saves.
 //

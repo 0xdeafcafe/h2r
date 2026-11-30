@@ -27,13 +27,13 @@ const MAX_POLYS: usize = 4 << 20;
 
 pub(crate) fn polys(bsp: &Bsp, transform: Option<[[f32; 4]; 3]>) -> Vec<Poly> {
     let mut out = Vec::with_capacity(bsp.surfaces.len());
-    // docs/formats/collision.md: a legitimate BSP walks each edge at most
+    // docs/formats/tags/collision.md: a legitimate BSP walks each edge at most
     // twice; all rings share this budget so a malformed ring cannot make
     // the read quadratic.
     let mut budget = 4 * bsp.edges.len() + bsp.surfaces.len() + 64;
     for (i, surface) in bsp.surfaces.iter().enumerate() {
         // The surface's plane word: low 15 bits the plane, bit 15 flips it
-        // (docs/formats/collision.md, surfaces). The flipped plane's
+        // (docs/formats/tags/collision.md, surfaces). The flipped plane's
         // normal points out of the solid. Every surface is kept, whatever
         // its flags: two-sided, invisible (player clip), climbable and
         // breakable surfaces all collide with a biped, and the agent's
@@ -69,7 +69,7 @@ pub(crate) fn polys(bsp: &Bsp, transform: Option<[[f32; 4]; 3]>) -> Vec<Poly> {
 }
 
 /// One surface's vertex ring, by the engine's walk
-/// (docs/formats/collision.md, "Ring rule"): an edge whose right surface is
+/// (docs/formats/tags/collision.md, "Ring rule"): an edge whose right surface is
 /// this one gives its end vertex and continues at its reverse edge,
 /// otherwise its start vertex and its forward edge, until the first edge
 /// comes round. `None` when the shared budget runs out.

@@ -80,7 +80,7 @@ fn create_unique(dir: &Path, base: &str, ext: &str, bytes: &[u8]) -> Result<Stri
     result.map_err(|e| e.to_string())
 }
 
-/// The map variant store (docs/game/forge-map-variants.md, "The map variant
+/// The map variant store (docs/extensions/forge/forge-map-variants.md, "The map variant
 /// file"): `<data>/map-variants/<base map>/<stem>.h2mapvariant`, with the ones
 /// fetched from Live under `live/`, and the `map-variant` items of the
 /// packages that are on ("A map variant in a package"), which the boot
@@ -294,7 +294,7 @@ pub mod variants {
         /// `problem`'s sentence.
         pub sentence: Option<String>,
         /// The document has a well-formed AI ground recipe, so the lobby
-        /// takes it as a Firefight map (docs/game/forge-firefight.md,
+        /// takes it as a Firefight map (docs/extensions/forge/forge-firefight.md,
         /// "Playing it").
         pub ground: bool,
         /// The document holds a wave set of its own, which Firefight's
@@ -450,7 +450,7 @@ pub mod variants {
     }
 
     /// One map variant on this machine, as a game variant's suggestion names
-    /// it (docs/game/forge-map-variants.md, "How a pick names a map variant").
+    /// it (docs/extensions/forge/forge-map-variants.md, "How a pick names a map variant").
     #[derive(Clone, Debug, PartialEq, Eq)]
     pub struct Suggestable {
         pub source: Source,

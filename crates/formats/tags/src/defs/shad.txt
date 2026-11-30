@@ -1,5 +1,5 @@
 # shad: shader instance. The engine draws from the compiled postprocess (+0x20)
-# and the root words +0x3e..+0x4c only (docs/formats/shader-instances.md, "shad").
+# and the root words +0x3e..+0x4c only (docs/formats/tags/shader-instances.md, "shad").
 # The parameter block (+0x0c) is never read by the draw path; its values are
 # mirrored into postprocess +0x5c/+0x64/+0x6c (V, below) and, through the template,
 # into +0x04 bitmaps and +0x0c colours. A tag written from scratch must fill the

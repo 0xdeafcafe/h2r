@@ -1,5 +1,5 @@
 //! The disc's own maps, hashed, for joining games on custom maps
-//! (docs/game/maps.md §5): `live_hle::maps::Bases` over the retail ISO and
+//! (docs/formats/content/maps.md §5): `live_hle::maps::Bases` over the retail ISO and
 //! the installed Multiplayer Map Pack.
 //!
 //! [`DiscBases`] hashes `maps\<name>.map` as the disc has it, read through
@@ -19,7 +19,7 @@
 //! `h2 import-mappack` installed them, byte for byte from the map pack disc
 //! (`<data>/disk/Partition1/TDATA/4D530064/$c/<offer>/<map>.map`), so the
 //! hash is the one `h2 live maps import` gives a mod on a map pack base
-//! (docs/game/maps.md, "Importing a mod"). Each file is hashed once and
+//! (docs/formats/content/maps.md, "Importing a mod"). Each file is hashed once and
 //! the hash kept in `<data>/maps/cache/mappack-hashes.toml`, stamped per
 //! map with the file's path, size and modification time. [`UserBases`] asks
 //! the disc first, then the map pack for a map pack name.

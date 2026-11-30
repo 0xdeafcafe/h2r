@@ -1,5 +1,5 @@
-//! The superbounce medal glyphs (docs/game/hud-kit.md, "The medals"):
-//! eight medals of our own, and Incel's (docs/game/teabag.md), added to
+//! The superbounce medal glyphs (docs/tools/hud-kit/hud-kit.md, "The medals"):
+//! eight medals of our own, and Incel's (docs/extensions/game/teabag.md), added to
 //! the HUD message fonts at spare private-use code points so a
 //! notification line can start with one, as a retail multi-kill line
 //! starts with its medal.
@@ -52,7 +52,7 @@ pub const MEDALS: [(u16, &[u16; 576]); 9] = [
 ];
 
 /// The fonts that get the medals: the two HUD message fonts, the ones the
-/// notification list draws in (docs/game/hud-kit.md, "Fonts").
+/// notification list draws in (docs/tools/hud-kit/hud-kit.md, "Fonts").
 pub const FONTS: [&str; 2] = ["conduit-13", "conduit-12"];
 
 /// The retail medal whose place the new ones take: the Double Kill disc.

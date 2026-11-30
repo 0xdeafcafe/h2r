@@ -1,5 +1,5 @@
-//! Recorded frame chunks (docs/live/replay-fidelity.md, "Recording: chunks
-//! in the blob store"; docs/live/live-api.md, "Frame chunks").
+//! Recorded frame chunks (docs/live/web/replay-fidelity.md, "Recording: chunks
+//! in the blob store"; docs/live/live-server/api/live-api.md, "Frame chunks").
 //!
 //! The server records a game's frames as immutable chunks of about
 //! [`CHUNK_TICKS`] game ticks (ten seconds): every frame the live stream
@@ -555,7 +555,7 @@ mod tests {
     /// live stream and today's once-a-second recording; and the time to
     /// encode and decode one chunk. `cargo test -p live-proto --release
     /// chunk::tests::chunk_sizes_per_minute -- --nocapture` prints the
-    /// numbers docs/live/replay-fidelity.md asks for.
+    /// numbers docs/live/web/replay-fidelity.md asks for.
     #[test]
     fn chunk_sizes_per_minute() {
         use std::time::Instant;

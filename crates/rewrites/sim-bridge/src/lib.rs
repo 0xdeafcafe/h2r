@@ -1,6 +1,6 @@
 //! The guest side of the native simulation: adapters from hook entries to
 //! the sim crates, the installs under `impl.sim.native`, the tick driver
-//! (docs/engine/sim-rewrite.md).
+//! (docs/rewrites/sim-rewrite.md).
 
 pub mod callouts;
 pub mod parity;

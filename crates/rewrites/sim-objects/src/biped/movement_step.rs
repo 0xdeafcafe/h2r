@@ -1,5 +1,5 @@
 //! The biped's movement step `e24f0` as a typed kernel
-//! (docs/engine/object-update-bodies-units.md, "Slice 7a bodies"), written
+//! (docs/rewrites/sim-objects/object-update-bodies-units.md, "Slice 7a bodies"), written
 //! from `h2 disasm`: the decisions are Rust, and every guest callee stays one
 //! [`Callout`] with the registers and stack arguments retail sets.
 //!

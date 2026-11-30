@@ -1,4 +1,4 @@
-//! The shared state widgets (docs/editor/studio-redesign.md, "States"):
+//! The shared state widgets (docs/apps/studio/studio-redesign.md, "States"):
 //! what a panel or a dialog draws while it loads, while it has nothing to
 //! show, when something failed, and when what it shows is stale or its
 //! source is away. Every panel draws these, never text of its own, so the

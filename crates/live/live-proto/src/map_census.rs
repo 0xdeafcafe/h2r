@@ -1,4 +1,4 @@
-//! A map's census, for the hopper gate (docs/game/rules-start-gate.md,
+//! A map's census, for the hopper gate (docs/formats/rules/rules-start-gate.md,
 //! "Hoppers, System Link, offline and Theater"): what the map holds that a
 //! rules script can require, which Live cannot read for itself since it
 //! holds no map bytes. An admin writes it from their own copy of the map

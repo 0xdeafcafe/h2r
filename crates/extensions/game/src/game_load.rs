@@ -1,4 +1,4 @@
-//! `game.load` and `game.levels` (docs/runtime/agent-api.md, "Loading a
+//! `game.load` and `game.levels` (docs/extensions/agent/agent-api.md, "Loading a
 //! level"): queue any campaign mission or multiplayer map on the disc as
 //! the next game, from the main menu or a running game.
 //!
@@ -9,7 +9,7 @@
 //! next tick (`agent::sim::calls::Call::QueueGame`), the path
 //! `maps.test.load` and `game.menu` take. A multiplayer map gets a local
 //! game on the named game type's default variant (`VARIANT_DEFAULTS`'s
-//! second argument, docs/game/community-gametypes.md).
+//! second argument, docs/formats/variants/community-gametypes.md).
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};

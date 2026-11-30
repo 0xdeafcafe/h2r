@@ -1,5 +1,5 @@
 //! The animation resource cache's request and get paths as native bodies
-//! over the guest's cache state (docs/engine/animation-manager.md, "Graph
+//! over the guest's cache state (docs/rewrites/sim-anim/animation-manager.md, "Graph
 //! lookup"). `0x1236f0(eax record, cl priority)` refreshes a held entry's
 //! age or enqueues a request and tail-jumps into the starter; `0x1239d0`
 //! starts pending requests in two passes; `0x1237e0(eax record, stack

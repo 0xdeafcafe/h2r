@@ -1,7 +1,7 @@
 //! `graph_matrices`: the animation graph's node walk `1dd1c0`, which turns
 //! an object's node records into node matrices for the graph's own callers
-//! (docs/engine/skeleton-walk.md, "The graph walk `1dd1c0`"; phase 1b of
-//! docs/engine/sim-rewrite.md).
+//! (docs/rewrites/engine/skeleton-walk.md, "The graph walk `1dd1c0`"; phase 1b of
+//! docs/rewrites/sim-rewrite.md).
 //!
 //! Unlike `bd090`'s walk ([`crate::skeleton`]), the graph walk visits the
 //! nodes in the order of a first-in, first-out queue that starts with node

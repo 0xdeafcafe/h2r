@@ -1,4 +1,4 @@
-//! The tag-function curve evaluator `13b390` in Rust (docs/engine/sim-rewrite.md,
+//! The tag-function curve evaluator `13b390` in Rust (docs/rewrites/sim-rewrite.md,
 //! phase 3): at every call, the curve every object function value, light
 //! and screen effect flows through. The idiomatic kernel
 //! `sim_objects::functions::curve` answers from the guest state; a call
@@ -14,7 +14,7 @@
 //! sticky flags as retail's arithmetic sets them. `eax`, `ecx`, `edx` and
 //! `edi` keep their values (retail's evaluator leaves them unwritten on
 //! some path, so no caller relies on them: the liveness table in
-//! docs/engine/object-update.md), `ebx`, `ebp` and `esi` are retail's, and
+//! docs/rewrites/sim-objects/object-update.md), `ebx`, `ebp` and `esi` are retail's, and
 //! the x87 stack is as it was (retail leaves it empty).
 
 use crate::function_eval::constant::{

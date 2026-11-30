@@ -1,5 +1,5 @@
 //! Ghost runs: a recorded run that bounced off a spot, kept to be shown
-//! to a player (docs/game/superbounce.md, "Ghost runs").
+//! to a player (docs/live/superbounce/superbounce.md, "Ghost runs").
 //!
 //! A run is one player's ticks from the start of priming (the crouch that
 //! primed the word, with a second before it) to the top of the bounce:
@@ -36,7 +36,7 @@ pub const VERSION: u32 = 1;
 /// The first line, before the version number.
 pub const HEADER_PREFIX: &str = "# superbounce ghosts v";
 /// Game ticks a second: the guest tick is 30 Hz at every display rate
-/// (docs/game/high-framerate.md).
+/// (docs/extensions/game/high-framerate.md).
 pub const TICK_HZ: f32 = 30.0;
 /// The most frames a run may have: a minute.
 pub const MAX_FRAMES: usize = 1_800;
@@ -83,7 +83,7 @@ impl Frame {
 /// Who made a run.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Source {
-    /// A bot practising (docs/game/bots.md, "Practising bounces").
+    /// A bot practising (docs/live/bots/bots.md, "Practising bounces").
     #[default]
     Bot,
     /// A `superbounce.verify` trial.

@@ -1,4 +1,4 @@
-//! The early-mover record `109660` (docs/engine/object-update-bodies-core.md,
+//! The early-mover record `109660` (docs/rewrites/sim-objects/object-update-bodies-core.md,
 //! "What `109660` writes") as a typed system over [`MoverHost`].
 //!
 //! `(index: ecx, mover: eax)`; `ret`; no result. It fills the record of

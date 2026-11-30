@@ -367,7 +367,7 @@ pub struct DisplaySection {
     pub placement: u16,
     pub rows: Vec<frame_scene::Row>,
     /// The record's fade byte (`+0x1a`): below `0xff` its draws take the
-    /// polygon stipple's pattern for it (docs/graphics/native-objects-fade.md).
+    /// polygon stipple's pattern for it (docs/rewrites/native-render/objects/native-objects-fade.md).
     pub fade: u8,
     /// The record's parts and the layers each draws in, in part order,
     /// for [`frame_models`] ([`record_parts`]); empty for
@@ -479,7 +479,7 @@ pub fn frame_models(
 ) -> std::result::Result<Vec<ModelSections>, FrameModelsError> {
     model_records(m, handle, lod, Some(mounted), true).map_err(|why| match why {
         // The frame step reads matrices and never builds them
-        // (docs/engine/sim-render-split.md, "2. Node matrices"): a pose
+        // (docs/rewrites/sim-bridge/sim-render-split.md, "2. Node matrices"): a pose
         // no tick has built yet is a named gap, not a refusal to panic on.
         Refusal::Palette(PaletteRefusal::DirtyPose { section }) => FrameModelsError::DirtyPose { section },
         // Retail evaluates the attachment's object function (and animation
@@ -1065,7 +1065,7 @@ mod setup_tests {
         }
     }
 
-    /// The gather-lens fixture reversed (docs/engine/sim-render-split.md,
+    /// The gather-lens fixture reversed (docs/rewrites/sim-bridge/sim-render-split.md,
     /// "2. Node matrices"). Both objects have a dirty pose and
     /// pose-dependent sections, and the view lists only the root. The
     /// tick-end phase plans both, parent first; once it has built them

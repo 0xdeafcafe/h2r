@@ -32,9 +32,9 @@ pub const HUD_CANVAS: (u32, u32) = (640, 480);
 
 /// The main menu's retail list constructor, item text and press, and
 /// THEATER, the one row of ours, after System Link and above Settings
-/// (docs/game/forge-firefight-ui.md "The main menu"). Forge and Firefight
+/// (docs/extensions/forge/forge-firefight-ui.md "The main menu"). Forge and Firefight
 /// are modes of the lobby Split Screen, System Link and Xbox Live open,
-/// not rows here (docs/game/firefight.md "The lobby").
+/// not rows here (docs/formats/firefight/firefight.md "The lobby").
 pub(crate) mod menu {
     use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -57,7 +57,7 @@ pub(crate) mod menu {
     #[cfg(test)]
     pub const MAX_ROWS: u32 = 6;
 
-    /// The menu's room (docs/game/forge-firefight-ui.md "The main menu",
+    /// The menu's room (docs/extensions/forge/forge-firefight-ui.md "The main menu",
     /// **V**): the first row's text is [`TEXT_HEIGHT`] units high from
     /// [`FIRST_TOP`], and the safe area ends at [`SAFE_BOTTOM`].
     pub const FIRST_TOP: i16 = -37;
@@ -1064,7 +1064,7 @@ impl Theater {
 
     /// The page the host draws over the picture: `None` for what the game
     /// draws itself, the bar as its HUD ([`hud`]) and the pause menu as
-    /// its screen (`pause_screen`), docs/game/theater.md "Who draws what".
+    /// its screen (`pause_screen`), docs/live/theater-state/theater.md "Who draws what".
     pub fn host_page(&self) -> Option<crate::ui_kit::spec::ScreenSpec> {
         self.session().host_view()
     }

@@ -1,4 +1,4 @@
-//! Ranked-game arbitration (docs/live/live-matchmaking.md §8.4): each
+//! Ranked-game arbitration (docs/live/live-hle/live-matchmaking.md §8.4): each
 //! console registers the round it plays (`XOnlineArbitrationRegister`) and
 //! reports it at the end (`XOnlineArbitrationReport`). The server writes
 //! one event per account and call on the round's [`stream`]; nobody else

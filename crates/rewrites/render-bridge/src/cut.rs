@@ -1,5 +1,5 @@
 //! Cut producers: a guest function whose body never runs
-//! (docs/graphics/framescene.md, 8.2; docs/graphics/native-renderer.md).
+//! (docs/rewrites/frame-scene/frame-scene.md, 8.2; docs/rewrites/native-render/native-renderer.md).
 //!
 //! A cut producer is replaced whole. Its hook runs [`crate::frame_step::before`]
 //! for the producer's name, then returns the entry's ABI result to the
@@ -21,7 +21,7 @@ use runtime::GuestFault;
 
 use crate::{frame_step, producers};
 
-const DOC: &str = "docs/graphics/framescene.md";
+const DOC: &str = "docs/rewrites/frame-scene/frame-scene.md";
 
 /// One cut producer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -40,7 +40,7 @@ pub struct Cut {
 pub const CUTS: &[Cut] = &[
     // The light frame: gather, per-light passes and first-person lights in
     // one producer. Its gather is `scene_extract::lights::gather`
-    // (docs/graphics/native-lights.md); it ends in `ret` with EAX 0
+    // (docs/rewrites/native-render/lighting/native-lights.md); it ends in `ret` with EAX 0
     // (`0x00031f4f`).
     Cut {
         name: "dynamic_lights",
@@ -48,7 +48,7 @@ pub const CUTS: &[Cut] = &[
         abi_result: 0,
         pop: 0,
     },
-    // The object shadows (docs/graphics/native-shadows.md): the Rust list
+    // The object shadows (docs/rewrites/native-render/lighting/native-shadows.md): the Rust list
     // answers every call, and a shadow it cannot draw panics
     // (`lights: object_shadows`). Its layers draw in slot 3, before
     // layer 7. `eax` is the list's own count of casters.

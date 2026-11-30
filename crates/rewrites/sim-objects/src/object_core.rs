@@ -1,5 +1,5 @@
 //! The part of an object's body every type shares, as a typed record
-//! (docs/engine/sim-world-design.md, "Objects in particular", step 2): the
+//! (docs/rewrites/sim-world/sim-world-design.md, "Objects in particular", step 2): the
 //! first `0x12c` bytes of [`ObjectRecord::body`](crate::ObjectRecord). The
 //! readers and the table forms of the walks, the bounds and the wakes name
 //! a field here, not an offset; `guest_layout::Object` stays the view over

@@ -1,5 +1,5 @@
 //! The update record's envelope, the driver's first and last steps
-//! (docs/engine/sim-world-design.md, P3a to P3d). `h2 disasm` of the three
+//! (docs/rewrites/sim-world/sim-world-design.md, P3a to P3d). `h2 disasm` of the three
 //! retail functions it replaces: the build `0x682e0` (with the gather
 //! `0x69260`), the apply `0x683a0` and the close `0x684e0`.
 //!

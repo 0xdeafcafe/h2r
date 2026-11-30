@@ -1,5 +1,5 @@
 //! [`PackageRewrite`]: the per-map items of the game's set, served by the
-//! VFS (docs/editor/studio-redesign.md, "How the game consumes packages",
+//! VFS (docs/apps/studio/studio-redesign.md, "How the game consumes packages",
 //! 2).
 //!
 //! For each `maps\<name>.map` the game reads, the packages with an item
@@ -26,7 +26,7 @@
 //! [`PackageRewrite::served`] keeps what happened to each map for
 //! `packages.list`.
 //!
-//! A package refused for a map (docs/engine/asset-store.md, "Conflicts") is
+//! A package refused for a map (docs/tools/workspace/asset-store.md, "Conflicts") is
 //! off for it, whole, with its reason in the record's `refused`; the first
 //! read of a map under a set asks the settling build
 //! ([`crate::build_map_settled`]) and remembers, so a

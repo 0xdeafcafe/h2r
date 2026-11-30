@@ -3,7 +3,7 @@
 //! live by pad presses ([`boot::ui_kit::page::Live`]), the picture drawn
 //! from the editor's disc (or the synthetic source without one), the
 //! widgets' rectangles and the layout checks' findings, and the export.
-//! docs/game/ui-builder.md, docs/editor/editor.md.
+//! docs/extensions/game/ui-builder.md, docs/apps/studio/editor.md.
 
 use std::path::{Path, PathBuf};
 
@@ -98,7 +98,7 @@ pub struct UiScreens {
     /// The grid of previews shown in place of the picture, and its
     /// thumbnails.
     pub gallery: Gallery,
-    /// The selection and the edits (docs/game/ui-builder.md "Editing in
+    /// The selection and the edits (docs/extensions/game/ui-builder.md "Editing in
     /// the editor").
     pub edit: edit::UiEdit,
 }

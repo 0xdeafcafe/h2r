@@ -1,5 +1,5 @@
 //! The Rust half of the tvOS and iOS apps (platform/tvos, platform/ios;
-//! docs/runtime/tvos.md, docs/runtime/ios.md).
+//! docs/apps/h2host/tvos.md, docs/apps/h2host/ios.md).
 //!
 //! The UIKit host creates a full-screen view backed by a `CAMetalLayer`
 //! and calls, all on the main thread:

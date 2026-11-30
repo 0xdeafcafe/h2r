@@ -1,4 +1,4 @@
-//! The marker skin (docs/game/gametype-markers.md, "The game"): the
+//! The marker skin (docs/formats/game-markers/gametype-markers.md, "The game"): the
 //! translucent faces of the game type markers and their X-ray lines, drawn
 //! over the world's colour with its depth.
 //!

@@ -1,4 +1,4 @@
-//! Sightlines and engagement distance (docs/editor/playtest.md, "What is
+//! Sightlines and engagement distance (docs/apps/studio/playtest.md, "What is
 //! measured"): the segments from each damage's and kill's attacker to its
 //! victim. The longest lines and the commonest (by the pair of bins they
 //! join, either way round), and a distance histogram per weapon.

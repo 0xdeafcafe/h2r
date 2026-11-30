@@ -1,8 +1,8 @@
 //! The GPU and retail-data layer under the native renderer, on wgpu.
 //!
-//! The renderer itself lives in `native-render` (docs/graphics/native-renderer.md);
+//! The renderer itself lives in `native-render` (docs/rewrites/native-render/native-renderer.md);
 //! this crate holds what it and the app shell share. See
-//! `docs/graphics/graphics.md` for the design and `docs/graphics/retire-d3d.md`
+//! `docs/platform/gfx/graphics.md` for the design and `docs/graphics/retire-d3d.md`
 //! for what the crate no longer holds.
 //!
 //! 1. **Retail data**, no GPU needed and unit-tested: [`format`] (the Xbox
@@ -26,7 +26,7 @@
 //!    from the environment or the caller).
 //!
 //! On wasm32 the same layer runs on WebGPU in a Web Worker
-//! (docs/runtime/wasm32-port.md, `gfx`): `GfxContext::for_offscreen_canvas`
+//! (docs/runtime/web-runtime/wasm32-port.md, `gfx`): `GfxContext::for_offscreen_canvas`
 //! makes the device asynchronously on the worker's `OffscreenCanvas`, the
 //! caller passes the [`options`], pipelines are built inline, the pipeline
 //! cache is off, and [`Presenter::present`] is called once per page frame.

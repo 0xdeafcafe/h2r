@@ -1,5 +1,5 @@
 //! The guest render producers and how far each is replaced
-//! (docs/graphics/framescene.md, 8.2): the table [`crate::cut`] and the
+//! (docs/rewrites/frame-scene/frame-scene.md, 8.2): the table [`crate::cut`] and the
 //! frame step key their cuts and slots by.
 
 /// A producer's status in the registry.
@@ -93,7 +93,7 @@ pub const REGISTRY: &[Row] = &[
         slot: "opaque",
     },
     // The Rust object setup answers the calls it can build; the rest run
-    // the guest's body (docs/graphics/native-objects.md, "Object setup").
+    // the guest's body (docs/rewrites/native-render/objects/native-objects.md, "Object setup").
     Row {
         name: "object_setup",
         entry: 0x0013_3790,
@@ -101,7 +101,7 @@ pub const REGISTRY: &[Row] = &[
         slot: "opaque",
     },
     // A cut from the first frame: the scene draws the first person and a
-    // part it cannot draw is a named drop (docs/graphics/native-objects.md,
+    // part it cannot draw is a named drop (docs/rewrites/native-render/objects/native-objects.md,
     // "First person").
     Row {
         name: "first_person",
@@ -201,7 +201,7 @@ pub const REGISTRY: &[Row] = &[
         status: Status::Native,
         slot: "overlay",
     },
-    // The movie's tick (docs/graphics/retire-d3d-display.md, "Movies"):
+    // The movie's tick (docs/rewrites/render-bridge/display.md, "Movies"):
     // its decode and draw are native with a native display; the stop path
     // its service runs releases the guest's texture.
     Row {
@@ -211,7 +211,7 @@ pub const REGISTRY: &[Row] = &[
         slot: "outside",
     },
     // The frame's own calls around the producers above
-    // (docs/graphics/retire-d3d-display.md, "Frames outside a game view"): without
+    // (docs/rewrites/render-bridge/display.md, "Frames outside a game view"): without
     // these rows their entries were `unknown` inside the frame step and
     // `outside_render` in the frame loops outside it.
     //

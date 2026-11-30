@@ -1,5 +1,5 @@
-//! The coverage ledger (docs/runtime/agent-api-render.md, "Entry counts";
-//! docs/tools/graph.md, "Coverage"): `H2_COVERAGE=<ranges>|all` counts
+//! The coverage ledger (docs/extensions/agent/agent-api-render.md, "Entry counts";
+//! docs/apps/cli/graph.md, "Coverage"): `H2_COVERAGE=<ranges>|all` counts
 //! entries to lifted functions from boot ([`runtime::Runtime::watch_entries`])
 //! and merges the counts, on exit and every [`FLUSH_SECS`], into a file that
 //! outlives the run: `~/Library/Caches/h2recomp/coverage/<image id>.json`.

@@ -1,4 +1,4 @@
-//! The mute list (docs/live/live-voice.md §3.6, docs/live/live-api.md
+//! The mute list (docs/platform/voice/live-voice.md §3.6, docs/live/live-server/api/live-api.md
 //! "Mute list"): the players an account has muted, kept by the server so
 //! the list follows the player between machines. The game builds its voice
 //! mute matrix from it (`XOnlineMutelistGet`), and a mute holds both ways.

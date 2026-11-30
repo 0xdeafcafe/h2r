@@ -102,7 +102,7 @@ pub struct NativeDecals;
 impl Feature for NativeDecals {
     fn manifest(&self) -> Manifest {
         Manifest::new(ID, "Dynamic decals drawn by the native GPU renderer from the scene").always_on()
-            .doc("docs/graphics/native-decals-research.md")
+            .doc("docs/rewrites/native-render/objects/native-decals.md")
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {

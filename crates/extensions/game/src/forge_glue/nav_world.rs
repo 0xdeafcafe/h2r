@@ -1,5 +1,5 @@
 //! The generated nav drawn in the world while the Nav tool is selected
-//! (docs/game/forge-nav.md, "The tool"): the sectors' sides in the map and
+//! (docs/tools/forge-nav/forge-nav.md, "The tool"): the sectors' sides in the map and
 //! out of it, and each link but a walk, as world lines the window's pass
 //! draws, as the game type markers are ([`super::markers_world`]).
 //!

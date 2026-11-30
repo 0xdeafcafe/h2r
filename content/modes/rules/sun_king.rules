@@ -1,6 +1,6 @@
 // Sun King: team King of the Hill with rockets and no shields. The score
 // to win is seconds on the hill.
-// docs/game/community-gametypes.md.
+// docs/formats/variants/community-gametypes.md.
 rules "Sun King" 1
 type koth
 uses koth

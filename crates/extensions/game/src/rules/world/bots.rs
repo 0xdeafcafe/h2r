@@ -1,4 +1,4 @@
-//! Bot orders (docs/game/rules-world-api.md, "Bots"): what the script
+//! Bot orders (docs/formats/rules/rules-world-api.md, "Bots"): what the script
 //! calls `bot_go`, `bot_hold`, `bot_follow`, `bot_attack` and `bot_free`
 //! do on the host.
 //!

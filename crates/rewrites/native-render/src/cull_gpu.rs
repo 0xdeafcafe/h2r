@@ -1,4 +1,4 @@
-//! The world's cull on the GPU (docs/graphics/native-world.md, "Cull").
+//! The world's cull on the GPU (docs/rewrites/native-render/world/native-world.md, "Cull").
 //!
 //! Each draw's world bounds are uploaded once ([`GpuCull::new`], again
 //! after an edit, [`GpuCull::write_bounds`]); a frame uploads only the
@@ -967,7 +967,7 @@ struct DecoratorBatch {
     pad: [u32; 3],
 }
 
-/// The decorators' cull on the GPU (docs/graphics/native-decorators.md,
+/// The decorators' cull on the GPU (docs/rewrites/native-render/objects/native-decorators.md,
 /// "Cull"): per batch of a view's plan, the instances whose placement
 /// group's sphere the frustum keeps (and, with this view's pyramid, that
 /// it does not hide) compacted in the guest's order into `dst`, and one

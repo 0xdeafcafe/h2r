@@ -44,7 +44,7 @@
 //! **Floats.** SSE arithmetic is the Pentium III's ([`Sse`], MXCSR
 //! `0x1f80`). x87 arithmetic runs on the x87 crate under the tick's control
 //! word (`0x27f`: 53-bit precision, round to nearest, all masked; the tick
-//! sets it through `_controlfp`, docs/engine/sim-rewrite-tick.md); a float
+//! sets it through `_controlfp`, docs/rewrites/sim-bridge/sim-rewrite-tick.md); a float
 //! the guest spills through the x87 is `fld dword; fstp dword` ([`spill`]).
 //! The length `24590` and the range `259d0` answer in `st(0)`
 //! ([`guest_layout::entry::Regs::st0`]). `fmod` `373b6a` is

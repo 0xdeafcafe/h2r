@@ -1,4 +1,4 @@
-//! `show_area` and `hide_area` on the host (docs/game/gametype-markers.md,
+//! `show_area` and `hide_area` on the host (docs/formats/game-markers/gametype-markers.md,
 //! "The boundary in play"): the walls of the areas a script shows in play.
 //!
 //! The VM keeps the shown areas in its state (`rules::vm::RulesExt::shown`,

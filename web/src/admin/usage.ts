@@ -1,4 +1,4 @@
-// The Live admin's usage endpoints (docs/live/live-api.md "Usage"):
+// The Live admin's usage endpoints (docs/live/live-server/api/live-api.md "Usage"):
 // GET /v1/admin/usage and GET /v1/admin/usage/accounts, each with an
 // `admin.read` token signed by the signed-in admin account. Parsing is
 // compatible with sparse counters. Request coverage and storage measurement

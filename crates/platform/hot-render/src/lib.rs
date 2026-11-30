@@ -1,4 +1,4 @@
-//! Hot iteration on the host renderer (docs/graphics/hot-iteration.md).
+//! Hot iteration on the host renderer (docs/platform/hot-render/hot-iteration.md).
 //!
 //! The [`Hub`] is where the agent API (`render.*`) and the renderer meet,
 //! without either knowing the other:

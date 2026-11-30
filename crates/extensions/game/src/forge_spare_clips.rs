@@ -1,6 +1,6 @@
-//! A weapon spawner's spare clips in play (docs/game/forge-map-variants.md,
+//! A weapon spawner's spare clips in play (docs/extensions/forge/forge-map-variants.md,
 //! "Properties without a retail field"; the reading is
-//! docs/engine/notes/2026-11-27-forge-spawner-rows.md).
+//! docs/extensions/forge/notes/2026-11-27-forge-spawner-rows.md).
 //!
 //! The clips are host state, by netgame item entry, in
 //! `agent::forge::spare_clips::TABLE`, which the Forge session's world
@@ -35,7 +35,7 @@ pub struct SpareClips;
 impl hooks::Feature for SpareClips {
     fn manifest(&self) -> hooks::Manifest {
         hooks::Manifest::new(FEATURE, "A Forge spawner's spare clips")
-            .doc("docs/game/forge-map-variants.md")
+            .doc("docs/extensions/forge/forge-map-variants.md")
     }
     fn build(&self, b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {
         use hooks::points::{GAME_ACTIVATE, NETGAME_ITEM_SPAWN};

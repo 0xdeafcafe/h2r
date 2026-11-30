@@ -1,5 +1,5 @@
-//! The drop ship's guest half (docs/game/rules-world-api.md, "Vehicles and
-//! drop ships"; docs/game/firefight.md, "Guest boundary"): the puts
+//! The drop ship's guest half (docs/formats/rules/rules-world-api.md, "Vehicles and
+//! drop ships"; docs/formats/firefight/firefight.md, "Guest boundary"): the puts
 //! of a flight and the placement of a squad into a ship.
 //!
 //! **Flight.** The host flies the ship along a keyed path with no AI pilot.

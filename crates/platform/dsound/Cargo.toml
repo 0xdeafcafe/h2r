@@ -10,7 +10,7 @@ default = ["playback", "zstd"]
 # A dedicated host only advances DirectSound's guest-visible clock.
 playback = []
 # Compressed snapshot sections (snapshot's `zstd`, C). The web runtime
-# builds without it (docs/runtime/web-runtime.md).
+# builds without it (docs/runtime/web-runtime/web-runtime.md).
 zstd = ["snapshot/zstd", "audio/zstd", "wma/zstd"]
 
 [dependencies]

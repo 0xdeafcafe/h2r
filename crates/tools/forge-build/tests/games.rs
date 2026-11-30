@@ -1,7 +1,7 @@
 //! G1 acceptance on the invented scenario-edit fixture: an object with a
 //! `games` property is left out of a map built for an engine its set
 //! lacks, and the package's identity names the engine only then
-//! (docs/game/forge-map-variants.md, "Game types").
+//! (docs/extensions/forge/forge-map-variants.md, "Game types").
 use std::io::Cursor;
 
 use content::{MapId, Sha256};

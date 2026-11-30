@@ -1,5 +1,5 @@
 //! A sound's custom playback row and its effect, read from tag data
-//! (docs/engine/sound-instances.md, "The start layer").
+//! (docs/rewrites/sim-sound/sound-instances.md, "The start layer").
 //!
 //! | Function | Answers |
 //! |---|---|

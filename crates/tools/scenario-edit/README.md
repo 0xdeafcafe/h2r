@@ -21,6 +21,6 @@ A Sapien-style scenario placement editor for Halo 2 cache files: typed `scnr` pl
 
 ## Docs
 
-- [editor/scenario-editor.md](../../../docs/editor/scenario-editor.md)
-- [editor/editor.md](../../../docs/editor/editor.md)
-- [game/test-maps.md](../../../docs/game/test-maps.md)
+- [editor/scenario-editor.md](../../../docs/tools/scenario-edit/scenario-editor.md)
+- [editor/editor.md](../../../docs/apps/studio/editor.md)
+- [game/test-maps.md](../../../docs/tools/scenario-edit/test-maps.md)

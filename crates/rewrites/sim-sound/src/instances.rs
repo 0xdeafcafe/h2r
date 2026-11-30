@@ -1,5 +1,5 @@
 //! The sound table: every sound the sim runs, as a record in a Rust pool
-//! (docs/engine/sound-instances.md, "The table").
+//! (docs/rewrites/sim-sound/sound-instances.md, "The table").
 //!
 //! [`Sounds`] is the `kind::SOUND` store: a [`Pool<Instance>`] of 384
 //! slots with retail's salts and slot order, and the permutation

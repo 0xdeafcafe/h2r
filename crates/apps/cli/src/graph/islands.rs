@@ -1,5 +1,5 @@
 //! `h2 graph islands`: single-entry regions of lifted code by dominator tree
-//! (docs/tools/graph.md, "Islands"). A function's region is everything it
+//! (docs/apps/cli/graph.md, "Islands"). A function's region is everything it
 //! dominates: code every path from a root reaches only through it, so owning
 //! the region in Rust leaves one lifted-to-Rust entry.
 

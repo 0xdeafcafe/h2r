@@ -1,4 +1,4 @@
-//! A layer draw planned from the scene alone (docs/graphics/framescene.md,
+//! A layer draw planned from the scene alone (docs/rewrites/frame-scene/frame-scene.md,
 //! slice 4): for each item of a [`frame_scene::LayerPass`] of layers 1, 5,
 //! 7, 8 and 20 (the scene's and the first person's), of layer 2
 //! ([`OVERLAY_LAYER`], the scene's and the first person's) and of the
@@ -69,7 +69,7 @@ pub const LAYERS: [u8; 5] = [1, 5, 7, 8, 20];
 /// The scene's layer 17 (S: bloom), drawn late in `render_scene_passes`
 /// (the layer draw at `0x0002c306`, returning `0x0002c30b`) when the
 /// caller's colour byte is set, the colour byte of `render_screen_effects`
-/// (docs/graphics/native-post-hud.md). Its begin (`0x00044370`) draws it
+/// (docs/rewrites/native-render/post/native-post-hud.md). Its begin (`0x00044370`) draws it
 /// when `[0x004ba024]` is set and the scene list's mask has it, binds the
 /// view's target (the descriptor at `0x0043fa1c` gives -1), clears the
 /// channels of the descriptor's flags `0x10` first unless `[0x00485a75]`
@@ -891,8 +891,8 @@ pub fn item_stencil(layer: u8, stencil_off: bool, device: gfx::state::StencilSta
 /// Whether skipping the guest's draw of a pass with implementation `imp`
 /// leaves the device as drawing it would (`read`: the device's render
 /// state at a guest slot, at the layer call), as layer 3's walk requires
-/// of the parts it skips (docs/graphics/framescene.md, slice 4, "The
-/// stage"; **Code**, `h2 disasm`, docs/graphics/layer-draw.md):
+/// of the parts it skips (docs/rewrites/frame-scene/frame-scene.md, slice 4, "The
+/// stage"; **Code**, `h2 disasm`, docs/rewrites/engine/layer-draw.md):
 ///
 /// - the shader draw `0x00016b90` compares the draw's implementation and
 ///   template with the cached ones (`[0x00485b48 + 0x24]`, `+0x20`). On

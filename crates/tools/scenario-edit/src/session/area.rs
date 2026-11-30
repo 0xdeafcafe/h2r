@@ -1,4 +1,4 @@
-//! Areas on netgame flags (docs/game/gametype-markers.md, "Studio"): what
+//! Areas on netgame flags (docs/formats/game-markers/gametype-markers.md, "Studio"): what
 //! a flag's area is, setting and clearing it, and converting a retail
 //! hill's corners to one centre flag with an area. Each is one undo step;
 //! a drag of a handle merges into one.

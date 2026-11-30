@@ -1,7 +1,7 @@
 //! Tasks and timers that work both on tokio (a native server) and in a
 //! Cloudflare Worker, which has no tokio runtime: there a task is a
 //! JavaScript promise (`spawn_local`) and a timer is `setTimeout`
-//! (docs/live/live-worker.md).
+//! (docs/live/live-worker/live-worker.md).
 //!
 //! A Worker runs one thread, so its tasks need not be `Send`; the native
 //! ones still must be, as with `tokio::spawn`.

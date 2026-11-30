@@ -23,7 +23,7 @@ Use the mode for both sides, so the sizes match: `H2_BOOT_GFX` writes presented 
 
 ## Compare
 
-For each PNG in the reference directory the script runs `h2 agent frame compare <ref> <new> --diff <report-dir>/<map>-<view>-diff.png` (no game needed; the binary is `$H2` or `target/play/h2`). `report.md` lists map, view, differing %, `max_channel`, `mean` and `within_bar` (the bar in [agent-api-render-checks.md](../runtime/agent-api-render-checks.md)), worst first, with the reference, new and diff paths.
+For each PNG in the reference directory the script runs `h2 agent frame compare <ref> <new> --diff <report-dir>/<map>-<view>-diff.png` (no game needed; the binary is `$H2` or `target/play/h2`). `report.md` lists map, view, differing %, `max_channel`, `mean` and `within_bar` (the bar in [agent-api-render-checks.md](../extensions/agent/agent-api-render-checks.md)), worst first, with the reference, new and diff paths.
 
 ## Reference frames
 

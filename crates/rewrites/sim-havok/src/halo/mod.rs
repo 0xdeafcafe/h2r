@@ -1,4 +1,4 @@
-//! Halo's contact callback chain (docs/engine/havok-convex.md, "Halo's
+//! Halo's contact callback chain (docs/rewrites/sim-havok/havok-convex.md, "Halo's
 //! contact callback"): the world's contact listener `0x00277a00` and the
 //! callback `0x00277b80` it calls, with the object code under it, as Rust
 //! on a [`Journal`]. It is what the contact commit's listener walk

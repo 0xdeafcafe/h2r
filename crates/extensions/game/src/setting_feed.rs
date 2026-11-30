@@ -1,5 +1,5 @@
 //! The setting feed: what answers the retail editor's setter and getter
-//! for the setting numbers of ours (docs/game/adding-ui.md, "Add a
+//! for the setting numbers of ours (docs/extensions/game/adding-ui.md, "Add a
 //! setting row", "Feed a value from Rust").
 //!
 //! A page file of `content/ui/settings/` (`ui_kit::inject::settings`) gives

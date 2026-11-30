@@ -1,6 +1,6 @@
 //! Edits of the map's own entries: field writes, removals and resets named
 //! by identity, and the print that guards each base entry they touch
-//! (docs/game/forge-map-variants.md, "Naming an entry" and "The ops").
+//! (docs/extensions/forge/forge-map-variants.md, "Naming an entry" and "The ops").
 //!
 //! An entry op names its target as a link does ([`Endpoint`]): a base entry
 //! by its index in the base map's block, or the entry a `Placement::Add` op
@@ -143,14 +143,14 @@ pub enum EntryOp {
         area: Option<Area>,
     },
     /// Show a netgame flag's play form in a match, or hide it, with no
-    /// scenario bytes (docs/game/gametype-marker-forms.md, "When a form
+    /// scenario bytes (docs/formats/game-markers/gametype-marker-forms.md, "When a form
     /// shows"). With no op a flag the document added is shown and a flag
     /// of the base map is not ([`shown_flags`](ForgeDoc::shown_flags)).
     Show { target: Endpoint, on: bool },
 }
 
 /// A property of an entry the retail layout has no field for
-/// (docs/game/forge-map-variants.md, "Properties without a retail
+/// (docs/extensions/forge/forge-map-variants.md, "Properties without a retail
 /// field"). A document that sets one is format 3 as any entry op is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
@@ -161,17 +161,17 @@ pub enum Property {
     /// A weapon spawner's spare clips, `0..=SPARE_CLIPS_MAX`, or none for
     /// the weapon's own reserve. The game writes it to the reserve of each
     /// weapon the spawner makes
-    /// (docs/engine/notes/2026-11-27-forge-spawner-rows.md).
+    /// (docs/extensions/forge/notes/2026-11-27-forge-spawner-rows.md).
     SpareClips(Option<u8>),
     /// A starting point's weight, or none for Normal. The game adds its
     /// bias to the weight the spawn chooser gives the location
-    /// (docs/engine/notes/2026-11-27-forge-spawner-rows.md).
+    /// (docs/extensions/forge/notes/2026-11-27-forge-spawner-rows.md).
     Weight(Option<SpawnWeight>),
     /// Whether an item spawner places its item at a round's start: `false`
     /// holds it back for its respawn time, none is the retail Yes. `true`
     /// is no property: clear it. The game zeroes a held-back entry's
     /// countdown after the round reset
-    /// (docs/engine/notes/2026-11-27-forge-spawner-rows.md).
+    /// (docs/extensions/forge/notes/2026-11-27-forge-spawner-rows.md).
     PlaceAtStart(Option<bool>),
     /// The game types an object is in ([`OBJECT_BLOCKS`]), or none for
     /// every game type. A retail object has no game-type field: the
@@ -379,7 +379,7 @@ pub fn object_games(ops: &[Op]) -> std::collections::BTreeMap<Endpoint, GameSet>
 }
 
 /// The document as it is built for the engine at variant index `engine`
-/// (docs/game/forge-map-variants.md, "Game types"): each object whose
+/// (docs/extensions/forge/forge-map-variants.md, "Game types"): each object whose
 /// `games` set lacks the engine and is still in the map after every op is
 /// removed by an entry op after the last op, and the `Games` ops that set
 /// its set, which have no scenario bytes, are left out, so the document

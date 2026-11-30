@@ -1,5 +1,5 @@
 //! The table's [`SoundTags`] read from the map in guest memory
-//! (docs/engine/sound-instances.md, "Admission"): for one call, the rows
+//! (docs/rewrites/sim-sound/sound-instances.md, "Admission"): for one call, the rows
 //! the admission or the chooser reads, in a [`Snapshot`]. The map's tags
 //! and gestalt are static while it is loaded, so a snapshot read at the
 //! call is the same as one read at load; reading per call needs no

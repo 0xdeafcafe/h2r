@@ -1,5 +1,5 @@
 //! The maps the lobby's map variant builds from
-//! (docs/game/forge-map-variants.md, "Materialising for a match"):
+//! (docs/extensions/forge/forge-map-variants.md, "Materialising for a match"):
 //! `forge_build::build` over this machine's disc, written to
 //! `<data>/maps/forge-<first 16 hex of the id>/`. `game` may not use
 //! `tools`, so the composition root supplies this, through
@@ -104,7 +104,7 @@ fn hash_of(source: &MapSource) -> Option<Sha256> {
     Some(Sha256::of(&bytes))
 }
 
-/// The table's refusal a build error is (docs/game/forge-map-variants.md,
+/// The table's refusal a build error is (docs/extensions/forge/forge-map-variants.md,
 /// "Rules and limits").
 pub fn refusal_of(title: &str, e: &forge_build::Error) -> Refusal {
     use forge_build::Error as E;

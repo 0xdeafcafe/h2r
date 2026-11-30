@@ -389,7 +389,7 @@ fn only_the_host_seat_edits_the_waves() {
 
 /// Reset waves returns to the set as loaded, and the session says whether
 /// its set was edited since: what Start from asks on and the drop count
-/// the Drop picker lists (docs/game/forge-firefight-ui.md, "The Waves
+/// the Drop picker lists (docs/extensions/forge/forge-firefight-ui.md, "The Waves
 /// screens").
 #[test]
 fn reset_returns_to_the_loaded_set() {

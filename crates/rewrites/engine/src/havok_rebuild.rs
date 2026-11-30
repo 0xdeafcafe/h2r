@@ -1,5 +1,5 @@
 //! Halo's island deactivation pass `0x001c50c0`, in Rust
-//! (docs/engine/havok-world-design.md, slice HV11; docs/engine/havok-step.md,
+//! (docs/engine/havok-world-design.md, slice HV11; docs/rewrites/sim-havok/havok-step.md,
 //! "Save, revert and rebuild"). After a revert rebuilds the objects' bodies
 //! (`0x001c2a10`), every island whose entities all belong to objects that
 //! are asleep is deactivated at once, so the world does not step them. This

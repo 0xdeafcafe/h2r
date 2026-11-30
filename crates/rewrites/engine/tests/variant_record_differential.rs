@@ -2,7 +2,7 @@
 //! against the lifted original, for the native answers of the script
 //! index (`variants::record::clean_up`, `variants::record::protocol`; the
 //! hooks in `crates/extensions/game/src/rules/record.rs`; the design in
-//! docs/game/game-types-without-carriers.md, "No retail engine object").
+//! docs/formats/rules/game-types-without-carriers.md, "No retail engine object").
 //!
 //! - On invented records of every retail index the original keeps a
 //!   record exactly when `variants::record::check` finds nothing, leaves
@@ -457,7 +457,7 @@ fn bits_of(mem: &Ram<'_>, like: &Bits) -> Bits {
 /// fields drawn anew inside their bits (the encoder formats a warning for
 /// a value past them, and a 16-bit store it sign-extends past 0x7fff),
 /// sometimes a new name of 0 to 32 units, and, when `noisy`, noise in the
-/// spare bytes the wire does not carry (docs/game/game-options.md, "Spare
+/// spare bytes the wire does not carry (docs/extensions/game/game-options.md, "Spare
 /// bytes").
 fn wire_record(rng: &mut Rng, ty: GameType, noisy: bool) -> [u8; RECORD_SIZE] {
     let mut b = GameVariant::stock(ty).unwrap().to_bytes();

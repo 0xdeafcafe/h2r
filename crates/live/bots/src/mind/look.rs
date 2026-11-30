@@ -1,7 +1,7 @@
 //! A right thumb, driven at 30 Hz. The game turns the view by retail's
 //! look response; the hand steers by a model of it ([`RESPONSE`]) and
 //! counts the turn its last reports will still make before it lands
-//! (docs/game/bots.md §3.4).
+//! (docs/live/bots/bots.md §3.4).
 
 use super::feel::{Rng, limit, reached};
 use super::{Skill, TICKS, Vec3, angles, len, sub, wrap};
@@ -18,7 +18,7 @@ const DEADZONE: f32 = 0.13;
 const LOW_GAIN: f32 = 0.55;
 const HIGH_GAIN: f32 = 1.0 - LOW_GAIN;
 /// The local Midship table's turn at half stick before aim assist: about
-/// 9°/s in yaw and 5°/s in pitch (docs/game/bots.md §3.4, §5.1).
+/// 9°/s in yaw and 5°/s in pitch (docs/live/bots/bots.md §3.4, §5.1).
 const HALF_YAW: f32 = 9.0 * std::f32::consts::PI / 180.0;
 const HALF_PITCH: f32 = 5.0 * std::f32::consts::PI / 180.0;
 
@@ -103,7 +103,7 @@ pub(crate) fn turn_rate(stick: (f32, f32)) -> (f32, f32) {
 }
 
 /// The nominal radial curve the aim net's weights were designed against
-/// (docs/game/bots.md §3.4.1): the net's own count of its pending turn.
+/// (docs/live/bots/bots.md §3.4.1): the net's own count of its pending turn.
 pub(crate) fn nominal_turn_rate(stick: (f32, f32)) -> (f32, f32) {
     let stick = limit([stick.0, stick.1], 1.0);
     let length = stick[0].hypot(stick[1]);

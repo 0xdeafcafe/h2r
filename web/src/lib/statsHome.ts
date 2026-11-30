@@ -1,5 +1,5 @@
 // The stats home's numbers: the server's summary (`GET /v1/stats/summary`,
-// docs/live/live-api.md "Stats summary") read defensively, and the boards, picks
+// docs/live/live-server/api/live-api.md "Stats summary") read defensively, and the boards, picks
 // and grids the page draws from it. Pure, so tests share them.
 
 export type StatsWindow = "today" | "7d" | "30d" | "all";
@@ -35,7 +35,7 @@ export interface PlaylistRow { playlist: string; games: number }
 export interface SkullRow { skull: number; games: number }
 export interface ActivityRow { hour: string; games: number; kills: number }
 
-/** Firefight's part of the summary (docs/game/firefight.md "Scoring and
+/** Firefight's part of the summary (docs/formats/firefight/firefight.md "Scoring and
  *  stats"): matches against the director, folded by the server from the
  *  host's `FirefightScore` and `FirefightEnded` events. `won` is one
  *  team's wins; two-team matches are in `versus`, by the team that won. */

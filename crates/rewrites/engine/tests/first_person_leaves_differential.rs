@@ -1,5 +1,5 @@
 //! The first-person phase's typed leaves against their lifted bodies, each
-//! on the IR interpreter over the image's RAM (docs/engine/lifted-to-rust-map.md,
+//! on the IR interpreter over the image's RAM (docs/rewrites/sim-bridge/lifted-to-rust-map.md,
 //! "Players, input, camera, first person"):
 //!
 //! - `crt_fmod_matches_lifted`: `_CIfmod` `0x00373b6a` on every pair of a

@@ -1110,7 +1110,7 @@ fn a_steady_mover_costs_almost_nothing() {
 /// decode, validate, normalise) and passing it on (JSON per reader, or one
 /// packed stream frame plus a recorded keyframe a second). Run with
 /// `cargo test -p live-proto --release pack::tests::measure -- --ignored
-/// --nocapture` for the numbers in docs/live/live-telemetry.md.
+/// --nocapture` for the numbers in docs/live/live-telemetry/live-telemetry.md.
 #[test]
 #[ignore = "manual benchmark: release mode"]
 fn measure_cpu_per_frame() {

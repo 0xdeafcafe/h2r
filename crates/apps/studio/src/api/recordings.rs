@@ -1,5 +1,5 @@
 //! `recording.list` and `recording.read`: the open map's recorded
-//! animations (docs/editor/rich-editors.md, "Recordings", slice K1). A
+//! animations (docs/apps/studio/rich-editors.md, "Recordings", slice K1). A
 //! read of the scenario's `recorded_animation` block with each stream
 //! decoded as the player reads it (`hs::recording`); `played_by` names the
 //! scripts that play each one, and needs the scripts to read.

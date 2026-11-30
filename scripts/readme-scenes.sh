@@ -14,7 +14,7 @@
 # `none` (the act drives the player). `hud` is 1 to leave the HUD on.
 #
 # Phantom Clankers join only a hosted game, and a level boot is a local one
-# (docs/runtime/agent-api-sim.md, "Phantom backend"); `h2 sim run` has no
+# (docs/extensions/agent/agent-api-sim.md, "Phantom backend"); `h2 sim run` has no
 # GPU. So the bot scenes are `player.bot`: a Clanker plays the local seat.
 #
 #   scene        level       prep        act         drive  hud  what happens
@@ -50,7 +50,7 @@ scene_wait_game() {
 }
 
 # scene_script <socket> <rules file>: restart the game on the same map with
-# the script (rules.reload, mode restart: docs/runtime/agent-api-modes.md,
+# the script (rules.reload, mode restart: docs/extensions/agent/agent-api-modes.md,
 # "Rules scripts"). The blob is built here, so the script's `use` files
 # resolve as `h2 rules build` resolves them.
 scene_script() {
@@ -62,7 +62,7 @@ scene_script() {
 }
 
 prep_forge() {
-  # D-pad Up toggles the local Forge monitor (docs/runtime/agent-api-modes.md,
+  # D-pad Up toggles the local Forge monitor (docs/extensions/agent/agent-api-modes.md,
   # "Local Forge session"): the camera leaves the player and flies.
   agent "$1" input.pad '{"steps":[{"buttons":["up"],"ticks":3},{"ticks":1}]}' >/dev/null
   sleep 2
@@ -74,7 +74,7 @@ prep_siege() { scene_script "$1" siege.rules; }
 prep_superbounce() { scene_script "$1" superbounce.rules; }
 
 prep_firefight() {
-  # The Firefight probe test map (docs/game/test-maps.md): a disc map with
+  # The Firefight probe test map (docs/tools/scenario-edit/test-maps.md): a disc map with
   # one squad of two Elites placed on it, built into the data folder.
   local sock="$1" name="firefight-probe-coagulation" i state
   agent "$sock" maps.test.create \
@@ -91,7 +91,7 @@ prep_firefight() {
   scene_wait_game "$sock"
 }
 
-# act_bot <socket>: a Clanker plays player.0 (docs/runtime/agent-api-sim.md,
+# act_bot <socket>: a Clanker plays player.0 (docs/extensions/agent/agent-api-sim.md,
 # "player.bot"); waits until its pad reaches the game.
 act_bot() {
   local i
@@ -105,7 +105,7 @@ act_bot() {
 }
 
 # act_superbounce <socket>: one drop trial onto the best strip, with the
-# bounce primed (docs/runtime/agent-api-world.md, "superbounce"). The seat
+# bounce primed (docs/extensions/agent/agent-api-world.md, "superbounce"). The seat
 # is teleported above the strip and falls, so the bounce shows with the HUD.
 act_superbounce() {
   agent "$1" superbounce.verify \

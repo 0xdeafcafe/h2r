@@ -1,4 +1,4 @@
-//! The map-specific wave sets (docs/game/firefight.md, "Map-specific
+//! The map-specific wave sets (docs/formats/firefight/firefight.md, "Map-specific
 //! sets"): every one validates and compiles like a built-in, and the
 //! lobby's menu, store values and fallback rule behave as the design
 //! says.

@@ -1,6 +1,6 @@
 [package]
 name = "live-server"
-description = "The Xbox Live replacement service: signed events on SQLite or Postgres behind axum (docs/live/live.md, docs/live/live-api.md)"
+description = "The Xbox Live replacement service: signed events on SQLite or Postgres behind axum (docs/live/live.md, docs/live/live-server/api/live-api.md)"
 edition.workspace = true
 version.workspace = true
 license.workspace = true
@@ -8,16 +8,16 @@ publish = false
 
 [dependencies]
 live-proto.workspace = true
-# MapId, manifests and hashing for the content store (docs/game/maps.md §5).
+# MapId, manifests and hashing for the content store (docs/formats/content/maps.md §5).
 content.workspace = true
 # Game-type scripts: the workbench's check and run, and saving
-# (docs/game/rules-engine.md, "Workbench"). Pure Rust, no I/O.
+# (docs/formats/rules/rules-engine.md, "Workbench"). Pure Rust, no I/O.
 rules.workspace = true
 # Published game variants: the `.h2variant` file, its checks and the record
-# (docs/live/live-api.md "Game variants"). Pure Rust, no I/O on the routes.
+# (docs/live/live-server/api/live-api.md "Game variants"). Pure Rust, no I/O on the routes.
 variants = { path = "../../formats/variants" }
 # The built-in Firefight wave sets a mode-1 hopper entry names by hash
-# prefix (docs/game/firefight.md, "Live"). Pure Rust, no I/O.
+# prefix (docs/formats/firefight/firefight.md, "Live"). Pure Rust, no I/O.
 firefight = { path = "../../formats/firefight" }
 anyhow.workspace = true
 serde = { workspace = true, features = ["rc"] }
@@ -25,7 +25,7 @@ serde_json = { workspace = true, features = ["raw_value"] }
 thiserror.workspace = true
 # Without `native` (default-features = false), the routes, the read model
 # and the store trait build for wasm32-unknown-unknown, for the Cloudflare
-# Worker (crates/live/live-worker, docs/live/live-worker.md): no sockets, no
+# Worker (crates/live/live-worker, docs/live/live-worker/live-worker.md): no sockets, no
 # SQL drivers, no TLS, no file serving. `rt` has the timers and tasks.
 tokio = { version = "1", default-features = false, features = ["sync", "macros", "io-util", "rt", "time"] }
 tokio-tungstenite = { version = "0.26", optional = true }
@@ -35,7 +35,7 @@ axum-server = { version = "0.7", features = ["tls-rustls-no-provider"], optional
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"], optional = true }
 sqlx = { version = "0.8", default-features = false, features = ["postgres", "sqlite", "runtime-tokio", "json", "macros"], optional = true }
 # Blobs (content, cloud saves, game art) on the local disk or an S3-compatible
-# bucket such as Cloudflare R2 (docs/live/live-hosting.md, "Free hosting").
+# bucket such as Cloudflare R2 (docs/live/live-server/live-hosting.md, "Free hosting").
 # `aws-base` + `ring` rather than `aws`: the S3 client signs with ring and
 # speaks TLS through rustls on ring, as the rest of the server does, so
 # aws-lc (a large C build) stays out of the image. Without `native`, only

@@ -1,4 +1,4 @@
-//! Edit mode on a picture of the level (docs/editor/modeling.md, "The
+//! Edit mode on a picture of the level (docs/tools/mesh-edit/modeling.md, "The
 //! tools in the window"): while a Modeling target is in edit mode, the
 //! pointer the viewport and the Game panel's picture share
 //! ([`super::tools`]) selects its vertices, edges or faces (a click, a

@@ -1,5 +1,5 @@
-//! The rules workbench and saved game-type scripts (docs/live/live-api.md
-//! "Rules scripts", docs/game/rules-engine.md "Workbench").
+//! The rules workbench and saved game-type scripts (docs/live/live-server/api/live-api.md
+//! "Rules scripts", docs/formats/rules/rules-engine.md "Workbench").
 //!
 //! `check` and `run` compile and run a script with the `rules` crate on
 //! the server, so the web app needs no wasm toolchain: `check` measures a

@@ -1,6 +1,6 @@
 //! `sound.measure`: a sound's levels against a reference set of the open
 //! map's sounds ([`super::Provider`], registered in [`super::seams`]).
-//! docs/editor/agent-api.md, "Content checks".
+//! docs/apps/studio/agent-api/agent-api.md, "Content checks".
 //!
 //! What is measured is decoded by the Tags tool's audition
 //! (`App::sound_clip`, the path `sound.read` takes), or read from one of
@@ -189,7 +189,7 @@ pub fn reference(
 
 /// The shown map's retail announcer lines (`sound\dialog\multiplayer\flavor`,
 /// the multi-kill and spree lines), up to `limit` of them measured: what
-/// the Announcer brings a new line to (docs/editor/announcer.md).
+/// the Announcer brings a new line to (docs/apps/studio/announcer.md).
 pub fn retail_announcer(app: &mut App, limit: usize) -> Reference {
     reference_where(app, None, None, limit, |t| {
         t.name

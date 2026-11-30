@@ -1,5 +1,5 @@
 //! `sim_collision`'s ABI bodies against the lifted guest (ladder step 2 of
-//! docs/engine/sim-rewrite-collision.md): each entry, and everything under
+//! docs/rewrites/sim-collision/sim-rewrite-collision.md): each entry, and everything under
 //! it, runs on the IR interpreter with nothing stubbed. Private XBE as the
 //! oracle, synthetic BSPs (`sim_collision::synth`).
 //!

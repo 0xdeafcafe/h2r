@@ -1,5 +1,5 @@
 //! One distributed client's puppets, owned by its actor-channel session.
-//! See docs/game/ai-networking.md, "On a client, each tick".
+//! See docs/live/actor-net/ai-networking.md, "On a client, each tick".
 
 use std::collections::{BTreeMap, HashSet, VecDeque};
 use std::sync::{
@@ -23,7 +23,7 @@ const WAIT_TICKS: u32 = 30;
 /// copy comes in one of the next two packets.
 const SEEN_CUES: usize = 32;
 /// The named error a client reports when its digests keep disagreeing
-/// with the host's after keys (docs/game/ai-networking.md, "Determinism
+/// with the host's after keys (docs/live/actor-net/ai-networking.md, "Determinism
 /// and digests").
 pub const DIVERGED: &str = "actor_channel_diverged";
 
@@ -266,7 +266,7 @@ impl Client {
                     }
                     // The show state's hash beside the actor set's: a
                     // mismatch asks for a key, which carries the state
-                    // whole (docs/game/rules-world-api.md, "The show
+                    // whole (docs/formats/rules/rules-world-api.md, "The show
                     // channel"). The hash is over the state this very
                     // packet carries when it has one, else over what is
                     // held; a record the checks later refuse leaves the

@@ -1,4 +1,4 @@
-//! The curve tool's maths (docs/editor/studio-path-tool.md): a cubic bezier
+//! The curve tool's maths (docs/tools/path-array/studio-path-tool.md): a cubic bezier
 //! path with several segments, an arc-length table, rotation-minimising
 //! frames with a tilt per control point, and the fitting of pieces of a
 //! given length along it.

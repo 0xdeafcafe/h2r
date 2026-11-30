@@ -1,5 +1,5 @@
 //! `anim.read` over an invented two-bone graph (slice AN1 of
-//! docs/editor/studio-redesign.md): a base clip of six frames whose arm
+//! docs/apps/studio/studio-redesign.md): a base clip of six frames whose arm
 //! turns 0, 45, 90, 90, 45, 0 degrees about z while it slides along x,
 //! and an overlay holding a quarter about x. The map is the Pogo kit's
 //! invented one (`content_kit::fixture`, no game data) with the graph added,
@@ -577,7 +577,7 @@ fn document_edits_drive_the_pose_and_a_duplicate_has_independent_keys() {
     assert_eq!(before, read(&mut api, &mut app, json!({"doc": doc})));
 }
 
-/// A graph's tab is one document (docs/editor/studio-flow.md, "Shared
+/// A graph's tab is one document (docs/apps/studio/studio-flow.md, "Shared
 /// patterns"): the steps of its animation documents undo in the order they
 /// were made, across the documents, with Cmd+Z and the window's own Undo,
 /// and redo from the oldest.

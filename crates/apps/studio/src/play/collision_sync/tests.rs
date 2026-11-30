@@ -1,5 +1,5 @@
-//! Collision live against the fake game (docs/editor/realtime-edits.md,
-//! slice R7; docs/editor/modeling.md, "In a running game"). Most wants are
+//! Collision live against the fake game (docs/apps/studio/realtime-edits.md,
+//! slice R7; docs/tools/mesh-edit/modeling.md, "In a running game"). Most wants are
 //! primed straight into [`CollisionSync`]; a sculpt goes through the
 //! Modeling tool on the invented textured level. The fake game's
 //! `edit.stage.put`, `edit.collision.stage` and `edit.collision.commit`

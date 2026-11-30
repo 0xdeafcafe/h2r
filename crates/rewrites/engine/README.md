@@ -24,7 +24,7 @@ Hand-written Rust replacements for Halo 2 engine functions, installed behind the
 
 ## Docs
 
-- [engine/README.md](../../../docs/engine/README.md)
-- [engine/feature-engine.md](../../../docs/engine/feature-engine.md)
-- [engine/guest-layout.md](../../../docs/engine/guest-layout.md)
-- [engine/sim-rewrite.md](../../../docs/engine/sim-rewrite.md)
+- [engine/README.md](../../../docs/rewrites/engine/README.md)
+- [engine/feature-engine.md](../../../docs/hooking/hooks/feature-engine.md)
+- [engine/guest-layout.md](../../../docs/hooking/guest-layout/guest-layout.md)
+- [engine/sim-rewrite.md](../../../docs/rewrites/sim-rewrite.md)

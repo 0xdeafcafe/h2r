@@ -3,7 +3,7 @@
 //! its boot bridge installed and its rows registered with the runtime's
 //! dispatch. Not on wasm32, where the module is the lifted wasm module the
 //! page instantiates and `web-runtime` registers (`web_load.rs`,
-//! docs/runtime/wasm32-port.md, "Host services").
+//! docs/runtime/web-runtime/wasm32-port.md, "Host services").
 
 use std::path::Path;
 
@@ -25,7 +25,7 @@ pub struct Module {
 
 /// Opens the generated module. In a packaged (UWP) process on Windows a
 /// module inside the package is opened with `LoadPackagedLibrary`, the
-/// app container's loader (the Xbox app, docs/runtime/xbox.md); everything
+/// app container's loader (the Xbox app, docs/apps/uwp-host/xbox.md); everything
 /// else, and every other platform, uses `dlopen` or `LoadLibraryExW`.
 pub(crate) unsafe fn open_module(path: &Path) -> Result<libloading::Library> {
     #[cfg(windows)]

@@ -1,4 +1,4 @@
-//! The render's private random stream (docs/graphics/high-resolution.md,
+//! The render's private random stream (docs/rewrites/native-render/post/high-resolution.md,
 //! "Determinism"). The render front-end steps the shared random seed
 //! (`[0x004e7408]+0`, object code `0x001032a0` reached from the render),
 //! so what a frame draws would choose the simulation's next random
@@ -79,7 +79,7 @@ pub(crate) fn shared() -> Arc<Mutex<Seeds>> {
 }
 
 /// The players' globals and their bitmask of valid machines (`+0x2c`;
-/// docs/game/bots.md, "Players globals").
+/// docs/live/bots/bots.md, "Players globals").
 const PLAYER_GLOBALS: u32 = 0x004e_8c20;
 const VALID_MACHINES: u32 = 0x2c;
 
@@ -109,13 +109,13 @@ pub(crate) fn private_frame(mem: &dyn GuestMemory) -> bool {
 
 /// Every world frame renders on the private stream. Registered by boot for
 /// every session that renders, lockstep and input tapes included
-/// (docs/engine/sim-render-split.md, slice 5); a headless host has no
+/// (docs/rewrites/sim-bridge/sim-render-split.md, slice 5); a headless host has no
 /// render and registers nothing.
 pub struct RenderRng;
 
 impl Feature for RenderRng {
     fn manifest(&self) -> Manifest {
-        Manifest::new(ID, "The render's private random stream").doc("docs/graphics/high-resolution.md")
+        Manifest::new(ID, "The render's private random stream").doc("docs/rewrites/native-render/post/high-resolution.md")
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), hooks::BuildError> {

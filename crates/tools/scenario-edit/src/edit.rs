@@ -51,7 +51,7 @@ pub enum Op {
         entry: Vec<u8>,
     },
     /// Set or clear (`None`) the area of netgame flag `index`
-    /// (docs/game/gametype-markers.md).
+    /// (docs/formats/game-markers/gametype-markers.md).
     Area {
         index: usize,
         area: Option<game_markers::Area>,

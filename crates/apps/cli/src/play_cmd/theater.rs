@@ -197,7 +197,7 @@ impl shell::Controller for Controller {
         self.theater.pump();
         let playing = self.theater.playing();
         // The host's page: nothing while the game draws the film's HUD and
-        // its pause menu itself (docs/game/theater.md, "Who draws what").
+        // its pause menu itself (docs/live/theater-state/theater.md, "Who draws what").
         let page = (self.theater.film_loaded() || self.theater.film_loading()).then(|| self.theater.host_page()).flatten().and_then(|spec| {
             let keyboard = self.theater.keyboard_in_use();
             self.pages.lock().unwrap_or_else(|e| e.into_inner()).render(spec, keyboard)

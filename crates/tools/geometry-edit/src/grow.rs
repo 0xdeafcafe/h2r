@@ -1,4 +1,4 @@
-//! One section's **grown** rewrite (docs/editor/modeling-targets.md,
+//! One section's **grown** rewrite (docs/tools/mesh-edit/modeling-targets.md,
 //! "Write, grown"): an export whose vertex, index or part counts differ
 //! from its source, encoded as a whole new section with
 //! `tags::geometry_write::encode_section`.
@@ -8,7 +8,7 @@
 //!   a triangle list (flag `0x8`) with one subpart, as
 //!   `h1convert::structure::raw_block` and `h1_assets::models::mode` write
 //!   them. A strip part of a sky's model is refused: the sky draw draws
-//!   every part as a strip (docs/halo1/sky.md, "Strips").
+//!   every part as a strip (docs/tools/h1/assets/sky.md, "Strips").
 //! - A source vertex keeps its stream bytes but for the attributes an edit
 //!   made dirty; a new vertex starts from the bytes of a source vertex at
 //!   the same mesh vertex (so streams the writer does not interpret, the
@@ -36,7 +36,7 @@ use crate::write::{SectionSource, Stream};
 
 /// Most vertices, or indices, a section holds (`u16` counts).
 pub(crate) const SECTION_MAX: usize = 0xffff;
-/// Part kind of opaque structure parts, and of decals (docs/formats/structure-bsp.md).
+/// Part kind of opaque structure parts, and of decals (docs/formats/tags/structure-bsp.md).
 const PART_KIND_OPAQUE: u16 = 2;
 const PART_KIND_DECAL: u16 = 3;
 
@@ -434,7 +434,7 @@ fn row(
 }
 
 /// The skin's nodes and weights in a skinned position row (the decoder's
-/// layout, docs/formats/map-format.md "Render-model geometry").
+/// layout, docs/formats/map/map-format.md "Render-model geometry").
 fn write_skin(kind: VertexKind, row: &mut [u8], skin: Skin) {
     let slots = match kind {
         VertexKind::OneNode => 1,

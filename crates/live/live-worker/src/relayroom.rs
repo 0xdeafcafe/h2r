@@ -1,6 +1,6 @@
 //! A co-op relay room as the Worker's `CoopRelay` object keeps it: the two
 //! members' sockets, what each may do, and forwarding between them
-//! (docs/live/live-coop.md; on a machine, `live_server::relay`). Membership
+//! (docs/live/coop/live-coop.md; on a machine, `live_server::relay`). Membership
 //! comes from the hub as a signed ticket ([`Ticket`]); the room never reads
 //! the read model.
 //!

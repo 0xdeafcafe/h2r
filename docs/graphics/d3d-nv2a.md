@@ -111,7 +111,7 @@ through `+0x934`.
 
 **Backing.** The runtime keeps the real aperture free of RAM and has no
 MMIO handlers (an access is an unsupported-device fault, by design; see
-`docs/lifter/LIFTER.md`). Adding a device hook to `Guest`'s access path would
+`docs/recompiler/README.md`). Adding a device hook to `Guest`'s access path would
 widen that contract for four read-only words, so the window is a
 documented substitute instead, with no runtime change:
 
@@ -193,7 +193,7 @@ CreateDevice is `640x480`, `BehaviorFlags` `0x40`. The inlined Release finds dev
 
 ### Stops on the way to the menu
 
-The boot ([BOOT.md](../runtime/BOOT.md)) runs past all of these to the menu and into the first level. The cases are the conditional stops that normal view rendering (`0x223240 -> 0x2232a0 -> 0x2c8a0 -> 0x132d0`) can reach. Of the 18 entries that stopped in the static analysis, one remains in `abi::UNIMPLEMENTED`: `0x3f77c0` Reset, which the boot path above does not reach. The port-I/O guards that stop ([Port I/O guards](#port-io-guards)) are not reached from game code.
+The boot ([BOOT.md](../runtime/boot.md)) runs past all of these to the menu and into the first level. The cases are the conditional stops that normal view rendering (`0x223240 -> 0x2232a0 -> 0x2c8a0 -> 0x132d0`) can reach. Of the 18 entries that stopped in the static analysis, one remains in `abi::UNIMPLEMENTED`: `0x3f77c0` Reset, which the boot path above does not reach. The port-I/O guards that stop ([Port I/O guards](#port-io-guards)) are not reached from game code.
 
 | Case | How the device handles it |
 |---|---|

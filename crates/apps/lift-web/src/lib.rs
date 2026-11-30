@@ -1,4 +1,4 @@
-//! The browser's lifter (docs/runtime/web-runtime.md, "In the page"):
+//! The browser's lifter (docs/runtime/web-runtime/web-runtime.md, "In the page"):
 //! `wasmgen::lift_xbe` over the visitor's `default.xbe`, with the image's
 //! exposed entries, as recomp's analysis exposes them
 //! (`guest_layout::points::image_entries`). The game worker

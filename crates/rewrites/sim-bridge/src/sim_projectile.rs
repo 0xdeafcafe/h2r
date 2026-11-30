@@ -1,5 +1,5 @@
 //! The projectile update `f8de0` as typed Rust over typed guest callouts
-//! (docs/engine/object-update.md, "Typed guest callouts"), replacing the
+//! (docs/rewrites/sim-objects/object-update.md, "Typed guest callouts"), replacing the
 //! register-level body of `engine::sim_objects::projectile`.
 //!
 //! The kernel is `sim_objects::projectile::update`, `async` over
@@ -33,7 +33,7 @@ mod step_tests;
 /// The label of the entry.
 pub const LABEL: &str = "projectile: typed";
 
-/// The early-mover reader (docs/engine/object-update.md, "Who reads it,
+/// The early-mover reader (docs/rewrites/sim-objects/object-update.md, "Who reads it,
 /// and when").
 const MOVER_DISPLACEMENT: u32 = 0x0010_9a00;
 

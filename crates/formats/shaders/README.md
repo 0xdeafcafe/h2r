@@ -28,5 +28,5 @@ directory for the corpus tests, `SHADERS_NO_GPU` skips the GPU checks, and
 
 ## Docs
 
-- [docs/graphics/shaders.md](../../../docs/graphics/shaders.md)
-- [docs/graphics/graphics.md](../../../docs/graphics/graphics.md)
+- [docs/formats/shaders/shaders.md](../../../docs/formats/shaders/shaders.md)
+- [docs/platform/gfx/graphics.md](../../../docs/platform/gfx/graphics.md)

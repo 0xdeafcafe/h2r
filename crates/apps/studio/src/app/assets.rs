@@ -1,11 +1,11 @@
-//! The browser's rows (docs/editor/studio-redesign.md, "The browser"):
+//! The browser's rows (docs/apps/studio/studio-redesign.md, "The browser"):
 //! one tree of everything Studio can open, read from the tags tree
 //! (`tags::repo::TagRepo`) and the package set (`workspace::GameSet`),
 //! and what `asset.list`, `asset.thumb` and `asset.copy` answer. The
 //! window's browser and the API read the same rows.
 //!
 //! A tag's **In maps** and **Where used** come from the store's asset
-//! catalogue (`tags::repo::catalogue`, docs/engine/asset-store.md, "The
+//! catalogue (`tags::repo::catalogue`, docs/tools/workspace/asset-store.md, "The
 //! catalogue") when the store has a current one: a tag's contents are its
 //! assets by hash, so two files that differ only in what ties them to
 //! their map are one content, and `used` names the keys that reference it.
@@ -872,7 +872,7 @@ impl App {
     /// [`super::Action::OpenAsset`]: the asset a browser row, a Go to
     /// anything entry or `shell.open {asset}` names. A package item opens
     /// the editor of what it builds ([`Self::open_item`]), and a voice
-    /// opens its own document (docs/editor/studio-flow.md, "One way in").
+    /// opens its own document (docs/apps/studio/studio-flow.md, "One way in").
     pub(super) fn open_asset(&mut self, asset: &str, map: Option<&str>) {
         if map.is_none() && self.open_source_asset(asset, false) {
             return;
@@ -962,7 +962,7 @@ impl App {
     }
 
     /// [`Self::open_asset`] for a package item (`item:<package>:<n>`): the
-    /// editor of what the item builds (docs/editor/studio-flow.md,
+    /// editor of what the item builds (docs/apps/studio/studio-flow.md,
     /// "Everything is an asset"). A `rules` item opens in the script
     /// editor, a `variant` in the variant's settings, a `map-variant` as
     /// the Forge variant document, a `tag`, `bitmap`,

@@ -1,6 +1,6 @@
 //! `impl.sim.lightmap-store`: the lightmap store answers the sampler
 //! `0x000d1e10`, and the tick's render-state record reads find a sample
-//! of their own (`engine::sim_lightmap`; docs/engine/sim-render-split.md,
+//! of their own (`engine::sim_lightmap`; docs/rewrites/sim-bridge/sim-render-split.md,
 //! "6. Render scratch and stamps", the effect tint).
 //!
 //! Two implements and two observers:
@@ -29,7 +29,7 @@ pub struct LightmapStore;
 impl Feature for LightmapStore {
     fn manifest(&self) -> Manifest {
         Manifest::new("sim-lightmap-store", "The simulation's lightmap sample, from a store of the map's lightmap")
-            .doc("docs/engine/sim-render-split.md")
+            .doc("docs/rewrites/sim-bridge/sim-render-split.md")
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {

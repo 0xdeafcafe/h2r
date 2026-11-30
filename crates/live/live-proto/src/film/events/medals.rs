@@ -6,12 +6,12 @@
 //!
 //! - **Halo 2's own** ([`OFFICIAL`]): the game awards them and the console
 //!   that records the game reports each award as a `GameMedal` game event
-//!   (`live-telemetry`'s medal observer, docs/live/live-telemetry.md). The
+//!   (`live-telemetry`'s medal observer, docs/live/live-telemetry/live-telemetry.md). The
 //!   projection passes them through; it never works them out.
 //! - **Our modes' own**: the superbounce family ([`BOUNCE_MEDALS`]) from
 //!   `Superbounce` and `Bounced`, which only the superbounce mode sends,
 //!   and [`INCEL`] from the teabag watch's `Teabag`s at the game's end
-//!   (docs/game/teabag.md, "The medal").
+//!   (docs/extensions/game/teabag.md, "The medal").
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::Value;
@@ -23,7 +23,7 @@ use crate::game;
 pub struct Official {
     /// Its place in the game's medal statistics: the index the game's
     /// award function takes (EAX at `0x001970a0`; the medal names at
-    /// `0x0046e120`, 16 bytes each, docs/live/live-gamestate.md, "Medals").
+    /// `0x0046e120`, 16 bytes each, docs/retail/live-gamestate.md, "Medals").
     pub index: u32,
     /// Our id for it, on the wire and in the stats.
     pub id: &'static str,
@@ -109,7 +109,7 @@ pub const BOUNCE_MEDALS: [&str; 8] = [
 ];
 
 /// Completed a game without teabagging or getting teabagged
-/// (docs/game/teabag.md, "The medal"): [`Incel`] says who.
+/// (docs/extensions/game/teabag.md, "The medal"): [`Incel`] says who.
 pub const INCEL: &str = "incel";
 
 /// Who earns [`INCEL`] at a game's end: every participant who completed
@@ -162,7 +162,7 @@ impl Incel {
 }
 
 /// The medals a bounce earns at its place in a chain, lowest first, so the
-/// last is the one a HUD line shows (docs/game/superbounce.md, "The rule").
+/// last is the one a HUD line shows (docs/live/superbounce/superbounce.md, "The rule").
 /// Superbounce is every bounce; a chain gives each of the others once, at
 /// 2 to 6 bounces, and from the seventh on only Superbounce. A count of 0
 /// is no bounce.
@@ -315,7 +315,7 @@ impl Projection {
                 Vec::new()
             }
             // Everyone still in the game who completed it without a teabag,
-            // in slot order, once (docs/game/teabag.md, "The medal").
+            // in slot order, once (docs/extensions/game/teabag.md, "The medal").
             Event::GameEnded(end) => {
                 if std::mem::replace(&mut self.ended, true) {
                     return Vec::new();

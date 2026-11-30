@@ -1,4 +1,4 @@
-//! The HUD kit (docs/game/hud-kit.md): HUD elements of ours, drawn by
+//! The HUD kit (docs/tools/hud-kit/hud-kit.md): HUD elements of ours, drawn by
 //! Halo 2's own HUD code with the disc's bitmaps, shaders and fonts.
 //!
 //! The model, the templates, the compiler and the HUDs are

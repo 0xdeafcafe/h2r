@@ -2,7 +2,7 @@
 // in, where the tray and the camera belong, what a click on a thing in the
 // room means, and how much the machine can draw. No three.js here, so
 // `bun test` covers it (test/roomState.test.ts). See
-// docs/runtime/web-room.md, "States".
+// docs/apps/h2-web/web-room.md, "States".
 
 /** The room's phases. `title` is the room left alone a while (`IDLE_SECONDS`):
  * the camera sits back and the page says press start. `nodisc` is the room

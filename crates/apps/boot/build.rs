@@ -1,7 +1,7 @@
 //! `$OUT_DIR/packages_baked.rs`: every package under `content/` (a folder
 //! with a `package.toml`), each file `include_bytes!`d by its path in the
 //! package, so the game carries our packages with no file read
-//! (`boot::packages`, docs/editor/studio-redesign.md, "The model").
+//! (`boot::packages`, docs/apps/studio/studio-redesign.md, "The model").
 
 use std::path::{Path, PathBuf};
 

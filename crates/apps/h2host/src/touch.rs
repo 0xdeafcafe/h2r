@@ -1,4 +1,4 @@
-//! The iOS touch controls' side of the C API (docs/runtime/ios.md): the
+//! The iOS touch controls' side of the C API (docs/apps/h2host/ios.md): the
 //! frame Swift fills in, and the tuning the settings give.
 //!
 //! Everything that decides what a touch does is in `input::touch`; this is

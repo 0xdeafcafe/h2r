@@ -1,7 +1,7 @@
 //! The bytes a machine puts on the session's reliable ordered channel
-//! (docs/game/forge-design.md, F5): length-prefixed JSON messages, and the
+//! (docs/extensions/forge/forge-design.md, F5): length-prefixed JSON messages, and the
 //! beat in the keep-alive. The monitor looks and poses ride the same
-//! channel beside the edit log (docs/game/forge-monitor-appearance.md,
+//! channel beside the edit log (docs/extensions/forge/forge-monitor-appearance.md,
 //! "Other players"): they are not log entries, and a look edits no map.
 use forge_doc::{LogHead, OpId, Refusal, Sha256};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};

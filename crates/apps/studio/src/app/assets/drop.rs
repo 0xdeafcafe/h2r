@@ -1,4 +1,4 @@
-//! A source file dropped on the window (docs/editor/studio-redesign.md,
+//! A source file dropped on the window (docs/apps/studio/studio-redesign.md,
 //! "The browser"): a WAV, a PNG or a model YAML goes into a package as
 //! the item that builds it, the way the Browser's import buttons and
 //! `import.*` put it there. The package is the one the Browser shows or

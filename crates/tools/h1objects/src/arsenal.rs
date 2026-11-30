@@ -3,7 +3,7 @@
 //! Halo 1 supplies the source values and references. Fields without a mapping
 //! keep the definition default.
 //!
-//! Evidence and the field-by-field proof: `docs/formats/tag-definitions.md`
+//! Evidence and the field-by-field proof: `docs/formats/tags/tag-definitions.md`
 //! (Weapons, equipment, projectiles and damage) and
 //! `tests/weapon_rebuild_disc.rs`.
 
@@ -16,7 +16,7 @@ use crate::h1;
 use crate::rebuild::{self, Predicted};
 use crate::{Error, Result};
 
-/// `obje +0` for each group (docs/formats/objects.md).
+/// `obje +0` for each group (docs/formats/tags/objects.md).
 pub const WEAPON_TYPE: u32 = 2;
 pub const EQUIPMENT_TYPE: u32 = 3;
 pub const PROJECTILE_TYPE: u32 = 5;
@@ -27,7 +27,7 @@ const NO_BINOCULAR_ZOOM: u32 = 1 << 16;
 /// `weap` root words written from Halo 1 by offset, as the removed template path
 /// did: (path, Halo 1 `weap` offset). The aim assist is E (`0x1a50a0`
 /// reads `+0x208..+0x218`); the heat words are S, V2
-/// (docs/halo1/objects.md).
+/// (docs/tools/h1/objects/objects.md).
 pub const WEAPON_WORDS: &[(&str, usize)] = &[
     ("weapon_power_on_time", 0x418), // light power-on time
     ("weapon_power_off_time", 0x41c), // light power-off time
@@ -283,7 +283,7 @@ pub const MAGAZINE_CHAMBERING_EFFECT: &str = "chambering_effect";
 
 /// The weapon's own effects and sounds, written from Halo 1: (Halo 2
 /// path, Halo 1 `weap` offset of the reference). The Halo 2 slots
-/// (docs/halo1/objects.md, "Weapon effects and sounds"): every retail
+/// (docs/tools/h1/objects/objects.md, "Weapon effects and sounds"): every retail
 /// weapon on Coagulation names only `effe` in the effects and `snd!` in
 /// the sounds (`needler\ready`, `plasma_rifle\overheated`,
 /// `smg\smg_ammo`, `sniper_rifle\zoom_in`, `zoom_out`); E: the zoom
@@ -321,7 +321,7 @@ pub const WEAPON_CLASS: &str = "weapon_class";
 pub const WEAPON_TYPE_NAME: &str = "weapon_name";
 
 /// Magazine `+0xc` (i16): the most rounds held in reserve. E: the reserve
-/// (`W+0x22a`) is capped with it (`0x101a10`, docs/game/skulls.md,
+/// (`W+0x22a`) is capped with it (`0x101a10`, docs/extensions/game/skulls.md,
 /// Unlimited Ammo). V: on all seven retail magazines on Coagulation it is
 /// the total maximum (`+0x8`) less the loaded maximum (`+0xa`): 144 - 36
 /// on the battle rifle, 60 - 12 on the magnum, 24 - 4 on the sniper rifle.
@@ -474,7 +474,7 @@ fn weapon_triggers(weapon_type: i16, h1: &[Vec<u8>]) -> Vec<TriggerWords> {
 
 /// Bits used by the disc's triggers, excluding the once-per-press bit
 /// which moves to the trigger behaviour. The bits change positions
-/// between engines (docs/halo1/objects.md, "Firing a rebuilt weapon").
+/// between engines (docs/tools/h1/objects/objects.md, "Firing a rebuilt weapon").
 fn barrel_flags(flags: u32) -> u32 {
     (flags & 0x4) | ((flags & 0x20) >> 2) | ((flags & 0x1c00) >> 5)
 }
@@ -1033,7 +1033,7 @@ pub struct EquipmentParts {
 }
 
 /// The `eqip` root from Halo 1's equipment. A health pack needs a positive
-/// amount (docs/halo1/health.md): a zero time becomes 1.
+/// amount (docs/extensions/h1-runtime/health.md): a zero time becomes 1.
 pub fn equipment(e: &h1::Equipment, b: &[u8], parts: &EquipmentParts) -> Result<Block> {
     let d = def(b"eqip")?;
     let mut r = defs::default_record(d);

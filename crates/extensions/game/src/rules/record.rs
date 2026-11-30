@@ -1,5 +1,5 @@
 //! The retail record paths answered natively for the script index
-//! (`rules::SCRIPT_INDEX`; docs/game/game-types-without-carriers.md, "No
+//! (`rules::SCRIPT_INDEX`; docs/formats/rules/game-types-without-carriers.md, "No
 //! retail engine object"), so a record of it survives every machine's
 //! clean-up, crosses the wire and gets the distributed protocol:
 //!

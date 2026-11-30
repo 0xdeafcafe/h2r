@@ -1,5 +1,5 @@
 //! `0x0001fd20` in Rust: the frame tail's fade record brought up to the
-//! clock (docs/graphics/retire-d3d-display.md, "The frame tail").
+//! clock (docs/rewrites/render-bridge/display.md, "The frame tail").
 //!
 //! [`update`] makes the guest's every write in its order, its stack
 //! slots included, and leaves EAX, ECX, EDX, XMM0..5, the x87 state and

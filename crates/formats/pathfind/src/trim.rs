@@ -1,7 +1,7 @@
 //! Keep a subset of generated pathfinding data's sectors: the links that
 //! border a kept sector, the vertices those links use (one per position),
 //! and every collision surface's ref, `NONE` where its sector went. See
-//! docs/formats/pathfinding.md, "Trimming".
+//! docs/formats/tags/pathfinding.md, "Trimming".
 use std::collections::HashMap;
 use tags::pathfinding::{Link, PathfindingData, Ref, RefTarget, Sector};
 

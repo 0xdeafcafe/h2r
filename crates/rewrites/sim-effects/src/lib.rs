@@ -1,5 +1,5 @@
 //! The effects phase of the tick, independent of guest memory
-//! (docs/engine/effects-parts.md).
+//! (docs/rewrites/sim-effects/effects-parts.md).
 //!
 //! - [`table`]: the effects pool (`Effect` records, the world's effects
 //!   store) and [`rows`], what the walk's row reaches in the `World`.

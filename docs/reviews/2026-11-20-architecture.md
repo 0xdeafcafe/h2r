@@ -39,7 +39,7 @@ Five findings carry most of the review.
    model, a block-based clock, and imprecise memory faults.
 2. **Fix the recompiler before rewriting the sim for speed.** Guest code
    is 70.8% of the sim thread and the runtime 23.8%
-   ([perf/sim-budget.md](../perf/sim-budget.md)). The sim-rewrite plan's
+   ([perf/sim-budget.md](../live/sim-bench/sim-budget.md)). The sim-rewrite plan's
    first three phases estimate 2.7-3.7 ms of a 14.12 ms tick. Codegen and
    runtime work applies to all guest code at once. Port the sim to own it
    and extend it, on a timetable that speed does not force.
@@ -124,7 +124,7 @@ flag or register write cannot be removed across a memory access, and the
 lazy-flag machinery exists to make those exits exact without paying on
 the hot path. That machinery is 43% of the generated C by bytes: 23% lazy
 flags computed in place, 11% settled in place, 6% `h2lz_` switches, 3%
-bookkeeping ([lifter/build-perf.md](../lifter/notes/build-perf.md), "What the C
+bookkeeping ([lifter/build-perf.md](../recompiler/emit/notes/build-perf.md), "What the C
 is"). `lazy-flags` alone grows the C from 417 MB to 539 MB
 (`crates/recompiler/opt/README.md`, "Measurements").
 
@@ -133,7 +133,7 @@ a local count, charges it at exits, reads a budget on entry and polls at
 loop headers (RUNTIME-CONTRACT.md, lines 348-400). The clock is tied to
 how a backend performs accesses and calls, so the Cranelift tier cannot
 be in a lockstep session with the clang tier
-([lifter/cranelift-tier.md](../lifter/cranelift-tier.md), section 5), and a
+([lifter/cranelift-tier.md](../recompiler/clif/cranelift-tier.md), section 5), and a
 native port that replaces guest code moves every later slice boundary.
 
 On top of these sits the transfer model. A direct call between two
@@ -212,7 +212,7 @@ lane so that happens once.
 The sim profile attributes 6.25% to `handler::execute`, 4.54% to the run
 loop, 1.36% to guest reads, 1.53% to exit and charge, 1.31% to resume
 and resolve, 0.73% to context creation and 0.52% to fast acquisition
-([perf/sim-budget.md](../perf/sim-budget.md), "Runtime and other host
+([perf/sim-budget.md](../live/sim-bench/sim-budget.md), "Runtime and other host
 work"). Static calls are nearly all direct already, so the runner's load
 comes from four sources: Rust handlers (HLE and hooks), returns that miss
 their inline continuation, direct calls refused at run time, and indirect
@@ -428,7 +428,7 @@ commits) is another merge hot spot.
 ### 2.5 Central registries and merge cost
 
 31% of commits are merges. The most-changed files are `Cargo.lock` (270),
-`boot/src/lib.rs` (242), `docs/graphics/native-renderer.md` (169),
+`boot/src/lib.rs` (242), `docs/rewrites/native-render/native-renderer.md` (169),
 `cli/src/h1_import.rs` (145), `engine/src/points.rs` (123),
 `d3d/src/device.rs` (121, and 6,657 lines), `cli/src/main.rs` (111),
 `boot/src/registration.rs` (67). Apart from the two real hot files, these
@@ -554,7 +554,7 @@ Four weaknesses, in order of consequence.
 The sim ports are written against `CpuAbi`: they assign `eax`, push and
 pop the guest stack, compute EFLAGS and re-enter at mid-function resume
 PCs. They are the lifter's output written by hand in Rust.
-[engine/sim-rewrite.md](../engine/sim-rewrite.md) already demotes them to
+[engine/sim-rewrite.md](../rewrites/sim-rewrite.md) already demotes them to
 "reference and test oracles", but the lifted original running on the IR
 interpreter is a cheaper oracle and needs no maintenance. Stop writing
 them, and delete each when its subsystem lands.
@@ -686,7 +686,7 @@ Three structural problems.
   layer it is meant to retire.
 - **It is slower.** The last recorded A/B on 03a has identical frames
   and D3D at 25.6 fps against native at 15.4, with round 4 "pending
-  measurement" (`docs/graphics/native-renderer.md:3561-3575`). The cause
+  measurement" (`docs/rewrites/native-render/native-renderer.md:3561-3575`). The cause
   given is synchronous admissions that make the game thread wait on the
   render thread, and per-pass load and store (73 shadow passes a frame).
   Both follow from being a per-draw tenant. The doc disagrees with itself

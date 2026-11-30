@@ -1,4 +1,4 @@
-//! The triangle case's penetration call (docs/engine/havok-convex.md,
+//! The triangle case's penetration call (docs/rewrites/sim-havok/havok-convex.md,
 //! "The penetration call"): the profiled wrapper `0x0030a6b0` and its
 //! solver `0x00309b50` with its expanding polytope, each one guest
 //! function on a [`Journal`], every float operation one guest

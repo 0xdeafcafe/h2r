@@ -98,7 +98,7 @@ pub fn entry_variant(base: &HopperFile, r: &EditRecord) -> Option<GameVariant> {
 }
 
 /// Why [`set_variant`] refused a variant: the game's clean-up would
-/// replace it (docs/editor/variants.md, "The clean-up").
+/// replace it (docs/formats/variants/variants.md, "The clean-up").
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 #[error("the game would reject this variant: {}", describe(.0))]
 pub struct Rejected(pub Vec<Problem>);
@@ -115,7 +115,7 @@ fn describe(problems: &[Problem]) -> String {
 /// say: a hopper plays scripted variants only, so a record whose extension
 /// block names no rules script (mode 2) or built-in Firefight wave set
 /// (mode 1 with the 8-byte prefix of a [`firefight::builtin::definitions`]
-/// id, docs/game/rules-engine.md, "Carrying a script") has no place. A
+/// id, docs/formats/rules/rules-engine.md, "Carrying a script") has no place. A
 /// two-team set also needs team play. `None` for one it may take.
 pub fn needs_script(v: &GameVariant) -> Option<Problem> {
     use variants::ext::{AT, Block, Mode};
@@ -164,7 +164,7 @@ pub fn needs_script(v: &GameVariant) -> Option<Problem> {
     })
 }
 
-/// The built-in Firefight wave set (docs/game/firefight.md, "Live") whose
+/// The built-in Firefight wave set (docs/formats/firefight/firefight.md, "Live") whose
 /// definition's SHA-256 starts with `prefix`, as a mode-1 variant names it.
 pub fn firefight_set(prefix: [u8; 8]) -> Option<firefight::Def> {
     firefight::builtin::by_prefix(prefix)

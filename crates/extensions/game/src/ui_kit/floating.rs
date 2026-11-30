@@ -1,4 +1,4 @@
-//! The floating menu (docs/game/ui-screens.md, "The floating menu"): a
+//! The floating menu (docs/extensions/game/ui-screens.md, "The floating menu"): a
 //! short list drawn over the 3D view with no backdrop, its first row at a
 //! point of the screen or at a point of the world projected each frame.
 //! Forge's object actions are one.
@@ -303,7 +303,7 @@ impl Menu {
 }
 
 /// What a floating menu shows now, for `ui.stack`
-/// (docs/runtime/agent-api.md, "ui: what the menus show").
+/// (docs/extensions/agent/agent-api.md, "ui: what the menus show").
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Shown {
     pub screen: String,

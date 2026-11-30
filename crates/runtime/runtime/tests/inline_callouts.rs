@@ -1,4 +1,4 @@
-//! `ExecCtx::call_inline` (docs/perf/sim-10x-callouts.md): a Rust body
+//! `ExecCtx::call_inline` (docs/runtime/sim-10x-callouts.md): a Rust body
 //! that calls a lifted function in place ends a run in the state the
 //! segment path (return `CALL`, be entered again at the site) leaves, with
 //! the same transfers, and every fallback is named.

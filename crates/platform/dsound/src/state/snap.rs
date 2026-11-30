@@ -1,4 +1,4 @@
-//! Machine snapshots (docs/runtime/snapshots.md, phase 4): the
+//! Machine snapshots (docs/runtime/snapshot/snapshots.md, phase 4): the
 //! [`DirectSound`] half of the `dsound` section ([`crate::register::Hle`]
 //! adds the arena, event pins and queued callbacks around it).
 //!

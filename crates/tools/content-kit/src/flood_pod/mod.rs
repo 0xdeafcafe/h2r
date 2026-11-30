@@ -1,5 +1,5 @@
 //! The Flood pod's kit: the pod a Firefight Flood squad arrives in
-//! (docs/game/firefight.md, "The Flood pod"), built from a parametric
+//! (docs/formats/firefight/firefight.md, "The Flood pod"), built from a parametric
 //! source and a painted atlas under `content/flood-pod/` into the tags a map
 //! holds it by.
 //!

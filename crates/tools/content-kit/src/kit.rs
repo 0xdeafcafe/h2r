@@ -9,7 +9,7 @@
 //!
 //! - **The weapon class.** A unit takes a weapon only when its animation
 //!   graph has an `idle` for the weapon's class and type
-//!   (docs/halo1/objects.md, "Weapon class and type"). The stick has no
+//!   (docs/tools/h1/objects/objects.md, "Weapon class and type"). The stick has no
 //!   animations of its own, so it is held as a weapon both player graphs
 //!   already hold: [`player_class`].
 //! - **The shader program.** The `shad` is written from its definition

@@ -2,7 +2,7 @@
 //! host and in the browser alike: the simulation's tick ledger
 //! (`engine::sim_tick`), the sound phase's time and the sound seed
 //! (`sim_bridge::sim_sound`), the lightmap store's load time
-//! (docs/runtime/web-runtime.md, "The host clock").
+//! (docs/runtime/web-runtime/web-runtime.md, "The host clock").
 //!
 //! `std::time::Instant::now` and `SystemTime::now` panic on
 //! wasm32-unknown-unknown. Natively [`Instant`] is std's `Instant` and

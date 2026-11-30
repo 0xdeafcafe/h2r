@@ -1,6 +1,6 @@
 //! A machine's monitor looks as the agent API sees them: the session's
 //! look, the saved one, the catalogue, what each seat is drawn as, and the
-//! change of a look (docs/game/forge-monitor-appearance.md, "Interfaces").
+//! change of a look (docs/extensions/forge/forge-monitor-appearance.md, "Interfaces").
 //!
 //! Offline there is one seat, the local player's. The seat table the host
 //! owns in a network session (slice ML7) is a second user of the same

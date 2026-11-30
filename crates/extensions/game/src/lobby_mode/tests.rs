@@ -107,7 +107,7 @@ fn game_setup_lists_the_rows_of_each_mode() {
 }
 
 /// Clanker Options is on Game Setup in CUSTOM GAMES, FORGE and FIREFIGHT
-/// (docs/game/party-lobby.md, "Clankers by tab").
+/// (docs/extensions/game/party-lobby.md, "Clankers by tab").
 #[test]
 fn clanker_options_is_on_every_custom_tab() {
     for tab in [
@@ -226,7 +226,7 @@ fn a_list_with_nothing_to_change_is_left_as_built() {
 }
 
 /// No mode's Game Setup has a Mode row or a Switch To row: the GAME MODE
-/// picker is the only way to pick the mode (docs/game/party-lobby.md, "The
+/// picker is the only way to pick the mode (docs/extensions/game/party-lobby.md, "The
 /// lobby by mode").
 #[test]
 fn game_setup_has_no_mode_row() {
@@ -846,7 +846,7 @@ fn the_gate_text_names_the_first_problem_and_counts_the_rest() {
     assert!(GATE_SLOT < IDS.len);
 }
 
-/// The lobby's start gate (docs/game/rules-start-gate.md): over invented
+/// The lobby's start gate (docs/formats/rules/rules-start-gate.md): over invented
 /// guest memory (the lobby's map and its variant record) and a map
 /// fixture (a census of netgame flags).
 #[cfg(feature = "rules")]

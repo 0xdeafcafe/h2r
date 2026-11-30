@@ -1,6 +1,6 @@
 //! `x::ai`: AI functions another lane owns, bound to the lifted callee through
 //! [`Host::callout`](super::Host::callout) until that lane's port lands and the
-//! row of its `PORTS` rebinds the call (docs/engine/ai-port-plan.md, "How `x::`
+//! row of its `PORTS` rebinds the call (docs/rewrites/sim-ai/ai-port-plan.md, "How `x::`
 //! is bound"). Each wrapper's arguments are the registers and stack slots the
 //! callee's own prologue reads (`h2 disasm <addr>`); the doc line names them.
 

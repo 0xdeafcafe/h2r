@@ -1,6 +1,6 @@
 # ltmp: lightmap. Names from crates/formats/tags/src/structure.rs (Lightmap, LightmapGroup), lighting.rs
 # (LightmapLighting, LightProbe) and geometry.rs (GeometryBlockInfo, BlockResource, parts);
-# evidence in docs/formats/structure-bsp.md ("Lightmap") and lighting.md.
+# evidence in docs/formats/tags/structure-bsp.md ("Lightmap") and lighting.md.
 group ltmp 0x104 align 4
   0x0 f32 search_distance_lower_bound
   0x4 f32 search_distance_upper_bound

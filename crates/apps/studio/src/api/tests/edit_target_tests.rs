@@ -1,4 +1,4 @@
-//! Edits go to the edit target (docs/editor/studio-redesign.md, "Editing a
+//! Edits go to the edit target (docs/apps/studio/studio-redesign.md, "Editing a
 //! disc asset"): the window's field row and `tag.set` write the same edit
 //! line, an undo takes it out after a save, and with no target the API
 //! answers `NO_TARGET` while the window asks for one. Over the Tags tool's

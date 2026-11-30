@@ -1,4 +1,4 @@
-//! The pure half of the layer skip (docs/graphics/framescene.md): the
+//! The pure half of the layer skip (docs/rewrites/frame-scene/frame-scene.md): the
 //! list items a layer draw holds, the world layers' view slots, and the
 //! read of the items a layer leaves to the guest. It reads guest memory
 //! through [`crate::camera::GuestRead`] and needs no GPU, so the feature

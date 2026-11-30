@@ -1,4 +1,4 @@
-//! Host capture and playback (docs/live/live-voice.md, 3.2): 20 ms mono
+//! Host capture and playback (docs/platform/voice/live-voice.md, 3.2): 20 ms mono
 //! frames at 48 kHz. macOS implements these over cpal in slice 4;
 //! [`FakeVoiceIo`] scripts the microphone and records the output.
 

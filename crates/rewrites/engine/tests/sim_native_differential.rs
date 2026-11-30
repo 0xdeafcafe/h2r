@@ -1,7 +1,7 @@
 //! Private XBE as the oracle, synthetic mutable data. Every store is
 //! compared in order (including spills and writes subsequently overwritten).
 //! The lifted original, the image and the register conversion are
-//! `lifted`'s (docs/engine/shadow-exec.md).
+//! `lifted`'s (docs/runtime/lifted/shadow-exec.md).
 #![cfg(feature = "differential")]
 
 use guest_layout::points;

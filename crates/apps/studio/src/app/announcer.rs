@@ -2,7 +2,7 @@
 //! brought to the loudness of the retail announcer and saved as a clip.
 //! The Announcer panel (`ui::announcer`) and the agent API's `voice.say`,
 //! `voice.list` and `voice.commit` (`api::voice`) both call these, so the
-//! window and the API are one path. docs/editor/announcer.md.
+//! window and the API are one path. docs/apps/studio/announcer.md.
 //!
 //! A line is made in steps, each a pure piece in [`crate::voice`]:
 //! 1. **Ask**: the cache (`<data root>/announcer/cache`) is read first; a
@@ -33,7 +33,7 @@
 //! `<data root>/voices/<character>`, a miss needs the sidecar installed
 //! instead of a key, and the target loudness is the median of the
 //! character's own lines in its dataset ([`App::character_target`]).
-//! docs/editor/voice-cloning.md.
+//! docs/apps/studio/voice-cloning.md.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

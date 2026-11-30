@@ -21,7 +21,7 @@ hashbrown = { version = "0.17", default-features = false, features = ["default-h
 serde = { version = "1", features = ["derive"] }
 pollster = { version = "1", optional = true }
 smallvec = "1"
-# The one widescreen rule (UiFit; docs/graphics/high-resolution.md).
+# The one widescreen rule (UiFit; docs/rewrites/native-render/post/high-resolution.md).
 canvas-fit = { path = "../canvas-fit" }
 # Pixel combiner definitions and fog parameters (guest_program).
 shaders = { path = "../../formats/shaders" }
@@ -32,10 +32,10 @@ frame-types = { path = "../frame-types" }
 thiserror.workspace = true
 # The pipeline store's line format (pipeline_store).
 serde_json.workspace = true
-# Pipeline-creation spans (docs/perf/profiling.md) and the host clock the world marks read; no dependencies of its own.
+# Pipeline-creation spans (docs/tools/perf/profiling.md) and the host clock the world marks read; no dependencies of its own.
 timeline = { path = "../../runtime/timeline" }
 
-# The web GPU path (docs/runtime/wasm32-port.md, `gfx`): wgpu's `webgpu`
+# The web GPU path (docs/runtime/web-runtime/wasm32-port.md, `gfx`): wgpu's `webgpu`
 # backend on a worker's OffscreenCanvas. `fragile-send-sync-non-atomic-wasm`
 # makes the WebGPU handles `Send + Sync` on wasm32 without atomics, where
 # only one thread exists, so the caches and `compile::Pending` keep their

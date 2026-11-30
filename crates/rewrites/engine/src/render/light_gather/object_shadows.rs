@@ -1,4 +1,4 @@
-//! Object shadows (`0x000335e0`), slice L7 of docs/graphics/native-light-gather.md.
+//! Object shadows (`0x000335e0`), slice L7 of docs/rewrites/native-render/lighting/native-light-gather.md.
 //! The gates run above the saved registers. The target setup, the row gather
 //! and each caster run below them, so observers and callees see the same row
 //! addresses as in the guest. Each nested entry can decline its own plan.

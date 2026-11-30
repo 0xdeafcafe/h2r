@@ -1,5 +1,5 @@
 //! The pickers' upstream half on the actor channel
-//! (docs/game/rules-world-api.md, "Pickers"): one player's pick, three
+//! (docs/formats/rules/rules-world-api.md, "Pickers"): one player's pick, three
 //! bytes, sent by the machine whose local player made it and landed in
 //! the host's VM by [`receive`], which hands it to the same reports the
 //! local pickers make (`crate::rules::world::pick`). The offers

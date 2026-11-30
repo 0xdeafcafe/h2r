@@ -1,5 +1,5 @@
 //! `ai.*`: the shared AI layer over the agent API (`crate::ai`;
-//! docs/editor/agent-api-media.md, "AI jobs"). The jobs live on the app
+//! docs/apps/studio/agent-api/agent-api-media.md, "AI jobs"). The jobs live on the app
 //! (`App::ai`), shared with the window. Failures carry the layer's error
 //! name (`ai.disc_upload`, `ai.over_budget`, `ai.no_key`...) in the message
 //! and in `data.error`.

@@ -258,7 +258,7 @@ then one run with the trace off.
 ### 2. Memory access as a real inline load or store
 
 Status (2026-11-16): the width-specialised inline access with a cold,
-register-preserving slow call has landed (`docs/perf/guest-memory.md`, "Inline
+register-preserving slow call has landed (`docs/recompiler/emit/guest-memory.md`, "Inline
 guest loads and stores"); the host-address tables, dirty tracking through
 the write table and slice-long gate ownership below are not done.
 
@@ -335,7 +335,7 @@ frame from frame stats on Old Mombasa, to turn ns per access into ms.
 Status (2026-11-17): the epilogue now makes one call, `h2abi_v1_exit`, in
 place of `charge` and `fast_release`, and a direct callee runs on its
 caller's inline view, so it skips `fast_acquire` and `fast_release`
-(`docs/perf/guest-memory.md`, "One exit call, and a callee on its caller's
+(`docs/recompiler/emit/guest-memory.md`, "One exit call, and a callee on its caller's
 view"). Reading the budget and count from context fields, the execute
 permission by generation, direct calls that need no warming and the flat
 dispatch table below are not done.
@@ -383,12 +383,12 @@ handler.
 ### 4. Floating point
 
 Status (2026-11-17): the table-driven first pass for FYL2X and F2XM1 has
-landed (`docs/lifter/x87-transcendentals.md`, "Table-driven first pass"),
+landed (`docs/recompiler/x87/x87-transcendentals.md`, "Table-driven first pass"),
 which is the division-free-series idea below in another form: F2XM1 went
 from about 1030 to about 525 ns per call. The memo, the NEON SSE helpers
 and the double-slot x87 stack are not done.
 
-**SSE.** Keep the guard design and the proof in `docs/lifter/sse-native.md`;
+**SSE.** Keep the guard design and the proof in `docs/recompiler/emit/sse-native.md`;
 change the unit of work from a lane to an instruction.
 
 - Hold XMM values as NEON vectors in the helpers, not as a 128-bit
@@ -415,7 +415,7 @@ is the check.
   thing to measure.
 - Remove division from the series: multiply by precomputed reciprocals
   of the small odd integers under the same error budget
-  (`docs/lifter/x87-transcendentals.md`), keeping the one real division. The
+  (`docs/recompiler/x87/x87-transcendentals.md`), keeping the one real division. The
   interval guard that accepts or rejects a first-pass result does not
   change, so an accepted result is still bit-identical to the 512-bit
   helper's.
@@ -473,7 +473,7 @@ immediate draws it issues, which the items above make cheaper where they
 are. Moving decode means the render thread reads guest memory at a later
 time than the guest wrote it, which needs either snapshots of everything
 a draw can reach or real asynchronous fences that Halo would then wait
-on (`docs/graphics/render-thread.md` reaches the same conclusion). The split is
+on (`docs/rewrites/render-bridge/render-thread.md` reaches the same conclusion). The split is
 right; the per-draw work on the guest's side of it is too heavy.
 
 Guest-visible behaviour: unchanged if the tracker is complete, since a

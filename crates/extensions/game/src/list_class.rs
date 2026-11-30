@@ -1,10 +1,10 @@
-//! Our own list screen class (docs/engine/feature-engine.md "UI step b"): a screen
+//! Our own list screen class (docs/hooking/hooks/feature-engine.md "UI step b"): a screen
 //! of the `ui` model with no retail function patched for it.
 //!
 //! **What it is.** A Controls-shaped screen (the Controls tag's layout,
 //! built by the Controls constructor) whose screen and list handler point
 //! at our copies of the Controls vtables, with these entries of ours (async
-//! entries at arena addresses, docs/formats/ui.md "Screen and list classes"):
+//! entries at arena addresses, docs/formats/tags/ui.md "Screen and list classes"):
 //!
 //! - **loader**: what `0x149f1e` is handed. It does what the Controls loader
 //!   does (allocate, construct, push), and between construct and push it
@@ -194,7 +194,7 @@ pub trait Rows: Send + Sync {
         None
     }
     /// The skull the native renderer draws in place of the picture for
-    /// row `row` (`crate::skulls_model`, docs/game/skulls.md "The model
+    /// row `row` (`crate::skulls_model`, docs/extensions/game/skulls.md "The model
     /// picture"); `None` leaves the game's picture.
     fn model_picture(&self, _row: i16) -> Option<crate::skulls_model::Look> {
         None
@@ -461,7 +461,7 @@ pub struct Behaviour<'a> {
 }
 
 /// A picture of ours on the screen: a retail screen's bitmap block, copied
-/// (docs/formats/ui.md "Bitmap block") and placed with its top-left at `at`. The
+/// (docs/formats/tags/ui.md "Bitmap block") and placed with its top-left at `at`. The
 /// block is found at run time through the interface's screen list, so the
 /// bitmap reference is the loaded map's own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -477,7 +477,7 @@ pub struct PictureSpec {
     /// Top-left, `x, y` (Y up, origin at the screen centre).
     pub at: [i16; 2],
     /// The widget's animation (a 1-based index into the `wigl` animation
-    /// collections, docs/formats/ui.md "Animations and transitions"): what
+    /// collections, docs/formats/tags/ui.md "Animations and transitions"): what
     /// its screen's in and out transitions play on it. Kit classes set this
     /// from the pane's resolved animation when they build their widgets.
     pub animation: u16,
@@ -564,7 +564,7 @@ pub fn picture_block(
 }
 
 /// The list of a screen of ours placed and skinned as another screen's
-/// (docs/game/skulls.md "Layout"): our screens are built by the Controls
+/// (docs/extensions/game/skulls.md "Layout"): our screens are built by the Controls
 /// constructor, whose tag puts a full-width two-column list across the
 /// screen. The screen-tag function (`0x22f871`, EAX the screen) hands our
 /// screens a copy of that tag ([`copy_tag`]) whose one pane has the list
@@ -718,7 +718,7 @@ pub struct ScrollArrows {
 }
 
 /// A list skin's scroll arrows as the skin tag has them, and the list they
-/// were drawn for (docs/game/ui-builder.md "Scroll arrows").
+/// were drawn for (docs/extensions/game/ui-builder.md "Scroll arrows").
 ///
 /// The list draw (`0x24bda2`) places both arrows from the list's animated
 /// rectangle's top-left: the up arrow at the skin's `+0xc` point, the down
@@ -743,7 +743,7 @@ pub struct SkinArrows {
     pub down: [i16; 2],
     /// Rows of the list the down point was drawn for.
     pub rows: i16,
-    /// The skin's item height (docs/game/ui-screens.md "Item spacing").
+    /// The skin's item height (docs/extensions/game/ui-screens.md "Item spacing").
     pub item_height: i16,
     /// The arrow images' size (both images are one size), from the skin's
     /// `bitm`.
@@ -874,7 +874,7 @@ pub fn extra_count(list_vtable: u32) -> u32 {
 // ---- the item widgets a list of ours links (list slot 19) ----
 //
 // A list shows one row per item widget linked to its handler as a child
-// (docs/formats/ui.md "Item widgets, scrolling and spacing"). "Add items"
+// (docs/formats/tags/ui.md "Item widgets, scrolling and spacing"). "Add items"
 // (`0x24bb60`, slot 17) links as many of the handler's embedded items
 // (slot 18, `+0x88`) as slot 19 says: the Controls list's slot 19
 // (`0x2b198a`) says six, whatever its tag lays out. The layout
@@ -1193,7 +1193,7 @@ pub fn moved_list(screen: &str) -> Option<[i16; 2]> {
 }
 
 /// Writes `anchor` as the anchor of screen tag `tag`'s first pane's first
-/// list (docs/formats/ui.md "Screen and list classes (code, not tags)"). A tag with no pane or no
+/// list (docs/formats/tags/ui.md "Screen and list classes (code, not tags)"). A tag with no pane or no
 /// list is left.
 fn place_list(m: &mut dyn GuestMemory, tag: u32, anchor: [i16; 2]) -> Result<(), MemFault> {
     if m.u32(tag + SCREEN_PANES)? == 0 {
@@ -1208,7 +1208,7 @@ fn place_list(m: &mut dyn GuestMemory, tag: u32, anchor: [i16; 2]) -> Result<(),
     m.set_u16(list + LIST_ANCHOR + 2, anchor[1] as u16)
 }
 
-/// A widget's animated offset (docs/formats/ui.md "Screens, panes and
+/// A widget's animated offset (docs/formats/tags/ui.md "Screens, panes and
 /// widgets"): two floats, `x, y`, Y up, added to its rectangle at each
 /// draw.
 const WIDGET_OFFSET: u32 = 0x58;
@@ -1258,7 +1258,7 @@ pub fn served_tag(
     if retail == 0 {
         return Ok(None);
     }
-    // A screen opened on its own tag in the map (docs/game/ui-in-maps.md):
+    // A screen opened on its own tag in the map (docs/extensions/game/ui-in-maps.md):
     // what the lookup found is the tag, already placed and skinned.
     let moved = layout_screen(vtable).and_then(moved_list);
     if m.u16(screen + SCREEN_ID_OFFSET)
@@ -1415,7 +1415,7 @@ pub fn set_picture(m: &mut dyn GuestMemory, widget: u32, datum: u32) -> Result<(
 }
 
 /// A description text of ours on the screen: a text block definition
-/// (docs/formats/ui.md "Text block") the pane builder's text step makes a widget
+/// (docs/formats/tags/ui.md "Text block") the pane builder's text step makes a widget
 /// from. Its string starts empty; row text sets the focused row's.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TextBlock {
@@ -1859,7 +1859,7 @@ impl ListClass {
         self
     }
     /// Shown as a dialog of rows built from the retail dialog `base`
-    /// (docs/game/ui-builder.md "The Dialog kind"): its tag copied with
+    /// (docs/extensions/game/ui-builder.md "The Dialog kind"): its tag copied with
     /// the list placed by the class's layout (the base's own list when it
     /// has none), opened over the screen beneath on the dialogs' window,
     /// and closed by B itself ([`crate::ui_kit::dialog_tag`]).
@@ -1898,7 +1898,7 @@ impl ListClass {
     /// With art and texts of its own that belong to no row: retail
     /// backings (made before the texts) and text blocks whose strings
     /// [`Rows::panel_text`] names, set when the screen opens and again
-    /// with the description (a mod's page: docs/game/maps.md "A mod's
+    /// with the description (a mod's page: docs/formats/content/maps.md "A mod's
     /// page"). Only a class with a description or a text of its own shows
     /// them ([`ListClass::description_block`]). At most
     /// [`MAX_PANEL_ART`] and [`MAX_PANEL_TEXTS`].
@@ -2670,7 +2670,7 @@ pub async fn event(
 
 /// [`event`] with the buttons that run the action given. While the
 /// screen closes, a press is the screen beneath's
-/// (docs/game/ui-builder.md "Behaviour", `ui_kit::lifecycle::while_closing`):
+/// (docs/extensions/game/ui-builder.md "Behaviour", `ui_kit::lifecycle::while_closing`):
 /// the closing press itself is dropped, every later one handed down, so
 /// the lobby takes input from the moment the close starts. A press that
 /// closes the screen starts the close's clock and holds the close to the
@@ -2832,7 +2832,7 @@ pub async fn open_page(cx: &Cx, chain: u32, over: u32, page: u32) -> Result<(), 
         return Ok(());
     };
     // The `goof` that holds the page is the main menu map's: a game's maps
-    // have none (docs/game/adding-ui.md, "Open a settings page from a row").
+    // have none (docs/extensions/game/adding-ui.md, "Open a settings page from a row").
     if cx.read(ingame).unwrap_or(false) {
         logging::warn!(target: "ui", "page {page:#x} is in the main menu's map; not opened in a game");
         return Ok(());
@@ -2891,7 +2891,7 @@ pub async fn setup_pane(
 pub const FOOTER: u32 = 0x338;
 
 // The widget contains the zero-based collection index, with -1 for no
-// animation (docs/formats/ui.md "Animations and transitions").
+// animation (docs/formats/tags/ui.md "Animations and transitions").
 const WIDGET_ANIMATION: u32 = 0x68;
 const FIRST_CHILD: u32 = 0x14;
 const NEXT_SIBLING: u32 = 0x18;
@@ -3244,7 +3244,7 @@ async fn add_picture(
 impl hooks::Feature for ListClass {
     fn manifest(&self) -> hooks::Manifest {
         hooks::Manifest::new(self.id, "A screen of ours as our own list class")
-            .doc("docs/engine/feature-engine.md")
+            .doc("docs/hooking/hooks/feature-engine.md")
     }
     fn build(&self, b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {
         b.calls_guest_slice(crate::ui_kit::screen::GUEST_CALLS);

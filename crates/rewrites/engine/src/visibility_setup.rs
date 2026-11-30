@@ -1,6 +1,6 @@
 //! The visibility gather's setup, `0x00132b80`, the caller's glue and the
 //! reset `0x001348e0`, bit for bit, as a shadow-arm [`Proposal`]
-//! (docs/graphics/native-visibility.md, "The gather's setup").
+//! (docs/rewrites/native-render/world/native-visibility.md, "The gather's setup").
 //!
 //! The gather `0x001320f0` calls the setup at `0x00132129` with ECX the
 //! view flags, EBX the frustum count and nine stack arguments, and the

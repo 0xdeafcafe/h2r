@@ -1,6 +1,6 @@
 //! MOPP programs decoded once into a flat tree, and the integer box query
-//! over it (entry F, `0x00300150`; docs/engine/sim-rewrite-collision.md
-//! section 4.3, the contract in docs/engine/collision-queries.md).
+//! over it (entry F, `0x00300150`; docs/rewrites/sim-collision/sim-rewrite-collision.md
+//! section 4.3, the contract in docs/rewrites/sim-collision/collision-queries.md).
 //!
 //! A program is named by its code object pointer: the 0x30-byte header
 //! (origin at `+0x00`, scale at `+0x0c`, size in bytes counting the header

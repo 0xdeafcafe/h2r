@@ -1,4 +1,4 @@
-//! The rewrite rules of `h2 port plumb` (docs/engine/translated-tier.md,
+//! The rewrite rules of `h2 port plumb` (docs/apps/cli/translated-tier.md,
 //! "The rewrite tool"): one file's text in, the same text with its plumbing
 //! in the one form each kind has, and a row for every site rewritten or left.
 //!

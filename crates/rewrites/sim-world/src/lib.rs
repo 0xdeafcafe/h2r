@@ -1,4 +1,4 @@
-//! The native simulation's world (docs/engine/sim-world.md): salted slot
+//! The native simulation's world (docs/rewrites/sim-world/sim-world.md): salted slot
 //! pools, a canonical save and restore, an incremental hash and the shared
 //! RNG stream. Pure: no guest memory, no tags, no hooks.
 //!
@@ -28,7 +28,7 @@ use std::cell::Cell;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 /// The map epoch: moves each time a map is disposed or a BSP deactivated
-/// (docs/engine/world-teardown.md, "Stores"). A projection of a map's data
+/// (docs/rewrites/engine/world-teardown.md, "Stores"). A projection of a map's data
 /// (a tag view, a clip, a decoded BSP) keys on it and is dropped when it
 /// moves. A process counter, not a saved field: the projections it guards
 /// are process-wide, and a restore does not change which map is loaded.
@@ -61,7 +61,7 @@ pub trait Lifecycle {
 pub mod kind {
     pub const RNG: u16 = 1;
     pub const OBJECTS: u16 = 2;
-    /// Reserved for the Havok heap (docs/engine/sim-rewrite-havok.md): a
+    /// Reserved for the Havok heap (docs/rewrites/sim-havok/sim-rewrite-havok.md): a
     /// byte store whose allocation order is part of its state.
     pub const PHYSICS: u16 = 3;
     pub const ANIM: u16 = 4;

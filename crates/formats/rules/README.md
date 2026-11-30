@@ -106,7 +106,7 @@ playing it as it goes, and `sim::batch` sums up many seeds (who wins,
 how matches end, the costliest tick, what looks wrong). Live's
 `/v1/rules/check`, `/v1/rules/run` and `/v1/rules/simulate` serve them to
 the web app, and `h2 rules sim` to the terminal
-([Workbench](../../../docs/game/rules-engine.md#workbench)).
+([Workbench](../../../docs/formats/rules/rules-engine.md#workbench)).
 
 The Firefight director lives in `content/modes/rules/firefight.rules`.
 `firefight::script` supplies the selected wave set as a data module.
@@ -125,7 +125,7 @@ an open block at the next declaration, returning every error. A model
 pass (`ide/model.rs`) gives each declaration its span and type and
 resolves each name with the compiler's scoping. `h2 rules lsp` and
 Live's `/v1/rules/ide` serve it
-([Tooling](../../../docs/game/rules-engine.md#security-and-usability)).
+([Tooling](../../../docs/formats/rules/rules-engine.md#security-and-usability)).
 
 ## Tests
 
@@ -148,4 +148,4 @@ semantic tokens. All inputs are invented.
 
 ## Docs
 
-- [Rules engine](../../../docs/game/rules-engine.md)
+- [Rules engine](../../../docs/formats/rules/rules-engine.md)

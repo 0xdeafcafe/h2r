@@ -1,4 +1,4 @@
-//! The viewport's world on the native renderer (docs/editor/editor.md, "What the viewport shows, and what it does not yet"): one BSP
+//! The viewport's world on the native renderer (docs/apps/studio/editor.md, "What the viewport shows, and what it does not yet"): one BSP
 //! loaded with `native_render::load::load_world`, its base maps and
 //! lightmap pages decoded by the renderer's own decodes, uploaded with
 //! `GpuWorld::new` and drawn with the editor's camera into the viewport's
@@ -498,14 +498,14 @@ impl NativeLoad {
 }
 
 /// The layer drawn before the base look: the game draws layer 1 after the
-/// view's clear and before layer 3 (docs/graphics/render-loop.md, "Base
+/// view's clear and before layer 3 (docs/rewrites/engine/render-loop.md, "Base
 /// layers"). Its plan is refused ([`LAYER_1_UNCHECKED`]), so nothing of
 /// it is uploaded until it is checked.
 pub const LAYERS_BEFORE: [u8; 1] = [1];
 /// The layers drawn after it, in the game's order: 5, 8 and 20 with the
 /// base layers, then 7 at the start of the middle passes, then the
 /// structure's transparents (layer 15) in the late passes, back to front
-/// (docs/graphics/render-loop.md, "Late passes").
+/// (docs/rewrites/engine/render-loop.md, "Late passes").
 pub const LAYERS_AFTER: [u8; 5] = [5, 8, 20, 7, layers_load::TRANSPARENT_LAYER];
 
 /// Every layer the editor plans with no game: the game's planned layers
@@ -982,7 +982,7 @@ impl DrawnLayer {
 /// `selected` farthest first from `eye` by each part's centre in
 /// `centres` (a part with none first), ties in the given order: the
 /// order the game draws the structure's transparents in
-/// (docs/graphics/render-loop.md, layer 15 "drawn in back-to-front
+/// (docs/rewrites/engine/render-loop.md, layer 15 "drawn in back-to-front
 /// order").
 pub fn back_to_front(
     selected: &[(Owner, u8)],
@@ -1137,7 +1137,7 @@ impl NativeWorld {
     /// base map of every material that took it, through the same Lighting
     /// mode's transform the upload used and with a box-filtered chain of
     /// the level count the upload had: the viewport follows a painted
-    /// bitmap (docs/editor/realtime-edits.md, R15). Returns how many
+    /// bitmap (docs/apps/studio/realtime-edits.md, R15). Returns how many
     /// textures were written; an image of another size is refused by the
     /// GPU side and writes none. The mode that draws white keeps it.
     pub fn repaint_base(
@@ -1498,10 +1498,10 @@ fn mat4_node(m: &tags::anim_sample::Mat4) -> NodeMatrix {
 /// `skeleton`'s defaults first (a channel the animation supplies none for
 /// is the node's own); an overlay can have been applied to it already
 /// with [`tags::anim_sample::Pose::add_overlay`]. This is the engine's
-/// own composition (docs/engine/anim-sampling.md; the Halo 1 converter
+/// own composition (docs/rewrites/sim-anim/anim-sampling.md; the Halo 1 converter
 /// writes rotations in this convention and its disc round-trip
 /// `h1-assets/src/models/skin_tests.rs` checks it), settled for the pose
-/// viewer by slice M1 of docs/editor/rich-editors.md.
+/// viewer by slice M1 of docs/apps/studio/rich-editors.md.
 pub fn posed_nodes(
     skeleton: &[SkeletonNode],
     pose: &tags::anim_sample::Pose,

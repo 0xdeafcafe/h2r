@@ -1,4 +1,4 @@
-//! Player drop pods (docs/game/firefight.md, "Drop pods"): a player's
+//! Player drop pods (docs/formats/firefight/firefight.md, "Drop pods"): a player's
 //! spawn, layered with a fall in one of the kit's pods.
 //!
 //! **The rule.** The pod is layered on a spawn the engine has already made.
@@ -390,7 +390,7 @@ pub fn spawn_pick(
 
 /// The starting locations a spawn pick is kept to
 /// (`PLAYER_SPAWN_LOCATION`, whose free-spot test `SPAWN_LOCATION_FREE`
-/// answers "taken" for any other; docs/game/rules-engine.md, "Spawn
+/// answers "taken" for any other; docs/formats/rules/rules-engine.md, "Spawn
 /// rules"): by guest address, as the chooser asks.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Pick {
@@ -449,7 +449,7 @@ const EXIT_VEHICLE: u32 = 0x1e;
 /// `+8`).
 const TAG_TABLE: u32 = 0x004e_3b44;
 /// A vehicle definition's seats block and its elements' size and label
-/// (`docs/game/bots.md`, "seats").
+/// (`docs/live/bots/bots.md`, "seats").
 const SEATS: u32 = 0x1c8;
 const SEAT_LABEL: u32 = 0x04;
 

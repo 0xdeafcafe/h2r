@@ -1,5 +1,5 @@
 //! The playtest result the viewport draws and the Playtest panel lists
-//! (docs/editor/playtest.md, "What is measured"; slice PT5).
+//! (docs/apps/studio/playtest.md, "What is measured"; slice PT5).
 //!
 //! The runner lives with the API provider; each call that moves a run
 //! publishes it here ([`Shown::show`]): the measures of one game type

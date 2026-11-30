@@ -1,4 +1,4 @@
-//! `render.compare` (docs/graphics/framescene.md, section 9.2): two images
+//! `render.compare` (docs/rewrites/frame-scene/frame-scene.md, section 9.2): two images
 //! compared pixel by pixel, as a pure function over RGBA ([`compare`]) and
 //! over PNG files ([`compare_files`], which `h2 agent frame compare` runs
 //! with no game).

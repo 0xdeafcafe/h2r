@@ -1,4 +1,4 @@
-//! Traffic and flow (docs/editor/playtest.md, "What is measured"): the
+//! Traffic and flow (docs/apps/studio/playtest.md, "What is measured"): the
 //! time players spend in each bin, from the position samples; the
 //! crossings from bin to bin with their direction; and the polygons of the
 //! mesh no sample entered.

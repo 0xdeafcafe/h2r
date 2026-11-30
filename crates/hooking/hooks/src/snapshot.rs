@@ -1,5 +1,5 @@
 //! What each feature says about machine snapshots
-//! (docs/runtime/snapshots.md). A feature declares it with
+//! (docs/runtime/snapshot/snapshots.md). A feature declares it with
 //! [`crate::Builder::snapshot`]; one that says nothing is
 //! [`SnapshotPolicy::Unaudited`], which forbids snapshots whenever the
 //! feature is installed. So a feature nobody has checked fails closed: a

@@ -1,6 +1,6 @@
 # FrameScene parity: corpus, pixel bar and the sim hash gate
 
-Status: Partly built. Section 9 of [framescene.md](framescene.md): how a slice proves the native frame equals the D3D frame and the tick is unchanged. `render.compare`, `render.capture`, `render.scene` and `sim.hashes` are built; `render.parity` is built for the carried path.
+Status: Partly built. Section 9 of [framescene.md](../rewrites/frame-scene/frame-scene.md): how a slice proves the native frame equals the D3D frame and the tick is unchanged. `render.compare`, `render.capture`, `render.scene` and `sim.hashes` are built; `render.parity` is built for the carried path.
 Code: `crates/extensions/agent/src/{render,compare}.rs`, `crates/extensions/agent/src/sim/hashes.rs`, `crates/extensions/agent-proto/src/render.rs`.
 
 | Gate | Tool | Bar |
@@ -17,7 +17,7 @@ Code: `crates/extensions/agent/src/{render,compare}.rs`, `crates/extensions/agen
 
 ## Pixels
 
-Two launches of the same image from boot, one with `impl.render.native=off`, write PNGs at the same presents (`H2_BOOT_GFX`; the all-native push got identical frames through present 4500). The agent API has these methods ([agent-api.md](../runtime/agent-api.md)):
+Two launches of the same image from boot, one with `impl.render.native=off`, write PNGs at the same presents (`H2_BOOT_GFX`; the all-native push got identical frames through present 4500). The agent API has these methods ([agent-api.md](../extensions/agent/agent-api.md)):
 
 | Method | Params and result |
 |---|---|
@@ -36,13 +36,13 @@ The methods exist because every slice and every later render lane needs the same
 - It is armed for one frame from the agent API and costs one relaxed load a frame otherwise.
 - It is the one place two paths draw the same tick. It is a diagnostic and is deleted with the D3D backend.
 
-**Interpolated frames.** At `alpha = 1` the frame must equal the 30 fps frame of that tick exactly (`max_channel == 0`). In-between frames are checked by counters and by eye, as in [high-framerate.md](../game/high-framerate.md).
+**Interpolated frames.** At `alpha = 1` the frame must equal the 30 fps frame of that tick exactly (`max_channel == 0`). In-between frames are checked by counters and by eye, as in [high-framerate.md](../extensions/game/high-framerate.md).
 
 ## The sim
 
 - `h2 lockstep A B` on `H2_LOCKSTEP` traces of the two launches is the whole-RAM check. It differs where only the render writes (visit marks, class a), so it localises but does not gate.
 - **`sim.hashes {from_tick?}`** returns the `state_hashes_v1` rows (gameplay digest, and the arena hash under `impl.sim.arena-hash`) of the running game. Sim mode writes this series to its report but refuses a GPU, so a rendered run has no other way to produce it. The gate compares the series of the two launches row by row and names the first differing tick.
 - Slice 0 runs this on master first. If `native=on` and `=off` differ, that is a bug in the tenant path and is fixed before slice 1.
-- The super-bounce regression test ([high-framerate.md](../game/high-framerate.md), section 4) runs at 30, 60 and 120 once slice 8 lands.
+- The super-bounce regression test ([high-framerate.md](../extensions/game/high-framerate.md), section 4) runs at 30, 60 and 120 once slice 8 lands.
 
 How to run each check: [framescene-measure.md](framescene-measure.md).

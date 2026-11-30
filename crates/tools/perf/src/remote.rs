@@ -1,5 +1,5 @@
 //! Profiles taken where they can't be symbolised: the Xbox app
-//! (docs/runtime/xbox.md, "Profiling on the console").
+//! (docs/apps/uwp-host/xbox.md, "Profiling on the console").
 //!
 //! On the device, [`Dump::from_raw`] turns the sampler's stacks into
 //! module-relative addresses (`h2game.dll+0x1a2b3c`) and counts identical

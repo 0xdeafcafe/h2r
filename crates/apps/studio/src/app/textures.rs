@@ -1,4 +1,4 @@
-//! The Textures tool on the app (docs/editor/modeling.md, "Texture
+//! The Textures tool on the app (docs/tools/mesh-edit/modeling.md, "Texture
 //! editing"): the open map's bitmaps decoded into `bitmap-edit` canvases,
 //! the edits made to them with undo, and PNG in and out.
 //!
@@ -6,7 +6,7 @@
 //! (`assets::decode_image`, every face and depth slice at mip 0) and kept,
 //! with its edits, until another map opens. Edits stay in the editor until
 //! a save: the map's save ([`App::push_bitmap_changes`] runs first) encodes
-//! what changed (`assets::write`, docs/editor/modeling.md, "Texture
+//! what changed (`assets::write`, docs/tools/mesh-edit/modeling.md, "Texture
 //! editing") and hands it to the scenario session, which writes it with the
 //! map: bytes patched in place for pixels in this map, new raw blocks for
 //! pixels in a shared cache or for a new size or format.
@@ -20,12 +20,12 @@
 //! image added, an image resized, a sequence added). Each step is numbered
 //! among the steps of its bitmap's document (`TagDoc::next_step`), so a
 //! bitmap's tab undoes its own in the order they were made beside the
-//! bitmap's own writes (docs/editor/studio-flow.md, "Shared patterns").
+//! bitmap's own writes (docs/apps/studio/studio-flow.md, "Shared patterns").
 //!
 //! A bitmap that gained images or sequences no longer fits where it is
 //! stored: the save writes the whole tag again at the end of the metadata
 //! and points its index entry there (`tags::bitmap_grow`,
-//! `scenario_edit::TagMove`, docs/editor/modeling.md, "Adding images"),
+//! `scenario_edit::TagMove`, docs/tools/mesh-edit/modeling.md, "Adding images"),
 //! with every image record's writes made in the new copy.
 
 use std::collections::HashMap;
@@ -48,7 +48,7 @@ use super::App;
 const GIT_REFUSAL: &str =
     "maps and renders from your disc stay out of repositories; pick a path outside it";
 
-/// The canvas tools (docs/editor/modeling.md, the keys: B, E, S, G, I; the
+/// The canvas tools (docs/tools/mesh-edit/modeling.md, the keys: B, E, S, G, I; the
 /// selection is a rectangle that fill, adjust, import, channel copy and
 /// the turns are limited to). With a brush, the eraser or the clone,
 /// Shift+click is a straight stroke from the last point painted
@@ -1696,7 +1696,7 @@ impl App {
     }
 
     /// Undo (or redo) the last Textures edit of bitmap `tag`, a step of its
-    /// tab's document (docs/editor/studio-flow.md, "Shared patterns"): the
+    /// tab's document (docs/apps/studio/studio-flow.md, "Shared patterns"): the
     /// newest not undone, wherever it lies under other bitmaps' steps, or
     /// the oldest undone. Whether one moved.
     pub(super) fn textures_undo_in(&mut self, tag: TagId, undo: bool) -> bool {

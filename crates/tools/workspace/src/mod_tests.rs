@@ -1,4 +1,4 @@
-//! AS6 (docs/engine/asset-store.md, "Build slices"): mod patches on the
+//! AS6 (docs/tools/workspace/asset-store.md, "Build slices"): mod patches on the
 //! invented map: a `set` line's `from`, `replaces`, the `tag-delta` item, the
 //! conflict table, forks and the store's own bytes. No disc bytes.
 use std::collections::{BTreeMap, BTreeSet};

@@ -1,4 +1,4 @@
-//! The wake leaves and the early-mover wake (docs/engine/object-update.md,
+//! The wake leaves and the early-mover wake (docs/rewrites/sim-objects/object-update.md,
 //! "Slice 1: walks and dispatchers").
 //!
 //! `b7360`, `baf80`, `bba20` and `bc7b0` call no guest code: their bodies

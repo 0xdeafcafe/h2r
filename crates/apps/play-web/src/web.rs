@@ -1,4 +1,4 @@
-//! The page glue (docs/runtime/web-scene.md, "Interfaces"): the module's
+//! The page glue (docs/apps/play-web/web-scene.md, "Interfaces"): the module's
 //! exports the scene worker (`web/halo2/src/menuSceneWorker.ts`) calls, and the
 //! worker's file reads the scene load goes through.
 //!

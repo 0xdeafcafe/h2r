@@ -1,5 +1,5 @@
 //! What game runs found when they tried the scanned spots: a map's
-//! verified file (docs/game/superbounce.md, "Verifying spots").
+//! verified file (docs/live/superbounce/superbounce.md, "Verifying spots").
 //!
 //! `superbounce.verify` (the game's verifier) writes one line per spot it
 //! has tried; the scan's consumers read it back and mark each spot

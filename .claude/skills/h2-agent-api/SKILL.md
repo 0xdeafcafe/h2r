@@ -123,7 +123,7 @@ and report the window and render configuration with the numbers.
 
 For frame or pass layout, use `frame` (the CLI arms and reads
 `render.frame`): the native frame graph's passes, stages, draws and
-snapshots ([agent-api-render.md](../../../docs/runtime/agent-api-render.md#renderframe)).
+snapshots ([agent-api-render.md](../../../docs/extensions/agent/agent-api-render.md#renderframe)).
 `render.scene` inspects the last sealed scene when a source is wired.
 Check `session.methods` for these views.
 
@@ -145,7 +145,7 @@ h2 agent frame snap 0
 
 Capture replies include a tick or present number you can cite to tie the
 image to the check. For readback requirements, clip capture and result
-fields, see the [render API](../../../docs/runtime/agent-api-render.md#render-the-frame-and-the-pipeline).
+fields, see the [render API](../../../docs/extensions/agent/agent-api-render.md#render-the-frame-and-the-pipeline).
 
 ## Use the debug menu's controls and live edits
 
@@ -180,7 +180,7 @@ h2 agent edit changes
 h2 agent edit revert 3
 ```
 
-See [hot iteration](../../../docs/graphics/hot-iteration.md) for field
+See [hot iteration](../../../docs/platform/hot-render/hot-iteration.md) for field
 paths, shader overrides and which edits take effect on the next frame.
 
 ## Explain memory growth
@@ -198,7 +198,7 @@ since a recorded uptime. `host.memory.heap` needs the process started
 with `H2_MEM_SAMPLE=1M`. A process that has already died, or a lab job
 killed for memory, is read offline with `h2 mem postmortem` or
 `h2 lab mem <id>`. The editor answers the same methods on its socket.
-See [Finding a leak after the fact](../../../docs/runtime/agent-api-host.md#finding-a-leak-after-the-fact).
+See [Finding a leak after the fact](../../../docs/extensions/agent/agent-api-host.md#finding-a-leak-after-the-fact).
 
 ## Attach to the editor
 
@@ -206,7 +206,7 @@ Use the editor's own socket with `h2 studio` or `h2-editor call`. It
 defaults to `~/Library/Caches/h2recomp/studio.sock` and can be selected
 with `H2_STUDIO` or `--socket`. Check `session.methods` before reading
 or editing the document. Entries marked `planned` answer `NOT_YET`.
-See the [editor API](../../../docs/editor/agent-api.md) for method
+See the [editor API](../../../docs/apps/studio/agent-api/agent-api.md) for method
 schemas and how to inspect pending edits and save them.
 
 ```sh
@@ -232,6 +232,6 @@ decision in the report or commit message in either case.
    with synthetic inputs. Add socket coverage where the client boundary
    matters. See [the agent tests](../../../crates/extensions/agent/tests).
 4. Document the method, params, result and prerequisites in the
-   [runtime agent API](../../../docs/runtime/agent-api.md). Use
+   [runtime agent API](../../../docs/extensions/agent/agent-api.md). Use
    `session.methods` and the new call on a run with the feature enabled
    when the task permits runtime checks.

@@ -1,5 +1,5 @@
-//! The bounds arithmetic of `bdef0` (docs/engine/object-update.md, "Slice 4
-//! bodies"; design docs/engine/sim-rewrite-objects.md sections 2 and 7):
+//! The bounds arithmetic of `bdef0` (docs/rewrites/sim-objects/object-update.md, "Slice 4
+//! bodies"; design docs/rewrites/sim-objects/sim-rewrite-objects.md sections 2 and 7):
 //! the two bounding spheres from the root node matrix and the definition,
 //! and whether the spatial partition must relink. A pure kernel: no guest
 //! memory, no globals. The guest body (`engine::sim_objects::bounds`)

@@ -4,7 +4,7 @@
 // its light baked in Blender (web/halo2/scripts/room.py); this file loads it,
 // plays the console's boot animation on the tube as the page loads, puts the
 // dashboard there after it, and moves the tray, the lights and the camera to
-// follow what the page is doing. See docs/runtime/web-room.md.
+// follow what the page is doing. See docs/apps/h2-web/web-room.md.
 
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";

@@ -1,5 +1,5 @@
-//! Player reports (docs/live/live-api.md "Player reports",
-//! docs/live/live-admin.md "Player reports"): an account reports another
+//! Player reports (docs/live/live-server/api/live-api.md "Player reports",
+//! docs/live/live-server/admin/live-admin.md "Player reports"): an account reports another
 //! from the game's player-details screens or the web, and admins review
 //! the reports in a queue, dismissing them or closing them with a note.
 //!

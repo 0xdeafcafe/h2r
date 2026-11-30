@@ -1,6 +1,6 @@
 //! Player Settings keeps the retail controller and player lists, with Video
 //! Settings and Voice appended to either native list. See
-//! docs/game/settings-menu.md "Pause menu".
+//! docs/formats/settings/settings-menu.md "Pause menu".
 
 use guest_layout::DatumHandle;
 use guest_layout::datum::DatumArray;
@@ -211,7 +211,7 @@ pub struct Settings(pub Mode);
 impl Feature for Settings {
     fn manifest(&self) -> Manifest {
         Manifest::new(self.0.feature(), "Player Settings on the pause menu")
-            .doc("docs/game/settings-menu.md")
+            .doc("docs/formats/settings/settings-menu.md")
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {

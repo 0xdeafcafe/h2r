@@ -1,4 +1,4 @@
-# The Siege HUD (docs/game/rules-engine.md, "The Siege HUD"): the block at
+# The Siege HUD (docs/formats/rules/rules-engine.md, "The Siege HUD"): the block at
 # the bottom right above Halo 2's score plate, in the HUD font, as the
 # Firefight HUD's is. Offsets are from the frame's bottom right corner, up
 # from the plate's top edge (44) in 14 pixel lines: the viewer's side and

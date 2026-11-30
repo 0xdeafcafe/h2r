@@ -88,7 +88,7 @@ pub struct CombatStats {
     /// Decisions after one whose right stick asked for a turn.
     pub look_asked: u32,
     /// Of those, the ones whose observed aim had not moved since: the look
-    /// did not reach the unit (docs/game/bots.md §5.1, "The facing release").
+    /// did not reach the unit (docs/live/bots/bots.md §5.1, "The facing release").
     pub look_stalled: u32,
 }
 

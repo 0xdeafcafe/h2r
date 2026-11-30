@@ -1,5 +1,5 @@
 //! A menu model widget's view as the object stage draws it
-//! (docs/graphics/native-menus-overlay.md, "Model views"): the render
+//! (docs/rewrites/native-render/ui/native-menus-overlay.md, "Model views"): the render
 //! camera the guest's view `0x0002c560` fills for it, the view constants
 //! its objects' vertex programs take, and the scissor of its viewport in
 //! the overlay's target. Pure but [`view_inputs`]; the overlay plan keeps

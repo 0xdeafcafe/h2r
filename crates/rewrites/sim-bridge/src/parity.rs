@@ -1,4 +1,4 @@
-//! The sim parity capture (docs/engine/sim-rewrite.md, "Verification
+//! The sim parity capture (docs/rewrites/sim-rewrite.md, "Verification
 //! ladder", rung 2b): the machine's RAM at the entry and exit of the next
 //! N Rust ticks, written as an [`engine::parity_trace`] for
 //! `tests/sim_parity.rs` (engine) to run the lifted tick against.

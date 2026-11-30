@@ -21,6 +21,6 @@ Guest memory to `FrameScene`: the only render code that knows guest offsets. It 
 
 ## Docs
 
-- [graphics/framescene.md](../../../docs/graphics/framescene.md)
-- [graphics/native-lights.md](../../../docs/graphics/native-lights.md)
-- [graphics/native-decorators.md](../../../docs/graphics/native-decorators.md)
+- [graphics/framescene.md](../../../docs/rewrites/frame-scene/frame-scene.md)
+- [graphics/native-lights.md](../../../docs/rewrites/native-render/lighting/native-lights.md)
+- [graphics/native-decorators.md](../../../docs/rewrites/native-render/objects/native-decorators.md)

@@ -1,4 +1,4 @@
-# The forked bounce search (docs/runtime/bounce-search.md): `h2 sim
+# The forked bounce search (docs/live/bots/training/bounce-search-fork.md): `h2 sim
 # bounces` this file. Ascension's first 60 scanned seams, one site each.
 # A variant's base drop is run to four rows before its touchdown and the
 # whole machine saved; every trial then starts from that save, is put on
@@ -25,4 +25,4 @@ points = 400          # a Latin hypercube over the seven axes
 rounds = 3            # refinement rounds
 refine = 200          # points a round adds at most
 # The axes' ranges and the variants are the defaults
-# (docs/runtime/bounce-search.md, "The table").
+# (docs/live/bots/training/bounce-search-fork.md, "The table").

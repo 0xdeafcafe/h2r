@@ -1,5 +1,5 @@
 //! The object memory pool's allocator and compaction, ported from the
-//! lifted functions (docs/engine/object-update.md, "Table writers"): the
+//! lifted functions (docs/rewrites/sim-objects/object-update.md, "Table writers"): the
 //! allocation entry `18e2b0` with its three placements (`18e690` a gap
 //! between two blocks, `18e600` below the lowest block, `18e560` above the
 //! highest) and the compaction `18e470`.

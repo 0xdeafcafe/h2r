@@ -1,5 +1,5 @@
 //! A level's collision rebuilt from its edited render surface
-//! (docs/editor/modeling.md, "Sculpting"; docs/editor/modeling-targets.md,
+//! (docs/tools/mesh-edit/modeling.md, "Sculpting"; docs/tools/mesh-edit/modeling-targets.md,
 //! "Structure collision", step 3), as plain data.
 //!
 //! An edit names, per edited section, its render triangles before and

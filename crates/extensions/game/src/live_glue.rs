@@ -8,7 +8,7 @@ pub use browser_advertisement::install as install_browser_advertisement;
 
 /// Install before guest execution, after attaching the kernel. Disabled is a
 /// complete no-op, including account I/O, guest allocation and console settings.
-/// `maps` is the join-time map gate (docs/game/maps.md §5; the boot builds it with
+/// `maps` is the join-time map gate (docs/formats/content/maps.md §5; the boot builds it with
 /// `map_bases::gate` over the disc and `<data>/maps`); None takes sessions
 /// as they come.
 pub fn install(
@@ -64,7 +64,7 @@ pub fn install_configured(
 /// with no network; the console's own link config stays as it is. A boot
 /// installs this when [`install`] left no Live (Live off, or a film
 /// played from its start), so no boot runs XOnline or XNet code and the
-/// lift can leave both out (docs/lifter/lift-pruning.md, "Library cuts").
+/// lift can leave both out (docs/recompiler/emit/lift-pruning.md, "Library cuts").
 pub fn install_offline(rt: &runtime::Runtime) -> anyhow::Result<()> {
     let hle = Hle::new(LiveConfig::default()).context("configuring the offline Live boundary")?;
     rt.edit_dispatch(|d| live_hle::register_entries(d, &hle))
@@ -87,11 +87,11 @@ fn register_network(
 }
 
 /// What this build tells Live it can do, on every presence set
-/// (docs/game/game-options.md section 3, "Older builds").
+/// (docs/extensions/game/game-options.md section 3, "Older builds").
 pub const CAPABILITIES: [&str; 1] = [live_proto::capability::VARIANT_EXT];
 
 /// [`CAPABILITIES`], and `rules/1` when the `rules` feature is on in
-/// `H2_FEATURES` (docs/game/rules-engine.md, "The IR and the VM", Versioning).
+/// `H2_FEATURES` (docs/formats/rules/rules-engine.md, "The IR and the VM", Versioning).
 pub fn capabilities() -> Vec<String> {
     #[allow(unused_mut)]
     let mut c: Vec<String> = CAPABILITIES.iter().map(|c| c.to_string()).collect();

@@ -8,7 +8,7 @@ description = "Guest XAPI service replacements for Halo 2"
 [features]
 default = ["zstd"]
 # Compressed snapshot sections (snapshot's `zstd`, C). The web runtime
-# builds without it (docs/runtime/web-runtime.md).
+# builds without it (docs/runtime/web-runtime/web-runtime.md).
 zstd = ["snapshot/zstd"]
 
 [dependencies]

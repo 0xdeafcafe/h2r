@@ -1,4 +1,4 @@
-//! Firefight's guest half (docs/game/firefight.md, "Guest boundary"): the
+//! Firefight's guest half (docs/formats/firefight/firefight.md, "Guest boundary"): the
 //! AI switch, the kit read from the loaded scenario, and the engine entries
 //! the host runtime applies at a tick boundary.
 //!
@@ -20,7 +20,7 @@ use super::ship::ShipPath;
 use crate::actor_net::squads::Placement;
 
 /// The two AI globals bytes `ai_update` (`0x1c83c0`) gates on
-/// (docs/game/ai-networking.md, "Guest boundary"): `on` (globals `+0`, the
+/// (docs/live/actor-net/ai-networking.md, "Guest boundary"): `on` (globals `+0`, the
 /// script's `ai` switch) and `initialised` (`+1`). `None` before the
 /// globals exist.
 pub fn ai_globals(m: &dyn GuestMemory) -> Result<Option<AiGlobals>, MemFault> {
@@ -282,7 +282,7 @@ impl KitLayout {
 /// offset, then the parent datum at `+8`) and returns null when no tag in
 /// the chain has one; `0x1f90f0` reads the movement row's `+4` at
 /// `0x1f911a` on the actor's first update, so a character without one
-/// faults there (docs/game/firefight.md, "The kit").
+/// faults there (docs/formats/firefight/firefight.md, "The kit").
 pub const UNCHECKED_ROWS: &[(&str, u32)] = &[("movement", 0x5c)];
 
 /// A `char` definition's parent reference datum (the tag reference at
@@ -812,7 +812,7 @@ pub async fn erase_squad(cx: &Cx, kit: &KitLayout, slot: u8) -> anyhow::Result<(
 }
 
 /// The players array's record size and its data pointer
-/// (docs/live/live-gamestate.md, section 4).
+/// (docs/retail/live-gamestate.md, section 4).
 const PLAYER_SIZE: u32 = 0x21c;
 const PLAYERS_DATA: u32 = 0x44;
 /// Player: lives remaining, `i16`, -1 unlimited.

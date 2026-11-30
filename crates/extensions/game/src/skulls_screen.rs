@@ -1,5 +1,5 @@
 //! The Skulls page between the campaign difficulty and the level
-//! (docs/game/skulls.md "Menu"), on our own list class,
+//! (docs/extensions/game/skulls.md "Menu"), on our own list class,
 //! and the flow that puts it there.
 //!
 //! **The flow.** Level select (or New Campaign) → difficulty → the page →
@@ -665,7 +665,7 @@ pub fn stack_line(after: bool, stack: Option<&ui_watch::Stack>) -> String {
 }
 
 /// The page's state as a machine snapshot keeps it
-/// (docs/runtime/snapshots.md): the kept press, where the page is, and
+/// (docs/runtime/snapshot/snapshots.md): the kept press, where the page is, and
 /// whose skulls the campaign screen shows with which options. When the
 /// page last opened is wall-clock time and is not kept: a loaded page
 /// takes Start Level at once.
@@ -857,7 +857,7 @@ impl hooks::Feature for DifficultyPage {
             "skulls-page",
             "The Skulls page between the difficulty and the level",
         )
-        .doc("docs/game/skulls.md")
+        .doc("docs/extensions/game/skulls.md")
     }
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
         b.calls_guest_slice(crate::ui_kit::lifecycle::GUEST_CALLS);

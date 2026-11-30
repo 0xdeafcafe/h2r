@@ -1,4 +1,4 @@
-//! The stage as a step of a project build (docs/editor/tag-workspace.md,
+//! The stage as a step of a project build (docs/tools/workspace/tag-workspace.md,
 //! "Kits are build steps"): `workspace::project_build::Kit` over
 //! [`map::build`](content_kit::stage::map::build), reading the base through the
 //! project's stack, so its edit files and import layers apply to the tags

@@ -1,4 +1,4 @@
-//! The AI's host over guest memory (docs/engine/ai-port-plan.md, "How `x::` is bound"): the
+//! The AI's host over guest memory (docs/rewrites/sim-ai/ai-port-plan.md, "How `x::` is bound"): the
 //! [`sim_ai::x::Host`] a port reaches the guest through.
 //!
 //! A callout is one awaited guest call ([`crate::callouts`]). The arguments are `Args`: the

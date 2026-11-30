@@ -1,4 +1,4 @@
-//! The pre-round picker (docs/game/rules-world-api.md, "Pickers"): a
+//! The pre-round picker (docs/formats/rules/rules-world-api.md, "Pickers"): a
 //! script's `offer_pick` and `pick_row` on players, and their picks back
 //! to the VM.
 //!

@@ -1,6 +1,6 @@
 //! Firefight in the running game: the [`Game`] over the guest bodies
 //! (`super::guest`), one match's state, and what each tick boundary does
-//! with it (docs/game/firefight.md, "The host runtime").
+//! with it (docs/formats/firefight/firefight.md, "The host runtime").
 //!
 //! The feature (`super::feature`) calls in at three moments:
 //!
@@ -20,7 +20,7 @@
 //! is the game time's tick count plus one, after it the count, so the
 //! director's entries for "the next tick" are due at the next boundary.
 //!
-//! **A wave test** (docs/game/forge-firefight.md, "Test waves"): a lobby
+//! **A wave test** (docs/extensions/forge/forge-firefight.md, "Test waves"): a lobby
 //! match stays off in a Forge session ([`record_options`]), and **Test
 //! waves** is the one way the director runs there. The session asks
 //! ([`Runtime::ask_test`]) and the next [`Runtime::pre_tick`] starts it
@@ -62,7 +62,7 @@ pub const ASSIST_TICKS: u32 = 5 * 30;
 pub const ERRORS_KEPT: usize = 16;
 /// The options mode of a multiplayer game (`[GAME_GLOBALS] + 8`).
 pub const MODE_MULTIPLAYER: u32 = 2;
-/// Simulation world modes (docs/live/live-coop.md): the synchronous
+/// Simulation world modes (docs/live/coop/live-coop.md): the synchronous
 /// client and the distributed client.
 pub const WORLD_SYNC_CLIENT: u32 = 3;
 pub const WORLD_DIST_CLIENT: u32 = 5;
@@ -75,7 +75,7 @@ pub type SkullSink =
     dyn Fn(&BTreeSet<Skull>, &mut dyn GuestMemory) -> anyhow::Result<()> + Send + Sync;
 
 /// What the host reports of a match as it plays: each credited score and
-/// the result (docs/game/firefight.md, "Scoring and stats"). In the game it
+/// the result (docs/formats/firefight/firefight.md, "Scoring and stats"). In the game it
 /// goes to Live telemetry, which records it in the game stream and the film.
 pub enum Report {
     Score(live_proto::firefight::FirefightScore),
@@ -169,7 +169,7 @@ pub struct Work {
 
 /// The line-of-sight tests of one pass: every player's unit to every kit
 /// zone. The eye is the unit's origin until the engine's eye marker is
-/// traced (docs/game/firefight.md, "Guest boundary", line of sight).
+/// traced (docs/formats/firefight/firefight.md, "Guest boundary", line of sight).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Sight {
     /// Each player's unit position and datum (the object the test ignores).
@@ -311,7 +311,7 @@ pub fn with_team_play(flags: u32, wanted: bool) -> Option<u32> {
 }
 
 /// The Firefight match a game about to start plays, as the session data
-/// names it (`NewSession.firefight`, docs/game/firefight.md, "Live"): the
+/// names it (`NewSession.firefight`, docs/formats/firefight/firefight.md, "Live"): the
 /// definition Game Setup's choices give, its id, teams and difficulty, and
 /// the kit version. None when Firefight is off, the map lacks the kit, or
 /// the choices give no definition.
@@ -1733,7 +1733,7 @@ impl Runtime {
 }
 
 /// What the Clankers' brain is told of the match (`bots::firefight`,
-/// docs/game/bots.md): the player teams' engine teams (Firefight team 0's
+/// docs/live/bots/bots.md): the player teams' engine teams (Firefight team 0's
 /// is game team 0, team 1's game team 1, the team the lobby seats a second
 /// team's Clankers on), the actors' team, each team's base and the drop
 /// zones, and on the host each team's pool (none when lives are not

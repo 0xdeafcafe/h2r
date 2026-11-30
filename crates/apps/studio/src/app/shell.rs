@@ -1,4 +1,4 @@
-//! The document tabs (docs/editor/studio-redesign.md, "The shell"): every
+//! The document tabs (docs/apps/studio/studio-redesign.md, "The shell"): every
 //! open document as a tab, the one in front, and each document's own undo
 //! stack. A tab's editor is picked from what it holds: a tag's from its
 //! group ([`kinds::kind`]), a map, a variant, a playlist file, a screen or
@@ -19,7 +19,7 @@
 //! [`Action::FocusDoc`], [`Action::CloseDoc`], [`Action::UndoDoc`] and
 //! [`Action::RedoDoc`], so they leave the same state. The editors' own
 //! Undo and Redo buttons, and the Cmd+Z of the window, run the same two
-//! (docs/editor/studio-flow.md, "Shared patterns").
+//! (docs/apps/studio/studio-flow.md, "Shared patterns").
 //!
 //! One strip holds every tab, with **Home** first: it is not a document
 //! and cannot close ([`App::home_front`], [`App::show_home`],
@@ -184,7 +184,7 @@ impl From<ToolKind> for Surface {
     }
 }
 
-/// The layout the tab in front picks (docs/editor/studio-redesign.md, "The
+/// The layout the tab in front picks (docs/apps/studio/studio-redesign.md, "The
 /// shell"). Each has its own dock layout and keeps the document it had in
 /// front and the tool that showed it while another is shown
 /// ([`ScopeState`]). Project is the layout of the Home tab.
@@ -377,7 +377,7 @@ impl App {
 /// The tool an editor of the kind registry draws in. The field panel, the
 /// Modeling section, audition, the animation window, the HUD and screen
 /// editors and the scripts view of a tag all show in the Tags tool until
-/// their own documents dock (the slices of docs/editor/studio-redesign.md).
+/// their own documents dock (the slices of docs/apps/studio/studio-redesign.md).
 pub fn tool_for(editor: Editor) -> ToolKind {
     match editor {
         Editor::Scenario => ToolKind::Scenario,
@@ -603,7 +603,7 @@ impl App {
     /// step made after an undo leaves the undone ones wrong). The map's
     /// scripts are the map document's while the Scripts surface shows them,
     /// and a target in edit mode takes the map's undo
-    /// (docs/editor/modeling.md).
+    /// (docs/tools/mesh-edit/modeling.md).
     pub fn doc_can(&self, doc: Doc) -> (bool, bool) {
         match doc {
             Doc::Tag(id) => {

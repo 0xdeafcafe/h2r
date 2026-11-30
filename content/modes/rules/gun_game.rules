@@ -1,7 +1,7 @@
 // Gun Game: every player climbs one weapon ladder, a rung for each kill;
 // the first past the top rung wins the round. The weapon progression the
-// variant editor cannot express (docs/game/community-gametypes.md).
-// docs/game/rules-engine.md, "Payoff".
+// variant editor cannot express (docs/formats/variants/community-gametypes.md).
+// docs/formats/rules/rules-engine.md, "Payoff".
 //
 // A kill swaps the killer's weapon for the next rung's at once
 // (`set_loadout`, mode 2 empties the slots), and every spawn gives the

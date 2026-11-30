@@ -1,4 +1,4 @@
-//! Seam drops (docs/runtime/sim.md, "Seam drops"): every seat of a match
+//! Seam drops (docs/live/sim-bench/sim.md, "Seam drops"): every seat of a match
 //! is dropped, again and again, onto points of candidate collision edges
 //! with the Havok pair word held at -3, and each drop's outcome is
 //! recorded. No walking and no nav: a seat is placed by teleport, settles,
@@ -22,7 +22,7 @@
 //! The word of each pair is read before each write, so a pair that
 //! vanishes, is rebuilt (a new agent) or is new on the touchdown tick
 //! shows. The touchdown tick is decided by the word it ran with
-//! (docs/game/superbounce.md, "The touchdown tick"): the pairs the tick
+//! (docs/live/superbounce/superbounce.md, "The touchdown tick"): the pairs the tick
 //! before had, all written -3, must come out of the tick still -3, or the
 //! drop is `prime_lost`, never `no_bounce`.
 //!
@@ -128,7 +128,7 @@ pub const QUEUE_SCAN: usize = 2048;
 /// The most drops a run plans.
 pub const MAX_DROPS: usize = 250_000;
 /// The control's map and drop: the Ascension slot seam
-/// (docs/game/superbounce.md, "The pair word", "The touchdown tick"),
+/// (docs/live/superbounce/superbounce.md, "The pair word", "The touchdown tick"),
 /// its point on the seam's line (y 4.0, across 0) at the stepped run's
 /// X. A drop from 3.6 touched down at 5.38 units/s, under the 5.4 that
 /// bounces (`superbounce::speed::BOUNCE_SPEED`); 4.5 touched down at
@@ -178,7 +178,7 @@ fn carry_ok(v: [f32; 2]) -> bool {
 
 // ---- the table ----
 
-/// A match's `[drops]` table (docs/runtime/sim.md, "Seam drops"). Plain
+/// A match's `[drops]` table (docs/live/sim-bench/sim.md, "Seam drops"). Plain
 /// values first, tables last: TOML writes them in that order.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -430,7 +430,7 @@ pub struct ControlSpec {
 }
 
 impl ControlSpec {
-    /// Ascension's slot seam (docs/game/superbounce.md, "The touchdown
+    /// Ascension's slot seam (docs/live/superbounce/superbounce.md, "The touchdown
     /// tick").
     pub fn ascension() -> ControlSpec {
         ControlSpec {

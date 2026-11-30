@@ -10,7 +10,7 @@ use film::{
 use std::{fs::File, path::PathBuf};
 
 /// One game's film being written: `<id>.h2film`, the film file, and
-/// `<id>.h2stats`, its stats container (docs/game/film-format.md).
+/// `<id>.h2stats`, its stats container (docs/live/film/film-format.md).
 pub(super) struct GameFiles {
     /// The film file; the stats container is [`film::file::stats_of`] it.
     pub(super) path: PathBuf,
@@ -226,7 +226,7 @@ impl Capture {
 }
 
 impl Recording {
-    /// Whether a game is being recorded (docs/game/film-format.md,
+    /// Whether a game is being recorded (docs/live/film/film-format.md,
     /// "Recording every game"). The descriptor's match start appears when
     /// a game starts and is cleared when its film is sealed or it is left.
     pub(super) fn in_game(&self) -> bool {
@@ -337,7 +337,7 @@ impl Recording {
         );
         if self.meta.take_left() {
             // The left game's film is sealed at the next slice's check, as
-            // a game's end is (docs/game/film-format.md, "Recording every
+            // a game's end is (docs/live/film/film-format.md, "Recording every
             // game").
             self.match_over = true;
         }

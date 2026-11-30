@@ -6,7 +6,7 @@
 //! has its own state: idle, queued, running, done or failed with why. A
 //! done row plays again, re-runs, and is kept into the checkout (its output
 //! name) or the edit target package (its tag) with the others in one step.
-//! docs/editor/voice-cloning.md, "The batch"; the agent API's
+//! docs/apps/studio/voice-cloning.md, "The batch"; the agent API's
 //! `voice.say_batch`, `voice.batch.*`.
 //!
 //! A row is said exactly as `voice.clone.say` says a line

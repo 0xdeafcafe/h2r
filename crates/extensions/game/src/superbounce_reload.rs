@@ -1,4 +1,4 @@
-//! `superbounce.reload` and `superbounce.tune` (docs/runtime/agent-api.md,
+//! `superbounce.reload` and `superbounce.tune` (docs/extensions/agent/agent-api.md,
 //! "superbounce"): iterate on a map's spots and the model's constants in a
 //! running game, with no restart. Both are acts, answered on the game
 //! thread at a tick boundary like the rest of the agent's methods.

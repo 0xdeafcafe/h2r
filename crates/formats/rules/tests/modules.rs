@@ -1,6 +1,6 @@
 //! Modules (`use "file.rules"`): files read as the one text they make,
 //! findings with their file, cycles, and the editor's diagnostics over
-//! files. Invented scripts only. See `docs/game/rules-engine.md`,
+//! files. Invented scripts only. See `docs/formats/rules/rules-engine.md`,
 //! "Modules".
 
 use rules::ide::{self, severity};

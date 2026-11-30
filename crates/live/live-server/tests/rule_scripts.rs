@@ -1,4 +1,4 @@
-//! The rules workbench (docs/live/live-api.md "Rules scripts"): check,
+//! The rules workbench (docs/live/live-server/api/live-api.md "Rules scripts"): check,
 //! run and the built-ins are public and rate-limited; an account saves a
 //! script that verifies, once per hash; anyone reads it back, its IR and
 //! an author's list; a second server on the log reads the same. Run with

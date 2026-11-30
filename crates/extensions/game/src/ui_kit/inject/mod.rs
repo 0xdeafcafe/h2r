@@ -1,4 +1,4 @@
-//! Our screens as real `wgit` tags in the maps (docs/game/ui-in-maps.md).
+//! Our screens as real `wgit` tags in the maps (docs/extensions/game/ui-in-maps.md).
 //!
 //! Every screen in [`NAMES`] has a screen id ([`id_of`]) and a tag
 //! (`ui\screens\h2recomp\<name>`), generated at boot from the user's own
@@ -18,7 +18,7 @@
 //! open, made once, in the map: the template's root, one pane with the
 //! template's other blocks, one list placed by the screen's layout, the
 //! frame art kept. Texts and pictures a class adds after the pane is built
-//! stay the class's (docs/game/ui-in-maps.md, "What is not in the tag").
+//! stay the class's (docs/extensions/game/ui-in-maps.md, "What is not in the tag").
 
 use std::collections::BTreeMap;
 

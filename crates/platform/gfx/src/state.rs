@@ -209,7 +209,7 @@ xbox_enum! {
         /// Z-buffering.
         Z = 1,
         /// W-buffering (`D3DZB_USEW`). Approximated with Z here; the guest-program translator
-        /// has translated vertex programs store w (docs/graphics/shaders.md).
+        /// has translated vertex programs store w (docs/formats/shaders/shaders.md).
         W = 2,
     }
 }

@@ -1,4 +1,4 @@
-// Bans for the mock (docs/live/live-admin.md "Bans"), so the dashboard's
+// Bans for the mock (docs/live/live-server/admin/live-admin.md "Bans"), so the dashboard's
 // ban list (/dash/server/bans), the Ban buttons on reports and players and
 // a banned player's notice run without a server: `GET /v1/admin/bans`,
 // ban and lift, `GET /v1/accounts/by-xuid/{xuid}/ban`, and the public

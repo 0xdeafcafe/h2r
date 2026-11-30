@@ -23,6 +23,6 @@ The lifter: decoded x86 instructions lowered into the semantic IR, one instructi
 
 ## Docs
 
-- [lifter/LIFTER.md](../../../docs/lifter/LIFTER.md)
-- [lifter/oracle.md](../../../docs/lifter/oracle.md)
-- [lifter/FLOAT.md](../../../docs/lifter/FLOAT.md)
+- [lifter/LIFTER.md](../../../docs/recompiler/README.md)
+- [lifter/oracle.md](../../../docs/recompiler/oracle/oracle.md)
+- [lifter/FLOAT.md](../../../docs/recompiler/float.md)

@@ -23,7 +23,7 @@ pub(crate) fn in_view(me: Me, at: Vec3, height: f32, map: Option<&MapData>) -> b
     map.is_some_and(|m| sight_line(me, at, height).is_some_and(|(a, b)| m.walls.clear(a, b)))
 }
 
-// ---- visual range (docs/game/bots.md section 3.1, "Visual range") ----
+// ---- visual range (docs/live/bots/bots.md section 3.1, "Visual range") ----
 
 /// The furthest (world units, about 3 m each) a bot of `skill` notices an
 /// uncloaked player in the centre of its view: past it a person is a few
@@ -130,7 +130,7 @@ pub(crate) fn notice_range(me: Me, skill: Skill, to: Vec3, cues: Cues) -> f32 {
 }
 
 /// A player standing at `at` is in view when its chest or its head is
-/// (docs/game/bots.md, section 3.1): a head over a parapet is seen. The
+/// (docs/live/bots/bots.md, section 3.1): a head over a parapet is seen. The
 /// part must be within the bot's visual range ([`notice_range`]).
 pub(crate) fn body_in_view(
     me: Me,

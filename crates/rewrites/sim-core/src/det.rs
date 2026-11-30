@@ -1,4 +1,4 @@
-//! The float rules for every Rust sim kernel (docs/engine/sim-rewrite.md
+//! The float rules for every Rust sim kernel (docs/rewrites/sim-rewrite.md
 //! section 3, "Float rules"), and the arithmetic that follows them.
 //!
 //! - IEEE binary32 or binary64 arithmetic, each operation rounded once.

@@ -1,5 +1,5 @@
 //! The log over HTTP, for the operator: export and import as stored,
-//! positions, versions and hashes kept (docs/live/live-worker.md,
+//! positions, versions and hashes kept (docs/live/live-worker/live-worker.md,
 //! "Migrating the current data"). This is how a log gets into a server
 //! whose storage only it can reach (the Worker's hub), and back out:
 //! `h2 live store copy --to https://…` and `--from https://…`

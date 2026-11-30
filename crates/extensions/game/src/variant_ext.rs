@@ -1,6 +1,6 @@
 //! The game variant's h2recomp options in a running multiplayer game: the
 //! extension block in the active record's spare bytes
-//! (`G+0x13c + 0x10c`; [`variants::ext`], docs/game/game-options.md
+//! (`G+0x13c + 0x10c`; [`variants::ext`], docs/extensions/game/game-options.md
 //! section 3). Slice 3 applies gravity, through the Low Gravity code in
 //! [`crate::skulls_custom`]; slice 5 unlimited grenades, through the
 //! Unlimited Grenades skull's top-up on every player's unit
@@ -55,7 +55,7 @@ use crate::layout_glue::Gm;
 const GAME_GLOBALS: u32 = crate::skulls_custom::GAME_GLOBALS;
 /// The options mode in the globals (2 multiplayer).
 const GLOBALS_MODE: u32 = crate::skulls_custom::GLOBALS_MODE;
-/// The active variant record in the globals (docs/live/live-gamestate.md).
+/// The active variant record in the globals (docs/retail/live-gamestate.md).
 pub const ACTIVE_VARIANT: u32 = 0x13c;
 /// The block in the globals.
 pub const BLOCK: u32 = ACTIVE_VARIANT + ext::AT as u32;
@@ -72,7 +72,7 @@ pub const HOST_WAIT: Duration = Duration::from_millis(1500);
 /// How long a host's start waits for its guests' presence.
 pub const OLDER_WAIT: Duration = Duration::from_millis(500);
 
-/// The squad session's players (docs/game/bots.md §5.1): a mask of
+/// The squad session's players (docs/live/bots/bots.md §5.1): a mask of
 /// the 16 slots in use, then the slots, each with a 12-byte id (the XUID,
 /// then the machine id's last four) and its peer.
 pub mod players {
@@ -452,7 +452,7 @@ fn shield_live(scaled: Option<(u32, f32)>) -> Option<String> {
 pub const VITALITY_FEATURE: &str = "variant-vitality";
 
 /// Damage dealt, shield strength and health for players, on each damage
-/// instance's shield and body steps (docs/game/game-options.md, "Damage,
+/// instance's shield and body steps (docs/extensions/game/game-options.md, "Damage,
 /// shield and health").
 pub struct Vitality;
 
@@ -462,7 +462,7 @@ impl hooks::Feature for Vitality {
             VITALITY_FEATURE,
             "Game variant damage, shield and health scales",
         )
-        .doc("docs/game/game-options.md")
+        .doc("docs/extensions/game/game-options.md")
     }
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
         use hooks::points::{BODY_DAMAGE, SHIELD_DAMAGE};
@@ -572,13 +572,13 @@ pub const SPEED_FEATURE: &str = "variant-speed";
 /// The variant's movement speed for every player: the engine's own
 /// per-player speed step runs on the multipliers unscaled (so its target,
 /// ramp and clamp are the game's), and what it leaves is scaled before
-/// anything else reads it (docs/game/game-options.md, "Our added choices").
+/// anything else reads it (docs/extensions/game/game-options.md, "Our added choices").
 pub struct Speed;
 
 impl hooks::Feature for Speed {
     fn manifest(&self) -> Manifest {
         Manifest::new(SPEED_FEATURE, "Game variant movement speed")
-            .doc("docs/game/game-options.md")
+            .doc("docs/extensions/game/game-options.md")
     }
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
         use hooks::points::ENGINE_PLAYER_SPEEDS;
@@ -628,7 +628,7 @@ pub struct Transport {
 impl hooks::Feature for Transport {
     fn manifest(&self) -> Manifest {
         Manifest::new(FEATURE, "Game variant options sent to Live guests")
-            .doc("docs/game/game-options.md")
+            .doc("docs/extensions/game/game-options.md")
     }
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
         use hooks::points::GAME_ACTIVATE;

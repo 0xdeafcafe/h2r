@@ -1,4 +1,4 @@
-//! Proven spots and ghost runs from sim batch runs (docs/runtime/sim.md,
+//! Proven spots and ghost runs from sim batch runs (docs/live/sim-bench/sim.md,
 //! "Bounce practice"). A superbounce batch run plays on its own copy of
 //! each map's verified and ghosts files, so no run sees another's proofs
 //! and the runs of a sweep start alike. The batch keeps what a run began
@@ -10,7 +10,7 @@
 //! written by `spots::store_verified`), `<map>.ghosts`
 //! (`superbounce::ghost`, written by the game's `superbounce_ghost`) and
 //! `<map>.learned` (`superbounce::learned`, written by a training run's
-//! `spots::store_learned`; docs/game/bounce-search.md).
+//! `spots::store_learned`; docs/live/bots/training/bounce-search.md).
 
 use std::path::Path;
 

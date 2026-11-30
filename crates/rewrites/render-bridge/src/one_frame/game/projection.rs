@@ -1,4 +1,4 @@
-//! The view end's camera, bit for bit (docs/graphics/retire-d3d-display.md,
+//! The view end's camera, bit for bit (docs/rewrites/render-bridge/display.md,
 //! "The view setup and view end"): [`update`] is `0x0002f970` (EAX the
 //! camera [`CAMERA`], ESI a 16-byte local) and [`finish`] is `0x0002fd90`
 //! (EDX the local, EBX [`CAMERA_POINTS`], ESI [`CAMERA`]) with its callees,

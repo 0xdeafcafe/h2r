@@ -59,7 +59,7 @@ impl Feature for CampaignWidget {
         Manifest::new("level-boot-widget", "Direct campaign loading widget")
             .always_on()
             .presentation_only()
-            .doc("docs/runtime/level-boot.md")
+            .doc("docs/apps/app/level-boot.md")
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {

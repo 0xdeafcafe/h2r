@@ -1,5 +1,5 @@
 //! The scores at each round's start, as the rules runtime reads them
-//! (docs/runtime/sim.md, "Rounds"): every player's `player_score` and
+//! (docs/live/sim-bench/sim.md, "Rounds"): every player's `player_score` and
 //! each team's score, read from the game's statborg at the start of the
 //! script's round (`on round_start`, before the handler's own scoring).
 //! A sim report's `rounds` carries the log; the runtime clears it when a

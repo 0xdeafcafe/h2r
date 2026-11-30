@@ -1,4 +1,4 @@
-//! The live sun on the world (docs/graphics/dynamic-lighting.md, slices 3
+//! The live sun on the world (docs/rewrites/native-render/lighting/dynamic-lighting.md, slices 3
 //! to 5) on invented walls and occluders: the cascades' depth pass over
 //! the static world and over a caster's mesh, and the lookup a layer-3
 //! program does from the fragment's pixel and depth (`shaders::psh::

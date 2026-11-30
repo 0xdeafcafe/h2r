@@ -25,4 +25,4 @@ ffmpeg binary the installer runs.
 
 ## Docs
 
-- [docs/audio/movies.md](../../../docs/audio/movies.md)
+- [docs/formats/movies/movies.md](../../../docs/formats/movies/movies.md)

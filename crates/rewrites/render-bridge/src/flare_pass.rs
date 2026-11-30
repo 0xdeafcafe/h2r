@@ -1,4 +1,4 @@
-//! The flare draw pass `0x0002df00`'s walk in Rust (docs/graphics/render-loop.md,
+//! The flare draw pass `0x0002df00`'s walk in Rust (docs/rewrites/engine/render-loop.md,
 //! "Flare draw pass"): the reflections of the visible lenses and then the
 //! late glows, made from guest memory with no guest call.
 //!

@@ -28,4 +28,4 @@ The offline stage-one Firefight map kit: it builds a Firefight package from the 
 
 ## Docs
 
-- [game/firefight.md](../../../docs/game/firefight.md)
+- [game/firefight.md](../../../docs/formats/firefight/firefight.md)

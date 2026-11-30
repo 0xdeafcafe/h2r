@@ -1,5 +1,5 @@
 //! The view snapshot: the guest's colour copy `0x000352e0`, made on the GPU
-//! (docs/graphics/notes/2026-11-27-snapshot-slot.md).
+//! (docs/rewrites/native-render/notes/2026-11-27-snapshot-slot.md).
 //!
 //! `0x000352e0(target, four)` copies the view's colour into a render
 //! target (`-1`: target 19, `0x13`) through one or four stages. The

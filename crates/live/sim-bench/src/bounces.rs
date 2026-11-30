@@ -1,4 +1,4 @@
-//! The forked-trial bounce search (docs/runtime/bounce-search.md): many
+//! The forked-trial bounce search (docs/live/bots/training/bounce-search-fork.md): many
 //! short superbounce trials from a few saved machine states, to map each
 //! seam's bounce region in the inputs of a landing.
 //!
@@ -30,7 +30,7 @@
 //! apex to the site's floor, which with the depth sets the speed down: a
 //! real fall's, [`fall_speed`]) and `yaw` (degrees, the facing from the
 //! drift). The search holds the fall speed to what a drop gives: a free
-//! fall passes the sweep's band (docs/game/superbounce.md, "The bounce
+//! fall passes the sweep's band (docs/live/superbounce/superbounce.md, "The bounce
 //! rule") once, and the drop is what says where. The windows are built
 //! on these asked coordinates.
 //!
@@ -134,7 +134,7 @@ pub const PLACE_TOLERANCE: f32 = 0.005;
 /// How far the game's placement moves the unit when the standing
 /// capsule does not fit where it is asked (`PLAYER_PLACE_NEAR`'s search):
 /// 1.0 along an axis, 0.765 on a diagonal
-/// (docs/game/notes/2026-11-23-why-bounces-work.md, "The harness
+/// (docs/live/superbounce/notes/2026-11-23-why-bounces-work.md, "The harness
 /// oddities"). A second teleport aimed against such a miss lands in the
 /// same search, so a trial whose teleport lands this far off fails at
 /// once ([`placement_searched`]).
@@ -161,7 +161,7 @@ fn is_false(b: &bool) -> bool {
 
 // ---- the table ----
 
-/// A match's `[bounces]` table (docs/runtime/bounce-search.md, "The
+/// A match's `[bounces]` table (docs/live/bots/training/bounce-search-fork.md, "The
 /// table"). Plain values first, tables last: TOML writes them in that
 /// order.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

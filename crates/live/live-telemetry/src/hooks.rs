@@ -116,7 +116,7 @@ impl Telemetry {
     }
 
     /// Lets each multiplayer game say which playlist it came from
-    /// (`NewGame.playlist_id`, docs/live/live-matchmaking.md §8): asked at
+    /// (`NewGame.playlist_id`, docs/live/live-hle/live-matchmaking.md §8): asked at
     /// the start, so a ranked game is recorded as one.
     pub fn set_playlist_locator(&self, locator: PlaylistLocator) {
         *self.playlists.lock().unwrap() = Some(locator);
@@ -127,7 +127,7 @@ impl Telemetry {
         *self.hosted_session.lock().unwrap() = Some(locator);
     }
 
-    /// Lets each multiplayer game know its Clankers (docs/game/bots.md §6,
+    /// Lets each multiplayer game know its Clankers (docs/live/bots/bots.md §6,
     /// stage 6c): asked at the start, so every bot goes out with `bot:
     /// true` and a game with a server roster names the roster's session.
     pub fn set_bots_locator(&self, locator: BotsLocator) {
@@ -135,7 +135,7 @@ impl Telemetry {
     }
 
     /// The skulls the next multiplayer games run with (the host's set as
-    /// the boot applied it at the game's start; docs/game/skulls.md "In
+    /// the boot applied it at the game's start; docs/extensions/game/skulls.md "In
     /// multiplayer"). Campaign games read the skull array instead.
     pub fn set_multiplayer_skulls(&self, skulls: Option<Vec<u8>>) {
         self.configure(move |s| s.set_multiplayer_skulls(skulls));
@@ -347,7 +347,7 @@ impl Telemetry {
     /// The tick's observation, queued for the worker; false when the game
     /// tick has not changed since the last one.
     ///
-    /// Runs on the game thread every tick (docs/live/live-telemetry.md,
+    /// Runs on the game thread every tick (docs/live/live-telemetry/live-telemetry.md,
     /// "Threads"): guest reads into a recycled snapshot and a queue push,
     /// no allocation and no system call once steady (`bench.rs`'s
     /// `the_game_threads_tick_does_not_allocate`).
@@ -490,7 +490,7 @@ impl Telemetry {
 
     /// A bounce off a superbounce crease by the player in slot `player`,
     /// `chain` bounces into its chain, a Monster when `monster`, at the
-    /// guest's game tick (docs/game/superbounce.md, "Recording"). The
+    /// guest's game tick (docs/live/superbounce/superbounce.md, "Recording"). The
     /// superbounce mode calls it on the console that records the game; the
     /// session sends it as a `Superbounce` game event and the film records
     /// it with its medals.
@@ -516,7 +516,7 @@ impl Telemetry {
     }
 
     /// The player in slot `player` teabagged the body of the player in slot
-    /// `victim`, as the game's teabag watch decides (docs/game/teabag.md):
+    /// `victim`, as the game's teabag watch decides (docs/extensions/game/teabag.md):
     /// a `Teabag` game event, which takes the `incel` medal from both in
     /// the film and on Live. The watch calls it on the console that
     /// records the game.
@@ -616,13 +616,13 @@ impl Telemetry {
 /// each tick and the end on the `game` and `frame` bridges, and two raw
 /// observers (a kill, a weapon firing). All are read-only and run beside
 /// the original, so they share their points with the level boot's loaded
-/// mark and lockstep's tick hash (docs/engine/feature-engine.md).
+/// mark and lockstep's tick hash (docs/hooking/hooks/feature-engine.md).
 pub struct TelemetryFeature(pub Arc<Telemetry>);
 
 impl ::hooks::Feature for TelemetryFeature {
     fn manifest(&self) -> ::hooks::Manifest {
         ::hooks::Manifest::new("live-telemetry", "Live telemetry")
-            .doc("docs/live/live-telemetry.md")
+            .doc("docs/live/live-telemetry/live-telemetry.md")
     }
 
     fn build(&self, b: &mut ::hooks::Builder) -> Result<(), ::hooks::BuildError> {
@@ -685,7 +685,7 @@ impl ::hooks::Feature for TelemetryFeature {
             });
         // Custom ABI: EAX the medal's index, ECX the player's slot, EBX the
         // count; read before the original counts it. Every medal the game
-        // awards passes here (docs/live/live-gamestate.md, "Medals").
+        // awards passes here (docs/retail/live-gamestate.md, "Medals").
         // Optional: without it a film and Live have no Halo 2 medals.
         let t = Arc::clone(&self.0);
         b.raw()
@@ -703,7 +703,7 @@ impl ::hooks::Feature for TelemetryFeature {
         // Observers only: nothing here writes the guest or feeds back into
         // it. The session is an outbound record of the run; a load winds
         // the engine's tick, which the session reads as a campaign revert
-        // (a `cut`) or a jump, and the run goes on (docs/runtime/snapshots.md).
+        // (a `cut`) or a jump, and the run goes on (docs/runtime/snapshot/snapshots.md).
         b.snapshot(::hooks::SnapshotPolicy::Stateless);
         Ok(())
     }

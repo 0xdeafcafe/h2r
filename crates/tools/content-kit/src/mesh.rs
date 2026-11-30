@@ -3,7 +3,7 @@
 //!
 //! Triangles are wound anticlockwise seen from outside, agreeing with their
 //! vertex normals: Halo 2's convention for a triangle list
-//! (docs/formats/structure-bsp.md, "Triangle lists").
+//! (docs/formats/tags/structure-bsp.md, "Triangle lists").
 //!
 //! - A **lathe** turns a profile of (radius, distance along the axis)
 //!   points about its axis. u runs around the axis, v along the profile

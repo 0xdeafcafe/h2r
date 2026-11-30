@@ -1,5 +1,5 @@
 //! `be8e0` OBJECT_CHANGE_COLORS `(object: stack 0) -> al; ret 4`
-//! (docs/engine/object-update.md, "Slice 3 bodies").
+//! (docs/rewrites/sim-objects/object-update.md, "Slice 3 bodies").
 //!
 //! The per-function port (`sim_physics::colors`, now a test oracle) taken
 //! into the body table. When the definition's byte `+1c` has bit 0 set,

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Draw the superbounce medal glyphs (docs/game/hud-kit.md, "The medals").
+"""Draw the superbounce medal glyphs (docs/tools/hud-kit/hud-kit.md, "The medals").
 
 Writes the art as data, `crates/formats/font/src/medals/art.rs`:
 24 x 24 ARGB 4444 pictures that `font::medals` adds to the HUD message fonts.
@@ -457,7 +457,7 @@ def argb4444(px):
 
 
 RS_HEAD = """\
-//! The superbounce medal glyphs' pictures (docs/game/hud-kit.md, "The
+//! The superbounce medal glyphs' pictures (docs/tools/hud-kit/hud-kit.md, "The
 //! medals"): 24 by 24, ARGB 4444, row-major, top row first. Written by
 //! `scripts/superbounce-medals.py`, but for the part after the marker line
 //! near the end (Incel), which `scripts/live-medals.py --font-art` writes;

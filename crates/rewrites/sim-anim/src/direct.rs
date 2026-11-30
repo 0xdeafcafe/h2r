@@ -1,5 +1,5 @@
 //! The direct test (`0x27a100`) and the mode-4 evaluators it selects
-//! (docs/engine/anim-sampling.md, "Direct test").
+//! (docs/rewrites/sim-anim/anim-sampling.md, "Direct test").
 //!
 //! An animation graph element lists entries (`element + 0x68`, `+0x64` of
 //! them, `0x1c` bytes each) that pin a node's pose: a quaternion (four

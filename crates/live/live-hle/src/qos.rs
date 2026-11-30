@@ -74,7 +74,7 @@ pub(crate) fn reply_nonce(response: &[u8]) -> Option<[u8; 8]> {
         .then(|| response[8..16].try_into().unwrap())
 }
 
-/// A co-op ping (docs/live/live-coop.md, "Ping"): magic, nonce, then the
+/// A co-op ping (docs/live/coop/live-coop.md, "Ping"): magic, nonce, then the
 /// sender's own last round trip to us in ms (0: none yet), so the host
 /// learns its guest's measurement from the guest's next ping. Answered by
 /// any responder, for any sender: it carries nothing but the echo.

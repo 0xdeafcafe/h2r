@@ -1,6 +1,6 @@
 //! The vehicle a script's `object` operand names, as a live salted datum.
 //! Census handles occupy bit 30 with bit 31 clear. Retail datum salts
-//! have bit 31 set and can also set bit 30 (docs/engine/datum_new.md).
+//! have bit 31 set and can also set bit 30 (docs/hooking/guest-layout/datum_new.md).
 
 use guest_layout::GuestMemory;
 use guest_layout::handle::DatumHandle;

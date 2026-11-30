@@ -1,5 +1,5 @@
 //! The object memory pool's header and block headers as store state
-//! (docs/engine/sim-world.md, "The object table"): the pool at `[4de2ec]`
+//! (docs/rewrites/sim-world/sim-world.md, "The object table"): the pool at `[4de2ec]`
 //! ([`crate::pool::field`]) and the block header `0x10` bytes before each
 //! body. [`crate::pool`] is the guest-memory form of the allocator, the
 //! reference this one is tested against; this form runs on the store, so

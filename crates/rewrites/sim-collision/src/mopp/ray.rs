@@ -1,6 +1,6 @@
 //! The float MOPP ray: the interpreter `0x003009e0` under entry I
 //! (`0x00301800`), as a pull-style walk over the program's bytecode held in
-//! its [`super::Tree`] (docs/engine/sim-rewrite-collision.md section 5.3,
+//! its [`super::Tree`] (docs/rewrites/sim-collision/sim-rewrite-collision.md section 5.3,
 //! "MOPP ray walk" and "Ray VM at entry I").
 //!
 //! The interpreter carries a frame (offsets, rescale bits, frame scale, key

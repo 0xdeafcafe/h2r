@@ -1,4 +1,4 @@
-//! The mod repository in game (docs/game/maps.md §5, "Mod downloads"): the
+//! The mod repository in game (docs/formats/content/maps.md §5, "Mod downloads"): the
 //! Xbox Live menu's last row, where retail had Content Download, says
 //! "Mod Downloader" (or "Mod Downloader (3 new)") and opens a list of the maps the Live server
 //! publishes, newest first; each has a page of its own.
@@ -21,7 +21,7 @@
 //! the list's rows do. X on the pack's row, or on Download All, downloads
 //! every map of it not here yet.
 //!
-//! **A map's page** (docs/game/maps.md §5, "A mod's page") is laid out as
+//! **A map's page** (docs/formats/content/maps.md §5, "A mod's page") is laid out as
 //! the pregame lobby is ([`page_layout`]): its one row, Download (or
 //! Remove, once it is here), where the lobby's buttons are, and nothing
 //! else selectable. Under it, on the lobby's panel, the mod's description
@@ -1561,7 +1561,7 @@ impl Repo {
         (n != 0).then(|| format!("{n} mod downloads are under way"))
     }
 
-    /// What a machine snapshot keeps (docs/runtime/snapshots.md): the mod
+    /// What a machine snapshot keeps (docs/runtime/snapshot/snapshots.md): the mod
     /// whose page is open and the pack whose list is. The list and what is
     /// installed are the server's and the disk's, read again; the texts
     /// are written again.
@@ -2102,7 +2102,7 @@ impl hooks::Feature for ModTexts {
             FEATURE,
             "The mod repository: the Live menu's Mods row and screens",
         )
-        .doc("docs/game/maps.md")
+        .doc("docs/formats/content/maps.md")
     }
     fn build(&self, b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {
         let base = b.guest_alloc(TEXTS.len * SLOT_LEN, Permissions::RW)?;

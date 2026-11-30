@@ -1,4 +1,4 @@
-//! The blur under a dialog (docs/graphics/native-post-hud.md, "The blur
+//! The blur under a dialog (docs/rewrites/native-render/post/native-post-hud.md, "The blur
 //! under a dialog"), drawn from the overlay as a `Blur` item.
 //!
 //! `0x00235756` (`points::UI_MODAL_BLUR`, Code, `h2 disasm`) takes the

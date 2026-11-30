@@ -95,7 +95,7 @@ impl ServerIdentity {
 
 /// The `--id` to start a server in `dir` with: as given; else, on a first
 /// start (no key in `dir` yet), `lasting` (the host of a lasting public
-/// address, docs/live/live-hosting.md), since an id cannot change later; else
+/// address, docs/live/live-server/live-hosting.md), since an id cannot change later; else
 /// none, which makes a new server [`DEFAULT_ID`]. An existing server keeps
 /// its id.
 pub fn first_start_id(id: Option<String>, lasting: Option<String>, dir: &Path) -> Option<String> {

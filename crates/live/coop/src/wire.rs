@@ -287,7 +287,7 @@ mod tests {
 
     #[test]
     fn a_budgeted_datagram_fits_the_wire_cap() {
-        // The relay closes a socket over 1200 bytes (docs/live/live-coop.md,
+        // The relay closes a socket over 1200 bytes (docs/live/coop/live-coop.md,
         // "The coop crate"), and a UDP payload wants the usual MTU.
         for (frames, hashes, cinematic, beat) in [
             (0, 0, 0, false),

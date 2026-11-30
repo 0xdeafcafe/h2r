@@ -1,6 +1,6 @@
 //! The lab's one detached checkout, its one Cargo target, the game images
 //! (one work directory per build variant) and the bounded build caches.
-//! See docs/runtime/lab.md, "Builds go by branch".
+//! See docs/apps/cli/lab.md, "Builds go by branch".
 
 use std::collections::BTreeMap;
 use std::fs::{self, File, OpenOptions, TryLockError};

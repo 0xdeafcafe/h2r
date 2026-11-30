@@ -1,6 +1,6 @@
 //! [`Base`]: the map a build reads, in memory or read by offset from a
 //! source it never copies whole (a map the VFS streams:
-//! docs/runtime/storage.md, "Filesystem implementations").
+//! docs/runtime/vfs/storage.md, "Filesystem implementations").
 //!
 //! A build opens several readers of its base at once (the decomposed map,
 //! the relocator, the asset hashes), so a source is shared through

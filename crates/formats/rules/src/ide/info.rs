@@ -336,7 +336,7 @@ pub(crate) fn entry_doc(e: &Entry) -> String {
 }
 
 /// What a type word means: the front-end types of
-/// docs/game/rules-language-types.md, "Front-end types", and `timer`.
+/// docs/formats/rules/rules-language-types.md, "Front-end types", and `timer`.
 pub(crate) fn type_word_doc(w: &str) -> Option<&'static str> {
     Some(match w {
         "int" => "A 32-bit integer; arithmetic saturates.",
@@ -1192,7 +1192,7 @@ pub(crate) fn symbols(m: &Model) -> Vec<Symbol> {
 }
 
 /// The declarations after a `section "Name"` line, under a symbol of its
-/// own that runs to the next section (docs/game/rules-world-api.md,
+/// own that runs to the next section (docs/formats/rules/rules-world-api.md,
 /// "Splitting a script"); those before the first stay at the top.
 fn nest_sections(m: &Model, symbols: Vec<Symbol>) -> Vec<Symbol> {
     if m.script.sections.is_empty() {

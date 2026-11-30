@@ -1,6 +1,6 @@
 # cli
 
-The `h2` binary: building and running the game, the importers, the agent client, simulation, co-op and bot drivers, and the Live admin commands. The offline map, tag and script tools are the `h2-tools` binary (`crates/apps/h2-tools`); `h2 <tool>` runs it ([cli-tools.md](../../../docs/runtime/cli-tools.md)).
+The `h2` binary: building and running the game, the importers, the agent client, simulation, co-op and bot drivers, and the Live admin commands. The offline map, tag and script tools are the `h2-tools` binary (`crates/apps/h2-tools`); `h2 <tool>` runs it ([cli-tools.md](../../../docs/apps/h2-tools/cli-tools.md)).
 
 ## Where it sits
 
@@ -30,8 +30,8 @@ The `h2` binary: building and running the game, the importers, the agent client,
 
 ## Docs
 
-- [agent-api.md](../../../docs/runtime/agent-api.md)
+- [agent-api.md](../../../docs/extensions/agent/agent-api.md)
 - [switches.md](../../../docs/runtime/switches.md)
-- [building.md](../../../docs/runtime/building.md)
-- [cli-tools.md](../../../docs/runtime/cli-tools.md)
+- [building.md](../../../docs/apps/cli/building.md)
+- [cli-tools.md](../../../docs/apps/h2-tools/cli-tools.md)
 - [crate-structure.md](../../../docs/dev/crate-structure.md)

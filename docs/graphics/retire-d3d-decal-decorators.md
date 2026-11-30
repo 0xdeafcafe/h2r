@@ -24,5 +24,5 @@ transparent slot, at the original dispatch position, and returns with
 
 ## Related
 
-- [Native decorators](native-decorators.md)
-- [Native transparents](native-transparents.md)
+- [Native decorators](../rewrites/native-render/objects/native-decorators.md)
+- [Native transparents](../rewrites/native-render/world/native-transparents.md)

@@ -25,5 +25,5 @@ The local in-game Forge session: the monitor camera, an Objects tool, a Links to
 
 ## Docs
 
-- [game/forge-design.md](../../../docs/game/forge-design.md)
-- [game/forge-map-variants.md](../../../docs/game/forge-map-variants.md)
+- [game/forge-design.md](../../../docs/extensions/forge/forge-design.md)
+- [game/forge-map-variants.md](../../../docs/extensions/forge/forge-map-variants.md)

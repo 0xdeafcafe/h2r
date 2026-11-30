@@ -1,6 +1,6 @@
 [package]
 name = "play-web"
-description = "The main menu's scene in the browser: the mainmenu scenario's structure BSP, lightmaps and base maps read from the visitor's disc and drawn with wgpu on WebGPU (docs/runtime/web-scene.md)"
+description = "The main menu's scene in the browser: the mainmenu scenario's structure BSP, lightmaps and base maps read from the visitor's disc and drawn with wgpu on WebGPU (docs/apps/play-web/web-scene.md)"
 edition.workspace = true
 version.workspace = true
 license.workspace = true

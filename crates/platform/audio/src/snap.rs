@@ -1,4 +1,4 @@
-//! Machine snapshots (docs/runtime/snapshots.md, phase 4): the `audio`
+//! Machine snapshots (docs/runtime/snapshot/snapshots.md, phase 4): the `audio`
 //! section, the whole [`Mixer`].
 //!
 //! Every struct is destructured without `..`, so a field added later does

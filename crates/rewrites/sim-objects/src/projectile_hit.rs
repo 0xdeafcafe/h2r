@@ -1,5 +1,5 @@
 //! The projectile's hit `faa60` as a typed kernel
-//! (docs/engine/lifted-to-rust-map.md, "Projectile hit"), transcribed from
+//! (docs/rewrites/sim-bridge/lifted-to-rust-map.md, "Projectile hit"), transcribed from
 //! `h2 disasm` by basic-block region. Every guest callee stays one
 //! [`Callout`] with the registers and stack arguments retail sets; the frame
 //! is retail's, so a callee that is handed a pointer into it reads what

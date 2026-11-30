@@ -1,4 +1,4 @@
-//! Object function values (docs/engine/object-update.md, "Slice 3
+//! Object function values (docs/rewrites/sim-objects/object-update.md, "Slice 3
 //! bodies"): `bab40` OBJECT_FUNCTION_VALUE, the export evaluator `ba8c0`
 //! and the import dispatcher `108d90` OBJECT_FUNCTION_IMPORT.
 //!

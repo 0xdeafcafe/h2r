@@ -1,4 +1,4 @@
-//! The Forge readout (docs/game/forge-map-variants-ui.md, "The
+//! The Forge readout (docs/extensions/forge/forge-map-variants-ui.md, "The
 //! readout"): three rows of font 6 right of the motion tracker, at the
 //! superbounce readout's places ([`super::superbounce_readout`]), and
 //! marks on the geometry, with nothing in the middle of the screen.

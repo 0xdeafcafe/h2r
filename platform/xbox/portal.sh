@@ -1,4 +1,4 @@
-# Xbox Device Portal helpers for deploy.sh (docs/runtime/xbox.md). Sourced;
+# Xbox Device Portal helpers for deploy.sh (docs/apps/uwp-host/xbox.md). Sourced;
 # platform/xbox/tests/portal_test.sh checks them with a stand-in curl.
 #
 # The portal is HTTPS on port 11443 with the console's self-signed

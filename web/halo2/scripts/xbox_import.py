@@ -1,4 +1,4 @@
-"""Turn a downloaded Xbox model into the room's console (docs/runtime/web-room.md,
+"""Turn a downloaded Xbox model into the room's console (docs/apps/h2-web/web-room.md,
 "The console"): the one step that replaces xbox_placeholder.py's stand-in.
 
     blender -b --python web/halo2/scripts/xbox_import.py -- --src DOWNLOAD --out DIR \

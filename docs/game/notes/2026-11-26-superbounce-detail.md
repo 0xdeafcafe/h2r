@@ -1,10 +1,10 @@
 # Superbounce: detail moved off the page
 
-Evidence and detail for [superbounce.md](../superbounce.md).
+Evidence and detail for [superbounce.md](../../live/superbounce/superbounce.md).
 
 ## 2026-11-26: detail moved off the design page
 
-Read at commit `c7ed1e40c`. These blocks are the page's text at that commit, verbatim, moved here when the page was cut down to its design. Reproduce with `git show c7ed1e40c:docs/game/superbounce.md`. They describe the code as it was at that commit; the page states the current design.
+Read at commit `c7ed1e40c`. These blocks are the page's text at that commit, verbatim, moved here when the page was cut down to its design. Reproduce with `git show c7ed1e40c:docs/live/superbounce/superbounce.md`. They describe the code as it was at that commit; the page states the current design.
 
 ### Summary: full bullets
 
@@ -19,7 +19,7 @@ Read at commit `c7ed1e40c`. These blocks are the page's text at that commit, ver
 - On the bounce tick the body is pinched below the floor between two
   faces looking at each other, one tilted 10.6° up; the solver's two
   opposing impulses cancel sideways and leave about 14 units/s up
-  ([contacts](../superbounce.md#the-contacts-on-a-bounce-tick-trace)). **Trace**
+  ([contacts](../../live/superbounce/superbounce.md#the-contacts-on-a-bounce-tick-trace)). **Trace**
 - Forced crouch (staying crouched after releasing the button under a low
   ceiling) is real. So is a crouch term that moves a mid-air biped by its
   height change. Neither was involved in any recorded bounce: all five
@@ -34,18 +34,18 @@ Read at commit `c7ed1e40c`. These blocks are the page's text at that commit, ver
   Setting the word to −3 on a teleported body (`havok.pair.set`) made it
   bounce every time the word held to the landing, at +12.3 to +12.45, the
   player's own launch
-  ([playback](../superbounce.md#the-forced-crouch-leaves-state-trace-lab-playback),
-  [pair word](../superbounce.md#the-pair-word-trace-lab-playback)). **Trace**
+  ([playback](../../live/superbounce/superbounce.md#the-forced-crouch-leaves-state-trace-lab-playback),
+  [pair word](../../live/superbounce/superbounce.md#the-pair-word-trace-lab-playback)). **Trace**
 - A primed landing bounces when the sweep of the biped's collision agent
   is on, the swept capsule's axis goes through a floor polygon close to
   one of its edges, and the body moves across that edge
-  ([the bounce rule](../superbounce.md#the-bounce-rule-code-trace)). **Code**, **Trace**
+  ([the bounce rule](../../live/superbounce/superbounce.md#the-bounce-rule-code-trace)). **Code**, **Trace**
 - Only the touchdown tick needs the word at −3. At 0 the pair pass widens
   its tolerance on that tick and catches the floor 2.7 cm above it. At −3
   it makes no contact, the capsule drops 14 to 23 cm into the two facing
   walls of the slot at the seam, and the solver's two opposing pushes of
   about 77,600 leave the upward part of the tilted face's normal as the
-  launch ([touchdown tick](../superbounce.md#the-touchdown-tick-trace-stepped)). **Trace**
+  launch ([touchdown tick](../../live/superbounce/superbounce.md#the-touchdown-tick-trace-stepped)). **Trace**
 
 ### The bounce rule: sweep timing and search agreement
 
@@ -150,7 +150,7 @@ no target did not lunge (mode stayed 1, offset 0).
 The user played the community's window bounce on Zanzibar on the lab
 (job 0043, input recording `zanzibar-window`), read about every 12 ticks
 through `superbounce.state` and `world.object`
-([the note](../notes/superbounce-spots.md#2026-11-21-zanzibars-window-played)).
+([the note](../../live/superbounce/notes/superbounce-spots.md#2026-11-21-zanzibars-window-played)).
 The recipe: in the base facing the beach, the rear right inner window,
 break the glass, crouch under the shard left of the gap, let go, turn
 right, jump, fall onto the crack below.
@@ -166,19 +166,19 @@ right, jump, fall onto the crack below.
   definition `globals\glass` (`bsdt`) and its effects, and no scenery or
   crate named for glass or a window. So the pieces are breakable surfaces
   (flag bit 3, a breakable index each), skipped in collision once broken
-  ([collision.md](../../formats/collision.md#what-the-engine-does-with-a-bsp)).
+  ([collision.md](../../formats/tags/collision.md#what-the-engine-does-with-a-bsp)).
   **[guess]** until `world.breakable` reads it in a game: the pieces' flags
   and indices are not read offline. The scan takes every surface as solid,
   so it sees the whole pane as a wall and no lip; the lip is a piece left
   above the gap after the break. The bots break the pieces in their walk
-  in first and leave the one above ([bots.md](../bots.md#breaking-the-glass)).
+  in first and leave the one above ([bots.md](../../live/bots/bots.md#breaking-the-glass)).
   The way out of the `PROVEN` row is back into the room (+x), so the
   prime starts on the room's floor; the jump went out of the window,
   (−0.69, −0.72).
 - **The landing.** The floor below is z 2.10 meeting a 17.6° ramp
   (normal (0, 0.3033, 0.9529)) along y −26.70, rising south to z 2.40.
   That crack is one concave crease, not two joints, so it is no
-  [slot](../superbounce.md#bounce). The first try fell from z 5.5 at −4.5 units/s near
+  [slot](../../live/superbounce/superbounce.md#bounce). The first try fell from z 5.5 at −4.5 units/s near
   (4.73, −26.15) and made a small pop. The second fell straight onto
   (4.876, −26.748), 5 cm on the ramp side of the crease, and went
   through the floor (z 2.86, then 0.44, then the player died).
@@ -254,7 +254,7 @@ a shape swap mid-contact could leave stale. **Open**
 ### The forced crouch leaves state: recipe, playback, measurements
 
 Measured 2026-11-21 on a second Mac through the lab (`h2 lab run --serve
---level ascension -- --fps 30`, [lab.md](../../runtime/lab.md)), driven by
+--level ascension -- --fps 30`, [lab.md](../../apps/cli/lab.md)), driven by
 `h2 lab agent`. The lab runs at 30 frames a second. The player reported
 that bounces don't happen at 60, and every run here was at 30.
 
@@ -320,7 +320,7 @@ Also measured:
 ### The pair word: readings, word through playback, setting it
 
 Measured 2026-11-21 through the lab on a build with `havok.pair.set`
-([agent-api.md](../../runtime/agent-api.md#havokpairset)), same recording and
+([agent-api.md](../../extensions/agent/agent-api.md#havokpairset)), same recording and
 playback as above. Scripts and results are in the lab session's keep
 directory, not in the repository.
 
@@ -338,7 +338,7 @@ didn't. Positions agreed to 0.05. Two differences stand out:
   `pair_word` is `fffffffd` (−3) in the primed body and `00000000` in the
   teleported one. A negative word puts the pair in the mode that sets its
   input threshold to −1000 instead of `world[+0x244] + word ×
-  world[+0x248]` ([havok-runtime.md](../../engine/havok-runtime.md)).
+  world[+0x248]` ([havok-runtime.md](../../rewrites/sim-havok/havok-runtime.md)).
 
 Copying every other differing word of the object, physics component,
 entity, motion and shape onto the teleported body at that tick (697
@@ -377,7 +377,7 @@ starts at 0. Those runs had nothing to write.
 
 ### The pair word: where -3 comes from
 
-**Where −3 comes from** (Code, [havok-runtime.md](../../engine/havok-runtime.md)).
+**Where −3 comes from** (Code, [havok-runtime.md](../../rewrites/sim-havok/havok-runtime.md)).
 The word is the pair's tolerance level in the pair pass `FUN_00317950`.
 At 0 or more it widens when contact points fall outside the tolerance and
 narrows when they fit. −3 is the give-up value. `FUN_00316460` writes it
@@ -455,7 +455,7 @@ Polygons are bucketed on a 1-unit grid, so each test only meets its
 neighbours. Bounce spots, slots and candidates together, are ranked by
 score alone, best first (at most 4096, a bound no map reaches, so no
 cap drops a high-scoring candidate); crouch spots are kept by
-[the stricter rule](../superbounce.md#crouch-spots-the-stricter-rule).
+[the stricter rule](../../live/superbounce/superbounce.md#crouch-spots-the-stricter-rule).
 
 ### Bounce: geometry at Ascension and the guide's wording
 
@@ -464,14 +464,14 @@ tick's two contacts at Ascension (y 4.105 and 3.939) are Havok's
 contacts with floor edges, not with walls. The floor there is a strip
 from y 3.8 to 4.0 with two joints: a concave crease at y 3.800, where
 the ramp (normal z 0.8396) comes down to it, and a flat seam at y 4.000
-with the next floor piece ([geometry](../superbounce.md#the-geometry-code-from-the-map)).
+with the next floor piece ([geometry](../../live/superbounce/superbounce.md#the-geometry-code-from-the-map)).
 The two contacts straddle y 4.02 and the stepped run's origin was
 y 4.04: the capsule sinks into the flat seam, between the edges of the
 two coplanar pieces. A contact with the ramp would carry the ramp's
 normal and none did; the bots' one learned Ascension site settled its
-aim at y 3.985 ([bounce-search.md](../bounce-search.md)). So a spot's
+aim at y 3.985 ([bounce-search.md](../../live/bots/training/bounce-search.md)). So a spot's
 target is the joint the pinch sits on, not the strip between: that
-collision edge itself ([the target](../superbounce.md#the-target-the-collision-edge)).
+collision edge itself ([the target](../../live/superbounce/superbounce.md#the-target-the-collision-edge)).
 
 The community guide's Ascension spot says "jump onto the line where the
 ramp meets the ground" ([known
@@ -482,7 +482,7 @@ its centre stays over 0.22 from the crease line, so neither the crease
 nor the ramp is touched. The guide names the line a player sees: the
 seam between coplanar pieces is not drawn, and the two lines are 0.2
 apart, about 60 cm. Both stay targets for the sim to settle: the slot
-on the seam, and the crease's own [candidate](../superbounce.md#single-creases) on
+on the seam, and the crease's own [candidate](../../live/superbounce/superbounce.md#single-creases) on
 y 3.800.
 
 ### Bounce: scan rules, reported fields, merging
@@ -511,7 +511,7 @@ What it reports:
   4.00, −3.19)). A learned or partial line of the map's learned file
   moves it, see below.
 - **launch**: 111.3 × the sum over the two joints of `1 − cos(dihedral)`
-  (0 for a seam): the launch at the [speed threshold](../superbounce-spots.md#speed). One
+  (0 for a seam): the launch at the [speed threshold](../../live/superbounce/superbounce-spots.md#speed). One
   point calibrates it: Ascension's crease, ramp normal z 0.8396 against
   flat floor, gives the 17.85 units/s the body gained on the touchdown
   tick. A trough's two creases add. Strips under 3 units/s are dropped;
@@ -521,7 +521,7 @@ What it reports:
   bounce came in.
 - **need**, **fall**: none (0; `null` in `--json`, `unmeasured` in the
   listing). The scan measures no speed and no drop; the game reads
-  [one threshold for every seam](../superbounce-spots.md#speed). `--json` also says whether a
+  [one threshold for every seam](../../live/superbounce/superbounce-spots.md#speed). `--json` also says whether a
   spot is a `candidate`.
 - **score**: 0.4, plus 0.3 × the overlap over a diameter (to 1), plus
   0.3 for a crease and a seam (the traced shape) or 0.15 for two
@@ -536,7 +536,7 @@ strip's.
 
 ### Bounce: the sim's answer first, Ascension example
 
-proves a spot ([Verifying spots](../superbounce.md#verifying-spots)). A line belongs to
+proves a spot ([Verifying spots](../../live/superbounce/superbounce.md#verifying-spots)). A line belongs to
 one spot: of those it is about, the one whose target line passes
 nearest its aim; a verified entry likewise proves only the spot whose
 target line passes nearest its working landing. The game applies it where
@@ -565,7 +565,7 @@ with no second joint, so no slot. Every concave joint between two
   with no second joint: 5.2 units/s at Zanzibar, the scale of the small
   pop its first try made. Under 3 units/s (a dihedral under about 13°)
   it is no candidate.
-- **need**, **fall**: none. The one [catch](../superbounce.md#the-target-the-collision-edge)
+- **need**, **fall**: none. The one [catch](../../live/superbounce/superbounce.md#the-target-the-collision-edge)
   holds the Zanzibar landing that fell through, 4.8 cm off the edge.
 - **score**: 0.3, plus 0.2 × its length over a diameter (to 1), plus
   0.1 × its crease over Ascension's (to 1): at most 0.6, under a slot of
@@ -577,7 +577,7 @@ hand-measured place under the glass shard, (5.22, −26.285, 5.11), a
 can't find itself (the glass is an object), and the landing is this
 crease candidate on y −26.70. The window sill over the crease's end
 (x 5.20 to 5.40) covers too little of its 4.2 to drop it as
-[covered](../superbounce-spots.md#covered-seams).
+[covered](../../live/superbounce/superbounce-spots.md#covered-seams).
 
 ### Single creases: Vs, groove and converging scoring
 
@@ -612,7 +612,7 @@ of (pivot)`, and `arm` in `--json`), and `<map>.spots` stores it.
 
 The sim's training flies each arm from its `from` side and once from its
 own side as a control, to confirm or refute the mirror
-([bounce-search.md, "Vs: the mirror and its control"](../bounce-search.md#vs-the-mirror-and-its-control)).
+([bounce-search.md, "Vs: the mirror and its control"](../../live/bots/training/bounce-search.md#vs-the-mirror-and-its-control)).
 In play, once an arm is proven, the mode marks the arm across the
 bisector from the player: a player on side A is marked arm B
 (`superbounce::facing`, `superbounce_mode::for_player`). Before any
@@ -631,7 +631,7 @@ least 0.85, 0.05 more for each further one to 0.95: ranked with the Vs.
 Coplanar seams ending on the line are not counted, as a floor's
 triangulation ends them on every joint; so a thin seam crossed by grid
 lines is not told apart from its tessellation. The vertices where
-many such lines meet are [busy points](../superbounce.md#busy-points), spots of their
+many such lines meet are [busy points](../../live/superbounce/superbounce.md#busy-points), spots of their
 own.
 
 Creases and Vs are merged along their line like slots, and ranked with
@@ -644,7 +644,7 @@ with its dihedral and the candidate it makes, or why none
 ### Busy points: fields, score, minimums
 
 - **edge**: the vertex twice, to the float: the vertex is the target,
-  and the [catch](../superbounce.md#the-target-the-collision-edge) round it a disc.
+  and the [catch](../../live/superbounce/superbounce.md#the-target-the-collision-edge) round it a disc.
 - **stand**: on the vertex, origin 0.01 above it. **drift**: none.
 - **launch**: unmeasured: the sharpest crease between its floors under
   the slot calibration (111.3 × `1 − cos`), at least 3 for a flat one.
@@ -670,7 +670,7 @@ far either side of the edge, horizontally, a landing's origin still
 counts as on it, `superbounce::CATCH`, 0.1. It is used only for the hit
 or miss verdict (`superbounce::catch_miss`: the game's landing
 classifier and lock, the verifier and the bots' `missed`). The sim's
-[seam drops](../../runtime/sim.md#seam-drops) measure it (`drops.json`'s
+[seam drops](../../live/sim-bench/sim.md#seam-drops) measure it (`drops.json`'s
 `catch`); 0.1 holds the measured Ascension origin (y 4.04,
 0.04 off the seam), the bots' learned aim (y 3.985) and the second
 Zanzibar window try (4.8 cm off its crease).
@@ -690,7 +690,7 @@ edge, and the point to come down on is 0.1 before it along the seam's
 `AIM_BACK`); a V's arm has its own drift, away from the side it is
 approached from, so each arm's point is on its approach side. Along a
 long strip the point slides to where the fall comes down, flown on the
-[flight model](../superbounce-guide.md#the-flight-model) with the stick held as it is, and
+[flight model](../../live/superbounce/superbounce-guide.md#the-flight-model) with the stick held as it is, and
 keeps its place across the strip (`stand_near`).
 
 Every recorded bounce came down moving across the seam along its drift,
@@ -699,10 +699,10 @@ along the drift than 0.3, still or against it, wants a push that way
 (`superbounce_assist::wants_drift`, `DRIFT_MIN`): the readout's steer
 line says `(arrow) Drift` in place of `On seam`. It is a hint, not a
 verdict: the lock and the landing's result do not read it. The
-[approach guide](../superbounce.md#the-approach-guide)'s arrow is lit at the full-launch
+[approach guide](../../live/superbounce/superbounce.md#the-approach-guide)'s arrow is lit at the full-launch
 minimum, 0.15 units/s along the drift (`rule::DRIFT_FULL`): 0.1 can
 bounce, 0.15 gives the full launch
-([notes/2026-11-23-why-bounces-work.md](../notes/2026-11-23-why-bounces-work.md)).
+([notes/2026-11-23-why-bounces-work.md](../../live/superbounce/notes/2026-11-23-why-bounces-work.md)).
 
 ### Covered seams: rule detail and figures
 
@@ -712,7 +712,7 @@ its target line (each 0.25, and both ends) have structure over them
 within 5.06 of the floor (`bounce.rs`, `covered`): a column cast up from
 each point, where any face that isn't vertical counts, an upper floor as
 much as a ceiling. 5.06 is the climb of a typical launch, 6 units/s
-(4.34 under the [speed model](../superbounce-spots.md#speed)'s gravity), plus the standing body
+(4.34 under the [speed model](../../live/superbounce/superbounce-spots.md#speed)'s gravity), plus the standing body
 (0.725) (`superbounce::speed::cover`). The best measured launch, 13.6
 units/s, climbs 22 units and would drop seams under any roof; most
 bounces launch at 4 to 6. `--explain` names a covered crease: `covered:
@@ -857,14 +857,14 @@ bounding sphere's centre (`+0x30`, `OBJECT_CENTRE`) sits over that
 origin, whether its biped is airborne (biped flags bit 0, as
 `world.object`'s `physics.airborne` reads it), its velocity, the stick
 it holds (the unit's throttle, turned into world axes by the aim's yaw,
-for the [flight model](../superbounce-guide.md#the-flight-model)), its
+for the [flight model](../../live/superbounce/superbounce-guide.md#the-flight-model)), its
 aim (the vector, and as a yaw: the first-person camera looks along it),
 its flashlight action and the word of its
 one pair against the level (pair `+0x0c`,
 `live_telemetry::havok_agents::fixed_pair_word`, which checks handles and
 islands and decodes no collision-agent cache). A word of −3 is primed. It
 publishes that with the nearest bounce spot; the HUD, the lines and
-`superbounce.state` ([agent-api.md](../../runtime/agent-api.md#superbounce-the-superbounce-game-type))
+`superbounce.state` ([agent-api.md](../../extensions/agent/agent-api.md#superbounce-the-superbounce-game-type))
 all read it.
 
 **Spots.** The first tick on a map and structure BSP starts a scan of the
@@ -881,11 +881,11 @@ ignores it) and snapshot-stateless: nothing it holds needs saving.
 
 **The bots.** While the mode is on the bots fight no one and practise
 bounces instead, spread over the map's sites, proven ones first
-([bots.md](../bots.md#practising-bounces)). The nearest
+([bots.md](../../live/bots/bots.md#practising-bounces)). The nearest
 bounce spot is the one with the nearest edge.
 
 **The HUD.** Drawn by Halo 2's own HUD through the HUD kit
-([hud-kit.md](../hud-kit.md), "The superbounce HUD on the kit"), for the
+([hud-kit.md](../../tools/hud-kit/hud-kit.md), "The superbounce HUD on the kit"), for the
 first local player, in one block at the bottom left beside the motion
 tracker: nine charge segments round the tracker's left, bottom and
 right sides, cut from the energy sword's battery strip, which fill a
@@ -899,7 +899,7 @@ the step's verb on the game's prompt line ("Hold (crouch) and walk under", "Let 
 of (crouch)", "Walk out to stand up"); and the game's navpoint over a
 crouch spot while not primed, with the distance in metres, and over the
 chosen strip while primed, with the drop in metres
-([Floor marks](../superbounce.md#floor-marks)).
+([Floor marks](../../live/superbounce/superbounce.md#floor-marks)).
 `crates/extensions/game/src/superbounce_hud.rs` registers it with the
 kit and feeds it each tick from the mode's state (`view`); with the mode
 off every element is hidden. Launch and drop are on the strips' labels
@@ -910,8 +910,8 @@ in the world and in the agent API, not on the HUD.
 Nothing of the mode's HUD is in the middle of the screen but the arming
 bar, at Assault's place, and the game's navpoints, which are where their
 spots are. The readout's three navpoints are the seam
-[targets](../superbounce.md#targets). Each row but the targets row is an
-[option](../superbounce.md#the-huds-options) of the variant: the targets row answers the
+[targets](../../live/superbounce/superbounce.md#targets). Each row but the targets row is an
+[option](../../live/superbounce/superbounce.md#the-huds-options) of the variant: the targets row answers the
 player's own press.
 
 ### The superbounce game type: preview, tutorial
@@ -931,7 +931,7 @@ asks for them:
 4. Jump or fall onto the strip. Fall Assist (Controls) can steer.
 
 No step asks for a button: the landing is the player's own, and the
-last step names the opt-in [fall assist](../superbounce.md#hold-x-the-fall-assist) once,
+last step names the opt-in [fall assist](../../live/superbounce/superbounce.md#hold-x-the-fall-assist) once,
 by its row.
 
 Priming moves step 1 to 2, a bounce spot within 8 m moves 2 to 3, a
@@ -945,12 +945,12 @@ game's own takes the box while it shows. Closing the last step sets the
 
 - The spot is the navpoint's: not primed, the nearest crouch spot;
   primed, the chosen strip, which the
-  [fall assist](../superbounce.md#hold-x-the-fall-assist) steers onto.
+  [fall assist](../../live/superbounce/superbounce.md#hold-x-the-fall-assist) steers onto.
 - No other spot has a marker: no field of rings, no lines between
   spots. While primed, each seam of the targets' set has a line on its
-  collision edge ([Seam lines](../superbounce.md#seam-lines)). The whole level's spots
+  collision edge ([Seam lines](../../live/superbounce/superbounce.md#seam-lines)). The whole level's spots
   are on the flashlight
-  ([The bounce view](../superbounce.md#the-bounce-view)), when the player asks.
+  ([The bounce view](../../live/superbounce/superbounce.md#the-bounce-view)), when the player asks.
 - Not primed and further than 6 world units from the next crouch spot
   (`NEAR_RANGE`), nothing is drawn in the world; the HUD's navpoint
   leads there.
@@ -963,7 +963,7 @@ game's own takes the box while it shows. Closing the last step sets the
 - The marks are rebuilt each guest tick (30 Hz); what moves between
   ticks (the lock-on closing in, the pulses) moves by the wall clock at
   each present, so it is as smooth at 60 or 120 frames a second as at 30
-  ([high-framerate.md](../high-framerate.md)).
+  ([high-framerate.md](../../extensions/game/high-framerate.md)).
 
 ### The superbounce game type: in the air
 
@@ -988,7 +988,7 @@ option is where a game starts; the player's switch lasts that game. The
 readout's targets row, over the arming bar, always says which kinds are
 shown, how many seams of them the map has, and how to change them, the
 flashlight's glyph twice: `Targets: Likely (4)  (W)(W)`, with X's glyph
-on Bumper Jumper ([hud-kit.md](../hud-kit.md#the-superbounce-readout)). It
+on Bumper Jumper ([hud-kit.md](../../tools/hud-kit/hud-kit.md#the-superbounce-readout)). It
 shows once the scan is ready and the map has a spot; `common` on a map
 with nothing proven reads `Targets: Common (0)`. A switch names the new
 kinds on the row at once and flashes it for two seconds. The
@@ -1000,8 +1000,8 @@ and the tag, and after two taps a biped's light is as it was.
 
 **Navpoints.** Two seams have one: the chosen strip (the mode's own,
 on the ground) and the tag. The other seams of the set are
-[seam lines](../superbounce.md#seam-lines), not navpoints: `sbr.target.1` and
-`sbr.target.2` are the [second bounce](../superbounce-game-type.md#the-second-bounce)'s ranked
+[seam lines](../../live/superbounce/superbounce.md#seam-lines), not navpoints: `sbr.target.1` and
+`sbr.target.2` are the [second bounce](../../live/superbounce/superbounce-game-type.md#the-second-bounce)'s ranked
 seams, in the flight after a bounce, and are empty otherwise
 (`superbounce_mode::on_tick`). `superbounce_targets::choose` still
 works out the two nearest seams the player can reach from their height
@@ -1040,21 +1040,21 @@ player's floor is high enough for (`superbounce_charge::nav_target`).
 ### The faced seam: the tag
 
 **The tag.** Holding the flashlight (8 ticks, the hold that opens
-[the bounce view](../superbounce.md#the-bounce-view)) while aiming at one of the mode's
+[the bounce view](../../live/superbounce/superbounce.md#the-bounce-view)) while aiming at one of the mode's
 seams tags it (`Tagger`): the seam nearest the aim's line from the eye,
 within 6 degrees or the angle 0.4 units spans at its distance (`aimed`).
 The tagged seam keeps a navpoint (`sbr.tag`) wherever the player goes,
 reachable or not. Holding on the tagged seam clears the tag; a hold
 aimed at no seam changes nothing; a new game clears it. While primed and
 not falling onto a strip, a tagged seam that is one of the
-[marked](../superbounce.md#the-superbounce-game-type) strips is the chosen strip
+[marked](../../live/superbounce/superbounce.md#the-superbounce-game-type) strips is the chosen strip
 (`superbounce_targets::chosen`), so the mode's navpoint, the take-off,
-the world marker and the [fall assist](../superbounce.md#hold-x-the-fall-assist) follow
+the world marker and the [fall assist](../../live/superbounce/superbounce.md#hold-x-the-fall-assist) follow
 the tag.
 
 `superbounce.state` has the mode in effect, its count, the tag and the
 marked points as `targets`
-([agent-api.md](../../runtime/agent-api.md#superbounce-the-superbounce-game-type)).
+([agent-api.md](../../extensions/agent/agent-api.md#superbounce-the-superbounce-game-type)).
 
 ### The second bounce: when, reached, ranked, shown
 
@@ -1063,18 +1063,18 @@ bounce again, the best seam first
 (`crates/extensions/game/src/superbounce_second.rs`).
 
 **When.** The first local player is in the air and their
-[chain](../superbounce.md#medals) is live (`window`): from the launch to the next
+[chain](../../live/superbounce/superbounce.md#medals) is live (`window`): from the launch to the next
 touchdown, rising or falling.
 
-**Reached.** A seam of the [targets](../superbounce.md#targets)' mode is reached
+**Reached.** A seam of the [targets](../../live/superbounce/superbounce.md#targets)' mode is reached
 (`judge`) when:
 
-- the flight, flown on the [flight model](../superbounce-guide.md#the-flight-model) with the
+- the flight, flown on the [flight model](../../live/superbounce/superbounce-guide.md#the-flight-model) with the
   stick held as it is, comes down to the seam's height within 8 s, at
   the speed the seam needs or faster (the touchdown speed of its last
-  free row against `need_of`, the [one threshold](../superbounce-spots.md#speed) for a scanned
+  free row against `need_of`, the [one threshold](../../live/superbounce/superbounce-spots.md#speed) for a scanned
   strip). A seam over the apex, or just under it, is not;
-- the pursuit of the seam's [landing point](../superbounce-spots.md#the-landing-point) nearest
+- the pursuit of the seam's [landing point](../../live/superbounce/superbounce-spots.md#the-landing-point) nearest
   that landing (`superbounce_assist::stand_near`, `aim_at`;
   `superbounce_flight::pursue`) comes down in the seam's catch: the
   stick, as measured, can get it there;
@@ -1102,12 +1102,12 @@ each other only the better.
   over its need, and beside it `On seam` when the flight comes down in
   its catch with the stick held as it is, `(arrow) Drift` when it does so without the seam's
   drift, else an arrow for the way to steer to its
-  [landing point](../superbounce-spots.md#the-landing-point) and how far.
+  [landing point](../../live/superbounce/superbounce-spots.md#the-landing-point) and how far.
 
 With no seam reached the readout is as on any other fall. The game draws
 no number on a navpoint, so the order is the row's; a navpoint's look
 cannot be changed until its draw record is decoded. The variant's
-`second_bounce` [option](../superbounce.md#the-huds-options) turns all of it off.
+`second_bounce` [option](../../live/superbounce/superbounce.md#the-huds-options) turns all of it off.
 `superbounce.state` has the ranked seams as `targets.second`.
 
 ### The approach guide: marks table
@@ -1115,15 +1115,15 @@ cannot be changed until its draw record is decoded. The variant's
 | Mark | Where | Says |
 |---|---|---|
 | the pipper, a small ring with a cross | where the player's path touches down, on the seam's floor | in the air, the landing itself; on the ground, only while the cue counts to a jump's line, where that jump lands |
-| the box, four corner brackets | on the seam's collision edge, at the point of it beside the landing point ([The landing point](../superbounce-spots.md#the-landing-point)), turned along the edge, 0.6 long and as wide as the catch (0.2): the edge runs through its middle, under the [seam line](../superbounce.md#seam-lines) | dim while the landing is off the seam, lit when it is lined up, and in a fall the phase verdict: green `Will bounce`, or `Too shallow`, `Too high`, `Off edge`, `No drift`, `Don't crouch`; under it, before the jump, the [jump cue](../superbounce.md#the-jump-cue) (`Climb up`, `Walk to line`, `Jump in 0.7 s`, green `Jump now`, `Walk off`) |
+| the box, four corner brackets | on the seam's collision edge, at the point of it beside the landing point ([The landing point](../../live/superbounce/superbounce-spots.md#the-landing-point)), turned along the edge, 0.6 long and as wide as the catch (0.2): the edge runs through its middle, under the [seam line](../../live/superbounce/superbounce.md#seam-lines) | dim while the landing is off the seam, lit when it is lined up, and in a fall the phase verdict: green `Will bounce`, or `Too shallow`, `Too high`, `Off edge`, `No drift`, `Don't crouch`; under it, before the jump, the [jump cue](../../live/superbounce/superbounce.md#the-jump-cue) (`Climb up`, `Walk to line`, `Jump in 0.7 s`, green `Jump now`, `Walk off`) |
 | the ticks, three dashes | from the pipper toward the box | how far off the landing is: they shorten as the two close and go when the landing is caught |
 
 ### The approach guide: which seam, when, impact
 
 **Which seam** (`superbounce_guide::target`). The seam a fall is
 predicted onto (the state's `landing`); else, while primed, the chosen
-strip (the mode's navpoint: the tag, else [the faced seam](../superbounce-game-type.md#the-faced-seam)); else the nearest of the tagged seam and the
-target navpoints' seams within 6 units ([Targets](../superbounce.md#targets)).
+strip (the mode's navpoint: the tag, else [the faced seam](../../live/superbounce/superbounce-game-type.md#the-faced-seam)); else the nearest of the tagged seam and the
+target navpoints' seams within 6 units ([Targets](../../live/superbounce/superbounce.md#targets)).
 
 **When** (`superbounce_guide::strength`). While primed, at any
 distance; not primed, never: before the charge there is nothing to land.
@@ -1131,10 +1131,10 @@ The pipper shows only while the
 landing is within 3 units of the seam's point: the floor it is predicted
 on is the seam's own, which says nothing further out. The marks are
 fullscreen only, as the readout is, and the variant's `approach_guide`
-[option](../superbounce.md#the-huds-options) turns them off.
+[option](../../live/superbounce/superbounce.md#the-huds-options) turns them off.
 
 **The impact** (`superbounce_guide::impact`). The body's free flight is
-flown on the [flight model](../superbounce-guide.md#the-flight-model) with the stick the player
+flown on the [flight model](../../live/superbounce/superbounce-guide.md#the-flight-model) with the stick the player
 holds: each tick the fall speed gains 4.171 / 30 units/s and the
 sideways velocity steps toward what the stick asks for. The flight ends
 on the last tick whose next would be at or under the height the seam
@@ -1163,7 +1163,7 @@ not seen, which is why the pipper stays by the seam.
 **Depth** (`superbounce_guide::depth`). The takeoff solver and the legacy
 chance estimate a landing in the catch by how low the last free row ends
 over the seam: low enough, and the next tick goes deep into it
-([notes/2026-11-22-seam-drop-depth.md](../notes/2026-11-22-seam-drop-depth.md)).
+([notes/2026-11-22-seam-drop-depth.md](../../live/superbounce/notes/2026-11-22-seam-drop-depth.md)).
 The rule is in the seam's own frame, so it reads any seam with a drift:
 with `past` the row's place past the edge along the drift (negative
 before it) and `over` its height over the edge, both for the body's
@@ -1213,7 +1213,7 @@ is full while the drop is in the 3.35 to 3.60 window and fades over the
 next unit outside it; its info row says `Drop 10.5 m  Edge 0.06 m`. **Depth**, above, remains the takeoff solver's
 heuristic and the agent API's legacy chance, not the airborne HUD call.
 
-Fullscreen, while the guide is on a seam the [lock-on](../superbounce.md#lock-on)'s
+Fullscreen, while the guide is on a seam the [lock-on](../../live/superbounce/superbounce.md#lock-on)'s
 brackets are not drawn (`superbounce_world::lock_shown`): the guide's
 box is on the seam in their place, and its green says the fall will bounce. In
 split screen the lock-on's brackets are drawn.
@@ -1221,9 +1221,9 @@ split screen the lock-on's brackets are drawn.
 `superbounce.state` returns the guide as `guide`: the seam's point, the
 call, the pipper, the last free row with its ticks and speed, `caught`,
 `deep` with the margin under the cut and the row's place past the edge,
-the speed along the drift, the fade, in a fall the [chance](../superbounce-guide.md#the-chance),
+the speed along the drift, the fade, in a fall the [chance](../../live/superbounce/superbounce-guide.md#the-chance),
 `chance` (0 to 1) and `chance_capped` (the scan-only cap cut it), and on
-the ground the [jump cue](../superbounce.md#the-jump-cue): `jump_in` (ticks to `Jump
+the ground the [jump cue](../../live/superbounce/superbounce.md#the-jump-cue): `jump_in` (ticks to `Jump
 now`, while counting), `cue` (the box's words) and `takeoff` (the
 takeoff, `walk` true while the cue is not a count). On the ground `deep`
 is the depth of the jump from the line, an estimate that is not on the
@@ -1240,7 +1240,7 @@ row for the same drop checks the row and the call.
 ### The takeoff: lip, two flights, on the map
 
 **The lip.** Where to look comes first from a run: the strip's kept
-ghost or verified run (`superbounce_ghost::lip`, [Ghost runs](../superbounce.md#ghost-runs)),
+ghost or verified run (`superbounce_ghost::lip`, [Ghost runs](../../live/superbounce/superbounce.md#ghost-runs)),
 the last ground frame before the flight that touched down, the way and
 speed of its first tick in the air, and whether that tick was a jump.
 Without one, or when its lip is on no floor, the map is searched
@@ -1259,9 +1259,9 @@ against the drift.
 (`superbounce_capsule::Room::floor_at`, within 0.1, `SAME_FLOOR`; none
 there, no takeoff). Both flights are at the run's speed, the run's own,
 else 0.8 units/s (`WALK_UP`, a walking approach), along the lip's
-heading, flown on the [flight model](../superbounce-guide.md#the-flight-model) holding the
+heading, flown on the [flight model](../../live/superbounce/superbounce-guide.md#the-flight-model) holding the
 stick that keeps that run going (`superbounce_guide::solve`), as the
-[impact](../superbounce.md#the-approach-guide) is:
+[impact](../../live/superbounce/superbounce.md#the-approach-guide) is:
 
 - **a walk-off** from the lip, when it is an edge: the floor 0.1 past it
   (`EDGE_PROBE`) is not its own;
@@ -1269,7 +1269,7 @@ stick that keeps that run going (`superbounce_guide::solve`), as the
   (`TAKEOFF_STEP`), up to 4 units (`JUMP_REACH`) or the floor's end: the
   first band of them, from the lip back, whose landing is good. A press
   leaves the floor 5 ticks later (`PRESS_LEAD`, the drill runs' 4 to 6,
-  [notes/2026-11-21-bot-bounce-sim.md](../notes/2026-11-21-bot-bounce-sim.md)),
+  [notes/2026-11-21-bot-bounce-sim.md](../../live/bots/notes/2026-11-21-bot-bounce-sim.md)),
   so the line is the band moved back by the ground of 5 ticks: where to
   press. Only near the landing window is every step tried: a stretch of
   0.04 (`TAKEOFF_COARSE`) whose two ends land clear of the window on the
@@ -1292,7 +1292,7 @@ it the way to leave, and `Jump from here` or `Drop from here` on it.
 While the player's floor is too low for the strip (feet under its
 `fall` above `stand`, less 0.05) the pin and the HUD's navpoint
 (`superbounce_mode::navpoint`, the state's `navpoint`) are on the
-takeoff, and the strip has no `Land` label ([Floor marks](../superbounce.md#floor-marks)).
+takeoff, and the strip has no `Land` label ([Floor marks](../../live/superbounce/superbounce.md#floor-marks)).
 
 ### The jump cue: table, count, steady
 
@@ -1366,7 +1366,7 @@ point](../superbounce-spots.md#the-landing-point)) the percentage is as worked o
 that is the scan's alone it is 60% at most (`SCAN_ONLY_CAP`): the cut
 and the window are Ascension's proven seam's and are measured nowhere
 else
-([notes/2026-11-22-seam-drop-depth.md](../notes/2026-11-22-seam-drop-depth.md)),
+([notes/2026-11-22-seam-drop-depth.md](../../live/superbounce/notes/2026-11-22-seam-drop-depth.md)),
 so there the rule itself is a guess.
 
 The two softnesses are inferred, not measured. The cut is found to
@@ -1383,7 +1383,7 @@ reference, the script's IR (`rules::header::superbounce_options`,
 `Ir::option_value`). A script that declares none of them takes the defaults.
 `superbounce.state` returns the HUD's as `options`, and `pogo.state` the
 stick's two. The stick's are also read by the spawn's weapon pick, from
-guest memory alone ([pogo-stick.md](../pogo-stick.md#the-loadout)).
+guest memory alone ([pogo-stick.md](../../live/superbounce/pogo-stick.md#the-loadout)).
 
 ### Hold X: when, which strip, steer, button, prompt, where it sits
 
@@ -1392,7 +1392,7 @@ player's X is held
 (pad X, keyboard E by default; the `BUTTON` constant), the player is
 airborne and falling (vertical speed at most 0.5 units/s), and a bounce spot
 passes the reach cone (`judge`), each part flown on the
-[flight model](../superbounce-guide.md#the-flight-model):
+[flight model](../../live/superbounce/superbounce-guide.md#the-flight-model):
 
 - it is below the player, and the flight with the stick held as it is
   comes down to its height within 3 s (`MAX_TIME`);
@@ -1418,7 +1418,7 @@ is judged, and of those that pass (`choose`):
 1. the strip the read before steered onto, while it still passes, so the
    target never changes in the middle of a fall;
 2. else the strip the HUD marks, the navpoint's and the world marker's
-   ([Floor marks](../superbounce.md#floor-marks); `set_marked`, from the mode each tick),
+   ([Floor marks](../../live/superbounce/superbounce.md#floor-marks); `set_marked`, from the mode each tick),
    so the pull is toward the mark the player sees;
 3. else the strip the held landing misses by least, one the fall is
    fast enough for (touchdown speed at least its `need`) before one it is
@@ -1426,12 +1426,12 @@ is judged, and of those that pass (`choose`):
 
 `superbounce.assist` returns the choice: the reason, each strip judged
 with its verdict, and the read the assist last engaged on
-([agent-api.md](../../runtime/agent-api.md#superbounce-the-superbounce-game-type)).
+([agent-api.md](../../extensions/agent/agent-api.md#superbounce-the-superbounce-game-type)).
 
 **The steer.** The aim is the strip's
-[landing point](../superbounce-spots.md#the-landing-point) (`aim_at`: a measured landing as it
+[landing point](../../live/superbounce/superbounce-spots.md#the-landing-point) (`aim_at`: a measured landing as it
 is, a scan's point 0.1 units back along the spot's drift). Each read
-the stick is the [flight model](../superbounce-guide.md#the-flight-model)'s pursuit of it
+the stick is the [flight model](../../live/superbounce/superbounce-guide.md#the-flight-model)'s pursuit of it
 (`superbounce_flight::pursue`): the velocity that covers the rest of the
 way in the ticks left, as a stick, in world axes. In the air the stick
 asks for a velocity, not a push, so `world_to_stick` turns it as it is
@@ -1453,8 +1453,8 @@ the player's body and makes the tap's own choice on each frame
 (`choose_now`, keeping the strip the tap is steering onto), so `Hold X`
 appears on the strip the stick would be steered onto before the button
 is pressed, and turns to `Guiding` once the
-tap reports it is engaged (`assisting`; [the prompts](../superbounce.md#the-superbounce-game-type)).
-Off, there is no choice: no prompt in the air. The [lock-on](../superbounce.md#lock-on)
+tap reports it is engaged (`assisting`; [the prompts](../../live/superbounce/superbounce.md#the-superbounce-game-type)).
+Off, there is no choice: no prompt in the air. The [lock-on](../../live/superbounce/superbounce.md#lock-on)
 does not depend on the assist: it closes in on the predicted landing
 either way.
 
@@ -1469,14 +1469,14 @@ so a film's hook digest does not include it, and it is snapshot-stateless:
 the swallowed-button latch and the test hold are momentary.
 
 The air stick's numbers are the bots' measured ones
-([The flight model](../superbounce-guide.md#the-flight-model)); the guest's own dead zone on a
+([The flight model](../../live/superbounce/superbounce-guide.md#the-flight-model)); the guest's own dead zone on a
 replaced stick is not measured, and is the first thing to check in a lab
 run.
 
 ### The flight model: air stick numbers, held, pursued
 
 The air stick's numbers are the bots' drill runs'
-(`bots::bounce_route`, [notes/2026-11-21-bot-bounce-sim.md](../notes/2026-11-21-bot-bounce-sim.md)):
+(`bots::bounce_route`, [notes/2026-11-21-bot-bounce-sim.md](../../live/bots/notes/2026-11-21-bot-bounce-sim.md)):
 0.035 units/s a tick in every run, braking and pushing, and flights held
 at 0.9 to 1.3 under a full stick. So the air does not keep a run: a
 run-jump at 2.0 units/s and 3.08 up, which would coast 2.87 on in the 43
@@ -1499,7 +1499,7 @@ the surface.
 
 The flight is the body's origin (object `+0x64`). The bounding sphere's
 centre (`+0x30`) rides about 0.4 over it and moves with the pose; the
-approach guide's [depth](../superbounce.md#the-approach-guide) rule is measured on the
+approach guide's [depth](../../live/superbounce/superbounce.md#the-approach-guide) rule is measured on the
 centre, so the guide adds the
 lift the mode reads to a row before it reads the depth.
 
@@ -1507,16 +1507,16 @@ lift the mode reads to a row before it reads the depth.
 
 - **The last 5 units/s.** The upward part of the two impulses on the
   touchdown tick gives 23 units/s over the body's mass; the body gains
-  17.85 ([touchdown tick](../superbounce.md#the-touchdown-tick-trace-stepped)). What the
+  17.85 ([touchdown tick](../../live/superbounce/superbounce.md#the-touchdown-tick-trace-stepped)). What the
   virtual `+0x74` before the −3 write does isn't read either.
 - **What drops the pair.** Entering a crouch and the body going to
   sleep both rebuild it at 0, which ends the effect. How long a stand it
   takes to sleep isn't measured.
 - **60 frames a second.** The player reports no bounces at 60. That isn't
   measured here. The sweep's threshold is a speed and its length one
-  tick ([the bounce rule](../superbounce.md#the-bounce-rule-code-trace)), so a 60 Hz tick
+  tick ([the bounce rule](../../live/superbounce/superbounce.md#the-bounce-rule-code-trace)), so a 60 Hz tick
   would move every window.
-- **The launch rule.** [The bounce rule](../superbounce.md#the-bounce-rule-code-trace)
+- **The launch rule.** [The bounce rule](../../live/superbounce/superbounce.md#the-bounce-rule-code-trace)
   says when the two contacts pinch. How the convex agent (`0x002eeb40`)
   picks the sideways normal, and how the solver (the step at
   `0x00311100`) turns two impulses of 24,000 to 134,000 into 18.5 to 22
@@ -1525,7 +1525,7 @@ lift the mode reads to a row before it reads the depth.
   lunge (body offset from the origin) bounces differently is not
   traced.
 - **Other bounce spots.** Every edge between two floor polygons bounces
-  on Ascension ([the bounce rule](../superbounce.md#the-bounce-rule-code-trace)). Other
+  on Ascension ([the bounce rule](../../live/superbounce/superbounce.md#the-bounce-rule-code-trace)). Other
   maps and other bipeds are not measured.
 
 ### Charge: pair word amount and trace
@@ -1618,11 +1618,11 @@ are far deeper than the one that is known to prime, the note).
    −1.16), which by score alone ranks 13th of 21; Zanzibar's window sill
    (5.22, −26.285, 5.11), under broken glass (break it first; the word
    turns on the jump); and Zanzibar's walk-out place (8.07, −3.01, 4.51)
-   ([Zanzibar's window](../superbounce.md#zanzibars-window-trace-lab-play)).
+   ([Zanzibar's window](../../live/superbounce/superbounce.md#zanzibars-window-trace-lab-play)).
 5. **Stand at the way out.** `stand` is the region's exit sample nearest
    the nearest strip, not the sample nearest the centre: the word turns
    at the way out. The spot also carries `out` and `lip`
-   ([Crouch](../superbounce-spots.md#crouch)).
+   ([Crouch](../../live/superbounce/superbounce-spots.md#crouch)).
 
 `superbounce::scan_map` and `explain_map` read the starting locations
 and the proven places from the map (`superbounce::map_context`);
@@ -1641,7 +1641,7 @@ lips (an estimate from the note's table; `h2 superbounce scan <map>
 
 Which `likely` spots prime is a game run's to say: `superbounce.verify`
 tries each kept spot in the game and writes the map's verified file
-([Verifying spots](../superbounce.md#verifying-spots)), which marks the spots that primed
+([Verifying spots](../../live/superbounce/superbounce.md#verifying-spots)), which marks the spots that primed
 `proven` and the ones that never did `failed`.
 
 ### Crouch spots in the world: marker sizes and fades
@@ -1670,7 +1670,7 @@ and a crouch is for the ground.
 - **On course.** The state's `landing` (`superbounce_assist::predict_on`)
   is there whenever the player is airborne, rising or falling, primed or not:
   of the strips below with no floor between
-  ([the assist's rule](../superbounce.md#hold-x-the-fall-assist)) and a point within
+  ([the assist's rule](../../live/superbounce/superbounce.md#hold-x-the-fall-assist)) and a point within
   3 units of the landing with the stick held as it is, the one it lands nearest the slot of,
   with its `verdict`
   (`OnSlot`, `Fixable` by the assist's reach gate, else `Miss`), `speed`
@@ -1698,7 +1698,7 @@ and a crouch is for the ground.
   (`sim_bench::drops::BOUNCE_VZ`): over a standing jump's launch, 3.08
   (`bots::bounce_route::JUMP_VZ`), so a hop on landing is not a bounce,
   and under every measured bounce, which launch at 4 and over
-  ([Covered seams](../superbounce-spots.md#covered-seams)). The HUD says it in the notification list, and
+  ([Covered seams](../../live/superbounce/superbounce-spots.md#covered-seams)). The HUD says it in the notification list, and
   `superbounce.state` returns the last landing as `last_landing`: the
   outcome, the touchdown's game tick and the origin.
 - **Through the floor.** A primed fall can go through a seam's floor
@@ -1713,8 +1713,8 @@ and a crouch is for the ground.
   or more, or a touchdown by the strip open) and primed (the word −3 on
   the tick before or on that touchdown's tick before). The height is
   the edge's at its point nearest the origin. 0.3 is deeper than any
-  measured bounce's sink (0.07 to 0.23 under the floor, [Traces](../superbounce.md#traces-trace)
-  and [the touchdown tick](../superbounce.md#the-touchdown-tick-trace-stepped)), so a
+  measured bounce's sink (0.07 to 0.23 under the floor, [Traces](../../live/superbounce/superbounce.md#traces-trace)
+  and [the touchdown tick](../../live/superbounce/superbounce.md#the-touchdown-tick-trace-stepped)), so a
   bounce's dip is never one; the radius is the catch (0.1) and the
   capsule's radius (0.175), rounded, and the Zanzibar fall came down
   0.048 off its crease. A touchdown the fall follows was the seam hit:
@@ -1732,7 +1732,7 @@ and a crouch is for the ground.
   nearest of the whole scan, proven or not; absent with none), the speed
   in and the launch. They are for harvesting: the verified file is
   keyed by a scanned spot and written by runs that try it
-  ([Verifying spots](../superbounce.md#verifying-spots)), so one bounce in play proves
+  ([Verifying spots](../../live/superbounce/superbounce.md#verifying-spots)), so one bounce in play proves
   nothing there.
 
 ### Floor marks: land, fade, occlusion detail
@@ -1744,16 +1744,16 @@ and a crouch is for the ground.
   pin stands over it with `Land, 3 m` (the drop, `fall` in whole metres;
   `Land` alone for a standing jump). From a floor too low, with a
   takeoff found, the pin and the navpoint are on the
-  [takeoff](../superbounce.md#the-takeoff) and the strip has no label. In the air it has
-  no pin and no label: the [lock-on](../superbounce.md#lock-on) is the slot's outline,
+  [takeoff](../../live/superbounce/superbounce.md#the-takeoff) and the strip has no label. In the air it has
+  no pin and no label: the [lock-on](../../live/superbounce/superbounce.md#lock-on) is the slot's outline,
   and locked, the mark turns red with the lock.
 - **Near the eye** the ring, the line and the pin fade out: full from
   2.5 units, gone within 1.5 (`near_fade`), so a ring at the feet does
   not fill the screen.
-- **The guide's box.** While the [approach guide](../superbounce.md#the-approach-guide)
+- **The guide's box.** While the [approach guide](../../live/superbounce/superbounce.md#the-approach-guide)
   is on the strip, its box is the strip's only mark: no ring, line or
   pin.
-- **The takeoff.** On the ground the [takeoff](../superbounce.md#the-takeoff)'s bar,
+- **The takeoff.** On the ground the [takeoff](../../live/superbounce/superbounce.md#the-takeoff)'s bar,
   `Jump from here` or `Drop from here`.
 - **Behind geometry.** A mark the map hides from the eye (the segment
   from the eye, 0.62 over the feet, to the mark's anchor crosses a
@@ -1836,7 +1836,7 @@ the log says so, once.
 **Checking it on the lab**
 
 Each of these is a lab run through the agent API
-([agent-api.md](../../runtime/agent-api.md), [lab.md](../../runtime/lab.md)) at
+([agent-api.md](../../extensions/agent/agent-api.md), [lab.md](../../apps/cli/lab.md)) at
 30 frames a second, read every tick at pinned ticks:
 
 - **The phases.** Play back the recorded forced crouch (above, "The
@@ -1855,7 +1855,7 @@ Each of these is a lab run through the agent API
   within 2. Then creep at 0.02, 0.05 and 0.1 units/s for the speed
   limit.
 - **Each kept crouch spot, and each strip.** `superbounce.verify`
-  ([Verifying spots](../superbounce.md#verifying-spots)).
+  ([Verifying spots](../../live/superbounce/superbounce.md#verifying-spots)).
 - **The landing report.** The recorded jump with the word at −3, at 0,
   from a lower take-off and 0.3 to the side: `bounce`, `not primed`,
   `too slow` and `missed` in turn. `superbounce.verify {"kind":"drop"}`
@@ -1968,7 +1968,7 @@ the mode's spots (failed ones hidden, "The superbounce game type"),
 `superbounce.spots` (`status`), and the bots, which route by proven spots
 first, never by failed ones, start a walking prime where the working
 trial started and along its way in, and aim a drop at the working
-landing point from the working height ([bots.md](../bots.md)). A person can
+landing point from the working height ([bots.md](../../live/bots/bots.md)). A person can
 edit the file; a later batch replaces the entries it tried.
 
 No game has run a batch yet: the defaults (the grid, the speeds, the
@@ -1978,13 +1978,13 @@ tick counts) are first guesses to tune on the lab.
 
 **Recording.** The mode's tick hands every player's reads and the medal
 chain's awards to the recorder. It records the bots (phantoms; they
-practise bounces while the mode is on, [bots.md](../bots.md#practising-bounces))
+practise bounces while the mode is on, [bots.md](../../live/bots/bots.md#practising-bounces))
 and, while `superbounce.verify` runs, the local player's trials. Each
 such player has a track of its last minute of ticks: the origin, the
 aim's yaw, the vertical speed, the airborne bit, the level pair's word
 and the crouch request (unit flags bit 23). A teleport (more than 3
 units in a tick), a new unit or a gap in the ticks starts it again.
-When the chain files a bounce ([Medals](../superbounce.md#medals)), 3 ticks after its
+When the chain files a bounce ([Medals](../../live/superbounce/superbounce.md#medals)), 3 ticks after its
 touchdown as its launch window closes, the track counts the flight from
 the touchdown (its launch the best vertical speed since), follows the
 climb to its top (the first tick not rising, or 90 ticks) and makes the
@@ -2012,7 +2012,7 @@ forced crouch keeps it), and the jump is the take-off it caused.
 files. A run that primed itself (a crouch before the touchdown) beats
 one whose word was set for it (a verifier's drop); then the shorter run
 wins; then the higher launch. A kept run also marks its spot proven in
-the verified file ([Verifying spots](../superbounce.md#verifying-spots)), landing offset
+the verified file ([Verifying spots](../../live/superbounce/superbounce.md#verifying-spots)), landing offset
 and launch with it, unless the spot is proven already. A ghosts file
 that cannot be read (another version, a damaged line) is named in the
 log and is not written over.
@@ -2049,7 +2049,7 @@ it again. Leaving the map or the mode stops it.
 The button is X (`superbounce_ghost::BUTTON`, read by the fall assist's
 input tap), except on the Bumper Jumper layout, where it is B
 (`BUTTON_BUMPER_JUMPER`): there X is the flashlight, which drives the
-[bounce view](../superbounce.md#the-bounce-view). The tap reads the first local player's
+[bounce view](../../live/superbounce/superbounce.md#the-bounce-view). The tap reads the first local player's
 button-layout byte from the profile (`layout_glue`'s settings record,
 `+4`) every read (`publish_layout`, `button_for`); a layout it cannot
 read, or any other layout, is X. The prompt shows the chosen button's
@@ -2059,7 +2059,7 @@ only in the air, so a press counts only while the player is on the ground
 and the two never clash. On the keyboard it is X's key.
 
 **Playback runs on the clock.** The frames are 1/30 s apart (the guest
-tick is 30 Hz at every display rate, [high-framerate.md](../high-framerate.md)).
+tick is 30 Hz at every display rate, [high-framerate.md](../../extensions/game/high-framerate.md)).
 The world-line source captures the run, its start time and the viewer
 with each image; each present asks for the pose at its own present time
 and gets the origin and facing interpolated between the two frames
@@ -2074,7 +2074,7 @@ it faces (`marks`).
 
 `superbounce.ghosts` lists the map's runs, the one looked at, the prompt
 and the playback; `superbounce.ghost_show` plays one by its index or
-stops it ([agent-api.md](../../runtime/agent-api.md#superbounce-the-superbounce-game-type));
+stops it ([agent-api.md](../../extensions/agent/agent-api.md#superbounce-the-superbounce-game-type));
 with the feature off it refuses to play one.
 
 No game has recorded or shown a run yet. To check one on the lab: turn
@@ -2084,13 +2084,13 @@ read `playing` until `done`; the figure itself needs a windowed run.
 
 ### The rule: touchdown, bounce detail
 
-- **A touchdown** is the one [Landings](../superbounce-landings.md#landings) uses
+- **A touchdown** is the one [Landings](../../live/superbounce/superbounce-landings.md#landings) uses
   (`superbounce_charge::touchdown`): the tick before was airborne and
   falling at 1 unit/s or more, and this tick has stopped falling (over
   −0.5), launched, or landed. Here it counts anywhere on the map, by a
   strip or not.
 - **A bounce** is a touchdown the landing classifier files as `bounce`
-  once its launch window closes ([Landings](../superbounce-landings.md#landings): the best
+  once its launch window closes ([Landings](../../live/superbounce/superbounce-landings.md#landings): the best
   vertical speed of the touchdown tick and the 3 after reaches 3.5
   units/s, `superbounce_charge::judge`), with the word at −3 on the
   tick before. The chain holds each touchdown that could be one
@@ -2102,7 +2102,7 @@ read `playing` until `done`; the figure itself needs a windowed run.
   strip names it, the nearest within 0.5
   (`superbounce_charge::landing_spot`), by `superbounce_chain::spot_id`,
   and a running rules script hears it as `on bounce`
-  ([the game type](../superbounce.md#the-superbounce-game-type)). A bounce off every
+  ([the game type](../../live/superbounce/superbounce.md#the-superbounce-game-type)). A bounce off every
   strip earns its medals and is recorded with no strip (`Award::spot`
   `None`); `on bounce` does not hear it, as it has no strip id to give,
   and `on launch` hears it with the strip `none`.
@@ -2110,8 +2110,8 @@ read `playing` until `done`; the figure itself needs a windowed run.
 ### The rule: Monster Bounce thresholds and community definition
 
   under it: 7.97 to 13.22 over the six traced bounces
-  ([Traces](../superbounce.md#traces-trace)) and 12.31 to 12.45 with the word set
-  ([the pair word](../superbounce.md#the-pair-word-trace-lab-playback)); 16 is about a
+  ([Traces](../../live/superbounce/superbounce.md#traces-trace)) and 12.31 to 12.45 with the word set
+  ([the pair word](../../live/superbounce/superbounce.md#the-pair-word-trace-lab-playback)); 16 is about a
   fifth over the top of them. The number is reasoned from those, not
   measured: no Monster has been traced (**Open**). The community's
   definition (Halo Fandom wiki and Halopedia, "Super bouncing") is a
@@ -2134,7 +2134,7 @@ read `playing` until `done`; the figure itself needs a windowed run.
   - a tick with the airborne bit clear, from the third tick after the
     bounce's touchdown on, the tick its window closes (`CLEAR_FROM`; a
     soft landing at the top of the flight is no touchdown);
-  - a fall through a strip's floor (`through`, [Landings](../superbounce-landings.md#landings)),
+  - a fall through a strip's floor (`through`, [Landings](../../live/superbounce/superbounce-landings.md#landings)),
     which arms a Bounced (below);
   - the player's unit changing or going (a death, a respawn, a
     vehicle), or its origin moving more than 3 units in a tick
@@ -2148,7 +2148,7 @@ do is bounce. There is no clock. Halo 2's multi-kill count has one: the
 kill adds to the count when the last kill's tick is inside a window the
 caller passes, and restarts it at 1 otherwise (**Code** `0x001ea733` to
 `0x001ea751`; the count is the stat row's multiple-kill counter,
-[live-gamestate.md](../../live/live-gamestate.md)). A flight off a +12.4
+[live-gamestate.md](../../retail/live-gamestate.md)). A flight off a +12.4
 launch is 6 s back to the same floor and 18 units high (gravity 4.15),
 longer than a multi-kill's 4 s, and a flight cannot be stretched, so
 the ground is the better test.
@@ -2185,7 +2185,7 @@ before the unit went,
   for a bounce).
 
 The second is a fall through a strip's floor: the `through` of
-[Landings](../superbounce-landings.md#landings) (`superbounce_charge::through`: the origin crosses
+[Landings](../../live/superbounce/superbounce-landings.md#landings) (`superbounce_charge::through`: the origin crosses
 0.3 under the edge within 0.3 of it, moving down, primed or in a live
 chain) arms a Bounced, and the unit going within 300 game ticks
 (`superbounce_chain::BOUNCED_TICKS`, 10 s) earns it, whatever the
@@ -2231,7 +2231,7 @@ A chain needs a bounce with no crouch between it and the last one.
 - The word is still −3 after the bounce tick (**Trace**, [the touchdown
   tick](../superbounce.md#the-touchdown-tick-trace-stepped)).
 - The word stayed −3 through 175 ticks of walking, a run-up and a jump
-  (**Trace**, [the pair word](../superbounce.md#the-pair-word-trace-lab-playback)), and
+  (**Trace**, [the pair word](../../live/superbounce/superbounce.md#the-pair-word-trace-lab-playback)), and
   nothing in the pair pass takes −3 back; only a crouch or a sleep
   rebuilds the pair at 0 (**Code**).
 - So a player who neither crouches nor stands still is primed for the
@@ -2292,7 +2292,7 @@ another console's players' are recorded and not shown. The glyphs, the
   them (**Code**: an older `Record::decode_telemetry` returns nothing for
   an unknown kind, and an older `film::privacy`, which cannot decode the
   record, keeps it private). An older film has no bounces.
-  [film-format.md](../film-format.md) lists the kinds.
+  [film-format.md](../../live/film/film-format.md) lists the kinds.
 - **Live.** `Superbounce` and `Bounced` are in `game::CLIENT_GAME_EVENTS`,
   so the host may append them and the server keeps them in the game's
   events, in both homes (`live-server`; the Worker runs the same `Live`
@@ -2304,10 +2304,10 @@ another console's players' are recorded and not shown. The glyphs, the
   is released before the consoles that send them. A game's snapshot
   serves its last 100 `bounces` (each with `monster` when true) and `bounced` beside its `kills`; the
   stats summary counts `bounces` and `bounced` in the totals and in an
-  account's row ([live-api.md](../../live/live-api.md#stats-summary)). Live
+  account's row ([live-api.md](../../live/live-server/api/live-api.md#stats-summary)). Live
   projects the medals from them at ingest with the Tracker's projection
   (`film::events::medals::Projection`) and serves them in the game's and
-  the account's `medals` ([live-api.md](../../live/live-api.md#medals)). The
+  the account's `medals` ([live-api.md](../../live/live-server/api/live-api.md#medals)). The
   site reads those for the carnage report, a game's preview, the medal
   chest and the service record; it does not count medals itself. A bot's
   bounces are in the game's record and the summary's totals, and in no
@@ -2316,7 +2316,7 @@ another console's players' are recorded and not shown. The glyphs, the
   after its id (`web/public/art/medals/<id>.webp` and `@2x`, original
   art, `web/public/art/ART.md`), or the game's own medal from the
   owner's disc where the server has game art
-  ([web-viewer.md](../../live/web-viewer.md), `medalKey`). The disc has no
+  ([web-viewer.md](../../live/web/web-viewer.md), `medalKey`). The disc has no
   bounce medal, so `medalKey` gives none for the eight ids; the pack's
   eight are drawn from the HUD glyphs' pixels (`scripts/superbounce-medals.py`
   makes the glyphs; the site's files are their nearest-neighbour upscale)
@@ -2346,7 +2346,7 @@ row, as `superbounce.assist_test` holds X without a pad.
 ### Checking the medals on the lab
 
 Lab runs through the agent API at 30 frames a second, as
-[above](../superbounce-landings.md#checking-it-on-the-lab):
+[above](../../live/superbounce/superbounce-landings.md#checking-it-on-the-lab):
 
 - **The word in flight.** The recorded bounce, then `havok.agents`
   every tick to the next touchdown: the word stays −3 and the pair is
@@ -2383,7 +2383,7 @@ the map-view set of 2026-11-21 (concepts 1, 3, 4 and 6).
 | Nothing | Two blips on the tracker, drawn as the game's own are, filled dots: the next spot (the navpoint's) is a dot with a ring round it, and the spot after it, the landing a next crouch spot pairs with, a smaller, fainter dot. One out of the tracker's range sits on its rim, toward the spot. No other spot is on the tracker (`tracker_blips`, `TRACKER_MARKS`). Hidden while the variant turns the tracker off. |
 | Tap the flashlight | A scan pulse. A ring leaves the player at 40 units a second and crosses the tracker; each spot in the world lights as it passes, settles and is gone 4 s after it lit. |
 | Hold the flashlight | Every spot on the level is marked in the world: a small upright ring or diamond with its distance in metres (none past 40 m), dashed and dimmer when a wall is between it and the player, a chevron over or under it for a floor above or below, and a dashed line from each crouch spot to its landing. The tracker grows to twice its size into a map: the floors from the collision within 50 m and from 2.5 units below to 1.5 above the player's feet, their outline, the spots and pairs, every proven spot out of range on its rim, turned so ahead is up. Let go and it shrinks back. |
-| Tap the flashlight twice | Each tap pulses, and the pair switches the kinds of seam the seam lines show ([Targets](../superbounce.md#targets)). |
+| Tap the flashlight twice | Each tap pulses, and the pair switches the kinds of seam the seam lines show ([Targets](../../live/superbounce/superbounce.md#targets)). |
 
 Proven spots are drawn at full strength, likely ones at half, as the
 mode's other marks. Everything is in the HUD's colour (`0x00468c84`,
@@ -2397,7 +2397,7 @@ it. The press is read, never taken from the game: on a converted Halo 1
 map the light and the view come on together. A press let go within 8
 ticks (0.27 s) is a tap; held 8 ticks it is a hold until let go
 (`TAP_TICKS`). The ghost runs take X on the ground, and B on Bumper
-Jumper, where the flashlight is X ([Ghost runs](../superbounce.md#ghost-runs)), so a press
+Jumper, where the flashlight is X ([Ghost runs](../../live/superbounce/superbounce.md#ghost-runs)), so a press
 never does both.
 
 ### The bounce view: wall, floors, tracker, frame rate
@@ -2426,7 +2426,7 @@ drawn on top of each other.
 **The tracker's place** is the retail tracker's, `rects::TRACKER` of the
 HUD kit (x 47..130, y 360..443 at 640 by 480 fullscreen, centre 40.5
 right and 42.5 up from the HUD frame's bottom-left corner, which is read
-at `0x004b9dd8`; [hud-kit.md](../hud-kit.md#anchors-the-safe-area-and-scaling)).
+at `0x004b9dd8`; [hud-kit.md](../../tools/hud-kit/hud-kit.md#anchors-the-safe-area-and-scaling)).
 A blip at the range's edge sits 35 HUD pixels from the centre (S: the
 blip disc's own radius is not decoded). The range is the `hudg`'s
 `radar_range` (`+0x290`), as the bots' radar reads it, or 25 m without
@@ -2472,7 +2472,7 @@ No game was run for this section.
 
 Single lines whose names or values the page no longer carries.
 
-- (`crates/live/superbounce`, `h2 superbounce scan`), and [Medals](../superbounce.md#medals),
+- (`crates/live/superbounce`, `h2 superbounce scan`), and [Medals](../../live/superbounce/superbounce.md#medals),
 - tick's gravity, is over 5.4465 units/s (the wrapper shape's `+0x20`,
 - tick length × 0.15 (`0x004407b8`).
 - (`superbounce::map_polys`). A surface's polygon is its ring by the
@@ -2483,15 +2483,15 @@ Single lines whose names or values the page no longer carries.
 - running rules script first: `on touchdown(p, down, up)` for a landing,
 - `on launch(p, spot, speed)` for a landing judged a bounce, `on
 - (`superbounce_chain::spot_id`), `chain` its count and `monster` whether
-| targets | the scan is ready and the map has a spot | the kinds of seam the [targets](../superbounce.md#targets) are on, how many of them, and the flashlight's glyph twice, the double tap that switches them: `Targets: Likely (4)  (W)(W)`; it flashes for two seconds after a switch |
+| targets | the scan is ready and the map has a spot | the kinds of seam the [targets](../../live/superbounce/superbounce.md#targets) are on, how many of them, and the flashlight's glyph twice, the double tap that switches them: `Targets: Likely (4)  (W)(W)`; it flashes for two seconds after a switch |
 | speed | moving | an arrow for the way of travel against the aim and the horizontal speed in metres a second, `(arrow) 7.2 m/s`; while falling, the fall speed after it |
-| fall | airborne and falling toward a strip (the state's `landing`) | a bar, the touchdown speed the fall gives over the speed the strip needs, full when fast enough; beside it `On seam` when the landing with the stick held as it is ([the flight model](../superbounce-guide.md#the-flight-model)) is caught and drifting the seam's way, `(arrow) Drift` when it is caught and is not, `Out of reach` (no arrow, the bar kept) when it is off the seam and the stick cannot bring it in (the prediction's `Course::Miss`), else an arrow for the way to push and how far the landing is from the seam's [landing point](../superbounce-spots.md#the-landing-point), `(arrow) 0.40 m`; no percentage follows |
+| fall | airborne and falling toward a strip (the state's `landing`) | a bar, the touchdown speed the fall gives over the speed the strip needs, full when fast enough; beside it `On seam` when the landing with the stick held as it is ([the flight model](../../live/superbounce/superbounce-guide.md#the-flight-model)) is caught and drifting the seam's way, `(arrow) Drift` when it is caught and is not, `Out of reach` (no arrow, the bar kept) when it is off the seam and the stick cannot bring it in (the prediction's `Course::Miss`), else an arrow for the way to push and how far the landing is from the seam's [landing point](../../live/superbounce/superbounce-spots.md#the-landing-point), `(arrow) 0.40 m`; no percentage follows |
 | miss | after a landing by a strip that did not bounce: held three seconds, then until the next real fall toward a strip (falling at 1 unit/s or faster with a landing predicted), five seconds at most; a bounce takes it down at once. A hop, a jump or a step off a kerb in those three seconds leaves it, as does a landing with no line to give. Between lives its clock stops, so it stays through the respawn countdown | `Not primed`, `Missed seam by 0.31 m` (the origin's distance to the edge), `Too slow: 12.4 of 16.5 m/s` (the speed in and the strip's need), `No bounce: on seam at 17.2 m/s`, or `Fell through at 17.2 m/s`, which outranks the others: it replaces any line, and only a bounce replaces it. In the hold another miss replaces the line only with a higher speed in |
 - from `crates/extensions/game/src/superbounce_world.rs` (`frame`,
 - `targets`, `figures`, and the lock-on's `LockMarks`): a bold ring on the
 - subset of the scan (`superbounce_mode::marked`, applied where the map's
 - a strip is marked by its `verified` flag (`superbounce_mode::verified`:
-| learned | the sim's training closed on it: a `learned` line with a hit in the map's learned file ([bounce-search.md](../bounce-search.md)) |
+| learned | the sim's training closed on it: a `learned` line with a hit in the map's learned file ([bounce-search.md](../../live/bots/training/bounce-search.md)) |
 - `guide`; the state's `phase` also feeds the readout when the guide is
 - (`superbounce_guide::place`, placed each tick by the mode,
 - `superbounce_mode::takeoff_for`, into the state's `takeoff`).
@@ -2499,9 +2499,9 @@ Single lines whose names or values the page no longer carries.
 | `velocity` | bool, on | no speed row |
 | `alignment` | bool, on | no fall row: no bar, no steer line |
 | `miss_info` | bool, on | no miss row |
-| `medals` | bool, on | no medal line in the notification list and no announcer line; the chain, the score and the recorded events are unchanged ([Medals](../superbounce.md#medals)) |
-| `charge_segments` | bool, on | no segments round the motion tracker ([hud-kit.md](../hud-kit.md), "The charge segments"); priming is the arming bar, the prompt line and the notifications |
-| `pogo` | bool, on | no Pogo Stick: the secondary weapon is the variant's own ([pogo-stick.md](../pogo-stick.md)) |
+| `medals` | bool, on | no medal line in the notification list and no announcer line; the chain, the score and the recorded events are unchanged ([Medals](../../live/superbounce/superbounce.md#medals)) |
+| `charge_segments` | bool, on | no segments round the motion tracker ([hud-kit.md](../../tools/hud-kit/hud-kit.md), "The charge segments"); priming is the arming bar, the prompt line and the notifications |
+| `pogo` | bool, on | no Pogo Stick: the secondary weapon is the variant's own ([pogo-stick.md](../../live/superbounce/pogo-stick.md)) |
 | `pogo_style` | `unsc`, `covenant` or `forerunner`; `unsc` | picks the stick's look; it has no off |
 - (`superbounce.fall_assist`, off by default, a row at the end of the
 - Controls list that a press turns on or off; `crates/extensions/game/src/setting_defs.rs`,

@@ -52,7 +52,7 @@ fn every_point_has_its_shape_in_the_image() {
     all.extend(engine::sim_anim::manager::bodies().map(|b| points::by_base(b.entry).unwrap_or(&b.point)));
     let leaves: Vec<Point> = guest_layout::abi::OVERRIDES
         .iter()
-        .map(|o| Point::new(o.name, o.addr, Sig::Opaque, "docs/engine/README.md"))
+        .map(|o| Point::new(o.name, o.addr, Sig::Opaque, "docs/rewrites/engine/README.md"))
         .collect();
     all.extend(leaves.iter());
 

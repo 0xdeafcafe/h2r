@@ -1,5 +1,5 @@
 //! `clipboard.*`, `drop.*` and `shortcut.list`: the window's copy and
-//! paste, its drags and its key table (docs/editor/studio-redesign.md,
+//! paste, its drags and its key table (docs/apps/studio/studio-redesign.md,
 //! "Interaction"). Every edit goes through `Action::Clipboard` or
 //! `Action::Drop`, so an agent's paste or drop is the window's, one undo
 //! step.

@@ -1,5 +1,5 @@
-//! A client film's machine tape (docs/game/film-format.md, "The machine
-//! tape"; docs/game/theater-research.md, "What the recorder captures").
+//! A client film's machine tape (docs/live/film/film-format.md, "The machine
+//! tape"; docs/live/theater-state/theater-research.md, "What the recorder captures").
 //!
 //! A client of a System Link or Live game is sent state, not every
 //! player's updates, so its game is not replayed from the simulation's
@@ -34,7 +34,7 @@ pub const MAX_BLOCK_BYTES: usize = 8 << 20;
 pub const MAX_ARGS: usize = 16;
 
 /// Whose game a film is, as the recording machine played it
-/// (docs/game/film-format.md, "The machine tape"). A film without one is `Local`.
+/// (docs/live/film/film-format.md, "The machine tape"). A film without one is `Local`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Role {

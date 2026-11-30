@@ -23,7 +23,7 @@ int32_t h2host_status(H2Host *host);
 // Why it is not running (UTF-8), or "". Valid until the next call.
 const char *h2host_message(H2Host *host);
 
-// The game's virtual keyboard (docs/input/host-keyboard.md). Once per frame:
+// The game's virtual keyboard (docs/platform/input/host-keyboard.md). Once per frame:
 // 1 a text field opened (show the system keyboard), -1 it closed (hide it),
 // 0 nothing new.
 int32_t h2host_text_edge(H2Host *host);
@@ -45,7 +45,7 @@ bool h2host_overlay_wanted(uint32_t physical_pads, bool keyboard_shown);
 // on-screen controls have neither.
 bool h2host_button(H2Host *host, int32_t button, bool down);
 
-// iOS touch controls (docs/runtime/ios.md, crates/platform/input/src/touch.rs). The
+// iOS touch controls (docs/apps/h2host/ios.md, crates/platform/input/src/touch.rs). The
 // buttons held, as H2_TOUCH_* bits, named for the pad control they press.
 enum {
     H2_TOUCH_A = 1u << 0, // Jump

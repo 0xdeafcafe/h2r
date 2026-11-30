@@ -24,5 +24,5 @@ The Textures tool's canvas in `h2-editor`: an RGBA8 image in shared tiles, a bru
 
 ## Docs
 
-- [editor/modeling.md](../../../docs/editor/modeling.md), "Texture editing"
-- [editor/realtime-edits.md](../../../docs/editor/realtime-edits.md), the pixel push the dirty log feeds
+- [editor/modeling.md](../../../docs/tools/mesh-edit/modeling.md), "Texture editing"
+- [editor/realtime-edits.md](../../../docs/apps/studio/realtime-edits.md), the pixel push the dirty log feeds

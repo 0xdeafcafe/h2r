@@ -1,5 +1,5 @@
 //! The part of a unit's body (a biped's or a vehicle's) that every unit
-//! shares, as a typed record (docs/engine/sim-world-design.md, "Objects in
+//! shares, as a typed record (docs/rewrites/sim-world/sim-world-design.md, "Objects in
 //! particular", step 2, slice K1): the bytes `0x12c..0x348` of
 //! [`ObjectRecord::body`](crate::ObjectRecord), after the
 //! [`ObjectCore`](crate::ObjectCore) and before the biped's or the

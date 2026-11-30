@@ -1,4 +1,4 @@
-//! Visibility in Rust (docs/graphics/native-visibility.md; slice R4 of
+//! Visibility in Rust (docs/rewrites/native-render/world/native-visibility.md; slice R4 of
 //! docs/graphics/retire-d3d.md): the main view's and the lights' visible
 //! clusters and object lists, and the main view's records, computed from
 //! the structure's portal graph, the observer camera and the sim's object

@@ -317,7 +317,7 @@ pub fn forbidden_files(dir: &Path) -> Vec<String> {
 }
 
 /// Files of `loaded` that the tag store at `store` holds
-/// (docs/engine/asset-store.md, "Rules and limits"): a raw resource by that
+/// (docs/tools/workspace/asset-store.md, "Rules and limits"): a raw resource by that
 /// SHA-256 (`<store>/raw/<hh>/<sha256>`), or a tag file with those bytes
 /// (`<store>/tags/**`, read only where one is as long as a file of the
 /// package). The user's own store is the retail list on their machine: no

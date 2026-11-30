@@ -8,8 +8,8 @@
 //! `rules.get`'s `reload` reads the game's answer. `rules.external` opens
 //! the script in VS Code or Zed, and `rules.run` runs it over a scenario
 //! on the fake game, as `h2 rules run` does; the editor extensions'
-//! commands call both (`h2 rules lsp`). docs/editor/agent-api.md,
-//! docs/editor/editor-guide.md ("Game type scripts", "Scripts in VS Code
+//! commands call both (`h2 rules lsp`). docs/apps/studio/agent-api/agent-api.md,
+//! docs/apps/studio/guide/editor-guide.md ("Game type scripts", "Scripts in VS Code
 //! and Zed").
 
 use std::path::{Path, PathBuf};
