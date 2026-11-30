@@ -15,6 +15,7 @@ import { For, Show, createEffect, createSignal, on, onCleanup, onMount } from "s
 import { followVisibility } from "./workerFrames";
 import type { Opened } from "./disc";
 import { LIFTER_MODULE, RUNTIME_GLUE, RUNTIME_MODULE, discImage, liftCacheWanted, outcomeName, parseStep, ticksText, type GameReply, type GameRequest } from "./liftedRun";
+import { padPorts } from "./padPorts";
 import { Held, VIEW_KEYS, gameFocused, portNames, portReports } from "./pageInput";
 import { devicePixels, hasWebGpu } from "./sceneFiles";
 import { publicPath, siteFile } from "./siteBlobs";
@@ -94,13 +95,14 @@ export function LiftedGame(props: {
     canvas.focus();
     if (!locked()) void Promise.resolve(canvas.requestPointerLock()).catch(() => {});
   };
-  // Once a frame: the pads (at rest out of focus), and what came since.
+  // Once a frame: the pads on their ports (./padPorts.ts; at rest out of
+  // focus), and what came since.
   const post = () => {
     const now = focused();
     if (wasFocused && !now) held.release();
     wasFocused = now;
     const pads = ownedPads();
-    worker?.postMessage({ op: "input", ...held.take(portReports(pads, now), portNames(pads)) } satisfies GameRequest);
+    worker?.postMessage({ op: "input", ...held.take(portReports(pads, now, padPorts), portNames(pads, padPorts)) } satisfies GameRequest);
     frame = requestAnimationFrame(post);
   };
 

@@ -40,7 +40,7 @@ test("sticks are x low, y high, with the browser's down turned to the Xbox's up"
   expect((right >>> 16) << 16 >> 16).toBe(-32767);
 });
 
-test("connected pads fill the ports in order, and rest out of focus", () => {
+test("connected pads take the free ports in order, and rest out of focus", () => {
   const ports = portReports([null, pad([0]), null, pad([1])], true);
   expect(ports.length).toBe(4);
   expect(ports[0]?.[1]).toBe(0xff);

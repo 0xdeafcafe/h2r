@@ -9,14 +9,16 @@
 // shown, the window focused and focus on the game, not on the page's own
 // panel. Out of focus a connected pad reports at rest, so the game sees no
 // pad come or go, and the keys and buttons held are let go.
+//
+// Pads keep their ports (./padPorts.ts): one that unplugs leaves its port
+// empty, and the others stay where they are.
+
+import { PadPorts, type PortPad } from "./padPorts";
 
 /** `h2rt_pad`'s words for one port: wButtons, the eight analog bytes (A, B,
  * X, Y, Black, White, left and right trigger) as two little-endian words,
  * and each stick as x in the low 16 bits and y (up) in the high. */
 export type PadWords = readonly [buttons: number, analogLo: number, analogHi: number, left: number, right: number];
-
-/** The controller ports the runtime fills. */
-export const PORTS = 4;
 
 /** A connected pad at rest. */
 export const AT_REST: PadWords = [0, 0, 0, 0, 0];
@@ -78,22 +80,18 @@ export const VIEW_KEYS: readonly string[] = ["Backquote"];
  * every button is the game's. */
 export const viewButton = (pad: PadLike): number | null => (playStation(pad.id) ? 17 : null);
 
-/** The browser's pads on the runtime's ports: connected ones in order,
- * the first four. `null` is an empty port. Out of focus each reports at
- * rest. */
-export function portReports(pads: readonly (PadLike | null)[], focused: boolean): (PadWords | null)[] {
-  const ports: (PadWords | null)[] = pads.filter((p): p is PadLike => p != null).slice(0, PORTS).map((p) => (focused ? padWords(p) : AT_REST));
-  while (ports.length < PORTS) ports.push(null);
-  return ports;
+/** The browser's pads on the runtime's ports, as `ports` keeps them
+ * (./padPorts.ts: a pad stays on its port until it unplugs). `null` is an
+ * empty port. Out of focus each reports at rest. */
+export function portReports(pads: readonly (PortPad | null)[], focused: boolean, ports: PadPorts = new PadPorts()): (PadWords | null)[] {
+  return ports.assign(pads).map((p) => (p == null ? null : focused ? padWords(p) : AT_REST));
 }
 
 /** Each port's pad's name, the browser's `Gamepad.id` (`null` for an
- * empty port), in `portReports`' order: the runtime tells a PlayStation
- * pad by it, and shows its button icons. */
-export function portNames(pads: readonly (PadLike | null)[]): (string | null)[] {
-  const names = pads.filter((p): p is PadLike => p != null).slice(0, PORTS).map((p) => p.id ?? null);
-  while (names.length < PORTS) names.push(null);
-  return names;
+ * empty port), on `ports` as `portReports` puts them: the runtime tells a
+ * PlayStation pad by it, and shows its button icons. */
+export function portNames(pads: readonly (PortPad | null)[], ports: PadPorts = new PadPorts()): (string | null)[] {
+  return ports.assign(pads).map((p) => (p == null ? null : (p.id ?? null)));
 }
 
 /** Whether input goes to the game: the tab shown, the window focused, and
