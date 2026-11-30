@@ -19,7 +19,7 @@ use crate::x;
 
 const NONE: u32 = u32::MAX;
 /// `[0x470fa0]`: a `.data` word, all ones as loaded, that `1e22d0` writes into an actor's table.
-const WORD_470FA0: u32 = u32::MAX;
+pub(crate) const WORD_470FA0: u32 = u32::MAX;
 
 /// Guest address to Rust path, one row per ported function of this module.
 pub const PORTS: &[Port] = &[

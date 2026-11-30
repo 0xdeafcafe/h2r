@@ -40,8 +40,7 @@ pub async fn f1a8320(cx: &mut AiCx<'_>, actor: Handle) {
     call(cx, 0x1a8320, &[(Reg::Edx, actor.raw())], &[]).await;
 }
 
-/// `1df950` (`di` a team, `bx` another): the pair's value is marked from the first
-/// table row that holds both.
+/// `1df950` (`di` a team, `bx` another): restarts the timer's ticks.
 pub async fn f1df950(cx: &mut AiCx<'_>, a: i16, b: i16) {
     call(cx, 0x1df950, &[(Reg::Edi, a.word()), (Reg::Ebx, b.word())], &[]).await;
 }
@@ -753,7 +752,23 @@ pub async fn f203360(cx: &mut AiCx<'_>, squad: u32) {
     call(cx, 0x203360, &[], &[squad]).await;
 }
 
-/// `203d70` (stack 0 an actor, stack 1 a squad word, stack 2 a flag; `ret 0xc`): puts the actor in the squad.
+/// `1a80e0` (stack 0 an actor, stack 1 a behaviour, stack 2 a flag, `ret 0xc`): starts the behaviour on
+/// the actor's bottom layer (`1dfb90` hands it 1 for a character that is not a mounted one, `0x72` for one that is).
+pub async fn f1a80e0(cx: &mut AiCx<'_>, actor: Handle, behaviour: u32, flag: u32) {
+    call(cx, 0x1a80e0, &[], &[actor.raw(), behaviour, flag]).await;
+}
+
+/// `1e1150` (`eax` an actor, `cx` a team): sets the actor's team (`+0x24`) and tells its unit or swarm.
+pub async fn f1e1150(cx: &mut AiCx<'_>, actor: Handle, team: u16) {
+    call(cx, 0x1e1150, &[(Reg::Eax, actor.raw()), (Reg::Ecx, team.word())], &[]).await;
+}
+
+/// `1e1250` (stack 0 an actor): the actor's unit-side attach after `1e0d50` swapped the driven unit.
+pub async fn f1e1250(cx: &mut AiCx<'_>, actor: Handle) {
+    call(cx, 0x1e1250, &[], &[actor.raw()]).await;
+}
+
+/// `203d70` (stack 0 an actor, stack 1 a squad, stack 2 a flag): puts the actor in the squad.
 pub async fn f203d70(cx: &mut AiCx<'_>, actor: Handle, squad: u32, flag: u32) {
     call(cx, 0x203d70, &[], &[actor.raw(), squad, flag]).await;
 }
@@ -785,4 +800,51 @@ pub async fn fd0e00(cx: &mut AiCx<'_>, object: u32, value: f32) {
     args.xmm0 = value.to_bits();
     let st = super::Stores { ai: &mut *cx.ai, objects: &mut *cx.objects, rng: &mut *cx.rng };
     cx.host.callout(0xd0e00, &mut args, st).await;
+}
+
+/// `28e090` (stack 0 an actor, stack 1 a swarm): makes the actor the swarm's.
+pub async fn f28e090(cx: &mut AiCx<'_>, actor: Handle, swarm: u32) {
+    call(cx, 0x28e090, &[], &[actor.raw(), swarm]).await;
+}
+
+/// `28dab0` (stack 0 a character, stack 1 a scenario placement): makes the swarm of the placement, none when the
+/// swarm array is full.
+pub async fn f28dab0(cx: &mut AiCx<'_>, character: u32, placement: u32) -> u32 {
+    call(cx, 0x28dab0, &[], &[character, placement]).await.eax
+}
+
+/// What `2036c0` answers: its two bytes and its float.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct CharacterValue {
+    /// The byte `esi` points at.
+    pub has: bool,
+    /// The byte the stack pointer names.
+    pub other: bool,
+    /// The float `edi` points at.
+    pub value: f32,
+}
+
+/// `2036c0` (`ecx` a character, stack 0 a key word, stack 1 a pointer to a byte, `esi` a pointer to a byte,
+/// `edi` a pointer to a float, `ret 8`): the character's value for the key by the game's difficulty.
+pub async fn f2036c0(cx: &mut AiCx<'_>, character: u32, key: u16) -> CharacterValue {
+    let mut mem = [
+        Some(Mem::new(Slot::Stack(1), &[0])),
+        Some(Mem::new(Slot::Reg(Reg::Esi), &[0])),
+        Some(Mem::new(Slot::Reg(Reg::Edi), &[0])),
+    ];
+    call_mem(cx, 0x2036c0, &[(Reg::Ecx, character)], &[key.word()], &mut mem).await;
+    let w = |i: usize| mem[i].as_ref().expect("the block comes back").words[0];
+    CharacterValue { other: w(0) as u8 != 0, has: w(1) as u8 != 0, value: f32::from_bits(w(2)) }
+}
+
+/// `203900` (`ecx` a squad index, stack 0 a float): whether the squad takes the character up a step at the float.
+pub async fn f203900(cx: &mut AiCx<'_>, squad: u32, value: f32) -> bool {
+    call(cx, 0x203900, &[(Reg::Ecx, squad)], &[value.word()]).await.eax as u8 != 0
+}
+
+/// `1f34b0` (`eax` an actor, `edx` a pointer to three floats, `esi` a pointer to three floats, stack 0 a float,
+/// stack 1 a word): gives the actor's unit a push along the direction, from the position.
+pub async fn f1f34b0(cx: &mut AiCx<'_>, actor: Handle, direction: [f32; 3], position: [f32; 3], speed: f32, word: u32) {
+    let mut mem = [Some(Mem::floats(Slot::Reg(Reg::Edx), &direction)), Some(Mem::floats(Slot::Reg(Reg::Esi), &position))];
+    call_mem(cx, 0x1f34b0, &[(Reg::Eax, actor.raw())], &[speed.word(), word], &mut mem).await;
 }

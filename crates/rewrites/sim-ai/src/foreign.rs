@@ -112,3 +112,5 @@ pub const OBJECT_POSITION_30: Off<[f32; 3]> = Off::new(0x30);
 pub const OBJECT_NOTICE_13A: Off<i16> = Off::new(0x13a);
 /// Body `+144`: the tick of the last notice (`1ca130`).
 pub const OBJECT_NOTICE_TICK_144: Off<i32> = Off::new(0x144);
+/// Body `+b1`: the signed variant type byte a unit of a character is counted by (`1e06b0`).
+pub const OBJECT_B1: Off<i8> = Off::new(0xb1);

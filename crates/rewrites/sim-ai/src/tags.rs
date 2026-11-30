@@ -195,7 +195,7 @@ impl Decode for KeyedGrenade {
 
     fn decode(r: &dyn TagBytes, at: u32) -> Result<Self, Fault> {
         let b = bytes(r, at, Self::SIZE)?;
-        Ok(Self(i16_at(&b, 0x4), CharBlock3c { f38: f32_at(&b, 0x38) }))
+        Ok(Self(i16_at(&b, 0x4), CharBlock3c { s34: i16_at(&b, 0x34), s36: i16_at(&b, 0x36), f38: f32_at(&b, 0x38) }))
     }
 }
 
@@ -279,6 +279,10 @@ pub struct CharWeapon {
 /// One element of a character's block at tag `+0xdc` (stride `0x3c`, key `+4`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CharBlock3c {
+    /// `+0x34`: the low end of a count of grenades.
+    pub s34: i16,
+    /// `+0x36`: its high end.
+    pub s36: i16,
     /// `+0x38`: a chance.
     pub f38: f32,
 }

@@ -53,11 +53,15 @@ pub fn read(m: &dyn GuestMemory) -> Result<timers::State, MemFault> {
         state.timers.push(Timer {
             a: m.u16(at)? as i16,
             b: m.u16(at.wrapping_add(2))? as i16,
+            target: m.u16(at.wrapping_add(4))? as i16,
             period: m.u16(at.wrapping_add(6))?,
+            ba: m.u8(at.wrapping_add(8))?,
+            ab: m.u8(at.wrapping_add(9))?,
             value: m.u8(at.wrapping_add(0xa))?,
             fired: m.u8(at.wrapping_add(0xb))?,
             repeats: m.u16(at.wrapping_add(0xc))?,
             left: m.u16(at.wrapping_add(0xe))?,
+            stamp: m.u32(at.wrapping_add(0x10))?,
         });
     }
     for k in 0..PAIR_WORDS {
@@ -78,12 +82,20 @@ pub fn import(m: &dyn GuestMemory, g: &Mutex<GameState>) -> Result<(), MemFault>
     Ok(())
 }
 
-/// The fields the row owns, back into the table: each timer's value,
-/// fired, repeats and ticks left, and both pair tables.
+/// The fields the table owns, back into the guest: each timer's pair, target, period,
+/// flags, value, fired, repeats, ticks left and stamp, the count, and both pair tables.
 pub fn scatter(m: &mut dyn GuestMemory, state: &timers::State) -> Result<(), MemFault> {
     let s = m.u32(TABLE)?;
+    m.set_u16(s, state.timers.len() as u16)?;
     for (i, t) in state.timers.iter().enumerate() {
         let at = timer_at(s, i);
+        m.set_u16(at, t.a as u16)?;
+        m.set_u16(at.wrapping_add(2), t.b as u16)?;
+        m.set_u16(at.wrapping_add(4), t.target as u16)?;
+        m.set_u16(at.wrapping_add(6), t.period)?;
+        m.set_u8(at.wrapping_add(8), t.ba)?;
+        m.set_u8(at.wrapping_add(9), t.ab)?;
+        m.set_u32(at.wrapping_add(0x10), t.stamp)?;
         m.set_u8(at.wrapping_add(0xa), t.value)?;
         m.set_u8(at.wrapping_add(0xb), t.fired)?;
         m.set_u16(at.wrapping_add(0xc), t.repeats)?;
@@ -124,7 +136,7 @@ mod tests {
         import(&g, &shared).unwrap();
         let s = sim_game::lock(&shared);
         assert_eq!(s.timers.timers.len(), 2);
-        assert_eq!(s.timers.timers[1], Timer { a: 2, b: 9, period: 7, value: 1, fired: 0, repeats: 2, left: 3 });
+        assert_eq!(s.timers.timers[1], Timer { a: 2, b: 9, period: 7, value: 1, fired: 0, repeats: 2, left: 3, ..Timer::default() });
         assert_eq!((s.timers.pairs_a[1], s.timers.pairs_b[2]), (0xaa, 0xbb));
     }
 

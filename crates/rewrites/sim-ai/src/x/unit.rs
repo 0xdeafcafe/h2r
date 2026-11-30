@@ -129,3 +129,25 @@ pub async fn f118e10(cx: &mut AiCx<'_>, unit: u32) -> [f32; 3] {
 pub async fn fe68c0(cx: &mut AiCx<'_>, code: u32, unit: u32) {
     call(cx, 0xe68c0, &[(Reg::Ecx, code)], &[unit]).await;
 }
+
+/// `ccff0` (stack 0 a unit): drops the unit's weapons before it is armed.
+pub async fn fccff0(cx: &mut AiCx<'_>, unit: u32) {
+    call(cx, 0xccff0, &[], &[unit]).await;
+}
+
+/// `cd0c0` (stack 0 a unit, stack 1 a weapon, stack 2 a mode): puts the weapon in the unit's hands as the mode says; whether
+/// it was taken (`al`).
+pub async fn fcd0c0(cx: &mut AiCx<'_>, unit: u32, weapon: u32, mode: u32) -> bool {
+    call(cx, 0xcd0c0, &[], &[unit, weapon, mode]).await.eax as u8 != 0
+}
+
+/// `cccd0` (`eax` a unit, `edx` a grenade key, stack 0 a count): gives the unit grenades of the key.
+pub async fn fcccd0(cx: &mut AiCx<'_>, unit: u32, key: i16, count: i32) {
+    call(cx, 0xcccd0, &[(Reg::Eax, unit), (Reg::Edx, key.word())], &[count as u32]).await;
+}
+
+/// `d5c90` (`ecx` a unit, `edi` a pointer to a float, `ebx` a pointer to a float): sets the unit's two perception ranges.
+pub async fn fd5c90(cx: &mut AiCx<'_>, unit: u32, first: f32, second: f32) {
+    let mut mem = [Some(Mem::floats(Slot::Reg(Reg::Edi), &[first])), Some(Mem::floats(Slot::Reg(Reg::Ebx), &[second]))];
+    call_mem(cx, 0xd5c90, &[(Reg::Ecx, unit)], &[], &mut mem).await;
+}

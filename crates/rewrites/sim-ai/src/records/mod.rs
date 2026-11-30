@@ -31,7 +31,7 @@ mod track;
 mod unit_control;
 mod vocalisation;
 
-pub use actor::Actor;
+pub use actor::{Actor, SpawnInit};
 pub use ai_globals::AiGlobals;
 pub use clump::Clump;
 pub use command_script::CommandScript;

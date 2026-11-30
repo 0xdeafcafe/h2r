@@ -160,6 +160,8 @@ impl AiTags {
                     stride: 0x3c,
                     data: elements(&c.grenades, 0x3c, |b, (key, g)| {
                         w16(b, 0x4, *key as u16);
+                        w16(b, 0x34, g.s34 as u16);
+                        w16(b, 0x36, g.s36 as u16);
                         wf(b, 0x38, g.f38);
                     }),
                 }),
