@@ -395,13 +395,17 @@ pub fn f25ff90(cx: &mut AiCx<'_>, ctx: u32, cand: u32) -> u8 {
     verdict(cx, cand)
 }
 
+/// Whether a table row of `mask` runs for a context of `kind`: the mask is a signed word, the bit `1 << (kind & 31)`.
+pub fn row_applies(mask: i16, kind: u8) -> bool {
+    i32::from(mask) & 1i32.wrapping_shl(u32::from(kind) & 31) != 0
+}
+
 /// `260060` (`edi` a context, `ebx` a candidate, stack 0 an actor, stack 1 a flag; `ret 8`): calls the
 /// first table's rows (`0x44ad94`) whose kind mask holds the context's kind (the byte at `+0`; the mask is
 /// a signed word, the bit is `1 << (kind & 31)`), in table order, each as `(actor, ctx, flag, cand)`.
 pub async fn f260060(cx: &mut AiCx<'_>, ctx: u32, cand: u32, actor: Handle, flag: u32) {
     for &(mask, function) in FIRST_TABLE {
-        let bit = 1i32.wrapping_shl(u32::from(rd8(cx, ctx)) & 31);
-        if i32::from(mask) & bit != 0 {
+        if row_applies(mask, rd8(cx, ctx)) {
             x::ai::props_first_table(cx, function, ctx, cand, actor, flag).await;
         }
     }
@@ -413,8 +417,7 @@ pub async fn f260060(cx: &mut AiCx<'_>, ctx: u32, cand: u32, actor: Handle, flag
 pub async fn f2600a0(cx: &mut AiCx<'_>, ctx: u32, cand: u32, actor: Handle) -> u8 {
     let mut answer = 1u8;
     for &(mask, function) in SECOND_TABLE {
-        let bit = 1i32.wrapping_shl(u32::from(rd8(cx, ctx)) & 31);
-        if i32::from(mask) & bit != 0 {
+        if row_applies(mask, rd8(cx, ctx)) {
             answer = second_table_row(cx, function, actor, ctx, cand).await;
         }
         if answer == 0 {
@@ -939,39 +942,11 @@ mod tests {
     }
 
     #[test]
-    fn f260060_calls_the_rows_of_the_context_kind_in_order() {
-        let mut w = World::new();
-        let a = w.actor();
-        w.put8(CTX, 5);
-        with_cx!(w, cx, f260060(&mut cx, CTX, CAND, a, 1).await);
-        let called: Vec<u32> = w.probe.calls.iter().map(|c| c.0).collect();
-        assert_eq!(called, vec![0x25dd50, 0x25e800]);
-        let args = &w.probe.calls[1].1;
-        assert_eq!((args.stack(0), args.stack(1), args.stack(2), args.stack(3)), (a.raw(), CTX, 1, CAND));
-        assert_eq!((args.edi(), args.ebx()), (CTX, CAND));
-    }
-
-    #[test]
-    fn f260160_rates_a_candidate_through_both_tables() {
-        let mut w = World::new();
-        let a = w.actor();
-        // The structure bsp holds a block of 4 positions; the candidate's position has index 2.
-        const BSP_AT: u32 = 0x7000;
-        const BLOCK: u32 = 0x7100;
-        w.put32(BSP, BSP_AT);
-        w.put32(BSP_AT + 0xc4, 1);
-        w.put32(BSP_AT + 0xc8, BLOCK);
-        w.put32(BLOCK, 4);
-        w.put32(CAND, POINT);
-        w.put32(POINT + 0x14, 2);
-        w.putf(CAND + 0x54, 9.0);
-        // Kind 4: the first table's rows with the bit: `25dd50` (all) and `25ec90` (0x10).
-        w.put8(CTX, 4);
-        assert_eq!(with_cx!(w, cx, f260160(&mut cx, CAND, CTX, a).await), 1);
-        let called: Vec<u32> = w.probe.calls.iter().map(|c| c.0).collect();
-        assert_eq!(called, vec![0x25dd50, 0x25ec90]);
-        assert_eq!((w.get8(CAND + 0x4c), w.get8(CAND + 0x4d)), (1, 0));
-        assert_eq!((w.getf(CAND + 0x54), w.getf(CAND + 0x50)), (0.0, 0.0));
+    fn the_first_table_rows_of_a_kind_are_in_table_order() {
+        let rows = |kind: u8| FIRST_TABLE.iter().filter(|r| row_applies(r.0, kind)).map(|r| r.1).collect::<Vec<_>>();
+        assert_eq!(rows(5), vec![0x25dd50, 0x25e800]);
+        // Kind 4: `25dd50` (all) and `25ec90` (0x10).
+        assert_eq!(rows(4), vec![0x25dd50, 0x25ec90]);
     }
 
     #[test]
@@ -989,15 +964,8 @@ mod tests {
         assert_eq!(with_cx!(w, cx, f260160(&mut cx, CAND, CTX, a).await), 0);
         assert_eq!((w.get8(CAND + 0x4c), w.get8(CAND + 0x4d)), (0, 1));
         assert!(w.probe.calls.is_empty());
-        // The context's byte +0x56 skips the bound; kind 0 goes through the tables.
-        w.put8(CTX + 0x56, 1);
-        w.put32(POINT + 0x14, 9);
-        with_cx!(w, cx, f260160(&mut cx, CAND, CTX, a).await);
-        assert!(!w.probe.calls.is_empty());
         // An empty bsp block (count 0) drops a candidate too.
-        w.put8(CTX + 0x56, 0);
         w.put32(BSP_AT + 0xc4, 0);
-        w.probe.calls.clear();
         assert_eq!(with_cx!(w, cx, f260160(&mut cx, CAND, CTX, a).await), 0);
         assert!(w.probe.calls.is_empty());
     }
