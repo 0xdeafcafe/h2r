@@ -10,7 +10,7 @@
 # game is already running (docs/dev/build-speed.md, "Boot check").
 set -u
 secs=${1:-120}
-level=(${2:+--level $2})
+level=(); [ -n "${2:-}" ] && level=(--level $2)
 root=${0:A:h:h}
 image=/Volumes/Builds/h2recomp/image
 log=${RUSH_KEEP:-$TMPDIR}/boot-check.log
