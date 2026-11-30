@@ -75,7 +75,7 @@ fn reg(e: &guest_layout::entry::Regs, r: Reg) -> u32 {
 }
 
 /// One call of an entry: the typed port over the guest's stores.
-pub async fn run_entry(cx: Cx, sig: Sig, thunk: Thunk) -> EntryResult {
+pub async fn run_entry(cx: Cx, sig: Sig, thunk: Thunk, needs_tags: bool) -> EntryResult {
     let entry = cx.entry();
     let mut args = Args::none();
     for &r in sig.regs {
@@ -110,7 +110,9 @@ pub async fn run_entry(cx: Cx, sig: Sig, thunk: Thunk) -> EntryResult {
         let rng = engine::players_seam::read_seed(m).unwrap_or_else(|e| panic!("sim-ai entry: the stream: {e:?}"));
         (rng, Tick::new(now, rate.max(0) as u32))
     });
-    let tags = cx.read(|m| sim_ai::guest::tags(m));
+    // The map lifecycle slots run at a map load and dispose, before (or without) the AI's tags:
+    // a multiplayer map has none to read. They read no tag, so they get empty views.
+    let tags = if needs_tags { cx.read(|m| sim_ai::guest::tags(m)) } else { std::sync::Arc::new(sim_ai::tags::AiTags::default()) };
     let nav = Nav::default();
     let mut rng: Rng = rng;
     let mut host = GuestHost::new(cx.clone());
@@ -157,9 +159,10 @@ pub(crate) fn install(b: &mut Builder) {
                 continue;
             }
             let (sig, thunk) = (e.sig, e.call);
+            let needs_tags = !sim_ai::lifecycle::PORTS.iter().any(|(at, _)| *at == e.addr);
             let label: &'static str = Box::leak(format!("sim-ai: {:#x}", e.addr).into_boxed_str());
             let hook =
-                b.raw().implement_async(point_of(e.addr), label, move |cx| -> EntryFuture { Box::pin(run_entry(cx, sig, thunk)) });
+                b.raw().implement_async(point_of(e.addr), label, move |cx| -> EntryFuture { Box::pin(run_entry(cx, sig, thunk, needs_tags)) });
             if e.is_replaces_guest() {
                 hook.replaces_guest();
             }
