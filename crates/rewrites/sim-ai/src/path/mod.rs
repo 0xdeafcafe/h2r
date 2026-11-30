@@ -2,6 +2,7 @@
 
 pub mod block;
 pub mod build;
+pub mod discs;
 pub mod net;
 pub mod refs;
 pub mod route;
