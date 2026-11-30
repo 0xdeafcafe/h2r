@@ -445,8 +445,7 @@ The AI leaves (`0x2732e0` `ai_vitality_pinned`, `0x273f30` `ai_swarm_count`,
 `cs_command_script_queued`, `0x277380` `cs_stop_custom_animation`) walk the
 AI reference through `hs_runtime/ai.rs` (`Walk`, `Tree`) over guest memory.
 Callees with no port are named gaps:
-`0x1a6fe0` (`ai_fighting_count` of an actor) and `0x11b710`
-(`cs_stop_custom_animation`) log once and leave the answer or animation
+`0x1a6fe0` (`ai_fighting_count` of an actor) logs once and leaves the answer
 unchanged. `0x274470` (`ai_enter_squad_vehicles`) has no port yet.
 A leaf's inputs are its stack arguments (the last push first), then the
 registers `ecx`, `edx`, `eax`, `esi`, `edi`, `ebx` and `xmm0`..`xmm7` that an
@@ -461,13 +460,26 @@ sets the effect flag (`0xb58c0`). The gaps left:
 
 | Builtin | Callee not ported |
 |---|---|
-| `custom_animation`, `custom_animation_loop` | `0x1101e0` (the start: `0x11b710` stop, `0x1c6470` channel set, `0x1cb0d0`, `0x1cb490`, `0x1ccc50`, `0x114330`) |
 | `vehicle_load_magic`, `vehicle_unload` | the seat filter `0x2116f0`, `0xc8f60`, and the unit action requests `0xe6900`/`0xe68c0` (an indirect table at `0x4677c8`) |
 | `objects_can_see_object`, `objects_can_see_flag` | the marker frame of `0xb8d30` (`0x142a60` node matrices) and the angle test `0xcc2b0` |
 | `device_set_position_track` | `0x1420f0`, `0x1cbf50`, `0x1cbde0`, `0xb8bd0`, `0x142a60` |
 | `device_set_overlay_track` | `0x1087c0` (`0x1cb4c0`, `0x1dbc80`, `0x1c6470`) |
 | `device_group_set` | `0x107980` (the effect `0x176780` and sound `0x189060` creation) |
-| `cs_stop_custom_animation` | `0x11b710` |
+
+`custom_animation`, `custom_animation_loop` (leaf `0x11b520`, with the start
+`0x1101e0`) and `cs_stop_custom_animation` (leaf `0x277380`, with the stop
+`0x11b710`) run in `hs_runtime/animation.rs`. They make guest calls, so they
+run between segments like the object delete: the leaf records an `Animation`
+(`animation::request`) and stops the body, `builtins::run` answers
+`Outcome::Animate`, and the driver (`finish`, `animate_and_resume`) runs the
+async kernel and resumes the pass with its value. The channel set `0x1c6470`
+and the rest of the `sim_anim` manager stay the one port each: the kernel
+calls `0x1cb0d0`, `0x1cb490`, `0x1ccae0`, `0x1daea0`, `0x1dd0b0`, `0x1c63f0`
+as guest calls. The other callees (`0x10f1e0`, `0x10f260`, `0x10f430`,
+`0x10fd40`, `0xb7290`, `0xb7360`, `0xb75a0`, `0xb77d0`, `0xb8600`, `0xb8840`,
+`0xb8890`, `0xb8bd0`, `0xb9a50`, `0xb9b90`, `0xba350`, `0xba3d0`, `0xbd020`,
+`0x114330`, `0x142a60`) are guest calls too. The differential
+answers an `Animate` outcome with the lifted evaluator on the Rust world.
 
 `camera_control` (`0x2a8970`, leaf `0x155a30`) and `camera_set` (`0x2a89b0`,
 leaf `0x16c2f0`) are ported leaves. `camera_control off` classifies each

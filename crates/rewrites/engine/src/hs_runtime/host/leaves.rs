@@ -805,7 +805,9 @@ fn custom_animation_playing(m: &dyn GuestMemory, unit: u32) -> Result<bool, MemF
 
 /// `0x00277380()` (`cs_stop_custom_animation`): with a command script
 /// running, stop the custom animation of its actor's unit (`0x0011b710`,
-/// not ported: the animation keeps playing).
+/// name `0x7000101`). The stop makes guest calls, so it runs between
+/// segments ([`super::super::animation`]): the leaf asks for it and stops
+/// the body.
 pub fn leaf_00277380(m: &mut dyn GuestMemory) -> Result<(), MemFault> {
     if m.u32(SCRIPT_ACTIVE)? == NONE {
         return Ok(());
@@ -813,7 +815,8 @@ pub fn leaf_00277380(m: &mut dyn GuestMemory) -> Result<(), MemFault> {
     let handle = m.u32(SCRIPT_ACTOR)?;
     let unit = m.u32(ai::row(m, ai::ACTORS, handle, ai::ACTOR)?.wrapping_add(ai::ACTOR_UNIT))?;
     if custom_animation_playing(m, unit)? {
-        logging::gap!((), "cs_stop_custom_animation: the animation stop 0x11b710 (unit {unit:#x}, name 0x7000101) is not ported; the custom animation keeps playing");
+        super::super::animation::request(super::super::animation::Animation::Stop { unit });
+        return Err(MemFault { addr: 0, len: 1, write: false });
     }
     Ok(())
 }
@@ -1334,15 +1337,18 @@ mod object_leaves {
     }
 
     /// `0x0011b520(name, boolean, -1, loop, unit, graph)`: start a custom
-    /// animation on a unit. No unit or graph answers 0. The start itself
-    /// (`0x001101e0` and the writes after it) is not ported, so none starts.
-    /// `custom_animation` and `custom_animation_loop` share it and differ in
-    /// the constant `looped`.
-    pub fn leaf_0011b520(_m: &mut dyn GuestMemory, name: u32, boolean: u8, _all: u32, looped: u32, unit: u32, graph: u32) -> Result<u32, MemFault> {
+    /// animation on a unit. No unit or graph answers 0. The start
+    /// (`0x001101e0` and the writes after it) makes guest calls, so it runs
+    /// between segments ([`super::super::super::animation`]): the leaf asks
+    /// for it and stops the body, and the driver resumes the pass with the
+    /// start's answer. `custom_animation` and `custom_animation_loop` share
+    /// it and differ in the constant `looped`.
+    pub fn leaf_0011b520(_m: &mut dyn GuestMemory, name: u32, boolean: u8, all: u32, looped: u32, unit: u32, graph: u32) -> Result<u32, MemFault> {
         if unit == u32::MAX || graph == u32::MAX {
             return Ok(0);
         }
-        logging::gap!(Ok(0), "custom_animation: the animation start 0x1101e0 (unit {unit:#x}, graph {graph:#x}, name {name:#x}, boolean {boolean}, loop {looped}) is not ported: no lifted fallback; no animation starts")
+        super::super::super::animation::request(super::super::super::animation::Animation::Start { graph, unit, name, boolean, all, looped });
+        Err(MemFault { addr: 0, len: 1, write: false })
     }
 
     /// `0x000b58c0(effect, flags)`: with the engine type (`[[0x004cf77c]+8]`)

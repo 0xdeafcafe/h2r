@@ -36,11 +36,13 @@
 //! a view of it ([`hs_guest::mirror`], [`sync_globals`]).
 
 mod ai;
+mod animation;
 mod builtins;
 mod delete;
 mod host;
 pub(crate) use builtins::volume_marker;
 
+pub use animation::Animation;
 pub use builtins::{Outcome, evaluators as rust_evaluators, run as run_rust_builtin};
 
 use crate::hs_guest;
@@ -174,6 +176,10 @@ fn with<T>(f: impl FnOnce(&mut Runtime) -> T) -> Option<T> {
 /// none): set by [`GuestEngine::call`] inside the segment, taken by
 /// [`finish`] right after it.
 static DELETING: AtomicU32 = AtomicU32::new(u32::MAX);
+
+/// The custom animation a parked body asked the driver to run, set and
+/// taken as [`DELETING`] is.
+static ANIMATING: Mutex<Option<animation::Animation>> = Mutex::new(None);
 
 /// A hook run when a global is stored (`0x0020a490`'s entry): the guest
 /// cell already holds the value. The word is `eax`.
@@ -601,6 +607,11 @@ async fn finish(cx: &Cx, reserve: u32, mut pass: Pass) -> Result<(), EntryError>
             pass = delete_and_resume(cx, reserve, &call, deleting).await?;
             continue;
         }
+        let animating = ANIMATING.lock().unwrap_or_else(|e| e.into_inner()).take();
+        if let Some(animation) = animating {
+            pass = animate_and_resume(cx, reserve, animation).await?;
+            continue;
+        }
         let guest = cx.write(|m| {
             if let Some(view) = with(|r| (hs_guest::mirror(m, &r.vm), sync_globals(m, &r.vm, r.strings))) {
                 view.0?;
@@ -662,8 +673,21 @@ async fn delete_and_resume(
         match outcome {
             builtins::Outcome::Delete(next) => object = next,
             builtins::Outcome::Done(value) => break value?,
+            builtins::Outcome::Animate(a) => panic!("hs builtin: a delete re-run asks for {a:?}"),
         }
     };
+    Ok(cx.write(|m| {
+        let mut e = GuestEngine::new(m)?;
+        let Some(pass) = with(|r| r.vm.resume(&mut e, Answer::Returned(value))) else { return Ok(Pass::Done) };
+        let pass = pass.unwrap_or_else(|er| panic!("hs_runtime: resume: {er}"));
+        e.finish(pass)
+    })?)
+}
+
+/// A parked body asked for a custom animation start or stop: run it, and
+/// resume the pass with its value (none for the stop).
+async fn animate_and_resume(cx: &Cx, reserve: u32, animation: animation::Animation) -> Result<Pass, EntryError> {
+    let value = Cell(animation::run(cx, reserve, animation).await);
     Ok(cx.write(|m| {
         let mut e = GuestEngine::new(m)?;
         let Some(pass) = with(|r| r.vm.resume(&mut e, Answer::Returned(value))) else { return Ok(Pass::Done) };
@@ -878,6 +902,12 @@ impl Engine for GuestEngine<'_> {
             // deletes the object and runs the body again ([`finish`]).
             builtins::Outcome::Delete(object) => {
                 DELETING.store(object, Ordering::Relaxed);
+                return Err(EngineError::Pending);
+            }
+            // The custom animation makes guest calls too: park the pass, and
+            // the driver runs it and resumes with its value ([`finish`]).
+            builtins::Outcome::Animate(animation) => {
+                *ANIMATING.lock().unwrap_or_else(|e| e.into_inner()) = Some(animation);
                 return Err(EngineError::Pending);
             }
         };
