@@ -6,16 +6,17 @@
 //!
 //! | Guest | Rust |
 //! |---|---|
-//! | `0x0012de70`: a loaded block (`+0x1e`) stamps its cache entry with the cache's frame, AL 1; an empty one (`+8` at most 0, or `+0xc` below 0) AL 0 | [`resident`] |
+//! | `0x0012de70`: a loaded block (`+0x1e`) stamps its cache entry with the cache's frame, AL 1; an empty one (`+8` at most 0, or `+0xc` below 0) AL 0; one with data not loaded asks its cache (`0x0012dfba`: `0x0012e3a0`) | [`resident`] |
 //! | `0x0003bcb0`: an image whose `+0x70` is past `[0x004e6488]` with a texture `+0x50` is done | [`stamp`] |
 //! | `0x0012ccf0(esi image, edx 0xe, xmm1 0)`: an image not cached (`+0xf` bit 1 clear) gives `+0x50`; else its level-0 handle's entry stamped, and, loaded, its texture and stamp taken | [`stamp`] |
 //!
-//! What is still loading waits a frame: a block with data not yet loaded
-//! (where `0x0012de70` asks its cache, `0x0012e3a0`) is not resident, so
-//! the ocean is not drawn that frame; an image the texture cache does not
-//! hold yet (where `0x0003bcb0` asks `0x0012ce00`) is left unstamped. The
-//! native draw takes its bitmaps from the map at the load, not from these
-//! caches.
+//! A block with data the guest's cache has not loaded is [`Block::Cold`]:
+//! retail asks the cache for it (`0x0012dfba`, `call 0x0012e3a0`) and
+//! draws once it lands. Nothing here asks, and the native draw does not
+//! read the block (it takes its pass and bitmaps from the map at the load,
+//! `native_ocean_glue::load`), so the ocean draws a cold block as retail
+//! draws it once loaded. An image the texture cache does not hold yet
+//! (where `0x0003bcb0` asks `0x0012ce00`) is left unstamped.
 
 use guest_layout::memory::GuestMemory;
 
@@ -55,17 +56,32 @@ fn touch(mem: &mut dyn GuestMemory, cache: u32, index: u32) -> Result<(), Cause>
     set(mem, entries.wrapping_add((index & 0xffff) * 0x18).wrapping_add(0x14), frame)
 }
 
-/// `0x0012de70(ecx block, eax 3)`: whether the block is resident. A
-/// block still loading is not, this frame.
-pub fn resident(mem: &mut dyn GuestMemory, block: u32) -> Result<bool, Cause> {
+/// What `0x0012de70` finds for a block.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Block {
+    /// Loaded (`+0x1e`): its cache entry is stamped, AL 1.
+    Resident,
+    /// No data (`+8` at most 0, or `+0xc` below 0): AL 0 (`0x0012dea8`,
+    /// `0x0012deb3` to `0x0012e0b8`), and retail never draws it.
+    Empty,
+    /// Data the guest's cache has not loaded: retail asks for it
+    /// (`0x0012dfba`) and draws once it lands.
+    Cold,
+}
+
+/// `0x0012de70(ecx block, eax 3)`: the block's state; a resident one's
+/// cache entry is stamped.
+pub fn resident(mem: &mut dyn GuestMemory, block: u32) -> Result<Block, Cause> {
     if byte(&*mem, block.wrapping_add(0x1e))? != 0 {
         let cache = word(&*mem, RESOURCES)?;
         let index = word(&*mem, block.wrapping_add(0x20))?;
         touch(mem, cache, index)?;
-        return Ok(true);
+        return Ok(Block::Resident);
     }
-    // Empty (`+8` at most 0, `+0xc` below 0), or loading.
-    Ok(false)
+    if word(&*mem, block.wrapping_add(8))? as i32 <= 0 || (word(&*mem, block.wrapping_add(0xc))? as i32) < 0 {
+        return Ok(Block::Empty);
+    }
+    Ok(Block::Cold)
 }
 
 /// `0x0012ccb0(ecx format)`: the formats its jump table at `0x0012ccd4`

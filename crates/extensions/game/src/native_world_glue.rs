@@ -1554,10 +1554,14 @@ fn load_ready(
             &mut map, &mut files, &shaders, &stage_world, &lightmaps, &mut stage_images, &mut decoder,
         );
         let mut empty = water.part_set.is_empty();
+        render_bridge::water_stats::set_found("edge_parts", water.part_set.len() as u64);
         if !empty || !water.pools.is_empty() {
             let set = crate::native_water_glue::upload_water(&water, &device, &queue, &stage_world,
                 &mut |s| stage_bitmap(&stage_images, s), &mut |k| lightmaps.get(&k).cloned());
+            let loaded = water.part_set.len();
             water.part_set.retain(|&(owner, part), _| set.draws_part(owner, part));
+            crate::native_water_glue::refuse_parts("upload", loaded - water.part_set.len());
+            render_bridge::water_stats::set_found("edge_parts", water.part_set.len() as u64);
             empty = water.part_set.is_empty();
             if (!empty || !water.pools.is_empty()) && !send(StageReady::Water(Arc::new(water), decoder.used().clone(), Box::new(set))) {
                 return Ok(());
@@ -1569,7 +1573,9 @@ fn load_ready(
 
     {
         let _scope = mem_watch::scope("native.ocean.load");
-        if let Some(ocean) = crate::native_ocean_glue::load(&mut map, &mut files, bsp_tag, &mut stage_images, &mut decoder)
+        let ocean = crate::native_ocean_glue::load(&mut map, &mut files, bsp_tag, &mut stage_images, &mut decoder);
+        render_bridge::water_stats::set_found("oceans", u64::from(ocean.as_ref().is_some_and(|o| o.is_ok())));
+        if let Some(ocean) = ocean
             && !send(StageReady::Ocean(Arc::new(ocean)))
         {
             return Ok(());

@@ -386,6 +386,15 @@ The object-shadow list, row gather and caster each count calls to their own
 entry ([native-light-gather.md](../../rewrites/native-render/lighting/native-light-gather.md), L7).
 `counters` is `null` where the frame-stats window is not running.
 
+`water` counts the water since the start: `found` (the loaded BSP's
+`edge_materials`, `edge_parts`, `pool_shaders`, `oceans`), `drawn`
+(`edge_views`, `oceans`, `oceans_block_cold`) and `refused` (each draw not
+made, by reason: retail's gates `ocean_still`, `ocean_not_drawn`,
+`ocean_occluded`, `ocean_empty_block`, `ocean_no_shader`, and the gaps
+`ocean_gap:<name>`, `edge_load:<cause>`, `edge_upload`). It is absent
+before any water was counted
+([native-water-fog.md](../../rewrites/native-render/world/native-water-fog.md#water-counts)).
+
 `ui` is the layout the menus and the HUD are drawn with
 ([high-resolution.md](../../rewrites/native-render/post/high-resolution.md#the-games-640x480-assumptions)),
 as the game's UI scopes last set it; absent before the first one drew. Its

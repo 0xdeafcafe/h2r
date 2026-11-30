@@ -311,6 +311,7 @@ pub struct RenderSources {
     pub display_rate: Box<dyn Fn() -> Option<agent_proto::DisplayRateStats> + Send>,
     pub ui: Box<dyn Fn() -> Option<agent_proto::UiStats> + Send>,
     pub counters: Box<dyn Fn() -> Option<Value> + Send>,
+    pub water: Box<dyn Fn() -> Option<agent_proto::WaterStats> + Send>,
 }
 
 /// Adds the frame recorders (over `probe`) and `render.stats` (over `sources`).
@@ -360,6 +361,7 @@ pub fn add_methods(agent: &Agent, probe: &'static FrameProbe, sources: RenderSou
             display_rate: (sources.display_rate)(),
             ui: (sources.ui)(),
             counters: (sources.counters)().unwrap_or(Value::Null),
+            water: (sources.water)(),
         };
         serde_json::to_value(s).map_err(|e| RpcError::new(code::INVALID_PARAMS, e.to_string()))
     });
