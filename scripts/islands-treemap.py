@@ -1,0 +1,208 @@
+# islands-treemap.py <graph db> <out.svg> <out.html> <out table.md>
+# The treemap in docs/tools/notes/islands.md.
+# Nested treemap of the dominator tree: L1 top-level islands, L2 their child
+# islands, L3 functions. Two panels, same layout: retail Halo 2 (all original
+# code) and now (lifted / Rust / pruned).
+import sqlite3, collections, sys, html, json
+db, out_svg, out_html, out_tab = sys.argv[1:5]
+c = sqlite3.connect(db)
+F = {a: dict(side=s, bytes=b or 0, name=n or '', src=src, lib=lib) for a, s, b, n, src, lib in
+     c.execute("select addr,side,bytes,coalesce(name,''),source,lib from functions")}
+succ = collections.defaultdict(set); pred = collections.defaultdict(set)
+ROOT = -1; roots = {a for a, f in F.items() if f['src'] in ('Entry', 'CodeRef', 'DataPointer')}
+TICK = 0x137fe0; roots.add(TICK)
+for a, b, k in c.execute("select caller,callee,kind from calls"):
+    if a not in F or b not in F or a == b: continue
+    if k in ('address_taken', 'ref', 'vtable'): roots.add(b); continue
+    if k == 'declared' and F[a]['side'] != 'rust': continue
+    succ[a].add(b); pred[b].add(a)
+for r in roots: succ[ROOT].add(r); pred[r].add(ROOT)
+order = []; seen = {ROOT}; st = [(ROOT, iter(sorted(succ[ROOT])))]
+while st:
+    v, it = st[-1]
+    for w in it:
+        if w not in seen: seen.add(w); st.append((w, iter(sorted(succ[w])))); break
+    else: st.pop(); order.append(v)
+rpo = order[::-1]; idx = {v: i for i, v in enumerate(rpo)}; idom = {ROOT: ROOT}
+def inter(a, b):
+    while a != b:
+        while idx[a] > idx[b]: a = idom[a]
+        while idx[b] > idx[a]: b = idom[b]
+    return a
+ch = True
+while ch:
+    ch = False
+    for v in rpo[1:]:
+        ps = [p for p in pred[v] if p in idom]
+        if not ps: continue
+        n = ps[0]
+        for p in ps[1:]: n = inter(p, n)
+        if idom.get(v) != n: idom[v] = n; ch = True
+kids = collections.defaultdict(list)
+for v, d in idom.items():
+    if v != d: kids[d].append(v)
+sub = {}
+for v in reversed(rpo):
+    if v in idom:
+        s = [v]
+        for k in kids[v]: s += sub[k]
+        sub[v] = s
+unreached = [a for a in F if a not in idom]
+STATE = {'lifted': 'Original (lifted)', 'rust': 'Rust', 'dropped': 'Pruned from the lift'}
+def by(fs): return sum(F[a]['bytes'] for a in fs)
+def label(a):
+    n = F[a]['name']; return f"{n} ({a:#x})" if n else f"{a:#x}"
+# Known regions to call out.
+NET = (0x337000, 0x389000)
+CALLOUTS = {0x17ee20: 'Decal builder', 0x270930: 'AI path search', 0x303dd0: 'Havok closest query', TICK: 'Game tick'}
+# Level 1: graph clusters (the system a function belongs to).
+cl = dict(c.execute("select addr,cluster from analysis"))
+groups = collections.defaultdict(list)
+for a in F:
+    if not F[a]['lib']: groups[cl.get(a, -1)].append(a)
+def cname(fs):
+    named = sorted((a for a in fs if F[a]['name']), key=lambda a: -F[a]['bytes'])
+    if named: return f"{F[named[0]]['name']} and {len(fs)-1} more"
+    return f"{min(fs):#x}..{max(fs):#x}"
+order_cl = sorted(groups, key=lambda k: -by(groups[k]))
+L1 = [(cname(groups[k]), k, groups[k]) for k in order_cl[:40]]
+L1.append(('Other systems', None, [a for k in order_cl[40:] for a in groups[k]]))
+# Level 2: within a system, functions grouped by the island they sit in: the
+# nearest called-out island above them, else their top-level island.
+def home(a):
+    v = a; top = a
+    while v in idom and v != ROOT:
+        if v in CALLOUTS or NET[0] <= v < NET[1]: return v
+        top = v; v = idom[v]
+    return top if a in idom else None
+H_OF = {a: home(a) for a in F}
+def L2_of(k, fs):
+    g = collections.defaultdict(list)
+    for a in fs: g[H_OF[a]].append(a)
+    items = sorted(g.items(), key=lambda kv: -by(kv[1]))
+    out = [(label(v) if v is not None else 'unreached', v, f) for v, f in items[:16]]
+    rest = [a for _, f in items[16:] for a in f]
+    if rest: out.append(('smaller islands', None, rest))
+    return out
+# Squarify.
+def squarify(items, x, y, w, h):
+    items = [it for it in items if it[0] > 0]
+    tot = sum(s for s, _ in items); out = []
+    if tot <= 0 or w <= 0 or h <= 0: return out
+    items = sorted(items, key=lambda t: -t[0]); sc = w * h / tot
+    items = [(s * sc, d) for s, d in items]
+    def worst(row, side):
+        s = sum(r for r, _ in row); return max(max(side*side*r/(s*s), (s*s)/(side*side*r)) for r, _ in row)
+    while items:
+        side = min(w, h); row = [items.pop(0)]
+        while items and worst(row + [items[0]], side) <= worst(row, side): row.append(items.pop(0))
+        s = sum(r for r, _ in row); thick = s / side
+        off = 0
+        for r, d in row:
+            ln = r / thick
+            if w >= h: out.append((x, y + off, thick, ln, d))
+            else: out.append((x + off, y, ln, thick, d))
+            off += ln
+        if w >= h: x += thick; w -= thick
+        else: y += thick; h -= thick
+    return out
+W, H = 760, 560
+def leaves(fs):
+    big = [a for a in fs if F[a]['bytes'] >= 160]
+    small = collections.defaultdict(int)
+    for a in fs:
+        if F[a]['bytes'] < 160: small[F[a]['side']] += F[a]['bytes']
+    L = [(F[a]['bytes'], ('f', a)) for a in big]
+    L += [(b, ('s', s)) for s, b in small.items()]
+    return L
+layout = []  # (level, x, y, w, h, payload)
+for (x, y, w, h, l1) in squarify([(by(fs), (n, v, fs)) for n, v, fs in L1], 0, 0, W, H):
+    n1, v1, fs1 = l1; layout.append((1, x, y, w, h, l1))
+    for (x2, y2, w2, h2, l2) in squarify([(by(fs), (n, v, fs)) for n, v, fs in L2_of(v1, fs1)], x+1.5, y+1.5, w-3, h-3):
+        layout.append((2, x2, y2, w2, h2, l2))
+        for (x3, y3, w3, h3, lf) in squarify(leaves(l2[2]), x2+0.5, y2+0.5, w2-1, h2-1):
+            layout.append((3, x3, y3, w3, h3, lf))
+COL = {'light': {'lifted': '#b8b8b8', 'rust': '#257de0', 'dropped': '#f47230', 'surface': '#ffffff', 'ink': '#191919', 'ink2': '#666666', 'retail': '#b8b8b8'},
+       'dark': {'lifted': '#5e5e5e', 'rust': '#338ced', 'dropped': '#e76624', 'surface': '#191919', 'ink': '#efefef', 'ink2': '#9c9c9c', 'retail': '#5e5e5e'}}
+def panel(now, ox, oy, cls):
+    o = []
+    for lv, x, y, w, h, p in layout:
+        X, Y = ox + x, oy + y
+        if lv == 3:
+            kind, a = p
+            st = F[a]['side'] if kind == 'f' else a
+            if st not in STATE: st = 'lifted'
+            fill = f"var(--{st if now else 'retail'})"
+            tip = (f"{label(a)}: {F[a]['bytes']} bytes, {STATE[st]}" if kind == 'f' else f"small functions: {STATE[st]}")
+            if not now: tip = tip.rsplit(',', 1)[0] + ', original'
+            o.append(f'<rect x="{X:.1f}" y="{Y:.1f}" width="{max(w-0.6,0):.1f}" height="{max(h-0.6,0):.1f}" fill="{fill}"><title>{html.escape(tip)}</title></rect>')
+    for lv, x, y, w, h, p in layout:
+        X, Y = ox + x, oy + y
+        if lv == 2 and w > 4 and h > 4:
+            o.append(f'<rect x="{X:.1f}" y="{Y:.1f}" width="{w:.1f}" height="{h:.1f}" fill="none" stroke="var(--surface)" stroke-width="1"/>')
+        if lv == 1:
+            o.append(f'<rect x="{X:.1f}" y="{Y:.1f}" width="{w:.1f}" height="{h:.1f}" fill="none" stroke="var(--surface)" stroke-width="3"/>')
+    for lv, x, y, w, h, p in layout:
+        if lv == 1 and w > 90 and h > 40:
+            n = p[0] if len(p[0]) < w/6.5 else p[0][:int(w/6.5)-1] + '…'
+            o.append(f'<text x="{ox+x+4:.1f}" y="{oy+y+h-5:.1f}" class="sys">{html.escape(n)}</text>')
+    # Callouts: outline + label for known islands (L2 by entry) and the network range.
+    placed = []; labelled = set()
+    cands = []
+    for lv, x, y, w, h, p in layout:
+        if lv != 2: continue
+        n, v, fs = p
+        tag = CALLOUTS.get(v)
+        if v is not None and NET[0] <= v < NET[1]: tag = 'Network stack'
+        if tag and w > 6 and h > 6: cands.append((w*h, tag, x, y, w, h))
+    for _, tag, x, y, w, h in sorted(cands, reverse=True):
+        X, Y = ox + x, oy + y
+        o.append(f'<rect x="{X+1:.1f}" y="{Y+1:.1f}" width="{max(w-2,1):.1f}" height="{max(h-2,1):.1f}" fill="none" stroke="var(--ink)" stroke-width="1.5" stroke-dasharray="4 2"/>')
+        if tag in labelled: continue
+        lw = 6.6 * len(tag) + 6; lx, ly = X + 2, Y - 4 if Y - 16 > oy else Y + h + 13
+        box = (lx, ly - 11, lx + lw, ly + 3)
+        for _ in range(6):
+            if not any(not (box[2] < b[0] or box[0] > b[2] or box[3] < b[1] or box[1] > b[3]) for b in placed): break
+            ly += 15; box = (lx, ly - 11, lx + lw, ly + 3)
+        placed.append(box); labelled.add(tag)
+        o.append(f'<text x="{lx:.1f}" y="{ly:.1f}" class="lab">{html.escape(tag)}</text>')
+    return '\n'.join(o)
+tot = collections.Counter(); 
+for a, f in F.items():
+    if not f['lib']: tot[f['side']] += f['bytes']
+title_now = f"Now: {tot['rust']//1024} KB Rust, {tot['dropped']//1024} KB pruned, {tot['lifted']//1024} KB original"
+retail_kb = sum(tot.values()) // 1024
+style = """
+.lab{font:600 11px system-ui,sans-serif;fill:var(--ink);paint-order:stroke;stroke:var(--surface);stroke-width:3px}
+.sys{font:11px system-ui,sans-serif;fill:var(--ink2);paint-order:stroke;stroke:var(--surface);stroke-width:3px} .h{font:600 14px system-ui,sans-serif;fill:var(--ink)} .s{font:12px system-ui,sans-serif;fill:var(--ink2)}
+svg{background:var(--surface)} rect[fill^="var"]:hover{stroke:var(--ink);stroke-width:1.5}
+"""
+def vars_css(m):
+    k = COL[m]; return ';'.join(f'--{n}:{v}' for n, v in k.items())
+legend_y = 2*H + 110
+def svg(theme_css):
+    legend = ''.join(f'<rect x="{20+i*210}" y="{legend_y}" width="12" height="12" rx="2" fill="var(--{k})"/><text x="{38+i*210}" y="{legend_y+11}" class="s">{v}</text>'
+                     for i, (k, v) in enumerate(STATE.items()))
+    return f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W+40} {2*H+140}" width="{W+40}" role="img" aria-label="Treemap of Halo 2's code by single-entry island, retail against now">
+<style>{theme_css}{style}</style>
+<text x="20" y="22" class="h">Retail Halo 2: {retail_kb} KB of game code, all original</text>
+<text x="20" y="40" class="s">Outer blocks are systems (graph clusters); inner blocks are islands, code reachable only through one entry; tiles are functions, sized by bytes.</text>
+<g>{panel(False, 20, 50, 'r')}</g>
+<text x="20" y="{H+82}" class="h">{title_now}</text>
+<g>{panel(True, 20, H+92, 'n')}</g>
+{legend}
+</svg>'''
+light = ':root{' + vars_css('light') + '}'
+open(out_svg, 'w').write(svg(light))
+dark = '@media (prefers-color-scheme: dark){:root{' + vars_css('dark') + '}}'
+open(out_html, 'w').write(f'<!doctype html><meta charset="utf-8"><title>Halo 2 islands</title><style>body{{margin:0;background:var(--surface)}}</style>' + svg(light + dark))
+# Table: L1 islands.
+rows = ["| System (largest named function) | KB | Original | Rust | Pruned |", "|---|---:|---:|---:|---:|"]
+for n, v, fs in L1:
+    cc = collections.Counter()
+    for a in fs:
+        if not F[a]['lib']: cc[F[a]['side']] += F[a]['bytes']
+    t = sum(cc.values()) or 1
+    rows.append(f"| {n} | {t//1024} | {100*cc['lifted']//t}% | {100*cc['rust']//t}% | {100*cc['dropped']//t}% |")
+open(out_tab, 'w').write('\n'.join(rows) + '\n')
+print(title_now, '| retail', retail_kb, 'KB | leaves', sum(1 for l in layout if l[0] == 3))
