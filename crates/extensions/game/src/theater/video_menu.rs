@@ -61,9 +61,17 @@ fn apply_settings(store: &Store, values: &std::collections::BTreeMap<String, i64
 pub(super) fn snapshot(
     store: Option<&Arc<Store>>,
     live: impl Fn() -> Option<String> + Send + Sync + 'static,
+    loaded: impl Fn() + Send + Sync + 'static,
 ) -> hooks::SnapshotPolicy {
     let Some(store) = store else {
-        return hooks::SnapshotPolicy::forbid_while(live);
+        return hooks::SnapshotPolicy::section_forbid_while(
+            live,
+            Vec::new,
+            move |_, _| {
+                loaded();
+                Ok(())
+            },
+        );
     };
     let (save, load) = (store.clone(), store.clone());
     hooks::SnapshotPolicy::section_forbid_while(
@@ -77,7 +85,11 @@ pub(super) fn snapshot(
                 )
                 .into_bytes()
         },
-        move |bytes, _| restore_setting(&load, bytes),
+        move |bytes, _| {
+            restore_setting(&load, bytes)?;
+            loaded();
+            Ok(())
+        },
     )
 }
 

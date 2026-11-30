@@ -80,6 +80,20 @@ so it must be the same). Two exist (**Code**):
 | `kernel: thread return` | `Machine::collect_threads`, every created thread's start routine | none | terminate the thread with success |
 | `trace: kernel call return` | `boot::trace::install_bounded`, every kernel call, through the shadow `0xa0ff0000 + 4 * ordinal` | caller's return address, trace sequence number | return to the caller; the trace record is gone, and `finish` of an unknown one does nothing |
 
+### Atomic continuations
+
+A body that is an async entry (`hooks::entry`, `ASYNC_ENTRY`: the tick's
+walks over objects, the device update, the havok bracket) is a Rust future
+parked in a continuation while its guest call runs. That is Rust state no
+snapshot saves and no origin rebuilds, and a slice that ended inside one
+(a preempt request lands on any transfer of the guest call, e.g. inside the
+node-matrix call `0x000bd090`) left the machine blocked. `ExecCtx::call_guest_atomic` makes
+the continuation atomic: while one is live on a context, `preempt_decide`
+does not give up the thread; it asks for the next safe point again until the
+body has finished (`Continuations::atomic_live`). A slice therefore ends
+between entries, and `state.save` finds none. Render entries
+(`RENDER_ENTRY`) are not atomic; the pipeline drains them.
+
 ### Feature policies
 
 Every `feature::Feature` declares a `SnapshotPolicy` in its own `build`
@@ -89,7 +103,9 @@ bytes and checks that damaged bytes change nothing. The kinds, and what
 each one holds:
 
 - **Stateless**: observers, and rewrites whose state is all in guest memory
-  or fixed at build (`engine-leaves`, `ui-strings`, `settings-rows`, and
+  or fixed at build (`engine-leaves`, `ui-strings`, `settings-rows`,
+  `tag-arena` (it rewrites an allocation's size and the arena cursors at boot),
+  `frame-guard` (declared before its switch is read, so off is audited too), and
   the Halo 1 effects `h1-flag`, `h1-glow`, `h1-lightning` and
   `h1-sound-promotion`, whose panels, random seeds and promotion credits
   come from guest memory and tags).
@@ -105,6 +121,28 @@ each one holds:
   the sim's script block, which is the run's setting), and `sim-world`'s extension records (`ext`) with
   their checkpoint-slot copies, empty when there are none;
   [sim-rewrite.md](../engine/sim-rewrite.md), "The `SimExt` blob").
+
+Two features hold live host state in an ordinary gameplay boot and are
+rebuilt or carried instead of refused:
+
+- **`forge`** (section, no bytes): the level boot and every local game of
+  the Forge mode opens an editor, so a plain run holds one. A session nothing
+  has changed (`Editor::snapshot_blocker`: no edits since the open or the last
+  save as a variant, no file job, reload or edit in flight, not shared) holds
+  nothing guest RAM lacks, and is not a blocker; neither is the map read
+  still opening. A load drops the session and its worlds (`Driver::forget_for_load`,
+  the reset of a map change) and the next tick opens one over the loaded
+  map. The edit log, a draft waiting to load, a reload of ours and a shared
+  session still refuse.
+- **`theater-film`** (section: the Video resolution): a default recording
+  (`h2 play`'s film of each game) is not a blocker, since a save changes
+  nothing it recorded. A load changes the guest from outside the film, so it
+  calls `Session::outside_change` (`Session::snapshot_loaded`): the game in
+  play's film ends at the tick before and is kept to there, and the
+  recording carries on with the next game
+  ([film-format.md](../game/film-format.md), "Recording every game"). An
+  explicit, host or simulation recording refuses while it is unsealed, and
+  a film watched in the session leaves the recorder alone.
 
 Open items for list classes and screens are under "Not verified".
 

@@ -580,6 +580,31 @@ impl Session {
         }
     }
 
+    /// Why the recording cannot be snapshotted now. A default recording
+    /// (`h2 play`'s film of each game) is not a blocker: saving changes
+    /// nothing it recorded ([`Self::snapshot_loaded`] handles a load). Any
+    /// other live recording (an explicit `--film`, a host's or a
+    /// simulation's) cannot carry a load, so it refuses the snapshot until
+    /// it is sealed.
+    pub(crate) fn snapshot_blocker(&self) -> Option<String> {
+        let state = self.lock();
+        if state.header.player_features && state.watch.is_none() && matches!(state.mode, Mode::Record(_)) {
+            return None;
+        }
+        (!crate::sim_bounces::in_fork() && !state.complete && state.failure.is_none()).then(|| "film cursor is live".into())
+    }
+
+    /// A machine snapshot was loaded. It changes the guest from outside the
+    /// film, so a default recording ends the game in play's film at the
+    /// tick before and carries on ([`Self::outside_change`]). Keyframe
+    /// restores of a film watched in this session load the same sections;
+    /// the parked recorder is not what they change.
+    pub(crate) fn snapshot_loaded(&self) {
+        if self.lock().watch.is_none() {
+            self.outside_change("a machine snapshot was loaded", true);
+        }
+    }
+
     /// Something outside the film (a session link joined, an editor write)
     /// is about to change the guest. A default recording carries on: the
     /// session's other games still become films, each played from its own
@@ -1205,12 +1230,12 @@ impl hooks::Feature for Observer {
             actions::install(b, self.0.clone());
             pacing::install(b, self.0.clone());
         }
-        let session = self.0.clone();
-        let live = move || {
-            let state = session.lock();
-            (!crate::sim_bounces::in_fork() && !state.complete && state.failure.is_none()).then(|| "film cursor is live".into())
-        };
-        b.snapshot(video_menu::snapshot(self.0.video_menu.get(), live));
+        let (blocker, loaded) = (self.0.clone(), self.0.clone());
+        b.snapshot(video_menu::snapshot(
+            self.0.video_menu.get(),
+            move || blocker.snapshot_blocker(),
+            move || loaded.snapshot_loaded(),
+        ));
         let session = self.0.clone();
         let agent = self.1.clone();
         b.frame().on_tick("film checkpoint", move |o| {

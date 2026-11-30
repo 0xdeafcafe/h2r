@@ -342,6 +342,14 @@ impl ExecCtx {
         if !self.slice.armed || !(self.slice.expired || reasons & REQUEST != 0) {
             return None;
         }
+        // A body that finishes within the slice is waiting on a guest call:
+        // the slice goes on, and the request is made again for the next
+        // safe point (a transfer later), until the body is done.
+        if self.atomic_continuation_live() {
+            let slice = if self.slice.expired { SLICE } else { 0 };
+            self.word.request(slice | (reasons & REQUEST));
+            return None;
+        }
         self.slice.expired = false;
         self.preempted = Some(transfer);
         Some(TransferAbi::stop(0))

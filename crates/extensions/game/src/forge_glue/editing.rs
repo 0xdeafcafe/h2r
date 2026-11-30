@@ -1671,6 +1671,21 @@ impl Editor {
         }
     }
 
+    /// What a snapshot would lose of this session: edits not saved as a
+    /// variant (the log and undo), a file job, an edit or reload under way,
+    /// or a shared session. None for a session nothing has changed.
+    pub(super) fn snapshot_blocker(&self) -> Option<&'static str> {
+        if self.is_shared() {
+            Some("a shared session")
+        } else if self.busy() {
+            Some("a file job, reload or edit in flight")
+        } else if self.dirty() {
+            Some("a live edit log")
+        } else {
+            None
+        }
+    }
+
     /// Edits since the last save or load.
     fn dirty(&self) -> bool {
         self.session.head() != self.saved_head
