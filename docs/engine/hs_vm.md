@@ -310,9 +310,11 @@ address. A hit runs the body over guest memory inside the segment: no parked
 pass, no mirror, no guest call. A miss on a hooked or rebound evaluator
 (`builtins::runs_in_guest`: the list under the ported table, and any
 evaluator outside `0x0029ed00..0x002ae000`) parks and runs it in the guest.
-Any other miss panics by name (`builtins::gap`): ``hs builtin gap: `name`
-(index, evaluator) has no Rust body``. A gap that stops a campaign map is the
-next port.
+Any other miss is a named gap (`builtins::gap`, `logging::gap!`): it logs
+``hs builtin gap: `name` (index, evaluator) has no Rust body`` once, target
+`gap`, and answers none for an object type and zero for any other, so the
+script runs on. It never runs the lifted evaluator. `H2_GAPS=panic` (set by
+`cargo xtask test`) makes it a panic. The gaps a map logs are the next ports.
 
 A body answers the value the evaluator hands to its return cast, at the
 descriptor's return type, and the VM casts it as the guest does. The key is

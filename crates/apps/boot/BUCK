@@ -133,7 +133,6 @@ workspace_library(
         "//third-party/rust:anyhow",
         "//third-party/rust:chrono",
         "//third-party/rust:iced-x86",
-        "//third-party/rust:libloading",
         "//third-party/rust:png",
         "//third-party/rust:rustc-hash",
         "//third-party/rust:serde",

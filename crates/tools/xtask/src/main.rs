@@ -278,6 +278,9 @@ enum Tier {
 
 fn nextest_command(ws: &Workspace, packages: &BTreeSet<String>, tier: Tier, list: bool, filter: Option<&str>) -> Command {
     let mut c = proc::cargo(&ws.root);
+    // A named gap logs and carries on in a game; in a test it panics, so a
+    // gap never passes (logging::gap, docs/runtime/switches.md `H2_GAPS`).
+    c.env("H2_GAPS", "panic");
     if list {
         c.args(["nextest", "list", "--locked", "--profile", "xtask", "--message-format", "json"]);
     } else {
