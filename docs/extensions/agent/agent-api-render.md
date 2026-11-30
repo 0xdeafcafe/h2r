@@ -411,7 +411,7 @@ h2 agent render.stats | jq .effects.particles.refused
 (`edge_views`, `oceans`, `oceans_block_cold`) and `refused` (each draw not
 made, by reason: retail's gates `ocean_still`, `ocean_not_drawn`,
 `ocean_occluded`, `ocean_empty_block`, `ocean_no_shader`, and the gaps
-`ocean_gap:<name>`, `edge_load:<cause>`, `edge_upload`). It is absent
+`ocean_gap:<name>`, `ocean_load`, `edge_load:<cause>`, `edge_upload`). It is absent
 before any water was counted
 ([native-water-fog.md](../../rewrites/native-render/world/native-water-fog.md#water-counts)).
 

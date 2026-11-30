@@ -561,13 +561,11 @@ pub fn ocean_record(mem: &dyn GuestMemory, definition: u32, shader: u32, flags: 
     scene_extract::late::ocean(&Ro(mem), definition, shader, flags, clear)
 }
 
-/// The ocean and the quads the teardown draws (`count` indices at
-/// `indices`), filed in the keyed view: the quads as the scene holds
-/// them. `None` when no view opens, the quads do not read or the builder
-/// refuses.
-pub fn set_ocean(mem: &dyn GuestMemory, ocean: frame_scene::late::Ocean, indices: u32, count: u32) -> Option<frame_scene::late::WaterComposite> {
+/// The ocean and the quads the teardown draws, filed in the keyed view:
+/// the quads as the scene holds them. `None` when no view opens or the
+/// builder refuses.
+pub fn set_ocean(mem: &dyn GuestMemory, ocean: frame_scene::late::Ocean, geometry: frame_scene::late::WaterComposite) -> Option<frame_scene::late::WaterComposite> {
     let key = late_key(mem)?;
-    let geometry = scene_extract::late::water_composite(&Ro(mem), indices, count)?;
     with_step(|step| {
         step.builder.set_ocean(key, ocean).ok()?;
         step.builder.set_water_composite(key, geometry).ok().cloned()

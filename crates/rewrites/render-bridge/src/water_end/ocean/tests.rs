@@ -4,8 +4,6 @@ use guest_layout::memory::FlatMemory;
 
 const TABLE: u32 = 0x004f_0000;
 const DEF: u32 = 0x0051_0000;
-const GEO: u32 = 0x0050_7000;
-const INDICES: u32 = 0x0050_8000;
 const SHADER_TAG: u32 = 1;
 const BLOCK: u32 = 0x0050_6100;
 const BITMAP: u32 = 0x0050_6b00;
@@ -13,8 +11,6 @@ const IMAGES: u32 = 0x0050_6c00;
 const IMPL: u32 = 0x0050_6a00;
 const SCRATCH: u32 = 0x0050_9000;
 const BSP_AT: u32 = 0x0050_5000;
-const STREAM_AT: u32 = 0x0050_7100;
-const BUFFER: u32 = 0x0050_7200;
 const VERTEX_TYPE: u32 = 5;
 
 /// A definition whose shader `1` reaches implementation flags `flags`
@@ -48,14 +44,8 @@ fn mem(flags: u32) -> FlatMemory {
     set(BITMAP + 0x44, 2);
     set(BITMAP + 0x48, IMAGES);
     set(DEF + SHADER, SHADER_TAG);
-    set(DEF + GEOMETRY, GEO);
     set(BSP, BSP_AT);
     set(BSP_AT + WATER_COUNT, 1);
-    set(GEO + GEOMETRY_STATE, STREAM_AT);
-    set(STREAM_AT, 0x0300_0002);
-    set(STREAM_AT + 8, BUFFER);
-    set(STREAM_AT + 0x10, 0x40);
-    set(BUFFER + 4, 0x0012_3000);
     set(0x0045_dbc0, 1f32.to_bits());
     // The structure upload's inputs (engine::render_loop::structure_parameters).
     set(0x0046_87b0, 0x0050_7300);
@@ -66,14 +56,12 @@ fn mem(flags: u32) -> FlatMemory {
     set(0x0045_dbcc, 0.25f32.to_bits());
     set(0x0045_e458, 2f32.to_bits());
     set(0x0045_dc38, 255f32.to_bits());
-    set(GEO + QUAD_COUNT, 8);
-    set(GEO + QUAD_INDICES, INDICES);
     for n in 0..12 {
         set(ROWS + 4 * n, 0x3f80_0000 + n);
     }
     m.write(0x0045_e450, &0.5f64.to_le_bytes()).unwrap();
-    // The texture block loaded; both images current.
-    m.write(DEF + TEXTURE_BLOCK + 0x1e, &[1]).unwrap();
+    // The geometry block loaded; both images current.
+    m.write(DEF + GEOMETRY_BLOCK + 0x1e, &[1]).unwrap();
     m.set_u32(cache::RESOURCES, CACHE_AT).unwrap();
     m.set_u32(CACHE_AT + 0x64, CACHE_AT + 0x100).unwrap();
     m.set_u32(CACHE_AT + 0x100 + 0x44, CACHE_AT + 0x200).unwrap();
@@ -179,15 +167,14 @@ fn the_ocean_makes_no_shader_begin() {
     // The copy into target 0x16 and the frame's flags (0x0003bea0).
     assert!(events.contains(&Event::CopyView { target: COPY_INTO }));
     assert_eq!((m.u8(TARGET_COPIED).unwrap(), m.u8(engine::render_loop::layer::DRAW_FLAG).unwrap()), (1, 1));
-    // The texture block's cache entry stamped with the cache's frame.
+    // The geometry block's cache entry stamped with the cache's frame.
     assert_eq!(m.u32(CACHE_AT + 0x200 + 0x14).unwrap(), 7);
     // AL 1 over the bitmap count the loop ends on, ECX the count.
     assert_eq!(end, Ended { eax: 1, ecx: 1 });
 }
 
 /// The draw carries the frame's record: the grid's rows, the definition's
-/// parameter block upload, the flags and the clear byte; and the quads and
-/// the grid's stream.
+/// parameter block upload, the flags and the clear byte.
 #[test]
 fn the_ocean_draws_from_its_record() {
     let mut m = mem(1 << COPY_BIT);
@@ -198,9 +185,6 @@ fn the_ocean_draws_from_its_record() {
     assert_eq!(d.ocean.rows[2][3], 0x3f80_000b);
     assert_eq!(Some(d.ocean.structure), scene_extract::layout::structure_parameters::of(&TestRead(&m), DEF));
     assert!(d.ocean.clear_alpha && d.ocean.copies && !d.ocean.reflects);
-    assert_eq!((d.indices, d.count), (INDICES, 8));
-    assert_eq!(d.stream, Stream { kind: 2, buffer: BUFFER, offset: 0x40 });
-    assert_eq!(d.stream.vertices(&m), Ok(0x8012_3040));
     let (events, _) = run(&mut mem(0), false);
     assert!(!drawn(&events).ocean.clear_alpha && !drawn(&events).ocean.copies);
 }
@@ -303,7 +287,7 @@ fn the_copies_name_what_they_cannot_make() {
 }
 
 /// A closed gate goes to the stamps: the occlusion query's, or an empty
-/// texture block; a definition with no shader returns after the gates
+/// geometry block; a definition with no shader returns after the gates
 /// with EAX -1 under AL 1. A block with data the guest's cache has not
 /// loaded draws (retail's request lands; the native draw does not read
 /// it).
@@ -314,14 +298,14 @@ fn a_closed_gate_goes_to_the_stamps() {
     assert_eq!(events, vec![Visible]);
     assert_eq!(end, Ended { eax: 1, ecx: 1 });
     let mut m = mem(0);
-    m.write(DEF + TEXTURE_BLOCK + 0x1e, &[0]).unwrap();
+    m.write(DEF + GEOMETRY_BLOCK + 0x1e, &[0]).unwrap();
     let (events, end) = run(&mut m, true);
     assert_eq!(events, vec![Visible]);
     assert_eq!(end, Ended { eax: 1, ecx: 1 });
     // A block with data the cache has not loaded: drawn, as retail draws
     // it once its request lands.
-    m.set_u32(DEF + TEXTURE_BLOCK + 8, 0x100).unwrap();
-    m.set_u32(DEF + TEXTURE_BLOCK + 0xc, 0).unwrap();
+    m.set_u32(DEF + GEOMETRY_BLOCK + 8, 0x100).unwrap();
+    m.set_u32(DEF + GEOMETRY_BLOCK + 0xc, 0).unwrap();
     let (events, _) = run(&mut m, true);
     assert_eq!(events.first(), Some(&Visible));
     assert!(events.iter().any(|e| matches!(e, Draw(_))), "a cold block draws: {events:?}");
@@ -382,10 +366,6 @@ fn a_virtual_templates_group_reaches_the_same_implementation() {
 #[test]
 fn unmade_steps_are_named() {
     assert_eq!(cause(&mut mem(0), &mut Recorder { refuse_draw: true, ..Recorder::new() }), "draw");
-    // A stream record that does not read.
-    let mut m = mem(0);
-    m.set_u32(GEO + GEOMETRY_STATE, 0x0010_0000).unwrap();
-    assert_eq!(cause(&mut m, &mut Recorder::new()), "unread");
     let mut m = mem(0);
     m.set_u32(TAGS, 0x0010_0000).unwrap();
     assert_eq!(shader(&mut m, SHADER_TAG), Err("unread"));

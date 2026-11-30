@@ -25,23 +25,6 @@ pub fn scene_layer_call(layer: u32, ret: u32) -> bool {
     matches!((layer, ret), (16, SCENE_FOG_RETURN) | (6, SCENE_WATER_RETURN))
 }
 
-/// Copy the 16-bit index list as quads. Bound extraction to the device's
-/// vertex limit before allocating, and reject address wrap.
-pub fn water_composite(mem: &dyn GuestRead, indices: u32, count: u32) -> Option<frame_scene::late::WaterComposite> {
-    if indices == 0 || !(4..=1 << 20).contains(&count) || !count.is_multiple_of(4) {
-        return None;
-    }
-    indices.checked_add(2 * count - 1)?;
-    let mut quads = Vec::with_capacity(count as usize / 4);
-    for i in 0..count / 4 {
-        let at = indices + i * 8;
-        let a = mem.read_u32(at)?;
-        let b = mem.read_u32(at + 4)?;
-        quads.push([a as u16, (a >> 16) as u16, b as u16, (b >> 16) as u16]);
-    }
-    Some(frame_scene::late::WaterComposite { quads })
-}
-
 /// Where the grid call `0x0003ca90` leaves the ocean's rows (`c[50..53]`,
 /// the twelve words `0x000151c0` uploads).
 pub const OCEAN_ROWS: u32 = 0x004c_1b38;
@@ -139,16 +122,6 @@ mod tests {
             assert!(!scene_layer_call(layer, ret + 1));
             assert!(!scene_layer_call(other, ret));
         }
-    }
-
-    #[test]
-    fn composite_geometry_copies_unaligned_quads_and_refuses_incomplete_memory() {
-        let mut mem = Mem::default();
-        mem.w(0x2012, (14 << 16) | 11);
-        assert!(water_composite(&mem, 0x2012, 4).is_none());
-        mem.w(0x2016, (7 << 16) | 21);
-        assert_eq!(water_composite(&mem, 0x2012, 4).unwrap().quads, [[11, 14, 21, 7]]);
-        assert!(water_composite(&mem, u32::MAX - 5, 4).is_none());
     }
 
     #[test]

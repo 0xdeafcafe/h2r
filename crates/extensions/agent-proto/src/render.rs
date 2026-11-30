@@ -481,17 +481,17 @@ pub struct RenderStats {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WaterStats {
     /// The surfaces the loaded BSP holds: `edge_materials`, `edge_parts`
-    /// (layer 6), `pool_shaders` (sorted layer 15), `oceans` (water
-    /// definitions whose ocean pass loaded).
+    /// (layer 6), `pool_shaders` (sorted layer 15), `oceans` (1 when the
+    /// BSP has a water definition).
     pub found: BTreeMap<String, u64>,
     /// Draws made since the start: `edge_views`, `oceans`, and
-    /// `oceans_block_cold` (oceans past a texture block the guest's cache
+    /// `oceans_block_cold` (oceans past a geometry block the guest's cache
     /// had not loaded).
     pub drawn: BTreeMap<String, u64>,
     /// Draws not made since the start, by reason: retail's gates
     /// (`ocean_still`, `ocean_not_drawn`, `ocean_occluded`,
     /// `ocean_empty_block`, `ocean_no_shader`) and gaps (`ocean_gap:<name>`,
-    /// `edge_load:<cause>`, `edge_upload`).
+    /// `ocean_load`, `edge_load:<cause>`, `edge_upload`).
     pub refused: BTreeMap<String, u64>,
 }
 

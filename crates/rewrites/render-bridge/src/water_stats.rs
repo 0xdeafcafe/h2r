@@ -6,9 +6,9 @@
 //!
 //! | Table | What | Written by |
 //! |---|---|---|
-//! | `found` | the water surfaces the loaded BSP holds: `edge_materials`, `edge_parts` (layer 6), `pool_shaders` (sorted layer 15), `oceans` (water definitions with a loaded ocean pass) | the world's load, replaced per BSP ([`set_found`]) |
+//! | `found` | the water surfaces the loaded BSP holds: `edge_materials`, `edge_parts` (layer 6), `pool_shaders` (sorted layer 15), `oceans` (1 when the BSP has a water definition) | the world's load, replaced per BSP ([`set_found`]) |
 //! | `drawn` | `edge_views` (a view's layer-6 stage pushed), `oceans` (an ocean stage pushed) | the draws, since the start ([`drawn`]) |
-//! | `refused` | each water draw not made, by reason: a retail gate (`ocean_still`, `ocean_occluded`, `ocean_empty_block`, `ocean_no_shader`) or a gap (`ocean_gap:<cause>`, `edge_load:<cause>`) | the draws and the load, since the start ([`refused`]) |
+//! | `refused` | each water draw not made, by reason: a retail gate (`ocean_still`, `ocean_occluded`, `ocean_empty_block`, `ocean_no_shader`) or a gap (`ocean_gap:<cause>`, `ocean_load`, `edge_load:<cause>`) | the draws and the load, since the start ([`refused`]) |
 
 use std::collections::BTreeMap;
 use std::sync::Mutex;
