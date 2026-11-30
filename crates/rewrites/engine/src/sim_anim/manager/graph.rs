@@ -43,6 +43,20 @@ fn clip_addr(c: &mut CpuAbi, base: u32, index: u32) -> u32 {
 
 fn element(c: &mut CpuAbi, g: &mut Bus<'_>, pc: u32) -> sim_native::Result {
     if pc == 0x1daea0 {
+        // `bdb60` (node matrices) calls with `edx` the graph its manager's
+        // channel handle (`[mgr]`) names. A graph that does not read means the
+        // manager's channel was never set up (`1cafc0` leaves `-1`; zeros read
+        // as handle 0, clip 0), so stop naming the manager and its words.
+        if g.u32(at(c.edx, 0x4c)).is_err() && g.u32(c.esp).ok() == Some(0xbdbbc) {
+            let mgr = g.u32(at(c.esp, 0x10)).unwrap_or(0);
+            let words: Vec<u32> = (0..10).map(|i| g.u32(at(mgr, i * 4)).unwrap_or(0xdead_dead)).collect();
+            let graph = g.u32(at(mgr, 0x68)).unwrap_or(0xdead_dead);
+            unimplemented!(
+                "anim 1daea0 from bdb60: graph {:#x} does not read; manager {mgr:#x} words 0..0x28 {words:x?}, +68 {graph:#x}, esi {:#x}",
+                c.edx,
+                c.esi
+            );
+        }
         c.ecx = g.u32(at(c.esp, 4))? >> 16;
         c.eax = 0;
         sub_flags(c, c.ecx, u32::from(NO_INDEX), 16);
