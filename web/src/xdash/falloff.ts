@@ -33,6 +33,11 @@ export const MATERIALS = {
   innerWall2: { side: [243, 255, 107, 255], front: [20, 192, 0, 20], twoSided: true },
   eggGlow: { side: [254, 255, 188, 0], front: [254, 255, 188, 228] },
   darkPanels: { side: [0, 0, 0, 0], front: [5, 35, 5, 255] },
+  /** The Memory screen's title bars: MemoryHeader, and MemoryHeaderHilite on the selected one. */
+  memoryHeader: { side: [60, 198, 67, 122], front: [7, 104, 0, 37], twoSided: true },
+  memoryHeaderHilite: { side: [199, 232, 0, 240], front: [97, 114, 0, 130], twoSided: true },
+  /** DarkSurfaces: a fainter glass. */
+  darkSurfaces: { side: [203, 205, 85, 90], front: [20, 192, 0, 0] },
 } as const satisfies Record<string, Falloff>;
 
 export const FALLOFF_VERT = /* glsl */ `

@@ -1,7 +1,8 @@
 <!doctype html>
-<!-- Dev page for the dashboard scene (src/xdash/): ?w=&h= size; ?attract=1 flies the menu in; ?items=A,B,C,D[,E] sets the bars' words; ?art=<url> holds a picture in the orb; arrows move, Enter or A presses; ?ref=<file in public/_ref/> lays a reference over it (&split=0..1 its share, from the left). Not built. -->
+<!-- Dev page for the dashboard scene (src/xdash/): ?w=&h= size; ?attract=1 flies the menu in; ?items=A,B,C,D[,E] sets the bars' words; ?art=<url> holds a picture in the orb; ?screen=games starts on the Games screen; arrows move, Enter or A presses (into Games from the main menu), Escape or B backs out; ?ref=<file in public/_ref/> lays a reference over it (&split=0..1 its share, from the left); ?still=1 stops the clock (window.renderAt(seconds) draws one frame). Not built. -->
 <html><head><meta charset="utf-8"><title>xdash</title>
-<style>html,body{margin:0;background:#000}canvas{display:block}#ref{position:absolute;left:0;top:0;pointer-events:none}</style></head>
+<style>@font-face { font-family: "Barlow Condensed"; src: url("/src/dash/fonts/BarlowCondensed-Medium.ttf") format("truetype"); font-weight: 500; }
+html,body{margin:0;background:#000}canvas{display:block}#ref{position:absolute;left:0;top:0;pointer-events:none}</style></head>
 <body><canvas id="c"></canvas><img id="ref" alt="">
 <script type="module">
 import { createXdash } from "/src/xdash/scene.ts";
@@ -18,14 +19,27 @@ if (ref) {
   img.src = `/_ref/${ref}`; img.style.width = w + "px"; img.style.height = h + "px";
   img.style.clipPath = `inset(0 ${100 - 100 * +(q.get("split") ?? 0.5)}% 0 0)`;
 } else img.remove();
+const keys = { ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right", Enter: "select", a: "select", Escape: "back", b: "back" };
 addEventListener("keydown", (e) => {
-  if (e.key === "ArrowUp") x.move(-1);
-  else if (e.key === "ArrowDown") x.move(1);
-  else if (e.key === "Enter" || e.key === "a") x.press();
+  const k = keys[e.key];
+  if (!k || x.moving) return;
+  if (x.screen === "menu") {
+    if (k === "up") x.move(-1);
+    else if (k === "down") x.move(1);
+    else if (k === "select") { x.press(); x.goTo("games"); }
+  } else {
+    const out = x.games().act(k, clock());
+    if (out.kind === "back") x.goTo("menu");
+  }
 });
 const t0 = performance.now();
-const tick = () => { x.render((performance.now() - t0) / 1000); requestAnimationFrame(tick); };
+let held = null;
+const clock = () => held ?? (performance.now() - t0) / 1000;
+window.renderAt = (s) => { held = s; x.render(s); };
+const tick = () => { if (held === null) x.render(clock()); requestAnimationFrame(tick); };
+if (q.get("still")) held = 0;
 tick();
+if (q.get("screen") === "games") { x.goTo("games"); x.render(clock()); x.update(clock() + 2); }
 if (q.get("attract")) x.attract();
 if (q.get("art")) new TextureLoader().load(q.get("art"), (t) => x.orbArt(t));
 </script></body></html>

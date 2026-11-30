@@ -39,13 +39,13 @@ const BACKING_FRAG = /* glsl */ `
 // The selected bar: a yellow green, darker across its middle, lighter at its
 // top and bottom edges and at its ends; drawn as is, its alpha pulsing
 // between 0.75 and 1. Painted across the bar's own extent (x, z).
-const HILITE_FRAG = /* glsl */ `
+const hiliteFrag = (plane: "xz" | "xy") => /* glsl */ `
   uniform float level;
   uniform float fade;
   uniform vec4 extent;
   varying vec3 vLocal;
   void main() {
-    vec2 uv = (vLocal.xz - extent.xy) / (extent.zw - extent.xy);
+    vec2 uv = (vLocal.${plane} - extent.xy) / (extent.zw - extent.xy);
     float across = abs(uv.y * 2.0 - 1.0);
     vec3 c = mix(vec3(95.0, 114.0, 0.0), vec3(158.0, 185.0, 0.0), smoothstep(0.3, 1.0, across));
     float end = max(smoothstep(0.985, 1.0, uv.x), 1.0 - smoothstep(0.0, 0.015, uv.x));
@@ -63,8 +63,16 @@ const LOCAL_VERT = /* glsl */ `
   }
 `;
 
-const plain = (frag: string, uniforms: Record<string, THREE.IUniform>, side: THREE.Side = THREE.DoubleSide) =>
+export const plain = (frag: string, uniforms: Record<string, THREE.IUniform>, side: THREE.Side = THREE.DoubleSide) =>
   new THREE.ShaderMaterial({ uniforms: { fade: { value: 1 }, ...uniforms }, vertexShader: LOCAL_VERT, fragmentShader: frag, transparent: true, depthWrite: false, side });
+
+/** GameHilite on a bar whose own extent (x0, y0, x1, y1) lies in `plane`
+ * (the main menu's bars lie in x and z, the kit's in x and y); `set` takes
+ * the pulse. */
+export function gameHilite(extent: THREE.Vector4, plane: "xz" | "xy"): { material: THREE.ShaderMaterial; set: (level: number) => void } {
+  const m = plain(hiliteFrag(plane), { level: { value: 1 }, extent: { value: extent } });
+  return { material: m, set: (level) => { m.uniforms.level!.value = level; } };
+}
 
 export interface Materials {
   /** The material for a retail name, or null for one the menu doesn't draw at rest. */
@@ -98,8 +106,8 @@ export function createMaterials(): Materials {
       case "MainMenuOrb": return (ball = ballMaterial());
       case "TextBacking": return plain(BACKING_FRAG, { colour: { value: new THREE.Vector4(0, 0, 0, 1) } });
       case "GameHilite": {
-        const m = plain(HILITE_FRAG, { level: { value: 1 }, extent: { value: new THREE.Vector4(-44.6, -8.88, 3.03, -2.79) } });
-        pulsing.push({ m, set: (level) => { m.uniforms.level!.value = level; } });
+        const { material: m, set } = gameHilite(new THREE.Vector4(-44.6, -8.88, 3.03, -2.79), "xz");
+        pulsing.push({ m, set });
         return m;
       }
       // Clear at rest; lit by a press, then fading out (flash).

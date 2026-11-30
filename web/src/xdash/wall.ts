@@ -99,24 +99,28 @@ export interface Wall {
   advance(seconds: number): void;
 }
 
-export function createWall(): Wall {
+/** A level's shell: a wall's size, place and tiling. */
+export type Shell = Pick<typeof WALL, "scale" | "net" | "rpm" | "field" | "line"> & { centre: readonly [number, number, number]; tiles: readonly [number, number] };
+
+/** A cell wall: the main menu's (WALL) unless another level's shell is given. */
+export function createWall(shell: Shell = WALL): Wall {
   const group = new THREE.Group();
   group.name = "wall";
-  group.position.set(...WALL.centre);
-  group.scale.setScalar(WALL.scale);
+  group.position.set(...shell.centre);
+  group.scale.setScalar(shell.scale);
 
   // Drawn first, as in the scene: the net, then the plain sphere over it.
-  const net = new THREE.Mesh(new THREE.SphereGeometry(WALL.net, 96, 48), netMaterial(WALL.tiles, WALL.line));
+  const net = new THREE.Mesh(new THREE.SphereGeometry(shell.net, 96, 48), netMaterial(shell.tiles, shell.line));
   net.renderOrder = 0;
 
-  const shell = new THREE.Mesh(new THREE.SphereGeometry(1, 96, 48), falloff(MATERIALS.innerWall2));
-  shell.renderOrder = 1;
+  const outer = new THREE.Mesh(new THREE.SphereGeometry(1, 96, 48), falloff(MATERIALS.innerWall2));
+  outer.renderOrder = 1;
 
-  group.add(net, shell);
+  group.add(net, outer);
   return {
     group,
     advance(seconds) {
-      group.rotation.y = Math.sin((Math.PI * seconds * WALL.rpm) / 60) * WALL.field * 0.5;
+      group.rotation.y = Math.sin((Math.PI * seconds * shell.rpm) / 60) * shell.field * 0.5;
     },
   };
 }

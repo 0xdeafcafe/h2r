@@ -3,8 +3,13 @@
 // every mesh and shader is this project's own.
 
 import * as THREE from "three";
+import { createGamesScreen, type GamesScreen, sampleGames } from "./games";
+import { createLevels, fadeWithLevel, type Level } from "./level";
 import { createMainMenu } from "./menu";
 import { createWall } from "./wall";
+
+/** The screens the scene has: the main menu and the menus behind it. */
+export type XdashScreen = "menu" | "games";
 
 /** The dashboard as a scene and camera, for a renderer of the caller's
  * (the room's TV draws it into its own target). */
@@ -31,6 +36,18 @@ export interface XdashScene {
   orbArt(picture: THREE.Texture | null): void;
   /** Fly the main menu in, as after boot. */
   attract(): void;
+  /** The screen now current (the one shown, or being gone to). */
+  readonly screen: XdashScreen;
+  /** Whether a move between screens is under way (input waits for it). */
+  readonly moving: boolean;
+  /** Go to a screen: the retail level change (level.ts), a second long. */
+  goTo(screen: XdashScreen): void;
+  /** Called once a move between screens ends, with the screen arrived at. */
+  onArrive: ((screen: XdashScreen) => void) | null;
+  /** The Games screen (made on first use). */
+  games(): GamesScreen;
+  /** Where meshes land on the picture, as a box from 0 to 1 (y down). */
+  boxOf(meshes: THREE.Mesh[]): Box;
 }
 
 /** A box on the picture, from 0 to 1 across and down. */
@@ -86,14 +103,29 @@ export function pose(camera: THREE.PerspectiveCamera, at: Viewpoint, into: THREE
 export function createXdashScene(words?: readonly string[]): XdashScene {
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(60, ASPECT, 0.1, 1000);
-  const rest = new THREE.Quaternion();
-  pose(camera, MAIN_MENU, rest);
   const drift = new THREE.Euler();
   const wobble = new THREE.Quaternion();
+  // The main menu's level: its shell (the wall) and the menu.
+  const mainGroup = new THREE.Group();
+  mainGroup.name = "mainMenuLevel";
+  scene.add(mainGroup);
+  const main: Level = { name: "menu", group: mainGroup, viewpoint: MAIN_MENU, alpha: { value: 1 } };
   const wall = createWall();
-  scene.add(wall.group);
+  mainGroup.add(wall.group);
   let menu = createMainMenu(2, words);
-  scene.add(menu.group);
+  mainGroup.add(menu.group);
+  fadeWithLevel(mainGroup, main.alpha);
+  const levels = createLevels(camera, main);
+  let games: GamesScreen | null = null;
+  const gamesScreen = () => {
+    if (!games) {
+      games = createGamesScreen(sampleGames());
+      scene.add(games.level.group);
+      levels.add(games.level);
+    }
+    return games;
+  };
+  const levelOf = (s: XdashScreen) => (s === "games" ? gamesScreen().level : main);
   let now = 0;
   let art: THREE.Texture | null = null;
   const box = new THREE.Box3(), p = new THREE.Vector3();
@@ -112,13 +144,28 @@ export function createXdashScene(words?: readonly string[]): XdashScene {
     }
     return out;
   };
-  return {
+  const api: XdashScene = {
     camera,
     scene,
     get selected() { return menu.selected; },
+    get screen() { return levels.current === main ? "menu" : "games"; },
+    get moving() { return levels.moving; },
+    onArrive: null,
+    goTo(s) {
+      const level = levelOf(s);
+      if (level === levels.current) return;
+      if (s === "games") gamesScreen().enter(now);
+      if (s === "menu") levels.goBackTo(level, now); else levels.goTo(level, now);
+    },
+    games: gamesScreen,
+    boxOf(meshes) {
+      scene.updateMatrixWorld();
+      camera.updateMatrixWorld();
+      return boxOf(meshes);
+    },
     setItems(next) {
       const keep = Math.min(menu.selected, next.length - 1);
-      scene.remove(menu.group);
+      mainGroup.remove(menu.group);
       // The menu's own materials and its words' quads and textures; the
       // parts' geometry is shared and cached (parts.ts).
       menu.group.traverse((o) => {
@@ -130,9 +177,10 @@ export function createXdashScene(words?: readonly string[]): XdashScene {
       });
       menu = createMainMenu(2, next, keep);
       if (art) menu.orbArt(-1e3, art);
-      scene.add(menu.group);
+      mainGroup.add(menu.group);
+      fadeWithLevel(menu.group, main.alpha);
     },
-    move: (by) => menu.move(now, by),
+    move: (by) => (levels.moving || levels.current !== main ? false : menu.move(now, by)),
     select: (i) => menu.select(now, i),
     bars() {
       scene.updateMatrixWorld();
@@ -149,14 +197,21 @@ export function createXdashScene(words?: readonly string[]): XdashScene {
     attract: () => menu.attract(now),
     update(seconds) {
       now = seconds;
-      wall.advance(seconds);
-      menu.advance(seconds);
+      levels.advance(seconds);
+      if (mainGroup.visible) {
+        wall.advance(seconds);
+        menu.advance(seconds);
+      }
+      if (games?.level.group.visible) games.advance(seconds);
       const t = seconds * 0.25;
       const deg = THREE.MathUtils.degToRad(WOBBLE);
       drift.set(Math.sin(t * Math.PI) * deg, Math.sin((t * Math.PI) / 2) * deg, 0, "YXZ");
-      camera.quaternion.copy(rest).multiply(wobble.setFromEuler(drift));
+      camera.position.copy(levels.eye.position);
+      camera.quaternion.copy(levels.eye.quaternion).multiply(wobble.setFromEuler(drift));
     },
   };
+  levels.onArrive = (l) => api.onArrive?.(l === main ? "menu" : "games");
+  return api;
 }
 
 export function createXdash(canvas: HTMLCanvasElement, words?: readonly string[]): Xdash {
@@ -190,6 +245,13 @@ export function createXdash(canvas: HTMLCanvasElement, words?: readonly string[]
     get camera() { return x.camera; },
     get scene() { return x.scene; },
     get selected() { return x.selected; },
+    get screen() { return x.screen; },
+    get moving() { return x.moving; },
+    get onArrive() { return x.onArrive; },
+    set onArrive(f) { x.onArrive = f; },
+    goTo: (s) => x.goTo(s),
+    games: () => x.games(),
+    boxOf: (m) => x.boxOf(m),
     setItems: (w) => x.setItems(w),
     move: (by) => x.move(by),
     select: (i) => x.select(i),

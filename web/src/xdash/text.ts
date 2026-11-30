@@ -37,6 +37,24 @@ const HEADING: Record<string, Block> = {
   X: { w: 5, lines: [[0.3, -0.2, 4.7, 6.2], [4.7, -0.2, 0.3, 6.2]] },
   Y: { w: 6, rects: [[0, 0, 1, 3.5], [5, 0, 1, 6], [0, 2.6, 6, 1]] },
   "'": { w: 1, rects: [[0, 0, 1, 2.2]] },
+  // The rest are for the sub-screens' headers (docs/live/web/xdash.md,
+  // "The kit"): drawn on the same grid, after the look of the retail face.
+  J: { w: 4.2, rects: [[3.2, 0, 1, 6], [0, 5, 4.2, 1], [0, 3.5, 1, 2.5]] },
+  Q: { w: 5, rects: [[0, 0, 4.5, 1], [0, 0, 1, 6], [3.5, 0, 1, 6], [0, 5, 5, 1]], lines: [[2.4, 3.4, 4.6, 5.6]] },
+  Z: { w: 4.5, rects: [[0, 0, 4.5, 1], [0, 5, 4.5, 1]], lines: [[4, 0.6, 0.5, 5.4]] },
+  "0": { w: 4.5, rects: [[0, 0, 4.5, 1], [0, 5, 4.5, 1], [0, 0, 1, 6], [3.5, 0, 1, 6]], lines: [[3.4, 1, 1.1, 5]] },
+  "1": { w: 2.5, rects: [[1.5, 0, 1, 6], [0, 0, 2.5, 1]] },
+  "2": { w: 4.5, rects: [[0, 0, 4.5, 1], [3.5, 0, 1, 3.5], [0, 2.5, 4.5, 1], [0, 2.5, 1, 3.5], [0, 5, 4.5, 1]] },
+  "3": { w: 4.5, rects: [[0, 0, 4.5, 1], [3.5, 0, 1, 6], [1, 2.5, 3.5, 1], [0, 5, 4.5, 1]] },
+  "4": { w: 4.5, rects: [[0, 0, 1, 3.5], [0, 2.5, 4.5, 1], [3.5, 0, 1, 6]] },
+  "5": { w: 4.5, rects: [[0, 0, 4.5, 1], [0, 0, 1, 3.5], [0, 2.5, 4.5, 1], [3.5, 2.5, 1, 3.5], [0, 5, 4.5, 1]] },
+  "6": { w: 4.5, rects: [[0, 0, 4.5, 1], [0, 0, 1, 6], [0, 2.5, 4.5, 1], [3.5, 2.5, 1, 3.5], [0, 5, 4.5, 1]] },
+  "7": { w: 4.5, rects: [[0, 0, 4.5, 1], [3.5, 0, 1, 6]] },
+  "8": { w: 4.5, rects: [[0, 0, 4.5, 1], [0, 0, 1, 6], [3.5, 0, 1, 6], [0, 2.5, 4.5, 1], [0, 5, 4.5, 1]] },
+  "9": { w: 4.5, rects: [[0, 0, 4.5, 1], [0, 0, 1, 3.5], [3.5, 0, 1, 6], [0, 2.5, 4.5, 1], [0, 5, 4.5, 1]] },
+  ":": { w: 1, rects: [[0, 1.2, 1, 1], [0, 4.2, 1, 1]] },
+  "-": { w: 3, rects: [[0, 2.5, 3, 1]] },
+  ".": { w: 1, rects: [[0, 5, 1, 1]] },
 };
 /** The letters the heading face has. */
 export const HEADING_LETTERS = Object.keys(HEADING).join("");
@@ -156,6 +174,9 @@ export const TYPE_COLOURS: Record<string, readonly [number, number, number, numb
   NavType: [190, 250, 94, 178],
   HilightedType: [3, 44, 0, 255],
   XBoxGreen: [139, 200, 24, 255],
+  // The Memory screen's: the selected file button's words, and the item words.
+  "Material #133": [0, 0, 0, 192],
+  ItemsType: [182, 245, 96, 255],
 };
 
 export type Justify = "begin" | "middle" | "end";
