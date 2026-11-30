@@ -12,7 +12,7 @@ import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { KTX2Loader } from "three/addons/loaders/KTX2Loader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import layout from "./roomLayout.json";
-import { createDashboard } from "./dashboard";
+import { createDashboard, type TvReplica } from "./dashboard";
 import { CRT, TUBE_RASTER, TUBE_VERT, bowedAt, createTube } from "./crt";
 import { RATIO } from "../xdash/scene";
 import { createPost, type Post } from "./roomPost";
@@ -37,6 +37,9 @@ export interface Room {
   cover(on: boolean): void;
   /** What the page is doing. */
   set(state: RoomState): void;
+  /** The TV's replica's message overlay (dashboard.ts `TvReplica`): retail's
+   * TellUser and AskQuestion on the tube, with the page's buttons over them. */
+  readonly tv: TvReplica;
   /** The site's main menu on the TV: its words, top to bottom, the item
    * selected, and the site's own words, which the TV's crossfade into on the
    * way into the glass (dashboard.ts, `WORDS_SWAP`). */
@@ -1218,6 +1221,7 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
   return {
     sound,
     picture: () => dashboard.picture(),
+    get tv() { return dashboard.replica; },
     menu: (words, selected, site) => dashboard.menu(words, selected, site),
     steer(by) {
       if (covered || !inRoom(state.phase)) return;

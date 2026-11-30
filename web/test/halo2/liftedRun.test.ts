@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { discImage, functionImports, functionTable, menuSceneRequested, outcomeName, parseStep, runnable, ticksText } from "../../src/halo2/liftedRun";
+import { discImage, functionImports, functionTable, liftStage, menuSceneRequested, outcomeName, parseStep, quitOf, runnable, runtimeWasmUrl, sizeOf, ticksText } from "../../src/halo2/liftedRun";
 import type { DiscReport, MapReport } from "../../src/halo2/report";
 
 const map = (name: string): MapReport => ({ path: `/maps/${name}`, bytes: 1, name, kind: "", scenario: "", tags: 1, groups: [] });
@@ -25,6 +25,21 @@ test("the outcome codes are the runtime's", () => {
   expect(outcomeName(4)).toBe("stopped");
   expect(outcomeName(9)).toBe("code 9");
   expect(ticksText(16_666_670)).toBe("1.67 s");
+});
+
+test("the lifter's stage numbers are the build's stages", () => {
+  expect([1, 2, 3, 4].map(liftStage)).toEqual(["analyse", "lift", "plan", "lower"]);
+  expect(liftStage(0)).toBeNull();
+  expect(liftStage(5)).toBeNull();
+});
+
+test("a launch of the dashboard is a quit; another launch or a stop is not", () => {
+  const line = (outcome: string, detail: string) => `outcome=${outcome} slices=1 ticks=0 frames=0 skipped=0 detail=${detail}`;
+  expect(outcomeName(8)).toBe("launch");
+  expect(runnable(8)).toBe(false);
+  expect(quitOf(8, line("Launch", "launch=dashboard"))).toBe(true);
+  expect(quitOf(8, line("Launch", "launch=D:\\update.xbe"))).toBe(false);
+  expect(quitOf(4, line("Stopped", "launch=dashboard"))).toBe(false);
 });
 
 test("Play boots the lifted game; ?boot=scene asks for the menu's scene instead", () => {
@@ -60,4 +75,18 @@ test("the runtime's function table is the linker's export, else the table that i
   expect(functionTable({ memory: {}, __wbindgen_externrefs: refs, __indirect_function_table: funcs }, isTable)).toBe(funcs);
   expect(functionTable({ __wbindgen_externrefs: refs, __wbindgen_export_2: funcs }, isTable)).toBe(funcs);
   expect(functionTable({ memory: {}, h2rt_step: () => 0 }, isTable)).toBeUndefined();
+});
+
+test("the runtime's module is where the page put it, else beside the glue", () => {
+  expect(runtimeWasmUrl("https://h2.example/halo2/game/web_runtime.js")).toBe("https://h2.example/halo2/game/web_runtime_bg.wasm");
+  expect(runtimeWasmUrl("https://h2.example/halo2/game/web_runtime.js", "https://blobs.example/abc")).toBe("https://blobs.example/abc");
+});
+
+test("a download's size is its Content-Length, unknown when missing or compressed", () => {
+  const h = (o: Record<string, string>) => ({ get: (k: string) => o[k] ?? null });
+  expect(sizeOf(h({ "content-length": "31000000" }))).toBe(31_000_000);
+  expect(sizeOf(h({}))).toBe(0);
+  expect(sizeOf(h({ "content-length": "12", "content-encoding": "br" }))).toBe(0);
+  expect(sizeOf(h({ "content-length": "12", "content-encoding": "identity" }))).toBe(12);
+  expect(sizeOf(h({ "content-length": "nope" }))).toBe(0);
 });

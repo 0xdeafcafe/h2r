@@ -7,14 +7,39 @@
 //! block from `h2lift_alloc`, calls `h2lift_run`, and compiles the module
 //! bytes it leaves in the result buffer. Owners the backend cannot lower
 //! are stubs that stop with `H2SHIM_UNMODELLED` (`wasmgen::Options::lenient`).
+//!
+//! The module's one import is `env.h2lift_stage(n)`: the lift calls it as
+//! each of its stages starts (`wasmgen::LiftStage`, 1 analyse, 2 lift,
+//! 3 plan, 4 lower), inside `h2lift_run`, and the worker posts it to the
+//! page as the build's stage.
 
 use std::cell::RefCell;
+
+#[cfg(target_arch = "wasm32")]
+#[link(wasm_import_module = "env")]
+unsafe extern "C" {
+    /// The lift's stage `n` (1 to 4) has begun.
+    fn h2lift_stage(n: u32);
+}
+
+/// Tell the page a stage has begun: `env.h2lift_stage` on wasm32, nothing
+/// on the host.
+fn stage(s: wasmgen::LiftStage) {
+    #[cfg(target_arch = "wasm32")]
+    {
+        // SAFETY: the worker's import takes a number and returns nothing.
+        unsafe { h2lift_stage(s.number()) }
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    let _ = s;
+}
 
 /// The lift of `xbe`: the module's bytes and a one-line report.
 pub fn lift(xbe: &[u8]) -> Result<(Vec<u8>, String), String> {
     let opts = wasmgen::LiftOptions {
         module: wasmgen::Options { lenient: true, ..Default::default() },
         expose: guest_layout::points::image_entries().collect(),
+        on_stage: Some(stage),
     };
     let (out, r) = wasmgen::lift_xbe(xbe, &opts)?;
     let report = format!(

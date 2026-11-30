@@ -70,6 +70,30 @@ pub struct StepReport {
     pub detail: String,
 }
 
+/// A title launch the guest asked for (XLaunchNewImageA, queued by
+/// `xapi::Xapi::launch_new_image`): the image's path, or `None` for the
+/// dashboard. Halo 2 asks for the dashboard when the player signs out and
+/// quits from its main menu.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Launch {
+    pub path: Option<String>,
+}
+
+impl Launch {
+    /// The step's detail for [`StepOutcome::Launch`]: `launch=dashboard`,
+    /// or `launch=<path>`.
+    pub fn detail(&self) -> String {
+        match &self.path {
+            None => "launch=dashboard".into(),
+            Some(p) => format!("launch={p}"),
+        }
+    }
+}
+
+/// Where a stopped step finds a launch the guest asked for: the services'
+/// XAPI (`services::take_launch`).
+pub type Launches = Box<dyn FnMut() -> Option<Launch>>;
+
 /// The browser's machine.
 pub struct WebMachine {
     machine: Machine,
@@ -80,6 +104,7 @@ pub struct WebMachine {
     seen: u64,
     presenter: Option<Box<dyn Presenter>>,
     storage: Option<Storage>,
+    launches: Option<Launches>,
     finished: Option<(StepOutcome, String)>,
 }
 
@@ -141,6 +166,8 @@ impl WebMachine {
         let mut web = Self::from_machine(machine, options, clock);
         web.storage = Some(store);
         crate::services::attach(&web, &xbe_bytes)?;
+        #[cfg(feature = "services")]
+        web.set_launches(Box::new(crate::services::take_launch));
         Ok(web)
     }
 
@@ -161,8 +188,16 @@ impl WebMachine {
             seen: 0,
             presenter: None,
             storage: None,
+            launches: None,
             finished: None,
         }
+    }
+
+    /// Where a stopped step looks for a launch the guest asked for: one
+    /// found ends the machine as [`StepOutcome::Launch`] rather than
+    /// [`StepOutcome::Stopped`].
+    pub fn set_launches(&mut self, launches: Launches) {
+        self.launches = Some(launches);
     }
 
     /// The signal the guest's swap raises; clone it into the D3D glue.
@@ -226,7 +261,13 @@ impl WebMachine {
             match ran {
                 Ok(RunOutcome::SliceLimit) => {}
                 Ok(RunOutcome::Complete { exits }) => self.finish(StepOutcome::Exited, format!("{exits:?}")),
-                Ok(RunOutcome::Stopped { thread, transfer }) => {
+                Ok(RunOutcome::Stopped { thread, transfer }) => 'stopped: {
+                    // XLaunchNewImageA stops its thread with the request
+                    // queued (`xapi::register`, `Leave::Launch`).
+                    if let Some(launch) = self.launches.as_mut().and_then(|f| f()) {
+                        self.finish(StepOutcome::Launch, launch.detail());
+                        break 'stopped;
+                    }
                     let event = self
                         .machine
                         .thread(thread)
@@ -463,6 +504,67 @@ mod tests {
         assert!(seen[0].logical_ticks >= 166_667, "{:?}", seen[0]);
         // An ended machine answers the same again.
         assert_eq!(web.step().outcome, StepOutcome::Exited);
+    }
+
+    /// Thread 1 calls a stand-in for XLaunchNewImageA at `CODE`: it stops
+    /// on an `Unsupported` event, as `xapi::register`'s launch does. With
+    /// `launch` the stand-in queues that request where `set_launches` finds it.
+    fn launcher(launch: Option<Launch>) -> WebMachine {
+        let rt = runtime();
+        let kernel = kernel::Kernel::install(&rt, kernel::Config::default()).unwrap();
+        let cpu = CpuAbi {
+            eip: CODE,
+            esp: STACK_TOP - 4,
+            ..CpuAbi::xbox_thread()
+        };
+        rt.memory().set_u32(cpu.esp, runtime::exec::HARNESS_EXIT).unwrap();
+        let queued = Arc::new(std::sync::Mutex::new(None));
+        let queue = queued.clone();
+        rt.edit_dispatch(|d| {
+            d.register_override(CODE, "xapi::XLaunchNewImageA", move |cpu: &mut CpuAbi, ctx: &mut ExecCtx, _| {
+                *queue.lock().unwrap() = launch.clone();
+                let backtrace = ctx.backtrace(cpu.eip);
+                let id = ctx.emit(runtime::Event::Unsupported {
+                    pc: cpu.eip,
+                    mnemonic: "xapi::XLaunchNewImageA".into(),
+                    detail: "hle: title launch requested".into(),
+                    backtrace,
+                });
+                Ok(runtime::TransferAbi::stop(id))
+            });
+        });
+        let machine = Machine::new(rt, kernel, cpu, STACK_BOTTOM, STACK_TOP).unwrap();
+        let mut web = WebMachine::from_machine(machine, &Options::default(), Box::new(ManualClock::new(0, 0)));
+        web.set_launches(Box::new(move || queued.lock().unwrap().take()));
+        web
+    }
+
+    #[test]
+    fn a_launch_to_the_dashboard_ends_the_machine_as_a_launch() {
+        let mut web = launcher(Some(Launch { path: None }));
+        let r = web.step();
+        assert_eq!(r.outcome, StepOutcome::Launch, "{r:?}");
+        assert_eq!(r.outcome.code(), 8);
+        assert!(!r.outcome.runnable());
+        assert_eq!(r.detail, "launch=dashboard");
+        // An ended machine answers the same again.
+        assert_eq!(web.step().outcome, StepOutcome::Launch);
+    }
+
+    #[test]
+    fn a_launch_of_an_image_names_it() {
+        let mut web = launcher(Some(Launch { path: Some(r"D:\update.xbe".into()) }));
+        let r = web.step();
+        assert_eq!(r.outcome, StepOutcome::Launch, "{r:?}");
+        assert_eq!(r.detail, r"launch=D:\update.xbe");
+    }
+
+    #[test]
+    fn a_stop_with_no_launch_queued_is_a_stop() {
+        let mut web = launcher(None);
+        let r = web.step();
+        assert_eq!(r.outcome, StepOutcome::Stopped, "{r:?}");
+        assert!(r.detail.contains("XLaunchNewImageA"), "{r:?}");
     }
 
     #[test]

@@ -285,6 +285,25 @@ pub struct LiftReport {
     pub lower_peak_bytes: u64,
 }
 
+/// [`lift_xbe`]'s four stages, in the order it runs them. `number` is the
+/// stage's place, 1 to 4: what the browser's lifter hands the page
+/// (`h2lift_stage`, crates/apps/lift-web).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LiftStage {
+    Analyse = 1,
+    Lift = 2,
+    Plan = 3,
+    Lower = 4,
+}
+
+impl LiftStage {
+    pub const ALL: [LiftStage; 4] = [LiftStage::Analyse, LiftStage::Lift, LiftStage::Plan, LiftStage::Lower];
+
+    pub fn number(self) -> u32 {
+        self as u32
+    }
+}
+
 /// What [`lift_xbe`] takes besides the XBE.
 #[derive(Debug, Clone, Default)]
 pub struct LiftOptions {
@@ -293,15 +312,25 @@ pub struct LiftOptions {
     /// (`analyze::Analysis::expose_instructions`), as recomp's analysis
     /// does with the retail render entries (`recomp::retail_entries`).
     pub expose: Vec<u32>,
+    /// Called as each stage starts, after the XBE parses: analyse, lift,
+    /// plan, lower. A stage that fails ends the lift without calling the
+    /// next.
+    pub on_stage: Option<fn(LiftStage)>,
 }
 
 /// The one entry point: the XBE's bytes in, the module (bytes, registry,
 /// strings) out. Analyses, lifts every discovered function, plans with the
-/// default passes and lowers. Needs nothing but the XBE: no cache, no
-/// files, no threads on wasm32.
+/// default passes and lowers, calling `opts.on_stage` as each begins.
+/// Needs nothing but the XBE: no cache, no files, no threads on wasm32.
 pub fn lift_xbe(xbe_bytes: &[u8], opts: &LiftOptions) -> Result<(Output, LiftReport), String> {
     use emit::usage::{Stage, sample};
+    let stage = |s: LiftStage| {
+        if let Some(f) = opts.on_stage {
+            f(s);
+        }
+    };
     let x = xbe::Xbe::parse(xbe_bytes).map_err(|e| format!("xbe: {e}"))?;
+    stage(LiftStage::Analyse);
     let t = Stage::start();
     let mut a = analyze::analyze(&x).map_err(|e| format!("analyze: {e}"))?;
     if !opts.expose.is_empty() {
@@ -314,6 +343,7 @@ pub fn lift_xbe(xbe_bytes: &[u8], opts: &LiftOptions) -> Result<(Output, LiftRep
         analyze_peak_bytes: sample().peak_bytes,
         ..Default::default()
     };
+    stage(LiftStage::Lift);
     let t = Stage::start();
     let lifter = lift::Lifter::new(&a, &x).map_err(|e| format!("lift: {e}"))?;
     let entries = emit::lifted_entries(&a, None);
@@ -321,11 +351,13 @@ pub fn lift_xbe(xbe_bytes: &[u8], opts: &LiftOptions) -> Result<(Output, LiftRep
     r.lifted = funcs.len();
     r.lift_secs = t.secs();
     r.lift_peak_bytes = sample().peak_bytes;
+    stage(LiftStage::Plan);
     let t = Stage::start();
     let owners = emit::plan_with(funcs, emit::opt::Passes::DEFAULT);
     r.owners = owners.len();
     r.plan_secs = t.secs();
     r.plan_peak_bytes = sample().peak_bytes;
+    stage(LiftStage::Lower);
     let t = Stage::start();
     let out = build(&owners, &opts.module).map_err(|e| e.to_string())?;
     r.lower_secs = t.secs();
@@ -383,6 +415,81 @@ mod tests {
         assert_eq!(s.code + s.registry + s.strings + s.other, out.bytes.len(), "{s:?}");
         assert!(s.code > 0 && s.registry > 0 && s.largest_body > 0, "{s:?}");
         assert!([0x1000, 0x2000].contains(&s.largest_entry), "{s:?}");
+    }
+
+    /// A minimal XBE: `.text` at 0x11000 holding `code` (int3-filled to
+    /// 0x100 bytes), and `.rdata` at 0x12000 holding a kernel thunk table
+    /// importing KeBugCheck. Synthetic bytes, as recomp's tests make them.
+    fn synthetic_xbe(code: &[u8]) -> Vec<u8> {
+        const BASE: u32 = 0x10000;
+        let mut d = vec![0u8; 0x1200];
+        let put = |d: &mut Vec<u8>, o: usize, v: u32| d[o..o + 4].copy_from_slice(&v.to_le_bytes());
+        d[..4].copy_from_slice(b"XBEH");
+        put(&mut d, 0x104, BASE);
+        put(&mut d, 0x108, 0x1000);
+        put(&mut d, 0x10C, 0x3000);
+        put(&mut d, 0x118, BASE + 0x400);
+        put(&mut d, 0x11C, 2);
+        put(&mut d, 0x120, BASE + 0x200);
+        put(&mut d, 0x128, 0x11000 ^ 0xA8FC_57AB);
+        put(&mut d, 0x158, 0x12000 ^ 0x5B6D_40B6);
+        for (o, flags, va, raw_at, name_at, name) in [
+            (0x200, 0x06, 0x11000, 0x1000, 0x280, &b".text\0"[..]),
+            (0x238, 0x02, 0x12000, 0x1100, 0x290, b".rdata\0"),
+        ] {
+            put(&mut d, o, flags);
+            put(&mut d, o + 4, va);
+            put(&mut d, o + 8, 0x100);
+            put(&mut d, o + 12, raw_at);
+            put(&mut d, o + 16, 0x100);
+            put(&mut d, o + 20, BASE + name_at as u32);
+            d[name_at..name_at + name.len()].copy_from_slice(name);
+        }
+        d[0x1000..0x1100].fill(0xCC);
+        d[0x1000..0x1000 + code.len()].copy_from_slice(code);
+        put(&mut d, 0x1100, 0x8000_0000 | 95);
+        d
+    }
+
+    thread_local! {
+        static SEEN: std::cell::RefCell<Vec<LiftStage>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+
+    fn record(s: LiftStage) {
+        SEEN.with(|v| v.borrow_mut().push(s));
+    }
+
+    fn lift_seeing(xbe: &[u8]) -> (Result<(Output, LiftReport), String>, Vec<LiftStage>) {
+        SEEN.with(|v| v.borrow_mut().clear());
+        let opts = LiftOptions {
+            module: Options { lenient: true, ..Default::default() },
+            on_stage: Some(record),
+            ..Default::default()
+        };
+        let r = lift_xbe(xbe, &opts);
+        (r, SEEN.with(|v| v.borrow().clone()))
+    }
+
+    #[test]
+    fn the_stages_are_numbered_one_to_four_in_order() {
+        let n: Vec<u32> = LiftStage::ALL.iter().map(|s| s.number()).collect();
+        assert_eq!(n, [1, 2, 3, 4]);
+    }
+
+    #[test]
+    fn each_stage_is_reported_as_it_starts() {
+        // ret
+        let (r, seen) = lift_seeing(&synthetic_xbe(&[0xC3]));
+        let (out, _) = r.unwrap_or_else(|e| panic!("{e}"));
+        validate(&out.bytes).unwrap();
+        assert_eq!(seen, LiftStage::ALL);
+    }
+
+    #[test]
+    fn an_xbe_that_does_not_parse_reports_no_stage() {
+        let (r, seen) = lift_seeing(b"not an xbe");
+        assert!(r.is_err());
+        assert!(seen.is_empty(), "{seen:?}");
     }
 
     #[test]

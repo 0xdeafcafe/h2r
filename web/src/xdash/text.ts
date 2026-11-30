@@ -280,6 +280,8 @@ export const TYPE_COLOURS: Record<string, readonly [number, number, number, numb
   // and the grid's names (gray on the selected title, green on the rest).
   "CellEgg/Partsz": [170, 170, 170, 255],
   XBOXgreen: [140, 201, 25, 255],
+  // The CD player's rows off the cursor (materials_retail.inl:68).
+  "Material #1335": [76, 162, 0, 200],
 };
 
 export type Justify = "begin" | "middle" | "end";

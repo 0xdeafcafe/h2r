@@ -4,6 +4,7 @@
 // reads. Pure, so test/liftedRun.test.ts covers it without a browser.
 
 import type { Opened } from "./disc";
+import { BUILD_STAGES, type BuildStage } from "./installState";
 import type { FrameInput } from "./pageInput";
 import type { VisibleRequest } from "./workerFrames";
 
@@ -48,23 +49,56 @@ export type GameRequest =
   /** Once a frame: the pads, keys, mouse buttons and look (./pageInput.ts). */
   | ({ op: "input" } & FrameInput);
 
+/** The runtime's module: where the page put it, else beside the glue, as the glue looks for it. */
+export function runtimeWasmUrl(glue: string, wasm?: string): string {
+  return wasm ?? new URL(RUNTIME_MODULE.slice(RUNTIME_MODULE.lastIndexOf("/") + 1), glue).href;
+}
+
+/** A response's size for the download's share: its Content-Length, or 0 when
+ * it has none or its body comes compressed (the bytes read are then the
+ * unpacked ones, more than it says). */
+export function sizeOf(headers: { get(name: string): string | null }): number {
+  const encoded = headers.get("content-encoding");
+  if (encoded && encoded !== "identity") return 0;
+  const n = Number(headers.get("content-length") ?? "");
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+
 /** `?nocache` on the page's address: lift again rather than take the module this browser kept. */
 export function liftCacheWanted(search: string): boolean {
   return !new URLSearchParams(search).has("nocache");
 }
 
-/** The worker to the page: a log line, whether the canvas draws (the adapter, or why not), a step, or the end. */
+/** The worker to the page: a log line, whether the canvas draws (the adapter, or why not), how far
+ * the download and the build have got, a step, the end, or the game quitting to the dashboard. */
 export type GameReply =
   | { kind: "log"; text: string }
+  /** The runtime's module and the lifter read so far, in bytes, against their sizes together (0 when a size is unknown). */
+  | { kind: "download"; done: number; total: number }
+  /** The lift: each stage as it starts (the lifter's `h2lift_stage`), done, or taken from this browser's cache (liftCache.ts). */
+  | { kind: "build"; state: BuildStage | "done" | "cached" }
   | { kind: "canvas"; drawing: boolean; text: string }
   | { kind: "step"; step: number; code: number; report: string }
   | { kind: "end"; code: number; report: string }
+  /** The game asked for the dashboard (XLaunchNewImageA with no path, `quitOf`): the machine has ended. */
+  | { kind: "quit" }
   | { kind: "error"; message: string }
   /** The canvas as a step left it, flipped bottom row first, for the room's tube (`tube`). */
   | { kind: "picture"; frame: ImageBitmap };
 
+/** The lifter's stage number (`h2lift_stage(n)`, `wasmgen::LiftStage`: 1 analyse to 4 lower) as the build's stage. */
+export function liftStage(n: number): BuildStage | null {
+  return BUILD_STAGES[n - 1] ?? null;
+}
+
 /** `frame::StepOutcome::code` (crates/runtime/web-runtime/src/frame.rs). */
-export const OUTCOMES = ["presented", "frame deadline", "slice budget", "exited", "stopped", "deadlock", "host stop", "failed"] as const;
+export const OUTCOMES = ["presented", "frame deadline", "slice budget", "exited", "stopped", "deadlock", "host stop", "failed", "launch"] as const;
+
+/** Whether an ended step is the game asking for the dashboard: outcome `launch` (code 8) with
+ * detail `launch=dashboard` (`machine::Launch::detail`). A launch of another image is not a quit. */
+export function quitOf(code: number, report: string): boolean {
+  return outcomeName(code) === "launch" && parseStep(report)?.detail === "launch=dashboard";
+}
 
 export function outcomeName(code: number): string {
   return OUTCOMES[code] ?? `code ${code}`;

@@ -31,12 +31,12 @@ without the room.
 
 | Phase | The page | Disc | Eject light | Camera | The picture |
 |---|---|---|---|---|---|
-| `title` | the room left alone `IDLE_SECONDS` (30 s); the line asks for start in the words of the input used last ([web-intro.md](web-intro.md), "Prompts") | none | amber | `title`: the whole corner | Home, dimmed |
-| `nodisc` | the room in use, no disc | none | amber | `menu`: TV and console | Home: the site's main menu |
-| `reading` | reading a disc | on the tray | green and amber in turn | `tv`: the TV's glass | The setup: the cover's orb over a plate, reading disc, with how far it has got |
-| `disc` | a disc is open | on the tray | green | `tv` | The setup, the step under way |
-| `boot` | the boot load | on the tray | green | `tv` | The setup: loading, with the boot's progress |
-| `editor` | the PC starting the editor | none | amber | `pc`: the monitor's glass | Home |
+| `title` | the room left alone `IDLE_SECONDS` (30 s); the line asks for start in the words of the input used last ([web-intro.md](web-intro.md), "Prompts") | none | amber | `title`: the whole corner | The main menu, dimmed |
+| `nodisc` | the room in use, no disc | none | amber | `menu`: TV and console | The site's main menu |
+| `reading` | reading a disc | on the tray | green and amber in turn | `tv`: the TV's glass | The Audio CD player: the install, step 1 lit |
+| `disc` | a disc is open, or an install failed (until Back) | on the tray | green | `tv` | The CD player; a failure's TellUser over it |
+| `boot` | the download, the build and the boot | on the tray | green | `tv` | The CD player, the step under way |
+| `editor` | the PC starting the editor | none | amber | `pc`: the monitor's glass | The main menu |
 
 The camera column names `viewOf`'s views. `title` and `menu` are poses in
 `roomLayout.json`; `tv` and `pc` are computed by `room.ts` (`closeUp`) from
@@ -62,12 +62,12 @@ console comes on anyway, and reduced motion skips the animation altogether.
 
 If a disc goes in (or a remembered one is continued) while the animation
 plays, `Room.set` calls `cutAnim`: the animation fades out in `INTO.animCut`
-seconds, the dashboard takes the tube back and the setup screen comes up.
+seconds, the dashboard takes the tube back and flies to the CD player.
 
-`phaseOf` in `roomState.ts` derives the phase from five of `Home.tsx`'s
-signals (idle, busy, a disc opened, booting, the editor). `Home.tsx` passes it
-to `Room.set` with the steps, the step under way, the remembered disc's name,
-the disc's title and the progress.
+`phaseOf` in `roomState.ts` derives the phase from six of `Home.tsx`'s
+signals (idle, busy, a disc opened, booting, the editor, a failure).
+`Home.tsx` passes it to `Room.set` with the remembered disc's name and the
+install's view for the CD player ([web-room-install.md](web-room-install.md)).
 
 | A click on | `title`, `nodisc` | other phases |
 |---|---|---|
@@ -314,41 +314,14 @@ The game case's cover and the framed poster, drawn or the owner's own, are
 
 ## The picture
 
-`createDashboard` (`web/src/halo2/dashboard.ts`) draws the TV's picture into
-a 640 by 480 render target in the Live dashboard's own design
-(`web/src/dash`, `web/src/styles/dash*.css`), so the TV looks like
-live.forbes.red: the same orb, jelly pods, menu bars, plates, palette and
-type, drawn with shaders and canvas paths, with no file of Microsoft's and
-no one else's art. Nothing on the picture is clickable. `screenOf` gives
-each phase one of two screens; a change of screen fades through black
-(`STYLE.fade`); its light on the room is read off it ([web-room-tv.md](web-room-tv.md), "The TV's light").
-
-| Screen | Phases | Shows |
-|---|---|---|
-| `home` | `title`, `nodisc`, `editor` | the site's main menu itself: the replica of the original dashboard (`createXdashScene`, [xdash.md](../../live/web/xdash.md)) drawn into a target of its own and laid on the picture, with the site's items (`menuWords`) and the item the site left selected (`keptMenu`), which `Home.tsx` passes through `Room.menu`. `title` dims it |
-| `setup` | `reading`, `disc`, `boot` | a header plate with the game's title in capitals (`heading`'s `caps`; every other heading is lower case, as on live.forbes.red) and "LOADING · STEP 3 OF 4"; the big glass pod holding the case's cover (a turning wire sphere while the disc is read); a "now" plate with the step under way, the note and the progress bar; a "steps" plate with a round tile per step, each with its glyph and short label: finished ones ticked, the current one lit with a breathing ring, later ones dim |
-
-The ground is a shader (`GROUND_FRAG`) after the site's `.dx-bg`: a dark
-well lit from the orb, soft bands, a faint mesh and a vignette, dimmed off
-the menu as the site dims it. The orb and the pod are one shader
-(`ORB_FRAG`, its `pod` uniform picks which). The bars, pods, plates, tiles
-and words are one canvas layer, redrawn when the state changes; the current
-tile's ring and the progress bar's fill are meshes moved each frame, and
-reduced motion holds them still.
-
-`STYLE` is the whole look: the site's tokens (`colour`, `font`), the menu's
-stage scale and items (`home`), the setup's plates and tiles (`setup`).
-The menu reuses the site's ring, `ringPlace` from `web/src/dash/shape.ts`,
-imported; the colours, the step glyphs (`parts.tsx` `GLYPHS`) and the
-stage's orb position (`Dashboard.tsx`) are copied, each naming its source.
-The type is the site's Orbitron and Barlow Condensed, loaded from
-`web/src/dash/fonts`. `homeBar`, `homeOrb`, `tileSpot` and `tileLabel`
-place the pieces; `stepWords` gives a step's glyph, tile label and what the
-screen says while it runs ("lifting default.xbe").
-
-The setup pod's picture is always `cover.webp`. The disc report
-(`web/src/halo2/report.ts`) carries the executable's title name and no title
-image, so there is no picture of the visitor's own disc to show.
+The TV shows the site's dashboard itself, the replica of the original
+(`createXdashScene`, [xdash.md](../../live/web/xdash.md)), drawn by
+`createDashboard` (`web/src/halo2/dashboard.ts`) into a 640 by 480 target:
+the main menu with the site's items (`menuWords`) and the item the site
+left selected (`keptMenu`), through `Room.menu`; while Halo 2 installs, the
+Audio CD player ([web-room-install.md](web-room-install.md)). Its light on
+the room is read off it; the lens, the flat pass and the messages over it:
+[web-room-tv.md](web-room-tv.md), "The aspect's morph" and "The replica's messages".
 
 ## The PC
 
@@ -554,7 +527,7 @@ dashboard's picture alone, the pointer resting on each thing in the room
   `roomCredits.json` and THIRD_PARTIES.md before it ships.
 - The game case's cover is whatever the owner last built it as with
   `--cover`: the game's box art at present, shown on the case, the disc's
-  face, the setup's pod and the Games screen's disc tile. No script fetches a picture; it is the
+  face, the CD player's orb and the Games screen's disc tile. No script fetches a picture; it is the
   owner's to supply and to have the right to publish. What ships is listed
   in THIRD_PARTIES.md.
 - The footer asks for the visitor's own disc or points to the repository to
@@ -597,3 +570,4 @@ is [`THIRD_PARTIES.md`](../../../THIRD_PARTIES.md).
 - [web-scene.md](../play-web/web-scene.md): the game's own menu scene, drawn after the boot load.
 - [notes/2026-11-29-web-room-concept.md](notes/2026-11-29-web-room-concept.md): the path-traced concept beside the built room, and what was changed to match its feel.
 - [web-room-tv.md](web-room-tv.md): the game from the couch, and the TV's menu morphing to the site's framing through the glass.
+- [web-room-install.md](web-room-install.md): the install as the TV's Audio CD player shows it: the steps, the bar and the times.

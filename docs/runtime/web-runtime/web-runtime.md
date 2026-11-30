@@ -27,6 +27,7 @@ sequenceDiagram
     W->>R: h2rt_disc_xbe(disc)
     R-->>W: default.xbe
     W->>L: h2lift_run(xbe)
+    L-->>W: env.h2lift_stage(1..4), as each stage starts
     L-->>W: module bytes
     W->>M: compile, instantiate (h2.memory, 44 helpers from R's table)
     W->>R: grow table, copy h2w_table at base
@@ -53,7 +54,9 @@ sequenceDiagram
    (`crates/apps/lift-web`, its own instance and memory) runs
    `wasmgen::lift_xbe` on it with `Options::lenient` and the image's
    exposed entries (`guest_layout::points::image_entries`, the list
-   `boot::register_image_entries` gives recomp).
+   `boot::register_image_entries` gives recomp), calling the worker's
+   `env.h2lift_stage` as each of the lift's four stages starts
+   (`wasmgen::LiftOptions::on_stage`).
 3. The worker compiles the module, binds function import `i` to the
    function at `h2rt_imports()[i]` in this module's
    `__indirect_function_table` and `h2.memory` to this module's memory,
@@ -86,6 +89,14 @@ sequenceDiagram
    The result buffer holds a report line and, when `h2rt_saves()` is
    nonzero, the kept partitions as a store blob first, for the page to keep in
    OPFS or IndexedDB.
+7. A title launch ends the machine. XLaunchNewImageA queues its request in
+   XAPI and stops its thread (`xapi::register`, [xapi.md](../../platform/xapi/xapi.md#launch-utility-and-startup)).
+   On that stop `WebMachine::step` takes the request (`set_launches`,
+   `services::take_launch`) and ends as `StepOutcome::Launch` (code 8),
+   its detail `launch=dashboard` for no path (Halo 2's sign-out and quit
+   from its main menu) or `launch=<path>` (`machine::Launch::detail`). The
+   worker posts a dashboard launch to the page as `quit`
+   (`quitOf` in `liftedRun.ts`) and any other as `end`.
 
 Guest RAM is the runtime's `Backing::Heap` block in linear memory
 (`h2rt_ram_base`, `h2rt_ram_len`). Every guest access the lifted code
@@ -119,7 +130,7 @@ The page (`src/exports.rs`):
 | `h2rt_abi_version()` | `wasmgen_abi::VERSION` |
 | `h2rt_disc_xbe(disc)` | the disc's `default.xbe` into the result buffer; 0 or 1 with the error |
 | `h2rt_init(disc, version, registry, registry_len, strings, strings_len, base, count, options, options_len, saves, saves_len)` | boot; 0 or 1 with the error in the result buffer |
-| `h2rt_step()` | one step; returns `StepOutcome::code` (0 presented, 1 frame deadline, 2 budget, 3 exited, 4 stopped, 5 deadlock, 6 host stop, 7 failed) |
+| `h2rt_step()` | one step; returns `StepOutcome::code` (0 presented, 1 frame deadline, 2 budget, 3 exited, 4 stopped, 5 deadlock, 6 host stop, 7 failed, 8 launch) |
 | `h2rt_result_ptr()`, `h2rt_result_len()`, `h2rt_saves()` | the last call's result; the saved hard disk's length at its start |
 | `h2rt_ram_base()`, `h2rt_ram_len()` | guest physical RAM in linear memory |
 | `h2rt_service()` | after a step (feature `services`): the pads into XInput, audio time up to the kernel's; returns the samples waiting, `u32::MAX` on an error |
@@ -144,7 +155,10 @@ The lifter (`crates/apps/lift-web`): `h2lift_alloc`, `h2lift_free`,
 (one line: functions, lifted, owners, entries, resumes, stubbed, bytes,
 the code and registry sections' and the largest handler's bytes, and the
 lifter's memory after each stage) and
-`h2lift_abi_version`.
+`h2lift_abi_version`. Its one import is `env.h2lift_stage(n)`, called
+inside `h2lift_run` as stage `n` starts (`wasmgen::LiftStage`: 1 analyse,
+2 lift, 3 plan, 4 lower); the worker passes it to
+`WebAssembly.instantiate` and posts each as `build`.
 
 Options (`key=value`, separated by `&`, `;` or spaces; an unknown key is an
 error): `slices` (20000), `frame_hz` (60), `preempt` (65536, or `off`),
@@ -177,9 +191,9 @@ live for the visit only.
 |---|---|
 | `web/src/halo2/liftedRun.ts` | the messages, the step report's parse, which file boots (a disc image; a game folder can't yet) |
 | `web/src/halo2/liveNet.ts` | the network's `h2rt` imports ("The network"): a synchronous `XMLHttpRequest` per request, the WebSockets by the runtime's ids, each socket event handed to `h2rt_net_event` |
-| `web/src/halo2/gameWorker.ts` | the sequence above: the runtime's glue imported and the lifter fetched from `web/public/halo2/game/`, the canvas's device given to `h2rt_gpu`, the disc read with `FileReaderSync`, a step per `requestAnimationFrame` (a 60 Hz timer where the worker has none), on a clock that parks while the page is hidden (`frameClock` in `workerFrames.ts`; the page posts `visible` with `followVisibility`) so a hidden tab draws nothing |
+| `web/src/halo2/gameWorker.ts` | the sequence above: the runtime's glue imported, and its module and the lifter fetched from `web/public/halo2/game/` (or where the page names them), their bytes read posted as `download` against their Content-Lengths together (0 when one is missing or the body comes compressed; `sizeOf`, `runtimeWasmUrl` in `liftedRun.ts`) at most every 100 ms; the lift's stages as they start (the lifter's `env.h2lift_stage`, `liftStage` in `liftedRun.ts`), its end and a cache hit posted as `build` (`analyse`, `lift`, `plan`, `lower`, `done`, `cached`); a step that ends in a launch of the dashboard posted as `quit`; the canvas's device given to `h2rt_gpu`, the disc read with `FileReaderSync`, a step per `requestAnimationFrame` (a 60 Hz timer where the worker has none), on a clock that parks while the page is hidden (`frameClock` in `workerFrames.ts`; the page posts `visible` with `followVisibility`) so a hidden tab draws nothing |
 | `web/src/halo2/liftCache.ts` | the lifted module kept in the origin private file system between visits, named `lifted-<SHA-256 of default.xbe>-<SHA-256 of lift_web.wasm>.wasm` (the lifter's hash taken from the deploy's manifest when it names one, [web-play.md](../../apps/h2-web/web-play.md#heavy-files)): the lift is a pure function of the two, so a later visit with the same disc and lifter takes the module and skips step 2's lift. Storing an entry deletes the older ones; a store that fails only costs the next visit a lift; `?nocache` on the address lifts anyway |
-| `web/src/halo2/LiftedGame.tsx` | a full-screen canvas, handed to the worker (`transferControlToOffscreen`) with its size in device pixels and each change of it (`ResizeObserver`); over it a panel with the worker's log (hidden with Hide log), the current step and how the machine ended; Esc or Back returns |
+| `web/src/halo2/LiftedGame.tsx` | a full-screen canvas, handed to the worker (`transferControlToOffscreen`) with its size in device pixels and each change of it (`ResizeObserver`); over it a panel with the worker's log (hidden with Hide log), the current step and how the machine ended; Esc or Back returns. The worker's `download` and `build` go to the page through `onInstall`, its errors through `onError`, and the game's quit to the dashboard through `onQuit` |
 | `web/src/halo2/Home.tsx` | Play opens it; with `?boot=scene` on the address it opens the boot load instead |
 
 The game is drawn by the native game's renderer ("The frame"): each step

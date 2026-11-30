@@ -4,6 +4,7 @@
 
 import * as THREE from "three";
 import { type AccountsScreen, createAccountsScreen, sampleAccounts } from "./accounts";
+import { type CdPlayerScreen, createCdPlayerScreen } from "./cdPlayer";
 import { type CodeScreen, createCodeScreen } from "./code";
 import { createGamesScreen, type GamesScreen, sampleGames } from "./games";
 import { createLayers, type Layers } from "./layer";
@@ -16,8 +17,9 @@ import { createWall } from "./wall";
 
 /** The screens the scene has: the main menu and the menus behind it (the
  * Games screen; the account List, retail's account selection; and the code
- * level, retail's passcode verify level, where CREATE ACCOUNT? asks). */
-export type XdashScreen = "menu" | "games" | "accounts" | "code";
+ * level, retail's passcode verify level, where CREATE ACCOUNT? asks), and
+ * the Audio CD player, where a game's install shows. */
+export type XdashScreen = "menu" | "games" | "accounts" | "code" | "cd";
 
 /** The dashboard as a scene and camera, for a renderer of the caller's
  * (the room's TV draws it into its own target). */
@@ -67,6 +69,8 @@ export interface XdashScene {
   accounts(): AccountsScreen;
   /** The code level (made on first use). */
   code(): CodeScreen;
+  /** The Audio CD player (made on first use). */
+  cd(): CdPlayerScreen;
   /** Where meshes land on the picture, as a box from 0 to 1 (y down). */
   boxOf(meshes: THREE.Mesh[]): Box;
   /** The overlay layers over the current level (layer.ts): Keyboard,
@@ -92,9 +96,10 @@ export interface Xdash extends XdashScene {
   readonly canvas: HTMLCanvasElement;
   render(seconds: number): void;
   resize(width: number, height: number): void;
-  /** Compile every shader the main menu and the Games screen use, off the
-   * main thread where the GPU allows, so neither their first frame nor the
-   * flight between them waits on it; off the page, draw a frame of both too. */
+  /** Compile every shader the main menu, the Games screen, the account List
+   * and the CD player use, off the main thread where the GPU allows, so
+   * neither their first frame nor the flights between them wait on it; off
+   * the page, draw a frame of them too. */
   warm(): Promise<void>;
   dispose(): void;
 }
@@ -220,8 +225,20 @@ export function createXdashScene(words?: readonly string[]): XdashScene {
     }
     return code;
   };
-  const levelOf = (s: XdashScreen) => (s === "games" ? gamesScreen().level : s === "accounts" ? accountsScreen().level : s === "code" ? codeScreen().level : main);
-  const nameOf = (l: Level): XdashScreen => (l === main ? "menu" : l === accounts?.level ? "accounts" : l === code?.level ? "code" : "games");
+  let cd: CdPlayerScreen | null = null;
+  const cdScreen = () => {
+    if (!cd) {
+      cd = createCdPlayerScreen();
+      scene.add(cd.level.group);
+      levels.add(cd.level);
+      // A shown layer owns the input (layer.ts).
+      const c = cd, act = c.act.bind(c);
+      c.act = (input, at) => (owned() ? { kind: "none" } : act(input, at));
+    }
+    return cd;
+  };
+  const levelOf = (s: XdashScreen) => (s === "games" ? gamesScreen().level : s === "accounts" ? accountsScreen().level : s === "code" ? codeScreen().level : s === "cd" ? cdScreen().level : main);
+  const nameOf = (l: Level): XdashScreen => (l === main ? "menu" : l === accounts?.level ? "accounts" : l === code?.level ? "code" : l === cd?.level ? "cd" : "games");
   let now = 0;
   const box = new THREE.Box3(), p = new THREE.Vector3();
   /** Where meshes land on the picture: their bounding boxes' corners, projected. */
@@ -256,6 +273,7 @@ export function createXdashScene(words?: readonly string[]): XdashScene {
     games: gamesScreen,
     accounts: accountsScreen,
     code: codeScreen,
+    cd: cdScreen,
     boxOf(meshes) {
       scene.updateMatrixWorld();
       camera.updateMatrixWorld();
@@ -298,7 +316,7 @@ export function createXdashScene(words?: readonly string[]): XdashScene {
       scene.updateMatrixWorld();
       camera.updateMatrixWorld();
       if (levels.current === main) return [{ key: "A", box: boxOf(menu.pod()) }];
-      const on = levels.current === accounts?.level ? accountsScreen() : levels.current === code?.level ? codeScreen() : gamesScreen();
+      const on = levels.current === accounts?.level ? accountsScreen() : levels.current === code?.level ? codeScreen() : levels.current === cd?.level ? cdScreen() : gamesScreen();
       return on.targets().filter((t) => t.key === "A" || t.key === "B").map((t) => ({ key: t.key as "A" | "B", box: boxOf(t.meshes) }));
     },
     hoverPod(key) {
@@ -307,6 +325,7 @@ export function createXdashScene(words?: readonly string[]): XdashScene {
       if (games) games.hover(levels.current === games.level ? key : null);
       if (accounts) accounts.hover(levels.current === accounts.level ? key : null);
       if (code) code.hover(levels.current === code.level ? key : null);
+      if (cd) cd.hover(levels.current === cd.level ? key : null);
     },
     attract: () => menu.attract(now),
     tall: 1,
@@ -324,6 +343,7 @@ export function createXdashScene(words?: readonly string[]): XdashScene {
       if (games?.level.group.visible) { games.tall = api.tall; games.advance(seconds); }
       if (accounts?.level.group.visible) accounts.advance(seconds);
       if (code?.level.group.visible) code.advance(seconds);
+      if (cd?.level.group.visible) cd.advance(seconds);
       const fov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(levels.current.viewpoint.fov / 2) * api.tall));
       if (camera.fov !== fov) { camera.fov = fov; camera.updateProjectionMatrix(); }
       const t = seconds * 0.25;
@@ -378,6 +398,7 @@ export function createXdash(canvas: HTMLCanvasElement, words?: readonly string[]
     games: () => x.games(),
     accounts: () => x.accounts(),
     code: () => x.code(),
+    cd: () => x.cd(),
     boxOf: (m) => x.boxOf(m),
     setItems: (w, o) => x.setItems(w, o),
     blendWords: (k) => x.blendWords(k),
@@ -395,8 +416,8 @@ export function createXdash(canvas: HTMLCanvasElement, words?: readonly string[]
     get layers() { return x.layers; },
     canvas,
     async warm() {
-      // The Games screen and the List are drawn only once flown to: shown for the compile.
-      const others = [x.games().level.group, x.accounts().level.group], was = others.map((g) => g.visible);
+      // The Games screen, the List and the CD player are drawn only once flown to: shown for the compile.
+      const others = [x.games().level.group, x.accounts().level.group, x.cd().level.group], was = others.map((g) => g.visible);
       const show = (on: boolean) => others.forEach((g, i) => { g.visible = on || was[i]!; });
       show(true);
       const done = renderer.compileAsync(x.scene, x.camera);

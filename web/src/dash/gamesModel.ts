@@ -15,6 +15,7 @@ import { identity } from "../state/identity";
 import { live } from "../state/live";
 import type { GamesItem, GamesModel, Glyph } from "../xdash/games";
 import { STATS_NAME } from "../brand";
+import { BOX_ART_CROP } from "./boxArt";
 
 /** The disc's lines on the meta panel: set up, or how to set it up. */
 export const DISC_LINES = {
@@ -22,9 +23,7 @@ export const DISC_LINES = {
   none: ["Add your Halo 2 ISO", "to play in the browser,", "or use the editor"],
 };
 
-/** The box art's square in a Halo 2 pod: the cover's top middle, under the
- * Xbox banner (fractions of room/cover.webp, 540 x 760). */
-export const BOX_ART_CROP = [0.15, 0.11, 0.6, 0.426] as const;
+export { BOX_ART_CROP };
 
 /** The keys `pick` gives back, for the dashboard to act on. */
 export const PICK = { play: "play", open: "open", editor: "editor", uplink: "uplink" } as const;

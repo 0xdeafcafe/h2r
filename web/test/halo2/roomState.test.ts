@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { ATTENTION, BOB, DISC_HOLD, glide, IDLE_SECONDS, TIERS, actFor, approach, bob, glowSet, inRoom, invites, keyStops, lookOf, lower, nearestIn, noDisc, onConsole, phaseOf, pickTier, restOn, ringLight, tipFor, trayPlan, viewOf, type Phase, type Target } from "../../src/halo2/roomState";
-import { SCREEN_H, SCREEN_W, STYLE, homeBar, homeItem, homeOrb, screenOf, stepWords, tileLabel, tileSpot } from "../../src/halo2/dashboard";
+import { TITLE_BRIGHT, tvScreen } from "../../src/halo2/dashboard";
+import { EMPTY_CD_VIEW } from "../../src/xdash/cdPlayer";
 import layout from "../../src/halo2/roomLayout.json";
 
 const page = (over: Partial<Parameters<typeof phaseOf>[0]> = {}) => ({ idle: false, busy: false, opened: false, booting: false, ...over });
@@ -184,74 +185,17 @@ test("weak machines get the low tier and only capable desktops depth of field", 
   expect(TIERS.low.pixelRatio).toBeLessThan(TIERS.high.pixelRatio);
 });
 
-const inPicture = ([x, y, w, h]: readonly number[], margin = 4) => {
-  expect(x!).toBeGreaterThanOrEqual(margin);
-  expect(y!).toBeGreaterThanOrEqual(margin);
-  expect(x! + w!).toBeLessThanOrEqual(SCREEN_W - margin);
-  expect(y! + h!).toBeLessThanOrEqual(SCREEN_H - margin);
-};
-const inside = ([x, y, w, h]: readonly number[], [bx, by, bw, bh]: readonly number[]) => {
-  expect(x!).toBeGreaterThanOrEqual(bx!);
-  expect(y!).toBeGreaterThanOrEqual(by!);
-  expect(x! + w!).toBeLessThanOrEqual(bx! + bw!);
-  expect(y! + h!).toBeLessThanOrEqual(by! + bh!);
-};
-
-test("home's bars hang off the site's ring right of the orb, inside the picture, top to bottom", () => {
-  const [ox, oy, or] = homeOrb();
-  inPicture([ox - or, oy - or, or * 2, or * 2]);
-  let below = 0;
-  STYLE.home.items.forEach((_, i) => {
-    const bar = homeBar(i);
-    inPicture(bar, 8);
-    expect(bar[0]).toBeGreaterThan(ox + or);
-    expect(bar[1]).toBeGreaterThan(below);
-    below = bar[1] + bar[3];
-    // Large enough to read on the tube.
-    expect(STYLE.home.bar.text * homeItem(i).s).toBeGreaterThan(10);
-  });
-  expect(homeItem(STYLE.home.focus).lit).toBe(1);
+test("the TV shows the CD player while there is an install, the main menu otherwise", () => {
+  expect(tvScreen({ phase: "nodisc", remembered: null, cd: null })).toBe("menu");
+  expect(tvScreen({ phase: "reading", remembered: null, cd: EMPTY_CD_VIEW })).toBe("cd");
+  expect(TITLE_BRIGHT).toBeGreaterThan(0.4);
+  expect(TITLE_BRIGHT).toBeLessThan(1);
 });
 
-test("the setup's plates sit apart inside the picture, the pod between the header and the details", () => {
-  const { header, details, steps, pod } = STYLE.setup;
-  for (const p of [header, details, steps]) inPicture(p);
-  expect(header[1] + header[3]).toBeLessThan(steps[1]);
-  expect(details[0] + details[2]).toBeLessThan(steps[0]);
-  expect(pod.at[1] - pod.radius).toBeGreaterThan(header[1] + header[3]);
-  expect(pod.at[1] + pod.radius).toBeLessThan(details[1]);
-  expect(pod.at[0] + pod.radius).toBeLessThan(steps[0]);
-});
-
-test("a tile per step, each with its label, inside the steps plate and apart", () => {
-  for (const n of [1, 2, 3, 4, 5, 6]) {
-    const boxes: (readonly number[])[] = [];
-    for (let i = 0; i < n; i++) {
-      const [cx, cy, r] = tileSpot(i, n);
-      // Room for the lit tile's swell and its ring.
-      const swell = r * 1.25;
-      const label = tileLabel(i, n);
-      const left = Math.min(cx - swell, label[0]), right = Math.max(cx + swell, label[0] + label[2]);
-      const box = [left, cy - swell, right - left, label[1] + label[3] - (cy - swell)];
-      inside(box, STYLE.setup.steps);
-      for (const o of boxes) {
-        const apart = box[0]! >= o[0]! + o[2]! || o[0]! >= box[0]! + box[2]! || box[1]! >= o[1]! + o[3]! || o[1]! >= box[1]! + box[3]!;
-        expect(apart).toBe(true);
-      }
-      boxes.push(box);
-    }
-  }
-});
-
-test("each step of the setup has its glyph and its words", () => {
-  const steps = ["READ THE DISC", "FETCH THE RUNTIME", "LIFT DEFAULT.XBE", "START HALO 2"].map((l, i) => stepWords(l, i));
-  expect(steps.map((s) => s.glyph)).toEqual(["disc", "download", "gear", "play"]);
-  expect(steps.map((s) => s.doing)).toEqual(["reading the disc", "fetching the runtime", "lifting default.xbe", "starting halo 2"]);
-  expect(steps.map((s) => s.short)).toEqual(["disc", "runtime", "lift", "start"]);
-});
-
-test("the screens follow the phase", () => {
-  expect(ALL.map(screenOf)).toEqual(["home", "home", "setup", "setup", "setup", "home"]);
+test("a failed install keeps the disc in until Back", () => {
+  expect(phaseOf(page({ failed: true }))).toBe("disc");
+  expect(phaseOf(page({ failed: true, busy: true }))).toBe("reading");
+  expect(inRoom(phaseOf(page({ failed: true })))).toBe(false);
 });
 
 test("the layout keeps the console at the 2001 Xbox's size and the picture at 4:3", () => {

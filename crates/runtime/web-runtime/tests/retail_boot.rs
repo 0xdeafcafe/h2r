@@ -369,6 +369,7 @@ fn retail_boot() {
     let opts = wasmgen::LiftOptions {
         module: wasmgen::Options { lenient: true, ..Default::default() },
         expose: guest_layout::points::image_entries().collect(),
+        on_stage: None,
     };
     let t = Instant::now();
     let (out, r) = wasmgen::lift_xbe(&xbe, &opts).unwrap_or_else(|e| panic!("{e}"));

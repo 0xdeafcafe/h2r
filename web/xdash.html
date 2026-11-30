@@ -1,10 +1,11 @@
 <!doctype html>
-<!-- Dev page for the dashboard scene (src/xdash/): ?w=&h= size (a picture larger than the window is scaled down to fit it, never cropped); ?attract=1 flies the menu in; ?items=A,B,C,D[,E] sets the bars' words; ?screen=games starts on the Games screen; ?screen=accounts starts on the account List (&accounts=MasterChief,Arbiter its kept accounts, the first the active one, empty for none; &title= its title; &into=accounts makes A on the main menu fly there instead of to Games; &state=fields shows its field list, SIGN IN WITH A CODE, with &values=MasterChief,123 456 in its value bars and &row=0..2 highlighted; A on SIGN IN WITH A CODE shows it, B goes back); ?screen=code starts on the code level (&state=confirm, the default, shows CREATE ACCOUNT? with &values=<gamertag> in its value bar and &row=0|1 its YES or NO lit; left and right move, A logs the answer, B goes back to the menu; &state=code shows SIGN-IN CODE on first look, &values=<code>,<seconds left> (123456,17 by default), &hidden=1 masks it, &row=0|1 lights SHOW CODE or COPY CODE (COPY CODE by default), &qr=<text> draws its QR on the orb's disc (&qr=1 a sample otpauth URI); A on SHOW CODE shows it, A on COPY CODE copies it, B asks the post-code question, NO lit); ?overlay=wait shows the wait cursor's layer over it (W shows or hides it); ?overlay=keyboard shows the on-screen keyboard (&title=, &text=, &max=, &field=username|code|invite; K shows it) over its hidden input (keyboardInput.ts: typing, paste, IME, Enter for DONE, Escape to cancel, and a pad's buttons), and, while the input hasn't the focus, the keys Enter (A), Escape (B), Tab (X, the next page), Backspace (LB), Space (RB), Shift (L3), [ and ] (LT and RT) and End (Start); ?overlay=message shows the message (&kind=block|tell|ask, &text=, &default=yes|no; M shows or hides it), whose page buttons and keys (arrows, Enter, Escape) are messageDialog.ts's; arrows move, Enter or A presses (into Games from the main menu), Escape or B backs out; ?ref=<file in public/_ref/> lays a reference over it (&split=0..1 its share, from the left); ?still=1 stops the clock (window.renderAt(seconds) draws one frame). Not built. -->
+<!-- Dev page for the dashboard scene (src/xdash/): ?w=&h= size (a picture larger than the window is scaled down to fit it, never cropped); ?attract=1 flies the menu in; ?items=A,B,C,D[,E] sets the bars' words; ?screen=games starts on the Games screen; ?screen=accounts starts on the account List (&accounts=MasterChief,Arbiter its kept accounts, the first the active one, empty for none; &title= its title; &into=accounts makes A on the main menu fly there instead of to Games; &state=fields shows its field list, SIGN IN WITH A CODE, with &values=MasterChief,123 456 in its value bars and &row=0..2 highlighted; A on SIGN IN WITH A CODE shows it, B goes back); ?screen=code starts on the code level (&state=confirm, the default, shows CREATE ACCOUNT? with &values=<gamertag> in its value bar and &row=0|1 its YES or NO lit; left and right move, A logs the answer, B goes back to the menu; &state=code shows SIGN-IN CODE on first look, &values=<code>,<seconds left> (123456,17 by default), &hidden=1 masks it, &row=0|1 lights SHOW CODE or COPY CODE (COPY CODE by default), &qr=<text> draws its QR on the orb's disc (&qr=1 a sample otpauth URI); A on SHOW CODE shows it, A on COPY CODE copies it, B asks the post-code question, NO lit); ?screen=cd starts on the Audio CD player with a sample install (&p=0..1 the knob and the percentage, 0.46 by default; &lit=0..3 the lit row; &cover=0 leaves the orb dark; B goes back to the menu); ?overlay=wait shows the wait cursor's layer over it (W shows or hides it); ?overlay=keyboard shows the on-screen keyboard (&title=, &text=, &max=, &field=username|code|invite; K shows it) over its hidden input (keyboardInput.ts: typing, paste, IME, Enter for DONE, Escape to cancel, and a pad's buttons), and, while the input hasn't the focus, the keys Enter (A), Escape (B), Tab (X, the next page), Backspace (LB), Space (RB), Shift (L3), [ and ] (LT and RT) and End (Start); ?overlay=message shows the message (&kind=block|tell|ask, &text=, &default=yes|no; M shows or hides it), whose page buttons and keys (arrows, Enter, Escape) are messageDialog.ts's; arrows move, Enter or A presses (into Games from the main menu), Escape or B backs out; ?ref=<file in public/_ref/> lays a reference over it (&split=0..1 its share, from the left); ?still=1 stops the clock (window.renderAt(seconds) draws one frame). Not built. -->
 <html><head><meta charset="utf-8"><title>xdash</title>
 <style>@font-face { font-family: "Barlow Condensed"; src: url("/src/dash/fonts/BarlowCondensed-Medium.ttf") format("truetype"); font-weight: 500; }
 html,body{margin:0;background:#000;overflow:hidden}#stage{position:relative;transform-origin:0 0}canvas{display:block}#ref{position:absolute;left:0;top:0;pointer-events:none}#ui{position:absolute;left:0;top:0}</style></head>
 <body><div id="stage"><canvas id="c" aria-hidden="true"></canvas><img id="ref" alt=""><div id="ui"></div></div>
 <script type="module">
+import * as THREE from "three";
 import { createXdash } from "/src/xdash/scene.ts";
 import { accountRows } from "/src/xdash/accounts.ts";
 import { createConfirmView } from "/src/xdash/code.ts";
@@ -71,6 +72,8 @@ addEventListener("keydown", (e) => {
     else if (out.kind === "answer" && c.state === "code" && out.button === 0) { signIn.revealed = true; c.showCode(signIn); }
     else if (out.kind === "answer" && c.state === "code") void navigator.clipboard.writeText(signIn.code.replace("-", "")).then(() => { c.showCode({ ...signIn, copied: true }); setTimeout(() => c.showCode(signIn), 2000); }, (e) => console.log("copy", e));
     else if (out.kind === "answer") console.log(out);
+  } else if (x.screen === "cd") {
+    if (x.cd().act(k, clock()).kind === "back") x.goTo("menu");
   } else {
     const out = x.games().act(k, clock());
     if (out.kind === "back") x.goTo("menu");
@@ -103,6 +106,32 @@ if (q.get("screen") === "code" && q.get("state") === "code") {
 } else if (q.get("screen") === "code") {
   x.code().showConfirm(createConfirmView(q.get("values") ?? "MasterChief", q.get("row") === "1" ? 1 : 0));
   x.goTo("code"); x.render(clock()); x.update(clock() + 3);
+}
+if (q.get("screen") === "cd") {
+  const p = +(q.get("p") ?? 0.46), lit = +(q.get("lit") ?? 1);
+  const steps = ["Reading the disc", "Downloading the game", "Building for this browser", "Starting Halo 2"];
+  const detail = ["Reading map 6 of 13", "Downloading 18.6 of 31.0 MB", "Building: stage 3 of 4", "Starting Halo 2"];
+  const times = ["00:21", "00:04", "", ""];
+  x.cd().set({
+    title: "Halo 2", count: "4 Steps", lit, p, time: `${Math.round(p * 100)}%`,
+    rows: steps.map((s, i) => ({ words: `${i + 1}. ${i === lit ? detail[i] : s}`, time: i < lit ? times[i] : i === lit ? "00:04" : "" })),
+  });
+  if (q.get("cover") !== "0") {
+    // The case's cover, its square under the Xbox banner (gamesModel.ts
+    // BOX_ART_CROP; not imported, as that module reaches for the live server).
+    const BOX_ART_CROP = [0.15, 0.11, 0.6, 0.426];
+    const img = new Image();
+    img.onload = () => {
+      const [cx, cy, cw, ch] = BOX_ART_CROP, cv = document.createElement("canvas");
+      cv.width = cv.height = 512;
+      cv.getContext("2d").drawImage(img, cx * img.width, cy * img.height, cw * img.width, ch * img.height, 0, 0, 512, 512);
+      const t = new THREE.CanvasTexture(cv);
+      t.colorSpace = THREE.SRGBColorSpace;
+      x.cd().cover(t);
+    };
+    img.src = "/room/cover.webp";
+  }
+  x.goTo("cd"); x.render(clock()); x.update(clock() + 3);
 }
 if (q.get("attract")) x.attract();
 const sound = createDashSound();

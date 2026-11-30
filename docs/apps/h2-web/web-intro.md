@@ -6,11 +6,11 @@ Switch: none. The module's `movie` feature (on by default) holds the decoder ([w
 
 | The movie | The TV shows | Skip | The game's picture |
 |---|---|---|---|
-| `waiting`: the game's code is not done | the setup screen and its progress | no | waits |
-| `racing`: the game boots, the movie is opened, no frame yet | the setup screen | no | waits |
+| `waiting`: the game's code is not done | the CD player and its progress | no | waits |
+| `racing`: the game boots, the movie is opened, no frame yet | the CD player | no | waits |
 | `playing` | the movie, with the loading line under it | once the game's first frame is in | waits for the end or a skip |
-| `over`: ended, skipped, or failed part way | the setup screen | no | arrives once ready |
-| `none`: lost the race, no intro, reduced motion | the setup screen | no | arrives once ready |
+| `over`: ended, skipped, or failed part way | the CD player | no | arrives once ready |
+| `none`: lost the race, no intro, reduced motion | the CD player | no | arrives once ready |
 
 ## How it works
 
@@ -20,17 +20,17 @@ plays it, decoded frame by frame in the page's worker
 ([web-play.md](web-play.md), "The intro movie"), and `introState.ts` holds
 its rules.
 
-- The order: the disc is read, with the map count and bar on the TV;
-  the runtime is fetched and default.xbe lifted (or taken from the
-  browser's cache), the setup screen's steps on the TV. Through all of it
+- The order: the disc is read, then the runtime is fetched and
+  default.xbe lifted (or taken from the browser's cache), each a step lit
+  on the TV's CD player ([web-room-install.md](web-room-install.md)). Through all of it
   the movie is `waiting` and the page's menu and keys are as without it.
 - The race: the movie opens when the game's code is done and it boots,
   LiftedGame's `boot` stage (`Compiled the lifted module` or `Booted the
   machine` from `gameWorker.ts`; `Home.tsx` `bootIntro`). It has
   `INTRO.firstFrame` (1.5 s) from there for its first frame. Meanwhile the
-  tube keeps the setup screen (`Room.film` takes the tube only at the first
-  frame). In time, the TV plays the movie; too late, or failed, the setup
-  screen stays as it does without a movie, and the movie does not come in
+  tube keeps the CD player (`Room.film` takes the tube only at the first
+  frame). In time, the TV plays the movie; too late, or failed, the CD
+  player stays as it does without a movie, and the movie does not come in
   after. A first picture with no boot seen means no movie.
 - The picture is a `THREE.DataTexture` in the dashboard's place on the
   tube (`Room.film`), fed each frame at the file's rate; its mean colour is
@@ -38,8 +38,8 @@ its rules.
   chunks are scheduled one after another as `AudioBufferSourceNode`s
   through the TV's panner (`RoomSound.stream`), so they follow the room's
   mute and hush. The picture keeps to the sound's clock.
-- While it plays, a thin line and the step under way (the setup screen's
-  words, with a percentage) sit along the window's foot (`.land-intro`).
+- While it plays, a thin line and the step under way (the CD player's
+  lit row, `detailOf`, with its percentage) sit along the window's foot (`.land-intro`).
   The page's menu is hidden and its keys paused; Escape, B and the Back
   button still go back.
 - Skipping: Enter, Space, a click or a tap, or A or Start on a pad skip
@@ -49,10 +49,10 @@ its rules.
   a computer ("Prompts").
 - When the movie ends or is skipped, the game's picture arrives on the
   glass (`arrive("tv")`) if it is ready. A movie that ends before the game
-  is ready gives the tube back to the setup screen until it is.
+  is ready gives the tube back to the CD player until it is.
 - No movie: without the live room, with reduced motion, without an intro
   on the disc, or with a module built without its `movie` feature. The
-  setup screen stays until the game's picture arrives.
+  CD player stays until the game's picture arrives.
 
 ## Prompts
 

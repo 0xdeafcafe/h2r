@@ -23,6 +23,10 @@ const FALLOFFS: Record<string, Falloff> = {
   MemoryHeaderHilite: MATERIALS.memoryHeaderHilite,
   "CellEgg/Parts": MATERIALS.egg,
   "FlatSrfc/PodParts": MATERIALS.podParts,
+  // The CD player's (materials_retail.inl:135, 132): GameEgg is CellEgg/Parts'
+  // numbers, Cell_Light FlatSrfc/PodParts'.
+  GameEgg: MATERIALS.egg,
+  Cell_Light: MATERIALS.podParts,
 };
 
 /** The backings: their colour and their mask. A round mask is `a =
@@ -171,6 +175,11 @@ export function createFilesMaterials(masks: Record<string, Mask> = MASKS): Files
     }
     switch (name) {
       case "Black80": return shader(SOLID_FRAG, { colour: { value: v4([0, 0, 0, 204]) } });
+      // The CD player's time box and knob (materials_retail.inl:67, 59).
+      case "Material #133": return shader(SOLID_FRAG, { colour: { value: v4([0, 0, 0, 192]) } });
+      // The CD player's icons (materials_retail.inl:61), the type colour on a mesh.
+      case "NavType": return shader(SOLID_FRAG, { colour: { value: v4([190, 250, 94, 178]) } });
+      case "GameHilite33": return shader(SOLID_FRAG, { colour: { value: v4([221, 208, 120, 178]) } });
       // The pulse sets the front's alpha (64 to 192) each frame.
       case "EggGlowPulse": { const m = falloff({ side: [178, 208, 0, 0], front: [255, 255, 128, 192] }); pulsing.push(m); return m; }
       default: return null;
