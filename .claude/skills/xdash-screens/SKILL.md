@@ -139,6 +139,15 @@ in `$RUSH_KEEP` and expire 30 days after the last touch.
 - **Info and hint panels that "look off".** Get their angled shape, their
   join to the main panel, their height beside the YES/NO row, their fill,
   and the small three-line text from the data or the capture.
+- **Mechanical geometry and loose text.** The owner liked retail's create
+  panel for "the angle of the lines, the way the text fits in the card"
+  and called ours "shit". Retail uses short, steep chamfers, not long,
+  shallow slopes. A label plate is shorter than its value bar, which is
+  offset right with its own cut end, so the two aren't stacked at the same
+  width. Text fills its bar: the heading glyphs are wide, thin-stroked and
+  widely spaced. YES and NO are thin bars with square ends, and the frame
+  lines are thin and even. Overlay ours on the capture at the same scale
+  and check every edge before showing it.
 - **Too big, and text out of its field.** The sign-in code was "way too
   big". Check that the longest string fits its width.
 - **Buttons that look broken.** CONTINUE was a lump over the panel's edge,
