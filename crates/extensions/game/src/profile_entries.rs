@@ -70,7 +70,7 @@ pub fn handle(rt: &Runtime, v: Value) -> Result<Value, RpcError> {
     if addrs.len() > MAX_ADDRS {
         return Err(invalid(format!("the set holds {} addresses; at most {MAX_ADDRS}", addrs.len())));
     }
-    rt.watch_entries(&addrs);
+    rt.watch_entries(&addrs).map_err(invalid)?;
     Ok(answer(rt, &addrs, p.reset))
 }
 

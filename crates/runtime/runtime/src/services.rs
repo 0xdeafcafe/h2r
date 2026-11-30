@@ -219,10 +219,12 @@ impl Runtime {
     }
     /// Count entries to `addrs` from now on, adding to those already
     /// counted ([`crate::entry_count`]; the agent's `profile.entries`).
-    pub fn watch_entries(&self, addrs: &[u32]) {
-        self.entry_counts.watch(addrs);
+    /// Refused when the set spans more than `entry_count::MAX_SPAN` bytes.
+    pub fn watch_entries(&self, addrs: &[u32]) -> Result<(), String> {
+        self.entry_counts.watch(addrs)?;
         // Edits dispatch so the entry table sends direct calls to the runner.
         self.edit_dispatch(|d| d.watch_entries(addrs.iter().copied()));
+        Ok(())
     }
     /// Stop counting entries and drop the counts.
     pub fn clear_watched_entries(&self) {
@@ -233,6 +235,11 @@ impl Runtime {
     /// `reset` zeroes the counts read.
     pub fn entry_counts(&self, addrs: &[u32], reset: bool) -> Vec<(u32, u64)> {
         self.entry_counts.read(addrs, reset)
+    }
+    /// `(addr, entries)` for every counted entry entered at least once,
+    /// ascending; counts are kept (the coverage ledger diffs them).
+    pub fn entered_entries(&self) -> Vec<(u32, u64)> {
+        self.entry_counts.entered()
     }
     /// The addresses counted now, ascending.
     pub fn watched_entries(&self) -> Vec<u32> {

@@ -1048,7 +1048,7 @@ fn watched_entries_are_counted_by_the_runner_and_clear_with_the_watch() {
     };
     run();
     assert_eq!(image.runtime.entry_counts(&[ENTRY, WRAPPER], false), [(ENTRY, 0), (WRAPPER, 0)]);
-    image.runtime.watch_entries(&[ENTRY, WRAPPER, 0x7777]);
+    image.runtime.watch_entries(&[ENTRY, WRAPPER, 0x7777]).unwrap();
     run();
     run();
     assert_eq!(
