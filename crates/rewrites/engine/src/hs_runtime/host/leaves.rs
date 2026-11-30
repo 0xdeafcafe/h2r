@@ -489,3 +489,578 @@ fn axes(fp: &mut Fp, yaw: u32, pitch: u32, roll: u32) -> ([u32; 3], [u32; 3]) {
     let uz = fp.mul(cp, cr);
     ([fx, fy, fz], [ux, uy, uz])
 }
+
+pub use object_leaves::*;
+
+/// The object, device, vehicle and unit leaves of the generated builtins
+/// (`list_count_not_dead` to `device_set_overlay_track`). A submodule of its
+/// own: its helpers and constants are private to it. A callee not ported is a
+/// `logging::gap!` that names it, with the answer the leaf gives without it.
+mod object_leaves {
+    use super::{CONTROL, MXCSR, OBJECTS, SCENARIO, TAG_INDEX, THIRTIETH, object_body, typed_body};
+    use guest_layout::memory::{GuestMemory, MemFault};
+    use sim_core::det::{self, Fp, X87};
+
+    /// The object lists pool pointer (`[0x004f55d8]`, 12-byte lists whose
+    /// first node handle is at `+8`), the list nodes pool pointer
+    /// (`[0x004f55d4]`: value at `+4`, next node at `+8`) and the device
+    /// group array pointer (`[0x004e0328]`, 12 bytes a group: flag word at
+    /// `+2`, current position real at `+4`).
+    const LISTS: u32 = 0x004f_55d8;
+    const NODES: u32 = 0x004f_55d4;
+    const GROUPS: u32 = 0x004e_0328;
+    /// The scale `scenery_get_animation_time` multiplies by (`[0x0045dcfc]`).
+    const ANIMATION_SCALE: u32 = 0x0045_dcfc;
+    /// The device object types: the mask `0x380`.
+    const DEVICES: u32 = 0x380;
+    /// The units and vehicles: the mask `0x3` (biped, vehicle).
+    const UNITS: u32 = 0x3;
+
+    /// The live slot of an object handle (the array's count at `+0x38`, the
+    /// stride at `+0x24`, the salt word at `+0` equal to the handle's high
+    /// word), 0 for none.
+    fn live_slot(m: &mut dyn GuestMemory, handle: u32) -> Result<u32, MemFault> {
+        if handle == u32::MAX {
+            return Ok(0);
+        }
+        let array = m.u32(OBJECTS)?;
+        let index = handle & 0xffff;
+        if index as i32 >= m.u32(array.wrapping_add(0x38))? as i32 {
+            return Ok(0);
+        }
+        let slot = m.u32(array.wrapping_add(0x24))?.wrapping_mul(index).wrapping_add(m.u32(array.wrapping_add(0x44))?);
+        let salt = m.u16(slot)? as i16;
+        if salt == 0 || i32::from(salt) != (handle as i32 >> 16) {
+            return Ok(0);
+        }
+        Ok(slot)
+    }
+
+    /// The tag data of a tag handle (`[0x004e3b44]`, 16 bytes an entry, the
+    /// address at `+8`).
+    fn tag_data(m: &mut dyn GuestMemory, tag: u32) -> Result<u32, MemFault> {
+        let entries = m.u32(TAG_INDEX)?;
+        m.u32(entries.wrapping_add((tag & 0xffff) << 4).wrapping_add(8))
+    }
+
+    /// `0x001dee80`: the value of the node `cursor` names, the cursor
+    /// advanced to the node's next; `-1` once the cursor is `-1`.
+    fn next_node(m: &mut dyn GuestMemory, cursor: &mut u32) -> Result<u32, MemFault> {
+        if *cursor == u32::MAX {
+            return Ok(u32::MAX);
+        }
+        let pool = m.u32(NODES)?;
+        let stride = m.u32(pool.wrapping_add(0x24))?;
+        let node = m.u32(pool.wrapping_add(0x44))?.wrapping_add((*cursor & 0xffff).wrapping_mul(stride));
+        let next = m.u32(node.wrapping_add(8))?;
+        let value = m.u32(node.wrapping_add(4))?;
+        *cursor = next;
+        Ok(value)
+    }
+
+    /// `0x001dee50`: the first value of a list (`-1` for no list or an
+    /// empty one) and the cursor past it.
+    fn first_node(m: &mut dyn GuestMemory, list: u32) -> Result<(u32, u32), MemFault> {
+        if list == u32::MAX {
+            return Ok((u32::MAX, u32::MAX));
+        }
+        let lists = m.u32(LISTS)?;
+        let data = m.u32(lists.wrapping_add(0x44))?;
+        let mut cursor = m.u32(data.wrapping_add((list & 0xffff).wrapping_mul(12)).wrapping_add(8))?;
+        let value = next_node(m, &mut cursor)?;
+        Ok((value, cursor))
+    }
+
+    /// Whether a list holds a handle.
+    fn list_contains(m: &mut dyn GuestMemory, list: u32, handle: u32) -> Result<bool, MemFault> {
+        let (mut value, mut cursor) = first_node(m, list)?;
+        while value != u32::MAX {
+            if value == handle {
+                return Ok(true);
+            }
+            value = next_node(m, &mut cursor)?;
+        }
+        Ok(false)
+    }
+
+    /// `0x000baeb0(cursor)`: the next object of the type mask whose slot flag
+    /// byte (`+2`) holds `flags`, from slot `index` (the cursor's word `+6`).
+    /// Answers its handle and body and leaves the index one past it, or
+    /// `None` with the index at the count.
+    fn next_object(m: &mut dyn GuestMemory, mask: u32, flags: u8, index: &mut u16) -> Result<Option<(u32, u32)>, MemFault> {
+        let array = m.u32(OBJECTS)?;
+        let count = m.u32(array.wrapping_add(0x38))? as i32;
+        let data = m.u32(array.wrapping_add(0x44))?;
+        let mut i = i32::from(*index as i16);
+        while i < count {
+            let slot = data.wrapping_add((i as u32).wrapping_mul(12));
+            let salt = m.u16(slot)?;
+            *index = (i + 1) as u16;
+            if salt != 0
+                && m.u8(slot.wrapping_add(2))? & flags == flags
+                && mask & (1u32 << (m.u8(slot.wrapping_add(3))? & 31)) != 0
+            {
+                let handle = ((i32::from(salt as i16) << 16) as u32) | i as u32;
+                return Ok(Some((handle, m.u32(slot.wrapping_add(8))?)));
+            }
+            i += 1;
+        }
+        Ok(None)
+    }
+
+    /// `0x000b7360(handle)`: set bit 1 of the slot flag byte (`+2`) of the
+    /// object and each parent (body `+0x14`), unless the object has it.
+    fn mark_chain(m: &mut dyn GuestMemory, handle: u32) -> Result<(), MemFault> {
+        if handle == u32::MAX {
+            return Ok(());
+        }
+        let data = m.u32(m.u32(OBJECTS)?.wrapping_add(0x44))?;
+        let flags = data.wrapping_add((handle & 0xffff).wrapping_mul(12)).wrapping_add(2);
+        if m.u8(flags)? & 2 != 0 {
+            return Ok(());
+        }
+        let mut handle = handle;
+        loop {
+            let at = data.wrapping_add((handle & 0xffff).wrapping_mul(12));
+            m.set_u8(at.wrapping_add(2), m.u8(at.wrapping_add(2))? | 2)?;
+            handle = m.u32(m.u32(at.wrapping_add(8))?.wrapping_add(0x14))?;
+            if handle == u32::MAX {
+                return Ok(());
+            }
+        }
+    }
+
+    /// `0x001defb0(list)` (`list_count_not_dead`): how many objects of the
+    /// list lack bit 2 of the body byte `+0x10a`, as a short. A node's value
+    /// is its object handle, read without a salt check; `-1` ends the walk.
+    pub fn leaf_001defb0(m: &mut dyn GuestMemory, list: u32) -> Result<u32, MemFault> {
+        let mut count = 0u16;
+        let (mut value, mut cursor) = first_node(m, list)?;
+        while value != u32::MAX {
+            let body = object_body(m, value)?;
+            if (m.u8(body.wrapping_add(0x10a))? >> 2) & 1 == 0 {
+                count = count.wrapping_add(1);
+            }
+            value = next_node(m, &mut cursor)?;
+        }
+        Ok(u32::from(count))
+    }
+
+    /// `0x0011a960(unit)` (`unit_is_emitting`): bit 18 of the dword at `+8` of
+    /// the unit's block (body `+ movsx [body + 0x346]`), 0 for no unit or a
+    /// body with bit 2 of `+0x10a` set.
+    pub fn leaf_0011a960(m: &mut dyn GuestMemory, unit: u32) -> Result<u32, MemFault> {
+        if unit == u32::MAX {
+            return Ok(0);
+        }
+        let body = object_body(m, unit)?;
+        if (m.u8(body.wrapping_add(0x10a))? >> 2) & 1 != 0 {
+            return Ok(0);
+        }
+        let offset = m.u16(body.wrapping_add(0x346))? as i16 as i32 as u32;
+        Ok((m.u32(body.wrapping_add(offset).wrapping_add(8))? >> 18) & 1)
+    }
+
+    /// `0x001daea0(definition, key)`: the animation element a key names (the
+    /// high word the clip index, the low word the parent graph's index), 0
+    /// for no clip. The resource preload it makes of a found element
+    /// (`0x001dd9d0`) is not ported: a streaming request only.
+    fn graph_element(m: &mut dyn GuestMemory, definition: u32, key: u32) -> Result<u32, MemFault> {
+        let clip = (key >> 16) as u16;
+        if clip == 0xffff {
+            return Ok(0);
+        }
+        let parent = key as u16;
+        let graph = if parent == 0xffff {
+            definition
+        } else {
+            let index = i32::from(parent as i16);
+            let mut graph = 0;
+            if index < m.u32(definition.wrapping_add(0x4c))? as i32 {
+                let records = m.u32(definition.wrapping_add(0x50))?;
+                let tag = m.u32(records.wrapping_add((index as u32) << 5).wrapping_add(4))?;
+                if tag != u32::MAX {
+                    graph = tag_data(m, tag)?;
+                }
+            }
+            graph
+        };
+        let clips = m.u32(graph.wrapping_add(0x30))?;
+        let element = clips.wrapping_add((i32::from(clip as i16) as u32).wrapping_mul(0x6c));
+        if element != 0 {
+            logging::gap!((), "animation graph {definition:#x}: the resource preload 0x1dd9d0 of key {key:#x} is not ported: no lifted fallback; the clip is not requested");
+        }
+        Ok(element)
+    }
+
+    /// `0x0010a460(scenery)` (`scenery_get_animation_time`): the scenery's
+    /// animation time in ticks, as a short. A handle of -1, an object that is
+    /// not a scenery (type byte 6), a body without an animation block (word
+    /// `+0x12a`, -1) or a block with a `-1` at `+0x68` or `+0`, or `-1` word at
+    /// `+6`, answers 0. Else the clip element (`0x001c6440`: the graph of the
+    /// block's tag `+0` and the key at `+4`) gives the frame count (word
+    /// `+0x14`); the answer is
+    /// `round((frames / 30 - block[+0x1c] / 30) * [0x0045dcfc]) - 2`, 0 at or
+    /// below zero.
+    pub fn leaf_0010a460(m: &mut dyn GuestMemory, scenery: u32) -> Result<u32, MemFault> {
+        if scenery == u32::MAX {
+            return Ok(0);
+        }
+        let data = m.u32(m.u32(OBJECTS)?.wrapping_add(0x44))?;
+        let slot = data.wrapping_add((scenery & 0xffff).wrapping_mul(12));
+        if m.u8(slot.wrapping_add(3))? != 6 {
+            return Ok(0);
+        }
+        let body = m.u32(slot.wrapping_add(8))?;
+        if m.u16(body.wrapping_add(0x12a))? == 0xffff {
+            return Ok(0);
+        }
+        let block = body.wrapping_add(m.u16(body.wrapping_add(0x12a))? as i16 as i32 as u32);
+        if m.u32(block.wrapping_add(0x68))? == u32::MAX || m.u32(block)? == u32::MAX || m.u16(block.wrapping_add(6))? == 0xffff {
+            return Ok(0);
+        }
+        let tag = m.u32(block)?;
+        let definition = tag_data(m, tag)?;
+        let key = m.u32(block.wrapping_add(4))?;
+        let element = graph_element(m, definition, key)?;
+        let mut fp = Fp::guest(MXCSR);
+        let thirtieth = m.u32(THIRTIETH)?;
+        let start = fp.mul(m.u32(block.wrapping_add(0x1c))?, thirtieth);
+        let frames = i32::from(m.u16(element.wrapping_add(0x14))? as i16);
+        let end = fp.mul(det::from_int(frames), thirtieth);
+        let span = fp.sub(end, start);
+        let scaled = fp.mul(span, m.u32(ANIMATION_SCALE)?);
+        let x = X87::new(CONTROL);
+        let ticks = i32::from(x.fist32(x.load32(scaled)) as u16 as i16) - 2;
+        Ok(if ticks <= 0 { 0 } else { ticks as u32 })
+    }
+
+    /// `0x000b8d30(object, marker, 1)`'s answer for one model target: whether
+    /// the marker lookup finds the marker on the object. Not ported: it finds
+    /// it, so the target is not counted.
+    fn target_present(object: u32, marker: u32) -> bool {
+        logging::gap!(true, "object_model_targets_destroyed: the marker lookup 0xb8d30 (object {object:#x}, marker {marker:#x}) is not ported: no lifted fallback; the target counts as present")
+    }
+
+    /// `0x000d88f0(object, name)` (`object_model_targets_destroyed`): how
+    /// many of the model targets named `name` (the model's marker group
+    /// records, `0x1c` bytes from the model data's `+0x6c`, count at `+0x68`)
+    /// are gone, over the object and its first child's siblings, as a short.
+    /// The object always counts; a child only when bit 26 of its body dword
+    /// `+4` is set. A target counts when the marker lookup finds none
+    /// ([`target_present`]).
+    pub fn leaf_000d88f0(m: &mut dyn GuestMemory, object: u32, name: u32) -> Result<u32, MemFault> {
+        let mut count = 0u16;
+        if object == u32::MAX {
+            return Ok(0);
+        }
+        let mut at = object;
+        loop {
+            let slot = live_slot(m, at)?;
+            let mut body = 0;
+            if slot != 0 {
+                body = m.u32(slot.wrapping_add(8))?;
+                if body != 0 && (at == object || (m.u32(body.wrapping_add(4))? >> 26) & 1 != 0) {
+                    let tag = m.u32(body)?;
+                    let definition = tag_data(m, tag)?;
+                    let model = m.u32(definition.wrapping_add(0x38))?;
+                    if model != u32::MAX {
+                        let model = tag_data(m, model)?;
+                        let targets = m.u32(model.wrapping_add(0x68))? as i32;
+                        for i in 0..targets.max(0) as u32 {
+                            let target = m.u32(model.wrapping_add(0x6c))?.wrapping_add(i.wrapping_mul(0x1c));
+                            if m.u32(target)? == name && !target_present(at, name) {
+                                count = count.wrapping_add(1);
+                            }
+                        }
+                    }
+                }
+            }
+            if at == u32::MAX {
+                break;
+            }
+            at = m.u32(body.wrapping_add(if at == object { 0x10 } else { 0xc }))?;
+            if at == u32::MAX {
+                break;
+            }
+        }
+        Ok(u32::from(count))
+    }
+
+    /// `0x0029f7a0` and `0x000cc2b0`: whether the eye of `observer` (marker
+    /// `0x04000095` through `0x000b8d30`, forward from the body's `+0x18c`)
+    /// sees a point within `angle` degrees. The marker lookup is not ported,
+    /// so nothing is seen.
+    fn eye_sees(observer: u32, what: u32, angle: u32) -> bool {
+        logging::gap!(false, "objects_can_see: the eye marker lookup 0xb8d30 (observer {observer:#x}, target {what:#x}, angle {angle:#x}) is not ported: no lifted fallback; nothing is seen")
+    }
+
+    /// `0x0029f850(object, angle, list)` (`objects_can_see_object`): whether
+    /// any unit of the list (a biped or vehicle with a body) sees the object
+    /// within `angle` degrees ([`eye_sees`]).
+    pub fn leaf_0029f850(m: &mut dyn GuestMemory, object: u32, angle: u32, list: u32) -> Result<u32, MemFault> {
+        let (mut value, mut cursor) = first_node(m, list)?;
+        while value != u32::MAX {
+            if typed_body(m, value, UNITS)? != 0 && object != u32::MAX && eye_sees(value, object, angle) {
+                return Ok(1);
+            }
+            value = next_node(m, &mut cursor)?;
+        }
+        Ok(0)
+    }
+
+    /// `0x0029f970(flag, angle, list)` (`objects_can_see_flag`): the same for
+    /// a cutscene flag (a word, a point of the scenario's array at `+0x1e4`,
+    /// `0x38` bytes each, its count at `+0x1e0`; a negative or out-of-range
+    /// flag is never seen).
+    pub fn leaf_0029f970(m: &mut dyn GuestMemory, flag: u16, angle: u32, list: u32) -> Result<u32, MemFault> {
+        let (mut value, mut cursor) = first_node(m, list)?;
+        while value != u32::MAX {
+            if typed_body(m, value, UNITS)? != 0 && (flag as i16) >= 0 {
+                let scenario = m.u32(SCENARIO)?;
+                if i32::from(flag as i16) < m.u32(scenario.wrapping_add(0x1e0))? as i32 && eye_sees(value, u32::from(flag), angle) {
+                    return Ok(1);
+                }
+            }
+            value = next_node(m, &mut cursor)?;
+        }
+        Ok(0)
+    }
+
+    /// `0x000c8a40`: the seats of a unit or vehicle and of the children that
+    /// carry the seat bit (body dword `+4` bit 26), as (object handle, seat
+    /// index, seat definition) triples, `limit` at most.
+    fn collect_seats(m: &mut dyn GuestMemory, handle: u32, seats: &mut Vec<(u32, u16, u32)>, limit: usize) -> Result<(), MemFault> {
+        let data = m.u32(m.u32(OBJECTS)?.wrapping_add(0x44))?;
+        let slot = data.wrapping_add((handle & 0xffff).wrapping_mul(12));
+        let body = m.u32(slot.wrapping_add(8))?;
+        if seats.len() >= limit {
+            return Ok(());
+        }
+        if (1u32 << (m.u8(slot.wrapping_add(3))? & 31)) & UNITS != 0 && (m.u8(body.wrapping_add(0x10a))? >> 2) & 1 == 0 {
+            let tag = m.u32(body)?;
+            let definition = tag_data(m, tag)?;
+            let mut i = 0u32;
+            while (i as i32) < m.u32(definition.wrapping_add(0x1c8))? as i32 {
+                if seats.len() >= limit {
+                    return Ok(());
+                }
+                let seat = m.u32(definition.wrapping_add(0x1cc))?.wrapping_add(i.wrapping_mul(0xb0));
+                seats.push((handle, i as u16, seat));
+                i += 1;
+            }
+        }
+        if seats.len() >= limit {
+            return Ok(());
+        }
+        let mut child = m.u32(body.wrapping_add(0x10))?;
+        while child != u32::MAX {
+            let child_body = object_body(m, child)?;
+            if (1u32 << (m.u8(child_body.wrapping_add(0xaa))? & 31)) & UNITS != 0 && (m.u32(child_body.wrapping_add(4))? >> 26) & 1 != 0 {
+                collect_seats(m, child, seats, limit)?;
+            }
+            child = m.u32(child_body.wrapping_add(0xc))?;
+        }
+        Ok(())
+    }
+
+    /// `0x0011ac30(name, list, vehicle)` (`vehicle_test_seat_list`): whether
+    /// any seat of the vehicle (named `name` at its definition's `+4`, or any
+    /// for `-1`) is occupied by a unit of the list. A unit sits in a seat when
+    /// its body's parent (`+0x14`) is the seat's object and its seat word
+    /// (`+0x1fc`) the seat index.
+    pub fn leaf_0011ac30(m: &mut dyn GuestMemory, name: u32, list: u32, vehicle: u32) -> Result<u32, MemFault> {
+        if vehicle == u32::MAX {
+            return Ok(0);
+        }
+        let mut seats = Vec::new();
+        collect_seats(m, vehicle, &mut seats, 0x40)?;
+        let mut seated = false;
+        for (owner, index, seat) in seats {
+            if name != u32::MAX && name != m.u32(seat.wrapping_add(4))? {
+                continue;
+            }
+            let mut cursor = 0u16;
+            while let Some((unit, body)) = next_object(m, UNITS, 0, &mut cursor)? {
+                if m.u32(body.wrapping_add(0x14))? == owner && m.u16(body.wrapping_add(0x1fc))? == index {
+                    if list_contains(m, list, unit)? {
+                        seated = true;
+                    }
+                    break;
+                }
+            }
+        }
+        Ok(u32::from(seated))
+    }
+
+    /// `0x0011b0c0(seats, list, vehicle)` (`vehicle_load_magic`): load the
+    /// units of the list into the vehicle's seats; answers how many entered,
+    /// as a short. No vehicle, or one whose body has bit 2 of `+0x10a`, loads
+    /// none. The seat filter `0x002116f0`, the compatibility test `0x000c8200`
+    /// and the entry requests `0x000e6900` and `0x000e68c0` are not ported, so
+    /// no unit enters.
+    pub fn leaf_0011b0c0(m: &mut dyn GuestMemory, seats: u32, list: u32, vehicle: u32) -> Result<u32, MemFault> {
+        if vehicle == u32::MAX {
+            return Ok(0);
+        }
+        let body = object_body(m, vehicle)?;
+        if (m.u8(body.wrapping_add(0x10a))? >> 2) & 1 != 0 {
+            return Ok(0);
+        }
+        logging::gap!(Ok(0), "vehicle_load_magic: the seat filter 0x2116f0 and the entry requests 0xe6900/0xe68c0 (vehicle {vehicle:#x}, seats {seats:#x}, list {list:#x}) are not ported: no lifted fallback; no unit enters")
+    }
+
+    /// `0x0011b2b0(seats, vehicle)` (`vehicle_unload`): request the exit of
+    /// the occupants of the vehicle's seats; answers how many, as a short. No
+    /// vehicle answers 0. The seat filter `0x002116f0`, the occupant lookup
+    /// `0x000c8f60` and the exit request `0x000e6900` are not ported, so no
+    /// occupant leaves.
+    pub fn leaf_0011b2b0(_m: &mut dyn GuestMemory, seats: u32, vehicle: u32) -> Result<u32, MemFault> {
+        if vehicle == u32::MAX {
+            return Ok(0);
+        }
+        logging::gap!(Ok(0), "vehicle_unload: the seat filter 0x2116f0, the occupant lookup 0xc8f60 and the exit request 0xe6900 (vehicle {vehicle:#x}, seats {seats:#x}) are not ported: no lifted fallback; no occupant leaves")
+    }
+
+    /// `0x0011b520(name, boolean, -1, loop, unit, graph)`: start a custom
+    /// animation on a unit. No unit or graph answers 0. The start itself
+    /// (`0x001101e0` and the writes after it) is not ported, so none starts.
+    /// `custom_animation` and `custom_animation_loop` share it and differ in
+    /// the constant `looped`.
+    pub fn leaf_0011b520(_m: &mut dyn GuestMemory, name: u32, boolean: u8, _all: u32, looped: u32, unit: u32, graph: u32) -> Result<u32, MemFault> {
+        if unit == u32::MAX || graph == u32::MAX {
+            return Ok(0);
+        }
+        logging::gap!(Ok(0), "custom_animation: the animation start 0x1101e0 (unit {unit:#x}, graph {graph:#x}, name {name:#x}, boolean {boolean}, loop {looped}) is not ported: no lifted fallback; no animation starts")
+    }
+
+    /// `0x00107980(definition field, device)` and `0x000b58c0(effect, 0x800)`,
+    /// the two callees `device_group_set` makes per device: not ported.
+    fn device_callout(what: &str, device: u32, argument: u32) {
+        logging::gap!((), "device_group_set: {what} (device {device:#x}, argument {argument:#x}) is not ported: no lifted fallback; skipped")
+    }
+
+    /// `0x001071e0(group, value)` (`device_group_set`): move a device group to
+    /// `value` (clamped to 0..1, a NaN unchanged). A group already at the
+    /// value, or one flagged both 1 (animating) and 2 (set), answers 0; else
+    /// the group takes flag 2 and the value, each device (mask `0x380`) whose
+    /// body `+0x130` is the group plays its definition's increasing (`+0x108`,
+    /// value above 0) or decreasing (`+0x100`) animation (`0x00107980`, not
+    /// ported) and each whose `+0x13c` is the group attaches its effect
+    /// (`+0xd4`; `0x000b58c0`, not ported); both mark the device
+    /// (`0x000b7360`). Answers 1.
+    pub fn leaf_001071e0(m: &mut dyn GuestMemory, group: u32, value: u32) -> Result<u32, MemFault> {
+        let mut value = f32::from_bits(value);
+        if 0.0 > value {
+            value = 0.0;
+        } else if value > 1.0 {
+            value = 1.0;
+        }
+        if group == u32::MAX {
+            return Ok(0);
+        }
+        let entry = m.u32(m.u32(GROUPS)?.wrapping_add(0x44))?.wrapping_add((group & 0xffff).wrapping_mul(12));
+        if f32::from_bits(m.u32(entry.wrapping_add(4))?) == value {
+            return Ok(0);
+        }
+        let flags = m.u16(entry.wrapping_add(2))?;
+        if flags & 1 != 0 && flags & 2 != 0 {
+            return Ok(0);
+        }
+        m.set_u16(entry.wrapping_add(2), flags | 2)?;
+        m.set_u32(entry.wrapping_add(4), value.to_bits())?;
+        let mut cursor = 0u16;
+        while let Some((device, body)) = next_object(m, DEVICES, 0, &mut cursor)? {
+            let tag = m.u32(body)?;
+            let definition = tag_data(m, tag)?;
+            if m.u32(body.wrapping_add(0x130))? == group {
+                let field = m.u32(definition.wrapping_add(if value > 0.0 { 0x108 } else { 0x100 }))?;
+                device_callout("the definition animation 0x107980", device, field);
+                mark_chain(m, device)?;
+            }
+            if m.u32(body.wrapping_add(0x13c))? == group {
+                let object = object_body(m, device)?;
+                let effect = m.u32(object.wrapping_add(0xd4))?;
+                if effect != u32::MAX {
+                    device_callout("the effect attach 0xb58c0", device, effect);
+                }
+                mark_chain(m, device)?;
+            }
+        }
+        Ok(1)
+    }
+
+    /// `0x00107140(value, device)` (`device_set_position`): `device_group_set`
+    /// over the device's position group (body `+0x13c`, `-1` none), then the
+    /// device is marked (`0x000b7360`). Answers the group set's answer.
+    pub fn leaf_00107140(m: &mut dyn GuestMemory, value: u32, device: u32) -> Result<u32, MemFault> {
+        if device == u32::MAX {
+            return Ok(0);
+        }
+        let body = object_body(m, device)?;
+        let group = m.u32(body.wrapping_add(0x13c))?;
+        let answer = if group != u32::MAX { leaf_001071e0(m, group, value)? & 0xff } else { 0 };
+        mark_chain(m, device)?;
+        Ok(answer)
+    }
+
+    /// `0x00107ed0(device, name, value)` (`device_set_position_track`): play
+    /// the named track of the device's animation graph at a position. No
+    /// device, a body that is not a device (mask `0x380`), a definition
+    /// without a model and animation graph or a body without an animation
+    /// block (`0x000bf5a0`) answers 0. The pose and animation steps
+    /// (`0x001420f0`, `0x001cbf50`, `0x001cbde0`, `0x000b8bd0`, `0x00142a60`
+    /// and the writes after them) are not ported, so the track is not set.
+    pub fn leaf_00107ed0(m: &mut dyn GuestMemory, device: u32, name: u32, value: u32) -> Result<u32, MemFault> {
+        if device == u32::MAX {
+            return Ok(0);
+        }
+        let body = typed_body(m, device, DEVICES)?;
+        if body == 0 {
+            return Ok(0);
+        }
+        let tag = m.u32(body)?;
+        let definition = tag_data(m, tag)?;
+        let model = m.u32(definition.wrapping_add(0x38))?;
+        if model == u32::MAX {
+            return Ok(0);
+        }
+        let model = tag_data(m, model)?;
+        if m.u32(model.wrapping_add(4))? == u32::MAX || m.u16(body.wrapping_add(0x12a))? == 0xffff {
+            return Ok(0);
+        }
+        logging::gap!(Ok(0), "device_set_position_track: the pose and animation steps 0x1420f0/0x1cbf50/0x1cbde0 (device {device:#x}, track {name:#x}, value {value:#x}) are not ported: no lifted fallback; the track is not set")
+    }
+
+    /// `0x001087c0(name, device)`: select an overlay animation by name. Not
+    /// ported: selects none.
+    fn overlay_select(name: u32, device: u32) -> bool {
+        logging::gap!(false, "device_set_overlay_track: the overlay selection 0x1087c0 (device {device:#x}, name {name:#x}) is not ported: no lifted fallback; no overlay is set")
+    }
+
+    /// `0x00108530(name, device)` (`device_set_overlay_track`): a device (mask
+    /// `0x380`) with an animation block (word `+0x12a` not -1) has its seven
+    /// animation reals (`+0x16c`..`+0x184`) zeroed and the named overlay
+    /// selected, else the default (`0x05000081`); the device is marked and
+    /// bit 4 of its dword `+0x12c` follows the answer.
+    pub fn leaf_00108530(m: &mut dyn GuestMemory, name: u32, device: u32) -> Result<u32, MemFault> {
+        if device == u32::MAX {
+            return Ok(0);
+        }
+        let body = typed_body(m, device, DEVICES)?;
+        if body == 0 || m.u16(body.wrapping_add(0x12a))? == 0xffff {
+            return Ok(0);
+        }
+        for offset in [0x16c, 0x170, 0x174, 0x178, 0x184, 0x17c, 0x180] {
+            m.set_u32(body.wrapping_add(offset), 0)?;
+        }
+        let set = overlay_select(name, device);
+        if !set {
+            overlay_select(0x0500_0081, device);
+        }
+        mark_chain(m, device)?;
+        let flags = m.u32(body.wrapping_add(0x12c))?;
+        m.set_u32(body.wrapping_add(0x12c), if set { flags | 0x10 } else { flags & !0x10 })?;
+        Ok(u32::from(set))
+    }
+}

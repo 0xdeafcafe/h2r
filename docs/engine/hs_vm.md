@@ -433,6 +433,16 @@ its lifted evaluator in `hs_builtin` goes in `scripts/hs-gen-dropped.txt`.
 Leaves with no port are listed by callee. `scripts/hs-gen.py --emit --eval
 0xADDR=name` adds evaluators the census does not reach.
 
+A leaf's inputs are its stack arguments (the last push first), then the
+registers `ecx`, `edx`, `eax`, `esi`, `edi`, `ebx` and `xmm0`..`xmm7` that an
+evaluator loads from the unpacked cells (one input when a register is copied
+from another). Two evaluators that share a leaf (`custom_animation` and its
+loop) pass the leaf's constant stack words as parameters too, which tell them
+apart. The object, device, vehicle and unit leaves are a submodule of
+`leaves.rs`; a callee in them that is not ported is a `logging::gap!` naming
+it (`0xb8d30` marker lookups, `0x1101e0` animation start, the vehicle seat
+requests `0x2116f0` and `0xe6900`, `0x107980`, `0x1087c0`).
+
 `camera_control` (`0x2a8970`, leaf `0x155a30`) and `camera_set` (`0x2a89b0`,
 leaf `0x16c2f0`) are ported leaves. `camera_control off` classifies each
 player's unit with `classify_seat` (`0x155810`, with `0xbadc0`, `0x10f5f0`,
