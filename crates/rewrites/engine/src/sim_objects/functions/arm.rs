@@ -32,7 +32,7 @@
 //! prediction's end. An entry the stack passes over (its return was taken
 //! by the original, or the frame was unwound) is dropped, counted.
 
-use super::{OBJECTS, ONE, TAGS, TYPES, ZERO, base, machine, value, weapon};
+use super::{OBJECTS, ONE, TAGS, TYPES, ZERO, base, biped, device, machine, projectile, unit, value, vehicle, weapon};
 use crate::function_eval::constant::{
     BYTE, SHAPE_BIAS, SHAPE_SCALE, SHAPES, WAVE_SCALE, WAVES, WRAP_HIGH, WRAP_LOW,
 };
@@ -40,6 +40,7 @@ use guest_layout::points;
 use crate::sim_physics::ARITH;
 use ::sim_objects::functions::curve::Image;
 use ::sim_objects::functions::evaluator::levels::{ComponentNames, WeaponNames};
+use ::sim_objects::functions::evaluator::types::{LevelNames, UnitNames};
 use ::sim_objects::functions::evaluator::{
     Answer, BaseNames, Constants, Decline, Env, Globals, Hash, Library, Memory, Tables,
 };
@@ -346,6 +347,11 @@ fn load(m: &impl Memory) -> Option<Library> {
             weapon_import: weapon::ENTRY,
             machine_import: machine::ENTRY,
             components: machine::COMPONENTS,
+            unit_import: unit::ENTRY,
+            biped_import: biped::ENTRY,
+            vehicle_import: vehicle::ENTRY,
+            projectile_import: projectile::ENTRY,
+            device_import: device::ENTRY,
         },
         one: w(ONE)?,
         zero: w(ZERO)?,
@@ -363,6 +369,7 @@ fn load(m: &impl Memory) -> Option<Library> {
         random_scale: w(base::RANDOM_SCALE)?,
         base: names,
         weapon: weapon_names(m)?,
+        levels: level_names(m)?,
         component: ComponentNames {
             flag: w(machine::COMPONENT_IMPORT + 2)?,
             step: w(machine::COMPONENT_IMPORT + 0x0f)?,
@@ -380,6 +387,82 @@ fn load(m: &impl Memory) -> Option<Library> {
         },
     };
     Some(Library::new(constants, Tables::read(m, SHAPES, WAVES)?))
+}
+
+/// The unit, biped, vehicle, projectile and device levels' string IDs and
+/// image constants, from the immediates their handlers read them at.
+fn level_names(m: &impl Memory) -> Option<LevelNames> {
+    let w = |at: u32| m.u32(at);
+    let step = |at: u32| m.u8(at).map(|b| b as i8 as i32 as u32);
+    let ids = |at: [u32; 5]| -> Option<[u32; 5]> {
+        Some([w(at[0])?, w(at[1])?, w(at[2])?, w(at[3])?, w(at[4])?])
+    };
+    let unit = UnitNames {
+        c6bb0: w(unit::NAME_C6BB0)?,
+        c6bc5: w(unit::NAME_C6BC5)?,
+        c6bcf: w(unit::NAME_C6BCF)?,
+        c6bd7: w(unit::NAME_C6BD7)?,
+        c6bdf: w(unit::NAME_C6BDF)?,
+        c6c2f: w(unit::NAME_C6C2F)?,
+        c6c37: w(unit::NAME_C6C37)?,
+        c6c3f: w(unit::NAME_C6C3F)?,
+        c6cc6: w(unit::NAME_C6CC6)?,
+        c6d27: w(unit::NAME_C6D27)?,
+        c6d2f: w(unit::NAME_C6D2F)?,
+        c6d37: w(unit::NAME_C6D37)?,
+        c6d41: w(unit::NAME_C6D41)?,
+        c6d4a: w(unit::NAME_C6D4A)?,
+        sub_c6cd2: w(unit::SUB_C6CD2)?,
+        sub_c6cd9: w(unit::SUB_C6CD9)?,
+        weapon_c6d52: w(unit::WEAPON_NAME_C6D52)?,
+        weapon_c6d9a: w(unit::WEAPON_NAME_C6D9A)?,
+        kind_d1444: w(unit::KIND_D1444)?,
+        kind_d145f: w(unit::KIND_D145F)?,
+    };
+    use vehicle::*;
+    let vehicle_names = [
+        NAME_F6D4F, NAME_F6D64, NAME_F6D76, NAME_F6D88, NAME_F6D92, NAME_F6D9A, NAME_F6E01,
+        NAME_F6E09, NAME_F6E56, NAME_F6EEA, NAME_F6F57, NAME_F6F69, NAME_F708F, NAME_F6F7B,
+        NAME_F6F87, NAME_F721A, NAME_F731E, NAME_F73E8, NAME_F73FA, NAME_F740C, NAME_F756A,
+        NAME_F761F, NAME_F7732, NAME_F776B, NAME_F780A, NAME_F7821, NAME_F7779, NAME_F77F6,
+        NAME_F7787, NAME_F778F,
+    ];
+    let mut vehicle = [0u32; 30];
+    for (out, at) in vehicle.iter_mut().zip(vehicle_names) {
+        *out = w(at)?;
+    }
+    let chain = |first: u32, by: u32| Some([w(first)?, step(by)?]);
+    Some(LevelNames {
+        unit,
+        biped: [w(biped::NAME_DE3EF)?, w(biped::NAME_DE3FA)?, w(biped::NAME_DE402)?],
+        projectile: ids([
+            projectile::NAME_FBEA4,
+            projectile::NAME_FBEB0,
+            projectile::NAME_FBEB7,
+            projectile::NAME_FBF04,
+            projectile::NAME_FBF0B,
+        ])?,
+        device: [
+            w(device::NAME_106DAC)?,
+            w(device::NAME_106DC3)?,
+            w(device::NAME_106DCA)?,
+            w(device::NAME_106DD1)?,
+            w(device::NAME_106EC8)?,
+            w(device::NAME_106ED3)?,
+            w(device::NAME_106EDE)?,
+        ],
+        device_threshold: w(device::THRESHOLD)?,
+        device_epsilon: w(device::EPSILON)?,
+        device_groups: device::GROUPS,
+        vehicle,
+        vehicle_chain: [
+            chain(NAME_F6E64, STEP_F6E6C)?,
+            chain(NAME_F722C, STEP_F7234)?,
+            chain(NAME_F741E, STEP_F7426)?,
+            chain(NAME_F7631, STEP_F7639)?,
+            chain(NAME_F7814, STEP_F781C)?,
+        ],
+    })
 }
 
 /// `ff5f0`'s string IDs, from the immediates `weapon` reads them at.

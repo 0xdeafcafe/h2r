@@ -71,7 +71,14 @@ const BASE_IMPORT: u32 = 0x000b_cc20;
 const UNIT_IMPORT: u32 = 0x000c_6b90;
 const WEAPON_IMPORT: u32 = 0x000f_f5f0;
 const MACHINE_IMPORT: u32 = 0x0011_bd60;
+const UNIT_IMPORT_BIPED: u32 = 0x000d_e3b0;
+const VEHICLE_IMPORT: u32 = 0x000f_6d10;
+const PROJECTILE_IMPORT: u32 = 0x000f_be70;
+const DEVICE_IMPORT: u32 = 0x0010_6d70;
 const COMPONENTS_PTR: u32 = 0x114;
+const GROUPS_PTR: u32 = 0x118;
+const GROUP_POOL: u32 = 0xa200;
+const GROUP_DATA: u32 = 0xa300;
 const COMPONENT_POOL: u32 = 0xa000;
 const COMPONENT_DATA: u32 = 0xa100;
 
@@ -160,6 +167,50 @@ const WEAPON: levels::WeaponNames = levels::WeaponNames {
     ffab3: 124,
 };
 
+const fn vehicle_names() -> [u32; 30] {
+    let mut names = [0; 30];
+    let mut i = 0;
+    while i < 30 {
+        names[i] = 600 + i as u32;
+        i += 1;
+    }
+    names
+}
+
+/// The unit, biped, projectile, device and vehicle levels' names, made up.
+const LEVELS: types::LevelNames = types::LevelNames {
+    unit: types::UnitNames {
+        c6bb0: 300,
+        c6bc5: 301,
+        c6bcf: 302,
+        c6bd7: 303,
+        c6bdf: 304,
+        c6c2f: 305,
+        c6c37: 306,
+        c6c3f: 307,
+        c6cc6: 308,
+        c6d27: 309,
+        c6d2f: 310,
+        c6d37: 311,
+        c6d41: 312,
+        c6d4a: 313,
+        sub_c6cd2: 320,
+        sub_c6cd9: 5,
+        weapon_c6d52: 103,
+        weapon_c6d9a: 100,
+        kind_d1444: 7,
+        kind_d145f: 8,
+    },
+    biped: [400, 401, 402],
+    projectile: [450, 451, 452, 453, 454],
+    device: [500, 501, 502, 503, 504, 505, 506],
+    device_threshold: 0x3f00_0000,
+    device_epsilon: 0x3a83_126f,
+    device_groups: GROUPS_PTR,
+    vehicle: vehicle_names(),
+    vehicle_chain: [[640, 3], [650, 3], [660, 3], [670, 3], [680, 3]],
+};
+
 const NAME_ONE: u32 = 1000;
 const NAME_ZERO: u32 = 1001;
 /// Export names.
@@ -199,6 +250,11 @@ fn constants() -> Constants {
             weapon_import: WEAPON_IMPORT,
             machine_import: MACHINE_IMPORT,
             components: COMPONENTS_PTR,
+            unit_import: UNIT_IMPORT,
+            biped_import: UNIT_IMPORT_BIPED,
+            vehicle_import: VEHICLE_IMPORT,
+            projectile_import: PROJECTILE_IMPORT,
+            device_import: DEVICE_IMPORT,
         },
         one: 1.0f32.to_bits(),
         zero: 0,
@@ -217,6 +273,7 @@ fn constants() -> Constants {
         base: NAMES,
         weapon: WEAPON,
         component: levels::ComponentNames { flag: 200, step: 10 },
+        levels: LEVELS,
         curve: IMAGE,
     }
 }
@@ -288,6 +345,22 @@ fn world() -> (Ram, Library) {
     ram.set32(0x8688, 0x8700);
     ram.set32(0x868c, 0);
     ram.set32(0x8700 + 0x4c, MACHINE_IMPORT);
+    // Types 4..8: [base, a handler] for the unit, biped, projectile,
+    // device and vehicle levels.
+    for (i, handler) in [UNIT_IMPORT, UNIT_IMPORT_BIPED, PROJECTILE_IMPORT, DEVICE_IMPORT, VEHICLE_IMPORT]
+        .into_iter()
+        .enumerate()
+    {
+        let desc = 0xd000 + 0x100 * i as u32;
+        let entry = 0xd800 + 0x10 * i as u32;
+        ram.set32(TYPES + 16 + 4 * i as u32, desc);
+        ram.set32(desc + 0x84, 0x8100);
+        ram.set32(desc + 0x88, entry);
+        ram.set32(desc + 0x8c, 0);
+        ram.set32(entry + 0x4c, handler);
+    }
+    ram.set32(GROUPS_PTR, GROUP_POOL);
+    ram.set32(GROUP_POOL + 0x44, GROUP_DATA);
     ram.set32(COMPONENTS_PTR, COMPONENT_POOL);
     ram.set32(COMPONENT_POOL + 0x44, COMPONENT_DATA);
     // The image's tables run on into memory past them, as the image's do.
@@ -758,14 +831,15 @@ fn the_variant_fraction_and_the_random_value() {
 }
 
 #[test]
-fn a_type_level_past_the_base_level_declines() {
+fn a_type_level_past_the_base_level_answers_or_passes_a_name_on() {
     let (mut ram, mut lib) = world();
     ram.set8(BODY + 0xaa, 1);
     ram.setf(BODY + 0xf0, 0.5);
     // The base level is first: its names still answer.
     assert_eq!(value(&mut lib, &ram, OBJECT, 42), Ok(base(0.5)));
-    // A name it does not know goes on to the unit level.
-    assert_eq!(value(&mut lib, &ram, OBJECT, UNKNOWN), Err(Decline::Import));
+    // A name neither level knows: the unit level passes it on and no
+    // level answers.
+    assert_eq!(value(&mut lib, &ram, OBJECT, UNKNOWN), Ok(UNANSWERED));
 }
 
 /// Export `i` of the record table at `records`.
@@ -1157,4 +1231,279 @@ fn a_crate_answers_through_its_physics_component() {
     // The base level is still first.
     ram.setf(BODY + 0xf0, 0.5);
     assert_eq!(value(&mut lib, &ram, OBJECT, 42), Ok(base(0.5)));
+}
+
+/// The object as type `ty` (4: unit, 5: biped, 6: projectile, 7: device, 8:
+/// vehicle: `[base, its level]`) with its body and definition zeroed as
+/// far as the level reads them.
+fn typed_world(ty: u8) -> (Ram, Library) {
+    let (mut ram, lib) = world();
+    ram.zero(BODY, 0x400);
+    ram.set32(BODY, 0xe000_0000 | DEF_TAG);
+    ram.set32(BODY + 0x14, NONE);
+    ram.set32(BODY + 0x13c, NONE);
+    ram.set8(BODY + 0xaa, ty);
+    ram.zero(DEF, 0x400);
+    ram.set32(DEF + 0x38, MODEL_TAG);
+    ram.set32(DEF + 0x68, RECORDS);
+    ram.zero(GROUP_DATA, 0x40);
+    (ram, lib)
+}
+
+/// The level answered `name` with `want`, active when above zero.
+fn answers(lib: &mut Library, ram: &Ram, name: u32, want: f32) {
+    assert_eq!(value(lib, ram, OBJECT, name), Ok(base(want)), "name {name}");
+}
+
+#[test]
+fn a_units_names_read_its_body_and_clamp() {
+    let (mut ram, mut lib) = typed_world(4);
+    for (name, off) in [(300, 0x1b8), (303, 0x2c4), (307, 0x208), (310, 0x264), (320, 0x2b0), (325, 0x25c), (326, 0x260)] {
+        ram.setf(BODY + off, 0.5);
+        answers(&mut lib, &ram, name, 0.5);
+        ram.setf(BODY + off, 2.0);
+        answers(&mut lib, &ram, name, 1.0);
+        ram.setf(BODY + off, -1.0);
+        answers(&mut lib, &ram, name, 0.0);
+    }
+    // A byte over 255.
+    ram.set8(BODY + 0x243, 51);
+    answers(&mut lib, &ram, 306, 51.0 * (1.0f32 / 255.0));
+    ram.set8(BODY + 0x1f8, 255);
+    answers(&mut lib, &ram, 311, (255.0f32 * (1.0 / 255.0)).min(1.0));
+    // The flags: zero while body `+10a` bit 2 or `+134` bit 18 is set.
+    answers(&mut lib, &ram, 304, 1.0);
+    ram.set8(BODY + 0x10a, 4);
+    answers(&mut lib, &ram, 304, 0.0);
+    ram.set8(BODY + 0x10a, 0);
+    ram.set32(BODY + 0x134, 1 << 18);
+    answers(&mut lib, &ram, 304, 0.0);
+    // One when `+248` is set, or `+134` bit 1.
+    ram.set32(BODY + 0x134, 0);
+    ram.set32(BODY + 0x248, NONE);
+    answers(&mut lib, &ram, 308, 0.0);
+    ram.set32(BODY + 0x134, 2);
+    answers(&mut lib, &ram, 308, 1.0);
+    ram.set32(BODY + 0x134, 0);
+    ram.set32(BODY + 0x248, 5);
+    answers(&mut lib, &ram, 308, 1.0);
+    // One while `+24c` is set.
+    answers(&mut lib, &ram, 309, 1.0);
+    ram.set32(BODY + 0x24c, NONE);
+    answers(&mut lib, &ram, 309, 0.0);
+    // The base level is first, and a name no level knows is not answered.
+    ram.setf(BODY + 0xf0, 0.5);
+    answers(&mut lib, &ram, 42, 0.5);
+    assert_eq!(value(&mut lib, &ram, OBJECT, UNKNOWN), Ok(UNANSWERED));
+}
+
+#[test]
+fn a_units_import_fraction_follows_its_ramp() {
+    let (mut ram, mut lib) = typed_world(4);
+    answers(&mut lib, &ram, 302, 0.0);
+    ram.setf(DEF + 0x1d4, 2.0);
+    ram.setf(DEF + 0x1dc, 0.5);
+    ram.setf(BODY + 0x208, 0.5);
+    answers(&mut lib, &ram, 302, 0.25);
+    // A rise not above the level: one.
+    ram.setf(DEF + 0x1d4, 0.25);
+    answers(&mut lib, &ram, 302, 1.0);
+    // Held: the level less the hold over the fall, or nothing at or below
+    // the hold.
+    ram.setf(BODY + 0x20c, 0.25);
+    ram.setf(BODY + 0x208, 0.5);
+    answers(&mut lib, &ram, 302, 0.5);
+    ram.setf(BODY + 0x208, 0.25);
+    answers(&mut lib, &ram, 302, 0.0);
+}
+
+#[test]
+fn a_units_animation_ratio_is_the_guests_once_a_clip_plays() {
+    let (mut ram, mut lib) = typed_world(4);
+    let record = BODY + 0x100;
+    ram.set16(BODY + 0x12a, 0x100);
+    // Another kind of record: one, and its complement.
+    answers(&mut lib, &ram, 301, 1.0);
+    answers(&mut lib, &ram, 305, 0.0);
+    // The two kinds the compares name, with no clip: zero, or one.
+    ram.set32(record, NONE);
+    ram.set32(record + 0x7c, 7);
+    answers(&mut lib, &ram, 301, 0.0);
+    answers(&mut lib, &ram, 305, 1.0);
+    ram.set32(record + 0x7c, 8);
+    answers(&mut lib, &ram, 301, 1.0);
+    answers(&mut lib, &ram, 305, 0.0);
+    // The record's word at `+6` as `ffff` is no clip either.
+    ram.set32(record, 0);
+    ram.set16(record + 6, 0xffff);
+    answers(&mut lib, &ram, 301, 1.0);
+    // A clip: `1c6e30`'s ratio.
+    ram.set16(record + 6, 0);
+    assert_eq!(value(&mut lib, &ram, OBJECT, 301), Err(Decline::Import));
+    assert_eq!(value(&mut lib, &ram, OBJECT, 305), Err(Decline::Import));
+}
+
+#[test]
+fn a_units_held_weapon_answers_two_names() {
+    let (mut ram, mut lib) = typed_world(4);
+    // No weapon in hand (`ff`), then a null handle.
+    ram.set8(BODY + 0x212, 0xff);
+    assert_eq!(value(&mut lib, &ram, OBJECT, 312), Ok(UNANSWERED));
+    ram.set8(BODY + 0x212, 0);
+    ram.set32(BODY + 0x218, NONE);
+    assert_eq!(value(&mut lib, &ram, OBJECT, 312), Ok(UNANSWERED));
+    // The weapon's `ff7de` (`10cf50`) for the first name, `ff7c4` (body
+    // `+18c`) for the second.
+    ram.set32(BODY + 0x218, PARENT);
+    answers(&mut lib, &ram, 312, 0.0);
+    ram.set8(PARENT_BODY + 0x12c, 1);
+    answers(&mut lib, &ram, 312, 1.0);
+    ram.setf(PARENT_BODY + 0x18c, 0.75);
+    answers(&mut lib, &ram, 313, 0.75);
+    // The second slot.
+    ram.set8(BODY + 0x212, 1);
+    ram.set32(BODY + 0x21c, PARENT);
+    ram.set32(BODY + 0x218, NONE);
+    answers(&mut lib, &ram, 313, 0.75);
+}
+
+#[test]
+fn a_bipeds_names() {
+    let (mut ram, mut lib) = typed_world(5);
+    answers(&mut lib, &ram, 400, 0.0);
+    ram.set8(BODY + 0x3dc, 2);
+    answers(&mut lib, &ram, 400, 1.0);
+    assert_eq!(value(&mut lib, &ram, OBJECT, 401), Ok(UNANSWERED));
+    ram.set8(BODY + 0x39d, 1);
+    answers(&mut lib, &ram, 401, 1.0);
+    // The speed over the definition's scale: none while the scale is not
+    // above zero.
+    assert_eq!(value(&mut lib, &ram, OBJECT, 402), Ok(UNANSWERED));
+    ram.setf(DEF + 0x2dc, 26.0);
+    for (at, v) in [(0x88, 3.0), (0x8c, 4.0), (0x90, 12.0)] {
+        ram.setf(BODY + at, v);
+    }
+    answers(&mut lib, &ram, 402, 0.5);
+    ram.setf(DEF + 0x2dc, 5.0);
+    answers(&mut lib, &ram, 402, 1.0);
+    // The x87 rounds each step to its precision control.
+    ram.setf(DEF + 0x2dc, 2.0);
+    for at in [0x88, 0x8c, 0x90] {
+        ram.setf(BODY + at, 1.0);
+    }
+    answers(&mut lib, &ram, 402, (3.0f64.sqrt() / 2.0) as f32);
+    let single = Env { x87_control: 0x007f, ..ENV };
+    assert_eq!(lib.value(&ram, single, OBJECT, 402), Ok(base(3.0f32.sqrt() / 2.0)), "single precision");
+    let extended = Env { x87_control: 0x037f, ..ENV };
+    assert_eq!(lib.value(&ram, extended, OBJECT, 402), Err(Decline::Float));
+    let unready = Env { x87_ready: false, ..ENV };
+    assert_eq!(lib.value(&ram, unready, OBJECT, 402), Err(Decline::Float));
+}
+
+#[test]
+fn a_projectiles_names_are_stored_as_they_are() {
+    let (mut ram, mut lib) = typed_world(6);
+    // `+168` over the definition's `+e0`: none while that is zero.
+    answers(&mut lib, &ram, 450, 0.0);
+    ram.setf(DEF + 0xe0, 4.0);
+    ram.setf(BODY + 0x168, 1.0);
+    answers(&mut lib, &ram, 450, 0.25);
+    ram.setf(BODY + 0x168, 8.0);
+    answers(&mut lib, &ram, 450, 2.0);
+    // Flag bits 1 and 3.
+    answers(&mut lib, &ram, 451, 0.0);
+    answers(&mut lib, &ram, 453, 0.0);
+    ram.set32(BODY + 0x12c, 0b1010);
+    answers(&mut lib, &ram, 451, 1.0);
+    answers(&mut lib, &ram, 453, 1.0);
+    ram.setf(BODY + 0x158, 0.375);
+    answers(&mut lib, &ram, 452, 0.375);
+    // A zero definition limit, or flag bit 8: one.
+    ram.set32(BODY + 0x12c, 0);
+    answers(&mut lib, &ram, 454, 1.0);
+    ram.setf(DEF + 0x17c, 1.0);
+    ram.setf(DEF + 0x180, 1.0);
+    ram.setf(DEF + 0x18c, 0.25);
+    ram.setf(DEF + 0x194, 2.0);
+    ram.setf(BODY + 0x168, 0.5);
+    answers(&mut lib, &ram, 454, 0.5);
+    ram.setf(BODY + 0x168, 2.0);
+    answers(&mut lib, &ram, 454, 1.0);
+    ram.setf(BODY + 0x168, 0.0);
+    answers(&mut lib, &ram, 454, 0.0);
+    ram.set32(BODY + 0x12c, 1 << 8);
+    answers(&mut lib, &ram, 454, 1.0);
+    assert_eq!(value(&mut lib, &ram, OBJECT, UNKNOWN), Ok(UNANSWERED));
+}
+
+#[test]
+fn a_devices_names() {
+    let (mut ram, mut lib) = typed_world(7);
+    // 500: one while body `+134` is zero; the type byte is 7, and with no
+    // group that is all.
+    answers(&mut lib, &ram, 500, 1.0);
+    ram.setf(BODY + 0x134, 0.5);
+    answers(&mut lib, &ram, 500, 0.0);
+    // A group: its `+2` bits 0 and 1, or the flags `+1cc` bits 0, 2, 3.
+    ram.set32(BODY + 0x13c, 2);
+    answers(&mut lib, &ram, 500, 0.0);
+    ram.set16(GROUP_DATA + 2 * 12 + 2, 3);
+    answers(&mut lib, &ram, 500, 1.0);
+    ram.set16(GROUP_DATA + 2 * 12 + 2, 1);
+    ram.set32(BODY + 0x1cc, 4);
+    answers(&mut lib, &ram, 500, 1.0);
+    // Flag bit 4, or `+140` at one: nothing.
+    ram.set32(BODY + 0x1cc, 0x14);
+    answers(&mut lib, &ram, 500, 0.0);
+    ram.set32(BODY + 0x1cc, 4);
+    ram.setf(BODY + 0x140, 1.0);
+    answers(&mut lib, &ram, 500, 0.0);
+    ram.setf(BODY + 0x140, 0.25);
+    // 501: one unless the threshold (0.5) is below `+140`.
+    answers(&mut lib, &ram, 501, 1.0);
+    ram.setf(BODY + 0x140, 0.75);
+    answers(&mut lib, &ram, 501, 0.0);
+    // 502 and 504: the fields.
+    answers(&mut lib, &ram, 502, 0.5);
+    answers(&mut lib, &ram, 504, 0.75);
+    // 503: game seconds over the definition's `+10c`, times `+148`.
+    answers(&mut lib, &ram, 503, 0.0);
+    ram.setf(DEF + 0x10c, 2.0);
+    ram.set16(BODY + 0x148, 30);
+    answers(&mut lib, &ram, 503, (1.0f32 / 30.0 / 2.0) * 30.0);
+    // 505: `|+138| / +c0`, zero when either is zero.
+    answers(&mut lib, &ram, 505, 0.0);
+    ram.setf(BODY + 0x138, -0.5);
+    answers(&mut lib, &ram, 505, 0.0);
+    ram.setf(DEF + 0xc0, 2.0);
+    answers(&mut lib, &ram, 505, 0.25);
+    // 506: `|+144|` over `+c8`, or over `|+164|` with flag bit 3 (and not
+    // bit 5), zero below the floor.
+    answers(&mut lib, &ram, 506, 0.0);
+    ram.setf(BODY + 0x144, -0.5);
+    ram.setf(DEF + 0xc8, 2.0);
+    answers(&mut lib, &ram, 506, 0.25);
+    ram.setf(DEF + 0xc8, 0.0001);
+    answers(&mut lib, &ram, 506, 0.0);
+    ram.set32(BODY + 0x12c, 8);
+    ram.setf(BODY + 0x164, -2.0);
+    answers(&mut lib, &ram, 506, 0.25);
+    ram.setf(BODY + 0x164, 0.0001);
+    answers(&mut lib, &ram, 506, 0.0);
+    ram.set32(BODY + 0x12c, 0x28);
+    ram.setf(BODY + 0x164, 2.0);
+    answers(&mut lib, &ram, 506, 0.0);
+    assert_eq!(value(&mut lib, &ram, OBJECT, UNKNOWN), Ok(UNANSWERED));
+}
+
+#[test]
+fn a_vehicles_names_are_the_guests_and_the_rest_pass_on() {
+    let (ram, mut lib) = typed_world(8);
+    for name in vehicle_names().into_iter().chain([640, 643, 650, 653, 660, 663, 670, 673, 680, 683]) {
+        assert_eq!(value(&mut lib, &ram, OBJECT, name), Err(Decline::Import), "name {name}");
+    }
+    for name in [UNKNOWN, 630, 641, 644, 682, 684] {
+        assert_eq!(value(&mut lib, &ram, OBJECT, name), Ok(UNANSWERED), "name {name}");
+    }
+    assert!(LEVELS.vehicle_answers(615) && !LEVELS.vehicle_answers(644));
 }

@@ -77,6 +77,13 @@ pub trait StageSource {
     fn layered(&mut self, _bitmap: TagId, _image: u32) -> Option<crate::light_gpu::LayeredImage> {
         None
     }
+
+    /// Why the last image asked for ([`Self::image`] or [`Self::layered`])
+    /// did not come, when the source knows: the log's reason for a stage
+    /// that does not decode.
+    fn refusal(&mut self, _bitmap: TagId, _image: u32) -> Option<String> {
+        None
+    }
 }
 
 impl<F: FnMut(usize, TagId, u32) -> Option<Image>> StageSource for F {
@@ -109,8 +116,21 @@ impl<R: std::io::Read + std::io::Seek> StageSource for MapStageSource<'_, R> {
         layered_dimension(&mut *self.map, &mut *self.files, bitmap, image, &mut *self.layered)
     }
 
+    /// The cube or volume, decoded here when this load has not asked for
+    /// its shape yet: a pass compiled from the memo names its stage's shape
+    /// without [`Self::dimension`] being asked again.
     fn layered(&mut self, bitmap: TagId, image: u32) -> Option<crate::light_gpu::LayeredImage> {
+        if !self.layered.contains_key(&(bitmap, image)) {
+            let _ = layered_dimension(&mut *self.map, &mut *self.files, bitmap, image, &mut *self.layered);
+        }
         self.layered.get(&(bitmap, image)).cloned()
+    }
+
+    fn refusal(&mut self, bitmap: TagId, image: u32) -> Option<String> {
+        if let Some(why) = self.decoder.last_refusal() {
+            return Some(why.to_owned());
+        }
+        layered_dimension(&mut *self.map, &mut *self.files, bitmap, image, &mut *self.layered).err()
     }
 }
 
@@ -137,6 +157,9 @@ pub struct StageDecoder {
     failed: HashMap<(TagId, u32), String>,
     /// Cached images whose D3D coordinates are in texels.
     linear: HashSet<(TagId, u32)>,
+    /// Why the last [`Self::decode`] gave no image, `None` after one that
+    /// did.
+    last: Option<String>,
 }
 
 /// The image index a palettized image's expansion through the palette at
@@ -186,6 +209,11 @@ impl StageDecoder {
         }
     }
 
+    /// Why the last [`Self::decode`] gave no image.
+    pub fn last_refusal(&self) -> Option<&str> {
+        self.last.as_deref()
+    }
+
     /// The palettes the expansions used, at their stages (the rest
     /// `None`).
     pub fn used(&self) -> &StagePalettes {
@@ -224,6 +252,7 @@ impl StageDecoder {
         if linear && decoded.is_ok() {
             self.linear.insert(key);
         }
+        self.last = decoded.clone().err();
         decoded
     }
 

@@ -17,25 +17,25 @@ use guest_layout::datum::layout;
 use crate::sim_objects::{Cx, Next, Result};
 use runtime::{CpuAbi, Guest};
 
-const ENTRY: u32 = 0x0010_6d70;
+pub(super) const ENTRY: u32 = 0x0010_6d70;
 
 /// Game time: `+4` seconds per tick (f32).
-const GAME_TIME: u32 = 0x0051_0c54;
+pub(super) const GAME_TIME: u32 = 0x0051_0c54;
 /// The device groups' array global; data at `+44`, `0xc` bytes each.
-const GROUPS: u32 = 0x004e_0328;
+pub(super) const GROUPS: u32 = 0x004e_0328;
 /// Two f32 constants in the image: the compare at `106e1c` and the
 /// small-magnitude floor at `106f1f`/`106f4f`.
-const THRESHOLD: u32 = 0x0045_dc84;
-const EPSILON: u32 = 0x0045_dbdc;
+pub(super) const THRESHOLD: u32 = 0x0045_dc84;
+pub(super) const EPSILON: u32 = 0x0045_dbdc;
 
 /// The imm32 of each `cmp eax, imm32` (the instruction address + 1).
-const NAME_106DAC: u32 = 0x0010_6dad;
-const NAME_106DC3: u32 = 0x0010_6dc4;
-const NAME_106DCA: u32 = 0x0010_6dcb;
-const NAME_106DD1: u32 = 0x0010_6dd2;
-const NAME_106EC8: u32 = 0x0010_6ec9;
-const NAME_106ED3: u32 = 0x0010_6ed4;
-const NAME_106EDE: u32 = 0x0010_6edf;
+pub(super) const NAME_106DAC: u32 = 0x0010_6dad;
+pub(super) const NAME_106DC3: u32 = 0x0010_6dc4;
+pub(super) const NAME_106DCA: u32 = 0x0010_6dcb;
+pub(super) const NAME_106DD1: u32 = 0x0010_6dd2;
+pub(super) const NAME_106EC8: u32 = 0x0010_6ec9;
+pub(super) const NAME_106ED3: u32 = 0x0010_6ed4;
+pub(super) const NAME_106EDE: u32 = 0x0010_6edf;
 
 /// `106d70 (object: stack 0, name: stack 1, value: stack 2, active:
 /// stack 3) -> al`; `ret 10`.

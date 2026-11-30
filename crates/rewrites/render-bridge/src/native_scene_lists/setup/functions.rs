@@ -84,18 +84,29 @@ fn names(m: &dyn GuestMemory, tags: u32, shader: u32, out: &mut Vec<u32>) {
 pub(super) fn fill(m: &dyn GuestMemory, tags: u32, models: &mut [ModelSections]) {
     for (frame, _, sections) in models {
         let Some(lighting) = frame.lighting.as_mut() else { continue };
-        if lighting.word(4) != CALLBACK {
-            continue;
-        }
-        let mut wanted = Vec::new();
-        for part in sections.iter().flat_map(|s| &s.parts) {
-            names(m, tags, part.shader, &mut wanted);
-        }
-        if wanted.is_empty() {
-            continue;
-        }
-        lighting.functions = evaluate(m, lighting.word(0), &wanted);
+        let shaders: Vec<u32> = sections.iter().flat_map(|s| &s.parts).map(|part| part.shader).collect();
+        give(m, tags, &shaders, lighting);
     }
+}
+
+/// Gives `lighting` the function values of the names the properties of
+/// `shaders` read: the object's values at `m`, which holds its body and the
+/// tags. A lighting whose callback is not `0x000be8b0` keeps none, as does
+/// one whose shaders name none. The first person's arms and weapon take
+/// theirs here too (`viewmodels::extract`): their parts' shaders animate by
+/// the same names.
+pub(super) fn give(m: &dyn GuestMemory, tags: u32, shaders: &[u32], lighting: &mut frame_scene::Lighting) {
+    if lighting.word(4) != CALLBACK {
+        return;
+    }
+    let mut wanted = Vec::new();
+    for &shader in shaders {
+        names(m, tags, shader, &mut wanted);
+    }
+    if wanted.is_empty() {
+        return;
+    }
+    lighting.functions = evaluate(m, lighting.word(0), &wanted);
 }
 
 /// `names`' values for `object`, and the zero name every provider read of

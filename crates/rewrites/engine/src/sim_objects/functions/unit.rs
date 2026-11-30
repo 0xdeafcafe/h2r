@@ -21,43 +21,43 @@ use runtime::{CpuAbi, Guest};
 
 pub const GUEST_CALLS: &[u32] = &[D1410, D1210, WEAPON_IMPORT, RECORD_RATIO];
 
-const ENTRY: u32 = 0x000c_6b90;
-const D1210: u32 = 0x000d_1210;
-const D1410: u32 = 0x000d_1410;
+pub(super) const ENTRY: u32 = 0x000c_6b90;
+pub(super) const D1210: u32 = 0x000d_1210;
+pub(super) const D1410: u32 = 0x000d_1410;
 /// The weapon level's import handler.
-const WEAPON_IMPORT: u32 = 0x000f_f5f0;
+pub(super) const WEAPON_IMPORT: u32 = 0x000f_f5f0;
 /// `d1410`'s callee: `(record: esi) -> xmm0`, plain `ret`.
-const RECORD_RATIO: u32 = 0x001c_6e30;
+pub(super) const RECORD_RATIO: u32 = 0x001c_6e30;
 /// A byte scale (f32) in the image's constants.
-const BYTE_SCALE: u32 = 0x0045_dbb4;
+pub(super) const BYTE_SCALE: u32 = 0x0045_dbb4;
 
 /// `c6b90`'s name compares: the imm32 of each `cmp ecx, imm32` (at the
 /// instruction address + 2), in address order.
-const NAME_C6BB0: u32 = 0x000c_6bb2;
-const NAME_C6BC5: u32 = 0x000c_6bc7;
-const NAME_C6BCF: u32 = 0x000c_6bd1;
-const NAME_C6BD7: u32 = 0x000c_6bd9;
-const NAME_C6BDF: u32 = 0x000c_6be1;
-const NAME_C6C2F: u32 = 0x000c_6c31;
-const NAME_C6C37: u32 = 0x000c_6c39;
-const NAME_C6C3F: u32 = 0x000c_6c41;
-const NAME_C6CC6: u32 = 0x000c_6cc8;
-const NAME_C6D27: u32 = 0x000c_6d29;
-const NAME_C6D2F: u32 = 0x000c_6d31;
-const NAME_C6D37: u32 = 0x000c_6d39;
-const NAME_C6D41: u32 = 0x000c_6d43;
-const NAME_C6D4A: u32 = 0x000c_6d4c;
+pub(super) const NAME_C6BB0: u32 = 0x000c_6bb2;
+pub(super) const NAME_C6BC5: u32 = 0x000c_6bc7;
+pub(super) const NAME_C6BCF: u32 = 0x000c_6bd1;
+pub(super) const NAME_C6BD7: u32 = 0x000c_6bd9;
+pub(super) const NAME_C6BDF: u32 = 0x000c_6be1;
+pub(super) const NAME_C6C2F: u32 = 0x000c_6c31;
+pub(super) const NAME_C6C37: u32 = 0x000c_6c39;
+pub(super) const NAME_C6C3F: u32 = 0x000c_6c41;
+pub(super) const NAME_C6CC6: u32 = 0x000c_6cc8;
+pub(super) const NAME_C6D27: u32 = 0x000c_6d29;
+pub(super) const NAME_C6D2F: u32 = 0x000c_6d31;
+pub(super) const NAME_C6D37: u32 = 0x000c_6d39;
+pub(super) const NAME_C6D41: u32 = 0x000c_6d43;
+pub(super) const NAME_C6D4A: u32 = 0x000c_6d4c;
 /// The imm32 of `sub eax, imm32` at `c6cd2` and `c6cd9` (the address + 1).
-const SUB_C6CD2: u32 = 0x000c_6cd3;
-const SUB_C6CD9: u32 = 0x000c_6cda;
+pub(super) const SUB_C6CD2: u32 = 0x000c_6cd3;
+pub(super) const SUB_C6CD9: u32 = 0x000c_6cda;
 /// The imm32 of `mov esi, imm32` at `c6d52` and `c6d9a` (the address + 1):
 /// the weapon's import names.
-const WEAPON_NAME_C6D52: u32 = 0x000c_6d53;
-const WEAPON_NAME_C6D9A: u32 = 0x000c_6d9b;
+pub(super) const WEAPON_NAME_C6D52: u32 = 0x000c_6d53;
+pub(super) const WEAPON_NAME_C6D9A: u32 = 0x000c_6d9b;
 /// `d1410`'s compares: the imm32 of `cmp eax, imm32` at `d1444` and
 /// `d145f` (the address + 1).
-const KIND_D1444: u32 = 0x000d_1445;
-const KIND_D145F: u32 = 0x000d_1460;
+pub(super) const KIND_D1444: u32 = 0x000d_1445;
+pub(super) const KIND_D145F: u32 = 0x000d_1460;
 
 pub(in crate::sim_objects) const UNIT_SITES: [u32; 4] = [0xc6c26, 0xc6c2d, 0xc6cab, 0xc6dcd];
 pub(in crate::sim_objects) const D1410_SITES: [u32; 2] = [0xd145d, 0xd1478];

@@ -251,6 +251,14 @@ fn layered_frame_images(
         .collect()
 }
 
+/// A stage's bitmap that does not decode, and why when the source says.
+fn not_decoded(k: usize, bitmap: map::TagId, i: u32, image: &mut dyn StageSource) -> String {
+    match image.refusal(bitmap, i) {
+        Some(why) => format!("stage {k}'s bitmap does not decode ({why})"),
+        None => format!("stage {k}'s bitmap does not decode"),
+    }
+}
+
 /// Stage `k`'s image (image `i` of `bitmap`) for `compiled`, as its
 /// program samples it: a cube or a volume whole into `layered`, a 2D
 /// image into `images`; every image an animated frame reaches into
@@ -268,11 +276,11 @@ fn bitmap_stage(
     layered_frames: &mut [Vec<crate::light_gpu::LayeredImage>; 4],
 ) -> Result<(), String> {
     if compiled.program.dims[k] != Some(shaders::psh::TextureDim::D2) {
-        layered[k] = Some(image.layered(bitmap, i).ok_or_else(|| format!("stage {k}'s bitmap does not decode"))?);
+        layered[k] = Some(image.layered(bitmap, i).ok_or_else(|| not_decoded(k, bitmap, i, image))?);
         layered_frames[k] = layered_frame_images(compiled, k, bitmap, image)?;
         return Ok(());
     }
-    images[k] = Some(image.image(k, bitmap, i).ok_or_else(|| format!("stage {k}'s bitmap does not decode"))?);
+    images[k] = Some(image.image(k, bitmap, i).ok_or_else(|| not_decoded(k, bitmap, i, image))?);
     frames[k] = frame_images(compiled, k, bitmap, image)?;
     Ok(())
 }
@@ -4341,6 +4349,37 @@ mod tests {
         let mut mixed = CubeFrames { cube, count: 3, flat: Some(2) };
         let e = bitmap_stage(&p, 0, cube, 0, &mut mixed, &mut images, &mut layered, &mut frames, &mut layered_frames).unwrap_err();
         assert!(e.contains("image 2") && e.contains("D2"), "{e}");
+    }
+
+    /// A stage source that gives no image and says why.
+    struct Refusing(Option<&'static str>);
+
+    impl StageSource for Refusing {
+        fn image(&mut self, _: usize, _: map::TagId, _: u32) -> Option<Image> {
+            None
+        }
+
+        fn refusal(&mut self, _: map::TagId, _: u32) -> Option<String> {
+            self.0.map(str::to_owned)
+        }
+    }
+
+    /// A stage whose bitmap does not decode names the source's reason.
+    #[test]
+    fn a_stage_that_does_not_decode_says_why() {
+        use crate::object_program::tests::frame_pass;
+        let bitmap = map::TagId(0xe000_0042);
+        let p = frame_pass(1);
+        let mut images: [Option<Image>; 4] = Default::default();
+        let mut layered: [Option<crate::light_gpu::LayeredImage>; 4] = Default::default();
+        let mut frames: [Vec<Image>; 4] = Default::default();
+        let mut layered_frames: [Vec<crate::light_gpu::LayeredImage>; 4] = Default::default();
+        let mut said = Refusing(Some("stage 0 bitmap is palettized and no palette is bound at its stage"));
+        let e = bitmap_stage(&p, 0, bitmap, 0, &mut said, &mut images, &mut layered, &mut frames, &mut layered_frames).unwrap_err();
+        assert!(e.contains("stage 0's bitmap does not decode") && e.contains("palettized"), "{e}");
+        let mut silent = Refusing(None);
+        let e = bitmap_stage(&p, 0, bitmap, 0, &mut silent, &mut images, &mut layered, &mut frames, &mut layered_frames).unwrap_err();
+        assert_eq!(e, "stage 0's bitmap does not decode");
     }
 
     /// An opaque implementation `index` of the lit fixture, setting depth
