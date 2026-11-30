@@ -157,6 +157,32 @@ h2 agent profile.entries '{"ranges":[["0x337000","0x388000"]]}'   # the network 
   another generated body reaches the runner and is counted; a call between
   two functions of one body is a C call and is not seen, so an entry only
   reached from its own body reads 0.
+  Counts sit in a dense array: an index over the span from the lowest to
+  the highest watched address (a `u32` per byte, zero-filled, at most 64
+  MiB of span) gives each entry its slot, and the slot's `AtomicU64` takes
+  the increment under a shared read lock. A hash lookup per CALL or JUMP
+  would be the larger cost once every lifted entry is watched; the array is
+  two loads and one atomic add.
+- **Coverage ledger.** `H2_COVERAGE=<ranges>|all`
+  ([switches.md](switches.md)) watches the same set from boot, before any
+  agent call (`game::coverage_ledger`, started in `boot`). On exit and every
+  60 s the counts since the last merge go into
+  `~/Library/Caches/h2recomp/coverage/<image id>.json`; the image id is an
+  FNV-1a hash of the lifted entry addresses, so a build that lifts other
+  functions starts a new ledger. The file holds the session count, the
+  address ranges and how many sessions counted each, per entered function
+  its total entries, the sessions that entered it and its first and last
+  merge (Unix seconds), and a log of the last 200 sessions with the level
+  and menu map names each reached (sampled about once a second). The
+  merge takes differences from the last totals, so an agent `reset` between
+  merges does not lose counts. An agent `profile.entries` with an empty set
+  stops counting; the next merge starts it again from zero. Two games
+  writing one ledger at once keep the last writer's merge. `h2 graph`
+  reads the file ([graph.md](../tools/graph.md#coverage)). With `all`, every
+  lifted entry's table element holds the host-call thunk, so every direct
+  call between generated bodies goes through the runner: the per-entry
+  count is cheap, the thunk is not. `all` is for coverage sessions; measure
+  the frame time on a `h2 lab` run before relying on it in play.
 - **Faults.** `profile.faults {top}` (20 by default, 1 to 500) is the
   fault census (`runtime::fault_census`,
   [block-clock-imprecise-faults.md](block-clock-imprecise-faults.md)):

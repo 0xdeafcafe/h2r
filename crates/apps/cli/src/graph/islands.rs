@@ -9,8 +9,11 @@ use std::fmt::Write as _;
 use anyhow::{Result, bail};
 use serde_json::json;
 
+use boot::coverage_ledger::Ledger;
+
 use super::model::{Model, Side};
 use super::query::{Report, TICK};
+use super::ran;
 
 /// The fewest lifted, non-library functions a region needs to be listed.
 pub const MIN_FUNCTIONS: usize = 5;
@@ -302,17 +305,30 @@ pub fn listing(m: &Model, d: &Doms, limit: usize) -> Vec<Island> {
 }
 
 pub fn islands(m: &Model, limit: usize) -> Report {
+    islands_with(m, limit, None)
+}
+
+/// [`islands`] with a `ran` column from the coverage ledger, when there is
+/// one: entries into the region's lifted functions, `never` when sessions
+/// counted them and none was entered, `-` when none did.
+pub fn islands_with(m: &Model, limit: usize, ledger: Option<&Ledger>) -> Report {
     let d = Doms::new(m);
     let shown = listing(m, &d, limit);
-    let mut text = String::from(
-        "| bytes | fns | entry | callers | root | globals | wshared | calls to Rust | tick |\n|---:|---:|---|---:|:-:|---:|---:|---:|:-:|\n",
-    );
+    let mut text = String::from(if ledger.is_some() {
+        "| bytes | fns | entry | callers | root | globals | wshared | calls to Rust | tick | ran |\n|---:|---:|---|---:|:-:|---:|---:|---:|:-:|---:|\n"
+    } else {
+        "| bytes | fns | entry | callers | root | globals | wshared | calls to Rust | tick |\n|---:|---:|---|---:|:-:|---:|---:|---:|:-:|\n"
+    });
     let mut js = Vec::new();
     for i in &shown {
         let name = &m.funcs[&i.entry].name;
+        let ran = ledger.map(|l| {
+            let members = d.dominated(i.entry).unwrap_or_default();
+            ran::of(l, members.into_iter().filter(|a| m.funcs.get(a).is_some_and(|f| f.side == Side::Lifted && !f.library)))
+        });
         let _ = writeln!(
             text,
-            "| {} | {} | `{:#010x}` {} | {} | {} | {} | {} | {} | {} |",
+            "| {} | {} | `{:#010x}` {} | {} | {} | {} | {} | {} | {} |{}",
             i.bytes,
             i.functions,
             i.entry,
@@ -322,10 +338,15 @@ pub fn islands(m: &Model, limit: usize) -> Report {
             i.globals,
             i.wshared,
             i.calls_rust,
-            if i.tick { "y" } else { "-" }
+            if i.tick { "y" } else { "-" },
+            ran.map_or(String::new(), |x| format!(" {} |", x.text()))
         );
-        js.push(json!({"entry": i.entry, "name": name, "bytes": i.bytes, "functions": i.functions, "callers": i.callers,
-            "root": i.is_root, "globals": i.globals, "wshared": i.wshared, "calls_rust": i.calls_rust, "tick_reaches": i.tick}));
+        let mut v = json!({"entry": i.entry, "name": name, "bytes": i.bytes, "functions": i.functions, "callers": i.callers,
+            "root": i.is_root, "globals": i.globals, "wshared": i.wshared, "calls_rust": i.calls_rust, "tick_reaches": i.tick});
+        if let Some(x) = ran {
+            v["ran"] = x.json();
+        }
+        js.push(v);
     }
     if shown.is_empty() {
         text.push_str("\nNo region qualifies.\n");

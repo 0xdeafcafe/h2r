@@ -452,6 +452,9 @@ fn run_configured(
         module.resumes,
         t.elapsed().as_secs_f64()
     );
+    // H2_COVERAGE: count entries to lifted functions from boot and keep
+    // them in the coverage ledger (game::coverage_ledger).
+    let mut coverage = game::coverage_ledger::Recorder::from_env(&loaded.runtime);
     let k = kernel::Kernel::for_image(&mut loaded).context("attaching the kernel")?;
     // The disc's map hashes, shared by the package resolver and the Live
     // map gate's bases (docs/game/maps.md §5): each disc map is read at most
@@ -2212,6 +2215,9 @@ fn run_configured(
         if let Some(h) = &harness {
             h.after_slice(&loaded.runtime, presents::presents());
         }
+        if let Some(c) = &mut coverage {
+            c.tick();
+        }
         if let Some(a) = &agent {
             a.after_slice(&loaded.runtime, presents::presents());
         }
@@ -2343,6 +2349,8 @@ fn run_configured(
     // H2_PGO=gen: the run is over (a present count, the slice limit, the
     // host); the training profile is complete.
     module.write_profile();
+    // The last merge into the coverage ledger, before the module goes.
+    drop(coverage);
     // Fail what's queued and close the socket before the module goes.
     drop(agent);
     if let Some(h) = &harness {

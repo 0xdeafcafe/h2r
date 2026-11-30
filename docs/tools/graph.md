@@ -1,8 +1,8 @@
 # The call and data graph
 
 Status: Built; the last changes (weights, splitting, library marking, tick edges, pointer hop) are written but not yet compiled or run (see "Not verified").
-Code: `crates/recompiler/analyze/src/access.rs` (the facts), `crates/recompiler/analyze/src/tables.rs` (table and declared edges), `crates/apps/cli/src/graph/` (`build.rs`, `model.rs`, `query.rs`, `analysis.rs`, `brief.rs`). Tests: `access.rs` and `tables.rs` (`mod tests`), `crates/apps/cli/src/graph/tests.rs`.
-Switch: none. The `sqlite3` tool must be on `PATH` (it ships with macOS).
+Code: `crates/recompiler/analyze/src/access.rs` (the facts), `crates/recompiler/analyze/src/tables.rs` (table and declared edges), `crates/apps/cli/src/graph/` (`build.rs`, `model.rs`, `query.rs`, `analysis.rs`, `brief.rs`, `ran.rs`), `crates/extensions/game/src/coverage_ledger.rs` (the ledger). Tests: `access.rs` and `tables.rs` (`mod tests`), `crates/apps/cli/src/graph/tests.rs`, `coverage_ledger.rs` (`mod tests`).
+Switch: none for the graph; `H2_COVERAGE` writes the ledger it reads for `ran` ([Coverage](#coverage)). The `sqlite3` tool must be on `PATH` (it ships with macOS).
 
 `h2 graph` maps every function of the retail XBE to the functions it calls and the globals it reads and writes, then answers what is vital to port to Rust and what stays lifted behind generated interop.
 
@@ -39,7 +39,8 @@ text, or --json
 | `clusters [--min N] [--top N] [--resolution G] [--max-size N]` | communities of the call and shared-data graph, library code left out; stores a cluster id per function |
 | `core [--root fn] [--top N] [--samples N]` | k-core and betweenness per function (stored); clusters ranked by tick reach times centrality |
 | `cut <ids\|@owned\|file\|a,b,c>` | the edges crossing a set's boundary and the data both sides touch |
-| `islands [--limit N]` | single-entry regions of lifted code by dominator tree, largest first ([Islands](#islands)) |
+| `islands [--limit N] [--ledger F]` | single-entry regions of lifted code by dominator tree, largest first ([Islands](#islands)); a `ran` column when a ledger exists |
+| `unused [--min-sessions N] [--limit N] [--ledger F]` | lifted functions no session entered, by address region: prune candidates ([Coverage](#coverage)) |
 | `brief --island <entry>` | the brief below, scoped to the region `<entry>` dominates instead of a cluster |
 | `brief <id\|fn> [--image xbe\|iso] [--limit N]` | one markdown page to port a cluster from: members with names and point signatures, each one's disassembly (calls and named globals annotated), the cut with each far side marked Rust or lifted, globals touched and who else writes them, the Rust that already owns a member. A function no cluster holds is briefed alone; the image defaults to the one the database was built from ([translated-tier.md](../engine/translated-tier.md) "The brief") |
 
@@ -149,6 +150,18 @@ Tick reach is a forward walk over every edge kind from the game tick (its `decla
 | tick | the tick reaches the entry without going through the virtual root |
 
 `brief --island <entry>` takes the region as the brief's members, Rust and dropped functions in it included.
+
+## Coverage
+
+Which lifted code runs at all is measured by play, not by the graph. `H2_COVERAGE=<ranges>|all` ([switches.md](../runtime/switches.md)) counts entries to lifted functions from boot and keeps them in `~/Library/Caches/h2recomp/coverage/<image id>.json` ([agent-api-render.md](../runtime/agent-api-render.md#profile-where-a-frame-goes), "Coverage ledger"). `islands`, `grade` and `unused` read the newest ledger in that directory, or `--ledger FILE`; without one `islands` and `grade` print no `ran` column and `unused` stops with a message.
+
+| Output | Meaning |
+|---|---|
+| `ran` (`grade`) | entries into the function over every session: a count, `never` when sessions counted it and none entered it, `-` when no session counted it |
+| `ran` (`islands`) | the same, summed over the region's lifted non-library functions |
+| `unused` | lifted functions (any library flag) that a ledger session counted, `--min-sessions N` or more of them (default 1), and no session entered. Neighbours up to `0x100` bytes apart form one region; regions are listed largest by bytes first with their function count and the fewest sessions that counted any member |
+
+An entry is a CALL or JUMP that reaches the function through the runner. A function reached only from a function in its own generated body is a C call and reads `never` however often it runs: run `h2 graph callers <fn>` and prune only what has no caller outside its body, or none at all. The ledger says nothing about code outside the ranges the sessions counted, which is why `ran` shows `-` there instead of `never`.
 
 ## Ranking
 
