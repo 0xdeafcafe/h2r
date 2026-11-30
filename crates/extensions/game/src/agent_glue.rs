@@ -116,6 +116,13 @@ fn editor_points() -> impl Iterator<Item = &'static hooks::points::Point> {
 }
 
 impl AgentGlue {
+    /// The controller routes' feature alone, as `with_endpoint` adds it when
+    /// XAPI pads are in, for the plan tests and the sim rig, which have no
+    /// pads (docs/runtime/sim-rig.md).
+    pub fn install_routes_for_plan(&self, registry: &mut hooks::Registry, data_root: &Path) -> Result<()> {
+        crate::agent_route::install(registry, &self.agent, self.agent.input_tap(None).route_ports(), data_root)
+    }
+
     /// Listens at `path`, adds the feature to `registry`, and puts the input
     /// tap on `xapi`. `replaying`: the tap already there is a replay, which
     /// stands in for the live pad (agent steps go on top of it); otherwise

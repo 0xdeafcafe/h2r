@@ -791,6 +791,9 @@ pub struct LateInputs<'a> {
     /// draws registers whatever the render hook profile is.
     pub playback: bool,
     pub xa: Option<&'a xapi_glue::Shared>,
+    /// With no `xa`, plan the agent's controller routes as XAPI pads would
+    /// (tests and the sim rig, which have no pads).
+    pub plan_agent_routes: bool,
     pub coop_probe: Option<coop_probe::Config>,
     pub live: Option<Arc<live_hle::Hle>>,
     pub settings: Option<Arc<settings::Store>>,
@@ -862,6 +865,13 @@ pub fn register_late_for_profile(
         AgentSource::Local => Some(agent_glue::AgentGlue::local()),
         AgentSource::None => None,
     };
+    if i.plan_agent_routes
+        && xa.is_none()
+        && features.switches().feature("agent", true)
+        && let Some(a) = &agent
+    {
+        a.install_routes_for_plan(features, i.data_root)?;
+    }
     // Our cheats (cheats.rs): refused in co-op and lockstep runs, and on
     // Live but for the allowed gamertags.
     if let Some(a) = &agent {

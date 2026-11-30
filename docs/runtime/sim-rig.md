@@ -84,12 +84,17 @@ repository.
 - **The rig's plan is the fixture's.** Boot writes its plan inputs into the
   snapshot's build key: the switches (`hooks::Switches::spec`) and what the
   boot had (`crates/apps/boot/src/plan_inputs.rs`: settings, window drawing,
-  XAPI, VFS, telemetry, level boot, agent, lockstep, co-op probe, Theater,
+  XAPI, VFS, telemetry, level boot, agent, audio device, lockstep, co-op probe, Theater,
   Live HLE, lab takeover, light host, replay, and a recording film with its
   player-features and Live-service flags). The rig builds the plan from them,
   so the fixture's switches need no matching `H2_FEATURES`. A fixture saved
   by a build that wrote no plan inputs is refused with `PlanMismatch`; save it
-  again. Inputs the list does not carry (the agent's kind, the campaign
+  again. A rig has no pads, settings model or sound device, so with those
+  inputs it adds the parts a played game has on top of the plan tests'
+  (`Case::host_parts`): the Video screen's list classes from a settings
+  model, the agent's controller routes, and the looping-sound monitor
+  (`agent-audio`); the return to the menu is planned only with no film, as
+  boot does. Inputs the list does not carry (the agent's kind, the campaign
   loading widget, the bink and attract hooks, the camera hooks) can still
   differ; the page check names the first arena page that does.
 - **No kernel.** A kernel call in a frame stops the rig with
