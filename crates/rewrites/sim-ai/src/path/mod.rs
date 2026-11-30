@@ -2,6 +2,7 @@
 
 pub mod block;
 pub mod build;
+pub mod discs;
 pub mod gm;
 pub mod head;
 pub mod net;
