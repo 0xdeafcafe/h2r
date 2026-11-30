@@ -17,6 +17,8 @@ import * as THREE from "three";
 // The site's menu ring (where each item sits round the orb): shared, a pure module.
 import { ringPlace } from "../../src/dash/shape";
 import { approach, type Phase, type RoomState } from "./roomState";
+// The site's own main menu, the replica of the original dashboard's (docs/live/web/xdash.md).
+import { createXdashScene } from "../xdash/scene";
 import { siteUrl } from "./siteBlobs";
 
 export const SCREEN_W = 640, SCREEN_H = 480;
@@ -96,6 +98,8 @@ export interface Dashboard {
   set(state: RoomState): void;
   /** Draw a frame. `seconds` is the room's clock. */
   update(seconds: number, dt: number): void;
+  /** The main menu's words, top to bottom, and the item selected (the site's, `menuWords` and `keptMenu`). */
+  menu(words: readonly string[], selected: number): void;
   /** The picture as a PNG data URL. */
   picture(): string;
   dispose(): void;
@@ -409,6 +413,22 @@ export function createDashboard(renderer: THREE.WebGLRenderer, still: boolean): 
   fill.position.z = 210;
   const shade = add(new THREE.Mesh(new THREE.PlaneGeometry(SCREEN_W, SCREEN_H), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0, ...flat })), 9);
   shade.position.set(SCREEN_W / 2, SCREEN_H / 2, 300);
+
+  // Home is the site's main menu itself: the replica draws into a target of
+  // its own, and a quad lays it on the picture under the shade.
+  const xdash = createXdashScene();
+  let menuWords: string[] = [];
+  const menuTarget = new THREE.WebGLRenderTarget(SCREEN_W, SCREEN_H, { samples: 4, depthBuffer: false });
+  const menuQuad = add(new THREE.Mesh(new THREE.PlaneGeometry(SCREEN_W, SCREEN_H), new THREE.ShaderMaterial({
+    uniforms: { picture: { value: menuTarget.texture }, bright: shared.bright },
+    vertexShader: PLAIN_VERT,
+    // The replica writes display colours; the picture holds linear light.
+    fragmentShader: /* glsl */ `
+      uniform sampler2D picture; uniform float bright; varying vec2 vUv;
+      void main() { vec3 c = texture2D(picture, vUv).rgb; gl_FragColor = vec4(sRGBTransferEOTF(vec4(c, 1.0)).rgb * bright, 1.0); }`,
+    ...flat,
+  })), 8);
+  menuQuad.position.set(SCREEN_W / 2, SCREEN_H / 2, 250);
 
   let shown: RoomState = { phase: "nodisc", rows: [], sel: 0, title: "", note: "", progress: null, remembered: null };
   let wanted = shown;
@@ -816,7 +836,11 @@ export function createDashboard(renderer: THREE.WebGLRenderer, still: boolean): 
     else drawSetup(s);
     layer.needsUpdate = true;
 
-    orb.mesh.visible = screen === "home";
+    // Home is the replica (menuQuad); the setup is drawn here.
+    menuQuad.visible = screen === "home";
+    ground.visible = screen !== "home";
+    orb.mesh.visible = false;
+    words.visible = screen !== "home";
     holder.mesh.visible = screen === "setup";
     if (screen === "home") { const [x, y] = homeOrb(); groundAt.value.set(x, y); }
     else groundAt.value.set(S.pod.at[0], S.pod.at[1]);
@@ -846,6 +870,10 @@ export function createDashboard(renderer: THREE.WebGLRenderer, still: boolean): 
   return {
     texture: target.texture,
     glow,
+    menu(next, selected) {
+      if (next.join("\n") !== menuWords.join("\n")) { menuWords = [...next]; xdash.setItems(next); }
+      xdash.select(selected);
+    },
     set(state) {
       if (same(state, wanted) && state.progress === wanted.progress) return;
       const screenChange = screenOf(state.phase) !== screenOf(wanted.phase);
@@ -907,6 +935,11 @@ export function createDashboard(renderer: THREE.WebGLRenderer, still: boolean): 
       glow.setRGB(light[0] * lit, light[1] * lit, light[2] * lit);
 
       const before = renderer.getRenderTarget();
+      if (menuQuad.visible) {
+        xdash.update(t);
+        renderer.setRenderTarget(menuTarget);
+        renderer.render(xdash.scene, xdash.camera);
+      }
       renderer.setRenderTarget(target);
       renderer.render(scene, camera);
       renderer.setRenderTarget(before);
@@ -926,6 +959,15 @@ export function createDashboard(renderer: THREE.WebGLRenderer, still: boolean): 
     dispose() {
       gone = true;
       target.dispose();
+      menuTarget.dispose();
+      xdash.scene.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (!m.isMesh) return;
+        const mat = m.material as THREE.ShaderMaterial;
+        (mat.uniforms?.map?.value as THREE.Texture | undefined)?.dispose();
+        mat.dispose();
+        if (m.geometry instanceof THREE.PlaneGeometry) m.geometry.dispose();
+      });
       layer.dispose();
       blank.dispose();
       cover?.dispose();

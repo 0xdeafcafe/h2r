@@ -31,6 +31,8 @@ export interface Room {
   cover(on: boolean): void;
   /** What the page is doing. */
   set(state: RoomState): void;
+  /** The site's main menu on the TV: its words, top to bottom, and the item selected. */
+  menu(words: readonly string[], selected: number): void;
   /** The table lamp, on or off. */
   lamp(on: boolean): void;
   readonly sound: RoomSound;
@@ -981,6 +983,7 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
   return {
     sound,
     picture: () => dashboard.picture(),
+    menu: (words, selected) => dashboard.menu(words, selected),
     steer(by) {
       if (covered || !inRoom(state.phase)) return;
       const stops = keyStops(state.phase, !!state.remembered)

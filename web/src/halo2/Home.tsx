@@ -10,10 +10,11 @@
 // keyboard, a screen reader, and a browser that cannot draw the room.
 
 import { useNavigate } from "@solidjs/router";
-import { For, Show, createEffect, createSignal, on, onCleanup, onMount, type Accessor } from "solid-js";
+import { For, Show, createEffect, createSignal, getOwner, on, onCleanup, onMount, runWithOwner, type Accessor } from "solid-js";
 import { STUDIO_PAGE, roomPath, type RoomAt, type RoomRoot } from "../routes";
 import { roomShown, takeThroughTv } from "../RoomDoor";
-import { keptMenu } from "../dash/menu";
+import { keptMenu, menuFor, menuWords } from "../dash/menu";
+import { identity } from "../state/identity";
 import type { Room, ScreenRect } from "./room";
 import { IDLE_SECONDS, inRoom, phaseOf, type Phase, type Row } from "./roomState";
 import { listNav } from "./nav";
@@ -101,6 +102,7 @@ export function Home(props: { where: Accessor<Where> }) {
 
   let gone = false;
   onMount(() => {
+    const owner = getOwner();
     if (DEMO === "reading") { setBusy("Reading the disc image"); setProg({ step: "maps", done: 5, total: 13, current: "coagulation.map" }); }
     if (DEMO === "disc" || DEMO === "boot") void import("./roomDemo").then(({ demoDisc }) => { setOpened(demoDisc()); if (DEMO === "boot") setStage("lift"); });
     void last().then(setKept);
@@ -134,6 +136,11 @@ export function Home(props: { where: Accessor<Where> }) {
           },
         }, fromTv ? "tv" : keptMenu() ? "on" : undefined);
         setQuiet(started.sound.muted);
+        // The TV shows the site's main menu as the site has it: its items, and the one left selected.
+        runWithOwner(owner, () => createEffect(() => {
+          const signedIn = !!identity.me();
+          started.menu(menuWords(signedIn), Math.max(0, menuFor(signedIn).indexOf(keptMenu() ?? menuFor(signedIn)[0]!)));
+        }));
         setRoom(started);
         if (import.meta.env.DEV) (window as unknown as { h2rRoom?: Room }).h2rRoom = started;
       })
