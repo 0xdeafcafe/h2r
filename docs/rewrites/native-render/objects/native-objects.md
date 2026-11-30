@@ -33,7 +33,9 @@ The first-person owner goes through the first-person producer. The frame produce
 
 #### The entry and the run
 
-Each record's parts come with the layers their items draw in ("The layers a part draws in" below). The producer pushes a part's layer 3 as a scene part, reads the scene's instances in view order and calls `LitObjects::plan_part_of`; its other layers are layer items planned with `LitObjects::plan_layer_item`. Unsupported model extraction, a layer with no stage and a part or pass that does not plan panic with the object or material gap.
+Each record's parts come with the layers their items draw in ("The layers a part draws in" below). The item walk (`setup::record_parts`, `first_person_items::mounted_records_by`) reads each record's section parts from the mounted model (`ModelCoverage::section_parts`, built by `native_scene_lists::section_parts`), not from the guest's geometry cache at `mode` section `+0x34`, which `one_frame` never fills: a model only the native loader read, such as a weapon on the ground or a grenade, has no parts there. A record of a model with no coverage takes no parts, and the producer names the model.
+
+The producer pushes a part's layer 3 as a scene part, reads the scene's instances in view order and calls `LitObjects::plan_part_of`; its other layers are layer items planned with `LitObjects::plan_layer_item`. Unsupported model extraction, a layer with no stage and a part or pass that does not plan panic with the object or material gap.
 
 What the producer takes, and what it panics on:
 

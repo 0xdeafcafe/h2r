@@ -404,7 +404,12 @@ const RECORD_TABLE: u32 = 32;
 /// handed the records [`RECORD_TABLE`] at a time with an empty sorted
 /// list. A part that loop skips (kind 0 or 5, no shader, no visible
 /// subpart, the bit-21 skip) draws nothing, as in the game.
-fn record_parts(m: &mut Staged<'_>, count: u32) -> Result<Vec<Vec<DisplayPart>>> {
+///
+/// The parts are the mounted models' (`parts`): one_frame never fills
+/// the guest's geometry cache (section `+0x34`), so a model only the
+/// native renderer loaded (a weapon on the ground, a grenade) would read
+/// no parts there and draw nothing.
+fn record_parts(m: &mut Staged<'_>, count: u32, parts: &MountedSections<'_>) -> Result<Vec<Vec<DisplayPart>>> {
     use engine::render::light_gather::first_person_items as items;
     let mut out = vec![Vec::new(); count as usize];
     for first in (0..count).step_by(RECORD_TABLE as usize) {
@@ -414,7 +419,7 @@ fn record_parts(m: &mut Staged<'_>, count: u32) -> Result<Vec<Vec<DisplayPart>>>
         for i in 0..n {
             m.set_u16(items::RECORDS + 2 * i, (first + i) as u16)?;
         }
-        let made = items::records(&*m, 0).map_err(|_| Refusal::PartItems)?;
+        let made = items::mounted_records_by(&*m, 0, parts).map_err(|_| Refusal::PartItems)?;
         for p in made.made {
             let parts = out.get_mut(usize::from(p.record)).ok_or(Refusal::Layout)?;
             parts.push(DisplayPart {
@@ -449,6 +454,41 @@ impl<'a> DisplayGeometry<'a> {
     }
 }
 
+/// The mounted models' section parts, by model tag: what [`frame_models`]
+/// makes each record's items from ([`record_parts`]).
+pub type MountedSections<'a> =
+    dyn Fn(u32) -> Option<&'a [engine::render::light_gather::first_person_items::SectionParts]> + 'a;
+
+/// A loaded render model's section parts in disc order, undrawn kinds
+/// included, as [`MountedSections`] gives them: the fields the item walk
+/// reads of each 0x48-byte part.
+pub fn section_parts(
+    geometry: &tags::model::RenderModelGeometry,
+) -> Vec<engine::render::light_gather::first_person_items::SectionParts> {
+    use engine::render::light_gather::first_person_items::{ModelPart, SectionParts};
+    geometry
+        .sections
+        .iter()
+        .map(|s| SectionParts {
+            has_subparts: !s.geometry.subparts.is_empty(),
+            subparts: s.geometry.subparts.iter().map(|p| (p.first_index, p.index_count)).collect(),
+            parts: s
+                .geometry
+                .parts
+                .iter()
+                .map(|p| ModelPart {
+                    kind: p.kind,
+                    flags: p.flags,
+                    material: p.material,
+                    first_subpart: p.first_subpart as i16,
+                    subpart_count: p.subpart_count as i16,
+                    size: u32::from_le_bytes(p.raw[0x2c..0x30].try_into().expect("a mode part is 0x48 bytes")),
+                })
+                .collect(),
+        })
+        .collect()
+}
+
 /// Produce an ordinary third-person object's records without publishing
 /// any renderer, resource, lighting, animation or simulation state.
 pub fn display_model(
@@ -461,7 +501,7 @@ pub fn display_model(
 pub fn display_model_why(
     m: &dyn GuestMemory, handle: u32, lod: LodDetail, geometry: Option<DisplayGeometry<'_>>,
 ) -> std::result::Result<(frame_scene::ObjectFrame, u32, Vec<DisplaySection>), String> {
-    let mut models = model_records(m, handle, lod, geometry, false).map_err(|why| format!("{why:?}"))?;
+    let mut models = model_records(m, handle, lod, geometry, None).map_err(|why| format!("{why:?}"))?;
     match models.len() {
         1 => Ok(models.pop().unwrap()),
         n => Err(format!("{n} records (suppressed, faded out or no model selected when 0)")),
@@ -473,11 +513,12 @@ type ModelSections = (frame_scene::ObjectFrame, u32, Vec<DisplaySection>);
 /// The root and its drawable attachments, in record order. A suppressed
 /// object or one without a selected model contributes no records.
 /// The root and its attachments' records for one_frame. Sections remap
-/// their nodes from `mounted`, the native renderer's models.
+/// their nodes from `mounted`, the native renderer's models, and their
+/// parts are `parts`' sections of the same models.
 pub fn frame_models(
-    m: &dyn GuestMemory, handle: u32, lod: LodDetail, mounted: DisplayGeometry<'_>,
+    m: &dyn GuestMemory, handle: u32, lod: LodDetail, mounted: DisplayGeometry<'_>, parts: &MountedSections<'_>,
 ) -> std::result::Result<Vec<ModelSections>, FrameModelsError> {
-    model_records(m, handle, lod, Some(mounted), true).map_err(|why| match why {
+    model_records(m, handle, lod, Some(mounted), Some(parts)).map_err(|why| match why {
         // The frame step reads matrices and never builds them
         // (docs/rewrites/sim-bridge/sim-render-split.md, "2. Node matrices"): a pose
         // no tick has built yet is a named gap, not a refusal to panic on.
@@ -524,10 +565,13 @@ impl std::fmt::Display for FrameModelsError {
     }
 }
 
+/// `parts`: one_frame's walk ([`frame_models`]), with the attachments and
+/// each record's parts; `None` for the display views' root alone.
 fn model_records(
     m: &dyn GuestMemory, handle: u32, lod: LodDetail, geometry: Option<DisplayGeometry<'_>>,
-    attachments: bool,
+    parts: Option<&MountedSections<'_>>,
 ) -> Result<Vec<ModelSections>> {
+    let attachments = parts.is_some();
     let objects = Pool::read(m, ptr(m, OBJECTS)?, 12)?;
     let body = objects.body(m, handle)?;
     if sections::suppressed(m, objects, handle)? {
@@ -599,7 +643,10 @@ fn model_records(
     }
     let count = overlay.u32(records::COUNT)?;
     // one_frame draws each part in the layers its item names.
-    let mut parts = if attachments { record_parts(&mut overlay, count)? } else { Vec::new() };
+    let mut parts = match parts {
+        Some(mounted) => record_parts(&mut overlay, count, mounted)?,
+        None => Vec::new(),
+    };
     let read = crate::native_world::Mem(&mut overlay);
     use scene_extract::layout::object_lighting::LightingRead;
     use native_render::{camera::GuestRead, object_nodes, objects, skip};
@@ -1116,10 +1163,47 @@ mod setup_tests {
     }
     const TEST_MOUNTED: DisplayGeometry<'static> = DisplayGeometry::Mounted(&test_maps);
 
+    /// Every model mounted with the fixture's two sections, each with the
+    /// one part its resident geometry (`0x18600`) holds: kind 1,
+    /// material 0, size 1.
+    static TEST_SECTIONS: std::sync::LazyLock<Vec<engine::render::light_gather::first_person_items::SectionParts>> =
+        std::sync::LazyLock::new(|| {
+            use engine::render::light_gather::first_person_items::{ModelPart, SectionParts};
+            let part = ModelPart { kind: 1, flags: 0, material: 0, first_subpart: 0, subpart_count: 0, size: 1f32.to_bits() };
+            vec![SectionParts { parts: vec![part], has_subparts: false, subparts: Vec::new() }; 2]
+        });
+    fn test_parts(_: u32) -> Option<&'static [engine::render::light_gather::first_person_items::SectionParts]> {
+        Some(TEST_SECTIONS.as_slice())
+    }
+
+    /// one_frame never fills the guest's geometry cache: a model only the
+    /// native loader read (a weapon on the ground, a grenade) has no
+    /// geometry at section `+0x34`. Its records still take their parts,
+    /// from the mounted model; a model not mounted takes none, and its
+    /// records stay for the caller to name.
+    #[test]
+    fn frame_models_takes_parts_from_the_mounted_model_not_the_guest_cache() {
+        let (mut m, _) = fixture();
+        for index in 0..2 {
+            m.put_u32(SECTIONS + 0x5c * index + 0x34, 0);
+        }
+        let frames = frame_models(&m, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED, &test_parts).unwrap();
+        assert_eq!(frames.len(), 2);
+        for (_, _, sections) in &frames {
+            let parts: Vec<_> = sections.iter().flat_map(|s| s.parts.iter()).collect();
+            assert_eq!(parts.len(), 1, "the record's part from the mount");
+            assert_eq!((parts[0].part, parts[0].shader, parts[0].layers), (0, 0x4141_0004, 1 << 3));
+        }
+        let unmounted = |_: u32| -> Option<&'static [engine::render::light_gather::first_person_items::SectionParts]> { None };
+        let frames = frame_models(&m, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED, &unmounted).unwrap();
+        assert_eq!(frames.len(), 2);
+        assert!(frames.iter().flat_map(|(_, _, s)| s).all(|s| s.parts.is_empty()));
+    }
+
     #[test]
     fn frame_models_distinguishes_attachments_hidden_objects_and_invalid_models() {
         let (mut m, _) = fixture();
-        let frames = frame_models(&m, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED).unwrap();
+        let frames = frame_models(&m, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED, &test_parts).unwrap();
         let handles: Vec<_> = frames.iter().map(|(frame, _, _)| frame.handle).collect();
         assert_eq!(handles, [ROOT_HANDLE, CHILD_HANDLE]);
         for (_, _, sections) in &frames {
@@ -1132,11 +1216,11 @@ mod setup_tests {
             );
         }
         m.put_u8(OBJECT_SLOTS + 2, 0x10);
-        assert!(frame_models(&m, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED).unwrap().is_empty());
+        assert!(frame_models(&m, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED, &test_parts).unwrap().is_empty());
         m.put_u8(OBJECT_SLOTS + 2, 0).put_u32(DEFINITION + 0x38, NONE);
-        assert!(frame_models(&m, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED).unwrap().is_empty());
+        assert!(frame_models(&m, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED, &test_parts).unwrap().is_empty());
         m.put_u32(DEFINITION + 0x38, 0xdead_beef);
-        assert!(frame_models(&m, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED).is_err());
+        assert!(frame_models(&m, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED, &test_parts).is_err());
     }
 
     /// A pose no tick has built (the first frames of a level) is a named
@@ -1147,12 +1231,12 @@ mod setup_tests {
         let (mut m, _) = fixture();
         m.put_u32(HLMT + 0xc4, 0b11);
         m.put_u16(ROOT + 0x112, 0x500).put_u32(ROOT + 4, (1 << 19) | (1 << 24) | DIRTY);
-        let Err(err) = frame_models(&m, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED) else { panic!("a dirty pose draws nothing") };
+        let Err(err) = frame_models(&m, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED, &test_parts) else { panic!("a dirty pose draws nothing") };
         assert!(matches!(err, FrameModelsError::DirtyPose { .. }), "{err}");
         assert!(err.to_string().starts_with("Palette(dirty pose: section "));
         let flags = m.u32(ROOT + 4).unwrap();
         m.put_u32(ROOT + 4, flags & !DIRTY);
-        assert!(frame_models(&m, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED).is_ok());
+        assert!(frame_models(&m, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED, &test_parts).is_ok());
     }
 
     /// The built-in names 0, `one` and `zero` are answered; other names and
@@ -1164,10 +1248,10 @@ mod setup_tests {
         m.put_u16(ROOT + 0xc0, 0x140);
         for function in [0, 0x0300_05a6, 0x0400_05a7] {
             m.put_u32(HLMT + 0xf8, function);
-            assert!(frame_models(&m, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED).is_ok(), "{function:#x}");
+            assert!(frame_models(&m, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED, &test_parts).is_ok(), "{function:#x}");
         }
         m.put_u32(HLMT + 0xf8, 0x0300_1234);
-        let Err(err) = frame_models(&m, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED) else { panic!("an export function is a gap") };
+        let Err(err) = frame_models(&m, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED, &test_parts) else { panic!("an export function is a gap") };
         assert_eq!(
             err,
             FrameModelsError::FunctionOverlay { attachment: 0x1234_5678, function: 0x0300_1234, flags: 0x140 }
@@ -1175,7 +1259,7 @@ mod setup_tests {
         assert!(err.to_string().starts_with("function overlay: attachment 0x12345678"));
         m.put_u32(HLMT + 0xf8, 0).put_u16(ROOT + 0xc0, 0x340);
         assert!(matches!(
-            frame_models(&m, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED),
+            frame_models(&m, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED, &test_parts),
             Err(FrameModelsError::FunctionOverlay { .. })
         ));
     }
@@ -1223,7 +1307,7 @@ mod setup_tests {
             .put_f32(BYTE_SCALE, 255.0)
             .put_f32(HLMT + 0x28, 200_000.0)
             .put_f32(HLMT + 0x2c, 0.0);
-        let frames = frame_models(&m, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED).unwrap();
+        let frames = frame_models(&m, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED, &test_parts).unwrap();
         let root: Vec<_> = frames.iter().filter(|(f, _, _)| f.handle == ROOT_HANDLE).collect();
         assert!(root.iter().flat_map(|(_, _, s)| s).all(|s| s.fade == 127));
         assert!(!root.is_empty());

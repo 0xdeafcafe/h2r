@@ -87,6 +87,10 @@ struct ModelCoverage {
     /// it (`native_objects_glue/frame.rs`).
     triangle_lists: HashMap<(u16, u8), bool>,
     node_maps: Vec<Vec<u8>>,
+    /// Each section's parts in disc order: what one_frame's record walk
+    /// makes the parts' items from (`native_scene_lists::frame_models`),
+    /// since it never fills the guest's geometry cache.
+    section_parts: Vec<engine::render::light_gather::first_person_items::SectionParts>,
     nodes: usize,
     assets: Arc<palette::GpuAssets>,
     all_parts: bool,
@@ -2165,9 +2169,10 @@ fn load_model_tinted(
         })
     }).collect();
     let node_maps = geo.sections.iter().map(|section| section.node_map.clone()).collect();
+    let section_parts = render_bridge::native_scene_lists::section_parts(&geo);
     let cover = ModelCoverage {
         hologram: hologram::Geometry::from_model(&geo, &lit),
-        display_parts, layer15_parts, triangle_lists, node_maps, nodes: geo.nodes.len(), assets, all_parts, ranges, reflective,
+        display_parts, layer15_parts, triangle_lists, node_maps, section_parts, nodes: geo.nodes.len(), assets, all_parts, ranges, reflective,
     };
     let cpu = CpuModel { lit, normalization: o.normalization.clone().flatten() };
     Ok((cpu, cover, geo))

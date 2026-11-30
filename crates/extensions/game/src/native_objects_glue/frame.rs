@@ -204,11 +204,19 @@ impl Glue {
                 .map(|cover| cover.node_maps.as_slice())
         };
         let mounted = render_bridge::native_scene_lists::DisplayGeometry::Mounted(&maps);
+        // The records' parts, from the same mounted models: a model only
+        // the native loader read (a weapon on the ground) has no parts in
+        // the guest's cache.
+        let section_parts = |model: u32| {
+            coverage
+                .get(&TagId(model))
+                .map(|cover| cover.section_parts.as_slice())
+        };
         let mut extracted = Vec::new();
         let mut seen = HashSet::new();
         for &handle in &drawn {
             let records =
-                match render_bridge::native_scene_lists::frame_models(mem, handle, lod, mounted) {
+                match render_bridge::native_scene_lists::frame_models(mem, handle, lod, mounted, &section_parts) {
                     Ok(records) => records,
                     // No tick has built this pose yet (the first frames of a
                     // level, before a tick's end): a named gap, drawn when a
