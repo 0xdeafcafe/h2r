@@ -256,6 +256,11 @@ closes each:
 | The update record `0x682e0`, `0x683a0`, `0x684e0`, and the gather `0x69260` | players, game | P3a to P3d |
 | The six AI systems' 28 helpers | ai, objects | the AI slices |
 | `hud` `0x1917b2`, the first-person leaves | players, objects (read only) | H0, S1a, S1b |
+| `objects_after_physics` `0xb7060` (a `Guest` row: its type updates create effects and lights) | effects, lights, sound, rng | the object kind slices, then a `World` row |
+| `pool_walk_4f5724` `0x1fb510` (declares every store: its unit delete `0xb8540` reaches the attachments) | every store | the object delete's effect leaves, then narrowed sets |
+| The effect update `0x1792b0` (with `0x179020`, `0x179fb0`, `0x17a380`, `0x17a8a0`), the function value `0xbab40`, the safety query `0x1778d0` (needs `0x17ae50` and `0x17aec0`) | effects (the first two also objects, rng) | the effects slices (effects-parts.md, "Not verified") |
+| The light link `0xc2d00` (calls `0xc0840`, `0xb8c40`, `0xb8d30`, `0x142570`, `0xc28b0`, `0x11bed0`, `0xba300`, `0x1cac60`) | lights, objects | the objects track |
+| The checkpoint save `0x12b790` | every store | Z1, the hash and save cutover |
 
 ## Save and hash
 
