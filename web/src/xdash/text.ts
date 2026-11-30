@@ -269,6 +269,10 @@ export const TYPE_COLOURS: Record<string, readonly [number, number, number, numb
   // and the grid's names (gray on the selected title, green on the rest).
   "CellEgg/Partsz": [170, 170, 170, 255],
   XBOXgreen: [140, 201, 25, 255],
+  // Live Today's (materials_retail.inl:62, 81): the unlit menu words, and
+  // the file's white on its second menu word.
+  OrangeNavType: [249, 152, 25, 178],
+  white: [255, 255, 255, 255],
 };
 
 export type Justify = "begin" | "middle" | "end";

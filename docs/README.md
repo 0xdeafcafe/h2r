@@ -479,6 +479,7 @@ Reading and converting Halo 1 data:
 - [xdash: the Games screen's backing masks](live/web/notes/2026-11-30-games-backing-masks.md): memory_files2.xip's mask contours, feathers and peaks, the row panels' plain material, and the disc row header's leg.
 - [xdash: the wait cursor](live/web/notes/2026-11-30-wait-cursor.md): waitcursor.xip's segment outline, transforms and solid greens, and the ring against the retail capture.
 - [xdash: the message overlay](live/web/notes/2026-11-30-message.md): message.xip's parts as numbers, panel8's mask carried to the mesh, and the text frame against the f069 capture.
+- [xdash: Live Today measured](live/web/notes/2026-11-30-live-today.md): livetoday.xip's level, menu pairing, materials, its 25 meshes as parts and its five textures as painted fits.
 - [Live Worker rehearsal](live/live-worker/notes/2026-11-18-worker-rehearsal.md): the migration rehearsal on a copy of the real log.
 - [Live Worker slice measurements](live/live-worker/notes/2026-11-18-worker-slice-results.md): cold start, stream, ingest, upload and relay timings under local `wrangler dev`.
 - [MOTD first reading](live/live-hle/notes/2026-11-16-motd-first-reading.md): the superseded XONLINE call-chain reading, kept for its addresses.

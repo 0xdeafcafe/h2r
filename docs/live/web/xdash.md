@@ -120,13 +120,20 @@ radial mask, `clamp((1 − |2·uv − 1|) · 3)`.
 
 ### The parts
 
-`parts.ts`. Every shape the scene places is built from a few kinds:
+`parts.ts`, with `filesParts.ts` and `liveParts.ts`. Every shape the scene places is built from a few kinds:
 
-- a plate: an outline with holes, extruded to a thickness, edges rounded;
+- a plate: an outline with holes, extruded to a thickness, edges rounded,
+  or with a measured edge profile (`edge`, inset against height, moved in
+  along each corner's mitre);
 - a lathe: a profile turned round an axis;
 - a tube: a centreline and a radius;
 - a shell: a band of a sphere hollowed by a cylinder;
-- a disc.
+- a disc;
+- ribs: stations evenly spaced along a curve, the spans between them
+  alternating a core and a rib (Live Today's grills);
+- a sweep: a quarter round about a line, its radius varying along it, with
+  its flat wall (Live Today's header band);
+- a group: several parts merged into one geometry.
 
 The outlines, profiles and centrelines are measured sizes of the retail
 meshes, a few points each. A scene sphere (`sphere:<r>`) takes its radius
@@ -235,7 +242,8 @@ rate it grows from a dot to the whole picture in the last few frames. Over the s
 second the old level fades out and the new one in, each by
 `(end − now) / 0.75` clamped to 0..1, through a `levelAlpha` uniform that
 `fadeWithLevel` puts into every material of the level. Input waits for the
-arrival. `scene.ts` `goTo("games")` and `goTo("menu")` make the move.
+arrival. `scene.ts` `goTo("games")`, `goTo("account")` and `goTo("menu")`
+make the move.
 
 ### Overlays
 
@@ -477,6 +485,46 @@ The screen's data words
 (the TOTAL line, the meta panel's lines and the grid's names) are Body Text
 nodes at `BODY_CAP`.
 
+### The ACCOUNT screen
+
+`live.ts`, `liveLayout.ts`, `liveParts.ts`, `liveTextures.ts`. The signed-in
+ACCOUNT screen is the retail Live Today level (`LiveToday.xap`'s
+`theLiveToday` over `livetoday.xip`, the 5960 dashboard's signed-in Xbox
+Live page) with the account's words in it. Its level is Live Today's:
+viewpoint `theLiveTodayViewpoint` (position (102.5, 3.965, −215.8), field
+of view 0.622) and a shell of scale 12.1811 at (100.6, 5.085, −223.1),
+swaying with `theLiveTodayWaver` at 0.75 rpm.
+
+`liveLayout.ts` `LIVE_SCENE` is the scene as the file lays it out: the
+panel with its tubes, grills, chrome, footer and header band, the B and A
+pods, four menu bars (`Highlight_05` to `_08`), the three status icons and
+the Text nodes. `liveParts.ts` holds its meshes measured into the part
+kinds of `parts.ts`. `createLiveScreen` draws it in node order, as the
+retail does.
+
+The materials are the scene's own from the retail table: the falloffs
+(`grill grey`, `grey`, `dark green panels falloff` and the shared ones),
+the solids (`dark green panels`, `orangeEggGlow`), and five MK_MODULATE
+materials (`button`, `highlight`, `LiveChrome`, `footer`, `live header`),
+each drawing its texture's RGB at the shared pulse's alpha, as GameHilite
+does (`materials.ts` `modulate`). `liveTextures.ts` paints the five
+textures from measured numbers.
+
+The menu pairs its words with its bars as `UpdateLiveTodayMenuHilite`
+does (`LIVE_MENU`): `text_menu_01` with `Highlight_06`, `_02` with `_05`,
+`_03` with `_07`, `_04` with `_08`. Selection is a texture swap: the lit
+bar draws `highlight` and its word `HilightedType`; the rest draw `button`
+and `OrangeNavType` (249, 152, 25, alpha 178). The screen fills the
+gamertag and date (end-justified), the message area (`message_Text_01`,
+wrapped at 10.5) and the three status lines beside their icons
+(`LIVE_STATUS`).
+
+The header band's pocket, where retail draws the XBOX LIVE logo (a
+picture, which doesn't ship), holds the word LIVE in the heading face in
+OrangeNavType (`LIVE_WORD`). The band's texture is painted with the
+pocket dark. The measurements are in
+[notes/2026-11-30-live-today.md](notes/2026-11-30-live-today.md).
+
 ### The frame
 
 `createXdash` draws straight to its canvas: an 8-bit, multisampled context
@@ -521,10 +569,12 @@ the room goes (`releaseXdash`).
   place, seen through the green and fading in over half a second; null
   fades it back to the X;
 - `attract()`: the fly-in;
-- `goTo(screen)` and `onArrive`: the move between the main menu and the
-  Games screen;
+- `goTo(screen)` and `onArrive`: the move between the main menu, the
+  Games screen and the ACCOUNT screen;
 - `games()`: the Games screen (`setModel`, `picture`, `act`, `point`,
   `targets`);
+- `account()`: the ACCOUNT screen (`setMenu`, `select`, `setGamertag`,
+  `setDate`, `setMessage`, `setStatus`);
 - `layers`: the overlays (`get("message")`, `get("wait")`, `show(now)`,
   `hide(now)`, `owner`);
 - `message`: the message overlay (`tell`, `ask`, `block`, `close`, `act`,
@@ -542,6 +592,7 @@ The dev page `web/xdash.html` (not built) takes:
   of the frame;
 - `?attract=1` to fly the menu in;
 - `?art=<url>` to hold a picture in the orb;
+- `?screen=account` to open on the ACCOUNT screen with sample words;
 - `?overlay=wait` to show the wait cursor's layer, and W to show or hide
   it;
 - the arrow keys to move, Enter or A to press.
@@ -562,12 +613,16 @@ key, click or touch. The room's TV has its own (`crtAudio.ts`).
 ## Rules and limits
 
 - No original file ships: not a mesh, texture, font or sound. Numbers only.
-- Three values are set by eye against the captures, each commented where it
+- Four values are set by eye against the captures, each commented where it
   is set:
   - the wall's tile counts;
   - the harness sphere's alpha;
   - the heading's baseline drop, and the hyphen's and the digit 1's
-    shapes in the heading face (no capture shows them).
+    shapes in the heading face (no capture shows them);
+  - the place and size of the ACCOUNT screen's LIVE word, which stands in
+    for the logo, a picture with no Text node.
+- `orangeEggGlow` is drawn solid: the 5960 material is textured (`Pulse1`)
+  and Theseus doesn't trace the texture.
 - The camera's flight eases out where the retail's keeps a constant rate.
 - The layer's wash lerps in a straight line: Theseus names the lerper but
   not its curve, and the transform lerps are straight.

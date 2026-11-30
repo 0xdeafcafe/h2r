@@ -3,6 +3,7 @@
 // every mesh and shader is this project's own.
 
 import * as THREE from "three";
+import { createLiveScreen, type LiveScreen } from "./live";
 import { createGamesScreen, type GamesScreen, sampleGames } from "./games";
 import { createLayers, type Layers } from "./layer";
 import { createLevels, fadeWithLevel, type Level } from "./level";
@@ -12,7 +13,7 @@ import { createWaitLayer } from "./wait";
 import { createWall } from "./wall";
 
 /** The screens the scene has: the main menu and the menus behind it. */
-export type XdashScreen = "menu" | "games";
+export type XdashScreen = "menu" | "games" | "account";
 
 /** The dashboard as a scene and camera, for a renderer of the caller's
  * (the room's TV draws it into its own target). */
@@ -54,6 +55,8 @@ export interface XdashScene {
   onArrive: ((screen: XdashScreen) => void) | null;
   /** The Games screen (made on first use). */
   games(): GamesScreen;
+  /** The ACCOUNT screen, the Live Today level (made on first use). */
+  account(): LiveScreen;
   /** Where meshes land on the picture, as a box from 0 to 1 (y down). */
   boxOf(meshes: THREE.Mesh[]): Box;
   /** The overlay layers over the current level (layer.ts): Message, then
@@ -173,7 +176,17 @@ export function createXdashScene(words?: readonly string[]): XdashScene {
     }
     return games;
   };
-  const levelOf = (s: XdashScreen) => (s === "games" ? gamesScreen().level : main);
+  let account: LiveScreen | null = null;
+  const accountScreen = () => {
+    if (!account) {
+      account = createLiveScreen();
+      scene.add(account.level.group);
+      levels.add(account.level);
+    }
+    return account;
+  };
+  const levelOf = (s: XdashScreen) => (s === "games" ? gamesScreen().level : s === "account" ? accountScreen().level : main);
+  const screenOf = (l: Level): XdashScreen => (l === main ? "menu" : l === account?.level ? "account" : "games");
   let now = 0;
   let art: THREE.Texture | null = null;
   const box = new THREE.Box3(), p = new THREE.Vector3();
@@ -196,7 +209,7 @@ export function createXdashScene(words?: readonly string[]): XdashScene {
     camera,
     scene,
     get selected() { return menu.selected; },
-    get screen() { return levels.current === main ? "menu" : "games"; },
+    get screen() { return screenOf(levels.current); },
     get moving() { return levels.moving; },
     onArrive: null,
     goTo(s) {
@@ -206,6 +219,7 @@ export function createXdashScene(words?: readonly string[]): XdashScene {
       if (s === "menu") levels.goBackTo(level, now); else levels.goTo(level, now);
     },
     games: gamesScreen,
+    account: accountScreen,
     boxOf(meshes) {
       scene.updateMatrixWorld();
       camera.updateMatrixWorld();
@@ -246,6 +260,10 @@ export function createXdashScene(words?: readonly string[]): XdashScene {
       scene.updateMatrixWorld();
       camera.updateMatrixWorld();
       if (levels.current === main) return [{ key: "A", box: boxOf(menu.pod()) }];
+      if (account && levels.current === account.level) {
+        const p = account.pods();
+        return [{ key: "B" as const, box: boxOf(p.B) }, { key: "A" as const, box: boxOf(p.A) }];
+      }
       return gamesScreen().targets().filter((t) => t.key === "A" || t.key === "B").map((t) => ({ key: t.key as "A" | "B", box: boxOf(t.meshes) }));
     },
     hoverPod(key) {
@@ -267,6 +285,7 @@ export function createXdashScene(words?: readonly string[]): XdashScene {
         menu.advance(seconds);
       }
       if (games?.level.group.visible) { games.tall = api.tall; games.advance(seconds); }
+      if (account?.level.group.visible) account.advance(seconds);
       const fov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(levels.current.viewpoint.fov / 2) * api.tall));
       if (camera.fov !== fov) { camera.fov = fov; camera.updateProjectionMatrix(); }
       const t = seconds * 0.25;
@@ -276,7 +295,7 @@ export function createXdashScene(words?: readonly string[]): XdashScene {
       camera.quaternion.copy(levels.eye.quaternion).multiply(wobble.setFromEuler(drift));
     },
   };
-  levels.onArrive = (l) => api.onArrive?.(l === main ? "menu" : "games");
+  levels.onArrive = (l) => api.onArrive?.(screenOf(l));
   return api;
 }
 
@@ -318,6 +337,7 @@ export function createXdash(canvas: HTMLCanvasElement, words?: readonly string[]
     set onArrive(f) { x.onArrive = f; },
     goTo: (s) => x.goTo(s),
     games: () => x.games(),
+    account: () => x.account(),
     boxOf: (m) => x.boxOf(m),
     setItems: (w) => x.setItems(w),
     move: (by) => x.move(by),
