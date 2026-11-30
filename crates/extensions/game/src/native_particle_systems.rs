@@ -40,31 +40,49 @@ pub struct Template {
     pub name: &'static str,
     pub blend: Blend,
     /// Vector 0 to `c[18]` whole (binding `0x01b0`, the sprite window's
-    /// scale and offset) and vector 1's `w` to the vertex default `v15.w`
-    /// (`0x1c6f`, the axis classes' edge fade).
-    pub vectors: bool,
+    /// scale and offset).
+    pub window: bool,
+    /// Vector 1's `w` to the vertex default `v15.w` (`0x1c6f`, the axis
+    /// classes' edge fade).
+    pub edge: bool,
     /// Colour 0's alpha to the final combiner's `c0.a` (`0x0200`, lane
     /// mask 3: `0x467068`'s alpha).
     pub tint: bool,
 }
 
-const fn row(name: &'static str, blend: Blend, vectors: bool, tint: bool) -> Template {
-    Template { name, blend, vectors, tint }
+/// The bindings of a template: `c[18]` and `v15.w` both, `c[18]` alone,
+/// or none.
+#[derive(Clone, Copy)]
+enum Vectors {
+    Both,
+    Window,
+    None,
+}
+
+const fn row(name: &'static str, blend: Blend, vectors: Vectors, tint: bool) -> Template {
+    let (window, edge) = match vectors {
+        Vectors::Both => (true, true),
+        Vectors::Window => (true, false),
+        Vectors::None => (false, false),
+    };
+    Template { name, blend, window, edge, tint }
 }
 
 /// The templates the draw matches, one a [`Blend`], from the disc's
 /// `stem` bindings (docs/rewrites/native-render/notes/2026-11-28-particle-routines.md).
-pub const TEMPLATES: [Template; 5] = [
-    row("shaders\\shader_templates\\transparent\\particle_alpha_blend", Blend::Alpha, true, false),
-    row("shaders\\shader_templates\\transparent\\particle_additive", Blend::Additive, true, false),
-    row("shaders\\shader_templates\\transparent\\particle_alpha_multiply_add", Blend::MultiplyAdd, true, false),
+pub const TEMPLATES: [Template; 7] = [
+    row("shaders\\shader_templates\\transparent\\particle_alpha_blend", Blend::Alpha, Vectors::Both, false),
+    row("shaders\\shader_templates\\transparent\\particle_additive", Blend::Additive, Vectors::Both, false),
+    row("shaders\\shader_templates\\transparent\\particle_alpha_multiply_add", Blend::MultiplyAdd, Vectors::Both, false),
     row(
         "shaders\\shader_templates\\transparent\\particle_alpha_test_no_lighting_fixed_for_glass",
         Blend::Glass,
-        false,
+        Vectors::None,
         false,
     ),
-    row("shaders\\shader_templates\\transparent\\particle_additive_tint", Blend::AdditiveTint, true, true),
+    row("shaders\\shader_templates\\transparent\\particle_additive_tint", Blend::AdditiveTint, Vectors::Both, true),
+    row("shaders\\shader_templates\\transparent\\particle_alpha_test_no_lighting", Blend::AlphaTest, Vectors::Window, false),
+    row("shaders\\shader_templates\\transparent\\particle_alpha_blend_tint", Blend::AlphaTint, Vectors::Both, false),
 ];
 
 /// The `prt3`'s compiled shader (`+0x8c`, element 0 of 0x7c bytes) and,
@@ -95,7 +113,7 @@ pub fn look(m: &dyn GuestMemory, definition: u32, template: &Template, class: u3
     };
     let mut look = Look { orientation: class, ..Look::default() };
     let axis = class != orientation::VIEW;
-    if axis && !template.vectors {
+    if axis && !template.edge {
         return Err("edge_fade_unbound");
     }
     let (count, pp) = block(definition.wrapping_add(postprocess::BLOCK))?;
@@ -106,7 +124,7 @@ pub fn look(m: &dyn GuestMemory, definition: u32, template: &Template, class: u3
     if block(pp.wrapping_add(postprocess::ANIMATIONS))?.0 != 0 {
         return Err("animated_constants");
     }
-    if template.vectors {
+    if template.window {
         let (count, at) = block(pp.wrapping_add(postprocess::VECTORS))?;
         let vector = |i: u32| -> Result<[f32; 4], &'static str> {
             if i >= count {
@@ -308,10 +326,17 @@ impl render_bridge::native_particle_walk::Host for Systems {
         let generation = render_bridge::native_map_work::generation();
         let mut parts = self.parts.lock().unwrap_or_else(|e| e.into_inner());
         for b in batches {
-            if let Err(name) = parts.get(generation, &b.key, || self.build(m, generation, &b.key)) {
-                let mut refused = self.refused.lock().unwrap_or_else(|e| e.into_inner());
-                refused.keep(generation, (b.key.definition, b.key.bitmap), name);
-                return Err(name);
+            let part = match parts.get(generation, &b.key, || self.build(m, generation, &b.key)) {
+                Ok(part) => part,
+                Err(name) => {
+                    let mut refused = self.refused.lock().unwrap_or_else(|e| e.into_inner());
+                    refused.keep(generation, (b.key.definition, b.key.bitmap), name);
+                    return Err(name);
+                }
+            };
+            // A held value past the baked curve: this frame's, not kept.
+            if b.spawns.iter().any(|s| nm::beyond_the_curve(&part.definition, s)) {
+                return Err("held_beyond_the_curve");
             }
         }
         Ok(())
@@ -398,9 +423,13 @@ mod tests {
         assert_eq!(blend(Some(&t("particle_alpha_multiply_add"))), Ok(Blend::MultiplyAdd));
         assert_eq!(blend(Some(&t("particle_alpha_test_no_lighting_fixed_for_glass"))), Ok(Blend::Glass));
         assert_eq!(blend(Some(&t("particle_additive_tint"))), Ok(Blend::AdditiveTint));
-        for part in ["particle_plasma", "particle_alpha_test_no_lighting"] {
-            assert_eq!(blend(Some(&t(part))), Err(format!("template_{part}").as_str()), "{part}");
-        }
+        assert_eq!(blend(Some(&t("particle_alpha_test_no_lighting"))), Ok(Blend::AlphaTest));
+        assert_eq!(blend(Some(&t("particle_alpha_blend_tint"))), Ok(Blend::AlphaTint));
+        assert_eq!(
+            blend(Some(&t("particle_plasma"))),
+            Err("template_particle_plasma"),
+            "particle_plasma has its own vertex shader and a second bitmap"
+        );
         assert_eq!(
             blend(Some("shaders\\shader_templates\\particle\\Particle_Alpha_Blend_Distortion")),
             Err("template_particle_alpha_blend_distortion"),
@@ -416,8 +445,8 @@ mod tests {
     fn a_refusal_is_kept_for_its_system_until_the_map_changes() {
         let mut r = Refused::default();
         assert_eq!(r.get(1, (2, 3)), None);
-        r.keep(1, (2, 3), "input_the_gpu_lacks_12");
-        assert_eq!(r.get(1, (2, 3)), Some("input_the_gpu_lacks_12"));
+        r.keep(1, (2, 3), "input_the_gpu_lacks_16");
+        assert_eq!(r.get(1, (2, 3)), Some("input_the_gpu_lacks_16"));
         assert_eq!(r.get(1, (2, 4)), None, "another bitmap is another system");
         assert_eq!(r.get(2, (2, 3)), None, "a new map's addresses are its own");
         r.keep(2, (5, 6), "template_particle_plasma");
@@ -478,6 +507,12 @@ mod tests {
         assert!(look(&one, PRT3, tint, 0).is_ok(), "class 0 reads no vector 1");
         let glass = named("particle_alpha_test_no_lighting_fixed_for_glass");
         assert_eq!(look(&one, PRT3, glass, 1), Err("edge_fade_unbound"));
+        // particle_alphatest binds c[18] and no v15: its window is read,
+        // an axis class has no fade to take.
+        let tested = named("particle_alpha_test_no_lighting");
+        assert_eq!(look(&moved, PRT3, tested, 0), Err("uv_transform"));
+        assert_eq!(look(&one, PRT3, tested, 0), Ok(Look::default()));
+        assert_eq!(look(&one, PRT3, tested, 1), Err("edge_fade_unbound"));
         let mut bare = compiled(0, [[1.0, 1.0, 0.0, 0.0], [0.0; 4]]);
         bare.set_u32(PRT3 + 0x8c, 0).unwrap();
         assert_eq!(look(&bare, PRT3, named("particle_additive"), 0), Ok(Look::default()), "nothing to read");

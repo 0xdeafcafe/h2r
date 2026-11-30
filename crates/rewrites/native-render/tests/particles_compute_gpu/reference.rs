@@ -25,11 +25,11 @@ fn sample(c: &[[f32; 4]; 4], x: f32) -> f32 {
     lerp(c[i / 4][i % 4], c[j / 4][j % 4], f)
 }
 
-fn input_of(inputs: &[f32; 9], i: u32) -> f32 {
+fn input_of(inputs: &[f32; INPUTS as usize], i: u32) -> f32 {
     if i >= INPUTS { 0.0 } else { inputs[i as usize] }
 }
 
-fn modify(inputs: &[f32; 9], op: u32, i: u32, v: f32) -> f32 {
+fn modify(inputs: &[f32; INPUTS as usize], op: u32, i: u32, v: f32) -> f32 {
     if i >= INPUTS {
         return v;
     }
@@ -40,7 +40,7 @@ fn modify(inputs: &[f32; 9], op: u32, i: u32, v: f32) -> f32 {
     }
 }
 
-fn property(p: &Property, inputs: &[f32; 9]) -> f32 {
+fn property(p: &Property, inputs: &[f32; INPUTS as usize]) -> f32 {
     let x = input_of(inputs, p.input);
     let r = input_of(inputs, p.range);
     let mut v = lerp(sample(&p.curve_lo, x), sample(&p.curve_hi, x), r);
@@ -51,7 +51,7 @@ fn property(p: &Property, inputs: &[f32; 9]) -> f32 {
     modify(inputs, p.modifier, p.modifier_input, v)
 }
 
-fn colour_of(p: &ColourProperty, inputs: &[f32; 9]) -> [f32; 3] {
+fn colour_of(p: &ColourProperty, inputs: &[f32; INPUTS as usize]) -> [f32; 3] {
     let x = input_of(inputs, p.input);
     let r = input_of(inputs, p.range);
     let v = modify(inputs, p.modifier, p.modifier_input, lerp(sample(&p.curve_lo, x), sample(&p.curve_hi, x), r));
@@ -110,7 +110,8 @@ impl System {
         let d = &self.definition;
         let life = if p.lifetime > 0.0 { p.age / p.lifetime } else { 0.0 };
         let r = p.random;
-        let inputs = [life, p.age, r[0], r[1], r[2], r[3], 1.0, 0.0, wrap(p.spin)];
+        let h = p.held;
+        let inputs = [life, p.age, r[0], r[1], r[2], r[3], 1.0, 0.0, wrap(p.spin), h[0], h[1], h[2], h[3]];
         let flags = d.flags;
 
         let mut rotation = property(&d.rotation, &inputs) * d.angle_scale;
@@ -218,6 +219,8 @@ impl System {
                 spin: s.spin,
                 spin_rate: s.spin_rate,
                 axis: s.axis,
+                // The scatter's copy of the definition's held lanes.
+                held: d.held.lanes.map(|l| s.guest.get(l as usize).copied().unwrap_or(0.0)),
                 ..Default::default()
             };
             edges.push(self.evaluate(&mut p));

@@ -26,7 +26,18 @@ pub const CURVE: usize = 16;
 /// Stops in a colour gradient.
 pub const GRADIENT: usize = 8;
 /// Values a property can read ([`Input`]).
-pub const INPUTS: u32 = 9;
+pub const INPUTS: u32 = 13;
+/// The guest inputs a mirrored particle carries as it is
+/// ([`Spawn::guest`], in this order): `0x00248df0`'s emitter inputs 4 to
+/// 10 (the system's age and two phases, the location's emission, the game
+/// clock, the effect's two scales) and the view inputs 12 and 13, which
+/// the GPU does not compute. A definition holds up to [`HELD`] of them
+/// ([`Held`]).
+pub const HELD_INPUTS: [i16; 9] = [4, 5, 6, 7, 8, 9, 10, 12, 13];
+/// [`Spawn::guest`]'s length: [`HELD_INPUTS`], padded.
+pub const GUEST: usize = 12;
+/// Held lanes a definition has ([`Input::Held0`] to [`Input::Held3`]).
+pub const HELD: usize = 4;
 /// A modifier input of this value (or any not below [`INPUTS`]) is none.
 pub const NO_INPUT: u32 = u32::MAX;
 
@@ -68,6 +79,19 @@ pub enum Input {
     /// The particle's spin phase in turns ([`Particle::spin`]), wrapped to
     /// 0..1 as `0x002490f4` does: guest input 11.
     Spin = 8,
+    /// The particle's held guest inputs ([`Particle::held`], [`Held`]),
+    /// fixed at its birth.
+    Held0 = 9,
+    Held1 = 10,
+    Held2 = 11,
+    Held3 = 12,
+}
+
+impl Input {
+    /// Held lane `k` (below [`HELD`]).
+    pub fn held(k: usize) -> Self {
+        [Input::Held0, Input::Held1, Input::Held2, Input::Held3][k]
+    }
 }
 
 /// Modifier operations (a property's `+4`).
@@ -177,6 +201,32 @@ pub struct Definition {
     /// What the draw reads: the quad's orientation and the template's
     /// constants.
     pub look: Look,
+    /// The guest inputs its properties read that the GPU does not compute.
+    pub held: Held,
+}
+
+/// The guest inputs a definition's properties read through
+/// [`Input::Held0`] to [`Input::Held3`]: each lane is a [`Spawn::guest`]
+/// slot, which the scatter copies into [`Particle::held`]. A mirrored
+/// particle's are the guest's own values at the callback, so they are
+/// exact for any input the guest computes
+/// (docs/rewrites/native-render/objects/native-particles.md, "GPU particle systems").
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct Held {
+    /// The [`Spawn::guest`] slot of each lane, [`NO_INPUT`] for none.
+    pub lanes: [u32; HELD],
+    /// Bit `k`: lane `k` is the argument of a function that does not hold
+    /// its value past 0..1, so the baked curve is the guest's only while
+    /// the value is in 0..1 ([`crate::particle_mirror::beyond_the_curve`]).
+    pub bounded: u32,
+    pub _pad: [u32; 3],
+}
+
+impl Default for Held {
+    fn default() -> Self {
+        Self { lanes: [NO_INPUT; HELD], bounded: 0, _pad: [0; 3] }
+    }
 }
 
 /// The quad's orientation: `0x0023ea80`'s program class (the `prt3`'s
@@ -250,6 +300,9 @@ pub struct Particle {
     /// axis orientations ([`orientation`]) lay the quad on; unused by
     /// class 0.
     pub axis: [f32; 3],
+    /// The definition's held guest inputs ([`Held`]), from the birth's
+    /// [`Spawn::guest`].
+    pub held: [f32; HELD],
 }
 
 /// A particle to be born at the next update, at `age` (0 for a new one;
@@ -270,6 +323,9 @@ pub struct Spawn {
     pub spin_rate: f32,
     /// [`Particle::axis`].
     pub axis: [f32; 3],
+    /// The guest's [`HELD_INPUTS`] at the callback, in order; the rest
+    /// zero.
+    pub guest: [f32; GUEST],
 }
 
 /// The update's uniform.
@@ -365,10 +421,16 @@ mod tests {
         assert_eq!(size_of::<Property>(), 160);
         assert_eq!(size_of::<ColourProperty>(), 272);
         assert_eq!(size_of::<Look>(), 16);
-        assert_eq!(size_of::<Definition>(), 96 + 4 * 160 + 272 + 16);
+        assert_eq!(size_of::<Held>(), 32);
+        assert_eq!(size_of::<Definition>(), 96 + 4 * 160 + 272 + 16 + 32);
         assert_eq!(std::mem::offset_of!(Definition, look) % 16, 0, "a WGSL struct member");
-        assert_eq!(size_of::<Particle>(), 144);
-        assert_eq!(size_of::<Spawn>(), 80);
+        assert_eq!(std::mem::offset_of!(Definition, held) % 16, 0, "a WGSL struct member");
+        assert_eq!(size_of::<Particle>(), 160);
+        assert_eq!(std::mem::offset_of!(Particle, held), 144, "a vec4 after the three axis scalars");
+        assert_eq!(size_of::<Spawn>(), 128);
+        assert_eq!(std::mem::offset_of!(Spawn, guest), 80);
+        assert!(HELD_INPUTS.len() <= GUEST);
+        assert_eq!(Input::held(3) as u32, INPUTS - 1, "the held lanes are the last inputs");
         assert_eq!(size_of::<Sprite>(), 32);
         assert_eq!(size_of::<View>(), 144);
         assert_eq!(MAX_CAPACITY, 65_536);

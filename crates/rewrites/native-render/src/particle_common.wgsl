@@ -39,6 +39,16 @@ struct Look {
     _pad: f32,
 }
 
+// The held guest inputs (particle_system.rs `Held`): each lane a
+// Spawn::guest slot, 0xffffffff for none.
+struct Held {
+    lanes: vec4<u32>,
+    bounded: u32,
+    _pad0: u32,
+    _pad1: u32,
+    _pad2: u32,
+}
+
 struct Definition {
     flags: u32,
     sequence_first: i32,
@@ -59,6 +69,7 @@ struct Definition {
     frame: Property,
     colour: ColourProperty,
     look: Look,
+    held: Held,
 }
 
 struct Particle {
@@ -84,6 +95,8 @@ struct Particle {
     axis_x: f32,
     axis_y: f32,
     axis_z: f32,
+    // The definition's held guest inputs.
+    held: vec4<f32>,
 }
 
 struct Spawn {
@@ -100,5 +113,8 @@ struct Spawn {
     axis_x: f32,
     axis_y: f32,
     axis_z: f32,
+    // The guest's inputs 4 to 10, 12 and 13 (particle_system.rs
+    // HELD_INPUTS), padded to 12.
+    guest: array<f32, 12>,
 }
 

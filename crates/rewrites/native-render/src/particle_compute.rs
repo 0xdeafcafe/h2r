@@ -311,6 +311,18 @@ pub enum Blend {
     /// (`Look::tint_mix`, the final combiner's `c0.a`), alpha the
     /// sprite's times the colour's; then `SRCALPHA`, `ONE`.
     AdditiveTint,
+    /// `particle_alpha_test_no_lighting` (`particle_alphatest`): the
+    /// colour times its own alpha, written unblended (`ALPHABLENDENABLE`
+    /// 0), RGB, alpha test greater than 0, depth written. The pass sets no
+    /// `ALPHAREF`; every disc pass that sets one restores it to 0
+    /// (docs/rewrites/native-render/objects/native-particles.md, "Templates"). Its
+    /// `SAMPLEALPHA` (`0x110`) acts only on a multisampled target.
+    AlphaTest,
+    /// `particle_alpha_blend_tint` (`effect_shader_alphablend_tint`):
+    /// [`Blend::AdditiveTint`]'s four stages with the final combiner `r0`
+    /// alone (`tint_mix` 0), then `SRCALPHA`, `INVSRCALPHA`, alpha test
+    /// greater than 1.
+    AlphaTint,
 }
 
 /// What the final combiner does to the sprite times the colour (`s`):
@@ -330,54 +342,82 @@ pub enum Program {
 }
 
 /// A blend's pipeline: D3D's `SRCBLEND`/`DESTBLEND`/`BLENDOP` on colour
-/// and alpha alike, `COLORWRITEENABLE`, the program and `ALPHATESTENABLE`
-/// (`ALPHAFUNC` greater, `ALPHAREF` 1). Every one has `ZWRITEENABLE` off
-/// and `CULLMODE` none.
+/// and alpha alike (none with `ALPHABLENDENABLE` 0), `COLORWRITEENABLE`,
+/// the program, `ALPHATESTENABLE` with its `ALPHAREF` (`ALPHAFUNC`
+/// greater) and `ZWRITEENABLE`. Every one has `CULLMODE` none.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DrawPlan {
-    pub blend: wgpu::BlendState,
+    pub blend: Option<wgpu::BlendState>,
     pub write_mask: wgpu::ColorWrites,
     pub program: Program,
-    pub alpha_test: bool,
+    /// The `ALPHAREF` the fragment tests greater than, or no test.
+    pub alpha_test: Option<u8>,
+    pub depth_write: bool,
     /// The fragment entry points (particle_draw.wgsl): `[fs, fs_w]`, the
     /// W-buffered one second.
     pub fragments: [&'static str; 2],
 }
 
 impl Blend {
-    pub const ALL: [Blend; 5] = [Blend::Alpha, Blend::Additive, Blend::MultiplyAdd, Blend::Glass, Blend::AdditiveTint];
+    pub const ALL: [Blend; 7] = [
+        Blend::Alpha,
+        Blend::Additive,
+        Blend::MultiplyAdd,
+        Blend::Glass,
+        Blend::AdditiveTint,
+        Blend::AlphaTest,
+        Blend::AlphaTint,
+    ];
 
     /// The pipeline the draw builds for this blend.
     pub fn plan(self) -> DrawPlan {
         use wgpu::{BlendFactor as F, ColorWrites as W};
         let add = |src_factor, dst_factor| {
             let c = wgpu::BlendComponent { src_factor, dst_factor, operation: wgpu::BlendOperation::Add };
-            wgpu::BlendState { color: c, alpha: c }
+            Some(wgpu::BlendState { color: c, alpha: c })
         };
-        let (blend, write_mask, program, alpha_test, fragments) = match self {
+        let (blend, write_mask, program, alpha_test, depth_write, fragments) = match self {
             Blend::Alpha => {
-                (add(F::SrcAlpha, F::OneMinusSrcAlpha), W::COLOR, Program::Plain, true, ["fs_tested", "fs_w_tested"])
+                (add(F::SrcAlpha, F::OneMinusSrcAlpha), W::COLOR, Program::Plain, Some(1), false, ["fs_tested", "fs_w_tested"])
             }
-            Blend::Additive => (add(F::SrcAlpha, F::One), W::COLOR, Program::Plain, false, ["fs", "fs_w"]),
+            Blend::Additive => (add(F::SrcAlpha, F::One), W::COLOR, Program::Plain, None, false, ["fs", "fs_w"]),
             Blend::MultiplyAdd => (
                 add(F::One, F::OneMinusSrcAlpha),
                 W::COLOR,
                 Program::ColourAlpha,
-                true,
+                Some(1),
+                false,
                 ["fs_colour_alpha_tested", "fs_w_colour_alpha_tested"],
             ),
             Blend::Glass => {
-                (add(F::One, F::OneMinusSrcAlpha), W::ALL, Program::OwnAlpha, false, ["fs_own_alpha", "fs_w_own_alpha"])
+                (add(F::One, F::OneMinusSrcAlpha), W::ALL, Program::OwnAlpha, None, false, ["fs_own_alpha", "fs_w_own_alpha"])
             }
             Blend::AdditiveTint => (
                 add(F::SrcAlpha, F::One),
                 W::COLOR,
                 Program::TintMix,
+                None,
                 false,
                 ["fs_additive_tint", "fs_w_additive_tint"],
             ),
+            Blend::AlphaTest => (
+                None,
+                W::COLOR,
+                Program::OwnAlpha,
+                Some(0),
+                true,
+                ["fs_own_alpha_tested_zero", "fs_w_own_alpha_tested_zero"],
+            ),
+            Blend::AlphaTint => (
+                add(F::SrcAlpha, F::OneMinusSrcAlpha),
+                W::COLOR,
+                Program::TintMix,
+                Some(1),
+                false,
+                ["fs_tint_tested", "fs_w_tint_tested"],
+            ),
         };
-        DrawPlan { blend, write_mask, program, alpha_test, fragments }
+        DrawPlan { blend, write_mask, program, alpha_test, depth_write, fragments }
     }
 }
 
@@ -393,13 +433,15 @@ pub struct DrawBinding {
 }
 
 impl ParticleDraw {
-    /// `depth`: the pass's depth format, tested (less-equal), never written.
+    /// `depth`: the pass's depth format, tested (less-equal), written only
+    /// by a blend whose pass writes it ([`DrawPlan::depth_write`]).
     pub fn new(device: &wgpu::Device, color: wgpu::TextureFormat, depth: Option<wgpu::TextureFormat>, blend: Blend) -> Self {
         Self::with_fragment(device, color, depth, blend, false, wgpu::StencilState::default())
     }
 
     /// The draw into a guest W-buffer of `depth`'s format: the depth each
-    /// fragment tests (less-equal, never written) is its W-buffer value
+    /// fragment tests (less-equal) and, for a blend that writes depth,
+    /// stores is its W-buffer value
     /// from the view's `w_row` and `depth` ([`crate::particle_system::View`]),
     /// not the clip's z (docs/graphics/retire-d3d-r2.md, "R2's particle
     /// mirror").
@@ -442,7 +484,7 @@ impl ParticleDraw {
             primitive: wgpu::PrimitiveState { cull_mode: None, ..Default::default() },
             depth_stencil: depth.map(|format| wgpu::DepthStencilState {
                 format,
-                depth_write_enabled: Some(false),
+                depth_write_enabled: Some(plan.depth_write),
                 depth_compare: Some(wgpu::CompareFunction::LessEqual),
                 stencil: stencil.clone(),
                 bias: Default::default(),
@@ -454,7 +496,7 @@ impl ParticleDraw {
                 compilation_options: Default::default(),
                 targets: &[Some(wgpu::ColorTargetState {
                     format: color,
-                    blend: Some(plan.blend),
+                    blend: plan.blend,
                     write_mask: plan.write_mask,
                 })],
             }),
