@@ -444,11 +444,19 @@ The AI leaves (`0x2732e0` `ai_vitality_pinned`, `0x273f30` `ai_swarm_count`,
 `ai_combat_status`, `0x2766f0` `cs_command_script_running`, `0x276770`
 `cs_command_script_queued`, `0x277380` `cs_stop_custom_animation`) walk the
 AI reference through `hs_runtime/ai.rs` (`Walk`, `Tree`) over guest memory.
-A register input of the leaf call is read from `ecx`, `edx`, `eax`, `ebx`,
-`esi`, `edi`, then `xmm0..7`. Callees with no port are named gaps:
+Callees with no port are named gaps:
 `0x1a6fe0` (`ai_fighting_count` of an actor) and `0x11b710`
 (`cs_stop_custom_animation`) log once and leave the answer or animation
 unchanged. `0x274470` (`ai_enter_squad_vehicles`) has no port yet.
+A leaf's inputs are its stack arguments (the last push first), then the
+registers `ecx`, `edx`, `eax`, `esi`, `edi`, `ebx` and `xmm0`..`xmm7` that an
+evaluator loads from the unpacked cells (one input when a register is copied
+from another). Two evaluators that share a leaf (`custom_animation` and its
+loop) pass the leaf's constant stack words as parameters too, which tell them
+apart. The object, device, vehicle and unit leaves are a submodule of
+`leaves.rs`; a callee in them that is not ported is a `logging::gap!` naming
+it (`0xb8d30` marker lookups, `0x1101e0` animation start, the vehicle seat
+requests `0x2116f0` and `0xe6900`, `0x107980`, `0x1087c0`).
 
 `camera_control` (`0x2a8970`, leaf `0x155a30`) and `camera_set` (`0x2a89b0`,
 leaf `0x16c2f0`) are ported leaves. `camera_control off` classifies each
