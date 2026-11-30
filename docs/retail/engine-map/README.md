@@ -1,13 +1,134 @@
 # Halo 2 retail Xbox engine map
 
-A map of the retail engine by subsystem: where each part starts, what calls
-it and what it reads, with guest addresses and a confidence label on each
-claim. It is the first page to read before touching a guest function. It
-follows [ARCHITECTURE.md](../../ARCHITECTURE.md), [LIFTER.md](../../recompiler/README.md)
-and [map-format.md](../../formats/map/map-format.md). It is static analysis, **not an
-observed frame trace**. Names are assigned descriptions, not recovered Bungie
-symbols. No executable bytes, disassembly listings, assets or string tables
-are included.
+Status: Reference. Static analysis of the retail XBE, **not an observed frame trace**.
+Code: `scripts/sim-attribution/engine_map.py` (the graph numbers), `scripts/sim-attribution/owner_map.py` (who owns an address). Tests: `scripts/sim-attribution/test_owner_map.py`.
+Switch: none.
+
+Measured at: graph database built 2026-11-30 07:19 (master `60d64ce0b1`), owner map at `47a6f42a8a`; method and figures in [the note](../notes/2026-11-30-engine-map-graph.md).
+
+The whole executable by subsystem: what each group does, what talks to
+what and how (calls, shared globals, tick order, data handed over), with
+guest addresses and a confidence label on each claim. Read it before
+touching a guest function; data layouts are in [formats.md](formats.md).
+
+Names are assigned descriptions, not recovered Bungie symbols. No
+executable bytes, disassembly listings, assets or string tables are
+included.
+
+## The groups
+
+| Group | Page | Functions | KB | Lifted / Rust / dropped | Pairs out / in | What it does |
+|---|---|---:|---:|---|---:|---|
+| AI | [ai.md](ai.md) | 1,435 | 454 | 1,392 / 21 / 22 | 1,008 / 285 | actors, squads, behaviours, perception, targeting, paths, command scripts, dialogue |
+| HaloScript | [haloscript.md](haloscript.md) | 709 | 66 | 492 / 208 / 9 | 544 / 36 | script scheduler, interpreter and the builtin table |
+| Physics/Havok | [physics.md](physics.md) | 1,856 | 405 | 1,813 / 16 / 27 | 597 / 840 | the Havok library and Halo's glue: world, bodies, characters, shapes |
+| Animation | [animation.md](animation.md) | 233 | 111 | 66 / 98 / 69 | 58 / 312 | graphs, channels, sampling and codecs, events |
+| Objects/units/weapons/vehicles | [objects.md](objects.md) | 1,261 | 428 | 1,027 / 166 / 68 | 1,275 / 1,611 | object store, type dispatch, units, bipeds, vehicles, weapons, damage, lights |
+| Collision | [collision.md](collision.md) | 94 | 30 | 24 / 66 / 4 | 95 / 267 | BSP queries, locations, clusters, BSP switch |
+| Effects | [effects.md](effects.md) | 295 | 94 | 250 / 28 / 17 | 390 / 248 | effects, particles, decals, contrails, function evaluator |
+| Players/input/camera/FP | [players.md](players.md) | 538 | 148 | 491 / 17 / 30 | 749 / 615 | players, control, input, cameras, observer, first person |
+| Game engine | [game-engine.md](game-engine.md) | 294 | 81 | 261 / 6 / 27 | 343 / 835 | multiplayer engine, scoring, results, skulls |
+| Network | [network.md](network.md) | 1,726 | 346 | 1,715 / 3 / 8 | 1,324 / 960 | sessions, transport, matchmaking, replication, the update record |
+| UI/HUD | [ui.md](ui.md) | 2,533 | 360 | 2,463 / 21 / 49 | 2,253 / 369 | screens, widgets, menus, HUD drawing, game-event text |
+| Render front-end | [render.md](render.md) | 769 | 300 | 452 / 108 / 209 | 1,221 / 784 | rasterizer, views, scene passes, geometry submission, present |
+| Sound | [sound.md](sound.md) | 370 | 94 | 223 / 27 / 120 | 326 / 176 | sound manager, game sounds, loops, cache, streaming |
+| Cache/tags/IO/pools/shell | [shell.md](shell.md) | 447 | 70 | 393 / 43 / 11 | 585 / 1,187 | cache and tags, async IO, arena, datums, pools, game time, main loop, transitions |
+| Maths/CRT/XDK | [xdk.md](xdk.md) | 6,087 | 977 | 4,420 / 3 / 1,664 | 814 / 3,057 | maths, CRT, XAPI, thunks; D3D8, DirectSound, WMA, XNet, XOnline, XPP, Bink |
+| **All** | | 18,647 | 3,963 | 15,482 / 831 / 2,334 | 11,582 | |
+
+"Pairs" are distinct direct caller to callee pairs (`call`, `tail`,
+`branch`) that cross a group's edge (**Graph**). Lifted, Rust and dropped
+are the graph's `side` column: compiled from retail code, replaced by a
+Rust entry, or out of the lift ([graph.md](../../apps/cli/graph.md#sides)).
+
+### Who calls whom
+
+Edges of 100 pairs or more between game groups, with Collision's and
+Effects' largest (**Graph**). The XDK edges follow as a table.
+
+```mermaid
+flowchart LR
+  UI[UI/HUD] -- 608 --> NET[Network]
+  UI -- 416 --> SHL[Cache/tags/IO/pools/shell]
+  UI -- 251 --> RND[Render front-end]
+  UI -- 189 --> PLY[Players/input/camera/FP]
+  UI -- 178 --> GE[Game engine]
+  UI -- 130 --> OBJ[Objects/units/weapons/vehicles]
+  NET -- 294 --> GE
+  NET -- 126 --> OBJ
+  NET -- 119 --> RND
+  NET -- 115 --> PLY
+  AI[AI] -- 510 --> OBJ
+  AI -- 105 --> SHL
+  HS[HaloScript] -- 156 --> OBJ
+  HS -- 117 --> AI
+  PLY -- 209 --> OBJ
+  OBJ -- 224 --> PHY[Physics/Havok]
+  PHY -- 127 --> OBJ
+  OBJ -- 182 --> ANM[Animation]
+  OBJ -- 80 --> COL[Collision]
+  RND -- 104 --> SHL
+  FX[Effects] -- 77 --> SHL
+```
+
+| Into Maths/CRT/XDK from | Pairs | Mostly (**Guess**, from the top callees) |
+|---|---:|---|
+| Render front-end | 862 | D3D state, push buffer, shaders |
+| Network | 543 | XNet, XOnline, CRT |
+| UI/HUD | 288 | CRT strings, Bink |
+| Objects/units/weapons/vehicles | 264 | maths |
+| Cache/tags/IO/pools/shell | 228 | XAPI files, threads, events |
+| AI, Players, Physics, Sound | 189, 187, 161, 146 | maths; XInput; CRT; DirectSound |
+| Out of XDK into Physics/Havok | 419 | thunks into Havok virtual methods |
+
+| Shape | Evidence |
+|---|---|
+| Objects is the simulation's hub | 1,611 pairs in, from all 14 other groups |
+| UI/HUD is the largest caller | 2,253 pairs out, straight into the network, the shell and the renderer |
+| HaloScript and AI call out far more than they are called | 544 out / 36 in; 1,008 out / 285 in |
+
+The full matrix is in [Size, coupling, and rewrite priority](#size-coupling-and-rewrite-priority).
+
+### Groups and how a function gets one
+
+A function's group is its owner-map window (`scripts/sim-attribution/owner_map.py`,
+confidence H, M or L per window), folded into the fifteen groups of
+[lifted-to-rust-map.md](../../rewrites/sim-bridge/lifted-to-rust-map.md#the-target-tree),
+with three rules: the library sections (`D3D`, `DSOUND`, `WMADEC`, `XNET`,
+`XONLINE`, `XPP`, `BINK*`) are Maths/CRT/XDK; `0xa4000` to `0xb5270` is
+Network; a function below `0x2d0000` at an address that is not a multiple
+of 16 is UI/HUD unless its window is first person. The group names are
+kept verbatim because the overlay of our changes keys on them.
+
+| Owner-map confidence | Functions | Groups that lean on it |
+|---|---:|---|
+| H | 10,074 | Animation (all), Render, Objects, Shell, XDK |
+| M | 5,350 | AI (all), Network (82%) |
+| L | 3,223 | UI/HUD (58%), HaloScript builtins (91%) |
+
+Windows are address ranges, so a helper in the wrong window counts in the
+wrong group. Known cases are named on the group pages: CRT-like helpers
+below `0x320560` count in Physics/Havok, network entity code at `0xb5270`
+counts in Render, mode code counts in Effects, UI and Players, and the
+startup bodies `0x12000` to `0x12200` count in Render.
+
+## Evidence labels
+
+**Confirmed** means the described operation is directly supported by inspected
+instructions/data or a distinctive SDK match plus its call context. **Likely**
+means strong structural/call-graph evidence but incomplete semantics.
+**Guess** means a search lead or an estimated ownership boundary. **Graph**
+means a count from the call and data graph under the grouping rule above:
+exact for what the graph records, as uncertain as the owner-map window for
+which group it lands in. Confidence applies to the narrow description in
+each row, not every implication of its assigned name. All addresses are
+guest virtual addresses, never host pointers.
+
+The graph records direct calls, table and vtable edges, and absolute or
+one-hop-pointer global accesses ([graph.md](../../apps/cli/graph.md#what-is-recorded)).
+It does not follow a pointer a function got from a call, so writes into an
+object body or a pool element are not counted; the shared-data numbers are
+about the globals that hold those pointers.
 
 ## Identity, evidence, and limitations
 
@@ -17,7 +138,8 @@ are included.
 - `h2 analyze`: 18,735 discovered functions across executable sections;
   `.text` has 16,072 starts, 3,453,203 decoded code bytes out of 3,570,764 bytes.
   Its 99.90% *known* coverage includes data and padding. This is not proof of
-  function boundaries or complete dynamic reachability.
+  function boundaries or complete dynamic reachability. The graph database
+  holds 18,647 of them.
 - The existing Ghidra 12.1.4 project/export has 13,654 functions. It misses
   several table-referenced initialisation functions and truncates some switch
   bodies. For example, Ghidra shows only the dispatch prefix of `0x0018eaa0`;
@@ -28,33 +150,31 @@ are included.
   evidence, not a recovered prototype. Shared/weak matches are not used to
   establish engine identities here.
 
-**Confirmed** means the described operation is directly supported by inspected
-instructions/data or a distinctive SDK match plus its call context. **Likely**
-means strong structural/call-graph evidence but incomplete semantics.
-**Guess** means a search lead or an estimated ownership boundary. Confidence
-applies to the narrow description in each row, not every implication of its
-assigned name. All addresses are guest virtual addresses, never host pointers.
-
-Evidence uses direct calls, global accesses, selected string xrefs, FourCC
-constants, and table entries. Ghidra's inferred C
-signatures are particularly unreliable with LTCG: EAX/EBX/EDI often carry
-arguments omitted from the displayed parameter list.
+Ghidra's inferred C signatures are particularly unreliable with LTCG:
+EAX/EBX/EDI often carry arguments omitted from the displayed parameter list.
 
 ## Startup and the main loop
 
 ```text
-0x002d0aee  mainCRTStartup
+0x002d0aee  mainCRTStartup                                   Maths/CRT/XDK
   -> 0x002d21c6 CreateThread -> kernel PsCreateSystemThreadEx
      -> 0x002d212e thread system routine
         -> 0x002d0a7a application-thread startup
-           -> 0x002d1b4e XapiInitProcess / CRT startup helpers
+           -> 0x002d1b4e XapiInitProcess, _rtinit, _cinit
            -> 0x00012190 game_main
-              -> 0x00012420 boot display create/swap/release
-              -> 0x0012b400 physical arena setup
+              -> 0x00012420 boot display create/swap/release   Render
+              -> 0x0012b400 physical arena setup              Shell
               -> 0x00012000 platform/game bootstrap
-              -> 0x0012b690 main_loop_run
-                 -> 0x00137c20 initialize subsystem table
+                   async IO, preferences, fonts, cache,       Shell
+                   animation cache, game-state arena
+                   rasterizer                                 Render
+                   input                                      Players
+                   sound                                      Sound
+              -> 0x0012b690 main_loop_run                     Shell
+                 -> 0x0012b070 vertical-blank install
+                 -> 0x00137c20 initialise the 68-slot system table
                  -> repeat 0x0012b450 main_loop_iteration
+                 -> 0x0018eb80 (after the loop)
 ```
 
 | Address / assigned name | Confidence | Evidence and consequence |
@@ -65,7 +185,6 @@ arguments omitted from the displayed parameter list.
 | `0x00012420` `boot_display_once` | Confirmed | Calls `0x00012490`, then matched D3D Swap, then releases the temporary device. Thus the first Swap is not evidence of a menu frame. |
 | `0x0012b400` `physical_arena_initialize` | Confirmed | Calls XPhysicalAlloc for `0x30e4000` bytes with preferred address `0x61000`; establishes opposing arena cursors. Preserve physical/virtual alias semantics. Our `tag-arena` feature grows both by 8 MiB ([map-format.md](../../formats/map/map-format.md#the-tag-arena)). |
 | `0x00012000` `platform_bootstrap` | Confirmed | Allocates a small arena, configures FP, then calls async I/O init, preferences, fonts, cache services, animation cache, game-state arena, rasterizer, input, and sound setup. Semantic names of some children remain likely. |
-| `0x00120a90` `async_io_initialize` | Likely | Initializes a request pool, mutexes, worker state; creates a thread at `0x00120c30`. Cache reads and preferences wait on completion flags. |
 | `0x00137c20` `engine_systems_initialize` | Confirmed | Allocates/clears game globals, stores the pointer at `0x004e6948`, then calls 68 initialisation slots at `0x00440dd8 + n*0x24`. |
 | `0x0012b690` `main_loop_run` | Confirmed | Initializes timing and systems, repeatedly calls `0x0012b450` until exit byte `0x00547f2b` changes, then walks disposal callbacks backwards. |
 | `0x0012b450` `main_loop_iteration` | Confirmed | Reached from that back edge. |
@@ -77,290 +196,201 @@ The ordered bootstrap children in `0x00012000` are useful stopping points:
 `0x001248b0` input, `0x001253d0` sound. Fonts are identified by file-path
 xrefs at `0x00453390`; the animation-cache diagnostic is at `0x00453454`.
 
-The lifecycle table has 36-byte records, with the first initialisation pointer
-at `0x00440dd8`; do not treat every word as a function. Inspected entries include
-time `0x00146550`, players `0x0014b4b0`, objects `0x000b67c0`, rasterizer
-`0x00012560`, script nodes `0x0020a700`, AI `0x001c7790`, and physics
-`0x001c25a0`. Map/BSP lifecycle columns are separate from initialisation and
-per-tick updates. Shared no-op callbacks are common. The table is not a list
-of 68 independent rewrite modules.
+### The system table
+
+`0x440dd8` holds 68 rows of nine words (`0x24` bytes). `engine_systems_initialize`
+runs column 0 of each row in order; `main_loop_run` runs column 1 backwards on
+exit (**Confirmed**). The rasterizer row's assigned names fix the column
+roles (**Likely** for the other rows).
+
+| Column | Role | Rows with a real function | Shared no-op `0x175f40` |
+|---|---|---:|---:|
+| 0 | initialise | 48 | 20 |
+| 1 | dispose | 30 | 38 |
+| 2 | initialise for a new map | 42 (14 rows empty) | 12 |
+| 3 | dispose from the old map | 28 (14 rows empty) | 26 |
+| 4 | initialise for a new BSP | 16 | 5 |
+| 5 | dispose from the old BSP | 7 | 14 |
+| 6, 7, 8 | one row each: damage `0xd4e60`, decals `0x17d5e0`, objects `0xb6df0` | 3 | 0 |
+
+| Group | Rows (initialiser address) |
+|---|---|
+| Network | 0 (`0x8d690`), 4 (`0x8d9f0`), 23 (`0x67e30`) |
+| Cache/tags/IO/pools/shell | 3 (`0x146240`), 15 (`0x225700`), 16 (`0x123b30`), 17 (`0x146550`), 47 (`0x225a40`), 53 (`0x13bf00`), 66 (`0x225f80`) |
+| Players/input/camera/FP | 9 (`0x215690`), 10 (`0x217bc0`), 19 (`0x14b4b0`), 20 (`0x185ab0`), 35 (`0x1552e0`), 36 (`0x16efb0`), 48 (`0x2229d0`), 49 (`0x153870`) |
+| UI/HUD | 11 (`0x155ea0`), 13 (`0x19bcd0`), 21 (`0x1e6a40`), 50 (`0x1476c7`), 51 (`0x13e5c7`) |
+| Render front-end | 14 (`0x131ff0`), 31 (`0x12560`), 32 (`0x2b4a0`), 34 (`0x183e40`), 64 (`0x134d90`) |
+| Game engine | 18 (`0x1df460`), 22 (`0x157450`), 25 (`0x1eb550`), 30 (`0x1ec420`), 45 (`0x20aee0`) |
+| Objects/units/weapons/vehicles | 27 (`0xb67c0`), 28 (`0x109300`), 29 (`0x10a980`), 57 (`0xd4de0`) |
+| Effects | 37 (`0x17d220`), 39 (`0x17b7b0`), 40 (`0x175b50`) |
+| Sound | 43 (`0x221850`), 44 (`0x1253d0`), 46 (`0x1887d0`) |
+| HaloScript | 54 (`0x20a700`) |
+| AI | 55 (`0x1fb2f0`), 58 (`0x1c7790`) |
+| Physics/Havok | 59 (`0x1c25a0`) |
+| Collision | 63 (`0x210db0`) |
+| Map or BSP callbacks only | 2 (`0x11cc10`), 24 (`0x11be20`), 41 (`0x3f2b0`), 42 (`0x211030`), 60 (`0x14b6a0`) |
+| All no-op | 1, 5 to 8, 12, 26, 33, 38, 52, 56, 61, 62, 65, 67 |
+
+Shared no-op callbacks are common. The table is not a list of 68
+independent rewrite modules.
 
 ### Frame phases, in observed call order
 
 This is the normal branch of `0x0012b450`; gates also select loading/inactive
 paths. Labels are semantic identifications, not claims of a strict single-thread
-pipeline. Async I/O and SDK workers can run concurrently.
+pipeline. Async I/O and SDK workers can run concurrently. The direct calls in
+site order, with each callee's group, are from the graph (**Graph** order).
 
-| Phase | Anchors | Confidence / evidence |
-|---|---|---|
-| Pending map/state changes | `0x0018f1c0`, `0x0018e810` | Confirmed: requests mainmenu when needed, processes pending transitions; also handles save/revert/reset flags before ordinary frame work. |
-| Input | `0x00124950` → `0x00124c00` → `0x00409b6c`; then `0x00217c40` | Confirmed: XInputGetState match, four controller handles, dead-zone/remapping arithmetic. |
-| Cache/background progress and UI time | `0x002141f0`, `0x00163820`, `0x0012b0e0`, `0x001479c3` | Likely phase labels: cache state and UI dispatch. `0x0012b0e0` produces frame timing; do not trust its missing decompiler return type. |
-| Network pre-update | `0x0008df50` | Likely receive/pump phase: calls link-status refresh `0x0008d7e0`, transport/session helpers; matched XNetGetEthernetLinkStatus below it. |
-| Simulation timing | `0x00146660` → `0x001870a0` → `0x00137f70` | Confirmed fixed-step budgeting and tick loop; likely player-control preparation at `0x001870a0`. |
-| Simulation tick(s) | `0x00137fe0` | Confirmed: invokes players before/after, AI, scripting, object phases and Havok; increments game-time tick count. Can execute zero or multiple times per frame. |
-| Network post-update | `0x0008dfc0` | Likely send/session flush phase; called after ticks, and also on the inactive branch. Exact receive/send ownership below these two pumps needs packet traces. |
-| Frame-time updates / camera | `0x00137ed0`, `0x001554b0`, `0x0016f280` | Confirmed variable-delta work and camera callback dispatch; likely observer smoothing at the last address. |
-| Controller feedback | `0x00222a70` | Likely: walks local players/controller state, accumulates timers, updates feedback values. |
-| Render / present | `0x00223240` → world or fallback render → `0x00013f10` | Confirmed: normal renderer calls Swap through the presentation wrapper. Swap is gated while resource-cache countdowns are active. |
-| Sound service | `0x00125b40` | Confirmed sound-related frame service after rendering: voice/listener/cache helpers, sound state and DirectSound-dependent children. |
+| Phase | Anchors | Groups | Confidence / evidence |
+|---|---|---|---|
+| Pending map/state changes | `0x2237d4` (UI, first call), `0x0018f1c0`, `0x0018e810`, then `0x12bad0` to `0x12bdf0` and `0x124380` (game-state restore) | UI, Shell | Confirmed: requests mainmenu when needed, processes pending transitions; also handles save/revert/reset flags before ordinary frame work. |
+| Input | `0x00124950` → `0x00124c00` → `0x00409b6c`; then `0x00217c40`, `0x2164c0` | Players | Confirmed: XInputGetState match, four controller handles, dead-zone/remapping arithmetic. |
+| Cache/background progress and UI time | `0x121120`, `0x120bf0`, `0x002141f0`, `0x00163820`, `0x0012b0e0`, `0x001479c3`, `0x155f80` | Shell, Game engine, UI | Likely phase labels: cache state and UI dispatch. `0x0012b0e0` produces frame timing; do not trust its missing decompiler return type. |
+| Network pre-update | `0x92f80`, `0x0008df50`, `0x680f0`, `0x59940`, `0x68250` | Network | Likely receive/pump phase: calls link-status refresh `0x0008d7e0`, transport/session helpers; matched XNetGetEthernetLinkStatus below it. |
+| Simulation timing | `0x00146660` → `0x001870a0` → `0x00137f70` | Shell, Players | Confirmed fixed-step budgeting and tick loop; likely player-control preparation at `0x001870a0`. |
+| Simulation tick(s) | `0x00137fe0` | all simulation groups | Confirmed: [Inside one tick](#inside-one-tick). Can execute zero or multiple times per frame. |
+| Network post-update | `0x0008dfc0` | Network | Likely send/session flush phase; called after ticks, and also on the inactive branch. Exact receive/send ownership below these two pumps needs packet traces. |
+| Frame-time updates / camera | `0x00137ed0`, `0x001554b0`, `0x0016f280` | Shell, Players | Confirmed variable-delta work and camera callback dispatch; likely observer smoothing at the last address. `0x137ed0` calls effects (`0x17bc40`, `0x17d690`, `0x176f60`), objects, sound, collision, render and camera helpers once per frame. |
+| Controller feedback | `0x00222a70` | Players | Likely: walks local players/controller state, accumulates timers, updates feedback values. |
+| Render / present | `0x00223240` → world or fallback render → `0x00013f10` | Render | Confirmed: normal renderer calls Swap through the presentation wrapper. Swap is gated while resource-cache countdowns are active. |
+| Sound service | `0x00125b40` | Sound | Confirmed sound-related frame service after rendering: voice/listener/cache helpers, sound state and DirectSound-dependent children. |
+| Tail | `0x681e0`, `0x222d80` | Network, Players | **Graph** order only. |
 
-Inside a simulated tick, inspected call order includes players-before
-`0x0014d3a0`, AI `0x001c83c0`, script scheduler `0x00209310`, object pre-physics
-`0x000b6f10`, Havok `0x001c3d30`, object post-physics `0x000b7060`, object
-finalisation `0x000b7150`, then players-after `0x0014d8b0`. Other game systems
-interleave these calls.
+### Inside one tick
 
-## Cache files, tags, strings, and allocation
+The direct calls of `game_tick` `0x137fe0` in call-site order (**Graph**;
+names on the `tick_phase_*` rows are assigned descriptions). Each phase
+runs once per tick.
 
-| Address / assigned name | Confidence | Evidence |
-|---|---|---|
-| `0x0018f1c0` `request_mainmenu` | Confirmed | Uses the mainmenu scenario-path literal at `0x004533e4`, builds game options, queues them through `0x0018e790`. |
-| `0x0018e810` / `0x0018e8b0` `process_transition` / `start_game` | Confirmed | Pending-options flags lead to teardown, cache acquisition `0x0018eaa0`, then game activation `0x0018f000`. |
-| `0x0018eaa0` `load_requested_scenario_cache` | Confirmed | Switch branch calls `0x001228f0` at `0x0018eae0`, then resource preparation and `0x0018ec60`. This branch is missing from Ghidra's abbreviated decompilation. |
-| `0x00214db0` `cache_path_build` | Confirmed | Xrefs `0x0045693c`/`0x0045694c`: map-file path formats, disc path and alternate storage prefixes. |
-| `0x002136c0` `cache_services_initialize` | Likely | Initializes cache records, language/build invalidation and backing-file setup. `0x00214a60` selects an opened cache record. |
-| `0x00122870` `cache_header_validate` | Confirmed | Tests `head`, `foot`, version 8, file-size/type/name constraints. Build compatibility is also checked through `0x00012130`. |
-| `0x001228f0` `cache_tags_load` | Confirmed | Copies a `0x800` header, allocates tag space, reads index/metadata, checks `tags`, publishes index and entry pointers, resolves scenario/globals roots. |
-| `0x00122d60` `cache_read_wait` | Confirmed | Submits via `0x00213760`, yields with SwitchToThread until completion, checks completed byte count. A fake successful file read without completion cannot satisfy it. |
-| `0x00122c10` `tag_get_checked` | Confirmed | Validates slot bounds and full salted datum; accepts group/parent/grandparent using `0x00122d00`; returns metadata pointer or zero. ID is in ECX and expected group is in EBX on this body. |
-| `0x00122d00` `tag_group_find` | Confirmed | Searches the index's 12-byte group records using `0x0013ddd0` and comparator `0x00122cf0`. |
-| `0x00122c70` `tag_iterator_next` | Confirmed | Walks 16-byte tag entries, skips absent group/datum slots, optionally filters through the same ancestry records. |
-| `0x0011c1b0` `scenario_switch_structure_bsp` | Confirmed | Reads scenario BSP block at `+0x210/+0x214`, stride `0x44`; invokes disposal/init callbacks and loads selected BSP/lightmap. |
-| `0x00122b40` `cache_bsp_load_and_fixup` | Confirmed | Checks `sbsp`; replaces BSP/lightmap tag-entry metadata pointers from region header. Critical because ordinary index entries need not contain resident BSP pointers. |
-| `0x0012c0d0`, `0x0012d8b0`, `0x002185d0` `texture/geometry/sound_cache_initialize` | Confirmed | Allocation-name xrefs at `0x004534d8`, `0x00453514`, `0x004570b0`; common cache constructor `0x0013d170`. Cache-content decoding remains outside this survey. |
+```text
+ #  address    phase                              group
+ 1  0x320560   CRT helpers (with 0x3212d6)        Maths/CRT/XDK
+ 2  0x0682e0   update record: build               Network
+ 3  0x0683a0   update record: apply               Network
+ 4  0x14d3a0   players before                     Players/input/camera/FP
+ 5  0x138db0   input and random                   Cache/tags/IO/pools/shell
+ 6  0x1c83c0   AI update                          AI
+ 7  0x1fb510   AI pool walk                       AI
+ 8  0x20b660   periodic sound walk                AI (dialogue window)
+ 9  0x15c150   game engine update                 Game engine
+10  0x195ed0   statistics                         Game engine
+11  0x209310   script update                      HaloScript
+12  0x138c10   cluster visibility                 Cache/tags/IO/pools/shell
+13  0x0b6f10   objects: pre-physics walk          Objects/units/weapons/vehicles
+14  0x1c3d30   world physics (Havok step)         Physics/Havok
+15  0x0b7060   objects: post-physics walk         Objects/units/weapons/vehicles
+16  0x0b7150   objects: finalise walk             Objects/units/weapons/vehicles
+17  0x2268e0   physics-side per-tick, save update Physics/Havok
+18  0x176e40   effects                            Effects
+19  0x0c1400   lights                             Objects/units/weapons/vehicles
+20  0x15ca10   post-game                          Game engine
+21  0x14d8b0   players after                      Players/input/camera/FP
+22  0x1df500   state 0x4f55ec update              Game engine
+23  0x138e40   game-over check                    Cache/tags/IO/pools/shell
+24  0x138eb0   script globals step                Cache/tags/IO/pools/shell
+25  0x226050   save policy                        Cache/tags/IO/pools/shell
+26  0x13c680   time clock                         Cache/tags/IO/pools/shell
+27  0x123430   object list update                 Cache/tags/IO/pools/shell
+28  0x225730   network flag decay                 Cache/tags/IO/pools/shell
+29  0x165dc1   first person                       Players/input/camera/FP
+30  0x153950   screen shake                       Players/input/camera/FP
+31  0x1917b2   HUD                                UI/HUD
+32  0x16f200   countdown requests                 Players/input/camera/FP
+33  0x0684e0   update record: close               Network
+```
 
-Important globals, confirmed by loader stores and subsequent reads:
-`0x00547700` is the **inline header buffer**, `0x00547f00` holds the tag-index
-pointer, `0x004e3b44` the tag-entry pointer, `0x004e0350` the scenario pointer,
-`0x004e034c` the globals pointer, `0x004e0348` the active BSP pointer, and
-`0x004e0344` the lightmap pointer. The header at `0x00547700` is copied
-inline, not fetched through another pointer.
+The tick ends by incrementing `game_time +8` (**Confirmed**). Within the
+order: input reaches players before AI decides; scripts run before the
+objects move; the object walks bracket the Havok step; effects and lights
+read the moved objects; first person, shake and the HUD read the finished
+tick.
 
-The root identities `scnr`/`matg` follow their index roles and layouts, rather
-than literal FourCC comparisons in every caller. Explicit local constants
-include `sbsp` at `0x00122b70`, `ltmp` at `0x0012def0`, `bitm` at
-`0x0012c654`, `obje` at `0x000a5bdb`, and `bipd`/`coll`/`phmo` in resource
-preparation `0x0011c840`. Constants alone identify an expected tag class, not a
-whole function. Read FourCCs as numeric little-endian storage, preserving
-punctuation in `snd!` and `ugh!`. [Format rules](../../formats/map/map-format.md)
+## Memory and data ownership
 
-**Rewrite constraint:** the checked accessor is only one path. The common
-release path inlines `(datum & 0xffff) * 0x10`, loads `0x004e3b44`, then takes
-entry `+8`. This survey found 995 distinct Ghidra function owners directly
-referencing that global. A Rust override must keep the published guest index
-and guest metadata addresses valid until those consumers are replaced. Do not
-silently replace engine behaviour with the stricter host parser: the checked
-accessor here sign-extends the low 16-bit slot, whereas the fast inline path
-masks it. Capture the actual contract for each entry.
+Who writes the engine's central globals and how many functions read them
+(**Graph**; one writer group means no other group writes the global
+itself). Game-state pools are bump-allocated from one arena (`0x4e6080`,
+cursor `0x4e6084`) that `0x123b30` sets up (**Confirmed**); the cursor has
+writers in 11 groups because each system's initialiser bumps it inline.
 
-### String IDs and localized menu text
+```text
+ writer                         global                                 functions touching, groups
+ Objects ─────────────────────▶ OBJECTS            0x4e0300  object headers    1,780   15
+ Shell ───────────────────────▶ TAG_ENTRIES        0x4e3b44  tag metadata      1,146   15
+ Shell (+UI pause) ───────────▶ GAME_TIME          0x510c54  ticks, rate         648   14
+ Shell, Objects, Network, HS ─▶ GAME_GLOBALS       0x4e6948  game globals        540   13
+ Players ─────────────────────▶ PLAYERS            0x4e8c24  16 players          414   13
+ Shell, Collision ────────────▶ SCENARIO           0x4e0350                      287   14
+ Shell, Collision ────────────▶ active BSP         0x4e0348                      207   15
+ Shell, Collision ────────────▶ GLOBALS_TAG        0x4e034c                      187   14
+ 12 groups ───────────────────▶ RANDOM_SEEDS       0x4e7408  shared seed         175   15
+ Game engine, UI, Effects ────▶ GAME_ENGINE        0x4e9ae8                      229 readers
+ Physics ─────────────────────▶ PHYSICS_COMPONENTS 0x51e9b8                      143 readers
+ AI ──────────────────────────▶ ACTORS             0x4f55f0                      782 readers, 5 groups
+ Network ─────────────────────▶ SIM_GLOBALS        0x4cf77c                       66 readers
+ Sound ───────────────────────▶ SOUND_* arrays     0x4e6378..                    sound only
+ 11 groups ───────────────────▶ arena cursor       0x4e6084                       45 writers
+```
 
-| Address / assigned name | Confidence | Evidence |
-|---|---|---|
-| `0x001a01e0` `locale_tables_load` | Confirmed | Allocates an eight-byte-per-entry index plus string blob and reads both through `0x00122d60`; marks locale resident. Called during `0x0018ec60`. |
-| `0x001a0180` `localized_tag_string_get` | Confirmed | Resolves a tag datum, selects language, reads the tag's range at `+0x10 + language*4`, calls `0x001a0350`. This matches `unic` language ranges. |
-| `0x001a02d0` `locale_string_id_find` | Confirmed | Scans a bounded locale-index range, compares the **full** string-ID key, returns blob base plus matched offset; miss returns an empty-string address. |
-| `0x001a0350` `localized_string_copy` | Confirmed | Requires loaded locale state, invokes lookup, conversion helper `0x00140440`, and bounded wide-string copy. |
+Of the 6,659 globals the graph records, 5,760 are touched by one group
+only, 899 by two or more, and 7 by all fifteen (**Graph**). The matrix
+below counts globals written by the row group and read by the column group.
 
-A StringID's high byte encodes length and low 24 bits its identifier
-(unverified here; see [map-format.md](../../formats/map/map-format.md) for the
-on-disc checks). The local **localized** resolver compares the packed
-value; do not strip its high byte before that comparison. The general
-StringID-to-debug/name-string resolver for the map header's string table was
-**not identified**. It is distinct from resolving menu text through `unic` and
-`matg`. Implement host-side indexed string names using the map reader, while
-preserving this runtime localisation path.
+|  | AI | HS | PHY | ANM | OBJ | COL | FX | PLY | GE | NET | UI | RND | SND | SHL | XDK |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| **AI** | | 7 | 2 | 2 | 7 | 4 | 2 | 5 | 3 | 1 | 7 | 4 | 2 | 6 | 2 |
+| **HS** | 8 | | 4 | 1 | 14 | 6 | 5 | 14 | 6 | 4 | 13 | 18 | 9 | 18 | 4 |
+| **PHY** | 3 | 0 | | 1 | 9 | 3 | 2 | 2 | 2 | 0 | 5 | 5 | 2 | 7 | 1 |
+| **ANM** | 7 | 0 | 0 | | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| **OBJ** | 6 | 8 | 8 | 3 | | 10 | 5 | 6 | 5 | 3 | 5 | 15 | 4 | 7 | 3 |
+| **COL** | 11 | 6 | 9 | 3 | 14 | | 8 | 10 | 4 | 7 | 8 | 12 | 7 | 10 | 5 |
+| **FX** | 2 | 1 | 6 | 1 | 6 | 3 | | 4 | 4 | 3 | 9 | 11 | 5 | 3 | 2 |
+| **PLY** | 6 | 9 | 4 | 1 | 9 | 4 | 7 | | 9 | 8 | 18 | 11 | 8 | 24 | 5 |
+| **GE** | 4 | 4 | 5 | 1 | 6 | 3 | 3 | 5 | | 10 | 16 | 4 | 4 | 5 | 2 |
+| **NET** | 4 | 3 | 4 | 1 | 4 | 2 | 4 | 15 | 16 | | 21 | 16 | 5 | 21 | 13 |
+| **UI** | 4 | 8 | 7 | 2 | 5 | 2 | 4 | 13 | 8 | 7 | | 18 | 6 | 20 | 7 |
+| **RND** | 4 | 13 | 10 | 1 | 14 | 9 | 11 | 15 | 9 | 16 | 23 | | 10 | 24 | 28 |
+| **SND** | 3 | 4 | 3 | 1 | 5 | 2 | 4 | 9 | 4 | 7 | 10 | 5 | | 16 | 4 |
+| **SHL** | 19 | 23 | 21 | 9 | 24 | 15 | 16 | 28 | 17 | 21 | 30 | 40 | 25 | | 18 |
+| **XDK** | 7 | 4 | 7 | 1 | 11 | 1 | 3 | 17 | 3 | 21 | 12 | 24 | 7 | 10 | |
 
-The runtime locale record: local code uses `matg + 0x188 + language*0x1c`,
-with two resident pointers followed by count/size/file offsets, so the count
-is at `matg + 0x190`.
-
-### Arenas, pools, and datums
-
-| Address / assigned name | Confidence | Evidence / rewrite boundary |
-|---|---|---|
-| `0x00123b30` `game_state_arena_initialize` | Confirmed | Gets backing from `0x00214f10`, clears `0x3fe000` bytes, sets header/global allocations using base `0x004e6080` and cursor `0x004e6084`. |
-| `0x00123dd0` `game_state_pool_new` | Confirmed | Bump-allocates a pool plus header from that arena and initialises it with `0x0018e250`. |
-| `0x0018e1f0` / `0x0018e2b0` `memory_pool_new` / `memory_pool_allocate` | Confirmed | Allocator-backed pool construction; aligned block allocation, owner pointer/backlinks and free-byte accounting. Shared by objects/UI. |
-| `0x0016b570` / `0x0016b5f0` / `0x0016b650` `data_new` / `data_initialize_contiguous` / `data_initialize` | Confirmed | Allocation and construction of named arrays with capacity, element stride, salt and occupancy bitmap. `0x0011cc20` is another arena-backed constructor. |
-| `0x0016b840` `datum_new` | Confirmed | Finds free bitmap slot, clears element, assigns/increments salt, returns `(salt << 16) | slot`; failure is all ones. |
-| `0x0016ba40` `datum_delete` | Confirmed | Clears occupancy bit and salt, updates free-slot/high-water/live-count fields; used by object rollback and script-thread retirement. |
-| `0x0016bc00` `data_next_index` | Confirmed | Searches occupancy bitmap up to array high-water mark. |
-| `0x0013d170` `lruv_cache_new` | Likely | Shared named animation/texture/geometry/sound-cache constructor over a data array. |
-
-These are good small Rust candidates once guest allocation identity and failure
-behaviour are reproduced. Array data and occupancy pointers are at `+0x44` and
-`+0x48`; the many inlined consumers make immediate conversion to Rust-owned
-collections unsafe for compatibility. Maintain generation/salt behaviour and
-allocation order before changing ownership.
-
-## Game state, objects, players, AI, and HaloScript
-
-| Address / assigned name | Confidence | Evidence |
-|---|---|---|
-| `0x001df3e0` skull stock / `0x004f55dc` skull array | Confirmed | `ice_cream_flavor_stock` (`0x2ac230`) passes the index in ESI; sets byte `n` of the 15-byte array once. The array is never cleared. See [skulls.md](../../extensions/game/skulls.md). |
-| `0x00146550` / `0x001465b0` `game_time_initialize` / `game_time_new_map` | Confirmed | First allocates `0x24` bytes and stores pointer at `0x00510c54`; second copies tick rate from game options and computes its reciprocal. Both need direct disassembly in this Ghidra project. |
-| `0x00146660` `game_time_budget_ticks` | Confirmed | Pause/state/speed checks, fractional accumulator, bounded whole-tick count and elapsed simulation time. |
-| `0x00137f70` / `0x00137fe0` `game_update_ticks` / `game_tick` | Confirmed | Loop over budgeted ticks; latter updates subsystems and increments `game_time +8`. Time step is `+4`, tick rate is `+2`, speed is `+0xc`. |
-| `0x000b67c0` `objects_initialize` | Confirmed | Allocates 2,048 twelve-byte object headers and a one-MiB object pool; name references at `0x0045322c`/`0x00453224`; stores `0x004e0300` and `0x004de2ec`. |
-| `0x000b7b40` `object_new` | Confirmed | Resolves definition tag, chooses type descriptor at `0x00468630`, allocates datum/body, initialises transform/attachments/vitality/physics, invokes type initialisation, rolls back on failure. Returns salted object ID. |
-| `0x000bc280` `object_header_and_body_allocate` | Confirmed | Calls datum allocator and memory-pool allocator, stores body pointer at object-header `+8`, zeros body; rollback deletes header. |
-| `0x000badc0` `object_get_with_type_mask` | Likely | Used by player-from-unit and camera/object helpers with allowed-type masks. Verify failure/salt checks before overriding. |
-| `0x00108a90` `object_type_new_dispatch` | Confirmed | Called from object_new after common allocation; walks the descriptor ancestry list at `+0x84` and invokes callback `+0x2c`. |
-| `0x00108c60` / `0x00108cd0` `object_type_update` / `object_type_post_physics` | Confirmed | Walk the same descriptor ancestry, invoking `+0x40` / `+0x44`; reached through `0x000bc470` / `0x000bc820`. |
-| `0x000c4410` / `0x000c6b30` `unit_new` / `unit_update` | Confirmed callback roles | The `unit` descriptor at `0x004679b0` supplies these at `+0x2c` / `+0x40`; biped ancestry includes it. Full behaviours are not audited. |
-| `0x000dc540` / `0x000dd360` / `0x000dd990` `biped_new` / `biped_update` / `biped_post_physics` | Confirmed callback roles | The `bipd` descriptor at `0x00467a78` supplies `+0x2c` / `+0x40` / `+0x44`; biped_new calls `0x000de4c0`. |
-| `0x0014b4b0` `players_initialize` | Confirmed | Allocates 16 entries of stride `0x21c`; players-name xref `0x00453984`, published pointer `0x004e8c24`. |
-| `0x0014de70` / `0x0014de90` `local_player_get_player_index` / `player_index_from_unit_index` | Confirmed | Local-player mapping and unit-to-player access. The latter reads unit `+0x13c` here. |
-| `0x001c7790` / `0x001c79e0` `ai_initialize` / `ai_initialize_for_new_map` | Likely | Lifecycle-table slots. |
-| `0x001c83c0` `ai_update` | Confirmed | Called per tick, gates on AI globals `0x004f55d0`, invokes actor/squad/behaviour work. Actor array at `0x004f55f0` has extensive local consumers. |
-| `0x00257d00` `ai_command_scripts_initialize` | Confirmed | Allocates command-script and joint-command-script arrays; diagnostic-name xrefs `0x0045a690`/`0x0045a678`. |
-| `0x0020a700` / `0x00208ff0` `hs_initialize` / `hs_runtime_initialize` | Confirmed | Script-node array has stride `0x14`; runtime creates named thread/global arrays and publishes pointers. |
-| `0x00209310` `hs_update` | Confirmed | Walks script-thread datums, compares wake tick with `game_time +8`, executes ready threads via `0x00209850`. |
-| `0x00209850` `hs_thread_execute` | Confirmed | Uses scenario scripts, node array, thread stack frames; dispatches builtins through table `0x004744e0` or expression handling `0x00209bf0`. |
-
-The game-time structure is `0x24` bytes; the local tick rate is read from
-options, and this survey does not hard-code
-30 Hz as a universally valid runtime contract.
-
-Object headers and variable-size object bodies are separate. The local common
-body initialises type at `+0xaa`; type descriptors fan out to biped, vehicle,
-weapon and other behaviours. Type slot zero at `0x00468630` points to the biped
-descriptor. Its ancestry list is object (`0x004678e8`, `obje`), unit
-(`0x004679b0`, `unit`), biped (`0x00467a78`, `bipd`), then null. The FourCC
-at descriptor `+4`, short diagnostic name, and actual dispatcher offsets
-establish the callback roles above. Their bodies are discoverable with
-`h2 disasm` even where Ghidra has no function. The unit's player datum is
-read at `+0x13c` by the Xbox helper.
-
-HaloScript globals are `0x004f9394` nodes, `0x004f9384` threads,
-`0x004f9380` globals. The scheduler uses
-`0x418`-byte thread records and script nodes with `0x14` stride. Runtime execution
-is not a console text parser.
-
-**Rewrite order:** datums first, common object identity next, type-specific
-behaviour later. Keep the scheduler and reached script opcodes working for menu
-camera/UI behaviour. A blank AI state is not proof that all AI lifecycle hooks
-can be removed; retain generated initialisation until a menu trace proves which
-work is unnecessary.
-
-## Rendering, camera, and UI
-
-| Address / assigned name | Confidence | Evidence |
-|---|---|---|
-| `0x00012560` `rasterizer_initialize` | Confirmed | Creates normal device through `0x000128c0`, sets render states/palettes, creates resources and geometry/texture caches. |
-| `0x00012490` / `0x000128c0` `boot_device_create` / `game_device_create` | Confirmed | Two direct calls into SDK creation, at `0x00012526` and `0x000129cd` respectively. |
-| `0x003f5240` `Direct3D_CreateDevice` | Confirmed | Unique D3D8LTCG match and device construction/body inspection. Custom register ABI; not desktop D3D8's COM signature. |
-| `0x00223240` `render_frame_and_present` | Confirmed | Chooses `0x002234e0` when game/BSP state is ready, otherwise `0x002232a0`; then presents when resource-cache counters allow. |
-| `0x002234e0` `render_game_views` | Confirmed | Builds per-player/cinematic viewport and camera records; invokes `0x0002b5d0`. |
-| `0x0002b5d0` `render_views` | Confirmed | Begin-frame setup, loops view records, selects game-view `0x0002b790` or alternate view, ends drawing. |
-| `0x0002b790` / `0x0002ba10` `render_game_view` / `render_view_scene` | Likely | Camera/player preparation, render-state setup, scene passes, then UI composition `0x00147af1`. |
-| `0x00013680` / `0x0002bcd0` `select_scene_passes` / `render_scene_passes` | Likely | Repeated scene-pass dispatch with render-target/state changes; exact pass taxonomy is not recovered. |
-| `0x00041040` `submit_structure_or_model_geometry` | Likely | Branches between active BSP cluster/instance records and render-model tag geometry, then shader/material and vertex/index submission callbacks. Strong choke point for separating asset interpretation from D3D. |
-| `0x0003d270` `object_render_cache_initialize` | Confirmed | Cached-object-render-state diagnostic xref at `0x004508c0`, data-array initialisation. |
-| `0x001554b0` `director_update` | Confirmed | Dispatches camera callbacks per local player; explicitly recognises scripted and first-person callback addresses. |
-| `0x0016c840` / `0x0023c110` `scripted_camera_update` / `first_person_camera_update` | Confirmed | Local director references. Following/dead cameras at `0x0023cbb0`/`0x0023de50` are unverified (not inspected). |
-| `0x00187130` `player_control_get_field_of_view` | Confirmed | Observer default `[0x54e854]`, else the unit definition's camera FOV (`+0xcc`) divided by the zoom magnification (`0xc8880`). Only caller `0x23c202`; hooked for the FOV setting ([settings-menu.md](../../formats/settings/settings-menu.md) "Field of view"). |
-| `0x0023bd70` | Likely | Following (vehicle) camera: sets its FOV from `[0x54e854]`. |
-| `0x00171d90` | Likely | Observer camera result: vertical FOV `+0x4c` from horizontal `+0x38` and aspect, scale `+0x50`. |
-| `0x0002f800` | Likely | Render camera from observer camera (FOV `+0x4c` to `+0x28`, split-screen factors). |
-| `0x0016f280` `observer_update` | Likely | Called after director with frame delta; observer/camera state feeds view records. |
-| `0x00147af1` `ui_render_layers` | Confirmed | Draws several UI object layers via virtual callbacks, screen overlays/fades; called by both world-view and fallback rendering. |
-| `0x001a474c` `ui_memory_initialize` | Confirmed | UI-pool diagnostic at `0x00454a94`; configures shared memory-pool allocator. `0x001a480d` creates UI data arrays. |
-| `0x00013f10` `rasterizer_present` | Confirmed | Optional readback path, backbuffer scaling, SDK Swap at callsite `0x000140fc`, TV settings, frame counter. |
-| `0x003f9d00` `D3DDevice_Swap` | Confirmed | D3D8LTCG signature plus callers. This is the present boundary found here; no separately established desktop-style `Present` entry. |
-
-Structure rendering is distributed: `0x00041040` consumes active BSP fields
-including cluster/instance metadata, while `0x0003c3c0` handles another
-structure-specific block. Object rendering shares material/geometry submission;
-there is no confirmed single `render_objects` wrapper yet. Follow object-render
-cache pointer `0x00509434` and scene submissions instead of calling every
-low-address renderer routine a BSP renderer. `mode`, `bitm`, shader families,
-`sbsp` and `ltmp` are relevant asset classes; their role does not prove a literal
-FourCC test exists in each path.
-
-For the menu, `wgtz`/`wigl`/
-`wgit`, `unic`, bitmaps, fonts and scenario background assets are the relevant
-public tag families, but this survey has not assigned all their constructors.
-The font initialisation at `0x00121fc0`, localized resolver above, and per-layer
-virtual calls are concrete entry points. Profile-list constructor `0x00249f0d`
-has a diagnostic xref at `0x00459efc`; it is not the entire main-menu constructor.
-
-**The D3D boundary is more than CreateDevice and Swap.** State setters,
-resource methods and GPU push-buffer work are linked/inlined into engine code.
-The D3D section
-has 237 analyser starts and 57,105 decoded code bytes; the section's virtual
-size is 78,948 bytes, including data/tails. [LTCG and boundary design](../../recompiler/README.md)
-
-## Sound, physics, networking, and persistence
-
-| Subsystem / anchors | Confidence | Evidence |
-|---|---|---|
-| Sound initialisation `0x001253d0` → `0x0021e4b0` → `0x0037d797` | Confirmed | Named source/cache/controller arrays; DirectSoundCreate match, capabilities, distance/rolloff/doppler settings, buffer creation/play. |
-| Sound frame service `0x00125b40`; looping `0x0021a0c0`; effects `0x0021d490` | Confirmed | Allocation names, shared sound globals, cache/listener helpers. `snd!` expected-group constant at `0x00188c03` is in an object-related sound path. |
-| Havok world setup `0x001c2d40` → `0x003101c0` | Confirmed | Publishes world pointer `0x0051e9a4`; constructor has Havok version-mismatch diagnostic and hkWorld source-file xref `0x00413978`. Presence of Havok is established; exact product/version is not inferred from the numeric compatibility token. |
-| Havok BSP integration `0x001c2910` | Confirmed | Diagnostic at `0x004558f0` describes building BSP physics; reads active BSP and creates collision representation. |
-| Physics step `0x001c3d30` → `0x00311100` | Confirmed wrapper; likely inner step identity | Called between object phases; reads tick delta and world pointer, manages x87/MXCSR, invokes Havok and collision callbacks. |
-| Collision query `0x0016a8e0` | Likely sphere/world contact query | Geometry/planes, radius and contact adjustment math, used by effects; exact API name and argument ABI are unresolved. Collision includes Halo geometry queries as well as Havok. |
-| Transport `0x000b4d50`, `0x000b4fa0`, `0x000b5000`, `0x000b5060`, `0x000b5110` | Guess: create/read/write/read-from/write-to | SDK/XNet-linked neighborhood; roles unverified, full socket ABI and error paths not audited. |
-| Network pumps `0x0008df50` / `0x0008dfc0` | Likely semantic phases | Link polling via `0x0008d7e0` reaches matched XNetGetEthernetLinkStatus `0x0036c47d`; state/session operations surround ticks. Do not remove local simulation merely because Xbox Live is offline. |
-| Simulation lifecycle `0x00067e30`, tick envelope `0x000683a0` / `0x000684e0` | Likely | Lifecycle slot plus calls enclosing game_tick. Multiplayer/session and local simulation boundaries still need a runtime trace. |
-| Preferences `0x00121350` | Confirmed | File-path xref `0x0045333c`, async read, XCalculateSignature calls, version/size checks and defaults on invalid/missing data. |
-| Save backing `0x00214f80`; snapshot/export `0x00124490` | Confirmed backing-file roles; likely snapshot semantics | Save-file path xref `0x00456968`; binary-output path references `0x004534a0`/`0x004534b0`. These identify I/O roles, not a complete save-game contract. |
-| Profile/config cache `0x0007fa40` / `0x0007fb50`; profile type naming `0x00216b60` | Likely cache read/write; confirmed type naming | Shared configuration-cache pathname at `0x00450c68`; profile/variant naming branches. UI and persistence are separate parts of the profile flow. |
-
-The linked middleware sizes are measurable even when engine ownership is not:
-DSOUND has 476 analyser starts / 47,892 decoded bytes; WMADEC 144 / 45,803;
-XONLINE 913 / 182,012; XNET 381 / 77,836. These are discovery/code-byte counts,
-not API counts. WMADEC contains substantial undecoded content. Havok is mixed
-into `.text`, not a convenient separately named section. Bink has its own
-sections; a movie-only display must not be mistaken for the menu-map renderer.
+The shell row is the source of the most shared data (tag roots, time,
+globals, arena). Collision's row is wider than Objects' because the BSP
+switch publishes the scenario roots. Render writes the most globals that
+D3D code reads (XDK column).
 
 ## Size, coupling, and rewrite priority
 
-**Size estimates below are survey windows, not recovered module boundaries.**
-`functions` counts analyser starts in the stated half-open address windows;
-`bytes` is their summed address span, including alignment, embedded tables and
-possibly neighbouring systems. They exclude out-of-line code elsewhere. Window
-ownership is **guess**; counts/spans are measured. This avoids pretending a
-partial symbol map establishes complete subsystem totals. Startup/frame is
-scattered; its row measures selected known bodies instead.
+Distinct direct call pairs from the row group to the column group
+(**Graph**). Sizes per group are in [The groups](#the-groups); the order in
+which subsystems are rewritten is in [sim-rewrite.md](../../rewrites/sim-rewrite.md)
+and [lifted-to-rust-map.md](../../rewrites/sim-bridge/lifted-to-rust-map.md#the-order).
 
-The order in which subsystems are rewritten is in
-[sim-rewrite.md](../../rewrites/sim-rewrite.md) for the simulation; the feature pages of
-each area say the rest.
+|  | AI | HS | PHY | ANM | OBJ | COL | FX | PLY | GE | NET | UI | RND | SND | SHL | XDK |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| **AI** | | 7 | 22 | 2 | 510 | 45 | 2 | 1 | 56 | 14 | 11 | 31 | 13 | 105 | 189 |
+| **HS** | 117 | | 11 | 1 | 156 | 22 | 2 | 24 | 5 | 0 | 23 | 40 | 25 | 55 | 63 |
+| **PHY** | 6 | 3 | | 62 | 127 | 10 | 12 | 14 | 61 | 48 | 24 | 25 | 5 | 39 | 161 |
+| **ANM** | 5 | 4 | 11 | | 16 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 9 | 12 |
+| **OBJ** | 74 | 6 | 224 | 182 | | 80 | 53 | 51 | 43 | 53 | 37 | 84 | 27 | 97 | 264 |
+| **COL** | 12 | 0 | 14 | 2 | 13 | | 2 | 9 | 1 | 0 | 5 | 2 | 0 | 16 | 19 |
+| **FX** | 1 | 0 | 12 | 0 | 48 | 19 | | 36 | 53 | 17 | 29 | 42 | 9 | 77 | 47 |
+| **PLY** | 7 | 6 | 11 | 38 | 209 | 24 | 16 | | 48 | 38 | 43 | 50 | 18 | 54 | 187 |
+| **GE** | 1 | 0 | 8 | 0 | 50 | 2 | 16 | 40 | | 45 | 61 | 31 | 2 | 39 | 48 |
+| **NET** | 1 | 0 | 19 | 0 | 126 | 1 | 0 | 115 | 294 | | 34 | 119 | 2 | 70 | 543 |
+| **UI** | 47 | 1 | 38 | 4 | 130 | 21 | 45 | 189 | 178 | 608 | | 251 | 37 | 416 | 288 |
+| **RND** | 0 | 0 | 15 | 0 | 97 | 6 | 42 | 27 | 22 | 26 | 14 | | 6 | 104 | 862 |
+| **SND** | 5 | 6 | 0 | 0 | 35 | 10 | 5 | 37 | 6 | 0 | 5 | 5 | | 66 | 146 |
+| **SHL** | 7 | 3 | 36 | 4 | 30 | 14 | 9 | 59 | 26 | 28 | 61 | 48 | 32 | | 228 |
+| **XDK** | 2 | 0 | 419 | 17 | 64 | 12 | 44 | 13 | 42 | 83 | 22 | 56 | 0 | 40 | |
 
-| Subsystem | Survey size: functions / bytes | Window(s), hex | Coupling |
-|---|---:|---|---|
-| Startup/frame orchestration | ≥10 / 1,679 body bytes | Explicit anchors below | Very high; lifecycle callbacks, threads, all services |
-| Cache/tag core | 46 / 8,048 | `122870–122f90`, `2136c0–214f10` | Very high fan-out; relatively small loader core |
-| Localized strings | 6 / 560 | `1a0180–1a03b0` | Moderate; tags, locale blobs, conversion/fonts |
-| Datum/pool primitives | 30 / 3,120 | `16b570–16bc90`, `18e1f0–18e700` | Very high; inlined layout users |
-| Game time core | 9 / 1,088 | `146550–146990` | High; simulation, scripts, camera, audio |
-| Objects/units/weapons | 1,194 / 415,328 | `0b67c0–11be20` | Very high; physics, tags, network, animation |
-| Player core | 98 / 33,728 | `14b4b0–153870` | High; input, objects, simulation |
-| AI actor neighborhood | 426 / 112,176 | `1a6f70–1c25a0` | Very high; objects, world queries, scripts |
-| HaloScript core | 65 / 12,784 | `207cf0–20aee0` | High; builtin dispatch reaches most engine systems |
-| Rasterizer/renderer core | 641 / 265,120 | `012560–053100` | Very high; resource caches, materials, GPU state |
-| Camera neighborhoods | 76 / 20,016 | `1552e0–155f70`, `16c840–1709e0` | High; script/player/observer/view state |
-| Sound core | 164 / 41,984 | `2185d0–2229d0` | High; cache, objects, workers, SDK |
-| Physics integration | 97 / 20,976 | `1c25a0–1c7790` | Very high; excludes Havok library and other collision code |
-| UI neighborhood | 582 / 57,616 | `22e000–23c110` | High; vtables, strings, input, profiles, renderer |
-| Network core | 2,032 / 400,976 | `053420–0b5270` | Very high; session and simulation cross gameplay |
-| Save/profile core | 93 / 11,328 | `214f80–217bc0` | Moderate/high; VFS, signatures, UI, async work |
-
-The 10 startup/body anchors are `2d0aee`, `12190`, `12000`, `12420`, `12b400`,
-`137c20`, `12b690`, `12b450`, `137f70`, `137fe0`. Their sizes are the existing
-Ghidra body's address counts; they are a lower bound, not a startup-module total.
-Other rows deliberately use a different, explicitly labeled window metric.
-Do not sum this table into a total engine size.
-
-Coupling also has direct evidence: unique Ghidra function owners referencing
-object-array pointer `0x004e0300`: **1,387**; tag entries `0x004e3b44`: **995**;
-game time `0x00510c54`: **486**; actor array `0x004f55f0`: **502**; active BSP
-`0x004e0348`: **184**. These are consumers, not subsystem-owned function counts,
-and omit indirect aliases and Ghidra's undiscovered functions. They show how much outside code reads each structure directly.
+Of 39,005 direct pairs, 27,423 stay inside a group and 11,582 cross one
+(**Graph**). Coupling through data is as strong: 1,780 functions in all 15
+groups touch `OBJECTS`, 1,146 touch `TAG_ENTRIES`, 648 touch `GAME_TIME`,
+782 read `ACTORS` and 207 the active BSP. These are consumers, not
+subsystem-owned function counts. They show how much outside code reads
+each structure directly, which is what a rewrite of the structure's owner
+has to keep valid.
 
 ## Top 20 functions to understand first
 
@@ -379,7 +409,7 @@ smallest safe rewrite is not always the earliest function executed.
 | 8 | `0x00122c10` `tag_get_checked` | Confirmed | Small salt/group-aware Rust target and reference for inline accesses. |
 | 9 | `0x0011c1b0` `scenario_switch_structure_bsp` | Confirmed | Owns BSP/lightmap residency and lifecycle transitions. |
 | 10 | `0x0016b840` `datum_new` | Confirmed | Small shared foundation for objects, scripts and UI lists. |
-| 11 | `0x001a02d0` `locale_string_id_find` | Confirmed | Small deterministic path from packed StringID to localized bytes. |
+| 11 | `0x001a02d0` `locale_string_id_find` | Confirmed | Small deterministic path from packed StringID to localised bytes. |
 | 12 | `0x000128c0` `game_device_create` | Confirmed | Recover Halo's actual device parameters and output handle. |
 | 13 | `0x003f5240` `Direct3D_CreateDevice` | Confirmed | First normal-renderer SDK replacement and custom ABI boundary. |
 | 14 | `0x00223240` `render_frame_and_present` | Confirmed | Distinguishes active world rendering, fallback rendering, and skipped swaps. |
@@ -406,25 +436,34 @@ target/release/h2 disasm disc/default.xbe 0x2d0a7a 35
 target/release/h2 disasm disc/default.xbe 0x18eaa0 60
 scripts/ghidra decompile 0x12b450
 scripts/ghidra x-ref to 0x4e3b44
-scripts/ghidra x-ref to 0x3f9d00
 target/release/h2 symbols disc/default.xbe --list --no-xcheck
+h2 graph callers 0x1c83c0            # who calls a function, by edge kind
+h2 graph touches 0x4e0300            # who reads and writes a global
+python3 scripts/sim-attribution/engine_map.py group "AI"
+python3 scripts/sim-attribution/engine_map.py order 0x12b450
 ```
 
-The survey joined Ghidra instruction references to function owners and inspected
-selected decompilations, then used `h2 disasm` for absent entries/switch arms.
-Raw pointer scans were only candidate generators; relevant candidates were
-checked against instructions. Size-window counts use analyser starts, while
-coupling counts use unique Ghidra owners with direct references to the named
-global. Neither uses transitive call-graph reachability as subsystem ownership.
+The first survey joined Ghidra instruction references to function owners
+and inspected selected decompilations, then used `h2 disasm` for absent
+entries and switch arms. Raw pointer scans were only candidate generators;
+relevant candidates were checked against instructions. The group counts,
+matrices and orders come from the graph database through
+`engine_map.py`; group membership is by window, not by transitive
+reachability.
 
 ## Not verified
 
-- the unit/biped callback behaviours;
-- a general StringID-to-name resolver, if one exists;
-- the names of individual render passes and UI constructors;
-- every register/stack ABI;
-- menu scripts, asynchronous resource completion and offline simulation conditions;
-- actual menu-frame reachability.
+- The unit/biped callback behaviours.
+- A general StringID-to-name resolver, if one exists.
+- The names of individual render passes and UI constructors.
+- Every register/stack ABI.
+- Menu scripts, asynchronous resource completion and offline simulation conditions.
+- Actual menu-frame reachability, and which tick phases run on the menu.
+- Group membership where the owner map is L (3,223 functions) and the
+  unaligned-address rule (2,074 functions below `0x2d0000`).
+- What the graph cannot see: data handed through a pointer a function got
+  from a call (object bodies, pool elements), argument registers and stack
+  frames, the 2,826 unresolved indirect call sites, and code no edge reaches.
 
 No confidence label here substitutes for those runtime checks.
 
@@ -438,41 +477,40 @@ No confidence label here substitutes for those runtime checks.
 
 ## Collision and physics model layouts
 
-In [engine-map-formats.md](formats.md).
+In [formats.md](formats.md#collision-and-physics-model-layouts).
 
 ## UI tag walkers
 
-In [engine-map-formats.md](formats.md).
+In [formats.md](formats.md#ui-tag-walkers).
 
 ## Animation graphs (`jmad`) and animation decompression
 
-In [engine-map-formats.md](formats.md).
+In [formats.md](formats.md#animation-graphs-jmad-and-animation-decompression).
 
 ## Bink player and movie wrapper
 
-In [engine-map-formats.md](formats.md).
+In [formats.md](formats.md#bink-player-and-movie-wrapper).
 
 ## Effects: damage, contrail, decal, light, lens flare
 
-In [engine-map-formats.md](formats.md).
+In [formats.md](formats.md#effects-damage-contrail-decal-light-lens-flare).
 
 ## Effects: function evaluator
 
-In [engine-map-formats.md](formats.md).
+In [formats.md](formats.md#effects-function-evaluator).
 
 ## Effects: particles and particle movement
 
-In [engine-map-formats.md](formats.md).
+In [formats.md](formats.md#effects-particles-and-particle-movement).
 
 ## Effects: effects, events, parts, particle systems
 
-In [engine-map-formats.md](formats.md).
+In [formats.md](formats.md#effects-effects-events-parts-particle-systems).
 
 ## Object definitions and models
 
-In [engine-map-formats.md](formats.md).
+In [formats.md](formats.md#object-definitions-and-models).
 
 ## Shader instance setup
 
-In [engine-map-formats.md](formats.md).
-
+In [formats.md](formats.md#shader-instance-setup).
