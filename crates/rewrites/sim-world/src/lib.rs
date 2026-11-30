@@ -15,7 +15,7 @@ pub mod save;
 pub mod schedule;
 
 pub use hash::Fnv64;
-pub use pool::{Handle, Pool, Record, StaleHandle};
+pub use pool::{Handle, Pool, Record, Source, StaleHandle};
 pub use rng::Rng;
 pub use save::{BUILD_STAMP, Reader, RestoreError, Writer};
 pub use schedule::{

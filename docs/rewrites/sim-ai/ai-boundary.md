@@ -130,9 +130,45 @@ The rule that makes a cut this wide cheap (**Design**; it is rule (c) of
 | Rust calls a retail function | `x::<group>::f<addr>`, a guest call |
 
 So the AI's arrays stay in guest memory in retail's layout and `Ai` reads
-them in place. A whole-array import at each callout
-([ai-port-plan.md](ai-port-plan.md), "Rules and limits") has no place in a
-permanent boundary: the first lane removes it.
+them in place (**Built**). A crossing moves no whole array:
+
+```
+ crossing in                     the port runs                  crossing out
+ (Ai::refresh)                   (Pool::get / get_mut)          (Ai::scatter)
+ ┌───────────────────────┐       ┌─────────────────────────┐    ┌───────────────────────┐
+ │ per array: header,    │       │ first touch of a slot:  │    │ the dirty slots the   │
+ │ bitmap, set bits'     │ ───▶  │ its record read through │──▶ │ pool holds, then the  │
+ │ salts; the blocks     │       │ the GuestReader, kept   │    │ header words; the     │
+ │ no record             │       │ until the next crossing │    │ blocks                │
+ └───────────────────────┘       └─────────────────────────┘    └───────────────────────┘
+```
+
+| Part | Where | What it does |
+|---|---|---|
+| `Pool::in_place` | `sim-world/src/pool.rs` | a pool built from salts and a `Source`; a live slot's record is a `OnceLock` filled from the source the first time `get`, `get_mut`, `iter`, `free` or `encode` reaches it |
+| `Pool::get_loaded` | same | the record if the pool holds it, never reading the source: what a scatter writes |
+| `Ai::refresh` | `sim-ai/src/guest.rs` | each array's header, bitmap and set bits' salts (`Take::InPlace`); the blocks and words as before |
+| `InPlace<T>` | same | the `Source`: `T::SIZE` bytes at `data + i * T::SIZE`, through the process's `GuestReader` |
+| `set_reader`, `reader_of` | same | every crossing in sets the reader from its own `Cx` (`Callouts::memory` in the row, the entry's `Cx` in `run_entry`) |
+| `Ai::import` | same | every record now (`Take::Whole`): the harnesses' read, whose memory is gone after it |
+
+The crossings in are `enter` and `body` in `engine/src/ai_update/row.rs`,
+`import_ai` in `sim-bridge/src/world.rs` (a callout's seam),
+`take_stores` in `sim-bridge/src/sim_ai_host.rs` and `run_entry` in
+`sim-bridge/src/sim_ai_entries.rs`. Every crossing out scatters first, so
+a refresh drops what the pool held and loses nothing. A slot never loaded
+is the guest's record already: the scatter skips it even when it is dirty.
+
+A load takes guest memory for itself, so a slot loaded inside a memory
+closure would take the runtime's memory lock twice. The crossings' own
+closures (`refresh`, `scatter`) touch no unloaded slot, and a load inside
+one panics by name. The swap of `Ai` around a callout (`exchange`) moves
+the pools' slot vectors and the blocks, not records.
+
+Headroom ([sim-rewrite.md](../sim-rewrite.md), §1): a crossing's cost is
+the header, the bitmap and two bytes per live slot, whatever the record
+size or the slot count, and a tick reads only the records its ports
+touch. A larger actor array costs a crossing its salts, not its records.
 
 ## Interfaces
 

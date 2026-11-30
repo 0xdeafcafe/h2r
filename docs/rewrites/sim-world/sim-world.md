@@ -45,6 +45,12 @@ because its guest copy is not known to agree. The bits are not state: they
 are not saved and not hashed. `ObjectTable`, `LightTable` and `EffectTable`
 pass the three calls through, and `PlayersState.players` is the pool itself.
 
+A pool built by `in_place` (the AI's arrays, `sim_ai::Ai::refresh`) holds
+the salts and no record: each live record is read from the pool's `Source`
+the first time it is touched, and `get_loaded` answers without reading.
+Its scatter writes the dirty slots it holds and skips the ones it never
+loaded ([ai-boundary.md](../sim-ai/ai-boundary.md), "Two copies, one state").
+
 `ObjectTable::scatter_slots` writes only the given slots (header, bitmap
 word, body, allocation state), and `agrees_with` compares the table's
 allocation state with the arena's. The object writers (`b9890`, `bc300`,
