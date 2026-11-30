@@ -220,6 +220,21 @@ pub async fn f26d100(cx: &mut AiCx<'_>, up: u32, out_at: u32, origin: [u32; 3]) 
     crate::firing_positions::eval::f26d100(cx, up, out_at, origin).await
 }
 
+/// `26d100` as `26bfa0` calls it: the same cast with the out point a block of four words the call fills (`edx`), the
+/// origin a point of three; the sector (`eax`) and the out point as the callee left it.
+pub async fn f26d100_into(cx: &mut AiCx<'_>, up: u32, out: [u32; 4], origin: [u32; 3]) -> (u32, [u32; 4]) {
+    let mut record = [0u32; 23];
+    record[9] = 0xffff;
+    let mut mem = [
+        Some(Mem::new(Slot::Reg(Reg::Ecx), &record)),
+        Some(Mem::new(Slot::Stack(0), &origin)),
+        Some(Mem::new(Slot::Reg(Reg::Edx), &out)),
+    ];
+    let sector = call_mem(cx, 0x26d100, &[(Reg::Eax, up)], &[0], &mut mem).await.eax;
+    let w = &mem[2].as_ref().expect("the point comes back").words;
+    (sector, [w[0], w[1], w[2], w[3]])
+}
+
 /// `270240` (`edx` and `ecx` two words, stack: the unit, a pointer to the point, a pointer to the 13-word matrix out):
 /// the actor's frame for a point, `al` set when it made one.
 pub async fn f270240(cx: &mut AiCx<'_>, a: u32, b: u32, unit: u32, point: [f32; 3]) -> Option<[u32; 13]> {

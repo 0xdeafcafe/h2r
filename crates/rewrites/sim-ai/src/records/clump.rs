@@ -13,6 +13,12 @@ guest_layout::record! {
         /// The first actor of the clump, none when it has none (`1c89b0`); the rest follow the
         /// actors' `next_in_clump`.
         first_actor @ 0x18: u32,
+        /// A signed count the density test `26bc60` sums over the clumps of a side.
+        o10 @ 0x10: i16,
+        /// The tick the clump's age (`26b660`) counts from.
+        o28 @ 0x28: u32,
+        /// The tick `26b770` last stamped.
+        o40 @ 0x40: u32,
         /// A count `1c95d0` compares with 3.
         /// Set while the clump is in use (`268510`).
         active @ 0x1c: u8,
