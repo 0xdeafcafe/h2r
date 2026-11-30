@@ -40,6 +40,9 @@ export interface Room {
   /** The TV's replica's message overlay (dashboard.ts `TvReplica`): retail's
    * TellUser and AskQuestion on the tube, with the page's buttons over them. */
   readonly tv: TvReplica;
+  /** Put the TV's replica on a level at once, without its flight: the
+   * Games screen the site left when it sent the visitor in to play. */
+  tvStartsOn(screen: "games"): void;
   /** The site's main menu on the TV: its words, top to bottom, the item
    * selected, and the site's own words, which the TV's crossfade into on the
    * way into the glass (dashboard.ts, `WORDS_SWAP`). */
@@ -1222,6 +1225,7 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
     sound,
     picture: () => dashboard.picture(),
     get tv() { return dashboard.replica; },
+    tvStartsOn: (screen) => { dashboard.startOn(screen); wake(); },
     menu: (words, selected, site) => dashboard.menu(words, selected, site),
     steer(by) {
       if (covered || !inRoom(state.phase)) return;

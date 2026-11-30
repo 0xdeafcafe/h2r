@@ -30,8 +30,10 @@ aspect (1.5 or 1.875) with its own field of view, near 0.1 and far 1000.
 While a layer is shown it owns the input, as the retail binds its
 Joystick: `move`, `select`, `press` and `goTo` do nothing, `pods()` is
 empty so the page hides its pod buttons, `hoverPod` lights nothing, and the
-Games screen's `act` and `point` do nothing. The room's TV draws the scene
-alone, without its layers.
+Games screen's `act` and `point` do nothing. The room's TV draws the
+layers too, over its level (`web/src/halo2/dashboard.ts`), for the
+install's TellUser and AskQuestion
+([web-room-tv.md](../../../apps/h2-web/web-room-tv.md), "The replica's messages").
 
 The layers draw in the retail file's order: the keyboard, the message,
 then the wait cursor, so a message shows over the keyboard.

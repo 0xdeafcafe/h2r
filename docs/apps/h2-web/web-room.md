@@ -72,7 +72,7 @@ install's view for the CD player ([web-room-install.md](web-room-install.md)).
 | A click on | `title`, `nodisc` | other phases |
 |---|---|---|
 | the Xbox: its box, tray, eject and power buttons, jewel | open your Halo 2 ISO | nothing |
-| the game case | continue with the remembered disc, the game then playing on the TV with the camera on the couch ("Playing from the couch"; nothing without a disc) | nothing |
+| the game case | continue with the remembered disc: the camera to the TV, the install on its CD player ([web-room-install.md](web-room-install.md); nothing without a disc) | nothing |
 | the TV set | use the dashboard: the keys or the pad drive the TV's menu (not while the TV is off) | nothing |
 | the TV's power button | switch the TV; the console follows it off 3 seconds later (`POWER_DOWN`), and boots again, animation and all, when the TV next comes on | nothing |
 | the TV's first key | mute the room's sound | nothing |

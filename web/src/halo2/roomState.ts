@@ -27,15 +27,16 @@ export interface PageState {
   booting: boolean;
   /** The PC is starting the editor. */
   editor?: boolean;
-  /** An install failed and the TV still shows it (its message, or its step
-   * lit on the CD player) until Back: the disc stays in. */
-  failed?: boolean;
+  /** The TV holds the CD player until Back: an install failed (its
+   * message, or its step lit), or a remembered disc waits on the browser's
+   * permission. The disc stays in. */
+  held?: boolean;
 }
 
 export function phaseOf(p: PageState): Phase {
   if (p.busy) return "reading";
   if (p.opened) return p.booting ? "boot" : "disc";
-  if (p.failed) return "disc";
+  if (p.held) return "disc";
   if (p.editor) return "editor";
   return p.idle ? "title" : "nodisc";
 }
@@ -57,6 +58,30 @@ export interface RoomState {
 }
 
 export const IDLE: RoomState = { phase: "nodisc", remembered: null, cd: null };
+
+/** Where the camera is while the game comes up (Home.tsx `seat`): at the
+ * TV, inside its glass, or back on the couch. */
+export type Seat = "tv" | "glass" | "couch";
+
+/** What a turn of the wheel does (`out`: turned toward the visitor).
+ * While the game comes up it steps the camera: out of the glass to the TV,
+ * then from the TV Back to the room; in, from the TV into the glass (the
+ * owner's answer 4, boot-design-2). Otherwise out goes Back where Back is
+ * the visitor's (`mayGoBack`), or sits the room back; in wakes it. A
+ * message on the TV keeps the wheel from stepping into the glass. */
+export function wheelStep(o: { installing: boolean; seat: Seat; mayGoBack: boolean; asking: boolean }, out: boolean): Seat | "back" | "sit" | "wake" {
+  if (out) {
+    if (o.installing && o.seat === "glass") return "tv";
+    return o.mayGoBack ? "back" : "sit";
+  }
+  return o.installing && o.seat === "tv" && !o.asking ? "glass" : "wake";
+}
+
+/** The view control (` or the touchpad) while the game comes up: the couch,
+ * and back to the close view it left (`close`). */
+export function viewSeat(seat: Seat, close: "tv" | "glass"): Seat {
+  return seat === "couch" ? close : "couch";
+}
 
 /** No disc is in the console. */
 export function noDisc(phase: Phase): boolean {

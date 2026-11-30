@@ -171,7 +171,7 @@ route opens; the Live app's first bundle holds none of it.
 | Address | What it shows (`roomOf`) |
 |---|---|
 | `/couch`, `/sofa` | the room |
-| `/couch/halo2`, `/sofa/halo2` | Halo 2 playing on the TV; a reload reopens the remembered disc, or falls back to the room |
+| `/couch/halo2`, `/sofa/halo2` | Halo 2 coming up and playing on the TV; a reload lands at the TV with the remembered disc on its CD player, asking for the browser's permission again if it needs it, or falls back to the room without one |
 | `/couch/halo2/edit` | Studio, a page of its own (`STUDIO_PAGE`); `/sofa/halo2/edit` goes there |
 | `/halo2`, `/halo2/editor` | old links: the room, or Studio (`movedPlayPath`) |
 

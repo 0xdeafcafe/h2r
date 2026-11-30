@@ -76,10 +76,10 @@ import type { AccountRow } from "../xdash/accounts";
 import { emblemArt, packEmblem } from "../lib/art";
 import { emblemPath } from "../lib/emblem";
 import { appearanceOf } from "../state/appearance";
-import { dashShown, intoTheGame, takeFromRoom, takeOpening, throughTheTv } from "../RoomDoor";
+import { dashShown, takeFromRoom, takeOpening, throughTheTv } from "../RoomDoor";
 import { canRemember, grant, last, pickIso, type Remembered } from "../halo2/remember";
 import { siteUrl } from "../halo2/siteBlobs";
-import { dashboardPlayerHref, LIVE_ADMIN, ROOMS, STATS_ROOT, STUDIO_PAGE, statsPath } from "../routes";
+import { dashboardPlayerHref, LIVE_ADMIN, ROOMS, roomPath, STATS_ROOT, STUDIO_PAGE, statsPath } from "../routes";
 
 type ScreenId = "menu" | "messages" | "games" | "accounts" | "list" | "player" | "signup" | "recovery" | "recover" | "server" | "social" | "signins";
 
@@ -693,7 +693,7 @@ export default function Dashboard() {
   /** Open an ISO with the browser's picker from this key or click, remember
    * it and go into the game through the TV; where the page can't remember
    * one (no file system access) or the picker can't open here (a pad's
-   * button is no gesture), to the couch, whose own setup opens it. */
+   * button is no gesture), to the room, whose console opens it. */
   async function openIso() {
     if (!canRemember()) { throughTheTv(navigate, ROOMS[0]); return; }
     try {
@@ -705,7 +705,7 @@ export default function Dashboard() {
     }
     const r = await last();
     setDisc(r);
-    if (r) intoTheGame(navigate, ROOMS[0]);
+    if (r) throughTheTv(navigate, roomPath(ROOMS[0], "play"));
   }
 
   function back() {
@@ -844,9 +844,10 @@ export default function Dashboard() {
   async function playDisc() {
     const r = disc();
     if (!r || leaving()) return;
-    // The click lets the browser ask now; the room then reads the disc without one.
-    if (!(await grant(r).catch(() => false))) return;
-    intoTheGame(navigate, ROOMS[0]);
+    // A click lets the browser ask now, so the room reads the disc without
+    // asking; from a pad (no gesture) the room's TV asks with AskQuestion.
+    await grant(r).catch(() => false);
+    throughTheTv(navigate, roomPath(ROOMS[0], "play"));
   }
   // The Games screen's model (gamesModel.ts): the disc remembered here, the
   // player's hours, recent matches and cloud saves.

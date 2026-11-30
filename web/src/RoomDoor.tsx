@@ -35,20 +35,6 @@ addEventListener("popstate", () => {
   last = location.pathname;
 });
 
-let playing = false;
-/** Go into the room through the TV and straight on into the remembered game
- * (the dashboard's Games screen, its disc tile with a disc remembered). */
-export function intoTheGame(navigate: (to: string) => void, path: string): void {
-  playing = true;
-  throughTheTv(navigate, path);
-}
-/** Whether the room opening now should go on into the remembered game (taken once). */
-export function takePlay(): boolean {
-  const was = playing;
-  playing = false;
-  return was;
-}
-
 /** Whether the room opening now came in from the rest of the app, so starts
  * inside the TV (taken once, by the room as it starts). */
 export function takeThroughTv(): boolean {

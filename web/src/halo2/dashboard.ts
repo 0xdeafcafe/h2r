@@ -69,6 +69,8 @@ export interface Dashboard {
   /** The replica's message overlay, for the page's buttons over it. */
   readonly replica: TvReplica;
   set(state: RoomState): void;
+  /** Put the replica on a level at once, its flight there run through. */
+  startOn(screen: "games"): void;
   /** Draw a frame. `seconds` is the room's clock. */
   update(seconds: number, dt: number): void;
   /** The main menu's words, top to bottom, and the item selected (the site's,
@@ -215,6 +217,11 @@ export function createDashboard(renderer: THREE.WebGLRenderer, still: boolean): 
         xdash.setItems(next, others);
       }
       xdash.select(selected);
+    },
+    startOn(screen) {
+      xdash.goTo(screen);
+      // The flight run to its end at once; the next frames carry on from the clock.
+      xdash.update(clock() + LEVEL_MOVE.seconds + 0.1);
     },
     set(state) {
       bright.value = state.phase === "title" ? TITLE_BRIGHT : 1;

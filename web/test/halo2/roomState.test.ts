@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { ATTENTION, BOB, DISC_HOLD, glide, IDLE_SECONDS, TIERS, actFor, approach, bob, glowSet, inRoom, invites, keyStops, lookOf, lower, nearestIn, noDisc, onConsole, phaseOf, pickTier, restOn, ringLight, tipFor, trayPlan, viewOf, type Phase, type Target } from "../../src/halo2/roomState";
+import { ATTENTION, BOB, DISC_HOLD, glide, IDLE_SECONDS, TIERS, actFor, approach, bob, glowSet, inRoom, invites, keyStops, lookOf, lower, nearestIn, noDisc, onConsole, phaseOf, pickTier, restOn, ringLight, tipFor, trayPlan, viewOf, viewSeat, wheelStep, type Phase, type Target } from "../../src/halo2/roomState";
 import { TITLE_BRIGHT, tvScreen } from "../../src/halo2/dashboard";
 import { EMPTY_CD_VIEW } from "../../src/xdash/cdPlayer";
 import layout from "../../src/halo2/roomLayout.json";
@@ -192,10 +192,29 @@ test("the TV shows the CD player while there is an install, the main menu otherw
   expect(TITLE_BRIGHT).toBeLessThan(1);
 });
 
-test("a failed install keeps the disc in until Back", () => {
-  expect(phaseOf(page({ failed: true }))).toBe("disc");
-  expect(phaseOf(page({ failed: true, busy: true }))).toBe("reading");
-  expect(inRoom(phaseOf(page({ failed: true })))).toBe(false);
+test("the wheel steps the camera while the game comes up: out of the glass to the TV, then Back; in, into the glass", () => {
+  const at = (seat: "tv" | "glass" | "couch", over: Partial<Parameters<typeof wheelStep>[0]> = {}) => ({ installing: true, seat, mayGoBack: true, asking: false, ...over });
+  expect(wheelStep(at("glass"), true)).toBe("tv");
+  expect(wheelStep(at("tv"), true)).toBe("back");
+  expect(wheelStep(at("tv"), false)).toBe("glass");
+  expect(wheelStep(at("glass"), false)).toBe("wake");
+  expect(wheelStep(at("tv", { asking: true }), false)).toBe("wake");
+  // In the room, or once the game is on the glass: Back where it may, else sit back.
+  expect(wheelStep(at("tv", { installing: false, mayGoBack: false }), true)).toBe("sit");
+  expect(wheelStep(at("glass", { installing: false }), true)).toBe("back");
+});
+
+test("the view control while the game comes up: to the couch, and back to the close view it left", () => {
+  expect(viewSeat("tv", "tv")).toBe("couch");
+  expect(viewSeat("glass", "glass")).toBe("couch");
+  expect(viewSeat("couch", "glass")).toBe("glass");
+  expect(viewSeat("couch", "tv")).toBe("tv");
+});
+
+test("a failed install, or a disc waiting on permission, keeps the disc in until Back", () => {
+  expect(phaseOf(page({ held: true }))).toBe("disc");
+  expect(phaseOf(page({ held: true, busy: true }))).toBe("reading");
+  expect(inRoom(phaseOf(page({ held: true })))).toBe(false);
 });
 
 test("the layout keeps the console at the 2001 Xbox's size and the picture at 4:3", () => {

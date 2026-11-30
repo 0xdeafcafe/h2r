@@ -1,7 +1,7 @@
 # The install on the room's TV
 
 Status: Partly built. The install shows on the TV's CD player, with Halo 2's box art in its orb and failures as TellUser.
-Code: `web/src/halo2/installState.ts` (`createInstall`, `InstallSnapshot`, `shareOf`, `detailOf`, `INSTALL_STEPS`, `BUILD_STAGES`); on the TV: `web/src/halo2/dashboard.ts` (`tvScreen`, `coverArt`), `Home.tsx` (`cdView`, `fail`, `FAILED`); its inputs: `web/src/halo2/gameWorker.ts` (`download`, the `build` posts), `crates/apps/lift-web/src/lib.rs` (`h2lift_stage`), `LiftedGame.tsx` (`onInstall`, `onError`), `Home.tsx` (`install`). Tests: `web/test/halo2/installState.test.ts`, `web/test/halo2/liftedRun.test.ts`, `web/test/halo2/roomState.test.ts`.
+Code: `web/src/halo2/installState.ts` (`createInstall`, `InstallSnapshot`, `shareOf`, `detailOf`, `INSTALL_STEPS`, `BUILD_STAGES`); on the TV: `web/src/halo2/dashboard.ts` (`tvScreen`, `coverArt`), `Home.tsx` (`cdView`, `fail`, `FAILED`, `resume`, `answered`, `seat`), `roomState.ts` (`wheelStep`, `viewSeat`); its inputs: `web/src/halo2/gameWorker.ts` (`download`, the `build` posts), `crates/apps/lift-web/src/lib.rs` (`h2lift_stage`), `LiftedGame.tsx` (`onInstall`, `onError`), `Home.tsx` (`install`). Tests: `web/test/halo2/installState.test.ts`, `web/test/halo2/liftedRun.test.ts`, `web/test/halo2/roomState.test.ts`.
 Switch: none.
 
 Halo 2's install shows on the TV as retail's Audio CD player
@@ -63,6 +63,49 @@ TellUser over the CD player ([web-room-tv.md](web-room-tv.md), "The
 replica's messages"). OK leaves the failed step lit with its clock
 stopped; Back gives the room back and resets the install. Without the
 room, the failure's words are the page's hint line.
+
+## Every way in
+
+Every launch ends at the TV with the install on its CD player.
+
+| Entry | The camera | The TV's dashboard |
+|---|---|---|
+| The case, the console or its tray, a dropped file, the page's Continue | glides from the room's view to the TV | flies from the level it is on to the CD player `FOCUS_GLIDE` (0.9 s, by-eye) later, once the camera is there |
+| The site's Games screen, PLAY or OPEN ISO (`throughTheTv` to `/couch/halo2`) | stays inside the TV's glass, the CD player filling the window (the owner's answer 4) | starts on the Games screen (`Room.tvStartsOn`) and flies to the CD player |
+| `/couch/halo2`, `/sofa/halo2`, a reload | at the TV | flies to the CD player, at 0% |
+
+No disc remembered at the game's address: the room, as without one.
+
+While the game comes up the camera is the visitor's to step (`seat`,
+`wheelStep`, `viewSeat` in `roomState.ts`):
+
+- The wheel turned out steps out of the glass to the TV; at the TV it is
+  Back to the room (`mayGoBack`). Turned in at the TV, it steps into the
+  glass. One step a turn: the rest of the turn is held (`WHEEL_HOLD`, 0.7 s).
+- ` or the DS4 touchpad steps to the couch and back to the view it left.
+- Escape, Backspace and a pad's B go Back to the room from any of them.
+
+The game's picture arrives in the view in force: on the tube from the
+couch, filling the window from the TV or the glass.
+
+### The permission
+
+A remembered disc needs the browser's permission again after a page load,
+and asking for it needs a gesture. `resume` asks at once (`reopen`), so a
+click on the case or the Games screen's A is the gesture; where that fails
+(a pad's A, a page load) the disc waits (`waiting`, the phase held at
+`disc`) and the TV shows retail's AskQuestion over the CD player at 0%, no
+step lit or timed: "Halo 2 plays from halo2.iso on this computer." and "Let
+the browser read it again?", with "Press Enter or click YES." when the pad
+moved last. Its YES is the page's own button (`.land-tv-dialog`), so its
+click or Enter is the gesture: `resume` runs again inside it. NO, or a
+refusal, closes it on the CD player at 0%; Back gives the room back. A
+disc no longer where it was fails the read (TellUser) instead. `?room=ask`
+in development shows it with a stand-in disc that is never granted.
+
+The TV's messages wait for its flight to the CD player
+(`LEVEL_MOVE.seconds` after it starts), as a shown message holds the
+replica's level change.
 
 ## How it works
 
