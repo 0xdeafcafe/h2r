@@ -111,3 +111,18 @@ fn a_pass_that_does_not_receive_is_retails_program_byte_for_byte() {
     common::check(&both.module());
     assert!(!both.body.contains("xps_sun_receive"));
 }
+
+#[test]
+fn the_local_light_lookup_validates_in_the_group_it_is_given() {
+    // A fragment that calls the lookup, so naga checks its types and the
+    // storage buffers, depth array and comparison sampler together.
+    let source = format!(
+        "{}\n@fragment fn fs(@builtin(position) p: vec4f) -> @location(0) vec4f {{\n    let l = xps_local_lit(0u, p.xyz, vec3f(0.0, 0.0, 1.0));\n    return vec4f(l);\n}}\n",
+        psh::local_shadow_wgsl(2)
+    );
+    common::check(&source);
+    for binding in psh::LOCAL_SHADOW_BINDINGS {
+        assert!(source.contains(&format!("@group(2) @binding({binding})")), "binding {binding}");
+    }
+    assert!(!source.contains("LOCAL_GROUP"));
+}

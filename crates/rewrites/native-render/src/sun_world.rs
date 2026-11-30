@@ -443,7 +443,9 @@ struct Rows { m: array<vec4f, 4> };
 @vertex
 fn vs_main(@location(0) p: vec3f) -> @builtin(position) vec4f {
     let q = vec4f(p, 1.0);
-    return vec4f(dot(rows.m[0], q), dot(rows.m[1], q), dot(rows.m[2], q), 1.0);
+    // The sun's cascades are orthographic, their fourth row (0, 0, 0, 1); a
+    // local light's face is a perspective, its fourth row the depth.
+    return vec4f(dot(rows.m[0], q), dot(rows.m[1], q), dot(rows.m[2], q), dot(rows.m[3], q));
 }
 "#;
 
@@ -452,6 +454,7 @@ fn vs_main(@location(0) p: vec3f) -> @builtin(position) vec4f {
 pub struct SunDepth {
     world: wgpu::RenderPipeline,
     mesh: wgpu::RenderPipeline,
+    layout: wgpu::BindGroupLayout,
     rows: Vec<wgpu::Buffer>,
     groups: Vec<wgpu::BindGroup>,
 }
@@ -534,7 +537,7 @@ impl SunDepth {
                 })
             })
             .collect();
-        Self { world, mesh, rows, groups }
+        Self { world, mesh, layout, rows, groups }
     }
 
     /// The writes that put `cascades`' rows where the pass reads them, to
@@ -557,35 +560,78 @@ impl SunDepth {
         casters: &[SunMesh],
     ) {
         for (k, layer) in shared.layers.iter().enumerate() {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("sun cascade"),
-                color_attachments: &[],
-                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: layer,
-                    depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Store }),
-                    stencil_ops: None,
-                }),
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
+            self.draw_layer(encoder, layer, &self.groups[k], world, casters);
+        }
+    }
+
+    /// Draws the depth of `faces` (a view of one depth layer and the rows
+    /// of its clip x, y, depth and w) with the world and `casters`, the
+    /// pass the cascades use with a perspective's fourth row. Each face
+    /// gets a uniform of its own, made here, so any number of faces may be
+    /// recorded in one submission (docs/graphics/dynamic-lighting.md,
+    /// slice 6).
+    pub fn record_faces(
+        &self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        faces: &[(&wgpu::TextureView, [[f32; 4]; 4])],
+        world: &SunGeometry,
+        casters: &[SunMesh],
+    ) {
+        for (view, rows) in faces {
+            let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("local shadow face rows"),
+                size: 64,
+                usage: wgpu::BufferUsages::UNIFORM,
+                mapped_at_creation: true,
             });
-            pass.set_bind_group(0, &self.groups[k], &[]);
-            if !world.ranges.is_empty() {
-                pass.set_pipeline(&self.world);
-                pass.set_vertex_buffer(0, world.vertices.slice(..));
-                pass.set_index_buffer(world.indices.slice(..), wgpu::IndexFormat::Uint32);
-                for range in world.ranges.iter() {
-                    // Indices are absolute: the vertex offset is zero.
-                    pass.draw_indexed(range.clone(), 0, 0..1);
-                }
+            buffer.slice(..).get_mapped_range_mut().copy_from_slice(bytemuck::bytes_of(rows));
+            buffer.unmap();
+            let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("local shadow face rows"),
+                layout: &self.layout,
+                entries: &[wgpu::BindGroupEntry { binding: 0, resource: buffer.as_entire_binding() }],
+            });
+            self.draw_layer(encoder, view, &group, world, casters);
+        }
+    }
+
+    fn draw_layer(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        layer: &wgpu::TextureView,
+        group: &wgpu::BindGroup,
+        world: &SunGeometry,
+        casters: &[SunMesh],
+    ) {
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("sun cascade"),
+            color_attachments: &[],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: layer,
+                depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Store }),
+                stencil_ops: None,
+            }),
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        pass.set_bind_group(0, group, &[]);
+        if !world.ranges.is_empty() {
+            pass.set_pipeline(&self.world);
+            pass.set_vertex_buffer(0, world.vertices.slice(..));
+            pass.set_index_buffer(world.indices.slice(..), wgpu::IndexFormat::Uint32);
+            for range in world.ranges.iter() {
+                // Indices are absolute: the vertex offset is zero.
+                pass.draw_indexed(range.clone(), 0, 0..1);
             }
-            if !casters.is_empty() {
-                pass.set_pipeline(&self.mesh);
-                for mesh in casters {
-                    pass.set_vertex_buffer(0, mesh.vertices.slice(..));
-                    pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
-                    pass.draw_indexed(0..mesh.count, 0, 0..1);
-                }
+        }
+        if !casters.is_empty() {
+            pass.set_pipeline(&self.mesh);
+            for mesh in casters {
+                pass.set_vertex_buffer(0, mesh.vertices.slice(..));
+                pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+                pass.draw_indexed(0..mesh.count, 0, 0..1);
             }
         }
     }

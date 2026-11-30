@@ -283,6 +283,108 @@ fn xps_sun_lit(p: vec4f, n: vec3f) -> f32 {
 }
 "#;
 
+/// The bindings of a local-light shadow lookup ([`local_shadow_wgsl`]): the
+/// lights, their faces (both read-only storage), the depth array and its
+/// comparison sampler.
+pub const LOCAL_SHADOW_BINDINGS: [u32; 4] = [0, 1, 2, 3];
+
+/// The local lights' shadow lookup (docs/graphics/dynamic-lighting.md,
+/// "Slice 6"), as a module fragment whose four resources are in bind group
+/// `group` ([`LOCAL_SHADOW_BINDINGS`]). `xps_local_lit(i, world, n)` is the
+/// lit fraction, `0..1`, of light `i` at the world point `world`, `n` the
+/// surface's geometric normal or zero.
+///
+/// A light is a sphere (six faces, one per signed axis in the order +x, -x,
+/// +y, -y, +z, -z, chosen by the point's largest offset from the light) or a
+/// cone (one face). A face is a perspective from the light: its four rows
+/// give clip x, y, depth and w, the same rows `cone_shadows::Cone::rows`
+/// gives a cone's tile. The lookup is offset along the normal by 1.5 texels
+/// and towards the light by one, with the texel taken at the point's depth
+/// along the face's axis, then compared once (the sampler's 2 by 2
+/// percentage-closer filter). A light with no face (`faces` 0: the array was
+/// full), a point past the light's radius or outside its face is lit.
+pub const LOCAL_SHADOW_WGSL: &str = r#"
+struct XpsLocalLight {
+    // xyz: the light's position; w: its radius.
+    pos_radius: vec4f,
+    // x: first layer of the depth array; y: faces (0, 1 or 6); z: edge in texels.
+    info: vec4f,
+}
+struct XpsLocalFace {
+    // World to clip x, y, depth, w.
+    rows: array<vec4f, 4>,
+    // x: the larger half-extent per unit of depth.
+    info: vec4f,
+}
+@group(LOCAL_GROUP) @binding(0) var<storage, read> xps_local_lights: array<XpsLocalLight>;
+@group(LOCAL_GROUP) @binding(1) var<storage, read> xps_local_faces: array<XpsLocalFace>;
+@group(LOCAL_GROUP) @binding(2) var xps_local_map: texture_depth_2d_array;
+@group(LOCAL_GROUP) @binding(3) var xps_local_cmp: sampler_comparison;
+
+fn xps_local_cube_face(d: vec3f) -> u32 {
+    let a = abs(d);
+    if a.x >= a.y && a.x >= a.z {
+        return select(1u, 0u, d.x >= 0.0);
+    }
+    if a.y >= a.z {
+        return select(3u, 2u, d.y >= 0.0);
+    }
+    return select(5u, 4u, d.z >= 0.0);
+}
+
+fn xps_local_lit(i: u32, world: vec3f, n: vec3f) -> f32 {
+    if i >= arrayLength(&xps_local_lights) {
+        return 1.0;
+    }
+    let light = xps_local_lights[i];
+    let faces = u32(light.info.y);
+    if faces == 0u {
+        return 1.0;
+    }
+    let to_point = world - light.pos_radius.xyz;
+    let dist = length(to_point);
+    if dist >= light.pos_radius.w || dist < 1e-4 {
+        return 1.0;
+    }
+    var face = 0u;
+    if faces > 1u {
+        face = xps_local_cube_face(to_point);
+    }
+    let first = u32(light.info.x);
+    let layer = first + face;
+    let f = xps_local_faces[layer];
+    let edge = light.info.z;
+    // The depth along the face's axis is its w row.
+    let depth = dot(f.rows[3], vec4f(world, 1.0));
+    let texel = 2.0 * f.info.x * max(depth, 0.0) / edge;
+    let towards = -to_point / dist;
+    var unit = vec3f(0.0);
+    let nl = length(n);
+    if nl > 1e-12 {
+        unit = n / nl;
+        if dot(unit, towards) < 0.0 { unit = -unit; }
+    }
+    let q = vec4f(world + unit * (1.5 * texel) + towards * texel, 1.0);
+    let w = dot(f.rows[3], q);
+    if w <= 0.0 {
+        return 1.0;
+    }
+    let x = dot(f.rows[0], q) / w;
+    let y = dot(f.rows[1], q) / w;
+    let z = dot(f.rows[2], q) / w;
+    let uv = vec2f(x * 0.5 + 0.5, 0.5 - y * 0.5);
+    if any(uv < vec2f(0.0)) || any(uv > vec2f(1.0)) || z > 1.0 {
+        return 1.0;
+    }
+    return textureSampleCompareLevel(xps_local_map, xps_local_cmp, uv, i32(layer), clamp(z, 0.0, 1.0));
+}
+"#;
+
+/// [`LOCAL_SHADOW_WGSL`] with its resources in bind group `group`.
+pub fn local_shadow_wgsl(group: u32) -> String {
+    LOCAL_SHADOW_WGSL.replace("LOCAL_GROUP", &group.to_string())
+}
+
 /// The fragment entry a W-buffered program ([`PixelOptions::w_buffer`])
 /// also has for a pixel-count pass: it writes the depth
 /// `fs_main` writes and a colour of 1 in red, so the count tests the depth

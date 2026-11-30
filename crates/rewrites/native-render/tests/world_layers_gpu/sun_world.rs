@@ -46,10 +46,10 @@ fn camera() -> RenderCamera {
 }
 
 #[derive(Default)]
-struct Geometry {
-    p: Vec<[f32; 3]>,
-    n: Vec<[f32; 3]>,
-    i: Vec<u32>,
+pub(crate) struct Geometry {
+    pub(crate) p: Vec<[f32; 3]>,
+    pub(crate) n: Vec<[f32; 3]>,
+    pub(crate) i: Vec<u32>,
 }
 
 impl Geometry {
@@ -72,25 +72,25 @@ impl Geometry {
     }
 
     /// The ground: x and y in `[-20, 20]` at z = 0.
-    fn ground() -> Self {
+    pub(crate) fn ground() -> Self {
         let mut g = Self::default();
         g.quad([[-20.0, -20.0, 0.0], [20.0, -20.0, 0.0], [20.0, 20.0, 0.0], [-20.0, 20.0, 0.0]], [0.0, 0.0, 1.0]);
         g
     }
 
     /// A 4 by 4 by 3 wall block centred on the origin of the ground.
-    fn wall() -> Self {
+    pub(crate) fn wall() -> Self {
         let mut g = Self::default();
         g.cuboid([-2.0, -2.0, 0.0], [2.0, 2.0, 3.0]);
         g
     }
 
-    fn mesh(&self, ctx: &GfxContext) -> SunMesh {
+    pub(crate) fn mesh(&self, ctx: &GfxContext) -> SunMesh {
         SunMesh::new(&ctx.device, &self.p, &self.n, &self.i).unwrap()
     }
 
     /// The world's vertices and indices as the world stage holds them.
-    fn world(&self, ctx: &GfxContext) -> SunGeometry {
+    pub(crate) fn world(&self, ctx: &GfxContext) -> SunGeometry {
         let vertices: Vec<WorldVertex> = self.p.iter().map(|&position| WorldVertex { position, ..Default::default() }).collect();
         let buffer = |label, contents: &[u8], usage| {
             ctx.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some(label), contents, usage })
