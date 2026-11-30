@@ -55,11 +55,14 @@ pub enum SoundThen {
     LoopFlag { on: bool },
 }
 
-/// One call into the sound system's functions.
+/// One call into a guest function: the sound system's, and the cache and
+/// object entries the builtins in [`super::calls`] make the same way.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SoundCall {
     pub entry: u32,
     pub eax: u32,
+    /// Set only by a call whose entry reads `ecx` (`None` leaves it as it is).
+    pub ecx: Option<u32>,
     pub ebx: u32,
     pub edx: u32,
     pub esi: u32,
@@ -71,7 +74,7 @@ pub struct SoundCall {
 
 impl SoundCall {
     pub fn new(entry: u32, then: SoundThen) -> Self {
-        Self { entry, eax: 0, ebx: 0, edx: 0, esi: 0, edi: 0, stack: Vec::new(), then }
+        Self { entry, eax: 0, ecx: None, ebx: 0, edx: 0, esi: 0, edi: 0, stack: Vec::new(), then }
     }
 }
 
