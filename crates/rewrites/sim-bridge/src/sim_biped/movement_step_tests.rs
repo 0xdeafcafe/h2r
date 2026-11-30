@@ -164,7 +164,9 @@ fn check(seed: u32, state: u8) -> bool {
         regs: Regs { eax: 0x77, ecx: 0x1234, edx: 0x5678, ebx: 9, ebp: 10, esi: 11, edi: 12, ..Default::default() },
         stack: &[OBJECT, RECORD, OUT],
         stubs: &stubs,
-        watch: &[(t, FRAME_BYTES), (BODY, 0x600), (OUT, 0x180), (RECORD, 0x40), (CELLS, 0x200)],
+        // The frame lowest 0x10 bytes hold retail pushed callee-saved registers
+        // (the caller's, dead after return); the kernel has none to spill.
+        watch: &[(t + 0x10, FRAME_BYTES - 0x10), (BODY, 0x600), (OUT, 0x180), (RECORD, 0x40), (CELLS, 0x200)],
     };
     check_masked(&format!("e24f0 seed {seed} state {state}"), &case, &entry_fn, 0xff)
 }
