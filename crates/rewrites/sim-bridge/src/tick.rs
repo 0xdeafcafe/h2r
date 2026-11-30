@@ -441,6 +441,8 @@ pub(crate) mod tests {
         g.map(0x004d_0000, 0x2_0000);
         for page in [
             0x0045_d000, 0x0045_e000, 0x0047_0000, 0x004c_f000, 0x004e_0000, 0x004e_6000, 0x004e_8000, 0x004e_9000,
+            // The AI store's pointer globals (`sim_ai::guest::at`), all null.
+            0x0046_8000, 0x0046_f000, 0x004f_9000, 0x0050_2000, 0x0050_4000,
             0x0051_0000, 0x0051_1000, 0x0051_e000, 0x0055_e000,
         ] {
             g.map(page, 0x1000);
