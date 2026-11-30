@@ -57,6 +57,38 @@ const fn callee(entry: u32, name: &'static str) -> Callee {
     Callee { entry, name, reads: READS, writes: WRITES }
 }
 
+/// The resource cache's callees (the nine tag predictions and the resource
+/// request, `0x12cc10`, `0x12dcb0` and `0x1236f0` under their wrappers) write
+/// the cache's request lists and the flag byte of the resource they are
+/// given (`[esi+0x1e]`, `[esi+0x1f]` or `[esi+0xf]`): guest memory no store
+/// holds, and no seat's state. They name the players only, as the seam
+/// imports them after each call.
+const CACHE_WRITES: StoreSet = StoreSet::of(&[StoreId::Players]);
+
+const fn cache_callee(entry: u32, name: &'static str) -> Callee {
+    Callee { entry, name, reads: READS, writes: CACHE_WRITES }
+}
+
+/// Whether a callout's scatter keeps the live first-person block in the arena
+/// (`sim_bridge::world::scatter_callout`) though the callee no longer names
+/// the seats: the cache's callees run in the middle of the same walk and
+/// scattered this way when they did.
+pub fn keeps_live_block(entry: u32) -> bool {
+    [
+        REQUEST_RESOURCE,
+        events::PREDICT_BITMAP,
+        events::PREDICT_MODEL,
+        events::PREDICT_TAG,
+        events::PREDICT_BLOCK,
+        events::PREDICT_INSTANCE,
+        events::PREDICT_GEOMETRY_A,
+        events::PREDICT_GEOMETRY_B,
+        events::PREDICT_LIGHTMAP_A,
+        events::PREDICT_LIGHTMAP_B,
+    ]
+    .contains(&entry)
+}
+
 /// Every guest function the row calls, in the order the phase first calls
 /// them. The CRT `fmod` is Rust ([`sim_players::seats::crt::fmod`]), as are the event dispatcher and its two callbacks of
 /// [`finish::CALLBACKS`] ([`slot::event_callback`]); the sound start they call is declared.
@@ -68,19 +100,19 @@ pub const CALLEES: &[Callee] = &[
     callee(FIND_OVERLAY, "fp_find_overlay"),
     callee(REARM_OVERLAY, "fp_rearm_overlay"),
     callee(STATE_PREDICT, "fp_state_predict"),
-    callee(REQUEST_RESOURCE, "fp_request_resource"),
+    cache_callee(REQUEST_RESOURCE, "fp_request_resource"),
     callee(PRELOAD, "fp_preload_clip"),
     callee(slot::SOUND_START, "fp_sound_start"),
     callee(events::SOUND_STOP, "fp_sound_stop"),
-    callee(events::PREDICT_BITMAP, "fp_predict_bitmap"),
-    callee(events::PREDICT_MODEL, "fp_predict_model"),
-    callee(events::PREDICT_TAG, "fp_predict_tag"),
-    callee(events::PREDICT_BLOCK, "fp_predict_block"),
-    callee(events::PREDICT_INSTANCE, "fp_predict_instance"),
-    callee(events::PREDICT_GEOMETRY_A, "fp_predict_geometry_a"),
-    callee(events::PREDICT_GEOMETRY_B, "fp_predict_geometry_b"),
-    callee(events::PREDICT_LIGHTMAP_A, "fp_predict_lightmap_a"),
-    callee(events::PREDICT_LIGHTMAP_B, "fp_predict_lightmap_b"),
+    cache_callee(events::PREDICT_BITMAP, "fp_predict_bitmap"),
+    cache_callee(events::PREDICT_MODEL, "fp_predict_model"),
+    cache_callee(events::PREDICT_TAG, "fp_predict_tag"),
+    cache_callee(events::PREDICT_BLOCK, "fp_predict_block"),
+    cache_callee(events::PREDICT_INSTANCE, "fp_predict_instance"),
+    cache_callee(events::PREDICT_GEOMETRY_A, "fp_predict_geometry_a"),
+    cache_callee(events::PREDICT_GEOMETRY_B, "fp_predict_geometry_b"),
+    cache_callee(events::PREDICT_LIGHTMAP_A, "fp_predict_lightmap_a"),
+    cache_callee(events::PREDICT_LIGHTMAP_B, "fp_predict_lightmap_b"),
     callee(finish::SLOT_EVENT, "fp_slot_event"),
     pose_callee(pose::FIND_TRACK, "fp_find_track"),
     pose_callee(pose::BASE_POSE, "fp_base_pose"),

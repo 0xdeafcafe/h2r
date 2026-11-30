@@ -380,7 +380,7 @@ pub fn scatter_callout(
     m: &mut dyn guest_layout::memory::GuestMemory,
 ) -> Result<(), MemFault> {
     let stores = callee.seam_before();
-    let live_seats = callee.writes.contains(StoreId::Seats);
+    let live_seats = callee.writes.contains(StoreId::Seats) || engine::players_phases::row::keeps_live_block(callee.entry);
     let mut first = scatter_stores(stores, world, m, true, live_seats);
     if stores.contains(StoreId::Rng) {
         let sent = engine::players_seam::scatter_seed(&world.rng, m);

@@ -107,8 +107,10 @@
 # entry start and link delete and nine tag predictions); the pose's nine
 # animation evaluators and matrix builders read and write the players'
 # first-person block only, and its reload frame `0x100b40` reads the objects
-# and the players: 22 lines in the objects, 31 in the players and 21 in the
-# seats from this row, the rest from others. The checkpoint save's EVERY adds a seats line.
+# and the players: 22 lines in the objects, 31 in the players and 11 in the
+# seats from this row (the ten resource-cache callees, the nine tag predictions and the
+# resource request, write the cache's lists and a resource's flag byte: no store; they name
+# the players only), the rest from others. The checkpoint save's EVERY adds a seats line.
 # The manager action lookup 0x1db170,
 # cache requests 0x1236f0 and 0x1237e0, and consumers called by the event
 # dispatcher (Rust, `engine::animation_manager::dispatch_events`) are nested calls.
@@ -159,4 +161,4 @@ ext = 2
 lights = 2
 game = 27
 input = 1
-seats = 26
+seats = 16
