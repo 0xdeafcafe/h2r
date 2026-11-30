@@ -172,17 +172,16 @@ pub fn palette_entries(mem: &dyn GuestMemory, header: u32) -> Option<Vec<u32>> {
 }
 
 /// `D3DDevice_Clear`'s flags and values as a frame clear: target bits
-/// `0xf0` (all four channels or none), depth `1`, stencil `2`.
+/// `0xf0` (red `0x10` to alpha `0x80`; a subset becomes `color_mask`, the
+/// frame graph's write-masked draw), depth `1`, stencil `2`.
 fn clear(flags: u32, colour: u32, z: u32, stencil: u32) -> gfx::Clear {
     let channels = flags & 0xf0;
-    if channels != 0 && channels != 0xf0 {
-        unimplemented!("targets: a clear of colour channels {channels:#x}");
-    }
     let c = |s: u32| ((colour >> s) & 0xff) as f32 / 255.0;
     gfx::Clear {
         color: (channels != 0).then(|| [c(16), c(8), c(0), c(24)]),
         depth: (flags & 1 != 0).then(|| f32::from_bits(z)),
         stencil: (flags & 2 != 0).then_some(stencil as u8),
+        color_mask: (channels != 0 && channels != 0xf0).then_some((channels >> 4) as u8),
     }
 }
 

@@ -43,6 +43,7 @@ pub(super) fn draw(
                 color: Some([0.0; 4]),
                 depth: None,
                 stencil: None,
+                color_mask: None,
             },
         });
     }

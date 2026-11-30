@@ -649,6 +649,7 @@ fn tiled_shading_equals_the_per_light_passes() {
             color: clear,
             depth: None,
             stencil: None,
+            color_mask: None,
         };
         gfx::renderer::encode_pass(&mut enc, &rt, clear, &packets.packets);
         queue.submit(front.into_iter().chain([enc.finish()]));
@@ -1117,7 +1118,7 @@ fn a_masked_run_reads_each_lights_alpha_as_its_per_light_pass_did() {
                 samples: 1,
             };
             let mut enc = device.create_command_encoder(&Default::default());
-            let clear = gfx::Clear { color: clear, depth: None, stencil: None };
+            let clear = gfx::Clear { color: clear, depth: None, stencil: None, color_mask: None };
             gfx::renderer::encode_pass(&mut enc, &rt, clear, &[]);
             queue.submit([enc.finish()]);
             device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
@@ -1158,6 +1159,7 @@ fn a_masked_run_reads_each_lights_alpha_as_its_per_light_pass_did() {
             color: clear,
             depth: None,
             stencil: None,
+            color_mask: None,
         };
         gfx::renderer::encode_pass(&mut enc, &rt, clear, &packets.packets);
         queue.submit(front.into_iter().chain([enc.finish()]));

@@ -1724,6 +1724,7 @@ mod tests {
                 color: Some(CLEAR),
                 depth: Some(1.0),
                 stencil: None,
+                color_mask: None,
             };
             gfx::renderer::encode_pass(&mut enc, &rt, clear, &packets.packets);
             queue.submit(front.into_iter().chain([enc.finish()]));
@@ -1936,6 +1937,7 @@ mod tests {
                 color: Some([0.0, 0.0, 0.0, 1.0]),
                 depth: Some(1.0),
                 stencil: None,
+                color_mask: None,
             },
             &packets.packets,
         );
@@ -2140,6 +2142,7 @@ mod tests {
                 color: Some([0.0, 0.0, 0.0, 1.0]),
                 depth: Some(1.0),
                 stencil: None,
+                color_mask: None,
             },
             &packets.packets,
         );

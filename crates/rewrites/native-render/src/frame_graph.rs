@@ -29,6 +29,7 @@ use frame_types::{Slot, SlotAt, TargetRef};
 use gfx::Clear;
 use gfx::external::{ExternalAttachments, ExternalDraws, TargetCopy};
 
+use crate::masked_clear;
 use crate::options::{AmbientOcclusion, AntiAliasing, Reflections, RenderOptions};
 use crate::program::ViewInputs;
 use crate::stage::{ConeMark, Cones, Frame, FrameOp, Stage, StageWork};
@@ -434,8 +435,13 @@ impl<'a, 'g> Walk<'a, 'g> {
         if let Some(o) = self.watching() {
             o.clear();
         }
+        // A subset of the channels is not an attachment load: the pass leaves
+        // the colour and a write-masked draw after it writes the channels.
+        let channels = clear.color_mask.map_or(wgpu::ColorWrites::ALL, |m| masked_clear::channels(u32::from(m) << 4));
+        let masked = clear.color.filter(|_| channels != wgpu::ColorWrites::ALL && !channels.is_empty());
+        let load_colour = clear.color.filter(|_| channels == wgpu::ColorWrites::ALL);
         let colour_ops = wgpu::Operations {
-            load: clear.color.map_or(wgpu::LoadOp::Load, |[r, g, b, a]| {
+            load: load_colour.map_or(wgpu::LoadOp::Load, |[r, g, b, a]| {
                 wgpu::LoadOp::Clear(wgpu::Color { r: r.into(), g: g.into(), b: b.into(), a: a.into() })
             }),
             store: wgpu::StoreOp::Store,
@@ -448,6 +454,8 @@ impl<'a, 'g> Walk<'a, 'g> {
             load: clear.stencil.map_or(wgpu::LoadOp::Load, |s| wgpu::LoadOp::Clear(u32::from(s))),
             store: wgpu::StoreOp::Store,
         };
+        let wants_pass = load_colour.is_some() || clear.depth.is_some() || clear.stencil.is_some() || masked.is_none();
+        if wants_pass {
         let _ = self.encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("frame clear"),
             color_attachments: &[c.as_ref().map(|c| wgpu::RenderPassColorAttachment {
@@ -466,6 +474,12 @@ impl<'a, 'g> Walk<'a, 'g> {
             multiview_mask: None,
         });
         self.report.render_passes += 1;
+        }
+        if let (Some(colour), Some(c)) = (masked, c.as_ref()) {
+            masked_clear::encode(self.gpu.device, &mut self.encoder, &c.view, c.format, channels, colour);
+            self.report.render_passes += 1;
+            self.report.draws += 1;
+        }
     }
 
     /// Anti-Aliasing: Edge ([`crate::smaa`]) on the scene's colour.
@@ -725,7 +739,7 @@ fn view_inputs(cameras: &Cameras, slot: SlotAt, size: (u32, u32)) -> ViewInputs 
 pub const FRAME_TARGETS: (TargetRef, TargetRef) = (TargetRef::SceneColour, TargetRef::SceneDepth);
 
 /// The frame's opening clear: opaque black, depth 1, stencil 0.
-pub const FRAME_CLEAR: Clear = Clear { color: Some([0.0, 0.0, 0.0, 1.0]), depth: Some(1.0), stencil: Some(0) };
+pub const FRAME_CLEAR: Clear = Clear { color: Some([0.0, 0.0, 0.0, 1.0]), depth: Some(1.0), stencil: Some(0), color_mask: None };
 
 /// Draws `frame` on `targets` with `cameras` and submits it: the frame's
 /// targets cleared ([`FRAME_TARGETS`], [`FRAME_CLEAR`]), then its ops.
