@@ -68,6 +68,9 @@ export interface GamesItem {
   picture?: string | null;
   /** The kind of thing, drawn on its icon (`GLYPHS`) under its badge. */
   glyph?: Glyph;
+  /** The kind's picture from Halo 2's own menus (a URL, the server's game
+   * art), drawn on the badge in place of the glyph; none for the glyph. */
+  art?: string | null;
   /** A on it does nothing: an empty list's slot (`emptySlot`), or a thing
    * shown read only. */
   inert?: boolean;
@@ -316,7 +319,8 @@ export interface GamesScreen {
 type Word = THREE.Mesh & { setText(s: string): void; setColour(name: string): void };
 
 /** The kinds' icons from the editor's Lucide subset (crates/apps/studio/src/theme.rs
- * `icon`), for now: a kind it has no icon for is drawn (`drawGlyph`). */
+ * `icon`), for a badge without the game's picture (`GamesItem.art`): a kind
+ * it has no icon for is drawn (`drawGlyph`). */
 const LUCIDE: Partial<Record<Glyph, string>> = {
   disc: "\u{e494}", editor: "\u{e529}", profile: "\u{e1a4}", save: "\u{e14d}", campaign: "\u{e231}",
   match: "\u{e0ac}", variant: "\u{e2b4}", map: "\u{e110}", film: "\u{e0ba}", settings: "\u{e29a}",
@@ -359,12 +363,79 @@ function drawGlyph(g: CanvasRenderingContext2D, glyph: Glyph, x: number, y: numb
   g.restore();
 }
 
-/** The picture for something without one: its kind's glyph and its word on
- * a lit glass (the retail's icons are bright pictures, not dark ones). */
-const badges = new Map<string, { texture: THREE.Texture; paint(): void }>();
-function badgeTexture(word: string, w = 128, h = 128, glyph?: Glyph): THREE.Texture | null {
+/** The pale tint the badges' glyphs and words are drawn in (BADGE_INK's
+ * channels are repeated in `inked`). */
+const BADGE_INK = "#e4ffb0";
+
+/** The game's pictures for the badges (`GamesItem.art`), each loaded once:
+ * cut to its drawing (the part with alpha) and inked (`inked`). Null while it loads, "failed" when it can't be read. */
+const arts = new Map<string, HTMLCanvasElement | "loading" | "failed">();
+function artPicture(url: string): HTMLCanvasElement | "failed" | null {
+  const hit = arts.get(url);
+  if (hit) return hit === "loading" ? null : hit;
+  arts.set(url, "loading");
+  const img = new Image();
+  img.crossOrigin = "anonymous";
+  img.decoding = "async";
+  const done = (v: HTMLCanvasElement | "failed") => {
+    arts.set(url, v);
+    for (const b of badges.values()) if (b.art === url) b.paint();
+  };
+  img.onload = () => {
+    try { done(inked(img)); } catch { done("failed"); }
+  };
+  img.onerror = () => done("failed");
+  img.src = url;
+  return null;
+}
+
+/** A picture cut to its alpha's bounds (alpha over 8 of 255) and inked:
+ * the badge's ink, darkened where the picture is dark (its lightness, 0.5
+ * to 1), and its alpha raised by `ART_ALPHA` so its thin lines read at the
+ * badge's size [by-eye: the gain and the lightness range]. */
+const ART_ALPHA = 1.8;
+function inked(img: HTMLImageElement): HTMLCanvasElement {
+  const w = img.naturalWidth, h = img.naturalHeight;
+  const src = document.createElement("canvas");
+  src.width = w; src.height = h;
+  const s = src.getContext("2d", { willReadFrequently: true })!;
+  s.drawImage(img, 0, 0);
+  const all = s.getImageData(0, 0, w, h);
+  const px = all.data;
+  let x0 = w, y0 = h, x1 = -1, y1 = -1;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    if (px[(y * w + x) * 4 + 3]! <= 8) continue;
+    x0 = Math.min(x0, x); x1 = Math.max(x1, x);
+    y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+  }
+  if (x1 < 0) throw new Error("an empty picture");
+  const ink = [0xe4, 0xff, 0xb0];
+  for (let i = 0; i < px.length; i += 4) {
+    const light = 0.5 + 0.5 * Math.max(px[i]!, px[i + 1]!, px[i + 2]!) / 255;
+    for (let c = 0; c < 3; c++) px[i + c] = ink[c]! * light;
+    px[i + 3] = Math.min(255, px[i + 3]! * ART_ALPHA);
+  }
+  const cw = x1 - x0 + 1, ch = y1 - y0 + 1;
+  const out = document.createElement("canvas");
+  out.width = cw; out.height = ch;
+  out.getContext("2d")!.putImageData(all, -x0, -y0, x0, y0, cw, ch);
+  return out;
+}
+
+/** Draw a picture fitted into an `r`-square box centred at (x, y). */
+function drawPicture(g: CanvasRenderingContext2D, pic: HTMLCanvasElement, x: number, y: number, r: number): void {
+  const k = r / Math.max(pic.width, pic.height);
+  const w = pic.width * k, h = pic.height * k;
+  g.drawImage(pic, x - w / 2, y - h / 2, w, h);
+}
+
+/** The picture for something without one: its kind's glyph, or the game's
+ * own picture for it (`art`), and its word on a lit glass (the retail's
+ * icons are bright pictures, not dark ones). */
+const badges = new Map<string, { texture: THREE.Texture; art?: string; paint(): void }>();
+function badgeTexture(word: string, w = 128, h = 128, glyph?: Glyph, art?: string | null): THREE.Texture | null {
   if (typeof document === "undefined") return null;
-  const key = `${word}@${w}x${h}:${glyph ?? ""}`;
+  const key = `${word}@${w}x${h}:${glyph ?? ""}:${art ?? ""}`;
   const hit = badges.get(key);
   if (hit) return hit.texture;
   const c = document.createElement("canvas");
@@ -391,20 +462,24 @@ function badgeTexture(word: string, w = 128, h = 128, glyph?: Glyph): THREE.Text
         g.font = `${DATA_FONT.weight} ${size}px "${DATA_FONT.family}", "Arial Narrow", sans-serif`;
       }
     };
-    if (glyph) {
-      drawGlyph(g, glyph, w / 2, h * 0.4, Math.min(w, h) * 0.56);
-      g.fillStyle = "#e4ffb0";
+    const pic = art ? artPicture(art) : null;
+    if (glyph || art) {
+      // The game's picture once it has loaded (nothing while it loads), else
+      // the glyph.
+      if (pic && pic !== "failed") drawPicture(g, pic, w / 2, h * 0.4, Math.min(w, h) * 0.66);
+      else if (glyph && (!art || pic === "failed")) drawGlyph(g, glyph, w / 2, h * 0.4, Math.min(w, h) * 0.56);
+      g.fillStyle = BADGE_INK;
       fit(h * 0.17, w * 0.62);
       g.fillText(word, w / 2, h * 0.74);
     } else {
-      g.fillStyle = "#e4ffb0";
+      g.fillStyle = BADGE_INK;
       fit(h * 0.42, w * 0.84);
       g.fillText(word, w / 2, h / 2);
     }
     texture.needsUpdate = true;
   };
+  badges.set(key, { texture, art: art ?? undefined, paint });
   paint();
-  badges.set(key, { texture, paint });
   return texture;
 }
 
@@ -439,8 +514,19 @@ export function createGamesScreen(model: GamesModel, firstOrder = 1000): GamesSc
 
   const pictures = new Map<string, THREE.Texture | null>();
   const icons = new Map<string, ReturnType<FilesMaterials["icon"]>[]>();
-  const iconFor = (key: string, badge: string, portrait: boolean, glyph?: Glyph) => {
-    const m = mats.icon(pictures.get(key) ?? badgeTexture(badge, 128, portrait ? 166 : 128, glyph));
+  /** The badge for a picture's key (`picture`) without one: the disc's, a
+   * list's pod's, or a thing's (`list/item`, a portrait icon). */
+  const badgeFor = (key: string): THREE.Texture | null => {
+    const cut = key.indexOf("/");
+    const listKey = cut < 0 ? key : key.slice(0, cut);
+    const list = listKey === DISC ? null : current.lists.find((l) => l.key === listKey);
+    const things = listKey === DISC ? current.disc.items ?? [] : list?.items ?? [];
+    const item = cut < 0 ? null : things.find((i) => i.key === key.slice(cut + 1));
+    const badge = item ? item.badge ?? item.name : key === DISC ? current.disc.badge : list?.badge ?? key;
+    return badgeTexture(badge, 128, cut < 0 ? 128 : 166, item ? item.glyph : list?.glyph, item?.art);
+  };
+  const iconFor = (key: string) => {
+    const m = mats.icon(pictures.get(key) ?? badgeFor(key));
     const list = icons.get(key) ?? [];
     list.push(m);
     icons.set(key, list);
@@ -452,8 +538,8 @@ export function createGamesScreen(model: GamesModel, firstOrder = 1000): GamesSc
   const named = new Map<string, THREE.Object3D>();
 
   /** Build a node of the scene's (or a grid piece), its meshes in draw order.
-   * `icon` names the picture an icon shape shows. */
-  const build = (g: Group, out: THREE.Mesh[], icon?: { key: string; badge: string; glyph?: Glyph }, glow?: "A" | "B"): THREE.Object3D | null => {
+   * `icon` is the key of the picture an icon shape shows. */
+  const build = (g: Group, out: THREE.Mesh[], icon?: string, glow?: "A" | "B"): THREE.Object3D | null => {
     if (g.hidden) return null;
     const o = new THREE.Object3D();
     o.matrixAutoUpdate = false;
@@ -501,7 +587,7 @@ export function createGamesScreen(model: GamesModel, firstOrder = 1000): GamesSc
       const geo = partGeometry(k.geo);
       if (!geo) continue;
       const material = k.mat === "EggGlow" && pod ? mats.glow(pod)
-        : (k.mat === "TitleIcon" || k.mat === "SavedGameIcon") && icon ? iconFor(icon.key, icon.badge, k.mat === "SavedGameIcon", icon.glyph)
+        : (k.mat === "TitleIcon" || k.mat === "SavedGameIcon") && icon ? iconFor(icon)
         : mats.get(k.mat, geo, k.geo);
       if (!material) continue;
       const mesh = new THREE.Mesh(geo, material);
@@ -549,7 +635,7 @@ export function createGamesScreen(model: GamesModel, firstOrder = 1000): GamesSc
    * the piece's own transform inside it. */
   interface Piece { holder: THREE.Object3D; meshes: THREE.Mesh[] }
   let pieces: Piece[] = [];
-  const piece = (name: keyof typeof FILES_GRID_PARTS, parent: THREE.Object3D, icon?: { key: string; badge: string; glyph?: Glyph }): Piece => {
+  const piece = (name: keyof typeof FILES_GRID_PARTS, parent: THREE.Object3D, icon?: string): Piece => {
     const holder = new THREE.Object3D();
     holder.matrixAutoUpdate = false;
     holder.visible = false;
@@ -583,8 +669,6 @@ export function createGamesScreen(model: GamesModel, firstOrder = 1000): GamesSc
     const disc = n < 0;
     const list = disc ? null : current.lists[n]!;
     const key = disc ? DISC : list!.key;
-    const badge = disc ? current.disc.badge : list!.badge;
-    const glyph = disc ? undefined : list!.glyph;
     const things = slotsOf(n);
     const nameHolder = new THREE.Object3D();
     nameHolder.matrixAutoUpdate = false;
@@ -598,14 +682,14 @@ export function createGamesScreen(model: GamesModel, firstOrder = 1000): GamesSc
     return {
       root,
       pod: piece("pod", root),
-      panel: piece("podSavePanel", root, { key, badge, glyph }),
+      panel: piece("podSavePanel", root, key),
       header: piece(disc ? "MUheader" : "header", root),
       hilite: piece(disc ? "MUhiliteHeader" : "hiliteHeader", root),
       name,
       first: piece(disc ? "firstMURow" : "firstRow", root),
       second: piece("secondRow", root),
       others: [piece("otherRow", root)],
-      items: things.map((it) => it && ({ icon: piece("smallIcon", root), panel: piece("SavedIconPanel", root, { key: `${key}/${it.key}`, badge: it.badge ?? it.name, glyph: it.glyph }) })),
+      items: things.map((it) => it && ({ icon: piece("smallIcon", root), panel: piece("SavedIconPanel", root, `${key}/${it.key}`) })),
     };
   };
 
@@ -759,17 +843,14 @@ export function createGamesScreen(model: GamesModel, firstOrder = 1000): GamesSc
         sel.selectTitle(Math.min(sel.title, m.lists.length - 1), 0, true);
       }
       titles.forEach((t, i) => t.name.setText(i === 0 ? m.disc.name : m.lists[i - 1]!.name));
+      // A badge whose word or picture changed (the game's art arriving) is
+      // drawn again in place.
+      if (!rebuild) for (const [key, list] of icons) if (!pictures.get(key)) for (const ic of list) ic.picture(badgeFor(key));
       show();
     },
     picture(key, t) {
       pictures.set(key, t);
-      const [listKey, itemKey] = key.split("/");
-      const list = listKey === DISC ? null : current.lists.find((l) => l.key === listKey);
-      const things = listKey === DISC ? current.disc.items ?? [] : list?.items ?? [];
-      const item = itemKey === undefined ? null : things.find((i) => i.key === itemKey);
-      const badge = item ? item.badge ?? item.name : key === DISC ? current.disc.badge : list?.badge ?? key;
-      const glyph = item ? item.glyph : list?.glyph;
-      for (const m of icons.get(key) ?? []) m.picture(t ?? badgeTexture(badge, 128, key.includes("/") ? 166 : 128, glyph));
+      for (const m of icons.get(key) ?? []) m.picture(t ?? badgeFor(key));
     },
     act(input, now) {
       let moved = false;

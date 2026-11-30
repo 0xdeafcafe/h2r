@@ -21,5 +21,16 @@
   },
   "lightmap": { "range": 4, "tvScale": 30, "tvBoost": 2.2 },
   "exposure": 0.5,
-  "chair": { "at": [1.72, 0, 1.12], "turn": -0.85 }
+  "chair": { "at": [1.72, 0, 1.12], "turn": -0.85 },
+  "pads": {
+    "about": "The controllers on the bench (roomPads.ts, docs/apps/h2-web/web-room-pads.md): each port's socket across the console's front, x in the console's own frame, at portY above its base; each controller's rest on the bench top, [x, z, turn]; each cable's points on the bench between its port and its controller, [x, z]; how far behind the controller's top edge its cable comes down; the cable's radius; how much the Duke's colours are lifted; and the control points of room.py's baked lead from port 1 (a clamped cubic NURBS), which room.ts bends onto port 1's line while a pad is on port 1.",
+    "ports": [-0.095, -0.052, 0.051, 0.094],
+    "portY": 0.021,
+    "rest": [[0.27, 0.46, -1.5], [0.718, 0.522, 1.57], [0.86, 0.185, 1.87], [0.927, 0.49, 1.57]],
+    "route": [[[0.47, 0.452], [0.41, 0.458]], [[0.585, 0.427], [0.613, 0.45]], [[0.7, 0.371], [0.765, 0.36], [0.758, 0.3]], [[0.72, 0.386], [0.823, 0.386]]],
+    "approach": 0.006,
+    "cable": 0.0032,
+    "lift": 2.5,
+    "lead": [[0.4769, 0.526, 0.4329], [0.4964, 0.526, 0.4959], [0.5264, 0.525, 0.7], [0.5464, 0.25, 0.72], [0.5464, 0.03, 0.7], [0.75, 0.02, 1.2], [0.5, 0.02, 1.6], [0.8, 0.02, 2.3], [0.7, 0.02, 3.8]]
+  }
 }

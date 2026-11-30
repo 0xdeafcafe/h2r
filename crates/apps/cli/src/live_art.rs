@@ -30,7 +30,7 @@ use tags::{DecodedTag, TagData};
 
 /// Bumped when the output for a given disc would change (part of the cache
 /// key).
-pub const EXTRACTOR_VERSION: u32 = 25;
+pub const EXTRACTOR_VERSION: u32 = 26;
 /// The manifest's format, bumped only for changes a client cannot read
 /// (clients check it; added fields do not count).
 pub const MANIFEST_VERSION: u32 = 1;
@@ -110,6 +110,60 @@ pub const CATEGORIES: &[Category] = &[
     },
 ];
 
+/// A menu screen's pictures: the line drawings the main menu's screens show
+/// beside their lists (docs/live/live-server/api/live-api-details.md,
+/// "Optional game art"). Each set is the main menu map's bitmap tag whose images have
+/// exactly these sizes, in this order, none stored linear (the 4 by 4
+/// images are the set's blank slots). Where two tags fit, the first in the
+/// map's tag order is the set.
+pub struct Layout {
+    pub prefix: &'static str,
+    pub sizes: &'static [(u32, u32)],
+    /// The key for image `i`.
+    pub key: fn(usize) -> String,
+}
+
+const SQ: (u32, u32) = (256, 256);
+const BLANK: (u32, u32) = (4, 4);
+
+pub const MENU_PICTURES: &[Layout] = &[
+    // The profile editor's six pictures (the first of the two six-square sets).
+    Layout {
+        prefix: "menu/profile",
+        sizes: &[SQ; 6],
+        key: |i| format!("menu/profile/{i}"),
+    },
+    // The four difficulty emblems.
+    Layout {
+        prefix: "menu/difficulty",
+        sizes: &[SQ; 4],
+        key: |i| format!("menu/difficulty/{i}"),
+    },
+    // The online menu's pictures, and its second set with the wide banner.
+    Layout {
+        prefix: "menu/live",
+        sizes: &[SQ, SQ, SQ, BLANK, SQ, BLANK, SQ, SQ],
+        key: |i| format!("menu/live/{i}"),
+    },
+    Layout {
+        prefix: "menu/live_menu",
+        sizes: &[SQ, SQ, SQ, SQ, BLANK, BLANK, BLANK, (512, 256)],
+        key: |i| format!("menu/live_menu/{i}"),
+    },
+];
+
+/// The candidate that is `layout`: the first whose images are its sizes, in
+/// order, none linear. `None` if nothing fits.
+pub fn pick_layout(layout: &Layout, candidates: &[Candidate]) -> Option<usize> {
+    candidates.iter().position(|c| {
+        c.shapes.len() == layout.sizes.len()
+            && c.shapes
+                .iter()
+                .zip(layout.sizes)
+                .all(|(s, &(w, h))| !s.linear && s.width == w && s.height == h)
+    })
+}
+
 /// Friendlier names for some images, identified by eye on a retail disc:
 /// `(prefix, [(name, index)])` gives `prefix/name` -> `prefix/index`. Indexes
 /// not listed stay numeric only.
@@ -139,6 +193,13 @@ pub const ALIASES: &[(&str, &[(&str, usize)])] = &[
             ("sentinel_beam", 12),
         ],
     ),
+    ("menu/profile", &[("controller", 0), ("appearance", 1)]),
+    (
+        "menu/difficulty",
+        &[("easy", 0), ("normal", 1), ("heroic", 2), ("legendary", 3)],
+    ),
+    ("menu/live", &[("variants", 6)]),
+    ("menu/live_menu", &[("standings", 0), ("download", 3)]),
     (
         "medal",
         &[
@@ -843,8 +904,8 @@ pub fn stale_warning(dir: &Path) -> Option<String> {
     match art_age(dir) {
         ArtAge::Stale(found) => Some(format!(
             "the game art in {} is from extractor v{found} and this h2 extracts \
-             v{EXTRACTOR_VERSION}: the 3D viewer's player models won't animate or get \
-             the newer materials until it is extracted again: \
+             v{EXTRACTOR_VERSION}: the Games screen's menu pictures, and the 3D viewer's \
+             animated models and newer materials, are missing until it is extracted again: \
              h2 live assets extract --disc <your halo2.iso> --out {}",
             dir.display(),
             dir.display()
@@ -917,6 +978,10 @@ fn bitmaps(map: &mut Map<BufReader<File>>, keep: impl Fn(&str) -> bool) -> Vec<T
 fn category_art(disc: &Disc, source: CacheType) -> Found {
     let mut found = Found::default();
     let cats = CATEGORIES.iter().filter(|c| c.source == source);
+    // The menu pictures are the main menu map's.
+    let layouts = MENU_PICTURES
+        .iter()
+        .filter(|_| source == CacheType::MainMenu);
     let opened = disc
         .maps_of(source)
         .next()
@@ -925,8 +990,8 @@ fn category_art(disc: &Disc, source: CacheType) -> Found {
     let (mut map, mut files) = match opened {
         Ok(o) => o,
         Err(e) => {
-            for c in cats {
-                found.skip(c.prefix, format!("{e:#}"));
+            for p in cats.map(|c| c.prefix).chain(layouts.map(|l| l.prefix)) {
+                found.skip(p, format!("{e:#}"));
             }
             return found;
         }
@@ -937,6 +1002,12 @@ fn category_art(disc: &Disc, source: CacheType) -> Found {
         match pick(cat, &cands) {
             Some(i) => decode_tag(&mut map, &mut files, tags[i].id, cat.key, &mut found),
             None => found.skip(cat.prefix, "no bitmap of this shape on the disc"),
+        }
+    }
+    for layout in layouts {
+        match pick_layout(layout, &cands) {
+            Some(i) => decode_tag(&mut map, &mut files, tags[i].id, layout.key, &mut found),
+            None => found.skip(layout.prefix, "no bitmap of these sizes on the disc"),
         }
     }
     found
@@ -1560,6 +1631,56 @@ mod tests {
             linear: false,
         };
         assert_eq!(pick(category("gametype"), &[mixed]), None);
+    }
+
+    #[test]
+    fn menu_pictures_pick_by_exact_sizes_first_in_order() {
+        let layout = |prefix: &str| MENU_PICTURES.iter().find(|l| l.prefix == prefix).unwrap();
+        let of = |sizes: &[(u32, u32)], linear: bool| Candidate {
+            shapes: sizes
+                .iter()
+                .map(|&(width, height)| Shape {
+                    width,
+                    height,
+                    linear,
+                })
+                .collect(),
+        };
+        let live = [SQ, SQ, SQ, BLANK, SQ, BLANK, SQ, SQ];
+        let live_menu = [SQ, SQ, SQ, SQ, BLANK, BLANK, BLANK, (512, 256)];
+        let cands = vec![
+            cand(4, 128, 128, false),
+            of(&live_menu[..], false),
+            cand(6, 256, 256, false),
+            of(&live[..], false),
+            cand(4, 256, 256, false),
+            cand(6, 256, 256, false),
+            cand(6, 256, 256, true),
+        ];
+        assert_eq!(
+            pick_layout(layout("menu/profile"), &cands),
+            Some(2),
+            "the first of the two"
+        );
+        assert_eq!(pick_layout(layout("menu/difficulty"), &cands), Some(4));
+        assert_eq!(pick_layout(layout("menu/live"), &cands), Some(3));
+        assert_eq!(pick_layout(layout("menu/live_menu"), &cands), Some(1));
+        // Linear images, or the sizes out of order, are not a match.
+        assert_eq!(
+            pick_layout(layout("menu/live"), &[of(&live[..], true)]),
+            None
+        );
+        let mut swapped = live;
+        swapped.swap(2, 3);
+        assert_eq!(
+            pick_layout(layout("menu/live"), &[of(&swapped[..], false)]),
+            None
+        );
+        // Every alias names an image of its set.
+        for (prefix, names) in ALIASES.iter().filter(|(p, _)| p.starts_with("menu/")) {
+            let n = layout(*prefix).sizes.len();
+            assert!(names.iter().all(|&(_, i)| i < n), "{prefix}");
+        }
     }
 
     #[test]

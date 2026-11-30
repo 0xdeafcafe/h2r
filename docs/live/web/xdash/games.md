@@ -85,12 +85,43 @@ thing selected, the list's name, then the thing's name and its lines.
 `act(input)` answers `pick` with the list's key (`disc` for the top row) and
 the item's, for the caller to act on. `picture(key, texture)` sets the disc's,
 a list's or a thing's picture (`list/item`), cropped to `crop` where the
-model gives one; without one, its badge word and its kind's glyph
-(`GLYPHS`) stand in, on a lit glass.
+model gives one; without one, its badge stands in: its word under its
+kind's picture, on a lit glass.
 
-The glyphs are Studio's Lucide icons for now (`LUCIDE`, the editor's subset
-in `web/src/dash/fonts`, loaded on first use, every badge repainted when it
-arrives); stats, which the subset lacks, is drawn.
+#### The badges
+
+A badge's picture is its kind's picture from Halo 2's own menus
+(`GamesItem.art`, set from `GLYPH_ART` in `web/src/dash/gamesModel.ts`): the
+line drawings the main menu map's screens show beside their lists. The
+server's game art carries them, extracted from the owner's own disc by `h2
+live assets extract` (`MENU_PICTURES` in `crates/apps/cli/src/live_art.rs`,
+the keys in [live-api-details.md](../../live-server/api/live-api-details.md#optional-game-art));
+none is in the repo, and the dashboard reads them with `gameImage`.
+
+| Badge | Kind | Picture | From the game's screen |
+|---|---|---|---|
+| PLAY, OPEN ISO | `disc` | `menu/profile/controller` | the profile editor's controller settings |
+| UPLINK | `stats` | `menu/live_menu/standings` | the online menu's matchmaking ladder |
+| PROFILES | `profile` | `menu/profile/appearance` | the profile editor's appearance (the helmet) |
+| VARIANTS, VARIANT | `variant` | `menu/live/variants` | the online menu's game variants (the crowned skull and flags, the settings screen's Variants picture) |
+| CAMPAIGN | `campaign` | `menu/difficulty/heroic` | the difficulty screen's Heroic emblem |
+| SKULLS | `settings` | `menu/difficulty/legendary` | the difficulty screen's Legendary emblem (a skull) |
+| SAVE | `save` | `menu/live_menu/download` | the online menu's download (an Xbox, an arrow into it) |
+| EDITOR | `editor` | none: the game's menus have no editor | Lucide's glyph |
+
+The pairing of kind and picture is by eye, from what each picture shows. A
+picture is cut to its drawing (its alpha's bounds) and inked in the badge's
+`BADGE_INK`, dark where the picture is dark, its alpha raised 1.8 times so
+its thin lines read at the badge's size (`inked` in `games.ts`; the gain
+and the lightness range are by eye). It fills 0.66 of the badge's width, its
+middle at 0.4 of its height, the word below.
+
+Without the server's art, while a picture loads (nothing drawn there yet)
+and when it can't be read, the kind's glyph stands in: Studio's Lucide icons
+(`LUCIDE`, the editor's subset in `web/src/dash/fonts`, loaded on first use,
+every badge repainted when it arrives); stats, which the subset lacks, is
+drawn. A model whose pictures change repaints its badges in place
+(`setModel`).
 
 The A and B pods have buttons of the page's over them (`pods()`, their
 shells' boxes on the picture), on the main menu (A) and the Games screen

@@ -693,13 +693,10 @@ def cases(M):
 def lead(M):
     """A controller's lead from port one, off toward whoever is playing. It
     clears the bench: over the front edge, down in front of the doors, and
-    away along the floor."""
-    x, y, z = LAYOUT["xbox"]["at"]
-    a = LAYOUT["xbox"]["turn"]
-    port = lambda lx, lz: (x + lx * math.cos(a) + lz * math.sin(a), y + 0.026, z - lx * math.sin(a) + lz * math.cos(a))
-    p0, p1 = port(-0.118, 0.134), port(-0.118, 0.2)
-    pts = [p0, p1, (p1[0] + 0.03, BENCH_TOP + 0.025, 0.70), (p1[0] + 0.05, 0.25, 0.72),
-           (p1[0] + 0.05, 0.03, 0.70), (0.75, 0.02, 1.2), (0.5, 0.02, 1.6), (0.8, 0.02, 2.3), (0.7, 0.02, 3.8)]
+    away along the floor. Its points are roomLayout.json's `pads.lead`, which
+    roomPads.ts bends onto the bench while a pad is on port one
+    (docs/apps/h2-web/web-room-pads.md)."""
+    pts = [tuple(p) for p in LAYOUT["pads"]["lead"]]
     tag(k.tube("lead", pts, 0.0032, M["lead"]), "furn", 1.0)
 
 

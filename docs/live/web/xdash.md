@@ -154,6 +154,9 @@ key, click or touch. The room's TV has its own (`crtAudio.ts`).
 - These values are set by eye against the captures, each commented where it
   is set:
   - the Games screen's wall tile counts;
+  - the Games screen's badges: which of Halo 2's menu pictures each kind
+    takes, and their ink's alpha gain and lightness range
+    ([games.md](xdash/games.md#the-badges));
   - the harness sphere's alpha;
   - the heading's baseline drop, and the hyphen's and the digit 1's
     shapes in the heading face (no capture shows them);

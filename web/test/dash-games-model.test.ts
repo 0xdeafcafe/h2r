@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { GridSelection, lineSlots } from "../src/xdash/games";
-import { BOX_ART_CROP, CLOUD_KINDS, DISC_LINES, gamesModelFrom, PICK, playedLine } from "../src/dash/gamesModel";
+import { type Glyph, GridSelection, lineSlots } from "../src/xdash/games";
+import { BOX_ART_CROP, CLOUD_KINDS, DISC_LINES, GLYPH_ART, gamesModelFrom, PICK, playedLine } from "../src/dash/gamesModel";
 
 const base = { disc: null, boxArt: "cover.webp", signedIn: false, playedMs: null, saves: [], day: () => "1 Dec 2026" };
 const save = (key: string, variant: boolean) => ({ key, title: null, size: 16384 * 3, modified: 0, picture: null, variant });
@@ -35,6 +35,26 @@ describe("the Games screen's model", () => {
     const cloud = m.disc.items!.filter((i) => i.inert);
     expect(cloud.map((i) => [i.key, i.glyph, !!i.newLine])).toEqual([["save:a", "save", true], ["save:b", "variant", false]]);
     expect(cloud[0]!.lines).toEqual(["1 Dec 2026", "3 blocks"]);
+  });
+  test("each badge takes its kind's picture from the game's menus when the server has it", () => {
+    const have = new Set(Object.values(GLYPH_ART).filter((k) => k !== "menu/live/variants"));
+    const art = (g: Glyph) => {
+      const key = GLYPH_ART[g];
+      return key && have.has(key) ? `/art/game/${key}.png` : null;
+    };
+    const m = gamesModelFrom({ ...base, disc: { name: "halo2.iso" }, art });
+    const byKey = Object.fromEntries(m.disc.items!.map((i) => [i.key, i.art ?? null]));
+    expect(byKey[PICK.play]).toBe("/art/game/menu/profile/controller.png");
+    expect(byKey[PICK.uplink]).toBe("/art/game/menu/live_menu/standings.png");
+    expect(byKey["kind:profiles"]).toBe("/art/game/menu/profile/appearance.png");
+    expect(byKey["kind:campaign"]).toBe("/art/game/menu/difficulty/heroic.png");
+    expect(byKey["kind:settings"]).toBe("/art/game/menu/difficulty/legendary.png");
+    // The editor has no picture in the game's menus; a picture the server
+    // lacks leaves the glyph.
+    expect(byKey[PICK.editor]).toBeNull();
+    expect(byKey["kind:variants"]).toBeNull();
+    // Without the game's art, no badge has one.
+    expect(gamesModelFrom(base).disc.items!.every((i) => i.art === undefined)).toBe(true);
   });
   test("the header counts the hours played", () => {
     expect(playedLine(null)).toBe("NOT SIGNED IN");

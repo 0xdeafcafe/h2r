@@ -20,6 +20,9 @@ import { roomToneMapping } from "./roomGrade";
 import { createRoomSound, type RoomSound } from "./crtAudio";
 import { createBios } from "./bios";
 import { createTubeLight } from "./tubeLight";
+import { ownedPads } from "../lib/pads";
+import { padPorts } from "./padPorts";
+import { PAD_PORTS, bakedLead, createPads } from "./roomPads";
 import { publicPath, siteUrl } from "./siteBlobs";
 import { GLOW_LAYER, HIT_LAYER, HOVER, createGlow, createTip } from "./roomHover";
 import {
@@ -219,6 +222,15 @@ function gameDisc(): THREE.Mesh {
  * 4:3 (640 x 480) when it was imported, with its own sound. */
 const BOOT_ANIM = "room/xbox-boot.mp4";
 
+/** A dev server's `?pads=N`: the bench shows N controllers whatever pads are plugged in, for the stills. */
+const FAKE_PADS = import.meta.env.DEV ? new URLSearchParams(location.search).get("pads") : null;
+
+/** Which of the console's ports have a pad: the page's port map (padPorts.ts), or `?pads=N`. */
+function padsOnPorts(): boolean[] {
+  if (FAKE_PADS != null) return Array.from({ length: PAD_PORTS }, (_, i) => i < Number(FAKE_PADS));
+  return padPorts.assign(ownedPads()).map((p) => p != null);
+}
+
 /** The PC across the room (room.py's `pc` group), for where its sound comes from. */
 const PC_AT = new THREE.Vector3(-1.4, 0.9, 0.36);
 
@@ -334,6 +346,8 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
   let film: { texture: THREE.DataTexture; glow: THREE.Color } | null = null;
   /** The latest film handed out (Room's `film`): an older one never takes the tube. */
   let filmTurn = 0;
+  /** The controllers on the bench (roomPads.ts), once their model is in. */
+  let pads: ReturnType<typeof createPads> | undefined;
   /** The screen the camera has gone into (Room's `into`), if any. */
   let into: "tv" | "pc" | null = null;
   /** The TV's dashboard is being driven (Room's `drive`): the camera is at the TV. */
@@ -593,6 +607,21 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
     else switchOn();
     wake();
     events.loaded?.();
+    // The controllers come after the room: the room never waits on them.
+    model("room/duke.glb").then((duke) => {
+      if (stopped) return;
+      duke.scene.traverse((o) => {
+        if (!(o instanceof THREE.Mesh)) return;
+        disposables.push(o.geometry, o.material as THREE.Material);
+        const map = (o.material as THREE.MeshStandardMaterial).map;
+        if (map) disposables.push(map);
+      });
+      // Port 1's cable is the room's baked lead, bent onto the bench while a pad is on port 1.
+      pads = createPads(duke.scene, still, bakedLead(room.scene));
+      disposables.push(pads);
+      scene.add(pads.root);
+      wake();
+    }).catch((error) => console.warn("Could not load the controllers", error));
   });
   loaded.catch((error) => {
     console.warn("Could not load the room", error);
@@ -1096,6 +1125,7 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
     attend(dt);
     stepTray(seconds, dt);
     stepLamp(dt);
+    if (pads) { pads.set(padsOnPorts()); pads.step(dt); }
     const ring = consoleParts.ring?.material as THREE.MeshStandardMaterial | undefined;
     if (ring) { ring.emissive.setRGB(...ringLight(state.phase, seconds)); ring.emissiveIntensity = consoleOn ? 3 : 0; }
     const jewel = consoleParts.jewel?.material as THREE.MeshStandardMaterial | undefined;
@@ -1167,6 +1197,9 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
     if (live && !stopped && !document.hidden && !renderer.getContext().isContextLost()) { owed = 3; raf = requestAnimationFrame(frame); }
   };
   document.addEventListener("visibilitychange", visible);
+  // With reduced motion the room rests between changes: a pad coming or going is one.
+  addEventListener("gamepadconnected", wake);
+  addEventListener("gamepaddisconnected", wake);
   const contextLost = (e: Event) => { e.preventDefault(); canvas.style.visibility = "hidden"; cancelAnimationFrame(raf); raf = 0; };
   const contextRestored = () => { canvas.style.visibility = ""; visible(); };
   canvas.addEventListener("webglcontextlost", contextLost);
@@ -1390,6 +1423,8 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
       window.removeEventListener("pointerdown", onGesture);
       window.removeEventListener("keydown", onGesture);
       document.removeEventListener("visibilitychange", visible);
+      removeEventListener("gamepadconnected", wake);
+      removeEventListener("gamepaddisconnected", wake);
       canvas.removeEventListener("webglcontextlost", contextLost);
       canvas.removeEventListener("webglcontextrestored", contextRestored);
       sizes.disconnect();
