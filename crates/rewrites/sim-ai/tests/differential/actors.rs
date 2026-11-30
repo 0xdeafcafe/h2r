@@ -4,7 +4,7 @@
 
 use sim_ai::case::{Case, Cmp, Fixture};
 use sim_ai::entry::{Args, Reg};
-use sim_ai::records::Actor;
+use sim_ai::records::{Actor, Prop, PropRef, Track};
 
 use crate::seed::{self, CHAR, NONE, VEHICLE_DEF};
 
@@ -105,9 +105,46 @@ fn actor_in_eax() -> Args {
     Args::none().with_reg(Reg::Eax, 0)
 }
 
+/// One actor with no behaviour layers (`+0x190` below zero), no swarm and no prop references: what
+/// `1e23c0` clears and walks past.
+fn reset_actor(f: &mut Fixture) {
+    one_actor(f);
+    let h = f.ai.actors.handle_at(0).expect("slot 0 is live");
+    let a = f.ai.actors.get_mut(h).expect("live");
+    a.set_stack_top(-1);
+    a.set_other(u32::MAX);
+    a.set_prop_refs(u32::MAX);
+}
+
+/// `reset_actor`, with a prop (slot 0), a reference to it that holds a track (slot 0), and the actor
+/// chained to the reference.
+fn reset_actor_with_track(f: &mut Fixture) {
+    reset_actor(f);
+    f.ai.props.alloc(Prop::default()).expect("room");
+    f.ai.tracks.alloc(Track::default()).expect("room");
+    let r = f.ai.prop_refs.alloc(PropRef::default()).expect("room");
+    let rr = f.ai.prop_refs.get_mut(r).expect("live");
+    rr.set_prop(0);
+    rr.set_track(0);
+    rr.set_object(u32::MAX);
+    rr.set_next(u32::MAX);
+    rr.set_o18(1);
+    let a = f.ai.actors.handle_at(0).expect("slot 0 is live");
+    f.ai.actors.get_mut(a).expect("live").set_prop_refs(0);
+}
+
+/// The character tag `CHAR` with a `+0x34` block whose first dword is 5.
+fn character_with_block(f: &mut Fixture) {
+    f.tags = std::mem::take(&mut f.tags).with_character(CHAR, seed::character(Some(5)));
+}
+
 pub fn cases() -> Vec<Case> {
     use Cmp::*;
     vec![
+        sim_ai::case!(0x1e23c0, "reset an actor with no references", seed: reset_actor, args: Args::none().with_stack(0, 0), compare: [Actors, PropRefs, Tracks]),
+        sim_ai::case!(0x1e23c0, "reset an actor whose reference has a track", seed: reset_actor_with_track, args: Args::none().with_stack(0, 0), compare: [Actors, PropRefs, Tracks, Props]),
+        sim_ai::case!(0x1e4990, "no character tag", seed: |_| {}, args: Args::none().with_reg(Reg::Ecx, NONE), compare: [Ret]),
+        sim_ai::case!(0x1e4990, "a character with a +0x34 block", seed: character_with_block, args: Args::none().with_reg(Reg::Ecx, CHAR), compare: [Ret]),
         sim_ai::case!(0x1df5d0, "team relation, a team none", seed: active_actor, args: Args::none().with_reg(Reg::Ecx, 0xffff).with_reg(Reg::Esi, 1), compare: [Ret]),
         sim_ai::case!(0x1e46c0, "next active actor", seed: active_actor, args: Args::none(), compare: [Ret, Actors]),
         sim_ai::case!(0x1e13f0, "actor without a unit or swarm", seed: active_actor, args: actor_in_eax(), compare: [Ret]),
