@@ -26,7 +26,7 @@
 //! | `1ca690` hit effect | stack: object, `&record+8`, 2, effect, 1 | |
 //! | `1897c0` flyby | `edi` `&displacement`, `ebx` `&body+0x64`, stack: player, body word, definition word, `&record+0x1c` | `al` |
 //! | `11d000` perpendicular | `eax` `&out`, `ecx` `&from` | out |
-//! | `b7740` velocity | `eax` object, `ecx` `&velocity`, stack: 0 | |
+//! | `b7740` velocity | `eax` object, `ecx` `&velocity`, `edi` 0, stack: 0 | |
 //! | `1c4b00` component sync | `eax` object, `ebx` `&velocity`, stack: 0, 1 | |
 //! | `b9b90` moved | `dl` 0, stack: object | |
 //! | `b7360`, `bba20` wake | `eax` object | |
@@ -440,7 +440,7 @@ impl StepHost for StepCalls {
         let a = self.at(VEC_A);
         self.put(a, *velocity);
         let object = self.object;
-        self.call_body("object velocity b7740", b, GuestCall::new(OBJECT_SET_VELOCITY).eax(object).ecx(a).args([0])).await;
+        self.call_body("object velocity b7740", b, GuestCall::new(OBJECT_SET_VELOCITY).eax(object).ecx(a).edi(0).args([0])).await;
         *velocity = self.get(a);
     }
 
