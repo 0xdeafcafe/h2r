@@ -132,6 +132,7 @@ The page (`src/exports.rs`):
 | `h2rt_audio_take(out, max)`, `h2rt_audio_rate()` | up to `max` waiting samples, interleaved stereo `f32`, at 48 kHz |
 | `h2rt_gpu(canvas, render)` | feature `draw`, wasm-bindgen, async (`src/page_gpu.rs`): the WebGPU device and presenter on the worker's `OffscreenCanvas` at its size, with the Graphics rows `render`, for the next `h2rt_init` (`services::draw::prepare`); resolves to the adapter's name, rejects with why there is no device. The device's uncaptured errors go to the log (the first 16): the browser reports a refused shader or pipeline there, after the call, so `gfx::program::validated_resource` keeps the resource |
 | `h2rt_resize(width, height)`, `h2rt_render_options(render)` | feature `draw`, wasm-bindgen: the canvas's size in device pixels and the Graphics rows from the next frame (`services::draw::resize`, `set_options`) |
+| `h2rt_net_event(id, kind, ptr, len)` | feature `services`: a WebSocket event for the runtime's socket `id`, between steps ("The network"); 0, or 1 for an unknown `kind` |
 
 `render` is `field=value` pairs (`native_render::options::FIELDS`, the
 values `RenderOptions::apply` reads) separated by `&`, `;`, commas or
@@ -175,6 +176,7 @@ live for the visit only.
 | Piece | Does |
 |---|---|
 | `web/halo2/src/liftedRun.ts` | the messages, the step report's parse, which file boots (a disc image; a game folder can't yet) |
+| `web/halo2/src/liveNet.ts` | the network's `h2rt` imports ("The network"): a synchronous `XMLHttpRequest` per request, the WebSockets by the runtime's ids, each socket event handed to `h2rt_net_event` |
 | `web/halo2/src/gameWorker.ts` | the sequence above: the runtime's glue imported and the lifter fetched from `web/halo2/public/game/`, the canvas's device given to `h2rt_gpu`, the disc read with `FileReaderSync`, a step per `requestAnimationFrame` (a 60 Hz timer where the worker has none) |
 | `web/halo2/src/liftCache.ts` | the lifted module kept in the origin private file system between visits, named `lifted-<SHA-256 of default.xbe>-<SHA-256 of lift_web.wasm>.wasm` (the lifter's hash taken from the deploy's manifest when it names one, [web-play.md](web-play.md#heavy-files)): the lift is a pure function of the two, so a later visit with the same disc and lifter takes the module and skips step 2's lift. Storing an entry deletes the older ones; a store that fails only costs the next visit a lift; `?nocache` on the address lifts anyway |
 | `web/halo2/src/LiftedGame.tsx` | a full-screen canvas, handed to the worker (`transferControlToOffscreen`) with its size in device pixels and each change of it (`ResizeObserver`); over it a panel with the worker's log (hidden with Hide log), the current step and how the machine ended; Esc or Back returns |
@@ -246,7 +248,7 @@ services:
 | Service | The page's | The native host's |
 |---|---|---|
 | Files | the kernel's VFS, the disc served through the baked content set ("Content"); settings in memory at their defaults (`plan::memory_settings`, one store for the plan and the renderer's frame rate); no data root | the VFS, the settings store, `<data>` and its packages |
-| Network | none: no Live HLE, no telemetry transport, no agent socket | the Live HLE, telemetry, `H2_AGENT` |
+| Network | the transport every Live client sends through: the worker's synchronous requests and its WebSockets (`net::install`, "The network"); no Live HLE (`live: None`), no telemetry transport, no agent socket | the Live HLE over ureq, tungstenite and UDP sockets, telemetry, `H2_AGENT` |
 | Pads | XAPI over `PagePads` | XAPI over the host's backends |
 | Presenter | the canvas: with feature `draw` the plan is the `gpu` profile (`game/gpu`), the renderer and its glue are boot's (`render_glue::install_game`), and the frame step, the scene step and the native stages are in it; a `draw` build given no device installs no renderer and passes `presents: false`, so its plan has no frame step; without `draw` the plan is the Slim profile, as a native build without `gpu` | the window |
 | Clock | the page's (`PageClock`, "The host clock") | std's |
@@ -472,12 +474,75 @@ Two seams are this crate's to fill:
   registry, `TableHandlers` at `base`), returning a `recomp::Module` with
   the entry and resume counts. It is not installed yet: the machine
   registers the module itself and does not run through `boot`.
-- The network: `live_net::page::set_transport` takes the page's fetch and
-  WebSocket (`live_net::page::Transport`). The worker has none yet, so
-  every Live request answers `live_net::NOT_CONNECTED` and the game sees
-  Live as offline. Writing it needs the worker's side (a synchronous
-  request in the worker, a WebSocket whose messages the worker queues
-  between steps) behind `h2rt` imports or wasm-bindgen.
+- The network: `live_net::page::set_transport` takes the page's transport
+  (`live_net::page::Transport`); `services::attach` installs the worker's
+  (`net::install`, "The network").
+
+### The network
+
+`src/net.rs` implements `live_net::page::Transport` for every Live client
+in the browser (`live_net::http`, the co-op relay's `RelayLink`), over
+five `h2rt` imports that `web/halo2/src/liveNet.ts` answers, raw or
+wasm-bindgen as the others are (`src/host.rs`):
+
+| Import | Does |
+|---|---|
+| `net_http(ptr, len)` | sends the request at `ptr` with the worker's synchronous `XMLHttpRequest` (`responseType` `arraybuffer`, the request's timeout) and returns its answer's length; the step waits for it |
+| `net_http_take(ptr, len)` | copies that answer to `ptr` |
+| `net_ws_open(id, ptr, len)` | opens a `WebSocket` to the URL at `ptr` as the runtime's socket `id`; 1 when the constructor refuses it |
+| `net_ws_send(id, kind, ptr, len)` | sends a binary (1) or text (2) message on an open socket; 1 when it cannot |
+| `net_ws_close(id)` | closes `id` and drops its handlers |
+
+The wire is little-endian, a string or byte block a `u32` length and its
+bytes. A request is the method, the URL, the headers (a count, then each
+name and value), the timeout in milliseconds (0 for none) and the body. An
+answer is 1, the status, the status text, the final URL, the headers and
+the body, whatever the status; or 0 and why it never reached the server,
+which `live_net::http` reports as a transport error.
+
+A socket's events (open, a binary or text message, error, close with its
+code and reason) fire only while no step runs. `liveNet.ts` copies each
+into a block of the runtime's and calls `h2rt_net_event`; `net::Sockets`
+queues it under the socket's id. During a step `try_recv` takes the oldest
+and never blocks. Sends made while a socket connects wait in it (256 at
+most) and go when it opens, in order; a close comes after everything
+received before it, once, and later calls fail. A socket keeps 4,096
+received messages; past that the oldest go, which a datagram path (the
+relay) survives.
+
+A browser's WebSocket cannot send request headers. A client that opens a
+socket with `Authorization` gets the co-op relay's way: for
+`wss://<live>/v1/sessions/<id>/relay` the transport posts the bearer to
+`/v1/sessions/<id>/relay/ticket` and opens the relay with
+`?ticket=<ticket>`, which admits one upgrade
+([live-api-social.md](../live/live-api-social.md#co-op-relay)). Any other
+socket with `Authorization` (the dedicated tunnel, the telemetry ingest)
+is refused with that reason. `XMLHttpRequest` follows redirects itself,
+so a request's `redirects(0)` does not hold, and headers the browser sets
+itself (`Content-Length`, `Host`) are dropped. Live shares the site's
+origin (live.forbes.red), so neither needs CORS.
+
+No Live client runs in the browser's plan yet: the plan's `Host::live` is
+`None`. Installing the Live HLE there needs, in `crates/live/live-hle`:
+
+- its HTTP worker run between steps instead of on a thread
+  (`client::Service::start` spawns `h2-live-http`, and `thread::spawn`
+  answers an error on wasm32, so `Hle::with_server_options` fails);
+- its timers on the page's clock (`timeline::host_clock`) instead of
+  `Instant::now`, which panics on wasm32 (`client.rs`, `sessions.rs`,
+  `matchmaking.rs`, `invites.rs`, `clankermatch.rs`, `qos.rs`);
+- its accounts as bytes: `LiveConfig::accounts_path` is read with
+  `std::fs`, which answers `Unsupported`. The site's accounts are the same
+  records (`web/src/state/account.ts`: `loadAccounts` reads IndexedDB
+  `h2live`, which a worker on the origin can read, and `accountsFile` writes
+  the native `accounts.json`).
+
+The game's own traffic between co-op peers is UDP between the XNet ports
+([live-coop-live.md](../live/live-coop-live.md), section 15.2), and the
+browser's socket adapter is down (`host_windows.rs`, WSASYSNOTREADY). A
+browser peer needs its guest datagrams carried in the relay's messages and
+a native peer that bridges them into its own XNet sockets, as the
+dedicated tunnel does for a host (`tunnel_client.rs`); neither exists.
 
 ## Rules and limits
 
@@ -556,8 +621,17 @@ Two seams are this crate's to fill:
   are keycaps ("SPACE Select", "V Back").
 - **Test**: `web/halo2/test/pageInput.test.ts`: the standard mapping's
   report, the ports, the focus rule, and held keys let go on focus loss.
+- **Test**: `web/halo2/test/liveNet.test.ts`: the network's wire (the
+  request `src/net.rs`'s test writes), a synchronous request with its
+  headers, timeout and body, a failed one, and a socket's events handed to
+  the runtime in order with their blocks freed.
 
 ## Not verified
+
+- The network: `src/net.rs` has not been built for wasm32 or run against
+  Live, and its host tests (the wire, the queueing between steps, the
+  waiting sends, the close, the relay's ticket route; `cargo xtask test -p
+  web-runtime -E 'test(net::)'`) have not been run.
 
 - That the adapter's default limits and features cover every native
   stage: only the title screen has been drawn.

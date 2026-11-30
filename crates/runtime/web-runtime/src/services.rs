@@ -33,6 +33,10 @@
 //! - **The feature plan**: the one boot builds, from the same functions
 //!   (`game::plan::register_game`), with the page's services in place of
 //!   the host's.
+//! - **The network**: the worker's synchronous requests and WebSockets as
+//!   `live_net::page`'s transport (`crate::net::install`), for every Live
+//!   client. The plan has no Live HLE yet (`Host::live` is `None`, in
+//!   `install_plan`).
 //!
 //! [`attach`] is the one call `WebMachine::init` makes. Without feature
 //! `services` it does nothing.
@@ -155,6 +159,11 @@ mod enabled {
     pub fn attach(web: &WebMachine, xbe: &[u8]) -> Result<(), String> {
         let runtime = Arc::clone(web.runtime());
         let kernel = Arc::clone(web.kernel());
+        // The network every Live client sends through: the worker's
+        // requests and WebSockets (`crate::net`), before anything that
+        // could open one.
+        #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+        crate::net::install();
         // One settings store for the plan and the renderer's frame rate.
         let settings = game::plan::memory_settings();
         // The boot's order: the D3D overrides, the renderer and vblank,
@@ -581,7 +590,10 @@ mod enabled {
     /// `game::registration`'s `register_core` and `register_late`, the
     /// render stream, Forge and the simulation), with the page's services:
     /// the kernel's VFS for files, XAPI with the page's pads, settings in
-    /// memory, no network (no Live HLE, no telemetry transport) and the
+    /// memory, no Live HLE and no telemetry transport (the network's
+    /// transport is installed, `crate::net`, but the HLE's HTTP worker is a
+    /// thread and its timers read std's clock, neither of which a wasm32
+    /// worker has: docs/runtime/web-runtime.md, "The network") and the
     /// canvas as the presenter (`presents`). The sim's clock is the page's
     /// (`PageClock::install_host_clock`, before the machine).
     fn install_plan(

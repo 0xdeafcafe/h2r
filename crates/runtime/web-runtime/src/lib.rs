@@ -21,12 +21,15 @@
 //! the frame step) and the content packages the disc is served through
 //! ([`content`]), and `draw` the canvas behind them: on wasm32 a `draw`
 //! build is a wasm-bindgen module whose `h2rt_gpu` takes the worker's
-//! `OffscreenCanvas` (`page_gpu`).
+//! `OffscreenCanvas` (`page_gpu`). [`net`] is the network every Live
+//! client runs over in the browser: the worker's synchronous requests and
+//! WebSockets, installed with the services.
 
 pub mod clock;
 pub mod disc;
 pub mod frame;
 mod host;
+pub mod net;
 pub mod options;
 pub mod store;
 

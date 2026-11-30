@@ -238,6 +238,16 @@ see [live-telemetry.md](live-telemetry.md).
   token expiry. It then forwards the upgrade to the relay object, which
   verifies the ticket before accepting the socket. An `auth` message
   later refreshes the token through `POST /v1/sessions/{id}/relay/ticket`.
+- **From a browser.** A browser's WebSocket cannot send `Authorization`, so
+  the game in the browser buys the ticket at
+  `POST /v1/sessions/{id}/relay/ticket` with its bearer and upgrades with
+  `?ticket=<ticket>` and no bearer. The hub admits it with
+  `Live::relay_ticket_admission`: the ticket is checked as the object checks
+  it, membership is checked again, and the ticket is spent in the hub's
+  `jti` guard, so it admits one upgrade (the guard is in memory: an evicted
+  hub forgets it, and the ticket's 15 seconds bound the replay). The hub
+  forwards the same ticket to the relay object.
+  ([live-api-social.md](live-api-social.md#co-op-relay))
 - **Rechecks.** On a machine the relay rechecks membership every 5 s. Here,
   a member whose ticket has run out gets a new one from the hub with the
   old ticket (`{"ticket": ...}`, no token), in the background, so no
