@@ -68,9 +68,13 @@ passes this config to Wrangler and removes its temporary copy on exit.
    `H2_LIVE_SERVER_KEY` secret:
    - **staging:** it makes a fresh one;
    - **cutover and production:** it reads `$H2_LIVE_KEY_FILE`, or asks for
-     the Mac's `server.key` without echoing it. It then checks that the
+     the Mac's `server.key` without echoing it. Without a terminal (CI) it
+     stops instead of asking. It then checks that the
      key's public half is the one `https://live.forbes.red/.well-known/h2live.json`
      publishes.
+
+   A failed `wrangler secret list` stops the script with wrangler's error;
+   it is never taken for a missing key.
 
    The key goes to `wrangler secret put` on stdin, after the deploy (the
    Worker has to exist to hold it). It is never printed.

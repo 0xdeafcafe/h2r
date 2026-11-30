@@ -320,7 +320,10 @@ fi
 step "server key: is H2_LIVE_SERVER_KEY set on the Worker?"
 key=""
 staging_dir=${H2_LIVE_STAGING_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/h2-live-worker/staging}
-if wrangler secret list --env "$env_name" 2>/dev/null | grep -q '"H2_LIVE_SERVER_KEY"'; then
+# A failed listing is not "unset": say why and stop, rather than ask for a
+# key (CI can't answer, and putting one would replace the live key).
+secrets=$(wrangler secret list --env "$env_name" 2>&1) || die "could not list the Worker's secrets: $secrets"
+if printf '%s' "$secrets" | grep -q '"H2_LIVE_SERVER_KEY"'; then
     echo "set; leaving it as it is"
     if [ "$env_name" = staging ] && [ ! -f "$staging_dir/server.key" ]; then
         echo "warning: $staging_dir has no server.key, so nothing here can sign as staging's"
@@ -341,6 +344,8 @@ else
     elif [ -n "${H2_LIVE_KEY_FILE:-}" ]; then
         echo "not set: reading it from \$H2_LIVE_KEY_FILE"
         key=$(tr -d ' \r\n' < "$H2_LIVE_KEY_FILE")
+    elif [ ! -t 0 ]; then
+        die "H2_LIVE_SERVER_KEY is not set on the Worker, and there is no terminal to paste it into (set \$H2_LIVE_KEY_FILE)"
     else
         echo "not set: paste the contents of the machine server's server.key"
         echo "(~/Library/Application Support/h2recomp/live/server/server.key); it is not echoed"
