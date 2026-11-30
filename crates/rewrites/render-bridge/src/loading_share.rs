@@ -1,7 +1,6 @@
 //! The loading screen's share through the load, read from guest memory
 //! (`0x00028b1b`). No renderer is needed to read it, so it is outside
-//! `native-render`: the intro skip reads it on every build
-//! (`game::intro_skip`), and `native_hud::loading` draws with it.
+//! `native-render`; `native_hud::loading` draws with it.
 use guest_layout::memory::{GuestMemory, MemFault};
 
 /// A pointer to the load's progress float, or 0 (`0x00028980`'s ECX).

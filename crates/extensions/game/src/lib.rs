@@ -158,7 +158,6 @@ mod menu_music;
 pub mod loaded_map;
 pub mod lockstep_glue;
 pub mod map_bases;
-pub mod intro_skip;
 pub mod map_copy;
 pub mod map_override;
 pub mod map_modes;

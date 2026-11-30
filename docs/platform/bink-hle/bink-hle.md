@@ -152,7 +152,7 @@ Functions:
 Start flags (`0x4e9190`): bit 0 loop (never finishes), bit 1 skippable by
 button, bit 2 and bit 5 extra mode bits (bit 5 restores state on stop), bit 4
 draws the movie stretched over the screen rectangle (clear: centred at its
-own size, `0x00156982`), bit 8 large preload buffer.
+own size, `0x00156982`), bit 8 large preload buffer and the button skip held to the input-skip byte `0x4e918b`, bit 9 that byte cleared at the start ([Intro skip](#intro-skip)).
 
 Name strings: `attract` `0x4575e4`, `credits` `0x4575ec`, `intro` `0x4575f4`.
 
@@ -176,18 +176,21 @@ The intro (`intro_60`) starts from the boot intro `0x12bf90` (flags
 loading frames while the copy goes on underneath; its picture is the native
 movie overlay's ([retire-d3d-display.md](../../rewrites/render-bridge/display.md#movies))
 and its sound the Bink audio path's. Both starts are skippable by button
-(bit 1), so retail ends it on the first press.
+(bit 1), and both carry bit 8, so the service `0x155f80` polls the buttons
+(`0x156ab0`) only while the input-skip byte `0x4e918b` is set. The game
+owns that byte; nothing of ours touches the poll:
 
-The `intro-skip` feature (`crates/extensions/game/src/intro_skip.rs`, on by
-default; `H2_FEATURES=-intro-skip` restores skip at any time) wraps the
-skip-button poll `0x156ab0` (`points::MOVIE_SKIP_POLL`), which the service
-`0x155f80` calls. While the wrapper holds a movie started with `0x1c6` or
-`0x3c6` and the loading screen's share through the load
-(`render_bridge::native_hud::loading::share`) is under 1, the poll answers
-"no button" and never reads the pad.
-At 1 it is the game's own, so the pad's buttons skip. The movie's end and
-every other movie (attract, credits) are the game's. `intro_skip::phase`
-(playing, skippable, done) and `poll` are the tested state machine.
+| Where | `0x4e918b` |
+|---|---|
+| start `0x156090`, flags with bit 9 (`0x3c6`) | 0 (`0x156113`) |
+| start, flags without bit 9 (`0x1c6`) | 1 unless a copy is in progress (`0x2148b0`, `0x156133`) |
+| loading loop, once the map's copy is done (status 3 or 4) | 1 (`0x163a69`) |
+
+After the copy the loop does not return: it polls input (`0x124950`),
+ticks the movie (`0x155f80`) and draws it (`0x2232a0`) until the movie
+ends or a button skips it (`0x163a70`..`0x163ae0`). Only then does the
+game activate the map. So a button skips the intro exactly when the map
+is in its slot, and the game never shows `LOADING n%` after a skip.
 
 ### Intro at boot: what the log says
 
