@@ -19,18 +19,29 @@ fn walk<const N: usize>(
     if !det::guest_env(c.mxcsr) || !det::host_fast_env() {
         return Err(Bail::Env);
     }
-    let revision = g.bsp_revision(bsp_addr)?;
-    let m = Read(&*g, revision);
-    let bsp = world.bsp(&m, bsp_addr, || consts(&m))?;
-    if let Some(outputs) = outputs {
-        outputs.check_bsp(g, &bsp)?;
-        outputs.separate(g, c.edx, 12)?;
+    let r = (|| -> Result<_, Bail> {
+        let revision = g.bsp_revision(bsp_addr)?;
+        let m = Read(&*g, revision);
+        let bsp = world.bsp(&m, bsp_addr, || consts(&m))?;
+        if let Some(outputs) = outputs {
+            outputs.check_bsp(g, &bsp)?;
+            outputs.separate(g, c.edx, 12)?;
+        }
+        // The walk's SSE arithmetic and compares under the guest's MXCSR, for
+        // any operand: the flags come out as the guest's instructions raise them.
+        let mut fp = Fp::guest(c.mxcsr);
+        let p = bsp.point_result_with(&mut fp, node, m.vec3(c.edx)?)?;
+        Ok((p, revision, fp.mxcsr().unwrap_or(c.mxcsr)))
+    })();
+    if let Err(why) = r {
+        // The panic message names the query: which BSP and point failed.
+        crate::note_cause(format_args!(
+            "point walk of the bsp at {bsp_addr:#x}, point at {:#x}, node {node:#x} bailed {}",
+            c.edx,
+            why.name()
+        ));
     }
-    // The walk's SSE arithmetic and compares under the guest's MXCSR, for
-    // any operand: the flags come out as the guest's instructions raise them.
-    let mut fp = Fp::guest(c.mxcsr);
-    let p = bsp.point_result_with(&mut fp, node, m.vec3(c.edx)?)?;
-    Ok((p, revision, fp.mxcsr().unwrap_or(c.mxcsr)))
+    r
 }
 
 fn point_registers(c: &mut CpuAbi, p: PointResult) {
@@ -212,5 +223,19 @@ mod tests {
                 1
             );
         }
+    }
+
+    #[test]
+    fn an_unreadable_bsp_names_its_query_in_the_cause() {
+        const STACK: u32 = 0x0001_1000;
+        static EPOCH: Epoch = Epoch::new();
+        let mut g = Guest::new();
+        g.map(STACK, 0x1000, 0, Permissions::RW).unwrap();
+        let world = CollisionWorld::new(&EPOCH);
+        let mut c = CpuAbi { esp: STACK + 0x100, ecx: 0x4000_0000, edx: STACK, ..CpuAbi::default() };
+        assert!(point_to_leaf(&mut c, &mut g, &world).unwrap().is_none());
+        let cause = crate::take_data_cause().expect("a fault carries its cause");
+        assert!(cause.contains("bsp at 0x40000000"), "{cause}");
+        assert!(cause.contains("bailed fault"), "{cause}");
     }
 }

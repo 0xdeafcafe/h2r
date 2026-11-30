@@ -480,10 +480,10 @@ fn collision_unhandled(entry: Entry, why: Bail, cpu: &CpuAbi) -> ! {
             cpu.eflags,
         )
     }
-    if why == Bail::Data
+    if matches!(why, Bail::Data | Bail::Fault)
         && let Some(cause) = sim_collision::take_data_cause()
     {
-        unimplemented!("collision: {}: data ({cause})", entry.name())
+        unimplemented!("collision: {}: {} ({cause})", entry.name(), why.name())
     }
     unimplemented!("collision: {}: {}", entry.name(), why.name())
 }
