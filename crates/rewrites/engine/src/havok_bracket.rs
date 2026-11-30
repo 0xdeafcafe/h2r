@@ -424,6 +424,7 @@ fn pressure_call(out: crate::havok_pressure::Out) -> Call {
             (call.eax, call.ecx, call.args) = (Some(u32::from(last)), Some(round), vec![u32::from(step), u32::from(recent), u32::MAX]);
             call
         }
+        Out::Eviction(_) => unreachable!("the bracket's check is not staged: the eviction is its callout (lane T4 stages it)"),
         Out::Teardown => Call::new(Callee::Teardown),
         Out::Rebuild => Call::new(Callee::Rebuild),
     }
