@@ -1243,38 +1243,38 @@ pub async fn f263d30(cx: &mut AiCx<'_>, actor: Handle) -> i16 {
 
 /// `26aaf0` (stack 0 a clump's record, stack 1 a prop): takes the prop out of the clump.
 pub async fn f26aaf0(cx: &mut AiCx<'_>, clump: u32, prop: u32) {
-    call(cx, 0x26aaf0, &[], &[clump, prop]).await;
+    crate::clumps::membership::f26aaf0(cx, clump, prop).await;
 }
 
 /// `26b1d0` (`eax` an actor): the actor's prop references are given to the clump they join.
 pub async fn f26b1d0(cx: &mut AiCx<'_>, actor: Handle) {
-    call(cx, 0x26b1d0, &[(Reg::Eax, actor.raw())], &[]).await;
+    crate::clumps::membership::f26b1d0(cx, actor.raw()).await;
 }
 
 /// `26b120` (`eax` a clump, `edi` an object): the prop of the clump that holds the object (a swarm
 /// object counts as its swarm's first element), none when it has none (`eax`).
 pub async fn f26b120(cx: &mut AiCx<'_>, clump: u32, object: u32) -> u32 {
-    call(cx, 0x26b120, &[(Reg::Eax, clump), (Reg::Edi, object)], &[]).await.eax
+    crate::clumps::membership::f26b120(cx, clump, object)
 }
 
 /// `26abd0` (`esi` a prop reference's record): takes the reference out of its actor's list.
 pub async fn f26abd0(cx: &mut AiCx<'_>, reference: u32) {
-    call(cx, 0x26abd0, &[(Reg::Esi, reference)], &[]).await;
+    crate::clumps::membership::f26abd0(cx, reference).await;
 }
 
 /// `26ac60` (`ecx` a prop reference's record): takes the reference out of its prop's list.
 pub async fn f26ac60(cx: &mut AiCx<'_>, reference: u32) {
-    call(cx, 0x26ac60, &[(Reg::Ecx, reference)], &[]).await;
+    crate::clumps::membership::f26ac60(cx, reference);
 }
 
 /// `26a8d0` (`eax` a prop): makes a prop reference for the prop; its handle, none when the array is full (`eax`).
 pub async fn f26a8d0(cx: &mut AiCx<'_>, prop: u32) -> u32 {
-    call(cx, 0x26a8d0, &[(Reg::Eax, prop)], &[]).await.eax
+    crate::clumps::membership::f26a8d0(cx, prop)
 }
 
 /// `26aa40` (`eax` an actor, `edx` a prop reference): puts the reference in the actor's list.
 pub async fn f26aa40(cx: &mut AiCx<'_>, actor: Handle, reference: u32) {
-    call(cx, 0x26aa40, &[(Reg::Eax, actor.raw()), (Reg::Edx, reference)], &[]).await;
+    crate::clumps::membership::f26aa40(cx, actor.raw(), reference).await;
 }
 
 /// `26a860` (`eax` a prop's record): a copy of the prop for another clump; its handle, none when the array is full (`eax`).
@@ -1284,19 +1284,19 @@ pub async fn f26a860(cx: &mut AiCx<'_>, prop: u32) -> u32 {
 
 /// `26a960` (`eax` a clump's record, stack 0 a prop): puts the prop in the clump's list.
 pub async fn f26a960(cx: &mut AiCx<'_>, clump: u32, prop: u32) {
-    call(cx, 0x26a960, &[(Reg::Eax, clump)], &[prop]).await;
+    crate::clumps::membership::f26a960(cx, clump, prop).await;
 }
 
 /// `26a4f0` (stack 0 a clump's record, stack 1 a word, a score): a new prop for the clump; its handle,
 /// none when the clump holds enough or the array is full (`eax`).
 pub async fn f26a4f0(cx: &mut AiCx<'_>, clump: u32, score: u32) -> u32 {
-    call(cx, 0x26a4f0, &[], &[clump, score]).await.eax
+    crate::clumps::membership::f26a4f0(cx, clump, score as i16).await
 }
 
 /// `26a310` (`eax` an object, `cx` a kind, `edx` a clump's record, `edi` a prop's record, stack 0 a score
 /// word): fills the new prop.
 pub async fn f26a310(cx: &mut AiCx<'_>, object: u32, kind: i16, clump: u32, prop: u32, score: u32) {
-    call(cx, 0x26a310, &[(Reg::Eax, object), (Reg::Ecx, kind.word()), (Reg::Edx, clump), (Reg::Edi, prop)], &[score]).await;
+    crate::clumps::membership::f26a310(cx, prop, kind, object, clump, score as i16).await;
 }
 
 /// The candidates `269870` gathers: the callees' 16-byte entries, at most this many.
