@@ -74,6 +74,7 @@ pub mod frame_services;
 pub mod game_seam;
 pub mod game_shared;
 pub mod havok_bracket;
+pub mod havok_level_body;
 pub mod havok_passes;
 pub mod havok_pressure;
 pub mod havok_rebuild;

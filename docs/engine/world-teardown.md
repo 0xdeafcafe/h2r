@@ -146,7 +146,7 @@ Every step, in retail's order (**E**, `h2 disasm 0x1c27a0 60`).
 | 2 | `[0x461df0]` = `0x2d8780` | Havok's base system | none |
 | 3 | `[0x47f04c]` = 0; `0x3202bb(0x28)` then `0x277840` into `[0x51eca8]`; `0x3202bb(4)` with vtable `0x45a72c` into `[0x51ecac]` | the step record and the listener | none |
 | 4 | pools `[0x51ebfc]`, `[0x51ec00]`, `[0x51e9b8]`: `+0x29` = 1, `0x16b7a0`; `[0x502138]` = -1 | empty activity and component pools | `guest_layout::datum::DatumArray::delete_all` |
-| 5 | `[0x47f058]` = 1; `0x1c2910` | the level shape and body from the active BSP's collision (`0x1edc10`, `0x1c3b70`) | none |
+| 5 | `[0x47f058]` = 1; `0x1c2910` | the profile section `0x4558f0` (`0x1e95d0`, `0x1e9650`); the object-record handle table `[0x51e9cc]` (`0x1edc10`, skipped when `[0x47f05a]` is set); the level body `[0x47f048]` from the active BSP's collision (`0x1c3b70`, wrapper `0x1c3b20`); the level shape `[0x4f55b0]` (`0x2df760`) when `[bsp + 0x204]` is above 0 | `engine::havok_level_body::LevelBody` |
 | 6 | `0x1c2d40` | the world, its broadphase, listeners and agent table | none |
 | 7 | `[0x510c58]` clear: mode `[0x479890]` = 2 | | none |
 | 8 | `[0x47989c]` is 0: `0x146b80` | the borrowed pool | `havok_pressure::rebuild_pool` |
@@ -293,7 +293,7 @@ them; T and L run in parallel.
 | **T5** eviction | `0x1c4040`, `0x1c3f30` | `engine/src/havok_evict.rs` (new), the test file, `havok_pressure.rs` (`Out::Evict` becomes a stage) | `havok_evict_matches_lifted`; callouts: `0xa7670`, `0x1c3770`, `0x1765e0`, `0x1d1260`, `0x1c37f0`, `0x278f00`, `0xb8540` |
 | **T6** memory system | `0x146a20`, `0x22c3e0`, `0x146ac0`, `0x146de0` | `sim-havok/src/mem.rs`, `heap.rs` (the seventh global), `sim-havok` tests | `mem_init_and_quit_match_lifted` over `Words`; T2 and T3 lose two callouts |
 | **T7** world builder | `0x1c2d40`, `0x1c3a40`, `0x2784c0` | `engine/src/havok_world_build.rs` (new) | frame differential; the constructors `0x3111d0`, `0x3101c0`, `0x30c170`, `0x3123a0`, `0x312530`, `0x310900` and the registration `0x2df990` are callouts |
-| **T8** level body | `0x1c2910`, `0x1c3b70`, `0x1edc10`, `0x1e95d0`, `0x1e9650` | `engine/src/havok_level_body.rs` (new) | frame differential; the shape constructors and `0x2df760` are callouts |
+| **T8** level body | `0x1c2910`, `0x1c3b70`, `0x1c3b20`, `0x1edc10`, `0x1e95d0`, `0x1e9650` | `engine/src/havok_level_body.rs`, the test file | `havok_level_body_matches_lifted`; callouts: `0x1eed40`, `0x2df760`, `0x311340`, `0x311ba0`, `0x1cf2b0`, `0xd5910`, `0x3203e0`, `0x279740`, the allocator's virtuals and the profiler's hooks |
 | **T9** live check | | `crates/extensions/agent/src/sim/calls.rs` (`Call::RebuildPhysics`), `docs/runtime/agent-api.md` | `havok.rebuild` answers `{digest_before, digest_after}`; the coordinator compares a build before T2 with one after T8 |
 | **L1** drivers | `0x137ca0`, `0x137d00`, `0x137d40`, `0x137da0` | `engine/src/lifecycle.rs` (new, every row `Slot::Guest`), `engine/tests/lifecycle_differential.rs` (new), `sim-bridge` install | `lifecycle_drivers_match_lifted`: the callout order and the globals' bytes for all four |
 | **L2** stores' base | | `sim-world/src/pool.rs` (`reset`, `set_valid`), `sim-world/src/lib.rs` (`Lifecycle`, `map_epoch`), `engine/src/lifecycle.rs` (`drop_derived`), `engine/src/ai_update/row.rs` | `pool_reset_matches_delete_all`; `forget_tags` has one caller |
