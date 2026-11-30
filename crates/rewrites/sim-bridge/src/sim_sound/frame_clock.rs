@@ -88,11 +88,14 @@ pub fn reset() {
     *lock() = FrameClock::new();
 }
 
-/// Game time runs: its record's two bytes (initialised, not paused), the
-/// test `0x125b98` and `levels::mix_frame` make.
+/// Game time runs: its record is initialised (`+0`) and not paused (`+1`
+/// is the paused byte: `0x18fa3c` sets it with the sound pause
+/// `0x125a90(0)`, `0x1482db` clears it with the resume `0x125a90(1)`, and
+/// `0x146840` is the paused test that `0x125b98` and `levels::mix_frame`
+/// make).
 pub fn game_running(m: &dyn GuestMemory) -> Result<bool, MemFault> {
     let game_time = m.u32(points::GAME_TIME.base)?;
-    Ok(m.u8(game_time)? != 0 && m.u8(game_time.wrapping_add(1))? != 0)
+    Ok(m.u8(game_time)? != 0 && m.u8(game_time.wrapping_add(1))? == 0)
 }
 
 /// One sound service frame. Returns true when the frame is outside game
@@ -165,12 +168,25 @@ mod tests {
         let mut g = FakeGuest::new();
         g.put_u32(points::GAME_TIME.base, GAME_TIME)
             .put_u8(GAME_TIME, u8::from(running))
-            .put_u8(GAME_TIME + 1, u8::from(running))
+            .put_u8(GAME_TIME + 1, 0)
             .put_u32(super::super::clock::TICK_COUNT_IMPORT, KE_TICK)
             .put_u32(KE_TICK, ms)
             .put_u32(points::SOUND_GLOBALS.base, GLOBALS)
             .put_u8(GLOBALS + 0x7b, u8::from(paused));
         g
+    }
+
+    /// Byte 1 is the paused byte: gameplay has it clear. Read as "running",
+    /// every gameplay frame moved the sound clock on wall time and ran the
+    /// phase a second time, which freed live loops and silenced the game.
+    #[test]
+    fn game_time_runs_while_its_paused_byte_is_clear() {
+        let mut g = world(true, false, 0);
+        assert_eq!(game_running(&g), Ok(true));
+        g.put_u8(GAME_TIME + 1, 1);
+        assert_eq!(game_running(&g), Ok(false), "paused game time");
+        g.put_u8(GAME_TIME, 0).put_u8(GAME_TIME + 1, 0);
+        assert_eq!(game_running(&g), Ok(false), "no game time");
     }
 
     /// Menus and loading run no game time: the frame runs the phase and
