@@ -61,6 +61,7 @@ pub fn all_cases() -> Vec<(&'static str, Vec<Case>)> {
         ("firing_positions", firing_positions::cases()),
         ("path::refs", path::refs::cases()),
         ("path::build", path::build::cases()),
+        ("path::build2", path::build2::cases()),
         ("path::search", path::search::cases()),
         ("action::movement", action::movement::cases()),
         ("action::aim", action::aim::cases()),
