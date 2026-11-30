@@ -11,7 +11,7 @@ use sim_world::Handle;
 
 use crate::actors::{position_record, record_bytes};
 use crate::cx::AiCx;
-use crate::entry::{Entry, Port};
+use crate::entry::{Args, Entry, Port, Reg, Ret, RetKind, Sig};
 use crate::foreign;
 use crate::x;
 
@@ -25,8 +25,43 @@ pub const PORTS: &[Port] = &[
     (0x1c9290, "friendly::f1c9290"),
 ];
 
-/// Functions of this module called from outside the AI: none, every caller is an AI function.
-pub const ENTRIES: &[Entry] = &[];
+/// Functions of this module called from outside the AI: the fire behaviours' retail callers.
+pub const ENTRIES: &[Entry] = &[
+    Entry::new(0x1c8d20, Sig::new(&[Reg::Eax, Reg::Ecx], 3, RetKind::Al), thunk_1c8d20).replaces_guest(),
+    Entry::new(0x1c9290, Sig::new(&[Reg::Eax, Reg::Ecx, Reg::Edx], 4, RetKind::Al), thunk_1c9290).replaces_guest(),
+];
+
+type Fut<'a> = std::pin::Pin<Box<dyn std::future::Future<Output = Ret> + Send + 'a>>;
+
+/// The three floats at the guest pointer `at`.
+fn mem_vec3(cx: &mut AiCx, at: u32) -> [f32; 3] {
+    let mut b = [0u8; 12];
+    cx.mem_read(at, &mut b);
+    std::array::from_fn(|i| f32::from_bits(u32::from_le_bytes([b[i * 4], b[i * 4 + 1], b[i * 4 + 2], b[i * 4 + 3]])))
+}
+
+/// Stack 2 is the out word's pointer: written with the friendly's prop reference (none on a miss)
+/// unless it is null, as the guest does.
+fn thunk_1c8d20<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+    Box::pin(async move {
+        let direction = mem_vec3(cx, args.eax());
+        let origin = mem_vec3(cx, args.stack(1));
+        let (clear, tag) = f1c8d20(cx, direction, Handle::from_raw(args.ecx()), args.stack(0), origin).await;
+        if args.stack(2) != 0 {
+            cx.set_mem_u32(args.stack(2), tag);
+        }
+        Ret::al(clear)
+    })
+}
+
+fn thunk_1c9290<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+    Box::pin(async move {
+        let velocity = mem_vec3(cx, args.eax());
+        let start = mem_vec3(cx, args.edx());
+        let clear = f1c9290(cx, velocity, Handle::from_raw(args.ecx()), start, args.stack_f32(0), args.stack_f32(1), args.stack(2), args.stack(3) as u8 != 0).await;
+        Ret::al(clear)
+    })
+}
 
 /// The elements the caller's stack array holds: `1c8d20` and `1c9290` pass 32.
 pub const CANDIDATES: usize = 32;
