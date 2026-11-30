@@ -628,6 +628,19 @@ impl SoundHost for GuestHost<'_> {
     fn suppress_ambience_update_on_revert(&mut self) -> HostResult<()> {
         self.at(|m| m.set_u8(record(m, SOUND_GLOBALS, 0x241)?, 1))
     }
+    fn sound_call(&mut self, call: sim_script::natives::sound::SoundCall) -> HostResult<()> {
+        super::sound::request(call);
+        Ok(())
+    }
+    fn class_target(&mut self, word: u32, decibels: u32, seconds: u32) -> HostResult<()> {
+        self.at(|m| crate::tick_phases::sound_classes::set_target(m, word, decibels, seconds))
+    }
+    fn gain_decibels(&mut self, gain: u32) -> u32 {
+        crate::tick_phases::sound_classes::decibels(gain)
+    }
+    fn sound_word(&mut self, at: u32) -> HostResult<u32> {
+        self.at(|m| m.u32(at))
+    }
 }
 
 impl WorldHost for GuestHost<'_> {

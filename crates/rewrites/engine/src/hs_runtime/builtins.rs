@@ -46,6 +46,10 @@ pub enum Outcome {
     /// calls too ([`super::animation`]): the driver runs it and resumes the
     /// pass with its value.
     Animate(super::animation::Animation),
+    /// The body calls into the sound system, which makes guest calls too
+    /// ([`super::sound`]): the driver runs the call and resumes the pass
+    /// with the value its answer names.
+    Sound(sim_script::natives::sound::SoundCall),
 }
 
 impl Outcome {
@@ -55,6 +59,7 @@ impl Outcome {
             Outcome::Done(r) => r,
             Outcome::Delete(o) => panic!("hs builtin: the body asks for the delete of {o:#010x}; the driver runs it"),
             Outcome::Animate(a) => panic!("hs builtin: the body asks for {a:?}; the driver runs it"),
+            Outcome::Sound(c) => panic!("hs builtin: the body asks for {c:?}; the driver runs it"),
         }
     }
 }
@@ -71,6 +76,9 @@ pub fn run(m: &mut dyn GuestMemory, call: &EngineCall<'_>) -> Option<Outcome> {
     }
     if let Some(animation) = super::animation::take() {
         return Some(Outcome::Animate(animation));
+    }
+    if let Some(call) = super::sound::take() {
+        return Some(Outcome::Sound(call));
     }
     Some(Outcome::Done(match (answer, host.fault.take()) {
         (_, Some(fault)) => Err(fault),
