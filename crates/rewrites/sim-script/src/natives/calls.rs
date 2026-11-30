@@ -4,6 +4,13 @@
 //! evaluator's disassembly (`h2 disasm`); `a[i]` are the cells `0x209d50`
 //! hands back, and each answers void through `0x209ae0`.
 //!
+//! The `*_containing` builtins make the one call `0x29ff60`, which is itself
+//! the loop retail runs: over the scenario's object names (`[0x4e0350]`, count
+//! `+0x48`, 36-byte rows at `+0x4c`) it calls `strstr`-style `0x3217c0(row,
+//! a0)` and, on a hit, the guest callback pushed by the evaluator with the
+//! row's index. The loop and the callbacks stay guest code. The names of
+//! `0x2a1340` and `0x2a1430` (the flag-1 creates) are the evaluators' roles.
+//!
 //! The callee makes guest calls itself, so a body names it as a
 //! [`SoundCall`] (the same one-call record the sound builtins use: entry,
 //! registers, stack words) and the host runs it between segments
@@ -12,7 +19,17 @@
 //!
 //! | Evaluator | Builtin | Call |
 //! |---|---|---|
+//! | `0x2a1170` | `effect_new_on_object_marker` | `0x2a0650(a0; eax a2, edi a1)` |
 //! | `0x2a12f0` | `object_create` | `0xbb670(name, 0)` unless the name is -1 |
+//! | `0x2a1340` | `object_create_clone` | `0xbb670(name, 1)` unless the name is -1 |
+//! | `0x2a1390` | `object_create_anew` | `0x29fd80(name)`: destroys the named object, then creates it (`0xbb670(name, 0)`) |
+//! | `0x2a13e0` | `object_create_containing` | `0x29ff60(callback 0x29fd40; ebx a0)`: `0xbb670(i, 0)` per scenario object whose name contains a0 |
+//! | `0x2a1430` | `object_create_clone_containing` | `0x29ff60(callback 0x29fd60; ebx a0)`: `0xbb670(i, 1)` |
+//! | `0x2a1480` | `object_create_anew_containing` | `0x29ff60(callback 0x29fd80; ebx a0)` |
+//! | `0x2a14d0` | `object_destroy` | unless the object is none: `0xbeb30(o)`, and when its `al` is 0, `0xb8540(o)` |
+//! | `0x2a1520` | `object_destroy_containing` | `0x29ff60(callback 0x29fdd0; ebx a0)`: the destroy of the object named `i` |
+//! | `0x2a1570` | `object_destroy_all` | `0x29fe10(-1)` |
+//! | `0x2a1590` | `object_destroy_type_mask` | `0x29fe10(a0)` |
 //! | `0x2a26c0` | `object_set_permutation` | `0xba410(a0, a1, a2)` unless the object is none |
 //! | `0x2a2400` | `object_type_predict` | `0x16e5e0(tag data + 0xb4; edi 2)` unless the tag is none |
 //! | `0x2ac4b0` | `predict_model_section` | `0x16e330(a0; eax a1)` |
@@ -31,7 +48,17 @@ pub(crate) const TAG_ENTRIES: u32 = 0x004e_3b44;
 const PREDICTED_BLOCK: u32 = 0xb4;
 
 pub const SPECS: &[Spec] = &[
-    Spec::new(0x002a_12f0, "object_create", object_create as Body),
+    Spec::new(0x002a_1170, "effect_new_on_object_marker", effect_on_marker as Body),
+    Spec::new(0x002a_12f0, "object_create", object_create),
+    Spec::new(0x002a_1340, "object_create_clone", object_create_clone),
+    Spec::new(0x002a_1390, "object_create_anew", object_create_anew),
+    Spec::new(0x002a_13e0, "object_create_containing", create_containing),
+    Spec::new(0x002a_1430, "object_create_clone_containing", create_clone_containing),
+    Spec::new(0x002a_1480, "object_create_anew_containing", create_anew_containing),
+    Spec::new(0x002a_14d0, "object_destroy", object_destroy),
+    Spec::new(0x002a_1520, "object_destroy_containing", destroy_containing),
+    Spec::new(0x002a_1570, "object_destroy_all", destroy_all),
+    Spec::new(0x002a_1590, "object_destroy_type_mask", destroy_type_mask),
     Spec::new(0x002a_26c0, "object_set_permutation", set_permutation),
     Spec::new(0x002a_2400, "object_type_predict", type_predict),
     Spec::new(0x002a_c4b0, "predict_model_section", predict_model_section),
@@ -55,6 +82,85 @@ fn object_create(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
     }
     let mut c = SoundCall::new(0x000b_b670, SoundThen::Void);
     c.stack = vec![i32::from(name as i16) as u32, 0];
+    run(h, c)
+}
+
+/// `0x2a1170`.
+fn effect_on_marker(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
+    let mut c = SoundCall::new(0x002a_0650, SoundThen::Void);
+    (c.edi, c.eax, c.stack) = (a[1].0, a[2].0, vec![a[0].0]);
+    run(h, c)
+}
+
+/// `0x2a1340`: as `0x2a12f0` with the second word 1.
+fn object_create_clone(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
+    let name = a[0].0 as u16;
+    if name == 0xffff {
+        return Ok(VOID);
+    }
+    let mut c = SoundCall::new(0x000b_b670, SoundThen::Void);
+    c.stack = vec![i32::from(name as i16) as u32, 1];
+    run(h, c)
+}
+
+/// `0x2a1390`: the short is zero-extended (`xor ecx,ecx; mov cx,[eax]`).
+fn object_create_anew(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
+    let mut c = SoundCall::new(0x0029_fd80, SoundThen::Void);
+    c.stack = vec![a[0].0 & 0xffff];
+    run(h, c)
+}
+
+/// The `*_containing` evaluators: `ebx` the name string's address, the one
+/// stack word the callback they push.
+fn containing(h: &mut dyn Host, a: &[Cell], callback: u32) -> HostResult<Cell> {
+    let mut c = SoundCall::new(0x0029_ff60, SoundThen::Void);
+    (c.ebx, c.stack) = (a[0].0, vec![callback]);
+    run(h, c)
+}
+
+/// `0x2a13e0`.
+fn create_containing(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
+    containing(h, a, 0x0029_fd40)
+}
+
+/// `0x2a1430`.
+fn create_clone_containing(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
+    containing(h, a, 0x0029_fd60)
+}
+
+/// `0x2a1480`.
+fn create_anew_containing(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
+    containing(h, a, 0x0029_fd80)
+}
+
+/// `0x2a1520`.
+fn destroy_containing(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
+    containing(h, a, 0x0029_fdd0)
+}
+
+/// `0x2a14d0`: a none object is skipped; `0xbeb30` answers in `al` whether the
+/// object is to be left alone.
+fn object_destroy(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
+    let object = a[0].0;
+    if object == NONE {
+        return Ok(VOID);
+    }
+    let mut c = SoundCall::new(0x000b_eb30, SoundThen::ThenIfZero { entry: 0x000b_8540, arg: object });
+    c.stack = vec![object];
+    run(h, c)
+}
+
+/// `0x2a1570`: every type.
+fn destroy_all(h: &mut dyn Host, _: &[Cell]) -> HostResult<Cell> {
+    let mut c = SoundCall::new(0x0029_fe10, SoundThen::Void);
+    c.stack = vec![u32::MAX];
+    run(h, c)
+}
+
+/// `0x2a1590`: the mask word is pushed whole; the callee tests its low byte.
+fn destroy_type_mask(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
+    let mut c = SoundCall::new(0x0029_fe10, SoundThen::Void);
+    c.stack = vec![a[0].0];
     run(h, c)
 }
 

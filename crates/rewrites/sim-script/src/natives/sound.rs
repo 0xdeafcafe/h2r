@@ -53,6 +53,9 @@ pub enum SoundThen {
     LoopScale { scale: u32 },
     /// The same index: the loop row's `+4` bit `0x10` is set or cleared.
     LoopFlag { on: bool },
+    /// The entry's `al` is a test (`0xbeb30`): when it is zero, `entry` runs
+    /// with the one stack word `arg` (`0xb8540`, `0x2a14d0`); void.
+    ThenIfZero { entry: u32, arg: u32 },
 }
 
 /// One call into a guest function: the sound system's, and the cache and

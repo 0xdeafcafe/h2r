@@ -97,6 +97,14 @@ pub async fn run(cx: &Cx, reserve: u32, call: SoundCall) -> u32 {
             }
             0
         }
+        SoundThen::ThenIfZero { entry, arg } => {
+            if eax & 0xff == 0 {
+                if let Err(e) = cx.call(GuestCall::new(entry).args([arg]).reserve(reserve)).await {
+                    panic!("hs sound builtin {:#x}: the guest call {entry:#x} failed: {e}", call.entry);
+                }
+            }
+            0
+        }
         SoundThen::LoopFlag { on } => {
             if eax != u32::MAX {
                 let at = loop_row(cx, eax).wrapping_add(LOOP_FLAGS);
