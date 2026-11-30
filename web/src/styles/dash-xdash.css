@@ -1,0 +1,13 @@
+/* The replica main menu (dash/XdashMenu.tsx): its canvas fills the window
+   behind the page's header; the page's buttons sit over its bars, unseen. */
+.dx-xdash { position: fixed; inset: 0; z-index: 1; }
+.dx-xdash-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.dx-xdash-hits { position: absolute; inset: 0; pointer-events: none; }
+.dx-xdash-hit {
+  position: absolute; pointer-events: auto; cursor: pointer;
+  margin: 0; padding: 0; border: 0; background: transparent;
+  overflow: hidden;
+}
+/* The words are the canvas's; the button's own are for screen readers. */
+.dx-xdash-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.dx-xdash-hit:focus-visible { outline: 2px solid rgba(190, 250, 94, 0.7); outline-offset: 2px; }

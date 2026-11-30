@@ -49,6 +49,20 @@ export const intoRoom = (from: string, to: string): boolean => !roomOf(from) && 
 
 type Transitioning = Document & { startViewTransition?: (update: () => Promise<void>) => unknown };
 
+/** Go into the room at `path` through the TV: a view transition that holds
+ * the dashboard until the room's first frame (or HOLD seconds). */
+export function throughTheTv(navigate: (to: string) => void, path: string): void {
+  throughTv = true;
+  const go = () => navigate(path);
+  const doc = document as Transitioning;
+  if (!doc.startViewTransition || matchMedia("(prefers-reduced-motion: reduce)").matches) { go(); return; }
+  doc.startViewTransition(() => new Promise<void>((done) => {
+    shown = done;
+    setTimeout(() => { if (shown === done) roomShown(); }, HOLD * 1000);
+    go();
+  }));
+}
+
 /** In the router's root: takes the app's links into the room through the TV. */
 export function RoomDoor() {
   const navigate = useNavigate();
@@ -63,15 +77,7 @@ export function RoomDoor() {
       if (to.origin !== location.origin || !intoRoom(location.pathname, to.pathname)) return;
       e.preventDefault();
       e.stopPropagation();
-      throughTv = true;
-      const go = () => navigate(`${to.pathname}${to.search}${to.hash}`);
-      const doc = document as Transitioning;
-      if (!doc.startViewTransition || matchMedia("(prefers-reduced-motion: reduce)").matches) { go(); return; }
-      doc.startViewTransition(() => new Promise<void>((done) => {
-        shown = done;
-        setTimeout(() => { if (shown === done) roomShown(); }, HOLD * 1000);
-        go();
-      }));
+      throughTheTv(navigate, `${to.pathname}${to.search}${to.hash}`);
     };
     // Capture, so the router's own link handling never sees these clicks.
     document.addEventListener("click", click, true);

@@ -64,16 +64,23 @@ waypoints, kills, scores, endings and new games.
 
 ### The dashboard
 
-The dashboard (`/`, `/dash/:section`, `/dash/players/:tag`, `src/dash/`) is the "live" side:
-a glass orb, a wireframe tunnel and an arc of menu blades. The selected blade
-lights its connector. Recessed panels hold lists and details.
+The dashboard (`/`, `/dash/:section`, `/dash/players/:tag`, `src/dash/`) is the "live" side.
+Its main menu is the replica of the original Xbox dashboard's
+([xdash.md](xdash.md)), drawn on a canvas that fills the window
+(`src/dash/XdashMenu.tsx`), with the page's own buttons unseen over its
+bars for the pointer and screen readers. The other screens keep the site's
+glass orb, wireframe tunnel and recessed panels.
 
-Signed out the menu leads with sign
-in, create and recover, then live now, games, players
-and settings (the ones that need an account show greyed with a hint).
-Signed in it is live now, games, friends, players,
-account (recovery code, authenticator, devices, sign out) and settings;
-profile and the server (`/dash/server`: service admin) sit under settings.
+Signed out the menu is sign in, create account, games and escape, the
+retail four item layout. Signed in it is games, friends, messages,
+settings and escape, the five item layout (`menuFor`, `src/dash/menu.ts`).
+Up and down stop at the ends, as the original's do.
+
+Escape leaves for the
+room through the TV (`throughTheTv`, `src/RoomDoor.tsx`). Live games and
+sessions sit under games, players and clans under friends, and the
+account, profile and server (`/dash/server`: service admin) under
+settings. The server's message of the day shows as a chip in the header.
 Server admins can open **Live admin** (`/dash/admin`) from the dashboard header
 or Settings for usage, dedicated hosts, the raw event log and the style sample.
 

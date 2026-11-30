@@ -1,25 +1,17 @@
 import { describe, expect, test } from "bun:test";
-import { lockedHint, menuFor, settingsRows } from "../src/dash/menu";
+import { menuFor, menuWords, settingsRows } from "../src/dash/menu";
 import { fetchDevices, parseKeys, shortKid } from "../src/state/devices";
 import { INVITE_DAY_CHOICES, INVITE_MAX_DAYS, nextInviteDays } from "../src/admin/server";
 
 describe("the main menu", () => {
-  test("signed out: the ways in first, then what works without an account, then the greyed ones", () => {
-    const items = menuFor(false);
-    expect(items).toEqual(["signin", "signup", "recover", "live", "games", "players", "settings"]);
-    expect(items).not.toContain("history");
-    const locked = items.filter((i) => lockedHint(i, false));
-    expect(locked).toEqual(["players", "settings"]);
-    for (const i of locked) expect(lockedHint(i, false)).toStartWith("sign in");
-    expect(items).not.toContain("account");
-    expect(items).not.toContain("friends");
+  test("signed out: sign in, create account, games and escape, the retail four item menu", () => {
+    expect(menuFor(false)).toEqual(["signin", "signup", "games", "escape"]);
+    expect(menuWords(false)).toEqual(["SIGN IN", "CREATE ACCOUNT", "GAMES", "ESCAPE"]);
   });
 
-  test("signed in: the usual items, the account, nothing greyed", () => {
-    const items = menuFor(true);
-    expect(items).toEqual(["live", "games", "friends", "players", "account", "settings"]);
-    expect(items.filter((i) => lockedHint(i, true))).toEqual([]);
-    expect(items).not.toContain("signin");
+  test("signed in: games, friends, messages, settings and escape, the retail five item menu", () => {
+    expect(menuFor(true)).toEqual(["games", "friends", "messages", "settings", "escape"]);
+    expect(menuWords(true)).toEqual(["GAMES", "FRIENDS", "MESSAGES", "SETTINGS", "ESCAPE"]);
   });
 });
 

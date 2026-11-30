@@ -1,29 +1,36 @@
-// The main menu's items. Signed out it leads with the ways in (sign in,
-// create, recover), then what works without an account; the items that
-// need one show greyed with a hint and open nothing. Signed in: the usual
-// items and the account (recovery code, authenticator, devices, sign out).
-// Profile and the server live under settings.
+// The main menu's items, on the replica of the original dashboard's main
+// menu (src/xdash/, docs/live/web/xdash.md): four signed out, five signed
+// in, the retail menu's two layouts. Escape leaves the dashboard for the
+// room, the camera pulling out of the TV to the couch. Profile, the account
+// and the server live under settings.
 
 import { LIVE_ADMIN, statsPath } from "../routes";
 import type { GlyphName } from "./parts";
 
-export type SectionId = "live" | "games" | "friends" | "teams" | "players" | "settings" | "session" | "signup" | "server" | "signin" | "recover" | "account";
+export type SectionId = "live" | "games" | "friends" | "teams" | "players" | "settings" | "session" | "signup" | "server" | "signin" | "recover" | "account" | "messages";
 
-export function menuFor(signedIn: boolean): SectionId[] {
+/** A main menu item: a section, or escape to the room. */
+export type MenuId = "signin" | "signup" | "games" | "friends" | "messages" | "settings" | "escape";
+
+export function menuFor(signedIn: boolean): MenuId[] {
   return signedIn
-    ? ["live", "games", "friends", "players", "account", "settings"]
-    : ["signin", "signup", "recover", "live", "games", "players", "settings"];
+    ? ["games", "friends", "messages", "settings", "escape"]
+    : ["signin", "signup", "games", "escape"];
 }
 
-/** Why a menu item is greyed: it needs an account. Null when it opens. */
-export function lockedHint(id: SectionId, signedIn: boolean): string | null {
-  if (signedIn) return null;
-  switch (id) {
-    case "players": return "sign in to see players";
-    case "settings": return "sign in for settings";
-    default: return null;
-  }
-}
+/** The words on each item's bar. */
+export const MENU_WORDS: Record<MenuId, string> = {
+  signin: "SIGN IN",
+  signup: "CREATE ACCOUNT",
+  games: "GAMES",
+  friends: "FRIENDS",
+  messages: "MESSAGES",
+  settings: "SETTINGS",
+  escape: "ESCAPE",
+};
+
+/** The bars' words, top to bottom. */
+export const menuWords = (signedIn: boolean): string[] => menuFor(signedIn).map((id) => MENU_WORDS[id]);
 
 export function settingsRows(signedIn: boolean, admin: boolean | null): { key: string; label: string; glyph: GlyphName }[] {
   return [

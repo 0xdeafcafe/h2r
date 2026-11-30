@@ -10,7 +10,7 @@
 // Backspace (or b) goes back; the mouse and touch work too.
 
 import { gameMapTitle } from "../state/maps";
-import { For, Match, Show, Switch, createEffect, createMemo, createSignal, on, onCleanup, onMount, untrack, type JSX } from "solid-js";
+import { For, Match, Show, Switch, createEffect, createMemo, createSignal, on, onCleanup, onMount, type JSX } from "solid-js";
 import { A, useNavigate, useParams } from "@solidjs/router";
 import { live } from "../state/live";
 import { identity, download } from "../state/identity";
@@ -48,8 +48,7 @@ import { elapsedSeconds, liveFrameSource, rosterFor, teamName } from "../lib/gam
 import { outlineFor } from "../state/outlines";
 import { now } from "../lib/now";
 import Tunnel, { type TunnelAim } from "./Tunnel";
-import { BigPod, Bracket, Glyph, Orb, Plate, Pod, Prompts, Tubes, Vine, type GlyphName } from "./parts";
-import { approach, ringPlace } from "./shape";
+import { BigPod, Glyph, Plate, Prompts, Tubes, type GlyphName } from "./parts";
 import { sideOf } from "./cross";
 import { inputMode, keyAction, watchGamepads, watchInput, type Action } from "./input";
 import { crossTo, crossing } from "./Veil";
@@ -64,10 +63,12 @@ import { notifications } from "../state/notifications";
 import "../styles/social.css";
 import { DASH_NAME } from "../brand";
 import Legal from "../components/Legal";
-import { lockedHint, menuFor, settingsRows, type SectionId } from "./menu";
-import { dashboardPlayerHref, LIVE_ADMIN, STATS_ROOT, statsPath } from "../routes";
+import { MENU_WORDS, menuFor, settingsRows, type MenuId, type SectionId } from "./menu";
+import XdashMenu, { type XdashMenuApi } from "./XdashMenu";
+import { throughTheTv } from "../RoomDoor";
+import { dashboardPlayerHref, LIVE_ADMIN, ROOMS, STATS_ROOT, statsPath } from "../routes";
 
-type ScreenId = "menu" | "games" | "list" | "player" | "signup" | "recovery" | "recover" | "server" | "social" | "signins";
+type ScreenId = "menu" | "messages" | "games" | "list" | "player" | "signup" | "recovery" | "recover" | "server" | "social" | "signins";
 
 const LABELS: Record<SectionId, () => string> = {
   live: () => "live now",
@@ -82,28 +83,30 @@ const LABELS: Record<SectionId, () => string> = {
   signin: () => "sign in",
   recover: () => "sign in with a code",
   account: () => "account",
+  messages: () => "messages",
 };
 const SECTION_IDS = Object.keys(LABELS) as SectionId[];
 
-const menuItems = (): SectionId[] => menuFor(!!identity.me());
-/** The menu item a section belongs under. Clans live inside friends (inside
- *  players when signed out), as they did in the original Live menu. */
-function menuHome(s: SectionId): SectionId {
-  if (menuItems().includes(s)) return s;
-  if (s === "session") return "live";
-  if (s === "teams") return identity.me() ? "friends" : "players";
-  return s === "friends" ? "players" : "settings";
+const menuItems = (): MenuId[] => menuFor(!!identity.me());
+/** The menu item a section belongs under: live games and sessions under
+ *  games, players and clans under friends (games signed out), the account,
+ *  profile and server under settings (sign in signed out). */
+function menuHome(s: SectionId): MenuId {
+  const items = menuItems();
+  if ((items as string[]).includes(s)) return s as MenuId;
+  const signedIn = !!identity.me();
+  if (s === "live" || s === "session") return "games";
+  if (s === "players" || s === "teams" || s === "friends") return signedIn ? "friends" : "games";
+  return signedIn ? "settings" : "signin";
 }
 
-/** The orb's centre on the stage, and how far the ring turns per item (for the orb's skins). */
-const ORB_X = 444, ORB_Y = 318, RING_STEP_DEG = 24;
 
 interface Row { key: string; label: string; meta?: string; icon?: JSX.Element }
 interface Sat { label: string; glyph: GlyphName; act?: () => void; lit?: boolean }
 
 // Kept outside the component: the route remounts it between "/" and
 // "/dash/...", and the menu should come back where it was left.
-const [menuId, setMenuId] = createSignal<SectionId>("live");
+const [menuId, setMenuId] = createSignal<MenuId>("games");
 let menuTouched = false;
 const listSel: Partial<Record<SectionId, number>> = {};
 let booted = false;
@@ -159,6 +162,7 @@ export default function Dashboard() {
   const screen = createMemo((): ScreenId => {
     const s = section();
     if (!s) return "menu";
+    if (s === "messages") return "messages";
     if (s === "games") return "games";
     if (s === "server") return "server";
     if (s === "friends" || s === "teams") return "social";
@@ -415,7 +419,10 @@ export default function Dashboard() {
       case "games": case "social": case "signins": screenAct?.("select"); break;
       case "menu": {
         const id = items()[menu()]!;
-        if (!lockedHint(id, !!identity.me())) go(`/dash/${id}`, "deeper");
+        xdash?.press();
+        // Escape: out of the TV, the camera pulling back to the couch.
+        if (id === "escape") throughTheTv(navigate, ROOMS[0]);
+        else go(`/dash/${id}`, "deeper");
         break;
       }
       case "recovery":
@@ -440,8 +447,9 @@ export default function Dashboard() {
     const n = items().length;
     switch (screen()) {
       case "menu":
-        if (a === "down") setMenu((menu() + 1) % n);
-        else if (a === "up") setMenu((menu() + n - 1) % n);
+        // The retail menu stops at its ends.
+        if (a === "down") setMenu(Math.min(n - 1, menu() + 1));
+        else if (a === "up") setMenu(Math.max(0, menu() - 1));
         else if (a === "select" || a === "right") select();
         else return false;
         return true;
@@ -505,44 +513,16 @@ export default function Dashboard() {
     }
   });
 
-  const title = () => LABELS[section() ?? menuId()]();
+  const title = () => { const s = section(); return s ? LABELS[s]() : MENU_WORDS[menuId()].toLowerCase(); };
 
-  // The ring. `turn` is how far it has turned, in items; it eases towards
-  // the selected item, leaning a little to whichever one the pointer is on.
-  // The first time it shows it spins in from a few items round.
-  const [hover, setHover] = createSignal<number | null>(null);
-  const lean = () => { const h = hover(); return h === null ? 0 : Math.max(-0.3, Math.min(0.3, (h - menu()) * 0.1)); };
-  const [turn, setTurn] = createSignal(untrack(menu));
   const going = () => leaving() || (crossing()?.to === "stats" && crossing()?.phase === "in");
-  let raf = 0, last = 0, slow = 0, hoverTimer: ReturnType<typeof setTimeout> | undefined, pick: ReturnType<typeof setTimeout> | undefined, wait: ReturnType<typeof setTimeout> | undefined;
-  const frame = (t: number) => {
-    // Leaving, the ring swings on past the focus as it fades.
-    const to = untrack(menu) + untrack(lean) + (untrack(going) ? 1.4 : 0);
-    const next = reducedMotion() ? to : approach(untrack(turn), to, Math.min(50, t - last), t < slow ? 240 : 95);
-    last = t;
-    setTurn(next);
-    raf = next === to ? 0 : requestAnimationFrame(frame);
-  };
-  const startTurn = () => { if (!raf) { last = performance.now(); raf = requestAnimationFrame(frame); } };
-  // Each time the menu shows, the ring swings in: up from below going in,
-  // down from above coming back, and a long slow turn the first time.
-  let shown = false;
-  createEffect(on(screen, (sc) => {
-    if (sc !== "menu") { shown = false; return; }
-    if (shown) return;
-    shown = true;
-    clearTimeout(wait);
-    if (reducedMotion()) { setTurn(untrack(menu)); return; }
-    const first = boot && !slow;
-    setTurn(untrack(menu) + (first ? -5 : cameFrom !== null && cameFrom !== "menu" ? 2.2 : -2.2));
-    if (first) { slow = performance.now() + 2200; wait = setTimeout(() => { wait = undefined; startTurn(); }, 450); } else startTurn();
-  }));
-  createEffect(on([menu, lean, going], () => { if (screen() === "menu" && !wait) startTurn(); }, { defer: true }));
-  onCleanup(() => { cancelAnimationFrame(raf); clearTimeout(hoverTimer); clearTimeout(pick); clearTimeout(wait); });
-  const place = (i: number) => ringPlace(i - turn(), ORB_X, ORB_Y);
-  const hoverOn = (i: number) => { clearTimeout(hoverTimer); setHover(i); };
-  const hoverOff = () => { clearTimeout(hoverTimer); hoverTimer = setTimeout(() => setHover(null), 260); };
-  /** A click: the item swings into focus, then opens. */
+  let pick: ReturnType<typeof setTimeout> | undefined;
+  onCleanup(() => clearTimeout(pick));
+  // The replica menu (XdashMenu): the A press lights its select pod. It
+  // flies in the first time the dashboard opens.
+  let xdash: XdashMenuApi | null = null;
+  onCleanup(() => { xdash = null; });
+  /** A click: the ring turns to the item, then it opens. */
   function pickItem(i: number) {
     if (leaving()) return;
     clearTimeout(pick);
@@ -589,6 +569,7 @@ export default function Dashboard() {
         <Show when={section() !== "games"}>
           <a class="dx-chip dx-chip--link" href="/dash/games">games</a>
         </Show>
+        <Show when={screen() === "menu" && motdHeader(motd())}>{(h) => <span class="dx-chip dx-chip--motd">{h()}</span>}</Show>
       </header>
 
       <Show when={screen() === "menu"}><Legal name={DASH_NAME} class="dx-legal" /></Show>
@@ -597,37 +578,15 @@ export default function Dashboard() {
         <Switch>
           <Match when={screen() === "menu"}>
             <div class="dx-screen dx-menu" onWheel={onWheel}>
-              <Orb turn={-turn() * RING_STEP_DEG} />
-              <Show when={identity.me()}>{(me) => <div class="dx-orb-me">{me().gamertag}</div>}</Show>
-              <div class="dx-orb-count" title={live.wellKnown()?.id ?? new URL(live.server().base).host}>
-                <span class="dx-orb-server">{live.wellKnown()?.id ?? new URL(live.server().base).host}</span> <i /> <b>{liveGames(live.state).length}</b> live <i /> <b>{online().length}</b> online
-              </div>
-              <Show when={motdHeader(motd())}>{(h) => <p class="dx-motd">{h()}</p>}</Show>
-              <nav class="dx-arc" aria-label="Dashboard" style={{ "--n": String(items().length) }}>
-                <For each={items()}>
-                  {(id, i) => {
-                    const at = createMemo(() => place(i()));
-                    return (
-                      <button
-                        class="dx-item"
-                        classList={{ on: menu() === i(), hov: hover() === i(), "dx-item--far": at().opacity < 0.12, "dx-item--locked": !!lockedHint(id, !!identity.me()) }}
-                        aria-disabled={lockedHint(id, !!identity.me()) ? "true" : undefined}
-                        style={{ "--i": String(i()), "--x": at().x.toFixed(2), "--y": at().y.toFixed(2), "--s": at().scale.toFixed(4), "--o": at().opacity.toFixed(3), "--dr": at().drop.toFixed(2), "--lit": at().lit.toFixed(3) }}
-                        onMouseEnter={() => hoverOn(i())}
-                        onMouseLeave={hoverOff}
-                        onFocus={() => setMenu(i())}
-                        onClick={() => pickItem(i())}
-                        aria-current={menu() === i() ? "true" : undefined}
-                      >
-                        <Vine />
-                        <Pod seed={i()} />
-                        <span class="dx-bar"><Bracket /><i class="dx-bar-lit" aria-hidden="true" /><span class="dx-bar-text">{LABELS[id]()}</span><Show when={lockedHint(id, !!identity.me())}>{(h) => <span class="dx-bar-hint">{h()}</span>}</Show></span>
-                      </button>
-                    );
-                  }}
-                </For>
-              </nav>
-              <Prompts onA={select} />
+              <XdashMenu
+                words={items().map((id) => MENU_WORDS[id])}
+                labels={items().map((id) => MENU_WORDS[id].toLowerCase())}
+                selected={menu()}
+                attract={boot}
+                onFocus={setMenu}
+                onPick={pickItem}
+                bind={(api) => { xdash = api; }}
+              />
             </div>
           </Match>
 
