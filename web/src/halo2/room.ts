@@ -203,6 +203,9 @@ const INTO = { glide: 1.3, animCut: 0.35 } as const;
  * RoomDoor.tsx): the seconds it stays inside while the dashboard crossfades
  * into the room's picture, then its glide's time out to the room. */
 const OUT = { hold: 0.5, glide: 1.9 } as const;
+/** The frame governor: over a quarter of `window` frames longer than
+ * `longFrame` seconds steps the pixels, then the tier, down. */
+const SLOW = { window: 60, longFrame: 0.018 } as const;
 
 /** The PC's screen in roomLayout.json (`pc`), where the room has one. */
 const PC_LAYOUT = (layout as { pc?: { centre: number[]; size: number[]; turn: number } }).pc;
@@ -920,12 +923,13 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
     glow.render(scene, camera, glowLevel, still ? 0 : seconds);
     if (!shown) { shown = true; events.ready?.(); }
 
-    // Half the frames of the last two seconds over 24 ms: first fewer pixels, then a lower tier.
+    // Over a quarter of the last second's frames longer than a 60 Hz frame
+    // (`SLOW`): first fewer pixels, then a lower tier.
     if (!covered && !still && dt > 0) {
       counted++;
-      if (dt > 0.024) slow++;
-      if (counted >= 120) {
-        if (slow > 60) {
+      if (dt > SLOW.longFrame) slow++;
+      if (counted >= SLOW.window) {
+        if (slow > SLOW.window / 4) {
           if (ratio > 1) ratio = Math.max(1, ratio * 0.75);
           else if (tier !== "low") {
             tier = lower(tier);

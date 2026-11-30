@@ -433,9 +433,15 @@ boot.
 
 The `high` tier draws the room to a half-float target with a depth texture,
 and `roomPost.ts` blurs it by each pixel's distance from the focus, about 50
-taps on a spiral. `LENS` holds the aperture, the widest blur and the film
-grain the same pass lays over the tone-mapped frame, strongest in the mid
-tones and new each frame (held still with reduced motion). The focus
+taps on a spiral, in a pass at half the picture's size. That pass also
+writes how far blur reaches each pixel, its own or a blurred neighbour's
+spreading over it.
+
+A last pass at full size keeps the sharp scene where no
+blur reaches and the half-size blur where it does, tone maps, and lays film
+grain over the frame. `LENS` holds the aperture, the widest blur and the
+grain, which is strongest in the mid tones and new each frame (held still
+with reduced motion). The focus
 follows what the pointer is over, or the phase's resting subject (`restOn`).
 The stills are rendered at f/1.6 (`LIGHT["fstop"]`).
 
@@ -445,8 +451,9 @@ The stills are rendered at f/1.6 (`LIGHT["fstop"]`).
 | `medium` | 1.5 | no (MSAA instead) | every frame | a touch device, or no float targets |
 | `low` | 1 | no | every third frame | 4 cores or fewer, or 4 GB or less |
 
-`pickTier` chooses; `?tier=` overrides. When more than half of 120 frames
-take over 24 ms, the room first lowers its pixel ratio, then its tier.
+`pickTier` chooses; `?tier=` overrides. When more than a quarter of 60
+frames take over 18 ms (`SLOW` in `room.ts`), the room first lowers its
+pixel ratio, then its tier.
 
 ## Sound
 
