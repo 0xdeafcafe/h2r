@@ -29,7 +29,6 @@ mod objectives;
 mod record;
 mod state_track;
 pub mod effect_defs;
-mod effect_markers;
 pub mod state_watch;
 pub mod start_point;
 pub mod start_play;

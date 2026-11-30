@@ -19,9 +19,7 @@
 //! the renderer's own effect materials; [`Looks`] come from the caller),
 //! and the particle tags' interface objects, which are the guest's
 //! singletons (`0x137bd0`): a child system or a birth event names a tag
-//! this reads only through [`Interfaces`]. The effect's locations
-//! ([`EffectDefs::locations`]) are `super::effect_markers`'s answer over
-//! the same tags, which [`MapEffects`] keeps one per `(effect, object)`.
+//! this reads only through [`Interfaces`].
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -29,7 +27,7 @@ use std::sync::{Arc, Mutex};
 use guest_layout::memory::GuestMemory;
 use sim_effects::particle::records::Particle;
 use sim_effects::particle::shape::Retail;
-use sim_effects::particle::stepper::{EventSpan, Interface, StartLocation, SystemSpec};
+use sim_effects::particle::stepper::{EventSpan, Interface, SystemSpec};
 use theater_state::particles::{EffectDefs, Looks, SystemDef};
 
 /// The tag table's pointer (`[0x4e3b44]`).
@@ -73,19 +71,11 @@ pub struct MapEffects<'a, I: Interfaces> {
     tags: Tags<'a>,
     interfaces: I,
     cache: Mutex<HashMap<u32, Option<Arc<[SystemDef]>>>>,
-    /// `(effect, object)` → the marker locations, read once like `cache`:
-    /// a seek's replay asks the same pairs again.
-    location_cache: Mutex<HashMap<(u32, u32), Option<Arc<[StartLocation]>>>>,
 }
 
 impl<'a, I: Interfaces> MapEffects<'a, I> {
     pub fn new(mem: &'a dyn GuestMemory, interfaces: I) -> Self {
-        Self {
-            tags: Tags(mem),
-            interfaces,
-            cache: Mutex::new(HashMap::new()),
-            location_cache: Mutex::new(HashMap::new()),
-        }
+        Self { tags: Tags(mem), interfaces, cache: Mutex::new(HashMap::new()) }
     }
 
     /// The first event's systems of effect tag `tag`; `None` for a tag
@@ -137,22 +127,6 @@ impl<I: Interfaces> EffectDefs for MapEffects<'_, I> {
 
     fn rest_query(&self, particle: &Particle) -> bool {
         self.interfaces.rest_query(particle)
-    }
-
-    /// The effect's marker locations on the object: `effect_markers`'
-    /// answer over the same tags, read once per `(effect, object)` pair.
-    fn locations(&self, effect: u32, object_tag: u32) -> Option<Vec<StartLocation>> {
-        let mut cache = self
-            .location_cache
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-        cache
-            .entry((effect, object_tag))
-            .or_insert_with(|| {
-                super::effect_markers::locations(&self.tags, effect, object_tag).map(Into::into)
-            })
-            .as_ref()
-            .map(|l| l.to_vec())
     }
 }
 
