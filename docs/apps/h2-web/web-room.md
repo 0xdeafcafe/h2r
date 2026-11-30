@@ -410,8 +410,10 @@ numbers: the bow of the glass (`bow`: each axis pushed out by the other's
 square, so lines curve toward the edges, with the raster's rounded
 `corner`s), scan lines, the aperture grille (which fades as the screen gets
 small in the view), bleed from a blurred copy of the picture, the wash (a
-set in a dark room is washed out: the darks lift toward the picture's wide
-haze), the corners' vignette, flicker, the line that opens when the set is
+set in a dark room glows: the lit parts wash out over a wide haze of
+themselves while the darks stay deep), the moire (from the couch, where the
+grille and the lines are too fine to see, they beat into soft curved bands,
+`moire`), the corners' vignette, flicker, the line that opens when the set is
 switched on (`warmUp`), and the glass's reflection of the room. The room
 eases the bow to flat over the last of the glide into the glass
 (`flatten` in `room.ts`), so the picture that fills the window, and hands

@@ -18,6 +18,8 @@ export const CRT = {
   /** How washed out the picture is, 0 to 1: the phosphor glow lifting the
    * darks toward the picture's haze, as a set in a dark room looks. */
   wash: 0.3,
+  /** Depth of the moire's bands where the grille is too fine to see, 0 to 1. */
+  moire: 0.1,
   /** Depth of the dark between scan lines, 0 to 1. */
   lines: 0.34,
   /** Depth of the grille's stripes, 0 to 1. */
@@ -45,7 +47,7 @@ const VERT = /* glsl */ `
 const FRAG = /* glsl */ `
   uniform sampler2D picture; uniform sampler2D room;
   uniform float time; uniform float power; uniform float gain; uniform float flicker;
-  uniform float bow; uniform float corner; uniform float wash; uniform float lineDepth; uniform float grilleDepth; uniform float bleed; uniform float vignette; uniform float reflection; uniform float roomRange;
+  uniform float bow; uniform float corner; uniform float wash; uniform float moire; uniform float lineDepth; uniform float grilleDepth; uniform float bleed; uniform float vignette; uniform float reflection; uniform float roomRange;
   varying vec2 vUv; varying vec3 vWorld; varying vec3 vNormalW;
 
   // The glass bulges: each axis is pushed out by the other's square, so
@@ -59,6 +61,7 @@ const FRAG = /* glsl */ `
   }
 
   void main() {
+    vec2 p0 = vUv * 2.0 - 1.0;
     vec2 uv = bowed(vUv);
     // The raster, with its rounded corners (less round as it flattens).
     vec2 a = abs(uv * 2.0 - 1.0);
@@ -76,10 +79,13 @@ const FRAG = /* glsl */ `
     vec3 sharp = texture2D(picture, q).rgb;
     vec3 soft = texture2D(picture, q, 3.5).rgb;
     vec3 c = sharp + soft * bleed;
-    // A tube in a dark room is washed out: the phosphor's glow lifts the
-    // dark parts toward the picture's own wide haze, and the contrast drops.
+    // A tube in a dark room glows: the bright parts wash out over a wide
+    // haze of themselves, while the darks stay deep (the haze is weighted
+    // by its own brightness, so it lifts only what is lit).
     vec3 haze = texture2D(picture, q, 6.0).rgb;
-    c = c * (1.0 - wash) + haze * (wash * 1.6) + vec3(0.0, 0.012, 0.004) * wash;
+    float lit = smoothstep(0.08, 0.6, dot(haze, vec3(0.3, 0.6, 0.1)));
+    c += haze * (wash * 1.4 * lit);
+    c *= 1.0 - wash * 0.35 * (1.0 - smoothstep(0.02, 0.25, dot(c, vec3(0.3, 0.6, 0.1))));
 
     // Scan lines and the grille, each fading out as a texel of it shrinks below a pixel.
     float rows = q.y * 480.0;
@@ -90,6 +96,12 @@ const FRAG = /* glsl */ `
     float seenStripes = 1.0 - smoothstep(0.25, 0.6, fwidth(stripes));
     vec3 mask = 0.5 + 0.5 * cos((stripes + vec3(0.0, 0.3333, 0.6667)) * 6.2831853);
     c *= mix(vec3(1.0), 0.55 + 0.9 * mask, grilleDepth * seenStripes);
+    // Moire: where the grille and the lines are too fine to see, they still
+    // beat against each other into soft curved bands across the glass (the
+    // bow curves them), as a set looks from the couch.
+    float far = (1.0 - seenStripes) * (1.0 - seenRows);
+    float beat = 0.5 + 0.5 * cos((uv.x * 23.0 + uv.y * 7.0 + 0.9 * dot(p0, p0)) * 6.2831853);
+    c *= 1.0 - moire * far * beat;
 
     vec2 p = uv * 2.0 - 1.0;
     c *= 1.0 - vignette * pow(dot(p, p) * 0.5, 1.6);
@@ -130,7 +142,7 @@ export function createTube(picture: THREE.Texture, room: THREE.Texture, gain: nu
   const material = new THREE.ShaderMaterial({
     uniforms: {
       picture: { value: picture }, room: { value: room }, time: { value: 0 }, power: { value: 0 }, gain: { value: gain }, flicker: { value: still ? 0 : 1 },
-      bow: { value: CRT.bow }, corner: { value: CRT.corner }, wash: { value: CRT.wash }, lineDepth: { value: CRT.lines }, grilleDepth: { value: CRT.grille }, bleed: { value: CRT.bleed },
+      bow: { value: CRT.bow }, corner: { value: CRT.corner }, wash: { value: CRT.wash }, moire: { value: CRT.moire }, lineDepth: { value: CRT.lines }, grilleDepth: { value: CRT.grille }, bleed: { value: CRT.bleed },
       vignette: { value: CRT.vignette }, reflection: { value: CRT.reflection }, roomRange: { value: roomRange },
     },
     vertexShader: VERT,
