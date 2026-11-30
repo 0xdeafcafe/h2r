@@ -195,3 +195,24 @@ fn a_corrupt_jmad_block_pair_cannot_flush_an_unrelated_range() {
     g.set_u32(root + 4, GRAPH + 0x3000).unwrap();
     assert!(animation_clip_ranges(&g, &notice).is_empty());
 }
+
+/// Every native pass is a `render.toggle` (`pass.*`), on at start, and
+/// setting one switches the pass the frame graph reads.
+#[cfg(feature = "gpu")]
+#[test]
+fn every_native_pass_is_a_render_toggle_that_switches_it() {
+    use native_render::passes::{self, Pass};
+    let hub = hot_render::Hub::new();
+    declare_pass_toggles(&hub);
+    let toggles = hub.toggles();
+    for pass in Pass::ALL {
+        let t = toggles.iter().find(|t| t.name == pass.toggle()).unwrap_or_else(|| panic!("{pass:?} has no toggle"));
+        assert!(t.on && t.default, "{pass:?} starts on");
+        assert_eq!(t.about, pass.about());
+    }
+    hub.set_toggle(Pass::Decorators.toggle(), Some(false)).unwrap();
+    assert!(!passes::drawn(Pass::Decorators));
+    assert!(passes::drawn(Pass::Objects));
+    hub.set_toggle(Pass::Decorators.toggle(), None).unwrap();
+    assert!(passes::drawn(Pass::Decorators), "reset turns it back on");
+}

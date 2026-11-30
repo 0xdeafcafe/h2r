@@ -63,6 +63,7 @@ pub fn install(
 #[cfg(feature = "gpu")]
 fn install_overrides(agent: &agent::Agent, watch: bool) {
     let hub = hot_render::global();
+    declare_pass_toggles(hub);
     agent::hot::add_render_methods(agent, hub);
     if !watch {
         hub.set_dir(Some(agent_proto::hot::default_override_dir()));
@@ -82,6 +83,18 @@ fn install_overrides(agent: &agent::Agent, watch: bool) {
             )
         }
     );
+}
+
+/// One `render.toggle` per native pass an object goes through
+/// (`pass.objects`, `pass.shadows`, ...: `native_render::passes`), each
+/// on at start; its setter switches the pass the frame graph and the
+/// object setup read.
+#[cfg(feature = "gpu")]
+fn declare_pass_toggles(hub: &hot_render::Hub) {
+    use native_render::passes::{self, Pass};
+    for pass in Pass::ALL {
+        hub.declare_toggle_with(pass.toggle(), true, pass.about(), move |on| passes::set_drawn(pass, on));
+    }
 }
 
 /// `edit.*` over the runtime's memory; the edit arena's link.

@@ -391,7 +391,7 @@ impl Host for Glue {
         let (first, later): (Vec<_>, Vec<_>) = layered.into_iter().filter(|(_, p)| !p.is_empty()).partition(|(layer, _)| *layer == 1);
         for (layer, planned) in first {
             let texaccum = crate::native_objects_glue::frame_accumulation(&planned);
-            crate::native_layers_glue::push_object_layer_at(slot, token, layer, Arc::clone(&layer_models), planned, texaccum);
+            crate::native_layers_glue::push_object_layer_at(slot, token, layer, Arc::clone(&layer_models), planned, texaccum, native_render::passes::Pass::FirstPerson);
         }
         if !draws.is_empty() {
             let texaccum = crate::native_objects_glue::frame_accumulation(&draws);
@@ -402,7 +402,7 @@ impl Host for Glue {
         }
         for (layer, planned) in later {
             let texaccum = crate::native_objects_glue::frame_accumulation(&planned);
-            crate::native_layers_glue::push_object_layer_at(slot, token, layer, Arc::clone(&layer_models), planned, texaccum);
+            crate::native_layers_glue::push_object_layer_at(slot, token, layer, Arc::clone(&layer_models), planned, texaccum, native_render::passes::Pass::FirstPerson);
         }
     }
 
@@ -799,6 +799,8 @@ impl native_render::stage::Stage for FirstPersonPass {
     }
 
     fn name(&self) -> &'static str { "first_person" }
+
+    fn pass(&self) -> Option<native_render::passes::Pass> { Some(native_render::passes::Pass::FirstPerson) }
 
     fn samples(&self) -> Vec<frame_types::TargetRef> {
         self.texaccum.map(|_| frame_types::TargetRef::Game(1)).into_iter().collect()

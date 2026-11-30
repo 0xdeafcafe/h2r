@@ -25,7 +25,7 @@ is `$H2_RENDER_OVERRIDES`, else `render-overrides` in the cache directory.
 | `render.programs` | read | `{vertex?, limit?}` | the translated programs, by id |
 | `render.dump` | act | `{program?, to?}` | writes translated WGSL, the start of an override |
 | `render.param` | act | none, `{name}`, `{name, value}` | lists, reads, sets (`value: null` resets) a parameter |
-| `render.toggle` | act | none, `{name, on}` | lists, sets (`on: null` resets) a toggle |
+| `render.toggle` | act | none, `{name, on}` | lists, sets (`on: null` resets) a toggle: `overrides`, and one `pass.*` per native pass ([Pass toggles](#pass-toggles)) |
 
 All three edit writes check the session at the game boundary. Co-op, clients,
 matchmade or other-hosted Live games, film playback and unknown sessions
@@ -66,6 +66,37 @@ h2 agent render toggle <name> off
 ```
 
 Tag names come from the map file the game loaded ([`world`](agent-api-world.md#world-what-is-in-the-level)).
+
+### Pass toggles
+
+Each native pass an object goes through is a `render.toggle` that skips
+it live, for finding which pass draws a fault. All start on; nothing is
+saved.
+
+| Toggle | Off skips |
+|---|---|
+| `pass.objects` | layer 3's object run and the object items of layers 1, 5, 7, 8, 20 |
+| `pass.transparent_objects` | object draws in the sorted transparents (layer 15, 17, holograms) |
+| `pass.speaking_overlay` | the speaking-unit overlay pose (`setup/overlay.rs`): the sim's pose draws instead |
+| `pass.first_person` | the first-person models and their layers |
+| `pass.decorators` | decorators |
+| `pass.sky` | the sky's model run and its reflection |
+| `pass.water` | water and the ocean |
+| `pass.shadows` | object shadows, the shadow filter and the private casters |
+| `pass.post` | the screen effects and the post glow |
+
+A stage names its pass with `Stage::pass`
+(`crates/rewrites/native-render/src/stage.rs`) and the frame graph skips
+it (`frame_graph.rs`, `Walk::stage_with`). The switches are bits in
+`crates/rewrites/native-render/src/passes.rs`; the game declares the
+toggles with `Hub::declare_toggle_with` in
+`crates/extensions/game/src/hot_glue.rs`. A layer stage that mixes
+structure and object runs drops only the object runs.
+
+```sh
+h2 agent render toggle pass.speaking_overlay off
+h2 agent render toggle pass.speaking_overlay reset
+```
 
 ### Raw edits
 

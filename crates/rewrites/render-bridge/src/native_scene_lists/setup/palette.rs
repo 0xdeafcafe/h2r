@@ -197,7 +197,10 @@ pub(super) fn object_pose(
         }
         // Bipeds and vehicles (`0x000bd7ca`).
         if m.u8(at(slot, 3)?)? <= 1 {
-            speaks = speaking(m, body)?;
+            // `render.toggle pass.speaking_overlay off` draws the sim's
+            // pose instead (native_render::passes).
+            speaks = speaking(m, body)?
+                && native_render::passes::drawn(native_render::passes::Pass::SpeakingOverlay);
             adjusts = adjusts_unit_nodes(m, body, definition)?;
         }
     }

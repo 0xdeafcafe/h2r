@@ -120,6 +120,8 @@ fn mirrored_view(request: &native_render::program::ViewInputs, words: &[u32; 48]
 impl native_render::stage::Stage for MirroredSky {
     fn name(&self) -> &'static str { "sky_reflection" }
 
+    fn pass(&self) -> Option<native_render::passes::Pass> { Some(native_render::passes::Pass::Sky) }
+
     fn samples(&self) -> Vec<frame_types::TargetRef> { native_render::stage::Stage::samples(&self.pass) }
 
     fn record(&mut self, t: &gfx::external::ExternalAttachments, request: &native_render::program::ViewInputs) -> native_render::stage::StageWork {
