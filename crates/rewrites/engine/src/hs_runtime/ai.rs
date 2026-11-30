@@ -226,6 +226,8 @@ pub(super) struct Walk {
     tree: Option<Tree>,
     /// The one actor of a single-actor reference, until it is returned.
     single: Option<u32>,
+    /// The handle of the actor `step` returned last (`[walk + 8]`).
+    last: u32,
 }
 
 impl Walk {
@@ -234,18 +236,23 @@ impl Walk {
         Ok(match ai >> 30 {
             0 => {
                 let squad = ai & 0xffff;
-                Self { squad, actors: Actors::new(m, squad)?, tree: None, single: None }
+                Self { squad, actors: Actors::new(m, squad)?, tree: None, single: None, last: NONE }
             }
             1 => {
                 let mut tree = Tree::new(m, ai & 0xffff)?;
                 tree.step(m)?;
                 let squad = tree.squad;
                 let actors = if squad == NONE { none } else { Actors::new(m, squad)? };
-                Self { squad, actors, tree: Some(tree), single: None }
+                Self { squad, actors, tree: Some(tree), single: None, last: NONE }
             }
-            2 | 3 => Self { squad: NONE, actors: none, tree: None, single: Some(actor_handle(m, ai)?) },
-            _ => Self { squad: NONE, actors: none, tree: None, single: None },
+            2 | 3 => Self { squad: NONE, actors: none, tree: None, single: Some(actor_handle(m, ai)?), last: NONE },
+            _ => Self { squad: NONE, actors: none, tree: None, single: None, last: NONE },
         })
+    }
+
+    /// The handle of the actor [`Walk::step`] returned last.
+    pub(super) fn handle(&self) -> u32 {
+        self.last
     }
 
     /// The next actor's address.
@@ -253,11 +260,15 @@ impl Walk {
         for _ in 0..LIMIT {
             if self.squad == NONE {
                 return match self.single.take() {
-                    Some(handle) if handle != NONE => Ok(Some(row(m, ACTORS, handle, ACTOR)?)),
+                    Some(handle) if handle != NONE => {
+                        self.last = handle;
+                        Ok(Some(row(m, ACTORS, handle, ACTOR)?))
+                    }
                     _ => Ok(None),
                 };
             }
             if let Some(actor) = self.actors.step(m)? {
+                self.last = self.actors.last;
                 return Ok(Some(actor));
             }
             let Some(tree) = self.tree.as_mut() else { return Ok(None) };

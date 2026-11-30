@@ -740,6 +740,261 @@ pub fn leaf_00275fc0(m: &mut dyn GuestMemory, reserve: u8, vehicle: u32) -> Resu
     Ok(1)
 }
 
+/// Reals `0x00274470` scores a seat marker with (`[0x0045dbd4]`,
+/// `[0x0045dbf0]`, `[0x0045dc08]`, `[0x0045dbc0]`) and the start of its
+/// distance search (`[0x0044aed4]`). `0x000b9dd0` compares a node's scale
+/// with `[0x0045dbc0]` too.
+const SEAT_SCORE_DRIVER: u32 = 0x0045_dbd4;
+const SEAT_SCORE_GUNNER: u32 = 0x0045_dbf0;
+const SEAT_SCORE_TAKEN: u32 = 0x0045_dc08;
+const SEAT_SCORE_PLAIN: u32 = 0x0045_dbc0;
+const FAR_DISTANCE: u32 = 0x0044_aed4;
+/// The behaviour layer kind `0x001a80e0` pushes for entering a vehicle.
+const ENTER_LAYER: u16 = 0x4c;
+/// Seats `0x00274470` lists at most.
+const ENTER_SEATS: i16 = 0x140;
+
+/// `0x001a6fe0(actor, kind)`: the index of the first behaviour layer of
+/// the actor (words `+0x90 + 0x40 * i`, up to the top one at word
+/// `+0x190`) whose kind is `kind`, or `0xffff`.
+fn behaviour_layer(m: &dyn GuestMemory, actor: u32, kind: u16) -> Result<u16, MemFault> {
+    let row = ai::row(m, ai::ACTORS, actor, ai::ACTOR)?;
+    let top = m.u16(row.wrapping_add(0x190))? as i16;
+    if top < 0 {
+        return Ok(0xffff);
+    }
+    for index in 0..=top {
+        if m.u16(row.wrapping_add(0x90).wrapping_add((index as u32) << 6))? == kind {
+            return Ok(index as u16);
+        }
+    }
+    Ok(0xffff)
+}
+
+/// `0x00274400(vehicle)`: the index of the first seat marker of the
+/// vehicle's tag (`0xb0` bytes each at `+0x1cc`, count `+0x1c8`) whose flag
+/// word has bit 2 set, as `0xffff0000 | index`; all ones when none.
+fn first_driver_seat(m: &dyn GuestMemory, vehicle: u32) -> Result<u32, MemFault> {
+    let tag = tag_data(m, m.u32(ai::body(m, vehicle)?)?)?;
+    let count = m.i32(tag.wrapping_add(0x1c8))?;
+    let markers = m.u32(tag.wrapping_add(0x1cc))?;
+    for index in 0..count {
+        if (m.u32(markers.wrapping_add((index as u32).wrapping_mul(0xb0)))? >> 2) & 1 != 0 {
+            return Ok(0xffff_0000 | u32::from(index as u16));
+        }
+    }
+    Ok(NONE)
+}
+
+/// Whether the seat is taken: `0x000c8f60` finds an occupant, or the object
+/// is a unit (type byte `+0xaa` of the body is 1) with the seat's bit set in
+/// a reservation word (`+0x3b0`, `+0x3b4`).
+fn seat_taken(m: &mut dyn GuestMemory, handle: u32, seat: u32) -> Result<bool, MemFault> {
+    if object_leaves::seat_occupant(m, handle, seat as u16)? != NONE {
+        return Ok(true);
+    }
+    let body = ai::body(m, handle)?;
+    if m.u8(body.wrapping_add(0xaa))? != 1 {
+        return Ok(false);
+    }
+    let bit = 1u32 << (seat as u8 & 31);
+    Ok(m.u32(body.wrapping_add(0x3b0))? & bit != 0 || m.u32(body.wrapping_add(0x3b4))? & bit != 0)
+}
+
+/// `0x000b9dd0(object)`: the object's position. With no parent the body's
+/// `+0x64`; else that point through the parent's node (`0x34` bytes at the
+/// index of byte `+0x18`, from the word `+0x116` of the parent's body),
+/// scaled by the node's first real unless it equals `[0x0045dbc0]`.
+fn object_origin(m: &dyn GuestMemory, fp: &mut Fp, object: u32) -> Result<[u32; 3], MemFault> {
+    let body = ai::body(m, object)?;
+    let parent = m.u32(body.wrapping_add(0x14))?;
+    let mut v = [m.u32(body.wrapping_add(0x64))?, m.u32(body.wrapping_add(0x68))?, m.u32(body.wrapping_add(0x6c))?];
+    if parent == NONE {
+        return Ok(v);
+    }
+    let parent_body = ai::body(m, parent)?;
+    let index = i32::from(m.u8(body.wrapping_add(0x18))? as i8).wrapping_mul(0x34) as u32;
+    let offset = i32::from(m.u16(parent_body.wrapping_add(0x116))? as i16) as u32;
+    let node = parent_body.wrapping_add(index).wrapping_add(offset);
+    let real = |at: u32| m.u32(node.wrapping_add(at));
+    let scale = real(0)?;
+    if fp.ucomiss(scale, m.u32(SEAT_SCORE_PLAIN)?) != Some(std::cmp::Ordering::Equal) {
+        for value in &mut v {
+            *value = fp.mul(scale, *value);
+        }
+    }
+    // Each component sums three products and the translation, in the order
+    // the instructions do (the z product first).
+    let mut component = |z: u32, y: u32, x: u32, translation: u32| -> Result<u32, MemFault> {
+        let a = fp.mul(real(z)?, v[2]);
+        let b = fp.mul(real(y)?, v[1]);
+        let c = fp.mul(real(x)?, v[0]);
+        let sum = fp.add(a, b);
+        let sum = fp.add(sum, c);
+        Ok(fp.add(sum, real(translation)?))
+    };
+    Ok([component(0x1c, 0x10, 4, 0x28)?, component(0x20, 0x14, 8, 0x2c)?, component(0x24, 0x18, 0xc, 0x30)?])
+}
+
+/// The score `0x00274470` gives a free seat marker by its flag word:
+/// bits 2 and 3 score `[0x45dbd4]`; bit 2 alone `[0x45dbf0]` when an actor
+/// is free (the count's low word above 0); bit 3 alone `[0x45dc08]` when
+/// the vehicle's top unit sits or is reserved; neither, with bit 11 clear,
+/// `[0x45dbc0]` under the same condition; else zero.
+fn seat_score(m: &dyn GuestMemory, flags: u32, taken: bool, free: i32) -> Result<u32, MemFault> {
+    let at = if (flags >> 2) & 1 != 0 {
+        if (flags >> 3) & 1 != 0 {
+            SEAT_SCORE_DRIVER
+        } else if free as i16 > 0 {
+            SEAT_SCORE_GUNNER
+        } else {
+            return Ok(0);
+        }
+    } else if (flags >> 3) & 1 != 0 {
+        if taken { SEAT_SCORE_TAKEN } else { return Ok(0) }
+    } else if (flags >> 11) & 1 == 0 && taken {
+        SEAT_SCORE_PLAIN
+    } else {
+        return Ok(0);
+    };
+    m.u32(at)
+}
+
+/// `0x001a80e0(actor, 0x4c, request)`: push the enter-vehicle behaviour
+/// (the seat word, the vehicle, two far distances) on the actor. The layer
+/// definition's handler (`[0x46eeb8 + 0x4c * 4] + 0x18`) and the layer copy
+/// are not ported, so the actor is not given the behaviour.
+fn push_enter_vehicle(actor: u32, vehicle: u32, seat: u16) -> bool {
+    logging::gap!(
+        false,
+        "ai_enter_squad_vehicles: pushing the behaviour layer 0x4c with 0x1a80e0 (actor {actor:#x}, vehicle {vehicle:#x}, seat {seat:#x}) is not ported: no lifted fallback; the actor is not sent"
+    )
+}
+
+/// `0x00274470(ai)` (`ai_enter_squad_vehicles`): list the seats of the
+/// vehicles of the squad (or the squads of the group's subtree: the chain
+/// from the squad's `+0x70` through each body's `+0x3a4`, `0x000c8a40`),
+/// at most `0x140`; mark the taken seats; count the actors of the reference
+/// with no layer 0x4c. Then, one seat at a time, take the free seat with
+/// the highest score (the first of equals), send the nearest actor with no
+/// layer 0x4c and no word `+0x26c` to it, and mark the seat whether or not
+/// one went. The answer is how many actors were sent, as a word.
+pub fn leaf_00274470(m: &mut dyn GuestMemory, ai: u32) -> Result<u32, MemFault> {
+    let mut seat_list: Vec<Seat> = Vec::new();
+    let mut squads = Vec::new();
+    match ai >> 30 {
+        0 => squads.push(ai & 0xffff),
+        1 => {
+            let mut tree = ai::Tree::new(m, ai & 0xffff)?;
+            while tree.step(m)? {
+                squads.push(tree.squad);
+                if squads.len() as u32 >= ai::LIMIT {
+                    break;
+                }
+            }
+        }
+        _ => {}
+    }
+    'squads: for squad in squads {
+        let mut vehicle = m.u32(ai::row(m, ai::SQUADS, squad, ai::SQUAD)?.wrapping_add(0x70))?;
+        while vehicle != NONE {
+            if seat_list.len() as i16 >= ENTER_SEATS {
+                break 'squads;
+            }
+            let mut found = Vec::new();
+            seats(m, vehicle, &mut found, ENTER_SEATS - seat_list.len() as i16)?;
+            seat_list.append(&mut found);
+            vehicle = m.u32(ai::body(m, vehicle)?.wrapping_add(0x3a4))?;
+        }
+        if seat_list.len() as i16 >= ENTER_SEATS {
+            break;
+        }
+    }
+    let mut used = [0u32; 10];
+    for (i, entry) in seat_list.iter().enumerate() {
+        if seat_taken(m, entry.object, u32::from(entry.index))? {
+            used[i >> 5] |= 1 << (i & 31);
+        }
+    }
+    let mut free = 0i32;
+    let mut walk = ai::Walk::new(m, ai)?;
+    while walk.step(m)?.is_some() {
+        if behaviour_layer(m, walk.handle(), ENTER_LAYER)? == 0xffff {
+            free += 1;
+        }
+    }
+    let mut fp = Fp::guest(MXCSR);
+    let mut sent = 0u16;
+    loop {
+        let mut best = None;
+        let mut best_score = 0u32;
+        let mut previous = NONE;
+        let mut taken = false;
+        for (i, entry) in seat_list.iter().enumerate() {
+            if entry.object != previous {
+                previous = entry.object;
+                let mut root = entry.object;
+                if root != NONE {
+                    for _ in 0..ai::LIMIT {
+                        let body = ai::body(m, root)?;
+                        if (m.u32(body.wrapping_add(4))? >> 26) & 1 == 0 {
+                            break;
+                        }
+                        root = m.u32(body.wrapping_add(0x14))?;
+                        if root == NONE {
+                            break;
+                        }
+                    }
+                }
+                let top = if m.u8(ai::row(m, OBJECTS, root, ai::OBJECT)?.wrapping_add(3))? == 1 { root } else { entry.object };
+                let seat = first_driver_seat(m, top)?;
+                taken = seat_taken(m, top, seat)?;
+            }
+            if used[i >> 5] & (1 << (i & 31)) != 0 {
+                continue;
+            }
+            let score = seat_score(m, m.u32(entry.marker)?, taken, free)?;
+            if fp.comiss(score, best_score) == Some(std::cmp::Ordering::Greater) {
+                best_score = score;
+                best = Some(i);
+            }
+        }
+        let Some(pick) = best else { break };
+        if fp.ucomiss(best_score, 0) == Some(std::cmp::Ordering::Equal) {
+            break;
+        }
+        let (object, seat) = (seat_list[pick].object, seat_list[pick].index);
+        let origin = object_origin(m, &mut fp, object)?;
+        let mut nearest = NONE;
+        let mut nearest_distance = m.u32(FAR_DISTANCE)?;
+        let mut walk = ai::Walk::new(m, ai)?;
+        while let Some(actor) = walk.step(m)? {
+            let handle = walk.handle();
+            if behaviour_layer(m, handle, ENTER_LAYER)? != 0xffff || m.u32(actor.wrapping_add(0x26c))? != NONE {
+                continue;
+            }
+            let dy = fp.sub(origin[1], m.u32(actor.wrapping_add(0x23c))?);
+            let dy = fp.mul(dy, dy);
+            let dx = fp.sub(origin[0], m.u32(actor.wrapping_add(0x238))?);
+            let dz = fp.sub(origin[2], m.u32(actor.wrapping_add(0x240))?);
+            let dz = fp.mul(dz, dz);
+            let dx = fp.mul(dx, dx);
+            let sum = fp.add(dz, dy);
+            let distance = fp.add(sum, dx);
+            if fp.comiss(nearest_distance, distance) == Some(std::cmp::Ordering::Greater) {
+                nearest = handle;
+                nearest_distance = distance;
+            }
+        }
+        if nearest != NONE && push_enter_vehicle(nearest, object, seat) {
+            sent = sent.wrapping_add(1);
+            free = free.wrapping_sub(1);
+        }
+        used[pick >> 5] |= 1 << (pick & 31);
+    }
+    Ok(u32::from(sent))
+}
+
 /// `0x00276050(ai)` (`ai_combat_status`): the greatest of the actors' words
 /// at `+0x86`, 0 at least.
 pub fn leaf_00276050(m: &mut dyn GuestMemory, ai: u32) -> Result<u32, MemFault> {
@@ -1339,7 +1594,7 @@ mod object_leaves {
     /// object: the first of its children (body `+0x10`, then each one's `+0xc`)
     /// that is a unit or vehicle (type mask 3) with the seat word (`+0x1fc`)
     /// `seat`; `-1` when none (or no child).
-    fn seat_occupant(m: &mut dyn GuestMemory, handle: u32, seat: u16) -> Result<u32, MemFault> {
+    pub(super) fn seat_occupant(m: &mut dyn GuestMemory, handle: u32, seat: u16) -> Result<u32, MemFault> {
         let first = object_body(m, handle)?.wrapping_add(0x10);
         let mut child = m.u32(first)?;
         while child != u32::MAX {

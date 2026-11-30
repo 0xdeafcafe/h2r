@@ -51,6 +51,8 @@ pub trait GeneratedHost {
     fn leaf_00275eb0(&mut self, a0: u32, a1: u8, a2: u32) -> HostResult<u32>;
     /// The guest leaf `0x00275fc0` of `ai_vehicle_reserve` (`0x002a5e60`).
     fn leaf_00275fc0(&mut self, a0: u8, a1: u32) -> HostResult<u32>;
+    /// The guest leaf `0x00274470` of `ai_enter_squad_vehicles` (`0x002a6000`).
+    fn leaf_00274470(&mut self, a0: u32) -> HostResult<u32>;
     /// The guest leaf `0x00276050` of `ai_combat_status` (`0x002a61b0`).
     fn leaf_00276050(&mut self, a0: u32) -> HostResult<u32>;
     /// The guest leaf `0x002766f0` of `cs_command_script_running` (`0x002a6810`).
@@ -94,6 +96,7 @@ pub const SPECS: &[Spec] = &[
     Spec::new(0x002a5c60, "ai_spawn_count", ai_spawn_count as Body),
     Spec::new(0x002a5e00, "ai_vehicle_reserve_seat", ai_vehicle_reserve_seat as Body),
     Spec::new(0x002a5e60, "ai_vehicle_reserve", ai_vehicle_reserve as Body),
+    Spec::new(0x002a6000, "ai_enter_squad_vehicles", ai_enter_squad_vehicles as Body),
     Spec::new(0x002a61b0, "ai_combat_status", ai_combat_status as Body),
     Spec::new(0x002a6810, "cs_command_script_running", cs_command_script_running as Body),
     Spec::new(0x002a6870, "cs_command_script_queued", cs_command_script_queued as Body),
@@ -225,6 +228,11 @@ fn ai_vehicle_reserve_seat(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> 
 /// `0x002a5e60` (`ai_vehicle_reserve`): the unpacked cells to the leaf `0x00275fc0`.
 fn ai_vehicle_reserve(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
     Ok(Cell(h.leaf_00275fc0(args[1].0 as u8, args[0].0)?))
+}
+
+/// `0x002a6000` (`ai_enter_squad_vehicles`): the unpacked cells to the leaf `0x00274470`.
+fn ai_enter_squad_vehicles(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
+    Ok(Cell(h.leaf_00274470(args[0].0)?))
 }
 
 /// `0x002a61b0` (`ai_combat_status`): the unpacked cells to the leaf `0x00276050`.
@@ -363,6 +371,10 @@ impl GeneratedHost for super::tests::Mock {
     fn leaf_00275fc0(&mut self, a0: u8, a1: u32) -> HostResult<u32> {
         let _ = (a0, a1,);
         unreachable!("the host's leaf_00275fc0 is run by the differential")
+    }
+    fn leaf_00274470(&mut self, a0: u32) -> HostResult<u32> {
+        let _ = (a0,);
+        unreachable!("the host's leaf_00274470 is run by the differential")
     }
     fn leaf_00276050(&mut self, a0: u32) -> HostResult<u32> {
         let _ = (a0,);
