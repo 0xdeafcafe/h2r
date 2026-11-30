@@ -75,3 +75,42 @@ end's top in both. The far end's middle is about 10 levels brighter than
 the capture, and the capture's bar has a cut top corner at the far end
 that the replica's bar outline (`parts.ts` `bar`) lacks: the outline, not
 the texture.
+
+## 2026-11-30: the bar's shape and the far end's brightness
+
+Measured at commit 2e0370bf2 with `tools/mesh.py --verts` on
+`mainmenu5.xip`. The three bar meshes have one outline, 14 vertices per
+ring in three rings: the back face, the widest ring (0.1 out, 0.25 in
+`y`) and the front face. The widest ring:
+
+`(-44.68, z0) (-3.295, -3.352) (-2.083, -3.344) (-1.384, -2.585)
+(2.448, -2.59) (3.142, -3.376) (3.142, -7.833) (2.711, -8.35)
+(-7.256, -8.354) (-8.031, -8.979) (-12.43, -8.987) (-13.26, -8.179)
+(-43.63, -8.238) (-44.71, -7.215)`, with `z0` -3.478 for
+`music_metapanel` and -3.409 for the other two.
+
+The mesh's rotation (`0.0025 -0.701 0.7131 -3.149`) sends mesh `z` to world
+`-y` and `x` to `-x`, so the cut between the last two points is the far
+end's top-right corner on screen. Front minus back is 0.75 everywhere; the
+back face fits `y = 0.0371 + 0.00731 x − 0.0016 z` (least squares over its
+14 vertices, worst 0.05).
+
+The replica had drawn the bar 1.11 thick, square at the far end, with
+notches the mesh lacks, and with GameHilite two-sided. With the measured
+outline and thickness alone, the far end still showed a flat band 10 device
+pixels wide at green 195-203: the bar's back face and inner end wall, drawn
+through the front face, each at the texture's end column. Retail culls them
+(`CAppearance::Render`, CULLMODE CCW). With back faces culled, green along
+the MUSIC bar's rows from its far edge inward, at 2, 4, 6, 8, 10, 14, 20, 30
+and 60 device pixels (`xdash.html?w=1477&h=1080&still=1`, `renderAt(0)`,
+device pixel ratio 2; rows paired 10 px apart from the bar's middle):
+
+| row | capture | replica |
+|---|---|---|
+| upper | 192 187 180 174 169 161 150 137 119 | 193 189 185 181 177 167 155 138 114 |
+| middle | 176 172 167 165 159 151 143 131 117 | 182 178 172 169 165 155 145 127 114 |
+| lower | 171 166 162 158 155 149 141 129 118 | 173 168 163 160 156 146 134 121 115 |
+
+Two-sided and 1.11 thick, with the measured outline, the same rows held
+201-205, 194-196 and 186-187 over the first 10 pixels. The bar still sits 22 CSS pixels lower than the capture's and
+ends 6 short; that is placement, not shape.

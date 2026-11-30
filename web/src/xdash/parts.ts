@@ -27,6 +27,9 @@ interface Plate {
   /** Texture coordinates as the retail mesh has them: u a piecewise line
    * through (x, u) knots, v = a + b * z. Without it the plate keeps three's. */
   uv?: { u: readonly V2[]; v: V2 };
+  /** A lean of the whole plate: y rises this much per unit of x and of z,
+   * so `lo` and `hi` are its faces at x = z = 0. */
+  lean?: V2;
 }
 
 /** A lathe: (radius, height) points turned round the y axis, `sides` round. */
@@ -96,10 +99,18 @@ const BAR_UV = {
   v: [1.3616, 0.149107],
 } as const satisfies Plate["uv"];
 
-const bar = (notch: V2[]): V2[] => [
-  [-12.63, -8.88], [-8.06, -8.88], [-7.19, -8.23], [2.82, -8.23], [3.03, -8.01], [3.03, -3.44], [2.6, -2.79], [-1.53, -2.79], [-2.19, -3.44],
-  ...notch,
-  [-13.5, -8.01],
+/** The main menu bars' lean (see `games_metapanel`). */
+const BAR_LEAN: V2 = [0.00731, -0.0016];
+
+/** A main menu bar's outline (mainmenu5.xip `games_metapanel`,
+ * `music_metapanel`, `settings_text_metapanel`, the ring of the mesh's
+ * widest edge, measured with mesh.py): the pod end's tabs, the long side,
+ * and the far end with its corner cut at about 45° (from x -43.63 to
+ * -44.71, z -8.238 to -7.215), which the scene's turn puts at the top
+ * right. The three meshes differ only in the far end's other corner, `farZ`. */
+const bar = (farZ: number): V2[] => [
+  [-44.68, farZ], [-3.295, -3.352], [-2.083, -3.344], [-1.384, -2.585], [2.448, -2.59], [3.142, -3.376], [3.142, -7.833],
+  [2.711, -8.35], [-7.256, -8.354], [-8.031, -8.979], [-12.43, -8.987], [-13.26, -8.179], [-43.63, -8.238], [-44.71, -7.215],
 ];
 
 export const PARTS: Record<string, Part> = {
@@ -158,10 +169,12 @@ export const PARTS: Record<string, Part> = {
     outline: [[1.79, -11.45], [2.32, -11.45], [2.45, -11.27], [2.41, -5.89], [3.06, -5.19], [3.06, -3.14], [1.75, -1.87], [0.13, -1.87], [-0.96, -2.96], [1.05, -2.92], [1.62, -3.44], [1.66, -11.19]],
     holes: [[2.14, -3.16, 0.16], [1.52, -2.57, 0.15]],
   },
-  // The bars, each with its own notches along the bottom edge.
-  games_metapanel: { kind: "plate", axes: "xz", lo: -0.29, hi: 0.82, uv: BAR_UV, outline: bar([[-44.6, -3.44], [-44.6, -8.01], [-44.38, -8.23], [-43.95, -8.01], [-43.73, -8.23], [-36.34, -8.23], [-36.12, -8.01]]) },
-  music_metapanel: { kind: "plate", axes: "xz", lo: -0.29, hi: 0.82, uv: BAR_UV, outline: bar([[-32.86, -3.44], [-33.07, -3.66], [-44.6, -3.66], [-44.6, -8.01], [-44.38, -8.23], [-43.95, -8.01], [-43.73, -8.23], [-36.34, -8.23], [-36.12, -8.01]]) },
-  settings_text_metapanel: { kind: "plate", axes: "xz", lo: -0.29, hi: 0.82, uv: BAR_UV, outline: bar([[-44.6, -3.44], [-44.6, -7.79], [-44.38, -8.01]]) },
+  // The bars. The retail meshes are 0.75 thick, their faces a plane leaning
+  // 0.0073 a unit along x (back face y = 0.0371 + 0.00731 x − 0.0016 z, a
+  // least-squares fit to the 14 back-face vertices, worst 0.05; mesh.py).
+  games_metapanel: { kind: "plate", axes: "xz", lo: 0.0371, hi: 0.7871, lean: BAR_LEAN, uv: BAR_UV, outline: bar(-3.409) },
+  music_metapanel: { kind: "plate", axes: "xz", lo: 0.0371, hi: 0.7871, lean: BAR_LEAN, uv: BAR_UV, outline: bar(-3.478) },
+  settings_text_metapanel: { kind: "plate", axes: "xz", lo: 0.0371, hi: 0.7871, lean: BAR_LEAN, uv: BAR_UV, outline: bar(-3.409) },
   // The wires from each pod to its bar.
   games_tube: { kind: "tube", radius: 0.017, points: [[-0.2, 0.04, -4.16], [-0.2, -0.27, -4.19], [-0.18, -0.55, -4.25], [-0.11, -0.92, -4.48], [-0.17, -1.12, -4.69], [-0.43, -1.41, -4.91], [-0.52, -1.59, -5.06], [-0.48, -1.78, -5.29], [-0.3, -2.02, -5.61], [-0.19, -2.34, -5.91], [-0.25, -2.6, -6.08], [-0.44, -3, -6.27], [-0.76, -3.45, -6.54], [-1.1, -3.6, -6.69], [-1.55, -3.65, -6.79], [-2.03, -3.66, -6.85]] },
   games_tube_0: { kind: "tube", radius: 0.016, points: [[-0.66, 0.05, -3.73], [-0.72, -0.27, -3.76], [-0.83, -0.23, -3.83], [-1.15, 0.44, -4.07], [-1.35, 0.89, -4.31], [-1.41, 0.9, -4.5], [-1.39, 0.66, -4.64], [-1.27, -0.03, -4.82], [-0.99, -1.49, -5.06], [-0.9, -1.99, -5.24], [-1.04, -1.52, -5.34], [-1.27, -0.99, -5.37], [-1.4, -0.95, -5.39], [-1.51, -1.32, -5.4], [-1.56, -1.7, -5.31], [-1.55, -1.8, -5.14], [-1.58, -1.77, -4.91], [-1.71, -1.78, -4.84], [-1.91, -1.92, -4.93], [-2.23, -2.32, -5.49], [-2.47, -2.54, -5.97], [-2.63, -2.43, -6.07], [-2.75, -1.9, -5.68]] },
@@ -265,6 +278,10 @@ function plate(p: Plate): THREE.BufferGeometry {
         attr.setComponent(i + 2, k, t);
       }
     }
+  }
+  if (p.lean) {
+    const [kx, kz] = p.lean;
+    g.applyMatrix4(new THREE.Matrix4().set(1, 0, 0, 0, kx, 1, kz, 0, 0, 0, 1, 0, 0, 0, 0, 1));
   }
   if (p.uv) setPlateUv(g, p.uv);
   return g;

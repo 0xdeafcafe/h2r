@@ -41,7 +41,9 @@ const BACKING_FRAG = /* glsl */ `
 // RGB drawn as is on the mesh's own UVs, alpha the pulse (level 1 gives 1,
 // level 0 gives 0.75). Which bar it is comes from the texture
 // (hiliteTextures.ts): GameHilite_01 for the selected bar, outline for the
-// List's others.
+// List's others. Back faces are culled, as CAppearance::Render sets
+// (CULLMODE CCW, theseus/ShapeRender.md): drawn, the bar's back and inner
+// walls lay a flat band of the texture's end column over the far end.
 const HILITE_FRAG = /* glsl */ `
   uniform float level;
   uniform float fade;
@@ -72,7 +74,7 @@ export const pulseHilites = (seconds: number) => { HILITE_LEVEL.value = pulse(se
 
 /** A GameHilite drawing `texture` on the mesh's UVs. */
 export function gameHilite(texture: "GameHilite_01" | "outline" = "GameHilite_01"): THREE.ShaderMaterial {
-  return plain(HILITE_FRAG, { level: HILITE_LEVEL, map: { value: hiliteTexture(texture) } });
+  return plain(HILITE_FRAG, { level: HILITE_LEVEL, map: { value: hiliteTexture(texture) } }, THREE.FrontSide);
 }
 
 export interface Materials {

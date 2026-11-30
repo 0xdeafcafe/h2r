@@ -76,8 +76,9 @@ at half the side alpha (26), on the orb's harness sphere only
 `materials.ts` `gameHilite`, `hiliteTextures.ts`. One material, as retail
 has (`materials.cpp:742-761`): it draws its texture's RGB on the mesh's own
 UVs, and its alpha is the pulse `(1 − |sin(t · π/2)|) · 0.25 + 0.75`, one
-uniform every GameHilite shares so all of them pulse in step. Which bar it
-is comes from the texture:
+uniform every GameHilite shares so all of them pulse in step. It culls back
+faces, as `CAppearance::Render` sets (CULLMODE CCW, Theseus
+`ShapeRender.md`). Which bar it is comes from the texture:
 
 - **GameHilite_01**, the selected bar: green 114 through the middle rising
   to 190 at the top and bottom rows, the same edge profile in from the ends
@@ -94,10 +95,13 @@ measurements, the fit and how far the painted texture is from the retail
 one are in [notes/2026-11-30-gamehilite-textures.md](notes/2026-11-30-gamehilite-textures.md).
 
 The main menu's bars (`games_metapanel`, `music_metapanel`,
-`settings_text_metapanel`) carry the retail mesh's UVs (`parts.ts`
-`BAR_UV`): `u` piecewise linear in `x` through the mesh's knots, `v`
-linear in `z`. The kit's bars (`kit.ts` `Builder.bar`) span the texture
-across their extent.
+`settings_text_metapanel`) take the retail mesh's shape and UVs
+(`parts.ts` `bar`, `BAR_LEAN`, `BAR_UV`). The outline is the mesh's widest
+ring, 14 points: two tabs at the pod end and the far end's corner cut at
+45°, which the scene's turn puts at the top right. The slab is 0.75 thick
+and leans 0.0073 a unit along `x`. `u` is piecewise linear in `x` through
+the mesh's knots, `v` linear in `z`. The kit's bars (`kit.ts`
+`Builder.bar`) span the texture across their extent.
 
 ### The orb
 

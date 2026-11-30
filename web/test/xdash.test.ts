@@ -39,6 +39,24 @@ describe("the main menu's parts", () => {
     expect(missing).toEqual([]);
   });
 
+  test("a bar's far end has the retail mesh's cut corner, with its UVs", () => {
+    // mainmenu5.xip music_metapanel, mesh.py: the widest ring runs
+    // (-43.63, -8.238) u 0.9584 v 0.1353 to (-44.71, -7.215) u 0.9871 v 0.2879.
+    for (const name of ["games_metapanel", "music_metapanel", "settings_text_metapanel"]) {
+      const geo = partGeometry(name)!;
+      const pos = geo.getAttribute("position"), uv = geo.getAttribute("uv");
+      let corner = -1;
+      for (let i = 0; i < pos.count; i++) {
+        // Nothing in the square corner the cut takes off.
+        expect(pos.getX(i) < -44.3 && pos.getZ(i) < -7.9).toBe(false);
+        if (Math.abs(pos.getX(i) + 44.71) < 1e-3 && Math.abs(pos.getZ(i) + 7.215) < 1e-3) corner = i;
+      }
+      expect(corner).toBeGreaterThanOrEqual(0);
+      expect(uv.getX(corner)).toBeCloseTo(0.9871, 3);
+      expect(Math.abs(uv.getY(corner) - 0.2879)).toBeLessThan(0.004);
+    }
+  });
+
   test("a scene sphere takes its radius from its name", () => {
     const geo = partGeometry("sphere:10.54")!;
     geo.computeBoundingSphere();
@@ -56,6 +74,10 @@ describe("the main menu's materials", () => {
     }
     // PanelBacking_01 is only the cell orb's arms' material (hidden at retail).
     expect([...none].filter((m) => m !== "PanelBacking_01")).toEqual([]);
+  });
+
+  test("GameHilite culls back faces, as retail's CULLMODE CCW does", () => {
+    expect(createMaterials().get("GameHilite")!.side).toBe(THREE.FrontSide);
   });
 
   test("the pulse runs 1 to 0 and back every two seconds", () => {
