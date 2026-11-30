@@ -153,6 +153,9 @@ impl AiTags {
                         }
                         w16(b, 0x94, w.s94 as u16);
                         w16(b, 0x96, w.s96 as u16);
+                        for (i, v) in w.v60.iter().enumerate() {
+                            wf(b, 0x60 + 4 * i, *v);
+                        }
                     }),
                 }),
                 (0xdc, Some(c)) if !c.grenades.is_empty() => Some(RawBlock {

@@ -53,6 +53,7 @@ pub mod targeting;
 pub mod action;
 pub mod behaviour;
 pub mod path;
+pub mod props;
 
 // Lane 4 and 5.
 pub mod command_scripts;
@@ -89,6 +90,7 @@ pub fn all_ports() -> Vec<(&'static str, &'static [Port])> {
         ("targeting", targeting::PORTS),
         ("clumps", clumps::PORTS),
         ("firing_positions", firing_positions::PORTS),
+        ("props::third", props::third::PORTS),
         ("path::refs", path::refs::PORTS),
         ("path::build", path::build::PORTS),
         ("path::search", path::search::PORTS),
@@ -126,6 +128,7 @@ pub fn all_entries() -> Vec<(&'static str, &'static [Entry])> {
         ("targeting", targeting::ENTRIES),
         ("clumps", clumps::ENTRIES),
         ("firing_positions", firing_positions::ENTRIES),
+        ("props::third", props::third::ENTRIES),
         ("path::refs", path::refs::ENTRIES),
         ("path::build", path::build::ENTRIES),
         ("path::search", path::search::ENTRIES),

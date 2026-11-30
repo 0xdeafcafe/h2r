@@ -189,6 +189,7 @@ impl Decode for KeyedWeapon {
                 f90: f32_at(&b, 0x90),
                 s94: i16_at(&b, 0x94),
                 s96: i16_at(&b, 0x96),
+                v60: [f32_at(&b, 0x60), f32_at(&b, 0x64), f32_at(&b, 0x68)],
             },
         ))
     }
@@ -280,6 +281,8 @@ pub struct CharWeapon {
     pub s94: i16,
     /// `+0x96`: its high end.
     pub s96: i16,
+    /// `+0x60`: three floats `261510` reads: a vector it hands the query when its squared length is above `1e-4`.
+    pub v60: [f32; 3],
 }
 
 /// One element of a character's block at tag `+0xdc` (stride `0x3c`, key `+4`).

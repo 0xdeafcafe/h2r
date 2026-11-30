@@ -135,3 +135,10 @@ pub async fn f16a040(cx: &mut AiCx<'_>, start: [f32; 3], end: [f32; 3], flags: u
 pub async fn f11c010(cx: &mut AiCx<'_>, column: i16, row: i16) -> bool {
     super::call(cx, 0x11c010, &[(Reg::Ecx, column as u32)], &[row as u32]).await.eax as u8 != 0
 }
+
+/// `14a280` (`eax` a node word, `ecx` a bsp's node table, `edx` a pointer to three floats, read): walks the table from
+/// the node to the leaf the point falls in; the leaf's index, all ones when it is in none.
+pub async fn f14a280(cx: &mut AiCx<'_>, node: u32, table: u32, point: [f32; 3]) -> u32 {
+    let mut mem = [Some(Mem::floats(Slot::Reg(Reg::Edx), &point))];
+    call_mem(cx, 0x14a280, &[(Reg::Eax, node), (Reg::Ecx, table)], &[], &mut mem).await.eax
+}
