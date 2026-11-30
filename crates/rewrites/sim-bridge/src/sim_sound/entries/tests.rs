@@ -622,7 +622,7 @@ fn a_loop_update_starts_keeps_and_stops_the_loop_of_an_owner() {
     assert_eq!(loop_update(&t, g), Ret::new(1, 32));
     assert_eq!(lock(&t).ledger.refused_unreadable, 0);
     // Five calls with a tag (the tagless one is not counted), one start.
-    assert_eq!((lock(&t).ledger.loop_calls, lock(&t).ledger.loop_starts), (5, 1));
+    assert_eq!({ let l = lock(&t); (l.ledger.loop_calls, l.ledger.loop_starts) }, (5, 1));
 }
 
 #[test]
