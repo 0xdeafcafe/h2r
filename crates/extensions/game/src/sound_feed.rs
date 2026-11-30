@@ -62,11 +62,20 @@ impl Clips for MapClips {
         let reader = self.source()?.stream(key)?;
         Ok(Box::new(reader))
     }
+    fn is_codec(&mut self, key: ClipKey) -> bool {
+        self.source().is_ok_and(|s| s.is_codec(key))
+    }
 }
 
 /// Give the sound table the mixer to play into, with the executable's
-/// codec tables when they loaded (boot, once the audio is up).
+/// codec tables when they loaded (boot, once the audio is up). The feed's
+/// streams are fed from its own thread, so a slow guest frame does not
+/// starve music or dialogue.
 pub fn connect(mixer: Arc<Mutex<audio::Mixer>>, tables: Option<Arc<wma::Tables>>) {
-    let host = MixerHost::new(mixer, MapClips::new(tables));
+    let mut host = MixerHost::new(mixer, MapClips::new(tables));
+    let period = std::time::Duration::from_millis(sim_bridge::sim_sound::mixer_feed::FEED_PERIOD_MS);
+    if let Err(e) = host.spawn_feeder(period) {
+        logging::warn!(target: "sound_feed", "the sound feed thread did not start ({e}); streams are fed once a frame");
+    }
     sim_bridge::sim_sound::entries::set_host(Box::new(host));
 }

@@ -138,6 +138,10 @@ pub struct FeedVoice {
     pub permutation: i8,
     /// The loop that holds it and the track in that loop, for a loop's sound.
     pub looping: Option<(u32, u8)>,
+    /// Why the host holds its voice at the floor (-10000 mB), if it does:
+    /// `"no level"` (the frame gave no channel gain for it), `"no listener"`
+    /// (a world sound nobody hears) or `"faded"` (a stop's fade ran out).
+    pub silent: Option<&'static str>,
 }
 
 /// The headless table host: hears nothing.
