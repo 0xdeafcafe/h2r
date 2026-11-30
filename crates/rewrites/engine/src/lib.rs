@@ -77,6 +77,7 @@ pub mod havok_bracket;
 pub mod havok_passes;
 pub mod havok_pressure;
 pub mod havok_rebuild;
+pub mod havok_world_build;
 pub mod havok_agent;
 pub mod havok_array;
 pub mod havok_split;

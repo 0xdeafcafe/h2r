@@ -150,7 +150,8 @@ friction rows about A's basis.
 ### Collision agents
 
 Halo registers every agent group once, at `0x001c3a40`, called from the
-world builder: 21 registration functions in a fixed order, and the
+world builder (`engine::havok_world_build`): the head `0x002e5e70`, 22
+group functions in a fixed order, and the
 type-`0x17` group (`0x002daf00`) last, only when the byte `[0x0047f06f]`
 is set. 39 agent vtables; `vt[+0x10]` is the process call, `vt[+0x18]`
 is `0x002fe820` for the direct order and `0x0031bc80` for the swapped
