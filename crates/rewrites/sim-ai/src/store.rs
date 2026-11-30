@@ -211,7 +211,7 @@ pub fn f1c7fa0(cx: &mut crate::cx::AiCx) {
 
 /// `1dfae0`: the actor array, the path references block and the sight cache are made.
 pub fn f1dfae0(cx: &mut crate::cx::AiCx) {
-    cx.ai.actors = Pool::new(limits.actors, name::ACTOR);
+    cx.ai.actors = Pool::new(cx.ai.limits.actors, name::ACTOR);
     cx.ai.path_refs = PathRefs::default();
     cx.ai.sight_cache = SightCache::default();
 }
