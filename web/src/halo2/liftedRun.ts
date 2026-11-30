@@ -48,14 +48,34 @@ export type GameRequest =
   /** Once a frame: the pads, keys, mouse buttons and look (./pageInput.ts). */
   | ({ op: "input" } & FrameInput);
 
+/** The runtime's module: where the page put it, else beside the glue, as the glue looks for it. */
+export function runtimeWasmUrl(glue: string, wasm?: string): string {
+  return wasm ?? new URL(RUNTIME_MODULE.slice(RUNTIME_MODULE.lastIndexOf("/") + 1), glue).href;
+}
+
+/** A response's size for the download's share: its Content-Length, or 0 when
+ * it has none or its body comes compressed (the bytes read are then the
+ * unpacked ones, more than it says). */
+export function sizeOf(headers: { get(name: string): string | null }): number {
+  const encoded = headers.get("content-encoding");
+  if (encoded && encoded !== "identity") return 0;
+  const n = Number(headers.get("content-length") ?? "");
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+
 /** `?nocache` on the page's address: lift again rather than take the module this browser kept. */
 export function liftCacheWanted(search: string): boolean {
   return !new URLSearchParams(search).has("nocache");
 }
 
-/** The worker to the page: a log line, whether the canvas draws (the adapter, or why not), a step, or the end. */
+/** The worker to the page: a log line, whether the canvas draws (the adapter, or why not), how far
+ * the download and the build have got, a step, or the end. */
 export type GameReply =
   | { kind: "log"; text: string }
+  /** The runtime's module and the lifter read so far, in bytes, against their sizes together (0 when a size is unknown). */
+  | { kind: "download"; done: number; total: number }
+  /** The lift: begun (its first stage, `analyse`), done, or taken from this browser's cache (liftCache.ts). */
+  | { kind: "build"; state: "analyse" | "done" | "cached" }
   | { kind: "canvas"; drawing: boolean; text: string }
   | { kind: "step"; step: number; code: number; report: string }
   | { kind: "end"; code: number; report: string }

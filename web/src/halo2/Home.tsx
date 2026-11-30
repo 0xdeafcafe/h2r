@@ -23,7 +23,8 @@ import { listNav } from "./nav";
 import { open, type Opened, type Progress } from "./disc";
 import { canBoot, check } from "./report";
 import { Loading } from "./Loading";
-import { LiftedGame, type GameStage } from "./LiftedGame";
+import { LiftedGame, type GameStage, type InstallReport } from "./LiftedGame";
+import { detailOf, shareOf, type InstallSnapshot } from "./installState";
 import { menuSceneRequested } from "./liftedRun";
 import { MenuScene } from "./MenuScene";
 import { Report } from "./DiscReport";
@@ -102,6 +103,9 @@ export function Home(props: { where: Accessor<Where> }) {
   const [kept, setKept] = createSignal<Remembered | null>(null);
   /** How far the game has come up (LiftedGame's stages). */
   const [stage, setStage] = createSignal<GameStage | null>(null);
+  // How far the game's download and build have got (LiftedGame's `onInstall`).
+  const [fetched, setFetched] = createSignal<InstallSnapshot["download"]>(null);
+  const [built, setBuilt] = createSignal<InstallSnapshot["build"]>(null);
   /** Where the PC's glass is in the window as the page leaves for the editor. */
   const [monitor, setMonitor] = createSignal<(ScreenRect & { picture: string }) | null>(null);
   /** Where the game's or the editor's picture is: not shown, laid on the
@@ -131,7 +135,7 @@ export function Home(props: { where: Accessor<Where> }) {
     // From the dashboard's Games screen: the disc goes in as the camera leaves the TV.
     if (toPlay) void last().then((r) => { if (r) later(OUT_OF_TV_PLAY, () => { if (!busy() && !opened()) void resume(r); }); });
     if (DEMO === "reading") { setBusy("Reading the disc image"); setProg({ step: "maps", done: 5, total: 13, current: "coagulation.map" }); }
-    if (DEMO === "disc" || DEMO === "boot") void import("./roomDemo").then(({ demoDisc }) => { setOpened(demoDisc()); if (DEMO === "boot") setStage("lift"); });
+    if (DEMO === "disc" || DEMO === "boot") void import("./roomDemo").then(({ demoDisc }) => { setOpened(demoDisc()); if (DEMO === "boot") { setStage("lift"); setFetched({ done: 31_000_000, total: 31_000_000 }); setBuilt("analyse"); } });
     void last().then(setKept);
     void discardLegacyScore();
     // Opened at the game's address: the remembered disc goes back in if the
@@ -362,6 +366,8 @@ export function Home(props: { where: Accessor<Where> }) {
   function play() {
     if (props.where().at !== "play") { navigate(roomPath(props.where().root, "play")); pushed = true; }
     setStage(null);
+    setFetched(null);
+    setBuilt(null);
     if (menuSceneRequested(location.search)) { setLoading(true); return; }
     setLifted(true);
     startIntro();
@@ -475,6 +481,21 @@ export function Home(props: { where: Accessor<Where> }) {
     else if (now === "glass" || now === "full" || now === "glide") toCouch();
   }
 
+  function onInstall(r: InstallReport) {
+    if (r.kind === "download") setFetched({ done: r.done, total: r.total });
+    else setBuilt(r.state);
+  }
+
+  /** Where the install has got to (installState.ts). */
+  const install = (): InstallSnapshot => ({
+    read: prog(),
+    opened: !!opened(),
+    download: fetched(),
+    build: built(),
+    start: stage() === "boot" || stage() === "picture" ? stage() as "boot" | "picture" : null,
+    failed: null,
+  });
+
   function onStage(next: GameStage) {
     setStage(next);
     if (next === "boot" || next === "picture") bootIntro();
@@ -536,6 +557,8 @@ export function Home(props: { where: Accessor<Where> }) {
     setScene(false);
     setReport(false);
     setStage(null);
+    setFetched(null);
+    setBuilt(null);
     setBusy(null);
     setProg(null);
     setOpened(null);
@@ -651,7 +674,7 @@ export function Home(props: { where: Accessor<Where> }) {
       editor: "",
       reading: stepText(),
       disc: o && !canBoot(o.report) ? (warnings()[0]?.text ?? "This disc can't boot yet") : "",
-      boot: stage() === "lift" ? "The first time takes a while" : "",
+      boot: detailOf(install()),
     };
     room()?.set({
       phase: ph,
@@ -659,7 +682,7 @@ export function Home(props: { where: Accessor<Where> }) {
       sel,
       title: o?.report.xbe?.title_name ?? "",
       note: notes[ph],
-      progress: p && p.step === "maps" && p.total > 0 ? p.done / p.total : null,
+      progress: ph === "boot" ? shareOf(install()) : p && p.step === "maps" && p.total > 0 ? p.done / p.total : null,
       remembered: kept()?.name ?? null,
     });
   });
@@ -775,7 +798,7 @@ export function Home(props: { where: Accessor<Where> }) {
       <Show when={lifted() && opened()}>
         {(o) => (
           <div class="land-game" classList={{ "land-game-on": shown() !== "off", "land-game-glass": shown() === "glass", "land-game-full": shown() === "full", "land-game-tube": onTube() }} style={placed()}>
-            <LiftedGame opened={o()} quiet onBack={back} onStage={onStage}
+            <LiftedGame opened={o()} quiet onBack={back} onStage={onStage} onInstall={onInstall} onError={setErr}
               tube={onTube} onPicture={(frame) => { const r = room(); if (r) r.feed(frame); else frame.close(); }}
               viewTaken bind={(api) => { game = api; }} />
           </div>

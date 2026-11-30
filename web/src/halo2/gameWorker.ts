@@ -13,7 +13,7 @@
 // kilobytes at a time, as worker.ts reads it for h2-web.
 
 import { cachedLift, entryName, opfsStore } from "./liftCache";
-import { functionImports, functionTable, outcomeName, parseStep, runnable, type GameReply, type GameRequest } from "./liftedRun";
+import { functionImports, functionTable, outcomeName, parseStep, runnable, runtimeWasmUrl, sizeOf, type GameReply, type GameRequest } from "./liftedRun";
 import { liveNet } from "./liveNet";
 import { frameClock } from "./workerFrames";
 import type { FrameInput } from "./pageInput";
@@ -60,7 +60,7 @@ interface Runtime {
 
 /** The runtime's wasm-bindgen glue (`--target web`, scripts/game-web.sh). */
 interface RuntimeGlue {
-  default(init?: { module_or_path: string }): Promise<Record<string, unknown>>;
+  default(init?: { module_or_path: string | Response }): Promise<Record<string, unknown>>;
   /** The canvas's device, before `h2rt_init`; resolves to the adapter's name (src/page_gpu.rs). */
   h2rt_gpu(canvas: OffscreenCanvas, render: string): Promise<string>;
   h2rt_resize(width: number, height: number): void;
@@ -155,10 +155,35 @@ const h2rt = {
 // The runtime's imports are wasm-bindgen imports of this global (src/host.rs).
 (self as unknown as { h2rt: typeof h2rt }).h2rt = h2rt;
 
-async function fetchModule(url: string, what: string): Promise<ArrayBuffer> {
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`The ${what} isn't in this build of the site (${url}: ${res.status}); scripts/game-web.sh builds it`);
-  return res.arrayBuffer();
+/** How often the download's bytes go to the page, at most (ms). */
+const DOWNLOAD_EVERY = 100;
+
+/** Fetch the modules, each `[url, what]`, posting the bytes read of them
+ * all against their sizes together (`download`) as they arrive: the
+ * responses, their bodies counted as they are read. */
+async function download(modules: readonly (readonly [string, string])[]): Promise<Response[]> {
+  const got = await Promise.all(modules.map(async ([url, what]) => {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`The ${what} isn't in this build of the site (${url}: ${res.status}); scripts/game-web.sh builds it`);
+    return res;
+  }));
+  const sizes = got.map((r) => sizeOf(r.headers));
+  const total = sizes.includes(0) ? 0 : sizes.reduce((a, b) => a + b, 0);
+  let done = 0, last = 0, left = got.length;
+  const tell = (force: boolean) => {
+    const t = performance.now();
+    if (!force && t - last < DOWNLOAD_EVERY) return;
+    last = t;
+    post({ kind: "download", done: total ? Math.min(done, total) : done, total });
+  };
+  return got.map((res) => {
+    if (!res.body) { if (--left === 0) tell(true); return res; }
+    const counted = res.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
+      transform(chunk, out) { done += chunk.byteLength; tell(false); out.enqueue(chunk); },
+      flush() { if (--left === 0) tell(true); },
+    }));
+    return new Response(counted, { status: res.status, statusText: res.statusText, headers: res.headers });
+  });
 }
 
 /** The runtime's result buffer, copied out. */
@@ -179,13 +204,14 @@ const clock = frameClock();
 const nextFrame = (f: () => void) => clock.next(() => f());
 
 /** The runtime through its glue: the raw `h2rt_*` exports, its memory and its function table. */
-async function loadRuntime(q: Extract<GameRequest, { op: "start" }>): Promise<{ glue: RuntimeGlue; m: Runtime }> {
+async function loadRuntime(q: Extract<GameRequest, { op: "start" }>, wasm: Response): Promise<{ glue: RuntimeGlue; m: Runtime }> {
   let glue: RuntimeGlue;
   let exports: Record<string, unknown>;
   try {
     glue = (await import(/* @vite-ignore */ q.runtime)) as RuntimeGlue;
-    // Beside the glue (import.meta.url) unless the page named it elsewhere.
-    exports = await glue.default(q.runtimeWasm ? { module_or_path: q.runtimeWasm } : undefined);
+    // The module as `download` reads it (runtimeWasmUrl: beside the glue
+    // unless the page named it elsewhere).
+    exports = await glue.default({ module_or_path: wasm });
   } catch (e) {
     throw new Error(`The web runtime isn't in this build of the site (${message(e)}); scripts/game-web.sh builds it`);
   }
@@ -217,7 +243,8 @@ async function start(q: Extract<GameRequest, { op: "start" }>) {
   disc = q.disc;
   size = { width: q.width, height: q.height };
   let t = performance.now();
-  const [{ glue, m }, lifterBytes] = await Promise.all([loadRuntime(q), fetchModule(q.lifter, "lifter")]);
+  const [runtimeWasm, lifterModule] = await download([[runtimeWasmUrl(q.runtime, q.runtimeWasm), "web runtime"], [q.lifter, "lifter"]]);
+  const [{ glue, m }, lifterBytes] = await Promise.all([loadRuntime(q, runtimeWasm!), lifterModule!.arrayBuffer()]);
   rt = m;
   log(`Loaded the runtime and the lifter (${seconds(t)})`);
   const drawing = await gpu(glue, q);
@@ -237,6 +264,8 @@ async function start(q: Extract<GameRequest, { op: "start" }>) {
   const name = await entryName(xbe, lifterBytes, q.lifterSha256);
   const cached = await cachedLift(store, name, () => {
     log("Lifting default.xbe (analyse, lift, plan, lower): this takes a while");
+    // The lift runs its four stages in one call: only its start is seen here.
+    post({ kind: "build", state: "analyse" });
     const p = lifter.h2lift_alloc(xbe.length);
     bytesAt(lifter.memory, p, xbe.length).set(xbe);
     const code = lifter.h2lift_run(p, xbe.length);
@@ -249,6 +278,7 @@ async function start(q: Extract<GameRequest, { op: "start" }>) {
     return out;
   });
   const bytes = cached.bytes;
+  post({ kind: "build", state: cached.hit ? "cached" : "done" });
   if (cached.hit) log(`Took the lifted module from this browser's cache in ${seconds(t)} (${(bytes.length / 1e6).toFixed(1)} MB)`);
   else if (store) log("Kept the lifted module in this browser for the next visit");
 

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { discImage, functionImports, functionTable, menuSceneRequested, outcomeName, parseStep, runnable, ticksText } from "../../src/halo2/liftedRun";
+import { discImage, functionImports, functionTable, menuSceneRequested, outcomeName, parseStep, runnable, runtimeWasmUrl, sizeOf, ticksText } from "../../src/halo2/liftedRun";
 import type { DiscReport, MapReport } from "../../src/halo2/report";
 
 const map = (name: string): MapReport => ({ path: `/maps/${name}`, bytes: 1, name, kind: "", scenario: "", tags: 1, groups: [] });
@@ -60,4 +60,18 @@ test("the runtime's function table is the linker's export, else the table that i
   expect(functionTable({ memory: {}, __wbindgen_externrefs: refs, __indirect_function_table: funcs }, isTable)).toBe(funcs);
   expect(functionTable({ __wbindgen_externrefs: refs, __wbindgen_export_2: funcs }, isTable)).toBe(funcs);
   expect(functionTable({ memory: {}, h2rt_step: () => 0 }, isTable)).toBeUndefined();
+});
+
+test("the runtime's module is where the page put it, else beside the glue", () => {
+  expect(runtimeWasmUrl("https://h2.example/halo2/game/web_runtime.js")).toBe("https://h2.example/halo2/game/web_runtime_bg.wasm");
+  expect(runtimeWasmUrl("https://h2.example/halo2/game/web_runtime.js", "https://blobs.example/abc")).toBe("https://blobs.example/abc");
+});
+
+test("a download's size is its Content-Length, unknown when missing or compressed", () => {
+  const h = (o: Record<string, string>) => ({ get: (k: string) => o[k] ?? null });
+  expect(sizeOf(h({ "content-length": "31000000" }))).toBe(31_000_000);
+  expect(sizeOf(h({}))).toBe(0);
+  expect(sizeOf(h({ "content-length": "12", "content-encoding": "br" }))).toBe(0);
+  expect(sizeOf(h({ "content-length": "12", "content-encoding": "identity" }))).toBe(12);
+  expect(sizeOf(h({ "content-length": "nope" }))).toBe(0);
 });

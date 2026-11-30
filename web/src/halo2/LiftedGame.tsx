@@ -26,6 +26,9 @@ import "./liftedGame.css";
  * machine, and its first picture. */
 export type GameStage = "fetch" | "lift" | "boot" | "picture";
 
+/** How far the download and the build have got (liftedRun.ts `GameReply`). */
+export type InstallReport = Extract<GameReply, { kind: "download" | "build" }>;
+
 /** The game's size on the room's tube, in device pixels: the tube's own picture (dashboard.ts, SCREEN_W and SCREEN_H). */
 const TUBE_PIXELS = { width: 640, height: 480 } as const;
 
@@ -41,6 +44,10 @@ export function LiftedGame(props: {
   onBack: () => void;
   /** Each stage as the game reaches it. */
   onStage?: (stage: GameStage) => void;
+  /** The download's bytes and the build's states as they come. */
+  onInstall?: (report: InstallReport) => void;
+  /** What stopped the game: the worker's error, or a disc it can't boot. */
+  onError?: (message: string) => void;
   /** The panel starts closed: the room shows how far the game has come. */
   quiet?: boolean;
   /** The game plays on the room's TV (Home.tsx, the couch view): it draws at
@@ -66,6 +73,7 @@ export function LiftedGame(props: {
   let resize: ResizeObserver | null = null;
   let gone = false;
   const add = (line: string) => setLines((l) => [...l.slice(-199), line]);
+  const fail = (message: string) => { setErr(message); props.onError?.(message); };
 
   // What the page has passed to the game and not let go (./pageInput.ts).
   const held = new Held();
@@ -131,7 +139,7 @@ export function LiftedGame(props: {
     addEventListener("mousemove", mouseMove);
     const image = discImage(props.opened);
     if (typeof image === "string") {
-      setErr(image);
+      fail(image);
       return;
     }
     // The canvas goes to the worker only where WebGPU can draw on it.
@@ -148,6 +156,7 @@ export function LiftedGame(props: {
         const stage = stageOf(r.text);
         if (stage) props.onStage?.(stage);
       }
+      else if (r.kind === "download" || r.kind === "build") props.onInstall?.(r);
       else if (r.kind === "canvas") {
         add(r.text);
         setDrawing(r.drawing ? null : r.text);
@@ -161,11 +170,11 @@ export function LiftedGame(props: {
         setEnd(describe(r.code, r.report));
         add(`End: ${describe(r.code, r.report)}`);
       } else {
-        setErr(r.message);
+        fail(r.message);
         add(`Error: ${r.message}`);
       }
     };
-    worker.onerror = (e) => setErr(e.message || "The game worker stopped");
+    worker.onerror = (e) => fail(e.message || "The game worker stopped");
     // The runtime's module and the lifter are blobs on live.forbes.red
     // (siteBlobs.ts); the glue is a static asset beside where the runtime's
     // module is when it isn't one.

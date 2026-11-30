@@ -1,7 +1,7 @@
 # The install on the room's TV
 
-Status: Partly built. The install's model; the room's TV does not show it yet.
-Code: `web/src/halo2/installState.ts` (`createInstall`, `InstallSnapshot`, `shareOf`, `detailOf`, `INSTALL_STEPS`, `BUILD_STAGES`). Tests: `web/test/halo2/installState.test.ts`.
+Status: Partly built. The install's model and its inputs; the TV's setup screen shows the detail and the bar while the game comes up, not the CD player yet; the build's middle stages are not reported.
+Code: `web/src/halo2/installState.ts` (`createInstall`, `InstallSnapshot`, `shareOf`, `detailOf`, `INSTALL_STEPS`, `BUILD_STAGES`); its inputs: `web/src/halo2/gameWorker.ts` (`download`, the `build` posts), `LiftedGame.tsx` (`onInstall`, `onError`), `Home.tsx` (`install`). Tests: `web/test/halo2/installState.test.ts`, `web/test/halo2/liftedRun.test.ts`.
 Switch: none.
 
 Halo 2's install shows on the TV as retail's Audio CD player
@@ -25,6 +25,24 @@ the weights are to be re-weighted from timings. The count reads "4 Steps"
 and the time box the percentage, rounded down. While the build runs, the
 sixth row, under a clear one, reads "How long this takes depends on your
 computer".
+
+## Where the numbers come from
+
+- The read: `disc.ts`'s `Progress` as the page opens the disc.
+- The download: the game worker reads the runtime's module and the lifter
+  through counted streams and posts the bytes read against their
+  Content-Lengths together (`download`), unknown when one is missing or
+  compressed.
+- The build: the worker posts `analyse` as the lift begins, `done` as it
+  ends and `cached` when this browser kept the module (`liftCache.ts`). The
+  lift is one call into the lifter (`h2lift_run`), so `lift`, `plan` and
+  `lower` are not seen: the bar sits at 50% through the lift and goes to
+  90% at its end.
+- The start: LiftedGame's stages, `boot` and `picture`.
+
+`Home.tsx` (`install`) gathers them; while the game comes up the TV's
+setup screen shows the lit step's detail as its note and the share as its
+bar.
 
 ## How it works
 
