@@ -4,10 +4,17 @@
 //! `dsound_glue` and `render_glue`), for one worker thread with no clock,
 //! no thread and no device.
 //!
-//! - **XAPI** (`xapi::register`) over the kernel's VFS, with an
-//!   `InputManager` whose one backend is `input::backend::page::PagePads`:
-//!   the page sets each port's Xbox report once a frame (`set_pad`,
-//!   `h2rt_pad`), and `service` carries it into the guest's XInput.
+//! - **XAPI** (`xapi::register`) over the kernel's VFS, with the host
+//!   app's input: an `InputManager` whose one backend is
+//!   `input::backend::fallback::KeyboardFallback`, the keyboard and mouse
+//!   (`input::backend::keyboard::KeyboardMouse`, the default bindings) over
+//!   the page's pads (`input::backend::page::PagePads`). The page sets each
+//!   port's Xbox report once a frame (`set_pad`, `h2rt_pad`) and forwards
+//!   key, mouse button and pointer-lock motion events (`key`,
+//!   `mouse_button`, `mouse_motion`; `h2rt_key`, `h2rt_mouse_button`,
+//!   `h2rt_mouse_motion`) while the game has focus; `release_input`
+//!   (`h2rt_input_release`) lets go of all of them when it loses it.
+//!   `service` carries the merged pads into the guest's XInput.
 //! - **DirectSound** (`dsound::register`, the native WMA codec, the
 //!   completion DPC) on a 48 kHz mixer with logical pacing. `service`
 //!   brings audio time up to the kernel's logical clock; the rendered
@@ -49,6 +56,7 @@ mod enabled {
     use std::sync::{Arc, Mutex, MutexGuard};
 
     use guest_layout::memory::{GuestMemory, MemFault};
+    use input::backend::keyboard::KeyboardMouse;
     use input::backend::page::PagePads;
     use runtime::Runtime;
 
@@ -68,6 +76,7 @@ mod enabled {
         kernel: Arc<kernel::Kernel>,
         xapi: SharedXapi,
         pads: PagePads,
+        keyboard: KeyboardMouse,
         audio: Audio,
         /// What `game::render_glue` installed, when no `draw::PageDraw`
         /// holds it.
@@ -119,7 +128,7 @@ mod enabled {
         // stages need the renderer's glue, stays out of its plan.
         let presents = !cfg!(feature = "draw") || render.has_renderer();
         let audio = install_dsound(&runtime, &kernel, xbe)?;
-        let (xapi, pads) = install_xapi(&runtime, &kernel)?;
+        let (xapi, pads, keyboard) = install_xapi(&runtime, &kernel)?;
         install_movies(&runtime);
         // The canvas the UI fits to, with the renderer's layout sink
         // (`game::plan::register_view`, boot's render aspect).
@@ -139,6 +148,7 @@ mod enabled {
                 kernel,
                 xapi,
                 pads,
+                keyboard,
                 audio,
                 _render: render,
                 _plan: plan,
@@ -176,6 +186,43 @@ mod enabled {
             s.as_ref().ok_or("services: not attached")?.pads.set(port, pad);
             Ok(())
         })
+    }
+
+    /// The page's keyboard: a key by its DOM `KeyboardEvent.code`
+    /// (`KeyW`, `Space`, `ShiftLeft`; `input::bindings::canonical_key`).
+    /// `Ok(false)` for a key the bindings do not know.
+    pub fn key(code: &str, down: bool) -> Result<bool, String> {
+        with_keyboard(|k| if down { k.key_down(code) } else { k.key_up(code) })
+    }
+
+    /// A mouse button by its DOM `MouseEvent.button` (0 left, 1 middle,
+    /// 2 right, 3 back, 4 forward); others are ignored.
+    pub fn mouse_button(button: u32, down: bool) -> Result<(), String> {
+        use input::bindings::MouseButton;
+        let b = match button {
+            0 => MouseButton::Left,
+            1 => MouseButton::Middle,
+            2 => MouseButton::Right,
+            3 => MouseButton::Back,
+            4 => MouseButton::Forward,
+            _ => return Ok(()),
+        };
+        with_keyboard(|k| k.mouse_button(b, down))
+    }
+
+    /// Pointer-lock motion in CSS pixels (+y down): the right stick, as the
+    /// host's mouse look turns it.
+    pub fn mouse_motion(dx: f64, dy: f64) -> Result<(), String> {
+        with_keyboard(|k| k.mouse_motion(dx, dy))
+    }
+
+    /// The game lost focus: every key and mouse button let go.
+    pub fn release_input() -> Result<(), String> {
+        with_keyboard(KeyboardMouse::release_all)
+    }
+
+    fn with_keyboard<R>(f: impl FnOnce(&KeyboardMouse) -> R) -> Result<R, String> {
+        SERVICES.with(|s| Ok(f(&s.borrow().as_ref().ok_or("services: not attached")?.keyboard)))
     }
 
     /// Moves the oldest waiting stereo samples (interleaved, at
@@ -438,13 +485,21 @@ mod enabled {
         })
     }
 
-    /// XAPI over the kernel's VFS with the page's pads (the host's
-    /// `xapi_glue::register_with`).
-    fn install_xapi(rt: &Runtime, k: &kernel::Kernel) -> Result<(SharedXapi, PagePads), String> {
+    /// XAPI over the kernel's VFS with the page's keyboard, mouse and pads
+    /// (the host's `xapi_glue::register_with`, with the desktop app's
+    /// player one: the keyboard merged over the first pad, the others on
+    /// the next ports).
+    fn install_xapi(rt: &Runtime, k: &kernel::Kernel) -> Result<(SharedXapi, PagePads, KeyboardMouse), String> {
         let vfs = k.vfs().ok_or("xapi: the kernel has no VFS")?;
         let pads = PagePads::new();
-        let mut input = input::InputManager::new(input::host::ConvertConfig::default()).map_err(|e| format!("input: {e}"))?;
-        input.add_backend(Box::new(pads.clone()));
+        let keyboard = KeyboardMouse::new(input::bindings::Bindings::default());
+        let convert = input::host::ConvertConfig::default();
+        let mut input = input::InputManager::new(convert).map_err(|e| format!("input: {e}"))?;
+        input.add_backend(Box::new(input::backend::fallback::KeyboardFallback::new(
+            keyboard.clone(),
+            Some(Box::new(pads.clone())),
+            convert,
+        )));
         let mut config = xapi::Config::for_gamepad(xapi::register::addr::XDEVICE_TYPE_GAMEPAD);
         config.devices.voice = Some(xapi::VoiceTypes::RETAIL);
         let x = xapi::Xapi::new(config, input, xapi::VfsStorage::new(vfs)).map_err(|e| format!("xapi: {e}"))?;
@@ -454,7 +509,7 @@ mod enabled {
         registered
             .expect("edit_dispatch runs its closure")
             .map_err(|e| format!("xapi::register: {e}"))?;
-        Ok((x, pads))
+        Ok((x, pads, keyboard))
     }
 
     /// Every movie skipped: `bink_hle`'s skip mode, the engine's movie-start
@@ -558,6 +613,45 @@ mod enabled {
                     1
                 }
             }
+        }
+
+        /// The page's key event: the DOM `KeyboardEvent.code` (UTF-8 at
+        /// `code`, `len` bytes) and `down` 1 or 0. Returns 0, 2 for a key
+        /// the bindings do not know, or 1 before init.
+        ///
+        /// # Safety
+        /// `code..code+len` is readable.
+        #[unsafe(no_mangle)]
+        pub unsafe extern "C" fn h2rt_key(code: *const u8, len: u32, down: u32) -> u32 {
+            // SAFETY: the caller's contract.
+            let bytes = if len == 0 { &[][..] } else { unsafe { std::slice::from_raw_parts(code, len as usize) } };
+            let Ok(code) = std::str::from_utf8(bytes) else { return 2 };
+            match super::key(code, down != 0) {
+                Ok(true) => 0,
+                Ok(false) => 2,
+                Err(_) => 1,
+            }
+        }
+
+        /// A mouse button (`MouseEvent.button`) pressed (`down` 1) or let go.
+        /// Returns 0, or 1 before init.
+        #[unsafe(no_mangle)]
+        pub extern "C" fn h2rt_mouse_button(button: u32, down: u32) -> u32 {
+            u32::from(super::mouse_button(button, down != 0).is_err())
+        }
+
+        /// Pointer-lock motion since the last call, in CSS pixels (+y down).
+        /// Returns 0, or 1 before init.
+        #[unsafe(no_mangle)]
+        pub extern "C" fn h2rt_mouse_motion(dx: f64, dy: f64) -> u32 {
+            u32::from(super::mouse_motion(dx, dy).is_err())
+        }
+
+        /// Focus left the game: every key and button let go. Returns 0, or
+        /// 1 before init.
+        #[unsafe(no_mangle)]
+        pub extern "C" fn h2rt_input_release() -> u32 {
+            u32::from(super::release_input().is_err())
         }
 
         /// Moves up to `max` waiting samples (interleaved stereo, f32, at

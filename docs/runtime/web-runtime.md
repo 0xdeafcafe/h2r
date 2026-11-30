@@ -1,7 +1,7 @@
 # The runtime in the browser
 
 Status: Partly built. The page contract, the in-memory partitions, the step loop, the lifted module's side of the `wasmgen-abi` contract, the browser's lifter, the page's game worker and the HLE services (XAPI, DirectSound, the D3D entries and the frame step, feature `services`; the canvas behind the present seam, feature `draw`) are written. The feature plan is boot's, built by the same functions (`game::plan::register_game`), and the simulation reads the page's clock (`timeline::host_clock`); the plan does not build for wasm32 until the `game` crate does ([wasm32-port.md](wasm32-port.md), `game`). On the host the retail image lifts and runs to its first unanswered kernel call ("Not verified"); the worker gives the runtime its canvas's WebGPU device (`h2rt_gpu`). In Chrome the retail disc boots through its loading screen to the title screen, drawn by the native renderer on WebGPU ("Evidence").
-Code: `crates/runtime/web-runtime/src/machine.rs` (`WebMachine::init`, `WebMachine::step`), `src/lifted.rs` (`Lifted`, `register`, `import_table`, `TableHandlers`), `src/exports.rs` (`h2rt_*`), `src/page_gpu.rs` (`h2rt_gpu`, `h2rt_resize`, `h2rt_render_options`), `src/host.rs` (the `h2rt` imports), `src/services.rs` (`services::attach`, `services::service`, `services::draw::prepare`, `services::draw::take`, `services::draw::PageDraw`), `src/clock.rs` (`PageClock::install_host_clock`), `crates/extensions/game/src/plan.rs` (`register_game`), `crates/extensions/game/src/registration.rs`, `crates/extensions/game/src/render_glue.rs` (`install_game`, `install_headless`, `take_page_frames`), `crates/rewrites/native-render/src/page.rs` (`PageFrames`), `crates/runtime/timeline/src/host_clock.rs`, `crates/apps/lift-web/src/lib.rs` (`h2lift_*`), `web/halo2/src/gameWorker.ts`, `web/halo2/src/liftCache.ts`, `web/halo2/src/LiftedGame.tsx`, `scripts/game-web.sh`, `crates/runtime/vfs/src/memory.rs` (`MemoryBackend`), `crates/runtime/web-runtime/src/storage.rs` (`open_disc`, `SharedDisc`), `crates/runtime/vfs/src/stream.rs` (`StreamFile`), `crates/platform/input/src/backend/page.rs` (`PagePads`). Tests: the unit tests in `crates/runtime/web-runtime/src/*.rs`, `crates/runtime/vfs/src/memory.rs` and `crates/platform/input/src/backend/page.rs`, `crates/runtime/web-runtime/tests/retail_boot.rs` (ignored, needs the disc), `web/halo2/test/liftedRun.test.ts`, `web/halo2/test/liftCache.test.ts`.
+Code: `crates/runtime/web-runtime/src/machine.rs` (`WebMachine::init`, `WebMachine::step`), `src/lifted.rs` (`Lifted`, `register`, `import_table`, `TableHandlers`), `src/exports.rs` (`h2rt_*`), `src/page_gpu.rs` (`h2rt_gpu`, `h2rt_resize`, `h2rt_render_options`), `src/host.rs` (the `h2rt` imports), `src/services.rs` (`services::attach`, `services::service`, `services::draw::prepare`, `services::draw::take`, `services::draw::PageDraw`), `src/clock.rs` (`PageClock::install_host_clock`), `crates/extensions/game/src/plan.rs` (`register_game`), `crates/extensions/game/src/registration.rs`, `crates/extensions/game/src/render_glue.rs` (`install_game`, `install_headless`, `take_page_frames`), `crates/rewrites/native-render/src/page.rs` (`PageFrames`), `crates/runtime/timeline/src/host_clock.rs`, `crates/apps/lift-web/src/lib.rs` (`h2lift_*`), `web/halo2/src/gameWorker.ts`, `web/halo2/src/liftCache.ts`, `web/halo2/src/LiftedGame.tsx`, `web/halo2/src/pageInput.ts`, `scripts/game-web.sh`, `crates/runtime/vfs/src/memory.rs` (`MemoryBackend`), `crates/runtime/web-runtime/src/storage.rs` (`open_disc`, `SharedDisc`), `crates/runtime/vfs/src/stream.rs` (`StreamFile`), `crates/platform/input/src/backend/page.rs` (`PagePads`). Tests: the unit tests in `crates/runtime/web-runtime/src/*.rs`, `crates/runtime/vfs/src/memory.rs` and `crates/platform/input/src/backend/page.rs`, `crates/runtime/web-runtime/tests/retail_boot.rs` (ignored, needs the disc), `web/halo2/test/liftedRun.test.ts`, `web/halo2/test/liftCache.test.ts`, `web/halo2/test/pageInput.test.ts`.
 Switch: none. The page passes an options string instead (`src/options.rs`); Play boots the lifted game; `?boot=scene` on the page's address runs the boot load and the main menu's scene instead.
 
 The site's game worker runs the lifted game in the browser: this crate,
@@ -124,6 +124,10 @@ The page (`src/exports.rs`):
 | `h2rt_ram_base()`, `h2rt_ram_len()` | guest physical RAM in linear memory |
 | `h2rt_service()` | after a step (feature `services`): the pads into XInput, audio time up to the kernel's; returns the samples waiting, `u32::MAX` on an error |
 | `h2rt_pad(port, connected, buttons, analog_lo, analog_hi, left, right)` | port 0 to 3's report for the next service (`services::gamepad_from_words`); `connected` 0 unplugs it |
+| `h2rt_key(code, len, down)` | a key by its DOM `code` (UTF-8 at `code`) down or up for the keyboard (`services::key`); 2 for a key the bindings do not know |
+| `h2rt_mouse_button(button, down)` | a mouse button by its DOM `button` (`services::mouse_button`) |
+| `h2rt_mouse_motion(dx, dy)` | pointer-lock motion in CSS pixels, +y down: the right stick (`services::mouse_motion`) |
+| `h2rt_input_release()` | the game lost focus: every key and button let go (`services::release_input`) |
 | `h2rt_audio_take(out, max)`, `h2rt_audio_rate()` | up to `max` waiting samples, interleaved stereo `f32`, at 48 kHz |
 | `h2rt_gpu(canvas, render)` | feature `draw`, wasm-bindgen, async (`src/page_gpu.rs`): the WebGPU device and presenter on the worker's `OffscreenCanvas` at its size, with the Graphics rows `render`, for the next `h2rt_init` (`services::draw::prepare`); resolves to the adapter's name, rejects with why there is no device. The device's uncaptured errors go to the log (the first 16): the browser reports a refused shader or pipeline there, after the call, so `gfx::program::validated_resource` keeps the resource |
 | `h2rt_resize(width, height)`, `h2rt_render_options(render)` | feature `draw`, wasm-bindgen: the canvas's size in device pixels and the Graphics rows from the next frame (`services::draw::resize`, `set_options`) |
@@ -309,13 +313,43 @@ inside its hooks, as on the host.
 
 ### Input
 
-The page maps the Gamepad API and the keyboard to an Xbox report per port
-and passes it with `h2rt_pad` before each step. `PagePads`
-(`crates/platform/input/src/backend/page.rs`) is the backend: a slot with a
-report is a connected pad on that port, an empty slot is unplugged, and
-reports are already in Xbox units (`HostPadState::from_gamepad`, no
-deadzone). `input` builds without default features: no gilrs, no
-GameController, no HID.
+A worker has no Gamepad API and sees no key or mouse events, so the page
+(`web/halo2/src/LiftedGame.tsx`, `web/halo2/src/pageInput.ts`) reads them
+and posts them to the game worker once per animation frame
+(`{ op: "input" }`). The worker hands them to the runtime before the next
+step (`give` in `web/halo2/src/gameWorker.ts`):
+
+- **Pads.** Each browser pad in the standard mapping becomes an Xbox report
+  (`padWords`): A, B, X, Y and the triggers by pressure, LB as White and RB
+  as Black (the host keyboard's bumpers), Back, Start, the stick clicks and
+  the d-pad as bits, the y axes turned up. Connected pads fill ports 0 to 3
+  in order, through `h2rt_pad`. `PagePads`
+  (`crates/platform/input/src/backend/page.rs`) is their backend: a slot
+  with a report is a connected pad on that port, an empty slot is
+  unplugged, and reports are already in Xbox units
+  (`HostPadState::from_gamepad`, no deadzone).
+- **Keyboard and mouse.** Keys go by their DOM `KeyboardEvent.code`
+  (`h2rt_key`), mouse buttons by `MouseEvent.button` (`h2rt_mouse_button`)
+  and pointer-lock motion as summed CSS pixels (`h2rt_mouse_motion`) to the
+  host's own `KeyboardMouse` with the default bindings
+  (`input::bindings::Bindings::default`: WASD, mouse look, Space jump, left
+  button fire, Escape Start, Tab Back). `KeyboardFallback` merges it over
+  the first pad, as the desktop app's player one does
+  (`services::install_xapi`). A click on the canvas focuses it and captures
+  the mouse; the browser's Escape lets the mouse go, and the next Escape is
+  the game's Start. The panel's Back button leaves the game.
+- **Focus.** Input reaches the game only while it has focus
+  (`gameFocused`): the tab shown, the window focused, and focus on the
+  canvas or nothing, or the mouse captured; never while a control of the
+  page's own has it. When focus goes, every held key and button is let go
+  (`h2rt_input_release`), and connected pads report at rest, so the game
+  sees no pad come or go.
+- **Short taps.** The worker holds a press at least three steps (50 ms at
+  60 Hz) before it passes the release: the game reads A, B, X and Y over
+  more than one poll, and a tap can begin and end between two steps.
+
+`input` builds without default features: no gilrs, no GameController, no
+HID.
 
 ### Sound
 
@@ -446,6 +480,13 @@ Two seams are this crate's to fill:
   (`game::plan::register_game`) installs and reaches its `Swap`s.
 - **Test**: the browser's background queue, services and `recv`, run
   natively ([background-work.md](background-work.md), "Evidence").
+- **Run** (Chrome, the same build): with focus on the canvas, Escape is
+  Start (the title screen opens the profile list) and Space is A ("Create
+  New Profile" opens the name keyboard), each as a tap of under a frame;
+  with focus on the panel's Back button, ArrowDown leaves the game's menu
+  as it was.
+- **Test**: `web/halo2/test/pageInput.test.ts`: the standard mapping's
+  report, the ports, the focus rule, and held keys let go on focus loss.
 
 ## Not verified
 
@@ -457,8 +498,11 @@ Two seams are this crate's to fill:
   alone (`--no-default-features`) is a required step.
 - How far the retail boot gets on the host: `tests/retail_boot.rs`
   reports it through wasmi; it has not been run, so there are no numbers.
+- A physical pad and mouse look in a browser: the pad mapping and the
+  pointer lock are tested off the page only. The mouse's turn rate against
+  the desktop's at the same sensitivity.
 - The lift's time and memory in a browser on a cold cache, gameplay past
-  the title screen, and the cost of an import call per guest access in a
+  the menus, and the cost of an import call per guest access in a
   browser engine.
 
 ## Related

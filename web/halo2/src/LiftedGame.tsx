@@ -4,10 +4,16 @@
 // Self-contained: it starts the worker when it mounts and ends it when it
 // goes; its styles are its own (./liftedGame.css). Without WebGPU the
 // canvas stays dark and the panel says so: the game still runs.
+//
+// Input (./pageInput.ts): pads, keys, mouse buttons and look go to the game
+// only while it has focus. A click on the canvas focuses it and captures
+// the mouse for look; Esc (the browser's) lets the mouse go, and the next
+// Esc is the game's Start. The panel's Back button leaves the game.
 
 import { For, Show, createSignal, onCleanup, onMount } from "solid-js";
 import type { Opened } from "./disc";
 import { LIFTER_MODULE, RUNTIME_GLUE, RUNTIME_MODULE, discImage, liftCacheWanted, outcomeName, parseStep, ticksText, type GameReply, type GameRequest } from "./liftedRun";
+import { Held, gameFocused, portReports } from "./pageInput";
 import { devicePixels, hasWebGpu } from "./sceneFiles";
 import { siteFile } from "./siteBlobs";
 import "./liftedGame.css";
@@ -25,11 +31,41 @@ export function LiftedGame(props: { opened: Opened; onBack: () => void }) {
   let gone = false;
   const add = (line: string) => setLines((l) => [...l.slice(-199), line]);
 
-  const key = (e: KeyboardEvent) => {
-    if (e.key === "Escape" || e.key === "Backspace") {
-      e.preventDefault();
-      props.onBack();
-    }
+  // What the page has passed to the game and not let go (./pageInput.ts).
+  const held = new Held();
+  let frame = 0;
+  let wasFocused = false;
+  const focused = () => gameFocused(document, canvas);
+  const locked = () => document.pointerLockElement === canvas;
+  const key = (down: boolean) => (e: KeyboardEvent) => {
+    if (!focused()) return;
+    // The game's keys are the game's: no page scroll on Space, no focus
+    // walk on Tab.
+    e.preventDefault();
+    if (!e.repeat) held.key(e.code, down);
+  };
+  const keyDown = key(true);
+  const keyUp = key(false);
+  const button = (down: boolean) => (e: MouseEvent) => {
+    if (locked()) held.button(e.button, down);
+  };
+  const mouseDown = button(true);
+  const mouseUp = button(false);
+  const mouseMove = (e: MouseEvent) => {
+    if (locked()) held.motion(e.movementX, e.movementY);
+  };
+  const capture = () => {
+    canvas.focus();
+    if (!locked()) void Promise.resolve(canvas.requestPointerLock()).catch(() => {});
+  };
+  // Once a frame: the pads (at rest out of focus), and what came since.
+  const post = () => {
+    const now = focused();
+    if (wasFocused && !now) held.release();
+    wasFocused = now;
+    const pads = typeof navigator.getGamepads === "function" ? [...navigator.getGamepads()] : [];
+    worker?.postMessage({ op: "input", ...held.take(portReports(pads, now)) } satisfies GameRequest);
+    frame = requestAnimationFrame(post);
   };
 
   const describe = (code: number, report: string) => {
@@ -43,7 +79,11 @@ export function LiftedGame(props: { opened: Opened; onBack: () => void }) {
   };
 
   onMount(() => {
-    addEventListener("keydown", key);
+    addEventListener("keydown", keyDown);
+    addEventListener("keyup", keyUp);
+    addEventListener("mousedown", mouseDown);
+    addEventListener("mouseup", mouseUp);
+    addEventListener("mousemove", mouseMove);
     const image = discImage(props.opened);
     if (typeof image === "string") {
       setErr(image);
@@ -91,6 +131,7 @@ export function LiftedGame(props: { opened: Opened; onBack: () => void }) {
       };
       worker?.postMessage(q, offscreen ? [offscreen] : []);
       add("Starting the game worker");
+      frame = requestAnimationFrame(post);
       if (offscreen) {
         resize = new ResizeObserver(() => worker?.postMessage({ op: "size", ...pixels() } satisfies GameRequest));
         resize.observe(canvas);
@@ -99,14 +140,27 @@ export function LiftedGame(props: { opened: Opened; onBack: () => void }) {
   });
   onCleanup(() => {
     gone = true;
-    removeEventListener("keydown", key);
+    removeEventListener("keydown", keyDown);
+    removeEventListener("keyup", keyUp);
+    removeEventListener("mousedown", mouseDown);
+    removeEventListener("mouseup", mouseUp);
+    removeEventListener("mousemove", mouseMove);
+    cancelAnimationFrame(frame);
+    if (locked()) document.exitPointerLock();
     resize?.disconnect();
     worker?.terminate();
   });
 
   return (
     <section class="lifted-game" aria-label="The lifted game">
-      <canvas ref={canvas} class="lifted-game-canvas" aria-label="The game" />
+      <canvas
+        ref={canvas}
+        class="lifted-game-canvas"
+        aria-label="The game: click to play with the keyboard and mouse"
+        tabIndex={0}
+        onClick={capture}
+        onContextMenu={(e) => e.preventDefault()}
+      />
       <div class="lifted-game-panel" classList={{ "lifted-game-panel-closed": !logOpen() }}>
         <header class="lifted-game-head">
           <h2 class="lifted-game-title">The lifted game</h2>
