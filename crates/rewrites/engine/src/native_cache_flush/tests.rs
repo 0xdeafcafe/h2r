@@ -178,3 +178,128 @@ fn the_table_takes_every_body() {
         assert!(TABLE.index(body.point.base).is_some(), "{}", body.point.name);
     }
 }
+
+fn body(point: &points::Point) -> &'static Body {
+    BODIES.iter().find(|b| b.point.base == point.base).unwrap()
+}
+
+/// The palette globals mapped over a fresh guest.
+fn palette_guest() -> (CpuAbi, Guest) {
+    let (c, mut g) = guest();
+    g.map_zeroed(0x0046_7000, 0x2000, Permissions::RW).unwrap();
+    g.map_zeroed(0x0048_4000, 0x2000, Permissions::RW).unwrap();
+    g.map_zeroed(0x0050_9000, 0x1000, Permissions::RW).unwrap();
+    (c, g)
+}
+
+#[test]
+fn a_palette_bind_stores_a_new_slot_once() {
+    let (mut c, mut g) = palette_guest();
+    g.set_u32(PALETTE_COUNT, 3).unwrap();
+    g.set_u32(PALETTE_LAST, u32::MAX).unwrap();
+    g.set_u32(PALETTE_STAGES + 8, u32::MAX).unwrap();
+    (c.esi, c.edi) = (1, 2);
+    run(body(&points::PALETTE_BIND), &mut c, &mut g, &|_, _| false);
+    assert_eq!(g.u32(PALETTE_STAGES + 8).unwrap(), 1);
+    assert_eq!(g.u32(PALETTE_LAST).unwrap(), 1);
+    // The same slot again, a slot past the count and a negative one change nothing.
+    for slot in [1u32, 3, u32::MAX] {
+        c.esi = slot;
+        c.esp = STACK;
+        g.set_u32(PALETTE_STAGES + 8, 7).unwrap();
+        g.set_u32(PALETTE_LAST, 7).unwrap();
+        run(body(&points::PALETTE_BIND), &mut c, &mut g, &|_, _| false);
+        assert_eq!((g.u32(PALETTE_STAGES + 8).unwrap(), g.u32(PALETTE_LAST).unwrap()), (7, 7), "{slot:#x}");
+    }
+}
+
+#[test]
+fn the_scene_reset_clears_the_stages_and_fills_the_slots() {
+    let (mut c, mut g) = palette_guest();
+    // Instance table `0x300000`: structure-bsp 1's slot `+0x1c` names tag instance 2.
+    g.map_zeroed(0x0030_0000, 0x4000, Permissions::RW).unwrap();
+    g.set_u16(BSP_INDEX, 1).unwrap();
+    g.set_u32(SCENE_GLOBALS, 0x0030_0000).unwrap();
+    g.set_u32(0x0030_0000 + 0x214, 0x0030_1000).unwrap();
+    g.set_u32(0x0030_1000 + 0x44 + 0x1c, 2).unwrap();
+    g.set_u32(TAG_INSTANCES, 0x0030_2000).unwrap();
+    // Instance 2 -> group at `0x303000`: one group list of two palettes at `0x303100`.
+    g.set_u32(0x0030_2000 + 0x20 + 8, 0x0030_3000).unwrap();
+    g.set_u32(0x0030_3000 + 0x80, 1).unwrap();
+    g.set_u32(0x0030_3000 + 0x84, 0x0030_3100).unwrap();
+    g.set_u32(0x0030_3100 + 8, 2).unwrap();
+    g.set_u32(0x0030_3100 + 0xc, 0x8000_1000).unwrap();
+    for stage in 0..4 {
+        g.set_u32(PALETTE_STAGES + 4 * stage, 5).unwrap();
+    }
+    run(body(&points::SCENE_PALETTES_RESET), &mut c, &mut g, &|_, _| false);
+    assert_eq!(g.u32(PALETTE_STAGES).unwrap(), u32::MAX);
+    assert_eq!(g.u32(PALETTE_LAST).unwrap(), u32::MAX);
+    assert_eq!(g.u32(PALETTE_COUNT).unwrap(), 2);
+    for n in 0..2u32 {
+        let slot = PALETTE_SLOTS + 12 * n;
+        assert_eq!(g.u32(slot - 4).unwrap(), 0x0000_1000 + n * 0x400);
+        assert_eq!(g.u32(slot - 8).unwrap(), 0x0003_0001);
+        assert_eq!(g.u32(slot).unwrap(), 0);
+    }
+}
+
+#[test]
+fn a_cache_entry_is_blocked_by_flag_1_and_free_when_unkept() {
+    let (mut c, mut g) = guest();
+    let data = 0x0024_0000;
+    g.map_zeroed(data, 0x1000, Permissions::RW).unwrap();
+    g.set_u32(CACHE_ARRAY, ARRAY).unwrap();
+    g.set_u32(ARRAY + 0x44, data).unwrap();
+    // Entry 1 (40 bytes in): flag 1 set.
+    g.set_u8(data + 40 + 2, 1).unwrap();
+    g.set_u32(c.esp + 4, 1).unwrap();
+    run(body(&points::CACHE_ENTRY_BLOCKED), &mut c, &mut g, &|_, _| false);
+    assert_eq!(c.eax & 0xff, 1);
+    // Entry 2: no flags, resource slot -1: free.
+    (c.esp, c.eax) = (STACK, 0xffff);
+    g.set_u32(c.esp + 4, 2).unwrap();
+    g.set_u32(data + 80 + 0xc, u32::MAX).unwrap();
+    run(body(&points::CACHE_ENTRY_BLOCKED), &mut c, &mut g, &|_, _| false);
+    assert_eq!(c.eax & 0xff, 0);
+}
+
+#[test]
+fn releasing_a_free_cache_entry_clears_its_slot_and_deletes_the_datum() {
+    let (mut c, mut g) = guest();
+    let data = 0x0024_0000;
+    let list = 0x0024_0800;
+    g.map_zeroed(data, 0x1000, Permissions::RW).unwrap();
+    g.set_u32(CACHE_ARRAY, ARRAY).unwrap();
+    g.set_u32(ARRAY + 0x44, data).unwrap();
+    // Entry 1: unkept (`+0xc` is -1), slot 0 of a list at `list`.
+    let entry = data + 40;
+    g.set_u32(entry + 0xc, u32::MAX).unwrap();
+    g.set_u32(entry + 4, 0).unwrap();
+    g.set_u32(entry + 0x10, list).unwrap();
+    for off in [0x54, 0x50, 0x70] {
+        g.set_u32(list + off, 9).unwrap();
+    }
+    g.set_u32(c.esp + 4, 0x0123_0001).unwrap();
+    (c.ebx, c.ebp, c.esi, c.edi) = (1, 2, 3, 4);
+    let seen = run(body(&points::CACHE_ENTRY_RELEASE), &mut c, &mut g, &|_, _| false);
+    assert_eq!(seen.deleted, vec![(ARRAY, 0x0123_0001)]);
+    assert_eq!(g.u32(list + 0x28).unwrap(), u32::MAX);
+    assert_eq!(g.u32(list + 0x40).unwrap(), 0);
+    for off in [0x54, 0x50, 0x70] {
+        assert_eq!(g.u32(list + off).unwrap(), 0);
+    }
+    assert_eq!((c.ebx, c.ebp, c.esi, c.edi, c.esp), (1, 2, 3, 4, STACK + 8));
+}
+
+#[test]
+fn the_resource_list_walks_report_nothing_in_use() {
+    let (mut c, mut g) = guest();
+    c.eax = 0x1234_5601;
+    run(body(&points::RESOURCE_LIST_BUSY), &mut c, &mut g, &|_, _| false);
+    assert_eq!(c.eax, 0x1234_5600);
+    assert_eq!(c.esp, STACK + 8);
+    c.esp = STACK;
+    run(body(&points::RESOURCE_LIST_BLOCK), &mut c, &mut g, &|_, _| false);
+    assert_eq!(c.esp, STACK + 4);
+}

@@ -8,20 +8,23 @@
 //! that is not Rust yet reaches it:
 //!
 //! - **Resource caches**, reached outside the frame by guest cache code:
-//!   `D3DResource_Release` (`0x17d2a0`), `D3DResource_IsBusy` (`0x1db90`,
-//!   `0x12d1a0`, `0x12d200`, `0x223d80`), `D3D_BlockOnResource` (`0x1d5e0`,
-//!   `0x12d200`, `0x1568d0`, `0x223e00`), `D3D_SetFence` (the draw code)
-//!   and `CDevice_KickOff` (the cache allocators' kicks). `AddRef`,
-//!   `BlockOnTime` and the device teardown are gaps: their callers are Rust
-//!   ([`crate::rasterizer`]).
+//!   `D3DResource_IsBusy` (`0x1de50`), `D3D_BlockOnResource` (`0x1d5e0`,
+//!   `0x1568d0`, `0x24ee0`), `D3D_SetFence` (the draw code) and
+//!   `CDevice_KickOff` (the cache allocators' kicks). The cache bodies that
+//!   called `Release` and `IsBusy` (`0x17d2a0`, `0x1db90`, `0x12d1a0`,
+//!   `0x12d200`, `0x223d80`) and `BlockOnResource` (`0x12d200`,
+//!   `0x223e00`) are Rust (`engine::native_cache_flush`), so `Release` is a
+//!   gap. `AddRef`, `BlockOnTime` and the device teardown are gaps: their
+//!   callers are Rust ([`crate::rasterizer`]).
 //! - **State setters**: the `SetRenderState_*` and `SetTextureState_*`
 //!   entries store their value in the guest's own state arrays, which the
 //!   guest draw code reads back, and push nothing ([`crate::device_state`]).
 //! - **The static initialiser** `0x3f76e0`, which the CRT's initialiser
 //!   table calls before the title runs: its constants are stored
 //!   ([`device_defaults`]).
-//! - **`D3DDevice_SetPalette`**: the scene reset `0x15b70`, the lightmap
-//!   bind `0x15c90` and `0x445d0` still call it.
+//! - **`D3DDevice_SetPalette`**: the stage-0 clear in `0x445d0` still
+//!   calls it (the scene reset `0x15b70` and the lightmap bind `0x15c90` are
+//!   Rust).
 //! - **Gaps**: every other entry. `Swap` is a gap: the frame step seals
 //!   the frame ([`crate::scene_step::seal`], and
 //!   [`crate::frame_wait::swapped`] from the frame loops' present), and
@@ -139,7 +142,6 @@ static FENCE: AtomicU32 = AtomicU32::new(0);
 /// What an entry does: answer with `eax` and pop `cleanup` bytes, or panic.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Answer {
-    Release,
     Return { eax: Option<u32>, cleanup: u32 },
     SetFence,
     /// A state setter's store ([`device_state::set`]).
@@ -195,7 +197,6 @@ fn answer(addr: u32) -> Answer {
         return Answer::State(s);
     }
     match addr {
-        0x003f_b640 => Answer::Release,
         // D3DResource_IsBusy: never busy.
         0x003f_b710 => Answer::Return { eax: Some(0), cleanup: 0 },
         // D3D_BlockOnResource: nothing in flight.
@@ -235,14 +236,6 @@ fn call(
 ) -> Result<TransferAbi, GuestFault> {
     let mut mem = ctx.memory();
     let (eax, cleanup) = match answer {
-        Answer::Release => {
-            // stdcall(this): the count is the low 16 bits of `Common`.
-            let this = mem.u32(cpu.esp.wrapping_add(4))?;
-            let common = mem.u32(this)?;
-            let count = ((common & 0xffff) as u16).saturating_sub(1);
-            mem.set_u32(this, (common & !0xffff) | count as u32)?;
-            (Some(count as u32), 4)
-        }
         Answer::Return { eax, cleanup } => (eax, cleanup),
         Answer::SetFence => (Some(FENCE.fetch_add(1, Ordering::Relaxed).wrapping_add(1)), 4),
         Answer::State(s) => (None, device_state::set(s, cpu, &mut mem)?),
@@ -318,7 +311,8 @@ mod tests {
         ] {
             assert_eq!(named(gap), Answer::Gap, "{gap}");
         }
-        assert_eq!(named("D3DResource_Release"), Answer::Release);
+        // Its one live caller, `0x17d2a0`, is Rust (`engine::native_cache_flush`).
+        assert_eq!(named("D3DResource_Release"), Answer::Gap);
         assert_eq!(named("D3D_SetFence"), Answer::SetFence);
         assert_eq!(named("CDevice_KickOff"), Answer::Return { eax: None, cleanup: 0 });
     }
@@ -354,7 +348,7 @@ mod tests {
     #[test]
     fn the_rest_are_named_gaps() {
         let gaps: Vec<&str> = ENTRIES.iter().filter(|e| answer(e.0) == Answer::Gap).map(|e| e.1).collect();
-        assert_eq!(gaps.len(), 89 - 34 - 7, "{gaps:?}");
+        assert_eq!(gaps.len(), 89 - 34 - 6, "{gaps:?}");
         for name in [
             "D3DDevice_Swap",
             "D3DResource_AddRef",
