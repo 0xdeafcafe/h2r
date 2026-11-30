@@ -16,7 +16,7 @@ functions, edges, accesses, indirect calls
    ▼
 ~/Library/Caches/h2recomp/graph/h2.db  (SQLite)
    │ h2 graph callers | callees | path | reach | touches | regions | boundary | vital | grade
-   │         dead | clusters | core | cut | brief
+   │         dead | clusters | core | islands | cut | brief
    ▼
 text, or --json
 ```
@@ -39,6 +39,8 @@ text, or --json
 | `clusters [--min N] [--top N] [--resolution G] [--max-size N]` | communities of the call and shared-data graph, library code left out; stores a cluster id per function |
 | `core [--root fn] [--top N] [--samples N]` | k-core and betweenness per function (stored); clusters ranked by tick reach times centrality |
 | `cut <ids\|@owned\|file\|a,b,c>` | the edges crossing a set's boundary and the data both sides touch |
+| `islands [--limit N]` | single-entry regions of lifted code by dominator tree, largest first ([Islands](#islands)) |
+| `brief --island <entry>` | the brief below, scoped to the region `<entry>` dominates instead of a cluster |
 | `brief <id\|fn> [--image xbe\|iso] [--limit N]` | one markdown page to port a cluster from: members with names and point signatures, each one's disassembly (calls and named globals annotated), the cut with each far side marked Rust or lifted, globals touched and who else writes them, the Rust that already owns a member. A function no cluster holds is briefed alone; the image defaults to the one the database was built from ([translated-tier.md](../engine/translated-tier.md) "The brief") |
 
 ## What is recorded
@@ -128,6 +130,25 @@ Tick reach is a forward walk over every edge kind from the game tick (its `decla
 | `calls_in` | entries in the set called from outside, with the outside callers: the lift calls into Rust |
 | `shared_data` | regions touched by both sides, with each side's readers and writers; `both_write` flags regions both write |
 | `indirect_calls` | indirect call sites inside the set and how far each resolved |
+
+## Islands
+
+`islands` (`graph/islands.rs`) finds code that has one way in. A function's region is everything it dominates in the call graph: every path from a root reaches those functions through it, so owning the region in Rust leaves one lifted-to-Rust entry.
+
+- **Graph:** every edge kind except `address_taken`, `ref` and `vtable` (their targets become roots) and `declared` from a function that is not Rust. Roots are those targets, functions found as `Entry`, `CodeRef` or `DataPointer`, and the tick. A virtual root has an edge to every root. Dominators are Cooper, Harvey and Kennedy's iterative algorithm over the reverse postorder.
+- **Kept:** the entry is lifted and not library code, and the region holds at least 5 lifted non-library functions.
+- **Listed:** largest by bytes first, maximal regions only (one inside a region already shown is skipped), entries with at most 3 callers.
+
+| Column | Meaning |
+|---|---|
+| bytes, fns | lifted non-library functions in the region |
+| callers, root | distinct callers of the entry; `y` when the entry is itself a root |
+| globals | globals (by base address) the region's functions touch |
+| wshared | globals written inside and touched outside, or written outside and touched inside |
+| calls to Rust | edges from the region to Rust functions outside it |
+| tick | the tick reaches the entry without going through the virtual root |
+
+`brief --island <entry>` takes the region as the brief's members, Rust and dropped functions in it included.
 
 ## Ranking
 

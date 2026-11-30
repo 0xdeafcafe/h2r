@@ -17,6 +17,7 @@ pub mod analysis;
 pub mod brief;
 pub mod build;
 pub mod grade;
+pub mod islands;
 pub mod model;
 pub mod query;
 
@@ -40,7 +41,8 @@ const USAGE: &str = "usage:
   h2 graph clusters [--min N] [--top N] [--resolution G] [--max-size N] [--json]
   h2 graph core [--root <fn>] [--top N] [--samples N] [--json]
   h2 graph cut <cluster ids|@owned|file|a,b,c> [--json]
-  h2 graph brief <cluster id|fn> [--image <xbe|iso>] [--limit N] [--json]
+  h2 graph brief <cluster id|fn> | --island <entry> [--image <xbe|iso>] [--limit N] [--json]
+  h2 graph islands [--limit N] [--json] [--db <file>]
 <fn> is a hex address (inside a function counts) or a point or library name";
 
 #[derive(Debug, Default)]
@@ -58,6 +60,7 @@ struct Args {
     resolution: Option<f64>,
     max_size: Option<usize>,
     root: Option<String>,
+    island: Option<String>,
     side: Option<String>,
     json: bool,
     direct: bool,
@@ -84,6 +87,7 @@ fn parse(args: Vec<String>) -> Result<Args> {
             "--resolution" => a.resolution = Some(num(it.next(), "--resolution")?),
             "--max-size" => a.max_size = Some(num(it.next(), "--max-size")?),
             "--root" => a.root = Some(it.next().context("--root needs a function")?),
+            "--island" => a.island = Some(it.next().context("--island needs an entry function")?),
             "--side" => a.side = Some(it.next().context("--side needs a value")?),
             "--json" => a.json = true,
             "--direct" => a.direct = true,
@@ -137,6 +141,7 @@ pub fn run(args: Vec<String>) -> Result<()> {
             };
             analysis::dead(&m, &extra, a.top.unwrap_or(40))
         }
+        "islands" => islands::islands(&m, a.limit.unwrap_or(islands::DEFAULT_LIMIT)),
         "grade" => grade::grade(&m, a.limit.unwrap_or(40)),
         "clusters" => {
             let o = analysis::ClusterOptions {
@@ -169,7 +174,10 @@ pub fn run(args: Vec<String>) -> Result<()> {
         }
         "cut" => analysis::cut(&m, &analysis::parse_cut_set(&m, pos(0, "a set (cluster ids, @owned, a file, or a,b,c)")?)?),
         "brief" => {
-            let s = brief::scope(&m, pos(0, "a cluster id or a function")?)?;
+            let s = match &a.island {
+                Some(e) => brief::island_scope(&m, e)?,
+                None => brief::scope(&m, pos(0, "a cluster id or a function")?)?,
+            };
             // The disassembly reads the image given, else the one the
             // database was built from; without one the brief leaves it out.
             let image = a.image.clone().or_else(|| m.meta.get("image").map(PathBuf::from));
