@@ -173,6 +173,7 @@ pub(crate) fn stats(
                 "skill": skill_name(brain.skill),
                 "profile": profile_view(brain),
                 "combat": combat,
+                "gather": phantoms.gather_view(seat.handle),
                 "accuracy": crate::bot_accuracy::rows(seat.handle),
             }))
         })
@@ -530,6 +531,10 @@ mod tests {
         assert!(bot["player"].is_null());
         assert!(bot["combat"]["think_ms"].is_null());
         assert_eq!(bot["combat"]["melee_presses"], 0);
+        assert!(bot["combat"]["sight"].is_null());
+        assert_eq!(bot["gather"], json!({
+            "tick": null, "outcome": null, "neutral": null, "built_tick": null, "counts": {}
+        }));
         assert!(bot["accuracy"].is_array());
         assert_eq!(stats(json!({"name": "Brain"}), &seats).unwrap_err().code,
                    agent_proto::code::INVALID_PARAMS);

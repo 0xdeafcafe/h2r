@@ -311,6 +311,63 @@ fn dedicated_match_follows_the_retail_opening_clock() {
     }
 }
 
+/// `bots.stats` `gather` names the link that left a bot's unit without a
+/// new action: a built action, a spawn fade's neutral pad, a player with no
+/// unit, a closed round and a build that gave nothing.
+#[test]
+fn the_gather_view_says_why_a_unit_got_no_action() {
+    let (ph, mut g, slot) = game(|_| active_pad());
+    let h = ph.list()[0].handle;
+    let player = PLAYERS_DATA + 0x21c;
+    let outcome = |ph: &Phantoms| {
+        let v = ph.gather_view(h).unwrap();
+        (v.tick, v.outcome, v.neutral, v.built_tick)
+    };
+    assert_eq!(outcome(&ph), (None, None, None, None));
+
+    at_tick(&mut g, 200);
+    g = gather(&ph, g, slot);
+    assert_eq!(outcome(&ph), (Some(200), Some("built"), None, Some(200)));
+
+    // Its own spawn fade: built, from a neutral pad.
+    at_tick(&mut g, 201);
+    g.put_u32(player + guest::PLAYER_SPAWN_GRACE, 30);
+    g = gather(&ph, g, slot);
+    assert_eq!(outcome(&ph), (Some(201), Some("built"), Some("spawn_fade"), Some(201)));
+    g.put_u32(player + guest::PLAYER_SPAWN_GRACE, 0);
+
+    // Dead: the player has no unit.
+    at_tick(&mut g, 202);
+    let unit = g.u32(player + 0x2c).unwrap();
+    g.put_u32(player + 0x2c, u32::MAX);
+    let run = call(&ph, g, slot, guest_query);
+    assert_eq!(run.result, Ok(Ret::new(0, 8)));
+    g = run.guest;
+    assert_eq!(outcome(&ph), (Some(202), Some("no_unit"), None, Some(201)));
+    g.put_u32(player + 0x2c, unit);
+
+    // The round closed.
+    at_tick(&mut g, 203);
+    guest::round::tests::close(&mut g, ENGINE);
+    let run = call(&ph, g, slot, guest_query);
+    assert_eq!(run.result, Ok(Ret::new(0, 8)));
+    g = run.guest;
+    assert_eq!(outcome(&ph).1, Some("round_closed"));
+    guest::round::tests::open(&mut g, ENGINE);
+
+    // The build gave nothing, with no action of the tick before to repeat.
+    at_tick(&mut g, 210);
+    let run = call_with_builder(&ph, g, slot, |_| None, guest_query);
+    assert_eq!(run.result, Ok(Ret::new(0, 8)));
+    assert_eq!(outcome(&ph), (Some(210), Some("no_action"), None, Some(201)));
+
+    let counts = ph.gather_view(h).unwrap().counts;
+    assert_eq!(counts.get("built"), Some(&2));
+    for why in ["no_unit", "round_closed", "no_action"] {
+        assert_eq!(counts.get(why), Some(&1), "{why}");
+    }
+}
+
 #[test]
 fn a_phantom_respawn_gates_only_its_own_pad_until_the_fade_ends() {
     let (ph, mut g, slot) = game(|_| active_pad());

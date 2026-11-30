@@ -693,20 +693,20 @@ impl Brain {
             return Sampled::Pad(self.controller.report());
         }
         self.vehicle_headers.clear();
-        if guest::perception_into(
+        if let Err(fault) = guest::perception_into(
             f.guest,
             f.machine,
             true,
             &mut observation.perception,
             &mut observation.grenades,
             Some(&mut self.vehicle_headers),
-        )
-        .is_err()
-        {
+        ) {
+            self.combat.saw(stats::Sight::ReadFault(fault.addr));
             self.spare_observations.push(observation);
             pad_source::PadSource::reset_input(self);
             return Sampled::Pad(HostPadState::default());
         }
+        self.combat.saw(stats::Sight::of(&observation.perception));
         // Firefight (crate::firefight): the AI's actors join the others as
         // enemies, before the sight filter, and the match's teams are
         // put in its terms. A fault reading actors leaves none.

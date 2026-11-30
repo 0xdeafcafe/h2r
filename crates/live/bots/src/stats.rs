@@ -90,6 +90,48 @@ pub struct CombatStats {
     /// Of those, the ones whose observed aim had not moved since: the look
     /// did not reach the unit (docs/live/bots/bots.md §5.1, "The facing release").
     pub look_stalled: u32,
+    /// What the latest read of the guest found of the bot itself
+    /// ([`Sight::name`]): `alive`, `no_living_unit`, `no_player` or
+    /// `read_fault`. Anything but `alive` leaves the brain nothing to steer.
+    pub sight: Option<&'static str>,
+    /// The guest address whose read failed, for `read_fault`.
+    pub sight_fault: Option<u32>,
+}
+
+/// What a brain's read of the guest found of the bot itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Sight {
+    /// Its player has a living biped: the brain has a position to steer from.
+    Alive,
+    /// Its player is listed but has no living biped (dead, waiting to
+    /// spawn, or a unit that is not a biped).
+    NoLivingUnit,
+    /// No listed player has its machine id, or no multiplayer game is up.
+    NoPlayer,
+    /// A guest read failed at this address: the pad is neutral and the
+    /// input stream is reset.
+    ReadFault(u32),
+}
+
+impl Sight {
+    pub fn of(p: &Perception) -> Self {
+        if p.me.is_some() {
+            Sight::Alive
+        } else if p.observations.player.is_some() {
+            Sight::NoLivingUnit
+        } else {
+            Sight::NoPlayer
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Sight::Alive => "alive",
+            Sight::NoLivingUnit => "no_living_unit",
+            Sight::NoPlayer => "no_player",
+            Sight::ReadFault(_) => "read_fault",
+        }
+    }
 }
 
 #[derive(Default)]
@@ -222,6 +264,15 @@ impl Recorder {
         self.last_pad = pad;
     }
 
+    /// The latest read's [`Sight`].
+    pub fn saw(&mut self, sight: Sight) {
+        self.view.sight = Some(sight.name());
+        self.view.sight_fault = match sight {
+            Sight::ReadFault(addr) => Some(addr),
+            _ => None,
+        };
+    }
+
     pub fn thought(&mut self, tick: u32, elapsed: Duration) {
         let ms = elapsed.as_secs_f64() * 1000.;
         self.view.tick = Some(tick);
@@ -235,6 +286,25 @@ impl Recorder {
 mod tests {
     use super::*;
     use crate::brain::{Me, Seen};
+
+    #[test]
+    fn sight_names_what_the_read_found_of_the_bot() {
+        let mut r = Recorder::default();
+        let mut p = Perception::default();
+        r.saw(Sight::of(&p));
+        assert_eq!((r.view.sight, r.view.sight_fault), (Some("no_player"), None));
+        p.observations.player = Some((3, 0));
+        r.saw(Sight::of(&p));
+        assert_eq!(r.view.sight, Some("no_living_unit"));
+        p.me = Some(Me::default());
+        r.saw(Sight::of(&p));
+        assert_eq!(r.view.sight, Some("alive"));
+        r.saw(Sight::ReadFault(0x1234));
+        assert_eq!((r.view.sight, r.view.sight_fault), (Some("read_fault"), Some(0x1234)));
+        // A release (a death) keeps the latest read.
+        r.release();
+        assert_eq!(r.view.sight, Some("read_fault"));
+    }
 
     #[test]
     fn reaction_uses_observed_ticks_and_held_buttons_count_once() {
