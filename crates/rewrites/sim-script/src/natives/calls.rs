@@ -37,6 +37,17 @@
 //! | `0x2a8c20` | `camera_set_field_of_view` | `0x16c740(a0, a1 short)` |
 //! | `0x2a3c30` | `unit_set_emotional_state` | `0x10e9a0(a2, f32(i16 a3) * [0x45dc6c]; eax a0, ecx a1)` unless the unit is none |
 //! | `0x2a3070` | `scenery_animation_start_relative` | `0x10a660(a0, a2, 0, a3, 1, 0; eax a1)` |
+//! | `0x2a54f0` | `ai_allegiance` | `0x2742f0(; ax a1 short, cx a0 short)` |
+//!
+//! `ai_allegiance_remove` (`0x2a5540`) and `ai_allegiance_broken`
+//! (`0x2a5b70`) are not here: the Halo 1 campaign rebinds them, so they stay
+//! on the guest (`engine::hs_runtime::builtins::HOOKED`).
+//! `0x2742f0` is the allegiance setter: for two teams that are neither none
+//! it calls `0x1df6c0`, which in the campaign (`[[0x4e6948] + 8] == 1`)
+//! appends the pair to the allegiance list at `[0x4f55ec]` (count word `+0`,
+//! at most 8 rows of 20 bytes from `+4`, the rows `0x1df770` removes) and
+//! runs `0x1df9c0`, which rebuilds the pair tables `0x1df560` and `0x1df5d0`
+//! read. It stays lifted.
 use super::sound::{CLASS_SECONDS, SoundCall, SoundThen};
 use super::{Body, Host, HostResult, NONE, Spec, VOID};
 use hs::vm::Cell;
@@ -66,6 +77,7 @@ pub const SPECS: &[Spec] = &[
     Spec::new(0x002a_8c20, "camera_set_field_of_view", field_of_view),
     Spec::new(0x002a_3c30, "unit_set_emotional_state", emotional_state),
     Spec::new(0x002a_3070, "scenery_animation_start_relative", scenery_start_relative),
+    Spec::new(0x002a_54f0, "ai_allegiance", ai_allegiance),
 ];
 
 fn run(h: &mut dyn Host, call: SoundCall) -> HostResult<Cell> {
@@ -228,5 +240,13 @@ fn emotional_state(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
 fn scenery_start_relative(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
     let mut c = SoundCall::new(0x0010_a660, SoundThen::Void);
     (c.eax, c.stack) = (a[1].0, vec![a[0].0, a[2].0, 0, a[3].0, 1, 0]);
+    run(h, c)
+}
+
+/// `0x2a54f0` (`ai_allegiance`): `mov ax,[a+4]; mov cx,[a]` then
+/// `0x2742f0`, which reads only the low words (`cmp di,-1`, `cmp bx,-1`).
+fn ai_allegiance(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
+    let mut c = SoundCall::new(0x0027_42f0, SoundThen::Void);
+    (c.eax, c.ecx) = (a[1].0 & 0xffff, Some(a[0].0 & 0xffff));
     run(h, c)
 }
