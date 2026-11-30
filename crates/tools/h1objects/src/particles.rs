@@ -1067,13 +1067,12 @@ pub(crate) fn attached_particle_effect(
     if events.is_empty() {
         return Ok(None);
     }
-    // The stock effect root ends with two unused words at +0x28.
-    // Mark the tag so event population words never affect retail effects.
-    set(
-        &mut r,
-        "unknown_28",
-        Val::Bytes([POPULATION_CLOCK.to_le_bytes(), [0; 4]].concat()),
-    )?;
+    // The stock effect root ends with two words at +0x28 (MCC's always-
+    // and never-play distances). Mark the tag there so event population
+    // words never affect retail effects: the first word's bits are
+    // POPULATION_CLOCK, the second 0.
+    set(&mut r, "always_play_distance", Val::Float(f32::from_bits(POPULATION_CLOCK)))?;
+    set(&mut r, "never_play_distance", Val::Float(0.0))?;
     set(&mut r, "loop_start_event", Val::Int(loop_start))?;
     set(&mut r, "events", Val::Block(events))?;
     defs::to_built(d, &r, &mut |_| None)

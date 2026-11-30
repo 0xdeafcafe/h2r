@@ -266,7 +266,10 @@ fn the_engine_answers_a_ported_builtin_in_its_segment_and_parks_the_rest() {
         thread: 0,
     };
     assert_eq!(e.call(call(0x002a_95c0)), Ok(Cell(9)));
-    assert_eq!(e.call(call(0x002a_0000)), Err(EngineError::Pending));
+    // A hooked retail evaluator and one a feature bound outside the retail
+    // range run in the guest; a retail one with no body is a gap, not parked.
+    assert_eq!(e.call(call(0x002a_3200)), Err(EngineError::Pending));
+    assert_eq!(e.call(call(0x0030_0000)), Err(EngineError::Pending));
 }
 
 // The volume-test fixture: a scenario block of trigger volumes, the

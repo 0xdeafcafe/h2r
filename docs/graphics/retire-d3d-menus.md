@@ -43,7 +43,7 @@ Producers that refuse before any offer count their own (`kept::ui` for the `Ui` 
 
 | Kind | Draw | Causes |
 |---|---|---|
-| `widget` | a drawn widget of a sorted list, once per widget whatever it draws | `bitmap_state`, `unreadable`, `unlisted`, `pass` (per widget of a run not placed); a text, class or model gap by its own name: `text_*`, `list_*`, `button_*`, `art_*`, `draw_class`, `draw_runtime_class`, `draw_custom` ([native-menus-overlay.md](native-menus-overlay.md#what-stays-with-the-guest)) |
+| `widget` | a drawn widget of a sorted list, once per widget whatever it draws | `bitmap_state`, `unreadable`, `unlisted`, `pass` (per widget of a run not placed); a text, class or model gap by its own name: `text_*`, `list_*`, `button_*`, `art_*`, `draw_class`, `draw_runtime_class`, `draw_custom` ([native-menus-overlay.md](native-menus-overlay.md#gaps)) |
 | `list` | a whole sorted list | `frame` (viewport not the full canvas, or rounding not to nearest), `mismatched`, `pass` (the UI scope's order did not hold) |
 | `fade`, `bar`, `loading`, `quad` | a screen draw (`quad`: a generic widget fan or screen quad) | the capture's: `target`, `clip_rects`, `depth`, `fill`, `query`, `colour_write`, `shader`, `combiner`, `sampler`, `texture`, `vertices`, `strip_shape`, `primitive`, `culled`, `clip`, `overlay`, `device`; the producer's: `order`, `push`, `scope` (no overlay scope names it), `reservation`; `packet` |
 | `menu_shader` | a menu shader bitmap's quad | as `fade` |

@@ -83,9 +83,8 @@ a moment (a lowered holder would stall the game):
 - `fallback-analysis` (`crates/runtime/recomp/src/fallback.rs`): the
   runner waits for it on an unresolved entry. A light host invokes
   analysis on demand in the runner.
-- `gfx compile` (`crates/platform/gfx/src/compile.rs`) and `nv2a prewarm`
-  (`crates/platform/d3d/src/nv2a.rs`): the render thread waits for a
-  pipeline or program it needs.
+- `gfx compile` (`crates/platform/gfx/src/compile.rs`): the render thread
+  waits for a pipeline it needs.
 - The native screen-effects loader (`native-post load`) opens the
   map's post effects. D3D draws them while the worker is active.
 - `h2-telemetry` (`crates/live/live-telemetry/src/pipeline.rs`): the game

@@ -352,9 +352,11 @@ fn the_teams_choice_reaches_the_definition() {
     kept.set(TEAMS.key, Value::Int(1)).unwrap();
     let d = read(&kept).definition().unwrap();
     assert_eq!((d.name.as_str(), d.teams, d.scoring.player_kill), ("Crossfire", 1, 0));
-    // The store refuses a count the setting does not offer.
-    let e = format!("{:?}", kept.set(TEAMS.key, Value::Int(3)).unwrap_err());
+    // A count the setting does not offer resets it to the default.
+    let out = kept.set(TEAMS.key, Value::Int(3)).unwrap();
+    let e = out.reset.unwrap_or_default();
     assert!(e.contains("firefight.teams"), "{e}");
+    assert_eq!(kept.get(TEAMS.key), Some(Value::Int(DEFAULT_TEAMS)));
 }
 
 #[test]

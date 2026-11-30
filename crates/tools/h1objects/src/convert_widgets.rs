@@ -41,19 +41,21 @@ fn antenna(b: &[u8], vertices: &[&[u8]], bitmap: TagId, physics: TagId) -> Resul
         )));
     }
     let d = def(*b"ant!");
-    let mut r = defs::default_record(d);
+    // The tuning span (Halo 1 0x40..0xc4) and each vertex are copied whole,
+    // read through the definition's fields so their names do not matter.
+    let raw = |def: &StructDef, at: usize, bytes: &[u8]| -> Result<Record> {
+        let mut out = vec![0; def.size as usize];
+        out[at..at + bytes.len()].copy_from_slice(bytes);
+        defs::from_built(def, &Block::new(out)).map_err(|e| Error::Invalid(e.to_string()))
+    };
+    let mut r = raw(d, 0x14, &b[0x40..0xc4])?;
     set(&mut r, "marker", Val::text(&h1::name32(b, 0)))?;
     set(&mut r, "bitmap", Val::tag(FourCC(*b"bitm"), bitmap))?;
     set(&mut r, "physics", Val::tag(FourCC(*b"pphy"), physics))?;
-    set(&mut r, "unknown_14", Val::Bytes(b[0x40..0xc4].to_vec()))?;
     let vertex = d.child("vertices").expect("antenna vertices");
     let rows = vertices
         .iter()
-        .map(|bytes| {
-            let mut row = defs::default_record(vertex);
-            set(&mut row, "unknown_0", Val::Bytes(bytes.to_vec()))?;
-            Ok(row)
-        })
+        .map(|bytes| raw(vertex, 0, bytes))
         .collect::<Result<Vec<_>>>()?;
     set(&mut r, "vertices", Val::Block(rows))?;
     built(d, &r)
@@ -737,14 +739,14 @@ mod tests {
             })
         ));
         assert_eq!(real(&result.bytes, 0x68), 7.25);
-        assert_eq!(
-            r.at("vertices[0].unknown_0"),
-            Some(&Val::Bytes(first.to_vec()))
-        );
-        assert_eq!(
-            r.at("vertices[1].unknown_0"),
-            Some(&Val::Bytes(last.to_vec()))
-        );
+        assert_eq!(r.at("falloff_pixels"), Some(&Val::Float(7.25)));
+        // Each segment keeps its 0x80 bytes, whatever its fields are named.
+        let vertex = def(*b"ant!").child("vertices").unwrap();
+        let Some(Val::Block(rows)) = r.at("vertices") else {
+            panic!("no vertices");
+        };
+        let rows: Vec<Vec<u8>> = rows.iter().map(|row| built(vertex, row).unwrap().bytes).collect();
+        assert_eq!(rows, [first.to_vec(), last.to_vec()]);
     }
 
     #[test]

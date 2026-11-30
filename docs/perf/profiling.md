@@ -431,36 +431,6 @@ feature, which the CLI's `perf` feature turns on.
   cache under `--work`. Nothing here measures build time yet; a
   `build/emit-shard` scenario would fit the same harness if wanted.
 
-## Device CPU cost (crates/platform/d3d)
-
-`cargo bench -p d3d --bench pushbuf` replays a synthetic frame (1,200 draws,
-mostly indexed, texture rebinding on two stages, constant uploads, inline
-state through the push buffer, vertex-input switches) against a null backend,
-so only the device's own work is timed. Nothing in it is retail data.
-It runs over `SparseMemory` and calls the device directly (no runtime lock,
-ABI or write-watch cost), uses 48 unchanging textures with
-`UploadPolicy::Tracked`, a pixel shader that samples nothing, and changes
-simple state on almost every draw (so translation-memo hits are rare). It
-measures the device's own per-draw work, not whole-game CPU per frame or
-other upload policies. It prints mean, median and p10 ms per frame; on a
-shared machine the mean is dominated by scheduling outliers, so compare p10
-or median. `H2_BENCH_FRAMES`, `H2_BENCH_DRAWS` and `H2_BENCH_TRACE=1`
-(per-frame times) tune it (`crates/platform/d3d/benches/pushbuf.rs`). To profile, run
-the bench binary under `sample <pid>` or `samply record`.
-
-`cargo bench -p d3d --bench streams` times copying draws' vertex streams:
-1,000 draws a frame over three streams of large vertex buffers, index windows
-of 500 to 4,000 vertices, and one draw in `H2_BENCH_IMMEDIATE` (default 4) an
-immediate `Begin`/`End` quad, directly and through the render thread. It also
-prints allocations of 4 KiB or more per draw (the index list accounts for 0.75
-of them at the default ratio; anything above is stream buffers the pool did not
-supply). A stream is appended to an empty pooled buffer straight from guest
-memory (`GuestMemory::read_append`, no zero fill); the pool hands out the
-smallest buffer that fits, so a small buffer is not regrown when a large one
-is waiting; immediate draws fill pooled buffers too.
-
-Results are in [notes/device-cost.md](notes/device-cost.md).
-
 ## Test and bench knobs
 
 Environment variables read by individual tests and benches, not by `h2`.

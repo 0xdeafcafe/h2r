@@ -167,14 +167,17 @@ fn draws_without_their_images_are_left_out() {
 }
 
 fn device() -> Option<(wgpu::Device, wgpu::Queue)> {
-    let instance = gfx::instance();
-    let Ok(adapter) =
-        pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
-    else {
-        eprintln!("no wgpu adapter; skipping");
-        return None;
-    };
-    Some(pollster::block_on(adapter.request_device(&Default::default())).unwrap())
+    // The process's one headless instance: `cargo test` runs these on
+    // threads of one process, and devices of separate instances can compare
+    // equal, so the renderer's per-device caches would mix them
+    // (`gfx::GfxContext::headless`).
+    match gfx::GfxContext::headless() {
+        Ok(ctx) => Some((ctx.device, ctx.queue)),
+        Err(e) => {
+            eprintln!("no wgpu device ({e}); skipping");
+            None
+        }
+    }
 }
 
 /// Draw `load` in `lighting` into a 64 by 64 viewport target through the

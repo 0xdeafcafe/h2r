@@ -437,6 +437,8 @@ mod soft_tests {
 
     /// The hardware's flags as (invalid, divide, overflow, underflow, inexact).
     fn hardware_flags() -> [bool; 5] {
+        // `Word` is u64 on aarch64 (FPSR) and u32 elsewhere (MXCSR).
+        #[allow(clippy::useless_conversion)]
         let w = u64::from(read());
         #[cfg(target_arch = "x86_64")]
         let bits = [0x01, 0x04, 0x08, 0x10, 0x20];

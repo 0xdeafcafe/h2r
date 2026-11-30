@@ -608,7 +608,7 @@ bots at once. Overrides live in memory only and are gone with the
   always on: an integer add into the calling thread's frame, or one relaxed
   load when frame stats are off
   ([retire-d3d.md](../../graphics/retire-d3d.md), slice R0;
-  [`render.residual`](../agent-api.md#renderresidual-residual-d3d-work) breaks them down).
+  [`render.residual`](../agent-api-render-checks.md) breaks them down).
   For inactive map slots, `map_slot_vfs_wait_ns` times the render-frame hook
   acquiring the shared VFS and `map_slot_check_ns` times its checks for
   changed source files after acquisition. A slot check runs at most twice a
@@ -3029,7 +3029,7 @@ and resumes, including those reached inside a fused walk.
 
 `scripts/shadow-gate.sh` is the scripted disc gate over these methods: a
 headless sim match with the ports installed, checks on for N ticks, and a
-failure on any mismatch ([shadow-exec.md](../../engine/shadow-exec.md#the-disc-gate)).
+failure on any mismatch ([shadow-exec.md](../../engine/shadow-exec.md)).
 
 ### Scripted scenarios with a verdict: verdict detail
 

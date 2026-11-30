@@ -226,6 +226,7 @@ the workspace checks are in
 | `sim-effects` | rewrites | The effects phase of the native simulation: the effect walk, the damage, object and sound part arms and the renderer's part events | [effects-parts.md](engine/effects-parts.md), [sim-rewrite.md](engine/sim-rewrite.md) | in progress |
 | `sim-game` | rewrites | The game state's small tick phases as systems over typed World stores (docs/engine/sim-world.md) | [sim-world.md](engine/sim-world.md), [sim-rewrite.md](engine/sim-rewrite.md) | in progress |
 | `sim-havok` | rewrites | Ordered Havok simulation kernels over transient, Rust-owned data |  |  |
+| `sim-net` | rewrites | Native network replication: retail's relevance, priority, rates and views as a sim-world slice, with NetTuning::RETAIL and an envelope that carries ticks, inputs and acknowledgements | [netcode-options.md](live/netcode-options.md) | in progress |
 | `sim-objects` | rewrites | The object update in Rust: typed views over the object pool, the definition table and the object kernels (docs/engine/sim-rewrite-objects.md) | [sim-rewrite-objects.md](engine/sim-rewrite-objects.md) |  |
 | `sim-players` | rewrites | The players pool, the players' globals and the first-person state of the native simulation, held by the World (docs/engine/sim-world.md) | [sim-world.md](engine/sim-world.md), [live-gamestate.md](live/live-gamestate.md) | in progress |
 | `sim-script` | rewrites | HaloScript threads and natives on the world's pools: the hs VM's state held as the world's scripts section, a runtime that updates it, and Rust bodies for engine builtins | [hs_vm.md](engine/hs_vm.md), [sim-world.md](engine/sim-world.md), [sim-rewrite.md](engine/sim-rewrite.md) | in progress |
@@ -241,6 +242,7 @@ the workspace checks are in
 | `film` | live | Seekable Halo 2 engine films, presentation records and the local film library |  |  |
 | `host-data` | live | The dedicated host's game data: build the owner's bundle from their disc, and fetch, verify and cache it on a host (docs/live/dedicated-host.md, Game data bundle) | [dedicated-host.md](live/dedicated-host.md) |  |
 | `live-hle` | live | Opt-in Xbox Live public API HLE for Halo 2 retail 5849 | [live-boundary.md](live/live-boundary.md) | in progress, opt-in |
+| `live-net` | live | The network transport Live's clients run over, as a host service: ureq on the operating system's sockets natively, the page's fetch and WebSocket in the browser (docs/runtime/wasm32-port.md, "Host services") | [wasm32-port.md](runtime/wasm32-port.md) |  |
 | `live-proto` | live | Wire types, signing and verification shared by the Xbox Live replacement's clients and server (docs/live/live-api.md, docs/live/live-security.md) | [live-api.md](live/live-api.md), [live-security.md](live/live-security.md) | in progress |
 | `live-server` (bin `h2-live-server`) | live | The Xbox Live replacement service: signed events on SQLite or Postgres behind axum (docs/live/live.md, docs/live/live-api.md) | [live.md](live/live.md), [live-api.md](live/live-api.md) | in progress |
 | `live-telemetry` | live | Non-invasive Halo 2 guest-state telemetry and live ingest | [live-telemetry.md](live/live-telemetry.md) | in progress |
@@ -248,6 +250,7 @@ the workspace checks are in
 | `show-lan` | live | The show channel's LAN carrier: authenticated actor-channel datagrams between System Link peers (docs/game/rules-world-api.md, slice W11) | [rules-world-api.md](game/rules-world-api.md) |  |
 | `sim-bench` | live | Sim mode's pure parts: match and batch files, bot tuning files, the paced clock and speed-up, the metrics tally and report, and the A/B comparison (docs/runtime/sim.md) | [sim.md](runtime/sim.md) |  |
 | `superbounce` | live | Superbounce and forced-crouch spots found in a map's collision geometry (docs/game/superbounce.md) | [superbounce.md](game/superbounce.md) |  |
+| `theater-state` | live | Theater from recorded state: the state track's capture from sim-state, and its playback into a FrameScene with no simulation running | [theater.md](game/theater.md), [framescene.md](graphics/framescene.md) | in progress |
 | `agent` | extensions | The agent API server: a Unix socket in the game process, answered at tick boundaries (docs/runtime/agent-api.md) | [agent-api.md](runtime/agent-api.md) |  |
 | `agent-proto` | extensions | The agent API's wire types: JSON-RPC 2.0 over a Unix socket, one JSON object per line (docs/runtime/agent-api.md) | [agent-api.md](runtime/agent-api.md) |  |
 | `debug-menu` | extensions | Our in-game debug menu: a tree of rows over the agent API's registries, its navigation, touchpad and pad input, and the lines the host overlay draws (docs/runtime/debug-menu.md) | [debug-menu.md](runtime/debug-menu.md) |  |

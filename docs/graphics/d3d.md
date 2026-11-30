@@ -171,7 +171,7 @@ let runtime = runtime::Runtime::new(guest, dispatch);
 3. **Write barrier.** `DeviceConfig::halo2` gives `Tracked`, which is only
    correct once the runtime keeps the invalidation contract. The boot
    (`boot::d3d_glue`) wires the barrier and runs `Tracked`;
-   `H2_BOOT_UPLOAD_ALWAYS` (any value) switches it to `UploadPolicy::Always`, and
+   `UploadPolicy::Always` re-reads every resource, and
    `Verify` finds missed stores. Set `upload` as above while the barrier is not wired:
    - Forward every guest store D3D did not make to
      `Device::note_write(addr, len)` (exact) or
@@ -191,8 +191,7 @@ let runtime = runtime::Runtime::new(guest, dispatch);
    kernel, `Device::set_vblanks_per_swap(n)` and/or the inline frame wait.
 5. **Present.** `GfxBackend::on_present` receives the surface on every
    `Swap`, after the pending pass has been submitted.
-   With `d3d::ThreadedBackend` (on by default in `h2 run` and `h2 play`;
-   `H2_RENDER_THREAD=0` turns it off) every backend call, the hook
+   With `d3d::ThreadedBackend` (on in `h2 run` and `h2 play`) every backend call, the hook
    included, runs on a render thread; see [render-thread.md](render-thread.md). Blit it with
    `gfx::surface::present_surface`.
 6. **Shaders.** `GfxBackend::new` installs `Nv2aShaders`; replace it with

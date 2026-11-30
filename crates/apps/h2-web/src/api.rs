@@ -423,6 +423,9 @@ fn field_refusal(doc: &WebDoc, tag: TagId, f: &Field) -> Option<&'static str> {
     }
     match f.kind {
         Kind::Pad { .. } => Some("padding: zero, and read by nothing found"),
+        // A data field's bytes are set in place, at their length; the
+        // length and address stay the editor's (`encode`'s `Kind::Data`).
+        Kind::Data => None,
         ref k if k.is_structural() => Some(STRUCTURAL),
         _ => None,
     }

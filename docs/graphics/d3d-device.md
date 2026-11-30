@@ -1,7 +1,7 @@
 # D3D device model
 
 Status: Built. The guest structures the device reads and writes, and how it orders state, resolves draws, clears, swaps and destroys.
-Code: `crates/platform/d3d/src/device.rs`, `crates/platform/d3d/src/device/`. Tests: `crates/platform/d3d/tests/`.
+Code: `crates/rewrites/render-bridge/src/device_state.rs`, `crates/rewrites/render-bridge/src/guest_entries.rs`.
 Switch: none. Part of [d3d.md](d3d.md).
 
 ## Guest structures
@@ -251,9 +251,8 @@ Halo's wrapper `0x14b60` turns `EAX` into flags as `(eax & 1 ? 0xF0 : 0) | (eax 
 - `Event` means something is worth knowing but execution continues:
   `DrawSkipped`, `BadState` and `MissedInvalidation`. Draws record them
   every frame and the run report drains them at exit, so the device keeps
-  the first 4096 since the last drain and counts the rest
-  (`EventLog` in `crates/platform/d3d/src/events.rs`); the report prints
-  the count past the limit as its last event line.
+  the first 4096 since the last drain and counts the rest; the report
+  prints the count past the limit as its last event line.
 - Nothing is skipped silently.
 
 ## Resource destruction

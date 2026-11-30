@@ -2515,8 +2515,14 @@ mod tests {
         b[at + 4..at + 8].copy_from_slice(&1.0f32.to_le_bytes());
         b[at + 8..at + 12].copy_from_slice(&1.0f32.to_le_bytes());
         assert_eq!(sensor_centre(&b).unwrap(), [45, -43]);
+        // The scale does not move the point; one that is not finite and
+        // above 0 is refused.
         b[at + 4..at + 8].copy_from_slice(&2.0f32.to_le_bytes());
-        assert!(sensor_centre(&b).is_err());
+        assert_eq!(sensor_centre(&b).unwrap(), [45, -43]);
+        for bad in [0.0f32, -1.0, f32::NAN] {
+            b[at + 4..at + 8].copy_from_slice(&bad.to_le_bytes());
+            assert!(sensor_centre(&b).is_err(), "scale {bad}");
+        }
         assert!(sensor_centre(&b[..at]).is_err());
     }
 

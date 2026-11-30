@@ -129,8 +129,7 @@ fn tested(outcome: &str) -> u64 {
 /// read panics.
 pub fn answer(mem: &mut dyn GuestMemory, esp: u32, edi: u32, mxcsr: u32, fcw: u16) {
     let Ok(call) = Call::at(&*mem, esp, edi) else {
-        // A guest memory fault stops.
-        panic!("particle walk 0x00175610 refused: fault (no guest walk or draw is left; fix the refusal)");
+        fault();
     };
     if call.callback != pe::ENTRY {
         count("other_callback", 1);
@@ -145,6 +144,8 @@ pub fn answer(mem: &mut dyn GuestMemory, esp: u32, edi: u32, mxcsr: u32, fcw: u1
     });
     let Births { batches, writes } = match taken {
         Ok(b) => b,
+        // The walk's or the batches' read faulted: a fault, not a gap.
+        Err("fault") => fault(),
         Err(name) => return refused(name),
     };
     // The host has taken the batches: the walk is answered whatever the
@@ -155,6 +156,12 @@ pub fn answer(mem: &mut dyn GuestMemory, esp: u32, edi: u32, mxcsr: u32, fcw: u1
     count("taken", 1);
     count("particles", batches.iter().map(|b| b.spawns.len() as u64).sum());
     with_frame(|f| f.extend(batches));
+}
+
+/// A walk that does not read: a guest memory fault stops
+/// (docs/graphics/retire-d3d.md).
+fn fault() -> ! {
+    panic!("particle walk 0x00175610 refused: fault (no guest walk or draw is left; fix the refusal)");
 }
 
 /// A walk nothing can draw: a gap, logged once by name. The guest's walk is

@@ -197,6 +197,7 @@ mod tests {
     /// opened (a loose map works without one).
     #[test]
     fn the_start_page_draws_with_no_tree_and_yields_to_a_source() {
+        let _turn = crate::headless::ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
         let Ok(mut h) = Headless::new([1280.0, 800.0], 2.0) else {
             return;
         };

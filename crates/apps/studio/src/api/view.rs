@@ -6,7 +6,7 @@
 
 use std::path::PathBuf;
 
-use anyhow::{Context as _, Result, anyhow};
+use anyhow::{Result, anyhow};
 use scenario_edit::geometry::{BspLighting, Camera};
 use scenario_edit::layers::{LayerId, Preset};
 use scenario_edit::native_view::Lighting;
@@ -29,18 +29,15 @@ pub struct Gpu {
 
 impl Gpu {
     pub fn new() -> Result<Self> {
-        let instance = gfx::instance();
-        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-            power_preference: wgpu::PowerPreference::HighPerformance,
-            ..Default::default()
-        }))
-        .map_err(|e| anyhow!("no wgpu adapter: {e}"))?;
-        let (device, queue) = pollster::block_on(adapter.request_device(&Default::default()))
-            .context("request a wgpu device")?;
+        // The process's one headless instance: devices of separate
+        // instances can compare equal, and the renderers' per-device caches
+        // would hand one device's shaders to another
+        // (`gfx::GfxContext::headless`).
+        let gpu = gfx::GfxContext::headless().map_err(|e| anyhow!("wgpu: {e}"))?;
         Ok(Gpu {
-            _census: mem_watch::gpu::DeviceRegistration::new(&instance, &adapter, &device),
-            device,
-            queue,
+            _census: gpu.watch_resources(),
+            device: gpu.device,
+            queue: gpu.queue,
         })
     }
 }

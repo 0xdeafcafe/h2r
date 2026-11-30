@@ -1596,6 +1596,9 @@ fn ctf_a_dropped_flag_returns_after_the_reset_time() {
 }
 
 /// Team 0's bomb on team 1's plate for the arming time scores and goes home.
+/// Carried off the plate on tick 2, the bomb's count falls to its floor of
+/// -1; on the plate from tick 3 it counts up and reaches the 5 seconds
+/// (150 ticks) on tick 153.
 #[test]
 fn assault_a_bomb_armed_on_the_enemy_plate_scores() {
     let r = run_builtin(rules::builtin::ASSAULT, ASSAULT_ARM);

@@ -150,7 +150,7 @@ Live app.
 | Dev server | `bun run dev:halo2` in `web/`, http://localhost:5175 |
 | Tests | in `web/`: `bun test` (the Live app's suite and the page's, `halo2/test/`), `bun run typecheck` (a project for each, `tsconfig.json` and `halo2/tsconfig.json`); `cargo xtask test -p h2-web` |
 | Build | in `web/`: `bun run build` (the Live app into `dist/`, then the page into `dist/halo2/`), or `bun run build:app` and `bun run build:halo2` alone |
-| Check | `.github/workflows/pages.yml` builds and tests the page on a push to master that touches `web/halo2/`, `web/src/shared/`, `h2-web` or the format and asset crates it builds; it deploys nothing |
+| Check | `.github/workflows/pages.yml` builds and tests the page on a push to master or pull request that touches `web/halo2/`, `web/src/shared/`, `h2-web` or the format and asset crates it builds; it deploys nothing |
 | Deploy | `.github/workflows/live-deploy.yml` on every Live deploy, at /halo2/ ("On live.forbes.red") |
 
 ### Base path

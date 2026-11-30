@@ -167,6 +167,34 @@ pub fn parse_lit(s: &str) -> Option<u32> {
     }
 }
 
+/// An offset expression: terms (a literal, or what `term` makes of a
+/// constant's name) joined by `+` and `-`, in parentheses or not:
+/// `0x14`, `(field::FLAGS)`, `(0x348 - 0x12c)`.
+fn eval(expr: &str, term: &dyn Fn(&str) -> Option<u32>) -> Option<u32> {
+    let mut e = expr.trim();
+    while e.starts_with('(') && close_of(e, 0) == Some(e.len()) {
+        e = e[1..e.len() - 1].trim();
+    }
+    let (mut total, mut sign, mut start, mut depth) = (0i64, 1i64, 0, 0i32);
+    let b = e.as_bytes();
+    for i in 0..=b.len() {
+        let c = b.get(i).copied();
+        match c {
+            Some(b'(') => depth += 1,
+            Some(b')') => depth -= 1,
+            _ => {}
+        }
+        if depth == 0 && (c.is_none() || ((c == Some(b'+') || c == Some(b'-')) && i > start)) {
+            let t = e[start..i].trim();
+            let v = parse_lit(t).or_else(|| if t.starts_with('(') { eval(t, term) } else { term(t) })?;
+            total += sign * i64::from(v);
+            sign = if c == Some(b'-') { -1 } else { 1 };
+            start = i + 1;
+        }
+    }
+    u32::try_from(total).ok()
+}
+
 /// The index of the byte after the bracket that closes the one at `open`.
 fn close_of(text: &str, open: usize) -> Option<usize> {
     let b = text.as_bytes();
@@ -209,6 +237,41 @@ fn consts_of(text: &str) -> BTreeMap<String, u32> {
         {
             out.insert(name.to_owned(), v);
         }
+    }
+    out
+}
+
+/// `const NAME: u32 = Type::FIELD.offset;` in (comment-blanked) `text`:
+/// the constant's name, the struct `Type` names (through a `use ... as
+/// Type` of the file) and the field, lower case.
+fn offset_consts(text: &str) -> Vec<(String, String, String)> {
+    let mut aliases = BTreeMap::new();
+    for stmt in text.split(';') {
+        let Some(u) = stmt.trim_start().strip_prefix("use ") else { continue };
+        for part in u.split([',', '{', '}']) {
+            if let Some((path, alias)) = part.split_once(" as ") {
+                let real = path.trim().rsplit("::").next().unwrap_or_default();
+                aliases.insert(alias.trim().to_owned(), real.to_owned());
+            }
+        }
+    }
+    let mut out = Vec::new();
+    let mut from = 0;
+    while let Some(i) = text[from..].find("const ") {
+        let at = from + i + 6;
+        from = at;
+        let rest = &text[at..];
+        let Some(end) = rest.find(';') else { break };
+        let Some((lhs, rhs)) = rest[..end].split_once('=') else { continue };
+        let Some((name, ty)) = lhs.split_once(':') else { continue };
+        let Some(path) = rhs.trim().strip_suffix(".offset") else { continue };
+        let Some((owner, field)) = path.rsplit_once("::") else { continue };
+        if !matches!(ty.trim(), "u32" | "usize") || !ident(name.trim()) || !ident(field) {
+            continue;
+        }
+        let owner = owner.rsplit("::").next().unwrap_or(owner);
+        let owner = aliases.get(owner).cloned().unwrap_or_else(|| owner.to_owned());
+        out.push((name.trim().to_owned(), owner, field.to_ascii_lowercase()));
     }
     out
 }
@@ -343,15 +406,15 @@ fn one_struct(rel: &str, line: u32, body: &str, local: &BTreeMap<String, u32>, g
     }
     let rest = &rest[colon + 1..];
     let open = rest.find('{')?;
-    let size = parse_lit(&rest[..open]);
+    // `Name: SIZE, storage = bytes, ... {`: the size is before the options.
+    let size = parse_lit(rest[..open].split(',').next().unwrap_or_default());
     let close = close_of(rest, open)?;
     let fields_text = &rest[open + 1..close - 1];
-    let resolve = |expr: &str| -> Option<u32> {
-        parse_lit(expr).or_else(|| {
-            let last = expr.trim().rsplit("::").next()?;
-            local.get(last).copied().or_else(|| global.get(last).copied().flatten())
-        })
+    let term = |t: &str| -> Option<u32> {
+        let last = t.trim().rsplit("::").next()?;
+        local.get(last).copied().or_else(|| global.get(last).copied().flatten())
     };
+    let resolve = |expr: &str| eval(expr, &term);
     let mut fields = Vec::new();
     for chunk in split_top(fields_text) {
         let chunk = strip_attrs(chunk);
@@ -413,13 +476,36 @@ pub fn scan_structs(root: &Path) -> Vec<StructRow> {
                 .or_insert(Some(v));
         }
     }
+    let declaring: Vec<&(String, String)> =
+        texts.iter().filter(|(_, t)| t.contains("record!") || t.contains("layout!")).collect();
+    // The fields the structs read with literal and constant offsets, by
+    // struct and field name, for the constants that take a field's offset
+    // (`Type::FIELD.offset`, [`offset_consts`]); kept while the offset is one.
+    let mut field_at: BTreeMap<(String, String), Option<u32>> = BTreeMap::new();
+    for (rel, t) in &declaring {
+        for s in structs_of(rel, t, &consts_of(&blank_comments(t)), &global) {
+            for f in &s.fields {
+                field_at
+                    .entry((s.name.clone(), f.name.clone()))
+                    .and_modify(|old| {
+                        if *old != Some(f.offset) {
+                            *old = None;
+                        }
+                    })
+                    .or_insert(Some(f.offset));
+            }
+        }
+    }
     let mut out: Vec<StructRow> = Vec::new();
     let mut seen: BTreeSet<String> = BTreeSet::new();
-    for (rel, t) in &texts {
-        if !t.contains("record!") && !t.contains("layout!") {
-            continue;
+    for (rel, t) in declaring {
+        let clean = blank_comments(t);
+        let mut local = consts_of(&clean);
+        for (name, owner, field) in offset_consts(&clean) {
+            if let Some(Some(v)) = field_at.get(&(owner, field)) {
+                local.entry(name).or_insert(*v);
+            }
         }
-        let local = consts_of(&blank_comments(t));
         for mut s in structs_of(rel, t, &local, &global) {
             if !seen.insert(s.name.clone()) {
                 let stem = rel.rsplit('/').next().unwrap_or(rel).trim_end_matches(".rs");

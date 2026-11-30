@@ -563,7 +563,12 @@ mod tests {
         assert_eq!(doc["title"], "Siege Line");
         assert_eq!(title("coagulation"), "Coagulation", "Siege Coagulation is 17");
         let read = crate::ForgeDoc::from_bytes(text.as_bytes(), &crate::Limits::default()).unwrap();
-        assert_eq!(read.ops.len(), 4 + 1 + plan.attack.len() + plan.defend.len() + 1);
+        // One op per placement: a start planned for both sides is labelled
+        // once.
+        let flags = plan.sites.iter().map(|s| s.0).chain([plan.goal]);
+        let starts: std::collections::BTreeSet<u32> = plan.attack.iter().chain(&plan.defend).map(|s| s.0).collect();
+        assert!(starts.len() < plan.attack.len() + plan.defend.len(), "the line map shares starts");
+        assert_eq!(read.ops.len(), flags.count() + starts.len() + plan.barriers.len());
         let counts = [
             (BlockKind::NetgameFlags, 9),
             (BlockKind::StartingLocations, 21),

@@ -73,7 +73,21 @@ fn the_json_has_the_schema_the_script_reads() {
     }
     // The guest layouts, from `record!` and `layout!`.
     assert!(!k.structs.is_empty());
-    assert!(k.structs.iter().all(|s| !s.fields.is_empty() && s.size > 0), "empty struct");
+    let sized: Vec<_> = k.structs.iter().filter(|s| s.size == 0).map(|s| (&s.name, &s.source)).collect();
+    assert!(sized.is_empty(), "structs with no size: {sized:?}");
+    // A record of bytes names its size before its options, and one declared
+    // with no fields yet (sim-ai's skeleton records) is that size, opaque.
+    let named = |n: &str| k.structs.iter().find(|s| s.name == n).unwrap_or_else(|| panic!("{n}"));
+    assert_eq!((named("Clump").size, named("Clump").fields.len()), (0x50, 8));
+    assert_eq!((named("DialogueGlobals").size, named("DialogueGlobals").fields.len()), (0xfb8, 0));
+    // Every other struct has fields.
+    let empty: Vec<_> = k
+        .structs
+        .iter()
+        .filter(|s| s.fields.is_empty() && !s.source.starts_with("crates/rewrites/sim-ai/src/records/"))
+        .map(|s| (&s.name, &s.source))
+        .collect();
+    assert!(empty.is_empty(), "empty structs: {empty:?}");
 }
 
 #[test]

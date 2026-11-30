@@ -1,7 +1,7 @@
 # FrameScene slices 0 to 2: agent methods, crates, scene stages
 
 Status: Built. Slices 0 to 2 of [framescene.md](framescene.md) (section 10): the three agent methods, the `frame-scene` and `scene-extract` crates, and typed stages that prepare and record on the render thread.
-Code: `crates/extensions/agent/src/render.rs`, `crates/rewrites/frame-scene`, `crates/rewrites/scene-extract`, `crates/platform/d3d/src/scene_stage.rs`.
+Code: `crates/extensions/agent/src/render.rs`, `crates/rewrites/frame-scene`, `crates/rewrites/scene-extract`.
 
 | Slice | Adds | Gate |
 |---|---|---|
@@ -46,5 +46,5 @@ sequenceDiagram
 - **Inputs by value.** A stage carries the inputs it reads (the world's camera and parts, the objects' planned draws), not an `Arc` of its view: a view seals at the present, after its stages are queued.
 - **Extraction points.** The view opens at the base layer 3 and the objects are extracted at the walk's first geometry handler. The walk's sorted entries live on the stack of the layer-3 call (`object_walk::read`), so layer 1 cannot read them.
 - **Counters.** `native_<stage>_extract_ns` (sim thread), `prepare_ns` (game thread's preparation), `native_<stage>_scene_stages` and `_scene_dropped`. `render.scene` adds `scene_stages_<stage>` and `scene_dropped_<stage>` for the world and objects.
-- **Tests.** `crates/platform/d3d/tests/scene_stage.rs` over the `ThreadedBackend` rig with the recording backend: a scene stage between two D3D draws on one target records between them, on the render thread, and its preparation runs only there; a dropped reservation queues nothing; no stage is taken without a render thread, while the backend replays, after a stand-down, or with no ranges. A remainder is drawn by D3D exactly once: the world's skip clears only the parts it draws (`an_untranslated_material_keeps_its_d3d_draws_and_a_translated_one_is_skipped` in `boot::native_world_glue`), and the object walk consumes only the run it queued.
+- **Tests.** A remainder is drawn exactly once: the world's skip clears only the parts it draws (`an_untranslated_material_keeps_its_d3d_draws_and_a_translated_one_is_skipped` in `boot::native_world_glue`), and the object walk consumes only the run it queued.
 - **Gate.** Pixels and hashes as slice 1. On the gate corpus `native_world_prepare_ns`, `native_objects_prepare_ns`, `native_objects_worker_round_trips` and `native_world_worker_round_trips` are zero on the game thread, and `render-wait` does not rise. Native at least equals D3D in fps and p99 at 1x and 4x over three back-to-back pairs ([framescene-measure.md](framescene-measure.md)); if not, attribute before slice 3.

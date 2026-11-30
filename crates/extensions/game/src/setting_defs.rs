@@ -1301,8 +1301,14 @@ mod tests {
         assert_eq!(t.left_pad(), LeftPadMode::Stick);
         assert_eq!(t.sensitivity(), 9);
         assert!(!t.speaker());
-        assert!(s.set(STEAM_SENSITIVITY.key, Value::Int(11)).is_err());
-        assert_eq!(t.sensitivity(), 9);
+        // A value the setting does not offer resets it to the default.
+        let out = s.set(STEAM_SENSITIVITY.key, Value::Int(11)).unwrap();
+        assert!(
+            out.reset.as_deref().is_some_and(|m| m.contains(STEAM_SENSITIVITY.key)),
+            "{:?}",
+            out.reset
+        );
+        assert_eq!(t.sensitivity(), 5);
     }
 
     #[test]
@@ -1349,10 +1355,11 @@ mod tests {
         }
         let (s, p) = with_env(&data, &[("H2_AIM_ASSIST", "maximum")]);
         assert_eq!(p.len(), 1, "{p:?}");
+        assert!(p[0].message.contains("reset to the default"), "{p:?}");
         assert_eq!(
             s.get(AIM_ASSIST.key),
-            Some(Value::Int(SETTING_VERY_STRONG)),
-            "the file's"
+            Some(Value::Int(SETTING_AUTO)),
+            "a name the game does not know resets to the default"
         );
         // A press steps Auto, Default, Strong, Very Strong and round.
         let s = Store::defaults(ALL);

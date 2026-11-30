@@ -141,9 +141,6 @@ guest's clock, the clock stays monotonic and the callback stops the run as
   - `xapi::service_input` runs between scheduler slices.
   - With `--no-xapi`, the boot keeps its own XMountUtilityDrive override
     (`0x2d5b77`, which writes `xapi::register::addr::CACHE_ROW`).
-- **`d3d_diag.rs`**: a backend wrapper; the report gains draw outcomes by
-  target, the texture formats drawn and device events by reason, and
-  `H2_BOOT_DRAWLOG` logs whole frames.
 
 ## Measuring the idle menu
 
@@ -186,9 +183,7 @@ present 560. Its `MENU_CPU` line reports wall FPS, process user+system CPU
 milliseconds per frame for presents 480 to 560, and
 `guest_thread_cpu_ms_per_frame`, the runner thread's own CPU time. Process
 CPU includes every process thread; GPU execution and time descheduled are
-not CPU time. For pixel fidelity, `H2_GFX_MERGE_CHECK=N` renders frame N
-both merged and one pass per draw and reports the differences
-([graphics.md](../graphics/graphics.md) "Merged passes"). Runs with the
+not CPU time. Runs with the
 numbers are in [menu-budget.md](../perf/notes/menu-budget.md).
 
 ## Boot stopgaps in force
