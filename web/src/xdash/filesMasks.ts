@@ -1,6 +1,7 @@
-// The Games screen's backing masks as numbers (docs/live/web/xdash.md, "The
-// Games screen"; the measurement in
-// docs/live/web/notes/2026-11-30-games-backing-masks.md). Retail shapes a
+// The backing masks as numbers, the Games screen's and the Settings home's
+// (docs/live/web/xdash.md, "The Games screen" and "The Settings screen";
+// the measurements in docs/live/web/notes/2026-11-30-games-backing-masks.md
+// and 2026-11-30-xdash-settings.md). Retail shapes a
 // backing (MK_BACKING) by a DXT3 mask texture's alpha on the mesh's UVs
 // (materials.cpp CBackingMatInfo::Setup: alpha = the material's × the
 // texture's). No texture ships (THIRD_PARTIES.md): each mask is its 50%
@@ -42,6 +43,16 @@ export const MASKS: Record<string, Mask> = {
     peak: 238 / 255,
     polygon: [[14.916, -0.272], [14.857, -3.5], [5.688, -3.564], [5.35, -0.487], [5.35, 1.677], [5.406, 1.677], [5.707, 1.986], [5.359, 2.244], [5.367, 2.552], [5.61, 2.535], [6.071, 2.31], [6.395, 2.516], [7.086, 2.554], [7.401, 2.516], [14.86, 2.533]],
     feather: [0.016, 0.024, 0.019, 0.019, 0.765, 0.534, 1.446, 1.712, 1.351, 1.316, 0.918, 0.559, 0.553, 0.546, 0.019],
+  },
+  // settings_home_bgpanel, 512 × 512 DXT3, peak 238 (settings3.xip; the
+  // Settings home's S_Home_panel_backing, default.xap:2160). Its 50% contour
+  // is 32 points; the feather is 11-23 texels (0.3-1.7 units) round most of
+  // it, 77 texels (4.8 units) on the lower-left lobe's long side, under the
+  // meta tab.
+  S_Home_panel_backing: {
+    peak: 238 / 255,
+    polygon: [[3.874, 13.794], [7.056, 14.027], [8.535, 15.495], [9.686, 16.638], [9.857, 16.561], [10.169, 16.286], [11.028, 15.47], [11.282, 15.131], [11.225, 6.331], [10.479, 5.14], [10.769, 1.282], [10.133, 0.633], [7.842, -1.487], [5.118, -1.501], [4.044, -0.495], [3.071, 0.287], [0.241, 0.322], [-0.953, 1.646], [-1.55, 1.987], [-1.878, 2.348], [-1.966, 2.7], [-1.945, 7.527], [-3.012, 8.938], [-3.123, 11.261], [-3.405, 11.844], [-3.847, 12.381], [-3.931, 12.718], [-3.93, 20.657], [-3.616, 21.168], [-2.569, 22.276], [-2.154, 22.135], [1.845, 13.728]],
+    feather: [1.232, 0.902, 0.593, 0.515, 0.333, 0.292, 0.332, 0.36, 0.538, 0.549, 0.574, 0.698, 0.648, 0.319, 1.665, 0.487, 0.455, 0.426, 0.455, 0.524, 0.461, 0.428, 0.485, 0.471, 0.441, 0.481, 0.443, 0.582, 0.562, 0.609, 4.813, 1.41],
   },
 };
 

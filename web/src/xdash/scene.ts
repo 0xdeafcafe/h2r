@@ -7,11 +7,12 @@ import { createGamesScreen, type GamesScreen, sampleGames } from "./games";
 import { createLayers, type Layers } from "./layer";
 import { createLevels, fadeWithLevel, type Level } from "./level";
 import { createMainMenu } from "./menu";
+import { createSettingsScreen, type SettingsScreen } from "./settings";
 import { createWaitLayer } from "./wait";
 import { createWall } from "./wall";
 
 /** The screens the scene has: the main menu and the menus behind it. */
-export type XdashScreen = "menu" | "games";
+export type XdashScreen = "menu" | "games" | "settings";
 
 /** The dashboard as a scene and camera, for a renderer of the caller's
  * (the room's TV draws it into its own target). */
@@ -53,6 +54,8 @@ export interface XdashScene {
   onArrive: ((screen: XdashScreen) => void) | null;
   /** The Games screen (made on first use). */
   games(): GamesScreen;
+  /** The Settings screen (made on first use, with no rows until `setItems`). */
+  settings(): SettingsScreen;
   /** Where meshes land on the picture, as a box from 0 to 1 (y down). */
   boxOf(meshes: THREE.Mesh[]): Box;
   /** The overlay layers over the current level (layer.ts): Wait. While one
@@ -167,7 +170,22 @@ export function createXdashScene(words?: readonly string[]): XdashScene {
     }
     return games;
   };
-  const levelOf = (s: XdashScreen) => (s === "games" ? gamesScreen().level : main);
+  let settings: SettingsScreen | null = null;
+  const settingsScreen = () => {
+    if (!settings) {
+      settings = createSettingsScreen([]);
+      scene.add(settings.level.group);
+      levels.add(settings.level);
+      // A shown layer owns the input (layer.ts).
+      const act = settings.act.bind(settings);
+      settings.act = (input, at) => (owned() ? { kind: "none" } : act(input, at));
+    }
+    return settings;
+  };
+  const levelOf = (s: XdashScreen) => (s === "games" ? gamesScreen().level : s === "settings" ? settingsScreen().level : main);
+  const screenOf = (l: Level): XdashScreen => (l === main ? "menu" : l === settings?.level ? "settings" : "games");
+  /** The current screen's A and B pods and hover (the main menu has its own). */
+  const sub = (): GamesScreen | SettingsScreen | null => (levels.current === settings?.level ? settings : levels.current === main ? null : games);
   let now = 0;
   let art: THREE.Texture | null = null;
   const box = new THREE.Box3(), p = new THREE.Vector3();
@@ -190,16 +208,18 @@ export function createXdashScene(words?: readonly string[]): XdashScene {
     camera,
     scene,
     get selected() { return menu.selected; },
-    get screen() { return levels.current === main ? "menu" : "games"; },
+    get screen() { return screenOf(levels.current); },
     get moving() { return levels.moving; },
     onArrive: null,
     goTo(s) {
       const level = levelOf(s);
       if (level === levels.current || owned()) return;
       if (s === "games") gamesScreen().enter(now);
+      if (s === "settings") settingsScreen().enter(now);
       if (s === "menu") levels.goBackTo(level, now); else levels.goTo(level, now);
     },
     games: gamesScreen,
+    settings: settingsScreen,
     boxOf(meshes) {
       scene.updateMatrixWorld();
       camera.updateMatrixWorld();
@@ -240,12 +260,13 @@ export function createXdashScene(words?: readonly string[]): XdashScene {
       scene.updateMatrixWorld();
       camera.updateMatrixWorld();
       if (levels.current === main) return [{ key: "A", box: boxOf(menu.pod()) }];
-      return gamesScreen().targets().filter((t) => t.key === "A" || t.key === "B").map((t) => ({ key: t.key as "A" | "B", box: boxOf(t.meshes) }));
+      return (sub() ?? gamesScreen()).targets().filter((t) => t.key === "A" || t.key === "B").map((t) => ({ key: t.key as "A" | "B", box: boxOf(t.meshes) }));
     },
     hoverPod(key) {
       if (owned()) key = null;
       menu.hover(key === "A" && levels.current === main);
-      if (games) games.hover(levels.current === main ? null : key);
+      if (games) games.hover(levels.current === games.level ? key : null);
+      if (settings) settings.hover(levels.current === settings.level ? key : null);
     },
     orbArt(picture) { art = picture; menu.orbArt(now, picture); },
     attract: () => menu.attract(now),
@@ -260,6 +281,7 @@ export function createXdashScene(words?: readonly string[]): XdashScene {
         menu.advance(seconds);
       }
       if (games?.level.group.visible) { games.tall = api.tall; games.advance(seconds); }
+      if (settings?.level.group.visible) settings.advance(seconds);
       const fov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(levels.current.viewpoint.fov / 2) * api.tall));
       if (camera.fov !== fov) { camera.fov = fov; camera.updateProjectionMatrix(); }
       const t = seconds * 0.25;
@@ -269,7 +291,7 @@ export function createXdashScene(words?: readonly string[]): XdashScene {
       camera.quaternion.copy(levels.eye.quaternion).multiply(wobble.setFromEuler(drift));
     },
   };
-  levels.onArrive = (l) => api.onArrive?.(l === main ? "menu" : "games");
+  levels.onArrive = (l) => api.onArrive?.(screenOf(l));
   return api;
 }
 
@@ -310,6 +332,7 @@ export function createXdash(canvas: HTMLCanvasElement, words?: readonly string[]
     set onArrive(f) { x.onArrive = f; },
     goTo: (s) => x.goTo(s),
     games: () => x.games(),
+    settings: () => x.settings(),
     boxOf: (m) => x.boxOf(m),
     setItems: (w) => x.setItems(w),
     move: (by) => x.move(by),

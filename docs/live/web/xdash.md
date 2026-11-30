@@ -395,6 +395,59 @@ The screen's data words
 (the TOTAL line, the meta panel's lines and the grid's names) are Body Text
 nodes at `BODY_CAP`.
 
+### The Settings screen
+
+`settings.ts`, `settingsLayout.ts`, `settingsParts.ts`. The retail Settings
+home (the `theSettingsMenu` level of `x_settings3.xap` and its `Settings3`
+scene in `settings3.xip`) with the site's rows. Its level is the retail
+one: viewpoint `theSettingsViewpoint` (position (123.3, −0.918, −152.6),
+field of view 1.287) and a shell of scale 75 at (123.2, 1.041, −190.3)
+(`SETTINGS_LEVEL`). Like the Games screen's, its content fades in over two
+seconds the first time it shows.
+
+`settingsLayout.ts` `SETTINGS_SCENE` is the scene as the file lays it out:
+the pod cluster at the left (its glass ball, socket, arms, supports and
+wires), the panel with its header, the SETTINGS title and its masked
+backing, six slim bars and their words, the meta tab under the pod, the
+right and bottom brackets, the scroll arrows and the B and A pods.
+`settingsParts.ts` holds its meshes' sizes as parts. The six bars share one
+mesh, a plate with the retail outline and UVs. The tubes' radii are their
+meshes' ring radii, taken from the vertex normals. The panel backing's
+mask, `settings_home_bgpanel`, is in `MASKS` with the Games screen's.
+
+The falloffs here draw one side unless the retail table marks the material
+two-sided (`createFilesMaterials({ cull: true })`), as retail draws them;
+the Games screen draws both sides of every falloff. `Cell_Light`, the arms'
+material, has PodParts' colours.
+
+`SettingsSelection` is the retail list script:
+
+- six bars; a list of five hides bar 6 and a list of four bars 5 and 6
+  (`StartSettingsMenu`), and the panel keeps its height;
+- up and down wrap from the first row to the last and back;
+- left and right page by six, to the first or last row at most;
+- the arrows show when rows lie above or below the six shown
+  (`UpdateSettingsMenu`).
+
+The lit bar takes GameHilite_01 and the rest the outline texture
+(`gameHilite`), and the lit word HilightedType, the rest NavType. The meta
+tab shows the selected row's meta (`UpdateRootMeta`); `clockWords` writes a
+date and time as the retail clock row's meta does ("12/14/2022 12:19 AM").
+
+A fresh entry starts at the first row, and `enter(now, item)` comes back to
+a row, as retail's `bBackToSettings` does.
+
+The title, rows and meta tab are fitted to the capture node by node
+(`SETTINGS_TEXT_FIT`): the cap height times `k`, the width a further
+`wide`, the baseline lifted `lift` em. The title is 1.27, 1.18 and 0.41,
+the rows 1.10, 1.29 and 0.15, the meta tab 1.10, 1.41 and 0.
+
+BACK and SELECT match the capture as they are. Other screens keep the
+faces as they are. The measurement is in
+[notes/2026-11-30-xdash-settings.md](notes/2026-11-30-xdash-settings.md).
+
+The rows' icons in the pod's ball are not built; the ball is empty.
+
 ### The frame
 
 `createXdash` draws straight to its canvas: an 8-bit, multisampled context
@@ -440,11 +493,13 @@ the room goes (`releaseXdash`).
   fades it back to the X;
 - `attract()`: the fly-in;
 - `goTo(screen)` and `onArrive`: the move between the main menu and the
-  Games screen;
+  Games or Settings screen;
 - `games()`: the Games screen (`setModel`, `picture`, `act`, `point`,
   `targets`);
 - `layers`: the overlays (`get("wait")`, `show(now)`, `hide(now)`,
   `owner`);
+- `settings()`: the Settings screen (`setItems`, `act`, `enter`,
+  `targets`, `selection`);
 - `canvas`: the canvas it draws to;
 - `warm()`: compiles every level's shaders ahead, and, on a canvas not
   yet in the page, draws a frame with them, so their first use costs
@@ -460,6 +515,8 @@ The dev page `web/xdash.html` (not built) takes:
 - `?art=<url>` to hold a picture in the orb;
 - `?overlay=wait` to show the wait cursor's layer, and W to show or hide
   it;
+- `?screen=games` or `?screen=settings` to start on that screen, and
+  `&rows=4..6` for how many of the sample Settings rows show;
 - the arrow keys to move, Enter or A to press.
 
 ### Sound
@@ -483,8 +540,9 @@ key, click or touch. The room's TV has its own (`crtAudio.ts`).
 - The layer's wash lerps in a straight line: Theseus names the lerper but
   not its curve, and the transform lerps are straight.
 - The Games screen's game picker (the retail device picker, for more than
-  one game), its per-list screens, sign-in, Settings and the Theseus-only
-  cell orb are not built. Game variants, map variants and theater films
+  one game), its per-list screens, sign-in and the Theseus-only cell orb
+  are not built. The Settings screen is in the scene, without its icons;
+  the site's `/dash/settings` still draws the 2D list. Game variants, map variants and theater films
   have no source yet.
 
 ## Evidence
@@ -497,3 +555,5 @@ key, click or touch. The room's TV has its own (`crtAudio.ts`).
 - The Games screen's layout comes from the retail `x_memory3.xap` and the
   `Memory_Files2` scene, and its grid from Theseus's `SavedGameGrid.md` and
   `savegame_grid.cpp`.
+- The Settings screen's layout and list script come from the retail
+  `x_settings3.xap` and Theseus's `settings3.xip`.

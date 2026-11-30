@@ -23,6 +23,9 @@ const FALLOFFS: Record<string, Falloff> = {
   MemoryHeaderHilite: MATERIALS.memoryHeaderHilite,
   "CellEgg/Parts": MATERIALS.egg,
   "FlatSrfc/PodParts": MATERIALS.podParts,
+  // The Settings home's pod arms (settings3.xip S_Home_Arm_01..06): the
+  // retail table's Cell_Light has PodParts' colours [data] (materials_retail.inl:132).
+  Cell_Light: MATERIALS.podParts,
 };
 
 /** The backings: their colour and their mask. A round mask is `a =
@@ -139,7 +142,10 @@ export interface FilesMaterials {
   advance(seconds: number): void;
 }
 
-export function createFilesMaterials(): FilesMaterials {
+/** `cull`: a falloff draws one side unless the retail table marks it
+ * MATINFO_CULL_NONE (`twoSided`), as retail does (materials.cpp); without
+ * it every falloff draws both sides, as the Games screen's do. */
+export function createFilesMaterials(opts: { cull?: boolean } = {}): FilesMaterials {
   const made = new Map<string, THREE.ShaderMaterial | null>();
   const pulsing: THREE.ShaderMaterial[] = [];
   const clear = () => { const m = falloff(MATERIALS.eggGlow); m.uniforms.fade!.value = 0; return m; };
@@ -153,7 +159,7 @@ export function createFilesMaterials(): FilesMaterials {
   };
   const make = (name: string, geo?: THREE.BufferGeometry, part?: string): THREE.ShaderMaterial | null => {
     const f = FALLOFFS[name];
-    if (f) return falloff({ ...f, twoSided: true });
+    if (f) return falloff({ ...f, twoSided: opts.cull ? !!f.twoSided : true });
     const b = BACKINGS[name];
     if (b?.kind === "round") return shader(BACKING_FRAG, { colour: { value: v4(b.colour) }, extent: { value: extentOf(geo) }, mask: { value: new THREE.Vector2(b.factor, b.max) } });
     if (b?.kind === "mask") {
