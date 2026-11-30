@@ -483,113 +483,114 @@ pub async fn f2360<H: Callout>(h: &mut H, entry: u32, object: u32, buffer0: u32)
     let neg_limit = s.sub(zero, swing_limit);
     h.put_f32(l(0x10), clamp_to(&mut s, angle, neg_limit, swing_limit));
     x.r[5] = nx;
-    // f2c9a
-    f.ld(h.read_u32(l(0x10)));  // f2c9a
-    x.r[2] = h.f32_at(esi.wrapping_add(0x4));  // f2c9e
-    f.cos();  // f2ca3
-    x.r[6] = h.f32_at(l(0x50));  // f2ca5
-    x.r[0] = h.f32_at(esi.wrapping_add(0x4));  // f2cab
-    x.mul(0, h.f32_at(l(0x28)));  // f2cb0
-    x.r[1] = h.f32_at(esi.wrapping_add(0x8));  // f2cb6
-    x.mul(1, h.f32_at(l(0x24)));  // f2cbb
-    x.mul(2, x.r[5]);  // f2cc1
-    x.sub(6, x.r[2]);  // f2cc5
-    x.sub(0, x.r[1]);  // f2cc9
-    x.r[1] = h.f32_at(esi.wrapping_add(0x8));  // f2ccd
-    x.mul(1, x.r[5]);  // f2cd2
-    x.sub(1, h.f32_at(l(0x64)));  // f2cd6
-    eax = body.wrapping_add(0x70);  // f2cdc
-    ecx = eax;  // f2cdf
-    edx = h.read_u32(ecx);  // f2ce1
-    h.write_u32(l(0x74), edx);  // f2ce3
-    edx = h.read_u32(ecx.wrapping_add(0x4));  // f2ce7
-    ecx = h.read_u32(ecx.wrapping_add(0x8));  // f2cea
-    h.write_u32(l(0x78), edx);  // f2ced
-    edx = h.read_u32(body.wrapping_add(0x7c));  // f2cf1
-    h.write_u32(l(0x8c), edx);  // f2cf4
-    h.write_u32(l(0x7c), ecx);  // f2cfb
-    ecx = h.read_u32(body.wrapping_add(0x84));  // f2cff
-    edx = esi;  // f2d05
-    h.write_u32(l(0x94), ecx);  // f2d07
-    h.put_f32(l(0x98), x.r[4]);  // f2d0e
-    h.put_f32(l(0x9c), x.r[4]);  // f2d17
-    h.put_f32(l(0xa0), x.r[4]);  // f2d20
-    h.write_u32(l(0x4c), f.store(true));  // f2d29
-    f.ld(h.read_u32(l(0x10)));  // f2d2d
-    x.r[2] = h.f32_at(l(0x4c));  // f2d31
-    f.sin();  // f2d37
-    x.r[3] = x.r[2];  // f2d39
-    x.mul(3, x.r[5]);  // f2d3c
-    x.r[5] = h.f32_at(eax.wrapping_add(0x8));  // f2d40
-    x.mul(5, h.f32_at(body.wrapping_add(0x80)));  // f2d45
-    h.write_u32(l(0x38), f.store(true));  // f2d4d
-    x.r[7] = h.f32_at(l(0x38));  // f2d51
-    x.mul(0, x.r[7]);  // f2d57
-    x.mul(6, x.r[7]);  // f2d5b
-    x.add(3, x.r[0]);  // f2d5f
-    x.r[0] = x.r[2];  // f2d63
-    x.mul(2, h.f32_at(l(0x28)));  // f2d66
-    x.mul(0, h.f32_at(l(0x24)));  // f2d6c
-    x.add(2, x.r[6]);  // f2d72
-    x.r[6] = h.f32_at(body.wrapping_add(0x84));  // f2d76
-    x.mul(6, h.f32_at(eax.wrapping_add(0x4)));  // f2d7e
-    x.sub(5, x.r[6]);  // f2d83
-    x.r[6] = h.f32_at(eax.wrapping_add(0x8));  // f2d87
-    x.mul(6, h.f32_at(body.wrapping_add(0x7c)));  // f2d8c
-    h.put_f32(l(0x80), x.r[5]);  // f2d91
-    x.r[5] = h.f32_at(body.wrapping_add(0x84));  // f2d9a
-    x.mul(5, h.f32_at(eax));  // f2da2
-    x.sub(5, x.r[6]);  // f2da6
-    x.r[6] = h.f32_at(eax);  // f2daa
-    x.mul(6, h.f32_at(body.wrapping_add(0x80)));  // f2dae
-    h.put_f32(l(0x84), x.r[5]);  // f2db6
-    x.r[5] = h.f32_at(body.wrapping_add(0x7c));  // f2dbf
-    x.mul(5, h.f32_at(eax.wrapping_add(0x4)));  // f2dc4
-    eax = h.read_u32(body.wrapping_add(0x80));  // f2dc9
-    x.mul(1, x.r[7]);  // f2dcf
-    x.add(0, x.r[1]);  // f2dd3
-    x.r[1] = h.f32_at(0x0045dbc0);  // f2dd7
-    h.write_u32(l(0x90), eax);  // f2ddf
-    eax = h.read_u32(edx);  // f2de6
-    ecx = h.read_u32(edx.wrapping_add(0x4));  // f2de8
-    x.sub(5, x.r[6]);  // f2deb
-    h.put_f32(l(0x20), x.r[3]);  // f2def
-    h.put_f32(l(0x24), x.r[0]);  // f2df5
-    h.put_f32(l(0x28), x.r[2]);  // f2dfb
-    h.put_f32(l(0x70), x.r[1]);  // f2e01
-    h.put_f32(l(0x88), x.r[5]);  // f2e07
-    h.put_f32(l(0xa4), x.r[1]);  // f2e10
-    h.write_u32(l(0xa8), eax);  // f2e19
-    x.r[1] = h.f32_at(esi.wrapping_add(0x8));  // f2e20
-    x.r[5] = h.f32_at(esi.wrapping_add(0x4));  // f2e25
-    edx = h.read_u32(edx.wrapping_add(0x8));  // f2e2a
-    eax = h.read_u32(l(0x20));  // f2e2d
-    x.mul(1, x.r[0]);  // f2e31
-    x.mul(0, h.f32_at(esi));  // f2e35
-    x.mul(5, x.r[2]);  // f2e39
-    x.mul(2, h.f32_at(esi));  // f2e3d
-    x.sub(1, x.r[5]);  // f2e41
-    h.put_f32(l(0xb4), x.r[1]);  // f2e45
-    x.r[1] = h.f32_at(esi.wrapping_add(0x8));  // f2e4e
-    x.mul(1, x.r[3]);  // f2e53
-    x.sub(2, x.r[1]);  // f2e57
-    x.r[1] = h.f32_at(esi.wrapping_add(0x4));  // f2e5b
-    h.write_u32(l(0xac), ecx);  // f2e60
-    ecx = h.read_u32(l(0x24));  // f2e67
-    h.write_u32(l(0xc0), eax);  // f2e6b
-    h.write_u32(l(0xb0), edx);  // f2e72
-    edx = h.read_u32(l(0x28));  // f2e79
-    eax = l(0x70);  // f2e7d
-    x.mul(1, x.r[3]);  // f2e81
-    h.write_u32(l(0xc4), ecx);  // f2e85
-    x.sub(1, x.r[0]);  // f2e8c
-    ecx = eax;  // f2e90
-    h.put_f32(l(0xb8), x.r[2]);  // f2e92
-    h.put_f32(l(0xbc), x.r[1]);  // f2e9b
-    h.write_u32(l(0xc8), edx);  // f2ea4
-    h.put_f32(l(0xcc), x.r[4]);  // f2eab
-    h.put_f32(l(0xd0), x.r[4]);  // f2eb4
-    h.put_f32(l(0xd4), x.r[4]);  // f2ebd
+    // Block 8: the unit axis `n` turned by the swing angle about `v`, the
+    // body's cross products, and the two orientation blocks at `l(0x70)`
+    // and `l(0xa4)` the callees take.
+    f.ld(h.read_u32(l(0x10)));
+    f.cos();
+    let m_z = {
+        let q = s.mul(vy, nx);
+        s.sub(ny_vx, q)
+    };
+    let m_x = {
+        let p = s.mul(vy, nz);
+        let q = s.mul(vz, ny);
+        s.sub(p, q)
+    };
+    let m_y = {
+        let p = s.mul(vz, nx);
+        s.sub(p, h.f32_at(l(0x64)))
+    };
+    let b = body.wrapping_add(0x70);
+    h.write_u32(l(0x74), h.read_u32(b));
+    h.write_u32(l(0x78), h.read_u32(b.wrapping_add(4)));
+    h.write_u32(l(0x8c), h.read_u32(body.wrapping_add(0x7c)));
+    h.write_u32(l(0x7c), h.read_u32(b.wrapping_add(8)));
+    h.write_u32(l(0x94), h.read_u32(body.wrapping_add(0x84)));
+    h.put_f32(l(0x98), zero);
+    h.put_f32(l(0x9c), zero);
+    h.put_f32(l(0xa0), zero);
+    h.write_u32(l(0x4c), f.store(true));
+    f.ld(h.read_u32(l(0x10)));
+    let cos_a = h.f32_at(l(0x4c));
+    f.sin();
+    h.write_u32(l(0x38), f.store(true));
+    let sin_a = h.f32_at(l(0x38));
+    let (b70, b74, b78) = (h.f32_at(b), h.f32_at(b.wrapping_add(4)), h.f32_at(b.wrapping_add(8)));
+    let (b7c, b80, b84) =
+        (h.f32_at(body.wrapping_add(0x7c)), h.f32_at(body.wrapping_add(0x80)), h.f32_at(body.wrapping_add(0x84)));
+    // The turned axis `n'`.
+    let nx2 = {
+        let c = s.mul(cos_a, nx);
+        let t = s.mul(m_x, sin_a);
+        s.add(c, t)
+    };
+    let nz2 = {
+        let c = s.mul(cos_a, nz);
+        let t = s.mul(m_z, sin_a);
+        s.add(c, t)
+    };
+    let ny2 = {
+        let c = s.mul(cos_a, ny);
+        let t = s.mul(m_y, sin_a);
+        s.add(c, t)
+    };
+    // The body's second axis crossed with its third.
+    let r80 = {
+        let p = s.mul(b78, b80);
+        let q = s.mul(b84, b74);
+        s.sub(p, q)
+    };
+    h.put_f32(l(0x80), r80);
+    let r84 = {
+        let p = s.mul(b84, b70);
+        let q = s.mul(b78, b7c);
+        s.sub(p, q)
+    };
+    h.put_f32(l(0x84), r84);
+    let r88 = {
+        let p = s.mul(b7c, b74);
+        let q = s.mul(b70, b80);
+        s.sub(p, q)
+    };
+    let one_mem = h.f32_at(0x0045_dbc0);
+    h.write_u32(l(0x90), h.read_u32(body.wrapping_add(0x80)));
+    h.put_f32(l(0x20), nx2);
+    h.put_f32(l(0x24), ny2);
+    h.put_f32(l(0x28), nz2);
+    h.put_f32(l(0x70), one_mem);
+    h.put_f32(l(0x88), r88);
+    h.put_f32(l(0xa4), one_mem);
+    h.write_u32(l(0xa8), h.read_u32(esi));
+    // `v` crossed with `n'`.
+    let cross_x = {
+        let p = s.mul(vz, ny2);
+        let q = s.mul(vy, nz2);
+        s.sub(p, q)
+    };
+    h.put_f32(l(0xb4), cross_x);
+    let cross_y = {
+        let p = s.mul(nz2, vx);
+        let q = s.mul(vz, nx2);
+        s.sub(p, q)
+    };
+    let cross_z = {
+        let p = s.mul(vy, nx2);
+        let q = s.mul(ny2, vx);
+        s.sub(p, q)
+    };
+    h.write_u32(l(0xac), h.read_u32(esi.wrapping_add(4)));
+    h.write_u32(l(0xc0), h.read_u32(l(0x20)));
+    h.write_u32(l(0xb0), h.read_u32(esi.wrapping_add(8)));
+    h.write_u32(l(0xc4), h.read_u32(l(0x24)));
+    h.write_u32(l(0xc8), h.read_u32(l(0x28)));
+    h.put_f32(l(0xb8), cross_y);
+    h.put_f32(l(0xbc), cross_z);
+    h.put_f32(l(0xcc), zero);
+    h.put_f32(l(0xd0), zero);
+    h.put_f32(l(0xd4), zero);
+    eax = l(0x70);
+    ecx = eax;
     h.call("hover invert 141590", GuestCall::new(INVERT).eax(eax).ecx(ecx)).await;
     eax = l(0xd8);  // f2ecb
     let multiply_arg = eax;
