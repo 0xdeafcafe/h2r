@@ -340,6 +340,21 @@ fn a_clip_that_ended_while_decoding_is_dropped_and_counted() {
 }
 
 #[test]
+fn a_waiting_sound_that_plays_out_is_counted_as_dropped() {
+    let (mut h, fake, _) = host();
+    fake.set(clip_key(TAG, 0, 0), Answer::Pending);
+    fake.set(clip_key(TAG, 0, 1), Answer::Pending);
+    fixture_event(&mut h, &started(handle(1), (0, 0), 0));
+    fixture_event(&mut h, &started(handle(2), (0, 1), 0));
+    // The table's end comes before the clip is ready: never heard.
+    h.event(&TableEvent::Ended { handle: handle(1), reason: Reason::PlayedOut, tick: 1 });
+    // A stop is no drop.
+    h.event(&TableEvent::Ended { handle: handle(2), reason: Reason::Cleared, tick: 1 });
+    assert!(h.voice(handle(1)).is_none() && h.voice(handle(2)).is_none());
+    assert_eq!(h.feed_counters().clip_pending_dropped, 1);
+}
+
+#[test]
 fn a_long_pending_clip_plays_from_its_stream_cut_to_the_offset() {
     let (mut h, fake, _) = host();
     let key = clip_key(TAG, 0, 0);

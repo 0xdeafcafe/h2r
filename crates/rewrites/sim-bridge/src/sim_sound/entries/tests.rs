@@ -510,6 +510,25 @@ fn a_refused_start_is_counted_by_its_step() {
     assert_eq!(t.ledger.draws, 0, "the gate's skip draw is not taken");
 }
 
+/// An admitted sound that leaves the table is named by its end, so a run
+/// whose `playing` stays 0 with `admitted` climbing says which end took
+/// them (`audio.voices`' `starts`).
+#[test]
+fn the_start_path_names_how_admitted_sounds_ended() {
+    let (t, r) = start(Arc::new(Flat(10.0)), true);
+    let handle = Handle::from_raw(r.result.unwrap().eax);
+    let p = lock(&t).start_path();
+    assert_eq!(p.ended.len(), Reason::ALL.len(), "every end is listed, at 0");
+    assert!(p.ended.values().all(|&n| n == 0));
+    assert_eq!((p.loops, p.loop_calls, p.loops_freed_stale), (0, 0, 0));
+    assert!(p.host.is_empty(), "the test table's host counts nothing");
+    lock(&t).sounds.finish(handle, Reason::OwnerGone, 2, &mut NullOwners);
+    let p = lock(&t).start_path();
+    assert_eq!((p.admitted, p.playing), (1, 0));
+    assert_eq!(p.ended.get("owner_gone"), Some(&1));
+    assert_eq!(p.ended.get("played_out"), Some(&0));
+}
+
 #[test]
 fn the_gates_answers_map_to_their_counters() {
     use crate::sim_sound::gate::{Gate, Refusal};

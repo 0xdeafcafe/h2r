@@ -123,7 +123,14 @@ fn starts_json(p: &sim_bridge::sim_sound::entries::StartPath) -> serde_json::Val
             "choose": p.refused_choose,
         },
         "admitted": p.admitted, "rejected_silent": p.rejected_silent, "rejected_full": p.rejected_full,
-        "playing": p.playing, "service_events": p.service_events, "host_connected": p.host_connected,
+        "no_length": p.refused_no_length, "zero_length": p.zero_length,
+        "playing": p.playing, "ended": p.ended,
+        "loops": {
+            "live": p.loops, "calls": p.loop_calls, "started": p.loop_starts,
+            "freed_stale": p.loops_freed_stale, "deleted": p.loops_deleted,
+        },
+        "service_events": p.service_events, "host_connected": p.host_connected,
+        "host": p.host.iter().map(|(k, v)| (k.strip_prefix("feed.").unwrap_or(k).to_owned(), *v)).collect::<serde_json::Map<_, _>>(),
     })
 }
 
@@ -674,6 +681,30 @@ mod tests {
         assert_eq!(v["refused"]["gate_inaudible"], 0);
         assert_eq!(v["admitted"], 2);
         assert_eq!(v["host_connected"], true);
+    }
+
+    #[cfg(feature = "local-io")]
+    #[test]
+    fn audio_voices_names_where_admitted_sounds_end() {
+        use sim_bridge::sim_sound::entries::StartPath;
+        let p = StartPath {
+            admitted: 11,
+            zero_length: 1,
+            ended: [("played_out", 3), ("owner_gone", 8)].into_iter().collect(),
+            loops: 1,
+            loop_calls: 40,
+            loops_freed_stale: 2,
+            host: [("feed.started", 9), ("feed.clip_pending_dropped", 4)].into_iter().collect(),
+            ..StartPath::default()
+        };
+        let v = super::starts_json(&p);
+        assert_eq!(v["zero_length"], 1);
+        assert_eq!(v["ended"]["owner_gone"], 8);
+        assert_eq!(v["loops"]["live"], 1);
+        assert_eq!(v["loops"]["calls"], 40);
+        assert_eq!(v["loops"]["freed_stale"], 2);
+        assert_eq!(v["host"]["started"], 9);
+        assert_eq!(v["host"]["clip_pending_dropped"], 4);
     }
 
     #[cfg(feature = "local-io")]

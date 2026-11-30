@@ -344,7 +344,8 @@ impl Sounds {
     /// `0x21b0e0`'s first test, in slot order, before the loops step: a
     /// playing loop its owner did not reach since the last call is freed
     /// (`0x21b070`), unless it keeps (flag bit 1) and a sound of it plays.
-    /// Its sounds play out on their own end ticks; it starts no more. Then
+    /// Its sounds end `OwnerGone` on the next step: their alive callback
+    /// `0x21bf00` fails the freed datum's salt test (`0x21bf43`). Then
     /// every loop waits for its owner again. Freed loops' handles return.
     pub fn free_unrefreshed_loops(&mut self) -> Vec<Handle> {
         let mut freed = Vec::new();
