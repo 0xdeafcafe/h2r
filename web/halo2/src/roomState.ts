@@ -108,10 +108,12 @@ export function actFor(target: Target, phase: Phase): Act {
 /** What a click on the console's box or its power button does to the camera:
  * leans it in, sits it back, or nothing. The camera's own button, both of
  * them; the jewel and the tray stay put. Nothing answers while a disc reads
- * or the game boots. */
+ * or the game boots. With no disc in, a click while leaned in opens the disc
+ * picker (`actFor`), so the camera stays where it is. */
 export function leanFor(target: Target, phase: Phase, leaned: boolean): "in" | "back" | null {
   if (target !== "console" && target !== "power") return null;
   if (phase === "reading" || phase === "boot") return null;
+  if (leaned && phase === "nodisc") return null;
   return leaned ? "back" : "in";
 }
 

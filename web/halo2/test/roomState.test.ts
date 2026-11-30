@@ -134,9 +134,14 @@ test("the console's box and power button carry the camera; nothing else does", (
   for (const phase of ["title", "nodisc", "disc"] as const) {
     expect(leanFor("console", phase, false)).toBe("in");
     expect(leanFor("power", phase, false)).toBe("in");
+  }
+  for (const phase of ["title", "disc"] as const) {
     expect(leanFor("console", phase, true)).toBe("back");
     expect(leanFor("power", phase, true)).toBe("back");
   }
+  // With no disc in, the second click opens the picker and the camera stays leaned in.
+  expect(leanFor("console", "nodisc", true)).toBeNull();
+  expect(leanFor("power", "nodisc", true)).toBeNull();
   for (const target of ["tray", "eject", "jewel", "case", "screen", "lamp"] as const) expect(leanFor(target, "disc", false)).toBeNull();
   // Nothing answers while a disc reads or the game boots.
   expect(leanFor("console", "reading", false)).toBeNull();
@@ -170,7 +175,7 @@ test("the label by the pointer says what a click will do", () => {
 
 test("leaned in on the console, its body offers to sit you back", () => {
   expect(tipFor("console", "disc", undefined, true)).toEqual({ badge: "b", text: "sit back" });
-  expect(tipFor("power", "nodisc", undefined, true)).toEqual({ badge: "b", text: "sit back" });
+  expect(tipFor("power", "nodisc", undefined, true)).toEqual({ badge: "a", text: "open your disc" });
   // With a disc in, the console has something to offer again: the lean itself.
   expect(tipFor("console", "disc", undefined, false)).toEqual({ badge: "a", text: "lean in on the console" });
   // Not the console's body, or not leaned in: the label says the act as before.

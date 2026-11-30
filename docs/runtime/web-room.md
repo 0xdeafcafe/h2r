@@ -102,7 +102,9 @@ A click on the console's box or power button leans it in on the fourth,
 `console` (`viewOf`, `restOn`, `leanFor`). A click anywhere else stands it
 back, on the empty room as on a thing, and so does a click on the box or the
 power button once leaned in (its label says "sit back"; the tray and the
-eject button keep their acts, and the jewel opens the repository). A disc
+eject button keep their acts, and the jewel opens the repository). With no
+disc in, a click on the box or the button while leaned in opens the disc
+picker and the camera stays leaned in. A disc
 reading or the boot load takes the view back for their own. With reduced
 motion it cuts between views, holds still, and draws only when something
 changes.
