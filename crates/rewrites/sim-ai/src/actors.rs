@@ -81,7 +81,9 @@ fn thunk_1e2570<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
 }
 
 fn thunk_1e4990<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
-    Box::pin(async move { Ret::eax(f1e4990(cx, args.ecx())) })
+    // Retail returns the guest pointer to the block's first element, which the lifted readers
+    // (`267370`, `1e3b60`'s callers) dereference; the value `f1e4990` answers is for Rust callers.
+    Box::pin(async move { Ret::eax(f1e4990_pointer(cx, args.ecx())) })
 }
 
 /// The iterator `1e2f50`, the teardown and others build on the stack: the
@@ -1388,6 +1390,72 @@ pub fn f1e4990(cx: &mut AiCx, character: u32) -> u32 {
         return 0;
     }
     cx.tags.character_block_34_flags(character).unwrap_or(0)
+}
+
+/// `1e4990` as the guest sees it (`ecx` a character tag): retail's `eax`, the address of the first element
+/// of the block at tag `+0x38` of the nearest tag in the parent chain whose count at `+0x34` is above
+/// zero, or 0 when none has one. The tag index is `[0x4e3b44]`, 16 bytes a tag, the definition at `+8`.
+pub fn f1e4990_pointer(cx: &mut AiCx, character: u32) -> u32 {
+    let tags = cx.mem_u32(0x004e_3b44);
+    block_34_pointer(character, &mut |at| cx.mem_u32(at), tags)
+}
+
+fn block_34_pointer(character: u32, read: &mut dyn FnMut(u32) -> u32, tags: u32) -> u32 {
+    let mut tag = character;
+    for _ in 0..=0x1_0000 {
+        if tag == NONE {
+            return 0;
+        }
+        let def = read(tags.wrapping_add((tag & 0xffff) << 4).wrapping_add(8));
+        if (read(def.wrapping_add(0x34)) as i32) > 0 {
+            return read(def.wrapping_add(0x38));
+        }
+        tag = read(def.wrapping_add(8));
+    }
+    panic!("sim-ai: f1e4990 (0x1e4990): the parent chain of {character:#010x} loops")
+}
+
+#[cfg(test)]
+mod pointer_tests {
+    use super::*;
+    use std::collections::HashMap;
+
+    const TAGS: u32 = 0x1000;
+
+    fn mem(rows: &[(u32, u32)]) -> HashMap<u32, u32> {
+        rows.iter().copied().collect()
+    }
+
+    fn run(m: &HashMap<u32, u32>, tag: u32) -> u32 {
+        block_34_pointer(tag, &mut |at| m.get(&at).copied().unwrap_or(0), TAGS)
+    }
+
+    #[test]
+    fn the_guest_gets_the_block_address_not_its_first_dword() {
+        // tag 2: definition at 0x2000, one element at 0x3000 whose first dword (the flags) is 0.
+        let m = mem(&[(TAGS + 2 * 16 + 8, 0x2000), (0x2000 + 0x34, 1), (0x2000 + 0x38, 0x3000), (0x3000, 0)]);
+        assert_eq!(run(&m, 0xe000_0002), 0x3000);
+    }
+
+    #[test]
+    fn an_empty_block_walks_to_the_parent() {
+        let m = mem(&[
+            (TAGS + 3 * 16 + 8, 0x2000),
+            (0x2000 + 0x34, 0),
+            (0x2000 + 8, 0xe000_0002),
+            (TAGS + 2 * 16 + 8, 0x2100),
+            (0x2100 + 0x34, 2),
+            (0x2100 + 0x38, 0x3100),
+        ]);
+        assert_eq!(run(&m, 3), 0x3100);
+    }
+
+    #[test]
+    fn none_and_a_chain_without_a_block_give_zero() {
+        let m = mem(&[(TAGS + 16 + 8, 0x2000), (0x2000 + 8, u32::MAX)]);
+        assert_eq!(run(&m, NONE), 0);
+        assert_eq!(run(&m, 1), 0);
+    }
 }
 
 /// `[0x470f16 + 16 * kind]`: a word of the perception-kind table `25d690` reads (1 puts a reference's
