@@ -1150,22 +1150,7 @@ impl OverlayGpu {
         let steps: usize = blurs.iter().map(|b| b.steps.len()).sum();
         let count = draws.len() + steps + blurs.len() + model_views.iter().flatten().map(Vec::len).sum::<usize>()
             + offscreens.iter().map(|o| o.draws.len()).sum::<usize>();
-        // A refused blur, hold or model view records nothing, so it does not
-        // split the batches around it into two passes.
-        let commands: Vec<_> = plan
-            .commands
-            .iter()
-            .copied()
-            .filter(|(_, command)| {
-                use crate::overlay::OverlayCommand;
-                match *command {
-                    OverlayCommand::Offscreen(_) => true,
-                    OverlayCommand::ModelView(i) => model_views.get(i).is_some_and(Option::is_some),
-                    OverlayCommand::Hold(i) => holds.get(i).is_some_and(Option::is_some),
-                    OverlayCommand::Blur(i) => i < blurs.len(),
-                }
-            })
-            .collect();
+        let commands = plan.commands.clone();
         // Each nonempty run of main-target batches uses one render pass.
         let mut ranges = commands.iter().map(|(before, _)| *before).peekable();
         let mut main_passes = 0;
@@ -1634,10 +1619,12 @@ mod tests {
         // 3: a short tab on the left edge keeps the fit.
         quad(&mut o, [0.0, 50.0, 100.0, 90.0], [0.0, 1.0]);
         fit_overlay(&mut o, fit);
-        let px = output.0 as f32 / 640.0;
+        // The canvas is stretched to the window: a canvas unit is 3 pixels
+        // across and 2.25 down.
+        let (px, py) = (output.0 as f32 / 640.0, output.1 as f32 / 480.0);
         let at = |i: usize| {
             let v = o.vertices_of(&o.items[i]);
-            [v[0].position[0] * px, v[0].position[1] * px, v[2].position[0] * px, v[2].position[1] * px]
+            [v[0].position[0] * px, v[0].position[1] * py, v[2].position[0] * px, v[2].position[1] * py]
         };
         let widget = at(0);
         let (w, h) = (widget[2] - widget[0], widget[3] - widget[1]);

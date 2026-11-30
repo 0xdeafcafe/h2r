@@ -5105,10 +5105,13 @@ mod tests {
             crate::program::INPUT_MASK, [shaders::vsh::InputFetch::Float; 16]).unwrap() };
         let row20: Row = [1.0, 2.0, 3.0, 4.0];
         let mut vertex = compiled.program.vertex.clone();
-        let c = MaterialConstant18::new([0.0; 4], None, Some(false)).with_row20(Some(row20.map(f32::to_bits)));
+        // `lit` writes `c[18].xyz`: the binder fills the row's other lane
+        // from the bank, so the bank's row reads.
+        let bank = Some([0.0f32; 4].map(f32::to_bits));
+        let c = MaterialConstant18::new([0.0; 4], bank, Some(false)).with_row20(Some(row20.map(f32::to_bits)));
         c.apply(&compiled, &mut vertex).unwrap();
         assert_eq!(vertex.constants[20], row20);
-        let unread = MaterialConstant18::new([0.0; 4], None, Some(false));
+        let unread = MaterialConstant18::new([0.0; 4], bank, Some(false));
         assert!(unread.apply(&compiled, &mut compiled.program.vertex.clone()).unwrap_err().contains("c[20]"));
     }
 
