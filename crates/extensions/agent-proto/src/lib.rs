@@ -73,7 +73,7 @@ pub use render::{
     ParityReply, PassRecord, RenderStats, SceneCarried, SceneCarriedCensus, SceneCensusActivation,
     SceneCensusCheckpoint, SceneEntries, SceneEntryRecord, SceneLateRecord, SceneOpCounts,
     SceneParams, ScenePostFunction, ScenePostRecord, SceneReadUse, SceneReply, SceneSideTarget, SceneTargetUse,
-    SceneUses, SceneViewRecord, SnapRecord, SpawnViewParams, UiStats, ViewParams, ViewRequest,
+    SceneUses, SceneViewRecord, SnapRecord, SpawnViewParams, UiStats, ViewParams, ViewRequest, WaterStats,
     frame_stage_counter, stalled_stages,
 };
 

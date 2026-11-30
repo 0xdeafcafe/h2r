@@ -8,7 +8,7 @@
 //! |---|---|
 //! | grid `0x0003ca90` | Rust ([`engine::ocean_grid`]), its aspect widened to [`grid_lens`] |
 //! | gate `0x0003c270`, the ocean's occlusion query | [`Device::visible`]: Rust over the native flare query's count pass ([`gate`]) |
-//! | gate `0x0012de70`, the texture block's residency | Rust ([`cache::resident`]); a closed gate (an empty block, or one still loading) goes to the stamps |
+//! | gate `0x0012de70`, the texture block's residency | Rust ([`cache::resident`]); an empty block goes to the stamps; one the guest's cache has not loaded draws, as retail's does once its request (`0x0012dfba`) lands |
 //! | the shader `[definition + 4]` to its implementation's flags `+0x118`, an `MTRP` or `3trp`'s template through its group's object (`0x00137bd0`) | Rust ([`shader`], [`template_block`]) |
 //! | copy `0x0003bea0` (bit 20) | Rust ([`first_copy`]): the frame's first call restores the open shader, copies the bound colour into `Game(0x16)` through [`Host::copy_view`](crate::native_targets::Host::copy_view) and sets the frame's flags |
 //! | pass `0x00131ed0`, `0x0003bd00` (bit 19) | Rust ([`reflection::pass`]): the sky drawn into `Game(0x15)` from the camera mirrored about the water's height |
@@ -29,9 +29,8 @@
 //! view), `program` (the load compiled no ocean pass), `stream` (the
 //! grid's vertices do not read or match the program), `target` (a
 //! sampled target not made or aliased), `draw` (the native draw refused),
-//! `flare_host`, `placed` (the gate's count pass not placed). A texture
-//! block still loading closes the gate for the frame and an image the
-//! texture cache does not hold yet is left unstamped ([`cache`]). The
+//! `flare_host`, `placed` (the gate's count pass not placed). An image
+//! the texture cache does not hold yet is left unstamped ([`cache`]). The
 //! grid's are
 //! `unimplemented!("water ocean grid: <cause>")`: `unread`, `unwritable`,
 //! `simd` (an unmasked SSE exception), `x87` (an unmasked x87 exception
@@ -341,11 +340,25 @@ pub fn run(mem: &mut dyn GuestMemory, device: &mut dyn Device, definition: u32, 
         }
         ocean_grid::Grid::Skipped => ecx,
     };
-    if !device.visible(mem, d)? || !cache::resident(mem, d.wrapping_add(TEXTURE_BLOCK))? {
+    // Retail's gates (`0x0003c270`, `0x0012de70`): each closed one is
+    // counted by name (`render.stats`' `water.refused`).
+    if !device.visible(mem, d)? {
+        crate::water_stats::refused("ocean_occluded", 1);
         return stamps_then_return(mem, d, ecx);
+    }
+    match cache::resident(mem, d.wrapping_add(TEXTURE_BLOCK))? {
+        cache::Block::Resident => {}
+        // Retail asks the cache and draws once the block lands; the native
+        // draw does not read it ([`cache`]).
+        cache::Block::Cold => crate::water_stats::drawn("oceans_block_cold"),
+        cache::Block::Empty => {
+            crate::water_stats::refused("ocean_empty_block", 1);
+            return stamps_then_return(mem, d, ecx);
+        }
     }
     let index = word(mem, d.wrapping_add(SHADER))?;
     if index == u32::MAX {
+        crate::water_stats::refused("ocean_no_shader", 1);
         return stamps_then_return(mem, d, ecx);
     }
     let s = shader(mem, index)?;
@@ -363,6 +376,7 @@ pub fn run(mem: &mut dyn GuestMemory, device: &mut dyn Device, definition: u32, 
     }
     let draw = draw_of(mem, d, index, s.flags, clear)?;
     device.draw(mem, &draw)?;
+    crate::water_stats::drawn("oceans");
     stamps_then_return(mem, d, ecx)
 }
 

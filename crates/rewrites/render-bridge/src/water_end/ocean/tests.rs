@@ -302,10 +302,11 @@ fn the_copies_name_what_they_cannot_make() {
     assert_eq!(m.u8(TARGET_COPIED).unwrap(), 1);
 }
 
-/// A closed gate goes to the stamps: the occlusion query's, or a texture
-/// block not resident (empty, or still loading: the ocean waits a
-/// frame); a definition with no shader returns after the gates with EAX
-/// -1 under AL 1.
+/// A closed gate goes to the stamps: the occlusion query's, or an empty
+/// texture block; a definition with no shader returns after the gates
+/// with EAX -1 under AL 1. A block with data the guest's cache has not
+/// loaded draws (retail's request lands; the native draw does not read
+/// it).
 #[test]
 fn a_closed_gate_goes_to_the_stamps() {
     use Event::*;
@@ -317,12 +318,13 @@ fn a_closed_gate_goes_to_the_stamps() {
     let (events, end) = run(&mut m, true);
     assert_eq!(events, vec![Visible]);
     assert_eq!(end, Ended { eax: 1, ecx: 1 });
-    // A block with data still loading: not drawn this frame.
+    // A block with data the cache has not loaded: drawn, as retail draws
+    // it once its request lands.
     m.set_u32(DEF + TEXTURE_BLOCK + 8, 0x100).unwrap();
     m.set_u32(DEF + TEXTURE_BLOCK + 0xc, 0).unwrap();
-    let (events, end) = run(&mut m, true);
-    assert_eq!(events, vec![Visible]);
-    assert_eq!(end, Ended { eax: 1, ecx: 1 });
+    let (events, _) = run(&mut m, true);
+    assert_eq!(events.first(), Some(&Visible));
+    assert!(events.iter().any(|e| matches!(e, Draw(_))), "a cold block draws: {events:?}");
     // The stamps run past a closed gate: an image the cache does not hold
     // yet is left for a later frame.
     let mut m = mem(0);

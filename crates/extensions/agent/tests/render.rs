@@ -94,6 +94,13 @@ fn render_frame_and_stats_through_the_socket() {
                 Some(e)
             }),
             counters: Box::new(|| None),
+            water: Box::new(|| {
+                let mut w = agent_proto::WaterStats::default();
+                w.found.insert("oceans".into(), 1);
+                w.drawn.insert("oceans".into(), 9);
+                w.refused.insert("ocean_occluded".into(), 2);
+                Some(w)
+            }),
         },
     );
     let server = Server::listen(&path, a.clone()).unwrap();
@@ -124,6 +131,9 @@ fn render_frame_and_stats_through_the_socket() {
     assert_eq!(e["particles"]["refused"], json!({"orientation_2": 3}), "refusals by name");
     assert_eq!(e["particles"]["skipped"], json!({"capacity": 1}));
     assert_eq!(e["flares"]["lenses"], 7);
+    assert_eq!(s["water"]["found"]["oceans"], 1);
+    assert_eq!(s["water"]["drawn"]["oceans"], 9);
+    assert_eq!(s["water"]["refused"]["ocean_occluded"], 2);
 
     let r = c.call(method::RENDER_FRAME, Value::Null).unwrap();
     assert_eq!(r["armed"], false);

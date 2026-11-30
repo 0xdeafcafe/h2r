@@ -151,6 +151,39 @@ pub fn sources() -> agent::render::RenderSources {
         #[cfg(not(feature = "gpu"))]
         effects: Box::new(|| None),
         counters: Box::new(counters),
+        water: Box::new(water),
+    }
+}
+
+/// The water's counts (`render_bridge::water_stats`): `render.stats`'
+/// `water`.
+fn water() -> Option<agent_proto::WaterStats> {
+    render_bridge::water_stats::snapshot().map(water_of)
+}
+
+fn water_of(c: render_bridge::water_stats::WaterCounts) -> agent_proto::WaterStats {
+    agent_proto::WaterStats { found: c.found, drawn: c.drawn, refused: c.refused }
+}
+
+#[cfg(test)]
+mod water_tests {
+    use super::*;
+
+    /// The three tables reach the wire field for field.
+    #[test]
+    fn the_water_counts_reach_the_wire() {
+        let mut c = render_bridge::water_stats::WaterCounts::default();
+        c.found.insert("oceans".into(), 1);
+        c.found.insert("edge_parts".into(), 12);
+        c.drawn.insert("oceans".into(), 30);
+        c.refused.insert("ocean_occluded".into(), 4);
+        c.refused.insert("ocean_gap:water ocean: program".into(), 2);
+        let v = serde_json::to_value(water_of(c)).unwrap();
+        assert_eq!(v["found"]["oceans"], 1);
+        assert_eq!(v["found"]["edge_parts"], 12);
+        assert_eq!(v["drawn"]["oceans"], 30);
+        assert_eq!(v["refused"]["ocean_occluded"], 4);
+        assert_eq!(v["refused"]["ocean_gap:water ocean: program"], 2);
     }
 }
 

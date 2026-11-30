@@ -194,14 +194,23 @@ impl ocean::Device for Live {
 /// The water end of a native game view. The alpha clear runs when layer
 /// six had no parts, the same bit tested by 0x3ba90.
 pub(crate) fn draw_scene(mem: &mut dyn GuestMemory, clear: bool, scratch: u32, fp: engine::light_constants::Fpu) {
-    let End::Ocean { definition, clear } = water_end(mem, 1, u8::from(clear)).end else { return };
+    let (definition, clear) = match water_end(mem, 1, u8::from(clear)).end {
+        End::Ocean { definition, clear } => (definition, clear),
+        // A BSP with no water definition has no ocean to count.
+        End::NoWater => return,
+        End::Still => return crate::water_stats::refused("ocean_still", 1),
+        End::NotDrawn => return crate::water_stats::refused("ocean_not_drawn", 1),
+    };
     let drawn = crate::gap::catch(|| {
         let host = crate::native_targets::host().unwrap_or_else(|| ocean_unported("host"));
         let mut device = Live { host, scratch, mxcsr: fp.mxcsr, x87_control: fp.x87_control };
         ocean::run(mem, &mut device, definition, clear, 0).unwrap_or_else(|cause| ocean_unported(cause));
     });
-    // A gap is logged and the ocean is not drawn.
-    drop(drawn);
+    // A gap is logged once by name ([`ocean_unported`]) and counted; the
+    // ocean is not drawn.
+    if let Err(gap) = drawn {
+        crate::water_stats::refused(&format!("ocean_gap:{gap}"), 1);
+    }
 }
 
 fn end_call(cpu: &mut runtime::CpuAbi, ctx: &mut runtime::ExecCtx, _addr: u32) -> Result<runtime::TransferAbi, runtime::GuestFault> {

@@ -470,6 +470,29 @@ pub struct RenderStats {
     pub effects: Option<EffectStats>,
     /// The frame-stats window's per-frame means of the render counters.
     pub counters: Value,
+    /// The water: surfaces the loaded BSP holds, draws made and draws not
+    /// made by reason. Absent before any water was counted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub water: Option<WaterStats>,
+}
+
+/// `render.stats`' `water` (docs/rewrites/native-render/world/native-water-fog.md,
+/// "Water counts"), each table by name.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WaterStats {
+    /// The surfaces the loaded BSP holds: `edge_materials`, `edge_parts`
+    /// (layer 6), `pool_shaders` (sorted layer 15), `oceans` (water
+    /// definitions whose ocean pass loaded).
+    pub found: BTreeMap<String, u64>,
+    /// Draws made since the start: `edge_views`, `oceans`, and
+    /// `oceans_block_cold` (oceans past a texture block the guest's cache
+    /// had not loaded).
+    pub drawn: BTreeMap<String, u64>,
+    /// Draws not made since the start, by reason: retail's gates
+    /// (`ocean_still`, `ocean_not_drawn`, `ocean_occluded`,
+    /// `ocean_empty_block`, `ocean_no_shader`) and gaps (`ocean_gap:<name>`,
+    /// `edge_load:<cause>`, `edge_upload`).
+    pub refused: BTreeMap<String, u64>,
 }
 
 /// `render.stats`' `effects`: counts since the game started.
