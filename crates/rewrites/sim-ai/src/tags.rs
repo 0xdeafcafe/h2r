@@ -70,6 +70,10 @@ pub struct StyleTag {
     pub byte_32: u8,
     /// `+0x24`: the stance index when `byte_32` is zero.
     pub word_24: u16,
+    /// `+0x29` to `+0x30`: eight signed bytes, each the one-based pick (zero for none) into one of the character's
+    /// blocks (`1e4c70` to `1e50c0`, in the order of the blocks at `+0x84`, `+0x8c`, `+0x9c`, `+0xa4`, `+0x94`,
+    /// `+0x7c`, `+0x6c`, `+0xac`).
+    pub picks: [u8; 8],
 }
 
 /// The words of a biped or vehicle definition `265290` reads.
@@ -414,7 +418,7 @@ impl AiTags {
                 }
                 b"styl" => {
                     let b = bytes(src, loc.address, 0x34)?;
-                    styles.insert(index, StyleTag { byte_31: u8_at(&b, 0x31), byte_32: u8_at(&b, 0x32), word_24: i16_at(&b, 0x24) as u16 });
+                    styles.insert(index, StyleTag { byte_31: u8_at(&b, 0x31), byte_32: u8_at(&b, 0x32), word_24: i16_at(&b, 0x24) as u16, picks: std::array::from_fn(|i| u8_at(&b, 0x29 + i)) });
                 }
                 _ => {}
             }

@@ -135,6 +135,9 @@ pub struct Ai {
     pub word_4f5768: i16,
     /// `0x5044d8` to `0x5047f4`: the flock direction tables `292130` fills in at init.
     pub flock_tables: crate::flocks::FlockTables,
+    /// `0x4f55b4` to `0x4f55cc` and `[0x51e9b0]`, `[0x51e9b4]`: the scratch buffers the path search borrows
+    /// (`1caae0`, `1cab80`).
+    pub scratch: crate::top_tail::ScratchPool,
 }
 
 impl Ai {
@@ -179,6 +182,7 @@ impl Ai {
             current_actor: u32::MAX,
             word_4f5768: 0,
             flock_tables: Default::default(),
+            scratch: Default::default(),
         }
     }
 }

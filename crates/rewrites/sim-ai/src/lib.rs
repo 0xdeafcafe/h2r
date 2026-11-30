@@ -32,6 +32,10 @@ pub mod fp;
 pub mod lifecycle;
 pub mod notices;
 pub mod swarms;
+pub mod top_tail;
+pub mod actor_tail;
+#[cfg(test)]
+mod tail_tests;
 pub mod update;
 
 // Lane 2.
@@ -64,6 +68,8 @@ pub fn all_ports() -> Vec<(&'static str, &'static [Port])> {
         ("store", store::PORTS),
         ("update", update::PORTS),
         ("notices", notices::PORTS),
+        ("top_tail", top_tail::PORTS),
+        ("actor_tail", actor_tail::PORTS),
         ("lifecycle", lifecycle::PORTS),
         ("actors", actors::PORTS),
         ("swarms", swarms::PORTS),
@@ -96,6 +102,8 @@ pub fn all_entries() -> Vec<(&'static str, &'static [Entry])> {
         ("store", store::ENTRIES),
         ("update", update::ENTRIES),
         ("notices", notices::ENTRIES),
+        ("top_tail", top_tail::ENTRIES),
+        ("actor_tail", actor_tail::ENTRIES),
         ("lifecycle", lifecycle::ENTRIES),
         ("actors", actors::ENTRIES),
         ("swarms", swarms::ENTRIES),
