@@ -126,11 +126,14 @@ pub struct GuestHost<'a> {
     /// The object a body asked to delete, which stopped it
     /// ([`Self::delete_object`]).
     pub deleting: Option<u32>,
+    /// A body asked to park its calling thread
+    /// ([`CommandScriptHost::park_thread`]).
+    pub parked: bool,
 }
 
 impl<'a> GuestHost<'a> {
     pub fn new(m: &'a mut dyn GuestMemory) -> Self {
-        Self { m, fault: None, deleting: None }
+        Self { m, fault: None, deleting: None, parked: false }
     }
 
     fn fail(&mut self, e: MemFault) -> Fault {
@@ -837,6 +840,13 @@ impl CommandScriptHost for GuestHost<'_> {
             m.write(script.wrapping_add(at), bytes)?;
             Ok(true)
         })
+    }
+    fn command_script_words(&mut self) -> HostResult<[u32; 2]> {
+        self.at(|m| Ok([m.u32(COMMAND_SCRIPT_ACTOR)?, m.u32(COMMAND_SCRIPT_CURRENT)?]))
+    }
+    fn park_thread(&mut self) -> HostResult<()> {
+        self.parked = true;
+        Ok(())
     }
     fn command_script_moving(&mut self) -> HostResult<bool> {
         self.at(|m| {

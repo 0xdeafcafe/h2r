@@ -59,6 +59,11 @@ pub enum SoundThen {
     /// The entry's `al` is a test (`0xbeb30`): when it is zero, `entry` runs
     /// with the one stack word `arg` (`0xb8540`, `0x2a14d0`); void.
     ThenIfZero { entry: u32, arg: u32 },
+    /// The builtin answers void; after the call, `len` bytes of 1 are stored
+    /// at `at` in the current command script's record (`[0x00502408]`'s data
+    /// at `[0x00502410] * 0xd4`): the `cs_face*` builtins' `+0x50` and
+    /// `+0x51` flags (`mov al,1; mov [esi+50h],al; mov [esi+51h],al`).
+    ScriptBytes { at: u32, len: u8 },
 }
 
 /// One call into a guest function: the sound system's, and the cache and

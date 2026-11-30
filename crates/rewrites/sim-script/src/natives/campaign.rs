@@ -7,9 +7,7 @@
 //! evaluator's disassembly (`h2 disasm`).
 //!
 //! Not here, because the retail body is not one engine call this layer can
-//! reach: `cs_approach_stop` (`0x2a8370`) also stores -3 in the calling
-//! thread's wait word (`[[0x004f9384] + 0x44] + 0x418 * thread + 8`), and a
-//! body does not reach the thread; `game_won`, `game_safe_to_save`,
+//! reach: `game_won`, `game_safe_to_save`,
 //! `ai_erase_all`, `ai_scene`, `ai_trigger_test`,
 //! `unit_get_custom_animation_time` and `play_credits` reach guest code
 //! with no port yet (docs/formats/hs/hs_vm.md, "The gaps left").

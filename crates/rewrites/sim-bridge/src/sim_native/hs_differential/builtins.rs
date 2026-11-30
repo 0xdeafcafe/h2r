@@ -692,7 +692,9 @@ fn the_rust_builtin_bodies_match_their_lifted_evaluators() {
         println!("{name}: {} cases match", ran.get(&evaluate).copied().unwrap_or(0));
         assert!(
             ran.contains_key(&evaluate) || SOUND_CALLS.contains(&evaluate) || CAMPAIGN_UNCASED.contains(&evaluate)
-                || CALL_ONLY.contains(&evaluate) || CINEMATIC_CALL_ONLY.contains(&evaluate),
+                || CALL_ONLY.contains(&evaluate) || CINEMATIC_CALL_ONLY.contains(&evaluate)
+                || sim_script::natives::guest_calls::SPECS.iter().any(|s| s.evaluate == evaluate)
+                || sim_script::natives::cs_commands::SPECS.iter().any(|s| s.evaluate == evaluate),
             "{name} has no case"
         );
     }
@@ -924,6 +926,18 @@ fn ported_cases(w: &World, game: (u32, u16, u8, u16), cases: &mut Vec<Case>) {
             add(0x002a_85e0, &[status], pokes(), game);
         }
         add(0x002a_7240, &[], pokes(), game);
+        // The commands that only store fields (`natives::cs_commands`): the
+        // look flag and target, the shoot byte, the vehicle speed. The ones
+        // that park their thread or call the AI entries are checked against
+        // their disassembly in `sim_script::natives::tests::cs_commands`.
+        for on in [0u32, 1, 0x100] {
+            add(0x002a_72a0, &[on, 0x0007_0003], pokes(), game);
+            add(0x002a_7350, &[on, 0xe000_0001], pokes(), game);
+            add(0x002a_76f0, &[on], pokes(), game);
+        }
+        for speed in [2.0f32, 0.0, -1.0, f32::NAN, 1e-30] {
+            add(0x002a_77d0, &[speed.to_bits()], pokes(), game);
+        }
     }
 
     // The effects, the fade, the physics and render globals.

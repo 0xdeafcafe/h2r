@@ -952,6 +952,11 @@ impl Engine for GuestEngine<'_> {
             }
         })
     }
+    /// A body that parked its thread ([`builtins::take_park`]): -3, which
+    /// stops the thread until its command script's advance releases it.
+    fn thread_wake(&mut self, thread: u16) -> Option<i32> {
+        builtins::take_park(thread).then_some(-3)
+    }
     fn object_type(&mut self, object: u32) -> Option<u8> {
         self.at(|m| match Self::object(m, object)? {
             Some(at) => Ok(Some(m.u8(at.wrapping_add(TYPE))?)),

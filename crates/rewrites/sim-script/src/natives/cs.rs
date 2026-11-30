@@ -1,10 +1,10 @@
 //! The command script flags: the `cs_` builtins that store one field of the
 //! running command script's record and wait for nothing (`0x2a7240`,
 //! `0x2a7e80`, `0x2a83b0`..`0x2a8910`). Each body is checked against its
-//! evaluator's disassembly (`h2 disasm`). The `cs_` builtins that also park
-//! their thread (`cs_go_to`, `cs_fly_to`, `cs_shoot`, `cs_set_behavior`,
-//! ...) set the thread's wait word, which a body does not reach, and the
-//! rest call the AI's own command-script entries: neither has a Rust body.
+//! evaluator's disassembly (`h2 disasm`). The `cs_` builtins that store an
+//! atom, call the AI's command-script entries or park their thread
+//! (`cs_go_to`, `cs_fly_to`, `cs_set_behavior`, ...) are in
+//! [`super::cs_commands`].
 use super::{Body, Host, HostResult, Spec, VOID, answer};
 use hs::vm::Cell;
 
@@ -41,6 +41,18 @@ pub trait CommandScriptHost {
     /// actor (`[0x004f55f0]`, `0x888` bytes a record) has the byte `+0x50c`
     /// set and the word `+0x504` equal to 1.
     fn command_script_moving(&mut self) -> HostResult<bool>;
+    /// The command script context words `[0x0050240c]` (the actor index) and
+    /// `[0x00502410]` (the script index), -1 each when no script runs. The
+    /// command script update `0x258880` sets both around the run of the
+    /// script's thread (`0x209580`) and clears them after, so a `cs_` builtin
+    /// that runs on that thread finds them set; one that runs on any other
+    /// thread finds -1 and skips its stores.
+    fn command_script_words(&mut self) -> HostResult<[u32; 2]>;
+    /// The calling thread waits for its command: its wake word is set to -3
+    /// once the builtin has answered, which stops the thread until the
+    /// command script's advance releases it (`engine::hs_runtime::builtins`
+    /// hands it to the VM, `hs::vm::Engine::thread_wake`).
+    fn park_thread(&mut self) -> HostResult<()>;
 }
 
 pub const SPECS: &[Spec] = &[
