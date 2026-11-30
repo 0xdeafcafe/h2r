@@ -624,6 +624,26 @@ points! { ALL;
     AI_PROP_REF_OF @ 0x0025_d770: [fn(actor: eax, object: stack 0) -> eax ret 4]; "docs/engine/ai-port-plan.md";
     /// The clump's prop of an object, none when it has none.
     AI_CLUMP_PROP @ 0x0026_b230: [fn(clump: ecx, object: edi) -> eax ret 0]; "docs/engine/ai-port-plan.md";
+    /// The player-notice walk: finds the actor that noticed, with a flag choosing whether it counts.
+    AI_PLAYER_NOTICE @ 0x001c_a2d0: [fn(flag: stack 0) -> eax ret 4]; "docs/engine/ai-port-plan.md";
+    /// `1ca2d0` without the flag; the actor found goes to `out`.
+    AI_PLAYER_NOTICE_ACTOR @ 0x001c_a630: [fn(out: stack 0) -> al ret 4]; "docs/engine/ai-port-plan.md";
+    /// Resets an actor: its layers, swarm, references and target are let go; false when it stays idle.
+    AI_ACTOR_RESET @ 0x001e_1500: [fn(actor: stack 0) -> al ret 4]; "docs/engine/ai-port-plan.md";
+    /// Clears an actor's prop references and their tracks.
+    AI_ACTOR_CLEAR_REFS @ 0x001e_23c0: [fn(actor: stack 0) ret 4]; "docs/engine/ai-port-plan.md";
+    /// Notes damage on an actor: its kind, the carrier and the amount.
+    AI_ACTOR_DAMAGE_NOTE @ 0x001e_2570: [fn(actor: stack 0, kind: stack 1, carrier: stack 2, amount: stack 3, vector: stack 4) ret 20]; "docs/engine/ai-port-plan.md";
+    /// The first dword of a character tag's first `+0x34` element, 0 for none.
+    AI_CHARACTER_FLAGS @ 0x001e_4990: [fn(character: ecx) -> eax ret 0]; "docs/engine/ai-port-plan.md";
+    /// Takes a free prop-reference slot for an object and starts its track.
+    AI_PROP_REF_TAKE @ 0x0025_c570: [fn(actor: eax, object: stack 0, kind: stack 1) -> eax ret 8]; "docs/engine/ai-port-plan.md";
+    /// The prop-reference sweep: stale actors' references and tracks are let go.
+    AI_PROP_REFS_SWEEP @ 0x0025_db60: [fn() -> al ret 0]; "docs/engine/ai-port-plan.md";
+    /// Drops an object's swarm block from its actor.
+    AI_SWARM_OBJECT_DROP @ 0x0028_fc50: [fn(object: eax, swarm: edi, flag: stack 0) ret 4]; "docs/engine/ai-port-plan.md";
+    /// Sets every swarm object's `+0x20` word to none.
+    AI_SWARM_OBJECTS_CLEAR @ 0x0028_fdf0: [fn(swarm: eax) ret 0]; "docs/engine/ai-port-plan.md";
     /// Enters native postcombat behavior.
     AI_POSTCOMBAT_ENTER @ 0x001b_4240: [fn(actor: stack 0, state: stack 1) -> al ret 8]; "docs/halo1/ai.md";
     HS_CONVERSATION_MAP_DISPOSE @ 0x0020_9290: [fn() ret 0]; "docs/halo1/ai.md";

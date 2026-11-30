@@ -25,22 +25,27 @@ use sim_world::{Rng, Tick};
 
 use crate::sim_ai_host::GuestHost;
 
-/// The entries the AI row or a lifted allocation keeps, and the entries
-/// declared for the differential harness only (no point yet): not hooked.
-const NOT_INSTALLED: [u32; 12] = [
-    0x001c_83c0, 0x0025_c170,
-    0x001c_a2d0, 0x001c_a630, 0x001e_1500, 0x001e_23c0, 0x001e_2570,
-    0x001e_4990, 0x0025_c570, 0x0025_db60, 0x0028_fc50, 0x0028_fdf0,
-];
+/// The entries the AI row or a lifted allocation keeps: not hooked.
+const NOT_INSTALLED: [u32; 2] = [0x001c_83c0, 0x0025_c170];
 
 /// The point of each installed entry, by address.
-const POINTS: [&Point; 6] = [
+const POINTS: [&Point; 16] = [
     &points::AI_ACTOR_FOUND,
     &points::AI_SCRIPT_TIMER,
     &points::AI_TARGET_REPORT,
     &points::AI_PROP_REF_OF,
     &points::AI_CLUMP_PROP,
     &points::AI_TARGET_SCORE,
+    &points::AI_PLAYER_NOTICE,
+    &points::AI_PLAYER_NOTICE_ACTOR,
+    &points::AI_ACTOR_RESET,
+    &points::AI_ACTOR_CLEAR_REFS,
+    &points::AI_ACTOR_DAMAGE_NOTE,
+    &points::AI_CHARACTER_FLAGS,
+    &points::AI_PROP_REF_TAKE,
+    &points::AI_PROP_REFS_SWEEP,
+    &points::AI_SWARM_OBJECT_DROP,
+    &points::AI_SWARM_OBJECTS_CLEAR,
 ];
 
 fn point_of(addr: u32) -> &'static Point {
