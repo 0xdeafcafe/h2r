@@ -433,6 +433,18 @@ its lifted evaluator in `hs_builtin` goes in `scripts/hs-gen-dropped.txt`.
 Leaves with no port are listed by callee. `scripts/hs-gen.py --emit --eval
 0xADDR=name` adds evaluators the census does not reach.
 
+The AI leaves (`0x2732e0` `ai_vitality_pinned`, `0x273f30` `ai_swarm_count`,
+`0x274090` `ai_fighting_count`, `0x275d70` `ai_spawn_count`, `0x275eb0`
+`ai_vehicle_reserve_seat`, `0x275fc0` `ai_vehicle_reserve`, `0x276050`
+`ai_combat_status`, `0x2766f0` `cs_command_script_running`, `0x276770`
+`cs_command_script_queued`, `0x277380` `cs_stop_custom_animation`) walk the
+AI reference through `hs_runtime/ai.rs` (`Walk`, `Tree`) over guest memory.
+A register input of the leaf call is read from `ecx`, `edx`, `eax`, `ebx`,
+`esi`, `edi`, then `xmm0..7`. Callees with no port are named gaps:
+`0x1a6fe0` (`ai_fighting_count` of an actor) and `0x11b710`
+(`cs_stop_custom_animation`) log once and leave the answer or animation
+unchanged. `0x274470` (`ai_enter_squad_vehicles`) has no port yet.
+
 `camera_control` (`0x2a8970`, leaf `0x155a30`) and `camera_set` (`0x2a89b0`,
 leaf `0x16c2f0`) are ported leaves. `camera_control off` classifies each
 player's unit with `classify_seat` (`0x155810`, with `0xbadc0`, `0x10f5f0`,

@@ -3,6 +3,7 @@
 //! function, hand-written once: the generator emits the evaluator, its host
 //! method and its cases for every leaf named here, and lists the leaves it
 //! finds with no port by callee.
+use super::super::ai::{self, NONE};
 use guest_layout::memory::{GuestMemory, MemFault};
 use sim_core::det::{self, Fp, X87};
 
@@ -488,4 +489,331 @@ fn axes(fp: &mut Fp, yaw: u32, pitch: u32, roll: u32) -> ([u32; 3], [u32; 3]) {
     let uy = fp.sub(0, cp_sr);
     let uz = fp.mul(cp, cr);
     ([fx, fy, fz], [ux, uy, uz])
+}
+
+// ------------------------------------------------------------------ AI leaves
+//
+// The AI builtins' leaves walk the actors, squads and groups an AI reference
+// names (`ai::Walk`, `ai::Tree`: iterator setup `0x00272d90`, step
+// `0x00272e20`) over the datum arrays in guest memory; `sim-ai`'s store has
+// no typed view the host can reach yet.
+
+/// The tag table pointer (`[0x004e3b44]`, sixteen bytes a tag, the data
+/// pointer at `+8`), the command script array pointer (`[0x00502408]`,
+/// `0xd4` bytes a record), the command script actor and its marker
+/// (`[0x0050240c]`, `[0x00502410]`) and the pinned health limit real.
+const TAGS: u32 = 0x004e_3b44;
+const COMMAND_SCRIPTS: u32 = 0x0050_2408;
+const SCRIPT_ACTOR: u32 = 0x0050_240c;
+const SCRIPT_ACTIVE: u32 = 0x0050_2410;
+const PINNED_LIMIT: u32 = 0x0045_df24;
+const COMMAND_SCRIPT: u32 = 0xd4;
+/// The scenario's group count (`[0x004e0350] + 0x158`).
+const GROUP_COUNT: u32 = 0x158;
+/// A unit's running custom animation: the word at `+0x12a` of an object
+/// body offsets to a block whose `+0x7c` holds the animation's id.
+const CUSTOM_ANIMATION: u32 = 0x0e00_00c2;
+
+/// The data pointer of the tag a handle names.
+fn tag_data(m: &dyn GuestMemory, handle: u32) -> Result<u32, MemFault> {
+    m.u32(m.u32(TAGS)?.wrapping_add((handle & 0xffff) << 4).wrapping_add(8))
+}
+
+/// Whether an object body is pinned (`0x002732e0`'s test): its health is
+/// at or under the limit real, and either its flag word's bit 14 is set or
+/// the first byte of its model's list at `+0x64` has its sign bit set
+/// (`+0x60` of the model's tag counts them).
+fn pinned(m: &dyn GuestMemory, body: u32) -> Result<bool, MemFault> {
+    let model = m.u32(tag_data(m, m.u32(body)?)?.wrapping_add(0x38))?;
+    let mut list = 0;
+    if model != NONE {
+        let tag = tag_data(m, model)?;
+        if m.i32(tag.wrapping_add(0x60))? > 0 {
+            list = m.u32(tag.wrapping_add(0x64))?;
+        }
+    }
+    let flagged = (m.u16(body.wrapping_add(0x10a))? >> 14) & 1 != 0;
+    if !flagged && (list == 0 || (m.u8(list)? as i8) >= 0) {
+        return Ok(false);
+    }
+    // `comiss limit, health; jb`: an unordered compare is not pinned.
+    Ok(f32::from_bits(m.u32(PINNED_LIMIT)?) >= f32::from_bits(m.u32(body.wrapping_add(0xec))?))
+}
+
+/// `0x002732e0(ai)`: whether every actor the reference names is pinned (true
+/// with none). An actor with a unit tests the unit's body; one without
+/// tests each object of its link's chain, stopping at the first that is not.
+pub fn leaf_002732e0(m: &mut dyn GuestMemory, ai: u32) -> Result<u32, MemFault> {
+    let mut walk = ai::Walk::new(m, ai)?;
+    while let Some(actor) = walk.step(m)? {
+        let unit = m.u32(actor.wrapping_add(ai::ACTOR_UNIT))?;
+        if unit != NONE {
+            if !pinned(m, ai::body(m, unit)?)? {
+                return Ok(0);
+            }
+            continue;
+        }
+        let link = m.u32(actor.wrapping_add(ai::ACTOR_LINK))?;
+        if link == NONE {
+            continue;
+        }
+        let mut object = m.u32(ai::row(m, ai::LINKS, link, ai::LINK)?.wrapping_add(ai::LINK_OBJECT))?;
+        for _ in 0..ai::LIMIT {
+            if object == NONE {
+                break;
+            }
+            let next = ai::chain_next(m, object)?;
+            if !pinned(m, ai::body(m, object)?)? {
+                return Ok(0);
+            }
+            object = next;
+        }
+    }
+    Ok(1)
+}
+
+/// `0x00273f30(ai, 1, 0, 0)` (`ai_swarm_count`): the sum of the squads'
+/// totals, as a word. The walk is `ai::counts`'s.
+pub fn leaf_00273f30(m: &mut dyn GuestMemory, ai: u32) -> Result<u32, MemFault> {
+    Ok(u32::from(ai::counts(m, ai, 1)?.sum as u16))
+}
+
+/// `0x001e1de0(actor)`: whether the actor is awake (byte `+9`), has more
+/// than two in word `+0x328`, a word `+0x306` within twenty game ticks, and
+/// no behaviour layer for index `0x38` (`0x001a6fe0`, not ported: the
+/// actor is then not ready).
+fn actor_ready(m: &dyn GuestMemory, handle: u32) -> Result<bool, MemFault> {
+    let actor = ai::row(m, ai::ACTORS, handle, ai::ACTOR)?;
+    if m.u8(actor.wrapping_add(9))? == 0 || (m.u16(actor.wrapping_add(0x328))? as i16) <= 2 {
+        return Ok(false);
+    }
+    let rate = i32::from(m.u16(m.u32(GAME_TIME)?.wrapping_add(2))? as i16);
+    if i32::from(m.u16(actor.wrapping_add(0x306))? as i16) > rate.wrapping_mul(20) {
+        return Ok(false);
+    }
+    Ok(logging::gap!(
+        false,
+        "ai_fighting_count: the behaviour layer lookup 0x1a6fe0 (actor {handle:#x}, index 0x38) is not ported; the actor is counted as not fighting"
+    ))
+}
+
+/// `0x00274090(ai)` (`ai_fighting_count`): a squad's word at `+0x16` (the
+/// index under the scenario's encounter count), a group's word at `+0x2c`
+/// (under its group count), or for an actor or member 1 when it is ready.
+pub fn leaf_00274090(m: &mut dyn GuestMemory, ai: u32) -> Result<u32, MemFault> {
+    let index = ai & 0xffff;
+    let encounters = m.u32(ai::ENCOUNTERS)?;
+    Ok(match ai >> 30 {
+        0 if (index as i32) < m.i32(encounters.wrapping_add(ai::ENCOUNTER_COUNT))? => {
+            u32::from(m.u16(ai::row(m, ai::SQUADS, index, ai::SQUAD)?.wrapping_add(0x16))?)
+        }
+        1 if (index as i32) < m.i32(encounters.wrapping_add(GROUP_COUNT))? => {
+            u32::from(m.u16(ai::row(m, ai::GROUPS, index, ai::GROUP)?.wrapping_add(0x2c))?)
+        }
+        2 | 3 => {
+            let actor = ai::actor_handle(m, ai)?;
+            u32::from(actor != NONE && actor_ready(m, actor)?)
+        }
+        _ => 0,
+    })
+}
+
+/// `0x00275d70(ai)` (`ai_spawn_count`): the sum of the squads' words at
+/// `+0x24`: one squad, a group's subtree, or none for an actor reference.
+pub fn leaf_00275d70(m: &mut dyn GuestMemory, ai: u32) -> Result<u32, MemFault> {
+    let spawned = |m: &dyn GuestMemory, squad: u32| -> Result<u16, MemFault> {
+        m.u16(ai::row(m, ai::SQUADS, squad, ai::SQUAD)?.wrapping_add(0x24))
+    };
+    let mut sum = 0u16;
+    match ai >> 30 {
+        0 => sum = spawned(m, ai & 0xffff)?,
+        1 => {
+            let mut tree = ai::Tree::new(m, ai & 0xffff)?;
+            for _ in 0..ai::LIMIT {
+                if !tree.step(m)? {
+                    break;
+                }
+                sum = sum.wrapping_add(spawned(m, tree.squad)?);
+            }
+        }
+        _ => {}
+    }
+    Ok(u32::from(sum))
+}
+
+/// One entry of `0x000c8a40`'s list: the object, the marker's index in it
+/// and the marker's record.
+struct Seat {
+    object: u32,
+    index: u16,
+    marker: u32,
+}
+
+/// `0x000c8a40(object, list, count, max)`: the seat markers of a vehicle
+/// or unit (type 0 or 1, bit 2 of byte `+0x10a` clear: the tag's
+/// `0xb0`-byte markers at `[+0x1cc]`, count `[+0x1c8]`), then those of its
+/// children (`+0x10` first, `+0xc` next, type 0 or 1 with bit 26 of `+4`),
+/// until `max` are listed. The count is a signed word.
+fn seats(m: &dyn GuestMemory, handle: u32, out: &mut Vec<Seat>, max: i16) -> Result<(), MemFault> {
+    let full = |out: &Vec<Seat>| out.len() as i16 >= max;
+    if full(out) {
+        return Ok(());
+    }
+    let row = ai::row(m, OBJECTS, handle, ai::OBJECT)?;
+    let body = m.u32(row.wrapping_add(8))?;
+    if (1u32 << (m.u8(row.wrapping_add(3))? & 31)) & 3 != 0 && (m.u8(body.wrapping_add(0x10a))? >> 2) & 1 == 0 {
+        let tag = tag_data(m, m.u32(body)?)?;
+        let mut index = 0u32;
+        while (index as i32) < m.i32(tag.wrapping_add(0x1c8))? {
+            if full(out) {
+                return Ok(());
+            }
+            let marker = m.u32(tag.wrapping_add(0x1cc))?.wrapping_add(index.wrapping_mul(0xb0));
+            out.push(Seat { object: handle, index: index as u16, marker });
+            index += 1;
+        }
+    }
+    if full(out) {
+        return Ok(());
+    }
+    let mut child = m.u32(body.wrapping_add(0x10))?;
+    for _ in 0..ai::LIMIT {
+        if child == NONE {
+            break;
+        }
+        let at = ai::body(m, child)?;
+        if (1u32 << (m.u8(at.wrapping_add(0xaa))? & 31)) & 3 != 0 && (m.u32(at.wrapping_add(4))? >> 26) & 1 != 0 {
+            seats(m, child, out, max)?;
+        }
+        child = m.u32(at.wrapping_add(0xc))?;
+    }
+    Ok(())
+}
+
+/// `0x00275eb0(seat, reserve, vehicle)` (`ai_vehicle_reserve_seat`): set
+/// (or clear) the reservation bit of the named seat in the word at
+/// `+0x3b0` of the unit that owns the first marker of that name: 1 when
+/// one was found, else 0.
+pub fn leaf_00275eb0(m: &mut dyn GuestMemory, seat: u32, reserve: u8, vehicle: u32) -> Result<u32, MemFault> {
+    if vehicle == NONE {
+        return Ok(0);
+    }
+    let mut list = Vec::new();
+    seats(m, vehicle, &mut list, 0x40)?;
+    for entry in &list {
+        if m.u32(entry.marker.wrapping_add(4))? != seat {
+            continue;
+        }
+        let row = ai::row(m, OBJECTS, entry.object, ai::OBJECT)?;
+        if m.u8(row.wrapping_add(3))? != 1 {
+            continue;
+        }
+        let at = m.u32(row.wrapping_add(8))?.wrapping_add(0x3b0);
+        let bit = 1u32 << (entry.index as u8 & 31);
+        let word = m.u32(at)?;
+        m.set_u32(at, if reserve != 0 { word | bit } else { word & !bit })?;
+        return Ok(1);
+    }
+    Ok(0)
+}
+
+/// `0x00275fc0(reserve, vehicle)` (`ai_vehicle_reserve`): set the seat word
+/// at `+0x3b0` of every unit on the vehicle's markers to all ones (or none),
+/// once per run of the same unit; 1 unless the vehicle is none.
+pub fn leaf_00275fc0(m: &mut dyn GuestMemory, reserve: u8, vehicle: u32) -> Result<u32, MemFault> {
+    if vehicle == NONE {
+        return Ok(0);
+    }
+    let mut list = Vec::new();
+    seats(m, vehicle, &mut list, 0x40)?;
+    let mut last = NONE;
+    for entry in &list {
+        if entry.object == last {
+            continue;
+        }
+        let row = ai::row(m, OBJECTS, entry.object, ai::OBJECT)?;
+        if m.u8(row.wrapping_add(3))? == 1 {
+            m.set_u32(m.u32(row.wrapping_add(8))?.wrapping_add(0x3b0), if reserve != 0 { u32::MAX } else { 0 })?;
+        }
+        last = entry.object;
+    }
+    Ok(1)
+}
+
+/// `0x00276050(ai)` (`ai_combat_status`): the greatest of the actors' words
+/// at `+0x86`, 0 at least.
+pub fn leaf_00276050(m: &mut dyn GuestMemory, ai: u32) -> Result<u32, MemFault> {
+    let mut best = 0i16;
+    let mut walk = ai::Walk::new(m, ai)?;
+    while let Some(actor) = walk.step(m)? {
+        best = best.max(m.u16(actor.wrapping_add(0x86))? as i16);
+    }
+    Ok(u32::from(best as u16))
+}
+
+/// `0x002766f0(script, ai)` (`cs_command_script_running`): whether an actor
+/// of the reference runs the command script (its record's `+0x34`, the
+/// actor's handle at `+0x85c`).
+pub fn leaf_002766f0(m: &mut dyn GuestMemory, script: u16, ai: u32) -> Result<u32, MemFault> {
+    let script = script as i16 as i32 as u32;
+    let mut walk = ai::Walk::new(m, ai)?;
+    while let Some(actor) = walk.step(m)? {
+        let handle = m.u32(actor.wrapping_add(0x85c))?;
+        if handle != NONE && m.u32(ai::row(m, COMMAND_SCRIPTS, handle, COMMAND_SCRIPT)?.wrapping_add(0x34))? == script {
+            return Ok(1);
+        }
+    }
+    Ok(0)
+}
+
+/// `0x00276770(ai, script)` (`cs_command_script_queued`): whether the
+/// script is on an actor's queue, a chain from `+0x858` through each
+/// record's `+0x3c`.
+pub fn leaf_00276770(m: &mut dyn GuestMemory, ai: u32, script: u16) -> Result<u32, MemFault> {
+    let script = script as i16 as i32 as u32;
+    let mut walk = ai::Walk::new(m, ai)?;
+    while let Some(actor) = walk.step(m)? {
+        let mut handle = m.u32(actor.wrapping_add(0x858))?;
+        for _ in 0..ai::LIMIT {
+            if handle == NONE {
+                break;
+            }
+            let record = ai::row(m, COMMAND_SCRIPTS, handle, COMMAND_SCRIPT)?;
+            if m.u32(record.wrapping_add(0x34))? == script {
+                return Ok(1);
+            }
+            handle = m.u32(record.wrapping_add(0x3c))?;
+        }
+    }
+    Ok(0)
+}
+
+/// `0x0011b930(unit)`: whether the unit plays a custom animation: its body's
+/// animation block (`+0x12a`) names an animation, a graph and a state, and
+/// its word at `+0x7c` is the custom animation id.
+fn custom_animation_playing(m: &dyn GuestMemory, unit: u32) -> Result<bool, MemFault> {
+    if unit == NONE {
+        return Ok(false);
+    }
+    let body = ai::body(m, unit)?;
+    let block = body.wrapping_add(i32::from(m.u16(body.wrapping_add(0x12a))? as i16) as u32);
+    if m.u32(block.wrapping_add(0x68))? == NONE || m.u32(block)? == NONE || m.u16(block.wrapping_add(6))? == 0xffff {
+        return Ok(false);
+    }
+    Ok(m.u32(block.wrapping_add(0x7c))? == CUSTOM_ANIMATION)
+}
+
+/// `0x00277380()` (`cs_stop_custom_animation`): with a command script
+/// running, stop the custom animation of its actor's unit (`0x0011b710`,
+/// not ported: the animation keeps playing).
+pub fn leaf_00277380(m: &mut dyn GuestMemory) -> Result<(), MemFault> {
+    if m.u32(SCRIPT_ACTIVE)? == NONE {
+        return Ok(());
+    }
+    let handle = m.u32(SCRIPT_ACTOR)?;
+    let unit = m.u32(ai::row(m, ai::ACTORS, handle, ai::ACTOR)?.wrapping_add(ai::ACTOR_UNIT))?;
+    if custom_animation_playing(m, unit)? {
+        logging::gap!((), "cs_stop_custom_animation: the animation stop 0x11b710 (unit {unit:#x}, name 0x7000101) is not ported; the custom animation keeps playing");
+    }
+    Ok(())
 }

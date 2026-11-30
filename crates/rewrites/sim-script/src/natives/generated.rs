@@ -11,6 +11,26 @@ pub trait GeneratedHost {
     fn leaf_000bbfc0(&mut self, a0: u32, a1: u32, a2: u32, a3: u32, a4: u32) -> HostResult<()>;
     /// The guest leaf `0x000bc070` of `cinematic_lighting_set_secondary_light` (`0x002a22d0`).
     fn leaf_000bc070(&mut self, a0: u32, a1: u32, a2: u32, a3: u32, a4: u32) -> HostResult<()>;
+    /// The guest leaf `0x002732e0` of `ai_vitality_pinned` (`0x002a5120`).
+    fn leaf_002732e0(&mut self, a0: u32) -> HostResult<u32>;
+    /// The guest leaf `0x00274090` of `ai_fighting_count` (`0x002a58f0`).
+    fn leaf_00274090(&mut self, a0: u32) -> HostResult<u32>;
+    /// The guest leaf `0x00273f30` of `ai_swarm_count` (`0x002a5a70`).
+    fn leaf_00273f30(&mut self, a3: u32) -> HostResult<u32>;
+    /// The guest leaf `0x00275d70` of `ai_spawn_count` (`0x002a5c60`).
+    fn leaf_00275d70(&mut self, a0: u32) -> HostResult<u32>;
+    /// The guest leaf `0x00275eb0` of `ai_vehicle_reserve_seat` (`0x002a5e00`).
+    fn leaf_00275eb0(&mut self, a0: u32, a1: u8, a2: u32) -> HostResult<u32>;
+    /// The guest leaf `0x00275fc0` of `ai_vehicle_reserve` (`0x002a5e60`).
+    fn leaf_00275fc0(&mut self, a0: u8, a1: u32) -> HostResult<u32>;
+    /// The guest leaf `0x00276050` of `ai_combat_status` (`0x002a61b0`).
+    fn leaf_00276050(&mut self, a0: u32) -> HostResult<u32>;
+    /// The guest leaf `0x002766f0` of `cs_command_script_running` (`0x002a6810`).
+    fn leaf_002766f0(&mut self, a0: u16, a1: u32) -> HostResult<u32>;
+    /// The guest leaf `0x00276770` of `cs_command_script_queued` (`0x002a6870`).
+    fn leaf_00276770(&mut self, a0: u32, a1: u16) -> HostResult<u32>;
+    /// The guest leaf `0x00277380` of `cs_stop_custom_animation` (`0x002a7cd0`).
+    fn leaf_00277380(&mut self) -> HostResult<()>;
     /// The guest leaf `0x00155a30` of `camera_control` (`0x002a8970`).
     fn leaf_00155a30(&mut self, a0: u8) -> HostResult<()>;
     /// The guest leaf `0x0016c2f0` of `camera_set` (`0x002a89b0`).
@@ -25,6 +45,16 @@ pub const SPECS: &[Spec] = &[
     Spec::new(0x002a1720, "object_set_function_variable", object_set_function_variable as Body),
     Spec::new(0x002a2280, "cinematic_lighting_set_primary_light", cinematic_lighting_set_primary_light as Body),
     Spec::new(0x002a22d0, "cinematic_lighting_set_secondary_light", cinematic_lighting_set_secondary_light as Body),
+    Spec::new(0x002a5120, "ai_vitality_pinned", ai_vitality_pinned as Body),
+    Spec::new(0x002a58f0, "ai_fighting_count", ai_fighting_count as Body),
+    Spec::new(0x002a5a70, "ai_swarm_count", ai_swarm_count as Body),
+    Spec::new(0x002a5c60, "ai_spawn_count", ai_spawn_count as Body),
+    Spec::new(0x002a5e00, "ai_vehicle_reserve_seat", ai_vehicle_reserve_seat as Body),
+    Spec::new(0x002a5e60, "ai_vehicle_reserve", ai_vehicle_reserve as Body),
+    Spec::new(0x002a61b0, "ai_combat_status", ai_combat_status as Body),
+    Spec::new(0x002a6810, "cs_command_script_running", cs_command_script_running as Body),
+    Spec::new(0x002a6870, "cs_command_script_queued", cs_command_script_queued as Body),
+    Spec::new(0x002a7cd0, "cs_stop_custom_animation", cs_stop_custom_animation as Body),
     Spec::new(0x002a8970, "camera_control", camera_control as Body),
     Spec::new(0x002a89b0, "camera_set", camera_set as Body),
     Spec::new(0x002ab740, "controller_get_look_invert", controller_get_look_invert as Body),
@@ -46,6 +76,57 @@ fn cinematic_lighting_set_primary_light(h: &mut dyn Host, args: &[Cell]) -> Host
 /// `0x002a22d0` (`cinematic_lighting_set_secondary_light`): the unpacked cells to the leaf `0x000bc070`.
 fn cinematic_lighting_set_secondary_light(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
     h.leaf_000bc070(args[0].0, args[1].0, args[2].0, args[3].0, args[4].0)?;
+    Ok(VOID)
+}
+
+/// `0x002a5120` (`ai_vitality_pinned`): the unpacked cells to the leaf `0x002732e0`.
+fn ai_vitality_pinned(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
+    Ok(Cell(h.leaf_002732e0(args[0].0)?))
+}
+
+/// `0x002a58f0` (`ai_fighting_count`): the unpacked cells to the leaf `0x00274090`.
+fn ai_fighting_count(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
+    Ok(Cell(h.leaf_00274090(args[0].0)?))
+}
+
+/// `0x002a5a70` (`ai_swarm_count`): the unpacked cells to the leaf `0x00273f30`.
+fn ai_swarm_count(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
+    Ok(Cell(h.leaf_00273f30(args[0].0)?))
+}
+
+/// `0x002a5c60` (`ai_spawn_count`): the unpacked cells to the leaf `0x00275d70`.
+fn ai_spawn_count(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
+    Ok(Cell(h.leaf_00275d70(args[0].0)?))
+}
+
+/// `0x002a5e00` (`ai_vehicle_reserve_seat`): the unpacked cells to the leaf `0x00275eb0`.
+fn ai_vehicle_reserve_seat(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
+    Ok(Cell(h.leaf_00275eb0(args[1].0, args[2].0 as u8, args[0].0)?))
+}
+
+/// `0x002a5e60` (`ai_vehicle_reserve`): the unpacked cells to the leaf `0x00275fc0`.
+fn ai_vehicle_reserve(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
+    Ok(Cell(h.leaf_00275fc0(args[1].0 as u8, args[0].0)?))
+}
+
+/// `0x002a61b0` (`ai_combat_status`): the unpacked cells to the leaf `0x00276050`.
+fn ai_combat_status(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
+    Ok(Cell(h.leaf_00276050(args[0].0)?))
+}
+
+/// `0x002a6810` (`cs_command_script_running`): the unpacked cells to the leaf `0x002766f0`.
+fn cs_command_script_running(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
+    Ok(Cell(h.leaf_002766f0(args[1].0 as u16, args[0].0)?))
+}
+
+/// `0x002a6870` (`cs_command_script_queued`): the unpacked cells to the leaf `0x00276770`.
+fn cs_command_script_queued(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
+    Ok(Cell(h.leaf_00276770(args[0].0, args[1].0 as u16)?))
+}
+
+/// `0x002a7cd0` (`cs_stop_custom_animation`): the unpacked cells to the leaf `0x00277380`.
+fn cs_stop_custom_animation(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
+    h.leaf_00277380()?;
     Ok(VOID)
 }
 
@@ -84,6 +165,46 @@ impl GeneratedHost for super::tests::Mock {
     fn leaf_000bc070(&mut self, a0: u32, a1: u32, a2: u32, a3: u32, a4: u32) -> HostResult<()> {
         let _ = (a0, a1, a2, a3, a4,);
         unreachable!("the host's leaf_000bc070 is run by the differential")
+    }
+    fn leaf_002732e0(&mut self, a0: u32) -> HostResult<u32> {
+        let _ = (a0,);
+        unreachable!("the host's leaf_002732e0 is run by the differential")
+    }
+    fn leaf_00274090(&mut self, a0: u32) -> HostResult<u32> {
+        let _ = (a0,);
+        unreachable!("the host's leaf_00274090 is run by the differential")
+    }
+    fn leaf_00273f30(&mut self, a3: u32) -> HostResult<u32> {
+        let _ = (a3,);
+        unreachable!("the host's leaf_00273f30 is run by the differential")
+    }
+    fn leaf_00275d70(&mut self, a0: u32) -> HostResult<u32> {
+        let _ = (a0,);
+        unreachable!("the host's leaf_00275d70 is run by the differential")
+    }
+    fn leaf_00275eb0(&mut self, a0: u32, a1: u8, a2: u32) -> HostResult<u32> {
+        let _ = (a0, a1, a2,);
+        unreachable!("the host's leaf_00275eb0 is run by the differential")
+    }
+    fn leaf_00275fc0(&mut self, a0: u8, a1: u32) -> HostResult<u32> {
+        let _ = (a0, a1,);
+        unreachable!("the host's leaf_00275fc0 is run by the differential")
+    }
+    fn leaf_00276050(&mut self, a0: u32) -> HostResult<u32> {
+        let _ = (a0,);
+        unreachable!("the host's leaf_00276050 is run by the differential")
+    }
+    fn leaf_002766f0(&mut self, a0: u16, a1: u32) -> HostResult<u32> {
+        let _ = (a0, a1,);
+        unreachable!("the host's leaf_002766f0 is run by the differential")
+    }
+    fn leaf_00276770(&mut self, a0: u32, a1: u16) -> HostResult<u32> {
+        let _ = (a0, a1,);
+        unreachable!("the host's leaf_00276770 is run by the differential")
+    }
+    fn leaf_00277380(&mut self) -> HostResult<()> {
+        
+        unreachable!("the host's leaf_00277380 is run by the differential")
     }
     fn leaf_00155a30(&mut self, a0: u8) -> HostResult<()> {
         let _ = (a0,);
