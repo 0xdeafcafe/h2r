@@ -10,7 +10,7 @@ license.workspace = true
 default = ["gpu"]
 # The map loader and the wgpu pass. Without it only the pure parts
 # (world, camera, cull, skip) build: what the feature crate's hooks need.
-gpu = ["dep:mem-watch", "dep:assets", "dep:map", "dep:tags", "dep:wgpu", "dep:shaders", "dep:gfx", "dep:pollster", "dep:background", "dep:timeline"]
+gpu = ["dep:mem-watch", "dep:assets", "dep:map", "dep:tags", "dep:wgpu", "dep:shaders", "dep:gfx", "dep:pollster", "dep:background"]
 # Seeded differential tests of the object lighting and model-row ports
 # against the lifted original (tests/*_differential.rs; need the user's
 # XBE). The lifter they run is a dev-dependency.
@@ -23,7 +23,7 @@ mem-watch = { workspace = true, optional = true }
 # Bitmap and lightmap page decodes for the hosts (load::decode_lightmap, decode_first).
 assets = { workspace = true, optional = true }
 background = { path = "../../runtime/background", optional = true }
-timeline = { path = "../../runtime/timeline", optional = true }
+timeline = { path = "../../runtime/timeline" }
 map = { workspace = true, optional = true }
 tags = { workspace = true, optional = true }
 wgpu = { version = "30", optional = true }

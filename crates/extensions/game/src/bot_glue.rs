@@ -455,11 +455,11 @@ struct MapRead {
 /// skipped maps on this worker and read only the newest queued map.
 fn map_reader(dir: std::path::PathBuf) -> Option<std::sync::mpsc::Sender<MapRead>> {
     let (tx, rx) = std::sync::mpsc::channel::<MapRead>();
-    let spawned = background::spawn("bots-map-data", move || {
-        while let Ok(first) = rx.recv() {
-            let request = rx.try_iter().last().unwrap_or(first);
+    let spawned = background::serve("bots-map-data", rx, move |requests| {
+        if let Some(request) = requests.into_iter().last() {
             request.load(&dir);
         }
+        background::Flow::Continue
     });
     match spawned {
         Ok(_) => Some(tx),

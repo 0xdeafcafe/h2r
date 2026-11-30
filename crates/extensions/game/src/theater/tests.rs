@@ -328,7 +328,7 @@ fn a_film_only_host_propagates_publication_failure_at_teardown() {
         .unwrap().unwrap();
     Arc::get_mut(&mut film).unwrap().require_upload = true;
     *film.upload.lock().unwrap() =
-        Some(std::thread::spawn(|| anyhow::bail!("fixture publication failed")));
+        Some(background::spawn("fixture", || anyhow::bail!("fixture publication failed")).unwrap());
     assert!(film.finish(true).is_err_and(|e| e.to_string().contains("fixture publication failed")));
     drop(film);
     std::fs::remove_dir_all(dir).unwrap();

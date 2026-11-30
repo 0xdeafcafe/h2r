@@ -115,7 +115,21 @@ pub fn filterable(format: wgpu::TextureFormat, features: wgpu::Features) -> bool
 
 /// Validate a newly created GPU resource. The native backend has the
 /// result when the scope is popped. Callers cache the result with the resource.
+/// In the browser the result is a promise the call cannot wait for: the
+/// resource is kept, and a refusal reaches the device's uncaptured-error
+/// handler (`web-runtime`'s `h2rt_gpu` logs it), the resource invalid.
 pub fn validated_resource<T>(device: &wgpu::Device, create: impl FnOnce() -> T) -> Option<T> {
+    #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+    {
+        let _ = device;
+        return Some(create());
+    }
+    #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+    validated_native(device, create)
+}
+
+#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+fn validated_native<T>(device: &wgpu::Device, create: impl FnOnce() -> T) -> Option<T> {
     let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
     let resource = create();
     let mut result = std::pin::pin!(scope.pop());

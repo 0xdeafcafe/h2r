@@ -597,7 +597,7 @@ enum Msg {
 /// pushes whatever is still waiting.
 pub struct Worker<R: Remote + 'static> {
     tx: mpsc::Sender<Msg>,
-    join: Option<std::thread::JoinHandle<Engine<R>>>,
+    join: Option<background::Job<Engine<R>>>,
 }
 
 pub type Log = Box<dyn Fn(&str) + Send>;

@@ -60,6 +60,7 @@ static LOADED: Mutex<Option<(u64, u64)>> = Mutex::new(None);
 pub const LIMIT: Duration = Duration::from_secs(180);
 
 /// The time between polls.
+#[cfg_attr(all(target_arch = "wasm32", target_os = "unknown"), allow(dead_code))]
 const POLL: Duration = Duration::from_millis(2);
 
 /// Adds a stage's set to the map load (installation). A stage installed
@@ -140,6 +141,11 @@ fn wait_for(
         if start.get_or_insert_with(Instant::now).elapsed() >= limit {
             return Err(loading);
         }
+        // The page's one thread can't sleep, and its loaders run only when
+        // it runs them (docs/runtime/background-work.md): it runs them.
+        #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+        background::run_queued();
+        #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
         std::thread::sleep(POLL);
     }
 }

@@ -410,13 +410,14 @@ impl DecoratorLooks {
 /// decorator material pending for good, so that stops by name.
 fn material_worker() -> mpsc::SyncSender<MaterialJob> {
     let (tx, rx) = mpsc::sync_channel::<MaterialJob>(1);
-    let worker = background::spawn("native-decorators load", move || {
-        for job in rx {
+    let worker = background::serve("native-decorators load", rx, |jobs| {
+        for job in jobs {
             if job.generation == render_bridge::native_map_work::bsp_generation() {
                 let _timer = timeline::setup::Stage::Decorators.worker();
                 let _ = job.reply.send(job.upload());
             }
         }
+        background::Flow::Continue
     });
     if let Err(e) = worker {
         panic!("one_frame: native-decorators: could not start the material worker ({e})");

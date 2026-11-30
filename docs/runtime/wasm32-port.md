@@ -77,7 +77,7 @@ Per crate. "Build" is what stops `cargo check --target wasm32-unknown-unknown`;
 
 | Crate | Build | Run | Fix |
 |---|---|---|---|
-| `sim-core` | none: `lanes.rs` falls back to `lanes::scalar`, `det/host.rs` declines checked regions off x86-64 and AArch64 (**Code**) | none | in the check. The declined regions run the exact path, so results match the host |
+| `sim-core` | none: `lanes.rs` falls back to `lanes::scalar` | checked regions need the host's floating-point exception flags, which wasm has none of | `det/host.rs` `soft`: the status word in software (MXCSR's layout), binary32 operations on the `simd` crate's model, binary64 on wasm's own with inexact proven by integer arithmetic; `soft_flags_match_the_hardware` holds it to the native host's flags (**Code**) |
 | `sim-world` | none (deps: `sim-core`) | none | in the check |
 | `frame-scene` | none (deps: `frame-types`, `bytemuck`, `serde`) | `Stamp::published` and `display::DisplayLoop` take `std::time::Instant`; `mailbox` blocks on a `Condvar` when full or empty | in the check. A host clock type from the page's `performance.now` in place of `Instant`, and `try_publish`/`try_take` for a one-thread host |
 | `simd`, `x87` | none; `Instant` only in benches under `cfg(test)` | none | checked through `sim-core` |

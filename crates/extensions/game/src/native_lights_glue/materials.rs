@@ -237,10 +237,10 @@ impl Resolver {
         };
         let active = Arc::downgrade(&queue.lifetime);
         let table = Arc::clone(&queue.variants);
-        if let Err(error) = background::spawn("native light materials", move || {
-            for job in receiver {
+        if let Err(error) = background::serve("native light materials", receiver, move |jobs| {
+            for job in jobs {
                 if active.strong_count() == 0 {
-                    break;
+                    return background::Flow::Stop;
                 }
                 if let Some(slot) = job.slot.upgrade() {
                     let _timer = timeline::setup::Stage::Lights.worker();
@@ -251,6 +251,7 @@ impl Resolver {
                 let retired = table.lock().unwrap_or_else(|e| e.into_inner()).retire();
                 drop(retired);
             }
+            background::Flow::Continue
         }) {
             logging::warn!(target: "native_lights", "could not start material worker: {error}");
             return;

@@ -42,6 +42,7 @@ services = ["machine", "dep:xapi", "dep:dsound", "dep:audio", "dep:input", "dep:
 draw = ["services", "dep:native-render", "dep:gfx", "game/gpu", "dep:wasm-bindgen", "dep:wasm-bindgen-futures", "dep:web-sys"]
 
 [dependencies]
+background = { path = "../background" }
 # The contract with the lifted module (docs/lifter/wasm-tier.md): imports,
 # frame, registry and strings sections. No dependencies of its own.
 wasmgen-abi.workspace = true

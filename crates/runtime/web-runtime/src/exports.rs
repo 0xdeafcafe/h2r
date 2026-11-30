@@ -144,6 +144,9 @@ pub unsafe extern "C" fn h2rt_init(
             bytes(saves, saves_len),
         )
     };
+    // A background job that never returns holds the page's one thread:
+    // the log names each as it starts, so the last one named is it.
+    background::on_run(|name| log(&format!("background: {name}")));
     let lifted = match Lifted::parse(version, registry, strings) {
         Ok(l) => l,
         Err(e) => return fail(e),

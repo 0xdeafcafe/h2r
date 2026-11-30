@@ -27,6 +27,14 @@ enum Message {
 /// optional and only its worker opens or updates it.
 pub fn start(path: Option<PathBuf>) {
     LazyLock::force(&COMPILER);
+    // The browser keeps no disk archive: it has no files to keep one in,
+    // and the archive's worker is a service loop, which would hold the
+    // page's one thread (docs/runtime/background-work.md).
+    #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+    let path: Option<PathBuf> = {
+        let _ = path;
+        None
+    };
     let Some(path) = path else { return };
     ARCHIVE.get_or_init(|| {
         let (send, receive) = mpsc::sync_channel(ARCHIVE_QUEUE);

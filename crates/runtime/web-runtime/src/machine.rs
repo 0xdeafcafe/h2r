@@ -205,6 +205,9 @@ impl WebMachine {
     /// again.
     pub fn step(&mut self) -> StepReport {
         push_host_clocks(&*self.clock);
+        // The background work the last frame queued (a map's world and
+        // objects, its lights), as threads would have run it meanwhile.
+        background::run_queued();
         let mut slices = 0;
         let mut skipped = 0;
         let outcome = loop {

@@ -84,9 +84,14 @@ const log = (text: string) => post({ kind: "log", text });
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 /** A trap's wasm frames, innermost first, to the log: the panic line says
  * what, these say where. */
+// V8 keeps 10 frames by default: a panic's own machinery fills those.
+(Error as { stackTraceLimit?: number }).stackTraceLimit = 80;
 const frames = (e: unknown) => {
   const stack = e instanceof Error ? (e.stack ?? "") : "";
-  const wasm = stack.split("\n").filter((l) => l.includes("wasm")).slice(0, 24);
+  const wasm = stack
+    .split("\n")
+    .filter((l) => l.includes("wasm") && !/panick|rust_(panic|begin_unwind|start_panic|abort)|backtrace|assert_failed/.test(l))
+    .slice(0, 32);
   if (wasm.length) log(`where:\n${wasm.map((l) => l.trim()).join("\n")}`);
 };
 const decoder = new TextDecoder();

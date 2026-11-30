@@ -409,8 +409,8 @@ impl Host for Glue {
             gpu.select_accumulation_size(&mut selection, Some(size));
             gpu.animate_selection(&mut selection, native_render::layer_pass::render_time(&ReadMemory(mem)))
                 .expect("one_frame: BSP material animation");
-            if !gpu.prepare_selection(&device, color, depth, &selection) {
-                panic!("one_frame: BSP material bindings");
+            if let Some(missing) = gpu.prepare_refusal(&device, color, depth, &selection) {
+                panic!("one_frame: BSP material bindings: {missing}");
             }
             Arc::new(selection)
         };

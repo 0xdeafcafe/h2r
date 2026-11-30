@@ -275,7 +275,7 @@ pub struct Session {
     scaled_screenshot: std::sync::OnceLock<media::ScaledScreenshot>,
     #[cfg(feature = "gpu")]
     view: std::sync::OnceLock<Mutex<host_view::MountedView>>,
-    upload: Mutex<Option<std::thread::JoinHandle<Result<()>>>>,
+    upload: Mutex<Option<background::Job<Result<()>>>>,
     require_upload: bool,
     /// Watching a film in the running game ([`watch`]).
     watch: watch::Hub,

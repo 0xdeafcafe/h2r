@@ -13,9 +13,15 @@
 //!
 //! A job that splits across threads takes [`workers`] of them: a quarter
 //! of the cores, at least one, or [`ENV`].
+//!
+//! The browser (wasm32) has one thread. There [`spawn`] queues the job
+//! and the web runtime runs the queue between frames ([`run_queued`]); a
+//! [`Job::join`] on a job not yet run runs it then.
 
 use std::io;
-use std::thread::{Builder, JoinHandle, Scope, ScopedJoinHandle};
+#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+use std::thread::JoinHandle;
+use std::thread::{Builder, Scope, ScopedJoinHandle};
 
 /// `H2_BACKGROUND_THREADS`: how many threads one background job may split
 /// across (a positive number). Unset, `0` or not a number: a quarter of
@@ -43,17 +49,374 @@ pub fn workers() -> usize {
     workers_from(std::env::var(ENV).ok().as_deref(), cpus)
 }
 
+/// A background job [`spawn`] started: a thread natively, a queued job in
+/// the browser.
+pub struct Job<T> {
+    #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+    thread: JoinHandle<T>,
+    #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+    page: page::Job<T>,
+}
+
+impl<T: Send> Job<T> {
+    /// Waits for the job and gives its result; `Err` when it panicked.
+    pub fn join(self) -> std::thread::Result<T> {
+        #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+        return self.thread.join();
+        #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+        return self.page.join();
+    }
+
+    /// Whether the job has finished.
+    pub fn is_finished(&self) -> bool {
+        #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+        return self.thread.is_finished();
+        #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+        return self.page.is_finished();
+    }
+}
+
 /// Spawns `f` on a thread named `name` that lowers itself
-/// ([`lower_current`]) before it runs `f`.
-pub fn spawn<F, T>(name: impl Into<String>, f: F) -> io::Result<JoinHandle<T>>
+/// ([`lower_current`]) before it runs `f`. In the browser: queues `f` for
+/// [`run_queued`].
+pub fn spawn<F, T>(name: impl Into<String>, f: F) -> io::Result<Job<T>>
 where
     F: FnOnce() -> T + Send + 'static,
     T: Send + 'static,
 {
-    Builder::new().name(name.into()).spawn(move || {
-        lower_current();
-        f()
-    })
+    #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+    return Builder::new()
+        .name(name.into())
+        .spawn(move || {
+            lower_current();
+            f()
+        })
+        .map(|thread| Job { thread });
+    #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+    {
+        Ok(Job { page: page::spawn(name.into(), f) })
+    }
+}
+
+/// In the browser, `observe` sees each queued job's name as it starts
+/// ([`run_queued`] or a [`Job::join`]): the web runtime logs them, so a
+/// job that never returns names itself. Natively it is not called.
+pub fn on_run(observe: fn(&str)) {
+    page::on_run(observe);
+}
+
+/// Runs the jobs [`spawn`] queued in the browser, and any they queue, in
+/// order, then gives each [`serve`] service what has reached it; the web
+/// runtime calls it at the start of each step. Natively the threads run
+/// themselves and this does nothing.
+pub fn run_queued() {
+    #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+    page::run_queued();
+}
+
+/// Waits for `receiver`'s next message from a [`serve`] service, where a
+/// thread would block in `recv`. In the browser no other thread can send
+/// it, so this gives the page's services their messages until one has:
+/// `Err` when none had any and nothing came, where a thread would wait for
+/// good. It runs no queued job: its caller may hold a lock a job takes.
+pub fn recv<T>(receiver: &std::sync::mpsc::Receiver<T>) -> Result<T, std::sync::mpsc::RecvError> {
+    #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+    return receiver.recv();
+    #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+    page::recv(receiver)
+}
+
+/// What a [`serve`] handler asks for after a batch.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Flow {
+    /// Wait for more.
+    Continue,
+    /// The service is done: its receiver is dropped.
+    Stop,
+}
+
+/// A service on `receiver`: `handle` takes each batch of messages (the
+/// first that arrives and every other already waiting) until it answers
+/// [`Flow::Stop`] or every sender is gone. Natively a [`spawn`]ed thread
+/// that sleeps in `recv`. In the browser no thread can wait, so
+/// [`run_queued`] hands it whatever has arrived since the last frame; a
+/// sender there must not block on the service (`try_send`, an unbounded
+/// channel, `try_recv` for a reply).
+pub fn serve<T, F>(name: impl Into<String>, receiver: std::sync::mpsc::Receiver<T>, handle: F) -> io::Result<()>
+where
+    T: Send + 'static,
+    F: FnMut(Vec<T>) -> Flow + Send + 'static,
+{
+    #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+    {
+        let mut handle = handle;
+        spawn(name, move || {
+            while let Ok(first) = receiver.recv() {
+                let mut batch = vec![first];
+                batch.extend(receiver.try_iter());
+                if handle(batch) == Flow::Stop {
+                    break;
+                }
+            }
+        })
+        .map(drop)
+    }
+    #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+    {
+        page::serve(name.into(), receiver, handle);
+        Ok(())
+    }
+}
+
+/// The browser's background: one thread, so a job waits in a queue until
+/// the page runs it between frames, or until its [`Job::join`]. Built on
+/// every target so its tests run natively.
+#[cfg_attr(not(all(target_arch = "wasm32", target_os = "unknown")), allow(dead_code))]
+mod page {
+    use std::collections::VecDeque;
+    use std::sync::{Arc, Mutex, MutexGuard};
+
+    type Work<T> = Box<dyn FnOnce() -> T + Send>;
+
+    struct Slot<T> {
+        name: String,
+        work: Option<Work<T>>,
+        out: Option<T>,
+    }
+
+    static OBSERVE: Mutex<Option<fn(&str)>> = Mutex::new(None);
+
+    pub fn on_run(observe: fn(&str)) {
+        *lock(&OBSERVE) = Some(observe);
+    }
+
+    trait Queued: Send + Sync {
+        fn run(&self);
+    }
+
+    impl<T: Send> Queued for Mutex<Slot<T>> {
+        fn run(&self) {
+            // Not held while the work runs: it may queue or join others.
+            let (name, work) = {
+                let mut slot = lock(self);
+                (std::mem::take(&mut slot.name), slot.work.take())
+            };
+            let Some(work) = work else { return };
+            let observe = *lock(&OBSERVE);
+            if let Some(observe) = observe {
+                observe(&name);
+            }
+            let out = work();
+            lock(self).out = Some(out);
+        }
+    }
+
+    fn lock<S>(m: &Mutex<S>) -> MutexGuard<'_, S> {
+        m.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    static QUEUE: Mutex<VecDeque<Arc<dyn Queued>>> = Mutex::new(VecDeque::new());
+
+    pub struct Job<T> {
+        slot: Arc<Mutex<Slot<T>>>,
+    }
+
+    pub fn spawn<T: Send + 'static>(name: String, f: impl FnOnce() -> T + Send + 'static) -> Job<T> {
+        let slot = Arc::new(Mutex::new(Slot { name, work: Some(Box::new(f) as Work<T>), out: None }));
+        lock(&QUEUE).push_back(slot.clone());
+        Job { slot }
+    }
+
+    /// [`super::recv`] in the browser.
+    pub fn recv<T>(receiver: &std::sync::mpsc::Receiver<T>) -> Result<T, std::sync::mpsc::RecvError> {
+        loop {
+            match receiver.try_recv() {
+                Ok(message) => return Ok(message),
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => return Err(std::sync::mpsc::RecvError),
+                Err(std::sync::mpsc::TryRecvError::Empty) => {
+                    if !run_services() {
+                        return receiver.try_recv().map_err(|_| std::sync::mpsc::RecvError);
+                    }
+                }
+            }
+        }
+    }
+
+    pub fn run_queued() {
+        loop {
+            // Its own statement: the queue is not locked while the job
+            // runs, and a job may queue another.
+            let next = lock(&QUEUE).pop_front();
+            let Some(next) = next else { break };
+            next.run();
+        }
+        run_services();
+        // A service's handler may have queued jobs.
+        if !lock(&QUEUE).is_empty() {
+            run_queued();
+        }
+    }
+
+    /// Gives each service what has reached it: whether any had messages.
+    fn run_services() -> bool {
+        let mut ran = false;
+        // Taken out while they run: a handler may start another service.
+        let services = std::mem::take(&mut *lock(&SERVICES));
+        let kept: Vec<_> = services
+            .into_iter()
+            .filter_map(|mut service| {
+                let (live, handled) = service();
+                ran |= handled;
+                live.then_some(service)
+            })
+            .collect();
+        let mut all = lock(&SERVICES);
+        let started = std::mem::replace(&mut *all, kept);
+        all.extend(started);
+        ran
+    }
+
+    /// A service's turn: whether it lives on, and whether it had messages.
+    type Service = Box<dyn FnMut() -> (bool, bool) + Send>;
+
+    static SERVICES: Mutex<Vec<Service>> = Mutex::new(Vec::new());
+
+    pub fn serve<T: Send + 'static>(
+        name: String,
+        receiver: std::sync::mpsc::Receiver<T>,
+        mut handle: impl FnMut(Vec<T>) -> super::Flow + Send + 'static,
+    ) {
+        let service = move || {
+            let mut batch = Vec::new();
+            let gone = loop {
+                match receiver.try_recv() {
+                    Ok(message) => batch.push(message),
+                    Err(std::sync::mpsc::TryRecvError::Empty) => break false,
+                    Err(std::sync::mpsc::TryRecvError::Disconnected) => break true,
+                }
+            };
+            let handled = !batch.is_empty();
+            if handled {
+                let observe = *lock(&OBSERVE);
+                if let Some(observe) = observe {
+                    observe(&name);
+                }
+                if handle(batch) == super::Flow::Stop {
+                    return (false, true);
+                }
+            }
+            (!gone, handled)
+        };
+        lock(&SERVICES).push(Box::new(service));
+    }
+
+    impl<T: Send> Job<T> {
+        pub fn join(self) -> std::thread::Result<T> {
+            self.slot.run();
+            lock(&self.slot)
+                .out
+                .take()
+                .ok_or_else(|| Box::new("background job joined from inside itself") as Box<dyn std::any::Any + Send>)
+        }
+
+        pub fn is_finished(&self) -> bool {
+            lock(&self.slot).out.is_some()
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use std::sync::atomic::{AtomicU32, Ordering};
+
+        /// The queue and the services are the process's: one test at a time.
+        static SERIAL: Mutex<()> = Mutex::new(());
+
+        /// Jobs wait for the queue, run in order (with the jobs they
+        /// queue), and a join runs one that has not run yet.
+        #[test]
+        fn the_page_queue_runs_jobs_between_frames_or_at_a_join() {
+            let _serial = lock(&SERIAL);
+            static RAN: AtomicU32 = AtomicU32::new(0);
+            let first = spawn("first".into(), || RAN.fetch_add(1, Ordering::SeqCst));
+            let second = spawn("second".into(), || {
+                spawn("inner".into(), || RAN.fetch_add(10, Ordering::SeqCst));
+                RAN.fetch_add(100, Ordering::SeqCst)
+            });
+            assert!(!first.is_finished());
+            assert_eq!(RAN.load(Ordering::SeqCst), 0, "nothing runs at spawn");
+            run_queued();
+            assert!(first.is_finished() && second.is_finished());
+            assert_eq!(RAN.load(Ordering::SeqCst), 111, "and the job a job queued ran too");
+            assert_eq!(first.join().unwrap(), 0);
+            assert_eq!(second.join().unwrap(), 1);
+
+            let early = spawn("early".into(), || 7);
+            assert_eq!(early.join().unwrap(), 7, "a join runs a queued job");
+            run_queued();
+        }
+
+        /// A service takes what reached it since the last frame as one
+        /// batch, never waits, and ends when it stops or its senders go.
+        #[test]
+        fn a_page_service_takes_each_frames_messages_and_ends() {
+            let _serial = lock(&SERIAL);
+            use std::sync::mpsc;
+            static SEEN: Mutex<Vec<Vec<u32>>> = Mutex::new(Vec::new());
+            let (tx, rx) = mpsc::channel::<u32>();
+            serve("numbers".into(), rx, |batch| {
+                let stop = batch.contains(&99);
+                lock(&SEEN).push(batch);
+                if stop { crate::Flow::Stop } else { crate::Flow::Continue }
+            });
+            run_queued();
+            assert!(lock(&SEEN).is_empty(), "nothing arrived, nothing ran, nothing waited");
+            tx.send(1).unwrap();
+            tx.send(2).unwrap();
+            run_queued();
+            tx.send(3).unwrap();
+            run_queued();
+            assert_eq!(*lock(&SEEN), vec![vec![1, 2], vec![3]]);
+            tx.send(99).unwrap();
+            run_queued();
+            assert!(lock(&SERVICES).is_empty(), "a stopped service is dropped");
+
+            let (tx, rx) = mpsc::channel::<u32>();
+            serve("gone".into(), rx, |_| crate::Flow::Continue);
+            drop(tx);
+            run_queued();
+            assert!(lock(&SERVICES).is_empty(), "a service with no senders is dropped");
+        }
+
+        /// A page `recv` runs the services until its reply comes, and errs,
+        /// rather than spins, when nothing left can send it. It runs no
+        /// queued job: the caller may hold a lock the job takes.
+        #[test]
+        fn a_page_recv_runs_the_services_until_its_reply_comes() {
+            let _serial = lock(&SERIAL);
+            use std::sync::mpsc;
+            let (to_service, requests) = mpsc::channel::<mpsc::Sender<u32>>();
+            serve("echo".into(), requests, |batch| {
+                for reply in batch {
+                    let _ = reply.send(5);
+                }
+                crate::Flow::Continue
+            });
+            let job = spawn("queued".into(), || 1);
+            let (reply, replies) = mpsc::channel();
+            to_service.send(reply).unwrap();
+            assert_eq!(recv(&replies), Ok(5));
+            assert!(!job.is_finished(), "a recv runs services, not jobs");
+            run_queued();
+            assert!(job.is_finished());
+
+            let (_kept, never) = mpsc::channel::<u32>();
+            assert!(recv(&never).is_err(), "nothing can send it");
+            drop(to_service);
+            run_queued();
+            assert!(lock(&SERVICES).is_empty());
+        }
+    }
 }
 
 /// [`spawn`] inside a [`std::thread::scope`].

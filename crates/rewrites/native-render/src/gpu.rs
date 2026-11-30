@@ -1799,17 +1799,40 @@ impl GpuWorld {
         &mut self, device: &wgpu::Device, color: wgpu::TextureFormat, depth: wgpu::TextureFormat,
         selection: &WorldSelection, usage: PipelineUse,
     ) -> bool {
+        self.selection_refusal(device, color, depth, selection, usage).is_none()
+    }
+
+    /// What [`Self::prepare_selection`] refused, for its caller's panic:
+    /// `None` when the selection's bindings are all there.
+    pub fn prepare_refusal(
+        &mut self, device: &wgpu::Device, color: wgpu::TextureFormat, depth: wgpu::TextureFormat, selection: &WorldSelection,
+    ) -> Option<&'static str> {
+        self.selection_refusal(device, color, depth, selection, PipelineUse::Direct)
+    }
+
+    fn selection_refusal(
+        &mut self, device: &wgpu::Device, color: wgpu::TextureFormat, depth: wgpu::TextureFormat,
+        selection: &WorldSelection, usage: PipelineUse,
+    ) -> Option<&'static str> {
         let Some(p) = &mut self.programs else {
-            return self.fixed.prepare(device, color, depth, None, None, &wgpu::StencilState::default(), usage);
+            return (!self.fixed.prepare(device, color, depth, None, None, &wgpu::StencilState::default(), usage))
+                .then_some("the fixed stage's pipelines");
         };
         let state = &self.stencil.state;
-        p.selected_pipelines(device, color, depth, state, &selection.materials, usage)
-            && selection.spans.iter().all(|&(batch, _, _)| p.lit_batch_binding(batch, crate::lighting::Lighting::Retail).is_some())
-            && (selection.texaccum.is_some() || !selection.materials.keys().any(|&m| p.program(m).is_some_and(|p| p.needs_texaccum())))
-            && selection.vertices.iter().all(|&(material, instance)| match instance {
-                Some(n) => p.rigid(material, n, color, depth, state).is_some(),
-                None => p.cluster(material, color, depth, state).is_some(),
-            })
+        if !p.selected_pipelines(device, color, depth, state, &selection.materials, usage) {
+            return Some("a material's pipeline");
+        }
+        if !selection.spans.iter().all(|&(batch, _, _)| p.lit_batch_binding(batch, crate::lighting::Lighting::Retail).is_some()) {
+            return Some("a lightmap batch's binding");
+        }
+        if selection.texaccum.is_none() && selection.materials.keys().any(|&m| p.program(m).is_some_and(|p| p.needs_texaccum())) {
+            return Some("the texaccum target");
+        }
+        let vertices = selection.vertices.iter().all(|&(material, instance)| match instance {
+            Some(n) => p.rigid(material, n, color, depth, state).is_some(),
+            None => p.cluster(material, color, depth, state).is_some(),
+        });
+        (!vertices).then_some("a part's vertex binding")
     }
 
     /// Samples the selection's animated layer-3 materials at `time` (the

@@ -57,6 +57,18 @@ pub async fn h2rt_gpu(canvas: web_sys::OffscreenCanvas, options: String) -> Resu
     let (ctx, surface) = gfx::GfxContext::for_offscreen_canvas(canvas)
         .await
         .map_err(|e| fail(format!("WebGPU: {e}")))?;
+    // The browser reports a refused resource here, after the call that
+    // made it (gfx::program::validated_resource cannot wait for it): the
+    // log gets the first few, where wgpu's default would panic.
+    ctx.device.on_uncaptured_error(std::sync::Arc::new(|error| {
+        static SEEN: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let n = SEEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        if n < 16 {
+            log(&format!("WebGPU: {error}"));
+        } else if n == 16 {
+            log("WebGPU: more errors; only the first 16 are logged");
+        }
+    }));
     let presenter = gfx::Presenter::new(&ctx, surface, size).map_err(|e| fail(format!("the canvas: {e}")))?;
     let adapter = ctx.adapter.get_info().name;
     draw::prepare(ctx, presenter, size, options);

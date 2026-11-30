@@ -1,6 +1,6 @@
 # The runtime in the browser
 
-Status: Partly built. The page contract, the in-memory partitions, the step loop, the lifted module's side of the `wasmgen-abi` contract, the browser's lifter, the page's game worker and the HLE services (XAPI, DirectSound, the D3D entries and the frame step, feature `services`; the canvas behind the present seam, feature `draw`) are written. The feature plan is boot's, built by the same functions (`game::plan::register_game`), and the simulation reads the page's clock (`timeline::host_clock`); the plan does not build for wasm32 until the `game` crate does ([wasm32-port.md](wasm32-port.md), `game`). On the host the retail image lifts and runs to its first unanswered kernel call ("Not verified"); the worker gives the runtime its canvas's WebGPU device (`h2rt_gpu`), and no boot has been run in a browser.
+Status: Partly built. The page contract, the in-memory partitions, the step loop, the lifted module's side of the `wasmgen-abi` contract, the browser's lifter, the page's game worker and the HLE services (XAPI, DirectSound, the D3D entries and the frame step, feature `services`; the canvas behind the present seam, feature `draw`) are written. The feature plan is boot's, built by the same functions (`game::plan::register_game`), and the simulation reads the page's clock (`timeline::host_clock`); the plan does not build for wasm32 until the `game` crate does ([wasm32-port.md](wasm32-port.md), `game`). On the host the retail image lifts and runs to its first unanswered kernel call ("Not verified"); the worker gives the runtime its canvas's WebGPU device (`h2rt_gpu`). In Chrome the retail disc boots through its loading screen to the title screen, drawn by the native renderer on WebGPU ("Evidence").
 Code: `crates/runtime/web-runtime/src/machine.rs` (`WebMachine::init`, `WebMachine::step`), `src/lifted.rs` (`Lifted`, `register`, `import_table`, `TableHandlers`), `src/exports.rs` (`h2rt_*`), `src/page_gpu.rs` (`h2rt_gpu`, `h2rt_resize`, `h2rt_render_options`), `src/host.rs` (the `h2rt` imports), `src/services.rs` (`services::attach`, `services::service`, `services::draw::prepare`, `services::draw::take`, `services::draw::PageDraw`), `src/clock.rs` (`PageClock::install_host_clock`), `crates/extensions/game/src/plan.rs` (`register_game`), `crates/extensions/game/src/registration.rs`, `crates/extensions/game/src/render_glue.rs` (`install_game`, `install_headless`, `take_page_frames`), `crates/rewrites/native-render/src/page.rs` (`PageFrames`), `crates/runtime/timeline/src/host_clock.rs`, `crates/apps/lift-web/src/lib.rs` (`h2lift_*`), `web/halo2/src/gameWorker.ts`, `web/halo2/src/liftCache.ts`, `web/halo2/src/LiftedGame.tsx`, `scripts/game-web.sh`, `crates/runtime/vfs/src/memory.rs` (`MemoryBackend`), `crates/runtime/web-runtime/src/storage.rs` (`open_disc`, `SharedDisc`), `crates/runtime/vfs/src/stream.rs` (`StreamFile`), `crates/platform/input/src/backend/page.rs` (`PagePads`). Tests: the unit tests in `crates/runtime/web-runtime/src/*.rs`, `crates/runtime/vfs/src/memory.rs` and `crates/platform/input/src/backend/page.rs`, `crates/runtime/web-runtime/tests/retail_boot.rs` (ignored, needs the disc), `web/halo2/test/liftedRun.test.ts`, `web/halo2/test/liftCache.test.ts`.
 Switch: none. The page passes an options string instead (`src/options.rs`); Play boots the lifted game; `?boot=scene` on the page's address runs the boot load and the main menu's scene instead.
 
@@ -125,7 +125,7 @@ The page (`src/exports.rs`):
 | `h2rt_service()` | after a step (feature `services`): the pads into XInput, audio time up to the kernel's; returns the samples waiting, `u32::MAX` on an error |
 | `h2rt_pad(port, connected, buttons, analog_lo, analog_hi, left, right)` | port 0 to 3's report for the next service (`services::gamepad_from_words`); `connected` 0 unplugs it |
 | `h2rt_audio_take(out, max)`, `h2rt_audio_rate()` | up to `max` waiting samples, interleaved stereo `f32`, at 48 kHz |
-| `h2rt_gpu(canvas, render)` | feature `draw`, wasm-bindgen, async (`src/page_gpu.rs`): the WebGPU device and presenter on the worker's `OffscreenCanvas` at its size, with the Graphics rows `render`, for the next `h2rt_init` (`services::draw::prepare`); resolves to the adapter's name, rejects with why there is no device |
+| `h2rt_gpu(canvas, render)` | feature `draw`, wasm-bindgen, async (`src/page_gpu.rs`): the WebGPU device and presenter on the worker's `OffscreenCanvas` at its size, with the Graphics rows `render`, for the next `h2rt_init` (`services::draw::prepare`); resolves to the adapter's name, rejects with why there is no device. The device's uncaptured errors go to the log (the first 16): the browser reports a refused shader or pipeline there, after the call, so `gfx::program::validated_resource` keeps the resource |
 | `h2rt_resize(width, height)`, `h2rt_render_options(render)` | feature `draw`, wasm-bindgen: the canvas's size in device pixels and the Graphics rows from the next frame (`services::draw::resize`, `set_options`) |
 
 `render` is `field=value` pairs (`native_render::options::FIELDS`, the
@@ -433,40 +433,33 @@ Two seams are this crate's to fill:
   timeline collection must stay off (its gauges read `Instant`); there is
   no flat RAM fast path, so every guest access is an import call.
 
+## Evidence
+
+- **Run** (Chrome, Apple GPU, the retail disc picked on the page, `bun
+  run dev:halo2`, `scripts/game-web.sh`): the `draw` build loads, the
+  worker lifts or takes the cached module (136.4 MB), boots in 0.2 s, and
+  steps through the loading screen into the title screen ("press start to
+  continue"), presenting more than 1600 frames with no trap and no WebGPU
+  error in the log. So `wasm-bindgen --keep-lld-exports` keeps the raw
+  exports and the table, the `h2rt` imports resolve, the worker has
+  `requestAnimationFrame` with an OffscreenCanvas, and boot's plan
+  (`game::plan::register_game`) installs and reaches its `Swap`s.
+- **Test**: the browser's background queue, services and `recv`, run
+  natively ([background-work.md](background-work.md), "Evidence").
+
 ## Not verified
 
-- The `draw` build in a browser: that `wasm-bindgen` 0.2.130 keeps the
-  module's raw `h2rt_*` exports, its `__indirect_function_table` export
-  (under that name) and the table's missing maximum, and leaves the
-  function pointers `h2rt_imports` answers at their table slots; that the
-  `h2rt` imports resolve through the worker's global at each call; that a
-  module worker has `requestAnimationFrame` with an OffscreenCanvas; and
-  that the adapter's default limits and features cover what the native
-  stages ask for. None of it has been built or run.
-
+- That the adapter's default limits and features cover every native
+  stage: only the title screen has been drawn.
 - That the `machine` feature, `lift-web` and the game worker build and run
-  for `wasm32-unknown-unknown`: CI's wasm32 job checks the machine as an
-  advisory step and `lift-web` as a required one; the page contract alone
-  (`--no-default-features`) is a required step. Read, not built, here:
-  `memmap2`, `tags`, `content` and `mem-watch` under `vfs`.
-- That `--export-table` and `--growable-table` give the table the worker
-  grows, and that a funcref from the lifted module's `h2w_table` set into
-  it is called through `call_indirect` with the contract's type.
-- How far the retail boot gets: `tests/retail_boot.rs` reports it on the
-  host, through wasmi; it has not been run, so there are no numbers.
-- A boot in a browser, the lift's time and memory there, and the cost of
-  an import call per guest access in a browser engine.
-
-- That `--features draw` (the services, render-bridge, sim-bridge,
-  engine's `runtime-glue`, native-render on WebGPU) checks for
-  `wasm32-unknown-unknown`: CI's wasm32 job runs it as an advisory step.
-  The services build on the host only with the feature, which no host job
-  turns on.
-- That boot's plan (`game::plan::register_game`) builds for wasm32, and
-  installs over Halo's image with the page's services, and that the
-  guest reaches its first `Swap` with it.
-- A boot in a browser: it needs the lifter backend's module.
-- The cost of an import call per guest access in a browser engine.
+  for `wasm32-unknown-unknown` in CI: CI's wasm32 job checks the machine as
+  an advisory step and `lift-web` as a required one; the page contract
+  alone (`--no-default-features`) is a required step.
+- How far the retail boot gets on the host: `tests/retail_boot.rs`
+  reports it through wasmi; it has not been run, so there are no numbers.
+- The lift's time and memory in a browser on a cold cache, gameplay past
+  the title screen, and the cost of an import call per guest access in a
+  browser engine.
 
 ## Related
 
