@@ -289,6 +289,29 @@ struct Driver {
 }
 
 impl Driver {
+    /// Why a snapshot cannot carry this driver now, if it cannot. A session
+    /// with no edits since it opened (or was saved as a variant) holds
+    /// nothing guest RAM lacks, and an `opening` read is only a read.
+    fn snapshot_blocker(&self) -> Option<String> {
+        if self.draft.is_some() {
+            return Some("The Forge session has a draft to load.".into());
+        }
+        if self.carry.is_some() {
+            return Some("The Forge session is reloading the map.".into());
+        }
+        self.editor
+            .as_ref()
+            .and_then(|e| e.snapshot_blocker())
+            .map(|why| format!("The local Forge session owns {why}."))
+    }
+
+    /// A snapshot load: the session over the saved game is dropped, and the
+    /// next tick opens a fresh one over the loaded map.
+    fn forget_for_load(&mut self) {
+        self.carry = None;
+        self.reset();
+    }
+
     fn reset(&mut self) {
         GENERATION.fetch_add(1, Ordering::AcqRel);
         // A reload of ours keeps the editor for the session that opens on
@@ -673,11 +696,27 @@ impl Feature for Hooks {
         .after_feature(crate::skulls_custom::FEATURE)
         .after_feature(crate::touch_glue::FEATURE);
         let driver = self.0.clone();
-        b.snapshot(SnapshotPolicy::forbid_while(move || {
-            let driver = driver.lock().unwrap_or_else(|e| e.into_inner());
-            (driver.opening.is_some() || driver.editor.is_some())
-                .then(|| "The local Forge session owns a live edit log.".into())
-        }));
+        // The level boot is a Forge session, so a plain gameplay run holds an
+        // editor with nothing in it. That is rebuilt, not saved: the world's
+        // objects are in guest RAM, and a load drops the session
+        // ([`Driver::reset`]) so the next tick opens a fresh one over the
+        // loaded map. A snapshot is refused only while the session holds
+        // something guest RAM does not: edits not yet saved as a variant (the
+        // log and its undo), a file job, a reload, a shared (co-op) session
+        // or a draft not yet loaded ([`Driver::snapshot_blocker`]).
+        let live = driver.clone();
+        let loaded = driver.clone();
+        b.snapshot(SnapshotPolicy::section_forbid_while(
+            move || live.lock().unwrap_or_else(|e| e.into_inner()).snapshot_blocker(),
+            Vec::new,
+            move |bytes, _| {
+                if !bytes.is_empty() {
+                    return Err(format!("the Forge section holds {} bytes; it saves none", bytes.len()));
+                }
+                loaded.lock().unwrap_or_else(|e| e.into_inner()).forget_for_load();
+                Ok(())
+            },
+        ));
         Ok(())
     }
 }
@@ -978,6 +1017,28 @@ mod tests {
             built: e.session.rebuild_form().unwrap(),
             kind: forge::CopyKind::Rebuild,
         }
+    }
+
+    /// The snapshot policy: an idle session (the level boot's) and an open
+    /// read are no blocker; a draft to load or a reload under way is; a load
+    /// drops the session, the reload and the draft's place for a fresh one.
+    #[test]
+    fn an_idle_session_is_rebuilt_on_load_and_work_in_flight_blocks() {
+        let mut d = driver();
+        assert_eq!(d.snapshot_blocker(), None, "no session");
+        d.editor = Some(super::editing::test_editor());
+        assert_eq!(d.snapshot_blocker(), None, "an untouched session holds nothing");
+        d.draft = Some(super::Draft::Saved("x".into()));
+        assert!(d.snapshot_blocker().unwrap().contains("draft"));
+        d.draft = None;
+        let e = super::editing::test_editor();
+        let copy = copy(&e);
+        d.carry = Some(Carry::new(copy, super::reload::tests::answer(Some(Ok(9)))));
+        assert!(d.snapshot_blocker().unwrap().contains("reloading"));
+
+        d.forget_for_load();
+        assert!(d.editor.is_none() && d.carry.is_none() && d.loaded.is_none());
+        assert_eq!(d.snapshot_blocker(), None);
     }
 
     /// A change of the map's scenario or checksum resets the driver. A

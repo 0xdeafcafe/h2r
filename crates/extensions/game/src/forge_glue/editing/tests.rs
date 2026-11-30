@@ -2478,3 +2478,35 @@ fn spare_clips_rows_by_kind_and_collection() {
         "weapons, equipment, a vehicle"
     );
 }
+
+/// A snapshot refuses a session only for what guest RAM lacks: an untouched
+/// session (the level boot's) is rebuilt on load, a placement in the log,
+/// an edit in flight or a reload under way is not.
+#[test]
+fn snapshot_blocker_names_edits_and_work_in_flight_only() {
+    let mut e = editor();
+    assert_eq!(e.snapshot_blocker(), None, "a fresh session holds nothing");
+
+    calls::lock(&e.calls).arm();
+    e.tool.monitor = true;
+    e.command(1, Command::Palette).unwrap();
+    assert_eq!(screens::take_request(), Some(Kind::Objects));
+    e.choose(2, Choice::Select(0)).unwrap();
+    let frame = Frame { position: [3., 0., 0.], rotation: [0.; 3] };
+    e.tool.ghost = Some(frame);
+    e.command(8, Command::Place { item: 0, frame }).unwrap();
+    assert_eq!(
+        e.snapshot_blocker(),
+        Some("a file job, reload or edit in flight"),
+        "the placement waits on the game"
+    );
+    let (ticket, _) = calls::lock(&e.calls).drain().pop().unwrap();
+    calls::lock(&e.calls).finish(ticket, Ok(json!({"handles":[31]})));
+    e.poll(9);
+    assert_eq!(e.snapshot_blocker(), Some("a live edit log"), "one edit since the open");
+
+    e.saved_head = e.session.head();
+    assert_eq!(e.snapshot_blocker(), None, "saved as a variant: nothing unsaved");
+    e.reloading = true;
+    assert_eq!(e.snapshot_blocker(), Some("a file job, reload or edit in flight"));
+}

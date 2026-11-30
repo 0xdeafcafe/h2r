@@ -356,7 +356,27 @@ impl ExecCtx {
     where
         F: FnOnce(&mut CpuAbi, &mut ExecCtx) -> Result<TransferAbi, GuestFault> + Send + 'static,
     {
-        self.push_continuation(cpu, memory, target, origin, None, Box::new(continuation))
+        self.push_continuation(cpu, memory, target, origin, None, false, Box::new(continuation))
+    }
+    /// [`ExecCtx::call_guest_named`] for a body that finishes within the
+    /// slice: its continuation is Rust state a snapshot cannot save, so the
+    /// context does not give up its thread (a slice's end, a host request)
+    /// while it is live. The preemption waits for the next safe point after
+    /// the last atomic continuation returns, so a snapshot taken between
+    /// slices never finds one (docs/runtime/snapshots-quiescence.md,
+    /// "Atomic continuations").
+    pub fn call_guest_atomic<F>(
+        &mut self,
+        cpu: &mut CpuAbi,
+        memory: &mut Guest,
+        target: u32,
+        origin: &'static str,
+        continuation: F,
+    ) -> Result<TransferAbi, GuestFault>
+    where
+        F: FnOnce(&mut CpuAbi, &mut ExecCtx) -> Result<TransferAbi, GuestFault> + Send + 'static,
+    {
+        self.push_continuation(cpu, memory, target, origin, None, true, Box::new(continuation))
     }
     /// [`ExecCtx::call_guest_named`] for a continuation a snapshot load can
     /// make again: its closure must depend only on `origin`, `target`,
@@ -382,6 +402,7 @@ impl ExecCtx {
             target,
             origin,
             Some(state),
+            false,
             Box::new(continuation),
         )
     }
@@ -392,12 +413,15 @@ impl ExecCtx {
         target: u32,
         origin: &'static str,
         state: Option<[u32; 4]>,
+        atomic: bool,
         continuation: Continuation,
     ) -> Result<TransferAbi, GuestFault> {
-        let Some(token) = self
-            .continuations
-            .insert(continuation, origin, target, state)
-        else {
+        let token = if atomic {
+            self.continuations.insert_atomic(continuation, origin, target)
+        } else {
+            self.continuations.insert(continuation, origin, target, state)
+        };
+        let Some(token) = token else {
             return Ok(TransferAbi::fault(self.emit(Event::ContinuationLimit)));
         };
         match memory.call(cpu, target, token) {
@@ -421,6 +445,11 @@ impl ExecCtx {
     pub fn clear_continuations(&mut self) -> usize {
         self.clear_return_observers();
         self.continuations.clear()
+    }
+    /// An atomic continuation ([`ExecCtx::call_guest_atomic`]) is live: the
+    /// slice does not end yet.
+    pub(crate) fn atomic_continuation_live(&self) -> bool {
+        self.continuations.atomic_live()
     }
     /// Callback continuations still waiting for their guest call to
     /// return. Each is Rust state a machine snapshot cannot save.

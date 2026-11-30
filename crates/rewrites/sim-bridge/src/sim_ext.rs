@@ -91,6 +91,17 @@ impl Feature for SimExtFeature {
             })
             .optional();
         let pending: Arc<Mutex<Option<u16>>> = Arc::new(Mutex::new(None));
+        // The extension records are the `sim-world` section's. What this
+        // feature holds itself is the slot a revert is between its two hooks
+        // on: nothing at any other time.
+        let between = pending.clone();
+        b.snapshot(hooks::SnapshotPolicy::forbid_while(move || {
+            between
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .is_some()
+                .then(|| "a checkpoint revert is between its hooks".into())
+        }));
         let before = pending.clone();
         b.raw()
             .observe_before(

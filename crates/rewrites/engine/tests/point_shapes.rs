@@ -48,6 +48,7 @@ fn every_point_has_its_shape_in_the_image() {
     // leaf adapters' addresses (opaque, so a function start each).
     let mut all: Vec<&Point> = points::ALL.to_vec();
     all.extend(DECLARED.iter().map(|(p, _)| *p));
+    #[cfg(feature = "runtime-glue")]
     all.extend(engine::sim_anim::manager::bodies().map(|b| points::by_base(b.entry).unwrap_or(&b.point)));
     let leaves: Vec<Point> = guest_layout::abi::OVERRIDES
         .iter()

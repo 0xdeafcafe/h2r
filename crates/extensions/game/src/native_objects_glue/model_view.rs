@@ -30,6 +30,10 @@ pub(crate) fn plan(mem: &dyn GuestMemory, handles: &[u32]) -> Planned {
     let entry = LayerEntry::read(mem);
     let fog = device_state::fog_words(mem);
     let specular = device_specular(mem);
+    // The view's inputs the sorted layer's passes read (the defaults the
+    // lighting inputs fall back on, the render time, the vectors), as the
+    // display frame gives its layer passes.
+    let inputs = render_bridge::native_layers::layer_inputs(mem);
     let mut lit = models.lit.lock().unwrap_or_else(|e| e.into_inner());
     let Some(lit) = lit.as_mut() else {
         planned.models = None;
@@ -57,7 +61,7 @@ pub(crate) fn plan(mem: &dyn GuestMemory, handles: &[u32]) -> Planned {
                 // A section of layer-15 parts (a menu's plasma and polygons
                 // have no layer 3) draws through the sorted layer's passes.
                 if let (None, Some(sorted)) = (cover.display_parts.get(&section.section), cover.layer15_parts.get(&section.section)) {
-                    sorted_draws(lit, model, handle, section, sorted, &entry, &fog, specular, &mut draws)?;
+                    sorted_draws(lit, model, handle, section, sorted, &entry, &fog, specular, inputs, mem, &mut draws)?;
                     continue;
                 }
                 let parts = cover
@@ -112,14 +116,18 @@ fn sorted_draws(
     entry: &LayerEntry,
     fog: &[Option<u32>; 7],
     specular: Option<u32>,
+    inputs: frame_scene::LayerInputs,
+    mem: &dyn GuestMemory,
     draws: &mut Vec<(u32, PlannedDraw)>,
 ) -> Result<(), String> {
-    use frame_scene::{ItemKey, LayerItem, LayerOwner, LayerPass};
+    use frame_scene::{ItemKey, LayerItem, LayerOwner};
     use native_render::object_program_gpu::{LayerState, MaterialConstant18, ObjectLayerEntry};
     const SORTED: u8 = 15;
     // Layer fifteen never binds the layer-one material constant.
-    let layer_entry = ObjectLayerEntry { states: entry.states.clone(), c18: MaterialConstant18::new([0.; 4], None, None) };
-    let pass = LayerPass { layer: SORTED, stencil_off: false, texaccum: false, items: 0..0, remainder: 0, inputs: Default::default() };
+    // Its programs may still read the bank's register 2 (`c[20]`).
+    let row20 = super::entry_states(mem).0.c18.row20();
+    let layer_entry = ObjectLayerEntry { states: entry.states.clone(), c18: MaterialConstant18::new([0.; 4], None, None).with_row20(row20) };
+    let pass = sorted_pass(SORTED, inputs);
     for &(part, shader, passes) in parts {
         for index in 0..passes {
             let item = LayerItem {
@@ -151,6 +159,12 @@ fn sorted_draws(
         }
     }
     Ok(())
+}
+
+/// The sorted layer's pass in a model view, carrying the view's `inputs`:
+/// without their defaults every pass refuses (`LayerPlanRefusal::Defaults`).
+fn sorted_pass(layer: u8, inputs: frame_scene::LayerInputs) -> frame_scene::LayerPass {
+    frame_scene::LayerPass { layer, stencil_off: false, texaccum: false, items: 0..0, remainder: 0, inputs }
 }
 
 /// A model view object the native programs cannot draw: logged once per
@@ -216,5 +230,18 @@ impl native_render::ui_gpu::ModelViewObjects for Objects<'_> {
             t.queue.write_buffer(buffer, *offset, bytes);
         }
         Ok(recorded.packets)
+    }
+}
+
+#[cfg(test)]
+mod sorted_pass_tests {
+    use super::*;
+
+    #[test]
+    fn the_sorted_pass_keeps_the_views_defaults() {
+        let inputs = frame_scene::LayerInputs { defaults: Some(Default::default()), ..Default::default() };
+        let pass = sorted_pass(15, inputs);
+        assert_eq!(pass.layer, 15);
+        assert_eq!(pass.inputs.defaults, inputs.defaults);
     }
 }

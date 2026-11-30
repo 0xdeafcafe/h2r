@@ -476,6 +476,36 @@ fn a_join_keeps_the_game_in_play_and_an_editor_write_ends_its_film_at_the_tick_b
     );
 }
 
+/// A snapshot is not refused by a default recording; its load ends the game
+/// in play's film at the tick before. Another live recording still refuses.
+#[test]
+fn a_default_recording_allows_a_snapshot_and_a_load_ends_the_game_in_play() {
+    let dir = Temp::new("snapshot");
+    let rec = library(&dir);
+    let guest = arena();
+    assert_eq!(rec.snapshot_blocker(), None, "in the menus");
+    play(&rec, &guest, &block(MODE_MULTIPLAYER, 1), [1, 2], 20);
+    assert_eq!(rec.snapshot_blocker(), None, "a game in play");
+    assert!(rec.status().in_game);
+
+    rec.snapshot_loaded();
+    let status = rec.status();
+    assert!(!status.in_game && status.recording.is_none());
+    assert!(status.last_discard.is_none(), "the film is kept to the tick before");
+    assert_eq!(
+        status.notes,
+        ["a machine snapshot was loaded; the game in play's film ends at tick 20"]
+    );
+    rec.finish(true).unwrap();
+    assert_eq!(films(&dir.0).len(), 1);
+
+    let named_path = dir.0.join("named.h2film");
+    let named = named(&dir, &named_path);
+    assert_eq!(named.snapshot_blocker().as_deref(), Some("film cursor is live"));
+    named.snapshot_loaded();
+    assert!(named.status().notes.is_empty(), "an explicit film is never touched");
+}
+
 #[test]
 fn a_game_left_before_its_end_is_a_film_of_what_was_played() {
     let dir = Temp::new("left");

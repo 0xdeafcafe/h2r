@@ -747,19 +747,29 @@ fn disc_tier(
     // A filtered run proves its own tests; the whole-package disc steps
     // (the lift oracle, the map suites) run unfiltered, so they wait for an
     // unfiltered run.
-    if filter.is_some() {
+    // A filter of one `test(name)` also runs inside the cargo-test disc steps (a
+    // differential behind its package's feature) as libtest's name filter, ignored
+    // tests included; any other filterset waits for an unfiltered run.
+    let name = filter.as_deref().and_then(single_test_name);
+    if filter.is_some() && name.is_none() {
         if !disc_steps.is_empty() {
-            steps.note("disc steps", "SKIPPED", "a filtered run; run without -E for them");
+            steps.note("disc steps", "SKIPPED", "a filtered run; run without -E (or with one test(name)) for them");
         }
         return Ok(());
     }
     for (label, package, args, env) in disc_steps {
+        if name.is_some() && *package == "lift" {
+            continue;
+        }
         if *package == "lift" && !have("H2_ORACLE_FIXTURES") {
             steps.add(*label, false, "no fixtures: set H2_ORACLE_FIXTURES, or put the .jsonl files in disc/oracle/");
             continue;
         }
         let mut c = proc::cargo(&ws.root);
         c.args(*args).envs(disc_vars).envs(env.iter().copied());
+        if let Some(name) = name {
+            c.args(["--", name, "--include-ignored"]);
+        }
         let (ok, out) = proc::run_merged(c, true)?;
         let blocks = report::parse_libtest(&out);
         let ran: usize = blocks.iter().map(|b| b.passed + b.failed).sum();
@@ -772,6 +782,14 @@ fn disc_tier(
     }
     print!("{}", report::render("disc tier, per package", &summary, &[]));
     Ok(())
+}
+
+/// The name in a filterset that is exactly `test(name)` (a plain name, no
+/// operators), for libtest's filter.
+fn single_test_name(filter: &str) -> Option<&str> {
+    let inner = filter.trim().strip_prefix("test(")?.strip_suffix(')')?;
+    let plain = !inner.is_empty() && inner.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == ':');
+    plain.then_some(inner)
 }
 
 fn cmd_check(ws: &Workspace, o: &Opts) -> Result<bool> {

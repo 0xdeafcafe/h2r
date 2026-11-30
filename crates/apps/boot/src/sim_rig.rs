@@ -349,7 +349,7 @@ pub struct Rig {
 }
 
 impl Rig {
-    /// The rig on fixture `name` with the windowed game's plan, or `None`
+    /// The rig on fixture `name` with the plan of the game that saved the fixture, or `None`
     /// when there is no XBE or no fixture (the test skips).
     pub fn find(name: &str) -> Option<Result<Rig, RigError>> {
         lifted::image::xbe_path()?;
@@ -357,9 +357,9 @@ impl Rig {
         Some(fixture.and_then(Rig::new))
     }
 
-    /// The rig over `fixture`: RAM restored, the windowed game's feature
-    /// plan (default switches, `H2_FEATURES` on top) built and installed,
-    /// every feature section loaded.
+    /// The rig over `fixture`: RAM restored, the feature plan of the game
+    /// that saved it (its recorded switches and plan inputs) built and
+    /// installed, every feature section loaded.
     pub fn new(fixture: Fixture) -> Result<Rig, RigError> {
         let image = lifted::image::Image::get().ok_or(RigError::NoXbe)?;
         let text = image
@@ -378,15 +378,27 @@ impl Rig {
         }
         let rt = Runtime::new(Guest::new(), dispatch);
 
-        // 1. RAM with the feature arena left out, so the plan maps its own
-        //    pages; the code the plan's checks read is in place.
-        let without_arena = fixture.layout.mappings.iter().cloned().filter(|m| !in_arena(m)).collect();
-        restore(&rt, &fixture, without_arena)?;
+        // 1. RAM with only the executable's code mapped, so the plan maps
+        //    all its own pages (the arena and the regions features map
+        //    elsewhere); the code the plan's checks read is in place.
+        let code: Vec<Mapping> = fixture
+            .layout
+            .mappings
+            .iter()
+            .cloned()
+            .filter(|m| interp.text.iter().any(|t| m.virtual_start < t.end && t.start < m.virtual_start.saturating_add(m.len)))
+            .collect();
+        restore(&rt, &fixture, code)?;
 
         // 2. The plan, over this runtime. Each hooked address gets the
         //    interpreter as its original, and each hook's resume site a
         //    resume, as the generated module would give them.
-        let plan = crate::registration::rig_registry(&rt)
+        // The plan the fixture's game built: its recorded plan inputs, not
+        // this process's environment.
+        let inputs = crate::plan_inputs::PlanInputs::from_build_key(&fixture.header.build.switches)
+            .map_err(|e| RigError::PlanMismatch(format!("{}: {e}", fixture.path.display())))?;
+        let plan = crate::registration::rig_registry(&rt, &inputs)
+            .map_err(RigError::Plan)?
             .build(&hooks::Base)
             .map_err(|c| RigError::Plan(format!("{} conflicts: {c:?}", c.len())))?;
         rt.edit_dispatch(|d| {
@@ -414,15 +426,28 @@ impl Rig {
         let theirs = fixture.arena();
         if !same_pages(&ours, &theirs) {
             return Err(RigError::PlanMismatch(format!(
-                "this plan maps {} arena pages ({:#x} bytes), the fixture {} ({:#x} bytes); first difference {}",
+                "this plan maps {} arena pages ({:#x} bytes), the fixture {} ({:#x} bytes); first difference {}; {}",
                 ours.len(),
                 ours.iter().map(|m| m.len).sum::<u32>(),
                 theirs.len(),
                 theirs.iter().map(|m| m.len).sum::<u32>(),
-                first_difference(&ours, &theirs)
+                first_difference(&ours, &theirs),
+                feature_diff(&plan, &fixture.header.build.switches)
             )));
         }
-        restore(&rt, &fixture, fixture.layout.mappings.clone())?;
+        // The fixture's mappings win where they overlap a mapping the plan
+        // made outside the arena (the same place, the fixture's pages, which
+        // hold its bytes); a plan mapping the fixture lacks stays.
+        let mut all = fixture.layout.mappings.clone();
+        for m in rt.memory().mappings() {
+            let end = m.virtual_start.saturating_add(m.len);
+            let held = fixture.layout.mappings.iter().any(|f| m.virtual_start < f.virtual_start.saturating_add(f.len) && f.virtual_start < end);
+            if !held {
+                all.push(m.clone());
+            }
+        }
+        all.sort_by_key(|m| m.virtual_start);
+        restore(&rt, &fixture, all)?;
 
         // 4. Each section feature of this plan takes its saved bytes; a
         //    feature the fixture's plan had and this one has not is left.
@@ -552,7 +577,7 @@ fn restore(rt: &Runtime, fixture: &Fixture, mappings: Vec<Mapping>) -> Result<()
     let mine = g.layout();
     let layout = GuestLayout {
         mappings,
-        next_physical: fixture.layout.next_physical,
+        next_physical: fixture.layout.next_physical.max(mine.next_physical),
         next_id: fixture.layout.next_id.max(mine.next_id).max(1),
         reservations: mine.reservations,
         claims: mine.claims,
@@ -658,4 +683,20 @@ mod tests {
         assert!(!same_pages(&a, &c));
         assert!(first_difference(&a, &c).contains("fixture 0xa0c81000+0x1000"));
     }
+}
+
+/// The on features this plan and the fixture's game differ by, from the
+/// build key's `; features a,b,...` list.
+fn feature_diff(plan: &hooks::Plan, key: &str) -> String {
+    let theirs: std::collections::BTreeSet<&str> = key
+        .split_once("; features ")
+        .map(|(_, rest)| rest.split(';').next().unwrap_or(""))
+        .unwrap_or("")
+        .split(',')
+        .filter(|s| !s.is_empty())
+        .collect();
+    let ours: std::collections::BTreeSet<&str> = plan.features.iter().filter(|f| f.off.is_none()).map(|f| f.id).collect();
+    let only_ours: Vec<_> = ours.difference(&theirs).collect();
+    let only_theirs: Vec<_> = theirs.difference(&ours).collect();
+    format!("features only in this plan {only_ours:?}, only in the fixture's {only_theirs:?}")
 }

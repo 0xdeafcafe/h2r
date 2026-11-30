@@ -311,7 +311,7 @@ The direct callers come from the lifted call graph; a pool reader is also reache
 | `0x1253d0`, `0x125600` | `0x12000`, `0x12080` | `sim_sound::lifecycle`: create and dispose in Rust ([Lifecycle](#lifecycle)), the pool and channel globals (`[0x4e637c]`, `[0x4e6378]`) left 0, then a fresh `Sounds`; the drop empties the table first |
 | `0x1257b0` | lifecycle slot 44, dispose from the old map | `sim_bridge::sim_sound::entries::map_state::map_dispose`: with sound on and not paused every sound is marked for a 300 ms fade (flags bit 7, the mixer told; retail then waits that long on `KeTickCount`, a wait the one logical clock cannot run, so no owner hears `stopping` or `Faded`); then `0x1264c0(0)` (unpause, the start rows deleted `0x21d4d0`, every sound cleared (map disposal passes zero), the driver flush `0x21f290`, the pause time, the environment words and the dialogue's words reset), the table's loops and the guest loop and companion arrays deleted, `0x191270`, the driver's map words -1 |
 | `0x125920` | lifecycle slot 44, a structure BSP loaded | `map_state::bsp_loaded`: each spatial sound's BSP location (source words 10, 11) from `0x11bed0`, each active listener's leaf and cluster, then `0x21dde0` and `0x21a100` |
-| `0x125b40` `SOUND_UPDATE` | main loop `0x12b450` | frame service refreshes the listener rows and environment at `0x125c1e` before the host places voices |
+| `0x125b40` `SOUND_UPDATE` | main loop `0x12b450` | frame service refreshes the listener rows and environment at `0x125c1e` before the host places voices; with no game time running it also runs the sound phase ([Frames without a tick](#frames-without-a-tick)) |
 | `0x125f10` | `0x18a40e`, `0x2a9d9b` | the cache request: nothing in the sim, the clip source decodes on demand |
 | `0x21d110` | `0x18a10c` | a start row for the sound's effect, the gate `0x126c30` and the rule `0x126ec0` (both Rust), then `request::read` and `admit` on the game's seed word, then the row's start ([The start layer](#the-start-layer)) |
 | `0x21d390`, `0x21d630`, `0x21d2c0`, `0x21d360` | `0x18c125`, `0x225da6`, `0x225ea5`, `0x225e42` | the start layer over its rows (`entries::start_layer`): the walk, a run in a mode, a tag start, a stop |
@@ -435,6 +435,19 @@ Class volume commands write the class targets, and the frame advances their tran
 Space 0 sounds (word 0 bits 24 to 27) and unknown spaces are not positioned and play flat (2D). A world sound with no listener is silent (`feed::Heard::Silent`): retail's listener pick (`0x127d00`) answers -1 for it, so it is never heard at the head. A one-shot that played out is left to finish and swept; any other end removes its voice at once.
 
 A stream goes with its last member; one whose last member played out plays out only the packets queued when the sound ended (retail's finish releases the channel, `0x127320`'s `0x12a5d0`, so the reader's tail goes with the sound), and the sweep frees it once the queue runs dry. A stop that flushes the driver (`0x21f290`, [Entries](#entries)) clears the host: at a map boundary every voice, stream and undelivered event goes, including starts awaiting the next sound phase. On a selective stop, the host receives pending starts before their ends. The table's create and drop (`Table::reset`) clear the host.
+
+## Frames without a tick
+
+Retail steps the loops (`0x21b0e0`) and the ends (`0x1290d0`) inside the frame service, so the loading screen and a menu with no running game time still start music and UI sounds. The table steps in the tick's sound phase, and `GAME_TICK` does not run on the loading branch of `0x12b450` (`0x12b668`) or while game time is not running, so a start waits in the table for a step that never came.
+
+| Part | Rule | Code |
+|---|---|---|
+| Sound tick | the game's tick number plus an offset | `entries::tick_of`, `frame_clock::offset` |
+| Offset | grows by the wall time between service frames, in ticks, while game time is not running and the sound is not paused (the kernel tick count, as `0x1269f0`) | `frame_clock::FrameClock::advance` |
+| Phase | the service runs `entries::phase` in such a frame, once per sound tick | `Body::Service`, `frame_clock::frame` |
+| Gameplay | game time running: the offset is held, and returns to 0 once the table holds no sound, loop or start, so a recorded run hashes the same on every host | `FrameClock::settle`, `Table::is_silent` |
+
+Tests: `frame_clock::tests`.
 
 ## DirectSound cut
 

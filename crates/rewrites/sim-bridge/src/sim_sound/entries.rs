@@ -308,6 +308,13 @@ impl Table {
         self.host.clear();
     }
 
+    /// No instance, loop or start: nothing holds a tick stamp.
+    pub fn is_silent(&self) -> bool {
+        self.sounds.instances().iter().next().is_none()
+            && self.sounds.loops().iter().next().is_none()
+            && self.sounds.starts().iter().next().is_none()
+    }
+
     /// A restored world's sounds ([`crate::world::SoundStore`]): the
     /// events not yet heard and the host's voices belong to the run that
     /// was left, and the phase runs again on the restored tick.
@@ -448,8 +455,11 @@ pub fn counters() -> BTreeMap<String, u64> {
     t.counters()
 }
 
+/// The sound tick: the game's tick number plus the frame clock's offset,
+/// nonzero only in frames outside running game time
+/// ([`super::frame_clock`]).
 fn tick_of(m: &dyn GuestMemory) -> Result<u32, MemFault> {
-    m.u32(m.u32(points::GAME_TIME.base)?.wrapping_add(8))
+    Ok(m.u32(m.u32(points::GAME_TIME.base)?.wrapping_add(8))?.wrapping_add(super::frame_clock::offset()))
 }
 
 /// The game's seed word: `[RANDOM_SEEDS] + 4`.
@@ -1092,6 +1102,13 @@ pub async fn run(cx: Cx, table: Shared, entry: &'static Entry) -> EntryResult {
             // object/effect tick (0x18c07f supplies the other refresh).
             if cx.read(sound_on) {
                 super::listeners::update(&cx, true).await?;
+            }
+            // Retail steps the loops and the ends in this frame
+            // (`0x125c34`, `0x125c39`); outside running game time no tick
+            // does, so the frame runs the phase.
+            let silent = lock(&table).is_silent();
+            if cx.read(sound_on) && cx.read(|m| super::frame_clock::frame(m, silent)).unwrap_or(false) {
+                phase(&cx, &table).await?;
             }
             let (tick, ears) = cx.read(|m| (tick_of(m).unwrap_or(0), super::scene::ears(m).unwrap_or_default()));
             cx.write(|m| lock(&table).service(m, tick, ears));

@@ -8,7 +8,7 @@ Switch: `H2_SIM_RIG_FIXTURES`, listed in [switches.md](switches.md).
 
 The rig runs the played game's simulation in a test process: no window,
 renderer, audio, kernel, image build or `h2 play`. It is a `runtime::Runtime`
-over a fixture's guest RAM with the windowed game's feature plan installed,
+over a fixture's guest RAM with the feature plan of the game that saved it installed,
 so every Rust body (the tick driver, the native sim, the World) runs as it
 does in the game. Guest code the plan does not replace runs on the IR
 interpreter, lifted from the XBE as it is reached. A check is one test
@@ -23,7 +23,7 @@ cargo xtask test -p boot --disc -E 'test(walk)'
 ```mermaid
 flowchart LR
   F[(fixture .h2snap)] -- layout, RAM, sections --> G[Guest]
-  P[window plan over this runtime] -- install --> D[Dispatch]
+  P[saved game's plan over this runtime] -- install --> D[Dispatch]
   I[IR interpreter] -- entry fallback, originals --> D
   D --> T[frame: poll, remap, 0x1870a0, GAME_TICK]
   X[Pad] -- XInputGetState --> T
@@ -34,7 +34,7 @@ flowchart LR
 | Step | What | Code |
 |---|---|---|
 | 1 | Restore the fixture's RAM and mappings, less the feature arena (`hooks::arena`), into a fresh `Guest`. The plan's checks read the image's code there. | `restore` |
-| 2 | Build the `window` plan of `registration::profiles` (`H2_FEATURES` as its switches) with every feature built over this runtime. Each hooked address gets the interpreter as its original; each hook's resume sites get resumes. Install it. | `registration::rig_registry` |
+| 2 | Read the plan inputs from the fixture's build key (`PlanInputs::from_build_key`) and build that boot's plan (`registration::profiles::Case::from_inputs`, its switches included) with every feature built over this runtime. The rig's own `H2_FEATURES` is not read. Each hooked address gets the interpreter as its original; each hook's resume sites get resumes. Install it. | `registration::rig_registry` |
 | 3 | The arena pages the plan mapped must be the fixture's, page for page (`RigError::PlanMismatch` otherwise: the guest's pointers into the arena would be wrong). Then restore the whole fixture, arena bytes included. | `same_pages` |
 | 4 | Each section feature of the plan loads its saved bytes (`SnapshotPolicy::Section`). | `Rig::new` |
 | 5 | Map the rig's stack and an `fs` block (`fs:[0]` is the empty exception-handler chain). Answer `XInputGetState`, `XInputSetState` and `XGetDeviceChanges` from `Pad`. | `install_pad` |
@@ -81,10 +81,17 @@ repository.
 
 ## Rules and limits
 
-- **The fixture's plan must be the rig's.** The `window` plan is what
-  `h2 play` and `h2 serve` build with default switches. A fixture saved with
-  other switches or features fails with `PlanMismatch` and the first arena
-  page that differs.
+- **The rig's plan is the fixture's.** Boot writes its plan inputs into the
+  snapshot's build key: the switches (`hooks::Switches::spec`) and what the
+  boot had (`crates/apps/boot/src/plan_inputs.rs`: settings, window drawing,
+  XAPI, VFS, telemetry, level boot, agent, lockstep, co-op probe, Theater,
+  Live HLE, lab takeover, light host, replay, and a recording film with its
+  player-features and Live-service flags). The rig builds the plan from them,
+  so the fixture's switches need no matching `H2_FEATURES`. A fixture saved
+  by a build that wrote no plan inputs is refused with `PlanMismatch`; save it
+  again. Inputs the list does not carry (the agent's kind, the campaign
+  loading widget, the bink and attract hooks, the camera hooks) can still
+  differ; the page check names the first arena page that does.
 - **No kernel.** A kernel call in a frame stops the rig with
   `RigError::Stopped` naming the call (`describe` in `boot/src/lib.rs`). The
   fix is a Rust body for the caller, or a rig answer for that one call.
@@ -98,7 +105,7 @@ repository.
 - Whether a frame runs with no kernel call: the poll's tick count read
   (`0x003314b0`, `[[0x411690]]`) is data, but the XAPI and resource paths
   under it have not been run on the rig.
-- Whether the window plan's arena matches a fixture from `h2 serve`.
+- Whether the rebuilt plan's arena matches a fixture from `h2 serve`, and from a campaign level (its loading widget).
 - How long a frame takes.
 
 ## Related

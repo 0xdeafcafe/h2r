@@ -315,7 +315,7 @@ Before the hook, the sorted widget's hook (`native_hud::menu_item`) takes each o
 
 The object stage is layer 3's object programs (`game::native_objects_glue::model_view`). At the overlay's hook (`hud_overlay::place`) each view's objects plan as the display path plans an object outside the gather: `native_scene_lists::display_model` at the highest detail, then `LitObjects::plan_scene` for each section's parts with the fog their passes take, over the layer-3 entry states.
 
-A section whose every drawn part has a layer-15 pass and no layer 3 (the main menu's plasma screen and polygons) plans through the sorted layer instead: each part's passes through `LitObjects::plan_layer_record` as layer 15 items (`model_view::sorted_draws`, over `ModelCoverage::layer15_parts`), with the same entry states and fog.
+A section whose every drawn part has a layer-15 pass and no layer 3 (the main menu's plasma screen and polygons) plans through the sorted layer instead: each part's passes through `LitObjects::plan_layer_record` as layer 15 items (`model_view::sorted_draws`, over `ModelCoverage::layer15_parts`), with the same entry states and fog. The passes carry the view's layer inputs (`render_bridge::native_layers::layer_inputs`: the defaults the lighting inputs fall back on, the render time, the vectors); without their defaults every pass refuses (`LayerPlanRefusal::Defaults`).
 
 At record, `model_view::Objects` draws them with the view's constants (`LitObjects::draws` on `OVERLAY_DEPTH`, no display factor: the lens is the widget's own), in the widget's order. An object whose pipelines are still compiling waits a frame; a map whose models are still loading draws no object yet.
 

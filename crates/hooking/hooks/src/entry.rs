@@ -377,14 +377,24 @@ fn transfer(
             for v in &c.x87 {
                 x87_load(cpu, *v);
             }
-            let origin = if r.render { RENDER_ENTRY } else { ASYNC_ENTRY };
-            ctx.call_guest_named(cpu, mem, c.target, origin, move |cpu, ctx| {
+            let render = r.render;
+            let resume = move |cpu: &mut CpuAbi, ctx: &mut ExecCtx| {
                 let st0 = x87_result(cpu, before);
                 entry::resume(&r.cx, Regs { st0, ..regs(cpu) });
                 // Whatever the callee popped, the stack is ours again.
                 cpu.esp = sp;
                 drive(cpu, ctx, r, at)
-            })
+            };
+            // An owned render entry moves with its suspended render stack
+            // and is the pipeline's to drain. Any other body is a Rust future
+            // a snapshot cannot save: the slice does not end while it waits
+            // on a guest call, so it finishes inside the slice
+            // (`ExecCtx::call_guest_atomic`).
+            if render {
+                ctx.call_guest_named(cpu, mem, c.target, RENDER_ENTRY, resume)
+            } else {
+                ctx.call_guest_atomic(cpu, mem, c.target, ASYNC_ENTRY, resume)
+            }
         }
     }
 }

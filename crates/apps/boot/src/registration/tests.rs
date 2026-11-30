@@ -601,6 +601,32 @@ fn campaign_loading_keeps_every_entry_when_the_hud_is_off() {
     assert!(!plan(&light).unwrap().is_on("campaign-loading"));
 }
 
+/// The arena, sim-extension and frame-guard features each declare a snapshot
+/// policy, frame-guard before it reads its switch, so `state.save` is not
+/// refused as "not audited for snapshots" with the switch off or on.
+#[test]
+fn the_arena_sim_ext_and_frame_guard_features_are_audited_for_snapshots() {
+    for switches in ["", "impl.sim.frame-guard=on"] {
+        let plan = plan(&Case::full(switches)).unwrap();
+        for id in ["tag-arena", "sim-ext", "frame-guard"] {
+            let Some(f) = plan.snapshot.iter().find(|f| f.id == id) else {
+                continue;
+            };
+            assert!(
+                !matches!(f.policy, hooks::SnapshotPolicy::Unaudited),
+                "{id} is unaudited with {switches:?}"
+            );
+        }
+        assert!(plan.snapshot.iter().any(|f| f.id == "tag-arena"), "tag-arena is always on");
+        assert!(
+            plan.snapshot_blockers()
+                .iter()
+                .all(|(id, _)| !["tag-arena", "sim-ext", "frame-guard"].contains(id)),
+            "idle, none of the three blocks a snapshot"
+        );
+    }
+}
+
 /// The feature set `h2 serve --system-link --host-light` plans with
 /// `H2_HOST_LOBBY=1`: the core and late registrations, the light skips and
 /// `sim-frame`, the host metrics and the dedicated lobby. A production boot
@@ -1816,4 +1842,42 @@ fn census_of_rust_entries() {
         );
     }
     std::fs::write(out, tsv).unwrap();
+}
+
+/// The sim rig plans what the game that saved its fixture planned: the
+/// inputs boot writes into the snapshot's build key come back as the same
+/// case, and the rig's registry holds the same features as that case's
+/// registry (docs/runtime/sim-rig.md). A game with no Live HLE arms no
+/// co-op over Live, which the lift's `window` profile does.
+#[test]
+fn the_rig_plans_from_the_games_recorded_inputs() {
+    let game = crate::plan_inputs::PlanInputs {
+        switches: "render-timing=on".into(),
+        settings: true,
+        #[cfg(feature = "gpu")]
+        drawing: true,
+        xapi: true,
+        vfs: true,
+        level: true,
+        agent: true,
+        theater: true,
+        takeover: true,
+        ..Default::default()
+    };
+    let key = format!("switches {game}; features sim-native; host guest,kernel,features");
+    let read = crate::plan_inputs::PlanInputs::from_build_key(&key).unwrap();
+    assert_eq!(read, game);
+    let case = Case::from_inputs(&read);
+    assert_eq!(case.switches, "render-timing=on");
+    assert!(case.settings && case.xapi && case.vfs && case.level && case.agent && case.theater);
+    assert!(!case.live && !case.coop_live && !case.light && !case.replaying && !case.lockstep);
+    let rt = Arc::new(runtime::Runtime::new(runtime::Guest::new(), runtime::Dispatch::default()));
+    let rig = super::profiles::rig_registry(&rt, &read).unwrap();
+    assert_eq!(on_features(rig), on_features(registry(&case)));
+    let window = super::profiles::profile_cases().into_iter().find(|(n, _)| *n == "window").unwrap().1;
+    assert_ne!(
+        on_features(registry(&window)),
+        on_features(registry(&case)),
+        "the window profile is a superset of what this game planned"
+    );
 }
