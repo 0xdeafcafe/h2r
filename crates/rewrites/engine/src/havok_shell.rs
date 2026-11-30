@@ -2728,9 +2728,9 @@ mod tests {
     /// Run the shell, answering each call with `answer(call, memory)` as `eax`.
     fn run(g: &mut FakeGuest, mut answer: impl FnMut(&Want, &mut FakeGuest) -> u32) -> Vec<Want> {
         let mut shell = Shell::new(BLOCK);
-        let (mut calls, mut eax) = (Vec::new(), 0);
+        let (mut calls, mut eax): (Vec<Want>, u32) = (Vec::new(), 0);
         loop {
-            match shell.advance(g, eax).unwrap() {
+            match shell.advance(g, eax).unwrap_or_else(|e| panic!("{e:?} after {:?} stage {:?}", calls.iter().map(|c| c.callee).collect::<Vec<_>>(), shell.stage)) {
                 Next::Done => return calls,
                 Next::Call(w) => {
                     eax = answer(&w, g);
