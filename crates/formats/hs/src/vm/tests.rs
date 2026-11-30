@@ -1206,7 +1206,9 @@ fn a_wake_the_engine_leaves_after_a_call_stops_the_thread() {
     b.script("main", 0, VOID, root);
     let (s, c, image) = (b.build(), catalog(), image());
     let mut vm = Vm::new(&s, &c, &image);
-    let mut e = Waking { inner: RecordingEngine::new(Policy::Neutral), armed: false, asked: Vec::new() };
+    let mut inner = RecordingEngine::new(Policy::Neutral);
+    inner.keep = 1000;
+    let mut e = Waking { inner, armed: false, asked: Vec::new() };
     assert_eq!(vm.initialize(&mut e).unwrap(), Pass::Done);
     vm.update(&mut e);
     let indexes: Vec<u16> = e.inner.log.iter().map(|c| c.index).collect();

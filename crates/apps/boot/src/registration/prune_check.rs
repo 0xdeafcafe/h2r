@@ -84,6 +84,9 @@ const DIFFERENTIAL_ONLY: &[&str] = &[
     "rewrites/engine/src/render/light_gather/first_person.rs",
     "rewrites/engine/src/render/light_gather/object_shadows.rs",
     "rewrites/engine/src/render/light_gather/object_shadows/",
+    // The Havok closest-query port is an oracle (`sim_physics::ORACLES`),
+    // never installed; its guest calls run under the differential tests.
+    "rewrites/engine/src/sim_physics/support.rs",
 ];
 
 /// Test, bench and example sources, and this file: what runs in a test

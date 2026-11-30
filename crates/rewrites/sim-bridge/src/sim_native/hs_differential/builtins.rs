@@ -522,8 +522,31 @@ fn word(at: u32, value: u32) -> (u32, Vec<u8>) {
     (at, value.to_le_bytes().to_vec())
 }
 
-#[test]
-fn the_rust_builtin_bodies_match_their_lifted_evaluators() {
+/// The cases are dealt round-robin to `SHARDS` tests, each with a world of
+/// its own, so the comparison fits a test's time limit; every shard checks
+/// that every body has a case.
+const SHARDS: usize = 6;
+
+macro_rules! shard_tests {
+    ($($name:ident: $n:expr),* $(,)?) => {
+        $(
+            #[test]
+            fn $name() {
+                the_rust_builtin_bodies_match_their_lifted_evaluators($n);
+            }
+        )*
+    };
+}
+shard_tests!(
+    the_rust_builtin_bodies_match_their_lifted_evaluators_0: 0,
+    the_rust_builtin_bodies_match_their_lifted_evaluators_1: 1,
+    the_rust_builtin_bodies_match_their_lifted_evaluators_2: 2,
+    the_rust_builtin_bodies_match_their_lifted_evaluators_3: 3,
+    the_rust_builtin_bodies_match_their_lifted_evaluators_4: 4,
+    the_rust_builtin_bodies_match_their_lifted_evaluators_5: 5,
+);
+
+fn the_rust_builtin_bodies_match_their_lifted_evaluators(shard: usize) {
     let Some(image) = Image::get() else { return };
     let catalog = Catalog::from_xbe(image.xbe).unwrap();
     // A static script per ported builtin, whose root is a call of it: the
@@ -609,6 +632,9 @@ fn the_rust_builtin_bodies_match_their_lifted_evaluators() {
 
     let mut ran = BTreeMap::<u32, u32>::new();
     for c in &cases {
+        *ran.entry(c.evaluate).or_default() += 1;
+    }
+    for c in cases.iter().skip(shard).step_by(SHARDS) {
         let (index, node) = calls[&c.evaluate];
         let f = &catalog.functions()[usize::from(index)];
         let ret = HsType(f.return_type());
@@ -686,10 +712,9 @@ fn the_rust_builtin_bodies_match_their_lifted_evaluators() {
         if let Some(at) = x.iter().zip(&y).position(|(p, q)| p != q) {
             panic!("{what}: the world differs at byte {at:#x} ({:#04x} lifted, {:#04x} Rust)", x[at], y[at]);
         }
-        *ran.entry(c.evaluate).or_default() += 1;
     }
     for (evaluate, name) in rust_evaluators() {
-        println!("{name}: {} cases match", ran.get(&evaluate).copied().unwrap_or(0));
+        println!("{name}: {} cases (shard {shard} of {SHARDS} ran its share)", ran.get(&evaluate).copied().unwrap_or(0));
         assert!(
             ran.contains_key(&evaluate) || SOUND_CALLS.contains(&evaluate) || CAMPAIGN_UNCASED.contains(&evaluate)
                 || CALL_ONLY.contains(&evaluate) || CINEMATIC_CALL_ONLY.contains(&evaluate)
