@@ -221,7 +221,7 @@ flowchart LR
 | String | `0x0022a871`: the table's string; the named input through `_ftol` as `%d`, `0%d`, `00%d`; or the name of the record's player (`+0x228` while `+0x224` is set, through `0x0016bae0`), else nothing | `hud_overlay::localized`, `walk::number_text`, `hud::player_name` |
 | Measure | `0x0013e9c0` in 0, 0, 1000, 1000; its callback `0x0013e8e0` | `UiText::shape`, `walk::text_bounds` |
 | Rectangle | `0x0022ac08`: starts, centres or ends at the origin, less the window's corner | `walk::text_rect` |
-| Glyph quads | `0x0001fb10`, `0x0001f490`: each glyph's shadow one pixel right and down, then the glyph | `UiText::shape` in the rectangle, `walk::text_quads` |
+| Glyph quads | `0x0001fb10`, `0x0001f490`: each glyph's shadow one pixel right and down, then the glyph | `UiText::shape` in the rectangle, `walk::text_quads`; a string a seam gives is shaped on one line, in the measure's room at the rectangle's place ([the override seam](#the-override-seam)) |
 | Colours | `0x0013f4ab`: `[0x004686cc]`'s block times 255 through `_ftol`; the shadow `[0x004686d4]`'s at the lesser alpha | `walk::text_colours` |
 
 | Rule | Why |
@@ -286,6 +286,8 @@ A feature that changes what a widget shows answers at `native_hud::seam` instead
 | `colour` | a bitmap widget laid out; an ARGB for the shader's combiner constants (`WalkWidget::colour`) | none: the shader's own | Halo 1's panel tint and flash colours (`h1_hud_text::tint`) |
 
 Rank 0 is Halo 1's (`h1_hud_text`), rank 1 the kit's: their widgets never overlap, and the kit's monitor-mode gate hides any other widget, so Halo 1's answer comes first. A read a seam makes that faults panics, named for the seam. `hud_native::draw_widget` writes a seam's colour over both endpoints of the predicted material's stages 1, 2 and 4 (`dwPSConstant0` and `dwPSConstant1`, words 10 and 18 on), where Halo 2's gradient and solid widgets take theirs.
+
+A seam's string is a feature's own, and the walk lays it out on one line: shaped from the rectangle's left edge in a room as wide as the measure's (1000). In the rectangle itself, which is the string's measured width, the line measure (`text_layout` in `crates/extensions/game/src/ui_kit/preview/`) ends the line at its last space when the pen's travel through the last glyph reaches the rectangle's right edge, and the last word goes to a row the rectangle's height does not draw: the HUD kit's `Time left 0:59` drew `Time left`. The walk's own strings (the table's, a number, a name) are shaped in the rectangle, as the guest's draw does. Test: `a_seams_string_keeps_its_last_word_on_one_line`.
 
 ### The definitions in Rust
 

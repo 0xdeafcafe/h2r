@@ -11,7 +11,8 @@
 //! its quads and the globals it writes. A text widget is laid out as
 //! `HUD_TEXT_WIDGET` would: its string (the table's, or its number), its
 //! rectangle from the measure, its glyphs through the host's fonts
-//! ([`UiText`]) and each glyph quad's colour.
+//! ([`UiText`]) and each glyph quad's colour. A string a seam gives is one
+//! line of ours: shaped in the measure's room at the rectangle's place.
 //!
 //! A screen-effect widget's call of `0x0002d140` (its effect, its bitmap
 //! and its grid) is worked out in Rust ([`screen`]) and made by
@@ -386,6 +387,7 @@ fn lay_out_text(mem: &dyn GuestMemory, fp: Fp, fonts: &dyn UiText, record: u32, 
     let Some(place) = walk::text_widget(&w, inputs, &screen, aim, &run).map_err(Refusal::cause)? else { return Ok(None) };
     // A feature's string and font replace the table's (`seam::string`).
     let given = seam::string(mem, at, inputs);
+    let ours = given.is_some();
     let font = given.as_ref().map(|t| t.font).or(place.font).and_then(|f| u16::try_from(f).ok()).ok_or("font")?;
     let units: Vec<u16> = if let Some(text) = given {
         text.units
@@ -415,7 +417,17 @@ fn lay_out_text(mem: &dyn GuestMemory, fp: Fp, fonts: &dyn UiText, record: u32, 
     let measured: Vec<[f32; 4]> = shape(MEASURE)?.iter().map(|g| g.rect).collect();
     let Some(bounds) = walk::text_bounds(&measured) else { return Ok(None) };
     let [top, left, bottom, right] = walk::text_rect(place.justification, place.basis.origin, &screen.window, &bounds).map(f32::from);
-    let glyphs: Vec<(u32, [f32; 4])> = shape([left, top, right, bottom])?.iter().map(|g| (g.index, g.rect)).collect();
+    // A feature's string is one line of its own. Its rectangle is as wide
+    // as its own measure, and the line measure ends a line at its last
+    // space when the pen's travel through the last glyph reaches the
+    // rectangle's right edge: the last word goes to a row the rectangle's
+    // height does not draw. Such a string is shaped in the measure's room
+    // at the rectangle's place: the same glyphs, on one line.
+    let room = if ours { left + MEASURE[2] } else { right };
+    let glyphs: Vec<(u32, [f32; 4])> = shape([left, top, room, bottom])?
+        .iter()
+        .map(|g| (g.index, g.rect))
+        .collect();
     let (main, shadow) = hud::text_colours(mem).ok_or("read")?;
     let (main, shadow) = walk::text_colours(&main, shadow.as_ref()).ok_or("colour")?;
     // `0x0013f9c2`: a coloured button's glyph is white, not the string's colour.
@@ -575,6 +587,126 @@ mod tests {
         // The widget at `TEXT` is still the walk's own.
         let own = lay_out_text(&m, FP, &Cells, RECORD, TEXT, &[7.9, 0.0, 0.0, 0.0], &at(TEXT)).unwrap().unwrap();
         assert_eq!(own.font, 8);
+    }
+
+    /// As the game's line measure is over a font of one advance (the
+    /// measure of `ui_kit::preview::text_layout`: a glyph joins its line
+    /// while the rectangle's right edge is past the pen and its advance,
+    /// and the first that does not ends the line at the space before its
+    /// word): each glyph 8 by 10, 10 apart, a space nothing. What does not
+    /// fit moves to a row under the rectangle's, which is not drawn.
+    struct Lines;
+
+    impl UiText for Lines {
+        fn shape(
+            &self,
+            _: u16,
+            text: &[u16],
+            rect: [f32; 4],
+            _: Justify,
+        ) -> Option<Vec<frame_scene::OverlayGlyph>> {
+            let (mut width, mut brk, mut end) = (0.0, None, text.len());
+            let mut before = 0;
+            for (i, &u) in text.iter().enumerate() {
+                if i > 0 && before == u16::from(b' ') {
+                    brk = Some(i);
+                }
+                if i > 0 && !(rect[2] > rect[0] + 10.0 + width) {
+                    end = brk.unwrap_or(i + 1);
+                    break;
+                }
+                width += 10.0;
+                before = u;
+            }
+            let glyphs = text[..end]
+                .iter()
+                .enumerate()
+                .filter(|(_, &u)| u != u16::from(b' '))
+                .map(|(i, &u)| {
+                    let x = rect[0] + 10.0 * i as f32;
+                    frame_scene::OverlayGlyph {
+                        index: u32::from(u),
+                        rect: [x, rect[1] + 2.0, x + 8.0, rect[1] + 12.0],
+                    }
+                });
+            Some(glyphs.collect())
+        }
+    }
+
+    const WORDS_AT: u32 = 0x3200;
+
+    /// A seam that gives the text widget at `WORDS_AT` the string "ab cd".
+    struct Words;
+
+    impl seam::Seam for Words {
+        fn string(
+            &self,
+            _: &dyn GuestMemory,
+            at: &At,
+            _: &[f32; 4],
+        ) -> Result<Option<seam::Text>, guest_layout::memory::MemFault> {
+            Ok((at.widget == WORDS_AT).then(|| seam::Text {
+                units: "ab cd".encode_utf16().collect(),
+                font: 6,
+            }))
+        }
+    }
+
+    /// A seam's string is one line. The rectangle a text is shaped in is
+    /// as wide as the string's own measure, and the line measure takes a
+    /// word to the next row when the pen's travel through its last glyph
+    /// reaches that edge, a row the rectangle's height does not draw: the
+    /// HUD kit's "Time left 0:59" drew "Time left". The walk shapes such a
+    /// string in the measure's room at the rectangle's place, so every
+    /// word stays and the string still ends at the widget's point.
+    #[test]
+    fn a_seams_string_keeps_its_last_word_on_one_line() {
+        let units: Vec<u16> = "ab cd".encode_utf16().collect();
+        let drawn = |rect| Lines.shape(8, &units, rect, Justify::Left).unwrap();
+        let measured = drawn([0.0, 0.0, 1000.0, 1000.0]);
+        let bounds =
+            walk::text_bounds(&measured.iter().map(|g| g.rect).collect::<Vec<_>>()).unwrap();
+        assert_eq!(bounds, [2, 0, 13, 49]);
+        // In the string's own rectangle, 49 wide, the last word is on a row that is not drawn.
+        assert_eq!(
+            drawn([0.0, 0.0, 49.0, 11.0])
+                .iter()
+                .map(|g| g.index)
+                .collect::<Vec<_>>(),
+            b"ab".map(u32::from)
+        );
+        // In the measure's room it stays.
+        assert_eq!(drawn([0.0, 0.0, 1000.0, 11.0]).len(), 4);
+
+        let mut m = number_widget();
+        let w = m.bytes(TEXT, walk::TEXT_SIZE).unwrap().to_vec();
+        m.put(WORDS_AT, &w);
+        seam::register(9, "walk-test-words", std::sync::Arc::new(Words));
+        let t = lay_out_text(&m, FP, &Lines, RECORD, WORDS_AT, &[1.0; 4], &at(WORDS_AT))
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            t.quads.iter().map(|q| q.index).collect::<Vec<_>>(),
+            [b'a', b'a', b'b', b'b', b'c', b'c', b'd', b'd'].map(u32::from)
+        );
+        // Each glyph where the measure puts it, 49 wide from 531: the
+        // last ends one short of the point at 580. Its shadow is first.
+        assert_eq!(
+            t.quads[0],
+            GlyphQuad {
+                index: u32::from(b'a'),
+                rect: [532.0, 453.0, 540.0, 463.0],
+                colour: 0xff00_0000
+            }
+        );
+        assert_eq!(
+            t.quads[7],
+            GlyphQuad {
+                index: u32::from(b'd'),
+                rect: [571.0, 452.0, 579.0, 462.0],
+                colour: 0xffff_ffff
+            }
+        );
     }
 
     fn screen_draw() -> ScreenDraw {
