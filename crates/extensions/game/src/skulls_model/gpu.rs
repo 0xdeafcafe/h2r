@@ -296,23 +296,40 @@ fn enabled() -> bool {
     *ON
 }
 
-/// The native UI walk is about to draw widget `widget`: when it is the
-/// page's noted picture and the skull has loaded, queue the model picture
-/// in its place and answer true (the game's draw is skipped). Anything
-/// else answers false and the game draws the widget.
-pub fn replace_widget(mem: &mut dyn GuestMemory, widget: u32) -> bool {
+/// The noted picture's look, sway seconds and skull, when the model
+/// picture draws widget `widget`: the feature on, `widget` the page's noted
+/// picture (its block unchanged) and the skull loaded. Anything else is a
+/// bitmap widget like any other, which the native UI overlay draws: the
+/// game's own picture while the model loads, with the feature off, or when
+/// no map has a skull. The guest's bitmap draw (`0x002b0540` through
+/// `0x0023675a` to the D3D screen quad `0x00052040`) never runs for it.
+fn ours(mem: &dyn GuestMemory, widget: u32) -> Option<(Look, f64, Arc<Skull>)> {
     if !enabled() {
-        return false;
+        return None;
     }
-    let Ok(block) = mem.u32(widget.wrapping_add(crate::list_class::WIDGET_BLOCK)) else {
+    let block = mem.u32(widget.wrapping_add(crate::list_class::WIDGET_BLOCK)).ok()?;
+    let (look, seconds) = super::noted(widget, block)?;
+    Some((look, seconds, skull()?))
+}
+
+/// Whether the model picture draws widget `widget` itself
+/// (`render_bridge::native_hud::Host::ui_custom_widget`): exactly the
+/// widgets [`replace_widget`] answers true for, so the overlay leaves no
+/// custom widget to the game's draw.
+pub fn custom_widget(mem: &dyn GuestMemory, widget: u32) -> bool {
+    ours(mem, widget).is_some()
+}
+
+/// The native UI walk is about to draw widget `widget`: when the model
+/// picture draws it ([`custom_widget`]), queue the pass in its place and
+/// answer true (the game's draw is skipped). Anything else answers false;
+/// the overlay's claim has drawn that widget already.
+pub fn replace_widget(mem: &mut dyn GuestMemory, widget: u32) -> bool {
+    let Some((look, seconds, skull)) = ours(&*mem, widget) else {
         return false;
     };
-    let Some((look, seconds)) = super::noted(widget, block) else {
-        return false;
-    };
-    let Some(skull) = skull() else { return false };
     let Ok(word) = mem.u32(widget.wrapping_add(super::WIDGET_ALPHA)) else {
-        return false;
+        return logging::gap!(true, "skulls model: the picture's alpha does not read");
     };
     let alpha = super::alpha(word);
     if alpha <= 0.0 {
@@ -328,4 +345,58 @@ pub fn replace_widget(mem: &mut dyn GuestMemory, widget: u32) -> bool {
     };
     crate::native_targets_glue::push(&*mem, frame_types::Slot::Overlay, pass);
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use guest_layout::testing::FakeGuest;
+    use native_render::world::Aabb;
+
+    fn set_asset(asset: Asset) {
+        *ASSET.lock().unwrap_or_else(|e| e.into_inner()) = asset;
+    }
+
+    fn empty_skull() -> Arc<Skull> {
+        let mesh = || ShowcaseMesh {
+            vertices: Vec::new(),
+            indices: Vec::new(),
+            parts: Vec::new(),
+            bounds: Aabb { min: [0.0; 3], max: [0.0; 3] },
+        };
+        Arc::new(Skull { rest: mesh(), mesh: mesh(), bases: Vec::new(), source: "test".into() })
+    }
+
+    /// The crash this guards: the picture was the host's while the skull
+    /// loaded, so its item call fell through to the guest's bitmap draw and
+    /// on to the D3D screen quad (`0x00052040`). Until the skull has loaded
+    /// the picture is an ordinary bitmap widget the overlay draws, and once
+    /// it is the host's the host always draws it.
+    #[test]
+    fn the_picture_is_the_hosts_only_once_the_skull_has_loaded() {
+        if !enabled() {
+            return; // H2_FEATURES=skulls-model=off: never the host's.
+        }
+        let _guard = crate::skulls_model::TEST_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let (screen, widget, block) = (0x7ff0_0100, 0x7ff0_2000, 0x7ff0_3000);
+        let mut mem = FakeGuest::new();
+        mem.put_u32(widget + crate::list_class::WIDGET_BLOCK, block)
+            .put_u32(widget + crate::skulls_model::WIDGET_ALPHA, 0);
+        crate::skulls_model::note(screen, widget, Some(block), Some(Look { skull: 3, collected: true }));
+
+        for unloaded in [Asset::Loading, Asset::Failed] {
+            set_asset(unloaded);
+            assert!(!custom_widget(&mem, widget), "a picture with no skull is the overlay's bitmap");
+            assert!(!replace_widget(&mut mem, widget));
+        }
+
+        set_asset(Asset::Ready(empty_skull()));
+        assert!(custom_widget(&mem, widget));
+        assert!(replace_widget(&mut mem, widget), "a faded picture is the host's and draws nothing");
+        assert!(!custom_widget(&mem, widget + 4), "another widget");
+
+        crate::skulls_model::forget(screen);
+        assert!(!custom_widget(&mem, widget), "a freed page's picture");
+        set_asset(Asset::Idle);
+    }
 }

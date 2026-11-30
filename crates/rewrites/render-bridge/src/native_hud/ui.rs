@@ -143,13 +143,19 @@ fn model_view(mem: &mut dyn GuestMemory, widget: u32, esp: u32) -> bool {
 
 /// A widget the host draws itself ([`super::Host::replace_widget`]): the
 /// virtual draw is skipped as an idle model widget's is, resuming after the
-/// call with its argument consumed.
+/// call with its argument consumed. A custom widget the host does not draw
+/// is a gap and draws nothing: its guest draw would reach the D3D screen
+/// quad (`0x00052040`), which is gone.
 fn replaced(c: &mut Call<'_>, mem: &mut dyn GuestMemory, stack: u32) -> Option<TransferAbi> {
     if !c.ctx.runtime().read_dispatch(|d| d.has_resume(ITEM_CONTINUATION)) {
         return None;
     }
-    if !host()?.replace_widget(mem, c.cpu.ecx) {
-        return None;
+    let host = host()?;
+    if !host.replace_widget(mem, c.cpu.ecx) {
+        if !host.ui_custom_widget(&*mem, c.cpu.ecx) {
+            return None;
+        }
+        crate::gap::once("ui: the host did not draw its custom widget");
     }
     Stage::Ui.count(Metric::BuildsSkipped, 1);
     c.cpu.esp = stack;

@@ -103,10 +103,7 @@ impl Host for Glue {
     }
 
     fn ui_custom_widget(&self, mem: &dyn GuestMemory, widget: u32) -> bool {
-        widget
-            .checked_add(crate::list_class::WIDGET_BLOCK)
-            .and_then(|addr| mem.u32(addr).ok())
-            .is_some_and(|block| crate::skulls_model::noted(widget, block).is_some())
+        crate::skulls_model::gpu::custom_widget(mem, widget)
     }
 
     fn ui_pass(&self, mem: &mut dyn GuestMemory, part: &Arc<frame_scene::Overlay>) -> bool {
