@@ -68,27 +68,21 @@ export function playStation(id: string | undefined): boolean {
 }
 
 /** The keys (DOM `code`) that switch the room's views while the game plays
- * on its TV (Home.tsx): Tab, and the key left of 1 (` or ~). Tab is the
- * game's Back in the host's default bindings; while the room takes it the
- * game does not see it. */
-export const VIEW_KEYS: readonly string[] = ["Tab", "Backquote"];
+ * on its TV (Home.tsx): the key left of 1 (` or ~), which the game has no
+ * use for. Tab stays the game's (its Back in the host's default bindings). */
+export const VIEW_KEYS: readonly string[] = ["Backquote"];
 
 /** The button that switches the room's views while the game plays on its
  * TV (Home.tsx): the touchpad's click on a PlayStation pad (standard
- * mapping 17), View or Back on any other (8). */
-export const viewButton = (pad: PadLike): number => (playStation(pad.id) ? 17 : 8);
+ * mapping 17), which the game has no use for; null on any other pad, whose
+ * every button is the game's. */
+export const viewButton = (pad: PadLike): number | null => (playStation(pad.id) ? 17 : null);
 
 /** The browser's pads on the runtime's ports: connected ones in order,
  * the first four. `null` is an empty port. Out of focus each reports at
- * rest. With `viewTaken` (the room's views take their button, Home.tsx),
- * a pad's `viewButton` never reaches the game: Back on a pad that is not a
- * PlayStation pad. */
-export function portReports(pads: readonly (PadLike | null)[], focused: boolean, viewTaken = false): (PadWords | null)[] {
-  const report = (p: PadLike): PadWords => {
-    const w = padWords(p);
-    return viewTaken && viewButton(p) === 8 ? [w[0] & ~BACK, w[1], w[2], w[3], w[4]] : w;
-  };
-  const ports: (PadWords | null)[] = pads.filter((p): p is PadLike => p != null).slice(0, PORTS).map((p) => (focused ? report(p) : AT_REST));
+ * rest. */
+export function portReports(pads: readonly (PadLike | null)[], focused: boolean): (PadWords | null)[] {
+  const ports: (PadWords | null)[] = pads.filter((p): p is PadLike => p != null).slice(0, PORTS).map((p) => (focused ? padWords(p) : AT_REST));
   while (ports.length < PORTS) ports.push(null);
   return ports;
 }

@@ -47,8 +47,8 @@ export function LiftedGame(props: {
   tube?: () => boolean;
   /** A frame of the game's picture for the tube, the receiver's to close. */
   onPicture?: (frame: ImageBitmap) => void;
-  /** The room's views take their keys and button (pageInput.ts, `VIEW_KEYS`
-   * and `viewButton`): the game never sees them. */
+  /** The room's views take their key (pageInput.ts, `VIEW_KEYS`): the game
+   * never sees it. */
   viewTaken?: boolean;
   /** The page's way to capture the mouse for the game while its canvas is not what was clicked. */
   bind?: (api: { capture(): void }) => void;
@@ -100,7 +100,7 @@ export function LiftedGame(props: {
     if (wasFocused && !now) held.release();
     wasFocused = now;
     const pads = ownedPads();
-    worker?.postMessage({ op: "input", ...held.take(portReports(pads, now, props.viewTaken), portNames(pads)) } satisfies GameRequest);
+    worker?.postMessage({ op: "input", ...held.take(portReports(pads, now), portNames(pads)) } satisfies GameRequest);
     frame = requestAnimationFrame(post);
   };
 

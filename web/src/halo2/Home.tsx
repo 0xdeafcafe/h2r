@@ -218,10 +218,10 @@ export function Home(props: { where: Accessor<Where> }) {
       padHeld = { go, back: away };
     };
     padRaf = requestAnimationFrame(introPad);
-    // While the game plays, Tab or ` (keys), the touchpad's click (a
-    // PlayStation pad) or View (any other pad) switch between the couch and
-    // full screen (pageInput.ts, VIEW_KEYS and viewButton). They are the
-    // view's alone: LiftedGame passes none of them to the game. First, in
+    // While the game plays, ` (the key left of 1) or the touchpad's click (a
+    // PlayStation pad) switch between the couch and full screen
+    // (pageInput.ts, VIEW_KEYS and viewButton). Neither is a control of the
+    // game's; LiftedGame passes the key to it no more. First, in
     // the capture phase, so no other key handler of the page sees them.
     const playing = () => lifted() && !!opened();
     const viewKey = (e: KeyboardEvent) => {
@@ -234,7 +234,7 @@ export function Home(props: { where: Accessor<Where> }) {
     const viewPad = () => {
       viewRaf = requestAnimationFrame(viewPad);
       const pads = ownedPads();
-      const now = pads.map((p) => !!p && !!p.buttons[viewButton(p)]?.pressed);
+      const now = pads.map((p) => { const b = p ? viewButton(p) : null; return b !== null && !!p!.buttons[b]?.pressed; });
       if (playing() && now.some((down, i) => down && !viewHeld[i])) { setDevice("pad"); switchView(); }
       viewHeld = now;
     };

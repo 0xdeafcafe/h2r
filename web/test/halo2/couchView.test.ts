@@ -7,7 +7,7 @@ import { describe, expect, test } from "bun:test";
 import * as THREE from "three";
 import { tvLens } from "../../src/halo2/dashboard";
 import { glide } from "../../src/halo2/roomState";
-import { VIEW_KEYS, padWords, playStation, portReports, viewButton, type PadLike } from "../../src/halo2/pageInput";
+import { VIEW_KEYS, playStation, portReports, viewButton, type PadLike } from "../../src/halo2/pageInput";
 import { ASPECT, ASPECT_WIDE, MAIN_MENU, WIDE_FROM, createXdashScene, type Box } from "../../src/xdash/scene";
 import layout from "../../src/halo2/roomLayout.json";
 
@@ -25,24 +25,22 @@ const XBOX = "Xbox Wireless Controller (STANDARD GAMEPAD Vendor: 045e Product: 0
 const BACK = 0x20;
 
 describe("the view control", () => {
-  test("Tab and the key left of 1", () => {
-    expect(VIEW_KEYS).toEqual(["Tab", "Backquote"]);
+  test("the key left of 1; Tab stays the game's", () => {
+    expect(VIEW_KEYS).toEqual(["Backquote"]);
   });
 
-  test("a PlayStation pad's touchpad click; View or Back on any other", () => {
+  test("a PlayStation pad's touchpad click; no button on any other", () => {
     expect(playStation(DUALSENSE)).toBe(true);
     expect(playStation("054c-09cc-Wireless Controller")).toBe(true);
     expect(playStation(XBOX)).toBe(false);
     expect(playStation("Steam Controller (Vendor: 28de)")).toBe(false);
     expect(viewButton(pad(DUALSENSE))).toBe(17);
-    expect(viewButton(pad(XBOX))).toBe(8);
+    expect(viewButton(pad(XBOX))).toBeNull();
   });
 
-  test("taken, an Xbox pad's Back never reaches the game; a PlayStation pad's Share still does", () => {
-    expect(padWords(pad(XBOX, [8]))[0] & BACK).toBe(BACK);
-    expect(portReports([pad(XBOX, [8])], true, true)[0]![0] & BACK).toBe(0);
-    expect(portReports([pad(XBOX, [8])], true, false)[0]![0] & BACK).toBe(BACK);
-    expect(portReports([pad(DUALSENSE, [8])], true, true)[0]![0] & BACK).toBe(BACK);
+  test("an Xbox pad's Back and a PlayStation pad's Share reach the game", () => {
+    expect(portReports([pad(XBOX, [8])], true)[0]![0] & BACK).toBe(BACK);
+    expect(portReports([pad(DUALSENSE, [8])], true)[0]![0] & BACK).toBe(BACK);
   });
 });
 

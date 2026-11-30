@@ -22,18 +22,14 @@ While the game runs, one control switches between them (`switchView`):
 
 | Input | The control |
 |---|---|
-| Keys | Tab, or the key left of 1 (`` ` `` / `~`), `VIEW_KEYS` |
+| Keys | the key left of 1 (`` ` `` / `~`), `VIEW_KEYS` |
 | A PlayStation pad | the touchpad's click, standard mapping button 17 (`viewButton`; a PlayStation pad by its name, as the runtime's `pad_kind` tells one) |
-| Any other pad | View or Back, button 8 |
 
-The game never sees them. A listener in the capture phase takes the keys
-before any other handler of the page, `LiftedGame` (`viewTaken`) skips
-them, and `portReports` clears Back from a pad whose view button it is.
-
-| Clash | What it costs |
-|---|---|
-| Tab is the game's Back in the host's default bindings | no Back on the keyboard in the room |
-| button 8 is the Xbox pad's Back | no Back on an Xbox pad in the room; a PlayStation pad keeps Share or Create as Back |
+Neither is a control of the game's, so the game keeps every key and button
+it has: Tab stays its Back on the keyboard, and Back its Back on any pad. A
+listener in the capture phase takes the key before any other handler of the
+page, and `LiftedGame` (`viewTaken`) skips it. A pad without a touchpad has
+no view button: from it the view is switched with the key or the pointer.
 
 | Launched from | Starts in |
 |---|---|

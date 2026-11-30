@@ -393,12 +393,11 @@ step (`give` in `web/src/halo2/gameWorker.ts`):
   (`services::install_xapi`). A click on the canvas focuses it and captures
   the mouse; the browser's Escape lets the mouse go, and the next Escape is
   the game's Start. The panel's Back button leaves the game.
-- **The room's view control.** In the room (`viewTaken`), Tab and
-  Backquote, and a pad's view button (the touchpad's click on a PlayStation
-  pad, Back on any other: `viewButton`), switch between the couch and full
-  screen and never reach the game: the keys are skipped and `portReports`
-  clears Back from such a pad. The keyboard and an Xbox pad have no Back in
-  the game there ([web-room-tv.md](../../apps/h2-web/web-room-tv.md), "Playing from the couch").
+- **The room's view control.** In the room (`viewTaken`), Backquote and a
+  PlayStation pad's touchpad click (`viewButton`) switch between the couch
+  and full screen and never reach the game; neither is a control of the
+  game's, so it keeps Tab and every pad's Back
+  ([web-room-tv.md](../../apps/h2-web/web-room-tv.md), "Playing from the couch").
 - **The tube.** `{ op: "tube", on }` asks for the picture: the page sends
   the tube's 640 by 480 as the size, and after each step that presented a
   frame the worker transfers an `ImageBitmap` of the canvas, flipped
