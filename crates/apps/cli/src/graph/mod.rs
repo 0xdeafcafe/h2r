@@ -14,6 +14,7 @@ use anyhow::{Context, Result, bail};
 use cli_common::{load_xbe, repo_root};
 
 pub mod analysis;
+pub mod brief;
 pub mod build;
 pub mod grade;
 pub mod model;
@@ -39,12 +40,14 @@ const USAGE: &str = "usage:
   h2 graph clusters [--min N] [--top N] [--resolution G] [--max-size N] [--json]
   h2 graph core [--root <fn>] [--top N] [--samples N] [--json]
   h2 graph cut <cluster ids|@owned|file|a,b,c> [--json]
+  h2 graph brief <cluster id|fn> [--image <xbe|iso>] [--limit N] [--json]
 <fn> is a hex address (inside a function counts) or a point or library name";
 
 #[derive(Debug, Default)]
 struct Args {
     pos: Vec<String>,
     db: Option<PathBuf>,
+    image: Option<PathBuf>,
     symbols_db: Option<PathBuf>,
     depth: Option<u32>,
     limit: Option<usize>,
@@ -70,6 +73,7 @@ fn parse(args: Vec<String>) -> Result<Args> {
     while let Some(s) = it.next() {
         match s.as_str() {
             "--db" => a.db = Some(it.next().context("--db needs a file")?.into()),
+            "--image" => a.image = Some(it.next().context("--image needs an xbe or iso")?.into()),
             "--symbols-db" => a.symbols_db = Some(it.next().context("--symbols-db needs a directory")?.into()),
             "--depth" => a.depth = Some(num(it.next(), "--depth")?),
             "--limit" => a.limit = Some(num(it.next(), "--limit")?),
@@ -164,6 +168,17 @@ pub fn run(args: Vec<String>) -> Result<()> {
             analysis::core_report(&m, root, a.top.unwrap_or(20))
         }
         "cut" => analysis::cut(&m, &analysis::parse_cut_set(&m, pos(0, "a set (cluster ids, @owned, a file, or a,b,c)")?)?),
+        "brief" => {
+            let s = brief::scope(&m, pos(0, "a cluster id or a function")?)?;
+            // The disassembly reads the image given, else the one the
+            // database was built from; without one the brief leaves it out.
+            let image = a.image.clone().or_else(|| m.meta.get("image").map(PathBuf::from));
+            let data = image.as_ref().and_then(|p| load_xbe(p).map_err(|e| eprintln!("warning: disassembly left out: {e:#}")).ok());
+            let x = data.as_ref().and_then(|d| xbe::Xbe::parse(d).map_err(|e| eprintln!("warning: disassembly left out: {e}")).ok());
+            let read = |va: u32, len: usize| x.as_ref().and_then(|x| x.bytes_at(va, len).ok().map(<[u8]>::to_vec));
+            let code: Option<brief::CodeBytes<'_>> = if x.is_some() { Some(&read) } else { None };
+            brief::brief(&m, &s, code, a.limit.unwrap_or(brief::DEFAULT_MAX_INSNS))
+        }
         _ => bail!("unknown graph command {cmd}\n{USAGE}"),
     };
     if a.json {
