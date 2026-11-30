@@ -7,6 +7,7 @@
 
 pub mod ambience;
 pub mod clock;
+pub mod frame_clock;
 pub mod entries;
 pub mod gate;
 pub mod guest_tags;
