@@ -23,7 +23,7 @@ use native_render::look::{self, Stage};
 use native_render::object_streams::StreamFormats;
 use native_render::ocean_gpu::{self, OceanDraw, OceanGrid, OceanTarget, OceanProgram, OceanSet, OceanSource};
 use render_bridge::water_end::{self, ocean};
-use tags::material::{Material, TextureSource};
+use tags::material::Material;
 use tags::shader::AnimatedProperty;
 
 use crate::native_world_glue::{
@@ -108,13 +108,15 @@ fn load_shader<R: Read + Seek>(
     let semantics = look::vertex_semantics(lib.metadata(), address, look::RIGID_CLASSIFICATION)
         .ok_or("the rigid program's inputs do not read")?;
     let (supplied, _) = ocean_gpu::supplied(imp, rasterizer)?;
+    // Each stage's image, or every image of a stage an animated bitmap
+    // frame reaches: the draw binds the one its frame selects.
     let mut stages = Vec::new();
-    for (n, t) in supplied.textures.iter().enumerate() {
-        let Some(TextureSource::Bitmap { bitmap, image, .. }) = t.as_ref().map(|t| t.source) else { continue };
+    for (n, stage) in ocean_gpu::stage_bitmaps(&supplied)? {
+        let Stage::Bitmap { bitmap, image } = stage else { continue };
         decoder.decode(map, files, images, bitmap, image, n, false)?;
-        let (_, image) = decoder.stage_key((bitmap, image), n);
-        let decoded = images.get(&(bitmap, image)).cloned().ok_or_else(|| format!("stage {n} bitmap did not decode"))?;
-        stages.push((Stage::Bitmap { bitmap, image }, decoded));
+        let (_, key) = decoder.stage_key((bitmap, image), n);
+        let decoded = images.get(&(bitmap, key)).cloned().ok_or_else(|| format!("stage {n} bitmap image {image} did not decode"))?;
+        stages.push((stage, decoded));
     }
     Ok(OceanData {
         shader,

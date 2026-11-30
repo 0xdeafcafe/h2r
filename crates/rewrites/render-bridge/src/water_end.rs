@@ -197,25 +197,58 @@ impl ocean::Device for Live {
     }
 }
 
+/// The refusal a gate's end counts (`render.stats`' `water.refused`):
+/// none for [`End::NoWater`] (a BSP with no water definition has no ocean
+/// to count) and [`End::Ocean`] (the ocean's own steps count).
+pub fn skipped(end: End) -> Option<&'static str> {
+    match end {
+        End::Still => Some("ocean_still"),
+        End::NotDrawn => Some("ocean_not_drawn"),
+        End::NoWater | End::Ocean { .. } => None,
+    }
+}
+
+fn count_skipped(end: End) {
+    if let Some(reason) = skipped(end) {
+        crate::water_stats::refused(reason, 1);
+    }
+}
+
+/// A gap the ocean raised: logged once by name ([`ocean_unported`]),
+/// counted every frame; the ocean is not drawn.
+fn count_gap(gap: &str) {
+    crate::water_stats::refused(&format!("ocean_gap:{gap}"), 1);
+}
+
 /// The water end of a native game view. The alpha clear runs when layer
 /// six had no parts, the same bit tested by 0x3ba90.
 pub(crate) fn draw_scene(mem: &mut dyn GuestMemory, clear: bool, scratch: u32, fp: engine::light_constants::Fpu) {
     let (definition, clear) = match water_end(mem, 1, u8::from(clear)).end {
         End::Ocean { definition, clear } => (definition, clear),
-        // A BSP with no water definition has no ocean to count.
-        End::NoWater => return,
-        End::Still => return crate::water_stats::refused("ocean_still", 1),
-        End::NotDrawn => return crate::water_stats::refused("ocean_not_drawn", 1),
+        end => return count_skipped(end),
     };
     let drawn = crate::gap::catch(|| {
         let host = crate::native_targets::host().unwrap_or_else(|| ocean_unported("host"));
         let mut device = Live { host, scratch, mxcsr: fp.mxcsr, x87_control: fp.x87_control };
         ocean::run(mem, &mut device, definition, clear, 0).unwrap_or_else(|cause| ocean_unported(cause));
     });
-    // A gap is logged once by name ([`ocean_unported`]) and counted; the
-    // ocean is not drawn.
     if let Err(gap) = drawn {
-        crate::water_stats::refused(&format!("ocean_gap:{gap}"), 1);
+        count_gap(&gap);
+    }
+}
+
+/// A native game view whose late passes skip the water end: the water
+/// gate (bit 4 of [`crate::native_water::WATER_GATE`]) set, where retail
+/// calls `0x0003c3c0(0, 0)` and so returns at a gate ([`decide`]); or a
+/// view with no clusters and no placements (`one_frame::late`), counted
+/// `ocean_no_view` when the BSP has water. Each frame the ocean is not
+/// tried is counted; a BSP that does not read (no world) counts nothing.
+pub(crate) fn not_reached(mem: &dyn GuestMemory, gated: bool) {
+    let Ok(Call { end, .. }) = decide(mem, 0, 0) else { return };
+    if gated {
+        count_skipped(end);
+    } else if end != End::NoWater {
+        crate::water_stats::refused("ocean_no_view", 1);
     }
 }
 
@@ -244,10 +277,16 @@ fn end_call(cpu: &mut runtime::CpuAbi, ctx: &mut runtime::ExecCtx, _addr: u32) -
                     cpu.mxcsr = mxcsr;
                     (ended.eax, ended.ecx)
                 }
-                Err(_) => call.registers(),
+                Err(gap) => {
+                    count_gap(&gap);
+                    call.registers()
+                }
             }
         }
-        _ => call.registers(),
+        end => {
+            count_skipped(end);
+            call.registers()
+        }
     };
     drop(mem);
     ctx.memory().ret(cpu, ARG_BYTES)
@@ -293,6 +332,16 @@ mod tests {
         assert_eq!(end(&mem(1, 1.0), 0, 1), End::NotDrawn);
         // The late passes' call with the water gate set.
         assert_eq!(water_end(&mem(1, 1.0), 0, 0).registers(), (AT | 1, 1));
+    }
+
+    /// Every frame a gate ends the call is counted by the gate's name, in
+    /// both the late passes and the hook; no water counts nothing.
+    #[test]
+    fn a_gate_that_ends_the_call_is_counted() {
+        assert_eq!(skipped(end(&mem(1, 0.0), 1, 1)), Some("ocean_still"));
+        assert_eq!(skipped(end(&mem(1, 1.0), 0, 0)), Some("ocean_not_drawn"), "the water gate's (0, 0) call");
+        assert_eq!(skipped(end(&mem(0, 1.0), 0, 0)), None);
+        assert_eq!(skipped(end(&mem(1, 1.0), 1, 0)), None, "the ocean's steps count themselves");
     }
 
     /// A non-zero gate word, NaN included (`ucomiss` unordered), with the
