@@ -31,5 +31,11 @@ guest_layout::record! {
         o27 @ 0x27: u8,
         /// A time the reference has run (`295bd0`).
         o28 @ 0x28: f32,
+        /// A word `26a8d0` clears.
+        o0c @ 0xc: i16,
+        /// The previous prop reference of the same actor (`26abd0`), none at the head.
+        prev @ 0x30: u32,
+        /// The previous prop reference to the same prop (`26ac60`), none at the head.
+        prev_of_prop @ 0x38: u32,
     }
 }

@@ -15,6 +15,7 @@ mod actor_tail;
 mod actors;
 mod behaviour;
 mod clumps;
+mod clumps_membership;
 mod command_scripts;
 mod dialogue;
 mod firing_positions;
@@ -61,6 +62,7 @@ pub fn all_cases() -> Vec<(&'static str, Vec<Case>)> {
         ("targeting", targeting::cases()),
         ("clumps", clumps::cases()),
         ("clumps::queries", clumps::queries::cases()),
+        ("clumps::membership", clumps_membership::cases()),
         ("firing_positions", firing_positions::cases()),
         ("firing_positions::eval", firing_positions_eval::cases()),
         ("firing_positions::sets", firing_sets::cases()),

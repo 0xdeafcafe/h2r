@@ -1,6 +1,7 @@
 //! Clumps (lane 2): `268000` to `26c000`.
 
 pub mod queries;
+pub mod membership;
 
 use sim_world::Handle;
 
