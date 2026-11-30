@@ -1343,8 +1343,31 @@ mod object_leaves {
         logging::gap!(Ok(0), "custom_animation: the animation start 0x1101e0 (unit {unit:#x}, graph {graph:#x}, name {name:#x}, boolean {boolean}, loop {looped}) is not ported: no lifted fallback; no animation starts")
     }
 
-    /// `0x00107980(definition field, device)` and `0x000b58c0(effect, 0x800)`,
-    /// the two callees `device_group_set` makes per device: not ported.
+    /// `0x000b58c0(effect, flags)`: with the engine type (`[[0x004cf77c]+8]`)
+    /// 4, and the effect's slot (`& 0x3ff`; the table at the block's `+0x20a4`,
+    /// 8 bytes a slot, flag 4 at `+0x44`) in use, `flags` is or-ed into the
+    /// effect's dword at `+0x20` of its 32-byte record (from block `+0x2098`).
+    fn effect_flag(m: &mut dyn GuestMemory, effect: u32, flags: u32) -> Result<(), MemFault> {
+        let globals = m.u32(EFFECT_GLOBALS)?;
+        if m.u32(globals.wrapping_add(8))? != 4 {
+            return Ok(());
+        }
+        let block = m.u32(globals.wrapping_add(4))?;
+        let slot = effect & 0x3ff;
+        let table = m.u32(block.wrapping_add(0x20a4))?;
+        if m.u8(table.wrapping_add(slot.wrapping_mul(8)).wrapping_add(0x44))? & 4 == 0 {
+            return Ok(());
+        }
+        let at = block.wrapping_add(0x2098).wrapping_add(slot << 5).wrapping_add(0x20);
+        let old = m.u32(at)?;
+        m.set_u32(at, old | flags)
+    }
+
+    /// The engine globals pointer (`[0x004cf77c]`).
+    const EFFECT_GLOBALS: u32 = 0x004c_f77c;
+
+    /// `0x00107980(definition field, device)`, the callee `device_group_set`
+    /// makes per device: not ported.
     fn device_callout(what: &str, device: u32, argument: u32) {
         logging::gap!((), "device_group_set: {what} (device {device:#x}, argument {argument:#x}) is not ported: no lifted fallback; skipped")
     }
@@ -1391,7 +1414,7 @@ mod object_leaves {
                 let object = object_body(m, device)?;
                 let effect = m.u32(object.wrapping_add(0xd4))?;
                 if effect != u32::MAX {
-                    device_callout("the effect attach 0xb58c0", device, effect);
+                    effect_flag(m, effect, 0x800)?;
                 }
                 mark_chain(m, device)?;
             }
