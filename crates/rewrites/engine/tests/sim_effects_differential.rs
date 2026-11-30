@@ -2495,3 +2495,166 @@ fn particle_create_matches_lifted() {
         same_memory(&a, &b, "add pair", case);
     }
 }
+
+// ---------------------------------------------------------------------------
+// The save policy's effects query `0x1778d0` (`sim_effects::safety`) against
+// the lifted function, with its callees `0x17ae50` and `0x17aec0` running
+// lifted on one side and typed on the other. One seeded world: up to four
+// effects (stopped or not, two definitions, an object or none, a chain of
+// the six locations), locations with flagged, unflagged and node-less words
+// and random offsets, three players with a unit or none, and four objects:
+// two holders of three node matrices each and two units with a bounding
+// sphere. The Rust side reads the same world as stores (the effect pool, the
+// objects table, the players' units) and the guest's memory for the rest.
+// ---------------------------------------------------------------------------
+
+const SF_EFFECTS: u32 = 0x0067_0000;
+const SF_EFFECT_DATA: u32 = 0x0067_1000;
+const SF_EFFECT_BITS: u32 = 0x0067_3000;
+const SF_PLAYERS_PTR: u32 = 0x004e_8c24;
+const SF_PLAYERS: u32 = 0x0067_4000;
+const SF_PLAYER_DATA: u32 = 0x0067_5000;
+const SF_PLAYER_BITS: u32 = 0x0067_7000;
+const SF_OBJECTS_PTR: u32 = 0x004e_0300;
+const SF_OBJECTS: u32 = 0x0067_8000;
+const SF_OBJECT_ENTRIES: u32 = 0x0067_9000;
+const SF_OBJECT_BODIES: u32 = 0x0068_0000;
+const SF_BODY: u32 = 0x400;
+const SF_TAGS: u32 = 0x0069_0000;
+const SF_DEFS: u32 = 0x0069_1000;
+const SF_ZERO: u32 = 0x0045_dbd8;
+const SF_CASES: u32 = 256;
+
+fn safety_float(r: &mut lifted::image::Rng) -> u32 {
+    pick(r, &[0, 1.0f32.to_bits(), (-1.0f32).to_bits(), 0.5f32.to_bits(), 2.0f32.to_bits(), 3.5f32.to_bits(), (-2.25f32).to_bits(), 10.0f32.to_bits(), 0x8000_0000, 0x7fc0_0000])
+}
+
+#[test]
+fn effect_safety_matches_lifted() {
+    use sim_effects::table::{Effect, EffectTable};
+    use sim_objects::{ObjectCore, ObjectRecord, ObjectTable};
+    let Some(image) = lifted::image::Image::get() else { return };
+    let mut code = image.original();
+    for entry in [0x0017_78d0, 0x0017_ae50, 0x0017_aec0] {
+        code.prime(entry);
+    }
+    let mut r = lifted::image::Rng(0x5eed_0017_78d0);
+    let (mut unsafe_seen, mut safe_seen) = (0, 0);
+    for case in 0..SF_CASES {
+        let mut mem = image.ram.clone();
+        mem.bytes.truncate(RAM);
+        word(&mut mem, SF_ZERO, 0);
+        word(&mut mem, 0x0045_dbc0, 1.0f32.to_bits());
+
+        // The objects: slots 0 and 1 hold node matrices, 2 and 3 are units.
+        let mut objects = ObjectTable::default();
+        let mut handles = Vec::new();
+        for slot in 0..4u32 {
+            let mut body = ObjectRecord::with_core(0, 0, SF_BODY as u16);
+            if slot < 2 {
+                body.set_body_u16(0x116, 0x200);
+                for n in 0..3 * 13 {
+                    let w = if n % 13 == 0 { pick(&mut r, &[1.0f32.to_bits(), 1.0f32.to_bits(), 2.0f32.to_bits(), 0.5f32.to_bits()]) } else { safety_float(&mut r) };
+                    body.set_body_u32(0x200 + n * 4, w);
+                }
+            } else {
+                body.set_field(ObjectCore::BOUND_CENTER, [f32::from_bits(safety_float(&mut r)), f32::from_bits(safety_float(&mut r)), f32::from_bits(safety_float(&mut r))]);
+                body.set_field(ObjectCore::BOUND_RADIUS, f32::from_bits(pick(&mut r, &[0, 1.0f32.to_bits(), 2.0f32.to_bits(), 0.5f32.to_bits()])));
+            }
+            let at = SF_OBJECT_BODIES + slot * SF_BODY;
+            mem.bytes[at as usize..(at + SF_BODY) as usize].copy_from_slice(&body.body);
+            word(&mut mem, SF_OBJECT_ENTRIES + slot * 12 + 8, at);
+            handles.push(objects.alloc(body).unwrap().raw());
+        }
+        word(&mut mem, SF_OBJECTS_PTR, SF_OBJECTS);
+        word(&mut mem, SF_OBJECTS + 0x24, 12);
+        word(&mut mem, SF_OBJECTS + 0x44, SF_OBJECT_ENTRIES);
+
+        // The tags: two definitions, each with a reach.
+        word(&mut mem, points::TAG_ENTRIES.base, SF_TAGS);
+        for tag in 1..3u32 {
+            word(&mut mem, SF_TAGS + tag * 16 + 8, SF_DEFS + tag * 0x40);
+            word(&mut mem, SF_DEFS + tag * 0x40 + 8, pick(&mut r, &[0, 1.0f32.to_bits(), 2.0f32.to_bits(), 0x7fc0_0000, 0x8000_0000, 5.0f32.to_bits()]));
+        }
+
+        // The locations: six rows in three chains.
+        word(&mut mem, LOCATIONS_PTR, LOC_HEADER);
+        word(&mut mem, LOC_HEADER + 0x44, LOC_DATA);
+        let links = [0x8002_0001u32, 0x8003_0002, NONE, 0x8005_0004, NONE, NONE];
+        for (i, next) in links.into_iter().enumerate() {
+            let at = LOC_DATA + i as u32 * 0x3c;
+            word(&mut mem, at + 4, next);
+            put16(&mut mem, at + 2, pick(&mut r, &[0xffff, 0xffff, 0x8001, 0x0001, 0x0000, 0x8002, 0x0002]) as u16);
+            for axis in 0..3 {
+                word(&mut mem, at + 0x30 + axis * 4, safety_float(&mut r));
+            }
+        }
+
+        // The effects: a random prefix of four slots, some stopped.
+        let mut effects = EffectTable::new(0x10, 0x6566);
+        word(&mut mem, 0x004e_a93c, SF_EFFECTS);
+        word(&mut mem, SF_EFFECTS + 0x24, 0x190);
+        word(&mut mem, SF_EFFECTS + 0x44, SF_EFFECT_DATA);
+        word(&mut mem, SF_EFFECTS + 0x48, SF_EFFECT_BITS);
+        let count = r.below(5);
+        word(&mut mem, SF_EFFECTS + 0x38, count);
+        let mut bits = 0u32;
+        let mut dead = Vec::new();
+        for slot in 0..count {
+            let mut e = Effect::default();
+            e.set_flags(pick(&mut r, &[0, 0, 0, 4, 1, 0x40]) as u16);
+            e.set_definition(1 + r.below(2));
+            e.set_object(if r.below(5) == 0 { NONE } else { handles[r.below(2) as usize] });
+            e.set_location_head(0, pick(&mut r, &[0x8001_0000, 0x8004_0003, 0x8006_0005, NONE, 0x8001_0000]));
+            // No view-model: a flagged node would be retail's `0x1664da`.
+            e.set_raw_u32(0x58, NONE);
+            let h = effects.alloc(e.clone()).unwrap();
+            if r.below(6) == 0 {
+                dead.push(h);
+                continue;
+            }
+            let at = (SF_EFFECT_DATA + slot * 0x190) as usize;
+            mem.bytes[at..at + 0x190].copy_from_slice(&e.bytes);
+            put16(&mut mem, at as u32, h.salt());
+            bits |= 1 << slot;
+        }
+        // Freed after the fill, so each effect holds its slot.
+        for h in dead {
+            effects.delete(h).unwrap();
+        }
+        word(&mut mem, SF_EFFECT_BITS, bits);
+
+        // The players: three, units from the objects' slots 2 and 3 or none.
+        word(&mut mem, SF_PLAYERS_PTR, SF_PLAYERS);
+        word(&mut mem, SF_PLAYERS + 0x24, 0x21c);
+        word(&mut mem, SF_PLAYERS + 0x38, 3);
+        word(&mut mem, SF_PLAYERS + 0x44, SF_PLAYER_DATA);
+        word(&mut mem, SF_PLAYERS + 0x48, SF_PLAYER_BITS);
+        word(&mut mem, SF_PLAYER_BITS, 0b111);
+        let mut units = Vec::new();
+        for p in 0..3u32 {
+            let unit = pick(&mut r, &[handles[2], handles[3], NONE]);
+            let at = SF_PLAYER_DATA + p * 0x21c;
+            put16(&mut mem, at, 0x8001 + p as u16);
+            word(&mut mem, at + 0x2c, unit);
+            units.push(unit);
+        }
+
+        // The lifted function: no arguments, `al` the verdict.
+        let junk = [r.u32(), r.u32(), r.u32(), r.u32()];
+        let mut a = mem.clone();
+        word(&mut a, STACK, EXIT);
+        let mut cpu = event_cpu(0x0017_78d0, [junk[0], junk[1], junk[2], junk[3], STACK, 0x2222, 0x5151, 0xe37]);
+        run_lifted(&mut code, &mut cpu, &mut a, "effect safety", case);
+        let want = cpu.gpr[0] & 0xff != 0;
+
+        let got = sim_effects::safety::effect_near_unit(&effects, &units, &objects, &View(&mut mem)).unwrap_or_else(|e| panic!("effect safety case {case}: the kernel faulted: {e:?}"));
+        assert_eq!(got, want, "effect safety case {case}");
+        if want {
+            unsafe_seen += 1;
+        } else {
+            safe_seen += 1;
+        }
+    }
+    assert!(unsafe_seen > 8 && safe_seen > 8, "the cases cover both verdicts: {unsafe_seen} unsafe, {safe_seen} safe");
+}

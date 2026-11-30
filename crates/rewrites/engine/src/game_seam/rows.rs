@@ -10,7 +10,7 @@
 //! | 17 `post_game` | the round's leaves and the engine's state virtual | by the round state, see [`post_game_body`] |
 //! | 19 `state_4f55ec_update` | the AI's notice `0x1c9830` ([`AI_NOTICE`]) | once per timer that fires, after that timer |
 //! | 21 `script_globals_step` | the end fade `0x188cd0` ([`END_FADE`]) | once, when the countdown first reaches the fade's threshold |
-//! | 22 `game_save_policy` | the AI's blocker and eight safety queries, the save module `0x12b790` ([`SAVE_CALL`]) | by the policy, see [`save_body`] |
+//! | 22 `game_save_policy` | the AI's blocker and seven guest safety queries (the eighth, the effects', `0x1778d0`, is `sim_effects::safety`), the save module `0x12b790` ([`SAVE_CALL`]) | by the policy, see [`save_body`] |
 //!
 //! A callout's seam scatters the game store's dirty records before the call
 //! (`sim_bridge::world::scatter_dirty`), so the guest sees the records as the
