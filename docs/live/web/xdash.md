@@ -153,7 +153,7 @@ key, click or touch. The room's TV has its own (`crtAudio.ts`).
 - No original file ships: not a mesh, texture, font or sound. Numbers only.
 - These values are set by eye against the captures, each commented where it
   is set:
-  - the wall's tile counts;
+  - the Games screen's wall tile counts;
   - the harness sphere's alpha;
   - the heading's baseline drop, and the hyphen's and the digit 1's
     shapes in the heading face (no capture shows them);

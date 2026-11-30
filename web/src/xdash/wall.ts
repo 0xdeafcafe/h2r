@@ -15,15 +15,30 @@ export const WALL = {
   centre: [0, -20, 80] as const,
   /** The net sphere's radius, inside the plain sphere's 1. */
   net: 0.92,
-  /** Tiles around the sphere and from pole to pole: measured against the
-   * reference captures (the cell size on screen), not the scene file's mesh. */
-  tiles: [32, 16] as const,
+  /** Tiles around the sphere and from pole to pole [data: cellwall.xm, the
+   * net's mesh (default.xap's shell), u 0..48 round, v 1..-23 over its 25
+   * rings, one tile a quad]. */
+  tiles: [48, 24] as const,
   /** The sway (a Waver): angle = sin(PI * t * rpm / 60) * field / 2 about +Y. */
   rpm: 0.75,
   field: Math.PI / 4,
-  /** A line's width as a share of the tile. */
-  line: 0.024,
+  /** A line's width as a share of the tile [derived: cellwall.xbx's mean
+   * alpha, 0.145, over the tile's 5.4 tile widths of line]. */
+  line: 0.027,
 };
+
+/** The picture retail draws [data: scene_groups.cpp:1450, the binary's
+ * 720 x 480 at aspect 1.5; default.xap, theMainMenuViewpoint's fieldOfView
+ * 1.3, vertical as D3DXMatrixPerspectiveFovLH takes it]. */
+export const RETAIL_PICTURE = { lines: 480, fov: 1.3 };
+
+/** How many of our pixels, down a picture `height` pixels tall seen through
+ * a vertical field of view of `fov` radians, one of retail's 480 lines
+ * covers; at least 1. */
+export function retailPixel(height: number, fov: number): number {
+  const k = (height * Math.tan(RETAIL_PICTURE.fov / 2)) / (RETAIL_PICTURE.lines * Math.tan(fov / 2));
+  return Math.max(1, k);
+}
 
 // The tile, in its own 0..1 square (v up): the edges it shares with its
 // neighbours, one diagonal, and two forks meeting at the centre.
@@ -50,21 +65,24 @@ const TILE = /* glsl */ `
 const NET_FRAG = /* glsl */ `
   uniform float fade;
   uniform float line;
+  uniform float retail;
   varying vec4 vColour;
   varying vec2 vUv;
   ${TILE}
   void main() {
     float d = tile(vUv);
-    // A pixel, in tile widths.
-    float w = fwidth(vUv.x) + fwidth(vUv.y);
-    // A line thinner than a pixel is drawn a pixel wide at its true coverage,
-    // so it stays a line, fainter (the room's TV draws at 640 x 480, where
-    // the main menu's lines are under a pixel and would otherwise go).
-    float drawn = max(line, w);
-    float a = (1.0 - smoothstep(drawn * 0.5 - w * 0.5, drawn * 0.5 + w * 0.5, d)) * (line / drawn);
-    // Once the tile's lines crowd within a few pixels of each other, the
-    // share of the tile they cover (about 5.4 tile widths of line), as the
-    // texture's mipmaps give, rather than speckle.
+    // One of retail's 480 lines, in tile widths: retail samples the tile
+    // once per pixel of its 720 x 480 picture, where the lines are under a
+    // pixel over most of the wall, so they come out wider and fainter than
+    // the texture draws them. The line is the box filter of that pixel over
+    // it: the share of a retail pixel centred d from the line that it covers.
+    float w = (fwidth(vUv.x) + fwidth(vUv.y)) * retail;
+    float hl = line * 0.5, px = w * 0.5;
+    float a = clamp(min(d + px, hl) - max(d - px, -hl), 0.0, line) / w;
+    a = min(a, 1.0);
+    // Once the tile's lines crowd within a few retail pixels of each other,
+    // the share of the tile they cover (about 5.4 tile widths of line), as
+    // the texture's mipmaps give, rather than speckle.
     a = mix(a, min(1.0, 5.4 * line), smoothstep(0.08, 0.2, w));
     gl_FragColor = vec4(vColour.rgb, vColour.a * a * fade);
   }
@@ -87,15 +105,24 @@ const NET_VERT = /* glsl */ `
 `;
 
 /** The net: a textured falloff (InnerWall_01) whose texture is the tile's
- * lines, `tiles` times across the surface's UVs, both faces drawn. The orb's
- * cells use it too. */
+ * lines, `tiles` times across the surface's UVs, both faces drawn, its lines
+ * filtered as retail's 480-line picture samples them (`retailPixel`). */
 export function netMaterial(tiles: readonly [number, number], line: number): THREE.ShaderMaterial {
+  const retail = { value: 1 };
   const m = falloff(MATERIALS.innerWall, NET_FRAG, {
     tiles: { value: new THREE.Vector2(...tiles) },
     line: { value: line },
+    retail,
   });
   m.vertexShader = NET_VERT;
   m.side = THREE.DoubleSide;
+  // Per draw, as the canvas and the room's TV targets differ in size and lens.
+  const viewport = new THREE.Vector4();
+  m.onBeforeRender = (renderer, _scene, camera) => {
+    const fov = (camera as THREE.PerspectiveCamera).isPerspectiveCamera ? THREE.MathUtils.degToRad((camera as THREE.PerspectiveCamera).fov) : RETAIL_PICTURE.fov;
+    const k = retailPixel(renderer.getCurrentViewport(viewport).w, fov);
+    if (k !== retail.value) { retail.value = k; m.uniformsNeedUpdate = true; }
+  };
   return m;
 }
 
