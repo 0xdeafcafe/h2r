@@ -44,6 +44,7 @@ workspace_library(
         "//crates/platform/assets:assets",
         "//crates/platform/audio:audio",
         "//crates/platform/wma:wma",
+        "//crates/runtime/timeline:timeline",
     ],
 )
 
@@ -63,5 +64,6 @@ workspace_test(
         "//crates/platform/assets:assets",
         "//crates/platform/audio:audio",
         "//crates/platform/wma:wma",
+        "//crates/runtime/timeline:timeline",
     ],
 )

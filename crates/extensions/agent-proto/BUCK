@@ -41,6 +41,7 @@ workspace_library(
     deps = [
         "//crates/formats/host-dirs:host-dirs",
         "//crates/runtime/mem-watch:mem-watch",
+        "//crates/runtime/timeline:timeline",
         "//third-party/rust:memmap2",
         "//third-party/rust:serde",
         "//third-party/rust:serde_json",
@@ -66,6 +67,7 @@ workspace_test(
     deps = [
         "//crates/formats/host-dirs:host-dirs",
         "//crates/runtime/mem-watch:mem-watch",
+        "//crates/runtime/timeline:timeline",
         "//third-party/rust:memmap2",
         "//third-party/rust:serde",
         "//third-party/rust:serde_json",
