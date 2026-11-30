@@ -68,6 +68,37 @@ fn clamp_to(s: &mut Sse, value: f32, low: f32, high: f32) -> f32 {
     }
 }
 
+/// The pull of a lean cell that is zero: `error` (the lean error along the
+/// cell's axis) gives the sign and half the reach; `rate_k` the definition's
+/// rate; `hover` the hover scale where retail multiplies it in. The push is
+/// minus the limit, kept inside the reach, times the step.
+#[allow(clippy::too_many_arguments)]
+fn pull<H: GuestMem + ?Sized>(
+    s: &mut Sse,
+    h: &H,
+    error: f32,
+    rate_k: f32,
+    c27c: f32,
+    hover: Option<f32>,
+    cache: f32,
+    step: f32,
+) -> f32 {
+    let zero = 0.0f32;
+    let sign = if s.above(error, zero) { h.f32_at(0x0045_dbc0) } else { h.f32_at(0x0045_dbcc) };
+    let magnitude = if s.below(error, zero) { s.sub(zero, error) } else { error };
+    let rate = if s.below(rate_k, zero) { s.sub(zero, rate_k) } else { rate_k };
+    let reach = s.mul(magnitude, cache);
+    let rated = s.mul(c27c, rate);
+    let mut limit = s.mul(rated, sign);
+    if let Some(hover) = hover {
+        limit = s.mul(limit, hover);
+    }
+    let toward_zero = s.sub(zero, limit);
+    let low = s.sub(zero, reach);
+    let held = clamp_to(s, toward_zero, low, reach);
+    s.mul(held, step)
+}
+
 /// `f2360`; `entry` is the callee's `ESP` at its first instruction.
 #[allow(unused_assignments, unused_variables, clippy::too_many_lines)]
 pub async fn f2360<H: Callout>(h: &mut H, entry: u32, object: u32, buffer0: u32) {
@@ -319,154 +350,52 @@ pub async fn f2360<H: Callout>(h: &mut H, entry: u32, object: u32, buffer0: u32)
     x.r[5] = wx;
     x.r[6] = push_y;
     x.r[7] = push_z;
-    // f2820: the lean cells `+354`, `+358` and the cell at `ecx`, each
-    // pulled toward zero by the definition's rates when it is zero.
-    x.r[0] = h.f32_at(body.wrapping_add(0x354));
-    let fl = x.ucmp(x.r[0], x.r[4]);
-    if !fl.jp() {
-        let fl = x.cmp(x.r[3], x.r[4]);
-        x.r[2] = if fl.ja() { h.f32_at(0x0045_dbc0) } else { h.f32_at(0x0045_dbcc) };
-        let fl = x.cmp(x.r[3], x.r[4]);
-        if fl.jb() {
-            x.r[1] = x.r[4];
-            x.sub(1, x.r[3]);
-        } else {
-            x.r[1] = x.r[3];
-        }
-        x.r[0] = h.f32_at(def.wrapping_add(0x200));
-        let fl = x.cmp(x.r[0], x.r[4]);
-        if fl.jb() {
-            x.r[0] = x.r[4];
-            x.sub(0, h.f32_at(def.wrapping_add(0x200)));
-        }
-    x.r[3] = h.f32_at(def.wrapping_add(0x27c));  // f2875
-    x.mul(1, h.f32_at(0x0055eff4));  // f287d
-    x.mul(3, x.r[0]);  // f2885
-    x.mul(3, x.r[2]);  // f2889
-    x.mul(3, h.f32_at(l(0x34)));  // f288d
-    x.r[2] = x.r[1];  // f2893
-    x.r[0] = x.r[4];  // f2896
-    x.r[1] = x.r[4];  // f2899
-    x.sub(0, x.r[3]);  // f289c
-    x.sub(1, x.r[2]);  // f28a0
-        if x.cmp(x.r[1], x.r[0]).ja() {
-            x.r[0] = x.r[1];
-        } else if x.cmp(x.r[0], x.r[2]).ja() {
-            x.r[0] = x.r[2];
-        }
-    x.mul(0, h.f32_at(buffer.wrapping_add(0x6c)));  // f28b6
-    x.r[2] = h.f32_at(esi.wrapping_add(0x8));  // f28bb
-    x.r[1] = x.r[0];  // f28c0
-    x.mul(1, h.f32_at(esi));  // f28c3
-    x.add(1, h.f32_at(l(0x14)));  // f28c7
-    x.r[3] = x.r[0];  // f28cd
-    x.mul(3, h.f32_at(esi.wrapping_add(0x4)));  // f28d0
-    x.mul(2, x.r[0]);  // f28d5
-    x.add(3, x.r[6]);  // f28d9
-    x.add(2, x.r[7]);  // f28dd
-    h.put_f32(l(0x14), x.r[1]);  // f28e1
-    h.put_f32(l(0x18), x.r[3]);  // f28e7
-    h.put_f32(l(0x1c), x.r[2]);  // f28ed
-    x.r[7] = x.r[2];  // f28f3
-    x.r[6] = x.r[3];  // f28f6
+    // Block 6: each lean cell that is exactly zero is pulled toward zero by
+    // the definition's rate, along `v` (cell `+354`), `w` (`+358`) and `n`
+    // (the cell at `ecx`); the pushes at `l(0x14)` follow.
+    let (mut push_x, mut push_y, mut push_z) = (push_x, push_y, push_z);
+    let cache_value = h.f32_at(CACHE_VALUE);
+    let c27c = h.f32_at(def.wrapping_add(0x27c));
+    if !s.differs(h.f32_at(body.wrapping_add(0x354)), zero) {
+        let k = h.f32_at(def.wrapping_add(0x200));
+        let delta = pull(&mut s, &*h, dot_v, k, c27c, Some(hover_scale), cache_value, step_6c);
+        let dx = s.mul(delta, vx);
+        push_x = s.add(dx, push_x);
+        let dy = s.mul(delta, vy);
+        push_y = s.add(dy, push_y);
+        let dz = s.mul(vz, delta);
+        push_z = s.add(dz, push_z);
+        h.put_f32(l(0x14), push_x);
+        h.put_f32(l(0x18), push_y);
+        h.put_f32(l(0x1c), push_z);
     }
-    x.r[0] = h.f32_at(body.wrapping_add(0x358));
-    let fl = x.ucmp(x.r[0], x.r[4]);
-    if !fl.jp() {
-        x.r[0] = h.f32_at(l(0x3c));
-        let fl = x.cmp(x.r[0], x.r[4]);
-        x.r[2] = if fl.ja() { h.f32_at(0x0045_dbc0) } else { h.f32_at(0x0045_dbcc) };
-        let fl = x.cmp(x.r[0], x.r[4]);
-        if fl.jb() {
-            x.r[1] = x.r[4];
-            x.sub(1, x.r[0]);
-        } else {
-            x.r[1] = x.r[0];
-        }
-        x.r[0] = h.f32_at(def.wrapping_add(0x238));
-        let fl = x.cmp(x.r[0], x.r[4]);
-        if fl.jb() {
-            x.r[0] = x.r[4];
-            x.sub(0, h.f32_at(def.wrapping_add(0x238)));
-        }
-    x.r[3] = h.f32_at(def.wrapping_add(0x27c));  // f2954
-    x.mul(1, h.f32_at(0x0055eff4));  // f295c
-    x.mul(3, x.r[0]);  // f2964
-    x.mul(3, x.r[2]);  // f2968
-    x.r[0] = x.r[4];  // f296c
-    x.sub(0, x.r[3]);  // f296f
-    x.r[3] = x.r[1];  // f2973
-    x.r[1] = x.r[4];  // f2976
-    x.sub(1, x.r[3]);  // f2979
-        if x.cmp(x.r[1], x.r[0]).ja() {
-            x.r[0] = x.r[1];
-        } else if x.cmp(x.r[0], x.r[3]).ja() {
-            x.r[0] = x.r[3];
-        }
-    x.mul(0, h.f32_at(buffer.wrapping_add(0x6c)));  // f298f
-    x.r[1] = x.r[0];  // f2994
-    x.r[3] = x.r[0];  // f2997
-    x.mul(3, h.f32_at(l(0x58)));  // f299a
-    x.mul(0, h.f32_at(l(0x5c)));  // f29a0
-    x.mul(1, x.r[5]);  // f29a6
-    x.add(1, h.f32_at(l(0x14)));  // f29aa
-    x.add(3, x.r[6]);  // f29b0
-    x.add(0, x.r[7]);  // f29b4
-    h.put_f32(l(0x14), x.r[1]);  // f29b8
-    h.put_f32(l(0x18), x.r[3]);  // f29be
-    h.put_f32(l(0x1c), x.r[0]);  // f29c4
-    x.r[7] = x.r[0];  // f29ca
-    x.r[6] = x.r[3];  // f29cd
+    if !s.differs(h.f32_at(body.wrapping_add(0x358)), zero) {
+        let k = h.f32_at(def.wrapping_add(0x238));
+        let delta = pull(&mut s, &*h, dot_w, k, c27c, None, cache_value, step_6c);
+        let dx = s.mul(delta, wx);
+        push_x = s.add(dx, push_x);
+        let dy = s.mul(delta, wy);
+        push_y = s.add(dy, push_y);
+        let dz = s.mul(delta, wz);
+        push_z = s.add(dz, push_z);
+        h.put_f32(l(0x14), push_x);
+        h.put_f32(l(0x18), push_y);
+        h.put_f32(l(0x1c), push_z);
     }
-    x.r[0] = h.f32_at(ecx);
-    let fl = x.ucmp(x.r[0], x.r[4]);
-    if !fl.jp() {
-        x.r[0] = h.f32_at(l(0x10));
-        let fl = x.cmp(x.r[0], x.r[4]);
-        x.r[2] = if fl.ja() { h.f32_at(0x0045_dbc0) } else { h.f32_at(0x0045_dbcc) };
-        let fl = x.cmp(x.r[0], x.r[4]);
-        if fl.jb() {
-            x.r[1] = x.r[4];
-            x.sub(1, x.r[0]);
-        } else {
-            x.r[1] = x.r[0];
-        }
-        x.r[0] = h.f32_at(def.wrapping_add(0x238));
-        let fl = x.cmp(x.r[0], x.r[4]);
-        if fl.jb() {
-            x.r[0] = x.r[4];
-            x.sub(0, h.f32_at(def.wrapping_add(0x238)));
-        }
-    x.r[3] = h.f32_at(def.wrapping_add(0x27c));  // f2a27
-    x.mul(1, h.f32_at(0x0055eff4));  // f2a2f
-    x.mul(3, x.r[0]);  // f2a37
-    x.mul(3, x.r[2]);  // f2a3b
-    x.r[2] = x.r[1];  // f2a3f
-    x.r[0] = x.r[4];  // f2a42
-    x.r[1] = x.r[4];  // f2a45
-    x.sub(0, x.r[3]);  // f2a48
-    x.sub(1, x.r[2]);  // f2a4c
-        if x.cmp(x.r[1], x.r[0]).ja() {
-            x.r[0] = x.r[1];
-        } else if x.cmp(x.r[0], x.r[2]).ja() {
-            x.r[0] = x.r[2];
-        }
-    x.mul(0, h.f32_at(buffer.wrapping_add(0x6c)));  // f2a62
-    x.r[5] = h.f32_at(l(0x20));  // f2a67
-    x.r[1] = x.r[0];  // f2a6d
-    x.r[2] = x.r[0];  // f2a70
-    x.mul(2, h.f32_at(l(0x24)));  // f2a73
-    x.mul(0, h.f32_at(l(0x28)));  // f2a79
-    x.mul(1, x.r[5]);  // f2a7f
-    x.add(1, h.f32_at(l(0x14)));  // f2a83
-    x.add(2, x.r[6]);  // f2a89
-    x.add(0, x.r[7]);  // f2a8d
-    h.put_f32(l(0x14), x.r[1]);  // f2a91
-    h.put_f32(l(0x18), x.r[2]);  // f2a97
-    h.put_f32(l(0x1c), x.r[0]);  // f2a9d
-    } else {
-        x.r[5] = h.f32_at(l(0x20));
+    if !s.differs(h.f32_at(ecx), zero) {
+        let k = h.f32_at(def.wrapping_add(0x238));
+        let delta = pull(&mut s, &*h, dot_n, k, c27c, None, cache_value, step_6c);
+        let dx = s.mul(delta, nx);
+        push_x = s.add(dx, push_x);
+        let dy = s.mul(delta, ny);
+        push_y = s.add(dy, push_y);
+        let dz = s.mul(delta, nz);
+        push_z = s.add(dz, push_z);
+        h.put_f32(l(0x14), push_x);
+        h.put_f32(l(0x18), push_y);
+        h.put_f32(l(0x1c), push_z);
     }
+    x.r[5] = nx;
     // f2aab
     let word_218 = h.read_u16(def.wrapping_add(0x218));
     x.r[0] = h.f32_at(def.wrapping_add(0x270));  // f2ab3
