@@ -24,7 +24,7 @@ FONT = os.path.join(HERE, "fonts", "GreatVibes-Regular.ttf")
 PLAIN = os.path.join(HERE, "..", "..", "src", "shared", "fonts", "Michroma-Regular.ttf")
 
 # The plaque's two lines, exactly.
-PLAQUE = ("Live · Laugh · Langswitch", "slide your own disc in, we'll do the rest")
+PLAQUE = ("Live · Laugh · Lagswitch", "slide your own disc in, we'll do the rest")
 
 # The GitHub mark, 16 units square (GitHub's logo guidelines permit the mark
 # as a link to GitHub). M, C and c as in SVG; A is its one arc, flags apart.
