@@ -265,6 +265,9 @@ impl BinkHle {
     }
 
     fn record_request(&self, path: String, flags: u32, failure: Option<MovieOpenError>) {
+        if let Some(why) = &failure {
+            eprintln!("movies: start refused: {path} (flags {flags:#x}): {why}");
+        }
         let mut inner = self.lock();
         let sequence = inner.requests.len() + 1;
         inner.requests.push(RequestOutcome {

@@ -189,6 +189,33 @@ At 1 it is the game's own, so the pad's buttons skip. The movie's end and
 every other movie (attract, credits) are the game's. `intro_skip::phase`
 (playing, skippable, done) and `poll` are the tested state machine.
 
+### Intro at boot: what the log says
+
+The wrapper is initialised by slot 11 of the subsystem table `0x440dd8`
+(`0x155ea0`, run by `0x137c20` from `0x12b690`, both lifted and not
+replaced), before any load. `0x12b690` sets the intro-pending byte
+`0x547f28`; the boot intro `0x12bf90` (from `0x18e937`, game start mode 3)
+or the loading loop `0x163890` consumes it. `0x12bf90` clears the byte
+whether or not a movie starts (it starts one unless the string at
+`0x509344` equals `xdemo`). The loop draws the movie through `0x2232a0`
+only while `[0x4e9194]` and `[0x4e9188]` are both set, else `LOADING n%`
+through `0x12b6f0`.
+
+A boot prints, once, at the first loading frame of either view
+(`render_bridge::native_hud::loading::first_frame_line`):
+
+```
+loading: first frame (outside view): intro_pending=Some(1) wrapper_init=Some(1) movie_handle=Some(0x...) movie_flags=Some(0x1c6) movie_live=true: ...
+```
+
+with a verdict: the movie is live; the wrapper is not initialised (every
+start is refused at `0x1560d6`); no intro is pending and no movie is up (the
+boot intro consumed the byte without starting one); or the intro is pending
+and the loop will start it. Each start the player refuses (`BinkOpen` fails,
+or skip mode) prints `movies: start refused: PATH (flags 0x..): REASON`
+(`BinkHle::record_request`). A refusal inside the wrapper before `BinkOpen`
+shows only in the verdict.
+
 ### Attract timer
 
 The idle timer at `0x223976` compares the UI clock with the newer of the

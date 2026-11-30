@@ -469,3 +469,17 @@ fn the_end_of_a_load_fades_the_screen_out_over_the_share() {
     }
     assert!(active(&mem).unwrap());
 }
+
+#[test]
+fn the_first_frame_line_names_why_an_intro_is_or_is_not_up() {
+    let mut m = FlatMemory::new(0x0045_0000, 0x0012_0000);
+    m.set_u8(INTRO_PENDING, 1).unwrap();
+    assert!(first_frame_line(&m, "outside view").contains("not initialised"));
+    m.set_u8(MOVIE_WRAPPER, 1).unwrap();
+    assert!(first_frame_line(&m, "loop view").contains("intro pending, no movie yet"));
+    m.set_u8(INTRO_PENDING, 0).unwrap();
+    assert!(first_frame_line(&m, "loop view").contains("did not start one"));
+    m.set_u32(MOVIE_HANDLE, 0x1234).unwrap();
+    let line = first_frame_line(&m, "outside view");
+    assert!(line.contains("movie_live=true"), "{line}");
+}

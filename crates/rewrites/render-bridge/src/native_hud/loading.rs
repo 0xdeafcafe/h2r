@@ -491,6 +491,44 @@ pub fn note_loop() {
     bump(1);
 }
 
+/// The movie wrapper's words at a loading frame, for the one-shot
+/// `loading: first frame` line: the intro-pending byte `0x547f28` (set at
+/// boot, cleared by the boot intro `0x12bf90` or the loading loop
+/// `0x163890` when it starts the movie), the wrapper-initialised byte
+/// `0x4e9188` (the movie start `0x156090` refuses while it is clear), the
+/// handle `0x4e9194` (non-zero once our player opened a movie) and the
+/// start flags `0x4e9190`. `which` names the view that ran.
+pub fn first_frame_line(mem: &dyn GuestMemory, which: &str) -> String {
+    let pending = mem.u8(INTRO_PENDING).ok();
+    let active = mem.u8(MOVIE_WRAPPER).ok();
+    let handle = mem.u32(MOVIE_HANDLE).ok();
+    let flags = mem.u32(MOVIE_FLAGS).ok();
+    let live = handle.is_some_and(|h| h != 0) && active.is_some_and(|a| a != 0);
+    let verdict = match (live, active, pending) {
+        (true, _, _) => "intro movie live in our player: the loading frames draw it",
+        (_, Some(0), _) => "movie wrapper not initialised: every movie start is refused",
+        (_, _, Some(0)) => "no intro pending and no movie: the boot intro did not start one",
+        _ => "intro pending, no movie yet: the loading loop starts it",
+    };
+    format!(
+        "loading: first frame ({which}): intro_pending={pending:?} wrapper_init={active:?} \
+         movie_handle={handle:#x?} movie_flags={flags:#x?} movie_live={live}: {verdict}"
+    )
+}
+
+/// Say [`first_frame_line`] once, at the first loading frame of either view.
+pub fn say_first_frame(mem: &dyn GuestMemory, which: &str) {
+    if !FIRST_SAID.swap(true, Ordering::Relaxed) {
+        eprintln!("{}", first_frame_line(mem, which));
+    }
+}
+
+const INTRO_PENDING: u32 = 0x0054_7f28;
+const MOVIE_WRAPPER: u32 = 0x004e_9188;
+const MOVIE_FLAGS: u32 = 0x004e_9190;
+const MOVIE_HANDLE: u32 = 0x004e_9194;
+static FIRST_SAID: AtomicBool = AtomicBool::new(false);
+
 /// Every loading counter, zero or not.
 pub fn counters() -> impl Iterator<Item = (String, u64)> {
     NAMES.iter().zip(&COUNTS).map(|(k, v)| ((*k).to_owned(), v.load(Ordering::Relaxed)))
