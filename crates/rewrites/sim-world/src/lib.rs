@@ -25,6 +25,36 @@ pub use schedule::{
 
 use std::any::Any;
 use std::cell::Cell;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+/// The map epoch: moves each time a map is disposed or a BSP deactivated
+/// (docs/engine/world-teardown.md, "Stores"). A projection of a map's data
+/// (a tag view, a clip, a decoded BSP) keys on it and is dropped when it
+/// moves. A process counter, not a saved field: the projections it guards
+/// are process-wide, and a restore does not change which map is loaded.
+static MAP_EPOCH: AtomicU64 = AtomicU64::new(0);
+
+/// The current map epoch.
+pub fn map_epoch() -> u64 {
+    MAP_EPOCH.load(Ordering::Acquire)
+}
+
+/// Moves the map epoch on and returns it. Called by `dispose_map` and
+/// `deactivate_bsp`, once each, before the derived caches drop.
+pub fn bump_map_epoch() -> u64 {
+    MAP_EPOCH.fetch_add(1, Ordering::AcqRel) + 1
+}
+
+/// A store's reaction to the four lifecycle drivers (`0x137ca0`, `0x137d00`,
+/// `0x137d40`, `0x137da0`). Each defaults to nothing; a store implements the
+/// ones its table row has a callback for. The driver calls them in retail's
+/// row order.
+pub trait Lifecycle {
+    fn new_map(&mut self) {}
+    fn dispose_map(&mut self) {}
+    fn activate_bsp(&mut self) {}
+    fn deactivate_bsp(&mut self) {}
+}
 
 /// Section kinds, in the order sections are saved and hashed. A store
 /// that is not filled yet has a reserved kind and writes no section.
@@ -156,6 +186,11 @@ impl World {
             derived: Vec::new(),
             rng_hash: Cell::new(None),
         }
+    }
+
+    /// The map epoch ([`map_epoch`]).
+    pub fn map_epoch(&self) -> u64 {
+        map_epoch()
     }
 
     /// Hold `store` in its kind's place. A kind already held, or one that
