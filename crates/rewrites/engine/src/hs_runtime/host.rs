@@ -78,7 +78,6 @@ const FADE_COLOUR: u32 = 0x004e_8c28;
 const RUMBLE: u32 = 0x0050_2120;
 const PHYSICS: u32 = 0x0051_e9c4;
 const KILL_VOLUMES: u32 = 0x0051_e9c8;
-const SCENARIO: u32 = 0x004e_0350;
 /// The single bytes the render and sound flags live in.
 const SCREEN_EFFECT_STOP_FLAG: u32 = 0x004b_5690;
 const SCREEN_EFFECT_STOP_DONE: u32 = 0x004b_569d;
