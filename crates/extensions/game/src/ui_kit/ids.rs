@@ -121,7 +121,10 @@ pub const FAMILIES: &[Family] = &[
     Family::new("map select", TABLE + 0x0800_0000, 0x40),
     Family::new("campaign picker info", TABLE + 0x0900_0000, 0x40),
     Family::new("variant page", TABLE + 0x0a00_0000, 0x100),
-    Family::new("ui lines", TABLE + 0x0b00_0000, 0x100),
+    // `list_class::Lines`: 0x20 ids a class, room for 64 classes (Forge's
+    // twelve list screens, Game Setup's four, the three settings pages,
+    // Theater's pause menu, and more).
+    Family::new("ui lines", TABLE + 0x0b00_0000, 0x800),
     Family::new("clanker card", TABLE + 0x0c00_0000, 0x40),
     Family::new("theater menu", TABLE + 0x0d00_0000, 1),
     Family::new("campaign actions", TABLE + 0x0e00_0000, 3),

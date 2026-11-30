@@ -430,30 +430,34 @@ mod tests {
 
     /// A value the game does not offer resets the setting to its default,
     /// from the file (and the file entry is rewritten), the environment and
-    /// a set.
+    /// a set. Full is an offered value (slice 8).
     #[test]
-    fn reflections_full_is_unknown_and_resets_to_retail() {
-        let dir = std::env::temp_dir().join(format!("h2-gfx-full-{}", std::process::id()));
+    fn an_unknown_reflections_value_resets_to_retail() {
+        let dir = std::env::temp_dir().join(format!("h2-gfx-unknown-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("settings.toml");
-        std::fs::write(&path, "[graphics]\nreflections = \"full\"\nshadows = 1\n").unwrap();
+        std::fs::write(&path, "[graphics]\nreflections = \"mirror\"\nshadows = 1\n").unwrap();
         let (s, problems) = Store::load(&crate::setting_defs::defs(), Some(&path), &|_| None, &[]);
         assert_eq!(get(&s, &REFLECTIONS), 0);
         assert_eq!(get(&s, &SHADOWS), 1, "a known value stays");
         assert!(problems.iter().any(|p| p.message.contains("graphics.reflections") || p.message.contains("reset to the default")), "{problems:?}");
         let text = std::fs::read_to_string(&path).unwrap();
-        assert!(!text.contains("full"), "{text}");
+        assert!(!text.contains("mirror"), "{text}");
         assert!(text.contains("reflections"), "{text}");
+        std::fs::write(&path, "[graphics]\nreflections = \"full\"\n").unwrap();
+        let (s, problems) = Store::load(&crate::setting_defs::defs(), Some(&path), &|_| None, &[]);
+        assert!(problems.is_empty(), "{problems:?}");
+        assert_eq!(get(&s, &REFLECTIONS), 2, "Full is offered");
         let _ = std::fs::remove_dir_all(&dir);
 
-        let env = |k: &str| (k == "H2_REFLECTIONS").then(|| "full".to_owned());
+        let env = |k: &str| (k == "H2_REFLECTIONS").then(|| "mirror".to_owned());
         let (s, problems) = Store::load(&crate::setting_defs::defs(), None, &env, &[]);
         assert_eq!(get(&s, &REFLECTIONS), 0);
         assert!(problems.iter().any(|p| p.message.contains("H2_REFLECTIONS")), "{problems:?}");
 
         let s = store();
-        let out = s.set(REFLECTIONS.key, Value::Int(2)).unwrap();
+        let out = s.set(REFLECTIONS.key, Value::Int(3)).unwrap();
         assert_eq!(get(&s, &REFLECTIONS), 0);
         assert!(out.reset.is_some_and(|m| m.contains("graphics.reflections") && m.contains("retail")));
     }
