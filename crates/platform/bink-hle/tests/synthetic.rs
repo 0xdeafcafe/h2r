@@ -1171,6 +1171,39 @@ fn a_spin_on_bink_wait_ends_on_the_wall_clock_with_the_sound_frozen() {
     assert_eq!(sound.played.load(Ordering::SeqCst), 0);
 }
 
+/// The spin costs the guest the wall time it took: every "not yet" after
+/// the first of a spin charges the wall time since the one before (1 ns of
+/// logical time an access), so the mixer, on logical time, renders the
+/// movie's sound at the rate the picture plays. A due frame ends the spin;
+/// the next spin's first call charges nothing.
+#[test]
+fn a_spin_on_bink_wait_charges_its_wall_time_to_the_guest() {
+    let (mut w, _, _, _) =
+        world(|c| BinkHle::with_clock(Some(Arc::new(Any(synthetic(4, 2, 300, false)))), c));
+    let dst = SCRATCH + 0x4000;
+    let mut wrap = Wrapper::start(&mut w, "d:\\bink\\intro_60.bik", dst, 16, 2).unwrap();
+    w.ctx.arm_preemption(0);
+    for frame in 0..5 {
+        w.ctx.take_slice_spent();
+        let mut not_yet = 0u64;
+        while w.call(BINK_WAIT, &[wrap.h]).0 != 0 {
+            w.clock.0.fetch_add(1, Ordering::SeqCst);
+            not_yet += 1;
+            assert!(not_yet < 40, "frame {frame}: still waiting after {not_yet} ms");
+        }
+        let spent = w.ctx.take_slice_spent();
+        let want = not_yet.saturating_sub(1) * 1_000_000;
+        assert!(
+            spent.abs_diff(want) < 1_000,
+            "frame {frame}: {not_yet} answers of not yet charged {spent} accesses, want {want}"
+        );
+        // The manual clock stands still over the decode: it charges nothing.
+        wrap.blit(&mut w);
+        assert!(w.ctx.take_slice_spent() < 1_000, "frame {frame}: the decode");
+    }
+    assert_eq!(wrap.shown, [0, 1, 2, 3, 4, 5]);
+}
+
 /// What one BinkWait costs through the runner (release numbers in the
 /// docs). The service spin calls it back to back.
 #[test]
