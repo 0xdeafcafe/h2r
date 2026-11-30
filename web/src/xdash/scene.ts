@@ -4,8 +4,10 @@
 
 import * as THREE from "three";
 import { createGamesScreen, type GamesScreen, sampleGames } from "./games";
+import { createLayers, type Layers } from "./layer";
 import { createLevels, fadeWithLevel, type Level } from "./level";
 import { createMainMenu } from "./menu";
+import { createWaitLayer } from "./wait";
 import { createWall } from "./wall";
 
 /** The screens the scene has: the main menu and the menus behind it. */
@@ -53,6 +55,10 @@ export interface XdashScene {
   games(): GamesScreen;
   /** Where meshes land on the picture, as a box from 0 to 1 (y down). */
   boxOf(meshes: THREE.Mesh[]): Box;
+  /** The overlay layers over the current level (layer.ts): Wait. While one
+   * is shown it owns the input (moves, presses, pods, the Games screen's
+   * input all do nothing) and the camera stays where it is. */
+  readonly layers: Layers;
   /** How much taller than the viewpoint's own the view is (1 or more): a
    * window taller than 4:3 sees more above and below, never less across
    * (`lens`). */
@@ -139,12 +145,19 @@ export function createXdashScene(words?: readonly string[]): XdashScene {
   mainGroup.add(menu.group);
   fadeWithLevel(mainGroup, main.alpha);
   const levels = createLevels(camera, main);
+  const layers = createLayers();
+  layers.add(createWaitLayer());
+  const owned = () => layers.owner !== null;
   let games: GamesScreen | null = null;
   const gamesScreen = () => {
     if (!games) {
       games = createGamesScreen(sampleGames());
       scene.add(games.level.group);
       levels.add(games.level);
+      // A shown layer owns the input (layer.ts).
+      const g = games, act = g.act.bind(g), point = g.point.bind(g);
+      g.act = (input, at) => (owned() ? { kind: "none" } : act(input, at));
+      g.point = (target, at) => { if (!owned()) point(target, at); };
     }
     return games;
   };
@@ -176,7 +189,7 @@ export function createXdashScene(words?: readonly string[]): XdashScene {
     onArrive: null,
     goTo(s) {
       const level = levelOf(s);
-      if (level === levels.current) return;
+      if (level === levels.current || owned()) return;
       if (s === "games") gamesScreen().enter(now);
       if (s === "menu") levels.goBackTo(level, now); else levels.goTo(level, now);
     },
@@ -203,8 +216,8 @@ export function createXdashScene(words?: readonly string[]): XdashScene {
       mainGroup.add(menu.group);
       fadeWithLevel(menu.group, main.alpha);
     },
-    move: (by) => (levels.moving || levels.current !== main ? false : menu.move(now, by)),
-    select: (i) => menu.select(now, i),
+    move: (by) => (levels.moving || owned() || levels.current !== main ? false : menu.move(now, by)),
+    select: (i) => { if (!owned()) menu.select(now, i); },
     bars() {
       scene.updateMatrixWorld();
       camera.updateMatrixWorld();
@@ -215,24 +228,27 @@ export function createXdashScene(words?: readonly string[]): XdashScene {
       camera.updateMatrixWorld();
       return boxOf(menu.orb());
     },
-    press: () => menu.press(now),
+    press: () => { if (!owned()) menu.press(now); },
     pods() {
-      if (levels.moving) return [];
+      if (levels.moving || owned()) return [];
       scene.updateMatrixWorld();
       camera.updateMatrixWorld();
       if (levels.current === main) return [{ key: "A", box: boxOf(menu.pod()) }];
       return gamesScreen().targets().filter((t) => t.key === "A" || t.key === "B").map((t) => ({ key: t.key as "A" | "B", box: boxOf(t.meshes) }));
     },
     hoverPod(key) {
+      if (owned()) key = null;
       menu.hover(key === "A" && levels.current === main);
       if (games) games.hover(levels.current === main ? null : key);
     },
     orbArt(picture) { art = picture; menu.orbArt(now, picture); },
     attract: () => menu.attract(now),
     tall: 1,
+    layers,
     update(seconds) {
       now = seconds;
       levels.advance(seconds);
+      layers.advance(seconds);
       if (mainGroup.visible) {
         wall.advance(seconds);
         menu.advance(seconds);
@@ -302,10 +318,12 @@ export function createXdash(canvas: HTMLCanvasElement, words?: readonly string[]
     update: (s) => x.update(s),
     get tall() { return x.tall; },
     set tall(k) { x.tall = k; },
+    get layers() { return x.layers; },
     render(seconds) {
       governor();
       x.update(seconds);
       renderer.render(x.scene, x.camera);
+      x.layers.draw(renderer, x.camera.aspect, x.tall);
     },
     resize(w, h) {
       size = [w, h];

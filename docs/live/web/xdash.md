@@ -223,6 +223,42 @@ second the old level fades out and the new one in, each by
 `fadeWithLevel` puts into every material of the level. Input waits for the
 arrival. `scene.ts` `goTo("games")` and `goTo("menu")` make the move.
 
+### Overlays
+
+`layer.ts`, `wait.ts`. An overlay is the retail engine's CLayer: it draws
+over whatever level is current, from a fixed viewpoint of its own, and the
+level's camera does not move. Each layer is a scene and camera of its own,
+drawn after the level (`Layers.draw`).
+
+It first lays a full-screen black
+quad at alpha `1 − transparency` (the wash), then its children at full
+strength, and draws nothing at alpha 0. Showing a layer writes
+transparency 0.25 (black at 0.75, the level at a quarter) and hiding it
+writes 1; each write lerps the alpha straight from where it is over the
+layer's fade: 0.25 s for the keyboard and the message, 0.1 s for the wait
+cursor (`LAYER`, `washAlpha`). A layer's projection is the level's aspect
+(1.5 or 1.875) with its own field of view, near 0.1 and far 1000.
+
+While a layer is shown it owns the input, as the retail binds its
+Joystick: `move`, `select`, `press` and `goTo` do nothing, `pods()` is
+empty so the page hides its pod buttons, `hoverPod` lights nothing, and the
+Games screen's `act` and `point` do nothing. The room's TV draws the scene
+alone, without its layers.
+
+Wait is the first layer: retail's `theWaitCursorLayer` (`default.xap`) over
+`waitcursor.xip`. Eight segments of a ring, each the same eighth with its
+ends cut off-radial so the eight leave gaps, turned 45° on from the last.
+
+The segment is built from its measured outline: an outer edge on radius
+21.85 and an inner edge near 3.72, 19.08 deep. The segments keep the
+scene's transforms and alternate the solid greens (17, 255, 34),
+(18, 193, 10), (10, 117, 28) and (18, 55, 0), flat colours with no light.
+They spin at 25 rpm about (0, 0, −1), one turn in 2.4 s, at scale 0.0055
+and (0.4, −1.4, 0), from the viewpoint at (0.4247, 0, 6.052), field of view
+0.6024. That puts a ring 69 px wide and 80 px tall at (643, 821) on a
+1288 × 942 picture, as the retail capture has it
+([notes/2026-11-30-wait-cursor.md](notes/2026-11-30-wait-cursor.md)).
+
 ### The Games screen
 
 `games.ts`, `filesLayout.ts`, `filesParts.ts`, `filesMaterials.ts`,
@@ -384,6 +420,8 @@ step back up in the same session.
   Games screen;
 - `games()`: the Games screen (`setModel`, `picture`, `act`, `point`,
   `targets`);
+- `layers`: the overlays (`get("wait")`, `show(now)`, `hide(now)`,
+  `owner`);
 - `dispose()`.
 
 The dev page `web/xdash.html` (not built) takes:
@@ -393,6 +431,8 @@ The dev page `web/xdash.html` (not built) takes:
   of the frame;
 - `?attract=1` to fly the menu in;
 - `?art=<url>` to hold a picture in the orb;
+- `?overlay=wait` to show the wait cursor's layer, and W to show or hide
+  it;
 - the arrow keys to move, Enter or A to press.
 
 ### Sound
@@ -413,6 +453,8 @@ key, click or touch. The room's TV has its own (`crtAudio.ts`).
   - the harness sphere's alpha;
   - the type's cap heights and baseline drop.
 - The camera's flight eases out where the retail's keeps a constant rate.
+- The layer's wash lerps in a straight line: Theseus names the lerper but
+  not its curve, and the transform lerps are straight.
 - The Games screen's game picker (the retail device picker, for more than
   one game), its per-list screens, sign-in, Settings and the Theseus-only
   cell orb are not built. Game variants, map variants and theater films
