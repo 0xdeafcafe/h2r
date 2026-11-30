@@ -36,6 +36,7 @@ const HEADING: Record<string, Block> = {
   V: { w: 5, lines: [[0.55, -0.5, 2.5, 6.5], [4.45, -0.5, 2.5, 6.5]] },
   X: { w: 5, lines: [[0.3, -0.2, 4.7, 6.2], [4.7, -0.2, 0.3, 6.2]] },
   Y: { w: 6, rects: [[0, 0, 1, 3.5], [5, 0, 1, 6], [0, 2.6, 6, 1]] },
+  "'": { w: 1, rects: [[0, 0, 1, 2.2]] },
 };
 /** The letters the heading face has. */
 export const HEADING_LETTERS = Object.keys(HEADING).join("");

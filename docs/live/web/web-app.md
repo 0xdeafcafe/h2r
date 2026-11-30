@@ -76,8 +76,9 @@ retail four item layout. Signed in it is games, friends, messages,
 settings and escape, the five item layout (`menuFor`, `src/dash/menu.ts`).
 Up and down stop at the ends, as the original's do.
 
-Escape leaves for the
-room through the TV (`throughTheTv`, `src/RoomDoor.tsx`). Live games and
+Escape reads PLAY MORE on the site and LIFE'S SHORT on the room's TV
+(`menuWords`, `ROOM_ESCAPE`): from the couch, the slogan's first half. It
+leaves for the room through the TV (`throughTheTv`, `src/RoomDoor.tsx`). Live games and
 sessions sit under games, players and clans under friends, and the
 account, profile and server (`/dash/server`: service admin) under
 settings.

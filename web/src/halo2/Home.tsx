@@ -150,7 +150,7 @@ export function Home(props: { where: Accessor<Where> }) {
         // The TV shows the site's main menu as the site has it: its items, and the one left selected.
         runWithOwner(owner, () => createEffect(() => {
           const signedIn = !!identity.me();
-          started.menu(menuWords(signedIn), Math.max(0, menuFor(signedIn).indexOf(keptMenu() ?? menuFor(signedIn)[0]!)));
+          started.menu(menuWords(signedIn, true), Math.max(0, menuFor(signedIn).indexOf(keptMenu() ?? menuFor(signedIn)[0]!)));
         }));
         setRoom(started);
         if (import.meta.env.DEV) (window as unknown as { h2rRoom?: Room }).h2rRoom = started;
