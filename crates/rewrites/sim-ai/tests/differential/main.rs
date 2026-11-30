@@ -40,6 +40,7 @@ mod swarms;
 mod top_tail;
 mod top;
 mod targeting;
+mod targeting_selection;
 mod update;
 
 /// Every module's cases, by module name (the names `sim_ai::all_ports` uses).
@@ -61,6 +62,7 @@ pub fn all_cases() -> Vec<(&'static str, Vec<Case>)> {
         ("top", top::cases()),
         ("perception", perception::cases()),
         ("targeting", targeting::cases()),
+        ("targeting::selection", targeting_selection::cases()),
         ("clumps", clumps::cases()),
         ("clumps::queries", clumps::queries::cases()),
         ("clumps::membership", clumps_membership::cases()),

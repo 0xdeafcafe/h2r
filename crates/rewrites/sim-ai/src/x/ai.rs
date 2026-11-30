@@ -337,18 +337,28 @@ pub async fn f1b0710(cx: &mut AiCx<'_>, object: u32, actor: Handle) -> (f32, f32
 /// `267a80` (`edx` a pointer to a point, `esi` a pointer to a start, `edi` a pointer to a direction: three
 /// floats each, read; `ecx` a pointer to a float written, or none; stack 0 a pointer to a vector written, or
 /// none, `ret 4`): how the point lies against the line from the start along the direction, the code in `eax`
-/// (0 to 2) and the distance (`ecx`, 0 when the callee stops early). This binding passes no vector out.
+/// (0 to 2) and the distance (`ecx`, 0 when the callee stops early). This binding passes no vector out (lane 24's
+/// port, `targeting::selection::f267a80`).
 pub async fn f267a80(cx: &mut AiCx<'_>, point: u32, start: u32, direction: u32, wants_distance: bool) -> (u32, f32) {
-    let mut mem: Vec<Option<Mem>> = if wants_distance { vec![Some(Mem::new(Slot::Reg(Reg::Ecx), &[0]))] } else { Vec::new() };
-    let regs = [(Reg::Edx, point), (Reg::Esi, start), (Reg::Edi, direction)];
-    let ret = call_mem(cx, 0x267a80, &regs, &[0], &mut mem).await;
-    let distance = mem.first().and_then(Option::as_ref).map_or(0.0, |m| f32::from_bits(m.words[0]));
-    (ret.eax, distance)
+    let mut distance = 0.0f32;
+    let code = crate::targeting::selection::f267a80(cx, point, start, direction, wants_distance.then_some(&mut distance), None);
+    (code, distance)
 }
 
-/// `266640` (stack 0 an actor).
+/// `266640` (stack 0 an actor): the actor's step of target selection (lane 24's port,
+/// `targeting::selection::f266640`).
 pub async fn f266640(cx: &mut AiCx<'_>, actor: Handle) {
-    call(cx, 0x266640, &[], &[actor.raw()]).await;
+    crate::targeting::selection::f266640(cx, actor).await;
+}
+
+/// `266540` (stack 0 an actor, `ret 4`): lane 23's; `266640` runs it once it has chosen the target.
+pub async fn f266540(cx: &mut AiCx<'_>, actor: Handle) {
+    call(cx, 0x266540, &[], &[actor.raw()]).await;
+}
+
+/// `2662f0` (stack 0 an actor, `ret 4`): lane 23's; `266640` runs it after `266540`.
+pub async fn f2662f0(cx: &mut AiCx<'_>, actor: Handle) {
+    call(cx, 0x2662f0, &[], &[actor.raw()]).await;
 }
 
 /// `267c50` (stack 0 an actor).
@@ -401,9 +411,10 @@ pub async fn f1e3a00(cx: &mut AiCx<'_>, unit: u32, block: &mut [u32; 14]) {
     block.copy_from_slice(&mem[0].as_ref().expect("the block comes back").words[..14]);
 }
 
-/// `267370` (stack 0 a unit; `xmm0` a float): a number the actor keeps at `+0x2cc`.
+/// `267370` (stack 0 a unit; `xmm0` a float): a number the actor keeps at `+0x2cc` (lane 24's port,
+/// `targeting::selection::f267370`).
 pub async fn f267370(cx: &mut AiCx<'_>, unit: u32) -> f32 {
-    call(cx, 0x267370, &[], &[unit]).await.float
+    crate::targeting::selection::f267370(cx, unit).await
 }
 
 /// `28e4b0` (`ecx` a target handle, `dx` its kind 1 to 3, `ebx` a pointer to a word, `edi` a pointer to
@@ -1199,11 +1210,12 @@ pub async fn f262b40(cx: &mut AiCx<'_>, position: u32) -> u32 {
 }
 
 /// `267840` (`eax` a prop reference, stack 0 an actor, stack 1 a pointer to three floats, written; `ret 8`): whether
-/// the actor may take the reference's place, and the place.
+/// the actor may take the reference's place, and the place (lane 24's port, `targeting::selection::f267840`; the
+/// place starts as zeros).
 pub async fn f267840(cx: &mut AiCx<'_>, reference: u32, actor: Handle) -> (bool, [f32; 3]) {
-    let mut mem = [Some(Mem::new(Slot::Stack(1), &[0; 3]))];
-    let ret = call_mem(cx, 0x267840, &[(Reg::Eax, reference)], &[actor.raw(), 0], &mut mem).await;
-    (ret.eax as u8 != 0, mem[0].as_ref().expect("the block comes back").to_floats::<3>())
+    let mut place = [0.0f32; 3];
+    let ok = crate::targeting::selection::f267840(cx, reference, actor, &mut place).await;
+    (ok, place)
 }
 
 /// `1f4280` (stack 0 an actor; `ret 4`): the actor's unit lets go of the position it was sent to.
