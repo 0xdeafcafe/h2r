@@ -774,7 +774,7 @@ mod replaced {
 
 /// A game's plan with features `a` and `b` asking for the given lengths.
 fn alloc_plan(pins: Option<Vec<hooks::arena::Pin>>, a: &[u32], b: &[u32]) -> hooks::Plan {
-    use runtime::guest::Permissions::RW;
+    const RW: runtime::guest::Permissions = runtime::guest::Permissions::RW;
     let mut r = Registry::new(Switches::defaults());
     if let Some(pins) = pins {
         r.pin_layout(pins);

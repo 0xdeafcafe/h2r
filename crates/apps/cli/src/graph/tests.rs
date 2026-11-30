@@ -21,7 +21,7 @@ fn acc(func: u32, base: u32, off: i32, ptr: bool, read: bool, write: bool) -> Ac
     Acc { func, base, off, ptr, size: 4, read, write, indexed: false, site: func, n: 1 }
 }
 
-const TICK: u32 = 0x1000;
+use super::query::TICK;
 const A: u32 = 0x2000; // lifted, called by the tick and by B
 const B: u32 = 0x3000; // rust, calls A
 const C: u32 = 0x4000; // lifted, reached from A through a held address
@@ -196,7 +196,7 @@ fn the_sql_creates_every_table_and_escapes_text() {
     }
     assert!(sql.contains("INSERT INTO functions VALUES(8192,8224,32,'.text','Call','obj_update','lifted',0);"));
     assert!(sql.contains("'it''s quoted'"));
-    assert!(sql.contains("INSERT INTO calls VALUES(4096,8192,'call',4096,1);"));
+    assert!(sql.contains("INSERT INTO calls VALUES(1277920,8192,'call',1277920,1);"));
     assert!(sql.trim_end().ends_with("COMMIT;"));
     // Same model, same script.
     assert_eq!(sql, m.to_sql());
