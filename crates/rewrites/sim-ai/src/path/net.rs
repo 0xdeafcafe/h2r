@@ -1,6 +1,6 @@
 //! The pathfinding graph the route's smoothing walks (lane 3): sectors, links, vertices and hints,
 //! as the structure BSP's pathfinding element (`[[0x4e0348]+0xc8]`) keeps them
-//! (`tags::pathfinding::PathfindingData`, docs/formats/pathfinding.md).
+//! (`tags::pathfinding::PathfindingData`, docs/formats/tags/pathfinding.md).
 //!
 //! [`Net`] is a borrowed view of the static data; [`crate::Nav`] will own it and lend it. The records
 //! carry only the fields the ports read. Every index is retail's: a sector or link number is a `u16`

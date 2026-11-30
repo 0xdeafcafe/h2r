@@ -1,5 +1,5 @@
 //! The route's smoothing (lane 3): `2c2060`, `2c2a70` and `2c3030`
-//! (docs/engine/ai-port-plan.md, "Lane 3"; the region is described in [`super::search`]).
+//! (docs/rewrites/sim-ai/ai-port-plan.md, "Lane 3"; the region is described in [`super::search`]).
 //!
 //! `2c2060` is the last call of an actor's path request `270930`: it turns the route `2c41b0`
 //! ([`super::route::plan`]) made into at most four waypoints. The route is a list of 28-byte
@@ -32,7 +32,7 @@
 //! here with its found flag, [`SmoothCut::sweep_blocked`]) and `26c4e0` (the trace between two points,
 //! [`SmoothCut::trace_to`]). `2b400` (a 2D normalise) is [`normalise2`]. The numbers retail fixes (four
 //! waypoints out, 20 units of reach, 50 links around a vertex) are [`SmoothLimits`] values
-//! (docs/engine/sim-rewrite.md, section 1 "Headroom").
+//! (docs/rewrites/sim-rewrite.md, section 1 "Headroom").
 //!
 //! x87 sequences run at 53 bits and store to `f32` as [`super::search`] does; the SSE sequences are
 //! `f32` operations in retail's operand order.

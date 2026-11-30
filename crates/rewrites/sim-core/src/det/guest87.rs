@@ -311,6 +311,72 @@ impl X87 {
         self.settle(t.value)
     }
 
+    /// The CRT's `acos` (`0x322bd8`), `st(0)` in and out (docs/rewrites/sim-effects/decal-builder-port.md,
+    /// "Float rules"). The routine stores its operand as an `f64` and reads that double's
+    /// exponent:
+    ///
+    /// | Operand | Result |
+    /// |---|---|
+    /// | magnitude below 1 | `fpatan(fsqrt((1 + x) * (1 - x)), x)`, one rounding per `fadd`, `fsub`, `fmul`, `fsqrt` under the control word, the `fpatan` at 64 bits |
+    /// | exactly 1 or -1 | `fldz` or `fldpi` |
+    /// | above 1, infinity | the real indefinite (the guest's `[0x462738]`); the CRT's domain-error report only reaches `_matherr` and is not modelled |
+    /// | a NaN | the NaN, quieted (IE for a signalling one) |
+    ///
+    /// The routine runs the arithmetic under the caller's word when it is `0x027f`; any other
+    /// word is forced to `(word & 0x300) | 0x7f` for the call (precision kept, round to nearest,
+    /// every exception masked) and put back after.
+    pub fn acos(&self, a: St) -> St {
+        let forced = if self.control == 0x027f {
+            self.control
+        } else {
+            (self.control & 0x300) | 0x7f
+        };
+        let x = X87::new(forced);
+        let r = x.acos_body(a);
+        self.raise_bits(x.flags());
+        r
+    }
+
+    fn acos_body(&self, a: St) -> St {
+        let w = a.wide();
+        // `fst qword [esp]`, then the high dword's exponent field.
+        let (bits, f) = w.to_f64_bits(self.mode());
+        self.raise(f);
+        let (hi, lo) = ((bits >> 32) as u32, bits as u32);
+        let exp = hi & 0x7ff0_0000;
+        let mantissa_zero = hi & 0x000f_ffff == 0 && lo == 0;
+        if exp == 0x7ff0_0000 {
+            if mantissa_zero {
+                return self.settle(F80::INDEFINITE);
+            }
+            // `0x327fb0`: a quiet NaN stays, a signalling one is added to a constant (IE, quieted).
+            let mut n = w;
+            if n.sig & (1 << 62) == 0 {
+                self.raise(x87::Flags::IE);
+                n.sig |= 1 << 62;
+            }
+            return self.settle(n);
+        }
+        if exp < 0x3ff0_0000 {
+            let one = self.int(1);
+            let sum = self.add(one, a);
+            let diff = self.sub(one, a);
+            let product = self.mul(sum, diff);
+            let root = self.sqrt(product);
+            let (r, f) = x87::patan(root.wide(), w);
+            self.raise(f);
+            return self.settle(r);
+        }
+        if exp == 0x3ff0_0000 && mantissa_zero {
+            return self.settle(if hi & 0x8000_0000 != 0 {
+                F80::PI
+            } else {
+                F80::ZERO
+            });
+        }
+        self.settle(F80::INDEFINITE)
+    }
+
     /// `fchs`.
     pub fn neg(&self, a: St) -> St {
         match a.0 {
