@@ -7922,3 +7922,224 @@ fn havok_world_build_matches_lifted() {
         assert!(n >= least, "{callee} called {n} times");
     }
 }
+
+// ---- the pressure eviction `0x001c4040` (docs/engine/world-teardown.md, lane T5) ----
+// (`engine::havok_evict`)
+
+use engine::havok_evict::{self as evict, Callee as EvCallee, Evict, Step as EvNext};
+
+const EV_BASE: u32 = 0x007e_0000;
+const EV_WORLD: u32 = EV_BASE;
+const EV_ISLANDS: u32 = EV_BASE + 0x100;
+const EV_ENTITIES: u32 = EV_BASE + 0x1000;
+const EV_PROPS: u32 = EV_BASE + 0x2000;
+const EV_COMPONENTS: u32 = EV_BASE + 0x3000;
+const EV_OBJECT_POOL: u32 = EV_BASE + 0x3800;
+const EV_OBJECTS: u32 = EV_BASE + 0x4000;
+const EV_GLOBALS: u32 = EV_BASE + 0x5000;
+const EV_TAG: u32 = EV_BASE + 0x5100;
+const EV_EFFECT: u32 = EV_BASE + 0x5200;
+const EV_ARRAYS: u32 = EV_BASE + 0x5300;
+
+/// `(entry, bytes the callee pops)` of each [`EvCallee`], in its order.
+const EV_STUBS: [(u32, u32); 7] = [(0x000a_7670, 0), (0x001c_3770, 8), (0x0017_65e0, 0xc), (0x001d_1260, 0), (0x001c_37f0, 0), (0x0027_8f00, 0), (0x000b_8540, 4)];
+
+/// The eviction's inputs: the round, the last tier, `step`, `recent` and the third stack word.
+type EvArgs = (u32, bool, bool, bool, u32);
+
+/// One call as the differential compares it: the registers and stack words the callee reads.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct EvCall {
+    target: u32,
+    eax: u32,
+    ecx: u32,
+    ebx: u32,
+    esi: u32,
+    args: Vec<u32>,
+}
+
+fn ev_log(callee: EvCallee, target: u32, regs: [u32; 4], stack: &[u32]) -> EvCall {
+    let [eax, ecx, ebx, esi] = regs;
+    let mut call = EvCall { target, eax: 0, ecx: 0, ebx: 0, esi: 0, args: Vec::new() };
+    match callee {
+        EvCallee::Exempt | EvCallee::Release => call.eax = eax,
+        EvCallee::Strip | EvCallee::Delete => call.args = stack.to_vec(),
+        EvCallee::Effect => (call.eax, call.ebx, call.esi, call.args) = (eax, ebx, esi, stack.to_vec()),
+        EvCallee::Component => call.ecx = ecx,
+        EvCallee::Overflow => {}
+    }
+    call
+}
+
+fn ev_callee(index: usize) -> EvCallee {
+    [EvCallee::Exempt, EvCallee::Strip, EvCallee::Effect, EvCallee::Component, EvCallee::Release, EvCallee::Overflow, EvCallee::Delete][index]
+}
+
+fn ev_stack_args(callee: EvCallee) -> usize {
+    match callee {
+        EvCallee::Strip => 2,
+        EvCallee::Effect => 3,
+        EvCallee::Delete => 1,
+        _ => 0,
+    }
+}
+
+/// What the stubs answer: the exemption test's `al` (only `al` is read), junk in the rest.
+struct EvScript(Rng);
+
+impl EvScript {
+    fn reply(&mut self, callee: EvCallee) -> u32 {
+        if callee == EvCallee::Exempt {
+            return (self.0.u32() & 0xffff_ff00) | self.0.below(2);
+        }
+        0xdead_beef
+    }
+}
+
+fn ev_world(r: &mut Rng, mem: &mut FlatMemory) {
+    word(mem, 0x0051_e9a4, EV_WORLD);
+    // The loop that calls the eviction holds the re-entrancy byte, so the nested check returns at once.
+    assert!(mem.load(0x0047_f05b, &[1]));
+    // The fixed island, and three islands in each array.
+    let islands = |k: u32| EV_ISLANDS + 0x100 * k;
+    word(mem, EV_WORLD + 0x2c, islands(0));
+    for (array, at, first) in [(EV_WORLD + 8, EV_ARRAYS, 1u32), (EV_WORLD + 0x14, EV_ARRAYS + 0x40, 4)] {
+        word(mem, array, at);
+        word(mem, array + 4, [0u32, 1, 2, 3][r.below(4) as usize]);
+        for k in 0..3 {
+            word(mem, at + 4 * k, islands(first + k));
+        }
+    }
+    for k in 0..7u32 {
+        let island = islands(k);
+        word(mem, island + 0x3c, island + 0x80);
+        word(mem, island + 0x40, [0u32, 1, 2, 3, 4][r.below(5) as usize]);
+        for e in 0..4 {
+            word(mem, island + 0x80 + 4 * e, EV_ENTITIES + 0x100 * r.below(8));
+        }
+    }
+    // The entities: island amounts (some equal, some negative) and the property list.
+    for e in 0..8u32 {
+        let entity = EV_ENTITIES + 0x100 * e;
+        word(mem, entity + 0x8c, (r.below(6) as i32 - 2) as u32);
+        let props = EV_PROPS + 0x40 * e;
+        word(mem, entity + 0x30, props);
+        word(mem, entity + 0x34, [0u32, 1, 2, 3][r.below(4) as usize]);
+        for k in 0..3 {
+            word(mem, props + 8 * k, [0x2001u32, 0x2001, 0x2001, 0x1000, 0x2000][r.below(5) as usize]);
+            word(mem, props + 8 * k + 4, if r.below(6) == 0 { u32::MAX } else { (r.below(0x100) << 16) | r.below(8) });
+        }
+    }
+    // The components and the objects they name.
+    word(mem, 0x0051_e9b8, EV_COMPONENTS);
+    word(mem, EV_COMPONENTS + 0x44, EV_COMPONENTS + 0x100);
+    word(mem, 0x004e_0300, EV_OBJECT_POOL);
+    word(mem, EV_OBJECT_POOL + 0x44, EV_OBJECT_POOL + 0x100);
+    for k in 0..8u32 {
+        word(mem, EV_COMPONENTS + 0x100 + 0xa0 * k + 8, (r.below(0x100) << 16) | r.below(6));
+        let slot = EV_OBJECT_POOL + 0x100 + 12 * k;
+        let data = EV_OBJECTS + 0x200 * k;
+        assert!(mem.load(slot + 2, &[r.below(256) as u8]));
+        assert!(mem.load(slot + 3, &[[0u8, 1, 2, 5, 11, 11, 33, 43, 255][r.below(9) as usize]]));
+        word(mem, slot + 8, data);
+        word(mem, data + 4, (r.u32() & !(1 << 14)) | ((r.below(3) / 2) << 14));
+        word(mem, data + 0xb4, if r.below(3) == 0 { u32::MAX } else { (r.below(0x100) << 16) | r.below(8) });
+        word(mem, data + 0xd4, if r.below(3) == 0 { u32::MAX } else { r.u32() });
+        word(mem, data + 0x13c, if r.below(2) == 0 { u32::MAX } else { r.u32() });
+        assert!(mem.load(data + 0xc0, &[r.below(256) as u8]));
+    }
+    // The globals: the mode byte (4 keeps the datum), the tag's effect and its context word.
+    word(mem, 0x004e_6948, EV_GLOBALS);
+    assert!(mem.load(EV_GLOBALS + 0xc, &[[4u8, 4, 0, 1][r.below(4) as usize]]));
+    word(mem, 0x004e_034c, EV_TAG);
+    word(mem, EV_TAG + 0xb4, EV_EFFECT);
+    word(mem, EV_EFFECT + 4, if r.below(3) == 0 { u32::MAX } else { r.u32() });
+    word(mem, 0x0046_87b0, r.u32());
+}
+
+fn ev_lifted(code: &mut lifted::Original, mem: &mut FlatMemory, mut script: EvScript, args: EvArgs) -> (Vec<EvCall>, bool) {
+    let (round, last, step, recent, third) = args;
+    word(mem, STACK, EXIT);
+    word(mem, STACK + 4, u32::from(step) | 0x5500);
+    word(mem, STACK + 8, u32::from(recent) | 0x6600);
+    word(mem, STACK + 12, third);
+    let mut cpu = Cpu { gpr: [0x7700_0000 | u32::from(last), round, 0, 0x1111, STACK, 0x2222, 0x3333, 0x4444], eip: evict::ENTRY, mxcsr: 0x1f80, ..Cpu::default() };
+    cpu.x87.control = 0x027f;
+    let mut log = Vec::new();
+    loop {
+        let stop = |c: &Cpu| c.eip == EXIT || EV_STUBS.iter().any(|s| s.0 == c.eip);
+        lifted::code::run_until(code, &mut cpu, mem, 5_000_000, stop).unwrap_or_else(|e| panic!("the lifted eviction: {e}"));
+        if cpu.eip == EXIT {
+            return (log, cpu.gpr[0] & 0xff != 0);
+        }
+        let index = EV_STUBS.iter().position(|s| s.0 == cpu.eip).unwrap();
+        let callee = ev_callee(index);
+        let sp = cpu.gpr[4];
+        let stack: Vec<u32> = (0..ev_stack_args(callee) as u32).map(|i| sh_word(&mem.bytes, sp + 4 + 4 * i)).collect();
+        log.push(ev_log(callee, cpu.eip, [cpu.gpr[0], cpu.gpr[1], cpu.gpr[3], cpu.gpr[6]], &stack));
+        cpu.gpr[0] = script.reply(callee);
+        cpu.eip = sh_word(&mem.bytes, sp);
+        cpu.gpr[4] = sp + 4 + EV_STUBS[index].1;
+    }
+}
+
+fn ev_model(bytes: Vec<u8>, mut script: EvScript, args: EvArgs) -> (Vec<EvCall>, bool, Vec<u8>) {
+    let mut port = guest_layout::FlatMemory { base: 0, bytes };
+    let (mut machine, mut eax, mut log) = (Evict::new(args.0, args.1, args.2, args.3, args.4), 0, Vec::new());
+    loop {
+        match machine.advance(&mut port, eax).unwrap_or_else(|f| panic!("the model's eviction: {f:?}")) {
+            EvNext::Done(went) => return (log, went, port.bytes),
+            EvNext::Call(call) => {
+                log.push(ev_log(call.callee, call.target, [call.eax.unwrap_or(0), call.ecx.unwrap_or(0), call.ebx.unwrap_or(0), call.esi.unwrap_or(0)], call.args()));
+                eax = script.reply(call.callee);
+            }
+        }
+    }
+}
+
+/// The eviction on seeded worlds: the lifted `0x1c4040` (with its candidate test `0x1c3f30` and the
+/// nested pressure check running for real, its seven callees stubbed and logged) and the model make
+/// the same calls in the same order, hand them the same registers and arguments, answer the same
+/// `al`, and leave the same RAM outside the dead stack.
+#[test]
+fn havok_evict_matches_lifted() {
+    let Some((image, base)) = ram() else { return };
+    let mut code = image.original();
+    for entry in [evict::ENTRY, evict::CANDIDATE_ENTRY, 0x0014_6bf0] {
+        code.prime(entry);
+    }
+    let mut seen = std::collections::BTreeMap::<u32, usize>::new();
+    let (mut went, mut stayed) = (0, 0);
+    for seed in 0..512u64 {
+        let mut r = Rng(0x001c_4040_0000 + seed);
+        let mut mem = base.clone();
+        ev_world(&mut r, &mut mem);
+        // Sometimes a `third` that names a component, as the loop's -1 never does.
+        let third = if r.below(4) == 0 { (r.below(0x100) << 16) | r.below(8) } else { u32::MAX };
+        let args: EvArgs = (r.below(4), r.below(2) == 1, r.below(2) == 1, r.below(2) == 1, third);
+        let why = format!("seed {seed}, round {} last {} step {} recent {} third {:#x}", args.0, args.1, args.2, args.3, args.4);
+
+        let (model_log, model_went, mut model_bytes) = ev_model(mem.bytes.clone(), EvScript(Rng(0x0001_c404 + seed)), args);
+        let (lifted_log, lifted_went) = ev_lifted(&mut code, &mut mem, EvScript(Rng(0x0001_c404 + seed)), args);
+        assert_eq!(model_log, lifted_log, "{why}: the calls, in order");
+        assert_eq!(model_went, lifted_went, "{why}: al");
+        let dead = (STACK - 0x1000) as usize..(STACK + 0x10) as usize;
+        model_bytes[dead.clone()].fill(0);
+        mem.bytes[dead].fill(0);
+        let at = mem.bytes.iter().zip(&model_bytes).position(|(a, b)| a != b);
+        assert_eq!(at, None, "{why}: first different byte outside the dead stack");
+        for call in &lifted_log {
+            *seen.entry(call.target).or_default() += 1;
+        }
+        if lifted_went {
+            went += 1;
+        } else {
+            stayed += 1;
+        }
+    }
+    assert!(went >= 32 && stayed >= 32, "{went} evictions, {stayed} without one");
+    for (target, least) in [(0x000a_7670, 64), (0x001c_3770, 8), (0x0017_65e0, 16), (0x001d_1260, 16), (0x001c_37f0, 16), (0x000b_8540, 16)] {
+        let n = seen.get(&target).copied().unwrap_or(0);
+        assert!(n >= least, "{target:#x} called {n} times");
+    }
+}

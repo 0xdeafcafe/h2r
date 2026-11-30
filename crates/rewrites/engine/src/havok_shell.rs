@@ -2713,6 +2713,7 @@ fn pressure_want(out: crate::havok_pressure::Out) -> Want {
     use crate::havok_pressure::Out;
     match out {
         Out::Evict { round, last, step, recent } => Want::new(Callee::Evict).eax(u32::from(last)).ecx(round).args(&[u32::from(step), u32::from(recent), u32::MAX]),
+        Out::Eviction(_) => unreachable!("the shell's check is not staged: the eviction is its callout (lane T4 stages it)"),
         Out::Teardown => Want::new(Callee::Teardown),
         Out::Rebuild => Want::new(Callee::Rebuild),
     }

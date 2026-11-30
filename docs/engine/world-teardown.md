@@ -1,7 +1,7 @@
 # World teardown and rebuild in Rust
 
-Status: Partly built. The four lifecycle drivers are Rust entries over `engine::lifecycle::TABLE` with every row a `Slot::Guest` (lane L1, `sim-bridge/src/lifecycle.rs`); the pool reset, `Lifecycle`, the map epoch and `drop_derived` are built (lane L2). `havok_teardown::Teardown` is the physics teardown's stage machine, not yet called by the pressure loop (lane T4); `sim_havok::mem` holds the memory system's init and quit (T6). The pressure loop's three callouts and every lifecycle slot not listed under "Stores" are guest calls.
-Code: `crates/rewrites/engine/src/havok_pressure.rs` (`Check`, the caller that exists), `crates/rewrites/engine/src/havok_teardown.rs` (`Teardown` built; `Rebuild` new), `crates/rewrites/engine/src/lifecycle.rs` (new). Tests: `crates/rewrites/engine/tests/sim_havok_differential.rs`, `crates/rewrites/engine/tests/lifecycle_differential.rs` (new).
+Status: Partly built. The four lifecycle drivers are Rust entries over `engine::lifecycle::TABLE` with every row a `Slot::Guest` (lane L1, `sim-bridge/src/lifecycle.rs`); the pool reset, `Lifecycle`, the map epoch and `drop_derived` are built (lane L2). `havok_teardown::Teardown` is the physics teardown's stage machine, not yet called by the pressure loop (lane T4); `havok_evict::Evict` is the eviction's (lane T5), run by `havok_pressure::Check::staged` as `Out::Eviction` calls, which the hosts do not use yet (lane T4); `sim_havok::mem` holds the memory system's init and quit (T6). The pressure loop's three callouts and every lifecycle slot not listed under "Stores" are guest calls.
+Code: `crates/rewrites/engine/src/havok_pressure.rs` (`Check`, the caller that exists), `crates/rewrites/engine/src/havok_teardown.rs` (`Teardown` built; `Rebuild` new), `crates/rewrites/engine/src/havok_evict.rs` (`Evict`), `crates/rewrites/engine/src/lifecycle.rs` (new). Tests: `crates/rewrites/engine/tests/sim_havok_differential.rs`, `crates/rewrites/engine/tests/lifecycle_differential.rs` (new).
 Switch: none.
 
 ```text
@@ -199,12 +199,12 @@ Thiscall, `ecx` the round, `al` the last tier, stack `(step, recent, -1)`,
 
 | # | Retail | Touches |
 |---:|---|---|
-| 1 | `al` clear: the fixed island `[w + 0x2c]`'s entities; then every island of the active array `w + 8` (`al` set) or the inactive array `w + 0x14` | the entity's word `+0x8c`; the largest wins |
-| 2 | `0x1c3f30(round, step, recent)` per better candidate: the object handle, or -1 for an entity that may not go (`0xa7670`) | components, objects |
+| 1 | `al` clear: the fixed island `[w + 0x2c]`'s entities, then every island of the array at `w + 0x14`; `al` set: every island of the array at `w + 8` only | the entity's word `+0x8c`; the largest wins |
+| 2 | `0x1c3f30` (`eax` = entity, `ebx` = round, stack `(step, recent, third)`) per better candidate, inline in `Evict`: the object handle, or -1 for an entity that may not go (`0xa7670`, the object slot's flags and class) | components, objects |
 | 3 | none found: return the flag byte (0) | |
 | 4 | the game globals' byte `+0xc` is 4 and the object's word `+0xd4` is not -1: flag `0x20` of `+0xc0` set, `0x1c3770(object, 0)`, return 1 | the object keeps its datum and loses its body |
-| 5 | else the globals tag's effect (`[[0x4e034c] + 0xb4] + 4`) at the object when it is not -1: `0x1765e0` | effects |
-| 6 | a body handle other than -1: `0x1d1260(component)`; bit 6 of `+0xc0` cleared; if it was set, `0x146bf0` | the world |
+| 5 | else the globals tag's effect (`[[0x4e034c] + 0xb4] + 4`) at the object when it is not -1: `0x1765e0` (`eax` = `[0x4687b0]`, `ebx` = object + `0x70`, `esi` = object + `0x30`) | effects |
+| 6 | a body handle other than -1: `0x1d1260(component)`; bit 6 of `+0xc0` cleared and read again; if still set, `0x146bf0` (inline: it returns while `[0x47f05b]` is set, which the calling loop holds; clear is a named gap) | the world |
 | 7 | `0x1c37f0(object)`; if bit 6 was set, `0x278f00`, `0x146bf0` | the physics mark and counter `[[0x51e9a0]]` |
 | 8 | `0xb8540(object)`; return 1 | the object is deleted |
 
@@ -326,7 +326,7 @@ them; T and L run in parallel.
 |---|---|---|---|
 | **T3** rebuild frame | `0x1c2690`, inline `0x1c39c0`, `0x30be40`, `0x1c2a10` | `engine/src/havok_teardown.rs` (`Rebuild`), the test file | `havok_world_rebuild_matches_lifted`; callouts: `0x146a20`, `0x2d8780`, `0x3202bb`, `0x277840`, `0x1c2910`, `0x1c2d40`, `0x1c51c0`, `0x30f2d0`, `0x30bc90`, `0x278f00`, `0xbaeb0`, `0x1c35f0`; `Check` and `havok_rebuild::Rebuild` inline |
 | **T4** wire in | the slots of row 59 | `engine/src/havok_pressure.rs` (`Out::Teardown`, `Out::Rebuild` become stages), `havok_bracket.rs`, `havok_shell.rs`, `sim-bridge/src/sim_physics.rs` (entries at `0x1c27a0`, `0x1c2690`), `seam-ledger.toml`, [havok-step.md](havok-step.md) | the pressure differential runs with two stubs fewer; the entries have no lifted caller |
-| **T5** eviction | `0x1c4040`, `0x1c3f30` | `engine/src/havok_evict.rs` (new), the test file, `havok_pressure.rs` (`Out::Evict` becomes a stage) | `havok_evict_matches_lifted`; callouts: `0xa7670`, `0x1c3770`, `0x1765e0`, `0x1d1260`, `0x1c37f0`, `0x278f00`, `0xb8540` |
+| **T5** eviction (built; differential unrun) | `0x1c4040`, `0x1c3f30` | `engine/src/havok_evict.rs` (new), the test file, `havok_pressure.rs` (`Out::Evict` becomes a stage) | `havok_evict_matches_lifted`; callouts: `0xa7670`, `0x1c3770`, `0x1765e0`, `0x1d1260`, `0x1c37f0`, `0x278f00`, `0xb8540` |
 | **T6** memory system | `0x146a20`, `0x22c3e0`, `0x146ac0`, `0x146de0` | `sim-havok/src/mem.rs`, `heap.rs` (the seventh global), `sim-havok` tests | `mem_init_and_quit_match_lifted` (in `engine/tests/sim_havok_differential.rs`, where the lifted image runs); T2 and T3 lose two callouts, except a quit that finds an overflow pool |
 | **T7** world builder | `0x1c2d40`, `0x1c3a40`, `0x2784c0` | `engine/src/havok_world_build.rs` (new) | frame differential; the constructors `0x3111d0`, `0x3101c0`, `0x30c170`, `0x3123a0`, `0x312530`, `0x310900` and the registration `0x2df990` are callouts |
 | **T8** level body | `0x1c2910`, `0x1c3b70`, `0x1c3b20`, `0x1edc10`, `0x1e95d0`, `0x1e9650` | `engine/src/havok_level_body.rs`, the test file | `havok_level_body_matches_lifted`; callouts: `0x1eed40`, `0x2df760`, `0x311340`, `0x311ba0`, `0x1cf2b0`, `0xd5910`, `0x3203e0`, `0x279740`, the allocator's virtuals and the profiler's hooks |

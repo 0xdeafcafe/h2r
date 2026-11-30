@@ -134,6 +134,9 @@ pub enum Out {
     /// `0x1c4040`: one eviction (thiscall, `ecx` = the round, `al` = the last tier, stack `(step, recent, -1)`, `ret 0xc`, `al` = evicted).
     /// `step` is 1 from the second tier on; `recent` is whether a rebuild ran fewer than 10 ticks ago.
     Evict { round: u32, last: bool, step: bool, recent: bool },
+    /// A call of the staged eviction ([`Check::staged`]): the eviction `0x1c4040` runs as
+    /// [`crate::havok_evict::Evict`] and asks for its own callees; no [`Out::Evict`] is made.
+    Eviction(crate::havok_evict::Call),
     /// `0x1c27a0`: the world's teardown.
     Teardown,
     /// `0x1c2690`: the world's rebuild.
@@ -158,6 +161,8 @@ enum Stage {
     Tier,
     /// An eviction attempt.
     Try,
+    /// The staged eviction is running.
+    Evicting,
     /// The eviction returned.
     Evicted,
     /// The teardown returned.
@@ -196,6 +201,11 @@ pub struct Check {
     recent: bool,
     /// Whether the pool `[0x47989c]` existed before the teardown.
     pool: bool,
+    /// Whether the eviction runs as a stage ([`Check::staged`]) rather than as the callout [`Out::Evict`].
+    staged: bool,
+    evict: Option<crate::havok_evict::Evict>,
+    /// The staged eviction's `al`, handed to the attempt's end as `eax`.
+    evicted_al: Option<u32>,
 }
 
 impl Default for Check {
@@ -206,7 +216,14 @@ impl Default for Check {
 
 impl Check {
     pub fn new() -> Self {
-        Check { stage: Stage::Start, resume: Resume::Tail, level: 0, round: 0, tier: 0, evicted: 0, tries: 0, recent: false, pool: false }
+        Check { stage: Stage::Start, resume: Resume::Tail, level: 0, round: 0, tier: 0, evicted: 0, tries: 0, recent: false, pool: false, staged: false, evict: None, evicted_al: None }
+    }
+
+    /// A check whose eviction `0x1c4040` is a stage of its own
+    /// ([`crate::havok_evict::Evict`], asked for as [`Out::Eviction`] calls), so the host answers the
+    /// eviction's seven callees and not the eviction itself.
+    pub fn staged() -> Self {
+        Check { staged: true, ..Check::new() }
     }
 
     /// The next call, or [`Step::Done`]. The re-entrancy byte stops a check inside a check.
@@ -252,10 +269,27 @@ impl Check {
                         let time = m.u32(TIME_RECORD)?;
                         self.recent = (m.u32(time.wrapping_add(8))?.wrapping_sub(last) as i32) < 10;
                     }
+                    if self.staged {
+                        self.evict = Some(crate::havok_evict::Evict::new(self.round, self.tier == 2, self.tier > 1, self.recent, u32::MAX));
+                        self.stage = Stage::Evicting;
+                        continue;
+                    }
                     self.stage = Stage::Evicted;
                     return Ok(Step::Call(Out::Evict { round: self.round, last: self.tier == 2, step: self.tier > 1, recent: self.recent }));
                 }
+                Stage::Evicting => {
+                    let Some(evict) = self.evict.as_mut() else { unreachable!("the staged eviction is made before it runs") };
+                    match evict.advance(m, eax)? {
+                        crate::havok_evict::Step::Call(call) => return Ok(Step::Call(Out::Eviction(call))),
+                        crate::havok_evict::Step::Done(went) => {
+                            self.evict = None;
+                            self.evicted_al = Some(u32::from(went));
+                            self.stage = Stage::Evicted;
+                        }
+                    }
+                }
                 Stage::Evicted => {
+                    let eax = self.evicted_al.take().unwrap_or(eax);
                     if eax & 0xff != 0 {
                         self.level = level(m)?;
                         if self.level < 2 {
