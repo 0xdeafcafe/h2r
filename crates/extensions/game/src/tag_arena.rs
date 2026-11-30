@@ -40,6 +40,10 @@ impl hooks::Feature for TagArena {
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
+        // Two hooks that rewrite an allocation's size and the arena's cursors
+        // at boot, from the call's own arguments and guest memory: no host
+        // state, and the grown arena is in the snapshot's RAM.
+        b.snapshot(hooks::SnapshotPolicy::Stateless);
         b.raw().before(&points::XPHYSICAL_ALLOC, "arena size", |c| {
             let at = c.cpu.esp.wrapping_add(4);
             let rt = std::sync::Arc::clone(c.ctx.runtime());

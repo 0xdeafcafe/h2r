@@ -83,6 +83,9 @@ struct Slot {
     origin: &'static str,
     target: u32,
     state: Option<[u32; 4]>,
+    /// The slice must not end while this one is live
+    /// ([`Continuations::atomic_live`]).
+    atomic: bool,
 }
 
 #[derive(Default)]
@@ -117,7 +120,26 @@ impl Continuations {
         slot.origin = origin;
         slot.target = target;
         slot.state = state;
+        slot.atomic = false;
         Some(BASE + (slot.generation << SLOT_BITS) + index as u32)
+    }
+
+    /// [`Self::insert`] for a continuation whose maker finishes within the
+    /// slice: the slice does not end while it is live.
+    pub(crate) fn insert_atomic(
+        &mut self,
+        continuation: Continuation,
+        origin: &'static str,
+        target: u32,
+    ) -> Option<u32> {
+        let token = self.insert(continuation, origin, target, None)?;
+        self.slots[((token - BASE) & SLOT_MASK) as usize].atomic = true;
+        Some(token)
+    }
+
+    /// An atomic continuation is waiting for its guest call to return.
+    pub(crate) fn atomic_live(&self) -> bool {
+        self.slots.iter().any(|s| s.atomic && s.continuation.is_some())
     }
 
     pub(crate) fn live(&self, token: u32) -> bool {
@@ -267,6 +289,25 @@ mod tests {
     use super::*;
     fn callback() -> Continuation {
         Box::new(|_, _| Ok(TransferAbi::stop(0)))
+    }
+    #[test]
+    fn an_atomic_continuation_holds_the_slice_only_while_it_is_live() {
+        let mut pool = Continuations::default();
+        assert!(!pool.atomic_live());
+        let plain = pool.insert(callback(), "plain", 0x1000, None).unwrap();
+        assert!(!pool.atomic_live(), "an ordinary continuation does not");
+        let held = pool.insert_atomic(callback(), "held", 0x2000).unwrap();
+        assert!(pool.atomic_live());
+        // The slot is reused for the next continuation, which is not atomic.
+        assert!(pool.take(held).is_some());
+        assert!(!pool.atomic_live());
+        let again = pool.insert(callback(), "again", 0x3000, None).unwrap();
+        assert!(!pool.atomic_live());
+        let nested = pool.insert_atomic(callback(), "nested", 0x4000).unwrap();
+        assert!(pool.atomic_live());
+        pool.clear();
+        assert!(!pool.atomic_live());
+        let _ = (plain, again, nested);
     }
     #[test]
     fn live_continuations_are_listed_with_their_origin() {

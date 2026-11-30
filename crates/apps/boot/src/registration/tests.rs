@@ -601,6 +601,32 @@ fn campaign_loading_keeps_every_entry_when_the_hud_is_off() {
     assert!(!plan(&light).unwrap().is_on("campaign-loading"));
 }
 
+/// The arena, sim-extension and frame-guard features each declare a snapshot
+/// policy, frame-guard before it reads its switch, so `state.save` is not
+/// refused as "not audited for snapshots" with the switch off or on.
+#[test]
+fn the_arena_sim_ext_and_frame_guard_features_are_audited_for_snapshots() {
+    for switches in ["", "impl.sim.frame-guard=on"] {
+        let plan = plan(&Case::full(switches)).unwrap();
+        for id in ["tag-arena", "sim-ext", "frame-guard"] {
+            let Some(f) = plan.snapshot.iter().find(|f| f.id == id) else {
+                continue;
+            };
+            assert!(
+                !matches!(f.policy, hooks::SnapshotPolicy::Unaudited),
+                "{id} is unaudited with {switches:?}"
+            );
+        }
+        assert!(plan.snapshot.iter().any(|f| f.id == "tag-arena"), "tag-arena is always on");
+        assert!(
+            plan.snapshot_blockers()
+                .iter()
+                .all(|(id, _)| !["tag-arena", "sim-ext", "frame-guard"].contains(id)),
+            "idle, none of the three blocks a snapshot"
+        );
+    }
+}
+
 /// The feature set `h2 serve --system-link --host-light` plans with
 /// `H2_HOST_LOBBY=1`: the core and late registrations, the light skips and
 /// `sim-frame`, the host metrics and the dedicated lobby. A production boot

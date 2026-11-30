@@ -558,6 +558,11 @@ impl hooks::Feature for FrameGuard {
     }
 
     fn build(&self, b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {
+        // Declared before the switch is read: an off feature is not
+        // unaudited. The watch and the trap are host state, armed only inside
+        // a frame step, and the copy is the frame's, so a save between
+        // slices holds nothing of it.
+        b.snapshot(hooks::SnapshotPolicy::Stateless);
         if !b.switches().implementation("sim.frame-guard", false) {
             return Ok(());
         }
@@ -566,9 +571,6 @@ impl hooks::Feature for FrameGuard {
                 "impl.sim.frame-guard and render-census both use the guest access trap".into(),
             ));
         }
-        // The watch and the trap are host state, armed only inside a frame
-        // step, and the copy is the frame's.
-        b.snapshot(hooks::SnapshotPolicy::Stateless);
         let state = Arc::clone(&self.0);
         b.raw().observe_before(
             &guest_layout::points::RENDER_FRAME,
