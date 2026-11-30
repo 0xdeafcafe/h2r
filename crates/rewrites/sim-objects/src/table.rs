@@ -186,12 +186,17 @@ impl ObjectTable {
     /// `datum_new`: the first free slot at or after the scan start, else
     /// the high water. `None` when the array is full.
     pub fn alloc(&mut self, record: ObjectRecord) -> Option<Handle> {
-        self.pool.alloc(record)
+        let h = self.pool.alloc(record)?;
+        // A Rust-made object has no guest copy to be stale against.
+        self.imported.remove(&h.index());
+        Some(h)
     }
 
     /// `datum_delete`, refusing a handle whose salt is not the slot's.
     pub fn delete(&mut self, h: Handle) -> Result<ObjectRecord, StaleHandle> {
-        self.pool.free(h)
+        let r = self.pool.free(h)?;
+        self.imported.remove(&h.index());
+        Ok(r)
     }
 
     pub fn get(&self, h: Handle) -> Option<&ObjectRecord> {
@@ -671,6 +676,21 @@ impl ObjectTable {
             }
             let mut header = [0u8; STRIDE as usize];
             let live = self.pool.handle_at(slot).and_then(|h| self.pool.get(h).map(|r| (h, r)));
+            if let Some((h, _)) = live {
+                if self.guest_reallocated(&*m, data, h)? {
+                    // The guest freed this slot and made another object in it
+                    // since the table read it: the table's copy is of an
+                    // object that is gone, and writing it would clobber the
+                    // new one. The next resync imports the new state.
+                    logging::log_once!(
+                        error,
+                        target: "gap",
+                        key: site,
+                        "objects: {site}: slot {slot} was reallocated by the guest since the table read it; its stale copy is not written"
+                    );
+                    continue;
+                }
+            }
             if let Some((h, r)) = live {
                 header[..2].copy_from_slice(&h.salt().to_le_bytes());
                 header[2] = r.flags;
@@ -679,8 +699,7 @@ impl ObjectTable {
                 header[6..8].copy_from_slice(&r.body_size.to_le_bytes());
                 header[8..12].copy_from_slice(&r.body_addr.to_le_bytes());
                 if r.body_addr != 0 {
-                    self.note_stale(&*m, slot, r, site);
-                    m.write_bytes(r.body_addr, &r.body)?;
+                    self.write_body(m, slot, r, site)?;
                 }
             }
             m.write_bytes(data.wrapping_add(u32::from(slot) * STRIDE), &header)?;
@@ -694,6 +713,41 @@ impl ObjectTable {
             m.write_bytes(bitmap.wrapping_add((first >> 5) * 4), &word.to_le_bytes())?;
         }
         self.heap.scatter_dirty(m)
+    }
+
+    /// Whether the table read slot `h` from the guest and the guest's header
+    /// there now carries another salt (the guest deleted the object and made a
+    /// new one, or freed the slot). A slot the table made itself is never
+    /// reallocated by the guest this way.
+    fn guest_reallocated<M: Mem + ?Sized>(&self, m: &M, data: u32, h: Handle) -> Result<bool, Fault> {
+        if !self.imported.contains_key(&h.index()) {
+            return Ok(false);
+        }
+        let header = ObjectHeader::at(data.wrapping_add(u32::from(h.index()) * STRIDE));
+        Ok(header.salt(m)? != h.salt())
+    }
+
+    /// Write `r`'s body at its address, keeping every word the guest changed
+    /// since the table read it while the copy did not (the guest's newer word
+    /// wins; a word the table changed wins over the guest's). Names the first
+    /// such word ([`Self::note_stale`]).
+    fn write_body<M: MemMut + ?Sized>(&self, m: &mut M, slot: u16, r: &ObjectRecord, site: &'static str) -> Result<(), Fault> {
+        self.note_stale(&*m, slot, r, site);
+        let (Some(base), false) = (self.imported.get(&slot), r.body.is_empty()) else {
+            return m.write_bytes(r.body_addr, &r.body);
+        };
+        if base.len() != r.body.len() {
+            return m.write_bytes(r.body_addr, &r.body);
+        }
+        let mut out = vec![0u8; r.body.len()];
+        m.read_bytes(r.body_addr, &mut out)?;
+        for ((o, b), c) in out.chunks_mut(4).zip(base.chunks(4)).zip(r.body.chunks(4)) {
+            if o != b && c == b {
+                continue;
+            }
+            o.copy_from_slice(c);
+        }
+        m.write_bytes(r.body_addr, &out)
     }
 
     /// Diagnostic before a body is written over the guest's: logs once per
@@ -761,8 +815,7 @@ impl ObjectTable {
         }
         for (h, r) in self.pool.iter() {
             if r.body_addr != 0 {
-                self.note_stale(&*m, h.index(), r, site);
-                m.write_bytes(r.body_addr, &r.body)?;
+                self.write_body(m, h.index(), r, site)?;
             }
         }
         self.heap.scatter(m)
