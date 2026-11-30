@@ -25,8 +25,13 @@ use sim_world::{Rng, Tick};
 
 use crate::sim_ai_host::GuestHost;
 
-/// The entries the AI row or a lifted allocation keeps: not hooked.
-const NOT_INSTALLED: [u32; 2] = [0x001c_83c0, 0x0025_c170];
+/// The entries the AI row or a lifted allocation keeps, and the entries
+/// declared for the differential harness only (no point yet): not hooked.
+const NOT_INSTALLED: [u32; 12] = [
+    0x001c_83c0, 0x0025_c170,
+    0x001c_a2d0, 0x001c_a630, 0x001e_1500, 0x001e_23c0, 0x001e_2570,
+    0x001e_4990, 0x0025_c570, 0x0025_db60, 0x0028_fc50, 0x0028_fdf0,
+];
 
 /// The point of each installed entry, by address.
 const POINTS: [&Point; 6] = [

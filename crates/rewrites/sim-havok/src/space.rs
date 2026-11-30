@@ -304,7 +304,7 @@ mod tests {
         bytes[..4].copy_from_slice(&HEAP_SIZE.to_le_bytes());
         bytes[HEADER as usize + 0x40] = 0x5a;
         let heap = Heap {
-            globals: [BASE, 0, 2, BASE + 0x100, BASE + 0x200, 0],
+            globals: [BASE, 0, 2, BASE + 0x100, BASE + 0x200, 0, 0],
             bytes,
         };
         let space = Space::from_heap(&heap).unwrap();
