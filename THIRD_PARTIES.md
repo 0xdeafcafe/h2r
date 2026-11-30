@@ -36,3 +36,12 @@ and maps come from each visitor's own disc.
 
 `web/halo2/src/roomCredits.json` mirrors the room's rows for the build
 scripts to write into.
+
+## Code linked into the game, under the GPL
+
+Not in this repository: crates fetched at build time and linked into the
+binaries. A binary that links them is distributed under their licence.
+
+| What | Linked into | Terms |
+|---|---|---|
+| `infinitier_bik_decoder` and its `infinitier_datasource` (Francesco Cina, https://github.com/ufoscout/infinitier): the Bink 1 decoder that plays the disc's movies | `bink-hle` with `playback`: the native game, the apps and the browser's module | GPL-3.0-or-later; those binaries are GPL-3.0-or-later as distributed ([bink-hle.md](docs/audio/bink-hle.md#decoders)) |

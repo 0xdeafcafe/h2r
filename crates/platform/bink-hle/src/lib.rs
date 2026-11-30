@@ -13,27 +13,32 @@
 //!   engine's wrapper runs unchanged and drives a decoded stream, including
 //!   its own skip-on-button and end-of-movie handling. A movie the source
 //!   cannot open makes `BinkOpen` return NULL, which the wrapper already
-//!   treats as a failed open, so a missing transcode is still a clean skip.
+//!   treats as a failed open, so a missing movie is still a clean skip.
 //!
-//! No Bink decoding happens here. Decoded frames come from a
-//! `MovieStream`, normally fed from the transcoded MOV (see
-//! `docs/audio/movies.md`) by a platform decoder behind `MovieDecoder`.
+//! Decoded frames come from a `MovieStream`. The disc's own `.bik` files
+//! are decoded here, in Rust ([`BikSource`], `src/bik.rs`, over
+//! `infinitier_bik_decoder`, GPL-3.0-or-later), read a frame at a time from
+//! the disc; with `transcode`, a movie the disc lacks can come from a
+//! transcode installed by `h2 movies` (`docs/audio/movies.md`) through a
+//! platform decoder behind `MovieDecoder`.
 #![deny(unsafe_code)]
 
-#[cfg(all(feature = "playback", target_os = "macos"))]
+#[cfg(all(feature = "transcode", target_os = "macos"))]
 #[allow(unsafe_code)]
 mod avfoundation;
-#[cfg(all(feature = "playback", target_os = "macos"))]
+#[cfg(all(feature = "transcode", target_os = "macos"))]
 pub use avfoundation::AvFoundationDecoder;
 
 pub mod addr;
 #[cfg(feature = "playback")]
 mod audio_out;
 #[cfg(feature = "playback")]
+mod bik;
+#[cfg(feature = "playback")]
 pub mod display;
 #[cfg(feature = "playback")]
 mod playback;
-#[cfg(feature = "playback")]
+#[cfg(feature = "transcode")]
 pub mod select;
 #[cfg(feature = "playback")]
 mod source;
@@ -41,18 +46,22 @@ mod source;
 #[cfg(feature = "playback")]
 pub use audio_out::{MixerAudio, MovieAudioOut, MovieVoice};
 #[cfg(feature = "playback")]
+pub use bik::{BikOpener, BikSource, BikStream, ReadSeek, Region};
+#[cfg(feature = "transcode")]
 pub use movies::status::{DiscMovie, disc_movies};
 #[cfg(feature = "playback")]
 pub use display::{MovieDisplay, MovieDraw, MoviePicture, MovieQuad, set_display};
 #[cfg(feature = "playback")]
 pub use playback::{BinkHle, DEFAULT_ARENA_HINT, HLE_RESERVED};
-#[cfg(feature = "playback")]
+#[cfg(feature = "transcode")]
 pub use select::{Selection, platform_decoder, select};
 #[cfg(feature = "playback")]
 pub use source::{
-    AudioInfo, Clock, MovieDecoder, MovieSource, MovieStream, Mp4Source, StreamInfo,
-    SyntheticDecoder, SystemClock, TranscodedSource, synthetic_audio_frames, synthetic_sample,
+    AudioInfo, Clock, FirstOf, MovieDecoder, MovieSource, MovieStream, StreamInfo,
+    SyntheticDecoder, SystemClock, synthetic_audio_frames, synthetic_sample,
 };
+#[cfg(feature = "transcode")]
+pub use source::{Mp4Source, TranscodedSource};
 
 use runtime::{Dispatch, GuestFault, dispatch::Override};
 use std::sync::Arc;

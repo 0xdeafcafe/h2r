@@ -30,7 +30,8 @@ fn has_ffmpeg() -> bool {
 fn main() {
     println!("cargo:rustc-check-cfg=cfg(has_ffmpeg)");
     println!("cargo:rerun-if-changed=build.rs");
-    if env::var_os("CARGO_FEATURE_PLAYBACK").is_none() {
+    // The transcode fallback's decoder; the .bik decoder is pure Rust.
+    if env::var_os("CARGO_FEATURE_TRANSCODE").is_none() {
         return;
     }
     if has_ffmpeg() {

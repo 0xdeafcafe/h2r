@@ -592,6 +592,7 @@ name = "bink-hle"
 version = "0.1.0"
 dependencies = [
  "audio",
+ "infinitier_bik_decoder",
  "movies",
  "runtime",
  "timeline",

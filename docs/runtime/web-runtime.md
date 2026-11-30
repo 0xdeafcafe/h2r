@@ -225,7 +225,7 @@ device under it. Without feature `services` it does nothing.
 | DirectSound | `dsound::register`, `dsound::xwma::register` (tables from the XBE), a 48 kHz `audio::Mixer`, `Hle::spawn_output` with `Pacing::Logical`, the completion DPC | `game::dsound_glue::install_parts` |
 | XAPI | `xapi::register` over `xapi::VfsStorage` on the kernel's VFS, an `InputManager` with `PagePads` as its one backend | `game::xapi_glue::register_with` |
 | Content | `content::mount` before the kernel's VFS mounts (`services::content_disc`): the baked packages' list entries and map variants handed to the game, and the disc served through their rewrite with the kits on the page's inputs ("Content") | `boot::packages::at_boot`, the same `workspace::serve` calls |
-| Movies | `bink_hle::register_skip` (`bink-hle` without `playback`): the movie-start wrapper `0x00156090` starts nothing and the Bink API answers as with no movie | `game::movies_glue::install` with no movie source |
+| Movies | `game::movies_glue::install_from_disc` (`bink-hle` with `playback`, not `transcode`): the disc's `.bik` files the kernel's VFS serves (`vfs::FileSource::Stream`), read a packet at a time through the shared disc reader and decoded in Rust, sound into the DirectSound mixer, the picture through the player's native draw; skip mode (`register_skip`) when the disc has none ([bink-hle.md](../audio/bink-hle.md#host-integration)) | `game::movies_glue::install`, which adds the transcode fallback |
 | Feature plan | `game::plan::register_game` with the page's services ("The feature plan"), built and installed with `hooks::Registry` | the same functions in `boot::run_hosted_with_live` |
 
 ### The feature plan
@@ -585,11 +585,14 @@ dedicated tunnel does for a host (`tunnel_client.rs`); neither exists.
   `draw` stop there until it does. Its rows run in the browser with no
   thread: one that starts a thread, opens a host file or reads std's clock
   at install or in a hook fails there, and none has been run.
-- Every movie is skipped, the intro included: the page has no movie
-  decoder, and the retail player's draw (`0x00156960`) begins its
-  screen-quad batch (`0x00035b90`) through the D3D device `[0x00407488]`,
-  which is never made ([d3d-entries.md](../graphics/d3d-entries.md)), so
-  it reads address 0 at `0x00035c51`.
+- The movies play from the disc in the module's own decoder, on the step
+  that calls `BinkDoFrame`: a 640x480 frame costs what the `.bik` decoder
+  costs in wasm32, which has not been measured. The retail player's draw
+  (`0x00156960`) is never run: it would begin its screen-quad batch
+  (`0x00035b90`) through the D3D device `[0x00407488]`, which is never
+  made ([d3d-entries.md](../graphics/d3d-entries.md)), and read address 0
+  at `0x00035c51`. Without a `draw` build's renderer the native draw has
+  no display and counts each picture it cannot place.
 - The loader takes `LoadOptions::halo2()` without the boot's
   write-combined window (`0xf0000000 | phys`, a boot stopgap in
   `game::render_glue`); a guest CPU blit there faults.

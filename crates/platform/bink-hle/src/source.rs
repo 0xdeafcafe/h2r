@@ -1,8 +1,10 @@
 //! Where decoded frames come from, and the clock that paces them.
 use crate::MovieOpenError;
-use std::path::{Path, PathBuf};
+use std::path::Path;
+#[cfg(feature = "transcode")]
+use std::path::PathBuf;
+#[cfg(feature = "transcode")]
 use std::sync::Arc;
-use std::time::Instant;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct StreamInfo {
@@ -46,8 +48,9 @@ pub trait MovieStream: Send {
     }
 }
 
-/// Turns a transcoded MOV or legacy MP4 into a stream. Implemented per platform
-/// (AVFoundation on Apple targets); the macOS implementation uses system codecs.
+/// Turns a file into a stream: a transcoded MOV or legacy MP4 through the
+/// platform's codecs (AVFoundation on Apple targets), or anything a test
+/// makes up ([`SyntheticDecoder`]).
 pub trait MovieDecoder: Send + Sync {
     fn open(&self, movie: &Path) -> Option<Box<dyn MovieStream>>;
 
@@ -68,8 +71,30 @@ pub trait MovieSource: Send + Sync {
     }
 }
 
+/// Each source in turn: the first that opens the movie plays it (the
+/// disc's `.bik`, then a transcode). The error is the last source's.
+pub struct FirstOf(pub Vec<std::sync::Arc<dyn MovieSource>>);
+
+impl MovieSource for FirstOf {
+    fn open(&self, name: &str) -> Option<Box<dyn MovieStream>> {
+        self.try_open(name).ok()
+    }
+
+    fn try_open(&self, name: &str) -> Result<Box<dyn MovieStream>, MovieOpenError> {
+        let mut last = MovieOpenError::Unavailable;
+        for source in &self.0 {
+            match source.try_open(name) {
+                Ok(stream) => return Ok(stream),
+                Err(why) => last = why,
+            }
+        }
+        Err(last)
+    }
+}
+
 /// Looks the movie up in the `movies.json` manifest of a transcode
 /// directory, then hands the MOV to the decoder.
+#[cfg(feature = "transcode")]
 pub struct TranscodedSource {
     dir: PathBuf,
     decoder: Arc<dyn MovieDecoder>,
@@ -77,6 +102,7 @@ pub struct TranscodedSource {
     /// this disc ([`movies::status::availability`]).
     only: Option<Vec<String>>,
 }
+#[cfg(feature = "transcode")]
 impl TranscodedSource {
     pub fn new(dir: impl Into<PathBuf>, decoder: Arc<dyn MovieDecoder>) -> Self {
         Self {
@@ -99,6 +125,7 @@ impl TranscodedSource {
         &self.dir
     }
 }
+#[cfg(feature = "transcode")]
 impl MovieSource for TranscodedSource {
     fn open(&self, name: &str) -> Option<Box<dyn MovieStream>> {
         self.try_open(name).ok()
@@ -116,16 +143,19 @@ impl MovieSource for TranscodedSource {
 }
 
 /// Backward-compatible name for the original manifest source. Accepts MOV too.
+#[cfg(feature = "transcode")]
 pub type Mp4Source = TranscodedSource;
 
 /// Monotonic milliseconds, injectable so pacing is testable.
 pub trait Clock: Send + Sync {
     fn now_ms(&self) -> u64;
 }
-pub struct SystemClock(Instant);
+/// The host's monotonic clock (`timeline::host_clock`): std's natively, the
+/// page's `performance.now()` in the browser, where std's panics.
+pub struct SystemClock(timeline::host_clock::Instant);
 impl Default for SystemClock {
     fn default() -> Self {
-        Self(Instant::now())
+        Self(timeline::host_clock::Instant::now())
     }
 }
 impl Clock for SystemClock {
