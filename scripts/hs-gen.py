@@ -125,6 +125,7 @@ def num(s):
     return int(s, 16) if s.lower().startswith("0x") else int(s)
 
 
+XMM = tuple(f"xmm{i}" for i in range(8))
 REGS32 = ("eax", "ecx", "edx", "ebx", "esi", "edi")
 SUB = {"al": "eax", "cl": "ecx", "dl": "edx", "ax": "eax", "cx": "ecx", "dx": "edx"}
 MEM = re.compile(r"^(?:(byte|word|dword) ptr )?\[(?:(\w+))?(?:\+(\w+h?))?(?:([+-])([0-9a-f]+h))?\]$", re.I)
@@ -153,7 +154,7 @@ def parse_mem(s):
 def analyse(lines):
     """Walk an evaluator linearly: the unpack, the loads, the calls, the answer.
     Returns a dict, or {"shape": "other", "why": ...}."""
-    regs = {r: ("init",) for r in REGS32}
+    regs = {r: ("init",) for r in REGS32 + XMM}
     stack = []
     slots = {}
     unpacked = False
@@ -174,8 +175,8 @@ def analyse(lines):
         if mn == "ret":
             break
         if mn == "push":
-            dirty.clear()
             v = ops[0]
+            dirty.discard(v)  # a pushed register is a stack argument, not a register input
             if v in REGS32:
                 stack.append(("slot",) if regs[v] == ("init",) else regs[v])
             elif re.match(r"^[0-9a-f]+h?$", v, re.I):
@@ -199,7 +200,7 @@ def analyse(lines):
                 answer = regs["eax"]
             else:
                 args = [v for v in stack if v != ("slot",)]
-                inputs = {r: regs[r] for r in ("ecx", "edx", "eax") if r in dirty and regs[r][0] in ("arg", "const")}
+                inputs = {r: regs[r] for r in ("ecx", "edx", "eax") + XMM if r in dirty and regs[r][0] in ("arg", "const")}
                 calls.append({"to": target, "stack": args, "regs": inputs})
                 regs["eax"] = ("res",)
                 regs["ecx"] = regs["edx"] = ("unk",)
@@ -212,6 +213,15 @@ def analyse(lines):
             if prev.startswith("test eax,eax") or prev.startswith("test eax, eax"):
                 continue
             return other("branch")
+        if mn in ("movss", "movd") and len(ops) == 2 and ops[0].startswith("xmm") and "[" in ops[1]:
+            # a real argument loaded into an SSE register the leaf takes it in
+            mem = parse_mem(ops[1])
+            if mem is None or mem[1] is None or regs[mem[1]] != ("p",):
+                return other("xmm source")
+            regs[ops[0]] = ("arg", mem[2], 4, False)
+            dirty.add(ops[0])
+            prev = mn
+            continue
         if mn in ("movsx", "movzx", "mov"):
             if len(ops) != 2:
                 return other("operands")
@@ -298,11 +308,12 @@ def ported_leaves():
 
 def leaf_signature(a):
     """The leaf's inputs in call order: stack arguments from the last push (the
-    first parameter of a stdcall) then the register inputs. Returns a list of
+    first parameter of a stdcall) then the register inputs (ecx, edx, eax, then
+    xmm0..7; a leaf's Rust parameters follow this order). Returns a list of
     ("arg", off, width, signed) | ("const", v)."""
     call = a["calls"][0]
     ins = list(reversed(call["stack"]))
-    for r in ("ecx", "edx", "eax"):
+    for r in ("ecx", "edx", "eax") + XMM:
         if r in call["regs"]:
             ins.append(call["regs"][r])
     return ins
@@ -410,6 +421,11 @@ def main():
     c, gaps, _ = load_census()
     names = names_by_evaluator(c)
     wanted = {ev: sorted(g["names"].values()) for ev, g in gaps.items()}
+    # the evaluators already generated stay (a leaf's port can outlive the
+    # census gap it closed)
+    if os.path.exists(OUT_NATIVES):
+        for a, n in re.findall(r'Spec::new\((0x[0-9a-f]+), "(\w+)"', open(OUT_NATIVES).read()):
+            wanted.setdefault(num(a), [n])
     for e in args.eval:
         a, _, n = e.partition("=")
         wanted[num(a)] = [n] if n else names.get(num(a), [])
