@@ -19,6 +19,8 @@
 //!   with its attachments and event tail, over the typed table.
 //! - [`clock`]: the system clock `0x175270`, the location `0x248620` and
 //!   `0x248d90`, and the emission fade `0x248970`.
+//! - [`colour`]: the system colour `0x175a80` with the unpack `0x131bb0`
+//!   and pack `0x131ed0`.
 //! - [`owner`]: the effect owner's 16 system pairs `0x178af0`, `0x178b30`
 //!   and `0x178b80`.
 //! - [`walk`]: the effect's location walk `0x178c80` with the location
@@ -31,6 +33,7 @@
 
 pub mod birth;
 pub mod clock;
+pub mod colour;
 pub mod emitter;
 pub mod inputs;
 pub mod owner;

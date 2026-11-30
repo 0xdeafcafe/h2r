@@ -23,11 +23,12 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 use sim_world::Handle;
 
 use super::clock::{self, Lod};
+use super::colour::Tint;
 use super::emitter::{self, Ctx, Frame, Location, PlaceRecord, Props, Spawned, Tail};
 use super::owner::Owners;
 use super::place;
@@ -35,7 +36,7 @@ use super::records::{NONE, System, system_flag};
 use super::shape::Retail;
 use super::table::ParticleTable;
 use super::update::{self, Call};
-use super::walk::{self, EffectLoc, Walk};
+use super::walk::{self, EffectLoc, Mounted, Walk};
 
 pub use super::emitter::{BirthEvent, EventRef, Ground, Interface};
 
@@ -72,6 +73,23 @@ impl Place {
             position: self.position,
         }
     }
+}
+
+/// One effect location of a start (a `0x3c`-byte record of `[0x4ea938]`):
+/// its node word (`+2`; `0xffff` for none, bit 15 for flagged) and the place
+/// at `+8` that `0x178bc0` moves by the object's node.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct StartLocation {
+    pub node: u16,
+    pub local: PlaceRecord,
+}
+
+/// What a start rides on: the object's node matrices and the effect's
+/// locations. With no locations the start has the one at its [`Place`].
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Mount {
+    pub nodes: Vec<PlaceRecord>,
+    pub locations: Vec<StartLocation>,
 }
 
 /// One emitter of a system.
@@ -160,6 +178,12 @@ pub trait Env: update::Env + Tail {
     fn child(&mut self, entry: u32) -> Option<SystemSpec>;
     /// The clock and the view this tick.
     fn scene(&self) -> Scene;
+    /// What the particle tag's interface (vtable slots `+0x44`, `+0x48`)
+    /// and the effect's colours decide for the system colour `0x175a80`.
+    /// The default has no answer: the system keeps its colour.
+    fn tint(&mut self, tag: u32) -> Option<Tint> {
+        logging::gap!(None, "particles: the interface's colour slots (+0x44, +0x48) of particle tag {tag:#x} are not answered by this Env: the system keeps its colour (0x175a80)")
+    }
     /// What the emission fade (`0x248970`) measures from: the local
     /// players' views and the frame counter. The default has no observer,
     /// so a location's emission stays 0.
@@ -191,13 +215,14 @@ struct Live {
     owner: u32,
     /// The event clock a start's systems share; `None` for a child.
     clock: Option<Clock>,
+    /// The object nodes and effect locations the start's places come from.
+    mount: Arc<Mount>,
 }
 
 /// The event a start plays, shared by its systems: the duration is drawn
-/// once, at the first tick that has the retail space for the scale.
+/// once, at the event's start (`0x1782a0`).
 struct Window {
-    span: EventSpan,
-    duration: OnceLock<f32>,
+    duration: f32,
 }
 
 /// One system's copy of the effect's event time (`+0x60`, `+0x64`), stepped
@@ -206,26 +231,31 @@ struct Clock {
     window: Arc<Window>,
     time: f32,
     ended: bool,
-    /// The system's age and rate are set (`0x17add0`).
-    begun: bool,
+}
+
+/// `0x1782a0`'s duration of the event it starts (`+0x64`): `lo` when it
+/// equals `hi`, else a draw between them from the effect's stream
+/// (`0x177c20`, here the start's own stream word).
+pub fn event_duration(r: &dyn Retail, span: EventSpan, stream: &mut u32) -> f32 {
+    let EventSpan { lo, hi } = span;
+    // `ucomiss lo, hi`: only an ordered, equal pair is taken as it is.
+    if lo == hi {
+        return lo;
+    }
+    let mut x87 = crate::event::state();
+    *stream = crate::event::drawn("duration", crate::random::range(&mut x87, *stream, r.word(crate::random::SCALE), lo.to_bits(), hi.to_bits()));
+    f32::from_bits(crate::event::drawn("duration", crate::random::store_f32(&mut x87)))
+}
+
+/// `0x17add0`'s start of an event on one system: active, its age 0 and
+/// its rate `1 / duration`, or 1 when the duration is not positive.
+pub fn begin_system(s: &mut System, duration: f32) {
+    s.set_flags(s.flags() | system_flag::ACTIVE);
+    s.set_age(0.0);
+    s.set_rate(if duration > 0.0 { 1.0 / duration } else { 1.0 });
 }
 
 impl Clock {
-    fn duration(&self, r: &dyn Retail, stream: &AtomicU32) -> f32 {
-        *self.window.duration.get_or_init(|| {
-            let EventSpan { lo, hi } = self.window.span;
-            // `ucomiss lo, hi`: only an ordered, equal pair is taken as it is.
-            if lo == hi {
-                return lo;
-            }
-            // The start's stream stands for the effect's (`0x177c20`).
-            let mut x87 = crate::event::state();
-            let seed = crate::event::drawn("duration", crate::random::range(&mut x87, stream.load(Ordering::Relaxed), r.word(crate::random::SCALE), lo.to_bits(), hi.to_bits()));
-            stream.store(seed, Ordering::Relaxed);
-            f32::from_bits(crate::event::drawn("duration", crate::random::store_f32(&mut x87)))
-        })
-    }
-
     /// `0x1792b0`'s step of the event: the time before and the step taken,
     /// `None` once the event has ended. The step is the tick, or what is
     /// left of the duration; the tick that reaches it ends the event.
@@ -368,7 +398,13 @@ impl Stepper {
 
     /// Start effect `effect` at `place`, its births drawing from `seed`.
     /// The systems it makes step from the next [`Self::tick`].
-    pub fn start(&mut self, env: &mut dyn Env, effect: u32, place: Place, seed: u64) {
+    pub fn start(&mut self, env: &mut dyn Env, r: &dyn Retail, effect: u32, place: Place, seed: u64) {
+        self.start_at(env, r, effect, place, seed, Mount::default());
+    }
+
+    /// [`Self::start`] on an object: its node matrices and the effect's
+    /// locations place the systems as `0x178bc0` does.
+    pub fn start_at(&mut self, env: &mut dyn Env, r: &dyn Retail, effect: u32, place: Place, seed: u64, mount: Mount) {
         let Some(specs) = env.systems(effect) else {
             self.gaps.insert(effect);
             return;
@@ -378,10 +414,22 @@ impl Stepper {
         let owner = self.next_owner;
         self.next_owner = self.next_owner.wrapping_add(1) % NONE;
         self.owners.open(owner);
-        let window = specs.iter().find_map(|s| s.span).map(|span| Arc::new(Window { span, duration: OnceLock::new() }));
+        // The event starts with the effect (`0x1782a0`): its duration is
+        // drawn here, and every system of it begins (`0x17add0`). Making a
+        // system draws nothing, so the stream is as retail's at the draw.
+        let window = specs.iter().find_map(|s| s.span).map(|span| {
+            let mut word = stream.load(Ordering::Relaxed);
+            let duration = event_duration(r, span, &mut word);
+            stream.store(word, Ordering::Relaxed);
+            Arc::new(Window { duration })
+        });
+        let mount = Arc::new(mount);
         for (index, spec) in specs.into_iter().enumerate() {
-            let clock = spec.span.and(window.clone()).map(|window| Clock { window, time: 0.0, ended: false, begun: false });
-            if let Some(live) = self.make(effect, index, place, spec, stream.clone(), None, 0, owner, clock) {
+            let clock = spec.span.and(window.clone()).map(|window| Clock { window, time: 0.0, ended: false });
+            if let Some(live) = self.make(effect, index, place, spec, stream.clone(), None, 0, owner, clock, mount.clone()) {
+                if let Some(c) = &live.clock {
+                    begin_system(self.table.systems.get_mut(live.system).expect("a live system"), c.window.duration);
+                }
                 self.lives.push(live);
             }
         }
@@ -391,7 +439,7 @@ impl Stepper {
     /// A system in the table, or none when the pool is full. Its location and
     /// emitters are the first tick's.
     #[allow(clippy::too_many_arguments)]
-    fn make(&mut self, effect: u32, index: usize, place: Place, spec: SystemSpec, stream: Arc<AtomicU32>, parent: Option<Handle>, depth: u16, owner: u32, clock: Option<Clock>) -> Option<Live> {
+    fn make(&mut self, effect: u32, index: usize, place: Place, spec: SystemSpec, stream: Arc<AtomicU32>, parent: Option<Handle>, depth: u16, owner: u32, clock: Option<Clock>, mount: Arc<Mount>) -> Option<Live> {
         // `0x173fd0`: an owner with every pair in use makes no system.
         if !self.owners.has_free(owner) {
             self.dropped += 1;
@@ -428,6 +476,7 @@ impl Stepper {
             depth,
             owner,
             clock,
+            mount,
         })
     }
 
@@ -488,15 +537,7 @@ impl Stepper {
     fn births(&mut self, env: &mut dyn Env, r: &dyn Retail, live: &mut Live, scene: &Scene, children: &mut Vec<Live>) {
         let (a, b) = match &mut live.clock {
             Some(clock) => {
-                let duration = clock.duration(r, &live.stream);
-                if !clock.begun {
-                    // `0x17add0`: the system's time is 0 and its rate is `1 / duration`, or 1.
-                    clock.begun = true;
-                    let s = self.table.systems.get_mut(live.system).expect("a live system");
-                    s.set_flags(s.flags() | system_flag::ACTIVE);
-                    s.set_age(0.0);
-                    s.set_rate(if duration > 0.0 { 1.0 / duration } else { 1.0 });
-                }
+                let duration = clock.window.duration;
                 match clock.advance(duration, TICK) {
                     Some(step) => step,
                     None => return,
@@ -519,8 +560,22 @@ impl Stepper {
         let mut stream = live.stream.load(Ordering::Relaxed);
         let mut spawned: Vec<Spawned> = Vec::new();
         {
-            let locations = [EffectLoc { node: 0xffff, position: prev.position, place: prev }];
-            let walk = Walk { system: live.system, entry: live.spec.entry, a, b, dt: TICK, node: None, locations: &locations };
+            let locations: Vec<EffectLoc> = if live.mount.locations.is_empty() || live.parent.is_some() {
+                vec![EffectLoc { node: 0xffff, position: prev.position, place: prev }]
+            } else {
+                // `0x178bc0` for each of the effect's locations.
+                let on = Mounted { object: if live.mount.nodes.is_empty() { NONE } else { live.place.owner }, nodes: &live.mount.nodes };
+                live.mount
+                    .locations
+                    .iter()
+                    .map(|l| {
+                        let place = walk::place_record(l.node, &l.local, &on);
+                        EffectLoc { node: l.node, position: place.position, place }
+                    })
+                    .collect()
+            };
+            let tint = env.tint(r.word(live.spec.entry.wrapping_add(4)));
+            let walk = Walk { system: live.system, entry: live.spec.entry, a, b, dt: TICK, node: None, locations: &locations, tint };
             let mut tail = TailOf(&mut *env);
             let mut c = Ctx {
                 r,
@@ -576,6 +631,7 @@ impl Stepper {
             depth: parent.depth + 1,
             owner: parent.owner,
             clock: None,
+            mount: Arc::new(Mount::default()),
         }
     }
 

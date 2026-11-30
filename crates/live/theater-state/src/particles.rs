@@ -19,7 +19,8 @@ use film::state::{EffectStart, Frame};
 use sim_effects::particle::clock::{Lod, Observer};
 use sim_effects::particle::records::Particle;
 use sim_effects::particle::shape::Retail;
-use sim_effects::particle::stepper::{BirthEvent, Env, Ground, Interface, Place, Scene, Stepper, SystemSpec};
+use sim_effects::particle::emitter::PlaceRecord;
+use sim_effects::particle::stepper::{BirthEvent, Env, Ground, Interface, Mount, Place, Scene, StartLocation, Stepper, SystemSpec};
 use sim_world::Handle;
 
 /// Seconds a tick: playback steps at the game's rate, whatever the display.
@@ -30,6 +31,11 @@ pub const MAX_PARTICLES: usize = sim_effects::particle::table::PARTICLE_CAPACITY
 /// Ticks of starts a seek replays before its target, so the particles alive
 /// at the target are there: the longest particle life an emitter may have.
 pub const MAX_LIFE_TICKS: u32 = 30 * 20;
+
+/// A node's 13 words (scale, three axes, the point) as a place.
+fn node_place(w: &[f32; 13]) -> PlaceRecord {
+    PlaceRecord { scale: w[0], matrix: [w[1], w[2], w[3], w[4], w[5], w[6], w[7], w[8], w[9]], position: [w[10], w[11], w[12]] }
+}
 
 /// What an emitter's particles are drawn with.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -72,6 +78,14 @@ pub trait EffectDefs {
     }
     /// The particle tag's rest query: whether a particle at rest expires.
     fn rest_query(&self, particle: &Particle) -> bool;
+    /// The effect's locations on the object whose model tag is
+    /// `object_tag`: each location's node word (the effect's marker name
+    /// found in the model's markers, `0x178360`) and its own place. `None`
+    /// when the loader cannot answer, which leaves a start with the one
+    /// location at its place.
+    fn locations(&self, _effect: u32, _object_tag: u32) -> Option<Vec<StartLocation>> {
+        None
+    }
 }
 
 /// The stepper's environment over a set of [`EffectDefs`] and a tick's scene.
@@ -180,7 +194,19 @@ impl Particles {
                 self.looks.insert((start.tag, s as u16, e as u16), *looks);
             }
         }
-        self.stepper.start(&mut Bridge(defs, Scene::default()), start.tag, Place { position, direction, owner: start.object }, start.seed);
+        let place = Place { position, direction, owner: start.object };
+        // The object's node matrices and the effect's marker locations: a
+        // mode-1 system finds its flagged locations among them.
+        let mount = object.and_then(|o| {
+            let locations = defs.locations(start.tag, o.tag)?;
+            let nodes = o.nodes.iter().map(|n| node_place(&n.0)).collect();
+            Some(Mount { nodes, locations })
+        });
+        let mut env = Bridge(defs, Scene::default());
+        match mount {
+            Some(mount) => self.stepper.start_at(&mut env, defs.retail(), start.tag, place, start.seed, mount),
+            None => self.stepper.start(&mut env, defs.retail(), start.tag, place, start.seed),
+        }
         self.dropped = self.stepper.dropped + self.stepper.unborn;
     }
 

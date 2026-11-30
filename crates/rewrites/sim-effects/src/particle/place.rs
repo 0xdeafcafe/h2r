@@ -112,6 +112,27 @@ pub fn placement(direction: [f32; 3], position: [f32; 3], up: [f32; 3], fallback
     Placement { position, forward: normalise(direction, fallback), up, marker }
 }
 
+/// `0x142a60(ecx = parent, edx = child; stack: out)`: `child` applied
+/// after `parent`, both as 13 words (scale, three axes, the point). The
+/// packed lanes of the original are one `mulss`/`addss` per word in the
+/// order its `mulps`/`addps` chain forms them.
+pub fn compose(parent: &[f32; 13], child: &[f32; 13]) -> [f32; 13] {
+    let (a, b) = (parent, child);
+    let mut out = [0.0; 13];
+    out[0] = mulss(b[0], a[0]);
+    for axis in 0..3 {
+        for i in 0..3 {
+            let v = |k: usize| b[1 + 3 * axis + k];
+            out[1 + 3 * axis + i] = addss(mulss(v(0), a[1 + i]), addss(mulss(v(1), a[4 + i]), mulss(v(2), a[7 + i])));
+        }
+    }
+    for i in 0..3 {
+        let moved = addss(addss(mulss(b[10], a[1 + i]), mulss(b[11], a[4 + i])), mulss(b[12], a[7 + i]));
+        out[10 + i] = addss(mulss(moved, a[0]), a[10 + i]);
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
