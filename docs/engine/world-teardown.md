@@ -1,7 +1,7 @@
 # World teardown and rebuild in Rust
 
-Status: Design. Nothing here is built; the pressure loop's three callouts and every lifecycle slot not listed under "Stores" are guest calls.
-Code: `crates/rewrites/engine/src/havok_pressure.rs` (`Check`, the caller that exists), `crates/rewrites/engine/src/havok_teardown.rs` (new), `crates/rewrites/engine/src/lifecycle.rs` (new). Tests: `crates/rewrites/engine/tests/sim_havok_differential.rs`, `crates/rewrites/engine/tests/lifecycle_differential.rs` (new).
+Status: Partly built. `havok_teardown::Teardown` is the physics teardown's stage machine, not yet called by the pressure loop (lane T4); the pressure loop's three callouts and every lifecycle slot not listed under "Stores" are guest calls.
+Code: `crates/rewrites/engine/src/havok_pressure.rs` (`Check`, the caller that exists), `crates/rewrites/engine/src/havok_teardown.rs` (`Teardown` built; `Rebuild` new), `crates/rewrites/engine/src/lifecycle.rs` (new). Tests: `crates/rewrites/engine/tests/sim_havok_differential.rs`, `crates/rewrites/engine/tests/lifecycle_differential.rs` (new).
 Switch: none.
 
 ```text
@@ -13,7 +13,7 @@ lifecycle table 0x440dd8, 68 rows x 9 words    engine::lifecycle::TABLE, 68 rows
   0x137d40  activate BSP   col 4, first..last    lifecycle::activate_bsp(&mut World)
   0x137da0  deactivate BSP col 5, last..first    lifecycle::deactivate_bsp(&mut World)
 pressure loop 0x146bf0                         havok_pressure::Check, three callouts
-  0x1c27a0 physics' col 5   teardown             havok_teardown::Teardown
+  0x1c27a0 physics' col 5   teardown             havok_teardown::Teardown (built)
   0x1c2690 physics' col 4   rebuild              havok_teardown::Rebuild
   0x1c4040 one eviction                          havok_evict::Evict
   0x1c4590 level 3 report                        nothing (it writes no state)
@@ -119,24 +119,24 @@ dialogue, row 57, AI, physics, players, visibility.
 
 ### Physics teardown `0x1c27a0`
 
-Every step, in retail's order (**E**, `h2 disasm 0x1c27a0 60`).
+Every step, in retail's order (**E**, `h2 disasm 0x1c27a0 60`). `havok_teardown::Teardown` runs them; its callees are `havok_teardown::Callee`.
 
 | # | Retail | Disposes | Rust today |
 |---:|---|---|---|
-| 1 | the pressure byte `[0x47f05b]` saved; set to 1 if clear | nested pressure checks return at once | `havok_pressure::ACTIVE` |
-| 2 | `0x1c2b10` | every object's body leaves the world; one step | `engine::havok_bracket::Bracket` |
-| 3 | `[0x510c58]` clear: allocator mode `[0x479890]` = 1 | | none |
-| 4 | `0x30bd50(level body [0x47f048], listener [0x51ecac])` | the listener's slot in the body's array `+0x60` zeroed | none; 20 instructions, no callee |
-| 5 | `[0x47f050]` down one; `0x30f800(world, &flag, level body)` | the level body leaves the world (queued when the world's byte `+0x12c` is 1) | cited by `sim_havok::integrate_phase`, no port |
-| 6 | `0x278f00` | overflow handling | callout `Overflow` |
-| 7 | `0x1c34a0` | the world listener `[0x51e9a8]` (`0x30c3e0`, then its `vt[0](1)`); the world `[0x51e9a4]` and the object `[0x51e9ac]` each lose one reference (`+6`), `0x279740` then `vt[0](1)` at zero | none |
-| 8 | `0x1c2890` | the level shape `[0x4f55b0]` and the level body `[0x47f048]`, the same reference drop | none |
-| 9 | `[0x47f058]` = 0; `0x1cec80` | every live component released (`0x1cf9f0`); the component pool's valid byte `+0x29` = 0 | `0x1cf9f0` is the bracket's callout `Release` |
-| 10 | the activity pools `[0x51ebfc]`, `[0x51ec00]`: `+0x29` = 0; `[0x47f04c]` = -1 | | `sim_havok::activity` holds the pool |
-| 11 | `0x321379([0x51ecac])`; `[0x51ecac]` = 0; the step record `[0x51eca8]`: `vt[0](1)`, then 0 | the listener and the step record | none |
-| 12 | `[0x461df4]` = `0x2d7f00` | Havok's base system quits | none |
-| 13 | `0x146ac0` | the memory system: the borrowed pool (`0x146de0`), the overflow pool (`vt[+0x20]`, `0x12d520`), the directory and class pools (`vt[+0x20]`); its globals `0x479880..0x4798a0` zeroed | `sim_havok::mem` has the four allocator entries only |
-| 14 | the overflow mark `[0x55e4fc]` = 0; the pressure byte restored | | `sim_havok::overflow` |
+| 1 | the pressure byte `[0x47f05b]` saved; set to 1 if clear | nested pressure checks return at once | `Teardown`, over `havok_pressure::ACTIVE` |
+| 2 | `0x1c2b10` | every object's body leaves the world; one step | `engine::havok_bracket::Bracket`, inline in `Teardown` |
+| 3 | `[0x510c58]` clear: allocator mode `[0x479890]` = 1 | | `Teardown` |
+| 4 | `0x30bd50(level body [0x47f048], listener [0x51ecac])` | the listener's slot in the body's array `+0x60` zeroed, or the word before the array when it is not there | `Teardown`, inline |
+| 5 | `[0x47f050]` down one; `0x30f800(world, &flag, level body)` | the level body leaves the world (queued when the world's byte `+0x12c` is 1); `&flag` is a stack byte it writes | `Callee::Leave`; cited by `sim_havok::integrate_phase`, no port |
+| 6 | `0x278f00` | overflow handling | `Callee::Overflow` |
+| 7 | `0x1c34a0` | the world listener `[0x51e9a8]` (`0x30c3e0`, then its `vt[0](1)`); the world `[0x51e9a4]` and the object `[0x51e9ac]` each lose one reference (`+6`; `[0x51e9a4]` is cleared after the object's decrement); at zero `0x279740` asks whether Halo keeps it (then `+6` = 1) and else `vt[0](1)` runs | `Teardown`, inline; `Callee::Detach`, `Release`, `Destroy` |
+| 8 | `0x1c2890` | the level shape `[0x4f55b0]` (when set) and the level body `[0x47f048]`, the same reference drop, each cleared after | `Teardown`, inline |
+| 9 | `[0x47f058]` = 0; `0x1cec80` | every live component released (`0x1cf9f0`, `esi` the record, `edi` the first pool); the component pool's valid byte `+0x29` = 0 | `Teardown`, inline; `Callee::Component` |
+| 10 | the activity pools `[0x51ebfc]`, `[0x51ec00]`: `+0x29` = 0; `[0x47f04c]` = -1 | | `Teardown` writes the guest words; `sim_havok::activity` holds the pool |
+| 11 | `0x321379([0x51ecac])`; `[0x51ecac]` = 0; the step record `[0x51eca8]`: `vt[0](1)`, then 0 | the listener and the step record | `Callee::Free`, `Destroy` |
+| 12 | `[0x461df4]` = `0x2d7f00` | Havok's base system quits | `Callee::BaseQuit` |
+| 13 | `0x146ac0` | the memory system: the borrowed pool (`0x146de0`), the overflow pool (`vt[+0x20]`, `0x12d520`), the directory and class pools (`vt[+0x20]`); its globals `0x479880..0x4798a0` zeroed | `Callee::MemoryQuit`; `sim_havok::mem` has the four allocator entries only |
+| 14 | the overflow mark `[0x55e4fc]` = 0; the pressure byte restored only if it was clear at the entry | | `Teardown`; `sim_havok::overflow` |
 
 ### Physics rebuild `0x1c2690`
 
@@ -291,7 +291,6 @@ them; T and L run in parallel.
 
 | Lane | Guest entries | Files | Done when |
 |---|---|---|---|
-| **T2** teardown frame | `0x1c27a0`, inline `0x30bd50`, `0x1c34a0`, `0x1c2890`, `0x1cec80`, `0x1c29d0` | `engine/src/havok_teardown.rs` (new, `Teardown`), the test file | `havok_teardown_matches_lifted`; callouts: `0x30f800`, `0x278f00`, `0x30c3e0`, `0x279740`, `0x1cf9f0`, `0x321379`, `0x2d7f00`, `0x146ac0`, the destructors |
 | **T3** rebuild frame | `0x1c2690`, inline `0x1c39c0`, `0x30be40`, `0x1c2a10` | `engine/src/havok_teardown.rs` (`Rebuild`), the test file | `havok_world_rebuild_matches_lifted`; callouts: `0x146a20`, `0x2d8780`, `0x3202bb`, `0x277840`, `0x1c2910`, `0x1c2d40`, `0x1c51c0`, `0x30f2d0`, `0x30bc90`, `0x278f00`, `0xbaeb0`, `0x1c35f0`; `Check` and `havok_rebuild::Rebuild` inline |
 | **T4** wire in | the slots of row 59 | `engine/src/havok_pressure.rs` (`Out::Teardown`, `Out::Rebuild` become stages), `havok_bracket.rs`, `havok_shell.rs`, `sim-bridge/src/sim_physics.rs` (entries at `0x1c27a0`, `0x1c2690`), `seam-ledger.toml`, [havok-step.md](havok-step.md) | the pressure differential runs with two stubs fewer; the entries have no lifted caller |
 | **T5** eviction | `0x1c4040`, `0x1c3f30` | `engine/src/havok_evict.rs` (new), the test file, `havok_pressure.rs` (`Out::Evict` becomes a stage) | `havok_evict_matches_lifted`; callouts: `0xa7670`, `0x1c3770`, `0x1765e0`, `0x1d1260`, `0x1c37f0`, `0x278f00`, `0xb8540` |

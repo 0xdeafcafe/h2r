@@ -76,6 +76,7 @@ pub mod game_shared;
 pub mod havok_bracket;
 pub mod havok_passes;
 pub mod havok_pressure;
+pub mod havok_teardown;
 pub mod havok_rebuild;
 pub mod havok_agent;
 pub mod havok_array;
