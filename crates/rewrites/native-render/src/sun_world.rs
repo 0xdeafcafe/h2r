@@ -585,7 +585,7 @@ impl SunDepth {
                 usage: wgpu::BufferUsages::UNIFORM,
                 mapped_at_creation: true,
             });
-            buffer.slice(..).get_mapped_range_mut().copy_from_slice(bytemuck::bytes_of(rows));
+            buffer.slice(..).get_mapped_range_mut().expect("mapped at creation").copy_from_slice(bytemuck::bytes_of(rows));
             buffer.unmap();
             let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("local shadow face rows"),
