@@ -84,6 +84,9 @@ const BALL_FRAG = /* glsl */ `
       face = mix(face, lit > 0.0 ? vec3(0.9, 0.95, 0.82) : col * 0.6, rim * abs(lit) * 0.9);
       col = mix(col, face, k * (1.0 - art));
     }
+    // Lit from the right: the right side brighter, the left falling away
+    // into the dark of the shape behind it.
+    col *= mix(0.42, 1.12, smoothstep(-85.0, 45.0, P.x - C.x));
     // A highlight.
     col = mix(col, vec3(1.0), 1.0 - smoothstep(1.5, 3.5, length(P - vec2(95.0, 82.0))));
 
