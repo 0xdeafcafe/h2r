@@ -49,6 +49,7 @@ impl Feature for NativePhysics {
         }
         install_physics(b);
         install_bracket(b);
+        crate::lifecycle::install(b);
         Ok(())
     }
 }

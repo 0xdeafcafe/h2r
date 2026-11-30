@@ -2201,6 +2201,16 @@ points! { ALL;
     /// [`STRUCTURE_BSP_ACTIVATE`] do (docs/editor/realtime-edits.md,
     /// "Collision").
     BSP_SWITCH @ 0x0011_c1b0: [fn(bsp: stack 0, unload: stack 1) -> al ret 8], Optional; "docs/runtime/level-boot.md";
+    /// The new-map driver: stdcall `(options)`, `ret 4`. `_controlfp`, the
+    /// globals' loading byte (`+0`) set, `0x137dd0` copies the options, then
+    /// each game system's new-map callback (the lifecycle table's column 2,
+    /// `0x440de0 + 0x24 n`, first to last); the loading byte is cleared and
+    /// the loaded byte (`+1`) set (docs/engine/world-teardown.md, "The drivers").
+    GAME_NEW_MAP @ 0x0013_7ca0: [fn(options: stack 0) ret 4], Optional; "docs/engine/world-teardown.md";
+    /// The dispose-map driver: the globals' byte `+0x1120` cleared, each game
+    /// system's dispose-map callback (column 3, `0x440de4 + 0x24 n`, last to
+    /// first), then the loaded byte (`+1`) cleared.
+    GAME_DISPOSE_MAP @ 0x0013_7d00: [fn() ret 0], Optional; "docs/engine/world-teardown.md";
     /// Each game system's dispose-from-old-structure-BSP callback (the
     /// lifecycle table's column 5, `0x440dec + 0x24 n`, last to first),
     /// then the active BSP (game globals `+2`) set to -1. `BSP_SWITCH`
