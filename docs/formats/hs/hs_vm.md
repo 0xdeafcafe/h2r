@@ -326,7 +326,7 @@ descriptor's return type, and the VM casts it as the guest does. The key is
 the evaluator address, so builtins that share one (`object_get_health` and
 `unit_get_health`) share a body.
 
-Every body is a ported one: `sim_script::natives::{object, unit, ai, camera,
+Every body is a ported one: `sim_script::natives::{object, unit, ai, camera, campaign,
 cinematic, sound, game, player, volume}`, one function per evaluator in a
 `SPECS` table, reaching the world through the area's host trait (`GameHost`,
 `ObjectHost`, ...), which `engine::hs_runtime::host::GuestHost` implements
@@ -384,6 +384,10 @@ Ported evaluators (each read against `h2 disasm`):
 | | `0x2ac270`, `0x2ac400`, `0x2ac700`, `0x2ac750`, `0x2ac9d0`, `0x2aca10`, `0x2aca30` | `ice_cream_flavor_available`, `cinematic_enable_ambience_details`, `rasterizer_bloom_override_threshold`, `rasterizer_bloom_override_brightness`, `cache_block_for_one_frame`, `cinematic_lightmap_shadow_disable`, `cinematic_lightmap_shadow_enable` |
 | `cs` | `0x2a7240` | `cs_moving` (the actor record's byte `+0x50c` and word `+0x504`) |
 | | `0x2a7e80`, `0x2a83b0`, `0x2a8410`, `0x2a84c0`, `0x2a8520`, `0x2a8580`, `0x2a85e0`, `0x2a8640`, `0x2a86b0`, `0x2a8710`, `0x2a8770`, `0x2a87d0`, `0x2a88a0`, `0x2a8910` | the `cs_` flag setters: one field of the current command script's record (index `[0x502410]`, `0xd4` bytes in `[0x502408]`'s data), skipped with none current (`cs_crouch`, `cs_ignore_obstacles`, `cs_turn_sharpness`, `cs_vehicle_boost`, `cs_abort_on_alert`, `cs_abort_on_damage`, `cs_abort_on_combat_status`, `cs_enable_targeting`, `cs_enable_looking`, `cs_enable_moving`, `cs_enable_dialogue`, `cs_suppress_dialogue_global`, `cs_force_combat_status`, `cs_enable_pathfinding_failsafe`) |
+| `campaign` | `0x2aa890`, `0x2aa8d0` | `player_training_activate_flashlight`, `player_training_activate_stealth` (`0x1e7800`, `0x1e7960`: each local player slot that holds a player whose profile word is not -1 gets bit 0 or 2 set in its profile's byte `+0x194`) |
+| | `0x2a9400`, `0x2a9430` | `player0_looking_up`, `player0_looking_down` (the pitch `0x187f30`, `fpatan(z, fsqrt(x*x + y*y))` over the first player's unit body `+0x18c`, against the threshold global `[0x54e880]`; down compares `0 - pitch`) |
+| | `0x2a6200`, `0x2a6270` | `flock_start`, `flock_stop` (`0x2958a0` finds the used flock whose definition name matches; its byte `+0xe` is set or cleared; answers whether one was found) |
+| | `0x2a3600`, `0x2a3670`, `0x2a3db0` | `custom_animation_relative`, `custom_animation_relative_loop` (the leaf `0x11b520` with the relative object as its `all` word), `vehicle_test_seat` (`0x11ab60`: the unit's parent and seat word against the vehicle's seats, `0xc8a40`) |
 
 An evaluator a feature hooks or the Halo 1 campaign rebinds to its own
 meaning has no body, and stays on the guest (it parks) (`0x2a3200`, `0x2a3a10`, `0x2a4310`, `0x2a4d00`,
