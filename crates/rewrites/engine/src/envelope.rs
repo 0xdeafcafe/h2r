@@ -309,6 +309,17 @@ impl ApplySeams for Seams<'_, '_, '_> {
         Ok(())
     }
 
+    fn controls_landed(&mut self) -> Result<(), EntryError> {
+        // The controls are in the shared table, dirty. Retail's apply wrote
+        // the guest's array; the guest rows after this read it, and an import
+        // of the array before the next row seam would replace the controls
+        // with the unit bodies the guest holds (a unit that takes no input,
+        // or integrates from a stale body).
+        let world = self.a.write(S::Objects);
+        let objects = &world.get::<ObjectStore>().0;
+        Ok(self.c.write(|m| sim_objects::store::scatter_objects(m, objects))?)
+    }
+
     async fn set_change(&mut self, id: u32) -> Result<(), EntryError> {
         let at = self.record.wrapping_add(CHANGE_DATA);
         let machines = self.c.read(|m| {
