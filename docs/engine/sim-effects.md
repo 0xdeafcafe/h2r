@@ -43,7 +43,7 @@ Rust-owned data, so Theater steps particles with no guest running.
 | Module | Retail | What it does |
 |---|---|---|
 | `records.rs` | `[0x51ec84]` particles (`0x40`), `[0x51ec88]` emitters (`0x4c`), `[0x510c74]` systems (`0x54`) | each layout as a record that round-trips its retail bytes |
-| `table.rs` | the three datum arrays | `ParticleTable`: three pools with retail's salted handles, `import` and `scatter` for the guest's arrays, and `ParticleStore`, the world's `kind::PARTICLES` section |
+| `table.rs` | the four datum arrays | `ParticleTable`: four pools (particles, emitters, systems and the locations `[0x51ec8c]`) with retail's salted handles, `import` and `scatter` for the guest's arrays, and `ParticleStore`, the world's `kind::PARTICLES` section |
 | `update.rs` | `PARTICLE_SYSTEM_UPDATE` `247140` | one emitter's particles a tick: age, wrap or expire, rest test, motion, death, unlink and bounds, in retail's order |
 | `emitter.rs`, `place.rs` | `247470`, `247950`'s tail, `173fd0`, `143070`, `2ba3e0` and kin | the emitter step, the birth tail and the placement leaves ([below](#emitter-step-and-birth-tail)) |
 | `birth.rs` | `PARTICLE_BIRTH` `247950` (data half), `247470`'s accumulator loop | slot, head link, flags, variant and four 16-bit draws; lifespan and spin; whole births owed |

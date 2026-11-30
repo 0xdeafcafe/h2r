@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use guest_layout::{DatumArray, Fault, Mem, MemMut, Off};
 use sim_world::{Handle, Pool, Reader, RestoreError, StaleHandle, Store, Writer, kind};
 
-use super::records::{Emitter, Image, Particle, System};
+use super::records::{Emitter, Image, LocationRecord, Particle, System};
 use crate::table::ImportError;
 
 /// The section kind.
@@ -22,12 +22,14 @@ pub const KIND: u16 = kind::PARTICLES;
 pub const PARTICLES: u32 = 0x0051_ec84;
 pub const EMITTERS: u32 = 0x0051_ec88;
 pub const SYSTEMS: u32 = 0x0051_0c74;
+pub const LOCATIONS: u32 = 0x0051_ec8c;
 
 /// Slots of a standalone table. Handles carry a 16-bit index, so a pool
 /// cannot hold more than `0xffff`.
 pub const PARTICLE_CAPACITY: u32 = 0x8000;
 pub const EMITTER_CAPACITY: u32 = 0x1000;
 pub const SYSTEM_CAPACITY: u32 = 0x1000;
+pub const LOCATION_CAPACITY: u32 = 0x1000;
 
 /// One datum array as a pool of `R`.
 pub struct Slab<R: Image> {
@@ -175,6 +177,8 @@ pub struct ParticleTable {
     pub particles: Slab<Particle>,
     pub emitters: Slab<Emitter>,
     pub systems: Slab<System>,
+    /// The systems' locations (`[0x51ec8c]`, `0x34` bytes).
+    pub locations: Slab<LocationRecord>,
 }
 
 impl Default for ParticleTable {
@@ -184,7 +188,7 @@ impl Default for ParticleTable {
 }
 
 impl ParticleTable {
-    pub const VERSION: u16 = 1;
+    pub const VERSION: u16 = 2;
 
     /// An empty table of the standalone capacities.
     pub fn new() -> Self {
@@ -192,13 +196,13 @@ impl ParticleTable {
     }
 
     pub fn with_capacity(particles: u32, emitters: u32, systems: u32) -> Self {
-        Self { particles: Slab::new(particles, 0), emitters: Slab::new(emitters, 0), systems: Slab::new(systems, 0) }
+        Self { particles: Slab::new(particles, 0), emitters: Slab::new(emitters, 0), systems: Slab::new(systems, 0), locations: Slab::new(systems, 0) }
     }
 
     /// The three pools, length-prefixed, particles first.
     pub fn encode(&self) -> Vec<u8> {
         let mut w = Writer::new();
-        for body in [self.particles.encode(), self.emitters.encode(), self.systems.encode()] {
+        for body in [self.particles.encode(), self.emitters.encode(), self.systems.encode(), self.locations.encode()] {
             w.u32(body.len() as u32);
             w.bytes(&body);
         }
@@ -219,11 +223,12 @@ impl ParticleTable {
             let n = r.u32()? as usize;
             Ok(r.take(n)?.to_vec())
         };
-        let (p, e, s) = (part(&mut r)?, part(&mut r)?, part(&mut r)?);
+        let (p, e, s, l) = (part(&mut r)?, part(&mut r)?, part(&mut r)?, part(&mut r)?);
         Ok(Self {
             particles: self.particles.decode(1, &p)?,
             emitters: self.emitters.decode(1, &e)?,
             systems: self.systems.decode(1, &s)?,
+            locations: self.locations.decode(1, &l)?,
         })
     }
 
@@ -234,6 +239,7 @@ impl ParticleTable {
             particles: Slab::import(m, PARTICLES)?.unwrap_or_else(|| Slab::new(PARTICLE_CAPACITY, 0)),
             emitters: Slab::import(m, EMITTERS)?.unwrap_or_else(|| Slab::new(EMITTER_CAPACITY, 0)),
             systems: Slab::import(m, SYSTEMS)?.unwrap_or_else(|| Slab::new(SYSTEM_CAPACITY, 0)),
+            locations: Slab::import(m, LOCATIONS)?.unwrap_or_else(|| Slab::new(LOCATION_CAPACITY, 0)),
         })
     }
 
@@ -241,7 +247,8 @@ impl ParticleTable {
     pub fn scatter<M: MemMut + ?Sized>(&self, m: &mut M) -> Result<(), Fault> {
         self.particles.scatter(m, PARTICLES)?;
         self.emitters.scatter(m, EMITTERS)?;
-        self.systems.scatter(m, SYSTEMS)
+        self.systems.scatter(m, SYSTEMS)?;
+        self.locations.scatter(m, LOCATIONS)
     }
 }
 

@@ -384,3 +384,16 @@ fn the_table_saves_and_restores_through_its_store() {
     let store = ParticleStore(shared);
     assert_eq!(store.kind(), sim_world::kind::PARTICLES);
 }
+
+#[test]
+fn locations_round_trip_through_the_section() {
+    let mut t = ParticleTable::with_capacity(8, 8, 8);
+    let mut l = super::records::LocationRecord::default();
+    l.set_word(4, NONE);
+    l.set_emission(0.5);
+    let h = t.locations.alloc(l).expect("a free slot");
+    let back = t.decode(ParticleTable::VERSION, &t.encode()).expect("decodes");
+    assert_eq!(back.locations.get(h).map(|l| l.emission()), Some(0.5));
+    assert_eq!(back.locations.get(h).map(|l| l.first()), Some(NONE));
+    assert_eq!(back.encode(), t.encode());
+}

@@ -319,3 +319,61 @@ impl Image for System {
     }
 }
 bytes_record!(System);
+
+/// One particle location, `0x34` bytes (`[0x51ec8c]`): where a system emits
+/// from, made by `0x248620` and linked into the system's list by
+/// `0x248d90`. `+4` the first emitter, `+8` the last, `+0xc` the next
+/// location, `+0x10` and `+0x20` positions, `+0x1c` the emission (faded by
+/// `0x248970`), `+0x2c` and `+0x30` words, `+3` a colour byte.
+#[derive(Clone, Debug)]
+pub struct LocationRecord {
+    pub raw: [u8; 0x34],
+}
+
+impl Default for LocationRecord {
+    fn default() -> Self {
+        Self { raw: [0; 0x34] }
+    }
+}
+
+impl LocationRecord {
+    pub fn word(&self, off: usize) -> u32 {
+        u(&self.raw, off)
+    }
+    pub fn set_word(&mut self, off: usize, v: u32) {
+        put32(&mut self.raw, off, v);
+    }
+    /// `+4`: the first emitter, [`NONE`] for none.
+    pub fn first(&self) -> u32 {
+        self.word(4)
+    }
+    /// `+8`: the last emitter.
+    pub fn last(&self) -> u32 {
+        self.word(8)
+    }
+    /// `+0xc`: the next location of the system.
+    pub fn next(&self) -> u32 {
+        self.word(0xc)
+    }
+    /// `+0x1c`: the emission.
+    pub fn emission(&self) -> f32 {
+        f(&self.raw, 0x1c)
+    }
+    pub fn set_emission(&mut self, v: f32) {
+        put32(&mut self.raw, 0x1c, v.to_bits());
+    }
+}
+
+impl Image for LocationRecord {
+    const SIZE: usize = 0x34;
+    fn from_retail(b: &[u8]) -> Self {
+        assert_eq!(b.len(), Self::SIZE, "a retail location is 0x34 bytes");
+        let mut raw = [0u8; 0x34];
+        raw[SALT_BYTES..].copy_from_slice(&b[SALT_BYTES..]);
+        Self { raw }
+    }
+    fn to_retail(&self) -> Vec<u8> {
+        self.raw.to_vec()
+    }
+}
+bytes_record!(LocationRecord);

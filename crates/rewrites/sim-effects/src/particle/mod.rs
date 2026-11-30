@@ -36,6 +36,6 @@ pub mod update;
 #[cfg(test)]
 mod tests;
 
-pub use records::{Emitter, Particle, System};
+pub use records::{Emitter, LocationRecord, Particle, System};
 pub use stepper::{Stepper, View};
 pub use table::{ParticleStore, ParticleTable};
