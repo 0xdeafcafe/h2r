@@ -229,108 +229,96 @@ pub async fn f2360<H: Callout>(h: &mut H, entry: u32, object: u32, buffer0: u32)
     x.r[2] = nx;
     x.r[1] = ny;
     x.r[6] = nz;
-    // f263c
-    x.r[5] = h.f32_at(esi.wrapping_add(0x8));  // f263c
-    x.r[0] = h.f32_at(esi.wrapping_add(0x4));  // f2641
-    x.r[3] = h.f32_at(esi.wrapping_add(0x8));  // f2646
-    x.mul(0, x.r[6]);  // f264b
-    x.r[7] = h.f32_at(esi.wrapping_add(0x8));  // f264f
-    x.mul(5, x.r[1]);  // f2654
-    x.sub(5, x.r[0]);  // f2658
-    x.r[0] = x.r[6];  // f265c
-    x.mul(0, h.f32_at(esi));  // f265f
-    h.put_f32(l(0x64), x.r[0]);  // f2663
-    x.mul(3, x.r[2]);  // f2669
-    x.sub(0, x.r[3]);  // f266d
-    h.put_f32(l(0x58), x.r[0]);  // f2671
-    x.r[0] = x.r[1];  // f2677
-    x.mul(0, h.f32_at(esi));  // f267a
-    x.r[1] = h.f32_at(esi.wrapping_add(0x4));  // f267e
-    x.mul(1, x.r[2]);  // f2683
-    x.r[2] = h.f32_at(l(0x40));  // f2687
-    x.sub(1, x.r[0]);  // f268d
-    buffer = buffer0;  // f2691
-    h.put_f32(l(0x50), x.r[0]);  // f2698
-    h.put_f32(l(0x5c), x.r[1]);  // f269e
-    x.r[1] = h.f32_at(l(0x44));  // f26a4
-    x.r[0] = x.r[2];  // f26aa
-    x.mul(0, h.f32_at(esi));  // f26ad
-    x.r[3] = x.r[1];  // f26b1
-    x.mul(3, h.f32_at(esi.wrapping_add(0x4)));  // f26b4
-    x.add(3, x.r[0]);  // f26b9
-    x.r[0] = h.f32_at(l(0x48));  // f26bd
-    x.mul(7, x.r[0]);  // f26c3
-    x.add(3, x.r[7]);  // f26c7
-    x.r[7] = x.r[0];  // f26cb
-    x.mul(0, h.f32_at(l(0x5c)));  // f26ce
-    x.mul(7, x.r[6]);  // f26d4
-    h.put_f32(l(0x10), x.r[7]);  // f26d8
-    x.r[6] = x.r[1];  // f26de
-    x.mul(6, h.f32_at(l(0x24)));  // f26e1
-    x.mul(1, h.f32_at(l(0x58)));  // f26e7
-    x.add(7, x.r[6]);  // f26ed
-    h.put_f32(l(0x10), x.r[7]);  // f26f1
-    x.r[6] = h.f32_at(l(0x10));  // f26f7
-    x.add(0, x.r[1]);  // f26fd
-    x.r[1] = h.f32_at(body.wrapping_add(0x358));  // f2701
-    x.r[7] = x.r[2];  // f2709
-    x.mul(7, h.f32_at(l(0x20)));  // f270c
-    x.add(6, x.r[7]);  // f2712
-    x.r[7] = h.f32_at(l(0x34));  // f2716
-    x.mul(2, x.r[5]);  // f271c
-    x.add(0, x.r[2]);  // f2720
-    x.r[2] = x.r[0];  // f2724
-    x.r[0] = h.f32_at(l(0x30));  // f2727
-    x.sub(1, x.r[2]);  // f272d
-    x.mul(1, h.f32_at(l(0x18)));  // f2731
-    h.put_f32(l(0x3c), x.r[2]);  // f2737
-    x.r[2] = h.f32_at(ecx);  // f273d
-    x.sub(2, x.r[6]);  // f2741
-    x.mul(2, h.f32_at(l(0x1c)));  // f2745
-    x.mul(1, x.r[7]);  // f274b
-    x.mul(1, h.f32_at(buffer.wrapping_add(0x6c)));  // f274f
-    x.mul(2, x.r[7]);  // f2754
-    x.mul(2, h.f32_at(buffer.wrapping_add(0x6c)));  // f2758
-    h.put_f32(l(0x10), x.r[6]);  // f275d
-    x.r[6] = h.f32_at(esi);  // f2763
-    x.sub(0, x.r[3]);  // f2767
-    x.mul(0, h.f32_at(l(0x14)));  // f276b
-    x.mul(0, x.r[7]);  // f2771
-    x.mul(0, h.f32_at(buffer.wrapping_add(0x6c)));  // f2775
-    x.r[7] = h.f32_at(l(0x20));  // f277a
-    x.mul(7, x.r[2]);  // f2780
-    x.mul(6, x.r[0]);  // f2784
-    x.add(6, x.r[7]);  // f2788
-    x.r[7] = x.r[5];  // f278c
-    x.mul(7, x.r[1]);  // f278f
-    x.add(6, x.r[7]);  // f2793
-    x.r[7] = h.f32_at(l(0x24));  // f2797
-    h.put_f32(l(0x14), x.r[6]);  // f279d
-    x.r[6] = h.f32_at(esi.wrapping_add(0x4));  // f27a3
-    x.mul(7, x.r[2]);  // f27a8
-    x.mul(6, x.r[0]);  // f27ac
-    x.add(6, x.r[7]);  // f27b0
-    x.r[7] = h.f32_at(l(0x58));  // f27b4
-    let cached = h.read_u8(CACHE_FLAG) & 1 != 0;
-    x.mul(7, x.r[1]);  // f27c1
-    x.add(6, x.r[7]);  // f27c5
-    x.r[7] = h.f32_at(esi.wrapping_add(0x8));  // f27c9
-    x.mul(7, x.r[0]);  // f27ce
-    x.r[0] = h.f32_at(l(0x28));  // f27d2
-    x.mul(0, x.r[2]);  // f27d8
-    x.add(7, x.r[0]);  // f27dc
-    x.r[0] = h.f32_at(l(0x5c));  // f27e0
-    x.mul(0, x.r[1]);  // f27e6
-    x.add(7, x.r[0]);  // f27ea
-    h.put_f32(l(0x18), x.r[6]);  // f27ee
-    h.put_f32(l(0x1c), x.r[7]);  // f27f4
-    if !cached {
+    // Block 5: the lean's correction forces. `w` is the velocity crossed with
+    // the unit axis `n`; `a` is the root velocity the callee wrote at
+    // `l(0x40)`. Each lean error (the lean cell minus `a` projected on an
+    // axis) is scaled by its force term, the hover scale and the step into a
+    // push, and the three pushes along `v`, `n` and `w` make the vector at
+    // `l(0x14)`.
+    let wx = {
+        let vz_ny = s.mul(vz, ny);
+        let vy_nz = s.mul(vy, nz);
+        s.sub(vz_ny, vy_nz)
+    };
+    let nz_vx = s.mul(nz, vx);
+    h.put_f32(l(0x64), nz_vx);
+    let vz_nx = s.mul(vz, nx);
+    let wy = s.sub(nz_vx, vz_nx);
+    h.put_f32(l(0x58), wy);
+    let ny_vx = s.mul(ny, vx);
+    let vy_nx = s.mul(vy, nx);
+    let wz = s.sub(vy_nx, ny_vx);
+    buffer = buffer0;
+    h.put_f32(l(0x50), ny_vx);
+    h.put_f32(l(0x5c), wz);
+    let (ax, ay, az) = (h.f32_at(l(0x40)), h.f32_at(l(0x44)), h.f32_at(l(0x48)));
+    let dot_v = {
+        let ax_vx = s.mul(ax, vx);
+        let ay_vy = s.mul(ay, vy);
+        let sum = s.add(ay_vy, ax_vx);
+        let vz_az = s.mul(vz, az);
+        s.add(sum, vz_az)
+    };
+    let dot_n = {
+        let az_nz = s.mul(az, nz);
+        let ay_ny = s.mul(ay, ny);
+        let sum = s.add(az_nz, ay_ny);
+        let ax_nx = s.mul(ax, nx);
+        s.add(sum, ax_nx)
+    };
+    h.put_f32(l(0x10), dot_n);
+    let dot_w = {
+        let az_wz = s.mul(az, wz);
+        let ay_wy = s.mul(ay, wy);
+        let sum = s.add(az_wz, ay_wy);
+        let ax_wx = s.mul(ax, wx);
+        s.add(sum, ax_wx)
+    };
+    h.put_f32(l(0x3c), dot_w);
+    let hover_scale = h.f32_at(l(0x34));
+    let step_6c = h.f32_at(buffer.wrapping_add(0x6c));
+    let push_w = {
+        let err = s.sub(lean_358, dot_w);
+        let p = s.mul(err, h.f32_at(l(0x18)));
+        let p = s.mul(p, hover_scale);
+        s.mul(p, step_6c)
+    };
+    let push_n = {
+        let err = s.sub(h.f32_at(ecx), dot_n);
+        let p = s.mul(err, h.f32_at(l(0x1c)));
+        let p = s.mul(p, hover_scale);
+        s.mul(p, step_6c)
+    };
+    let push_v = {
+        let err = s.sub(h.f32_at(l(0x30)), dot_v);
+        let p = s.mul(err, h.f32_at(l(0x14)));
+        let p = s.mul(p, hover_scale);
+        s.mul(p, step_6c)
+    };
+    let along = |s: &mut Sse, v: f32, n: f32, w: f32| {
+        let pv = s.mul(v, push_v);
+        let pn = s.mul(n, push_n);
+        let sum = s.add(pv, pn);
+        let pw = s.mul(w, push_w);
+        s.add(sum, pw)
+    };
+    let push_x = along(&mut s, vx, nx, wx);
+    h.put_f32(l(0x14), push_x);
+    let push_y = along(&mut s, vy, ny, wy);
+    let push_z = along(&mut s, vz, nz, wz);
+    h.put_f32(l(0x18), push_y);
+    h.put_f32(l(0x1c), push_z);
+    if h.read_u8(CACHE_FLAG) & 1 == 0 {
         h.write_u32(CACHE_FLAG, h.read_u32(CACHE_FLAG) | 1);
         let clock = h.read_u32(CLOCK);
-        x.r[0] = f32::from(h.read_u16(clock.wrapping_add(2)) as i16);
-        x.mul(0, h.f32_at(0x0045_dc68));
-        h.put_f32(CACHE_VALUE, x.r[0]);
+        let rate = f32::from(h.read_u16(clock.wrapping_add(2)) as i16);
+        let cached = s.mul(rate, h.f32_at(0x0045_dc68));
+        h.put_f32(CACHE_VALUE, cached);
     }
+    x.r[3] = dot_v;
+    x.r[5] = wx;
+    x.r[6] = push_y;
+    x.r[7] = push_z;
     // f2820: the lean cells `+354`, `+358` and the cell at `ecx`, each
     // pulled toward zero by the definition's rates when it is zero.
     x.r[0] = h.f32_at(body.wrapping_add(0x354));
