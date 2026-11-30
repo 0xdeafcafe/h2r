@@ -28,15 +28,21 @@ streams carry. The guest sees bin `0x1f` in their place
 ([dsound.md](../../platform/dsound/dsound.md#positioned-sound)).
 
 A voice the sound table feeds (a one-shot's buffer, a loop's track stream,
-or a one-shot a stream plays because its clip decoded late) lists `sounds`:
-each table sound it plays, with its `handle`, `tag` datum, the `range` and
-`permutation` the table drew, `plays` (`buffer`, `stream`) and, for a
-loop's sound, its `loop` handle and `track` index (both null for a
-one-shot). Any other voice has an empty list. Two streams for one `loop`
-with different `track` values are a loop's two tracks; two loops of one
-`tag` are a restart that left the old sounds playing out. `pending_sounds`
-lists the table sounds whose clip is still decoding (`plays: "waiting"`),
-which have no voice yet.
+a codec (WMA) one-shot's stream, or a one-shot a stream plays because its
+clip decoded late) lists `sounds`: each table sound it plays, with its
+`handle`, `tag` datum, the `range` and `permutation` the table drew,
+`plays` (`buffer`, `stream`), `silent` and, for a loop's sound, its `loop`
+handle and `track` index (both null for a one-shot). `silent` is null for
+a sound the feed plays at its level, else why its voice sits at -10000 mB:
+`"no level"` (the frame gave no channel gain: the sound system is off, or
+a level read faulted, `sound.refused_unreadable`), `"no listener"` (a
+world sound nobody hears) or `"faded"` (a stop's fade ran out). Any other
+voice has an empty list. Two streams for one `loop` with different
+`track` values are a loop's two tracks; two loops of one `tag` are a
+restart that left the old sounds playing out. `pending_sounds` lists the
+table sounds whose ADPCM clip is still decoding (`plays: "waiting"`),
+which have no voice yet; the next frame after the decode starts them
+([sound-instances.md](../../rewrites/sim-sound/sound-instances.md#mixer-feed)).
 
 `spatial` is null for a 2D voice. For a positioned one it gives the
 DirectSound 3D terms the mixer applies against the listener:

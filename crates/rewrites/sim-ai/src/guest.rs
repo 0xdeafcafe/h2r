@@ -218,16 +218,21 @@ fn import_pool<T: RecordImage + 'static, M: Mem + ?Sized>(
         return Ok(None);
     }
     let corrupt = |what| ImportError::Corrupt { array: array_name, what };
-    let array = DatumArray::at(addr);
-    let capacity = array.maximum_count(m)?.max(0) as u32;
-    let high = array.high_water(m)?.max(0) as u32;
-    let scan = Off::<i32>::new(0x34).read(m, addr)?.max(0) as u32;
-    let next_salt = Off::<u16>::new(0x40).read(m, addr)?;
+    // The array's header in one read (a crossing reads every pool's, after every callout), its
+    // fields decoded from the bytes at `DatumArray`'s offsets.
+    let mut head = [0u8; DatumArray::SIZE as usize];
+    m.read_bytes(addr, &mut head)?;
+    let word = |off: u32| u32::from_le_bytes(head[off as usize..][..4].try_into().expect("four bytes"));
+    let capacity = (word(DatumArray::MAXIMUM_COUNT.offset) as i32).max(0) as u32;
+    let high = (word(DatumArray::HIGH_WATER.offset) as i32).max(0) as u32;
+    let scan = (word(0x34) as i32).max(0) as u32;
+    let next_salt = u16::from_le_bytes([head[0x40], head[0x41]]);
     let stride = T::SIZE as u32;
-    if array.element_size(m)? as u32 != stride {
+    if word(DatumArray::ELEMENT_SIZE.offset) != stride {
         return Err(corrupt("element size is not the record's"));
     }
-    let (data, bitmap) = (array.data(m)?, array.bitmap(m)?);
+    let (data, bitmap) = (word(DatumArray::DATA.offset), word(DatumArray::BITMAP.offset));
+    let valid = head[VALID as usize] != 0;
     let mut words = vec![0u8; (high.div_ceil(32) * 4) as usize];
     if high > 0 {
         m.read_bytes(bitmap, &mut words)?;
@@ -267,7 +272,7 @@ fn import_pool<T: RecordImage + 'static, M: Mem + ?Sized>(
         }
     };
     // The header's valid byte: `data_make_valid` sets it, the map's disposal clears it.
-    pool.set_valid(Off::<u8>::new(VALID).read(m, addr)? != 0);
+    pool.set_valid(valid);
     Ok(Some(pool))
 }
 

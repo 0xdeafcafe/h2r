@@ -462,7 +462,10 @@ Two feeders, read from the disassembly:
   `[[0x4e6948]+8] == 3` (`0x125797`). At 44.1 kHz stereo PCM16, 16 KB is
   93 ms, so two packets ride out a poll that comes a frame late, but not
   two frames late at 30 Hz with jitter. A source with data waiting also
-  feeds at once from the read path (`0x22077d`).
+  feeds at once from the read path (`0x22077d`). The sound table's feed
+  plays these sounds on host streams instead, fed from a thread of its own
+  1 s ahead, so a slow frame starves none of them
+  ([sound-instances.md](../../rewrites/sim-sound/sound-instances.md#mixer-feed)).
 - **Voice streams** (`DirectSoundCreateStream` at `0x335ed3`, flags
   `0x40000000`) are 8 kHz mono PCM16, `dwMaxAttachedPackets = 2`, and are
   refilled only from their completion callback: `0x335d82` → `0x335d38`

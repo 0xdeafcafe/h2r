@@ -251,7 +251,7 @@ fn graph_stages(
         add(contact::plan(ops, cameras, scene));
     }
     add(reflections::plan(ops, cameras, *options, reflections::march()));
-    add(shadows::plan(ops, cameras, scene));
+    add(shadows::plan(ops, cameras, scene, options.shadows));
     add(particles::plan(ops, cameras));
     add(ribbons::plan(ops, cameras, scene));
     add(bodies::plan(ops, cameras));
@@ -555,7 +555,7 @@ impl<'a, 'g> Walk<'a, 'g> {
             stages: [None, None, None, None],
             single_display: true,
             lighting: self.options.lighting,
-            sharp_shadows: self.options.shadows != crate::options::Shadows::Retail,
+            sharp_shadows: matches!(self.options.shadows, crate::options::Shadows::High | crate::options::Shadows::Ultra),
             reflections,
             tile_edges: self.tile_edges(),
             copy: TargetCopy::Display,

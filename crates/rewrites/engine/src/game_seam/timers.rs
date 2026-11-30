@@ -165,4 +165,36 @@ mod tests {
         scatter(&mut g, &state).unwrap();
         assert_eq!(read(&g).unwrap(), state);
     }
+
+    /// The bug of Cairo and Outskirts: the AI's team tests read a default game store, so after the
+    /// script's `(ai_allegiance player human)` every pair still stood apart and the marines shot
+    /// the player. The AI's view of the store (`game_seam::ai_view`) holds the pair the guest's
+    /// `1df6c0` set, and the AI's `bfe60` bit for it is set (allied, `1df560` false).
+    #[test]
+    fn the_ai_view_holds_the_pair_an_allegiance_set() {
+        use crate::game_seam::engine::tests::{E, guest as game};
+        const PLAYER: i16 = 0;
+        const HUMAN: i16 = 1;
+        let mut g = game();
+        g.map(S, 0x1000).map(TABLE & !0xfff, 0x1000);
+        g.put_u32(TABLE, S).put_u32(E + 8, 1);
+        let before = crate::game_seam::ai_view(&g).unwrap();
+        assert!(!bit(&before.timers.pairs_b, PLAYER * 16 + HUMAN), "no allegiance before the script");
+        // What `2742f0` -> `1df6c0` leaves in the guest's table.
+        let mut state = timers::State::default();
+        let _ = sim_ai::pair_timers::f1df6c0(&mut state, 1, &sim_ai::limits::Limits::RETAIL, PLAYER, HUMAN, 0, 0, -1, u16::MAX);
+        scatter(&mut g, &state).unwrap();
+        let view = crate::game_seam::ai_view(&g).unwrap();
+        assert_eq!(view.inputs.engine.map(|e| e.mode), Some(1));
+        assert_eq!(view.timers, state, "the AI reads the live table, not a default store");
+        assert!(bit(&view.timers.pairs_b, PLAYER * 16 + HUMAN) && bit(&view.timers.pairs_b, HUMAN * 16 + PLAYER));
+        // Outside the campaign the tests take no matrix: a missing table is no fault.
+        let mut m = game();
+        m.put_u32(E + 8, 2);
+        assert_eq!(crate::game_seam::ai_view(&m).unwrap().timers, timers::State::default());
+    }
+
+    fn bit(words: &[u32; PAIR_WORDS], index: i16) -> bool {
+        words[(index >> 5) as usize] >> (index & 31) & 1 != 0
+    }
 }

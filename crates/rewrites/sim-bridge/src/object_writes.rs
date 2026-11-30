@@ -14,12 +14,20 @@
 //! is always seen.
 //!
 //! The pages vouch for a table only when it was read at the drain just
-//! before this one: a nested entry (a callout's guest code calling another
-//! entry) drains in between, and a table read before that drain is then
-//! compared in whole, never trusted. A memory that is not the runtime's
-//! (a test's) has no watch, and every body is compared. Debug builds and
+//! before this one, which the table carries ([`ObjectTable::read_at`]): a
+//! nested entry (a callout's guest code calling another entry) drains in
+//! between, and a table read before that drain is then compared in whole,
+//! never trusted. A memory that is not the runtime's (a test's) has no
+//! watch, and every body is compared. Debug builds and
 //! `H2_OBJECTS_COMPARE` check each in-place read against a whole import.
+//!
+//! [`ObjectReads`] is the reader over one watch: the entries' tables and
+//! their callouts' reads ([`sync`], `sim_ai_host::take_stores`) share one,
+//! and the world's callout seam (`crate::world::import_object_table_watched`)
+//! has its own, so neither's drains break the other's vouch.
 
+use std::cell::Cell;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{LazyLock, Mutex, MutexGuard};
 
 use guest_layout::memory::GuestMemory;
@@ -27,29 +35,23 @@ use runtime::{DirtyRange, Guest, WatchId};
 use sim_objects::heap::BLOCK_HEADER;
 use sim_objects::{AnyWritten, ObjectTable, Unwritten};
 
-/// The watch's owner name.
+/// The entries' watch's owner name.
 const OWNER: &str = "sim-ai entry objects";
 const PAGE_SHIFT: u32 = 12;
 
 /// Tables held at most: the outer entry's and a nested entry's.
 const HELD: usize = 2;
 
-/// A table an entry holds, and the drain it agrees with the guest at
-/// (`None`: no drain vouches for it).
-struct Held {
-    table: ObjectTable,
-    at: Option<u64>,
+/// The tables between entries and the reader over the guest's writes.
+pub struct EntryObjects {
+    held: Vec<ObjectTable>,
+    reads: ObjectReads,
 }
 
-/// The tables between entries and the watch over the guest's writes.
-#[derive(Default)]
-pub struct EntryObjects {
-    held: Vec<Held>,
-    writes: ObjectWrites,
-    /// Whole imports made, for the tests.
-    imports: u64,
-    /// Reads the watch vouched for, for the tests.
-    vouched: u64,
+impl Default for EntryObjects {
+    fn default() -> Self {
+        Self { held: Vec::new(), reads: ObjectReads::new(OWNER) }
+    }
 }
 
 static ENTRY_OBJECTS: LazyLock<Mutex<EntryObjects>> = LazyLock::new(Default::default);
@@ -58,50 +60,99 @@ fn lock() -> MutexGuard<'static, EntryObjects> {
     ENTRY_OBJECTS.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// The object table an entry runs on, as the guest has it now, and the drain
-/// to [`put`] it back with.
-pub fn take(m: &mut dyn GuestMemory) -> (ObjectTable, Option<u64>) {
+/// The object table an entry runs on, as the guest has it now.
+pub fn take(m: &mut dyn GuestMemory) -> ObjectTable {
     lock().take(m)
 }
 
 /// The entry's table back, after its scatter: the next entry starts from it.
-pub fn put(table: ObjectTable, at: Option<u64>) {
-    lock().put(table, at)
+pub fn put(table: ObjectTable) {
+    lock().put(table)
+}
+
+/// An entry's `table` read again after one of its callouts, over the
+/// entries' watch: what the callee wrote is read, and a body on a page no
+/// store reached is kept.
+pub fn sync(m: &mut dyn GuestMemory, table: &mut ObjectTable) {
+    lock().reads.sync(m, table)
 }
 
 impl EntryObjects {
     /// [`take`]: the freshest held table read again in place, with the
     /// watch's pages when it vouches for it; a whole import when none is
     /// held or the guest's array is another one.
-    pub fn take(&mut self, m: &mut dyn GuestMemory) -> (ObjectTable, Option<u64>) {
-        let held = self.held.pop();
-        if m.machine().is_none() {
-            let (table, imported) = sync(&*m, held.map(|h| h.table), &AnyWritten);
-            self.imports += u64::from(imported);
-            return (table, None);
-        }
-        let g = m.machine_mut().expect("a memory with a machine lends it");
-        let since = self.writes.drain(g);
-        let vouched = held.as_ref().is_some_and(|h| h.at.is_some() && h.at == since);
-        let (table, imported) = {
-            let guest: &Guest = g;
-            let pages = Pages { writes: &self.writes, guest };
-            let unwritten: &dyn Unwritten = if vouched { &pages } else { &AnyWritten };
-            sync(guest, held.map(|h| h.table), unwritten)
-        };
-        self.imports += u64::from(imported);
-        self.vouched += u64::from(vouched);
-        let at = self.writes.watch(g, &table);
-        (table, at)
+    pub fn take(&mut self, m: &mut dyn GuestMemory) -> ObjectTable {
+        let mut table = self.held.pop().unwrap_or_default();
+        self.reads.sync(m, &mut table);
+        table
     }
 
-    /// [`put`]. A table with a write not scattered is not vouched for.
-    pub fn put(&mut self, table: ObjectTable, at: Option<u64>) {
-        let at = at.filter(|_| !table.is_dirty());
-        self.held.push(Held { table, at });
+    /// [`put`]. A table with a write not scattered is read whole next time
+    /// (`ObjectTable::resync_with` trusts no vouch for a dirty table).
+    pub fn put(&mut self, table: ObjectTable) {
+        self.held.push(table);
         if self.held.len() > HELD {
             self.held.remove(0);
         }
+    }
+
+    /// Whole imports made so far.
+    pub fn imports(&self) -> u64 {
+        self.reads.imports
+    }
+
+    /// Reads the write watch vouched for so far.
+    pub fn vouched(&self) -> u64 {
+        self.reads.vouched
+    }
+}
+
+/// Each reader's number, the first half of [`ObjectTable::read_at`].
+static NEXT_READER: AtomicU32 = AtomicU32::new(1);
+
+/// A reader of object tables over one write watch: a table it read is
+/// stamped with the drain it agrees with the guest at
+/// ([`ObjectTable::set_read_at`]), and the next drain vouches for it when
+/// the stamp is that drain's.
+pub struct ObjectReads {
+    id: u32,
+    writes: ObjectWrites,
+    /// Whole imports made, for the tests.
+    imports: u64,
+    /// Reads the watch vouched for, for the tests.
+    vouched: u64,
+}
+
+impl ObjectReads {
+    /// A reader whose subscription is named `owner`.
+    pub fn new(owner: &'static str) -> Self {
+        Self { id: NEXT_READER.fetch_add(1, Ordering::Relaxed), writes: ObjectWrites::new(owner), imports: 0, vouched: 0 }
+    }
+
+    /// `table` brought up to the guest: read again in place, the watch's
+    /// pages vouching for what the guest left alone when the table was read
+    /// at this watch's previous drain, else every body compared; a whole
+    /// import in its place when the guest's array is another one. Leaves
+    /// the table clean and stamped with this drain.
+    pub fn sync(&mut self, m: &mut dyn GuestMemory, table: &mut ObjectTable) {
+        if m.machine().is_none() {
+            self.imports += u64::from(sync_table(&*m, table, &AnyWritten));
+            table.set_read_at(None);
+            return;
+        }
+        let g = m.machine_mut().expect("a memory with a machine lends it");
+        let since = self.writes.drain(g);
+        let vouched = since.is_some() && table.read_at() == since.map(|n| (self.id, n));
+        let imported = {
+            let guest: &Guest = g;
+            let pages = Pages { writes: &self.writes, guest };
+            let unwritten: &dyn Unwritten = if vouched { &pages } else { &AnyWritten };
+            sync_table(guest, table, unwritten)
+        };
+        self.imports += u64::from(imported);
+        self.vouched += u64::from(vouched);
+        let at = self.writes.watch(g, table);
+        table.set_read_at(at.map(|n| (self.id, n)));
     }
 
     /// Whole imports made so far.
@@ -115,24 +166,22 @@ impl EntryObjects {
     }
 }
 
-/// `held` read again in place, `unwritten` vouching for what the guest left
-/// alone, or a whole import in its place (`true`) when none is held or the
-/// guest's array is another one.
-fn sync(m: &dyn GuestMemory, held: Option<ObjectTable>, unwritten: &dyn Unwritten) -> (ObjectTable, bool) {
-    if let Some(mut t) = held
-        && matches!(t.resync_with(m, unwritten), Ok(true))
-    {
+/// `table` read again in place, `unwritten` vouching for what the guest
+/// left alone, or replaced by a whole import (`true`) when the guest's
+/// array is another one, or none was read into it yet.
+fn sync_table(m: &dyn GuestMemory, table: &mut ObjectTable, unwritten: &dyn Unwritten) -> bool {
+    if matches!(table.resync_with(m, unwritten), Ok(true)) {
         if cfg!(debug_assertions) || crate::world::objects_compare_on() {
-            crate::world::assert_resync_is_import(m, &t);
+            crate::world::assert_resync_is_import(m, table);
         }
-        return (t, false);
+        return false;
     }
-    let table = match ObjectTable::import(m) {
+    *table = match ObjectTable::import(m) {
         Ok(Some(t)) => t,
         Ok(None) | Err(sim_objects::ImportError::Fault(_)) => ObjectTable::default(),
-        Err(e) => panic!("sim-ai entry: the guest's objects array is corrupt: {e:?}"),
+        Err(e) => panic!("objects: the guest's objects array is corrupt: {e:?}"),
     };
-    (table, true)
+    true
 }
 
 /// One subscription to the guest's writes on the objects' pages.
@@ -146,10 +195,15 @@ struct Watch {
     span: Option<(u32, u32)>,
 }
 
+/// What [`Pages`] knows of a virtual page, from the last drain.
+const UNKNOWN: u8 = 0;
+const CLEAN: u8 = 1;
+const WRITTEN: u8 = 2;
+
 /// The write watch over the bodies and block headers, and the pages the
 /// last drain found written.
-#[derive(Default)]
 struct ObjectWrites {
+    owner: &'static str,
     watch: Option<Watch>,
     /// Drains so far: a table read right after drain `n` is vouched for by
     /// drain `n + 1`'s pages.
@@ -157,9 +211,29 @@ struct ObjectWrites {
     ranges: Vec<DirtyRange>,
     /// Physical pages written, one bit each, from the last drain.
     written: Vec<u64>,
+    /// The last drain found no page written.
+    clean: bool,
+    /// Each virtual page of the watched span, from `memo_base`: [`UNKNOWN`]
+    /// until [`Pages`] first asks, then [`CLEAN`] or [`WRITTEN`], so a page
+    /// many bodies and block headers share is folded once per drain.
+    memo: Vec<Cell<u8>>,
+    memo_base: u32,
 }
 
 impl ObjectWrites {
+    fn new(owner: &'static str) -> Self {
+        Self {
+            owner,
+            watch: None,
+            drains: 0,
+            ranges: Vec::new(),
+            written: Vec::new(),
+            clean: false,
+            memo: Vec::new(),
+            memo_base: 0,
+        }
+    }
+
     /// Take the pages written since the last drain. `Some(n)`: they are
     /// every write since drain `n`. `None`: the subscription is new (none,
     /// or the guest's layout or the sim moved), and vouches for nothing.
@@ -182,14 +256,23 @@ impl ObjectWrites {
                     self.written[word] |= 1 << (page % 64);
                 }
             }
+            self.clean = self.ranges.is_empty();
+            self.memo.clear();
+            if let Some((lo, hi)) = w.span {
+                self.memo_base = lo >> PAGE_SHIFT;
+                let pages = ((hi - 1) >> PAGE_SHIFT) - self.memo_base + 1;
+                self.memo.resize(pages as usize, Cell::new(UNKNOWN));
+            }
             return Some(since);
         }
+        self.clean = false;
+        self.memo.clear();
         for (id, owner) in g.write_watch_owners() {
-            if owner == OWNER {
+            if owner == self.owner {
                 g.unsubscribe_writes(id);
             }
         }
-        self.watch = Some(Watch { id: g.subscribe_writes(OWNER), epoch, span: None });
+        self.watch = Some(Watch { id: g.subscribe_writes(self.owner), epoch, span: None });
         None
     }
 
@@ -246,11 +329,34 @@ impl Unwritten for Pages<'_> {
         if len == 0 || addr < lo || end > hi {
             return false;
         }
+        if self.writes.clean {
+            return true;
+        }
         (addr >> PAGE_SHIFT..=(end - 1) >> PAGE_SHIFT).all(|page| {
-            let Some(folded) = self.guest.fold_address(page << PAGE_SHIFT) else { return false };
-            let p = ((folded & 0x7fff_ffff) >> PAGE_SHIFT) as usize;
-            self.writes.written.get(p / 64).is_none_or(|w| w & (1 << (p % 64)) == 0)
+            let at = page.checked_sub(self.writes.memo_base);
+            let Some(memo) = at.and_then(|i| self.writes.memo.get(i as usize)) else {
+                return self.page_unwritten(page);
+            };
+            match memo.get() {
+                CLEAN => true,
+                WRITTEN => false,
+                _ => {
+                    let clean = self.page_unwritten(page);
+                    memo.set(if clean { CLEAN } else { WRITTEN });
+                    clean
+                }
+            }
         })
+    }
+}
+
+impl Pages<'_> {
+    /// Whether the physical page behind virtual page `page` was not written
+    /// since the last drain.
+    fn page_unwritten(&self, page: u32) -> bool {
+        let Some(folded) = self.guest.fold_address(page << PAGE_SHIFT) else { return false };
+        let p = ((folded & 0x7fff_ffff) >> PAGE_SHIFT) as usize;
+        self.writes.written.get(p / 64).is_none_or(|w| w & (1 << (p % 64)) == 0)
     }
 }
 

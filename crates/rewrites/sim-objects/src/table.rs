@@ -101,6 +101,12 @@ pub struct ObjectTable {
     imported: Baseline,
     /// The buffers a read of the guest reuses ([`Self::read_in`]); not state.
     bufs: ReadBufs,
+    /// The write watch's drain this table last agreed with the guest at
+    /// (`(watch, drain)`, set by the watch's reader in `sim-bridge`), so a
+    /// later drain of the same watch vouches for the pages written since;
+    /// `None` for a table no watch read. Not state: a new or decoded table
+    /// has none.
+    read_at: Option<(u32, u64)>,
 }
 
 /// Each slot's body as the guest last had it when the table read it, by
@@ -170,6 +176,7 @@ impl ObjectTable {
             data_addr: 0,
             imported: Baseline::default(),
             bufs: ReadBufs::default(),
+            read_at: None,
         }
     }
 
@@ -203,6 +210,29 @@ impl ObjectTable {
     }
     pub fn heap_mut(&mut self) -> &mut BlockPool {
         &mut self.heap
+    }
+    /// The write watch's drain the table last agreed with the guest at
+    /// (`(watch, drain)`), `None` when no watch read it.
+    pub fn read_at(&self) -> Option<(u32, u64)> {
+        self.read_at
+    }
+    /// Note the write watch's drain the table agrees with the guest at:
+    /// the watch's reader sets it right after it read the table.
+    pub fn set_read_at(&mut self, at: Option<(u32, u64)>) {
+        self.read_at = at;
+    }
+    /// [`Self::scatter_slots_at`] for the dirty slots alone, and the table
+    /// clean when they went: what a seam writes before a guest call, so the
+    /// bodies the table left alone keep their pages unwritten for the next
+    /// watched read (docs/rewrites/sim-objects/sim-rewrite-objects.md,
+    /// "Reading the guest again"). Nothing when the table is clean.
+    pub fn scatter_dirty_at<M: MemMut + ?Sized>(&self, m: &mut M, site: &'static str) -> Result<(), Fault> {
+        if !self.is_dirty() {
+            return Ok(());
+        }
+        self.scatter_slots_at(m, &self.dirty_slots(), site)?;
+        self.clear_dirty();
+        Ok(())
     }
     /// The guest array's data address, 0 before an import read it.
     pub fn data_addr(&self) -> u32 {
@@ -386,7 +416,7 @@ impl ObjectTable {
         for (h, r) in pool.iter() {
             imported.set(h.index(), &r.body);
         }
-        Ok(Self { pool, name: self.name, heap, data_addr, imported, bufs: ReadBufs::default() })
+        Ok(Self { pool, name: self.name, heap, data_addr, imported, bufs: ReadBufs::default(), read_at: None })
     }
 
     /// The table the guest's objects array holds now (`global::OBJECTS`):
