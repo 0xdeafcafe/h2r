@@ -459,6 +459,7 @@ pub fn leaf_0016c2f0(m: &mut dyn GuestMemory, ticks: u16, point: u16) -> Result<
     let x = X87::new(CONTROL);
     m.set_u32(at(0x14), x.fist32(x.load32(length)) as u32)?;
     m.set_u32(at(0x3c), u32::MAX)?;
+    #[cfg(feature = "runtime-glue")]
     crate::sim_seats::camera::frame::queue_immediate();
     Ok(())
 }
