@@ -456,7 +456,10 @@ impl Worker {
         // ("Shadows", docs/graphics/graphics-options.md).
         let compares = key.layer == native_render::shadow_look::RECEIVER_LAYER
             && look.textures.contains(&LightStage::DepthShadow);
-        let (program, sharp, buffer) = match (key.model, model) {
+        // In Lighting Dynamic it also gets the local lights' lookup in place
+        // of the compare (docs/graphics/dynamic-lighting.md, slice 6).
+        let dynamic = compares && native_render::sun_world::receive_enabled();
+        let (program, sharp, local, buffer) = match (key.model, model) {
             (Some((model, section)), Some(lights)) => {
                 let class = key.vertex_class;
                 let section = lights
@@ -503,7 +506,15 @@ impl Worker {
                         compile_light_model(&look, code, buffer.provided(), buffer.fetch())
                     }
                 };
-                (compile(false), compares.then(|| compile(true)), Some(index))
+                let local = dynamic.then(|| {
+                    native_render::shadow_look::compile_receiver_model_local(
+                        &look,
+                        code,
+                        buffer.provided(),
+                        buffer.fetch(),
+                    )
+                });
+                (compile(false), compares.then(|| compile(true)), local, Some(index))
             }
             (None, None) => {
                 let code = self
@@ -523,15 +534,19 @@ impl Worker {
                         compile_light(&look, code)
                     }
                 };
-                (compile(false), compares.then(|| compile(true)), None)
+                let local = dynamic.then(|| native_render::shadow_look::compile_receiver_local(&look, code));
+                (compile(false), compares.then(|| compile(true)), local, None)
             }
             _ => return Err(Keep::Unsupported("light geometry unavailable")),
         };
         let compiled = self.compiled(program, animation.clone(), model)?;
         let sharp = sharp
+            .map(|program| self.compiled(program, animation.clone(), model).map(Arc::new))
+            .transpose()?;
+        let local = local
             .map(|program| self.compiled(program, animation, model).map(Arc::new))
             .transpose()?;
-        let compiled = Compiled { sharp, ..compiled };
+        let compiled = Compiled { sharp, local, ..compiled };
         Ok(Resolved {
             compiled: Arc::new(compiled),
             buffer,
@@ -596,7 +611,7 @@ impl Worker {
                 gpu
             }
         };
-        Ok(Compiled { program, gpu, sharp: None })
+        Ok(Compiled { program, gpu, sharp: None, local: None })
     }
 }
 

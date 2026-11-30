@@ -24,7 +24,9 @@
 //! buffers are [`GpuLight`] and [`GpuFace`], and its depth array is
 //! [`LocalShadowMaps::map`].
 
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 
 use bytemuck::{Pod, Zeroable};
 use frame_scene::{Light, LightVolume};
@@ -187,6 +189,195 @@ pub fn plan(sources: &[Source], max_layers: u32) -> Plan {
 /// The depth array's layers the device allows, up to [`LAYER_CEILING`].
 pub fn max_layers(device: &wgpu::Device) -> u32 {
     device.limits().max_texture_array_layers.min(LAYER_CEILING)
+}
+
+/// A light offered to a view's plan: its datum, its source and how bright
+/// it is. Host lights have no datum and are not offered.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Candidate {
+    pub handle: u32,
+    pub source: Source,
+    /// The light's intensity over the brighter of its two colours' luma.
+    pub brightness: f32,
+}
+
+impl Candidate {
+    /// `light` as a candidate; `None` for a host light or one with no
+    /// [`Source`].
+    pub fn of(light: &Light) -> Option<Self> {
+        if light.host.is_some() {
+            return None;
+        }
+        let source = Source::of(light)?;
+        let c = light.candidate.as_ref()?;
+        let luma = |v: [f32; 3]| 0.299 * v[0] + 0.587 * v[1] + 0.114 * v[2];
+        let brightness = c.intensity.max(0.0) * luma(c.colour_a).max(luma(c.colour_b));
+        Some(Self { handle: light.handle, source, brightness: if brightness.is_finite() { brightness } else { 0.0 } })
+    }
+}
+
+/// Puts the lights that matter most to the view at `eye` first, the order
+/// [`plan`] gives layers in: the distance from the eye to the edge of the
+/// light's reach (0 inside it) ascending, then the brighter light, then the
+/// lower datum, so the order is the same from frame to frame. A light with
+/// a position that is not finite goes last.
+pub fn rank(candidates: &mut [Candidate], eye: [f32; 3]) {
+    let reach = |c: &Candidate| {
+        let d: f32 = (0..3).map(|i| (c.source.position[i] - eye[i]).powi(2)).sum::<f32>().sqrt();
+        if d.is_finite() { (d - c.source.radius).max(0.0) } else { f32::INFINITY }
+    };
+    candidates.sort_by(|a, b| {
+        reach(a)
+            .total_cmp(&reach(b))
+            .then(b.brightness.total_cmp(&a.brightness))
+            .then(a.handle.cmp(&b.handle))
+    });
+}
+
+/// What [`plan`] made of ranked `candidates`: each placed light's datum
+/// and its record's index, and the data of the lights that found no
+/// layers.
+pub fn slots(candidates: &[Candidate], plan: &Plan) -> (HashMap<u32, u32>, Vec<u32>) {
+    let mut placed = HashMap::new();
+    let refused = plan.refused.iter().map(|&i| candidates[i].handle).collect();
+    for (i, c) in candidates.iter().enumerate() {
+        if !plan.refused.contains(&i) {
+            placed.insert(c.handle, i as u32);
+        }
+    }
+    (placed, refused)
+}
+
+/// The depth layers of a frame's [`Plan`], to be drawn into a submission
+/// (see [`LocalShadowMaps::pass`]).
+pub struct LocalPass {
+    layers: Arc<Vec<wgpu::TextureView>>,
+    plan: Plan,
+}
+
+impl LocalPass {
+    /// Faces the pass draws.
+    pub fn faces(&self) -> usize {
+        self.plan.faces.len()
+    }
+
+    /// Draws the faces: the world, then `casters`, each layer cleared to
+    /// far first.
+    pub fn record(
+        &self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        depth: &SunDepth,
+        world: &SunGeometry,
+        casters: &[SunMesh],
+    ) {
+        let faces: Vec<(&wgpu::TextureView, [[f32; 4]; 4])> =
+            self.plan.faces.iter().zip(self.layers.iter()).map(|(f, view)| (view, f.rows)).collect();
+        depth.record_faces(device, encoder, &faces, world, casters);
+    }
+}
+
+/// What a view's local lights give the passes that look them up: the
+/// frame's buffers and depth array, and each placed light's record
+/// ([`publish`]). A light pass's texture group takes them at
+/// [`shaders::psh::LOCAL_RECEIVE_BINDINGS`].
+#[derive(Clone)]
+pub struct Published {
+    /// Differs for each publication, so a pass keeps its group for the one it
+    /// was made with.
+    pub generation: u64,
+    pub lights: wgpu::Buffer,
+    pub faces: wgpu::Buffer,
+    pub map: wgpu::TextureView,
+    pub compare: wgpu::Sampler,
+    /// Each placed light's datum to its record's index.
+    pub slots: Arc<HashMap<u32, u32>>,
+}
+
+impl Published {
+    /// The record index of the light with datum `handle`; `None` for a light
+    /// the plan did not place.
+    pub fn slot(&self, handle: u32) -> Option<u32> {
+        self.slots.get(&handle).copied()
+    }
+
+    /// The entries of [`receive_layout_entries`]'s bindings.
+    pub fn receive_entries(&self) -> [wgpu::BindGroupEntry<'_>; 4] {
+        let [lights, faces, map, compare] = shaders::psh::LOCAL_RECEIVE_BINDINGS;
+        [
+            wgpu::BindGroupEntry { binding: lights, resource: self.lights.as_entire_binding() },
+            wgpu::BindGroupEntry { binding: faces, resource: self.faces.as_entire_binding() },
+            wgpu::BindGroupEntry { binding: map, resource: wgpu::BindingResource::TextureView(&self.map) },
+            wgpu::BindGroupEntry { binding: compare, resource: wgpu::BindingResource::Sampler(&self.compare) },
+        ]
+    }
+}
+
+/// The lookup's layout entries at [`shaders::psh::LOCAL_RECEIVE_BINDINGS`],
+/// for a light pass's texture group
+/// ([`shaders::psh::PixelOptions::local_shadow`]).
+pub fn receive_layout_entries() -> [wgpu::BindGroupLayoutEntry; 4] {
+    let [lights, faces, map, compare] = LocalShadowMaps::layout_entries();
+    let [bl, bf, bm, bc] = shaders::psh::LOCAL_RECEIVE_BINDINGS;
+    [
+        wgpu::BindGroupLayoutEntry { binding: bl, ..lights },
+        wgpu::BindGroupLayoutEntry { binding: bf, ..faces },
+        wgpu::BindGroupLayoutEntry { binding: bm, ..map },
+        wgpu::BindGroupLayoutEntry { binding: bc, ..compare },
+    ]
+}
+
+/// The lights each game view's light stages draw this frame, by view.
+static OFFERS: Mutex<Vec<(u8, Vec<Candidate>)>> = Mutex::new(Vec::new());
+
+/// Offers `candidates`, the lights the stages of game view `view` draw, to
+/// the view's world stage, which plans them when it records
+/// ([`take_offer`]). Each offer replaces the view's last.
+pub fn offer(view: u8, candidates: Vec<Candidate>) {
+    let mut all = OFFERS.lock().unwrap_or_else(|e| e.into_inner());
+    match all.iter_mut().find(|(v, _)| *v == view) {
+        Some((_, c)) => *c = candidates,
+        None => all.push((view, candidates)),
+    }
+}
+
+/// Takes what was [`offer`]ed for game view `view`: nothing when its light
+/// stages offered nothing since the last take.
+pub fn take_offer(view: u8) -> Vec<Candidate> {
+    let mut all = OFFERS.lock().unwrap_or_else(|e| e.into_inner());
+    match all.iter().position(|(v, _)| *v == view) {
+        Some(i) => all.swap_remove(i).1,
+        None => Vec::new(),
+    }
+}
+
+/// Each device's latest [`Published`].
+static PUBLISHED: Mutex<Vec<(wgpu::Device, Published)>> = Mutex::new(Vec::new());
+static GENERATION: AtomicU64 = AtomicU64::new(1);
+
+/// Makes `published` the frame the light passes on `device` look up, until
+/// the next view's. The world stage publishes when it records its view,
+/// and the view's light stages record after it.
+pub fn publish(device: &wgpu::Device, mut published: Published) {
+    published.generation = GENERATION.fetch_add(1, Ordering::Relaxed);
+    let mut all = PUBLISHED.lock().unwrap_or_else(|e| e.into_inner());
+    match all.iter_mut().find(|(d, _)| d == device) {
+        Some((_, p)) => *p = published,
+        None => all.push((device.clone(), published)),
+    }
+}
+
+/// Takes `device`'s [`publish`]ed frame back, for a view that has none: the
+/// light passes then draw their receivers as nothing (lit).
+pub fn withdraw(device: &wgpu::Device) {
+    let mut all = PUBLISHED.lock().unwrap_or_else(|e| e.into_inner());
+    all.retain(|(d, _)| d != device);
+}
+
+/// `device`'s latest [`publish`]ed frame.
+pub fn published(device: &wgpu::Device) -> Option<Published> {
+    let all = PUBLISHED.lock().unwrap_or_else(|e| e.into_inner());
+    all.iter().find(|(d, _)| d == device).map(|(_, p)| p.clone())
 }
 
 /// The local lights' depth array, comparison sampler and per-frame
@@ -356,6 +547,25 @@ impl LocalShadowMaps {
         ]
     }
 
+    /// `plan`'s faces to be drawn later ([`LocalPass::record`]), over the
+    /// layers [`Self::prepare`] made for it.
+    pub fn pass(&self, plan: Plan) -> LocalPass {
+        LocalPass { layers: Arc::clone(&self.layers), plan }
+    }
+
+    /// The frame [`Self::prepare`] made, for [`publish`]: `slots` from
+    /// [`slots`].
+    pub fn published(&self, slots: HashMap<u32, u32>) -> Published {
+        Published {
+            generation: 0,
+            lights: self.lights.clone(),
+            faces: self.faces.clone(),
+            map: self.map.clone(),
+            compare: self.compare.clone(),
+            slots: Arc::new(slots),
+        }
+    }
+
     /// Layers the array holds.
     pub fn capacity(&self) -> u32 {
         self.capacity
@@ -461,5 +671,81 @@ mod tests {
         let s = Source::frustum(cone);
         assert!(s.radius > 10.0 && s.radius < 10.0 * 1.75);
         assert_eq!(s.position, [0.0; 3]);
+    }
+
+    /// A guest light (a host light's record with a datum) at `origin`.
+    fn light(handle: u32, origin: [f32; 3], radius: f32, intensity: f32) -> Light {
+        let mut l = Light::host_light(0, origin, [1.0; 3], radius);
+        l.host = None;
+        l.handle = handle;
+        l.candidate.as_mut().expect("a host light has its record").intensity = intensity;
+        l
+    }
+
+    #[test]
+    fn only_a_guest_light_with_a_volume_is_offered() {
+        let guest = light(7, [1.0, 2.0, 3.0], 5.0, 2.0);
+        let c = Candidate::of(&guest).expect("a sphere light is offered");
+        assert_eq!((c.handle, c.source), (7, Source::sphere([1.0, 2.0, 3.0], 5.0)));
+        assert!((c.brightness - 2.0).abs() < 1e-4, "intensity over unit-luma white: {}", c.brightness);
+        let mut host = guest.clone();
+        host.host = Some(0);
+        assert_eq!(Candidate::of(&host), None, "a host light has no datum and no shadow");
+        let mut none = guest;
+        none.candidate.as_mut().unwrap().volume = None;
+        assert_eq!(Candidate::of(&none), None);
+    }
+
+    #[test]
+    fn the_view_ranks_the_nearest_reach_first_then_the_brighter_then_the_lower_datum() {
+        let at = |handle, x, radius, intensity| Candidate::of(&light(handle, [x, 0.0, 0.0], radius, intensity)).unwrap();
+        // From the origin: reach (distance less radius, 0 inside) 8, 2, 2, 0, 2.
+        let mut got = vec![at(1, 10.0, 2.0, 1.0), at(2, 3.0, 1.0, 1.0), at(3, 3.0, 1.0, 4.0), at(4, 1.0, 5.0, 0.5), at(5, 3.0, 1.0, 1.0)];
+        rank(&mut got, [0.0; 3]);
+        let order: Vec<u32> = got.iter().map(|c| c.handle).collect();
+        assert_eq!(order, [4, 3, 2, 5, 1]);
+        // The same lights from the other side rank the other way.
+        rank(&mut got, [10.0, 0.0, 0.0]);
+        assert_eq!(got[0].handle, 1);
+    }
+
+    #[test]
+    fn a_light_with_no_position_ranks_last() {
+        let near = Candidate::of(&light(1, [2.0, 0.0, 0.0], 1.0, 1.0)).unwrap();
+        let mut gone = near;
+        gone.handle = 2;
+        gone.source.position = [f32::NAN; 3];
+        let mut got = vec![gone, near];
+        rank(&mut got, [0.0; 3]);
+        assert_eq!(got.iter().map(|c| c.handle).collect::<Vec<_>>(), [1, 2]);
+    }
+
+    #[test]
+    fn the_slots_name_the_placed_lights_and_the_refused_ones() {
+        let at = |handle, x| Candidate::of(&light(handle, [x, 0.0, 0.0], 3.0, 1.0)).unwrap();
+        let ranked = [at(10, 0.0), at(11, 1.0), at(12, 2.0)];
+        let sources: Vec<Source> = ranked.iter().map(|c| c.source).collect();
+        // Room for two spheres' six faces each: the third is refused.
+        let p = plan(&sources, 12);
+        let (placed, refused) = slots(&ranked, &p);
+        assert_eq!(placed.get(&10), Some(&0));
+        assert_eq!(placed.get(&11), Some(&1));
+        assert_eq!(placed.get(&12), None, "no record index for a refused light");
+        assert_eq!(refused, [12]);
+        // Its record exists and has no faces, so a lookup of it would read lit.
+        assert_eq!(p.lights[2].info[1], 0.0);
+    }
+
+    #[test]
+    fn a_views_offer_is_taken_once_and_replaced_by_the_next() {
+        let one = Candidate::of(&light(1, [0.0; 3], 3.0, 1.0)).unwrap();
+        let two = Candidate::of(&light(2, [0.0; 3], 3.0, 1.0)).unwrap();
+        assert!(take_offer(201).is_empty(), "nothing offered");
+        offer(201, vec![one]);
+        offer(201, vec![two]);
+        offer(202, vec![one]);
+        assert_eq!(take_offer(201), [two], "the newer offer replaces the older");
+        assert!(take_offer(201).is_empty(), "an offer is used by one world stage");
+        assert_eq!(take_offer(202), [one], "the other view's is its own");
     }
 }

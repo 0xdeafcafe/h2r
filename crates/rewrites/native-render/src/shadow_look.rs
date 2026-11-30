@@ -283,6 +283,25 @@ pub fn compile_receiver_model(
     )
 }
 
+/// [`compile_receiver`] for Lighting Dynamic: each shadow stage takes the
+/// local lights' lookup (`shaders::psh::PixelOptions::local_shadow`) in
+/// place of the map's compare.
+pub fn compile_receiver_local(look: &LightLook, microcode: &[u8]) -> Result<LightProgram, String> {
+    let _scope = crate::program::local_shadow_scope();
+    compile_receiver(look, microcode, true)
+}
+
+/// [`compile_receiver_model`] for Lighting Dynamic ([`compile_receiver_local`]).
+pub fn compile_receiver_model_local(
+    look: &LightLook,
+    microcode: &[u8],
+    provided: u16,
+    fetch: [shaders::vsh::InputFetch; 16],
+) -> Result<LightProgram, String> {
+    let _scope = crate::program::local_shadow_scope();
+    compile_receiver_model(look, microcode, provided, fetch, true)
+}
+
 fn compile(
     look: &LightLook,
     microcode: &[u8],

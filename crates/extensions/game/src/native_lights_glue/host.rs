@@ -101,7 +101,27 @@ impl Glue {
         fpu: engine::light_constants::Fpu,
     ) {
         let Some(ready) = scene_drawn(self.ready(mem)) else { return };
+        // Lighting Dynamic shadows each light the guest draws that has a
+        // source (docs/graphics/dynamic-lighting.md, slice 6): the view's
+        // world stage plans them, ranked for the view, and its receivers
+        // look each up instead of the guest's map or the atlas tile.
+        let dynamic = native_render::sun_world::receive_enabled();
+        if dynamic {
+            let view = mem.u32(engine::render_loop::occlusion::guest::VIEW_INDEX).unwrap_or(0);
+            let offered = lights.iter().filter_map(native_render::local_shadows::Candidate::of).collect();
+            native_render::local_shadows::offer(view as u8, offered);
+        }
         for light in lights {
+            if dynamic && native_render::local_shadows::Source::of(light).is_some() {
+                let Some(draw) = render_bridge::native_lights::chosen::ready(light, true) else {
+                    render_bridge::gap::once(format_args!("one_frame: light {:#x} constants or animated gel", light.handle));
+                    continue;
+                };
+                // A part still loading keeps the light for this frame, as its
+                // other passes are; it never falls back to the guest's map.
+                let _ = scene_drawn(self.shadowed_light(mem, &ready, light, &draw, (clusters, placements), false, true));
+                continue;
+            }
             // A light the view step shadowed draws its shadow sequence;
             // with no caster it draws unshadowed, as the passes drop the
             // shadow byte (`0x0003119b`).
@@ -111,7 +131,7 @@ impl Glue {
                     continue;
                 };
                 let view = (clusters, placements);
-                if scene_drawn(self.shadowed_light(mem, &ready, light, &draw, view, false)) != Some(false) {
+                if scene_drawn(self.shadowed_light(mem, &ready, light, &draw, view, false, false)) != Some(false) {
                     continue;
                 }
             }
@@ -180,7 +200,7 @@ impl Glue {
             kept();
             return None;
         };
-        match scene_drawn(self.shadowed_light(mem, ready, light, &draw, view, true)) {
+        match scene_drawn(self.shadowed_light(mem, ready, light, &draw, view, true, false)) {
             Some(true) => {
                 frame_builder().push(FrameOp::Cone(ConeMark::Drawn));
                 Some(Cones::Unshadowed)
@@ -309,6 +329,11 @@ impl Glue {
     /// the casters, the freeze, layers 11, 14, 12 and 13), or nothing while
     /// a part is loading. `Ok(false)` when it has no caster: nothing is
     /// pushed and the light draws unshadowed.
+    ///
+    /// A `local` light (Lighting Dynamic) takes the world stage's local
+    /// shadow in place of the guest's: no caster draw, target 9 or freeze
+    /// (the plan's faces are drawn by the world stage), its receivers look
+    /// the light up by datum, and it always draws (`Ok(true)`).
     fn shadowed_light(
         &self,
         mem: &mut dyn GuestMemory,
@@ -317,6 +342,7 @@ impl Glue {
         light: &ChosenLight,
         (clusters, placements): (&[u16], &[u16]),
         cone: bool,
+        local: bool,
     ) -> Result<bool, Keep> {
         use frame_types::{Slot, TargetRef};
         let world = ready.lights.get().ok_or(Keep::NoWorld)?;
@@ -342,10 +368,14 @@ impl Glue {
             })
             .collect();
         let groups = shadow::parts(c, &met, &world.materials, &rows);
-        if groups.casters.is_empty() {
+        if groups.casters.is_empty() && !local {
             return Ok(false);
         }
-        let (projection, map) = shadow::projection(scene).map_err(Keep::Unsupported)?;
+        let (projection, map) = if local {
+            ([0; native_render::shadow_look::PROJECTION_DWORDS], shadow::TARGET_9)
+        } else {
+            shadow::projection(scene).map_err(Keep::Unsupported)?
+        };
         let resolve = |layer: usize, parts: &shadow::LayerParts, gel: Option<u32>| -> Result<Vec<Planned>, Keep> {
             let mut out = world.resolve_shadow_parts(layer, parts.world.clone(), gel)?;
             for &(imp, k) in &parts.objects {
@@ -357,7 +387,7 @@ impl Glue {
             }
             Ok(out)
         };
-        let casters = resolve(CASTER_LAYER, &groups.casters, None)?;
+        let casters = if local { Vec::new() } else { resolve(CASTER_LAYER, &groups.casters, None)? };
         let receivers = resolve(RECEIVER_LAYER, &groups.receivers, c.gel)?;
         let opacity = resolve(OPACITY_LAYER, &groups.opacity, c.gel)?;
         let lit = self.lit_prepared(mem, ready, sphere, (clusters, placements), None)?;
@@ -373,6 +403,29 @@ impl Glue {
             p.projection = projected.then_some(projection);
             Ok(Some(p))
         };
+        if local {
+            // The receivers' vertex programs read the shadow block, whose
+            // texture coordinates the lookup does not use.
+            let receivers = prepare(receivers, false)?.map(|mut p| {
+                p.local = Some(scene.handle);
+                p
+            });
+            let opacity = prepare(opacity, false)?;
+            if let Some(p) = receivers {
+                push(&*mem, frame_types::Slot::Opaque, Box::new(RunPass::new(p)));
+            }
+            if let Some(p) = opacity {
+                let scene_targets = (TargetRef::SceneColour, TargetRef::SceneDepth);
+                let bind = |colour, depth| frame_builder().push(FrameOp::Bind { colour, depth });
+                bind(TargetRef::Game(1), TargetRef::SceneDepth);
+                push(&*mem, frame_types::Slot::Opaque, Box::new(RunPass::new(p)));
+                bind(scene_targets.0, scene_targets.1);
+            }
+            if let Some(p) = lit {
+                push(&*mem, frame_types::Slot::Opaque, Box::new(RunPass::new(p)));
+            }
+            return Ok(true);
+        }
         let mut caster = prepare(casters, true)?.ok_or(Keep::Unsupported("a shadowed light with no caster draw"))?;
         let tile = cone.then(|| shadow::Tile::of(scene));
         caster.caster_map = Some(map);

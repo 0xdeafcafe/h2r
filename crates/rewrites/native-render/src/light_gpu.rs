@@ -299,6 +299,11 @@ pub struct LightGpu {
     gel_target_groups: Vec<(wgpu::TextureView, Option<wgpu::BindGroup>)>,
     /// By a frozen shadow-map view and static gel datum.
     shadow_groups: Vec<((wgpu::TextureView, Option<wgpu::TextureView>), Option<wgpu::BindGroup>)>,
+    /// A local receiver's ([`PixelOptions::local_shadow`]), by the
+    /// publication of the lights it looks up and its gel view.
+    local_groups: Vec<((u64, Option<wgpu::TextureView>), Option<wgpu::BindGroup>)>,
+    /// What a local receiver's depth-map stage binds: it samples nothing.
+    blank: wgpu::TextureView,
     /// By target formats, cull and vertex layout (`None` the world's
     /// [`WorldVertex`], else a [`ModelLayout::id`]).
     pipelines: HashMap<PipelineFor, (Arc<PipelineKey>, Arc<PendingPipeline>)>,
@@ -428,6 +433,7 @@ impl LightGpu {
         self.static_groups.clear();
         self.gel_target_groups.clear();
         self.shadow_groups.clear();
+        self.local_groups.clear();
         self.retained = None;
         Ok(())
     }
@@ -496,6 +502,24 @@ impl LightGpu {
                 count: None,
             });
         }
+        // A local receiver also reads the sun's block (the view's rows give
+        // the fragment's world position) and the local lights' lookup.
+        if program.pixel_options.local_shadow {
+            entries.extend(crate::sun_world::SunShared::layout_entries());
+            entries.extend(crate::local_shadows::receive_layout_entries());
+        }
+        let blank = device
+            .create_texture(&wgpu::TextureDescriptor {
+                label: Some("native light blank"),
+                size: wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba8Unorm,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            })
+            .create_view(&wgpu::TextureViewDescriptor::default());
         let textures_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("native light textures"),
             entries: &entries,
@@ -527,6 +551,8 @@ impl LightGpu {
             static_groups: HashMap::new(),
             gel_target_groups: Vec::new(),
             shadow_groups: Vec::new(),
+            local_groups: Vec::new(),
+            blank,
             pipelines: HashMap::new(),
         })
     }
@@ -539,7 +565,10 @@ impl LightGpu {
         engine: &LightTextures,
         gel: Option<&wgpu::TextureView>,
         shadow: Option<&crate::shadow_gpu::SampledMap>,
+        local: Option<&crate::local_shadows::Published>,
     ) -> Option<wgpu::BindGroup> {
+        let local_program = self.program.pixel_options.local_shadow;
+        let sun = if local_program { Some(crate::sun_world::registered(device)?) } else { None };
         let mut views = Vec::new();
         for (n, d) in self.program.dims.iter().enumerate() {
             if d.is_none() {
@@ -551,6 +580,8 @@ impl LightGpu {
                 LightStage::Normalization => engine.normalization.clone()?,
                 LightStage::Attenuation => engine.attenuation.clone()?,
                 LightStage::Gel => gel?.clone(),
+                // A local receiver compares nothing in this stage.
+                LightStage::DepthShadow if local_program => self.blank.clone(),
                 LightStage::DepthShadow => {
                     let map = shadow.filter(|map| map.kind == crate::shadow_gpu::MapKind::Depth)?;
                     map.view.clone()
@@ -573,6 +604,10 @@ impl LightGpu {
                 binding: 2 * *n as u32 + 1,
                 resource: wgpu::BindingResource::Sampler(&self.samplers[*n]),
             });
+        }
+        if let Some(sun) = &sun {
+            entries.extend(sun.entries(None));
+            entries.extend(local?.receive_entries());
         }
         gfx::program::validated_resource(device, || {
             gfx::churn::create_bind_group(
@@ -737,12 +772,24 @@ pub struct LightDraw<'a> {
     pub gel_scale: Option<[f32; 4]>,
     /// The receiver's frozen depth or colour-mask map.
     pub shadow_map: Option<&'a crate::shadow_gpu::SampledMap>,
+    /// The light's record in the frame a local receiver looks up
+    /// ([`LightProgram`] compiled with `PixelOptions::local_shadow`).
+    pub local: Option<LocalDraw<'a>>,
     /// Ranges of the world's indices, or of `model`'s.
     pub ranges: &'a [std::ops::Range<u32>],
     /// Placement rows applied to unplaced structure vertices.
     pub placement: Option<&'a crate::world::ModelRows>,
     /// A model part's buffers and rows; `None` the world's buffers.
     pub model: Option<ModelGeometry<'a>>,
+}
+
+/// A light's place in the published frame of local lights
+/// ([`crate::local_shadows::publish`]).
+#[derive(Clone, Copy)]
+pub struct LocalDraw<'a> {
+    pub frame: &'a crate::local_shadows::Published,
+    /// The light's record index in the frame.
+    pub slot: u32,
 }
 
 impl LightDraw<'_> {
@@ -761,6 +808,10 @@ impl LightDraw<'_> {
         };
         let mut pixel = frame_pixel(&pixel, view);
         apply_gel_scale(&mut pixel, &self.program.stages, self.gel_scale);
+        // The slot the local lookup reads, plus one (`xps.eye.w`).
+        if let Some(local) = &self.local {
+            pixel.eye[3] = (local.slot + 1) as f32;
+        }
         let vertex = match self.placement {
             Some(rows) => crate::program::rigid_vertex(&vertex, view, rows),
             None => frame_vertex(&vertex, view),
@@ -903,6 +954,21 @@ impl LightSet {
             None
         };
         let gel_view = static_gel.and_then(|g| self.gels.get(&g));
+        // A local receiver's group changes with the frame it looks up.
+        if d.program.pixel_options.local_shadow {
+            let frame = d.local.as_ref()?.frame;
+            let gel = d.gel_view.filter(|_| reads_gel).or(gel_view);
+            let key = (frame.generation, gel.cloned());
+            if let Some((_, group)) = pass.local_groups.iter().find(|(cached, _)| cached == &key) {
+                return group.clone().map(|group| (group, false));
+            }
+            let group = pass.textures(device, &self.textures, gel, None, Some(frame));
+            if pass.local_groups.len() == 2 {
+                pass.local_groups.remove(0);
+            }
+            pass.local_groups.push((key, group.clone()));
+            return group.map(|group| (group, true));
+        }
         let group = if let Some(map) = d.shadow_map {
             let key = (map.view.clone(), gel_view.cloned());
             if let Some((_, group)) = pass
@@ -914,7 +980,7 @@ impl LightSet {
             } else {
                 made = true;
                 let gel = static_gel.and_then(|gel| self.gels.get(&gel));
-                let group = pass.textures(device, &self.textures, gel, Some(map));
+                let group = pass.textures(device, &self.textures, gel, Some(map), None);
                 if pass.shadow_groups.len() == 2 {
                     pass.shadow_groups.remove(0);
                 }
@@ -930,7 +996,7 @@ impl LightSet {
                 group.clone()?
             } else {
                 made = true;
-                let group = pass.textures(device, &self.textures, Some(view), None);
+                let group = pass.textures(device, &self.textures, Some(view), None, None);
                 if pass.gel_target_groups.len() == 2 {
                     pass.gel_target_groups.remove(0);
                 }
@@ -946,7 +1012,7 @@ impl LightSet {
                 Some(g) => Some(self.gels.get(&g)?),
                 None => None,
             };
-            let group = pass.textures(device, &self.textures, gel, None);
+            let group = pass.textures(device, &self.textures, gel, None, None);
             pass.static_groups.insert(static_gel, (gel_view.cloned(), group.clone()));
             group?
         };
@@ -1308,6 +1374,7 @@ mod tests {
             gel_view: Some(&gel),
             gel_scale: None,
             shadow_map: None,
+            local: None,
             ranges: std::slice::from_ref(&range),
             placement: None,
             model: None,
@@ -1500,6 +1567,7 @@ mod tests {
                 gel_view: None,
                 gel_scale: None,
                 shadow_map: None,
+                local: None,
                 ranges,
                 placement: None,
                 model: None,
@@ -1742,6 +1810,7 @@ mod tests {
             gel_view: None,
             gel_scale: None,
             shadow_map: None,
+            local: None,
             ranges: std::slice::from_ref(&range),
             placement: Some(&rows),
             model: None,
@@ -1949,6 +2018,7 @@ mod tests {
             gel_view: None,
             gel_scale: None,
             shadow_map: Some(&map),
+            local: None,
             ranges: std::slice::from_ref(&range),
             placement: None,
             model: None,

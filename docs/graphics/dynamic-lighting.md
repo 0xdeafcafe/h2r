@@ -1,6 +1,6 @@
 # Dynamic lighting: a live sun over the baked lightmaps
 
-Status: Partly built. The static BSP census, offline split, single-BSP display atlas replacement, the live sun on the world (slice 3), objects casting (slice 4) and objects receiving (slice 5) and the local lights' shadow maps and lookup (slice 6) have implementations. The per-light passes do not yet read the lookup, and indirect transport modes are designs. The GPU tests of slices 3 to 6 are written and not yet run. The room comparison needs an owner-disc run.
+Status: Partly built. The static BSP census, offline split, single-BSP display atlas replacement, the live sun on the world (slice 3), objects casting (slice 4) and objects receiving (slice 5) and the local lights' shadow maps, lookup and per-light receivers (slice 6) have implementations. Indirect transport modes are designs. The GPU tests of slices 3 to 6 are written and not yet run. The room comparison needs an owner-disc run.
 Code: `crates/apps/cli/src/lighting/census.rs` and `crates/apps/cli/src/lighting/solver/`. The entry point is `crates/apps/cli/src/lighting/split.rs`. The live sun: `crates/rewrites/native-render/src/sun_world.rs` (cascade fit, `SunBlock`, `SunDepth`, `caster_meshes`), `program.rs` (`ProgramSet::install_sun`, the sun arm), `gpu.rs` (`GpuWorld::sun_frame`), `crates/formats/shaders/src/psh/wgsl.rs` (`PixelOptions::sun_stage`, `SUN_WGSL`), `crates/extensions/game/src/relight.rs` (`load_sun`) and `native_world_glue.rs`. Objects receiving: `sun_world.rs` (`direct_share`, `receive_enabled`, `SunShared::receive_*`), `PixelOptions::sun_receive` and `sun_receive_wgsl` in `wgsl.rs`, `object_program.rs` (`receives_sun`, `object_pixel_uniforms`), `object_program_gpu.rs` (`Shared::sun_group`, `LitObjects::set_sun_live`) and `native_objects_glue.rs`. Local lights: `crates/rewrites/native-render/src/local_shadows.rs` (`Source`, `plan`, `cube_face`, `LocalShadowMaps`), `SunDepth::record_faces` in `sun_world.rs` and `shaders::psh::LOCAL_SHADOW_WGSL` (`local_shadow_wgsl`) in `wgsl.rs`. Sun tests: `crates/formats/shaders/tests/sun.rs`, `sun_world::tests`, `tests/world_layers_gpu/sun_world.rs`; local-light tests: `local_shadows::tests` and `tests/world_layers_gpu/local_shadows.rs`. Tests: the census module, `crates/formats/tags/src/lighting_tests.rs` and the solver's invented forward bakes in `solver/solve/tests.rs` and `solver/lamp.rs`.
 Switch: [offline lighting options](../runtime/switches.md#tools) and the [lighting launch setting](../runtime/switches.md#settings). The live-sun design adds `dynamic` to the Lighting row.
 
@@ -490,30 +490,11 @@ them on the tenant path would be written twice.
 
 Slices 3 and 4 as built: `h2 lighting split <map> --light <sky id> --install` writes the `I` and `D` pages and a manifest with the sun's direction under `<data>/sunlight/<map>-bsp<N>/`. At map load, with that bundle present and the same gate as the lamp bake, the world's layer-3 programs are translated with `sun_stage` (the lightmap fetch becomes `I + D * S`) and `Lighting::Dynamic` selects that program arm. Each view fits three cascades (2048 squared, practical splits, texel-snapped spheres) and draws the static world and the scene's `nearby_casters` (skinned by the blended nodes) into them ahead of the world draws, through `ExternalDraws::writes`. Without a bundle the row logs once and draws retail. Parts that are alpha-tested cast solid shadows, the mirror pass keeps retail lightmaps, a live shader refresh drops the sun arm, and the cascades are redrawn every frame.
 
-Slice 5 as built, with the launch's Lighting `dynamic`:
+Slice 5 gives objects the sun's shadow. An object's base layer-3 pass that reads its lighting is translated with `PixelOptions::sun_receive`, and scales its diffuse by `1 - share * (1 - S)`, `S` the cascade lookup and `share` the direct part of its lighting record (`sun_world::direct_share`). A zero share or a block that is off leaves the colour retail's.
 
-| Piece | How |
-|---|---|
-| Which passes | an object's base layer-3 pass whose implementation reads the object's lighting, translated with `PixelOptions::sun_receive` (`sun_world::receive_enabled` reads `H2_LIGHTING` once; other layers and unlit passes stay retail's program) |
-| The shadow | the pixel program rebuilds the fragment's world position as the world's does and scales the diffuse `v0` by `xps_sun_receive`, `1 - share * (1 - S)`, `S` the same cascade lookup |
-| The share | `sun_world::direct_share`: the luma of the record's `+0x30` colour over the luma of it and the `+0x10` colour, packed per object into `PixelUniforms::eye[3]` by `object_pixel_uniforms` |
-| The resources | the sun's block, cascades and sampler as bind group 3 of the object pipeline (`SUN_RECEIVE_GROUP`), the buffer the world stage writes before its draws, so an object's shadow and the world's agree |
-| Where it is off | `LitObjects::set_sun_live` zeroes the share in the ocean's mirror and while the row is not Dynamic; the first person's draws, under their own projection, are zeroed per draw |
+Slice 6 gives each typed light a shadow, behind the same Lighting `dynamic` value. A light the guest draws with a sphere or frustum volume is a local light (`local_shadows::Candidate::of`). Each game view's world stage ranks its lights, the edge of their reach nearest the eye first and then the brighter, and `local_shadows::plan` gives them faces in that order until the depth array's layers are used. There is no cap on lights, because `cone_shadows::SHADOW_CAP` is E3's atlas slots and does not apply in Dynamic.
 
-A zero share and a block that is off leave the colour exactly retail's. A pass compiled without the option is retail's program byte for byte.
-
-Slice 6 as built, behind the same Lighting `dynamic` value:
-
-| Piece | How |
-|---|---|
-| Which lights | `local_shadows::Source::of`: a sphere volume is a sphere light, a frustum (shape code 2) is a cone as `cone_shadows::Cone::of` fits it; any other light has no source |
-| Faces | a frustum has one face, its `Cone::rows`; a sphere has six, `cube_face` (+x, -x, +y, -y, +z, -z), each a 90 degree perspective a texel wider than its edge |
-| No cap | `local_shadows::plan` gives each source its faces in the caller's rank order until the depth array's layers (`max_layers`, the device's limit up to 1024) are used; a source that does not fit is in `Plan::refused` and reads as lit, so the guest's per-light passes draw it with no live shadow |
-| The depth pass | `SunDepth::record_faces`: the sun's own pipelines, the world's index ranges then the scene's `caster_meshes`; the depth shader's fourth output is the rows' fourth row, `(0, 0, 0, 1)` for the sun's cascades and the depth for a perspective |
-| The lookup | `xps_local_lit(light, world, normal)`: the face by the largest axis of the offset from the light, the point offset 1.5 texels along the normal and one towards the light (a texel taken at the point's depth), one comparison through the 2 by 2 filter; a point past the radius, outside its face, or a light with no faces is lit |
-| The resources | one bind group: the light records and the face rows (read-only storage, `GpuLight`, `GpuFace`), the depth array and a comparison sampler (`LocalShadowMaps::layout_entries`); the array doubles when a frame needs more layers |
-
-What is not wired: the per-light passes (E3 lighting's layers 11, 14, 12 and 13, `cone_shadows`) still draw their four-slot atlas, and no pass calls `xps_local_lit` yet. Wiring it replaces the atlas's tile for each light the plan holds, and `cone_shadows::SHADOW_CAP` stops applying in Dynamic.
+A light that does not fit is named once with `logging::gap!` and is lit with no shadow. The faces are drawn after the cascades from the same world and caster meshes. Each light's layer-11 receiver, compiled with `PixelOptions::local_shadow`, takes `xps_local_lit` where it compared the guest's map, and layers 14, 12 and 13 follow as before with no target 9, caster draw or freeze. Retail and E3 draw as before; where each piece lives is in [notes/2026-11-30-dynamic-lighting-slices-5-6.md](notes/2026-11-30-dynamic-lighting-slices-5-6.md).
 
 ## Risks and open choices
 

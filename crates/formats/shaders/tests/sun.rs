@@ -125,4 +125,41 @@ fn the_local_light_lookup_validates_in_the_group_it_is_given() {
         assert!(source.contains(&format!("@group(2) @binding({binding})")), "binding {binding}");
     }
     assert!(!source.contains("LOCAL_GROUP"));
+    assert!(!source.contains("LOCAL_B"));
+}
+
+fn local_receiving() -> PixelOptions {
+    let mut shadow = [None; 4];
+    shadow[0] = Some(psh::shadow::Shadow {
+        format: psh::shadow::DepthFormat::D24,
+        func: psh::AlphaFunc::Greater,
+        linear: true,
+        address: [psh::shadow::ShadowAddress::Clamp; 2],
+    });
+    PixelOptions { texture_dims: [Some(TextureDim::D2), None, None, None], shadow, local_shadow: true, ..Default::default() }
+}
+
+/// Slice 6: a light's receiver in Dynamic takes the local lookup's lit
+/// fraction where the depth-map compare was, with the sun's block and the
+/// lookup's resources in group 1.
+#[test]
+fn a_local_receiver_takes_the_local_lookup_in_place_of_the_map_compare() {
+    let ps = psh::translate(&def(), &local_receiving());
+    assert!(ps.warnings.is_empty(), "{:?}", ps.warnings);
+    common::check(&ps.module());
+    let text = &ps.body;
+    for binding in psh::LOCAL_RECEIVE_BINDINGS {
+        assert!(text.contains(&format!("@group(1) @binding({binding})")), "binding {binding}");
+    }
+    assert!(text.contains("@group(1) @binding(9) var<uniform> xps_sun"), "the view's rows rebuild the world position");
+    assert!(text.contains("t0 = vec4f(xps_local_receive(xps_frag, xps.eye.w));"));
+    assert!(!text.contains("xps_shadow_d24(textureLoad"), "no map compare");
+    assert!(text.contains("xps_frag = v.position;"));
+    // Off, a receiver is the retail compare, byte for byte, and the key is unchanged.
+    let off = PixelOptions { local_shadow: false, ..local_receiving() };
+    let retail = psh::translate(&def(), &off);
+    assert!(retail.body.contains("xps_shadow_d24"));
+    assert!(!retail.body.contains("xps_local"));
+    assert!(!serde_json::to_string(&off).unwrap().contains("local_shadow"));
+    assert!(serde_json::to_string(&local_receiving()).unwrap().contains("local_shadow"));
 }
