@@ -7,6 +7,8 @@ use crate::entry::{Entry, Port};
 use crate::l2;
 use crate::x;
 
+pub mod eval;
+
 const NONE: u32 = u32::MAX;
 
 /// Guest address to Rust path, one row per ported function of this module.

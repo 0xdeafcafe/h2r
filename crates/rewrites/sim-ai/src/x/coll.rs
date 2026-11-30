@@ -1,6 +1,6 @@
 //! `x::coll`: collision (`0x11b....`), as the AI calls it.
 
-use super::{call_mem, vec3};
+use super::{call, call_mem, vec3};
 use crate::cx::AiCx;
 use crate::entry::{Mem, Reg, Slot};
 
@@ -89,6 +89,35 @@ pub async fn f11c120(cx: &mut AiCx<'_>, location: Location, flag: u32) -> bool {
     let words = [location.leaf, u32::from(location.cluster as u16) | (u32::from(location.bsp as u16) << 16)];
     let mut mem = [Some(Mem::new(Slot::Reg(Reg::Ecx), &words))];
     call_mem(cx, 0x11c120, &[], &[flag], &mut mem).await.eax as u8 != 0
+}
+
+/// `1697c0` as [`f1697c0`], the whole result record (`0x5c` bytes, 23 words) in and out: `26d100` reads its `+8`
+/// (the point), `+0x3c`, `+0x40`, `+0x48` and `+0x50`. The caller presets the record.
+pub async fn f1697c0_record(
+    cx: &mut AiCx<'_>,
+    flags: u32,
+    origin: [f32; 3],
+    vector: [f32; 3],
+    pass: u32,
+    record: &mut [u32; 24],
+) -> bool {
+    let mut mem = [vec3(Slot::Stack(1), origin), vec3(Slot::Stack(2), vector), Some(Mem::new(Slot::Stack(5), &record[..]))];
+    let hit = call_mem(cx, 0x1697c0, &[], &[flags, 0, 0, pass, u32::MAX, 0], &mut mem).await.eax as u8 != 0;
+    record.copy_from_slice(&mem[2].as_ref().expect("the block comes back").words);
+    hit
+}
+
+/// `1fa3a0` (`eax` and `ecx` two words, stack 0 and 1 two words, stack 2 a pointer to a point of three floats,
+/// read): the structure bsp's cluster word for a hit of `1697c0` (its record's `+0x3c`, `+0x40`, `+0x50`, `+0x48`
+/// and the point the vector started at); all ones for none.
+pub async fn f1fa3a0(cx: &mut AiCx<'_>, a: u32, b: u32, s0: u32, s1: u32, point: [f32; 3]) -> u32 {
+    let mut mem = [vec3(Slot::Stack(2), point)];
+    call_mem(cx, 0x1fa3a0, &[(Reg::Eax, a), (Reg::Ecx, b)], &[s0, s1, 0], &mut mem).await.eax
+}
+
+/// `210310` (`eax` a word, `ecx` an object): the sector word of the object's region for the word, `0xffff` for none (`ax`).
+pub async fn f210310(cx: &mut AiCx<'_>, word: u32, object: u32) -> u16 {
+    call(cx, 0x210310, &[(Reg::Eax, word), (Reg::Ecx, object)], &[]).await.eax as u16
 }
 
 /// What `1697c0` leaves in its result record that the AI reads: the fraction of the vector the hit

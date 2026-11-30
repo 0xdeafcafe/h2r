@@ -89,6 +89,13 @@ pub async fn f210690(cx: &mut AiCx<'_>, sector: i16, src: [f32; 3], dst: [f32; 3
     mem[1].as_ref().expect("the block comes back").to_floats::<3>()
 }
 
+/// `210690` as [`f210690`] with `al`: whether the sector's frame took the vector.
+pub async fn f210690_ok(cx: &mut AiCx<'_>, sector: i16, src: [f32; 3], dst: [f32; 3]) -> (bool, [f32; 3]) {
+    let mut mem = [vec3(Slot::Reg(Reg::Ecx), src), vec3(Slot::Reg(Reg::Ebx), dst)];
+    let ok = call_mem(cx, 0x210690, &[(Reg::Eax, u32::from(sector as u16))], &[], &mut mem).await.eax as u8 != 0;
+    (ok, mem[1].as_ref().expect("the block comes back").to_floats::<3>())
+}
+
 /// `2c0d60` (`ecx` a pointer to the actor's vector or 0; stack: the actor's handle, the flags, a pointer to the
 /// movement words, the set the search uses, the report set, the point, the reach, the aim, two request
 /// words): the discs around the way, into the two sets.
@@ -195,6 +202,23 @@ pub async fn f26c590_at(
     (stopped, trace_record(&mem[0].as_ref().expect("the block comes back")))
 }
 
+/// `26c590` as [`f26c590_at`], over a point and a direction of three floats the port holds (stack 1 and 3).
+pub async fn f26c590_v(
+    cx: &mut AiCx<'_>,
+    aux: u32,
+    world: u32,
+    point: [f32; 3],
+    to: u32,
+    dir: [f32; 3],
+    length: f32,
+    filter: u32,
+) -> (bool, TraceRecord) {
+    let mut mem = [Some(Mem::new(Slot::Reg(Reg::Esi), &[0; 9])), vec3(Slot::Stack(1), point), vec3(Slot::Stack(3), dir)];
+    let stack = [world, 0, to, 0, length.to_bits(), filter];
+    let stopped = call_mem(cx, 0x26c590, &[(Reg::Eax, aux)], &stack, &mut mem).await.eax as u8 != 0;
+    (stopped, trace_record(&mem[0].as_ref().expect("the block comes back")))
+}
+
 /// `26c590` over a point and a direction the port holds.
 pub async fn f26c590(cx: &mut AiCx<'_>, c: &Trace) -> TraceOut {
     let mut mem = [
@@ -212,24 +236,14 @@ pub async fn f26c590(cx: &mut AiCx<'_>, c: &Trace) -> TraceOut {
 /// the world, the sector, the end's tag, the filter): the trace from a point to a point. `al` and the record's
 /// first byte are both whether it stopped; `+0x10` is the sector it ended in.
 pub async fn f26c4e0(cx: &mut AiCx<'_>, c: &TraceTo) -> TraceHit {
-    let mut mem = [
-        vec3(Slot::Reg(Reg::Eax), [c.from[0], c.from[1], 0.0]),
-        vec3(Slot::Reg(Reg::Ecx), [c.target[0], c.target[1], 0.0]),
-        Some(Mem::new(Slot::Reg(Reg::Esi), &[0; 9])),
-    ];
-    let stopped = call_mem(cx, 0x26c4e0, &[], &[c.world, c.sector, c.to, c.filter], &mut mem).await.eax as u8 != 0;
-    let r = trace_record(&mem[2].as_ref().expect("the block comes back"));
-    TraceHit { hit: r.hit, stopped, sector: r.aux }
+    crate::firing_positions::eval::f26c4e0(cx, c).await
 }
 
 /// `26d100` (`eax` a pointer to a vector, `ecx` a pointer to the 0x5c-byte record, `edx` a pointer to the out point or
 /// 0; stack 0 a pointer to the origin; the sector in `eax`): the ray cast of `270400`'s point. The record's `+0x24`
 /// word is set to `0xffff` by the caller and the rest of it is the callee's. `up` is the guest address `[0x4687b0]`.
 pub async fn f26d100(cx: &mut AiCx<'_>, up: u32, out_at: u32, origin: [u32; 3]) -> u32 {
-    let mut record = [0u32; 23];
-    record[9] = 0xffff;
-    let mut mem = [Some(Mem::new(Slot::Reg(Reg::Ecx), &record)), Some(Mem::new(Slot::Stack(0), &origin))];
-    call_mem(cx, 0x26d100, &[(Reg::Eax, up), (Reg::Edx, out_at)], &[0], &mut mem).await.eax
+    crate::firing_positions::eval::f26d100(cx, up, out_at, origin).await
 }
 
 /// `270240` (`edx` and `ecx` two words, stack: the unit, a pointer to the point, a pointer to the 13-word matrix out):

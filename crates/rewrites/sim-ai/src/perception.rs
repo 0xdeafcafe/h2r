@@ -2602,7 +2602,7 @@ pub async fn f25cb60(
 /// until none), may be aimed at for a place: a biped (kind 0) is not when its byte `+0x3dc` is 1 and
 /// the low bit of `+0x348` is set, a vehicle (kind 0xc) is not when `+0x17c` is 1 and the high bit of
 /// `+0x12c` is set; any other kind is. A none object stops by name (retail indexes slot `0xffff`).
-fn f26be90(cx: &AiCx, object: u32) -> bool {
+pub(crate) fn f26be90(cx: &AiCx, object: u32) -> bool {
     let mut root = NONE;
     let mut at = object;
     while at != NONE {
