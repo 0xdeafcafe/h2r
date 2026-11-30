@@ -368,9 +368,8 @@ square, so lines curve toward the edges, with the raster's rounded
 `corner`s), scan lines, the aperture grille (which fades as the screen gets
 small in the view), bleed from a blurred copy of the picture, the punch (a
 set in a dark room is contrasty: the lit parts burn brighter with a tight
-glow of only themselves, and the darks sink), the moire (from the couch, where the
-grille and the lines are too fine to see, they beat into soft curved bands,
-`moire`), the corners' vignette, flicker, the line that opens when the set is
+glow of only themselves, and the darks sink), the corners' vignette, the left, bottom
+and right edges burning brighter and greener (`edgeGlow`), flicker, the line that opens when the set is
 switched on (`warmUp`), and the glass's reflection of the room. The room
 eases the bow to flat over the last of the glide into the glass
 (`flatten` in `room.ts`), so the picture that fills the window, and hands

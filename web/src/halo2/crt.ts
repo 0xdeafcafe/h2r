@@ -18,8 +18,9 @@ export const CRT = {
   /** The picture's contrast in a dark room, 0 to 1: the lit parts burn
    * brighter with a tight glow, and the darks sink. */
   punch: 0.6,
-  /** Depth of the moire's bands where the grille is too fine to see, 0 to 1. */
-  moire: 0.1,
+  /** How much the picture's left, bottom and right edges glow brighter and
+   * greener, as the phosphor near a set's glass edge burns hotter. */
+  edgeGlow: 0.35,
   /** Depth of the dark between scan lines, 0 to 1. */
   lines: 0.34,
   /** Depth of the grille's stripes, 0 to 1. */
@@ -47,7 +48,7 @@ const VERT = /* glsl */ `
 const FRAG = /* glsl */ `
   uniform sampler2D picture; uniform sampler2D room;
   uniform float time; uniform float power; uniform float gain; uniform float flicker;
-  uniform float bow; uniform float corner; uniform float punch; uniform float moire; uniform float lineDepth; uniform float grilleDepth; uniform float bleed; uniform float vignette; uniform float reflection; uniform float roomRange;
+  uniform float bow; uniform float corner; uniform float punch; uniform float edgeGlow; uniform float lineDepth; uniform float grilleDepth; uniform float bleed; uniform float vignette; uniform float reflection; uniform float roomRange;
   varying vec2 vUv; varying vec3 vWorld; varying vec3 vNormalW;
 
   // The glass bulges: each axis is pushed out by the other's square, so
@@ -61,7 +62,6 @@ const FRAG = /* glsl */ `
   }
 
   void main() {
-    vec2 p0 = vUv * 2.0 - 1.0;
     vec2 uv = bowed(vUv);
     // The raster, with its rounded corners (less round as it flattens).
     vec2 a = abs(uv * 2.0 - 1.0);
@@ -97,15 +97,12 @@ const FRAG = /* glsl */ `
     float seenStripes = 1.0 - smoothstep(0.25, 0.6, fwidth(stripes));
     vec3 mask = 0.5 + 0.5 * cos((stripes + vec3(0.0, 0.3333, 0.6667)) * 6.2831853);
     c *= mix(vec3(1.0), 0.55 + 0.9 * mask, grilleDepth * seenStripes);
-    // Moire: where the grille and the lines are too fine to see, they still
-    // beat against each other into soft curved bands across the glass (the
-    // bow curves them), as a set looks from the couch.
-    float far = (1.0 - seenStripes) * (1.0 - seenRows);
-    float beat = 0.5 + 0.5 * cos((uv.x * 23.0 + uv.y * 7.0 + 0.9 * dot(p0, p0)) * 6.2831853);
-    c *= 1.0 - moire * far * beat;
 
     vec2 p = uv * 2.0 - 1.0;
     c *= 1.0 - vignette * pow(dot(p, p) * 0.5, 1.6);
+    // The left, bottom and right edges burn brighter and greener (not the top).
+    float rim = max(smoothstep(0.72, 1.0, abs(p.x)), smoothstep(0.7, 1.0, -p.y));
+    c += (c * 0.8 + vec3(0.02, 0.09, 0.02)) * edgeGlow * rim;
     c *= 1.0 + flicker * (0.012 * sin(time * 376.99) + 0.02 * sin(uv.y * 9.0 - time * 7.3));
     // Before the picture: the line itself, hot and white-green.
     vec3 line = vec3(0.75, 1.0, 0.7) * (1.0 - open) * smoothstep(0.0, 0.08, power) * 2.5;
@@ -143,7 +140,7 @@ export function createTube(picture: THREE.Texture, room: THREE.Texture, gain: nu
   const material = new THREE.ShaderMaterial({
     uniforms: {
       picture: { value: picture }, room: { value: room }, time: { value: 0 }, power: { value: 0 }, gain: { value: gain }, flicker: { value: still ? 0 : 1 },
-      bow: { value: CRT.bow }, corner: { value: CRT.corner }, punch: { value: CRT.punch }, moire: { value: CRT.moire }, lineDepth: { value: CRT.lines }, grilleDepth: { value: CRT.grille }, bleed: { value: CRT.bleed },
+      bow: { value: CRT.bow }, corner: { value: CRT.corner }, punch: { value: CRT.punch }, edgeGlow: { value: CRT.edgeGlow }, lineDepth: { value: CRT.lines }, grilleDepth: { value: CRT.grille }, bleed: { value: CRT.bleed },
       vignette: { value: CRT.vignette }, reflection: { value: CRT.reflection }, roomRange: { value: roomRange },
     },
     vertexShader: VERT,
