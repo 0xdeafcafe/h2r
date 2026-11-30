@@ -100,6 +100,8 @@ export interface Dashboard {
   update(seconds: number, dt: number): void;
   /** The main menu's words, top to bottom, and the item selected (the site's, `menuWords` and `keptMenu`). */
   menu(words: readonly string[], selected: number): void;
+  /** Up (-1) or down (+1) the main menu, stopping at the ends; the item now selected. */
+  menuMove(by: -1 | 1): number;
   /** The picture as a PNG data URL. */
   picture(): string;
   dispose(): void;
@@ -875,6 +877,12 @@ export function createDashboard(renderer: THREE.WebGLRenderer, still: boolean): 
   return {
     texture: target.texture,
     glow,
+    menuMove(by) {
+      xdash.move(by);
+      menuSel = xdash.selected;
+      orbArt();
+      return menuSel;
+    },
     menu(next, selected) {
       if (next.join("\n") !== menuWords.join("\n")) { menuWords = [...next]; xdash.setItems(next); }
       xdash.select(selected);

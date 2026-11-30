@@ -106,11 +106,11 @@ export function onConsole(target: Target | null): boolean {
 
 /** What a click on a thing asks the page to do: open an ISO, continue with
  * the remembered one, start the editor, or the room's own links and lamp. */
-export type Act = "open" | "continue" | "editor" | "lamp" | "github" | "lagswitch" | "poster" | null;
+export type Act = "open" | "continue" | "dashboard" | "editor" | "lamp" | "github" | "lagswitch" | "poster" | null;
 
-/** Only the room answers clicks: the Xbox opens an ISO, the case and the TV
- * continue with the remembered one (and do nothing without one), the PC
- * starts the editor. */
+/** Only the room answers clicks: the Xbox opens an ISO, the case continues
+ * with the remembered one (and does nothing without one), the TV hands the
+ * keys or the pad to its dashboard, the PC starts the editor. */
 export function actFor(target: Target, phase: Phase, remembered = false): Act {
   if (!inRoom(phase)) return null;
   if (target === "lamp") return "lamp";
@@ -118,6 +118,7 @@ export function actFor(target: Target, phase: Phase, remembered = false): Act {
   if (target === "plaque") return "lagswitch";
   if (target === "poster") return "poster";
   if (target === "pc") return "editor";
+  if (target === "screen") return "dashboard";
   if (onConsole(target)) return "open";
   return remembered ? "continue" : null;
 }
@@ -126,7 +127,7 @@ export function actFor(target: Target, phase: Phase, remembered = false): Act {
  * action a click there takes (the console for every part of it), so a stop
  * lights and acts as the pointer on it would. */
 export function keyStops(phase: Phase, remembered = false): Target[] {
-  const all: Target[] = ["console", "case", "pc", "lamp", "poster", "plaque", "github"];
+  const all: Target[] = ["console", "case", "screen", "pc", "lamp", "poster", "plaque", "github"];
   return all.filter((t) => actFor(t, phase, remembered));
 }
 
@@ -249,6 +250,7 @@ export function tipFor(target: Target, phase: Phase, remembered: string | null =
   const text = {
     open: "open your Halo 2 ISO",
     continue: `continue with ${remembered}`,
+    dashboard: "use the dashboard",
     editor: "open the editor",
     lamp: "switch the lamp",
     github: "view the code on GitHub",
@@ -259,20 +261,19 @@ export function tipFor(target: Target, phase: Phase, remembered: string | null =
 }
 
 /** The things that light when the pointer is on one: itself, or the whole
- * console for any of its parts, and the case and the TV together, since a
- * click on either continues. Nothing lights that a click would not answer. */
+ * console for any of its parts. Nothing lights that a click would not answer. */
 export function glowSet(target: Target, phase: Phase, remembered = false): readonly Target[] {
   const act = actFor(target, phase, remembered);
   if (!act) return [];
   if (act === "open") return CONSOLE;
-  if (act === "continue") return ["case", "screen"];
+  if (act === "continue") return ["case"];
   return [target];
 }
 
 /** A pointer on the case or the console, with a remembered disc and none in,
  * offers it: the disc lifts part way out of its case toward the tray. */
 export function invites(target: Target | null, phase: Phase, remembered: boolean): boolean {
-  return remembered && inRoom(phase) && (onConsole(target) || target === "case" || target === "screen");
+  return remembered && inRoom(phase) && (onConsole(target) || target === "case");
 }
 
 /** How far along its path from the case to the tray the disc hangs while it is offered. */

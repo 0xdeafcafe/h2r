@@ -71,14 +71,18 @@ the disc's title and the progress.
 | A click on | `title`, `nodisc` | other phases |
 |---|---|---|
 | the Xbox: its box, tray, eject and power buttons, jewel | open your Halo 2 ISO | nothing |
-| the game case, the TV set | continue with the remembered disc (nothing without one) | nothing |
+| the game case | continue with the remembered disc (nothing without one) | nothing |
+| the TV set | use the dashboard: the keys or the pad drive the TV's menu | nothing |
 | the PC | open the editor | nothing |
 | the lamp | switch the lamp | nothing |
 | the GitHub print | open the repository | nothing |
 | the plaque | open Cain and Abel on Wikipedia ("learn from the masters") | nothing |
 | the poster | open "In the End" on Wikipedia ("in the eeeeeend") | nothing |
 
-`actFor` holds that table. `room.ts` raycasts the pointer against the
+`actFor` holds that table. Using the dashboard (`drive` in `Home.tsx`,
+`Room.drive`) takes the camera to the TV's close-up; up and down move the
+TV's menu (`Room.menuMove`), A or Enter glides into the glass and opens the
+item on the site (`/dash/<item>`), ESCAPE or B gives the room back. `room.ts` raycasts the pointer against the
 console's parts, the case, the screen and the room's click targets, and
 reports `act`; `Home.tsx` runs the same functions its buttons run ("Open your
 Halo 2 ISO", "Continue with ...", "Open the editor"). The lamp and both links

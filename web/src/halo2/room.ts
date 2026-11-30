@@ -56,6 +56,11 @@ export interface Room {
   /** Glide the camera into a screen until its glass covers the window, or
    * (null) back out to the close-up: the page's picture grows with the glass. */
   into(which: "tv" | "pc" | null): void;
+  /** The pad (or keys) driving the TV's dashboard (true): the camera goes to
+   * the TV and the room's things stop answering; false hands them back. */
+  drive(on: boolean): void;
+  /** Up (-1) or down (+1) the TV's main menu while driving; the item now selected. */
+  menuMove(by: -1 | 1): number;
   /** A film on the tube in the dashboard's place (the intro movie,
    * intro.ts): dark until its first frame, then each frame the page hands
    * it, until `end` gives the dashboard the tube back. One at a time; a new
@@ -296,6 +301,10 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
   let film: { texture: THREE.DataTexture; glow: THREE.Color } | null = null;
   /** The screen the camera has gone into (Room's `into`), if any. */
   let into: "tv" | "pc" | null = null;
+  /** The TV's dashboard is being driven (Room's `drive`): the camera is at the TV. */
+  let driving = false;
+  /** The view the camera takes: the phase's, or the TV's while it is driven. */
+  const viewNow = () => (driving ? "tv" : viewOf(state.phase));
   const animLight = new THREE.Color(...ANIM.light);
   let animTimer: ReturnType<typeof setTimeout> | undefined;
   const targets: { object: THREE.Object3D; target: Target }[] = [];
@@ -628,11 +637,11 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
     return shaped[view]!;
   }
   /** The camera is square on to a screen: it holds still, so a page's canvas can lie over the glass. */
-  const close = () => { const v = viewOf(state.phase); return v === "tv" || v === "pc"; };
+  const close = () => { const v = viewNow(); return v === "tv" || v === "pc"; };
 
   /** Put the camera, tray and picture where the state has them, without the journey. */
   function snap() {
-    const v = poseOf(viewOf(state.phase));
+    const v = poseOf(viewNow());
     eye.copy(vec(v.pos));
     aim.copy(vec(v.at));
     fov = v.fov;
@@ -642,7 +651,7 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
   }
 
   function place(seconds: number, dt: number) {
-    const v = poseOf(viewOf(state.phase));
+    const v = poseOf(viewNow());
     const near = close(), held = still || near;
     // Coming out of the TV: still inside it a moment, then slower out.
     if (seconds < outOf.at) dt = 0;
@@ -717,7 +726,7 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
 
   /** The label for where the pointer is: what a click there will do. */
   function label(): { tip: Tip; x: number; y: number } | null {
-    if (covered || !inRoom(state.phase) || !hovered || (pointerPx.touch && !keyed)) return null;
+    if (covered || driving || !inRoom(state.phase) || !hovered || (pointerPx.touch && !keyed)) return null;
     const tip = tipFor(hovered, state.phase, state.remembered);
     const at = keyed ? placeOf(keyed) : pointerPx;
     return tip && at && { tip, x: at.x + 18, y: at.y + 22 };
@@ -725,7 +734,7 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
 
   /** Light what the pointer is on, label it, and let the picture ask for a disc. */
   function attend(dt: number) {
-    const lit = hovered && !covered ? glowSet(hovered, state.phase, !!state.remembered) : [];
+    const lit = hovered && !covered && !driving ? glowSet(hovered, state.phase, !!state.remembered) : [];
     // What was lit stays lit while its glow dies away.
     if (lit.length || glowLevel < 0.02) {
       for (const [target, objects] of shapes) {
@@ -1023,6 +1032,12 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
       into = which;
       wake();
     },
+    drive(on) {
+      driving = on;
+      if (on) keyed = hovered = null;
+      wake();
+    },
+    menuMove: (by) => dashboard.menuMove(by),
     film() {
       endFilm();
       // Dark until the first frame: the setup screen does not show first.

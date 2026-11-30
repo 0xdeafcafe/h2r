@@ -13,7 +13,7 @@ import { useNavigate } from "@solidjs/router";
 import { For, Show, createEffect, createSignal, getOwner, on, onCleanup, onMount, runWithOwner, type Accessor } from "solid-js";
 import { STUDIO_PAGE, roomPath, type RoomAt, type RoomRoot } from "../routes";
 import { roomShown, takePlay, takeThroughTv } from "../RoomDoor";
-import { keptMenu, menuFor, menuWords } from "../dash/menu";
+import { keepMenu, keptMenu, menuFor, menuWords } from "../dash/menu";
 import { identity } from "../state/identity";
 import type { Room, ScreenRect } from "./room";
 import { IDLE_SECONDS, inRoom, phaseOf, type Phase, type Row } from "./roomState";
@@ -35,6 +35,8 @@ import { deviceOf, firstDevice, prompt, type Device } from "./pageInput";
 type Item = { label: string; hint: string; disabled?: boolean; go: () => void };
 
 const REPO = "https://github.com/0xdeafcafe/h2r";
+/** Seconds the camera takes into the TV's glass before the site takes over (room.ts, INTO.glide). */
+const TV_GLIDE = 1.3;
 /** Seconds after the room opens from the orb before the remembered disc goes in: the camera is out of the TV. */
 const OUT_OF_TV_PLAY = 1.5;
 /** The plaque's link: the tool of the trade. */
@@ -134,6 +136,7 @@ export function Home(props: { where: Accessor<Where> }) {
             if (busy()) return;
             if (act === "open") void choose(pickIso, isoInput, "Reading the disc image");
             else if (act === "continue") { const r = kept(); if (r) void resume(r); }
+            else if (act === "dashboard") drive(true);
             else if (act === "editor") startEditor();
             else if (act === "lamp") setLampOn(!lampOn());
             else if (act === "github") visit(REPO);
@@ -158,7 +161,7 @@ export function Home(props: { where: Accessor<Where> }) {
     // turned out, sits back again.
     let lastTouch = performance.now();
     const touch = () => { lastTouch = performance.now(); if (idle()) setIdle(false); };
-    const sitBack = () => { if (!idle() && inRoom(phase())) setIdle(true); };
+    const sitBack = () => { if (!idle() && !driving() && inRoom(phase()) && performance.now() - leftTv > 500) setIdle(true); };
     const keyTouch = (e: KeyboardEvent) => {
       setDevice("keys");
       if (e.key !== "Escape") touch();
@@ -407,13 +410,33 @@ export function Home(props: { where: Accessor<Where> }) {
       { label: "Forget it", hint: `Take ${r.name} off Continue (the file itself stays where it is)`, go: () => { void forget(); setKept(null); nav.setSel(0); } },
     ];
   };
+  // The TV's dashboard, driven from the sofa (the TV's "use the dashboard"):
+  // the camera goes to the TV, the keys or pad move its menu, A opens the
+  // item on the site through the glass, B gives the room back.
+  const [driving, setDriving] = createSignal(false);
+  let tvSel = 0, leftTv = -Infinity;
+  function drive(on: boolean) {
+    setDriving(on);
+    room()?.drive(on);
+    if (on) { const items = menuFor(!!identity.me()); tvSel = Math.max(0, items.indexOf(keptMenu() ?? items[0]!)); }
+  }
+  function pickOnTv() {
+    const r = room(), id = menuFor(!!identity.me())[tvSel];
+    if (!r || !id) return;
+    if (id === "escape") { drive(false); return; }
+    keepMenu(id);
+    r.into("tv");
+    later(TV_GLIDE, () => { if (!gone) navigate(`/dash/${id}`); });
+  }
   const nav = listNav({
     items,
     pick: (i) => items()[i]?.go(),
-    back: () => { if (!inRoom(phase())) back(); },
-    // In the room the keys and a pad light the room's things, as the pointer does.
+    back: () => { if (driving()) { drive(false); leftTv = performance.now(); } else if (!inRoom(phase())) back(); },
+    // In the room the keys and a pad light the room's things, as the pointer
+    // does; while the TV's dashboard is driven, they move its menu instead.
     steer: () => {
       const r = room();
+      if (r && driving()) return { move: (by) => { tvSel = r.menuMove(by); const id = menuFor(!!identity.me())[tvSel]; if (id) keepMenu(id); }, act: pickOnTv };
       return r && inRoom(phase()) ? { move: (by) => r.steer(by), act: () => void r.choose() } : null;
     },
     // Waking from idle takes the first key; the game and the editor take theirs once they fill the window.

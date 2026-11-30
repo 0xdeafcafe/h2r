@@ -83,15 +83,15 @@ test("only the console's own parts count as the console", () => {
   expect(onConsole(null)).toBe(false);
 });
 
-test("the Xbox opens an ISO, the case and the TV continue, the PC starts the editor", () => {
+test("the Xbox opens an ISO, the case continues, the TV hands over its dashboard, the PC starts the editor", () => {
   const all: Target[] = ["console", "tray", "eject", "power", "jewel", "case", "screen", "pc", "lamp", "github", "plaque", "poster"];
   for (const phase of ["title", "nodisc"] as const) {
     for (const target of ["console", "tray", "eject", "power", "jewel"] as const) expect(actFor(target, phase)).toBe("open");
     expect(actFor("case", phase, true)).toBe("continue");
-    expect(actFor("screen", phase, true)).toBe("continue");
-    // With no disc remembered there is no case, and the TV has nothing to offer.
+    expect(actFor("screen", phase, true)).toBe("dashboard");
+    // With no disc remembered there is no case; the TV still has its dashboard.
     expect(actFor("case", phase, false)).toBeNull();
-    expect(actFor("screen", phase, false)).toBeNull();
+    expect(actFor("screen", phase, false)).toBe("dashboard");
     expect(actFor("pc", phase)).toBe("editor");
     expect(actFor("lamp", phase)).toBe("lamp");
     expect(actFor("github", phase)).toBe("github");
@@ -105,8 +105,8 @@ test("the Xbox opens an ISO, the case and the TV continue, the PC starts the edi
 test("the label by the pointer says what a click will do, once, in plain words", () => {
   expect(tipFor("tray", "nodisc")).toEqual({ badge: "a", text: "open your Halo 2 ISO" });
   expect(tipFor("case", "nodisc", "halo2.iso")).toEqual({ badge: "a", text: "continue with halo2.iso" });
-  expect(tipFor("screen", "title", "halo2.iso")?.text).toBe("continue with halo2.iso");
-  expect(tipFor("screen", "nodisc")).toBeNull();
+  expect(tipFor("screen", "title", "halo2.iso")?.text).toBe("use the dashboard");
+  expect(tipFor("screen", "nodisc")?.text).toBe("use the dashboard");
   expect(tipFor("pc", "nodisc")?.text).toBe("open the editor");
   expect(tipFor("plaque", "nodisc")?.text).toBe("learn from the masters");
   expect(tipFor("poster", "nodisc")?.text).toBe("in the eeeeeend");
@@ -115,19 +115,19 @@ test("the label by the pointer says what a click will do, once, in plain words",
 
 test("what lights under the pointer is what a click would answer", () => {
   expect(glowSet("tray", "nodisc")).toEqual(["console", "tray", "eject", "power", "jewel"]);
-  expect(glowSet("case", "nodisc", true)).toEqual(["case", "screen"]);
-  expect(glowSet("screen", "nodisc", true)).toEqual(["case", "screen"]);
-  expect(glowSet("screen", "nodisc", false)).toEqual([]);
+  expect(glowSet("case", "nodisc", true)).toEqual(["case"]);
+  expect(glowSet("screen", "nodisc", true)).toEqual(["screen"]);
+  expect(glowSet("screen", "nodisc", false)).toEqual(["screen"]);
   expect(glowSet("pc", "title")).toEqual(["pc"]);
   expect(glowSet("lamp", "nodisc")).toEqual(["lamp"]);
   expect(glowSet("console", "boot")).toEqual([]);
   expect(glowSet("pc", "editor")).toEqual([]);
 });
 
-test("a pointer on the console, the case or the TV offers a remembered disc", () => {
+test("a pointer on the console or the case offers a remembered disc", () => {
   expect(invites("console", "nodisc", true)).toBe(true);
   expect(invites("case", "title", true)).toBe(true);
-  expect(invites("screen", "nodisc", true)).toBe(true);
+  expect(invites("screen", "nodisc", true)).toBe(false);
   expect(invites("console", "nodisc", false)).toBe(false);
   expect(invites("pc", "nodisc", true)).toBe(false);
   expect(invites("console", "disc", true)).toBe(false);
@@ -270,8 +270,8 @@ test("the layout keeps the console at the 2001 Xbox's size and the picture at 4:
 });
 
 test("the keys stop once on each thing a click in the room answers", () => {
-  expect(keyStops("nodisc")).toEqual(["console", "pc", "lamp", "poster", "plaque", "github"]);
-  expect(keyStops("nodisc", true)).toEqual(["console", "case", "pc", "lamp", "poster", "plaque", "github"]);
+  expect(keyStops("nodisc")).toEqual(["console", "screen", "pc", "lamp", "poster", "plaque", "github"]);
+  expect(keyStops("nodisc", true)).toEqual(["console", "case", "screen", "pc", "lamp", "poster", "plaque", "github"]);
   for (const t of keyStops("title", true)) expect(actFor(t, "title", true)).not.toBeNull();
   expect(keyStops("disc", true)).toEqual([]);
   expect(keyStops("editor")).toEqual([]);
