@@ -629,6 +629,13 @@ pub(super) fn cases(w: &World, game: (u32, u16, u8, u16), cases: &mut Vec<Case>)
     add(0x002a5e60, &[w.objects[0] ^ 0x0001_0000, 0]);
     add(0x002a5e60, &[0x8000_0040, 0]);
     add(0x002a5e60, &[w.objects[0], 2]);
+    // ai_enter_squad_vehicles
+    add(0x002a6000, &[w.ai[0]]);
+    add(0x002a6000, &[w.ai[1]]);
+    add(0x002a6000, &[w.ai[2]]);
+    add(0x002a6000, &[w.ai[3]]);
+    add(0x002a6000, &[w.ai[4]]);
+    add(0x002a6000, &[w.ai[5]]);
     // ai_combat_status
     add(0x002a61b0, &[w.ai[0]]);
     add(0x002a61b0, &[w.ai[1]]);

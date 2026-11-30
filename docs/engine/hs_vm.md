@@ -440,13 +440,22 @@ Leaves with no port are listed by callee. `scripts/hs-gen.py --emit --eval
 
 The AI leaves (`0x2732e0` `ai_vitality_pinned`, `0x273f30` `ai_swarm_count`,
 `0x274090` `ai_fighting_count`, `0x275d70` `ai_spawn_count`, `0x275eb0`
-`ai_vehicle_reserve_seat`, `0x275fc0` `ai_vehicle_reserve`, `0x276050`
-`ai_combat_status`, `0x2766f0` `cs_command_script_running`, `0x276770`
+`ai_vehicle_reserve_seat`, `0x275fc0` `ai_vehicle_reserve`, `0x274470`
+`ai_enter_squad_vehicles`, `0x276050` `ai_combat_status`, `0x2766f0` `cs_command_script_running`, `0x276770`
 `cs_command_script_queued`, `0x277380` `cs_stop_custom_animation`) walk the
 AI reference through `hs_runtime/ai.rs` (`Walk`, `Tree`) over guest memory.
 Callees with no port are named gaps:
 `0x1a6fe0` (`ai_fighting_count` of an actor) logs once and leaves the answer
-unchanged. `0x274470` (`ai_enter_squad_vehicles`) has no port yet.
+unchanged.
+
+`0x274470` (`ai_enter_squad_vehicles`) lists the seats of the
+squad's vehicles (`0xc8a40`, at most `0x140`), marks the taken ones
+(`0xc8f60`, the reservation words), scores each free seat by its marker flags
+(`0x274400` finds the driver seat of the top unit) and sends the nearest free
+actor (`0x1a6fe0` layer `0x4c`, positions through `0xb9dd0`, single-precision
+distances) to the best one. The push of the behaviour layer (`0x1a80e0`) is a
+named gap, so no actor is sent and the answer is 0 until it is ported.
+
 A leaf's inputs are its stack arguments (the last push first), then the
 registers `ecx`, `edx`, `eax`, `esi`, `edi`, `ebx` and `xmm0`..`xmm7` that an
 evaluator loads from the unpacked cells (one input when a register is copied
