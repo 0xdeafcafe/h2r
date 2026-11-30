@@ -13,6 +13,7 @@ import { useNavigate } from "@solidjs/router";
 import { For, Show, createEffect, createSignal, on, onCleanup, onMount, type Accessor } from "solid-js";
 import { STUDIO_PAGE, roomPath, type RoomAt, type RoomRoot } from "../routes";
 import { roomShown, takeThroughTv } from "../RoomDoor";
+import { keptMenu } from "../dash/menu";
 import type { Room, ScreenRect } from "./room";
 import { IDLE_SECONDS, inRoom, phaseOf, type Phase, type Row } from "./roomState";
 import { listNav } from "./nav";
@@ -126,7 +127,7 @@ export function Home(props: { where: Accessor<Where> }) {
             else if (act === "github") visit(REPO);
             else if (act === "readme") visit(`${REPO}#readme`);
           },
-        }, fromTv ? "tv" : undefined);
+        }, fromTv ? "tv" : keptMenu() ? "on" : undefined);
         setQuiet(started.sound.muted);
         setRoom(started);
         if (import.meta.env.DEV) (window as unknown as { h2rRoom?: Room }).h2rRoom = started;

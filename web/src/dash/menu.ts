@@ -32,6 +32,17 @@ export const MENU_WORDS: Record<MenuId, string> = {
 /** The bars' words, top to bottom. */
 export const menuWords = (signedIn: boolean): string[] => menuFor(signedIn).map((id) => MENU_WORDS[id]);
 
+/** Where the main menu was left this tab's session (sessionStorage), or
+ * null before the dashboard has first shown: once it has, it doesn't boot
+ * again, and the room's TV is already on and on that item. */
+const KEEP = "dash.menu";
+export function keptMenu(): MenuId | null {
+  try { return (JSON.parse(sessionStorage.getItem(KEEP) ?? "null") as { id: MenuId } | null)?.id ?? null; } catch { return null; }
+}
+export function keepMenu(id: MenuId): void {
+  try { sessionStorage.setItem(KEEP, JSON.stringify({ id })); } catch { /* storage off */ }
+}
+
 export function settingsRows(signedIn: boolean, admin: boolean | null): { key: string; label: string; glyph: GlyphName }[] {
   return [
     { key: "/dash/signup", label: signedIn ? "profile" : "sign up", glyph: "key" },

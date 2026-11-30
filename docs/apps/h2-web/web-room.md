@@ -421,6 +421,14 @@ that load (`.land-tv`, `styles.css`), so the first frame is the room's
 own. The tube's reflection fades with the eye's distance from the glass
 (`crt.ts`), so the close-up shows the picture alone.
 
+Once the dashboard has shown in this tab's session (`keptMenu` in
+`web/src/dash/menu.ts`, which keeps the main menu's item in
+`sessionStorage`), the console has booted: a room opened any other way
+(a reload, a typed address) gets `from: "on"`, the set on at once and the
+boot animation passed. The dashboard reads the same key, so coming back to
+it (Back, a reload) lands on the main menu where it was left, with no
+boot.
+
 ## Depth of field
 
 The `high` tier draws the room to a half-float target with a depth texture,

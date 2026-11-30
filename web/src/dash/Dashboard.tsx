@@ -63,7 +63,7 @@ import { notifications } from "../state/notifications";
 import "../styles/social.css";
 import { DASH_NAME } from "../brand";
 import Legal from "../components/Legal";
-import { MENU_WORDS, menuFor, settingsRows, type MenuId, type SectionId } from "./menu";
+import { MENU_WORDS, keepMenu, keptMenu, menuFor, settingsRows, type MenuId, type SectionId } from "./menu";
 import XdashMenu, { type XdashMenuApi } from "./XdashMenu";
 import { throughTheTv } from "../RoomDoor";
 import { dashboardPlayerHref, LIVE_ADMIN, ROOMS, STATS_ROOT, statsPath } from "../routes";
@@ -106,10 +106,15 @@ interface Sat { label: string; glyph: GlyphName; act?: () => void; lit?: boolean
 
 // Kept outside the component: the route remounts it between "/" and
 // "/dash/...", and the menu should come back where it was left.
-const [menuId, setMenuId] = createSignal<MenuId>("games");
-let menuTouched = false;
+// The menu's place and whether the dashboard has booted last the tab's
+// session too: coming back from the room (Back, a reload, the TV) lands on
+// the main menu where it was left, with no boot.
+const kept = keptMenu();
+const [menuId, setMenuIdNow] = createSignal<MenuId>(kept ?? "games");
+const setMenuId = (id: MenuId) => { setMenuIdNow(id); keepMenu(id); };
+let menuTouched = !!kept;
 const listSel: Partial<Record<SectionId, number>> = {};
-let booted = false;
+let booted = !!kept;
 let lastScreen: ScreenId | null = null;
 
 const reducedMotion = () => typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -192,7 +197,7 @@ export default function Dashboard() {
   const [dir, setDir] = createSignal<"deeper" | "back">("deeper");
   const cameFrom = lastScreen;
   const boot = !booted && !params.section && !crossing();
-  booted = true;
+  if (!booted) { booted = true; if (!kept) setMenuId(menuId()); }
   let timer: ReturnType<typeof setTimeout> | undefined;
   function go(href: string, d: "deeper" | "back", replace = false) {
     setDir(d);

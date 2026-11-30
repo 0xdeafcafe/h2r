@@ -249,8 +249,10 @@ function machine(renderer: THREE.WebGLRenderer) {
 /** Starts the room on `canvas`, taking pointer input from `surface` (the
  * page's main element). `from: "tv"`: the visitor came from live.forbes.red's
  * dashboard, so the room opens with the camera inside the TV, the set on and
- * showing the dashboard, and pulls out to its view. Throws without WebGL 2. */
-export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, events: RoomEvents = {}, from?: "tv"): Room {
+ * showing the dashboard, and pulls out to its view. `from: "on"`: the
+ * dashboard has shown this session, so the set is already on and showing it,
+ * with no boot animation. Throws without WebGL 2. */
+export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, events: RoomEvents = {}, from?: "tv" | "on"): Room {
   const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
   if (!renderer.capabilities.isWebGL2) { renderer.dispose(); throw new Error("WebGL 2 is not available"); }
@@ -444,6 +446,7 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
     // `play`). Reduced motion has the console on at once, with no animation.
     if (still) { tube?.power(true); animOver(); }
     else if (from === "tv") outOfTheTv();
+    else if (from === "on") { switched = true; tube?.power(true, true); animOver(); }
     else switchOn();
     wake();
     events.loaded?.();
