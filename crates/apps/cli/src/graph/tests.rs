@@ -5,6 +5,7 @@
 use std::collections::BTreeSet;
 
 use super::analysis;
+use super::brief;
 use super::model::{Acc, Edge, Func, Indirect, Metrics, Model, OwnerRow, Region, Side, parse_rows};
 use super::query::{self, SideFilter};
 
@@ -465,4 +466,102 @@ fn table_fan_out_weighs_less_than_a_call() {
     let call = e.iter().find(|x| (x.0, x.1) == (0, 1)).unwrap().2;
     let table = e.iter().find(|x| (x.0, x.1) == (0, 2)).unwrap().2;
     assert!(call >= 10.0 * table, "{call} {table}");
+}
+
+// ---------------------------------------------------------------------------
+// brief
+// ---------------------------------------------------------------------------
+
+/// [`model`] with A and C in cluster 2 and nothing else placed.
+fn briefed() -> Model {
+    let mut m = model();
+    for a in [A, C] {
+        m.analysis.insert(a, Metrics { cluster: 2, kcore: 1, between: 0 });
+    }
+    m
+}
+
+#[test]
+fn a_brief_scopes_a_cluster_by_id_or_by_a_member_else_one_function() {
+    let m = briefed();
+    let by_id = brief::scope(&m, "c2").unwrap();
+    assert_eq!(by_id.members, BTreeSet::from([A, C]));
+    assert_eq!(by_id.cluster, Some(2));
+    assert_eq!(brief::scope(&m, "2").unwrap().members, by_id.members);
+    let by_member = brief::scope(&m, "0x2004").unwrap();
+    assert_eq!(by_member.members, by_id.members);
+    assert!(by_member.title.contains("obj_update"), "{}", by_member.title);
+    // B has no stored cluster: the brief is B alone.
+    let alone = brief::scope(&m, "obj_think").unwrap();
+    assert_eq!((alone.cluster, alone.members), (None, BTreeSet::from([B])));
+    assert!(brief::scope(&m, "c9").is_err());
+}
+
+#[test]
+fn a_brief_marks_each_far_side_of_the_cut_rust_or_lifted() {
+    let m = briefed();
+    let r = brief::brief(&m, &brief::scope(&m, "c2").unwrap(), None, 100);
+    let ins = r.json["calls_in"].as_array().unwrap();
+    let far = |from: u32| ins.iter().find(|v| v["from"] == from).map(|v| v["far_side"].as_str().unwrap().to_owned());
+    assert_eq!(far(B).as_deref(), Some("already Rust"));
+    assert_eq!(far(TICK).as_deref(), Some("lifted"));
+    assert_eq!(far(D).as_deref(), Some("lifted"));
+    // A -> C stays inside the cluster.
+    assert!(r.json["calls_out"].as_array().unwrap().is_empty());
+    assert!(r.text.contains("| 0x00003000 obj_think [rust] | 0x00002000 obj_update [lifted] | call | already Rust |"), "{}", r.text);
+    // B's brief: its call out reaches lifted A, and its port is listed.
+    let rb = brief::brief(&m, &brief::scope(&m, "obj_think").unwrap(), None, 100);
+    assert_eq!(rb.json["calls_out"][0]["to"], A);
+    assert_eq!(rb.json["calls_out"][0]["far_side"], "lifted");
+    assert_eq!(rb.json["rust"][0]["point"], "OBJ_THINK");
+    assert_eq!(rb.json["rust"][0]["source"], "crates/x.rs:1");
+    assert_eq!(rb.json["indirect_calls"][0]["via"], "vtable");
+    // The cluster has no Rust member.
+    assert!(r.json["rust"].as_array().unwrap().is_empty());
+}
+
+#[test]
+fn a_brief_names_the_globals_and_who_else_writes_them() {
+    let m = briefed();
+    let r = brief::brief(&m, &brief::scope(&m, "c2").unwrap(), None, 100);
+    let g = r.json["globals"].as_array().unwrap();
+    let find = |ptr: bool, addr: u32| g.iter().find(|v| v["pointer_target"] == ptr && v["addr"] == addr).unwrap();
+    let store = find(false, STORE);
+    assert_eq!(store["name"], "OBJECT_STORE");
+    assert_eq!(store["readers"], serde_json::json!([A]));
+    let through = find(true, STORE);
+    assert_eq!(through["offsets"], serde_json::json!([0x10]));
+    assert_eq!(through["writers"], serde_json::json!([A]));
+    assert_eq!(through["outside_writers"], serde_json::json!([B]));
+    let flag = find(false, FLAG);
+    assert_eq!((flag["name"].as_str(), flag["kind"].as_str()), (Some("FLAG"), Some("const")));
+    assert_eq!(flag["outside_writers"], serde_json::json!([D]));
+    assert!(r.text.contains("| [OBJECT_STORE] |"), "{}", r.text);
+    // No image: the disassembly is left out by name.
+    assert!(r.text.contains("## Disassembly\n\nLeft out"));
+}
+
+#[test]
+fn a_brief_disassembles_each_member_and_names_what_it_reaches() {
+    let m = briefed();
+    // A: call C; mov eax, [FLAG]; push &B; ret. C has no bytes.
+    let mut code_a = vec![0xe8, 0xfb, 0x1f, 0x00, 0x00, 0xa1, 0x00, 0x91, 0x00, 0x00, 0x68, 0x00, 0x30, 0x00, 0x00, 0xc3];
+    code_a.resize(0x20, 0xcc);
+    let read = |va: u32, len: usize| (va == A).then(|| code_a[..len.min(code_a.len())].to_vec());
+    let r = brief::brief(&m, &brief::scope(&m, "c2").unwrap(), Some(&read), 4);
+    let lines: Vec<&str> = r.json["disassembly"][0]["lines"].as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();
+    assert_eq!(lines.len(), 4);
+    assert!(lines[0].starts_with("0x00002000  e8fb1f0000") && lines[0].ends_with("; 0x00004000 [lifted] (inside)"), "{}", lines[0]);
+    assert!(lines[1].ends_with("; FLAG"), "{}", lines[1]);
+    assert!(lines[2].ends_with("; &0x00003000 obj_think [rust]"), "{}", lines[2]);
+    assert!(lines[3].contains("ret") && !lines[3].contains(';'), "{}", lines[3]);
+    assert!(r.text.contains("Cut at 4 instructions"));
+    assert!(r.json["disassembly"][1]["lines"].is_null());
+    assert!(r.text.contains("### 0x00004000\n\nNo bytes in the image."));
+}
+
+#[test]
+fn disasm_lines_print_as_h2_disasm_does() {
+    let lines = brief::disasm_lines(&[0xc3], 0x1000, 10, &|_: &iced_x86::Instruction| None);
+    assert_eq!(lines, vec![format!("0x00001000  {:<20} ret", "c3")]);
 }

@@ -778,15 +778,17 @@ pub fn core_report(m: &Model, root: u32, top: usize) -> Report {
 // cut
 // ---------------------------------------------------------------------------
 
+/// A cluster id: `c3`, or bare digits shorter than an address (`3`).
+pub fn cluster_id(s: &str) -> Option<u32> {
+    let digits = s.strip_prefix('c').unwrap_or(s);
+    let explicit = s.starts_with('c') && !digits.is_empty();
+    (digits.chars().all(|c| c.is_ascii_digit()) && !digits.is_empty() && (explicit || digits.len() < 4)).then(|| digits.parse::<u32>().ok()).flatten()
+}
+
 /// The set `cut` takes: cluster ids (`3,7` or `c3,c7`), or anything
 /// [`parse_set`] takes (`@owned`, a file, names and addresses).
 pub fn parse_cut_set(m: &Model, spec: &str) -> Result<BTreeSet<u32>> {
     let items: Vec<&str> = spec.split(',').map(str::trim).filter(|s| !s.is_empty()).collect();
-    let cluster_id = |s: &str| -> Option<u32> {
-        let digits = s.strip_prefix('c').unwrap_or(s);
-        let explicit = s.starts_with('c') && !digits.is_empty();
-        (digits.chars().all(|c| c.is_ascii_digit()) && !digits.is_empty() && (explicit || digits.len() < 4)).then(|| digits.parse::<u32>().ok()).flatten()
-    };
     if !items.is_empty() && items.iter().all(|s| cluster_id(*s).is_some()) {
         let ids: BTreeSet<u32> = items.iter().filter_map(|s| cluster_id(*s)).collect();
         let set: BTreeSet<u32> = m.analysis.iter().filter(|(a, x)| ids.contains(&x.cluster) && m.funcs.contains_key(a)).map(|(&a, _)| a).collect();

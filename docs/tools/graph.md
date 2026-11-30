@@ -1,7 +1,7 @@
 # The call and data graph
 
 Status: Built; the last changes (weights, splitting, library marking, tick edges, pointer hop) are written but not yet compiled or run (see "Not verified").
-Code: `crates/recompiler/analyze/src/access.rs` (the facts), `crates/recompiler/analyze/src/tables.rs` (table and declared edges), `crates/apps/cli/src/graph/` (`build.rs`, `model.rs`, `query.rs`, `analysis.rs`). Tests: `access.rs` and `tables.rs` (`mod tests`), `crates/apps/cli/src/graph/tests.rs`.
+Code: `crates/recompiler/analyze/src/access.rs` (the facts), `crates/recompiler/analyze/src/tables.rs` (table and declared edges), `crates/apps/cli/src/graph/` (`build.rs`, `model.rs`, `query.rs`, `analysis.rs`, `brief.rs`). Tests: `access.rs` and `tables.rs` (`mod tests`), `crates/apps/cli/src/graph/tests.rs`.
 Switch: none. The `sqlite3` tool must be on `PATH` (it ships with macOS).
 
 `h2 graph` maps every function of the retail XBE to the functions it calls and the globals it reads and writes, then answers what is vital to port to Rust and what stays lifted behind generated interop.
@@ -16,7 +16,7 @@ functions, edges, accesses, indirect calls
    ▼
 ~/Library/Caches/h2recomp/graph/h2.db  (SQLite)
    │ h2 graph callers | callees | path | reach | touches | regions | boundary | vital
-   │         dead | clusters | core | cut
+   │         dead | clusters | core | cut | brief
    ▼
 text, or --json
 ```
@@ -39,6 +39,7 @@ text, or --json
 | `clusters [--min N] [--top N] [--resolution G] [--max-size N]` | communities of the call and shared-data graph, library code left out; stores a cluster id per function |
 | `core [--root fn] [--top N] [--samples N]` | k-core and betweenness per function (stored); clusters ranked by tick reach times centrality |
 | `cut <ids\|@owned\|file\|a,b,c>` | the edges crossing a set's boundary and the data both sides touch |
+| `brief <id\|fn> [--image xbe\|iso] [--limit N]` | one markdown page to port a cluster from: members with names and point signatures, each one's disassembly (calls and named globals annotated), the cut with each far side marked Rust or lifted, globals touched and who else writes them, the Rust that already owns a member. A function no cluster holds is briefed alone; the image defaults to the one the database was built from ([translated-tier.md](../engine/translated-tier.md) "The brief") |
 
 ## What is recorded
 

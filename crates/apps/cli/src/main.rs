@@ -805,7 +805,6 @@ fn write_guarded(dest: &Path, source: &Path, force: bool, bytes: &[u8]) -> Resul
 
 #[cfg(feature = "desktop")]
 fn disasm(disc: &Path, addr: &Path, count: Option<&PathBuf>) -> Result<()> {
-    use iced_x86::{Decoder, DecoderOptions, Formatter, IntelFormatter};
     let parse = |p: &Path| -> Result<u32> {
         let s = p.to_string_lossy();
         u32::from_str_radix(s.trim_start_matches("0x"), 16).with_context(|| format!("bad hex: {s}"))
@@ -822,18 +821,8 @@ fn disasm(disc: &Path, addr: &Path, count: Option<&PathBuf>) -> Result<()> {
         .with_context(|| format!("{va:#x} is not in any section"))?;
     let avail = (s.va + s.raw_size.min(s.vsize)).saturating_sub(va) as usize;
     let bytes = x.bytes_at(va, avail)?;
-    let mut dec = Decoder::with_ip(32, bytes, va as u64, DecoderOptions::NONE);
-    let mut fmt = IntelFormatter::new();
-    let mut text = String::new();
-    for insn in dec.iter().take(n) {
-        text.clear();
-        fmt.format(&insn, &mut text);
-        let off = (insn.ip() as u32 - va) as usize;
-        let hex: String = bytes[off..off + insn.len()]
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect();
-        println!("{:#010x}  {hex:<20} {text}", insn.ip());
+    for line in graph::brief::disasm_lines(bytes, va, n, &|_: &iced_x86::Instruction| None) {
+        println!("{line}");
     }
     Ok(())
 }
