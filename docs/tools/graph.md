@@ -15,7 +15,7 @@ functions, edges, accesses, indirect calls
    │   point and library names, named regions
    ▼
 ~/Library/Caches/h2recomp/graph/h2.db  (SQLite)
-   │ h2 graph callers | callees | path | reach | touches | regions | boundary | vital
+   │ h2 graph callers | callees | path | reach | touches | regions | boundary | vital | grade
    │         dead | clusters | core | cut
    ▼
 text, or --json
@@ -103,6 +103,19 @@ A declared guest callee is a lifted function Rust calls; it has an `owners` row 
 | `clusters` | Louvain over a graph with a node per function and one per shared region; library code is not a node. A pair's weight is its strongest edge, summed over the two directions: a direct call weighs 1 (divided by `1 + ln(callers / 32)` for a callee with over 32 callers, so a utility ties little), `ref` 0.5, `indirect` 0.3, `vtable` and `declared` 0.1, `address_taken` 0.05, each of the last four divided by `sqrt(fan-out)` of the source within the kind (a feature's ports all list the feature's callees, so the fan-out is large and each tie weak). A region touched by `k` functions (`k` of 2 or more) ties each to the region with `min(0.5, 1/sqrt(k))`, a writer 1.5 times that. `--resolution G` (default 1) scales Louvain's expected-weight term: higher gives smaller communities. A cluster over `--max-size` functions (default 300) is cut again on its own subgraph at a resolution doubled until it splits (at most six times). Ids run from 1, largest first. The report gives size, lifted, rust and dropped counts, the regions most functions touch and a name; clusters under `--min` functions (default 2) are not listed |
 | `core` | k-core numbers over the undirected graph of all edge kinds (library code left out), and betweenness on the directed one by Brandes' algorithm from at most `--samples` (default 256) evenly spaced sources, scaled to the full count. Clusters are ranked by tick reach (their functions the root reaches) times centrality (the sum of those functions' betweenness, each as a fraction of the largest), so a system the tick runs through outranks a pile of leaf helpers. Runs `clusters` first if none are stored |
 | `cut` | the set is cluster ids (`3,7` or `c3,c7`; a bare number of up to three digits is an id) or what `boundary` takes. Lists each edge crossing out and in with its kinds, then the `boundary` report: calls out, calls in, regions both sides touch, indirect call sites. `--json` is what the interop generator reads |
+
+## Grading library code
+
+`h2 graph grade [--limit N] [--json] [--db F]` ranks the `library` functions (XDK, CRT, D3D and kernel code) so you can choose which to port (`crates/apps/cli/src/graph/grade.rs`). It prints a count and byte total per grade, then a table sorted by grade, then game call sites, most first: grade, calls, distinct game callers, reach (`tick`, `render` or both), the largest k-core among the callers (0 until `core` has run), whether a host replacement exists, bytes. Calls and callers count only non-library callers.
+
+| Grade | Meaning |
+|---|---|
+| A | reached from the tick or a render cluster, no host replacement |
+| B | reached, but a host replacement exists: an `owners` row of side `host` or `rust` at the function, or the function is `rust` |
+| C | reachable from a `dead` root, not from the tick or a render cluster |
+| D | dead: no `dead` root reaches it |
+
+Tick reach is a forward walk over every edge kind from the game tick (its `declared` edges come from `boot::registration::tick_edges`). A render cluster is a stored cluster whose guessed name holds a render word (`render`, `draw`, `hud`, `d3d`, `shader` and the like, `RENDER_WORDS`), and render reach is the walk from its members; run `clusters` first, or no function is render-reached and the report says so.
 
 ## The boundary
 

@@ -5,6 +5,7 @@
 use std::collections::BTreeSet;
 
 use super::analysis;
+use super::grade;
 use super::model::{Acc, Edge, Func, Indirect, Metrics, Model, OwnerRow, Region, Side, parse_rows};
 use super::query::{self, SideFilter};
 
@@ -465,4 +466,85 @@ fn table_fan_out_weighs_less_than_a_call() {
     let call = e.iter().find(|x| (x.0, x.1) == (0, 1)).unwrap().2;
     let table = e.iter().find(|x| (x.0, x.1) == (0, 2)).unwrap().2;
     assert!(call >= 10.0 * table, "{call} {table}");
+}
+
+// ---------------------------------------------------------------------------
+// grade
+// ---------------------------------------------------------------------------
+
+const L_TICK: u32 = 0x7000; // library, called twice by A and once by B
+const L_HOST: u32 = 0x7100; // library, called by A, a host answer
+const L_ROOT: u32 = 0x7200; // library, called by an entry point only
+const L_DEAD: u32 = 0x7300; // library, called by D only
+const L_RENDER: u32 = 0x7400; // library, called by a render cluster
+const L_CHAIN: u32 = 0x7500; // library, called only by another library function
+const ENTRY: u32 = 0x6000;
+const R1: u32 = 0x6100;
+const R2: u32 = 0x6200;
+
+fn graded() -> Model {
+    let mut m = model();
+    for (a, n) in [(L_TICK, "XapiThing"), (L_HOST, "RtlFill"), (L_ROOT, "memcpy"), (L_DEAD, "strlen"), (L_RENDER, "D3DDevice_Draw"), (L_CHAIN, "inner")] {
+        m.funcs.insert(a, Func { library: true, ..func(a, n, Side::Lifted) });
+    }
+    m.funcs.insert(ENTRY, Func { source: "Entry".into(), ..func(ENTRY, "", Side::Lifted) });
+    m.funcs.insert(R1, func(R1, "render_scene", Side::Lifted));
+    m.funcs.insert(R2, func(R2, "render_post", Side::Lifted));
+    m.edges.extend([
+        Edge { n: 2, ..edge(A, L_TICK, "call") },
+        edge(B, L_TICK, "call"),
+        edge(A, L_HOST, "call"),
+        edge(ENTRY, L_ROOT, "call"),
+        edge(D, L_DEAD, "call"),
+        edge(R1, L_RENDER, "call"),
+        edge(R1, R2, "call"),
+        edge(L_TICK, L_CHAIN, "call"),
+    ]);
+    m.owners.push(OwnerRow { addr: L_HOST, side: "host".into(), point: String::new(), feature: String::new(), label: String::new(), kind: "host_answer".into(), source: String::new() });
+    m
+}
+
+fn grade_of(rows: &[grade::Row], a: u32) -> char {
+    rows.iter().find(|r| r.addr == a).unwrap().grade
+}
+
+#[test]
+fn library_functions_grade_by_reach_and_host_replacement() {
+    let mut m = graded();
+    // A cluster the names mark as render, holding R1 and R2.
+    for a in [R1, R2] {
+        m.analysis.insert(a, Metrics { cluster: 1, kcore: 3, between: 0 });
+    }
+    let rows = grade::rows(&m);
+    assert_eq!(rows.len(), 6, "only library functions are graded");
+    assert_eq!(grade_of(&rows, L_TICK), 'A');
+    assert_eq!(grade_of(&rows, L_CHAIN), 'A');
+    assert_eq!(grade_of(&rows, L_HOST), 'B');
+    assert_eq!(grade_of(&rows, L_RENDER), 'A');
+    assert_eq!(grade_of(&rows, L_ROOT), 'C');
+    assert_eq!(grade_of(&rows, L_DEAD), 'D');
+    let t = rows.iter().find(|r| r.addr == L_TICK).unwrap();
+    assert_eq!((t.calls, t.callers, t.reach, t.host, t.bytes), (3, 2, "tick", false, 0x20));
+    let r = rows.iter().find(|r| r.addr == L_RENDER).unwrap();
+    assert_eq!((r.reach, r.kcore), ("render", 3));
+    // A before B before C before D; by calls within a grade.
+    assert!(rows.windows(2).all(|w| w[0].grade <= w[1].grade));
+    assert_eq!(rows[0].addr, L_TICK);
+}
+
+#[test]
+fn without_clusters_render_reach_is_empty_and_the_report_says_so() {
+    let m = graded();
+    let rows = grade::rows(&m);
+    // R1 is called by nobody, so with no render cluster its library callee is dead.
+    assert_eq!(grade_of(&rows, L_RENDER), 'D');
+    let r = grade::grade(&m, 3);
+    assert!(r.text.contains("no clusters stored"));
+    assert_eq!(r.json["grades"]["A"]["functions"], 2);
+    assert_eq!(r.json["grades"]["B"]["functions"], 1);
+    assert_eq!(r.json["grades"]["D"]["functions"], 2);
+    assert_eq!(r.json["functions"].as_array().unwrap().len(), 6);
+    // The text lists the summary first, then at most `limit` rows.
+    assert!(r.text.find("A: 2").unwrap() < r.text.find("function\n").unwrap());
+    assert_eq!(r.text.lines().filter(|l| l.contains(" [lifted]")).count(), 3);
 }
