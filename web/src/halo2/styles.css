@@ -141,6 +141,11 @@
 }
 :where(.h2p) .land-room { opacity: 0; transition: opacity 700ms ease; }
 :where(.h2p) .land-room.ready { opacity: 1; }
+/* Into the room through the TV (RoomDoor.tsx): the camera starts inside the
+   glass, so neither the still nor the canvas's fade-in shows; the canvas is
+   the picture from its first frame. */
+:where(.h2p) .land-tv::before { display: none; }
+:where(.h2p) .land-tv .land-room { opacity: 1; transition: none; }
 :where(.h2p) .land-shade { background: radial-gradient(ellipse 96% 90% at 50% 46%, transparent 44%, #0a050299 82%, #060301cc 100%); }
 /* Without the live room the list sits over the still, on a scrim so it reads. */
 :where(.h2p) .land:not(.land-live) .land-shade {
@@ -319,7 +324,7 @@
 
 /* The editor grows out of the PC's monitor (Home.tsx, `startEditor`): a
    cross-document view transition between this box on the glass, holding the
-   BIOS's last picture, and the editor's canvas (web/halo2/editor/index.html),
+   BIOS's last picture, and the editor's canvas (web/couch/halo2/edit/index.html),
    which share the name. Both pictures fill the box as it grows, cropped
    rather than squeezed, so the editor starts in the monitor's own shape. */
 @view-transition { navigation: auto; }

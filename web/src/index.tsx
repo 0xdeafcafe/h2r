@@ -2,6 +2,7 @@ import { watchHeaderEmblems } from "./lib/emblem";
 import { lazy } from "solid-js";
 import { render } from "solid-js/web";
 import { Navigate, Route, Router, useLocation, useParams } from "@solidjs/router";
+import { RoomDoor } from "./RoomDoor";
 import "./shared/theme.css";
 import "./styles/app.css";
 import "./styles/dash.css";
@@ -12,7 +13,7 @@ import StatsLayout, { Title } from "./stats/Layout";
 import { live } from "./state/live";
 import { startGameArt } from "./state/gameart";
 import { ThemeColor } from "./themeColor";
-import { GAMES_ROOT, LIVE_ADMIN, OLD_STATS_ROOT, PLAY_ROOT, STATS_ROOT, movedStatsPath, movedTheaterPath, statsPath } from "./routes";
+import { GAMES_ROOT, LIVE_ADMIN, OLD_STATS_ROOT, PLAY_ROOT, ROOMS, STATS_ROOT, STUDIO_PAGE, movedPlayPath, movedStatsPath, movedTheaterPath, statsPath } from "./routes";
 
 // The dashboard (the front page) is in the main chunk; the stats pages,
 // admin and sign-in are chunks of their own that come in once the browser
@@ -67,6 +68,13 @@ const EventLog = lazy(parts.eventLog);
 // a chunk that loads only when its route opens, never with `parts`. The
 // page fills the window over the app's own layer (halo2/styles.css, `.h2p`).
 const Play = lazy(() => import("./halo2/Page"));
+/** An old link to the page under PLAY_ROOT: Studio's is a page of its own
+ *  (a full load), the room's a route. */
+function OldPlay() {
+  const to = movedPlayPath(useLocation().pathname);
+  if (to === STUDIO_PAGE) { location.replace(to); return null; }
+  return <Navigate href={to} />;
+}
 
 const idle = (f: () => void) =>
   "requestIdleCallback" in globalThis ? requestIdleCallback(f, { timeout: 3000 }) : setTimeout(f, 1500);
@@ -107,7 +115,7 @@ const OldStats = () => {
 watchHeaderEmblems(document);
 render(
   () => (
-    <Router root={(p) => <><ThemeColor /><Veil {...p} /></>}>
+    <Router root={(p) => <><ThemeColor /><RoomDoor /><Veil {...p} /></>}>
       <Route path="/dash/clans" component={() => <Navigate href="/dash/teams" />} />
       <Route path="/dash/clans/:tag" component={() => <Navigate href={`/dash/teams/${useParams().tag}`} />} />
       <Route path={`${LIVE_ADMIN}/style`} component={DeckStyle} />
@@ -150,7 +158,8 @@ render(
       <Route path={[OLD_STATS_ROOT, `${OLD_STATS_ROOT}/*rest`]} component={OldStats} />
       <Route path={GAMES_ROOT} component={() => <Navigate href={STATS_ROOT} />} />
       <Route path="/signin" component={SignIn} />
-      <Route path={`${PLAY_ROOT}*rest`} component={Play} />
+      <Route path={ROOMS.flatMap((r) => [r, `${r}/*rest`])} component={Play} />
+      <Route path={[PLAY_ROOT.slice(0, -1), `${PLAY_ROOT}*rest`]} component={OldPlay} />
       <Route path="/games/:id" component={OldGame} />
       <Route path="/players/:tag" component={OldPlayer} />
       <Route path="/players" component={() => <Navigate href="/dash/players" />} />

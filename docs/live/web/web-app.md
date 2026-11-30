@@ -1,7 +1,7 @@
 # The Live web app
 
 Status: Built. A SolidJS front end for the Xbox Live replacement, served by `h2 live serve` or the Worker.
-Code: `web/` (`web/src/`, the dev mock in `web/mock/`; h2r in the browser is its `/halo2/` route, `web/src/halo2/`, [web-play.md](../../apps/h2-web/web-play.md)). Tests: `web/test/`, run with `bun test` (which also runs the halo2 page's, `web/test/halo2/`).
+Code: `web/` (`web/src/`, the dev mock in `web/mock/`; h2r in the browser is its `/couch` and `/sofa` route, `web/src/halo2/`, [web-play.md](../../apps/h2-web/web-play.md)). Tests: `web/test/`, run with `bun test` (which also runs the halo2 page's, `web/test/halo2/`).
 Switch: the `H2_MOCK_*` knobs below read only by the dev mock (`web/mock/`), so they are not in [switches.md](../../runtime/switches.md).
 
 The web front end for h2recomp's Xbox Live replacement (`crates/live/live-server`).

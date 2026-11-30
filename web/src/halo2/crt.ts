@@ -79,13 +79,17 @@ const FRAG = /* glsl */ `
     vec3 line = vec3(0.75, 1.0, 0.7) * (1.0 - open) * smoothstep(0.0, 0.08, power) * 2.5;
     c = (c * warm + line) * band * inside * gain;
 
-    // The glass over it mirrors the room, more at a glancing angle.
-    vec3 view = normalize(vWorld - cameraPosition);
+    // The glass over it mirrors the room, more at a glancing angle; an eye
+    // right up at the glass (going into it, or out of it) sees the picture
+    // and not the room behind it.
+    vec3 toGlass = vWorld - cameraPosition;
+    vec3 view = normalize(toGlass);
     vec3 n = normalize(vNormalW);
     vec3 r = reflect(view, n);
     vec2 ruv = vec2(atan(r.z, r.x) * 0.15915494 + 0.5, asin(clamp(r.y, -1.0, 1.0)) * 0.31830989 + 0.5);
     float fresnel = 0.04 + 0.96 * pow(1.0 - max(dot(-view, n), 0.0), 5.0);
-    c += texture2D(room, ruv).rgb * roomRange * fresnel * reflection;
+    float away = smoothstep(0.5, 1.2, length(toGlass));
+    c += texture2D(room, ruv).rgb * roomRange * fresnel * reflection * away;
     c += vec3(0.004, 0.0045, 0.0042); // the phosphor is never quite black
 
     gl_FragColor = vec4(c, 1.0);

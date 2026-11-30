@@ -1,0 +1,83 @@
+// The way into the room (src/halo2/, docs/apps/h2-web/web-room.md, "Into
+// the room from the dashboard") from the rest of the app: through the TV.
+// The dashboard is what the room's TV shows, so a link from it to the room
+// is a view transition: the dashboard holds until the room has loaded with
+// its camera inside the TV's glass (its first frame is drawn as it ends), the one crossfades into
+// the other, and the camera pulls out to the room. Back or Forward into the
+// room starts inside the TV too, without the crossfade. In the main bundle,
+// small: the room's own code loads with its route.
+
+import { useLocation, useNavigate } from "@solidjs/router";
+import { createEffect, onCleanup, onMount } from "solid-js";
+import { roomOf } from "./routes";
+
+/** Seconds the dashboard waits for the room to load before the
+ * transition shows what is there (the browser gives a held update about 4 s). */
+const HOLD = 3;
+
+let throughTv = false;
+let shown: (() => void) | null = null;
+/** The address before the one the browser is moving to (the router's, kept after each move). */
+let last = location.pathname;
+
+// Back or Forward from the rest of the app into the room: inside the TV
+// too. Added as this module loads, before the router's own listener (the
+// window's listeners run in the order they were added, capture or not), so
+// the flag is set before the router renders the room.
+addEventListener("popstate", () => {
+  if (intoRoom(last, location.pathname)) throughTv = true;
+  last = location.pathname;
+});
+
+/** Whether the room opening now came in from the rest of the app, so starts
+ * inside the TV (taken once, by the room as it starts). */
+export function takeThroughTv(): boolean {
+  const was = throughTv;
+  throughTv = false;
+  return was;
+}
+
+/** The room is loaded and its first frame is next: a transition into it may
+ * show it (the browser draws nothing while the transition holds). */
+export function roomShown(): void {
+  shown?.();
+  shown = null;
+}
+
+/** Whether going from `from` to `to` is coming into the room from outside it. */
+export const intoRoom = (from: string, to: string): boolean => !roomOf(from) && roomOf(to)?.at === "room";
+
+type Transitioning = Document & { startViewTransition?: (update: () => Promise<void>) => unknown };
+
+/** In the router's root: takes the app's links into the room through the TV. */
+export function RoomDoor() {
+  const navigate = useNavigate();
+  const at = useLocation();
+  createEffect(() => { last = at.pathname; });
+  onMount(() => {
+    const click = (e: MouseEvent) => {
+      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      const a = e.target instanceof Element ? e.target.closest("a[href]") : null;
+      if (!(a instanceof HTMLAnchorElement) || (a.target && a.target !== "_self") || a.hasAttribute("download")) return;
+      const to = new URL(a.href, location.href);
+      if (to.origin !== location.origin || !intoRoom(location.pathname, to.pathname)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      throughTv = true;
+      const go = () => navigate(`${to.pathname}${to.search}${to.hash}`);
+      const doc = document as Transitioning;
+      if (!doc.startViewTransition || matchMedia("(prefers-reduced-motion: reduce)").matches) { go(); return; }
+      doc.startViewTransition(() => new Promise<void>((done) => {
+        shown = done;
+        setTimeout(() => { if (shown === done) roomShown(); }, HOLD * 1000);
+        go();
+      }));
+    };
+    // Capture, so the router's own link handling never sees these clicks.
+    document.addEventListener("click", click, true);
+    onCleanup(() => {
+      document.removeEventListener("click", click, true);
+    });
+  });
+  return null;
+}

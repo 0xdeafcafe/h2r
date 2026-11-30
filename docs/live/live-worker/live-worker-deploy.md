@@ -144,7 +144,7 @@ What the Mac's server serves, and where it comes from on the Worker:
 | `/art/*` (the web's own art pack) | `web/dist` | static assets |
 | `/art/game/*` (art from the owner's disc) | served from `game-art/` (`--share-game-art`) | a redirect to the published copy (`H2_LIVE_GAME_ART_URL`), answered by the Worker without waking the hub, else a JSON 404 |
 | `/art/emblem/*` | composed from local game art, under the same sharing rules | composed from the published art in the Worker, without waking the hub |
-| `/halo2/*` (h2r in the browser) | not served | the app's `index.html` for the route and static assets from `web/dist/halo2` for its public files; `/halo2/blob/*` is the Worker's ([web-play.md](../../apps/h2-web/web-play.md#on-liveforbesred)) |
+| `/couch`, `/sofa` and `/halo2/*` (h2r in the browser) | not served | the app's `index.html` for the room's routes, `web/dist/couch/halo2/edit/` for Studio's page, and static assets from `web/dist/halo2` for its public files; `/halo2/blob/*` is the Worker's ([web-play.md](../../apps/h2-web/web-play.md#on-liveforbesred)) |
 | `/halo2/blob/<sha256>` (its heavy files) | not served | the Worker (`run_worker_first`), from R2 `site/<sha256>`, without waking the hub: the stored content type, a year's `immutable` cache, the hash as `ETag`, ranges, CORP `same-origin`; 404 for anything else ([web-play.md](../../apps/h2-web/web-play.md#heavy-files)) |
 
 A game page's header model travels with the hub's existing

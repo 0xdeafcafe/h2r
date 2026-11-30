@@ -12,13 +12,48 @@ export const STATS_ROOT = `${GAMES_ROOT}/halo2`;
 /** Where the stats site lived first; its links redirect to STATS_ROOT. */
 export const OLD_STATS_ROOT = "/stats";
 
-/** h2r in the browser (src/halo2/, docs/apps/h2-web/web-play.md): the
- *  route, and the folder its public files are served from
- *  (web/public/halo2/: the editor, the manifest, the heavy files). */
+/** h2r in the browser's public files (web/public/halo2/: the manifest,
+ *  the heavy files, the game's modules, Studio's): served from here. The
+ *  page itself is the room's (ROOMS); an old link to a page here
+ *  (`/halo2/`, `/halo2/editor/`) goes on to the room or Studio. */
 export const PLAY_ROOT = "/halo2/";
 
-/** Whether `path` is h2r in the browser's route: PLAY_ROOT, with or without its slash, or under it. */
-export const isPlayPath = (path: string): boolean => path === PLAY_ROOT.slice(0, -1) || path.startsWith(PLAY_ROOT);
+/** The room with the Xbox, the TV and the PC (src/halo2/, docs/apps/h2-web/web-room.md):
+ *  either name opens it, and the room keeps the one the visitor used. */
+export const ROOMS = ["/couch", "/sofa"] as const;
+export type RoomRoot = (typeof ROOMS)[number];
+
+/** Where in the room an address puts you: the room, Halo 2 playing on its
+ *  TV (`<room>/halo2`), or Studio on its PC (`<room>/halo2/edit`). */
+export type RoomAt = "room" | "play" | "edit";
+
+/** Studio in the browser's page: one, built at this address
+ *  (web/couch/halo2/edit/index.html); `/sofa/halo2/edit` comes here. */
+export const STUDIO_PAGE = "/couch/halo2/edit/";
+
+/** Where `path` is in the room, or null outside it. An address under a
+ *  room that names nothing there is the room. */
+export function roomOf(path: string): { root: RoomRoot; at: RoomAt } | null {
+  const root = ROOMS.find((r) => path === r || path.startsWith(`${r}/`));
+  if (!root) return null;
+  const rest = path.slice(root.length).replace(/\/+$/, "");
+  if (rest === "/halo2") return { root, at: "play" };
+  if (rest === "/halo2/edit" || rest.startsWith("/halo2/edit/")) return { root, at: "edit" };
+  return { root, at: "room" };
+}
+
+/** The address of a place in the room under `root`. */
+export const roomPath = (root: RoomRoot, at: RoomAt): string =>
+  at === "edit" ? STUDIO_PAGE : at === "play" ? `${root}/halo2` : root;
+
+/** Where an old link to a page under PLAY_ROOT goes now: Studio's to
+ *  Studio, the rest to the room. */
+export const movedPlayPath = (path: string): string =>
+  /^\/halo2\/editor(\/|$)/.test(path) ? STUDIO_PAGE : ROOMS[0];
+
+/** Whether `path` is h2r in the browser's: the room, or under PLAY_ROOT. */
+export const isPlayPath = (path: string): boolean =>
+  roomOf(path) !== null || path === PLAY_ROOT.slice(0, -1) || path.startsWith(PLAY_ROOT);
 
 export const LIVE_ADMIN = "/dash/admin";
 export const DASH_PLAYERS = "/dash/players";

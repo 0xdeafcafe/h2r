@@ -162,16 +162,27 @@ A game folder's `bink/intro_60.bik` plays the same way (`introIn` in
 
 The page is a route of the Live web app ([web-app.md](../../live/web/web-app.md)):
 one Vite app in `web/`, one `package.json`, `bun.lock` and `tsconfig.json`.
-`/halo2` (and anything under it) is a lazy route (`web/src/index.tsx`,
-`PLAY_ROOT` in `web/src/routes.ts`), so the page's code, three.js, the room
-and the workers are a chunk of their own that loads only when the route
-opens; the Live app's first bundle holds none of it.
+The room is at `/couch`, and at `/sofa` too (`ROOMS` in
+`web/src/routes.ts`); the address keeps the name the visitor used. Both
+are one lazy route (`web/src/index.tsx`), so the page's code, three.js, the
+room and the workers are a chunk of their own that loads only when the
+route opens; the Live app's first bundle holds none of it.
+
+| Address | What it shows (`roomOf`) |
+|---|---|
+| `/couch`, `/sofa` | the room |
+| `/couch/halo2`, `/sofa/halo2` | Halo 2 playing on the TV; a reload reopens the remembered disc, or falls back to the room |
+| `/couch/halo2/edit` | Studio, a page of its own (`STUDIO_PAGE`); `/sofa/halo2/edit` goes there |
+| `/halo2`, `/halo2/editor` | old links: the room, or Studio (`movedPlayPath`) |
+
+A link from the rest of the app into the room goes through the TV
+([web-room.md](web-room.md#into-the-room-from-the-dashboard)).
 
 | Part | Where |
 |---|---|
 | The page | `web/src/halo2/` (`Page.tsx` is the route: the page's title, description and icon while it is open, and its box), `web/test/halo2/`, `web/scripts/halo2/` |
-| Its public files | `web/public/halo2/`, served at `/halo2/` (the room, the licences, the icon, and the modules the build steps write) |
-| Studio's page | `web/halo2/editor/index.html`, the app's second Vite input, at `/halo2/editor/` |
+| Its public files | `web/public/halo2/`, served at `/halo2/` (`PLAY_ROOT`: the room, the licences, the icon, and the modules the build steps write) |
+| Studio's page | `web/couch/halo2/edit/index.html`, the app's second Vite input, at `/couch/halo2/edit/` |
 | Shared with the Live app | `web/src/shared/`: `theme.css` (the tokens and the Michroma face), `fonts/Michroma-*`, `H2rMark.tsx` |
 | The build | `web/vite.config.ts` into `web/dist/` (the page's public files into `web/dist/halo2/`) |
 
@@ -185,20 +196,20 @@ at the specificity it would have alone (`:where(.h2p)`), with its keyframes
 under an `h2p-` prefix, and the other stylesheets' classes all carry their
 own prefix (`boot-`, `lifted-game-`, `menu-scene-`).
 
-The route keeps the page's history: the game adds a `#play` entry over the
-room (`Home.tsx`, `play`), which carries the router's own state, and the
-browser's Back out of it brings the room back (`popstate`). The web app's
-Games screen links Play in browser to `/halo2/` (`PLAY_URL` in
+The page follows its address (`Page.tsx`, `Home.tsx`): playing pushes
+`<room>/halo2` over the room (`play`), and the browser's Back out of it
+brings the room back, as the game's own Back does. The web app's Games
+screen links Play in browser to `/couch` (`PLAY_URL` in
 `web/src/dash/Games.tsx`), an in-app link.
 
 | Step | Command |
 |---|---|
 | The Rust module | `cd web && bun run wasm` (needs `rustup target add wasm32-unknown-unknown`); writes `web/public/halo2/h2-web.wasm` |
-| Dev server | `bun run dev` in `web/` (the mock and Vite), http://localhost:5174/halo2/ |
+| Dev server | `bun run dev` in `web/` (the mock and Vite), http://localhost:5174/couch |
 | Tests | in `web/`: `bun test` (the whole suite; `bun test ./test/halo2` for the page's), `bun run typecheck`; `cargo xtask test -p h2-web` |
 | Build | in `web/`: `bun run build`, the app into `dist/` |
 | Check | `.github/workflows/pages.yml` tests the page, fails on a type error in its files, and builds the app on a push to master or pull request that touches the page's folders, the route, `web/src/shared/`, the build, `h2-web` or the format and asset crates it builds; it deploys nothing |
-| Deploy | `.github/workflows/live-deploy.yml` on every Live deploy, at /halo2/ ("On live.forbes.red") |
+| Deploy | `.github/workflows/live-deploy.yml` on every Live deploy, at /couch ("On live.forbes.red") |
 
 ### Base path
 
@@ -216,8 +227,8 @@ lifted game's `web_runtime_bg.wasm` and `lift_web.wasm` in
 on live.forbes.red, swap the path for its blob's ("Heavy files").
 
 Vite rewrites the two HTML pages' own links (`web/index.html`,
-`web/halo2/editor/index.html`). It leaves Studio's importmap as it is, so
-the importmap's URLs are relative to `editor/` (`../studio/`). Otherwise
+`web/couch/halo2/edit/index.html`). It leaves Studio's importmap as it is,
+so the importmap names the public files' path itself (`/halo2/studio/`). Otherwise
 the modules' glue finds its `.wasm` beside itself (`import.meta.url`).
 
 ### On live.forbes.red
@@ -226,7 +237,7 @@ The Live deploy (`crates/live/live-worker/deploy.sh`, run by
 `.github/workflows/live-deploy.yml`) builds the web app (`bun run build` in
 `web/`), so the page ships with it as the Live Worker's static assets
 ([live-worker.md](../../live/live-worker/live-worker.md), "Deploy"). The
-page is at https://live.forbes.red/halo2/ and Studio at /halo2/editor/.
+room is at https://live.forbes.red/couch and Studio at /couch/halo2/edit/.
 The workflow builds the modules first, as the Pages workflow does (`bun run
 wasm`, `scripts/play-web.sh`, `scripts/game-web.sh`,
 `scripts/studio-web.sh`), each `continue-on-error`; deploy.sh warns about

@@ -1,4 +1,4 @@
-// /halo2/editor/: Studio in the browser (docs/apps/studio-web/web-editor.md). Its
+// /couch/halo2/edit/ (STUDIO_PAGE, src/routes.ts): Studio in the browser (docs/apps/studio-web/web-editor.md). Its
 // host first (host.ts), then the modules scripts/studio-web.sh builds into
 // public/halo2/studio/: the Dear ImGui provider (imgui-sys-v1.js, .wasm and
 // -wrapper.js, whose memory both modules share; the page's importmap names

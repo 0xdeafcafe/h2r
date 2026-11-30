@@ -1,11 +1,13 @@
 // h2r in the browser (docs/apps/h2-web/web-play.md): the Live app's route at
-// PLAY_ROOT (src/routes.ts), a chunk of its own that loads only when the
+// the room's addresses (ROOMS, src/routes.ts), a chunk of its own that loads only when the
 // route opens (src/index.tsx), with three.js, the room and the workers behind
 // it. One screen, ./Home.tsx, filling the window in its own box (`.h2p`,
 // styles.css), with the page's own title, description and icon while it is
 // open (its colour is ../themeColor.ts's, PLAY_THEME).
 
-import { onCleanup, onMount } from "solid-js";
+import { useLocation } from "@solidjs/router";
+import { createEffect, createMemo, onCleanup, onMount } from "solid-js";
+import { ROOMS, STUDIO_PAGE, roomOf } from "../routes";
 import "./styles.css";
 import { Home } from "./Home";
 import { publicPath } from "./siteBlobs";
@@ -29,6 +31,11 @@ function swap(selector: string, make: () => HTMLElement, attr: string, value: st
 const meta = (name: string) => () => Object.assign(document.createElement("meta"), { name });
 
 export default function Page() {
+  const at = useLocation();
+  const where = createMemo(() => roomOf(at.pathname) ?? { root: ROOMS[0], at: "room" as const });
+  // Studio is a page of its own: its address under the other name (or any
+  // that reached the app) loads it.
+  createEffect(() => { if (where().at === "edit" && !location.pathname.startsWith(STUDIO_PAGE)) location.replace(STUDIO_PAGE); });
   onMount(() => {
     const title = document.title;
     document.title = TITLE;
@@ -43,7 +50,7 @@ export default function Page() {
   });
   return (
     <div class="h2p">
-      <Home />
+      <Home where={where} />
     </div>
   );
 }

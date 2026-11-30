@@ -18,7 +18,7 @@ Switch: none. The address takes `?tier=high|medium|low`; a dev server also takes
 | The tube | `web/src/halo2/crt.ts` | The material that shows the picture on the TV's glass |
 | The stills | `docs/images/web-room/still-*.webp` | Four rendered frames: the page's first paint and its fallback without WebGL |
 
-The home page of live.forbes.red/halo2/ is a room in the evening, lit by one table
+live.forbes.red/couch (or /sofa) is a room in the evening, lit by one table
 lamp, with an original Xbox on a TV bench. `web/src/halo2/Home.tsx` owns the page's state and its controls;
 `startRoom` draws that state. The room is the menu: the Xbox, the case, the
 TV and the PC are what a visitor clicks, or lights with the keys or a pad.
@@ -399,6 +399,28 @@ was imported) once the set's switch-on has led by `ANIM.after`, lights the
 room with `ANIM.light` while it plays, and gives the tube back to the
 dashboard's render target when it ends or a disc cuts it short ("States").
 
+## Into the room from the dashboard
+
+The TV shows the dashboard, so the way into the room from the rest of the
+app is out of the TV. `RoomDoor` (`web/src/RoomDoor.tsx`, in the router's
+root) takes a same-origin link click into the room (`intoRoom`) and runs
+the move in a view transition: the dashboard stays on screen while the
+room loads, up to `HOLD` seconds, and is let go when the room is loaded and
+its camera is in place (`roomShown`, on the room's `loaded` event); the
+browser then crossfades the dashboard into the room's first frame. Back or
+Forward into the room from outside it starts there too, without the
+crossfade. Reduced motion, or a browser without view transitions, gets a
+plain move.
+
+The room starts inside the TV when `takeThroughTv` says so (`Home.tsx`,
+`startRoom`'s `from`): `outOfTheTv` in `room.ts` puts the camera at the
+TV's close-up with the set already on and the boot animation passed, holds
+it `OUT.hold` seconds, then glides out to the room's rest over `OUT.glide`,
+keeping the focus on the glass. The page's still and its fade are off for
+that load (`.land-tv`, `styles.css`), so the first frame is the room's
+own. The tube's reflection fades with the eye's distance from the glass
+(`crt.ts`), so the close-up shows the picture alone.
+
 ## Depth of field
 
 The `high` tier draws the room to a half-float target with a depth texture,
@@ -488,55 +510,9 @@ footer says the 3D room is unavailable.
 
 ## Rebuilding the room
 
-Blender 4.5 and bun. One command runs every step below, in order, with the
-intermediates in `DIR` (the system's temporary folder if not given):
-
-```sh
-cd web && bun run room -- --dir DIR
-```
-
-`room-build.mjs` finds Blender at `--blender`, `$BLENDER` or
-`/Applications/Blender.app`. It builds the console's stand-in unless
-`--xbox FILE.glb` names a model, leaves `public/halo2/room/xbox.glb` as it is,
-and skips the stills, saying so, if `room-shots.mjs` cannot run.
-`--no-stills` skips them, `--samples` sets the bake's samples, and
-`--cover PICTURE` is `bun run room:cover`. `--xbox` takes a model as
-`xbox_import.py` or `xbox_placeholder.py` writes it: Blender cannot read the
-packed `public/halo2/room/xbox.glb` (meshopt and KTX2).
-
-Without `--cover` or `--poster`, the build bakes the committed
-`public/halo2/room/cover.webp` and `public/halo2/room/poster.webp`, copied into `DIR`
-first, and after the pack writes those two files back byte for byte, so a
-rebuild keeps the owner's pictures and never re-encodes them. Only when a
-file is missing does the drawn cover or poster stand in. A new `--poster`
-picture is baked but not kept: put it at `public/halo2/room/poster.webp` so the
-next rebuild has it.
-
-The steps by hand. The intermediates are large; keep `DIR` outside the
-repository.
-
-```sh
-blender -b --python web/scripts/halo2/xbox_placeholder.py -- --out DIR
-blender -b --python web/scripts/halo2/room.py -- --out DIR --xbox DIR/xbox.glb --bake --samples 96
-bun web/scripts/halo2/room-pack.mjs --room DIR --xbox DIR/xbox.glb
-blender -b --python web/scripts/halo2/room.py -- --out DIR --xbox DIR/xbox.glb \
-    --stills --screen-nodisc picture-nodisc.png --screen-disc picture-disc.png
-```
-
-- One `--bake` run bakes every atlas, the wall art's with them, and exports
-  the click targets. The UV packing differs between runs, so the layers and
-  the mesh of one run go together.
-- `--look title,menu` writes quick frames for tuning the lights.
-- The stills' screen pictures come from the page: `room-shots.mjs` writes
-  `picture-<phase>.png`.
-- `room.py` takes no picture by default: without `--cover` and `--poster`
-  it bakes `room_cover.py`'s drawn cover and its own poster, and the pack
-  copies the bake's `cover.webp` beside the room. Run by hand, give the
-  same `--cover` and `--poster` to both `room.py` runs.
-- A bake at 96 samples and its pack take four to seven minutes on an
-  M-series Mac, and the four stills about three more.
-- The stills go to `docs/images/web-room/`, the pack to `web/public/halo2/room/`.
-  `.gitattributes` keeps both in Git LFS.
+Blender 4.5 and bun: `cd web && bun run room -- --dir DIR` models, bakes,
+packs and photographs the room, keeping the owner's cover and poster.
+The steps and their flags: [web-room-build.md](web-room-build.md).
 
 ## Looking at a phase
 

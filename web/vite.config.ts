@@ -38,7 +38,7 @@ export default defineConfig({
   // also reads them for link previews.
   plugins: [solid(), { name: "h2-brand-names", transformIndexHtml: fillNames }, basisTranscoder()],
   base: "/",
-  optimizeDeps: { entries: ["index.html", "halo2/editor/index.html"] },
+  optimizeDeps: { entries: ["index.html", "couch/halo2/edit/index.html"] },
   // h2r in the browser's workers (src/halo2/) are ES modules.
   worker: { format: "es" },
   server: {
@@ -62,12 +62,12 @@ export default defineConfig({
     outDir: "dist",
     target: "es2022",
     // The 3D viewer's chunk and h2r in the browser's (mostly three.js,
-    // ~730 kB) are lazy: they load only when a 3D view or /halo2/ opens,
+    // ~730 kB) are lazy: they load only when a 3D view or the room (/couch) opens,
     // never on first paint. Warn above that, not 500 kB.
     chunkSizeWarningLimit: 800,
-    // Two pages: the app (index.html; /halo2/ is its route) and Studio in
-    // the browser at /halo2/editor/ (halo2/editor/index.html,
+    // Two pages: the app (index.html; the room, /couch and /sofa, is its
+    // route) and Studio in the browser at /couch/halo2/edit/ (couch/halo2/edit/index.html,
     // docs/apps/studio-web/web-editor.md), a page of its own.
-    rolldownOptions: { input: { main: here("index.html"), editor: here("halo2/editor/index.html") } },
+    rolldownOptions: { input: { main: here("index.html"), editor: here("couch/halo2/edit/index.html") } },
   },
 });

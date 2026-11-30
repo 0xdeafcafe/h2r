@@ -21,7 +21,7 @@ import { PLAY_ROOT } from "../routes";
 export const BASE = PLAY_ROOT;
 
 /** A public file's plain path, for the files that are never blobs
- *  (`publicPath("editor/index.html")` is `/halo2/editor/index.html`). */
+ *  (`publicPath("room/room.glb")` is `/halo2/room/room.glb`). */
 export const publicPath = (path: string): string => `${BASE}${path}`;
 
 /** The manifest's name, under BASE. */

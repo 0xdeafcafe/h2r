@@ -467,7 +467,7 @@ def root_exports():
             "web/brand/plan.ts",
             "web/brand/run.ts",
             "web/bun.lock",
-            "web/halo2/editor/index.html",
+            "web/couch/halo2/edit/index.html",
             "web/index.html",
             "web/mock/account.ts",
             "web/mock/action.ts",

@@ -9,7 +9,10 @@
 // returns to the room. The same actions are a plain list in the page, for a
 // keyboard, a screen reader, and a browser that cannot draw the room.
 
-import { For, Show, createEffect, createSignal, onCleanup, onMount } from "solid-js";
+import { useNavigate } from "@solidjs/router";
+import { For, Show, createEffect, createSignal, on, onCleanup, onMount, type Accessor } from "solid-js";
+import { STUDIO_PAGE, roomPath, type RoomAt, type RoomRoot } from "../routes";
+import { roomShown, takeThroughTv } from "../RoomDoor";
 import type { Room, ScreenRect } from "./room";
 import { IDLE_SECONDS, inRoom, phaseOf, type Phase, type Row } from "./roomState";
 import { listNav } from "./nav";
@@ -25,7 +28,6 @@ import { canRemember, forget, last, discardLegacyScore, pickFolder, pickIso, reo
 import { INTRO, NO_INTRO, canSkip, introDone, introHolds, introStart, introStep, introStopped, tvShows, type IntroEvent } from "./introState";
 import { playIntro, type IntroPlayer } from "./intro";
 import { deviceOf, firstDevice, prompt, type Device } from "./pageInput";
-import { publicPath } from "./siteBlobs";
 
 /** One action in the page's list; `hint` describes it to a screen reader. */
 type Item = { label: string; hint: string; disabled?: boolean; go: () => void };
@@ -45,17 +47,15 @@ const STEP_OF: Record<GameStage, number> = { fetch: 1, lift: 2, boot: 3, picture
  * camera to go into the glass (room.ts, `into`) before the picture takes the window anyway. */
 const ARRIVE = { fade: 1.1, grow: 0.9, into: 3 } as const;
 
-/** The history entry the game adds over the room (`play`): Back leaves it.
- * The entry keeps what the app's router keeps in the state (its `_depth`),
- * so the router reads it as its own. */
-const PLAY = { h2r: "play" } as const;
-type State = { h2r?: string } & Record<string, unknown>;
-const state = () => (history.state as State | null) ?? {};
-const playing = () => state().h2r === PLAY.h2r;
-/** The state without the game's mark. */
-const unmarked = () => { const { h2r: _, ...rest } = state(); return rest; };
+/** Where in the room the address is (Page.tsx, `roomOf`): the room, or the game on its TV. */
+export interface Where { root: RoomRoot; at: RoomAt }
 
-export function Home() {
+export function Home(props: { where: Accessor<Where> }) {
+  const navigate = useNavigate();
+  /** The game's address was added by `play` this visit, so Back can take it off. */
+  let pushed = false;
+  /** Come in from the dashboard: the camera starts inside the TV (RoomDoor.tsx). */
+  const fromTv = takeThroughTv();
   let canvas!: HTMLCanvasElement;
   let main!: HTMLElement;
   let isoInput!: HTMLInputElement;
@@ -100,12 +100,23 @@ export function Home() {
     if (DEMO === "disc" || DEMO === "boot") void import("./roomDemo").then(({ demoDisc }) => { setOpened(demoDisc()); if (DEMO === "boot") setStage("lift"); });
     void last().then(setKept);
     void discardLegacyScore();
+    // Opened at the game's address: the remembered disc goes back in if the
+    // browser still lets the page read it; otherwise the room.
+    if (props.where().at === "play") void last().then(async (r) => {
+      try {
+        if (!r) throw new Error("no disc");
+        await take(await reopen(r), `Reading ${r.name}`);
+      } catch {
+        navigate(roomPath(props.where().root, "room"), { replace: true });
+      }
+    });
     import("./room")
       .then(({ startRoom }) => {
         if (gone) return;
         const started = startRoom(canvas, main, {
+          loaded: roomShown,
           ready: () => setRoomReady(true),
-          failed: () => { setRoomErr(true); setRoomReady(false); },
+          failed: () => { setRoomErr(true); setRoomReady(false); roomShown(); },
           act: (act) => {
             if (busy()) return;
             if (act === "open") void choose(pickIso, isoInput, "Reading the disc image");
@@ -115,7 +126,7 @@ export function Home() {
             else if (act === "github") visit(REPO);
             else if (act === "readme") visit(`${REPO}#readme`);
           },
-        });
+        }, fromTv ? "tv" : undefined);
         setQuiet(started.sound.muted);
         setRoom(started);
         if (import.meta.env.DEV) (window as unknown as { h2rRoom?: Room }).h2rRoom = started;
@@ -165,13 +176,7 @@ export function Home() {
     // Back from the editor, the page comes back as it was left: at the PC. Sit back in the room.
     const shownAgain = (e: PageTransitionEvent) => { if (e.persisted && editor()) later(1, back); };
     addEventListener("pageshow", shownAgain);
-    // The browser's Back out of `#play`: the room comes back.
-    const popped = () => { if (!playing()) leave(); };
-    addEventListener("popstate", popped);
-    // A reload at `#play` opens on the room: the disc is not in any more.
-    if (location.hash === "#play") history.replaceState(unmarked(), "", `${location.pathname}${location.search}`);
     onCleanup(() => {
-      removeEventListener("popstate", popped);
       removeEventListener("pageshow", shownAgain);
       removeEventListener("keydown", introKey);
       main.removeEventListener("pointerdown", introPoint);
@@ -230,9 +235,9 @@ export function Home() {
   }
 
   /** The disc is in and can boot: the game comes up on the TV. The address
-   * gains `#play` (PLAY), so the browser's Back comes back to the room. */
+   * becomes the game's (`<room>/halo2`), so the browser's Back comes back to the room. */
   function play() {
-    if (!playing()) history.pushState({ ...state(), ...PLAY }, "", `${location.pathname}${location.search}#play`);
+    if (props.where().at !== "play") { navigate(roomPath(props.where().root, "play")); pushed = true; }
     setStage(null);
     if (menuSceneRequested(location.search)) { setLoading(true); return; }
     setLifted(true);
@@ -308,16 +313,22 @@ export function Home() {
       const r = room(), rect = r?.screenRect("pc");
       setMonitor(r && rect ? { ...rect, picture: r.pcPicture() } : null);
       // A frame for the glass to be drawn where it is before the page goes.
-      requestAnimationFrame(() => requestAnimationFrame(() => { location.href = publicPath("editor/index.html"); }));
+      requestAnimationFrame(() => requestAnimationFrame(() => { location.href = STUDIO_PAGE; }));
     });
   }
 
   /** Back to the room: through the browser's history when the game added
-   * its entry (`play`), so the address and the Back button agree. */
+   * its address this visit (`play`), so the address and the Back button
+   * agree; the address leaving the game's brings the room back (`leave`). */
   function back() {
-    if (playing()) history.back(); // popstate brings the room back (`leave`)
-    else leave();
+    if (props.where().at !== "play") leave();
+    else if (pushed) history.back();
+    else navigate(roomPath(props.where().root, "room"), { replace: true });
   }
+  // The address left the game's (Back, Forward, or `back`): the room as it was.
+  createEffect(on(() => props.where().at, (now, was) => {
+    if (was === "play" && now !== "play") { pushed = false; leave(); }
+  }, { defer: true }));
 
   /** The room as it was before: the disc out, the game or the editor gone. */
   function leave() {
@@ -450,7 +461,7 @@ export function Home() {
     <main
       ref={main}
       class="land"
-      classList={{ dragging: drag(), "land-title": idle(), "land-live": live(), "land-waiting": !roomReady() && !roomErr(), "land-disc": !!opened() }}
+      classList={{ dragging: drag(), "land-title": idle(), "land-live": live(), "land-waiting": !roomReady() && !roomErr(), "land-disc": !!opened(), "land-tv": fromTv }}
       onDragEnter={(e) => {
         if (e.dataTransfer?.types.includes("Files")) { dragDepth++; setDrag(true); }
       }}

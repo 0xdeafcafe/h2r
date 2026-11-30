@@ -4,7 +4,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { dashboardPlayerHref, GAMES_ROOT, OLD_STATS_ROOT, STATS_ROOT, gameHref, movedStatsPath, movedTheaterPath, statsPath, theaterHref } from "../src/routes";
+import { dashboardPlayerHref, GAMES_ROOT, OLD_STATS_ROOT, STATS_ROOT, gameHref, movedStatsPath, movedTheaterPath, statsPath, theaterHref, ROOMS, STUDIO_PAGE, isPlayPath, movedPlayPath, roomOf, roomPath } from "../src/routes";
 
 const ROOT = resolve(import.meta.dir, "../..");
 
@@ -67,4 +67,41 @@ function join(p: string): string {
 test("game links encode the game id and opening player", () => {
   expect(gameHref("g/1")).toBe("/games/halo2/games/g%2F1");
   expect(gameHref("g/1", { player: "Two & Co" })).toBe("/games/halo2/games/g%2F1?player=Two%20%26%20Co");
+});
+
+describe("the room's addresses", () => {
+  test("either name opens the room, the game on its TV, or Studio on its PC", () => {
+    for (const root of ROOMS) {
+      expect(roomOf(root)).toEqual({ root, at: "room" });
+      expect(roomOf(`${root}/`)).toEqual({ root, at: "room" });
+      expect(roomOf(`${root}/halo2`)).toEqual({ root, at: "play" });
+      expect(roomOf(`${root}/halo2/`)).toEqual({ root, at: "play" });
+      expect(roomOf(`${root}/halo2/edit`)).toEqual({ root, at: "edit" });
+      expect(roomOf(`${root}/halo2/edit/`)).toEqual({ root, at: "edit" });
+      expect(roomOf(`${root}/anything`)).toEqual({ root, at: "room" });
+    }
+    expect(roomOf("/couches")).toBeNull();
+    expect(roomOf("/")).toBeNull();
+    expect(roomOf("/halo2/")).toBeNull();
+  });
+
+  test("a place's address keeps the room's name, and Studio has one page", () => {
+    expect(roomPath("/sofa", "room")).toBe("/sofa");
+    expect(roomPath("/sofa", "play")).toBe("/sofa/halo2");
+    expect(roomPath("/sofa", "edit")).toBe(STUDIO_PAGE);
+    expect(STUDIO_PAGE).toBe("/couch/halo2/edit/");
+  });
+
+  test("old links to /halo2/ go to the room, and its editor's to Studio", () => {
+    expect(movedPlayPath("/halo2")).toBe("/couch");
+    expect(movedPlayPath("/halo2/")).toBe("/couch");
+    expect(movedPlayPath("/halo2/editor/")).toBe(STUDIO_PAGE);
+    expect(movedPlayPath("/halo2/editor")).toBe(STUDIO_PAGE);
+    expect(movedPlayPath("/halo2/editorial")).toBe("/couch");
+  });
+
+  test("the page's colour covers the room and the old addresses", () => {
+    for (const p of ["/couch", "/sofa/halo2", "/halo2/", "/halo2"]) expect(isPlayPath(p)).toBe(true);
+    for (const p of ["/", "/dash/games", "/couchx"]) expect(isPlayPath(p)).toBe(false);
+  });
 });

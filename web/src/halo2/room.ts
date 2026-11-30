@@ -72,6 +72,10 @@ export interface Film {
 export interface ScreenRect { left: number; top: number; width: number; height: number }
 
 export interface RoomEvents {
+  /** The room's files are in and its camera placed: its first frame is the
+   * next one drawn (RoomDoor.tsx holds a view transition until then: while
+   * it holds, the browser draws nothing, so the room cannot have drawn yet). */
+  loaded?: () => void;
   /** The live room can replace the still. */
   ready?: () => void;
   /** The room could not be drawn; the still stays. */
@@ -194,6 +198,11 @@ const CLOSE = { fov: 30, tv: [1.42, 1.5], pc: [1.5, 1.55] } as const;
  * takes until the glass covers the window, and the seconds the boot
  * animation fades out in when a disc goes in before it has finished. */
 const INTO = { glide: 1.3, animCut: 0.35 } as const;
+
+/** The camera's way out of the TV, coming from the dashboard (`from: "tv"`,
+ * RoomDoor.tsx): the seconds it stays inside while the dashboard crossfades
+ * into the room's picture, then its glide's time out to the room. */
+const OUT = { hold: 0.5, glide: 1.9 } as const;
 
 /** The PC's screen in roomLayout.json (`pc`), where the room has one. */
 const PC_LAYOUT = (layout as { pc?: { centre: number[]; size: number[]; turn: number } }).pc;
@@ -437,6 +446,7 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
     else if (from === "tv") outOfTheTv();
     else switchOn();
     wake();
+    events.loaded?.();
   });
   loaded.catch((error) => {
     console.warn("Could not load the room", error);
@@ -614,9 +624,11 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
   function place(seconds: number, dt: number) {
     const v = poseOf(viewOf(state.phase));
     const near = close(), held = still || near;
+    // Coming out of the TV: still inside it a moment, then slower out.
+    if (seconds < outOf.at) dt = 0;
     // The camera glides between views on a spring: it eases away and eases
     // in, slower on the way to a screen, and the aim glides with it there.
-    const travel = still ? 0 : into ? INTO.glide : near ? ATTENTION.glideTime : ATTENTION.travelTime;
+    const travel = still ? 0 : into ? INTO.glide : seconds < outOf.end ? OUT.glide : near ? ATTENTION.glideTime : ATTENTION.travelTime;
     (["x", "y", "z"] as const).forEach((axis, i) => {
       [eye[axis], eyeSpeed[i]] = glide(eye[axis], eyeSpeed[i]!, v.pos[i]!, dt, travel);
     });
@@ -636,8 +648,9 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
     }
     [fov, fovSpeed] = glide(fov, fovSpeed, v.fov, dt, travel);
     // Square on to a screen, the lens focuses on its glass.
-    const sharp = near ? aim : looking ?? rest ?? aim;
-    focus = approach(focus, eye.distanceTo(sharp), dt, still ? 0 : ATTENTION.focusTime / 3);
+    const sharp = near ? aim : seconds < outOf.end ? (glassOf("tv")?.centre ?? aim) : looking ?? rest ?? aim;
+    // Coming out of the TV the lens holds the glass sharp as the camera moves.
+    focus = seconds < outOf.end ? eye.distanceTo(sharp) : approach(focus, eye.distanceTo(sharp), dt, still ? 0 : ATTENTION.focusTime / 3);
 
     drift.set(approach(drift.x, held ? 0 : pointer.x, dt, 0.5), approach(drift.y, held ? 0 : pointer.y, dt, 0.5));
     // A held camera sways; resting on a screen, it sways less.
@@ -802,6 +815,8 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
     switched = true;
     tube?.power(true, true);
     animOver();
+    // The canvas's own shape, which the close-up is fitted to, before its first resize.
+    resize();
     const inside = closeUp("tv", true);
     if (!inside) return;
     eye.copy(vec(inside.pos));
@@ -810,8 +825,13 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
     eyeSpeed.fill(0);
     aimSpeed.fill(0);
     fovSpeed = 0;
+    focus = eye.distanceTo(glassOf("tv")?.centre ?? aim);
+    outOf.at = seconds + OUT.hold;
+    outOf.end = outOf.at + OUT.glide * 2;
     wake();
   }
+  /** When the camera leaves the TV (`outOfTheTv`), and when its slow glide out is over. */
+  const outOf = { at: -1, end: -1 };
 
   /** The set comes on once, and the console boots on it. */
   let switched = false;

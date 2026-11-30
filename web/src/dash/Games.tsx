@@ -16,11 +16,12 @@ import { BigPod, Plate, Prompts } from "./parts";
 import type { Action } from "./input";
 import "../styles/dash-games.css";
 import { STATS_NAME } from "../brand";
-import { STATS_ROOT } from "../routes";
+import { ROOMS, STATS_ROOT } from "../routes";
 
 /** h2r in the browser: the visitor's own disc, read and run in their browser
- *  (src/halo2/, docs/apps/h2-web/web-play.md): this app's route at /halo2/. */
-export const PLAY_URL = "/halo2/";
+ *  (src/halo2/, docs/apps/h2-web/web-play.md): the room with the Xbox, this
+ *  app's route (ROOMS, src/routes.ts). */
+export const PLAY_URL = ROOMS[0];
 
 /** The disc's own pictures (crates/apps/cli/src/live_art.rs `TITLE_IMAGES`): the
  *  game's tile and the picture of a save without one of its own. Null

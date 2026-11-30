@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Build Studio in the browser (docs/apps/studio-web/web-editor.md, "Building it")
-# into web/public/halo2/studio/, where web/halo2/editor/index.html loads it:
+# into web/public/halo2/studio/, where web/couch/halo2/edit/index.html loads it:
 #
 #   1. crates/apps/studio-web for wasm32-unknown-unknown, linked to import
 #      the Dear ImGui provider's memory and table;
