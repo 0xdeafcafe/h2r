@@ -30,12 +30,13 @@ settings:
     number: 4609
     feed: store.graphics.shadows
     title: Shadows
-    help: "Retail is the game's own shadow maps, at no extra cost. High draws them larger with a sharp edge, about 0.4 ms more. Ultra also lets every lamp cast, four a frame, with E3 lighting: about 0.8 ms more."
+    help: "Retail is the game's own shadow maps, at no extra cost. High draws them larger with a sharp edge, about 0.4 ms more. Ultra also lets every lamp cast, four a frame, with E3 lighting: about 0.8 ms more. Off draws no object shadows."
     default: 0
     options:
       - { value: 0, label: "Retail" }
       - { value: 1, label: "High" }
       - { value: 2, label: "Ultra" }
+      - { value: 3, label: "Off" }
   - key: reflections
     number: 4610
     feed: store.graphics.reflections

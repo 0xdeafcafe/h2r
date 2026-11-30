@@ -72,10 +72,10 @@ pub static SHADOWS: Def = row!(
     "graphics.shadows",
     "Shadows",
     "High draws the game's shadow maps larger with a sharp edge: about 0.4 ms a frame more at 4x. Ultra \
-     also lets every lamp cast, four a frame: about 0.8 ms (estimates).",
+     also lets every lamp cast, four a frame: about 0.8 ms (estimates). Off draws no object shadows.",
     "H2_SHADOWS",
     None,
-    [choice(0, "retail", "Retail"), choice(1, "high", "High"), choice(2, "ultra", "Ultra")]
+    [choice(0, "retail", "Retail"), choice(1, "high", "High"), choice(2, "ultra", "Ultra"), choice(3, "off", "Off")]
 );
 
 pub static REFLECTIONS: Def = row!(
@@ -364,7 +364,7 @@ mod tests {
         assert_eq!(rows.iter().map(|r| r.def.key).collect::<Vec<_>>(), DEFS.map(|d| d.key));
         let offered = |def: &Def| rows.iter().find(|r| r.def.key == def.key).unwrap().offered;
         assert_eq!(offered(&PRESET), [0, 1, 2], "Retail, Enhanced and Custom");
-        assert_eq!(offered(&SHADOWS), [0, 1, 2], "Retail, High and Ultra");
+        assert_eq!(offered(&SHADOWS), [0, 1, 2, 3], "Retail, High, Ultra and Off");
         assert_eq!(offered(&REFLECTIONS), [0, 1, 2], "Retail, Planar and Full");
         assert_eq!(offered(&TEXTURE_FILTERING), [0, 1, 2, 3]);
         assert_eq!(offered(&AMBIENT_OCCLUSION), [0, 1], "Off and Contact");

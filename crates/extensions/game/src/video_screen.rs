@@ -214,7 +214,7 @@ pub static GRAPHICS_HELP: [(&str, &str); 7] = [
     ),
     (
         "graphics.shadows",
-        "Retail is the game's own. High is larger and sharp, 0.4 ms more. Ultra lets lamps cast, 0.8 ms more.",
+        "Retail is the game's own. High is sharper, 0.4 ms. Ultra lets lamps cast, 0.8 ms. Off: no object shadows.",
     ),
     (
         "graphics.reflections",

@@ -56,8 +56,9 @@ macro_rules! row_values {
 }
 
 row_values!(
-    /// The Shadows row.
-    Shadows, "H2_SHADOWS", [Retail = "retail", High = "high", Ultra = "ultra"]
+    /// The Shadows row. Off draws no object shadow
+    /// (`frame_graph::shadows`) and the lights' maps as Retail.
+    Shadows, "H2_SHADOWS", [Retail = "retail", High = "high", Ultra = "ultra", Off = "off"]
 );
 row_values!(
     /// The Reflections row.

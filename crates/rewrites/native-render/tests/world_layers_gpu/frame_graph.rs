@@ -249,7 +249,7 @@ fn a_stage_that_samples_its_attachment_gets_none() {
 mod object_shadows {
     use std::sync::Arc;
 
-    use frame_scene::{NearbyCaster, NodeMatrix, RenderCamera, SceneBuilder, SceneId, Stamp, ViewKey, ViewKind};
+    use frame_scene::{InstanceInput, InstanceKey, NearbyCaster, NodeMatrix, RenderCamera, SceneBuilder, SceneId, Stamp, ViewKey, ViewKind};
     use frame_types::{Slot, SlotAt, TargetRef};
     use gfx::GfxContext;
     use gfx::present_camera::Present;
@@ -301,7 +301,8 @@ mod object_shadows {
         }
     }
 
-    /// A game view looking along x at a caster lit from straight above.
+    /// A game view looking along x at a caster lit from straight above,
+    /// the caster's own body an instance of the view.
     fn scene(epoch: u64, casters: Vec<NearbyCaster>) -> Arc<frame_scene::FrameScene> {
         let mut b = SceneBuilder::default();
         b.begin(SceneId { map_epoch: epoch, ..SceneId::default() });
@@ -317,6 +318,16 @@ mod object_shadows {
         };
         b.open_view(ViewKey { kind: ViewKind::Game, player: 0, view: 0 }, camera).unwrap();
         b.add_nearby_casters(casters).unwrap();
+        b.push_instance(InstanceInput {
+            key: InstanceKey(0x0001_0007),
+            definition: DEFINITION,
+            model: DEFINITION,
+            nodes: &[NodeMatrix::IDENTITY],
+            sphere: ([4.0, 0.0, 0.0], 1.0),
+            lighting: None,
+            defaults: None,
+        })
+        .unwrap();
         b.seal(Stamp::default()).unwrap()
     }
 
@@ -358,13 +369,26 @@ mod object_shadows {
 
         let report = draw(vec![caster()]);
         assert_eq!(report.stages, 2, "the probe, then the object shadows");
-        assert_eq!(report.draws, 2, "one tile, one receiver");
+        assert_eq!(report.draws, 2, "one tile, one receiver: the ground, not the caster's own body");
 
         let report = draw(vec![caster()]);
         assert_eq!((report.stages, report.draws), (2, 1), "the tile is kept: only the receiver draws");
 
         let report = draw(Vec::new());
         assert_eq!(report.stages, 1, "a view without casters has no shadow stage");
+
+        let ops = vec![
+            FrameOp::Bind { colour: TargetRef::SceneColour, depth: TargetRef::SceneDepth },
+            FrameOp::Stage {
+                slot: SlotAt { slot: Slot::Opaque, view: 0 },
+                stage: Box::new(Probe { seen: Arc::clone(&seen), only: None }),
+            },
+        ];
+        let present = Present::Guest { image: None, reference: false };
+        let mut f = Frame { scene: scene(epoch, vec![caster()]), ops, present, readback: None, observe: None };
+        let off = native_render::RenderOptions { shadows: native_render::options::Shadows::Off, ..Default::default() };
+        let report = renderer.capture_frame_with(&mut f, (640, 480), off).report;
+        assert_eq!(report.stages, 1, "Shadows Off: no object-shadow stage");
         sun_casters::set_models(epoch, None);
         sun_casters::set_world(epoch, None);
     }
