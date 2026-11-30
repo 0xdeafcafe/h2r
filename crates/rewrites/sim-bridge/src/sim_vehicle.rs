@@ -869,3 +869,5 @@ mod sound_tests;
 mod gather_tests;
 #[cfg(test)]
 mod physics_tests;
+#[cfg(test)]
+mod delete_tests;

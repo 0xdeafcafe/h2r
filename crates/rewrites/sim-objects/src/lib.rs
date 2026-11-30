@@ -21,6 +21,7 @@ pub mod body_access;
 pub mod callout;
 pub mod creature;
 pub mod object_core;
+pub mod object_delete;
 pub mod object_walks;
 pub mod damage;
 pub mod damage_update;

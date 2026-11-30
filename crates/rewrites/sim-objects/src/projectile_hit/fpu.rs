@@ -73,6 +73,27 @@ impl Fpu {
         self.ok("arithmetic", c);
     }
 
+    /// `fiadd`/`fimul`/... `st, dword` (a signed integer in memory).
+    pub fn op_i32(&mut self, op: u32, v: u32) {
+        let c = fp::arith(&mut self.0, op, 0, src_kind::I32, u64::from(v));
+        self.ok("arithmetic on a dword integer", c);
+    }
+
+    /// `fistp dword` (`pop`) or `fist dword`: the integer stored, under the
+    /// rounding control the game runs with.
+    pub fn store_i32(&mut self, pop: bool) -> u32 {
+        let (code, st) = fp::st_i32(&self.0, 0);
+        self.ok("integer store", code);
+        fp::store_commit(&mut self.0, st.status, pop);
+        st.value as u32
+    }
+
+    /// `fcomip st, st(i)`: the flags it leaves (`CF`, `ZF`, `PF`).
+    pub fn comip(&mut self, i: u32) -> u32 {
+        let flags = fp::cmp(&mut self.0, 0, src_kind::ST, u64::from(i), 1, true);
+        self.ok("fcomip", flags)
+    }
+
     /// `f<op> st(dst), st(src)`.
     pub fn op_st(&mut self, op: u32, dst: u32, src: u32) {
         let c = fp::arith(&mut self.0, op, dst, src_kind::ST, u64::from(src));
