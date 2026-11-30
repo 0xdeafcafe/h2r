@@ -53,6 +53,25 @@ ALLOWED = [
 ]
 
 
+def code_only(cmd: str) -> str:
+    """The command with heredoc bodies and quoted strings blanked: a word
+    like `wait` in a file being written, a commit message or a python
+    edit is text, not a command."""
+    out, lines, i = [], cmd.split("\n"), 0
+    while i < len(lines):
+        line = lines[i]
+        out.append(line)
+        m = re.search(r"<<-?\s*['\"]?(\w+)['\"]?", line)
+        i += 1
+        if m:
+            end = m.group(1)
+            while i < len(lines) and lines[i].strip() != end:
+                i += 1
+            i += 1
+    text = "\n".join(out)
+    return re.sub(r"'[^']*'|\"(?:[^\"\\\\]|\\\\.)*\"", "''", text)
+
+
 def allowed(cmd: str) -> bool:
     return "\n" not in cmd.strip() and any(a.match(cmd) for a in ALLOWED)
 
@@ -93,7 +112,7 @@ def main() -> int:
     if tool == "Bash":
         inp = data.get("tool_input") or {}
         cmd = inp.get("command", "")
-        if inp.get("run_in_background") or WAIT.search(cmd) or (BUILD.search(cmd) and not allowed(cmd)):
+        if inp.get("run_in_background") or WAIT.search(code_only(cmd)) or (BUILD.search(code_only(cmd)) and not allowed(cmd)):
             print(REASON, file=sys.stderr)
             return 2
     return 0

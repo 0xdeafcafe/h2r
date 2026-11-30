@@ -636,6 +636,10 @@ Two cargo forms pass, each alone in its command (`ALLOWED` in the script):
 | `cargo xtask test -p <crate>... -E '<filter>'` | `--disc`; the `-E` filter is required |
 
 A `cd <dir> &&` before and a `| tail`/`head`/`grep` after are allowed.
+Run them with the Bash tool's 600000 ms timeout: at the 120 s default the
+shell moves a cold check to the background and the lane reports unchecked
+work. Heredoc bodies and quoted text are not read as commands, so a file
+or commit message that says "wait" passes.
 The coordinator builds, boots and runs the full tests over the merged
 branches.
 
