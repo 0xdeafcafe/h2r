@@ -92,11 +92,21 @@ impl ObjectAccess for SharedObjectAccess {
 
 /// The objects' dirty slots into the guest's array, and the table clean.
 pub fn scatter_objects(m: &mut dyn guest_layout::memory::GuestMemory, objects: &Mutex<ObjectTable>) -> Result<(), MemFault> {
+    scatter_objects_at(m, objects, "store::scatter_objects")
+}
+
+/// [`scatter_objects`], naming the calling seam in the stale-write
+/// diagnostic ([`ObjectTable::scatter_at`]).
+pub fn scatter_objects_at(
+    m: &mut dyn guest_layout::memory::GuestMemory,
+    objects: &Mutex<ObjectTable>,
+    site: &'static str,
+) -> Result<(), MemFault> {
     let t = lock_objects(objects);
     if !t.is_dirty() {
         return Ok(());
     }
-    let sent = t.scatter(&mut *m);
+    let sent = t.scatter_at(&mut *m, site);
     if sent.is_ok() {
         t.clear_dirty();
     }

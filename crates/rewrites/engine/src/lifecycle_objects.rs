@@ -17,7 +17,7 @@ use guest_layout::memory::MemFault;
 use guest_layout::points;
 use sim_objects::callout::Callout;
 use sim_objects::damage::guest::GuestMem;
-use sim_objects::store::{LIGHTS, OBJECT_TABLE, import_lights, lock_objects, scatter_objects};
+use sim_objects::store::{LIGHTS, OBJECT_TABLE, import_lights, lock_objects, scatter_objects_at};
 use sim_objects::table::lifecycle::{self as slots, Host};
 use sim_objects::table::{ImportError, ObjectTable};
 
@@ -89,7 +89,7 @@ impl Host for Rt {
     }
 
     fn scatter(&mut self) {
-        fault("scatter objects", 0, self.cx.write(|m| scatter_objects(m, &OBJECT_TABLE)));
+        fault("scatter objects", 0, self.cx.write(|m| scatter_objects_at(m, &OBJECT_TABLE, "lifecycle_objects scatter")));
     }
 
     fn gather(&mut self, object: Option<u32>) {

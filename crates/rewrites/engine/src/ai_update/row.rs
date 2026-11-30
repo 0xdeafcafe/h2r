@@ -26,7 +26,7 @@ use sim_ai::x::{Host, HostFuture, Stores};
 use sim_ai::{AiCx, AiTags, Nav};
 use sim_game::GameState;
 use sim_objects::ObjectTable;
-use sim_objects::store::{ObjectStore, lock_objects, scatter_objects};
+use sim_objects::store::{ObjectStore, lock_objects, scatter_objects_at};
 use sim_players::PlayersState;
 use sim_world::{Access, Rng, Tick, World};
 
@@ -65,7 +65,7 @@ pub fn leave(row: &System, world: &mut World, m: &mut dyn GuestMemory) -> Result
         return Ok(());
     }
     sim_ai::guest::lock(&sim_ai::guest::AI).scatter(&mut *m).map_err(fault)?;
-    scatter_objects(&mut *m, &world.get::<ObjectStore>().0)?;
+    scatter_objects_at(&mut *m, &world.get::<ObjectStore>().0, "ai_update row leave")?;
     crate::players_seam::scatter_seed(&world.rng, m)
 }
 

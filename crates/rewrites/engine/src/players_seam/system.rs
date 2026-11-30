@@ -53,7 +53,7 @@ pub fn scatter_players(world: &World, m: &mut dyn GuestMemory, force: bool) -> R
 pub fn scatter_objects(world: &World, m: &mut dyn GuestMemory) -> Result<(), MemFault> {
     let table = lock_objects(&world.get::<ObjectStore>().0);
     if table.is_dirty() {
-        table.scatter(&mut *m)?;
+        table.scatter_at(&mut *m, "players_seam scatter_objects")?;
         table.clear_dirty();
     }
     Ok(())
