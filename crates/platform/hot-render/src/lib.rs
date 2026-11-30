@@ -17,8 +17,11 @@
 //!   overrides that use it. Host passes can declare their own and read
 //!   them each frame ([`Hub::declare_param`], [`Hub::param`]).
 //! * **Toggles.** Named switches host code declares and reads
-//!   ([`Hub::declare_toggle`], [`Hub::toggle`]); `overrides` is built in
-//!   and switches every override off at once, to compare.
+//!   ([`Hub::declare_toggle`], [`Hub::toggle`]), or declares with a setter
+//!   that hands each change to where the host keeps it
+//!   ([`Hub::declare_toggle_with`]: the renderer's pass switches, read
+//!   every stage without a lock); `overrides` is built in and switches
+//!   every override off at once, to compare.
 //! * **Programs and dumps.** The provider publishes the programs it has
 //!   ([`Hub::publish`]) and writes a program's translated WGSL on request
 //!   ([`Hub::request_dump`]), the starting point for an override.
@@ -135,6 +138,10 @@ pub struct ParamInfo {
     pub set: bool,
 }
 
+/// What a toggle declared with [`Hub::declare_toggle_with`] calls with
+/// its new state.
+pub type ToggleSetter = std::sync::Arc<dyn Fn(bool) + Send + Sync>;
+
 /// A toggle.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct ToggleInfo {
@@ -208,6 +215,7 @@ struct Inner {
     problems: Vec<Problem>,
     params: BTreeMap<String, ParamInfo>,
     toggles: BTreeMap<String, ToggleInfo>,
+    setters: BTreeMap<String, ToggleSetter>,
     programs: BTreeMap<u64, ProgramInfo>,
     dumps: Vec<DumpRequest>,
     last_dump: Option<DumpReport>,
@@ -511,6 +519,35 @@ impl Hub {
         });
     }
 
+    /// Declares a host toggle whose state `set` keeps: called now with the
+    /// toggle's state (an existing one's, or `default`) and again on every
+    /// [`set_toggle`](Self::set_toggle). A second declaration replaces the
+    /// setter and keeps the state.
+    pub fn declare_toggle_with(
+        &self,
+        name: &str,
+        default: bool,
+        about: &str,
+        set: impl Fn(bool) + Send + Sync + 'static,
+    ) {
+        let set: ToggleSetter = std::sync::Arc::new(set);
+        let on = {
+            let mut inner = self.lock();
+            inner.setters.insert(name.into(), set.clone());
+            inner
+                .toggles
+                .entry(name.into())
+                .or_insert(ToggleInfo {
+                    name: name.into(),
+                    on: default,
+                    default,
+                    about: about.into(),
+                })
+                .on
+        };
+        set(on);
+    }
+
     /// A toggle's state now.
     pub fn toggle(&self, name: &str) -> Option<bool> {
         self.lock().toggles.get(name).map(|t| t.on)
@@ -529,7 +566,13 @@ impl Hub {
             .ok_or_else(|| format!("no toggle {name:?} (render.toggle lists them)"))?;
         t.on = on.unwrap_or(t.default);
         let t = t.clone();
+        let setter = inner.setters.get(name).cloned();
         self.bump(&inner);
+        drop(inner);
+        // Outside the lock: a setter may read the hub.
+        if let Some(set) = setter {
+            set(t.on);
+        }
         Ok(t)
     }
 

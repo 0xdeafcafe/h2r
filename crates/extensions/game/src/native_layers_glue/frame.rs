@@ -370,6 +370,7 @@ pub(super) fn draw(
             targets,
             engines,
             world_view,
+            objects_pass: native_render::passes::Pass::Objects,
         }),
     });
     if layer == 1 {
@@ -596,6 +597,7 @@ fn push_transparents(
             targets,
             engines,
             world_view,
+            objects_pass: native_render::passes::Pass::TransparentObjects,
         }),
     });
 }

@@ -509,6 +509,10 @@ impl<'a, 'g> Walk<'a, 'g> {
         if stage.lighting_only().is_some_and(|m| m != self.options.lighting) {
             return;
         }
+        // A pass switched off live (`render.toggle pass.*`).
+        if !crate::passes::stage_drawn(stage.pass()) {
+            return;
+        }
         if stage.cones().is_some_and(|c| (c == Cones::Shadowed) != self.options.cones_shadowed()) {
             return;
         }

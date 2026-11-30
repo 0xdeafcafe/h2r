@@ -2576,6 +2576,11 @@ impl native_render::stage::Stage for ObjectsPass {
 
     fn name(&self) -> &'static str { "objects" }
 
+    /// Layer 3's run is the opaque objects'; the late run is the sky's.
+    fn pass(&self) -> Option<native_render::passes::Pass> {
+        Some(if self.slot == ViewSlot::OpaqueBase { native_render::passes::Pass::Objects } else { native_render::passes::Pass::Sky })
+    }
+
     /// The opaque base's objects are layer 3; the late run is the sky's.
     fn layer(&self) -> Option<u8> { (self.slot == ViewSlot::OpaqueBase).then_some(3) }
 

@@ -120,6 +120,10 @@ impl Stage for PrivateCasters {
         "shadow_private_casters"
     }
 
+    fn pass(&self) -> Option<native_render::passes::Pass> {
+        Some(native_render::passes::Pass::Shadows)
+    }
+
     fn record(&mut self, t: &ExternalAttachments, view: &ViewInputs) -> StageWork {
         match self.encoded(t, view) {
             Ok(encoded) => StageWork::Encoded(encoded),

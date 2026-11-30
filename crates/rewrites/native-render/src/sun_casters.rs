@@ -486,10 +486,14 @@ pub fn view_diameter(view: &View, height: u32, centre: [f32; 3], radius: f32) ->
     radius * height as f32 / (depth * half)
 }
 
-/// `model` skinned by `nodes`: its opaque parts in world space.
+/// `model` skinned by `nodes`: its opaque parts in world space. A
+/// triangle with a vertex [`placed`] cannot place is left out (logged
+/// once): skinned, it would reach to the world origin, a long
+/// streak of shadow across the view.
 pub fn skin(source: &Model, nodes: &[NodeMatrix]) -> CasterMesh {
     let mut mesh = CasterMesh::default();
     let mut remap = vec![u32::MAX; source.vertices.len()];
+    let mut unplaced = 0u32;
     for draw in &source.draws {
         let start = draw.first_index as usize;
         let end = start
@@ -497,6 +501,10 @@ pub fn skin(source: &Model, nodes: &[NodeMatrix]) -> CasterMesh {
             .min(source.indices.len());
         for tri in source.indices[start.min(end)..end].chunks_exact(3) {
             if tri.iter().any(|&i| i as usize >= source.vertices.len()) {
+                continue;
+            }
+            if !tri.iter().all(|&i| placed(source, &source.vertices[i as usize], nodes)) {
+                unplaced += 1;
                 continue;
             }
             for &i in tri {
@@ -511,7 +519,31 @@ pub fn skin(source: &Model, nodes: &[NodeMatrix]) -> CasterMesh {
             }
         }
     }
+    if unplaced != 0 {
+        logging::error_once!(
+            target: "native_render",
+            "object shadows: a skinned mesh has triangles weighted on a node matrix the scene does not hold or no build wrote (all axes zero); {unplaced} left out of its shadow, not drawn to the world origin"
+        );
+    }
     mesh
+}
+
+/// Whether every node `v` is weighted on has a matrix in `nodes` that a
+/// build wrote, and an inverse rest frame. A matrix past the scene's
+/// nodes, or one whose three axes are all zero (never written: a built
+/// node, even one scaled to nothing, keeps unit axes), sends the
+/// vertex's share to the world origin ([`Model::skin`]).
+fn placed(source: &Model, v: &crate::model::ModelVertex, nodes: &[NodeMatrix]) -> bool {
+    (0..4).all(|k| {
+        if v.weights[k] <= 0.0 {
+            return true;
+        }
+        let i = usize::from(v.nodes[k]);
+        source.inverse_binds.get(i).is_some()
+            && nodes
+                .get(i)
+                .is_some_and(|n| [n.forward, n.left, n.up].iter().any(|axis| axis.iter().any(|&c| c != 0.0)))
+    })
 }
 
 /// A vertex normal through its nodes' rotations, as [`Model::skin`] does
@@ -643,6 +675,41 @@ mod tests {
             inverse_binds: vec![NodeMatrix::IDENTITY],
             ..Default::default()
         }
+    }
+
+    /// A vertex weighted on a node no build wrote (all zeros) or one past
+    /// the scene's nodes would skin to the world origin: its triangles
+    /// are left out, the others kept.
+    #[test]
+    fn a_triangle_on_an_unwritten_or_missing_node_is_left_out_of_the_mesh() {
+        let mut model = triangle_model();
+        // A second triangle, its far corner on node 1.
+        let mut far = model.vertices[1];
+        far.nodes = [1, 0, 0, 0];
+        model.vertices.push(far);
+        model.indices.extend([0, 2, 3]);
+        model.draws[0].index_count = 6;
+        model.inverse_binds.push(NodeMatrix::IDENTITY);
+        let at = |x: f32| NodeMatrix { position: [x, 0.0, 0.0], ..NodeMatrix::IDENTITY };
+        let unwritten = NodeMatrix { scale: 0.0, forward: [0.0; 3], left: [0.0; 3], up: [0.0; 3], position: [0.0; 3] };
+
+        let both = skin(&model, &[at(10.0), at(20.0)]);
+        assert_eq!(both.indices.len(), 6);
+        assert!(both.positions.iter().all(|p| p[0] >= 10.0), "{:?}", both.positions);
+
+        for nodes in [vec![at(10.0), unwritten], vec![at(10.0)]] {
+            let mesh = skin(&model, &nodes);
+            assert_eq!(mesh.indices.len(), 3, "only the triangle on node 0");
+            assert!(
+                mesh.positions.iter().all(|p| p[0] >= 10.0),
+                "no corner at the origin: {:?}",
+                mesh.positions
+            );
+        }
+
+        // A node scaled to nothing is written: its triangle stays, at the node.
+        let hidden = NodeMatrix { scale: 0.0, ..at(20.0) };
+        assert_eq!(skin(&model, &[at(10.0), hidden]).indices.len(), 6);
     }
 
     fn camera() -> RenderCamera {
