@@ -441,7 +441,12 @@ source vertices that have bit-equal positions (and equal skin) into one
 - So a mesh with no topology change exports the source's vertex and index
   order, and only edited vertices differ: the output has the source's
   size. With no edit at all it is the source.
-- New and changed faces follow, per group, triangulated; a new vertex is
+- New and changed faces follow, per group, triangulated by ear clipping
+  in the plane that drops the face normal's largest axis
+  (`triangulate.rs`). A corner whose turn there is under a sine of 1e-5
+  (a split edge's midpoint) is no ear, and a corner on an ear's edge
+  blocks it, so a sculpted face whose plan has a corner on the line of
+  its neighbours gives no triangle edge-on to the plan; a new vertex is
   made per distinct (vert, attributes) pair, and tangent frames are
   computed from the texture coordinates for dirty corners only.
 

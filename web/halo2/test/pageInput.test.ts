@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { AT_REST, Held, gameFocused, padWords, portReports, type PadLike } from "../src/pageInput";
+import { AT_REST, Held, gameFocused, padWords, portNames, portReports, type PadLike } from "../src/pageInput";
 
 /** A standard-mapping pad with `pressed` button indices held fully and `axes`. */
 const pad = (pressed: number[] = [], axes: number[] = [0, 0, 0, 0], values: Record<number, number> = {}): PadLike => ({
@@ -93,4 +93,9 @@ test("held keys and buttons pass once each way and let go on focus loss", () => 
   expect(h.take([]).events).toEqual([]);
   h.key("KeyW", false);
   expect(h.take([]).events).toEqual([]);
+});
+
+test("each port's name is its pad's id, in the ports' order", () => {
+  const ps = { ...pad(), id: "054c-0ce6-Wireless Controller" };
+  expect(portNames([null, ps, pad()])).toEqual(["054c-0ce6-Wireless Controller", null, null, null]);
 });

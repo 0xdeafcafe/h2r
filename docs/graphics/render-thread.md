@@ -1,8 +1,8 @@
 # Render thread
 
 Status: Built.
-Code: `crates/platform/d3d/src/threaded.rs` (`d3d::ThreadedBackend`), `crates/extensions/game/src/d3d_glue.rs` (`render_thread_requested`, `render_thread_from`). Tests: `crates/platform/d3d/tests/threaded.rs`, `threaded_frame_stats.rs`, `depth_textures.rs`.
-Switch: `H2_RENDER_THREAD=0` turns it off (on by default), listed in [switches.md](../runtime/switches.md).
+Code: `crates/rewrites/native-render/src/frame_owner.rs` (`FrameOwner`).
+Switch: none.
 
 ```mermaid
 flowchart LR
@@ -16,9 +16,6 @@ next frame. `d3d::ThreadedBackend` gives the host the same overlap: it
 wraps the `GfxBackend` and runs every `d3d::Backend` call on a thread named
 `d3d-render`, in the order issued. The rule that must hold: the guest sees
 the same values, in the same order, whatever the render thread's timing.
-With `H2_RENDER_THREAD=0` the backend runs on the guest's thread, so CPU
-work and rendering add up instead of overlapping. That synchronous path is
-the reference the tests compare against.
 
 ## How it works
 
@@ -34,7 +31,7 @@ override, holding the guest memory lock and then the device lock.
 | state translation, draw resolve (streams and indices copied out of guest memory) | `Device` draws (`device.rs`, `device/raster.rs`) | runner |
 | texture decode | `Device` texture cache | runner |
 | the device model: RTT dirty bits, lazy write-back, depth generations, fences, register words | `Device` | runner |
-| shader preparation (NV2A translation cached by key), uniforms, bind groups | `Nv2aShaders::prepare` (`crates/platform/d3d/src/nv2a.rs`) | render thread |
+| shader preparation (NV2A translation cached by key), uniforms, bind groups | `Nv2aShaders::prepare` | render thread |
 | recording into the pending pass | `GfxBackend::record`, `gfx::Renderer::record` | render thread |
 | encoding and submission | `GfxBackend` (`MAX_ENCODED_PASSES` = 1024 per submission, target switches, surface operations, `Swap`) | render thread |
 | uploads, surface writes, snapshots, copies | `GfxBackend` | render thread |
@@ -49,16 +46,14 @@ presents the Metal drawable during the resize callback
 (`crates/apps/app/src/surface.rs`, `crates/apps/app/src/metal_resize.rs`).
 The persistent pipeline cache and its compile workers move with the backend.
 
-The boot glue wraps the backend when `d3d_glue::render_thread_requested()`
-holds (only the value `0` turns it off, `render_thread_from`): the headless
-one with `H2_BOOT_GFX`, the window's in `h2 play` (`boot::Host::render_thread`),
-and the one behind the in-between frames. `H2_RENDER_THREAD_STATS` prints
-the waits when the backend is dropped.
+The boot glue wraps the backend for the headless one with `H2_BOOT_GFX`, the
+window's in `h2 play` (`boot::Host::render_thread`), and the one behind the
+in-between frames.
 
 Frame stats forward the worker's counters and timers through a queued marker
 at the device's `Swap` boundary, so frame numbers hold without `Swap`
 waiting. `render-wait_us` measures the guest thread's reply and throttle
-waits apart from `cpu` (`crates/platform/d3d/tests/threaded_frame_stats.rs`).
+waits apart from `cpu`.
 `menu_cpu` (`crates/apps/boot/examples/menu_cpu.rs`) prints
 `guest_thread_cpu_ms_per_frame`, the runner thread's own CPU time and so the
 guest's critical path.
@@ -138,8 +133,7 @@ Where the guest waits on the GPU, all on the runner:
 | 6. Device-internal reads | depth-alias textures | made at a queue position, no guest wait |
 | 7. Native draws | `queue_external_draw`, `prepare_external` | queues, or waits for the recording |
 
-Each `Backend` method falls in one of these classes
-(`crates/platform/d3d/src/threaded.rs`):
+Each `Backend` method falls in one of these classes:
 
 1. **Reads** (`read_surface`, `read_depth`, `read_pixel_count`): queued,
    and the runner waits for the answer. Everything queued before has run,
@@ -244,15 +238,14 @@ Against the requirements:
 
 ## Interfaces
 
-- `d3d::ThreadedBackend<B>` (`crates/platform/d3d/src/threaded.rs`) is a `Backend`
+- `d3d::ThreadedBackend<B>` is a `Backend`
   that moves `B` to the `d3d-render` thread. `finish`, `with_inner` and
   `with_surface` run something after the queue and wait (tests, reports).
   `with_jitter(seed)` delays the render thread by seeded random amounts
   (tests). `Waits` (`landed_counts`, `pending_counts`) counts the waits and
   the counts answered without the queue.
 - `Backend::judge`, `draw_owned`, `try_pixel_count`, `depth_alias_texture`
-  and `depth_level_texture` are the trait's hooks for it
-  (`crates/platform/d3d/src/backend.rs`); a wrapper forwards them or the backend
+  and `depth_level_texture` are the trait's hooks for it; a wrapper forwards them or the backend
   falls back to the synchronous behaviour.
 - After each present and each batch the render thread moves the pixel counts
   the GPU has written (`Backend::try_pixel_count`, in report order up to
@@ -283,7 +276,7 @@ Against the requirements:
 
 ## Evidence
 
-All are Test evidence, in `crates/platform/d3d/tests/` unless noted.
+All are Test evidence.
 
 | Claim | Test |
 |---|---|

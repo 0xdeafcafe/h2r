@@ -1,7 +1,7 @@
 # D3D visibility tests and lens flares
 
 Status: Built. Visibility tests (occlusion counts) and the lens flares that use them.
-Code: `crates/platform/d3d/src/device/visibility.rs`, `crates/platform/gfx/src/occlusion.rs`. Tests: `crates/platform/d3d/tests/visibility_async.rs`, `crates/platform/d3d/tests/round7.rs`.
+Code: `crates/rewrites/render-bridge/src/native_flare_query.rs`, `crates/rewrites/render-bridge/src/flare_pass.rs`.
 Switch: none. Part of [d3d.md](d3d.md).
 
 ## Visibility tests

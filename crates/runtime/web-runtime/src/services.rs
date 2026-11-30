@@ -101,6 +101,34 @@ mod enabled {
 
     thread_local! {
         static SERVICES: RefCell<Option<Services>> = const { RefCell::new(None) };
+        /// The page's keyboard and the button icons that follow it, made
+        /// once: the disc's font rewrite ([`disc_fonts`]) needs them before
+        /// [`attach`], which installs them.
+        static PAGE_INPUT: (KeyboardMouse, Arc<game::icons::Icons>) = {
+            let keyboard = KeyboardMouse::new(input::bindings::Bindings::default());
+            let icons = game::icons::Icons::new(
+                game::icons::IconOptions::auto(true),
+                Some(&keyboard),
+            );
+            (keyboard, Arc::new(icons))
+        };
+    }
+
+    /// The page's keyboard (the default bindings).
+    fn page_keyboard() -> KeyboardMouse {
+        PAGE_INPUT.with(|(k, _)| k.clone())
+    }
+
+    /// The button icons for the device in use (`docs/input/button-icons.md`,
+    /// `auto`): keyboard and mouse, or the pad by its kind.
+    fn page_icons() -> Arc<game::icons::Icons> {
+        PAGE_INPUT.with(|(_, i)| Arc::clone(i))
+    }
+
+    /// The disc with every icon set drawn into its fonts
+    /// (`game::icons::FontIcons`), as boot's `glyphs` kit serves them.
+    pub fn disc_fonts<B: vfs::Backend + 'static>(disc: B) -> vfs::RewriteBackend<B, game::icons::FontIcons> {
+        vfs::RewriteBackend::new(disc, game::icons::FontIcons(page_icons()))
     }
 
     /// The machine whose swaps [`swapped`] raises: `frame_wait::on_swap`
@@ -137,6 +165,8 @@ mod enabled {
         #[cfg(not(feature = "draw"))]
         let view = None;
         let (plan, game) = install_plan(&runtime, &kernel, &xapi, settings, presents, view)?;
+        // The prompts follow the device in use, as boot's do.
+        game::icons::install(&runtime, page_icons()).map_err(|e| format!("icons: {e}"))?;
         // With a renderer, the page's `draw::PageDraw` keeps what installed it.
         #[cfg(feature = "draw")]
         let render = draw::ready(render)?;
@@ -184,6 +214,16 @@ mod enabled {
         SERVICES.with(|s| -> Result<(), String> {
             let s = s.borrow();
             s.as_ref().ok_or("services: not attached")?.pads.set(port, pad);
+            Ok(())
+        })
+    }
+
+    /// Port `port`'s pad's name, the browser's `Gamepad.id` (`None`:
+    /// `page pad N`): its kind picks the button icons
+    /// (`input::active::pad_kind`).
+    pub fn set_pad_name(port: usize, name: Option<String>) -> Result<(), String> {
+        SERVICES.with(|s| -> Result<(), String> {
+            s.borrow().as_ref().ok_or("services: not attached")?.pads.set_name(port, name);
             Ok(())
         })
     }
@@ -492,7 +532,7 @@ mod enabled {
     fn install_xapi(rt: &Runtime, k: &kernel::Kernel) -> Result<(SharedXapi, PagePads, KeyboardMouse), String> {
         let vfs = k.vfs().ok_or("xapi: the kernel has no VFS")?;
         let pads = PagePads::new();
-        let keyboard = KeyboardMouse::new(input::bindings::Bindings::default());
+        let keyboard = page_keyboard();
         let convert = input::host::ConvertConfig::default();
         let mut input = input::InputManager::new(convert).map_err(|e| format!("input: {e}"))?;
         input.add_backend(Box::new(input::backend::fallback::KeyboardFallback::new(
@@ -631,6 +671,20 @@ mod enabled {
                 Ok(false) => 2,
                 Err(_) => 1,
             }
+        }
+
+        /// Port `port`'s pad's name (UTF-8 at `name`, `len` bytes; 0 bytes
+        /// for none), the browser's `Gamepad.id`. Returns 0, or 1 before
+        /// init.
+        ///
+        /// # Safety
+        /// `name..name+len` is readable.
+        #[unsafe(no_mangle)]
+        pub unsafe extern "C" fn h2rt_pad_name(port: u32, name: *const u8, len: u32) -> u32 {
+            // SAFETY: the caller's contract.
+            let bytes = if len == 0 { &[][..] } else { unsafe { std::slice::from_raw_parts(name, len as usize) } };
+            let name = (!bytes.is_empty()).then(|| String::from_utf8_lossy(bytes).into_owned());
+            u32::from(super::set_pad_name(port as usize, name).is_err())
         }
 
         /// A mouse button (`MouseEvent.button`) pressed (`down` 1) or let go.

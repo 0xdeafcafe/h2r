@@ -99,36 +99,7 @@ start routine after the load, through its rebuilt continuation. A snapshot
 loads twice into one machine; a machine booted with other data exports
 refuses it; a live closure continuation refuses the save.
 
-## Devices (D3D and audio)
-
-### D3D
-
-Code: `crates/platform/d3d/src/device/snap.rs`; tests: `crates/platform/d3d/tests/snapshot.rs`.
-
-- `Device::save_snapshot(mem, out)` adds the `d3d` section. It runs between
-  slices and before guest RAM is saved, since it writes to guest memory: it
-  drains the push buffer, writes dirty render-to-texture levels and the
-  alias mirror back, and reads every visibility count. It returns
-  `SnapshotError::Busy` while `Device::snapshot_blockers` names anything.
-- `saved()` destructures `Device` and `Display` without `..`, each field
-  under its decision.
-- `Device::load_snapshot(snapshot)` decodes and checks first (frame-buffer
-  and depth headers, the ring's buffers, size and flip, the register
-  window), then drops host caches and restores. Nothing changes on a
-  mismatch. Guest RAM must already be loaded.
-- The frame wait (`vblank.rs`, `Wait`) and vblank delivery hold their state
-  only in `call_guest` continuations, which `Machine::quiescent` reports.
-  The device holds no Rust state across yields, so a save is allowed when
-  the machine is quiescent, `snapshot_blockers` is empty and the render
-  thread has been drained.
-- Test (over `RecordingBackend`): a device draws three frames with a
-  transform, a scissor and a visibility test, is saved and draws three
-  more. A second device, created the same way but having drawn other frames
-  with other state, loads the section over the saved guest memory and draws
-  the same three frames. The recorded clears, draws and presents match, as
-  do the ring, the visibility answer and guest memory. A device created
-  with other present parameters refuses the section unchanged; a save
-  inside Begin/End is refused.
+## Devices (audio)
 
 ### Audio
 

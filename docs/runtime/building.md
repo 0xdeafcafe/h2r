@@ -215,9 +215,14 @@ workflow per platform: [buck.yml](../../.github/workflows/buck.yml)
 ([windows.md](windows.md#windows-ci)); [ci.yml](../../.github/workflows/ci.yml)
 covers the repo checks and macOS (clippy and the tests), and
 [linux.yml](../../.github/workflows/linux.yml) the Linux desktop host. Every Rust job runs the compiler `rust-toolchain.toml` pins, installed
-by rustup (`scripts/ci/install-rust.sh` on Linux and macOS) and named in
-`RUSTUP_TOOLCHAIN`, and prints `rustc -V`. No workflow touches the disc, so
-none builds the game module: the iOS and Xbox jobs stop at the runtime.
+by rustup (`scripts/ci/install-rust.sh`, on every runner) and named in
+`RUSTUP_TOOLCHAIN`, and prints `rustc -V`. No workflow touches the disc,
+so none builds the game module: the iOS and Xbox jobs stop at the runtime.
+
+Jobs that need the Git LFS files pull them through `.github/actions/lfs`,
+which caches them by object id; the Windows jobs share
+`.github/actions/windows-toolchain` (Rust, MSVC, LLVM 22). Each workflow
+cancels its older run on the same branch.
 
 ## Tests
 

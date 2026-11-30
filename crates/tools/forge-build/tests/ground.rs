@@ -364,11 +364,19 @@ fn a_document_with_classes_builds_the_kits_stage_two_ground() {
     let built = with_donor(&doc, &source, &donor_source()).unwrap();
 
     let tree = tree();
-    let all = testkit::donor_classes();
+    // A document's classes are the retail Covenant table's, so each is
+    // built Covenant (the kit's invented jackal is Flood).
+    let specs: Vec<_> = testkit::donor_classes()[..2]
+        .iter()
+        .map(|c| firefight_kit::ClassSpec {
+            faction: firefight_kit::Faction::Covenant,
+            ..c.clone()
+        })
+        .collect();
     let classes = firefight_kit::Classes {
         tree: &tree,
         donors: vec![testkit::DONOR],
-        specs: all[..2].to_vec(),
+        specs,
         cut_to_fit: true,
     };
     let labels = Labels {

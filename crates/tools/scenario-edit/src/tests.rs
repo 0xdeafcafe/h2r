@@ -616,14 +616,17 @@ fn camera_rays_projection_picking_and_planes() {
 }
 
 fn viewport_device() -> Option<(wgpu::Device, wgpu::Queue)> {
-    let instance = gfx::instance();
-    let Ok(adapter) =
-        pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
-    else {
-        eprintln!("no wgpu adapter; skipping");
-        return None;
-    };
-    Some(pollster::block_on(adapter.request_device(&Default::default())).unwrap())
+    // The process's one headless instance: `cargo test` runs these on
+    // threads of one process, and devices of separate instances can compare
+    // equal, so the renderer's per-device caches would mix them
+    // (`gfx::GfxContext::headless`).
+    match gfx::GfxContext::headless() {
+        Ok(ctx) => Some((ctx.device, ctx.queue)),
+        Err(e) => {
+            eprintln!("no wgpu device ({e}); skipping");
+            None
+        }
+    }
 }
 
 /// Read the centre pixel of a 64 by 64 test viewport (one aligned row).
@@ -2489,14 +2492,7 @@ fn center_pixel(
 #[test]
 fn a_clamped_sky_texture_is_not_repeated() {
     use crate::scene::{Image, Scene, SceneSky};
-    let instance = gfx::instance();
-    let Ok(adapter) =
-        pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
-    else {
-        eprintln!("no wgpu adapter; skipping");
-        return;
-    };
-    let (device, queue) = pollster::block_on(adapter.request_device(&Default::default())).unwrap();
+    let Some((device, queue)) = viewport_device() else { return };
     let size = [64u32, 64];
     let (red, blue) = ([230u8, 10, 10, 255], [10u8, 10, 230, 255]);
     let picture = Image {
@@ -2538,14 +2534,7 @@ fn a_clamped_sky_texture_is_not_repeated() {
 #[test]
 fn a_detail_map_multiplies_the_base_map_at_its_scale() {
     use crate::scene::{Image, Layer, Look, MAX_DETAILS, Scene, SceneSky};
-    let instance = gfx::instance();
-    let Ok(adapter) =
-        pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
-    else {
-        eprintln!("no wgpu adapter; skipping");
-        return;
-    };
-    let (device, queue) = pollster::block_on(adapter.request_device(&Default::default())).unwrap();
+    let Some((device, queue)) = viewport_device() else { return };
     let size = [64u32, 64];
     let grey = Image {
         width: 1,
@@ -2598,14 +2587,7 @@ fn a_detail_map_multiplies_the_base_map_at_its_scale() {
 #[test]
 fn the_sky_model_is_drawn_behind_the_level_wherever_the_eye_is() {
     use crate::scene::{Image, Scene, SceneSky};
-    let instance = gfx::instance();
-    let Ok(adapter) =
-        pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
-    else {
-        eprintln!("no wgpu adapter; skipping");
-        return;
-    };
-    let (device, queue) = pollster::block_on(adapter.request_device(&Default::default())).unwrap();
+    let Some((device, queue)) = viewport_device() else { return };
     let size = [64u32, 64];
     let center = |vp: &crate::render::Viewport| center_pixel(&device, &queue, vp, size);
     let red = Image {
@@ -2681,14 +2663,7 @@ fn the_sky_model_is_drawn_behind_the_level_wherever_the_eye_is() {
 #[test]
 fn added_sky_layers_add_over_the_dome_and_black_adds_nothing() {
     use crate::scene::{Blend, Image, Look, Scene, SceneSky};
-    let instance = gfx::instance();
-    let Ok(adapter) =
-        pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
-    else {
-        eprintln!("no wgpu adapter; skipping");
-        return;
-    };
-    let (device, queue) = pollster::block_on(adapter.request_device(&Default::default())).unwrap();
+    let Some((device, queue)) = viewport_device() else { return };
     let size = [64u32, 64];
     let one = |rgba: [u8; 4]| Image {
         width: 1,
@@ -2756,14 +2731,7 @@ fn added_sky_layers_add_over_the_dome_and_black_adds_nothing() {
 #[test]
 fn a_cloud_layer_is_covered_by_its_mask() {
     use crate::scene::{Blend, Image, Layer, Look, Scene, SceneSky};
-    let instance = gfx::instance();
-    let Ok(adapter) =
-        pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
-    else {
-        eprintln!("no wgpu adapter; skipping");
-        return;
-    };
-    let (device, queue) = pollster::block_on(adapter.request_device(&Default::default())).unwrap();
+    let Some((device, queue)) = viewport_device() else { return };
     let size = [64u32, 64];
     let cam = Camera {
         distance: 40.0,

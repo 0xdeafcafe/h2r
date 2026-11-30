@@ -4,46 +4,60 @@
 // `bun test` covers it (test/roomState.test.ts). See
 // docs/runtime/web-room.md, "States".
 
-/** The room's phases, in the order a visit passes through them. */
-export type Phase = "title" | "nodisc" | "reading" | "disc" | "boot";
+/** The room's phases. `title` is the room left alone a while (`IDLE_SECONDS`):
+ * the camera sits back and the page says press start. `nodisc` is the room
+ * in use; `reading`, `disc` and `boot` are the disc going in and the game
+ * coming up on the TV; `editor` is the PC starting the editor. */
+export type Phase = "title" | "nodisc" | "reading" | "disc" | "boot" | "editor";
+
+/** Seconds without a key, a click, a pointer move or a pad before the room sits back to `title`. */
+export const IDLE_SECONDS = 30;
 
 /** Home.tsx's signals, as the room needs them. */
 export interface PageState {
-  /** Start has been pressed. */
-  started: boolean;
+  /** Nothing has been touched for `IDLE_SECONDS`. */
+  idle: boolean;
   /** A disc image or folder is being read. */
   busy: boolean;
   /** A disc is open. */
   opened: boolean;
   /** The boot load, the menu's scene or the lifted game is up. */
   booting: boolean;
+  /** The PC is starting the editor. */
+  editor?: boolean;
 }
 
 export function phaseOf(p: PageState): Phase {
   if (p.busy) return "reading";
   if (p.opened) return p.booting ? "boot" : "disc";
-  return p.started ? "nodisc" : "title";
+  if (p.editor) return "editor";
+  return p.idle ? "title" : "nodisc";
 }
 
-/** One row of the dashboard's menu. */
+/** The room's own place: no disc in, nothing on the TV or the PC but their idle pictures. */
+export function inRoom(phase: Phase): boolean {
+  return phase === "title" || phase === "nodisc";
+}
+
+/** One step of the disc going in and the game coming up, as a bar on the TV. */
 export interface Row {
   label: string;
-  /** Dimmed and not selectable. */
+  /** Not reached yet: dimmed. */
   off?: boolean;
-  /** The page's own name for the row, where the dashboard's differs. */
-  plain?: string;
-  /** What choosing it does, in a few words, for the label by the pointer. */
-  tip?: string;
-  /** One line about it, for the picture's details plate. */
-  hint?: string;
+  /** Finished. */
+  done?: boolean;
 }
 
 /** Everything the room draws from. */
 export interface RoomState {
   phase: Phase;
+  /** The steps, on the wait screen. */
   rows: readonly Row[];
-  /** The selected row. */
+  /** The step under way. */
   sel: number;
+  /** The name of the disc the page remembers (Continue), or null: its case
+   * stands by the console only then. */
+  remembered: string | null;
   /** The disc's name, under the orb. */
   title: string;
   /** One line under the heading. */
@@ -52,24 +66,23 @@ export interface RoomState {
   progress: number | null;
 }
 
-export const IDLE: RoomState = { phase: "title", rows: [], sel: 0, title: "", note: "", progress: null };
+export const IDLE: RoomState = { phase: "nodisc", rows: [], sel: 0, title: "", note: "", progress: null, remembered: null };
 
 /** No disc is in the console. */
 export function noDisc(phase: Phase): boolean {
-  return phase === "title" || phase === "nodisc";
+  return phase === "title" || phase === "nodisc" || phase === "editor";
 }
 
-/** The camera's four places (roomLayout.json, `views`): the three the phases
- * walk through, and the console, leaned in on by a click on it. */
-export type View = "title" | "menu" | "boot" | "console";
+/** The camera's places: the corner (`title`), the TV and the console
+ * (`menu`), both from roomLayout.json's `views`, and right up to the TV's
+ * glass (`tv`) and the PC's (`pc`), which room.ts frames from the screens'
+ * own places. */
+export type View = "title" | "menu" | "tv" | "pc";
 
-/** Where the camera sits: the phase's view, unless a click on the console has
- * it leaned in close. A disc reading or the boot load takes the view back:
- * those phases have somewhere else to be. */
-export function viewOf(phase: Phase, leaned = false): View {
-  if (phase === "boot") return "boot";
-  if (leaned && phase !== "reading") return "console";
-  return phase === "title" ? "title" : "menu";
+export function viewOf(phase: Phase): View {
+  if (phase === "title") return "title";
+  if (phase === "nodisc") return "menu";
+  return phase === "editor" ? "pc" : "tv";
 }
 
 /** The light around the eject button, linear RGB: amber with no disc, green
@@ -80,8 +93,8 @@ export function ringLight(phase: Phase, seconds: number): readonly [number, numb
   return noDisc(phase) ? amber : green;
 }
 
-/** Things in the room a pointer can land on. `screen` is the whole TV set. */
-export type Target = "console" | "tray" | "eject" | "power" | "jewel" | "case" | "screen" | "lamp" | "github" | "plaque";
+/** Things in the room a pointer can land on. `screen` is the whole TV set, `pc` the whole computer. */
+export type Target = "console" | "tray" | "eject" | "power" | "jewel" | "case" | "screen" | "pc" | "lamp" | "github" | "plaque";
 
 /** The console's own parts: the box, its tray, its eject and power buttons, and its jewel. */
 export const CONSOLE: readonly Target[] = ["console", "tray", "eject", "power", "jewel"];
@@ -91,36 +104,27 @@ export function onConsole(target: Target | null): boolean {
   return target !== null && CONSOLE.includes(target);
 }
 
-/** What a click on a thing asks the page to do. */
-export type Act = "start" | "open" | "eject" | "lamp" | "github" | "readme" | null;
+/** What a click on a thing asks the page to do: open an ISO, continue with
+ * the remembered one, start the editor, or the room's own links and lamp. */
+export type Act = "open" | "continue" | "editor" | "lamp" | "github" | "readme" | null;
 
-export function actFor(target: Target, phase: Phase): Act {
-  if (phase === "reading" || phase === "boot") return null;
+/** Only the room answers clicks: the Xbox opens an ISO, the case and the TV
+ * continue with the remembered one (and do nothing without one), the PC
+ * starts the editor. */
+export function actFor(target: Target, phase: Phase, remembered = false): Act {
+  if (!inRoom(phase)) return null;
   if (target === "lamp") return "lamp";
-  if (target === "github" || target === "jewel") return "github";
+  if (target === "github") return "github";
   if (target === "plaque") return "readme";
-  if (phase === "title") return "start";
-  if (target === "screen") return phase === "nodisc" ? "open" : null; // with a disc in, the rows answer
-  if (phase === "nodisc") return "open";
-  return target === "eject" || target === "tray" ? "eject" : null;
+  if (target === "pc") return "editor";
+  if (onConsole(target)) return "open";
+  return remembered ? "continue" : null;
 }
 
-/** What a click on the console's box or its power button does to the camera:
- * leans it in, sits it back, or nothing. The camera's own button, both of
- * them; the jewel and the tray stay put. Nothing answers while a disc reads
- * or the game boots. With no disc in, a click while leaned in opens the disc
- * picker (`actFor`), so the camera stays where it is. */
-export function leanFor(target: Target, phase: Phase, leaned: boolean): "in" | "back" | null {
-  if (target !== "console" && target !== "power") return null;
-  if (phase === "reading" || phase === "boot") return null;
-  if (leaned && phase === "nodisc") return null;
-  return leaned ? "back" : "in";
-}
-
-/** Where the eye rests: the console until a disc is in, then the picture — and
- * the console itself while the camera is leaned in on it. */
-export function restOn(phase: Phase, leaned = false): "console" | "screen" {
-  return leaned || noDisc(phase) ? "console" : "screen";
+/** Where the eye rests: the console in the room, the TV's glass while the disc goes in, the PC's for the editor. */
+export function restOn(phase: Phase): "console" | "screen" | "pc" {
+  if (inRoom(phase)) return "console";
+  return phase === "editor" ? "pc" : "screen";
 }
 
 /** The console's boot animation, played once on the tube when the page loads:
@@ -156,6 +160,10 @@ export const ATTENTION = {
   focusTime: 0.32,
   /** Seconds for the camera to travel between views. */
   travelTime: 1.1,
+  /** Seconds for the glide to a screen (the TV for the game, the PC's monitor for the editor): slow to leave, slow to arrive. */
+  glideTime: 2.2,
+  /** How much of the held camera's sway stays while it rests on a screen. */
+  closeSway: 0.45,
 } as const;
 
 export interface Sway { x: number; y: number; roll: number }
@@ -168,6 +176,17 @@ export function bob(seconds: number, still: boolean): Sway {
     y: BOB.sway[1] * Math.sin((seconds / BOB.period[1]) * turn + 1.3),
     roll: BOB.roll * Math.sin((seconds / BOB.rollPeriod) * turn),
   };
+}
+
+/** One step of a critically damped spring from `at` (moving at `speed`)
+ * toward `to`: it eases off and eases in, with no overshoot, arriving in
+ * about `time` seconds. Returns the new place and speed. */
+export function glide(at: number, speed: number, to: number, dt: number, time: number): [number, number] {
+  if (time <= 0) return [to, 0];
+  const w = 2 / (time / 2.5), x = w * dt;
+  const decay = 1 / (1 + x + 0.48 * x * x + 0.235 * x * x * x);
+  const gap = at - to, pull = (speed + w * gap) * dt;
+  return [to + (gap + pull) * decay, (speed - w * pull) * decay];
 }
 
 /** Move `from` toward `to`, covering 1 - 1/e of the gap every `time` seconds. */
@@ -209,79 +228,58 @@ export const TIERS: Record<Tier, { pixelRatio: number; depthOfField: boolean; sc
   low: { pixelRatio: 1, depthOfField: false, screenEvery: 3, antialias: false },
 };
 
-// ---- the dashboard's rows -----------------------------------------------
-
-/** The home screen's rows once a disc is in: the game's own, then the retail dashboard's. */
-export const DISC_ROWS = { play: "Halo 2", tags: "Memory", live: "Xbox Live", another: "Settings" } as const;
-
 // ---- the pointer --------------------------------------------------------
 
-/** The row a pointer stands for: the one it is on, or, on the TV with a disc
- * in, the game's own row. -1 when it stands for none. */
-export function rowFor(target: Target, phase: Phase, row: number): number {
-  if (target !== "screen" || phase === "title" || phase === "reading" || phase === "boot") return -1;
-  if (row >= 0) return row;
-  return phase === "disc" ? 0 : -1;
-}
-
-/** The label by the pointer: a button's badge and what it will do. */
+/** The label by the pointer: what a click will do. */
 export interface Tip { badge: "a" | "b"; text: string }
 
-const TIPS: Record<Exclude<Act, null>, Tip> = {
-  start: { badge: "a", text: "press start" },
-  open: { badge: "a", text: "open your disc" },
-  eject: { badge: "b", text: "eject the disc" },
-  lamp: { badge: "a", text: "switch the lamp" },
-  github: { badge: "a", text: "view the code on GitHub" },
-  readme: { badge: "a", text: "read the readme" },
-};
-
-/** The label for a thing under the pointer. `row` is the row it stands for
- * (`rowFor`), if any. Leaned in on the console, its body and power button
- * offer to sit you back instead of their phase's act, which the click that
- * leaned you in already ran; with a disc in, the console offers to lean in
- * where it had nothing to offer before. */
-export function tipFor(target: Target, phase: Phase, row?: Row, leaned = false): Tip | null {
-  if (row) return row.off ? null : { badge: "a", text: row.tip ?? (row.plain ?? row.label).toLowerCase() };
-  const lean = leanFor(target, phase, leaned);
-  if (lean === "back") return { badge: "b", text: "sit back" };
-  const act = actFor(target, phase);
-  if (act) return TIPS[act];
-  return lean ? { badge: "a", text: "lean in on the console" } : null;
+/** The label for a thing under the pointer; `remembered` is the disc's name the case and TV continue with. */
+export function tipFor(target: Target, phase: Phase, remembered: string | null = null): Tip | null {
+  const act = actFor(target, phase, !!remembered);
+  if (!act) return null;
+  const text = {
+    open: "open your Halo 2 ISO",
+    continue: `continue with ${remembered}`,
+    editor: "open the editor",
+    lamp: "switch the lamp",
+    github: "view the code on GitHub",
+    readme: "read the readme",
+  }[act];
+  return { badge: "a", text };
 }
 
-/** The things that light when the pointer is on one: itself, and the rest of
- * the console where a click on them would do the same, act and camera both.
- * Nothing lights that a click would not answer. `row` is the row the pointer
- * stands for. */
-export function glowSet(target: Target, phase: Phase, row = -1, leaned = false): readonly Target[] {
-  const act = actFor(target, phase), lean = leanFor(target, phase, leaned);
-  if (!act && !lean) return target === "screen" && row >= 0 ? ["screen"] : [];
-  if (!CONSOLE.includes(target)) return [target];
-  return CONSOLE.filter((part) => actFor(part, phase) === act && leanFor(part, phase, leaned) === lean);
+/** The things that light when the pointer is on one: itself, or the whole
+ * console for any of its parts, and the case and the TV together, since a
+ * click on either continues. Nothing lights that a click would not answer. */
+export function glowSet(target: Target, phase: Phase, remembered = false): readonly Target[] {
+  const act = actFor(target, phase, remembered);
+  if (!act) return [];
+  if (act === "open") return CONSOLE;
+  if (act === "continue") return ["case", "screen"];
+  return [target];
 }
 
-/** A pointer on the console or the case, with no disc in, asks for one: the tray comes out. */
-export function invites(target: Target | null, phase: Phase): boolean {
-  return phase === "nodisc" && (onConsole(target) || target === "case");
+/** A pointer on the case or the console, with a remembered disc and none in,
+ * offers it: the disc lifts part way out of its case toward the tray. */
+export function invites(target: Target | null, phase: Phase, remembered: boolean): boolean {
+  return remembered && inRoom(phase) && (onConsole(target) || target === "case" || target === "screen");
 }
 
-/** How far along its path from the case to the tray the disc hangs while the tray is held out for it. */
-export const DISC_HOLD = 0.55;
+/** How far along its path from the case to the tray the disc hangs while it is offered. */
+export const DISC_HOLD = 0.4;
 
 /** Where the tray (0 shut, 1 out) and the disc (0 in its case, 1 on the tray)
- * head next, from where they are. The tray rests shut. It comes out while
- * the pointer invites a disc, to take one that has been opened, and to give
- * one back; the disc only passes over the tray's lip while the tray is out. */
+ * head next, from where they are. With no disc in, the tray rests open,
+ * waiting for one. A disc going in lands on the open tray, then the tray
+ * shuts on it; one coming out waits for the tray to open before it leaves. */
 export function trayPlan(tray: number, disc: number, seated: boolean, inviting: boolean): { tray: 0 | 1; disc: number } {
   const out = tray > 0.9;
   if (seated) {
     if (disc > 0.95) return { tray: 0, disc: 1 };
     return { tray: 1, disc: out ? 1 : Math.max(disc, DISC_HOLD) };
   }
-  if (inviting) return { tray: 1, disc: disc > 0.8 && !out ? disc : DISC_HOLD };
-  if (disc > 0.8 && !out) return { tray: 1, disc };
-  return { tray: disc > 0.7 ? 1 : 0, disc: 0 };
+  if (!out && disc > 0.5) return { tray: 1, disc };
+  return { tray: 1, disc: inviting ? DISC_HOLD : 0 };
 }
 
 /** The table lamp's switch: the room's baked light with it off, and the seconds the change takes. */

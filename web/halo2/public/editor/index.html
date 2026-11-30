@@ -5,7 +5,7 @@
   output in /studio/: studio-web.js and studio-web_bg.wasm (crates/apps/studio-web,
   wasm-bindgen) and the Dear ImGui provider, imgui-sys-v1.js, imgui-sys-v1.wasm
   and imgui-sys-v1-wrapper.js. Both modules share the wrapper's memory.
-  Without them the page says so and links the lite editor. On live.forbes.red
+  Without them the page says so. On live.forbes.red
   studio-web_bg.wasm is a blob: ../blobs.json names it, ../blob/<sha256> serves it
   (docs/runtime/web-play.md, "Heavy files").
   Every URL here is relative to /editor/ (a Vite public file is copied as it
@@ -22,7 +22,12 @@
     <link rel="icon" href="../favicon.svg" type="image/svg+xml" />
     <style>
       html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; background: #0b0d10; }
-      #studio-canvas { display: block; width: 100vw; height: 100vh; outline: none; }
+      #studio-canvas { display: block; width: 100vw; height: 100vh; outline: none; view-transition-name: monitor; }
+      /* From the site's room, the editor grows out of the PC's monitor, and
+         shrinks back into it on Back: a cross-document view transition on
+         the name the room's box on the glass shares (web/halo2/src/styles.css). */
+      @view-transition { navigation: auto; }
+      ::view-transition-group(monitor) { animation-duration: .9s; animation-timing-function: cubic-bezier(.6, 0, .2, 1); }
       #studio-status {
         position: fixed; left: 50%; top: 40%; transform: translate(-50%, -50%);
         max-width: 36rem; padding: 1rem 1.25rem; border: 1px solid #2f3a44; border-radius: 4px;
@@ -57,14 +62,15 @@
       const status = document.getElementById("studio-status");
       function fail(why) {
         status.style.display = "block";
-        status.textContent = why + "\n\n";
-        const lite = document.createElement("a");
-        lite.href = "lite/";
-        lite.textContent = "Open the lite editor instead";
-        status.append(lite, " (disc images and game folders, no WebGPU needed).");
+        status.textContent = why;
       }
+      /** Whether this server has Studio's modules (scripts/studio-web.sh's output), not a page in their place. */
+      const built = () => fetch("../studio/studio-web.js", { method: "HEAD" })
+        .then((r) => r.ok && /javascript/.test(r.headers.get("content-type") || ""), () => false);
       if (!("gpu" in navigator)) {
         fail("Studio in the browser draws with WebGPU, which this browser does not offer.");
+      } else if (!(await built())) {
+        fail("Studio is not built on this server: scripts/studio-web.sh builds it into web/halo2/public/studio/.");
       } else {
         try {
           const { memory } = await import("imgui-sys-v1");

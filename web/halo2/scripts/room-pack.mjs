@@ -152,7 +152,7 @@ if (roomDir) {
   };
   for (const material of gltf.materials) {
     const [group, finish] = material.name.split(".");
-    if (!(finish in ROUGHNESS)) continue; // the screen and the TV's lamp are drawn by the page
+    if (!(finish in ROUGHNESS)) continue; // the screen, the TV's lamp and pc_screen are drawn by the page
     material.emissiveFactor = [1, 1, 1];
     material.emissiveTexture = texture(`${group}-a.png`);
     material.pbrMetallicRoughness = { baseColorFactor: [0, 0, 0, 1], baseColorTexture: texture(`${group}-b.png`), metallicFactor: 0, roughnessFactor: ROUGHNESS[finish] };

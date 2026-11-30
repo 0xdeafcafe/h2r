@@ -120,7 +120,7 @@ fn every_row_is_a_world_row_of_the_table() {
         let r = row(*entry).expect("the entry is a row");
         assert!(matches!(r.run, Run::World(_)), "{}", r.name);
     }
-    assert_eq!(ENTRIES.len(), 8);
+    assert_eq!(ENTRIES.len(), 7, "rows 7, 17, 19, 20, 21, 22 and 23; row 6 is a Port row (game_shared)");
 }
 
 #[test]

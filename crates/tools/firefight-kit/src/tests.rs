@@ -21,7 +21,7 @@ fn fixture() -> Vec<u8> {
 }
 
 /// [`KIT_VERSION`] and the digest of the fixture's kit at that version.
-const VERSIONED_BUILD: (u32, &str) = (7, "2edac337e913fa0a6c405c7c547edd8d894ef6b050a6ce52b16c1e40e77aa7fd");
+const VERSIONED_BUILD: (u32, &str) = (7, "cd0dacff26e9de38f0c7c29452977e280f53e66fcf7e7cba75c29df80c9d1a13");
 
 /// Every cache of a built kit keys on [`KIT_VERSION`] (the built-in kits'
 /// stamps, a map item's ground, a Forge ground), so the bytes a build

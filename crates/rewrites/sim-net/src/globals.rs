@@ -28,7 +28,7 @@ use crate::stream::Stream;
 pub const FIELDS: u32 = 5;
 
 /// The shared record, by retail offset.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Common {
     /// +0, 8 bits.
     pub w0: u16,
@@ -50,12 +50,6 @@ pub struct Common {
     pub w1e: u16,
     /// +0x20: the field less one, so -1 to 65534.
     pub w20: i16,
-}
-
-impl Default for Common {
-    fn default() -> Self {
-        Self { w0: 0, w2: 0, w4: 0, w6: 0, w8: 0, wa: [0; 9], b1c: 0, b1d: false, w1e: 0, w20: 0 }
-    }
 }
 
 /// What a decode saw.

@@ -353,6 +353,15 @@ mod tests {
             }
             Some(out)
         }
+
+        /// The fonts place every justification with the wrap bit clear, as
+        /// the game's do (`MenuText::shape_unwrapped`): these cells break
+        /// only a left line, so that one is laid out too wide to break.
+        fn shape_unwrapped(&self, font: u16, text: &[u16], rect: [f32; 4], justify: Justify) -> Option<Vec<frame_scene::OverlayGlyph>> {
+            let [l, t, r, b] = rect;
+            let rect = if justify == Justify::Left { [l, t, r + 16384.0, b] } else { rect };
+            self.shape_buttons(font, text, rect, justify)
+        }
     }
 
     const ESP: u32 = 0x8000;

@@ -12,7 +12,7 @@ visitor’s machine. The room behind the menu loads its own files from `web/halo
 
 | Screen | File | What it does |
 |---|---|---|
-| Home | `web/halo2/src/Home.tsx` | Press Start, Enter, Space or A to open the menu, or drop a disc directly on the title screen. Open or resume a remembered disc, or open the Editor. After opening a disc: Play, browse tags, toggle the music, open live.forbes.red or open another disc; the tray or its eject button forgets the disc. The menu is the dashboard on the room's TV ([web-room.md](web-room.md)). Problems appear below the menu. |
+| Home | `web/halo2/src/Home.tsx` | The room is the menu ([web-room.md](web-room.md)): click the Xbox to open your Halo 2 ISO (or drop one on the page), the case or the TV to continue with the disc the page remembers, the PC for the editor. The page's own buttons say the same, with Open a game folder and Forget it. Once a disc is open: Browse tags and Back, and the game comes up on the TV. Back returns to the room. Problems appear below the menu. |
 | Report, over Home | `web/halo2/src/DiscReport.tsx` | Disc check results, the XBE's certificate, sections and XDK libraries, each map, and a tag browser |
 | Loading, over Home | `web/halo2/src/Loading.tsx`, `loading.css` | Play with `?boot=scene` on the address: the boot load, each stage with its count and what it read last, then the summary of what loaded |
 | The main menu's scene, over the page | `web/halo2/src/MenuScene.tsx`, `menuScene.css` | Once the boot load finishes: the main menu's BSP from the disc, drawn on WebGPU with a slow orbit; Esc returns ([web-scene.md](web-scene.md)) |
@@ -21,8 +21,8 @@ visitor’s machine. The room behind the menu loads its own files from `web/halo
 ## The room
 
 The page behind the menu is an Xbox on a TV bench, drawn by
-`web/halo2/src/room.ts` ([web-room.md](web-room.md)). The menu is the dashboard
-on its TV; the tray is out until a disc is opened. A
+`web/halo2/src/room.ts` ([web-room.md](web-room.md)). The room is the menu, with
+the dashboard on its TV; the tray rests open with no disc, and a disc goes in when one is opened. A
 [rendered still of the room](../images/web-room/still-nodisc-wide.webp)
 shows while the room loads and stays if WebGL is unavailable, with the menu
 as plain buttons over it.
@@ -150,7 +150,7 @@ Live app.
 | Dev server | `bun run dev:halo2` in `web/`, http://localhost:5175 |
 | Tests | in `web/`: `bun test` (the Live app's suite and the page's, `halo2/test/`), `bun run typecheck` (a project for each, `tsconfig.json` and `halo2/tsconfig.json`); `cargo xtask test -p h2-web` |
 | Build | in `web/`: `bun run build` (the Live app into `dist/`, then the page into `dist/halo2/`), or `bun run build:app` and `bun run build:halo2` alone |
-| Check | `.github/workflows/pages.yml` builds and tests the page on a push to master that touches `web/halo2/`, `web/src/shared/`, `h2-web` or the format and asset crates it builds; it deploys nothing |
+| Check | `.github/workflows/pages.yml` builds and tests the page on a push to master or pull request that touches `web/halo2/`, `web/src/shared/`, `h2-web` or the format and asset crates it builds; it deploys nothing |
 | Deploy | `.github/workflows/live-deploy.yml` on every Live deploy, at /halo2/ ("On live.forbes.red") |
 
 ### Base path
@@ -167,8 +167,7 @@ cd web && H2_PLAY_BASE=/ bun run build:halo2
 Every URL the page makes goes through `import.meta.env.BASE_URL`: the Basis
 transcoder (`room.ts`), the scene module's glue (`MenuScene.tsx`), the
 web runtime's glue (`LiftedGame.tsx`), the
-Editor entry (`Home.tsx`) and the lite editor's way back
-(`editor/Editor.tsx`). The public files a heavy-file rule can pick (the
+Editor entry (`Home.tsx`). The public files a heavy-file rule can pick (the
 room's files in `room.ts` and `dashboard.ts`, `h2-web.wasm` in `disc.ts`,
 the scene's `play-web_bg.wasm` in `MenuScene.tsx`, the lifted game's
 `web_runtime_bg.wasm` and `lift_web.wasm` in `LiftedGame.tsx`) go through `siteFile`/`siteUrl` in
@@ -177,7 +176,7 @@ the path for its blob's ("Heavy files").
 
 Vite rewrites the two HTML pages' own links. Studio's page, `web/halo2/public/editor/index.html`, is copied as it
 is, so its URLs are relative to `editor/`: `../studio/` for the modules and
-the importmap, `lite/` for the lite editor, `../blobs.json` and
+the importmap, `../blobs.json` and
 `../blob/<sha256>` for `studio-web_bg.wasm`. Otherwise the modules' glue
 finds its `.wasm` beside itself (`import.meta.url`), whatever the base.
 
@@ -189,7 +188,7 @@ The Live deploy (`crates/live/live-worker/deploy.sh`, run by
 separate Vite builds, so neither bundle holds the other's code), so the site ships as the Live
 Worker's static assets ([live-worker.md](../live/live-worker.md),
 "Deploy"). The page is at https://live.forbes.red/halo2/, Studio at
-/halo2/editor/ and the lite editor at /halo2/editor/lite/. The workflow
+/halo2/editor/. The workflow
 builds the modules first, as the Pages workflow does (`bun run wasm`,
 `scripts/play-web.sh`, `scripts/game-web.sh`, `scripts/studio-web.sh`),
 each `continue-on-error`; deploy.sh warns about each one `web/halo2/public/`
@@ -218,8 +217,7 @@ Everything else under `/halo2/` keeps the assets' default: the content type
 by extension (`application/wasm` for `.wasm`, which streaming compilation
 needs; the room's `.glb` carry their KTX2 textures inside, so no `.ktx2` is
 served) and revalidation on every load.
-The pages are files (`index.html`, `editor/index.html`,
-`editor/lite/index.html`), reached with or without the trailing slash, so
+The pages are files (`index.html`, `editor/index.html`), reached with or without the trailing slash, so
 the page needs no fallback of its own; an unknown path under `/halo2/` gets
 the web app's `index.html`, the assets' single-page fallback. The web app's
 Games screen links Play in browser to `/halo2/` (`PLAY_URL` in
@@ -324,9 +322,7 @@ runtime's wasm32 port. Lifted code is made in the browser from their disc
 and never served.
 
 The editor at live.forbes.red/halo2/editor/ is Studio's own `web` build, a module of
-its own (`crates/apps/studio-web`). The lite editor at /editor/lite/ is a
-Solid UI over the `map` and `tags` crates in this site's worker and module,
-driven by Studio's agent API methods. See [web-editor.md](../editor/web-editor.md).
+its own (`crates/apps/studio-web`). See [web-editor.md](../editor/web-editor.md).
 
 ## Not verified
 

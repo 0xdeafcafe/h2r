@@ -1517,6 +1517,7 @@ mod tests {
         let mut m = Mem(BTreeMap::new());
         let two = PROFILE_RECORDS + 2 * GAMER_STRIDE;
         put_wide(&mut m, two + PROFILE_NAME, "Two");
+        m.0.insert(two, 0);
         assert_eq!(write(&m, 0xe411, 0x0022_d68f), Ok(Vec::new()), "unused: bit 7 clear");
         m.0.insert(two, 0x80);
         assert_eq!(write(&m, 0xe411, 0x0022_d68f), Ok(text("Two")));

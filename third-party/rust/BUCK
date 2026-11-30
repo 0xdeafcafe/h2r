@@ -4,7 +4,7 @@
 load("//build-support/buck:third_party_rules.bzl", "buildscript_run", "cargo")
 
 git_fetch(
-    name = "terminal-decline-b7d59305631c9121.git",
+    name = "terminal-decline-81b5d8aff0d8c2b1.git",
     repo = "https://github.com/0xdeafcafe/terminal-decline",
     rev = "266927935de5af0205e710078cbb9f81bc571e95",
     visibility = [],
@@ -15131,6 +15131,12 @@ cargo.rust_library(
     visibility = [],
 )
 
+alias(
+    name = "proc-macro2",
+    actual = ":proc-macro2-1",
+    visibility = ["PUBLIC"],
+)
+
 http_archive(
     name = "proc-macro2-1.0.107.crate",
     sha256 = "985e7ec9bb745e6ce6535b544d84d6cd6f7ad8bd711c398938ae983b91a766d9",
@@ -15162,6 +15168,7 @@ cargo.rust_library(
     features = [
         "default",
         "proc-macro",
+        "span-locations",
     ],
     rustc_flags = ["@$(location :proc-macro2-1-build-script-run[rustc_flags])"],
     visibility = [],
@@ -15190,6 +15197,7 @@ cargo.rust_binary(
     features = [
         "default",
         "proc-macro",
+        "span-locations",
     ],
     visibility = [],
 )
@@ -15210,6 +15218,7 @@ buildscript_run(
     features = [
         "default",
         "proc-macro",
+        "span-locations",
     ],
     version = "1.0.107",
 )
@@ -15387,6 +15396,12 @@ cargo.rust_library(
         ":memchr-2",
         ":serde-1",
     ],
+)
+
+alias(
+    name = "quote",
+    actual = ":quote-1",
+    visibility = ["PUBLIC"],
 )
 
 http_archive(
@@ -20236,13 +20251,13 @@ alias(
 
 cargo.rust_library(
     name = "term-core-0.0.1",
-    srcs = [":terminal-decline-b7d59305631c9121.git"],
+    srcs = [":terminal-decline-81b5d8aff0d8c2b1.git"],
     crate = "term_core",
-    crate_root = "terminal-decline-b7d59305631c9121/crates/term-core/src/lib.rs",
+    crate_root = "terminal-decline-81b5d8aff0d8c2b1/crates/term-core/src/lib.rs",
     edition = "2024",
     env = {
         "CARGO_CRATE_NAME": "term_core",
-        "CARGO_MANIFEST_DIR": "terminal-decline-b7d59305631c9121/crates/term-core",
+        "CARGO_MANIFEST_DIR": "terminal-decline-81b5d8aff0d8c2b1",
         "CARGO_PKG_AUTHORS": "",
         "CARGO_PKG_DESCRIPTION": "",
         "CARGO_PKG_NAME": "term-core",
@@ -20264,13 +20279,13 @@ cargo.rust_library(
 
 cargo.rust_library(
     name = "term-image-0.0.1",
-    srcs = [":terminal-decline-b7d59305631c9121.git"],
+    srcs = [":terminal-decline-81b5d8aff0d8c2b1.git"],
     crate = "term_image",
-    crate_root = "terminal-decline-b7d59305631c9121/crates/term-image/src/lib.rs",
+    crate_root = "terminal-decline-81b5d8aff0d8c2b1/crates/term-image/src/lib.rs",
     edition = "2024",
     env = {
         "CARGO_CRATE_NAME": "term_image",
-        "CARGO_MANIFEST_DIR": "terminal-decline-b7d59305631c9121/crates/term-image",
+        "CARGO_MANIFEST_DIR": "terminal-decline-81b5d8aff0d8c2b1",
         "CARGO_PKG_AUTHORS": "",
         "CARGO_PKG_DESCRIPTION": "Parsers and decoders for terminal images: kitty graphics keys, base64, zlib, iTerm2 arguments, Sixel, PNG/JPEG/GIF/WebP",
         "CARGO_PKG_NAME": "term-image",
@@ -20299,13 +20314,13 @@ alias(
 
 cargo.rust_library(
     name = "term-keys-0.0.1",
-    srcs = [":terminal-decline-b7d59305631c9121.git"],
+    srcs = [":terminal-decline-81b5d8aff0d8c2b1.git"],
     crate = "term_keys",
-    crate_root = "terminal-decline-b7d59305631c9121/crates/term-keys/src/lib.rs",
+    crate_root = "terminal-decline-81b5d8aff0d8c2b1/crates/term-keys/src/lib.rs",
     edition = "2024",
     env = {
         "CARGO_CRATE_NAME": "term_keys",
-        "CARGO_MANIFEST_DIR": "terminal-decline-b7d59305631c9121/crates/term-keys",
+        "CARGO_MANIFEST_DIR": "terminal-decline-81b5d8aff0d8c2b1",
         "CARGO_PKG_AUTHORS": "",
         "CARGO_PKG_DESCRIPTION": "Keyboard input to bytes (xterm and the kitty protocol), the [keybind] config and the ASCII-capable layout, with no AppKit",
         "CARGO_PKG_NAME": "term-keys",
@@ -22995,13 +23010,13 @@ cargo.rust_library(
 
 cargo.rust_library(
     name = "vte-0.15",
-    srcs = [":terminal-decline-b7d59305631c9121.git"],
+    srcs = [":terminal-decline-81b5d8aff0d8c2b1.git"],
     crate = "vte",
-    crate_root = "terminal-decline-b7d59305631c9121/vendor/vte/src/lib.rs",
+    crate_root = "terminal-decline-81b5d8aff0d8c2b1/vendor/vte/src/lib.rs",
     edition = "2021",
     env = {
         "CARGO_CRATE_NAME": "vte",
-        "CARGO_MANIFEST_DIR": "terminal-decline-b7d59305631c9121/vendor/vte",
+        "CARGO_MANIFEST_DIR": "terminal-decline-81b5d8aff0d8c2b1",
         "CARGO_PKG_AUTHORS": "Joe Wilm <joe@jwilm.com>:Christian Duerr <contact@christianduerr.com>",
         "CARGO_PKG_DESCRIPTION": "Parser for implementing terminal emulators",
         "CARGO_PKG_NAME": "vte",

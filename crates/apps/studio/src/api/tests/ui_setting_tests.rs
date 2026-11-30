@@ -57,10 +57,15 @@ fn ui_setting_add_writes_the_page_and_lists_it() {
         .filter(|i| i.kind == Kind::Settings)
         .filter_map(|i| i.source.clone())
         .collect();
-    // The shipped page is listed already; ours follow it.
+    // The shipped pages are listed already; ours follow them.
     assert_eq!(
         listed,
-        ["settings/more-options.yaml", "settings/mine.yaml", "settings/quick.yaml"]
+        [
+            "settings/more-options.yaml",
+            "settings/graphics.yaml",
+            "settings/mine.yaml",
+            "settings/quick.yaml"
+        ]
     );
 }
 

@@ -1,0 +1,33 @@
+name: Browser build tools
+description: >-
+  What scripts/play-web.sh, game-web.sh and studio-web.sh need beyond Rust
+  (pages.yml, live-deploy.yml): wasm-bindgen-cli at the lock's version as a
+  prebuilt binary, and the Emscripten SDK, cached, in ~/emsdk. Source
+  ~/emsdk/emsdk_env.sh in the step that runs studio-web.sh.
+inputs:
+  wasm-bindgen:
+    description: wasm-bindgen-cli version, the one Cargo.lock names
+    default: "0.2.130"
+  emsdk:
+    description: Emscripten SDK version
+    default: "7.0.1"
+runs:
+  using: composite
+  steps:
+    - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2
+      with:
+        tool: wasm-bindgen@${{ inputs.wasm-bindgen }}
+    - id: emsdk-cache
+      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      with:
+        path: ~/emsdk
+        key: emsdk-${{ runner.os }}-${{ inputs.emsdk }}
+    - name: Install the Emscripten SDK
+      if: steps.emsdk-cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        git clone --depth 1 https://github.com/emscripten-core/emsdk ~/emsdk
+        ~/emsdk/emsdk install "${{ inputs.emsdk }}"
+    - name: Activate the Emscripten SDK
+      shell: bash
+      run: ~/emsdk/emsdk activate "${{ inputs.emsdk }}"

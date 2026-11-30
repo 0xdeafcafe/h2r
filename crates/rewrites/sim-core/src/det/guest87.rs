@@ -202,6 +202,10 @@ impl X87 {
 
     /// The host's result and whether it was inexact, when it is the
     /// guest's.
+    // `mul_add` is the exact residual `x * y - r` (one rounding, so zero iff
+    // the product was exact); expanding it would always give zero. It is
+    // IEEE-defined, not a fast-math fusion, so it stays deterministic.
+    #[allow(clippy::disallowed_methods)]
     fn fast(&self, op: Op, x: f64, y: f64) -> Option<(f64, bool)> {
         match self.pc() {
             Pc::Single => {
@@ -257,6 +261,8 @@ impl X87 {
     }
 
     /// `fsqrt`.
+    // The `mul_add` is the exact residual `r * r - x`; see [`Self::fast`].
+    #[allow(clippy::disallowed_methods)]
     pub fn sqrt(&self, a: St) -> St {
         if let Repr::Host(x) = a.0
             && x >= 0.0

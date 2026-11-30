@@ -1,7 +1,7 @@
 # Shaders: tests and sources
 
 Status: Built. Tests of `crates/formats/shaders` and the sources its semantics were checked against; part of [shaders.md](shaders.md).
-Code: `crates/formats/shaders/tests/`, `crates/platform/d3d/tests/nv2a_conformance.rs`, `crates/platform/d3d/tests/shader_corpus.rs`.
+Code: `crates/formats/shaders/tests/`.
 Switch: none. Test environment: `SHADERS_NO_GPU` (forces the GPU tests to pass trivially) and `H2_SHADER_CORPUS` (corpus directory, listed in [switches.md](../runtime/switches.md)).
 
 | Test file | What it proves | Needs |
@@ -32,14 +32,6 @@ Switch: none. Test environment: `SHADERS_NO_GPU` (forces the GPU tests to pass t
 `tests/shadow.rs` uses synthetic raw-bit depth textures. It checks every comparison function with D24, D16, F24 and F16, in PROJECT2D and PROJECT3D, against stored values below, equal to and above the reference. It also checks `r/q` clamping, exact decoding (neighbouring 24-bit values that any depth filtering would blur), 2x2 PCF weights, and wrap, mirror and clamp addressing. NEVER and ALWAYS must not sample.
 
 The expected values come from the ordering alone, and the interpreter and the GPU must both match exactly (461 fragments on the GPU). The hard option has golden WGSL for retail and for E3 (`tests/golden/shadow_retail.wgsl`, `shadow_e3.wgsl`; retail's text must not change), one tap on both, and stages of one map comparing at their mean coordinate.
-
-## Conformance through the backend
-
-`crates/platform/d3d/tests/nv2a_conformance.rs` renders small synthetic combiner programs, fixed-function stages and pipeline states through `GfxBackend` and `Nv2aShaders` and checks known pixel values. It covers:
-
-- per-stage and global `c0`/`c1` and the final constants (ARGB order); all eight input mappings on positive and negative values; output scale/bias with the register clamp; mux, AB/CD dots and blue-to-alpha; the final combiner's lerp, `v1+r0` flags, `E·F` and `G`.
-- every fog table mode (an unnamed one falls through to exp2) with D3D's default final combiner and fog colour order, fog clamping on both sides, `RANGEFOGENABLE` having no effect on a program, and a definition's own final combiner reading the factor.
-- texture formats (`A8R8G8B8`, `X8R8G8B8`, `A8B8G8R8`, 16-bit, `L8`, `A8L8`, DXT1, P8), `COLORSIGN` (the hardware ramp exactly, and filtering across 0x7F/0x80), `BLENDCOLOR` with constant blend factors, `TFACTOR` and `D3DCOLOR` vertex diffuse, and `FRONTFACE`/`CULLMODE` with two-sided lighting.
 
 ## Corpus tests
 

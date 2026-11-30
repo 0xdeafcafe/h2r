@@ -8,8 +8,7 @@ Code: `crates/runtime/snapshot` (container, RAM page codec, store, guest section
 `crates/extensions/game/src/snapshot_glue.rs`, `snapshot_probe.rs`,
 `crates/extensions/agent/src/exec/snap.rs`, `crates/extensions/agent-proto/src/state.rs`.
 Tests: `crates/runtime/snapshot/tests/machine.rs`, `crates/runtime/kernel/tests/snapshot.rs`,
-`crates/runtime/kernel/tests/quiesce.rs`, `crates/platform/d3d/tests/snapshot.rs`,
-`crates/platform/audio/tests/snapshot.rs`, `crates/platform/dsound/tests/snapshot.rs`,
+`crates/runtime/kernel/tests/quiesce.rs`, `crates/platform/audio/tests/snapshot.rs`, `crates/platform/dsound/tests/snapshot.rs`,
 `crates/platform/xapi/tests/snapshot.rs`, `crates/extensions/agent/src/exec/snap/tests.rs`,
 `crates/extensions/game/src/snapshot_glue/tests.rs`.
 Switch: `H2_SNAPSHOTS` (store root), `H2_SNAPSHOT_PROBE` (off), listed in
@@ -247,7 +246,7 @@ memory, so a load uses the host-only `Device::drop_host_caches` instead.
 
 ### audio (dsound, audio, wma)
 
-Decisions per field are in the `snap` modules ([Devices](snapshots-state.md#devices-d3d-and-audio)).
+Decisions per field are in the `snap` modules ([Devices](snapshots-state.md#devices-audio)).
 
 | State | Where | Decision | Why |
 |---|---|---|---|

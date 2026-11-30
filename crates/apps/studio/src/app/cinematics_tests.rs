@@ -1,9 +1,12 @@
 //! The cutscenes read over the scenario crate's invented map: an invented
 //! script, invented camera points and an invented game, no game data.
 use std::path::{Path, PathBuf};
+#[cfg(unix)]
 use std::sync::{Arc, Mutex};
 
+#[cfg(unix)]
 use agent::Access;
+#[cfg(unix)]
 use agent_proto::sim::SessionKind;
 use hs::cinematic::level::{self, CameraPoint, Flag, Title};
 use hs::fixture::{Builtin, Exe, Tables};
@@ -15,6 +18,8 @@ use super::*;
 use crate::api::Api;
 use crate::app::map_cards_tests::Temp;
 use crate::app::{Action, App};
+// A Unix-socket game: the tests that pair with it are Unix only.
+#[cfg(unix)]
 use crate::play::testing::fake;
 
 /// Where the invented blocks sit in the scenario payload.
@@ -171,6 +176,7 @@ fn call(api: &mut Api, app: &mut App, method: &str, params: Value) -> Value {
 
 /// The invented game from `play::testing`, answering the game's
 /// `cinematic.*` acts and keeping what it was asked.
+#[cfg(unix)]
 fn game(tag: &str, cinematics: bool) -> (fake::Game, Arc<Mutex<Vec<(String, Value)>>>) {
     let game = fake::Game::start(tag, "example", SessionKind::Local);
     let asked: Arc<Mutex<Vec<(String, Value)>>> = Arc::default();
@@ -195,6 +201,7 @@ fn game(tag: &str, cinematics: bool) -> (fake::Game, Arc<Mutex<Vec<(String, Valu
     (game, asked)
 }
 
+#[cfg(unix)]
 fn pair(app: &mut App, game: &fake::Game, paused: bool) {
     app.pairing.published = Some(json!({
         "state": "connected", "socket": game.path.display().to_string(),
@@ -544,6 +551,7 @@ fn scrubbing_moves_the_playhead_and_reads_the_camera_there() {
 }
 
 #[test]
+#[cfg(unix)]
 fn play_stop_and_a_moved_point_reach_the_paired_game() {
     let t = Temp::new("cinematics-play");
     let mut app = open(cutscene_source(&t.0, true), &t);
@@ -623,6 +631,7 @@ fn play_stop_and_a_moved_point_reach_the_paired_game() {
 }
 
 #[test]
+#[cfg(unix)]
 fn a_game_without_the_methods_is_refused_by_name() {
     let t = Temp::new("cinematics-old-game");
     let mut app = open(cutscene_source(&t.0, true), &t);

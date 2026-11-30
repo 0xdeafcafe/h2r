@@ -56,7 +56,7 @@ pub async fn run(
     body(cx, &sim_tick::Rows::NONE, present, bodies, sound).await
 }
 
-/// [`run`] with the tick rows (docs/engine/engine-design.md, S-3): the
+/// [`run`] with the tick rows (docs/engine/sim-rewrite-tick.md): the
 /// rows at the start, one after each `SYSTEMS` row that has any, and the
 /// rows at the end. A row's answer ends the tick, as a `before` hook's did.
 pub async fn run_hosted(

@@ -27,7 +27,7 @@ pub struct Module {
 /// module inside the package is opened with `LoadPackagedLibrary`, the
 /// app container's loader (the Xbox app, docs/runtime/xbox.md); everything
 /// else, and every other platform, uses `dlopen` or `LoadLibraryExW`.
-unsafe fn open_module(path: &Path) -> Result<libloading::Library> {
+pub(crate) unsafe fn open_module(path: &Path) -> Result<libloading::Library> {
     #[cfg(windows)]
     if let Some(root) = packaged::package_root()
         && let Some(rel) = crate::package_relative(path, &root)

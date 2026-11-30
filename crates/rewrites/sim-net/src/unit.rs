@@ -89,8 +89,8 @@ impl IdList<'_> {
 /// `0x99640`: whether the entity manager lets id `id` be sent, given its
 /// row: `row_id` the id the row holds, `flags` the byte at `rows + index * 8
 /// + 0x44` and `state` the word at `+0x2c` of the row's record. The row
-/// must hold this id; a row flagged 4 may be sent only in state 3 and
-/// without flag 2.
+///   must hold this id; a row flagged 4 may be sent only in state 3 and
+///   without flag 2.
 pub fn row_allows(id: u32, row_id: u32, flags: u8, state: u16) -> bool {
     row_id == id && (flags & 4 == 0 || (state == 3 && flags & 2 == 0))
 }

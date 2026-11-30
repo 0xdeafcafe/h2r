@@ -1145,8 +1145,9 @@ mod tests {
         assert_eq!(w(0x38), 0);
         assert_eq!(w(0x3c), 0x3c3c);
         assert_eq!(w(0x40), 0x4040);
-        // The flags byte, then the two `0x2002` values' low bytes.
-        assert_eq!(w(0x44), 0x00a5_f220);
+        // The flags byte, then the two `0x2002` values' low bytes; the
+        // byte at `+0x47` is not written (the world's `0xdead_0011`).
+        assert_eq!(w(0x44), 0xdea5_f220);
     }
 
     #[test]

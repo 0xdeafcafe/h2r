@@ -16,10 +16,11 @@ import { createTube } from "./crt";
 import { createPost, type Post } from "./roomPost";
 import { roomToneMapping } from "./roomGrade";
 import { createRoomSound, type RoomSound } from "./crtAudio";
+import { createBios } from "./bios";
 import { siteUrl } from "./siteBlobs";
 import { GLOW_LAYER, HIT_LAYER, HOVER, createGlow, createTip } from "./roomHover";
 import {
-  ANIM, ATTENTION, IDLE, LAMP, TIERS, actFor, approach, bob, glowSet, invites, leanFor, lower, noDisc, onConsole, pickTier, restOn, ringLight, rowFor, tipFor, trayPlan, viewOf,
+  ANIM, ATTENTION, IDLE, LAMP, TIERS, actFor, approach, bob, glide, glowSet, inRoom, invites, lower, noDisc, onConsole, pickTier, restOn, ringLight, tipFor, trayPlan, viewOf,
   type Act, type RoomState, type Target, type Tier, type Tip, type View,
 } from "./roomState";
 
@@ -37,17 +38,24 @@ export interface Room {
   picture(): string;
   /** Where a thing is in the window, for pointing at it (web/halo2/scripts/room-shots.mjs). */
   where(target: Target): { x: number; y: number } | null;
+  /** Where the TV's glass or the PC's is in the window, for laying a page's
+   * canvas over it as the camera arrives (Home.tsx). */
+  screenRect(which: "tv" | "pc"): ScreenRect | null;
+  /** The PC's screen: its BIOS runs from the top (true), or the screen goes dark (false). */
+  pc(on: boolean): void;
+  /** Glide the camera into a screen until its glass covers the window, or
+   * (null) back out to the close-up: the page's picture grows with the glass. */
+  into(which: "tv" | "pc" | null): void;
 }
+
+/** A rectangle of the window, in CSS pixels. */
+export interface ScreenRect { left: number; top: number; width: number; height: number }
 
 export interface RoomEvents {
   /** The live room can replace the still. */
   ready?: () => void;
   /** The room could not be drawn; the still stays. */
   failed?: () => void;
-  /** A row of the dashboard was clicked. */
-  pick?: (row: number) => void;
-  /** The pointer is over a row of the dashboard. */
-  hover?: (row: number) => void;
   /** Something in the room was clicked. */
   act?: (act: Exclude<Act, null>) => void;
 }
@@ -149,14 +157,26 @@ const BOOT_ANIM = "room/xbox-boot.mp4";
 /** The PC across the room (room.py's `pc` group), for where its sound comes from. */
 const PC_AT = new THREE.Vector3(-1.4, 0.9, 0.36);
 
-/** The speakers: how far across them the picture's width spans, and the
- * cosines between the camera's line and the console's at which its sound
- * starts to rise (`wide`, about 25 degrees off) and is at its fullest (`on`). */
-const SPEAKERS = { width: 0.8, wide: Math.cos((25 * Math.PI) / 180), on: Math.cos((4 * Math.PI) / 180) } as const;
+/** The close-up views into a screen (`viewOf`'s `tv` and `pc`): the lens's
+ * vertical field, and how much of the set around the glass is in frame, as
+ * multiples of the glass's width and height (the TV's bezel; the monitor's). */
+const CLOSE = { fov: 30, tv: [1.42, 1.5], pc: [1.5, 1.55] } as const;
+
+/** The camera's way into a screen (Room's `into`): the seconds its glide
+ * takes until the glass covers the window, and the seconds the boot
+ * animation fades out in when a disc goes in before it has finished. */
+const INTO = { glide: 1.3, animCut: 0.35 } as const;
+
+/** The PC's screen in roomLayout.json (`pc`), where the room has one. */
+const PC_LAYOUT = (layout as { pc?: { centre: number[]; size: number[]; turn: number } }).pc;
+
+/** The cosines between the camera's line and the console's at which its
+ * sound starts to rise (`wide`, about 25 degrees off) and is at its fullest (`on`). */
+const SPEAKERS = { wide: Math.cos((25 * Math.PI) / 180), on: Math.cos((4 * Math.PI) / 180) } as const;
 
 /** The disc's flight from its case to the tray: its height on the tray, how
  * high the path arcs, and its bob while it hangs. */
-const DISC = { rest: 0.0012, arc: 0.075, bob: 0.004 } as const;
+const DISC = { rest: 0.0012, arc: 0.075, bob: 0.004, drop: 0.16 } as const;
 
 /** Every baked surface's own light, as one dial: 1 is the bake, less is the lamp switched off. */
 function roomDimmer(root: THREE.Object3D, scene: THREE.Scene, key: THREE.Light): (level: number) => void {
@@ -216,15 +236,22 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
   let trayHome = 0, trayAt = 1, trayGoal = 1;
   let disc: THREE.Mesh | undefined, discAt = 0;
   let led: THREE.MeshBasicMaterial | undefined;
+  /** The game case: it stands by the console only while the page remembers a disc. */
+  let caseNode: THREE.Object3D | null = null;
+  /** The PC's screen, where the room has one, and its BIOS. */
+  let pcScreen: THREE.Mesh | undefined;
+  const bios = createBios(still, sound);
   // The console's boot animation, played once on the tube as the page loads
   // (ANIM in roomState.ts holds its light and its patience). The console has
   // booted — and its recorded sound starts — when it ends.
-  const anim = { video: undefined as HTMLVideoElement | undefined, texture: undefined as THREE.VideoTexture | undefined, started: false, done: false };
+  const anim = { video: undefined as HTMLVideoElement | undefined, texture: undefined as THREE.VideoTexture | undefined, started: false, done: false, cut: 0 };
+  /** The screen the camera has gone into (Room's `into`), if any. */
+  let into: "tv" | "pc" | null = null;
   const animLight = new THREE.Color(...ANIM.light);
   let animTimer: ReturnType<typeof setTimeout> | undefined;
   const targets: { object: THREE.Object3D; target: Target }[] = [];
   const centres: Partial<Record<Target, THREE.Vector3>> = {};
-  const disposables: { dispose(): void }[] = [dashboard];
+  const disposables: { dispose(): void }[] = [dashboard, bios];
   const glow = createGlow(renderer);
   const tip = createTip(surface);
   disposables.push(glow, tip);
@@ -292,6 +319,12 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
         disposables.push(tube.material, from);
         return;
       }
+      if (o.name === "pc_screen" || from.name === "pc_screen") {
+        o.material = bios.material;
+        pcScreen = o;
+        disposables.push(from);
+        return;
+      }
       if (o.name === "tv_led" || from.name === "tv_led") {
         led = new THREE.MeshBasicMaterial({ color: 0x400000 });
         o.material = led;
@@ -313,6 +346,8 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
     });
     scene.add(room.scene);
     room.scene.updateMatrixWorld(true);
+    caseNode = room.scene.getObjectByName("case") ?? null;
+    centres.pc ??= PC_LAYOUT ? vec(PC_LAYOUT.centre) : PC_AT.clone();
     if (centres.screen) {
       const forward = new THREE.Vector3(Math.sin(layout.tv.turn), 0, Math.cos(layout.tv.turn));
       tubeLamp.position.copy(centres.screen).addScaledVector(forward, 0.3);
@@ -361,8 +396,12 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
     live = true;
     snap();
     resize();
-    tube?.power(true);
-    startAnim();
+    // The set and the console come on as the room opens. The boot animation
+    // plays muted until the visitor's first key or click lets the page make
+    // sound, and its sound joins it there, where it has got to (crtAudio,
+    // `play`). Reduced motion has the console on at once, with no animation.
+    if (still) { tube?.power(true); animOver(); }
+    else switchOn();
     wake();
   });
   loaded.catch((error) => {
@@ -385,6 +424,24 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
     anim.texture = undefined;
     sound.xbox(true);
     wake();
+  }
+
+  /** End the animation early: fade it out quickly, then hand the tube back. */
+  function cutAnim() {
+    if (!anim.started || still) { animOver(); return; }
+    if (!anim.cut) anim.cut = INTO.animCut;
+  }
+
+  /** The animation's fade out, a step of it, and the tube's gain back after. */
+  function cutting(dt: number) {
+    if (!anim.cut || !tube) return;
+    anim.cut = Math.max(0, anim.cut - dt);
+    const share = anim.cut / INTO.animCut;
+    tube.material.uniforms.gain!.value = layout.screen.gain * share;
+    if (anim.video) anim.video.volume = share;
+    if (anim.cut > 0) return;
+    animOver();
+    tube.material.uniforms.gain!.value = layout.screen.gain;
   }
 
   /** Play the animation on the tube once the room is live. Reduced motion
@@ -420,7 +477,9 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
         // Playing, it ends when the video does: the patience is for a video that never starts.
         clearTimeout(animTimer);
         animTimer = setTimeout(animOver, ((Number.isFinite(video.duration) ? video.duration : ANIM.patience) + 2) * 1000);
-        void video.play().then(() => sound.play(video)).catch(animOver);
+        // Its sound joins the room's before it plays, never part way through.
+        sound.play(video);
+        void video.play().catch(animOver);
       };
       video.addEventListener("canplay", go, { once: true });
       video.addEventListener("ended", animOver, { once: true });
@@ -459,44 +518,86 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
   }
 
   // ---- the camera -------------------------------------------------------
-  const views = () => (camera.aspect < 0.8 ? layout.portrait : layout.views) as unknown as Record<View, Pose>;
   const eye = new THREE.Vector3(), aim = new THREE.Vector3(), lean = new THREE.Vector3();
-  let fov = 38, focus = 2.5;
+  let fov = 38, focus = 2.5, fovSpeed = 0;
+  const eyeSpeed = [0, 0, 0], aimSpeed = [0, 0, 0];
   const pointer = new THREE.Vector2(), drift = new THREE.Vector2();
-  let hovered: Target | null = null, hoveredRow = -1;
-  /** A click on the console has the camera leaned in on it (`viewOf`). */
-  let leanedIn = false;
+  let hovered: Target | null = null;
+
+  /** Where a screen's glass is and which way it faces: the TV's from the
+   * room, the PC's from roomLayout.json. */
+  function glassOf(which: "tv" | "pc"): { centre: THREE.Vector3; facing: THREE.Vector3; size: readonly number[] } | null {
+    const turn = which === "tv" ? layout.tv.turn : PC_LAYOUT?.turn;
+    const centre = which === "tv" ? centres.screen : PC_LAYOUT ? vec(PC_LAYOUT.centre) : undefined;
+    const size = which === "tv" ? layout.screen.size : PC_LAYOUT?.size;
+    if (turn === undefined || !centre || !size) return null;
+    return { centre, facing: new THREE.Vector3(Math.sin(turn), 0, Math.cos(turn)), size };
+  }
+
+  /** A view square on to a screen, as near as frames the glass and its set
+   * (`CLOSE`), or, gone into it, as near as the glass covers the window. */
+  function closeUp(which: "tv" | "pc", inside: boolean): Pose | null {
+    const glass = glassOf(which);
+    if (!glass) return null;
+    const [wide, tall] = inside ? [1, 1] : CLOSE[which];
+    const half = Math.tan((CLOSE.fov * Math.PI) / 360);
+    const fits = [(glass.size[1]! * tall) / 2 / half, (glass.size[0]! * wide) / 2 / (half * camera.aspect)] as const;
+    const far = inside ? Math.min(...fits) : Math.max(...fits);
+    const pos = glass.centre.clone().addScaledVector(glass.facing, far);
+    return { fov: CLOSE.fov, pos: [pos.x, pos.y, pos.z], at: [glass.centre.x, glass.centre.y, glass.centre.z] };
+  }
+
+  function poseOf(view: View): Pose {
+    const shaped = (camera.aspect < 0.8 ? layout.portrait : layout.views) as unknown as Record<string, Pose>;
+    if (view === "tv" || view === "pc") return closeUp(view, into === view) ?? shaped.menu!;
+    return shaped[view]!;
+  }
+  /** The camera is square on to a screen: it holds still, so a page's canvas can lie over the glass. */
+  const close = () => { const v = viewOf(state.phase); return v === "tv" || v === "pc"; };
 
   /** Put the camera, tray and picture where the state has them, without the journey. */
   function snap() {
-    const v = views()[viewOf(state.phase, leanedIn)];
+    const v = poseOf(viewOf(state.phase));
     eye.copy(vec(v.pos));
     aim.copy(vec(v.at));
     fov = v.fov;
-    trayAt = trayGoal = 0;
+    trayAt = trayGoal = noDisc(state.phase) ? 1 : 0;
     discAt = noDisc(state.phase) ? 0 : 1;
-    focus = eye.distanceTo(centres[restOn(state.phase, leanedIn)] ?? aim);
+    focus = eye.distanceTo(centres[restOn(state.phase)] ?? aim);
   }
 
   function place(seconds: number, dt: number) {
-    const v = views()[viewOf(state.phase, leanedIn)];
-    const travel = still ? 0 : ATTENTION.travelTime / 3;
-    for (const axis of ["x", "y", "z"] as const) {
-      eye[axis] = approach(eye[axis], v.pos[axis === "x" ? 0 : axis === "y" ? 1 : 2], dt, travel);
-    }
+    const v = poseOf(viewOf(state.phase));
+    const near = close(), held = still || near;
+    // The camera glides between views on a spring: it eases away and eases
+    // in, slower on the way to a screen, and the aim glides with it there.
+    const travel = still ? 0 : into ? INTO.glide : near ? ATTENTION.glideTime : ATTENTION.travelTime;
+    (["x", "y", "z"] as const).forEach((axis, i) => {
+      [eye[axis], eyeSpeed[i]] = glide(eye[axis], eyeSpeed[i]!, v.pos[i]!, dt, travel);
+    });
     // The aim leans toward what the pointer is on, and the lens focuses there.
-    const rest = centres[restOn(state.phase, leanedIn)];
-    const looking = (hovered && centres[hovered]) || null;
+    const rest = centres[restOn(state.phase)];
+    const looking = (inRoom(state.phase) && hovered && centres[hovered]) || null;
     const want = lean.copy(vec(v.at));
-    if (looking && state.phase !== "boot") want.lerp(looking, ATTENTION.lean);
-    const aimTime = still ? 0 : ATTENTION.aimTime / 3;
-    aim.set(approach(aim.x, want.x, dt, aimTime), approach(aim.y, want.y, dt, aimTime), approach(aim.z, want.z, dt, aimTime));
-    fov = approach(fov, v.fov, dt, travel);
-    const sharp = looking ?? rest ?? aim;
+    if (looking) want.lerp(looking, ATTENTION.lean);
+    if (near || still) {
+      (["x", "y", "z"] as const).forEach((axis, i) => {
+        [aim[axis], aimSpeed[i]] = glide(aim[axis], aimSpeed[i]!, want.getComponent(i), dt, travel);
+      });
+    } else {
+      const aimTime = ATTENTION.aimTime / 3;
+      aim.set(approach(aim.x, want.x, dt, aimTime), approach(aim.y, want.y, dt, aimTime), approach(aim.z, want.z, dt, aimTime));
+      aimSpeed.fill(0);
+    }
+    [fov, fovSpeed] = glide(fov, fovSpeed, v.fov, dt, travel);
+    // Square on to a screen, the lens focuses on its glass.
+    const sharp = near ? aim : looking ?? rest ?? aim;
     focus = approach(focus, eye.distanceTo(sharp), dt, still ? 0 : ATTENTION.focusTime / 3);
 
-    drift.set(approach(drift.x, still ? 0 : pointer.x, dt, 0.5), approach(drift.y, still ? 0 : pointer.y, dt, 0.5));
-    const sway = bob(seconds, still);
+    drift.set(approach(drift.x, held ? 0 : pointer.x, dt, 0.5), approach(drift.y, held ? 0 : pointer.y, dt, 0.5));
+    // A held camera sways; resting on a screen, it sways less.
+    const swing = bob(seconds, still), share = into ? 0 : near ? ATTENTION.closeSway : 1;
+    const sway = { x: swing.x * share, y: swing.y * share, roll: swing.roll * share };
     camera.position.copy(eye);
     camera.fov = fov;
     camera.updateProjectionMatrix();
@@ -517,61 +618,31 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
   ray.layers.enable(HIT_LAYER);
   /** Where the pointer is in the window, and whether a finger put it there. */
   const pointerPx = { x: 0, y: 0, touch: false };
-  /** The selection was last moved by the keys or a pad, not the pointer. */
-  let byKeys = false;
   let glowLevel = 0;
 
-  /** The thing under the pointer, and the row of the picture if it is on the glass. */
-  function under(): { target: Target; row: number } | null {
+  /** The thing under the pointer. */
+  function under(): Target | null {
     if (!live) return null;
     ray.setFromCamera(pointer, camera);
-    const hits = ray.intersectObjects(targets.map((t) => t.object), false);
-    const targetOf = (o: THREE.Object3D) => targets.find((t) => t.object === o)!.target;
-    const hit = hits[0];
-    if (!hit) return null;
-    const target = targetOf(hit.object);
-    if (target !== "screen") return { target, row: -1 };
-    // The set's hull stands in front of its glass: look through it for the picture.
-    const glass = hits.find((h) => !h.object.name.startsWith("hit_"));
-    const row = glass && targetOf(glass.object) === "screen" && glass.uv ? dashboard.rowAt(glass.uv.x, 1 - glass.uv.y) : -1;
-    return { target, row };
+    const hit = ray.intersectObjects(targets.map((t) => t.object), false)[0];
+    return hit ? targets.find((t) => t.object === hit.object)!.target : null;
   }
-
-  /** The row the pointer stands for, if it can be chosen. */
-  const liveRow = () => (hovered && hoveredRow >= 0 && !state.rows[hoveredRow]?.off ? hoveredRow : -1);
 
   function look() {
     pointerMoved = false;
-    const found = covered ? null : under();
-    const row = found ? rowFor(found.target, state.phase, found.row) : -1;
-    hovered = found?.target ?? null;
-    if (row !== hoveredRow) {
-      hoveredRow = row;
-      if (row >= 0 && !state.rows[row]?.off) events.hover?.(row);
-    }
+    hovered = covered ? null : under();
   }
 
-  /** The label for where the pointer is, or for the chosen row while the keys drive. */
+  /** The label for where the pointer is: what a click there will do. */
   function label(): { tip: Tip; x: number; y: number } | null {
-    if (covered || state.phase === "reading" || state.phase === "boot") return null;
-    if (hovered && !pointerPx.touch) {
-      const row = liveRow();
-      const tip = tipFor(hovered, state.phase, row >= 0 ? state.rows[row] : hoveredRow >= 0 ? { label: "", off: true } : undefined, leanedIn);
-      return tip && { tip, x: pointerPx.x + 18, y: pointerPx.y + 22 };
-    }
-    const chosen = state.rows[state.sel];
-    if (!byKeys || !chosen || !centres.screen) return null;
-    const tip = tipFor("screen", state.phase, chosen, leanedIn);
-    if (!tip) return null;
-    // Under the TV, where the chosen row is.
-    const at = lean.copy(centres.screen).setY(centres.screen.y - layout.screen.size[1]! * 0.72).project(camera);
-    const box = canvas.getBoundingClientRect();
-    return { tip, x: box.left + ((at.x + 1) / 2) * box.width - 60, y: box.top + ((1 - at.y) / 2) * box.height };
+    if (covered || !inRoom(state.phase) || !hovered || pointerPx.touch) return null;
+    const tip = tipFor(hovered, state.phase, state.remembered);
+    return tip && { tip, x: pointerPx.x + 18, y: pointerPx.y + 22 };
   }
 
   /** Light what the pointer is on, label it, and let the picture ask for a disc. */
   function attend(dt: number) {
-    const lit = hovered && !covered ? glowSet(hovered, state.phase, liveRow(), leanedIn) : [];
+    const lit = hovered && !covered ? glowSet(hovered, state.phase, !!state.remembered) : [];
     // What was lit stays lit while its glow dies away.
     if (lit.length || glowLevel < 0.02) {
       for (const [target, objects] of shapes) {
@@ -583,29 +654,23 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
     tip.show(shown?.tip ?? null, shown?.x, shown?.y);
     surface.style.cursor = shown && hovered ? "pointer" : "";
     hear();
-    dashboard.choose(state.phase === "nodisc" && !covered && (hovered === "screen" || byKeys));
   }
 
-  /** Each source between the speakers where the camera sees it, and the
-   * console's sound rising as the eye turns to it or the pointer is on it. */
-  const heard = new THREE.Vector3(), toward = new THREE.Vector3(), ahead = new THREE.Vector3();
-  function panOf(at: THREE.Vector3 | undefined): number {
-    if (!at) return 0;
-    heard.copy(at).project(camera);
-    // Behind the camera the projection flips: put it hard to its side.
-    const x = heard.z > 1 ? -Math.sign(heard.x) : heard.x;
-    return Math.max(-1, Math.min(1, x * SPEAKERS.width));
-  }
+  /** Each source heard from its place in the room by an ear at the camera
+   * (crtAudio.ts, `listen`), and the console's sound rising as the eye turns
+   * to it or the pointer is on it. */
+  const toward = new THREE.Vector3(), ahead = new THREE.Vector3(), up = new THREE.Vector3();
+  const triple = (v: THREE.Vector3): Triple => [v.x, v.y, v.z];
   function hear() {
-    const xbox = centres.console;
+    const xbox = centres.console, tv = centres.screen;
+    if (!xbox || !tv) return;
     let near = !covered && onConsole(hovered) ? 1 : 0;
-    if (xbox) {
-      camera.getWorldDirection(ahead);
-      const cos = ahead.dot(toward.copy(xbox).sub(camera.position).normalize());
-      const t = Math.max(0, Math.min(1, (cos - SPEAKERS.wide) / (SPEAKERS.on - SPEAKERS.wide)));
-      near = Math.max(near, t * t * (3 - 2 * t));
-    }
-    sound.listen({ tv: panOf(centres.screen), xbox: panOf(xbox), pc: panOf(PC_AT) }, near);
+    camera.getWorldDirection(ahead);
+    const cos = ahead.dot(toward.copy(xbox).sub(camera.position).normalize());
+    const t = Math.max(0, Math.min(1, (cos - SPEAKERS.wide) / (SPEAKERS.on - SPEAKERS.wide)));
+    near = Math.max(near, t * t * (3 - 2 * t));
+    up.set(0, 1, 0).applyQuaternion(camera.quaternion);
+    sound.listen({ ear: triple(camera.position), forward: triple(ahead), up: triple(up), tv: triple(tv), xbox: triple(xbox), pc: triple(centres.pc ?? PC_AT) }, near);
   }
 
   const point = (e: MouseEvent) => {
@@ -616,49 +681,36 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
   };
   const onMove = (e: PointerEvent) => {
     pointerPx.touch = e.pointerType === "touch";
-    if (!within(e)) { if (hovered) { hovered = null; hoveredRow = -1; wake(); } return; }
+    if (!within(e)) { if (hovered) { hovered = null; wake(); } return; }
     point(e);
-    byKeys = false;
     pointerMoved = true;
     wake();
   };
-  const onLeave = () => { hovered = null; hoveredRow = -1; pointer.set(0, 0); wake(); };
+  const onLeave = () => { hovered = null; pointer.set(0, 0); wake(); };
   const onClick = (e: MouseEvent) => {
     if (!within(e) || covered) return;
     point(e);
     camera.updateMatrixWorld();
     const found = under();
-    if (!found) { if (leanedIn) { leanedIn = false; wake(); } return; }
-    // The console's parts are its buttons. The box and the power button carry
-    // the camera: leaned in, they sit you back (their act already ran on the
-    // click that leaned you in). The tray, the eject button and the jewel do
-    // their one thing and leave the camera alone. Anything else stands it back.
-    const lean = leanFor(found.target, state.phase, leanedIn);
-    if (lean === "back") { leanedIn = false; wake(); return; }
-    if (lean === "in") leanedIn = true;
-    else if (state.phase !== "reading" && state.phase !== "boot" && !onConsole(found.target)) leanedIn = false;
-    const row = rowFor(found.target, state.phase, found.row);
-    if (row >= 0) {
-      if (!state.rows[row]?.off) { if (anim.done) sound.cue("select"); events.pick?.(row); }
-      return;
-    }
-    const act = actFor(found.target, state.phase);
-    if (act) events.act?.(act);
+    const act = found && actFor(found, state.phase, !!state.remembered);
+    if (!act) return;
+    if (anim.done) sound.cue("select");
+    events.act?.(act);
   };
 
   // ---- the tray, the disc and the lamp ----------------------------------
   const caseAt = new THREE.Vector3();
-  const homeWorld = new THREE.Vector3(), homeTurn = new THREE.Quaternion(), homeQ = new THREE.Quaternion(), scratchQ = new THREE.Quaternion();
+  const homeWorld = new THREE.Vector3(), homeTurn = new THREE.Quaternion(), homeQ = new THREE.Quaternion(), scratchQ = new THREE.Quaternion(), flatQ = new THREE.Quaternion();
   const AXIS_X = new THREE.Vector3(1, 0, 0), AXIS_Y = new THREE.Vector3(0, 1, 0);
   let lampOn = true, lampLevel = 1;
 
   /** The tray comes out for a disc and shuts on it; the disc flies between its case and the tray (`trayPlan`). */
   function stepTray(seconds: number, dt: number) {
-    const seated = !noDisc(state.phase), inviting = invites(covered ? null : hovered, state.phase);
+    const seated = !noDisc(state.phase), inviting = invites(covered ? null : hovered, state.phase, !!state.remembered);
     if (still) {
       // Nothing travels: each rests where its journey would end.
       discAt = seated ? 1 : 0;
-      trayAt = trayGoal = 0;
+      trayAt = trayGoal = seated ? 0 : 1;
     } else {
       const plan = trayPlan(trayAt, discAt, seated, inviting);
       if (plan.tray !== trayGoal) { trayGoal = plan.tray; sound.tray(plan.tray === 1); }
@@ -667,16 +719,23 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
     }
     const tray = consoleParts.tray;
     if (tray) tray.position.z = trayHome + layout.xbox.trayTravel * trayAt;
+    if (caseNode) caseNode.visible = !!state.remembered;
     if (!disc?.parent) return;
+    // With no case in the room, a disc comes from above the open tray, and fades in on its way.
+    const fromCase = !!state.remembered;
+    const material = disc.material as THREE.MeshPhysicalMaterial;
+    disc.visible = fromCase || discAt > 0.01;
+    material.opacity = fromCase ? 1 : Math.min(1, discAt * 3);
     const t = discAt * discAt * (3 - 2 * discAt);
     // From the case (stood on its tray, in the case's own lean), in the
     // tray's frame (the tray moves under it), over an arc, to its seat.
     disc.parent.updateWorldMatrix(true, false);
-    caseAt.copy(disc.parent.worldToLocal(homeWorld.clone()));
+    if (fromCase) caseAt.copy(disc.parent.worldToLocal(homeWorld.clone()));
+    else caseAt.set(0, DISC.drop, 0);
     const hang = discAt > 0.05 && discAt < 0.95 ? DISC.bob * Math.sin(seconds * 2.1) : 0;
     disc.position.set(caseAt.x * (1 - t), caseAt.y * (1 - t) + DISC.rest * t + DISC.arc * Math.sin(Math.PI * t) + hang, caseAt.z * (1 - t));
     const spin = trayAt < 0.02 && discAt > 0.98 ? seconds * 2.2 : 0;
-    disc.quaternion.slerpQuaternions(homeQ, scratchQ.setFromAxisAngle(AXIS_Y, spin), t);
+    disc.quaternion.slerpQuaternions(fromCase ? homeQ : flatQ, scratchQ.setFromAxisAngle(AXIS_Y, spin), t);
   }
 
   /** The lamp's switch turns the room's baked light down and back up. */
@@ -686,12 +745,18 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
     lampLevel = Math.abs(lampLevel - want) < 0.002 ? want : approach(lampLevel, want, dt, still ? 0 : LAMP.time);
     dimRoom?.(lampLevel);
   }
-  const onGesture = () => {
-    sound.wake();
-    // A first key or click while the set is still coming on gets its switch-on
-    // sound too (nothing plays before one): the thump, then the animation.
-    if (!anim.started && !anim.done) setTimeout(() => sound.thump(), 60);
-  };
+  /** The set comes on once, and the console boots on it. */
+  let switched = false;
+  function switchOn() {
+    if (switched || stopped) return;
+    switched = true;
+    tube?.power(true);
+    startAnim();
+    wake();
+  }
+  /** The first key or click lets the room make sound. */
+  const onGesture = () => sound.wake();
+
   surface.addEventListener("pointermove", onMove);
   surface.addEventListener("pointerleave", onLeave);
   surface.addEventListener("click", onClick);
@@ -746,6 +811,8 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
     const every = TIERS[tier].screenEvery;
     if (anim.done && frames % every === 0) dashboard.update(seconds, dt * every);
     tube?.update(seconds, dt);
+    cutting(dt);
+    if (pcScreen) bios.update(dt);
     const on = tube?.level ?? 0;
     if (on > 0 && !wasOn) sound.thump();
     wasOn = on > 0;
@@ -805,10 +872,32 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
       const box = canvas.getBoundingClientRect();
       return { x: box.left + ((at.x + 1) / 2) * box.width, y: box.top + ((1 - at.y) / 2) * box.height };
     },
+    screenRect(which) {
+      const glass = glassOf(which);
+      if (!live || !glass) return null;
+      const across = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), glass.facing).normalize();
+      const box = canvas.getBoundingClientRect();
+      let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+      for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const) {
+        const at = glass.centre.clone().addScaledVector(across, (sx * glass.size[0]!) / 2).add(new THREE.Vector3(0, (sy * glass.size[1]!) / 2, 0)).project(camera);
+        const x = box.left + ((at.x + 1) / 2) * box.width, y = box.top + ((1 - at.y) / 2) * box.height;
+        left = Math.min(left, x); right = Math.max(right, x); top = Math.min(top, y); bottom = Math.max(bottom, y);
+      }
+      return { left, top, width: right - left, height: bottom - top };
+    },
+    into(which) {
+      into = which;
+      wake();
+    },
+    pc(on) {
+      if (on) bios.start(); else bios.stop();
+      sound.pcPower(on);
+      wake();
+    },
     cover(on) {
       covered = on;
       slow = counted = 0;
-      if (on) { hovered = null; hoveredRow = -1; surface.style.cursor = ""; tip.show(null); }
+      if (on) { hovered = null; surface.style.cursor = ""; tip.show(null); }
       wake();
     },
     lamp(on) {
@@ -816,14 +905,9 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
       wake();
     },
     set(next) {
-      if (next.phase === "reading" || next.phase === "boot") leanedIn = false;
-      if (next.sel !== state.sel && next.phase === state.phase && next.rows.length === state.rows.length) {
-        // The dashboard's sounds wait for the console to finish booting.
-        if (anim.done) sound.cue("move");
-        // A move the pointer did not make came from the keys or a pad.
-        if (next.sel !== hoveredRow) byKeys = true;
-      }
       state = next;
+      // A disc going in while the boot animation plays cuts it short.
+      if (!anim.done && !noDisc(next.phase)) cutAnim();
       dashboard.set(next);
       wake();
     },

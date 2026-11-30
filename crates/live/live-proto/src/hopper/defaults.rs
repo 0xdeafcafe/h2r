@@ -889,7 +889,10 @@ mod tests {
         }
         engines.sort();
         engines.dedup();
-        assert_eq!(engines, [1, 3, 4, 6, 8, 9]);
+        // A team Slayer script's record stays on Slayer's index (2) for the
+        // lobby; a free-for-all one is on the script index (6)
+        // (`variants::portable::settings_record`).
+        assert_eq!(engines, [1, 2, 3, 4, 6, 8, 9]);
         for (id, name) in MAP_PACK_MAPS {
             assert!(used_maps.contains(&id), "{name} is not in a rotation");
         }

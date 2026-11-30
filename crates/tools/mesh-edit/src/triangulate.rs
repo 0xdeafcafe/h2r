@@ -2,12 +2,18 @@
 
 use crate::math::{self, Vec3};
 
+/// The sine of the turn below which a corner counts as on the line of its
+/// neighbours.
+const COLLINEAR: f32 = 1e-5;
+
 /// Splits a polygon (its corners in winding order) into `n - 2` triangles
 /// of corner indices, each wound like the polygon.
 ///
 /// Ear clipping in the plane that drops the normal's largest axis, so
-/// concave polygons come out right. A polygon with no ear left (degenerate,
-/// or self-intersecting) has its remainder fanned.
+/// concave polygons come out right. A corner whose turn is under
+/// [`COLLINEAR`] is not clipped, so a corner a split left on an edge
+/// gives no flat triangle. A polygon with no ear left (degenerate, or
+/// self-intersecting) has its remainder fanned.
 pub fn triangulate(points: &[Vec3]) -> Vec<[usize; 3]> {
     let n = points.len();
     if n < 3 {
@@ -34,6 +40,8 @@ pub fn triangulate(points: &[Vec3]) -> Vec<[usize; 3]> {
         ((pb[0] - pa[0]) * (pc[1] - pa[1]) - (pb[1] - pa[1]) * (pc[0] - pa[0])) * sign
     };
 
+    let len = |a: usize, b: usize| (flat[b][0] - flat[a][0]).hypot(flat[b][1] - flat[a][1]);
+
     let mut idx: Vec<usize> = (0..n).collect();
     let mut out = Vec::with_capacity(n - 2);
     while idx.len() > 3 {
@@ -41,17 +49,19 @@ pub fn triangulate(points: &[Vec3]) -> Vec<[usize; 3]> {
         let mut clipped = false;
         for i in 0..m {
             let (a, b, c) = (idx[(i + m - 1) % m], idx[i], idx[(i + 1) % m]);
-            if cross(a, b, c) <= 0.0 {
+            // A corner on the line of its neighbours, to rounding (a split
+            // edge's midpoint), is no ear: clipping it would leave a
+            // triangle flat in the projection, edge-on to the polygon.
+            if cross(a, b, c) <= COLLINEAR * len(a, b) * len(b, c) {
                 continue;
             }
-            let blocked = idx.iter().any(|&p| {
-                p != a
-                    && p != b
-                    && p != c
-                    && cross(a, b, p) >= 0.0
-                    && cross(b, c, p) >= 0.0
-                    && cross(c, a, p) >= 0.0
-            });
+            // A corner inside the ear or on its edges, to the same
+            // rounding, blocks it: clipping past a corner on the ear's
+            // closing edge would leave that corner and its neighbours flat.
+            let inside = |x: usize, y: usize, p: usize| cross(x, y, p) >= -COLLINEAR * len(x, y) * len(y, p);
+            let blocked = idx
+                .iter()
+                .any(|&p| p != a && p != b && p != c && inside(a, b, p) && inside(b, c, p) && inside(c, a, p));
             if blocked {
                 continue;
             }
@@ -119,5 +129,24 @@ mod tests {
             [0.0, 1.0, 0.0],
         ];
         assert_eq!(triangulate(&hex).len(), 4);
+    }
+
+    #[test]
+    fn a_corner_left_on_an_edge_gives_no_flat_triangle() {
+        // A quad-fan piece whose middle corner a split left on the line of
+        // its neighbours, then lifted off it by a sculpt (as
+        // `level_rebuild`'s bump makes them): rounding puts it a hair to
+        // either side, and neither the tip nor the closing edge may make a
+        // triangle flat in the plan.
+        let (p, q) = ([1.6666667f32, 1.6666667], [2.309524f32, 1.3095239]);
+        for t in [0.5f32, 0.25, 0.75] {
+            let m = [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t];
+            let quad = [[2.1190479, 1.6190476, 0.41], [p[0], p[1], 0.38], [m[0], m[1], 0.36], [q[0], q[1], 0.25]];
+            let tris = triangulate(&quad);
+            assert_eq!(tris.len(), 2);
+            for t in tris {
+                assert!(area(&quad, t).abs() > 1e-4, "{t:?} is flat in the plan");
+            }
+        }
     }
 }

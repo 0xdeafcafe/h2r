@@ -36,7 +36,7 @@ pub use shell::{Incoming, MAX_MAP_BYTES, Request, WebStudio};
 #[cfg(test)]
 mod tests {
     use super::gated::{GATED, find};
-    use super::shell::{LITE_EDITOR, MAX_MAP_BYTES, edited_name, parse_typed, refusal, show};
+    use super::shell::{MAX_MAP_BYTES, edited_name, parse_typed, refusal, show};
     use super::tree::{TagTree, matching};
     use h2_web::doc::{Access, TagEntry};
     use map::{FourCC, TagId};
@@ -54,10 +54,10 @@ mod tests {
     }
 
     #[test]
-    fn disc_images_go_to_the_lite_editor() {
+    fn disc_images_are_refused() {
         for name in ["halo2.iso", "HALO2.XISO", "default.xbe", "maps.zip"] {
             let why = refusal(name, 1).expect(name);
-            assert!(why.contains(LITE_EDITOR), "{why}");
+            assert!(why.contains("Disc images are not read"), "{why}");
         }
         assert_eq!(refusal("zanzibar.map", 40 << 20), None);
     }

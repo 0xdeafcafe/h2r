@@ -251,6 +251,12 @@ Sony, DualShock, DualSense, PlayStation, PS4 or PS5 is a PlayStation pad; the
 Apple TV remote and a Steam Controller (by their names) get their own sets;
 any other pad gets the 360 set.
 
+A browser's pad name (`Gamepad.id`) may
+carry only the USB vendor: Sony's `054c` is a PlayStation pad, Valve's
+`28de` a Steam Controller. The browser's web runtime installs the same
+icons over its own keyboard and pads ([web-runtime.md](../runtime/web-runtime.md),
+"Input").
+
 | `icons` | Shows |
 |---|---|
 | `auto` | the last-used device's set. The first poll identifies an attached pad; otherwise keyboard. Before discovery it prefers an available keyboard. Disconnecting the pad returns to keyboard. |

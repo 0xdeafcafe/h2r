@@ -612,7 +612,10 @@ fn stream_through_a_positioned_mix_in_is_panned_and_follows_the_buffer() {
     assert_eq!(rig.render(4), vec![0.0; 8]);
     assert_eq!(rig.call(PLAY, &[mix, 0, 0, 0]).eax, S_OK);
     let right = rig.render(4);
-    assert_eq!(right[1], 0.5, "{right:?}");
+    // Half scale through the equal-power pan's near share on the right
+    // (sqrt(2) sin(0.45 pi)); its far share, sqrt(2) cos(0.45 pi), left.
+    let near = std::f32::consts::SQRT_2 * (0.45 * std::f32::consts::PI).sin();
+    assert!((right[1] - 0.5 * near).abs() < 1e-4, "{right:?}");
     assert!(right[0] > 0.05 && right[0] < 0.15, "{right:?}");
     // Every frame of the packet has played: 4 + 4 + 56 = 64.
     rig.call(0x0037c668, &[mix, f(-10.0), f(0.0), f(0.0), 1]);
@@ -621,7 +624,7 @@ fn stream_through_a_positioned_mix_in_is_panned_and_follows_the_buffer() {
     // Halo's own distance attenuation goes through the mix-in volume.
     assert_eq!(rig.call(SET_VOLUME, &[mix, (-600i32) as u32]).eax, S_OK);
     let quieter = rig.render(4);
-    assert!((quieter[0] - 0.5 * 10f32.powf(-0.3)).abs() < 1e-6);
+    assert!((quieter[0] - 0.5 * near * 10f32.powf(-0.3)).abs() < 1e-5, "{quieter:?}");
     // Paused and stopped mix-ins are silent.
     assert_eq!(rig.call(PAUSE, &[mix, 1]).eax, S_OK);
     assert_eq!(rig.render(4), vec![0.0; 8]);
@@ -2829,7 +2832,9 @@ fn each_halo_submix_hears_only_its_own_streams() {
     let [l, r] = channel_levels(&out, RATE as usize / 2);
     // Both submixes list bin 0x1f; only the stream's own output buffer may
     // take it, or the left-hand one would make the left channel as loud.
-    assert!((r - 1.0).abs() < 0.05 && l < 0.3, "{l} {r}");
+    // The right-hand submix's near share is the equal-power pan's
+    // sqrt(2) sin(0.45 pi), as in the test above.
+    assert!((r - 1.397).abs() < 0.05 && l < 0.3, "{l} {r}");
     // Taking the stream out of its submix silences it.
     assert_eq!(rig.call(STREAM_SET_OUTPUT_BUFFER, &[s, 0]).eax, S_OK);
     let after = rig.render(RATE as usize / 4);

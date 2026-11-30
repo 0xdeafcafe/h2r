@@ -1,7 +1,7 @@
 # The site's Xbox room
 
 Status: Partly built. The room, its TV, the dashboard picture, the sound, the imported console and the fallback stills are built.
-Code: `web/halo2/src/room.ts` (`startRoom`), `roomState.ts`, `roomHover.ts`, `dashboard.ts`, `crt.ts`, `roomPost.ts`, `roomGrade.ts`, `crtAudio.ts`, `roomLayout.json`, `roomCredits.json`; `web/halo2/scripts/room.py`, `room_kit.py`, `room_art.py`, `room_cover.py`, `room_look.py`, `room-pack.mjs`, `room-build.mjs`, `xbox_placeholder.py`, `xbox_import.py`, `room-shots.mjs`. Tests: `web/halo2/test/roomState.test.ts`, `roomGrade.test.ts`.
+Code: `web/halo2/src/room.ts` (`startRoom`), `roomState.ts`, `roomHover.ts`, `bios.ts`, `dashboard.ts`, `crt.ts`, `roomPost.ts`, `roomGrade.ts`, `crtAudio.ts`, `roomLayout.json`, `roomCredits.json`; `web/halo2/scripts/room.py`, `room_kit.py`, `room_art.py`, `room_cover.py`, `room_look.py`, `room-pack.mjs`, `room-build.mjs`, `xbox_placeholder.py`, `xbox_import.py`, `room-shots.mjs`. Tests: `web/halo2/test/roomState.test.ts`, `roomGrade.test.ts`.
 Switch: none. The address takes `?tier=high|medium|low`; a dev server also takes `?room=<phase>`.
 
 | Piece | File | What it is |
@@ -12,6 +12,7 @@ Switch: none. The address takes `?tier=high|medium|low`; a dev server also takes
 | The console's sounds | `web/halo2/public/room/sound/` | The owner's recreated sounds: three dashboard ambience beds and the drive's buzz, looped mixed once the console has booted |
 | What the console reflects | `web/halo2/public/room/env.webp` | A panorama of the room from the console's place |
 | The game case's cover | `web/halo2/public/room/cover.webp` | The case's cover: the owner's own picture (the game's box art at present), 540 by 760, for the case, the disc's face and the wait screen's orb |
+| The poster's picture | `web/halo2/public/room/poster.webp` | The owner's own picture for the framed poster left of the TV, which every rebuild bakes ("Rebuilding the room"); the page does not load it |
 | The picture | `web/halo2/src/dashboard.ts` | The TV's picture, 640 by 480: this project's own drawing of the retail dashboard's look |
 | The wall art | `web/halo2/scripts/room_art.py` | A framed print of the GitHub mark and a whitewashed plaque over the bench, baked into the room; each is a link |
 | The tube | `web/halo2/src/crt.ts` | The material that shows the picture on the TV's glass |
@@ -19,8 +20,9 @@ Switch: none. The address takes `?tier=high|medium|low`; a dev server also takes
 
 The home page of live.forbes.red/halo2/ is a room in the evening, lit by one table
 lamp, with an original Xbox on a TV bench. `web/halo2/src/Home.tsx` owns the page's state and its controls;
-`startRoom` draws that state. The page's menu is the dashboard on the TV,
-and a line under the room names the selected row. Every control stays a DOM
+`startRoom` draws that state. The room is the menu: the Xbox, the case, the
+TV and the PC are what a visitor clicks, and a line under the room names the
+selected row. Every control stays a DOM
 button, so the keyboard, a gamepad and a screen reader work the same with or
 without the room.
 
@@ -28,49 +30,53 @@ without the room.
 
 | Phase | The page | Disc | Eject light | Camera | The picture |
 |---|---|---|---|---|---|
-| `title` | before Start | in its case | amber | `title`: the whole corner | Home, dimmed: the orb and one bar, press start |
-| `nodisc` | menu, no disc | in its case | amber | `menu`: TV and console | Home: a bar each for open a disc image, open a game folder, editor. The list that asks for a disc, once the pointer is on the TV or the keys move the selection |
-| `reading` | reading a disc | on the tray | green and amber in turn | `menu` | The wait: the cover's orb over a plate, reading disc, with how far it has got |
-| `disc` | a disc is open | on the tray | green | `menu` | The menu: Halo 2, Memory, Xbox Live, Settings |
-| `boot` | the boot load | on the tray | green | `boot`: the tube fills the view | The wait: loading, with the boot's progress |
+| `title` | the room left alone `IDLE_SECONDS` (30 s); the line says "Press start" | none | amber | `title`: the whole corner | Home, dimmed |
+| `nodisc` | the room in use, no disc | none | amber | `menu`: TV and console | Home: the orb and the site's menu ring |
+| `reading` | reading a disc | on the tray | green and amber in turn | `tv`: the TV's glass | The setup: the cover's orb over a plate, reading disc, with how far it has got |
+| `disc` | a disc is open | on the tray | green | `tv` | The setup, the step under way |
+| `boot` | the boot load | on the tray | green | `tv` | The setup: loading, with the boot's progress |
+| `editor` | the PC starting the editor | none | amber | `pc`: the monitor's glass | Home |
 
-The tray rests shut in every phase and comes out only to take a disc or give
-one back ("The pointer").
+The camera column names `viewOf`'s views. `title` and `menu` are poses in
+`roomLayout.json`; `tv` and `pc` are computed by `room.ts` (`closeUp`) from
+the glass's own place.
 
-When the page loads, the console boots on the tube: the set's switch-on
-leads (the warming line and the thump), then the boot animation
-(`xbox-boot.mp4`) plays once with its own sound, `ANIM.after` behind the
-switch-on; when it ends the dashboard takes the picture and the console's
-recorded sound starts ("Sound"). If the file cannot be had in `ANIM.patience`
-the console comes on anyway, and reduced motion skips the animation
-altogether.
+With no disc the tray rests open, waiting for one. A disc going in lands on
+the open tray and the tray shuts on it; Back brings the tray out and the disc
+leaves it (`trayPlan`). The game case stands open by the console only while
+the page remembers a disc.
 
-`phaseOf` in `roomState.ts` derives the phase from four of `Home.tsx`'s
-signals (started, busy, a disc opened, booting). `Home.tsx` passes it to
-`Room.set` with the rows, the selected row, the heading and the progress.
-The disc's rows map to the page's actions in `DISC_ROWS`: Halo 2 plays,
-Memory opens the tag browser, Xbox Live opens
-live.forbes.red, Settings opens another disc.
+When the room opens, the set and the console come on (`switchOn`): the set's
+switch-on leads, then the boot animation (`xbox-boot.mp4`) plays on the tube,
+`ANIM.after` behind it. It plays muted until the first key or click lets the
+page make sound; its sound then joins it where it has got to, and the
+console's recorded beds start with it ("Sound"). When the animation ends the
+dashboard takes the picture. If the file cannot be had in `ANIM.patience` the
+console comes on anyway, and reduced motion skips the animation altogether.
 
-| A click on | `title` | `nodisc` | `disc` |
-|---|---|---|---|
-| the console's box or its power button | Start, and lean in | open a disc image, and lean in | lean in (the box and the button carry the camera; leaned in, they sit you back) |
-| the jewel | open the repository | open the repository | open the repository |
-| the game case | Start | open a disc image | nothing |
-| the tray, the eject button | Start | open a disc image | eject: forget the open disc |
-| a row on the TV | Start | that row | that row |
-| the rest of the TV set | Start | open a disc image | the game's row (Halo 2) |
-| the lamp | switch the lamp | switch the lamp | switch the lamp |
-| the GitHub print | open the repository | open the repository | open the repository |
-| the plaque | open the README | open the README | open the README |
+If a disc goes in (or a remembered one is continued) while the animation
+plays, `Room.set` calls `cutAnim`: the animation fades out in `INTO.animCut`
+seconds, the dashboard takes the tube back and the setup screen comes up.
 
-Nothing answers a click in `reading` or `boot`. `actFor` holds that table and
-`rowFor` the row a pointer on the TV stands for. `room.ts` raycasts the
-pointer against the console's parts, the case, the screen and the room's
-click targets; a hit on the screen becomes a row through `rowAtPoint`. The
-room reports `pick`, `hover` and `act`, and `Home.tsx` runs the same
-functions its buttons run. The lamp and both links are also controls in the
-footer.
+`phaseOf` in `roomState.ts` derives the phase from five of `Home.tsx`'s
+signals (idle, busy, a disc opened, booting, the editor). `Home.tsx` passes it
+to `Room.set` with the steps, the step under way, the remembered disc's name,
+the disc's title and the progress.
+
+| A click on | `title`, `nodisc` | other phases |
+|---|---|---|
+| the Xbox: its box, tray, eject and power buttons, jewel | open your Halo 2 ISO | nothing |
+| the game case, the TV set | continue with the remembered disc (nothing without one) | nothing |
+| the PC | open the editor | nothing |
+| the lamp | switch the lamp | nothing |
+| the GitHub print | open the repository | nothing |
+| the plaque | open the README | nothing |
+
+`actFor` holds that table. `room.ts` raycasts the pointer against the
+console's parts, the case, the screen and the room's click targets, and
+reports `act`; `Home.tsx` runs the same functions its buttons run ("Open your
+Halo 2 ISO", "Continue with ...", "Open the editor"). The lamp and both links
+are also controls in the footer. Nothing on the TV's picture is clickable.
 
 ## The pointer
 
@@ -78,8 +84,7 @@ footer.
 |---|---|---|
 | The glow | `roomHover.ts`, `createGlow`, `HOVER` | A soft green rim with a slow shimmer around whatever a click would answer. `glowSet` names what lights: the thing itself, and the rest of the console where a click there would do the same |
 | The label | `roomHover.ts`, `createTip`; `.room-tip` in `styles.css` | A round A or B badge and a few words beside the pointer, in the dashboard's type: "open your disc", "play Halo 2", "view the code on GitHub". `tipFor` writes it; a row's words come from `Row.tip` |
-| The tray and the disc | `room.ts`, `stepTray`; `trayPlan` | With no disc in, a pointer on the console or the case (`invites`) brings the tray out and a disc out of the case, hanging part way to the tray (`DISC_HOLD`). When a disc is opened it lands and the tray shuts; when the pointer leaves, both go back. Eject runs the same path backwards |
-| The TV | `dashboard.ts`, `choose` | With no disc in, a pointer on the set swaps home for the list that asks for a disc; with one in, it lights the game's row |
+| The tray and the disc | `room.ts`, `stepTray`; `trayPlan` | The tray rests open. With a remembered disc, a pointer on the console, the case or the TV (`invites`) lifts the disc part way out of its case toward the tray (`DISC_HOLD`); when the pointer leaves it goes back. A disc opened lands on the tray and the tray shuts |
 | The lamp | `room.ts`, `roomDimmer`; `LAMP` | The switch turns every baked surface's own light down to `LAMP.off` and back. The bake holds one layer for all the room's lights, so the window's dusk dims with it |
 
 The glow is drawn after the frame: the lit meshes alone into a half-size
@@ -88,26 +93,27 @@ test depth, so it shows around a thing that something else stands in front
 of. The pointer is on a finger's last touch on a touch screen, so the label
 is not shown there.
 
-A selection moved by the keys or a pad puts the label under the TV with the
-chosen row's words, and with no disc in shows the list that asks for one.
-Moving the pointer hands both back to it. Reduced motion keeps the glow and
-the label, holds the tray shut and sets the disc where it would come to rest.
+A selection moved by the keys or a pad puts the chosen row's words in the
+line under the room; moving the pointer hands it back. Reduced motion keeps
+the glow and the label and sets the tray and disc where they would come to
+rest.
 
-The camera has four views a shape, in `roomLayout.json`: `views` for a wide
-window and `portrait` for one narrower than 4:5. It travels
-between them in `ATTENTION.travelTime`, sways by `BOB`, and leans toward
-what the pointer is over, pulling focus to it.
+The camera has two sets of views, in `roomLayout.json`: `views` for a wide
+window and `portrait` for one narrower than 4:5, each with `title` and
+`menu`. `title` takes in the whole corner, the window to the lamp; `menu` is
+closer, with the PC, the TV, the console and the case in frame. `place`
+moves the camera between views on a critically damped spring
+(`ATTENTION.travelTime`), sways it by `BOB`, and leans the aim toward what
+the pointer is over, pulling focus to it.
 
-A click on the console's box or power button leans it in on the fourth,
-`console` (`viewOf`, `restOn`, `leanFor`). A click anywhere else stands it
-back, on the empty room as on a thing, and so does a click on the box or the
-power button once leaned in (its label says "sit back"; the tray and the
-eject button keep their acts, and the jewel opens the repository). With no
-disc in, a click on the box or the button while leaned in opens the disc
-picker and the camera stays leaned in. A disc
-reading or the boot load takes the view back for their own. With reduced
-motion it cuts between views, holds still, and draws only when something
-changes.
+Going into the TV: the game's picture fades in on the glass (`Home.tsx`,
+`arrive`), then the camera glides into the glass (`Room.into`, `INTO.glide`)
+until the glass covers the window, the picture growing with it, and then the
+picture is the window's. Back brings the camera out (`into(null)`). In a
+close view (`tv`, `pc`) the camera takes the slower `ATTENTION.glideTime`,
+keeps `ATTENTION.closeSway` of its sway, and the lens focuses on the glass.
+With reduced motion it cuts between views, holds still, and draws only when
+something changes.
 
 ## The room
 
@@ -117,7 +123,7 @@ the poster, the game case's cover, the wall art) are drawn by the scripts. Its f
 +X right, +Y up, +Z toward the viewer, the TV wall at z = 0, in metres.
 `roomLayout.json` holds the measurements both sides read: where the TV, the
 console, the case, the lamp and the wall art are, the screen's size, the
-camera views and the lightmap's scales.
+PC monitor's glass (`pc`), the camera views and the lightmap's scales.
 
 | In the room | Built by |
 |---|---|
@@ -127,9 +133,30 @@ camera views and the lightmap's scales.
 | The side table, its lamp and three books | `lamp_and_table` |
 | The armchair, and two floor cushions on the rug | `armchair`, `cushions` |
 | The plant in the corner | `plant` |
-| A late-1990s beige PC on a desk between the plant and the bench: tower, monitor, keyboard, mouse, mug | `computer` |
+| A late-1990s beige PC on a desk between the plant and the bench: tower, monitor, keyboard, mouse, mug; the monitor's glass is `pc_screen` ("The PC's screen") | `computer` |
 | The shelf of games and a speaker; three games and the open Halo 2 case by the console; a controller's lead, clearing the bench | `shelf`, `cases`, `lead` |
 | The GitHub print and the plaque over the bench; the click targets | `room_art.py` ("The wall art") |
+
+The bench's top is 0.5 m from the floor (`BENCH_TOP` in `room.py`); the TV,
+the console, the case and the game stack stand on it.
+
+### The PC's screen
+
+`computer` puts a sheet named `pc_screen`, material `pc_screen`, over the
+monitor's tube, just proud of the glass and filling the bezel's opening,
+275 by 207 mm. Its UVs run 0 to 1 across the glass, u to the right and v
+up, as the TV's `screen` does. The bake leaves it dark glass; the export
+keeps it out of the atlases with its own material, and `room-pack.mjs`
+passes that material through, so the page gives it a material of its own
+as it does the TV's `screen`.
+
+`pc` in `roomLayout.json` says where it is, for a camera aimed straight
+into it: `centre`, the glass's middle in the room; `size`, its width and
+height in metres; `turn`, its turn about +Y, so it faces (sin turn, 0,
+cos turn) as the TV and the console do. `room.py` checks the entry against
+the sheet it builds and stops, printing the right numbers, when they
+differ. The TV's glass faces `tv.turn` the same way; its middle is
+`screen.centre` carried through the TV's place and turn (`tube_at`).
 
 ## The light
 
@@ -192,16 +219,22 @@ in `roomLayout.json` (`art`), and bakes them into the `art` atlas.
 | Piece | Drawn from | A click opens |
 |---|---|---|
 | A black-framed print of the GitHub mark, black on white | the mark's outline in `MARK`, filled and rasterised by the script | `https://github.com/0xdeafcafe/h2r` |
-| A whitewashed plaque of three boards, in script: "Live · Laugh · Lockout" over "slide your own disc in, we'll do the rest" (`PLAQUE`) | Great Vibes (`web/halo2/scripts/fonts/`, SIL Open Font License 1.1), set by Blender and rasterised into the plaque's picture | the repository's README |
+| A whitewashed plaque of three boards, in script: "Live · Laugh · Langswitch" over "slide your own disc in, we'll do the rest" (`PLAQUE`) | Great Vibes (`web/halo2/scripts/fonts/`, SIL Open Font License 1.1), set by Blender and rasterised into the plaque's picture | the repository's README |
 
 Both are pictures on a flat sheet, so no glyph outline ships in the room's
 mesh. GitHub's logo guidelines permit the mark as a link to GitHub.
 
-`room_art.py` (`targets`) also adds the room's click targets: four hulls
-named `hit_tv`, `hit_lamp`, `hit_github` and `hit_plaque`, exported with the
-room and never rendered. `room.ts` (`adoptHit`) keeps them off the camera's
-layer, raycasts them, and draws the glow in their shape. The console's parts
-and the game case are their own meshes and need none.
+The room's click targets are five hulls named `hit_tv`, `hit_pc`,
+`hit_lamp`, `hit_github` and `hit_plaque`, exported with the room and never
+rendered. `room.ts` (`adoptHit`) keeps them off the camera's layer,
+raycasts them, and draws the glow in their shape, so each follows its
+thing's silhouette. `room.py` builds `hit_tv` and `hit_pc` beside the parts
+they follow, with the same sizes, bevels and tapers, and `room_art.py`
+(`hull`) joins each into one mesh: `hit_tv` is the bezel's block, the
+tapered shell and the plinth; `hit_pc` is the tower, the monitor (the
+bezel's block, the tapered shell, the neck and the foot) and the keyboard.
+`room_art.py` (`targets`) makes the other three. The console's parts and
+the game case are their own meshes and need none.
 
 ## The console
 
@@ -211,8 +244,8 @@ its base on y = 0 and its front toward +Z. It is Marsoft's "XBOX (first
 generation)" model under CC BY 4.0, through `xbox_import.py`
 (THIRD_PARTIES.md). `room.ts` slides `tray` by `xbox.trayTravel`, sets the
 disc on `disc_seat`, and lights `ring` and `jewel`. The console's parts are
-its buttons ("States"): the box and the power button carry the camera, the
-tray and the eject button manage the disc, the jewel opens the repository.
+click targets together ("States"): a click on any of them opens the visitor's
+ISO.
 
 | Script | Makes |
 |---|---|
@@ -260,8 +293,12 @@ centre-crops the square of its middle onto the disc's circle and lays it
 over a little of its own light, so it reads in the dim room and leaned in
 close. The drawn print (`discLabel`) shows until it loads.
 
-The case stands open: `room.py` (`cases`) hinges its lid on the spine and
-swings it back, with the tray the DVD sits on inside, and the disc rests
+The case stands open: `room.py` (`cases`) hinges its lid on the spine, the
+case's upright left edge, and swings it 165 degrees about that edge, a
+little toward the viewer, with the tray the DVD sits on inside. Open, the
+lid shows its inside, so the cover's picture is on that face, turned to
+read the right way up from the room: its left edge at the lid's free edge,
+its top up. The disc rests
 visible in it (`case.disc` in `roomLayout.json` says where; `room.ts`
 `stepTray` stands it in the case's own lean) rather than vanishing, flying
 from there to the tray when the console asks for a disc.
@@ -281,33 +318,64 @@ drawn defaults, so a run with only one flag puts the other back.
 
 ## The picture
 
-`createDashboard` draws the TV's picture into a 640 by 480 render target:
-this project's own drawing of the retail dashboard's look, with no file of
-Microsoft's and no one else's art. `screenOf` gives each phase one of three
-screens; the phases, the fades, `choose` and the picture's light on the room
-(`glow`, by phase in `STYLE.light`) are the dashboard's own.
+`createDashboard` (`web/halo2/src/dashboard.ts`) draws the TV's picture into
+a 640 by 480 render target in the Live dashboard's own design
+(`web/src/dash`, `web/src/styles/dash*.css`), so the TV looks like
+live.forbes.red: the same orb, jelly pods, menu bars, plates, palette and
+type, drawn with shaders and canvas paths, with no file of Microsoft's and
+no one else's art. Nothing on the picture is clickable. `screenOf` gives
+each phase one of two screens; a change of screen fades through black
+(`STYLE.fade`), and `glow` is the picture's light on the room, by phase in
+`STYLE.light`.
 
 | Screen | Phases | Shows |
 |---|---|---|
-| `home` | `title`, `nodisc` | the Xbox orb (its X emblem in `ORB_FRAG`'s `cross`) on the left; the menu's bars on the right, each row a chamfered translucent bar with its node on a wire, the chosen one filled yellow-green; the heading and note small in the top left |
-| `list` | `disc`; `nodisc` once `choose` is on | the same orb and menu; a details plate bottom left with the disc's name and note, or the chosen row's hint |
-| `wait` | `reading`, `boot` | the orb that holds the cover in the middle over a plate with the progress bar |
+| `home` | `title`, `nodisc`, `editor` | the site's main menu: the orb with its split retaining rings, and four items on the site's ring beside it (MEMORY, XBOX LIVE, MUSIC, SETTINGS), each a jelly pod with its vine, bracket and bar, the first lit as the site lights its selected item; a status line under the orb. `title` dims it |
+| `setup` | `reading`, `disc`, `boot` | a header plate with the game's title in capitals (`heading`'s `caps`; every other heading is lower case, as on live.forbes.red) and "LOADING · STEP 3 OF 4"; the big glass pod holding the case's cover (a turning wire sphere while the disc is read); a "now" plate with the step under way, the note and the progress bar; a "steps" plate with a round tile per step, each with its glyph and short label: finished ones ticked, the current one lit with a breathing ring, later ones dim |
 
-Round **a select** and **b back** badges sit in the bottom corners. The
-ground is a shader (`GROUND_FRAG`): near-black green with a faint cracked
-web and a slow swirl. The orb is one shader (`ORB_FRAG`), the X added for
-the logo orb. The words, the bars, the wire, the plates and the badges are
-one canvas layer, redrawn when the state changes.
+The ground is a shader (`GROUND_FRAG`) after the site's `.dx-bg`: a dark
+well lit from the orb, soft bands, a faint mesh and a vignette, dimmed off
+the menu as the site dims it. The orb and the pod are one shader
+(`ORB_FRAG`, its `pod` uniform picks which). The bars, pods, plates, tiles
+and words are one canvas layer, redrawn when the state changes; the current
+tile's ring and the progress bar's fill are meshes moved each frame, and
+reduced motion holds them still.
 
-`STYLE` in `dashboard.ts` is the whole look: the colours (`lime`, `green`,
-`pale`, the ground's), where the orb sits, the menu's bars and wire, the
-plates, the badges and the type sizes. `rowBox` places a bar and `nodeSpot`
-its node; `rowAtPoint` finds the bar under a point on a screen, so the
-picture and the pointer agree.
+`STYLE` is the whole look: the site's tokens (`colour`, `font`), the menu's
+stage scale and items (`home`), the setup's plates and tiles (`setup`).
+The menu reuses the site's ring, `ringPlace` from `web/src/dash/shape.ts`,
+imported; the colours, the step glyphs (`parts.tsx` `GLYPHS`) and the
+stage's orb position (`Dashboard.tsx`) are copied, each naming its source.
+The type is the site's Orbitron and Barlow Condensed, loaded from
+`web/src/dash/fonts`. `homeBar`, `homeOrb`, `tileSpot` and `tileLabel`
+place the pieces; `stepWords` gives a step's glyph, tile label and what the
+screen says while it runs ("lifting default.xbe").
 
-The wait orb's picture is always `cover.webp`. The disc report
+The setup pod's picture is always `cover.webp`. The disc report
 (`web/halo2/src/report.ts`) carries the executable's title name and no title
 image, so there is no picture of the visitor's own disc to show.
+
+## The PC
+
+The PC is silent and dark until clicked. Its click is the `editor` act, and
+`Home.tsx` (`startEditor`) runs the sequence through `Room.pc(true)`:
+
+1. `sound.pcPower(true)` switches the PC on: its fans run up over
+   `SOUND.pcSpin.fanUp` seconds and its idle disk seeks begin.
+2. The monitor warms (`sound.pcWarm`: the degauss thump, the mains buzz and
+   the flyback's whine), and the BIOS screen fades up over `WARM`.
+3. The self-test types out (`bios.ts`, the `POST` timeline, `BIOS_SECONDS` in
+   all) with the speaker's beep.
+4. The disk spins up (`sound.pcSpin`, `SPIN` seconds) while the primary master
+   is detected, then seeks (`sound.pcSeek`) while it boots.
+5. The page lays a box over the monitor's glass and goes to the editor, which
+   grows out of the glass as a view transition named `monitor`
+   (`styles.css`, `editor/index.html`); Back shrinks it again.
+
+The camera glides to the monitor (`viewOf` gives `pc`) while this runs. The
+BIOS canvas is drawn at `SHARP` times its 640 by 480, so the type stays
+crisp with the camera close in. Back, or returning to the page, runs
+`Room.pc(false)` and the screen goes dark.
 
 ## The tube
 
@@ -319,12 +387,12 @@ is switched on (`warmUp`), and the glass's reflection of the room.
 `screen.gain` in the layout sets the picture's brightness against the baked
 room.
 
-The console's boot animation plays once through the tube as the page loads:
+The console's boot animation plays once through the tube as the room opens:
 `room.ts` swaps the material's `picture` for the video's texture
 (`xbox-boot.mp4`, the 16:9 original letterboxed to the 4:3 picture when it
 was imported) once the set's switch-on has led by `ANIM.after`, lights the
 room with `ANIM.light` while it plays, and gives the tube back to the
-dashboard's render target when it ends ("States").
+dashboard's render target when it ends or a disc cuts it short ("States").
 
 ## Depth of field
 
@@ -353,8 +421,8 @@ the levels: a 60 Hz hum with two harmonics, the 15,734 Hz
 line whine, hiss, the thump at switch-on, the tray's motor, and a tick for
 moving and choosing a row.
 
-The PC on the desk is room tone under the set's hum (`SOUND.pc`), and it
-runs whether the set is on or off:
+The PC on the desk is room tone under the set's hum (`SOUND.pc`). It is
+silent until the PC is clicked on (`pcPower`), and runs while it is on:
 
 | Part | Made from |
 |---|---|
@@ -387,15 +455,13 @@ the fans, spindle and seeks from the PC.
 The dashboard's sounds wait for the boot: the beds start at the animation's
 end, and the menu's move and select cues are silent until then. Once the
 video plays, the boot ends when it does; `ANIM.patience` only gives up on a
-video that never starts. The animation's audio joins through the room's
-master (`play`), so the mute button holds it too.
+video that never starts. The animation plays muted from the start; at the
+first key or click (`room.ts`, `onGesture` calls `wake`) its sound joins the
+room's master (`play`), where it has got to, so the mute button holds it too,
+and the beds start if the console has booted by then.
 
-The switch-on's thump lands as the picture warms and the animation starts;
-a first key or click while the set is still coming on gets it as well
-(`room.ts`, `onGesture`), since nothing plays before that first gesture.
-
-All of the room's sound starts with the visitor's first key or
-click and plays on while the tab is hidden. The footer's **TV sound** button mutes all of it and the choice is kept in
+The room makes no sound before that first gesture, and plays on while the tab
+is hidden. The footer's **TV sound** button mutes all of it and the choice is kept in
 `localStorage` under `h2r-room-sound`.
 
 ## The stills
@@ -429,7 +495,17 @@ cd web && bun run room -- --dir DIR
 `--xbox FILE.glb` names a model, leaves `public/room/xbox.glb` as it is,
 and skips the stills, saying so, if `room-shots.mjs` cannot run.
 `--no-stills` skips them, `--samples` sets the bake's samples, and
-`--cover PICTURE` is `bun run room:cover`.
+`--cover PICTURE` is `bun run room:cover`. `--xbox` takes a model as
+`xbox_import.py` or `xbox_placeholder.py` writes it: Blender cannot read the
+packed `public/room/xbox.glb` (meshopt and KTX2).
+
+Without `--cover` or `--poster`, the build bakes the committed
+`public/room/cover.webp` and `public/room/poster.webp`, copied into `DIR`
+first, and after the pack writes those two files back byte for byte, so a
+rebuild keeps the owner's pictures and never re-encodes them. Only when a
+file is missing does the drawn cover or poster stand in. A new `--poster`
+picture is baked but not kept: put it at `public/room/poster.webp` so the
+next rebuild has it.
 
 The steps by hand. The intermediates are large; keep `DIR` outside the
 repository.
@@ -448,11 +524,12 @@ blender -b --python web/halo2/scripts/room.py -- --out DIR --xbox DIR/xbox.glb \
 - `--look title,menu` writes quick frames for tuning the lights.
 - The stills' screen pictures come from the page: `room-shots.mjs` writes
   `picture-<phase>.png`.
-- The game case's cover takes no file: `room_cover.py` draws it during the
-  bake, and the pack copies `cover.webp` beside the room. With `--cover`,
-  give it to both `room.py` runs.
-- A bake at 96 samples takes about three minutes on an M-series Mac, and
-  the four stills about three more.
+- `room.py` takes no picture by default: without `--cover` and `--poster`
+  it bakes `room_cover.py`'s drawn cover and its own poster, and the pack
+  copies the bake's `cover.webp` beside the room. Run by hand, give the
+  same `--cover` and `--poster` to both `room.py` runs.
+- A bake at 96 samples and its pack take four to seven minutes on an
+  M-series Mac, and the four stills about three more.
 - The stills go to `docs/images/web-room/`, the pack to `web/halo2/public/room/`.
   `.gitattributes` keeps both in Git LFS.
 

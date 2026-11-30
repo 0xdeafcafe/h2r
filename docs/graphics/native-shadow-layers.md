@@ -1,7 +1,7 @@
 # Native shadow layers from the scene
 
 Status: Built. Layers 10, 11 and 14 draw from their whole scene groups with no guest geometry handler, and a shadowed dynamic light draws them from native groups in the one frame. An object mask drawn alone goes into a private chain, with its filter over the stage's own pair; the guest's begin, end and filter call still run, the disc census is not built, and parity with D3D is not verified.
-Code: `crates/rewrites/native-render/src/shadow_look.rs`, `shadow_scene.rs`, `shadow_filter_gpu.rs`, `shadow_chain.rs`, `light_models.rs`, `light_gpu.rs`, `crates/rewrites/scene-extract/src/light_groups.rs`, `crates/rewrites/render-bridge/src/native_shadows.rs`, `crates/extensions/game/src/native_lights_glue.rs`, `native_lights_glue/host/shadow.rs`, `native_shadows_glue.rs`, `native_shadow_chain.rs`. Tests: `native_render::shadow_look`, `shadow_scene`, `shadow_filter_gpu`, `shadow_chain`, `boot::native_shadow_chain`, `light_gpu`, `scene_extract::light_groups`, `render_bridge::native_shadows`, `crates/rewrites/native-render/tests/shadow_gpu.rs`.
+Code: `crates/rewrites/native-render/src/shadow_look.rs`, `shadow_scene.rs`, `shadow_filter_gpu.rs`, `shadow_chain.rs`, `light_models.rs`, `light_gpu.rs`, `crates/rewrites/scene-extract/src/light_groups.rs`, `crates/rewrites/render-bridge/src/native_shadows.rs`, `crates/extensions/game/src/native_lights_glue.rs`, `native_lights_glue/host/shadow.rs`, `native_shadows_glue.rs`, `native_shadow_chain.rs`. Tests: `native_render::shadow_look`, `shadow_scene`, `shadow_filter_gpu`, `shadow_chain`, `boot::native_shadow_chain`, `light_gpu`, `scene_extract::light_groups`, `render_bridge::native_shadows`.
 Switch: `impl.render.native` (on), listed in [switches.md](../runtime/switches.md).
 
 | Layer | Role | Drawn from the scene by |
@@ -489,9 +489,6 @@ coordinator's; lanes write code and tests.
 - **E** `0x00031170` and `0x00030ed0` do not call `0x000222a0`.
 - **E** `0x000222a0`: a single call of `0x000211a0`; `0x000211a0`
   hands its eighth stack word to `0x00034a90`.
-- **Code** `Device::external_pass_now` draws into the bound colour and
-  depth and takes the levels a pass samples from their guest headers
-  (`crates/platform/d3d/src/device.rs`).
 - **Code** `boot::native_lights_glue`'s `Glue::alone` is the pattern
   for steps 1 to 6 (`crates/extensions/game/src/native_lights_glue.rs`).
 

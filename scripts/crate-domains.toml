@@ -143,3 +143,108 @@ until = "the screen document parser, layout resolver and tag generator can be sh
 from = "host-data"
 to = "firefight-kit"
 until = "a host bundle's Firefight kits are built by `h2 host bundle` in cli and handed to host-data as bytes: bundle/kits.rs calls firefight_kit::build_package behind the `firefight` feature"
+
+[[exception]]
+from = "native-render"
+to = "logging"
+until = "logging's once-per-site macros (error_once!, frame_graph.rs and frame_graph/mirror.rs) move to a guest-free crate native-render may use"
+
+[[exception]]
+from = "sim-core"
+to = "x87"
+until = "x87's model for det::x87_neg_quotient_under (off the fast path) moves to a guest-free crate sim-core may use"
+
+[[exception]]
+from = "sim-collision"
+to = "x87"
+until = "the lifter's x87 instruction helpers the ports' x87 sequences use move to a guest-free crate sim-collision may use"
+
+[[exception]]
+from = "sim-collision"
+to = "simd"
+until = "the x87 and packed SSE models mopp::abi::walk_ray runs on move to a guest-free crate; optional, behind `runtime-glue`"
+
+[[exception]]
+from = "sim-collision"
+to = "runtime"
+until = "the ABI layer (bsp::abi, mopp::abi, queries::abi, clusters::abi, glue, preflight, sources) moves out of sim-collision to a crate that may reach the guest; optional, behind `runtime-glue`"
+
+[[exception]]
+from = "sim-collision"
+to = "sim-havok"
+until = "the ABI layer's Havok allocator model moves with it out of sim-collision; optional, behind `runtime-glue`"
+
+[[exception]]
+from = "sim-collision"
+to = "guest-layout"
+until = "the ABI layer's named points move with it out of sim-collision; optional, behind `runtime-glue`"
+
+[[exception]]
+from = "sim-script"
+to = "sim-world"
+until = "sim-world's store trait, section kinds and restore errors (table.rs) move to a guest-free crate sim-script may use"
+
+[[exception]]
+from = "web-runtime"
+to = "audio"
+until = "web-runtime, the browser's whole host (its machine, services and draw, docs/runtime/web-runtime.md), moves out of runtime to apps beside cli; optional, behind the `services` and `draw` features"
+
+[[exception]]
+from = "web-runtime"
+to = "bink-hle"
+until = "web-runtime, the browser's whole host (its machine, services and draw, docs/runtime/web-runtime.md), moves out of runtime to apps beside cli; optional, behind the `services` and `draw` features"
+
+[[exception]]
+from = "web-runtime"
+to = "dsound"
+until = "web-runtime, the browser's whole host (its machine, services and draw, docs/runtime/web-runtime.md), moves out of runtime to apps beside cli; optional, behind the `services` and `draw` features"
+
+[[exception]]
+from = "web-runtime"
+to = "game"
+until = "web-runtime, the browser's whole host (its machine, services and draw, docs/runtime/web-runtime.md), moves out of runtime to apps beside cli; optional, behind the `services` and `draw` features"
+
+[[exception]]
+from = "web-runtime"
+to = "gfx"
+until = "web-runtime, the browser's whole host (its machine, services and draw, docs/runtime/web-runtime.md), moves out of runtime to apps beside cli; optional, behind the `services` and `draw` features"
+
+[[exception]]
+from = "web-runtime"
+to = "guest-layout"
+until = "web-runtime, the browser's whole host (its machine, services and draw, docs/runtime/web-runtime.md), moves out of runtime to apps beside cli; optional, behind the `services` and `draw` features"
+
+[[exception]]
+from = "web-runtime"
+to = "hooks"
+until = "web-runtime, the browser's whole host (its machine, services and draw, docs/runtime/web-runtime.md), moves out of runtime to apps beside cli; optional, behind the `services` and `draw` features"
+
+[[exception]]
+from = "web-runtime"
+to = "input"
+until = "web-runtime, the browser's whole host (its machine, services and draw, docs/runtime/web-runtime.md), moves out of runtime to apps beside cli; optional, behind the `services` and `draw` features"
+
+[[exception]]
+from = "web-runtime"
+to = "native-render"
+until = "web-runtime, the browser's whole host (its machine, services and draw, docs/runtime/web-runtime.md), moves out of runtime to apps beside cli; optional, behind the `services` and `draw` features"
+
+[[exception]]
+from = "web-runtime"
+to = "render-bridge"
+until = "web-runtime, the browser's whole host (its machine, services and draw, docs/runtime/web-runtime.md), moves out of runtime to apps beside cli; optional, behind the `services` and `draw` features"
+
+[[exception]]
+from = "web-runtime"
+to = "xapi"
+until = "web-runtime, the browser's whole host (its machine, services and draw, docs/runtime/web-runtime.md), moves out of runtime to apps beside cli; optional, behind the `services` and `draw` features"
+
+[[exception]]
+from = "content"
+to = "timeline"
+until = "timeline, which has no dependencies of its own, moves to a domain content may use (resolve.rs's trace spans)"
+
+[[exception]]
+from = "emit"
+to = "timeline"
+until = "timeline, which has no dependencies of its own, moves to a domain emit may use (compile.rs's and usage.rs's trace spans)"

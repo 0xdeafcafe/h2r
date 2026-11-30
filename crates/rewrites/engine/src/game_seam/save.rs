@@ -1,6 +1,6 @@
 //! Row 22's seam, `0x226050` (`game_save_policy`): the engine's side of the
 //! checkpoint policy. The policy is `sim_game::save_policy::State`
-//! (docs/engine/sim-world.md, "The game store"): a save request
+//! (docs/engine/sim-world.md, "Store slots"): a save request
 //! (`0x4701ec`) waits until the game has been safe for three checks, one
 //! every `[0x45e1f4]` seconds; a request of 3 or more saves at once; a
 //! request lapses after `[0x45dc18]` seconds. The row's steps are

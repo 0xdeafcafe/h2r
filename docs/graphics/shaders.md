@@ -118,7 +118,7 @@ Each instruction drives two units at once. The **MAC** is a 4-wide multiply/accu
 
 ### Position fixup
 
-NV2A vertex programs output window coordinates: x and y in pixels of the render target, z in [0, depth full scale], w for perspective. The Xbox D3D runtime puts the viewport scale and offset into constants and the program applies them itself (the epilogue above). Before writing `@builtin(position)`, the generated code maps window coordinates back to wgpu clip space (`crates/platform/d3d/src/clip_space/epilogue.rs`, `vsh::interp::fixup`):
+NV2A vertex programs output window coordinates: x and y in pixels of the render target, z in [0, depth full scale], w for perspective. The Xbox D3D runtime puts the viewport scale and offset into constants and the program applies them itself (the epilogue above). Before writing `@builtin(position)`, the generated code maps window coordinates back to wgpu clip space (`vsh::interp::fixup`):
 
 ```text
 x, y  ← trunc(x·16)/16, trunc(y·16)/16      (rasterizer keeps 4 fractional bits, truncates;
@@ -157,7 +157,7 @@ Halo draws a surface in several passes with different programs, the later ones t
 - **Unclipped depth.** Such a draw's pipeline also leaves depth unclipped (`PrimitiveState::unclipped_depth` from `RenderState::depth_clamp`, where the device has `DEPTH_CLIP_CONTROL`; Metal's depth clip mode `clamp`). On the NV2A a clamped draw keeps what lies outside the depth range, so the host must not cull it at the near or far plane. The other planes still clip (`-w <= x, y <= w`, WebGPU spec 23.2.4). It does not remove a10's grey slab, which stays open ([sky.md](../halo1/sky.md), "Edge-on triangles").
 - **Z-buffered clamp.** A Z-buffered draw that clamps gets the NV2A's meaning from the same switch: its depth is clamped to the viewport's depth range (the WebGPU spec clamps every fragment's depth to it) instead of culled. Without the feature, draws are clipped and the renderer says so once.
 - **No depth, no write.** A draw that neither tests nor writes depth gets no depth write, since writing depth from the fragment stage turns off the GPU's early depth test. Rasterising the depth instead needs a w mapping affine in screen space, and none keeps the ordering across the range at float precision as stored w does, so the cost stays.
-- **First-person weapon.** It uses another projection than the level, so its z does not order against the level's while its w does. `w_buffered_programs_depth_test_w_not_z` (`crates/platform/d3d/tests/shaders_render.rs`) checks the order and that z past `Zmax` does not clip.
+- **First-person weapon.** It uses another projection than the level, so its z does not order against the level's while its w does. The generated code orders it by w, and z past `Zmax` does not clip.
 - **Not covered.** Pre-transformed (`XYZRHW`) draws keep z, and an occlusion-count pass (which does not run the fragment program) still tests the rasterised z.
 
 ## Pixel side: `D3DPIXELSHADERDEF`

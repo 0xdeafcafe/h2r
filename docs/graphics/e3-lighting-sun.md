@@ -52,7 +52,7 @@ One depth map per caster replaces retail's object-shadow masks (**Design**). The
 
 The scene sink writes `ReplayOp::ObjectShadow(Some(index))` before the first op the guest records inside an object shadow, and `ObjectShadow(None)` before the first op after it. A shadow runs from its `0x00032350` call to the end of its layer 11 (the `Site::Object` layer end), or to the next shadow, the next light's passes or the scene's seal. The index is the shadow's place in `object_shadows`.
 
-The marks are written in both modes, since a capture picks its lighting per frame. They draw nothing: every replay pass treats them as no-ops and they do not cut the frame graph's pass rows. Tests: `object_shadow_marks_wrap_each_shadows_ops_and_change_nothing_else` (`crates/platform/d3d/tests/scene_sink.rs`) and `object_shadow_marks_leave_the_retail_draw_and_its_passes_unchanged` (`tests/world_layers_gpu/frame_graph.rs`).
+The marks are written in both modes, since a capture picks its lighting per frame. They draw nothing: every replay pass treats them as no-ops and they do not cut the frame graph's pass rows. Test: `object_shadow_marks_leave_the_retail_draw_and_its_passes_unchanged` (`tests/world_layers_gpu/frame_graph.rs`).
 
 ### The scene's casters
 

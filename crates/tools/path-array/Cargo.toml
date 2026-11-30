@@ -16,7 +16,8 @@ status = "in progress"
 serde.workspace = true
 
 [dev-dependencies]
-serde_json.workspace = true
+# float_roundtrip: a saved recipe and layout read back bit for bit.
+serde_json = { workspace = true, features = ["float_roundtrip"] }
 
 [lints]
 workspace = true

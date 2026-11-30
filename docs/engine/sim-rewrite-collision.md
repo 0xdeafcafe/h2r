@@ -746,7 +746,7 @@ alias writes and a COW refresh that clears dirty bits. H and J use live
 gathers until a cache implements this contract.
 [Virtual-range watches](../../crates/runtime/runtime/src/guest.rs),
 [physical-page tracking](../../crates/runtime/runtime/src/watch.rs),
-[renderer cache](../../crates/rewrites/render-bridge/src/native_world/section.rs)
+[renderer cache](../../crates/rewrites/render-bridge/src/native_world.rs)
 
 Entry B reads the live leaf-table descriptor and caches the packed
 cluster column under a physical write subscription. Dirty pages, a new

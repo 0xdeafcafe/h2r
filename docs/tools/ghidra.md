@@ -48,7 +48,7 @@ Argument locations are `eax`, `al`, `ax`, `ecx`, `edx`, `ebx`, `esi`, `edi`, `xm
 
 Owners come from the three boot profiles (window, playback, host) with default switches, merged: a row lists the profiles that hold it. `hooks::Hook`, `tick::Row` and `render_rows::Row` carry `source`, the `std::panic::Location` of the builder call (`Raw::implement`, `before`, `after`, the tick and render rows, `Frame`, `Game`); those methods are `#[track_caller]`. Rows made by `Builder::replaces_guest_at` have no hook and no source. `host_answers` rows are the layers that answer library entries (`host:bink`, `host:d3d`, `host:xapi`, `host:live`); `host:data` rows are numbers that equal a library function's address and are no pointer.
 
-`record!` and `layout!` build no table at run time, so `scan.rs` reads their text: attributes and comments are dropped, offsets are literals or `const NAME: u32 = literal` (the file's own, else the one value a name has across `crates/`). A field whose offset it cannot resolve, or whose type it does not read, is a run of bytes or is left out.
+`record!` and `layout!` build no table at run time, so `scan.rs` reads their text: attributes and comments are dropped, the size is the literal before the options (`Clump: 0x50, storage = bytes`), and offsets are literals, `const NAME: u32 = literal` (the file's own, else the one value a name has across `crates/`), `const NAME: u32 = Type::FIELD.offset` of a struct the scan reads, or sums and differences of these in parentheses (`(0x348 - 0x12c)`). A record declared with no fields is its size, opaque. A field whose offset it cannot resolve, or whose type it does not read, is a run of bytes or is left out.
 
 ## What the apply script does
 

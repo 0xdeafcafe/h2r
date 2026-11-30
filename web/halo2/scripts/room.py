@@ -12,8 +12,8 @@ web/halo2/src/roomLayout.json. web/halo2/scripts/room-build.mjs runs every step.
 
 --bake writes, for web/halo2/scripts/room-pack.mjs:
   DIR/room.gltf (+ .bin)   the room's meshes, one unique UV set, materials
-                           named <group>.<finish>; the nodes screen and tv_led;
-                           the click targets hit_<target> (room_art.py)
+                           named <group>.<finish>; the nodes screen, tv_led and
+                           pc_screen; the click targets hit_<target> (room_art.py)
   DIR/<group>-a.png        the room's own light times surface colour
   DIR/<group>-b.png        the light of a white TV screen alone
   DIR/env.webp             what the console reflects (equirectangular)
@@ -339,6 +339,8 @@ def materials():
     # The picture tube: black in the room's own light, white for the TV's.
     M["screen"] = k.material("screen", (0.01, 0.012, 0.011), rough=0.12, emit=(1, 1, 1), emit_strength=0.0)
     M["led"] = k.material("led", (0.05, 0.0, 0.0), rough=0.4)
+    # The PC monitor's glass, a sheet the page draws on; asleep in the bake.
+    M["pc_screen"] = k.material("pc_screen", (0.015, 0.02, 0.025), rough=0.08)
     return M
 
 
@@ -439,7 +441,12 @@ def television(M):
     tagged(rest, "furn", 1.6)
     screen = k.picture("screen", (sw, sh), (sx, sy, sz), M["screen"], parent=g)
     led = k.box("tv_led", (0.008, 0.004, 0.002), (0.25, 0.06, front + 0.0008), M["led"], parent=g)
-    return screen, led
+    # The click target, solid where the set is: the bezel's block, the tapered shell, the plinth.
+    hit = room_art.hit_material()
+    hull = room_art.hull("hit_tv", [k.box("hit_tv", (W, H - 0.015, 0.07), (0, cy, front - 0.035), hit, bevel=0.005, parent=g),
+                                    k.box("hit_tv_shell", (0.66, 0.5, 0.37), (0, 0.275, -0.015), hit, bevel=0.012, taper=(0.7, 0.78), parent=g),
+                                    k.box("hit_tv_plinth", (0.6, 0.015, 0.34), (0, 0.0075, 0.03), hit, parent=g)])
+    return screen, led, hull
 
 
 def lamp_and_table(M):
@@ -493,7 +500,9 @@ def plant(M):
 def computer(M):
     """A late-nineties beige PC on a desk between the plant and the bench: the
     tower, a 15-inch monitor gone to sleep, a keyboard, a mouse and a mug.
-    The page's sound gives it its fans and its disk (web/halo2/src/crtAudio.ts)."""
+    The page's sound gives it its fans and its disk (web/halo2/src/crtAudio.ts).
+    Returns the monitor's glass (`pc_screen`, which the page draws on; its
+    middle, size and facing are `pc` in roomLayout.json) and the click target."""
     g = k.group("pc", (-1.4, 0, 0.36), 0.1)
     DW, DD, DH = 0.92, 0.6, 0.7
     parts = [k.box("desk_top", (DW, 0.028, DD), (0, DH - 0.014, 0), M["walnut"], bevel=0.003, parent=g),
@@ -528,6 +537,8 @@ def computer(M):
               k.cylinder("monitor_foot", 0.125, 0.018, (0, 0.009, 0.02), M["beige"], segs=32, parent=m),
               k.cylinder("monitor_power", 0.008, 0.004, (0.14, 0.085, front + 0.001), M["beige_dark"], axis="z", segs=16, parent=m),
               k.box("monitor_led", (0.006, 0.004, 0.002), (0.115, 0.085, front + 0.001), M["led_amber"], parent=m)]
+    # The glass the page draws on: the bezel's whole opening, just proud of the tube.
+    glass = k.picture("pc_screen", (sw, sh), (0, 0.072 + MH / 2, front - 0.0175), M["pc_screen"], parent=m)
     # What is on the desk in front of them.
     parts += [k.box("keyboard", (0.44, 0.022, 0.155), (0.12, DH + 0.011, 0.19), M["beige"], turn=0.12, bevel=0.004, parent=g),
               k.box("keyboard_keys", (0.41, 0.006, 0.12), (0.12, DH + 0.025, 0.188), M["beige_dark"], turn=0.12, parent=g),
@@ -535,6 +546,33 @@ def computer(M):
               k.tube("mouse_lead", [(0.4, DH + 0.012, 0.16), (0.41, DH + 0.006, 0.05), (0.36, DH + 0.006, -0.1), (0.3, DH + 0.006, -0.24)], 0.002, M["beige_dark"], parent=g, sides=6),
               k.cylinder("mug", 0.038, 0.09, (-0.36, DH + 0.045, 0.22), M["ceramic"], segs=24, parent=g)]
     tagged(parts[1:], "furn", 1.0)
+    # The click target: the tower, the monitor (its bezel's block, tapered shell, neck and foot)
+    # and the keyboard, each solid where it stands.
+    hit = room_art.hit_material()
+    hull = room_art.hull("hit_pc", [
+        k.box("hit_pc", (TW, TH, TD), (0, TH / 2, 0), hit, bevel=0.006, parent=t),
+        k.box("hit_pc_bezel", (MW, MH, 0.06), (0, 0.06 + MH / 2, front - 0.03), hit, bevel=0.004, parent=m),
+        k.box("hit_pc_shell", (MW - 0.03, MH - 0.02, 0.3), (0, 0.06 + MH / 2, 0.0), hit, bevel=0.01, taper=(0.62, 0.7), parent=m),
+        k.cylinder("hit_pc_neck", 0.06, 0.05, (0, 0.04, 0.02), hit, segs=24, radius2=0.085, parent=m),
+        k.cylinder("hit_pc_foot", 0.125, 0.018, (0, 0.009, 0.02), hit, segs=32, parent=m),
+        k.box("hit_pc_keyboard", (0.44, 0.022, 0.155), (0.12, DH + 0.011, 0.19), hit, turn=0.12, bevel=0.004, parent=g),
+        k.box("hit_pc_keys", (0.41, 0.006, 0.12), (0.12, DH + 0.025, 0.188), hit, turn=0.12, parent=g)])
+    check_pc(glass, (sw, sh), 0.1 + 0.22)
+    return glass, hull
+
+
+def check_pc(glass, size, turn):
+    """roomLayout.json's `pc` must say where the glass is: the page aims a
+    camera into it. Stop, with the right numbers, if it does not."""
+    bpy.context.view_layer.update()
+    c = glass.matrix_world.translation
+    centre = [round(c.x, 4), round(c.z, 4), round(-c.y, 4)]
+    want = {"centre": centre, "size": [round(v, 4) for v in size], "turn": round(turn, 4)}
+    have = LAYOUT.get("pc", {})
+    close = lambda a, b: abs(a - b) < 5e-4
+    if not (have and all(close(a, b) for a, b in zip(have["centre"], want["centre"])) and all(close(a, b) for a, b in zip(have["size"], want["size"]))
+            and close(have["turn"], want["turn"])):
+        raise SystemExit(f"roomLayout.json: pc should be {json.dumps(want)}")
 
 
 def cushions(M):
@@ -576,11 +614,14 @@ def cases(M):
     g.rotation_euler = (-lean, 0, 0)
     body = k.box("case_body", (0.135, 0.19, 0.015), (0, 0.095, 0), M["case_green"], bevel=0.002, parent=g)
     tray = k.box("case_tray", (0.121, 0.176, 0.004), (0, 0.095, 0.006), M["case_white"], bevel=0.002, parent=g)
-    # The lid, hinged on the spine (local -X), open against the wall's side.
-    hinge = k.group("case_hinge", (-0.0675, 0.095, 0.0077), parent=g)
-    hinge.rotation_euler = (0, -2.72, 0)
+    # The lid, hinged on the spine (the case's left edge, upright) and swung
+    # open 165 degrees, a little toward the viewer. A turn about the page's
+    # +Y (the spine) is k.group's `turn`. Open, the lid shows its inside, so
+    # the cover's picture is there, turned to face it: its left edge at the
+    # lid's free edge, its top up.
+    hinge = k.group("case_hinge", (-0.0675, 0.095, 0.0077), -math.radians(165), parent=g)
     lid = k.box("case_lid", (0.131, 0.186, 0.003), (0.0655, 0, 0), M["case_green"], bevel=0.002, parent=hinge)
-    cover = k.picture("case_cover", (0.129, 0.183), (0.0655, 0, 0.0018), M["cover"], parent=hinge)
+    cover = k.picture("case_cover", (0.129, 0.183), (0.0655, 0, -0.0018), M["cover"], turn=math.pi, parent=hinge)
     tag(body, "case", 0.45)
     tag(tray, "case", 0.8)
     tag(lid, "case", 0.8)
@@ -640,18 +681,18 @@ def build(a):
     M = materials()
     shell(M)
     bench(M)
-    screen, led = television(M)
+    screen, led, hit_tv = television(M)
     lamps = lamp_and_table(M)
     armchair(M)
     plant(M)
-    computer(M)
+    pc_screen, hit_pc = computer(M)
     cushions(M)
     shelf(M)
     cases(M)
     lead(M)
     for piece, weight in room_art.hang(LAYOUT["art"]):
         tag(piece, "art", weight)
-    hits = room_art.targets(LAYOUT)
+    hits = room_art.targets(LAYOUT, [hit_tv, hit_pc])
     lamps += lights()
     root, parts = console(a.xbox)
     world = bpy.data.worlds.new("dark")
@@ -659,7 +700,7 @@ def build(a):
     world.node_tree.nodes["Background"].inputs["Color"].default_value = (0, 0, 0, 1)
     bpy.context.scene.world = world
     cycles(a.samples)
-    return dict(M=M, screen=screen, led=led, lamps=lamps, xbox=root, parts=parts, hits=hits)
+    return dict(M=M, screen=screen, led=led, pc_screen=pc_screen, lamps=lamps, xbox=root, parts=parts, hits=hits)
 
 
 def cycles(samples):
@@ -851,7 +892,8 @@ def panorama(S, a):
 
 def export(S, joined, a):
     """The baked meshes under materials named <group>.<finish>, plus the
-    tube's face and the TV's lamp, as glTF for room-pack.mjs."""
+    tube's face, the TV's lamp and the PC monitor's glass, as glTF for
+    room-pack.mjs."""
     plain = {}
     for grp, obj in joined.items():
         me = obj.data
@@ -862,9 +904,13 @@ def export(S, joined, a):
             plain.setdefault(name, bpy.data.materials.new(name))
             slot.material = plain[name]
         obj.name = grp
-    screen, led = S["screen"], S["led"]
-    screen.data.uv_layers[0].name = "uv"
-    for o, name in ((screen, "screen"), (led, "tv_led")):
+    screen, led, pc_screen = S["screen"], S["led"], S["pc_screen"]
+    for o in (screen, pc_screen):
+        o.data.uv_layers[0].name = "uv"
+    for o, name in ((screen, "screen"), (led, "tv_led"), (pc_screen, "pc_screen")):
+        old = bpy.data.materials.get(name)
+        if old:  # the modelling material steps aside, so the exported one keeps the name exactly
+            old.name = name + ".model"
         world = o.matrix_world.copy()
         o.parent = None
         o.matrix_world = world
@@ -872,7 +918,7 @@ def export(S, joined, a):
         o.data.materials.clear()
         o.data.materials.append(bpy.data.materials.new(name))
     bpy.ops.object.select_all(action="DESELECT")
-    for o in [*joined.values(), screen, led, *S["hits"]]:
+    for o in [*joined.values(), screen, led, pc_screen, *S["hits"]]:
         o.select_set(True)
     bpy.ops.export_scene.gltf(filepath=os.path.join(a.out, "room.gltf"), export_format="GLTF_SEPARATE", use_selection=True,
                               export_yup=True, export_apply=True, export_cameras=False, export_lights=False,

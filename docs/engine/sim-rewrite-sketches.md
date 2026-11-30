@@ -88,8 +88,7 @@ What each phase of [sim-rewrite.md](sim-rewrite.md) takes over: its data, its en
   `sim.arms` reports `objects.walk.<entry>`
   ([object-update.md](object-update.md#the-walks-in-rust)).
 - *Also in this phase:* the object-function evaluator (`bab40`, `108d90`,
-  `bcc20`) and lights (`c1400`, `c0c80`, which subsume
-  `impl.sim.static-light`'s bypass); the markers `b8d30` belong to
+  `bcc20`) and lights (`c1400`, `c0c80`); the markers `b8d30` belong to
   phase 1c ([markers.md](markers.md)).
 - *The function evaluator.* `sim-objects/src/functions/evaluator.rs` is
   `bab40`, `ba8c0`, `108d90`, `bcc20` and `13bb90`'s output range as plain

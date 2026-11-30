@@ -157,7 +157,7 @@ fn text_is_one_run_of_the_hosts_glyphs_and_formats_a_number() {
 #[test]
 fn model_clip_repeat_and_effect_lower_in_order() {
     let (list, gaps) = draw(
-        "primitive: t\nparts:\n  - effect: { name: test.wash, params: { alpha: 0.5 } }\n  - model: { view: skull, rect: [10, 10, 100, 100] }\n  - clip:\n      rect: [0, 0, 25, 100]\n      parts:\n        - repeat:\n            count: 3\n            step: [10, 0]\n            parts:\n              - fill: { rect: [$index, 0, 8, 8] }\n  - effect: { name: test.none }\n",
+        "primitive: t\npoints: { skull: { kind: point } }\nparts:\n  - effect: { name: test.wash, params: { alpha: 0.5 } }\n  - model: { view: skull, rect: [10, 10, 100, 100] }\n  - clip:\n      rect: [0, 0, 25, 100]\n      parts:\n        - repeat:\n            count: 3\n            step: [10, 0]\n            parts:\n              - fill: { rect: [$index, 0, 8, 8] }\n  - effect: { name: test.none }\n",
     );
     let kinds: Vec<_> = list.items.iter().map(|i| i.kind).collect();
     assert_eq!(kinds, [OverlayKind::Fill, OverlayKind::ModelView, OverlayKind::Fill, OverlayKind::Fill, OverlayKind::Fill]);

@@ -152,8 +152,6 @@ unknown bytes as hex.
 
 - `crates/platform/hot-render`: the hub (overrides, parameters, toggles, dumps),
   the interface check, the directory watch. No GPU.
-- `crates/platform/d3d/src/nv2a_hot.rs`: the provider's side, run from
-  `Nv2aShaders::maintain` once a frame.
 - `crates/extensions/hot-tags`: the tag index in guest memory, paths, values, the
   editor and journal.
 - `crates/extensions/agent/src/hot.rs`, `crates/extensions/agent-proto/src/hot.rs`: the methods.

@@ -24,7 +24,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ios-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 env:
@@ -39,19 +39,11 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        with:
-          lfs: true # images, the app icon among them
-      # The pinned compiler with rust-src for -Zbuild-std, and the job
-      # pinned to it, so rustup never installs rust-toolchain.toml's clippy
-      # and rustfmt on top.
+      - uses: ./.github/actions/lfs
+      # The pinned compiler with rust-src for -Zbuild-std.
       - name: Install Rust
-        run: |
-          channel=$(awk -F'"' '/^channel/ { print $2 }' rust-toolchain.toml)
-          rustup toolchain install "$channel" --profile minimal --component rust-src
-          echo "RUSTUP_TOOLCHAIN=$channel" >> "$GITHUB_ENV"
-          RUSTUP_TOOLCHAIN=$channel rustc -V
-          RUSTUP_TOOLCHAIN=$channel cargo -V
-      - uses: Swatinem/rust-cache@9d47c6ad4b02e050fd481d890b2ea34778fd09d6 # v2.7.8
+        run: scripts/ci/install-rust.sh rust-src
+      - uses: Swatinem/rust-cache@aa7c1c80a07a27a84c0aa76d0cef0aad3830e330 # v2.7.8
         with:
           shared-key: ios
           cache-on-failure: true
@@ -63,7 +55,9 @@ jobs:
           --target aarch64-apple-ios --release -p h2host
       - name: Check the library exists
         run: ls -l target/aarch64-apple-ios/release/libh2host.a
+      # Independent of the Rust build: runs after its failure too.
       - name: Type-check the Swift host
+        if: ${{ !cancelled() }}
         run: >-
           xcrun --sdk iphoneos swiftc -typecheck
           -target arm64-apple-ios17.0 -swift-version 5

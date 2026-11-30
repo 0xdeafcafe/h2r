@@ -1,5 +1,5 @@
 //! Row 22 (`0x226050`, `game_save_policy`) as a `World` row
-//! (docs/engine/sim-world.md, "The game store"). The policy is
+//! (docs/engine/sim-world.md, "Store slots"). The policy is
 //! `sim_game::save_policy::State` and its steps are `sim_game::rows::save_*`
 //! ([`super::save`] is the layout); this module is the calls:
 //!
