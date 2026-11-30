@@ -9,6 +9,7 @@
 //! Needs the user's XBE (`lifted::image`); skipped without it.
 #![cfg(feature = "differential")]
 
+use lifted::Code;
 use engine::game_seam::queries;
 use engine::game_seam::save::QUERIES;
 use ir::interp::{Cpu, FlatMemory, Flow};
@@ -237,7 +238,7 @@ fn the_players_unit_query_matches_lifted() {
         let mut rows = Vec::new();
         for (slot, h) in handles.iter().enumerate() {
             if r.below(4) == 0 {
-                players.players.delete(*h).expect("a live slot");
+                players.players.free(*h).expect("a live slot");
             } else {
                 high = slot as u32 + 1;
                 bits |= 1 << slot;

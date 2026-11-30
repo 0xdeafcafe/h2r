@@ -25,6 +25,7 @@
 
 use engine::lifecycle::{self, Column, Slot, Walk, Next, TABLE};
 use ir::interp::{Cpu, FlatMemory};
+use lifted::Code;
 use lifted::image::{Image, Rng};
 
 const RAM: usize = 8 << 20;

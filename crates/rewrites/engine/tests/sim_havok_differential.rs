@@ -5105,10 +5105,10 @@ fn commits_the_arm_does_not_cover_are_declined_and_counted() {
         let mut g = guest(&mem);
         let index = CommitDecline::ALL.iter().position(|f| *f == reason).unwrap();
         let before = commit::fallbacks()[index].1;
-        let declined = parity::status()[11].3;
+        let declined = parity::status()[10].3;
         assert_eq!(parity::commit_enter(&mut cpu, &mut g), parity::Commit::Guest, "{reason:?}");
         assert!(commit::fallbacks()[index].1 > before, "{reason:?} counted");
-        assert!(parity::status()[11].3 > declined, "{reason:?} counted on the arm");
+        assert!(parity::status()[10].3 > declined, "{reason:?} counted on the arm");
         assert_eq!(cpu.esp, STACK, "{reason:?}: the frame is the guest's");
         let start = g.mappings()[0].physical_start as usize;
         assert!(g.physical_ram()[start..start + RAM] == mem.bytes[..], "{reason:?}: nothing written");
@@ -7305,7 +7305,8 @@ fn mem_init_and_quit_match_lifted() {
         let after = run_cpu(&mut code, &mut lifted, 0x146a20, fpu(seed));
         assert_eq!((after.ebx, after.ebp, after.esi, after.edi), (0x1111, 0x2222, 0x3333, 0x4444));
         let mut expected = mem.clone();
-        let mut j = Journal::new(&Flat(&mem));
+        let flat = Flat(&mem);
+        let mut j = Journal::new(&flat);
         havok_mem::init(&mut j).unwrap_or_else(|| panic!("seed {seed}: init declined"));
         for (a, v) in j.finish() {
             word(&mut expected, a, v);
@@ -7332,7 +7333,8 @@ fn mem_init_and_quit_match_lifted() {
             2 => word(&mut state, l::OVERFLOW_POOL, BORROWED),
             _ => {}
         }
-        let mut j = Journal::new(&Flat(&state));
+        let flat = Flat(&state);
+        let mut j = Journal::new(&flat);
         let Some(()) = havok_mem::quit(&mut j) else {
             assert_eq!(seed % 3, 2, "seed {seed}: quit declined");
             declined += 1;
