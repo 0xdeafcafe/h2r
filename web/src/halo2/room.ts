@@ -20,7 +20,7 @@ import { createBios } from "./bios";
 import { publicPath, siteUrl } from "./siteBlobs";
 import { GLOW_LAYER, HIT_LAYER, HOVER, createGlow, createTip } from "./roomHover";
 import {
-  ANIM, ATTENTION, IDLE, LAMP, TIERS, actFor, approach, bob, glide, glowSet, inRoom, invites, keyStops, lower, noDisc, onConsole, pickTier, restOn, ringLight, tipFor, trayPlan, viewOf,
+  ANIM, ATTENTION, IDLE, LAMP, TIERS, actFor, nearestIn, type Way, approach, bob, glide, glowSet, inRoom, invites, keyStops, lower, noDisc, onConsole, pickTier, restOn, ringLight, tipFor, trayPlan, viewOf,
   type Act, type RoomState, type Target, type Tier, type Tip, type View,
 } from "./roomState";
 
@@ -42,6 +42,8 @@ export interface Room {
    * answer (`by` 1 rightward, -1 leftward, in the window's order), lit and
    * labelled as the pointer on it would be. */
   steer(by: 1 | -1): void;
+  /** Light the room's thing nearest in `way` on the screen, from the lit one or the screen's middle. */
+  aim(way: Way): void;
   /** Act on what the keys' highlight is on, as a click there; false when it is on nothing. */
   choose(): boolean;
   /** Where a thing is in the window, for pointing at it (web/scripts/halo2/room-shots.mjs). */
@@ -1033,6 +1035,20 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
       const from = stops.findIndex((s) => s.target === keyed);
       const next = from < 0 ? (by > 0 ? 0 : stops.length - 1) : (from + by + stops.length) % stops.length;
       keyed = hovered = stops[next]!.target;
+      if (anim.done) sound.cue("move");
+      wake();
+    },
+    aim(way) {
+      if (covered || !inRoom(state.phase)) return;
+      // Only what is on the screen: the pointer could not reach anything else either.
+      const box = canvas.getBoundingClientRect();
+      const stops = keyStops(state.phase, !!state.remembered)
+        .map((target) => ({ target, at: placeOf(target) }))
+        .filter((s): s is { target: Target; at: { x: number; y: number } } => !!s.at && s.at.x >= box.left && s.at.x <= box.right && s.at.y >= box.top && s.at.y <= box.bottom);
+      const from = (keyed && placeOf(keyed)) || { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+      const next = nearestIn(from, way, stops, keyed ?? undefined, keyed ? 8 : box.width * 0.1);
+      if (!next) return;
+      keyed = hovered = next;
       if (anim.done) sound.cue("move");
       wake();
     },

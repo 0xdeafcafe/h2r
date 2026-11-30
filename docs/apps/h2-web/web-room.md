@@ -106,14 +106,17 @@ of. The pointer is on a finger's last touch on a touch screen, so the label
 is not shown there.
 
 In the room the keys and a pad move through the room's things as the
-pointer would: the arrow keys (or WASD, the d-pad, the left stick) light the
-next thing a click would answer, left to right as they stand in the window,
-with its label beside it, and Enter, Space or A acts on it (`Room.steer` and
-`Room.choose`; `keyStops` has one stop per action, `nav.ts`'s `steer` hands
-the input to the room). Moving the pointer hands the highlight back to it.
-Reduced motion keeps
-the glow and the label and sets the tray and disc where they would come to
-rest.
+pointer would: the arrow keys (or WASD, the d-pad, the left stick) light
+the thing a click would answer that lies nearest in that direction on the
+screen, from the lit one, or from the screen's middle when nothing is lit
+(so the TV, in the middle, is neither left nor right of it). It lies ahead
+and no more than twice as far aside as ahead, and only what is on the
+screen counts (`nearestIn` in `roomState.ts`, `Room.aim`): from the PC, up
+is the poster and right is the TV. Its label shows beside it, and Enter,
+Space or A acts on it (`Room.choose`; `keyStops` has one stop per action,
+`nav.ts`'s `steer` hands the input to the room). Moving the pointer hands
+the highlight back to it. Reduced motion keeps the glow and the label and
+sets the tray and disc where they would come to rest.
 
 The camera has two sets of views, in `roomLayout.json`: `views` for a wide
 window and `portrait` for one narrower than 4:5, each with `title` and

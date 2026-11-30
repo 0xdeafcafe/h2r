@@ -439,7 +439,7 @@ export function Home(props: { where: Accessor<Where> }) {
     steer: () => {
       const r = room();
       if (r && driving()) return { move: (by) => { tvSel = r.menuMove(by); const id = menuFor(!!identity.me())[tvSel]; if (id) keepMenu(id); }, act: pickOnTv };
-      return r && inRoom(phase()) ? { move: (by) => r.steer(by), act: () => void r.choose() } : null;
+      return r && inRoom(phase()) ? { move: (by) => r.steer(by), act: () => void r.choose(), aim: (way) => r.aim(way) } : null;
     },
     // Waking from idle takes the first key; the game and the editor take theirs once they fill the window.
     paused: () => idle() || report() || shown() === "full" || (loading() && !!opened()) || scene() || introHolds(intro()),

@@ -133,6 +133,29 @@ export function keyStops(phase: Phase, remembered = false): Target[] {
   return all.filter((t) => actFor(t, phase, remembered));
 }
 
+/** A direction the keys or a pad press in the room. */
+export type Way = "left" | "right" | "up" | "down";
+
+/** The stop nearest `from` in `way`, on the screen (pixels): it lies ahead
+ * by more than `reach` (a few pixels from a lit thing; from the screen's
+ * middle, more, so what sits in the middle is neither left nor right) and
+ * no more than twice as far aside as ahead (so a thing level with it is
+ * never "down"), and the one with the least of how far ahead
+ * plus twice how far aside wins. Nothing ahead is null. */
+export function nearestIn<T>(from: { x: number; y: number }, way: Way, stops: readonly { target: T; at: { x: number; y: number } }[], skip?: T, reach = 8): T | null {
+  let best: T | null = null, score = Infinity;
+  for (const s of stops) {
+    if (s.target === skip) continue;
+    const dx = s.at.x - from.x, dy = s.at.y - from.y;
+    const ahead = way === "left" ? -dx : way === "right" ? dx : way === "up" ? -dy : dy;
+    const aside = way === "left" || way === "right" ? Math.abs(dy) : Math.abs(dx);
+    if (ahead <= reach || aside > 2 * ahead) continue;
+    const sc = ahead + 2 * aside;
+    if (sc < score) { score = sc; best = s.target; }
+  }
+  return best;
+}
+
 /** Where the eye rests: the console in the room, the TV's glass while the disc goes in, the PC's for the editor. */
 export function restOn(phase: Phase): "console" | "screen" | "pc" {
   if (inRoom(phase)) return "console";

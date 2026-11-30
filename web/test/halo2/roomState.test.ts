@@ -1,5 +1,5 @@
-import { expect, test } from "bun:test";
-import { ATTENTION, BOB, DISC_HOLD, glide, IDLE_SECONDS, TIERS, actFor, approach, bob, glowSet, inRoom, invites, keyStops, lower, noDisc, onConsole, phaseOf, pickTier, restOn, ringLight, tipFor, trayPlan, viewOf, type Phase, type Target } from "../../src/halo2/roomState";
+import { describe, expect, test } from "bun:test";
+import { ATTENTION, BOB, DISC_HOLD, glide, IDLE_SECONDS, TIERS, actFor, approach, bob, glowSet, inRoom, invites, keyStops, lower, nearestIn, noDisc, onConsole, phaseOf, pickTier, restOn, ringLight, tipFor, trayPlan, viewOf, type Phase, type Target } from "../../src/halo2/roomState";
 import { SCREEN_H, SCREEN_W, STYLE, homeBar, homeItem, homeOrb, screenOf, stepWords, tileLabel, tileSpot } from "../../src/halo2/dashboard";
 import layout from "../../src/halo2/roomLayout.json";
 
@@ -275,4 +275,40 @@ test("the keys stop once on each thing a click in the room answers", () => {
   for (const t of keyStops("title", true)) expect(actFor(t, "title", true)).not.toBeNull();
   expect(keyStops("disc", true)).toEqual([]);
   expect(keyStops("editor")).toEqual([]);
+});
+
+describe("nearestIn", () => {
+  // Where the room's things sit on a 1456×821 screen from the couch.
+  const stops = [
+    { target: "pc", at: { x: 390, y: 335 } },
+    { target: "poster", at: { x: 413, y: 95 } },
+    { target: "screen", at: { x: 713, y: 390 } },
+    { target: "plaque", at: { x: 1060, y: 330 } },
+    { target: "console", at: { x: 1135, y: 520 } },
+    { target: "github", at: { x: 1316, y: 330 } },
+  ] as const;
+  const middle = { x: 728, y: 410 };
+  const at = (t: string) => stops.find((s) => s.target === t)!.at;
+
+  test("from the screen's middle, left is the PC", () => {
+    expect(nearestIn(middle, "left", stops, undefined, 146)).toBe("pc");
+  });
+  test("from the PC, right crosses to the TV, then on to the right", () => {
+    expect(nearestIn(at("pc"), "right", stops, "pc")).toBe("screen");
+  });
+  test("from the PC, up is the poster", () => {
+    expect(nearestIn(at("pc"), "up", stops, "pc")).toBe("poster");
+  });
+  test("from the plaque, down is the console", () => {
+    expect(nearestIn(at("plaque"), "down", stops, "plaque")).toBe("console");
+  });
+  test("nothing ahead stays put", () => {
+    expect(nearestIn(at("poster"), "up", stops, "poster")).toBeNull();
+  });
+});
+
+test("nearestIn: a thing level with this one is never below it", () => {
+  const stops = [{ target: "mute", at: { x: 813, y: 591 } }, { target: "console", at: { x: 1264, y: 600 } }];
+  expect(nearestIn({ x: 813, y: 591 }, "down", stops, "mute")).toBeNull();
+  expect(nearestIn({ x: 813, y: 591 }, "right", stops, "mute")).toBe("console");
 });
