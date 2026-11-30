@@ -27,7 +27,7 @@ mod wgsl;
 pub use disasm::disassemble;
 pub use interp::Uniforms as PixelUniforms;
 pub use wgsl::{
-    AlphaFunc, COUNT_DEPTH_ENTRY, PixelOptions, PixelShader, SUN_BINDINGS, SUN_CASCADES, SUN_RECEIVE_BINDINGS, SUN_RECEIVE_GROUP, SUN_WGSL, sun_receive_wgsl,
+    AlphaFunc, COUNT_DEPTH_ENTRY, PixelOptions, PixelShader, SUN_BINDINGS, SUN_CASCADES, SUN_RECEIVE_BINDINGS, SUN_RECEIVE_GROUP, SUN_WGSL, LOCAL_SHADOW_BINDINGS, LOCAL_SHADOW_WGSL, local_shadow_wgsl, sun_receive_wgsl,
     translate,
     translate_with_default_final_uniform,
 };
