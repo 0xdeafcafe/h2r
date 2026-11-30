@@ -23,7 +23,7 @@ default = ["machine"]
 # (wasmgen-abi).
 machine = ["dep:runtime", "dep:kernel", "dep:vfs", "dep:x87", "dep:ir", "dep:xbe", "dep:timeline"]
 # The HLE services on the machine (src/services.rs): XAPI with the page's
-# pads, DirectSound with its samples for the page, every movie skipped, the
+# pads, DirectSound with its samples for the page, the disc's movies, the
 # guest's D3D entries, the frame wait and vblank, and boot's feature plan
 # (`game::plan::register_game`) over them. Not default: the page contract
 # and the machine check without them (docs/runtime/web-runtime.md,
@@ -64,13 +64,16 @@ input = { path = "../../platform/input", default-features = false, optional = tr
 hooks = { path = "../../hooking/hooks", optional = true }
 guest-layout = { path = "../../hooking/guest-layout", features = ["runtime-glue"], optional = true }
 render-bridge = { path = "../../rewrites/render-bridge", optional = true }
-# Skip mode only, without `playback` (no decoder, no files): the engine's
-# movie-start wrapper starts nothing, as on a host with no movie source.
-bink-hle = { path = "../../platform/bink-hle", default-features = false, optional = true }
+# The player with the disc's .bik decoder (`playback`), not the transcode
+# fallback (`transcode`: files and a platform codec). The decoder is
+# GPL-3.0-or-later, so the browser's module is too
+# (crates/platform/bink-hle/Cargo.toml).
+bink-hle = { path = "../../platform/bink-hle", default-features = false, features = ["playback"], optional = true }
 # The feature plan boot builds (`game::plan`, `game::registration`), with
-# the rules runtime the native game runs. It does not build for wasm32 yet
-# (docs/runtime/wasm32-port.md, `game`).
-game = { path = "../../extensions/game", default-features = false, features = ["rules"], optional = true }
+# the rules runtime the native game runs, and the movies' install
+# (`movie-player`: `movies_glue::install_from_disc`). It does not build for
+# wasm32 yet (docs/runtime/wasm32-port.md, `game`).
+game = { path = "../../extensions/game", default-features = false, features = ["rules", "movie-player"], optional = true }
 # The draw (feature `draw`).
 native-render = { path = "../../rewrites/native-render", optional = true }
 gfx = { path = "../../platform/gfx", optional = true }

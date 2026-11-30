@@ -20,8 +20,11 @@
 //!   brings audio time up to the kernel's logical clock; the rendered
 //!   stereo samples wait in a ring for the page (`take_samples`,
 //!   `h2rt_audio_take`), which an AudioWorklet plays.
-//! - **Movies** (`bink_hle::register_skip`): every movie skipped at the
-//!   engine's movie-start wrapper, as on a host with no movie source.
+//! - **Movies** (`game::movies_glue::install_from_disc`): the disc's
+//!   `.bik` files decoded in Rust a frame at a time, read through the
+//!   page's disc reader (the VFS's `vfs::FileSource::Stream`), their sound
+//!   in the DirectSound mixer and their picture on the native renderer's
+//!   overlay; skip mode when the disc has none.
 //! - **D3D and the renderer**: boot's install (`game::render_glue`): the
 //!   guest's Direct3D entries, the frame wait and the 60 Hz vblank, and
 //!   with feature `draw` and the page's device the renderer and every
@@ -93,6 +96,8 @@ mod enabled {
     /// DirectSound and its output.
     pub struct Audio {
         pub hle: Arc<dsound::Hle>,
+        /// The mixer DirectSound renders: the movies' sound plays in it too.
+        pub mixer: Arc<Mutex<audio::Mixer>>,
         pub output: dsound::Output,
         pub wma: Arc<dsound::xwma::WmaHle>,
         pub completion_dpc: u32,
@@ -157,7 +162,7 @@ mod enabled {
         let presents = !cfg!(feature = "draw") || render.has_renderer();
         let audio = install_dsound(&runtime, &kernel, xbe)?;
         let (xapi, pads, keyboard) = install_xapi(&runtime, &kernel)?;
-        install_movies(&runtime);
+        install_movies(&runtime, &kernel, Arc::clone(&audio.mixer));
         // The canvas the UI fits to, with the renderer's layout sink
         // (`game::plan::register_view`, boot's render aspect).
         #[cfg(feature = "draw")]
@@ -518,6 +523,7 @@ mod enabled {
             .map_err(|e| format!("dsound completion DPC: {e:?}"))?;
         Ok(Audio {
             hle,
+            mixer,
             output,
             wma,
             completion_dpc,
@@ -552,18 +558,22 @@ mod enabled {
         Ok((x, pads, keyboard))
     }
 
-    /// Every movie skipped: `bink_hle`'s skip mode, the engine's movie-start
-    /// wrapper (`0x00156090`) starting nothing and the Bink API answered as
-    /// with no movie (the host's `movies_glue::install` with no movie
-    /// source). Without it the retail player opens `intro_60.bik` and the
-    /// movie's draw (`0x00156960`) begins its screen-quad batch through the
-    /// D3D device `[0x00407488]`, which no one makes: a read of address 0 at
-    /// `0x00035c51`.
-    fn install_movies(rt: &Runtime) {
-        let hle = bink_hle::BinkHle::skip_only();
-        rt.edit_dispatch(|d| {
-            bink_hle::register_skip(d, &hle);
-        });
+    /// The disc's movies (`game::movies_glue::install_from_disc`, the
+    /// native hosts' player): each `.bik` the kernel's VFS serves from the
+    /// page's disc, read a frame at a time through the shared disc reader
+    /// and decoded in Rust, with its sound in `mixer`. The movie's draw
+    /// (`0x00156960`) is the player's native draw, so the retail
+    /// screen-quad batch through the D3D device `[0x00407488]`, which no
+    /// one makes (a read of address 0 at `0x00035c51`), never runs. A disc
+    /// without the movies gets skip mode: the movie-start wrapper
+    /// (`0x00156090`) starts nothing and the Bink API answers as with no
+    /// movie.
+    fn install_movies(rt: &Runtime, k: &kernel::Kernel, mixer: Arc<Mutex<audio::Mixer>>) {
+        let files = k
+            .vfs()
+            .map(|vfs| game::movies_glue::disc_files(&mut lock(&vfs)))
+            .unwrap_or_default();
+        game::movies_glue::install_from_disc(rt, &files, Some(mixer));
     }
 
     /// The feature plan: a player's game from the functions boot builds
@@ -960,13 +970,44 @@ mod enabled {
         }
 
         #[test]
-        fn movies_are_skipped_at_the_wrapper_and_the_bink_api() {
+        fn a_disc_without_movies_skips_them_at_the_wrapper_and_the_bink_api() {
             let rt = Runtime::new(Guest::new(), Dispatch::default());
-            install_movies(&rt);
+            game::movies_glue::install_from_disc(&rt, &[], None);
             rt.read_dispatch(|d| {
                 assert_eq!(d.override_name(bink_hle::addr::MOVIE_START), Some("bink_hle::movie_start_skip"));
                 assert_eq!(d.override_name(bink_hle::addr::BINK_OPEN), Some("bink_hle::BinkOpen (no movie)"));
             });
+        }
+
+        /// The disc's movie read through the page's disc reader, as the
+        /// VFS serves it (`vfs::FileSource::Stream`): playback mode, the
+        /// Bink API the player's.
+        #[test]
+        fn the_discs_movies_play_through_the_shared_disc_reader() {
+            // A Bink 1 header and index: one 32 x 16 frame at 52, no sound.
+            let mut bik = b"BIKi".to_vec();
+            for v in [52u32, 1, 8, 1, 32, 16, 2997, 100, 0, 0, 52 | 1, 60] {
+                bik.extend(v.to_le_bytes());
+            }
+            bik.resize(60, 0);
+            let mut image = vec![0u8; 100];
+            image.extend(&bik);
+            let reader: Arc<dyn vfs::ReadAt + Send + Sync> =
+                Arc::new(crate::storage::SharedDisc::new(crate::disc::BytesDisc(image)));
+            let file = vfs::FileSource::Stream(vfs::StreamFile { reader, offset: 100, len: 60 });
+            let rt = Runtime::new(Guest::new(), Dispatch::default());
+            let (mode, hle) = game::movies_glue::install_from_disc(&rt, &[("intro_60".into(), file)], None);
+            assert_eq!(mode, bink_hle::Mode::Playback);
+            assert!(hle.has_source());
+            rt.read_dispatch(|d| {
+                assert_eq!(d.override_name(bink_hle::addr::BINK_OPEN), Some("bink_hle::BinkOpen"));
+            });
+            // The header opens through the reader, as BinkOpen would.
+            hle.prepare("intro_60").map(drop).or_else(|e| match e {
+                // The made-up frame decodes or not; the header must open.
+                bink_hle::MovieOpenError::FirstFrame => Ok(()),
+                other => Err(other),
+            }).expect("the header opens through the disc reader");
         }
 
         #[test]

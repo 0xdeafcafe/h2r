@@ -869,7 +869,7 @@ pub fn install() {
     // The post loads its own screen effects (`native_post_glue::EffectsSlot`).
     crate::native_post_glue::install();
     crate::native_hud_glue::install();
-    #[cfg(feature = "movie-playback")]
+    #[cfg(feature = "movie-player")]
     crate::movie_display_glue::install();
 }
 

@@ -116,7 +116,7 @@ forge-nav = { path = "../../tools/forge-nav", optional = true }
 default = ["gpu", "movie-playback", "local-io", "test-maps", "rules"]
 desktop-runtime = ["render-bridge/native-render", "recomp/desktop-runtime", "game/desktop-runtime"]
 gpu = ["desktop-runtime", "gfx/gpu", "agent/render-overrides", "dep:wgpu", "dep:native-render", "dep:shaders", "dep:hot-render", "game/gpu"]
-movie-playback = ["desktop-runtime", "bink-hle/playback", "dep:movies", "game/movie-playback"]
+movie-playback = ["desktop-runtime", "bink-hle/transcode", "dep:movies", "game/movie-playback"]
 local-io = ["desktop-runtime", "dep:voice", "dsound/playback", "game/local-io"]
 perf = ["dep:perf", "game/perf"]
 # maps.test.* on the agent: test maps built from recipes (test_maps.rs,

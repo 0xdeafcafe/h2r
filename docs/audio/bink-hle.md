@@ -1,16 +1,22 @@
 # Bink HLE
 
-Status: Built. Code: `crates/platform/bink-hle/src`, `crates/extensions/game/src/movies_glue.rs`. Tests: `crates/platform/bink-hle` (`xbe_pins` is ignored).
+Status: Built. Code: `crates/platform/bink-hle/src`, `crates/extensions/game/src/movies_glue.rs`, `crates/runtime/web-runtime/src/services.rs` (the browser). Tests: `crates/platform/bink-hle` (`xbe_pins` is ignored; `tests/bik.rs` reads the retail disc when it is present).
 Switch: `--movies`, `--no-movies`, `--no-bink` (command-line flags).
 
 `crates/platform/bink-hle` replaces the Bink 1.x player that Halo 2 links statically
-(sections `BINK*`, `BINKDATA`). It has no Bink decoder; see
-[movies.md](movies.md) for the optional install-time MOV transcode.
+(sections `BINK*`, `BINKDATA`). It plays the disc's own `.bik` files: the
+decoder is the `infinitier_bik_decoder` crate, pure Rust, read a frame at a
+time from the disc ([Decoders](#decoders)). It is licensed
+GPL-3.0-or-later, so every binary built with the player (the native game,
+the apps, the browser's module) is GPL-3.0-or-later as distributed. A
+transcode installed by `h2 movies` ([movies.md](movies.md)) plays a movie
+the disc does not have, on the native hosts.
 
 Every host (`h2 run`, `h2 serve`, `h2 play`, the apps) makes the same choice
-at startup (`crates/extensions/game/src/movies_glue.rs`). The decoder plays
-current transcodes, including attract clips prepared from the disc on a
-windowed menu boot.
+at startup (`crates/extensions/game/src/movies_glue.rs`), and the browser's
+runtime plays the disc's movies through the same player
+(`movies_glue::install_from_disc`, [web-runtime.md](../runtime/web-runtime.md),
+"Services"). No ffmpeg and no install step are needed.
 
 Playback is optional. Headless runs and level boots
 default to skip mode. Skip mode answers the Bink API too (`NO_MOVIE_API`: the
@@ -20,17 +26,23 @@ never open), so the lift leaves the whole Bink library out
 is refused on such an image. The log records the selection:
 
 ```text
+movies: playback (3 from the disc: intro_60, attract_60, credits_60)
+movies: playback (3 from the disc: intro_60, attract_60, credits_60; 1 transcoded: intro_60)
 movies: playback (3 transcoded: attract_60, credits_60, intro_60)
-movies: playback (preparing attract_60 from disc)
 movies: skip (none installed in ~/Library/Application Support/h2recomp/movies; `h2 movies <disc.iso>` installs them)
-movies: skip (stale: intro_60 was transcoded from another disc (re-run `h2 movies`))
+movies: skip (none on the disc)
 movies: skip (off: --no-movies)
 movies: skip (off: headless run; --movies DIR plays them)
 movies: skip (off: level boot 01a_tutorial; --movies DIR plays them)
 ```
 
-`--movies DIR` points `h2 run`/`h2 play` at another install and plays from
-it even headless or on a level boot, `--no-movies` forces skip mode, and `--no-bink` (run only) leaves the original player in
+The first line is the usual one. The second has a transcode behind the
+disc's movie, used only if the `.bik` does not open. The third and fourth
+come from a disc without its `bink` directory; the fifth is the browser's
+for such a disc.
+
+`--movies DIR` points `h2 run`/`h2 play` at another transcode directory and
+plays the movies even headless or on a level boot, `--no-movies` forces skip mode, and `--no-bink` (run only) leaves the original player in
 place. Campaign scenes rendered by the engine are separate from disc Bink
 files.
 
@@ -51,9 +63,11 @@ retained picture into the guest's locked texture. `BinkWait`,
 lifetime.
 
 The engine wrapper remains compiled code. The table below gives
-all ten override addresses. Missing or corrupt transcodes make the source
-decline the open; the HLE's NULL return uses the wrapper's failed-open
-handling. No Bink code is extracted or copied into this repository.
+all ten override addresses. A movie missing from the disc, or a corrupt
+file, makes the source decline the open; the HLE's NULL return uses the
+wrapper's failed-open handling. No code of the retail Bink player is
+extracted or copied into this repository; the `.bik` decoder is a separate
+Rust crate ([Decoders](#decoders)).
 
 ### Read-only address verification
 
@@ -196,14 +210,13 @@ controller restarts the intro.
 
 The `attract` feature (`crates/extensions/game/src/attract.rs`) observes
 the gate before the timer and checks the decoder when the timer first
-closes it. `BinkHle::prepare` validates the selected transcode, decodes its
-first frame and keeps that stream for `BinkOpen`. The guest starts the
-movie and opens its audio voice at the usual deadline.
+closes it. `BinkHle::prepare` opens the disc's `attract_60.bik` (or its
+transcode), decodes its first frame and keeps that stream for `BinkOpen`.
+The guest starts the movie and opens its audio voice at the usual deadline.
 
 If the clip is
 unavailable, the guard keeps the gate open before the music controller
 sees it. At the deadline the guard logs once and resets the idle clock.
-This gives a transcode still being prepared another full idle cycle.
 
 The guard runs in movie playback mode outside film sessions. In skip mode,
 the retail timer can fade the music, call the wrapper's skip stub, then reset
@@ -232,8 +245,8 @@ its draw `0x156960`, which are replaced too: the picture goes to the
 overlay without touching the guest's texture, and the screen-quad batch
 the draw would begin never runs
 ([retire-d3d-display.md](../graphics/retire-d3d-display.md#movies)). `BinkOpen` asks the source for the
-movie's stream and returns a fake HBINK; if it declines (movie not
-transcoded or not current, unreadable, nonsense dimensions, no free handle)
+movie's stream and returns a fake HBINK; if it declines (movie not on the
+disc nor transcoded, unreadable, nonsense dimensions, no free handle)
 it returns 0, which the wrapper already handles as a failed open, so a
 missing file is a skip in this mode too.
 
@@ -302,7 +315,9 @@ missing file is a skip in this mode too.
   buffer, and the AVFoundation stream keeps its last picture: asking for it
   again would restart the reader from frame 0 (201 ms at frame 90, and
   growing); it costs 28 us. Copy and decode are not the cause of a slow
-  intro.
+  intro. The `.bik` decoder took 7 to 16 ms a frame at 640x480 in order
+  (`intro_60` and `attract_60`, frames 1 to 30) in the test profile
+  (`tests/bik.rs`), on `DoFrame` on the emulation thread.
 
 `BinkHle::requests()` lists every movie asked for and whether it was played.
 
@@ -332,32 +347,30 @@ Read from the retail image, addresses only:
 
 ## Host integration
 
-`boot::movies_glue::install` wires the decoder and returns the attract
+`boot::movies_glue::install` wires the sources and returns the attract
 guard for the feature registry. `RunOpts::movies` is a
-`movies_glue::Movies`: `Auto` (the default: the app data directory,
-`default_dir()`), `Dir(path)` (`--movies DIR`) or `Off` (`--no-movies`).
-`movies_glue::why_off` gives the reason a run skips regardless:
+`movies_glue::Movies`: `Auto` (the default: the disc's movies, and
+transcodes in the app data directory, `default_dir()`), `Dir(path)`
+(`--movies DIR`: the disc's, and transcodes in `path`) or `Off`
+(`--no-movies`). `movies_glue::why_off` gives the reason a run skips
+regardless:
 
-- A movie is current when the manifest has an entry for its disc path whose
+- The disc's movies are found through the same VFS that serves the guest
+  (`movies_glue::disc_files`: `\Device\CdRom0\bink\<name>.bik` for the
+  intro, attract and credits). Each is read where the VFS has it
+  (`vfs::FileSource`): a region of the disc image, a file of an extracted
+  game folder, or the browser's disc reader (`movies_glue::bik_source`).
+  The `.bik` source comes first; a transcode plays a movie the disc lacks
+  or whose `.bik` does not open (`bink_hle::FirstOf`).
+- A transcode is current when the manifest has an entry for its disc path whose
   source size matches the disc file and whose output passes `movies::locate`
   (regular file, recorded size, output hash or install stamp). Source
   hashes are not recomputed at boot (that is `h2 movies`' and the
-  installer's job); the size is the cheap tell for another disc. Movies that
-  are not current are left out of the source (`TranscodedSource::only`), so
-  only they skip.
-- A normal windowed `Auto` boot installs from the booting disc what the
-  movie directory lacks, once (`movies_glue::auto_install`, planned by
-  `plan_install`): the intro first, before the guest runs, so it plays over
-  the initial load as on the Xbox (the log says `movies: installing intro_60
-  from the disc (first run)`); the credits on a worker, playable from the
-  next boot. It needs the user's ffmpeg ([movies.md](movies.md)); without it
-  the movie is skipped with the reason logged. `H2_MOVIE_INSTALL=0` turns
-  this off; `--no-movies`, headless, level and lockstep runs never install.
-- A normal windowed `Auto` boot looks up the attract movie through the same
-  VFS that serves the guest. If the disc contains it and the transcode is
-  missing or stale, a background worker prepares that one file using the
-  existing local ffmpeg installer. Film sessions use the recorded asset
-  choices. Explicit movie directories are read as supplied.
+  installer's job); the size is the cheap tell for another disc.
+  Transcodes that are not current are left out of the source
+  (`TranscodedSource::only`).
+- Nothing is installed or transcoded at boot. Film sessions use the
+  recorded hook plan; the movies play from the disc as in any run.
 - A lockstep run (`H2_LOCKSTEP`, `H2_INPUT_RECORD`, `H2_INPUT_REPLAY`) is
   forced to skip (`movies: skip (off: lockstep)`): movie pacing follows the
   wall clock, which a schedule comparison must not see.
@@ -366,8 +379,19 @@ guard for the feature registry. `RunOpts::movies` is a
   reason in the log line: nothing there wants the intro, and a benchmark
   should not spend its first presents on it. `--movies DIR` plays them
   there; lockstep still skips.
-- Platforms without a decoder (`bink_hle::platform_decoder()`: AVFoundation
-  on macOS only) skip with `no movie decoder on this platform`.
+- The `.bik` decoder runs on every host. Transcodes need a platform
+  decoder (`bink_hle::platform_decoder()`: AVFoundation on macOS only);
+  elsewhere a disc without its movies skips with `no movie decoder on this
+  platform`.
+- The browser's runtime (`crates/runtime/web-runtime/src/services.rs`,
+  `install_movies`) calls `movies_glue::install_from_disc` with the disc
+  files its kernel's VFS serves: each is a `vfs::FileSource::Stream`, read
+  through the page's shared disc reader, so the `.bik` streams from the
+  visitor's `File` a packet at a time. Sound goes to the DirectSound
+  mixer, the picture to the native renderer's overlay
+  (`movie_display_glue`, in a `draw` build). It has no transcodes; a disc
+  without the movies skips (`movies: skip (none on the disc)`). Pacing
+  reads `timeline::host_clock`, the page's `performance.now()` there.
 - Register after the generated handlers; overrides replace the generated
   original at that entry address, and nothing else is changed.
 - Entry addresses must be function starts in the lifted output. The ten Bink API
@@ -378,7 +402,47 @@ guard for the feature registry. `RunOpts::movies` is a
 
 `MovieSource` resolves names, `MovieDecoder` opens a container, and
 `MovieStream` provides metadata, zero-based BGRA frames and the optional
-sound track. The macOS `AvFoundationDecoder` uses
+sound track.
+
+**The disc's `.bik` (`src/bik.rs`, feature `playback`).** `BikSource`
+maps each movie name to a `BikOpener`, a function that opens a fresh
+`Read + Seek` over the file (`Region` gives one over part of a host file).
+`BikStream` decodes with the `infinitier_bik_decoder` crate (version 0.1:
+Bink 1 `BIKb`, `f`, `g`, `h`, `i` and `k`; pure Rust, no unsafe code). Its
+licence is GPL-3.0-or-later, as is that of its `infinitier_datasource`
+dependency: a binary that links `bink-hle` with `playback` is
+GPL-3.0-or-later as distributed, while this repository's own source keeps
+its licence (`crates/platform/bink-hle/Cargo.toml`,
+[THIRD_PARTIES.md](../../THIRD_PARTIES.md)). The disc's movies are `BIKi`,
+640x480 at 2997/100 fps, with one 44.1 kHz stereo track; `intro_60` has
+556 frames and `attract_60` 3588.
+
+- Open reads the header and frame index only (`parse_header`). Each
+  picture reads its frame's packet at its index offset, skips the sound
+  blocks (one `u32` length and its bytes per track) and decodes the video
+  (`VideoDecoder::decode_frame`). Nothing holds more than one packet, so
+  playback starts as soon as the first frame decodes and memory does not
+  grow with the movie: the test reads 159 KB of the 13 MB intro for its
+  first 31 frames and a second of sound.
+- Frames depend on the ones before. A request decodes forward from where
+  the decoder is, or from the last key frame at or before it when that is
+  further on (frames dropped to keep time) or the request is earlier (a
+  rewind or a loop: a fresh decoder from that key frame). Only the frame
+  asked for is converted: BT.601 to BGRA, video range for `BIKb` to
+  `BIKi`, full range for `BIKk` (FFmpeg's `bink.c`), each chroma sample
+  over a 2x2 block. A failed decode leaves the buffer as it was and starts
+  over from a key frame next time.
+- The sound reads its own reader: each frame's first track block, decoded
+  by `AudioDecoder::decode_packet` to interleaved 16-bit PCM and handed out
+  in whatever packet sizes the player asks for, so it runs ahead of the
+  picture without either seeking the other's file position.
+  `rewind_audio` starts it over with a fresh decoder. A track the decoder
+  cannot read leaves the movie silent.
+- An open that fails (no file, a short or foreign header such as Bink 2's
+  `KB2`) is `MovieOpenError::Decoder`; `FirstOf` then tries the next
+  source.
+
+**Transcodes (feature `transcode`, native only).** The macOS `AvFoundationDecoder` uses
 `AVAssetReaderTrackOutput`, with system H.264/HEVC decoders and
 `kCVPixelFormatType_32BGRA`. It counts compressed samples to avoid
 duration-rounding errors, gets the rational timebase from track/sample
@@ -402,10 +466,27 @@ and [sample output contract](https://developer.apple.com/documentation/avfoundat
 ## Tests
 
 `cargo test -p bink-hle` includes synthetic-state tests, a loader-backed test,
-and macOS AVFoundation tests using media generated at test time by ffmpeg.
-The latter are ignored when ffmpeg is absent at build time; they need access
-to macOS's media decoder service. No runtime overrides are registered in the
-AVFoundation tests.
+the `.bik` tests, and macOS AVFoundation tests using media generated at
+test time by ffmpeg. The latter are ignored when ffmpeg is absent at build
+time; they need access to macOS's media decoder service. No runtime
+overrides are registered in the AVFoundation tests.
+
+`tests/bik.rs` builds Bink headers in memory: one opens with its size,
+rate and track and reads no frame; truncated, Bink 2 and unopenable files
+are refused as decoder errors; `FirstOf` takes the disc's movie before a
+transcode. `retail_movies_decode_from_the_disc_a_frame_at_a_time` reads
+`intro_60.bik` and `attract_60.bik` in place from the retail disc
+(`H2_ISO`, `H2_DISC`, or `disc/halo2.iso` above the crate; it passes with
+a note when there is none): 640x480, 2997/100 fps, over 300 frames and a
+44.1 kHz stereo track; frames 0 to 30 decode and move, opaque; a second of
+sound comes out and is not silence; under a quarter of the file is read;
+frame 300 decodes after a jump; a rewind gives frame 0 and the sound's
+start again; and `BinkHle::prepare` opens the attract movie through a disc
+region. The unit tests in `src/bik.rs` cover the region reader, the sound
+blocks before the video, and the colour conversion's black, white and red.
+`movies_glue`'s tests cover the log line, the disc before transcodes, and
+skip for `--no-movies`, lockstep and a disc without movies; the web
+runtime's (`services`) cover a movie read through the shared disc reader.
 
 The guest-state tests (`tests/synthetic.rs`) cover skip state and stack
 cleanup, skip with unmapped state and a null path, fall-through to NULL when
@@ -447,7 +528,7 @@ the right length, a tone, unaffected by video reads, and rewindable;
 `real_decoder_cost_per_frame_at_640x480` times in-order decoding (under
 15 ms a frame) and a repeat of the last picture (a copy, not a rewind).
 `movies::status` has its own tests for none, current, partial and stale
-installs and extracted-disc listing, `boot::movies_glue` for off and none
+installs and extracted-disc listing, `game::movies_glue` for off and none
 and for level boots and headless runs skipping unless a directory is named, and
 `kernel` for `MmQueryStatistics`.
 
@@ -476,3 +557,6 @@ lifted game is needed to show:
    the sound lags.
 3. Credits (`0x2ab8c0`) show `0x1564e0`'s remaining time on screen; in
    playback mode it works from the HBINK.
+4. The `.bik` decoder's frame time in a release build of the game, and in
+   the browser's module, against the 33 ms a frame the movies need; and
+   the browser's movie picture on its canvas.

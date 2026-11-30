@@ -1,16 +1,19 @@
 //! The intro, attract and credits movies (docs/audio/bink-hle.md): one
-//! decision for every host (`h2 run`, `h2 serve`, `h2 play`, the apps), made
-//! from installed transcodes and the disc's attract movie, logged as one line
-//! (`movies: playback (3 transcoded: ...)`, `movies: skip (...)`).
+//! decision for every host (`h2 run`, `h2 serve`, `h2 play`, the apps),
+//! logged as one line (`movies: playback (3 from the disc: ...)`,
+//! `movies: skip (...)`). Each movie plays from the disc's own `.bik`,
+//! decoded in Rust a frame at a time; a transcode installed by `h2 movies`
+//! plays a movie the disc does not have. The browser's runtime plays the
+//! disc's through [`install_from_disc`].
 //! Playback replaces the Bink API and plays each movie's sound in the
 //! DirectSound HLE's mixer; skip stubs the movie wrapper's start.
 
-use std::path::{Path, PathBuf};
+#[cfg(feature = "movie-playback")]
+use std::path::Path;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 pub const ATTRACT_NAME: &str = "attract_60";
-#[cfg(feature = "movie-playback")]
-const ATTRACT_DISC_PATH: &str = "/bink/attract_60.bik";
 pub const ATTRACT_VFS_PATH: &str = "\\Device\\CdRom0\\bink\\attract_60.bik";
 pub const INTRO_NAME: &str = "intro_60";
 pub const CREDITS_NAME: &str = "credits_60";
@@ -25,50 +28,42 @@ pub fn vfs_path(name: &str) -> String {
     format!("\\Device\\CdRom0\\bink\\{name}.bik")
 }
 
-/// `H2_MOVIE_INSTALL=0` (or `off`) turns the automatic install off.
-pub fn auto_install_enabled(var: Option<&str>) -> bool {
-    !matches!(var.map(str::trim), Some("0" | "off" | "false" | "no"))
-}
-
-/// What a boot installs from its own disc: the intro before the guest runs
-/// (it plays over the initial load, so it must be ready), the credits on a
-/// worker. The attract clip has its own worker (`prepare_attract`).
-#[derive(Debug, Default, PartialEq, Eq)]
-pub struct InstallPlan {
-    pub blocking: Vec<&'static str>,
-    pub background: Vec<&'static str>,
-}
-
-/// Plan from the movies already current (`current`) and those the disc has.
-pub fn plan_install(current: &[String], on_disc: &[String]) -> InstallPlan {
-    let missing = |n: &'static str| {
-        on_disc.iter().any(|d| d == n) && !current.iter().any(|c| c == n)
-    };
-    InstallPlan {
-        blocking: [INTRO_NAME].into_iter().filter(|n| missing(n)).collect(),
-        background: [CREDITS_NAME].into_iter().filter(|n| missing(n)).collect(),
-    }
-}
-
-/// Run `install` for each of `names` in order, with its file from `files`.
-pub fn run_in_order<F>(
-    names: &[&'static str],
-    files: &[(String, vfs::HostFile)],
-    mut install: F,
-) -> Vec<(&'static str, Result<(), String>)>
-where
-    F: FnMut(&str, &vfs::HostFile) -> Result<(), String>,
-{
-    names
+/// The disc's movies as the VFS serves them, by engine name: what
+/// [`bik_source`] plays. A movie the disc does not have is left out.
+pub fn disc_files(vfs: &mut vfs::Vfs) -> Vec<(String, vfs::FileSource)> {
+    DISC_MOVIES
         .iter()
-        .map(|&name| {
-            let r = match files.iter().find(|(n, _)| n == name) {
-                Some((_, file)) => install(name, file),
-                None => Err("not on the disc".into()),
-            };
-            (name, r)
-        })
+        .filter_map(|n| vfs.file_source(&vfs_path(n)).map(|f| (n.to_string(), f)))
         .collect()
+}
+
+/// The `.bik` source for `files` ([`disc_files`]): each movie read where
+/// the VFS has it, a region of the disc image or a file of an extracted
+/// game folder on a native host, the page's disc reader in the browser.
+/// Read a frame at a time; never loaded whole.
+#[cfg(feature = "movie-player")]
+pub fn bik_source(files: &[(String, vfs::FileSource)]) -> bink_hle::BikSource {
+    use bink_hle::{BikOpener, ReadSeek, Region};
+    let mut source = bink_hle::BikSource::new();
+    for (name, file) in files {
+        let open: BikOpener = match file.clone() {
+            vfs::FileSource::Host(host) => Arc::new(move || {
+                // `host` (and the lease it may hold) lives as long as the opener.
+                let f = std::fs::File::open(&host.path)?;
+                Ok(Box::new(Region::new(f, host.offset, host.len)) as Box<dyn ReadSeek>)
+            }),
+            vfs::FileSource::Stream(stream) => {
+                Arc::new(move || Ok(Box::new(stream.reader()) as Box<dyn ReadSeek>))
+            }
+            vfs::FileSource::Memory(bytes) => Arc::new(move || {
+                Ok(Box::new(std::io::Cursor::new(Arc::clone(&bytes))) as Box<dyn ReadSeek>)
+            }),
+            // A rewritten file is not a disc movie.
+            vfs::FileSource::Spliced(_) => continue,
+        };
+        source = source.with(name, open);
+    }
+    source
 }
 
 /// Availability before asking the decoder to prepare the movie.
@@ -77,9 +72,10 @@ pub(crate) struct AttractAsset(Arc<Mutex<AssetStatus>>);
 
 #[derive(Clone, serde::Serialize)]
 #[serde(tag = "state", content = "reason", rename_all = "snake_case")]
+// Only the native hosts' install finds an attract movie ready.
+#[cfg_attr(not(feature = "movie-playback"), allow(dead_code))]
 pub(crate) enum AssetStatus {
     Ready,
-    Preparing,
     Unavailable(String),
 }
 
@@ -90,11 +86,6 @@ impl AttractAsset {
 
     pub(crate) fn status(&self) -> AssetStatus {
         self.0.lock().unwrap_or_else(|e| e.into_inner()).clone()
-    }
-
-    #[cfg(feature = "movie-playback")]
-    fn set(&self, status: AssetStatus) {
-        *self.0.lock().unwrap_or_else(|e| e.into_inner()) = status;
     }
 }
 
@@ -115,15 +106,17 @@ pub fn default_dir() -> Option<PathBuf> {
 pub enum Movies {
     /// None (`--no-movies`).
     Off,
-    /// Those installed in [`default_dir`], unless the run has no use for
-    /// them (see [`why_off`]).
+    /// The disc's, and transcodes in [`default_dir`], unless the run has no
+    /// use for them (see [`why_off`]).
     Auto,
-    /// Those installed in this directory, whatever the run (`--movies DIR`).
+    /// The disc's, and transcodes in this directory, whatever the run
+    /// (`--movies DIR`).
     Dir(PathBuf),
 }
 
 impl Movies {
-    /// The directory to look in (`None`: off).
+    /// The transcode directory to look in (`None`: off, or no app data
+    /// directory).
     pub fn dir(&self) -> Option<PathBuf> {
         match self {
             Movies::Off => None,
@@ -160,9 +153,9 @@ pub fn why_off(
 }
 
 #[cfg(feature = "movie-playback")]
-/// Pick the mode for `disc` from `dir` (`None`: off). `why_off` names the
-/// reason when the run must skip regardless (a lockstep run, whose
-/// schedule must not depend on wall time).
+/// The transcodes' mode for `disc` from `dir` (`None`: off). `why_off`
+/// names the reason when the run must skip regardless (a lockstep run,
+/// whose schedule must not depend on wall time).
 pub fn choose(dir: Option<&Path>, disc: &Path, why_off: Option<&str>) -> bink_hle::Selection {
     if let Some(why) = why_off {
         return bink_hle::Selection::Off(why.into());
@@ -176,17 +169,23 @@ pub fn choose(dir: Option<&Path>, disc: &Path, why_off: Option<&str>) -> bink_hl
 }
 
 #[cfg(feature = "movie-playback")]
-/// The Bink HLE for `selection`, with movie sound in `mixer` when there is
-/// one (`None`: movies play silent).
-pub fn hle(
-    selection: &bink_hle::Selection,
-    mixer: Option<Arc<std::sync::Mutex<audio::Mixer>>>,
-) -> Arc<bink_hle::BinkHle> {
-    let source = bink_hle::platform_decoder().and_then(|d| selection.source(d));
-    with_source(source, mixer)
+/// The log line for a run's movies: the disc's when it has them (with any
+/// transcodes behind them), else the transcodes' selection.
+pub fn describe(disc: &bink_hle::BikSource, transcodes: &bink_hle::Selection) -> String {
+    if disc.is_empty() {
+        return transcodes.to_string();
+    }
+    match transcodes {
+        bink_hle::Selection::Playback { names, .. } => format!(
+            "playback ({disc}; {} transcoded: {})",
+            names.len(),
+            names.join(", ")
+        ),
+        _ => format!("playback ({disc})"),
+    }
 }
 
-#[cfg(feature = "movie-playback")]
+#[cfg(feature = "movie-player")]
 fn with_source(
     source: Option<Arc<dyn bink_hle::MovieSource>>,
     mixer: Option<Arc<Mutex<audio::Mixer>>>,
@@ -198,137 +197,15 @@ fn with_source(
     hle
 }
 
-#[cfg(feature = "movie-playback")]
-struct PreparingAttract {
-    regular: Option<Arc<dyn bink_hle::MovieSource>>,
-    attract: bink_hle::TranscodedSource,
-    asset: AttractAsset,
-}
-
-#[cfg(feature = "movie-playback")]
-impl bink_hle::MovieSource for PreparingAttract {
-    fn open(&self, name: &str) -> Option<Box<dyn bink_hle::MovieStream>> {
-        self.try_open(name).ok()
-    }
-
-    fn try_open(
-        &self,
-        name: &str,
-    ) -> Result<Box<dyn bink_hle::MovieStream>, bink_hle::MovieOpenError> {
-        if name.eq_ignore_ascii_case(ATTRACT_NAME) {
-            return match self.asset.status() {
-                AssetStatus::Ready => bink_hle::MovieSource::try_open(&self.attract, name),
-                _ => Err(bink_hle::MovieOpenError::Unavailable),
-            };
-        }
-        let source = self
-            .regular
-            .as_ref()
-            .ok_or(bink_hle::MovieOpenError::Unavailable)?;
-        source.try_open(name)
-    }
-}
-
-#[cfg(feature = "movie-playback")]
-fn prepare_attract(
-    file: vfs::HostFile,
-    dir: PathBuf,
-    regular: Option<Arc<dyn bink_hle::MovieSource>>,
-    decoder: Arc<dyn bink_hle::MovieDecoder>,
-) -> (Arc<dyn bink_hle::MovieSource>, AttractAsset) {
-    use movies::install::{InstallOptions, InstallStatus, install_region};
-
-    let asset = AttractAsset::new(AssetStatus::Preparing);
-    let source = Arc::new(PreparingAttract {
-        regular,
-        attract: bink_hle::TranscodedSource::new(dir.clone(), decoder).only([ATTRACT_NAME]),
-        asset: asset.clone(),
-    });
-    let job = asset.clone();
-    if let Err(error) = background::spawn("attract-transcode", move || {
-        let options = InstallOptions::new(dir);
-        let status = match install_region(
-            &file.path,
-            file.offset,
-            file.len,
-            ATTRACT_DISC_PATH,
-            &options,
-        ) {
-            Ok(report) => match report.status {
-                InstallStatus::Complete => AssetStatus::Ready,
-                InstallStatus::FfmpegAbsent => {
-                    AssetStatus::Unavailable("ffmpeg was not found".into())
-                }
-                InstallStatus::FfmpegUnusable(reason) => AssetStatus::Unavailable(reason),
-            },
-            Err(error) => AssetStatus::Unavailable(format!("transcoding the disc movie: {error}")),
-        };
-        job.set(status);
-    }) {
-        asset.set(AssetStatus::Unavailable(format!(
-            "starting the transcode: {error}"
-        )));
-    }
-    (source, asset)
-}
-
-#[cfg(feature = "movie-playback")]
-fn install_one(dir: &Path, name: &str, file: &vfs::HostFile) -> Result<(), String> {
-    use movies::install::{InstallOptions, InstallStatus, install_region};
-    let report = install_region(
-        &file.path,
-        file.offset,
-        file.len,
-        &format!("/bink/{name}.bik"),
-        &InstallOptions::new(dir),
-    )
-    .map_err(|e| e.to_string())?;
-    match report.status {
-        InstallStatus::Complete => Ok(()),
-        InstallStatus::FfmpegAbsent => Err("ffmpeg was not found".into()),
-        InstallStatus::FfmpegUnusable(why) => Err(why),
-    }
-}
-
-/// Install what the booting disc has and `dir` lacks: the intro now, the
-/// credits on a worker. Runs once per disc; a later boot finds them current.
-#[cfg(feature = "movie-playback")]
-fn auto_install(dir: &Path, disc: &Path, files: &[(String, vfs::HostFile)]) {
-    let on_disc: Vec<String> = files.iter().map(|(n, _)| n.clone()).collect();
-    let listed = bink_hle::disc_movies(disc).unwrap_or_default();
-    let current = match movies::status::availability(dir, &listed) {
-        movies::status::Availability::Current(c) => c,
-        _ => Vec::new(),
-    };
-    let plan = plan_install(&current, &on_disc);
-    if !plan.blocking.is_empty() {
-        logging::info!(target: "movies", "installing {} from the disc (first run)", plan.blocking.join(", "));
-    }
-    for (name, r) in run_in_order(&plan.blocking, files, |n, f| install_one(dir, n, f)) {
-        if let Err(e) = r {
-            logging::info!(target: "movies", "install of {name} failed: {e}");
-        }
-    }
-    if !plan.background.is_empty() {
-        let (dir, files, names) = (dir.to_path_buf(), files.to_vec(), plan.background);
-        let _ = background::spawn("movie-install", move || {
-            for (name, r) in run_in_order(&names, &files, |n, f| install_one(&dir, n, f)) {
-                if let Err(e) = r {
-                    logging::info!(target: "movies", "install of {name} failed: {e}");
-                }
-            }
-        });
-    }
-}
-
 /// Installs the movie HLE and returns the idle timer's per-movie guard.
+/// `disc_files` are the disc's movies ([`disc_files`]), played first;
+/// transcodes in the movie directory play what the disc lacks.
 #[cfg(feature = "movie-playback")]
 pub fn install(
     rt: &runtime::Runtime,
     movies: &Movies,
     disc: &Path,
-    disc_files: Vec<(String, vfs::HostFile)>,
-    prepare_missing_attract: bool,
+    disc_files: Vec<(String, vfs::FileSource)>,
     why_off: Option<&str>,
     mixer: Option<Arc<std::sync::Mutex<audio::Mixer>>>,
 ) -> (
@@ -337,65 +214,61 @@ pub fn install(
     crate::attract::Attract,
 ) {
     let dir = movies.dir();
-    if why_off.is_none()
-        && *movies == Movies::Auto
-        && prepare_missing_attract
-        && auto_install_enabled(std::env::var("H2_MOVIE_INSTALL").ok().as_deref())
-        && bink_hle::platform_decoder().is_some()
-    {
-        if let Some(dir) = &dir {
-            auto_install(dir, disc, &disc_files);
-        }
-    }
-    let attract_file = disc_files
-        .iter()
-        .find(|(n, _)| n == ATTRACT_NAME)
-        .map(|(_, f)| f.clone());
+    let bik = if why_off.is_some() || *movies == Movies::Off {
+        bink_hle::BikSource::new()
+    } else {
+        bik_source(&disc_files)
+    };
     let selection = choose(dir.as_deref(), disc, why_off);
-    let decoder = bink_hle::platform_decoder();
-    let mut source = decoder
-        .as_ref()
-        .and_then(|d| selection.source(Arc::clone(d)));
-    let current = matches!(&selection, bink_hle::Selection::Playback { names, .. }
+    let transcoded = bink_hle::platform_decoder().and_then(|d| selection.source(d));
+    let transcoded_attract = matches!(&selection, bink_hle::Selection::Playback { names, .. }
         if names.iter().any(|name| name == ATTRACT_NAME));
-    let asset = match (why_off, attract_file, dir, decoder) {
-        (Some(reason), ..) => AttractAsset::new(AssetStatus::Unavailable(reason.into())),
-        (None, _, None, _) => AttractAsset::new(AssetStatus::Unavailable(
-            if *movies == Movies::Off {
-                "--no-movies"
-            } else {
-                "no movie directory"
-            }
-            .into(),
+    let asset = AttractAsset::new(match why_off {
+        Some(reason) => AssetStatus::Unavailable(reason.into()),
+        None if *movies == Movies::Off => AssetStatus::Unavailable("--no-movies".into()),
+        None if bik.has(ATTRACT_NAME) || transcoded_attract => AssetStatus::Ready,
+        None => AssetStatus::Unavailable(format!(
+            "{ATTRACT_NAME} is not on the disc or current in the movie directory"
         )),
-        (None, None, _, _) => {
-            AttractAsset::new(AssetStatus::Unavailable("disc movie not found".into()))
-        }
-        (None, _, _, None) => AttractAsset::new(AssetStatus::Unavailable(
-            "no movie decoder on this platform".into(),
-        )),
-        (None, Some(_), Some(_), Some(_)) if current => AttractAsset::new(AssetStatus::Ready),
-        (None, Some(file), Some(dir), Some(decoder))
-            if *movies == Movies::Auto && prepare_missing_attract =>
-        {
-            let (preparing, asset) = prepare_attract(file, dir, source, decoder);
-            source = Some(preparing);
-            asset
-        }
-        _ => AttractAsset::new(AssetStatus::Unavailable(format!(
-            "{ATTRACT_NAME} is not current in the movie directory"
-        ))),
+    });
+    let line = describe(&bik, &selection);
+    let source: Option<Arc<dyn bink_hle::MovieSource>> = match (bik.is_empty(), transcoded) {
+        (true, t) => t,
+        (false, None) => Some(Arc::new(bik)),
+        (false, Some(t)) => Some(Arc::new(bink_hle::FirstOf(vec![Arc::new(bik), t]))),
     };
     let hle = with_source(source, mixer);
     let mut mode = bink_hle::Mode::Skip;
     rt.edit_dispatch(|d| mode = bink_hle::register(d, &hle).0);
-    if mode == bink_hle::Mode::Playback && !selection.is_playback() {
-        logging::info!(target: "movies", "playback (preparing {ATTRACT_NAME} from disc)");
-    } else {
-        logging::info!(target: "movies", "{selection}");
-    }
+    logging::info!(target: "movies", "{line}");
     let attract = crate::attract::Attract::new(Arc::clone(&hle), asset);
     (mode, hle, attract)
+}
+
+/// The browser's movies: the disc's `.bik` files (`files`, from
+/// [`disc_files`] over the kernel's VFS) with their sound in `mixer`, or
+/// skip mode when the disc has none. The log line is the native hosts'.
+#[cfg(feature = "movie-player")]
+pub fn install_from_disc(
+    rt: &runtime::Runtime,
+    files: &[(String, vfs::FileSource)],
+    mixer: Option<Arc<Mutex<audio::Mixer>>>,
+) -> (bink_hle::Mode, Arc<bink_hle::BinkHle>) {
+    let bik = bik_source(files);
+    if bik.is_empty() {
+        let hle = bink_hle::BinkHle::skip_only();
+        rt.edit_dispatch(|d| {
+            bink_hle::register_skip(d, &hle);
+        });
+        logging::info!(target: "movies", "skip (none on the disc)");
+        return (bink_hle::Mode::Skip, hle);
+    }
+    let line = format!("playback ({bik})");
+    let hle = with_source(Some(Arc::new(bik)), mixer);
+    let mut mode = bink_hle::Mode::Skip;
+    rt.edit_dispatch(|d| mode = bink_hle::register(d, &hle).0);
+    logging::info!(target: "movies", "{line}");
+    (mode, hle)
 }
 
 /// Registers the wrapper's skip stub in a build without movie playback.
@@ -403,9 +276,8 @@ pub fn install(
 pub fn install(
     rt: &runtime::Runtime,
     _movies: &Movies,
-    _disc: &Path,
-    _disc_files: Vec<(String, vfs::HostFile)>,
-    _prepare_missing_attract: bool,
+    _disc: &std::path::Path,
+    _disc_files: Vec<(String, vfs::FileSource)>,
     why_off: Option<&str>,
     _mixer: Option<Arc<std::sync::Mutex<audio::Mixer>>>,
 ) -> (
@@ -447,17 +319,67 @@ mod tests {
             bink_hle::Selection::NoneInstalled(dir.clone())
         );
         let rt = runtime::Runtime::new(runtime::Guest::new(), runtime::Dispatch::default());
-        let (mode, hle, _) = install(
-            &rt,
-            &Movies::Dir(dir.clone()),
-            &disc,
-            Vec::new(),
-            false,
-            None,
-            None,
-        );
+        let (mode, hle, _) = install(&rt, &Movies::Dir(dir.clone()), &disc, Vec::new(), None, None);
         assert_eq!(mode, bink_hle::Mode::Skip);
         assert!(!hle.has_source());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A made-up Bink 1 header: `frames` frames of 32 x 16, no sound.
+    fn bik(frames: u32) -> Vec<u8> {
+        let head = 44 + (frames as usize + 1) * 4;
+        let packet = 8usize;
+        let size = head + frames as usize * packet;
+        let mut b = b"BIKi".to_vec();
+        for v in [size as u32 - 8, frames, packet as u32, frames, 32, 16, 2997, 100, 0, 0] {
+            b.extend(v.to_le_bytes());
+        }
+        for i in 0..=frames {
+            b.extend(((head + i as usize * packet) as u32 | u32::from(i == 0)).to_le_bytes());
+        }
+        b.resize(size, 0);
+        b
+    }
+
+    #[test]
+    fn the_disc_movies_play_before_any_transcode() {
+        let dir = std::env::temp_dir().join(format!("boot-movies-glue-disc-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let disc = dir.join("no-such.iso");
+        let files = vec![
+            (INTRO_NAME.to_string(), vfs::FileSource::Memory(bik(3).into())),
+            (ATTRACT_NAME.to_string(), vfs::FileSource::Memory(bik(5).into())),
+        ];
+        let source = bik_source(&files);
+        assert_eq!(source.names(), [INTRO_NAME, ATTRACT_NAME]);
+        let none = bink_hle::Selection::NoneInstalled(dir.clone());
+        assert_eq!(
+            describe(&source, &none),
+            "playback (2 from the disc: intro_60, attract_60)"
+        );
+        let transcoded = bink_hle::Selection::Playback { dir: dir.clone(), names: vec![CREDITS_NAME.into()] };
+        assert_eq!(
+            describe(&source, &transcoded),
+            "playback (2 from the disc: intro_60, attract_60; 1 transcoded: credits_60)"
+        );
+        assert_eq!(describe(&bink_hle::BikSource::new(), &none), none.to_string());
+
+        let rt = runtime::Runtime::new(runtime::Guest::new(), runtime::Dispatch::default());
+        let (mode, hle, _) = install(&rt, &Movies::Dir(dir.clone()), &disc, files.clone(), None, None);
+        assert_eq!(mode, bink_hle::Mode::Playback);
+        assert!(hle.has_source());
+        // Off and a skipping run ignore the disc.
+        let (mode, _, _) = install(&rt, &Movies::Off, &disc, files.clone(), None, None);
+        assert_eq!(mode, bink_hle::Mode::Skip);
+        let (mode, _, _) = install(&rt, &Movies::Auto, &disc, files.clone(), Some("lockstep"), None);
+        assert_eq!(mode, bink_hle::Mode::Skip);
+        // The browser's install: the disc's or nothing.
+        let (mode, hle) = install_from_disc(&rt, &files, None);
+        assert_eq!(mode, bink_hle::Mode::Playback);
+        assert!(hle.has_source());
+        let (mode, _) = install_from_disc(&rt, &[], None);
+        assert_eq!(mode, bink_hle::Mode::Skip);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -497,7 +419,7 @@ mod tests {
         let mut registry = hooks::Registry::new(hooks::Switches::defaults());
         let attract = crate::attract::Attract::new(
             bink_hle::BinkHle::skip_only(),
-            AttractAsset::new(AssetStatus::Preparing),
+            AttractAsset::new(AssetStatus::Unavailable("no movie".into())),
         );
         attract.install(&mut registry, Some(&agent)).unwrap();
         let (tx, rx) = std::sync::mpsc::sync_channel(4);
@@ -512,7 +434,7 @@ mod tests {
         let state = &reply["result"];
         assert_eq!(state["enabled"], true);
         assert_eq!(state["state"], "idle");
-        assert_eq!(state["asset"], json!({"state": "preparing"}));
+        assert_eq!(state["asset"], json!({"state": "unavailable", "reason": "no movie"}));
         assert_eq!(state["timer"]["idle_ms"], 3_000);
         assert_eq!(state["timer"]["music_allowed"], true);
         assert_eq!(state["timer"]["attract_timeout_ms"], 80_000);
@@ -523,54 +445,9 @@ mod tests {
     }
 
     #[test]
-    fn install_plan_is_intro_first_and_once() {
-        let all: Vec<String> = DISC_MOVIES.iter().map(|s| s.to_string()).collect();
-        let p = plan_install(&[], &all);
-        assert_eq!(p.blocking, vec![INTRO_NAME]);
-        assert_eq!(p.background, vec![CREDITS_NAME]);
-        // Once installed, nothing is planned: no second install.
-        assert_eq!(plan_install(&all, &all), InstallPlan::default());
-        // Only what the disc has is planned.
-        let p = plan_install(&[], &[ATTRACT_NAME.to_string()]);
-        assert_eq!(p, InstallPlan::default());
-        let p = plan_install(&[INTRO_NAME.to_string()], &all);
-        assert!(p.blocking.is_empty());
-    }
-
-    #[test]
-    fn install_runs_in_order_and_reports_missing_files() {
-        let file = |n: u64| vfs::HostFile {
-            generation: None,
-            path: "/d.iso".into(),
-            offset: n,
-            len: 1,
-        };
-        let files = vec![
-            (CREDITS_NAME.to_string(), file(2)),
-            (INTRO_NAME.to_string(), file(1)),
-        ];
-        let mut seen = Vec::new();
-        let out = run_in_order(&[INTRO_NAME, CREDITS_NAME, "x_60"], &files, |n, f| {
-            seen.push((n.to_string(), f.offset));
-            Ok(())
-        });
-        assert_eq!(seen, vec![(INTRO_NAME.into(), 1), (CREDITS_NAME.into(), 2)]);
-        assert!(out[2].1.is_err());
-        assert_eq!(vfs_path(INTRO_NAME), "\\Device\\CdRom0\\bink\\intro_60.bik");
-    }
-
-    #[test]
-    fn auto_install_switch_only_turns_off() {
-        assert!(auto_install_enabled(None));
-        assert!(auto_install_enabled(Some("1")));
-        assert!(!auto_install_enabled(Some("0")));
-        assert!(!auto_install_enabled(Some("off")));
-    }
-
-    #[test]
     fn level_boots_and_headless_runs_skip_unless_a_dir_is_named() {
         let dir = Movies::Dir("/m".into());
-        // A windowed menu boot plays what is installed.
+        // A windowed menu boot plays the movies.
         assert_eq!(why_off(&Movies::Auto, false, None, false), None);
         // A level boot or a headless run skips by default, with the reason.
         let level = why_off(&Movies::Auto, false, Some("01a_tutorial"), false).unwrap();
@@ -587,5 +464,6 @@ mod tests {
         assert_eq!(why_off(&Movies::Off, false, None, true), None);
         assert_eq!(Movies::Off.dir(), None);
         assert_eq!(dir.dir(), Some("/m".into()));
+        assert_eq!(vfs_path(INTRO_NAME), "\\Device\\CdRom0\\bink\\intro_60.bik");
     }
 }
