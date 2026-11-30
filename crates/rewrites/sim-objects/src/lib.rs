@@ -69,6 +69,7 @@ pub mod vehicle_steer;
 pub mod weapon;
 pub mod weapon_fire;
 pub mod x80;
+pub mod x86;
 pub mod xmm;
 pub mod view;
 pub mod wake;
