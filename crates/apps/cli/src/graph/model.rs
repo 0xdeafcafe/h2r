@@ -15,7 +15,7 @@ use anyhow::{Context, Result, bail};
 use serde_json::Value;
 
 /// Bumped when a table or column changes.
-pub const SCHEMA_VERSION: u32 = 1;
+pub const SCHEMA_VERSION: u32 = 2;
 
 /// Who runs a function in the current boot plans.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -60,8 +60,11 @@ pub struct Func {
 }
 
 /// `call`, `tail`, `branch`, `switch` (direct transfers), `ref` (the
-/// function's code holds the callee's address) and `vtable` (it names a table
-/// whose slot holds the callee).
+/// function's code holds the callee's address), `vtable` (it names a table
+/// whose slot holds the callee), `address_taken` (it holds an address inside
+/// a table of code pointers that stores the callee), `indirect` (a call
+/// through a constant table or variable that resolves to the callee) and
+/// `declared` (a Rust port's feature declares the callee as a guest call).
 pub const DIRECT_KINDS: &[&str] = &["call", "tail", "branch", "switch"];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -135,6 +138,17 @@ pub struct OwnerRow {
     pub source: String,
 }
 
+/// What `h2 graph clusters` and `core` compute for a function.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Metrics {
+    /// The community (1 and up, the largest first); 0 until `clusters` runs.
+    pub cluster: u32,
+    /// The k-core number over the undirected call graph.
+    pub kcore: u32,
+    /// Betweenness over the directed edges, times 1000 (rounded).
+    pub between: u64,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Model {
     pub meta: BTreeMap<String, String>,
@@ -144,6 +158,7 @@ pub struct Model {
     pub accesses: Vec<Acc>,
     pub regions: Vec<Region>,
     pub owners: Vec<OwnerRow>,
+    pub analysis: BTreeMap<u32, Metrics>,
 }
 
 const SCHEMA: &str = "
@@ -167,6 +182,8 @@ CREATE INDEX regions_addr ON regions(addr);
 CREATE TABLE owners(addr INTEGER NOT NULL, side TEXT NOT NULL, point TEXT NOT NULL,
   feature TEXT NOT NULL, label TEXT NOT NULL, kind TEXT NOT NULL, source TEXT NOT NULL);
 CREATE INDEX owners_addr ON owners(addr);
+CREATE TABLE analysis(addr INTEGER PRIMARY KEY, cluster INTEGER NOT NULL, kcore INTEGER NOT NULL,
+  betw INTEGER NOT NULL);
 ";
 
 fn q(s: &str) -> String {
@@ -235,8 +252,36 @@ impl Model {
                 q(&o.source)
             );
         }
+        s.push_str(&self.analysis_inserts());
         s.push_str("COMMIT;\n");
         s
+    }
+
+    fn analysis_inserts(&self) -> String {
+        let mut s = String::new();
+        for (a, x) in &self.analysis {
+            let _ = writeln!(s, "INSERT INTO analysis VALUES({a},{},{},{});", x.cluster, x.kcore, x.between);
+        }
+        s
+    }
+
+    /// Replaces the `analysis` table of the database at `path` with this
+    /// model's (what `clusters` and `core` write back).
+    pub fn save_analysis(&self, path: &Path) -> Result<()> {
+        let sql = format!("BEGIN;\nDELETE FROM analysis;\n{}COMMIT;\n", self.analysis_inserts());
+        let mut child = Command::new("sqlite3")
+            .arg(path)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .context("running sqlite3 (it ships with macOS; install it elsewhere)")?;
+        child.stdin.take().context("sqlite3 stdin")?.write_all(sql.as_bytes())?;
+        let out = child.wait_with_output()?;
+        if !out.status.success() {
+            bail!("sqlite3 failed: {}", String::from_utf8_lossy(&out.stderr));
+        }
+        Ok(())
     }
 
     /// Writes the database at `path`, replacing one that is there.
@@ -321,6 +366,9 @@ impl Model {
                 kind: s(&r, "kind"),
                 source: s(&r, "source"),
             });
+        }
+        for r in rows(path, "SELECT addr, cluster, kcore, betw FROM analysis")? {
+            m.analysis.insert(n(&r, "addr"), Metrics { cluster: n(&r, "cluster"), kcore: n(&r, "kcore"), between: r["betw"].as_u64().unwrap_or(0) });
         }
         Ok(m)
     }

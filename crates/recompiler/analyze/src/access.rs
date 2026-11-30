@@ -463,6 +463,18 @@ mod tests {
     }
 
     #[test]
+    fn a_call_through_a_table_address_loaded_from_a_constant_names_the_slot() {
+        let mut c = vec![0xB9]; // mov ecx, G
+        c.extend(abs(G));
+        c.extend([0xFF, 0x51, 0x08]); // call [ecx+8]
+        c.push(0xC3);
+        let f = facts_of(&c);
+        assert_eq!(f.indirect_calls.len(), 1);
+        // The slot's address: `tables::resolve` reads the function it stores.
+        assert_eq!(f.indirect_calls[0].via, CallVia::Variable(G + 8));
+    }
+
+    #[test]
     fn a_function_pointer_variable_and_an_unknown_call_are_told_apart() {
         let mut c = vec![0xFF, 0x15]; // call [G]
         c.extend(abs(G));
