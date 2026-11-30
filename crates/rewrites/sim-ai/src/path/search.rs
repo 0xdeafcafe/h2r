@@ -17,7 +17,8 @@
 //! | the route's smoothing | `2c2060`, `2c2a70`, `2c3030` | not yet |
 //! | tangent geometry over discs | `2c0c40`, `2c1c00`, `2c1d90`, `2c2740`, `2c2910` | [`tangent_frame`], [`first_disc_within`], [`tangent_directions`], [`tangent_point`], [`tangent_apex`] |
 //! | the search's open list | `2c3550`, `2c35c0`, `2c3cc0` | [`OpenList::sift_up`], [`OpenList::sift_down`], [`Nodes::close_chain`] |
-//! | the search | `2c3680`, `2c3900`, `2c39f0`, `2c3d40`, `2c4030`, `2c41b0` | not yet |
+//! | the search block | `2c3680`, `2c3900`, `2c39f0`, `2c3d40`, `2c4030` | [`super::block::Search`]: `add_node`, `start`, `expand`, `step`, `run` |
+//! | the route search | `2c41b0` | [`super::route::plan`] |
 //!
 //! The evidence for the name: every global the region reads is a float constant of geometry
 //! (`1.0`, `0.0`, `-1.0`, `1e-4`, `4.0`) or the pathfinding block, the discs are 20-byte records
@@ -45,7 +46,7 @@ pub const PORTS: &[Port] = &[];
 pub const ENTRIES: &[crate::entry::Entry] = &[];
 
 /// `[0x45dbdc]`: `1e-4`, the length under which a direction is taken as none.
-const CLOSE_BITS: u32 = 0x38d1_b717;
+pub(crate) const CLOSE_BITS: u32 = 0x38d1_b717;
 /// `[0x45dfa0]`: `1/256`, added to a radius before the tangent is taken.
 const RADIUS_EPSILON: f32 = 0.003_906_25;
 /// `[0x45dc10]`: `4.0`.
@@ -55,14 +56,21 @@ const DEFAULT_DIRECTION: [f32; 2] = [0.0, 1.0];
 
 /// Whether `1e-4` is above `|root|`: `fld [0x45dbdc]; fcomip st, st(1); ja` after `fabs`, on the
 /// unrounded x87 value.
-fn is_close(root: f64) -> bool {
+pub(crate) fn is_close(root: f64) -> bool {
     f64::from(f32::from_bits(CLOSE_BITS)) > root.abs()
 }
 
-/// An obstacle disc of the route: retail's 20-byte element holds two words this region never
-/// reads, then the centre and the radius (`+8`, `+0xc`, `+0x10`).
+/// An obstacle disc of the route: retail's 20-byte element is a flag word (`+0`), the sector the disc
+/// stands in (`+2`), a tag (`+4`), then the centre and the radius (`+8`, `+0xc`, `+0x10`).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Disc {
+    /// `+0`: bit 0 and bit 3 are counted in the set's header, bit 1 marks a disc near the goal
+    /// (`2c3900`).
+    pub flags: u16,
+    /// `+2`: the sector, -1 for none.
+    pub sector: i16,
+    /// `+4`.
+    pub tag: u32,
     pub x: f32,
     pub y: f32,
     pub radius: f32,
@@ -229,12 +237,28 @@ pub fn tangent_apex(a: [f32; 2], p0: [f32; 2], p1: [f32; 2], q: [f32; 2], radius
     [unit[0] * radius + p0[0], unit[1] * radius + p0[1]]
 }
 
-/// One node of the search: retail's 52-byte element (`0x34`). The fields the open list and
-/// [`Nodes::close_chain`] read are named; the rest of the element is the search's own
-/// (`2c3680` to `2c41b0`).
+/// One node of the search: retail's 52-byte element (`0x34`), made by `2c3680`
+/// ([`crate::path::block::Search::add_node`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Node {
-    /// `+0x24`: the cost the open list orders by.
+    /// `+0`, `+4`: where the node is.
+    pub pos: [f32; 2],
+    /// `+8`: the word the route's caller handed in with the point (a tag the sweeps pass on).
+    pub aux: u32,
+    /// `+0xc`, `+0x10`: the unit direction to the goal (the raw difference when the goal is closer than
+    /// `1e-4`).
+    pub dir: [f32; 2],
+    /// `+0x14`: the distance to the goal (0 when closer than `1e-4`).
+    pub to_goal: f32,
+    /// `+0x18`: the sector the node's disc stands in, -1 for none.
+    pub sector: i16,
+    /// `+0x1a`: the disc the node hangs on, -1 for none.
+    pub disc: i16,
+    /// `+0x1c`: which tangent of the disc made it.
+    pub side: bool,
+    /// `+0x1e`, `+0x20`: the child a side of the node has, -1 for none.
+    pub children: [i16; 2],
+    /// `+0x24`: the cost the open list orders by: [`Node::to_goal`] plus the length travelled.
     pub cost: f32,
     /// `+0x28`: the parent node, -1 for the root.
     pub parent: i16,
@@ -250,7 +274,22 @@ pub struct Node {
 
 impl Default for Node {
     fn default() -> Self {
-        Self { cost: 0.0, parent: -1, limit: 0, closed_children: 0, link: -1, closed: false }
+        Self {
+            pos: [0.0; 2],
+            aux: 0,
+            dir: [0.0; 2],
+            to_goal: 0.0,
+            sector: -1,
+            disc: -1,
+            side: false,
+            children: [-1; 2],
+            cost: 0.0,
+            parent: -1,
+            limit: 0,
+            closed_children: 0,
+            link: -1,
+            closed: false,
+        }
     }
 }
 
@@ -366,7 +405,7 @@ mod tests {
         let nodes = nodes(&[9.0, 1.0, 2.0, 3.0]);
         let mut list = OpenList { open: vec![0, 1, 2, 3] };
         list.sift_down(&nodes, 0);
-        assert_eq!(list.open, vec![1, 0, 2, 3]);
+        assert_eq!(list.open, vec![1, 3, 2, 0]);
         let mut list = OpenList { open: vec![0, 1, 2, 3] };
         list.sift_down(&nodes, 4);
         assert_eq!(list.open, vec![0, 1, 2, 3]);
@@ -380,7 +419,8 @@ mod tests {
         nodes.nodes[0].limit = 2;
         nodes.nodes[1].limit = 1;
         nodes.close_chain(2, 7);
-        assert!(nodes.nodes[2].closed && nodes.nodes[1].closed && nodes.nodes[0].closed);
+        assert!(nodes.nodes[2].closed && nodes.nodes[1].closed && !nodes.nodes[0].closed);
+        assert_eq!(nodes.nodes[1].link, 7);
         assert_eq!(nodes.nodes[2].link, 7);
         assert_eq!(nodes.nodes[0].closed_children, 1);
         assert_eq!(nodes.result, -1);
@@ -395,7 +435,10 @@ mod tests {
 
     #[test]
     fn the_first_disc_that_reaches_the_point() {
-        let discs = [Disc { x: 10.0, y: 0.0, radius: 1.0 }, Disc { x: 0.5, y: 0.0, radius: 1.0 }];
+        let discs = [
+            Disc { x: 10.0, y: 0.0, radius: 1.0, ..Disc::default() },
+            Disc { x: 0.5, y: 0.0, radius: 1.0, ..Disc::default() },
+        ];
         assert_eq!(first_disc_within(&discs, -1, [0.0, 0.0], 0.0), 1);
         assert_eq!(first_disc_within(&discs, 1, [0.0, 0.0], 0.0), -1);
     }

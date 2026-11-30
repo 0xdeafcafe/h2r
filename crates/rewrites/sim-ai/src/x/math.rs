@@ -28,18 +28,5 @@ pub fn f2b400(_cx: &mut AiCx, v: &mut [f32; 3]) -> f32 {
 /// returns 0. Otherwise each component is multiplied by `[0x45dbc0] / length` (`1.0`), the
 /// length stored as an `f32`, in the SSE unit.
 pub fn f30bf0(_cx: &mut AiCx, v: &mut [f32; 3]) -> f32 {
-    let x = fp::x87();
-    let (a, b, c) = (fp::ld(&x, v[0]), fp::ld(&x, v[1]), fp::ld(&x, v[2]));
-    let sum = x.add(x.add(x.mul(a, a), x.mul(b, b)), x.mul(c, c));
-    let root = x.sqrt(sum);
-    let length = f32::from_bits(x.store32(root));
-    let epsilon = fp::ld(&x, f32::from_bits(0x38d1_b717));
-    if fp::above(&x, epsilon, x.abs(root)) {
-        return 0.0;
-    }
-    let inverse = 1.0f32 / length;
-    v[0] *= inverse;
-    v[1] *= inverse;
-    v[2] *= inverse;
-    length
+    fp::normalise3(v)
 }

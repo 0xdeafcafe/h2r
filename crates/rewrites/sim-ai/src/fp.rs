@@ -58,3 +58,24 @@ pub fn rand_range(x: &X87, rng: &mut sim_world::Rng, lo: f32, hi: f32) -> St {
     let span = x.sub(ld(x, hi), ld(x, lo));
     x.add(x.mul(r, span), ld(x, lo))
 }
+
+/// `30bf0` (a vector of three floats, normalised in place; the length returned): the squared length
+/// is summed on the x87 in `x*x + y*y + z*z` order, its root is the length, and a magnitude under
+/// `[0x45dbdc]` (`1e-4`) leaves the vector as it is and returns 0. Otherwise each component is
+/// multiplied by `[0x45dbc0] / length` (`1.0`), the length stored as an `f32`, in the SSE unit.
+pub fn normalise3(v: &mut [f32; 3]) -> f32 {
+    let x = x87();
+    let (a, b, c) = (ld(&x, v[0]), ld(&x, v[1]), ld(&x, v[2]));
+    let sum = x.add(x.add(x.mul(a, a), x.mul(b, b)), x.mul(c, c));
+    let root = x.sqrt(sum);
+    let length = f32::from_bits(x.store32(root));
+    let epsilon = ld(&x, f32::from_bits(0x38d1_b717));
+    if above(&x, epsilon, x.abs(root)) {
+        return 0.0;
+    }
+    let inverse = 1.0f32 / length;
+    v[0] *= inverse;
+    v[1] *= inverse;
+    v[2] *= inverse;
+    length
+}
