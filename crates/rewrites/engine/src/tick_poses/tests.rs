@@ -143,3 +143,64 @@ fn a_build_that_leaves_bit_30_is_counted() {
     assert_eq!(r.calls.len(), 1);
     assert!(stats().left_dirty > before);
 }
+
+const TAGS: u32 = 0x8000;
+const DEFINITION: u32 = 0x9000;
+const MODEL: u32 = 0xa000;
+const RENDER_MODEL: u32 = 0xb000;
+const NODES: u32 = 0xc000;
+
+/// One biped whose model has three nodes, node 2 (parent 1) render-only.
+fn render_only_pool() -> FakeGuest {
+    let mut g = pool(&[(1, DIRTY, NONE)]);
+    let body = body_at(0);
+    g.put_u32(points::TAG_ENTRIES.base, TAGS);
+    for (index, data) in [(1, DEFINITION), (2, MODEL), (3, RENDER_MODEL)] {
+        g.put_u32(TAGS + index * 16 + 8, data);
+    }
+    g.put_u32(body, 0xe000_0001).put_u16(body + 0x110, 3 * 0x20).put_u16(body + 0x112, 0x80);
+    g.put_u16(body + 0x116, 0xe0).put_u16(body + 0x12a, 0x40);
+    g.put_u8(DEFINITION, 0).put_u32(DEFINITION + 0x38, 0xe001_0002);
+    g.put_u32(MODEL + 4, 0xe002_0003).put_u32(MODEL + 0xa4, 1 << 2);
+    g.put_u32(RENDER_MODEL + 0x4c, NODES).put_u16(NODES + 2 * 0x60 + 4, 1);
+    g
+}
+
+/// `0x000bd090` with a render-only node mask sets bit 30 again
+/// (`0x000bd365`); retail's setup then evaluates the pose at `0x000bd7b2`.
+/// The phase does that evaluation itself: bit 30 cleared before the
+/// animate (`0x000bdb60`, called as `0x000bd7b5` calls it), then the
+/// render-only node's matrix built and composed with its parent's.
+#[test]
+fn a_build_that_leaves_render_only_nodes_evaluates_them_and_ends_clean() {
+    let body = body_at(0);
+    let before = stats().render_only;
+    let r = phase(render_only_pool(), |c, m| {
+        if c.target == ANIMATE {
+            assert_eq!(m.u32(body + BODY_FLAGS).unwrap() & DIRTY, 0, "bit 30 is cleared before the animate");
+        }
+        Regs::default()
+    });
+    let out = body + 0xe0 + 2 * 0x34;
+    let calls: Vec<_> = r.calls.iter().map(|c| (c.target, c.eax, c.ecx, c.edx, c.esi, c.args.clone())).collect();
+    assert_eq!(
+        calls,
+        [
+            (points::OBJECT_NODE_MATRICES.base, None, None, None, None, vec![handle(1, 0)]),
+            (ANIMATE, Some(3), Some(MODEL + 0xa4), Some(handle(1, 0)), None, vec![RENDER_MODEL, body + 0x40, body + 0x80]),
+            (points::OBJECT_POSE_MATRIX.base, None, None, Some(out), Some(NODES + 2 * 0x60), vec![out, body + 0x80 + 2 * 0x20]),
+            (points::OBJECT_TRANSFORM_COMPOSE.base, None, Some(body + 0xe0 + 0x34), Some(out), None, vec![out]),
+        ]
+    );
+    assert_eq!(r.guest.u32(body + BODY_FLAGS).unwrap() & DIRTY, 0);
+    assert!(stats().render_only > before);
+}
+
+#[test]
+fn a_biped_holding_its_pose_is_not_evaluated() {
+    let mut g = render_only_pool();
+    g.put_u8(body_at(0) + 0x34b, 1);
+    assert_eq!(render_only(&g, handle(1, 0)), None);
+    let r = phase(g, |_, _| Regs::default());
+    assert_eq!(r.calls.len(), 1, "only the build");
+}
