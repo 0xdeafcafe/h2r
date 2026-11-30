@@ -37,6 +37,19 @@ and maps come from each visitor's own disc.
 `web/src/halo2/roomCredits.json` mirrors the room's rows for the build
 scripts to write into.
 
+## Numbers read from the original Xbox dashboard
+
+The 3D dashboard (`web/src/xdash/`, [xdash.md](docs/live/web/xdash.md))
+ships no content of the original's: every mesh, shader, glyph and sound is
+this project's own. What it takes from the original is numbers: sizes,
+positions, colours, timings and formulas.
+
+| What | Where from | In |
+|---|---|---|
+| The main menu's layout: each group's transform, part and material, in draw order; the four item pin positions, the selection turns and the attract's start positions | The retail dashboard's scene and script (`MainMenu5/default.xap`, `default.xap`), read from the owner's own console drive | `layout.ts`, `menu.ts` |
+| The parts' sizes: outlines, holes, thicknesses, lathe profiles and tube centrelines, measured from the retail meshes | The retail `MainMenu5.xip`, from the owner's own drive | `parts.ts` |
+| The materials' colours and formulas, the transform and draw rules, the projection, the camera drift and the wall's sizes | Theseus, the reverse-engineered documentation of the dashboard (`materials_retail.inl`, `SceneGroups.md`, `AnimationNodes.md`) | `falloff.ts`, `materials.ts`, `menu.ts`, `scene.ts`, `wall.ts` |
+
 ## Code linked into the game, under the GPL
 
 Not in this repository: crates fetched at build time and linked into the

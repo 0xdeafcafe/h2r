@@ -1,0 +1,267 @@
+// The main menu's parts (docs/live/web/xdash.md, "The parts"): every shape
+// the scene places, built here. Each is one of a few kinds: a flat plate (an
+// outline, its holes and its thickness, edges rounded), a lathe (a profile
+// turned round an axis), a tube (a centreline and a radius), a sphere band
+// hollowed by a cylinder, or a disc. The outlines, profiles and centrelines
+// are measured sizes of the retail parts (THIRD_PARTIES.md), a few points
+// each; the surfaces are this project's.
+
+import * as THREE from "three";
+
+type V2 = readonly [number, number];
+type V3 = readonly [number, number, number];
+
+/** A flat plate: an outline and round holes in the plane of two axes, and
+ * its thickness along the third, from `lo` to `hi`. */
+interface Plate {
+  kind: "plate";
+  /** The plane the outline's points lie in (x, z); the thickness runs along y. */
+  axes: "xz";
+  outline: V2[];
+  holes?: (readonly [number, number, number])[];
+  lo: number;
+  hi: number;
+  /** A smooth outline (a spline through the points) rather than straight sides. */
+  smooth?: boolean;
+}
+
+/** A lathe: (radius, height) points turned round the y axis, `sides` round. */
+interface Lathe {
+  kind: "lathe";
+  profile: V2[];
+  sides: number;
+  /** Turn the result so the axis runs along z, centred here (x, y). */
+  zAxisAt?: V2;
+}
+
+/** A tube of this radius along a smooth curve through the points. */
+interface Tube {
+  kind: "tube";
+  points: V3[];
+  radius: number;
+}
+
+/** A band of a sphere of radius `r`, `lat` degrees each side of its equator
+ * and from `az` to `az2` degrees round its axis, hollowed by the cylinder
+ * its edges meet. */
+interface Shell {
+  kind: "shell";
+  r: number;
+  lat: number;
+  az: V2;
+}
+
+interface Disc {
+  kind: "disc";
+  r: number;
+}
+
+export type Part = Plate | Lathe | Tube | Shell | Disc;
+
+const bar = (notch: V2[]): V2[] => [
+  [-12.63, -8.88], [-8.06, -8.88], [-7.19, -8.23], [2.82, -8.23], [3.03, -8.01], [3.03, -3.44], [2.6, -2.79], [-1.53, -2.79], [-2.19, -3.44],
+  ...notch,
+  [-13.5, -8.01],
+];
+
+export const PARTS: Record<string, Part> = {
+  // The orb's pod.
+  shell09: { kind: "shell", r: 27.4, lat: 39.5, az: [191, 270] },
+  shell10: { kind: "shell", r: 26.85, lat: 28.5, az: [122.6, 270] },
+  shell11: { kind: "shell", r: 28.3, lat: 44.8, az: [240, 270] },
+  socketOuter: {
+    kind: "lathe", sides: 20,
+    profile: [[0, -2.81], [16.54, -2.81], [15.83, -0.66], [12.58, 3.39], [11.13, 5.08], [11.13, 6.78], [11.91, 8.41], [11.91, 10.22], [11.13, 11.86], [11.13, 13.55], [12.47, 15.24], [12.58, 16.94], [0, 16.94]],
+  },
+  socketInner: {
+    kind: "lathe", sides: 20,
+    profile: [[0, -0.41], [13.09, -0.41], [12.38, 0.57], [9.13, 4.42], [7.68, 5.08], [7.68, 6.78], [8.46, 8.41], [8.46, 10.22], [7.68, 11.86], [7.68, 13.55], [9.02, 15.24], [9.13, 16.94], [0, 16.94]],
+  },
+  claw: {
+    kind: "plate", axes: "xz", lo: -13, hi: 0, smooth: true,
+    outline: [[-3.7, 19.5], [4.7, 20.1], [13.1, 20.1], [14.2, 18.3], [14.2, 2.7], [9.3, -1.1], [4, -5.7], [0.9, -12.6], [-0.6, -23.3], [-0.1, -30.6], [-3.2, -24.8], [-7.5, -15.6], [-10.1, -4.9], [-10.2, 2.7], [-9, 10.3], [-6.7, 16.1]],
+    holes: [[0.5, 9.7, 2.75], [-3.5, 0.7, 1.83]],
+  },
+  disc: { kind: "disc", r: 28 },
+
+  // The large X behind the menu, and its ring.
+  linkPlate: {
+    kind: "plate", axes: "xz", lo: -2.51, hi: 0,
+    outline: [[3.57, -4.43], [6.7, -3.9], [6.11, 1.13], [5.52, 1.61], [1.97, 3.2], [-1.22, 3.79], [-4.12, 3.56], [-6.07, 2.49], [-6.19, 1.49], [-5.48, 0.42], [-2.52, 0.6], [-0.69, -0.05], [1.38, -1.53]],
+    holes: [[3.87, -1.1, 1.12], [-0.21, 1.72, 0.9], [-4.82, 1.63, 0.59]],
+  },
+  linkPlateMirror: {
+    kind: "plate", axes: "xz", lo: 0, hi: 2.51,
+    outline: [[1.4, -3.81], [3.35, -3.75], [5.72, -2.8], [6.19, -2.33], [6.25, -1.68], [5.66, -0.55], [4.95, -0.32], [2.58, -0.61], [0.16, 0.33], [-1.26, 1.4], [-3.57, 4.47], [-6.7, 3.88], [-6.11, -1.09], [-5.76, -1.44], [-2.15, -3.16]],
+    holes: [[0.15, -1.79, 0.9], [4.76, -1.69, 0.59], [-3.93, 1.04, 1.12]],
+  },
+  ring: {
+    kind: "plate", axes: "xz", lo: -2.49, hi: 0, smooth: true,
+    outline: Array.from({ length: 24 }, (_, i) => [10.59 + 11.85 * Math.cos((i / 24) * 2 * Math.PI), -12.62 + 11.85 * Math.sin((i / 24) * 2 * Math.PI)] as const),
+    holes: [[10.59, -12.62, 10.11]],
+  },
+
+  // A menu item.
+  pin: { kind: "lathe", sides: 16, profile: [[0, 0], [0.3, 0], [0.41, 0.1], [0.41, 2.6], [0.3, 2.7], [0, 2.7]] },
+  armPin: { kind: "lathe", sides: 16, profile: [[0, 0], [0.32, 0], [0.42, 0.15], [0.42, 1.9], [0.32, 2.05], [0, 2.05]] },
+  crescent: {
+    kind: "plate", axes: "xz", lo: 0, hi: 1.95, smooth: true,
+    outline: [[-0.82, -5.95], [-0.56, -5.54], [-0.87, -4.25], [-0.87, -3.06], [0.37, 0.19], [-0.41, 0.76], [-1.08, 2.1], [-1.13, 2.98], [-0.67, 4.37], [-0.67, 4.99], [-0.92, 5.3], [-1.59, 5.35], [-2.16, 5.04], [-3.09, 2.77], [-3.35, 1.02], [-3.35, -1], [-3.04, -2.75], [-2.47, -4.09], [-1.7, -5.28]],
+  },
+  podSupport: {
+    kind: "plate", axes: "xz", lo: 0, hi: 2.5,
+    outline: [[-1.55, -2.55], [0.3, -2.5], [2.47, -2.02], [4.16, -1.33], [5.81, -0.27], [3.95, -0.65], [1.78, -0.49], [-0.07, 0.41], [-1.29, 1.74], [-1.98, 3.11], [-5.74, 3.17], [-5.79, 0.15], [-5.53, -0.86], [-3.67, -2.02]],
+    holes: [[-1.24, -1.02, 0.59], [-3.44, -0.1, 0.83]],
+  },
+  nozzle: { kind: "lathe", sides: 18, profile: [[0, -5.79], [1.04, 3.07], [1.93, 4.15], [1.93, 9.05], [1.5, 9.22], [1.5, 11.52], [0, 11.52]] },
+  dial: { kind: "lathe", sides: 8, profile: [[0, 0], [2.07, 0], [2.07, 1.76], [3.18, 2.8], [3.18, 5.97], [2.07, 7.04], [0, 7.04]] },
+  panelSupport: {
+    kind: "plate", axes: "xz", lo: -1.01, hi: -0.15,
+    outline: [[1.79, -11.45], [2.32, -11.45], [2.45, -11.27], [2.41, -5.89], [3.06, -5.19], [3.06, -3.14], [1.75, -1.87], [0.13, -1.87], [-0.96, -2.96], [1.05, -2.92], [1.62, -3.44], [1.66, -11.19]],
+    holes: [[2.14, -3.16, 0.16], [1.52, -2.57, 0.15]],
+  },
+  // The bars, each with its own notches along the bottom edge.
+  games_metapanel: { kind: "plate", axes: "xz", lo: -0.29, hi: 0.82, outline: bar([[-44.6, -3.44], [-44.6, -8.01], [-44.38, -8.23], [-43.95, -8.01], [-43.73, -8.23], [-36.34, -8.23], [-36.12, -8.01]]) },
+  music_metapanel: { kind: "plate", axes: "xz", lo: -0.29, hi: 0.82, outline: bar([[-32.86, -3.44], [-33.07, -3.66], [-44.6, -3.66], [-44.6, -8.01], [-44.38, -8.23], [-43.95, -8.01], [-43.73, -8.23], [-36.34, -8.23], [-36.12, -8.01]]) },
+  settings_text_metapanel: { kind: "plate", axes: "xz", lo: -0.29, hi: 0.82, outline: bar([[-44.6, -3.44], [-44.6, -7.79], [-44.38, -8.01]]) },
+  // The wires from each pod to its bar.
+  games_tube: { kind: "tube", radius: 0.017, points: [[-0.2, 0.04, -4.16], [-0.2, -0.27, -4.19], [-0.18, -0.55, -4.25], [-0.11, -0.92, -4.48], [-0.17, -1.12, -4.69], [-0.43, -1.41, -4.91], [-0.52, -1.59, -5.06], [-0.48, -1.78, -5.29], [-0.3, -2.02, -5.61], [-0.19, -2.34, -5.91], [-0.25, -2.6, -6.08], [-0.44, -3, -6.27], [-0.76, -3.45, -6.54], [-1.1, -3.6, -6.69], [-1.55, -3.65, -6.79], [-2.03, -3.66, -6.85]] },
+  games_tube_0: { kind: "tube", radius: 0.016, points: [[-0.66, 0.05, -3.73], [-0.72, -0.27, -3.76], [-0.83, -0.23, -3.83], [-1.15, 0.44, -4.07], [-1.35, 0.89, -4.31], [-1.41, 0.9, -4.5], [-1.39, 0.66, -4.64], [-1.27, -0.03, -4.82], [-0.99, -1.49, -5.06], [-0.9, -1.99, -5.24], [-1.04, -1.52, -5.34], [-1.27, -0.99, -5.37], [-1.4, -0.95, -5.39], [-1.51, -1.32, -5.4], [-1.56, -1.7, -5.31], [-1.55, -1.8, -5.14], [-1.58, -1.77, -4.91], [-1.71, -1.78, -4.84], [-1.91, -1.92, -4.93], [-2.23, -2.32, -5.49], [-2.47, -2.54, -5.97], [-2.63, -2.43, -6.07], [-2.75, -1.9, -5.68]] },
+  music_tube: { kind: "tube", radius: 0.025, points: [[-0.68, -0.06, -3.77], [-0.77, -0.28, -3.81], [-1, 0.09, -3.96], [-1.25, 0.68, -4.18], [-1.4, 0.94, -4.45], [-1.34, 0.34, -4.74], [-1.03, -1.24, -5.02], [-0.9, -1.85, -5.2], [-0.95, -1.57, -5.31], [-1.21, -0.61, -5.37], [-1.4, -0.35, -5.39], [-1.53, -0.79, -5.4], [-1.57, -1.2, -5.31], [-1.56, -1.6, -4.99], [-1.68, -1.76, -4.84], [-2.01, -2.02, -5.06], [-2.43, -2.48, -5.89], [-2.61, -2.48, -6.14], [-2.75, -2.17, -6.02], [-2.81, -1.85, -5.76]] },
+  music_tube_0: { kind: "tube", radius: 0.025, points: [[-0.2, -0.03, -4.17], [-0.2, -0.38, -4.21], [-0.16, -0.68, -4.31], [-0.12, -1.03, -4.61], [-0.48, -1.48, -4.96], [-0.55, -1.69, -5.21], [-0.39, -2.08, -5.8], [-0.35, -2.34, -6.09], [-0.47, -2.71, -6.32], [-0.97, -3.46, -6.73], [-1.4, -3.63, -6.88], [-2.11, -3.65, -6.94]] },
+  settings_tube: { kind: "tube", radius: 0.025, points: [[-0.2, -0.03, -4.17], [-0.2, -0.38, -4.22], [-0.13, -0.79, -4.47], [-0.17, -1.12, -4.89], [-0.48, -1.49, -5.18], [-0.57, -1.8, -5.43], [-0.43, -2.69, -6.2], [-0.47, -3.1, -6.46], [-0.77, -3.65, -6.73], [-1.09, -3.87, -6.84], [-1.35, -3.87, -6.87], [-2.18, -3.66, -6.87]] },
+  settings_tube_0: { kind: "tube", radius: 0.025, points: [[-0.68, -0.06, -3.84], [-0.77, -0.28, -3.88], [-1, 0.09, -4.02], [-1.25, 0.68, -4.22], [-1.4, 0.94, -4.46], [-1.34, 0.34, -4.74], [-1.03, -1.24, -5.03], [-0.9, -1.85, -5.27], [-0.95, -1.57, -5.45], [-1.21, -0.61, -5.65], [-1.4, -0.35, -5.72], [-1.53, -0.79, -5.74], [-1.57, -1.2, -5.65], [-1.56, -1.6, -5.35], [-1.68, -1.76, -5.21], [-2.01, -2.02, -5.39], [-2.47, -2.49, -6], [-2.67, -2.5, -6.12], [-2.82, -2.19, -5.93], [-2.87, -1.88, -5.66]] },
+
+  // The select probe and its long tube.
+  probe: { kind: "lathe", sides: 16, zAxisAt: [56.26, -9.35], profile: [[0, -7.4], [1.38, -6.99], [1.37, -5.78], [0.83, -5.18], [0.83, -4.46], [1.66, -3.78], [1.66, 1.77], [1.13, 2.54], [0.25, 5.95], [0, 7.01]] },
+  probeArm: {
+    kind: "plate", axes: "xz", lo: -9.35, hi: -8.81,
+    outline: [[54.99, -2.83], [57.24, -2.03], [57.22, 0.42], [56.63, 0], [56.33, -1], [55.21, -1.8], [54.27, -1.3], [54.02, 3.2], [53.69, 0.89], [53.57, -1.55]],
+  },
+  Main_select_tube: { kind: "tube", radius: 0.8, points: [[-53.04, 0.35, -46.17], [-45.05, -0.22, -49.82], [-39.54, -0.25, -51.55], [-26.91, 0.81, -53], [-19.3, 2.26, -52.59], [-11.31, 4.38, -51.29], [-3.68, 6.8, -48.9], [3.56, 9.22, -45.18], [10.36, 11.33, -39.93], [16.69, 12.82, -32.9], [22.52, 13.39, -23.88], [27.25, 12.64, -13.76], [30.36, 10.68, -3.41], [31.88, 7.99, 7.47], [31.87, 5.01, 19.15], [30.37, 2.19, 31.92], [27.44, 0, 46.06], [23.14, -1.92, 59.75], [17.69, -4.02, 71.26], [11.29, -6.03, 81.02], [4.15, -7.66, 89.48], [-3.51, -8.63, 97.06], [-11.49, -8.66, 104.21]] },
+};
+
+/** Wind every triangle counter-clockwise seen from where its normals point. */
+function windOutward(pos: number[], nrm: number[]): void {
+  const at = (arr: number[], i: number) => new THREE.Vector3(arr[i], arr[i + 1], arr[i + 2]);
+  for (let i = 0; i < pos.length; i += 9) {
+    const a = at(pos, i), b = at(pos, i + 3), c = at(pos, i + 6);
+    const n = at(nrm, i).add(at(nrm, i + 3)).add(at(nrm, i + 6));
+    if (b.sub(a).cross(c.sub(a)).dot(n) >= 0) continue;
+    for (const arr of [pos, nrm]) {
+      for (let k = 0; k < 3; k++) [arr[i + 3 + k], arr[i + 6 + k]] = [arr[i + 6 + k]!, arr[i + 3 + k]!];
+    }
+  }
+}
+
+function shell(s: Shell, segments = 48): THREE.BufferGeometry {
+  const pos: number[] = [];
+  const nrm: number[] = [];
+  const lat = THREE.MathUtils.degToRad(s.lat);
+  const a0 = THREE.MathUtils.degToRad(s.az[0]), a1 = THREE.MathUtils.degToRad(s.az[1]);
+  const c = s.r * Math.cos(lat);
+  const h = s.r * Math.sin(lat);
+  const p = new THREE.Vector3(), n = new THREE.Vector3();
+  const grid = (ni: number, nj: number, at: (i: number, j: number) => void) => {
+    const v = (i: number, j: number) => { at(i / ni, j / nj); return [p.clone(), n.clone()] as const; };
+    const push = (...corners: (readonly [THREE.Vector3, THREE.Vector3])[]) => {
+      for (const [q, m] of corners) { pos.push(q.x, q.y, q.z); nrm.push(m.x, m.y, m.z); }
+    };
+    for (let i = 0; i < ni; i++) {
+      for (let j = 0; j < nj; j++) {
+        const q00 = v(i, j), q10 = v(i + 1, j), q11 = v(i + 1, j + 1), q01 = v(i, j + 1);
+        push(q00, q10, q11, q00, q11, q01);
+      }
+    }
+  };
+  const round = (az: number, r: number, y: number) => p.set(r * Math.cos(az), y, r * Math.sin(az));
+  grid(segments, 24, (i, j) => {
+    const az = a0 + (a1 - a0) * i, t = -lat + 2 * lat * j;
+    round(az, s.r * Math.cos(t), s.r * Math.sin(t));
+    n.copy(p).normalize();
+  });
+  grid(segments, 8, (i, j) => {
+    const az = a0 + (a1 - a0) * i;
+    round(az, c, -h + 2 * h * j);
+    n.set(-Math.cos(az), 0, -Math.sin(az));
+  });
+  for (const [az, out] of [[a0, -1], [a1, 1]] as const) {
+    grid(12, 4, (i, j) => {
+      const y = -h + 2 * h * i;
+      const rim = Math.sqrt(s.r * s.r - y * y);
+      round(az, c + (rim - c) * j, y);
+      n.set(-Math.sin(az) * out, 0, Math.cos(az) * out);
+    });
+  }
+  windOutward(pos, nrm);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute("normal", new THREE.Float32BufferAttribute(nrm, 3));
+  return g;
+}
+
+function plate(p: Plate): THREE.BufferGeometry {
+  const v = (q: V2) => new THREE.Vector2(q[0], q[1]);
+  const shape = new THREE.Shape();
+  if (p.smooth) shape.setFromPoints(new THREE.SplineCurve([...p.outline.map(v), v(p.outline[0]!)]).getPoints(p.outline.length * 6));
+  else shape.setFromPoints(p.outline.map(v));
+  for (const [x, z, r] of p.holes ?? []) shape.holes.push(new THREE.Path().absarc(x, z, r, 0, Math.PI * 2, true));
+  const thick = p.hi - p.lo;
+  const round = Math.min(thick * 0.25, 2);
+  const g = new THREE.ExtrudeGeometry(shape, {
+    depth: Math.max(thick - 2 * round, 0.001), bevelEnabled: true, bevelThickness: round, bevelSize: round * 0.6, bevelOffset: -round * 0.6,
+    bevelSegments: 2, curveSegments: 16,
+  });
+  // The shape lies in its first two axes; the extrusion runs along the thin one.
+  g.translate(0, 0, round);
+  // The shape lies in x and y and its thickness runs along z: turn that to
+  // x and z, the thickness along y from lo. The map is a mirror, so the
+  // faces are turned back to face out (the normals follow the map).
+  g.applyMatrix4(new THREE.Matrix4().set(1, 0, 0, 0, 0, 0, 1, p.lo, 0, 1, 0, 0, 0, 0, 0, 1));
+  const attrs = [g.attributes.position, g.attributes.normal, g.attributes.uv].filter((a) => a !== undefined);
+  for (let i = 0; i < g.attributes.position!.count; i += 3) {
+    for (const attr of attrs) {
+      for (let k = 0; k < attr.itemSize; k++) {
+        const t = attr.getComponent(i + 1, k);
+        attr.setComponent(i + 1, k, attr.getComponent(i + 2, k));
+        attr.setComponent(i + 2, k, t);
+      }
+    }
+  }
+  return g;
+}
+
+function lathe(l: Lathe): THREE.BufferGeometry {
+  const g = new THREE.LatheGeometry(l.profile.map(([r, y]) => new THREE.Vector2(r, y)), l.sides);
+  if (l.zAxisAt) g.rotateX(Math.PI / 2).translate(l.zAxisAt[0], l.zAxisAt[1], 0);
+  return g;
+}
+
+function tube(t: Tube): THREE.BufferGeometry {
+  const curve = new THREE.CatmullRomCurve3(t.points.map((p) => new THREE.Vector3(...p)));
+  return new THREE.TubeGeometry(curve, t.points.length * 8, t.radius, 8, false);
+}
+
+const made = new Map<string, THREE.BufferGeometry>();
+
+/** The geometry of a part, made once and shared. */
+export function partGeometry(key: string): THREE.BufferGeometry | null {
+  const hit = made.get(key);
+  if (hit) return hit;
+  // The scene's own VRML spheres name their radius.
+  const sphere = /^sphere:([\d.]+)$/.exec(key);
+  if (sphere) {
+    const g = new THREE.SphereGeometry(Number(sphere[1]), 48, 32);
+    made.set(key, g);
+    return g;
+  }
+  const p = PARTS[key];
+  if (!p) return null;
+  const g = p.kind === "shell" ? shell(p)
+    : p.kind === "plate" ? plate(p)
+    : p.kind === "lathe" ? lathe(p)
+    : p.kind === "tube" ? tube(p)
+    : new THREE.CircleGeometry(p.r, 64).rotateX(-Math.PI / 2);
+  made.set(key, g);
+  return g;
+}

@@ -1,0 +1,124 @@
+// The main menu's materials by their retail names (docs/live/web/xdash.md,
+// "Materials"): the colours and formulas are the retail table's, as Theseus
+// documents them (THIRD_PARTIES.md); the shaders are this project's.
+
+import * as THREE from "three";
+import { ballMaterial } from "./ball";
+import { type Falloff, MATERIALS, falloff } from "./falloff";
+
+/** The pulse two materials share: 1 at the start of each two second cycle,
+ * 0 halfway: 1 - |sin(t * PI / 2)|. */
+export const pulse = (seconds: number) => 1 - Math.abs(Math.sin(seconds * 0.5 * Math.PI));
+
+const FALLOFFS: Record<string, Falloff> = {
+  "FlatSrfc/PodParts": MATERIALS.podParts,
+  // The orb's harness sphere (Main_memory_pod03): PodParts at about half the
+  // side alpha, which matches the retail capture's fainter rim.
+  PodHarness: { ...MATERIALS.podParts, side: [191, 255, 107, 26] },
+  MenuCell: MATERIALS.menuCell,
+  "CellEgg/Parts": MATERIALS.egg,
+  Tubes: MATERIALS.tubes,
+  FlatSurfaces: MATERIALS.flat,
+  FlatSurfaces2sided: { ...MATERIALS.flat, twoSided: true },
+  // The pulse sets the front's alpha (64 to 192) each frame.
+  EggGlowPulse: { side: [178, 208, 0, 0], front: [255, 255, 128, 192] },
+};
+
+// A black disc fading from opaque at its middle to clear at its rim: the
+// round mask (1 - d) on the disc's own UVs.
+const BACKING_FRAG = /* glsl */ `
+  uniform vec4 colour;
+  uniform float fade;
+  varying vec2 vUv;
+  void main() {
+    float mask = clamp(1.0 - length(vUv * 2.0 - 1.0), 0.0, 1.0);
+    gl_FragColor = vec4(colour.rgb, colour.a * mask * fade);
+  }
+`;
+
+// The selected bar: a yellow green, darker across its middle, lighter at its
+// top and bottom edges and at its ends; drawn as is, its alpha pulsing
+// between 0.75 and 1. Painted across the bar's own extent (x, z).
+const HILITE_FRAG = /* glsl */ `
+  uniform float level;
+  uniform float fade;
+  uniform vec4 extent;
+  varying vec3 vLocal;
+  void main() {
+    vec2 uv = (vLocal.xz - extent.xy) / (extent.zw - extent.xy);
+    float across = abs(uv.y * 2.0 - 1.0);
+    vec3 c = mix(vec3(95.0, 114.0, 0.0), vec3(158.0, 185.0, 0.0), smoothstep(0.3, 1.0, across));
+    float end = max(smoothstep(0.985, 1.0, uv.x), 1.0 - smoothstep(0.0, 0.015, uv.x));
+    c = mix(c, vec3(176.0, 206.0, 0.0), end);
+    gl_FragColor = vec4(c / 255.0, (level * 0.25 + 0.75) * fade);
+  }
+`;
+const LOCAL_VERT = /* glsl */ `
+  varying vec3 vLocal;
+  varying vec2 vUv;
+  void main() {
+    vLocal = position;
+    vUv = uv;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`;
+
+const plain = (frag: string, uniforms: Record<string, THREE.IUniform>, side: THREE.Side = THREE.DoubleSide) =>
+  new THREE.ShaderMaterial({ uniforms: { fade: { value: 1 }, ...uniforms }, vertexShader: LOCAL_VERT, fragmentShader: frag, transparent: true, depthWrite: false, side });
+
+export interface Materials {
+  /** The material for a retail name, or null for one the menu doesn't draw at rest. */
+  get(name: string): THREE.Material | null;
+  /** Run the pulses and the flash to the clock (seconds). */
+  advance(seconds: number): void;
+  /** Light EggGlow, which then fades out over FLASH seconds (the A press). */
+  flash(seconds: number): void;
+}
+
+/** How long EggGlow takes to fade out after a press (seconds). */
+export const FLASH = 1.25;
+
+export function createMaterials(): Materials {
+  const made = new Map<string, THREE.Material | null>();
+  const pulsing: { m: THREE.ShaderMaterial; set: (level: number) => void }[] = [];
+  let glow: THREE.ShaderMaterial | null = null;
+  let flashed = -Infinity;
+  const make = (name: string): THREE.Material | null => {
+    const f = FALLOFFS[name];
+    if (f) {
+      const m = falloff(f);
+      if (name === "EggGlowPulse") pulsing.push({ m, set: (level) => { (m.uniforms.front!.value as THREE.Vector4).w = (level * 128 + 64) / 255; } });
+      return m;
+    }
+    switch (name) {
+      case "MainMenuOrb": return ballMaterial();
+      case "TextBacking": return plain(BACKING_FRAG, { colour: { value: new THREE.Vector4(0, 0, 0, 1) } });
+      case "GameHilite": {
+        const m = plain(HILITE_FRAG, { level: { value: 1 }, extent: { value: new THREE.Vector4(-44.6, -8.88, 3.03, -2.79) } });
+        pulsing.push({ m, set: (level) => { m.uniforms.level!.value = level; } });
+        return m;
+      }
+      // Clear at rest; lit by a press, then fading out (flash).
+      case "EggGlow": {
+        const m = falloff(MATERIALS.eggGlow);
+        m.uniforms.fade!.value = 0;
+        glow = m;
+        return m;
+      }
+      // The rest are only on parts the retail menu hides.
+      default: return null;
+    }
+  };
+  return {
+    get(name) {
+      if (!made.has(name)) made.set(name, make(name));
+      return made.get(name)!;
+    },
+    advance(seconds) {
+      const level = pulse(seconds);
+      for (const p of pulsing) p.set(level);
+      if (glow) glow.uniforms.fade!.value = Math.max(0, 1 - (seconds - flashed) / FLASH);
+    },
+    flash(seconds) { flashed = seconds; },
+  };
+}

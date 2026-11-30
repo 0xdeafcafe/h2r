@@ -476,6 +476,7 @@ Reading and converting Halo 1 data:
 - [Telemetry precision and replay measurements](live/live-telemetry/notes/2026-11-19-telemetry-precision.md) for the Live v8 stream: the workload, byte counts per player and the finished-archive limits.
 - [Grenade trajectories](live/live-telemetry/notes/grenade-trajectories.md) compares the telemetry viewer’s grenade arcs with recorded Lockout projectiles.
 - [Live and co-op detail](live/notes/2026-11-26-live-coop-detail.md): the detail moved off the Live and co-op pages.
+- [xdash.md](live/web/xdash.md): the 3D replica of the original Xbox dashboard's main menu: wall, orb, parts, layout, materials, type and motion, from the retail numbers (partly built)
 - [dash-concepts.md](live/web/dash-concepts.md): the Live dashboard as it is now: the orb, the menu blades, the Games screen and its Halo 2 panel
 - [live-hosting.md](live/live-server/live-hosting.md): hosting a server for friends (Cloudflare Tunnel, docker compose)
 - [live-worker.md](live/live-worker/live-worker.md): the Live service on Workers, Durable Objects and R2, including the game header and cutover runbook
