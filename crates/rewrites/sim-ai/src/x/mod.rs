@@ -27,6 +27,7 @@ pub mod hs;
 pub mod math;
 pub mod obj;
 pub mod path;
+pub mod path_build;
 pub mod players;
 pub mod seat;
 pub mod sound;
