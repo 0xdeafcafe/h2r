@@ -97,7 +97,7 @@ pub fn put_stores(cx: &Cx, st: &mut Stores<'_>, what: &str) {
 /// Reads back what the callee wrote: the AI's arrays and blocks, the objects and the stream.
 pub fn take_stores(cx: &Cx, st: &mut Stores<'_>, what: &str) {
     cx.read(|mem| {
-        st.ai.import(mem).unwrap_or_else(|e| panic!("{what}: import the AI: {e:?}"));
+        st.ai.refresh(mem).unwrap_or_else(|e| panic!("{what}: refresh the AI: {e:?}"));
         if !matches!(st.objects.resync_in_place(mem), Ok(true)) {
             match ObjectTable::import(mem) {
                 Ok(Some(t)) => *st.objects = t,

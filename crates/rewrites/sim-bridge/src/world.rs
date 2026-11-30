@@ -112,7 +112,7 @@ fn assert_resync_is_import(m: &(impl guest_layout::Mem + ?Sized), held: &ObjectT
 /// loaded (a fault reading the pointer globals) leaves the store as it is; an array that
 /// disagrees with itself is a bug in the writer that left it so.
 pub fn import_ai(m: &(impl guest_layout::Mem + ?Sized)) {
-    match sim_ai::guest::lock(&sim_ai::guest::AI).import(m) {
+    match sim_ai::guest::lock(&sim_ai::guest::AI).refresh(m) {
         Ok(()) | Err(sim_ai::guest::ImportError::Fault(_)) => {}
         Err(e) => panic!("ai: the guest's AI arrays are corrupt: {e:?}"),
     }

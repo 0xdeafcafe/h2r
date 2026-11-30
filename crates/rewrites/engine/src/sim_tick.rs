@@ -127,6 +127,12 @@ impl Callouts<'_> {
         self.cx.entry().esp
     }
 
+    /// The row's memory handle, for a reader that takes the memory itself, outside any closure
+    /// here: the AI's in-place slots load through it (`sim_ai::guest::reader_of`).
+    pub fn memory(&self) -> Cx {
+        self.cx.clone()
+    }
+
     /// A read of guest memory the World does not hold: the state a callee's
     /// registers name (a tag's data, a record the render step owns). The
     /// row's declared callees are still the only way it writes the guest.
