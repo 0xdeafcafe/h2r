@@ -453,8 +453,11 @@ fn three_safe_checks_save_and_stamp() {
     let mut g = policy_guest(1);
     g.put_u16(save::SAFE, 2);
     let r = policy_run(g, safe_answers);
+    // The objects', projectiles', units' and second players' queries
+    // (0, 1, 3 and 5) are Rust: over a world with no objects or players
+    // they find nothing, and make no call. Nor does the effects' (2).
     let mut want = vec![save::AI_BLOCKER];
-    want.extend(save::QUERIES.iter().enumerate().filter(|(n, _)| *n != save::EFFECTS_QUERY).map(|(_, q)| *q));
+    want.extend([4, 6, 7].map(|n| save::QUERIES[n]));
     want.push(save::SAVE);
     assert_eq!(targets(&r), want, "the effects query is Rust: no guest call for 0x1778d0");
     assert_eq!(r.calls[1].args, [save::BLOCKER]);
@@ -466,8 +469,8 @@ fn three_safe_checks_save_and_stamp() {
 fn an_unsafe_check_resets_the_run_and_waits() {
     let mut g = policy_guest(1);
     g.put_u16(save::SAFE, 2);
-    let r = policy_run(g, |t| if t == save::AI_BLOCKER { u32::MAX } else { u32::from(t == save::QUERIES[1]) });
-    assert_eq!(targets(&r), [save::AI_BLOCKER, save::QUERIES[0], save::QUERIES[1]]);
+    let r = policy_run(g, |t| if t == save::AI_BLOCKER { u32::MAX } else { u32::from(t == save::QUERIES[4]) });
+    assert_eq!(targets(&r), [save::AI_BLOCKER, save::QUERIES[4]]);
     assert_eq!(
         (r.guest.u16(save::SAFE).unwrap(), r.guest.u32(save::WAIT).unwrap(), r.guest.u32(save::KIND).unwrap()),
         (0, 15, 1)
@@ -509,7 +512,8 @@ fn a_request_of_three_saves_now_and_tops_up_units_first() {
 
 /// An effect near a player's unit makes the check unsafe, in the effects
 /// query's place (third of the eight), with no guest call for `0x1778d0`:
-/// the queries after it are not asked.
+/// the queries before it (0 and 1) are Rust and find nothing in this world,
+/// and the queries after it are not asked.
 #[test]
 fn an_effect_near_a_players_unit_is_unsafe_with_no_guest_call() {
     use ::sim_effects::table::{Effect, EffectTable, EffectsStore};
@@ -566,7 +570,7 @@ fn an_effect_near_a_players_unit_is_unsafe_with_no_guest_call() {
     retail_globals(&mut g);
     let run = entry::testing::run(&f, g, Regs { esp: STACK, ..Default::default() }, |c, _| Regs { eax: safe_answers(c.target), ..Default::default() });
     assert_eq!(run.result, Ok(Ret::new(0, 0)));
-    assert_eq!(targets(&run), [save::AI_BLOCKER, save::QUERIES[0], save::QUERIES[1]]);
+    assert_eq!(targets(&run), [save::AI_BLOCKER]);
     assert_eq!(
         (run.guest.u16(save::SAFE).unwrap(), run.guest.u32(save::WAIT).unwrap(), run.guest.u32(save::KIND).unwrap()),
         (0, 15, 1),
