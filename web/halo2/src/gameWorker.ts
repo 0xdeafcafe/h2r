@@ -1,15 +1,19 @@
 /// <reference lib="webworker" />
 // The game worker (docs/runtime/web-runtime.md, "In the page"): lifts the
-// visitor's default.xbe in the browser and runs it. It loads the web
-// runtime (crates/runtime/web-runtime) and the lifter (crates/apps/lift-web),
-// both plain wasm32 modules with no glue, reads default.xbe off the disc
-// image through the runtime, lifts it, instantiates the lifted module
-// against the runtime's memory and helpers, and steps the machine once per
-// animation frame. The disc is read with FileReaderSync, a few kilobytes at
-// a time, as worker.ts reads it for h2-web.
+// visitor's default.xbe in the browser, runs it and draws it on the canvas
+// the page hands it. It loads the web runtime (crates/runtime/web-runtime,
+// a wasm-bindgen module built with feature `draw`: its glue,
+// web_runtime.js, and web_runtime_bg.wasm) and the lifter
+// (crates/apps/lift-web, a plain module), gives the runtime the canvas's
+// WebGPU device (`h2rt_gpu`) when the page sent one, reads default.xbe off
+// the disc image through the runtime, lifts it, instantiates the lifted
+// module against the runtime's memory and helpers, and steps the machine
+// once per animation frame; each step that sees the game's Swap draws the
+// frame on the canvas. The disc is read with FileReaderSync, a few
+// kilobytes at a time, as worker.ts reads it for h2-web.
 
 import { cachedLift, entryName, opfsStore } from "./liftCache";
-import { functionImports, outcomeName, runnable, type GameReply, type GameRequest } from "./liftedRun";
+import { functionImports, functionTable, outcomeName, runnable, type GameReply, type GameRequest } from "./liftedRun";
 
 interface Runtime {
   memory: WebAssembly.Memory;
@@ -38,6 +42,17 @@ interface Runtime {
   h2rt_result_ptr(): number;
   h2rt_result_len(): number;
   h2rt_saves(): number;
+  /** Feature `services`: pads in, audio time up to the kernel's, after each step. */
+  h2rt_service?(): number;
+}
+
+/** The runtime's wasm-bindgen glue (`--target web`, scripts/game-web.sh). */
+interface RuntimeGlue {
+  default(init?: { module_or_path: string }): Promise<Record<string, unknown>>;
+  /** The canvas's device, before `h2rt_init`; resolves to the adapter's name (src/page_gpu.rs). */
+  h2rt_gpu(canvas: OffscreenCanvas, render: string): Promise<string>;
+  h2rt_resize(width: number, height: number): void;
+  h2rt_render_options(render: string): void;
 }
 
 interface Lifter {
@@ -60,6 +75,9 @@ const reader = new FileReaderSync();
 let disc: File | null = null;
 let rt: Runtime | null = null;
 let started = false;
+/** The canvas's size the page last sent, and the size the runtime has. */
+let size = { width: 1, height: 1 };
+let sized = "";
 
 const post = (r: GameReply) => self.postMessage(r);
 const log = (text: string) => post({ kind: "log", text });
@@ -82,6 +100,8 @@ const h2rt = {
     log(`runtime: ${decoder.decode(new Uint8Array(rt!.memory.buffer, ptr, len))}`);
   },
 };
+// The runtime's imports are wasm-bindgen imports of this global (src/host.rs).
+(self as unknown as { h2rt: typeof h2rt }).h2rt = h2rt;
 
 async function fetchModule(url: string, what: string): Promise<ArrayBuffer> {
   const res = await fetch(url);
@@ -109,13 +129,49 @@ const nextFrame = (f: () => void) => {
   else setTimeout(f, 1000 / 60);
 };
 
-async function start(q: GameRequest) {
+/** The runtime through its glue: the raw `h2rt_*` exports, its memory and its function table. */
+async function loadRuntime(q: Extract<GameRequest, { op: "start" }>): Promise<{ glue: RuntimeGlue; m: Runtime }> {
+  let glue: RuntimeGlue;
+  let exports: Record<string, unknown>;
+  try {
+    glue = (await import(/* @vite-ignore */ q.runtime)) as RuntimeGlue;
+    // Beside the glue (import.meta.url) unless the page named it elsewhere.
+    exports = await glue.default(q.runtimeWasm ? { module_or_path: q.runtimeWasm } : undefined);
+  } catch (e) {
+    throw new Error(`The web runtime isn't in this build of the site (${message(e)}); scripts/game-web.sh builds it`);
+  }
+  const table = functionTable(exports, (v) => v instanceof WebAssembly.Table);
+  if (!table) throw new Error("The web runtime exports no function table (scripts/game-web.sh links it with --export-table)");
+  return { glue, m: { ...(exports as unknown as Runtime), __indirect_function_table: table as WebAssembly.Table } };
+}
+
+/** The canvas's device for the runtime, before `h2rt_init`: whether it draws. */
+async function gpu(glue: RuntimeGlue, q: Extract<GameRequest, { op: "start" }>): Promise<boolean> {
+  if (!q.canvas) {
+    post({ kind: "canvas", drawing: false, text: "This browser has no WebGPU: the game runs, but nothing is drawn" });
+    return false;
+  }
+  q.canvas.width = size.width;
+  q.canvas.height = size.height;
+  try {
+    const adapter = await glue.h2rt_gpu(q.canvas, q.render ?? "");
+    sized = `${size.width}x${size.height}`;
+    post({ kind: "canvas", drawing: true, text: `Drawing with WebGPU${adapter ? ` on ${adapter}` : ""} at ${sized}` });
+    return true;
+  } catch (e) {
+    post({ kind: "canvas", drawing: false, text: `No WebGPU device (${message(e)}): the game runs, but nothing is drawn` });
+    return false;
+  }
+}
+
+async function start(q: Extract<GameRequest, { op: "start" }>) {
   disc = q.disc;
+  size = { width: q.width, height: q.height };
   let t = performance.now();
-  const [runtimeBytes, lifterBytes] = await Promise.all([fetchModule(q.runtime, "web runtime"), fetchModule(q.lifter, "lifter")]);
-  rt = (await WebAssembly.instantiate(runtimeBytes, { h2rt })).instance.exports as unknown as Runtime;
-  const m = rt;
+  const [{ glue, m }, lifterBytes] = await Promise.all([loadRuntime(q), fetchModule(q.lifter, "lifter")]);
+  rt = m;
   log(`Loaded the runtime and the lifter (${seconds(t)})`);
+  const drawing = await gpu(glue, q);
 
   if (m.h2rt_disc_xbe(DISC) !== 0) throw new Error(decoder.decode(result(m)));
   const xbe = result(m);
@@ -188,7 +244,12 @@ async function start(q: GameRequest) {
   const run = () => {
     let code: number;
     try {
+      if (drawing && `${size.width}x${size.height}` !== sized) {
+        sized = `${size.width}x${size.height}`;
+        glue.h2rt_resize(size.width, size.height);
+      }
       code = m.h2rt_step();
+      m.h2rt_service?.();
     } catch (e) {
       post({ kind: "error", message: `Step ${step} trapped: ${message(e)}` });
       return;
@@ -209,7 +270,12 @@ async function start(q: GameRequest) {
 }
 
 self.onmessage = (ev: MessageEvent<GameRequest>) => {
-  if (started || ev.data.op !== "start") return;
+  const q = ev.data;
+  if (q.op === "size") {
+    size = { width: q.width, height: q.height };
+    return;
+  }
+  if (started) return;
   started = true;
-  start(ev.data).catch((e) => post({ kind: "error", message: message(e) }));
+  start(q).catch((e) => post({ kind: "error", message: message(e) }));
 };

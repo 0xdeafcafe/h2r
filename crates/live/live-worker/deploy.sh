@@ -168,7 +168,7 @@ if [ "$skip_build" = 0 ]; then
     # both builds, each its own bundle. The page's headers are
     # web/public/_headers' /halo2/* rules.
     step "web: bun install, then the Live app into web/dist and halo2 (base /halo2/) into web/dist/halo2"
-    for module in h2-web.wasm scene/play-web.js game/web_runtime.wasm studio/studio-web.js; do
+    for module in h2-web.wasm scene/play-web.js game/web_runtime.js studio/studio-web.js; do
         [ -f "$repo/web/halo2/public/$module" ] ||
             echo "deploy.sh: warning: no web/halo2/public/$module; /halo2/ says that part isn't in this build"
     done

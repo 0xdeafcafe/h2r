@@ -112,13 +112,15 @@ jobs:
           command -v wasm-bindgen >/dev/null || cargo install wasm-bindgen-cli --version 0.2.130 --locked
           scripts/play-web.sh
       # The lifted game (docs/runtime/web-runtime.md, "Building it"): the
-      # web runtime and the lifter into web/halo2/public/game/, which the game
-      # worker loads at Play with ?boot=lifted. Not yet seen passing, so
-      # continue-on-error; when it fails, the page says the modules aren't
-      # in this build.
+      # web runtime (feature `draw`) with its wasm-bindgen glue and the
+      # lifter into web/halo2/public/game/, which the game worker loads at
+      # Play. Not yet seen passing, so continue-on-error; when it fails, the
+      # page says the modules aren't in this build.
       - name: Build the lifted game's modules for the browser
         continue-on-error: true
-        run: scripts/game-web.sh
+        run: |
+          command -v wasm-bindgen >/dev/null || cargo install wasm-bindgen-cli --version 0.2.130 --locked
+          scripts/game-web.sh
       # Studio in the browser (docs/editor/web-editor.md, "Building it"):
       # the studio-web module, its wasm-bindgen glue and the Dear ImGui
       # provider into web/halo2/public/studio/, which /editor/ loads. Not yet

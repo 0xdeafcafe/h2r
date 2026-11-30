@@ -46,8 +46,10 @@ callback runs the tick, the scene build and the draw in turn.
 
 The draw, from the page's side:
 
-1. Once, asynchronously, before `h2rt_init`:
-   `gfx::options::set(GfxOptions::web())` (or the page's own),
+1. Once, asynchronously, before `h2rt_init`, in the worker's call to
+   the wasm-bindgen export `h2rt_gpu(canvas, render)`
+   (`crates/runtime/web-runtime/src/page_gpu.rs`):
+   `gfx::options::set(GfxOptions::web())`,
    `GfxContext::for_offscreen_canvas(canvas).await`,
    `gfx::Presenter::new(&ctx, surface, size)`, then
    `web_runtime::services::draw::prepare(ctx, presenter, size, options)`.
@@ -56,15 +58,17 @@ The draw, from the page's side:
    `frame_scene::mailbox::channel`, the seal observer and every native
    stage's glue), which hands the frame owner to the page as
    `native_render::PageFrames` (`render_glue::take_page_frames`). After
-   init, `services::draw::take()` gives the `PageDraw` over it, and the
-   machine takes it with `WebMachine::set_presenter`.
+   init, `h2rt_init` takes the `PageDraw` over it
+   (`services::draw::take()`) and sets it with
+   `WebMachine::set_presenter`.
 2. Each frame callback: `h2rt_step` runs the guest, and the frame step
    inside it (`render_bridge::scene_step`, hooks the services install, over
    the runtime's guest as on the host) seals a scene, which the seal
    observer publishes as a `native_render::Frame`. The `Swap` ends the
    step, whose presenter calls `PageFrames::frame` to draw and present it;
-   `services::draw::resize` and `set_options` run between steps and reach
-   `PageFrames` at the next present. Nothing blocks.
+   `services::draw::resize` and `set_options` (the exports `h2rt_resize`
+   and `h2rt_render_options`) run between steps and reach `PageFrames` at
+   the next present. Nothing blocks.
 
 ## Interfaces
 
@@ -145,7 +149,9 @@ or a stand-in with the native API that reports the service as absent.
   loading, the network, sockets) is behind `cfg(target_arch = "wasm32")`,
   with its native crates as target-specific dependencies ("Host services").
 - No wasm-bindgen in the format and sim crates. `wgpu`'s web backend brings
-  it in, so the graphics crates are the one place it appears (**Design**).
+  it in, so the graphics crates and the page glue over them (`play-web`,
+  `web-runtime` with `draw`: `src/host.rs`, `src/page_gpu.rs`) are the
+  places it appears (**Design**).
 
 ## Not verified
 

@@ -1,7 +1,7 @@
 # The runtime in the browser
 
-Status: Partly built. The page contract, the in-memory partitions, the step loop, the lifted module's side of the `wasmgen-abi` contract, the browser's lifter, the page's game worker and the HLE services (XAPI, DirectSound, the D3D entries and the frame step, feature `services`; the canvas behind the present seam, feature `draw`) are written. The feature plan is boot's, built by the same functions (`game::plan::register_game`), and the simulation reads the page's clock (`timeline::host_clock`); the plan does not build for wasm32 until the `game` crate does ([wasm32-port.md](wasm32-port.md), `game`). On the host the retail image lifts and runs to its first unanswered kernel call ("Not verified"); the worker's canvas entry is not written, and no boot has been run in a browser.
-Code: `crates/runtime/web-runtime/src/machine.rs` (`WebMachine::init`, `WebMachine::step`), `src/lifted.rs` (`Lifted`, `register`, `import_table`, `TableHandlers`), `src/exports.rs` (`h2rt_*`), `src/services.rs` (`services::attach`, `services::service`, `services::draw::prepare`, `services::draw::take`, `services::draw::PageDraw`), `src/clock.rs` (`PageClock::install_host_clock`), `crates/extensions/game/src/plan.rs` (`register_game`), `crates/extensions/game/src/registration.rs`, `crates/extensions/game/src/render_glue.rs` (`install_game`, `install_headless`, `take_page_frames`), `crates/rewrites/native-render/src/page.rs` (`PageFrames`), `crates/runtime/timeline/src/host_clock.rs`, `crates/apps/lift-web/src/lib.rs` (`h2lift_*`), `web/halo2/src/gameWorker.ts`, `web/halo2/src/liftCache.ts`, `web/halo2/src/LiftedGame.tsx`, `scripts/game-web.sh`, `crates/runtime/vfs/src/memory.rs` (`MemoryBackend`), `crates/runtime/web-runtime/src/storage.rs` (`open_disc`, `SharedDisc`), `crates/runtime/vfs/src/stream.rs` (`StreamFile`), `crates/platform/input/src/backend/page.rs` (`PagePads`). Tests: the unit tests in `crates/runtime/web-runtime/src/*.rs`, `crates/runtime/vfs/src/memory.rs` and `crates/platform/input/src/backend/page.rs`, `crates/runtime/web-runtime/tests/retail_boot.rs` (ignored, needs the disc), `web/halo2/test/liftedRun.test.ts`, `web/halo2/test/liftCache.test.ts`.
+Status: Partly built. The page contract, the in-memory partitions, the step loop, the lifted module's side of the `wasmgen-abi` contract, the browser's lifter, the page's game worker and the HLE services (XAPI, DirectSound, the D3D entries and the frame step, feature `services`; the canvas behind the present seam, feature `draw`) are written. The feature plan is boot's, built by the same functions (`game::plan::register_game`), and the simulation reads the page's clock (`timeline::host_clock`); the plan does not build for wasm32 until the `game` crate does ([wasm32-port.md](wasm32-port.md), `game`). On the host the retail image lifts and runs to its first unanswered kernel call ("Not verified"); the worker gives the runtime its canvas's WebGPU device (`h2rt_gpu`), and no boot has been run in a browser.
+Code: `crates/runtime/web-runtime/src/machine.rs` (`WebMachine::init`, `WebMachine::step`), `src/lifted.rs` (`Lifted`, `register`, `import_table`, `TableHandlers`), `src/exports.rs` (`h2rt_*`), `src/page_gpu.rs` (`h2rt_gpu`, `h2rt_resize`, `h2rt_render_options`), `src/host.rs` (the `h2rt` imports), `src/services.rs` (`services::attach`, `services::service`, `services::draw::prepare`, `services::draw::take`, `services::draw::PageDraw`), `src/clock.rs` (`PageClock::install_host_clock`), `crates/extensions/game/src/plan.rs` (`register_game`), `crates/extensions/game/src/registration.rs`, `crates/extensions/game/src/render_glue.rs` (`install_game`, `install_headless`, `take_page_frames`), `crates/rewrites/native-render/src/page.rs` (`PageFrames`), `crates/runtime/timeline/src/host_clock.rs`, `crates/apps/lift-web/src/lib.rs` (`h2lift_*`), `web/halo2/src/gameWorker.ts`, `web/halo2/src/liftCache.ts`, `web/halo2/src/LiftedGame.tsx`, `scripts/game-web.sh`, `crates/runtime/vfs/src/memory.rs` (`MemoryBackend`), `crates/runtime/web-runtime/src/storage.rs` (`open_disc`, `SharedDisc`), `crates/runtime/vfs/src/stream.rs` (`StreamFile`), `crates/platform/input/src/backend/page.rs` (`PagePads`). Tests: the unit tests in `crates/runtime/web-runtime/src/*.rs`, `crates/runtime/vfs/src/memory.rs` and `crates/platform/input/src/backend/page.rs`, `crates/runtime/web-runtime/tests/retail_boot.rs` (ignored, needs the disc), `web/halo2/test/liftedRun.test.ts`, `web/halo2/test/liftCache.test.ts`.
 Switch: none. The page passes an options string instead (`src/options.rs`); Play boots the lifted game; `?boot=scene` on the page's address runs the boot load and the main menu's scene instead.
 
 The site's game worker runs the lifted game in the browser: this crate,
@@ -22,7 +22,8 @@ sequenceDiagram
     participant R as web_runtime.wasm
     participant L as lift_web.wasm
     participant M as lifted module
-    W->>R: instantiate (h2rt imports)
+    W->>R: the glue's init (h2rt imports on self.h2rt)
+    W->>R: h2rt_gpu(canvas), with WebGPU
     W->>R: h2rt_disc_xbe(disc)
     R-->>W: default.xbe
     W->>L: h2lift_run(xbe)
@@ -34,13 +35,18 @@ sequenceDiagram
         W->>R: h2rt_step()
         R->>M: handler (cpu, ctx, start) through the table
         M->>R: h2abi_v1_read/write, x87, SSE
+        R->>W: the frame drawn on the canvas, at a Swap
     end
 ```
 
-1. The worker instantiates this module with the `h2rt` imports
+1. The worker loads this module through its wasm-bindgen glue
+   (`web_runtime.js`, "Building it") with the `h2rt` imports
    (`src/host.rs`): `read_at` and `file_size` over the visitor's `File`
    (the shapes `h2-web`'s `h2w` imports have), `now_ms`, `wall_ms` and
-   `log`.
+   `log`. They are wasm-bindgen imports of the worker's global `h2rt`
+   object; a build without feature `draw` takes the same functions as the
+   raw import module `h2rt`. With WebGPU it then calls `h2rt_gpu` with the
+   canvas ("The frame"), before anything boots.
 2. `h2rt_disc_xbe` opens the disc as `vfs::DiscBackend::shared` over
    `storage::SharedDisc` (every read a synchronous `read_at`; the image is
    never loaded whole) and answers `default.xbe`. The lifter
@@ -65,9 +71,11 @@ sequenceDiagram
    `kernel::Machine` with the disc on `\Device\CdRom0` and the partitions
    from `storage::Storage`, and installs the services (`services::attach`,
    "Services").
-5. Once per animation frame the worker sets its pads (`h2rt_pad`), calls
-   `h2rt_step`, then `h2rt_service`, and moves the waiting samples to its
-   AudioWorklet (`h2rt_audio_take`).
+5. Once per animation frame the worker passes a changed canvas size
+   (`h2rt_resize`), calls `h2rt_step`, then `h2rt_service`. Pads
+   (`h2rt_pad`) and an AudioWorklet fed by `h2rt_audio_take` are the
+   exports for the page's input and sound; the worker calls neither yet,
+   so no pad is plugged in and the samples age out of the ring.
    `WebMachine::step` runs `Machine::run(1)` slice by slice and stops at
    the first of: the guest presented (`PresentSignal` moved), logical time
    reached the frame's deadline (`frame::FrameClock`, on the periodic
@@ -117,6 +125,12 @@ The page (`src/exports.rs`):
 | `h2rt_service()` | after a step (feature `services`): the pads into XInput, audio time up to the kernel's; returns the samples waiting, `u32::MAX` on an error |
 | `h2rt_pad(port, connected, buttons, analog_lo, analog_hi, left, right)` | port 0 to 3's report for the next service (`services::gamepad_from_words`); `connected` 0 unplugs it |
 | `h2rt_audio_take(out, max)`, `h2rt_audio_rate()` | up to `max` waiting samples, interleaved stereo `f32`, at 48 kHz |
+| `h2rt_gpu(canvas, render)` | feature `draw`, wasm-bindgen, async (`src/page_gpu.rs`): the WebGPU device and presenter on the worker's `OffscreenCanvas` at its size, with the Graphics rows `render`, for the next `h2rt_init` (`services::draw::prepare`); resolves to the adapter's name, rejects with why there is no device |
+| `h2rt_resize(width, height)`, `h2rt_render_options(render)` | feature `draw`, wasm-bindgen: the canvas's size in device pixels and the Graphics rows from the next frame (`services::draw::resize`, `set_options`) |
+
+`render` is `field=value` pairs (`native_render::options::FIELDS`, the
+values `RenderOptions::apply` reads) separated by `&`, `;`, commas or
+spaces, over the retail rows; empty is retail.
 
 The lifter (`crates/apps/lift-web`): `h2lift_alloc`, `h2lift_free`,
 `h2lift_run(ptr, len)` (0 with the module's bytes in the result buffer, or
@@ -151,20 +165,30 @@ then each directory and file with its partition; timestamps are not kept.
 | Piece | Does |
 |---|---|
 | `web/halo2/src/liftedRun.ts` | the messages, the step report's parse, which file boots (a disc image; a game folder can't yet) |
-| `web/halo2/src/gameWorker.ts` | the sequence above: both modules fetched from `web/halo2/public/game/`, the disc read with `FileReaderSync`, a step per `requestAnimationFrame` |
+| `web/halo2/src/gameWorker.ts` | the sequence above: the runtime's glue imported and the lifter fetched from `web/halo2/public/game/`, the canvas's device given to `h2rt_gpu`, the disc read with `FileReaderSync`, a step per `requestAnimationFrame` (a 60 Hz timer where the worker has none) |
 | `web/halo2/src/liftCache.ts` | the lifted module kept in the origin private file system between visits, named `lifted-<SHA-256 of default.xbe>-<SHA-256 of lift_web.wasm>.wasm` (the lifter's hash taken from the deploy's manifest when it names one, [web-play.md](web-play.md#heavy-files)): the lift is a pure function of the two, so a later visit with the same disc and lifter takes the module and skips step 2's lift. Storing an entry deletes the older ones; a store that fails only costs the next visit a lift; `?nocache` on the address lifts anyway |
-| `web/halo2/src/LiftedGame.tsx` | the worker's log, the current step and how the machine ended; Esc or Back returns |
+| `web/halo2/src/LiftedGame.tsx` | a full-screen canvas, handed to the worker (`transferControlToOffscreen`) with its size in device pixels and each change of it (`ResizeObserver`); over it a panel with the worker's log (hidden with Hide log), the current step and how the machine ended; Esc or Back returns |
 | `web/halo2/src/Home.tsx` | Play opens it; with `?boot=scene` on the address it opens the boot load instead |
 
-Nothing is drawn yet: the panel shows how far the boot gets.
+The game is drawn by the native game's renderer ("The frame"): each step
+that sees the game's `Swap` draws the newest sealed frame on the canvas.
+A browser without WebGPU (`navigator.gpu`) keeps its canvas: the worker
+runs the same module with no device, which installs no renderer, and the
+panel says nothing is drawn. So does a `h2rt_gpu` that rejects.
 
 ## Building it
 
 `scripts/game-web.sh` builds both modules, release, for
 `wasm32-unknown-unknown` into `web/halo2/public/game/` (ignored by git): the
-runtime with `--export-table --growable-table` (the page binds imports
-from and adds handlers to its table) as `web_runtime.wasm`, the lifter with
-`--max-memory=4294967296` as `lift_web.wasm`. The Pages workflow runs it
+runtime with feature `draw` and `--export-table --growable-table` (the
+page binds imports from and adds handlers to its table), then
+`wasm-bindgen --target web` over it (the CLI at the lock's `wasm-bindgen`
+version, 0.2.130) as `web_runtime.js` and `web_runtime_bg.wasm`; the
+lifter with `--max-memory=4294967296` as `lift_web.wasm`. The glue keeps
+the module's own exports: the worker takes the raw `h2rt_*` functions,
+`memory` and `__indirect_function_table` from what its init returns
+(`liftedRun.ts`, `functionTable`). On live.forbes.red the two `.wasm`
+files are blobs and the glue a static asset ([web-play.md](web-play.md#heavy-files)). The Pages workflow runs it
 with `continue-on-error`; without the modules the panel says they are not
 in the build.
 
@@ -302,9 +326,11 @@ step that sees it hands its `Presenter` the frame. With feature `draw`,
 `native_render::Frame` on a paced mailbox, and on wasm32 `present`
 applies the canvas's size and rows and calls `PageFrames::frame`, which
 draws and presents the newest. The worker, once its canvas is up and
-before `h2rt_init`, makes the device (`GfxContext::for_offscreen_canvas`,
-`gfx::Presenter::new`) and passes it with `services::draw::prepare`; after
-init it takes the presenter with `services::draw::take` and sets it with
+before `h2rt_init`, calls `h2rt_gpu` (`src/page_gpu.rs`), which sets
+`gfx::options::GfxOptions::web()`, makes the device
+(`GfxContext::for_offscreen_canvas`, `gfx::Presenter::new` at the
+canvas's size) and passes it with `services::draw::prepare`; `h2rt_init`
+then takes the presenter with `services::draw::take` and sets it with
 `WebMachine::set_presenter`.
 
 `tests/retail_boot.rs` built with `--features draw` takes the same path
@@ -388,15 +414,22 @@ Two seams are this crate's to fill:
   write-combined window (`0xf0000000 | phys`, a boot stopgap in
   `game::render_glue`); a guest CPU blit there faults.
 - Gaps that stop a boot: there is no fallback interpreter, so an address
-  the table does not cover stops the machine; the worker has no entry that
-  gives the canvas's device to `services::draw::prepare` (it needs wasm-bindgen for the
-  `OffscreenCanvas`, and the machine lives in `src/exports.rs`); the cache
+  the table does not cover stops the machine; the cache
   partitions live in memory and are lost unless the page keeps the blob
   (OPFS sync access handles are the next step); `eprintln!` goes nowhere;
   timeline collection must stay off (its gauges read `Instant`); there is
   no flat RAM fast path, so every guest access is an import call.
 
 ## Not verified
+
+- The `draw` build in a browser: that `wasm-bindgen` 0.2.130 keeps the
+  module's raw `h2rt_*` exports, its `__indirect_function_table` export
+  (under that name) and the table's missing maximum, and leaves the
+  function pointers `h2rt_imports` answers at their table slots; that the
+  `h2rt` imports resolve through the worker's global at each call; that a
+  module worker has `requestAnimationFrame` with an OffscreenCanvas; and
+  that the adapter's default limits and features cover what the native
+  stages ask for. None of it has been built or run.
 
 - That the `machine` feature, `lift-web` and the game worker build and run
   for `wasm32-unknown-unknown`: CI's wasm32 job checks the machine as an
