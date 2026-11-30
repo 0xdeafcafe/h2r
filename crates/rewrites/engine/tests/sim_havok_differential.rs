@@ -7996,51 +7996,6 @@ fn rw_log(target: u32, regs: [u32; 5], a0: u32, bytes: &[u8], mxcsr: u32) -> She
         0x0030_f2d0 => (call.ecx, call.a0) = (ecx, a0),
         0x0030_bc90 => call.ecx = ecx,
         _ => {}
-
-// ---- the pressure eviction `0x001c4040` (docs/engine/world-teardown.md, lane T5) ----
-// (`engine::havok_evict`)
-
-use engine::havok_evict::{self as evict, Callee as EvCallee, Evict, Step as EvNext};
-
-const EV_BASE: u32 = 0x007e_0000;
-const EV_WORLD: u32 = EV_BASE;
-const EV_ISLANDS: u32 = EV_BASE + 0x100;
-const EV_ENTITIES: u32 = EV_BASE + 0x1000;
-const EV_PROPS: u32 = EV_BASE + 0x2000;
-const EV_COMPONENTS: u32 = EV_BASE + 0x3000;
-const EV_OBJECT_POOL: u32 = EV_BASE + 0x3800;
-const EV_OBJECTS: u32 = EV_BASE + 0x4000;
-const EV_GLOBALS: u32 = EV_BASE + 0x5000;
-const EV_TAG: u32 = EV_BASE + 0x5100;
-const EV_EFFECT: u32 = EV_BASE + 0x5200;
-const EV_ARRAYS: u32 = EV_BASE + 0x5300;
-
-/// `(entry, bytes the callee pops)` of each [`EvCallee`], in its order.
-const EV_STUBS: [(u32, u32); 7] = [(0x000a_7670, 0), (0x001c_3770, 8), (0x0017_65e0, 0xc), (0x001d_1260, 0), (0x001c_37f0, 0), (0x0027_8f00, 0), (0x000b_8540, 4)];
-
-/// The eviction's inputs: the round, the last tier, `step`, `recent` and the third stack word.
-type EvArgs = (u32, bool, bool, bool, u32);
-
-/// One call as the differential compares it: the registers and stack words the callee reads.
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct EvCall {
-    target: u32,
-    eax: u32,
-    ecx: u32,
-    ebx: u32,
-    esi: u32,
-    args: Vec<u32>,
-}
-
-fn ev_log(callee: EvCallee, target: u32, regs: [u32; 4], stack: &[u32]) -> EvCall {
-    let [eax, ecx, ebx, esi] = regs;
-    let mut call = EvCall { target, eax: 0, ecx: 0, ebx: 0, esi: 0, args: Vec::new() };
-    match callee {
-        EvCallee::Exempt | EvCallee::Release => call.eax = eax,
-        EvCallee::Strip | EvCallee::Delete => call.args = stack.to_vec(),
-        EvCallee::Effect => (call.eax, call.ebx, call.esi, call.args) = (eax, ebx, esi, stack.to_vec()),
-        EvCallee::Component => call.ecx = ecx,
-        EvCallee::Overflow => {}
     }
     call
 }
@@ -8171,6 +8126,100 @@ fn rw_model(bytes: Vec<u8>, mut script: RebuildScript, mxcsr: u32) -> (Vec<Shell
                 };
             }
             other => unreachable!("the callout mode asks for no inline machine's step: {other:?}"),
+        }
+    }
+}
+
+/// The rebuild on seeded worlds: the lifted `0x1c2690` (its callees stubbed, the helpers lifted)
+/// and the model make the same calls in the same order with the same registers, and leave the same
+/// RAM outside the dead stack. The level body, the world builder and the deactivation pass are
+/// stubbed whole on both sides (`havok_level_body_matches_lifted`, `havok_world_build_matches_lifted`
+/// and `havok_rebuild_matches_lifted` prove them); the listener array has room, so its regrowth
+/// (`havok_split_matches_lifted`) is not run.
+#[test]
+fn havok_world_rebuild_matches_lifted() {
+    let Some((image, base)) = ram() else { return };
+    let mut code = image.original();
+    prime_pressure(&mut code);
+    for entry in [REBUILD_ENTRY, 0x0014_6a20, 0x0022_c3e0, 0x0016_b7a0, 0x0032_03e0, 0x001c_39c0, 0x0030_be40, 0x001c_2a10] {
+        code.prime(entry);
+    }
+    let (mut shrunk, mut objects, mut records, mut checked, mut pooled) = (0, 0, 0, 0, 0);
+    for seed in 0..512u64 {
+        let mut r = Rng(0x001c_2690_0000 + seed);
+        let mut mem = base.clone();
+        rw_world(&mut r, &mut mem);
+        let script = RebuildScript::new(&mut r);
+        let mxcsr = 0x1f80;
+        let why = format!("seed {seed}");
+        let active = mem.bytes[0x0047_f05b as usize];
+        let borrowed = sh_word(&mem.bytes, sim_havok::layout::BORROWED_POOL);
+
+        let (model_log, mut model_bytes) = rw_model(mem.bytes.clone(), script.clone(), mxcsr);
+        let lifted_log = rw_lifted(&mut code, &mut mem, script, mxcsr);
+        assert_eq!(model_log, lifted_log, "{why}: the calls, in order");
+        let dead = (STACK - 0x1000) as usize..(STACK + 0x10) as usize;
+        model_bytes[dead.clone()].fill(0);
+        mem.bytes[dead].fill(0);
+        let at = mem.bytes.iter().zip(&model_bytes).position(|(a, b)| a != b);
+        assert_eq!(at, None, "{why}: first different byte outside the dead stack");
+
+        shrunk += lifted_log.iter().filter(|c| c.target == 0x001c_51c0).count();
+        objects += lifted_log.iter().filter(|c| c.target == 0x001c_35f0).count();
+        records += lifted_log.iter().filter(|c| c.target == 0x0027_7840).count();
+        checked += usize::from(active == 0);
+        pooled += usize::from(borrowed == 0);
+    }
+    assert!(shrunk > 64 && objects > 32 && records > 128 && checked > 128 && pooled > 128, "{shrunk} shrinks, {objects} objects, {records} step records, {checked} nested checks, {pooled} heap pools");
+}
+
+// ---- the pressure eviction `0x001c4040` (docs/engine/world-teardown.md, lane T5) ----
+// (`engine::havok_evict`)
+
+use engine::havok_evict::{self as evict, Callee as EvCallee, Evict, Step as EvNext};
+
+const EV_BASE: u32 = 0x007e_0000;
+const EV_WORLD: u32 = EV_BASE;
+const EV_ISLANDS: u32 = EV_BASE + 0x100;
+const EV_ENTITIES: u32 = EV_BASE + 0x1000;
+const EV_PROPS: u32 = EV_BASE + 0x2000;
+const EV_COMPONENTS: u32 = EV_BASE + 0x3000;
+const EV_OBJECT_POOL: u32 = EV_BASE + 0x3800;
+const EV_OBJECTS: u32 = EV_BASE + 0x4000;
+const EV_GLOBALS: u32 = EV_BASE + 0x5000;
+const EV_TAG: u32 = EV_BASE + 0x5100;
+const EV_EFFECT: u32 = EV_BASE + 0x5200;
+const EV_ARRAYS: u32 = EV_BASE + 0x5300;
+
+/// `(entry, bytes the callee pops)` of each [`EvCallee`], in its order.
+const EV_STUBS: [(u32, u32); 7] = [(0x000a_7670, 0), (0x001c_3770, 8), (0x0017_65e0, 0xc), (0x001d_1260, 0), (0x001c_37f0, 0), (0x0027_8f00, 0), (0x000b_8540, 4)];
+
+/// The eviction's inputs: the round, the last tier, `step`, `recent` and the third stack word.
+type EvArgs = (u32, bool, bool, bool, u32);
+
+/// One call as the differential compares it: the registers and stack words the callee reads.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct EvCall {
+    target: u32,
+    eax: u32,
+    ecx: u32,
+    ebx: u32,
+    esi: u32,
+    args: Vec<u32>,
+}
+
+fn ev_log(callee: EvCallee, target: u32, regs: [u32; 4], stack: &[u32]) -> EvCall {
+    let [eax, ecx, ebx, esi] = regs;
+    let mut call = EvCall { target, eax: 0, ecx: 0, ebx: 0, esi: 0, args: Vec::new() };
+    match callee {
+        EvCallee::Exempt | EvCallee::Release => call.eax = eax,
+        EvCallee::Strip | EvCallee::Delete => call.args = stack.to_vec(),
+        EvCallee::Effect => (call.eax, call.ebx, call.esi, call.args) = (eax, ebx, esi, stack.to_vec()),
+        EvCallee::Component => call.ecx = ecx,
+        EvCallee::Overflow => {}
+    }
+    call
+}
 
 fn ev_callee(index: usize) -> EvCallee {
     [EvCallee::Exempt, EvCallee::Strip, EvCallee::Effect, EvCallee::Component, EvCallee::Release, EvCallee::Overflow, EvCallee::Delete][index]
@@ -8298,35 +8347,6 @@ fn ev_model(bytes: Vec<u8>, mut script: EvScript, args: EvArgs) -> (Vec<EvCall>,
     }
 }
 
-/// The rebuild on seeded worlds: the lifted `0x1c2690` (its callees stubbed, the helpers lifted)
-/// and the model make the same calls in the same order with the same registers, and leave the same
-/// RAM outside the dead stack. The level body, the world builder and the deactivation pass are
-/// stubbed whole on both sides (`havok_level_body_matches_lifted`, `havok_world_build_matches_lifted`
-/// and `havok_rebuild_matches_lifted` prove them); the listener array has room, so its regrowth
-/// (`havok_split_matches_lifted`) is not run.
-#[test]
-fn havok_world_rebuild_matches_lifted() {
-    let Some((image, base)) = ram() else { return };
-    let mut code = image.original();
-    prime_pressure(&mut code);
-    for entry in [REBUILD_ENTRY, 0x0014_6a20, 0x0022_c3e0, 0x0016_b7a0, 0x0032_03e0, 0x001c_39c0, 0x0030_be40, 0x001c_2a10] {
-        code.prime(entry);
-    }
-    let (mut shrunk, mut objects, mut records, mut checked, mut pooled) = (0, 0, 0, 0, 0);
-    for seed in 0..512u64 {
-        let mut r = Rng(0x001c_2690_0000 + seed);
-        let mut mem = base.clone();
-        rw_world(&mut r, &mut mem);
-        let script = RebuildScript::new(&mut r);
-        let mxcsr = 0x1f80;
-        let why = format!("seed {seed}");
-        let active = mem.bytes[0x0047_f05b as usize];
-        let borrowed = sh_word(&mem.bytes, sim_havok::layout::BORROWED_POOL);
-
-        let (model_log, mut model_bytes) = rw_model(mem.bytes.clone(), script.clone(), mxcsr);
-        let lifted_log = rw_lifted(&mut code, &mut mem, script, mxcsr);
-        assert_eq!(model_log, lifted_log, "{why}: the calls, in order");
-
 /// The eviction on seeded worlds: the lifted `0x1c4040` (with its candidate test `0x1c3f30` and the
 /// nested pressure check running for real, its seven callees stubbed and logged) and the model make
 /// the same calls in the same order, hand them the same registers and arguments, answer the same
@@ -8358,15 +8378,6 @@ fn havok_evict_matches_lifted() {
         mem.bytes[dead].fill(0);
         let at = mem.bytes.iter().zip(&model_bytes).position(|(a, b)| a != b);
         assert_eq!(at, None, "{why}: first different byte outside the dead stack");
-
-        shrunk += lifted_log.iter().filter(|c| c.target == 0x001c_51c0).count();
-        objects += lifted_log.iter().filter(|c| c.target == 0x001c_35f0).count();
-        records += lifted_log.iter().filter(|c| c.target == 0x0027_7840).count();
-        checked += usize::from(active == 0);
-        pooled += usize::from(borrowed == 0);
-    }
-    assert!(shrunk > 64 && objects > 32 && records > 128 && checked > 128 && pooled > 128, "{shrunk} shrinks, {objects} objects, {records} step records, {checked} nested checks, {pooled} heap pools");
-
         for call in &lifted_log {
             *seen.entry(call.target).or_default() += 1;
         }
