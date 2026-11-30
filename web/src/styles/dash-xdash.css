@@ -1,5 +1,5 @@
 /* The replica main menu (dash/XdashMenu.tsx): its canvas fills the window;
-   the page's buttons sit over its bars, unseen, and the server's line and
+   the page's buttons sit over its bars and pods, unseen, and the server's line and
    message of the day follow the orb, under it. */
 /* The stage is the window here: a fixed box inside a moved (transformed)
    one is held to that box, so the stage drops its 16:9 box and its move. */
@@ -14,6 +14,8 @@
 }
 /* The words are the canvas's; the button's own are for screen readers. */
 .dx-xdash-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* Over the A and B pods: round, as the pods are. */
+.dx-xdash-pod { border-radius: 50%; }
 .dx-xdash-hit:focus-visible { outline: 2px solid rgba(190, 250, 94, 0.7); outline-offset: 2px; }
 .dx-xdash-below {
   position: absolute; pointer-events: none;

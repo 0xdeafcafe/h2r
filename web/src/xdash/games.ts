@@ -73,20 +73,35 @@ export interface GamesItem {
   picture?: string | null;
   /** The kind of thing, drawn on its icon (`GLYPHS`) under its badge. */
   glyph?: Glyph;
-  /** The slot an empty list shows (`emptySlot`): A on it does nothing. */
-  empty?: boolean;
+  /** A on it does nothing: an empty list's slot (`emptySlot`), or a thing
+   * shown read only. */
+  inert?: boolean;
+  /** It starts a new icon row: the row before it ends early. */
+  newLine?: boolean;
 }
 
 /** The icons' drawings: one per kind of thing, as the retail's saves each
  * carry their game's picture for their kind (a profile, a variant, a map). */
-export const GLYPHS = ["disc", "stats", "save", "match", "variant", "map", "film"] as const;
+export const GLYPHS = ["disc", "editor", "stats", "profile", "save", "campaign", "match", "variant", "map", "film", "settings"] as const;
 export type Glyph = (typeof GLYPHS)[number];
 
 /** What a list with nothing in it shows: one slot, its icon the words
  * "None yet", as the retail shows a title with no saves as a title still. */
 export const NONE_YET = "None yet";
 export function emptySlot(list: string): GamesItem {
-  return { key: `${list}-none`, name: NONE_YET, lines: [], badge: NONE_YET, empty: true };
+  return { key: `${list}-none`, name: NONE_YET, lines: [], badge: NONE_YET, inert: true };
+}
+
+/** A list's things as the grid's slots: a thing that starts a new line
+ * pads the row before it with empty slots (null), drawn as nothing and
+ * never selected. */
+export function lineSlots(things: readonly GamesItem[]): (GamesItem | null)[] {
+  const out: (GamesItem | null)[] = [];
+  for (const it of things) {
+    if (it.newLine) while (out.length % PER !== 0) out.push(null);
+    out.push(it);
+  }
+  return out;
 }
 
 /** A part of a picture, as fractions of it: x, y, width, height. */
@@ -149,7 +164,13 @@ export class GridSelection {
   /** When the scroll started easing, or null when it is still. */
   scrollStart: number | null = null;
 
-  constructor(public titles: number, public count: (n: number) => number) {}
+  /** `gap(n, i)`: title n's slot i is empty (`lineSlots`). */
+  constructor(public titles: number, public count: (n: number) => number, public gap: (n: number, i: number) => boolean = () => false) {}
+
+  /** Off an empty slot: the nearest thing to its left. */
+  private settle(): void {
+    while (this.item > 0 && this.gap(this.title, this.item)) this.item--;
+  }
 
   rows(n: number): number { return Math.ceil(this.count(n) / PER); }
 
@@ -187,10 +208,12 @@ export class GridSelection {
     if (this.title > this.prevTitle) {
       this.item = Math.min(this.prefColumn, items - 1);
       this.iconRowScroll = 0;
+      this.settle();
       return;
     }
     this.item = items === 0 ? -1 : Math.min(this.prefColumn + (rows - 1) * PER, items - 1);
     this.iconRowScroll = rows > VISIBLE ? rows - VISIBLE : 0;
+    this.settle();
   }
 
   /** selectUp: a row up inside the grid, else the title above. */
@@ -198,6 +221,7 @@ export class GridSelection {
     if (this.item !== -1 && Math.floor(this.item / PER) > 0) {
       const row = Math.floor(this.item / PER) - 1;
       this.item = row * PER + this.prefColumn;
+      this.settle();
       if (row < this.iconRowScroll) this.iconRowScroll = row;
       this.prefColumn = this.item % PER;
       return true;
@@ -216,6 +240,7 @@ export class GridSelection {
       if (row < Math.ceil(items / PER) - 1) {
         row++;
         this.item = Math.min(this.item + PER, items - 1);
+        this.settle();
         if (row >= this.iconRowScroll + VISIBLE - 1) this.iconRowScroll = row - (VISIBLE - 1);
         this.prefColumn = this.item % PER;
         return true;
@@ -237,10 +262,10 @@ export class GridSelection {
     return this.item !== before;
   }
 
-  /** selectRight: an item right while there is one and the column is under 3. */
+  /** selectRight: an item right while there is one (not an empty slot) and the column is under 3. */
   right(): boolean {
     const before = this.item;
-    if (this.item < this.count(this.title) - 1 && this.prefColumn < VISIBLE) {
+    if (this.item < this.count(this.title) - 1 && this.prefColumn < VISIBLE && !this.gap(this.title, this.item + 1)) {
       this.item++;
       this.prefColumn = this.item % PER;
       if (this.item >= (this.iconRowScroll + VISIBLE) * PER) this.iconRowScroll = Math.floor(this.item / PER) - (VISIBLE - 1);
@@ -281,6 +306,8 @@ export interface GamesScreen {
   point(target: { title: number; item?: number }, now: number): void;
   /** The meshes to point at, of what is drawn: `title:n`, `item:n:i`, `A` and `B`. */
   targets(): { key: string; meshes: THREE.Mesh[] }[];
+  /** The pointer on the A or B pod (null for neither): its glow held lit. */
+  hover(which: "A" | "B" | null): void;
   /** Entering the screen at the clock: the disc row selected; the first
    * entry starts the content's load fade. */
   enter(now: number): void;
@@ -293,87 +320,97 @@ export interface GamesScreen {
 
 type Word = THREE.Mesh & { setText(s: string): void; setColour(name: string): void };
 
+/** The kinds' icons from the editor's Lucide subset (crates/apps/studio/src/theme.rs
+ * `icon`), for now: a kind it has no icon for is drawn (`drawGlyph`). */
+const LUCIDE: Partial<Record<Glyph, string>> = {
+  disc: "\u{e494}", editor: "\u{e529}", profile: "\u{e1a4}", save: "\u{e14d}", campaign: "\u{e231}",
+  match: "\u{e0ac}", variant: "\u{e2b4}", map: "\u{e110}", film: "\u{e0ba}", settings: "\u{e29a}",
+};
+const LUCIDE_FAMILY = "Lucide Studio";
+let lucide: "none" | "loading" | "ready" = "none";
+/** Load the icon face once; repaint every badge when it arrives. */
+function loadLucide(): void {
+  if (lucide !== "none" || typeof FontFace === "undefined" || typeof document === "undefined" || !document.fonts) return;
+  lucide = "loading";
+  const url = new URL("../dash/fonts/lucide-subset.ttf", import.meta.url).href;
+  new FontFace(LUCIDE_FAMILY, `url(${url})`).load().then((f) => {
+    document.fonts.add(f);
+    lucide = "ready";
+    for (const b of badges.values()) b.paint();
+  }, () => {});
+}
+
 /** Draw a kind's glyph in pale strokes, centred at (x, y), `r` across. */
 function drawGlyph(g: CanvasRenderingContext2D, glyph: Glyph, x: number, y: number, r: number): void {
+  const code = LUCIDE[glyph];
+  if (code && lucide === "ready") {
+    g.save();
+    g.fillStyle = "#e4ffb0";
+    g.textAlign = "center";
+    g.textBaseline = "middle";
+    g.font = `${Math.round(r * 0.95)}px "${LUCIDE_FAMILY}"`;
+    g.fillText(code, x, y);
+    g.restore();
+    return;
+  }
+  if (code) return; // its icon is on the way
   g.save();
   g.translate(x, y);
   g.strokeStyle = g.fillStyle = "#e4ffb0";
   g.lineWidth = r * 0.09;
   g.lineJoin = g.lineCap = "round";
-  const circle = (cx: number, cy: number, rr: number) => { g.beginPath(); g.arc(cx, cy, rr, 0, Math.PI * 2); g.stroke(); };
-  switch (glyph) {
-    case "disc":
-      circle(0, 0, r * 0.5); circle(0, 0, r * 0.14);
-      g.beginPath(); g.arc(0, 0, r * 0.32, -2.4, -1.3); g.stroke();
-      break;
-    case "stats":
-      for (const [i, h] of [0.35, 0.7, 0.5, 0.95].entries()) g.fillRect(-r * 0.45 + i * r * 0.25, r * 0.45 - h * r * 0.9, r * 0.16, h * r * 0.9);
-      break;
-    case "save":
-      g.strokeRect(-r * 0.36, -r * 0.45, r * 0.72, r * 0.9);
-      g.fillRect(-r * 0.2, -r * 0.45, r * 0.4, r * 0.28);
-      g.strokeRect(-r * 0.24, r * 0.08, r * 0.48, r * 0.3);
-      break;
-    case "match":
-      g.beginPath(); g.moveTo(-r * 0.3, r * 0.5); g.lineTo(-r * 0.3, -r * 0.5); g.stroke();
-      g.beginPath(); g.moveTo(-r * 0.3, -r * 0.5); g.lineTo(r * 0.42, -r * 0.3); g.lineTo(-r * 0.3, -r * 0.08); g.closePath(); g.fill();
-      break;
-    case "variant":
-      circle(0, 0, r * 0.22);
-      for (let k = 0; k < 8; k++) { const a = (k * Math.PI) / 4; g.beginPath(); g.moveTo(Math.cos(a) * r * 0.3, Math.sin(a) * r * 0.3); g.lineTo(Math.cos(a) * r * 0.46, Math.sin(a) * r * 0.46); g.stroke(); }
-      break;
-    case "map":
-      g.beginPath(); g.moveTo(-r * 0.5, r * 0.36); g.lineTo(-r * 0.15, -r * 0.3); g.lineTo(r * 0.08, r * 0.05); g.lineTo(r * 0.22, -r * 0.12); g.lineTo(r * 0.5, r * 0.36); g.closePath(); g.stroke();
-      break;
-    case "film":
-      g.strokeRect(-r * 0.45, -r * 0.32, r * 0.9, r * 0.64);
-      for (let k = 0; k < 4; k++) { g.fillRect(-r * 0.38 + k * r * 0.22, -r * 0.27, r * 0.1, r * 0.08); g.fillRect(-r * 0.38 + k * r * 0.22, r * 0.19, r * 0.1, r * 0.08); }
-      break;
-  }
+  // Stats: the one kind the editor's icons don't cover.
+  for (const [i, h] of [0.35, 0.7, 0.5, 0.95].entries()) g.fillRect(-r * 0.45 + i * r * 0.25, r * 0.45 - h * r * 0.9, r * 0.16, h * r * 0.9);
   g.restore();
 }
 
 /** The picture for something without one: its kind's glyph and its word on
  * a lit glass (the retail's icons are bright pictures, not dark ones). */
-const badges = new Map<string, THREE.Texture>();
+const badges = new Map<string, { texture: THREE.Texture; paint(): void }>();
 function badgeTexture(word: string, w = 128, h = 128, glyph?: Glyph): THREE.Texture | null {
   if (typeof document === "undefined") return null;
   const key = `${word}@${w}x${h}:${glyph ?? ""}`;
   const hit = badges.get(key);
-  if (hit) return hit;
+  if (hit) return hit.texture;
   const c = document.createElement("canvas");
   c.width = w; c.height = h;
   const g = c.getContext("2d");
   if (!g) return null;
-  const grad = g.createRadialGradient(w / 2, h * 0.42, 0, w / 2, h / 2, Math.max(w, h) * 0.6);
-  grad.addColorStop(0, "#5fc22a");
-  grad.addColorStop(0.6, "#2e8a12");
-  grad.addColorStop(1, "#123f04");
-  g.fillStyle = grad;
-  g.fillRect(0, 0, w, h);
-  g.textAlign = "center";
-  g.textBaseline = "middle";
-  const fit = (start: number, room: number) => {
-    let size = start;
-    g.font = `${DATA_FONT.weight} ${size}px "${DATA_FONT.family}", "Arial Narrow", sans-serif`;
-    while (size > 8 && g.measureText(word).width > room) {
-      size -= 2;
+  loadLucide();
+  const texture = new THREE.CanvasTexture(c);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  const paint = () => {
+    const grad = g.createRadialGradient(w / 2, h * 0.42, 0, w / 2, h / 2, Math.max(w, h) * 0.6);
+    grad.addColorStop(0, "#5fc22a");
+    grad.addColorStop(0.6, "#2e8a12");
+    grad.addColorStop(1, "#123f04");
+    g.fillStyle = grad;
+    g.fillRect(0, 0, w, h);
+    g.textAlign = "center";
+    g.textBaseline = "middle";
+    const fit = (start: number, room: number) => {
+      let size = start;
       g.font = `${DATA_FONT.weight} ${size}px "${DATA_FONT.family}", "Arial Narrow", sans-serif`;
+      while (size > 8 && g.measureText(word).width > room) {
+        size -= 2;
+        g.font = `${DATA_FONT.weight} ${size}px "${DATA_FONT.family}", "Arial Narrow", sans-serif`;
+      }
+    };
+    if (glyph) {
+      drawGlyph(g, glyph, w / 2, h * 0.4, Math.min(w, h) * 0.56);
+      g.fillStyle = "#e4ffb0";
+      fit(h * 0.17, w * 0.62);
+      g.fillText(word, w / 2, h * 0.74);
+    } else {
+      g.fillStyle = "#e4ffb0";
+      fit(h * 0.42, w * 0.84);
+      g.fillText(word, w / 2, h / 2);
     }
+    texture.needsUpdate = true;
   };
-  g.fillStyle = "#e4ffb0";
-  if (glyph) {
-    drawGlyph(g, glyph, w / 2, h * 0.4, Math.min(w, h) * 0.56);
-    fit(h * 0.17, w * 0.62);
-    g.fillText(word, w / 2, h * 0.74);
-  } else {
-    fit(h * 0.42, w * 0.84);
-    g.fillText(word, w / 2, h / 2);
-  }
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  badges.set(key, t);
-  return t;
+  paint();
+  badges.set(key, { texture, paint });
+  return texture;
 }
 
 /** The Games screen as a level: built once, its words, lists and pictures
@@ -535,7 +572,7 @@ export function createGamesScreen(model: GamesModel, firstOrder = 1000): GamesSc
     root: THREE.Group;
     pod: Piece; panel: Piece; header: Piece; hilite: Piece; name: Word & { holder: THREE.Object3D };
     first: Piece; second: Piece; others: Piece[];
-    items: { icon: Piece; panel: Piece }[];
+    items: ({ icon: Piece; panel: Piece } | null)[];
   }
   let titles: Title[] = [];
   const hiliteLit = mats.get("MemoryHeaderHilite")!;
@@ -553,7 +590,7 @@ export function createGamesScreen(model: GamesModel, firstOrder = 1000): GamesSc
     const key = disc ? DISC : list!.key;
     const badge = disc ? current.disc.badge : list!.badge;
     const glyph = disc ? undefined : list!.glyph;
-    const things = disc ? current.disc.items ?? [] : list!.items;
+    const things = slotsOf(n);
     const nameHolder = new THREE.Object3D();
     nameHolder.matrixAutoUpdate = false;
     nameHolder.visible = false;
@@ -573,12 +610,14 @@ export function createGamesScreen(model: GamesModel, firstOrder = 1000): GamesSc
       first: piece(disc ? "firstMURow" : "firstRow", root),
       second: piece("secondRow", root),
       others: [piece("otherRow", root)],
-      items: things.map((it) => ({ icon: piece("smallIcon", root), panel: piece("SavedIconPanel", root, { key: `${key}/${it.key}`, badge: it.badge ?? it.name, glyph: it.glyph }) })),
+      items: things.map((it) => it && ({ icon: piece("smallIcon", root), panel: piece("SavedIconPanel", root, { key: `${key}/${it.key}`, badge: it.badge ?? it.name, glyph: it.glyph }) })),
     };
   };
 
   let current = model;
-  const sel = new GridSelection(current.lists.length, (n) => (n < 0 ? current.disc.items?.length ?? 0 : current.lists[n]?.items.length ?? 0));
+  /** Title n's slots (-1 the disc's), its things padded to their lines. */
+  const slotsOf = (n: number) => lineSlots(n < 0 ? current.disc.items ?? [] : current.lists[n]?.items ?? []);
+  const sel = new GridSelection(current.lists.length, (n) => slotsOf(n).length, (n, i) => slotsOf(n)[i] === null);
 
   const buildGrid = () => {
     for (const t of titles) {
@@ -611,8 +650,10 @@ export function createGamesScreen(model: GamesModel, firstOrder = 1000): GamesSc
   const iconRow = (n: number, t: Title, y: number, first: number, strength: number) => {
     const end = Math.min(first + PER, t.items.length);
     for (let i = first, x = 0; i < end; i++, x += G.iconSpacing) {
-      place(t.items[i]!.icon, x, y, 0, strength);
-      place(t.items[i]!.panel, x, y, 0, strength);
+      const it = t.items[i];
+      if (!it) continue;
+      place(it.icon, x, y, 0, strength);
+      place(it.panel, x, y, 0, strength);
       if (n === sel.title && i === sel.item) place(iconHilite, x, y, 0, strength);
     }
   };
@@ -692,7 +733,7 @@ export function createGamesScreen(model: GamesModel, firstOrder = 1000): GamesSc
     words.get("MEM_L2_text_stevesgames")?.(m.header.title);
     words.get("MEM_L2_text_total/freememory")?.(m.header.line);
     const list = sel.title >= 0 ? m.lists[sel.title] : undefined;
-    const item = sel.item < 0 ? undefined : list ? list.items[sel.item] : m.disc.items?.[sel.item];
+    const item = sel.item < 0 ? undefined : slotsOf(sel.title)[sel.item] ?? undefined;
     // As the script's OnSelChange fills them: with an item selected, the
     // title's name, then the item's name and its lines.
     const lines = item ? [list?.name ?? m.disc.name, item.name, ...item.lines] : list ? [list.name, ...list.lines] : [m.disc.name, ...m.disc.lines];
@@ -716,8 +757,10 @@ export function createGamesScreen(model: GamesModel, firstOrder = 1000): GamesSc
     get title() { return sel.title; },
     get item() { return sel.item; },
     setModel(m) {
-      const rebuild = m.lists.length !== current.lists.length || (m.disc.items?.length ?? 0) !== (current.disc.items?.length ?? 0)
-        || m.lists.some((l, i) => l.items.length !== current.lists[i]!.items.length || l.key !== current.lists[i]!.key || l.glyph !== current.lists[i]!.glyph || l.items.some((it, j) => it.glyph !== current.lists[i]!.items[j]!.glyph));
+      // The grid's pieces follow its slots: rebuilt when a title or a slot's kind changes.
+      const shape = (g: GamesModel) => [g.disc.items ?? [], ...g.lists.map((l) => l.items)]
+        .map((things, i) => `${i ? `${g.lists[i - 1]!.key}:${g.lists[i - 1]!.glyph}` : DISC}=${lineSlots(things).map((it) => (it ? it.glyph ?? "-" : "_")).join(",")}`).join("|");
+      const rebuild = shape(m) !== shape(current);
       current = m;
       sel.titles = m.lists.length;
       if (rebuild) {
@@ -747,11 +790,9 @@ export function createGamesScreen(model: GamesModel, firstOrder = 1000): GamesSc
         case "back": mats.flash("B", now); return { kind: "back" };
         case "select": {
           mats.flash("A", now);
-          if (sel.title < 0) return { kind: "pick", list: DISC, item: sel.item >= 0 ? current.disc.items?.[sel.item]?.key : undefined };
-          const list = current.lists[sel.title]!;
-          const it = sel.item >= 0 ? list.items[sel.item] : undefined;
-          if (it?.empty) return { kind: "none" };
-          return { kind: "pick", list: list.key, item: it?.key };
+          const it = sel.item >= 0 ? slotsOf(sel.title)[sel.item] ?? undefined : undefined;
+          if (it?.inert) return { kind: "none" };
+          return { kind: "pick", list: sel.title < 0 ? DISC : current.lists[sel.title]!.key, item: it?.key };
         }
       }
       if (!moved) return { kind: "none" };
@@ -764,7 +805,7 @@ export function createGamesScreen(model: GamesModel, firstOrder = 1000): GamesSc
         sel.item = -1;
         sel.selectTitle(target.title, now);
       }
-      if (target.item !== undefined && target.item < sel.count(sel.title)) {
+      if (target.item !== undefined && target.item < sel.count(sel.title) && !sel.gap(sel.title, target.item)) {
         sel.item = target.item;
         sel.prefColumn = target.item % PER;
         const row = Math.floor(target.item / PER);
@@ -778,11 +819,13 @@ export function createGamesScreen(model: GamesModel, firstOrder = 1000): GamesSc
       titles.forEach((t, i) => {
         if (!t.header.holder.visible && !t.hilite.holder.visible) return;
         out.push({ key: `title:${i - 1}`, meshes: [...t.pod.meshes, ...(t.header.holder.visible ? t.header.meshes : t.hilite.meshes)] });
-        t.items.forEach((it, j) => { if (it.panel.holder.visible) out.push({ key: `item:${i - 1}:${j}`, meshes: it.icon.meshes }); });
+        t.items.forEach((it, j) => { if (it?.panel.holder.visible) out.push({ key: `item:${i - 1}:${j}`, meshes: it.icon.meshes }); });
       });
-      out.push({ key: "B", meshes: podMeshes("Group16") }, { key: "A", meshes: podMeshes("Group17") });
+      // The pods' shells, not their arms and wires.
+      out.push({ key: "B", meshes: podMeshes("MU_back_pod_outer") }, { key: "A", meshes: podMeshes("MU_select_pod_outer") });
       return out;
     },
+    hover: (which) => mats.hover(which),
     enter(now) {
       sel.prefColumn = -1;
       sel.item = -1;

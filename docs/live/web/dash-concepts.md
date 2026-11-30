@@ -10,14 +10,16 @@ GAMES flies the camera from the orb to the Games screen and B flies it
 back; neither is a page transition. The Games screen's model is
 `web/src/dash/gamesModel.ts`:
 
-- Signed out, two rows. Halo 2 disc: its badge opens an ISO with the
-  browser's own file picker, remembers it and goes into the game through
-  the room's TV; where the browser can't remember a file, or a pad pressed
-  it, it goes to the couch, whose setup opens one. With a disc remembered,
-  the badge plays it. Halo 2 stats: its badge opens h2 Uplink.
-- Signed in, the disc and one Halo 2 section: the hours played in the
-  header, then the Uplink badge, the player's cloud saves and their recent
-  matches (A opens the match on h2 Uplink), each kind with its own icon.
+- One row, Halo 2, under the header GAMES (with the hours played signed
+  in, NOT SIGNED IN signed out), its pod the box art's top middle.
+- Its first line: the OPEN ISO badge opens an ISO with the browser's own
+  file picker, remembers it and goes into the game through the room's TV;
+  where the browser can't remember a file, or a pad pressed it, it goes to
+  the couch, whose setup opens one. With a disc remembered it is PLAY, and
+  an EDITOR badge opens Studio. UPLINK opens h2 Uplink.
+- Its next lines, read only: the signed-in player's cloud saves, each kind
+  with its own icon, or one slot for each kind the cloud keeps (profiles,
+  game variants, campaign saves, skulls and choices).
 
 The other screens use a glass orb and recessed panels with brushed edges.
 

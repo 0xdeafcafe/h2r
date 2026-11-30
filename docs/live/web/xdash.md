@@ -216,9 +216,18 @@ later one and 0.09 between titles. It stops below −1.25, and rows above 0.75
 aren't drawn; a view taller than the retail one (`tall`) stretches both
 limits about their middle, so the rows reach the window's edges.
 Unselected titles draw at half strength, easing as the selection moves.
+
 A title's pod draws after its first row, which reaches under it: the disc
-row's panel (`firstMURow`) is widened to the left, by eye, to cover the lit
-bar's leg as the retail capture's panel does.
+row's panel (`firstMURow`) is widened to the left, by eye, out to the pod's
+middle, to cover the lit bar's leg as the retail capture's panel does. The
+row panels clear towards their left end, as in the retail capture
+(`ROW_PANELS`, set by eye): the others from 4% to 45% of the way across,
+the disc row's by 12%, under the pod's ring, so no corner shows beside it.
+
+A list's thing marked `newLine` starts a new icon row: `lineSlots` pads the
+row before it with empty slots, which draw nothing, and the selection
+steps over them (`GridSelection`'s `gap`: up and down land on the nearest
+thing to the left, right stops at the row's last thing).
 
 `GridSelection` is the grid's selection: `selectTitle` scrolls the new title
 to the top over a quarter second and lands on the remembered column (in the
@@ -230,10 +239,10 @@ The model (`GamesModel`) fills it:
 
 | Retail | Games screen |
 |---|---|
-| The disk's name, and TOTAL and FREE | The game's name, and its hours played |
-| The device row | The game's disc, its pod the box art's "2", one badge: open an ISO, or play |
-| A title | Signed out: Halo 2 stats, one badge for h2 Uplink. Signed in: Halo 2, with the Uplink badge, the cloud saves and the recent matches |
-| A saved game | One of the title's things, its icon its kind's glyph (or a save's own picture) |
+| The disk's name, and TOTAL and FREE | GAMES, and the hours played |
+| The device row | Halo 2, its pod the box art's top middle: a line of badges (open an ISO or play, the editor, h2 Uplink), then a line of the cloud's kinds or saves, read only |
+| A title | None yet: the model has no lists |
+| A saved game | One of the row's things, its icon its kind's glyph (or a save's own picture) |
 | The meta panel | The selection's name and lines |
 
 The site's model is `web/src/dash/gamesModel.ts` (`gamesModelFrom`).
@@ -247,28 +256,38 @@ thing selected, the list's name, then the thing's name and its lines.
 the item's, for the caller to act on. `picture(key, texture)` sets the disc's,
 a list's or a thing's picture (`list/item`), cropped to `crop` where the
 model gives one; without one, its badge word and its kind's glyph
-(`GLYPHS`: disc, stats, save, match, variant, map, film) stand in, on a lit
-glass. A list with nothing in it shows one `emptySlot`, "None yet", that A
+(`GLYPHS`) stand in, on a lit glass. The glyphs are Studio's Lucide icons
+for now (`LUCIDE`, the editor's subset in `web/src/dash/fonts`, loaded on
+first use, every badge repainted when it arrives); stats, which the subset
+lacks, is drawn.
+
+The A and B pods have buttons of the page's over them (`pods()`, their
+shells' boxes on the picture), on the main menu (A) and the Games screen
+(A and B): the pointer on one holds its EggGlow at `HOVER` (0.45, this
+project's own, as the retail has no pointer), and a click is that button. A list with nothing in it shows one `emptySlot`, "None yet", that A
 does nothing on.
 
 The files materials (`filesMaterials.ts`) add to the table above:
 
 | Name | Kind | Colours (RGBA) |
 |---|---|---|
-| FlatSurfacesMemory | falloff | 243,255,107,192 / 30,160,0,128 |
+| FlatSurfacesMemory | falloff | 243,255,107,192 / 30,160,0,128 (on the rows' plates, RowPanel, clearing to the left) |
 | MetaFlatSurfaces, SavedGameEgg, GameMenuEgg | falloff | 243,255,107,192 / 20,192,0,0 |
 | MemoryHeader | falloff | 60,198,67,122 / 7,104,0,37 |
 | Black80 | solid | 0,0,0,204 |
-| PanelBacking_01 | backing | 4,20,0,255, mask factor 3.5, at most 0.88 |
+| PanelBacking_01 | backing | 4,20,0,255, soft mask 1.4 units, at most 0.5 |
 | DarkenBacking | backing | 4,50,0,255, mask factor 10, at most 0.8 |
 | MemoryHeaderHilite | falloff | 199,232,0,240 / 97,114,0,130 |
 | TitleIcon, SavedGameIcon | icon | the picture, mask factor 3, at most 1 |
 
-A backing's or icon's mask is `clamp((1 − d) · factor, 0, most)`, with `d`
-the distance from its middle on −1..1. PanelBacking_01's mask is a texture
-of the retail's that this project doesn't have: its factor and most are set
-by eye, dark enough to hide the rows that scroll up behind the header and
-clearing over the outer quarter so it has no hard edge. So is `DATA_CAP`, the data face's cap height on this screen.
+A round mask (DarkenBacking, the icons) is `clamp((1 − d) · factor, 0,
+most)`, with `d` the distance from its middle on −1..1. A soft one is a
+rounded box the shape's own size: `most` inside, clearing with a
+smoothstep over its last units to the edge, so it fades alike on every
+side however long the shape. PanelBacking_01's mask is a texture of the
+retail's that this project doesn't have: it is a soft one, set by eye
+against the capture, where the header shows no shadow of its own and the
+rows that scroll up behind it show through dimmed. So is `DATA_CAP`, the data face's cap height on this screen.
 
 ### The frame
 

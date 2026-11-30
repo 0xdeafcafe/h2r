@@ -143,6 +143,10 @@ export interface MainMenu {
   orb(): THREE.Mesh[];
   /** The A button: flashes the select pod. */
   press(now: number): void;
+  /** The select pod and its word, to point at. */
+  pod(): THREE.Mesh[];
+  /** The pointer on the select pod: its glow held lit. */
+  hover(on: boolean): void;
   /** A game's picture in the orb's glass, or null for the X. */
   orbArt(now: number, picture: THREE.Texture | null): void;
   /** Fly the menu in, as it does after boot. */
@@ -279,6 +283,12 @@ export function createMainMenu(firstOrder: number, words: readonly string[] = RE
     press(now) {
       if (attracting === null) materials.flash(now);
     },
+    pod() {
+      const out: THREE.Mesh[] = [];
+      for (const n of ["Main_select_pod_outer", "Main_select_text_select"]) named.get(n)?.traverse((o) => { if (o instanceof THREE.Mesh) out.push(o); });
+      return out;
+    },
+    hover: (on) => materials.hover(on),
     attract(now) {
       const select = named.get("select");
       if (select) select.visible = false;

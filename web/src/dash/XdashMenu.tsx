@@ -4,8 +4,9 @@
 // between them is the retail level change (the camera's flight and the
 // crossfade). The page's own buttons sit over its bars, unseen, for the
 // pointer and for screen readers (a click turns to the item and opens it;
-// hovering turns nothing, so the bars never move out from under it); the
-// keyboard and pads drive it through Dashboard.tsx.
+// hovering turns nothing, so the bars never move out from under it), and
+// over the A and B pods (hovering lights the pod, a click is the button);
+// the keyboard and pads drive it through Dashboard.tsx.
 
 import * as THREE from "three";
 import { For, Show, createEffect, on, onCleanup, onMount, type JSX } from "solid-js";
@@ -40,11 +41,14 @@ export default function XdashMenu(props: {
   screen?: "menu" | "games";
   /** What the Games screen shows. */
   games?: GamesModel;
+  /** A click on the A or B pod: the button itself. */
+  onPod?: (key: "A" | "B") => void;
 }) {
   let canvas!: HTMLCanvasElement;
   let orbHit: HTMLButtonElement | undefined;
   let below!: HTMLDivElement;
   const hits: HTMLButtonElement[] = [];
+  const podHits: Partial<Record<"A" | "B", HTMLButtonElement>> = {};
   let x: Xdash | null = null;
   // Its sounds (dashSound.ts): a tick per move, a chime for A, a fall for B,
   // and air while the camera flies between the screens.
@@ -90,6 +94,19 @@ export default function XdashMenu(props: {
         el.style.width = `${(b.x1 - b.x0) * 100}%`;
         el.style.height = `${(b.y1 - b.y0) * 100}%`;
       });
+      // The pods' buttons follow the pods; hidden while the camera moves.
+      const pods = dash.pods();
+      for (const k of ["A", "B"] as const) {
+        const el = podHits[k];
+        if (!el) continue;
+        const p = pods.find((q) => q.key === k);
+        el.style.display = p ? "" : "none";
+        if (!p) continue;
+        el.style.left = `${p.box.x0 * 100}%`;
+        el.style.top = `${p.box.y0 * 100}%`;
+        el.style.width = `${(p.box.x1 - p.box.x0) * 100}%`;
+        el.style.height = `${(p.box.y1 - p.box.y0) * 100}%`;
+      }
       // Centred under the orb, a little wider than it.
       const o = dash.orb(), mid = (o.x0 + o.x1) / 2, w = Math.max(0.3, (o.x1 - o.x0) * 1.6);
       below.style.left = `${(mid - w / 2) * 100}%`;
@@ -190,6 +207,21 @@ export default function XdashMenu(props: {
           )}
         </For>
       </nav>
+      <For each={["A", "B"] as const}>
+        {(k) => (
+          <button
+            ref={(el) => { podHits[k] = el; }}
+            class="dx-xdash-hit dx-xdash-pod"
+            tabIndex={-1}
+            style={{ display: "none" }}
+            onPointerEnter={() => x?.hoverPod(k)}
+            onPointerLeave={() => x?.hoverPod(null)}
+            onClick={() => props.onPod?.(k)}
+          >
+            <span class="dx-xdash-label">{k === "A" ? "select" : "back"}</span>
+          </button>
+        )}
+      </For>
       <div ref={below} class="dx-xdash-below" style={{ display: onMenu() ? undefined : "none" }}>{props.children}</div>
       <Show when={onMenu() && props.orb}>
         {(o) => (

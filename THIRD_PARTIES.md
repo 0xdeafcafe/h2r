@@ -32,6 +32,7 @@ and maps come from each visitor's own disc.
 | Michroma, the dashboard's type | Vernon Adams | SIL Open Font License 1.1 |
 | Great Vibes, the plaque's script | the Great Vibes Pro Project Authors | SIL Open Font License 1.1; `web/scripts/halo2/fonts/GreatVibes-OFL.txt` |
 | The editor's fonts | each font's own authors | their own licences, alongside them in `crates/apps/studio/assets/fonts` |
+| Lucide, the Games screen's icons (the editor's own subset) | Lucide Icons and Contributors | ISC; `web/src/dash/fonts/Lucide-LICENSE.txt` |
 | The GitHub mark, on the room's framed print | GitHub | GitHub's logo guidelines (https://github.com/logos): the mark may link to GitHub |
 
 `web/src/halo2/roomCredits.json` mirrors the room's rows for the build

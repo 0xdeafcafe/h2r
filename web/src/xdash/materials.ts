@@ -81,12 +81,18 @@ export interface Materials {
   advance(seconds: number): void;
   /** Light EggGlow, which then fades out over FLASH seconds (the A press). */
   flash(seconds: number): void;
+  /** Hold EggGlow at HOVER while the pointer is on the pod. */
+  hover(on: boolean): void;
   /** A game's picture in the orb's glass, fading in from the clock (seconds); null fades it out. */
   orbArt(picture: THREE.Texture | null, seconds: number): void;
 }
 
 /** How long EggGlow takes to fade out after a press (seconds). */
 export const FLASH = 1.25;
+
+/** EggGlow's strength while the pointer is on its pod: this project's own
+ * (the retail has no pointer), set by eye. */
+export const HOVER = 0.45;
 
 export function createMaterials(): Materials {
   const made = new Map<string, THREE.Material | null>();
@@ -95,6 +101,7 @@ export function createMaterials(): Materials {
   let ball: THREE.ShaderMaterial | null = null;
   let art: { picture: THREE.Texture | null; to: number; at: number } = { picture: null, to: 0, at: 0 };
   let flashed = -Infinity;
+  let hovered = false;
   const make = (name: string): THREE.Material | null => {
     const f = FALLOFFS[name];
     if (f) {
@@ -129,7 +136,7 @@ export function createMaterials(): Materials {
     advance(seconds) {
       const level = pulse(seconds);
       for (const p of pulsing) p.set(level);
-      if (glow) glow.uniforms.fade!.value = Math.max(0, 1 - (seconds - flashed) / FLASH);
+      if (glow) glow.uniforms.fade!.value = Math.max(hovered ? HOVER : 0, 1 - (seconds - flashed) / FLASH);
       if (ball) {
         // The picture fades into the glass over half a second.
         const step = art.at ? Math.min(1, (seconds - art.at) / 0.5) : 1;
@@ -147,5 +154,6 @@ export function createMaterials(): Materials {
       else if (art.picture) art = { ...art, to: 0, at: seconds };
     },
     flash(seconds) { flashed = seconds; },
+    hover(on) { hovered = on; },
   };
 }

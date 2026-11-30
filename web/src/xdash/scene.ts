@@ -32,6 +32,11 @@ export interface XdashScene {
   orb(): Box;
   /** The A button on the main menu. */
   press(): void;
+  /** The current screen's A and B pods on the picture (the main menu has
+   * only A), for the page's buttons over them; none while moving. */
+  pods(): { key: "A" | "B"; box: Box }[];
+  /** The pointer on a pod of the current screen (null for none). */
+  hoverPod(key: "A" | "B" | null): void;
   /** A game's picture in the orb's glass, or null for the X (kept across `setItems`). */
   orbArt(picture: THREE.Texture | null): void;
   /** Fly the main menu in, as after boot. */
@@ -211,6 +216,17 @@ export function createXdashScene(words?: readonly string[]): XdashScene {
       return boxOf(menu.orb());
     },
     press: () => menu.press(now),
+    pods() {
+      if (levels.moving) return [];
+      scene.updateMatrixWorld();
+      camera.updateMatrixWorld();
+      if (levels.current === main) return [{ key: "A", box: boxOf(menu.pod()) }];
+      return gamesScreen().targets().filter((t) => t.key === "A" || t.key === "B").map((t) => ({ key: t.key as "A" | "B", box: boxOf(t.meshes) }));
+    },
+    hoverPod(key) {
+      menu.hover(key === "A" && levels.current === main);
+      if (games) games.hover(levels.current === main ? null : key);
+    },
     orbArt(picture) { art = picture; menu.orbArt(now, picture); },
     attract: () => menu.attract(now),
     tall: 1,
@@ -279,6 +295,8 @@ export function createXdash(canvas: HTMLCanvasElement, words?: readonly string[]
     bars: () => x.bars(),
     orb: () => x.orb(),
     press: () => x.press(),
+    pods: () => x.pods(),
+    hoverPod: (k) => x.hoverPod(k),
     orbArt: (p) => x.orbArt(p),
     attract: () => x.attract(),
     update: (s) => x.update(s),

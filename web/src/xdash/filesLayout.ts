@@ -184,17 +184,18 @@ export const FILES_GRID_PARTS: Record<string, Group> = {
   MUhiliteHeader: { t: [-0.1, -0.25, 0], kids: [
   { geo: "MEM_L2_sc_panel_header01", mat: "MemoryHeader" },
 ] },
-  // Wider to the left than the retail node (t 2.8, no scale), to cover the
-  // lit bar's leg under the pod as the retail capture's panel does; its
-  // right edge stays where it was.
-  firstMURow: { t: [0.88, 0.1, 0.18], s: [1.188, 1, 1], kids: [
-  { geo: "MEM_L2_sc_panel_savedgames_00", mat: "FlatSurfacesMemory" },
+  // Wider to the left than the retail node (t 2.8, no scale), out to the
+  // pod's middle, to cover the lit bar's leg under the pod as the retail
+  // capture's panel does; its right edge stays where it was. Its left end
+  // clears under the pod (RowPanelUnderPod), so no corner shows by the ring.
+  firstMURow: { t: [0.249, 0.1, 0.18], s: [1.25, 1, 1], kids: [
+  { geo: "MEM_L2_sc_panel_savedgames_00", mat: "RowPanelUnderPod" },
 ] },
   header: { kids: [{ geo: "MEM_L2_hk_panel_header", mat: "FlatSurfacesMemory" }] },
   hiliteHeader: { kids: [{ geo: "MEM_L2_hk_panel_header", mat: "MemoryHeader" }] },
-  firstRow: { kids: [{ geo: "MEM_L2_hk_panel_savedgames", mat: "FlatSurfacesMemory" }] },
-  secondRow: { kids: [{ geo: "MEM_L2_sc_panel_savedgames_01", mat: "FlatSurfacesMemory" }] },
-  otherRow: { kids: [{ geo: "MEM_L2_sc_panel_savedgames_02", mat: "FlatSurfacesMemory" }] },
+  firstRow: { kids: [{ geo: "MEM_L2_hk_panel_savedgames", mat: "RowPanel" }] },
+  secondRow: { kids: [{ geo: "MEM_L2_sc_panel_savedgames_01", mat: "RowPanel" }] },
+  otherRow: { kids: [{ geo: "MEM_L2_sc_panel_savedgames_02", mat: "RowPanel" }] },
   smallIconHilite: { t: [-5.2, 0, 1.2], kids: [
   { geo: "sphere:1.5", mat: "EggGlowPulse" },
 ] },

@@ -46,7 +46,9 @@ export const FALLOFF_VERT = /* glsl */ `
   varying vec4 vColour;
   varying vec3 vWorld;
   varying vec3 vNormal;
+  varying vec3 vLocal;
   void main() {
+    vLocal = position;
     vec4 view = modelViewMatrix * vec4(position, 1.0);
     vec3 n = normalize(normalMatrix * normal);
     float facing = abs(dot(n, normalize(view.xyz)));

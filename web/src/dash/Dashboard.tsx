@@ -69,7 +69,7 @@ import XdashMenu, { type XdashMenuApi } from "./XdashMenu";
 import { intoTheGame, throughTheTv } from "../RoomDoor";
 import { canRemember, grant, last, pickIso, type Remembered } from "../halo2/remember";
 import { siteUrl } from "../halo2/siteBlobs";
-import { dashboardPlayerHref, gameHref, LIVE_ADMIN, ROOMS, STATS_ROOT, statsPath } from "../routes";
+import { dashboardPlayerHref, LIVE_ADMIN, ROOMS, STATS_ROOT, STUDIO_PAGE, statsPath } from "../routes";
 
 type ScreenId = "menu" | "messages" | "games" | "list" | "player" | "signup" | "recovery" | "recover" | "server" | "social" | "signins";
 
@@ -416,12 +416,20 @@ export default function Dashboard() {
     const out = xdash.games(input);
     if (out.kind === "back") navigate("/");
     else if (out.kind === "pick") {
-      // The disc: into the game, or open an ISO first (gamesModel.ts, PICK).
-      if (out.list === DISC) { if (disc()) void playDisc(); else void openIso(); }
-      else if (out.item === PICK.uplink || (out.list === PICK.stats && !out.item)) navigate(statsPath());
-      else if (out.item?.startsWith("match:")) navigate(gameHref(out.item.slice("match:".length)));
+      // The Halo 2 row's badges (gamesModel.ts, PICK); the cloud's row is read only.
+      if (out.item === PICK.uplink) navigate(statsPath());
+      else if (out.item === PICK.editor) void openEditor();
+      else if (out.list === DISC) { if (disc()) void playDisc(); else void openIso(); }
     }
     return out.kind !== "none";
+  }
+
+  /** Studio, on the room's PC, with the remembered disc: the click lets the
+   * browser grant it now, as for playing. */
+  async function openEditor() {
+    const r = disc();
+    if (r && !(await grant(r).catch(() => false))) return;
+    location.assign(STUDIO_PAGE);
   }
 
   /** Open an ISO with the browser's picker from this key or click, remember
@@ -641,6 +649,7 @@ export default function Dashboard() {
                 attract={boot}
                 onFocus={setMenu}
                 onPick={pickItem}
+                onPod={(k) => (k === "A" ? select() : back())}
                 bind={(api) => { xdash = api; }}
                 art={items()[menu()] === "games" ? cover() : null}
                 orb={disc() ? { label: `play ${disc()!.name}`, onPick: () => void playDisc() } : null}
