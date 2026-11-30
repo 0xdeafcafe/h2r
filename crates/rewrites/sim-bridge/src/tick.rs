@@ -99,7 +99,7 @@ pub async fn run_hosted(
     // never builds them, so each frame until the next tick would refuse the
     // object (`native-objects: ... until a tick builds its pose`): build
     // what the rows left, as the body's own phase does.
-    engine::tick_poses::run(&cx, sim_tick::GUEST_RESERVE).await?;
+    build_poses(&cx, &crate::world::objects()).await?;
     if let Some(flow) = end {
         return answer(cx, flow).await;
     }
@@ -129,9 +129,28 @@ async fn body(
     crate::parity::entry(&cx, &sound);
     let ret = sim_tick::run_rows(cx.clone(), &LEDGER, present, bodies, &seamed).await?;
     crate::parity::exit(&cx, &sound);
-    engine::tick_poses::run(&cx, sim_tick::GUEST_RESERVE).await?;
+    build_poses(&cx, &crate::world::objects()).await?;
     crate::sim_sound::entries::phase(&cx, &sound).await?;
     Ok(ret)
+}
+
+/// The tick-end node matrices ([`engine::tick_poses`]) inside the objects
+/// store's seam, as a `Port` row's: the table's dirty slots go to the arena
+/// before the builds, and the table reads the arena back after them. The
+/// render reads the bodies from the table (`render_bridge::sim_view`), so
+/// without the read-back it saw bit 30 still set, and the matrices from
+/// before the build, on every object a row after the objects update dirtied
+/// (a cinematic's actors): those drew nothing.
+async fn build_poses(
+    cx: &guest_layout::entry::Cx,
+    objects: &Mutex<sim_objects::ObjectTable>,
+) -> Result<usize, guest_layout::entry::EntryError> {
+    cx.write(|m| crate::world::scatter_object_table(m, objects))?;
+    let built = engine::tick_poses::run(cx, sim_tick::GUEST_RESERVE).await?;
+    if built > 0 {
+        cx.read(|m| crate::world::import_object_table(m, objects));
+    }
+    Ok(built)
 }
 
 /// The row seams over the process's stores (docs/rewrites/sim-world/sim-world-design.md,
@@ -712,6 +731,52 @@ pub(crate) mod tests {
         let bd090 = points::OBJECT_NODE_MATRICES.base;
         assert_eq!(tail, [(bd090, vec![7 << 16]), (bd090, vec![7 << 16 | 2])]);
         assert_eq!(engine::tick_poses::plan(&r.guest), Some(vec![]));
+    }
+
+    /// The tick-end build runs in the objects store's seam: a pose the
+    /// table holds dirty reaches the arena before the build, and the table
+    /// (what the render reads, `render_bridge::sim_view`) reads back the
+    /// cleared bit 30 after it.
+    #[test]
+    fn the_tick_end_build_leaves_the_table_level_with_the_arena() {
+        use engine::tick_poses::{BODY_FLAGS, DIRTY, PARENT};
+        let (pool, slots, bitmap, body) = (0x0060_0000, 0x0060_1000, 0x0060_2000, 0x0061_0000);
+        let mut g = guest(5);
+        g.put_u32(points::OBJECTS.base, pool).put_u32(pool + 0x20, 1).put_u32(pool + 0x24, 12);
+        g.put_u32(pool + 0x38, 1).put_u32(pool + 0x44, slots).put_u32(pool + 0x48, bitmap).put_u32(bitmap, 1);
+        g.put_u16(pool + 0x40, 0x8001);
+        g.put_u16(slots, 7).put_u16(slots + 6, 0x20).put_u32(slots + 8, body);
+        g.put_u32(body + BODY_FLAGS, 0).put_u32(body + PARENT, u32::MAX);
+        let handle = 7 << 16;
+        let flags_of = |t: &sim_objects::ObjectTable| {
+            let r = t.by_raw(handle).expect("the object");
+            u32::from_le_bytes(r.body[BODY_FLAGS as usize..][..4].try_into().unwrap())
+        };
+        let mut table = sim_objects::ObjectTable::import(&g as &dyn GuestMemory).unwrap().expect("a pool");
+        // A Rust writer dirtied the pose in the table, not yet in the arena.
+        let record = table.get_mut(sim_world::Handle::from_raw(handle)).expect("the object");
+        record.body[BODY_FLAGS as usize..][..4].copy_from_slice(&DIRTY.to_le_bytes());
+        let table = Arc::new(Mutex::new(table));
+        let t = Arc::clone(&table);
+        let f = move |cx: guest_layout::entry::Cx| -> EntryFuture {
+            let t = Arc::clone(&t);
+            Box::pin(async move {
+                let built = build_poses(&cx, &t).await?;
+                Ok(guest_layout::entry::Ret::new(built as u32, 0))
+            })
+        };
+        let callee = |c: &guest_layout::entry::GuestCall, m: &mut dyn GuestMemory| {
+            assert_eq!((c.target, c.args.as_slice()), (points::OBJECT_NODE_MATRICES.base, &[handle][..]));
+            let v = m.u32(body + BODY_FLAGS).unwrap();
+            assert_eq!(v & DIRTY, DIRTY, "the table's dirty pose reached the arena before the build");
+            m.set_u32(body + BODY_FLAGS, v & !DIRTY).unwrap();
+            Regs::default()
+        };
+        let r = entry::testing::run(&f, g, Regs { esp: STACK, ..Default::default() }, callee);
+        assert_eq!(r.result, Ok(hooks::Ret::new(1, 0)));
+        let table = table.lock().unwrap();
+        assert_eq!(flags_of(&table) & DIRTY, 0, "the table reads the build's cleared bit back");
+        assert!(!table.is_dirty());
     }
 
     /// The tick steps the sound phase after the 29 and

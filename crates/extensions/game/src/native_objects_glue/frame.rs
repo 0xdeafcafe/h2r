@@ -557,6 +557,11 @@ impl Glue {
         let mut sorted_planned = Vec::new();
         let mut sorted_from = Vec::new();
         for (layer, planned, from) in layered {
+            // Every item of the pass refused (each logged above): no
+            // stage, as the first person's layers.
+            if planned.is_empty() {
+                continue;
+            }
             if is_sorted(layer) {
                 sorted_planned.extend(planned);
                 sorted_from.extend(from);
