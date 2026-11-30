@@ -527,7 +527,7 @@ Reading and converting Halo 1 data:
 - [rules-editors.md](editor/rules-editors.md): game type scripts in VS Code and Zed: the extensions in `editors/`, `h2 rules editors`, the language server's features, CI and troubleshooting
 - [variants.md](editor/variants.md): the game variant record, its schema and saved files (`crates/formats/variants`)
 - [hud-editor.md](editor/hud-editor.md): the HUD tool (`nhdt` tags): placement, checks, the save, what is not modelled
-- [web-editor.md](editor/web-editor.md): the editor in the browser at live.forbes.red/halo2/editor/: Studio's `web` build on the Dear ImGui wasm provider and WebGPU, how files get in, what is gated, the per-crate wasm32 blockers, the shared agent API methods, the lite editor at /editor/lite/, the build, and the slices
+- [web-editor.md](editor/web-editor.md): the editor in the browser at live.forbes.red/halo2/editor/: Studio's `web` build on the Dear ImGui wasm provider and WebGPU, how files get in, what is gated, the per-crate wasm32 blockers, the shared agent API methods, the build, and the slices
 - [agent-api.md](editor/agent-api.md): the editor's socket API: JSON methods over maps, tags, placements, variants, playlists and UI screens, and content previews in a paired game (`pair.preview`, `pair.audio`)
 - [agent-api-methods.md](editor/agent-api-methods.md): the editor API, method reference by namespace
 - [agent-api-pairing.md](editor/agent-api-pairing.md): the editor API, pairing, mirror, views and previews in a paired game

@@ -126,7 +126,7 @@ jobs:
       # provider into web/halo2/public/studio/, which /editor/ loads. Not yet
       # seen passing, so continue-on-error: it reports but doesn't hold the
       # deploy until it has passed once; then drop continue-on-error. When it
-      # fails, /editor/ says Studio could not start and links /editor/lite/.
+      # fails, /editor/ says Studio could not start.
       - name: Build Studio for the browser
         continue-on-error: true
         run: |

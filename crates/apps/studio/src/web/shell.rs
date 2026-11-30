@@ -31,9 +31,6 @@ use crate::theme::{self, icon};
 /// holds its bytes, its metadata and, while saving, the patched copy.
 pub const MAX_MAP_BYTES: u64 = 80 << 20;
 
-/// Where the lite editor, which reads disc images, is served.
-pub const LITE_EDITOR: &str = "/editor/lite/";
-
 /// What the page hands the shell.
 #[derive(Debug)]
 pub enum Incoming {
@@ -62,7 +59,7 @@ pub fn refusal(name: &str, size: u64) -> Option<String> {
     let lower = name.to_ascii_lowercase();
     if [".iso", ".xiso", ".xbe", ".zip"].iter().any(|ext| lower.ends_with(ext)) {
         return Some(format!(
-            "{name}: Studio in the browser opens one .map file. Disc images open in the lite editor ({LITE_EDITOR})."
+            "{name}: Studio in the browser opens one .map file. Disc images are not read in the browser yet."
         ));
     }
     if size > MAX_MAP_BYTES {
@@ -418,9 +415,6 @@ impl WebStudio {
             }
             ui.separator();
             gated_item(ui, &format!("{} Open disc image or folder...", icon::DISC), "Disc images, game folders and packages");
-            if ui.menu_item("Open the lite editor (disc images)") {
-                self.requests.push(Request::Navigate(LITE_EDITOR.to_owned()));
-            }
             ui.separator();
             if ui.menu_item("Back to h2r") {
                 self.requests.push(Request::Navigate("/".to_owned()));

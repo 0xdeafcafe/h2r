@@ -1,7 +1,7 @@
 # The editor in the browser
 
-Status: Partly built, not yet compiled. live.forbes.red/halo2/editor/ is Studio itself, built for `wasm32-unknown-unknown`: its theme, docking shell and menu bar over one `.map` the page reads into memory, with the tag tree, the tag fields, fixed-length edits with undo, and a patched copy to download. The scenario viewport and every native-only tool are gated (see "Limits"). The Solid editor stays at /editor/lite/ until Studio's build has passed in the Pages workflow.
-Code: `crates/apps/studio/src/web.rs` and `src/web/` (`shell.rs`, `tree.rs`, `gated.rs`, `page.rs`, `run.rs`), `crates/apps/studio-web/src/lib.rs`, `crates/apps/h2-web/src/doc.rs` (`WebDoc`), `crates/apps/h2-web/src/api.rs`, `scripts/studio-web.sh`, `web/halo2/public/editor/index.html`. Lite editor: `web/halo2/src/editor/`, `web/halo2/editor/lite/index.html`. Tests: `crates/apps/studio/src/web.rs` (`tests`), `crates/apps/h2-web/src/api/tests.rs`, `web/halo2/test/editor.test.ts`.
+Status: Partly built, not yet compiled. live.forbes.red/halo2/editor/ is Studio itself, built for `wasm32-unknown-unknown`: its theme, docking shell and menu bar over one `.map` the page reads into memory, with the tag tree, the tag fields, fixed-length edits with undo, and a patched copy to download. The scenario viewport and every native-only tool are gated (see "Limits").
+Code: `crates/apps/studio/src/web.rs` and `src/web/` (`shell.rs`, `tree.rs`, `gated.rs`, `page.rs`, `run.rs`), `crates/apps/studio-web/src/lib.rs`, `crates/apps/h2-web/src/doc.rs` (`WebDoc`), `crates/apps/h2-web/src/api.rs`, `scripts/studio-web.sh`, `web/halo2/public/editor/index.html`. Tests: `crates/apps/studio/src/web.rs` (`tests`), `crates/apps/h2-web/src/api/tests.rs`.
 Switch: `STUDIO_WEB_PROVIDER_DIR`, `STUDIO_WEB_SKIP_PROVIDER` (build only; [switches.md](../runtime/switches.md)).
 
 Studio is one crate with two builds. The `native` feature (the default) is `h2-editor`, the whole suite. The `web` feature, built with `--no-default-features --features web`, compiles `theme`, `context()` and `web` only; every native dependency is optional and belongs to `native`. The web build's tag document is the web editor's `WebDoc` and its methods are `h2_web::api`'s, Studio's agent API methods by the same names, params and value forms.
@@ -10,7 +10,7 @@ Nothing is uploaded and nothing from the game is hosted: the visitor's map is re
 
 ## The route
 
-| | (a) Studio itself on the web (chosen) | (b) a Solid editor over the Rust model (the lite editor) |
+| | (a) Studio itself on the web (chosen) | (b) a Solid editor over the Rust model (not chosen) |
 |---|---|---|
 | UI | Dear ImGui through dear-imgui-rs 0.23's wasm provider, an Emscripten build of cimgui sharing the module's memory | Solid, as the rest of `web/halo2/` |
 | Graphics | wgpu 30 on WebGPU and winit 0.30 on the page's canvas | none |
@@ -67,7 +67,7 @@ The page reads one loose `.map` into the module's memory on the main thread (`pa
 - **File > Open map** (Ctrl or Cmd O) asks the page for its hidden `<input type="file" accept=".map">`; the click runs on the frame after the menu item, inside the browser's user-activation window.
 - A `.map` dropped on the canvas is read the same way.
 - `Blob.arrayBuffer()` copies the file in; the shell gets `Incoming::Opened(name, bytes)` and opens it with `h2_web::doc_open` over a `Cursor`.
-- `shell::refusal` turns away disc images (`.iso`, `.xiso`, `.xbe`, `.zip`), pointing at /editor/lite/, and files over `MAX_MAP_BYTES` (80 MiB): the source and, while saving, the patched copy share the provider heap above 64 MiB.
+- `shell::refusal` turns away disc images (`.iso`, `.xiso`, `.xbe`, `.zip`), and files over `MAX_MAP_BYTES` (80 MiB): the source and, while saving, the patched copy share the provider heap above 64 MiB.
 - **File > Save patched copy** (Ctrl or Cmd S) writes through `MapEditor` from the held source and downloads `<map>.edited.map` through an object URL.
 
 The read is not done in a worker as the site's player does it: Dear ImGui's provider and the module share one memory on one thread (dear-imgui-rs `docs/WASM.md`, "Runtime model").
@@ -76,7 +76,7 @@ The read is not done in a worker as the site's player does it: Dear ImGui's prov
 
 | Part | What it has |
 |---|---|
-| Menu bar | File (Open map, Save patched copy, Close, Disc images (gated), Open the lite editor, Back to h2r), Edit (Undo, Redo), View (the panels, Unnamed fields, Reset layout), Tools (each gated tool, with why), Help; the status at its right |
+| Menu bar | File (Open map, Save patched copy, Close, Disc images (gated), Back to h2r), Edit (Undo, Redo), View (the panels, Unnamed fields, Reset layout), Tools (each gated tool, with why), Help; the status at its right |
 | Tags | a filter on `group:path`, or the tree by group and folder (`tree::TagTree`) |
 | Fields | breadcrumbs, then the rows of `tag.fields`: lists open their elements, enums are combos, flags are checkboxes, the rest is typed text written by `tag.set` on Enter; read-only rows say why |
 | Viewport | "The scenario viewport is not in the browser yet." |
@@ -109,7 +109,7 @@ Every native part the web build leaves out is a row of `gated::GATED`, shown in 
 | Scenario viewport | native-render and gfx need a device made synchronously, compile and render threads and a pipeline cache on disk ([wasm32-port.md](../runtime/wasm32-port.md)) | the Viewport panel says so |
 | HUD editor | `hud-edit` draws its preview through wgpu and native-render | the HUD's tags in the fields |
 | Scripts, Variants, Playlists, UI Screens, Textures, Modeling, Animation and Sound tools | their documents sit on `editor-core`, `scenario-edit`, `workspace` (table above) | their tags in the fields |
-| Disc images, game folders and packages | read through `std::fs` paths | one `.map`; disc images in the lite editor |
+| Disc images, game folders and packages | read through `std::fs` paths | one `.map`; disc images are not read yet |
 | Native file dialogs | `rfd` | the page's picker, or a drop |
 | Saving over the source | a page cannot write the visitor's files | the `<map>.edited.map` download |
 | Play and pair | `std::process::Command`, a Unix socket, `libc::kill` | none |
@@ -122,18 +122,14 @@ Every native part the web build leaves out is a row of `gated::GATED`, shown in 
 | Clipboard | dear-imgui-rs 0.23 wires none on wasm32 | none |
 | Saved layout | the ini file on disk | the default layout each visit |
 
-The document's own rules hold in both editors:
+The document's own rules:
 
 - Writes are fixed length and in the ordinary metadata only: a list's count and address, data lengths and raw pointers are shown and refused (`api::STRUCTURAL`).
 - The scenario tag is read only (`doc::SCENARIO_OWNED`); tags in a structure BSP region and tags with no data here show no fields.
 - A string ID takes only a string the map has; the web editor does not add strings (`MapEditor::add_string` is the later path).
 - WebAssembly memory does not shrink, and Studio's is fixed at 256 MiB, so a map over 80 MiB is refused before it is read.
 - The download is `<map>.edited.map`, so it never replaces the visitor's file by its name alone.
-- The renderer is WebGPU only. A browser without `navigator.gpu` gets the page's message and a link to the lite editor.
-
-## The lite editor
-
-The Solid editor at /editor/lite/ (`web/halo2/editor/lite/index.html`, a Vite input in `web/halo2/vite.config.ts`) opens a map from a disc image or game folder through the site's picker (`web/halo2/src/disc.ts`), and drives `WebDoc` in the site's worker and `h2-web.wasm` through `h2w_doc_open`, `h2w_doc_call` (`api::call_text`) and `h2w_doc_save`, with the worker ops `doc.open`, `doc.call` and `doc.save` (`web/halo2/src/protocol.ts`). The reads go through `read_at` (`FileReaderSync`), so it needs no WebGPU and holds only the map's metadata. It goes once Studio reads disc images.
+- The renderer is WebGPU only. A browser without `navigator.gpu` gets the page's message.
 
 ## Building it
 
@@ -145,17 +141,19 @@ The Solid editor at /editor/lite/ (`web/halo2/editor/lite/index.html`, a Vite in
 | the glue | `wasm-bindgen --target web --no-typescript --out-name studio-web` (wasm-bindgen-cli 0.2.130, the lock's) | `studio-web.js`, `studio-web_bg.wasm` |
 | the provider | in a dear-imgui-rs v0.23.0 checkout with submodules: `cargo run -p xtask -- build-cimgui-provider --out-dir web/halo2/public/studio` (Emscripten 7.0.1, libclang for bindgen) | `imgui-sys-v1.js`, `.wasm`, `-wrapper.js` |
 
-The Pages workflow (`.github/workflows/pages.yml`, "Build Studio for the browser") installs wasm-bindgen-cli and the Emscripten SDK and runs the script before `bun run build`. The step has `continue-on-error: true`, so a failed Studio build doesn't hold the site; /editor/ then says Studio could not start and links /editor/lite/. CI's wasm32 check (`.github/workflows/ci.yml`, job `wasm32`) compiles `studio-web` for wasm32 on every push and pull request, so a change that breaks the web build fails there.
+The Pages workflow (`.github/workflows/pages.yml`, "Build Studio for the browser") installs wasm-bindgen-cli and the Emscripten SDK and runs the script before `bun run build`. The step has `continue-on-error: true`, so a failed Studio build doesn't hold the site; /editor/ then says Studio is not built on this server. CI's wasm32 check (`.github/workflows/ci.yml`, job `wasm32`) compiles `studio-web` for wasm32 on every push and pull request, so a change that breaks the web build fails there.
 
-The Live deploy (`.github/workflows/live-deploy.yml`) runs the script the same way, also `continue-on-error`, and ships the site at live.forbes.red/halo2/, so Studio is at /halo2/editor/ there too ([web-play.md](../runtime/web-play.md#on-liveforbesred)). `web/halo2/public/editor/index.html`'s URLs are relative to its own folder (`../studio/`, `lite/`), so the one page works under either base. There `studio-web_bg.wasm` is a blob in R2: the page reads `../blobs.json` and hands the glue `../blob/<sha256>`; the provider's `imgui-sys-v1.wasm` stays a static asset ([web-play.md](../runtime/web-play.md#heavy-files)).
+The Live deploy (`.github/workflows/live-deploy.yml`) runs the script the same way, also `continue-on-error`, and ships the site at live.forbes.red/halo2/, so Studio is at /halo2/editor/ there too ([web-play.md](../runtime/web-play.md#on-liveforbesred)). `web/halo2/public/editor/index.html`'s URLs are relative to its own folder (`../studio/`), so the one page works under either base. There `studio-web_bg.wasm` is a blob in R2: the page reads `../blobs.json` and hands the glue `../blob/<sha256>`; the provider's `imgui-sys-v1.wasm` stays a static asset ([web-play.md](../runtime/web-play.md#heavy-files)).
+
+For local development without Emscripten, the deployed build can be fetched into `web/halo2/public/studio/` (ignored by git): `studio-web.js`, `imgui-sys-v1.js`, `imgui-sys-v1.wasm` and `imgui-sys-v1-wrapper.js` from https://live.forbes.red/halo2/studio/, and `studio-web_bg.wasm` from `/halo2/blob/<sha256>`, the hash `/halo2/blobs.json` names for it.
 
 ## Slices
 
 | Slice | What | Needs |
 |---|---|---|
-| 1 | Studio's shell, tag tree and fields over one loose map; the lite editor beside it (this page) | dear-imgui-rs 0.23's wasm provider, `h2-web` without `module` |
+| 1 | Studio's shell, tag tree and fields over one loose map (this page) | dear-imgui-rs 0.23's wasm provider, `h2-web` without `module` |
 | 2 | move `TagDoc` and `tag_api` into a UI-free crate both builds use; `WebDoc` goes | `scenario_edit::{BspPatch, layout}` moved down to `map` or `tags` |
-| 3 | disc images in Studio (a `read_at` source over the picked `File`), then the lite editor goes | a reader that does not hold the disc in the shared memory |
+| 3 | disc images in Studio (a `read_at` source over the picked `File`) | a reader that does not hold the disc in the shared memory |
 | 4 | list add, remove, duplicate and growth; new strings | slice 2 |
 | 5 | `editor-core` on wasm32, and the tools on it | `gfx` without defaults in `h1-assets`, an in-memory map source |
 | 6 | the scenario viewport | native-render on WebGPU ([wasm32-port.md](../runtime/wasm32-port.md)) |
@@ -165,11 +163,10 @@ The Live deploy (`.github/workflows/live-deploy.yml`) runs the script the same w
 - Nothing of Studio's web build has been compiled or run. The checks: `cargo check -p studio --tests` and `cargo xtask test -p studio` (native, with the 0.23 upgrade; the web shell's host tests are in the native test build), `cargo check -p studio --no-default-features --features web` (host) and the same with `--target wasm32-unknown-unknown`, `scripts/studio-web.sh`, and `bun run build` in `web/`.
 - That the dear-imgui-rs 0.23 font atlas path (`wasm-font-atlas-experimental`) loads Studio's fonts, and that Studio's docking layout and tables draw through the provider, is read from the crates' sources and the upstream web demo, not from a run.
 - No retail map has been opened, edited or saved in Studio in a browser, and no saved copy has been played.
-- The lite editor is unchanged apart from its path (now `web/halo2/editor/lite/`): `bun test`, `bun run typecheck`, `bun run build` in `web/`.
 
 ## Related
 
-- [web-play.md](../runtime/web-play.md): the site, the worker and the module the lite editor shares.
+- [web-play.md](../runtime/web-play.md): the site, the worker and the module Studio shares.
 - [editor.md](editor.md): Studio, the native editor.
 - [agent-api.md](agent-api.md): Studio's socket API, whose methods both editors answer in-process.
 - [editor-tags.md](editor-tags.md): the field registry and Studio's tag document.

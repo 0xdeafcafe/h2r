@@ -34,7 +34,7 @@ pub const GATED: &[Gated] = &[
     Gated {
         name: "Disc images, game folders and packages",
         why: "the native editor reads them through std::fs paths; the browser build holds one map in memory",
-        instead: "File > Open map reads one .map file; the lite editor (/editor/lite/) reads disc images",
+        instead: "File > Open map reads one .map file",
     },
     Gated {
         name: "Native file dialogs",

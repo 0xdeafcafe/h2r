@@ -9,10 +9,9 @@ import solid from "vite-plugin-solid";
 // Live app's (web/vite.config.ts), so neither bundle holds the other's code.
 // The Rust module (crates/apps/h2-web) is built into public/h2-web.wasm by
 // `bun run wasm` or the workflow; the page loads it at run time.
-// Two pages: the site (index.html) and the lite editor (editor/lite/index.html,
-// served at /editor/lite/). Studio in the browser at /editor/ is a static page
-// in public/editor/ over the module scripts/studio-web.sh builds into
-// public/studio/ (docs/editor/web-editor.md); Vite copies both as they are.
+// One page: the site (index.html). Studio in the browser at /editor/ is a
+// static page in public/editor/ over the module scripts/studio-web.sh builds
+// into public/studio/ (docs/editor/web-editor.md); Vite copies both as they are.
 // Static files all, so Pages needs no SPA fallback.
 //
 // The base path is a build input: H2_PLAY_BASE. A build defaults to "/halo2/"
@@ -64,7 +63,7 @@ export default defineConfig(({ command }) => {
       outDir: page("../dist/halo2"),
       emptyOutDir: true,
       target: "es2022",
-      rollupOptions: { input: { main: page("./index.html"), lite: page("./editor/lite/index.html") } },
+      rollupOptions: { input: { main: page("./index.html") } },
     },
   };
 });
