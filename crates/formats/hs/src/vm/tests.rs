@@ -1196,6 +1196,73 @@ impl Engine for Waking {
     }
 }
 
+/// Keeps every [`Engine::traced`] report.
+struct Tracing {
+    inner: RecordingEngine,
+    /// (thread, script, within, index, arguments).
+    seen: Vec<(u16, Option<u16>, Option<u16>, u16, Vec<u32>)>,
+}
+impl Engine for Tracing {
+    fn game_time(&self) -> i32 {
+        self.inner.game_time()
+    }
+    fn random_seed(&mut self) -> &mut u32 {
+        self.inner.random_seed()
+    }
+    fn call(&mut self, call: EngineCall<'_>) -> Result<Cell, EngineError> {
+        self.inner.call(call)
+    }
+    fn traced(&mut self, c: Traced<'_>) {
+        self.seen.push((c.thread, c.script, c.within, c.index, c.arguments.iter().map(|a| a.0).collect()));
+    }
+    fn object_type(&mut self, object: u32) -> Option<u8> {
+        self.inner.object_type(object)
+    }
+    fn object_from_name(&mut self, name: i16) -> u32 {
+        self.inner.object_from_name(name)
+    }
+    fn object_list_new(&mut self, objects: &[u32]) -> u32 {
+        self.inner.object_list_new(objects)
+    }
+    fn object_list_from_ai(&mut self, ai: u32) -> u32 {
+        self.inner.object_list_from_ai(ai)
+    }
+}
+
+/// The cinematic shape: a startup script calls a static one that wakes a
+/// dormant one. The trace names the static script the wake is in, and the
+/// woken thread's own call follows on the same tick.
+#[test]
+fn the_trace_reports_engine_calls_and_wakes_with_their_scripts() {
+    // Scripts 0 main (startup), 1 setup (static), 2 score (dormant).
+    let mut b = B::default();
+    let r = b.script_ref(2);
+    let wake = b.call(op::WAKE, VOID, &[r]);
+    let call = b.call_script(1, VOID);
+    let one = log(&mut b, 1);
+    let root = b.call(op::BEGIN, VOID, &[call, one]);
+    b.script("main", 0, VOID, root);
+    b.script("setup", 3, VOID, wake);
+    let seven = log(&mut b, 7);
+    b.script("score", 1, VOID, seven);
+    let s = b.build();
+    let (c, image) = (catalog(), image());
+    let mut vm = Vm::new(&s, &c, &image);
+    let mut inner = RecordingEngine::new(Policy::Neutral);
+    inner.keep = 1000;
+    let mut e = Tracing { inner, seen: Vec::new() };
+    assert_eq!(vm.initialize(&mut e).unwrap(), Pass::Done);
+    vm.update(&mut e);
+    assert_eq!(
+        e.seen,
+        [
+            (0, Some(0), Some(1), op::WAKE, vec![2]),
+            (0, Some(0), None, op::LOG, vec![1]),
+            (1, Some(2), None, op::LOG, vec![7]),
+        ]
+    );
+}
+
 #[test]
 fn a_wake_the_engine_leaves_after_a_call_stops_the_thread() {
     let mut b = B::default();

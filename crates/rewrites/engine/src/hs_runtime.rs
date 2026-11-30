@@ -38,6 +38,7 @@
 mod ai;
 mod animation;
 mod builtins;
+pub mod calls;
 mod delete;
 mod host;
 mod sound;
@@ -240,6 +241,14 @@ pub fn inspect<T>(f: impl FnOnce(&Vm<'_>) -> T) -> Option<T> {
     with(|r| f(&r.vm))
 }
 
+/// The recent builtin calls with `seq` at or after `since`, named against
+/// the loaded map, and the `seq` the next call will have (`None` with no
+/// map's scripts loaded). See [`calls`].
+pub fn recent_calls(since: u64) -> Option<(Vec<calls::Named>, u64)> {
+    let (kept, next) = calls::since(since);
+    with(|r| (kept.into_iter().map(|c| calls::name(&r.vm, c)).collect(), next))
+}
+
 /// Faults the VM reported since the last call: a thread the VM stopped.
 pub fn take_faults() -> Vec<hs::vm::Fault> {
     with(|r| r.vm.take_faults()).unwrap_or_default()
@@ -429,6 +438,7 @@ pub async fn initialize(cx: &Cx, reserve: u32) -> Result<(), EntryError> {
 /// The synchronous part of [`initialize`]: the VM never lives in a future.
 fn start(cx: &Cx) -> Result<Pass, EntryError> {
     *RUNTIME.lock().unwrap_or_else(|e| e.into_inner()) = Held(None);
+    calls::clear();
     if !cx.write(|m| begin(m))? {
         return Ok(Pass::Done);
     }
@@ -967,6 +977,10 @@ impl Engine for GuestEngine<'_> {
                 Cell::ZERO
             }
         })
+    }
+    /// Every call goes in the ring of recent calls ([`calls`]).
+    fn traced(&mut self, call: hs::vm::Traced<'_>) {
+        calls::record(self.time, &call);
     }
     /// A body that parked its thread ([`builtins::take_park`]): -3, which
     /// stops the thread until its command script's advance releases it.

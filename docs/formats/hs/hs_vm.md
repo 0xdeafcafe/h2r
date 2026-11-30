@@ -98,7 +98,17 @@ Thread datum `0x418` bytes (array `0x004f9384`, 320 slots, `0x00208ff0`):
 | `+0x10` | current frame; frames are `parent, expr, dest, u16 cursor, locals` from `+0x18`, 1,024 bytes |
 
 `0x002097c0` creates a thread. Dormant scripts start at -2, everything else at
-0. The VM allocates slots the way `datum_new` does: lowest free slot from the
+0.
+
+A watched cutscene ends in a revert. Each campaign map's
+`cinematic_skip_start` asks for a save of level 4
+(`game_save_cinematic_skip`, `0x002ac3a0`) and answers `(not
+(game_reverted))`; `cinematic_skip_stop` calls `game_revert` (`0x002a9a10`)
+unless the game has just reverted. The revert puts the threads back as
+they were at the save, so after the cutscene its dormant scripts (score,
+foley, lines) read -2 again in `hs.threads`, and `game_reverted` sends the
+startup script past the cutscene. `hs.calls` keeps what ran before the
+revert. The VM allocates slots the way `datum_new` does: lowest free slot from the
 scan start, then the high-water slot. Scheduling order is slot order.
 
 The guest never calls it: its four callers
@@ -261,6 +271,7 @@ Vm::update / initialize ──▶ Pass::Pending ──▶ vm.pending(): PendingC
 | Re-entry | A guest evaluator can enter the VM from its body: `cs_`/`ai_` builtins create command threads (`0x00209520`, through `0x00257d80`/`0x00257e70`) and evaluate expressions (`0x00209490`, through `0x00290f60`), as retail runs them inside the caller's dispatch. Each entry (`0x00209520`, `0x00209580`, `0x00209490`, `0x002093d0`) sets the parked pass aside, runs its own pass with its own parks, and puts it back. The set-aside thread's record keeps the evaluator's frames, so its `0x00209ae0` pops through them; reset to the root, it reads the root's null parent (`+8` at 0). | `Vm::set_aside`, `Vm::take_back`, `Vm::calls_in_flight`, `hs_runtime::Reentry` |
 | Answer | The evaluator's `0x00209ae0` casts to the node's type, writes the root's local and pops. The adapter hands that to the VM as `Answer::AtNodeType`, stored uncast. A frame left above the root means the body is not fixed-signature: `Answer::Failed`, and the thread faults. | `hs_guest::answer` |
 | Wake | A `cs_` builtin that waits for its command stores -3 in its thread's wake word after it answers. A Rust body asks for it (`CommandScriptHost::park_thread`); once the call has returned the VM asks the engine `Engine::thread_wake(thread)` and sets the thread's wake to the answer, so the pass stops at the thread until the command script's advance releases it (`run_command_thread` clears -3). Both the synchronous return and the resume of a parked call ask. | `Vm::apply_wake`, `hs_runtime::builtins::take_park` |
+| Trace | Before an engine-facing call goes out, and at each `wake` and `sleep_forever`, the VM reports it to `Engine::traced`: thread, its script, the innermost static script on its frames, the builtin index and the arguments. It has no retail counterpart and changes nothing; the game keeps a ring of them for the agent API's `hs.calls`. | `Vm::trace`, `hs_runtime::calls` |
 | Strings | A string cell is a script-string blob offset or a host-table index (bit 31), never a guest pointer. A string argument reaches the guest as its blob offset plus the scenario's string-data address (`scnr+0x1b4`), the address the load fixup `0x002a0a28` gives it, and reaches a Rust builtin body the same way (`hs_runtime::builtins::guest_strings`), so a body hands it on or reads its text at that address. A string the guest returns inside that data is its offset; the null address and the empty string `[0x470010]` are the empty string; other text is read out and interned with `Vm::host_string`. A string global's guest cell holds the address. Engine text has a guest address by its host index: slot `i` of a region the feature reserves (`hs_runtime::set_text_region`, 512-byte slots), written when a guest builtin argument, a script global's cell or an external string global needs it. A string external global's pointer is read back as an offset, the empty string or interned text (`Engine::external_text`). | `hs_guest::provision`, `hs_guest::string_result`, `hs_runtime::sync_globals` |
 
 ### The runtime in the game
