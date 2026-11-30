@@ -213,7 +213,13 @@
 :where(.h2p) .land-live .land-hint b { margin-right: .5em; font: 400 .92em var(--font-tech); letter-spacing: .08em; text-transform: uppercase; color: #d6ffa0; }
 :where(.h2p) .land-live.land-title .land-hint { font-size: clamp(15px, 2.4svh, 20px); }
 :where(.h2p) .land-live .load { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-:where(.h2p) .land-live .land-err, :where(.h2p) .land-live .checks { pointer-events: auto; text-shadow: 0 1px 4px #000; }
+:where(.h2p) .land-live .checks { pointer-events: auto; text-shadow: 0 1px 4px #000; }
+/* Without the room a failed install's words are the hint's, shown; with it
+   they are the TV's TellUser. */
+:where(.h2p) .land:not(.land-live) .land-hint.land-hint-fail { position: static; width: auto; height: auto; overflow: visible; clip-path: none; white-space: pre-line; margin: .65rem 0 0; font-size: .85rem; color: #ffb39b; }
+/* The box over the TV's glass that holds the page's buttons for the TV's
+   messages (Home.tsx, messageDialog.ts): placed each frame one shows. */
+:where(.h2p) .land-tv-dialog { position: fixed; pointer-events: none; z-index: 3; }
 
 :where(.h2p) .land-foot {
   grid-row: 3;
@@ -255,7 +261,6 @@
 :where(.h2p) .land-notice a:hover { color: #d9d3c4; }
 :where(.h2p) .land-drop-message { position: fixed; z-index: 4; inset: 0; margin: 0; display: grid; place-content: center; background: #0a1404dc; color: white; font: 700 1.4rem "Chakra Petch", sans-serif; pointer-events: none; }
 :where(.h2p) .land.dragging .land-shade { background: #1b3a0a8f; outline: 2px dashed #b6ff2a; outline-offset: -12px; }
-:where(.h2p) .land-err { margin: .65rem 0 0; font-size: .85rem; color: #ffb39b; }
 :where(.h2p) .land-report { position: relative; grid-row: 1 / 3; overflow: auto; background: #070605e0; max-height: calc(100dvh - 3rem); }
 :where(.h2p) .land-report .report { background: transparent; }
 /* The boot load leaves the TV in view behind it. */

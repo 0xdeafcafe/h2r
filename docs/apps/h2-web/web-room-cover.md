@@ -18,8 +18,8 @@ band, a ringed planet against a dusk of blue and amber, and the words
 HALO 2 in letters built from the strokes in `GLYPHS`. `PALETTE` holds its
 colours. It loads no file: no scan of the game's box, no font, no picture
 of the game or its characters. `room.py` bakes it into the `case` atlas and
-writes it as `cover.webp`, which the setup's pod and the Games screen's
-disc tile show.
+writes it as `cover.webp`, which the CD player's orb on the TV and the
+Games screen's disc tile show.
 `room.py --cover-only` writes `cover.webp` alone.
 
 The owner can put a picture of their own on the case instead:
@@ -30,7 +30,7 @@ cd web && bun run room:cover PICTURE
 
 `room.py --cover PICTURE` (`own_cover`) reads any picture Blender reads,
 scales it to cover 540 by 760 and crops it about its middle. That picture is
-baked onto the case and written as `cover.webp`, so the setup's pod and
+baked onto the case and written as `cover.webp`, so the CD player's orb and
 the Games screen show it too. `room:cover` runs the whole rebuild with it ([web-room.md](web-room.md),
 "Rebuilding the room"). The repository holds no picture for this and downloads none; the
 picture is the owner's to supply and to have the right to publish. The cover

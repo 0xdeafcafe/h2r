@@ -1,7 +1,7 @@
 # The install on the room's TV
 
-Status: Partly built. The install's model and its inputs; the TV's setup screen shows the detail and the bar while the game comes up, not the CD player yet; the build's middle stages are not reported.
-Code: `web/src/halo2/installState.ts` (`createInstall`, `InstallSnapshot`, `shareOf`, `detailOf`, `INSTALL_STEPS`, `BUILD_STAGES`); its inputs: `web/src/halo2/gameWorker.ts` (`download`, the `build` posts), `LiftedGame.tsx` (`onInstall`, `onError`), `Home.tsx` (`install`). Tests: `web/test/halo2/installState.test.ts`, `web/test/halo2/liftedRun.test.ts`.
+Status: Partly built. The install shows on the TV's CD player, with Halo 2's box art in its orb and failures as TellUser; the build's middle stages are not reported.
+Code: `web/src/halo2/installState.ts` (`createInstall`, `InstallSnapshot`, `shareOf`, `detailOf`, `INSTALL_STEPS`, `BUILD_STAGES`); on the TV: `web/src/halo2/dashboard.ts` (`tvScreen`, `coverArt`), `Home.tsx` (`cdView`, `fail`, `FAILED`); its inputs: `web/src/halo2/gameWorker.ts` (`download`, the `build` posts), `LiftedGame.tsx` (`onInstall`, `onError`), `Home.tsx` (`install`). Tests: `web/test/halo2/installState.test.ts`, `web/test/halo2/liftedRun.test.ts`, `web/test/halo2/roomState.test.ts`.
 Switch: none.
 
 Halo 2's install shows on the TV as retail's Audio CD player
@@ -23,8 +23,8 @@ signals and draws nothing.
 The words and weights are the owner's (boot-design-2, answers 6 and 7);
 the weights are to be re-weighted from timings. The count reads "4 Steps"
 and the time box the percentage, rounded down. While the build runs, the
-sixth row, under a clear one, reads "How long this takes depends on your
-computer".
+sixth and seventh rows, under a clear one, read "How long this takes" and
+"depends on your computer" (one row is too narrow for the line).
 
 ## Where the numbers come from
 
@@ -40,9 +40,30 @@ computer".
   90% at its end.
 - The start: LiftedGame's stages, `boot` and `picture`.
 
-`Home.tsx` (`install`) gathers them; while the game comes up the TV's
-setup screen shows the lit step's detail as its note and the share as its
-bar.
+`Home.tsx` (`install`) gathers them, and `cdView` turns them into the
+player's view, its clock ticked every half second while the install shows.
+
+## On the TV
+
+`Room.set` carries the view (`RoomState.cd`) whenever the phase is not the
+room's (`reading`, `disc`, `boot`); the TV's replica then flies to the CD
+player (`goTo("cd")`, the 1 s level change) from the level it is on, and
+back to the main menu when the view goes. A level change waits while a
+message is shown.
+
+The title is the XBE's `title_name`, "Halo 2" until the
+disc is read. The orb shows Halo 2's box art: the room's `cover.webp`
+cropped to `BOX_ART_CROP` (`web/src/dash/boxArt.ts`), as the Games
+screen's pod shows it. The room's replica makes the CD player and compiles
+its shaders in idle time after it starts; the site's (`Xdash.warm`)
+compiles it with the Games screen and the List.
+
+A failed step (the read, a disc that can't boot, the worker's error)
+keeps the disc in (`phaseOf`'s `failed`, phase `disc`) and shows retail's
+TellUser over the CD player ([web-room-tv.md](web-room-tv.md), "The
+replica's messages"). OK leaves the failed step lit with its clock
+stopped; Back gives the room back and resets the install. Without the
+room, the failure's words are the page's hint line.
 
 ## How it works
 

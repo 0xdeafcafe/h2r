@@ -81,7 +81,7 @@ test("the bar never goes back", () => {
 test("while the build runs, a row under the steps says its time depends on the computer", () => {
   const install = createInstall(() => "Halo 2");
   const v = install.view(at({ opened: true, download: "cached", build: "lift" }), 0);
-  expect(v.rows[NOTE_ROW]!.words).toBe(BUILD_NOTE);
+  expect(v.rows.slice(NOTE_ROW).map((r) => r.words)).toEqual([...BUILD_NOTE]);
   expect(v.rows[NOTE_ROW - 1]!.words).toBe("");
   expect(install.view(at({ opened: true, download: "cached", build: "cached" }), 1).rows.length).toBe(4);
 });

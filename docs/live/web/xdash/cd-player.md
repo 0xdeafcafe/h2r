@@ -10,6 +10,9 @@ on the TV while Halo 2 installs: the disc's title over the list, the
 install's steps as its tracks, the install's progress on its time slider,
 and Halo 2's cover in the visualizer. The rule: the layout is retail's
 play-mode scene, measured, and the words are the install's.
+The room's TV flies to it from whatever level it shows and back
+(`web/src/halo2/dashboard.ts`, [web-room-install.md](../../../apps/h2-web/web-room-install.md)),
+with retail's message overlay over it for a failure.
 
 ## How it works
 

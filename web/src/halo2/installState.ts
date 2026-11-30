@@ -29,10 +29,11 @@ export type BuildStage = (typeof BUILD_STAGES)[number];
 /** What the count says (retail: "n Tracks"). */
 export const INSTALL_COUNT = `${INSTALL_STEPS.length} Steps`;
 
-/** The line under the steps while the build runs [the owner's words]. */
-export const BUILD_NOTE = "How long this takes depends on your computer";
+/** The lines under the steps while the build runs [the owner's words], two
+ * rows, as one is too narrow for them. */
+export const BUILD_NOTE = ["How long this takes", "depends on your computer"] as const;
 
-/** The row the note is on: under the steps, a row left clear [by-eye]. */
+/** The row the note starts on: under the steps, a row left clear [by-eye]. */
 export const NOTE_ROW = INSTALL_STEPS.length + 1;
 
 /** Where the install has got to: the read's progress and whether the disc
@@ -151,7 +152,7 @@ export function createInstall(title: () => string): Install {
         };
       });
       const building = at === 2 && s.build !== "cached" && !s.failed;
-      const all = building ? [...rows, ...Array.from({ length: NOTE_ROW - rows.length }, () => ({ words: "", time: "" })), { words: BUILD_NOTE, time: "" }] : rows;
+      const all = building ? [...rows, ...Array.from({ length: NOTE_ROW - rows.length }, () => ({ words: "", time: "" })), ...BUILD_NOTE.map((words) => ({ words, time: "" }))] : rows;
       return { title: title(), count: INSTALL_COUNT, rows: all, lit, p: best, time: `${Math.floor(best * 100)}%` };
     },
     reset() {

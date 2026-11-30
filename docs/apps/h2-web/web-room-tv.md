@@ -1,7 +1,7 @@
 # The room's TV: the game from the couch and the handover through the glass
 
 Status: Built. Not yet seen with the game itself or in a browser (see "Not verified").
-Code: `web/src/halo2/Home.tsx` (`switchView`, `toCouch`, `toFull`, `fromTheCase`, `whenCovered`, `pickOnTv`), `room.ts` (`feed`, `couch`, `flatten`, `INTO`), `dashboard.ts` (`tvLens`, `lens`), `LiftedGame.tsx` (`tube`, `onPicture`, `viewTaken`, `bind`), `gameWorker.ts` (`picture`), `pageInput.ts` (`VIEW_KEYS`, `viewButton`, `playStation`), `web/src/dash/XdashMenu.tsx`, `web/src/halo2/tubeLight.ts` (`createTubeLight`, `meanLight`, `TUBE_LIGHT`). Tests: `web/test/halo2/couchView.test.ts`, `tubeLight.test.ts`.
+Code: `web/src/halo2/Home.tsx` (`switchView`, `toCouch`, `toFull`, `fromTheCase`, `whenCovered`, `pickOnTv`), `room.ts` (`feed`, `couch`, `flatten`, `INTO`), `dashboard.ts` (`tvLens`, `lens`, `replica`), `web/src/dash/messageDialog.ts`, `LiftedGame.tsx` (`tube`, `onPicture`, `viewTaken`, `bind`), `gameWorker.ts` (`picture`), `pageInput.ts` (`VIEW_KEYS`, `viewButton`, `playStation`), `web/src/dash/XdashMenu.tsx`, `web/src/halo2/tubeLight.ts` (`createTubeLight`, `meanLight`, `TUBE_LIGHT`). Tests: `web/test/halo2/couchView.test.ts`, `tubeLight.test.ts`.
 Switch: none.
 
 The game plays on the room's TV two ways: from the couch, its picture on
@@ -142,6 +142,24 @@ Both sides run the replica on the page's clock (`performance.now()`), so
 its sway and drift agree at the handover. `couchView.test.ts` checks where
 the orb and the bars land on each side; the offsets before and after are
 in [notes/2026-11-30-tv-handover.md](notes/2026-11-30-tv-handover.md).
+
+## The replica's messages
+
+The replica on the tube has its overlay layers too, drawn over its level
+into the same target (`layers.draw`, at the lens's `tall`). `Home.tsx`
+shows retail's TellUser there when an install fails, OK lit, over the CD
+player: line 1 "Halo 2 can't start from this disc." for the read, "Halo 2
+couldn't be built for this browser." for the rest; line 2 the report's
+first problem or the error's own words. OK (Enter, a click, A or B) closes
+it with the failed step left lit; Back then gives the room back.
+
+The page's buttons for a message (`mountMessageDialog`, its alertdialog
+with an unseen button over each of the replica's) sit in `.land-tv-dialog`,
+a box laid on the TV's glass (`Room.screenRect`) each frame a message
+shows, so the buttons follow the camera and the lens; the replica's
+`TvReplica` gives the dialog its message, aspect, `tall` and clock. While a
+message shows it has the input: the page's list is paused, Back does
+nothing, and a pad's A, B, left and right go to it.
 
 ## The TV's light
 

@@ -96,9 +96,10 @@ export interface Xdash extends XdashScene {
   readonly canvas: HTMLCanvasElement;
   render(seconds: number): void;
   resize(width: number, height: number): void;
-  /** Compile every shader the main menu and the Games screen use, off the
-   * main thread where the GPU allows, so neither their first frame nor the
-   * flight between them waits on it; off the page, draw a frame of both too. */
+  /** Compile every shader the main menu, the Games screen, the account List
+   * and the CD player use, off the main thread where the GPU allows, so
+   * neither their first frame nor the flights between them wait on it; off
+   * the page, draw a frame of them too. */
   warm(): Promise<void>;
   dispose(): void;
 }
@@ -415,8 +416,8 @@ export function createXdash(canvas: HTMLCanvasElement, words?: readonly string[]
     get layers() { return x.layers; },
     canvas,
     async warm() {
-      // The Games screen and the List are drawn only once flown to: shown for the compile.
-      const others = [x.games().level.group, x.accounts().level.group], was = others.map((g) => g.visible);
+      // The Games screen, the List and the CD player are drawn only once flown to: shown for the compile.
+      const others = [x.games().level.group, x.accounts().level.group, x.cd().level.group], was = others.map((g) => g.visible);
       const show = (on: boolean) => others.forEach((g, i) => { g.visible = on || was[i]!; });
       show(true);
       const done = renderer.compileAsync(x.scene, x.camera);

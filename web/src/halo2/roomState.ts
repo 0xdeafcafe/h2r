@@ -4,6 +4,8 @@
 // `bun test` covers it (test/roomState.test.ts). See
 // docs/apps/h2-web/web-room.md, "States".
 
+import type { CdView } from "../xdash/cdPlayer";
+
 /** The room's phases. `title` is the room left alone a while (`IDLE_SECONDS`):
  * the camera sits back and the page says press start. `nodisc` is the room
  * in use; `reading`, `disc` and `boot` are the disc going in and the game
@@ -25,11 +27,15 @@ export interface PageState {
   booting: boolean;
   /** The PC is starting the editor. */
   editor?: boolean;
+  /** An install failed and the TV still shows it (its message, or its step
+   * lit on the CD player) until Back: the disc stays in. */
+  failed?: boolean;
 }
 
 export function phaseOf(p: PageState): Phase {
   if (p.busy) return "reading";
   if (p.opened) return p.booting ? "boot" : "disc";
+  if (p.failed) return "disc";
   if (p.editor) return "editor";
   return p.idle ? "title" : "nodisc";
 }
@@ -39,34 +45,18 @@ export function inRoom(phase: Phase): boolean {
   return phase === "title" || phase === "nodisc";
 }
 
-/** One step of the disc going in and the game coming up, as a bar on the TV. */
-export interface Row {
-  label: string;
-  /** Not reached yet: dimmed. */
-  off?: boolean;
-  /** Finished. */
-  done?: boolean;
-}
-
 /** Everything the room draws from. */
 export interface RoomState {
   phase: Phase;
-  /** The steps, on the wait screen. */
-  rows: readonly Row[];
-  /** The step under way. */
-  sel: number;
   /** The name of the disc the page remembers (Continue), or null: its case
    * stands by the console only then. */
   remembered: string | null;
-  /** The disc's name, under the orb. */
-  title: string;
-  /** One line under the heading. */
-  note: string;
-  /** How far a read has got, 0 to 1; null while it cannot say. */
-  progress: number | null;
+  /** The install on the TV, as the Audio CD player shows it
+   * (installState.ts), or null for the main menu. */
+  cd: CdView | null;
 }
 
-export const IDLE: RoomState = { phase: "nodisc", rows: [], sel: 0, title: "", note: "", progress: null, remembered: null };
+export const IDLE: RoomState = { phase: "nodisc", remembered: null, cd: null };
 
 /** No disc is in the console. */
 export function noDisc(phase: Phase): boolean {

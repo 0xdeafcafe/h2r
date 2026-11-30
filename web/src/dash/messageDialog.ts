@@ -8,8 +8,16 @@
 // highlight. The canvas stays aria-hidden: these are what a screen reader
 // and the keyboard reach.
 
-import type { MessageButton, MessageCue, MessageInput } from "../xdash/message";
-import type { Xdash } from "../xdash/scene";
+import type { Message, MessageButton, MessageCue, MessageInput } from "../xdash/message";
+
+/** What the dialog needs of a replica: its message, and its projection to
+ * place the buttons (a page's own replica, or the room's TV's, dashboard.ts
+ * `TvReplica`). */
+export interface MessageHost {
+  readonly message: Message;
+  readonly camera: { readonly aspect: number };
+  readonly tall: number;
+}
 
 const LABELS: Record<MessageButton, string> = { yes: "Yes", no: "No", ok: "OK" };
 
@@ -33,7 +41,7 @@ export interface MessageDialog {
  * `answered` hears each answer. */
 export function mountMessageDialog(o: {
   host: HTMLElement;
-  x: Xdash;
+  x: MessageHost;
   clock: () => number;
   cue?: (c: MessageCue) => void;
   answered?: (answer: MessageButton) => void;
