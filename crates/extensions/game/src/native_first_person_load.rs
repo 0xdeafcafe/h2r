@@ -414,6 +414,7 @@ fn load_model(opened: &mut Opened, definition: u32) -> Result<CpuModel, load::Er
         node_maps: geometry.sections.iter().map(|section| section.node_map.clone()).collect(),
         section_parts: geometry.sections.iter().map(|s| SectionParts {
             has_subparts: !s.geometry.subparts.is_empty(),
+            subparts: s.geometry.subparts.iter().map(|p| (p.first_index, p.index_count)).collect(),
             parts: s.geometry.parts.iter().map(|p| ModelPart {
                 kind: p.kind,
                 flags: p.flags,

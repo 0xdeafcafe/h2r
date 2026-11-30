@@ -919,6 +919,7 @@ impl LightsWorld {
         rows: &Range<u32>,
         selection: Option<(u8, u8)>,
         produced_gel: bool,
+        aux_depth: Option<frame_scene::AuxDepth>,
     ) -> Result<Vec<Planned>, Keep> {
         let (section, wound) = lights.models.part_wound(entry).ok_or(Keep::Unsupported(
             "scene group entry has no native light stream",
@@ -970,7 +971,7 @@ impl LightsWorld {
                 buffer,
                 scene_rows: rows.clone(),
                 rows: Vec::new(),
-                aux_depth: None,
+                aux_depth,
             }),
         };
         if reversed.is_empty() {

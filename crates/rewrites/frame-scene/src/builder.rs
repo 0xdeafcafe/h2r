@@ -387,6 +387,22 @@ impl SceneBuilder {
         subparts: Option<Subparts>,
         rows: &[Row],
     ) -> Result<u32, BuildError> {
+        self.push_part_emitted(instance, slot, key, layer, flags, subparts, None, rows)
+    }
+
+    /// [`Self::push_part_flagged`] with the spans the emitter submits for
+    /// the part's subparts ([`PartDraw::emissions`]).
+    pub fn push_part_emitted(
+        &mut self,
+        instance: u32,
+        slot: u32,
+        key: ItemKey,
+        layer: u8,
+        flags: PartFlags,
+        subparts: Option<Subparts>,
+        emissions: Option<Vec<std::ops::Range<u32>>>,
+        rows: &[Row],
+    ) -> Result<u32, BuildError> {
         let (scene, open) = self.open_mut()?;
         let view = &scene.views[open];
         if instance + 1 != view.instances.end || view.instances.is_empty() {
@@ -407,6 +423,7 @@ impl SceneBuilder {
             rows: r..scene.rows.len() as u32,
             flags,
             subparts,
+            emissions,
         });
         scene.instances[instance as usize].parts.end = index + 1;
         Ok(index)

@@ -22,6 +22,13 @@ pub struct FirstPersonPart {
     pub shader: u32,
     /// The part's world-space palette in the sealed frame.
     pub rows: std::ops::Range<u32>,
+    /// With visible subparts, the spans of source indices the emitter
+    /// submits for them (`frame_scene::PartDraw::emissions`); `None` draws
+    /// the whole part.
+    pub emissions: Option<Vec<std::ops::Range<u32>>>,
+    /// For a part toggling the auxiliary state (record bit 11), what the
+    /// toggle sets: its view's (`frame_scene::View::aux_depth`).
+    pub aux_depth: Option<frame_scene::AuxDepth>,
 }
 
 

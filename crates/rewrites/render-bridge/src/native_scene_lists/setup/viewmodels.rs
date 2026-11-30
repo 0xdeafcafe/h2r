@@ -98,7 +98,14 @@ fn extract(
         })?;
         let rows = object_nodes::node_rows(&mem, address)
             .map_err(|_| Refusal::Palette(PaletteRefusal::NodeRows { record: address }))?;
-        builder.push_part_flagged(instance, slot as u32, key, 3, flags, subparts, &rows)
+        let emissions = match &subparts {
+            Some(chosen) => Some(
+                object_walk::mounted_emissions(chosen, &section.subparts, flags.contains(frame_scene::PartFlags::STRIP))
+                    .map_err(|_| Refusal::Layout)?,
+            ),
+            None => None,
+        };
+        builder.push_part_emitted(instance, slot as u32, key, 3, flags, subparts, emissions, &rows)
             .map_err(|_| Refusal::Layout)?;
     }
     Ok(())
