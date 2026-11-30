@@ -3,8 +3,8 @@
 A map of the retail engine by subsystem: where each part starts, what calls
 it and what it reads, with guest addresses and a confidence label on each
 claim. It is the first page to read before touching a guest function. It
-follows [ARCHITECTURE.md](../ARCHITECTURE.md), [LIFTER.md](../recompiler/README.md)
-and [map-format.md](../formats/map/map-format.md). It is static analysis, **not an
+follows [ARCHITECTURE.md](../../ARCHITECTURE.md), [LIFTER.md](../../recompiler/README.md)
+and [map-format.md](../../formats/map/map-format.md). It is static analysis, **not an
 observed frame trace**. Names are assigned descriptions, not recovered Bungie
 symbols. No executable bytes, disassembly listings, assets or string tables
 are included.
@@ -63,7 +63,7 @@ arguments omitted from the displayed parameter list.
 | `0x002d0a7a` `application_thread_start` | Confirmed | Start address passed by entry; calls process/CRT helpers and calls `0x00012190` at `0x002d0ad6`. Ghidra has no function at this entry; inspect with `h2 disasm`. |
 | `0x00012190` `game_main` | Confirmed | Calls the boot-display path, arena setup, bootstrap, and loop runner in that order; shutdown follows if the runner returns. |
 | `0x00012420` `boot_display_once` | Confirmed | Calls `0x00012490`, then matched D3D Swap, then releases the temporary device. Thus the first Swap is not evidence of a menu frame. |
-| `0x0012b400` `physical_arena_initialize` | Confirmed | Calls XPhysicalAlloc for `0x30e4000` bytes with preferred address `0x61000`; establishes opposing arena cursors. Preserve physical/virtual alias semantics. Our `tag-arena` feature grows both by 8 MiB ([map-format.md](../formats/map/map-format.md#the-tag-arena)). |
+| `0x0012b400` `physical_arena_initialize` | Confirmed | Calls XPhysicalAlloc for `0x30e4000` bytes with preferred address `0x61000`; establishes opposing arena cursors. Preserve physical/virtual alias semantics. Our `tag-arena` feature grows both by 8 MiB ([map-format.md](../../formats/map/map-format.md#the-tag-arena)). |
 | `0x00012000` `platform_bootstrap` | Confirmed | Allocates a small arena, configures FP, then calls async I/O init, preferences, fonts, cache services, animation cache, game-state arena, rasterizer, input, and sound setup. Semantic names of some children remain likely. |
 | `0x00120a90` `async_io_initialize` | Likely | Initializes a request pool, mutexes, worker state; creates a thread at `0x00120c30`. Cache reads and preferences wait on completion flags. |
 | `0x00137c20` `engine_systems_initialize` | Confirmed | Allocates/clears game globals, stores the pointer at `0x004e6948`, then calls 68 initialisation slots at `0x00440dd8 + n*0x24`. |
@@ -143,7 +143,7 @@ include `sbsp` at `0x00122b70`, `ltmp` at `0x0012def0`, `bitm` at
 `0x0012c654`, `obje` at `0x000a5bdb`, and `bipd`/`coll`/`phmo` in resource
 preparation `0x0011c840`. Constants alone identify an expected tag class, not a
 whole function. Read FourCCs as numeric little-endian storage, preserving
-punctuation in `snd!` and `ugh!`. [Format rules](../formats/map/map-format.md)
+punctuation in `snd!` and `ugh!`. [Format rules](../../formats/map/map-format.md)
 
 **Rewrite constraint:** the checked accessor is only one path. The common
 release path inlines `(datum & 0xffff) * 0x10`, loads `0x004e3b44`, then takes
@@ -164,7 +164,7 @@ masks it. Capture the actual contract for each entry.
 | `0x001a0350` `localized_string_copy` | Confirmed | Requires loaded locale state, invokes lookup, conversion helper `0x00140440`, and bounded wide-string copy. |
 
 A StringID's high byte encodes length and low 24 bits its identifier
-(unverified here; see [map-format.md](../formats/map/map-format.md) for the
+(unverified here; see [map-format.md](../../formats/map/map-format.md) for the
 on-disc checks). The local **localized** resolver compares the packed
 value; do not strip its high byte before that comparison. The general
 StringID-to-debug/name-string resolver for the map header's string table was
@@ -199,7 +199,7 @@ allocation order before changing ownership.
 
 | Address / assigned name | Confidence | Evidence |
 |---|---|---|
-| `0x001df3e0` skull stock / `0x004f55dc` skull array | Confirmed | `ice_cream_flavor_stock` (`0x2ac230`) passes the index in ESI; sets byte `n` of the 15-byte array once. The array is never cleared. See [skulls.md](../extensions/game/skulls.md). |
+| `0x001df3e0` skull stock / `0x004f55dc` skull array | Confirmed | `ice_cream_flavor_stock` (`0x2ac230`) passes the index in ESI; sets byte `n` of the 15-byte array once. The array is never cleared. See [skulls.md](../../extensions/game/skulls.md). |
 | `0x00146550` / `0x001465b0` `game_time_initialize` / `game_time_new_map` | Confirmed | First allocates `0x24` bytes and stores pointer at `0x00510c54`; second copies tick rate from game options and computes its reciprocal. Both need direct disassembly in this Ghidra project. |
 | `0x00146660` `game_time_budget_ticks` | Confirmed | Pause/state/speed checks, fractional accumulator, bounded whole-tick count and elapsed simulation time. |
 | `0x00137f70` / `0x00137fe0` `game_update_ticks` / `game_tick` | Confirmed | Loop over budgeted ticks; latter updates subsystems and increments `game_time +8`. Time step is `+4`, tick rate is `+2`, speed is `+0xc`. |
@@ -261,7 +261,7 @@ work is unnecessary.
 | `0x0003d270` `object_render_cache_initialize` | Confirmed | Cached-object-render-state diagnostic xref at `0x004508c0`, data-array initialisation. |
 | `0x001554b0` `director_update` | Confirmed | Dispatches camera callbacks per local player; explicitly recognises scripted and first-person callback addresses. |
 | `0x0016c840` / `0x0023c110` `scripted_camera_update` / `first_person_camera_update` | Confirmed | Local director references. Following/dead cameras at `0x0023cbb0`/`0x0023de50` are unverified (not inspected). |
-| `0x00187130` `player_control_get_field_of_view` | Confirmed | Observer default `[0x54e854]`, else the unit definition's camera FOV (`+0xcc`) divided by the zoom magnification (`0xc8880`). Only caller `0x23c202`; hooked for the FOV setting ([settings-menu.md](../formats/settings/settings-menu.md) "Field of view"). |
+| `0x00187130` `player_control_get_field_of_view` | Confirmed | Observer default `[0x54e854]`, else the unit definition's camera FOV (`+0xcc`) divided by the zoom magnification (`0xc8880`). Only caller `0x23c202`; hooked for the FOV setting ([settings-menu.md](../../formats/settings/settings-menu.md) "Field of view"). |
 | `0x0023bd70` | Likely | Following (vehicle) camera: sets its FOV from `[0x54e854]`. |
 | `0x00171d90` | Likely | Observer camera result: vertical FOV `+0x4c` from horizontal `+0x38` and aspect, scale `+0x50`. |
 | `0x0002f800` | Likely | Render camera from observer camera (FOV `+0x4c` to `+0x28`, split-screen factors). |
@@ -291,7 +291,7 @@ has a diagnostic xref at `0x00459efc`; it is not the entire main-menu constructo
 resource methods and GPU push-buffer work are linked/inlined into engine code.
 The D3D section
 has 237 analyser starts and 57,105 decoded code bytes; the section's virtual
-size is 78,948 bytes, including data/tails. [LTCG and boundary design](../recompiler/README.md)
+size is 78,948 bytes, including data/tails. [LTCG and boundary design](../../recompiler/README.md)
 
 ## Sound, physics, networking, and persistence
 
@@ -328,7 +328,7 @@ partial symbol map establishes complete subsystem totals. Startup/frame is
 scattered; its row measures selected known bodies instead.
 
 The order in which subsystems are rewritten is in
-[sim-rewrite.md](../rewrites/sim-rewrite.md) for the simulation; the feature pages of
+[sim-rewrite.md](../../rewrites/sim-rewrite.md) for the simulation; the feature pages of
 each area say the rest.
 
 | Subsystem | Survey size: functions / bytes | Window(s), hex | Coupling |
@@ -438,41 +438,41 @@ No confidence label here substitutes for those runtime checks.
 
 ## Collision and physics model layouts
 
-In [engine-map-formats.md](engine-map-formats.md).
+In [engine-map-formats.md](formats.md).
 
 ## UI tag walkers
 
-In [engine-map-formats.md](engine-map-formats.md).
+In [engine-map-formats.md](formats.md).
 
 ## Animation graphs (`jmad`) and animation decompression
 
-In [engine-map-formats.md](engine-map-formats.md).
+In [engine-map-formats.md](formats.md).
 
 ## Bink player and movie wrapper
 
-In [engine-map-formats.md](engine-map-formats.md).
+In [engine-map-formats.md](formats.md).
 
 ## Effects: damage, contrail, decal, light, lens flare
 
-In [engine-map-formats.md](engine-map-formats.md).
+In [engine-map-formats.md](formats.md).
 
 ## Effects: function evaluator
 
-In [engine-map-formats.md](engine-map-formats.md).
+In [engine-map-formats.md](formats.md).
 
 ## Effects: particles and particle movement
 
-In [engine-map-formats.md](engine-map-formats.md).
+In [engine-map-formats.md](formats.md).
 
 ## Effects: effects, events, parts, particle systems
 
-In [engine-map-formats.md](engine-map-formats.md).
+In [engine-map-formats.md](formats.md).
 
 ## Object definitions and models
 
-In [engine-map-formats.md](engine-map-formats.md).
+In [engine-map-formats.md](formats.md).
 
 ## Shader instance setup
 
-In [engine-map-formats.md](engine-map-formats.md).
+In [engine-map-formats.md](formats.md).
 

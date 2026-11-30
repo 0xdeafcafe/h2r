@@ -622,3 +622,5 @@ docs/graphics/retire-d3d-remainders.md	docs/rewrites/native-render/native-render
 docs/graphics/notes/2026-11-28-d3d-live-callers.md	-	repoint
 docs/dev/render-parity.md	-	repoint
 docs/engine/decal-builder-port.md	docs/rewrites/sim-effects/decal-builder-port.md	move
+docs/retail/engine-map.md	docs/retail/engine-map/README.md	move
+docs/retail/engine-map-formats.md	docs/retail/engine-map/formats.md	move

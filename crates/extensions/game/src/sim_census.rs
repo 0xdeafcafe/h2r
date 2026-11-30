@@ -42,7 +42,7 @@ const VISIBILITY_BYTES: usize = 0x40;
 /// - `lights`: `0xbfffb`, `[0x4e030c]` (name `0x45323c`, `0x110`, 350),
 ///   the array `sim_objects::lights` walks.
 ///
-/// docs/retail/engine-map.md ("Effects: particles and particle movement",
+/// docs/retail/engine-map/README.md ("Effects: particles and particle movement",
 /// "Effects: damage, contrail, decal, light, lens flare") lists the same.
 const ARRAYS: [(u32, &str); CENSUS_ARRAYS.len()] = [
     (0x004e_a93c, "effect"),

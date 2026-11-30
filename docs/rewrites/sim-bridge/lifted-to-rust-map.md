@@ -504,7 +504,7 @@ a multiple of 16 below `0x2d0000` is UI unless its window is first person
 - [ai-port-plan.md](../sim-ai/ai-port-plan.md): slice A as six lanes, with the AI's census, store and seams.
 - [sim-render-split.md](sim-render-split.md): what the renderer may read from the sim.
 - [lift-pruning.md](../../recompiler/emit/lift-pruning.md): how a replaced function leaves the build.
-- [engine-map.md](../../retail/engine-map.md): the retail engine's subsystems.
+- [engine-map.md](../../retail/engine-map/README.md): the retail engine's subsystems.
 - [retire-d3d.md](../../graphics/retire-d3d.md): the render front-end's remaining guest draws.
 - [xdk-libraries.md](../../recompiler/symbols/xdk-libraries.md): the linked libraries.
 

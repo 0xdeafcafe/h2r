@@ -22,7 +22,7 @@ flowchart LR
 | Audio and movies | `audio/` | 8 | [audio.md](platform/audio/audio.md) |
 | Performance | `perf/` | 19 | [README.md](tools/perf/README.md) |
 | Formats and tags | `formats/` | 22 | [map-format.md](formats/map/map-format.md) |
-| Engine | `engine/` | 40 | [engine-map.md](retail/engine-map.md) |
+| Engine | `engine/` | 40 | [engine-map.md](retail/engine-map/README.md) |
 | Game features | `game/` | 74 | [settings-menu.md](formats/settings/settings-menu.md) |
 | Halo 1 | `halo1/` | 32 | [halo1 section](#halo-1-halo1) |
 | Xbox Live | `live/` | 70 | [live.md](live/live.md) |
@@ -231,8 +231,8 @@ follow [meta/docs-style.md](meta/docs-style.md).
 
 ## Engine (`engine/`)
 
-- [engine-map.md](retail/engine-map.md) (**start here**): survey of the retail engine's subsystems and where to start overriding
-- [engine-map-formats.md](retail/engine-map-formats.md): the engine map's data layouts: collision and physics models, UI tags, animation graphs, effects, objects and shaders
+- [engine-map.md](retail/engine-map/README.md) (**start here**): survey of the retail engine's subsystems and where to start overriding
+- [engine-map-formats.md](retail/engine-map/formats.md): the engine map's data layouts: collision and physics models, UI tags, animation graphs, effects, objects and shaders
 - [feature-engine.md](hooking/hooks/feature-engine.md): the feature engine: Rust subsystems at clean boundaries, hooks, settings; what is built and what is design
 - [guest-layout.md](hooking/guest-layout/guest-layout.md): `crates/hooking/guest-layout`: guest structure offsets and globals, the `impl.*` switch table, hook point shapes
 - [anim-sampling.md](rewrites/sim-anim/anim-sampling.md): animation sampling in Rust (`sim-anim`), native only: the contract, the decoded clips and the disc sweep

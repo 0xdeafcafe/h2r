@@ -159,7 +159,7 @@ pub enum SimRegion {
 
 impl SimRegion {
     /// Halo 2's game-state arena: `0x3fe000` bytes, the block checkpoints
-    /// save, behind the base word at `0x004e6080` (docs/retail/engine-map.md,
+    /// save, behind the base word at `0x004e6080` (docs/retail/engine-map/README.md,
     /// `game_state_arena_initialize` `0x00123b30`; docs/runtime/checkpoints.md).
     /// The base word is from a static reading and has not been checked in
     /// a running game.

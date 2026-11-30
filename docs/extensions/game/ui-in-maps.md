@@ -137,7 +137,7 @@ the entry; the build writes the slots (`SettingsDoc::rows`).
 
 ## Evidence
 
-- **E** `0x148098` walks `wgtz +8` comparing `wgit +4` ([ui.md](../../formats/tags/ui.md)); `0x22f871` maps a screen widget's id (`+0x70`) to its tag ([engine-map.md](../../retail/engine-map.md)).
+- **E** `0x148098` walks `wgtz +8` comparing `wgit +4` ([ui.md](../../formats/tags/ui.md)); `0x22f871` maps a screen widget's id (`+0x70`) to its tag ([engine-map.md](../../retail/engine-map/README.md)).
 - **E** The wigl and the wgtz per scenario type: `0x1482e8` picks the `wgtz` at `+0x84` (main menu, type 2), `+0x8c` (type 0) or `+0x94` (type 1) of the interface block at `matg +0x110`.
 - **V** (read at the disc, [ui.md](../../formats/tags/ui.md), "Validation") every map has exactly one `wigl`; most have one `wgtz`; `shared` and `single_player_shared` have two, both naming the map's `wigl`; the Controls screen (39) is in `mainmenu` only, the in-game Controller Settings (200) in `shared`, `single_player_shared` and the levels, the large dialog (240) in `mainmenu`, `shared` and `single_player_shared`.
 - **Code** `list_class::construct_on` is the Controls constructor's steps on any screen id; with 39 it is that constructor.

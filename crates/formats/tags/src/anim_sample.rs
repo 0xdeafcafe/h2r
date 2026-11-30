@@ -22,7 +22,7 @@ use std::ops::Range;
 use std::sync::Arc;
 
 /// The per-stream compression scheme (first byte of a stream). Names are the
-/// engine's own (assigned in its codec table, `docs/retail/engine-map.md`).
+/// engine's own (assigned in its codec table, `docs/retail/engine-map/README.md`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Codec {
     UncompressedStatic = 1,

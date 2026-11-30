@@ -6,7 +6,7 @@ Implementation: `crates/formats/tags/src/effects/` (hand-written fixed codecs, n
 `schema.rs`, like [sound.md](sound.md)). Tool: `h2 effect` in
 `crates/apps/h2-tools/src/effects.rs`. Evidence labels as in [map-format.md](../map/map-format.md):
 **V** verified on the owner's retail disc, **E** corroborated by the engine's own
-code (XBE disassembly, addresses in [engine-map.md](../../retail/engine-map.md)), **S** a name only,
+code (XBE disassembly, addresses in [engine-map.md](../../retail/engine-map/README.md)), **S** a name only,
 unverified. No map bytes, tag names, tag dumps or extracted assets are
 committed; tests are synthetic.
 
@@ -58,7 +58,7 @@ labelled **S** is a name only.
 
 Implementation: `effects/function.rs`. Evidence: **E** engine evaluator
 (`0x0013b390`, helpers `0x0013bec0`, `0x0017c900`, `0x0017ca10`, property
-wrapper `0x00246cd0`; table in [engine-map.md](../../retail/engine-map.md)), **V** disc,
+wrapper `0x00246cd0`; table in [engine-map.md](../../retail/engine-map/README.md)), **V** disc,
 **S** vocabulary only. A *property* (16 bytes: `i16 input`, `i16 range input`,
 `u16 modifier mode`, `i16 modifier input`, data reference) points at a
 *function blob*.
@@ -135,7 +135,7 @@ at header `+4/+8` are the engine's use; the semantics of flag bits `0x10` and
 
 ## effe (effect)
 
-Source for engine claims: addresses in [engine-map.md](../../retail/engine-map.md), "Effects:
+Source for engine claims: addresses in [engine-map.md](../../retail/engine-map/README.md), "Effects:
 effect" subsection. Counts below are over all 30 maps (14,785 tags, shared
 tags counted per map); every one decodes, every non-null reference resolves to
 a tag of the stated class (114,750 references, 27,293 null).

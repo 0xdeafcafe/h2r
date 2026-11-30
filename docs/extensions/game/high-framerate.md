@@ -19,7 +19,7 @@ The mode only helps once a level holds a steady 30 fps ([gameplay-budget.md](../
 
 ### In the guest
 
-Addresses and names come from [engine-map.md](../../retail/engine-map.md) ("Startup and
+Addresses and names come from [engine-map.md](../../retail/engine-map/README.md) ("Startup and
 the main loop", "Frame phases"), [d3d.md](../../graphics/d3d.md) ("Vertical blank") and a
 read of the disassembly (E). Anything marked "read" below is from that
 disassembly and is not checked in a run.

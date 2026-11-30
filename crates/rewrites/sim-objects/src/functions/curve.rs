@@ -1,7 +1,7 @@
 //! The tag-function curve evaluator `13b390` as an idiomatic kernel: the
 //! curve every object function value, light and screen effect flows
 //! through (docs/rewrites/sim-objects/object-update.md, "Phase `c0b00`";
-//! docs/retail/engine-map.md, `function_evaluate`). The register-level
+//! docs/retail/engine-map/README.md, `function_evaluate`). The register-level
 //! port `engine::function_eval` is the oracle; this kernel is the same
 //! arithmetic over typed words, one operation per instruction in the
 //! original's order, under the float rules of `sim_core::det`.

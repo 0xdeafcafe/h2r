@@ -4,7 +4,7 @@
 //! evidence are in `docs/formats/tags/animation.md`.
 //!
 //! Layout provenance. Every offset below was read from the retail engine's
-//! animation code (see `docs/retail/engine-map.md`, "Animation") and checked against
+//! animation code (see `docs/retail/engine-map/README.md`, "Animation") and checked against
 //! every `jmad` tag on the disc: block bounds fit the payload, and the blocks
 //! whose stride is modelled never overlap one another. Names of fields the
 //! engine never labels are community vocabulary, marked (S) in the docs.

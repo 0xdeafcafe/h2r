@@ -71,7 +71,7 @@
 //!   to 1 at `0x1391a1`);
 //! * the AI globals at `[0x4f55d0]` (`guest_layout::points::AI_GLOBALS`): `+0`
 //!   the on byte. `ai_update` checks it at `0x1c83d8` before running any
-//!   actor (docs/live/bots/bots.md 2.4, docs/retail/engine-map.md), and the
+//!   actor (docs/live/bots/bots.md 2.4, docs/retail/engine-map/README.md), and the
 //!   script's `ai` switch stores its boolean there at `0x2a4d31`
 //!   (docs/formats/firefight/firefight.md, `firefight::guest::switch_ai_on`); `world.ai`
 //!   reads it as `globals.on` (`agent::ai`).
