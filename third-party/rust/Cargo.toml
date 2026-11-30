@@ -70,7 +70,6 @@ object_store = { version = "=0.14.2", default-features = false, features = ["aws
 paste = { version = "=1.0.15", default-features = false }
 percent-encoding = { version = "=2.3.2", default-features = false, features = ["alloc", "default", "std"] }
 png = { version = "=0.18.1", default-features = false }
-polling = { version = "=3.11.0", default-features = false }
 pollster = { version = "=1.0.1", default-features = false }
 portable-pty = { version = "=0.9.0", default-features = false, features = ["default"] }
 quick-xml = { version = "=0.41.0", default-features = false, features = ["default", "overlapped-lists", "serde", "serialize"] }
@@ -110,7 +109,6 @@ wasm-encoder = { version = "=0.263.0", default-features = false, features = ["st
 wasmi = { version = "=2.0.4", default-features = false, features = ["std", "validate"] }
 wasmparser = { version = "=0.228.0", default-features = false, features = ["component-model", "default", "features", "hash-collections", "serde", "simd", "std", "validate"] }
 webp = { version = "=0.3.1", default-features = false }
-webpki-roots = { version = "=1.0.12", default-features = false }
 wgpu = { version = "=30.0.2", default-features = false, features = ["default", "dx12", "fragile-send-sync-non-atomic-wasm", "gles", "metal", "parking_lot", "serde", "std", "vulkan", "web", "webgpu", "wgsl"] }
 winit = { version = "=0.30.13", default-features = false, features = ["ahash", "bytemuck", "default", "memmap2", "percent-encoding", "rwh_06", "sctk", "sctk-adwaita", "wayland", "wayland-backend", "wayland-client", "wayland-csd-adwaita", "wayland-dlopen", "wayland-protocols", "wayland-protocols-plasma", "x11", "x11-dl", "x11rb"] }
 zlib-rs = { version = "=0.6.8", default-features = false, features = ["c-allocator", "default", "rust-allocator", "std"] }
@@ -123,6 +121,10 @@ zune-jpeg = { version = "=0.5.15", default-features = false, features = ["defaul
 
 [target."cfg(all(windows, target_arch = \"x86_64\"))".dependencies]
 windows-sys = { version = "=0.61.2", default-features = false, features = ["Wdk", "Wdk_Foundation", "Wdk_Storage", "Wdk_Storage_FileSystem", "Wdk_System", "Wdk_System_IO", "Win32", "Win32_Devices", "Win32_Devices_Communication", "Win32_Foundation", "Win32_Networking", "Win32_Networking_WinSock", "Win32_Security", "Win32_Security_Authentication", "Win32_Security_Authentication_Identity", "Win32_Security_Credentials", "Win32_Security_Cryptography", "Win32_Storage", "Win32_Storage_FileSystem", "Win32_System", "Win32_System_Com", "Win32_System_Console", "Win32_System_Diagnostics", "Win32_System_Diagnostics_Debug", "Win32_System_IO", "Win32_System_Kernel", "Win32_System_LibraryLoader", "Win32_System_Memory", "Win32_System_Pipes", "Win32_System_ProcessStatus", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_System_SystemServices", "Win32_System_Threading", "Win32_System_WindowsProgramming", "Win32_UI", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging", "default"] }
+
+[target."cfg(not(target_arch = \"wasm32\"))".dependencies]
+polling = { version = "=3.11.0", default-features = false }
+webpki-roots = { version = "=1.0.12", default-features = false }
 
 [target."cfg(target_arch = \"wasm32\")".dependencies]
 getrandom-0_2 = { version = "=0.2.17", package = "getrandom", default-features = false, features = ["js", "js-sys", "std", "wasm-bindgen"] }
