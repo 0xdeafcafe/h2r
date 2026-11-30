@@ -7,8 +7,8 @@
 //!
 //! - [`Spec`]s, the ported builtins. One function per evaluator, in the
 //!   module of its area ([`object`], [`unit`], [`ai`], [`camera`],
-//!   [`cinematic`], [`sound`], [`game`], [`player`], [`volume`], [`cs`],
-//!   [`world`], [`campaign`], [`calls`], and [`generated`] and [`guest_calls`], which `scripts/hs-gen.py` writes), bound by the evaluator's address
+//!   [`cinematic`], [`sound`], [`game`], [`player`], [`volume`], [`cs`], [`cs_commands`],
+//!   [`world`], [`campaign`], [`calls`], [`hand_calls`], and [`generated`] and [`guest_calls`], which `scripts/hs-gen.py` writes), bound by the evaluator's address
 //!   (a builtin's name exists only in map tokens). A body unpacks its
 //!   arguments, makes the one engine call and answers the cell the lifted
 //!   evaluator hands to its return cast, at the descriptor's return type.
@@ -51,9 +51,12 @@ pub mod campaign;
 pub mod cinematic;
 pub mod cinematic_calls;
 pub mod cs;
+pub mod cs_commands;
 pub mod game;
 pub mod generated;
+pub mod guest_call_leaves;
 pub mod guest_calls;
+pub mod hand_calls;
 pub mod object;
 pub mod player;
 pub mod sound;
@@ -149,16 +152,34 @@ pub fn specs() -> impl Iterator<Item = &'static Spec> {
         player::SPECS,
         volume::SPECS,
         cs::SPECS,
+        cs_commands::SPECS,
         world::SPECS,
         generated::SPECS,
         campaign::SPECS,
         calls::SPECS,
         cinematic_calls::SPECS,
         guest_calls::SPECS,
+        hand_calls::SPECS,
     ]
     .into_iter()
     .flatten()
 }
+
+/// Every guest function a body hands the host to run (a
+/// [`sound::SoundCall`]'s entry, a `ThenIfZero` entry) and every callback a
+/// body pushes for the guest to call, by area. The evaluators that held these
+/// calls are replaced, so the lift keeps the callees only when a feature
+/// declares them (`engine::hs_runtime::GUEST_CALLS`; docs/recompiler/emit/lift-pruning.md,
+/// "Reachability"). `tests::every_guest_call_a_body_makes_is_declared` holds
+/// the lists to the bodies.
+pub const GUEST_CALLS: &[(&str, &[u32])] = &[
+    ("sim_script::natives::calls", calls::GUEST_CALLS),
+    ("sim_script::natives::cinematic_calls", cinematic_calls::GUEST_CALLS),
+    ("sim_script::natives::sound", sound::GUEST_CALLS),
+    ("sim_script::natives::guest_calls", guest_call_leaves::GUEST_CALLS),
+    ("sim_script::natives::hand_calls", hand_calls::GUEST_CALLS),
+    ("sim_script::natives::cs_commands", cs_commands::GUEST_CALLS),
+];
 
 /// The ported body of the evaluator at `evaluate`.
 pub fn lookup(evaluate: u32) -> Option<&'static Spec> {

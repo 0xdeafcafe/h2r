@@ -42,6 +42,16 @@ pub trait GuestMemory {
         None
     }
 
+    /// [`Self::machine`], mutably: for a reader that keeps a write-watch
+    /// subscription on the process's guest across entries
+    /// (`sim_bridge::object_writes`, docs/rewrites/sim-objects/sim-rewrite-objects.md,
+    /// "Reading the guest again"). `None` for any other memory; such a
+    /// reader then reads every byte.
+    #[cfg(feature = "runtime-glue")]
+    fn machine_mut(&mut self) -> Option<&mut runtime::Guest> {
+        None
+    }
+
     /// The simulation's object pool, as it is read by `sim-state`, when this
     /// memory shows the sim's objects in place of the guest's copies (the
     /// render side's `SimOwned` view). `None` for plain guest memory.
@@ -483,6 +493,10 @@ mod runtime_memory {
         }
 
         fn machine(&self) -> Option<&Guest> {
+            Some(self)
+        }
+
+        fn machine_mut(&mut self) -> Option<&mut Guest> {
             Some(self)
         }
 

@@ -251,6 +251,7 @@ pub(crate) fn build(b: &mut Builder) {
             c.cpu.esi = 0;
             Ok(Flow::Return(runtime::TransferAbi::resume(FLARE_REFLECTION_NEXT)))
         })
+        .generated_resumes(&[FLARE_REFLECTION_NEXT])
         .context_only();
 }
 

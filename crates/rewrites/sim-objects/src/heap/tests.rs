@@ -181,3 +181,49 @@ fn no_global_is_no_pool_and_a_broken_list_is_named() {
 fn a_stamped_pool_is_a_named_gap() {
     imported(&guest(false, false, true)).alloc(OWNERS, 0x20);
 }
+
+/// A pool read once and resynced after each guest allocation, free and
+/// compaction equals a fresh import, with and without a vouch for the
+/// block headers the guest left alone; a size change in place is taken.
+#[test]
+fn a_resync_in_place_equals_an_import() {
+    struct Only(Vec<u32>);
+    impl crate::Unwritten for Only {
+        // Vouches for every block header but the ones listed.
+        fn unwritten(&self, addr: u32, _len: u32) -> bool {
+            !self.0.contains(&addr)
+        }
+    }
+    let mut ram = guest(true, false, false);
+    let mut held = imported(&ram);
+    let mut live: Vec<u32> = Vec::new();
+    for step in 0..40u32 {
+        match step % 4 {
+            0 | 1 => {
+                let owner = OWNERS + 4 * step;
+                if pool::alloc(&mut ram, P, owner, 0x20 + (step * 0x10) % 0x60, 0).unwrap() {
+                    live.push(word(&ram, owner));
+                }
+            }
+            2 if !live.is_empty() => cut(&mut ram, live.remove(step as usize % live.len())),
+            3 => {
+                pool::compact(&mut ram, P).unwrap();
+                live = imported(&ram).blocks().map(|(at, _)| at + 0x10).collect();
+            }
+            _ => {}
+        }
+        held.resync(&ram, &crate::AnyWritten).unwrap();
+        assert_eq!(held, imported(&ram), "step {step}");
+        assert!(!held.is_dirty());
+    }
+    // An owner word the guest rewrote in place: read when not vouched for,
+    // kept as held when vouched for (the vouch is the caller's promise).
+    let at = held.lowest();
+    assert_ne!(at, 0);
+    put(&mut ram, at + 4, 0x1234);
+    held.resync(&ram, &Only(Vec::new())).unwrap();
+    assert_ne!(held.block(at).unwrap().owner, 0x1234);
+    held.resync(&ram, &Only(vec![at])).unwrap();
+    assert_eq!(held.block(at).unwrap().owner, 0x1234);
+    assert_eq!(held, imported(&ram));
+}

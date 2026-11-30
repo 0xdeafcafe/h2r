@@ -979,7 +979,18 @@ impl<'a> Vm<'a> {
         th.frames.pop();
         let dest = th.top().pending;
         self.write(t, dest, v);
+        self.apply_wake(e, t);
         Ok(())
+    }
+
+    /// The wake word an engine builtin left in its thread's record
+    /// ([`Engine::thread_wake`]).
+    fn apply_wake(&mut self, e: &mut dyn Engine, t: usize) {
+        if let Some(wake) = e.thread_wake(t as u16) {
+            if let Some(Some(thread)) = self.pool.slots.get_mut(t) {
+                thread.wake = wake;
+            }
+        }
     }
 
     /// The write and pop of `0x00209ae0` for a value already at the

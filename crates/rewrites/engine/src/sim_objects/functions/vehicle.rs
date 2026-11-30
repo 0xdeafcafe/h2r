@@ -31,95 +31,95 @@ use x87::abi::{arith_op, unary_op};
 
 pub const GUEST_CALLS: &[u32] = &[RATIO, FLAG, AXIS, MAGNITUDE, D1210, F5D70, E6FE0, DIFFERENCE];
 
-const ENTRY: u32 = 0x000f_6d10;
+pub(super) const ENTRY: u32 = 0x000f_6d10;
 
 /// Unit function value `(unit: eax) -> xmm0`, plain `ret` (a slice 3 body).
-const D1210: u32 = 0x000d_1210;
+pub(super) const D1210: u32 = 0x000d_1210;
 /// `(vehicle: eax) -> eax` (0 or 1), plain `ret`.
-const F5D70: u32 = 0x000f_5d70;
+pub(super) const F5D70: u32 = 0x000f_5d70;
 /// Unit flag test `(object: eax, bit: ecx) -> eax` (0 or 1), plain `ret`.
-const E6FE0: u32 = 0x000e_6fe0;
+pub(super) const E6FE0: u32 = 0x000e_6fe0;
 /// A limit from the object's definition by index `(object: eax, index:
 /// stack 0) -> xmm0` (`|+1f4|`, `|+1f8|`, their max, `|+22c|`, ...: a jump
 /// table), `ret 4`.
-const AXIS: u32 = 0x000f_78e0;
+pub(super) const AXIS: u32 = 0x000f_78e0;
 /// `(x: stack 0, y: stack 1) -> xmm0`: `x / y` when `|y|` is above a
 /// threshold, else zero; `ret 8`.
-const RATIO: u32 = 0x000f_78b0;
+pub(super) const RATIO: u32 = 0x000f_78b0;
 /// Vector length `(vector: eax) -> st(0)`, plain `ret`.
-const MAGNITUDE: u32 = 0x0002_4590;
+pub(super) const MAGNITUDE: u32 = 0x0002_4590;
 /// Flag word bit test `(bit: cl, word pointer: stack 0) -> al`, `ret 4`.
-const FLAG: u32 = 0x000f_8070;
+pub(super) const FLAG: u32 = 0x000f_8070;
 /// Vector difference `(out: esi, a: edx, b: ecx, eax)`, plain `ret`.
-const DIFFERENCE: u32 = 0x0011_d580;
+pub(super) const DIFFERENCE: u32 = 0x0011_d580;
 
 /// f32 constants in the image's `.rdata`.
-const K_45DBBC: u32 = 0x0045_dbbc;
-const K_45DC54: u32 = 0x0045_dc54;
-const K_45DC5C: u32 = 0x0045_dc5c;
-const K_45DC70: u32 = 0x0045_dc70;
-const K_4407B8: u32 = 0x0044_07b8;
+pub(super) const K_45DBBC: u32 = 0x0045_dbbc;
+pub(super) const K_45DC54: u32 = 0x0045_dc54;
+pub(super) const K_45DC5C: u32 = 0x0045_dc5c;
+pub(super) const K_45DC70: u32 = 0x0045_dc70;
+pub(super) const K_4407B8: u32 = 0x0044_07b8;
 
 /// The imm32 of `push imm` at `f75fb` and `f77ae` (f32 arguments of
 /// `f78b0`).
-const PUSH_F75FB: u32 = 0x000f_75fc;
-const PUSH_F77AE: u32 = 0x000f_77af;
+pub(super) const PUSH_F75FB: u32 = 0x000f_75fc;
+pub(super) const PUSH_F77AE: u32 = 0x000f_77af;
 
 // The string IDs of the name tree: each is the imm32 of the `cmp edi,
 // imm32` (or `sub edi, imm32`) at the address in its name, two bytes in;
 // the `sub edi, imm8` steps are the imm8 two bytes in.
-const NAME_F6D4F: u32 = 0x000f_6d51;
-const NAME_F6D64: u32 = 0x000f_6d66;
-const NAME_F6D76: u32 = 0x000f_6d78;
-const NAME_F6D88: u32 = 0x000f_6d8a;
-const NAME_F6D92: u32 = 0x000f_6d94;
-const NAME_F6D9A: u32 = 0x000f_6d9c;
-const NAME_F6E01: u32 = 0x000f_6e03;
-const NAME_F6E09: u32 = 0x000f_6e0b;
-const NAME_F6E56: u32 = 0x000f_6e58;
+pub(super) const NAME_F6D4F: u32 = 0x000f_6d51;
+pub(super) const NAME_F6D64: u32 = 0x000f_6d66;
+pub(super) const NAME_F6D76: u32 = 0x000f_6d78;
+pub(super) const NAME_F6D88: u32 = 0x000f_6d8a;
+pub(super) const NAME_F6D92: u32 = 0x000f_6d94;
+pub(super) const NAME_F6D9A: u32 = 0x000f_6d9c;
+pub(super) const NAME_F6E01: u32 = 0x000f_6e03;
+pub(super) const NAME_F6E09: u32 = 0x000f_6e0b;
+pub(super) const NAME_F6E56: u32 = 0x000f_6e58;
 /// `sub edi, imm32`.
-const NAME_F6E64: u32 = 0x000f_6e66;
+pub(super) const NAME_F6E64: u32 = 0x000f_6e66;
 /// `sub edi, imm8`.
-const STEP_F6E6C: u32 = 0x000f_6e6e;
-const NAME_F6EEA: u32 = 0x000f_6eec;
-const NAME_F6F57: u32 = 0x000f_6f59;
-const NAME_F6F69: u32 = 0x000f_6f6b;
-const NAME_F6F7B: u32 = 0x000f_6f7d;
-const NAME_F6F87: u32 = 0x000f_6f89;
-const NAME_F708F: u32 = 0x000f_7091;
+pub(super) const STEP_F6E6C: u32 = 0x000f_6e6e;
+pub(super) const NAME_F6EEA: u32 = 0x000f_6eec;
+pub(super) const NAME_F6F57: u32 = 0x000f_6f59;
+pub(super) const NAME_F6F69: u32 = 0x000f_6f6b;
+pub(super) const NAME_F6F7B: u32 = 0x000f_6f7d;
+pub(super) const NAME_F6F87: u32 = 0x000f_6f89;
+pub(super) const NAME_F708F: u32 = 0x000f_7091;
 /// The second compare against `f708f`'s ID, at `f71c0`.
-const NAME_F71C0: u32 = 0x000f_71c2;
-const NAME_F721A: u32 = 0x000f_721c;
+pub(super) const NAME_F71C0: u32 = 0x000f_71c2;
+pub(super) const NAME_F721A: u32 = 0x000f_721c;
 /// `sub edi, imm32`.
-const NAME_F722C: u32 = 0x000f_722e;
+pub(super) const NAME_F722C: u32 = 0x000f_722e;
 /// `sub edi, imm8`.
-const STEP_F7234: u32 = 0x000f_7236;
-const NAME_F731E: u32 = 0x000f_7320;
-const NAME_F73E8: u32 = 0x000f_73ea;
-const NAME_F73FA: u32 = 0x000f_73fc;
-const NAME_F740C: u32 = 0x000f_740e;
+pub(super) const STEP_F7234: u32 = 0x000f_7236;
+pub(super) const NAME_F731E: u32 = 0x000f_7320;
+pub(super) const NAME_F73E8: u32 = 0x000f_73ea;
+pub(super) const NAME_F73FA: u32 = 0x000f_73fc;
+pub(super) const NAME_F740C: u32 = 0x000f_740e;
 /// `sub edi, imm32`.
-const NAME_F741E: u32 = 0x000f_7420;
+pub(super) const NAME_F741E: u32 = 0x000f_7420;
 /// `sub edi, imm8`.
-const STEP_F7426: u32 = 0x000f_7428;
-const NAME_F756A: u32 = 0x000f_756c;
-const NAME_F761F: u32 = 0x000f_7621;
+pub(super) const STEP_F7426: u32 = 0x000f_7428;
+pub(super) const NAME_F756A: u32 = 0x000f_756c;
+pub(super) const NAME_F761F: u32 = 0x000f_7621;
 /// `sub edi, imm32`.
-const NAME_F7631: u32 = 0x000f_7633;
+pub(super) const NAME_F7631: u32 = 0x000f_7633;
 /// `sub edi, imm8`.
-const STEP_F7639: u32 = 0x000f_763b;
-const NAME_F7732: u32 = 0x000f_7734;
-const NAME_F776B: u32 = 0x000f_776d;
-const NAME_F7779: u32 = 0x000f_777b;
-const NAME_F7787: u32 = 0x000f_7789;
-const NAME_F778F: u32 = 0x000f_7791;
-const NAME_F77F6: u32 = 0x000f_77f8;
-const NAME_F780A: u32 = 0x000f_780c;
+pub(super) const STEP_F7639: u32 = 0x000f_763b;
+pub(super) const NAME_F7732: u32 = 0x000f_7734;
+pub(super) const NAME_F776B: u32 = 0x000f_776d;
+pub(super) const NAME_F7779: u32 = 0x000f_777b;
+pub(super) const NAME_F7787: u32 = 0x000f_7789;
+pub(super) const NAME_F778F: u32 = 0x000f_7791;
+pub(super) const NAME_F77F6: u32 = 0x000f_77f8;
+pub(super) const NAME_F780A: u32 = 0x000f_780c;
 /// `sub edi, imm32`.
-const NAME_F7814: u32 = 0x000f_7816;
+pub(super) const NAME_F7814: u32 = 0x000f_7816;
 /// `sub edi, imm8`.
-const STEP_F781C: u32 = 0x000f_781e;
-const NAME_F7821: u32 = 0x000f_7823;
+pub(super) const STEP_F781C: u32 = 0x000f_781e;
+pub(super) const NAME_F7821: u32 = 0x000f_7823;
 
 pub(in crate::sim_objects) const VEHICLE_SITES: [u32; 34] = [
     0xf6dc5, 0xf6dd1, 0xf6e21, 0xf6f2d, 0xf7004, 0xf701a, 0xf707e, 0xf7087, 0xf70c6, 0xf70e1,

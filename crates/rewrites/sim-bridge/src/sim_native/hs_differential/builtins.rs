@@ -522,8 +522,31 @@ fn word(at: u32, value: u32) -> (u32, Vec<u8>) {
     (at, value.to_le_bytes().to_vec())
 }
 
-#[test]
-fn the_rust_builtin_bodies_match_their_lifted_evaluators() {
+/// The cases are dealt round-robin to `SHARDS` tests, each with a world of
+/// its own, so the comparison fits a test's time limit; every shard checks
+/// that every body has a case.
+const SHARDS: usize = 6;
+
+macro_rules! shard_tests {
+    ($($name:ident: $n:expr),* $(,)?) => {
+        $(
+            #[test]
+            fn $name() {
+                the_rust_builtin_bodies_match_their_lifted_evaluators($n);
+            }
+        )*
+    };
+}
+shard_tests!(
+    the_rust_builtin_bodies_match_their_lifted_evaluators_0: 0,
+    the_rust_builtin_bodies_match_their_lifted_evaluators_1: 1,
+    the_rust_builtin_bodies_match_their_lifted_evaluators_2: 2,
+    the_rust_builtin_bodies_match_their_lifted_evaluators_3: 3,
+    the_rust_builtin_bodies_match_their_lifted_evaluators_4: 4,
+    the_rust_builtin_bodies_match_their_lifted_evaluators_5: 5,
+);
+
+fn the_rust_builtin_bodies_match_their_lifted_evaluators(shard: usize) {
     let Some(image) = Image::get() else { return };
     let catalog = Catalog::from_xbe(image.xbe).unwrap();
     // A static script per ported builtin, whose root is a call of it: the
@@ -609,6 +632,9 @@ fn the_rust_builtin_bodies_match_their_lifted_evaluators() {
 
     let mut ran = BTreeMap::<u32, u32>::new();
     for c in &cases {
+        *ran.entry(c.evaluate).or_default() += 1;
+    }
+    for c in cases.iter().skip(shard).step_by(SHARDS) {
         let (index, node) = calls[&c.evaluate];
         let f = &catalog.functions()[usize::from(index)];
         let ret = HsType(f.return_type());
@@ -686,13 +712,15 @@ fn the_rust_builtin_bodies_match_their_lifted_evaluators() {
         if let Some(at) = x.iter().zip(&y).position(|(p, q)| p != q) {
             panic!("{what}: the world differs at byte {at:#x} ({:#04x} lifted, {:#04x} Rust)", x[at], y[at]);
         }
-        *ran.entry(c.evaluate).or_default() += 1;
     }
     for (evaluate, name) in rust_evaluators() {
-        println!("{name}: {} cases match", ran.get(&evaluate).copied().unwrap_or(0));
+        println!("{name}: {} cases (shard {shard} of {SHARDS} ran its share)", ran.get(&evaluate).copied().unwrap_or(0));
         assert!(
             ran.contains_key(&evaluate) || SOUND_CALLS.contains(&evaluate) || CAMPAIGN_UNCASED.contains(&evaluate)
-                || CALL_ONLY.contains(&evaluate) || CINEMATIC_CALL_ONLY.contains(&evaluate),
+                || CALL_ONLY.contains(&evaluate) || CINEMATIC_CALL_ONLY.contains(&evaluate)
+                || HAND_CALL_ONLY.contains(&evaluate)
+                || sim_script::natives::guest_calls::SPECS.iter().any(|s| s.evaluate == evaluate)
+                || sim_script::natives::cs_commands::SPECS.iter().any(|s| s.evaluate == evaluate),
             "{name} has no case"
         );
     }
@@ -717,6 +745,17 @@ const CALL_ONLY: [u32; 18] = [
     0x002a_12f0, 0x002a_26c0, 0x002a_2400, 0x002a_c4b0, 0x002a_c500, 0x002a_8c20, 0x002a_3c30, 0x002a_3070,
     0x002a_1170, 0x002a_1340, 0x002a_1390, 0x002a_13e0, 0x002a_1430, 0x002a_1480, 0x002a_14d0, 0x002a_1520,
     0x002a_1570, 0x002a_1590,
+];
+
+/// The `sim_script::natives::hand_calls` bodies: each branches on its cells,
+/// stores in an object or the sound globals, or hands the leaf a local, and
+/// then makes one guest call this harness's world cannot answer;
+/// `sim_script::natives::tests::hand_calls` checks each branch and call
+/// against the disassembly.
+const HAND_CALL_ONLY: [u32; 22] = [
+    0x002a_1120, 0x002a_1cc0, 0x002a_1f40, 0x002a_2870, 0x002a_2f80, 0x002a_3320, 0x002a_3390, 0x002a_3450,
+    0x002a_3f60, 0x002a_5080, 0x002a_54a0, 0x002a_5cf0, 0x002a_5f10, 0x002a_5f60, 0x002a_63e0, 0x002a_6440,
+    0x002a_64a0, 0x002a_6530, 0x002a_65a0, 0x002a_a520, 0x002a_b8c0, 0x002a_c2f0,
 ];
 
 /// The `sim_script::natives::cinematic_calls` bodies: the camera, title,
@@ -924,6 +963,18 @@ fn ported_cases(w: &World, game: (u32, u16, u8, u16), cases: &mut Vec<Case>) {
             add(0x002a_85e0, &[status], pokes(), game);
         }
         add(0x002a_7240, &[], pokes(), game);
+        // The commands that only store fields (`natives::cs_commands`): the
+        // look flag and target, the shoot byte, the vehicle speed. The ones
+        // that park their thread or call the AI entries are checked against
+        // their disassembly in `sim_script::natives::tests::cs_commands`.
+        for on in [0u32, 1, 0x100] {
+            add(0x002a_72a0, &[on, 0x0007_0003], pokes(), game);
+            add(0x002a_7350, &[on, 0xe000_0001], pokes(), game);
+            add(0x002a_76f0, &[on], pokes(), game);
+        }
+        for speed in [2.0f32, 0.0, -1.0, f32::NAN, 1e-30] {
+            add(0x002a_77d0, &[speed.to_bits()], pokes(), game);
+        }
     }
 
     // The effects, the fade, the physics and render globals.
@@ -972,6 +1023,12 @@ fn ported_cases(w: &World, game: (u32, u16, u8, u16), cases: &mut Vec<Case>) {
     for (reset, set) in [(1u32, 0u8), (0, 0), (0, 1), (1, 1)] {
         add(0x002a_b1a0, &[reset], vec![(SETTINGS_BLOCK + 0xad, vec![set])], game);
     }
+    // The crossfade: the block's `+0x170`..`+0x17c` over several lengths, and
+    // none.
+    for seconds in [0.0f32, 1.5, -2.0, 1e10, f32::NAN, 0.1, f32::INFINITY] {
+        add(0x002a_b270, &[seconds.to_bits()], none(), game);
+    }
+    add(0x002a_b270, &[1.0f32.to_bits()], vec![word(0x0050_93e0, 0)], game);
     for (flag, done) in [(0u32, 0u8), (1, 0), (1, 1)] {
         add(0x002a_b370, &[], vec![word(0x004b_5690, flag), (0x004b_569d, vec![done])], game);
     }

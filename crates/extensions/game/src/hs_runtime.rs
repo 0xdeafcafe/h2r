@@ -20,7 +20,9 @@ impl hooks::Feature for HsRuntime {
     }
 
     fn build(&self, b: &mut Builder<'_>) -> Result<(), BuildError> {
-        b.calls_guest_slice(engine::hs_runtime::GUEST_CALLS);
+        for calls in engine::hs_runtime::guest_calls() {
+            b.calls_guest_slice(calls);
+        }
         let text = b.guest_alloc(TEXT_BYTES, runtime::guest::Permissions::RW)?;
         engine::hs_runtime::set_text_region(text, TEXT_BYTES);
         // A builtin with a Rust body never reaches its lifted evaluator: the

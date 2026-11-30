@@ -51,6 +51,10 @@ impl GuestMemory for RuntimeMemory<'_> {
         Some(&*self.guest)
     }
 
+    fn machine_mut(&mut self) -> Option<&mut Guest> {
+        Some(&mut *self.guest)
+    }
+
     fn read(&self, addr: u32, buf: &mut [u8]) -> Result<(), MemFault> {
         self.guest
             .read_bytes(addr, buf, 1)

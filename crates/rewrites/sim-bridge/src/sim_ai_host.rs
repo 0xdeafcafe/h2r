@@ -82,23 +82,29 @@ pub fn f32_from_f80(v: [u8; 10]) -> f32 {
 }
 
 /// Puts the stores where the guest sees them: the AI's dirty slots and blocks, the objects' dirty
-/// slots and the shared random stream's word.
+/// slots and the shared random stream's word. Only the objects' dirty slots are written, so the
+/// pages of the bodies the port left alone stay unwritten for the next entry
+/// ([`crate::object_writes`]).
 pub fn put_stores(cx: &Cx, st: &mut Stores<'_>, what: &str) {
     cx.write(|mem| {
         st.ai.scatter(&mut *mem).unwrap_or_else(|e| panic!("{what}: scatter the AI: {e:?}"));
         if st.objects.is_dirty() {
-            st.objects.scatter(&mut *mem).unwrap_or_else(|e| panic!("{what}: scatter the objects: {e:?}"));
+            st.objects
+                .scatter_slots_at(&mut *mem, &st.objects.dirty_slots(), "sim-ai callout")
+                .unwrap_or_else(|e| panic!("{what}: scatter the objects: {e:?}"));
             st.objects.clear_dirty();
         }
         engine::players_seam::scatter_seed(st.rng, mem).unwrap_or_else(|e| panic!("{what}: scatter the stream: {e:?}"));
     });
 }
 
-/// Reads back what the callee wrote: the AI's arrays and blocks, the objects and the stream.
+/// Reads back what the callee wrote: the AI's arrays and blocks, the objects and the stream. The
+/// objects are read in place, the callee's allocations and frees included; every body is compared
+/// (the callee's writes are not drained here: the next entry's drain still holds them).
 pub fn take_stores(cx: &Cx, st: &mut Stores<'_>, what: &str) {
     cx.read(|mem| {
         st.ai.refresh(mem).unwrap_or_else(|e| panic!("{what}: refresh the AI: {e:?}"));
-        if !matches!(st.objects.resync_in_place(mem), Ok(true)) {
+        if !matches!(st.objects.resync_with(mem, &sim_objects::AnyWritten), Ok(true)) {
             match ObjectTable::import(mem) {
                 Ok(Some(t)) => *st.objects = t,
                 Ok(None) | Err(sim_objects::ImportError::Fault(_)) => *st.objects = ObjectTable::default(),

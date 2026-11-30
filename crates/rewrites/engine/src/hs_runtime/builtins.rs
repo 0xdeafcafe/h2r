@@ -26,6 +26,7 @@ use crate::fog_layers;
 use guest_layout::memory::{GuestMemory, MemFault};
 use guest_layout::points;
 use hs::vm::{Cell, HsType, StringRef};
+use std::sync::atomic::{AtomicU32, Ordering};
 
 /// Every evaluator with a Rust body, with its first builtin's name: the
 /// ported ones (`sim_script::natives`).
@@ -64,6 +65,15 @@ impl Outcome {
     }
 }
 
+/// The thread a body parked (`+1`, 0 none): the VM stores -3 in its wake
+/// word once the call has answered ([`take_park`], `hs::vm::Engine::thread_wake`).
+static PARKED: AtomicU32 = AtomicU32::new(0);
+
+/// Whether `thread`'s call asked to park it, once.
+pub fn take_park(thread: u16) -> bool {
+    PARKED.compare_exchange(u32::from(thread) + 1, 0, Ordering::Relaxed, Ordering::Relaxed).is_ok()
+}
+
 /// Run the Rust body of the call's evaluator, `None` when it has none. A
 /// body runs over [`GuestHost`]; its host fault comes back as the memory
 /// fault that caused it.
@@ -74,7 +84,12 @@ pub fn run(m: &mut dyn GuestMemory, call: &EngineCall<'_>) -> Option<Outcome> {
         Err(fault) => return Some(Outcome::Done(Err(fault))),
     };
     let mut host = GuestHost::new(m);
+    // A park left by a call that faulted before the VM took it is stale.
+    take_park(call.thread);
     let answer = (spec.body)(&mut host, &arguments);
+    if host.parked {
+        PARKED.store(u32::from(call.thread) + 1, Ordering::Relaxed);
+    }
     if let Some(object) = host.deleting.take() {
         return Some(Outcome::Delete(object));
     }

@@ -467,3 +467,41 @@ fn a_sound_class_gain_gets_its_string_argument_at_the_scenario_string_data() {
     assert_eq!(g.u32(CLASS_ROWS + 0x10 + 8).unwrap(), (15.0f32 * (1.0f32 / 30.0)).to_bits(), "the matching class row fades");
     assert_eq!(g.u32(CLASS_ROWS + 8).unwrap(), 0, "another class does not");
 }
+
+#[test]
+fn a_command_atom_stores_in_the_current_script_and_parks_its_thread() {
+    const SCRIPTS: u32 = 0x0066_0000;
+    let mut g = guest();
+    g.map(0x0050_2000, 0x1000).map(SCRIPTS, 0x1000);
+    g.put_u32(0x0050_2408, SCRIPTS).put_u32(SCRIPTS + 0x44, SCRIPTS + 0x100);
+    g.put_u32(0x0050_240c, 4).put_u32(0x0050_2410, 2);
+    let record = SCRIPTS + 0x100 + 2 * 0xd4;
+    let go_to = |g: &mut FakeGuest, thread: u16| {
+        let arguments = [Cell(0x0007_0003), Cell(2.5f32.to_bits())];
+        let call = EngineCall {
+            index: 0,
+            name: None,
+            evaluate: 0x002a_6f20,
+            return_type: HsType::VOID,
+            parameters: &[],
+            arguments: &arguments,
+            thread,
+        };
+        builtins::run(g, &call).expect("a Rust body").done().expect("no fault")
+    };
+    assert_eq!(go_to(&mut g, 6), Cell(0));
+    assert_eq!(
+        (g.u16(record + 4).unwrap(), g.u32(record + 0x28).unwrap(), g.u32(record + 8).unwrap()),
+        (1, 0x0007_0003, 2.5f32.to_bits()),
+        "cs_go_to: kind 1, the point, the real"
+    );
+    // The park is the calling thread's, taken once by the VM.
+    assert!(!builtins::take_park(5));
+    assert!(builtins::take_park(6));
+    assert!(!builtins::take_park(6));
+    // No script current: nothing stored, the thread parks all the same.
+    g.put_u32(0x0050_2410, u32::MAX).put_u32(record + 0x28, 0);
+    go_to(&mut g, 7);
+    assert_eq!(g.u32(record + 0x28).unwrap(), 0);
+    assert!(builtins::take_park(7));
+}

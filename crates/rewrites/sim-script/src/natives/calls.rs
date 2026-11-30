@@ -58,6 +58,32 @@ pub(crate) const TAG_ENTRIES: u32 = 0x004e_3b44;
 /// resource interpreter `0x16e5e0`.
 const PREDICTED_BLOCK: u32 = 0xb4;
 
+/// Every guest function the bodies hand the host to run, and every callback
+/// they push for the guest loop to call: the lift keeps these
+/// (`engine::hs_runtime` declares them; docs/recompiler/emit/lift-pruning.md,
+/// "Reachability"). The evaluators that held them are replaced, so without
+/// the declaration the lift leaves them out and the call lands in pruned code.
+pub const GUEST_CALLS: &[u32] = &[
+    0x0027_42f0, // ai_allegiance: the pending-allegiance append
+    0x002a_0650, // effect_new_on_object_marker
+    0x000b_b670, // object create by name
+    0x0029_fd80, // object create anew; also a containing callback
+    0x0029_ff60, // the scenario-name loop of the containing builtins
+    0x0029_fd40, // containing callback: create
+    0x0029_fd60, // containing callback: create clone
+    0x0029_fdd0, // containing callback: destroy
+    0x000b_eb30, // object destroy test
+    0x000b_8540, // object destroy, run when the test is zero
+    0x0029_fe10, // object destroy by type mask
+    0x000b_a410, // object set permutation
+    0x0016_e5e0, // object type predict
+    0x0016_e330, // predict model section
+    0x0016_e510, // predict structure section
+    0x0016_c740, // camera field of view
+    0x0010_e9a0, // unit emotional state
+    0x0010_a660, // scenery animation start relative
+];
+
 pub const SPECS: &[Spec] = &[
     Spec::new(0x002a_1170, "effect_new_on_object_marker", effect_on_marker as Body),
     Spec::new(0x002a_12f0, "object_create", object_create),

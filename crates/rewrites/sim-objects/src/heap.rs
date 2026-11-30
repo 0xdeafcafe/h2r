@@ -100,10 +100,12 @@ fn wr<M: MemMut + ?Sized>(m: &mut M, at: u32, v: u32) -> Result<(), Fault> {
     m.write_bytes(at, &v.to_le_bytes())
 }
 
-fn byte<M: Mem + ?Sized>(m: &M, at: u32) -> Result<bool, Fault> {
-    let mut b = [0u8; 1];
+/// A block header's four words (size, owner, next up, next down), in one read.
+fn block_words<M: Mem + ?Sized>(m: &M, at: u32) -> Result<[u32; 4], Fault> {
+    let mut b = [0u8; BLOCK_HEADER as usize];
     m.read_bytes(at, &mut b)?;
-    Ok(b[0] != 0)
+    let w = |i: usize| u32::from_le_bytes([b[i], b[i + 1], b[i + 2], b[i + 3]]);
+    Ok([w(0), w(4), w(8), w(12)])
 }
 
 impl BlockPool {
@@ -114,6 +116,11 @@ impl BlockPool {
     /// The pool header's address.
     pub fn addr(&self) -> u32 {
         self.addr
+    }
+    /// The region's first byte and its size: where the blocks and the
+    /// bodies they hold sit.
+    pub fn region(&self) -> (u32, u32) {
+        (self.base, self.region)
     }
     /// Free bytes.
     pub fn free(&self) -> u32 {
@@ -152,39 +159,78 @@ impl BlockPool {
     /// The pool the guest holds now (`[4de2ec]`): the header, then the
     /// blocks from the lowest up. No global, or a zero one, is no pool.
     pub fn import<M: Mem + ?Sized>(m: &M) -> Result<Self, HeapError> {
+        let mut pool = Self::default();
+        pool.resync(m, &crate::AnyWritten)?;
+        Ok(pool)
+    }
+
+    /// [`Self::import`] done in place, for a pool read at an earlier time:
+    /// the header in one read, then each block checked against the list the
+    /// pool holds. A block header `unwritten` vouches for is not read; any
+    /// other is read in one 16-byte read and compared. Only a list whose
+    /// shape changed (a block placed, freed or moved, another lowest or
+    /// highest) is walked again from the lowest block, into the same map.
+    /// The result is what an import would give; the pool is clean after.
+    /// An `Err` leaves it in an unspecified state, to be replaced.
+    pub fn resync<M: Mem + ?Sized>(&mut self, m: &M, unwritten: &dyn crate::Unwritten) -> Result<(), HeapError> {
         let addr = rd(m, HEAP)?;
+        self.clear_dirty();
         if addr == 0 {
-            return Ok(Self::default());
+            (self.addr, self.base, self.region, self.free) = (0, 0, 0, 0);
+            (self.fixed, self.fill_gaps, self.stamped) = (false, false, false);
+            self.blocks.clear();
+            return Ok(());
         }
-        let at = |off: u32| addr.wrapping_add(off);
-        let mut pool = Self {
-            addr,
-            base: rd(m, at(field::BASE))?,
-            region: rd(m, at(field::SIZE))?,
-            free: rd(m, at(field::FREE))?,
-            fixed: byte(m, at(field::FIXED))?,
-            fill_gaps: byte(m, at(field::FILL_GAPS))?,
-            stamped: byte(m, at(field::STAMPED))?,
-            ..Self::default()
-        };
-        let (lowest, highest) = (rd(m, at(field::LOWEST))?, rd(m, at(field::HIGHEST))?);
+        let mut head = [0u8; 0x40];
+        m.read_bytes(addr, &mut head)?;
+        let word = |off: u32| u32::from_le_bytes(head[off as usize..off as usize + 4].try_into().unwrap());
+        let flag = |off: u32| head[off as usize] != 0;
+        let moved = addr != self.addr;
+        (self.addr, self.base, self.region, self.free) = (addr, word(field::BASE), word(field::SIZE), word(field::FREE));
+        (self.fixed, self.fill_gaps, self.stamped) = (flag(field::FIXED), flag(field::FILL_GAPS), flag(field::STAMPED));
+        let (lowest, highest) = (word(field::LOWEST), word(field::HIGHEST));
+        if !moved && lowest == self.lowest() && highest == self.highest() && self.check_blocks(m, unwritten)? {
+            return Ok(());
+        }
+        self.blocks.clear();
         let (mut below, mut block) = (0u32, lowest);
         while block != 0 {
             if block <= below {
                 return Err(HeapError::Corrupt("the pool's blocks are not in address order"));
             }
-            let (size, owner) = (rd(m, block)?, rd(m, block.wrapping_add(4))?);
-            let (above, down) = (rd(m, block.wrapping_add(8))?, rd(m, block.wrapping_add(0x0c))?);
+            let [size, owner, above, down] = block_words(m, block)?;
             if down != below {
                 return Err(HeapError::Corrupt("a block's down link is not the block below it"));
             }
-            pool.blocks.insert(block, Block { size, owner });
+            self.blocks.insert(block, Block { size, owner });
             (below, block) = (block, above);
         }
         if below != highest {
             return Err(HeapError::Corrupt("the highest block is not the end of the list"));
         }
-        Ok(pool)
+        Ok(())
+    }
+
+    /// Each block the pool holds as the guest holds it, links included: a
+    /// changed size or owner is taken in place; a link that is not the
+    /// map's neighbour is `false` (the list changed shape). Its lowest and
+    /// highest were checked against the header already, so a list whose
+    /// every link matches is the map's.
+    fn check_blocks<M: Mem + ?Sized>(&mut self, m: &M, unwritten: &dyn crate::Unwritten) -> Result<bool, Fault> {
+        let mut below = 0u32;
+        let mut iter = self.blocks.iter_mut().peekable();
+        while let Some((&at, b)) = iter.next() {
+            let above = iter.peek().map_or(0, |(a, _)| **a);
+            if !unwritten.unwritten(at, BLOCK_HEADER) {
+                let [size, owner, up, down] = block_words(m, at)?;
+                if up != above || down != below {
+                    return Ok(false);
+                }
+                (b.size, b.owner) = (size, owner);
+            }
+            below = at;
+        }
+        Ok(true)
     }
 
     /// Whether the guest's pool holds this one's allocation state: the

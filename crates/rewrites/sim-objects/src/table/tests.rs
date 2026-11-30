@@ -389,3 +389,72 @@ fn a_slot_the_guest_reallocated_is_not_overwritten() {
     assert_eq!(guest_body(&p, 1), body);
 }
 
+
+/// Vouches for every range but the ones listed: a test's stand-in for the
+/// runtime's write watch.
+struct WrittenOnly(Vec<(u32, u32)>);
+
+impl crate::Unwritten for WrittenOnly {
+    fn unwritten(&self, addr: u32, len: u32) -> bool {
+        !self.0.iter().any(|&(a, l)| addr < a + l && a < addr + len)
+    }
+}
+
+/// `resync_with` follows the guest's frees and allocations in place, and
+/// gives what a whole import gives.
+#[test]
+fn resync_with_follows_allocations_in_place() {
+    let mut p = counted();
+    let mut t = ObjectTable::import(&p.ram).unwrap().unwrap();
+    // A free of slot 1 (the scan start drops to it) and a new object in
+    // slot 2, the old hole.
+    p.free(1);
+    p.ram.write_bytes(synth::POOL + 0x34, &1i32.to_le_bytes()).unwrap();
+    p.add(2, 0xef67, ObjectType::Scenery, header::ACTIVE);
+    p.header(2).set(&mut p.ram, ObjectHeader::BODY_SIZE, 0x130).unwrap();
+    p.body(2).set(&mut p.ram, Object::HEALTH, 0.375).unwrap();
+    p.ram.write_bytes(synth::POOL + 0x40, &0xef68u16.to_le_bytes()).unwrap();
+    assert!(!t.resync_in_place(&p.ram).unwrap(), "the strict read refuses an allocation");
+    let mut t = ObjectTable::import(&counted().ram).unwrap().unwrap();
+    assert!(t.resync_with(&p.ram, &crate::AnyWritten).unwrap());
+    let full = ObjectTable::import(&p.ram).unwrap().unwrap();
+    assert_eq!(t.encode(), full.encode());
+    assert!(!t.is_dirty());
+    // The high water drops when the top slot is freed.
+    p.free(4);
+    p.set_high_water(4);
+    assert!(t.resync_with(&p.ram, &crate::AnyWritten).unwrap());
+    assert_eq!(t.encode(), ObjectTable::import(&p.ram).unwrap().unwrap().encode());
+    // Another array: a whole import is due.
+    let empty = FlatRam::new(synth::BASE, 0x10_0000);
+    assert!(!t.resync_with(&empty, &crate::AnyWritten).unwrap());
+}
+
+/// A body the guest wrote is read when the source names its range; a body
+/// it vouches for is not read; a table with a Rust write pending is read
+/// whole, whatever the source says.
+#[test]
+fn resync_with_reads_only_what_was_written() {
+    let mut p = counted();
+    let mut t = ObjectTable::import(&p.ram).unwrap().unwrap();
+    let body = |slot: u16| synth::BODIES + u32::from(slot) * synth::BODY_SIZE;
+    for slot in [1u16, 3] {
+        p.body(slot).set(&mut p.ram, Object::HEALTH, 0.25).unwrap();
+    }
+    // Only slot 1's write is reported: slot 3 is vouched for and kept.
+    assert!(t.resync_with(&p.ram, &WrittenOnly(vec![(body(1), 0x130)])).unwrap());
+    assert_eq!(t.get(t.handle_at(1).unwrap()).unwrap().body, guest_body(&p, 1));
+    assert_ne!(t.get(t.handle_at(3).unwrap()).unwrap().body, guest_body(&p, 3));
+    // Reported, it is read.
+    assert!(t.resync_with(&p.ram, &WrittenOnly(vec![(body(3), 4)])).unwrap());
+    assert_eq!(t.encode(), ObjectTable::import(&p.ram).unwrap().unwrap().encode());
+    // A header change is always seen: the headers are read every time.
+    p.header(4).set(&mut p.ram, ObjectHeader::CLUSTER, 5u16).unwrap();
+    assert!(t.resync_with(&p.ram, &WrittenOnly(Vec::new())).unwrap());
+    assert_eq!(t.encode(), ObjectTable::import(&p.ram).unwrap().unwrap().encode());
+    // A Rust write pending: the guest's copy replaces it, vouch or not.
+    let h = t.handle_at(0).unwrap();
+    t.get_mut(h).unwrap().body[0] ^= 0xff;
+    assert!(t.resync_with(&p.ram, &WrittenOnly(Vec::new())).unwrap());
+    assert_eq!(t.encode(), ObjectTable::import(&p.ram).unwrap().unwrap().encode());
+}

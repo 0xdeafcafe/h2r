@@ -10,7 +10,10 @@ use std::collections::BTreeMap;
 mod calls;
 mod campaign;
 mod cinematic_calls;
+mod declared_calls;
+mod cs_commands;
 mod guest_calls;
+mod hand_calls;
 
 /// A host holding every field the bodies touch.
 #[derive(Default)]
@@ -51,6 +54,9 @@ pub(super) struct Mock {
     cs_current: bool,
     cs: BTreeMap<u32, Vec<u8>>,
     cs_moving: bool,
+    /// The command script context words, and the threads parked.
+    cs_words: Option<[u32; 2]>,
+    parks: u32,
     flavours: [u8; 15],
     state_byte: u8,
     projectiles: Vec<u32>,
@@ -432,6 +438,7 @@ impl sound::SoundHost for Mock {
         Ok(match at {
             sound::START_WORD => 0xaaaa,
             sound::CLASS_SECONDS => 0.5f32.to_bits(),
+            0x004e_d288 => 0x9000,
             super::calls::TAG_ENTRIES => 0x1000,
             // Tag 0x1_0005's entry (`0x1000 + 5 * 16 + 8`): its data.
             0x1058 => 0x7000,
@@ -450,9 +457,24 @@ impl cs::CommandScriptHost for Mock {
     fn command_script_moving(&mut self) -> HostResult<bool> {
         Ok(self.cs_moving)
     }
+    fn command_script_words(&mut self) -> HostResult<[u32; 2]> {
+        Ok(self.cs_words.unwrap_or(if self.cs_current { [3, 5] } else { [NONE, NONE] }))
+    }
+    fn park_thread(&mut self) -> HostResult<()> {
+        self.parks += 1;
+        Ok(())
+    }
 }
 
 impl world::WorldHost for Mock {
+    fn set_crossfade(&mut self, seconds: u32) -> HostResult<()> {
+        self.note(format!("crossfade {seconds:#x}"));
+        Ok(())
+    }
+    fn set_sound_environment(&mut self, cells: [u32; 6]) -> HostResult<()> {
+        self.note(format!("environment {cells:x?}"));
+        Ok(())
+    }
     fn set_letterbox_shown(&mut self, shown: u8) -> HostResult<()> {
         self.note(format!("shown {shown}"));
         Ok(())

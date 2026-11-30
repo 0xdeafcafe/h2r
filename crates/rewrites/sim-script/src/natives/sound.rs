@@ -59,6 +59,41 @@ pub enum SoundThen {
     /// The entry's `al` is a test (`0xbeb30`): when it is zero, `entry` runs
     /// with the one stack word `arg` (`0xb8540`, `0x2a14d0`); void.
     ThenIfZero { entry: u32, arg: u32 },
+    /// The entry's `al` is a test: when it is not zero, `entry` runs with the
+    /// stack words `first` and `second` (`first` is the address of local 0
+    /// when `first_local`); void (`0x2ab8c0`, `play_credits`).
+    ThenIfSet { entry: u32, first: u32, second: u32, first_local: bool },
+    /// The builtin answers the low single of the entry's `xmm0`
+    /// (`0x2a2870`, `objects_distance_to_flag`).
+    Xmm0,
+    /// The entry's `ax` is a short, answered as a real: `cvtsi2ss` of its
+    /// sign extension (`ai_play_line*`, `0x2a63e0`, `0x2a6440`).
+    ShortReal,
+    /// The entry's `xmm0` is seconds, answered as a tick count short:
+    /// `fistp(xmm0 * [0x45dcfc])` less 2, none below 0 (`0x2a3450`,
+    /// `unit_get_custom_animation_time`).
+    AnimationFrames,
+    /// The entry wrote a real (seconds) to local `local`; it is answered as a
+    /// real of the short `fistp(seconds * [0x45dcfc])` (`0x2a64a0`,
+    /// `ai_play_line_on_object`).
+    LineTime { local: usize },
+    /// The builtin answers void; after the call, `len` bytes of 1 are stored
+    /// at `at` in the current command script's record (`[0x00502408]`'s data
+    /// at `[0x00502410] * 0xd4`): the `cs_face*` builtins' `+0x50` and
+    /// `+0x51` flags (`mov al,1; mov [esi+50h],al; mov [esi+51h],al`).
+    ScriptBytes { at: u32, len: u8 },
+}
+
+/// Where a call's address of a local goes: a register, or a stack word.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Place {
+    Eax,
+    Ecx,
+    Ebx,
+    Edx,
+    Esi,
+    Edi,
+    Stack(usize),
 }
 
 /// One call into a guest function: the sound system's, and the cache and
@@ -78,12 +113,19 @@ pub struct SoundCall {
     /// XMM registers the entry reads, as (register 0-7, the low single's
     /// bits); the rest of the register is zero.
     pub xmm: Vec<(usize, u32)>,
+    /// Words of scratch the evaluator keeps in its own frame, set before the
+    /// call (a buffer, or reals the callee reads through a pointer); the
+    /// driver puts them below its own stack, out of the callee's reach.
+    pub locals: Vec<u32>,
+    /// The places that hold the address of local `n` (a pointer the callee
+    /// is given), set after the registers and stack words above.
+    pub refs: Vec<(Place, usize)>,
     pub then: SoundThen,
 }
 
 impl SoundCall {
     pub fn new(entry: u32, then: SoundThen) -> Self {
-        Self { entry, eax: 0, ecx: None, ebx: 0, edx: 0, esi: 0, edi: 0, stack: Vec::new(), xmm: Vec::new(), then }
+        Self { entry, eax: 0, ecx: None, ebx: 0, edx: 0, esi: 0, edi: 0, stack: Vec::new(), xmm: Vec::new(), locals: Vec::new(), refs: Vec::new(), then }
     }
 }
 
@@ -108,6 +150,13 @@ pub trait SoundHost {
     /// A word of the image's constants, read as the evaluator reads it.
     fn sound_word(&mut self, at: u32) -> HostResult<u32>;
 }
+
+/// Every sound system entry the bodies hand the host to run; the lift keeps
+/// them (see [`super::calls::GUEST_CALLS`]).
+pub const GUEST_CALLS: &[u32] = &[
+    0x0018_9a50, 0x0018_9cd0, 0x0018_a1c0, 0x0018_a2f0, 0x0018_a240, 0x0018_a380, 0x0018_9b20,
+    0x0018_a3e0, 0x0018_a430, 0x0018_a4d0, 0x0018_a530, 0x0018_d1c0, 0x0022_1a20, 0x0022_5ef0,
+];
 
 pub const SPECS: &[Spec] = &[
     Spec::new(0x002a_9d70, "sound_impulse_predict", impulse_predict as Body),

@@ -446,12 +446,13 @@ fn walk(
     // function is itself a replaced entry: the Rust body owns the entry and
     // the site, and the lifted body must stay for the site's image resume.
     // (`reach` cuts a replaced entry, so these bypass it.) A site no branch
-    // names resolves to the function before it.
+    // names resolves to the function before it, replaced or not: a
+    // function that is not replaced holds a site `reach` cannot resolve.
     let holders = extra_roots.iter().filter_map(|&at| {
         let owner = graph.interior.get(&at).copied().or_else(|| {
             graph.functions.contains_key(&at).then_some(at).or_else(|| graph.functions.range(..=at).next_back().map(|(&f, _)| f))
         })?;
-        (owner != at && replaced.contains(&owner)).then_some((owner, Why::Extra { at }))
+        (owner != at).then_some((owner, Why::Extra { at }))
     });
     let mut why: BTreeMap<u32, Why> = BTreeMap::new();
     let mut work: VecDeque<(u32, Why)> = roots.filter_map(|(va, w)| Some((reach(va)?, w))).chain(holders).collect();

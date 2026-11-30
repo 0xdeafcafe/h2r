@@ -1461,6 +1461,7 @@ fn every_guest_call_list_is_declared_in_a_boot_plan() {
     let level_boot = [("game::level_boot", crate::level_boot::GUEST_CALLS)];
     let lists = [
         &level_boot[..],
+        engine::hs_runtime::BUILTIN_GUEST_CALLS,
         agent::sim::calls::GUEST_CALL_LISTS,
         game::GUEST_CALL_LISTS,
         render_bridge::GUEST_CALL_LISTS,

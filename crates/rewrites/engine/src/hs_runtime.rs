@@ -114,7 +114,23 @@ pub const GUEST_CALLS: &[u32] = &[
     sim_objects::object_delete::addr::WAKE,
     sim_objects::object_delete::addr::CELLS,
     sim_objects::object_delete::addr::TAIL,
+    // The custom animation's start and stop (`animation`).
+    0x0010_f1e0, 0x0010_f260, 0x0010_f430, 0x0010_fd40, 0x0011_4330, 0x0014_2a60, 0x001c_63f0,
+    0x001c_b0d0, 0x001c_b490, 0x001c_cae0, 0x001d_aea0, 0x001d_d0b0, 0x000b_7290, 0x000b_7360,
+    0x000b_75a0, 0x000b_77d0, 0x000b_8600, 0x000b_8840, 0x000b_8890, 0x000b_8bd0, 0x000b_9a50,
+    0x000b_9b90, 0x000b_a350, 0x000b_a3d0, 0x000b_d020, 0x000c_d660,
 ];
+/// What the feature declares: [`GUEST_CALLS`] and every call and callback
+/// the builtin bodies hand the driver ([`sound::run`];
+/// `sim_script::natives::GUEST_CALLS`). The evaluators that made those calls
+/// are replaced, so an undeclared callee is left out of the lift and the
+/// call interprets the original (docs/recompiler/emit/lift-pruning.md,
+/// "Reachability").
+pub fn guest_calls() -> impl Iterator<Item = &'static [u32]> {
+    std::iter::once(GUEST_CALLS).chain(BUILTIN_GUEST_CALLS.iter().map(|&(_, calls)| calls))
+}
+/// The builtin bodies' guest calls and callbacks, by module.
+pub use sim_script::natives::GUEST_CALLS as BUILTIN_GUEST_CALLS;
 /// The scenario header's string-data address.
 const STRINGS: u32 = 0x1b4;
 
@@ -951,6 +967,11 @@ impl Engine for GuestEngine<'_> {
                 Cell::ZERO
             }
         })
+    }
+    /// A body that parked its thread ([`builtins::take_park`]): -3, which
+    /// stops the thread until its command script's advance releases it.
+    fn thread_wake(&mut self, thread: u16) -> Option<i32> {
+        builtins::take_park(thread).then_some(-3)
     }
     fn object_type(&mut self, object: u32) -> Option<u8> {
         self.at(|m| match Self::object(m, object)? {

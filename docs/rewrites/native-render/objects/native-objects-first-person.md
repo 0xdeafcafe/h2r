@@ -159,6 +159,8 @@ passes only, so they draw in the first person's sorted pass
 
 A pass that reads an input the object path does not give (`object_program::inputs_supported`) is a logged gap and draws nothing.
 
+A shader property an object function drives reads the arms' and weapon's function values, evaluated at the setup from the shaders of the parts each object's records draw (`setup::viewmodels`, [native-objects.md](native-objects.md), "Object function inputs"). A stage bitmap that does not decode logs the stage source's reason (`StageSource::refusal`).
+
 A part sampling engine texture 3 binds the frame graph's accumulation
 colour target, Game(1), at its logical size.
 

@@ -590,6 +590,44 @@ Nothing here is written at tick end from a Rust copy. Every store goes to
 guest memory when retail makes it, so a callback, a script or a revert in
 the middle of a tick sees retail state.
 
+### Reading the guest again
+
+A seam that hands the guest the objects and takes them back reads the
+table it holds again in place, not a fresh import. A crossing pays for
+what the guest wrote since the last read.
+
+| Piece | Where | What it reads |
+|---|---|---|
+| `ObjectTable::resync_with` | `sim-objects/src/table.rs` | the array header, all headers and the bitmap (three bulk reads, every time); each body unless the `Unwritten` source vouches for it; the allocation state and every slot the guest made, freed or gave another salt, in place (`Pool::sync_slot`, `Pool::sync_state`). `false` only for another array or a corrupt one: then a whole `import` |
+| `ObjectTable::resync_in_place` | same | the strict form: refuses any allocation or free (`agrees_with`) |
+| `BlockPool::resync` | `sim-objects/src/heap.rs` | the pool header in one read; each block header the source cannot vouch for in one 16-byte read, checked against the held list; the list walked again only when its shape changed |
+| `Unwritten`, `AnyWritten` | `sim-objects/src/unwritten.rs` | the vouch: `true` only for a range the guest certainly did not write; `AnyWritten` vouches for nothing |
+| `EntryObjects` | `sim-bridge/src/object_writes.rs` | the table the AI's entries hold between calls (`run_entry`), and a runtime write watch (`Guest::subscribe_writes`) over the span the bodies and block headers sit on |
+
+```
+entry n:   drain watch ──► resync_with(pages) ──► port runs ──► scatter dirty slots ──► put
+                 │                                                                     │
+guest code:      └──────────── stores to object pages land in the watch ◄──────────────┘
+entry n+1: drain watch ──► body on an unwritten page: kept; any other body: read, compared
+```
+
+The watch vouches for a held table only when the table was read right
+after the previous drain. A nested entry (a callout's guest code calling
+another entry) drains in between, so the outer table is compared in
+whole the next time. A layout change, a sim epoch bump
+(`sim_core::epoch::SIM`) or a memory with no runtime guest
+(`GuestMemory::machine_mut` is `None`, a test's) vouches for nothing.
+
+A table with a Rust write not scattered is read whole, whatever the vouch.
+Scatters at the entry and its callouts (`put_stores`) write only the
+dirty slots, so the bodies a port left alone keep their pages unwritten.
+
+The callouts' reads (`take_stores`, `world::import_object_table`) compare
+every body: they do not drain the watch. A debug build and
+`H2_OBJECTS_COMPARE` check each in-place read against a whole import, and
+the stale-write diagnostic (`ObjectTable::note_stale`) still compares each
+scattered body with the guest's copy as last read.
+
 ## 6. Consuming phases 1 and 2
 
 **From phase 1 (`sim-anim`, `sim-core`).** `bd090` is one function with two
