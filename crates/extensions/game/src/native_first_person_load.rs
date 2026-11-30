@@ -20,7 +20,7 @@ use native_render::model_load;
 use native_render::object_lighting::ShaderValues;
 use native_render::object_nodes::{Compression, decompression_rows};
 use native_render::object_program_gpu::{
-    LitBuild, LitMaterial, LitModelInput, LitObjects, LitSection, lit_model,
+    LitBuild, LitMaterial, LitModelInput, LitObjects, LitSection, OVERRIDE_MATERIAL, lit_model, override_sections,
 };
 use native_render::object_streams::{StreamData, StreamFormats};
 use tags::model::RenderModelGeometry;
@@ -352,6 +352,9 @@ struct Opened {
     normalization: Option<Option<Arc<StaticLightTexture>>>,
     formats: Option<StreamFormats>,
     lightmap: Option<Result<Image, String>>,
+    /// The shield overlay shaders' layer-15 passes, read at the first
+    /// model ([`overlay_materials`]).
+    overlays: Option<Vec<HashMap<u16, LitMaterial>>>,
 }
 
 fn open(
@@ -373,8 +376,53 @@ fn open(
         normalization: None,
         formats,
         lightmap: None,
+        overlays: None,
     })
 }
+
+/// The shaders the object visit draws the first person's arms again with
+/// (the shield impact and overshield, `native_objects_glue::variant_overlay_shaders`;
+/// docs/rewrites/native-render/objects/native-objects-first-person.md,
+/// "Shield overlays"), each as the materials map `{OVERRIDE_MATERIAL:
+/// shader}` with its layer-15 passes alone: a record names one in place
+/// of its parts' materials, so each model compiles them over every part.
+/// Read once per map.
+fn overlay_materials(opened: &mut Opened) -> Vec<HashMap<u16, LitMaterial>> {
+    if let Some(found) = opened.overlays.take() {
+        return found;
+    }
+    let models: Vec<u32> = opened
+        .map
+        .tags()
+        .iter()
+        .filter(|t| t.group == map::FourCC(*b"hlmt"))
+        .filter_map(|t| t.location.map(|l| l.address))
+        .collect();
+    let mut shaders: Vec<u32> =
+        crate::native_objects_glue::variant_overlay_shaders(&opened.metadata, models.into_iter()).into_iter().collect();
+    shaders.sort_unstable();
+    let mut found = Vec::new();
+    for shader in shaders {
+        let mut lit = match lit_material(opened, TagId(shader)) {
+            Ok(lit) => lit,
+            Err(why) => {
+                logging::warn!(target: "native_first_person", "shield overlay shader {shader:#010x} does not load: {why}");
+                continue;
+            }
+        };
+        lit.material.layers.retain(|l| !l.passes.is_empty() && l.layer == usize::from(OVERLAY_LAYER));
+        if lit.material.layers.is_empty() {
+            logging::warn!(target: "native_first_person", "shield overlay shader {shader:#010x} has no layer-{OVERLAY_LAYER} pass");
+            continue;
+        }
+        found.push(HashMap::from([(OVERRIDE_MATERIAL, lit)]));
+    }
+    found
+}
+
+/// The layer a shield overlay draws in: the transparents', in the first
+/// person's sorted pass `0x00040870`.
+const OVERLAY_LAYER: u8 = 15;
 
 fn material(opened: &mut Opened, shader: TagId) -> Option<tags::material::Material> {
     opened.lib.material(shader, None).ok()
@@ -544,9 +592,10 @@ fn lit_parts(
         lit_material(opened, shader).ok().map(|material| (local, material))
     }).collect();
 
+    let overlays = overlay_materials(opened);
     let mut programs: HashMap<(TagId, u16, u8), Result<(Vec<u8>, Vec<u16>), String>> =
         HashMap::new();
-    for lit in materials.values() {
+    for lit in materials.values().chain(overlays.iter().flat_map(|m| m.values())) {
         let vertex_shaders = lit
             .material
             .layers
@@ -589,6 +638,7 @@ fn lit_parts(
         ));
     }
     let Some(formats) = opened.formats.clone() else {
+        opened.overlays = Some(overlays);
         return LitBuild {
             refused: materials
                 .keys()
@@ -618,14 +668,33 @@ fn lit_parts(
         opened.lightmap.clone().and_then(Result::ok),
         crate::native_objects_glue::SortedHandlers::None,
     );
-    lit_model(
+    let mut build = lit_model(
         &sections,
         &materials,
         &formats,
         &engine,
         &mut vertex,
         &mut image,
-    )
+    );
+    // A shield overlay's record names its shader for every part of the
+    // arms' model, whatever their own materials.
+    if !overlays.is_empty() && sections.iter().any(|s| !s.parts.is_empty()) {
+        let every_part = override_sections(&sections);
+        for m in &overlays {
+            let theirs = lit_model(&every_part, m, &formats, &engine, &mut vertex, &mut image);
+            let shader = m[&OVERRIDE_MATERIAL].material.shader.0;
+            for (_, layer, why) in &theirs.layer_refused {
+                logging::warn_once!(
+                    target: "native_first_person",
+                    key: (u64::from(shader) << 8) | u64::from(*layer),
+                    "shield overlay shader {shader:#010x} layer {layer} does not compile: {why}"
+                );
+            }
+            build.input.append(theirs.input);
+        }
+    }
+    opened.overlays = Some(overlays);
+    build
 }
 
 #[cfg(test)]

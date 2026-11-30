@@ -65,12 +65,16 @@ selected sections and their palette offsets for this view.
 
 `first_person_items::mounted_records` reads the private record indices, selects
 the visible parts and their shader levels, and returns their layer masks.
+
 The scene stores the base parts, their owners, subparts and matrix rows
 under the view's player and viewport. A part whose layer word holds
-layer 1, 8, 20 or 7 (`viewmodels::FIRST_PERSON_ITEM_LAYERS`) also takes
-one item per pass of that layer (`Host::layer_pass_count`) in the view's
-layer pass. The view holds no auxiliary rows and clip, so these items
-draw without `PartFlags::AUX_DEPTH`, with the same rows as layer 3.
+layer 1, 8, 20, 7 or 15 (`viewmodels::FIRST_PERSON_ITEM_LAYERS`) also
+takes one item per pass of that layer (`Host::layer_pass_count`) in the
+view's layer pass, layer 15's at level 0. A part with no layer 3 takes
+only its items. The view holds no auxiliary rows and clip, so these items
+draw without `PartFlags::AUX_DEPTH`, with the same rows as layer 3, and
+the display frame blends and rebinds both alike
+([framescene-display-rate.md](../../../graphics/framescene-display-rate.md)).
 
 ## Effects
 
@@ -144,11 +148,16 @@ override shader from the hlmt's row `[hlmt+0x64]`.
 On Lockout they are `materchief_plasma_shield_fp` and
 `materchief_overshield_fp`, both transparent templates with layer-15
 passes only, so they draw in the first person's sorted pass
-`0x00040870` (slot 10). `viewmodels::extract` emits the base records
-(`Walk::emit`) without the visit's overlay passes, and its parts need a
-layer-3 pass, so neither overlay draws. `frame_models` refuses a
-third-person root with a variant overlay (`RootOverlay`): that object
-is skipped as a logged gap.
+`0x00040870` (slot 10).
+
+| Step | Third person | First person |
+|---|---|---|
+| records | `frame_models`: `Walk::visit` emits each active overlay's records (flags bit 15, the shader in the override table, alpha into the lighting's `+0x77`) before the base ones | `viewmodels::extract` does the same for the first owner's model, the arms |
+| parts | the override shader's layer word, 15 alone: a sorted entry each (`record_parts`) | an item of the view's layer-15 pass, level 0 |
+| compile | `override_materials`: the layer-15 passes of every shader an `hlmt` row names (`variant_overlay_shaders`) over every part | `native_first_person_load::overlay_materials`, the same set |
+| draw | the scene's sorted list in slot 9 (`native_objects_glue::frame`) | a layer stage after layer 3 in the view's transparents slot, in record order |
+
+A pass that reads an input the object path does not give (`object_program::inputs_supported`) is a logged gap and draws nothing.
 
 A part sampling engine texture 3 binds the frame graph's accumulation
 colour target, Game(1), at its logical size.
