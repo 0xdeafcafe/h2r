@@ -438,8 +438,17 @@ Ported as typed internals with no hook of their own: the tangent geometry (`2c0c
 `path/block.rs`: `Search::{add_node, start, expand, step, run}`) and the route search `2c41b0` (`path/route.rs`:
 `plan`). Retail's 64s (nodes, open list, discs, the four waypoints out) are `Limits` and `RouteLimits` values, and
 the calls that leave the island (`26ccb0` `26c590` `2104b0` `210690` `2c0d60` `2c1fb0`) are the `Cut` and `RouteCut`
-traits the region's entry binds to `x::` wrappers. Not ported yet: the smoothing `2c2060` `2c2a70` `2c3030` and the
-head `270930` `270d90` `26f3f0` `270400`; the one `replaces_guest` entry is `270930`, installed when they are.
+traits the region's entry binds to `x::` wrappers.
+
+The smoothing is `path/smooth.rs`: `smooth` (`2c2060`: the route's
+segments to at most four waypoints, by sweeps from the far end of each run of -1 segments and, when a link of the
+pathfinding graph stopped the sweep, a tangent apex round its corner), `prefers_first` (`2c2a70`: which of two corners
+to try first, by turning angles or by path length) and `find_corner` (`2c3030`: the vertex of the sector mesh to turn
+round, by walking links, hints and the ring of links at a vertex). They read the graph through `path/net.rs` (`Net`, a
+borrowed view of the pathfinding element) and leave the island through `Gate` (`1fa6b0`) and `SmoothCut` (`322bd8`
+`2104b0`, `26ccb0` with its found flag, `26c4e0`); the 4 waypoints, the 20 units of reach and the 50 links around a
+vertex are `SmoothLimits`. Not ported yet: the head `270930` `270d90` `26f3f0` `270400`; the one `replaces_guest`
+entry is `270930`, installed when they are.
 
 ### Lane 4: aim, fire, dialogue
 
