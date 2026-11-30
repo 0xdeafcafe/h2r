@@ -6,6 +6,7 @@ use std::collections::BTreeSet;
 
 use super::analysis;
 use super::grade;
+use super::islands;
 use super::brief;
 use super::model::{Acc, Edge, Func, Indirect, Metrics, Model, OwnerRow, Region, Side, parse_rows};
 use super::query::{self, SideFilter};
@@ -646,4 +647,144 @@ fn a_brief_disassembles_each_member_and_names_what_it_reaches() {
 fn disasm_lines_print_as_h2_disasm_does() {
     let lines = brief::disasm_lines(&[0xc3], 0x1000, 10, &|_: &iced_x86::Instruction| None);
     assert_eq!(lines, vec![format!("0x00001000  {:<20} ret", "c3")]);
+}
+
+// ---------------------------------------------------------------------------
+// islands
+// ---------------------------------------------------------------------------
+
+const ENTRY_I: u32 = 0x1000;
+const P: u32 = 0x1100;
+const Q: u32 = 0x1200;
+const R: u32 = 0x1300;
+const S: u32 = 0x1400;
+const OUT: u32 = 0x6000;
+const RS: u32 = 0x7000;
+const G_OUT: u32 = 0x9200; // written inside, read outside
+const G_IN: u32 = 0x9300; // read inside, written outside
+const G_RO: u32 = 0x9400; // read on both sides
+const G_PRIV: u32 = 0x9500; // written and read only inside
+
+/// tick -> ENTRY_I, tick -> OUT; ENTRY_I -> P, Q; P, Q -> R (a diamond);
+/// R -> S; S -> RS (Rust). ENTRY_I dominates ENTRY_I, P, Q, R, S and RS.
+fn island_model() -> Model {
+    let mut m = Model::default();
+    for (a, s) in [
+        (TICK, Side::Lifted),
+        (ENTRY_I, Side::Lifted),
+        (P, Side::Lifted),
+        (Q, Side::Lifted),
+        (R, Side::Lifted),
+        (S, Side::Lifted),
+        (OUT, Side::Lifted),
+        (RS, Side::Rust),
+    ] {
+        m.funcs.insert(a, func(a, "", s));
+    }
+    m.edges = vec![
+        edge(TICK, ENTRY_I, "call"),
+        edge(TICK, OUT, "call"),
+        edge(ENTRY_I, P, "call"),
+        edge(ENTRY_I, Q, "tail"),
+        edge(P, R, "call"),
+        edge(Q, R, "branch"),
+        edge(R, S, "call"),
+        edge(S, RS, "call"),
+    ];
+    m.accesses = vec![
+        acc(P, G_OUT, 0, false, false, true),
+        acc(OUT, G_OUT, 0, false, true, false),
+        acc(S, G_IN, 0, false, true, false),
+        acc(OUT, G_IN, 0, false, false, true),
+        acc(P, G_RO, 0, false, true, false),
+        acc(OUT, G_RO, 0, false, true, false),
+        acc(Q, G_PRIV, 0, false, false, true),
+        acc(R, G_PRIV, 0, false, true, false),
+    ];
+    m
+}
+
+fn dominated(d: &islands::Doms, e: u32) -> BTreeSet<u32> {
+    d.dominated(e).unwrap().into_iter().collect()
+}
+
+#[test]
+fn a_region_is_what_its_entry_dominates() {
+    let m = island_model();
+    let d = islands::Doms::new(&m);
+    assert_eq!(dominated(&d, ENTRY_I), BTreeSet::from([ENTRY_I, P, Q, R, S, RS]));
+    // The diamond's join is dominated by the entry, not by either arm.
+    assert_eq!(d.idom(R), Some(ENTRY_I));
+    assert_eq!(dominated(&d, P), BTreeSet::from([P]));
+    assert_eq!(d.idom(ENTRY_I), Some(TICK));
+    assert_eq!(d.idom(TICK), None);
+    // A second way in from outside takes the join (and what it leads to) out.
+    let mut m2 = island_model();
+    m2.edges.push(edge(OUT, R, "call"));
+    let d2 = islands::Doms::new(&m2);
+    assert_eq!(d2.idom(R), Some(TICK));
+    assert_eq!(dominated(&d2, ENTRY_I), BTreeSet::from([ENTRY_I, P, Q]));
+}
+
+#[test]
+fn held_addresses_make_roots_and_declared_edges_need_a_rust_caller() {
+    // A held address to R makes it a root: only the virtual root dominates it.
+    let mut m = island_model();
+    m.edges.push(edge(OUT, R, "ref"));
+    let d = islands::Doms::new(&m);
+    assert_eq!(d.idom(R), None);
+    assert_eq!(dominated(&d, ENTRY_I), BTreeSet::from([ENTRY_I, P, Q]));
+    // `declared` counts only from Rust: from lifted OUT it adds nothing.
+    let mut m = island_model();
+    m.edges.push(edge(OUT, R, "declared"));
+    assert_eq!(islands::Doms::new(&m).idom(R), Some(ENTRY_I));
+    m.funcs.insert(0x7100, func(0x7100, "", Side::Rust));
+    m.edges.push(edge(TICK, 0x7100, "call"));
+    m.edges.push(edge(0x7100, R, "declared"));
+    assert_eq!(islands::Doms::new(&m).idom(R), Some(TICK));
+    // A function nothing reaches has no region.
+    let mut m = island_model();
+    m.funcs.insert(0x8000, func(0x8000, "", Side::Lifted));
+    assert!(islands::Doms::new(&m).dominated(0x8000).is_none());
+}
+
+#[test]
+fn islands_count_what_the_region_shares_with_the_rest() {
+    let m = island_model();
+    let d = islands::Doms::new(&m);
+    let r = islands::regions(&m, &d);
+    let i = r.iter().find(|i| i.entry == ENTRY_I).unwrap();
+    assert_eq!((i.functions, i.bytes), (5, 5 * 0x20)); // the Rust RS is not counted
+    assert_eq!((i.callers, i.is_root, i.tick), (1, false, true));
+    assert_eq!(i.globals, 4);
+    // G_OUT (written in, read out) and G_IN (read in, written out) are shared;
+    // G_RO and G_PRIV are not.
+    assert_eq!(i.wshared, 2);
+    assert_eq!(i.calls_rust, 1);
+    // OUT alone is too small.
+    assert!(r.iter().all(|i| i.entry != OUT));
+    // Maximal only: the tick's region holds ENTRY_I's, so only the tick shows.
+    let report = islands::islands(&m, 10);
+    assert_eq!(report.json["islands"].as_array().unwrap().len(), 1);
+    assert_eq!(report.json["islands"][0]["entry"], TICK);
+    assert_eq!(report.json["islands"][0]["root"], true);
+}
+
+#[test]
+fn a_brief_can_be_scoped_to_an_island() {
+    let m = island_model();
+    let s = brief::island_scope(&m, "0x1000").unwrap();
+    assert_eq!(s.members, BTreeSet::from([ENTRY_I, P, Q, R, S, RS]));
+    assert_eq!(s.cluster, None);
+    assert!(s.title.starts_with("island 0x00001000"), "{}", s.title);
+    let r = brief::brief(&m, &s, None, 100);
+    assert_eq!(r.json["calls_in"][0]["from"], TICK);
+    assert!(r.json["calls_out"].as_array().unwrap().is_empty());
+    let globals = r.json["globals"].as_array().unwrap();
+    let g = |a: u32| globals.iter().find(|v| v["addr"] == a).unwrap();
+    assert_eq!(g(G_IN)["outside_writers"][0], OUT);
+    // No root reaches it: no island.
+    let mut m = island_model();
+    m.funcs.insert(0x8000, func(0x8000, "", Side::Lifted));
+    assert!(brief::island_scope(&m, "0x8000").is_err());
 }

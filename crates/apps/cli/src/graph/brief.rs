@@ -54,6 +54,14 @@ pub fn scope(m: &Model, spec: &str) -> Result<Scope> {
     }
 }
 
+/// The region `spec` dominates (`h2 graph islands`): the function and every
+/// function reached only through it.
+pub fn island_scope(m: &Model, spec: &str) -> Result<Scope> {
+    let f = query::resolve(m, spec.trim())?;
+    let members = super::islands::members(m, f)?;
+    Ok(Scope { title: format!("island {}", m.fn_label(f)), cluster: None, members })
+}
+
 /// Instructions from `va`, at most `max`, in `h2 disasm`'s format; `note`
 /// adds `  ; <text>` to the line it answers for.
 pub fn disasm_lines(bytes: &[u8], va: u32, max: usize, note: &dyn Fn(&Instruction) -> Option<String>) -> Vec<String> {
