@@ -1150,7 +1150,22 @@ impl OverlayGpu {
         let steps: usize = blurs.iter().map(|b| b.steps.len()).sum();
         let count = draws.len() + steps + blurs.len() + model_views.iter().flatten().map(Vec::len).sum::<usize>()
             + offscreens.iter().map(|o| o.draws.len()).sum::<usize>();
-        let commands = plan.commands.clone();
+        // A refused blur, hold or model view records nothing, so it does not
+        // split the batches around it into two passes.
+        let commands: Vec<_> = plan
+            .commands
+            .iter()
+            .copied()
+            .filter(|(_, command)| {
+                use crate::overlay::OverlayCommand;
+                match *command {
+                    OverlayCommand::Offscreen(_) => true,
+                    OverlayCommand::ModelView(i) => model_views.get(i).is_some_and(Option::is_some),
+                    OverlayCommand::Hold(i) => holds.get(i).is_some_and(Option::is_some),
+                    OverlayCommand::Blur(i) => i < blurs.len(),
+                }
+            })
+            .collect();
         // Each nonempty run of main-target batches uses one render pass.
         let mut ranges = commands.iter().map(|(before, _)| *before).peekable();
         let mut main_passes = 0;
