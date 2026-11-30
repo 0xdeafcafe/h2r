@@ -131,6 +131,27 @@ impl Fallback {
     }
 }
 
+thread_local! {
+    static DETAIL: std::cell::Cell<&'static str> = const { std::cell::Cell::new("") };
+}
+
+/// Record where in the solve the model is, or why it is about to decline:
+/// the text a decline's stop carries after its reason ([`take_detail`]).
+pub fn note(text: &'static str) {
+    DETAIL.with(|d| d.set(text));
+}
+
+/// The last [`note`] on this thread, cleared.
+pub fn take_detail() -> &'static str {
+    DETAIL.with(|d| d.replace(""))
+}
+
+/// Note `text` and give back `reason`, for an `Err(..)` or an `ok_or_else`.
+pub fn why(reason: Fallback, text: &'static str) -> Fallback {
+    note(text);
+    reason
+}
+
 static FALLBACKS: [AtomicU64; 7] = [const { AtomicU64::new(0) }; 7];
 static SOLVED: AtomicU64 = AtomicU64::new(0);
 
@@ -261,8 +282,12 @@ fn lifo_take(j: &mut Journal, bytes: u32) -> Result<u32, Fallback> {
     let request = align16(bytes);
     let remaining = j.get(d.wrapping_add(l::POOL_LIFO_REMAINING)).ok_or(Fallback::Memory)?;
     if request as i32 > remaining as i32 {
-        let (d, sys) = lifo_system(j).ok_or(Fallback::Overflow)?;
-        return mem::lifo_allocate(&sys, j, d, request).ok_or(Fallback::Overflow);
+        let (d, sys) = lifo_system(j).ok_or_else(|| {
+            why(Fallback::Overflow, "the LIFO block does not fit and the memory system's virtuals are not 0x2d7020/0x2d7090/0x1472c0/0x147320")
+        })?;
+        return mem::lifo_allocate(&sys, j, d, request).ok_or_else(|| {
+            why(Fallback::Overflow, "the LIFO block does not fit and the dispatcher cannot give one (class and borrowed pools both null into the overflow object, or the request is past i32::MAX)")
+        });
     }
     let cursor = d.wrapping_add(l::POOL_LIFO_CURSOR);
     let block = j.get(cursor).ok_or(Fallback::Memory)?;
@@ -284,8 +309,8 @@ fn lifo_release(j: &mut Journal, spill: Spill) -> Result<u32, Fallback> {
     if bytes != 0 {
         let payload = j.get(d.wrapping_add(l::POOL_LIFO_PAYLOAD)).ok_or(Fallback::Memory)?;
         if spill.block == payload || payload == 0 {
-            let (d, sys) = lifo_system(j).ok_or(Fallback::Overflow)?;
-            mem::lifo_free(&sys, j, d, bytes).ok_or(Fallback::Overflow)?;
+            let (d, sys) = lifo_system(j).ok_or_else(|| why(Fallback::Overflow, "giving the block back: the memory system's virtuals are not the modelled four"))?;
+            mem::lifo_free(&sys, j, d, bytes).ok_or_else(|| why(Fallback::Overflow, "giving the block back: the dispatcher's free declines (more than 0x2000 bytes from the class pool calls an import, or no pool owns the pointer)"))?;
             return Ok(0);
         }
     }
@@ -348,6 +373,7 @@ pub fn place(j: &mut Journal, island: u32, l: Layout) -> Result<Placed, Fallback
         ranges = vec![(l.accumulators, limit), (block, end)];
     }
     if !layout.fits() {
+        note("place: the spilled areas still do not fit their block");
         return Err(Overflow);
     }
     Ok(Placed { layout, rows_end, cursor_limit, overflow, spill: Some(spill), ranges })
@@ -480,23 +506,29 @@ pub fn lay_accumulators(j: &Journal, s: &mut Scratch, island: &Island, accumulat
 /// else what giving the block back leaves ([`lifo_release`]).
 pub fn solve(j: &mut Journal, a: &Args, fpu: Fpu) -> Result<u32, Fallback> {
     use Fallback::*;
+    note("gather: a word of the island, an entity, its motion's vtable or a constraint's is unmapped");
     let mut island = gather(j, a)?;
+    note("place: a word of the island, or the spill's LIFO route, is unmodelled");
     let placed = place(j, a.island, island.layout)?;
     // The later stages lay the areas where the spill put them.
     island.layout = placed.layout;
     if !fpu.masked() {
+        note("the MXCSR or x87 control word has an exception unmasked");
         return Err(Float);
     }
     if island.constraints.is_empty() {
         // `0x00316a20` never calls the entry so; the solve would read the
         // end schema as a header.
+        note("the island has no constraints (0x00316a20 never calls the entry so)");
         return Err(Constraint);
     }
     let l = placed.layout;
     let accumulators_end = l.accumulators.wrapping_add(ACCUMULATOR_BYTES * (island.bodies.len() as u32 + 1));
     if accumulators_end >= l.rows || l.rows < l.accumulators {
+        note("the accumulators run into the rows area");
         return Err(Overflow);
     }
+    note("accumulators: a motion word is unmapped or the accumulate declines");
     place_accumulators(j, &island).ok_or(Memory)?;
     let accumulators = accumulate(j, a, &island, fpu)?;
     let mut s = Scratch::of(&placed.ranges).ok_or(Memory)?;
@@ -506,8 +538,10 @@ pub fn solve(j: &mut Journal, a: &Args, fpu: Fpu) -> Result<u32, Fallback> {
     // Where the buffer's rows ended when the cursor moved to the block.
     let mut moved_at = None;
     for &(constraint, class) in &island.constraints {
+        note("a constraint's pair words are unmapped");
         let pair = pair(j, a, base, constraint).ok_or(Memory)?;
         if pair.iter().any(|&p| p < base || p.wrapping_sub(base) % ACCUMULATOR_BYTES != 0 || p >= accumulators_end) {
+            note("a constraint's pair word names an accumulator outside the island");
             return Err(Memory);
         }
         let rows = cursor.rows;
@@ -515,13 +549,16 @@ pub fn solve(j: &mut Journal, a: &Args, fpu: Fpu) -> Result<u32, Fallback> {
         if moved_at.is_none() && cursor.limit == u32::MAX {
             if cursor.overflow == 0 {
                 // No block to continue in: retail writes from address 0.
+                note("the rows ran past the buffer with no block to continue in (retail writes from address 0)");
                 return Err(Overflow);
             }
             moved_at = Some(rows);
         }
+        note("a constraint's builder read or wrote an unmapped word");
         class.build(j, &mut s, fpu, constraint, a.pairs, &mut cursor)?;
         let rows_end = if moved_at.is_some() { l.impulses } else { placed.rows_end };
         if cursor.rows > rows_end || cursor.schemas.wrapping_add(4) > l.end || cursor.schemas < l.schemas {
+            note("a constraint's rows or schemas ran past their area");
             return Err(Overflow);
         }
     }
@@ -541,11 +578,14 @@ pub fn solve(j: &mut Journal, a: &Args, fpu: Fpu) -> Result<u32, Fallback> {
         overflow: moved_at.map(|_| (cursor.overflow, cursor.rows)),
         impulse_words,
     };
+    note("the schema decode declines the stream (a non-finite operand or a shape it does not cover)");
     let decoded = solver::decode(&s, l.schemas, areas, params).ok_or(Solver)?;
     let iterations = (params.iterations as i32).max(0) as u32;
     if iterations > MAX_ITERATIONS {
+        note("the solver's iteration count is past MAX_ITERATIONS");
         return Err(Solver);
     }
+    note("the stream's solve declines (a non-finite operand)");
     let zero = j.get(SOLVER_ZERO).ok_or(Memory)?;
     let solved = decoded
         .stream

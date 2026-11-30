@@ -579,7 +579,7 @@ pub fn contact(
         return Err(Float);
     }
     if a.count as i32 > MAX_POINTS as i32 || (a.count as i32) < 0 {
-        return Err(Constraint);
+        return Err(crate::island_solve::why(Constraint, "contact: the point count is past MAX_POINTS or negative"));
     }
     let n = a.count;
     let k = Constants::read(j).ok_or(Memory)?;
@@ -619,12 +619,12 @@ pub fn contact(
         && side_a.finite()
         && side_b.finite();
     if !floats {
-        return Err(Float);
+        return Err(crate::island_solve::why(Float, "contact: a non-finite float the builder's x87 code would load"));
     }
     // A paired point couples with the row before it; retail's first point
     // or a second pair in a row would overwrite the schema before it.
     if points.first().is_some_and(|p| p.paired) || points.windows(2).any(|w| w[0].paired && w[1].paired) {
-        return Err(Constraint);
+        return Err(crate::island_solve::why(Constraint, "contact: a paired first point or two paired points in a row (retail corrupts its schemas)"));
     }
 
     let x = Fx { mode: Mode::from_cw(fpu.control) };
@@ -762,7 +762,7 @@ pub fn contact(
         }
         if reset {
             // Retail would spin here forever.
-            return Err(Constraint);
+            return Err(crate::island_solve::why(Constraint, "contact: the friction axis stays short (retail spins here forever)"));
         }
         reset = true;
         limit = zero;
