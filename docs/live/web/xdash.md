@@ -91,8 +91,9 @@ the room goes (`releaseXdash`).
 - `press()`: the A button;
 - `attract()`: the fly-in;
 - `goTo(screen, row?)` and `onArrive`: the move between the main menu,
-  the Games screen, the account List, the code level and the Audio CD
-  player (`row` the List row the highlight starts on);
+  the Games screen, the account List, the code level, the Audio CD
+  player and the launcher (`launch`, black: [cd-player.md](xdash/cd-player.md),
+  "The launch") (`row` the List row the highlight starts on);
 - `games()`: the Games screen (`setModel`, `picture`, `act`, `point`,
   `targets`);
 - `accounts()`: the account List (`setModel`, `enter`, `act`, `point`,

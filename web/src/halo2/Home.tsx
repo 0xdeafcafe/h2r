@@ -14,12 +14,12 @@ import { ownedPads } from "../lib/pads";
 import { useNavigate } from "@solidjs/router";
 import { For, Show, createEffect, createSignal, getOwner, on, onCleanup, onMount, runWithOwner, type Accessor } from "solid-js";
 import { STUDIO_PAGE, roomPath, type RoomAt, type RoomRoot } from "../routes";
-import { outOfTheRoom, roomShown, takeAtTv, takePlay, takeThroughTv } from "../RoomDoor";
+import { outOfTheRoom, roomShown, takeAtTv, takeThroughTv } from "../RoomDoor";
 import { keepMenu, keptMenu, menuFor, menuWords } from "../dash/menu";
 import { prepareXdash, releaseXdash } from "../dash/xdashReady";
 import { identity } from "../state/identity";
 import type { Room, ScreenRect } from "./room";
-import { IDLE_SECONDS, inRoom, phaseOf, type Phase } from "./roomState";
+import { IDLE_SECONDS, inRoom, leaveBy, phaseOf, viewSeat, wheelStep, type Phase, type Seat } from "./roomState";
 import { listNav } from "./nav";
 import { open, type Opened, type Progress } from "./disc";
 import { canBoot, check } from "./report";
@@ -27,6 +27,8 @@ import { Loading } from "./Loading";
 import { LiftedGame, type GameStage, type InstallReport } from "./LiftedGame";
 import { INSTALL_STEPS, createInstall, detailOf, stepOf, type InstallSnapshot, type InstallStepKey } from "./installState";
 import { mountMessageDialog } from "../dash/messageDialog";
+import type { MessageButton } from "../xdash/message";
+import { LEVEL_MOVE } from "../xdash/level";
 import { menuSceneRequested } from "./liftedRun";
 import { MenuScene } from "./MenuScene";
 import { Report } from "./DiscReport";
@@ -48,16 +50,27 @@ let roomOpened = false;
  * takes over; it takes over as soon as the glass covers the window, in
  * about room.ts's INTO.glide. */
 const TV_GLIDE = 2;
-/** Seconds after the room opens from the dashboard's Games screen before the remembered disc goes in: the camera is out of the TV. */
-const OUT_OF_TV_PLAY = 1.5;
+/** Seconds after a disc goes in from the room's own view before the TV's
+ * dashboard flies to the CD player: the camera's glide to the TV, about
+ * ATTENTION's travel, so the flight is seen from the TV [by-eye]. */
+const FOCUS_GLIDE = 0.9;
+/** Seconds a wheel turn that stepped the camera (into or out of the glass,
+ * or Back) holds the wheel: the rest of the same turn does nothing [by-eye]. */
+const WHEEL_HOLD = 0.7;
 /** The plaque's link: the tool of the trade. */
 const LAGSWITCH = "https://en.wikipedia.org/wiki/Cain_and_Abel_(software)";
 /** The poster's link. */
 const IN_THE_END = "https://en.wikipedia.org/wiki/In_the_End";
 /** A link out of the page, in a new tab. */
 const visit = (href: string) => { window.open(href, "_blank", "noopener"); };
-/** In development, `?room=title|reading|disc|boot|editor` shows the room in that phase with a stand-in disc. */
-const DEMO = import.meta.env.DEV ? (new URLSearchParams(location.search).get("room") as Phase | null) : null;
+/** In development, `?room=title|reading|disc|boot|editor` shows the room in
+ * that phase with a stand-in disc; `?room=ask` a remembered disc waiting on
+ * the browser's permission; `?room=launch` the launch, the TV gone black;
+ * `?room=quit` the launch with the camera inside the glass, then, DEMO_QUIT
+ * seconds after the room is ready, the quit Halo 2's sign-out makes (`quit`). */
+const DEMO = import.meta.env.DEV ? (new URLSearchParams(location.search).get("room") as Phase | "ask" | "launch" | "quit" | null) : null;
+/** Seconds `?room=quit` holds the launch before it quits. */
+const DEMO_QUIT = 8;
 
 /** TellUser's first line for a failed install, by the step that failed
  * (boot-design-2 design.md, "Errors"); the second is the report's first
@@ -86,8 +99,10 @@ export function Home(props: { where: Accessor<Where> }) {
   const fromTv = takeThroughTv();
   /** Back out of the dashboard: the camera stops on the TV, which is driven, as when it went in. */
   const atTv = takeAtTv();
-  /** The dashboard's Games screen sent the visitor here to play the remembered disc. */
-  const toPlay = takePlay();
+  /** The dashboard's Games screen sent the visitor here to play the
+   * remembered disc: through the TV to the game's address, so the camera
+   * stays inside the glass (the owner's answer 4, boot-design-2). */
+  const fromGames = fromTv && props.where().at === "play";
   let canvas!: HTMLCanvasElement;
   let main!: HTMLElement;
   /** The box over the TV's glass that holds the page's buttons for its messages. */
@@ -112,6 +127,19 @@ export function Home(props: { where: Accessor<Where> }) {
   /** The install's failure: the step, and the words TellUser shows on the
    * TV over the CD player. The step stays lit until Back. */
   const [failure, setFailure] = createSignal<{ step: InstallStepKey; text: string } | null>(null);
+  /** A remembered disc waiting on the browser's permission: AskQuestion on
+   * the TV over the CD player at 0%, its YES the gesture `reopen` needs. */
+  const [waiting, setWaiting] = createSignal<Remembered | null>(null, { equals: false });
+  /** Where the camera is while the game comes up (the view in force): at
+   * the TV, inside its glass, or back on the couch (` or the touchpad). */
+  const [seat, setSeat] = createSignal<Seat>(fromGames ? "glass" : "tv");
+  /** The close view the couch steps back to: the TV or its glass. */
+  let closeSeat: "tv" | "glass" = fromGames ? "glass" : "tv";
+  /** The camera has come to the TV: its dashboard may fly to the CD player (FOCUS_GLIDE). */
+  const [focused, setFocused] = createSignal(false);
+  /** The TV's dashboard has flown to the CD player: its messages may show
+   * (a message holds the replica's level change, so it waits for the flight). */
+  const [onCd, setOnCd] = createSignal(false);
   const [drag, setDrag] = createSignal(false);
   const [kept, setKept] = createSignal<Remembered | null>(null);
   /** How far the game has come up (LiftedGame's stages). */
@@ -128,8 +156,6 @@ export function Home(props: { where: Accessor<Where> }) {
   const [shown, setShown] = createSignal<"off" | "glass" | "full" | "couch" | "glide">("off");
   /** The game's picture is the tube's (the couch view, or the glide from it). */
   const onTube = () => shown() === "couch" || shown() === "glide";
-  /** The game came from the game case: it plays on the TV with the camera on the couch. */
-  let fromCouch = false;
   /** The game's way to capture the mouse (LiftedGame `bind`). */
   let game: { capture(): void } | null = null;
   const [glass, setGlass] = createSignal<ScreenRect | null>(null);
@@ -142,24 +168,23 @@ export function Home(props: { where: Accessor<Where> }) {
   const timers: ReturnType<typeof setTimeout>[] = [];
   const later = (seconds: number, f: () => void) => { timers.push(setTimeout(f, seconds * 1000)); };
 
+  /** When a key, a click, a pad or the pointer last touched the page (the idle clock). */
+  let lastTouch = performance.now();
   let gone = false;
   onMount(() => {
     const owner = getOwner();
-    // From the dashboard's Games screen: the disc goes in as the camera leaves the TV.
-    if (toPlay) void last().then((r) => { if (r) later(OUT_OF_TV_PLAY, () => { if (!busy() && !opened()) void resume(r); }); });
+    if (DEMO === "ask") void import("./roomDemo").then(({ demoRemembered }) => setWaiting(demoRemembered()));
     if (DEMO === "reading") { setBusy("Reading the disc image"); setProg({ step: "maps", done: 5, total: 13, current: "coagulation.map" }); }
-    if (DEMO === "disc" || DEMO === "boot") void import("./roomDemo").then(({ demoDisc }) => { setOpened(demoDisc()); if (DEMO === "boot") { setStage("lift"); setFetched({ done: 31_000_000, total: 31_000_000 }); setBuilt("analyse"); } });
+    if (DEMO === "disc" || DEMO === "boot" || DEMO === "launch" || DEMO === "quit") void import("./roomDemo").then(({ demoDisc }) => { setOpened(demoDisc()); if (DEMO === "boot") { setStage("lift"); setFetched({ done: 31_000_000, total: 31_000_000 }); setBuilt("analyse"); } if (DEMO === "launch" || DEMO === "quit") { setStage("boot"); setFetched("cached"); setBuilt("cached"); } if (DEMO === "quit") stepSeat("glass"); });
     void last().then(setKept);
     void discardLegacyScore();
-    // Opened at the game's address: the remembered disc goes back in if the
-    // browser still lets the page read it; otherwise the room.
-    if (props.where().at === "play") void last().then(async (r) => {
-      try {
-        if (!r) throw new Error("no disc");
-        await take(await reopen(r), `Reading ${r.name}`);
-      } catch {
-        navigate(roomPath(props.where().root, "room"), { replace: true });
-      }
+    // Opened at the game's address (the Games screen's PLAY or OPEN ISO, a
+    // link, a reload): the remembered disc goes back in, the camera at the
+    // TV (inside its glass from the Games screen); if the browser wants
+    // permission again, the TV asks for it. No disc remembered: the room.
+    if (props.where().at === "play") void last().then((r) => {
+      if (r) void resume(r);
+      else navigate(roomPath(props.where().root, "room"), { replace: true });
     });
     import("./room")
       .then(({ startRoom }) => {
@@ -169,6 +194,7 @@ export function Home(props: { where: Accessor<Where> }) {
           menuPick: pickBar,
           ready: () => {
             setRoomReady(true);
+            if (DEMO === "quit") later(DEMO_QUIT, quit);
             // The site's menu made ahead, so the TV's glass hands over to it without a stall.
             later(2, () => { if (!gone) prepareXdash(menuWords(!!identity.me())); });
           },
@@ -195,6 +221,9 @@ export function Home(props: { where: Accessor<Where> }) {
           started.menu(menuWords(signedIn, true), Math.max(0, menuFor(signedIn).indexOf(keptMenu() ?? menuFor(signedIn)[0]!)), menuWords(signedIn));
         }));
         setRoom(started);
+        // From the Games screen: the camera stays inside the glass, and the
+        // TV's replica starts on the Games screen the site left.
+        if (fromGames) { started.into("tv"); started.tvStartsOn("games"); }
         // The TV's messages (TellUser, AskQuestion) have the page's own
         // buttons over them (messageDialog.ts), in a box laid on the glass
         // each frame one shows, so a click or Enter on YES is the page's.
@@ -203,6 +232,7 @@ export function Home(props: { where: Accessor<Where> }) {
           x: started.tv,
           clock: () => started.tv.clock(),
           cue: (c) => { if (c !== "complete") started.sound.cue(c); },
+          answered,
         });
         let placeRaf = 0;
         const place = () => {
@@ -224,9 +254,11 @@ export function Home(props: { where: Accessor<Where> }) {
     // click, a pad or the wheel turned in wakes it; the pointer only moving
     // doesn't, so it can wander the room from the sofa. Escape, or the wheel
     // turned out, sits back again.
-    let lastTouch = performance.now();
     const touch = () => { lastTouch = performance.now(); if (idle()) setIdle(false); };
-    const sitBack = () => { if (!idle() && !driving() && inRoom(phase()) && performance.now() - Math.max(leftTv, backAt) > 500) setIdle(true); };
+    const sitBack = () => {
+      if (driving()) { leaveTv(); return; }
+      if (!idle() && inRoom(phase()) && performance.now() - Math.max(leftTv, backAt) > 500) setIdle(true);
+    };
     // Escape sits back only when this page saw it go down: the Escape (or
     // B) that left the dashboard comes up here, and must not.
     const down = new Set<string>();
@@ -239,7 +271,22 @@ export function Home(props: { where: Accessor<Where> }) {
     };
     const pointerTouch = (e: PointerEvent) => { touch(); setDevice(deviceOf(e)); };
     const pointerMove = (e: PointerEvent) => { lastTouch = performance.now(); setDevice(deviceOf(e)); };
-    const wheel = (e: WheelEvent) => { if (e.deltaY > 0) { if (mayGoBack()) goBack(); else sitBack(); } else if (e.deltaY < 0) touch(); };
+    // While the game comes up the wheel steps the camera: out of the glass
+    // to the TV, then (at the TV) Back to the room; in, from the TV into the
+    // glass. One step a turn (WHEEL_HOLD).
+    let wheelHeld = -Infinity;
+    const wheel = (e: WheelEvent) => {
+      const now = performance.now();
+      if (now - wheelHeld < WHEEL_HOLD * 1000) { wheelHeld = now; return; }
+      if (e.deltaY === 0) return;
+      const step = wheelStep({ installing: installing(), seat: seat(), mayGoBack: mayGoBack(), asking: asking() }, e.deltaY > 0);
+      if (step === "sit") sitBack();
+      else if (step === "wake") touch();
+      else {
+        wheelHeld = now;
+        if (step === "back") goBack(); else stepSeat(step);
+      }
+    };
     addEventListener("keydown", keyDown);
     addEventListener("keyup", keyTouch);
     addEventListener("pointermove", pointerMove);
@@ -296,7 +343,7 @@ export function Home(props: { where: Accessor<Where> }) {
     // (pageInput.ts, VIEW_KEYS and viewButton). Neither is a control of the
     // game's; LiftedGame passes the key to it no more. First, in
     // the capture phase, so no other key handler of the page sees them.
-    const playing = () => lifted() && !!opened();
+    const playing = () => (lifted() && !!opened()) || installing();
     const viewKey = (e: KeyboardEvent) => {
       if (!playing() || !VIEW_KEYS.includes(e.code) || e.target instanceof HTMLInputElement) return;
       e.preventDefault();
@@ -373,8 +420,6 @@ export function Home(props: { where: Accessor<Where> }) {
       if (id === readId) fail("read", (e as Error).message);
     } finally {
       if (id === readId) { setBusy(null); setProg(null); }
-      // No disc in after all: the couch is the room's again.
-      if (id === readId && !opened() && fromCouch) { fromCouch = false; room()?.couch(false); }
     }
   }
 
@@ -391,21 +436,42 @@ export function Home(props: { where: Accessor<Where> }) {
   }
 
   /** The game case (its click, or Continue in the list): the remembered
-   * disc goes in and the game plays on the TV with the camera staying on
-   * the couch. The TV, the console and the dashboard's Games screen go into the glass. */
+   * disc goes in, as every disc does: the camera to the TV, its dashboard
+   * to the CD player. */
   function fromTheCase(r: Remembered) {
     if (busy()) return;
-    fromCouch = true;
-    room()?.couch(true);
     void resume(r);
   }
 
+  /** The remembered disc back in. The browser may want permission again,
+   * which needs a gesture: from a click it is asked at once; otherwise (a
+   * pad's A, a page load) the TV asks with AskQuestion, whose YES is one. */
   async function resume(r: Remembered) {
+    let files: File[];
     try {
-      await take(await reopen(r), `Reading ${r.name}`);
+      files = await reopen(r);
     } catch (e) {
-      fail("read", (e as Error).message);
+      const name = (e as DOMException).name;
+      if (name === "NotFoundError" || name === "NotReadableError") fail("read", (e as Error).message);
+      else setWaiting(r);
+      return;
     }
+    setWaiting(null);
+    await take(files, `Reading ${r.name}`);
+  }
+
+  /** The permission's words on the TV (boot-design-2, "The permission");
+   * a pad's A is no gesture to the browser, so after a pad they say which
+   * key or click is (open question 6's recommendation). */
+  const askText = (r: Remembered) =>
+    `Halo 2 plays from ${r.name} on this computer.\n\nLet the browser read it again?${device() === "pad" ? "\nPress Enter or click YES." : ""}`;
+
+  /** An answer on the TV's message: YES to the permission reopens the disc
+   * (inside the click or the key, so the browser takes it as the gesture);
+   * NO closes it on the CD player at 0%; OK closes a failure. */
+  function answered(a: MessageButton) {
+    const w = waiting();
+    if (a === "yes" && w) void resume(w);
   }
 
   /** The disc is in and can boot: the game comes up on the TV. The address
@@ -476,7 +542,7 @@ export function Home(props: { where: Accessor<Where> }) {
   /** Lay the page's picture on a screen's glass, fade it in, then grow it to
    * fill the window; a game from the case plays on the tube from the couch instead. */
   function arrive(which: "tv" | "pc") {
-    if (which === "tv" && fromCouch) { toCouch(); return; }
+    if (which === "tv" && seat() === "couch") { toCouch(); return; }
     setGlass(room()?.screenRect(which) ?? null);
     setShown("glass");
     // The camera still sways a little: the picture follows the glass each frame until it grows.
@@ -524,6 +590,7 @@ export function Home(props: { where: Accessor<Where> }) {
    * or View): between the couch and full screen. */
   function switchView() {
     const now = shown();
+    if (now === "off") { stepSeat(viewSeat(seat(), closeSeat)); return; }
     if (now === "couch") toFull();
     else if (now === "glass" || now === "full" || now === "glide") toCouch();
   }
@@ -579,26 +646,80 @@ export function Home(props: { where: Accessor<Where> }) {
    * agree; the address leaving the game's brings the room back (`leave`). */
   function back() {
     backAt = performance.now();
-    if (props.where().at !== "play") leave();
-    else if (pushed) history.back();
+    const how = leaveBy(props.where().at === "play", pushed);
+    if (how === "here") leave();
+    else offPlay(how);
+  }
+  /** The address off the game's, to the room's; the address's change ends the visit (`leave`). */
+  function offPlay(how: "history" | "replace") {
+    if (how === "history") history.back();
     else navigate(roomPath(props.where().root, "room"), { replace: true });
+  }
+
+  /** Halo 2 signed out and quit from its own main menu (LiftedGame's
+   * `onQuit`; the owner's answer 5a, boot-design-2): the game ends as Back
+   * ends it (`leave`: the player and its worker stopped, the intro and the
+   * install cleared, the remembered disc kept), but the camera stays at the
+   * TV, out of the glass if the game filled it, and the TV's dashboard, back
+   * on its main menu, is driven, so B goes to the couch (`leaveTv`). The
+   * address leaves the game's as `back` has it. */
+  function quit() {
+    const how = leaveBy(props.where().at === "play", pushed);
+    leave();
+    lastTouch = performance.now();
+    setIdle(false);
+    drive(true);
+    if (how !== "here") offPlay(how);
   }
   /** Whether going back is the visitor's to do: the camera away from the
    * couch at the TV (not the TV's dashboard, which has its own B), the game
    * not yet running (its intro counts as not yet). Once Halo 2 runs, the
    * way out is its own main menu, and ` or the touchpad steps out to watch. */
   const mayGoBack = () => !inRoom(phase()) && !editor() && !driving() && !report() && !asking() && (!lifted() || introHolds(intro()));
+  /** The game is coming up and not yet on the glass or the tube: the camera
+   * is the visitor's to step (`seat`). */
+  const installing = () => !inRoom(phase()) && phase() !== "editor" && shown() === "off";
+  /** Step the camera while the game comes up: to the TV, into its glass, or to the couch. */
+  function stepSeat(to: Seat) {
+    if (to !== "couch") closeSeat = to;
+    setSeat(to);
+  }
+  // The camera where the visitor has stepped it, while the game comes up.
+  createEffect(() => {
+    const r = room(), s = seat();
+    if (!r || !installing()) return;
+    r.couch(s === "couch");
+    r.into(s === "glass" ? "tv" : null);
+  });
+  // A disc going in from the room's own view: the camera glides to the TV
+  // first, then its dashboard flies to the CD player; at the TV already
+  // (inside the glass, a reload) it flies at once.
+  createEffect(on(() => inRoom(phase()) || phase() === "editor", (away, wasAway) => {
+    if (away) { setFocused(false); setOnCd(false); return; }
+    if (wasAway && seat() !== "glass") later(FOCUS_GLIDE, () => { if (!inRoom(phase())) setFocused(true); });
+    else setFocused(true);
+  }));
+  createEffect(on(focused, (f) => { if (f) later(LEVEL_MOVE.seconds, () => { if (focused()) setOnCd(true); }); }));
+  // The permission's AskQuestion on the TV while a disc waits on it.
+  createEffect(on(() => [room(), onCd() && waiting()] as const, ([r, w]) => {
+    if (!r) return;
+    const m = r.tv.message;
+    if (w) m.ask(askText(w), "yes", r.tv.clock());
+    else if (m.kind === "ask") m.close(r.tv.clock());
+  }));
   /** A message is on the TV (TellUser, AskQuestion): it has the input. */
   const asking = () => (room()?.tv.message.kind ?? null) !== null;
   /** An input on the TV's message, with its sounds. */
   function tvMessage(input: "select" | "back" | "left" | "right") {
     const r = room();
     if (!r) return;
-    for (const c of r.tv.message.act(input, r.tv.clock()).cues) if (c !== "complete") r.sound.cue(c);
+    const out = r.tv.message.act(input, r.tv.clock());
+    for (const c of out.cues) if (c !== "complete") r.sound.cue(c);
+    if (out.answer) answered(out.answer);
   }
   // A failure shows on the TV as retail's TellUser, OK lit; OK closes it on
   // the CD player with the failed step lit. Gone (Back, a new disc), it closes.
-  createEffect(on(() => [room(), failure()] as const, ([r, f]) => {
+  createEffect(on(() => [room(), onCd() && failure()] as const, ([r, f]) => {
     if (!r) return;
     const m = r.tv.message;
     if (f) m.tell(f.text, r.tv.clock());
@@ -622,7 +743,9 @@ export function Home(props: { where: Accessor<Where> }) {
     timers.length = 0;
     setShown("off");
     setGlass(null);
-    fromCouch = false;
+    setSeat("tv");
+    closeSeat = "tv";
+    setWaiting(null);
     room()?.couch(false);
     room()?.into(null);
     setLifted(false);
@@ -674,6 +797,13 @@ export function Home(props: { where: Accessor<Where> }) {
     room()?.drive(on);
     if (on) { const items = menuFor(!!identity.me()); tvSel = Math.max(0, items.indexOf(keptMenu() ?? items[0]!)); }
   }
+  /** Back from driving the TV (B, Escape, the wheel turned out): straight to
+   * the sofa, not the room's middle view, which from the TV looks the same. */
+  function leaveTv() {
+    drive(false);
+    leftTv = performance.now();
+    setIdle(true);
+  }
   /** The TV's item has been opened: the camera is on its way into the glass. */
   let picked = false;
   let pickTimer: ReturnType<typeof setTimeout> | undefined;
@@ -716,7 +846,7 @@ export function Home(props: { where: Accessor<Where> }) {
   const nav = listNav({
     items,
     pick: (i) => items()[i]?.go(),
-    back: () => { if (driving()) { drive(false); leftTv = performance.now(); } else if (!inRoom(phase())) goBack(); },
+    back: () => { if (driving()) leaveTv(); else if (!inRoom(phase())) goBack(); },
     // In the room the keys and a pad light the room's things, as the pointer
     // does; while the TV's dashboard is driven, they move its menu instead.
     steer: () => {
@@ -729,17 +859,26 @@ export function Home(props: { where: Accessor<Where> }) {
     paused: () => idle() || report() || shown() === "full" || onTube() || (loading() && !!opened()) || scene() || introHolds(intro()) || asking(),
   });
 
-  const phase = (): Phase => phaseOf({ idle: idle(), busy: busy() !== null, opened: !!opened(), booting: loading() || scene() || lifted() || DEMO === "boot", editor: editor(), failed: !!failure() });
+  const phase = (): Phase => phaseOf({ idle: idle(), busy: busy() !== null, opened: !!opened(), booting: loading() || scene() || lifted() || DEMO === "boot" || DEMO === "launch" || DEMO === "quit", editor: editor(), held: !!failure() || !!waiting() });
 
   /** The install as the TV's CD player shows it, while there is one. */
   const cdView = () => {
     const ph = phase();
-    return inRoom(ph) || ph === "editor" ? null : installView.view(install(), clock());
+    if (inRoom(ph) || ph === "editor" || !focused()) return null;
+    const v = installView.view(install(), clock());
+    // Waiting on the permission: the player at 0%, no step lit or timed yet.
+    return waiting() && !busy() ? { ...v, lit: -1, rows: v.rows.map((r) => ({ ...r, time: "" })) } : v;
   };
+
+  /** The game launches: its code is done and it boots (LiftedGame's `boot`,
+   * the start step). The TV goes to the launcher's black (retail's
+   * theLauncherLevel), which the intro's first frame or the game's own
+   * picture then takes; the CD player is not seen again this launch. */
+  const launching = () => !!opened() && (stage() === "boot" || stage() === "picture");
 
   // The room follows the page: its phase, the install on the TV, the disc it remembers.
   createEffect(() => {
-    room()?.set({ phase: phase(), remembered: kept()?.name ?? null, cd: cdView() });
+    room()?.set({ phase: phase(), remembered: kept()?.name ?? null, cd: cdView(), launching: launching() });
   });
 
   const stepText = () => {
@@ -798,7 +937,7 @@ export function Home(props: { where: Accessor<Where> }) {
       <Show when={drag()}><p class="land-drop-message">Drop your Halo 2 ISO</p></Show>
       <div class="land-shade" aria-hidden="true" />
       <div ref={tvHost} class="land-tv-dialog" />
-      <Show when={!report() && shown() !== "full" && !onTube() && !(loading() && opened()) && DEMO !== "boot" && !introHolds(intro())}>
+      <Show when={!report() && shown() !== "full" && !onTube() && !(loading() && opened()) && DEMO !== "boot" && DEMO !== "launch" && !(DEMO === "quit" && opened()) && !introHolds(intro())}>
         <nav class="land-menu" aria-label="Main menu">
           <h1 class="land-sr-only">H2R</h1>
           <Show when={busy()}>
@@ -853,7 +992,7 @@ export function Home(props: { where: Accessor<Where> }) {
       <Show when={lifted() && opened()}>
         {(o) => (
           <div class="land-game" classList={{ "land-game-on": shown() !== "off", "land-game-glass": shown() === "glass", "land-game-full": shown() === "full", "land-game-tube": onTube() }} style={placed()}>
-            <LiftedGame opened={o()} quiet onBack={back} onStage={onStage} onInstall={onInstall} onError={(why) => fail(INSTALL_STEPS[stepOf(install())]!.key, why)}
+            <LiftedGame opened={o()} quiet onBack={back} onQuit={quit} onStage={onStage} onInstall={onInstall} onError={(why) => fail(INSTALL_STEPS[stepOf(install())]!.key, why)}
               tube={onTube} onPicture={(frame) => { const r = room(); if (r) r.feed(frame); else frame.close(); }}
               viewTaken bind={(api) => { game = api; }} />
           </div>

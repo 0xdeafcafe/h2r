@@ -18,6 +18,16 @@ export function menuFor(signedIn: boolean): MenuId[] {
     : ["signin", "signup", "games", "escape"];
 }
 
+/** The item the selection is on once the menu's items are `items`: the same
+ * item while it is still there, else `fallback` when that is (the one a
+ * flow lands on), else the first. Picked by identity, never by the old
+ * index: signing in swaps the four items for the five. */
+export function keptItem(items: readonly MenuId[], id: MenuId, fallback?: MenuId | null): MenuId {
+  if (items.includes(id)) return id;
+  if (fallback && items.includes(fallback)) return fallback;
+  return items[0]!;
+}
+
 /** The words on each item's bar. */
 export const MENU_WORDS: Record<MenuId, string> = {
   signin: "SIGN IN",

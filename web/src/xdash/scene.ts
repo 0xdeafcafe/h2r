@@ -5,6 +5,7 @@
 import * as THREE from "three";
 import { type AccountsScreen, createAccountsScreen, sampleAccounts } from "./accounts";
 import { type CdPlayerScreen, createCdPlayerScreen } from "./cdPlayer";
+import { CD_PLAYER_LEVEL } from "./cdPlayerLayout";
 import { type CodeScreen, createCodeScreen } from "./code";
 import { createGamesScreen, type GamesScreen, sampleGames } from "./games";
 import { createLayers, type Layers } from "./layer";
@@ -17,9 +18,10 @@ import { createWall } from "./wall";
 
 /** The screens the scene has: the main menu and the menus behind it (the
  * Games screen; the account List, retail's account selection; and the code
- * level, retail's passcode verify level, where CREATE ACCOUNT? asks), and
- * the Audio CD player, where a game's install shows. */
-export type XdashScreen = "menu" | "games" | "accounts" | "code" | "cd";
+ * level, retail's passcode verify level, where CREATE ACCOUNT? asks), the
+ * Audio CD player, where a game's install shows, and the launcher, the
+ * black a game starts out of. */
+export type XdashScreen = "menu" | "games" | "accounts" | "code" | "cd" | "launch";
 
 /** The dashboard as a scene and camera, for a renderer of the caller's
  * (the room's TV draws it into its own target). */
@@ -29,8 +31,10 @@ export interface XdashScene {
   /** Run the scene to the clock (seconds): sway, pulses, moves, drift. */
   update(seconds: number): void;
   /** The main menu's words, top to bottom (4 or 5), and for each item the
-   * word it can crossfade to (`blendWords`), if any; rebuilds the menu. */
-  setItems(words: readonly string[], others?: readonly string[]): void;
+   * word it can crossfade to (`blendWords`), if any; rebuilds the menu,
+   * on item `selected` when given (the caller's pick by identity, taken even
+   * while a layer owns the input), else on the old index, clamped. */
+  setItems(words: readonly string[], others?: readonly string[], selected?: number): void;
   /** How far the main menu's other words (`setItems`) have crossfaded in
    * over its own, 0 to 1. */
   blendWords(k: number): void;
@@ -237,8 +241,19 @@ export function createXdashScene(words?: readonly string[]): XdashScene {
     }
     return cd;
   };
-  const levelOf = (s: XdashScreen) => (s === "games" ? gamesScreen().level : s === "accounts" ? accountsScreen().level : s === "code" ? codeScreen().level : s === "cd" ? cdScreen().level : main);
-  const nameOf = (l: Level): XdashScreen => (l === main ? "menu" : l === accounts?.level ? "accounts" : l === code?.level ? "code" : l === cd?.level ? "cd" : "games");
+  // The launcher, theLauncherLevel (default.xap:3311-3359) [data]: the
+  // level a disc's title launches from. Retail binds the Xbox logo's
+  // background there (not in our set) and sleeps 1.1 s before LaunchDisc;
+  // ours draws nothing, so the picture is the clear colour, black, until the
+  // game's intro or its picture takes the screen. Seen from the CD player's
+  // viewpoint, so the change to it is the crossfade to black alone.
+  const launchGroup = new THREE.Group();
+  launchGroup.name = "launcherLevel";
+  scene.add(launchGroup);
+  const launch: Level = { name: "launch", group: launchGroup, viewpoint: CD_PLAYER_LEVEL.viewpoint, alpha: { value: 0 } };
+  levels.add(launch);
+  const levelOf = (s: XdashScreen) => (s === "games" ? gamesScreen().level : s === "accounts" ? accountsScreen().level : s === "code" ? codeScreen().level : s === "cd" ? cdScreen().level : s === "launch" ? launch : main);
+  const nameOf = (l: Level): XdashScreen => (l === main ? "menu" : l === launch ? "launch" : l === accounts?.level ? "accounts" : l === code?.level ? "code" : l === cd?.level ? "cd" : "games");
   let now = 0;
   const box = new THREE.Box3(), p = new THREE.Vector3();
   /** Where meshes land on the picture: their bounding boxes' corners, projected. */
@@ -279,8 +294,8 @@ export function createXdashScene(words?: readonly string[]): XdashScene {
       camera.updateMatrixWorld();
       return boxOf(meshes);
     },
-    setItems(next, others) {
-      const keep = Math.min(menu.selected, next.length - 1);
+    setItems(next, others, selected) {
+      const keep = Math.max(0, Math.min(selected ?? menu.selected, next.length - 1));
       const blended = blend;
       mainGroup.remove(menu.group);
       // The menu's own materials and its words' quads and textures; the
@@ -316,6 +331,7 @@ export function createXdashScene(words?: readonly string[]): XdashScene {
       scene.updateMatrixWorld();
       camera.updateMatrixWorld();
       if (levels.current === main) return [{ key: "A", box: boxOf(menu.pod()) }];
+      if (levels.current === launch) return [];
       const on = levels.current === accounts?.level ? accountsScreen() : levels.current === code?.level ? codeScreen() : levels.current === cd?.level ? cdScreen() : gamesScreen();
       return on.targets().filter((t) => t.key === "A" || t.key === "B").map((t) => ({ key: t.key as "A" | "B", box: boxOf(t.meshes) }));
     },
@@ -400,7 +416,7 @@ export function createXdash(canvas: HTMLCanvasElement, words?: readonly string[]
     code: () => x.code(),
     cd: () => x.cd(),
     boxOf: (m) => x.boxOf(m),
-    setItems: (w, o) => x.setItems(w, o),
+    setItems: (w, o, s) => x.setItems(w, o, s),
     blendWords: (k) => x.blendWords(k),
     move: (by) => x.move(by),
     select: (i) => x.select(i),

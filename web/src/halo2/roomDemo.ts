@@ -4,6 +4,7 @@
 
 import type { Opened } from "./disc";
 import { HALO2_TITLE_ID, type MapReport } from "./report";
+import type { Remembered } from "./remember";
 
 const MAPS = ["mainmenu", "shared", "single_player_shared", "ascension", "beavercreek", "burial_mounds", "coagulation", "colossus", "cyclotron", "foundation", "headlong", "lockout", "midship"];
 
@@ -25,4 +26,16 @@ export function demoDisc(): Opened {
     file: () => undefined,
     intro: null,
   };
+}
+
+/** A stand-in remembered disc whose browser never grants it again, for the
+ * permission's AskQuestion (`?room=ask`): YES asks again, NO leaves it. */
+export function demoRemembered(): Remembered {
+  const handle = {
+    kind: "file",
+    name: "halo2.iso",
+    queryPermission: async () => "prompt",
+    requestPermission: async () => "denied",
+  } as unknown as Remembered["handle"];
+  return { kind: "iso", name: "halo2.iso", handle };
 }

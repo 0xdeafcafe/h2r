@@ -18,7 +18,6 @@ import { DASHBOARD_EXIT, STATS_HOME, statsNav } from "./modes";
 import { gameImage } from "../state/gameart";
 import { bannerKey } from "../lib/gameart";
 import { DASH_NAME, STATS_NAME } from "../brand";
-import Legal from "../components/Legal";
 import { STATS_ROOT, statsPath } from "../routes";
 
 const playerHref = (tag: string) => `${STATS_ROOT}/players/${encodeURIComponent(tag)}`;
@@ -86,7 +85,6 @@ export default function StatsLayout(props: { children?: JSX.Element }) {
         </nav>
         <main class="s-main">{props.children}</main>
         <footer class="s-foot">
-          <Legal name={STATS_NAME} class="s-legal" />
           <ul>
             <li><A href="/">{DASH_NAME}</A></li>
             <li><A href={statsPath("/players")}>Players</A></li>

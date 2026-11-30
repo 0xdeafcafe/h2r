@@ -7,7 +7,10 @@
 // caret (keyboard.ts `mirror`), and the 3D keys and the pad write through it
 // (keyboard.ts `onChange`). Unseen buttons over the 3D keys take the pointer
 // without taking the focus. The canvas stays aria-hidden: the form is what a
-// screen reader and a password manager see.
+// screen reader and a password manager see. While the keyboard shows, every
+// key is its own wherever the focus is (`strayKey`). Without it, the field
+// list's fields are typed in place (`inline`): the same form's inputs laid
+// over the value bars, for a keyboard and mouse and a password manager.
 
 import { keyboardPadHeld, type KeyboardCue, type KeyboardInput, type KeyboardState } from "../xdash/keyboard";
 import { ownedPads } from "../lib/pads";
@@ -84,6 +87,22 @@ export function typedCues(inputType: string | undefined | null, refused: boolean
   return inputType!.startsWith("insert") || inputType!.startsWith("delete") ? ["stroke2"] : [];
 }
 
+/** The editing keys a stray key press hands to the input. */
+const EDIT_KEYS = new Set(["Backspace", "Delete", "ArrowLeft", "ArrowRight", "Home", "End"]);
+
+/** A key pressed while the keyboard shows with the focus outside its input
+ * (nothing clicked yet, a click on the page, a password manager's menu):
+ * Escape is B, Enter is DONE, a key that types or edits goes to the input
+ * (focused, so the key lands in it), the rest nothing. Null too for a key
+ * with Ctrl, Alt or Meta: the browser's own. */
+export function strayKey(e: { key: string; ctrlKey?: boolean; altKey?: boolean; metaKey?: boolean }): "back" | "done" | "type" | null {
+  if (e.ctrlKey || e.altKey || e.metaKey) return null;
+  if (e.key === "Escape") return "back";
+  if (e.key === "Enter") return "done";
+  if ([...e.key].length === 1 || EDIT_KEYS.has(e.key)) return "type";
+  return null;
+}
+
 /** Whether an insert of `data` over the selection would pass `max` code points. */
 export function overLimit(value: string, start: number, end: number, data: string, max: number): boolean {
   const kept = [...value.slice(0, Math.min(start, end))].length + [...value.slice(Math.max(start, end))].length;
@@ -101,6 +120,16 @@ export interface KeyboardInputMount {
   pad(i: KeyboardInput): void;
   /** The live input. */
   readonly input: HTMLInputElement;
+  /** The field list's typing in place: the inputs named `names` shown and
+   * live (`place` lays them over their value bars), the form labelled
+   * `label`; null hides them. The keyboard takes the form while it shows. */
+  inline(o: { names: readonly string[]; label: string } | null): void;
+  /** Lay an inline input over `box` (0 to 1 of the host, y down), or hide it. */
+  place(name: string, box: { x0: number; y0: number; x1: number; y1: number } | null): void;
+  /** A field's value, as the flow holds it, into its input. */
+  setValue(name: string, value: string): void;
+  /** Focus an inline input for typing; false when it isn't shown. */
+  focus(name: string): boolean;
   /** Lay the input and the key buttons over the 3D ones again. */
   layout(): void;
   dispose(): void;
@@ -125,6 +154,13 @@ export function mountKeyboardInput(o: {
   filled?: (name: string, value: string) => void;
   /** A coarse pointer (a phone): no focus on open. By default, the media query's. */
   coarse?: boolean;
+  /** An inline input's value, typed or filled. */
+  typed?: (name: string, value: string) => void;
+  /** An inline input took the focus. */
+  focused?: (name: string) => void;
+  /** Enter or Tab (Shift+Tab `backtab`) in an inline input; true when it
+   * was taken (Tab's own move is then held back). */
+  key?: (name: string, key: "enter" | "tab" | "backtab") => boolean;
 }): KeyboardInputMount {
   const { host, x } = o;
   const kb = x.keyboard;
@@ -195,6 +231,26 @@ export function mountKeyboardInput(o: {
   let writing = false;
   let back: HTMLElement | null = null;
   let isShown = false;
+  let inlined: { names: readonly string[]; label: string } | null = null;
+  const isInline = (el: HTMLInputElement) => !!inlined && !kb.shown && inlined.names.includes(el.name);
+
+  /** The form for the field list's typing in place, when the keyboard is down. */
+  const applyInline = () => {
+    if (kb.shown) return;
+    form.hidden = !inlined;
+    if (!inlined) return;
+    form.setAttribute("aria-label", inlined.label);
+    for (const el of inputs.values()) {
+      const on = inlined.names.includes(el.name);
+      el.tabIndex = on ? 0 : -1;
+      el.removeAttribute("aria-describedby");
+      el.style.zIndex = on ? "1" : "0";
+      el.style.pointerEvents = on ? "auto" : "none";
+      el.style.cursor = on ? "text" : "";
+      if (on) { el.removeAttribute("aria-hidden"); el.dataset.nav = "1"; }
+      else { el.setAttribute("aria-hidden", "true"); delete el.dataset.nav; el.style.visibility = "hidden"; }
+    }
+  };
 
   /** The live input into the 3D line. */
   const mirrorIn = () => {
@@ -219,12 +275,16 @@ export function mountKeyboardInput(o: {
 
   function onInput(el: HTMLInputElement, e: InputEvent) {
     if (writing) return;
+    // Typed in place on the field list, or filled there.
+    if (!kb.shown) { if (isInline(el)) o.typed?.(el.name, el.value); return; }
     if (el !== live) {
       // A password manager fills the flow's other field too.
       if (isFill(e.inputType)) o.filled?.(el.name, el.value);
       return;
     }
     mirrorIn();
+    // And the live one: the flow holds both values at once.
+    if (isFill(e.inputType)) o.filled?.(el.name, el.value);
     if (!composing && !e.isComposing) play(typedCues(e.inputType, false));
   }
 
@@ -244,7 +304,11 @@ export function mountKeyboardInput(o: {
   form.addEventListener("keyup", onSelection);
   // Focused by a tap on a phone: the text as the 3D keys left it, the caret
   // where the model has it (the tap's own caret follows in the click).
-  form.addEventListener("focusin", (e) => { if (e.target === live && kb.state.cursor < 0) live.setSelectionRange(0, live.value.length); });
+  form.addEventListener("focusin", (e) => {
+    const el = e.target as HTMLInputElement;
+    if (isInline(el)) { o.focused?.(el.name); return; }
+    if (el === live && kb.state.cursor < 0) live.setSelectionRange(0, live.value.length);
+  });
 
   const finish = (input: "done" | "back") => {
     if (composing) { play(["error"]); return; }
@@ -255,6 +319,18 @@ export function mountKeyboardInput(o: {
   form.addEventListener("submit", (e) => { e.preventDefault(); finish("done"); });
   cancel.addEventListener("click", () => finish("back"));
   form.addEventListener("keydown", (e) => {
+    const el = e.target as HTMLInputElement;
+    if (!kb.shown) {
+      // An inline input: Enter and Tab move down the list (the flow's), up,
+      // down and Escape are the page's (the input is a data-nav row); the
+      // rest are the input's own.
+      const plain = !e.ctrlKey && !e.altKey && !e.metaKey;
+      if (!isInline(el) || e.isComposing || !plain) { e.stopPropagation(); return; }
+      if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); o.key?.(el.name, "enter"); }
+      else if (e.key === "Tab") { e.stopPropagation(); if (o.key?.(el.name, e.shiftKey ? "backtab" : "tab")) e.preventDefault(); }
+      else if (e.key !== "Escape" && e.key !== "ArrowUp" && e.key !== "ArrowDown") e.stopPropagation();
+      return;
+    }
     // Every key but these is the input's own; none reaches the page's map.
     e.stopPropagation();
     if (e.isComposing || composing) return;
@@ -266,6 +342,7 @@ export function mountKeyboardInput(o: {
   // On a phone this is the tap that focuses the input and raises the system
   // keyboard (open-questions Q9).
   const onLineTap = (e: MouseEvent) => {
+    if (!kb.shown) return;
     const r = live.getBoundingClientRect();
     if (!r.width) return;
     const c = unitsOf(live.value, kb.caretAt((e.clientX - r.left) / r.width));
@@ -327,14 +404,31 @@ export function mountKeyboardInput(o: {
     padRaf = requestAnimationFrame(pollPads);
   };
 
+  // Keys while the keyboard shows and the focus is elsewhere (`strayKey`):
+  // none reaches the page's map, which would drive the screen under it.
+  const onStray = (e: KeyboardEvent) => {
+    if (!kb.shown || form.contains(e.target as Node)) return;
+    e.stopPropagation();
+    if (e.isComposing || composing) return;
+    const k = strayKey(e);
+    if (k === "back") { e.preventDefault(); finish("back"); }
+    else if (k === "done") { e.preventDefault(); finish("done"); }
+    else if (k === "type") live.focus({ preventScroll: true });
+  };
+  addEventListener("keydown", onStray, true);
+
   const sync = (s: KeyboardState) => {
     if (kb.shown && !isShown) {
       isShown = true;
       back = document.activeElement as HTMLElement | null;
       form.hidden = false;
+      form.dataset.open = "";
       form.setAttribute("aria-label", kb.title || field.label);
       for (const el of inputs.values()) {
         const on = el === live;
+        el.style.visibility = "";
+        el.style.cursor = "";
+        delete el.dataset.nav;
         el.tabIndex = on ? 0 : -1;
         if (on) { el.removeAttribute("aria-hidden"); el.setAttribute("aria-describedby", hint.id); el.style.zIndex = "1"; }
         else { el.setAttribute("aria-hidden", "true"); el.removeAttribute("aria-describedby"); el.style.zIndex = "0"; el.style.pointerEvents = "none"; }
@@ -342,8 +436,13 @@ export function mountKeyboardInput(o: {
       live.style.pointerEvents = "auto";
       live.value = s.text;
       layout();
-      if (!coarse) live.focus({ preventScroll: true });
-      if (!coarse) live.setSelectionRange(...selectionFor(s.text, s.cursor));
+      if (!coarse) {
+        live.focus({ preventScroll: true });
+        live.setSelectionRange(...selectionFor(s.text, s.cursor));
+        // Whatever took the focus back in the same turn (the click that
+        // opened it, a password manager), the input has it on the next frame.
+        requestAnimationFrame(() => { if (kb.shown && !form.contains(document.activeElement)) live.focus({ preventScroll: true }); });
+      }
       // A pad that pressed A to open is held: its next press counts.
       held = new Set(["select"]);
       if (!padRaf) padRaf = requestAnimationFrame(pollPads);
@@ -353,8 +452,10 @@ export function mountKeyboardInput(o: {
       isShown = false;
       composing = false;
       if (document.activeElement === live) live.blur();
+      delete form.dataset.open;
       form.hidden = true;
-      if (back?.isConnected) back.focus({ preventScroll: true });
+      applyInline();
+      if (back?.isConnected && !back.closest("[hidden]")) back.focus({ preventScroll: true });
       back = null;
       return;
     }
@@ -382,8 +483,35 @@ export function mountKeyboardInput(o: {
     },
     pad,
     layout,
+    inline(p) {
+      if (p === inlined || (p && inlined && p.label === inlined.label && p.names.join() === inlined.names.join())) return;
+      const had = form.contains(document.activeElement);
+      inlined = p;
+      if (!p && had && !kb.shown) (document.activeElement as HTMLElement).blur();
+      applyInline();
+    },
+    place(name, b) {
+      const el = inputs.get(name);
+      if (!el || kb.shown || !inlined?.names.includes(name)) return;
+      el.style.visibility = b ? "" : "hidden";
+      if (b) Object.assign(el.style, { left: `${b.x0 * 100}%`, top: `${b.y0 * 100}%`, width: `${(b.x1 - b.x0) * 100}%`, height: `${(b.y1 - b.y0) * 100}%` });
+    },
+    setValue(name, value) {
+      const el = inputs.get(name);
+      if (!el || el.value === value || (kb.shown && el === live)) return;
+      writing = true;
+      el.value = value;
+      writing = false;
+    },
+    focus(name) {
+      const el = inputs.get(name);
+      if (!el || kb.shown || !inlined?.names.includes(name) || form.hidden) return false;
+      el.focus({ preventScroll: true });
+      return document.activeElement === el;
+    },
     dispose() {
       cancelAnimationFrame(padRaf);
+      removeEventListener("keydown", onStray, true);
       removeEventListener("resize", layout);
       document.removeEventListener("selectionchange", onSelection);
       kb.onChange = prev;

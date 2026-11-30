@@ -4,7 +4,8 @@
 // it shows the main menu with the site's items; while Halo 2 installs it
 // flies to the Audio CD player (docs/live/web/xdash/cd-player.md), the
 // install as the disc's tracks (installState.ts) and Halo 2's box art in
-// the orb. Its message overlay (TellUser, AskQuestion) draws over either.
+// the orb, and as the game launches to the launcher's black. Its message
+// overlay (TellUser, AskQuestion) draws over them.
 // See docs/apps/h2-web/web-room-tv.md, "The picture".
 
 import * as THREE from "three";
@@ -47,10 +48,11 @@ export function tvLens(share: number, window: number, glass: number, fov = MAIN_
  * hidden in the morph. */
 export const WORDS_SWAP = [0.1, 0.6] as const;
 
-/** The level the TV's replica shows for a state: the CD player while there
- * is an install to show, the main menu otherwise. */
-export function tvScreen(state: RoomState): "menu" | "cd" {
-  return state.cd ? "cd" : "menu";
+/** The level the TV's replica shows for a state: the launcher's black
+ * while the game launches, the CD player while there is an install to show,
+ * the main menu otherwise. */
+export function tvScreen(state: RoomState): "menu" | "cd" | "launch" {
+  return state.launching ? "launch" : state.cd ? "cd" : "menu";
 }
 
 /** The replica's message overlay and what places its buttons on the
@@ -69,6 +71,8 @@ export interface Dashboard {
   /** The replica's message overlay, for the page's buttons over it. */
   readonly replica: TvReplica;
   set(state: RoomState): void;
+  /** Put the replica on a level at once, its flight there run through. */
+  startOn(screen: "games"): void;
   /** Draw a frame. `seconds` is the room's clock. */
   update(seconds: number, dt: number): void;
   /** The main menu's words, top to bottom, and the item selected (the site's,
@@ -143,7 +147,7 @@ export function createDashboard(renderer: THREE.WebGLRenderer, still: boolean): 
 
   /** The level wanted (Dashboard `set`); the replica goes to it once no
    * message holds its input. */
-  let wanted: "menu" | "cd" = "menu";
+  let wanted: "menu" | "cd" | "launch" = "menu";
   let cdKey = "";
   function settle() {
     if (xdash.screen === wanted || xdash.layers.owner) return;
@@ -215,6 +219,11 @@ export function createDashboard(renderer: THREE.WebGLRenderer, still: boolean): 
         xdash.setItems(next, others);
       }
       xdash.select(selected);
+    },
+    startOn(screen) {
+      xdash.goTo(screen);
+      // The flight run to its end at once; the next frames carry on from the clock.
+      xdash.update(clock() + LEVEL_MOVE.seconds + 0.1);
     },
     set(state) {
       bright.value = state.phase === "title" ? TITLE_BRIGHT : 1;

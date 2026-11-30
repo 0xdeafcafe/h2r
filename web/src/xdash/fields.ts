@@ -33,6 +33,8 @@ export interface FieldsPanel {
   show(v: FieldsView): void;
   /** The meshes of row `i` (a field's plate and bar, or CONTINUE), for the pointer. */
   rowMeshes(i: number): THREE.Mesh[];
+  /** Field `i`'s value bar, where its value is typed in place (keyboardInput.ts `inline`). */
+  valueMeshes(i: number): THREE.Mesh[];
 }
 
 type Word = THREE.Mesh & { setText(s: string): void; setColour(name: string): void };
@@ -137,5 +139,6 @@ export function createFieldsPanel(view: FieldsView, viewpoint: Viewpoint, order:
     get view() { return current; },
     show,
     rowMeshes: (i) => rows[i] ?? [],
+    valueMeshes: (i) => (i < n ? rows[i]!.slice(1) : []),
   };
 }

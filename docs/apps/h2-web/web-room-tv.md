@@ -1,7 +1,7 @@
 # The room's TV: the game from the couch and the handover through the glass
 
 Status: Built. Not yet seen with the game itself or in a browser (see "Not verified").
-Code: `web/src/halo2/Home.tsx` (`switchView`, `toCouch`, `toFull`, `fromTheCase`, `whenCovered`, `pickOnTv`), `room.ts` (`feed`, `couch`, `flatten`, `INTO`), `dashboard.ts` (`tvLens`, `lens`, `replica`), `web/src/dash/messageDialog.ts`, `LiftedGame.tsx` (`tube`, `onPicture`, `viewTaken`, `bind`), `gameWorker.ts` (`picture`), `pageInput.ts` (`VIEW_KEYS`, `viewButton`, `playStation`), `web/src/dash/XdashMenu.tsx`, `web/src/halo2/tubeLight.ts` (`createTubeLight`, `meanLight`, `TUBE_LIGHT`). Tests: `web/test/halo2/couchView.test.ts`, `tubeLight.test.ts`.
+Code: `web/src/halo2/Home.tsx` (`switchView`, `toCouch`, `toFull`, `seat`, `stepSeat`, `whenCovered`, `pickOnTv`), `room.ts` (`feed`, `couch`, `flatten`, `INTO`), `dashboard.ts` (`tvLens`, `lens`, `replica`), `web/src/dash/messageDialog.ts`, `LiftedGame.tsx` (`tube`, `onPicture`, `viewTaken`, `bind`), `gameWorker.ts` (`picture`), `pageInput.ts` (`VIEW_KEYS`, `viewButton`, `playStation`), `web/src/dash/XdashMenu.tsx`, `web/src/halo2/tubeLight.ts` (`createTubeLight`, `meanLight`, `TUBE_LIGHT`). Tests: `web/test/halo2/couchView.test.ts`, `tubeLight.test.ts`.
 Switch: none.
 
 The game plays on the room's TV two ways: from the couch, its picture on
@@ -31,16 +31,21 @@ listener in the capture phase takes the key before any other handler of the
 page, and `LiftedGame` (`viewTaken`) skips it. A pad without a touchpad has
 no view button: from it the view is switched with the key or the pointer.
 
-| Launched from | Starts in |
-|---|---|
-| the TV (driving its dashboard, or the site's Games screen) or the console | full screen, gliding into the glass as before |
-| the game case: its click, or Continue in the list (`fromTheCase`) | the couch: the camera stays there while the disc is read and the intro plays |
+Every launch brings the camera to the TV (inside its glass from the site's
+Games screen) while the game comes up
+([web-room-install.md](web-room-install.md), "Every way in"). Until the
+game's picture arrives the same control steps the camera to the couch and
+back (`seat`), and the game then starts in the view in force: from the
+couch it plays on the tube; at the TV or in the glass it glides into the
+glass and fills the window.
 
 At the TV there is no Back button. Until the game runs (its intro counts as
 not yet), Escape, Backspace, a pad's B or the wheel turned out goes back to
 the room (`mayGoBack`, `goBack` in `Home.tsx`). Once it runs, the view
 control above is the only page control, and the game's own main menu is the
-way to quit. Only the PC's editor keeps a Back button, top left.
+way to quit: signing out there ends the game and leaves the camera at the
+TV on the dashboard's main menu ([web-room-install.md](web-room-install.md),
+"Quitting"). Only the PC's editor keeps a Back button, top left.
 
 ### The picture on the tube
 

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { ATTENTION, BOB, DISC_HOLD, glide, IDLE_SECONDS, TIERS, actFor, approach, bob, glowSet, inRoom, invites, keyStops, lookOf, lower, nearestIn, noDisc, onConsole, phaseOf, pickTier, restOn, ringLight, tipFor, trayPlan, viewOf, type Phase, type Target } from "../../src/halo2/roomState";
+import { ATTENTION, BOB, DISC_HOLD, glide, IDLE_SECONDS, TIERS, actFor, approach, bob, glowSet, inRoom, invites, keyStops, leaveBy, lookOf, lower, nearestIn, noDisc, onConsole, phaseOf, pickTier, restOn, ringLight, tipFor, trayPlan, viewOf, viewSeat, wheelStep, type Phase, type Target } from "../../src/halo2/roomState";
 import { TITLE_BRIGHT, tvScreen } from "../../src/halo2/dashboard";
 import { EMPTY_CD_VIEW } from "../../src/xdash/cdPlayer";
 import layout from "../../src/halo2/roomLayout.json";
@@ -185,17 +185,55 @@ test("weak machines get the low tier and only capable desktops depth of field", 
   expect(TIERS.low.pixelRatio).toBeLessThan(TIERS.high.pixelRatio);
 });
 
-test("the TV shows the CD player while there is an install, the main menu otherwise", () => {
+test("the TV shows the launcher at the launch, the CD player while there is an install, the main menu otherwise", () => {
   expect(tvScreen({ phase: "nodisc", remembered: null, cd: null })).toBe("menu");
   expect(tvScreen({ phase: "reading", remembered: null, cd: EMPTY_CD_VIEW })).toBe("cd");
+  // At the launch, the launcher's black, the install still kept.
+  expect(tvScreen({ phase: "boot", remembered: null, cd: EMPTY_CD_VIEW, launching: true })).toBe("launch");
   expect(TITLE_BRIGHT).toBeGreaterThan(0.4);
   expect(TITLE_BRIGHT).toBeLessThan(1);
 });
 
-test("a failed install keeps the disc in until Back", () => {
-  expect(phaseOf(page({ failed: true }))).toBe("disc");
-  expect(phaseOf(page({ failed: true, busy: true }))).toBe("reading");
-  expect(inRoom(phaseOf(page({ failed: true })))).toBe(false);
+test("the wheel steps the camera while the game comes up: out of the glass to the TV, then Back; in, into the glass", () => {
+  const at = (seat: "tv" | "glass" | "couch", over: Partial<Parameters<typeof wheelStep>[0]> = {}) => ({ installing: true, seat, mayGoBack: true, asking: false, ...over });
+  expect(wheelStep(at("glass"), true)).toBe("tv");
+  expect(wheelStep(at("tv"), true)).toBe("back");
+  expect(wheelStep(at("tv"), false)).toBe("glass");
+  expect(wheelStep(at("glass"), false)).toBe("wake");
+  expect(wheelStep(at("tv", { asking: true }), false)).toBe("wake");
+  // In the room, or once the game is on the glass: Back where it may, else sit back.
+  expect(wheelStep(at("tv", { installing: false, mayGoBack: false }), true)).toBe("sit");
+  expect(wheelStep(at("glass", { installing: false }), true)).toBe("back");
+});
+
+test("Halo 2's quit ends the game in the room: no disc in, the TV on its main menu, the wheel out leaves the TV", () => {
+  // Home.tsx `quit`: `leave` drops the disc, the game and the install; the remembered disc stays.
+  const after = phaseOf(page({ opened: false, booting: false }));
+  expect(after).toBe("nodisc");
+  expect(tvScreen({ phase: after, remembered: "halo2.iso", cd: null, launching: false })).toBe("menu");
+  // Driving the TV, nothing is installing and Back is not the page's: the wheel out sits back (`leaveTv`).
+  expect(wheelStep({ installing: false, seat: "tv", mayGoBack: false, asking: false }, true)).toBe("sit");
+});
+
+test("the address leaves the game's as it came: by history when the game added it, else replaced", () => {
+  expect(leaveBy(false, false)).toBe("here");
+  expect(leaveBy(false, true)).toBe("here");
+  expect(leaveBy(true, true)).toBe("history");
+  // A reload or a link at /couch/halo2: no entry of the page's to go back over.
+  expect(leaveBy(true, false)).toBe("replace");
+});
+
+test("the view control while the game comes up: to the couch, and back to the close view it left", () => {
+  expect(viewSeat("tv", "tv")).toBe("couch");
+  expect(viewSeat("glass", "glass")).toBe("couch");
+  expect(viewSeat("couch", "glass")).toBe("glass");
+  expect(viewSeat("couch", "tv")).toBe("tv");
+});
+
+test("a failed install, or a disc waiting on permission, keeps the disc in until Back", () => {
+  expect(phaseOf(page({ held: true }))).toBe("disc");
+  expect(phaseOf(page({ held: true, busy: true }))).toBe("reading");
+  expect(inRoom(phaseOf(page({ held: true })))).toBe(false);
 });
 
 test("the layout keeps the console at the 2001 Xbox's size and the picture at 4:3", () => {

@@ -28,6 +28,11 @@ export const FIELD_KEYBOARD: Record<FieldName, { title: string; field: KeyboardF
   code: { title: "ENTER SIGN-IN CODE", field: KEYBOARD_FIELDS.code },
 };
 
+/** The fields' inputs, top to bottom: typed in place on the field list
+ * with a keyboard and mouse (keyboardInput.ts `inline`), the same inputs the
+ * keyboard edits, so a password manager fills both at once. */
+export const FIELD_INPUTS: readonly KeyboardField[] = FIELDS.map((f) => FIELD_KEYBOARD[f].field);
+
 /** Where the flow lands: the field list on a row, a field's keyboard
  * reopened (its text wholly selected), or the List on SIGN IN WITH A CODE. */
 export type Target =
@@ -89,6 +94,27 @@ export function keyboardDone(field: FieldName, text: string, v: FieldValues): St
   if (bad) return { kind: "tell", text: bad, then: { kind: "keyboard", field } };
   const values = { ...v, [field]: field === "code" ? normalizeCode(text) : text.trim() };
   return { kind: "fields", values, row: FIELDS.indexOf(field) + 1 };
+}
+
+/** A field typed in place (or filled there): the values with its text as
+ * typed (CONTINUE's checks trim and normalize it), or null for no field or
+ * no change. */
+export function fieldTyped(row: number, text: string, v: FieldValues): FieldValues | null {
+  const f = FIELDS[row];
+  if (!f || v[f] === text) return null;
+  return { ...v, [f]: text };
+}
+
+/** Enter in a field typed in place: DONE's check on its text (a refusal
+ * tells and returns to the same field), else the value goes in, trimmed or
+ * normalized, and the highlight (and the focus) moves to the next row. An
+ * empty field passes on: CONTINUE asks for it. */
+export function fieldEnter(field: FieldName, v: FieldValues): Step {
+  const row = FIELDS.indexOf(field);
+  if (!v[field].trim()) return { kind: "fields", values: { ...v, [field]: "" }, row: row + 1 };
+  const bad = fieldError(field, v[field]);
+  if (bad) return { kind: "tell", text: bad, then: { kind: "fields", row } };
+  return { kind: "fields", values: { ...v, [field]: field === "code" ? normalizeCode(v[field]) : v[field].trim() }, row: row + 1 };
 }
 
 /** A on CONTINUE: an empty or refused field tells and returns to it, else submit. */

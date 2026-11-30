@@ -74,7 +74,9 @@ glass orb, wireframe tunnel and recessed panels.
 Signed out the menu is sign in, create account, games and escape, the
 retail four item layout. Signed in it is games, friends, messages,
 settings and escape, the five item layout (`menuFor`, `src/dash/menu.ts`).
-Up and down stop at the ends, as the original's do.
+Up and down stop at the ends, as the original's do. When the items change
+the selection stays on the same item, else the section's home or the first
+(`keptItem`; [main-menu.md](xdash/main-menu.md), "The selection's owner").
 
 Escape reads LIFE'S SHORT on the site and PLAY MORE on the room's TV
 (`menuWords`, `ROOM_ESCAPE`): seen from the couch, the slogan's second half.
@@ -101,9 +103,11 @@ name, its live games and players online, and the message of the day.
 The orb is the retail X with nothing in its glass, and is no button. GAMES
 flies to the Games screen, the one place Halo 2 is played from: with a disc
 remembered (`last`, `web/src/halo2/remember.ts`), A on its disc tile asks
-the browser to read the disc again (`grant`), then goes out through the TV
-to the room (`intoTheGame`, `src/RoomDoor.tsx`), where the disc goes in as
-the camera leaves the TV.
+the browser to read the disc again (`grant`), then goes through the TV to
+the game's address (`throughTheTv` to `/couch/halo2`, `src/RoomDoor.tsx`):
+the camera stays inside the glass, and the TV's dashboard flies from the
+Games screen to the Audio CD player, where the install shows
+([web-room-install.md](../../apps/h2-web/web-room-install.md), "Every way in").
 Server admins open **Live admin** (`/dash/admin`) from Settings for usage,
 dedicated hosts, the raw event log and the style sample.
 
