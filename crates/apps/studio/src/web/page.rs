@@ -5,7 +5,7 @@
 //! Files are read on the main thread: `Blob.arrayBuffer()` copies the
 //! picked or dropped `File` into the module's memory, up to
 //! [`MAX_MAP_BYTES`](super::shell::MAX_MAP_BYTES). Dear ImGui's provider and this module share one
-//! memory on one thread (dear-imgui-rs docs/WASM.md, "Runtime model"), so
+//! memory on one thread (the dear-imgui-rs WASM guide, "Runtime model"), so
 //! the read is not done in a worker the way the site's player does it.
 
 use std::cell::RefCell;

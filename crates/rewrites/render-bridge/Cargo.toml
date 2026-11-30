@@ -36,7 +36,7 @@ ui-prim = { path = "../ui-prim", optional = true }
 frame-types = { path = "../../platform/frame-types" }
 # The sim's visual effect parts, put in each scene (docs/engine/effects-parts.md).
 sim-effects.workspace = true
-# The object and player tables scene extraction reads one way (docs/engine/engine-design.md R-12).
+# The object and player tables scene extraction reads one way (docs/engine/sim-world-design.md).
 sim-bridge = { path = "../sim-bridge", optional = true }
 sim-objects.workspace = true
 sim-players.workspace = true

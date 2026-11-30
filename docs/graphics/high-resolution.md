@@ -2,7 +2,7 @@
 
 Status: Built. The renderer supports independently sized horizontal and vertical raster grids. MSAA and forced anisotropy are not built.
 Code: `crates/platform/gfx/src/raster.rs`, The startup D3D log shows the configured raster and drawable; the window's performance overlay shows the latest presented raster and current drawable.
-Tests: `crates/platform/d3d/tests/render_scale.rs`, `crates/platform/gfx/src/raster.rs`, `crates/extensions/game/src/render_aspect.rs`, `crates/extensions/game/src/lod_distance.rs`.
+Tests: `crates/platform/gfx/src/raster.rs`, `crates/extensions/game/src/render_aspect.rs`, `crates/extensions/game/src/lod_distance.rs`.
 Switch: Resolution, HUD, LOD distance and glyph smoothing are listed in [switches.md](../runtime/switches.md#settings).
 
 The guest keeps drawing a 640x480 frame. The host renders it at a larger, per-axis scaled raster, and presents it at the window's aspect. The one rule: the guest never sees the scale. Every size, viewport, scissor, header and return value stays in guest pixels, and scaling lives below the `d3d::Backend` trait.
@@ -140,13 +140,13 @@ A render-to-texture level is classified by its guest size against the back buffe
 
 ### Mixed-scale sampling
 
-A draw can sample a scaled surface into an unscaled target; the first downsample of a bloom chain does this. A mixed draw runs once at guest size: `ScaledBackend::guest_image` samples the scaled partner to its guest-size handle (`ScaleStats::downsamples`), and a scaled partner that the draw modified is transferred back on the GPU (`crates/platform/d3d/src/scaled/single.rs`, `draw_single`).
+A draw can sample a scaled surface into an unscaled target; the first downsample of a bloom chain does this. A mixed draw runs once at guest size: `ScaledBackend::guest_image` samples the scaled partner to its guest-size handle (`ScaleStats::downsamples`), and a scaled partner that the draw modified is transferred back on the GPU.
 
 The display then composites its own blurred image, keeping highlights aligned with their sources at each raster resolution. The guest texture header supplies the texel dimensions for UV normalisation, and the compositor supplies the final drawable extent after the frame is complete.
 
 ### Depth as a texture
 
-Each camera decodes textures over its own depth or colour attachment. The texture header supplies the guest byte offset, dimensions and pitch or swizzle. The decoder maps each addressed guest texel to the source attachment's physical grid, including subrectangles and headers that reinterpret texaccum or the colour surface drawn over the depth allocation. The GPU paths are `gfx::guest_words::GuestWords` for aligned depth words and `gfx::surface_alias::AliasDecoder` for the other layouts. `crates/platform/d3d/tests/gpu_depth_alias.rs` checks a partial feedback alias against the two cameras at full and three-quarter raster.
+Each camera decodes textures over its own depth or colour attachment. The texture header supplies the guest byte offset, dimensions and pitch or swizzle. The decoder maps each addressed guest texel to the source attachment's physical grid, including subrectangles and headers that reinterpret texaccum or the colour surface drawn over the depth allocation. The GPU paths are `gfx::guest_words::GuestWords` for aligned depth words and `gfx::surface_alias::AliasDecoder` for the other layouts.
 
 Those textures hold packed bits and are point sampled at any scale. A stage that samples one with a linear filter is already wrong at 1x.
 
@@ -168,7 +168,7 @@ At 1x that sliver covers about one pixel centre in sixteen along the seam (retai
 
 **The view does not truncate.** Scaled (`VertexUniforms::shift` above 0), `xvs_fixup` passes x and y through unrounded and the host rasteriser's own sub-pixel precision (at least 8 bits, 1/256 of a host pixel, on Metal and D3D11-class hardware) decides coverage. Two copies a few ulps apart then disagree by about 1e-5 guest pixels, which covers no sample in practice. The built-in pre-transformed shader never truncated. At 1x the expression is unchanged (the `select` takes the truncated value), so the reference, and everything the guest can observe, is identical. The shift's tie-free sampling holds without the grid: host samples sit `(k + 1/4) / s` from a guest pixel centre, so an edge a few ulps off a centre covers the same samples as one on it.
 
-Snapping to 1/16 of a host pixel instead only narrows the sliver. `crates/platform/d3d/tests/seams_gpu.rs` measures it at 2x to 6x; the numbers and the mesh survey are in [the notes](notes/high-resolution-seams-and-text.md).
+Snapping to 1/16 of a host pixel instead only narrows the sliver. The measurement at 2x to 6x and the numbers and the mesh survey are in [the notes](notes/high-resolution-seams-and-text.md).
 
 | Alternative | Why not |
 |---|---|
@@ -180,7 +180,7 @@ A renderer that owns the world geometry (the native renderer) loads the same wel
 
 ### Which grids the native frame owner draws
 
-The frame owner draws a sealed scene on the display's own grid when `RenderScale::replayable_display` accepts it (`crates/platform/gfx/src/raster.rs`): no axis minifies, none magnifies past twice `MAX_SCALE` (12x), and the pixel count is at most `MAX_SCALE` squared times the guest's. Whole numbers are not required; the final copy samples the fractional grid. 3440x1440 is 43/8 across and 3 down, and 5120x1440 is 8 across and 3 down. Both are owned; a window under 640x480 on an axis, or 8x8 or beyond, runs the guest's commands. Private PNG capture (`render.capture`) and `render.parity` draw on the same grid: `DisplaySize::scale` (`crates/extensions/game/src/frame_owner.rs`) takes the grid from the guest's present target to the Swap's surface and applies the same test, so 3440x1440 and 5120x1440 capture. Tests: `ultrawide_outputs_are_replayable_displays`, `captures_accept_the_ultrawide_display_grids`.
+The frame owner draws a sealed scene on the display's own grid when `RenderScale::replayable_display` accepts it (`crates/platform/gfx/src/raster.rs`): no axis minifies, none magnifies past twice `MAX_SCALE` (12x), and the pixel count is at most `MAX_SCALE` squared times the guest's. Whole numbers are not required; the final copy samples the fractional grid. 3440x1440 is 43/8 across and 3 down, and 5120x1440 is 8 across and 3 down. Both are owned; a window under 640x480 on an axis, or 8x8 or beyond, runs the guest's commands. Test: `ultrawide_outputs_are_replayable_displays` (`crates/platform/gfx/src/raster.rs`).
 
 ### Scissor, clears and viewport
 
@@ -220,7 +220,7 @@ At 1x those positions all cover the last pixel exactly as the edge does. Test: `
 
 ## Post-processing
 
-The retail post chain is known by its targets, not by what each pass does: the two 64x64 targets built at `0x14850`, 128x128 and 512x512 targets in the first level, the previous-frame crossfade (`0x002ab270`) and the depth-based fog and distortion pass on the menu. Fixed-size blur targets keep their guest texel grids. Frame-sized intermediates and feedback copies use the display grid (`crates/platform/d3d/src/scaled.rs`).
+The retail post chain is known by its targets, not by what each pass does: the two 64x64 targets built at `0x14850`, 128x128 and 512x512 targets in the first level, the previous-frame crossfade (`0x002ab270`) and the depth-based fog and distortion pass on the menu. Fixed-size blur targets keep their guest texel grids. Frame-sized intermediates and feedback copies use the display grid.
 
 A frame-sized copy bypasses the widget fit in draw resolution. The motion sensor's wash, tint and composite fans (`crates/rewrites/engine/src/ui_backdrop.rs`) draw the sensor at its HUD placement.
 
@@ -305,11 +305,10 @@ All text comes from one texture, the glyph cache ([fonts.md](../formats/fonts.md
 | Detection (`d3d::glyph`, guest side of each draw) | a stage's texture is the glyph cache when it is 2D, `LIN_A4R4G4B4`, 256x256 with one level, and its header is the texture the game's own glyph-cache bitmap names (`[0x4B62AC] + 0x50`); the draw carries the stages as `ResolvedDraw::glyph_cache` |
 | Filter (`shaders::psh::GLYPH_WGSL`) | only where the target's scale is above 1 (`Nv2aShaders::prepare` sets `PixelOptions::glyph`), so a 1x run compiles the programs they always did |
 | Storage | none: the upscale is computed per fragment from the texture the game already uploads, so a glyph the game adds to the cache is sharp on the next draw |
-| Switch | off by default (`d3d::glyph::smoothing_from`); `H2_SMOOTH_TEXT=1` (or `on`, `true`) turns it on; `Device::set_glyph_smoothing` does the same in tests |
 
 The filter reads the 6x6 texels around the sample and rebuilds the edge from the alpha as coverage: a cubic B-spline of the alpha, thresholded at half the local stroke alpha (the same spline through each texel's brightest neighbour) with a ramp one host pixel wide (host pixels per texel from the derivatives). Straight edges keep their position, curves come out round, and thin strokes that never covered a whole texel keep their weight. Where a texel covers at most 1.25 host pixels the guest's own sample is used.
 
-At 2x to 4x the edge position error is 0.19 to 0.39 px against 0.28 to 0.65 px for bilinear and 0.88 to 2.22 px for point, and the area drawn wrong falls to between a quarter and a half of either ([notes](notes/high-resolution-seams-and-text.md)). At 1x the image is byte-identical with the filter on and off (`crates/platform/d3d/tests/glyph_text.rs`).
+At 2x to 4x the edge position error is 0.19 to 0.39 px against 0.28 to 0.65 px for bilinear and 0.88 to 2.22 px for point, and the area drawn wrong falls to between a quarter and a half of either ([notes](notes/high-resolution-seams-and-text.md)). At 1x the image is byte-identical with the filter on and off.
 
 **The atlas.** The text runs the overlay draws use the disc's font data ([fonts.md](../formats/fonts.md)) instead of the game's cache, rasterised once per glyph into the renderer's own pages at the display's density at the guest canvas's exact uniform fit scale (`game::hud_overlay::atlas_for`: 4.5 at 3840x2160, capped at 8), a glyph `round(size * scale)` texels a side (`font::coverage::scaled_size`, `upsample_to_scale`; `game::hud_overlay::fill_glyphs`). The resample is computed once per glyph on the CPU: the coverage read as a Catmull-Rom surface through the texel centres (a one-texel stem keeps its alpha on its centre line), the edge put back where it crosses `font::coverage::EDGE` of the local stroke's alpha, with a ramp one output texel wide. The plan puts each glyph's origin on a whole device pixel and sizes its quad to whole pixels (`native_render::overlay::snap_glyph`), so a page texel is one device pixel (a shadow, a run of its own, snaps by the same rule and lands a whole number of pixels off), so the text keeps the bitmap font's outline at any density, with no magnification of 480p-sized texels and no per-fragment filter cost.
 
@@ -387,14 +386,6 @@ A frame-sized colour target adds four bytes per pixel: 33.2 MB per target at 384
 ## Tests
 
 No test needs a game build. Tests invent their data; captures from the owner's runs stay in `$TMPDIR` and never go into Git. GPU tests skip when no adapter exists.
-
-| File | Covers |
-|---|---|
-| `crates/platform/d3d/tests/render_scale.rs` (headless wgpu) | the guest sees the same answers at every scale; only frame-sized surfaces scale; legacy scale overrides outside 1 to 6 are rejected; frame-sized targets, small targets with the scaled depth buffer, depth-level fills, the depth buffer as a texture and colour over depth memory match the reference downsampled; scale and lighting change at a frame boundary; the stipple mask stays aligned; the E3 shadow-map and `single_copy_*` tests |
-| same file, `fractional_per_axis_surfaces_keep_fullscreen_edges_and_guest_answers`, `fractional_clears_and_scissors_tile_the_same_texels`, `fractional_feedback_preserves_patterned_guest_cells_and_snapshot_lifetime` | unequal fractional axes, including a 149x101 surface for a 64x64 guest frame |
-| `crates/platform/d3d/tests/seams_gpu.rs` | clear-colour pixels inside a mesh with T-junctions and a one-ulp seam, at 2x to 6x |
-| `crates/platform/d3d/tests/glyph_text.rs` | the glyph filter against a synthetic cache |
-| `crates/platform/d3d/tests/gpu_depth_alias.rs`, `external_pass.rs` | depth aliases and external passes through `ScaledBackend` |
 
 Whole-frame retail capture replay has no test coverage.
 

@@ -1,7 +1,7 @@
 //! The tick-row registry: the features that run around the game tick
 //! (`GAME_TICK`, `0x00137fe0`), run by the tick driver at named places
-//! rather than as hooks on the guest function (docs/engine/engine-design.md,
-//! "S-3"; docs/engine/sim-rewrite.md, "The tick driver").
+//! rather than as hooks on the guest function (docs/engine/sim-rewrite.md,
+//! "The tick driver").
 //!
 //! A feature declares a row with [`Builder::tick`](crate::Builder::tick):
 //!

@@ -162,7 +162,6 @@ never races a draw still reading it.
 | default (loose rule) | consecutive draws to one target share a render pass; only counted draws and target switches split | the game |
 | `GfxBackend::set_merge_masks(true)` | the exact rule: a draw whose program can `discard`, and a draw after a partly masked one with a different mask, get a render pass of their own | tests, references |
 | `GfxBackend::set_merge_passes(false)` | one render pass per draw, the exact reference | tests |
-| `H2_GFX_MERGE_CHECK=N` | renders each pending pass of frame N both merged and per draw and prints the differing pixels | diagnosis |
 
 `GfxBackend` encodes a pending pass (consecutive draws to one target) as one
 render pass. Merging roughly doubles the main menu's frame rate. On Apple

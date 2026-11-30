@@ -1,7 +1,7 @@
 # D3D NV2A registers and the boot path
 
 Status: Built. The NV2A register state the device keeps, the register window game code reads, the port-I/O guards and the boot path.
-Code: `crates/platform/d3d/src/device/fragments.rs`, `crates/platform/d3d/src/hw.rs`, `crates/platform/d3d/src/regs.rs`. Tests: `crates/platform/d3d/tests/round6.rs`, `crates/platform/d3d/tests/round5.rs`.
+Code: `crates/rewrites/render-bridge/src/device_state.rs`, `crates/rewrites/render-bridge/src/guest_entries.rs`.
 Switch: none. Part of [d3d.md](d3d.md).
 
 ## Fragments and NV2A registers

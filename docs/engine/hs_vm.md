@@ -435,7 +435,7 @@ calls). For a leaf that has a port (`fn leaf_<address>` in
 (`hs_runtime/host/generated.rs`) and the argument sets of the differential
 (`hs_differential/builtins/generated_cases.rs`: none, valid and stale
 handles, extreme reals, both booleans). A generated body that does not match
-its lifted evaluator in `hs_builtin` goes in `scripts/hs-gen-dropped.txt`.
+its lifted evaluator in `hs_builtin` goes in `scripts/hs-gen-dropped.txt` (new).
 Leaves with no port are listed by callee. `scripts/hs-gen.py --emit --eval
 0xADDR=name` adds evaluators the census does not reach.
 

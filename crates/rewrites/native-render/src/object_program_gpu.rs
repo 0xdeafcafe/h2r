@@ -346,7 +346,7 @@ impl SubpartRanges {
 /// the overlay layer 2 (`layer_pass::OVERLAY_LAYER`, the scene's and the
 /// first person's) and 17 (`layer_pass::BLOOM_LAYER`), and from the sorted list's handlers the camouflage's 18 and 19
 /// and the hologram's 21 (docs/graphics/native-water-fog.md), and the geometry
-/// answer's 15 (docs/graphics/retire-d3d-r2.md, "The draw's answer"). In layer 5 an item whose model has
+/// answer's 15 (docs/graphics/retire-d3d-r2.md, "R2's answer"). In layer 5 an item whose model has
 /// a PRT block draws its pass's PRT variant ([`LitLayerPass::prt`]) with
 /// the stream and constants the geometry draw adds
 /// (`frame_scene::PrtStream`).

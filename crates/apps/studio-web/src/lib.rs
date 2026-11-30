@@ -11,7 +11,7 @@
 use wasm_bindgen::prelude::wasm_bindgen;
 
 /// Rust and the `imgui-sys-v1` provider allocate from one shared memory
-/// through the provider's allocator (dear-imgui-rs docs/WASM.md).
+/// through the provider's allocator (the dear-imgui-rs WASM guide).
 #[global_allocator]
 static ALLOCATOR: dear_imgui_rs::sys::WasmProviderAllocator = dear_imgui_rs::sys::WasmProviderAllocator;
 

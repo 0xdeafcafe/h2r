@@ -263,7 +263,7 @@ The native pass compiles the selected vertex program (`vrtx`) and pixel shader d
 
 ### Wired into the game
 
-**`d3d` external pass.** World and object replacements use the ordered reservation in [native-renderer.md](native-renderer.md), "Admission". `Device::request_external_pass` schedules legacy passes at the next push-buffer drain. `crates/platform/d3d/tests/external_pass.rs` covers both entry points, direct and threaded recording, scaled attachment refusal and replay.
+**`d3d` external pass.** World and object replacements use the ordered reservation in [native-renderer.md](native-renderer.md), "Admission".
 
 **The feature `native-world`** (`crates/rewrites/render-bridge/src/native_world.rs`). `LAYER_DRAW` is an opaque point, so the hook is one observer before it:
 

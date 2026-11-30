@@ -421,7 +421,7 @@ scanout of the same image. The window projects marks over the finished
 frame. Hidden edges show at full strength, with the same styling as
 visible edges. The candidate style uses dashes. `xray` has no effect
 (`crates/rewrites/render-bridge/src/scene_step.rs`,
-`crates/platform/d3d/src/present_camera.rs`,
+`crates/platform/gfx/src/present_camera.rs`,
 `crates/apps/app/src/frame.rs`, `crates/apps/app/src/overlay/marks.rs`).
 
 `drawn: true` reports a current genuine projection. The window presents
@@ -434,7 +434,7 @@ drawn on in-between frames (60 and 120 fps), from the source image's
 samples if it carries the current lease's marks, with the camera the
 frame drew each view with
 ([high-framerate.md](../game/high-framerate.md), "World marks on made frames";
-`crates/platform/d3d/src/present_camera.rs`,
+`crates/platform/gfx/src/present_camera.rs`,
 `crates/apps/cli/src/play_cmd.rs`, `crates/apps/app/src/shell.rs`).
 
 A shell pause or paused Theater playback blocks the guest loop, so
@@ -527,7 +527,7 @@ the world with ([high-framerate.md](../game/high-framerate.md), "World
 marks on made frames"). The window draws
 all visible samples together in a 2D pass over the finished frame.
 There is no depth test, so hidden edges draw at full strength
-(`crates/platform/d3d/src/present_camera.rs`,
+(`crates/platform/gfx/src/present_camera.rs`,
 `crates/apps/app/src/overlay/marks.rs`, `crates/apps/app/src/shell.rs`).
 
 An inactive producer costs an atomic poll. When all producers are

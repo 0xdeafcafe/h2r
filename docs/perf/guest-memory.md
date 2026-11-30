@@ -145,16 +145,6 @@ Every transfer that leaves generated code goes through the runner
   (`crates/runtime/timeline/src/lib.rs`), which frame stats call at every phase
   switch.
 
-### The D3D write barrier
-
-Every D3D entry is wrapped by `boot::d3d_glue::barrier_handler`
-(`crates/extensions/game/src/d3d_glue.rs`): it drains the watch, then invokes the
-entry's own handler in place, so a D3D call costs one runner transfer. The
-guest sees the same registers, memory and return; the dead stack word under
-the caller's `ESP` keeps the caller's return address. Nothing is drained on
-return, so stores made while an entry calls guest code reach the device at
-the next entry. Test: `crates/apps/boot/tests/write_barrier.rs`.
-
 ### Counters
 
 `ExecCtx::enable_profiling(true)` turns on per-context counters

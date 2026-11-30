@@ -22,7 +22,7 @@ studio = { path = "../studio", default-features = false, features = ["web"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 # The provider allocator: Rust and the imgui-sys-v1 provider share one memory
-# (dear-imgui-rs docs/WASM.md).
+# (the dear-imgui-rs WASM guide).
 dear-imgui-rs = { version = "0.23", features = ["wasm"] }
 wasm-bindgen = "0.2.130"
 

@@ -1,7 +1,7 @@
 # Native renderer: admission
 
 Status: Built. Sub-page of [native-renderer.md](native-renderer.md).
-Code: `crates/platform/d3d/src/device.rs` and `crates/platform/d3d/src/backend.rs` (`DrawAdmission`, `prepare_external_pass`, `Backend::prepare_external`). Tests: `crates/platform/d3d/tests/external_pass.rs`.
+Code: `crates/rewrites/render-bridge/src/guest_entries.rs`, `crates/rewrites/native-render/src/frame_owner.rs`.
 Switch: `impl.render.native` (on), listed in [switches.md](../runtime/switches.md).
 
 Admission is how a native stage takes a guest draw. The device shows each
