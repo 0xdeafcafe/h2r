@@ -57,7 +57,7 @@ const MAX_STEPS: u64 = 50_000_000;
 pub enum RigError {
     #[error("no XBE: set H2_XBE or put default.xbe in disc/")]
     NoXbe,
-    #[error("fixture {}: {1}", .0.display())]
+    #[error("fixture {path}: {why}", path = .0.display(), why = .1)]
     Fixture(PathBuf, String),
     #[error("the feature plan: {0}")]
     Plan(String),
