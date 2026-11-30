@@ -318,6 +318,40 @@ pub async fn f1e5240(cx: &mut AiCx<'_>, actor: Handle) -> u32 {
     call(cx, 0x1e5240, &[(Reg::Esi, actor.raw())], &[]).await.eax
 }
 
+/// `262b40` (stack 0 a handle, `ret 4`): the element of the scenario's block the handle names, as a guest pointer;
+/// zero for none. A handle with bit 15 of its high word set is another function's (`26e030`).
+pub async fn f262b40(cx: &mut AiCx<'_>, handle: u32) -> u32 {
+    call(cx, 0x262b40, &[], &[handle]).await.eax
+}
+
+/// `1b6070` (`ecx` a prop, stack 0 and 1 the low and high words of a handle, `ret 8`): whether the prop's list of
+/// handles (`+0x3e`, `+0x53` of them) holds the handle (`al`).
+pub async fn f1b6070(cx: &mut AiCx<'_>, prop: u32, low: u16, high: u16) -> bool {
+    call(cx, 0x1b6070, &[(Reg::Ecx, prop)], &[u32::from(low), u32::from(high)]).await.eax as u8 != 0
+}
+
+/// `1b0710` (`eax` an object, `ecx` an actor, `edx` a pointer to a float written, `esi` a pointer to another
+/// written): the reach `edx` takes (16 when the object's word `+0x1fc` and the actor's `+0x26c` are both none,
+/// else 100) and that times 2.25 (`esi`).
+pub async fn f1b0710(cx: &mut AiCx<'_>, object: u32, actor: Handle) -> (f32, f32) {
+    let mut mem = [Some(Mem::new(Slot::Reg(Reg::Edx), &[0])), Some(Mem::new(Slot::Reg(Reg::Esi), &[0]))];
+    call_mem(cx, 0x1b0710, &[(Reg::Eax, object), (Reg::Ecx, actor.raw())], &[], &mut mem).await;
+    let out = |m: &Option<Mem>| f32::from_bits(m.as_ref().expect("the block comes back").words[0]);
+    (out(&mem[0]), out(&mem[1]))
+}
+
+/// `267a80` (`edx` a pointer to a point, `esi` a pointer to a start, `edi` a pointer to a direction: three
+/// floats each, read; `ecx` a pointer to a float written, or none; stack 0 a pointer to a vector written, or
+/// none, `ret 4`): how the point lies against the line from the start along the direction, the code in `eax`
+/// (0 to 2) and the distance (`ecx`, 0 when the callee stops early). This binding passes no vector out.
+pub async fn f267a80(cx: &mut AiCx<'_>, point: u32, start: u32, direction: u32, wants_distance: bool) -> (u32, f32) {
+    let mut mem: Vec<Option<Mem>> = if wants_distance { vec![Some(Mem::new(Slot::Reg(Reg::Ecx), &[0]))] } else { Vec::new() };
+    let regs = [(Reg::Edx, point), (Reg::Esi, start), (Reg::Edi, direction)];
+    let ret = call_mem(cx, 0x267a80, &regs, &[0], &mut mem).await;
+    let distance = mem.first().and_then(Option::as_ref).map_or(0.0, |m| f32::from_bits(m.words[0]));
+    (ret.eax, distance)
+}
+
 /// `266640` (stack 0 an actor).
 pub async fn f266640(cx: &mut AiCx<'_>, actor: Handle) {
     call(cx, 0x266640, &[], &[actor.raw()]).await;
@@ -1056,17 +1090,31 @@ pub async fn f26b750(cx: &mut AiCx<'_>, clump: u32, counts: &mut [f32; 13], cumu
 }
 
 /// `25f7b0` (stack 0 an actor, stack 1 a context, stack 2 a candidate; `ret 0xc`): the candidate's
-/// extra scoring for a context whose kind word is 5 (lane 19's window).
+/// extra scoring for a context whose kind word is 5 (`props::first::f25f7b0`).
 pub async fn f25f7b0(cx: &mut AiCx<'_>, actor: Handle, ctx: u32, cand: u32) {
-    call(cx, 0x25f7b0, &[], &[actor.raw(), ctx, cand]).await;
+    crate::props::first::f25f7b0(cx, actor.raw(), ctx, cand).await;
 }
 
-/// The first callback table's row at `function` (`0x44ad94`: `25dd50` `25e430` `25e780` `25e800` `25eb00`
-/// `25eb70` `25ec90` `25ed60` `25edd0` `25eea0` `25f290`, lane 19's), called as `260060` calls it: stack 0 the
-/// actor, stack 1 the context (`edi`), stack 2 the flag, stack 3 the candidate (`ebx`). Lane 19's ports
-/// replace the arms of a `match` here as they land.
+/// The first callback table's row at `function` (`0x44ad94`), called as `260060` calls it: stack 0 the actor,
+/// stack 1 the context (`edi`), stack 2 the flag, stack 3 the candidate (`ebx`). Every row is a port
+/// (`perception::f25dd50`, `props::first`).
 pub async fn props_first_table(cx: &mut AiCx<'_>, function: u32, ctx: u32, cand: u32, actor: Handle, flag: u32) {
-    call(cx, function, &[(Reg::Edi, ctx), (Reg::Ebx, cand)], &[actor.raw(), ctx, flag, cand]).await;
+    use crate::props::first as p;
+    let (a, n) = (actor.raw(), flag as i16);
+    match function {
+        0x25dd50 => crate::perception::f25dd50(cx, actor, ctx, n, cand).await,
+        0x25e430 => p::f25e430(cx, a, ctx, n, cand).await,
+        0x25e780 => p::f25e780(cx, a, ctx, n, cand),
+        0x25e800 => p::f25e800(cx, a, ctx, n, cand).await,
+        0x25eb00 => p::f25eb00(cx, a, ctx, n, cand),
+        0x25eb70 => p::f25eb70(cx, a, ctx, n, cand),
+        0x25ec90 => p::f25ec90(cx, a, ctx, n, cand),
+        0x25ed60 => p::f25ed60(cx, a, ctx, n, cand),
+        0x25edd0 => p::f25edd0(cx, a, ctx, n, cand),
+        0x25eea0 => p::f25eea0(cx, a, ctx, n, cand).await,
+        0x25f290 => p::f25f290(cx, a, ctx, n, cand).await,
+        _ => panic!("sim-ai: 0x{function:x} is not a row of the first props table (0x44ad94)"),
+    }
 }
 
 /// `29e050` (`eax` a pointer to the point the look starts at, `ebx` an actor's word `+0x26c`, stack 0 a

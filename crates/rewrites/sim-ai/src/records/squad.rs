@@ -8,6 +8,8 @@ guest_layout::record! {
         o2 @ 0x2: u8,
         /// How many actors the squad holds (`1c8700`, `1c88c0`).
         o0a @ 0xa: i16,
+        /// The object `25f290` reads the squad's anchor from (`+0x80`), none when the squad has none.
+        o80 @ 0x80: u32,
         /// The squad's word the hand-off (`1c7bb0`) clears when it asks (`203cc0`).
         o28 @ 0x28: u16,
         /// `272a00`: the scenario squad's index, -1 for none.

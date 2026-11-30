@@ -27,9 +27,9 @@ mod lifecycle;
 mod oracle;
 mod notices;
 mod orders;
+mod props;
 mod pair_timers;
 mod path;
-mod props;
 mod perception;
 mod script_commands;
 mod seed;
@@ -83,6 +83,7 @@ pub fn all_cases() -> Vec<(&'static str, Vec<Case>)> {
         ("script_commands", script_commands::cases()),
         ("behaviour::table", behaviour::table::cases()),
         ("behaviour::joint", behaviour::joint::cases()),
+        ("props::first", props::first::cases()),
         ("behaviour::action", behaviour::action::cases()),
     ]
 }

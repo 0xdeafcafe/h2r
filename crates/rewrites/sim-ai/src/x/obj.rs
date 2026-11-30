@@ -153,8 +153,14 @@ pub async fn fb58c0(cx: &mut AiCx<'_>, word: u32, mask: u32) {
 /// `cb500` (stack: the unit, four words, a pointer to three floats, written; `ret` by the callee): the unit's
 /// position for the four words `1e3b00` was given.
 pub async fn fcb500(cx: &mut AiCx<'_>, unit: u32, words: [u32; 4]) -> [f32; 3] {
+    fcb500_local(cx, unit, words, None).await
+}
+
+/// `cb500` as [`fcb500`], with the third of the four words (stack 3) a pointer to a vector the port holds: `local`
+/// is that vector, passed by address in place of the word.
+pub async fn fcb500_local(cx: &mut AiCx<'_>, unit: u32, words: [u32; 4], local: Option<[f32; 3]>) -> [f32; 3] {
     let stack = [unit, words[0], words[1], words[2], words[3], 0];
-    let mut mem = [Some(Mem::new(Slot::Stack(5), &[0; 3]))];
+    let mut mem = [Some(Mem::new(Slot::Stack(5), &[0; 3])), local.and_then(|v| vec3(Slot::Stack(3), v))];
     call_mem(cx, 0xcb500, &[], &stack, &mut mem).await;
     mem[0].as_ref().expect("the block comes back").to_floats::<3>()
 }

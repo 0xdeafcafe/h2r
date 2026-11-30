@@ -111,6 +111,7 @@ pub fn all_ports() -> Vec<(&'static str, &'static [Port])> {
         ("script_commands", script_commands::PORTS),
         ("behaviour::table", behaviour::table::PORTS),
         ("behaviour::joint", behaviour::joint::PORTS),
+        ("props::first", props::first::PORTS),
         ("behaviour::action", behaviour::action::PORTS),
     ]
 }
@@ -155,6 +156,7 @@ pub fn all_entries() -> Vec<(&'static str, &'static [Entry])> {
         ("script_commands", script_commands::ENTRIES),
         ("behaviour::table", behaviour::table::ENTRIES),
         ("behaviour::joint", behaviour::joint::ENTRIES),
+        ("props::first", props::first::ENTRIES),
         ("behaviour::action", behaviour::action::ENTRIES),
     ]
 }

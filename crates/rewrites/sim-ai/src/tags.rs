@@ -186,6 +186,12 @@ impl Decode for KeyedWeapon {
             CharWeapon {
                 flags: u8_at(&b, 0x0),
                 f0c: f32_at(&b, 0xc),
+                f14: f32_at(&b, 0x14),
+                f18: f32_at(&b, 0x18),
+                f24: f32_at(&b, 0x24),
+                f28: f32_at(&b, 0x28),
+                f2c: f32_at(&b, 0x2c),
+                f30: f32_at(&b, 0x30),
                 f58: f32_at(&b, 0x58),
                 f5c: f32_at(&b, 0x5c),
                 f8c: f32_at(&b, 0x8c),
@@ -272,6 +278,14 @@ pub struct CharWeapon {
     pub flags: u8,
     /// `+0xc`: the range the weapon adds to it.
     pub f0c: f32,
+    /// `+0x14` and `+0x18`: the pair `25eea0` starts from (`+0x18` is also `265d30`'s for stance 0).
+    pub f14: f32,
+    pub f18: f32,
+    /// `+0x24` and `+0x28`: the pair it takes for stance 1; `+0x2c` and `+0x30`: the pair for stance 2.
+    pub f24: f32,
+    pub f28: f32,
+    pub f2c: f32,
+    pub f30: f32,
     /// `+0x58`: the firing chance, clamped to `0.1..=0.6`.
     pub f58: f32,
     /// `+0x5c`: the reload speed scale, clamped to `0.8..=1.3`; zero draws one.

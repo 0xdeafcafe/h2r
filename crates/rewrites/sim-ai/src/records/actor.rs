@@ -84,6 +84,8 @@ guest_layout::record! {
         /// Set by `1e0850` when the unit's held weapon has a word at `+0x2f4` other than none.
         o22a @ 0x22a: u8,
         o225 @ 0x225: u8,
+        /// The point the actor looks from: the origin of `25f7b0`'s sight line.
+        o22c @ 0x22c: [f32; 3],
         /// The actor's position (`1ca2d0`).
         o238 @ 0x238: [f32; 3],
         /// The location `1e1500` finds for the actor: leaf (none), cluster, bsp.
