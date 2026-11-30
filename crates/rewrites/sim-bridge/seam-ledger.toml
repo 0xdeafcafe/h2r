@@ -43,8 +43,9 @@
 # 16 lines for each of the three. Rows 6,
 # 7, 17 and 22 declare the engine's update `0x15c150`, the results' two calls,
 # the round's seven leaves and the engine's state virtual, and the
-# policy's AI blocker, eight safety queries and retail's save `0x12b790`
-# (which reads every store). The envelope
+# policy's AI blocker, seven guest safety queries and retail's save `0x12b790`
+# (which reads every store); the eighth query, the effects' `0x1778d0` with
+# `0x17ae50` and `0x17aec0`, is `sim_effects::safety` over the stores. The envelope
 # (`engine::sim_tick::ENVELOPE`, outside `SYSTEMS`) declares the callees of
 # `engine::envelope`. The run gate `0x68250` is Rust (`envelope::run_gate`). The gather change `0x68350` is Rust too (`engine::record_callees`). The build's other gather callees, the edit point `0x683a0` and the
 # close's one callee, the send `0x860b0`, touches no store. The apply is `sim_players::apply_input`
@@ -156,11 +157,11 @@ physics = 28
 anim = 0
 players = 61
 sound = 0
-effects = 4
+effects = 3
 ai = 211
 scripts = 0
 ext = 0
 lights = 2
-game = 27
+game = 26
 input = 0
 seats = 16

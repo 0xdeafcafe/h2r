@@ -165,6 +165,15 @@ fn ours_row(row: &'static engine::sim_tick::System, mem: &FlatMemory, g: FakeGue
             world
                 .attach(Box::new(sim_game::GameStore(std::sync::Arc::clone(&game))))
                 .unwrap();
+            // The save policy's effects query reads the effects, objects and
+            // players stores (empty here: no effect is near a unit).
+            world.attach(Box::new(sim_players::PlayersState::default())).unwrap();
+            world
+                .attach(Box::new(sim_effects::table::EffectsStore(std::sync::Arc::default())))
+                .unwrap();
+            world
+                .attach(Box::new(sim_objects::store::ObjectStore(std::sync::Arc::default())))
+                .unwrap();
             engine::game_seam::run_row(&cx, &mut world, &game, row, &tick).await?;
             Ok(entry::Ret::new(0, 0))
         })
@@ -795,8 +804,9 @@ fn object_list_update_matches_lifted() {
 }
 
 /// Phase 22, `0x226270` and `0x2262d0` lifted, the save, the AI's query
-/// and the eight subsystem queries stubbed (each answering 0: safe, and
-/// the AI's 0 names actor 0).
+/// and the seven guest subsystem queries stubbed (each answering 0: safe,
+/// and the AI's 0 names actor 0). The effects query `0x1778d0` runs lifted
+/// over an empty effects array, as Rust answers it over an empty store.
 #[test]
 fn game_save_policy_matches_lifted() {
     use engine::game_seam::policy::GUEST_CALLS;
@@ -814,6 +824,8 @@ fn game_save_policy_matches_lifted() {
     put_u32(&mut ram, ACTORS, AI);
     put_u32(&mut ram, AI + 0x44, AI + 0x100);
     put_u32(&mut ram, AI + 0x100 + 0x18, 0x55);
+    // The effects array: no live element (the count at `+0x38` is 0).
+    put_u32(&mut ram, 0x004e_a93c, 0x0060_5000);
     put(&mut ram, T + 2, &30u16.to_le_bytes());
     put_u32(&mut ram, T + 4, (1.0f32 / 30.0).to_bits());
     put_u32(&mut ram, T + 8, 9000);

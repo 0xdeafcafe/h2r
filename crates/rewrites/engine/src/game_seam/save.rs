@@ -11,8 +11,9 @@
 //! `[[0x51ebf8]]`), and [`env`] is what the row reads from the clock, the
 //! constants and the guest's flags. The seams of the row's body are the
 //! other subsystems' work, its callees ([`super::rows`]): the AI's
-//! `0x1ca2d0` and eight subsystems' safety queries, each told `0x4701fc`,
-//! which they write; and the save module (`0x12b790`, retail's checkpoint,
+//! `0x1ca2d0` and seven subsystems' safety queries, each told `0x4701fc`,
+//! which they write (the eighth, the effects' `0x1778d0`, is
+//! `sim_effects::safety`, told nothing); and the save module (`0x12b790`, retail's checkpoint,
 //! until the hash and save cutover). The shield top-up of every player's
 //! unit (`0x2262d0`) is [`top_up`], a write into the players' and objects'
 //! memory made in the call's frame until the objects are the World's.
@@ -34,8 +35,9 @@ pub const AI_BLOCKER: u32 = 0x001c_a2d0;
 /// The safety queries, in call order: objects, projectiles, effects,
 /// units, players, players, and the two after the players' byte.
 pub const QUERIES: [u32; 8] = [0x000f_a9a0, 0x0010_ca00, 0x0017_78d0, 0x000c_c170, 0x0014_df40, 0x0014_deb0, 0x000f_7a60, 0x000f_7ca0];
-/// The queries without an argument.
-pub const NO_ARG: u32 = 0x0017_78d0;
+/// The effects query's place in [`QUERIES`]: `sim_effects::safety`, not a
+/// guest call.
+pub const EFFECTS_QUERY: usize = 2;
 pub const WORLD: u32 = 0x0051_0c50;
 pub const TIME: u32 = guest_layout::points::GAME_TIME.base;
 pub const ENGINE: u32 = super::engine::ENGINE;
