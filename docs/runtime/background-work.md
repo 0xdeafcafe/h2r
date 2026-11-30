@@ -32,7 +32,11 @@ starts lowers itself.
 - A job that must wait for a service's answer calls
   `background::recv(&receiver)`: natively `recv`, in the browser it gives
   the services their messages until the answer comes, and errs when none
-  had any and none came. It runs no queued job, since its caller may hold
+  had any and none came. A service's handler may wait so too (the
+  first-person and object loads wait on the map retire worker's fence):
+  each service leaves its place only while its own handler runs, so the
+  wait runs every other service and skips only those already running
+  further up the stack. It runs no queued job, since its caller may hold
   a lock a job takes (a map-load lane). `render_bridge::map_load::finish`,
   which holds none, runs the whole queue between its polls.
 - `background::on_run` names each browser job and service batch as it

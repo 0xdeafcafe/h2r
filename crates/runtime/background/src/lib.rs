@@ -258,28 +258,34 @@ mod page {
     }
 
     /// Gives each service what has reached it: whether any had messages.
+    /// Each is taken out of its place only while it runs, so a handler that
+    /// waits on another service ([`recv`] inside a handler, as a map load
+    /// waits on the retire worker) runs that one; only a service already
+    /// running further up the stack is skipped.
     fn run_services() -> bool {
         let mut ran = false;
-        // Taken out while they run: a handler may start another service.
-        let services = std::mem::take(&mut *lock(&SERVICES));
-        let kept: Vec<_> = services
-            .into_iter()
-            .filter_map(|mut service| {
-                let (live, handled) = service();
-                ran |= handled;
-                live.then_some(service)
-            })
-            .collect();
-        let mut all = lock(&SERVICES);
-        let started = std::mem::replace(&mut *all, kept);
-        all.extend(started);
+        // A copy of the list: a handler may start another service.
+        let places: Vec<Place> = lock(&SERVICES).clone();
+        for place in places {
+            let taken = lock(&place).take();
+            let Some(mut service) = taken else { continue };
+            let (live, handled) = service();
+            ran |= handled;
+            if live {
+                *lock(&place) = Some(service);
+            } else {
+                lock(&SERVICES).retain(|p| !Arc::ptr_eq(p, &place));
+            }
+        }
         ran
     }
 
     /// A service's turn: whether it lives on, and whether it had messages.
     type Service = Box<dyn FnMut() -> (bool, bool) + Send>;
+    /// Where a service waits between turns: empty while it runs.
+    type Place = Arc<Mutex<Option<Service>>>;
 
-    static SERVICES: Mutex<Vec<Service>> = Mutex::new(Vec::new());
+    static SERVICES: Mutex<Vec<Place>> = Mutex::new(Vec::new());
 
     pub fn serve<T: Send + 'static>(
         name: String,
@@ -307,7 +313,7 @@ mod page {
             }
             (!gone, handled)
         };
-        lock(&SERVICES).push(Box::new(service));
+        lock(&SERVICES).push(Arc::new(Mutex::new(Some(Box::new(service)))));
     }
 
     impl<T: Send> Job<T> {
@@ -409,6 +415,29 @@ mod page {
             assert!(!job.is_finished(), "a recv runs services, not jobs");
             run_queued();
             assert!(job.is_finished());
+
+            // A handler that waits on another service runs it: a load
+            // waiting on the retire worker's fence from inside its own turn.
+            let (to_fence, fences) = mpsc::channel::<mpsc::Sender<()>>();
+            serve("fence".into(), fences, |batch| {
+                for done in batch {
+                    let _ = done.send(());
+                }
+                crate::Flow::Continue
+            });
+            let (to_load, loads) = mpsc::channel::<()>();
+            static LOADED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+            serve("load".into(), loads, move |_| {
+                let (done, wait) = mpsc::channel();
+                to_fence.send(done).unwrap();
+                LOADED.store(recv(&wait).is_ok(), Ordering::SeqCst);
+                crate::Flow::Continue
+            });
+            to_load.send(()).unwrap();
+            run_queued();
+            assert!(LOADED.load(Ordering::SeqCst), "the nested wait ran the fence's service");
+            drop(to_load);
+            run_queued();
 
             let (_kept, never) = mpsc::channel::<u32>();
             assert!(recv(&never).is_err(), "nothing can send it");
