@@ -503,6 +503,9 @@ pub struct Counters {
     pub rejected_full: u64,
     /// Admitted with no permutation length: ended on the start tick.
     pub refused_no_length: u64,
+    /// Admitted with a length under half a tick: it plays out on its
+    /// first step, and a loop segment of it moves the chain on at once.
+    pub zero_length: u64,
     /// Finishes by [`Reason`], in [`Reason::ALL`] order.
     pub ended: [u64; 5],
 }
@@ -709,7 +712,13 @@ impl Sounds {
         };
         let selection = Selection { range, permutation, chunk: 0 };
         let end = match length_ms(tags, tag, selection) {
-            Some(ms) => Some(end_tick(tick, ms)),
+            Some(ms) => {
+                let end = end_tick(tick, ms);
+                if end == tick {
+                    self.counters.zero_length += 1;
+                }
+                Some(end)
+            }
             None => {
                 self.counters.refused_no_length += 1;
                 Some(tick)

@@ -400,6 +400,7 @@ impl Table {
             ("sound.rejected_silent", c.rejected_silent),
             ("sound.rejected_full", c.rejected_full),
             ("sound.refused_no_length", c.refused_no_length),
+            ("sound.zero_length", c.zero_length),
             ("sound.draws", l.draws),
             ("sound.owner_guest_writes", l.owner.guest_writes),
             ("sound.pool_reads", l.pool_reads),
