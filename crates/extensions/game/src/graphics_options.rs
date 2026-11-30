@@ -334,14 +334,16 @@ mod tests {
     }
 
     /// The page offers the Reflections values whose stage is built:
-    /// Retail and Planar (`native_render::frame_graph::mirror`), not Full.
+    /// Retail, Planar (`native_render::frame_graph::mirror`) and Full
+    /// (`native_render::frame_graph::reflections`).
     #[test]
-    fn the_page_offers_planar_and_not_full() {
+    fn the_page_offers_planar_and_full() {
         let page = include_str!("../../../../content/ui/settings/graphics.yaml");
         let offered = |label: &str| page.lines().any(|l| l.trim_start().starts_with("- {") && l.contains(&format!("label: \"{label}\"")));
         assert_eq!(choice_name(&REFLECTIONS, 1), Some("planar"));
         assert!(offered("Planar"));
-        assert!(!offered("Full"));
+        assert_eq!(choice_name(&REFLECTIONS, 2), Some("full"));
+        assert!(offered("Full"));
     }
 
     /// The page's rows are the seven settings, the preset first, each
@@ -353,7 +355,7 @@ mod tests {
         let offered = |def: &Def| rows.iter().find(|r| r.def.key == def.key).unwrap().offered;
         assert_eq!(offered(&PRESET), [0, 1, 2], "Retail, Enhanced and Custom");
         assert_eq!(offered(&SHADOWS), [0, 1, 2], "Retail, High and Ultra");
-        assert_eq!(offered(&REFLECTIONS), [0, 1], "not Full");
+        assert_eq!(offered(&REFLECTIONS), [0, 1, 2], "Retail, Planar and Full");
         assert_eq!(offered(&TEXTURE_FILTERING), [0, 1, 2, 3]);
         assert_eq!(offered(&AMBIENT_OCCLUSION), [0, 1], "Off and Contact");
         let doc = SettingsDoc::parse("graphics", PAGE_FILE).unwrap();

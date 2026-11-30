@@ -60,6 +60,143 @@ pub(crate) fn plan(ops: &[FrameOp], cameras: &Cameras, options: RenderOptions, m
     out
 }
 
+/// Whether `program` reads the march's resources (group 2): its cube
+/// reflections are marked ([`crate::program::march_scope`]).
+pub(crate) fn marches(program: &crate::program::MaterialProgram) -> bool {
+    program.pixel_options.ssr != 0
+}
+
+/// The march's bind group layout, one per device: what a marching
+/// program's pipeline layout holds as group [`shaders::psh::ssr::GROUP`].
+pub(crate) fn layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
+    shared(device).layout.clone()
+}
+
+struct Shared {
+    device: wgpu::Device,
+    layout: wgpu::BindGroupLayout,
+    /// What a draw outside a frame with copies binds: a view of all
+    /// zeros, whose march finds nothing, so the cube answers as retail's.
+    nothing: wgpu::BindGroup,
+}
+
+static SHARED: std::sync::Mutex<Vec<std::sync::Arc<Shared>>> = std::sync::Mutex::new(Vec::new());
+
+fn shared(device: &wgpu::Device) -> std::sync::Arc<Shared> {
+    use shaders::psh::ssr::{COLOUR_BINDING, DEPTH_BINDING, VIEW_BINDING};
+    let mut all = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(s) = all.iter().find(|s| &s.device == device) {
+        return s.clone();
+    }
+    let entry = |binding, ty| wgpu::BindGroupLayoutEntry { binding, visibility: wgpu::ShaderStages::FRAGMENT, ty, count: None };
+    let texture = |sample_type| wgpu::BindingType::Texture {
+        sample_type,
+        view_dimension: wgpu::TextureViewDimension::D2,
+        multisampled: false,
+    };
+    let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("reflection march"),
+        entries: &[
+            entry(COLOUR_BINDING, texture(wgpu::TextureSampleType::Float { filterable: false })),
+            entry(DEPTH_BINDING, texture(wgpu::TextureSampleType::Depth)),
+            entry(
+                VIEW_BINDING,
+                wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: wgpu::BufferSize::new(shaders::psh::ssr::UNIFORM_SIZE as u64),
+                },
+            ),
+        ],
+    });
+    let texel = |label, format: wgpu::TextureFormat| {
+        device
+            .create_texture(&wgpu::TextureDescriptor {
+                label: Some(label),
+                size: wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            })
+            .create_view(&wgpu::TextureViewDescriptor {
+                aspect: if format.has_depth_aspect() { wgpu::TextureAspect::DepthOnly } else { wgpu::TextureAspect::All },
+                ..Default::default()
+            })
+    };
+    let colour = texel("reflection march: no colour", super::targets::COLOUR_FORMAT);
+    let depth = texel("reflection march: no depth", super::targets::DEPTH_FORMAT);
+    let view = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("reflection march: no view"),
+        size: shaders::psh::ssr::UNIFORM_SIZE as u64,
+        usage: wgpu::BufferUsages::UNIFORM,
+        mapped_at_creation: false,
+    });
+    let nothing = group_of(device, &layout, &colour, &depth, &view);
+    let made = std::sync::Arc::new(Shared { device: device.clone(), layout, nothing });
+    all.push(made.clone());
+    made
+}
+
+fn group_of(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    colour: &wgpu::TextureView,
+    depth: &wgpu::TextureView,
+    view: &wgpu::Buffer,
+) -> wgpu::BindGroup {
+    use shaders::psh::ssr::{COLOUR_BINDING, DEPTH_BINDING, VIEW_BINDING};
+    device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("reflection march"),
+        layout,
+        entries: &[
+            wgpu::BindGroupEntry { binding: COLOUR_BINDING, resource: wgpu::BindingResource::TextureView(colour) },
+            wgpu::BindGroupEntry { binding: DEPTH_BINDING, resource: wgpu::BindingResource::TextureView(depth) },
+            wgpu::BindGroupEntry { binding: VIEW_BINDING, resource: view.as_entire_binding() },
+        ],
+    })
+}
+
+thread_local! {
+    /// The group the stage recording on this thread binds ([`bind`]).
+    static CURRENT: std::cell::RefCell<Option<wgpu::BindGroup>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Holds [`bind`]'s group until it is dropped.
+pub struct Bound(Option<wgpu::BindGroup>);
+
+impl Drop for Bound {
+    fn drop(&mut self) {
+        CURRENT.with(|c| *c.borrow_mut() = self.0.take());
+    }
+}
+
+/// Until the result is dropped, the marching programs the stage recording
+/// on this thread draws bind `t`'s copies (`ExternalAttachments::reflections`).
+/// A frame without copies (Reflections below Full) binds a view that finds
+/// nothing.
+pub fn bind(t: &ExternalAttachments) -> Bound {
+    let group = t.reflections.as_ref().map(|c| group_of(&t.device, &layout(&t.device), &c.colour, &c.depth, &c.view));
+    Bound(CURRENT.with(|c| std::mem::replace(&mut *c.borrow_mut(), group)))
+}
+
+/// The group a program that marches draws with when no stage binds one
+/// ([`bound`]): a view that finds nothing. Made with the program.
+pub(crate) fn no_march(device: &wgpu::Device) -> wgpu::BindGroup {
+    shared(device).nothing.clone()
+}
+
+/// The march's group of a draw of a program whose `fallback` is
+/// [`no_march`] (`None` for a program that does not march), for its
+/// packet: the stage's ([`bind`]), else the fallback.
+pub(crate) fn bound(fallback: Option<&wgpu::BindGroup>) -> Option<gfx::BoundGroup> {
+    let fallback = fallback?;
+    let group = CURRENT.with(|c| c.borrow().clone()).unwrap_or_else(|| fallback.clone());
+    Some(gfx::BoundGroup::new(shaders::psh::ssr::GROUP, group))
+}
+
 /// The march's view for `camera` drawing the viewport `rect` (target
 /// texels): its basis takes a world direction to view space, its
 /// projection is the one the passes draw with, and the depth copy holds

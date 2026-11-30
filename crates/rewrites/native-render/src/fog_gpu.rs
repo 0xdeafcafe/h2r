@@ -1409,7 +1409,8 @@ impl FogSet {
                     .entry(pipeline.clone())
                     .or_insert_with(|| gfx::compile::Pending::ready(Some(pipeline.clone())))
                     .clone();
-                let groups = vec![BoundGroup { index: 0, group: uniforms, offsets }, BoundGroup::new(1, textures.clone())];
+                let mut groups = vec![BoundGroup { index: 0, group: uniforms, offsets }, BoundGroup::new(1, textures.clone())];
+                groups.extend(crate::frame_graph::reflections::bound(g.march.as_ref()));
                 let packet = match (&culled, slot) {
                     // The slot's own range of the whole index buffer.
                     (Some(c), Some(slot)) => RecordedDraw::prepared_indexed(

@@ -422,6 +422,8 @@ fn compile<R: std::io::Read + std::io::Seek>(
                 p.frames, fog_gpu::MAX_FRAME_GROUPS,
             ));
         }
+        // The marched layer's cube reflections are marked for the march.
+        let _march = program::march_scope(layer);
         let mut program = FogProgram::compile_with_dims(p, &code, None, dims)?;
         if let Some(rigid) = look::rigid_program(map, lib.metadata(), p.look.vertex_shader)
             && given.is_none_or(|g| program::ungiven_view_read(&rigid, g).is_none())
