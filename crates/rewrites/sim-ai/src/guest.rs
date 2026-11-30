@@ -551,6 +551,11 @@ pub fn tags<M: Mem + ?Sized>(m: &M) -> Arc<AiTags> {
     // did not pass the teardown drivers still reads the new map's tags.
     let word = |at: u32| guest_layout::Off::<u32>::new(0).read(m, at).unwrap_or(0);
     let epoch = (sim_world::map_epoch(), [word(0x004e_0350), word(0x004e_0348), word(0x004e_034c), word(0x004e_3b44)]);
+    // No map loaded yet (the map lifecycle slots run before the tags are): no views, and
+    // nothing held, so the first read after the load is the map's.
+    if epoch.1[0] == 0 || epoch.1[3] == 0 {
+        return Arc::new(AiTags::default());
+    }
     let mut held = TAGS.lock().unwrap_or_else(|e| e.into_inner());
     if let Some((e, t)) = &*held
         && *e == epoch
