@@ -68,6 +68,11 @@ fn clamp_to(s: &mut Sse, value: f32, low: f32, high: f32) -> f32 {
     }
 }
 
+/// `|v|` the way retail's compare does it: `0 - v` below zero (or unordered).
+fn abs_of(s: &mut Sse, v: f32) -> f32 {
+    if s.below(v, 0.0) { s.sub(0.0, v) } else { v }
+}
+
 /// The pull of a lean cell that is zero: `error` (the lean error along the
 /// cell's axis) gives the sign and half the reach; `rate_k` the definition's
 /// rate; `hover` the hover scale where retail multiplies it in. The push is
@@ -396,97 +401,54 @@ pub async fn f2360<H: Callout>(h: &mut H, entry: u32, object: u32, buffer0: u32)
         h.put_f32(l(0x1c), push_z);
     }
     x.r[5] = nx;
-    // f2aab
+    // Block 7: the swing angle. The definition's hover constants go to
+    // `l(0x60)`, `l(0x3c)` and `l(0x34)`; the angle is the signed ratio of
+    // the velocity's turn against the lean, limited by `l(0x34)`, and left
+    // at `l(0x10)`.
     let word_218 = h.read_u16(def.wrapping_add(0x218));
-    x.r[0] = h.f32_at(def.wrapping_add(0x270));  // f2ab3
-    x.mul(0, h.f32_at(0x0045dbf8));  // f2abb
-    x.r[1] = h.f32_at(0x0045e60c);  // f2ac3
-    x.r[6] = h.f32_at(0x004123ec);  // f2acb
-    h.put_f32(l(0x60), x.r[0]);  // f2ad3
-    h.put_f32(l(0x3c), x.r[1]);  // f2ad9
-    h.put_f32(l(0x34), x.r[6]);  // f2adf
+    let c270 = s.mul(h.f32_at(def.wrapping_add(0x270)), h.f32_at(0x0045_dbf8));
+    h.put_f32(l(0x60), c270);
+    let k_3c = h.f32_at(0x0045_e60c);
+    let mut swing_limit = h.f32_at(0x0041_23ec);
+    h.put_f32(l(0x3c), k_3c);
+    h.put_f32(l(0x34), swing_limit);
     if word_218 == 4 {
-        eax = h.read_u32(body.wrapping_add(0x148));
-        if (eax >> 12) & 1 != 0 {
-            x.r[0] = h.f32_at(0x0047_ff30);
-            x.mul(0, x.r[1]);
-            h.put_f32(l(0x3c), x.r[0]);
+        if (h.read_u32(body.wrapping_add(0x148)) >> 12) & 1 != 0 {
+            let k = s.mul(h.f32_at(0x0047_ff30), k_3c);
+            h.put_f32(l(0x3c), k);
         }
-        x.r[6] = h.f32_at(0x0045_e01c);
-        h.put_f32(l(0x34), x.r[6]);
+        swing_limit = h.f32_at(0x0045_e01c);
+        h.put_f32(l(0x34), swing_limit);
     }
     // f2b12
-    ecx = h.read_u32(esi);
-    eax = h.read_u32(esi.wrapping_add(4));
-    x.r[1] = h.f32_at(0x0045_dc70);
-    let fl = x.cmp(x.r[1], h.f32_at(edx));
-    h.write_u32(l(0x68), ecx);
-    ecx = h.read_u32(l(0x40));
-    h.write_u32(l(0x6c), eax);
-    eax = h.read_u32(l(0x44));
-    h.write_u32(l(0x54), ecx);
-    h.write_u32(l(0x58), eax);
-    if !fl.jbe() {
-        x.r[0] = x.r[4];
+    h.write_u32(l(0x68), h.read_u32(esi));
+    h.write_u32(l(0x6c), h.read_u32(esi.wrapping_add(4)));
+    h.write_u32(l(0x54), h.read_u32(l(0x40)));
+    h.write_u32(l(0x58), h.read_u32(l(0x44)));
+    let c70 = h.f32_at(0x0045_dc70);
+    let ratio = if s.above(c70, h.f32_at(edx)) {
+        zero
     } else {
         f.ld(h.read_u32(edx));
         f.abs();
         f.op_mem(arith_op::DIVR, h.read_u32(body.wrapping_add(0x358)));
         h.write_u32(l(0x10), f.store(true));
-        x.r[0] = h.f32_at(l(0x10));
-    }
-    // f2b55
-    let fl = x.cmp(x.r[1], h.f32_at(l(0x38)));
-    if !fl.jbe() {
-        x.r[1] = x.r[4];
-        x.r[2] = x.r[1];
+        h.f32_at(l(0x10))
+    };
+    let lean_part = if s.above(c70, h.f32_at(l(0x38))) {
+        zero
     } else {
-        x.r[1] = h.f32_at(l(0x4c));
-        x.mul(1, h.f32_at(l(0x30)));
-        let fl = x.cmp(x.r[1], x.r[4]);
-        if !fl.jb() {
-            x.r[2] = x.r[1];
-        } else {
-            x.r[2] = x.r[4];
-            x.sub(2, x.r[1]);
-        }
-    }
-    // f2b81
-    let fl = x.cmp(x.r[0], x.r[4]);
-    if !fl.jb() {
-        x.r[3] = x.r[0];
-    } else {
-        x.r[3] = x.r[4];
-        x.sub(3, x.r[0]);
-    }
-    x.sub(2, x.r[3]);
-    let fl = x.cmp(x.r[4], x.r[2]);
-    if fl.ja() {
-        h.put_f32(l(0x30), x.r[4]);
-    } else {
-        let fl = x.cmp(x.r[1], x.r[4]);
-        if !fl.jb() {
-            x.r[2] = x.r[1];
-        } else {
-            x.r[2] = x.r[4];
-            x.sub(2, x.r[1]);
-        }
-        let fl = x.cmp(x.r[0], x.r[4]);
-        if !fl.jb() {
-            x.r[1] = x.r[0];
-        } else {
-            x.r[1] = x.r[4];
-            x.sub(1, x.r[0]);
-        }
-        x.sub(2, x.r[1]);
-        h.put_f32(l(0x30), x.r[2]);
-    }
+        s.mul(h.f32_at(l(0x4c)), h.f32_at(l(0x30)))
+    };
+    let abs_lean = abs_of(&mut s, lean_part);
+    let abs_ratio = abs_of(&mut s, ratio);
+    let excess = s.sub(abs_lean, abs_ratio);
+    h.put_f32(l(0x30), if s.above(zero, excess) { zero } else { excess });
     // f2bcf
     f.ld(h.read_u32(l(0x58)));
-    x.mul(0, x.r[6]);
+    let turn = s.mul(ratio, swing_limit);
     f.op_mem(arith_op::MUL, h.read_u32(l(0x68)));
-    x.mul(0, h.f32_at(0x0044_5634));
-    let fl = x.cmp(x.r[0], x.r[4]);
+    let mut angle = s.mul(turn, h.f32_at(0x0044_5634));
     f.ld(h.read_u32(l(0x6c)));
     f.op_mem(arith_op::MUL, h.read_u32(l(0x54)));
     f.op_pop(arith_op::SUB, 1);
@@ -498,55 +460,29 @@ pub async fn f2360<H: Callout>(h: &mut H, entry: u32, object: u32, buffer0: u32)
     f.op_mem(arith_op::MUL, h.read_u32(l(0x30)));
     f.op_mem(arith_op::MUL, h.read_u32(l(0x34)));
     h.write_u32(l(0x10), f.store(true));
-    if !fl.jb() {
-        x.r[1] = x.r[0];
-    } else {
-        x.r[1] = x.r[4];
-        x.sub(1, x.r[0]);
-    }
-    x.r[2] = x.r[6];
-    x.mul(2, h.f32_at(0x0044_08a4));
-    let fl = x.cmp(x.r[1], x.r[2]);
-    if fl.ja() {
-        let fl = x.cmp(x.r[4], x.r[0]);
-        x.r[1] = h.f32_at(l(0x10));
-        if fl.jbe() {
-            if !x.cmp(x.r[0], x.r[1]).ja() {
-                x.r[0] = x.r[1];
+    let abs_angle = abs_of(&mut s, angle);
+    let angle_limit = s.mul(swing_limit, h.f32_at(0x0044_08a4));
+    if s.above(abs_angle, angle_limit) {
+        let swing = h.f32_at(l(0x10));
+        if s.at_most(zero, angle) {
+            if !s.above(angle, swing) {
+                angle = swing;
             }
-        } else if x.cmp(x.r[0], x.r[1]).ja() {
-            x.r[0] = x.r[1];
+        } else if s.above(angle, swing) {
+            angle = swing;
         }
     } else {
-        x.r[3] = h.f32_at(l(0x10));
-        let fl = x.cmp(x.r[3], x.r[4]);
-        if !fl.jb() {
-            x.r[2] = x.r[3];
-        } else {
-            x.r[2] = x.r[4];
-            x.sub(2, x.r[3]);
-        }
-        let fl = x.cmp(x.r[0], x.r[4]);
-        if !fl.jb() {
-            x.r[1] = x.r[0];
-        } else {
-            x.r[1] = x.r[4];
-            x.sub(1, x.r[0]);
-        }
-        if x.cmp(x.r[2], x.r[1]).ja() {
-            x.r[0] = x.r[3];
+        let swing = h.f32_at(l(0x10));
+        let abs_swing = abs_of(&mut s, swing);
+        let abs_angle = abs_of(&mut s, angle);
+        if s.above(abs_swing, abs_angle) {
+            angle = swing;
         }
     }
     // f2c75
-    x.r[1] = x.r[4];
-    x.sub(1, x.r[6]);
-    let fl = x.cmp(x.r[1], x.r[0]);
-    h.put_f32(l(0x10), x.r[0]);
-    if fl.ja() {
-        h.put_f32(l(0x10), x.r[1]);
-    } else if x.cmp(x.r[0], x.r[6]).ja() {
-        h.put_f32(l(0x10), x.r[6]);
-    }
+    let neg_limit = s.sub(zero, swing_limit);
+    h.put_f32(l(0x10), clamp_to(&mut s, angle, neg_limit, swing_limit));
+    x.r[5] = nx;
     // f2c9a
     f.ld(h.read_u32(l(0x10)));  // f2c9a
     x.r[2] = h.f32_at(esi.wrapping_add(0x4));  // f2c9e
