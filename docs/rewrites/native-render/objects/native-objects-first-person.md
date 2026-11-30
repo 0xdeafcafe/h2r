@@ -121,12 +121,13 @@ order:
 
 The layer items compile as the scene's objects' do, so they share its
 gaps. `fp_arms`' layer-8 pass (`default_environment_map_tangent_space`)
-reflects through a cube bitmap on stage 3 (`dot_rflct_spec`), and the
-object compile binds a bitmap stage as 2D only
-(`object_program::compile_with_layer_constants`): it is a named
-`NotCompiled` (`object_plan_not_compiled_cube`) and the arms draw
-without their reflection. The structure's layers decode cube stages
-(`stage_images::layered_dimension`).
+reflects through a cube bitmap on stage 3 (`dot_rflct_spec`). Each
+bitmap stage compiles with its image's shape, as the structure's layers
+do (`stage_images::layered_dimension`): the load's stage source
+(`stage_images::MapStageSource`) decodes a cube or volume whole,
+`object_program::object_pass_shaped` and `object_layer_pass_in` compile
+the stage as that shape, and `LitProgramInput::layered` carries the
+image to `LitObjects::program`, which binds it as a cube or 3D view.
 
 A part sampling engine texture 3 binds the frame graph's accumulation
 colour target, Game(1), at its logical size.

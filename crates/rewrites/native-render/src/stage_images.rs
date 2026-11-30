@@ -58,6 +58,62 @@ pub fn layered_dimension<R: std::io::Read + std::io::Seek>(
 }
 
 
+/// Where an object program's stage images come from
+/// (`object_program_gpu::lit_model`): each bitmap stage's shape, and its
+/// image as that stage samples it, 2D or whole (a cube or a volume, as
+/// [`layered_dimension`] decodes it). A closure over 2D images alone is
+/// a source for which every bitmap is 2D.
+pub trait StageSource {
+    /// Image `image` of `bitmap` as stage `stage` samples it, 2D.
+    fn image(&mut self, stage: usize, bitmap: TagId, image: u32) -> Option<Image>;
+
+    /// The shape image `image` of `bitmap` is sampled as.
+    fn dimension(&mut self, _bitmap: TagId, _image: u32) -> Result<crate::light_gpu::TextureDim, String> {
+        Ok(crate::light_gpu::TextureDim::D2)
+    }
+
+    /// The cube or volume [`Self::dimension`] decoded for image `image` of
+    /// `bitmap`.
+    fn layered(&mut self, _bitmap: TagId, _image: u32) -> Option<crate::light_gpu::LayeredImage> {
+        None
+    }
+}
+
+impl<F: FnMut(usize, TagId, u32) -> Option<Image>> StageSource for F {
+    fn image(&mut self, stage: usize, bitmap: TagId, image: u32) -> Option<Image> {
+        self(stage, bitmap, image)
+    }
+}
+
+/// A [`StageSource`] reading a map: 2D images through the stage decoder
+/// into `images`, cubes and volumes whole into `layered`
+/// ([`layered_dimension`]), as the structure layers load theirs.
+pub struct MapStageSource<'a, R> {
+    pub map: &'a mut Map<R>,
+    pub files: &'a mut assets::ResourceFiles,
+    pub decoder: &'a mut StageDecoder,
+    pub images: &'a mut StageImages,
+    pub layered: &'a mut LayeredImages,
+}
+
+impl<R: std::io::Read + std::io::Seek> StageSource for MapStageSource<'_, R> {
+    fn image(&mut self, stage: usize, bitmap: TagId, image: u32) -> Option<Image> {
+        self.decoder.decode(&mut *self.map, &mut *self.files, &mut *self.images, bitmap, image, stage, true).ok()?;
+        self.images.get(&self.decoder.stage_key((bitmap, image), stage)).cloned()
+    }
+
+    fn dimension(&mut self, bitmap: TagId, image: u32) -> Result<crate::light_gpu::TextureDim, String> {
+        if let Some(l) = self.layered.get(&(bitmap, image)) {
+            return Ok(l.dim);
+        }
+        layered_dimension(&mut *self.map, &mut *self.files, bitmap, image, &mut *self.layered)
+    }
+
+    fn layered(&mut self, bitmap: TagId, image: u32) -> Option<crate::light_gpu::LayeredImage> {
+        self.layered.get(&(bitmap, image)).cloned()
+    }
+}
+
 /// Stage images as their stages sample them, for every native pass that
 /// loads with the world (its layer 3, the transparents; the objects can
 /// take it too): a palettized bitmap (P8, P8 bump) is expanded through the

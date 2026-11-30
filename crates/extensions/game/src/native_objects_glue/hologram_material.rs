@@ -18,6 +18,9 @@ pub(super) struct Source {
     files: assets::ResourceFiles,
     decoder: StageDecoder,
     images: StageImages,
+    /// Cube and volume stage bitmaps, decoded whole
+    /// (`native_render::stage_images::MapStageSource`).
+    layered: LayeredImages,
 }
 
 impl Source {
@@ -70,6 +73,7 @@ impl Source {
             files,
             decoder: StageDecoder::new(palettes),
             images: StageImages::new(),
+            layered: LayeredImages::new(),
         })
     }
 
@@ -91,19 +95,12 @@ impl Source {
                 .and_then(Clone::clone)
                 .ok_or_else(|| format!("hologram vertex classification {index} has no program"))
         };
-        let mut image = |stage, bitmap, index| {
-            self.decoder
-                .decode(
-                    &mut self.map,
-                    &mut self.files,
-                    &mut self.images,
-                    bitmap,
-                    index,
-                    stage,
-                    true,
-                )
-                .ok()?;
-            self.images.get(&self.decoder.stage_key((bitmap, index), stage)).cloned()
+        let mut image = MapStageSource {
+            map: &mut self.map,
+            files: &mut self.files,
+            decoder: &mut self.decoder,
+            images: &mut self.images,
+            layered: &mut self.layered,
         };
         let mut build = lit_model(
             sections,

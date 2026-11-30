@@ -32,6 +32,7 @@ use native_render::program::ViewInputs;
 
 use crate::native_map::{self, NativeMap};
 use crate::native_world_glue::{Raw, StageDecoder, StageImages, StagePalettes, palettes_hold, scene_load_palettes, stage_palette};
+use native_render::stage_images::{LayeredImages, MapStageSource};
 
 mod display;
 mod hologram;
@@ -1903,6 +1904,9 @@ struct Opened {
     /// through the stage's palette), shared by every model of the map.
     decoder: StageDecoder,
     images: StageImages,
+    /// Cube and volume stage bitmaps, decoded whole
+    /// (`native_render::stage_images::MapStageSource`).
+    layered: LayeredImages,
     /// Resolves shader tags against the same metadata as `ctx`.
     lib: tags::material::ShaderLibrary,
     /// The vector normalization cube, loaded as the lights load it at the
@@ -1932,6 +1936,7 @@ fn open(name: &str, palettes: StagePalettes, formats: Option<StreamFormats>) -> 
         raw: Raw(files),
         decoder: StageDecoder::new(palettes),
         images: StageImages::new(),
+        layered: LayeredImages::new(),
         lib,
         normalization: None,
         lightmap: None,
@@ -2348,15 +2353,18 @@ fn lit_parts(o: &mut Opened, geo: &RenderModelGeometry, materials: &HashMap<u16,
     let mut vertex = |vs: TagId, geometry: u16, influences: u8| {
         programs.get(&(vs, geometry, influences)).cloned().unwrap_or_else(|| Err("its vertex program was not read".into()))
     };
-    let mut image = |stage: usize, bitmap: TagId, image: u32| -> Option<Image> {
-        o.decoder.decode(&mut o.map, &mut o.raw.0, &mut o.images, bitmap, image, stage, true).ok()?;
-        o.images.get(&o.decoder.stage_key((bitmap, image), stage)).cloned()
-    };
     let engine = object_engine_stages(
         o.normalization.as_ref().is_some_and(Option::is_some),
         o.lightmap.clone().and_then(Result::ok),
         SortedHandlers::Drawn,
     );
+    let mut image = MapStageSource {
+        map: &mut o.map,
+        files: &mut o.raw.0,
+        decoder: &mut o.decoder,
+        images: &mut o.images,
+        layered: &mut o.layered,
+    };
     let mut build = lit_model(&sections, materials, &formats, &engine, &mut vertex, &mut image);
     // A taken material that lost an implementation: a record picking it
     // is a logged gap (`frame.rs`), so the reason is named here.
