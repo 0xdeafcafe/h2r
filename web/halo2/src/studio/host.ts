@@ -1,0 +1,164 @@
+// Studio's host on the page (docs/apps/studio-web/web-editor.md, "How files get
+// in"): everything Studio (crates/apps/studio/src/web/page.rs) asks of the
+// page, as `globalThis.h2rStudioHost`.
+//
+// Studio runs on the main thread beside Dear ImGui and cannot read a File
+// synchronously, so it never reads the disc. This host picks it (the
+// site's own pickers and the remembered disc in remember.ts, the same one
+// the game plays from), opens it in the site's worker (disc.ts, which
+// reads a few kilobytes at a time with FileReaderSync), and hands Studio
+// the disc's maps and, for the map picked, the byte ranges the worker's
+// load read. A save goes back to the worker as patches and comes out as a
+// download.
+
+import { ask, open, type Opened } from "../disc";
+import type { DocOpened, DocSaved } from "../protocol";
+import { canRemember, last, pickFolder, pickIso, reopen, type Remembered } from "../remember";
+import type { MapReport } from "../report";
+import { hostEvents, routeDrop, type HostEvent } from "./model";
+
+let queue: HostEvent[] = [];
+let opened: Opened | null = null;
+let maps: MapReport[] = [];
+let current: MapReport | null = null;
+let kept: Remembered | null = null;
+
+const push = (e: HostEvent) => queue.push(e);
+const fail = (e: unknown) => {
+  // The visitor closed a picker: nothing to say.
+  if (e instanceof DOMException && e.name === "AbortError") return;
+  push({ kind: "failed", why: (e as Error).message ?? String(e) });
+};
+
+async function remember() {
+  kept = await last();
+  push({ kind: "remembered", name: kept?.name ?? null });
+}
+
+/** Open what was picked or dropped as the disc, and list its maps. */
+async function openFiles(files: File[], name: string) {
+  if (files.length === 0) return;
+  push({ kind: "reading", name });
+  opened = await open(files, (p) => {
+    if (p.step === "maps" && p.current) push({ kind: "reading", name: `${name}: ${p.current} (${p.done + 1} of ${p.total})` });
+  });
+  maps = opened.report.maps;
+  current = null;
+  queue.push(...hostEvents(name, opened.report));
+  // A single map needs no pick.
+  if (maps.length === 1) await openMap(maps[0]!.path);
+}
+
+async function openMap(path: string) {
+  const m = maps.find((x) => x.path === path);
+  if (!opened || !m) throw new Error(`${path} is not a map of the open disc.`);
+  const file = path.split("/").pop() ?? path;
+  push({ kind: "reading", name: file });
+  const r = await ask<DocOpened>({ op: "doc.open", ...opened.where(m) });
+  current = m;
+  push({ kind: "opened", file, ranges: new Uint8Array(r.ranges) });
+}
+
+async function save(name: string, patches: Uint8Array) {
+  if (!opened || !current) throw new Error("No map is open.");
+  const r = await ask<DocSaved>({ op: "doc.save", ...opened.where(current), patches: patches.slice().buffer });
+  download(r.blob, name);
+  push({ kind: "saved", name, bytes: r.bytes });
+}
+
+function download(blob: Blob, name: string) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  a.click();
+  // Freed once the browser has had the download long enough to start it.
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
+/** A plain file input, where the browser has no File System Access API. */
+function input(accept: string, folder: boolean): Promise<File[]> {
+  return new Promise((ok) => {
+    const el = document.createElement("input");
+    el.type = "file";
+    el.multiple = true;
+    if (accept) el.accept = accept;
+    if (folder) el.webkitdirectory = true;
+    el.onchange = () => ok([...(el.files ?? [])]);
+    el.click();
+  });
+}
+
+const nameOf = (files: File[]) => (files.length === 1 ? files[0]!.name : `${files.length} files`);
+const folderName = (files: File[]) => files[0]?.webkitRelativePath.split("/")[0] || "the folder";
+
+async function request(kind: string, text: string, bytes?: Uint8Array) {
+  switch (kind) {
+    case "pickDisc": {
+      const files = canRemember() ? await pickIso() : await input(".iso,.xiso", false);
+      await openFiles(files, nameOf(files));
+      await remember();
+      break;
+    }
+    case "pickFolder": {
+      const files = canRemember() ? await pickFolder() : await input("", true);
+      await openFiles(files, folderName(files));
+      await remember();
+      break;
+    }
+    case "pickMap": {
+      const files = await input(".map", false);
+      await openFiles(files, nameOf(files));
+      break;
+    }
+    case "continue":
+      if (!kept) throw new Error("This browser has no disc remembered.");
+      await openFiles(await reopen(kept), kept.name);
+      break;
+    case "openMap":
+      await openMap(text);
+      break;
+    case "save":
+      await save(text, bytes ?? new Uint8Array());
+      break;
+    default:
+      throw new Error(`Studio asked for ${kind}, which this page does not do.`);
+  }
+}
+
+/** Drops on the window: a disc image or .map files. */
+function listenForDrops(target: EventTarget) {
+  target.addEventListener("dragover", (e) => {
+    e.preventDefault();
+    (e as DragEvent).dataTransfer!.dropEffect = "copy";
+  });
+  target.addEventListener("drop", (e) => {
+    e.preventDefault();
+    const files = [...((e as DragEvent).dataTransfer?.files ?? [])];
+    const r = routeDrop(files);
+    if ("why" in r) push({ kind: "failed", why: r.why });
+    else openFiles(r.files, nameOf(r.files)).catch(fail);
+  });
+}
+
+export interface StudioHost {
+  take(): HostEvent[];
+  request(kind: string, text: string, bytes?: Uint8Array): void;
+}
+
+/** Install the host for Studio, before its module starts. */
+export function install(canvas: HTMLElement) {
+  const host: StudioHost = {
+    take() {
+      const out = queue;
+      queue = [];
+      return out;
+    },
+    request(kind, text, bytes) {
+      request(kind, text, bytes).catch(fail);
+    },
+  };
+  (globalThis as unknown as { h2rStudioHost: StudioHost }).h2rStudioHost = host;
+  listenForDrops(canvas);
+  remember().catch(() => {});
+}

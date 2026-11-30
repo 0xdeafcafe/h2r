@@ -313,7 +313,7 @@ button.link { background: none; border: 0; color: var(--g-amber); cursor: pointe
 
 /* The editor grows out of the PC's monitor (Home.tsx, `startEditor`): a
    cross-document view transition between this box on the glass, holding the
-   BIOS's last picture, and the editor's canvas (public/editor/index.html),
+   BIOS's last picture, and the editor's canvas (editor/index.html),
    which share the name. Both pictures fill the box as it grows, cropped
    rather than squeezed, so the editor starts in the monitor's own shape. */
 @view-transition { navigation: auto; }

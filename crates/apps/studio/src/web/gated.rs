@@ -32,14 +32,14 @@ pub const GATED: &[Gated] = &[
         instead: "their tags open in the tag fields",
     },
     Gated {
-        name: "Disc images, game folders and packages",
-        why: "the native editor reads them through std::fs paths; the browser build holds one map in memory",
-        instead: "File > Open map reads one .map file",
+        name: "Packages and projects",
+        why: "they are built by the workspace crate, which does not build for wasm32 yet (zstd, live-proto)",
+        instead: "the disc's maps, opened from File > Open disc image or Open game folder",
     },
     Gated {
         name: "Native file dialogs",
         why: "rfd opens the desktop's dialogs",
-        instead: "the page's file picker, or a .map dropped on the window",
+        instead: "the browser's file and folder pickers, or a disc image, folder or .map dropped on the window",
     },
     Gated {
         name: "Saving over the source",
