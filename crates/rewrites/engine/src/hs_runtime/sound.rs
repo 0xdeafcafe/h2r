@@ -90,6 +90,7 @@ pub async fn run(cx: &Cx, reserve: u32, call: SoundCall) -> u32 {
     match call.then {
         SoundThen::Void => 0,
         SoundThen::Eax => eax,
+        SoundThen::EaxMask { mask } => eax & mask,
         SoundThen::Time => {
             let tick = f32::from_bits(read(read(TIME).wrapping_add(4)));
             time(eax, tick, f32::from_bits(read(TIME_SCALE)))

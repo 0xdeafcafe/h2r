@@ -44,6 +44,9 @@ pub enum SoundThen {
     Void,
     /// The builtin answers the entry's `eax`.
     Eax,
+    /// The builtin answers the entry's `al` or `ax`, zero-extended: `eax & mask`
+    /// (an evaluator that stores `al` over a zeroed slot, `0x2a9bb0`).
+    EaxMask { mask: u32 },
     /// The builtin answers `fistp(f32(eax) * tick_seconds * [0x45dcfc])`
     /// (`0x2a9f70`).
     Time,

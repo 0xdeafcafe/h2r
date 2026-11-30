@@ -124,3 +124,11 @@ fn the_type_destroys_call_the_core() {
     call(&mut m, 0x002a_1590, &[2]);
     assert_eq!(calls(&m), [(0x29fe10, 0, None, 0, vec![u32::MAX]), (0x29fe10, 0, None, 0, vec![2])]);
 }
+
+#[test]
+fn ai_allegiance_passes_both_teams_as_low_words() {
+    let mut m = Mock::default();
+    call(&mut m, 0x002a_54f0, &[1, 0xffff_0002]);
+    assert_eq!(calls(&m), [(0x2742f0, 2, Some(1), 0, vec![])]);
+    assert_eq!(m.sound_calls[0].then, sound::SoundThen::Void);
+}
