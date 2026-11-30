@@ -9,7 +9,7 @@
 //!    non-seam edges while their normal is within `angle` of the seed's.
 //!    A chart that is not a disc (one boundary loop, Euler characteristic
 //!    1) is cut in two across its longest extent, and each part's
-//!    connected pieces tried again.
+//!       connected pieces tried again.
 //! 3. **Flatten**: each chart by least squares conformal maps (Lévy and
 //!    others, 2002): per triangle, the Cauchy-Riemann conditions on the
 //!    map from the triangle's own plane, weighted by the square root of

@@ -119,9 +119,9 @@ fn plane_point_wide(code: u32) -> Result<[f32; 3], BadFace> {
     let mut v = (code >> 6 & 63) as f32 * INV_63 * 2.0;
     let mut n = 0.0f32;
     if m[0] != 1.0 {
-        u = m[0] * u;
-        v = m[0] * v;
-        n = m[0] * n;
+        u *= m[0];
+        v *= m[0];
+        n *= m[0];
     }
     let [u, v, n] = [u, v, n].map(f64::from);
     let m = m.map(f64::from);

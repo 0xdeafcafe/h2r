@@ -216,7 +216,7 @@ impl Graph {
         // number that equals an instruction start, and none of those enters
         // the function from outside. (Retail: a table of random numbers in
         // `.rdata` and the Dolby tables land inside 140 render functions.)
-        let mut lands = |g: &mut Graph, v: u32| {
+        let lands = |g: &mut Graph, v: u32| {
             if g.functions.contains_key(&v) || g.interior.contains_key(&v) {
                 true
             } else if let Some(('I', Some(owner))) = analysis.claim(v) {

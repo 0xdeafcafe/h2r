@@ -689,7 +689,7 @@ impl<'r> Builder<'r> {
             Some(p) => p,
             None => {
                 let mut made = MADE.lock().unwrap_or_else(|e| e.into_inner());
-                *made.get_or_insert_with(HashMap::new).entry(addr).or_insert_with(|| {
+                made.get_or_insert_with(HashMap::new).entry(addr).or_insert_with(|| {
                     Box::leak(Box::new(Point::new(name(), addr, points::Sig::Opaque, "docs/lifter/lift-pruning.md")))
                 })
             }

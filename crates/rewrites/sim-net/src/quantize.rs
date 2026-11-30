@@ -62,7 +62,7 @@ pub(crate) fn float(word: u32) -> f32 {
 /// even; out of range or NaN is the integer indefinite, `i32::MIN`.
 pub fn fistp(v: f32) -> i32 {
     let r = v.round_ties_even();
-    if r >= -2_147_483_648.0 && r < 2_147_483_648.0 { r as i32 } else { i32::MIN }
+    if (-2_147_483_648.0..2_147_483_648.0).contains(&r) { r as i32 } else { i32::MIN }
 }
 
 /// `0x2bb130`: the face whose centre has the greatest dot product with `v`
@@ -133,7 +133,7 @@ pub fn decode(code: u32) -> Result<[f32; 3], BadFace> {
     if m[0] != 1.0 {
         u *= m[0];
         w *= m[0];
-        n = m[0] * n;
+        n *= m[0];
     }
     Ok(normalize([
         m[7] * n + m[4] * w + m[1] * u + m[10],
@@ -214,7 +214,7 @@ mod tests {
         let mut worst = 1.0f32;
         for i in 0..40 {
             for j in 0..40 {
-                let (a, b) = (i as f32 / 40.0 * 6.283_185, (j as f32 / 40.0 - 0.5) * 3.141_59);
+                let (a, b) = (i as f32 / 40.0 * std::f32::consts::TAU, (j as f32 / 40.0 - 0.5) * std::f32::consts::PI);
                 let v = [b.cos() * a.cos(), b.cos() * a.sin(), b.sin()];
                 let back = decode(encode(v).unwrap()).unwrap();
                 worst = worst.min(dot(v, back));
