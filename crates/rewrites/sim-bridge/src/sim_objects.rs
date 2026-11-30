@@ -80,6 +80,7 @@ pub fn typed(entry: u32) -> Option<&'static str> {
     let mover = crate::sim_mover_record::REPLACED.iter().map(|p| (p.base, crate::sim_mover_record::LABEL));
     let units = crate::sim_units::REPLACED.iter().map(|p| (p.base, crate::sim_units::LABEL));
     let unit_leaves = crate::sim_units::leaves::REPLACED.iter().map(|p| (p.base, crate::sim_units::leaves::LABEL));
+    let after_root = crate::sim_units::after_root::REPLACED.iter().map(|p| (p.base, crate::sim_units::after_root::LABEL));
     let leaves = crate::sim_biped_leaves::REPLACED.iter().map(|p| (p.base, crate::sim_biped_leaves::LABEL));
     let biped = crate::sim_biped::REPLACED.iter().map(|p| (p.base, crate::sim_biped::LABEL));
     let creature = crate::sim_creature::REPLACED.iter().map(|p| (p.base, crate::sim_creature::LABEL));
@@ -92,7 +93,7 @@ pub fn typed(entry: u32) -> Option<&'static str> {
     let projectile_leaves = crate::sim_projectile_leaves::REPLACED.iter().map(|p| (p.base, crate::sim_projectile_leaves::LABEL));
     let projectile_tree = crate::sim_projectile_tree::REPLACED.iter().map(|p| (p.base, crate::sim_projectile_tree::LABEL));
     let weapon_fire = crate::sim_weapon_fire::REPLACED.iter().map(|p| (p.base, crate::sim_weapon_fire::LABEL));
-    projectile.chain(units).chain(unit_leaves).chain(leaves).chain(biped).chain(creature).chain(vehicle).chain(item).chain(weapon).chain(scenery).chain(device).chain(machine).chain(mover).chain(damage).chain(weapon_leaves).chain(damage_leaves).chain(walks).chain(weapon_writers).chain(damage_appliers).chain(projectile_leaves).chain(projectile_tree).chain(weapon_fire).find(|&(base, _)| base == entry).map(|(_, label)| label)
+    projectile.chain(units).chain(unit_leaves).chain(after_root).chain(leaves).chain(biped).chain(creature).chain(vehicle).chain(item).chain(weapon).chain(scenery).chain(device).chain(machine).chain(mover).chain(damage).chain(weapon_leaves).chain(damage_leaves).chain(walks).chain(weapon_writers).chain(damage_appliers).chain(projectile_leaves).chain(projectile_tree).chain(weapon_fire).find(|&(base, _)| base == entry).map(|(_, label)| label)
 }
 
 /// Whether a body owns `addr`, so the per-function port there stands down.
@@ -573,6 +574,7 @@ mod tests {
             .iter()
             .chain(&crate::sim_units::REPLACED)
             .chain(&crate::sim_units::leaves::REPLACED)
+            .chain(&crate::sim_units::after_root::REPLACED)
             .chain(&crate::sim_biped_leaves::REPLACED)
             .chain(&crate::sim_biped::REPLACED)
             .chain(&crate::sim_creature::REPLACED)
