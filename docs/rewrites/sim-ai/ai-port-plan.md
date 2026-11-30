@@ -17,7 +17,7 @@ Measured at: `5348c1698`, on the clang tier's C shards built 2026-11-28 ([the ce
  lane 5 squads, scripts       █████████████                61 KB  236 fn   85 HaloScript entries
 ```
 
-Slice A of [lifted-to-rust-map.md](../sim-bridge/lifted-to-rust-map.md) as six lanes that
+[ai-boundary.md](ai-boundary.md) sets which of these lanes are ported and which stay retail. Slice A of [lifted-to-rust-map.md](../sim-bridge/lifted-to-rust-map.md) as six lanes that
 write at once and wait for nobody. `sim-ai` owns store kind 8, `Ai`, and row
 3 of the schedule. The one rule: a call that leaves a lane's own function
 list is written against a name the coordinator binds, so no lane needs
@@ -604,6 +604,7 @@ Report in 12 lines: behaviours ported by index, gaps by name, questions.
 
 ## Related
 
+- [ai-boundary.md](ai-boundary.md): where the port ends: the subsystems by side, three boundaries, the recommended one and its lanes.
 - [lifted-to-rust-map.md](../sim-bridge/lifted-to-rust-map.md): the AI rows and "The order" this page implements.
 - [sim-world-design.md](../sim-world/sim-world-design.md): the stores, `record!`, the seams and the seam ledger.
 - [sim-rewrite.md](../sim-rewrite.md): the float rules, the verification ladder and the built six systems.
