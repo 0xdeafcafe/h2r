@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import * as THREE from "three";
+import { FILES_GRID, FILES_GRID_PARTS, FILES_SCENE } from "../src/xdash/filesLayout";
+import { GridSelection, sampleGames } from "../src/xdash/games";
 import { type Group, isShape, MAIN_MENU_SCENE, type Shape } from "../src/xdash/layout";
 import { createMaterials, pulse } from "../src/xdash/materials";
 import { ATTRACT, LAYOUTS, SLOTS, transformMatrix } from "../src/xdash/menu";
@@ -109,5 +111,89 @@ describe("the type", () => {
     const words = [...SLOTS.map((s) => s.word), "XBOX LIVE", "A", "SIGN IN", "CREATE ACCOUNT", "GAMES", "ESCAPE", "FRIENDS", "MESSAGES"];
     const missing = [...new Set(words.join("").replace(/ /g, ""))].filter((c) => !HEADING_LETTERS.includes(c));
     expect(missing).toEqual([]);
+  });
+});
+
+describe("the Games screen's grid", () => {
+  // Titles with 6, 3 and 14 items; the disc row (-1) has none.
+  const counts = [6, 3, 14];
+  const grid = () => new GridSelection(counts.length, (n) => (n < 0 ? 0 : counts[n]!));
+
+  test("it starts on the disc row, scrolled to the top", () => {
+    const g = grid();
+    g.selectTitle(-1, 0, true);
+    expect([g.title, g.item, g.scroll]).toEqual([-1, -1, 0]);
+  });
+
+  test("down selects the next title and scrolls it to the top over a quarter second", () => {
+    const g = grid();
+    g.selectTitle(-1, 0, true);
+    expect(g.down(1)).toBe(true);
+    expect(g.title).toBe(0);
+    // The disc row: header, one icon row and the gap.
+    const s = FILES_GRID.step;
+    expect(g.scrollTarget).toBeCloseTo(s.header + s.first + s.gap, 6);
+    g.advance(1 + FILES_GRID.scrollTime);
+    expect(g.scroll).toBeCloseTo(g.scrollTarget, 6);
+    expect(g.scrollStart).toBeNull();
+  });
+
+  test("right walks the items, left from the first column returns to the title", () => {
+    const g = grid();
+    g.selectTitle(0, 0, true);
+    expect(g.right()).toBe(true);
+    expect(g.item).toBe(0);
+    g.right();
+    expect(g.item).toBe(1);
+    g.left();
+    g.left();
+    expect([g.item, g.prefColumn]).toEqual([-1, -1]);
+  });
+
+  test("the column is kept across titles: down lands in the first row, clamped to the last item", () => {
+    const g = grid();
+    g.selectTitle(0, 0, true);
+    g.right(); g.right(); g.right(); // item 2, column 2
+    expect(g.down(0)).toBe(true); // to the second row: item 5 (6 items, clamped)
+    expect(g.item).toBe(5);
+    expect(g.down(0)).toBe(true); // to title 1, column 1 (the clamped item's)
+    expect([g.title, g.item]).toEqual([1, 1]);
+  });
+
+  test("going up into a title lands in its last row and scrolls its rows to show it", () => {
+    const g = grid();
+    g.selectTitle(2, 0, true);
+    g.right(); // item 0 of title 2, column 0
+    g.up(0); // title 1, last row, column 0
+    expect([g.title, g.item]).toEqual([1, 0]);
+    g.selectTitle(2, 0, true); // down: first row
+    expect(g.item).toBe(0);
+    g.down(0); g.down(0); g.down(0); // rows 1, 2 and 3 of 4
+    expect(g.item).toBe(12);
+    expect(g.iconRowScroll).toBe(1); // rows 1 to 3 shown
+  });
+
+  test("unselected titles draw at half strength", () => {
+    const g = grid();
+    g.selectTitle(0, 0, true);
+    expect(g.strength(0, 5)).toBe(1);
+    expect(g.strength(1, 5)).toBe(FILES_GRID.restAlpha);
+  });
+
+  test("every grid and scene shape has a part", () => {
+    const missing: string[] = [];
+    for (const g of [FILES_SCENE, ...Object.values(FILES_GRID_PARTS)]) {
+      for (const { shape } of drawn([g], new Set())) {
+        if (shape.geo.startsWith("text:")) continue;
+        if (!partGeometry(shape.geo)) missing.push(shape.geo);
+      }
+    }
+    expect(missing).toEqual([]);
+  });
+
+  test("the sample has the disc and Halo 2's five lists", () => {
+    const m = sampleGames();
+    expect(m.header.title).toBe("HALO 2");
+    expect(m.lists.map((l) => l.name)).toEqual(["Game variants", "Map variants", "Cloud saves", "Theater films", "Recent matches"]);
   });
 });

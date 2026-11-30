@@ -1,20 +1,25 @@
 // The Games screen (docs/live/web/xdash.md, "The Games screen"): the
-// replica's first menu behind the main menu, after the retail Memory
-// screen's list of the titles on a disk (x_memory3.xap, theFilesMenu). It is
-// a level of its own at the retail files level's place: its shell and its
-// viewpoint are that level's numbers. On it, built from the kit: a header
-// plate, a column of title tiles (a pod with the game's picture, a name bar
-// and its lines), the selected title's panel (its section bars, and the
-// highlighted section's rows beside them), and the B and A pods.
-//
-// The retail screen's own meshes (Memory_Files2.xip) are not among the
-// reference files, so every place and size on the picture below is set by
-// eye against the retail captures of the Memory screen, and says so.
+// replica's first menu behind the main menu, the retail Memory files screen
+// (x_memory3.xap's theFilesMenu, the Memory_Files2 scene) with a game's
+// things in place of a disk's saved games. It is a level of its own at the
+// retail files level's place, with that level's shell and viewpoint. On it:
+// the scene's B and A pods, arms and wires, header plate and meta panel
+// (filesLayout.ts FILES_SCENE), and the saved-game grid, run as the retail
+// grid runs (Theseus's reconstruction of CSavedGameGrid: RenderLoop,
+// SelectTitle, selectUp, selectDown, selectLeft, selectRight). The grid's top
+// row (the retail's device row) is the game's disc; its titles are the
+// game's lists (game variants, map variants, ...), its icons their items.
 
 import * as THREE from "three";
-import { Builder, type Bar, createKitMaterials, dataText, type KitMaterials, type Pod, pictureRig } from "./kit";
-import { fadeWithLevel, type Level } from "./level";
+import { createFilesMaterials, type FilesMaterials } from "./filesMaterials";
+import { FILES_GRID, FILES_GRID_PARTS, FILES_SCENE } from "./filesLayout";
+import { DATA_FONT, dataText } from "./kit";
+import { type Group, isShape } from "./layout";
+import { fadeWithLevel, type Level, patch } from "./level";
+import { transformMatrix } from "./menu";
+import { partGeometry } from "./parts";
 import type { Viewpoint } from "./scene";
+import { textMesh } from "./text";
 import { createWall, type Shell, WALL } from "./wall";
 
 /** The retail files level (x_memory3.xap, theFilesMenu): its viewpoint
@@ -43,89 +48,254 @@ export const FILES_LEVEL = {
   } satisfies Shell,
 } as const;
 
-/** How far in front of the eye the picture's plane sits (scene units):
- * inside the shell (its far wall is 4.4 ahead). Set by eye; the plane's
- * pixels land where the capture's do whatever the depth. */
-export const PICTURE_DEPTH = 1.6;
-
 /** An Inline's first fade in, per second (CInline::Render: `(now - timeOfLoad) * 0.5`). */
 export const INLINE_FADE = 0.5;
 
-/** A section of a title's panel: its bar's word, and the rows it lists. */
-export interface Section {
-  key: string;
-  label: string;
-  /** A line or two under the bars about what A does here. */
-  note: string;
-  rows: { label: string; meta?: string }[];
-  /** What the rows say when there are none. */
-  empty: string;
-}
+/** The scene's text widths (its Text nodes' `width`, in node units): the
+ * header's word and line, the meta panel's lines, and a grid name's
+ * (GetTextNode's -11.2). A word wider than its width is squeezed to it. */
+export const TEXT_WIDTH = { heading: 14, line: 17, meta: [8.7, 8.7, 9, 9], name: 11.2 } as const;
 
-/** A title in the column: its name, the lines under it, its sections. */
-export interface Title {
+/** The data face's cap height in a Body Text node's units: the retail body
+ * face's, measured on the Memory screen's capture (the TOTAL line and the
+ * grid's names stand about 11 of the 480 lines tall). Smaller than the main
+ * menu's own body face (text.ts CAP.body), whose glyphs are drawn wider. */
+export const DATA_CAP = 0.53;
+
+/** One of a list's things: an icon on the grid, and the meta panel's lines
+ * when it is selected (its name first). */
+export interface GamesItem {
   key: string;
   name: string;
-  /** A short word for the pod until the title's picture arrives ("H2"). */
-  badge?: string;
   lines: string[];
-  sections: Section[];
+  /** A word or two for the icon until its picture arrives. */
+  badge?: string;
 }
 
-/** What the screen shows. */
+/** A list (a grid title): its name, its pod's word until its picture
+ * arrives, the meta panel's lines when it is selected, and its things. */
+export interface GamesList {
+  key: string;
+  name: string;
+  badge: string;
+  lines: string[];
+  items: GamesItem[];
+}
+
+/** What the screen shows: the header's word and line (the retail disk's
+ * name and its TOTAL and FREE), the disc (the grid's top row) and the lists. */
 export interface GamesModel {
-  /** The header's big word, and the line above it (the retail TOTAL and FREE). */
   header: { title: string; line: string };
-  titles: Title[];
+  disc: { name: string; badge: string; lines: string[] };
+  lists: GamesList[];
 }
-
-/** Where the screen's focus is: the column of titles or the title's panel. */
-export type GamesFocus = "titles" | "panel";
 
 export type GamesInput = "up" | "down" | "left" | "right" | "select" | "back";
 
-/** What an input came to: nothing, a move on the screen, out to the main
- * menu, or a section picked (the caller acts on it). */
+/** What an input came to: nothing, a move on the grid, out to the main
+ * menu, or A on the disc, a list or a list's thing (the caller acts on it). */
 export type GamesOutcome =
   | { kind: "none" }
   | { kind: "moved" }
   | { kind: "back" }
-  | { kind: "pick"; title: string; section: string };
+  | { kind: "pick"; list: string; item?: string };
 
-/** The picture's layout, in the original's 640 x 480 pixels. All by eye
- * against the Memory screen's capture (video frames 35 to 39 s,
- * retail-web-xboxdisk.png) and the owner's spec (a title column on the left,
- * the title's panel beside it). */
-export const LAYOUT = {
-  header: { x0: 104, y0: 24, x1: 556, y1: 106, nub: [80, 74, 150, 112] as const, line: { y: 50, cap: 10 }, title: { y: 90, cap: 19 } },
-  titles: { podX: 70, podR: 46, x0: 112, x1: 262, y0: 132, bar: 28, body: 76, pitch: 124, cap: 12, lineCap: 10, line: 18 },
-  panel: { x0: 276, y0: 122, x1: 616, y1: 420, title: { x: 292, y: 156, cap: 15 } },
-  sections: { x0: 288, x1: 430, y0: 172, h: 28, pitch: 36, cap: 11 },
-  detail: { x0: 440, y0: 170, x1: 604, y1: 408, row: 26, cap: 10, rows: 8 },
-  note: { x: 292, y: 336, cap: 9.5, line: 16, width: 138 },
-  prompts: { b: [104, 440] as const, a: [150, 418] as const, r: 17 },
-} as const;
+/** The key `pick` gives for the disc row. */
+export const DISC = "disc";
+
+const G = FILES_GRID;
+const PER = G.iconsPerRow;
+const VISIBLE = G.visibleRows;
+
+/** The grid's selection and scroll, as CSavedGameGrid keeps them: the title
+ * (-1 the device row, here the disc), the item in it (-1 the title itself),
+ * the preferred column, the first icon row shown, and the scroll easing to
+ * its target. `count(n)` is title n's number of items (0 for -1). */
+export class GridSelection {
+  title = -1;
+  prevTitle = -1;
+  item = -1;
+  prefColumn = -1;
+  iconRowScroll = 0;
+  scroll = 0;
+  scrollTarget = 0;
+  /** When the scroll started easing, or null when it is still. */
+  scrollStart: number | null = null;
+
+  constructor(public titles: number, public count: (n: number) => number) {}
+
+  rows(n: number): number { return Math.ceil(this.count(n) / PER); }
+
+  /** RenderLoop(false): how far below the list's top the current title's
+   * row lies, with the rows above it showing their last rows. */
+  offset(): number {
+    let y = 0;
+    for (let n = -1; n < this.title; n++) {
+      const items = this.count(n), rows = this.rows(n);
+      const first = rows > VISIBLE ? rows - VISIBLE : 0;
+      y -= G.step.header + G.step.first;
+      if (items > PER) {
+        y -= G.step.next;
+        if (items > PER * 2) for (let row = 2; row < rows - first && row < VISIBLE; row++) y -= G.step.next;
+      }
+      y -= G.step.gap;
+    }
+    return y;
+  }
+
+  /** SelectTitle: take title n (clamped), scroll it to the top (at once or
+   * from now), and land on the preferred column: in the first row coming
+   * down, in the last coming up. */
+  selectTitle(n: number, now: number, instant = false): void {
+    this.prevTitle = this.title;
+    this.title = Math.min(n, this.titles - 1);
+    const items = this.count(this.title), rows = this.rows(this.title);
+    const target = -this.offset();
+    if (target !== this.scrollTarget) {
+      this.scrollTarget = target;
+      if (instant) { this.scroll = target; this.scrollStart = null; } else this.scrollStart = now;
+    }
+    if (this.prefColumn !== -1) this.prefColumn = this.item !== -1 ? this.item % PER : 0;
+    if (this.prefColumn === -1) { this.item = -1; this.iconRowScroll = 0; return; }
+    if (this.title > this.prevTitle) {
+      this.item = Math.min(this.prefColumn, items - 1);
+      this.iconRowScroll = 0;
+      return;
+    }
+    this.item = items === 0 ? -1 : Math.min(this.prefColumn + (rows - 1) * PER, items - 1);
+    this.iconRowScroll = rows > VISIBLE ? rows - VISIBLE : 0;
+  }
+
+  /** selectUp: a row up inside the grid, else the title above. */
+  up(now: number): boolean {
+    if (this.item !== -1 && Math.floor(this.item / PER) > 0) {
+      const row = Math.floor(this.item / PER) - 1;
+      this.item = row * PER + this.prefColumn;
+      if (row < this.iconRowScroll) this.iconRowScroll = row;
+      this.prefColumn = this.item % PER;
+      return true;
+    }
+    let moved = false;
+    if (this.title > -1) { this.selectTitle(this.title - 1, now); moved = true; }
+    this.prefColumn = this.item % PER;
+    return moved;
+  }
+
+  /** selectDown: a row down inside the grid (clamped to the last item), else the next title. */
+  down(now: number): boolean {
+    if (this.item !== -1) {
+      const items = this.count(this.title);
+      let row = Math.floor(this.item / PER);
+      if (row < Math.ceil(items / PER) - 1) {
+        row++;
+        this.item = Math.min(this.item + PER, items - 1);
+        if (row >= this.iconRowScroll + VISIBLE - 1) this.iconRowScroll = row - (VISIBLE - 1);
+        this.prefColumn = this.item % PER;
+        return true;
+      }
+    }
+    let moved = false;
+    if (this.title < this.titles - 1) { this.selectTitle(this.title + 1, now); moved = true; }
+    this.prefColumn = this.item % PER;
+    return moved;
+  }
+
+  /** selectLeft: from the first column back out to the title, else an item left. */
+  left(): boolean {
+    const before = this.item;
+    if (this.item >= 0) {
+      if (this.prefColumn === 0) { this.prefColumn = -1; this.item = -1; this.iconRowScroll = 0; }
+      else { this.item--; this.prefColumn = this.item % PER; }
+    }
+    return this.item !== before;
+  }
+
+  /** selectRight: an item right while there is one and the column is under 3. */
+  right(): boolean {
+    const before = this.item;
+    if (this.item < this.count(this.title) - 1 && this.prefColumn < VISIBLE) {
+      this.item++;
+      this.prefColumn = this.item % PER;
+      if (this.item >= (this.iconRowScroll + VISIBLE) * PER) this.iconRowScroll = Math.floor(this.item / PER) - (VISIBLE - 1);
+    }
+    return this.item !== before;
+  }
+
+  /** Advance: ease the scroll a step towards its target, `(1 - t) * scroll + t * target`. */
+  advance(now: number): void {
+    if (this.scrollStart === null) return;
+    let t = (now - this.scrollStart) / G.scrollTime;
+    if (t >= 1) { t = 1; this.scrollStart = null; }
+    this.scroll = (1 - t) * this.scroll + t * this.scrollTarget;
+  }
+
+  /** How strongly title n draws: 1 selected, 0.5 the rest, easing from the
+   * last title to the new one as the scroll starts. */
+  strength(n: number, now: number): number {
+    const t = this.scrollStart === null ? 1 : Math.min(1, (now - this.scrollStart) / G.scrollTime);
+    let selected = 0;
+    if (n === this.title) selected = this.scrollStart !== null ? t : 1;
+    else if (n === this.prevTitle && this.scrollStart !== null) selected = 1 - t;
+    return G.restAlpha + (1 - G.restAlpha) * selected;
+  }
+}
 
 export interface GamesScreen {
   readonly level: Level;
-  readonly focus: GamesFocus;
+  /** The selected title (-1 the disc) and item (-1 the title itself). */
   readonly title: number;
-  readonly section: number;
+  readonly item: number;
   setModel(m: GamesModel): void;
-  /** A title's picture in its pod (null for none). */
+  /** A picture: the disc's (key DISC), a list's pod, or a thing's icon
+   * (`list/item`); null for none. */
   picture(key: string, t: THREE.Texture | null): void;
   act(input: GamesInput, now: number): GamesOutcome;
-  /** Set the focus and selection straight (a pointer). */
-  point(target: { title?: number; section?: number }): void;
-  /** The meshes to point at: each title tile, each section bar, the A and B pods. */
+  /** Select straight (a pointer): a title (-1 the disc), and an item in it. */
+  point(target: { title: number; item?: number }, now: number): void;
+  /** The meshes to point at, of what is drawn: `title:n`, `item:n:i`, `A` and `B`. */
   targets(): { key: string; meshes: THREE.Mesh[] }[];
-  /** Entering the screen at the clock: the first title, the focus on the
-   * column; the first entry starts the content's load fade. */
+  /** Entering the screen at the clock: the disc row selected; the first
+   * entry starts the content's load fade. */
   enter(now: number): void;
   advance(now: number): void;
 }
 
-/** The Games screen as a level: built once, its words and rows updated by `setModel`. */
+type Word = THREE.Mesh & { setText(s: string): void; setColour(name: string): void };
+
+/** The picture for something without one yet: its word on the dark glass. */
+const badges = new Map<string, THREE.Texture>();
+function badgeTexture(word: string, w = 128, h = 128): THREE.Texture | null {
+  if (typeof document === "undefined") return null;
+  const key = `${word}@${w}x${h}`;
+  const hit = badges.get(key);
+  if (hit) return hit;
+  const c = document.createElement("canvas");
+  c.width = w; c.height = h;
+  const g = c.getContext("2d");
+  if (!g) return null;
+  const grad = g.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, Math.max(w, h) * 0.6);
+  grad.addColorStop(0, "#2f7a12");
+  grad.addColorStop(1, "#0a2a02");
+  g.fillStyle = grad;
+  g.fillRect(0, 0, w, h);
+  g.fillStyle = "#c8f56a";
+  g.textAlign = "center";
+  g.textBaseline = "middle";
+  let size = h * 0.42;
+  g.font = `${DATA_FONT.weight} ${size}px "${DATA_FONT.family}", "Arial Narrow", sans-serif`;
+  while (size > 8 && g.measureText(word).width > w * 0.84) {
+    size -= 2;
+    g.font = `${DATA_FONT.weight} ${size}px "${DATA_FONT.family}", "Arial Narrow", sans-serif`;
+  }
+  g.fillText(word, w / 2, h / 2);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  badges.set(key, t);
+  return t;
+}
+
+/** The Games screen as a level: built once, its words, lists and pictures
+ * updated by `setModel` and `picture`. */
 export function createGamesScreen(model: GamesModel, firstOrder = 1000): GamesScreen {
   const alpha = { value: 0 };
   const group = new THREE.Group();
@@ -133,249 +303,404 @@ export function createGamesScreen(model: GamesModel, firstOrder = 1000): GamesSc
   const wall = createWall(FILES_LEVEL.shell);
   group.add(wall.group);
   for (const m of [...wall.group.children] as THREE.Mesh[]) m.renderOrder += firstOrder;
-  fadeWithLevel(wall.group, alpha);
-  const rig = pictureRig(FILES_LEVEL.viewpoint, PICTURE_DEPTH);
-  group.add(rig);
-  const plane = rig.getObjectByName("pixels")!;
-  const mats: KitMaterials = createKitMaterials();
-  // The screen's content sits in the level's Inline, the shell outside it:
-  // the first time it shows it fades in over two seconds (CInline::Render,
+  const mats: FilesMaterials = createFilesMaterials();
+  // The content sits in the level's Inline, the shell outside it: the first
+  // time it shows it fades in over two seconds (CInline::Render,
   // `a = (now - timeOfLoad) * 0.5`), on top of the level's own fade.
   const content = { value: 0 };
   let loadedAt: number | null = null;
-  const b = new Builder(plane, mats, firstOrder + 10, content);
-  const L = LAYOUT;
 
-  // The tubes first, under everything (the retail wires run behind the plates).
-  const p = L.prompts;
-  b.tube([[L.header.nub[0] + 8, L.header.nub[3], -4], [70, 116, -4], [L.titles.podX - 20, L.titles.y0 - 4, -4]], 0.9);
-  b.tube([[L.titles.podX - 30, L.titles.y0 + 60, -4], [40, 300, -4], [60, 380, -4], [p.b[0] - 10, p.b[1] - 8, -4]], 0.9);
-  b.tube([[p.b[0] + 6, p.b[1] - 12, -4], [p.a[0] - 30, 380, -4], [L.titles.x0 + 10, 320, -4], [L.panel.x0 + 8, L.panel.y1 - 30, -4]], 0.8);
-
-  // The header plate: a nub on its left with two dots, the line, the title.
-  const h = L.header;
-  b.panel([[h.nub[0] + 8, h.nub[1]], [h.nub[2], h.nub[1]], [h.nub[2], h.nub[3]], [h.nub[0], h.nub[3]], [h.nub[0], h.nub[1] + 8]], { depth: 2.5 });
-  for (const dx of [12, 22]) {
-    const dot = b.add(new THREE.CircleGeometry(3, 16), mats.get("CellEgg/Parts"));
-    dot.position.set(h.nub[0] + dx, -(h.nub[3] - 12), 3);
-  }
-  b.panel([[h.x0, h.y0], [h.x1 - 26, h.y0], [h.x1, h.y0 + 26], [h.x1, h.y1 - 8], [h.x1 - 8, h.y1], [h.x0, h.y1]], { depth: 3 });
-  const mid = (h.x0 + h.x1) / 2;
-  const headLine = b.text("body", "", { x: mid, y: h.line.y, cap: h.line.cap, colour: "XBoxGreen", justify: "middle", data: true }) as ReturnType<typeof dataText>;
-  let headTitle: THREE.Mesh | null = null;
-  let headWord = "";
-
-  // The panel behind the selected title's sections and rows.
-  const P = L.panel;
-  b.panel([[P.x0, P.y0], [P.x1 - 22, P.y0], [P.x1, P.y0 + 22], [P.x1, P.y1 - 12], [P.x1 - 12, P.y1], [P.x0, P.y1]], { depth: 3 });
-  const D = L.detail;
-  b.panel([[D.x0 + 8, D.y0], [D.x1, D.y0], [D.x1, D.y1 - 8], [D.x1 - 8, D.y1], [D.x0, D.y1], [D.x0, D.y0 + 8]], { depth: 1.5, mat: "DarkSurfaces", backing: [4, 20, 0, 200] });
-  const panelTitle = b.text("body", "", { x: P.title.x, y: P.title.y, cap: P.title.cap, colour: "NavType", data: true, maxWidth: P.x1 - P.title.x - 30 }) as ReturnType<typeof dataText>;
-
-  // The title column: built for as many titles as the model has (rebuilt when that changes).
-  const column = new THREE.Group();
-  plane.add(column);
-  let tiles: { bar: Bar; name: ReturnType<typeof dataText>; lines: ReturnType<typeof dataText>[]; pod: Pod; body: THREE.Mesh }[] = [];
-  const T = L.titles;
-  const columnOrder = b.order;
-  b.order += 400;
-
-  // The section bars and their words (as many as the most a title has, up to 6).
-  const S = L.sections;
-  const bars: { bar: Bar; word: ReturnType<typeof dataText> }[] = [];
-  for (let i = 0; i < 6; i++) {
-    const y0 = S.y0 + i * S.pitch;
-    const bar = b.bar(S.x0, y0, S.x1, y0 + S.h, { cut: [0, 8, 0, 0] });
-    const word = b.text("body", "", { x: S.x0 + 10, y: y0 + S.h / 2 + S.cap / 2, cap: S.cap, colour: "NavType", data: true }) as ReturnType<typeof dataText>;
-    bars.push({ bar, word });
-  }
-  const N = L.note;
-  const noteLines = [0, 1, 2, 3].map((i) => b.text("body", "", { x: N.x, y: N.y + i * N.line, cap: N.cap, colour: "XBoxGreen", data: true }) as ReturnType<typeof dataText>);
-  const rows = Array.from({ length: D.rows }, (_, i) => {
-    const y = D.y0 + 20 + i * D.row;
-    return {
-      label: b.text("body", "", { x: D.x0 + 10, y, cap: D.cap, colour: "NavType", data: true, maxWidth: (D.x1 - D.x0) * 0.62 }) as ReturnType<typeof dataText>,
-      meta: b.text("body", "", { x: D.x1 - 10, y, cap: D.cap * 0.9, colour: "XBoxGreen", data: true, justify: "end", maxWidth: (D.x1 - D.x0) * 0.34 }) as ReturnType<typeof dataText>,
+  // Every content mesh draws at its own strength (a grid title's) times the
+  // load fade, set as it draws.
+  const track = (mesh: THREE.Mesh, strength = 1) => {
+    mesh.userData.strength = strength;
+    mesh.onBeforeRender = (_r, _s, _c, _g, material) => {
+      const m = material as THREE.ShaderMaterial;
+      if (!m.uniforms?.fade) return;
+      m.uniforms.fade.value = (mesh.userData.strength as number) * content.value;
+      m.uniformsNeedUpdate = true;
     };
-  });
+  };
 
-  // The prompts, last: B (back) and A (select), as the retail screen has them.
-  const bPod = b.prompt("B", p.b[0], p.b[1], p.r, "BACK");
-  const aPod = b.prompt("A", p.a[0], p.a[1], p.r, "SELECT");
-
-  const level: Level = { name: "games", group, viewpoint: FILES_LEVEL.viewpoint, alpha };
-  let current = model;
-  let focus: GamesFocus = "titles";
-  let title = 0, section = 0;
   const pictures = new Map<string, THREE.Texture | null>();
-
-  const buildColumn = () => {
-    for (const c of [...column.children]) column.remove(c);
-    const keep = b.order;
-    b.order = columnOrder;
-    tiles = current.titles.map((t, i) => {
-      const y0 = T.y0 + i * T.pitch;
-      const body = b.panel([[T.x0, y0 + T.bar], [T.x1, y0 + T.bar], [T.x1, y0 + T.bar + T.body - 8], [T.x1 - 8, y0 + T.bar + T.body], [T.x0, y0 + T.bar + T.body]], { depth: 2, parent: column });
-      const pod = b.pod(T.podX, y0 + T.bar + T.body / 2 - 6, T.podR, column, t.badge);
-      pod.picture(pictures.get(t.key) ?? null);
-      const bar = b.bar(T.x0, y0, T.x1, y0 + T.bar, { cut: [0, 8, 0, 0], parent: column });
-      const name = b.text("body", t.name, { x: T.x0 + 8, y: y0 + T.bar / 2 + T.cap / 2, cap: T.cap, colour: "NavType", data: true, parent: column, maxWidth: T.x1 - T.x0 - 16 }) as ReturnType<typeof dataText>;
-      const lines = [0, 1, 2].map((k) => b.text("body", t.lines[k] ?? "", { x: T.x0 + 8, y: y0 + T.bar + 16 + k * T.line, cap: T.lineCap, colour: "NavType", data: true, parent: column, maxWidth: T.x1 - T.x0 - 16 }) as ReturnType<typeof dataText>);
-      return { bar, name, lines, pod, body };
-    });
-    b.order = keep;
+  const icons = new Map<string, ReturnType<FilesMaterials["icon"]>[]>();
+  const iconFor = (key: string, badge: string, portrait: boolean) => {
+    const m = mats.icon(pictures.get(key) ?? badgeTexture(badge, 128, portrait ? 166 : 128));
+    const list = icons.get(key) ?? [];
+    list.push(m);
+    icons.set(key, list);
+    return m;
   };
 
-  const wrap = (text: string, width: number, cap: number): string[] => {
-    // The data face runs about 0.42 of its cap height a character.
-    const per = Math.max(4, Math.floor(width / (cap * 0.62)));
-    const out: string[] = [];
-    let line = "";
-    for (const w of text.split(/\s+/)) {
-      if (line && (line + " " + w).length > per) { out.push(line); line = w; } else line = line ? `${line} ${w}` : w;
+  // The scene's texts, filled from the model: by their node's name.
+  const words = new Map<string, (s: string) => void>();
+  const named = new Map<string, THREE.Object3D>();
+
+  /** Build a node of the scene's (or a grid piece), its meshes in draw order.
+   * `icon` names the picture an icon shape shows. */
+  const build = (g: Group, out: THREE.Mesh[], icon?: { key: string; badge: string }, glow?: "A" | "B"): THREE.Object3D | null => {
+    if (g.hidden) return null;
+    const o = new THREE.Object3D();
+    o.matrixAutoUpdate = false;
+    o.matrix.copy(transformMatrix(g));
+    if (g.name) { o.name = g.name; named.set(g.name, o); }
+    const pod = g.name === "Group16" ? "B" : g.name === "Group17" ? "A" : glow;
+    for (const k of g.kids ?? []) {
+      if (!isShape(k)) {
+        const child = build(k, out, icon, pod);
+        if (child) o.add(child);
+        continue;
+      }
+      if (k.geo.startsWith("text:")) {
+        const [, font, key] = k.geo.split(":") as [string, string, string];
+        if (key) {
+          const mesh = textMesh(font.toLowerCase() === "body" ? "body" : "heading", key, k.mat, "middle");
+          if (mesh) { track(mesh); out.push(mesh); o.add(mesh); }
+          continue;
+        }
+        // An empty word the screen fills.
+        const name = g.name ?? "";
+        if (font.toLowerCase() === "heading") {
+          let mesh: THREE.Mesh | null = null;
+          words.set(name, (s) => {
+            if (mesh) { o.remove(mesh); (mesh.material as THREE.ShaderMaterial).uniforms.map?.value?.dispose(); mesh.geometry.dispose(); }
+            mesh = textMesh("heading", s.toUpperCase(), k.mat, "begin");
+            if (!mesh) return;
+            fit(mesh, TEXT_WIDTH.heading);
+            mesh.renderOrder = order.heading;
+            patch(mesh.material as THREE.Material, alpha);
+            track(mesh);
+            o.add(mesh);
+          });
+          continue;
+        }
+        const width = name === "MEM_L2_text_total/freememory" ? TEXT_WIDTH.line : TEXT_WIDTH.meta[Number(name.slice(-1)) - 1] ?? 9;
+        const mesh = dataText("", k.mat, "begin", width / DATA_CAP) as Word;
+        mesh.scale.setScalar(DATA_CAP);
+        track(mesh);
+        out.push(mesh);
+        o.add(mesh);
+        words.set(name, (s) => mesh.setText(s));
+        continue;
+      }
+      const geo = partGeometry(k.geo);
+      if (!geo) continue;
+      const material = k.mat === "EggGlow" && pod ? mats.glow(pod)
+        : (k.mat === "TitleIcon" || k.mat === "SavedGameIcon") && icon ? iconFor(icon.key, icon.badge, k.mat === "SavedGameIcon")
+        : mats.get(k.mat, geo);
+      if (!material) continue;
+      const mesh = new THREE.Mesh(geo, material);
+      mesh.matrixAutoUpdate = false;
+      // The press glow keeps its own fade (the flash).
+      if (k.mat !== "EggGlow") track(mesh);
+      out.push(mesh);
+      o.add(mesh);
     }
-    if (line) out.push(line);
-    return out;
+    return o;
   };
 
+  /** Squeeze a heading word to `width` node units. */
+  const fit = (mesh: THREE.Mesh, width: number) => {
+    mesh.geometry.computeBoundingBox();
+    const b = mesh.geometry.boundingBox!;
+    const w = b.max.x - b.min.x;
+    if (w > width) mesh.scale.x = width / w;
+  };
+
+  // The scene, in the file's order: what comes before the grid's node draws
+  // before the grid, the rest after it.
+  const order = { heading: 0 };
+  const sceneMeshes: THREE.Mesh[] = [];
+  const scene = build(FILES_SCENE, sceneMeshes)!;
+  group.add(scene);
+  const gridNode = named.get("theSavedGameGrid")!;
+  const gridRoot = new THREE.Group();
+  gridRoot.name = "grid";
+  gridNode.add(gridRoot);
+  // The meshes before the grid's node: those of the groups before Group03.
+  const before = new Set<THREE.Mesh>();
+  for (const name of ["Group16", "Group17", "MEM_L2_arm01", "MEM_L2_arm04", "MEM_L2_arm05", "MEM_L2_armhinge_00", "MEM_L2_armhinge_01", "MEM_L2_tube_00", "MEM_L2_podsocket", "ArmStructure2"]) {
+    named.get(name)?.traverse((o) => { if ((o as THREE.Mesh).isMesh) before.add(o as THREE.Mesh); });
+  }
+  const GRID_ORDER = firstOrder + 100;
+  const AFTER_ORDER = firstOrder + 9000;
+  let k = 0;
+  for (const m of sceneMeshes) m.renderOrder = before.has(m) ? firstOrder + 10 + k++ : AFTER_ORDER + k++;
+  order.heading = AFTER_ORDER + k++;
+
+  // ---- the grid ----
+
+  /** A grid piece placed per frame: a holder whose matrix the drawing sets,
+   * the piece's own transform inside it. */
+  interface Piece { holder: THREE.Object3D; meshes: THREE.Mesh[] }
+  let pieces: Piece[] = [];
+  const piece = (name: keyof typeof FILES_GRID_PARTS, parent: THREE.Object3D, icon?: { key: string; badge: string }): Piece => {
+    const holder = new THREE.Object3D();
+    holder.matrixAutoUpdate = false;
+    holder.visible = false;
+    const meshes: THREE.Mesh[] = [];
+    const o = build(FILES_GRID_PARTS[name]!, meshes, icon);
+    if (o) holder.add(o);
+    parent.add(holder);
+    const p = { holder, meshes };
+    pieces.push(p);
+    return p;
+  };
+
+  /** A title on the grid: its pod and picture, its headers, its name, its rows and its items' icons. */
+  interface Title {
+    root: THREE.Group;
+    pod: Piece; panel: Piece; header: Piece; hilite: Piece; name: Word & { holder: THREE.Object3D };
+    first: Piece; second: Piece; others: Piece[];
+    items: { icon: Piece; panel: Piece }[];
+  }
+  let titles: Title[] = [];
+  const ring = piece("podRing", gridRoot);
+  const iconHilite = piece("smallIconHilite", gridRoot);
+
+  const makeTitle = (n: number): Title => {
+    const root = new THREE.Group();
+    gridRoot.add(root);
+    const disc = n < 0;
+    const list = disc ? null : current.lists[n]!;
+    const key = disc ? DISC : list!.key;
+    const badge = disc ? current.disc.badge : list!.badge;
+    const nameHolder = new THREE.Object3D();
+    nameHolder.matrixAutoUpdate = false;
+    nameHolder.visible = false;
+    root.add(nameHolder);
+    const name = dataText(disc ? current.disc.name : list!.name, "XBOXgreen", "begin", TEXT_WIDTH.name / DATA_CAP) as Word & { holder: THREE.Object3D };
+    name.scale.setScalar(DATA_CAP);
+    name.holder = nameHolder;
+    track(name);
+    nameHolder.add(name);
+    return {
+      root,
+      pod: piece("pod", root),
+      panel: piece("podSavePanel", root, { key, badge }),
+      header: piece(disc ? "MUheader" : "header", root),
+      hilite: piece(disc ? "MUhiliteHeader" : "hiliteHeader", root),
+      name,
+      first: piece(disc ? "firstMURow" : "firstRow", root),
+      second: piece("secondRow", root),
+      others: [piece("otherRow", root)],
+      items: (list?.items ?? []).map((it) => ({ icon: piece("smallIcon", root), panel: piece("SavedIconPanel", root, { key: `${key}/${it.key}`, badge: it.badge ?? it.name }) })),
+    };
+  };
+
+  let current = model;
+  const sel = new GridSelection(current.lists.length, (n) => (n < 0 ? 0 : current.lists[n]?.items.length ?? 0));
+
+  const buildGrid = () => {
+    for (const t of titles) {
+      gridRoot.remove(t.root);
+      t.root.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (!m.isMesh) return;
+        const mat = m.material as THREE.ShaderMaterial;
+        if (mat.uniforms?.map || mat.uniforms?.has) mat.dispose();
+      });
+    }
+    icons.clear();
+    pieces = [ring, iconHilite];
+    titles = [-1, ...current.lists.map((_, i) => i)].map(makeTitle);
+    fadeWithLevel(gridRoot, alpha);
+  };
+
+  const F = new THREE.Matrix4().makeScale(G.frame.scale, G.frame.scale, G.frame.scale)
+    .multiply(new THREE.Matrix4().makeRotationAxis(new THREE.Vector3(...G.frame.axis), G.frame.angle));
+  const T = new THREE.Matrix4();
+  let drawOrder = 0;
+  /** RenderNodeAt: the piece at (x, y, z) in the grid's space, turned and scaled by the frame. */
+  const place = (p: Piece, x: number, y: number, z: number, strength: number) => {
+    p.holder.visible = true;
+    p.holder.matrix.copy(T.makeTranslation(x, y, z)).multiply(F);
+    for (const m of p.meshes) { m.renderOrder = drawOrder++; m.userData.strength = strength; }
+  };
+
+  /** RenderIconRow: up to a row of icons from item `first`, `iconSpacing` apart. */
+  const iconRow = (n: number, t: Title, y: number, first: number, strength: number) => {
+    const end = Math.min(first + PER, t.items.length);
+    for (let i = first, x = 0; i < end; i++, x += G.iconSpacing) {
+      place(t.items[i]!.icon, x, y, 0, strength);
+      place(t.items[i]!.panel, x, y, 0, strength);
+      if (n === sel.title && i === sel.item) place(iconHilite, x, y, 0, strength);
+    }
+  };
+
+  /** RenderLoop(true): lay the grid out from the scroll, top down. */
+  const layout = (now: number) => {
+    for (const p of pieces) p.holder.visible = false;
+    for (const t of titles) t.name.holder.visible = false;
+    drawOrder = GRID_ORDER;
+    let y = sel.scroll;
+    const [podX, podZ] = G.pod;
+    for (let n = -1; n < titles.length - 1 && y > G.bottom; n++) {
+      const t = titles[n + 1]!;
+      const items = t.items.length, rows = Math.ceil(items / PER);
+      let first = 0;
+      if (n === sel.title) first = sel.iconRowScroll;
+      else if (n < sel.title && rows > VISIBLE) first = rows - VISIBLE;
+      const a = sel.strength(n, now);
+      const shown = (at: number) => at - 0.25 < 0.5;
+      const on = n === sel.title;
+      if (shown(y)) {
+        place(t.pod, podX, y, podZ, a);
+        place(t.panel, podX, y, podZ, a);
+        // The ring once the list has stopped, on the title itself.
+        if (on && sel.scrollStart === null && sel.item === -1) place(ring, podX, y, podZ, a);
+        place(on ? t.hilite : t.header, podX, y, podZ, a);
+        const s = G.frame.scale;
+        t.name.holder.visible = true;
+        t.name.holder.matrix.makeTranslation(podX - s, y + s, podZ + 0.6 * s).multiply(T.makeScale(G.name.scale, G.name.scale, G.name.scale));
+        t.name.setColour(on ? "CellEgg/Partsz" : "XBOXgreen");
+        t.name.renderOrder = drawOrder++;
+        t.name.userData.strength = a;
+      }
+      y -= G.step.header;
+      if (shown(y)) {
+        place(t.first, G.rowX[0], y, G.rowZ, a);
+        if (n >= 0) iconRow(n, t, y, first * PER, a);
+      }
+      y -= G.step.first;
+      if (items > PER) {
+        if (shown(y)) {
+          place(t.second, G.rowX[1], y, G.rowZ, a);
+          iconRow(n, t, y, (first + 1) * PER, a);
+        }
+        y -= G.step.next;
+        if (items > PER * 2) {
+          for (let row = 2; row < rows - first && row < VISIBLE && y > G.bottom; row++) {
+            if (shown(y)) {
+              while (t.others.length < row - 1) t.others.push(piece("otherRow", t.root));
+              place(t.others[row - 2]!, G.rowX[2], y, G.rowZ, a);
+              iconRow(n, t, y, (first + row) * PER, a);
+            }
+            y -= G.step.next;
+          }
+        }
+      }
+      y -= G.step.gap;
+    }
+  };
+
+  /** The header and the meta panel's lines, for the selection. */
   const show = () => {
     const m = current;
-    headLine.setText(m.header.line);
-    if (m.header.title !== headWord) {
-      headWord = m.header.title;
-      if (headTitle) { headTitle.parent?.remove(headTitle); }
-      const keep = b.order;
-      b.order = headLine.renderOrder;
-      headTitle = b.text("heading", headWord, { x: mid, y: h.title.y, cap: h.title.cap, colour: "NavType", justify: "middle" });
-      b.order = keep;
-    }
-    title = Math.min(title, Math.max(0, m.titles.length - 1));
-    const t = m.titles[title];
-    tiles.forEach((tile, i) => {
-      const on = i === title;
-      tile.bar.light(on ? (focus === "titles" ? "lit" : "chosen") : "rest");
-      tile.name.setColour(on && focus === "titles" ? "HilightedType" : "NavType");
-      tile.name.setText(m.titles[i]!.name);
-      tile.lines.forEach((l, k) => l.setText(m.titles[i]!.lines[k] ?? ""));
-    });
-    panelTitle.setText(t ? t.name.toUpperCase() : "");
-    const secs = t?.sections ?? [];
-    section = Math.min(section, Math.max(0, secs.length - 1));
-    bars.forEach(({ bar, word }, i) => {
-      const s = secs[i];
-      bar.mesh.visible = word.visible = !!s;
-      if (!s) return;
-      const on = i === section;
-      // The sections light only once the focus is on the panel (the
-      // retail file menu shows its buttons only in the detail view).
-      bar.light(on && focus === "panel" ? "lit" : "rest");
-      word.setText(s.label);
-      word.setColour(on && focus === "panel" ? "HilightedType" : "NavType");
-    });
-    const s = secs[section];
-    const note = s ? wrap(s.note, N.width, N.cap) : [];
-    noteLines.forEach((l, i) => l.setText(note[i] ?? ""));
-    const list = s?.rows ?? [];
-    rows.forEach((r, i) => {
-      const row = list[i];
-      if (!row && i === 0 && s) { r.label.setText(s.empty); r.meta.setText(""); return; }
-      r.label.setText(row?.label ?? "");
-      r.meta.setText(row?.meta ?? "");
-    });
+    words.get("MEM_L2_text_stevesgames")?.(m.header.title);
+    words.get("MEM_L2_text_total/freememory")?.(m.header.line);
+    const list = sel.title >= 0 ? m.lists[sel.title] : undefined;
+    const item = list && sel.item >= 0 ? list.items[sel.item] : undefined;
+    const lines = item ? [item.name, ...item.lines] : list ? [list.name, ...list.lines] : [m.disc.name, ...m.disc.lines];
+    for (let i = 0; i < 4; i++) words.get(`metaTextLine${i + 1}`)?.(lines[i] ?? "");
   };
 
-  buildColumn();
+  buildGrid();
+  sel.selectTitle(-1, 0, true);
+  fadeWithLevel(group, alpha);
   show();
+  layout(0);
 
+  // The pods to point at: the A and B pods' meshes.
+  const podMeshes = (name: string) => { const out: THREE.Mesh[] = []; named.get(name)?.traverse((o) => { if ((o as THREE.Mesh).isMesh) out.push(o as THREE.Mesh); }); return out; };
+
+  const level: Level = { name: "games", group, viewpoint: FILES_LEVEL.viewpoint, alpha };
   return {
     level,
-    get focus() { return focus; },
-    get title() { return title; },
-    get section() { return section; },
+    get title() { return sel.title; },
+    get item() { return sel.item; },
     setModel(m) {
-      const rebuild = m.titles.length !== current.titles.length;
+      const rebuild = m.lists.length !== current.lists.length || m.lists.some((l, i) => l.items.length !== current.lists[i]!.items.length || l.key !== current.lists[i]!.key);
       current = m;
-      if (rebuild) buildColumn();
+      sel.titles = m.lists.length;
+      if (rebuild) {
+        buildGrid();
+        sel.selectTitle(Math.min(sel.title, m.lists.length - 1), 0, true);
+      }
+      titles.forEach((t, i) => t.name.setText(i === 0 ? m.disc.name : m.lists[i - 1]!.name));
       show();
     },
     picture(key, t) {
       pictures.set(key, t);
-      const i = current.titles.findIndex((x) => x.key === key);
-      tiles[i]?.pod.picture(t);
+      const list = key === DISC ? null : current.lists.find((l) => l.key === key);
+      const badge = key === DISC ? current.disc.badge : list?.badge ?? key;
+      for (const m of icons.get(key) ?? []) m.picture(t ?? badgeTexture(badge, 128, key.includes("/") ? 166 : 128));
     },
     act(input, now) {
-      const t = current.titles[title];
-      const secs = t?.sections ?? [];
-      if (focus === "titles") {
-        switch (input) {
-          case "up": if (title <= 0) return { kind: "none" }; title--; break;
-          case "down": if (title >= current.titles.length - 1) return { kind: "none" }; title++; break;
-          case "select": case "right":
-            if (!secs.length) return { kind: "none" };
-            if (input === "select") mats.flash("A", now);
-            focus = "panel";
-            break;
-          case "back": mats.flash("B", now); return { kind: "back" };
-          default: return { kind: "none" };
-        }
-      } else {
-        switch (input) {
-          case "up": if (section <= 0) return { kind: "none" }; section--; break;
-          case "down": if (section >= secs.length - 1) return { kind: "none" }; section++; break;
-          case "select":
-            mats.flash("A", now);
-            return { kind: "pick", title: t!.key, section: secs[section]!.key };
-          case "back": case "left":
-            if (input === "back") mats.flash("B", now);
-            focus = "titles";
-            break;
-          default: return { kind: "none" };
+      let moved = false;
+      switch (input) {
+        case "up": moved = sel.up(now); break;
+        case "down": moved = sel.down(now); break;
+        case "left": moved = sel.left(); break;
+        case "right": moved = sel.right(); break;
+        case "back": mats.flash("B", now); return { kind: "back" };
+        case "select": {
+          mats.flash("A", now);
+          if (sel.title < 0) return { kind: "pick", list: DISC };
+          const list = current.lists[sel.title]!;
+          return { kind: "pick", list: list.key, item: sel.item >= 0 ? list.items[sel.item]?.key : undefined };
         }
       }
+      if (!moved) return { kind: "none" };
       show();
       return { kind: "moved" };
     },
-    point(target) {
-      if (target.title !== undefined) { title = target.title; focus = "titles"; }
-      if (target.section !== undefined) { section = target.section; focus = "panel"; }
+    point(target, now) {
+      if (target.title !== sel.title) {
+        sel.prefColumn = -1;
+        sel.item = -1;
+        sel.selectTitle(target.title, now);
+      }
+      if (target.item !== undefined && target.item < sel.count(sel.title)) {
+        sel.item = target.item;
+        sel.prefColumn = target.item % PER;
+        const row = Math.floor(target.item / PER);
+        if (row < sel.iconRowScroll) sel.iconRowScroll = row;
+        else if (row >= sel.iconRowScroll + VISIBLE) sel.iconRowScroll = row - (VISIBLE - 1);
+      } else if (target.item === undefined) { sel.item = -1; sel.prefColumn = -1; sel.iconRowScroll = 0; }
       show();
     },
     targets() {
-      const out: { key: string; meshes: THREE.Mesh[] }[] = tiles.map((tile, i) => ({ key: `title:${i}`, meshes: [tile.bar.mesh, tile.body] }));
-      const secs = current.titles[title]?.sections ?? [];
-      bars.forEach(({ bar }, i) => { if (secs[i]) out.push({ key: `section:${i}`, meshes: [bar.mesh] }); });
-      const meshes = (g: THREE.Object3D) => { const m: THREE.Mesh[] = []; g.traverse((o) => { if ((o as THREE.Mesh).isMesh && !(o as THREE.Mesh & { setText?: unknown }).setText) m.push(o as THREE.Mesh); }); return m; };
-      out.push({ key: "B", meshes: meshes(bPod) }, { key: "A", meshes: meshes(aPod) });
+      const out: { key: string; meshes: THREE.Mesh[] }[] = [];
+      titles.forEach((t, i) => {
+        if (!t.header.holder.visible && !t.hilite.holder.visible) return;
+        out.push({ key: `title:${i - 1}`, meshes: [...t.pod.meshes, ...(t.header.holder.visible ? t.header.meshes : t.hilite.meshes)] });
+        t.items.forEach((it, j) => { if (it.panel.holder.visible) out.push({ key: `item:${i - 1}:${j}`, meshes: it.icon.meshes }); });
+      });
+      out.push({ key: "B", meshes: podMeshes("Group16") }, { key: "A", meshes: podMeshes("Group17") });
       return out;
     },
     enter(now) {
-      title = 0; section = 0; focus = "titles"; show();
+      sel.prefColumn = -1;
+      sel.item = -1;
+      sel.selectTitle(-1, now, true);
+      show();
       loadedAt ??= now;
     },
     advance(now) {
       wall.advance(now);
       mats.advance(now);
+      sel.advance(now);
+      layout(now);
       const load = loadedAt === null ? 1 : Math.min(1, Math.max(0, (now - loadedAt) * INLINE_FADE));
-      content.value = alpha.value * load;
+      content.value = load;
     },
   };
 }
 
-/** A model for the dev page and the tests: one title, every section filled. */
+/** A model for the dev page and the tests: Halo 2 and its lists. */
 export function sampleGames(): GamesModel {
+  const items = (list: string, names: [string, string][]): GamesItem[] =>
+    names.map(([name, line], i) => ({ key: `${list}-${i}`, name, lines: [line] }));
   return {
-    header: { title: "GAMES", line: "CLOUD: 3 SAVES  USED: 1.2 MB OF 50 MB" },
-    titles: [{
-      key: "halo2",
-      name: "Halo 2",
-      badge: "H2",
-      lines: ["3 saves", "42 games played", "2 live now"],
-      sections: [
-        { key: "play", label: "PLAY", note: "Play Halo 2 in this browser, from your own disc.", rows: [{ label: "Your disc", meta: "remembered" }], empty: "" },
-        { key: "saves", label: "CLOUD SAVES", note: "Your saved games on this server. A to manage them.", rows: [{ label: "Campaign", meta: "12 blocks" }, { label: "Profile: Chief", meta: "3 blocks" }, { label: "Settings", meta: "1 block" }], empty: "No saves on this server yet." },
-        { key: "record", label: "SERVICE RECORD", note: "Your games, wins and kills. A for the full record.", rows: [{ label: "Played", meta: "42" }, { label: "Wins", meta: "19" }, { label: "Kills", meta: "611" }], empty: "Sign in for a service record." },
-        { key: "live", label: "H2 LIVE", note: "Games being played on this server now. A to watch.", rows: [{ label: "Lockout", meta: "Slayer 4:12" }, { label: "Midship", meta: "CTF 9:40" }], empty: "No games right now." },
-      ],
-    }],
+    header: { title: "HALO 2", line: "41 HOURS PLAYED" },
+    disc: { name: "Halo 2 disc", badge: "H2", lines: ["halo2.iso", "Set up in this browser", "A to change the disc"] },
+    lists: [
+      { key: "game-variants", name: "Game variants", badge: "GV", lines: ["6 variants", "A to pick one"], items: items("gv", [["Slayer", "Free for all"], ["Team Slayer", "4 v 4"], ["Capture the Flag", "Multi flag"], ["Oddball", "Ball"], ["King of the Hill", "Crazy king"], ["Juggernaut", "Free for all"]]) },
+      { key: "map-variants", name: "Map variants", badge: "MV", lines: ["3 variants"], items: items("mv", [["Lockout Swords", "Lockout"], ["Midship Snipers", "Midship"], ["Zanzibar Rockets", "Zanzibar"]]) },
+      { key: "cloud-saves", name: "Cloud saves", badge: "CS", lines: ["3 saves", "16 blocks"], items: items("cs", [["Campaign", "12 blocks"], ["Profile: Chief", "3 blocks"], ["Settings", "1 block"]]) },
+      { key: "theater-films", name: "Theater films", badge: "TF", lines: ["2 films"], items: items("tf", [["Lockout 4:12", "Slayer"], ["Midship 9:40", "CTF"]]) },
+      { key: "recent-matches", name: "Recent matches", badge: "RM", lines: ["5 matches"], items: items("rm", [["Lockout", "Slayer, won"], ["Midship", "CTF, lost"], ["Ascension", "Oddball, won"], ["Beaver Creek", "Slayer, won"], ["Coagulation", "CTF, lost"]]) },
+    ],
   };
 }

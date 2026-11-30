@@ -49,6 +49,8 @@ positions, colours, timings and formulas.
 | The main menu's layout: each group's transform, part and material, in draw order; the four item pin positions, the selection turns and the attract's start positions | The retail dashboard's scene and script (`MainMenu5/default.xap`, `default.xap`), read from the owner's own console drive | `layout.ts`, `menu.ts` |
 | The parts' sizes: outlines, holes, thicknesses, lathe profiles and tube centrelines, measured from the retail meshes | The retail `MainMenu5.xip`, from the owner's own drive | `parts.ts` |
 | The materials' colours and formulas, the transform and draw rules, the projection, the camera drift and the wall's sizes | Theseus, the reverse-engineered documentation of the dashboard (`materials_retail.inl`, `SceneGroups.md`, `AnimationNodes.md`) | `falloff.ts`, `materials.ts`, `menu.ts`, `scene.ts`, `wall.ts` |
+| The Games screen's layout and its meshes' sizes: the files level's viewpoint and shell, each group's transform, part and material, the grid's pieces | The retail Memory screen's script and scene (`x_memory3.xap`, `Memory_Files2.xip`'s `default.xap` and meshes), via Theseus's copy | `filesLayout.ts`, `filesParts.ts`, `games.ts` |
+| The grid's drawing and selection (spacing, frame, fades, scroll) and the files materials' colours and masks | Theseus's reconstruction of `CSavedGameGrid` (`SavedGameGrid.md`, `savegame_grid.cpp`) and `materials_retail.inl` | `filesLayout.ts`, `filesMaterials.ts`, `games.ts` |
 
 ## Code linked into the game, under the GPL
 

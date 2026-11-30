@@ -177,6 +177,10 @@ export const TYPE_COLOURS: Record<string, readonly [number, number, number, numb
   // The Memory screen's: the selected file button's words, and the item words.
   "Material #133": [0, 0, 0, 192],
   ItemsType: [182, 245, 96, 255],
+  // The files screen's: the header's word and the selection's first line,
+  // and the grid's names (gray on the selected title, green on the rest).
+  "CellEgg/Partsz": [170, 170, 170, 255],
+  XBOXgreen: [140, 201, 25, 255],
 };
 
 export type Justify = "begin" | "middle" | "end";

@@ -26,6 +26,8 @@ export interface Group {
   so?: V4;
   spin?: { kind: "Spinner" | "Waver"; rpm: number; axis: V3 };
   hidden?: true;
+  /** The transform's fade: how long its alpha and moves take (seconds). */
+  fade?: number;
   kids?: (Group | Shape)[];
 }
 

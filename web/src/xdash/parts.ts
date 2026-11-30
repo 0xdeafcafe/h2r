@@ -7,6 +7,7 @@
 // each; the surfaces are this project's.
 
 import * as THREE from "three";
+import { FILES_PARTS } from "./filesParts";
 
 type V2 = readonly [number, number];
 type V3 = readonly [number, number, number];
@@ -32,6 +33,32 @@ interface Lathe {
   sides: number;
   /** Turn the result so the axis runs along z, centred here (x, y). */
   zAxisAt?: V2;
+  /** The axis the profile turns round (y unless set), its heights along it. */
+  axis?: "x" | "y" | "z";
+  /** Where the axis sits in the other two axes (in x, y, z order). */
+  centre?: V2;
+}
+
+/** A ball of radius `r` centred at `at`. */
+interface Ball {
+  kind: "ball";
+  at: V3;
+  r: number;
+}
+
+/** A flat ring in the x, z plane, `h` thick along y. */
+interface Ring {
+  kind: "ring";
+  r0: number;
+  r1: number;
+  h: number;
+}
+
+/** A flat rectangle in the x, z plane facing +y, its texture across it. */
+interface Quad {
+  kind: "quad";
+  w: number;
+  h: number;
 }
 
 /** A tube of this radius along a smooth curve through the points. */
@@ -56,7 +83,7 @@ interface Disc {
   r: number;
 }
 
-export type Part = Plate | Lathe | Tube | Shell | Disc;
+export type Part = Plate | Lathe | Tube | Shell | Disc | Ball | Ring | Quad;
 
 const bar = (notch: V2[]): V2[] => [
   [-12.63, -8.88], [-8.06, -8.88], [-7.19, -8.23], [2.82, -8.23], [3.03, -8.01], [3.03, -3.44], [2.6, -2.79], [-1.53, -2.79], [-2.19, -3.44],
@@ -234,12 +261,22 @@ function plate(p: Plate): THREE.BufferGeometry {
 function lathe(l: Lathe): THREE.BufferGeometry {
   const g = new THREE.LatheGeometry(l.profile.map(([r, y]) => new THREE.Vector2(r, y)), l.sides);
   if (l.zAxisAt) g.rotateX(Math.PI / 2).translate(l.zAxisAt[0], l.zAxisAt[1], 0);
+  const [a, b] = l.centre ?? [0, 0];
+  if (l.axis === "x") g.rotateZ(-Math.PI / 2).translate(0, a, b);
+  else if (l.axis === "z") g.rotateX(Math.PI / 2).translate(a, b, 0);
+  else if (l.centre) g.translate(a, 0, b);
   return g;
 }
 
 function tube(t: Tube): THREE.BufferGeometry {
   const curve = new THREE.CatmullRomCurve3(t.points.map((p) => new THREE.Vector3(...p)));
   return new THREE.TubeGeometry(curve, t.points.length * 8, t.radius, 8, false);
+}
+
+function ring(r: Ring): THREE.BufferGeometry {
+  const shape = new THREE.Shape().absarc(0, 0, r.r1, 0, Math.PI * 2, false);
+  shape.holes.push(new THREE.Path().absarc(0, 0, r.r0, 0, Math.PI * 2, true));
+  return new THREE.ExtrudeGeometry(shape, { depth: r.h, bevelEnabled: false, curveSegments: 48 }).rotateX(-Math.PI / 2);
 }
 
 const made = new Map<string, THREE.BufferGeometry>();
@@ -255,12 +292,15 @@ export function partGeometry(key: string): THREE.BufferGeometry | null {
     made.set(key, g);
     return g;
   }
-  const p = PARTS[key];
+  const p = PARTS[key] ?? FILES_PARTS[key];
   if (!p) return null;
   const g = p.kind === "shell" ? shell(p)
     : p.kind === "plate" ? plate(p)
     : p.kind === "lathe" ? lathe(p)
     : p.kind === "tube" ? tube(p)
+    : p.kind === "ball" ? new THREE.SphereGeometry(p.r, 32, 24).translate(...p.at)
+    : p.kind === "ring" ? ring(p)
+    : p.kind === "quad" ? new THREE.PlaneGeometry(p.w, p.h).rotateX(-Math.PI / 2)
     : new THREE.CircleGeometry(p.r, 64).rotateX(-Math.PI / 2);
   made.set(key, g);
   return g;

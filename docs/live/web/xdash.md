@@ -1,6 +1,6 @@
 # The 3D dashboard
 
-Status: Partly built. The main menu is built; the menus behind it (Memory, Music, Xbox Live, Settings) and the sound are not.
+Status: Partly built. The main menu and the Games screen behind it are built; sign-in, Settings and the sound are not.
 Code: `web/src/xdash/scene.ts` (`createXdash`). Tests: `web/test/xdash.test.ts`. Dev page: `web/xdash.html`.
 Switch: none.
 
@@ -161,6 +161,93 @@ LIVE"). The cap heights (`CAP`: 0.54 for heading, 0.74 for body) and the
 heading's baseline drop (`DROP`) are set by eye against the capture. The
 Text nodes don't give them.
 
+Names and numbers the glyph faces don't cover are drawn in a data face
+(`kit.ts` `dataText`): Barlow Condensed, the site's own, painted to a canvas
+at one unit to the cap height.
+
+### Levels
+
+`level.ts`. Every screen is a level at its own place in one world, with its
+own viewpoint and shell, as the retail engine's CLevel has them.
+
+Going to a level flies the camera to its viewpoint over a second, straight and at a
+constant rate, and takes the new field of view at once. Over the same
+second the old level fades out and the new one in, each by
+`(end − now) / 0.75` clamped to 0..1, through a `levelAlpha` uniform that
+`fadeWithLevel` puts into every material of the level. Input waits for the
+arrival. `scene.ts` `goTo("games")` and `goTo("menu")` make the move.
+
+### The Games screen
+
+`games.ts`, `filesLayout.ts`, `filesParts.ts`, `filesMaterials.ts`. The
+retail Memory files screen (the `theFilesMenu` level of `x_memory3.xap` and
+its `Memory_Files2` scene) with a game's things in place of a disk's saved
+games. Its level is the retail files level: viewpoint `fileListView`
+(position (34.53, 15.29, −212.3), field of view 1.287) and a shell of scale
+2.4672 at (34.56, 15.22, −214.2). The scene's content sits in an Inline,
+which fades in over two seconds the first time it shows.
+
+`filesLayout.ts` `FILES_SCENE` is the scene as the file lays it out, in world
+coordinates (its Inline has no transform): the B and A pods, the arms and
+wires, the header plate with its word and line, and the meta panel with four
+lines about the selection.
+
+`filesParts.ts` holds the sizes of its meshes,
+measured into the part kinds of `parts.ts` (plates, lathes, tubes, shells,
+balls, rings, discs and quads).
+
+The grid is drawn as Theseus's reconstruction of `CSavedGameGrid` draws it
+(`FILES_GRID`, `FILES_GRID_PARTS`): each piece goes to (x, y, z) in the
+grid's space under a frame turned a quarter turn about −x and scaled 0.05942.
+A title is its pod (with its picture, and the ring when the title itself is
+selected and the list has stopped), its header bar (lit when selected), its
+name (grey when selected, green otherwise, at scale 0.06442), and up to
+three rows of four icons 0.227 apart.
+
+The list runs down from the scroll:
+0.0092 under the header, 0.2455 after the first row, 0.24499 after each
+later one and 0.09 between titles. It stops below −1.25, and rows above 0.75
+aren't drawn. Unselected titles draw at half strength, easing as the
+selection moves.
+
+`GridSelection` is the grid's selection: `selectTitle` scrolls the new title
+to the top over a quarter second and lands on the remembered column (in the
+first row going down, the last going up); up, down, left and right are the
+retail `selectUp`, `selectDown`, `selectLeft` and `selectRight`. The scroll
+eases by `(1 − t) · scroll + t · target` each frame.
+
+The model (`GamesModel`) fills it:
+
+| Retail | Games screen |
+|---|---|
+| The disk's name, and TOTAL and FREE | The game's name, and its hours played |
+| The device row | The game's disc (A sets it up or changes it) |
+| A title | A list: Game variants, Map variants, Cloud saves, Theater films, Recent matches |
+| A saved game | One of the list's things |
+| The meta panel | The selection's name and lines |
+
+`act(input)` answers `pick` with the list's key (`disc` for the top row) and
+the item's, for the caller to act on. `picture(key, texture)` sets the disc's,
+a list's or a thing's picture (`list/item`); until one arrives, its badge
+word stands in.
+
+The files materials (`filesMaterials.ts`) add to the table above:
+
+| Name | Kind | Colours (RGBA) |
+|---|---|---|
+| FlatSurfacesMemory | falloff | 243,255,107,192 / 30,160,0,128 |
+| MetaFlatSurfaces, SavedGameEgg, GameMenuEgg | falloff | 243,255,107,192 / 20,192,0,0 |
+| MemoryHeader | falloff | 60,198,67,122 / 7,104,0,37 |
+| Black80 | solid | 0,0,0,204 |
+| PanelBacking_01 | backing | 4,20,0,255 |
+| DarkenBacking | backing | 4,50,0,255, mask factor 10, at most 0.8 |
+| TitleIcon, SavedGameIcon | icon | the picture, mask factor 3, at most 1 |
+
+A backing's or icon's mask is `clamp((1 − d) · factor, 0, most)`, with `d`
+the distance from its middle on −1..1. PanelBacking_01's mask is a texture
+of the retail's that this project doesn't have: its factor and most are set
+by eye. So is `DATA_CAP`, the data face's cap height on this screen.
+
 ### The frame
 
 `createXdash` draws straight to its canvas: an 8-bit, multisampled context
@@ -187,6 +274,10 @@ step back up in the same session.
   place, seen through the green and fading in over half a second; null
   fades it back to the X;
 - `attract()`: the fly-in;
+- `goTo(screen)` and `onArrive`: the move between the main menu and the
+  Games screen;
+- `games()`: the Games screen (`setModel`, `picture`, `act`, `point`,
+  `targets`);
 - `dispose()`.
 
 The dev page `web/xdash.html` (not built) takes:
@@ -205,8 +296,11 @@ The dev page `web/xdash.html` (not built) takes:
   is set:
   - the wall's tile counts;
   - the harness sphere's alpha;
-  - the type's cap heights and baseline drop.
-- The menus behind the items, the sounds, the 3- and 5-item layouts and the
+  - the type's cap heights and baseline drop;
+  - on the Games screen, PanelBacking_01's mask and the data face's cap
+    height.
+- The Games screen's game picker (the retail device picker, for more than
+  one game), its per-list screens, sign-in, Settings, the sounds and the
   Theseus-only cell orb are not built.
 
 ## Evidence
@@ -216,3 +310,6 @@ The dev page `web/xdash.html` (not built) takes:
   `materials_retail.inl` ([THIRD_PARTIES.md](../../../THIRD_PARTIES.md)).
 - The selection and the attract come from the retail `default.xap`
   (`Update4ButtonMainMenu`, `MainMenuAttract`, the main menu's `onLoad`).
+- The Games screen's layout comes from the retail `x_memory3.xap` and the
+  `Memory_Files2` scene, and its grid from Theseus's `SavedGameGrid.md` and
+  `savegame_grid.cpp`.
