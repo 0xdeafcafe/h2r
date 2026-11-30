@@ -1379,7 +1379,7 @@ mod object_leaves {
     /// body `+0x130` is the group plays its definition's increasing (`+0x108`,
     /// value above 0) or decreasing (`+0x100`) animation (`0x00107980`, not
     /// ported) and each whose `+0x13c` is the group attaches its effect
-    /// (`+0xd4`; `0x000b58c0`, not ported); both mark the device
+    /// (`+0xd4`; `0x000b58c0`, [`effect_flag`]); both mark the device
     /// (`0x000b7360`). Answers 1.
     pub fn leaf_001071e0(m: &mut dyn GuestMemory, group: u32, value: u32) -> Result<u32, MemFault> {
         let mut value = f32::from_bits(value);
