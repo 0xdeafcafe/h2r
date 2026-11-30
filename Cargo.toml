@@ -155,6 +155,16 @@ opt-level = 2
 [profile.dev.package.iced-x86]
 opt-level = 2
 
+# The lifted-original oracle tests lift the image's functions on demand and
+# step them through the IR interpreter; unoptimised that is minutes per
+# test (the builtin differential shards).
+[profile.dev.package.lift]
+opt-level = 2
+[profile.dev.package.ir]
+opt-level = 2
+[profile.dev.package.lifted]
+opt-level = 2
+
 # The UI preview's canvas and blur: the tests that render every screen state
 # spend their time here, minutes unoptimised.
 [profile.dev.package.ui-raster]

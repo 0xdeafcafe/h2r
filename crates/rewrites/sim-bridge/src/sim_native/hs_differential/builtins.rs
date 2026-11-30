@@ -522,7 +522,7 @@ fn word(at: u32, value: u32) -> (u32, Vec<u8>) {
     (at, value.to_le_bytes().to_vec())
 }
 
-/// The cases are dealt round-robin to `SHARDS` tests, each with a world of
+/// The evaluators' cases are dealt to `SHARDS` tests, each with a world of
 /// its own, so the comparison fits a test's time limit; every shard checks
 /// that every body has a case.
 const SHARDS: usize = 6;
@@ -634,7 +634,24 @@ fn the_rust_builtin_bodies_match_their_lifted_evaluators(shard: usize) {
     for c in &cases {
         *ran.entry(c.evaluate).or_default() += 1;
     }
-    for c in cases.iter().skip(shard).step_by(SHARDS) {
+    // Each evaluator's cases go to one shard (the evaluators dealt, heaviest
+    // first, to the lightest shard), so a shard lifts only the guest code
+    // its own evaluators reach.
+    let mine: std::collections::BTreeSet<u32> = {
+        let mut by_weight: Vec<(u32, u32)> = ran.iter().map(|(&evaluate, &n)| (n, evaluate)).collect();
+        by_weight.sort_by(|a, b| b.cmp(a));
+        let mut load = [0u32; SHARDS];
+        let mut dealt = std::collections::BTreeSet::new();
+        for (n, evaluate) in by_weight {
+            let lightest = (0..SHARDS).min_by_key(|&i| load[i]).unwrap();
+            load[lightest] += n;
+            if lightest == shard {
+                dealt.insert(evaluate);
+            }
+        }
+        dealt
+    };
+    for c in cases.iter().filter(|c| mine.contains(&c.evaluate)) {
         let (index, node) = calls[&c.evaluate];
         let f = &catalog.functions()[usize::from(index)];
         let ret = HsType(f.return_type());
