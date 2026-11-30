@@ -79,7 +79,7 @@ Every launch ends at the TV with the install on its CD player.
 
 | Entry | The camera | The TV's dashboard |
 |---|---|---|
-| The case, the console or its tray, a dropped file, the page's Continue | glides from the room's view to the TV | flies from the level it is on to the CD player `FOCUS_GLIDE` (0.9 s, by-eye) later, once the camera is there |
+| The case, the console or its tray, a dropped file, the page's Continue | glides from the room's view to the TV | flies from the level it is on to the CD player `FOCUS_GLIDE` (1.6 s, by-eye) later, once the camera is there |
 | The site's Games screen, PLAY or OPEN ISO (`throughTheTv` to `/couch/halo2`) | stays inside the TV's glass, the CD player filling the window (the owner's answer 4) | starts on the Games screen (`Room.tvStartsOn`) and flies to the CD player |
 | `/couch/halo2`, `/sofa/halo2`, a reload | at the TV | flies to the CD player, at 0% |
 

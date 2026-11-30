@@ -52,8 +52,10 @@ let roomOpened = false;
 const TV_GLIDE = 2;
 /** Seconds after a disc goes in from the room's own view before the TV's
  * dashboard flies to the CD player: the camera's glide to the TV, about
- * ATTENTION's travel, so the flight is seen from the TV [by-eye]. */
-const FOCUS_GLIDE = 0.9;
+ * so the flight starts as the camera settles and is seen from the TV: the
+ * glide is about 95% there at 2.2 s, so 0.9 s played most of the flight
+ * mid-glide [by-eye, the owner's pick]. */
+const FOCUS_GLIDE = 1.6;
 /** Seconds a wheel turn that stepped the camera (into or out of the glass,
  * or Back) holds the wheel: the rest of the same turn does nothing [by-eye]. */
 const WHEEL_HOLD = 0.7;
