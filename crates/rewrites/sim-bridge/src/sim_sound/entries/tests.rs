@@ -223,6 +223,10 @@ fn a_stale_loop_is_freed_only_after_a_sound_pass_ran() {
     // A pass ran and reached nothing: now it is stale.
     run_phase(&t, pass(6, true));
     assert!(lock(&t).sounds.loops().get(h).is_none(), "a pass that missed it frees it");
+    // `sim.ledger` tells a loop never asked for from one started and then
+    // left: one call, one start, one stale free.
+    let c = lock(&t).counters();
+    assert_eq!((c["sound.loop_calls"], c["sound.loop_starts"], c["sound.loops_freed_stale"]), (1, 1, 1));
     // Its sound goes with it (`0x21bf00`: the owner is not there), so no
     // music of a loop that left plays on beside the next one.
     assert!(lock(&t).sounds.instances().is_empty(), "the freed loop's sound ends in the same step");
@@ -250,6 +254,7 @@ fn a_loop_started_on_map_a_is_stopped_when_map_b_starts() {
         assert!(t.sounds.loops().get(a).is_none(), "the loop is deleted");
         assert!(t.sounds.instances().is_empty(), "its sound is cleared");
         assert!(t.outbox.is_empty(), "the flushed loop cannot reach the next map's mixer");
+        assert_eq!(t.counters()["sound.loops_deleted"], 1);
     }
     // Map B asks for the music again: one loop, one sound.
     let _ = loop_update(&t, loop_call(2, LOOP_TAG, 0x55, 0, 0, 0.0, 1));
@@ -616,6 +621,8 @@ fn a_loop_update_starts_keeps_and_stops_the_loop_of_an_owner() {
     g.put_u32(STACK + 4 + 16, 0x0bad_0000);
     assert_eq!(loop_update(&t, g), Ret::new(1, 32));
     assert_eq!(lock(&t).ledger.refused_unreadable, 0);
+    // Five calls with a tag (the tagless one is not counted), one start.
+    assert_eq!((lock(&t).ledger.loop_calls, lock(&t).ledger.loop_starts), (5, 1));
 }
 
 #[test]

@@ -245,6 +245,14 @@ pub struct SoundLedger {
     pub entry_guest_calls: u64,
     /// Loop starts the full loop pool refused (`sound.loops_full`).
     pub loops_full: u64,
+    /// `0x21a250` calls with a tag (`sound.loop_calls`), the loops they
+    /// started (`sound.loop_starts`), the loops the stale test freed
+    /// because no owner reached them (`sound.loops_freed_stale`) and the
+    /// loops a map's dispose deleted (`sound.loops_deleted`).
+    pub loop_calls: u64,
+    pub loop_starts: u64,
+    pub loops_freed_stale: u64,
+    pub loops_deleted: u64,
     /// Mouth calls made (`0x18c6a0`), one a tick per running owned sound.
     pub mouth_calls: u64,
     /// Events handed to the host by the service.
@@ -405,6 +413,10 @@ impl Table {
             ("sound.entry_guest_calls", l.entry_guest_calls),
             ("sound.mouth_calls", l.mouth_calls),
             ("sound.loops_full", l.loops_full),
+            ("sound.loop_calls", l.loop_calls),
+            ("sound.loop_starts", l.loop_starts),
+            ("sound.loops_freed_stale", l.loops_freed_stale),
+            ("sound.loops_deleted", l.loops_deleted),
             ("sound.level_faults", l.level_faults),
             ("sound.service_events", l.service_events),
             ("sound.phase_runs", l.phase_runs),
@@ -641,7 +653,7 @@ impl Table {
             // so none is stale: a menu, a pause or a cinematic that runs no
             // pass keeps its music.
             if pass {
-                self.sounds.free_unrefreshed_loops();
+                self.ledger.loops_freed_stale += self.sounds.free_unrefreshed_loops().len() as u64;
             }
             self.sounds.step_loops(&mut rng, tags, levels, tick);
         }
@@ -785,6 +797,7 @@ impl Table {
         if call.tag.0 == NONE {
             return 1;
         }
+        self.ledger.loop_calls += 1;
         let Ok(at) = seed_at(m) else {
             self.ledger.refused_unreadable += 1;
             return 0;
@@ -870,7 +883,10 @@ impl Table {
                     return 0;
                 }
                 match self.sounds.loop_start(rng, tags, levels, call.tag, owner, call.source, call.flags & 1 != 0, tick) {
-                    Ok(h) => self.sounds.loop_touch(h, call.flags & 2 != 0),
+                    Ok(h) => {
+                        self.ledger.loop_starts += 1;
+                        self.sounds.loop_touch(h, call.flags & 2 != 0);
+                    }
                     Err(LoopError::UnknownTag(_)) => self.ledger.refused_unknown_tag += 1,
                     Err(LoopError::TooManyTracks(_)) => self.ledger.refused_unreadable += 1,
                     Err(LoopError::Full) => self.ledger.loops_full += 1,
