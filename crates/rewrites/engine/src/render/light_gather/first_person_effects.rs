@@ -204,6 +204,23 @@ pub fn unit_ask(m: &dyn GuestMemory, system: u32, argument: u32) -> Result<Optio
     Ok((!first_person_owned(m, system)?).then_some((effect, user)))
 }
 
+/// The selection's cluster test (`0x0017427d`..`0x001742b9`): the system
+/// has a cluster (`+0x20`), and that cluster's bit is set in the view's
+/// visible-cluster bits (`[V+0x21c]`, `0x005481a4`, which the gather's
+/// `0x00134390` sets for each region) or it is the viewer's own cluster
+/// (`0x0003eb20`), unless the definition's bit 9 (`+0x16`) lets it pass.
+pub fn seen(m: &dyn GuestMemory, system: u32, definition: u32) -> Result<bool> {
+    let cluster = m.u16(system + 0x20)? as i16 as i32;
+    if cluster == -1 {
+        return Ok(false);
+    }
+    if (m.u16(definition + 0x16)? >> 9) & 1 != 0 {
+        return Ok(true);
+    }
+    let word = m.u32(CLUSTER_BITS.wrapping_add(((cluster >> 5) as u32).wrapping_mul(4)))?;
+    Ok(word & (1 << (cluster & 31)) != 0 || view_cluster(m, cluster)?)
+}
+
 /// What `0x00174220` with `argument` (1 the first person's, 0 the world's)
 /// does for the system with `handle` at `system` and definition
 /// `definition` (`0x00174260`..`0x001743be`): the update's four arguments
@@ -219,15 +236,8 @@ pub fn select(
     argument: u32,
     unit: bool,
 ) -> Result<Option<[u32; 4]>> {
-    let cluster = m.u16(system + 0x20)? as i16 as i32;
-    if cluster == -1 {
+    if !seen(m, system, definition)? {
         return Ok(None);
-    }
-    if (m.u16(definition + 0x16)? >> 9) & 1 == 0 {
-        let word = m.u32(CLUSTER_BITS.wrapping_add(((cluster >> 5) as u32).wrapping_mul(4)))?;
-        if word & (1 << (cluster & 31)) == 0 && !view_cluster(m, cluster)? {
-            return Ok(None);
-        }
     }
     if m.u32(system + 0x4c)? != u32::MAX || m.u32(system + 0x30)? == u32::MAX {
         return Ok(None);
@@ -258,18 +268,28 @@ pub fn select(
 /// guest makes it. Answers the updates made, or why the walk stopped (a
 /// read that faults, or a definition the guest reads near 0).
 pub async fn run(cx: &Cx, esp: u32) -> std::result::Result<u32, Stop> {
-    run_view(cx, esp, 1).await
+    Ok(run_view(cx, esp, 1).await?.updates)
+}
+
+/// What one walk of `0x00174220` met: the active systems it walked, those
+/// of them its cluster test ([`seen`]) passed by, and the updates it made.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Walked {
+    pub systems: u32,
+    pub unseen: u32,
+    pub updates: u32,
 }
 
 /// `0x00174220` with `argument`: 1 the first-person effects, 0 the main
 /// view's (the guest's `0x00040f2a`). See [`run`].
-pub async fn run_view(cx: &Cx, esp: u32, argument: u32) -> std::result::Result<u32, Stop> {
+pub async fn run_view(cx: &Cx, esp: u32, argument: u32) -> std::result::Result<Walked, Stop> {
     let mut from = 0;
-    let mut made = 0;
+    let mut walked = Walked::default();
     loop {
         let Some((index, handle)) = cx.read(|m| next_active(m, from))? else {
-            return Ok(made);
+            return Ok(walked);
         };
+        walked.systems += 1;
         let system = cx.read(|m| -> Result<u32> { Ok(m.u32(m.u32(SYSTEMS)? + 0x44)? + index * SYSTEM) })?;
         let definition = match cx.read(|m| definition(m, system))? {
             Definition::At(at) => at,
@@ -277,6 +297,9 @@ pub async fn run_view(cx: &Cx, esp: u32, argument: u32) -> std::result::Result<u
         };
         if definition == 0 {
             return Err(Stop::Refused(Refusal::Unsupported));
+        }
+        if !cx.read(|m| seen(m, system, definition))? {
+            walked.unseen += 1;
         }
         let unit = match cx.read(|m| unit_ask(m, system, argument))? {
             Some((effect, user)) => {
@@ -286,7 +309,7 @@ pub async fn run_view(cx: &Cx, esp: u32, argument: u32) -> std::result::Result<u
         };
         if let Some(args) = cx.read(|m| select(m, handle, system, definition, esp, argument, unit))? {
             cx.call(GuestCall::new(VIEW_UPDATE).args(args).reserve(RESERVE)).await?;
-            made += 1;
+            walked.updates += 1;
         }
         from = index + 1;
     }
@@ -295,12 +318,12 @@ pub async fn run_view(cx: &Cx, esp: u32, argument: u32) -> std::result::Result<u
 /// The main view's effects (`0x00040f18`..`0x00040f2a` of the visibility
 /// pass): game mode 3 updates through `0x00176cb0` alone, any other
 /// through `0x00176bb0` and then [`run_view`] with argument 0. Answers
-/// the system updates made.
-pub async fn main_view(cx: &Cx, esp: u32) -> std::result::Result<u32, Stop> {
+/// what the walk met.
+pub async fn main_view(cx: &Cx, esp: u32) -> std::result::Result<Walked, Stop> {
     let mode = cx.read(|m| -> Result<u32> { Ok(m.u32(m.u32(GAME_GLOBALS)? + 8)?) })?;
     if mode == 3 {
         cx.call(GuestCall::new(EFFECTS_PREPARE_KIND_3).reserve(RESERVE)).await?;
-        return Ok(0);
+        return Ok(Walked::default());
     }
     cx.call(GuestCall::new(EFFECTS_PREPARE).reserve(RESERVE)).await?;
     run_view(cx, esp, 0).await
@@ -434,7 +457,7 @@ mod tests {
                 Stop::Entry(e) => e,
                 Stop::Refused(_) => EntryError::Stalled,
             })?;
-            Ok(Ret::new(made, 4))
+            Ok(Ret::new(made.updates, 4))
         })
     }
 
@@ -445,8 +468,35 @@ mod tests {
                 Stop::Entry(e) => e,
                 Stop::Refused(_) => EntryError::Stalled,
             })?;
-            Ok(Ret::new(made, 4))
+            Ok(Ret::new(made.updates, 4))
         })
+    }
+
+    /// The walk's tally packed into EAX: systems, unseen, updates.
+    fn tally_body(cx: Cx) -> EntryFuture {
+        Box::pin(async move {
+            let esp = cx.entry().esp;
+            let w = run_view(&cx, esp, 0).await.map_err(|e| match e {
+                Stop::Entry(e) => e,
+                Stop::Refused(_) => EntryError::Stalled,
+            })?;
+            Ok(Ret::new(w.systems << 16 | w.unseen << 8 | w.updates, 4))
+        })
+    }
+
+    #[test]
+    fn a_system_outside_the_views_cluster_bits_is_walked_unseen() {
+        let mut g = guest();
+        // Bit 9 clear: the cluster test decides (`0x00174291`).
+        g.put_u16(DEFS + 0x16, 1 << 6);
+        let regs = Regs { esp: STACK, ..Default::default() };
+        let dark = entry::testing::run(&tally_body, g.clone(), regs, |_, _| Regs::default());
+        assert_eq!(dark.result, Ok(Ret::new(3 << 16 | 3 << 8, 4)), "no bit at [V+0x21c]: three walked, none seen");
+        assert!(dark.calls.iter().all(|c| c.target != VIEW_UPDATE));
+        // Cluster 0's bit in `0x005481a4`: system 1 (another's) is updated.
+        g.put_u32(CLUSTER_BITS, 1);
+        let lit = entry::testing::run(&tally_body, g, regs, |_, _| Regs::default());
+        assert_eq!(lit.result, Ok(Ret::new(3 << 16 | 1, 4)));
     }
 
     const VIS: u32 = 0x0068_0000;

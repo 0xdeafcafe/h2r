@@ -83,7 +83,7 @@ the display frame blends and rebinds both alike
 - its effect's owner is the current user (`[0x004b9ed8]`) with the first-person camera (`0x00155760` answers 0);
 - its location reads (`+0x30`);
 - it has no parent (`+0x4c`);
-- it is in a visible cluster or has the definition's bit 9.
+- it is in a visible cluster (the bits at `[0x00547f88 + 0x21c]`, which `one_frame::main_vis` writes after the view's gather; [native-particles.md](native-particles.md), "The per-view update") or has the definition's bit 9.
 
 The per-view update `0x00174420` of each selected system stays a guest call (its stamps, which the effects shadow keeps render-private, and particle draws, [framescene.md](../../frame-scene/frame-scene.md)). It is made at the stack depth the guest makes it (`RESERVE`), with the selection bytes' upper stack bytes as the guest pushes them.
 

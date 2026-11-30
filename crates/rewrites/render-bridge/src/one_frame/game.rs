@@ -209,6 +209,7 @@ pub(super) fn gather_view(
     let view = visibility_inputs(mem)?;
     let visible = crate::scene_step::game_record(mem, key, camera, &view);
     view_scene::mark_visible_clusters(mem, &visible.clusters)?;
+    super::main_vis::publish(mem, &visible)?;
     crate::native_decals::collect(mem, &visible);
     Ok(visible)
 }

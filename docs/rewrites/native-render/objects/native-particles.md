@@ -370,7 +370,32 @@ the selection of `0x00174220` is Rust (`first_person_effects::select`,
 argument 0 the world's systems, 1 the first person's), each selected update
 a guest call. Without it no walk runs and no particle publishes, in
 gameplay or cutscenes. `render.scene` counts it: `scene_effect_views`,
+`scene_effect_systems` (active systems walked), `scene_effect_unseen`
+(of those, outside the view's visible clusters),
 `scene_effect_system_updates`, `scene_effect_stopped`.
+
+The selection and the update read the main visibility struct V
+(`0x00547f88`) as retail's gather `0x001320f0` leaves it:
+
+| Read | Where | Written by (retail) |
+|---|---|---|
+| visible-cluster bits `V+0x21c` (`0x005481a4`) | `0x001742a9`, `0x0017471e` | reset `0x001348e0`, then `0x00134390` per region (`0x001343f9`) |
+| region of a cluster `V+0x1c` (`0x00547fa4`) | `0x00174759` | reset (0xff), then `0x00134390` (`0x00134416`) |
+| region rows and windows in `[V]` | `0x00165010` (`0x00174776`) | the flood `0x00173130` (`0x00172ee0`) |
+| the view's window `[V]+0x94` | `0x00174785` | the setup `0x00132b80` (frustum 0 at `[V]+4`) |
+
+The native views run none of these: the gather is Rust
+(`scene_step::game_record`). `one_frame::main_vis::publish` writes
+them from the Rust gather after the clusters are marked: the reset, the
+bits and region of each visible cluster, the region rows (cluster, one
+window run for frustum 0), the window frusta (box `+0x60`, planes
+`+0x78`, region `+4`) and the view's own window. Without it the bits
+stay 0, the selection passes every system by (`scene_effect_unseen`
+equal to `scene_effect_systems`) and only a definition with bit 9 or a
+system in the viewer's own cluster is updated. The sorted region order
+(`[V]+0x1770`) and a window's rectangle are not written; a window
+whose rectangle makes no frustum takes no slot (in retail it takes one
+its region does not count, `0x00172f4d`).
 
 #### Walking a system's particles
 

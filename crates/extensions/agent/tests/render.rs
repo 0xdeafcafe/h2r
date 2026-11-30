@@ -85,7 +85,7 @@ fn render_frame_and_stats_through_the_socket() {
                 })
             }),
             effects: Box::new(|| {
-                let mut e = agent_proto::EffectStats { views: 4, system_updates: 9, ..Default::default() };
+                let mut e = agent_proto::EffectStats { views: 4, systems: 11, unseen: 2, system_updates: 9, ..Default::default() };
                 e.particles.live = 2;
                 e.particles.drawn = 5;
                 e.particles.refused.insert("orientation_2".into(), 3);
@@ -126,6 +126,7 @@ fn render_frame_and_stats_through_the_socket() {
     assert_eq!(s["ui"]["atlas_scale"], 3);
     let e = &s["effects"];
     assert_eq!((&e["views"], &e["system_updates"]), (&json!(4), &json!(9)));
+    assert_eq!((&e["systems"], &e["unseen"]), (&json!(11), &json!(2)));
     assert_eq!(e["particles"]["live"], 2);
     assert_eq!(e["particles"]["drawn"], 5);
     assert_eq!(e["particles"]["refused"], json!({"orientation_2": 3}), "refusals by name");

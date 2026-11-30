@@ -501,6 +501,12 @@ pub struct EffectStats {
     /// Game views whose effects were prepared (`0x00176bb0`, then the
     /// systems' selection `0x00174220(0)`).
     pub views: u64,
+    /// Active particle systems (`[0x00510c74]`) the selection walked, summed
+    /// over views: 0 means no system exists.
+    pub systems: u64,
+    /// Of those, the ones outside the view's visible clusters
+    /// (`[0x00547f88 + 0x21c]`) and not the viewer's own.
+    pub unseen: u64,
     /// Particle systems given their per-view update (`0x00174420`).
     pub system_updates: u64,
     /// Views whose selection stopped at a system it does not read.
