@@ -1,10 +1,14 @@
 //! Single-BSP, offline split in the retail page's stored colour units.
 //! All private products are sent to the caller, which owns the output directory.
+pub(in crate::lighting) mod gi_inputs;
 mod input;
 pub(super) mod lamp;
 mod report;
 mod scene;
 mod solve;
+
+pub(in crate::lighting) use input::ClusterLookup;
+pub(in crate::lighting) use scene::{GiGeometry, gi_geometry};
 
 use anyhow::{Context, Result, ensure};
 use assets::ResourceFiles;

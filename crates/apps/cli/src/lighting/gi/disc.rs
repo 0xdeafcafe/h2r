@@ -1,0 +1,377 @@
+//! One BSP of the owner's disc as the transport's inputs: the render
+//! triangles with their cutouts, each material's bounce colour and glow,
+//! the sources (sky lights, skies, baked placed spheres) and the
+//! receivers with their retail values.
+use super::transport::{At, Receiver};
+use super::{Cutout, Material, PointLight, Sources, SunLight, Tri, V3, luminance, scale, unit};
+use crate::lighting::census::Skies;
+use crate::lighting::solver::{self, ClusterLookup, GiGeometry};
+use anyhow::{Context, Result};
+use assets::ResourceFiles;
+use map::{FourCC, Map, TagId};
+use std::collections::{BTreeMap, HashMap};
+use std::io::{Read, Seek};
+use tags::{DecodedTag, TagData, geometry::TagView, structure::StructureRender};
+
+/// The bounce colour's luminance is held in this range (live-gi.md,
+/// "Albedo and normals").
+const ALBEDO_LUMINANCE: (f32, f32) = (0.05, 0.85);
+/// A point's cluster is looked up this far off its surface.
+const OFF_SURFACE: f32 = 0.01;
+
+/// The words of a `shad`'s parameter block (`+0x0c`, element 0) live GI
+/// reads (docs/formats/tags, `defs/shad.txt`).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(in crate::lighting) struct ShaderParams {
+    pub base_map: Option<TagId>,
+    pub self_illum_map: Option<TagId>,
+    pub colour: V3,
+    /// `scalar_1c`, "lightmap emission strength".
+    pub power: f32,
+}
+
+impl ShaderParams {
+    /// A glowing material: a self-illumination map and a colour.
+    pub fn glows(&self) -> bool {
+        self.self_illum_map.is_some() && self.colour.iter().any(|&c| c > 0.0)
+    }
+
+    pub fn decode(element: &[u8]) -> Option<Self> {
+        let word = |at: usize| {
+            element
+                .get(at..at + 4)
+                .map(|b| u32::from_le_bytes(b.try_into().unwrap()))
+        };
+        let id = |at: usize| word(at).map(TagId).filter(|&t| t != TagId::NULL);
+        let f = |at: usize| {
+            word(at)
+                .map(f32::from_bits)
+                .filter(|x| x.is_finite())
+                .unwrap_or(0.0)
+        };
+        (element.len() >= 0x20).then(|| Self {
+            base_map: id(0x4),
+            self_illum_map: id(0xc),
+            colour: [f(0x10), f(0x14), f(0x18)],
+            power: f(0x1c),
+        })
+    }
+}
+
+pub(in crate::lighting) fn shader_params<R: Read + Seek>(
+    map: &mut Map<R>,
+    shader: TagId,
+) -> Result<Option<ShaderParams>> {
+    if shader == TagId::NULL {
+        return Ok(None);
+    }
+    let tag = map.tag(shader)?.clone();
+    if tag.group != FourCC(*b"shad") {
+        return Ok(None);
+    }
+    let Some(location) = tag.location else {
+        return Ok(None);
+    };
+    let bytes = map.read_tag_bytes(shader)?;
+    let view = TagView::new(&bytes, location.address);
+    let elements = view.block(view.at(0, 0x54)?, 0x0c, 0x50)?;
+    Ok(elements.first().and_then(|e| ShaderParams::decode(e)))
+}
+
+/// The level as the transport reads it.
+pub(super) struct Level {
+    pub tris: Vec<Tri>,
+    pub materials: Vec<Material>,
+    pub geometry: GiGeometry,
+    pub sources: Sources,
+    pub receivers: Vec<Receiver>,
+    pub targets: Vec<Option<V3>>,
+    pub lookup: ClusterLookup,
+    pub warnings: Vec<String>,
+    /// Glow groups' shader names, light definitions' names.
+    pub glow_names: Vec<String>,
+    pub light_names: Vec<String>,
+    pub pages: usize,
+}
+
+impl Cutout for GiGeometry {
+    fn covers(&self, material: u32, uv: [f32; 2]) -> bool {
+        GiGeometry::covers(self, material as usize, uv)
+    }
+}
+
+pub(super) fn load(
+    map: &mut crate::lighting::Cache,
+    files: &mut ResourceFiles,
+    bsp_index: usize,
+    bsp: &StructureRender,
+    ltmp: TagId,
+) -> Result<Level> {
+    let lookup = ClusterLookup::read(map, bsp.tag)?;
+    let geometry = solver::gi_geometry(map, files, bsp)?;
+    let mut warnings = geometry.warnings.clone();
+    let cluster_at = |p: V3, n: V3| {
+        lookup
+            .cluster(std::array::from_fn(|k| p[k] + n[k] * OFF_SURFACE))
+            .or_else(|| lookup.cluster(std::array::from_fn(|k| p[k] - n[k] * OFF_SURFACE)))
+    };
+
+    // Materials: one per material index of the geometry.
+    let mut means: HashMap<TagId, Option<V3>> = HashMap::new();
+    let mut glow_of: BTreeMap<TagId, u32> = BTreeMap::new();
+    let mut glow_names = Vec::new();
+    let mut materials = Vec::new();
+    for &shader in &geometry.shaders {
+        let name = map
+            .tag(shader)
+            .ok()
+            .and_then(|t| t.name.clone())
+            .unwrap_or_else(|| format!("{:#010x}", shader.0));
+        let params = shader_params(map, shader).with_context(|| format!("shader {name}"))?;
+        let mut m = Material {
+            albedo: [0.5; 3],
+            emission: [0.0; 3],
+            glow: None,
+        };
+        match params.and_then(|p| p.base_map) {
+            Some(base) => match mean(map, files, base, &mut means)? {
+                Some(c) => m.albedo = held(c),
+                None => warnings.push(format!(
+                    "{name}: base map has no readable 2D level; bounce colour is grey"
+                )),
+            },
+            None => warnings.push(format!("{name}: no base map; bounce colour is grey")),
+        }
+        if let Some(p) = params.filter(ShaderParams::glows) {
+            let map_mean = match p.self_illum_map {
+                Some(id) => mean(map, files, id, &mut means)?.unwrap_or([1.0; 3]),
+                None => [1.0; 3],
+            };
+            let power = if p.power > 0.0 { p.power } else { 1.0 };
+            m.emission = std::array::from_fn(|k| p.colour[k] * map_mean[k] * power);
+            let next = glow_of.len() as u32;
+            let g = *glow_of.entry(shader).or_insert_with(|| {
+                glow_names.push(name.clone());
+                next
+            });
+            m.glow = Some(g);
+        }
+        materials.push(m);
+    }
+
+    // Triangles: a placement's cluster is the one around it.
+    let mut tris = Vec::with_capacity(geometry.tris.len());
+    let mut unplaced = 0;
+    for t in &geometry.tris {
+        let tri = Tri {
+            p: t.positions,
+            uv: t.uv,
+            material: t.material as u32,
+            cluster: 0,
+        };
+        let cluster = match t.cluster {
+            Some(c) => Some(c),
+            None => tri.normal().and_then(|n| {
+                let c: V3 = std::array::from_fn(|k| {
+                    (t.positions[0][k] + t.positions[1][k] + t.positions[2][k]) / 3.0
+                });
+                cluster_at(c, n)
+            }),
+        };
+        match cluster {
+            Some(c) => tris.push(Tri {
+                cluster: c as u32,
+                ..tri
+            }),
+            None => unplaced += 1,
+        }
+    }
+    if unplaced > 0 {
+        warnings.push(format!(
+            "{unplaced} placement triangles lie in no cluster; left out of the transport"
+        ));
+    }
+
+    // Sources: the clusters' skies, their lights, the baked spheres.
+    let skies = Skies::read(map)?;
+    let mut sky_index: BTreeMap<u32, u32> = BTreeMap::new();
+    let cluster_sky: Vec<Option<u32>> = bsp
+        .clusters
+        .iter()
+        .map(|c| {
+            skies.cluster(c.sky_index).map(|id| {
+                let next = sky_index.len() as u32;
+                *sky_index.entry(id.0).or_insert(next)
+            })
+        })
+        .collect();
+    let mut suns = Vec::new();
+    for (&id, &sky) in &sky_index {
+        for light in skies.by_id.get(&id).into_iter().flatten() {
+            suns.push(SunLight {
+                direction: light.direction,
+                sky,
+            });
+        }
+    }
+    let (_, lamps, refused) = solver::lamp::baked(map, bsp_index)?;
+    warnings.extend(
+        refused
+            .into_iter()
+            .map(|r| format!("not a bake source: {r}")),
+    );
+    let mut definition_of: BTreeMap<u32, u32> = BTreeMap::new();
+    let mut light_names = Vec::new();
+    let lights = lamps
+        .iter()
+        .map(|l| {
+            let next = definition_of.len() as u32;
+            let definition = *definition_of.entry(l.definition.0).or_insert_with(|| {
+                light_names.push(l.name.clone());
+                next
+            });
+            PointLight {
+                position: l.position,
+                radius: l.radius,
+                definition,
+            }
+        })
+        .collect();
+    let sources = Sources {
+        suns,
+        cluster_sky,
+        skies: sky_index.len() as u32,
+        lights,
+        glows: glow_of.len() as u32,
+        definitions: definition_of.len() as u32,
+    };
+
+    // Receivers and their retail values.
+    let read = solver::gi_inputs::gi_receivers(map, files, bsp, ltmp)?;
+    warnings.extend(read.warnings);
+    let mut receivers = Vec::new();
+    let mut targets = Vec::new();
+    let mut outside = 0;
+    for r in read.receivers {
+        let Some(normal) = unit(r.normal) else {
+            continue;
+        };
+        let Some(cluster) = cluster_at(r.position, normal) else {
+            outside += 1;
+            continue;
+        };
+        let at = match r.place {
+            solver::gi_inputs::Place::Texel { page, x, y } => At::Texel { page, x, y },
+            solver::gi_inputs::Place::Vertex { run, index } => At::Vertex { run, index },
+        };
+        receivers.push(Receiver {
+            position: r.position,
+            normal,
+            cluster: cluster as u32,
+            chart: r.chart,
+            at,
+        });
+        targets.push(Some(r.retail));
+    }
+    if outside > 0 {
+        warnings.push(format!("{outside} receivers lie in no cluster; left out"));
+    }
+    Ok(Level {
+        tris,
+        materials,
+        geometry,
+        sources,
+        receivers,
+        targets,
+        lookup,
+        warnings,
+        glow_names,
+        light_names,
+        pages: read.pages.len(),
+    })
+}
+
+/// Scales a colour so its luminance is inside [`ALBEDO_LUMINANCE`].
+fn held(c: V3) -> V3 {
+    let l = luminance(c);
+    if l <= 0.0 {
+        return [ALBEDO_LUMINANCE.0; 3];
+    }
+    let target = l.clamp(ALBEDO_LUMINANCE.0, ALBEDO_LUMINANCE.1);
+    scale(c, target / l)
+}
+
+/// A bitmap's mean colour, from its smallest 2D level; `None` for a
+/// palette format or a bitmap with no 2D image.
+fn mean<R: Read + Seek>(
+    map: &mut Map<R>,
+    files: &mut ResourceFiles,
+    bitmap: TagId,
+    cache: &mut HashMap<TagId, Option<V3>>,
+) -> Result<Option<V3>> {
+    if let Some(&c) = cache.get(&bitmap) {
+        return Ok(c);
+    }
+    let TagData::Bitmap(b) = DecodedTag::read(map, bitmap)?.data else {
+        cache.insert(bitmap, None);
+        return Ok(None);
+    };
+    let value = match b.images.first() {
+        Some(frame)
+            if frame.kind == tags::TextureKind::D2
+                && !matches!(
+                    frame.format,
+                    tags::PixelFormat::P8 | tags::PixelFormat::P8Bump
+                ) =>
+        {
+            let decoded = assets::decode_image(frame, files)?;
+            decoded
+                .levels
+                .iter()
+                .filter(|l| l.face == 0 && l.depth == 1 && !l.rgba.is_empty())
+                .max_by_key(|l| l.level)
+                .map(|l| {
+                    let n = (l.rgba.len() / 4).max(1) as f64;
+                    let mut sum = [0.0f64; 3];
+                    for px in l.rgba.chunks_exact(4) {
+                        for k in 0..3 {
+                            sum[k] += f64::from(px[k]);
+                        }
+                    }
+                    sum.map(|s| (s / n / 255.0) as f32)
+                })
+        }
+        _ => None,
+    };
+    cache.insert(bitmap, value);
+    Ok(value)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shader_parameters_decode_the_glow_and_its_maps() {
+        let mut e = vec![0u8; 0x50];
+        e[0x4..0x8].copy_from_slice(&7u32.to_le_bytes());
+        e[0xc..0x10].copy_from_slice(&u32::MAX.to_le_bytes());
+        e[0x10..0x14].copy_from_slice(&1.0f32.to_le_bytes());
+        let p = ShaderParams::decode(&e).unwrap();
+        assert_eq!((p.base_map, p.self_illum_map), (Some(TagId(7)), None));
+        assert!(!p.glows(), "a colour with no map does not glow");
+        e[0xc..0x10].copy_from_slice(&9u32.to_le_bytes());
+        e[0x1c..0x20].copy_from_slice(&2.5f32.to_le_bytes());
+        let p = ShaderParams::decode(&e).unwrap();
+        assert!(p.glows() && p.power == 2.5);
+        assert!(ShaderParams::decode(&e[..0x10]).is_none());
+    }
+
+    #[test]
+    fn bounce_colours_are_held_in_range() {
+        assert!((luminance(held([1.0; 3])) - 0.85).abs() < 1e-5);
+        assert!((luminance(held([0.01, 0.0, 0.0])) - 0.05).abs() < 1e-5);
+        assert_eq!(held([0.5; 3]), [0.5; 3]);
+        assert_eq!(held([0.0; 3]), [0.05; 3]);
+    }
+}

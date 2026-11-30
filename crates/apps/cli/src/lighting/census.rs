@@ -19,8 +19,8 @@ type Vec3 = [f32; 3];
 type Uv = [f32; 2];
 type Size = [u16; 2];
 
-struct Sun {
-    direction: Vec3,
+pub(super) struct Sun {
+    pub direction: Vec3,
     flags: Option<u32>,
 }
 
@@ -41,14 +41,14 @@ fn suns(sky: Sky) -> Vec<Sun> {
         .collect()
 }
 
-struct Skies {
+pub(super) struct Skies {
     palette: Vec<Option<TagId>>,
-    by_id: BTreeMap<u32, Vec<Sun>>,
+    pub by_id: BTreeMap<u32, Vec<Sun>>,
     default_first: bool,
 }
 
 impl Skies {
-    fn read(map: &mut Cache) -> Result<Self> {
+    pub fn read(map: &mut Cache) -> Result<Self> {
         let ids = crate::live_sky::scenario_skies(map)?;
         let location = map
             .scenario()
@@ -79,7 +79,7 @@ impl Skies {
         })
     }
 
-    fn cluster(&self, index: i8) -> Option<TagId> {
+    pub fn cluster(&self, index: i8) -> Option<TagId> {
         // 0x0014b38d substitutes sky zero for -1 only with the scenario
         // flag. Out-of-range indices and null palette entries select no sky.
         let i = if index == -1 && self.default_first {
@@ -95,6 +95,18 @@ impl Skies {
 struct Streams {
     uv: Vec<Uv>,
     incident: Vec<Vec3>,
+    /// Vertices lit per vertex (colour streams `2e` and `2f`).
+    colours: usize,
+}
+
+fn colour_vertices(section: &Section) -> Result<usize> {
+    let mut n = 0;
+    for vb in section.vertex_buffers.iter().filter(|b| matches!(b.type_id, 0x2e | 0x2f)) {
+        if let Some(tags::lighting::VertexLighting::Color(rgb)) = tags::lighting::vertex_lighting(section, vb)? {
+            n += rgb.len();
+        }
+    }
+    Ok(n)
 }
 
 fn incident(section: &Section) -> Result<Vec<Vec3>> {
@@ -114,6 +126,8 @@ fn incident(section: &Section) -> Result<Vec<Vec3>> {
 struct Mesh {
     positions: Vec<Vec3>,
     opaque: Vec<[u16; 3]>,
+    /// The BSP material of each opaque triangle.
+    materials: Vec<usize>,
     own: Streams,
 }
 
@@ -127,12 +141,13 @@ impl Mesh {
             return Ok(None);
         };
         let vertices = section.vertices(None)?;
-        let opaque: Vec<_> = section
-            .parts
-            .iter()
-            .filter(|p| p.is_drawn() && p.kind != 4)
-            .flat_map(|p| section.part_triangles(p))
-            .collect();
+        let (mut opaque, mut materials) = (Vec::new(), Vec::new());
+        for p in section.parts.iter().filter(|p| p.is_drawn() && p.kind != 4) {
+            for t in section.part_triangles(p) {
+                opaque.push(t);
+                materials.push(usize::from(p.material));
+            }
+        }
         ensure!(
             opaque.is_empty() || vertices.positions.len() == section.vertex_count(),
             "opaque geometry has no position stream"
@@ -140,12 +155,22 @@ impl Mesh {
         Ok(Some(Self {
             positions: vertices.positions,
             opaque,
+            materials,
             own: Streams {
                 uv: vertices.lightmap_texcoords,
                 incident: incident(&section)?,
+                colours: colour_vertices(&section)?,
             },
         }))
     }
+}
+
+fn doubled_area(xyz: [Vec3; 3]) -> f64 {
+    let [a, b, c] = xyz.map(|p| p.map(f64::from));
+    let u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+    let v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+    let n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+    n.iter().map(|x| x * x).sum::<f64>().sqrt()
 }
 
 fn bucket_streams(g: &LightmapGroup, raw: &mut dyn RawSource) -> Result<Vec<Streams>> {
@@ -158,6 +183,7 @@ fn bucket_streams(g: &LightmapGroup, raw: &mut dyn RawSource) -> Result<Vec<Stre
                 return Ok(Streams {
                     uv: s.vertices(None)?.lightmap_texcoords,
                     incident: incident(&s)?,
+                    colours: colour_vertices(&s)?,
                 });
             }
             Ok(Streams::default())
@@ -180,6 +206,12 @@ fn page(info: Option<&LightmapRenderInfo>, pages: &[Size]) -> Result<Option<Size
 struct Measure {
     texel_area: f64,
     world_area: f64,
+    /// Live GI's census (live-gi.md, slice G0): opaque triangles, their
+    /// doubled world area, the glowing materials met and their doubled area.
+    triangles: u64,
+    surface_area: f64,
+    glowing: BTreeSet<usize>,
+    glow_area: f64,
     aligned: u64,
     vectors: u64,
     zero: u64,
@@ -234,11 +266,22 @@ impl Measure {
         page: Option<Size>,
         instance: Option<&InstancedGeometryInstance>,
         skies: &[&Sun],
+        glowing: &[bool],
     ) -> Result<()> {
         ensure!(instance.is_none_or(|p| p.is_rigid()), "non-rigid placement");
         let mut seen = vec![false; mesh.positions.len()];
-        for tri in &mesh.opaque {
+        for (t, tri) in mesh.opaque.iter().enumerate() {
             let ix = tri.map(usize::from);
+            // Rigid rows preserve area.
+            let doubled = doubled_area(ix.map(|i| mesh.positions[i]));
+            self.triangles += 1;
+            self.surface_area += doubled;
+            if let Some(&m) = mesh.materials.get(t)
+                && glowing.get(m).copied().unwrap_or(false)
+            {
+                self.glowing.insert(m);
+                self.glow_area += doubled;
+            }
             for i in ix {
                 if !std::mem::replace(&mut seen[i], true) {
                     // The rigid layer-3 program rotates its tangent frame
@@ -268,6 +311,12 @@ impl Measure {
         Ok(())
     }
 
+    /// Covered lightmap texels and the lightmapped world area (both halved
+    /// back from their doubled sums).
+    fn texels(&self) -> f64 {
+        self.texel_area / 2.0
+    }
+
     fn density(&self) -> Option<f64> {
         (self.world_area > 0.0).then(|| (self.texel_area / self.world_area).sqrt())
     }
@@ -288,11 +337,14 @@ fn measure(
     pages: &[Size],
     raw: &mut dyn RawSource,
     skies: &[&Sun],
-) -> Result<Measure> {
+    glowing: &[bool],
+) -> Result<(Measure, usize)> {
     let mut m = Measure::default();
+    let mut lit_vertices = 0;
     let materials = bsp.material_count as usize;
     for (i, c) in bsp.clusters.iter().enumerate() {
         if let Some(mesh) = Mesh::load(&c.geometry, raw, materials)? {
+            lit_vertices += mesh.own.colours;
             m.mesh(
                 &mesh,
                 &mesh.own.uv,
@@ -300,6 +352,7 @@ fn measure(
                 page(g.cluster_render_info.get(i), pages)?,
                 None,
                 skies,
+                glowing,
             )?;
         }
     }
@@ -336,9 +389,11 @@ fn measure(
             page(g.instance_render_info.get(i), pages)?,
             Some(inst),
             skies,
+            glowing,
         )?;
     }
-    Ok(m)
+    lit_vertices += buckets.iter().map(|b| b.colours).sum::<usize>();
+    Ok((m, lit_vertices))
 }
 
 pub(super) fn report(
@@ -404,11 +459,28 @@ pub(super) fn report(
         } else {
             Vec::new()
         };
-        let group = group_report(&bsp, g, &pages, &mut Raw(files), &lights)
+        let shaders = scenario_edit::geometry::bsp_shaders(map, bsp.tag)?;
+        let mut glowing = Vec::with_capacity(shaders.len());
+        for &shader in &shaders {
+            glowing.push(super::gi::disc::shader_params(map, shader)?.is_some_and(|p| p.glows()));
+        }
+        let (placed, baked, _) = super::solver::lamp::baked(map, index)?;
+        let census = Census { glowing: &glowing, placements: placed, baked_spheres: baked.len() };
+        let group = group_report(&bsp, g, &pages, &mut Raw(files), &lights, &census)
             .with_context(|| format!("BSP {index} geometry census"))?;
         println!("{description} {group}");
     }
     Ok(())
+}
+
+/// What live GI's census adds to a BSP's row from outside the geometry.
+#[derive(Default)]
+struct Census<'a> {
+    /// Per BSP material: a `shad` with a self-illumination map and colour.
+    glowing: &'a [bool],
+    /// Scenario light placements in the BSP, and the baked spheres among them.
+    placements: usize,
+    baked_spheres: usize,
 }
 
 fn group_report(
@@ -417,6 +489,7 @@ fn group_report(
     pages: &[Size],
     raw: &mut dyn RawSource,
     lights: &[&Sun],
+    census: &Census,
 ) -> Result<String> {
     let mut sizes = BTreeMap::new();
     for &size in pages {
@@ -439,7 +512,7 @@ fn group_report(
             "{header} geometry=unmeasured(checksum-mismatch) texels_per_world_unit=n/a aligned_15deg=n/a"
         ));
     }
-    let m = measure(bsp, g, pages, raw, lights)?;
+    let (m, lit_vertices) = measure(bsp, g, pages, raw, lights, census.glowing)?;
     let density = m.density().map_or("n/a".into(), |d| format!("{d:.3}"));
     let pct = if m.vectors == 0 {
         "n/a".into()
@@ -447,8 +520,21 @@ fn group_report(
         format!("{:.2}%", 100.0 * m.aligned as f64 / m.vectors as f64)
     };
     Ok(format!(
-        "{header} texels_per_world_unit={density} aligned_15deg={}/{} ({pct}) zero_vectors={} missing_vectors={}",
-        m.aligned, m.vectors, m.zero, m.missing
+        "{header} texels_per_world_unit={density} aligned_15deg={}/{} ({pct}) zero_vectors={} missing_vectors={} \
+         clusters={} triangles={} lit_vertices={lit_vertices} texels={:.0} surface_area={:.1} \
+         glowing_materials={} glow_area={:.1} light_placements={} baked_spheres={}",
+        m.aligned,
+        m.vectors,
+        m.zero,
+        m.missing,
+        bsp.clusters.len(),
+        m.triangles,
+        m.texels(),
+        m.surface_area / 2.0,
+        m.glowing.len(),
+        m.glow_area / 2.0,
+        census.placements,
+        census.baked_spheres,
     ))
 }
 
@@ -480,15 +566,18 @@ mod tests {
                 .groups
                 .remove(0)
         };
-        let row = group_report(&bsp, &read(&bytes), &[[32, 64]; 2], &mut EmptyRaw, &[]).unwrap();
+        let row = group_report(&bsp, &read(&bytes), &[[32, 64]; 2], &mut EmptyRaw, &[], &Census::default()).unwrap();
         assert!(row.contains("page_sizes=[32x64:2]"));
         assert!(row.contains("geometry=unmeasured(checksum-mismatch)"));
         assert!(row.contains("aligned_15deg=n/a"));
         bytes[0x108..0x10c].copy_from_slice(&77u32.to_le_bytes());
         bytes[0x120..0x124].copy_from_slice(&u32::MAX.to_le_bytes());
-        let row = group_report(&bsp, &read(&bytes), &[], &mut EmptyRaw, &[]).unwrap();
+        let census = Census { glowing: &[], placements: 3, baked_spheres: 1 };
+        let row = group_report(&bsp, &read(&bytes), &[], &mut EmptyRaw, &[], &census).unwrap();
         assert!(row.contains("page_sizes=[] bitmap=absent"));
         assert!(row.contains("texels_per_world_unit=n/a aligned_15deg=0/0 (n/a)"));
+        assert!(row.contains("clusters=0 triangles=0 lit_vertices=0 texels=0"), "{row}");
+        assert!(row.contains("light_placements=3 baked_spheres=1"), "{row}");
     }
 
     #[test]
@@ -543,6 +632,7 @@ mod tests {
         let mesh = Mesh {
             positions: vec![[0., 0., 0.], [2., 0., 0.], [2., 4., 0.], [0., 4., 0.]],
             opaque: vec![[0, 1, 2], [0, 2, 3]],
+            materials: vec![0, 1],
             own: Streams::default(),
         };
         let uv = [[0., 0.], [1., 0.], [1., 1.], [0., 1.]];
@@ -552,9 +642,11 @@ mod tests {
             flags: None,
         };
         let mut m = Measure::default();
-        m.mesh(&mesh, &uv, &incident, Some([32, 64]), None, &[&sun])
+        m.mesh(&mesh, &uv, &incident, Some([32, 64]), None, &[&sun], &[false, true])
             .unwrap();
         assert_eq!(m.density(), Some(16.));
+        assert_eq!((m.triangles, m.surface_area / 2.0, m.texels()), (2, 8.0, 2048.0));
+        assert_eq!((m.glowing.len(), m.glow_area / 2.0), (1, 4.0));
         assert_eq!((m.aligned, m.vectors, m.zero, m.missing), (2, 4, 1, 0));
         // Rotating the mesh changes neither its world-area density nor the
         // world-space incident vector stored in its own lightmap bucket.
@@ -565,13 +657,13 @@ mod tests {
             definition: 0,
             raw: vec![],
         };
-        m.mesh(&mesh, &uv, &incident, Some([32, 64]), Some(&inst), &[&sun])
+        m.mesh(&mesh, &uv, &incident, Some([32, 64]), Some(&inst), &[&sun], &[])
             .unwrap();
         assert_eq!(m.density(), Some(16.));
         assert_eq!((m.aligned, m.vectors), (4, 8));
-        m.mesh(&mesh, &[], &[], None, None, &[]).unwrap();
+        m.mesh(&mesh, &[], &[], None, None, &[], &[]).unwrap();
         assert_eq!(m.missing, 4);
-        m.mesh(&mesh, &[], &incident, None, None, &[]).unwrap();
+        m.mesh(&mesh, &[], &incident, None, None, &[], &[]).unwrap();
         assert_eq!((m.aligned, m.vectors), (4, 12));
     }
 

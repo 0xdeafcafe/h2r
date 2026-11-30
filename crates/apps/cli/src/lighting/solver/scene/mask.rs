@@ -133,6 +133,15 @@ impl Materials {
         })
     }
 
+    /// The shader of each material index, as [`Self::index`] numbered them.
+    pub fn shaders(&self) -> Vec<TagId> {
+        let mut out = vec![TagId::NULL; self.coverage.len()];
+        for (&(shader, _, _), &i) in &self.seen {
+            out[i] = shader;
+        }
+        out
+    }
+
     pub fn index<R: Read + Seek>(
         &mut self,
         map: &mut Map<R>,

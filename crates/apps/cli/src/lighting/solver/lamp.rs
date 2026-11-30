@@ -70,6 +70,47 @@ pub(in crate::lighting) fn list<R: Read + Seek>(map: &mut Map<R>, bsp: usize) ->
     Ok(())
 }
 
+/// A placed sphere the bake may have counted, for live GI's sources.
+pub(in crate::lighting) struct BakedLamp {
+    pub index: usize,
+    pub definition: TagId,
+    pub name: String,
+    pub position: [f32; 3],
+    pub radius: f32,
+}
+
+/// The scenario's light placements in BSP `bsp`: how many there are, the
+/// baked spheres among them (the split's eligibility), and why each other
+/// one is not.
+pub(in crate::lighting) fn baked<R: Read + Seek>(map: &mut Map<R>, bsp: usize) -> Result<(usize, Vec<BakedLamp>, Vec<String>)> {
+    let address = map.scenario().and_then(|s| s.location).context("missing scenario")?.address;
+    let (rows, palette) = {
+        let mut ctx = Ctx::new(map);
+        let head = ctx.mem.read(address, 0xf8)?;
+        let rows = ctx.block(Rec(&head).block(0xe8), 0x6c)?;
+        let palette = ctx.block(Rec(&head).block(0xf0), 0x28)?;
+        (rows, palette)
+    };
+    let (mut placed, mut lamps, mut refused) = (0, Vec::new(), Vec::new());
+    for (index, row) in rows.iter().enumerate() {
+        if !super::placement_in_bsp(row, bsp)? {
+            continue;
+        }
+        placed += 1;
+        match Placement::decode(row, &palette, index, bsp).and_then(|p| Ok((p.definition, p.resolve(map)?))) {
+            Ok((definition, lamp)) => lamps.push(BakedLamp {
+                index,
+                definition,
+                name: lamp.name,
+                position: lamp.position,
+                radius: lamp.radius,
+            }),
+            Err(why) => refused.push(format!("placed:{index}: {why:#}")),
+        }
+    }
+    Ok((placed, lamps, refused))
+}
+
 struct Placement {
     definition: TagId,
     position: [f32; 3],

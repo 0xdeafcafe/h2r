@@ -13,13 +13,13 @@ use tags::{
     geometry::TagView,
 };
 
-pub(super) struct ClusterLookup {
+pub(in crate::lighting) struct ClusterLookup {
     tree: Bsp,
     clusters: Vec<i16>,
 }
 
 impl ClusterLookup {
-    pub(super) fn read<R: Read + Seek>(map: &mut Map<R>, bsp: TagId) -> Result<Self> {
+    pub(in crate::lighting) fn read<R: Read + Seek>(map: &mut Map<R>, bsp: TagId) -> Result<Self> {
         let address = map
             .tag(bsp)?
             .location
@@ -54,7 +54,7 @@ impl ClusterLookup {
         Ok(Self { tree, clusters })
     }
 
-    pub(super) fn cluster(&self, p: [f32; 3]) -> Option<usize> {
+    pub(in crate::lighting) fn cluster(&self, p: [f32; 3]) -> Option<usize> {
         let mut next = Child::Node(0);
         for _ in 0..=self.tree.nodes.len() {
             match next {
