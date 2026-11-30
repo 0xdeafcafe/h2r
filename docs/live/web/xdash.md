@@ -21,6 +21,7 @@ was set by eye to match a capture says so where it is set.
 | [games.md](xdash/games.md) | the Games screen: grid, selection, files materials, masks | `games.ts`, `files*.ts` |
 | [accounts.md](xdash/accounts.md) | the account List: SIGN IN's kept accounts and ways in, its selection and pod icon; the field list, sign in with a code | `accounts.ts`, `accountsParts.ts`, `podParts.ts`, `fields.ts`, `fieldsLayout.ts`, `slab.ts` |
 | [code.md](xdash/code.md) | the code level: CREATE ACCOUNT? and the create path | `code.ts`, `confirm.ts`, `confirmLayout.ts`, `createOrb.ts` |
+| [cd-player.md](xdash/cd-player.md) | the Audio CD player: the install on the room's TV | `cdPlayerLayout.ts`, `cdPlayerParts.ts` |
 | [overlays.md](xdash/overlays.md) | the layer, the keyboard, the message, the wait cursor | `layer.ts`, `keyboard.ts`, `message.ts`, `wait.ts` |
 
 ## How it works
