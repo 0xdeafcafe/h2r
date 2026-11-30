@@ -152,6 +152,13 @@ pub async fn fd5c90(cx: &mut AiCx<'_>, unit: u32, first: f32, second: f32) {
     call_mem(cx, 0xd5c90, &[(Reg::Ecx, unit)], &[], &mut mem).await;
 }
 
+/// `e5280` (`ebx` an object): the weapon object the unit holds for its seat walk, all ones for none: its child when
+/// that is a unit-kind object (the bits of `+0xaa` under 3) whose `+0x24c` is the object (`cbd80`), else the
+/// object's own held weapon (the byte `+0x212` indexing `+0x218`).
+pub async fn fe5280(cx: &mut AiCx<'_>, object: u32) -> u32 {
+    call(cx, 0xe5280, &[(Reg::Ebx, object)], &[]).await.eax
+}
+
 /// The seat walk's iterator (`UNIT_SEATS_BEGIN`'s block): the start, the end, the cursor, the parent,
 /// the object the last step found (word 4) and its seat word (word 5).
 pub type SeatWalk = [u32; 6];

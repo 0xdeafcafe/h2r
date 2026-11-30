@@ -148,7 +148,7 @@ impl AiTags {
                     data: elements(&c.weapons, 0xcc, |b, (key, w)| {
                         w32(b, 0x8, *key);
                         w8(b, 0x0, w.flags);
-                        for (at, v) in [(0xc, w.f0c), (0x58, w.f58), (0x5c, w.f5c), (0x8c, w.f8c), (0x90, w.f90)] {
+                        for (at, v) in [(0xc, w.f0c), (0x14, w.f14), (0x18, w.f18), (0x24, w.f24), (0x28, w.f28), (0x2c, w.f2c), (0x30, w.f30), (0x58, w.f58), (0x5c, w.f5c), (0x8c, w.f8c), (0x90, w.f90)] {
                             wf(b, at, v);
                         }
                         w16(b, 0x94, w.s94 as u16);

@@ -174,6 +174,81 @@ pub async fn f26c590(cx: &mut AiCx<'_>, c: &Trace) -> TraceOut {
     TraceOut { point: [r.point[0], r.point[1]], aux: r.aux }
 }
 
+/// `26c590` as [`f26c590_at`], with the direction a block the port holds and the length given: the whole nine-word
+/// record it leaves (word 0 the stopped byte, `+4` to `+0xc` the point, `+0x10` the aux, `+0x14` the sector it ended
+/// in) with `al`. The point is a guest address, as retail passes it; the end's tag is all ones and the filter 0.
+pub async fn f26c590_dir(
+    cx: &mut AiCx<'_>,
+    aux: u32,
+    world: u32,
+    point_at: u32,
+    dir: [f32; 3],
+    length: f32,
+) -> (bool, [u32; 9]) {
+    let mut mem = [Some(Mem::new(Slot::Reg(Reg::Esi), &[0; 9])), vec3(Slot::Stack(3), dir)];
+    let stack = [world, point_at, u32::MAX, 0, length.to_bits(), 0];
+    let stopped = call_mem(cx, 0x26c590, &[(Reg::Eax, aux)], &stack, &mut mem).await.eax as u8 != 0;
+    let mut record = [0u32; 9];
+    record.copy_from_slice(&mem[0].as_ref().expect("the block comes back").words[..9]);
+    (stopped, record)
+}
+
+/// `210690` as [`f210690`], with its `al`: whether the callee placed the vector in the sector's frame.
+pub async fn f210690_checked(cx: &mut AiCx<'_>, sector: i16, src: [f32; 3]) -> (bool, [f32; 3]) {
+    let mut mem = [vec3(Slot::Reg(Reg::Ecx), src), vec3(Slot::Reg(Reg::Ebx), [0.0; 3])];
+    let ok = call_mem(cx, 0x210690, &[(Reg::Eax, u32::from(sector as u16))], &[], &mut mem).await.eax as u8 != 0;
+    (ok, mem[1].as_ref().expect("the block comes back").to_floats::<3>())
+}
+
+/// `210770` (`eax` a sector, zero extended; `ebx` a pointer to the vector, `edi` a pointer to the output: three
+/// floats each; the output is written whether or not `al` is set, as the vector itself when not): the vector
+/// taken out of the sector's frame, and `al`. Retail's callers pass one block for both pointers; the callee
+/// reads the vector whole before it writes the output, so two blocks answer the same.
+pub async fn f210770(cx: &mut AiCx<'_>, sector: i16, src: [f32; 3]) -> (bool, [f32; 3]) {
+    let mut mem = [vec3(Slot::Reg(Reg::Ebx), src), vec3(Slot::Reg(Reg::Edi), src)];
+    let ok = call_mem(cx, 0x210770, &[(Reg::Eax, u32::from(sector as u16))], &[], &mut mem).await.eax as u8 != 0;
+    (ok, mem[1].as_ref().expect("the block comes back").to_floats::<3>())
+}
+
+/// What `29d7b0` leaves in its two out vectors and its out byte.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Cut29 {
+    /// `al`.
+    pub ok: bool,
+    /// The out vector at stack 3.
+    pub b: [f32; 3],
+    /// The out vector at stack 4.
+    pub c: [f32; 3],
+    /// The out byte at stack 5.
+    pub flag: u8,
+}
+
+/// `29d7b0` (`eax` an index, zero extended; stack 0 the pathfinding element, stack 1 a pointer to the point's record
+/// in guest memory, stack 2 a pointer to a vector read, stack 3 and 4 pointers to vectors written, stack 5 a pointer
+/// to a byte written): the point's cut against the index's link.
+pub async fn f29d7b0(cx: &mut AiCx<'_>, index: u32, world: u32, point_at: u32, dir: [f32; 3]) -> Cut29 {
+    let mut mem = [
+        vec3(Slot::Stack(2), dir),
+        vec3(Slot::Stack(3), [0.0; 3]),
+        vec3(Slot::Stack(4), [0.0; 3]),
+        Some(Mem::new(Slot::Stack(5), &[0])),
+    ];
+    let ok = call_mem(cx, 0x29d7b0, &[(Reg::Eax, index)], &[world, point_at, 0, 0, 0, 0], &mut mem).await.eax as u8 != 0;
+    Cut29 {
+        ok,
+        b: mem[1].as_ref().expect("the block comes back").to_floats::<3>(),
+        c: mem[2].as_ref().expect("the block comes back").to_floats::<3>(),
+        flag: mem[3].as_ref().expect("the block comes back").words[0] as u8,
+    }
+}
+
+/// `272af0` (`eax` a pointer to the point's three floats, read; `esi` the structure bsp): the sector the point is
+/// in, `ax` (`0xffff` for none).
+pub async fn f272af0(cx: &mut AiCx<'_>, bsp: u32, point: [f32; 3]) -> i16 {
+    let mut mem = [vec3(Slot::Reg(Reg::Eax), point), None];
+    call_mem(cx, 0x272af0, &[(Reg::Esi, bsp)], &[], &mut mem).await.eax as u16 as i16
+}
+
 /// `26c4e0` (`eax` a pointer to the start, `ecx` a pointer to the end, `esi` a pointer to the 0x24-byte record; stack:
 /// the world, the sector, the end's tag, the filter): the trace from a point to a point. `al` and the record's
 /// first byte are both whether it stopped; `+0x10` is the sector it ended in.

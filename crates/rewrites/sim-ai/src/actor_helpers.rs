@@ -795,9 +795,15 @@ pub async fn f1e3a00(cx: &mut AiCx<'_>, unit: u32, block: &mut [u32; 14]) {
 /// `1e3b00` (`esi` a unit, stack 0 to 3 four words, `edi` a pointer to three floats, written): a biped's or vehicle's
 /// position for the four words (`cb500`), else the body's `+0x30` vector.
 pub async fn f1e3b00(cx: &mut AiCx<'_>, unit: u32, words: [u32; 4]) -> [f32; 3] {
+    f1e3b00_local(cx, unit, words, None).await
+}
+
+/// `1e3b00` as [`f1e3b00`], for a caller whose third word is a pointer to a vector it holds (`local`, passed by
+/// address in place of the word).
+pub async fn f1e3b00_local(cx: &mut AiCx<'_>, unit: u32, words: [u32; 4], local: Option<[f32; 3]>) -> [f32; 3] {
     let kind = l2::body_u8(cx, unit, 0xaa);
     if (1u32 << (kind & 31)) & 3 != 0 {
-        return x::obj::fcb500(cx, unit, words).await;
+        return x::obj::fcb500_local(cx, unit, words, local).await;
     }
     [
         l2::body_f32(cx, unit, 0x30),
