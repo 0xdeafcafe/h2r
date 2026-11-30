@@ -86,6 +86,8 @@ Not kept: the chunk (`+0x9E`), the channel (`+0xAC`), the pin flag (`+4` bit 1) 
 | 6. Selection: a rule's promoted range (`promoted_range`), else the range that plays the scaled pitch (`pitch_range`), then `Chooser::choose` | `0x218f10` or `0x218f50` for the range, then `0x219070` | 0 or more | explicit selection (request flag bit 10) draws nothing |
 | 7. `start = tick`, `end = start + duration_ticks(permutation ms)` | `0x1262dd`, `schedule::end_tick` | 0 | |
 
+The bridge reads a request's 17 source words with `SourceParams::canonical` (`sim_sound/request.rs`): words 12 to 14 that no flag reads (word 13 under word 0 bit 2, word 14 under bit 3, word 12 for a world source with a column) are zero in the table, so the saved bytes and hash do not depend on what the caller's frame held there. Loop calls read their source the same way.
+
 `SoundTags` is a trait over static data from the map (`TagTable` is the plain form): per tag its flags, its class's flags, its playback row, first range, range count, scale and promotion bank; per range its bounds, first permutation and count; per permutation its skip fraction and length; the scale rows and promotion banks. `Sounds` reads no guest memory. The bridge's `guest_tags::Snapshot` reads the rows one call needs from the loaded map (the table of addresses is in `sim_sound/guest_tags.rs`); the map is static while loaded, so a per-call read needs no invalidation on a map change.
 
 `Request::level` is `0x1251e0`'s value for the request: the tag's and class's level for its scale ([Levels](#levels)). It reads the class's runtime state (`0x127010`), so the bridge computes it and the table takes it as given. It draws nothing (no step of the seed word in it or its callees), so taking it as an input keeps the draw order.

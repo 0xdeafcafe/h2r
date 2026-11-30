@@ -42,6 +42,7 @@ pub fn read(m: &dyn GuestMemory, args: [u32; 4]) -> Result<Request, RequestError
     for (i, word) in source.0.iter_mut().enumerate() {
         *word = u32_at(record.wrapping_add(12 + 4 * i as u32))?;
     }
+    let source = source.canonical();
     let owner = if has(5) { owner(m, u32_at(record.wrapping_add(0x58))?, record)? } else { Owner::None };
     Ok(Request {
         tag: TagIndex(tag),
@@ -132,6 +133,8 @@ mod tests {
         assert_eq!((r.tag, r.channel, r.rule, r.word_04), (TagIndex(0xe100_0004), 3, 2, 0x1234));
         assert_eq!(r.flags_08, Some(0xdead_beef));
         assert_eq!(r.source.0[16], 0x110);
+        // Flags 0x100 set no distance bit and no column: words 12 to 14 are residue.
+        assert_eq!(r.source.0[12..15], [0, 0, 0]);
         assert_eq!(r.owner, Owner::Unit(0xe001_0007));
         assert_eq!(r.gain_base, Some(2.5));
         assert_eq!(r.selection, Some((1, 2)));
@@ -143,6 +146,26 @@ mod tests {
         let mut g = guest(1 << 5, SCRIPT_LINE_FINISH);
         g.put_u32(RECORD + 0x5c, NONE);
         assert_eq!(read(&g, [1, 0, RECORD, 0]).unwrap().owner, Owner::ScriptLine(None));
+    }
+
+    #[test]
+    fn unused_source_words_do_not_reach_the_table() {
+        // The same request over two frames' residue reads the same.
+        let (mut a, mut b) = (guest(0, 0), guest(0, 0));
+        for (i, g) in [&mut a, &mut b].into_iter().enumerate() {
+            for w in 10..15 {
+                g.put_u32(RECORD + 12 + 4 * w, 0xaa00 + i as u32 * 0x87 + w as u32);
+            }
+        }
+        let (ra, rb) = (read(&a, [1, 0, RECORD, 0]).unwrap(), read(&b, [1, 0, RECORD, 0]).unwrap());
+        assert_eq!(ra.source, rb.source);
+        // Words a flag reads stay: distance bits 2 and 3, and a world column.
+        let mut g = guest(0, 0);
+        g.put_u32(RECORD + 12, (1 << 24) | (1 << 16) | 0b1100);
+        for w in 12..15 {
+            g.put_u32(RECORD + 12 + 4 * w, 0x40 + w as u32);
+        }
+        assert_eq!(read(&g, [1, 0, RECORD, 0]).unwrap().source.0[12..15], [0x4c, 0x4d, 0x4e]);
     }
 
     #[test]

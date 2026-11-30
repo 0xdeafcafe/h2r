@@ -751,7 +751,7 @@ impl LoopCall {
                 *word = m.u32(args[4].wrapping_add(4 * i as u32))?;
             }
         }
-        Ok(Self { tag: TagIndex(args[0]), owner: args[2], source, mode: args[5], flags: args[6], fade: f32::from_bits(args[7]) })
+        Ok(Self { tag: TagIndex(args[0]), owner: args[2], source: source.canonical(), mode: args[5], flags: args[6], fade: f32::from_bits(args[7]) })
     }
 
     /// The source's spatial type (word 0's byte 3, low half): a shared loop
