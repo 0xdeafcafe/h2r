@@ -50,7 +50,7 @@ const FLAG: u32 = 0x4d_e2f8;
 const MARKS: u32 = 0x4d_e300;
 
 /// Starts a marking pass: the stamp takes one more and the flag is set; the stamp.
-fn begin_marks(cx: &mut AiCx<'_>) -> u32 {
+pub(crate) fn begin_marks(cx: &mut AiCx<'_>) -> u32 {
     let stamp = cx.mem_u32(STAMP).wrapping_add(1);
     cx.set_mem_u32(STAMP, stamp);
     cx.mem_write(FLAG, &[1]);
@@ -58,12 +58,12 @@ fn begin_marks(cx: &mut AiCx<'_>) -> u32 {
 }
 
 /// Ends the marking pass.
-fn end_marks(cx: &mut AiCx<'_>) {
+pub(crate) fn end_marks(cx: &mut AiCx<'_>) {
     cx.mem_write(FLAG, &[0]);
 }
 
 /// Marks the object slot `object` names with `stamp`, written only when it differs; whether it was not marked.
-fn mark(cx: &mut AiCx<'_>, object: u32, stamp: u32) -> bool {
+pub(crate) fn mark(cx: &mut AiCx<'_>, object: u32, stamp: u32) -> bool {
     let at = MARKS + (object & 0xffff) * 4;
     if cx.mem_u32(at) == stamp {
         return false;
@@ -940,7 +940,7 @@ async fn change_kind(cx: &mut AiCx<'_>, prop: u32, kind: i16) {
 /// The C runtime's `qsort` (`0x321460`: the median-of-three quicksort with an explicit stack, partitions of at most
 /// 8 left to a selection sort that moves the largest to the end): the same comparisons and swaps, so the same
 /// order where `cmp` ties. Not stable.
-fn crt_qsort<T>(v: &mut [T], cmp: &dyn Fn(&T, &T) -> i32) {
+pub(crate) fn crt_qsort<T>(v: &mut [T], cmp: &dyn Fn(&T, &T) -> i32) {
     const CUTOFF: usize = 8;
     if v.len() < 2 {
         return;

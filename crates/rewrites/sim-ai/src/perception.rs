@@ -995,30 +995,34 @@ pub fn f25c570(cx: &mut AiCx, actor: Handle, reference: u32, level: i16) -> u32 
     l2::prop_ref_mut(&mut cx.ai, reference).set_track(made);
     slots[index] = reference;
     cx.actor_mut(actor).set_slots_5c(slots);
-    {
-        let t = l2::track_mut(&mut cx.ai, made);
-        let b = &mut t.bytes;
-        wr32(b, 0x44, NONE);
-        wr8(b, 0x6a, 0);
-        wr8(b, 0x66, 0);
-        wr8(b, 0x62, 0);
-        wr8(b, 0x68, 0);
-        wr8(b, 0x65, 0);
-        wr8(b, 0x63, 0);
-        wr32(b, 4, NONE);
-        wr8(b, 0x64, 1);
-        wr8(b, 0x67, 0);
-        wr8(b, 0x6d, 0);
-        wr8(b, 0x69, 0);
-        wr32(b, 0x40, NONE);
-        wr8(b, 0x6b, 0);
-        l2::wr_vec(b, 0x4c, fp::ZERO);
-        wr16(b, 0x58, 0xffff);
-        wr32(b, 0x48, NONE);
-        wr8(b, 0x5c, 0);
-        empty_track_block(&mut b[0x70..0x70 + 0xb4]);
-    }
+    init_new_track(l2::track_mut(&mut cx.ai, made));
     made
+}
+
+/// A track `25c570` and `263210` have just made, as retail fills it: no object (`+0x40`, `+0x44`, `+0x48`), the
+/// observation's first word none (`+4`), the flags and counters cleared with `+0x64` set, the zero vector at
+/// `+0x4c`, the word `+0x58` none, and the block at `+0x70` empty (`25c440`).
+pub fn init_new_track(t: &mut crate::records::Track) {
+    let b = &mut t.bytes;
+    wr32(b, 0x44, NONE);
+    wr8(b, 0x6a, 0);
+    wr8(b, 0x66, 0);
+    wr8(b, 0x62, 0);
+    wr8(b, 0x68, 0);
+    wr8(b, 0x65, 0);
+    wr8(b, 0x63, 0);
+    wr32(b, 4, NONE);
+    wr8(b, 0x64, 1);
+    wr8(b, 0x67, 0);
+    wr8(b, 0x6d, 0);
+    wr8(b, 0x69, 0);
+    wr32(b, 0x40, NONE);
+    wr8(b, 0x6b, 0);
+    l2::wr_vec(b, 0x4c, fp::ZERO);
+    wr16(b, 0x58, 0xffff);
+    wr32(b, 0x48, NONE);
+    wr8(b, 0x5c, 0);
+    empty_track_block(&mut b[0x70..0x70 + 0xb4]);
 }
 
 /// `25db60` (no arguments): the AI makes room in the tracks. Unless it ran within the last tick
