@@ -642,7 +642,7 @@ fn a_unit_spawn_places_arms_and_gives_the_unit_its_actor() {
     assert_ne!(h, NONE);
     let order = w.addrs();
     let at = |addr| order.iter().position(|&a| a == addr).unwrap_or_else(|| panic!("no call of {addr:#x}"));
-    assert!(at(0xb7930) < at(0x210850) && at(0x210850) < at(0x11dfb0) && at(0x11dfb0) < at(0xb7b40) && at(0xb7b40) < at(0x1a80e0));
+    assert!(at(0xb7930) < at(0x11dfb0) && at(0x11dfb0) < at(0xb7b40) && at(0xb7b40) < at(0x1a80e0));
     assert_eq!(&w.call(0xb7930).args.stack[..3], &[0xe0aa_0001, NONE, 0], "the character's unit tag");
     let a = w.ai.actors.get(Handle::from_raw(h)).expect("live");
     assert_eq!(a.unit(), unit);

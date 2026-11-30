@@ -872,6 +872,13 @@ mod tests {
             self.calls.push(addr);
             Box::pin(async { Ret::default() })
         }
+
+        /// Guest memory is all zeros.
+        fn read_mem(&mut self, _addr: u32, out: &mut [u8]) {
+            out.fill(0);
+        }
+
+        fn write_mem(&mut self, _addr: u32, _bytes: &[u8]) {}
     }
 
     fn drive<T>(f: impl std::future::Future<Output = T>) -> T {
@@ -1089,7 +1096,7 @@ mod tests {
             None,
             |cx| drive(f1c7bb0(cx)),
         );
-        assert_eq!(calls, vec![0x295e60, 0x210280, 0x292f10]);
+        assert_eq!(calls, vec![0x295e60, 0x2960e0, 0x292f10]);
     }
 
     #[test]

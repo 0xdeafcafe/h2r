@@ -95,10 +95,13 @@ pub fn f690d0(_cx: &mut AiCx, _packet: &crate::records::UnitControl) {}
 /// the point's place in the world: its three floats when its word `+0xc` is none, else carried by the
 /// frame that word names.
 pub async fn f210850(cx: &mut AiCx<'_>, point: [u32; 4]) -> [f32; 3] {
-    use crate::entry::{Mem, Reg, Slot};
-    let mut mem = [Some(Mem::new(Slot::Reg(Reg::Eax), &[0; 3])), Some(Mem::new(Slot::Reg(Reg::Esi), &point))];
-    super::call_mem(cx, 0x210850, &[], &[], &mut mem).await;
-    mem[0].as_ref().expect("the block comes back").to_floats::<3>()
+    crate::path::refs::f210850(cx, located(point)).await
+}
+
+/// A scenario point of four words as the port holds it: the floats, and the word at `+0xc` as the sector (all ones for
+/// the world's own frame).
+pub fn located(point: [u32; 4]) -> crate::path::refs::Located {
+    crate::path::refs::Located { point: [f32::from_bits(point[0]), f32::from_bits(point[1]), f32::from_bits(point[2])], sector: point[3] as u16 as i16 }
 }
 
 /// `210a30` (`eax` and `edi` two scenario points of four words, read; the answer in `xmm0`): the squared distance

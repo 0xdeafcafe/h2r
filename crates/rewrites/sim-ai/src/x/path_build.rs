@@ -106,7 +106,7 @@ pub async fn f210be0(cx: &mut AiCx<'_>, out_at: u32, a_at: u32, b_at: u32) {
 /// `271fd0` (`eax` the path state, stack 0 a record's number, stack 1 a word; `ret 8`): the record joins the open list
 /// (at most `0x400` entries, `[+0x110b0]` counts them) and sifts up (`271e50`).
 pub async fn f271fd0(cx: &mut AiCx<'_>, state: u32, record: u32, word: u32) {
-    call(cx, 0x271fd0, &[(Reg::Eax, state)], &[record, word]).await;
+    crate::path::refs::f271fd0(cx, state, record as u16, word as i16);
 }
 
 /// `210be0` as the search loop calls it (`eax` a pointer to the three floats out, `ecx` a pointer to the point `a`, which
@@ -126,12 +126,12 @@ pub async fn f1fa6b0_at(cx: &mut AiCx<'_>, net: u32, record_at: u32) -> bool {
 /// `271ef0` (`eax` the path state, `ecx` a heap position, the word `bx`): sifts the open list's entry at the position
 /// down.
 pub async fn f271ef0(cx: &mut AiCx<'_>, state: u32, position: u32) {
-    call(cx, 0x271ef0, &[(Reg::Eax, state), (Reg::Ecx, position)], &[]).await;
+    crate::path::refs::f271ef0(cx, state, position as i16);
 }
 
 /// `271e50` (`eax` the path state, `dx` a heap position): sifts the open list's entry at the position up.
 pub async fn f271e50(cx: &mut AiCx<'_>, state: u32, position: u16) {
-    call(cx, 0x271e50, &[(Reg::Eax, state), (Reg::Edx, u32::from(position))], &[]).await;
+    crate::path::refs::f271e50(cx, state, position as i16);
 }
 
 /// The most edges `272020` writes: the 0x30-byte entries fit the search loop's frame (`0xc00` bytes).

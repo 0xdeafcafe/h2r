@@ -141,7 +141,7 @@ pub async fn f20ff50(cx: &mut AiCx<'_>, object: Handle) {
 
 /// `210180` (stack 0 an object).
 pub async fn f210180(cx: &mut AiCx<'_>, object: Handle) {
-    call(cx, 0x210180, &[], &[object.raw()]).await;
+    crate::path::refs::f210180(cx, object.raw()).await;
 }
 
 /// `257d00` (no arguments): the command script arrays' init. Hooked: the arrays it made take the
@@ -878,13 +878,7 @@ pub async fn f1e5450(cx: &mut AiCx<'_>, actor: Handle, definition: u32) -> u32 {
 /// to three floats, written): the vector from the second to the first, or the record's own when its word `+0xc`
 /// is not none.
 pub async fn f210c90(cx: &mut AiCx<'_>, record: [u32; 4], from: [f32; 3]) -> [f32; 3] {
-    let mut mem = [
-        Some(Mem::new(Slot::Reg(Reg::Eax), &record)),
-        Some(Mem::floats(Slot::Reg(Reg::Ebx), &from)),
-        Some(Mem::new(Slot::Reg(Reg::Edi), &[0; 3])),
-    ];
-    call_mem(cx, 0x210c90, &[], &[], &mut mem).await;
-    mem[2].as_ref().expect("the block comes back").to_floats::<3>()
+    crate::path::refs::f210c90(cx, super::game::located(record), from).await
 }
 
 /// `d0e00` (`eax` an object, `xmm0` a float): sets the object's body flags and the float `+0x2b8` (`xmm0` times `0.25`).
@@ -950,7 +944,7 @@ pub async fn f295e60(cx: &mut AiCx<'_>, bsp: i32) {
 
 /// `210280` (no arguments): the scenario's AI points are refreshed for the loaded bsp.
 pub async fn f210280(cx: &mut AiCx<'_>) {
-    call(cx, 0x210280, &[], &[]).await;
+    crate::path::refs::f210280(cx).await;
 }
 
 /// `292f10` (no arguments): the scenario's flocks are made for the loaded bsp.
@@ -998,7 +992,7 @@ pub async fn f205320(cx: &mut AiCx<'_>, object: u32) {
 
 /// `210020` (stack 0 an object): the object's dialogue entries are dropped.
 pub async fn f210020(cx: &mut AiCx<'_>, object: u32) {
-    call(cx, 0x210020, &[], &[object]).await;
+    crate::path::refs::f210020(cx, object).await;
 }
 
 /// `290b90` (stack 0 an object): the swarm spawners let go of the object.
@@ -1013,7 +1007,7 @@ pub async fn f201a50(cx: &mut AiCx<'_>, handle: u32, object: u32) {
 
 /// `2103d0` (`edx` an object): the object leaves the vocalisations.
 pub async fn f2103d0(cx: &mut AiCx<'_>, object: u32) {
-    call(cx, 0x2103d0, &[(Reg::Edx, object)], &[]).await;
+    crate::path::refs::f2103d0(cx, object);
 }
 
 /// `20f8b0` (`ebx` a vocalisation, stack 0 the address of a dialogue globals entry): takes the vocalisation out of

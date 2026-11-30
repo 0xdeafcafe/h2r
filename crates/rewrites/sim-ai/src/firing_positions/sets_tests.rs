@@ -189,16 +189,22 @@ fn an_index_out_of_range_takes_nothing_and_a_position_the_set_has_is_taken_alrea
     assert_eq!(rd32(w.bytes(set), 0x40), 1 << 3);
 }
 
+/// The scenario point at `at` is in the world's own frame (its word `+0xc` is none).
+fn in_the_world(w: &mut World, at: u32) {
+    w.probe.mem.insert(at + 0xc, 0xff);
+    w.probe.mem.insert(at + 0xd, 0xff);
+}
+
 #[test]
 fn a_position_with_no_leaf_is_refused_with_the_set_untouched() {
     let mut w = World::new();
     let set = w.set(|_| {});
     w.probe.mem.insert(0x4e0340, 0x10);
-    w.answer(0x210850, Ret::none());
+    in_the_world(&mut w, 0x5000);
     w.answer(0x14a280, Ret::eax(NONE));
     let taken = with_cx!(w, cx, sets::f26d9c0(&mut cx, set, 5, 0x5000, 1, 0, 0).await);
     assert!(!taken);
-    assert_eq!(w.addresses(), [0x210850, 0x14a280]);
+    assert_eq!(w.addresses(), [0x14a280]);
     assert_eq!(rd32(w.bytes(set), 0x40), 0);
 }
 
@@ -211,6 +217,7 @@ fn a_position_with_a_leaf_but_no_cluster_keeps_the_cluster_word_and_is_refused()
     w.probe.mem.insert(0x20 + 0x30, 0x80);
     w.probe.mem.insert(0x80 + 16, 0xff);
     w.probe.mem.insert(0x80 + 17, 0xff);
+    in_the_world(&mut w, 0x5000);
     w.answer(0x14a280, Ret::eax(2));
     let taken = with_cx!(w, cx, sets::f26d9c0(&mut cx, set, 5, 0x5000, 1, 0, 0).await);
     assert!(!taken);
@@ -225,7 +232,7 @@ fn a_position_in_a_cluster_is_taken_with_its_flags_and_use() {
     w.probe.mem.insert(0x4e0348, 0x20);
     w.probe.mem.insert(0x20 + 0x30, 0x40);
     w.probe.mem.insert(0x40 + 24, 7);
-    for (i, word) in [1.0f32.to_bits(), 2.0f32.to_bits(), 3.0f32.to_bits(), 0x0000_0009].into_iter().enumerate() {
+    for (i, word) in [1.0f32.to_bits(), 2.0f32.to_bits(), 3.0f32.to_bits(), 0x0000_ffff].into_iter().enumerate() {
         for (k, byte) in word.to_le_bytes().into_iter().enumerate() {
             w.probe.mem.insert(0x5000 + 4 * i as u32 + k as u32, byte);
         }
@@ -239,7 +246,7 @@ fn a_position_in_a_cluster_is_taken_with_its_flags_and_use() {
     assert_eq!(rd16(b, at + 0x12), 7, "the leaf's cluster");
     assert_eq!(rd32(b, at + 0x14), 0xabcd);
     assert_eq!(rd32(b, at), 1.0f32.to_bits());
-    assert_eq!(rd16(b, at + 0xc), 9, "the point's frame word");
+    assert_eq!(rd16(b, at + 0xc), 0xffff, "the point's frame word");
     assert_eq!(rd16(b, at + 0xe), 0xd0, "taken (0x40) and a word of use 1 to 3 (0x90)");
     assert_eq!(rd16(b, at + 0x10), 0xffff);
     assert_eq!(rd16(b, 0x444 + 2 * 5), 2);
@@ -385,7 +392,7 @@ fn a_view_that_reaches_gives_its_point() {
     let mut w = World::new();
     let one = w.set(|b| {
         wr16(b, 2, 1);
-        wr16(b, 0x18, 6);
+        wr16(b, 0x18, 0xffff);
     });
     for (i, byte) in 1.0f32.to_le_bytes().into_iter().enumerate() {
         w.probe.mem.insert(0x3000 + 0x48 + i as u32, byte);
@@ -395,11 +402,10 @@ fn a_view_that_reaches_gives_its_point() {
             w.probe.mem.insert(0x3000 + 0x60 + 4 * i as u32 + k as u32, byte);
         }
     }
-    w.answer(0x210690, Ret::al(true));
     w.answer(0x26d290, Ret::al(true));
     assert!(with_cx!(w, cx, sets::f26e180(&mut cx, one, 0x3000, 3, 0x6000, 0x4000, 0x5000).await));
-    assert_eq!(w.addresses(), [0x210690, 0x26d290]);
-    assert_eq!(rd16(&[w.probe.mem[&0x400c], w.probe.mem[&0x400d]], 0), 6, "the record's word +0xc is the sector");
+    assert_eq!(w.addresses(), [0x26d290]);
+    assert_eq!(rd16(&[w.probe.mem[&0x400c], w.probe.mem[&0x400d]], 0), 0xffff, "the record's word +0xc is the sector");
     let point: Vec<f32> = (0..3)
         .map(|i| f32::from_le_bytes([0, 1, 2, 3].map(|k| w.probe.mem[&(0x6000 + 4 * i + k)])))
         .collect();

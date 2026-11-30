@@ -844,9 +844,8 @@ mod tests {
         // Its sector's bucket, and the open list; no goal, so no best.
         assert_eq!(p.u16(STATE + 0x120b6), 0);
         assert_eq!(p.u16(STATE + 0x90), 0xffff);
-        assert_eq!(p.calls.len(), 1);
-        let (addr, args) = &p.calls[0];
-        assert_eq!((*addr, args.reg(Reg::Eax), args.stack(0), args.stack(1)), (0x271fd0, STATE, 0, 0));
+        assert!(p.calls.is_empty(), "the open list is the port's");
+        assert_eq!(p.u16(STATE + 0x110b0), 1, "the record joined the open list");
     }
 
     #[test]
@@ -956,8 +955,7 @@ mod tests {
         assert_eq!(p.u32(n + 0x14), 9);
         assert_eq!(p.u16(STATE + 0x120b6 + 2 * (0x50 << 3)), 1);
         // The open list took it at position 1 (the count was 1 after the pop), sifted it up, and the loop popped it.
-        let up = p.calls.iter().find(|(a, _)| *a == 0x271e50).expect("sifted up");
-        assert_eq!(up.1.reg(Reg::Edx), 1);
+        assert!(!p.calls.iter().any(|(a, _)| *a == 0x271e50), "the sift is the port's");
         assert_eq!(p.u16(STATE + 0x110b6), 1);
         assert_eq!(p.u16(STATE + 0x110b8), 20);
         assert_eq!(p.u16(STATE + 0x110b0), 1);

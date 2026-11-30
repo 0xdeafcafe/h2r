@@ -76,31 +76,31 @@ pub async fn f272700(cx: &mut AiCx<'_>, state: u32, key: u32) -> u16 {
 /// `2104b0` (`eax` a sector, zero extended; `edi` a vector out; stack 0 a pointer to the point): the
 /// point in the sector's frame (`al` set), or the point itself (`al` clear).
 pub async fn f2104b0(cx: &mut AiCx<'_>, sector: i16, from: [f32; 3]) -> Option<[f32; 3]> {
-    let mut mem = [vec3(Slot::Reg(Reg::Edi), [0.0; 3]), vec3(Slot::Stack(0), from)];
-    let ok = call_mem(cx, 0x2104b0, &[(Reg::Eax, u32::from(sector as u16))], &[0], &mut mem).await.eax as u8 != 0;
-    ok.then(|| mem[0].as_ref().expect("the block comes back").to_floats::<3>())
+    let (ok, out) = crate::path::refs::f2104b0(cx, sector, from).await;
+    ok.then_some(out)
 }
 
 /// `210690` (`eax` a sector, `ecx` a pointer to the source, `ebx` a pointer to the output: three floats each;
 /// the output is written whether or not `al` is set): the vector in the sector's frame.
 pub async fn f210690(cx: &mut AiCx<'_>, sector: i16, src: [f32; 3], dst: [f32; 3]) -> [f32; 3] {
-    let mut mem = [vec3(Slot::Reg(Reg::Ecx), src), vec3(Slot::Reg(Reg::Ebx), dst)];
-    call_mem(cx, 0x210690, &[(Reg::Eax, u32::from(sector as u16))], &[], &mut mem).await;
-    mem[1].as_ref().expect("the block comes back").to_floats::<3>()
+    let _ = dst;
+    crate::path::refs::f210690(cx, sector, src).await.1
 }
 
 /// `210690` as [`f210690`] with `al`: whether the sector's frame took the vector.
 pub async fn f210690_ok(cx: &mut AiCx<'_>, sector: i16, src: [f32; 3], dst: [f32; 3]) -> (bool, [f32; 3]) {
-    let mut mem = [vec3(Slot::Reg(Reg::Ecx), src), vec3(Slot::Reg(Reg::Ebx), dst)];
-    let ok = call_mem(cx, 0x210690, &[(Reg::Eax, u32::from(sector as u16))], &[], &mut mem).await.eax as u8 != 0;
-    (ok, mem[1].as_ref().expect("the block comes back").to_floats::<3>())
+    let _ = dst;
+    crate::path::refs::f210690(cx, sector, src).await
 }
 
 /// `210690` as [`f210690`] with the output a guest pointer, as `26e180` holds it (`ebx` is the record's address):
 /// whether the point is in the sector's frame (`al`); the output is written whether or not.
 pub async fn f210690_to(cx: &mut AiCx<'_>, sector: i16, src: [f32; 3], dst: u32) -> bool {
-    let mut mem = [vec3(Slot::Reg(Reg::Ecx), src)];
-    call_mem(cx, 0x210690, &[(Reg::Eax, u32::from(sector as u16)), (Reg::Ebx, dst)], &[], &mut mem).await.eax as u8 != 0
+    let (ok, out) = crate::path::refs::f210690(cx, sector, src).await;
+    for (i, v) in out.iter().enumerate() {
+        crate::path::gm::w32(cx, dst.wrapping_add(4 * i as u32), v.to_bits());
+    }
+    ok
 }
 
 
@@ -229,9 +229,7 @@ pub async fn f26c590_dir(
 
 /// `210690` as [`f210690`], with its `al`: whether the callee placed the vector in the sector's frame.
 pub async fn f210690_checked(cx: &mut AiCx<'_>, sector: i16, src: [f32; 3]) -> (bool, [f32; 3]) {
-    let mut mem = [vec3(Slot::Reg(Reg::Ecx), src), vec3(Slot::Reg(Reg::Ebx), [0.0; 3])];
-    let ok = call_mem(cx, 0x210690, &[(Reg::Eax, u32::from(sector as u16))], &[], &mut mem).await.eax as u8 != 0;
-    (ok, mem[1].as_ref().expect("the block comes back").to_floats::<3>())
+    crate::path::refs::f210690(cx, sector, src).await
 }
 
 /// `210770` (`eax` a sector, zero extended; `ebx` a pointer to the vector, `edi` a pointer to the output: three
