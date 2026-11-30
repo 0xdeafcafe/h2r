@@ -355,9 +355,9 @@ pub async fn f26c120(cx: &mut AiCx<'_>, actor: Handle) -> bool {
 }
 
 /// `26be60` (`eax` an object): whether the unit may be aimed at for a place: false when its byte `+0x3dc` is 1
-/// and the low bit of `+0x348` is set (`al`).
+/// and the low bit of `+0x348` is set (`al`; `clumps::queries::f26be60`).
 pub async fn f26be60(cx: &mut AiCx<'_>, object: u32) -> bool {
-    call(cx, 0x26be60, &[(Reg::Eax, object)], &[]).await.eax as u8 != 0
+    crate::clumps::queries::f26be60(cx, object)
 }
 
 /// `28f8d0` (`eax` an object): the upkeep of the object a swarm-less actor holds in `other` (`1e3b60`).

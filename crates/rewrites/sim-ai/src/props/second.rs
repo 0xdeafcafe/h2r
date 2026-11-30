@@ -892,12 +892,12 @@ mod tests {
         // Kind 5 is in the rows `25fc30` (0x20) and `25fb60` (all). With the byte +0x10 clear, a stamped
         // candidate is dropped by `25fc30`, which answers 0 and stops before `25fb60`.
         w.put8(CTX, 5);
-        assert_eq!(with_cx!(w, cx, f2600a0(&mut cx, CTX, CAND, a)), 0);
+        assert_eq!(with_cx!(w, cx, f2600a0(&mut cx, CTX, CAND, a).await), 0);
         assert!(w.probe.calls.is_empty());
         // A kind with no row but the catch-all runs `25fb60`, which with every byte clear answers the valid byte.
         w.put8(CTX, 4);
         w.candidate(0);
-        assert_eq!(with_cx!(w, cx, f2600a0(&mut cx, CTX, CAND, a)), 1);
+        assert_eq!(with_cx!(w, cx, f2600a0(&mut cx, CTX, CAND, a).await), 1);
     }
 
     #[test]
@@ -908,17 +908,17 @@ mod tests {
         w.put8(CTX + 0x56, 1);
         w.probe.answer = 1;
         w.put32(CAND + 4, 0x77);
-        assert_eq!(with_cx!(w, cx, f25fb60(&mut cx, a, CTX, CAND)), 1);
+        assert_eq!(with_cx!(w, cx, f25fb60(&mut cx, a, CTX, CAND).await), 1);
         assert_eq!(w.getf(CAND + 0x54), 15.0);
         let (addr, args) = w.probe.calls[0].clone();
         assert_eq!(addr, 0x29e050);
         assert_eq!((args.eax(), args.stack(0), args.stack(1), args.stack(2)), (CTX + 0x60c, POINT, 0x77, CTX + 0x6a0));
         // Not seen: dropped.
         w.probe.answer = 0;
-        assert_eq!(with_cx!(w, cx, f25fb60(&mut cx, a, CTX, CAND)), 0);
+        assert_eq!(with_cx!(w, cx, f25fb60(&mut cx, a, CTX, CAND).await), 0);
         assert_eq!(w.get8(CAND + 0x4d), 1);
         // No candidate: the context pays 15 and the answer is one.
-        assert_eq!(with_cx!(w, cx, f25fb60(&mut cx, a, CTX, 0)), 1);
+        assert_eq!(with_cx!(w, cx, f25fb60(&mut cx, a, CTX, 0).await), 1);
         assert_eq!(w.getf(CTX + 0x680), 15.0);
     }
 
@@ -927,14 +927,14 @@ mod tests {
         let mut w = World::new();
         let a = w.actor();
         w.candidate(0);
-        assert_eq!(with_cx!(w, cx, f25fb60(&mut cx, a, CTX, CAND)), 1);
+        assert_eq!(with_cx!(w, cx, f25fb60(&mut cx, a, CTX, CAND).await), 1);
         assert!(w.probe.calls.is_empty());
         // The sight byte +0x58 with the candidate's +0x59 clear asks nothing; set, it looks.
         w.put8(CTX + 0x58, 1);
-        with_cx!(w, cx, f25fb60(&mut cx, a, CTX, CAND));
+        with_cx!(w, cx, f25fb60(&mut cx, a, CTX, CAND).await);
         assert!(w.probe.calls.is_empty());
         w.put8(CAND + 0x59, 1);
-        with_cx!(w, cx, f25fb60(&mut cx, a, CTX, CAND));
+        with_cx!(w, cx, f25fb60(&mut cx, a, CTX, CAND).await);
         assert_eq!(w.probe.calls.len(), 1);
     }
 
@@ -943,7 +943,7 @@ mod tests {
         let mut w = World::new();
         let a = w.actor();
         w.put8(CTX, 5);
-        with_cx!(w, cx, f260060(&mut cx, CTX, CAND, a, 1));
+        with_cx!(w, cx, f260060(&mut cx, CTX, CAND, a, 1).await);
         let called: Vec<u32> = w.probe.calls.iter().map(|c| c.0).collect();
         assert_eq!(called, vec![0x25dd50, 0x25e800]);
         let args = &w.probe.calls[1].1;
@@ -967,7 +967,7 @@ mod tests {
         w.putf(CAND + 0x54, 9.0);
         // Kind 4: the first table's rows with the bit: `25dd50` (all) and `25ec90` (0x10).
         w.put8(CTX, 4);
-        assert_eq!(with_cx!(w, cx, f260160(&mut cx, CAND, CTX, a)), 1);
+        assert_eq!(with_cx!(w, cx, f260160(&mut cx, CAND, CTX, a).await), 1);
         let called: Vec<u32> = w.probe.calls.iter().map(|c| c.0).collect();
         assert_eq!(called, vec![0x25dd50, 0x25ec90]);
         assert_eq!((w.get8(CAND + 0x4c), w.get8(CAND + 0x4d)), (1, 0));
@@ -986,19 +986,19 @@ mod tests {
         w.put32(BLOCK, 2);
         w.put32(CAND, POINT);
         w.put32(POINT + 0x14, 2);
-        assert_eq!(with_cx!(w, cx, f260160(&mut cx, CAND, CTX, a)), 0);
+        assert_eq!(with_cx!(w, cx, f260160(&mut cx, CAND, CTX, a).await), 0);
         assert_eq!((w.get8(CAND + 0x4c), w.get8(CAND + 0x4d)), (0, 1));
         assert!(w.probe.calls.is_empty());
         // The context's byte +0x56 skips the bound; kind 0 goes through the tables.
         w.put8(CTX + 0x56, 1);
         w.put32(POINT + 0x14, 9);
-        with_cx!(w, cx, f260160(&mut cx, CAND, CTX, a));
+        with_cx!(w, cx, f260160(&mut cx, CAND, CTX, a).await);
         assert!(!w.probe.calls.is_empty());
         // An empty bsp block (count 0) drops a candidate too.
         w.put8(CTX + 0x56, 0);
         w.put32(BSP_AT + 0xc4, 0);
         w.probe.calls.clear();
-        assert_eq!(with_cx!(w, cx, f260160(&mut cx, CAND, CTX, a)), 0);
+        assert_eq!(with_cx!(w, cx, f260160(&mut cx, CAND, CTX, a).await), 0);
         assert!(w.probe.calls.is_empty());
     }
 }
