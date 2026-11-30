@@ -15,7 +15,10 @@ mod generated_cases;
 
 use super::*;
 use engine::hs_guest;
-use engine::hs_runtime::{run_rust_builtin, rust_evaluators};
+use engine::hs_runtime::{Outcome, run_rust_builtin, rust_evaluators};
+
+/// The object delete the Rust copy runs for a body that asks for it.
+const DELETE: u32 = 0x000b_8540;
 use guest_layout::datum::DatumArray;
 use hs::vm::{Answer, EngineCall, PendingCall};
 
@@ -75,7 +78,16 @@ const CS_POOL: u32 = WORLD + 0xbcc0;
 const CS_DATA: u32 = WORLD + 0xbd40;
 /// The render state record (`[0x0050934c]`), in the room before the bodies.
 const RENDER_BLOCK: u32 = WORLD + 0xbfc0;
-const BLOCK_POINTERS: [(u32, u32); 18] = [
+/// The object function variable table (`[0x005107f4]`): 32 slots of `0x14`
+/// bytes, then the 32 handles ([`function_variables`] seeds it).
+const FUNCTION_BLOCK: u32 = WORLD + 0x9600;
+/// The bink movie block (`[0x004e9194]`) and the profile table the look
+/// invert byte comes from.
+const BINK_BLOCK: u32 = WORLD + 0x9a00;
+const PROFILES: u32 = 0x0051_ea18;
+const BLOCK_POINTERS: [(u32, u32); 20] = [
+    (0x004e_9194, BINK_BLOCK),
+    (0x0051_07f4, FUNCTION_BLOCK),
     (0x0050_934c, RENDER_BLOCK),
     (0x0051_e9c0, HUD_BLOCK),
     (0x0051_0c50, CINEMATIC_BLOCK),
@@ -152,6 +164,49 @@ fn blocks(m: &mut Shim<'_>) {
     m.set_u32(0x004e_6090, 123).unwrap();
 }
 
+/// The function variable table: three easing variables on the objects (one
+/// part way, one finished, one just started), one with no length, two free
+/// slots and the rest held by other objects at distinct start ticks (the
+/// clock reads 123).
+fn function_variables(m: &mut Shim<'_>, handles: [u32; 3]) {
+    let real = |a: f32| a.to_bits();
+    // handle, name, start, target, start tick, length in ticks
+    let mut slots = vec![
+        (handles[0], 30, real(1.0), real(3.0), 100, 60),
+        (handles[1], 2, real(0.0), real(2.0), 0, 10),
+        (handles[2], 1, real(4.0), real(8.0), 123, 30),
+        (handles[0], 2, real(5.0), real(6.0), 120, 0),
+        (u32::MAX, 0x55, 0, 0, 7, 0),
+        (u32::MAX, 0x56, 0, 0, 8, 0),
+    ];
+    for i in 6..32u32 {
+        slots.push((0xdead_0000 + i, 0x99, real(i as f32), real(-1.0), 100 + (i * 7) % 90, 40));
+    }
+    for (i, (handle, name, start, target, tick, length)) in slots.into_iter().enumerate() {
+        let at = FUNCTION_BLOCK + i as u32 * 0x14;
+        for (offset, word) in [(0, name), (4, start), (8, target), (0xc, tick), (0x10, length)] {
+            m.set_u32(at + offset, word).unwrap();
+        }
+        m.set_u32(FUNCTION_BLOCK + 0x280 + i as u32 * 4, handle).unwrap();
+    }
+}
+
+/// The controller and bink movie blocks: the controls block's four player
+/// slots (the first free, then the three players), the profile table's look
+/// invert bytes (profile 2 set, profile 0 `0x80`, 1 clear) and a bink movie
+/// of 300 frames, 100 played, at 30 a second over a rate of 2.
+fn controller_and_bink(m: &mut Shim<'_>, players: [u32; 3]) {
+    for (i, handle) in [u32::MAX, players[0], players[1], players[2]].into_iter().enumerate() {
+        m.set_u32(CONTROL_BLOCK + 0xc + i as u32 * 4, handle).unwrap();
+    }
+    for (profile, byte) in [(0u32, 0x80u8), (1, 0), (2, 1)] {
+        m.set_u8(PROFILES + profile * 0x1c + 0x1a, byte).unwrap();
+    }
+    for (offset, word) in [(8, 300), (0xc, 100), (0x14, 30), (0x18, 2)] {
+        m.set_u32(BINK_BLOCK + offset, word).unwrap();
+    }
+}
+
 /// The handles the cases use.
 struct World {
     objects: [u32; 3],
@@ -160,6 +215,8 @@ struct World {
     /// AI references: each squad, the group of both, an actor, a member and
     /// none.
     ai: [u32; 6],
+    /// The three players' handles (the second has no profile).
+    players: [u32; 3],
 }
 
 /// A datum pool's next handle.
@@ -287,12 +344,18 @@ fn populate(o: &mut Oracle) -> World {
     players.initialize_contiguous(&mut m, ARENA, 8, PLAYER_SIZE, 0, 0).unwrap();
     players.make_valid(&mut m).unwrap();
     m.set_u32(PLAYERS, PLAYER_POOL).unwrap();
-    for unit in [handles[0], u32::MAX, handles[2]] {
+    let mut player_handles = [0; 3];
+    for (slot, unit) in [handles[0], u32::MAX, handles[2]].into_iter().enumerate() {
         let player = new_datum(&mut m, players);
+        player_handles[slot] = player;
         let at = players.element_addr(&m, (player & 0xffff) as i32).unwrap();
         m.set_u32(at + 0x2c, unit).unwrap();
+        // The profile each player plays (`+0x24`): the third, none, the first.
+        m.set_u32(at + 0x24, [2, u32::MAX, 0][slot]).unwrap();
     }
     blocks(&mut m);
+    function_variables(&mut m, handles);
+    controller_and_bink(&mut m, player_handles);
     let ai = populate_ai(&mut m, handles[0]);
     // The actor word the unit builtins read: objects 0 and 2 name the actor,
     // object 1 none; the actor is active, its `+0xb` byte seeded.
@@ -304,7 +367,15 @@ fn populate(o: &mut Oracle) -> World {
     let record = actors.element_addr(&m, actor as i32).unwrap();
     m.set_u8(record + 0xa, 1).unwrap();
     m.set_u8(record + 0xb, 0x55).unwrap();
-    World { objects: handles, lists, ai }
+    // A projectile `cinematic_start`'s sweep deletes, beside the three
+    // objects: type 5, no link, in no list.
+    let projectile = new_datum(&mut m, objects);
+    let at = objects.element_addr(&m, (projectile & 0xffff) as i32).unwrap();
+    let body = BODIES + 3 * BODY_SIZE;
+    m.set_u8(at + 3, 5).unwrap();
+    m.set_u32(at + 8, body).unwrap();
+    m.set_u8(body + 0xaf, 0xff).unwrap();
+    World { objects: handles, lists, ai, players: player_handles }
 }
 
 /// The body words the object, unit and device flag builtins read and write,
@@ -581,9 +652,34 @@ fn the_rust_builtin_bodies_match_their_lifted_evaluators() {
             arguments: &arguments,
             thread: 0,
         };
-        let got = run_rust_builtin(&mut Shim::new(&mut rust.ram), &call)
-            .expect("a body")
-            .unwrap_or_else(|e| panic!("{what}: {e:?}"));
+        // A body that asks for the object delete stops; the driver
+        // (`engine::hs_runtime::finish`) runs `0xb8540` and the body again.
+        let got = loop {
+            match run_rust_builtin(&mut Shim::new(&mut rust.ram), &call).expect("a body") {
+                Outcome::Delete(object) => rust.call_with(DELETE, &[object]),
+                // The custom animation (`engine::hs_runtime::animation`) is an
+                // async kernel over guest calls the harness cannot drive: the
+                // lifted evaluator answers it on the Rust side's world, so the
+                // body up to the request is what is compared; the kernel itself
+                // is not run here.
+                // A sound system call (`engine::hs_runtime::sound`) runs guest
+                // calls too: only the cases that make none are run here (the
+                // predict, the none-tag loops), the rest stay in
+                // `SOUND_CALLS`, whose entries the sound tests cover.
+                Outcome::Animate(_) | Outcome::Sound(_) => {
+                    let guest = {
+                        let mut m = Shim::new(&mut rust.ram);
+                        hs_guest::provision(&mut m, &pending, 0, 0, &[]).unwrap()
+                    };
+                    rust.call_with(guest.target, &guest.args);
+                    let Answer::AtNodeType(value) = hs_guest::answer(&Shim::new(&mut rust.ram), &pending).unwrap() else {
+                        panic!("{what}: the lifted evaluator left a frame");
+                    };
+                    break value;
+                }
+                done => break done.done().unwrap_or_else(|e| panic!("{what}: {e:?}")),
+            }
+        };
 
         assert_eq!(got.0 & mask(ret), want.0 & mask(ret), "{what}: the value");
         let (x, y) = (world_bytes(&mut lifted), world_bytes(&mut rust));
@@ -594,9 +690,19 @@ fn the_rust_builtin_bodies_match_their_lifted_evaluators() {
     }
     for (evaluate, name) in rust_evaluators() {
         println!("{name}: {} cases match", ran.get(&evaluate).copied().unwrap_or(0));
-        assert!(ran.contains_key(&evaluate), "{name} has no case");
+        assert!(ran.contains_key(&evaluate) || SOUND_CALLS.contains(&evaluate), "{name} has no case");
     }
 }
+
+/// The sound builtins that call into the sound system, or set a class row:
+/// the harness has no sound manager or class rows to answer them, so no case
+/// runs them (`sim_script::natives::tests` checks each call, and
+/// `tick_phases::sound_classes` the class targets against `0x221980`).
+const SOUND_CALLS: [u32; 18] = [
+    0x002a_9db0, 0x002a_9e00, 0x002a_9e60, 0x002a_9ed0, 0x002a_9f30, 0x002a_9f70, 0x002a_9fe0, 0x002a_a020,
+    0x002a_a060, 0x002a_a0b0, 0x002a_a0f0, 0x002a_a140, 0x002a_a180, 0x002a_a3a0, 0x002a_a3f0, 0x002a_a1c0,
+    0x002a_a2c0, 0x002a_a330,
+];
 
 /// The cases of the `sim_script::natives` bodies: each evaluator over the
 /// argument values that reach each branch, in the order the stateful ones
@@ -738,6 +844,10 @@ fn ported_cases(w: &World, game: (u32, u16, u8, u16), cases: &mut Vec<Case>) {
     for evaluate in [0x002a_8e70, 0x002a_2f50, 0x002a_9780, 0x002a_97a0, 0x002a_c3e0, 0x002a_c9f0] {
         add(evaluate, &[], vec![(0x004b_9970, vec![0x55; 0x30]), (0x0050_93fc, vec![1])], game);
     }
+    // The sound builtins that call nothing: the predict, the none-tag loops.
+    add(0x002a_9d70, &[7], none(), game);
+    add(0x002a_a1c0, &[u32::MAX, 1.0f32.to_bits()], none(), game);
+    add(0x002a_a240, &[u32::MAX, 1], none(), game);
     for settings in [SETTINGS_BLOCK, 0] {
         for distance in [1.5f32, 0.0, -3.0] {
             add(0x002a_b400, &[distance.to_bits()], vec![word(0x0050_93e0, settings)], game);
@@ -829,4 +939,25 @@ fn ported_cases(w: &World, game: (u32, u16, u8, u16), cases: &mut Vec<Case>) {
     for (flag, done) in [(0u32, 0u8), (1, 0), (1, 1)] {
         add(0x002a_b370, &[], vec![word(0x004b_5690, flag), (0x004b_569d, vec![done])], game);
     }
+    // The look invert of the first controller slot in use: the first player
+    // (profile 2), then each slot freed in turn, then none.
+    let slot = |i: u32, handle: u32| word(CONTROL_BLOCK + 0xc + i * 4, handle);
+    add(0x002a_b740, &[], none(), game);
+    add(0x002a_b740, &[], vec![slot(1, u32::MAX)], game);
+    add(0x002a_b740, &[], vec![slot(2, u32::MAX)], game);
+    add(0x002a_b740, &[], vec![slot(0, w.players[0]), slot(3, u32::MAX)], game);
+    add(0x002a_b740, &[], vec![slot(0, u32::MAX), slot(1, u32::MAX), slot(2, u32::MAX), slot(3, u32::MAX)], game);
+    add(0x002a_b740, &[], vec![slot(3, w.players[2]), slot(0, w.players[2])], game);
+    // The bink time: the seeded movie, other frame counts and rates, a
+    // played count past the frames, and no movie.
+    let bink = |offset: u32, value: u32| word(BINK_BLOCK + offset, value);
+    add(0x002a_b910, &[], none(), game);
+    for (frames, played) in [(1, 0), (0, 5), (7, 100), (300, 400), (0xffff_ffff, 3), (300, 100)] {
+        add(0x002a_b910, &[], vec![bink(8, frames), bink(0xc, played)], game);
+    }
+    for (rate, seconds) in [(0, 30), (0xffff, 1), (1, 7), (2, 0xffff_ffff), (2, 30)] {
+        add(0x002a_b910, &[], vec![bink(0x18, rate), bink(0x14, seconds)], game);
+    }
+    add(0x002a_b910, &[], vec![word(0x004e_9194, 0)], game);
+    add(0x002a_b910, &[], vec![word(0x004e_9194, BINK_BLOCK)], game);
 }

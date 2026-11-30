@@ -143,6 +143,27 @@ pub struct PixelOptions {
     /// program, byte for byte, and is left out of persisted keys.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sun_stage: Option<u8>,
+    /// The pass is an object's lit pass that receives the live sun's
+    /// shadow (docs/graphics/dynamic-lighting.md, slice 5): the vertex-lit
+    /// diffuse `v0` is scaled by [`sun_receive_wgsl`]'s `xps_sun_receive`
+    /// of the object's direct share (`xps.eye.w`). The sun's block,
+    /// cascades and sampler are bound as group [`SUN_RECEIVE_GROUP`]. A
+    /// draw whose share is zero, or whose block is off, is retail's
+    /// colour exactly. `false` (the default) is retail's program, byte
+    /// for byte, and is left out of persisted keys.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub sun_receive: bool,
+    /// The pass is a light's receiver (layer 11) in Lighting Dynamic
+    /// (docs/graphics/dynamic-lighting.md, slice 6): each shadow stage
+    /// (`shadow[i]`) is [`local_receive_wgsl`]'s `xps_local_receive` of the
+    /// light's slot (`xps.eye.w`, the slot plus one, 0 for none) at the
+    /// fragment's world position, in place of the depth-map compare. The
+    /// sun's block sits in group 1 at [`SUN_BINDINGS`] (the view's rows
+    /// rebuild the world position) and the lookup's resources at
+    /// [`LOCAL_RECEIVE_BINDINGS`]. `false` (the default) is retail's
+    /// program, byte for byte, and is left out of persisted keys.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub local_shadow: bool,
 }
 
 impl PixelOptions {
@@ -165,6 +186,43 @@ pub const SUN_BINDINGS: [u32; 4] = [8, 9, 10, 11];
 
 /// The number of cascades [`SUN_WGSL`] selects among.
 pub const SUN_CASCADES: usize = 3;
+
+/// The bind group index of a program with [`PixelOptions::sun_receive`]:
+/// after the uniforms (0), the textures (1) and the march's (2), so a
+/// pipeline layout may leave 2 empty.
+pub const SUN_RECEIVE_GROUP: u32 = 3;
+
+/// The bindings of [`SUN_RECEIVE_GROUP`]: the sun block, the cascades and
+/// their comparison sampler.
+pub const SUN_RECEIVE_BINDINGS: [u32; 3] = [0, 1, 2];
+
+/// [`SUN_WGSL`]'s lookup with its three resources in
+/// [`SUN_RECEIVE_GROUP`] ([`SUN_RECEIVE_BINDINGS`]), and
+/// `xps_sun_receive`: the factor an object's vertex-lit diffuse is scaled
+/// by at the fragment `p` (`@builtin(position)`), `1 - share * (1 - lit)`
+/// for `share` the part of the object's lighting record that is direct
+/// light (`0..1`) and `lit` the cascades' lit fraction there. The
+/// derivatives are taken before the early return, so the call may sit in
+/// uniform control flow whatever `share` is.
+pub fn sun_receive_wgsl() -> String {
+    let mut s = SUN_WGSL
+        .replace("@group(1) @binding(9)", "@group(3) @binding(0)")
+        .replace("@group(1) @binding(10)", "@group(3) @binding(1)")
+        .replace("@group(1) @binding(11)", "@group(3) @binding(2)");
+    s.push_str(
+        r#"
+fn xps_sun_receive(p: vec4f, share: f32) -> f32 {
+    let wpos = xps_sun_world(p, 1.0 / p.w);
+    let n = cross(dpdx(wpos), dpdy(wpos));
+    if share <= 0.0 {
+        return 1.0;
+    }
+    return 1.0 - clamp(share, 0.0, 1.0) * (1.0 - xps_sun_lit(p, n));
+}
+"#,
+    );
+    s
+}
 
 /// The live sun's lookup (docs/graphics/dynamic-lighting.md, "The frame"),
 /// added to a program whose [`PixelOptions::sun_stage`] is set.
@@ -236,6 +294,151 @@ fn xps_sun_lit(p: vec4f, n: vec3f) -> f32 {
 }
 "#;
 
+/// The bindings of a local-light shadow lookup ([`local_shadow_wgsl`]): the
+/// lights, their faces (both read-only storage), the depth array and its
+/// comparison sampler.
+pub const LOCAL_SHADOW_BINDINGS: [u32; 4] = [0, 1, 2, 3];
+
+/// The group 1 bindings of a light pass's local-light lookup
+/// ([`PixelOptions::local_shadow`]): the lights, the faces, the depth array
+/// and its comparison sampler, after the stages' (0 to 7) and the sun's
+/// ([`SUN_BINDINGS`], 8 to 11).
+pub const LOCAL_RECEIVE_BINDINGS: [u32; 4] = [12, 13, 14, 15];
+
+/// The local lights' shadow lookup (docs/graphics/dynamic-lighting.md,
+/// "Slice 6"), as a module fragment whose four resources are in bind group
+/// `group` ([`LOCAL_SHADOW_BINDINGS`]). `xps_local_lit(i, world, n)` is the
+/// lit fraction, `0..1`, of light `i` at the world point `world`, `n` the
+/// surface's geometric normal or zero.
+///
+/// A light is a sphere (six faces, one per signed axis in the order +x, -x,
+/// +y, -y, +z, -z, chosen by the point's largest offset from the light) or a
+/// cone (one face). A face is a perspective from the light: its four rows
+/// give clip x, y, depth and w, the same rows `cone_shadows::Cone::rows`
+/// gives a cone's tile. The lookup is offset along the normal by 1.5 texels
+/// and towards the light by one, with the texel taken at the point's depth
+/// along the face's axis, then compared once (the sampler's 2 by 2
+/// percentage-closer filter). A light with no face (`faces` 0: the array was
+/// full), a point past the light's radius or outside its face is lit.
+pub const LOCAL_SHADOW_WGSL: &str = r#"
+struct XpsLocalLight {
+    // xyz: the light's position; w: its radius.
+    pos_radius: vec4f,
+    // x: first layer of the depth array; y: faces (0, 1 or 6); z: edge in texels.
+    info: vec4f,
+}
+struct XpsLocalFace {
+    // World to clip x, y, depth, w.
+    rows: array<vec4f, 4>,
+    // x: the larger half-extent per unit of depth.
+    info: vec4f,
+}
+@group(LOCAL_GROUP) @binding(LOCAL_B0) var<storage, read> xps_local_lights: array<XpsLocalLight>;
+@group(LOCAL_GROUP) @binding(LOCAL_B1) var<storage, read> xps_local_faces: array<XpsLocalFace>;
+@group(LOCAL_GROUP) @binding(LOCAL_B2) var xps_local_map: texture_depth_2d_array;
+@group(LOCAL_GROUP) @binding(LOCAL_B3) var xps_local_cmp: sampler_comparison;
+
+fn xps_local_cube_face(d: vec3f) -> u32 {
+    let a = abs(d);
+    if a.x >= a.y && a.x >= a.z {
+        return select(1u, 0u, d.x >= 0.0);
+    }
+    if a.y >= a.z {
+        return select(3u, 2u, d.y >= 0.0);
+    }
+    return select(5u, 4u, d.z >= 0.0);
+}
+
+fn xps_local_lit(i: u32, world: vec3f, n: vec3f) -> f32 {
+    if i >= arrayLength(&xps_local_lights) {
+        return 1.0;
+    }
+    let light = xps_local_lights[i];
+    let faces = u32(light.info.y);
+    if faces == 0u {
+        return 1.0;
+    }
+    let to_point = world - light.pos_radius.xyz;
+    let dist = length(to_point);
+    if dist >= light.pos_radius.w || dist < 1e-4 {
+        return 1.0;
+    }
+    var face = 0u;
+    if faces > 1u {
+        face = xps_local_cube_face(to_point);
+    }
+    let first = u32(light.info.x);
+    let layer = first + face;
+    let f = xps_local_faces[layer];
+    let edge = light.info.z;
+    // The depth along the face's axis is its w row.
+    let depth = dot(f.rows[3], vec4f(world, 1.0));
+    let texel = 2.0 * f.info.x * max(depth, 0.0) / edge;
+    let towards = -to_point / dist;
+    var unit = vec3f(0.0);
+    let nl = length(n);
+    if nl > 1e-12 {
+        unit = n / nl;
+        if dot(unit, towards) < 0.0 { unit = -unit; }
+    }
+    let q = vec4f(world + unit * (1.5 * texel) + towards * texel, 1.0);
+    let w = dot(f.rows[3], q);
+    if w <= 0.0 {
+        return 1.0;
+    }
+    let x = dot(f.rows[0], q) / w;
+    let y = dot(f.rows[1], q) / w;
+    let z = dot(f.rows[2], q) / w;
+    let uv = vec2f(x * 0.5 + 0.5, 0.5 - y * 0.5);
+    if any(uv < vec2f(0.0)) || any(uv > vec2f(1.0)) || z > 1.0 {
+        return 1.0;
+    }
+    return textureSampleCompareLevel(xps_local_map, xps_local_cmp, uv, i32(layer), clamp(z, 0.0, 1.0));
+}
+"#;
+
+/// [`LOCAL_SHADOW_WGSL`] with its resources in bind group `group`.
+pub fn local_shadow_wgsl(group: u32) -> String {
+    local_shadow_wgsl_at(group, LOCAL_SHADOW_BINDINGS)
+}
+
+/// [`LOCAL_SHADOW_WGSL`] with its resources in bind group `group` at
+/// `bindings` (lights, faces, depth array, comparison sampler).
+pub fn local_shadow_wgsl_at(group: u32, bindings: [u32; 4]) -> String {
+    let mut s = LOCAL_SHADOW_WGSL.replace("LOCAL_GROUP", &group.to_string());
+    for (n, b) in bindings.iter().enumerate() {
+        s = s.replace(&format!("LOCAL_B{n}"), &b.to_string());
+    }
+    s
+}
+
+/// A light receiver's lookup ([`PixelOptions::local_shadow`]): [`SUN_WGSL`]
+/// (the block rebuilds the fragment's world position, `xps_sun_world`),
+/// [`LOCAL_SHADOW_WGSL`] in group 1 at [`LOCAL_RECEIVE_BINDINGS`], and
+/// `xps_local_receive(p, slot)`, the lit fraction of the light at `slot`
+/// (its record's index plus one; 0 is no record) at the fragment `p`
+/// (`@builtin(position)`). A slot of 0, or a view whose sun block is not
+/// live (`off.w`, written by the world stage when it has the view's rows),
+/// is lit. The derivatives are taken before the early return, so the call
+/// may sit in uniform control flow whatever `slot` is.
+pub fn local_receive_wgsl() -> String {
+    let mut s = String::from(SUN_WGSL);
+    s.push_str(&local_shadow_wgsl_at(1, LOCAL_RECEIVE_BINDINGS));
+    s.push_str(
+        r#"
+fn xps_local_receive(p: vec4f, slot: f32) -> f32 {
+    let wpos = xps_sun_world(p, 1.0 / p.w);
+    let n = cross(dpdx(wpos), dpdy(wpos));
+    if slot < 0.5 || xps_sun.off.w == 0.0 {
+        return 1.0;
+    }
+    return xps_local_lit(u32(slot - 0.5), wpos, n);
+}
+"#,
+    );
+    s
+}
+
 /// The fragment entry a W-buffered program ([`PixelOptions::w_buffer`])
 /// also has for a pixel-count pass: it writes the depth
 /// `fs_main` writes and a colour of 1 in red, so the count tests the depth
@@ -244,6 +447,10 @@ pub const COUNT_DEPTH_ENTRY: &str = "fs_count_depth";
 
 fn is_zero(v: &u8) -> bool {
     *v == 0
+}
+
+fn is_false(v: &bool) -> bool {
+    !*v
 }
 
 fn no_hard_shadow(v: &[u8; 4]) -> bool {
@@ -627,7 +834,12 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
     }
     if sun_stage.is_some() {
         s.push_str(SUN_WGSL);
+    } else if options.sun_receive {
+        s.push_str(&sun_receive_wgsl());
+    } else if options.local_shadow {
+        s.push_str(&local_receive_wgsl());
     }
+    let sun_frag = sun_stage.is_some() || options.sun_receive || options.local_shadow;
 
     // Texture bindings.
     let mut textures = [None; 4];
@@ -681,7 +893,7 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
         s.push_str(super::ssr::WGSL);
     }
     // The fragment's position, which the sun lookup and the march both read.
-    if ssr_used || sun_stage.is_some() {
+    if ssr_used || sun_frag {
         s.push_str("var<private> xps_frag: vec4f;\n");
     }
 
@@ -695,6 +907,10 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
         s.push_str("    var v1 = clamp(i.d1, vec4f(0.0), vec4f(1.0));\n");
     }
     s.push_str("    let fogr = vec4f(xps.fog_color.rgb, xps_fog_factor(i.fog));\n");
+    if options.sun_receive && sun_stage.is_none() {
+        // The object's direct share rides in `eye.w`, which no stage reads.
+        s.push_str("    v0 = vec4f(v0.rgb * xps_sun_receive(xps_frag, xps.eye.w), v0.a);\n");
+    }
     s.push_str("    var t0 = vec4f(0.0, 0.0, 0.0, 1.0);\n    var t1 = t0;\n    var t2 = t0;\n    var t3 = t0;\n");
     s.push_str("    var dot1 = 0.0;\n    var dot2 = 0.0;\n    var dot3 = 0.0;\n");
 
@@ -795,6 +1011,15 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
         };
         let line = match mode {
             TexMode::None => String::new(),
+            // A light's receiver in Dynamic: the local lookup stands in for
+            // the map's compare.
+            TexMode::Project2d | TexMode::Project3d
+                if options.local_shadow
+                    && options.shadow[i].is_some()
+                    && textures[i] == Some(TextureDim::D2) =>
+            {
+                format!("t{i} = vec4f(xps_local_receive(xps_frag, xps.eye.w));")
+            }
             TexMode::Project2d | TexMode::Project3d
                 if options.shadow[i].is_some() && textures[i] == Some(TextureDim::D2) =>
             {
@@ -1165,7 +1390,7 @@ fn fs_main(v: XboxVaryings, @builtin(front_facing) front: bool) -> @location(0) 
     // The fragment's position, for the sun lookup.
     let body = s.replace(
         "    SUN_FRAG\n",
-        if sun_stage.is_some() && !ssr_used { "    xps_frag = v.position;\n" } else { "" },
+        if sun_frag && !ssr_used { "    xps_frag = v.position;\n" } else { "" },
     );
     PixelShader {
         body,

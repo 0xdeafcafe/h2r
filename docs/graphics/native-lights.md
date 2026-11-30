@@ -370,9 +370,15 @@ past the palette, and any state the resolved-draw path refuses.
 The retail first-person pass (`0x000404b0`) is not replayed. A light
 lights the first-person view's object parts in the same sphere draw as the
 world's (`host_light`'s object pass over `View::instances`), with the
-parts' node rows; a part that toggles the auxiliary state or has subparts
-is named once (`gap`: `object light part with auxiliary depth or subparts`)
-and left out, and the light draws over the rest.
+parts' node rows. A part with subparts lights the spans the emitter
+submits for them (`PartDraw::emissions`, read at extraction by
+`world_ranges::emissions`, or from a mounted section's subpart table by
+`object_walk::mounted_emissions`), which become its entry's spans. A part
+that toggles the auxiliary state draws with its view's rows and clip
+(`View::aux_depth`, `ModelDraw::aux_depth`). A part whose spans or view
+aux depth were not read is named once (`gap`: `object light part with
+subparts whose spans extraction did not read`, `... auxiliary depth the
+view does not hold`) and left out, and the light draws over the rest.
 
 ### What a native light draws
 

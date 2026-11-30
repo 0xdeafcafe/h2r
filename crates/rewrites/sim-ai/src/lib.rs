@@ -29,6 +29,7 @@ pub mod flocks;
 pub mod foreign;
 pub mod friendly;
 pub mod fp;
+pub mod lifecycle;
 pub mod notices;
 pub mod swarms;
 pub mod update;
@@ -63,6 +64,7 @@ pub fn all_ports() -> Vec<(&'static str, &'static [Port])> {
         ("store", store::PORTS),
         ("update", update::PORTS),
         ("notices", notices::PORTS),
+        ("lifecycle", lifecycle::PORTS),
         ("actors", actors::PORTS),
         ("swarms", swarms::PORTS),
         ("flocks", flocks::PORTS),
@@ -94,6 +96,7 @@ pub fn all_entries() -> Vec<(&'static str, &'static [Entry])> {
         ("store", store::ENTRIES),
         ("update", update::ENTRIES),
         ("notices", notices::ENTRIES),
+        ("lifecycle", lifecycle::ENTRIES),
         ("actors", actors::ENTRIES),
         ("swarms", swarms::ENTRIES),
         ("flocks", flocks::ENTRIES),

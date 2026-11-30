@@ -452,8 +452,12 @@ fn snap_glyph(rect: [f32; 4], guest: [u32; 2], target: [u32; 2]) -> [f32; 4] {
     let (sx, sy) = (target[0] as f32 / guest[0] as f32, target[1] as f32 / guest[1] as f32);
     let [x0, y0] = [(rect[0] * sx).round(), (rect[1] * sy).round()];
     let side = |from: f32, to: f32, scale: f32| {
+        // A rectangle's edges carry the f32 error of their sum (`17.3 -
+        // 10.3` is a hair under 7), so a half-pixel length (7 texels at
+        // 4.5) is nudged over the half, to round up as the page's
+        // `scaled_size` does for the whole texel count.
         let length = (to - from) * scale;
-        if length <= 0.0 { 0.0 } else { length.round().max(1.0) }
+        if length <= 0.0 { 0.0 } else { (length + 1e-3).round().max(1.0) }
     };
     [x0, y0, x0 + side(rect[0], rect[2], sx), y0 + side(rect[1], rect[3], sy)]
 }

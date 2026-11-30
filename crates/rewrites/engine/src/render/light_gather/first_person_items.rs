@@ -155,6 +155,9 @@ pub struct ModelPart {
 pub struct SectionParts {
     pub parts: Vec<ModelPart>,
     pub has_subparts: bool,
+    /// The section's subparts as `(first index, index count)`, in disc
+    /// order: what a part's visible subparts span.
+    pub subparts: Vec<(u16, u16)>,
 }
 
 /// Model datum, then section index. Mounted parts retain disc order,

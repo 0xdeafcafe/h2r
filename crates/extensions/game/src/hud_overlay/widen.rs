@@ -34,12 +34,6 @@ pub struct Extension {
 
 /// A UV leaving 0 to 1 by more than this is a repeat, not rounding.
 const UV_SLACK: f32 = 1e-3;
-/// A bar is at least this wide (guest units), no taller than [`BAR_HEIGHT`],
-/// and starts or ends within [`BAR_NEAR`] of the canvas's side edge.
-const BAR_WIDTH: f32 = 384.0;
-const BAR_HEIGHT: f32 = 96.0;
-const BAR_NEAR: f32 = 24.0;
-
 /// Whether a quad's sampled coordinates leave 0 to 1 on one axis under a
 /// wrapping sampler: the bitmap repeats across the piece, so a strip must
 /// repeat it too and not hold its edge column.
@@ -47,14 +41,7 @@ pub fn repeats(wrap: bool, values: impl IntoIterator<Item = f32>) -> bool {
     wrap && values.into_iter().any(|v| v < -UV_SLACK || v > 1.0 + UV_SLACK)
 }
 
-/// Whether a wide, shallow piece at `x` by `y` is a bar (the title bar,
-/// the button bar): one that starts or ends at a side of the canvas and
-/// is meant to run the screen's width, whatever its art does at its far end.
-pub fn is_bar(x: (f32, f32), y: (f32, f32)) -> bool {
-    x.1 - x.0 >= BAR_WIDTH
-        && y.1 - y.0 <= BAR_HEIGHT
-        && (x.0 <= BAR_NEAR || x.1 >= CANVAS[0] - BAR_NEAR)
-}
+pub use native_render::ui_fit::is_bar;
 
 /// One axis's cells: output range and the source parameter range
 /// (`0` to `1` across the piece) each samples. A strip of a `tile`d axis
@@ -131,14 +118,20 @@ pub fn extensions(overlay: &Overlay, fit: Fit) -> Vec<Extension> {
         let tile_x = repeats(wrap, planes().map(|uv| uv[0]));
         let tile_y = repeats(wrap, planes().map(|uv| uv[1]));
         let bar = is_bar(x, y);
-        let (xs, wide_x) = cells(x.0, x.1, fit[0], fit[2], CANVAS[0], tile_x, bar);
-        let (ys, wide_y) = cells(y.0, y.1, fit[1], fit[3], CANVAS[1], tile_y, false);
+        // Background art keeps the full view on its axis: nothing to extend.
+        let keep = native_render::ui_fit::background(item.kind, &src, fit);
+        let item_fit = native_render::ui_fit::item_fit(fit, keep);
+        let whole = |r: (f32, f32)| (vec![(r.0, r.1, 0.0, 1.0)], false);
+        let (xs, wide_x) =
+            if keep[0] { whole(x) } else { cells(x.0, x.1, fit[0], fit[2], CANVAS[0], tile_x, bar) };
+        let (ys, wide_y) =
+            if keep[1] { whole(y) } else { cells(y.0, y.1, fit[1], fit[3], CANVAS[1], tile_y, false) };
         if !wide_x && !wide_y {
             continue;
         }
         let clip = {
             let c = &item.clip;
-            let m = map_rect(fit, (c.x, c.y, c.width, c.height));
+            let m = map_rect(item_fit, (c.x, c.y, c.width, c.height));
             ClipRect { x: m.0, y: m.1, width: m.2, height: m.3 }
         };
         if clip.is_empty() {
@@ -312,8 +305,11 @@ mod tests {
     #[test]
     fn a_shrunk_axis_each_way_makes_corner_cells() {
         let f = [0.75, 0.75, 80.0, 60.0];
-        let made = extensions(&quad([0.0, 0.0, 640.0, 480.0], [0.0, 1.0]), f);
-        assert_eq!(made.len(), 8, "a ring of eight cells round the fitted middle");
+        let made = extensions(&quad([0.0, 0.0, 600.0, 440.0], [0.0, 1.0]), f);
+        assert_eq!(made.len(), 3, "the corner cell and the two strips beside the fitted piece");
+        // A piece across the whole canvas is background art: it keeps the
+        // full view and grows nothing (`native_render::ui_fit`).
+        assert!(extensions(&quad([0.0, 0.0, 640.0, 480.0], [0.0, 1.0]), f).is_empty());
     }
 
     /// A repeating piece (wrap sampler, u from 0 to 8 across the bar)

@@ -49,7 +49,8 @@ Rust-owned data, so Theater steps particles with no guest running.
 | `birth.rs` | `PARTICLE_BIRTH` `247950` (data half), `247470`'s accumulator loop | slot, head link, flags, variant and four 16-bit draws; lifespan and spin; whole births owed |
 | `shape.rs` | `PARTICLE_BIRTH`'s shape stage `249170`, the property sampler `246cd0` | rate, spin, position and direction of a newborn from one of ten shapes, over a `Retail` address space |
 | `inputs.rs` | `173ba0`, `248df0` | the values a property reads (age, draws, place, colour, clock, effect datum, fraction, alpha byte), for each bit of a mask |
-| `stepper.rs` | | `Stepper::start(env, effect, place, seed)`, `tick(env)` at the fixed 30 Hz and `read()` for the native particle stage |
+| `clock.rs` | `175270`, `248620`, `248d90`, `248970` | a system's tick, its location and the emission fade ([below](#system-clock-and-emission-fade)) |
+| `stepper.rs` | | `Stepper::start(env, retail, effect, place, seed)` (`start_at` with a `Mount`), `tick(env, retail)` at the fixed 30 Hz and `read()` for the native particle stage |
 
 Every float in the update is one SSE scalar op on the `simd` model under
 MXCSR `0x1f80`, destination operand first, so results and NaN payloads are
@@ -90,9 +91,84 @@ each leaf has a lifted differential (`engine/tests/particle_emitter_differential
 
 Inputs 12 and 13 read the view's position, forward and up through
 `inputs::Source`; the stepper's `Scene` carries them from the frame scene's
-`RenderCamera`. Not ported: the system clock `175270` (a system emits for
-`EMIT_TICKS`), the emission fade `248970`, and the effect-owner pair
-bookkeeping (`178af0`, `178b30`).
+`RenderCamera`. The effect's location walk and the owner pairs are in
+"Effect location walk and owner pairs" below.
+
+### System clock and emission fade
+
+`clock.rs` is one system's tick over one location.
+
+| Port | Retail | Notes |
+|---|---|---|
+| `clock::system_tick` | `175270` | flags `\|= 0x101`; no location at the cursor makes one; age `(b + a) * rate`; inputs refreshed; fade; each emitter block stepped; the cursor moves to the location's next |
+| `clock::new_location`, `link_location` | `248620`, `248d90` | a location at the origin vector with a colour byte from the effects stream, linked at the end of the system's list (`+0x30`, `+0x34`) |
+| `clock::fade` | `248970` up to its emitter loop | emission one when the owner asks, else the largest of the observers' ramps (zero, up across the entry's `+0x1c`, one, down across `+0x28`) and never below one for a system with flag bit 10; stored in the location and as input 7 |
+| emitter loop | `248970` | the location's emitters in order, each made and linked when the list runs out, then `emitter::step` |
+
+The distance is the x87's sum of squares (z, y, x) and root at binary64,
+times the observer's `+0x50`. The observers are the stepper `Env::lod`'s: the
+default has none (emission stays 0); Theater passes its camera at scale 1.
+A director that is not set (`[0x4686c4]` is -1) is a logged gap (`logging::gap!`)
+that takes one observer at zero with scale zero, where retail reads page zero.
+Differential: `engine/tests/particle_clock_differential.rs`
+(`0x248620` with `0x248d90`, and `0x248970` with no emitter blocks).
+
+### Effect location walk and owner pairs
+
+`walk.rs` is `178c80`, the call that ticks one system over its effect's
+locations; `owner.rs` is the effect's 16 `(key, system)` pairs.
+
+```text
+Stepper::start                          the event begins              0x1782a0, 0x17add0
+  duration = event_duration(span, stream)               fixed, or drawn once from the stream
+  begin_system: active, age 0, rate 1 / duration
+Stepper::tick, per start system         event time (Clock)            0x1792b0
+  step = min(dt, duration - time); a = time before     the tick that reaches the duration ends the event
+  walk::run(a, step)                                    0x178c80
+    node copy to the system and its children            0x175180
+    system colour from the interface's two slots        0x175a80
+    each location the filter takes (mode = entry +0x12)  0x17ae50
+      entry +0xe: 0 tick, 1 not below, 2 below, 3 skip   surface test over [0x4e0348]
+      clock::system_tick(always = location flagged)      0x175270
+```
+
+| Port | Retail | Notes |
+|---|---|---|
+| `walk::run` | `178c80` | the loop and its four-way jump table at `178e98`; an index past it is a logged gap that skips the location |
+| `walk::accepts`, `flagged` | `17ae50` | mode 1 the flagged locations (node word not `ffff`, bit 15), 3 every one, else the unflagged |
+| `walk::below_surface` | `178d3b`, `178db7` | the effect's node picks a `b0`-byte record, its byte `+70` a `18`-byte plane (bit 7 to use it); below is `dot - d < 0` |
+| `walk::place_record` | `178bc0` | a location with no node, or an effect with no object, keeps its own place; else the object's node matrix (`17af30`, the `17aec0` table copy at `node & 7fff`) composed with the location's place (`place::compose`, `142a60`). Each location of a `Mount` is placed with it |
+| `colour::system_colour`, `unpack`, `pack` | `175a80`, `131bb0`, `131ed0` | slots `+44`, `+48` of the tag interface: neither keeps the colour, `+48` alone takes effect colour B times `[45dbbc]`, `+44` alone colour A, both A times B channel by channel |
+| `walk::copy_node` | `175180` | the effect's `+1c` and `+20` words to the system and its children |
+| `owner::Pairs::has_free`, `add`, `forget` | `178af0`, `178b30`, `178b80` | 16 pairs, free is system -1 with key 0; the stepper's `Owners` holds one per start and `emitter::create` and `Stepper::make` test and take a pair |
+| `stepper::event_duration`, `begin_system`, `Clock` | `1782a0`, `17add0`, the time step of `1792b0` | the duration is the event's `+8` when it equals `+c`, else a draw; the system's age is 0 and its rate `1 / duration` (1 for none) |
+
+A start's systems share one event, so one duration, drawn when the effect
+starts (`Stepper::start`), before any tick. Retail draws it from the world's
+effect stream (`177c20` picks word 0 or `+4`); playback has no world stream,
+so the start's own birth stream stands for it. A child lives with its
+particle and is ticked with its age as it was.
+
+A `Mount` (the object's node matrices and the effect's locations) gives a
+start its locations: the walk then filters them and places each with
+`place_record`. A start with none has the one location at its `Place`.
+
+Named gaps, each logged once and carried on: the view-model's hand matrices
+a flagged node reads (`1664a5`, `1664da`) and the visible-cluster shift
+(`3eb20`, `3ebd0`) of `178bc0`, which only the live game's views answer (the
+object's own node and the unshifted place are taken); the interface's colour
+slots, which an `Env` answers with `Env::tint` (the default keeps the
+system's colour); and a mode-1 system with no flagged location (a start with
+no `Mount` has the one location, so it takes it).
+Differential: `particle_clock_differential.rs` runs the pairs, the node
+copy, the filter, the colour, the place record (with `3eb20` answering no)
+and the event start against the lifted leaves; the surface test and the loop
+are the typed code's.
+
+Gaps in this crate that name a missing piece (an interface vtable not seen,
+an input the typed evaluator does not hold, a curve kind the typed curve
+declines) are `logging::gap!` with a carry-on value, and panic under
+`H2_GAPS=panic`; faults (a handle that is not live, an x87 refusal) panic.
 
 ### Birth: the shape stage
 

@@ -2558,6 +2558,14 @@ pub async fn row_text(
     Ok(Ret::new(0, 8))
 }
 
+/// Whether a row that opens our screen `id` pushes it over the screen it
+/// is on ([`push`]) rather than opening it on the main menu's window
+/// ([`open`]): in a game, for every screen but the value picker, which
+/// has its own in-game dialog ([`open`]).
+pub fn opens_by_push(ingame: bool, id: &str) -> bool {
+    ingame && id != crate::ui_kit::picker::NAME
+}
+
 /// Row chosen (the press record's function): thiscall, the player chain and
 /// a pointer to the row, `ret 8`. A setting row steps; an open row opens
 /// the screen of ours it names.
@@ -2571,7 +2579,17 @@ pub async fn row_chosen(
     // The store is written with no guest memory held.
     match rows.press(row) {
         Chosen::Stepped(msg) => eprintln!("{msg}"),
-        Chosen::Open(id) => open(&cx, chain, id).await?,
+        Chosen::Open(id) => {
+            // In a game `open` (`0x149f1e`) says window 5, the main menu's
+            // stack, so B on the page could not close it: push it over this
+            // screen on its own window and slot instead.
+            if opens_by_push(cx.read(ingame).unwrap_or(false), id) {
+                let screen = cx.entry().ecx.wrapping_sub(ui::LIST);
+                push(&cx, chain, screen, id).await?
+            } else {
+                open(&cx, chain, id).await?
+            }
+        }
         Chosen::Page(page) => {
             let screen = cx.entry().ecx.wrapping_sub(ui::LIST);
             open_page(&cx, chain, screen, page).await?
@@ -3450,6 +3468,16 @@ impl hooks::Feature for ListClass {
 
 #[cfg(test)]
 mod tests {
+    /// In a game a row's screen is pushed over its own window so B closes it
+    /// back to the pause menu; the main menu and the picker open as before.
+    #[test]
+    fn in_a_game_an_open_row_pushes_so_back_closes_it() {
+        assert!(opens_by_push(true, "video.display"));
+        assert!(opens_by_push(true, "video.graphics"));
+        assert!(!opens_by_push(false, "video.display"));
+        assert!(!opens_by_push(true, crate::ui_kit::picker::NAME));
+    }
+
     use super::*;
     use crate::setting_defs::{ALL, FPS};
 

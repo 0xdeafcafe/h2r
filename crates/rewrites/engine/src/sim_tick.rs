@@ -166,7 +166,7 @@ impl Callouts<'_> {
     /// [`guest_call`](Self::guest_call) with the `bytes` of
     /// [`scratch`](Self::scratch) kept clear as well.
     pub fn guest_call_below(&self, callee: &Callee, bytes: u32) -> GuestCall {
-        GuestCall::new(callee.entry).reserve(GUEST_RESERVE.wrapping_add(bytes.next_multiple_of(16)))
+        GuestCall::new(callee.entry).reserve(below(bytes))
     }
 
     /// The guest's memory around a call: the argument block a row builds for
@@ -342,7 +342,14 @@ const fn set(ids: &[StoreId]) -> StoreSet {
 }
 
 const NONE: StoreSet = StoreSet::EMPTY;
-const EVERY: StoreSet = StoreSet::EVERY;
+/// The stores no seam carries: the world's typed input ([`StoreId::Input`],
+/// set by the envelope), the anim, scripts and ext stores, and the sound table
+/// (`sim_sound::instances::Sounds`, reached through its entries), which have no
+/// guest mirror to scatter or import (`sim_bridge::world::seam_held` is false
+/// for each). A row names none of them: what it touches of them is not a seam.
+pub const RUST_OWNED: StoreSet = StoreSet::of(&[StoreId::Anim, StoreId::Scripts, StoreId::Input, StoreId::Ext, StoreId::Sound]);
+/// Every store a seam can carry: what a row whose sets are still unmapped declares.
+pub const EVERY: StoreSet = StoreSet::EVERY.without(RUST_OWNED);
 
 /// The phases in the order `game_tick` calls them
 /// (docs/reviews/2026-11-20-sim.md, section 2.1), less phases 24 and 25
@@ -382,8 +389,9 @@ pub const SYSTEMS: &[System] = &[
     ),
     // crate::tick_phases::recording_playback.
     rust(0x001f_b510, "pool_walk_4f5724", EVERY, EVERY),
-    // crate::tick_phases::sound_history.
-    rust(0x0020_b660, "periodic_sound_walk", set(&[S::Game]), set(&[S::Sound])),
+    // crate::tick_phases::sound_history: the history cells are its own typed
+    // store (sim_sound::history::HISTORY), imported and scattered by the phase.
+    rust(0x0020_b660, "periodic_sound_walk", set(&[S::Game]), NONE),
     // The engine's update, a Port row (crate::game_shared): the shared steps in Rust over
     // guest memory, the rules host's rules beside them; the engine object's virtuals and the
     // steps no module owns yet are its guest calls.
@@ -391,7 +399,7 @@ pub const SYSTEMS: &[System] = &[
         0x0015_c150,
         "game_engine",
         set(&[S::Players, S::Objects, S::Game]),
-        set(&[S::Game, S::Ext, S::Players, S::Objects]),
+        set(&[S::Game, S::Players, S::Objects]),
     ),
     // The post-game results, a World row (crate::game_seam::results): the
     // CRT time and the engine's standings are its callees.
@@ -399,7 +407,7 @@ pub const SYSTEMS: &[System] = &[
     // The HaloScript scheduler, crate::hs_update; its threads stay guest.
     rust(0x0020_9310, "script_scheduler", EVERY, EVERY),
     // crate::tick_phases::cluster_visibility.
-    rust(0x0013_8c10, "cluster_visibility", set(&[S::Input]), set(&[S::Players])),
+    rust(0x0013_8c10, "cluster_visibility", NONE, set(&[S::Players])),
     guest(0x000b_6f10, "objects_before_physics", set(&[S::Physics]), set(&[S::Objects, S::Physics])),
     // The Havok step's shell, a World row (crate::havok_shell,
     // docs/engine/havok-world-design.md, HV2): the shell is Rust; the step,
@@ -409,7 +417,7 @@ pub const SYSTEMS: &[System] = &[
         0x000b_7060,
         "objects_after_physics",
         set(&[S::Physics, S::Players, S::Game]),
-        set(&[S::Objects, S::Effects, S::Lights, S::Sound, S::Rng, S::Physics]),
+        set(&[S::Objects, S::Effects, S::Lights, S::Rng, S::Physics]),
     ),
     guest(0x000b_7150, "objects_final", NONE, set(&[S::Objects])),
     // crate::tick_phases::physics_activity.
@@ -428,7 +436,7 @@ pub const SYSTEMS: &[System] = &[
         0x0015_ca10,
         "post_game",
         set(&[S::Game, S::Players, S::Objects]),
-        set(&[S::Game, S::Players, S::Objects, S::Ext]),
+        set(&[S::Game, S::Players, S::Objects]),
         crate::game_seam::rows::POST_GAME,
     ),
     // A World row, crate::players_seam::rows: the players' counters, replies
@@ -445,9 +453,9 @@ pub const SYSTEMS: &[System] = &[
     world(0x001d_f500, "state_4f55ec_update", NONE, set(&[S::Game, S::Ai]), crate::game_seam::rows::TIMERS),
     // The game-over check, a World row.
     world(0x0013_8e40, "game_over_check", set(&[S::Players]), set(&[S::Game]), crate::game_seam::rows::CHECK),
-    // The after-game countdown, a World row. The end fade (0x188cd0, a write
-    // into the sound classes) is its callee.
-    world(0x0013_8eb0, "script_globals_step", NONE, set(&[S::Game, S::Sound]), crate::game_seam::rows::FADE),
+    // The after-game countdown, a World row. The end fade (0x188cd0, the sound
+    // classes' targets in guest memory) is Rust, tick_phases::sound_classes.
+    world(0x0013_8eb0, "script_globals_step", NONE, set(&[S::Game]), crate::game_seam::rows::FADE),
     // The checkpoint policy, a World row (crate::game_seam::policy): the AI's
     // blocker, the safety queries and retail's save are its callees.
     world(0x0022_6050, "game_save_policy", EVERY, set(&[S::Game]), crate::game_seam::rows::SAVE),
@@ -728,6 +736,14 @@ pub const RECORD_SIZE: u32 = 0x4048;
 /// keeps clear: the update record sits in it. A call's frame lies beneath
 /// this, whatever the record becomes (docs/engine/sim-world-design.md, P3a).
 pub const GUEST_RESERVE: u32 = RECORD_SIZE;
+
+/// The reserve that keeps a row's [`Callouts::scratch`] block of `bytes`
+/// clear as well. `scratch` rounds the block up to 16 bytes, so the reserve
+/// must too: an unrounded one left the block's first bytes (the Havok
+/// step's `dt`) under every callee's stack.
+pub const fn below(bytes: u32) -> u32 {
+    GUEST_RESERVE + bytes.next_multiple_of(16)
+}
 /// Clears the record (`EAX` = record).
 pub const RECORD_BUILD: u32 = 0x0006_82e0;
 /// Applies the record (one stack argument, `ret 4`).
@@ -1524,6 +1540,18 @@ mod tests {
         assert_eq!((callout_rows(WORLD_TABLE, S::Objects), callout_rows(WORLD_TABLE, S::Rng)), (1, 1));
         assert_eq!(callout_rows(WORLD_TABLE, S::Players), 0);
         assert_eq!(callout_rows(SYSTEMS, S::Rng), 18, "the real table's World rows call out into the RNG 18 times (seam-ledger.toml)");
+    }
+
+    /// The anim, scripts, ext and input stores have no seam: no `Port` or
+    /// `Guest` row names them and no callee does (`seam-ledger.toml` at 0).
+    #[test]
+    fn the_rust_owned_stores_have_no_seam() {
+        for store in RUST_OWNED.iter() {
+            for row in SYSTEMS.iter().filter(|r| !matches!(r.run, Run::World(_))) {
+                assert!(!row.seam_before().contains(store), "{} seams {}", row.name, store.name());
+            }
+            assert_eq!(callout_rows(SYSTEMS, store) + callout_rows(ENVELOPE_TABLE, store), 0, "{}", store.name());
+        }
     }
 
     #[test]

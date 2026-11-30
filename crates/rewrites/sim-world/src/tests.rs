@@ -314,3 +314,79 @@ fn a_pool_tracks_the_slots_changed_since_its_last_scatter() {
     big.get_mut(h).unwrap().value = 0;
     assert_eq!(big.dirty_slots(), [70]);
 }
+
+#[test]
+fn reset_frees_every_slot_and_reseeds_the_salt() {
+    let mut p = Pool::<Probe>::new(8, 0x6261);
+    let first = p.alloc(probe(1, 0, 0)).unwrap();
+    let b = p.alloc(probe(2, 0, 0)).unwrap();
+    p.alloc(probe(3, 0, 0)).unwrap();
+    p.free(b).unwrap();
+    p.clear_dirty();
+    let empty = Pool::<Probe>::new(8, 0x6261).encode();
+    p.reset(0x6261);
+    assert_eq!((p.len(), p.high_water(), p.free_scan_start(), p.capacity()), (0, 0, 0, 8));
+    assert_eq!(p.next_salt(), 0xe261);
+    assert_eq!(p.encode(), empty);
+    assert_eq!(p.section_hash(), Fnv64::of(&empty));
+    // Every slot that was below the high water changed.
+    assert_eq!(p.dirty_slots(), [0, 1, 2]);
+    // The old handle is stale, and the first allocation repeats its salt.
+    assert!(p.get(first).is_none());
+    assert_eq!(p.alloc(probe(9, 0, 0)), Some(first));
+}
+
+#[test]
+fn reset_of_a_full_pool_takes_slots_again() {
+    let mut p = Pool::<Probe>::new(3, 1);
+    for i in 0..3 {
+        p.alloc(probe(i, 0, 0)).unwrap();
+    }
+    assert!(p.alloc(probe(9, 0, 0)).is_none());
+    p.reset(1);
+    assert_eq!(p.alloc(probe(7, 0, 0)).map(Handle::index), Some(0));
+}
+
+#[test]
+fn the_valid_byte_is_not_state() {
+    let mut p = Pool::<Probe>::new(4, 1);
+    p.alloc(probe(1, 0, 0)).unwrap();
+    p.clear_dirty();
+    let hash = p.section_hash();
+    assert!(p.is_valid());
+    p.set_valid(false);
+    assert!(!p.is_valid());
+    assert_eq!(p.section_hash(), hash);
+    assert!(!p.is_dirty());
+    // A reset keeps it.
+    p.reset(1);
+    assert!(!p.is_valid());
+}
+
+#[test]
+fn the_map_epoch_moves_only_when_bumped() {
+    let before = map_epoch();
+    assert_eq!(World::new(1).map_epoch(), before);
+    let after = bump_map_epoch();
+    assert!(after > before);
+    assert_eq!(map_epoch(), after);
+    assert_eq!(World::default().map_epoch(), after);
+}
+
+#[test]
+fn a_lifecycle_impl_defaults_to_nothing() {
+    #[derive(Default)]
+    struct Counts(u32);
+    impl Lifecycle for Counts {
+        fn dispose_map(&mut self) {
+            self.0 += 1;
+        }
+    }
+    let mut c = Counts::default();
+    c.new_map();
+    c.activate_bsp();
+    c.deactivate_bsp();
+    assert_eq!(c.0, 0);
+    c.dispose_map();
+    assert_eq!(c.0, 1);
+}

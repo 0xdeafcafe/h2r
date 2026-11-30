@@ -32,9 +32,11 @@ use crate::sim_tick::{Ledger, Rows, Run, SYSTEMS, Seam, System, WorldLend};
 pub mod check;
 pub mod clock;
 pub mod engine;
+pub mod event_walk;
 pub mod fade;
 pub mod leaves;
 pub mod policy;
+pub mod queries;
 pub mod results;
 pub mod rounds;
 pub mod rows;
@@ -42,10 +44,9 @@ pub mod save;
 pub mod timers;
 
 /// The guest functions the rows call that are not another module's list
-/// ([`rounds::GUEST_CALLS`], [`policy::GUEST_CALLS`]): the AI's notice, the
-/// end fade, the results' two calls.
-pub const GUEST_CALLS: &[u32] =
-    &[timers::AI_NOTICE, crate::tick_phases::sound_classes::END_FADE, results::TIME, results::STANDINGS];
+/// ([`rounds::GUEST_CALLS`], [`policy::GUEST_CALLS`]): the AI's notice and
+/// the results' two calls.
+pub const GUEST_CALLS: &[u32] = &[timers::AI_NOTICE, results::TIME, results::STANDINGS];
 
 /// Every row entry this module serves.
 pub const ENTRIES: &[u32] =

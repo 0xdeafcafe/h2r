@@ -1,7 +1,7 @@
 # Dynamic lighting: a live sun over the baked lightmaps
 
-Status: Partly built. The static BSP census, offline split, single-BSP display atlas replacement, the live sun on the world (slice 3) and objects casting (slice 4) have implementations. Objects receiving (slice 5), local-light shadow maps (slice 6) and indirect transport modes are designs. The GPU tests of slices 3 and 4 are written and not yet run. The room comparison needs an owner-disc run.
-Code: `crates/apps/cli/src/lighting/census.rs` and `crates/apps/cli/src/lighting/solver/`. The entry point is `crates/apps/cli/src/lighting/split.rs`. The live sun: `crates/rewrites/native-render/src/sun_world.rs` (cascade fit, `SunBlock`, `SunDepth`, `caster_meshes`), `program.rs` (`ProgramSet::install_sun`, the sun arm), `gpu.rs` (`GpuWorld::sun_frame`), `crates/formats/shaders/src/psh/wgsl.rs` (`PixelOptions::sun_stage`, `SUN_WGSL`), `crates/extensions/game/src/relight.rs` (`load_sun`) and `native_world_glue.rs`. Sun tests: `crates/formats/shaders/tests/sun.rs`, `sun_world::tests`, `tests/world_layers_gpu/sun_world.rs`. Tests: the census module, `crates/formats/tags/src/lighting_tests.rs` and the solver's invented forward bakes in `solver/solve/tests.rs` and `solver/lamp.rs`.
+Status: Partly built. The static BSP census, offline split, single-BSP display atlas replacement, the live sun on the world (slice 3), objects casting (slice 4) and objects receiving (slice 5) and the local lights' shadow maps, lookup and per-light receivers (slice 6) have implementations. Indirect transport modes are designs. The GPU tests of slices 3 to 6 are written and not yet run. The room comparison needs an owner-disc run.
+Code: `crates/apps/cli/src/lighting/census.rs` and `crates/apps/cli/src/lighting/solver/`. The entry point is `crates/apps/cli/src/lighting/split.rs`. The live sun: `crates/rewrites/native-render/src/sun_world.rs` (cascade fit, `SunBlock`, `SunDepth`, `caster_meshes`), `program.rs` (`ProgramSet::install_sun`, the sun arm), `gpu.rs` (`GpuWorld::sun_frame`), `crates/formats/shaders/src/psh/wgsl.rs` (`PixelOptions::sun_stage`, `SUN_WGSL`), `crates/extensions/game/src/relight.rs` (`load_sun`) and `native_world_glue.rs`. Objects receiving: `sun_world.rs` (`direct_share`, `receive_enabled`, `SunShared::receive_*`), `PixelOptions::sun_receive` and `sun_receive_wgsl` in `wgsl.rs`, `object_program.rs` (`receives_sun`, `object_pixel_uniforms`), `object_program_gpu.rs` (`Shared::sun_group`, `LitObjects::set_sun_live`) and `native_objects_glue.rs`. Local lights: `crates/rewrites/native-render/src/local_shadows.rs` (`Source`, `plan`, `cube_face`, `LocalShadowMaps`), `SunDepth::record_faces` in `sun_world.rs` and `shaders::psh::LOCAL_SHADOW_WGSL` (`local_shadow_wgsl`) in `wgsl.rs`. Sun tests: `crates/formats/shaders/tests/sun.rs`, `sun_world::tests`, `tests/world_layers_gpu/sun_world.rs`; local-light tests: `local_shadows::tests` and `tests/world_layers_gpu/local_shadows.rs`. Tests: the census module, `crates/formats/tags/src/lighting_tests.rs` and the solver's invented forward bakes in `solver/solve/tests.rs` and `solver/lamp.rs`.
 Switch: [offline lighting options](../runtime/switches.md#tools) and the [lighting launch setting](../runtime/switches.md#settings). The live-sun design adds `dynamic` to the Lighting row.
 
 An opt-in mode that takes the sun out of Halo 2's baked lightmaps and
@@ -341,7 +341,9 @@ incomplete and damaged bundles.
    bump modulation, specular, alpha test and every later layer are
    untouched.
 3. **Objects.** An object draws with the lighting record the guest
-   computed, unchanged, until slice 5. It casts from slice 4.
+   computed. It casts (slice 4) and receives (slice 5): its lit pass's
+   vertex-lit diffuse is scaled per pixel by the cascades' shadow over
+   the record's direct share.
 4. **Local lights.** Retail's per-light passes stay. The renderer draws a
    shadow map for any typed light it chooses, without changing the
    guest's own decision.
@@ -488,6 +490,12 @@ them on the tenant path would be written twice.
 
 Slices 3 and 4 as built: `h2 lighting split <map> --light <sky id> --install` writes the `I` and `D` pages and a manifest with the sun's direction under `<data>/sunlight/<map>-bsp<N>/`. At map load, with that bundle present and the same gate as the lamp bake, the world's layer-3 programs are translated with `sun_stage` (the lightmap fetch becomes `I + D * S`) and `Lighting::Dynamic` selects that program arm. Each view fits three cascades (2048 squared, practical splits, texel-snapped spheres) and draws the static world and the scene's `nearby_casters` (skinned by the blended nodes) into them ahead of the world draws, through `ExternalDraws::writes`. Without a bundle the row logs once and draws retail. Parts that are alpha-tested cast solid shadows, the mirror pass keeps retail lightmaps, a live shader refresh drops the sun arm, and the cascades are redrawn every frame.
 
+Slice 5 gives objects the sun's shadow. An object's base layer-3 pass that reads its lighting is translated with `PixelOptions::sun_receive`, and scales its diffuse by `1 - share * (1 - S)`, `S` the cascade lookup and `share` the direct part of its lighting record (`sun_world::direct_share`). A zero share or a block that is off leaves the colour retail's.
+
+Slice 6 gives each typed light a shadow, behind the same Lighting `dynamic` value. A light the guest draws with a sphere or frustum volume is a local light (`local_shadows::Candidate::of`). Each game view's world stage ranks its lights, the edge of their reach nearest the eye first and then the brighter, and `local_shadows::plan` gives them faces in that order until the depth array's layers are used. There is no cap on lights, because `cone_shadows::SHADOW_CAP` is E3's atlas slots and does not apply in Dynamic.
+
+A light that does not fit is named once with `logging::gap!` and is lit with no shadow. The faces are drawn after the cascades from the same world and caster meshes. Each light's layer-11 receiver, compiled with `PixelOptions::local_shadow`, takes `xps_local_lit` where it compared the guest's map, and layers 14, 12 and 13 follow as before with no target 9, caster draw or freeze. Retail and E3 draw as before; where each piece lives is in [notes/2026-11-30-dynamic-lighting-slices-5-6.md](notes/2026-11-30-dynamic-lighting-slices-5-6.md).
+
 ## Risks and open choices
 
 Risks, largest first:
@@ -502,8 +510,12 @@ Risks, largest first:
 3. **The model is wrong for a level**: emitters that are not on the
    disc near a shadow edge, two sky lights, a sun whose baked penumbra is
    wider than its disc. The report catches these; the level is refused.
-4. **Objects lag behind the world.** Until slice 5 an object under a
-   live shadow is lit as the lightmap sample under it says.
+4. **Objects take the shadow by a share.** An object's diffuse is one
+   vertex colour from the record, so its shadow scales that colour by the
+   record's direct share (the `+0x30` colour's luma over the sum with the
+   `+0x10` colour's), not only the sun's own term. Where the programs
+   mix the two colours otherwise, an object in shadow is darker or
+   lighter than its ambient alone.
 5. **Casters beyond the view.** Whether an unseen object's node matrices
    are current is **S**; if they are not, far casters pop.
 6. **The frame may not fit.** The retail frame's GPU time at 4x on a
@@ -531,7 +543,10 @@ Choices for the owner, with the design's pick:
   bake, and that the `shad +0x0c` block holds the bake's emitter inputs.
 - That the per-vertex colour buckets are scenery, which objects have
   them, and whether the bake counted scenery as casters.
-- What the object lighting record's inputs mean.
+- What the object lighting record's inputs mean. Slice 5 reads the
+  `+0x10` colour as the ambient and the `+0x30` colour as the direct light
+  from the input table (vectors 24 and 23); the lit vertex programs'
+  use of them is not read.
 - Whether node matrices of objects outside the view are current.
 - The open wgpu Metal ray-query bugs, read through a third party.
 - Halo 1 maps converted by `h1convert`: the split applies to any BSP

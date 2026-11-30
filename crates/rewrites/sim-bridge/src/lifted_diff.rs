@@ -55,6 +55,11 @@ pub struct Stub {
     /// holds it: pushed on the x87 stack on the lifted side, answered as
     /// `Regs::st0` on the typed one.
     pub st0: Option<[u8; 10]>,
+    /// A call with this `esi` is one the typed side does not make: a Rust
+    /// store took what the callee does (the objects array's `delete_all`,
+    /// `Table::delete_all`). The lifted side still runs it, as a stub, and
+    /// its call is left out of the log compared.
+    pub ported_esi: Option<u32>,
 }
 
 /// One scripted call of a [`Stub`]: its `eax` and the word it writes.
@@ -79,7 +84,7 @@ impl Stub {
 
 impl Stub {
     pub const fn new(target: u32, args: usize, pop: u32, eax: u32) -> Self {
-        Stub { target, args, pop, eax, effect: None, edx_low: false, eax_low: false, second: None, xmm0: 0, script: &[], st0: None }
+        Stub { target, args, pop, eax, effect: None, edx_low: false, eax_low: false, second: None, xmm0: 0, script: &[], st0: None, ported_esi: None }
     }
 }
 
@@ -151,7 +156,9 @@ pub fn check_masked(name: &str, case: &Case<'_>, entry: &EntryFn, mask: u32) -> 
             let args = (0..stub.args as u32).map(|i| word(&mut ram, esp + 4 + 4 * i)).collect();
             let n = lifted_calls.iter().filter(|c: &&Call| c.target == stub.target).count();
             let (eax, effect) = stub.answer(n);
-            lifted_calls.push(Call { target: stub.target, regs: cpu.gpr, args });
+            if stub.ported_esi != Some(cpu.gpr[6]) {
+                lifted_calls.push(Call { target: stub.target, regs: cpu.gpr, args });
+            }
             cpu.eip = word(&mut ram, esp);
             cpu.gpr[4] = esp + 4 + stub.pop;
             cpu.gpr[0] = eax;

@@ -23,59 +23,59 @@ use guest_layout::memory::{GuestMemory, MemFault};
 
 /// The AI globals: byte `+1` is the enabled flag, `+0x14` the first actor
 /// of the whole actor chain.
-const AI_GLOBALS: u32 = 0x004f_55d0;
+pub(super) const AI_GLOBALS: u32 = 0x004f_55d0;
 /// The datum arrays: actors, squads, squad groups and the actor-to-object
 /// links.
-const ACTORS: u32 = 0x004f_55f0;
-const SQUADS: u32 = 0x0051_e9d8;
-const GROUPS: u32 = 0x0051_e9dc;
-const LINKS: u32 = 0x0050_44c8;
+pub(super) const ACTORS: u32 = 0x004f_55f0;
+pub(super) const SQUADS: u32 = 0x0051_e9d8;
+pub(super) const GROUPS: u32 = 0x0051_e9dc;
+pub(super) const LINKS: u32 = 0x0050_44c8;
 /// The scenario's encounter tables: `+0x160` count, `+0x164` records.
-const ENCOUNTERS: u32 = 0x004e_0350;
-const ENCOUNTER_COUNT: u32 = 0x160;
-const ENCOUNTER_RECORDS: u32 = 0x164;
-const ENCOUNTER: u32 = 0x74;
+pub(super) const ENCOUNTERS: u32 = 0x004e_0350;
+pub(super) const ENCOUNTER_COUNT: u32 = 0x160;
+pub(super) const ENCOUNTER_RECORDS: u32 = 0x164;
+pub(super) const ENCOUNTER: u32 = 0x74;
 /// An encounter's members: `+0x48` count, `+0x4c` records.
-const MEMBER_COUNT: u32 = 0x48;
-const MEMBER_RECORDS: u32 = 0x4c;
-const MEMBER: u32 = 0x64;
+pub(super) const MEMBER_COUNT: u32 = 0x48;
+pub(super) const MEMBER_RECORDS: u32 = 0x4c;
+pub(super) const MEMBER: u32 = 0x64;
 
 /// Record sizes of the arrays above.
-const ACTOR: u32 = 0x888;
-const SQUAD: u32 = 0x98;
-const GROUP: u32 = 0x38;
-const LINK: u32 = 0x34;
+pub(super) const ACTOR: u32 = 0x888;
+pub(super) const SQUAD: u32 = 0x98;
+pub(super) const GROUP: u32 = 0x38;
+pub(super) const LINK: u32 = 0x34;
 /// An object datum's record in the object array.
-const OBJECT: u32 = 12;
+pub(super) const OBJECT: u32 = 12;
 
 /// Actor fields: unit, link, next in the chain, and the member key.
-const ACTOR_UNIT: u32 = 0x18;
-const ACTOR_LINK: u32 = 0x1c;
-const ACTOR_NEXT: u32 = 0x20;
-const ACTOR_KEY: u32 = 0x38;
+pub(super) const ACTOR_UNIT: u32 = 0x18;
+pub(super) const ACTOR_LINK: u32 = 0x1c;
+pub(super) const ACTOR_NEXT: u32 = 0x20;
+pub(super) const ACTOR_KEY: u32 = 0x38;
 /// A link's first object.
-const LINK_OBJECT: u32 = 0x18;
+pub(super) const LINK_OBJECT: u32 = 0x18;
 /// Squad fields: first actor, next squad of its group.
-const SQUAD_ACTORS: u32 = 0x68;
-const SQUAD_NEXT: u32 = 0x74;
+pub(super) const SQUAD_ACTORS: u32 = 0x68;
+pub(super) const SQUAD_NEXT: u32 = 0x74;
 /// Group fields: first child, first squad, next sibling, parent.
-const GROUP_CHILD: u32 = 4;
-const GROUP_SQUADS: u32 = 8;
-const GROUP_SIBLING: u32 = 0xc;
-const GROUP_PARENT: u32 = 0x10;
+pub(super) const GROUP_CHILD: u32 = 4;
+pub(super) const GROUP_SQUADS: u32 = 8;
+pub(super) const GROUP_SIBLING: u32 = 0xc;
+pub(super) const GROUP_PARENT: u32 = 0x10;
 /// An object's next-in-chain: a word at `+0x134` blocks the chain, else
 /// the offset at `+0x13a` locates a record whose `+0xc` is the next.
-const OBJECT_BLOCK: u32 = 0x134;
-const OBJECT_OFFSET: u32 = 0x13a;
-const OBJECT_NEXT: u32 = 0xc;
+pub(super) const OBJECT_BLOCK: u32 = 0x134;
+pub(super) const OBJECT_OFFSET: u32 = 0x13a;
+pub(super) const OBJECT_NEXT: u32 = 0xc;
 
-const NONE: u32 = u32::MAX;
+pub(super) const NONE: u32 = u32::MAX;
 /// Steps after which a walk is cut off: a corrupt chain would never end in
 /// the guest either, but the host does not hang.
-const LIMIT: u32 = 0x10_0000;
+pub(super) const LIMIT: u32 = 0x10_0000;
 
 /// A datum array's record `handle & 0xffff`, `stride` bytes each.
-fn row(m: &dyn GuestMemory, array: u32, handle: u32, stride: u32) -> Result<u32, MemFault> {
+pub(super) fn row(m: &dyn GuestMemory, array: u32, handle: u32, stride: u32) -> Result<u32, MemFault> {
     let data = m.u32(m.u32(array)?.wrapping_add(layout::DATA))?;
     Ok(data.wrapping_add((handle & 0xffff).wrapping_mul(stride)))
 }
@@ -90,7 +90,7 @@ struct Actors {
 }
 
 impl Actors {
-    fn new(m: &dyn GuestMemory, squad: u32) -> Result<Self, MemFault> {
+    pub(super) fn new(m: &dyn GuestMemory, squad: u32) -> Result<Self, MemFault> {
         let globals = m.u32(AI_GLOBALS)?;
         if m.u8(globals.wrapping_add(1))? == 0 {
             return Ok(Self { enabled: false, last: NONE, next: NONE });
@@ -104,7 +104,7 @@ impl Actors {
     }
 
     /// The next actor's address.
-    fn step(&mut self, m: &dyn GuestMemory) -> Result<Option<u32>, MemFault> {
+    pub(super) fn step(&mut self, m: &dyn GuestMemory) -> Result<Option<u32>, MemFault> {
         if !self.enabled || self.next == NONE {
             return Ok(None);
         }
@@ -117,17 +117,17 @@ impl Actors {
 
 /// `0x00204db0`/`0x00204e10`: the squads of a group's subtree, children
 /// before their parent, each group's squads by `+0x74`.
-struct Tree {
+pub(super) struct Tree {
     /// The group being walked (0 once finished) and the subtree's root.
     node: u32,
     start: u32,
     /// The squad last returned and the one after it.
-    squad: u32,
+    pub(super) squad: u32,
     next: u32,
 }
 
 impl Tree {
-    fn new(m: &dyn GuestMemory, group: u32) -> Result<Self, MemFault> {
+    pub(super) fn new(m: &dyn GuestMemory, group: u32) -> Result<Self, MemFault> {
         let start = row(m, GROUPS, group, GROUP)?;
         let mut node = start;
         loop {
@@ -142,7 +142,7 @@ impl Tree {
     }
 
     /// Whether another squad was found (it is `self.squad`).
-    fn step(&mut self, m: &dyn GuestMemory) -> Result<bool, MemFault> {
+    pub(super) fn step(&mut self, m: &dyn GuestMemory) -> Result<bool, MemFault> {
         for _ in 0..LIMIT {
             if self.node == 0 {
                 return Ok(false);
@@ -179,7 +179,7 @@ impl Tree {
 
 /// `0x00272b70`: the actor handle an actor or member reference names, or
 /// `NONE`.
-fn actor_handle(m: &dyn GuestMemory, ai: u32) -> Result<u32, MemFault> {
+pub(super) fn actor_handle(m: &dyn GuestMemory, ai: u32) -> Result<u32, MemFault> {
     match ai >> 30 {
         2 => {
             let index = ai & 0xffff;
@@ -219,45 +219,56 @@ fn actor_handle(m: &dyn GuestMemory, ai: u32) -> Result<u32, MemFault> {
 }
 
 /// The walk `0x00272d90` sets up and `0x00272e20` steps.
-struct Walk {
+pub(super) struct Walk {
     /// The squad whose actors are being visited (`NONE` for none).
     squad: u32,
     actors: Actors,
     tree: Option<Tree>,
     /// The one actor of a single-actor reference, until it is returned.
     single: Option<u32>,
+    /// The handle of the actor `step` returned last (`[walk + 8]`).
+    last: u32,
 }
 
 impl Walk {
-    fn new(m: &dyn GuestMemory, ai: u32) -> Result<Self, MemFault> {
+    pub(super) fn new(m: &dyn GuestMemory, ai: u32) -> Result<Self, MemFault> {
         let none = Actors { enabled: false, last: NONE, next: NONE };
         Ok(match ai >> 30 {
             0 => {
                 let squad = ai & 0xffff;
-                Self { squad, actors: Actors::new(m, squad)?, tree: None, single: None }
+                Self { squad, actors: Actors::new(m, squad)?, tree: None, single: None, last: NONE }
             }
             1 => {
                 let mut tree = Tree::new(m, ai & 0xffff)?;
                 tree.step(m)?;
                 let squad = tree.squad;
                 let actors = if squad == NONE { none } else { Actors::new(m, squad)? };
-                Self { squad, actors, tree: Some(tree), single: None }
+                Self { squad, actors, tree: Some(tree), single: None, last: NONE }
             }
-            2 | 3 => Self { squad: NONE, actors: none, tree: None, single: Some(actor_handle(m, ai)?) },
-            _ => Self { squad: NONE, actors: none, tree: None, single: None },
+            2 | 3 => Self { squad: NONE, actors: none, tree: None, single: Some(actor_handle(m, ai)?), last: NONE },
+            _ => Self { squad: NONE, actors: none, tree: None, single: None, last: NONE },
         })
     }
 
+    /// The handle of the actor [`Walk::step`] returned last.
+    pub(super) fn handle(&self) -> u32 {
+        self.last
+    }
+
     /// The next actor's address.
-    fn step(&mut self, m: &dyn GuestMemory) -> Result<Option<u32>, MemFault> {
+    pub(super) fn step(&mut self, m: &dyn GuestMemory) -> Result<Option<u32>, MemFault> {
         for _ in 0..LIMIT {
             if self.squad == NONE {
                 return match self.single.take() {
-                    Some(handle) if handle != NONE => Ok(Some(row(m, ACTORS, handle, ACTOR)?)),
+                    Some(handle) if handle != NONE => {
+                        self.last = handle;
+                        Ok(Some(row(m, ACTORS, handle, ACTOR)?))
+                    }
                     _ => Ok(None),
                 };
             }
             if let Some(actor) = self.actors.step(m)? {
+                self.last = self.actors.last;
                 return Ok(Some(actor));
             }
             let Some(tree) = self.tree.as_mut() else { return Ok(None) };
@@ -269,6 +280,22 @@ impl Walk {
             self.actors = Actors::new(m, self.squad)?;
         }
         Ok(None)
+    }
+}
+
+/// The object after `object` in the chain that hangs off an actor's link
+/// (`0x002733d2`): `NONE` when the body's word at
+/// `+0x134` blocks it or its offset at `+0x13a` locates nothing.
+pub(super) fn chain_next(m: &dyn GuestMemory, object: u32) -> Result<u32, MemFault> {
+    let data = m.u32(m.u32(OBJECTS)?.wrapping_add(layout::DATA))?;
+    let at = m.u32(data.wrapping_add((object & 0xffff).wrapping_mul(OBJECT)).wrapping_add(8))?;
+    if m.u32(at.wrapping_add(OBJECT_BLOCK))? != 0 {
+        return Ok(NONE);
+    }
+    let offset = i32::from(m.u16(at.wrapping_add(OBJECT_OFFSET))? as i16) as u32;
+    match at.wrapping_add(offset) {
+        0 => Ok(NONE),
+        record => m.u32(record.wrapping_add(OBJECT_NEXT)),
     }
 }
 
@@ -291,19 +318,7 @@ pub(super) fn object_list_from_ai(m: &dyn GuestMemory, ai: u32) -> Result<Vec<u3
             if object == NONE {
                 break;
             }
-            let data = m.u32(m.u32(OBJECTS)?.wrapping_add(layout::DATA))?;
-            let at = m.u32(
-                data.wrapping_add((object & 0xffff).wrapping_mul(OBJECT)).wrapping_add(8),
-            )?;
-            let next = if m.u32(at.wrapping_add(OBJECT_BLOCK))? != 0 {
-                NONE
-            } else {
-                let offset = i32::from(m.u16(at.wrapping_add(OBJECT_OFFSET))? as i16) as u32;
-                match at.wrapping_add(offset) {
-                    0 => NONE,
-                    record => m.u32(record.wrapping_add(OBJECT_NEXT))?,
-                }
-            };
+            let next = chain_next(m, object)?;
             objects.push(object);
             object = next;
         }
@@ -314,12 +329,12 @@ pub(super) fn object_list_from_ai(m: &dyn GuestMemory, ai: u32) -> Result<Vec<u3
 pub(super) use sim_script::natives::ai::Counts;
 
 /// A squad record's counts: members, living, total, strength per member.
-const SQUAD_MEMBERS: u32 = 8;
-const SQUAD_LIVING: u32 = 0xa;
-const SQUAD_TOTAL: u32 = 0xc;
-const SQUAD_STRENGTH: u32 = 0x10;
+pub(super) const SQUAD_MEMBERS: u32 = 8;
+pub(super) const SQUAD_LIVING: u32 = 0xa;
+pub(super) const SQUAD_TOTAL: u32 = 0xc;
+pub(super) const SQUAD_STRENGTH: u32 = 0x10;
 /// An object body's health, which an actor reference answers with.
-const BODY_HEALTH: u32 = 0xec;
+pub(super) const BODY_HEALTH: u32 = 0xec;
 
 /// `0x00273f30(ai, mode, 0, 0)`: one squad (`ai` low word), the squads of a
 /// group's subtree, or for an actor or member the one actor, counted as 1
@@ -384,16 +399,16 @@ pub(super) fn first_unit(m: &dyn GuestMemory, ai: u32) -> Result<u32, MemFault> 
 /// An object body's parent (`+0x14`) and type byte (`+0xaa`, 1 for a
 /// vehicle), and the links of an encounter member's objects: the next
 /// object (`+0x3a4`) and the member key it was placed for (`+0x3a8`).
-const BODY_PARENT: u32 = 0x14;
-const BODY_TYPE: u32 = 0xaa;
-const VEHICLE: u8 = 1;
-const BODY_NEXT_PLACED: u32 = 0x3a4;
-const BODY_KEY: u32 = 0x3a8;
+pub(super) const BODY_PARENT: u32 = 0x14;
+pub(super) const BODY_TYPE: u32 = 0xaa;
+pub(super) const VEHICLE: u8 = 1;
+pub(super) const BODY_NEXT_PLACED: u32 = 0x3a4;
+pub(super) const BODY_KEY: u32 = 0x3a8;
 /// A squad's first placed object.
-const SQUAD_OBJECTS: u32 = 0x70;
+pub(super) const SQUAD_OBJECTS: u32 = 0x70;
 
 /// The body of the object a handle's index names (no check).
-fn body(m: &dyn GuestMemory, handle: u32) -> Result<u32, MemFault> {
+pub(super) fn body(m: &dyn GuestMemory, handle: u32) -> Result<u32, MemFault> {
     let data = m.u32(m.u32(OBJECTS)?.wrapping_add(layout::DATA))?;
     m.u32(data.wrapping_add((handle & 0xffff).wrapping_mul(OBJECT)).wrapping_add(8))
 }

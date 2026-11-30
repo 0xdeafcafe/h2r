@@ -29,7 +29,7 @@ pub const FRAME: u32 = 0x18;
 
 /// What every callee is called below: the update record and the phase's
 /// frame.
-pub const RESERVE: u32 = GUEST_RESERVE + FRAME;
+pub const RESERVE: u32 = crate::sim_tick::below(FRAME);
 
 /// The guest functions the row calls (its callees and the entries the
 /// typed cull and delete still make for lifted callers), for the lift's

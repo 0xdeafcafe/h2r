@@ -380,7 +380,7 @@ pub fn scatter_callout(
     m: &mut dyn guest_layout::memory::GuestMemory,
 ) -> Result<(), MemFault> {
     let stores = callee.seam_before();
-    let live_seats = callee.writes.contains(StoreId::Seats);
+    let live_seats = callee.writes.contains(StoreId::Seats) || engine::players_phases::row::keeps_live_block(callee.entry);
     let mut first = scatter_stores(stores, world, m, true, live_seats);
     if stores.contains(StoreId::Rng) {
         let sent = engine::players_seam::scatter_seed(&world.rng, m);
@@ -692,7 +692,7 @@ mod tests {
         let mut bytes = vec![0; (HEADER + HEAP_SIZE) as usize];
         bytes[..4].copy_from_slice(&HEAP_SIZE.to_le_bytes());
         bytes[0x40] = 7;
-        let a = Arc::new(Mutex::new(Heap { globals: [0x0080_0000, 0, 2, 0, 0, 0], bytes }));
+        let a = Arc::new(Mutex::new(Heap { globals: [0x0080_0000, 0, 2, 0, 0, 0, 0], bytes }));
         let saved = with_all_stores(sounds(), SharedObjects::default(), SharedLights::default(), SharedScripts::default(), Arc::clone(&a), SharedEffects::default()).save();
         let b = SharedHeap::default();
         let mut world = with_all_stores(sounds(), SharedObjects::default(), SharedLights::default(), SharedScripts::default(), Arc::clone(&b), SharedEffects::default());

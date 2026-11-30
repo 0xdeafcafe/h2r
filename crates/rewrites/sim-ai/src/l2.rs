@@ -126,14 +126,14 @@ pub fn wr_vec(b: &mut [u8], o: usize, v: [f32; 3]) {
 }
 
 /// The rows of the perception-kind table (`0x470f10`, 16 bytes a row, 9 rows): the words at `+6`
-/// and `+8` are the ones the AI reads. An index outside the table stops by name.
+/// and `+8` are the ones the AI reads. An index outside the table is a named gap: it answers zeros.
 const KIND_ROWS: [(i16, i16); 9] = [(-1, -1), (2, 2), (1, 0), (1, 0), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0)];
 
 /// `(word +6, word +8)` of the kind's row of the table at `0x470f10`.
 pub fn kind_row(kind: i16, addr: u32) -> (i16, i16) {
     match usize::try_from(kind).ok().and_then(|k| KIND_ROWS.get(k)) {
         Some(&r) => r,
-        None => panic!("sim-ai gap: the perception-kind table beyond its nine rows: kind {kind} ({addr:#x})"),
+        None => logging::gap!((0, 0), "sim-ai gap: the perception-kind table beyond its nine rows: kind {kind} ({addr:#x})"),
     }
 }
 
@@ -141,11 +141,11 @@ pub fn kind_row(kind: i16, addr: u32) -> (i16, i16) {
 const KIND_ROWS4: [i16; 9] = [-1, 2, 2, 2, 1, 1, 1, 1, 1];
 
 /// The word at `+4` of the kind's row: 1 for the kinds whose prop's observation is made when an actor
-/// first notices it (`25c230`). An index outside the table stops by name.
+/// first notices it (`25c230`). An index outside the table is a named gap: it answers zeros.
 pub fn kind_row4(kind: i16, addr: u32) -> i16 {
     match usize::try_from(kind).ok().and_then(|k| KIND_ROWS4.get(k)) {
         Some(&r) => r,
-        None => panic!("sim-ai gap: the perception-kind table beyond its nine rows: kind {kind} ({addr:#x})"),
+        None => logging::gap!(0, "sim-ai gap: the perception-kind table beyond its nine rows: kind {kind} ({addr:#x})"),
     }
 }
 

@@ -73,8 +73,8 @@ by another subsystem stays a guest call, named in the module's `GUEST_CALLS`:
 | 18 `players_after` `0x14d8b0` | `crates/rewrites/sim-players/src/system/after.rs`, a `World` row (`engine/src/players_seam/`) | the callees in [sim-world.md](sim-world.md), "Systems": the controls, the hold test, the inline network transport, the death event queue, damage reply send, the BSP switch, and the per-player pickup and training steps |
 | 19 `state_4f55ec_update` `0x1df500` | `sim_game::rows::timer_step` under `game_seam::rows::TIMERS`, a `World` row; seam in `engine/src/game_seam/timers.rs` | the AI's notice `0x1c9830(a, b, 0, 0)`, the row's callee (`game_seam::rows::AI_NOTICE`), called after each timer that fires |
 | 20 `game_over_check` `0x138e40` | `sim_game::rows::game_over_check` under `game_seam::rows::CHECK`, a `World` row; seam in `engine/src/game_seam/check.rs` | nothing |
-| 21 `script_globals_step` `0x138eb0` | `sim_game::rows::game_over_fade` under `game_seam::rows::FADE`, a `World` row; seam in `engine/src/game_seam/fade.rs` | the end fade `0x188cd0` (writes the sound classes), the row's callee (`game_seam::rows::END_FADE`) |
-| 22 `game_save_policy` `0x226050` | `sim_game::rows::save_*` under `game_seam::policy::SAVE`, a `World` row; seam in `engine/src/game_seam/save.rs` | the save `0x12b790`, the AI's blocker query `0x1ca2d0(0)` and the eight subsystem safety queries (`0xfa9a0`, `0x10ca00`, `0x1778d0`, `0xcc170`, `0x14df40`, `0x14deb0`, `0xf7a60`, `0xf7ca0`) |
+| 21 `script_globals_step` `0x138eb0` | `sim_game::rows::game_over_fade` under `game_seam::rows::FADE`, a `World` row; seam in `engine/src/game_seam/fade.rs` | none: the end fade `0x188cd0` is Rust over the sound class rows (`tick_phases::sound_classes::end_fade`, run by the body) |
+| 22 `game_save_policy` `0x226050` | `sim_game::rows::save_*` under `game_seam::policy::SAVE`, a `World` row; seam in `engine/src/game_seam/save.rs` | the save `0x12b790`, the AI's blocker query `0x1ca2d0(0)` and three of the eight subsystem safety queries (`0x14df40`, `0xf7a60`, `0xf7ca0`); the other five are Rust: four (`0xfa9a0`, `0x10ca00`, `0xcc170`, `0x14deb0`) over the World's objects and players (`engine/src/game_seam/queries.rs`, checked against the lifted bodies by `tests/safe_queries_differential.rs`), and the effects' `0x1778d0` as `sim_effects::safety::effect_near_unit` over the effects, objects and players stores (no callout) |
 | 23 `time_clock_13c680` `0x13c680` | `sim_game::rows::time_clock` under `game_seam::rows::CLOCK`, a `World` row; seam in `engine/src/game_seam/clock.rs` | nothing |
 | 24 `object_list_update` `0x123430` | `engine/src/frame_services/resource_cache.rs`, a frame service, not a row | the cache's placement `0x123550` and its I/O read `0x1235b0`, the allocator's and the loader's |
 | 25 `net_flag_decay` `0x225730` | `engine/src/frame_services/net_levels.rs`, a frame service, not a row | the player's net record update `0x18fe9e` (`EDI` = net index), the network's |
@@ -99,8 +99,8 @@ game store and `Env` (the inputs the world does not hold yet) and no guest
 memory. Their retail layout is `engine::game_seam`: `import` (a tick's first
 seam and after a row that writes the game or players store) and `scatter`
 (before every seam row and every callout, for the records a row marked
-`Dirty`); a fault in either ends the tick. The AI's notice and the end fade
-are the rows' callees (`engine::game_seam::rows`). Rows 24 and 25 are not
+`Dirty`); a fault in either ends the tick. The AI's notice is
+row 19's callee (`engine::game_seam::rows`); the end fade is Rust. Rows 24 and 25 are not
 rows of the table: `engine::frame_services::step` runs them once per tick
 number after the table (the frame's services, docs/engine/sim-world-design.md,
 "Outside the World"). The other rows of this table still import their record at

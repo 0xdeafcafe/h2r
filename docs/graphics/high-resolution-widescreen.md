@@ -44,6 +44,8 @@ Orthographic menu widgets use a uniform fit inside each player's viewport (see "
 
 Only the UI rectangle site gives the bitmap's texture coordinates. The screen quad site uses the first case alone. The choice is made before the draw at the screen quad (`UI_SCREEN_QUAD_READY`) and UI rectangle sites.
 
+The native overlay applies the same three cases to a menu list's quads and fills (`native_render::ui_fit`, [native-menus-overlay.md](native-menus-overlay.md), "Widescreen menus"): the long-bitmap length comes from the piece's length over the share of its texture coordinates, and a bar keeps the strip rule there.
+
 The screen and rectangle shaders use raster-local coordinates, so their art tests use the width and height of their raster rectangle. The UI rectangle (`0x00052040`) is read at the dynamic upload helper's `EFFECT_QUAD_READY` when it returns to `RECT_SUBMIT_RETURN`. The next quad or widget (`UI_ITEM_CALL`) restores the fit.
 
 The full-view fades in `UI_RENDER_LAYERS`, the start-screen transition and the window stack's dialog dim all call `UI_MENU_VIEW_FILL`. It subtracts the supplied rectangle's origin and takes its quad's width and height from the same raster rectangle as the rectangle shader (`0x00485648`).

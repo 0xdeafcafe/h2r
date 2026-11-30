@@ -93,7 +93,7 @@ pub fn admit_pass(pass: &LitPass<'_>) -> Result<(), TileRefusal> {
     if p.stages
         .iter()
         .zip(p.dims)
-        .any(|(s, d)| d.is_some() && matches!(s, LightStage::DepthShadow | LightStage::ColourMask))
+        .any(|(s, d)| d.is_some() && matches!(s, LightStage::DepthShadow | LightStage::ColourMask | LightStage::Target1))
     {
         return Err(TileRefusal::Shadow);
     }

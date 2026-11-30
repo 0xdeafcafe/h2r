@@ -286,6 +286,12 @@ fn nextest_command(ws: &Workspace, packages: &BTreeSet<String>, tier: Tier, list
     } else {
         c.args(["nextest", "run", "--locked", "--profile", "xtask", "--no-fail-fast"]);
         c.arg("--no-tests=warn");
+        // A filtered run is a few tests: list each one and show the output
+        // the profile keeps for a pass (`success-output`), so a lane sees
+        // that its cases ran (the builtin differential's "N cases match").
+        if filter.is_some() {
+            c.args(["--status-level", "pass", "--final-status-level", "pass"]);
+        }
     }
     // nextest ORs repeated `-E`s, so the disc tier's filter is one
     // expression: the caller's filter and not the benches.

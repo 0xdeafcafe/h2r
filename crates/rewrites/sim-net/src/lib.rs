@@ -11,6 +11,7 @@
 //!  NetLimits::RETAIL (slot widths, rows)          rate --> budget
 //! ```
 
+pub mod apply;
 pub mod budget;
 pub mod candidate;
 pub mod control;
@@ -25,6 +26,7 @@ pub mod limits;
 pub mod modes;
 pub mod player;
 pub mod priority;
+pub mod producer;
 pub mod aim;
 pub mod kinds;
 pub mod object;

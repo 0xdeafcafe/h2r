@@ -200,7 +200,9 @@ The per-layer path draws the world's lit parts with their materials' layer-12 an
   (`engine_states::apply_static`, which puts the rest over the pass's
   own), and
   engine textures but 1 (`Normalization`, bound as a cube), 9
-  (`Attenuation`, a volume) and 10 (`Gel`, 2D): a pass sampling the
+  (`Attenuation`, a volume), 10 (`Gel`, 2D) and 2 and 3 (`Target1`,
+  render target 1 sampled in place: `RunPass::samples` asks the frame
+  graph for it and the draw takes it as `LightDraw::target_view`): a pass sampling the
   shadow maps (13, 8) keeps its D3D draws. `compile_light` translates
   it through the same code as the world's and transparents' passes
   (`program::translate_pass`), and `light_vertex` puts the light's

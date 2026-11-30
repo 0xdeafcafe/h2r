@@ -9,7 +9,7 @@ use sim_objects::{ObjectCore, ObjectRecord, UnitPart};
 use sim_world::Handle;
 
 use crate::cx::AiCx;
-use crate::entry::{Entry, Port};
+use crate::entry::{Args, Entry, Port, Reg, Ret, RetKind, Sig};
 use crate::foreign;
 use crate::fp;
 use crate::gap;
@@ -53,7 +53,36 @@ pub const PORTS: &[Port] = &[
 ];
 
 /// Functions of this module called from outside the AI.
-pub const ENTRIES: &[Entry] = &[];
+pub const ENTRIES: &[Entry] = &[
+    Entry::new(0x1e1500, Sig::new(&[], 1, RetKind::Al), thunk_1e1500).replaces_guest(),
+    Entry::new(0x1e23c0, Sig::new(&[], 1, RetKind::None), thunk_1e23c0).replaces_guest(),
+    Entry::new(0x1e2570, Sig::new(&[], 5, RetKind::None), thunk_1e2570).replaces_guest(),
+    Entry::new(0x1e4990, Sig::new(&[Reg::Ecx], 0, RetKind::Eax), thunk_1e4990).replaces_guest(),
+];
+
+type Fut<'a> = std::pin::Pin<Box<dyn std::future::Future<Output = Ret> + Send + 'a>>;
+
+fn thunk_1e1500<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+    Box::pin(async move { Ret::al(f1e1500(cx, Handle::from_raw(args.stack(0))).await) })
+}
+
+fn thunk_1e23c0<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+    Box::pin(async move {
+        f1e23c0(cx, Handle::from_raw(args.stack(0))).await;
+        Ret::none()
+    })
+}
+
+fn thunk_1e2570<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+    Box::pin(async move {
+        f1e2570(cx, Handle::from_raw(args.stack(0)), args.stack(1) as u16 as i16, args.stack(2), args.stack_f32(3), args.stack(4)).await;
+        Ret::none()
+    })
+}
+
+fn thunk_1e4990<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+    Box::pin(async move { Ret::eax(f1e4990(cx, args.ecx())) })
+}
 
 /// The iterator `1e2f50`, the teardown and others build on the stack: the
 /// last index it returned, the handle, and whether it passes over inactive actors.
@@ -1237,7 +1266,8 @@ pub async fn f1e2570(cx: &mut AiCx<'_>, actor: Handle, kind: i16, carrier: u32, 
             if track == NONE {
                 let row = match PERCEPTION_KIND_WORD.get(perception as usize) {
                     Some(w) => *w,
-                    None => gap!("the perception kind table beyond its nine rows (0x470f08)", 0x470f18u32),
+                    // An unknown kind is not the prop-with-a-track kind (row 2): skip its follow-up.
+                    None => gap!(0, "the perception kind table beyond its nine rows (0x470f08)", 0x470f18u32),
                 };
                 if row == 2 {
                     x::ai::f25c3a0(cx, actor, reference, 3).await;
@@ -1379,7 +1409,8 @@ pub(crate) fn position_record(cx: &AiCx, reference: Handle) -> PositionRecord {
     let kind = r.o18();
     let word = match PERCEPTION_KIND_RECORD_WORD.get(kind as usize) {
         Some(w) => *w,
-        None => gap!("the perception kind table beyond its nine rows (0x470f08)", 0x470f16u32),
+        // Word 0: the position is the prop's, as for every kind but row 1.
+        None => gap!(0, "the perception kind table beyond its nine rows (0x470f08)", 0x470f16u32),
     };
     if word != 1 && r.track() != NONE {
         PositionRecord::Track(r.track())

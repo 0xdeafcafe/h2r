@@ -94,7 +94,11 @@ impl Host for RowHost<'_, '_, '_> {
         Box::pin(async move {
             assert_eq!(args.regs[6], 0, "sim-ai: callout {addr:#x} needs ebp, which a guest call does not set");
             let Some(callee) = TABLE.iter().find(|c| c.entry == addr) else {
-                panic!("sim-ai: callout {addr:#x} is not in engine::ai_update::callees::TABLE");
+                // A named gap: the call is skipped and answers eax 0, st0 0.0; nothing was written.
+                return logging::gap!(
+                    Ret { eax: 0, float: 0.0 },
+                    "sim-ai: callout {addr:#x} is not in engine::ai_update::callees::TABLE"
+                );
             };
             // The pointer arguments go in scratch below the record, each block on a 16-byte
             // boundary; the call is made below the scratch.
@@ -188,13 +192,12 @@ fn body<'a>(a: &'a mut Access<'_>, t: &'a Tick, c: &'a Callouts<'a>) -> RowFutur
             std::mem::swap(&mut rng, &mut world.rng);
             std::mem::swap(&mut players, world.get_mut::<PlayersState>());
         }
-        // The tags are read at the first tick the AI runs or tears down, and dropped once it
-        // has neither to do (a map load passes through that).
+        // The tags are read at the first tick the AI runs or tears down, and dropped when the
+        // map epoch moves (`engine::lifecycle::drop_derived`), not by this row.
         let wanted = ai.globals.enabled() != 0 && (ai.globals.on() != 0 || ai.globals.ran() != 0);
         let tags: Arc<AiTags> = if wanted {
             c.read(|m| sim_ai::guest::tags(m))
         } else {
-            sim_ai::guest::forget_tags();
             Arc::new(AiTags::default())
         };
         let nav = Nav::default();

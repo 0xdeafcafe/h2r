@@ -166,7 +166,9 @@ mod f2360_case {
             regs: regs(),
             stack: &[OBJECT, BUF],
             stubs: &stubs,
-            watch: &[(t, FRAME_BYTES), (BODY, 0x400), (BUF, 0x100), (0x0055_eff4, 8)],
+            // The frame's locals; the four saved registers below them are the
+            // caller's, which the typed kernel never sees.
+            watch: &[(t + 0x10, FRAME_BYTES - 0x10), (BODY, 0x400), (BUF, 0x100), (0x0055_eff4, 8)],
         };
         check_masked(&format!("f2360 seed {seed}"), &case, &entry_fn, 0)
     }

@@ -1361,7 +1361,7 @@ mod tests {
             start: true,
             steps: vec![
                 Step { tick: 3, input: Input::Kill { victim: 1, killer: Some(0) } },
-                Step { tick: 9, input: Input::Kill { victim: 0, killer: None } },
+                Step { tick: 9, input: Input::Kill { victim: 0, killer: Some(0) } },
                 Step { tick: 9, input: Input::Spawn(1) },
             ],
             ..Scenario::default()

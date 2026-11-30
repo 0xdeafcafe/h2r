@@ -246,7 +246,7 @@ fn a_suicide_costs_a_point_with_the_option_on() {
     // Kill points 1, the suicide option (bit 3) on.
     let (m, datums) = guest(block(prefix(&slayer().id), 0b1000), SLAYER);
     s.lock().start(&m, false);
-    s.lock().kill(&m, 0, None);
+    s.lock().kill(&m, 0, Some(0));
     let work = s.lock().pre_tick(&m).unwrap();
     let calls = drive(&s, m, work, true);
     assert_eq!(

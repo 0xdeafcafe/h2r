@@ -347,15 +347,16 @@ fn oddball_makes_a_refused_ball_again_and_scores_the_balls_own_time() {
     assert_eq!(g.calls_to("spawn_objective").len(), 2);
     made(&mut g, 100);
     ticks(&mut vm, &mut g, 5, 1);
-    // Held 20 ticks by player 0, dropped, then held 10 by player 1: the
-    // ball's count goes on, and player 1 scores the second.
+    // Held 20 ticks by player 0, dropped, then held a whole second by
+    // player 1: a pickup starts the ball's count again (0x2bc464), so the
+    // 20 ticks score nothing and player 1 scores at its own 30th tick.
     vm.fire(&mut g, Input::Pickup(0, 100));
     g.objectives.insert(100, Some(0));
     ticks(&mut vm, &mut g, 6, 20);
     vm.fire(&mut g, Input::Drop(0, 100));
     g.objectives.insert(100, Some(1));
     vm.fire(&mut g, Input::Pickup(1, 100));
-    ticks(&mut vm, &mut g, 26, 10);
+    ticks(&mut vm, &mut g, 26, 30);
     assert_eq!(scores(&g), vec![(1, 1)]);
 }
 

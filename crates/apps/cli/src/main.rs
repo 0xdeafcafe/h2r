@@ -77,6 +77,8 @@ mod fonts;
 #[cfg(feature = "desktop")]
 mod ghidra;
 #[cfg(feature = "desktop")]
+mod graph;
+#[cfg(feature = "desktop")]
 mod h1_cmd;
 #[cfg(feature = "desktop")]
 mod parity;
@@ -338,6 +340,10 @@ const USAGE: &str = "usage: h2 <command> [disc]
   ghidra build [--project <dir>] [--json <json>] [--gzf <file>] [--no-symbols] [--db <dir>] [--verbose]
                           import default.xbe into the Ghidra project if it lacks it,
                           analyse, apply the JSON and write disc/ghidra/h2.gzf
+  graph build <xbe|iso> | callers|callees <fn> | path <a> <b> | reach <fn> | touches <region|addr>
+        | regions | boundary <set> | vital   [--json] [--direct] [--db <file>]
+                          the image's call and global-data graph in SQLite, and
+                          queries over it (docs/tools/graph.md; `h2 graph` lists options)
   lift [--stats] [--histogram] [--run-entry] [--dump <addr>]...
                           lower discovered functions to IR: coverage (--stats,
                           the default), mnemonic counts, one function's IR, or
@@ -477,6 +483,9 @@ fn desktop_command(cmd: String, mut args: impl Iterator<Item = String>) -> Resul
     }
     if cmd == "ghidra" {
         return ghidra::run(args.collect());
+    }
+    if cmd == "graph" {
+        return graph::run(args.collect());
     }
     if cmd == "movies" {
         std::process::exit(movies_cmd::run(args.collect()));

@@ -48,6 +48,7 @@ pub mod sim_object_writers;
 pub mod sim_sound;
 pub mod sim_ext;
 pub mod tag_store;
+pub mod lifecycle;
 pub mod sim_physics;
 pub mod sim_seats;
 pub mod sim_lightmap;
@@ -61,6 +62,8 @@ pub mod world;
 mod untyped;
 #[cfg(test)]
 mod lifted_diff;
+#[cfg(test)]
+mod lifecycle_objects_tests;
 #[cfg(test)]
 mod net_diff;
 
@@ -79,4 +82,5 @@ pub const GUEST_CALL_GROUPS: &[&[(&str, &[u32])]] = &[
 
 pub const GUEST_CALL_LISTS: &[(&str, &[u32])] = &[
     ("sim_bridge::sim_effects_parts", sim_effects_parts::GUEST_CALLS),
+    ("engine::lifecycle_objects", ::sim_objects::table::lifecycle::GUEST_CALLS),
 ];

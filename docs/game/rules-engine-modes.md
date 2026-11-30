@@ -283,6 +283,9 @@ the objective's state in one block by the score, a mark over the
 objective), drawn as Halo 2 draws a HUD: lines of the HUD font above the
 score plate, as the Firefight block is, with no art of its own
 (`content/modes/huds/siege.hud.yaml`, `hud_kit_core::views::objective::siege`).
+The base HUD stays hidden in a Siege game, as in a Firefight game: its two
+lines lie where this block's do
+([game-types-without-carriers.md](game-types-without-carriers.md), "The display").
 
 ```text
                                  ROUND 1 OF 2 PHASE 2 OF 3   -100

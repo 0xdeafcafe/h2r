@@ -86,7 +86,7 @@ pub async fn run_alone(cx: &Cx) -> Result<(), EntryError> {
 
 fn hud_body<'a>(a: &'a mut Access<'_>, _: &'a Tick, c: &'a Callouts<'a>) -> RowFuture<'a> {
     Box::pin(async move {
-        let below = GUEST_RESERVE.wrapping_add(FRAME);
+        let below = crate::sim_tick::below(FRAME);
         let record = c.record();
         // The registers retail holds at each call: `ebx` the record.
         let call = |callee: &Callee| c.guest_call(callee).reserve(below).ebx(record);

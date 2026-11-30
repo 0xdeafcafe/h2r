@@ -17,6 +17,9 @@ impl Definitions for Defs {
     fn magazine_capacity(&self, _: u32) -> i16 {
         self.capacity
     }
+    fn scenery_replicates(&self, _: u32) -> bool {
+        false
+    }
 }
 
 const DEFS: Defs = Defs { flags: 1, magazines: 1, capacity: 8 };

@@ -138,6 +138,7 @@ pub mod object_state;
 pub mod object_streams;
 pub mod model_view;
 pub mod overlay;
+pub mod ui_fit;
 #[cfg(feature = "gpu")]
 pub mod page;
 #[cfg(feature = "gpu")]
@@ -195,6 +196,8 @@ pub mod sun_casters;
 pub mod sun_tiles;
 #[cfg(feature = "gpu")]
 pub mod sun_tiles_gpu;
+#[cfg(feature = "gpu")]
+pub mod local_shadows;
 #[cfg(feature = "gpu")]
 pub mod sun_world;
 pub mod text;

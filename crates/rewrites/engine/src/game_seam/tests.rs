@@ -48,6 +48,9 @@ fn run_world(
             world.attach(Box::new(GameStore(Arc::clone(&game)))).unwrap();
             let players = cell.lock().unwrap().take().unwrap_or_default();
             world.attach(Box::new(players)).unwrap();
+            // The policy's effects query reads these two; empty here.
+            world.attach(Box::new(::sim_effects::table::EffectsStore(Arc::default()))).unwrap();
+            world.attach(Box::new(::sim_objects::store::ObjectStore(Arc::default()))).unwrap();
             let r = row(entry).expect("a row of the game store");
             run_row(&cx, &mut world, &game, r, &Tick { tick: 1, rate_hz: 4, dt }).await?;
             *cell.lock().unwrap() = Some(std::mem::take(world.get_mut::<PlayersState>()));
@@ -168,16 +171,19 @@ fn a_client_is_not_asked_for_the_game_over_check() {
 }
 
 #[test]
-fn the_fade_row_calls_the_end_fade_once_when_due_and_records_it() {
+fn the_fade_row_runs_the_end_fade_in_rust_once_when_due_and_records_it() {
     let mut g = base();
     g.map(0x0063_4000, 0x2000).map(0x0045_d000, 0x1000).map(0x004e_3000, 0x4000);
     g.map(0x004f_5000, 0x1000).map(0x0054_7000, 0x1000);
+    // The end fade reads the game's engine slot (none here: it does nothing).
+    g.map(0x004e_9000, 0x1000).map(0x0055_e000, 0x1000).map(0x0064_0000, 0x1000);
+    g.put_u32(engine::GAME, 0x0064_0000);
     let e = 0x0063_4000;
     g.put_u32(check::ENGINE, e).put_u32(e + 8, 1).put_u8(e + 0xc, 4);
     g.put_u8(e + fade::OVER, 1).put_u32(e + fade::LEFT, 9).put_f32(fade::FADE_AT, 2.0);
     // 0.25 s a tick: 8 ticks left is 2 s, the threshold.
     let (calls, guest, game) = run_entry(g, fade::ENTRY, 0.25);
-    assert_eq!(calls, [rows::END_FADE.entry]);
+    assert!(calls.is_empty(), "the end fade is Rust: no guest call");
     assert_eq!((guest.u8(e + fade::FADED).unwrap(), guest.u32(e + fade::LEFT).unwrap()), (1, 8));
     assert!(!sim_game::lock(&game).dirty.any(), "scattered and clean");
 }
@@ -224,7 +230,7 @@ fn opening_stamps_the_time_and_the_first_open_local_machine() {
         ..Default::default()
     });
     assert_eq!(targets(&run), [results::TIME]);
-    assert_eq!((run.calls[0].args.clone(), run.calls[0].reserve), (vec![0], GUEST_RESERVE + results::OPEN_DEPTH));
+    assert_eq!((run.calls[0].args.clone(), run.calls[0].reserve), (vec![0], crate::sim_tick::below(results::OPEN_DEPTH)));
     assert_eq!((run.guest.u8(results::OPENED).unwrap(), run.guest.u32(results::OPENED_AT).unwrap()), (1, 0x1234_5678));
     assert_eq!(run.guest.u8(m2 + 9).unwrap(), 1, "the local machine row opened it");
 }
@@ -246,7 +252,7 @@ fn teams_and_players_are_copied_and_the_ranked_standings_rank_them() {
     });
     assert_eq!(targets(&run), [results::STANDINGS]);
     let c = &run.calls[0];
-    assert_eq!((c.args.clone(), c.reserve), (vec![1, 0], GUEST_RESERVE + results::FRAME));
+    assert_eq!((c.args.clone(), c.reserve), (vec![1, 0], crate::sim_tick::below(results::FRAME)));
     assert_eq!(c.esi, Some(STACK - RECORD_SIZE - results::FRAME + results::STANDINGS_AT));
     let g = &run.guest;
     assert_eq!(g.u8(results::TEAM_ROWS + 0x18 * 2).unwrap(), 1, "team 2 is marked");
@@ -447,11 +453,13 @@ fn three_safe_checks_save_and_stamp() {
     let mut g = policy_guest(1);
     g.put_u16(save::SAFE, 2);
     let r = policy_run(g, safe_answers);
+    // The objects', projectiles', units' and second players' queries
+    // (0, 1, 3 and 5) are Rust: over a world with no objects or players
+    // they find nothing, and make no call. Nor does the effects' (2).
     let mut want = vec![save::AI_BLOCKER];
-    want.extend(save::QUERIES);
+    want.extend([4, 6, 7].map(|n| save::QUERIES[n]));
     want.push(save::SAVE);
-    assert_eq!(targets(&r), want);
-    assert_eq!(r.calls[3].args, Vec::<u32>::new(), "the effects query takes nothing");
+    assert_eq!(targets(&r), want, "the effects query is Rust: no guest call for 0x1778d0");
     assert_eq!(r.calls[1].args, [save::BLOCKER]);
     let g = &r.guest;
     assert_eq!((g.u32(save::KIND).unwrap(), g.u32(save::WAIT).unwrap(), g.u32(0x0064_3000).unwrap()), (0, 15, 1000));
@@ -461,8 +469,8 @@ fn three_safe_checks_save_and_stamp() {
 fn an_unsafe_check_resets_the_run_and_waits() {
     let mut g = policy_guest(1);
     g.put_u16(save::SAFE, 2);
-    let r = policy_run(g, |t| if t == save::AI_BLOCKER { u32::MAX } else { u32::from(t == save::QUERIES[1]) });
-    assert_eq!(targets(&r), [save::AI_BLOCKER, save::QUERIES[0], save::QUERIES[1]]);
+    let r = policy_run(g, |t| if t == save::AI_BLOCKER { u32::MAX } else { u32::from(t == save::QUERIES[4]) });
+    assert_eq!(targets(&r), [save::AI_BLOCKER, save::QUERIES[4]]);
     assert_eq!(
         (r.guest.u16(save::SAFE).unwrap(), r.guest.u32(save::WAIT).unwrap(), r.guest.u32(save::KIND).unwrap()),
         (0, 15, 1)
@@ -499,5 +507,73 @@ fn a_request_of_three_saves_now_and_tops_up_units_first() {
     let r = policy_run(g, safe_answers);
     assert_eq!(targets(&r), [save::SAVE]);
     assert_eq!((r.guest.f32(UNIT + 0xec).unwrap(), r.guest.u16(UNIT + 0x106).unwrap()), (1.0, 0));
-    assert_eq!(r.calls[0].reserve, GUEST_RESERVE + save::FRAME);
+    assert_eq!(r.calls[0].reserve, crate::sim_tick::below(save::FRAME));
+}
+
+/// An effect near a player's unit makes the check unsafe, in the effects
+/// query's place (third of the eight), with no guest call for `0x1778d0`:
+/// the queries before it (0 and 1) are Rust and find nothing in this world,
+/// and the queries after it are not asked.
+#[test]
+fn an_effect_near_a_players_unit_is_unsafe_with_no_guest_call() {
+    use ::sim_effects::table::{Effect, EffectTable, EffectsStore};
+    use ::sim_objects::{ObjectCore, ObjectRecord, ObjectTable};
+    const TAG_TABLE: u32 = 0x0068_0000;
+    const DEFINITION: u32 = 0x0068_1000;
+    const LOCATION_HEADER: u32 = 0x0068_2000;
+    const LOCATION_DATA: u32 = 0x0068_3000;
+    let mut g = policy_guest(1);
+    g.put_u16(save::SAFE, 2);
+    g.map(TAG_TABLE, 0x4000).map(0x004e_a000, 0x1000);
+    g.put_u32(0x0045_dbc0, 1.0f32.to_bits());
+    g.put_u32(0x004e_3b44, TAG_TABLE).put_u32(TAG_TABLE + 16 + 8, DEFINITION).put_f32(DEFINITION + 8, 2.0);
+    g.put_u32(0x004e_a938, LOCATION_HEADER).put_u32(LOCATION_HEADER + 0x44, LOCATION_DATA);
+    g.put_u16(LOCATION_DATA + 2, 0xffff).put_u32(LOCATION_DATA + 4, u32::MAX).put_f32(LOCATION_DATA + 0x30, 2.5);
+
+    let mut objects = ObjectTable::default();
+    let mut body = ObjectRecord::with_core(0, 0, 0x400);
+    body.set_field(ObjectCore::BOUND_CENTER, [0.0; 3]);
+    body.set_field(ObjectCore::BOUND_RADIUS, 1.0);
+    let unit = objects.alloc(body).unwrap();
+    let mut players = PlayersState::default();
+    let mut player = Player::default();
+    player.set_unit(unit.raw());
+    players.alloc(player).unwrap();
+    let mut effects = EffectTable::new(0x100, 0x6566);
+    let mut effect = Effect::default();
+    effect.set_definition(1);
+    effect.set_object(u32::MAX);
+    effect.set_location_head(0, 0x8001_0000);
+    effects.alloc(effect).unwrap();
+
+    let game: Shared = Arc::default();
+    let f = {
+        let game = Arc::clone(&game);
+        let cell = Arc::new(Mutex::new(Some((players, effects, objects))));
+        move |cx: Cx| -> EntryFuture {
+            let game = Arc::clone(&game);
+            let cell = Arc::clone(&cell);
+            Box::pin(async move {
+                let (players, effects, objects) = cell.lock().unwrap().take().expect("run once");
+                let mut world = World::new(1);
+                world.attach(Box::new(GameStore(Arc::clone(&game)))).unwrap();
+                world.attach(Box::new(players)).unwrap();
+                world.attach(Box::new(EffectsStore(Arc::new(Mutex::new(effects))))).unwrap();
+                world.attach(Box::new(::sim_objects::store::ObjectStore(Arc::new(Mutex::new(objects))))).unwrap();
+                let r = row(save::ENTRY).expect("a row of the game store");
+                run_row(&cx, &mut world, &game, r, &Tick { tick: 1, rate_hz: 4, dt: 0.25 }).await?;
+                Ok(Ret::new(0, 0))
+            })
+        }
+    };
+    let mut g = g;
+    retail_globals(&mut g);
+    let run = entry::testing::run(&f, g, Regs { esp: STACK, ..Default::default() }, |c, _| Regs { eax: safe_answers(c.target), ..Default::default() });
+    assert_eq!(run.result, Ok(Ret::new(0, 0)));
+    assert_eq!(targets(&run), [save::AI_BLOCKER]);
+    assert_eq!(
+        (run.guest.u16(save::SAFE).unwrap(), run.guest.u32(save::WAIT).unwrap(), run.guest.u32(save::KIND).unwrap()),
+        (0, 15, 1),
+        "the run of safe checks is reset and the request waits"
+    );
 }

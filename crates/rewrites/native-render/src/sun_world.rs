@@ -349,6 +349,72 @@ impl SunShared {
     }
 }
 
+impl SunShared {
+    /// The layout of the group a program with
+    /// `shaders::psh::PixelOptions::sun_receive` binds at
+    /// [`shaders::psh::SUN_RECEIVE_GROUP`]: the block, the cascades and the
+    /// comparison sampler of [`Self::layout_entries`], at
+    /// [`shaders::psh::SUN_RECEIVE_BINDINGS`].
+    pub fn receive_layout_entries() -> [wgpu::BindGroupLayoutEntry; 3] {
+        let [_, block, map, compare] = Self::layout_entries();
+        let [b, m, c] = shaders::psh::SUN_RECEIVE_BINDINGS;
+        [
+            wgpu::BindGroupLayoutEntry { binding: b, ..block },
+            wgpu::BindGroupLayoutEntry { binding: m, ..map },
+            wgpu::BindGroupLayoutEntry { binding: c, ..compare },
+        ]
+    }
+
+    /// The entries of [`Self::receive_layout_entries`]'s group.
+    pub fn receive_entries(&self) -> [wgpu::BindGroupEntry<'_>; 3] {
+        let [_, block, map, compare] = self.entries(None);
+        let [b, m, c] = shaders::psh::SUN_RECEIVE_BINDINGS;
+        [
+            wgpu::BindGroupEntry { binding: b, ..block },
+            wgpu::BindGroupEntry { binding: m, ..map },
+            wgpu::BindGroupEntry { binding: c, ..compare },
+        ]
+    }
+}
+
+/// Whether the launch's Lighting is Dynamic, read once from `H2_LIGHTING`
+/// ([`crate::lighting::lighting`]): the objects' lit passes then compile
+/// with `shaders::psh::PixelOptions::sun_receive`
+/// ([`crate::object_program`]), and their draws bind the sun's group. The
+/// value is a launch one with no row, so a pass compiled while it is off
+/// stays retail's for the process.
+pub fn receive_enabled() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| crate::lighting::lighting().is_ok_and(|l| l == crate::lighting::Lighting::Dynamic))
+}
+
+/// The share of an object's lighting record that is direct light, `0..1`:
+/// what its pass's pixel shader scales the live shadow by
+/// (`shaders::psh::sun_receive_wgsl`, in `PixelUniforms::eye[3]`). The
+/// record's `+0x10` colour is taken as the ambient of the lit programs'
+/// inputs and its `+0x30` colour as the directional light's
+/// (`object_lighting`: vectors 24 and 23, scalar 23 their summed luma; the
+/// roles are not yet read from the programs, so this is a reading, not a
+/// proof), and the share is the directional luma over the sum of both. `None` lighting,
+/// a black record or a non-finite word is 0: no shadow, retail's colour.
+pub fn direct_share(lighting: Option<&frame_scene::Lighting>) -> f32 {
+    let Some(l) = lighting else { return 0.0 };
+    let luma = |first: usize| {
+        // A word that is not finite poisons the sum (`max` would drop a NaN).
+        let c = |i: usize| {
+            let v = f32::from_bits(l.words[first + i]);
+            if v.is_finite() { v.max(0.0) } else { f32::NAN }
+        };
+        0.299 * c(0) + 0.587 * c(1) + 0.114 * c(2)
+    };
+    let (ambient, direct) = (luma(4), luma(12));
+    let total = ambient + direct;
+    if !total.is_finite() || total <= 1e-6 {
+        return 0.0;
+    }
+    (direct / total).clamp(0.0, 1.0)
+}
+
 /// Each device's [`SunShared`], made when a world with a sun bake loads
 /// and read where a sun program's texture groups are made.
 static SHARED: std::sync::Mutex<Vec<(wgpu::Device, SunShared)>> = std::sync::Mutex::new(Vec::new());
@@ -377,7 +443,9 @@ struct Rows { m: array<vec4f, 4> };
 @vertex
 fn vs_main(@location(0) p: vec3f) -> @builtin(position) vec4f {
     let q = vec4f(p, 1.0);
-    return vec4f(dot(rows.m[0], q), dot(rows.m[1], q), dot(rows.m[2], q), 1.0);
+    // The sun's cascades are orthographic, their fourth row (0, 0, 0, 1); a
+    // local light's face is a perspective, its fourth row the depth.
+    return vec4f(dot(rows.m[0], q), dot(rows.m[1], q), dot(rows.m[2], q), dot(rows.m[3], q));
 }
 "#;
 
@@ -386,6 +454,7 @@ fn vs_main(@location(0) p: vec3f) -> @builtin(position) vec4f {
 pub struct SunDepth {
     world: wgpu::RenderPipeline,
     mesh: wgpu::RenderPipeline,
+    layout: wgpu::BindGroupLayout,
     rows: Vec<wgpu::Buffer>,
     groups: Vec<wgpu::BindGroup>,
 }
@@ -468,7 +537,7 @@ impl SunDepth {
                 })
             })
             .collect();
-        Self { world, mesh, rows, groups }
+        Self { world, mesh, layout, rows, groups }
     }
 
     /// The writes that put `cascades`' rows where the pass reads them, to
@@ -491,35 +560,78 @@ impl SunDepth {
         casters: &[SunMesh],
     ) {
         for (k, layer) in shared.layers.iter().enumerate() {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("sun cascade"),
-                color_attachments: &[],
-                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: layer,
-                    depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Store }),
-                    stencil_ops: None,
-                }),
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
+            self.draw_layer(encoder, layer, &self.groups[k], world, casters);
+        }
+    }
+
+    /// Draws the depth of `faces` (a view of one depth layer and the rows
+    /// of its clip x, y, depth and w) with the world and `casters`, the
+    /// pass the cascades use with a perspective's fourth row. Each face
+    /// gets a uniform of its own, made here, so any number of faces may be
+    /// recorded in one submission (docs/graphics/dynamic-lighting.md,
+    /// slice 6).
+    pub fn record_faces(
+        &self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        faces: &[(&wgpu::TextureView, [[f32; 4]; 4])],
+        world: &SunGeometry,
+        casters: &[SunMesh],
+    ) {
+        for (view, rows) in faces {
+            let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("local shadow face rows"),
+                size: 64,
+                usage: wgpu::BufferUsages::UNIFORM,
+                mapped_at_creation: true,
             });
-            pass.set_bind_group(0, &self.groups[k], &[]);
-            if !world.ranges.is_empty() {
-                pass.set_pipeline(&self.world);
-                pass.set_vertex_buffer(0, world.vertices.slice(..));
-                pass.set_index_buffer(world.indices.slice(..), wgpu::IndexFormat::Uint32);
-                for range in world.ranges.iter() {
-                    // Indices are absolute: the vertex offset is zero.
-                    pass.draw_indexed(range.clone(), 0, 0..1);
-                }
+            buffer.slice(..).get_mapped_range_mut().expect("mapped at creation").copy_from_slice(bytemuck::bytes_of(rows));
+            buffer.unmap();
+            let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("local shadow face rows"),
+                layout: &self.layout,
+                entries: &[wgpu::BindGroupEntry { binding: 0, resource: buffer.as_entire_binding() }],
+            });
+            self.draw_layer(encoder, view, &group, world, casters);
+        }
+    }
+
+    fn draw_layer(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        layer: &wgpu::TextureView,
+        group: &wgpu::BindGroup,
+        world: &SunGeometry,
+        casters: &[SunMesh],
+    ) {
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("sun cascade"),
+            color_attachments: &[],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: layer,
+                depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Store }),
+                stencil_ops: None,
+            }),
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        pass.set_bind_group(0, group, &[]);
+        if !world.ranges.is_empty() {
+            pass.set_pipeline(&self.world);
+            pass.set_vertex_buffer(0, world.vertices.slice(..));
+            pass.set_index_buffer(world.indices.slice(..), wgpu::IndexFormat::Uint32);
+            for range in world.ranges.iter() {
+                // Indices are absolute: the vertex offset is zero.
+                pass.draw_indexed(range.clone(), 0, 0..1);
             }
-            if !casters.is_empty() {
-                pass.set_pipeline(&self.mesh);
-                for mesh in casters {
-                    pass.set_vertex_buffer(0, mesh.vertices.slice(..));
-                    pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
-                    pass.draw_indexed(0..mesh.count, 0, 0..1);
-                }
+        }
+        if !casters.is_empty() {
+            pass.set_pipeline(&self.mesh);
+            for mesh in casters {
+                pass.set_vertex_buffer(0, mesh.vertices.slice(..));
+                pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+                pass.draw_indexed(0..mesh.count, 0, 0..1);
             }
         }
     }
@@ -694,5 +806,42 @@ mod tests {
         assert_eq!(coalesce([(10, 5), (0, 3), (15, 5), (3, 2), (40, 0), (30, 3)]), vec![0..5, 10..20, 30..33]);
         assert_eq!(coalesce([(4, 4), (6, 4)]), vec![4..10]);
         assert!(coalesce([(0, 0)]).is_empty());
+    }
+
+    fn lighting(ambient: [f32; 3], direct: [f32; 3]) -> frame_scene::Lighting {
+        let mut words = [0u32; frame_scene::LIGHTING_WORDS];
+        for k in 0..3 {
+            words[4 + k] = ambient[k].to_bits();
+            words[12 + k] = direct[k].to_bits();
+        }
+        frame_scene::Lighting { words, root: None, functions: Default::default() }
+    }
+
+    #[test]
+    fn the_direct_share_is_the_directional_luma_over_the_sum() {
+        // Equal colours: half of the record is direct light.
+        let l = lighting([0.5, 0.25, 0.125], [0.5, 0.25, 0.125]);
+        assert!((direct_share(Some(&l)) - 0.5).abs() < 1e-6);
+        // No ambient: all of it; no direct light: none.
+        assert_eq!(direct_share(Some(&lighting([0.0; 3], [0.4, 0.4, 0.4]))), 1.0);
+        assert_eq!(direct_share(Some(&lighting([0.4, 0.4, 0.4], [0.0; 3]))), 0.0);
+        // Three times the luma gives three quarters.
+        let l = lighting([0.1, 0.1, 0.1], [0.3, 0.3, 0.3]);
+        assert!((direct_share(Some(&l)) - 0.75).abs() < 1e-6);
+    }
+
+    #[test]
+    fn no_lighting_a_black_record_or_a_bad_word_has_no_share() {
+        assert_eq!(direct_share(None), 0.0);
+        assert_eq!(direct_share(Some(&lighting([0.0; 3], [0.0; 3]))), 0.0);
+        assert_eq!(direct_share(Some(&lighting([f32::NAN; 3], [0.5; 3]))), 0.0);
+        assert_eq!(direct_share(Some(&lighting([-1.0; 3], [0.5; 3]))), 1.0, "a negative ambient counts as none");
+    }
+
+    #[test]
+    fn the_receive_group_holds_the_blocks_three_resources() {
+        let entries = SunShared::receive_layout_entries();
+        let bindings: Vec<u32> = entries.iter().map(|e| e.binding).collect();
+        assert_eq!(bindings, shaders::psh::SUN_RECEIVE_BINDINGS);
     }
 }

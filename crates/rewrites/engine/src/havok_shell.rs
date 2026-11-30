@@ -14,11 +14,11 @@
 //! | 1 | `0x2e90a0(0)`: stores the byte `0` at `0x461f08` | the same store, no call |
 //! | 2 | step record `[0x51eca8]`: byte `+0x18` = 1 | the same store |
 //! | 3 | timer object `[0x47f044]` set: the monitor stream's three calls | a named panic (the monitor is off, havok-world-design.md, "Rules and limits") |
-//! | 4 | `{dt, [0x45dbc0] / dt}` on the stack (the `divss` raises its sticky flags in MXCSR); `0x146bf0` | [`Callee::Pressure`], the flags as that call's MXCSR edit |
+//! | 4 | `{dt, [0x45dbc0] / dt}` on the stack (the `divss` raises its sticky flags in MXCSR); `0x146bf0` | [`crate::havok_pressure::Check`] inline over [`Callee::Evict`], [`Callee::Teardown`], [`Callee::Rebuild`]; the flags ride the first call after the divide |
 //! | 5 | `_controlfp(0x9001f, 0x8001f)` | [`Callee::Control`] |
 //! | 6 | MXCSR `\|= 0x1f80`; `0x311100(world, &{dt, 1/dt})`, which is the collide phase `0x30fcb0` then the integrate phase `0x30fef0` | the two frames below, inline; [`Want::mxcsr`] on the first call after |
 //! | 7 | MXCSR `&= !0x3f`; `0x3212c5` (`_clearfp`) | [`Callee::Clear`], the MXCSR edit on that call |
-//! | 8 | `_controlfp(0x9001f, 0xfffff)`; `0x278f00`; `0x1c4260`; `0x146bf0` | [`Callee::Control`], [`Callee::Overflow`], [`Callee::Bodies`], [`Callee::Pressure`] |
+//! | 8 | `_controlfp(0x9001f, 0xfffff)`; `0x278f00`; `0x1c4260`; `0x146bf0` | [`Callee::Control`], [`Callee::Overflow`], [`Callee::Bodies`], [`crate::havok_pressure::Check`] inline |
 //! | 9 | timer object set: `0x2d8ab0` | the same named panic |
 //! | 10 | walk depth `[0x51ecb0]` += 1; record byte `+0x18` = 0 | the same stores |
 //! | 11 | the world's body iterator `0x2797a0`; per hit `0x1c4a20(entity)` | [`Callee::Next`], [`Callee::Sync`] |
@@ -128,8 +128,6 @@ const TEST_SLOT: u32 = 0x8;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub enum Callee {
-    /// `0x146bf0`: the memory pressure check.
-    Pressure,
     /// `0x3212d6`: `_controlfp(new, mask)`.
     Control,
     /// A listener's virtual `[[l] + 4]` (thiscall, `ecx` = the listener,
@@ -190,6 +188,16 @@ pub enum Callee {
     LifoAlloc,
     /// The LIFO's `vt[+4]`: storage freed (thiscall LIFO, `(block)`, `ret 4`).
     LifoFree,
+    /// `0x1c4040`: one pressure eviction (thiscall, `ecx` = the round, `al` = the last tier, `(step, recent, -1)`, `ret 0xc`, `al` = evicted).
+    Evict,
+    /// `0x1c27a0`: the world's teardown of the pressure loop.
+    Teardown,
+    /// `0x1c2690`: the world's rebuild of the pressure loop.
+    Rebuild,
+    /// `0x31c7d0`: Havok's product key check (cdecl, no arguments), which sets the solver's ready
+    /// byte `[0x480c60]` to 1 when the key matches. The solver `0x31c940` calls it while the byte
+    /// is 0; the island solve is Rust, so the shell calls it before the first solve.
+    SolverKey,
 }
 
 const PHYSICS: StoreSet = StoreSet::of(&[StoreId::Physics]);
@@ -203,8 +211,7 @@ const fn declared(entry: u32, name: &'static str, reads: StoreSet, writes: Store
 /// The callees the row declares, indexed by [`Callee`]. The step, the
 /// overflow handling and the destructor may run any Halo callback, so they
 /// read and write both stores; the sync writes the object it names.
-pub const CALLEES: [Declared; 28] = [
-    declared(0x0014_6bf0, "physics_pressure_check", PHYSICS, PHYSICS),
+pub const CALLEES: [Declared; 31] = [
     declared(0x0032_12d6, "controlfp", StoreSet::EMPTY, StoreSet::EMPTY),
     // Not a function: the target is the listener's table's, read at the call.
     declared(0, "havok_listener", BOTH, BOTH),
@@ -240,11 +247,21 @@ pub const CALLEES: [Declared; 28] = [
     // Not functions: the targets are the LIFO's table's, read at the call.
     declared(0, "havok_lifo_alloc", PHYSICS, PHYSICS),
     declared(0, "havok_lifo_free", PHYSICS, PHYSICS),
+    // The pressure loop's callouts (`engine::havok_pressure`): the eviction frees objects and
+    // tears the world down, the teardown and rebuild run Halo's own physics and object lists.
+    declared(0x001c_4040, "pressure_evict", BOTH, BOTH),
+    declared(0x001c_27a0, "pressure_teardown", BOTH, BOTH),
+    declared(0x001c_2690, "pressure_rebuild", BOTH, BOTH),
+    declared(SOLVER_KEY, "havok_solver_key", StoreSet::EMPTY, StoreSet::EMPTY),
 ];
+
+/// Havok's product key check, `0x31c7d0` ([`Callee::SolverKey`]).
+pub const SOLVER_KEY: u32 = 0x0031_c7d0;
+/// The solver's ready byte, which the key check sets (`sim_havok::island_solve`'s `Tables`).
+const SOLVER_READY: u32 = 0x0048_0c60;
 
 /// Every fixed function the row calls, for the lift (`calls_guest_slice`).
 pub const GUEST_CALLS: &[u32] = &[
-    0x0014_6bf0,
     0x0032_12d6,
     0x0032_12c5,
     0x0027_8f00,
@@ -253,6 +270,10 @@ pub const GUEST_CALLS: &[u32] = &[
     0x001c_4a20,
     0x0037_28c0,
     0x0031_6460,
+    0x001c_4040,
+    0x001c_27a0,
+    0x001c_2690,
+    SOLVER_KEY,
 ];
 
 /// One guest call the shell makes.
@@ -300,7 +321,7 @@ impl Want {
 
     /// The call with the shell's frame and the tick record kept clear.
     pub fn guest_call(&self) -> GuestCall {
-        self.guest_call_reserving(GUEST_RESERVE.wrapping_add(FRAME))
+        self.guest_call_reserving(crate::sim_tick::below(FRAME))
     }
 
     /// The call with `reserve` bytes below the entry's `ESP` kept clear: the
@@ -337,6 +358,8 @@ pub enum Next {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Stage {
     Start,
+    /// The pressure check ([`crate::havok_pressure::Check`]) is running; `after_check` follows it.
+    Pressure,
     Control,
     Step,
     /// The first pending pass returned.
@@ -586,6 +609,9 @@ pub struct Shell {
     /// Where the releases loop returns to, when a removal ran it (else the integrate phase's walk).
     rel_after: Option<Stage>,
     saved_pass: Option<Stage>,
+    /// The key check ran this step: a solve after it does not call it again (a key that fails
+    /// leaves the byte 0, and the solve declines by name).
+    key_checked: bool,
     /// `0x279740`'s answer for the object whose count just fell to 0.
     kept: bool,
     after_walk: Stage,
@@ -596,6 +622,11 @@ pub struct Shell {
     /// Only the step: the checkpoint bracket's (`0x1c2b10`) tail, which
     /// sets the float environment, steps and restores it, and returns.
     step_only: bool,
+    /// The divide's sticky flags, owed to the first call after `0x146bf0`.
+    divide_flags: u32,
+    /// The pressure check in progress, and where it returns to.
+    check: Option<crate::havok_pressure::Check>,
+    after_check: Stage,
     /// The island pass in progress.
     pass: Option<Pass>,
     /// The island the integrate phase just integrated, whose `+0x30` byte clears.
@@ -651,7 +682,7 @@ enum Pass {
 impl Shell {
     /// A shell whose locals ([`FRAME`] bytes) are at `block`.
     pub fn new(block: u32) -> Self {
-        Shell { block, stage: Stage::Start, world: 0, record: 0, step_world: 0, edit: None, walk: Walk::CollideStep, walk_arg: 0, kept: false, after_remove: Stage::Finished, after_merge: Stage::Finished, after_wake: Stage::Finished, after_int: Stage::Finished, quiet_skip: false, agents_next: Stage::Finished, saved_pass: None, rel_after: None, after_walk: Stage::Finished, after_pass: Stage::Finished, constraints: false, step_only: false, pass: None, integrated: None, deact_island: 0, deact_entity: 0, after_deact: Stage::Finished, op: None, chain: VecDeque::new(), defer: None }
+        Shell { block, stage: Stage::Start, world: 0, record: 0, step_world: 0, edit: None, walk: Walk::CollideStep, walk_arg: 0, kept: false, after_remove: Stage::Finished, after_merge: Stage::Finished, after_wake: Stage::Finished, after_int: Stage::Finished, quiet_skip: false, agents_next: Stage::Finished, saved_pass: None, key_checked: false, rel_after: None, after_walk: Stage::Finished, after_pass: Stage::Finished, constraints: false, step_only: false, divide_flags: 0, check: None, after_check: Stage::Finished, pass: None, integrated: None, deact_island: 0, deact_entity: 0, after_deact: Stage::Finished, op: None, chain: VecDeque::new(), defer: None }
     }
 
     /// The step alone, from `_controlfp(0x9001f, 0x8001f)` to the
@@ -732,17 +763,38 @@ impl Shell {
                     let inverse = simd::divss(&mut mxcsr, one, dt).expect("masked SSE") as u32;
                     m.set_u32(self.block.wrapping_add(STEP_ARGS), dt)?;
                     m.set_u32(self.block.wrapping_add(STEP_ARGS + 4), inverse)?;
-                    self.stage = Stage::Control;
-                    let mut want = Want::new(Callee::Pressure);
-                    // The flags are the call's, the first the guest makes after the divide.
-                    if mxcsr & MXCSR_FLAGS != 0 {
-                        want.mxcsr = Some((u32::MAX, mxcsr & MXCSR_FLAGS));
+                    // The divide's flags ride the first call the guest makes after it.
+                    self.divide_flags = mxcsr & MXCSR_FLAGS;
+                    // `0x146bf0`, inline.
+                    self.check = Some(crate::havok_pressure::Check::new());
+                    self.after_check = Stage::Control;
+                    self.stage = Stage::Pressure;
+                }
+                Stage::Pressure => {
+                    let Some(check) = self.check.as_mut() else { unreachable!("the pressure check is made before it runs") };
+                    match check.advance(m, eax)? {
+                        crate::havok_pressure::Step::Call(out) => {
+                            let mut want = pressure_want(out);
+                            let flags = std::mem::take(&mut self.divide_flags);
+                            if flags != 0 {
+                                want.mxcsr = Some((u32::MAX, flags));
+                            }
+                            return Ok(self.call(want));
+                        }
+                        crate::havok_pressure::Step::Done => {
+                            self.check = None;
+                            self.stage = self.after_check;
+                        }
                     }
-                    return Ok(Next::Call(want));
                 }
                 Stage::Control => {
                     self.stage = Stage::Step;
-                    return Ok(Next::Call(Want::new(Callee::Control).args(&CONTROL_BEFORE)));
+                    let mut want = Want::new(Callee::Control).args(&CONTROL_BEFORE);
+                    let flags = std::mem::take(&mut self.divide_flags);
+                    if flags != 0 {
+                        want.mxcsr = Some((u32::MAX, flags));
+                    }
+                    return Ok(Next::Call(want));
                 }
                 Stage::Step => {
                     // `0x311100`, then `0x30fcb0`'s entry.
@@ -1941,6 +1993,12 @@ impl Shell {
                 }
                 Stage::IntegratePairs { island, input } => {
                     let pairs = m.u32(island.wrapping_add(0x5c))?;
+                    if pairs != 0 && !self.key_checked && m.u8(SOLVER_READY)? == 0 {
+                        // `0x31c940`'s first test: the key check while the ready byte is clear,
+                        // then the same stage again.
+                        self.key_checked = true;
+                        return Ok(self.call(Want::new(Callee::SolverKey)));
+                    }
                     if pairs != 0 {
                         // `0x31c100(step, info, pairs, gravity, island, entities, n, constraints, m)`.
                         let w = m.u32(island.wrapping_add(0x20))?.wrapping_add(0xe0);
@@ -2190,8 +2248,10 @@ impl Shell {
                     return Ok(Next::Call(Want::new(Callee::Bodies)));
                 }
                 Stage::PressureAfter => {
-                    self.stage = Stage::Walk;
-                    return Ok(Next::Call(Want::new(Callee::Pressure)));
+                    // `0x146bf0`, inline.
+                    self.check = Some(crate::havok_pressure::Check::new());
+                    self.after_check = Stage::Walk;
+                    self.stage = Stage::Pressure;
                 }
                 Stage::Walk => {
                     monitor_off(m, "after the step")?;
@@ -2523,9 +2583,25 @@ fn solve_island(m: &mut dyn GuestMemory, args: &island_solve::Args) -> Result<()
         let words = SolveWords(&*m);
         let mut journal = sim_havok::mem::Journal::new(&words);
         let fpu = sim_havok::jacobian::Fpu { mxcsr: MXCSR_MASKS, control: X87_CONTROL };
+        // The shell is the solve's only caller, so it counts each island for `havok.islands`
+        // (`solved`, `fallbacks`); without the counts every island reads 0 there.
         match island_solve::solve(&mut journal, args, fpu) {
-            Ok(_) => journal.finish(),
-            Err(reason) => panic!("physics.solve: the island solve declined ({}: {}): 0x31c100 has no lifted fallback, the island {:#x} stops here", reason.name(), island_solve::take_detail(), args.island),
+            Ok(_) => {
+                island_solve::count_solved();
+                journal.finish()
+            }
+            // A named gap: the journal holds the solve's writes until `finish`, so a decline
+            // leaves the guest's words untouched and the island is left unsolved this step.
+            Err(reason) => {
+                island_solve::count(reason);
+                logging::gap!(
+                    std::collections::BTreeMap::new(),
+                    "physics.solve: the island solve declined ({}: {}): 0x31c100 has no lifted fallback, the island {:#x} is left unsolved",
+                    reason.name(),
+                    island_solve::take_detail(),
+                    args.island
+                )
+            }
         }
     };
     for (at, word) in writes {
@@ -2660,6 +2736,17 @@ fn monitor_off(m: &dyn GuestMemory, when: &str) -> Result<(), MemFault> {
     Ok(())
 }
 
+/// The call a pressure check's callout is ([`crate::havok_pressure::Out`]).
+fn pressure_want(out: crate::havok_pressure::Out) -> Want {
+    use crate::havok_pressure::Out;
+    match out {
+        Out::Evict { round, last, step, recent } => Want::new(Callee::Evict).eax(u32::from(last)).ecx(round).args(&[u32::from(step), u32::from(recent), u32::MAX]),
+        Out::Eviction(_) => unreachable!("the shell's check is not staged: the eviction is its callout (lane T4 stages it)"),
+        Out::Teardown => Want::new(Callee::Teardown),
+        Out::Rebuild => Want::new(Callee::Rebuild),
+    }
+}
+
 /// The `World` row: the [`Shell`] over the row's callouts.
 pub const ROW: WorldRow = WorldRow { body: row_body, callees: &CALLEES };
 
@@ -2728,9 +2815,9 @@ mod tests {
     /// Run the shell, answering each call with `answer(call, memory)` as `eax`.
     fn run(g: &mut FakeGuest, mut answer: impl FnMut(&Want, &mut FakeGuest) -> u32) -> Vec<Want> {
         let mut shell = Shell::new(BLOCK);
-        let (mut calls, mut eax) = (Vec::new(), 0);
+        let (mut calls, mut eax): (Vec<Want>, u32) = (Vec::new(), 0);
         loop {
-            match shell.advance(g, eax).unwrap() {
+            match shell.advance(g, eax).unwrap_or_else(|e| panic!("{e:?} after {:?} stage {:?}", calls.iter().map(|c| c.callee).collect::<Vec<_>>(), shell.stage)) {
                 Next::Done => return calls,
                 Next::Call(w) => {
                     eax = answer(&w, g);
@@ -2752,13 +2839,14 @@ mod tests {
         let mut g = guest(WORLD_OBJECT);
         let calls = run(&mut g, |_, _| 0);
         let order: Vec<_> = calls.iter().map(|w| w.callee).collect();
-        assert_eq!(order, [C::Pressure, C::Control, C::Clear, C::Control, C::Overflow, C::Bodies, C::Pressure, C::Next]);
-        assert_eq!(calls[1].args, CONTROL_BEFORE);
-        assert_eq!(calls[3].args, CONTROL_AFTER);
+        assert_eq!(order, [C::Control, C::Clear, C::Control, C::Overflow, C::Bodies, C::Next]);
+        assert_eq!(calls[0].args, CONTROL_BEFORE);
+        assert_eq!(calls[2].args, CONTROL_AFTER);
         // With no call between them, the step's `|= 0x1f80` and the clear's `&= !0x3f` ride one call.
-        assert_eq!(calls[2].mxcsr, Some((!0x3f, 0x1f80 & !0x3f)));
+        assert_eq!(calls[1].mxcsr, Some((!0x3f, 0x1f80 & !0x3f)));
         assert_eq!(calls.iter().filter(|w| w.mxcsr.is_some()).count(), 1, "only the clear carries an MXCSR edit");
-        assert_eq!(calls[8].edi, Some(REC));
+        // The list tail 0x278300 is inline: no call carries the record in edi.
+        assert!(calls.iter().all(|w| w.edi.is_none()));
         // The step's argument: dt and 1 / dt, in the shell's block.
         assert_eq!((g.f32(BLOCK).unwrap(), g.f32(BLOCK + 4).unwrap()), (0.25, 4.0));
         assert_eq!((g.u8(MONITOR_BYTE).unwrap(), g.u8(REC + 0x18).unwrap(), g.u16(WALK_DEPTH).unwrap()), (0, 0, 7));
@@ -2806,7 +2894,8 @@ mod tests {
     fn the_collide_phase_calls_its_passes_in_retails_order() {
         let mut g = guest(WORLD_OBJECT);
         let w = WORLD_OBJECT;
-        let (islands, a, b) = (w + 0x400, 0x0060_3500, 0x0060_3600);
+        g.map(0x0060_6000, 0x1000);
+        let (islands, a, b) = (w + 0x400, 0x0060_3e00, 0x0060_3f00);
         let input = w + 0x800;
         g.put_u32(w + W_ISLANDS, islands).put_u32(islands, a).put_u32(islands + 4, b);
         // One island listener and one step listener, over one table whose slot 1 is the virtual.
@@ -2819,16 +2908,16 @@ mod tests {
         g.put_u32(a + W_ISLAND_WORLD, w).put_u32(b + W_ISLAND_WORLD, other).put_u8(other + W_ADAPTIVE, 1);
         // Empty islands: the passes still read the world's input source, the LIFO
         // object (plenty of room) and the broadphase's table, slot 5 (`+0x14`).
-        let (lifo, broadphase, bp_table) = (0x0048_0200, w + 0x900, w + 0x940);
+        let (lifo, broadphase, bp_table) = (0x0048_0200, 0x0060_6800, 0x0060_6840);
         g.put_u32(0x0048_0118, lifo).put_u32(lifo + 0xc, 0x1000).put_u32(lifo + 8, 0x0049_0000);
         g.put_u32(other + 0xcc, input).put_u32(broadphase, bp_table).put_u32(bp_table + 0x14, 0x0070_0050);
         g.put_u32(w + W_ISLAND_COUNT, 2).put_u32(w + W_PENDING, 3).put_u32(w + W_ISLAND_LISTENERS, 1);
-        g.put_u32(w + W_BROADPHASE, w + 0x900);
+        g.put_u32(w + W_BROADPHASE, broadphase);
         // Three pending pairs (only the first has two islands), one entity in an
         // island to remove, and one constraint whose count falls to 0 and is destroyed.
-        let island = WORLD_OBJECT + 0x400;
+        let island = WORLD_OBJECT + 0xd00;
         let (pairs, e1, e2, removals, object, constraints, con, ent3, table) =
-            (0x0060_3900, 0x0060_3a00, 0x0060_3a40, 0x0060_3a80, 0x0060_3ac0, 0x0060_3b00, 0x0060_3b40, 0x0060_3b80, 0x0060_3bc0);
+            (0x0060_3900, 0x0060_3a00, 0x0060_3a40, 0x0060_3a80, 0x0060_6000, 0x0060_3b00, 0x0060_3b40, 0x0060_3b80, 0x0060_3bc0);
         g.put_u32(w + W_PAIRS, pairs).put_u32(pairs, e1).put_u32(pairs + 4, e2).put_u32(pairs + 8, e1).put_u32(pairs + 12, e1);
         g.put_u32(pairs + 16, e2).put_u32(pairs + 20, e2).put_u32(e1 + 0x44, 0xaa).put_u32(e2 + 0x44, 0xbb);
         // The pairs' islands: every pair is of one island, so no merge runs here (see the merge test).
@@ -2845,6 +2934,7 @@ mod tests {
         g.put_u32(w + W_ITERATIONS, 4).put_f32(w + W_SCALE, 0.5);
         g.put_u32(input, 1).put_u32(input + 4, 2).put_u32(input + 8, 3).put_u32(input + 0xc, 4);
         // A close of the island marks leaves one more pending pair for the second pass.
+        let mut take = lifo_answers();
         let calls = run(&mut g, |call, g| {
             if call.callee == C::Listener && call.args[0] == a {
                 g.put_u32(w + W_PENDING, 2);
@@ -2855,9 +2945,9 @@ mod tests {
                 g.put_u32(w + W_PENDING, 2).put_u32(w + W_REMOVALS_COUNT, 1).put_u32(w + W_CONSTRAINTS_COUNT, 1);
                 g.put_u16(object + 6, 3).put_u16(con + 6, 1).put_u32(object + 0x44, island).put_u32(island + 0x40, 2).put_u32(object + 0x58, 0);
             }
-            0
+            take(call, g)
         });
-        let order: Vec<_> = calls.iter().map(|c| c.callee).take_while(|c| *c != C::Clear).skip(2).collect();
+        let order: Vec<_> = calls.iter().map(|c| c.callee).take_while(|c| *c != C::Clear).skip(1).collect();
         assert_eq!(
             order,
             [
@@ -2868,14 +2958,14 @@ mod tests {
                 C::Destroy,
             ]
         );
-        assert_eq!(calls[2].mxcsr, Some((u32::MAX, 0x1f80)), "the first call after the control word carries the edit");
+        assert_eq!(calls[1].mxcsr, Some((u32::MAX, 0x1f80)), "the first call after the control word carries the edit");
         assert_eq!(calls.iter().filter(|c| c.mxcsr.is_some()).count(), 2);
         let of = |c: C| calls.iter().filter(move |w| w.callee == c).collect::<Vec<_>>();
         let updates = of(C::BroadphaseUpdate);
-        assert_eq!((updates[0].ecx, updates[0].target, updates[0].args.len()), (Some(w + 0x900), 0x0070_0050, 5));
+        assert_eq!((updates[0].ecx, updates[0].target, updates[0].args.len()), (Some(broadphase), 0x0070_0050, 5));
         let listeners = of(C::Listener);
         assert_eq!(listeners.iter().map(|l| l.args.clone()).collect::<Vec<_>>(), [vec![a, BLOCK + STEP_ARGS], vec![b, BLOCK + STEP_ARGS], vec![w, BLOCK + STEP_ARGS]]);
-        assert_eq!(g.u32(island + 0x14).unwrap(), 0u32.wrapping_sub(crate::havok_array::BODY_BYTES), "the island's amount took off the body's bytes");
+        assert_eq!(g.u32(island + 0x14).unwrap(), 0u32.wrapping_sub(2 * crate::havok_array::BODY_BYTES), "the island's amount took off the body's bytes, once per removal pass");
         assert!(of(C::Destroy).iter().all(|d| (d.target, d.ecx, d.args.clone()) == (0x0070_0020, Some(con), vec![1])));
         assert_eq!((g.u32(w + W_PENDING).unwrap(), g.u32(w + W_REMOVALS_COUNT).unwrap(), g.u32(w + W_CONSTRAINTS_COUNT).unwrap()), (0, 0, 0));
         assert_eq!((g.u16(object + 6).unwrap(), g.u16(con + 6).unwrap()), (1, 0));
@@ -3131,6 +3221,27 @@ mod tests {
         while let Next::Call(_) = shell.advance(&mut g, 0).unwrap() {}
     }
 
+    /// The shell is the island solve's only caller, so a decline is counted for `havok.islands`
+    /// before its named stop. The counters are process-wide and only grow, so the test asks for
+    /// growth, not a value.
+    #[test]
+    fn the_shell_counts_an_island_solve_decline_for_the_agent_api() {
+        let declined = || island_solve::fallbacks().0.iter().map(|(_, n)| n).sum::<u64>();
+        let before = declined();
+        let stopped = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let mut g = guest(WORLD_OBJECT);
+            g.map(0x0061_0000, 0x1000);
+            let island = 0x0061_0000;
+            g.put_u32(island + 0x20, WORLD_OBJECT).put_u32(island + 0x5c, 3);
+            let mut shell = Shell::new(BLOCK);
+            (shell.step_world, shell.stage, shell.after_int) = (WORLD_OBJECT, Stage::IntegratePairs { island, input: WORLD_OBJECT + 0x800 }, Stage::Finished);
+            while let Next::Call(_) = shell.advance(&mut g, 0).unwrap() {}
+        }));
+        // Tests run with gaps as panics; a release build logs the gap and carries on.
+        let _ = stopped;
+        assert!(declined() > before, "the decline was not counted");
+    }
+
     /// `0x316b30`: the island's times grow by `dt`; past the first limit it falls by it and the
     /// bodies must all agree, the count in `+0x2c` running to 5 before the island deactivates.
     #[test]
@@ -3224,7 +3335,7 @@ mod tests {
         let destroy = pending.iter().find(|w| w.callee == C::Destroy).unwrap();
         assert_eq!((destroy.target, destroy.ecx, destroy.args.clone()), (0x0070_0020, Some(entries[2]), vec![1]));
         assert_eq!((g.u16(entries[0] + 6).unwrap(), g.u16(entries[1] + 6).unwrap(), g.u16(entries[2] + 6).unwrap()), (1, 1, 0));
-        assert_eq!(g.u32(REC + 0x14).unwrap(), 2, "the cursor stands on the last entry");
+        assert_eq!((g.u32(REC + 0x14).unwrap(), g.u32(REC + 0xc).unwrap()), (u32::MAX, 0), "the tail resets the cursor and count");
     }
 
     #[test]
@@ -3242,7 +3353,7 @@ mod tests {
             if c.entry != 0 {
                 assert!(seen.insert(c.entry), "{} is declared twice", c.name);
             }
-            let virtual_call = [C::Destroy, C::Listener, C::LifoBlock, C::LifoRelease, C::LifoGrow, C::LifoTake, C::Aabb, C::BroadphaseUpdate, C::AgentCollide, C::AgentProcess, C::Listener1, C::LifoAlloc, C::LifoFree]
+            let virtual_call = [C::Destroy, C::Listener, C::LifoBlock, C::LifoRelease, C::LifoGrow, C::LifoTake, C::Aabb, C::BroadphaseUpdate, C::AgentCollide, C::AgentProcess, C::Listener1, C::LifoAlloc, C::LifoFree, C::BroadphaseQuery, C::Quiet, C::QuietRest, C::ConstraintStep, C::EntityStep, C::EntityFinish]
                 .iter()
                 .any(|v| *v as usize == i);
             assert_eq!(virtual_call, c.entry == 0, "only the virtuals have no fixed entry");

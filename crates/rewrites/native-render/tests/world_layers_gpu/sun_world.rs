@@ -1,5 +1,5 @@
 //! The live sun on the world (docs/graphics/dynamic-lighting.md, slices 3
-//! and 4) on invented walls and occluders: the cascades' depth pass over
+//! to 5) on invented walls and occluders: the cascades' depth pass over
 //! the static world and over a caster's mesh, and the lookup a layer-3
 //! program does from the fragment's pixel and depth (`shaders::psh::
 //! SUN_WGSL`, driven here by a test shader with the game's vertex rows).
@@ -46,10 +46,10 @@ fn camera() -> RenderCamera {
 }
 
 #[derive(Default)]
-struct Geometry {
-    p: Vec<[f32; 3]>,
-    n: Vec<[f32; 3]>,
-    i: Vec<u32>,
+pub(crate) struct Geometry {
+    pub(crate) p: Vec<[f32; 3]>,
+    pub(crate) n: Vec<[f32; 3]>,
+    pub(crate) i: Vec<u32>,
 }
 
 impl Geometry {
@@ -72,25 +72,25 @@ impl Geometry {
     }
 
     /// The ground: x and y in `[-20, 20]` at z = 0.
-    fn ground() -> Self {
+    pub(crate) fn ground() -> Self {
         let mut g = Self::default();
         g.quad([[-20.0, -20.0, 0.0], [20.0, -20.0, 0.0], [20.0, 20.0, 0.0], [-20.0, 20.0, 0.0]], [0.0, 0.0, 1.0]);
         g
     }
 
     /// A 4 by 4 by 3 wall block centred on the origin of the ground.
-    fn wall() -> Self {
+    pub(crate) fn wall() -> Self {
         let mut g = Self::default();
         g.cuboid([-2.0, -2.0, 0.0], [2.0, 2.0, 3.0]);
         g
     }
 
-    fn mesh(&self, ctx: &GfxContext) -> SunMesh {
+    pub(crate) fn mesh(&self, ctx: &GfxContext) -> SunMesh {
         SunMesh::new(&ctx.device, &self.p, &self.n, &self.i).unwrap()
     }
 
     /// The world's vertices and indices as the world stage holds them.
-    fn world(&self, ctx: &GfxContext) -> SunGeometry {
+    pub(crate) fn world(&self, ctx: &GfxContext) -> SunGeometry {
         let vertices: Vec<WorldVertex> = self.p.iter().map(|&position| WorldVertex { position, ..Default::default() }).collect();
         let buffer = |label, contents: &[u8], usage| {
             ctx.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some(label), contents, usage })
@@ -110,6 +110,9 @@ const TEST: &str = r#"
 struct View { c0: vec4f, c1: vec4f, c3: vec4f }
 @group(0) @binding(0) var<uniform> view: View;
 struct V { @builtin(position) pos: vec4f }
+// The program's own declaration: SUN_WGSL leaves it to the translator, which
+// shares one with the march.
+var<private> xps_frag: vec4f;
 
 @vertex
 fn vs(@location(0) p: vec3f) -> V {
@@ -126,10 +129,46 @@ fn fs(v: V) -> @location(0) vec4f {
 }
 "#;
 
+/// What an object's lit pass does at a fragment (slice 5): the factor its
+/// diffuse is scaled by, `xps_sun_receive`, for a direct share of `SHARE`
+/// (replaced by the test), written in all three colour channels. The sun's
+/// resources are group 3, as the translator declares them.
+const TEST_RECEIVE: &str = r#"
+struct View { c0: vec4f, c1: vec4f, c3: vec4f }
+@group(0) @binding(0) var<uniform> view: View;
+struct V { @builtin(position) pos: vec4f }
+
+@vertex
+fn vs(@location(0) p: vec3f) -> V {
+    let q = vec4f(p, 1.0);
+    let w = dot(view.c3, q);
+    return V(vec4f(dot(view.c0, q), dot(view.c1, q), 0.5 * w, w));
+}
+
+@fragment
+fn fs(v: V) -> @location(0) vec4f {
+    let k = xps_sun_receive(v.pos, SHARE);
+    return vec4f(k, k, k, 1.0);
+}
+"#;
+
+/// [`render`] for a world pass: the lit fraction of the sun.
+fn lit_fraction(ctx: &GfxContext, ground: &Geometry, world: &Geometry, casters: &[SunMesh], live: bool) -> Vec<u8> {
+    render(ctx, ground, world, casters, live, None)
+}
+
+/// [`render`] for an object pass of direct share `share`: the factor its
+/// vertex-lit diffuse is scaled by.
+fn received(ctx: &GfxContext, ground: &Geometry, world: &Geometry, casters: &[SunMesh], live: bool, share: f32) -> Vec<u8> {
+    render(ctx, ground, world, casters, live, Some(share))
+}
+
 /// Renders the ground `ground` seen from [`camera`], lit by the sun the
 /// cascades hold for `world` and `casters`, and reads the lit fraction
-/// back as one byte a pixel. `live` is the block's sun-term flag.
-fn lit_fraction(ctx: &GfxContext, ground: &Geometry, world: &Geometry, casters: &[SunMesh], live: bool) -> Vec<u8> {
+/// back as one byte a pixel. `live` is the block's sun-term flag. With a
+/// `share`, the fragment is an object's: it takes `xps_sun_receive`
+/// through group 3 instead of the world's lookup through group 1.
+fn render(ctx: &GfxContext, ground: &Geometry, world: &Geometry, casters: &[SunMesh], live: bool, share: Option<f32>) -> Vec<u8> {
     let cam = camera();
     let view = ViewInputs::from_camera(&cam, (SIZE, SIZE));
     let shared = SunShared::new(&ctx.device, &ctx.queue);
@@ -143,7 +182,10 @@ fn lit_fraction(ctx: &GfxContext, ground: &Geometry, world: &Geometry, casters: 
 
     // The test program: group 0 the view rows, group 1 the sun's block,
     // cascades and sampler (the layer-3 program's bindings 9 to 11).
-    let source = format!("{}{TEST}", shaders::psh::SUN_WGSL);
+    let source = match share {
+        None => format!("{}{TEST}", shaders::psh::SUN_WGSL),
+        Some(share) => format!("{}{}", shaders::psh::sun_receive_wgsl(), TEST_RECEIVE.replace("SHARE", &format!("{share:?}"))),
+    };
     let module = ctx.device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("sun test"),
         source: wgpu::ShaderSource::Wgsl(source.into()),
@@ -158,13 +200,17 @@ fn lit_fraction(ctx: &GfxContext, ground: &Geometry, world: &Geometry, casters: 
         }],
     });
     let sun_layout_entries = SunShared::layout_entries();
+    let receive_layout_entries = SunShared::receive_layout_entries();
     let sun_layout = ctx.device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("sun test sun"),
-        entries: &sun_layout_entries[1..],
+        entries: if share.is_some() { &receive_layout_entries[..] } else { &sun_layout_entries[1..] },
     });
+    // The receiving pass's pipeline leaves groups 1 and 2 empty, as an
+    // object program with no textures and no march does.
+    let groups = if share.is_some() { [Some(&rows), None, None, Some(&sun_layout)].to_vec() } else { [Some(&rows), Some(&sun_layout)].to_vec() };
     let layout = ctx.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("sun test"),
-        bind_group_layouts: &[Some(&rows), Some(&sun_layout)],
+        bind_group_layouts: &groups,
         immediate_size: 0,
     });
     let attributes = [wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x3, offset: 0, shader_location: 0 }];
@@ -205,10 +251,11 @@ fn lit_fraction(ctx: &GfxContext, ground: &Geometry, world: &Geometry, casters: 
         entries: &[wgpu::BindGroupEntry { binding: 0, resource: view_buffer.as_entire_binding() }],
     });
     let sun_entries = shared.entries(None);
+    let receive_entries = shared.receive_entries();
     let sun_group = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("sun test sun"),
         layout: &sun_layout,
-        entries: &sun_entries[1..],
+        entries: if share.is_some() { &receive_entries[..] } else { &sun_entries[1..] },
     });
     let positions = ctx.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: Some("sun test ground"),
@@ -250,7 +297,7 @@ fn lit_fraction(ctx: &GfxContext, ground: &Geometry, world: &Geometry, casters: 
         });
         pass.set_pipeline(&pipeline);
         pass.set_bind_group(0, &view_group, &[]);
-        pass.set_bind_group(1, &sun_group, &[]);
+        pass.set_bind_group(if share.is_some() { shaders::psh::SUN_RECEIVE_GROUP } else { 1 }, &sun_group, &[]);
         pass.set_vertex_buffer(0, positions.slice(..));
         pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
         pass.draw_indexed(0..ground.i.len() as u32, 0, 0..1);
@@ -360,4 +407,51 @@ fn a_caster_that_moves_moves_its_shadow() {
     // frame of that tick.
     let again = lit_fraction(&ctx, &ground, &ground, &[wall.mesh(&ctx)], true);
     assert_eq!(at_rest, again);
+}
+
+/// Slice 5: an object's fragment takes the cascades' shadow in proportion to
+/// its record's direct share. Behind the wall a share of 0.6 leaves 0.4 of
+/// the vertex-lit diffuse; in the sun, and for a share of 0, every channel
+/// is 1, so a record with no direct light draws retail's colour.
+#[test]
+fn an_object_fragment_in_shadow_keeps_only_its_ambient_share() {
+    let Some(ctx) = test_gpu() else { return };
+    let mut world = Geometry::ground();
+    let wall = Geometry::wall();
+    world.p.extend(wall.p.iter().copied());
+    world.n.extend(wall.n.iter().copied());
+    world.i.extend(wall.i.iter().map(|i| i + 4));
+    let ground = Geometry::ground();
+    let frame = received(&ctx, &ground, &world, &[], true, 0.6);
+    let shadow = at(&frame, -3.0, 0.0);
+    assert!(shadow.abs_diff(102) <= 3, "1 - 0.6 of 255 behind the wall, got {shadow}");
+    assert!(at(&frame, -4.5, 1.0).abs_diff(102) <= 3, "{}", at(&frame, -4.5, 1.0));
+    for (x, y) in [(-6.5, 0.0), (-3.0, 3.5), (4.0, 0.0)] {
+        assert!(lit(at(&frame, x, y)), "({x}, {y}) is in the sun: {}", at(&frame, x, y));
+    }
+    // A share of one is the whole diffuse in shadow, of zero none.
+    let full = received(&ctx, &ground, &world, &[], true, 1.0);
+    assert!(shadowed(at(&full, -3.0, 0.0)), "{}", at(&full, -3.0, 0.0));
+    let none = received(&ctx, &ground, &world, &[], true, 0.0);
+    assert!(none.iter().all(|&v| lit(v)), "a record with no direct light is never shadowed: {:?}", none.iter().min());
+}
+
+/// A view with the sun's block off (the Lighting row not Dynamic, the
+/// ocean's mirror) leaves an object's colour untouched whatever its share,
+/// and a caster mesh shades an object as the static world does.
+#[test]
+fn an_object_takes_no_shadow_with_the_sun_off_and_the_casters_shade_it() {
+    let Some(ctx) = test_gpu() else { return };
+    let ground = Geometry::ground();
+    let wall = Geometry::wall();
+    let mut both = Geometry::ground();
+    both.p.extend(wall.p.iter().copied());
+    both.n.extend(wall.n.iter().copied());
+    both.i.extend(wall.i.iter().map(|i| i + 4));
+    let off = received(&ctx, &ground, &both, &[], false, 1.0);
+    assert!(off.iter().all(|&v| lit(v)), "the block's flag off draws retail's colour");
+    let cast = received(&ctx, &ground, &ground, &[wall.mesh(&ctx)], true, 0.6);
+    let in_world = received(&ctx, &ground, &both, &[], true, 0.6);
+    let differing = cast.iter().zip(&in_world).filter(|(a, b)| a.abs_diff(**b) > 2).count();
+    assert_eq!(differing, 0, "a caster and the same geometry in the world shade an object differently");
 }

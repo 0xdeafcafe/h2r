@@ -64,3 +64,14 @@ test-group = 'shared-fixture'
 [[profile.xtask.overrides]]
 filter = 'binary_id(emit::direct) | binary_id(emit::native_x87) | binary_id(kernel::preempt) | binary_id(perf::end_to_end)'
 test-group = 'shared-fixture'
+
+# The builtin differential prints a "N cases match" line per ported
+# evaluator (hs_differential/builtins.rs); show them on a pass, so a lane
+# can see the cases ran.
+[[profile.default.overrides]]
+filter = 'test(the_rust_builtin_bodies_match_their_lifted_evaluators)'
+success-output = "final"
+
+[[profile.xtask.overrides]]
+filter = 'test(the_rust_builtin_bodies_match_their_lifted_evaluators)'
+success-output = "final"

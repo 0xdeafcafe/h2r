@@ -556,7 +556,9 @@ fn open_dialog(
 
 fn original(rt: &runtime::Runtime, addr: u32) -> Option<Arc<OriginalHandler>> {
     let o = rt.resolve_original(addr);
-    if o.is_none() {
+    // A runtime with no image is the plan-only build of the registry: the
+    // wrappers replace nothing, so the plan loses nothing by skipping them.
+    if o.is_none() && rt.has_generated() {
         crate::say_once(format!("layouts: no generated entry at {addr:#x}; hook skipped"));
     }
     o.map(Arc::new)

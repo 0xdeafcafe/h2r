@@ -362,6 +362,32 @@ impl LocationRecord {
     pub fn set_emission(&mut self, v: f32) {
         put32(&mut self.raw, 0x1c, v.to_bits());
     }
+    pub fn set_first(&mut self, v: u32) {
+        self.set_word(4, v);
+    }
+    pub fn set_last(&mut self, v: u32) {
+        self.set_word(8, v);
+    }
+    pub fn set_next(&mut self, v: u32) {
+        self.set_word(0xc, v);
+    }
+    /// `+3`: the colour byte, drawn at creation.
+    pub fn byte3(&self) -> u8 {
+        self.raw[3]
+    }
+    /// `+2`: the byte the fade's caller stores (non-zero: full emission).
+    pub fn byte2(&self) -> u8 {
+        self.raw[2]
+    }
+    /// `+0x10`: where the location is (the place's position).
+    pub fn position(&self) -> [f32; 3] {
+        [f(&self.raw, 0x10), f(&self.raw, 0x14), f(&self.raw, 0x18)]
+    }
+    pub fn set_position(&mut self, v: [f32; 3]) {
+        for (i, c) in v.iter().enumerate() {
+            put32(&mut self.raw, 0x10 + 4 * i, c.to_bits());
+        }
+    }
 }
 
 impl Image for LocationRecord {

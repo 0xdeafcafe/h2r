@@ -81,7 +81,7 @@ pub struct Lane2Tags {
 impl Lane2Tags {
     /// Reads the character tag at `at` (`char` group, slot `index`).
     pub fn read_char(&mut self, src: &dyn TagBytes, index: u16, at: u32) -> Result<(), Fault> {
-        let head = bytes(src, at, 0xe8)?;
+        let head = bytes(src, at, 0xec)?; // through the block at 0xe4 (its address at 0xe8)
         let mut blocks = BTreeMap::new();
         for &(off, stride) in CHAR_BLOCKS {
             let count = i32_at(&head, off as usize);

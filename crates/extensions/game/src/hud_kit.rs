@@ -33,7 +33,9 @@
 //! **scale** answer ([`scale_factors`]) scales a kit widget's basis by
 //! `motion::scale_at`; until it has been asked for a kit widget
 //! ([`EFFECTS_SEEN`]) the ending is the plain one.
-//! 4. **String**: the value's text, in the element's font.
+//! 4. **String**: the value's text, in the element's font, on one line (the
+//!    walk shapes a seam's string in the measure's room:
+//!    `render_bridge::native_hud::walk`).
 //! 5. **Crop**: a cropped widget's sprite bounds are narrowed to its crop
 //!    ([`crop_sprite`]).
 //! 6. **Channels**: the prompt through the user's prompt fields while the

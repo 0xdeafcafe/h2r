@@ -1,6 +1,6 @@
 //! The base HUD's feed (docs/game/game-types-without-carriers.md, "The
-//! display"): on a record on the script index no retail engine draws the
-//! score or the clock, so the HUD kit's `base` HUD
+//! display"): in a Party game, alone of the games on the script index,
+//! nothing else draws the score or the clock, so the HUD kit's `base` HUD
 //! (`hud_kit_core::views::objective::base`) shows them for each local
 //! player: the score under the script's `points` label, with the score
 //! limit when the record has one, and the time left when it is timed.
@@ -11,11 +11,14 @@
 //! each tick; the label is the running script's header (`rules::feature::points_label`).
 //! A machine that runs no script (a guest in a Live game) has no header to
 //! read and says [`DEFAULT_LABEL`]. Every other game, and a viewer with no
-//! player, and a Firefight record's game, hide both lines. The objective HUDs' feed is the script HUD
-//! feed's (`rules::world::hud`), not this one.
+//! player, hides both lines ([`shows`]): the seven retail types have
+//! retail's own score plate, bottom right, and Firefight and Siege a block
+//! of the kit's above it with a clock of their own. The objective HUDs'
+//! feed is the script HUD feed's (`rules::world::hud`), not this one.
 
 use std::sync::Arc;
 
+use ::rules::types::Type;
 use guest_layout::GuestMemory;
 use hud_kit_core::model::{Value, Values};
 use hud_kit_core::views::objective::{Base, base};
@@ -44,7 +47,8 @@ pub fn state(points: &str, score: i32, limit: i32, ticks_left: i32, rate: i32) -
     }
 }
 
-/// Both lines hidden: no script game, or a viewer with no player.
+/// Both lines hidden: a game the base HUD does not [`shows`] in, or a
+/// viewer with no player.
 pub fn hidden() -> Values {
     let mut v = Values::default();
     v.set(base::SCORE, Value::hidden());
@@ -68,8 +72,8 @@ fn score_of(m: &dyn GuestMemory, slot: u8) -> i32 {
     guest::player_score(m, slot).unwrap_or(0)
 }
 
-/// Whether the active record is on the script index and runs a script: a
-/// Firefight record is on it too, and the Firefight HUD's score plate
+/// Whether the active record is on the script index and names no Firefight:
+/// a Firefight record is on it too, and the Firefight HUD's score plate
 /// shows its score (`crate::firefight::hud`).
 pub fn on_script_index(m: &dyn GuestMemory) -> bool {
     guest::engine_index(m).ok().flatten() == Some(i32::from(::rules::SCRIPT_INDEX))
@@ -78,12 +82,37 @@ pub fn on_script_index(m: &dyn GuestMemory) -> bool {
         })
 }
 
+/// Whether the base HUD shows in a game whose script is of the type `ty`:
+/// none of the types that have a score plate of their own. The seven
+/// retail types have retail's, bottom right: the HUD's widgets read no
+/// engine (docs/game/notes/2026-11-24-game-type-engine-reads.md, "The HUD
+/// and the scoreboard"), so the game draws it on the script index as on a
+/// retail record. Firefight and Siege have a block of the kit's above it
+/// with a clock of their own (`crate::firefight::hud`,
+/// `hud_kit_core::views::objective::siege`). A game whose type reads
+/// neither way shows none: the script index's template is Slayer's, so
+/// such a record is filed as a retail game's
+/// (`crate::community_variants::filed_type`).
+pub fn shows_type(ty: Option<Type>) -> bool {
+    ty.is_some_and(|ty| !ty.is_retail() && !matches!(ty, Type::Firefight | Type::Siege))
+}
+
+/// Whether the base HUD shows in the game now: a record on the script
+/// index ([`on_script_index`]) whose script is of a type with no score
+/// plate of its own ([`shows_type`]).
+pub fn shows(m: &dyn GuestMemory) -> bool {
+    on_script_index(m) && shows_type(super::feature::game_type(m))
+}
+
 /// The values for the viewer at roster slot `slot` (None: no player), as
-/// the game now stands.
+/// the game now stands: both lines hidden unless the base HUD [`shows`].
 pub fn values(m: &dyn GuestMemory, label: Option<&str>, slot: Option<u8>) -> Values {
-    let Some(slot) = slot.filter(|_| on_script_index(m)) else {
-        return hidden();
-    };
+    slot.filter(|_| shows(m))
+        .map_or_else(hidden, |slot| fed(m, label, slot))
+}
+
+/// The values for the viewer at roster slot `slot`, the base HUD shown.
+fn fed(m: &dyn GuestMemory, label: Option<&str>, slot: u8) -> Values {
     let s = state(
         label.unwrap_or(DEFAULT_LABEL),
         score_of(m, slot),
@@ -100,7 +129,7 @@ struct FeedFeature {
 
 impl hooks::Feature for FeedFeature {
     fn manifest(&self) -> hooks::Manifest {
-        hooks::Manifest::new(FEED, "Score and clock of a script game on the HUD kit")
+        hooks::Manifest::new(FEED, "Score and clock of a Party game on the HUD kit")
             .doc("docs/game/game-types-without-carriers.md")
             .presentation_only()
     }
@@ -113,9 +142,15 @@ impl hooks::Feature for FeedFeature {
             let mem = o.guest();
             let m: &dyn GuestMemory = &*mem;
             let slots = crate::firefight::hud::local_slots(m).unwrap_or_default();
-            let label = super::feature::points_label();
+            // The game's, read once a tick: whether the HUD shows and what
+            // a point is called.
+            let shown = shows(m);
+            let label = shown.then(super::feature::points_label).flatten();
             for (user, slot) in slots.iter().enumerate() {
-                let values = values(m, label.as_deref(), *slot);
+                let values = match slot.filter(|_| shown) {
+                    Some(slot) => fed(m, label.as_deref(), slot),
+                    None => hidden(),
+                };
                 if user == 0 {
                     handle.publish(values);
                 } else {
@@ -176,5 +211,22 @@ mod tests {
         let v = hidden();
         assert_eq!(text(&v, base::SCORE), None);
         assert_eq!(text(&v, base::TIME), None);
+    }
+
+    /// A Party game alone has no score plate of its own: the seven retail
+    /// types have retail's, Firefight and Siege a block of the kit's, and a
+    /// game whose type does not read has none to show either.
+    #[test]
+    fn a_party_game_alone_shows_the_base_hud() {
+        for row in ::rules::types::TABLE {
+            assert_eq!(
+                shows_type(Some(row.ty)),
+                row.ty == Type::Party,
+                "{}",
+                row.name
+            );
+        }
+        assert!(shows_type(Some(Type::Party)));
+        assert!(!shows_type(None));
     }
 }

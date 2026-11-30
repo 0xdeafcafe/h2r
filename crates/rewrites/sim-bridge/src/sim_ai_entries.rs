@@ -25,17 +25,32 @@ use sim_world::{Rng, Tick};
 
 use crate::sim_ai_host::GuestHost;
 
-/// The entries the AI row or a lifted allocation keeps: not hooked.
-const NOT_INSTALLED: [u32; 2] = [0x001c_83c0, 0x0025_c170];
+/// The entries the AI row, a lifted allocation or a guest-side feature keeps: not hooked. `1c79e0`
+/// stays the guest's because the Firefight feature hooks inside it (`0x1c79e9`,
+/// `guest_layout::points::ai_gates`); its port is `sim_ai::lifecycle::f1c79e0`.
+const NOT_INSTALLED: [u32; 3] = [0x001c_83c0, 0x0025_c170, 0x001c_79e0];
 
 /// The point of each installed entry, by address.
-const POINTS: [&Point; 6] = [
+const POINTS: [&Point; 19] = [
     &points::AI_ACTOR_FOUND,
     &points::AI_SCRIPT_TIMER,
     &points::AI_TARGET_REPORT,
     &points::AI_PROP_REF_OF,
     &points::AI_CLUMP_PROP,
     &points::AI_TARGET_SCORE,
+    &points::AI_PLAYER_NOTICE,
+    &points::AI_PLAYER_NOTICE_ACTOR,
+    &points::AI_ACTOR_RESET,
+    &points::AI_ACTOR_CLEAR_REFS,
+    &points::AI_ACTOR_DAMAGE_NOTE,
+    &points::AI_CHARACTER_FLAGS,
+    &points::AI_PROP_REF_TAKE,
+    &points::AI_PROP_REFS_SWEEP,
+    &points::AI_SWARM_OBJECT_DROP,
+    &points::AI_SWARM_OBJECTS_CLEAR,
+    &points::AI_MAP_DISPOSE,
+    &points::AI_RECORDED_NEW_MAP,
+    &points::AI_RECORDED_DISPOSE_MAP,
 ];
 
 fn point_of(addr: u32) -> &'static Point {
@@ -60,7 +75,7 @@ fn reg(e: &guest_layout::entry::Regs, r: Reg) -> u32 {
 }
 
 /// One call of an entry: the typed port over the guest's stores.
-pub async fn run_entry(cx: Cx, sig: Sig, thunk: Thunk) -> EntryResult {
+pub async fn run_entry(cx: Cx, sig: Sig, thunk: Thunk, needs_tags: bool) -> EntryResult {
     let entry = cx.entry();
     let mut args = Args::none();
     for &r in sig.regs {
@@ -95,7 +110,9 @@ pub async fn run_entry(cx: Cx, sig: Sig, thunk: Thunk) -> EntryResult {
         let rng = engine::players_seam::read_seed(m).unwrap_or_else(|e| panic!("sim-ai entry: the stream: {e:?}"));
         (rng, Tick::new(now, rate.max(0) as u32))
     });
-    let tags = cx.read(|m| sim_ai::guest::tags(m));
+    // The map lifecycle slots run at a map load and dispose, before (or without) the AI's tags:
+    // a multiplayer map has none to read. They read no tag, so they get empty views.
+    let tags = if needs_tags { cx.read(|m| sim_ai::guest::tags(m)) } else { std::sync::Arc::new(sim_ai::tags::AiTags::default()) };
     let nav = Nav::default();
     let mut rng: Rng = rng;
     let mut host = GuestHost::new(cx.clone());
@@ -135,15 +152,17 @@ pub async fn run_entry(cx: Cx, sig: Sig, thunk: Thunk) -> EntryResult {
 pub(crate) fn install(b: &mut Builder) {
     // The functions the ports call that stay the guest's.
     b.calls_guest_slice(engine::ai_update::callees::ADDRESSES);
+    b.calls_guest_slice(sim_ai::lifecycle::GUEST_CALLS);
     for (_, entries) in sim_ai::all_entries() {
         for e in entries {
             if NOT_INSTALLED.contains(&e.addr) {
                 continue;
             }
             let (sig, thunk) = (e.sig, e.call);
+            let needs_tags = !sim_ai::lifecycle::PORTS.iter().any(|(at, _)| *at == e.addr);
             let label: &'static str = Box::leak(format!("sim-ai: {:#x}", e.addr).into_boxed_str());
             let hook =
-                b.raw().implement_async(point_of(e.addr), label, move |cx| -> EntryFuture { Box::pin(run_entry(cx, sig, thunk)) });
+                b.raw().implement_async(point_of(e.addr), label, move |cx| -> EntryFuture { Box::pin(run_entry(cx, sig, thunk, needs_tags)) });
             if e.is_replaces_guest() {
                 hook.replaces_guest();
             }

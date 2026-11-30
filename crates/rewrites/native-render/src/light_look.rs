@@ -190,6 +190,10 @@ pub enum LightStage {
     DepthShadow,
     /// Engine texture 8: the filtered colour-mask shadow map.
     ColourMask,
+    /// Engine textures 2 and 3: render target 1 as the frame graph holds
+    /// it, sampled in place ([`crate::stage::Stage::samples`]); the
+    /// light's draw takes it from `LightDraw::target_view`.
+    Target1,
 }
 
 /// One implementation of a lit material's pass for one light.
@@ -237,7 +241,7 @@ pub enum LightRefusal {
     /// It reads engine inputs nobody supplies here.
     Reads(InputReads),
     /// A stage samples another engine texture (13 and 8, the shadow maps,
-    /// among them).
+    /// among them; 2 and 3 are [`LightStage::Target1`]).
     EngineTexture(u8),
     UnsetSlot(u8),
     DefaultTexture,
@@ -341,6 +345,7 @@ pub fn animated_light_look(
             Some(TextureSource::Engine(1)) => LightStage::Normalization,
             Some(TextureSource::Engine(9)) => LightStage::Attenuation,
             Some(TextureSource::Engine(10)) => LightStage::Gel,
+            Some(TextureSource::Engine(2 | 3)) => LightStage::Target1,
             Some(TextureSource::Engine(id)) => return Err(LightRefusal::EngineTexture(id)),
             Some(TextureSource::UnsetSlot(s)) => return Err(LightRefusal::UnsetSlot(s)),
             Some(TextureSource::Default) => return Err(LightRefusal::DefaultTexture),
@@ -428,7 +433,8 @@ pub fn stage_dim(stage: LightStage) -> Option<TextureDim> {
         LightStage::Bitmap { .. }
         | LightStage::Gel
         | LightStage::DepthShadow
-        | LightStage::ColourMask => Some(TextureDim::D2),
+        | LightStage::ColourMask
+        | LightStage::Target1 => Some(TextureDim::D2),
         LightStage::Normalization => Some(TextureDim::Cube),
         LightStage::Attenuation => Some(TextureDim::D3),
     }
@@ -472,6 +478,10 @@ fn compile(
     fetch: [shaders::vsh::InputFetch; 16],
     model: bool,
 ) -> Result<LightProgram, String> {
+    // A stage addressed as `BORDER` reads its border colour in the shader
+    // (`crate::program::border_scope`): a light's attenuation volume is
+    // bordered.
+    let _border = crate::program::border_scope();
     let t = translate_pass(&PassParts {
         microcode,
         pixel_shader: &look.pixel_shader,
@@ -489,9 +499,10 @@ fn compile(
         shadow: [None; 4],
         sharp_shadow: 0,
         sun_stage: None,
+        sun_receive: false,
         view: crate::program::ViewGiven::game_view("lights"),
     })?;
-    crate::program::pixel_parity(&t.def, &look.stage_states, t.dims.map(|d| d.is_some()))?;
+    crate::program::pixel_parity_with(&t.def, &look.stage_states, t.dims.map(|d| d.is_some()), true)?;
     // The frame is uploaded before the material binds its constants. Our
     // per-light upload supplies all nine rows together.
     if look.vertex_constants.iter().any(|r| {
@@ -908,6 +919,16 @@ pub(crate) mod tests {
                 ints: 1 << 6
             })
         );
+    }
+
+    /// Engine textures 2 and 3 are render target 1, which the draw samples
+    /// in place.
+    #[test]
+    fn engine_textures_2_and_3_are_render_target_1() {
+        for id in [2, 3] {
+            let m = material(DIFFUSE_LAYER, vec![implementation(1, TextureSource::Engine(id))]);
+            assert_eq!(light_look(&m, DIFFUSE_LAYER, 1).unwrap().textures[3], LightStage::Target1, "{id}");
+        }
     }
 
     /// A driven state from the instance's scalar 21 fits; one from the

@@ -493,7 +493,8 @@ HUD's contract with the script:
 
 A banner is timed by the kit from the moment its text changes
 (`BANNER_TICKS`), so a script shows it for two ticks and hides it. The
-`base` HUD is not fed from a script; its feed is slice GE5 of
+`base` HUD is not fed from a script, and shows in a Party game alone;
+its feed is slice GE5 of
 [game-types-without-carriers.md](game-types-without-carriers.md).
 
 ### Physics

@@ -377,7 +377,7 @@ pub fn objects(mem: &dyn GuestRead, entries: &[Entry], builder: &mut SceneBuilde
                     continue;
                 }
             }
-            builder.push_part_flagged(instance, slot as u32, part.key, 3, part.flags, part.subparts.clone(), &rows)?;
+            builder.push_part_emitted(instance, slot as u32, part.key, 3, part.flags, part.subparts.clone(), part.emissions.clone(), &rows)?;
             out.parts += 1;
         }
     }
@@ -416,6 +416,7 @@ mod tests {
             index_count: 3,
             flags: PartFlags::NONE,
             subparts: None,
+            emissions: None,
         }
     }
 

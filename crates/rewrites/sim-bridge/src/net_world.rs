@@ -5,8 +5,9 @@
 //! the layer and writes the bodies from the same stores.
 //!
 //! ```text
-//!  ObjectTable  ── object type ──> entity type     biped 9, vehicle 12, weapon 14,
-//!                                                  equipment and garbage 10, projectile 13
+//!  ObjectTable  ── object type ──> entity type     [`entity_type`]: biped 9, vehicle 12 (a child 15),
+//!                                                  weapon 14, equipment and garbage 10, projectile 13,
+//!                                                  scenery and crate 11, machine and control 16
 //!               ── body digest ──> mark_dirty      (every field: a changed body)
 //!               ── bound centre, driver ──> Target, driven
 //!  PlayersState ── machine id ──> machine          the host's own is not a view
@@ -21,14 +22,13 @@
 //! ([`NetWorld::set_definitions`]); a capture that needs one without it
 //! panics by name.
 //!
-//! Every entity type retail registers has a writer: types 9, 10, 12, 13 and
-//! 14 from their object types (above); generic (11), turret (15) and device
-//! (16) from an object the caller gives the type with [`NetWorld::attach`]
-//! (a device's fractions through [`NetWorld::set_device`]); and the engine
+//! Every entity type retail registers has a writer: types 9 to 16 from their
+//! object types ([`entity_type`]; a device's fractions through
+//! [`NetWorld::set_device`]), and an object the caller gives a type with
+//! [`NetWorld::attach`] overrides the mapping; and the engine
 //! globals (0 to 5), game-engine player (6), statborg (7) and breakable
 //! group (8) from a [`Record`] the owner of that state gives
-//! ([`NetWorld::set_record`], `records.rs`). Which retail object types get
-//! entities 11, 15 and 16 is not read, so no object type maps to them yet.
+//! ([`NetWorld::set_record`], `records.rs`).
 //!
 //! What is not mapped is a panic by name, at the body that needs it:
 //!
@@ -62,8 +62,12 @@ use sim_objects::{ObjectCore, ObjectRecord, ObjectTable, UnitPart};
 use sim_players::PlayersState;
 
 mod capture;
+mod receive;
 mod records;
+mod units;
 pub use capture::{Definitions, NoDefinitions};
+pub use receive::{NoReceiveEnv, ReceiveEnv, WorldReceiver};
+pub use units::{MovingScales, NoUnitEnv, TriggerRecord, UnitEnv, WeaponShape, WorldUnits};
 pub use records::Record;
 
 /// Entity types (`docs/game/notes/ai-networking.md`, "Entity types").
@@ -87,15 +91,36 @@ const ANGULAR_AT: usize = 0x94;
 /// The player's eye needs a zoom; `0xff` is none.
 const NO_ZOOM: u8 = 0xff;
 
-/// The entity type an object type replicates as, or `None` for content that
-/// is the same on every machine.
-pub fn entity_type(object_kind: u8) -> Option<u16> {
-    match object_kind {
+/// The entity type an object replicates as, or `None` for content that is
+/// the same on every machine (`0xb5990`, a jump table over the definition
+/// tag's object type and the "top level" flag its caller `0xa7970` passes:
+/// 1 for the object a creation names, 0 for the children it walks).
+///
+/// | Object type | Entity type |
+/// |---|---|
+/// | biped | unit (9) |
+/// | vehicle | vehicle (12) at the top level, turret (15) as a child |
+/// | weapon | weapon (14) at the top level, none as a child (a unit's carried weapon) |
+/// | equipment, garbage | item (10) |
+/// | projectile | projectile (13) |
+/// | scenery | generic (11) when [`Definitions::scenery_replicates`], else none |
+/// | machine, control | device (16) |
+/// | crate | generic (11) |
+/// | everything else | none |
+///
+/// An object has a parent exactly when it is a child here (**S**: retail's
+/// flag is the walk's, and a walk reaches a child through its parent).
+pub fn entity_type(rec: &ObjectRecord, defs: &dyn Definitions) -> Option<u16> {
+    let top_level = rec.field(ObjectCore::PARENT).is_none();
+    match rec.kind {
         0 => Some(TYPE_UNIT),
-        1 => Some(TYPE_VEHICLE),
-        2 => Some(TYPE_WEAPON),
+        1 => Some(if top_level { TYPE_VEHICLE } else { TYPE_TURRET }),
+        2 => top_level.then_some(TYPE_WEAPON),
         3 | 4 => Some(TYPE_ITEM),
         5 => Some(TYPE_PROJECTILE),
+        6 => defs.scenery_replicates(rec.body_u32(0x00)).then_some(TYPE_GENERIC),
+        7 | 8 => Some(TYPE_DEVICE),
+        11 => Some(TYPE_GENERIC),
         _ => None,
     }
 }
@@ -164,6 +189,8 @@ pub struct WorldBodies<'a> {
     pub records: &'a HashMap<u32, Record>,
     /// The sorted weapon definition ids a unit's slot codes index.
     pub weapon_ids: &'a [u32],
+    /// The definitions behind the object-type mapping.
+    pub defs: &'a dyn Definitions,
     /// The width of an id on the wire (the table's).
     pub wire: IdWire,
 }
@@ -194,7 +221,7 @@ impl WorldBodies<'_> {
             .objects
             .by_raw(raw)
             .unwrap_or_else(|| panic!("sim-net bridge: entity {id:#x}'s object {raw:#x} is gone from the objects store"));
-        let kind = self.attached.get(&id).copied().or_else(|| entity_type(rec.kind)).unwrap_or_else(|| panic!("sim-net bridge: entity {id:#x} is an object of type {}", rec.kind));
+        let kind = self.attached.get(&id).copied().or_else(|| entity_type(rec, self.defs)).unwrap_or_else(|| panic!("sim-net bridge: entity {id:#x} is an object of type {}", rec.kind));
         let object = shared_object(rec);
         // The mask's bits past the type's fields mean nothing: they count as sent.
         let (result, fields) = match kind {
@@ -223,9 +250,13 @@ impl WorldBodies<'_> {
                 let d = Device { object, f90, f94 };
                 (device::encode_device(&d, dirty, reserve, false, self.space, w), (1u32 << (10 + device::DEVICE_FIELDS)) - 1)
             }
-            other => panic!(
-                "sim-net bridge: entity {id:#x} of type {other} is an object, and type {other} is written from a record (`set_record`)"
-            ),
+            // A named gap: the entity writes nothing this pass.
+            other => {
+                return logging::gap!(
+                    false,
+                    "sim-net bridge: entity {id:#x} of type {other} is an object, and type {other} is written from a record (`set_record`); it is not written"
+                );
+            }
         };
         match result {
             Ok(Some(enc)) => {
@@ -274,16 +305,19 @@ pub enum Mode {
 }
 
 /// The switch from the lifted distributed server to the layer. A mode the
-/// layer cannot carry yet panics with what it lacks; nothing falls back to
+/// layer cannot carry yet is a named gap: it logs what it lacks and the run
+/// carries on (what the layer does not do is not done); nothing falls back to
 /// the lifted group.
 pub fn require_built(mode: Mode) {
     match mode {
-        Mode::Coop => panic!(
+        Mode::Coop => logging::gap!(
+            (),
             "sim-net: co-op on the layer needs script, cutscene, checkpoint and device replication, host migration of AI and script state, \
              late join, the unit, item and weapon own fields, control forwarding and the session messages (docs/live/netcode-options.md)"
         ),
-        Mode::Multiplayer => panic!(
-            "sim-net: multiplayer on the layer needs control forwarding (0x69a00), the receive side (0x8a460, the apply routines), \
+        Mode::Multiplayer => logging::gap!(
+            (),
+            "sim-net: multiplayer on the layer needs control forwarding (0x69a00), the receive side's creation (0x8a460) and the applier (0xaa260), \
              the budget's driver (0x78ac0), the session messages (0xac800 to 0xb2cc0) and the unit, item and weapon own fields \
              (docs/live/netcode-options.md)"
         ),
@@ -340,7 +374,7 @@ impl NetWorld {
     /// Makes an object an entity of a type its object type does not give:
     /// generic (11), turret (15) or device (16). Its shared fields come from
     /// the objects store like any other; a device's fractions from
-    /// [`NetWorld::set_device`]. Which retail objects are these is not read.
+    /// [`NetWorld::set_device`]. Retail maps device (16) objects itself ([`entity_type`]); this overrides it.
     pub fn attach(&mut self, objects: &ObjectTable, raw: u32, kind: u16) -> u32 {
         assert!(
             matches!(kind, TYPE_GENERIC | TYPE_TURRET | TYPE_DEVICE),
@@ -431,6 +465,19 @@ impl NetWorld {
         self.machines.get(machine).copied()
     }
 
+    /// The producer's answers over the stores ([`sim_net::producer::Units`]):
+    /// the packers' tail, the moving test, the player's unit and the tied
+    /// lookup (the control producer row of docs/live/netcode-options.md).
+    pub fn units<'a>(&'a self, objects: &'a mut ObjectTable, players: &'a PlayersState, env: &'a dyn UnitEnv) -> WorldUnits<'a> {
+        WorldUnits { objects, players, by_entity: &self.by_entity, env }
+    }
+
+    /// The receive side's apply of a state record to a unit
+    /// ([`sim_net::apply::Receiver`]).
+    pub fn receiver<'a>(&'a self, objects: &'a ObjectTable, env: &'a mut dyn ReceiveEnv) -> WorldReceiver<'a> {
+        WorldReceiver { objects, by_entity: &self.by_entity, env }
+    }
+
     /// The entity an object replicates as.
     pub fn entity_of(&self, object: u32) -> Option<u32> {
         self.by_object.get(&object).copied()
@@ -441,7 +488,7 @@ impl NetWorld {
             return Some(id);
         }
         let rec = objects.by_raw(raw)?;
-        let kind = self.attached_raw.get(&raw).copied().or_else(|| entity_type(rec.kind))?;
+        let kind = self.attached_raw.get(&raw).copied().or_else(|| entity_type(rec, &*self.defs))?;
         assert!(depth < 8, "sim-net bridge: object {raw:#x} has a chain of attachments deeper than 8");
         let parent = rec.field(ObjectCore::PARENT);
         let parent = if parent.is_none() { None } else { self.ensure(objects, parent.raw(), depth + 1) };
@@ -459,7 +506,7 @@ impl NetWorld {
         let by_object = &self.by_object;
         let entity_of = |raw: u32| by_object.get(&raw).copied();
         let facts = capture::Facts { objects, defs: &*self.defs, entity_of: &entity_of };
-        match entity_type(rec.kind) {
+        match entity_type(rec, &*self.defs) {
             Some(TYPE_UNIT) => capture::unit(self.units.entry(id).or_default(), rec, &facts),
             Some(TYPE_ITEM | TYPE_PROJECTILE) => capture::item(self.items.entry(id).or_default(), rec),
             Some(TYPE_WEAPON) => capture::weapon(self.weapons.entry(id).or_default(), rec, &*self.defs),
@@ -475,7 +522,7 @@ impl NetWorld {
         let mut live = HashSet::new();
         for (h, rec) in objects.iter() {
             let raw = h.raw();
-            if entity_type(rec.kind).is_none() && !self.attached_raw.contains_key(&raw) {
+            if entity_type(rec, &*self.defs).is_none() && !self.attached_raw.contains_key(&raw) {
                 continue;
             }
             live.insert(raw);
@@ -555,6 +602,7 @@ impl NetWorld {
             devices: &self.devices,
             records: &self.records,
             weapon_ids: &self.weapon_ids,
+            defs: &*self.defs,
             wire: IdWire::of(self.layer.limits()),
         };
         self.layer.step(tick, now, &mut bodies)

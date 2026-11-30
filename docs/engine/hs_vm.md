@@ -307,7 +307,12 @@ and stay `UnsupportedCustom`.
 
 `GuestEngine::call` runs `hs_runtime::builtins::run` on the call's evaluator
 address. A hit runs the body over guest memory inside the segment: no parked
-pass, no mirror, no guest call. A miss on a hooked or rebound evaluator
+pass, no mirror, no guest call. A body that needs the object delete
+(`0xb8540`), which makes guest calls, stops at it (`Outcome::Delete`): the
+adapter parks the pass, `hs_runtime::finish` runs `sim_objects::object_delete`
+over the segment's `Cx`, then runs the body again until it ends. Such a body
+is a loop whose passes repeat idempotently up to the delete
+(`cinematic_start`'s sweep). A miss on a hooked or rebound evaluator
 (`builtins::runs_in_guest`: the list under the ported table, and any
 evaluator outside `0x0029ed00..0x002ae000`) parks and runs it in the guest.
 Any other miss is a named gap (`builtins::gap`, `logging::gap!`): it logs
@@ -363,7 +368,7 @@ Ported evaluators (each read against `h2 disasm`):
 | `camera` | `0x2a8bd0` | `camera_time` (the clock times the tick length times 30, `fistp`, low short) |
 | | `0x2a8dc0`, `0x2a8e70`, `0x2a2f50` | `pvs_set_object`, `pvs_clear`, `texture_camera_off` |
 | | `0x2ab400`, `0x2ac620` | `cinematic_set_far_clip_distance`, `rasterizer_bloom_override` |
-| `cinematic` | `0x2a9740`, `0x2a9760`, `0x2a9780`, `0x2a97a0`, `0x2a9810`, `0x2ac3e0` | `cinematic_start` (`0x13bff0`: scene, input, dialogue and cinematic bytes, the projectile sweep `0xf8190`, render and game bytes, ambience on, shadows off; the sweep's delete `0xb8540` is a named panic in the adapter until `sim-objects` owns it), `cinematic_stop` (`0x13ca80`: the reverse, with the camera settings reset and the camera clock words zeroed), `cinematic_skip_start_internal`, `cinematic_skip_stop_internal`, `cinematic_show_letterbox_immediate`, `cinematic_outro_start` |
+| `cinematic` | `0x2a9740`, `0x2a9760`, `0x2a9780`, `0x2a97a0`, `0x2a9810`, `0x2ac3e0` | `cinematic_start` (`0x13bff0`: scene, input, dialogue and cinematic bytes, the projectile sweep `0xf8190`, render and game bytes, ambience on, shadows off; the sweep's delete `0xb8540` is `sim_objects::object_delete`, run between segments: the body stops at it, `engine::hs_runtime::finish` deletes the object over the segment's `Cx` (`hs_runtime/delete.rs`) and runs the body again, which finds the next live projectile), `cinematic_stop` (`0x13ca80`: the reverse, with the camera settings reset and the camera clock words zeroed), `cinematic_skip_start_internal`, `cinematic_skip_stop_internal`, `cinematic_show_letterbox_immediate`, `cinematic_outro_start` |
 | `sound` | `0x2ac9f0` | `sound_suppress_ambience_update_on_revert` |
 | `game` | `0x2a8d30`, `0x2a8d70` | `game_difficulty_get`, `game_difficulty_get_real` |
 | | `0x2a95c0`, `0x2a9a30`, `0x2a9a70` | `structure_bsp_index`, `game_is_cooperative`, `game_is_playtest` |
@@ -402,7 +407,8 @@ evaluator.
 | `object_create*`, `object_destroy*` (`0xbb670`, `0x29fd80`, `0x29ff60`, `0xbeb30` and `0xb8540`, `0x29fe10`), `object_hide`, `object_set_function_variable`, `object_clear_*function_variable*`, `object_dynamic_simulation_disable`, `objects_attach`, `objects_detach`, `object_at_marker`, `object_set_scale`, `object_set_velocity`, `object_teleport`, `object_set_permutation`, `object_set_region_state`, `object_model_targets_destroyed`, `object_damage_damage_section`, `object_can_take_damage`, `object_cannot_take_damage`, `objects_predict*`, `object_type_predict*`, `objects_can_see_*`, `objects_distance_to_flag`, `list_count_not_dead`, `volume_return_objects*`, `volume_teleport_players_not_inside`, `kill_volume_enable` | the object system's create, delete, attach, marker and damage entries | `sim-objects`' typed create, delete and edit API (its tables hold records; the entries are still called as guest functions) |
 | `unit_kill*`, `biped_ragdoll`, `unit_set_active_camo`, `unit_is_emitting`, `unit_set_emotional_state`, `unit_exit_vehicle`, `unit_*_vitality`, `units_set_*_vitality`, `unit_doesnt_drop_items`, `unit_impervious`, `unit_add_equipment`, `weapon_hold_trigger`, `custom_animation*`, `unit_*custom_animation*`, `vehicle_test_seat*`, `vehicle_load_magic`, `vehicle_unload`, `scenery_animation_start_*`, `scenery_get_animation_time`, `device_set_*`, `device_group_set*`, `device_operates_automatically_set`, `device_closes_automatically_set`, `device_animate_*`, `device_group_change_only_once_more_set` | the unit, vehicle, device and animation entries (`0xb7360`, `0x11a220`..`0x11b2b0`, `0x107140`..`0x108670`, `0x10a460`) | `sim-objects` unit and device kinds, `sim-anim` |
 | `ai_*` (the placement, kill, erase, orders, allegiance, vehicle, scene and play-line entries `0x2730c0`..`0x276160`, `0x291b40`..`0x292080`), `flock_*`, `cs_run_command_script`, `cs_queue_command_script`, `cs_stack_command_script`, `cs_command_script_*`, `cs_switch`, `cs_go_*`, `cs_fly_*`, `cs_look*`, `cs_aim*`, `cs_face*`, `cs_shoot*`, `cs_approach*`, `cs_jump*`, `cs_grenade`, `cs_pause`, `cs_move_in_direction`, `cs_vehicle_speed`, `cs_custom_animation`, `cs_play_line`, `cs_teleport`, `cs_movement_mode`, `cs_go_to_vehicle`, `cs_set_behavior`, `cs_deploy_turret` | actors, squads, orders and command scripts; the `cs_` ones that wait also set the calling thread's wait word, which a body does not reach | `sim-ai` entry points (the crate holds the records, not these entries), and a thread argument on the body |
-| `sound_impulse_*`, `sound_looping_*`, `sound_class_set_gain`, `set_global_sound_environment` | the sound system's starts (`0x189a50`..`0x18d1c0`, `0x2197f0`, `0x221980`, `0x220fd0`) | `sim-sound` start and class entries |
+| `sound_impulse_*`, `sound_looping_*`, `sound_class_*` (the evaluators `0x2a9d70`..`0x2aa3f0`) | Rust bodies in `sim_script::natives::sound`: one `SoundCall` each into the script-line functions `0x189a50`, `0x189b20`, `0x189cd0`, `0x18a1c0`..`0x18a530`, `0x18d1c0`, `0x221a20`, `0x225ef0`, run between segments (`engine::hs_runtime::sound`; those functions are still guest code that calls the sound table's Rust entries); the class gain targets `0x221980` and `0x2197f0` are Rust (`tick_phases::sound_classes`) | `sim-sound` start and class entries |
+| `set_global_sound_environment` | `0x220fd0` | `sim-sound` environment entry |
 | `cinematic_set_title`, `cinematic_subtitle`, `cinematic_clone_players_weapon`, `cinematic_lighting_set_primary_light`, `cinematic_lighting_set_secondary_light`, `cinematic_screen_effect_set_depth_of_field`, `cinematic_screen_effect_set_crossfade` (an x87 double constant), `hud_cinematic_fade`, `camera_control`, `camera_set*`, `camera_predict_*`, `camera_set_field_of_view`, `fade_in`, `switch_bsp*`, `game_won`, `game_safe_to_save`, `play_credits`, `bink_time`, `interpolator_start`, `weather_*`, `effect_new*`, `damage_new`, `damage_object`, `damage_players`, `controller_*_look_invert`, `player0_looking_*`, `player_training_activate_*`, `*_team_nav_point_*`, `objectives_show_up_to`, `ice_cream_flavor_stock`, `predict_*_section`, `texture_camera_set_object_marker`, `render_lights_enable_cinematic_shadow`, `physics_*` not above | the cinematic, camera, effect, HUD and cache systems | their typed entry points |
 
 The console, debug-print and debug-draw builtins are not ported
@@ -432,6 +438,83 @@ handles, extreme reals, both booleans). A generated body that does not match
 its lifted evaluator in `hs_builtin` goes in `scripts/hs-gen-dropped.txt`.
 Leaves with no port are listed by callee. `scripts/hs-gen.py --emit --eval
 0xADDR=name` adds evaluators the census does not reach.
+
+The AI leaves (`0x2732e0` `ai_vitality_pinned`, `0x273f30` `ai_swarm_count`,
+`0x274090` `ai_fighting_count`, `0x275d70` `ai_spawn_count`, `0x275eb0`
+`ai_vehicle_reserve_seat`, `0x275fc0` `ai_vehicle_reserve`, `0x274470`
+`ai_enter_squad_vehicles`, `0x276050` `ai_combat_status`, `0x2766f0` `cs_command_script_running`, `0x276770`
+`cs_command_script_queued`, `0x277380` `cs_stop_custom_animation`) walk the
+AI reference through `hs_runtime/ai.rs` (`Walk`, `Tree`) over guest memory.
+Callees with no port are named gaps:
+`0x1a6fe0` (`ai_fighting_count` of an actor) logs once and leaves the answer
+unchanged.
+
+`0x274470` (`ai_enter_squad_vehicles`) lists the seats of the
+squad's vehicles (`0xc8a40`, at most `0x140`), marks the taken ones
+(`0xc8f60`, the reservation words), scores each free seat by its marker flags
+(`0x274400` finds the driver seat of the top unit) and sends the nearest free
+actor (`0x1a6fe0` layer `0x4c`, positions through `0xb9dd0`, single-precision
+distances) to the best one. The push of the behaviour layer (`0x1a80e0`) is a
+named gap, so no actor is sent and the answer is 0 until it is ported.
+
+A leaf's inputs are its stack arguments (the last push first), then the
+registers `ecx`, `edx`, `eax`, `esi`, `edi`, `ebx` and `xmm0`..`xmm7` that an
+evaluator loads from the unpacked cells (one input when a register is copied
+from another). Two evaluators that share a leaf (`custom_animation` and its
+loop) pass the leaf's constant stack words as parameters too, which tell them
+apart. The object, device, vehicle and unit leaves are a submodule of
+`leaves.rs`; a callee in them that is not ported is a `logging::gap!` naming
+it. `object_model_targets_destroyed` finds markers (`0xb8d30`: `0xb8ca0`,
+`0x10cf50`, `0x1d8f00`, the filter of `0x1d8f50`) and `device_group_set`
+sets the effect flag (`0xb58c0`). The unit action handlers the request
+`0xe6900` dispatches over the table at `0x4677c8` are a module of their own
+(`hs_runtime/host/unit_actions.rs`): the seat exit `0xeab80` (kind `0x1d`)
+and the leave `0xeaea0` (kind `0x1e`), over the exit core `0xea8e0` with the
+exit try `0xeaad0`, the exit animation `0x10eef0` (with `0x10f630`), the
+animation transition `0x10f430`, the attach flag `0xb9c60` (with `0xb9d20`),
+the seat request builders `0xd12b0`/`0xd1360`, the pending-bit clear
+`0xe69c0`, the action cancel `0xce040`, the seat event `0xa8b10` and the
+actor exit order `0x1bba20`; the teardown around them (the detach
+`0xb9a90`/`0xb9b90`, the touches `0xbef30`/`0xb8b70`, the animation state
+machine `0x1cd070` and its calls, the lookups `0xcbd50`/`0xcdeb0`, the calls
+`0xe8720`, `0xee460`, `0xcc810`, `0xe0070`, `0xbd020`, `0x1bba70`,
+`0x1bbcc0`, `0xdb670`, `0xd1000`, `0x114240`, the event record `0xb5a70`,
+the AI order `0x20ba60` and the notice `0x1ce180`) are named gaps. The kind
+`0x1c` seat entry (the handler `0xea830`, the flow `0xea1f0`, the post-enter
+sync `0xea6b0`) is `hs_runtime/host/unit_enter.rs`. The gaps left:
+
+| Builtin | Callee not ported |
+|---|---|
+| `vehicle_load_magic`, `vehicle_unload` | the seat collector `0x2116f0` with its filter `0x211830`, `0xc8f60`, `0xc8200` and the requests `0xe6900`/`0xe68c0` (wake `0xb7360`) are ported, and kind `0x1c` of the table at `0x4677c8` (`0xea830`) runs (`unit_enter.rs`); the permission walk `0xc92c0` still refuses an unforced entry, and the entry's own callees are named gaps there (the placement `0xb8d30`/`0x141590`/`0x142a60`/`0xb8ee0`/`0x141f60`, the animations `0xe8de0`/`0xe8460`/`0xe8620`, the notices `0x10f430`/`0x15e7f0`/`0xbb570`/`0xbbc00`, the state resets `0xce040`'s `0x114240`, `0xcc810`, `0xc86e0`, `0xd1000`, `0xbd020`, the control `0xb9c60`/`0xba690`/`0x1874b0`, `0xcd6a0`, `0xe6f90`, `0xe5930`, `0xc7160`, `0xbbe60`, `0xd1360`), so no unit attaches; the kind `0x1d` (`0xeab80`) and `0x1e` (`0xeaea0`) handlers are `unit_actions.rs`, their teardown callees named gaps; `0x1f` (`0xeb3c0`), `0x20` (`0xeb5d0`) and the notice `0x1ce180` of `0x1cb920` are not ported |
+| `objects_can_see_object`, `objects_can_see_flag` | the marker frame of `0xb8d30` (`0x142a60` node matrices) and the angle test `0xcc2b0` |
+| `device_set_position_track` | `0x1420f0`, `0x1cbf50`, `0x1cbde0`, `0xb8bd0`, `0x142a60` |
+| `device_set_overlay_track` | `0x1087c0` (`0x1cb4c0`, `0x1dbc80`, `0x1c6470`) |
+| `device_group_set` | `0x107980` (the effect `0x176780` and sound `0x189060` creation) |
+
+`custom_animation`, `custom_animation_loop` (leaf `0x11b520`, with the start
+`0x1101e0`) and `cs_stop_custom_animation` (leaf `0x277380`, with the stop
+`0x11b710`) run in `hs_runtime/animation.rs`. They make guest calls, so they
+run between segments like the object delete: the leaf records an `Animation`
+(`animation::request`) and stops the body, `builtins::run` answers
+`Outcome::Animate`, and the driver (`finish`, `animate_and_resume`) runs the
+async kernel and resumes the pass with its value. The channel set `0x1c6470`
+and the rest of the `sim_anim` manager stay the one port each: the kernel
+calls `0x1cb0d0`, `0x1cb490`, `0x1ccae0`, `0x1daea0`, `0x1dd0b0`, `0x1c63f0`
+as guest calls. The other callees (`0x10f1e0`, `0x10f260`, `0x10f430`,
+`0x10fd40`, `0xb7290`, `0xb7360`, `0xb75a0`, `0xb77d0`, `0xb8600`, `0xb8840`,
+`0xb8890`, `0xb8bd0`, `0xb9a50`, `0xb9b90`, `0xba350`, `0xba3d0`, `0xbd020`,
+`0x114330`, `0x142a60`) are guest calls too. The differential
+answers an `Animate` outcome with the lifted evaluator on the Rust world.
+
+`camera_control` (`0x2a8970`, leaf `0x155a30`) and `camera_set` (`0x2a89b0`,
+leaf `0x16c2f0`) are ported leaves. `camera_control off` classifies each
+player's unit with `classify_seat` (`0x155810`, with `0xbadc0`, `0x10f5f0`,
+`0xc7070`; over guest memory in `leaves.rs`): answer 1 installs the following
+camera `0x23cbb0`, any other the first-person one. `camera_set` queues the
+immediate director `0x1554b0(0)` and observer `0x16f280(1e-4)` updates
+(`sim_seats::camera::frame::queue_immediate`): the next director and observer
+entries run them first, before the frame reads the camera. Retail runs them at
+the call; the two entries are async and cannot run inside a sync leaf.
 
 ## Host policies
 

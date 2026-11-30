@@ -1536,7 +1536,16 @@ pub(crate) fn entry_states_with(
     let Some(row) = bank else {
         unimplemented!("objects: the material bank's c[18] row at the setup context does not read");
     };
-    let c18 = MaterialConstant18::new(row.map(f32::from_bits), bank, dirty);
+    // Register 2 of the same bank is hardware `c[20]`: a program that
+    // reads it without its material declaring it sees this row.
+    let row20 = (|| {
+        let mut row = [0; 4];
+        for (lane, word) in row.iter_mut().enumerate() {
+            *word = mem.u32(SETUP_CONTEXT + 0x1630 + 0x20 + lane as u32 * 4).ok()?;
+        }
+        Some(row)
+    })();
+    let c18 = MaterialConstant18::new(row.map(f32::from_bits), bank, dirty).with_row20(row20);
     (ObjectLayerEntry { states: entry.states, c18 }, entry.w_buffered)
 }
 
@@ -2553,6 +2562,11 @@ impl ObjectsPass {
             return Err("planned object indices empty");
         }
         let view = ViewInputs { size: t.size, ..*request };
+        // The Lighting row's Dynamic value: the world stage of this view
+        // wrote the sun's block ahead of its draws, so the objects' lit
+        // passes take the cascades' shadow (docs/graphics/dynamic-lighting.md,
+        // slice 5). Anywhere else their share is zero: retail's colour.
+        lit.set_sun_live(t.lighting == gfx::external::Lighting::Dynamic);
         let draws = lit.draws(&t.device, &t.queue, &t.uploads, t.color_format, t.depth_format, t.size, &view,
             crate::native_world_glue::projection_factor(), &self.draws, accumulation)?;
         Ok(draws)
@@ -2583,6 +2597,9 @@ impl ObjectsPass {
             (*model, draw)
         }).collect();
         let view = ViewInputs { size: t.size, ..*request };
+        // The sun's block holds the view's rows, not the mirror's: the
+        // reflection keeps retail's colour, as the world's does.
+        lit.set_sun_live(false);
         lit.draws_with_view(&t.device, &t.queue, &t.uploads, t.color_format, t.depth_format, t.size, &view,
             crate::native_world_glue::projection_factor(), &turned, accumulation, None, None, true)
     }

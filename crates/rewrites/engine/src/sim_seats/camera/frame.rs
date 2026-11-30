@@ -2,6 +2,8 @@
 //! services that still share records with the renderer use their existing
 //! ABI here. Seat selection and transitions are owned by sim-players.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use camera::{
     CameraKind, CommandTransition, DirectorServices, DirectorSetup, LocalSeats, LocalUser,
     ObserverServices, ResourceRequest,
@@ -348,12 +350,34 @@ impl ObserverServices for Frame<'_> {
     }
 }
 
+/// Retail's `camera_set` (`0x0016c2f0`) calls the director with 0 and the
+/// observer with `0x38d1b717` (1e-4) at once. Both are async guest-calling
+/// entries, which the synchronous script leaf cannot run, so the leaf queues
+/// them: the next director entry runs `director(0.0)` before its own update
+/// and the next observer entry runs `observer(1e-4)` before its own, both
+/// before the frame reads the camera. Each pair keeps its order, but the
+/// two entries are not interleaved as in retail.
+static IMMEDIATE_DIRECTOR: AtomicBool = AtomicBool::new(false);
+static IMMEDIATE_OBSERVER: AtomicBool = AtomicBool::new(false);
+const IMMEDIATE_OBSERVER_DT: u32 = 0x38d1_b717;
+
+pub fn queue_immediate() {
+    IMMEDIATE_DIRECTOR.store(true, Ordering::SeqCst);
+    IMMEDIATE_OBSERVER.store(true, Ordering::SeqCst);
+}
+
 pub async fn director(cx: Cx) -> EntryResult {
+    if IMMEDIATE_DIRECTOR.swap(false, Ordering::SeqCst) {
+        camera::director(&mut Frame { cx: &cx }, 0.0).await?;
+    }
     camera::director(&mut Frame { cx: &cx }, f32::from_bits(cx.arg(0)?)).await?;
     Ok(Ret::new(0, 4))
 }
 
 pub async fn observer(cx: Cx) -> EntryResult {
+    if IMMEDIATE_OBSERVER.swap(false, Ordering::SeqCst) {
+        camera::observer(&mut Frame { cx: &cx }, f32::from_bits(IMMEDIATE_OBSERVER_DT)).await?;
+    }
     camera::observer(&mut Frame { cx: &cx }, f32::from_bits(cx.arg(0)?)).await?;
     Ok(Ret::new(0, 4))
 }

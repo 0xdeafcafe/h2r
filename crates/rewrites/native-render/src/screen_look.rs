@@ -669,6 +669,7 @@ pub fn compile_screen(look: &ScreenLook, microcode: &[u8]) -> Result<ScreenProgr
         shadow: [None; 4],
         sharp_shadow: 0,
         sun_stage: None,
+        sun_receive: false,
         view: crate::program::ViewGiven {
             stage: "screen passes",
             mask: crate::program::SCREEN_GIVEN,

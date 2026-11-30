@@ -55,6 +55,10 @@ pub struct Pool<T> {
     free_scan_start: u32,
     next_salt: u16,
     active: u32,
+    /// The datum header's valid byte (`+0x29`): set by `data_make_valid`,
+    /// cleared when the system disposes the array. Not state: never saved
+    /// or hashed.
+    valid: bool,
     /// Section hash, cleared by every `&mut` access.
     /// A `OnceLock`, not a `Cell`, so a pool is `Sync`: a system may hold
     /// `&` stores across a seam's await.
@@ -69,18 +73,25 @@ pub struct Pool<T> {
 const SALT_FLOOR: u16 = 0x8000;
 const SALT_END: u16 = 0xffff;
 
+/// The first salt of a pool named `name`: `name | 0x8000`, with `0xffff`
+/// moved to `0x8000`.
+fn seed_salt(name: u16) -> u16 {
+    let seed = name | SALT_FLOOR;
+    if seed == SALT_END { SALT_FLOOR } else { seed }
+}
+
 impl<T> Pool<T> {
     /// An empty pool of `capacity` slots whose first salt is
     /// `name | 0x8000`. A seed of `0xffff` is moved to `0x8000`: the
     /// next salt would wrap to 0, which marks a free slot.
     pub fn new(capacity: u32, name: u16) -> Self {
-        let seed = name | SALT_FLOOR;
         Self {
             capacity,
             slots: Vec::new(),
             free_scan_start: 0,
-            next_salt: if seed == SALT_END { SALT_FLOOR } else { seed },
+            next_salt: seed_salt(name),
             active: 0,
+            valid: true,
             hash: std::sync::OnceLock::new(),
             dirty: std::sync::Mutex::new(Vec::new()),
         }
@@ -177,6 +188,33 @@ impl<T> Pool<T> {
         Some(Handle::new(salt, slot as u16))
     }
 
+    /// `data_delete_all` (`0x16b7a0`): every slot free, the scan start and
+    /// the live count zero, the high water back to zero, and the next salt
+    /// seeded again from the pool's `name` (so salts repeat across clears
+    /// of one array). The capacity and the valid byte stay. Every slot that
+    /// was below the high water is marked dirty, as a `free` of each would.
+    pub fn reset(&mut self, name: u16) {
+        self.hash = std::sync::OnceLock::new();
+        for i in 0..self.slots.len() {
+            self.mark(i);
+        }
+        self.slots.clear();
+        self.free_scan_start = 0;
+        self.active = 0;
+        self.next_salt = seed_salt(name);
+    }
+
+    /// The datum header's valid byte (`+0x29`).
+    pub fn is_valid(&self) -> bool {
+        self.valid
+    }
+
+    /// Sets the valid byte. It is neither state nor hashed, so no dirty bit
+    /// and no hash change.
+    pub fn set_valid(&mut self, valid: bool) {
+        self.valid = valid;
+    }
+
     /// Free a slot as `datum_delete` does, but refusing a handle whose salt
     /// does not match (retail frees whatever is in the slot).
     pub fn free(&mut self, h: Handle) -> Result<T, StaleHandle> {
@@ -267,6 +305,7 @@ impl<T> Pool<T> {
             free_scan_start,
             next_salt,
             active,
+            valid: true,
             hash: std::sync::OnceLock::new(),
             dirty: std::sync::Mutex::new(Vec::new()),
         })
@@ -356,6 +395,7 @@ impl<T: Record> Pool<T> {
             free_scan_start,
             next_salt,
             active,
+            valid: true,
             hash: std::sync::OnceLock::new(),
             dirty: std::sync::Mutex::new(Vec::new()),
         };

@@ -38,6 +38,63 @@ fn with_ref(f: &mut Fixture) {
     rr.set_o18(1);
 }
 
+/// `with_ref`, the actor's eight reference slots all none.
+fn slots_free(f: &mut Fixture) {
+    with_ref(f);
+    let a = f.ai.actors.handle_at(0).expect("seeded");
+    f.ai.actors.get_mut(a).expect("live").set_slots_5c([u32::MAX; 8]);
+}
+
+/// `with_ref`, the actor's slot 0 holding a reference that is not live (slot 7, nothing there).
+fn slot_dead(f: &mut Fixture) {
+    slots_free(f);
+    let a = f.ai.actors.handle_at(0).expect("seeded");
+    let mut slots = [u32::MAX; 8];
+    slots[0] = 0xdead_0007;
+    f.ai.actors.get_mut(a).expect("live").set_slots_5c(slots);
+}
+
+/// One inactive actor and the track-making stamp (`[globals+0x370]`) long past: `25db60` walks the
+/// actors three times and lets go of nothing.
+fn stale_actor(f: &mut Fixture) {
+    lone(f);
+    f.ai.globals.set_o370(u32::MAX);
+}
+
+/// The raw handle of the first object a seed allocates (the table's first salt, `"ob" | 0x8000`, slot 0).
+const OBJECT0: u32 = 0xe26f_0000;
+
+/// `with_ref`, the actor chained to the reference (state 1), a unit object (slot 0) whose actor
+/// (`+0x12c`, what `1e3480` answers) is the actor, and the reference's object that object.
+fn ref_to_object(f: &mut Fixture) {
+    with_ref(f);
+    let a = f.ai.actors.handle_at(0).expect("seeded");
+    f.ai.actors.get_mut(a).expect("live").set_prop_refs(0);
+    let o = seed::object(f, 0, 0);
+    seed::set_u32(f, o, 0x12c, a.raw());
+    set_ref_state(f, 1);
+    set_ref_object(f, o.raw());
+}
+
+fn set_ref_state(f: &mut Fixture, state: i16) {
+    let r = f.ai.prop_refs.handle_at(0).expect("seeded");
+    f.ai.prop_refs.get_mut(r).expect("live").set_o24(state);
+}
+
+fn set_ref_object(f: &mut Fixture, object: u32) {
+    let r = f.ai.prop_refs.handle_at(0).expect("seeded");
+    f.ai.prop_refs.get_mut(r).expect("live").set_object(object);
+}
+
+/// The prop's flag `+0x22` set, and its actor: the object's actor (1) or none (2).
+fn set_prop_owner(f: &mut Fixture, which: u8) {
+    let a = f.ai.actors.handle_at(0).expect("seeded");
+    let p = f.ai.props.handle_at(0).expect("seeded");
+    let p = f.ai.props.get_mut(p).expect("live");
+    p.set_o22(1);
+    p.set_actor(if which == 1 { a.raw() } else { u32::MAX });
+}
+
 /// `with_ref`, with a track (slot 0) the reference holds and the actor chained to the reference.
 fn with_track(f: &mut Fixture) {
     with_ref(f);
@@ -184,7 +241,17 @@ pub fn cases() -> Vec<Case> {
         sim_ai::case!(0x25d690, "a track: its block", seed: with_track, args: Args::none().with_reg(Reg::Ecx, 0), compare: [Ret]),
         sim_ai::case!(0x25d700, "no track", seed: with_ref, args: Args::none().with_reg(Reg::Ecx, 0), compare: [Ret]),
         sim_ai::case!(0x25d740, "a track", seed: with_track, args: Args::none().with_reg(Reg::Ecx, 0), compare: [Ret]),
-        sim_ai::case!(0x25d770, "no references", seed: lone, args: Args::none().with_reg(Reg::Eax, 0).with_stack(0, u32::MAX), compare: [Ret]),
+        sim_ai::case!(0x25c570, "a free slot takes the reference and a new track", seed: slots_free, args: Args::none().with_reg(Reg::Eax, 0).with_stack(0, 0).with_stack(1, 3), compare: [Ret, Actors, PropRefs, Tracks]),
+        sim_ai::case!(0x25c570, "a slot holding a dead reference is taken", seed: slot_dead, args: Args::none().with_reg(Reg::Eax, 0).with_stack(0, 0).with_stack(1, 3), compare: [Ret, Actors, PropRefs, Tracks]),
+        sim_ai::case!(0x25db60, "ran within the last tick: nothing", seed: lone, args: Args::none(), compare: [Ret, Globals, Actors, PropRefs, Tracks]),
+        sim_ai::case!(0x25db60, "an inactive actor with no references", seed: stale_actor, args: Args::none(), compare: [Ret, Globals, Actors, PropRefs, Tracks]),
+        sim_ai::case!(0x25d770, "the reference holds the object", seed: ref_to_object, args: Args::none().with_reg(Reg::Eax, 0).with_stack(0, OBJECT0), compare: [Ret, Objects]),
+        sim_ai::case!(0x25d770, "the reference is below state 1", seed: |f| { ref_to_object(f); set_ref_state(f, 0); }, args: Args::none().with_reg(Reg::Eax, 0).with_stack(0, OBJECT0), compare: [Ret, Objects]),
+        sim_ai::case!(0x25d770, "another object, the prop's flag clear", seed: |f| { ref_to_object(f); set_ref_object(f, u32::MAX); }, args: Args::none().with_reg(Reg::Eax, 0).with_stack(0, OBJECT0), compare: [Ret, Objects]),
+        sim_ai::case!(0x25d770, "another object, the prop's actor owns it", seed: |f| { ref_to_object(f); set_ref_object(f, u32::MAX); set_prop_owner(f, 1); }, args: Args::none().with_reg(Reg::Eax, 0).with_stack(0, OBJECT0), compare: [Ret, Objects]),
+        sim_ai::case!(0x25d770, "another object, the prop's actor is none", seed: |f| { ref_to_object(f); set_ref_object(f, u32::MAX); set_prop_owner(f, 2); }, args: Args::none().with_reg(Reg::Eax, 0).with_stack(0, OBJECT0), compare: [Ret, Objects]),
+        sim_ai::case!(0x25d770, "no references",
+ seed: lone, args: Args::none().with_reg(Reg::Eax, 0).with_stack(0, u32::MAX), compare: [Ret]),
         sim_ai::case!(0x25d970, "reference below 3", seed: with_ref, args: Args::none().with_reg(Reg::Eax, 0), compare: [Ret]),
         sim_ai::case!(0x25d970, "reference at 3 with a track", seed: with_track, args: Args::none().with_reg(Reg::Eax, 0), compare: [Ret]),
         sim_ai::case!(0x25d9b0, "no track", seed: with_ref, args: Args::none().with_reg(Reg::Ecx, 0), compare: [Ret]),

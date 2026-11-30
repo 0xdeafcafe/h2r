@@ -172,3 +172,19 @@ fn a_slot_id_reads_the_units_word_table() {
     assert_eq!(slot_id(&g, UNIT_HANDLE, 0xff).unwrap(), u32::MAX);
     assert_eq!(slot_id(&g, UNIT_HANDLE, 1).unwrap(), 0x41);
 }
+
+/// The ten resource-cache callees write guest memory no store holds (the
+/// cache's request lists and a resource's flag byte: `0x12cc10`, `0x12dcb0`,
+/// `0x1236f0`), so they do not name the seats; the rest of the row's callees
+/// that did still do, and the cache's still keep the live block.
+#[test]
+fn the_cache_callees_name_no_seats() {
+    let cache: Vec<_> = row::CALLEES.iter().filter(|c| row::keeps_live_block(c.entry)).collect();
+    assert_eq!(cache.len(), 10);
+    for c in &cache {
+        assert!(!c.writes.contains(sim_world::StoreId::Seats), "{}", c.name);
+        assert!(c.writes.contains(sim_world::StoreId::Players), "{}", c.name);
+    }
+    let seats = row::CALLEES.iter().filter(|c| c.writes.contains(sim_world::StoreId::Seats)).count();
+    assert_eq!(seats, 11);
+}

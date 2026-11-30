@@ -75,6 +75,13 @@ fn one_object(f: &mut Fixture) {
     }
 }
 
+/// The object has a swarm block whose actor word (`+4`) is none: `28fc50` stops before it asks anything.
+fn block_without_actor(f: &mut Fixture) {
+    in_mode::<0, 0>(f);
+    let object = f.objects.handle_at(0).expect("slot 0 is live");
+    seed::set_u32(f, object, seed::SWARM_BLOCK as u32 + 4, u32::MAX);
+}
+
 pub fn cases() -> Vec<Case> {
     use Cmp::*;
     vec![
@@ -104,6 +111,10 @@ pub fn cases() -> Vec<Case> {
         sim_ai::case!(0x28e770, "28e770 mode 7, aim", seed: in_mode::<7, 0>, args: Args::none().with_reg(Reg::Eax, 0).with_stack(0, 0), compare: [Actors, Swarms, Objects, Rng]),
         sim_ai::case!(0x28e770, "28e770 a mode past the table", seed: in_mode::<8, 0>, args: Args::none().with_reg(Reg::Eax, 0).with_stack(0, 0), compare: [Actors, Swarms, Objects, Rng]),
         sim_ai::case!(0x28f700, "a swarm's tick", seed: swarm_and_actor, args: Args::none().with_stack(0, 0), compare: [Actors, Swarms, Objects, Rng]),
+        sim_ai::case!(0x28fdf0, "a swarm with no object", seed: swarm_and_actor, args: Args::none().with_reg(Reg::Eax, 0), compare: [Objects]),
+        sim_ai::case!(0x28fdf0, "one object: its +0x20 word goes to none", seed: one_object, args: Args::none().with_reg(Reg::Eax, 0), compare: [Objects]),
+        sim_ai::case!(0x28fc50, "an object with no swarm block", seed: no_object_block, args: Args::none().with_reg(Reg::Eax, 0).with_reg(Reg::Edi, 0).with_stack(0, 0), compare: [Actors, Swarms, Objects]),
+        sim_ai::case!(0x28fc50, "a block whose actor is none", seed: block_without_actor, args: Args::none().with_reg(Reg::Eax, 0).with_reg(Reg::Edi, 0).with_stack(0, 0), compare: [Actors, Swarms, Objects]),
         sim_ai::case!(0x28fd90, "drop a prop reference from a swarm", seed: swarm_and_actor, args: Args::none().with_reg(Reg::Eax, 0).with_reg(Reg::Esi, 0), compare: [Objects]),
         sim_ai::case!(0x28ff90, "idle packet for an object", seed: swarm_and_actor, args: Args::none().with_reg(Reg::Eax, 0), compare: [Objects]),
         sim_ai::case!(0x28fb50, "a swarm with no object", seed: swarm_and_actor, args: Args::none().with_reg(Reg::Ecx, 0).with_mem(Slot::Stack(0), &[0; 6]).with_stack(1, u32::MAX), compare: [Ret]),

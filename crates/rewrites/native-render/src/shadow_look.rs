@@ -70,6 +70,7 @@ pub fn shadow_look(
             LightStage::Gel => 10,
             LightStage::DepthShadow => 13,
             LightStage::ColourMask => 8,
+            LightStage::Target1 => 3,
         };
         return Err(LightRefusal::EngineTexture(id));
     }
@@ -283,6 +284,25 @@ pub fn compile_receiver_model(
     )
 }
 
+/// [`compile_receiver`] for Lighting Dynamic: each shadow stage takes the
+/// local lights' lookup (`shaders::psh::PixelOptions::local_shadow`) in
+/// place of the map's compare.
+pub fn compile_receiver_local(look: &LightLook, microcode: &[u8]) -> Result<LightProgram, String> {
+    let _scope = crate::program::local_shadow_scope();
+    compile_receiver(look, microcode, true)
+}
+
+/// [`compile_receiver_model`] for Lighting Dynamic ([`compile_receiver_local`]).
+pub fn compile_receiver_model_local(
+    look: &LightLook,
+    microcode: &[u8],
+    provided: u16,
+    fetch: [shaders::vsh::InputFetch; 16],
+) -> Result<LightProgram, String> {
+    let _scope = crate::program::local_shadow_scope();
+    compile_receiver_model(look, microcode, provided, fetch, true)
+}
+
 fn compile(
     look: &LightLook,
     microcode: &[u8],
@@ -310,6 +330,7 @@ fn compile(
         shadow,
         sharp_shadow: if sharp { shadow_mask(&shadow) } else { 0 },
         sun_stage: None,
+        sun_receive: false,
         view,
     })?;
     crate::program::pixel_parity(&t.def, &look.stage_states, t.dims.map(|d| d.is_some()))?;

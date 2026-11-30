@@ -74,7 +74,7 @@ pub(super) fn entry(
             implementation,
         },
         state: Default::default(),
-        subparts: None,
+        subparts: part.emissions.clone(),
     }
 }
 
@@ -126,6 +126,8 @@ mod tests {
             part,
             shader,
             rows: 7..13,
+            emissions: None,
+            aux_depth: None,
         }
     }
 

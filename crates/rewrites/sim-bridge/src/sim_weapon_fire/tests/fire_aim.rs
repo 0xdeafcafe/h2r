@@ -71,8 +71,30 @@ fn inputs() -> Vec<Input> {
 
 #[test]
 fn aim_source_matches() {
+    use ir::interp::Memory;
+    let Some(image) = lifted::image::Image::get() else { return };
+    // The typed body reads the image's constants from the guest: the same
+    // words the lifted side reads from the image's RAM.
+    let ram = &image.ram;
+    let constants: Vec<(u32, u32)> = [
+        sim_objects::weapon_fire::aim_source::THRESHOLD,
+        sim_objects::weapon_fire::aim_source::SCALE_A,
+        sim_objects::weapon_fire::aim_source::SCALE_B,
+        sim_objects::damage::guest::ZERO,
+    ]
+    .into_iter()
+    .map(|at| {
+        let mut ram = ram.clone();
+        let mut word = [0u8; 4];
+        ram.read(at, &mut word).unwrap();
+        (at, u32::from_le_bytes(word))
+    })
+    .collect();
     for i in inputs() {
         let mut w = Writes::new();
+        for &(at, v) in &constants {
+            put(&mut w, at, v);
+        }
         put(&mut w, PLAYERS, PLAYER_ARRAY);
         put(&mut w, PLAYER_ARRAY + 0x44, PLAYER_DATA);
         put(&mut w, TARGETS, TARGET_ARRAY);
@@ -108,7 +130,8 @@ fn aim_source_matches() {
                 second: Some((S + 0x24, ay.to_bits())),
                 ..Stub::new(PLAYER_AIM, 0, 0, 0)
             },
-            Stub::new(PERPENDICULAR, 0, 0, 0),
+            // `11d000` answers its out vector (`projectile_leaves`): the cross.
+            Stub::new(PERPENDICULAR, 0, 0, S + 0x14),
         ];
         let case = Case {
             point: points::WEAPON_AIM_SOURCE.base,
@@ -116,7 +139,7 @@ fn aim_source_matches() {
             regs: Regs { edi: OUT, edx: REFERENCE, ..regs(PLAYER) },
             stack: &[i.aim, ANGLE, i.id],
             stubs: &stubs,
-            watch: &[(OUT, 12), (S + 0x0c, 0x24), (AIM, 4), (ANGLE, 4), (ID, 4)],
+            watch: &[(OUT, 12), (S + 0x0c, 0x20), (AIM, 4), (ANGLE, 4), (ID, 4)],
         };
         // The answer is `al`; the rest of `eax` is the frame byte's.
         if !check_masked(&format!("1fddd0 {i:?}"), &case, &aim_source_fn, 0xff) {

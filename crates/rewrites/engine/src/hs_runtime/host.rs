@@ -9,6 +9,8 @@
 //! [`super::builtins::run`] hands the memory fault back to the segment.
 mod generated;
 mod leaves;
+mod unit_actions;
+mod unit_enter;
 
 use super::{COUNT, FIRST, GAME_GLOBALS, GuestEngine, NODE_NEXT, NODE_OBJECT, NODES, OBJECTS, ai, builtins};
 use crate::players_phases::{PLAYER_SIZE, PLAYERS, UNIT};
@@ -114,11 +116,14 @@ pub struct GuestHost<'a> {
     m: &'a mut dyn GuestMemory,
     /// The first memory fault, whole.
     pub fault: Option<MemFault>,
+    /// The object a body asked to delete, which stopped it
+    /// ([`Self::delete_object`]).
+    pub deleting: Option<u32>,
 }
 
 impl<'a> GuestHost<'a> {
     pub fn new(m: &'a mut dyn GuestMemory) -> Self {
-        Self { m, fault: None }
+        Self { m, fault: None, deleting: None }
     }
 
     fn fail(&mut self, e: MemFault) -> Fault {
@@ -392,13 +397,13 @@ impl ObjectHost for GuestHost<'_> {
             Ok(None)
         })
     }
-    /// The delete (`0x000b8540`) runs as the object system's resumable
-    /// callout, not as a call a body can make: a named gap until
-    /// `sim-objects` owns it (docs/engine/hs_vm.md, "Builtins in Rust").
+    /// The delete (`0x000b8540`) makes guest calls, so it runs between
+    /// segments ([`super::delete`]): the body stops here, the object is
+    /// named in [`Self::deleting`], and the driver deletes it and runs the
+    /// body again (docs/engine/hs_vm.md, "Builtins in Rust").
     fn delete_object(&mut self, object: u32) -> HostResult<()> {
-        panic!(
-            "hs builtin gap: object delete (0x000b8540, object {object:#010x}) has no Rust owner; port it in sim-objects"
-        )
+        self.deleting = Some(object);
+        Err(Fault { at: 0, write: false })
     }
     fn body_read(&mut self, object: u32, access: Access, at: u32, width: Width) -> HostResult<Option<u32>> {
         self.at(|m| {
@@ -624,6 +629,19 @@ impl CinematicHost for GuestHost<'_> {
 impl SoundHost for GuestHost<'_> {
     fn suppress_ambience_update_on_revert(&mut self) -> HostResult<()> {
         self.at(|m| m.set_u8(record(m, SOUND_GLOBALS, 0x241)?, 1))
+    }
+    fn sound_call(&mut self, call: sim_script::natives::sound::SoundCall) -> HostResult<()> {
+        super::sound::request(call);
+        Ok(())
+    }
+    fn class_target(&mut self, word: u32, decibels: u32, seconds: u32) -> HostResult<()> {
+        self.at(|m| crate::tick_phases::sound_classes::set_target(m, word, decibels, seconds))
+    }
+    fn gain_decibels(&mut self, gain: u32) -> u32 {
+        crate::tick_phases::sound_classes::decibels(gain)
+    }
+    fn sound_word(&mut self, at: u32) -> HostResult<u32> {
+        self.at(|m| m.u32(at))
     }
 }
 

@@ -70,10 +70,6 @@ const BLEND_EQUATION: u32 = 0x0045_06b8;
 
 /// `0x0001fa50`'s units: at most `0x800`, the last 0.
 const MAX_UNITS: u32 = 0x800;
-/// How far a string that does not wrap is laid out past its rectangle,
-/// to find whether it would break (a line breaks after the glyph that
-/// does not fit, wrap or not: docs/formats/ui.md, "Text layout").
-const WIDE: f32 = 16384.0;
 
 /// One call of the string draw, as its entry reads it.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -232,21 +228,15 @@ pub fn lay_out(mem: &dyn GuestMemory, call: &StringCall, fonts: &dyn UiText) -> 
         [f[0].wrapping_sub(wt), f[1].wrapping_sub(wl), f[2].wrapping_sub(wt), f[3].wrapping_sub(wl)]
     };
     let rect = [left, top, right, bottom].map(f32::from);
-    let shape = |rect: [f32; 4]| fonts.shape_buttons(font, &units, rect, justify).ok_or("shape");
-    let glyphs = shape(rect)?;
-    if !wrap {
-        // A line breaks after a glyph past the right edge whether or not
-        // the string wraps: Rust takes the string only on one line.
-        let [l, t, r, b] = rect;
-        let wide = match justify {
-            Justify::Left => [l, t, r + WIDE, b],
-            Justify::Right => [l - WIDE, t, r, b],
-            Justify::Centre => [l - WIDE, t, r + WIDE, b],
-        };
-        if shape(wide)? != glyphs {
-            return Err("overflow");
-        }
+    // With the wrap bit clear the line never breaks (`0x0013f061` skips
+    // the break, `0x0013f089` scans on): a glyph past the right edge is
+    // drawn where it falls, cut only by the window (`clipped`).
+    let glyphs = if wrap {
+        fonts.shape_buttons(font, &units, rect, justify)
+    } else {
+        fonts.shape_unwrapped(font, &units, rect, justify)
     }
+    .ok_or("shape")?;
     let colour = read(four(mem, COLOUR))?;
     let shadow = if read(mem.u8(SHADOW_ON).ok())? != 0 { Some(read(four(mem, SHADOW))?) } else { None };
     let (main, shadow) = walk::text_colours(&colour, shadow.as_ref()).ok_or("colour")?;
@@ -476,10 +466,13 @@ mod tests {
         // A button glyph the host's fonts do not lay out.
         assert_eq!(refusal(&|m, _| { m.put_u32(UNITS, 0xe100); }), "shape");
         assert_eq!(refusal(&|m, _| { m.put_f32(COLOUR + 4, 2.0); }), "colour");
-        // Past the rectangle with no wrap: the line would break.
-        assert_eq!(refusal(&|m, _| { m.put_u16(RECT + 6, 45); }), "overflow");
         // Past the window: the guest cuts the glyph.
         assert_eq!(refusal(&|m, _| { m.put_u16(RECT + 2, 0xfffc); }), "clipped");
+        // Past the rectangle with no wrap: the line does not break, the
+        // glyphs are drawn where they fall.
+        let mut m = plain();
+        m.put_u16(RECT + 6, 45);
+        assert!(lay_out(&m, &call, &Cells).is_ok());
         // A wrapping string is shaped in its own rectangle.
         let mut m = plain();
         m.put_u32(WRAP, 1).put_u16(RECT + 6, 45);

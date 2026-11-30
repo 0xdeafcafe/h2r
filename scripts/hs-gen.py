@@ -125,6 +125,7 @@ def num(s):
     return int(s, 16) if s.lower().startswith("0x") else int(s)
 
 
+XMM = tuple(f"xmm{i}" for i in range(8))
 REGS32 = ("eax", "ecx", "edx", "ebx", "esi", "edi")
 SUB = {"al": "eax", "cl": "ecx", "dl": "edx", "ax": "eax", "cx": "ecx", "dx": "edx"}
 MEM = re.compile(r"^(?:(byte|word|dword) ptr )?\[(?:(\w+))?(?:\+(\w+h?))?(?:([+-])([0-9a-f]+h))?\]$", re.I)
@@ -153,7 +154,7 @@ def parse_mem(s):
 def analyse(lines):
     """Walk an evaluator linearly: the unpack, the loads, the calls, the answer.
     Returns a dict, or {"shape": "other", "why": ...}."""
-    regs = {r: ("init",) for r in REGS32}
+    regs = {r: ("init",) for r in REGS32 + XMM}
     stack = []
     slots = {}
     unpacked = False
@@ -174,8 +175,8 @@ def analyse(lines):
         if mn == "ret":
             break
         if mn == "push":
-            dirty.clear()
             v = ops[0]
+            dirty.discard(v)  # a pushed register is a stack argument, not a register input
             if v in REGS32:
                 stack.append(("slot",) if regs[v] == ("init",) else regs[v])
             elif re.match(r"^[0-9a-f]+h?$", v, re.I):
@@ -199,7 +200,7 @@ def analyse(lines):
                 answer = regs["eax"]
             else:
                 args = [v for v in stack if v != ("slot",)]
-                inputs = {r: regs[r] for r in ("ecx", "edx", "eax") if r in dirty and regs[r][0] in ("arg", "const")}
+                inputs = {r: regs[r] for r in ("ecx", "edx", "eax", "esi", "edi", "ebx") + XMM if r in dirty and regs[r][0] in ("arg", "const")}
                 calls.append({"to": target, "stack": args, "regs": inputs})
                 regs["eax"] = ("res",)
                 regs["ecx"] = regs["edx"] = ("unk",)
@@ -212,6 +213,15 @@ def analyse(lines):
             if prev.startswith("test eax,eax") or prev.startswith("test eax, eax"):
                 continue
             return other("branch")
+        if mn in ("movss", "movd") and len(ops) == 2 and ops[0].startswith("xmm") and "[" in ops[1]:
+            # a real argument loaded into an SSE register the leaf takes it in
+            mem = parse_mem(ops[1])
+            if mem is None or mem[1] is None or regs[mem[1]] != ("p",):
+                return other("xmm source")
+            regs[ops[0]] = ("arg", mem[2], 4, False)
+            dirty.add(ops[0])
+            prev = mn
+            continue
         if mn in ("movsx", "movzx", "mov"):
             if len(ops) != 2:
                 return other("operands")
@@ -298,12 +308,16 @@ def ported_leaves():
 
 def leaf_signature(a):
     """The leaf's inputs in call order: stack arguments from the last push (the
-    first parameter of a stdcall) then the register inputs. Returns a list of
+    first parameter of a stdcall) then the register inputs (ecx, edx, eax, then
+    xmm0..7; a leaf's Rust parameters follow this order). Returns a list of
     ("arg", off, width, signed) | ("const", v)."""
     call = a["calls"][0]
     ins = list(reversed(call["stack"]))
-    for r in ("ecx", "edx", "eax"):
-        if r in call["regs"]:
+    seen = []
+    for r in ("ecx", "edx", "eax", "esi", "edi", "ebx") + XMM:
+        # a register copied from another (`mov eax,esi`) is one input
+        if r in call["regs"] and call["regs"][r] not in seen:
+            seen.append(call["regs"][r])
             ins.append(call["regs"][r])
     return ins
 
@@ -410,6 +424,11 @@ def main():
     c, gaps, _ = load_census()
     names = names_by_evaluator(c)
     wanted = {ev: sorted(g["names"].values()) for ev, g in gaps.items()}
+    # the evaluators already generated stay (a leaf's port can outlive the
+    # census gap it closed)
+    if os.path.exists(OUT_NATIVES):
+        for a, n in re.findall(r'Spec::new\((0x[0-9a-f]+), "(\w+)"', open(OUT_NATIVES).read()):
+            wanted.setdefault(num(a), [n])
     for e in args.eval:
         a, _, n = e.partition("=")
         wanted[num(a)] = [n] if n else names.get(num(a), [])
@@ -470,12 +489,14 @@ def ret_rust(ret):
     return None if ret == "void" else "u32"
 
 
-def args_of(a):
-    """The leaf's inputs as (rust param type, expression over `args`)."""
+def args_of(a, shared=False):
+    """The leaf's inputs as (rust param type, expression over `args`). A leaf
+    two evaluators share (`custom_animation` and its loop) takes the constants
+    as parameters, which tell the evaluators apart."""
     out = []
     for v in leaf_signature(a):
         if v[0] == "const":
-            out.append((None, f"{v[1]:#x}"))
+            out.append(("u32", f"{v[1]:#x}") if shared else (None, f"{v[1]:#x}"))
             continue
         _, off, w, signed = v
         i = off // 4
@@ -492,17 +513,23 @@ def write(emit):
     nat.append("use super::{Body, Host, HostResult, Spec, VOID};\nuse hs::vm::Cell;\n\n")
     methods, specs, bodies, host_impls, mocks = [], [], [], [], []
     case_blocks = []
+    uses = defaultdict(int)
+    for a in emit:
+        uses[a["calls"][0]["to"]] += 1
+    declared = set()
     for a in emit:
         leaf = a["calls"][0]["to"]
         fn = f"leaf_{leaf:08x}"
         name = a["names"][0]
-        ins = args_of(a)
+        ins = args_of(a, uses[leaf] > 1)
         params = ", ".join(f"a{i}: {t}" for i, (t, _) in enumerate(ins) if t)
         callargs = ", ".join(e for t, e in ins if t)
         rr = ret_rust(a["ret"])
         res = "" if not rr else f" -> HostResult<{rr}>"
         sig_ret = "HostResult<()>" if not rr else f"HostResult<{rr}>"
-        methods.append(f"    /// The guest leaf `{leaf:#010x}` of `{name}` (`{a['ev']:#010x}`).\n"
+        first = fn not in declared
+        declared.add(fn)
+        methods.append("" if not first else f"    /// The guest leaf `{leaf:#010x}` of `{name}` (`{a['ev']:#010x}`).\n"
                        f"    fn {fn}(&mut self{', ' if params else ''}{params}) -> {sig_ret};\n")
         specs.append(f"    Spec::new({a['ev']:#010x}, \"{name}\", {snake(name)} as Body),\n")
         if not rr:
@@ -512,9 +539,9 @@ def write(emit):
         bodies.append(f"/// `{a['ev']:#010x}` (`{name}`): the unpacked cells to the leaf `{leaf:#010x}`.\n"
                       f"fn {snake(name)}(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {{\n{tail}}}\n\n")
         pnames = [f"a{i}" for i, (t, _) in enumerate(ins) if t]
-        host_impls.append(f"    fn {fn}(&mut self{', ' if params else ''}{params}) -> {sig_ret} {{\n"
+        host_impls.append("" if not first else f"    fn {fn}(&mut self{', ' if params else ''}{params}) -> {sig_ret} {{\n"
                           f"        self.at(|m| super::leaves::{fn}(m{''.join(', ' + p for p in pnames)}))\n    }}\n")
-        mocks.append(f"    fn {fn}(&mut self{', ' if params else ''}{params}) -> {sig_ret} {{\n"
+        mocks.append("" if not first else f"    fn {fn}(&mut self{', ' if params else ''}{params}) -> {sig_ret} {{\n"
                      f"        {'let _ = (' + ', '.join(pnames) + ',);' if pnames else ''}\n"
                      f"        unreachable!(\"the host's {fn} is run by the differential\")\n    }}\n")
         rows = case_rows(a["ps"])

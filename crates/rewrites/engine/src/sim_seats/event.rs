@@ -7,7 +7,7 @@
 //! |---|---|---|---|
 //! | `19eb90 (event: eax)` | `GAME_EVENT_POST` | nothing on a client (mode 4); else the send, then the show | `a7c50`, `19eb30` (seats) |
 //! | `a7c50 (event: edx)` | `GAME_EVENT_SEND` | on a host (mode 5): the event copied to the frame, its three player words cut to 16 bits, then the message | `b5a70 (7, 0, 0, 24h, copy, [4cedf0])`, the network message |
-//! | `19eb30 (event: edi)` | `GAME_EVENT_SHOW` | the event's player's announcements, or every player's when it names none | `19de80` (seat), the player iterator `19f240` |
+//! | `19eb30 (event: edi)` | `GAME_EVENT_SHOW` | the event's player's announcements, or every listed player's when it names none: the walk is [`crate::game_seam::event_walk`], Rust over the guest's datum array | `19e890` (seat), once per announcement |
 //! | `19de80 (event: eax, player: esi)` | `GAME_EVENT_SUBJECTS` | the row by the event's subjects in order (the player as `+0xc`, `+0x14`, its team as `+0x10`, `+0x18`, anyone), announced | `19df10` (seat), `19e890` (seat) |
 //! | `19df10 (player: eax, event: edi, kind)` | `GAME_EVENT_ROW` | the respawn kernel's [`crate::sim_seats::respawn::announcement`] | none |
 //!
@@ -18,6 +18,7 @@
 //! The bodies decline only on the float environment
 //! ([`crate::sim_native::plan`]); the seat installer panics on it by name.
 
+use crate::game_seam::event_walk::{self as walk, Announce, Seat, World};
 use crate::sim_native::{Memory, plan::segment, sub_flags};
 use crate::sim_physics::{ARITH, arithmetic, logic, pop, push};
 use runtime::{CpuAbi, Guest, GuestFault, TransferAbi};
@@ -177,11 +178,93 @@ pub fn send(c: &mut CpuAbi, g: &mut Guest, pc: u32) -> Boundary {
 
 // `19eb30`: the show.
 
-const FIRST_PLAYER: u32 = 0x0019_eb59;
 const PLAYER_SHOWN: u32 = 0x0019_eb6b;
-const NEXT_DONE: u32 = 0x0019_eb74;
-const SHOWN: u32 = 0x0019_eb84;
-pub const SHOW_SITES: &[u32] = &[FIRST_PLAYER, PLAYER_SHOWN, NEXT_DONE, SHOWN];
+pub const SHOW_SITES: &[u32] = &[PLAYER_SHOWN];
+
+/// The words of the frame `19eb30` keeps its iterator in: the next
+/// announcement's index (the iterator's `+0xc` slot, which nothing else
+/// reads here).
+const NEXT_AT: u32 = 0xc;
+
+/// The guest's players and memory as the event walk reads them
+/// ([`crate::game_seam::event_walk`]): the datum array `[4e8c24]` (count
+/// `+0x38`, used mask `+0x48`, stride `+0x24`, data `+0x44`), the iterator
+/// `19f240`'s listing of the players not marked leaving.
+struct GuestWorld<'a, M: Memory>(&'a M);
+
+impl<M: Memory> GuestWorld<'_, M> {
+    fn seat_at(&self, handle: u32, element: u32) -> Result<Seat> {
+        Ok(Seat {
+            handle,
+            team: self.0.u8(at(element, 0xc0))? as i8,
+            local: self.0.u16(at(element, 0x28))? as i16,
+        })
+    }
+}
+
+impl<M: Memory> World for GuestWorld<'_, M> {
+    type Error = GuestFault;
+
+    fn u8(&self, a: u32) -> Result<u8> {
+        self.0.u8(a)
+    }
+
+    fn u16(&self, a: u32) -> Result<u16> {
+        self.0.u16(a)
+    }
+
+    fn u32(&self, a: u32) -> Result<u32> {
+        self.0.u32(a)
+    }
+
+    fn listed(&self) -> Result<Vec<Seat>> {
+        let array = self.0.u32(PLAYERS)?;
+        let (count, mask) = (self.0.u32(at(array, 0x38))? as i32, self.0.u32(at(array, 0x48))?);
+        let (stride, data) = (self.0.u32(at(array, 0x24))?, self.0.u32(at(array, 0x44))?);
+        let mut out = Vec::new();
+        for index in 0..count.max(0) as u32 {
+            if self.0.u32(at(mask, 4 * (index >> 5)))? >> (index & 31) & 1 == 0 {
+                continue;
+            }
+            let element = at(data, stride.wrapping_mul(index));
+            if self.0.u8(at(element, 2))? & 2 != 0 {
+                continue;
+            }
+            let salt = self.0.u16(element)? as i16 as i32 as u32;
+            out.push(self.seat_at(salt << 16 | index, element)?);
+        }
+        Ok(out)
+    }
+
+    fn seat(&self, handle: u32) -> Result<Option<Seat>> {
+        let data = self.0.u32(at(self.0.u32(PLAYERS)?, 0x44))?;
+        let element = at(data, (handle & 0xffff).wrapping_mul(STRIDE));
+        Ok(Some(self.seat_at(handle, element)?))
+    }
+}
+
+/// The announcement `index` of the event at `event`, if the event makes one.
+fn nth_announcement(g: &impl Memory, event: u32, index: u32) -> Result<Option<Announce>> {
+    let world = GuestWorld(g);
+    let words = walk::load(&world, event)?;
+    Ok(walk::plan(&world, &words)?.get(index as usize).copied())
+}
+
+/// `19eb30`'s next announcement: the guest `19e890` for the event's next
+/// row (`eax` the player, `ecx` the row, the event pushed), or the return
+/// when the event makes no more.
+fn show_next(c: &mut CpuAbi, g: &mut impl Memory, index: u32) -> Result<TransferAbi> {
+    let Some(a) = nth_announcement(g, c.edi, index)? else {
+        c.eax = 0;
+        logic(c, c.eax & 0xff, 0x80);
+        return show_leave(c, g);
+    };
+    g.set_u32(at(c.esp, NEXT_AT), index + 1)?;
+    c.eax = a.player;
+    c.ecx = a.row;
+    push(c, g, c.edi)?;
+    g.call(c, ANNOUNCE, PLAYER_SHOWN)
+}
 
 /// `pop esi; add esp, 10h; ret`.
 fn show_leave(c: &mut CpuAbi, g: &impl Memory) -> Result<TransferAbi> {
@@ -190,45 +273,17 @@ fn show_leave(c: &mut CpuAbi, g: &impl Memory) -> Result<TransferAbi> {
     g.ret(c, 0)
 }
 
-/// `19eb60`: the iterator's player announced.
-fn show_player(c: &mut CpuAbi, g: &mut impl Memory) -> Result<TransferAbi> {
-    c.esi = g.u32(at(c.esp, 0xc))?;
-    c.eax = c.edi;
-    g.call(c, SUBJECTS, PLAYER_SHOWN)
-}
-
 fn show_select(c: &mut CpuAbi, g: &mut impl Memory, pc: u32) -> Result<TransferAbi> {
     match pc {
         SHOW => {
             c.esp = arithmetic(c, c.esp, 0x10, true);
             push(c, g, c.esi)?;
-            c.esi = g.u32(at(c.edi, 8))?;
-            c.eax = NONE;
-            logic(c, c.eax, 1 << 31);
-            arithmetic(c, c.esi, c.eax, true);
-            if c.esi != c.eax {
-                c.eax = c.edi;
-                return g.call(c, SUBJECTS, SHOWN);
-            }
-            c.ecx = g.u32(PLAYERS)?;
-            c.esi = at(c.esp, 4);
-            g.set_u32(at(c.esp, 8), c.ecx)?;
-            g.set_u32(at(c.esp, 0x10), c.eax)?;
-            g.set_u32(at(c.esp, 0xc), c.eax)?;
-            g.call(c, NEXT_PLAYER, FIRST_PLAYER)
-        }
-        FIRST_PLAYER | NEXT_DONE => {
-            logic(c, c.eax & 0xff, 0x80);
-            if c.eax & 0xff == 0 {
-                return show_leave(c, g);
-            }
-            show_player(c, g)
+            show_next(c, g, 0)
         }
         PLAYER_SHOWN => {
-            c.esi = at(c.esp, 4);
-            g.call(c, NEXT_PLAYER, NEXT_DONE)
+            let next = g.u32(at(c.esp, NEXT_AT))?;
+            show_next(c, g, next)
         }
-        SHOWN => show_leave(c, g),
         _ => unreachable!("undeclared event show continuation {pc:#x}"),
     }
 }
@@ -471,35 +526,66 @@ mod tests {
         }
     }
 
-    #[test]
-    fn the_show_names_the_event_player_or_walks_every_player() {
-        let (mut cpu, mut g) = world(5);
-        cpu.edi = EVENT;
-        let t = step(show, &mut cpu, &mut g, SHOW);
-        assert_eq!((t.target_pc, t.resume_pc, cpu.eax, cpu.esi), (SUBJECTS, SHOWN, EVENT, 0xe001_0001));
-        back(&mut cpu, 0);
-        let t = step(show, &mut cpu, &mut g, SHOWN);
-        assert_eq!((t.kind, t.target_pc, cpu.esp, cpu.esi), (abi::RETURN, RETURN, STACK + 4, 0x5151));
+    const SETTINGS_REC: u32 = 0x0060_8000;
+    const TAG_TABLE: u32 = 0x0060_9000;
+    const TAG_DEF: u32 = 0x0060_a000;
+    const ROWS: u32 = 0x0060_c000;
 
+    /// The globals tag's type 0 block holds one row for event kind 11,
+    /// row kind 4, whose subjects are none: it answers every player.
+    fn announcements(g: &mut Guest) {
+        g.set_u32(super::walk::SETTINGS, SETTINGS_REC).unwrap();
+        g.set_u32(SETTINGS_REC + 0x16c, 2).unwrap();
+        g.set_u32(super::walk::TAGS, TAG_TABLE).unwrap();
+        g.set_u32(TAG_TABLE + (2 << 4) + 8, TAG_DEF).unwrap();
+        g.set_u32(TAG_DEF + 0xc, TAG_DEF + 0x100).unwrap();
+        let block = TAG_DEF + 0x100 + 0x98;
+        g.set_u32(block, 1).unwrap();
+        g.set_u32(block + 4, ROWS).unwrap();
+        // Event kind 11, row kind 4 (anyone).
+        g.set_u32(ROWS + 4, 11 | 4 << 16).unwrap();
+    }
+
+    #[test]
+    fn the_show_announces_the_event_player_through_the_guest_announcement() {
         let (mut cpu, mut g) = world(5);
-        g.set_u32(EVENT + 8, NONE).unwrap();
+        announcements(&mut g);
+        g.set_u32(EVENT, 0).unwrap();
+        g.set_u32(EVENT + 4, 11).unwrap();
         cpu.edi = EVENT;
         let t = step(show, &mut cpu, &mut g, SHOW);
-        assert_eq!((t.target_pc, t.resume_pc), (NEXT_PLAYER, FIRST_PLAYER));
-        let iter = cpu.esi;
-        assert_eq!((g.u32(iter + 4).unwrap(), g.u32(iter + 8).unwrap(), g.u32(iter + 0xc).unwrap()), (HEADER, NONE, NONE));
-        back(&mut cpu, 0);
-        // The iterator found player 3.
-        g.set_u32(iter + 8, 0xe003_0003).unwrap();
-        cpu.eax = 1;
-        let t = step(show, &mut cpu, &mut g, FIRST_PLAYER);
-        assert_eq!((t.target_pc, t.resume_pc, cpu.eax, cpu.esi), (SUBJECTS, PLAYER_SHOWN, EVENT, 0xe003_0003));
-        back(&mut cpu, 0);
+        // `19e890 (player: eax, row: ecx, event)`.
+        assert_eq!((t.target_pc, t.resume_pc, cpu.eax, cpu.ecx), (ANNOUNCE, PLAYER_SHOWN, 0xe001_0001, ROWS));
+        assert_eq!(g.u32(cpu.esp + 4).unwrap(), EVENT);
+        back(&mut cpu, 4);
         let t = step(show, &mut cpu, &mut g, PLAYER_SHOWN);
-        assert_eq!((t.target_pc, t.resume_pc, cpu.esi), (NEXT_PLAYER, NEXT_DONE, iter));
-        back(&mut cpu, 0);
-        cpu.eax = 0;
-        let t = step(show, &mut cpu, &mut g, NEXT_DONE);
+        assert_eq!((t.kind, t.target_pc, cpu.esp, cpu.esi), (abi::RETURN, RETURN, STACK + 4, 0x5151));
+    }
+
+    #[test]
+    fn an_event_naming_no_player_announces_each_listed_player() {
+        let (mut cpu, mut g) = world(5);
+        announcements(&mut g);
+        g.set_u32(EVENT, 0).unwrap();
+        g.set_u32(EVENT + 4, 11).unwrap();
+        g.set_u32(EVENT + 8, NONE).unwrap();
+        // Three used slots: 0 and 2 listed, 1 leaving (`+2` bit 1).
+        let mask = HEADER + 0x100;
+        g.set_u32(HEADER + 0x38, 3).unwrap();
+        g.set_u32(HEADER + 0x48, mask).unwrap();
+        g.set_u32(HEADER + 0x24, STRIDE).unwrap();
+        g.set_u32(mask, 0b111).unwrap();
+        g.set_u32(PLAYER_DATA, 0xe000).unwrap();
+        g.set_u32(PLAYER_DATA + STRIDE, 0xe001 | 2 << 16).unwrap();
+        g.set_u32(PLAYER_DATA + 2 * STRIDE, 0xe002).unwrap();
+        cpu.edi = EVENT;
+        let t = step(show, &mut cpu, &mut g, SHOW);
+        assert_eq!((t.target_pc, cpu.eax), (ANNOUNCE, 0xe000_0000));
+        back(&mut cpu, 4);
+        let t = step(show, &mut cpu, &mut g, PLAYER_SHOWN);
+        assert_eq!((t.target_pc, cpu.eax), (ANNOUNCE, 0xe002_0002));
+        back(&mut cpu, 4);
+        let t = step(show, &mut cpu, &mut g, PLAYER_SHOWN);
         assert_eq!((t.kind, t.target_pc, cpu.esp, cpu.esi), (abi::RETURN, RETURN, STACK + 4, 0x5151));
     }
 

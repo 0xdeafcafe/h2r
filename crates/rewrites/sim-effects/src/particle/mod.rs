@@ -17,6 +17,14 @@
 //!   `0x1201a0`, `0x2ba3e0` and `0x4efb0`.
 //! - [`emitter`]: the emitter step `0x247470` and the birth `0x247950`
 //!   with its attachments and event tail, over the typed table.
+//! - [`clock`]: the system clock `0x175270`, the location `0x248620` and
+//!   `0x248d90`, and the emission fade `0x248970`.
+//! - [`colour`]: the system colour `0x175a80` with the unpack `0x131bb0`
+//!   and pack `0x131ed0`.
+//! - [`owner`]: the effect owner's 16 system pairs `0x178af0`, `0x178b30`
+//!   and `0x178b80`.
+//! - [`walk`]: the effect's location walk `0x178c80` with the location
+//!   filter `0x17ae50` and the surface test, over the system clock.
 //! - [`stepper`]: `start`, `tick` and `read`, with no guest running.
 //!
 //! What the world answers (the systems of a tag, the interface objects, the
@@ -24,15 +32,21 @@
 //! that cannot answer an effect tag says so by name (`Stepper::gaps`).
 
 pub mod birth;
+pub mod clock;
+pub mod colour;
 pub mod emitter;
 pub mod inputs;
+pub mod owner;
 pub mod place;
 pub mod records;
 pub mod shape;
 pub mod stepper;
 pub mod table;
 pub mod update;
+pub mod walk;
 
+#[cfg(test)]
+mod clock_tests;
 #[cfg(test)]
 mod tests;
 

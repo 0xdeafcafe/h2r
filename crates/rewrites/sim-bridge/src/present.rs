@@ -91,12 +91,11 @@ mod tests {
     const USERS: u32 = 0x0053_0000;
 
     fn run(mode: Present, mapped: &[u32]) -> Vec<u32> {
-        let mut g = FakeGuest::new();
-        g.map(STACK - 0x8000, 0x10000).map(0x0051_0000, 0x1000).map(0x0051_e000, 0x1000).map(TIME, 0x1000).map(0x004e_8000, 0x1000).map(USERS, 0x1000);
-        engine::envelope::test_globals(&mut g);
+        // The tick's own fixture: the game store's globals, the seats' rows.
+        let mut g = crate::tick::tests::guest(1);
+        g.map(USERS, 0x1000);
+        crate::tick::tests::engine_two(&mut g);
         engine::envelope::test_run(&mut g, true);
-        g.put_u32(guest_layout::points::GAME_TIME.base, TIME).put_u32(TIME + 8, 1).put_f32(TIME + 4, 0.25);
-        g.put_u32(guest_layout::points::TICK_CLOCK.base, CLOCK).put_f32(CLOCK + 4, 1.0).put_u32(CLOCK + 0x14, 5);
         g.put_u32(sim_tick::LOCAL_USERS, USERS);
         for u in 0..4 {
             g.put_u32(USERS + 0xc + 4 * u, if mapped.contains(&u) { u } else { u32::MAX });
@@ -144,12 +143,11 @@ mod tests {
     fn sim_state(mode: Present, mapped: &[u32]) -> [u32; 4] {
         const SEEDS: u32 = 0x0054_0000;
         const SIM: u32 = 0x0054_0100;
-        let mut g = FakeGuest::new();
-        g.map(STACK - 0x8000, 0x10000).map(0x0051_0000, 0x1000).map(0x0051_e000, 0x1000).map(TIME, 0x1000).map(0x004e_8000, 0x1000).map(USERS, 0x1000).map(SEEDS, 0x1000).map(0x004e_7000, 0x1000);
-        engine::envelope::test_globals(&mut g);
+        // The tick's own fixture: the game store's globals, the seats' rows.
+        let mut g = crate::tick::tests::guest(1);
+        g.map(USERS, 0x1000).map(SEEDS, 0x1000);
+        crate::tick::tests::engine_two(&mut g);
         engine::envelope::test_run(&mut g, true);
-        g.put_u32(guest_layout::points::GAME_TIME.base, TIME).put_u32(TIME + 8, 1).put_f32(TIME + 4, 0.25);
-        g.put_u32(guest_layout::points::TICK_CLOCK.base, CLOCK).put_f32(CLOCK + 4, 1.0).put_u32(CLOCK + 0x14, 5);
         g.put_u32(sim_tick::LOCAL_USERS, USERS);
         g.put_u32(guest_layout::points::RANDOM_SEEDS.base, SEEDS).put_u32(SEEDS, 7).put_u32(SEEDS + 4, 11);
         for u in 0..4 {

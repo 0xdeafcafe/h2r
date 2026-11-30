@@ -72,9 +72,15 @@ the process's World. There is no object-table static.
 | Type | Role |
 |---|---|
 | `StoreId` | one store (or the state a row touches that the world does not hold yet: `Game`, `Input`, `Seats`); the bit in a set |
-| `StoreSet` | a const set of stores; `StoreSet::EVERY` is what a row declares while its sets are unmapped |
+| `StoreSet` | a const set of stores; `StoreSet::EVERY` is every store, `without` takes some out. A row whose sets are unmapped declares `engine::sim_tick::EVERY`: every store a seam carries, less `RUST_OWNED` |
 | `Access` | a `World` row's borrow: `read(store)` and `write(store)` panic with the row's and the store's names for a store outside the row's `reads` and `writes` |
 | `Tick` | the tick number, the rate and `dt` |
+
+The anim, scripts, ext and input stores are `engine::sim_tick::RUST_OWNED`: no
+guest mirror, so no scatter, import or memory view (`sim_bridge::world::seam_held`
+is false for each), and no `Port` or `Guest` row or callee names them
+(`seam-ledger.toml` at 0 in all three tables; `the_rust_owned_stores_have_no_seam`).
+The input is `World::input`, set by the envelope.
 
 `engine::sim_tick::SYSTEMS` rows carry the sets; the bridge reads them to
 decide which stores a seam copies ([sim-rewrite-tick.md](sim-rewrite-tick.md),
@@ -345,9 +351,9 @@ memory for it: the sound readers are `sim-bridge/src/sim_sound/`.
 
 Havok is ported bit for bit ([sim-rewrite-havok.md](sim-rewrite-havok.md)),
 so its state is the heap's bytes at their retail addresses, in retail's
-allocation order. `Heap` holds the memory system's six globals
-(`0x00479888..0x004798a0`: the base, the pool mode and the three pool
-objects) and the block `[base - 8, base + 0x105470)`: the size and offset
+allocation order. `Heap` holds the memory system's seven globals
+(`0x00479888..0x004798a4`: the base, the block `0x0012d520` frees, the
+pool mode and the four pool objects) and the block `[base - 8, base + 0x105470)`: the size and offset
 words `0x00146b30` stores below the base, then every pool, world, island,
 body and agent the allocator ([havok-step.md](havok-step.md), "Allocator")
 hands out. A section is `globals | u32 len | bytes`; a base of 0 (no heap

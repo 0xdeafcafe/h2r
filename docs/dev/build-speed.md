@@ -31,7 +31,7 @@ further down.
 
 ### Boot check
 
-`scripts/boot-check [seconds]` boots the windowed game on the fast tier and reports the first crash:
+`scripts/boot-check [seconds] [level]` boots the windowed game (at the main menu, or straight into `level`, e.g. `05b_deltatowers`) on the fast tier and reports the first crash:
 
 | Step | What runs |
 |---|---|

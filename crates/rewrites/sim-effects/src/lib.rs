@@ -23,6 +23,8 @@
 //! - [`lifecycle`]: the stop `0x177310`, the release `0x1771a0` and their
 //!   leaves (`0x17ae50`, `0x18a750`, `0x0c40f0`) over the effects store;
 //!   the restart `0x177260` is [`bodies::restart`].
+//! - [`safety`]: the save policy's effects query `0x1778d0` with its node
+//!   matrix copy `0x17aec0`, over the effects and objects stores.
 //! - [`tree`]: the alive test's three object leaves (`badc0`, `baf80`,
 //!   `1794a0` with `b9ce0`) over the objects store.
 //! - [`visibility`]: the cull's cluster and seen tests over the render
@@ -64,6 +66,7 @@ pub mod parts;
 pub mod particle;
 pub mod random;
 pub mod rows;
+pub mod safety;
 pub mod scene;
 pub mod sound;
 pub mod systems;

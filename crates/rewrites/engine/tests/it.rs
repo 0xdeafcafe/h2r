@@ -25,6 +25,8 @@ mod glow_differential;
 mod layer_differential;
 #[path = "player_set_differential.rs"]
 mod player_set_differential;
+#[path = "lifecycle_differential.rs"]
+mod lifecycle_differential;
 #[path = "light_constants.rs"]
 mod light_constants;
 #[path = "light_constants_differential.rs"]
@@ -47,6 +49,8 @@ mod light_passes_differential;
 mod map_status_differential;
 #[path = "ocean_grid_differential.rs"]
 mod ocean_grid_differential;
+#[path = "particle_clock_differential.rs"]
+mod particle_clock_differential;
 #[path = "particle_emission_differential.rs"]
 mod particle_emission_differential;
 #[path = "particle_inputs_differential.rs"]
@@ -97,6 +101,8 @@ mod sim_havok_halo_effects_differential;
 mod sim_havok_halo_hold_differential;
 #[path = "sim_havok_halo_pool_differential.rs"]
 mod sim_havok_halo_pool_differential;
+#[path = "safe_queries_differential.rs"]
+mod safe_queries_differential;
 #[path = "sim_lightmap_differential.rs"]
 mod sim_lightmap_differential;
 #[path = "sim_native_differential.rs"]

@@ -361,6 +361,8 @@ Tag readers with no state (`0x218c60` length, `0x218e50` mouth sample, `0x221810
 | `[0x51ebe0]` | start records (`0x10` x `0x14`) | `0x225b60` |
 | `[0x502114]` | class rows (`[0x44a0d4]` x `0x6c`) | `0x1295e0`, `0x21dde0` to `0x21e050` |
 
+The script-line functions `0x189a50`, `0x189b20`, `0x189cd0`, `0x18a1c0`..`0x18a530` and `0x18d1c0` (what `sound_impulse_*` and `sound_looping_*` call, `sim_script::natives::sound`) are not entries of the table: they are guest code that reaches its Rust entries, and the class rows `[0x502118]` stay guest memory beside the table; neither is in `Sounds`, so `sound` is 0 in all three tables of `seam-ledger.toml`.
+
 Two subsystems stay guest calls: the sound cache (`0x2185d0`, `0x2186b0`), whose allocator vtables and cache object the cache code reads, and the driver (`0x21e4b0`, `0x21eae0`), `DirectSoundCreate` and the buffers at `[0x51ebe4]` that the per-map init `0x191270`, the pause and Bink read. A driver that does not come up leaves `+0x78` 0, as retail does. Dispose zeroes every global above, marking the class rows invalid first.
 
 ## Pool readers

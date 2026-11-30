@@ -160,6 +160,9 @@ pub struct ObjectPass {
     pub program: MaterialProgram,
     /// The material leaves hardware c[18] untouched and the program reads it.
     pub inherits_c18: bool,
+    /// The program reads `c[20]` and the material does not set it: hardware
+    /// holds the material bank's row 2 (`MaterialConstant18::with_row20`).
+    pub inherits_c20: bool,
     /// The rows of `c[21..25]` the program reads and the pass does not set
     /// (bit `n`: `c[21 + n]`): what the prologue uploads from the active
     /// structure's parameter block for a shader with flag bit 0
@@ -462,6 +465,22 @@ pub fn pass_memo_counters() -> impl Iterator<Item = (&'static str, u64)> {
     [("native_object_pass_compiled", compiled), ("native_object_pass_reused", reused)].into_iter()
 }
 
+/// Whether an object's pass takes the live sun's shadow
+/// (docs/graphics/dynamic-lighting.md, slice 5): the launch's Lighting is
+/// Dynamic, the pass is a base layer-3 pass (the one that binds the
+/// lightmap, drawn opaque), and its implementation reads the object's
+/// lighting, so the diffuse the vertex program builds from the record is
+/// what the shadow scales. Passes of other layers and unlit passes are
+/// retail's program.
+fn receives_sun(imp: &ResolvedImplementation, lightmap: bool, blends: bool) -> bool {
+    if !lightmap || blends || !crate::sun_world::receive_enabled() {
+        return false;
+    }
+    let vector = imp.vector_bindings.iter().any(|b| b.source < 64 && LIGHTING_VECTORS >> b.source & 1 != 0);
+    let scalar = imp.scalar_bindings.iter().any(|b| b.source < 64 && LIGHTING_SCALARS >> b.source & 1 != 0);
+    vector || scalar
+}
+
 #[allow(clippy::too_many_arguments)]
 fn compile_object_pass(
     pass: map::TagId,
@@ -496,7 +515,7 @@ fn compile_object_pass(
         }
         return Err("a stage samples the lightmap, and the object's (the globals' default) is not uniform or does not load".into());
     }
-    let (mut program, inherits_c18, structure_reads) = compile_with_layer_constants(
+    let (mut program, inherits_c18, inherits_c20, structure_reads) = compile_with_layer_constants(
         &look,
         EngineBound {
             normalization,
@@ -510,6 +529,7 @@ fn compile_object_pass(
         fetch,
         blends,
         true,
+        receives_sun(imp, lightmap, blends),
     )?;
     let default_final = !program.def.has_final_combiner();
     program.state = Some(state);
@@ -532,6 +552,7 @@ fn compile_object_pass(
     Ok(ObjectPass {
         program,
         inherits_c18,
+        inherits_c20,
         structure_reads,
         default_final,
         blend_color: None,
@@ -780,8 +801,8 @@ pub fn compile_object_stages(
     provided_inputs: u16,
     input_fetch: [shaders::vsh::InputFetch; 16],
 ) -> Result<MaterialProgram, String> {
-    compile_with_layer_constants(look, engine, microcode, alpha_test, provided_inputs, input_fetch, false, false)
-        .map(|(program, _, _)| program)
+    compile_with_layer_constants(look, engine, microcode, alpha_test, provided_inputs, input_fetch, false, false, false)
+        .map(|(program, ..)| program)
 }
 
 /// `program`'s module with its pixel shader translated again with the
@@ -808,8 +829,9 @@ pub fn stipple_module(module: &str, program: &MaterialProgram) -> Result<String,
 
 /// [`compile_object_stages`] for an object pass: with
 /// `inherits_material_constants`, a read of `c[18]` the pass does not set
-/// is the device's (the second value); with `structure_constants`, reads
-/// of `c[21..25]` it does not set are the structure parameters' (the third
+/// is the device's (the second value), and likewise `c[20]` (the third);
+/// with `structure_constants`, reads
+/// of `c[21..25]` it does not set are the structure parameters' (the fourth
 /// value, [`ObjectPass::structure_reads`]).
 #[allow(clippy::too_many_arguments)]
 fn compile_with_layer_constants(
@@ -821,9 +843,11 @@ fn compile_with_layer_constants(
     input_fetch: [shaders::vsh::InputFetch; 16],
     inherits_material_constants: bool,
     structure_constants: bool,
-) -> Result<(MaterialProgram, bool, u8), String> {
+    sun_receive: bool,
+) -> Result<(MaterialProgram, bool, bool, u8), String> {
     const STRUCTURE: usize = frame_scene::StructureParameters::FIRST_CONSTANT;
     let mut inherits_c18 = false;
+    let mut inherits_c20 = false;
     let mut structure_reads = 0u8;
     let program = vsh::Program::parse(microcode).map_err(|e| format!("vertex program: {e:?}"))?;
     for i in &program.instructions {
@@ -863,6 +887,11 @@ fn compile_with_layer_constants(
         let c = usize::from(index);
         if c == 18 && inherits_material_constants {
             inherits_c18 = true;
+        } else if c == 20 && inherits_material_constants {
+            // Hardware `c[20]` is bank 1 register 2 (`0x00018e80` uploads
+            // bank 1 at `c[18 + i]`): a material that does not declare the
+            // row leaves what the bank holds.
+            inherits_c20 = true;
         } else if structure_constants && (STRUCTURE..STRUCTURE + 5).contains(&c) {
             structure_reads |= 1 << (c - STRUCTURE);
         } else {
@@ -899,6 +928,7 @@ fn compile_with_layer_constants(
             shadow: [None; 4],
             sharp_shadow: 0,
             sun_stage: None,
+            sun_receive,
             // Objects, the first person and the ocean draw in a game
             // view; the first person's depth toggle rewrites `c[0..3]`
             // alone (`object_program_gpu::with_aux_depth`).
@@ -925,7 +955,7 @@ fn compile_with_layer_constants(
         rigid: None,
         animation: None,
         texaccum_dimensions: Vec::new(),
-    }, inherits_c18, structure_reads))
+    }, inherits_c18, inherits_c20, structure_reads))
 }
 
 /// Puts the texture accumulation target's size (`guest_size`, what
@@ -1108,6 +1138,10 @@ pub fn object_pixel_uniforms(
         let x = tags::material::engine_scalar(f32::from_bits(s), usize::from(transform));
         put_packed(&mut u, c1, slot, mask, pack_engine_colour([x; 4], half));
     }
+    // The part of the record that is direct light, which a pass that
+    // receives the live sun scales by the shadow (`eye.w`, unread by any
+    // combiner stage; [`crate::sun_world::direct_share`]).
+    u.eye[3] = crate::sun_world::direct_share(inputs.lighting);
     Ok(u)
 }
 

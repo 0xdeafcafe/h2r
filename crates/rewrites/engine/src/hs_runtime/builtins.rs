@@ -33,18 +33,58 @@ pub fn evaluators() -> impl Iterator<Item = (u32, &'static str)> {
     sim_script::natives::specs().map(|s| (s.evaluate, s.name))
 }
 
+/// What a Rust body came to.
+#[derive(Debug)]
+pub enum Outcome {
+    /// The body ran: its value, or the memory fault that stopped it.
+    Done(Result<Cell, MemFault>),
+    /// The body needs the object delete `0xb8540`, which makes guest calls
+    /// and so runs between segments ([`super::delete`]); the driver deletes
+    /// the object and runs the body again.
+    Delete(u32),
+    /// The body starts or stops a custom animation, which makes guest
+    /// calls too ([`super::animation`]): the driver runs it and resumes the
+    /// pass with its value.
+    Animate(super::animation::Animation),
+    /// The body calls into the sound system, which makes guest calls too
+    /// ([`super::sound`]): the driver runs the call and resumes the pass
+    /// with the value its answer names.
+    Sound(sim_script::natives::sound::SoundCall),
+}
+
+impl Outcome {
+    /// The value of a body that ran to its end.
+    pub fn done(self) -> Result<Cell, MemFault> {
+        match self {
+            Outcome::Done(r) => r,
+            Outcome::Delete(o) => panic!("hs builtin: the body asks for the delete of {o:#010x}; the driver runs it"),
+            Outcome::Animate(a) => panic!("hs builtin: the body asks for {a:?}; the driver runs it"),
+            Outcome::Sound(c) => panic!("hs builtin: the body asks for {c:?}; the driver runs it"),
+        }
+    }
+}
+
 /// Run the Rust body of the call's evaluator, `None` when it has none. A
 /// body runs over [`GuestHost`]; its host fault comes back as the memory
 /// fault that caused it.
-pub fn run(m: &mut dyn GuestMemory, call: &EngineCall<'_>) -> Option<Result<Cell, MemFault>> {
+pub fn run(m: &mut dyn GuestMemory, call: &EngineCall<'_>) -> Option<Outcome> {
     let spec = sim_script::natives::lookup(call.evaluate)?;
     let mut host = GuestHost::new(m);
     let answer = (spec.body)(&mut host, call.arguments);
-    Some(match (answer, host.fault.take()) {
+    if let Some(object) = host.deleting.take() {
+        return Some(Outcome::Delete(object));
+    }
+    if let Some(animation) = super::animation::take() {
+        return Some(Outcome::Animate(animation));
+    }
+    if let Some(call) = super::sound::take() {
+        return Some(Outcome::Sound(call));
+    }
+    Some(Outcome::Done(match (answer, host.fault.take()) {
         (_, Some(fault)) => Err(fault),
         (Ok(value), None) => Ok(value),
         (Err(fault), None) => Err(MemFault { addr: fault.at, len: 1, write: fault.write }),
-    })
+    }))
 }
 
 /// The retail builtin evaluators (`0x0029ed00` to `0x002ae000`).

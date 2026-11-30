@@ -113,7 +113,7 @@ impl Retail for Blank {
 
 fn defs() -> Defs {
     Defs(vec![SystemDef {
-        spec: SystemSpec { flags: 0, entry: 0, emitters: vec![], tag_data: 0, emission: 0.0 },
+        spec: SystemSpec { flags: 0, entry: 0, emitters: vec![], tag_data: 0, span: None },
         looks: vec![Looks {
             size: 0.1,
             material: EffectMaterial { bitmap: 0xe800_0001, image: 0, blend: 3, flags: 0, map_flags: 0 },

@@ -146,7 +146,10 @@ pub fn drop_record(m: &mut dyn GuestMemory, d: &mut Destroy, agent: u32) -> R<()
     destroy(m, d, agent)?;
     let table = m.u32(manager)?;
     let target = m.u32(table.wrapping_add(0x10))?;
-    assert_eq!(target, MANAGER_RELEASE, "physics.merge: a contact manager's release virtual is {target:#x}, not {MANAGER_RELEASE:#x}: no lifted fallback");
+    if target != MANAGER_RELEASE {
+        // A named gap: nothing is written; the call is skipped.
+        return logging::gap!(Ok(()), "physics.merge: a contact manager's release virtual is {target:#x}, not {MANAGER_RELEASE:#x}: no lifted fallback; skipped");
+    }
     delete_manager(m, d, manager)
 }
 
@@ -298,7 +301,8 @@ fn destroy(m: &mut dyn GuestMemory, d: &mut Destroy, object: u32) -> R<()> {
             delete_agent(m, d, object)
         }
         EMPTY => Ok(()),
-        other => panic!("physics.agents: an agent's destroy virtual is {other:#x} (object {object:#x}, table {table:#x}), not one of the fourteen the agent tables hold: no lifted fallback"),
+        // A named gap: nothing is written, the agent is left undestroyed.
+        other => logging::gap!(Ok(()), "physics.agents: an agent's destroy virtual is {other:#x} (object {object:#x}, table {table:#x}), not one of the fourteen the agent tables hold: no lifted fallback; the agent is left undestroyed"),
     }
 }
 
@@ -319,14 +323,18 @@ fn halves(m: &mut dyn GuestMemory, d: &mut Destroy, object: u32, first: u32, n: 
 fn release_half(m: &mut dyn GuestMemory, d: &mut Destroy, manager: u32, half: u32) -> R<()> {
     let table = m.u32(manager)?;
     let target = m.u32(table.wrapping_add(8))?;
-    assert_eq!(target, MANAGER_REMOVE, "physics.agents: a contact manager's remove virtual is {target:#x}, not {MANAGER_REMOVE:#x}: no lifted fallback");
+    if target != MANAGER_REMOVE {
+        // A named gap: nothing is written; the call is skipped.
+        return logging::gap!(Ok(()), "physics.agents: a contact manager's remove virtual is {target:#x}, not {MANAGER_REMOVE:#x}: no lifted fallback; skipped");
+    }
     let writes = {
         let words = GuestWords(&*m);
         let mut journal = Journal::new(&words);
         let fpu = Fpu { mxcsr: MXCSR_MASKS, control: X87_CONTROL };
         match removal::remove(&mut journal, fpu, manager, half, d.scratch) {
             Ok(_) => journal.finish(),
-            Err(reason) => panic!("physics.agents: the contact manager {manager:#x}'s remove of the half {half:#x} declined ({reason:?}): 0x318e60 has no lifted fallback"),
+            // A named gap: the journal holds the removal's writes, so none are applied and the half stays.
+            Err(reason) => logging::gap!(BTreeMap::new(), "physics.agents: the contact manager {manager:#x}'s remove of the half {half:#x} declined ({reason:?}): 0x318e60 has no lifted fallback; the half stays"),
         }
     };
     apply(m, writes)
@@ -354,7 +362,8 @@ fn delete_agent(m: &mut dyn GuestMemory, d: &mut Destroy, object: u32) -> R<()> 
     } else if DELETE_FOUR.contains(&target) {
         array_body(m, d, object, 4, None)?;
     } else {
-        panic!("physics.agents: an agent's deleting destructor is {target:#x} (object {object:#x}), not one of the eleven the agent tables hold: no lifted fallback");
+        // A named gap: the agent's block is not freed and its tables stay.
+        return logging::gap!(Ok(()), "physics.agents: an agent's deleting destructor is {target:#x} (object {object:#x}), not one of the eleven the agent tables hold: no lifted fallback; the agent is left in place");
     }
     let bytes = u32::from(m.u16(object.wrapping_add(4))?);
     d.free(object, bytes, CLASS_AGENT);
@@ -383,7 +392,10 @@ fn delete_manager(m: &mut dyn GuestMemory, d: &mut Destroy, manager: u32) -> R<(
     }
     let table = m.u32(manager)?;
     let target = m.u32(table)?;
-    assert_eq!(target, MANAGER_DELETE, "physics.merge: a contact manager's deleting destructor is {target:#x}, not {MANAGER_DELETE:#x}: no lifted fallback");
+    if target != MANAGER_DELETE {
+        // A named gap: nothing is written; the call is skipped.
+        return logging::gap!(Ok(()), "physics.merge: a contact manager's deleting destructor is {target:#x}, not {MANAGER_DELETE:#x}: no lifted fallback; skipped");
+    }
     let constraint = manager.wrapping_add(0x10);
     m.set_u32(manager, CONTACT_TABLE)?;
     // Holding contacts: the world removes the constraint first (`0x30ca30`, the `out` byte under `esp`).
@@ -395,7 +407,10 @@ fn delete_manager(m: &mut dyn GuestMemory, d: &mut Destroy, manager: u32) -> R<(
             let fpu = Fpu { mxcsr: MXCSR_MASKS, control: X87_CONTROL };
             match removal::world_remove(&mut journal, fpu, world, d.scratch.wrapping_add(4), constraint) {
                 Ok(()) => journal.finish(),
-                Err(reason) => panic!("physics.agents: the world {world:#x}'s remove of the contact manager {manager:#x}'s constraint declined ({reason:?}): 0x30ca30 has no lifted fallback"),
+                // A named gap: no writes were applied; the manager is left in place, not freed.
+                Err(reason) => {
+                    return logging::gap!(Ok(()), "physics.agents: the world {world:#x}'s remove of the contact manager {manager:#x}'s constraint declined ({reason:?}): 0x30ca30 has no lifted fallback; the manager is left in place")
+                }
             }
         };
         apply(m, writes)?;
@@ -433,7 +448,9 @@ fn constraint_body(m: &mut dyn GuestMemory, d: &mut Destroy, k: u32) -> R<()> {
                 if pending_kept(&*m, body)? {
                     m.set_u16(body.wrapping_add(6), 1)?;
                 } else {
-                    panic!("physics.agents: the body {body:#x} lost its last reference to the contact manager's constraint {k:#x}: its destructor runs Halo callbacks, which are not ported, and there is no lifted fallback");
+                    // A named gap: the body is kept at one, as `pending_kept` does, and its destructor does not run.
+                    logging::gap!((), "physics.agents: the body {body:#x} lost its last reference to the contact manager's constraint {k:#x}: its destructor runs Halo callbacks, which are not ported, and there is no lifted fallback; the body is kept");
+                    m.set_u16(body.wrapping_add(6), 1)?;
                 }
             }
         }
@@ -443,7 +460,8 @@ fn constraint_body(m: &mut dyn GuestMemory, d: &mut Destroy, k: u32) -> R<()> {
     m.set_u32(k, BASE_TABLE_PRE)?;
     let header = m.u16(k.wrapping_add(4))?;
     if header & 0x8000 != 0 {
-        panic!("physics.agents: the contact manager's constraint {k:#x} has its heap flag set ({header:#x}): `0x2d7240` is not ported, and there is no lifted fallback");
+        // A named gap: the heap-owned free is skipped (the block leaks); the table is stored as normal.
+        logging::gap!((), "physics.agents: the contact manager's constraint {k:#x} has its heap flag set ({header:#x}): `0x2d7240` is not ported, and there is no lifted fallback; its block is not freed");
     }
     m.set_u32(k, BASE_TABLE)
 }
@@ -493,7 +511,10 @@ fn property(m: &dyn GuestMemory, body: u32, tag: u32) -> R<u32> {
 fn phantom_leave(m: &mut dyn GuestMemory, d: &mut Destroy, shape: u32, a: u32, b: u32) -> R<()> {
     let table = m.u32(shape)?;
     let target = m.u32(table.wrapping_add(0x2c))?;
-    assert_eq!(target, PHANTOM_LEAVE, "physics.agents: the shape {shape:#x}'s detach virtual is {target:#x}, not {PHANTOM_LEAVE:#x}: no lifted fallback");
+    if target != PHANTOM_LEAVE {
+        // A named gap: nothing is written; the call is skipped.
+        return logging::gap!(Ok(()), "physics.agents: the shape {shape:#x}'s detach virtual is {target:#x}, not {PHANTOM_LEAVE:#x}: no lifted fallback; skipped");
+    }
     let key = m.u32(shape.wrapping_add(8))?;
     let side = |m: &dyn GuestMemory, x: u32| -> R<u32> { if m.u32(x.wrapping_add(0x18))? == 1 { m.u32(x.wrapping_add(0x20)) } else { Ok(0) } };
     let (first, second) = (side(&*m, a)?, side(&*m, b)?);

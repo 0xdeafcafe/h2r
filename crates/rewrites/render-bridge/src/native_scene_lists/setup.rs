@@ -1552,6 +1552,7 @@ mod setup_tests {
         let parts = MountedParts::from([(model, vec![SectionParts {
             parts: vec![part, ModelPart { kind: 1, flags: 8, ..part }],
             has_subparts: false,
+            subparts: Vec::new(),
         }])]);
         let camera = Camera {
             position: [-1., 0., 1.], forward: [1., 0., 0.], up: [0., 0., 1.],

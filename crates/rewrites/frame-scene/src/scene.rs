@@ -373,6 +373,12 @@ pub struct PartDraw {
     /// With [`PartFlags::SUBPARTS`]: the subparts it draws; `None`, the
     /// whole part.
     pub subparts: Option<Subparts>,
+    /// With `subparts`: the spans of the section's source indices the
+    /// emitter submits for them, each its own strip in strip topology
+    /// (`scene_extract::layout::world_ranges::emissions`), which a light's
+    /// draw takes as its entry's spans; `None` where extraction did not
+    /// read them.
+    pub emissions: Option<Vec<Range<u32>>>,
 }
 
 /// The main visibility lists before layer masks and part selection. Cluster

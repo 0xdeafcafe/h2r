@@ -7,6 +7,7 @@ use crate::cx::AiCx;
 use crate::foreign;
 use crate::entry::{Args, Entry, Port, Ret, RetKind, Sig};
 use crate::records::{AiGlobals, PLAYER_SLOTS};
+use crate::store::name;
 
 const NONE: u32 = u32::MAX;
 
@@ -28,42 +29,64 @@ pub const PORTS: &[Port] = &[
 ];
 
 /// Functions of this module called from outside the AI.
-pub const ENTRIES: &[Entry] = &[Entry::new(0x1ca670, Sig::new(&[], 0, RetKind::Al), thunk_1ca670)];
+pub const ENTRIES: &[Entry] = &[
+    Entry::new(0x1ca2d0, Sig::new(&[], 1, RetKind::Eax), thunk_1ca2d0).replaces_guest(),
+    Entry::new(0x1ca630, Sig::new(&[], 1, RetKind::Al), thunk_1ca630).replaces_guest(),
+    Entry::new(0x1ca670, Sig::new(&[], 0, RetKind::Al), thunk_1ca670),
+];
+
+fn thunk_1ca2d0<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> std::pin::Pin<Box<dyn std::future::Future<Output = Ret> + Send + 'a>> {
+    Box::pin(async move { Ret::eax(f1ca2d0(cx, args.stack(0) as u8 != 0).await) })
+}
+
+/// The out word is a guest pointer (stack 0): read, handed to the port, and written back only when
+/// the function found an actor, as the guest writes it.
+fn thunk_1ca630<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> std::pin::Pin<Box<dyn std::future::Future<Output = Ret> + Send + 'a>> {
+    Box::pin(async move {
+        let at = args.stack(0);
+        let mut out = cx.mem_u32(at);
+        let found = f1ca630(cx, &mut out).await;
+        if found {
+            cx.set_mem_u32(at, out);
+        }
+        Ret::al(found)
+    })
+}
 
 fn thunk_1ca670<'a>(cx: &'a mut AiCx<'_>, _: &'a Args) -> std::pin::Pin<Box<dyn std::future::Future<Output = Ret> + Send + 'a>> {
     Box::pin(async move { Ret::al(f1ca670(cx).await) })
 }
 
-/// Frees every element of `pool`, as `16b7a0` (`datum_delete_all`) leaves an array: none live.
-fn delete_all<T>(pool: &mut Pool<T>) {
-    for h in pool.handles() {
-        let _ = pool.free(h);
-    }
+/// `datum_make_valid` then `datum_delete_all` (`16b7a0`): the array is valid and empty, its next
+/// salt seeded again from `name`.
+fn delete_all<T>(pool: &mut Pool<T>, name: u16) {
+    pool.set_valid(true);
+    pool.reset(name);
 }
 
 /// `1c79f6`: the AI's reset for a level: the globals are set to their level defaults (`1c8010`),
 /// every array is emptied, the swarm, flock and script globals zeroed, and the AI enabled.
 pub async fn f1c79f6(cx: &mut AiCx<'_>) {
     f1c8010(cx);
-    delete_all(&mut cx.ai.actors);
+    delete_all(&mut cx.ai.actors, name::ACTOR);
     // `13e210`: the sight cache is emptied; here it is the store's own.
     cx.ai.sight_cache = crate::records::SightCache::default();
-    delete_all(&mut cx.ai.swarms);
-    delete_all(&mut cx.ai.props);
-    delete_all(&mut cx.ai.prop_refs);
-    delete_all(&mut cx.ai.tracks);
+    delete_all(&mut cx.ai.swarms, name::SWARM);
+    delete_all(&mut cx.ai.props, name::PROP);
+    delete_all(&mut cx.ai.prop_refs, name::PROP);
+    delete_all(&mut cx.ai.tracks, name::TRACK);
     crate::x::ai::f200b30(cx).await;
     cx.ai.swarm_globals = crate::records::SwarmGlobals::default();
-    delete_all(&mut cx.ai.clumps);
-    delete_all(&mut cx.ai.joints);
-    delete_all(&mut cx.ai.firing_sets);
-    delete_all(&mut cx.ai.command_scripts);
-    delete_all(&mut cx.ai.cs_records);
+    delete_all(&mut cx.ai.clumps, name::CLUMP);
+    delete_all(&mut cx.ai.joints, name::JOINT);
+    delete_all(&mut cx.ai.firing_sets, name::FIRING_SET);
+    delete_all(&mut cx.ai.command_scripts, name::COMMAND_SCRIPT);
+    delete_all(&mut cx.ai.cs_records, name::JOINT);
     cx.ai.cs_context.set_third(NONE);
     cx.ai.cs_context.set_fourth(NONE);
     crate::x::ai::f20b9b0(cx).await;
     cx.ai.flock_globals = crate::records::FlockGlobals::default();
-    delete_all(&mut cx.ai.flocks);
+    delete_all(&mut cx.ai.flocks, name::FLOCK);
     crate::flocks::f295970(cx);
     // The globals' words `+0x3c` to `+0x340` are zero, and the update is enabled.
     let g = &mut cx.ai.globals;

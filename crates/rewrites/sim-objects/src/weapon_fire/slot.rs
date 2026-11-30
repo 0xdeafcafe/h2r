@@ -84,8 +84,8 @@ pub async fn install_slot<H: Callout>(h: &mut H, entry_esp: u32, selector: u32, 
     let mut handle = NONE;
     let mut told = NONE;
     match sel {
-        0 | 4 => {}
-        5 => {
+        0 | 4 | 5 => {}
+        6 => {
             let rate = i32::from(h.read_u16(h.read_u32(CLOCK).wrapping_add(2)) as i16);
             time = fistp(rate as f32 * h.f32_at(entry.wrapping_add(0x18)));
         }

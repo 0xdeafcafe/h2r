@@ -191,6 +191,7 @@ impl Glue {
             caster_map: None,
             tile: None,
             frozen: None,
+            local: None,
         })
     }
 
@@ -577,6 +578,11 @@ pub struct Compiled {
     /// (`ExternalAttachments::sharp_shadows`); `None` for a pass that
     /// compares no depth map.
     sharp: Option<Arc<Compiled>>,
+    /// The same receiver compiled for Lighting Dynamic
+    /// (`native_render::shadow_look::compile_receiver_local`): the local
+    /// lights' lookup where it compares a depth map; `None` for a pass
+    /// that compares none, or a launch that is not Dynamic.
+    local: Option<Arc<Compiled>>,
 }
 
 impl Compiled {
@@ -913,6 +919,7 @@ impl LightsWorld {
         rows: &Range<u32>,
         selection: Option<(u8, u8)>,
         produced_gel: bool,
+        aux_depth: Option<frame_scene::AuxDepth>,
     ) -> Result<Vec<Planned>, Keep> {
         let (section, wound) = lights.models.part_wound(entry).ok_or(Keep::Unsupported(
             "scene group entry has no native light stream",
@@ -964,7 +971,7 @@ impl LightsWorld {
                 buffer,
                 scene_rows: rows.clone(),
                 rows: Vec::new(),
-                aux_depth: None,
+                aux_depth,
             }),
         };
         if reversed.is_empty() {
@@ -1140,6 +1147,7 @@ impl LightsWorld {
                 ),
                 LightStage::DepthShadow => (true, "depth shadow"),
                 LightStage::ColourMask => (true, "colour mask"),
+                LightStage::Target1 => (true, "render target 1"),
             };
             if !loaded {
                 return Err(Keep::Unloaded(what));
@@ -1334,13 +1342,32 @@ struct PreparedLight {
     tile: Option<host::shadow::Tile>,
     /// A receiver run's map, frozen by its light's caster run before it.
     frozen: Option<host::shadow::Frozen>,
+    /// The datum of the light whose receivers these are, in Lighting
+    /// Dynamic: they look the light up in the frame's local shadows
+    /// ([`native_render::local_shadows::published`]) instead of a map.
+    local: Option<u32>,
 }
 
 impl PreparedLight {
-    /// `p`'s draw, with the Sharp shadow edge's program when `sharp`.
-    fn draw<'a>(&'a self, p: &'a Planned, sharp: bool) -> LightDraw<'a> {
+    /// Whether a draw's program samples render target 1.
+    fn samples_target1(&self) -> bool {
+        self.draws.iter().any(|p| {
+            let program = &p.compiled.program;
+            program.stages.iter().zip(program.dims).any(|(s, d)| *s == LightStage::Target1 && d.is_some())
+        })
+    }
+
+    /// `p`'s draw with `compiled`, one of its program's variants
+    /// ([`Compiled::edge`], `Compiled::local`), and the light's record in
+    /// the frame of local shadows when `compiled` looks one up.
+    fn draw<'a>(
+        &'a self,
+        p: &'a Planned,
+        compiled: &'a Compiled,
+        local: Option<native_render::light_gpu::LocalDraw<'a>>,
+        target_view: Option<&'a wgpu::TextureView>,
+    ) -> LightDraw<'a> {
         let c = &self.constants;
-        let compiled = p.compiled.edge(sharp);
         let inputs = LightInputs::from_constants(c);
         LightDraw {
             program: &compiled.program,
@@ -1352,8 +1379,10 @@ impl PreparedLight {
             projection: self.projection.as_ref(),
             gel: c.gel,
             gel_view: None,
+            target_view,
             gel_scale: self.binding.map(Binding::tex_scale),
             shadow_map: None,
+            local,
             ranges: &p.ranges,
             placement: p.placement.as_ref(),
             model: None,
@@ -1444,6 +1473,12 @@ impl Stage for RunPass {
         self.only
     }
 
+    /// Render target 1, sampled in place, for a pass with a stage on
+    /// engine texture 2 or 3 (`LightStage::Target1`).
+    fn samples(&self) -> Vec<frame_types::TargetRef> {
+        self.light.samples_target1().then_some(frame_types::TargetRef::Game(1)).into_iter().collect()
+    }
+
     fn cones(&self) -> Option<Cones> {
         self.cones
     }
@@ -1511,22 +1546,60 @@ impl RunPass {
             Some(frozen) => Some(frozen.get().ok_or("no caster map frozen before the receivers")?),
             None => None,
         };
+        // A local receiver (Lighting Dynamic) draws where its light has a
+        // record in the frame the view's world stage published; a light
+        // that found no layer, or a view with no frame, is lit: its
+        // receivers draw nothing.
+        let published = match (self.light.local, t.lighting) {
+            (Some(handle), gfx::external::Lighting::Dynamic) => native_render::local_shadows::published(&t.device)
+                .and_then(|frame| frame.slot(handle).map(|slot| (frame, slot))),
+            _ => None,
+        };
+        let receiving = self.light.local.is_some();
+        // Render target 1 as the frame graph sampled it for this stage
+        // (`Stage::samples`); it is never one of the stage's attachments.
+        let target_one = if self.light.samples_target1() {
+            let level = t.sampled.first().and_then(Option::as_ref).ok_or("light render target 1 unavailable")?;
+            if level.view.texture() == t.color.texture() || level.view.texture() == t.depth.texture() {
+                return Err("light render target 1 is an attachment");
+            }
+            Some(&level.view)
+        } else {
+            None
+        };
         let draws: Vec<_> = self
             .light
             .draws
             .iter()
-            .map(|p| {
-                let mut draw = self.light.draw(p, t.sharp_shadows);
+            .filter_map(|p| {
+                let (compiled, local) = match (receiving, p.compiled.local.as_ref()) {
+                    (true, Some(program)) => match &published {
+                        Some((frame, slot)) => {
+                            (&**program, Some(native_render::light_gpu::LocalDraw { frame, slot: *slot }))
+                        }
+                        None => return None,
+                    },
+                    _ => (&**p.compiled.edge(t.sharp_shadows), None),
+                };
+                let mut draw = self.light.draw(p, compiled, local, target_one);
                 draw.shadow_map = frozen.as_ref();
                 if let Some(m) = &p.model {
-                    draw.model = Some(
-                        m.geometry(&t.device)
-                            .ok_or("model light part unavailable")?,
-                    );
+                    match m.geometry(&t.device) {
+                        Some(geometry) => draw.model = Some(geometry),
+                        None => return Some(Err("model light part unavailable")),
+                    }
                 }
-                Ok(draw)
+                Some(Ok(draw))
             })
             .collect::<Result<_, &'static str>>()?;
+        if draws.is_empty() && receiving {
+            return Ok(gfx::external::ExternalDraws {
+                ranges: 0,
+                packets: Vec::new(),
+                discards: false,
+                writes: Vec::new(),
+            });
+        }
         let target = LightTarget {
             device: &t.device,
             queue: &t.queue,

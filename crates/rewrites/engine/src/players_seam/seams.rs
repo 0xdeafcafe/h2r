@@ -78,7 +78,7 @@ impl<'x, 'y, 'z> Seams<'x, 'y, 'z> {
 
     /// A call to `callee` with the record's room and the scratch reserved.
     fn builder(&self, callee: &Callee) -> GuestCall {
-        self.callouts.guest_call(callee).reserve(GUEST_RESERVE.wrapping_add(LOCALS))
+        self.callouts.guest_call(callee).reserve(crate::sim_tick::below(LOCALS))
     }
 
     /// One callout: the stores into the world, the call, the stores back.

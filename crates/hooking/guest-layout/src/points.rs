@@ -624,6 +624,32 @@ points! { ALL;
     AI_PROP_REF_OF @ 0x0025_d770: [fn(actor: eax, object: stack 0) -> eax ret 4]; "docs/engine/ai-port-plan.md";
     /// The clump's prop of an object, none when it has none.
     AI_CLUMP_PROP @ 0x0026_b230: [fn(clump: ecx, object: edi) -> eax ret 0]; "docs/engine/ai-port-plan.md";
+    /// The player-notice walk: finds the actor that noticed, with a flag choosing whether it counts.
+    AI_PLAYER_NOTICE @ 0x001c_a2d0: [fn(flag: stack 0) -> eax ret 4]; "docs/engine/ai-port-plan.md";
+    /// `1ca2d0` without the flag; the actor found goes to `out`.
+    AI_PLAYER_NOTICE_ACTOR @ 0x001c_a630: [fn(out: stack 0) -> al ret 4]; "docs/engine/ai-port-plan.md";
+    /// Resets an actor: its layers, swarm, references and target are let go; false when it stays idle.
+    AI_ACTOR_RESET @ 0x001e_1500: [fn(actor: stack 0) -> al ret 4]; "docs/engine/ai-port-plan.md";
+    /// Clears an actor's prop references and their tracks.
+    AI_ACTOR_CLEAR_REFS @ 0x001e_23c0: [fn(actor: stack 0) ret 4]; "docs/engine/ai-port-plan.md";
+    /// Notes damage on an actor: its kind, the carrier and the amount.
+    AI_ACTOR_DAMAGE_NOTE @ 0x001e_2570: [fn(actor: stack 0, kind: stack 1, carrier: stack 2, amount: stack 3, vector: stack 4) ret 20]; "docs/engine/ai-port-plan.md";
+    /// The first dword of a character tag's first `+0x34` element, 0 for none.
+    AI_CHARACTER_FLAGS @ 0x001e_4990: [fn(character: ecx) -> eax ret 0]; "docs/engine/ai-port-plan.md";
+    /// Takes a free prop-reference slot for an object and starts its track.
+    AI_PROP_REF_TAKE @ 0x0025_c570: [fn(actor: eax, object: stack 0, kind: stack 1) -> eax ret 8]; "docs/engine/ai-port-plan.md";
+    /// The prop-reference sweep: stale actors' references and tracks are let go.
+    AI_PROP_REFS_SWEEP @ 0x0025_db60: [fn() -> al ret 0]; "docs/engine/ai-port-plan.md";
+    /// Drops an object's swarm block from its actor.
+    AI_SWARM_OBJECT_DROP @ 0x0028_fc50: [fn(object: eax, swarm: edi, flag: stack 0) ret 4]; "docs/engine/ai-port-plan.md";
+    /// Sets every swarm object's `+0x20` word to none.
+    AI_SWARM_OBJECTS_CLEAR @ 0x0028_fdf0: [fn(swarm: eax) ret 0]; "docs/engine/ai-port-plan.md";
+    /// Row 58's dispose map: the AI's arrays stop being valid and the AI is disabled.
+    AI_MAP_DISPOSE @ 0x001c_7b20: [fn() ret 0]; "docs/engine/world-teardown.md";
+    /// Row 55's new map: the recorded animation's array is made valid and emptied.
+    AI_RECORDED_NEW_MAP @ 0x001f_b330: [fn() ret 0]; "docs/engine/world-teardown.md";
+    /// Row 55's dispose map: the recorded animation's array stops being valid.
+    AI_RECORDED_DISPOSE_MAP @ 0x001f_b350: [fn() ret 0]; "docs/engine/world-teardown.md";
     /// Enters native postcombat behavior.
     AI_POSTCOMBAT_ENTER @ 0x001b_4240: [fn(actor: stack 0, state: stack 1) -> al ret 8]; "docs/halo1/ai.md";
     HS_CONVERSATION_MAP_DISPOSE @ 0x0020_9290: [fn() ret 0]; "docs/halo1/ai.md";
@@ -665,6 +691,24 @@ points! { ALL;
     CACHE_FLUSH_SECOND @ 0x0012_e0c0: [fn() ret 0]; "docs/graphics/d3d-nv2a.md";
     /// The caches' unload of one owner's resources (the owner in EBX).
     CACHE_UNLOAD_OWNER @ 0x0012_e150: [fn(owner: ebx) ret 0]; "docs/graphics/d3d-nv2a.md";
+    /// The four palette stages cleared and the scene's palette slots filled from its shaders' palettes (`engine::native_cache_flush`).
+    SCENE_PALETTES_RESET @ 0x0001_5b70: [fn() ret 0]; "docs/graphics/d3d-entries.md";
+    /// Palette slot `index` recorded as bound to `stage`, once per change.
+    PALETTE_BIND @ 0x0001_5c90: [fn(index: esi, stage: edi) ret 0]; "docs/graphics/d3d-entries.md";
+    /// Whether the first cache's entry for a handle is still in use (`al`).
+    CACHE_ENTRY_BLOCKED @ 0x0012_d1a0: [fn(handle: stack 0) -> al ret 4]; "docs/graphics/d3d-entries.md";
+    /// The first cache's entry for a handle released once nothing uses it, then deleted.
+    CACHE_ENTRY_RELEASE @ 0x0012_d200: [fn(handle: stack 0) ret 4]; "docs/graphics/d3d-entries.md";
+    /// Whether any resource of the list in `esi` is still in use (`al`).
+    RESOURCE_LIST_BUSY @ 0x0022_3d80: [fn(this: esi, base: stack 0) -> al ret 4]; "docs/graphics/d3d-entries.md";
+    /// Every resource of the list in `esi` waited for (`eax` the base).
+    RESOURCE_LIST_BLOCK @ 0x0022_3e00: [fn(base: eax, this: esi) ret 0]; "docs/graphics/d3d-entries.md";
+    /// The held render-target resource dropped and its owner's close called.
+    TARGET_HOLD_RELEASE @ 0x0017_d2a0: [fn() ret 0]; "docs/graphics/d3d-entries.md";
+    /// A target cache slot's resources waited out and its fields cleared.
+    TARGET_SLOT_FREE @ 0x0001_db90: [fn(unused: stack 0, slot: stack 1) -> eax ret 8]; "docs/graphics/d3d-entries.md";
+    /// The resource `0x1cfb0` returns, locked with `0x3fdbc0` (no wait for the GPU first): the locked bits (`flags` is their slot) returned, and the lock's fifth argument stored through `out`; 0 when `0x1cfb0` names none.
+    RESOURCE_LOCK @ 0x0001_d5e0: [fn(flags: stack 0, out: stack 1) -> eax ret 8]; "docs/graphics/d3d-entries.md";
     /// Reserve the physical arena the tag cache loads into and set its
     /// cursors (once, at startup); the `tag-arena` feature grows it.
     PHYSICAL_ARENA_INITIALIZE @ 0x0012_b400: [opaque]; "docs/formats/map-format.md";
@@ -2201,6 +2245,16 @@ points! { ALL;
     /// [`STRUCTURE_BSP_ACTIVATE`] do (docs/editor/realtime-edits.md,
     /// "Collision").
     BSP_SWITCH @ 0x0011_c1b0: [fn(bsp: stack 0, unload: stack 1) -> al ret 8], Optional; "docs/runtime/level-boot.md";
+    /// The new-map driver: stdcall `(options)`, `ret 4`. `_controlfp`, the
+    /// globals' loading byte (`+0`) set, `0x137dd0` copies the options, then
+    /// each game system's new-map callback (the lifecycle table's column 2,
+    /// `0x440de0 + 0x24 n`, first to last); the loading byte is cleared and
+    /// the loaded byte (`+1`) set (docs/engine/world-teardown.md, "The drivers").
+    GAME_NEW_MAP @ 0x0013_7ca0: [fn(options: stack 0) ret 4], Optional; "docs/engine/world-teardown.md";
+    /// The dispose-map driver: the globals' byte `+0x1120` cleared, each game
+    /// system's dispose-map callback (column 3, `0x440de4 + 0x24 n`, last to
+    /// first), then the loaded byte (`+1`) cleared.
+    GAME_DISPOSE_MAP @ 0x0013_7d00: [fn() ret 0], Optional; "docs/engine/world-teardown.md";
     /// Each game system's dispose-from-old-structure-BSP callback (the
     /// lifecycle table's column 5, `0x440dec + 0x24 n`, last to first),
     /// then the active BSP (game globals `+2`) set to -1. `BSP_SWITCH`

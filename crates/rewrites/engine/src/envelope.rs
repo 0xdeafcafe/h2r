@@ -26,12 +26,15 @@
 //! of it; the record leaves guest memory when the last of those callees is
 //! Rust.
 
-use guest_layout::entry::EntryError;
+use guest_layout::entry::{EntryError, GuestCall};
 use guest_layout::memory::{GuestMemory, MemFault};
 use sim_objects::store::{ObjectStore, lock_objects};
 use sim_players::apply::{self, ApplySeams, PRE_SAVE};
+use sim_players::{PlayersState, leaving, membership};
 use sim_world::{Access, CONTROL_BYTES, EVENT_BYTES, StoreId as S, StoreSet, Tick};
 
+use crate::game_seam::event_walk::{self, World};
+use crate::game_seam::leaves;
 use crate::record_callees;
 use crate::record_close::{self, PeerWalk};
 use crate::players_seam::tick_input::{self, CHANGE, EVENT_COUNT, EVENT_FIRST};
@@ -70,6 +73,8 @@ const ENTRIES_AT: u32 = 0xc;
 const SYNC_PEERS: u32 = 4;
 
 const NONE: StoreSet = StoreSet::EMPTY;
+/// The user control table and the first-person block, which the players store holds.
+const PLAYERS: StoreSet = StoreSet::of(&[S::Players]);
 /// What the apply's callees may read and write: the players, the objects
 /// and the game (the join and leave events change all three).
 const APPLY_READS: StoreSet = StoreSet::of(&[S::Players, S::Objects]);
@@ -91,8 +96,29 @@ pub const GATHER_EVENTS: Callee = callee(0x0008_3610, "record_gather_events", NO
 pub const GATHER_LOCAL: Callee = callee(0x0006_9110, "record_gather_local", NONE, NONE);
 /// The edit point, `0x683a0(record)`: film and co-op hooks wrap its body.
 pub const EDIT: Callee = callee(RECORD_BEFORE, "record_edit", NONE, NONE);
-/// `14c630(id, R+0xdd8)`: the player-set change.
-pub const SET_CHANGE: Callee = callee(0x0014_c630, "record_set_change", APPLY_READS, APPLY_WRITES);
+/// `14c630(mask, R+0xdd8)`: the player-set change is
+/// `sim_players::membership::set_change` over the players store; these are
+/// the callees it calls on the guest: the user control bind `1872d0`
+/// (`eax` user, `ecx` unit), the first-person block refresh `1682bf`
+/// (`eax` unit; user and mode on the stack). The player removal `152df0` is
+/// `sim_players::leaving::leave`, not a callee.
+pub const SET_BIND: Callee = callee(0x0018_72d0, "set_change_bind", PLAYERS, PLAYERS);
+pub const SET_REFRESH: Callee = callee(0x0016_82bf, "set_change_refresh", PLAYERS, PLAYERS);
+/// `[0x4e6948]`: the game engine's block, whose `+8` is its mode.
+const GAME_ENGINE: u32 = 0x004e_6948;
+/// `[0x510c54]`: the game time block, whose `+8` is the tick.
+const GAME_TIME: u32 = 0x0051_0c54;
+/// `[0x4e9ae8]`: the game engine's globals, whose `+0xc14` indexes the
+/// engines table at `0x55e4d0` and whose `+0x2c` holds each player's entity.
+const GAME_ENGINE_GLOBALS: u32 = 0x004e_9ae8;
+const ENGINES: u32 = 0x0055_e4d0;
+/// Juggernaut's globals pointer (`[0x510c9c]`: roles word, teams word) and
+/// its engine's slot `+0x1c`.
+const JUGGERNAUT_GLOBALS: u32 = 0x0051_0c9c;
+const JUGGERNAUT_LEAVE: u32 = 0x0019_21f0;
+/// Slot `+0x1c` of every other engine (CTF, Assault, Slayer, Oddball, King
+/// of the Hill, Territories, and the host-owned Slayer): `ret 4`.
+const NO_LEAVE: u32 = 0x0007_2c70;
 /// The event applies by kind: `84f30(eax)`, `84fb0(event)`, `850c0(eax)`,
 /// `85140(event)`, `854c0(event)`.
 pub const EVENT: [Callee; 5] = [
@@ -124,7 +150,8 @@ pub const OPEN_CALLEES: &[Callee] = &[
     GATHER_EVENTS,
     GATHER_LOCAL,
     EDIT,
-    SET_CHANGE,
+    SET_BIND,
+    SET_REFRESH,
     EVENT[0],
     EVENT[1],
     EVENT[2],
@@ -148,7 +175,8 @@ pub const GUEST_CALLS: &[u32] = &[
     GATHER_QUEUED.entry,
     GATHER_EVENTS.entry,
     GATHER_LOCAL.entry,
-    SET_CHANGE.entry,
+    SET_BIND.entry,
+    SET_REFRESH.entry,
     EVENT[0].entry,
     EVENT[1].entry,
     EVENT[2].entry,
@@ -281,10 +309,31 @@ impl ApplySeams for Seams<'_, '_, '_> {
         Ok(())
     }
 
+    fn controls_landed(&mut self) -> Result<(), EntryError> {
+        // The controls are in the shared table, dirty. Retail's apply wrote
+        // the guest's array; the guest rows after this read it, and an import
+        // of the array before the next row seam would replace the controls
+        // with the unit bodies the guest holds (a unit that takes no input,
+        // or integrates from a stale body).
+        let world = self.a.write(S::Objects);
+        let objects = &world.get::<ObjectStore>().0;
+        Ok(self.c.write(|m| sim_objects::store::scatter_objects(m, objects))?)
+    }
+
     async fn set_change(&mut self, id: u32) -> Result<(), EntryError> {
-        let call = self.c.guest_call(&SET_CHANGE).args([id, self.record.wrapping_add(CHANGE_DATA)]);
-        self.c.call(&mut *self.a, &SET_CHANGE, call).await?;
-        Ok(())
+        let at = self.record.wrapping_add(CHANGE_DATA);
+        let machines = self.c.read(|m| {
+            let mut bytes = [0u8; 0x60];
+            m.read(at, &mut bytes)?;
+            Ok::<_, MemFault>(bytes)
+        })?;
+        // The store leaves the world for the port and goes back in around
+        // each guest call, which the seam scatters and imports.
+        let mut players = std::mem::take(self.a.write(S::Players).get_mut::<PlayersState>());
+        let mut set = SetSeams { a: &mut *self.a, c: self.c };
+        let done = membership::set_change(&mut players, &mut set, id, &machines).await;
+        *self.a.write(S::Players).get_mut::<PlayersState>() = players;
+        done
     }
 
     async fn event(&mut self, index: usize, kind: u32) -> Result<bool, EntryError> {
@@ -322,6 +371,207 @@ impl ApplySeams for Seams<'_, '_, '_> {
         self.expect(SAVE_CALLBACK_AT, &SAVE_CALLBACK)?;
         self.c.call(&mut *self.a, &SAVE_CALLBACK, self.c.guest_call(&SAVE_CALLBACK).args([0])).await?;
         Ok(())
+    }
+}
+
+/// The player set's callees below the store ([`membership::Seams`]): the
+/// guest runs each over the store put back in the world.
+struct SetSeams<'x, 'y, 'z> {
+    a: &'x mut Access<'y>,
+    c: &'x Callouts<'z>,
+}
+
+impl SetSeams<'_, '_, '_> {
+    /// One guest call with the players store back in the world.
+    async fn call(&mut self, players: &mut PlayersState, callee: &Callee, call: GuestCall) -> Result<(), EntryError> {
+        std::mem::swap(players, self.a.write(S::Players).get_mut::<PlayersState>());
+        let done = self.c.call(&mut *self.a, callee, call).await;
+        std::mem::swap(players, self.a.write(S::Players).get_mut::<PlayersState>());
+        done.map(|_| ())
+    }
+}
+
+impl membership::Seams for SetSeams<'_, '_, '_> {
+    type Error = EntryError;
+
+    async fn bind(&mut self, players: &mut PlayersState, user: i32, unit: u32) -> Result<(), EntryError> {
+        let call = self.c.guest_call(&SET_BIND).eax(user as u32).ecx(unit);
+        self.call(players, &SET_BIND, call).await
+    }
+
+    async fn refresh(&mut self, players: &mut PlayersState, unit: u32, user: i32, mode: u32) -> Result<(), EntryError> {
+        let call = self.c.guest_call(&SET_REFRESH).eax(unit).args([user as u32, mode]);
+        self.call(players, &SET_REFRESH, call).await
+    }
+
+    fn engine_mode(&mut self) -> Result<u32, EntryError> {
+        Ok(self.c.read(|m| m.u32(m.u32(GAME_ENGINE)?.wrapping_add(8)))?)
+    }
+
+    async fn remove_player(&mut self, players: &mut PlayersState, player: u32) -> Result<(), EntryError> {
+        // `152df0` with `14cad0` and the engine's notice `157de0` below it.
+        leaving::leave(players, self, player).await
+    }
+}
+
+/// The callees below the player's leaving ([`leaving::Seams`]). The objects
+/// are the world's store; the entity update, the user view, the peer list
+/// and Juggernaut's slot are Rust over guest memory, as are the target walk,
+/// the engine hook, the event post's announcements and the unit release
+/// `cbf60` (with `10ccc0` and the seat walk `cc810` over the objects store,
+/// the tag definitions and the engine's globals). The release's seat-claim
+/// notice `1bbdf0`, the quit announcement's HUD text, the event flush, and
+/// the engines' slots other than Juggernaut's and the empty `72c70` are not
+/// ported: each is a named gap that logs once and is skipped (no lifted
+/// fallback).
+impl leaving::Seams for SetSeams<'_, '_, '_> {
+    fn tick(&mut self) -> Result<u32, EntryError> {
+        Ok(self.c.read(|m| m.u32(m.u32(GAME_TIME)?.wrapping_add(8)))?)
+    }
+
+    fn engine_type(&mut self) -> Result<u8, EntryError> {
+        Ok(self.c.read(|m| m.u8(m.u32(GAME_ENGINE)?.wrapping_add(0xc)))?)
+    }
+
+    fn delete_unit(&mut self, unit: u32) -> Result<(), EntryError> {
+        let world = self.a.write(S::Objects);
+        leaving::mark_unit_deleted(&mut lock_objects(&world.get::<ObjectStore>().0), unit);
+        Ok(())
+    }
+
+    fn clear_targets(&mut self, player: u32) -> Result<(), EntryError> {
+        let world = self.a.write(S::Objects);
+        leaving::clear_targets(&mut lock_objects(&world.get::<ObjectStore>().0), player);
+        Ok(())
+    }
+
+    fn detach_fields(&mut self, unit: u32, player: u32) -> Result<u32, EntryError> {
+        let world = self.a.write(S::Objects);
+        Ok(leaving::unit_detach_fields(&mut lock_objects(&world.get::<ObjectStore>().0), unit, player))
+    }
+
+    fn entity_event(&mut self, entity: u32, flags: u32) -> Result<(), EntryError> {
+        Ok(self.c.write(|m| leaves::entity_queue(m, entity, flags))?)
+    }
+
+    fn release_unit(&mut self, unit: u32, flag: u32) -> Result<(), EntryError> {
+        let world = self.a.write(S::Objects);
+        let mut objects = lock_objects(&world.get::<ObjectStore>().0);
+        // `cbf60`, with `10ccc0` and the seat walk `cc810`, over the objects
+        // store and the guest's tags and engine globals.
+        Ok(self.c.write(|m| {
+            leaving::release_unit(&mut objects, m, unit, flag, &mut |unit, old| {
+                logging::gap!((), "players.leave: the seat-claim notice 0x1bbdf0({unit:#x}, {old:#x}) below the unit release 0xcbf60 is not ported; no lifted fallback; skipped");
+                Ok(())
+            })
+        })?)
+    }
+
+    fn user_released(&mut self, user: i32) -> Result<(), EntryError> {
+        Ok(self.c.write(|m| leaves::user_view_clear(m, user))?)
+    }
+
+    fn peer_cookie(&mut self) -> Result<Option<u32>, EntryError> {
+        Ok(self.c.read(|m| {
+            if m.u8(0x004c_f770)? != 0 && m.u8(0x004c_f77b)? == 0 {
+                Ok::<_, MemFault>(Some(m.u32(0x004c_f77c)?))
+            } else {
+                Ok(None)
+            }
+        })?)
+    }
+
+    fn forget_peer(&mut self, player: u32, cookie: u32) -> Result<(), EntryError> {
+        Ok(self.c.write(|m| leaves::forget_peer(m, player, cookie))?)
+    }
+
+    fn engine_loaded(&mut self) -> Result<bool, EntryError> {
+        Ok(self.c.read(|m| {
+            let e = m.u32(GAME_ENGINE_GLOBALS)?;
+            let index = m.u32(e.wrapping_add(0xc14))?;
+            Ok::<_, MemFault>(m.u32(ENGINES.wrapping_add(index.wrapping_mul(4)))? != 0)
+        })?)
+    }
+
+    fn engine_net_flag(&mut self) -> Result<bool, EntryError> {
+        Ok(self.c.read(|m| Ok::<_, MemFault>(m.u8(m.u32(GAME_ENGINE)?.wrapping_add(0x184))? & 1 != 0))?)
+    }
+
+    fn notice_hook(&mut self, players: &PlayersState) -> Result<(), EntryError> {
+        let teams: Vec<(i8, bool)> =
+            players.players.iter().map(|(_, p)| (p.team(), p.flags() & sim_players::LEAVING != 0)).collect();
+        Ok(self.c.write(|m| leaves::engine_hook(m, &teams))?)
+    }
+
+    fn engine_slot_leave(&mut self, players: &PlayersState, player: u32) -> Result<(), EntryError> {
+        let slot = self.c.read(|m| {
+            let globals = m.u32(GAME_ENGINE_GLOBALS)?;
+            let index = m.u32(globals.wrapping_add(0xc14))?;
+            let engine = m.u32(ENGINES.wrapping_add(index.wrapping_mul(4)))?;
+            m.u32(m.u32(engine)?.wrapping_add(0x1c))
+        })?;
+        // Every other engine's slot is `ret 4` (`72c70`): nothing to do.
+        if slot == NO_LEAVE {
+            return Ok(());
+        }
+        if slot != JUGGERNAUT_LEAVE {
+            logging::gap!((), "players.leave: the engine's slot +0x1c {slot:#x} (neither Juggernaut's {JUGGERNAUT_LEAVE:#x} nor the empty {NO_LEAVE:#x}) for player {player:#x} is a guest virtual; no lifted fallback; skipped");
+            return Ok(());
+        }
+        // `1921f0`: nothing on a distributed client (engine type 4).
+        if leaving::Seams::engine_type(self)? == 4 {
+            return Ok(());
+        }
+        let (block, roles, entity, loaded) = self.c.read(|m| {
+            let block = m.u32(JUGGERNAUT_GLOBALS)?;
+            let globals = m.u32(GAME_ENGINE_GLOBALS)?;
+            let index = m.u32(globals.wrapping_add(0xc14))?;
+            let loaded = m.u32(ENGINES.wrapping_add(index.wrapping_mul(4)))? != 0;
+            Ok::<_, MemFault>((block, m.u16(block)?, m.u32(globals.wrapping_add(0x24))?, loaded))
+        })?;
+        let (roles, teams) = leaving::juggernaut_leave(players, roles, player);
+        self.c.write(|m| {
+            m.set_u16(block, roles)?;
+            if loaded && entity != u32::MAX {
+                leaves::entity_queue(m, entity, 0x20)?;
+            }
+            m.set_u16(block.wrapping_add(2), teams)
+        })?;
+        Ok(())
+    }
+
+    fn post_event(&mut self, players: &PlayersState, kind: u32, player: u32, team: i32) -> Result<(), EntryError> {
+        // `19eb30` over the event `157de0` builds: the announcements it makes
+        // are decided in Rust; each that draws (`19e890` past its early exits:
+        // the HUD text and the announcer) is a named gap.
+        let event = event_walk::quit_event(kind, player, team);
+        let drawn = self.c.read(|m| {
+            let world = event_walk::PlayersWorld { m, players };
+            let mut drawn = Vec::new();
+            for a in event_walk::plan(&world, &event)? {
+                let Some(seat) = world.seat(a.player)? else { continue };
+                if event_walk::draws(&world, &event, &seat)? {
+                    drawn.push(a.player);
+                }
+            }
+            Ok::<_, MemFault>(drawn)
+        })?;
+        for target in drawn {
+            logging::gap!((), "players.leave: the quit announcement 19e890 (kind {kind}, player {player:#x}) for player {target:#x} (HUD text and announcer) is not ported; no lifted fallback; skipped");
+        }
+        Ok(())
+    }
+
+    fn flush_events(&mut self) -> Result<(), EntryError> {
+        logging::gap!((), "players.leave: the event flush 0x196470 is not ported; no lifted fallback; skipped");
+        Ok(())
+    }
+
+    fn entity_of(&mut self, index: i32) -> Result<u32, EntryError> {
+        Ok(self.c.read(|m| {
+            let e = m.u32(GAME_ENGINE_GLOBALS)?;
+            m.u32(e.wrapping_add((index as u32).wrapping_mul(4)).wrapping_add(0x2c))
+        })?)
     }
 }
 

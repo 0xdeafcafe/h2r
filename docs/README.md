@@ -259,6 +259,7 @@ follow [meta/docs-style.md](meta/docs-style.md).
 - [sim-render-split.md](engine/sim-render-split.md): design for a simulation that never depends on rendering: each render-to-sim coupling, where it moves, its proof, the slices, and the end of exact mode and the reference copy (built)
 - [sim-world.md](engine/sim-world.md): the native simulation's `World`: salted slot pools, canonical save and restore, the incremental hash and the shared RNG (`sim-world`)
 - [tag-store.md](engine/tag-store.md): the simulation's typed tag store (`sim-tags`): Rust structs generated from the tag definitions, decoded by tag index through a byte source, dropped by epoch or tag write, with a ratchet on raw `tag_data` reads
+- [world-teardown.md](engine/world-teardown.md): design for the world's teardown and rebuild as Rust: the 68-row lifecycle table and its four drivers, physics' teardown, rebuild and pressure eviction step by step, what each store needs, and the lanes (the drivers are built)
 - [sim-world-design.md](engine/sim-world-design.md): the end state of the simulation (typed stores per subsystem, the system schedule and its store sets, the seams to guest memory) and the migration order, slice by slice (design)
 - [lifted-to-rust-map.md](engine/lifted-to-rust-map.md): what the build still lifts, by subsystem with counts and sizes, the Rust crate each part ends in, what is deleted without a port, and the order (design)
 - [ai-port-plan.md](engine/ai-port-plan.md): the AI port: the function census, the `Ai` store's records, the seams with units, HaloScript, objects and Havok, and six leaf-first lanes with their entries and briefs (design)
@@ -563,6 +564,7 @@ Reading and converting Halo 1 data:
 ## Tools (`tools/`)
 
 - [ghidra.md](tools/ghidra.md): the Ghidra project of the retail XBE with the repo's knowledge applied: `h2 ghidra export` (the JSON), `h2 ghidra build` and the apply script (`crates/apps/cli/src/ghidra`, `scripts/ghidra-scripts`)
+- [graph.md](tools/graph.md): the retail XBE's call and global-data graph in SQLite with the Rust/lifted ownership overlay, and `h2 graph` queries (`callers`, `path`, `reach`, `touches`, `boundary`, `vital`) for choosing what to port (`crates/recompiler/analyze/src/access.rs`, `crates/apps/cli/src/graph`)
 
 ## Reviews
 

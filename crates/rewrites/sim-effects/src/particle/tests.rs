@@ -292,7 +292,7 @@ impl Tail for Spec {
 
 impl StepEnv for Spec {
     fn systems(&mut self, effect: u32) -> Option<Vec<SystemSpec>> {
-        (effect == 1).then(|| vec![SystemSpec { flags: 0, entry: 0, emitters: vec![], tag_data: 0, emission: 0.0 }])
+        (effect == 1).then(|| vec![SystemSpec { flags: 0, entry: 0, emitters: vec![], tag_data: 0, span: None }])
     }
     fn child(&mut self, _: u32) -> Option<SystemSpec> {
         None
@@ -319,7 +319,7 @@ fn place() -> Place {
 fn a_start_makes_a_system_and_a_finished_one_is_released() {
     let mut s = Stepper::new();
     let mut env = Spec;
-    s.start(&mut env, 1, place(), 1);
+    s.start(&mut env, &Empty, 1, place(), 1);
     assert_eq!(s.systems(), 1);
     assert_eq!(s.table().systems.len(), 1);
     s.tick(&mut env, &Empty);
@@ -331,7 +331,7 @@ fn a_start_makes_a_system_and_a_finished_one_is_released() {
 #[test]
 fn an_effect_the_env_does_not_answer_is_a_named_gap() {
     let mut s = Stepper::new();
-    s.start(&mut Spec, 99, place(), 1);
+    s.start(&mut Spec, &Empty, 99, place(), 1);
     assert!(s.gaps.contains(&99));
     assert_eq!(s.systems(), 0);
 }
@@ -340,7 +340,7 @@ fn an_effect_the_env_does_not_answer_is_a_named_gap() {
 fn clear_empties_the_stepper_for_a_rebuild() {
     let mut s = Stepper::new();
     let mut env = Spec;
-    s.start(&mut env, 1, place(), 1);
+    s.start(&mut env, &Empty, 1, place(), 1);
     s.clear();
     assert_eq!(s.systems(), 0);
     assert_eq!(s.table().systems.len(), 0);

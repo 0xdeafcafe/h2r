@@ -9,8 +9,8 @@
 //! | 7 `stats_update` | the CRT `time`, the engine's standings `0x23f3e0` | the clock when the block opens; the standings when the game is ranked |
 //! | 17 `post_game` | the round's leaves and the engine's state virtual | by the round state, see [`post_game_body`] |
 //! | 19 `state_4f55ec_update` | the AI's notice `0x1c9830` ([`AI_NOTICE`]) | once per timer that fires, after that timer |
-//! | 21 `script_globals_step` | the end fade `0x188cd0` ([`END_FADE`]) | once, when the countdown first reaches the fade's threshold |
-//! | 22 `game_save_policy` | the AI's blocker and eight safety queries, the save module `0x12b790` ([`SAVE_CALL`]) | by the policy, see [`save_body`] |
+//! | 21 `script_globals_step` | none; the end fade `0x188cd0` is `tick_phases::sound_classes::end_fade` over the class rows | once, when the countdown first reaches the fade's threshold |
+//! | 22 `game_save_policy` | the AI's blocker and three guest safety queries (of the eight: the effects' `0x1778d0` is `sim_effects::safety`, four are [`super::queries`]), the save module `0x12b790` ([`SAVE_CALL`]) | by the policy, see [`save_body`] |
 //!
 //! A callout's seam scatters the game store's dirty records before the call
 //! (`sim_bridge::world::scatter_dirty`), so the guest sees the records as the
@@ -39,21 +39,12 @@ pub const AI_NOTICE: Callee = Callee {
     writes: StoreSet::of(&[StoreId::Ai]),
 };
 
-/// The end fade: the sound classes' targets (`tick_phases::sound_classes`
-/// names what it writes).
-pub const END_FADE: Callee = Callee {
-    entry: crate::tick_phases::sound_classes::END_FADE,
-    name: "end_fade",
-    reads: StoreSet::EMPTY,
-    writes: StoreSet::of(&[StoreId::Sound]),
-};
-
 /// Row 19.
 pub const TIMERS: WorldRow = WorldRow { body: timers_body, callees: &[AI_NOTICE] };
 /// Row 20.
 pub const CHECK: WorldRow = WorldRow { body: check_body, callees: &[] };
 /// Row 21.
-pub const FADE: WorldRow = WorldRow { body: fade_body, callees: &[END_FADE] };
+pub const FADE: WorldRow = WorldRow { body: fade_body, callees: &[] };
 /// Row 23.
 pub const CLOCK: WorldRow = WorldRow { body: clock_body, callees: &[] };
 
@@ -68,7 +59,7 @@ fn timers_body<'a>(a: &'a mut Access<'_>, t: &'a Tick, c: &'a Callouts<'a>) -> R
             let table = steps::with(a, |g| g.env.timer_table);
             let call = c
                 .guest_call(&AI_NOTICE)
-                .reserve(GUEST_RESERVE.wrapping_add(timers::FRAME))
+                .reserve(crate::sim_tick::below(timers::FRAME))
                 .eax(0)
                 .ecx(u32::from(n.b))
                 .edx(u32::from(n.a))
@@ -92,7 +83,9 @@ fn check_body<'a>(a: &'a mut Access<'_>, t: &'a Tick, _: &'a Callouts<'a>) -> Ro
 fn fade_body<'a>(a: &'a mut Access<'_>, t: &'a Tick, c: &'a Callouts<'a>) -> RowFuture<'a> {
     Box::pin(async move {
         if steps::game_over_fade(a, t) {
-            c.call(a, &END_FADE, c.guest_call(&END_FADE).ebx(c.record())).await?;
+            // The end fade `0x188cd0` in Rust (`tick_phases::sound_classes`): the
+            // class rows are guest memory no store holds, so it needs no callout.
+            c.write(crate::tick_phases::sound_classes::end_fade)?;
             steps::end_fade_done(a);
         }
         Ok(())
@@ -122,12 +115,12 @@ fn results_body<'a>(a: &'a mut Access<'_>, _: &'a Tick, c: &'a Callouts<'a>) -> 
             return Ok(());
         }
         if let Some(row) = steps::results_open(a) {
-            let call = c.guest_call(&TIME_CALL).reserve(GUEST_RESERVE.wrapping_add(results::OPEN_DEPTH)).args([0]);
+            let call = c.guest_call(&TIME_CALL).reserve(crate::sim_tick::below(results::OPEN_DEPTH)).args([0]);
             let now = c.call(a, &TIME_CALL, call).await?.eax;
             steps::results_opened(a, now, row);
         }
         if steps::results_teams(a) {
-            let below = GUEST_RESERVE.wrapping_add(results::FRAME);
+            let below = crate::sim_tick::below(results::FRAME);
             let at = c.record().wrapping_sub(results::FRAME).wrapping_add(results::STANDINGS_AT);
             c.call(a, &STANDINGS, c.guest_call(&STANDINGS).reserve(below).args([1, 0]).esi(at)).await?;
             // The standings are the callee's out-block in the frame.

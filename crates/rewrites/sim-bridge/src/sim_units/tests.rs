@@ -757,6 +757,15 @@ fn body<F>(root: &points::Point, inline: &[u32], cases: u64, entry: impl Fn(Cx) 
 where
     F: std::future::Future<Output = EntryResult> + Send + 'static,
 {
+    body_reaching(root, inline, cases, 2, entry);
+}
+
+/// [`body`], asking the cases to reach at least `cases / rarity` callouts:
+/// a body whose callout sits behind many gates is reached by a few cases.
+fn body_reaching<F>(root: &points::Point, inline: &[u32], cases: u64, rarity: u64, entry: impl Fn(Cx) -> F)
+where
+    F: std::future::Future<Output = EntryResult> + Send + 'static,
+{
     let Some(image) = Image::get() else { return };
     let mut ram = image.ram.clone();
     ram.bytes.truncate(RAM as usize);
@@ -770,14 +779,22 @@ where
             run_typed(image, typed_g, |cx| Box::pin(entry(cx)), unit, seed);
         assert_eq!(lifted_log, typed_log, "{} seed {seed}: the callouts", root.name);
         assert_eq!(lifted_eax as u8, typed_eax as u8, "{} seed {seed}: the answer", root.name);
-        assert!(objects(&lifted_g) == objects(&typed_g), "{} seed {seed}: the objects differ", root.name);
+        let (lo, to) = (objects(&lifted_g), objects(&typed_g));
+        if lo != to {
+            let first: Vec<String> = (0..lo.len())
+                .filter(|&i| lo[i] != to[i])
+                .take(12)
+                .map(|i| format!("{:#x}: lifted {:#04x} typed {:#04x}", ARRAY as usize + i, lo[i], to[i]))
+                .collect();
+            panic!("{} seed {seed}: the objects differ: {}", root.name, first.join("; "));
+        }
         callouts += lifted_log.len();
     }
     // A coverage check, not a comparison (the logs and objects above are
     // compared exactly): the typed leaves run inline in the lifted original,
     // so a case's log holds only the callouts that remain, about a half a
     // case apiece for the shortest body.
-    assert!(callouts as u64 * 2 >= cases, "{}: the cases reach the callouts ({callouts})", root.name);
+    assert!(callouts as u64 * rarity >= cases, "{}: the cases reach the callouts ({callouts})", root.name);
 }
 
 #[test]
@@ -1032,7 +1049,9 @@ fn the_typed_idle_test_matches_c85c0() {
     // The state test `e6fe0` is typed in the kernel and lifted in the
     // original: it runs inline there. The weapon test `100880` is a callout
     // in both.
-    body(&points::UNIT_IDLE_TEST, &[0xe6fe0], 400, |cx| idle_leaf(cx));
+    // The weapon test sits behind the parent, flag and seven state tests, so
+    // about one case in ten reaches it (43 of 400).
+    body_reaching(&points::UNIT_IDLE_TEST, &[0xe6fe0], 400, 16, |cx| idle_leaf(cx));
 }
 
 /// The seat iterator's record, in the pool's free RAM.

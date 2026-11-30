@@ -92,7 +92,8 @@ fn check(seed: u32, state: u8) -> bool {
     put(&mut w, row + 4, rng.pick(&[0x800, 0x800, 0x800, 0]));
     put(&mut w, row + 0x70, RECS);
     put(&mut w, row + 0x74, rng.pick(&[0, 1, 2, 3, 3, 0xffff_fffd]));
-    for i in 0..4u32 {
+    // The cluster object's answer (up to 7) indexes the records.
+    for i in 0..8u32 {
         put(&mut w, RECS + 0x40 + 0x60 * i, PTRS + 0x10 * i);
         put(&mut w, PTRS + 0x10 * i + 0x3c, NODES + 0x80 * i);
     }

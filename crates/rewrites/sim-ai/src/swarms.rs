@@ -7,7 +7,7 @@
 use sim_world::Handle;
 
 use crate::cx::AiCx;
-use crate::entry::{Entry, Port};
+use crate::entry::{Args, Entry, Port, Reg, Ret, RetKind, Sig};
 use crate::foreign;
 use crate::fp;
 use crate::x;
@@ -34,7 +34,26 @@ pub const PORTS: &[Port] = &[
 ];
 
 /// Functions of this module called from outside the AI.
-pub const ENTRIES: &[Entry] = &[];
+pub const ENTRIES: &[Entry] = &[
+    Entry::new(0x28fc50, Sig::new(&[Reg::Eax, Reg::Edi], 1, RetKind::None), thunk_28fc50).replaces_guest(),
+    Entry::new(0x28fdf0, Sig::new(&[Reg::Eax], 0, RetKind::None), thunk_28fdf0).replaces_guest(),
+];
+
+type Fut<'a> = std::pin::Pin<Box<dyn std::future::Future<Output = Ret> + Send + 'a>>;
+
+fn thunk_28fc50<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+    Box::pin(async move {
+        f28fc50(cx, args.eax(), args.edi(), args.stack(0) as u16 as i16).await;
+        Ret::none()
+    })
+}
+
+fn thunk_28fdf0<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+    Box::pin(async move {
+        f28fdf0(cx, args.eax());
+        Ret::none()
+    })
+}
 
 /// The swarm in the slot `raw` names.
 fn swarm<'a>(cx: &'a AiCx<'_>, raw: u32) -> &'a crate::records::Swarm {

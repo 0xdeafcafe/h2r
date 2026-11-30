@@ -221,7 +221,7 @@ flowchart LR
 | String | `0x0022a871`: the table's string; the named input through `_ftol` as `%d`, `0%d`, `00%d`; or the name of the record's player (`+0x228` while `+0x224` is set, through `0x0016bae0`), else nothing | `hud_overlay::localized`, `walk::number_text`, `hud::player_name` |
 | Measure | `0x0013e9c0` in 0, 0, 1000, 1000; its callback `0x0013e8e0` | `UiText::shape`, `walk::text_bounds` |
 | Rectangle | `0x0022ac08`: starts, centres or ends at the origin, less the window's corner | `walk::text_rect` |
-| Glyph quads | `0x0001fb10`, `0x0001f490`: each glyph's shadow one pixel right and down, then the glyph | `UiText::shape` in the rectangle, `walk::text_quads` |
+| Glyph quads | `0x0001fb10`, `0x0001f490`: each glyph's shadow one pixel right and down, then the glyph | `UiText::shape` in the rectangle, `walk::text_quads`; a string a seam gives is shaped on one line, in the measure's room at the rectangle's place ([the override seam](#the-override-seam)) |
 | Colours | `0x0013f4ab`: `[0x004686cc]`'s block times 255 through `_ftol`; the shadow `[0x004686d4]`'s at the lesser alpha | `walk::text_colours` |
 
 | Rule | Why |
@@ -286,6 +286,8 @@ A feature that changes what a widget shows answers at `native_hud::seam` instead
 | `colour` | a bitmap widget laid out; an ARGB for the shader's combiner constants (`WalkWidget::colour`) | none: the shader's own | Halo 1's panel tint and flash colours (`h1_hud_text::tint`) |
 
 Rank 0 is Halo 1's (`h1_hud_text`), rank 1 the kit's: their widgets never overlap, and the kit's monitor-mode gate hides any other widget, so Halo 1's answer comes first. A read a seam makes that faults panics, named for the seam. `hud_native::draw_widget` writes a seam's colour over both endpoints of the predicted material's stages 1, 2 and 4 (`dwPSConstant0` and `dwPSConstant1`, words 10 and 18 on), where Halo 2's gradient and solid widgets take theirs.
+
+A seam's string is a feature's own, and the walk lays it out on one line: shaped from the rectangle's left edge in a room as wide as the measure's (1000). In the rectangle itself, which is the string's measured width, the line measure (`text_layout` in `crates/extensions/game/src/ui_kit/preview/`) ends the line at its last space when the pen's travel through the last glyph reaches the rectangle's right edge, and the last word goes to a row the rectangle's height does not draw: the HUD kit's `Time left 0:59` drew `Time left`. The walk's own strings (the table's, a number, a name) are shaped in the rectangle, as the guest's draw does. Test: `a_seams_string_keeps_its_last_word_on_one_line`.
 
 ### The definitions in Rust
 
@@ -386,7 +388,7 @@ flowchart LR
 | Site | `0x0001fa50`'s return (`[esp + 0x2034]` when the draw returns to `0x0001faf7`), else the draw's | `StringCall::site`, named in a refusal's panic |
 | Font state | `0x004e73a0` font, `a4` wrap bit, `a8` limit, `ac` justification (0 left, 1 right, 2 centre), `b0` colour, `c0` and `c4` shadow, `dc` tabs, `fe` and `0x004e7400` indents (`0x0013edb0`, `0x0013f470`) | `strings::lay_out` |
 | Rectangle | ECX's, or the frame less the window's corner (`0x0001f0da`) | the same |
-| Glyphs | `0x0013ef40`, `0x0013f700` | `UiText::shape`; a string that does not wrap must lay out the same in a rectangle `WIDE` wider (a line breaks after the glyph past the edge, wrap or not) |
+| Glyphs | `0x0013ef40`, `0x0013f700` | `UiText::shape_buttons`; with the wrap bit clear, `UiText::shape_unwrapped` (the line never breaks: a glyph past the right edge is drawn where it falls and stays out of the width a right or centred string is placed by, `0x0013f061` to `0x0013f089`) |
 | Quads, colours | shadow one pixel right and down, then the glyph (`0x0013f9c2`) | `walk::text_colours`, `walk::text_quads` |
 | Material | the batch over the glyph cache with blend mode 0 (`0x000142f0`'s tables) | `OverlayMaterial::text` with that blend (`hud_native::build_string`): the pages' coverage times each run's colour |
 | Placement | the bound target and the draw's clip area | `Device::target_extent`, `Device::clip_area` (one rectangle), the fit the guest's draws carry; slot `Hud` in the HUD's scope, else `Ui` |
@@ -397,7 +399,7 @@ flowchart LR
 | The draw counter `0x004670c0` moves as the guest's draw moves it (`0x0001f0a2`): past the first two returns | a reader of it sees the guest's count |
 | A string with no glyph draws nothing and returns | the guest pushes no quad |
 
-Not yet ported, each a gap logged once as `strings: <cause> (from <site>)` that draws nothing: the HUD's text widget (`hud`, which the walk draws itself), an end point (`end`), leading (`leading`), a scale past 1 (`scale`), the record's extra words (`extra`), a clip rectangle (`clip`), a font past 16 bits (`font`), tab stops (`tabs`), an indent (`indent`), a character limit (`limit`), a unit past 16 bits (`string`), a tab (`tab`), a private-use glyph that is neither a button nor one of the fonts' pictures (`icon`: the alignment tokens; a button, `0xe100`..`0xe131`, and a picture, `0xe000`..`0xe099` (the colour swatches that start the colour picker's rows, the medals), are laid out by the host's `shape_buttons` and an untinted one is white, as the text widget's are, and a font that does not lay one out gives `shape`), a string the fonts do not shape (`shape`), a line that would break with no wrap (`overflow`), a colour outside 0..1 (`colour`), a glyph past the window (`clipped`, which `0x0013f700` cuts), a unit or state that does not read (`read`), no host fonts (`no fonts`), and a string the host does not draw. `native_ui_overlay_string_drawn` counts the strings laid out.
+Not yet ported, each a gap logged once as `strings: <cause> (from <site>)` that draws nothing: the HUD's text widget (`hud`, which the walk draws itself), an end point (`end`), leading (`leading`), a scale past 1 (`scale`), the record's extra words (`extra`), a clip rectangle (`clip`), a font past 16 bits (`font`), tab stops (`tabs`), an indent (`indent`), a character limit (`limit`), a unit past 16 bits (`string`), a tab (`tab`), a private-use glyph that is neither a button nor one of the fonts' pictures (`icon`: the alignment tokens; a button, `0xe100`..`0xe131`, and a picture, `0xe000`..`0xe099` (the colour swatches that start the colour picker's rows, the medals), are laid out by the host's `shape_buttons` and an untinted one is white, as the text widget's are, and a font that does not lay one out gives `shape`), a string the fonts do not shape (`shape`, which a right or centred string with no wrap gives where the fonts do not place it), a colour outside 0..1 (`colour`), a glyph past the window (`clipped`, which `0x0013f700` cuts), a unit or state that does not read (`read`), no host fonts (`no fonts`), and a string the host does not draw. `native_ui_overlay_string_drawn` counts the strings laid out.
 
 ## What is kept
 

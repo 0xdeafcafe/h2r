@@ -165,6 +165,15 @@ fn ours_row(row: &'static engine::sim_tick::System, mem: &FlatMemory, g: FakeGue
             world
                 .attach(Box::new(sim_game::GameStore(std::sync::Arc::clone(&game))))
                 .unwrap();
+            // The save policy's effects query reads the effects, objects and
+            // players stores (empty here: no effect is near a unit).
+            world.attach(Box::new(sim_players::PlayersState::default())).unwrap();
+            world
+                .attach(Box::new(sim_effects::table::EffectsStore(std::sync::Arc::default())))
+                .unwrap();
+            world
+                .attach(Box::new(sim_objects::store::ObjectStore(std::sync::Arc::default())))
+                .unwrap();
             engine::game_seam::run_row(&cx, &mut world, &game, row, &tick).await?;
             Ok(entry::Ret::new(0, 0))
         })
@@ -253,9 +262,17 @@ fn ram_u32(mem: &FlatMemory, at: u32) -> u32 {
 
 /// One case: the Rust phase and the lifted one from the same RAM.
 fn case(entry: u32, stubs: &[u32], pops: &[(u32, u32)], mem: &FlatMemory, why: &str) {
+    case_without(entry, stubs, pops, &[], mem, why);
+}
+
+/// [`case`], where the callees in `rust` are stubbed on the lifted side and
+/// are Rust on ours: the lifted calls to them are not compared.
+fn case_without(entry: u32, stubs: &[u32], pops: &[(u32, u32)], rust: &[u32], mem: &FlatMemory, why: &str) {
     let (calls, guest) = ours(entry, mem);
     let mut lifted_mem = mem.clone();
-    let lifted_calls = lifted(entry, stubs, pops, &mut lifted_mem);
+    let mut stubbed = stubs.to_vec();
+    stubbed.extend_from_slice(rust);
+    let lifted_calls: Vec<u32> = lifted(entry, &stubbed, pops, &mut lifted_mem).into_iter().filter(|t| !rust.contains(t)).collect();
     assert_eq!(calls, lifted_calls, "{why}: the guest calls");
     same_ram(&lifted_mem, &guest, why);
 }
@@ -795,8 +812,13 @@ fn object_list_update_matches_lifted() {
 }
 
 /// Phase 22, `0x226270` and `0x2262d0` lifted, the save, the AI's query
-/// and the eight subsystem queries stubbed (each answering 0: safe, and
-/// the AI's 0 names actor 0).
+/// and the guest subsystem queries stubbed (each answering 0: safe, and the
+/// AI's 0 names actor 0). Four of the eight queries are Rust on our side
+/// (`game_seam::queries`, over a world with no objects or players: safe);
+/// their lifted calls are stubbed and left out of the comparison, and
+/// `safe_queries_differential` runs them against their lifted bodies. The
+/// effects query `0x1778d0` runs lifted over an empty effects array, as Rust
+/// answers it over an empty store.
 #[test]
 fn game_save_policy_matches_lifted() {
     use engine::game_seam::policy::GUEST_CALLS;
@@ -814,6 +836,8 @@ fn game_save_policy_matches_lifted() {
     put_u32(&mut ram, ACTORS, AI);
     put_u32(&mut ram, AI + 0x44, AI + 0x100);
     put_u32(&mut ram, AI + 0x100 + 0x18, 0x55);
+    // The effects array: no live element (the count at `+0x38` is 0).
+    put_u32(&mut ram, 0x004e_a93c, 0x0060_5000);
     put(&mut ram, T + 2, &30u16.to_le_bytes());
     put_u32(&mut ram, T + 4, (1.0f32 / 30.0).to_bits());
     put_u32(&mut ram, T + 8, 9000);
@@ -837,7 +861,7 @@ fn game_save_policy_matches_lifted() {
                                 put(&mut mem, SAFE, &safe.to_le_bytes());
                                 put_u32(&mut mem, SINCE, since);
                                 put_u32(&mut mem, LAST, last);
-                                case(ENTRY, GUEST_CALLS, &[], &mem, &why);
+                                case_without(ENTRY, GUEST_CALLS, &[], &[QUERIES[0], QUERIES[1], QUERIES[3], QUERIES[5]], &mem, &why);
                                 cases += 1;
                             }
                         }

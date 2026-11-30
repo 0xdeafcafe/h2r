@@ -3,6 +3,9 @@
 # 'python3 scripts/ledger-merge.py %O %A %B'). After a merge, bless each line down
 # to its measured count: SEAM_LEDGER_BLESS=1 cargo xtask test -p sim-bridge
 # -E 'test(seam_ratchet)'. Bless never raises a line.
+# The objects row's four lifecycle slots (`0xb69d0`, `0xb6ab0`, `0xb6bb0`, `0xb6c50`, `engine::lifecycle_objects`) are `Slot::Native` in
+# `engine::lifecycle::TABLE`, not tick rows: no line below counts them. Their callouts scatter and gather the objects table, which
+# is `sim_objects::table::lifecycle`'s seam (`Host::scatter`, `Host::gather`), outside this ratchet.
 # The ratchet for the tick's row seams (src/tick.rs `WorldSeam`,
 # docs/engine/sim-world-design.md, "Guest memory and the seams"): per store,
 # the `Port` rows and the `Guest` rows of `engine::sim_tick::SYSTEMS` whose
@@ -17,9 +20,11 @@
 # Callout seams (a guest call a `World` row makes, docs/engine/sim-world.md,
 # "World rows and callouts") are `[callout_rows]`: per store, the callees the
 # `World` rows of `SYSTEMS` declare whose `reads` or `writes` name it, one per
-# callee per row. Rows 19 and 21 are `World` rows with a callee each: the
-# AI's notice `0x1c9830` (reads the game store, writes the AI's) and the end
-# fade `0x188cd0` (writes the sound classes). Row 15, the effects, declares
+# callee per row. Row 19 is a `World` row with a callee: the
+# AI's notice `0x1c9830` (reads the game store, writes the AI's). The end fade
+# `0x188cd0` of row 21 is Rust over the class rows (`tick_phases::sound_classes`).
+# The sound store is at 0 in all three tables: `Sounds` is Rust's alone.
+# Row 15, the effects, declares
 # 3: the alive test's function value `0xbab40` and render-state record `0x3ddd0` and the
 # event clock `0x1792b0` (`engine::effects_seam::rows`; the cluster and seen
 # tests are `sim_effects::visibility`, the delete's salt check is
@@ -41,12 +46,16 @@
 # 16 lines for each of the three. Rows 6,
 # 7, 17 and 22 declare the engine's update `0x15c150`, the results' two calls,
 # the round's seven leaves and the engine's state virtual, and the
-# policy's AI blocker, eight safety queries and retail's save `0x12b790`
-# (which reads every store). The envelope
+# policy's AI blocker, three guest safety queries (the players' and the
+# two after them) and retail's save `0x12b790` (which reads every store);
+# of the other five queries, the objects', projectiles', units' and second
+# players' are `engine::game_seam::queries`, and the effects' `0x1778d0` with
+# `0x17ae50` and `0x17aec0` is `sim_effects::safety` over the stores. The envelope
 # (`engine::sim_tick::ENVELOPE`, outside `SYSTEMS`) declares the callees of
 # `engine::envelope`. The run gate `0x68250` is Rust (`envelope::run_gate`). The gather change `0x68350` is Rust too (`engine::record_callees`). The build's other gather callees, the edit point `0x683a0` and the
 # close's one callee, the send `0x860b0`, touches no store. The apply is `sim_players::apply_input`
-# over `TickInput`; its guest callees are the player-set change `0x14c630` and
+# over `TickInput`; the player-set change `0x14c630` is `sim_players::membership`, whose
+# guest callees are the control bind `0x1872d0`, the block refresh `0x1682bf` (each the players only: players +2); the player removal `0x152df0` is `sim_players::leaving` (the unit release `0xcbf60` below it, with `0x10ccc0` and the seat walk `0xcc810`, is Rust over the objects store and guest memory; the callees left are named gaps, not guest calls); its other guest callees are
 # the five event applies, each reading the players and objects and writing
 # them and the game (one line each in those three stores), and the save
 # table (the four pre-save entries and the callback), each reading the
@@ -90,7 +99,7 @@
 # three virtuals (a constraint's step, a body's two) and the solver `0x31c100`: one
 # callee becomes four, so both rows rise by three (48 callees); the virtuals are the
 # classes' own and go with them. The deactivation test `0x316b30` is inline too, over
-# the bodies' two virtuals: one callee becomes two, both rows rise by one (49 callees). The pair collector `0x317d90` is inline too, over the callees the split already had (the constraint's virtual, the array reserve, the LIFO release): both rows fall by one (48 callees). The union-find `0x372200`, `0x372390` and `0x372300` is inline: three callees become the LIFO's two virtuals (alloc and free), so the physics row falls by one (47 callees, 46 naming the physics store). The islands' join `0x315f60` and leave `0x315fb0` (their own virtuals, read from the island's table and checked) are inline in the split: both rows fall by two (45 callees). The island amount's `vt[+0x10]` `0x315fe0` is inline in the entity removal, with the same check: both rows fall by one (44 callees). The array operations `0x30d870`, `0x30d900`, `0x2d9160` and `0x2d91d0` are inline (`engine::havok_array`, over the LIFO's virtuals the split declares already): four physics-only callees go, so the physics ledger falls by four (40 callees) and the objects ledger stays. The pair list's sort `0x372b50`, the scratch and point arrays `0x30d9a0`, `0x30da30`, `0x317060`, `0x317100` (the same `ArrayOp`s) and the earliest-point scan `0x3163c0` are inline too (`engine::havok_array::sort_pairs`, `engine::havok_passes::earliest`): six more physics-only callees go, so the physics ledger falls by six more (34 callees). The island solve `0x31c100` is `sim_havok::island_solve` inline (`engine::havok_shell::solve_island`, a decline a named stop): one callee naming both stores goes, so both rows fall by one (33 callees). A body's `vt[+0x14]` is inline (`engine::havok_array::entity_bytes`: every body class's slot is `0x31aac0`, `mov eax, 0x80`; another function is a named stop): both rows fall by one (32 callees). The constraint entities `vt[+0x18]` (an island's `+0x4c` array holds actions, of which no class exists: a held action is a named stop), the pair's `vt[+0x28]` (the seven constraint classes' functions, inline), the island's constraint leave `vt[+4]` `0x316060` (inline in the removal) and the record merge `0x30ed40` (inline over the array operations; a record two islands both hold is dropped through its agent's `vt[+0x14]` and its manager's `vt[+0x10]`, inline in `engine::havok_agent` over the heap's free and the array growth the merge already had: no callee changes) leave: four callees naming both stores go, so both rows fall by four (28 callees).
+# the bodies' two virtuals: one callee becomes two, both rows rise by one (49 callees). The pair collector `0x317d90` is inline too, over the callees the split already had (the constraint's virtual, the array reserve, the LIFO release): both rows fall by one (48 callees). The union-find `0x372200`, `0x372390` and `0x372300` is inline: three callees become the LIFO's two virtuals (alloc and free), so the physics row falls by one (47 callees, 46 naming the physics store). The islands' join `0x315f60` and leave `0x315fb0` (their own virtuals, read from the island's table and checked) are inline in the split: both rows fall by two (45 callees). The island amount's `vt[+0x10]` `0x315fe0` is inline in the entity removal, with the same check: both rows fall by one (44 callees). The array operations `0x30d870`, `0x30d900`, `0x2d9160` and `0x2d91d0` are inline (`engine::havok_array`, over the LIFO's virtuals the split declares already): four physics-only callees go, so the physics ledger falls by four (40 callees) and the objects ledger stays. The pair list's sort `0x372b50`, the scratch and point arrays `0x30d9a0`, `0x30da30`, `0x317060`, `0x317100` (the same `ArrayOp`s) and the earliest-point scan `0x3163c0` are inline too (`engine::havok_array::sort_pairs`, `engine::havok_passes::earliest`): six more physics-only callees go, so the physics ledger falls by six more (34 callees). The island solve `0x31c100` is `sim_havok::island_solve` inline (`engine::havok_shell::solve_island`, a decline a named stop): one callee naming both stores goes, so both rows fall by one (33 callees). A body's `vt[+0x14]` is inline (`engine::havok_array::entity_bytes`: every body class's slot is `0x31aac0`, `mov eax, 0x80`; another function is a named stop): both rows fall by one (32 callees). The constraint entities `vt[+0x18]` (an island's `+0x4c` array holds actions, of which no class exists: a held action is a named stop), the pair's `vt[+0x28]` (the seven constraint classes' functions, inline), the island's constraint leave `vt[+4]` `0x316060` (inline in the removal) and the record merge `0x30ed40` (inline over the array operations; a record two islands both hold is dropped through its agent's `vt[+0x14]` and its manager's `vt[+0x10]`, inline in `engine::havok_agent` over the heap's free and the array growth the merge already had: no callee changes) leave: four callees naming both stores go, so both rows fall by four (28 callees). The pressure check's rebuild loop (`engine::havok_pressure::Check`, inline in the shell and the bracket) calls the eviction `0x1c4040`, the teardown `0x1c27a0`, the rebuild `0x1c2690` and the level 3 report `0x1c4590`: four callees naming both stores, so both rows rise by four (32 callees); the heap pool `0x146b80` and `0x146da0` are inline. The report writes only its stack (`pressure_report_writes_nothing`), so its callee goes: both rows fall by one (31 callees).
 #
 # The seats' rows 26 to 29 are `World` rows (slice S1b): the screen shake and
 # the countdown requests declare no callee; the HUD, row 28, declares four
@@ -106,8 +115,10 @@
 # entry start and link delete and nine tag predictions); the pose's nine
 # animation evaluators and matrix builders read and write the players'
 # first-person block only, and its reload frame `0x100b40` reads the objects
-# and the players: 22 lines in the objects, 31 in the players and 21 in the
-# seats from this row, the rest from others. The checkpoint save's EVERY adds a seats line.
+# and the players: 22 lines in the objects, 31 in the players and 11 in the
+# seats from this row (the ten resource-cache callees, the nine tag predictions and the
+# resource request, write the cache's lists and a resource's flag byte: no store; they name
+# the players only), the rest from others. The checkpoint save's EVERY adds a seats line.
 # The manager action lookup 0x1db170,
 # cache requests 0x1236f0 and 0x1237e0, and consumers called by the event
 # dispatcher (Rust, `engine::animation_manager::dispatch_events`) are nested calls.
@@ -116,16 +127,16 @@
 rng = 2
 objects = 3
 physics = 3
-anim = 2
+anim = 0
 players = 5
-sound = 3
+sound = 0
 effects = 2
 ai = 2
-scripts = 2
-ext = 3
+scripts = 0
+ext = 0
 lights = 2
 game = 4
-input = 3
+input = 0
 seats = 2
 
 [guest_rows]
@@ -134,7 +145,7 @@ objects = 3
 physics = 2
 anim = 0
 players = 1
-sound = 1
+sound = 0
 effects = 1
 ai = 0
 scripts = 0
@@ -146,16 +157,16 @@ seats = 0
 
 [callout_rows]
 rng = 226
-objects = 286
-physics = 34
-anim = 1
-players = 64
-sound = 2
-effects = 4
+objects = 281
+physics = 28
+anim = 0
+players = 60
+sound = 0
+effects = 3
 ai = 211
-scripts = 1
-ext = 3
+scripts = 0
+ext = 0
 lights = 2
-game = 29
-input = 1
-seats = 27
+game = 22
+input = 0
+seats = 16

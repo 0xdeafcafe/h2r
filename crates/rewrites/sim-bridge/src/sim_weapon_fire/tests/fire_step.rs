@@ -179,6 +179,10 @@ fn step_matches() {
             Stub::new(MARKER_EFFECT, 9, 0x24, 0),
             Stub::new(EFFECT_INSTANCE, 3, 12, r.pick(&[NONE, 0x77])),
         ];
+        // The frame's watched locals start as zeros on both sides: the typed
+        // side's memory is empty, the lifted side's is the image's RAM, which
+        // holds whatever the stack held there.
+        w.push((S + 0x40, vec![0; 0x30]));
         let case = Case {
             point: points::WEAPON_TRIGGER_STEP.base,
             writes: &w,
