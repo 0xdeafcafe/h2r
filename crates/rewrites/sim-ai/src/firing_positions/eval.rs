@@ -1,6 +1,6 @@
-//! Firing positions, evaluation (lane 14): `26c120` to `26d570`, but for `26c590`, `26ccb0` and `26d570`.
+//! Firing positions, evaluation (lane 14): `26c120` to `26d570`, but for `26c590` and `26ccb0`.
 //!
-//! `26c590` and `26ccb0` are the path lane's traces (`x::path`); `26d570` is not ported yet.
+//! `26c590` and `26ccb0` are the path lane's traces (`x::path`).
 //! The rows of this module are in `PORTS` as `firing_positions::eval`.
 
 use sim_world::Handle;
@@ -9,7 +9,11 @@ use crate::cx::AiCx;
 use crate::entry::{Entry, Port};
 use crate::fp;
 use crate::fx::{self, Fx};
-use crate::l2::{self, NONE, rd8, rd32, wr8, wr16, wr32};
+use crate::l2::{self, NONE, rd8, rd16, rd32, wr8, wr16, wr32};
+
+/// Where the positions start in a set, and the words of use (`sets`).
+const POSITIONS: usize = 0x44;
+const USE: usize = 0x444;
 use crate::path::gm;
 use crate::path::smooth::{TraceHit, TraceTo};
 use crate::records::FiringSet;
@@ -29,6 +33,7 @@ pub const PORTS: &[Port] = &[
     (0x26d370, "firing_positions::eval::f26d370"),
     (0x26d3f0, "firing_positions::eval::f26d3f0"),
     (0x26d500, "firing_positions::eval::f26d500"),
+    (0x26d570, "firing_positions::eval::f26d570"),
 ];
 
 /// Functions of this module called from outside the AI.
@@ -308,12 +313,24 @@ fn with_word(mut out: [u32; 4], word: u16) -> [u32; 4] {
 /// (`210310`, `210690`) when it has one, the word that region's, else `0xffff`. `out` is the point of four
 /// words the caller wants (`None` when it does not).
 async fn cast(cx: &mut AiCx<'_>, up: [f32; 3], origin: [u32; 3], out: Option<[u32; 4]>) -> (u32, Option<[u32; 4]>) {
+    let mut record = [0u32; 24];
+    record[9] = 0xffff;
+    cast_record(cx, up, origin, out, &mut record).await
+}
+
+/// [`cast`] over the caller's record (`0x5c` bytes on its stack): `1697c0` leaves the point (`+8`) untouched on a
+/// miss, so a caller that casts again over the same record reads the last hit's.
+async fn cast_record(
+    cx: &mut AiCx<'_>,
+    up: [f32; 3],
+    origin: [u32; 3],
+    out: Option<[u32; 4]>,
+    record: &mut [u32; 24],
+) -> (u32, Option<[u32; 4]>) {
     let o = origin.map(f32::from_bits);
     let start = [up[0] * 0.5 + o[0], up[1] * 0.5 + o[1], up[2] * 0.5 + o[2]];
     let vector = [up[0] * -4.0, up[1] * -4.0, up[2] * -4.0];
-    let mut record = [0u32; 24];
-    record[9] = 0xffff;
-    if !x::coll::f1697c0_record(cx, 0x0084_000d, start, vector, u32::MAX, &mut record).await {
+    if !x::coll::f1697c0_record(cx, 0x0084_000d, start, vector, u32::MAX, record).await {
         let out = out.map(|o4| with_word([origin[0], origin[1], origin[2], o4[3]], 0xffff));
         return (NONE, out);
     }
@@ -458,10 +475,148 @@ pub async fn f26d500(cx: &mut AiCx<'_>, object: u32) -> u32 {
     set
 }
 
+/// `[0x45dc68]`: `0.1`, how far above the hit a position's point is moved to find its cluster.
+const LIFT: f32 = f32::from_bits(0x3dcc_cccd);
+/// `[0x45dbbc]`: `0.5`, how far above the trace's end the point it is carried to is.
+const HALF: f32 = 0.5;
+/// `[0x45e474]` and `[0x45e01c]`: `pi / 8` and `pi / 4`, the ring's angle at its second radius and its step.
+const RING_OFFSET: f32 = f32::from_bits(0x3ec9_0fdb);
+const RING_STEP: f32 = f32::from_bits(0x3f49_0fdb);
+/// `[0x45e478]` (a double): `1.2`, the object's radius times it is the first ring's.
+const RING_BASE: f64 = 1.2;
+/// `[0x4123ec]`: `pi / 2`, the angle word a position made here keeps at `+0x1c`.
+const HALF_PI: f32 = f32::from_bits(0x3fc9_0fdb);
+
+/// The forward vector turned about the up vector by an angle of sine `s` and cosine `c`, as `26d570`'s SSE code
+/// orders it: `forward * c + (up x forward) * s + up * (up . forward) * (1 - c)` with the sum and products in
+/// its instruction order.
+fn ring_direction(s: f32, c: f32) -> [f32; 3] {
+    let (up, forward) = (fp::UP, fp::FORWARD);
+    let dot = (up[1] * forward[1] + up[0] * forward[0]) + up[2] * forward[2];
+    let k = dot * (1.0 - c);
+    let m0 = up[2] * forward[1] - up[1] * forward[2];
+    let m1 = up[0] * forward[2] - up[2] * forward[0];
+    let m2 = up[1] * forward[0] - up[0] * forward[1];
+    [(up[0] * k + forward[0] * c) - m0 * s, (up[1] * k + forward[1] * c) - m1 * s, (up[2] * k + forward[2] * c) - m2 * s]
+}
+
+/// `26d570` (`eax` an object): a firing set for the object (`26d3f0`, word 0) filled with positions on two rings
+/// around its place, `i` of 0 and 1 at the radius `i * r + r * 1.2` (`r` the float `+0x3c` of its body), eight
+/// angles `j * pi/4 + i * pi/8` each: the up vector turned about by `fsin`/`fcos` is the direction traced from the
+/// set's point (`26c590`, the structure bsp's element as the world, the set's cluster as the aux word). A trace that
+/// stops or hits nothing it stops at is skipped; the rest end `0.5` above the point the trace reaches, are carried
+/// out of the set's reference (`2104b0`) and cast down (`26d100` over one record of the call's, so a miss keeps the
+/// last hit's point), and the point `0.1` above the hit is looked up in the structure bsp (`14a280`): the position
+/// is added to the set with that cluster, unless it has none (an old cluster word of the slot kept when the leaf is
+/// none). The set's handle, none when `26d3f0` makes none.
+pub async fn f26d570(cx: &mut AiCx<'_>, object: u32) -> u32 {
+    let set = f26d3f0(cx, object, 0).await;
+    if set == NONE {
+        return NONE;
+    }
+    let cluster = rd32(&l2::firing_set(&cx.ai, set).bytes, 0x34);
+    let radius = l2::body_f32(cx, object, 0x3c);
+    let mut f = Fx::new();
+    f.fld(radius);
+    f.fmul64(RING_BASE);
+    let base = f.fstp64();
+    let up = fp::UP;
+    let mut record = [0u32; 24];
+    'rings: for i in 0..2i32 {
+        let mut f = Fx::new();
+        f.fld(i as f32);
+        f.fmul(radius);
+        f.fadd64(base);
+        let length = f.fstp();
+        let offset = i as f32 * RING_OFFSET;
+        for j in 0..8i32 {
+            let mut f = Fx::new();
+            f.fild(j);
+            f.fmul(RING_STEP);
+            f.fadd(offset);
+            f.fld_st(0);
+            f.fsin();
+            let s = f.fstp();
+            f.fcos();
+            let c = f.fstp();
+            let direction = ring_direction(s, c);
+            let bsp = cx.mem_u32(0x004e_0348);
+            let world = if cx.mem_u32(bsp.wrapping_add(0xc4)) as i32 > 0 { cx.mem_u32(bsp.wrapping_add(0xc8)) } else { 0 };
+            let point = l2::rd_vec(&l2::firing_set(&cx.ai, set).bytes, 0xc);
+            let (stopped, trace) = x::path::f26c590_v(cx, cluster, world, point, NONE, direction, length, 0).await;
+            if stopped || trace.hit {
+                continue;
+            }
+            let t = trace.along;
+            let reached = [
+                direction[0] * t + point[0],
+                direction[1] * t + point[1],
+                direction[2] * t + point[2],
+            ];
+            let ends = [up[0] * HALF + reached[0], up[1] * HALF + reached[1], up[2] * HALF + reached[2]];
+            let (n, sector) = {
+                let b = &l2::firing_set(&cx.ai, set).bytes;
+                (i32::from(rd16(b, 8) as i16), rd16(b, 0x18) as i16)
+            };
+            let slot = POSITIONS + ((n << 5) as usize);
+            let (_, moved) = crate::path::refs::f2104b0(cx, sector, ends).await;
+            let first: [u32; 4] = {
+                let b = &l2::firing_set(&cx.ai, set).bytes;
+                std::array::from_fn(|k| rd32(b, slot + 4 * k))
+            };
+            record[9] = record[9] & 0xffff_0000 | 0xffff;
+            let (found, out) = cast_record(cx, up, moved.map(f32::to_bits), Some(first), &mut record).await;
+            {
+                let b = &mut l2::firing_set_mut(&mut cx.ai, set).bytes;
+                for (k, w) in out.expect("an out asked for comes back").iter().enumerate() {
+                    wr32(b, slot + 4 * k, *w);
+                }
+                wr32(b, slot + 0x14, found);
+            }
+            let above = [
+                up[0] * LIFT + f32::from_bits(record[2]),
+                up[1] * LIFT + f32::from_bits(record[3]),
+                up[2] * LIFT + f32::from_bits(record[4]),
+            ];
+            let leaf = x::coll::f14a280(cx, above).await;
+            if leaf != NONE {
+                let word = x::coll::bsp_leaf_cluster(cx, leaf);
+                wr16(&mut l2::firing_set_mut(&mut cx.ai, set).bytes, slot + 0x12, word);
+            }
+            let b = &mut l2::firing_set_mut(&mut cx.ai, set).bytes;
+            if rd16(b, slot + 0x12) == 0xffff {
+                continue;
+            }
+            let flags = rd8(b, slot + 0xe) | 0x40;
+            wr8(b, slot + 0xe, flags);
+            wr32(b, slot + 0x18, 0f32.to_bits());
+            wr16(b, slot + 0x10, 0xffff);
+            wr32(b, slot + 0x1c, HALF_PI.to_bits());
+            wr16(b, USE + 2 * n as usize, 0);
+            let word = 0x40 + 4 * (n >> 5) as usize;
+            let mask = rd32(b, word) | 1 << (n & 31);
+            wr32(b, word, mask);
+            let n = rd16(b, 8).wrapping_add(1);
+            wr16(b, 8, n);
+            if n == 0x20 {
+                continue 'rings;
+            }
+        }
+    }
+    set
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::l2::{rd16, rd_vec};
+    use crate::l2::rd_vec;
+
+    #[test]
+    fn the_ring_turns_forward_about_up() {
+        assert_eq!(ring_direction(0.0, 1.0), [1.0, 0.0, 0.0]);
+        assert_eq!(ring_direction(1.0, 0.0), [0.0, 1.0, 0.0]);
+        assert_eq!(ring_direction(0.0, -1.0), [-1.0, 0.0, 0.0]);
+    }
 
     #[test]
     fn a_plane_ray_distance() {

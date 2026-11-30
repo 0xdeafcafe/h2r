@@ -149,11 +149,13 @@ pub struct TraceRecord {
     pub point: [f32; 3],
     /// `+0x10`.
     pub aux: u32,
+    /// `+0x18`: how far along the direction the trace went (the float `26d570` carries its point by).
+    pub along: f32,
 }
 
 fn trace_record(m: &Mem) -> TraceRecord {
     let w = &m.words;
-    TraceRecord { hit: w[0] as u8 != 0, point: [f32::from_bits(w[1]), f32::from_bits(w[2]), f32::from_bits(w[3])], aux: w[4] }
+    TraceRecord { hit: w[0] as u8 != 0, point: [f32::from_bits(w[1]), f32::from_bits(w[2]), f32::from_bits(w[3])], aux: w[4], along: f32::from_bits(w[6]) }
 }
 
 /// `26c590` (`eax` the aux word, `esi` a pointer to the record; stack: the world, a pointer to the point, the

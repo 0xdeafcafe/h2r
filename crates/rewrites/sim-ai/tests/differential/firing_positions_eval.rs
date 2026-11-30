@@ -1,4 +1,4 @@
-//! Differential cases for `firing_positions::eval` (`26c120` to `26d500`).
+//! Differential cases for `firing_positions::eval` (`26c120` to `26d570`).
 
 use sim_ai::case::{Case, Cmp, Fixture};
 use sim_ai::entry::{Args, Reg, Slot};
@@ -65,5 +65,6 @@ pub fn cases() -> Vec<Case> {
         sim_ai::case!(0x26d370, "a ray along the plane is none", seed: nothing, args: Args::none().with_mem(Slot::Reg(Reg::Ecx), &plane).with_mem(Slot::Reg(Reg::Edx), &[fl(1.0), fl(0.0), fl(0.0)]).with_mem(Slot::Reg(Reg::Esi), &[fl(0.0), fl(0.0), fl(5.0)]).with_mem(Slot::Stack(0), &[0]), compare: [Ret, Mem]),
         sim_ai::case!(0x26d3f0, "an object with no cluster makes no set", seed: one_object, args: Args::none().with_stack(0, 0).with_stack(1, 0), compare: [Ret, FiringSets]),
         sim_ai::case!(0x26d500, "a unit whose definition has no block makes no set", seed: one_biped, args: Args::none().with_reg(Reg::Edx, 0), compare: [Ret, FiringSets]),
+        sim_ai::case!(0x26d570, "an object with no cluster makes no set", seed: one_object, args: Args::none().with_reg(Reg::Eax, 0), compare: [Ret, FiringSets]),
     ]
 }

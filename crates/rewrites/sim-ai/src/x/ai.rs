@@ -454,11 +454,6 @@ pub async fn f262890(cx: &mut AiCx<'_>, actor: Handle, key: u32) -> bool {
     call(cx, 0x262890, &[(Reg::Eax, actor.raw())], &[key]).await.eax as u8 != 0
 }
 
-/// `26d570` (`eax` an object): the firing set made for the object, none when it cannot make one.
-pub async fn f26d570(cx: &mut AiCx<'_>, object: u32) -> u32 {
-    call(cx, 0x26d570, &[(Reg::Eax, object)], &[]).await.eax
-}
-
 /// `26d290` (`ecx` a pointer to a scenario point, `edx` a pointer to a position record, both read for their first two
 /// floats; `edi` a word; `ebx` a pointer to a word, written): whether the position is reachable from the point (`al`);
 /// the word is `edi` or the word `26c590` found. `to` and `out` are guest pointers, as the caller holds them.

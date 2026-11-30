@@ -1,5 +1,5 @@
 //! Firing position sets (lane 15): `26d9c0` to `26e370`, less the two of `firing_positions` (`26dbd0`,
-//! `26def0`) and the evaluation lane's (`26d290`, `26d570`).
+//! `26def0`) and the evaluation lane's (`26d290`, `26d570`, in [`super::eval`]).
 //!
 //! A firing set is a slot of `Ai::firing_sets` (`[0x51eca4]`, `0x484` bytes): the word `+2` is its kind, the
 //! dword `+4` the object it is for, the word `+8` how many positions it holds, the word `+0xa` how many actors hold
@@ -241,7 +241,7 @@ pub async fn f26dde0(cx: &mut AiCx<'_>, actor: Handle) {
             let mut set = f26db50(cx, object, 0);
             if set == NONE {
                 let object = cx.actor(actor).o3f8();
-                set = x::ai::f26d570(cx, object).await;
+                set = crate::firing_positions::eval::f26d570(cx, object).await;
             }
             if set == NONE {
                 stands = false;
