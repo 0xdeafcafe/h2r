@@ -67,7 +67,6 @@
 //! | `e01d0` | stack: object, `&record` | `al` |
 //! | `dc5c0` | stack: object, `&out` | the out block |
 //! | `1e5af0` | `eax` `&out`, `ecx` up, `edx` state, stack: forward | the out block |
-//! | `e24f0` | stack: object, `&record`, `&out` | `al` |
 //! | `e0ef0` | stack: object | `al` |
 //! | `1cd070` | `eax` name, `ecx` block, stack: three request words, flags, `3f` | `al` |
 //! | `113740` | `eax` object | |
@@ -151,7 +150,6 @@ const BODY_VELOCITY: u32 = 0x001d_0870;
 const SEAT_UPDATE: u32 = 0x000e_3380;
 const SEAT_EXIT: u32 = 0x000e_3700;
 const MOVE_VECTORS: u32 = 0x001e_5af0;
-const MOVEMENT_STEP: u32 = 0x000e_24f0;
 const STATE3_TURN: u32 = 0x000e_3910;
 const ANIMATION_READY: u32 = 0x0010_f340;
 const POST_STATE: u32 = 0x0011_3e40;
@@ -596,7 +594,14 @@ impl BipedHost for BipedCalls {
         self.go("biped movement vectors 1e5af0", g).await;
     }
     async fn movement_step(&mut self, object: u32, record: u32, out: u32) -> bool {
-        self.go("biped movement step e24f0", GuestCall::new(MOVEMENT_STEP).args([object, record, out])).await.eax as u8 != 0
+        // `e24f0`: the kernel over guest memory
+        // (`sim_objects::biped::movement_step`), as `dc5c0` above.
+        self.flush();
+        let entry = self.cx.entry().esp.wrapping_sub(self.held).wrapping_sub(16);
+        let mut rt = Rt::new(&self.cx, entry);
+        let al = sim_objects::biped::movement_step::movement_step(&mut rt, entry, object, record, out).await;
+        self.reload();
+        al != 0
     }
     async fn state3_step(&mut self, object: u32) -> bool {
         // `e0ef0`: the kernel over guest memory
@@ -772,7 +777,24 @@ const CALLS: &[u32] = &[
     sim_objects::biped::movement_input::addr::STATE5,
     sim_objects::biped::movement_input::addr::DIFFICULTY_SCALE,
     MOVE_VECTORS,
-    MOVEMENT_STEP,
+    sim_objects::biped::movement_step::addr::HELD,
+    sim_objects::biped::movement_step::addr::PHYSICS,
+    sim_objects::biped::movement_step::addr::STATE_RECORD,
+    sim_objects::biped::movement_step::addr::BLOCK_VECTOR,
+    sim_objects::biped::movement_step::addr::ANIMATION_KIND,
+    sim_objects::biped::movement_step::addr::ANIMATION_FIND,
+    sim_objects::biped::movement_step::addr::ANIMATION_START,
+    sim_objects::biped::movement_step::addr::AIM_CROSS,
+    sim_objects::biped::movement_step::addr::AIM_BASIS,
+    sim_objects::biped::movement_step::addr::AIM_APPLY,
+    sim_objects::biped::movement_step::addr::PART_APPLY,
+    sim_objects::biped::movement_step::addr::STATE4_FINISH,
+    sim_objects::biped::movement_step::addr::STATE_TIMER,
+    sim_objects::biped::movement_step::addr::CROUCH_WALK,
+    sim_objects::biped::movement_step::addr::CROUCH_RATE,
+    sim_objects::biped::movement_step::addr::POSE_CHECK,
+    sim_objects::biped::movement_step::addr::ROOT_UPDATE,
+    sim_objects::biped::movement_step::addr::ROOT_SETTLE,
     state3_step::addr::POST_STATE_GATE,
     state3_step::addr::UNIT_GATE,
     state3_step::addr::STATE_GATE,
@@ -844,3 +866,5 @@ pub(crate) fn install(b: &mut Builder) {
 mod facing_update_tests;
 #[cfg(test)]
 mod movement_input_tests;
+#[cfg(test)]
+mod movement_step_tests;
