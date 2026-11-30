@@ -1,6 +1,6 @@
 //! h2r in the browser's heavy files (docs/apps/h2-web/web-play.md, "Heavy
 //! files"): the deploy puts each one in R2 under `site/<sha256>`
-//! (web/halo2/scripts/site-blobs.ts, crates/live/live-worker/deploy.sh), and the
+//! (web/scripts/halo2/site-blobs.ts, crates/live/live-worker/deploy.sh), and the
 //! page fetches it from `/halo2/blob/<sha256>`, same-origin, through the
 //! manifest `/halo2/blobs.json`. Workers static assets refuse a file over
 //! 25 MiB; R2 has no such limit.
@@ -53,16 +53,15 @@ pub fn etag(hash: &str) -> String {
 }
 
 /// The headers on every answer for `hash`, a 304 included: the cache rule,
-/// the ETag, and /halo2/'s isolation (web/public/_headers), which a
-/// response from the Worker does not get from the assets' rules.
+/// the ETag, byte ranges and a same-origin resource policy. The page is
+/// not cross-origin isolated (nothing in it uses SharedArrayBuffer), so
+/// there is no opener or embedder policy to match.
 pub fn headers(hash: &str) -> Vec<(&'static str, String)> {
     vec![
         ("cache-control", CACHE_CONTROL.to_string()),
         ("etag", etag(hash)),
         ("accept-ranges", "bytes".to_string()),
         ("cross-origin-resource-policy", "same-origin".to_string()),
-        ("cross-origin-opener-policy", "same-origin".to_string()),
-        ("cross-origin-embedder-policy", "require-corp".to_string()),
         ("x-content-type-options", "nosniff".to_string()),
     ]
 }
@@ -182,13 +181,13 @@ mod tests {
     }
 
     #[test]
-    fn every_answer_is_immutable_isolated_and_tagged_by_its_hash() {
+    fn every_answer_is_immutable_and_tagged_by_its_hash() {
         let h: std::collections::HashMap<_, _> = headers(HASH).into_iter().collect();
         assert_eq!(h["cache-control"], "public, max-age=31536000, immutable");
         assert_eq!(h["etag"], format!("\"{HASH}\""));
         assert_eq!(h["cross-origin-resource-policy"], "same-origin");
-        assert_eq!(h["cross-origin-opener-policy"], "same-origin");
-        assert_eq!(h["cross-origin-embedder-policy"], "require-corp");
+        assert!(!h.contains_key("cross-origin-opener-policy"));
+        assert!(!h.contains_key("cross-origin-embedder-policy"));
         assert_eq!(h["accept-ranges"], "bytes");
     }
 
