@@ -1,0 +1,100 @@
+//! The unit action handlers the request `0x000e6900` dispatches over the
+//! descriptor table at `0x004677c8` (docs/engine/hs_vm.md, "The gaps left"):
+//! the seat exit `0x000eab80` (kind `0x1d`) and the leave `0x000eaea0`
+//! (kind `0x1e`), with the exit core `0x000ea8e0` they share and the
+//! callees the exit path needs. A callee not ported is a `logging::gap!`
+//! that names it; the request itself never falls back to lifted code.
+//!
+//! The bodies and blocks are the object pool's (`[0x004e0300]`, its data at
+//! `+0x44`, twelve bytes a slot, the body pointer at `+8`) and the fields
+//! are the retail offsets the disassembly reads.
+
+use guest_layout::memory::{GuestMemory, MemFault};
+
+use super::leaves::{object_body, object_leaves};
+
+/// The object array pointer (`[0x004e0300]`), the game time block pointer
+/// (`[0x00510c54]`, the tick at `+8`), the descriptor table of the unit
+/// action requests, the AI globals (`[0x004f55d0]`, the enabled byte at
+/// `+1`), the actor array pointer (`[0x004f55f0]`, its data at `+0x44`,
+/// `0x888` bytes an actor) and the state block whose byte `+0xc` gates the
+/// seat event (`[0x004e6948]`).
+const OBJECTS: u32 = 0x004e_0300;
+const GAME_TIME: u32 = 0x0051_0c54;
+const REQUESTS: u32 = 0x0046_77c8;
+const AI_GLOBALS: u32 = 0x004f_55d0;
+const ACTORS: u32 = 0x004f_55f0;
+const EVENT_STATE: u32 = 0x004e_6948;
+
+/// The unit-data block of a body: the body plus its `+0x346` offset word.
+fn unit_block(m: &dyn GuestMemory, body: u32) -> Result<u32, MemFault> {
+    Ok(body.wrapping_add(i32::from(m.u16(body.wrapping_add(0x346))? as i16) as u32))
+}
+
+/// The animation block of a body: the body plus its `+0x12a` offset word.
+fn animation_block(m: &dyn GuestMemory, body: u32) -> Result<u32, MemFault> {
+    Ok(body.wrapping_add(i32::from(m.u16(body.wrapping_add(0x12a))? as i16) as u32))
+}
+
+/// `0x000b9d20(unit)`: bit 6 of the slot flag byte (`+2`) of the root of
+/// the unit's parent chain (body `+0x14`); the unit itself when it has no
+/// parent.
+fn root_present(m: &mut dyn GuestMemory, unit: u32) -> Result<bool, MemFault> {
+    let data = m.u32(m.u32(OBJECTS)?.wrapping_add(0x44))?;
+    let mut root = u32::MAX;
+    let mut handle = unit;
+    for _ in 0..=u16::MAX as u32 {
+        if handle == u32::MAX {
+            break;
+        }
+        root = handle;
+        let body = m.u32(data.wrapping_add((handle & 0xffff).wrapping_mul(12)).wrapping_add(8))?;
+        handle = m.u32(body.wrapping_add(0x14))?;
+    }
+    let slot = data.wrapping_add((root & 0xffff).wrapping_mul(12));
+    Ok(m.u8(slot.wrapping_add(2))? >> 6 & 1 != 0)
+}
+
+/// `0x000e69c0(kind: edi, unit: ecx)`: clear the unit's pending-action bit
+/// `kind` — bit `kind & 31` of the word at `block + (kind >> 5) * 4 + 4` —
+/// after the descriptor's `+0xc` field runs (none of the kinds this module
+/// clears names one; a descriptor that does is a named gap).
+fn clear_pending_action(m: &mut dyn GuestMemory, unit: u32, kind: u32) -> Result<(), MemFault> {
+    let body = object_body(m, unit)?;
+    let block = unit_block(m, body)?;
+    let field = m.u32(m.u32(REQUESTS.wrapping_add(kind.wrapping_mul(4)))?.wrapping_add(0xc))?;
+    if field != 0 {
+        logging::gap!((), "unit action {kind:#x} on unit {unit:#x}: the descriptor's +0xc field {field:#x} is not ported: no lifted fallback; it does not run");
+    }
+    let at = block.wrapping_add(kind >> 5 << 2).wrapping_add(4);
+    let bits = m.u32(at)?;
+    m.set_u32(at, bits & !(1u32 << (kind & 31)))
+}
+
+/// `0x000d12b0` and `0x000d1360(unit: eax, seat: edx, low, high)`: the seat
+/// request builders. A missing unit or seat answers nothing; a seat whose
+/// definition (the `0xb0`-byte records at the unit's tag data `+0x1cc`)
+/// lacks bit 15 of its first dword answers nothing; else the request
+/// `{kind, low | high << 8}` goes to the unit ([`object_leaves::unit_request`]).
+fn seat_request(
+    m: &mut dyn GuestMemory,
+    kind: u32,
+    unit: u32,
+    seat: i32,
+    low: u8,
+    high: u8,
+) -> Result<(), MemFault> {
+    if unit == u32::MAX || seat == -1 {
+        return Ok(());
+    }
+    let body = object_body(m, unit)?;
+    let tag = m.u32(body)?;
+    let seats = m.u32(object_leaves::tag_data(m, tag)?.wrapping_add(0x1cc))?;
+    let at = seats.wrapping_add((seat as u32).wrapping_mul(0xb0));
+    if m.u32(at)? >> 15 & 1 == 0 {
+        return Ok(());
+    }
+    object_leaves::unit_request(m, unit, &[kind, u32::from(low) | u32::from(high) << 8, 0, 0, 0, 0, 0, 0])?;
+    Ok(())
+}
+
