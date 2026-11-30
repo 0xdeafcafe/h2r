@@ -396,6 +396,9 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
       const video = document.createElement("video");
       video.muted = true; // until the room's sound can carry it (crtAudio, `play`)
       video.playsInline = true;
+      // A texture on the TV, never a window of its own.
+      video.disablePictureInPicture = true;
+      video.disableRemotePlayback = true;
       video.preload = "auto";
       video.src = url;
       const go = () => {

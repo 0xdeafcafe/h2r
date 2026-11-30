@@ -285,7 +285,7 @@ test("the screens follow the phase", () => {
 
 test("a point on the picture finds its row", () => {
   const n = Object.keys(DISC_ROWS).length;
-  expect(n).toBe(5);
+  expect(n).toBe(4);
   for (let i = 0; i < n; i++) {
     const [left, top, width, height] = rowBox(i, n);
     expect(rowAtPoint(left + width / 2, top + height / 2, n)).toBe(i);

@@ -209,8 +209,8 @@ export const TIERS: Record<Tier, { pixelRatio: number; depthOfField: boolean; sc
 
 // ---- the dashboard's rows -----------------------------------------------
 
-/** The home screen's rows once a disc is in: the game's own, then the retail dashboard's four. */
-export const DISC_ROWS = { play: "Halo 2", tags: "Memory", music: "Music", live: "Xbox Live", another: "Settings" } as const;
+/** The home screen's rows once a disc is in: the game's own, then the retail dashboard's. */
+export const DISC_ROWS = { play: "Halo 2", tags: "Memory", live: "Xbox Live", another: "Settings" } as const;
 
 // ---- the pointer --------------------------------------------------------
 
