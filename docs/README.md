@@ -481,6 +481,7 @@ Reading and converting Halo 1 data:
 - [Live and co-op detail](live/notes/2026-11-26-live-coop-detail.md): the detail moved off the Live and co-op pages.
 - [xdash.md](live/web/xdash.md): the 3D replica of the original Xbox dashboard's main menu: wall, orb, parts, layout, materials, type and motion, from the retail numbers (partly built)
 - [dash-concepts.md](live/web/dash-concepts.md): the Live dashboard as it is now: the orb, the menu blades, the Games screen and its Halo 2 panel
+- The [xdash screens skill](../.claude/skills/xdash-screens/SKILL.md) guides coding agents through designing and building a screen of the dashboard replica: the retail data first, mocks for sign-off, then slices.
 - [live-hosting.md](live/live-server/live-hosting.md): hosting a server for friends (Cloudflare Tunnel, docker compose)
 - [live-worker.md](live/live-worker/live-worker.md): the Live service on Workers, Durable Objects and R2, including the game header and cutover runbook
 - [live-worker-deploy.md](live/live-worker/live-worker-deploy.md): deploy, cutover runbook and rollback
