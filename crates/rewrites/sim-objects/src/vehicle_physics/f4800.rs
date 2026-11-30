@@ -23,6 +23,7 @@ use x87::abi::arith_op;
 use crate::callout::Callout;
 use crate::projectile_hit::fpu::Fpu;
 use crate::x86::{self, Fl};
+use crate::sse::Sse;
 use crate::xmm::Xmm;
 
 /// Bytes of the frame below the entry's `ESP`: the locals, the four saved
@@ -48,90 +49,60 @@ pub mod addr {
 #[allow(unused_assignments, unused_variables, unused_mut, clippy::all)]
 pub async fn f4800<H: Callout>(h: &mut H, entry: u32, object: u32, buffer: u32) {
     h.enter(entry.wrapping_sub(FRAME_BYTES));
+    // `l(o)` is retail's `[esp - o]`: the frame's locals and outgoing
+    // arguments sit below the entry's `ESP`.
+    let l = move |o: u32| entry.wrapping_sub(o);
+    let mut s = Sse::new();
+    let mut f = Fpu::new();
+
+    // Block 1: the object's slot, its attach counter against the clock.
+    // The four saved registers are written as the caller left them (the
+    // transcription starts them at zero).
+    let clock = h.read_u32(CLOCK);
+    let tick = i32::from(h.read_u16(clock.wrapping_add(2)) as i16);
+    h.write_u32(l(0xdc), 0);
+    let tables = h.read_u32(0x004e_0300);
+    h.write_u32(l(0xe0), 0);
+    h.write_u32(l(0xe4), 0);
+    h.write_u32(l(0xe8), 0);
+    let slot = (object & 0xffff).wrapping_mul(3).wrapping_shl(2);
+    let body = h.read_u32(slot.wrapping_add(h.read_u32(tables.wrapping_add(0x44))).wrapping_add(8));
+    let ticks = s.mul(tick as f32, h.f32_at(0x0046_78b8));
+    h.write_u32(l(0xc0), slot);
+    h.put_f32(l(0xbc), ticks);
+    f.ld(h.read_u32(l(0xbc)));
+    h.write_u32(l(0xd8), f.store_i32(true));
+    let counter = u32::from(h.read_u8(body.wrapping_add(0x351)));
+
+    // Block 2: past the limit, the attach timer decides whether the
+    // counter restarts (`a9120` is told).
+    if (counter as i32) > (h.read_u32(l(0xd8)) as i32) {
+        let timer = h.call("attach timer f4360", GuestCall::new(ATTACH_TIMER).eax(object)).await.eax;
+        if timer != 0 {
+            let restart = h.read_u32(slot.wrapping_add(h.read_u32(tables.wrapping_add(0x44))).wrapping_add(8));
+            h.write_u32(l(0xec), timer);
+            h.write_u32(l(0xf0), object);
+            h.write_u8(restart.wrapping_add(0x350), timer as u8);
+            h.write_u8(restart.wrapping_add(0x351), 0);
+            h.call("a9120", GuestCall::new(A9120).args([object, timer])).await;
+        }
+    }
+
+    // Block 3: the attach test `f44a0` over the buffer, and the counter
+    // stepped up to its cap of `0xfe`.
+    h.write_u32(l(0xec), l(0x24));
+    h.write_u32(l(0xf0), buffer);
+    let attached = h.call("attach f44a0", GuestCall::new(ATTACH).eax(object).ecx(l(0x78)).args([buffer, l(0x24)])).await.eax;
+    h.write_u8(l(0xcd), attached as u8);
+    let counter = (u32::from(h.read_u8(body.wrapping_add(0x351))) + 1).min(0xfe);
+    // The registers the unconverted blocks read.
     let mut args = [object, buffer];
     let mut x = Xmm::new();
-    let mut f = Fpu::new();
     let mut fl = Fl::default();
-    let (mut eax, mut ecx, mut edx, mut ebx, mut ebp, mut esi, mut edi) = (0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32);
-    let mut pc: u32 = 0xf4800;
+    let (mut eax, mut ecx, mut edx, mut ebx, mut ebp, mut esi, mut edi) = (counter, 0u32, 0u32, tables, body, object, slot);
+    let mut pc: u32 = 0xf48b9;
     loop {
         match pc {
-            0xf4800 => {
-                ecx = h.read_u32(0x510c54);  // f4806
-                edx = (u32::from(h.read_u16(ecx.wrapping_add(0x2))) as u16 as i16 as i32 as u32);  // f480c
-                h.write_u32(entry.wrapping_sub(0xdc), ebx);  // f4810
-                ebx = h.read_u32(0x4e0300);  // f4811
-                h.write_u32(entry.wrapping_sub(0xe0), ebp);  // f4817
-                h.write_u32(entry.wrapping_sub(0xe4), esi);  // f4818
-                esi = args[0];  // f4819
-                eax = esi;  // f4820
-                let (r, nf) = x86::logic(eax & 0xffff, 32); fl = nf;  // f4822
-                eax = r;  // f4822
-                h.write_u32(entry.wrapping_sub(0xe8), edi);  // f4827
-                edi = eax.wrapping_add(eax.wrapping_mul(2));  // f4828
-                eax = h.read_u32(ebx.wrapping_add(0x44));  // f482b
-                let (r, nf) = x86::shl(edi, 0x2, 32, fl); fl = nf;  // f482e
-                edi = r;  // f482e
-                ebp = h.read_u32(edi.wrapping_add(eax).wrapping_add(0x8));  // f4831
-                x.r[0] = (edx as i32) as f32;  // f4835
-                x.mul(0, h.f32_at(0x4678b8));  // f4839
-                h.write_u32(entry.wrapping_sub(0xc0), edi);  // f4841
-                h.put_f32(entry.wrapping_sub(0xbc), x.r[0]);  // f4845
-                f.ld(h.read_u32(entry.wrapping_sub(0xbc)));  // f484b
-                h.write_u32(entry.wrapping_sub(0xd8), f.store_i32(true));  // f484f
-                eax = u32::from(h.read_u8(ebp.wrapping_add(0x351)));  // f4853
-                let (r, nf) = x86::sub(eax, h.read_u32(entry.wrapping_sub(0xd8)), 32); fl = nf;  // f485a
-                pc = if fl.jle() { 0xf4886 } else { 0xf4860 };
-            }
-            0xf4860 => {
-                eax = esi;  // f4860
-                {
-                let call = x.pass(GuestCall::new(0xf4360).eax(eax), &[3, 4, 5, 6, 7]);  // f4862
-                let r = h.call("attach timer f4360", call).await;  // f4862
-                x.adopt(&r, &[3, 4, 5, 6, 7]);  // f4862
-                eax = r.eax;  // f4862
-                }
-                let (r, nf) = x86::logic(eax & eax, 32); fl = nf;  // f4867
-                pc = if fl.zf { 0xf4886 } else { 0xf486b };
-            }
-            0xf486b => {
-                ecx = h.read_u32(ebx.wrapping_add(0x44));  // f486b
-                ecx = h.read_u32(edi.wrapping_add(ecx).wrapping_add(0x8));  // f486e
-                h.write_u32(entry.wrapping_sub(0xec), eax);  // f4872
-                h.write_u32(entry.wrapping_sub(0xf0), esi);  // f4873
-                h.write_u8(ecx.wrapping_add(0x350), ((eax & 0xff)) as u8);  // f4874
-                h.write_u8(ecx.wrapping_add(0x351), (0x0) as u8);  // f487a
-                {
-                let call = x.pass(GuestCall::new(0xa9120).args([h.read_u32(entry.wrapping_sub(0xf0)), h.read_u32(entry.wrapping_sub(0xec))]), &[3, 4, 5, 6, 7]);  // f4881
-                let r = h.call("a9120", call).await;  // f4881
-                x.adopt(&r, &[3, 4, 5, 6, 7]);  // f4881
-                }
-                pc = 0xf4886;
-            }
-            0xf4886 => {
-                eax = args[1];  // f4886
-                edx = entry.wrapping_sub(0x24);  // f488d
-                h.write_u32(entry.wrapping_sub(0xec), edx);  // f4894
-                h.write_u32(entry.wrapping_sub(0xf0), eax);  // f4895
-                ecx = entry.wrapping_sub(0x78);  // f4896
-                eax = esi;  // f489a
-                {
-                let call = x.pass(GuestCall::new(0xf44a0).eax(eax).ecx(ecx).args([h.read_u32(entry.wrapping_sub(0xf0)), h.read_u32(entry.wrapping_sub(0xec))]), &[3, 4, 5, 6, 7]);  // f489c
-                let r = h.call("attach f44a0", call).await;  // f489c
-                x.adopt(&r, &[3, 4, 5, 6, 7]);  // f489c
-                eax = r.eax;  // f489c
-                }
-                h.write_u8(entry.wrapping_sub(0xcd), ((eax & 0xff)) as u8);  // f48a1
-                eax = u32::from(h.read_u8(ebp.wrapping_add(0x351)));  // f48a5
-                let (r, nf) = x86::inc(eax, 32, fl); fl = nf;  // f48ac
-                eax = r;  // f48ac
-                let (r, nf) = x86::sub(eax, 0xfe, 32); fl = nf;  // f48ad
-                pc = if fl.jle() { 0xf48b9 } else { 0xf48b4 };
-            }
-            0xf48b4 => {
-                eax = 0xfe;  // f48b4
-                pc = 0xf48b9;
-            }
             0xf48b9 => {
                 h.write_u8(ebp.wrapping_add(0x351), ((eax & 0xff)) as u8);  // f48b9
                 f.ld(h.read_u32(ebp.wrapping_add(0x74)));  // f48bf
