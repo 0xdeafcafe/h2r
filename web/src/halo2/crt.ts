@@ -1,5 +1,6 @@
 // The tube's face: the dashboard's 640 x 480 picture (./dashboard.ts) as a
-// consumer CRT shows it. The picture bows a little behind flat glass, its
+// consumer CRT shows it. The picture bows behind the curved glass, the edges
+// and the rounded corners most, its
 // 480 lines and the aperture grille's stripes show up close and melt away
 // with distance, bright parts bleed, the edges dim, and the glass carries a
 // faint reflection of the room. `power` runs the switch-on: a line that
@@ -8,8 +9,15 @@
 import * as THREE from "three";
 
 export const CRT = {
-  /** How far the picture bows: 0 is flat. */
-  bow: 0.055,
+  /** How far the picture bows behind the curved glass, the edges most: 0 is
+   * flat. The room eases it to 0 as the camera goes into the glass
+   * (room.ts, `flatten`), so the picture that fills the window is flat. */
+  bow: 0.12,
+  /** The raster's corner radius, as a share of its half width. */
+  corner: 0.11,
+  /** How washed out the picture is, 0 to 1: the phosphor glow lifting the
+   * darks toward the picture's haze, as a set in a dark room looks. */
+  wash: 0.3,
   /** Depth of the dark between scan lines, 0 to 1. */
   lines: 0.34,
   /** Depth of the grille's stripes, 0 to 1. */
@@ -37,19 +45,26 @@ const VERT = /* glsl */ `
 const FRAG = /* glsl */ `
   uniform sampler2D picture; uniform sampler2D room;
   uniform float time; uniform float power; uniform float gain; uniform float flicker;
-  uniform float bow; uniform float lineDepth; uniform float grilleDepth; uniform float bleed; uniform float vignette; uniform float reflection; uniform float roomRange;
+  uniform float bow; uniform float corner; uniform float wash; uniform float lineDepth; uniform float grilleDepth; uniform float bleed; uniform float vignette; uniform float reflection; uniform float roomRange;
   varying vec2 vUv; varying vec3 vWorld; varying vec3 vNormalW;
 
+  // The glass bulges: each axis is pushed out by the other's square, so
+  // straight lines bow toward the edges, most near the corners. Scaled so
+  // the corners land on the glass's own, and a hair over, so the raster's
+  // edges show as a gentle outward curve.
   vec2 bowed(vec2 uv) {
     vec2 p = uv * 2.0 - 1.0;
-    p *= 1.0 + bow * dot(p.yx * p.yx, vec2(1.0)) * 0.5;
-    return p * (1.0 - bow * 0.42) * 0.5 + 0.5;
+    p *= (1.0 + bow * p.yx * p.yx) / (1.0 + bow);
+    return p * (1.0 + 0.12 * bow) * 0.5 + 0.5;
   }
 
   void main() {
     vec2 uv = bowed(vUv);
-    vec2 edge = smoothstep(vec2(0.0), vec2(0.012), uv) * smoothstep(vec2(0.0), vec2(0.012), 1.0 - uv);
-    float inside = edge.x * edge.y;
+    // The raster, with its rounded corners (less round as it flattens).
+    vec2 a = abs(uv * 2.0 - 1.0);
+    float rad = corner * clamp(bow / 0.12, 0.0, 1.0) + 0.004;
+    float dist = length(max(a - (1.0 - rad), 0.0)) - rad;
+    float inside = 1.0 - smoothstep(-0.02, 0.0, max(dist, max(a.x, a.y) - 1.0));
 
     // The switch-on: a bright line across the middle that opens top and bottom.
     float open = smoothstep(0.0, 0.55, power);
@@ -61,6 +76,10 @@ const FRAG = /* glsl */ `
     vec3 sharp = texture2D(picture, q).rgb;
     vec3 soft = texture2D(picture, q, 3.5).rgb;
     vec3 c = sharp + soft * bleed;
+    // A tube in a dark room is washed out: the phosphor's glow lifts the
+    // dark parts toward the picture's own wide haze, and the contrast drops.
+    vec3 haze = texture2D(picture, q, 6.0).rgb;
+    c = c * (1.0 - wash) + haze * (wash * 1.6) + vec3(0.0, 0.012, 0.004) * wash;
 
     // Scan lines and the grille, each fading out as a texel of it shrinks below a pixel.
     float rows = q.y * 480.0;
@@ -111,7 +130,7 @@ export function createTube(picture: THREE.Texture, room: THREE.Texture, gain: nu
   const material = new THREE.ShaderMaterial({
     uniforms: {
       picture: { value: picture }, room: { value: room }, time: { value: 0 }, power: { value: 0 }, gain: { value: gain }, flicker: { value: still ? 0 : 1 },
-      bow: { value: CRT.bow }, lineDepth: { value: CRT.lines }, grilleDepth: { value: CRT.grille }, bleed: { value: CRT.bleed },
+      bow: { value: CRT.bow }, corner: { value: CRT.corner }, wash: { value: CRT.wash }, lineDepth: { value: CRT.lines }, grilleDepth: { value: CRT.grille }, bleed: { value: CRT.bleed },
       vignette: { value: CRT.vignette }, reflection: { value: CRT.reflection }, roomRange: { value: roomRange },
     },
     vertexShader: VERT,

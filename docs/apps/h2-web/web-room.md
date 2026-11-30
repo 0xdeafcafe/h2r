@@ -406,10 +406,16 @@ crisp with the camera close in. Back, or returning to the page, runs
 ## The tube
 
 `createTube` builds the screen's material. `CRT` in `crt.ts` holds its
-numbers: the bow of the glass, scan lines, the aperture grille (which fades
-as the screen gets small in the view), bleed from a blurred copy of the
-picture, the corners' vignette, flicker, the line that opens when the set
-is switched on (`warmUp`), and the glass's reflection of the room.
+numbers: the bow of the glass (`bow`: each axis pushed out by the other's
+square, so lines curve toward the edges, with the raster's rounded
+`corner`s), scan lines, the aperture grille (which fades as the screen gets
+small in the view), bleed from a blurred copy of the picture, the wash (a
+set in a dark room is washed out: the darks lift toward the picture's wide
+haze), the corners' vignette, flicker, the line that opens when the set is
+switched on (`warmUp`), and the glass's reflection of the room. The room
+eases the bow to flat over the last of the glide into the glass
+(`flatten` in `room.ts`), so the picture that fills the window, and hands
+over to the site's, has no curve.
 `screen.gain` in the layout sets the picture's brightness against the baked
 room.
 

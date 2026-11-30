@@ -12,7 +12,7 @@ import { KTX2Loader } from "three/addons/loaders/KTX2Loader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import layout from "./roomLayout.json";
 import { createDashboard } from "./dashboard";
-import { createTube } from "./crt";
+import { CRT, createTube } from "./crt";
 import { createPost, type Post } from "./roomPost";
 import { roomToneMapping } from "./roomGrade";
 import { createRoomSound, type RoomSound } from "./crtAudio";
@@ -544,6 +544,18 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
     if (!anim.cut) anim.cut = INTO.animCut;
   }
 
+  /** The glass's bow eases to flat over the last of the glide into it, so
+   * the picture that fills the window (and hands over to the site's flat
+   * one) has no curve; from the close-up out it bows in full (CRT.bow). */
+  function flatten() {
+    if (!tube) return;
+    const glass = glassOf("tv"), inside = closeUp("tv", true), near = closeUp("tv", false);
+    if (!glass || !inside || !near) return;
+    const dIn = vec(inside.pos).distanceTo(glass.centre), dNear = vec(near.pos).distanceTo(glass.centre);
+    const t = THREE.MathUtils.smoothstep(camera.position.distanceTo(glass.centre), dIn, dIn + 0.7 * (dNear - dIn));
+    tube.material.uniforms.bow!.value = CRT.bow * t;
+  }
+
   /** The animation's fade out, a step of it, and the tube's gain back after. */
   function cutting(dt: number) {
     if (!anim.cut || !tube) return;
@@ -961,6 +973,7 @@ export function startRoom(canvas: HTMLCanvasElement, surface: HTMLElement, event
     const every = TIERS[tier].screenEvery;
     if (anim.done && !film && frames % every === 0) dashboard.update(seconds, dt * every);
     tube?.update(seconds, dt);
+    flatten();
     cutting(dt);
     if (pcScreen) bios.update(dt);
     const on = tube?.level ?? 0;
