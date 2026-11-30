@@ -462,8 +462,58 @@ pub struct RenderStats {
     /// game's UI has drawn a scope.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ui: Option<UiStats>,
+    /// Effects, particle systems and lens flares since the game started:
+    /// what was updated, drawn and refused, by reason
+    /// (docs/rewrites/native-render/objects/native-particles.md). Absent
+    /// without the native renderer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effects: Option<EffectStats>,
     /// The frame-stats window's per-frame means of the render counters.
     pub counters: Value,
+}
+
+/// `render.stats`' `effects`: counts since the game started.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct EffectStats {
+    /// Game views whose effects were prepared (`0x00176bb0`, then the
+    /// systems' selection `0x00174220(0)`).
+    pub views: u64,
+    /// Particle systems given their per-view update (`0x00174420`).
+    pub system_updates: u64,
+    /// Views whose selection stopped at a system it does not read.
+    pub stopped: u64,
+    pub particles: EffectParticleStats,
+    pub flares: EffectFlareStats,
+}
+
+/// `render.stats`' `effects.particles`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct EffectParticleStats {
+    /// Systems in the set the game last published (the systems live in
+    /// the latest frame).
+    pub live: u64,
+    /// Particle walks (`0x00175610`) answered in Rust, and their births.
+    pub walks: u64,
+    pub births: u64,
+    /// Walks refused, by refusal name (`orientation_2`,
+    /// `template_particle_additive_tint`, ...).
+    pub refused: BTreeMap<String, u64>,
+    /// Systems the frame graph's particle stage drew.
+    pub drawn: u64,
+    /// Systems or views the stage passed by, by cause (`capacity`,
+    /// `sprites`, `no_camera`); zero causes are left out.
+    pub skipped: BTreeMap<String, u64>,
+}
+
+/// `render.stats`' `effects.flares`: the flare draw pass `0x0002df00`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct EffectFlareStats {
+    /// Passes walked.
+    pub passes: u64,
+    /// The views' active lens entries the pass's callback was given.
+    pub lenses: u64,
+    /// Reflections made (billboards).
+    pub reflections: u64,
 }
 
 /// `render.stats`' `display_rate`: counters since the loop was installed.

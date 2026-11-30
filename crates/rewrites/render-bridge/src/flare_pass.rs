@@ -157,6 +157,25 @@ pub struct Walked {
     pub late: Vec<(u32, [f32; 3])>,
     /// A lens wanted a fifth late entry.
     pub overflow: bool,
+    /// The view's active entries the callback was given.
+    pub lenses: u32,
+}
+
+/// The passes' counts since the start, for `render.stats`'
+/// `effects.flares`: passes walked, the active entries of their views
+/// (`lenses`) and the reflections made.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PassStats {
+    pub passes: u64,
+    pub lenses: u64,
+    pub reflections: u64,
+}
+
+static STATS: std::sync::Mutex<PassStats> = std::sync::Mutex::new(PassStats { passes: 0, lenses: 0, reflections: 0 });
+
+/// The passes' counts since the start (`render.stats`).
+pub fn stats() -> PassStats {
+    *STATS.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 fn clamp01(v: f32) -> f32 {
@@ -431,6 +450,7 @@ pub fn walk(mem: &dyn GuestMemory, view: u32, fp: Fpu) -> Result<Option<Walked>,
         if !entry.active() || entry.view() != view || CLASSES & (1 << entry.class()) == 0 {
             continue;
         }
+        walked.lenses += 1;
         callback(&m, &env, &entry, &mut walked)?;
     }
     Ok(Some(walked))
@@ -450,6 +470,12 @@ pub fn pass(
     mem.set_u8(LATE_FLAG, 0).map_err(unwritable)?;
     mem.set_u32(fl::LATE_COUNT, 0).map_err(unwritable)?;
     let Some(walked) = walk(&*mem, view, fp)? else { return Ok(()) };
+    {
+        let mut s = STATS.lock().unwrap_or_else(|e| e.into_inner());
+        s.passes += 1;
+        s.lenses += u64::from(walked.lenses);
+        s.reflections += walked.reflections.len() as u64;
+    }
     for (i, (datum, at)) in walked.late.iter().enumerate() {
         let slot = fl::LATE + 16 * i as u32;
         mem.set_u32(slot, *datum).map_err(unwritable)?;

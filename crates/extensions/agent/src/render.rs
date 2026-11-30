@@ -310,6 +310,7 @@ fn reply(s: &ProbeState) -> FrameReply {
 pub struct RenderSources {
     pub display_rate: Box<dyn Fn() -> Option<agent_proto::DisplayRateStats> + Send>,
     pub ui: Box<dyn Fn() -> Option<agent_proto::UiStats> + Send>,
+    pub effects: Box<dyn Fn() -> Option<agent_proto::EffectStats> + Send>,
     pub counters: Box<dyn Fn() -> Option<Value> + Send>,
 }
 
@@ -359,6 +360,7 @@ pub fn add_methods(agent: &Agent, probe: &'static FrameProbe, sources: RenderSou
             private_frame: private_graph::last_stats(),
             display_rate: (sources.display_rate)(),
             ui: (sources.ui)(),
+            effects: (sources.effects)(),
             counters: (sources.counters)().unwrap_or(Value::Null),
         };
         serde_json::to_value(s).map_err(|e| RpcError::new(code::INVALID_PARAMS, e.to_string()))

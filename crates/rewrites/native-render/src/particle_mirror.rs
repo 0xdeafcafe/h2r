@@ -42,10 +42,16 @@ pub enum Refused {
 }
 
 impl Refused {
-    /// `scene_kept_15_particle_mirror_<name>`.
+    /// The refusal's name, with the class for an orientation
+    /// (`orientation_<class>`: the `prt3`'s `+4`, 1 to 4, else
+    /// `orientation_other`), so a log line and a count say which one.
     pub fn name(self) -> &'static str {
         match self {
-            Refused::Orientation(_) => "orientation",
+            Refused::Orientation(1) => "orientation_1",
+            Refused::Orientation(2) => "orientation_2",
+            Refused::Orientation(3) => "orientation_3",
+            Refused::Orientation(4) => "orientation_4",
+            Refused::Orientation(_) => "orientation_other",
             Refused::TintScale => "tint_scale",
         }
     }
@@ -134,6 +140,14 @@ mod tests {
         assert_eq!(check(0, 2, byte, 1.0), Err(Refused::Orientation(2)));
         assert_eq!(check(flag::PARTICLE_TINT, 0, byte, 2.0), Err(Refused::TintScale));
         assert_eq!(check(0, 0, byte, 2.0), Ok(()), "the scale matters only with the particle's tint");
+    }
+
+    #[test]
+    fn an_orientation_refusal_names_its_class() {
+        assert_eq!(Refused::Orientation(2).name(), "orientation_2");
+        assert_eq!(Refused::Orientation(4).name(), "orientation_4");
+        assert_eq!(Refused::Orientation(9).name(), "orientation_other");
+        assert_eq!(Refused::TintScale.name(), "tint_scale");
     }
 
     #[test]

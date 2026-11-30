@@ -16,7 +16,7 @@ mod bodies;
 mod contact;
 mod markers;
 pub mod mirror;
-mod particles;
+pub mod particles;
 pub mod reflections;
 mod ribbons;
 mod shadows;

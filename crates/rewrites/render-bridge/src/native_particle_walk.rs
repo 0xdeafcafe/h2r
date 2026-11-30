@@ -8,12 +8,14 @@
 //! ([`Host::publish`]), which publishes them as GPU particle systems
 //! (`native_render::particle_set`) for the frame graph's slot 9 stage.
 //!
-//! A refusal panics by name (`particle walk refused: <name>`): no guest
-//! walk or draw is left to take the particles. A draw whose definition is
+//! A refusal is a gap, logged once by name and by `prt3` tag
+//! (`particle walk 0x00175610 refused: <name> (prt3 <path>)`) and counted
+//! by name ([`stats`], `render.stats`' `effects.particles`): no guest walk
+//! or draw is left to take the particles. A draw whose definition is
 //! known not to build ([`known_refusal`]: the mirror's check, or the
 //! host's kept refusal) is refused at the entry, before the model walks.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 #[cfg(not(test))]
 use std::sync::Mutex;
@@ -58,12 +60,43 @@ pub trait Host: Send + Sync {
     /// The frame's taken batches, in the guest's order, at the scene's
     /// seal: published as the frame's set (none when empty).
     fn publish(&self, batches: Vec<Batch>);
+    /// The path of the `prt3` tag whose data is at `definition`, for a
+    /// refusal's log line; `None` when it is not known. Asked once a
+    /// refusal name and definition.
+    fn tag_name(&self, _m: &dyn GuestMemory, _definition: u32) -> Option<String> {
+        None
+    }
+}
+
+/// The walks since the start, for `render.stats`' `effects.particles`:
+/// answered (`taken`) with their births (`particles`), and refused, by
+/// refusal name (`refused`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct WalkStats {
+    pub taken: u64,
+    pub particles: u64,
+    pub refused: BTreeMap<String, u64>,
+}
+
+/// The run's walk counts and the refusals already logged, by name and
+/// definition.
+#[derive(Default)]
+struct Ledger {
+    stats: WalkStats,
+    logged: BTreeSet<(String, u32)>,
 }
 
 #[cfg(not(test))]
 static HOST: Mutex<Option<Arc<dyn Host>>> = Mutex::new(None);
 #[cfg(not(test))]
 static FRAME: Mutex<Vec<Batch>> = Mutex::new(Vec::new());
+#[cfg(not(test))]
+static LEDGER: Mutex<Option<Ledger>> = Mutex::new(None);
+
+#[cfg(not(test))]
+fn with_ledger<R>(f: impl FnOnce(&mut Ledger) -> R) -> R {
+    f(LEDGER.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(Ledger::default))
+}
 
 /// Installs the host (boot).
 #[cfg(not(test))]
@@ -93,6 +126,17 @@ thread_local! {
     static HOST: std::cell::RefCell<Option<Arc<dyn Host>>> = const { std::cell::RefCell::new(None) };
     static FRAME: std::cell::RefCell<Vec<Batch>> = const { std::cell::RefCell::new(Vec::new()) };
     static TESTED: std::cell::RefCell<BTreeMap<String, u64>> = const { std::cell::RefCell::new(BTreeMap::new()) };
+    static LEDGER: std::cell::RefCell<Option<Ledger>> = const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(test)]
+fn with_ledger<R>(f: impl FnOnce(&mut Ledger) -> R) -> R {
+    LEDGER.with(|l| f(l.borrow_mut().get_or_insert_with(Ledger::default)))
+}
+
+/// The walks since the start (`render.stats`' `effects.particles`).
+pub fn stats() -> WalkStats {
+    with_ledger(|l| l.stats.clone())
 }
 
 #[cfg(test)]
@@ -133,10 +177,10 @@ pub fn answer(mem: &mut dyn GuestMemory, esp: u32, edi: u32, mxcsr: u32, fcw: u1
     };
     if call.callback != pe::ENTRY {
         count("other_callback", 1);
-        return refused(&format!("callback_{:#x}", call.callback));
+        return refused(&*mem, call.draw, &format!("callback_{:#x}", call.callback));
     }
     if let Some(name) = known_refusal(&*mem, call.draw) {
-        return refused(name);
+        return refused(&*mem, call.draw, name);
     }
     let taken = particle_births::births(&*mem, call, mxcsr, fcw).and_then(|b| {
         host().ok_or("no_host")?.accept(&*mem, &b.batches)?;
@@ -146,15 +190,20 @@ pub fn answer(mem: &mut dyn GuestMemory, esp: u32, edi: u32, mxcsr: u32, fcw: u1
         Ok(b) => b,
         // The walk's or the batches' read faulted: a fault, not a gap.
         Err("fault") => fault(),
-        Err(name) => return refused(name),
+        Err(name) => return refused(&*mem, call.draw, name),
     };
     // The host has taken the batches: the walk is answered whatever the
     // writes do, so the guest never runs it over a part-written block.
     if write(mem, &writes).is_err() {
         count("write_fault", 1);
     }
+    let particles = batches.iter().map(|b| b.spawns.len() as u64).sum();
     count("taken", 1);
-    count("particles", batches.iter().map(|b| b.spawns.len() as u64).sum());
+    count("particles", particles);
+    with_ledger(|l| {
+        l.stats.taken += 1;
+        l.stats.particles += particles;
+    });
     with_frame(|f| f.extend(batches));
 }
 
@@ -164,11 +213,24 @@ fn fault() -> ! {
     panic!("particle walk 0x00175610 refused: fault (no guest walk or draw is left; fix the refusal)");
 }
 
-/// A walk nothing can draw: a gap, logged once by name. The guest's walk is
-/// not run in its place, and its particles draw as nothing.
-fn refused(name: &str) {
-    crate::gap::once(format_args!("particle walk 0x00175610 refused: {name}"));
+/// A walk nothing can draw: a gap, logged once by name and by the `prt3`
+/// at `[draw]` (its path from the host, where it knows it), and counted by
+/// name. The guest's walk is not run in its place, and its particles draw
+/// as nothing.
+fn refused(mem: &dyn GuestMemory, draw: u32, name: &str) {
     count("refused", 1);
+    let definition = mem.u32(draw).unwrap_or(u32::MAX);
+    let first = with_ledger(|l| {
+        *l.stats.refused.entry(name.to_owned()).or_default() += 1;
+        l.logged.insert((name.to_owned(), definition))
+    });
+    if !first {
+        return;
+    }
+    match host().and_then(|h| h.tag_name(mem, definition)) {
+        Some(tag) => crate::gap::once(format_args!("particle walk 0x00175610 refused: {name} (prt3 {tag})")),
+        None => crate::gap::once(format_args!("particle walk 0x00175610 refused: {name}")),
+    };
 }
 
 /// Why the draw `draw`'s system cannot be taken, known before the walk:
@@ -352,7 +414,50 @@ mod tests {
         set_host(Arc::new(Recorder::default()));
         let mut m = drawn(2);
         answer(&mut m, ESP, STATE, 0x1f80, 0x027f);
-        assert!(!crate::gap::once("particle walk 0x00175610 refused: orientation"), "logged");
+        assert!(!crate::gap::once("particle walk 0x00175610 refused: orientation_2"), "logged");
+    }
+
+    /// A host that knows one tag's path.
+    struct Named;
+
+    impl Host for Named {
+        fn accept(&self, _: &dyn GuestMemory, _: &[Batch]) -> Result<(), &'static str> {
+            Ok(())
+        }
+        fn refused(&self, _: u32, _: u32) -> Option<&'static str> {
+            None
+        }
+        fn publish(&self, _: Vec<Batch>) {}
+        fn tag_name(&self, _: &dyn GuestMemory, definition: u32) -> Option<String> {
+            (definition == DEF).then(|| "effects\\cinematics\\03\\slipspace_core".to_owned())
+        }
+    }
+
+    #[test]
+    fn a_refusal_names_its_tag_once_and_counts_by_name_every_walk() {
+        set_host(Arc::new(Named));
+        let mut m = drawn(2);
+        for _ in 0..3 {
+            answer(&mut m, ESP, STATE, 0x1f80, 0x027f);
+        }
+        assert!(
+            !crate::gap::once("particle walk 0x00175610 refused: orientation_2 (prt3 effects\\cinematics\\03\\slipspace_core)"),
+            "logged with the tag's path"
+        );
+        let s = stats();
+        assert_eq!(s.refused.get("orientation_2"), Some(&3), "each walk counts");
+        assert_eq!((s.taken, s.particles), (0, 0));
+        assert_eq!(tested("refused"), 3);
+    }
+
+    #[test]
+    fn a_taken_walk_counts_in_the_stats() {
+        set_host(Arc::new(Recorder::default()));
+        let mut m = world(pe::ENTRY, true);
+        answer(&mut m, ESP, STATE, 0x1f80, 0x027f);
+        let s = stats();
+        assert_eq!((s.taken, s.particles), (1, 0));
+        assert!(s.refused.is_empty());
     }
 
     #[test]

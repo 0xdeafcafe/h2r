@@ -1,6 +1,6 @@
 # Native particles and effect geometry
 
-Status: Built. The Rust particle walk publishes guest particles as births for the frame graph's slot 9 GPU particle stage (`native_particle_walk::take`, `native_particle_systems::accepts`). A refused walk is a gap, logged once by name, and draws no particles. The ribbon stage draws contrails and billboard items for light volumes, trails and lens flare reflections. The weather and material-strip leaves panic by name when reached from an owned caller. Pixel parity and timing are not verified.
+Status: Built. The Rust particle walk publishes guest particles as births for the frame graph's slot 9 GPU particle stage (`native_particle_walk::take`, `native_particle_systems::accepts`). A refused walk is a gap, logged once by name and `prt3` tag, counted by name in `render.stats`' `effects.particles`, and draws no particles. The ribbon stage draws contrails and billboard items for light volumes, trails and lens flare reflections. The weather and material-strip leaves panic by name when reached from an owned caller. Pixel parity and timing are not verified.
 Code: `crates/rewrites/render-bridge/src/native_particles.rs`, `native_effects.rs`, `native_billboards.rs`, `crates/extensions/game/src/native_particles_glue.rs`, `native_particles_admission.rs`, `crates/rewrites/native-render/src/particles.rs`, `particle_system.rs`, `particle_definition.rs`, `particle_compute.rs` (`particle_common.wgsl`, `particle_compute.wgsl`, `particle_draw.wgsl`), `effect_geometry.rs`, `effect_immediate.rs`, `ribbon_draw.rs` (`particle_draw.wgsl`'s strip entry points), `effect_bitmaps.rs`, `frame_graph/ribbons.rs`, and `crates/extensions/game/src/native_effect_items.rs`. Tests: `crates/rewrites/render-bridge/tests/native_particles.rs`, `render_bridge::native_effects::tests`, `crates/rewrites/native-render/tests/particles_compute_gpu.rs`, `render_bridge::native_billboards::tests`.
 Switch: `impl.render.native` (on), listed in [switches.md](../../../runtime/switches.md).
 
@@ -394,7 +394,7 @@ flowchart LR
 | births | `particle_births::births`: the batches and the walk's writes, nothing written yet |
 | accept | the host (`native_particle_systems` in the game) builds each `Key`'s system once a map, or names why not |
 | answer | the writes go to the guest and the walk returns `ret 0x10` without running: the callback never runs, so nothing reaches the D3D emitter or the admission |
-| refuse | any `Err` is a gap, logged once as `particle walk 0x00175610 refused: <name>`; nothing is written and the walk is answered with no particles (counted `particle_walk_refused`); a walk that does not read (`fault`) panics |
+| refuse | any `Err` is a gap, logged once a name and definition as `particle walk 0x00175610 refused: <name> (prt3 <path>)` (the path from the host's map, `Host::tag_name`; left out where it is not known); nothing is written and the walk is answered with no particles (counted `particle_walk_refused`, and by name in `render.stats`' `effects.particles.refused`); a walk that does not read (`fault`) panics |
 | frame | at `scene_step::seal` the frame's batches go to the host's `publish`; a frame `render_views` opens again before a seal drops them |
 
 The host builds a system from the `prt3` tag and its bitmap in guest
@@ -409,10 +409,20 @@ image).
 | Outcome | Counts |
 |---|---|
 | `taken`, `particles` | walks answered, and their births |
-| `refused` (a gap, `particle walk 0x00175610 refused: <name>`; `fault` panics) | the walk's, the mirror's or the host's refusal, named in the log: `fault`, `no_host`, `no_bitmap`, `tag_unread`, `bitmap_unread`, `sprite_pages`, `map_name`, `map_unopened`, `template_<part>` (a template not drawn, by its path's last part), `template_unnamed`, `bitmap_tag`, `bitmap_decode`, or `particle_definition`'s |
+| `refused` (a gap, `particle walk 0x00175610 refused: <name> (prt3 <path>)`; `fault` panics) | the walk's, the mirror's or the host's refusal, named in the log: the mirror's `orientation_<class>` (the `prt3`'s `+4`, `0x0023ea80`'s program class, 1 to 4, else `orientation_other`: only class 0's view-facing quad has a draw) and `tint_scale`, `fault`, `no_host`, `no_bitmap`, `tag_unread`, `bitmap_unread`, `sprite_pages`, `map_name`, `map_unopened`, `template_<part>` (a template not drawn, by its path's last part), `template_unnamed`, `bitmap_tag`, `bitmap_decode`, or `particle_definition`'s |
 | `other_callback` | walks with a callback other than `0x00224550` (`0x00224fd0` draws a particle as a model part): a gap, `particle walk 0x00175610 refused: callback_<address>`, the walk answered with no particles; also counted `refused` |
 | `write_fault` | a block write that faulted after the host took the batches |
 | `unpublished`, `unbuilt` | batches dropped unsealed, and batches whose system a map change let go |
+
+A refusal names the system, not only the cause, because one cause covers
+many tags. 05a's slipspace rupture (`effe effects\cinematics\05\slipspace_open`,
+a `scen` attachment the intro script `x05_slipspace_open` creates) has its
+`lens` part submitted at render (`0x00179d23` to `0x0002dba0`) for the flare
+pass, and none of its three particle systems drawn:
+`effects\cinematics\03\slipspace_core` (class 2, template
+`particle_additive_tint`) and `effects\generic\energy\hyperspace_ripple_expanding`
+(class 2) are `orientation_2`, and `effects\generic\distortion\distortion_ripple`
+is `template_particle_alpha_blend_distortion` (`h2 effect 05a_deltaapproach <tag> prt3`).
 
 ```mermaid
 flowchart LR
@@ -513,7 +523,7 @@ Rust, published at the scene's seal (`native_particle_walk`,
 | place | after the view's last op of carried `Opaque`, `AfterOpaque` or `AfterLights` (`AfterLights` spans slots 5 to 9), so before the sorted transparents `0x0001e370`; after the op's sun stages, before the bodies and markers at the same op |
 | view | `particle_set::view`: clip from the camera's view-projection, the billboard on its right and up, the W-buffer row `w * 16777215 / far`, floored, culled outside `[0, full scale]` |
 | record | per system: `GpuParticles::new` sized to its births, `mirror` (no survivor, each birth at its own age), then one `ParticleDraw::w_buffered` per system into one render pass on the scene's colour and depth, inside the view's viewport, sampling the system's bitmap with a linear sampler |
-| skip | no published set or none with a birth, no D24 depth, an unusable camera, a view with no op before its sorted transparents; a system `GpuParticles::new` refuses (`Capacity`, `Sprites`) is not drawn |
+| skip | no published set or none with a birth, no D24 depth, a view with no op before its sorted transparents; a view whose camera has no viewport (counted `no_camera`); a system `GpuParticles::new` refuses (`Capacity`, `Sprites`) is a gap, `particle stage: the system of bitmap <tag> is not made: <cause>`, counted `capacity` or `sprites` (`render.stats`' `effects.particles.skipped`) |
 
 A view's systems are made per recording, so two views never share births
 in one submission. Pipelines, kernels and sprite textures are kept per

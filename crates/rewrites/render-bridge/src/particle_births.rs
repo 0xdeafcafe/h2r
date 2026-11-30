@@ -112,7 +112,7 @@ mod tests {
     fn the_mirrors_refusal_stands_and_no_particle_reads_nothing() {
         let mut m = world();
         m.set_u16(DEF + 4, 2).unwrap();
-        assert_eq!(batches(&m, DRAW, &[emitted(0x100, 1.0)]), Err("orientation"));
+        assert_eq!(batches(&m, DRAW, &[emitted(0x100, 1.0)]), Err("orientation_2"));
         assert_eq!(batches(&m, 0x0100_0000, &[]), Ok(Vec::new()));
         assert_eq!(batches(&m, 0x0100_0000, &[emitted(0x100, 1.0)]), Err("fault"));
     }
