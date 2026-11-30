@@ -80,9 +80,9 @@ Escape leaves for the
 room through the TV (`throughTheTv`, `src/RoomDoor.tsx`). Live games and
 sessions sit under games, players and clans under friends, and the
 account, profile and server (`/dash/server`: service admin) under
-settings. The server's message of the day shows as a chip in the header.
-Server admins can open **Live admin** (`/dash/admin`) from the dashboard header
-or Settings for usage, dedicated hosts, the raw event log and the style sample.
+settings. The dashboard has no header: the replica fills the window.
+Server admins open **Live admin** (`/dash/admin`) from Settings for usage,
+dedicated hosts, the raw event log and the style sample.
 
 On these
 pages, the Back link, B, Escape and Backspace go to the previous page

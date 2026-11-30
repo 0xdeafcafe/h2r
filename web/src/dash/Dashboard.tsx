@@ -11,7 +11,7 @@
 
 import { gameMapTitle } from "../state/maps";
 import { For, Match, Show, Switch, createEffect, createMemo, createSignal, on, onCleanup, onMount, type JSX } from "solid-js";
-import { A, useNavigate, useParams } from "@solidjs/router";
+import { useNavigate, useParams } from "@solidjs/router";
 import { live } from "../state/live";
 import { identity, download } from "../state/identity";
 import { accountByGamertag, liveGames, standings, teamStandings, type GameState, type AccountState } from "../state/reducer";
@@ -52,8 +52,6 @@ import { BigPod, Glyph, Plate, Prompts, Tubes, type GlyphName } from "./parts";
 import { sideOf } from "./cross";
 import { inputMode, keyAction, watchGamepads, watchInput, type Action } from "./input";
 import { crossTo, crossing } from "./Veil";
-import { useMotd } from "../state/motd";
-import { motdHeader } from "../lib/motd";
 import "../styles/dash-pages.css";
 import SocialScreen from "./Social";
 import SignInsScreen from "./SignIns";
@@ -507,7 +505,6 @@ export default function Dashboard() {
   onMount(() => document.addEventListener("keydown", onKey));
   // The server's message-of-the-day header, under the orb's count, as the
   // game shows it on its Live main menu. Hidden when there is none.
-  const motd = useMotd();
   onCleanup(() => document.removeEventListener("keydown", onKey));
 
   const aim = createMemo((): TunnelAim => {
@@ -561,21 +558,6 @@ export default function Dashboard() {
     >
       <Tunnel aim={aim()} />
       <Tubes />
-
-      <header class="dx-top">
-        <span class="dx-brand">{DASH_NAME}</span>
-        <span class="dx-chip dx-chip--server"><i class={`dx-led dx-led--${live.status()}`} />{live.wellKnown()?.id ?? new URL(live.server().base).host}</span>
-        <Show when={identity.me()} fallback={<Show when={section() !== "signin"}><a class="dx-chip dx-chip--link dx-chip--join" href="/dash/signin" onClick={(e) => { e.preventDefault(); go("/dash/signin", "deeper"); }}>sign in</a></Show>}>
-          {(me) => <a class="dx-chip dx-chip--me" href="/dash/signup" onClick={(e) => { e.preventDefault(); if (screen() !== "player" || section() !== "signup") go("/dash/signup", section() === "signup" ? "back" : "deeper"); }}>{me().gamertag}</a>}
-        </Show>
-        <Show when={identity.me() && adminState.isMeAdmin() === true}>
-          <A class="dx-chip dx-chip--link dx-chip--admin" href={LIVE_ADMIN} state={DECK_ENTRY}>live admin</A>
-        </Show>
-        <Show when={section() !== "games"}>
-          <a class="dx-chip dx-chip--link" href="/dash/games">games</a>
-        </Show>
-        <Show when={screen() === "menu" && motdHeader(motd())}>{(h) => <span class="dx-chip dx-chip--motd">{h()}</span>}</Show>
-      </header>
 
       <Show when={screen() === "menu"}><Legal name={DASH_NAME} class="dx-legal" /></Show>
 
