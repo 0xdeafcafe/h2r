@@ -238,3 +238,13 @@ until = "web-runtime, the browser's whole host (its machine, services and draw, 
 from = "web-runtime"
 to = "xapi"
 until = "web-runtime, the browser's whole host (its machine, services and draw, docs/runtime/web-runtime.md), moves out of runtime to apps beside cli; optional, behind the `services` and `draw` features"
+
+[[exception]]
+from = "content"
+to = "timeline"
+until = "timeline, which has no dependencies of its own, moves to a domain content may use (resolve.rs's trace spans)"
+
+[[exception]]
+from = "emit"
+to = "timeline"
+until = "timeline, which has no dependencies of its own, moves to a domain emit may use (compile.rs's and usage.rs's trace spans)"
