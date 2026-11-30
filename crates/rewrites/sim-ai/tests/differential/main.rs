@@ -24,10 +24,12 @@ mod lifecycle;
 mod oracle;
 mod notices;
 mod orders;
+mod pair_timers;
 mod path;
 mod perception;
 mod script_commands;
 mod seed;
+mod spawn;
 mod squads;
 mod store;
 mod swarms;
@@ -45,6 +47,8 @@ pub fn all_cases() -> Vec<(&'static str, Vec<Case>)> {
         ("top_tail", top_tail::cases()),
         ("actor_tail", actor_tail::cases()),
         ("lifecycle", lifecycle::cases()),
+        ("pair_timers", pair_timers::cases()),
+        ("spawn", spawn::cases()),
         ("actors", actors::cases()),
         ("actor_helpers", actor_helpers::cases()),
         ("swarms", swarms::cases()),
