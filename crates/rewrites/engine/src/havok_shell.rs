@@ -2758,7 +2758,8 @@ mod tests {
         // With no call between them, the step's `|= 0x1f80` and the clear's `&= !0x3f` ride one call.
         assert_eq!(calls[2].mxcsr, Some((!0x3f, 0x1f80 & !0x3f)));
         assert_eq!(calls.iter().filter(|w| w.mxcsr.is_some()).count(), 1, "only the clear carries an MXCSR edit");
-        assert_eq!(calls[8].edi, Some(REC));
+        // The list tail 0x278300 is inline: no call carries the record in edi.
+        assert!(calls.iter().all(|w| w.edi.is_none()));
         // The step's argument: dt and 1 / dt, in the shell's block.
         assert_eq!((g.f32(BLOCK).unwrap(), g.f32(BLOCK + 4).unwrap()), (0.25, 4.0));
         assert_eq!((g.u8(MONITOR_BYTE).unwrap(), g.u8(REC + 0x18).unwrap(), g.u16(WALK_DEPTH).unwrap()), (0, 0, 7));
@@ -2806,7 +2807,8 @@ mod tests {
     fn the_collide_phase_calls_its_passes_in_retails_order() {
         let mut g = guest(WORLD_OBJECT);
         let w = WORLD_OBJECT;
-        let (islands, a, b) = (w + 0x400, 0x0060_3500, 0x0060_3600);
+        g.map(0x0060_6000, 0x1000);
+        let (islands, a, b) = (w + 0x400, 0x0060_3e00, 0x0060_3f00);
         let input = w + 0x800;
         g.put_u32(w + W_ISLANDS, islands).put_u32(islands, a).put_u32(islands + 4, b);
         // One island listener and one step listener, over one table whose slot 1 is the virtual.
@@ -2819,16 +2821,16 @@ mod tests {
         g.put_u32(a + W_ISLAND_WORLD, w).put_u32(b + W_ISLAND_WORLD, other).put_u8(other + W_ADAPTIVE, 1);
         // Empty islands: the passes still read the world's input source, the LIFO
         // object (plenty of room) and the broadphase's table, slot 5 (`+0x14`).
-        let (lifo, broadphase, bp_table) = (0x0048_0200, w + 0x900, w + 0x940);
+        let (lifo, broadphase, bp_table) = (0x0048_0200, 0x0060_6800, 0x0060_6840);
         g.put_u32(0x0048_0118, lifo).put_u32(lifo + 0xc, 0x1000).put_u32(lifo + 8, 0x0049_0000);
         g.put_u32(other + 0xcc, input).put_u32(broadphase, bp_table).put_u32(bp_table + 0x14, 0x0070_0050);
         g.put_u32(w + W_ISLAND_COUNT, 2).put_u32(w + W_PENDING, 3).put_u32(w + W_ISLAND_LISTENERS, 1);
-        g.put_u32(w + W_BROADPHASE, w + 0x900);
+        g.put_u32(w + W_BROADPHASE, broadphase);
         // Three pending pairs (only the first has two islands), one entity in an
         // island to remove, and one constraint whose count falls to 0 and is destroyed.
-        let island = WORLD_OBJECT + 0x400;
+        let island = WORLD_OBJECT + 0xd00;
         let (pairs, e1, e2, removals, object, constraints, con, ent3, table) =
-            (0x0060_3900, 0x0060_3a00, 0x0060_3a40, 0x0060_3a80, 0x0060_3ac0, 0x0060_3b00, 0x0060_3b40, 0x0060_3b80, 0x0060_3bc0);
+            (0x0060_3900, 0x0060_3a00, 0x0060_3a40, 0x0060_3a80, 0x0060_6000, 0x0060_3b00, 0x0060_3b40, 0x0060_3b80, 0x0060_3bc0);
         g.put_u32(w + W_PAIRS, pairs).put_u32(pairs, e1).put_u32(pairs + 4, e2).put_u32(pairs + 8, e1).put_u32(pairs + 12, e1);
         g.put_u32(pairs + 16, e2).put_u32(pairs + 20, e2).put_u32(e1 + 0x44, 0xaa).put_u32(e2 + 0x44, 0xbb);
         // The pairs' islands: every pair is of one island, so no merge runs here (see the merge test).
@@ -2845,6 +2847,7 @@ mod tests {
         g.put_u32(w + W_ITERATIONS, 4).put_f32(w + W_SCALE, 0.5);
         g.put_u32(input, 1).put_u32(input + 4, 2).put_u32(input + 8, 3).put_u32(input + 0xc, 4);
         // A close of the island marks leaves one more pending pair for the second pass.
+        let mut take = lifo_answers();
         let calls = run(&mut g, |call, g| {
             if call.callee == C::Listener && call.args[0] == a {
                 g.put_u32(w + W_PENDING, 2);
@@ -2855,7 +2858,7 @@ mod tests {
                 g.put_u32(w + W_PENDING, 2).put_u32(w + W_REMOVALS_COUNT, 1).put_u32(w + W_CONSTRAINTS_COUNT, 1);
                 g.put_u16(object + 6, 3).put_u16(con + 6, 1).put_u32(object + 0x44, island).put_u32(island + 0x40, 2).put_u32(object + 0x58, 0);
             }
-            0
+            take(call, g)
         });
         let order: Vec<_> = calls.iter().map(|c| c.callee).take_while(|c| *c != C::Clear).skip(2).collect();
         assert_eq!(
@@ -2872,10 +2875,10 @@ mod tests {
         assert_eq!(calls.iter().filter(|c| c.mxcsr.is_some()).count(), 2);
         let of = |c: C| calls.iter().filter(move |w| w.callee == c).collect::<Vec<_>>();
         let updates = of(C::BroadphaseUpdate);
-        assert_eq!((updates[0].ecx, updates[0].target, updates[0].args.len()), (Some(w + 0x900), 0x0070_0050, 5));
+        assert_eq!((updates[0].ecx, updates[0].target, updates[0].args.len()), (Some(broadphase), 0x0070_0050, 5));
         let listeners = of(C::Listener);
         assert_eq!(listeners.iter().map(|l| l.args.clone()).collect::<Vec<_>>(), [vec![a, BLOCK + STEP_ARGS], vec![b, BLOCK + STEP_ARGS], vec![w, BLOCK + STEP_ARGS]]);
-        assert_eq!(g.u32(island + 0x14).unwrap(), 0u32.wrapping_sub(crate::havok_array::BODY_BYTES), "the island's amount took off the body's bytes");
+        assert_eq!(g.u32(island + 0x14).unwrap(), 0u32.wrapping_sub(2 * crate::havok_array::BODY_BYTES), "the island's amount took off the body's bytes, once per removal pass");
         assert!(of(C::Destroy).iter().all(|d| (d.target, d.ecx, d.args.clone()) == (0x0070_0020, Some(con), vec![1])));
         assert_eq!((g.u32(w + W_PENDING).unwrap(), g.u32(w + W_REMOVALS_COUNT).unwrap(), g.u32(w + W_CONSTRAINTS_COUNT).unwrap()), (0, 0, 0));
         assert_eq!((g.u16(object + 6).unwrap(), g.u16(con + 6).unwrap()), (1, 0));
@@ -3224,7 +3227,7 @@ mod tests {
         let destroy = pending.iter().find(|w| w.callee == C::Destroy).unwrap();
         assert_eq!((destroy.target, destroy.ecx, destroy.args.clone()), (0x0070_0020, Some(entries[2]), vec![1]));
         assert_eq!((g.u16(entries[0] + 6).unwrap(), g.u16(entries[1] + 6).unwrap(), g.u16(entries[2] + 6).unwrap()), (1, 1, 0));
-        assert_eq!(g.u32(REC + 0x14).unwrap(), 2, "the cursor stands on the last entry");
+        assert_eq!((g.u32(REC + 0x14).unwrap(), g.u32(REC + 0xc).unwrap()), (u32::MAX, 0), "the tail resets the cursor and count");
     }
 
     #[test]
@@ -3242,7 +3245,7 @@ mod tests {
             if c.entry != 0 {
                 assert!(seen.insert(c.entry), "{} is declared twice", c.name);
             }
-            let virtual_call = [C::Destroy, C::Listener, C::LifoBlock, C::LifoRelease, C::LifoGrow, C::LifoTake, C::Aabb, C::BroadphaseUpdate, C::AgentCollide, C::AgentProcess, C::Listener1, C::LifoAlloc, C::LifoFree]
+            let virtual_call = [C::Destroy, C::Listener, C::LifoBlock, C::LifoRelease, C::LifoGrow, C::LifoTake, C::Aabb, C::BroadphaseUpdate, C::AgentCollide, C::AgentProcess, C::Listener1, C::LifoAlloc, C::LifoFree, C::BroadphaseQuery, C::Quiet, C::QuietRest, C::ConstraintStep, C::EntityStep, C::EntityFinish]
                 .iter()
                 .any(|v| *v as usize == i);
             assert_eq!(virtual_call, c.entry == 0, "only the virtuals have no fixed entry");
